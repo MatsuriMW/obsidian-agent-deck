@@ -25,6 +25,7 @@ export default {
   "Agent 设置": "Agent settings",
   // Dashboard header + search
   "搜会话：标题、项目、第一步…": "Search sessions: title, project, first message…",
+  "已有新版本 v{latest}": "Update available: v{latest}",
   "设置": "Settings",
   "搜索结果": "Search results",
   "{n} 个 · 显示最近 100 个": "{n} sessions · showing the latest 100",

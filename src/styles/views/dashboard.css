@@ -47,6 +47,90 @@
       }
     }
 
+    & .ad-update-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      margin: 0 0 8px;
+      padding: 6px 8px;
+      border: 1px solid color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
+      border-radius: var(--ad-radius-sm);
+      background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--ad-ink);
+
+      & .ad-update-banner__text {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        font-weight: 500;
+      }
+
+      & .ad-update-banner__ico {
+        display: inline-flex;
+        flex: none;
+        width: 14px;
+        height: 14px;
+        color: var(--interactive-accent);
+
+        & svg {
+          width: 14px;
+          height: 14px;
+        }
+      }
+
+      & .ad-update-banner__actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: auto;
+        flex: none;
+      }
+
+      & .ad-update-banner__go {
+        height: 24px;
+        min-height: 0;
+        padding: 0 9px;
+        border-radius: 6px;
+        border: 1px solid color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+        background: var(--interactive-accent);
+        color: var(--text-on-accent, #fff);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      & .ad-update-banner__dismiss {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        box-shadow: none;
+        color: var(--ad-muted);
+        cursor: pointer;
+
+        & svg {
+          width: 13px;
+          height: 13px;
+        }
+
+        &:hover {
+          color: var(--ad-ink);
+          background: var(--background-modifier-hover);
+        }
+      }
+    }
+
     /* ---------- 2. Hero 概览卡、今日时间轴与项目投入 ---------- */
 
     & .ad-hero {

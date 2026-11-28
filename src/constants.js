@@ -590,6 +590,8 @@ export const DEFAULTS = {
   updateCheck: true,
   updateCheckLastAt: 0,
   updateSkippedVersion: "",
+  updateLatestVersion: "",
+  updateLatestUrl: "",
   organizeJournalSuggest: true,
   journalOrganizePrompt: { day: "", count: 0, notes: {} },
   resultBack: true,

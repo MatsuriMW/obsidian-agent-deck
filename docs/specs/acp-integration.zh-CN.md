@@ -1,6 +1,6 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.13.43**（2026-11-28）｜ 管辖模块：`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings-delegate.js`、`src/plugin-diagnostics.js`
+> 基线：**v1.13.44**（2026-11-29）｜ 管辖模块：`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings-delegate.js`、`src/plugin-diagnostics.js`
 
 ## 新 Agent 接入三原则
 1. **必须打通终端交互**：无 CLI 的客户端不纳入委派；可委派与终端交接 Agent（`delegate || terminalHandoff`）自动由 `@` 唤起列表（`routableAgents()`）动态覆盖。

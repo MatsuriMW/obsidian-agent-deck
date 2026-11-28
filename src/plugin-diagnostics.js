@@ -303,6 +303,11 @@ export function openExternal(plugin, url) {
 }
 
 export async function checkForUpdates(plugin, { manual = false } = {}) {
+  while (plugin._updateCheckPromise) {
+    if (!manual) return null;
+    try { await plugin._updateCheckPromise; } catch { /* handled by original caller */ }
+    if (plugin._unloaded) return null;
+  }
   if (plugin._unloaded) return null;
   if (!manual && !shouldAutoCheckUpdate(plugin.settings)) return null;
   const fetchJson = async (url) => {
@@ -314,20 +319,31 @@ export async function checkForUpdates(plugin, { manual = false } = {}) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   };
-  try {
-    const info = await checkLatestRelease({ currentVersion: plugin.manifest?.version || "0.0.0", fetchJson });
-    plugin.settings.updateCheckLastAt = Date.now();
-    plugin.saveSettings().catch(() => {});
-    if (shouldPromptUpdate(info.latestVersion, info.currentVersion, plugin.settings, { manual })) {
-      plugin.promptUpdate(info);
-    } else if (manual) {
-      new Notice(t("Agent Deck 已是最新版本 v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4000);
+  const run = (async () => {
+    try {
+      // Stamp before the request so failed automatic checks also respect the 24h throttle.
+      plugin.settings.updateCheckLastAt = Date.now();
+      plugin.saveSettings?.()?.catch?.(() => {});
+      const info = await checkLatestRelease({ currentVersion: plugin.manifest?.version || "0.0.0", fetchJson });
+      plugin.settings.updateLatestVersion = info.hasUpdate ? info.latestVersion : "";
+      plugin.settings.updateLatestUrl = info.hasUpdate ? info.url : "";
+      plugin.saveSettings?.()?.catch?.(() => {});
+      plugin.refreshUI?.();
+      if (shouldPromptUpdate(info.latestVersion, info.currentVersion, plugin.settings, { manual })) {
+        plugin.promptUpdate(info);
+      } else if (manual) {
+        new Notice(t("Agent Deck 已是最新版本 v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4000);
+      }
+      return info;
+    } catch (e) {
+      if (manual) new Notice(t("检查更新失败：{error}", { error: String(e?.message || e) }), 6000);
+      return null;
+    } finally {
+      if (plugin._updateCheckPromise === run) plugin._updateCheckPromise = null;
     }
-    return info;
-  } catch (e) {
-    if (manual) new Notice(t("检查更新失败：{error}", { error: String(e?.message || e) }), 6000);
-    return null;
-  }
+  })();
+  plugin._updateCheckPromise = run;
+  return await run;
 }
 
 export function promptUpdate(plugin, info) {
@@ -371,6 +387,7 @@ export function promptUpdate(plugin, info) {
   mkBtn(t("跳过此版"), false, () => {
     plugin.settings.updateSkippedVersion = info.latestVersion;
     plugin.saveSettings().catch(() => {});
+    plugin.refreshUI?.();
   });
   wrap.appendChild(bar);
   frag.appendChild(wrap);

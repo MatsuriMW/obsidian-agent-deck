@@ -50,4 +50,48 @@ try{
  assert.ok(rescan,'the rendered button announces that it also updates the journal');
  await rescan.el.onclick();
  assert.equal(rescans,1,'the panel button uses the manual scan-and-log path');
+
+ const treeNode=(tag='',options={})=>{
+  const children=[];
+  const cls=new Set(String(options.cls||'').split(/\s+/).filter(Boolean));
+  const node={
+   tag,options,children,
+   classList:{add:(...a)=>a.forEach(c=>cls.add(c)),remove:(...a)=>a.forEach(c=>cls.delete(c)),contains:(c)=>cls.has(c)},
+   addClass(c){cls.add(c)},empty(){children.length=0},addEventListener(){},style:{setProperty(){}},
+   createDiv(o){const el=treeNode('div',o);children.push(el);return el},
+   createSpan(o){const el=treeNode('span',o);children.push(el);return el},
+   createEl(t,o){const el=treeNode(t,o);children.push(el);return el},
+   all(){const out=[];for(const c of children){out.push(c,...c.all())}return out},
+   querySelector(){return null},
+  };
+  return node;
+ };
+ const openedUrls=[];let updSaves=0;
+ const updRoot=treeNode('div');
+ const updPanel=new AgentDeckView({
+  containerEl:{isShown:()=>true},contentEl:updRoot,
+ },{
+  manifest:{version:'1.13.43'},
+  settings:{
+   experimentalDashboard:false,
+   updateLatestVersion:'1.13.44',
+   updateLatestUrl:'https://github.com/MatsuriMW/obsidian-agent-deck/releases/tag/1.13.44',
+   updateSkippedVersion:'',
+  },
+  store:{get(){}},liveSessions:()=>[],recentSessions:()=>[],
+  openExternal(u){openedUrls.push(u)},
+  saveSettings(){updSaves++;return Promise.resolve()},
+ });
+ updPanel.search='fixture';updPanel.secHead=()=>null;updPanel.renderSearch=()=>{};
+ updPanel.render();
+ const banner=updRoot.all().find(el=>el.classList.contains('ad-update-banner'));
+ assert.ok(banner,'sidebar renders persistent update banner when newer version exists');
+ const goBtn=banner.all().find(el=>el.classList.contains('ad-update-banner__go'));
+ goBtn.onclick();
+ assert.equal(openedUrls[0],'https://github.com/MatsuriMW/obsidian-agent-deck/releases/tag/1.13.44');
+ const skipBtn=banner.all().find(el=>el.classList.contains('ad-update-banner__dismiss'));
+ skipBtn.onclick();
+ assert.equal(updSaves,1);
+ assert.equal(updPanel.plugin.settings.updateSkippedVersion,'1.13.44');
+ assert.equal(updRoot.all().find(el=>el.classList.contains('ad-update-banner')),undefined,'dismissing hides sidebar banner');
 }finally{delete globalThis.document;fs.rmSync(dir,{recursive:true,force:true})}

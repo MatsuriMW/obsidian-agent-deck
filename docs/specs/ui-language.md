@@ -1,6 +1,6 @@
 # 界面语言 / UI language
 
-> 基线：**v1.13.43**（2026-11-28）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar.js`、`src/menubar.swift`、`src/host-bridge.js`（`vaultConfigDir`）
+> 基线：**v1.13.44**（2026-11-29）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar.js`、`src/menubar.swift`、`src/host-bridge.js`（`vaultConfigDir`）
 
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 

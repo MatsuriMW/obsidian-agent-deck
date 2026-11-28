@@ -3,6 +3,7 @@
 export const RELEASES_API_URL = "https://api.github.com/repos/MatsuriMW/obsidian-agent-deck/releases/latest";
 export const RELEASES_PAGE_URL = "https://github.com/MatsuriMW/obsidian-agent-deck/releases/latest";
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_CHECK_POLL_MS = 60 * 60 * 1000;
 
 export function normalizeVersion(raw) {
   const clean = String(raw || "").trim().replace(/^v/i, "").split(/[-+]/)[0];
@@ -40,6 +41,22 @@ export function shouldPromptUpdate(latest, current, settings, { manual = false }
     return false;
   }
   return true;
+}
+
+export function getAvailableUpdate(currentVersion, settings, { includeSkipped = false } = {}) {
+  const latest = normalizeVersion(settings?.updateLatestVersion || "");
+  const current = normalizeVersion(currentVersion);
+  if (!isNewerVersion(latest, current)) return null;
+  const skipped = Boolean(
+    settings?.updateSkippedVersion && compareVersions(latest, settings.updateSkippedVersion) === 0,
+  );
+  if (!includeSkipped && skipped) return null;
+  return {
+    currentVersion: current,
+    latestVersion: latest,
+    url: String(settings?.updateLatestUrl || "").trim() || RELEASES_PAGE_URL,
+    skipped,
+  };
 }
 
 export async function checkLatestRelease({ currentVersion, fetchJson, url = RELEASES_API_URL } = {}) {

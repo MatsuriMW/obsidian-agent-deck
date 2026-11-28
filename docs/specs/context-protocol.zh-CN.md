@@ -1,6 +1,6 @@
 # 双链上下文协议（草案 v0.1）
 
-> 状态：**2026-11-28 · 基线 `1.13.43`：M1.1–M1.3 已在 `src/context-core/`、`src/harness.js`、`src/delegation.js` 落地；M2（四维正交字段 / 断言级 `sources` 核验）与 M3 仍为规划草案**。
+> 状态：**2026-11-29 · 基线 `1.13.44`：M1.1–M1.3 已在 `src/context-core/`、`src/harness.js`、`src/delegation.js` 落地；M2（四维正交字段 / 断言级 `sources` 核验）与 M3 仍为规划草案**。
 > 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位

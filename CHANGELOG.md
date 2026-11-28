@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.44
+
+- **更新检查与提示体验改进（[`src/update-check.js`](src/update-check.js)、[`src/plugin-diagnostics.js`](src/plugin-diagnostics.js)、[`src/main.js`](src/main.js)、[`src/view.js`](src/view.js)、[`src/settings-about.js`](src/settings-about.js)）**：
+  - 发现新版本后在插件侧边栏与「设置 → 关于 → 版本与支持」渲染常驻更新提示条（错开启动 20 秒 Notice 后仍可随时一键跳转更新或跳过此版）。
+  - 在保持每 24 小时节流（含失败退避与手动检查并发等待）的前提下新增每小时定时检查，Obsidian 连续运行超过 24 小时无需重启即可自动检出新版。
+  - 修正「查看 Roadmap」链接锚点拼写错误（`#wishlist`）。
+- **设置页收纳、滚动条修复与关于架构图升级（[`src/settings-delegate.js`](src/settings-delegate.js)、[`src/settings-about.js`](src/settings-about.js)、[`src/styles/views/settings.css`](src/styles/views/settings.css)、[`src/locales/en/`](src/locales/en/settings.js)、[`src/locales/zh-TW.js`](src/locales/zh-TW.js)）**：
+  - 「设置 → 委派 → 仅客户端交接 / 追踪」改为默认折叠的 `<details>` 抽屉，标题行展示启用数并记忆展开状态。
+  - 将 `max-width: 1040px` 从滚动宿主容器 `.vertical-tab-content.ad-settings` 移至内层 `.ad-set-sticky` / `.ad-set-body`，消除宽窗右侧空白无法滚动及滚动条错位问题，并为横向滚动区域补全 `overflow-y: hidden`。
+  - 更新「设置 → 关于 → 核心结构与信息流转」简中 / 繁中 / 英文三语 Mermaid 架构图与说明至当前架构（21 家内置 + 自定义 ACP Agent、11 家终端、`agy` CLI、Outline Journal 跨宿主桥接、纯 Node Context Core CLI `v10` / stdio MCP `v9` / SQLite FTS5 + 二元中文、独立结论层与 `status: proposed` 待审闭环）。
+- **Spec、项目规则核实与单测加固（[`AGENTS.md`](AGENTS.md)、[`docs/specs/`](docs/specs/architecture-and-boundaries.md)、[`test/autolog.test.mjs`](test/autolog.test.mjs)）**：
+  - 修正架构树文件计数、L0–L3 真实依赖分层、`HARNESS_DETECTION_VERSION` 实际落盘位置与 `<vaultConfigDir>/graph.json` 等事实偏差，并精简 `AGENTS.md`；固定 `test/autolog.test.mjs` 跨零点（00:00–00:20）时间戳夹具。
+
 ## 1.13.43
 
 - **跨平台底座、宿主能力桥与跨端协议（[`src/platform.js`](src/platform.js)、[`src/host-bridge.js`](src/host-bridge.js)、[`src/client-bridge.js`](src/client-bridge.js)、[`src/security.js`](src/security.js)）**：

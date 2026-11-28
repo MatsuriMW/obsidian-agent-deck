@@ -1,6 +1,12 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.43**（2026-11-28）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+基线：**1.13.44**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+
+## 1.13.44 更新检查常驻入口、设置页滚动修复与 Spec 事实核实（2026-11-29）
+
+- **更新检查与提示闭环**：`src/update-check.js` 新增 `UPDATE_CHECK_POLL_MS`（60 分钟）与 `getAvailableUpdate()`，`src/main.js` 持续运行期间每小时触发一次带 24 小时节流的后台检查，`src/plugin-diagnostics.js` 修复失败请求漏记时间戳及手动检查与后台并发竞态并持久化 `updateLatestVersion`/`updateLatestUrl`；`src/view.js` 侧边栏与 `src/settings-about.js`「版本与支持」卡片渲染常驻更新提示条（支持一键跳转与跳过），并同步三语 i18n 与 `#wishlist` Roadmap 锚点。
+- **设置交互与关于架构图**：将「设置 → 委派 → 仅客户端交接 / 追踪」改为默认折叠抽屉（`details.ad-delegate-passive[data-section="passive-agents"]` 含计数与记忆状态）；将 `max-width: 1040px` 从 `.vertical-tab-content.ad-settings` 移至 `.ad-set-sticky` / `.ad-set-body` 并为横向滚动区补全 `overflow-y: hidden` 以修复宽窗滚动；同步更新「关于 → 核心结构与信息流转」简中 / 繁中 / 英文 Mermaid 架构图。
+- **Spec / Rule 事实核实与本地实机**：修正 `architecture-and-boundaries.md` 顶层文件计数（`133 JS + 1 Swift`）、L0–L3 真实依赖分层与 `data.json` `harnessesDetected.version` 口径、`data-and-markdown-contracts.md` `<vaultConfigDir>/graph.json` 路径及 `AGENTS.md` 精简；固定 `test/autolog.test.mjs` 跨零点（00:00–00:20）时间戳夹具；`马自立` Vault 实机热重载验证侧边栏与关于页常驻更新条、`details` 折叠、宽度样式、Mermaid SVG 渲染与 `dev:errors` 零新增 `agent-deck` 报错全绿。
 
 ## Context Core / 记忆隔离重构与跨端实机验证（2026-11-28）
 

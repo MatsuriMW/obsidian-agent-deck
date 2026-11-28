@@ -2,6 +2,7 @@ import { register } from 'node:module';
 import assert from 'node:assert/strict';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin}};export class Notice{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c)}`));
 const {AgentDeckSettingsTab, TABS} = await import('../src/settings.js');
+const {aboutArchitectureMermaid} = await import('../src/settings-about.js');
 const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings} = await import('../src/constants.js');
 const {modelCatalogAgents} = await import('../src/agent-registry.js');
 
@@ -179,6 +180,17 @@ assert.equal(delBody.all().filter(el => el.classList.contains('ad-models-card'))
 assert.equal(delBody.all().filter(el => el.classList.contains('ad-modelgroup')).length, 12, '12 model-catalog Agents embed their own Available models sub-accordion');
 assert.equal(delBody.all().filter(el => el.tag === 'button' && el.options.text === '管理模型').length, 0, 'modelSelect no longer renders redundant Manage models jump buttons');
 const passiveSection = delBody.all().find(el => el.classList.contains('ad-delegate-passive'));
+assert.equal(passiveSection.tag, 'details', 'passive agents section is collapsible');
+assert.equal(passiveSection.dataset.section, 'passive-agents', 'passive agents section sets disclosure key');
+assert.equal(passiveSection.open, false, 'passive agents section is collapsed by default');
+assert.equal(passiveSection.all().find(el => el.classList.contains('ad-delegate-passive__count'))?.options.text, '8', 'passive agents summary shows count badge');
+passiveSection.isConnected = true;
+passiveSection.open = true;
+passiveSection.ontoggle();
+const reopenedDelBody = new Element();
+tab.renderDelegate(reopenedDelBody);
+assert.equal(reopenedDelBody.all().find(el => el.classList.contains('ad-delegate-passive'))?.open, true, 'passive agents disclosure remembers expanded state');
+tab.subOpen['passive-agents'] = false;
 assert.deepEqual(passiveSection.all().filter(el => el.dataset.agent).map(el => el.dataset.agent), ['workbuddy', 'qwenwork', 'teleagent', 'grokbot', 'cindy', 'orca', 'muse', 'doubaowork'], 'all enabled non-configurable Agents appear dynamically in passive row');
 const dshCardEl = delBody.all().find(el => el.classList.contains('ad-delegate-agent') && el.dataset.agent === 'dsh');
 const dshModelsHead = dshCardEl.all().find(el => el.classList.contains('ad-modelgroup__head'));
@@ -532,4 +544,62 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   }
   tocTab.hide();
   console.log('PASS all 5 Settings tabs render top TOC with jump behavior');
+}
+
+for (const lang of ['zh', 'zh-TW', 'en']) {
+  const diagram = aboutArchitectureMermaid(lang);
+  assert.ok(diagram.includes('21'), `${lang} about architecture diagram reflects 21 built-in agents`);
+  assert.ok(diagram.includes('Context Core') && diagram.includes('FTS5'), `${lang} about architecture diagram includes Context Core & FTS5`);
+  assert.ok(!diagram.includes('14 Built-in') && !diagram.includes('14 家内置'), `${lang} about architecture diagram has no stale 14-agent count`);
+}
+console.log('PASS about architecture mermaid reflects current 21 agents and Context Core across zh/zh-TW/en');
+
+// Verify About tab renders persistent update banner & correct #wishlist Roadmap anchor.
+{
+  const openedUrls = [];
+  let saves = 0;
+  let refreshes = 0;
+  const pAbout = {
+    ...plugin,
+    manifest: { version: '1.13.43' },
+    usage: { files: new Map(), meta: new Map(), errors: [] },
+    app: {},
+    settings: {
+      ...plugin.settings,
+      updateLatestVersion: '1.13.44',
+      updateLatestUrl: 'https://github.com/MatsuriMW/obsidian-agent-deck/releases/tag/1.13.44',
+      updateSkippedVersion: '',
+    },
+    openExternal(url) { openedUrls.push(url); },
+    saveSettings() { saves++; return Promise.resolve(); },
+    refreshUI() { refreshes++; },
+  };
+  const aboutTab = new AgentDeckSettingsTab({}, pAbout);
+  aboutTab.tab = 'about';
+  aboutTab.containerEl = new Element();
+  aboutTab.containerEl.ownerDocument = { activeElement: null };
+  aboutTab.display();
+
+  const banner = aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update'));
+  assert.ok(banner, 'About tab displays persistent update banner when newer version is recorded');
+  assert.ok(banner.all().some(el => String(el.options.text || '').includes('1.13.44')));
+  const roadmapBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap');
+  roadmapBtn.onclick();
+  assert.equal(openedUrls[0], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
+
+  const skipBtn = banner.all().find(el => el.tag === 'button' && el.options.text === '跳过此版');
+  assert.ok(skipBtn, 'About update banner exposes Skip button when not yet skipped');
+  skipBtn.onclick();
+  assert.equal(pAbout.settings.updateSkippedVersion, '1.13.44');
+  assert.equal(saves, 1);
+  assert.equal(refreshes, 1);
+
+  // When skipped, About still surfaces the banner with the skipped badge, while hiding once up to date.
+  const badge = aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update__badge'));
+  assert.ok(badge, 'About banner remains visible with skipped badge even after skipping');
+  pAbout.manifest.version = '1.13.44';
+  aboutTab.display();
+  assert.equal(aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update')), undefined, 'About banner disappears once current matches latest');
+  aboutTab.hide();
+  console.log('PASS About tab update banner, skip flow, and #wishlist Roadmap link');
 }

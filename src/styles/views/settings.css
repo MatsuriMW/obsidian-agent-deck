@@ -17,7 +17,6 @@
 .ad-settings {
   container: ad-settings / inline-size;
   padding: 16px 16px 36px;
-  max-width: 1040px;
   min-width: 0;
   font-size: 13px;
   --ad-radius: 10px;
@@ -83,6 +82,7 @@
   & .ad-set-sticky {
     position: sticky;
     top: 0;
+    max-width: 1040px;
     background: var(--background-primary);
     z-index: 3;
     padding-top: 4px;
@@ -93,6 +93,7 @@
     display: flex;
     gap: 16px;
     overflow-x: auto;
+    overflow-y: hidden;
     border-bottom: 1px solid var(--ad-line);
   }
 
@@ -197,6 +198,7 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    max-width: 1040px;
   }
 
   /* ---- 卡片、表单行与桌面控件尺寸覆写 ---- */
@@ -911,15 +913,29 @@
 
   & .ad-delegate-passive {
     margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--ad-line);
+
+    & > .ad-subdetails__head {
+      padding: 10px 0 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ad-muted);
+      gap: 8px;
+    }
+
+    &[open] > .ad-subdetails__head {
+      padding-bottom: 6px;
+    }
   }
 
   & .ad-delegate-passive__title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ad-muted);
-    margin-bottom: 4px;
+    color: inherit;
+  }
+
+  & .ad-delegate-passive__count {
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--ad-faint);
+    font-variant-numeric: tabular-nums;
   }
 
   & .ad-custom-acp {
@@ -1335,6 +1351,46 @@
     color: var(--ad-muted);
   }
 
+  & .ad-about-update {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
+    border-radius: var(--ad-radius-sm);
+    background: color-mix(in srgb, var(--interactive-accent) 8%, var(--ad-surface));
+  }
+
+  & .ad-about-update__text {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ad-ink);
+  }
+
+  & .ad-about-update__badge {
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--ad-line);
+    background: var(--background-primary);
+    color: var(--ad-muted);
+  }
+
+  & .ad-about-update__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   & .ad-about-diagram {
     margin-top: 10px;
     border: 1px solid var(--ad-line);
@@ -1342,6 +1398,7 @@
     background: var(--background-secondary);
     padding: 12px;
     overflow-x: auto;
+    overflow-y: hidden;
 
     & .mermaid {
       display: flex;

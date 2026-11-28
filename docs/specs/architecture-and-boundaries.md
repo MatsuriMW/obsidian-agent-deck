@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.13.43**（2026-11-28）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 自动校验。
+> 基线：**v1.13.44**（2026-11-29）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -8,14 +8,14 @@
 .
 ├── AGENTS.md / CLAUDE.md          # 唯一规则正本 AGENTS.md + 快速路由表；CLAUDE.md 为精简入口
 ├── esbuild.config.mjs             # 四入口单源打包（见下表）
-├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.43）
+├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.44）
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── context-core/              # 零 Obsidian / Electron / CM6 / i18n 依赖纯 Node Context 内核（10 文件）
 │   ├── locales/                   # i18n 英文与繁中词表分片（en.js、en/*.js、zh-TW.js）
 │   ├── styles/                    # index.css → base/*.css → views/*.css → base/motion.css（14 文件）
 │   ├── native/                    # treeland-activate.c 等可选 Linux treeland helper
-│   └── *.js, menubar.swift        # 扁平领域模块与控制器（124 JS + 1 Swift）
+│   └── *.js, menubar.swift        # 扁平领域模块与控制器（133 JS + 1 Swift）
 ├── scripts/
 │   ├── build-native.mjs           # 按需编译 Linux treeland helper
 │   ├── check-deploy.mjs           # 版本对齐、main.js ≤ 3.8 MB / styles.css ≤ 512 KB 与脚本版本门禁（npm run check:deploy）
@@ -40,10 +40,10 @@
 
 `src/` 全图禁止任何循环引用（`test/architecture-refactor.test.mjs` 静态 DFS 验证）：
 
-- **L0 纯叶子层（零内部反向依赖）**：`src/platform.js`、`src/outline.js`、`src/memory-query-core.js`、`src/memory-graph.js`、`src/context-core/note-hygiene.js`、`src/runtime-guard.js`、`src/task-id.js`、`src/prompt-text.js`、`src/i18n.js`
-- **L1 跨宿主底座与基础服务**：`src/constants.js`、`src/host-bridge.js`、`src/sqlite.js`、`src/cli-env.js`、`src/security.js`、`src/trace.js`、`src/agent-registry.js`、`src/model-groups.js`、`src/note-updates.js`、`src/llm.js`
-- **L2 纯 Node Context Core（零 Obsidian / Electron / `@codemirror/*` / `i18n.js`，严禁出现 `app.*`）**：`src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js`
-- **L3 领域核心与适配器**：会话/用量（`src/readers.js`、`src/session-paths.js`、`src/usage-*.js`、`src/*-sessions.js`）、Harness/派发（`src/harness.js`、`src/delegation*.js`、`src/terminals.js`）、日记/结论（`src/journal*.js`、`src/autolog.js`、`src/sync.js`、`src/conclusion.js`）、Dream/图谱（`src/dream*.js`、`src/memory-*.js`）
+- **L0 零内部依赖叶子**：`src/platform.js`、`src/outline.js`、`src/memory-query-core.js`、`src/memory-graph.js`、`src/runtime-guard.js`、`src/prompt-text.js`、`src/sqlite.js`、`src/attention.js`、`src/fold-actions.js`、`src/lattice.js`、`src/log-detail.js`、`src/session-tree.js`、`src/skill-cards.js`、`src/update-check.js`
+- **L1 跨宿主底座、词表与声明式配置**：`src/i18n.js`（仅引 `src/locales/*`）、`src/constants.js`、`src/host-bridge.js`、`src/cli-env.js`、`src/security.js`、`src/agent-registry.js`、`src/model-groups.js`
+- **L2 纯 Node Context Core（零 Obsidian / Electron / `@codemirror/*` / `i18n.js`，严禁出现 `app.*`）**：`src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js`（`note-hygiene.js` 仅单向引 `src/outline.js`；`index.js` 不重导出 `vault-ops.js`）
+- **L3 领域核心、日记/结论、诊断与 21 家适配器**：会话/用量（`src/readers.js`、`src/session-paths.js`、`src/usage-*.js`、`src/*-sessions.js`）、Harness/派发/LLM/Trace（`src/harness.js`、`src/delegation*.js`、`src/terminals.js`、`src/llm.js`、`src/trace.js`）、日记/写入/结论（`src/journal*.js`、`src/note-updates.js`、`src/task-id.js`、`src/autolog.js`、`src/sync.js`、`src/conclusion.js`）、Dream/图谱（`src/dream*.js`、`src/memory-*.js`）
 - **L4 视图、5 页设置与功能控制器**：`src/settings.js` + `src/settings-*.js`（5 Tab 唯一入口）、`src/view.js`、`src/editor.js`、`src/dashboard*.js`、`src/dialog.js`、`src/menubar*.js`、`src/scan-coordinator.js`、`src/agent-watchers.js`、`src/note-delegation.js`、`src/note-sessions.js`、`src/reply-actions.js`、`src/journal-actions.js`、`src/memory-commands.js`、`src/workbench-waves.js`、`src/plugin-commands.js`、`src/plugin-diagnostics.js`、`src/client-bridge.js`
 - **L5 薄装配入口**：`src/main.js`（仅负责 `onload` / `onunload`、挂载 `this.api` / `this.clientBridge` / `this.contextCore` 与薄委托方法）
 
@@ -76,7 +76,7 @@
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()`（均带重载窗口空防护）。
 - **Markdown 产物与持久化版本**：
   - 库内 Markdown 产物：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
-  - 持久化与版本：`data.json`（`STORE_VERSION = 1`）、`usage.json`（`SUMMARY_VERSION = 3`）、`~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 27`）、`~/.agent-deck/harness-detect.json`（`HARNESS_DETECTION_VERSION = 5`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 3`）。详情见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
+  - 持久化与版本：Vault `data.json`（`STORE_VERSION = 1`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 5`）、`usage.json`（`SUMMARY_VERSION = 3`）、`~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 27`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 3`）。详情见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
 
 ## 5. 二十一家内置 Agent 能力边界
 
@@ -112,6 +112,6 @@
 - **macOS 专属与 Windows / Linux 热点**：
   - 已隔离：`src/menubar.js` 限 `process.platform === "darwin"`；`src/sqlite.js` 优先调用内置 `node:sqlite` 并回退 `sqlite3` CLI；`src/security.js` `killChildProcess()` 在 Windows 下先 `taskkill /PID <pid> /T /F` 清理 `.cmd`/`.bat` 子孙进程树再兜底杀父进程；`src/cli-env.js` `cleanEnv()` 在 `darwin` 读 `scutil --proxy`、在 `win32` 读 `parseWindowsRegProxy()`；`src/platform.js` 统一路径归一化、原子写与 `node` 探测；`src/session-paths.js` 与 `src/usage-adapters.js` 区分 `APPDATA`/`LOCALAPPDATA`/`Library/Application Support`，并在 `win32` 跳过 `claudeDesktop`；`src/plugin-diagnostics.js` `checkBinary()` 与 `src/host-bridge.js` `openExternalAsync()` 跨平台兜底；TeleAgent 填入式交接按平台路由至 `src/teleagent-dispatch.js`（Windows UIA）与 `src/teleagent-dispatch-linux.js`（Linux `xdotool` + 可选 `src/native/treeland-activate.c`）。
   - 终端委派、恢复 CLI 会话与设置终端入口由 `src/terminals.js` 共用 `cliTerminal`。macOS 支持完整终端菜单（查找 `/Applications` 与 `~/Applications`），Tern 启动失败回退系统终端。Windows 接入系统终端、WezTerm、Warp、Alacritty、Tern、Herdr 与默认 WSL tmux（优先已安装可执行文件，Warp/Alacritty 支持安装注册项定位；Warp 用支持 Tab Config 深链的版本，Tern 需 `tern.exe` 在 `PATH`，Herdr 需桌面端与 `hc.exe`，WSL tmux 在默认发行版互操作执行 Windows Agent CLI），启动失败依次尝试 `wt.exe` 和 `cmd.exe`；PowerShell 5.1 委派脚本带 UTF-8 BOM 解析中文路径。Windows 已运行 CLI 会话标签页定位与焦点切换待适配。
-- **最新实测与未测空白（`v1.13.43`，2026-11-28）**：
+- **最新实测与未测空白（`v1.13.44`，2026-11-29）**：
   - **已实测（macOS arm64）**：`src/` 全部三大超大文件拆解（0 循环依赖）、全量测试消除 `node:vm`/源码切片债务（复用 `test/helpers/load-plugin.mjs`）、B1–B9 + A1–A4 Context Core & 记忆隔离加固（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / WAL + `busy_timeout` / `status: proposed` 隔离 / LSP `Content-Type` 头顺序兼容）、全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 与 `马自立` Vault 实机回归（5,779 篇重建、`vault-find "记忆"`、5 页设置、`.ad-proj-chip` 省略号、120 张卡片看板、`MemoryBoardView` `AI提炼·未确认` 徽标、真实 `propose -> isolate -> confirm -> recall` 闭环及 `dev:errors` 零新增报错）；GitHub Actions CI 覆盖 `ubuntu` / `macos` / `windows-latest` 三端单测与构建矩阵。
   - **未测空白**：Windows 真机 Obsidian / Outline Journal GUI 界面点击与 Outline Journal macOS/Windows 桌面端现场手动操作仍待实测（不可外推为双端 GUI 通过）。

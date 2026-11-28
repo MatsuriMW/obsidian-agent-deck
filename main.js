@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.43 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.44 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -742,6 +742,7 @@ var view_default = {
   "Agent \u8BBE\u7F6E": "Agent settings",
   // Dashboard header + search
   "\u641C\u4F1A\u8BDD\uFF1A\u6807\u9898\u3001\u9879\u76EE\u3001\u7B2C\u4E00\u6B65\u2026": "Search sessions: title, project, first message\u2026",
+  "\u5DF2\u6709\u65B0\u7248\u672C v{latest}": "Update available: v{latest}",
   "\u8BBE\u7F6E": "Settings",
   "\u641C\u7D22\u7ED3\u679C": "Search results",
   "{n} \u4E2A \xB7 \u663E\u793A\u6700\u8FD1 100 \u4E2A": "{n} sessions \xB7 showing the latest 100",
@@ -1438,7 +1439,7 @@ var settings_default = {
   "\u884C\u5C3E pill \u662F\u8FDB\u5EA6\uFF1A\u59D4\u6D3E\u4E2D\u53EF\u4EE5 \xD7 \u53D6\u6D88\uFF0C\u51FA\u9519\u53EF\u4EE5\u91CD\u8BD5\u3002\u548C\u87BA\u65CB\u65E5\u7A0B\u4E00\u8D77\u7528\u65F6\uFF0Cpill \u8BA9\u7ED9\u87BA\u65CB\u7684\u8FDB\u5EA6\u884C\uFF0C\u70B9\u8FDB\u5EA6\u884C\u6253\u5F00\u4F1A\u8BDD\u3002": "The pill at the end of the line is progress: \xD7 cancels a running delegation and errors can be retried. When Nautilus Spiral is in use the pill yields to its progress line; click that line to open the session.",
   "\u7248\u672C {version} \xB7 Apache-2.0 License": "Version {version} \xB7 Apache-2.0 License",
   "\u6838\u5FC3\u7ED3\u6784\u4E0E\u4FE1\u606F\u6D41\u8F6C": "Core architecture & information flow",
-  "\u4ECE\u7B14\u8BB0\u59D4\u6D3E\uFF0C\u672C\u673A\u53EA\u8BFB\u91C7\u96C6\u591A\u7AEF\u65E5\u5FD7\uFF0C\u72B6\u6001\u4E0E\u7ED3\u8BBA\u56DE\u5199\u539F\u4EFB\u52A1\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u6570\u636E\u4E0E\u957F\u671F\u8BB0\u5FC6\u3002": "Delegate from notes, read local logs across agents, sync status and conclusions back, and distill Review Dashboard insights and Dreaming memory.",
+  "Markdown \u4E3A\u6B63\u672C\uFF1A\u63D0\u53D6\u4E0A\u4E0B\u6587\u59D4\u6D3E\u7ED9 21 \u5BB6\u5185\u7F6E\u6216\u81EA\u5B9A\u4E49 Agent\uFF0C\u53EA\u8BFB\u91C7\u96C6\u65E5\u5FD7\u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u8BBA\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u3001\u957F\u671F\u8BB0\u5FC6\u4E0E\u5916\u90E8 MCP / CLI \u4E0A\u4E0B\u6587\u670D\u52A1\u3002": "Markdown as single source of truth: extract context for 21 built-in or custom Agents, read local logs read-only to sync status & conclusions, and distill Review Dashboard insights, Dreaming memory, and external MCP / CLI context services.",
   "\u6B22\u8FCE\u5728 GitHub Issues \u53CD\u9988 bug\uFF0C\u6216\u5728 Roadmap \u63D0\u4EA4\u5EFA\u8BAE\u5E76\u4E3A\u4F60\u671F\u5F85\u7684\u65B9\u5411\u6295\u7968\u3002": "Report bugs on GitHub Issues or share and upvote feature ideas on the Roadmap.",
   "\u6253\u5F00 GitHub \u4ED3\u5E93": "Open the GitHub repo",
   "\u53CD\u9988 Issue": "Open an Issue",
@@ -1676,8 +1677,10 @@ var settings_default = {
   "\u5DF2\u5B58\u5728\u540C ID \u7684\u81EA\u5B9A\u4E49 ACP Agent": "A custom ACP Agent with that ID already exists",
   "\u8BF7\u586B\u5199\u547D\u4EE4\u6216\u53EF\u6267\u884C\u6587\u4EF6\u8DEF\u5F84": "Please enter a command or executable path",
   "\u81EA\u5B9A\u4E49 ACP Agent \u914D\u7F6E\u65E0\u6548": "Invalid custom ACP Agent configuration",
-  "\u542F\u52A8\u65F6\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C": "Check for updates on startup",
-  "\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u793A\u5E76\u63D0\u4F9B\u4E00\u952E\u8DF3\u8F6C\u66F4\u65B0": "Checks GitHub Releases at most once a day and prompts with a one-click update link when a new version is out.",
+  "\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C": "Check for updates automatically",
+  "\u542F\u52A8\u65F6\u4E0E\u6301\u7EED\u8FD0\u884C\u671F\u95F4\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u9192\u5E76\u5728\u9762\u677F\u4E0E\u5173\u4E8E\u9875\u4FDD\u7559\u5165\u53E3": "Checks GitHub Releases at most once every 24 hours on startup and while Obsidian stays open, keeping an update banner in the sidebar and About tab.",
+  "\u5DF2\u6709\u65B0\u7248\u672C v{latest}\uFF08\u5F53\u524D v{current}\uFF09": "Update available: v{latest} (current: v{current})",
+  "\u5DF2\u8DF3\u8FC7\u63D0\u9192": "Reminder skipped",
   "\u68C0\u67E5\u66F4\u65B0": "Check for updates",
   "\u5DF2\u81EA\u52A8\u53BB\u91CD {n} \u4E2A\u5E95\u5C42 Agent \u4F1A\u8BDD\uFF0C\u7EDF\u4E00\u5F52\u5165 {agent}\uFF1B\u5173\u95ED\u8FFD\u8E2A\u53EF\u968F\u65F6\u6062\u590D": "Auto-deduplicated {n} underlying agent session(s) under {agent}; disable tracking to restore them anytime.",
   "\u7531 {agent} \u62C9\u8D77\u7684\u5E95\u5C42 Agent \u4F1A\u8BDD\u4F1A\u81EA\u52A8\u53BB\u91CD\uFF0C\u7EDF\u4E00\u5F52\u5165 {agent} \u4E0D\u91CD\u590D\u7EDF\u8BA1": "Underlying agent sessions launched by {agent} are automatically deduplicated under {agent}.",
@@ -3781,7 +3784,7 @@ var zh_TW_default = {
   "\u7B14\u8BB0\u91CC\u7684\u4E00\u9879\u62D6\u5230\u9762\u677F\u7684\u4F1A\u8BDD\u5361\u7247\u4E0A\uFF1A\u628A\u8FD9\u4E2A\u4F1A\u8BDD\u7ED1\u7ED9\u5B83\u3002\u5728\u5BA2\u6237\u7AEF\u91CC\u5F52\u6863\u4F1A\u8BDD\uFF1A\u8FD9\u4E00\u9879\u8BB0 DONE + \u23F1\u3002": "\u7B46\u8A18\u88E1\u7684\u4E00\u9805\u62D6\u5230\u9762\u677F\u7684\u6703\u8A71\u5361\u7247\u4E0A\uFF1A\u628A\u9019\u500B\u6703\u8A71\u7D81\u7D66\u5B83\u3002\u5728\u5BA2\u6236\u7AEF\u88E1\u6B78\u6A94\u6703\u8A71\uFF1A\u9019\u4E00\u9805\u8A18 DONE + \u23F1\u3002",
   "\u884C\u5C3E pill \u662F\u8FDB\u5EA6\uFF1A\u59D4\u6D3E\u4E2D\u53EF\u4EE5 \xD7 \u53D6\u6D88\uFF0C\u51FA\u9519\u53EF\u4EE5\u91CD\u8BD5\u3002\u548C\u87BA\u65CB\u65E5\u7A0B\u4E00\u8D77\u7528\u65F6\uFF0Cpill \u8BA9\u7ED9\u87BA\u65CB\u7684\u8FDB\u5EA6\u884C\uFF0C\u70B9\u8FDB\u5EA6\u884C\u6253\u5F00\u4F1A\u8BDD\u3002": "\u884C\u5C3E pill \u662F\u9032\u5EA6\uFF1A\u59D4\u6D3E\u4E2D\u53EF\u4EE5 \xD7 \u53D6\u6D88\uFF0C\u51FA\u932F\u53EF\u4EE5\u91CD\u8A66\u3002\u548C\u87BA\u65CB\u65E5\u7A0B\u4E00\u8D77\u7528\u6642\uFF0Cpill \u8B93\u7D66\u87BA\u65CB\u7684\u9032\u5EA6\u884C\uFF0C\u9EDE\u9032\u5EA6\u884C\u958B\u555F\u6703\u8A71\u3002",
   "\u6838\u5FC3\u7ED3\u6784\u4E0E\u4FE1\u606F\u6D41\u8F6C": "\u6838\u5FC3\u7D50\u69CB\u8207\u8CC7\u8A0A\u6D41\u8F49",
-  "\u4ECE\u7B14\u8BB0\u59D4\u6D3E\uFF0C\u672C\u673A\u53EA\u8BFB\u91C7\u96C6\u591A\u7AEF\u65E5\u5FD7\uFF0C\u72B6\u6001\u4E0E\u7ED3\u8BBA\u56DE\u5199\u539F\u4EFB\u52A1\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u6570\u636E\u4E0E\u957F\u671F\u8BB0\u5FC6\u3002": "\u5F9E\u7B46\u8A18\u59D4\u6D3E\uFF0C\u672C\u6A5F\u53EA\u8B80\u63A1\u96C6\u591A\u7AEF\u65E5\u8A8C\uFF0C\u72C0\u614B\u8207\u7D50\u8AD6\u56DE\u5BEB\u539F\u4EFB\u52D9\uFF0C\u518D\u6C89\u6FB1\u70BA\u56DE\u9867\u8CC7\u6599\u8207\u9577\u671F\u8A18\u61B6\u3002",
+  "Markdown \u4E3A\u6B63\u672C\uFF1A\u63D0\u53D6\u4E0A\u4E0B\u6587\u59D4\u6D3E\u7ED9 21 \u5BB6\u5185\u7F6E\u6216\u81EA\u5B9A\u4E49 Agent\uFF0C\u53EA\u8BFB\u91C7\u96C6\u65E5\u5FD7\u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u8BBA\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u3001\u957F\u671F\u8BB0\u5FC6\u4E0E\u5916\u90E8 MCP / CLI \u4E0A\u4E0B\u6587\u670D\u52A1\u3002": "\u4EE5 Markdown \u70BA\u6B63\u672C\uFF1A\u63D0\u53D6\u4E0A\u4E0B\u6587\u59D4\u6D3E\u7D66 21 \u5BB6\u5167\u5EFA\u6216\u81EA\u8A02 Agent\uFF0C\u552F\u8B80\u63A1\u96C6\u65E5\u8A8C\u56DE\u5BEB\u72C0\u614B\u8207\u7D50\u8AD6\uFF0C\u518D\u6C89\u6FB1\u70BA\u56DE\u9867\u3001\u9577\u671F\u8A18\u61B6\u8207\u5916\u90E8 MCP / CLI \u4E0A\u4E0B\u6587\u670D\u52D9\u3002",
   "\u6B22\u8FCE\u5728 GitHub Issues \u53CD\u9988 bug\uFF0C\u6216\u5728 Roadmap \u63D0\u4EA4\u5EFA\u8BAE\u5E76\u4E3A\u4F60\u671F\u5F85\u7684\u65B9\u5411\u6295\u7968\u3002": "\u6B61\u8FCE\u5728 GitHub Issues \u53CD\u994B bug\uFF0C\u6216\u5728 Roadmap \u63D0\u4EA4\u5EFA\u8B70\u4F75\u70BA\u4F60\u671F\u5F85\u7684\u65B9\u5411\u6295\u7968\u3002",
   "\u6253\u5F00 GitHub \u4ED3\u5E93": "\u958B\u555F GitHub \u5009\u5EAB",
   "\u53CD\u9988 Issue": "\u53CD\u994B Issue",
@@ -4589,8 +4592,11 @@ var zh_TW_default = {
   "\u53BB\u66F4\u65B0": "\u53BB\u66F4\u65B0",
   "\u793E\u533A\u63D2\u4EF6\u9875": "\u793E\u7FA4\u5916\u639B\u9801",
   "\u8DF3\u8FC7\u6B64\u7248": "\u7565\u904E\u6B64\u7248",
-  "\u542F\u52A8\u65F6\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C": "\u555F\u52D5\u6642\u81EA\u52D5\u6AA2\u67E5\u65B0\u7248\u672C",
-  "\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u793A\u5E76\u63D0\u4F9B\u4E00\u952E\u8DF3\u8F6C\u66F4\u65B0": "\u6BCF\u5929\u6700\u591A\u6AA2\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u6642\u63D0\u793A\u4E26\u63D0\u4F9B\u4E00\u9375\u8DF3\u8F49\u66F4\u65B0",
+  "\u5DF2\u6709\u65B0\u7248\u672C v{latest}": "\u5DF2\u6709\u65B0\u7248\u672C v{latest}",
+  "\u5DF2\u6709\u65B0\u7248\u672C v{latest}\uFF08\u5F53\u524D v{current}\uFF09": "\u5DF2\u6709\u65B0\u7248\u672C v{latest}\uFF08\u76EE\u524D v{current}\uFF09",
+  "\u5DF2\u8DF3\u8FC7\u63D0\u9192": "\u5DF2\u7565\u904E\u63D0\u9192",
+  "\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C": "\u81EA\u52D5\u6AA2\u67E5\u65B0\u7248\u672C",
+  "\u542F\u52A8\u65F6\u4E0E\u6301\u7EED\u8FD0\u884C\u671F\u95F4\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u9192\u5E76\u5728\u9762\u677F\u4E0E\u5173\u4E8E\u9875\u4FDD\u7559\u5165\u53E3": "\u555F\u52D5\u6642\u8207\u6301\u7E8C\u57F7\u884C\u671F\u9593\u6BCF\u5929\u6700\u591A\u6AA2\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u6642\u63D0\u9192\u4E26\u5728\u9762\u677F\u8207\u95DC\u65BC\u9801\u4FDD\u7559\u5165\u53E3",
   "\u68C0\u67E5\u66F4\u65B0": "\u6AA2\u67E5\u66F4\u65B0",
   "\u9AD8\u5371": "\u9AD8\u5371",
   "\u4E2D\u5371": "\u4E2D\u5371",
@@ -5753,6 +5759,8 @@ var DEFAULTS = {
   updateCheck: true,
   updateCheckLastAt: 0,
   updateSkippedVersion: "",
+  updateLatestVersion: "",
+  updateLatestUrl: "",
   organizeJournalSuggest: true,
   journalOrganizePrompt: { day: "", count: 0, notes: {} },
   resultBack: true,
@@ -36092,6 +36100,83 @@ function treeOrder(items = [], plan, keyOf = keyOfSession) {
   return [...items || []].sort((a, b) => at(a) - at(b));
 }
 
+// src/update-check.js
+var RELEASES_API_URL = "https://api.github.com/repos/MatsuriMW/obsidian-agent-deck/releases/latest";
+var RELEASES_PAGE_URL = "https://github.com/MatsuriMW/obsidian-agent-deck/releases/latest";
+var UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1e3;
+var UPDATE_CHECK_POLL_MS = 60 * 60 * 1e3;
+function normalizeVersion(raw) {
+  const clean2 = String(raw || "").trim().replace(/^v/i, "").split(/[-+]/)[0];
+  if (!clean2) return "";
+  return clean2;
+}
+function compareVersions(a, b) {
+  const pa = normalizeVersion(a).split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = normalizeVersion(b).split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+function isNewerVersion(latest, current) {
+  if (!normalizeVersion(latest) || !normalizeVersion(current)) return false;
+  return compareVersions(latest, current) > 0;
+}
+function shouldAutoCheckUpdate(settings, now = Date.now()) {
+  if (settings?.updateCheck === false) return false;
+  const last = Number(settings?.updateCheckLastAt || 0);
+  return !last || now - last >= UPDATE_CHECK_INTERVAL_MS;
+}
+function shouldPromptUpdate(latest, current, settings, { manual = false } = {}) {
+  if (!isNewerVersion(latest, current)) return false;
+  if (!manual && settings?.updateSkippedVersion && compareVersions(latest, settings.updateSkippedVersion) === 0) {
+    return false;
+  }
+  return true;
+}
+function getAvailableUpdate(currentVersion, settings, { includeSkipped = false } = {}) {
+  const latest = normalizeVersion(settings?.updateLatestVersion || "");
+  const current = normalizeVersion(currentVersion);
+  if (!isNewerVersion(latest, current)) return null;
+  const skipped = Boolean(
+    settings?.updateSkippedVersion && compareVersions(latest, settings.updateSkippedVersion) === 0
+  );
+  if (!includeSkipped && skipped) return null;
+  return {
+    currentVersion: current,
+    latestVersion: latest,
+    url: String(settings?.updateLatestUrl || "").trim() || RELEASES_PAGE_URL,
+    skipped
+  };
+}
+async function checkLatestRelease({ currentVersion, fetchJson, url = RELEASES_API_URL } = {}) {
+  if (typeof fetchJson !== "function") {
+    throw new Error("fetchJson is required");
+  }
+  const data = await fetchJson(url);
+  if (!data || typeof data !== "object") {
+    throw new Error("Invalid release payload");
+  }
+  const latestVersion = normalizeVersion(data.tag_name || data.name || "");
+  if (!latestVersion) {
+    throw new Error("Missing release version");
+  }
+  const releaseUrl = String(data.html_url || "").trim() || RELEASES_PAGE_URL;
+  const notes = String(data.body || "").trim().slice(0, 600);
+  return {
+    currentVersion: normalizeVersion(currentVersion),
+    latestVersion,
+    hasUpdate: isNewerVersion(latestVersion, currentVersion),
+    url: releaseUrl,
+    notes,
+    publishedAt: String(data.published_at || "")
+  };
+}
+
 // src/view.js
 var VIEW_TYPE = "agent-deck-view";
 var RECENT_DAY_OPTIONS = [7, 30, 120];
@@ -36285,6 +36370,31 @@ var AgentDeckView = class extends import_obsidian4.ItemView {
         this.render();
       }
     };
+    const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings);
+    if (availableUpdate) {
+      const banner = dash.createDiv({ cls: "ad-update-banner" });
+      const info = banner.createDiv({ cls: "ad-update-banner__text" });
+      setLucide(info.createSpan({ cls: "ad-update-banner__ico" }), "arrow-up-circle");
+      info.createSpan({ text: t("\u5DF2\u6709\u65B0\u7248\u672C v{latest}", { latest: availableUpdate.latestVersion }) });
+      const updActs = banner.createDiv({ cls: "ad-update-banner__actions" });
+      const goBtn = updActs.createEl("button", {
+        cls: "ad-update-banner__go",
+        text: t("\u53BB\u66F4\u65B0"),
+        attr: { type: "button" }
+      });
+      goBtn.onclick = () => p.openExternal?.(availableUpdate.url);
+      const skipBtn = updActs.createEl("button", {
+        cls: "ad-update-banner__dismiss",
+        attr: { type: "button", "aria-label": t("\u8DF3\u8FC7\u6B64\u7248"), title: t("\u8DF3\u8FC7\u6B64\u7248") }
+      });
+      setLucide(skipBtn, "x");
+      skipBtn.onclick = () => {
+        p.settings.updateSkippedVersion = availableUpdate.latestVersion;
+        p.saveSettings?.()?.catch?.(() => {
+        });
+        this.render();
+      };
+    }
     this._resultSec = null;
     if (this.search.trim()) {
       this._bottomSlack = 0;
@@ -40650,11 +40760,19 @@ function renderDelegateTab(tab, body) {
     const configuredIds = /* @__PURE__ */ new Set(["claude", "codex", "qoder", "t3code", ...Object.keys(acpSpecs)]);
     const passiveAgents = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id)).filter((id) => p.agentEnabled(id) && !AGENTS[id]?.customAcp && !configuredIds.has(id));
     if (passiveAgents.length) {
-      const passive = agentConfigCard.createDiv({ cls: "ad-delegate-passive" });
-      passive.createDiv({ cls: "ad-delegate-passive__title", text: t("\u4EC5\u5BA2\u6237\u7AEF\u4EA4\u63A5 / \u8FFD\u8E2A") });
+      const passive = agentConfigCard.createEl("details", { cls: "ad-subdetails ad-delegate-passive" });
+      passive.dataset.section = "passive-agents";
+      passive.open = tab.subOpen["passive-agents"] ?? false;
+      passive.ontoggle = () => {
+        if (passive.isConnected) tab.subOpen["passive-agents"] = passive.open;
+      };
+      const sum = passive.createEl("summary", { cls: "ad-subdetails__head ad-delegate-passive__head" });
+      sum.createSpan({ cls: "ad-delegate-passive__title", text: t("\u4EC5\u5BA2\u6237\u7AEF\u4EA4\u63A5 / \u8FFD\u8E2A") });
+      sum.createSpan({ cls: "ad-delegate-passive__count", text: String(passiveAgents.length) });
+      const passiveBody = passive.createDiv({ cls: "ad-subdetails__body" });
       for (const id of passiveAgents) {
         const desc = id === "workbuddy" ? t("\u5BA2\u6237\u7AEF\u4EA4\u63A5 \xB7 \u5728\u5BA2\u6237\u7AEF\u9009\u62E9\u6A21\u578B") : id === "teleagent" ? t("\u5BA2\u6237\u7AEF\u590D\u5236 / \u586B\u5165\u4EA4\u63A5 \xB7 \u6682\u4E0D\u652F\u6301\u540E\u53F0\u59D4\u6D3E") : t("\u4F1A\u8BDD\u8FFD\u8E2A\u4E0E\u8BB0\u5F55\uFF08\u6682\u4E0D\u652F\u6301\u540E\u53F0\u59D4\u6D3E\uFF09");
-        const r = tab.row(passive, AGENTS[id].name, "", desc);
+        const r = tab.row(passiveBody, AGENTS[id].name, "", desc);
         r.dataset.agent = id;
       }
     }
@@ -47475,80 +47593,133 @@ function aboutArchitectureMermaid(lang) {
     return [
       "```mermaid",
       "flowchart LR",
-      '  subgraph NOTE["Obsidian Journal & Notes"]',
+      '  subgraph NOTE["Obsidian / Outline Journal"]',
       "    direction TB",
-      '    Task["Task Line / In-Place Board\\nGrip \xB7 Drag \xB7 @agent \xB7 Mirror"]',
-      '    Views["Multi-View & Reading Preview\\nOutline \xB7 Table \xB7 Cards \xB7 Timeline \xB7 Export"]',
+      '    Task["Task Line \xB7 In-Place Board \xB7 Mirror\\nGrip \xB7 Drag Nest \xB7 @agent \xB7 Reply"]',
+      '    Views["Four Record Views & Reading\\nOutline \xB7 Table \xB7 Cards \xB7 Timeline \xB7 Export"]',
       "  end",
-      '  subgraph HARNESS["Delegation & Guardrails"]',
-      '    Ctx["Harness Context & Policy\\nAncestors \xB7 Wikilinks \xB7 Skills \xB7 Allowlist"]',
-      "  end",
-      '  subgraph AGENTS["14 Built-in + Custom ACP Agents"]',
+      '  subgraph HARNESS["Harness Context & Policy"]',
       "    direction TB",
-      '    Run["Runners\\nACP/CLI \xB7 Desktop \xB7 Terminal"]',
-      '    Logs["Local Logs & Hooks\\nJSONL \xB7 SQLite (Read-only)"]',
+      '    Ctx["Entry Map & Privacy Gate\\nAncestors \xB7 Wikilink TOC \xB7 Skills \xB7 Excluded"]',
+      '    Snap["Draft \xB7 Payload Snapshot & Guardrails\\nStable-First Prefix \xB7 Progress \xB7 Allowlist"]',
       "  end",
-      '  subgraph DECK["Agent Deck Control & Sync"]',
+      '  subgraph AGENTS["21 Built-in + Custom ACP Agents"]',
       "    direction TB",
-      '    Panel["Sidebar & Pinned macOS Bar\\nLive Status \xB7 Alerts \xB7 Jump"]',
-      '    Sync["Journal Auto-Sync\\nStatus \xB7 Conclusions \xB7 Combined Metrics"]',
+      '    Run["Runners & Terminals\\nagy \xB7 ACP \xB7 CLI \xB7 Desktop \xB7 11 Terminals"]',
+      '    Logs["Local Logs & Hooks (Read-Only)\\nJSONL \xB7 node:sqlite \xB7 LevelDB"]',
       "  end",
-      '  subgraph INSIGHT["Review \xB7 Security & Memory"]',
+      '  subgraph DECK["Control, Cross-Host & Sync"]',
       "    direction TB",
-      '    Dash["Dashboard & Security Replay\\nHeatmap \xB7 Multi-Session Tasks \xB7 Audit"]',
-      '    Dream["Dreaming Memory\\nFacts/Patterns \xB7 Memory Base & Board"]',
+      '    Panel["Sidebar \xB7 macOS Bar \xB7 Reply Inbox\\nclientBridge \xB7 plugin.api \xB7 Native Titles"]',
+      '    Sync["Conclusion Layer & Journal Sync\\nDedupe \xB7 Code/QA Summary \xB7 Policy Modal"]',
+      "  end",
+      '  subgraph MEMORY["Review, Dreaming & Context Core"]',
+      "    direction TB",
+      '    Insight["Dashboard \xB7 Audit & Dreaming\\nBoard \xB7 Memory Graph \xB7 Proposed Review"]',
+      '    Core["Pure Node Context Core\\nCLI \xB7 stdio MCP \xB7 FTS5 + CJK \xB7 9 Clients"]',
       "  end",
       '  Task -->|"Delegate"| Ctx',
-      '  Ctx -->|"Launch / Resume"| Run',
+      '  Ctx -->|"Assemble"| Snap',
+      '  Snap -->|"Launch / Resume"| Run',
       '  Run -->|"Transcripts & Events"| Logs',
       '  Logs -->|"Incremental Scan"| Panel',
       '  Panel <-->|"Drag Bind / Jump"| Task',
-      '  Logs -->|"00:00 Split & Noise Filter"| Sync',
+      '  Logs -->|"00:00 Split & Clean"| Sync',
       '  Sync -->|"Write Back"| Views',
-      '  Logs -->|"Usage & Security Replay"| Dash',
-      '  Dash -.->|"Allowlist Guardrails"| Ctx',
-      '  Views -->|"Daily Evidence"| Dash',
-      '  Views -->|"14-Day Evidence"| Dream',
+      '  Logs -->|"Usage & Audit"| Insight',
+      '  Views -->|"Journal Evidence"| Insight',
+      '  Insight -.->|"Confirmed Memory & Policy"| Ctx',
+      '  Insight <-->|"Store & Confirm"| Core',
+      '  Core -.->|"On-Demand vault/memory"| Run',
+      "```"
+    ].join("\n");
+  }
+  if (lang === "zh-TW") {
+    return [
+      "```mermaid",
+      "flowchart LR",
+      '  subgraph NOTE["Obsidian / Outline Journal \u6B63\u672C"]',
+      "    direction TB",
+      '    Task["\u4EFB\u52D9\u884C \xB7 \u539F\u5730\u5206\u5F62\u770B\u677F \xB7 \u93E1\u50CF\u584A\\n\u628A\u624B \xB7 \u62D6\u62FD\u639B\u5B50\u584A \xB7 @agent \xB7 \u554F\u7B54"]',
+      '    Views["\u540C\u6E90\u56DB\u8996\u5716\u8207\u95B1\u8B80\u9810\u89BD\\n\u5927\u7DB1 \xB7 \u8868\u683C \xB7 \u5361\u7247 \xB7 \u6642\u9593\u7DDA \xB7 \u532F\u51FA"]',
+      "  end",
+      '  subgraph HARNESS["Harness \u4E0A\u4E0B\u6587\u8207\u5B89\u5168\u8B77\u6B04"]',
+      "    direction TB",
+      '    Ctx["\u5165\u53E3\u5730\u5716\u8207\u96B1\u79C1\u9598\u9580\\n\u6BCD\u9805\u93C8 \xB7 \u96D9\u93C8 TOC \xB7 \u6280\u80FD\u5361 \xB7 \u6392\u9664\u76EE\u9304"]',
+      '    Snap["\u6D3E\u767C\u8349\u7A3F \xB7 \u8F09\u8377\u5FEB\u7167\u8207\u7B56\u7565\\n\u524D\u7A69\u5F8C\u52D5 \xB7 \u9032\u5EA6\u627F\u63A5 \xB7 \u6B0A\u9650\u767D\u540D\u55AE"]',
+      "  end",
+      '  subgraph AGENTS["21 \u5BB6\u5167\u5EFA + \u81EA\u8A02 ACP Agent"]',
+      "    direction TB",
+      '    Run["\u57F7\u884C\u7AEF\u8207\u7D42\u7AEF\u77E9\u9663\\nagy CLI \xB7 ACP \xB7 \u684C\u9762\u7248 \xB7 11 \u5BB6\u7D42\u7AEF"]',
+      '    Logs["\u672C\u6A5F\u552F\u8B80\u65E5\u8A8C\u8207 Hooks\\nJSONL \xB7 node:sqlite \xB7 LevelDB"]',
+      "  end",
+      '  subgraph DECK["\u7E3D\u63A7\u3001\u8DE8\u7AEF\u6A4B\u63A5\u8207\u65E5\u8A8C\u56DE\u5BEB"]',
+      "    direction TB",
+      '    Panel["\u5074\u6B04 \xB7 macOS \u9078\u55AE\u6B04 \xB7 \u56DE\u8986\u4FE1\u7BB1\\nclientBridge \xB7 plugin.api \xB7 \u539F\u751F\u6A19\u984C"]',
+      '    Sync["\u7368\u7ACB\u7D50\u8AD6\u5C64\u8207\u65E5\u8A8C\u540C\u6B65\\n\u805A\u5408\u53BB\u91CD \xB7 \u7DE8\u78BC/\u554F\u7B54\u7E3D\u7D50 \xB7 \u7F3A\u65E5\u8A8C\u5F15\u5C0E"]',
+      "  end",
+      '  subgraph MEMORY["\u56DE\u9867\u3001Dream \u8A18\u61B6\u8207 Context Core"]',
+      "    direction TB",
+      '    Insight["\u5354\u4F5C\u56DE\u9867 \xB7 \u5B89\u5168\u7A3D\u6838\u8207 Dreaming\\n\u8A18\u61B6\u770B\u677F \xB7 \u8A18\u61B6\u5716\u8B5C \xB7 \u5F85\u5BE9\u78BA\u8A8D\u9589\u74B0"]',
+      '    Core["\u7D14 Node Context Core\\nCLI \xB7 stdio MCP \xB7 FTS5 + \u4E8C\u5143\u4E2D\u6587 \xB7 9 \u7AEF\u63A5\u5165"]',
+      "  end",
+      '  Task -->|"\u59D4\u6D3E\u4EFB\u52D9"| Ctx',
+      '  Ctx -->|"\u88DD\u914D\u5FEB\u7167"| Snap',
+      '  Snap -->|"\u555F\u52D5 / \u7E8C\u804A"| Run',
+      '  Run -->|"\u5BEB\u5165\u5C0D\u8A71\u8207\u4E8B\u4EF6"| Logs',
+      '  Logs -->|"\u552F\u8B80\u589E\u91CF\u6383\u63CF"| Panel',
+      '  Panel <-->|"\u62D6\u653E\u7D81\u5B9A / \u8DF3\u8F49"| Task',
+      '  Logs -->|"\u5206\u754C\u5207\u5272\u8207\u6DE8\u5316"| Sync',
+      '  Sync -->|"\u5BEB\u56DE\u539F\u4EFB\u52D9\u584A"| Views',
+      '  Logs -->|"\u7528\u91CF\u8207\u5B89\u5168\u56DE\u653E"| Insight',
+      '  Views -->|"\u65E5\u8A8C\u8B49\u64DA\u6B78\u5C6C"| Insight',
+      '  Insight -.->|"\u5DF2\u78BA\u8A8D\u8A18\u61B6\u8207\u8B77\u6B04"| Ctx',
+      '  Insight <-->|"\u8A18\u61B6\u5EAB\u8207\u63D0\u6848\u78BA\u8A8D"| Core',
+      '  Core -.->|"\u6309\u9700\u64F7\u53D6 vault/memory"| Run',
       "```"
     ].join("\n");
   }
   return [
     "```mermaid",
     "flowchart LR",
-    '  subgraph NOTE["Obsidian \u65E5\u8BB0\u4E0E\u7B14\u8BB0"]',
+    '  subgraph NOTE["Obsidian / Outline Journal \u6B63\u672C"]',
     "    direction TB",
-    '    Task["\u4EFB\u52A1\u884C / \u539F\u5730\u5206\u5F62\u770B\u677F\\n\u628A\u624B \xB7 \u62D6\u62FD \xB7 @agent \xB7 \u955C\u50CF\u5361"]',
+    '    Task["\u4EFB\u52A1\u884C \xB7 \u539F\u5730\u5206\u5F62\u770B\u677F \xB7 \u955C\u50CF\u5757\\n\u628A\u624B \xB7 \u62D6\u62FD\u6302\u5B50\u5757 \xB7 @agent \xB7 \u95EE\u7B54"]',
     '    Views["\u540C\u6E90\u56DB\u89C6\u56FE\u4E0E\u9605\u8BFB\u9884\u89C8\\n\u5927\u7EB2 \xB7 \u8868\u683C \xB7 \u5361\u7247 \xB7 \u65F6\u95F4\u7EBF \xB7 \u5BFC\u51FA"]',
     "  end",
-    '  subgraph HARNESS["\u59D4\u6D3E\u4E0E\u5B89\u5168\u62A4\u680F"]',
-    '    Ctx["Harness \u4E0A\u4E0B\u6587\u4E0E\u7B56\u7565\\n\u6BCD\u9879\u94FE \xB7 \u53CC\u94FE \xB7 \u6280\u80FD\u5361 \xB7 \u767D\u540D\u5355"]',
-    "  end",
-    '  subgraph AGENTS["14 \u5BB6\u5185\u7F6E + \u81EA\u5B9A\u4E49 ACP Agent"]',
+    '  subgraph HARNESS["Harness \u4E0A\u4E0B\u6587\u4E0E\u5B89\u5168\u62A4\u680F"]',
     "    direction TB",
-    '    Run["\u6267\u884C\u7AEF\\n\u540E\u53F0 ACP/CLI \xB7 \u684C\u9762\u7248 \xB7 \u7EC8\u7AEF"]',
-    '    Logs["\u672C\u673A\u4F1A\u8BDD\u65E5\u5FD7 / Hooks\\nJSONL \xB7 SQLite\uFF08\u53EA\u8BFB\u6570\u636E\u6E90\uFF09"]',
+    '    Ctx["\u5165\u53E3\u5730\u56FE\u4E0E\u9690\u79C1\u95F8\u95E8\\n\u6BCD\u9879\u94FE \xB7 \u53CC\u94FE TOC \xB7 \u6280\u80FD\u5361 \xB7 \u6392\u9664\u76EE\u5F55"]',
+    '    Snap["\u6D3E\u53D1\u8349\u7A3F \xB7 \u8F7D\u8377\u5FEB\u7167\u4E0E\u7B56\u7565\\n\u524D\u7A33\u540E\u52A8 \xB7 \u8FDB\u5EA6\u627F\u63A5 \xB7 \u6743\u9650\u767D\u540D\u5355"]',
     "  end",
-    '  subgraph DECK["Agent Deck \u63A7\u5236\u4E0E\u56DE\u5199"]',
+    '  subgraph AGENTS["21 \u5BB6\u5185\u7F6E + \u81EA\u5B9A\u4E49 ACP Agent"]',
     "    direction TB",
-    '    Panel["\u4FA7\u680F\u7532\u677F \xB7 \u7F6E\u9876 macOS \u83DC\u5355\u680F\\n\u5B9E\u65F6\u72B6\u6001 \xB7 \u5F85\u786E\u8BA4\u63D0\u9192 \xB7 \u76F4\u8FBE\u8DF3\u8F6C"]',
-    '    Sync["\u65E5\u5FD7\u81EA\u52A8\u56DE\u5199\u5F15\u64CE\\n\u72B6\u6001 \xB7 \u7ED3\u8BBA \xB7 \u591A\u4F1A\u8BDD\u5408\u8BA1\u65F6\u6BB5"]',
+    '    Run["\u6267\u884C\u7AEF\u4E0E\u7EC8\u7AEF\u77E9\u9635\\nagy CLI \xB7 ACP \xB7 \u684C\u9762\u7248 \xB7 11 \u5BB6\u7EC8\u7AEF"]',
+    '    Logs["\u672C\u673A\u53EA\u8BFB\u65E5\u5FD7\u4E0E Hooks\\nJSONL \xB7 node:sqlite \xB7 LevelDB"]',
     "  end",
-    '  subgraph INSIGHT["\u56DE\u987E \xB7 \u5B89\u5168\u4E0E\u957F\u671F\u8BB0\u5FC6"]',
+    '  subgraph DECK["\u603B\u63A7\u3001\u8DE8\u7AEF\u6865\u63A5\u4E0E\u65E5\u8BB0\u56DE\u5199"]',
     "    direction TB",
-    '    Dash["\u534F\u4F5C\u56DE\u987E\u4E0E\u5B89\u5168\u56DE\u653E\\n\u70ED\u529B\u56FE \xB7 \u8DE8\u4F1A\u8BDD\u4EFB\u52A1 \xB7 \u79BB\u7EBF\u5BA1\u8BA1"]',
-    '    Dream["Dreaming \u957F\u671F\u8BB0\u5FC6\\n\u63D0\u70BC\u504F\u597D\u89C4\u5F8B \xB7 \u8BB0\u5FC6\u770B\u677F\u4E0E Base"]',
+    '    Panel["\u4FA7\u680F \xB7 macOS \u83DC\u5355\u680F \xB7 \u56DE\u590D\u4FE1\u7BB1\\nclientBridge \xB7 plugin.api \xB7 \u539F\u751F\u6807\u9898"]',
+    '    Sync["\u72EC\u7ACB\u7ED3\u8BBA\u5C42\u4E0E\u65E5\u8BB0\u540C\u6B65\\n\u805A\u5408\u53BB\u91CD \xB7 \u7F16\u7801/\u95EE\u7B54\u603B\u7ED3 \xB7 \u7F3A\u65E5\u8BB0\u5F15\u5BFC"]',
+    "  end",
+    '  subgraph MEMORY["\u56DE\u987E\u3001Dream \u8BB0\u5FC6\u4E0E Context Core"]',
+    "    direction TB",
+    '    Insight["\u534F\u4F5C\u56DE\u987E \xB7 \u5B89\u5168\u5BA1\u8BA1\u4E0E Dreaming\\n\u8BB0\u5FC6\u770B\u677F \xB7 \u8BB0\u5FC6\u56FE\u8C31 \xB7 \u5F85\u5BA1\u786E\u8BA4\u95ED\u73AF"]',
+    '    Core["\u7EAF Node Context Core\\nCLI \xB7 stdio MCP \xB7 FTS5 + \u4E8C\u5143\u4E2D\u6587 \xB7 9 \u7AEF\u63A5\u5165"]',
     "  end",
     '  Task -->|"\u59D4\u6D3E\u4EFB\u52A1"| Ctx',
-    '  Ctx -->|"\u542F\u52A8 / \u7EED\u804A"| Run',
+    '  Ctx -->|"\u88C5\u914D\u5FEB\u7167"| Snap',
+    '  Snap -->|"\u542F\u52A8 / \u7EED\u804A"| Run',
     '  Run -->|"\u5199\u5165\u5BF9\u8BDD\u4E0E\u4E8B\u4EF6"| Logs',
     '  Logs -->|"\u53EA\u8BFB\u589E\u91CF\u626B\u63CF"| Panel',
     '  Panel <-->|"\u62D6\u653E\u7ED1\u5B9A / \u8DF3\u8F6C"| Task',
-    '  Logs -->|"\u96F6\u70B9\u5206\u5272\u4E0E\u53E3\u8BED\u8FC7\u6EE4"| Sync',
+    '  Logs -->|"\u5206\u754C\u5207\u5272\u4E0E\u51C0\u5316"| Sync',
     '  Sync -->|"\u5199\u56DE\u539F\u4EFB\u52A1\u5757"| Views',
-    '  Logs -->|"\u7528\u91CF\u4E0E\u5B89\u5168\u56DE\u653E"| Dash',
-    '  Dash -.->|"\u767D\u540D\u5355\u95ED\u73AF"| Ctx',
-    '  Views -->|"\u65E5\u8BB0\u8BC1\u636E\u5F52\u5C5E"| Dash',
-    '  Views -->|"\u8FD1 14 \u5929\u8BC1\u636E"| Dream',
+    '  Logs -->|"\u7528\u91CF\u4E0E\u5B89\u5168\u56DE\u653E"| Insight',
+    '  Views -->|"\u65E5\u8BB0\u8BC1\u636E\u5F52\u5C5E"| Insight',
+    '  Insight -.->|"\u5DF2\u786E\u8BA4\u8BB0\u5FC6\u4E0E\u62A4\u680F"| Ctx',
+    '  Insight <-->|"\u8BB0\u5FC6\u5E93\u4E0E\u63D0\u6848\u786E\u8BA4"| Core',
+    '  Core -.->|"\u6309\u9700\u8C03\u53D6 vault/memory"| Run',
     "```"
   ].join("\n");
 }
@@ -47618,7 +47789,7 @@ function renderAboutTab(tab, body) {
   const flowCard = tab.card(
     body,
     t("\u6838\u5FC3\u7ED3\u6784\u4E0E\u4FE1\u606F\u6D41\u8F6C"),
-    t("\u4ECE\u7B14\u8BB0\u59D4\u6D3E\uFF0C\u672C\u673A\u53EA\u8BFB\u91C7\u96C6\u591A\u7AEF\u65E5\u5FD7\uFF0C\u72B6\u6001\u4E0E\u7ED3\u8BBA\u56DE\u5199\u539F\u4EFB\u52A1\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u6570\u636E\u4E0E\u957F\u671F\u8BB0\u5FC6\u3002")
+    t("Markdown \u4E3A\u6B63\u672C\uFF1A\u63D0\u53D6\u4E0A\u4E0B\u6587\u59D4\u6D3E\u7ED9 21 \u5BB6\u5185\u7F6E\u6216\u81EA\u5B9A\u4E49 Agent\uFF0C\u53EA\u8BFB\u91C7\u96C6\u65E5\u5FD7\u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u8BBA\uFF0C\u518D\u6C89\u6DC0\u4E3A\u56DE\u987E\u3001\u957F\u671F\u8BB0\u5FC6\u4E0E\u5916\u90E8 MCP / CLI \u4E0A\u4E0B\u6587\u670D\u52A1\u3002")
   );
   const diagramEl = flowCard.createDiv({ cls: "ad-about-diagram" });
   tab.renderAboutDiagram(diagramEl);
@@ -47640,7 +47811,38 @@ function renderAboutTab(tab, body) {
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("\u7248\u672C {version} \xB7 Apache-2.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("\u6B22\u8FCE\u5728 GitHub Issues \u53CD\u9988 bug\uFF0C\u6216\u5728 Roadmap \u63D0\u4EA4\u5EFA\u8BAE\u5E76\u4E3A\u4F60\u671F\u5F85\u7684\u65B9\u5411\u6295\u7968\u3002") });
-  tab.rowToggle(c, t("\u542F\u52A8\u65F6\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C"), t("\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u793A\u5E76\u63D0\u4F9B\u4E00\u952E\u8DF3\u8F6C\u66F4\u65B0"), p.settings.updateCheck !== false, (v) => {
+  const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true });
+  if (availableUpdate) {
+    const updBanner = c.createDiv({ cls: "ad-about-update" });
+    const updText = updBanner.createDiv({ cls: "ad-about-update__text" });
+    updText.createSpan({
+      text: t("\u5DF2\u6709\u65B0\u7248\u672C v{latest}\uFF08\u5F53\u524D v{current}\uFF09", {
+        latest: availableUpdate.latestVersion,
+        current: availableUpdate.currentVersion
+      })
+    });
+    if (availableUpdate.skipped) {
+      updText.createSpan({ cls: "ad-about-update__badge", text: t("\u5DF2\u8DF3\u8FC7\u63D0\u9192") });
+    }
+    const updActs = updBanner.createDiv({ cls: "ad-about-update__actions" });
+    tab.bigButton(updActs, t("\u53BB\u66F4\u65B0"), () => p.openExternal(availableUpdate.url), "ad-btn--primary");
+    if (!isDesktopHost(p.app) && p.app?.setting?.openTabById) {
+      tab.bigButton(updActs, t("\u793E\u533A\u63D2\u4EF6\u9875"), () => {
+        p.app.setting.open?.();
+        p.app.setting.openTabById("community-plugins");
+      });
+    }
+    if (!availableUpdate.skipped) {
+      tab.bigButton(updActs, t("\u8DF3\u8FC7\u6B64\u7248"), () => {
+        p.settings.updateSkippedVersion = availableUpdate.latestVersion;
+        p.saveSettings?.()?.catch?.(() => {
+        });
+        p.refreshUI?.();
+        tab.display();
+      });
+    }
+  }
+  tab.rowToggle(c, t("\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C"), t("\u542F\u52A8\u65F6\u4E0E\u6301\u7EED\u8FD0\u884C\u671F\u95F4\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u9192\u5E76\u5728\u9762\u677F\u4E0E\u5173\u4E8E\u9875\u4FDD\u7559\u5165\u53E3"), p.settings.updateCheck !== false, (v) => {
     p.settings.updateCheck = v;
     p.saveSettings();
   });
@@ -47652,11 +47854,12 @@ function renderAboutTab(tab, body) {
       await p.checkForUpdates({ manual: true });
     } finally {
       checkBtn.disabled = false;
+      if (c.isConnected !== false) tab.display();
     }
   });
   tab.bigButton(btns, t("\u6253\u5F00 GitHub \u4ED3\u5E93"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck"));
   tab.bigButton(btns, t("\u53CD\u9988 Issue"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
-  tab.bigButton(btns, t("\u67E5\u770B Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#whistlist"));
+  tab.bigButton(btns, t("\u67E5\u770B Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
   tab.bigButton(btns, t("\u590D\u5236\u8C03\u8BD5\u4FE1\u606F"), async () => {
     const text = JSON.stringify({ version: p.manifest.version, settings: p.settings, files: p.usage.files.size, sessions: p.usage.meta.size, errors: p.usage.errors }, null, 2);
     writeClipboard(text, { app: p.app });
@@ -64657,67 +64860,6 @@ var import_child_process8 = require("child_process");
 var obsidianNs3 = __toESM(require("obsidian"), 1);
 var import_obsidian33 = require("obsidian");
 
-// src/update-check.js
-var RELEASES_API_URL = "https://api.github.com/repos/MatsuriMW/obsidian-agent-deck/releases/latest";
-var RELEASES_PAGE_URL = "https://github.com/MatsuriMW/obsidian-agent-deck/releases/latest";
-var UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1e3;
-function normalizeVersion(raw) {
-  const clean2 = String(raw || "").trim().replace(/^v/i, "").split(/[-+]/)[0];
-  if (!clean2) return "";
-  return clean2;
-}
-function compareVersions(a, b) {
-  const pa = normalizeVersion(a).split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const pb = normalizeVersion(b).split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const da = pa[i] || 0;
-    const db = pb[i] || 0;
-    if (da > db) return 1;
-    if (da < db) return -1;
-  }
-  return 0;
-}
-function isNewerVersion(latest, current) {
-  if (!normalizeVersion(latest) || !normalizeVersion(current)) return false;
-  return compareVersions(latest, current) > 0;
-}
-function shouldAutoCheckUpdate(settings, now = Date.now()) {
-  if (settings?.updateCheck === false) return false;
-  const last = Number(settings?.updateCheckLastAt || 0);
-  return !last || now - last >= UPDATE_CHECK_INTERVAL_MS;
-}
-function shouldPromptUpdate(latest, current, settings, { manual = false } = {}) {
-  if (!isNewerVersion(latest, current)) return false;
-  if (!manual && settings?.updateSkippedVersion && compareVersions(latest, settings.updateSkippedVersion) === 0) {
-    return false;
-  }
-  return true;
-}
-async function checkLatestRelease({ currentVersion, fetchJson, url = RELEASES_API_URL } = {}) {
-  if (typeof fetchJson !== "function") {
-    throw new Error("fetchJson is required");
-  }
-  const data = await fetchJson(url);
-  if (!data || typeof data !== "object") {
-    throw new Error("Invalid release payload");
-  }
-  const latestVersion = normalizeVersion(data.tag_name || data.name || "");
-  if (!latestVersion) {
-    throw new Error("Missing release version");
-  }
-  const releaseUrl = String(data.html_url || "").trim() || RELEASES_PAGE_URL;
-  const notes = String(data.body || "").trim().slice(0, 600);
-  return {
-    currentVersion: normalizeVersion(currentVersion),
-    latestVersion,
-    hasUpdate: isNewerVersion(latestVersion, currentVersion),
-    url: releaseUrl,
-    notes,
-    publishedAt: String(data.published_at || "")
-  };
-}
-
 // src/welcome-demo.js
 var SHOWCASE_VERSION = "1.10.0";
 var SHOWCASE_RELEASE_FLOOR = "1.13.29";
@@ -65458,6 +65600,14 @@ function openExternal2(plugin, url) {
   return openExternal(url, { app: plugin.app });
 }
 async function checkForUpdates(plugin, { manual = false } = {}) {
+  while (plugin._updateCheckPromise) {
+    if (!manual) return null;
+    try {
+      await plugin._updateCheckPromise;
+    } catch {
+    }
+    if (plugin._unloaded) return null;
+  }
   if (plugin._unloaded) return null;
   if (!manual && !shouldAutoCheckUpdate(plugin.settings)) return null;
   const fetchJson = async (url) => {
@@ -65469,21 +65619,32 @@ async function checkForUpdates(plugin, { manual = false } = {}) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   };
-  try {
-    const info = await checkLatestRelease({ currentVersion: plugin.manifest?.version || "0.0.0", fetchJson });
-    plugin.settings.updateCheckLastAt = Date.now();
-    plugin.saveSettings().catch(() => {
-    });
-    if (shouldPromptUpdate(info.latestVersion, info.currentVersion, plugin.settings, { manual })) {
-      plugin.promptUpdate(info);
-    } else if (manual) {
-      new import_obsidian33.Notice(t("Agent Deck \u5DF2\u662F\u6700\u65B0\u7248\u672C v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4e3);
+  const run = (async () => {
+    try {
+      plugin.settings.updateCheckLastAt = Date.now();
+      plugin.saveSettings?.()?.catch?.(() => {
+      });
+      const info = await checkLatestRelease({ currentVersion: plugin.manifest?.version || "0.0.0", fetchJson });
+      plugin.settings.updateLatestVersion = info.hasUpdate ? info.latestVersion : "";
+      plugin.settings.updateLatestUrl = info.hasUpdate ? info.url : "";
+      plugin.saveSettings?.()?.catch?.(() => {
+      });
+      plugin.refreshUI?.();
+      if (shouldPromptUpdate(info.latestVersion, info.currentVersion, plugin.settings, { manual })) {
+        plugin.promptUpdate(info);
+      } else if (manual) {
+        new import_obsidian33.Notice(t("Agent Deck \u5DF2\u662F\u6700\u65B0\u7248\u672C v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4e3);
+      }
+      return info;
+    } catch (e) {
+      if (manual) new import_obsidian33.Notice(t("\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A{error}", { error: String(e?.message || e) }), 6e3);
+      return null;
+    } finally {
+      if (plugin._updateCheckPromise === run) plugin._updateCheckPromise = null;
     }
-    return info;
-  } catch (e) {
-    if (manual) new import_obsidian33.Notice(t("\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A{error}", { error: String(e?.message || e) }), 6e3);
-    return null;
-  }
+  })();
+  plugin._updateCheckPromise = run;
+  return await run;
 }
 function promptUpdate(plugin, info) {
   if (typeof document === "undefined") return;
@@ -65527,6 +65688,7 @@ function promptUpdate(plugin, info) {
     plugin.settings.updateSkippedVersion = info.latestVersion;
     plugin.saveSettings().catch(() => {
     });
+    plugin.refreshUI?.();
   });
   wrap.appendChild(bar);
   frag.appendChild(wrap);
@@ -66213,6 +66375,11 @@ var AgentDeckPlugin = class extends import_obsidian35.Plugin {
       this.defer(() => this.maybeOpenWelcomeShowcase().catch((e) => console.error("[agent-deck] showcase", e)), 600);
       this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {
       }), 12e3);
+      this.registerInterval(window.setInterval(
+        () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {
+        })),
+        UPDATE_CHECK_POLL_MS
+      ));
     });
   }
   onunload() {

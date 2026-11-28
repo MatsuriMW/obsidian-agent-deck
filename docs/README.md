@@ -1,7 +1,7 @@
 # Agent Deck 文档导航
 
 - [`../AGENTS.md`](../AGENTS.md)：源码边界、模块-Spec 快速路由、核心不变式与完整门禁命令。
-- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前交付基线（`v1.13.43`）、双平台实测边界、活跃 Backlog 与快捷键速查（安装时同步为库内 `README-交接.md`）。
+- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前交付基线（`v1.13.44`）、双平台实测边界、活跃 Backlog 与快捷键速查（安装时同步为库内 `README-交接.md`）。
 - [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md)：`src/` 全量模块目录树 × 分层依赖 DAG × 跨宿主 API（`plugin.api` / `clientBridge` / `app.hostBridge`）。
 
 ## 1. 活契约（Living Specs — 改动对应模块必须同步）
@@ -22,7 +22,7 @@
 
 | 文档 | 定位 | 关联代码状态 |
 | --- | --- | --- |
-| [`specs/vision-markdown-harness.zh-CN.md`](specs/vision-markdown-harness.zh-CN.md) | **核心构想**：Markdown 即 Harness、结构优先、与 RAG 分野及红线 | 已落地映射对齐 `1.13.43` |
+| [`specs/vision-markdown-harness.zh-CN.md`](specs/vision-markdown-harness.zh-CN.md) | **核心构想**：Markdown 即 Harness、结构优先、与 RAG 分野及红线 | 已落地映射对齐 `1.13.44` |
 | [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) | **Milestone 路线图（v4）**：M0–M3 演进、并行轨道 W/A/T、止损线与自审记录 | M0–M1.3 已落地，M2/M3 按步推进 |
 | [`specs/teleagent-adapter.zh-CN.md`](specs/teleagent-adapter.zh-CN.md) | **TeleAgent 接入方案**：本地 SQLite 实测表、填入派发与防误绑设计 | P0/P1 与 Linux/Win 派发已合入并完成模块化拆分 |
 | [`specs/fractal-boards-roadmap.md`](specs/fractal-boards-roadmap.md) | **分形看板演进**：WorkFlowy 式原位看板、局部聚焦与镜像红线 | 一期见 `src/fractal-board.js` / `src/memory-board.js` / `src/workbench-note.js` |

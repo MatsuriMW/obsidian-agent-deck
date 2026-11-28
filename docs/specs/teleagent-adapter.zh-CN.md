@@ -98,8 +98,8 @@ TeleAgent 的 `session` 表没有 `time_busy` / `idle_outcome`，无法像新版
 - 68 个云端会话 `directory` 为空：回退顺序为 `workspace_id` 映射 → 标题前缀 → 归入「未归类」，**不猜测**。
 - `session.parent_id` 非空的可作为子会话来展示，与 DSH/Antigravity 的子块展示规则一致。
 
-> [!NOTE] 模块拆分说明（`v1.13.43`）
-> 本方案 P0/P1 与填入派发已合入主干并经 `1.13.43` 模块化重构：§3–§4 中出现的 `src/delegation.js:632`、`src/readers.js`、`src/settings.js` 为合入前的设计期坐标；现行归属模块分布于 [`src/teleagent.js`](../../src/teleagent.js)、[`src/teleagent-dispatch.js`](../../src/teleagent-dispatch.js)、[`src/teleagent-dispatch-linux.js`](../../src/teleagent-dispatch-linux.js)、[`src/session-paths.js`](../../src/session-paths.js)、[`src/usage-adapters.js`](../../src/usage-adapters.js)、[`src/delegation.js`](../../src/delegation.js)、[`src/note-delegation.js`](../../src/note-delegation.js)、[`src/settings-delegate.js`](../../src/settings-delegate.js) 与 [`src/settings-record.js`](../../src/settings-record.js)。
+> [!NOTE] 模块拆分说明（`v1.13.44`）
+> 本方案 P0/P1 与填入派发已合入主干并经 `1.13.44` 模块化重构：§3–§4 中出现的 `src/delegation.js:632`、`src/readers.js`、`src/settings.js` 为合入前的设计期坐标；现行归属模块分布于 [`src/teleagent.js`](../../src/teleagent.js)、[`src/teleagent-dispatch.js`](../../src/teleagent-dispatch.js)、[`src/teleagent-dispatch-linux.js`](../../src/teleagent-dispatch-linux.js)、[`src/session-paths.js`](../../src/session-paths.js)、[`src/usage-adapters.js`](../../src/usage-adapters.js)、[`src/delegation.js`](../../src/delegation.js)、[`src/note-delegation.js`](../../src/note-delegation.js)、[`src/settings-delegate.js`](../../src/settings-delegate.js) 与 [`src/settings-record.js`](../../src/settings-record.js)。
 
 ## 3. 委派设计（WorkBuddy 同款「复制 + 唤起」）
 

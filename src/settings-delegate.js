@@ -366,15 +366,21 @@ export function renderDelegateTab(tab, body) {
     const passiveAgents = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id))
       .filter((id) => p.agentEnabled(id) && !AGENTS[id]?.customAcp && !configuredIds.has(id));
     if (passiveAgents.length) {
-      const passive = agentConfigCard.createDiv({ cls: "ad-delegate-passive" });
-      passive.createDiv({ cls: "ad-delegate-passive__title", text: t("仅客户端交接 / 追踪") });
+      const passive = agentConfigCard.createEl("details", { cls: "ad-subdetails ad-delegate-passive" });
+      passive.dataset.section = "passive-agents";
+      passive.open = tab.subOpen["passive-agents"] ?? false;
+      passive.ontoggle = () => { if (passive.isConnected) tab.subOpen["passive-agents"] = passive.open; };
+      const sum = passive.createEl("summary", { cls: "ad-subdetails__head ad-delegate-passive__head" });
+      sum.createSpan({ cls: "ad-delegate-passive__title", text: t("仅客户端交接 / 追踪") });
+      sum.createSpan({ cls: "ad-delegate-passive__count", text: String(passiveAgents.length) });
+      const passiveBody = passive.createDiv({ cls: "ad-subdetails__body" });
       for (const id of passiveAgents) {
         const desc = id === "workbuddy"
           ? t("客户端交接 · 在客户端选择模型")
           : (id === "teleagent"
             ? t("客户端复制 / 填入交接 · 暂不支持后台委派")
             : t("会话追踪与记录（暂不支持后台委派）"));
-        const r = tab.row(passive, AGENTS[id].name, "", desc);
+        const r = tab.row(passiveBody, AGENTS[id].name, "", desc);
         r.dataset.agent = id;
       }
     }

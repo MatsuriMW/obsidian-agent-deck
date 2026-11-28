@@ -1,6 +1,6 @@
 # Harness 演进路线图：按 Milestone 推进上下文引擎
 
-状态：**v4（按 Milestone 重构；M1.3 已随 `1.13.32–1.13.43` 落地，详见各节 ✅ 标注）**｜基线：`1.12.2` 起步 → 当前 `1.13.43`｜Linear：[`P-MAT-42`](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+状态：**v4（按 Milestone 重构；M1.3 已随 `1.13.32–1.13.44` 落地，详见各节 ✅ 标注）**｜基线：`1.12.2` 起步 → 当前 `1.13.44`｜Linear：[`P-MAT-42`](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`information-flow.zh-CN.md`](information-flow.zh-CN.md) · [`harness-delta-2026-11-18.zh-CN.md`](harness-delta-2026-11-18.zh-CN.md) · [`dream-shared-memory.md`](dream-shared-memory.md) · [`fractal-boards-roadmap.md`](fractal-boards-roadmap.md)
 
@@ -233,7 +233,7 @@
 
 | 轨道 | 事项 | 说明与边界 |
 | --- | --- | --- |
-| **轨道 W：Windows 跨平台实现与真机验收** | ✅ 跨平台底座与双宿主桥已随 `1.13.1–1.13.43` 合入 `main`（`src/platform.js` 路径归一化/原子写/`quoteHookArg`、`src/host-bridge.js`、`src/client-bridge.js`、`src/sqlite.js` 内置 `node:sqlite` 消除 `sqlite3.exe` 依赖、`src/security.js` `execCli` 与 `taskkill /T /F` 进程树清理、`agy --input-format stream-json` stdin 传参、PowerShell UTF-8 启动器、`parseWindowsRegProxy`、`APPDATA`/长路径/联结防护及 GitHub Actions `windows-latest` CI 矩阵）；⏳ **待补**：Windows 真机 Obsidian / Outline Journal GUI 交互、非 `wt.exe` 终端切换与桌面客户端实测 | 跨平台核心路径与单测已在 CI 验证通过；仅缺 Windows 真机实操回归 |
+| **轨道 W：Windows 跨平台实现与真机验收** | ✅ 跨平台底座与双宿主桥已随 `1.13.1–1.13.44` 合入 `main`（`src/platform.js` 路径归一化/原子写/`quoteHookArg`、`src/host-bridge.js`、`src/client-bridge.js`、`src/sqlite.js` 内置 `node:sqlite` 消除 `sqlite3.exe` 依赖、`src/security.js` `execCli` 与 `taskkill /T /F` 进程树清理、`agy --input-format stream-json` stdin 传参、PowerShell UTF-8 启动器、`parseWindowsRegProxy`、`APPDATA`/长路径/联结防护及 GitHub Actions `windows-latest` CI 矩阵）；⏳ **待补**：Windows 真机 Obsidian / Outline Journal GUI 交互、非 `wt.exe` 终端切换与桌面客户端实测 | 跨平台核心路径与单测已在 CI 验证通过；仅缺 Windows 真机实操回归 |
 | **轨道 A：Agent 委派、追踪与终端矩阵扩展（既有能力纵深扩展）** | ✅ 21 家内置 Agent 扩展（含 Hermes Agent、千问办公、Kimi Code、MiniMax Code、Muse、TeleAgent、Cindy、Orca、豆包工作、Gemini CLI、Trae）及 11 家表驱动终端注册表 `src/terminals.js` 均已合入 `main`；⏳ 持续演进：**Claude 客户端直接委派**与更多社区新客户端适配 | 属于既有追踪/委派能力的横向深入，与 M1 上下文主线互补；M1.3 stdio Context MCP 已冻结，新增 Agent 可直接接入同一套上下文提供者，仍遵守 `acp-integration.zh-CN.md` 三原则与“缺失 token 绝不估算”红线 |
 | **轨道 T1：既有追踪与核验（高优维护）** | `MAT-629` Muse 会话追踪、`MAT-630` Claude CLI 全链路复核 | 按现有 `agent-ingestors.js` / `agent-registry.js` 规范推进，不改动 `harness.js` 主干 |
 | **轨道 T2：既定分支收口与体验债（低优，M1 后再排）** | `MAT-622` Cursor Windows 实测、`MAT-623` 阅读视图评估、`MAT-624` 分形看板剩余说明整理、`MAT-625` Dashboard 任务闭环率、`MAT-631` 工具时间线/推理面板、`MAT-632` ACP 流式回写与 `allow_always`、`MAT-479` 其余重构（token 累加、设置样板、面板 HTML 性能） | 均排在 M1 之后，避免分散注意力 |

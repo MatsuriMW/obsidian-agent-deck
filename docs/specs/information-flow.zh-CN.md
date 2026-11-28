@@ -1,6 +1,6 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 状态：**2026-11-28 对齐 `1.13.43` + `src/context-core/`（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / `status: proposed` 隔离）+ 生产 `entryMapMode` 自动分流**（对应模块见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 状态：**2026-11-29 对齐 `1.13.44` + `src/context-core/`（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / `status: proposed` 隔离）+ 生产 `entryMapMode` 自动分流**（对应模块见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/reply-*.js`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。
@@ -190,7 +190,7 @@ flowchart TB
 
 ---
 
-## 代码落点对照（当前基线 `1.13.43`）
+## 代码落点对照（当前基线 `1.13.44`）
 
 | 步骤 | 代码坐标 | 说明 |
 |---|---|---|

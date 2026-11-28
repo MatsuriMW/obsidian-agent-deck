@@ -4,88 +4,142 @@ import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { agentIcon } from "./icons.js";
-import { writeClipboard } from "./host-bridge.js";
+import { writeClipboard, isDesktopHost } from "./host-bridge.js";
 import { t, currentLanguage, listCustomLocales } from "./i18n.js";
+import { getAvailableUpdate } from "./update-check.js";
 
 export function aboutArchitectureMermaid(lang) {
   if (lang === "en") {
     return [
       "```mermaid",
       "flowchart LR",
-      '  subgraph NOTE["Obsidian Journal & Notes"]',
+      '  subgraph NOTE["Obsidian / Outline Journal"]',
       "    direction TB",
-      '    Task["Task Line / In-Place Board\\nGrip · Drag · @agent · Mirror"]',
-      '    Views["Multi-View & Reading Preview\\nOutline · Table · Cards · Timeline · Export"]',
+      '    Task["Task Line · In-Place Board · Mirror\\nGrip · Drag Nest · @agent · Reply"]',
+      '    Views["Four Record Views & Reading\\nOutline · Table · Cards · Timeline · Export"]',
       "  end",
-      '  subgraph HARNESS["Delegation & Guardrails"]',
-      '    Ctx["Harness Context & Policy\\nAncestors · Wikilinks · Skills · Allowlist"]',
-      "  end",
-      '  subgraph AGENTS["14 Built-in + Custom ACP Agents"]',
+      '  subgraph HARNESS["Harness Context & Policy"]',
       "    direction TB",
-      '    Run["Runners\\nACP/CLI · Desktop · Terminal"]',
-      '    Logs["Local Logs & Hooks\\nJSONL · SQLite (Read-only)"]',
+      '    Ctx["Entry Map & Privacy Gate\\nAncestors · Wikilink TOC · Skills · Excluded"]',
+      '    Snap["Draft · Payload Snapshot & Guardrails\\nStable-First Prefix · Progress · Allowlist"]',
       "  end",
-      '  subgraph DECK["Agent Deck Control & Sync"]',
+      '  subgraph AGENTS["21 Built-in + Custom ACP Agents"]',
       "    direction TB",
-      '    Panel["Sidebar & Pinned macOS Bar\\nLive Status · Alerts · Jump"]',
-      '    Sync["Journal Auto-Sync\\nStatus · Conclusions · Combined Metrics"]',
+      '    Run["Runners & Terminals\\nagy · ACP · CLI · Desktop · 11 Terminals"]',
+      '    Logs["Local Logs & Hooks (Read-Only)\\nJSONL · node:sqlite · LevelDB"]',
       "  end",
-      '  subgraph INSIGHT["Review · Security & Memory"]',
+      '  subgraph DECK["Control, Cross-Host & Sync"]',
       "    direction TB",
-      '    Dash["Dashboard & Security Replay\\nHeatmap · Multi-Session Tasks · Audit"]',
-      '    Dream["Dreaming Memory\\nFacts/Patterns · Memory Base & Board"]',
+      '    Panel["Sidebar · macOS Bar · Reply Inbox\\nclientBridge · plugin.api · Native Titles"]',
+      '    Sync["Conclusion Layer & Journal Sync\\nDedupe · Code/QA Summary · Policy Modal"]',
+      "  end",
+      '  subgraph MEMORY["Review, Dreaming & Context Core"]',
+      "    direction TB",
+      '    Insight["Dashboard · Audit & Dreaming\\nBoard · Memory Graph · Proposed Review"]',
+      '    Core["Pure Node Context Core\\nCLI · stdio MCP · FTS5 + CJK · 9 Clients"]',
       "  end",
       '  Task -->|"Delegate"| Ctx',
-      '  Ctx -->|"Launch / Resume"| Run',
+      '  Ctx -->|"Assemble"| Snap',
+      '  Snap -->|"Launch / Resume"| Run',
       '  Run -->|"Transcripts & Events"| Logs',
       '  Logs -->|"Incremental Scan"| Panel',
       '  Panel <-->|"Drag Bind / Jump"| Task',
-      '  Logs -->|"00:00 Split & Noise Filter"| Sync',
+      '  Logs -->|"00:00 Split & Clean"| Sync',
       '  Sync -->|"Write Back"| Views',
-      '  Logs -->|"Usage & Security Replay"| Dash',
-      '  Dash -.->|"Allowlist Guardrails"| Ctx',
-      '  Views -->|"Daily Evidence"| Dash',
-      '  Views -->|"14-Day Evidence"| Dream',
+      '  Logs -->|"Usage & Audit"| Insight',
+      '  Views -->|"Journal Evidence"| Insight',
+      '  Insight -.->|"Confirmed Memory & Policy"| Ctx',
+      '  Insight <-->|"Store & Confirm"| Core',
+      '  Core -.->|"On-Demand vault/memory"| Run',
+      "```",
+    ].join("\n");
+  }
+  if (lang === "zh-TW") {
+    return [
+      "```mermaid",
+      "flowchart LR",
+      '  subgraph NOTE["Obsidian / Outline Journal 正本"]',
+      "    direction TB",
+      '    Task["任務行 · 原地分形看板 · 鏡像塊\\n把手 · 拖拽掛子塊 · @agent · 問答"]',
+      '    Views["同源四視圖與閱讀預覽\\n大綱 · 表格 · 卡片 · 時間線 · 匯出"]',
+      "  end",
+      '  subgraph HARNESS["Harness 上下文與安全護欄"]',
+      "    direction TB",
+      '    Ctx["入口地圖與隱私閘門\\n母項鏈 · 雙鏈 TOC · 技能卡 · 排除目錄"]',
+      '    Snap["派發草稿 · 載荷快照與策略\\n前穩後動 · 進度承接 · 權限白名單"]',
+      "  end",
+      '  subgraph AGENTS["21 家內建 + 自訂 ACP Agent"]',
+      "    direction TB",
+      '    Run["執行端與終端矩陣\\nagy CLI · ACP · 桌面版 · 11 家終端"]',
+      '    Logs["本機唯讀日誌與 Hooks\\nJSONL · node:sqlite · LevelDB"]',
+      "  end",
+      '  subgraph DECK["總控、跨端橋接與日誌回寫"]',
+      "    direction TB",
+      '    Panel["側欄 · macOS 選單欄 · 回覆信箱\\nclientBridge · plugin.api · 原生標題"]',
+      '    Sync["獨立結論層與日誌同步\\n聚合去重 · 編碼/問答總結 · 缺日誌引導"]',
+      "  end",
+      '  subgraph MEMORY["回顧、Dream 記憶與 Context Core"]',
+      "    direction TB",
+      '    Insight["協作回顧 · 安全稽核與 Dreaming\\n記憶看板 · 記憶圖譜 · 待審確認閉環"]',
+      '    Core["純 Node Context Core\\nCLI · stdio MCP · FTS5 + 二元中文 · 9 端接入"]',
+      "  end",
+      '  Task -->|"委派任務"| Ctx',
+      '  Ctx -->|"裝配快照"| Snap',
+      '  Snap -->|"啟動 / 續聊"| Run',
+      '  Run -->|"寫入對話與事件"| Logs',
+      '  Logs -->|"唯讀增量掃描"| Panel',
+      '  Panel <-->|"拖放綁定 / 跳轉"| Task',
+      '  Logs -->|"分界切割與淨化"| Sync',
+      '  Sync -->|"寫回原任務塊"| Views',
+      '  Logs -->|"用量與安全回放"| Insight',
+      '  Views -->|"日誌證據歸屬"| Insight',
+      '  Insight -.->|"已確認記憶與護欄"| Ctx',
+      '  Insight <-->|"記憶庫與提案確認"| Core',
+      '  Core -.->|"按需擷取 vault/memory"| Run',
       "```",
     ].join("\n");
   }
   return [
     "```mermaid",
     "flowchart LR",
-    '  subgraph NOTE["Obsidian 日记与笔记"]',
+    '  subgraph NOTE["Obsidian / Outline Journal 正本"]',
     "    direction TB",
-    '    Task["任务行 / 原地分形看板\\n把手 · 拖拽 · @agent · 镜像卡"]',
+    '    Task["任务行 · 原地分形看板 · 镜像块\\n把手 · 拖拽挂子块 · @agent · 问答"]',
     '    Views["同源四视图与阅读预览\\n大纲 · 表格 · 卡片 · 时间线 · 导出"]',
     "  end",
-    '  subgraph HARNESS["委派与安全护栏"]',
-    '    Ctx["Harness 上下文与策略\\n母项链 · 双链 · 技能卡 · 白名单"]',
-    "  end",
-    '  subgraph AGENTS["14 家内置 + 自定义 ACP Agent"]',
+    '  subgraph HARNESS["Harness 上下文与安全护栏"]',
     "    direction TB",
-    '    Run["执行端\\n后台 ACP/CLI · 桌面版 · 终端"]',
-    '    Logs["本机会话日志 / Hooks\\nJSONL · SQLite（只读数据源）"]',
+    '    Ctx["入口地图与隐私闸门\\n母项链 · 双链 TOC · 技能卡 · 排除目录"]',
+    '    Snap["派发草稿 · 载荷快照与策略\\n前稳后动 · 进度承接 · 权限白名单"]',
     "  end",
-    '  subgraph DECK["Agent Deck 控制与回写"]',
+    '  subgraph AGENTS["21 家内置 + 自定义 ACP Agent"]',
     "    direction TB",
-    '    Panel["侧栏甲板 · 置顶 macOS 菜单栏\\n实时状态 · 待确认提醒 · 直达跳转"]',
-    '    Sync["日志自动回写引擎\\n状态 · 结论 · 多会话合计时段"]',
+    '    Run["执行端与终端矩阵\\nagy CLI · ACP · 桌面版 · 11 家终端"]',
+    '    Logs["本机只读日志与 Hooks\\nJSONL · node:sqlite · LevelDB"]',
     "  end",
-    '  subgraph INSIGHT["回顾 · 安全与长期记忆"]',
+    '  subgraph DECK["总控、跨端桥接与日记回写"]',
     "    direction TB",
-    '    Dash["协作回顾与安全回放\\n热力图 · 跨会话任务 · 离线审计"]',
-    '    Dream["Dreaming 长期记忆\\n提炼偏好规律 · 记忆看板与 Base"]',
+    '    Panel["侧栏 · macOS 菜单栏 · 回复信箱\\nclientBridge · plugin.api · 原生标题"]',
+    '    Sync["独立结论层与日记同步\\n聚合去重 · 编码/问答总结 · 缺日记引导"]',
+    "  end",
+    '  subgraph MEMORY["回顾、Dream 记忆与 Context Core"]',
+    "    direction TB",
+    '    Insight["协作回顾 · 安全审计与 Dreaming\\n记忆看板 · 记忆图谱 · 待审确认闭环"]',
+    '    Core["纯 Node Context Core\\nCLI · stdio MCP · FTS5 + 二元中文 · 9 端接入"]',
     "  end",
     '  Task -->|"委派任务"| Ctx',
-    '  Ctx -->|"启动 / 续聊"| Run',
+    '  Ctx -->|"装配快照"| Snap',
+    '  Snap -->|"启动 / 续聊"| Run',
     '  Run -->|"写入对话与事件"| Logs',
     '  Logs -->|"只读增量扫描"| Panel',
     '  Panel <-->|"拖放绑定 / 跳转"| Task',
-    '  Logs -->|"零点分割与口语过滤"| Sync',
+    '  Logs -->|"分界切割与净化"| Sync',
     '  Sync -->|"写回原任务块"| Views',
-    '  Logs -->|"用量与安全回放"| Dash',
-    '  Dash -.->|"白名单闭环"| Ctx',
-    '  Views -->|"日记证据归属"| Dash',
-    '  Views -->|"近 14 天证据"| Dream',
+    '  Logs -->|"用量与安全回放"| Insight',
+    '  Views -->|"日记证据归属"| Insight',
+    '  Insight -.->|"已确认记忆与护栏"| Ctx',
+    '  Insight <-->|"记忆库与提案确认"| Core',
+    '  Core -.->|"按需调取 vault/memory"| Run',
     "```",
   ].join("\n");
 }
@@ -159,7 +213,7 @@ export function renderAboutTab(tab, body) {
   const flowCard = tab.card(
     body,
     t("核心结构与信息流转"),
-    t("从笔记委派，本机只读采集多端日志，状态与结论回写原任务，再沉淀为回顾数据与长期记忆。"),
+    t("Markdown 为正本：提取上下文委派给 21 家内置或自定义 Agent，只读采集日志回写状态与结论，再沉淀为回顾、长期记忆与外部 MCP / CLI 上下文服务。"),
   );
   const diagramEl = flowCard.createDiv({ cls: "ad-about-diagram" });
   tab.renderAboutDiagram(diagramEl);
@@ -181,16 +235,50 @@ export function renderAboutTab(tab, body) {
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("版本 {version} · Apache-2.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("欢迎在 GitHub Issues 反馈 bug，或在 Roadmap 提交建议并为你期待的方向投票。") });
-  tab.rowToggle(c, t("启动时自动检查新版本"), t("每天最多检查一次 GitHub Releases，有新版时提示并提供一键跳转更新"), p.settings.updateCheck !== false, (v) => { p.settings.updateCheck = v; p.saveSettings(); });
+  const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true });
+  if (availableUpdate) {
+    const updBanner = c.createDiv({ cls: "ad-about-update" });
+    const updText = updBanner.createDiv({ cls: "ad-about-update__text" });
+    updText.createSpan({
+      text: t("已有新版本 v{latest}（当前 v{current}）", {
+        latest: availableUpdate.latestVersion,
+        current: availableUpdate.currentVersion,
+      }),
+    });
+    if (availableUpdate.skipped) {
+      updText.createSpan({ cls: "ad-about-update__badge", text: t("已跳过提醒") });
+    }
+    const updActs = updBanner.createDiv({ cls: "ad-about-update__actions" });
+    tab.bigButton(updActs, t("去更新"), () => p.openExternal(availableUpdate.url), "ad-btn--primary");
+    if (!isDesktopHost(p.app) && p.app?.setting?.openTabById) {
+      tab.bigButton(updActs, t("社区插件页"), () => {
+        p.app.setting.open?.();
+        p.app.setting.openTabById("community-plugins");
+      });
+    }
+    if (!availableUpdate.skipped) {
+      tab.bigButton(updActs, t("跳过此版"), () => {
+        p.settings.updateSkippedVersion = availableUpdate.latestVersion;
+        p.saveSettings?.()?.catch?.(() => {});
+        p.refreshUI?.();
+        tab.display();
+      });
+    }
+  }
+  tab.rowToggle(c, t("自动检查新版本"), t("启动时与持续运行期间每天最多检查一次 GitHub Releases，有新版时提醒并在面板与关于页保留入口"), p.settings.updateCheck !== false, (v) => { p.settings.updateCheck = v; p.saveSettings(); });
   const btns = c.createDiv({ cls: "ad-btnrow" });
   const checkBtn = tab.bigButton(btns, t("检查更新"), async () => {
     if (checkBtn.disabled) return;
     checkBtn.disabled = true;
-    try { await p.checkForUpdates({ manual: true }); } finally { checkBtn.disabled = false; }
+    try { await p.checkForUpdates({ manual: true }); }
+    finally {
+      checkBtn.disabled = false;
+      if (c.isConnected !== false) tab.display();
+    }
   });
   tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck"));
   tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
-  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#whistlist"));
+  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
   tab.bigButton(btns, t("复制调试信息"), async () => {
     const text = JSON.stringify({ version: p.manifest.version, settings: p.settings, files: p.usage.files.size, sessions: p.usage.meta.size, errors: p.usage.errors }, null, 2);
     writeClipboard(text, { app: p.app });

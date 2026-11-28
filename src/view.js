@@ -9,6 +9,7 @@ import { SESSION_MIME } from "./editor.js";
 import { t } from "./i18n.js";
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions, STANDALONE_PROJECT_ID } from "./project-workbench.js";
 import { treePlan, treeOrder } from "./session-tree.js";
+import { getAvailableUpdate } from "./update-check.js";
 
 export const VIEW_TYPE = "agent-deck-view";
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
@@ -190,6 +191,31 @@ export class AgentDeckView extends ItemView {
       else this.renderSearch(this._resultSec);
     };
     input.onkeydown = (e) => { if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; this.search = ""; this.render(); } };
+
+    const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings);
+    if (availableUpdate) {
+      const banner = dash.createDiv({ cls: "ad-update-banner" });
+      const info = banner.createDiv({ cls: "ad-update-banner__text" });
+      setLucide(info.createSpan({ cls: "ad-update-banner__ico" }), "arrow-up-circle");
+      info.createSpan({ text: t("已有新版本 v{latest}", { latest: availableUpdate.latestVersion }) });
+      const updActs = banner.createDiv({ cls: "ad-update-banner__actions" });
+      const goBtn = updActs.createEl("button", {
+        cls: "ad-update-banner__go",
+        text: t("去更新"),
+        attr: { type: "button" },
+      });
+      goBtn.onclick = () => p.openExternal?.(availableUpdate.url);
+      const skipBtn = updActs.createEl("button", {
+        cls: "ad-update-banner__dismiss",
+        attr: { type: "button", "aria-label": t("跳过此版"), title: t("跳过此版") },
+      });
+      setLucide(skipBtn, "x");
+      skipBtn.onclick = () => {
+        p.settings.updateSkippedVersion = availableUpdate.latestVersion;
+        p.saveSettings?.()?.catch?.(() => {});
+        this.render();
+      };
+    }
 
     // 有搜索词时只显示搜索结果，放在搜索框正下方，范围是本机扫到的全部会话
     this._resultSec = null;

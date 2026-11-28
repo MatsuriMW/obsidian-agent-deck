@@ -43,6 +43,7 @@ import { registerContextResolver } from "./harness.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
 import { registerTaskAgentSuggest } from "./mention-suggest.js";
 import { t } from "./i18n.js";
+import { UPDATE_CHECK_POLL_MS } from "./update-check.js";
 import { registerTaskStatusMenu } from "./task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./runtime-guard.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
@@ -281,6 +282,10 @@ export default class AgentDeckPlugin extends Plugin {
       this.getJournalPolicy();
       this.defer(() => this.maybeOpenWelcomeShowcase().catch((e) => console.error("[agent-deck] showcase", e)), 600);
       this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {}), 12000);
+      this.registerInterval(window.setInterval(
+        () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {})),
+        UPDATE_CHECK_POLL_MS,
+      ));
     });
   }
 

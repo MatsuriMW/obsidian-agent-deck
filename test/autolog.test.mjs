@@ -157,42 +157,48 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
 }
 
 {
-  const sid = "11111111-2222-4333-8444-555555555555";
-  const cfg = { dayCutoff: 0 };
-  const now = Math.floor(Date.now() / 60000) * 60000 + 20000;
-  const startAt = now - 20 * 60000, lastAt = now - 2 * 60000;
-  const startMin = dayMinute(startAt, cfg), lastMin = dayMinute(lastAt, cfg);
-  const start = J.clock(startMin), observed = J.clock(lastMin);
-  const current = fmtClock(now);
-  const x = { sid, agent: "codex", segs: [[startMin, lastMin]] };
-  const p = fakePlugin("", [x], { [sid]: { agent: "codex", state: "run", startedAt: startAt, lastAt } }, cfg);
-  const al = new AutoLog(p);
-  const sync = new JournalSync(p);
-  const rec = { key: "沿用原有任务", blockId: "ad-adopted" };
-  const raw = `- DOING ${start} 沿用原有任务 ^ad-adopted`;
-  const linked = raw + "\n" + J.linkLine("  ", "codex", "沿用原有任务", sid);
-  const auto = `- DOING 🤖 ${start}-${observed} 自动记录 ^ad-auto`;
-  // Default child scheme (showTimeRange=false): preserves parent clock & writes child - ⏱
-  const adopted = al.autoLine(raw, rec, x, "doing").text;
-  check("running manual task keeps original timestamp", adopted.startsWith(`- DOING ${start} 沿用原有任务`), adopted);
-  const fromLink = sync.keywords(linked);
-  check("running linked manual task preserves parent clock and writes clock child",
-    fromLink.startsWith(adopted + "\n") && fromLink.includes(`⏱ ${start}–${observed}`), fromLink);
-  // Legacy inline scheme (showTimeRange=true): restores inline HH:MM-HH:MM on both auto and manual linked lines
-  p.settings.recordRules = { ...p.settings.recordRules, showTimeRange: true };
-  const adoptedInline = al.autoLine(raw, rec, x, "doing").text;
-  check("legacy inline mode writes start-current on running manual task", adoptedInline.startsWith(`- DOING ${start}-${current} 沿用原有任务`), adoptedInline);
-  const running = al.autoLine(auto, { key: "自动记录", blockId: "ad-auto" }, x, "doing").text;
-  check("running automatic task advances to the refresh time when showTimeRange=true", running.includes(`🤖 ${start}-${current}`), running);
-  p.usage.meta.get(sid).state = "wait";
-  const stopped = sync.keywords(fromLink);
-  check("legacy inline mode writes last actual event range when stopped",
-    stopped.startsWith(`- TOREVIEW ${start}-${observed} 沿用原有任务`), stopped);
-  p.settings.autoLogState = { [p.day]: { [sid]: { key: "🤖 自动记录", blockId: "ad-auto", label: "🤖 自动记录", status: "doing" } } };
-  p.journal = sync.keywords(running);
-  await al.run();
-  check("manual logging preserves a recently stopped record and its observed time range",
-    p.journal.startsWith(`- TOREVIEW 🤖 ${start}-${observed} 自动记录`), p.journal);
+  const realNow = Date.now;
+  const now = new Date(2026, 10, 28, 12, 30, 20).getTime();
+  Date.now = () => now;
+  try {
+    const sid = "11111111-2222-4333-8444-555555555555";
+    const cfg = { dayCutoff: 0 };
+    const startAt = now - 20 * 60000, lastAt = now - 2 * 60000;
+    const startMin = dayMinute(startAt, cfg), lastMin = dayMinute(lastAt, cfg);
+    const start = J.clock(startMin), observed = J.clock(lastMin);
+    const current = fmtClock(now);
+    const x = { sid, agent: "codex", segs: [[startMin, lastMin]] };
+    const p = fakePlugin("", [x], { [sid]: { agent: "codex", state: "run", startedAt: startAt, lastAt } }, cfg);
+    const al = new AutoLog(p);
+    const sync = new JournalSync(p);
+    const rec = { key: "沿用原有任务", blockId: "ad-adopted" };
+    const raw = `- DOING ${start} 沿用原有任务 ^ad-adopted`;
+    const linked = raw + "\n" + J.linkLine("  ", "codex", "沿用原有任务", sid);
+    const auto = `- DOING 🤖 ${start}-${observed} 自动记录 ^ad-auto`;
+    // Default child scheme (showTimeRange=false): preserves parent clock & writes child - ⏱
+    const adopted = al.autoLine(raw, rec, x, "doing").text;
+    check("running manual task keeps original timestamp", adopted.startsWith(`- DOING ${start} 沿用原有任务`), adopted);
+    const fromLink = sync.keywords(linked);
+    check("running linked manual task preserves parent clock and writes clock child",
+      fromLink.startsWith(adopted + "\n") && fromLink.includes(`⏱ ${start}–${observed}`), fromLink);
+    // Legacy inline scheme (showTimeRange=true): restores inline HH:MM-HH:MM on both auto and manual linked lines
+    p.settings.recordRules = { ...p.settings.recordRules, showTimeRange: true };
+    const adoptedInline = al.autoLine(raw, rec, x, "doing").text;
+    check("legacy inline mode writes start-current on running manual task", adoptedInline.startsWith(`- DOING ${start}-${current} 沿用原有任务`), adoptedInline);
+    const running = al.autoLine(auto, { key: "自动记录", blockId: "ad-auto" }, x, "doing").text;
+    check("running automatic task advances to the refresh time when showTimeRange=true", running.includes(`🤖 ${start}-${current}`), running);
+    p.usage.meta.get(sid).state = "wait";
+    const stopped = sync.keywords(fromLink);
+    check("legacy inline mode writes last actual event range when stopped",
+      stopped.startsWith(`- TOREVIEW ${start}-${observed} 沿用原有任务`), stopped);
+    p.settings.autoLogState = { [p.day]: { [sid]: { key: "🤖 自动记录", blockId: "ad-auto", label: "🤖 自动记录", status: "doing" } } };
+    p.journal = sync.keywords(running);
+    await al.run();
+    check("manual logging preserves a recently stopped record and its observed time range",
+      p.journal.startsWith(`- TOREVIEW 🤖 ${start}-${observed} 自动记录`), p.journal);
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 
