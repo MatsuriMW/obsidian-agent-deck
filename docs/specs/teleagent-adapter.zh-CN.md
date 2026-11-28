@@ -98,6 +98,9 @@ TeleAgent 的 `session` 表没有 `time_busy` / `idle_outcome`，无法像新版
 - 68 个云端会话 `directory` 为空：回退顺序为 `workspace_id` 映射 → 标题前缀 → 归入「未归类」，**不猜测**。
 - `session.parent_id` 非空的可作为子会话来展示，与 DSH/Antigravity 的子块展示规则一致。
 
+> [!NOTE] 模块拆分说明（`v1.13.43`）
+> 本方案 P0/P1 与填入派发已合入主干并经 `1.13.43` 模块化重构：§3–§4 中出现的 `src/delegation.js:632`、`src/readers.js`、`src/settings.js` 为合入前的设计期坐标；现行归属模块分布于 [`src/teleagent.js`](../../src/teleagent.js)、[`src/teleagent-dispatch.js`](../../src/teleagent-dispatch.js)、[`src/teleagent-dispatch-linux.js`](../../src/teleagent-dispatch-linux.js)、[`src/session-paths.js`](../../src/session-paths.js)、[`src/usage-adapters.js`](../../src/usage-adapters.js)、[`src/delegation.js`](../../src/delegation.js)、[`src/note-delegation.js`](../../src/note-delegation.js)、[`src/settings-delegate.js`](../../src/settings-delegate.js) 与 [`src/settings-record.js`](../../src/settings-record.js)。
+
 ## 3. 委派设计（WorkBuddy 同款「复制 + 唤起」）
 
 ### 3.1 流程
@@ -165,7 +168,7 @@ TeleAgent 的 `session` 表没有 `time_busy` / `idle_outcome`，无法像新版
 
 两个共用阻塞点（与 Linux/Windows 移植任务重叠）：
 
-1. **`sqlite3` CLI**：**已解决**。1.13.1 起 `src/sqlite.js` 的 `resolveSqliteBinary()` 跨平台探测 `sqlite3` / `sqlite3.exe`（PATH、`/usr/bin`、Homebrew、chocolatey、scoop、WinGet Links），`readers.js` / `desktop-sessions.js` / `cursor-sessions.js` 与测试夹具都改走它；找不到时回退裸名，由调用方按失败处理。
+1. **SQLite 只读读取与 `sqlite3` CLI 依赖**：**已解决**。1.13.1 起 `src/sqlite.js` 提供 `resolveSqliteBinary()`；自 **1.13.37** 起 `src/sqlite.js`（`querySqliteRowsStrict` / `querySqliteRows` / `querySqliteRowsSync`）优先使用宿主/Node 内置 `node:sqlite`（`DatabaseSync` + `?immutable=1` / `PRAGMA query_only = ON`），在未安装 `sqlite3.exe` 的 Windows 环境下也可零依赖读取，同时保留 `sqlite3` / `sqlite3.exe` 作为老运行时回退；`readers.js` / `desktop-sessions.js` / `cursor-sessions.js` / `teleagent-dispatch.js` 均统一走该层。
 2. **WAL 并发读**：客户端运行时库处于 WAL，读取需 `-readonly` + 失败重试；现有 OpenCode 读取路径可参考。
 
 ### 5.1 Linux 派发的实现范围（2026-11-19）

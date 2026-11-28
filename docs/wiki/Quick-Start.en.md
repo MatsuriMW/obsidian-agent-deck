@@ -23,10 +23,9 @@ On first launch, Agent Deck automatically detects installed clients on your mach
 
 ## 3. Enable Automatic Journaling
 
-1. In Settings → Journal, verify your daily note path template (matches Obsidian Daily Notes or Nautilus Spiral).
-2. Enable **Auto-journal** and choose a detail level (brief / standard / detailed).
-3. New sessions throughout the day automatically match or create task lines in your daily note, syncing status (`DOING` / `TOREVIEW` / `DONE`), active time ranges, and per-round summaries. Long responses are saved to linked notes.
-4. Hand-edited titles and manual prose are never overwritten.
+1. In Settings → Recording → Journal and archives, verify your daily note path template (matches Obsidian Daily Notes or Nautilus Spiral). **Auto-journal** is enabled by default; adjust tracked clients inside the collapsible **Which agents to record** drawer, choose a detail level (brief / standard / detailed), and keep the default **Child `- ⏱` block** timing scheme if you track upfront parent estimates.
+2. New sessions throughout the day automatically match or create task lines in your daily note, syncing status (`DOING` / `TOREVIEW` / `DONE`), active time ranges, and per-round summaries. Long responses are saved to linked notes.
+3. Hand-edited titles, explicit inline progress markers, and manual prose are never overwritten.
 
 ## 4. Delegate Straight from Notes
 
@@ -42,4 +41,5 @@ Progress, follow-up questions (`❓` / `✍️ Answer: …`), and final conclusi
 
 - **In-place fractal board**: Any block with multiple direct child tasks shows a **Board N** button — click to toggle between outline and Kanban in place.
 - **macOS menu bar helper**: Enable in Settings to access today's metrics and waiting sessions via `⌃⌥⌘D` with an optional **Pin** floating window (requires Xcode Command Line Tools).
-- **Dreaming long-term memory**: Optional and off by default — see [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]].
+- **Dreaming long-term memory & Memory Graph**: Optional and off by default; explore memories visually via `Open Memory Graph` (**Editorial** / **Observatory** themes) — see [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]].
+- **External Agent Access (MCP / CLI)**: Configure 9 external clients (Claude Code, Codex, Cursor, Antigravity, OpenCode, DeepSeek Harness, etc.) in one click under Settings → Experiments → **External Agent Access (MCP / CLI)**.

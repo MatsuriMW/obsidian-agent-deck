@@ -141,6 +141,7 @@ export function run(argv, { start } = {}) {
     includeStale: false,
     trust: "",
     all: false,
+    includeProposed: false,
     domain: "",
     type: "",
     tag: "",
@@ -168,6 +169,7 @@ export function run(argv, { start } = {}) {
     else if (a === "--include-stale") flags.includeStale = true;
     else if (a === "--trust") flags.trust = rest[++i] || "";
     else if (a === "--all") flags.all = true;
+    else if (a === "--include-proposed") flags.includeProposed = true;
     else if (a === "--no-fulltext") flags.fulltext = false;
     else if (a === "--allow-write") flags.allowWrite = true;
     else if (a === "--include-ai-logs") flags.includeAiLogs = true;
@@ -295,7 +297,9 @@ export function run(argv, { start } = {}) {
 
   const includeArchived = Boolean(flags.all) && (verb === "search" || verb === "recent");
   const { dir, entries } = loadMemories(vault, { includeArchived, configDir: flags.configDir });
-  const all = flags.all ? entries.filter((e) => !e.private) : activeMemories(entries);
+  const all = flags.all
+    ? entries.filter((e) => !e.private && (flags.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed"))
+    : activeMemories(entries, { includeProposed: flags.includeProposed });
   const pool = all.filter((e) => inDateRange(e, flags));
   const dated = all.length - pool.length;
   const rangeNote = flags.since || flags.until
@@ -305,7 +309,7 @@ export function run(argv, { start } = {}) {
   const extrasFor = (entry) => ({
     supersedes: (entry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
     supersededBy: indexes.supersededBy.get(entry.id) || indexes.supersededBy.get(entry.name) || [],
-    neighbors: neighborsOf(pool, entry, { vault, limit: 2 }),
+    neighbors: neighborsOf(pool, entry, { vault, limit: 2, indexes, includeProposed: flags.includeProposed }),
   });
 
   if (verb === "index") {
@@ -319,7 +323,7 @@ export function run(argv, { start } = {}) {
   if (verb === "graph") {
     const target = args.join(" ").trim();
     if (!target) return { code: 2, out: usage() };
-    return { code: 0, out: formatGraph(graphOf(entries, target, { vault, depth: flags.depth })) };
+    return { code: 0, out: formatGraph(graphOf(entries, target, { vault, depth: flags.depth, includeProposed: flags.includeProposed })) };
   }
 
   if (verb === "search") {
@@ -330,6 +334,8 @@ export function run(argv, { start } = {}) {
       project: flags.project,
       verifiedOnly: flags.verified,
       includeStale: flags.all || flags.includeStale,
+      includeInactive: flags.all,
+      includeProposed: flags.includeProposed,
       trust: flags.trust,
     });
     if (!hits.length) {
@@ -347,6 +353,7 @@ export function run(argv, { start } = {}) {
       project: flags.project,
       verifiedOnly: flags.verified,
       includeStale: flags.all || flags.includeStale,
+      includeProposed: flags.includeProposed,
       trust: flags.trust,
     });
     if (!list.length) {
@@ -370,7 +377,7 @@ export function run(argv, { start } = {}) {
     const readExtras = {
       supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
       supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
-      neighbors: neighborsOf(pool, hit, { vault, limit: 2 }),
+      neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed }),
     };
     return { code: 0, out: [formatRead(hit), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
   }

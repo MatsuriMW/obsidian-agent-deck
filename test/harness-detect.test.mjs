@@ -343,46 +343,12 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
 });
 
 test("AgentDeckPlugin.onload auto-detects harnesses off the startup barrier and supports redetectHarnesses", async () => {
-  const root = path.resolve(import.meta.dirname, "..");
-  const source = fs.readFileSync(path.join(root, "src/main.js"), "utf8");
-  const stubs = new Map();
-  for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*"([^"]+)"/g)) {
-    const spec = match[2];
-    if (["./constants.js", "./readers.js", "./workflow.js", "./attention.js", "./i18n.js", "./harness-detect.js", "./agent-registry.js", "./settings-agents.js"].includes(spec)) continue;
-    const exports = match[1].split(",").map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean);
-    stubs.set(spec, [
-      ...exports.map((n) =>
-        n === "Plugin"
-          ? "export class Plugin { register(){} registerView(){} addRibbonIcon(){} addSettingTab(){} registerEditorExtension(){} registerMarkdownPostProcessor(){} addCommand(){} registerObsidianProtocolHandler(){} registerInterval(){} }"
-          : /^[A-Z]/.test(n)
-            ? `export class ${n} { constructor(){ this.runners = new Map(); } hide(){} stop(){} }`
-            : `export function ${n}(){}`
-      ),
-      ...(spec === "./delegation-runners.js" ? ["export function expandedPathEntries(){ return []; }"] : []),
-    ].join("\n"));
-  }
-  const built = await esbuild.build({
-    stdin: { contents: "export { default as AgentDeckPlugin } from './src/main.js';", resolveDir: root },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    write: false,
-    plugins: [{
-      name: "ui-only",
-      setup(b) {
-        b.onResolve({ filter: /.*/ }, (args) => stubs.has(args.path) ? { path: args.path, namespace: "ui" } : undefined);
-        b.onLoad({ filter: /.*/, namespace: "ui" }, (args) => ({ contents: stubs.get(args.path), loader: "js" }));
-      },
-    }],
-  });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-detect-plugin-"));
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';");
+  const p = new AgentDeckPlugin();
   try {
-    const modPath = path.join(dir, "plugin.mjs");
-    fs.writeFileSync(modPath, built.outputFiles[0].text);
-    const { AgentDeckPlugin } = await import(pathToFileURL(modPath));
-    const p = new AgentDeckPlugin();
     const notices = [];
-    p.app = { vault: { adapter: { getBasePath: () => "/vault" } }, workspace: { onLayoutReady() {} } };
+    p.app = { vault: { adapter: { getBasePath: () => "/vault" }, on() {} }, workspace: { onLayoutReady() {}, on() {} } };
     p.manifest = { id: "agent-deck" };
     p.loadData = async () => null;
     p.saveData = async () => {};
@@ -412,7 +378,8 @@ test("AgentDeckPlugin.onload auto-detects harnesses off the startup barrier and 
     await p.redetectHarnesses({ scan: true, notify: false });
     assert.deepEqual(scanCalls, [false], "unchanged detection keeps incremental scan");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    p.onunload();
+    for (const fn of p.cleanups) fn();
   }
 });
 

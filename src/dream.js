@@ -1155,7 +1155,7 @@ export class Dreaming {
       text: nextText,
       description: nextDescription,
       state: nextState,
-      status: patch.state !== undefined ? "" : (cur.status || ""),
+      status: (patch.state !== undefined || nextVerified === true) ? "" : (cur.status || ""),
       statusAt: nextStatusAt,
       date: cur.date,
       sources: cur.sources,

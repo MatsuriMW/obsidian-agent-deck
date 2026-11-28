@@ -6,6 +6,7 @@ import { Component, MarkdownRenderer } from "obsidian";
 import * as J from "./journal.js";
 import { AGENTS } from "./constants.js";
 import { blockAt } from "./delegation.js";
+import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "./host-bridge.js";
 import {
   RECORD_VIEWS, aiRecordGroups, recordViewMode, buildTableModel, buildGroupTableRows,
   recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
@@ -199,27 +200,6 @@ export function removeTaskBlockFromNote(text, start, end) {
   return crlf ? joined.replace(/\n/g, "\r\n") : joined;
 }
 
-function writeClipboard(text) {
-  try {
-    require("electron").clipboard.writeText(text);
-    return true;
-  } catch { /* fallback below */ }
-  try {
-    navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getElectronRemote() {
-  try {
-    return require("electron")?.remote || null;
-  } catch {
-    return null;
-  }
-}
-
 function initialExportDir(plugin, sourcePath = "") {
   const saved = String(plugin.settings?.lastTaskExportDir || "").trim();
   if (saved && fs.existsSync(saved)) return saved;
@@ -253,7 +233,7 @@ async function ensureVaultFolders(vault, relPath) {
 
 export async function writeExportFile(plugin, chosenPath, content) {
   const abs = pathMod.resolve(chosenPath);
-  const vaultBase = plugin.app?.vault?.adapter?.basePath;
+  const vaultBase = vaultBasePath(plugin?.app);
   if (vaultBase) {
     const rel = pathMod.relative(pathMod.resolve(vaultBase), abs);
     if (rel && !rel.startsWith("..") && !pathMod.isAbsolute(rel)) {
@@ -953,7 +933,8 @@ async function prepareExportTarget(plugin, path, line, {
   viewMode = "",
 }) {
   const remote = getElectronRemote();
-  if (!remote?.dialog || (requireWindow && !remote?.BrowserWindow)) {
+  const hasHostSave = typeof plugin?.app?.hostBridge?.showSaveDialog === "function";
+  if ((!remote?.dialog && !hasHostSave) || (requireWindow && !remote?.BrowserWindow)) {
     plugin.notice(unavailableMsg);
     return null;
   }
@@ -965,14 +946,14 @@ async function prepareExportTarget(plugin, path, line, {
   }
   const effectiveView = resolveExportView(extracted, viewMode);
   const title = typeof dialogTitle === "function" ? dialogTitle(effectiveView) : dialogTitle;
-  const picked = await remote.dialog.showSaveDialog(remote.getCurrentWindow?.(), {
+  const picked = await showSaveDialog({
     title,
     defaultPath: pathMod.join(initialExportDir(plugin, path), `${extracted.suggestedName}${ext}`),
     filters: [{ name: filterName, extensions: [ext.replace(/^\./, "")] }],
-  });
-  if (picked.canceled || !picked.filePath) return null;
+  }, { app: plugin?.app });
+  if (!picked || picked.canceled || !picked.filePath) return null;
   const targetFile = ensureExt(picked.filePath, ext);
-  const vaultBase = plugin.app?.vault?.adapter?.basePath;
+  const vaultBase = vaultBasePath(plugin?.app);
   if (ext === ".md" && vaultBase && pathMod.resolve(pathMod.join(vaultBase, path)) === pathMod.resolve(targetFile)) {
     plugin.notice(t("不能覆盖当前所在笔记"));
     return null;

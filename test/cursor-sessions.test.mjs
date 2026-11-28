@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import vm from "node:vm";
 import { test } from "node:test";
 import { register } from "node:module";
 
@@ -417,12 +416,9 @@ test("isCursorRunning detects Cursor main executable across platforms without fa
   assert.equal(await CS.isCursorRunning({ platform: "darwin", exec: fakeExec("", new Error("ps failed")) }), false);
 });
 
-test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on click", async () => {
-  const mainSrc = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  const start = mainSrc.indexOf("  async maybePromptCursorHooks()");
-  const end = mainSrc.indexOf("  async initializePrimaryAgents()", start);
-  const methodSrc = mainSrc.slice(start, end).trim();
+const { maybePromptCursorHooks } = await import("../src/agent-watchers.js");
 
+test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on click", async () => {
   function makeEl(tag, opts = {}) {
     const el = {
       tagName: tag.toUpperCase(),
@@ -444,12 +440,8 @@ test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on c
   let running = false;
   let installedCalls = 0;
   let savedCalls = 0;
-  const plugin = vm.runInNewContext(`({ ${methodSrc} })`, {
-    Notice: FakeNotice,
-    t: (s) => s,
-    document: { createDocumentFragment: () => makeEl("fragment") },
-  });
-  Object.assign(plugin, {
+  const promptEnv = { NoticeClass: FakeNotice, doc: { createDocumentFragment: () => makeEl("fragment") } };
+  const plugin = {
     _unloaded: false,
     settings: { ...DEFAULTS, cursorHooksPrompted: false },
     agentEnabled: (id) => id === "cursor",
@@ -458,7 +450,8 @@ test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on c
     saveSettings: async () => { savedCalls++; },
     installCursorHooks: () => { installedCalls++; },
     notice: () => {},
-  });
+    maybePromptCursorHooks() { return maybePromptCursorHooks(this, promptEnv); },
+  };
 
   // Closed: does not prompt or mark prompted
   assert.equal(await plugin.maybePromptCursorHooks(), false);

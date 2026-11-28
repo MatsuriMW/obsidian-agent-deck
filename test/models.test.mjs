@@ -144,12 +144,13 @@ assert.equal(choices.children[0].attrs['aria-pressed'],'false');
 assert.equal(choices.children[1].attrs['aria-pressed'],'true');
 console.log('PASS settings choices immediately reflect the selected value without requiring a redraw');
 
-const {syncModelGroups}=await import('../src/model-groups.js');
-const fs=await import('node:fs'),vm=await import('node:vm');
-const mainSource=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-const start=mainSource.indexOf('  async saveSettings() {'),end=mainSource.indexOf('\n  saveJobs()',start);
-const save=vm.runInNewContext('({'+mainSource.slice(start,end)+'})',{syncModelGroups,J:{setDayOffset(){}}});
-save.settings=plugin.settings;save.jobs={};save.agentEnabled=plugin.agentEnabled;
+const { savePluginSettings } = await import('../src/scan-coordinator.js');
+const save = {
+  settings: plugin.settings,
+  jobs: {},
+  agentEnabled: plugin.agentEnabled,
+  saveSettings() { return savePluginSettings(this); },
+};
 let persisted;save.saveData=async value=>{persisted=structuredClone(value);};
 plugin.settings.ui.modelGroups.claude.open=false;
 plugin.settings.ui.agentCards.hidden=['claude'];await save.saveSettings();

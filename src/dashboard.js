@@ -4,6 +4,7 @@ import { aggregateDashboard, calendarDays, formatDashboardSummaryMarkdown, heatL
 import { DashboardData } from "./dashboard-data.js";
 import { agentIcon } from "./icons.js";
 import { ManagedTimers } from "./runtime-guard.js";
+import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
@@ -198,9 +199,7 @@ export class DashboardView extends ItemView {
       fmtMinFn: fmtMin,
       agentLabelFn: (id) => AGENTS[id]?.name || AGENTS[id]?.short || id,
     });
-    let copied = false;
-    try { require("electron").clipboard.writeText(md); copied = true; } catch { /* not electron */ }
-    if (!copied) try { await navigator.clipboard.writeText(md); copied = true; } catch { /* clipboard */ }
+    const copied = writeClipboard(md, { app: this.plugin.app });
     this.plugin.notice?.(copied ? t("已复制回顾简报到剪贴板") : t("写入剪贴板失败"));
   }
 

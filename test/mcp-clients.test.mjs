@@ -399,3 +399,18 @@ test("mcp-clients: OpenCode opencode.json 与 DeepSeek Harness cordis.patch.yml 
     fs.rmSync(vault, { recursive: true, force: true });
   }
 });
+
+test("mcp-clients B9: readTomlServer 遇到含方括号 ] 的 TOML 字符串路径时不提前截断", () => {
+  const toml = [
+    `[mcp_servers.${MCP_SERVER_NAME}]`,
+    'command = "C:\\\\Program Files\\\\nodejs\\\\node.exe"',
+    'args = ["C:\\\\[work]\\\\agent-deck\\\\scripts\\\\memory-mcp.mjs", "--vault", "D:\\\\Vaults\\\\[main]"]',
+  ].join("\n");
+  const parsed = readTomlServer(toml, MCP_SERVER_NAME);
+  assert.equal(parsed.found, true);
+  assert.deepEqual(parsed.args, [
+    "C:\\[work]\\agent-deck\\scripts\\memory-mcp.mjs",
+    "--vault",
+    "D:\\Vaults\\[main]",
+  ]);
+});

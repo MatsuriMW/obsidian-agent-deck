@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../outline.js";
-import { isDistinctiveLatinTerm, isHybridTerm, isPrivateFrontmatter, STOP_CJK, terms } from "../memory-query-core.js";
+import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, STOP_CJK, terms } from "../memory-query-core.js";
 import { normalizeLinkName } from "../memory-graph.js";
-import { isCaseInsensitiveFs, isPathContainedIn, mcpSettingsOf, realPathSafe } from "./config.js";
+import { mcpSettingsOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
 import {
   BLOCK_ID_SUFFIX_RE,
@@ -36,13 +36,7 @@ function readRawNote(vault, relPath, readOverride = null) {
     const ov = readOverride(relPath);
     if (typeof ov === "string") return ov;
   }
-  const abs = path.join(vault, ...relPath.split("/").filter(Boolean));
-  const realVault = realPathSafe(vault);
-  const realTarget = (fs.realpathSync.native || fs.realpathSync)(abs);
-  if (!isPathContainedIn(realVault, realTarget, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
-    throw new Error(`目标路径越界（符号链接指向 Vault 外）：${relPath}`);
-  }
-  return fs.readFileSync(realTarget, "utf8");
+  return readVaultFileStrict(vault, relPath);
 }
 
 function headingPathAt(lines, lineIdx, fenced) {
@@ -267,22 +261,25 @@ export function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "
         return true;
       },
     });
-    for (const hit of ftsHits) {
+    for (let hitIdx = 0; hitIdx < ftsHits.length; hitIdx++) {
+      const hit = ftsHits[hitIdx];
       const entry = idx.byPath.get(hit.path);
       if (!entry || entry.isGenerated) continue;
       if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) continue;
       if (wantType && entry.type.toLowerCase() !== wantType) continue;
       if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) continue;
 
+      const ftsPos = Number.isFinite(hit.ftsRank) ? hit.ftsRank : hitIdx;
+      const ftsBoost = Math.max(0, 8 - Math.floor(ftsPos / 2));
       const label = hit.matchKind === "phrase" ? "正文短语命中" : "正文全文命中";
       const prev = matchesByPath.get(entry.path);
       if (prev) {
         if (!prev.snippet && hit.snippet) prev.snippet = hit.snippet;
         if (!prev.why.includes(label)) prev.why.push(label);
-        prev._rank += hit.matchKind === "phrase" ? 10 : 6;
+        prev._rank += (hit.matchKind === "phrase" ? 10 : 6) + Math.max(1, Math.floor(ftsBoost / 2));
       } else {
         const blCount = idx.backlinks.get(entry.path)?.length || 0;
-        const rank = (hit.matchKind === "phrase" ? 28 : 20) + Math.min(6, Math.floor(blCount / 3));
+        const rank = (hit.matchKind === "phrase" ? 28 : 20) + ftsBoost + Math.min(6, Math.floor(blCount / 3));
         matchesByPath.set(entry.path, {
           path: entry.path,
           name: entry.name,
@@ -303,18 +300,24 @@ export function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "
   const matches = [...matchesByPath.values()];
   matches.sort((a, b) => b._rank - a._rank || b.backlinkCount - a.backlinkCount || a.path.localeCompare(b.path));
   const filteredMatches = [];
+  let skippedPrivateCount = 0;
   for (const m of matches) {
-    if (filteredMatches.length >= wantK) break;
     if (idx.stats?.cacheHit) {
+      let hidden = false;
       try {
-        if (isPrivateFrontmatter(readRawNote(vault, m.path))) continue;
+        hidden = isPrivateFrontmatter(readRawNote(vault, m.path));
       } catch {
+        hidden = true;
+      }
+      if (hidden) {
+        skippedPrivateCount++;
         continue;
       }
     }
-    filteredMatches.push(m);
+    if (filteredMatches.length < wantK) filteredMatches.push(m);
+    else if (!idx.stats?.cacheHit) break;
   }
-  const totalMatches = idx.stats?.cacheHit ? filteredMatches.length : matches.length;
+  const totalMatches = Math.max(filteredMatches.length, matches.length - skippedPrivateCount);
   const items = filteredMatches.map(({ _rank, ...rest }) => rest);
   return {
     query: q,
@@ -701,7 +704,7 @@ export function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
       kind,
       why,
       trust: targetMeta?.verified ? "verified" : "",
-      stale: Boolean(targetMeta?.staleAfter && Date.parse(targetMeta.staleAfter) < Date.now()),
+      stale: isMemoryStale({ staleAfter: targetMeta?.staleAfter, validUntil: targetMeta?.validUntil }),
       ...extra,
     });
   };

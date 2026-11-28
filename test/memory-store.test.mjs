@@ -744,7 +744,7 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
   assert.match(files.get("Agent Deck/记忆/log.md"), /\*\*Restore\*\*/);
 
   // 3. Round 2 边界：清理后的 source_notes 不复活死链、reconcile 同步 verified、拒绝/归档双向清理冲突边
-  const { reconcileMemoryFile, renderMemoryIndex, removeFrontmatterLinks } = await import("../src/memory-store.js");
+  const { deriveTrustLevel, isMemoryStale, reconcileMemoryFile, renderMemoryIndex, removeFrontmatterLinks } = await import("../src/memory-store.js");
   const stripped = serializeMemoryFile({
     id: "m-dead",
     kind: "fact",
@@ -766,4 +766,28 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
   await dream.setEntryState("Agent Deck/记忆/冲突B.md", "已拒绝");
   assert.deepEqual(parseMemoryFile(files.get("Agent Deck/记忆/冲突A.md")).conflictsWith, [], "淘汰冲突一侧应自动清理另一侧残余冲突边");
   assert.equal(removeFrontmatterLinks("---\nconflicts_with:\n  - \"[[foo]]\"\n---\n", "conflicts_with", ["foo"])?.includes("conflicts_with"), false);
+
+  // 4. A1+A3: deriveTrustLevel 单一真源 + status: proposed 保留与确认升格
+  const coreQuery = await import("../src/memory-query-core.js");
+  assert.equal(deriveTrustLevel, coreQuery.deriveTrustLevel);
+  assert.equal(isMemoryStale, coreQuery.isMemoryStale);
+  assert.equal(deriveTrustLevel({}), "unverified");
+  const proposedRaw = serializeMemoryFile({
+    id: "m-prop-test",
+    kind: "lesson",
+    text: "MCP 写入待审候选应先以 proposed 状态落盘",
+    status: "proposed",
+    state: "有效",
+    date: "2026-11-28",
+    provenance: "ai-log",
+    generatedBy: "mcp",
+    verified: false,
+  });
+  assert.match(proposedRaw, /^status: proposed$/m);
+  files.set("Agent Deck/记忆/待审提案.md", proposedRaw);
+  const keptProposed = reconcileMemoryFile(proposedRaw, { today: "2026-11-28" });
+  assert.match(keptProposed, /^status: proposed$/m);
+  await dream.updateEntry("Agent Deck/记忆/待审提案.md", { verified: true });
+  assert.equal(parseMemoryFile(files.get("Agent Deck/记忆/待审提案.md")).status, "active");
+  assert.equal(parseMemoryFile(files.get("Agent Deck/记忆/待审提案.md")).verified, true);
 });

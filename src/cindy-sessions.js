@@ -1,25 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { osUserDataDir, uniqResolved } from "./platform.js";
 
 const DEFAULT_CINDY_APP_DIRS = ["Cindy", "CindyGlobal", "xdt-maker"];
 const CINDY_DB_FILE_RE = /^(?:cindy|xdt-maker)-.+\.db$/i;
 const CINDY_CITATION_RE = /\uE200cite(?:\uE202[^\uE201]*)?(?:\uE201|$)/g;
 const CINDY_STOP_TOKENS_ONLY_RE = /^(?:\s*(?:<\|endoftext\|>|<\|eot_id\|>|<\|im_end\|>|<\|eos\|>))+\s*$/;
-
-function uniqResolved(dirs) {
-  const seen = new Set();
-  const out = [];
-  for (const dir of dirs) {
-    const trimmed = String(dir || "").trim();
-    if (!trimmed) continue;
-    const resolved = path.resolve(trimmed);
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
-    out.push(resolved);
-  }
-  return out;
-}
 
 /**
  * Locate Electron userData directories used by Cindy (CN, Global, and legacy xdt-maker).
@@ -34,14 +21,7 @@ export function cindyDataDirs(opts = {}) {
   const explicit = [env?.CINDY_DATA_DIR, env?.XDT_USER_DATA_DIR].filter((v) => String(v || "").trim());
   if (explicit.length > 0) return uniqResolved(explicit);
 
-  let baseDir = "";
-  if (platform === "darwin") {
-    baseDir = path.join(home, "Library", "Application Support");
-  } else if (platform === "win32") {
-    baseDir = String(env?.APPDATA || "").trim() || path.join(home, "AppData", "Roaming");
-  } else {
-    baseDir = String(env?.XDG_CONFIG_HOME || "").trim() || path.join(home, ".config");
-  }
+  const baseDir = osUserDataDir({ homeDir: home, platform, env });
 
   return uniqResolved(DEFAULT_CINDY_APP_DIRS.map((name) => path.join(baseDir, name)));
 }

@@ -5,6 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile, execFileSync } from "child_process";
+import { osLocalAppDataDir, osUserDataDir } from "./platform.js";
 
 const home = () => os.homedir();
 
@@ -16,17 +17,24 @@ function scanGlobBins(baseDir, sub = "bin", reverse = false) {
   } catch { return []; }
 }
 
-export function expandedPathEntries(basePath = process.env.PATH || "", homeDir = home()) {
-  const sep = process.platform === "win32" ? ";" : ":";
+export function expandedPathEntries(
+  basePath = process.env.PATH || "",
+  homeDir = home(),
+  { platform = process.platform, env = process.env } = {},
+) {
+  const sep = platform === "win32" ? ";" : ":";
   const parts = new Set(String(basePath || "").split(sep).filter(Boolean));
-  const staticDirs = process.platform === "win32"
+  const staticDirs = platform === "win32"
     ? [
         path.join(homeDir, ".local", "bin"),
         path.join(homeDir, ".bun", "bin"),
-        path.join(process.env.APPDATA || path.join(homeDir, "AppData", "Roaming"), "npm"),
-        path.join(process.env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local"), "pnpm"),
+        path.join(osUserDataDir({ homeDir, platform: "win32", env }), "npm"),
+        path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "pnpm"),
+        path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "Volta", "bin"),
+        env?.NVM_SYMLINK ? String(env.NVM_SYMLINK).trim() : "",
+        path.join(homeDir, ".cargo", "bin"),
         path.join(homeDir, "scoop", "shims"),
-      ]
+      ].filter(Boolean)
     : [
         path.join(homeDir, ".local/bin"),
         ...scanGlobBins(path.join(homeDir, ".nvm/versions/node"), "bin", true),
@@ -59,13 +67,14 @@ export function expandedPathEntries(basePath = process.env.PATH || "", homeDir =
   return [...parts];
 }
 
-export function findInPathDirs(name, dirs) {
+export function findInPathDirs(name, dirs, { platform = process.platform, env = process.env } = {}) {
   if (!name || String(name).includes("/") || String(name).includes("\\")) return "";
-  const pathext = String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-  const exts = process.platform === "win32"
+  const pathext = String(env?.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const exts = platform === "win32"
     ? (path.extname(name) ? ["", ...pathext] : [...pathext, ""])
     : [""];
-  for (const dir of dirs) {
+  for (const rawDir of dirs) {
+    const dir = platform === "win32" ? String(rawDir || "").trim().replace(/^"(.*)"$/, "$1") : rawDir;
     if (!dir) continue;
     for (const ext of exts) {
       const candidate = path.join(dir, name + ext);

@@ -219,13 +219,17 @@ export function scoreMemoryEntry(entry, wanted, {
   isCodeProject = null,
   nowMs = Date.now(),
   includeStale = false,
+  includeInactive = false,
+  includeProposed = false,
+  allowSingleToken = false,
+  universalPenalty = false,
   graphHit = null,
 } = {}) {
   const zero = { score: 0, why: [], textHits: [], metaHits: [], projectMatch: false, trust: "unverified", stale: false, distinctHits: 0 };
   if (!entry || (!wanted?.size && !graphHit)) return zero;
   const st = String(entry.status || "").trim().toLowerCase();
   const verdict = String(entry.verdict || "").trim().toLowerCase();
-  if (st === "deprecated" || st === "rejected" || verdict === "refuted") return zero;
+  if ((!includeInactive && st === "deprecated") || st === "rejected" || (!includeProposed && st === "proposed") || verdict === "refuted") return zero;
   const stale = isMemoryStale(entry, nowMs);
   if (stale && !includeStale) return { ...zero, stale: true };
 
@@ -243,6 +247,7 @@ export function scoreMemoryEntry(entry, wanted, {
   const hasDistinctiveLatin = textHits.some(isDistinctiveLatinTerm);
   const lexicalQualified =
     textHits.length >= MIN_MEMORY_OVERLAP ||
+    (allowSingleToken && (textHits.length >= 1 || metaHits.length >= 1)) ||
     hasDistinctiveLatin ||
     hasHybrid ||
     (textHits.length >= 1 && metaHits.length >= 1) ||
@@ -286,6 +291,7 @@ export function scoreMemoryEntry(entry, wanted, {
   if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;
   if (stale) score *= 0.35;
   if (projectMatch) score *= 1.35;
+  else if (universalPenalty && wantProj && !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference")) score *= 0.85;
 
   if (isCodeProject === true) {
     if (isLessonKind(entry)) {
@@ -295,6 +301,8 @@ export function scoreMemoryEntry(entry, wanted, {
     }
   } else if (isCodeProject === false) {
     if (!isLessonKind(entry)) score *= 1.15;
+  } else if (wantProj && isLessonKind(entry)) {
+    score *= 1.15;
   }
 
   if (entry.date && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
@@ -323,6 +331,7 @@ export function pickMemoriesFromEntries(entries = [], text = "", {
   isCodeProject = null,
   excludeIds = null,
   includeStale = false,
+  includeProposed = false,
   nowMs = Date.now(),
   graphHits = null,
   returnDetails = false,
@@ -331,7 +340,11 @@ export function pickMemoriesFromEntries(entries = [], text = "", {
   const gMap = graphHits instanceof Map ? graphHits : null;
   if (!wanted.size && !(gMap && gMap.size)) return [];
   const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
-  const eligible = (entries || []).filter((e) => e && e.state === "有效" && e.kind && !e.private && !excluded.has(e.id));
+  const eligible = (entries || []).filter((e) => {
+    if (!e || e.state !== "有效" || !e.kind || e.private || excluded.has(e.id)) return false;
+    if (!includeProposed && String(e.status || "").trim().toLowerCase() === "proposed") return false;
+    return true;
+  });
   if (!eligible.length) return [];
   const idf = eligible.length >= 6 ? computeIdfMap(eligible) : null;
   const scored = eligible
@@ -341,6 +354,7 @@ export function pickMemoriesFromEntries(entries = [], text = "", {
         projectName,
         isCodeProject,
         includeStale,
+        includeProposed,
         nowMs,
         graphHit: gMap ? (gMap.get(entry.id) || null) : null,
       });

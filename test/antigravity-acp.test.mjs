@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 import { Delegator } from '../src/delegation.js';
 import { AcpRunner, parseWindowsRegProxy } from '../src/delegation-runners.js';
 import { DEFAULTS } from '../src/constants.js';
@@ -294,29 +293,30 @@ rl.on('close',()=>process.exit(0));`);
   }
 });
 
-test('recoverJobs resolves orphaned ACP jobs instead of leaving them stuck in running', () => {
-  const mainSource = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  const start = mainSource.indexOf('  recoverJobs() {');
-  const end = mainSource.indexOf('\n  cleanJobs()', start);
-  const ctx = vm.runInNewContext('({' + mainSource.slice(start, end) + '})', { t: (s) => s });
+test('recoverJobs resolves orphaned ACP jobs instead of leaving them stuck in running', async () => {
+  const { register } = await import('node:module');
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};',shortCircuit:true};return n(s,c);}`));
+  const { recoverJobs } = await import('../src/scan-coordinator.js');
   let saved = 0;
   let wrote = 0;
-  ctx.jobs = {
-    jRun: { id: 'jRun', agent: 'antigravity', transport: 'acp', sessionId: 's-run', state: 'running', startedAt: Date.now() },
-    jWait: { id: 'jWait', agent: 'antigravity', transport: 'acp', sessionId: 's-wait', state: 'running', startedAt: Date.now() },
-    jCli: { id: 'jCli', agent: 'claude', sessionId: 's-cli', state: 'running', startedAt: Date.now() },
+  const ctx = {
+    jobs: {
+      jRun: { id: 'jRun', agent: 'antigravity', transport: 'acp', sessionId: 's-run', state: 'running', startedAt: Date.now() },
+      jWait: { id: 'jWait', agent: 'antigravity', transport: 'acp', sessionId: 's-wait', state: 'running', startedAt: Date.now() },
+      jCli: { id: 'jCli', agent: 'claude', sessionId: 's-cli', state: 'running', startedAt: Date.now() },
+    },
+    delegator: { runners: new Map(), writeResult: async () => { wrote++; } },
+    usage: {
+      meta: new Map([
+        ['s-run', { state: 'run', lastAt: Date.now(), out: 10, fresh: 5 }],
+        ['s-wait', { state: 'wait', lastAt: Date.now(), out: 20, fresh: 10 }],
+        ['s-cli', { state: 'run', lastAt: Date.now(), out: 30, fresh: 10 }],
+      ]),
+    },
+    saveJobs: () => { saved++; },
+    refreshUI: () => {},
   };
-  ctx.delegator = { runners: new Map(), writeResult: async () => { wrote++; } };
-  ctx.usage = {
-    meta: new Map([
-      ['s-run', { state: 'run', lastAt: Date.now(), out: 10, fresh: 5 }],
-      ['s-wait', { state: 'wait', lastAt: Date.now(), out: 20, fresh: 10 }],
-      ['s-cli', { state: 'run', lastAt: Date.now(), out: 30, fresh: 10 }],
-    ]),
-  };
-  ctx.saveJobs = () => { saved++; };
-  ctx.refreshUI = () => {};
-  ctx.recoverJobs();
+  recoverJobs(ctx);
   assert.equal(ctx.jobs.jRun.state, 'error');
   assert.match(ctx.jobs.jRun.error, /ACP/);
   assert.equal(ctx.jobs.jWait.state, 'done');

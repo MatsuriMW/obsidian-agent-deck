@@ -7,12 +7,12 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
-import { spawn, execFile } from "child_process";
+import { spawn } from "child_process";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { parseCustomAcpEnv } from "./custom-acp.js";
 import { CodexDesktopRunner } from "./codex-desktop.js";
-import { evaluatePermissionPolicy, redactSecrets, spawnCli, killChildProcess } from "./security.js";
+import { evaluatePermissionPolicy, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -23,12 +23,13 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
 } from "./cli-env.js";
-import { isTempPath, sameFolder, stripWinLongPrefix } from "./project-folders.js";
+import { isTempPath, sameFolder } from "./project-folders.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
 
 const fsp = fs.promises;
 const home = () => os.homedir();
-const norm = (p) => stripWinLongPrefix(p).replace(/^~(?=[\\/])/, home());
+const norm = (p) => expandHome(stripWinLongPrefix(p), home());
 
 const AGENT_BINARY_SPECS = {
   codex: {
@@ -61,7 +62,7 @@ const AGENT_BINARY_SPECS = {
       ? [
           path.join(home(), ".local", "bin", "agy.exe"),
           path.join(home(), ".gemini", "antigravity-cli", "bin", "agy.exe"),
-          path.join(process.env.LOCALAPPDATA || path.join(home(), "AppData", "Local"), "Programs", "antigravity-cli", "agy.exe"),
+          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "Programs", "antigravity-cli", "agy.exe"),
           path.join(home(), ".npm-global", "bin", "agy.cmd"),
         ]
       : [
@@ -129,8 +130,8 @@ const AGENT_BINARY_SPECS = {
     altFallbacks: ["cursor-agent"],
     candidates: () => process.platform === "win32"
       ? [
-          path.join(process.env.LOCALAPPDATA || path.join(home(), "AppData", "Local"), "cursor-agent", "agent.cmd"),
-          path.join(process.env.LOCALAPPDATA || path.join(home(), "AppData", "Local"), "cursor-agent", "agent.exe"),
+          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.cmd"),
+          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.exe"),
           path.join(home(), ".local", "bin", "agent.exe"),
           path.join(home(), ".local", "bin", "agent.cmd"),
           path.join(home(), ".local", "bin", "cursor-agent.exe"),
@@ -152,7 +153,7 @@ const AGENT_BINARY_SPECS = {
           path.join(home(), ".local", "bin", "traecli.cmd"),
           path.join(home(), ".trae", "bin", "traecli.exe"),
           path.join(home(), ".trae-cn", "bin", "traecli.exe"),
-          path.join(process.env.APPDATA || path.join(home(), "AppData", "Roaming"), "npm", "traecli.cmd"),
+          path.join(osUserDataDir({ homeDir: home(), platform: "win32" }), "npm", "traecli.cmd"),
         ]
       : [
           path.join(home(), ".local/bin/traecli"),
@@ -191,7 +192,7 @@ const AGENT_BINARY_SPECS = {
           path.join(home(), ".local", "bin", "kimi.cmd"),
           path.join(home(), ".local", "bin", "kimi-code.exe"),
           path.join(home(), ".local", "bin", "kimi-code.cmd"),
-          path.join(process.env.APPDATA || path.join(home(), "AppData", "Roaming"), "npm", "kimi.cmd"),
+          path.join(osUserDataDir({ homeDir: home(), platform: "win32" }), "npm", "kimi.cmd"),
         ]
       : [
           path.join(home(), ".local/bin/kimi"),
@@ -226,6 +227,13 @@ export {
   cleanEnv,
 };
 
+function expandCandidateExts(p, platform = process.platform) {
+  if (platform === "win32" && !/\.(?:exe|cmd|bat|com)$/i.test(p)) {
+    return [`${p}.exe`, `${p}.cmd`, `${p}.bat`, p];
+  }
+  return [p];
+}
+
 function resolveBinaryInEnv(configured, candidates, names) {
   const custom = configured && String(configured).trim();
   if (custom) {
@@ -234,7 +242,9 @@ function resolveBinaryInEnv(configured, candidates, names) {
     return findInPathDirs(custom, expandedPathEntries());
   }
   for (const p of candidates) {
-    try { if (fs.existsSync(p)) return p; } catch { /* next */ }
+    for (const cand of expandCandidateExts(p)) {
+      try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
+    }
   }
   const dirs = expandedPathEntries();
   for (const name of names) {
@@ -725,7 +735,7 @@ export class ClaudeRunner extends BaseRunner {
     if (reason !== "cancel") return;
     if (this.short) {
       const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-      execFile(bin, ["stop", this.short], { env: cleanEnv() }, () => {});
+      execCli(bin, ["stop", this.short], { env: cleanEnv(), timeout: 5000 }).catch(() => {});
     }
     this._killChild();
   }

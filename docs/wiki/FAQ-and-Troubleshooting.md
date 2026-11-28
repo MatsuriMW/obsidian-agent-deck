@@ -6,7 +6,7 @@
 
 从 macOS 图形界面（Dock / Spotlight）启动 Obsidian 时，往往不会继承你在 `.zshrc` 里配置的 `PATH`。
 
-- **解决方法**：在终端运行 `which <命令名>` 获取完整路径（例如 `/opt/homebrew/bin/claude`），填入「设置 → Agent」对应的二进制路径框中，再点「检查」。
+- **解决方法**：在终端运行 `which <命令名>` 获取完整路径（例如 `/opt/homebrew/bin/claude`），填入「设置 → 委派 → Agent 配置」对应客户端的二进制路径框中，再点「检查」。
 - 注意：「检查」按钮只验证路径与版本，登录状态请在对应客户端或终端里确认。
 
 ## 2. Cursor / Trae 会话没有出现在面板里
@@ -28,7 +28,7 @@ Trae 本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密数据库（A
 ## 3. Windows 平台支持情况如何？
 
 当前日常验证以 macOS 为主。Windows 上已适配：
-- 基础会话追踪（追踪 Cursor 时需本机已安装 `sqlite3` 并在 `PATH` 中）
+- 基础会话追踪（本地 SQLite 库优先使用 Obsidian 内置 `node:sqlite`，Windows 与 macOS 均无需额外安装 `sqlite3`；仅在老旧运行时回退系统 `sqlite3` CLI）
 - Dashboard、自动记日记、记忆库、分形看板
 - 后台 CLI / ACP 委派
 

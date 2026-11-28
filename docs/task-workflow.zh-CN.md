@@ -1,8 +1,52 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.42**（2026-11-28）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+基线：**1.13.43**（2026-11-28）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
-## 1.13.42 记忆图谱来源修复与近期功能双平台回归（2026-11-28）
+## Context Core / 记忆隔离重构与跨端实机验证（2026-11-28）
+
+- **Context Core 与记忆质量修复（B1–B9 + A1–A4）**：
+  - `src/context-core/vault-ops.js`、`memory-ops.js`：统一经 `readVaultFileStrict()` 读取库内笔记与记忆（`lstatSync` 跳过符号链接 + Vault 越界阻断）；暖缓存 `vaultFind` 逐条复检 `private: true` 并正确保留 `totalMatches`/`omittedCount`；`vaultRelated` 复用 `isMemoryStale()` 消除 `stale_after` 当天误判；`findMemory()` 补齐 `.md` 校验与 `archive/` 精确隔离。
+  - `src/context-core/fts-index.js`、`vault-index.js`：升级 `FTS_SCHEMA_VERSION = 3`，新增 `cjk_bigrams`（`WITHOUT ROWID`）索引表与标题/元数据/正文加权排序取代两字中文全表扫表；修正 `bm25(docs_fts, 0.0, 4.0, 2.0, 1.0)` 列权重并将排序传回 `vaultFind`；索引 JSON 改用 `writeAtomicSync`，SQLite 启用 `WAL` 与 `busy_timeout`；`peekVaultIndexStatus()` 在无 `.fts.sqlite` 时返回 `"sqlite-fts5-pending"`（设置页展示 `SQLite FTS5（待建库）`）。
+  - `src/context-core/mcp.js`、`mcp-clients.js`：LSP stdio 支持先 `Content-Type` 后 `Content-Length` 帧头；`readTomlServer()` 复用 `extractBracketArray()` 支持含 `]` 的 TOML 路径。
+  - **单一真源与 `status: proposed` 闭环**：消除 `src/memory-store.js` 双份 `deriveTrustLevel`/`isMemoryStale`（统一导入 `src/memory-query-core.js`），将 `searchMemories` 收口进 `scoreMemoryEntry`；`proposeMemory()` 改由 `serializeMemoryFile` 写 `status: proposed`、`wx` 防撞重命名试探与 `log.md` 审计；默认 `memory_*` 与 prompt 注入隔离 `status: proposed`（提供 `--include-proposed` / `include_proposed` 显式检索），`MemoryBoardView` 增加 `AI提炼·未确认` 徽标，确认（`verified: true`）后自动升格 `status: active`。
+  - **缓存与图谱索引**：`loadMemories()` 新增按 `(mtimeMs, size)` 校验的 `MEM_CACHE`（附 `clearMemoryCache()`），`buildIndexes()` 新增 `byConcept` / `byConceptNorm` / `bySourceNote` 倒排索引供 `neighborsOf` / `graphOf` 复用；CLI / MCP 版本升至 `MEMORY_QUERY_ASSET_VERSION = 10` / `MEMORY_MCP_ASSET_VERSION = 9`。
+- **跨端桥接与 UI 打磨**：`reply-actions.js`、`plugin-diagnostics.js`、`settings-about.js`、`delegation.js`、`note-delegation.js` 剪贴板与本地/外部链接打开收口进 `host-bridge.js`；`openSettings` 补 `?.` 防护，桌面宿主 `promptUpdate` 隐藏无效「社区插件页」按钮；设置页 `.ad-proj-chip` 建议标签改为 `inline-block` + `min(360px, 100%)` 修复 Flexbox 下省略号硬截断问题。
+- **Spec × 模块目录树全量对齐与项目规则升级（2026-11-28）**：
+  - 升级 [`AGENTS.md`](../AGENTS.md)（补全「改动领域 → 模块入口 → 权威 Spec」快速路由表、零循环依赖、`src/context-core/` 纯 Node 边界、`platform.js`/`host-bridge.js`/`security.js` 必经路由、8 项版本门禁表、`status: proposed` 隔离与零 `node:vm` 测试规范）及精简入口 [`CLAUDE.md`](../CLAUDE.md)；
+  - 重建 [`docs/README.md`](README.md)（按「活契约 / 路线图与草案 / 只读历史快照 / Wiki」分级索引）与 [`docs/specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md)（新增 6 层 DAG 与全量 173 个 `src/` 文件 × 职责 × 权威 Spec × 测试路由矩阵 + `this.api` v1 跨宿主契约）；
+  - 全量刷新全部 Tier 1 活契约与路线图基线（对齐 `v1.13.40`、`conclusionMaxCode=90`/`QA=200`、`MEMORY_QUERY_ASSET_VERSION=10`、`MEMORY_MCP_ASSET_VERSION=9`、`FTS_SCHEMA_VERSION=3` `cjk_bigrams`、`status: proposed`、`main.js <= 3.8 MB`、5 页设置分拆映射与 Chromium/FTS5/跨宿主避坑记录），为两份历史日期快照追加归档声明横幅，并在 `test/architecture-refactor.test.mjs` 新增 `docs/specs/architecture-and-boundaries.md stays 100% synced with src/ module tree` 自动防漂移单测。
+- **实测范围与未测空白（macOS arm64）**：
+  - 全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 与 Outline Journal 仓库 `agent-deck-tracking.test.js` / `core-plugins.test.js` 通过；
+  - `马自立` Vault 实机验证：5,779 篇真实笔记（5,615 索引 / 167 跳过生成）完成 `FTS_SCHEMA_VERSION = 3` 重建、热缓存两字中文 `vault-find "记忆"`（328 ms，匹配 51 篇）、`vault-outline`/`vault-related`、LSP `Content-Type` 真实 stdio MCP 握手检索、Obsidian 5 页设置（`overflowX=false`、`zeroWidthControls=0`）、侧栏与记忆看板（120 张卡片 3 列 `overflowX=false`）、临时笔记编辑交互（测后已移入废纸篓清理）及隔离库 `propose -> isolate -> confirm -> recall` 端到端闭环；插件重载后 `dev:errors` 无新增 `agent-deck` 报错。
+  - **未测空白**：Windows 真机 GUI 与 Outline Journal（macOS / Windows）桌面客户端现场界面点击尚未实测。
+
+## 长期结构债重构：三大超大文件拆解与测试去热修化（2026-11-28）
+
+- **第 1 批（`src/readers.js`：2,554 → 702 行）**：按职责拆出 `src/session-paths.js`（各家目录与库路径探测）、`src/usage-store.js`（`UsageStore` 持久化与历史汇总迁移）、`src/usage-cache.js`（gzip 解析缓存读写与防并发覆盖）、`src/usage-summary.js`（按日/跨项目汇总与 `delegatedOwners` 去重映射）及 `src/usage-adapters.js`（桌面/CLI 会话读取器与统一 `pruneAgentSessions`）；`src/readers.js` 保持原全量导出、零循环依赖与 `USAGE_CACHE_VERSION = 27` / `SUMMARY_VERSION = 3` 不变式。
+- **第 2 批（`src/settings.js`：3,210 → 567 行）**：严格保持 5 页唯一入口不变量，拆出 `src/settings-modals.js`（`AddModelModal`、`CustomAcpAgentModal`）、`src/settings-delegate.js`、`src/settings-record.js`、`src/settings-dream.js`、`src/settings-experimental.js` 与 `src/settings-about.js`，`src/settings.js` 回归 `TABS` 与宿主框架委托层。
+- **第 3 批（`src/main.js`：5,982 → 591 行 + `src/editor.js` 导出 `buildDecorations`）**：拆出 `src/menubar-state.js`、`src/agent-watchers.js`、`src/scan-coordinator.js`、`src/memory-commands.js`、`src/workbench-waves.js`、`src/note-sessions.js`、`src/note-delegation.js`、`src/reply-actions.js`、`src/journal-actions.js`、`src/plugin-commands.js` 与 `src/plugin-diagnostics.js`；`src/main.js` 收敛为插件装配、生命周期（`onload`/`onunload`）、`this.api` 与薄委托方法，`src/task-status.js` 补充无头 DOM 防护，且 `src/` 目录全图保持 **0 循环依赖**。
+- **第 4 批（全面消除测试侧 `node:vm` / 源码切片 / 正则 `import` 截取债务）**：新增共用轻量打包器 `test/helpers/load-plugin.mjs`（仅在捆绑期 stub `obsidian`/`@codemirror/*`/静态资源），将全库原有 `vm.runInNewContext`、`source.indexOf(...)` 与正则 `import` 截取单测全部迁移为直接导入真实模块/导出函数（覆盖 `startup`、`harness-detect`、`platform-and-bridge`、`cursor-sessions`、`trae-sessions`、`card-scan`、`primary-onboarding`、`antigravity-acp`、`models`、`acp-hermes-qwenwork`、`token-display`、`semantic-identifiers`、`desktop-tracking`、`experimental-dashboard`、`delegation-context`、`record-views`、`drag-delegate`、`confirm-send`、`journal-organizer`）；其中 `ConfirmSendModal` 直连实测暴露并修正了旧测试写死的伪造 destination `'obsidian'`（`dsh` 真实首选 destination 为 `'desktop'`），`JournalOrganizer` 补齐轻量构造注入参数、`editor.js` 导出带可选依赖注入的 `buildDecorations`；全 `test/` 扫描确认 **0 处 `node:vm` 与源码切片热修债务**。
+- **实测范围与未测空白（macOS arm64）**：
+  - 全量 `npm test`、`npm run eval`（`ok: true`、`recall=1 / precision=1`、`privacyLeaks=0`）、`npm run build`（0 警告，`main.js=3814.7KB`、`styles.css=181.3KB`）、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 与 `coderabbit review --agent --uncommitted --include-untracked`（`findings: 0`）全部通过；
+  - 已部署至 `马自立` Vault（`/Users/chenchen/Library/Mobile Documents/iCloud~md~obsidian/Documents/马自立/.obsidian/plugins/agent-deck`）并执行 `obsidian vault=马自立 plugin:reload id=agent-deck`，`dev:errors` 检查无任何 `agent-deck` 新增报错。
+  - **未测空白**：Windows 端真机 GUI 交互与桌面端热重载尚未现场实测。
+
+## 跨平台路径环境底座、宿主能力适配与 `clientBridge` / `plugin.api` 抽层（2026-11-28）
+
+- **纯 Node 跨平台叶子层 `src/platform.js`**：收口分散在 `context-core/config.js`、`context-core/vault-index.js`、`context-core/mcp-clients.js`、`project-folders.js`、`security.js`、`trace.js`、`readers.js`、`cli-env.js`、`delegation-runners.js`、`harness-detect.js`、`dream-sharing.js`、`summary-links.js`、`teleagent-dispatch.js` 及 7 家桌面适配器里的 `stripWinLongPrefix`/`stripWinPrefix`、Windows `~\` 展开、`toFileUrl`、`osUserDataDir`/`osLocalAppDataDir`/`osCacheDir`（支持自定义 `join`）、`agentDeckHomeDir`（默认保持 `~/.agent-deck` 以兼容 CLI/MCP/Hooks，支持 `AGENT_DECK_HOME` 覆写且显式 `homeDir` 隔离优先）、`renameWithRetrySync`/`writeAtomicSync`/`rmTempDirSync`、`isTestRuntime`、`uniqResolved`、`isNodeBinaryFile`/`resolveNodeBinary`（统一 Cursor/Trae/MCP 的 Windows `node.exe` 查找）、`quoteHookArg`/`hasCorruptedWinHookPath`（修复 Cursor/Trae Windows `hooks.json` 路径反斜杠双转义并提供坏路径自动检测自愈，同时对齐 `AGENT_DECK_HOME` 与生成的 hook 脚本落盘目录）；顺手修复 `readers.js` 硬编码 macOS Qoder SQLite 路径（新增 `qoderDesktopDbPaths()` 覆盖 Windows/Linux）、`main.js` 两处 `"file://" + dirPath` 在 Windows 非法 URL 问题、`external-state.js` Windows 白跑 `/bin/ps` 问题、`llm.js` 复用 `cli-env.js` 发现 Windows CLI 与 `.cmd` 补全、以及 `readers.js`/`doubaowork-sessions.js`/`muse-sessions.js`/`dream-sharing.js`/`summary-links.js` 忽略 `~\` 的问题。
+- **统一一次性 CLI / 进程检查 / 宿主能力 / Watcher 层**：
+  - `src/security.js` 新增 `execCli`（基于 `spawnCli` + `.cmd`/`.bat` + `windowsHide: true` + `SIGTERM`/`SIGKILL` 有界强杀兜底）与 `checkProcessRunning`，收口 `llm.js` `fetchAgyModels`、`delegation-runners.js` `ClaudeRunner.onCleanup`、`cursor-sessions.js`、`trae-sessions.js`；补齐 `sqlite.js`、`terminals.js`、`dream-sharing.js`（`git`）的 `windowsHide: true`；
+  - `src/host-bridge.js` 收口全部剩余 `electron` 与 `.obsidian` 硬编码调用（`settings.js`、`dashboard.js`、`terminals.js`、`task-export.js` 的双处 `vaultBasePath`、`main.js` 图谱预设 `vaultConfigDir`，`isDesktopHost` 让位托盘与设置项，支持 `app.hostBridge` 注入 `openPath`/`openExternal`/`writeClipboard`/`pickFolder`/`showSaveDialog`）；
+  - `src/main.js` 将 4 套重复目录监听器合并为 `_watchAgentDir`/`_closeAgentWatcher`。
+- **跨端桥接与正式契约 `src/client-bridge.js` + `plugin.api` + 原生 `localTracking`**：
+  - 挂载与螺旋日程同构的 `this.clientBridge`（`schemaVersion: 1`、`dataDir`、`cacheDir`、`snapshot({ includeLive })`、`writeSnapshot` 去重原子落盘、`applyCommand`、`drainCommandDir` 供 `MenuBarBridge.drainCommands` 共用、`subscribe`/`notify`）；
+  - 挂载 `this.api`（`version: 1`，提供 `taskMention`、`mentionOptions`、`stripTaskMention`、`mentionSuggestions`、`aiRecordGroups`、`makeBlockId`、`readableSlug`、`delegate`、`getSessions`、`getSnapshot`、`applyCommand`、`subscribe`、`setPinned`、`setNowGroupBy`、`isLocalTrackingEnabled`/`setLocalTrackingEnabled`、`openSession`、`resolveMirrorLine`、`updateMirrorBlock`、`contextCore`、`clientBridge`），过滤无活跃 runner 的僵尸运行态任务；
+  - 原生接入 `app.localTracking` 与 `setLocalTrackingEnabled(bool)`（关闭时取消挂起写入且阻断 `UsageStore.save`/`saveSync` 写入空 `days`，完整保留磁盘 `usage.json`，重新开启时重载完整历史再扫描合并；停止定时扫描、4 路目录监听、外围状态轮询、自动日记与共享缓存写盘，同时保留 `@agent` 任务卡片与委派能力）。
+- **验证与未测空白（macOS arm64，含 CodeRabbit 7 项复查全修）**：
+  - `test/platform-and-bridge.test.mjs`、`npm test`、`npm run eval`（`ok: true`）、`npm run build`（0 警告，`main.js=3811.2KB`）、`npm run check:deploy`、`git diff --check` 全绿；`马自立` Vault 安装重载通过，`dev:errors` 无新增 `agent-deck` 报错；`pickTerminal("auto")` 在 Windows 上按设计默认落回 Windows Terminal，`focusCliSession`/`cliProcess` 在 Windows 返回空后平滑回退新建终端恢复。
+  - **未测空白 & 后续独立会话范围**：Windows 11 用户真实桌面 GUI、Cursor/Trae/Antigravity 真机端到端与 `outline-journal-app` 侧联调仍待实测；`main.js`/`settings.js`/`readers.js` 大文件拆分与 `vm` 字符串切片单测迁移已另开独立重构会话跟进。
+
+## 1.13.33–1.13.41 近期功能双平台回归（2026-11-28）
 
 - Windows Server 2025 x64 和 macOS arm64 的 Obsidian 1.15.1 都复现了图谱来源节点误建带双链括号的笔记。macOS 还复现了记忆详情的普通块链接只打开笔记开头。现在两处共用已存在的笔记解析，保留块或标题锚点，失效来源仅提示找不到笔记。
 - Windows Server 2025 x64 和 macOS arm64 各实跑两轮。覆盖图谱来源、空筛选和缩放、Codex 活动 WAL 和带 BOM 的 JSONL、日记首次引导及占位符写入、任务镜像和进度上下文、五页设置及总结预览、示例笔记、MCP 工具范围和设置页握手、插件重载。Windows 另验证了真实子进程树清理和 Antigravity `.cmd` 的长文本传输。macOS 另安装 Nautilus Spiral 2.6.18，验证双向日记设置同步、任务镜像和会话快照。[Windows x64 验证日志](https://github.com/MatsuriMW/obsidian-agent-deck/actions/runs/46114686517)

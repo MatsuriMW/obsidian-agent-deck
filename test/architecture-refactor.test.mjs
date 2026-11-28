@@ -283,3 +283,38 @@ test("outline navigation, groupRowsEdit, and multi-block selection helpers", () 
   assert.deepEqual(collectSelectedRootLines(doc, [{ fromLine: 0, toLine: 3 }]), [0]);
   assert.deepEqual(collectSelectedRootLines(doc, [{ fromLine: 1, toLine: 1 }, { fromLine: 5, toLine: 5 }]), [1, 5]);
 });
+
+test("docs/specs/architecture-and-boundaries.md stays 100% synced with src/ module tree", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const srcRoot = path.join(repoRoot, "src");
+  const actualModules = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full);
+      else if (ent.isFile() && /\.(?:js|css|swift)$/.test(ent.name)) {
+        actualModules.push(path.relative(repoRoot, full).split(path.sep).join("/"));
+      }
+    }
+  };
+  walk(srcRoot);
+  actualModules.sort();
+
+  const archText = fs.readFileSync(path.join(repoRoot, "docs/specs/architecture-and-boundaries.md"), "utf8");
+  const missingFromSpec = actualModules.filter((rel) => !archText.includes(`\`${rel}\``));
+  assert.deepEqual(
+    missingFromSpec,
+    [],
+    `src/ modules missing exact backticked entry in architecture-and-boundaries.md: ${missingFromSpec.join(", ")}`,
+  );
+
+  const referenced = [...new Set(
+    [...archText.matchAll(/`(src\/[a-zA-Z0-9._/-]+\.(?:js|css|swift|c|h|md))`/g)].map((m) => m[1]),
+  )].sort();
+  const deadRefs = referenced.filter((rel) => !fs.existsSync(path.join(repoRoot, rel)));
+  assert.deepEqual(
+    deadRefs,
+    [],
+    `dead src/ references found in architecture-and-boundaries.md: ${deadRefs.join(", ")}`,
+  );
+});

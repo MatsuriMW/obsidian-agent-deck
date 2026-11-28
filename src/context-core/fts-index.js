@@ -10,8 +10,20 @@ import { fencedLines, frontmatterEnd } from "../outline.js";
 import { isPrivateFrontmatter } from "../memory-query-core.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "./note-hygiene.js";
 
-export const FTS_SCHEMA_VERSION = 2;
+export const FTS_SCHEMA_VERSION = 3;
 const MAX_BODY_CHARS = 48000;
+
+function extractCjkBigrams(text) {
+  const counts = new Map();
+  for (const run of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
+    const chars = [...run];
+    for (let i = 1; i < chars.length; i++) {
+      const bg = chars[i - 1] + chars[i];
+      counts.set(bg, (counts.get(bg) || 0) + 1);
+    }
+  }
+  return counts;
+}
 
 let cachedSqlite = undefined;
 
@@ -92,6 +104,15 @@ function createTables(db) {
       body,
       tokenize='trigram'
     );
+    CREATE TABLE IF NOT EXISTS cjk_bigrams (
+      term TEXT NOT NULL,
+      path TEXT NOT NULL,
+      title_tf INTEGER NOT NULL DEFAULT 0,
+      meta_tf INTEGER NOT NULL DEFAULT 0,
+      body_tf INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (term, path)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_cjk_bigrams_path ON cjk_bigrams(path);
   `);
 }
 
@@ -102,7 +123,7 @@ function ensureSchema(db, { realVault, excludedKey, forceRebuild = false }) {
   const curExcl = getMeta.get("excluded_key")?.v || "";
   const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey;
   if (reset) {
-    db.exec("DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
+    db.exec("DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
     createTables(db);
     const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
     setMeta.run("schema_version", String(FTS_SCHEMA_VERSION));
@@ -120,6 +141,7 @@ export function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
   let db = null;
   try {
     db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
     if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return true;
@@ -162,7 +184,7 @@ export function syncFtsIndex(ftsFile, {
 
   fs.mkdirSync(path.dirname(ftsFile), { recursive: true });
   const db = new sqlite.DatabaseSync(ftsFile);
-  db.exec("PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   let syncedCount = 0;
   let skippedUnreadable = 0;
 
@@ -179,19 +201,23 @@ export function syncFtsIndex(ftsFile, {
 
       const delDoc = db.prepare("DELETE FROM docs WHERE path = ?");
       const delFts = db.prepare("DELETE FROM docs_fts WHERE path = ?");
+      const delBigram = db.prepare("DELETE FROM cjk_bigrams WHERE path = ?");
       const upsertDoc = db.prepare(
         "INSERT OR REPLACE INTO docs (path, mtime_ms, size, is_private, is_generated) VALUES (?, ?, ?, ?, ?)",
       );
       const insFts = db.prepare("INSERT INTO docs_fts (path, title, meta, body) VALUES (?, ?, ?, ?)");
+      const insBigram = db.prepare("INSERT INTO cjk_bigrams (term, path, title_tf, meta_tf, body_tf) VALUES (?, ?, ?, ?, ?)");
       const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
       setMeta.run("sync_complete", "0");
 
       for (const rel of deletedPaths) {
+        delBigram.run(rel);
         delFts.run(rel);
         delDoc.run(rel);
       }
       for (const rel of existing.keys()) {
         if (!Object.hasOwn(entries, rel)) {
+          delBigram.run(rel);
           delFts.run(rel);
           delDoc.run(rel);
         }
@@ -205,6 +231,7 @@ export function syncFtsIndex(ftsFile, {
           continue;
         }
         if (isPriv || isGen) {
+          delBigram.run(rel);
           delFts.run(rel);
           upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
           syncedCount++;
@@ -220,6 +247,7 @@ export function syncFtsIndex(ftsFile, {
           skippedUnreadable++;
           continue;
         }
+        delBigram.run(rel);
         delFts.run(rel);
         upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
         if (isPrivateFrontmatter(raw)) {
@@ -239,6 +267,13 @@ export function syncFtsIndex(ftsFile, {
         ].filter(Boolean).join(" ");
         const bodyText = sanitizeBodyForFts(raw, { excludeAiLogs });
         insFts.run(rel, titleText, metaText, bodyText);
+        const tBg = extractCjkBigrams(titleText);
+        const mBg = extractCjkBigrams(metaText);
+        const bBg = extractCjkBigrams(bodyText);
+        const allBg = new Set([...tBg.keys(), ...mBg.keys(), ...bBg.keys()]);
+        for (const bg of allBg) {
+          insBigram.run(bg, rel, tBg.get(bg) || 0, mBg.get(bg) || 0, bBg.get(bg) || 0);
+        }
         syncedCount++;
       }
       setMeta.run("sync_complete", skippedUnreadable === 0 ? "1" : "0");
@@ -304,6 +339,7 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
   const pathAllowed = typeof filterPath === "function" ? filterPath : null;
 
   const db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+  db.exec("PRAGMA busy_timeout = 3000;");
   try {
     if (ftsTerms.length) {
       const sql = `
@@ -312,7 +348,7 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
                title,
                meta,
                body,
-               bm25(docs_fts, 4.0, 2.0, 2.0, 1.0) AS rank
+               bm25(docs_fts, 0.0, 4.0, 2.0, 1.0) AS rank
         FROM docs_fts
         WHERE docs_fts MATCH ?
         ORDER BY rank
@@ -344,7 +380,7 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
         const orExpr = ftsTerms.map((t) => quoteFtsTerm(t.text)).join(" OR ");
         rows = queryFiltered(orExpr);
       }
-      return rows.slice(0, wantLimit).map((r) => {
+      return rows.slice(0, wantLimit).map((r, ftsRank) => {
         const snip = String(r.snip || "").trim() || buildWindowSnippet(r.body || r.title || "", ftsTerms[0].low);
         const hay = `${r.title || ""}\n${r.body || ""}`.toLowerCase();
         const isPhrase = phrases.some((p) => hay.includes(p.toLowerCase())) || (all.length === 1 && all[0].text.length >= 4 && hay.includes(all[0].low));
@@ -352,22 +388,39 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
           path: r.path,
           snippet: snip.slice(0, 140),
           matchKind: isPhrase ? "phrase" : "fts5",
+          ftsRank,
+          bm25: Number(r.rank) || 0,
         };
       });
     }
 
-    // Sub-3-character CJK/Latin fallback (e.g. "A股", "UI", "记忆") via indexed table scan.
-    const primary = shortTerms[0];
-    const subStmt = db.prepare(`
-      SELECT path, title, meta, body
-      FROM docs_fts
-      WHERE instr(lower(body), ?) > 0 OR instr(lower(title), ?) > 0 OR instr(lower(meta), ?) > 0
-      LIMIT ? OFFSET ?
-    `);
+    // Sub-3-character CJK/Latin fallback (e.g. "记忆", "A股", "UI") with field-weighted ranking.
+    const cjkTerm = shortTerms.find((t) => /^[\u4e00-\u9fff]{2}$/.test(t.low));
+    const primary = cjkTerm || shortTerms[0];
+    const subStmt = cjkTerm
+      ? db.prepare(`
+          SELECT d.path, d.title, d.meta, d.body,
+                 (c.title_tf * 4.0 + c.meta_tf * 2.0 + CASE WHEN c.body_tf > 12 THEN 12 ELSE c.body_tf END) AS cjk_score
+          FROM cjk_bigrams c
+          JOIN docs_fts d ON d.path = c.path
+          WHERE c.term = ?
+          ORDER BY cjk_score DESC, d.path ASC
+          LIMIT ? OFFSET ?
+        `)
+      : db.prepare(`
+          SELECT path, title, meta, body,
+                 ((instr(lower(title), ?) > 0) * 4.0 + (instr(lower(meta), ?) > 0) * 2.0 + (instr(lower(body), ?) > 0)) AS cjk_score
+          FROM docs_fts
+          WHERE instr(lower(body), ?) > 0 OR instr(lower(title), ?) > 0 OR instr(lower(meta), ?) > 0
+          ORDER BY cjk_score DESC, path ASC
+          LIMIT ? OFFSET ?
+        `);
     const batchSize = pathAllowed ? Math.max(wantLimit * 4, 120) : wantLimit * 3;
     const matched = [];
     for (let offset = 0; offset < 4000; offset += batchSize) {
-      const subRows = subStmt.all(primary.low, primary.low, primary.low, batchSize, offset);
+      const subRows = cjkTerm
+        ? subStmt.all(cjkTerm.low, batchSize, offset)
+        : subStmt.all(primary.low, primary.low, primary.low, primary.low, primary.low, primary.low, batchSize, offset);
       for (const r of subRows) {
         if (pathAllowed && !pathAllowed(r.path)) continue;
         const hay = `${r.title || ""}\n${r.meta || ""}\n${r.body || ""}`.toLowerCase();
@@ -376,6 +429,7 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
           path: r.path,
           snippet: buildWindowSnippet(r.body || r.meta || r.title || "", primary.low),
           matchKind: "substr",
+          ftsRank: matched.length,
         });
         if (matched.length >= wantLimit) break;
       }

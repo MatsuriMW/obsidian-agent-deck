@@ -23,7 +23,7 @@
 Agent Deck brings AI sessions scattered across local clients into Obsidian, keeping **Markdown, outlines, and daily journals as the single source of truth**:
 - **Multi-client control deck**: see who is running, who is waiting and how far each task has gone; delegate straight from a task line in your journal or notes, write progress, duration, tokens and conclusions back in place, and flip between outline, table, cards, timeline and in-place fractal boards.
 - **Broad mainstream model support**: works across **Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok** and local Ollama via native clients, custom ACP CLIs, and OpenAI-compatible APIs — with unified cross-client usage and project effort analytics.
-- **First-class Chinese Agent ecosystem tracking**: alongside global tools, Agent Deck ships dedicated local session tracking (and delegation where supported) for Chinese agent clients including **DeepSeek Harness, MiniMax Code (`mcode`), QwenWork (千问办公), Qoder, WorkBuddy (China edition), Kimi Code, and Doubao Work (豆包工作)**, with more on the way.
+- **First-class Chinese Agent ecosystem tracking**: alongside global tools, Agent Deck ships dedicated local session tracking (and delegation where supported) for Chinese agent clients including **DeepSeek Harness, MiniMax Code (`mcode`), QwenWork (千问办公), Qoder, WorkBuddy (China edition), Kimi Code, Doubao Work (豆包工作), TeleAgent (星辰超级智能体), and Trae (Trae CN / Global)**, with more on the way.
 - **Closed-loop long-term memory**: session logs, dispatch snapshots, skill cards and **Dreaming long-term memories** all live as plain Markdown in your vault — editable, reviewable, traceable back to source lines, and automatically injected into future delegations.
 
 > **Stage 1 Goal (Milestone 1)**: Become an effective **AI context provider** — turning your notes, daily journals, project tasks, and distilled long-term memories into relevant, low-noise, reviewable, and traceable context for every connected AI agent.
@@ -72,6 +72,7 @@ Watch every agent in the sidebar, delegate from your notes, and flip one AI reco
 - **21 built-in local agents + Custom ACP Agents**: Claude Code, Codex, WorkBuddy, DeepSeek Harness, Antigravity, OpenCode, Qoder, Hermes Agent, MiniMax Code, QwenWork (千问办公), TeleAgent (星辰超级智能体), Cursor, Trae, Grok Bot, T3 Code, Cindy, Orca, Muse, Kimi Code, Doubao Work (豆包工作), Gemini CLI, plus any ACP-compatible CLI you configure in Settings (such as Kiro, Mistral Vibe, etc.).
 - **See Now by project**: the sidebar groups active sessions by workspace project; switch to a status view (waiting / unclaimed / running / error) or a flat list. Recent sessions can be filtered to 7 / 30 / 120 days and stacked by agent or project.
 - **States at a glance**: running, waiting for a reply, needs confirmation, limit reached, paused, error and done; subagent sessions are indented under their parent, and clicking a card switches back to that client or terminal tab.
+- **Native session titles & zero-dependency SQLite reads**: syncs native client titles and local renames cleanly across clients (never overwritten by prompt snippets or placeholder strings), and reads local SQLite stores via Obsidian's built-in `node:sqlite` with no separate `sqlite3` install needed on macOS or Windows.
 - **Primaries and search**: mark up to two agents as primary (full history; the rest only read today), and search every scanned session by title, project, model or body text.
 
 ### 2. Delegate from your notes
@@ -91,9 +92,9 @@ Watch every agent in the sidebar, delegate from your notes, and flip one AI reco
 
 ### 4. Journal, tidy and archive
 
-- **Automatic journaling**: sessions are scanned through the day, matched to (or created as) journal task lines, and their status, active time and per-round records are kept in sync; pick brief, standard or detailed records, and long answers are saved as separate notes with a link.
+- **Automatic journaling**: sessions are scanned through the day, matched to (or created as) journal task lines, and their status, active time and per-round records are kept in sync; defaults to **child `- ⏱` timing blocks** so handwritten parent estimates and schedules stay untouched for Nautilus Spiral Estimate vs. Actual comparison (legacy leading `HH:MM-HH:MM` remains selectable in Settings); pick brief, standard or detailed records, and long answers are saved as separate notes with a link.
 - **Keyword colours**: task keywords such as `DOING` / `PAUSED` / `TOREVIEW` / `DONE` are coloured and iconified in both editing and reading views, matching Logseq Style Tasks.
-- **Titles and folding**: AI titles you edited by hand are never overwritten, and older rounds stay folded so the latest conclusion stays visible.
+- **Titles, progress & folding**: AI titles you edited by hand are never overwritten, explicit inline progress (`25%`, `1/3`, `一半`) is preserved across rewrites and carried into delegations as continuation hints, and older rounds stay folded so the latest conclusion stays visible.
 - **Four views & combined task metrics**: switch one record between outline, table, cards and timeline (interactive in Live Preview, visible as a read-only preview in Reading View), then export the current view to PDF, HTML, Markdown, JSON or CSV. When multiple agents work on the same task, the line-end badge combines deduplicated duration, tokens and session count (hover for per-agent breakdown). Right-click any round in table, cards, timeline or reading view to pin it as a key record, or to hand that round out again to the default agent or a chosen model; right-clicking the paragraph under the cursor in the editor offers the same two delegation entries.
 - **Tidy and archive**: reorganise the day into "doing / to do / done" in one command, or archive finished AI tasks by date into a note you choose.
 - **Works with Nautilus Spiral**: pair it with [Nautilus Spiral](https://github.com/MatsuriMW/nautilus-spiral) so Agent Deck owns the AI writes while Spiral keeps its schedule and progress display.
@@ -125,14 +126,15 @@ Every AI auto-logged journal entry is plain Markdown, so you can organize, highl
 
 > Everything here rests on one rule: whatever the AI produces or consumes is Markdown, so it lives back in your vault where you can read it, edit it, and see the change immediately.
 
-- **Memory library (one note per memory)**: each memory is a Markdown file; browse it as a **Base table**, drag it across three states in the **memory board**, or review it one by one (confirm / reject).
+- **Memory library (one note per memory) & Memory Graph**: each memory is a Markdown file; browse it as a **Base table**, drag it across three states in the **memory board**, review it one by one (confirm / reject), or explore the standalone **Memory Graph** (`Open Memory Graph`) with dual visual themes (**Editorial** / **Observatory**), semantic clusters, verification filters, anti-overlap labels, and jump-to-note.
 
 <p align="center">
   <img src="assets/shadow/memory-base.png" width="900" alt="The memory Base table (All memories): filter by type and state, each row readable and editable">
 </p>
 
 - **Memory that is used and traceable**: up to five relevant memories are injected when delegating, each with a link back to the journal, so the agent can check the source; the line a memory came from gets a backlink. The `Memory: health check` command lists entries with no source, pending confirmation or duplicates.
-- **Dispatch drafts and full context**: `Delegate: write a draft (do not send)` writes the complete payload and attaches it to the task line so you can edit before sending; sending saves a snapshot for later review. The editor's unsaved content is read first, and the parent outline, Q&A, memories and linked notes are included automatically. Too many links keep a path instead of full text, failures are reported instead of skipped, and notes marked `private` are never sent out.
+- **External Agent Access (MCP / CLI + local full-text search)**: configure **9 external clients** (Claude Code, Codex, Cursor, Antigravity, Claude Desktop, Gemini CLI, OpenCode, DeepSeek Harness Desktop/ACP) in one click under **Settings → Experiments → External Agent Access (MCP / CLI)**, backed by the zero-dependency `memory-query` CLI, stdio `memory-mcp` server, and built-in SQLite FTS5 trigram search — strictly excluding `private` notes and AI auto-log subtrees.
+- **Dispatch drafts and full context**: `Delegate: write a draft (do not send)` writes the complete payload and attaches it to the task line so you can edit before sending; sending saves a snapshot for later review. The editor's unsaved content is read first, and the parent outline, Q&A, memories and linked notes are included automatically (file-reading CLI/ACP runners use low-noise entry-map paths, frontmatter metadata, and heading TOCs, while desktop copy handoff keeps inline summaries). Too many links keep a path instead of full text, failures are reported instead of skipped, and notes marked `private` are never sent out.
 - **Goal → task.md → board**: `Plan: turn this line into task.md` splits one line into steps with acceptance criteria, and the resulting file becomes a board automatically; any note with a checklist can also become a board.
 - **Skill cards**: `Skills: refresh skill cards` turns local skills into notes; write `[[Skills/xxx]]` in a task to hand that skill to the agent. Hand-edited cards keep their text when refreshed.
 - **Workbench**: `Workbench: refresh overview` writes an index page with boards, memory stats and recent plans.
@@ -140,7 +142,8 @@ Every AI auto-logged journal entry is plain Markdown, so you can organize, highl
 ### 7. Menu bar, Dreaming & languages
 
 - **macOS menu bar**: a menu bar icon and the global shortcut `⌃⌥⌘D` show today's numbers, running and waiting sessions, and jump straight to them; click the top-right **Pin** icon to float the panel on screen.
-- **Dreaming long-term memory** (optional, off by default): distils editable long-term memories from the last 14 days of journals and delegations, with an exportable copy.
+- **Dreaming long-term memory** (optional, off by default): distils editable long-term memories from the last 14 days of AI auto-logged records (or the full journal on demand), with periodic consolidation, auto-archiving, `.md / .json / .zip` batch import, and one-way shared export.
+- **Streamlined 5-tab Settings**: Delegation unifies **Agent configuration** with per-agent collapsible **Available models** drawers and cross-agent model search; Recording houses a collapsible **Which agents to record** picker and the Collaboration Review toggle; **External Agent Access (MCP / CLI)** lives cleanly under Experiments.
 - **Multi-language UI & update reminders**: built-in Simplified Chinese, Traditional Chinese and English (plus custom locale packs), following Obsidian's language setting; gentle daily GitHub Releases update check with per-version skip.
 - **Keys stay out of the vault**: API keys and custom ACP environment variables support `env:VAR` / `secret:KEY`, and `Export redacted diagnostics` produces a shareable report.
 
@@ -155,7 +158,7 @@ For the full compatibility matrix, per-client requirements, and known limits, se
 1. In Obsidian, open Settings → Community plugins → Browse, search for **Agent Deck**, then install and enable it;
 2. Or download the latest [GitHub Release](https://github.com/MatsuriMW/obsidian-agent-deck/releases), copy `main.js`, `manifest.json` and `styles.css` into `<your vault>/.obsidian/plugins/agent-deck/`, then enable it in the plugin settings.
 
-Current version: **1.13.32**, requires Obsidian **1.4.0+** on desktop (mobile is not supported). Session tracking, task binding and the Dashboard need no extra dependencies; see the [Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models.en) for full client and platform details.
+Current version: **1.13.37**, requires Obsidian **1.4.0+** on desktop (mobile is not supported). Session tracking, task binding and the Dashboard need no extra dependencies (local SQLite stores are read via Obsidian's built-in `node:sqlite`, with no separate `sqlite3` CLI required on macOS or Windows); see the [Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models.en) for full client and platform details.
 
 ## Community
 

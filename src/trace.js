@@ -5,17 +5,14 @@ import fsp from "fs/promises";
 import os from "os";
 import path from "path";
 import { redactSecrets } from "./security.js";
+import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 
 export const TRACE_SCHEMA_VERSION = 1;
-export const DEFAULT_TRACE_DIR = () => path.join(os.homedir(), ".agent-deck", "traces");
+export const DEFAULT_TRACE_DIR = () => path.join(agentDeckHomeDir(), "traces");
 const MAX_FRAMES = 30;
 const MAX_SPANS = 32;
 let lastPrunedAt = 0;
-
-function isTestRuntime() {
-  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
-}
 
 export function makeTraceId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 7);

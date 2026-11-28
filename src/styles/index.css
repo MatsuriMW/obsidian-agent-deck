@@ -40,6 +40,7 @@
 .ad-memory-board__card { padding: 8px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); cursor: grab; }
 .ad-memory-board__badges { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 4px; }
 .ad-memory-board__ok { font-size: 10.5px; padding: 1px 5px; border-radius: 999px; background: rgba(46, 160, 67, 0.14); color: var(--color-green, #2ea043); }
+.ad-memory-board__proposed { font-size: 10.5px; padding: 1px 5px; border-radius: 999px; background: color-mix(in srgb, var(--ad-warn) 16%, transparent); color: var(--ad-warn); }
 .ad-memory-board__conflict { font-size: 10.5px; padding: 1px 5px; border-radius: 999px; background: rgba(217, 72, 72, 0.14); color: var(--text-error, #d94848); }
 .ad-memory-board__proj { font-size: 10.5px; padding: 1px 5px; border-radius: 999px; background: var(--background-secondary-alt); color: var(--text-muted); }
 .ad-memory-board__title { font-size: 13px; line-height: 1.4; margin-bottom: 4px; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,15 +73,36 @@ for (const agent of ['opencode','qoder']) test(`${agent}: snapshot, repeat scan,
 test('disabled and scoped scans do not read desktop databases',async()=>{
  const f=fixture('qoder');try {f.usage.settings.primaryAgents=[];f.usage.settings.agents.qoder=false;await f.usage.scan();assert.equal(f.usage.files.size,0);f.usage.settings.agents.qoder=true;await f.usage.scan({agent:'claude'});assert.equal(f.usage.files.size,0);}finally{fs.rmSync(f.dir,{recursive:true,force:true})}
 });
-test('organize journal has the default Ctrl+Alt+L shortcut',()=>{
- const source=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- assert.match(source,/id: "group-active-journal"[^\n]*hotkeys: \[\{ modifiers: \["Ctrl", "Alt"\], key: "L" \}\]/);
+test('organize journal has the default Ctrl+Alt+L shortcut',async()=>{
+ const { registerPluginCommands } = await loadPluginBundle("export { registerPluginCommands } from './src/plugin-commands.js';");
+ const commands = [];
+ registerPluginCommands({ addCommand(cmd) { commands.push(cmd); }, app: { workspace: {} }, settings: {} });
+ const cmd = commands.find((c) => c.id === 'group-active-journal');
+ assert.ok(cmd);
+ assert.deepEqual(cmd.hotkeys, [{ modifiers: ['Ctrl', 'Alt'], key: 'L' }]);
 });
 
-test('About lists organize journal before other common operations',()=>{
- const source=fs.readFileSync(new URL('../src/settings.js',import.meta.url),'utf8');
- const guide=source.slice(source.indexOf('const guide = this.card(body, t("常用操作"))'));
- assert.match(guide,/const rows = \[\s*\[t\("整理日志版面"\)/);
+test('About lists organize journal before other common operations',async()=>{
+ const { register }=await import('node:module');
+ register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(a,p){this.app=a;this.plugin=p;}};export class Notice{};export class Modal{};export class Menu{};export class Component{};export const MarkdownRenderer=null;export function setIcon(){};',shortCircuit:true};return n(s,c);}`));
+ const { AgentDeckSettingsTab }=await import('../src/settings.js');
+ const el=(tag='div',opts={})=>{
+  const node={tagName:tag.toUpperCase(),textContent:opts?.text||'',className:opts?.cls||'',children:[],classList:{add(){},toggle(){}},setAttribute(){},style:{setProperty(){}}};
+  node.addClass=c=>{node.className+=` ${c}`;};
+  node.createDiv=o=>{const d=el('div',o);node.children.push(d);return d;};
+  node.createSpan=o=>{const s=el('span',o);node.children.push(s);return s;};
+  node.createEl=(t,o)=>{const c=el(t,o);node.children.push(c);return c;};
+  node.appendChild=c=>{node.children.push(c);return c;};
+  return node;
+ };
+ const body=el('div');
+ const tab=new AgentDeckSettingsTab({},{settings:{uiLanguage:'zh',updateCheck:true},manifest:{version:'0.0.0'},usage:{files:new Map(),meta:new Map(),errors:[]}});
+ tab.renderAbout(body);
+ const cards=body.children;
+ const guide=cards.find(c=>c.children.some(ch=>ch.children?.some(g=>g.textContent==='常用操作')));
+ const titles=guide.children.filter(c=>c.className.includes('ad-about-guide')).map(c=>c.children[0].textContent);
+ assert.equal(titles[0],'整理日志版面');
+ assert.ok(titles.length>=5);
 });
 
 test('OpenCode legacy desktop schema preserves text, tokens and completion',async()=>{
@@ -111,17 +132,14 @@ test('primary changes recover old history and preserve it on later non-primary u
 });
 
 test('manual binding persists the note path and task identity used by conversation archive links',async()=>{
- const source=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- const start=source.indexOf('  async bindSessionAt('),end=source.indexOf('  // 把笔记里的第',start);
- class MarkdownView {}
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
  const view=new MarkdownView();
  const cm={state:{doc:{toString:()=>'- TODO 手动绑定验收\n'}}};
  view.file={path:'Agent Deck/Tests/binding.md'};view.editor={cm,transaction(){}};
- const bind=runInNewContext('({'+source.slice(start,end)+'}).bindSessionAt',{MarkdownView,J,dayKeyToday,fmtClock,Date,AGENTS,t:x=>x,setTimeout(){}});
  let bound=false;
  const plugin={settings:{},app:{workspace:{iterateAllLeaves(fn){fn({view})}}},usage:{meta:new Map(),summary:()=>null},liveSessions:()=>[],
    markBound(sid,blockId,key){const b=this.settings.taskBindings[sid];assert.equal(b.path,view.file.path);assert.equal(b.sid,sid);assert.equal(b.agent,'opencode');assert.equal(b.blockId,blockId);assert.equal(b.key,key);bound=true},
    notice(){},refreshUI(){},journalSync:{run:async()=>{}}};
- await bind.call(plugin,cm,0,{agent:'opencode',sid:'ses_binding_test',title:'验收'});
+ await bindSessionAt(plugin,cm,0,{agent:'opencode',sid:'ses_binding_test',title:'验收'});
  assert.ok(bound);
 });

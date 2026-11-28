@@ -657,3 +657,99 @@ test("context-core: mcpSettingsOf、peekVaultIndexStatus 与 excludeAiLogs 开�
     fs.rmSync(indexDir, { recursive: true, force: true });
   }
 });
+
+test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJK排序、pending 状态、今日到期不误标、findMemory 路径精确与软链拦截", async () => {
+  const { loadMemories, findMemory, neighborsOf, clearMemoryCache } = await import("../src/context-core/memory-ops.js");
+  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-reg-"));
+  const vault = path.join(tmp, "vault");
+  const indexDir = path.join(tmp, "idx");
+  const outsideFile = path.join(tmp, "outside-secret.md");
+  fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "笔记"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "Agent Deck", "记忆", "archive"), { recursive: true });
+  fs.writeFileSync(outsideFile, "---\nid: m-out\ntitle: \"库外越界记忆\"\nkind: fact\nstate: 有效\ndate: 2026-11-28\n---\n\n库外越界记忆\n");
+
+  try {
+    // B6: JSON 缓存存在但 .fts.sqlite 不存在时，peekVaultIndexStatus 不误报 sqlite-fts5
+    const pendingVault = path.join(tmp, "pending-vault");
+    fs.mkdirSync(path.join(pendingVault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+    fs.mkdirSync(path.join(pendingVault, "笔记"), { recursive: true });
+    fs.writeFileSync(path.join(pendingVault, "笔记", "A.md"), "待建库笔记\n");
+    const pendingBefore = peekVaultIndexStatus(pendingVault, { indexDir });
+    if (loadNodeSqlite()) {
+      assert.equal(pendingBefore.exists, false);
+      assert.equal(pendingBefore.ftsEngine, "sqlite-fts5-pending");
+    }
+    const { realPathSafe } = await import("../src/platform.js");
+    const { createHash } = await import("node:crypto");
+    const pReal = realPathSafe(pendingVault);
+    const cacheName = createHash("sha256").update(process.platform === "win32" ? pReal.toLowerCase() : pReal).digest("hex").slice(0, 16);
+    fs.mkdirSync(indexDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(indexDir, `${cacheName}.json`),
+      JSON.stringify({ version: 2, vault: pReal, excludedKey: "", excludeAiLogs: true, updatedAt: Date.now(), entries: {} }),
+    );
+    const pendingSt = peekVaultIndexStatus(pendingVault, { indexDir });
+    if (loadNodeSqlite()) {
+      assert.equal(pendingSt.exists, true);
+      assert.equal(pendingSt.ftsEngine, "sqlite-fts5-pending");
+    }
+
+    for (let i = 1; i <= 5; i++) {
+      fs.writeFileSync(path.join(vault, "笔记", `暖缓存笔记${i}.md`), `# 标题${i}\n\n这里讨论暖缓存摘要测试问题。\n`);
+    }
+
+    // B1: 暖缓存 cacheHit + omittedCount 不归零，且最新 private:true 实时过滤并反映到 totalMatches
+    const warmOpts = { indexDir, persist: true, cacheTtlMs: 60000, forceRebuild: false };
+    clearVaultIndexCache(vault, { indexDir });
+    const cold = vaultFind(vault, "暖缓存摘要", { k: 2, indexOpts: warmOpts });
+    assert.equal(cold.items.length, 2);
+    assert.equal(cold.totalMatches, 5);
+    assert.equal(cold.omittedCount, 3);
+
+    fs.writeFileSync(path.join(vault, "笔记", "暖缓存笔记5.md"), "---\nprivate: true\n---\n暖缓存摘要测试\n");
+    const warm = vaultFind(vault, "暖缓存摘要", { k: 2, indexOpts: { indexDir, persist: true, cacheTtlMs: 60000 } });
+    assert.equal(warm.items.length, 2);
+    assert.equal(warm.totalMatches, 4, "暖缓存不得把 omittedCount 丢成 0，且应扣除新改 private:true");
+    assert.equal(warm.omittedCount, 2);
+
+    // B4 + A2: 2 字中文 CJK 走 cjk_bigrams 索引，且 title 命中排在 body 单次命中前面
+    fs.writeFileSync(path.join(vault, "笔记", "Z正文泛提.md"), "这篇长文章在末尾顺带提了一次记忆机制。\n");
+    fs.writeFileSync(path.join(vault, "笔记", "记忆.md"), "---\ndef: 记忆系统的核心原则\n---\n记忆与复核流程说明。\n");
+    clearVaultIndexCache(vault, { indexDir });
+    const cjkHit = vaultFind(vault, "记忆", { k: 5, indexOpts: { indexDir, persist: true, forceRebuild: true } });
+    assert.ok(cjkHit.items.length >= 2);
+    assert.equal(cjkHit.items[0].path, "笔记/记忆.md", "标题命中两字中文应稳定排在正文单次命中之前");
+
+    // B7: stale_after 等于当天 YYYY-MM-DD 在当天不算过期
+    const today = new Date().toISOString().slice(0, 10);
+    fs.writeFileSync(path.join(vault, "笔记", "中心索引.md"), "关注 [[笔记/今日复核]] 的进度。\n");
+    fs.writeFileSync(path.join(vault, "笔记", "今日复核.md"), `---\nstale_after: ${today}\n---\n今日复核内容\n`);
+    const relRes = vaultRelated(vault, "笔记/中心索引", { indexOpts: { indexDir, persist: true, forceRebuild: true } });
+    const todayItem = relRes.items.find((it) => it.name === "今日复核");
+    assert.ok(todayItem);
+    assert.equal(todayItem.stale, false, "当天 YYYY-MM-DD 到期日当内不算过期");
+
+    // B2 + B3 + A4: 符号链接隔离、archive/ 前缀精确解析与 prompt 隔离
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    fs.writeFileSync(path.join(memDir, "dup.md"), "---\nid: m-main-dup\ntitle: \"主目录同名条目\"\nkind: fact\nstate: 有效\ndate: 2026-11-28\n---\n\n主目录同名条目\n");
+    fs.writeFileSync(path.join(memDir, "archive", "only-arch.md"), "---\nid: m-arch-only\ntitle: \"仅归档条目\"\nkind: lesson\nstate: 已被替代\nstatus: deprecated\ndate: 2025-11-28\n---\n\n仅归档条目\n");
+    fs.symlinkSync(outsideFile, path.join(memDir, "sym-escape.md"));
+    clearMemoryCache();
+    const loaded = loadMemories(vault, { includeArchived: true });
+    assert.ok(!loaded.entries.some((e) => e.id === "m-out"), "loadMemories 必须拦截越界符号链接");
+    assert.equal(findMemory(loaded.entries, memDir, "archive/dup"), null, "archive/ 前缀不存在时不得错退回主目录同名条目");
+    assert.equal(findMemory(loaded.entries, memDir, "archive/only-arch")?.id, "m-arch-only");
+    assert.equal(typeof neighborsOf, "function");
+
+    const propPrompt = pickMemoriesFromEntries([
+      { id: "m-prop", kind: "fact", type: "事实", state: "有效", status: "proposed", text: "暖缓存摘要专项经验不应进待派发提示词", date: "2026-11-28", verified: false },
+    ], "暖缓存摘要 专项经验");
+    assert.equal(propPrompt.length, 0, "status: proposed 绝不进入 prompt 注入");
+  } finally {
+    clearMemoryCache();
+    clearVaultIndexCache(vault, { indexDir });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

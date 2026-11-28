@@ -131,7 +131,7 @@ function openNodeSqliteReadOnly(DatabaseSync, dbPath, busyTimeout) {
 
 function execSqliteCliArgs(bin, args, { timeout, maxBuffer }) {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout, maxBuffer }, (err, out) => {
+    execFile(bin, args, { timeout, maxBuffer, windowsHide: true }, (err, out) => {
       if (err) return reject(err);
       try {
         const parsed = JSON.parse(String(out || "").trim() || "[]");
@@ -214,7 +214,7 @@ export function querySqliteRowsSync(dbPath, sql, { timeout = 5000, useNodeSqlite
     const out = execFileSync(
       sqliteBin || resolveSqliteBinary(),
       ["-json", "-cmd", ".timeout 2000", dbPath, `PRAGMA query_only = ON; ${sql}`],
-      { encoding: "utf8", timeout },
+      { encoding: "utf8", timeout, windowsHide: true },
     );
     const parsed = JSON.parse(String(out || "").trim() || "[]");
     return Array.isArray(parsed) ? parsed : [];

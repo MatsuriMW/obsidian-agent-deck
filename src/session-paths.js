@@ -1,0 +1,208 @@
+// Agent Deck — pure path, workspace, and client-title helpers for session logs.
+
+import fs from "fs";
+import path from "path";
+import os from "os";
+import { expandHome, osUserDataDir, stripWinLongPrefix } from "./platform.js";
+
+const home = () => os.homedir();
+const norm = (p) => expandHome(p, home());
+const CINDY_DIALOGUE_RE = /\/(?:Cindy|CindyGlobal|xdt-maker)\/owners\/[^/]+\/dialogues(?:\/|$)/i;
+const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
+
+const PLACEHOLDER_CLIENT_TITLES = new Set([
+  "new session",
+  "new chat",
+  "new thread",
+  "new maker",
+  "side chat",
+  "untitled",
+  "新对话",
+  "未命名会话",
+  "豆包",
+]);
+
+function cleanCwdPrefix(cwd) {
+  return stripWinLongPrefix(cwd, { trim: true, uncStyle: "posix" });
+}
+
+export function isScratchCwd(cwd) {
+  const p = cleanCwdPrefix(cwd).replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!p) return false;
+  const leaf = p.split("/").pop() || "";
+  if (/^\d+-[0-9a-f-]{16,}$/i.test(leaf) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(leaf)) return true;
+  if (/^[a-z]$/i.test(leaf)) return true;
+  if (/^[a-z]{1,3}-[a-z]{1,3}$/i.test(leaf)) return true;
+  if (leaf === "default-workspace") return true;
+  const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const isHome = process.platform === "win32" || /^[a-z]:\//i.test(p)
+    ? p.toLowerCase() === homeNorm.toLowerCase()
+    : p === homeNorm;
+  if (isHome) return true;
+  if (/\/Codex\/\d{4}-\d{2}-\d{2}(?:\/|$)/i.test(p)) return true;
+  if (CINDY_DIALOGUE_RE.test(p)) return true;
+  return false;
+}
+
+export function projectName(cwd) {
+  if (!cwd) return "?";
+  const normCwd = cleanCwdPrefix(cwd).replace(/\\/g, "/");
+  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(normCwd)) return "WorkBuddy";
+  if (/\/\.dsh\/sessions\//.test(normCwd)) return "DSH";
+  if (/\/\.gemini\/antigravity\//.test(normCwd)) return "Antigravity";
+  if (/\/\.qwenworkcn\/workspace\//.test(normCwd)) return "QwenWork";
+  if (CINDY_DIALOGUE_RE.test(normCwd)) return "Cindy";
+  const p = normCwd.split("/.claude/worktrees/")[0].replace(/\/+$/, "");
+  const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const isHome = process.platform === "win32" || /^[a-z]:\//i.test(p)
+    ? p.toLowerCase() === homeNorm.toLowerCase()
+    : p === homeNorm;
+  return isHome ? "~" : (p.split("/").pop() || p);
+}
+
+/** Walk upward from a touched path to find the enclosing repository/workspace root. */
+export function inferWorkspaceRoot(target) {
+  const clean = String(target || "").replace(/[\\/]+$/, "");
+  if (!clean) return "";
+  let dir = clean;
+  try {
+    if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) dir = path.dirname(clean);
+    else if (!fs.existsSync(clean) && /\.[a-z0-9]{1,8}$/i.test(path.basename(clean))) dir = path.dirname(clean);
+  } catch { /* keep dir */ }
+  const homeDir = home().replace(/[\\/]+$/, "");
+  let cur = dir;
+  for (let depth = 0; depth < 8 && cur && cur !== path.dirname(cur) && cur !== homeDir; depth++) {
+    try {
+      if (WORKSPACE_MARKERS.some((m) => fs.existsSync(path.join(cur, m)))) return cur;
+    } catch { /* unreadable */ }
+    const parent = path.dirname(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return dir;
+}
+
+export function normalizeProjectRoot(cwd) {
+  const raw = cleanCwdPrefix(cwd).replace(/\\/g, "/");
+  if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:\/?$/.test(raw)) return "";
+  if (isScratchCwd(raw)) return "";
+  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(raw) || /\/\.dsh\/sessions\//.test(raw) || /\/\.gemini\/antigravity\//.test(raw) || /\/\.qwenworkcn\/workspace\//.test(raw)) return "";
+  let stripped = raw.split("/.claude/worktrees/")[0];
+  stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
+  if (/^[a-z]:\//i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
+  const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const isHome = process.platform === "win32" || /^[A-Z]:\//.test(stripped)
+    ? stripped.toLowerCase() === homeNorm.toLowerCase()
+    : stripped === homeNorm;
+  if (!stripped || isHome) return "";
+  const name = projectName(stripped);
+  return !name || name === "?" || name === "~" ? "" : stripped;
+}
+
+export function sessionProjectName(cwd) {
+  const root = normalizeProjectRoot(cwd);
+  if (!root) return "";
+  const name = projectName(root);
+  return !name || name === "?" || name === "~" ? "" : name;
+}
+
+/** Disambiguate project display names only when two distinct roots share the same leaf folder name. */
+export function disambiguateProjectLabels(entries = []) {
+  const byName = new Map();
+  for (const e of entries) {
+    if (!e || !e.baseName) continue;
+    let list = byName.get(e.baseName);
+    if (!list) byName.set(e.baseName, list = []);
+    list.push(e);
+  }
+  const out = new Map();
+  for (const [baseName, list] of byName) {
+    if (list.length <= 1) {
+      if (list[0]) out.set(list[0].key, baseName);
+      continue;
+    }
+    const parentsOf = list.map((e) => {
+      const segs = String(e.root || "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+      return segs.slice(0, -1);
+    });
+    const maxDepth = Math.max(1, ...parentsOf.map((p) => p.length));
+    const resolved = new Array(list.length).fill("");
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      const counts = new Map();
+      const candidates = list.map((_, idx) => {
+        if (resolved[idx]) return "";
+        const segs = parentsOf[idx];
+        const ctx = segs.length ? segs.slice(-depth).join("/") : "";
+        if (ctx) counts.set(ctx, (counts.get(ctx) || 0) + 1);
+        return ctx;
+      });
+      for (let idx = 0; idx < list.length; idx++) {
+        if (resolved[idx] || !candidates[idx]) continue;
+        if (counts.get(candidates[idx]) === 1 || depth === maxDepth) resolved[idx] = candidates[idx];
+      }
+      if (resolved.every(Boolean)) break;
+    }
+    for (let idx = 0; idx < list.length; idx++) {
+      out.set(list[idx].key, resolved[idx] ? `${baseName} (${resolved[idx]})` : baseName);
+    }
+  }
+  return out;
+}
+
+export function qoderDesktopDbPaths({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
+  const userData = osUserDataDir({ homeDir, platform, env });
+  if (platform === "darwin") return [path.join(userData, "com.qoder.app.stable", "main.sqlite")];
+  return [
+    path.join(userData, "Qoder", "main.sqlite"),
+    path.join(userData, "com.qoder.app.stable", "main.sqlite"),
+  ];
+}
+
+export function codexStateFiles(names) {
+  return (Array.isArray(names) ? names : [])
+    .filter((f) => /^state_(\d+)\.sqlite$/.test(f))
+    .sort((a, b) => Number(/^state_(\d+)\.sqlite$/.exec(a)[1]) - Number(/^state_(\d+)\.sqlite$/.exec(b)[1]));
+}
+
+export function normCodexTitle(s) {
+  return String(s || "").replace(/\s+/g, " ").trim();
+}
+
+export function isPlaceholderClientTitle(title) {
+  const s = normCodexTitle(title).toLowerCase();
+  return !s || PLACEHOLDER_CLIENT_TITLES.has(s);
+}
+
+export function isPromptMirrorTitle(title, firstUserMessage) {
+  const t = normCodexTitle(title);
+  const f = normCodexTitle(firstUserMessage);
+  return Boolean(t && f && (t === f || f.startsWith(t) || t.startsWith(f)));
+}
+
+export const isCodexPromptMirror = isPromptMirrorTitle;
+
+export function pickCodexThreadTitle(row, { hasName = false, hasTitle = false, hasFirstUserMsg = false } = {}) {
+  if (!row || typeof row !== "object") return null;
+  if (hasName) {
+    const name = normCodexTitle(row.name);
+    if (name) return { title: name, source: "name" };
+  }
+  if (hasTitle) {
+    const t = normCodexTitle(row.title);
+    if (!t) return null;
+    if (hasFirstUserMsg && isCodexPromptMirror(t, row.first_user_message)) return null;
+    return { title: t, source: hasFirstUserMsg ? "title" : "legacy-title" };
+  }
+  return null;
+}
+
+export function parseCodexTimestampMs(val) {
+  if (val == null || val === "") return 0;
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return val < 1e12 ? val * 1000 : val;
+  }
+  const parsed = Date.parse(String(val));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export { norm };

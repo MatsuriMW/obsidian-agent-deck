@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.43
+
+- **跨平台底座、宿主能力桥与跨端协议（[`src/platform.js`](src/platform.js)、[`src/host-bridge.js`](src/host-bridge.js)、[`src/client-bridge.js`](src/client-bridge.js)、[`src/security.js`](src/security.js)）**：
+  - 收口纯 Node 跨平台路径归一化、OS 用户目录探测、原子落盘（`writeAtomicSync`）、`node` 二进制探测与 Cursor/Trae Windows Hooks 路径反斜杠双转义修复。
+  - 将剪贴板、打开文件/外链、目录选择、`.obsidian`/`.outline-journal` 配置目录与桌面宿主检测统一收口进 `host-bridge.js`；挂载同构 `clientBridge`（`schemaVersion: 1`）、`plugin.api`（`version: 1`）与原生 `app.localTracking` 开关（关闭时取消挂起写入并完整保留磁盘 `usage.json`）；补齐 `execCli`/`checkProcessRunning` 与多终端 `windowsHide: true`。
+- **Context Core 与记忆系统加固（`FTS_SCHEMA_VERSION = 3`、`MEMORY_QUERY_ASSET_VERSION = 10`、`MEMORY_MCP_ASSET_VERSION = 9`）**：
+  - 内置 `node:sqlite` 新增 `cjk_bigrams` 二元中文索引、`bm25(0.0, 4.0, 2.0, 1.0)` 列权重排序与 `WAL` / `busy_timeout`；全库与记忆读取统一走 `readVaultFileStrict()` 防符号链接穿透与 Vault 越界。
+  - 外部 `memory_propose` 统一由 `serializeMemoryFile` 写为 `status: proposed` + `<dir>/log.md` `MCP-Propose` 审计记录，默认从 `memory_*` 与派发提示词隔离（支持 `--include-proposed` / `include_proposed`，`MemoryBoardView` 展示「AI提炼·未确认」徽标、确认后自动升格 `active`）；新增 `MEM_CACHE` 与图谱倒排索引、LSP `Content-Type` 帧头顺序兼容、`extractBracketArray` TOML 路径解析，以及设置页 `.ad-proj-chip` 建议标签省略号截断修复。
+- **架构拆分、零热修债务测试与 Spec × 目录树自动校验**：
+  - 将 `src/readers.js`、`src/settings.js`、`src/main.js` 拆分为高内聚、0 循环依赖子模块（严格保留 5 页设置唯一入口与原有导出接口）；全量单测移除 `node:vm` 与源码切片债务（共用 [`test/helpers/load-plugin.mjs`](test/helpers/load-plugin.mjs)）。
+  - 升级 [`AGENTS.md`](AGENTS.md)、[`docs/README.md`](docs/README.md) 与全量 `docs/specs/`，在 [`test/architecture-refactor.test.mjs`](test/architecture-refactor.test.mjs) 新增 `src/` 全模块与架构规范双向同步守护，并同步更新双语 README 与 Wiki。
+
 ## 1.13.42
 
 - 修复点击记忆图谱来源节点时误建带双链括号的笔记。点击来源会打开原笔记。原笔记已删除时会提示找不到。

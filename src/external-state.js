@@ -29,7 +29,8 @@ function psElapsedSeconds(text) {
   return ((+m[1] || 0) * 24 + (+m[2] || 0)) * 3600 + +m[3] * 60 + +m[4];
 }
 
-function readProcessList() {
+function readProcessList(platform = process.platform) {
+  if (platform === "win32") return Promise.resolve("");
   return new Promise((resolve) => {
     execFile("/bin/ps", ["-A", "-o", "pid=,ppid=,etime=,args="], { maxBuffer: 16e6 }, (err, stdout) => {
       resolve(err ? "" : String(stdout || ""));

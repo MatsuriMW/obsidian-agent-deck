@@ -8,14 +8,13 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { expandHome, osCacheDir, osUserDataDir } from "./platform.js";
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1);
 
-const expandHome = (p, homeDir) => String(p || "").replace(/^~(?=\/)/, homeDir);
-
 export function museCacheDir(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   if (env?.MUSE_CACHE_DIR) return expandHome(env.MUSE_CACHE_DIR, homeDir);
-  if (platform === "darwin") return path.join(homeDir, "Library", "Caches", "ConversationCache");
+  if (platform === "darwin") return path.join(osCacheDir({ homeDir, platform, env }), "ConversationCache");
   return "";
 }
 
@@ -24,9 +23,10 @@ export function museDataDirs(homeDir = os.homedir(), platform = process.platform
   const cacheDir = museCacheDir(homeDir, platform, env);
   if (cacheDir) dirs.push(cacheDir);
   if (platform === "darwin") {
+    const userData = osUserDataDir({ homeDir, platform, env });
     dirs.push(
-      path.join(homeDir, "Library", "Application Support", "com.meta.endo"),
-      path.join(homeDir, "Library", "Application Support", "Hatch"),
+      path.join(userData, "com.meta.endo"),
+      path.join(userData, "Hatch"),
     );
   }
   return dirs;

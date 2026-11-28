@@ -1,11 +1,13 @@
 # 界面语言 / UI language
 
+> 基线：**v1.13.43**（2026-11-28）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar.js`、`src/menubar.swift`、`src/host-bridge.js`（`vaultConfigDir`）
+
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 
 ## 判定与自定义语言包
 
-- **内置语系**：`auto`（跟随 Obsidian `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
-- **自定义语言包（升级不覆盖）**：插件启动及点击「重新扫描语言包」时会扫描 Vault 内 `Agent Deck/locales/*.json`（优先）与插件目录 `.obsidian/plugins/agent-deck/locales/*.json`（忽略 `template.json`）。格式为扁平 `{ "中文原文": "译文" }`，可选 `"_meta": { "name": "日本語" }`。放入 `zh-TW.json` 也可局部覆盖内置繁體中文词条。可在「设置 → 关于 → 界面语言」一键导出 `Agent Deck/locales/template.json` 交给 AI 翻译。
+- **内置语系**：`auto`（跟随宿主 `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
+- **自定义语言包（升级不覆盖）**：插件启动及点击「重新扫描语言包」时会扫描 Vault 内 `Agent Deck/locales/*.json`（优先）与插件配置目录下 `<vaultConfigDir>/plugins/agent-deck/locales/*.json`（经 `src/host-bridge.js` `vaultConfigDir(app)` 自动兼容 `.obsidian` 与 `.outline-journal`；忽略 `template.json`）。格式为扁平 `{ "中文原文": "译文" }`，可选 `"_meta": { "name": "日本語" }`。放入 `zh-TW.json` 也可局部覆盖内置繁體中文词条。可在「设置 → 关于 → 界面语言」一键导出 `Agent Deck/locales/template.json` 交给 AI 翻译。
 - **回退策略**：`zh-TW` 优先查用户自定义 `zh-TW` 覆盖包，再查内置 `src/locales/zh-TW.js`，最后回退中文原文；其他自定义语言包缺少某条词条时，`zh*` 回退简体中文原文，其余语系先回退英文再回退中文原文。
 
 ## 写法
@@ -33,7 +35,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 | `main.js` | 命令面板、状态栏、通知 |
 | `view.js` | 主面板、AI 记录显示、归档与归组提示 |
 | `dashboard.js` | 实验回顾 Dashboard |
-| `settings.js` | 设置页五个标签页（委派、记录、Dreaming、实验功能、关于） |
+| `settings.js` | 设置页五个标签页（`settings-{delegate,record,dream,experimental,about,modals,agents}.js` 共用） |
 | `dialogs.js` | 委派对话框、对话窗口、任务操作菜单 |
 | `writers.js` | 自动记日记、Dreaming、共享记忆 |
 | `runtime.js` | 读日志、同步、模型调用、Codex 桌面版 |
@@ -49,7 +51,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 
 ## macOS 菜单栏
 
-Swift helper 把中文常量编进二进制，插件在 `menubar.json` 里带一个 `labels` 映射
+Swift helper 把中文常量编进二进制，插件在 [`src/menubar-state.js`](../../src/menubar-state.js) / [`src/menubar.js`](../../src/menubar.js) 写入 `menubar.json` 时附带 `labels` 映射
 （中文原文 → 当前语言文本）。Swift 侧统一走 `L("中文原文")` 查表，查不到就用文件里的中文。
 所以加一条菜单栏文案要同时改 `src/menubar.swift` 和 `src/locales/en/menubar.js`。
 

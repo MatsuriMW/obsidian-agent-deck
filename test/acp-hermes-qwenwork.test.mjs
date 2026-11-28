@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import vm from "node:vm";
 import { execFileSync } from "node:child_process";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 import { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday } from "../src/constants.js";
 import {
@@ -103,10 +103,7 @@ test("Task 1: expandedPathEntries discovers nvm/uv/bun/conda/npm-global without 
 });
 
 test("Task 1: requestAcpPermission queues concurrent modals and auto-approves queued requests once enabled", async () => {
-  const mainSrc = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  const start = mainSrc.indexOf("  requestAcpPermission(info, runner) {");
-  const end = mainSrc.indexOf("\n  openSession(", start);
-  assert.ok(start > 0 && end > start);
+  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/note-sessions.js';");
 
   const opened = [];
   class FakeModal {
@@ -114,16 +111,12 @@ test("Task 1: requestAcpPermission queues concurrent modals and auto-approves qu
     open() { opened.push(this); }
     close() {}
   }
-  const host = vm.runInNewContext("({" + mainSrc.slice(start, end) + "})", {
-    AcpPermissionModal: FakeModal,
-    AGENTS,
-    t: (s) => s,
-    pickPermissionOption,
-  });
-  host.app = {};
-  host.settings = { delegate: { hermes: { autoApprove: false } } };
-  host.saveSettings = async () => {};
-  host.notice = () => {};
+  const host = {
+    app: {},
+    settings: { delegate: { hermes: { autoApprove: false } } },
+    saveSettings: async () => {},
+    notice: () => {},
+  };
 
   const runner = { finished: false };
   const opts = [
@@ -131,8 +124,8 @@ test("Task 1: requestAcpPermission queues concurrent modals and auto-approves qu
     { optionId: "deny", kind: "reject_once", name: "Deny" },
   ];
 
-  const p1 = host.requestAcpPermission({ agent: "hermes", toolCall: { title: "First" }, options: opts }, runner);
-  const p2 = host.requestAcpPermission({ agent: "hermes", toolCall: { title: "Second" }, options: opts }, runner);
+  const p1 = requestAcpPermission(host, { agent: "hermes", toolCall: { title: "First" }, options: opts }, runner, { PermissionModal: FakeModal });
+  const p2 = requestAcpPermission(host, { agent: "hermes", toolCall: { title: "Second" }, options: opts }, runner, { PermissionModal: FakeModal });
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(opened.length, 1, "second permission request waits in queue until first closes");
 
@@ -496,65 +489,61 @@ test("Task 3: QwenWork (千问办公) JSONL session tracking, honest zero-token 
   assert.equal(hasAgentCapability("qwenwork", "desktopHandoffOnly"), true);
 });
 
+import { register } from "node:module";
+
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      `export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};',shortCircuit:true};return n(s,c);}`,
+    ),
+);
+
+const { buildMenuBarState } = await import("../src/menubar-state.js");
+
 test("Menu bar snapshot matches Sidebar Now classification (project / status / flat) and ribbon omits Memory table", async () => {
-  const mainSrc = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  assert.ok(!mainSrc.includes('addRibbonIcon("table", t("记忆表格")'), "Memory table is not placed on the left Obsidian ribbon");
+  const { default: AgentDeckPlugin } = await loadPluginBundle("export { default } from './src/main.js';");
+  const ribbons = [];
+  const plugin = new AgentDeckPlugin();
+  plugin.manifest = { id: "agent-deck", dir: ".obsidian/plugins/agent-deck", version: "1.13.40" };
+  plugin.loadData = async () => ({ harnessesDetected: { version: 999 }, defaultsMigratedAutoLog: true, autoLog: false });
+  plugin.saveData = async () => {};
+  plugin.addRibbonIcon = (icon, title) => { ribbons.push({ icon, title }); return { remove() {} }; };
+  plugin.app = {
+    vault: { adapter: { getBasePath: () => os.tmpdir() }, configDir: ".obsidian", on: () => () => {} },
+    workspace: { on: () => () => {}, onLayoutReady() {} },
+  };
+  await plugin.onload();
+  plugin.onunload();
+  assert.ok(ribbons.length >= 2);
+  assert.ok(!ribbons.some((r) => r.icon === "table" && r.title === "记忆表格"), "Memory table is not placed on the left Obsidian ribbon");
 
   const now = Date.now();
-  const buildStart = mainSrc.indexOf("  buildMenuBarState() {");
-  const buildEnd = mainSrc.indexOf("\n  async restoreNautilusAgentBar()", buildStart);
-  assert.ok(buildStart > 0 && buildEnd > buildStart);
-
-  // Extract buildProjectGroups/buildNowStatusGroups/isActiveNowSession/mergeSessionsWithJobs/orderNowSessions from project-workbench.js directly
-  const workbench = await import("../src/project-workbench.js");
-  const { projectName } = await import("../src/readers.js");
-  const host = vm.runInNewContext("({" + mainSrc.slice(buildStart, buildEnd) + "})", {
-    AGENTS,
-    AGENT_ORDER,
-    Date,
-    t: (s) => s,
-    dayKeyToday: () => "2026-11-19",
-    dayKey: () => "2026-11-19",
-    fmtMin: (m) => `${m}m`,
-    fmtTok: (n) => `${n}`,
-    timeAgo: () => "1m",
-    truncate: (s) => s,
-    projectName,
-    menuKeyword: (st) => ({ id: st === "run" ? "DOING" : "WAITING", zh: st === "run" ? "DOING" : "WAITING" }),
-    menuStateLabel: (st) => st,
-    menuRank: (st) => (st === "run" ? 0 : 1),
-    visibleMenuAgents: (list) => list,
-    isCodexDesktop: () => false,
-    usesDeckSessionLink: () => true,
-    isCliSession: () => true,
-    sessionDeepLink: () => "",
-    J: { deckSessionUrl: (a, sid) => `obsidian://agent-deck?do=open&agent=${a}&sid=${encodeURIComponent(sid)}` },
-    ...workbench,
-  });
-  host.settings = {
-    primaryAgents: ["claude"],
-    agents: DEFAULTS.agents,
-    ui: { nowGroupBy: "status" },
-    menuBarPinnedSids: [],
-    nowHidden: {},
-    nowOrder: [],
+  const host = {
+    settings: {
+      primaryAgents: ["claude"],
+      agents: DEFAULTS.agents,
+      ui: { nowGroupBy: "status" },
+      menuBarPinnedSids: [],
+      nowHidden: {},
+      nowOrder: [],
+    },
+    jobs: {
+      "job-pending": { id: "job-pending", agent: "hermes", name: "Queued task", state: "starting", cwd: "/tmp/proj-a", startedAt: now },
+    },
+    store: { get: () => null },
+    usage: { hasClientTitle: () => false },
+    sessionTitles: null,
+    primaryAgents: () => ["claude"],
+    agentEnabled: (id) => DEFAULTS.agents[id] !== false,
+    sessionProgressText: () => "",
+    menuBarSessionTitle: (s) => s.title || s.sid,
+    liveSessions: () => [
+      { sid: "s-wait", agent: "claude", state: "wait", title: "Need reply", cwd: "/tmp/proj-a", lastAt: now - 1000 },
+      { sid: "s-run", agent: "hermes", state: "run", title: "Running job", cwd: "/tmp/proj-a", lastAt: now - 500 },
+    ],
   };
-  host.jobs = {
-    "job-pending": { id: "job-pending", agent: "hermes", name: "Queued task", state: "starting", cwd: "/tmp/proj-a", startedAt: now },
-  };
-  host.store = { get: () => null };
-  host.usage = { hasClientTitle: () => false };
-  host.sessionTitles = null;
-  host.primaryAgents = () => ["claude"];
-  host.agentEnabled = (id) => DEFAULTS.agents[id] !== false;
-  host.sessionProgressText = () => "";
-  host.menuBarSessionTitle = (s) => s.title || s.sid;
-  host.liveSessions = () => [
-    { sid: "s-wait", agent: "claude", state: "wait", title: "Need reply", cwd: "/tmp/proj-a", lastAt: now - 1000 },
-    { sid: "s-run", agent: "hermes", state: "run", title: "Running job", cwd: "/tmp/proj-a", lastAt: now - 500 },
-  ];
 
-  const snap = host.buildMenuBarState();
+  const snap = buildMenuBarState(host);
   assert.equal(snap.nowGroupBy, "status");
   assert.equal(snap.projectGroups.length, 1);
   assert.equal(snap.projectGroups[0].sessions.length, 3);

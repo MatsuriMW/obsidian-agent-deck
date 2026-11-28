@@ -3,9 +3,10 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { spawn, execFile } from "child_process";
+import { spawn, execFile } from "node:child_process";
+import { agentDeckHomeDir, expandHome, stripWinLongPrefix } from "./platform.js";
 
-export const DEFAULT_SECRETS_FILE = () => path.join(os.homedir(), ".agent-deck", "secrets.json");
+export const DEFAULT_SECRETS_FILE = () => path.join(agentDeckHomeDir(), "secrets.json");
 
 const SECRET_PATTERNS = [
   /(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi,
@@ -82,21 +83,14 @@ const HIGH_RISK_SHELL_RE = [
 
 const SENSITIVE_PATH_RE = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|secrets\.json|\.env(?:\.[^\\/\s]+)?)(?:$|[\\/])|^\/etc\/(?:passwd|shadow|sudoers)$/i;
 
-function stripWinLongPrefix(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/^(?:\\\\\?\\UNC\\|\/\/\?\/UNC\/)/i.test(s)) return "//" + s.replace(/^(?:\\\\\?\\UNC\\|\/\/\?\/UNC\/)/i, "");
-  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
-
 function realResolved(p) {
-  const cleaned = stripWinLongPrefix(p);
+  const cleaned = stripWinLongPrefix(p, { uncStyle: "posix" });
   const winDrive = /^[a-z]:[\\/]/i.test(cleaned) || cleaned.startsWith("//");
   const abs = (process.platform === "win32" || !winDrive) ? path.resolve(cleaned) : cleaned;
   let real = abs;
   try {
     const fn = fs.realpathSync?.native || fs.realpathSync;
-    real = stripWinLongPrefix(fn(abs));
+    real = stripWinLongPrefix(fn(abs), { uncStyle: "posix" });
   } catch { /* non-existent target uses cleaned/resolved path */ }
   const slash = real.replace(/\\/g, "/");
   return /^[a-z]:\//i.test(slash) ? slash[0].toUpperCase() + slash.slice(1) : slash;
@@ -122,10 +116,10 @@ function isInsideRoot(targetPath, root) {
 function extractToolPaths(toolCall) {
   const out = [];
   const push = (v) => {
-    const s = stripWinLongPrefix(v);
+    const s = stripWinLongPrefix(v, { uncStyle: "posix" });
     if (!s) return;
     if (/^~[\\/]/.test(s)) {
-      out.push(path.join(os.homedir(), s.slice(2)));
+      out.push(expandHome(s, os.homedir()));
     } else if (/^[a-z]:[\\/]/i.test(s) || /^\\\\[^\\]+\\[^\\]+/.test(s) || path.isAbsolute(s)) {
       out.push(s);
     }
@@ -163,10 +157,10 @@ export function matchesAllowlistRule(rule, { text = "", paths = [], risk = "" } 
   if (/^path:/i.test(raw)) {
     let prefix = raw.slice(5).trim();
     if (!prefix) return false;
-    if (/^~[\\/]/.test(prefix)) prefix = path.join(os.homedir(), prefix.slice(2));
-    const normPrefix = stripWinLongPrefix(prefix).replace(/\\/g, "/");
+    if (/^~[\\/]/.test(prefix)) prefix = expandHome(prefix, os.homedir());
+    const normPrefix = stripWinLongPrefix(prefix, { uncStyle: "posix" }).replace(/\\/g, "/");
     return normPaths.some((p) => {
-      const np = stripWinLongPrefix(p);
+      const np = stripWinLongPrefix(p, { uncStyle: "posix" });
       return process.platform === "win32" || /^[a-z]:\//i.test(normPrefix)
         ? np.toLowerCase() === normPrefix.toLowerCase() || np.toLowerCase().startsWith((normPrefix.endsWith("/") ? normPrefix : `${normPrefix}/`).toLowerCase())
         : np === normPrefix || np.startsWith(normPrefix.endsWith("/") ? normPrefix : `${normPrefix}/`) || np.startsWith(normPrefix);
@@ -284,4 +278,120 @@ export function killChildProcess(child, signal = "SIGTERM") {
     }
   }
   try { child.kill(signal); } catch { /* gone */ }
+}
+
+/**
+ * Execute a short-lived CLI command safely via `spawnCli` with Windows `.cmd`/`.bat` handling,
+ * hidden console windows, buffer caps, and timeout tree cleanup.
+ */
+export function execCli(bin, args = [], { env, cwd, timeout = 0, maxBuffer = 1 << 20 } = {}) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnCli(bin, args, {
+        ...(env ? { env } : {}),
+        ...(cwd ? { cwd } : {}),
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err) {
+      resolve({ ok: false, code: null, stdout: "", stderr: "", error: err, timedOut: false });
+      return;
+    }
+
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    let settled = false;
+    let timedOut = false;
+    let overflowErr = null;
+    let timer = null;
+    let forceKillTimer = null;
+
+    const finish = (code, err = null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
+      const stdout = Buffer.concat(outChunks).toString("utf8");
+      const stderr = Buffer.concat(errChunks).toString("utf8");
+      const error = err || overflowErr || (timedOut ? Object.assign(new Error("Process timed out"), { code: "ETIMEDOUT" }) : null);
+      resolve({
+        ok: !error && code === 0,
+        code: typeof code === "number" ? code : null,
+        stdout,
+        stderr,
+        error,
+        timedOut,
+      });
+    };
+
+    const escalateTermination = () => {
+      killChildProcess(child);
+      if (forceKillTimer) return;
+      forceKillTimer = setTimeout(() => {
+        if (settled) return;
+        try { if (process.platform !== "win32") child.kill("SIGKILL"); } catch { /* gone */ }
+        try { child.stdout?.destroy(); } catch { /* ignore */ }
+        try { child.stderr?.destroy(); } catch { /* ignore */ }
+        finish(null);
+      }, 500);
+      if (typeof forceKillTimer.unref === "function") forceKillTimer.unref();
+    };
+
+    if (timeout > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        escalateTermination();
+      }, timeout);
+      if (typeof timer.unref === "function") timer.unref();
+    }
+
+    const pushChunk = (chunks, len, chunk, isOut) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      if (len + buf.length > maxBuffer) {
+        if (!overflowErr) {
+          overflowErr = new Error(`maxBuffer (${maxBuffer}) exceeded`);
+          escalateTermination();
+        }
+        return len;
+      }
+      chunks.push(buf);
+      if (isOut) outBytes += buf.length;
+      else errBytes += buf.length;
+      return len + buf.length;
+    };
+
+    child.stdout?.on("data", (d) => pushChunk(outChunks, outBytes, d, true));
+    child.stderr?.on("data", (d) => pushChunk(errChunks, errBytes, d, false));
+    child.on("error", (err) => finish(null, err));
+    child.on("close", (code) => finish(code, null));
+  });
+}
+
+/**
+ * Check whether an external desktop application process is running across Windows, macOS, and Linux.
+ */
+export function checkProcessRunning({
+  platform = process.platform,
+  exec = execFile,
+  winFilter = "",
+  matchWin,
+  matchDarwin,
+  matchLinux,
+  timeout = 2000,
+  maxBuffer = 1 << 20,
+} = {}) {
+  const cmd = platform === "win32" ? "tasklist" : platform === "darwin" ? "/bin/ps" : "ps";
+  const args = platform === "win32" ? ["/FI", winFilter, "/FO", "CSV", "/NH"] : ["-eo", "comm="];
+  return new Promise((resolve) => {
+    exec(cmd, args, { timeout, maxBuffer, windowsHide: platform === "win32" }, (err, out) => {
+      if (err) return resolve(false);
+      const text = String(out || "");
+      if (platform === "win32") return resolve(Boolean(matchWin?.(text)));
+      const lines = text.split("\n");
+      if (platform === "darwin") return resolve(lines.some((line) => Boolean(matchDarwin?.(line.trim()))));
+      return resolve(lines.some((line) => Boolean(matchLinux?.(line.trim()))));
+    });
+  });
 }

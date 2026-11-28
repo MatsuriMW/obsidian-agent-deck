@@ -243,11 +243,18 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
       },
     });
     assert.match(propGraph.result.content[0].text, /图谱零向量检索\.md/);
+    const gHidden = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 160,
+      method: "tools/call",
+      params: { name: "memory_graph", arguments: { ref: "KnowledgeGraph" } },
+    });
+    assert.ok(!gHidden.result.content[0].text.includes("图谱零向量检索"), "未审阅 status: proposed 提案默认不进入 memory_graph");
     const gRes = srv.handleRequest({
       jsonrpc: "2.0",
       id: 16,
       method: "tools/call",
-      params: { name: "memory_graph", arguments: { ref: "KnowledgeGraph" } },
+      params: { name: "memory_graph", arguments: { ref: "KnowledgeGraph", include_proposed: true } },
     });
     assert.match(gRes.result.content[0].text, /图谱零向量检索/);
 
@@ -264,6 +271,7 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
     );
     const idxArch = srv.handleRequest({ jsonrpc: "2.0", id: 17, method: "tools/call", params: { name: "memory_index", arguments: {} } });
     assert.match(idxArch.result.content[0].text, /已归档 1 条/);
+    assert.match(idxArch.result.content[0].text, /待审提案 2/);
     const searchArch = srv.handleRequest({
       jsonrpc: "2.0",
       id: 18,
@@ -279,14 +287,23 @@ test("memory-mcp: --allow-write 支持 memory_propose 写入未确认候选并�
     });
     assert.doesNotMatch(searchStaleArch.result.content[0].text, /\[已归档\]/, "include_stale 只放行过期有效条，不混入归档历史");
 
-    // memory_propose 写入 ai-derived 与防重复被拒记录
+    // A3: memory_propose 写入 status: proposed + ai-derived，默认不进入搜索/提示词，显式 include_proposed 可查，log.md 有记录
+    const logContent = fs.readFileSync(path.join(vault, "Agent Deck/记忆/log.md"), "utf8");
+    assert.match(logContent, /MCP-Propose/);
+    const hiddenByDefault = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 210,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "审阅确认", trust: "ai" } },
+    });
+    assert.ok(!hiddenByDefault.result.content[0].text.includes("MCP 写入的候选经验应在 Obsidian 中审阅确认"), "未确认 status: proposed 默认隔离");
     const aiSearch = srv.handleRequest({
       jsonrpc: "2.0",
       id: 21,
       method: "tools/call",
-      params: { name: "memory_search", arguments: { query: "审阅确认", trust: "ai" } },
+      params: { name: "memory_search", arguments: { query: "审阅确认", trust: "ai", include_proposed: true } },
     });
-    assert.ok(aiSearch.result.content[0].text.includes("MCP 写入的候选经验应在 Obsidian 中审阅确认"), "MCP 写入应归入 ai 可信层级");
+    assert.ok(aiSearch.result.content[0].text.includes("MCP 写入的候选经验应在 Obsidian 中审阅确认"), "include_proposed: true 时 MCP 写入应归入 ai 可信层级");
     const readArch = srv.handleRequest({
       jsonrpc: "2.0",
       id: 19,
@@ -428,5 +445,44 @@ test("memory-mcp: toolsMode='memory-only' 动态切换暴露工具并按 exclude
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});
+
+test("memory-mcp B8: Content-Type 先行的 LSP 帧头也能正常解码响应", async () => {
+  const { spawn } = await import("node:child_process");
+  const vault = makeTestVault();
+  try {
+    const reqMsg = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const reqBuf = Buffer.from(reqMsg, "utf8");
+    const frame = Buffer.concat([
+      Buffer.from(`Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: ${reqBuf.length}\r\n\r\n`, "utf8"),
+      reqBuf,
+    ]);
+    const responses = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [MCP_SCRIPT, "--vault", vault], { stdio: ["pipe", "pipe", "pipe"] });
+      let buf = Buffer.alloc(0);
+      const out = [];
+      child.stdout.on("data", (d) => {
+        buf = Buffer.concat([buf, d]);
+        const sep = buf.indexOf("\r\n\r\n");
+        if (sep >= 0) {
+          const hdr = buf.subarray(0, sep).toString("utf8");
+          const len = Number(/Content-Length:\s*(\d+)/i.exec(hdr)?.[1] || 0);
+          if (buf.length >= sep + 4 + len) {
+            out.push(JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString("utf8")));
+            child.kill();
+          }
+        }
+      });
+      child.on("error", reject);
+      child.on("close", () => resolve(out));
+      child.stdin.write(frame);
+      child.stdin.end();
+    });
+    assert.equal(responses.length, 1);
+    assert.equal(responses[0].error, undefined);
+    assert.equal(responses[0].result.serverInfo.name, "agent-deck-memory");
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
   }
 });

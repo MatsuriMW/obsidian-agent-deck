@@ -1,0 +1,448 @@
+import { MarkdownView } from "obsidian";
+import { AGENTS, fmtTok, truncate } from "./constants.js";
+import { openLocalPath } from "./host-bridge.js";
+import { computeTaskMetrics } from "./task-metrics.js";
+import { blockAt, openSession as openSessionRaw } from "./delegation.js";
+import { pickPermissionOption } from "./delegation-runners.js";
+import { canOpenClient, activeJob } from "./workflow.js";
+import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
+import { dispatchRefresh } from "./editor.js";
+import * as J from "./journal.js";
+import { AcpPermissionModal, ConversationModal } from "./conversation-modal.js";
+import { t } from "./i18n.js";
+import { hasAgentCapability } from "./agent-registry.js";
+import { updateNote } from "./note-updates.js";
+import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
+import { parseLinkLine } from "./menubar-state.js";
+
+// 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
+export const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;
+
+export function openConversation(plugin, session) {
+  const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
+  session = { ...job, ...session, sid: session.sid || session.sessionId, transport: job?.transport || session.transport };
+  plugin.conversationModal?.close();
+  plugin.conversationModal = new ConversationModal(plugin.app, plugin, session);
+  plugin.conversationModal.open();
+}
+
+export function refreshDshModels(plugin) {
+  return plugin.refreshAcpModels("dsh");
+}
+
+export async function refreshAcpModels(plugin, agent) {
+  const models = await plugin.delegator.refreshAcpModels(agent);
+  for (const model of models) if (!plugin.settings.models.enabled.includes(model.id)) plugin.settings.models.enabled.push(model.id);
+  await plugin.saveSettings();
+  return models;
+}
+
+export function conversationForEditor(plugin, editor, view) {
+  if (!view?.file) return;
+  const line = editor.getCursor().line;
+  const map = plugin.lineMap(view.file.path, editor.cm.state.doc);
+  let session = map.sessionByParent.get(line);
+  if (!session) {
+    const job = plugin.jobAtLine(view.file.path, line, editor.getLine(line));
+    if (job?.sessionId) session = { ...job, sid: job.sessionId };
+  }
+  if (!session) return plugin.notice(t("请把光标放在已绑定会话的任务行上"));
+  plugin.openConversation(session);
+}
+
+export function requestAcpPermission(plugin, info, runner, { PermissionModal = AcpPermissionModal } = {}) {
+  const options = info?.options || [];
+  const runNow = () => {
+    if (runner?.finished) return Promise.resolve(undefined);
+    const autoApprove = !info?.escalated && plugin.settings.delegate?.[info.agent]?.autoApprove === true;
+    const policyAllowed = autoApprove && (typeof plugin.canAutoApproveToolCall !== "function" || plugin.canAutoApproveToolCall(info?.toolCall, runner));
+    if (policyAllowed) {
+      return Promise.resolve(pickPermissionOption(options, true)?.optionId);
+    }
+    return new Promise((resolve) => {
+      const modal = new PermissionModal(plugin.app, {
+        ...info,
+        onAutoApprove: async () => {
+          const cfg = (plugin.settings.delegate ||= {})[info.agent] ||= {};
+          cfg.autoApprove = true;
+          await plugin.saveSettings();
+          plugin.notice(t("已开启 {agent} 自动允许工具调用（可在设置或委派弹窗中关闭）", { agent: AGENTS[info.agent]?.name || info.agent }), 5000);
+        },
+      }, (choice) => {
+        runner?.permissionModals?.delete(modal);
+        if (runner && runner.permissionModal === modal) runner.permissionModal = null;
+        resolve(choice);
+      });
+      if (runner) {
+        runner.permissionModals ||= new Set();
+        runner.permissionModals.add(modal);
+        runner.permissionModal = modal;
+      }
+      modal.open();
+    });
+  };
+  if (!runner) return runNow();
+  const promise = runner._permChain
+    ? Promise.resolve(runner._permChain).catch(() => {}).then(runNow)
+    : runNow();
+  const tail = promise.catch(() => {}).finally(() => { if (runner._permChain === tail) runner._permChain = null; });
+  runner._permChain = tail;
+  return promise;
+}
+
+export function openSession(plugin, agent, sid, app, session) {
+  const job = Object.values(plugin.jobs).find((j) => j.agent === agent && j.sessionId === sid);
+  if (agent === "antigravity" && (job?.transport === "cli" || job?.transport === "acp")) return plugin.openConversation({ ...job, sid });
+  if (job && ["claude", "codex", "qoder", "workbuddy"].includes(agent)) return plugin.openClientSession({ ...job, ...session, sid, agent });
+  return openSessionRaw(plugin, agent, sid, app, session);
+}
+
+// 给别的插件用（螺旋日程的进度行）：只给会话号，按 Agent Deck 的规矩打开——命令行会话切到它的终端标签
+export function openSessionBySid(plugin, sid, agent = "") {
+  const m = (sid && (plugin.usage.meta.get(sid) || plugin._rescanMeta?.get(sid))) || {};
+  return plugin.openSession(m.agent || agent || "claude", sid, m.app || "", m);
+}
+
+// 螺旋日程接管进度显示时不重复画 pill；链接去重另核对具体会话。
+export function nautilusOwnsLine(plugin, text, session = null, requireTokens = true) {
+  const n = plugin.app.plugins && plugin.app.plugins.plugins && plugin.app.plugins.plugins["nautilus-spiral"];
+  if (!n || !n.settings || plugin.settings.yieldToNautilus === false) return false;
+  if (typeof n.lineStatus !== "function" || n.settings.lineProgress === false || n.settings.showAi === false) return false;
+  if (!NAUTILUS_LINE_RE.test(text)) return false;
+  if (session?.sid) {
+    try {
+      const shown = n.lineStatus?.(text);
+      return shown?.sid === session.sid && (!requireTokens || !session.tokens || shown.tok > 0);
+    } catch { return false; }
+  }
+  return true;
+}
+
+// Hide a binding only when Nautilus can open that exact session from its progress row.
+export function redundantSessionLink(plugin, group, lines) {
+  const links = group.records.filter(n => /^\s*(?:[-*+]|\d+[.)])\s+🔗/.test(lines[n]));
+  if (links.length !== 1) return -1; // Multiple sessions need their individual entrances.
+  const n = links[0], raw = lines[group.line], link = J.parseLink(lines[n]);
+  if (!link || !plugin.nautilusOwnsLine(raw) || raw.length >= 2000 || n - group.line > 12) return -1;
+  const nautilus = plugin.app.plugins.plugins["nautilus-spiral"];
+  try { return nautilus.lineStatus?.(raw, link)?.sid === link.sid ? n : -1; }
+  catch { return -1; } // Older integrations retain the ordinary link.
+}
+
+export function openJob(plugin, jobId, sid) {
+  const job = jobId ? plugin.jobs[jobId] : null;
+  const sessionId = (job && job.sessionId) || sid;
+  if (!sessionId) { plugin.notice(t("会话还没有会话号，稍等一秒再点")); return; }
+  const meta = plugin.usage.meta.get(sessionId) || null;
+  const agent = job ? job.agent : (meta && meta.agent) || "claude";
+  return plugin.openSession(agent, sessionId, (job && job.app) || (meta && meta.app) || "", meta);
+}
+
+export function sessionProgressText(plugin, session, job) {
+  const sid = (session && session.sid) || (job && job.sessionId) || "";
+  const meta = (sid && plugin.usage.meta.get(sid)) || session || {};
+  const agent = (session && session.agent) || (job && job.agent) || meta.agent || "claude";
+  if (agent === "claude") {
+    const todo = (session && session.todo) || meta.todo;
+    if (todo && todo.total > 0) {
+      return `${todo.done}/${todo.total}${todo.cur ? " · " + truncate(todo.cur, 20) : ""}`;
+    }
+  }
+  const turns = (session && session.turns) || meta.turns || 0;
+  if (turns > 0) return t("第 {turns} 轮", { turns });
+  return "";
+}
+
+export function jobProgress(plugin, job, session) {
+  const sid = (job && job.sessionId) || (session && session.sid) || "";
+  if (!sid) return null;
+  const meta = plugin.usage.meta.get(sid) || session;
+  const agent = (job && job.agent) || (session && session.agent) || (meta && meta.agent) || "claude";
+  if (agent !== "claude") return null;
+  const todo = meta && meta.todo;
+  return todo && todo.total ? { done: todo.done, total: todo.total, cur: todo.cur || "" } : null;
+}
+
+export function pillTitle(plugin, info) {
+  if (!info) return "";
+  if (info.kind === "idle") return "";
+  const job = info.job, s = info.session;
+  const parts = [];
+  if (job) { parts.push(`${AGENTS[job.agent]?.name || job.agent} · ${job.name}`); if (job.step) parts.push(job.step); if (job.error) parts.push(job.error); }
+  const prog = plugin.sessionProgressText(s, job);
+  if (prog) parts.push(t("进度：{progress}", { progress: prog }));
+  if (s) { parts.push(s.title || s.step || t("未命名会话")); if (s.tokens) parts.push(`${fmtTok(s.tokens)} tok`); }
+  return parts.filter(Boolean).join("\n");
+}
+
+// ---------- note line map ----------
+// doc 缓存仅保留静态文档结构（lines / links / linkByLine / blockIds），
+// session / job / externalState 每次即时拼装，避免文档未改时读到过期状态。
+export function lineMap(plugin, path, doc) {
+  let cached = plugin._lineMaps[path];
+  if (!cached || cached.doc !== doc) {
+    const lines = doc.toString().split("\n");
+    const owners = J.ownersOf(lines), fenced = J.fencedLines(lines);
+    const links = [];
+    const linkByLine = new Map();
+    const blockIds = new Map();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (fenced.has(i)) continue;
+      const bid = J.blockIdOf(line);
+      if (bid && !blockIds.has(bid)) blockIds.set(bid, i);
+      if (!/^\s*(?:[-*+]|\d+[.)])\s+🔗/.test(line)) continue;
+      const parent = owners[i];
+      if (parent < 0) continue;
+      const parsed = parseLinkLine(line);
+      if (!parsed.sid) continue;
+      const entry = { ...parsed, parent };
+      linkByLine.set(i, entry);
+      links.push(entry);
+    }
+    cached = { doc, lines, links, linkByLine, blockIds };
+    plugin._lineMaps[path] = cached;
+  }
+  const sessionByParent = new Map();
+  let liveBySid;
+  const liveFor = (sid) => {
+    liveBySid ||= new Map(plugin.usage.liveSessions({ since: Date.now() - 86400000, limit: 200 }).map(x => [x.sid, x]));
+    return liveBySid.get(sid);
+  };
+  const jobsBySid = new Map();
+  for (const job of Object.values(plugin.jobs)) if (!jobsBySid.has(job.sessionId)) jobsBySid.set(job.sessionId, job);
+  const linksByParent = new Map();
+  for (const link of cached.links) {
+    let arr = linksByParent.get(link.parent);
+    if (!arr) linksByParent.set(link.parent, arr = []);
+    arr.push(link);
+  }
+  const bind = (line, sid, agent, allLinks = null) => {
+    const meta = plugin.usage.meta.get(sid) || plugin._rescanMeta?.get(sid) || {};
+    const live = liveFor(sid);
+    const taskLinks = Array.isArray(allLinks) && allLinks.length ? allLinks : [{ sid, agent: agent || live?.agent || meta.agent || "claude" }];
+    const taskMetrics = typeof computeTaskMetrics === "function" ? computeTaskMetrics(taskLinks, plugin.usage) : null;
+    const singleTokens = live?.tokens ?? meta.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
+    const tokens = taskMetrics && taskMetrics.sessionCount > 1 ? Math.max(taskMetrics.tokens, singleTokens) : singleTokens;
+    const rawSession = {
+      state: "idle",
+      ...meta,
+      ...live,
+      tokens,
+      taskMetrics,
+      sid,
+      agent: agent || live?.agent || meta.agent || "claude",
+      job: jobsBySid.get(sid),
+    };
+    sessionByParent.set(line, plugin.applyExternalState ? plugin.applyExternalState(rawSession) : rawSession);
+  };
+  for (const [parent, arr] of linksByParent) {
+    const last = arr[arr.length - 1];
+    bind(parent, last.sid, last.agent, arr);
+  }
+  if (cached.blockIds.size) {
+    const byDay = plugin.settings.autoLogState || {};
+    for (const day of Object.keys(byDay).sort().reverse()) {
+      for (const [sid, rec] of Object.entries(byDay[day] || {})) {
+        if (!rec?.blockId || rec.skip || rec.gone) continue;
+        const line = cached.blockIds.get(rec.blockId);
+        if (line !== undefined && !sessionByParent.has(line)) bind(line, sid, rec.agent);
+      }
+    }
+  }
+  return { doc, lines: cached.lines, sessionByParent, linkByLine: cached.linkByLine };
+}
+
+export function jobAtLine(plugin, path, line, text) {
+  const jobs = Object.values(plugin.jobs).filter((j) => j.path === path);
+  const bid = J.blockIdOf(text);
+  let best = null;
+  for (const j of jobs) {
+    if ((bid && j.blockId === bid) || j.lineText === text || (j.line === line && j.lineText === text)) best = j;
+  }
+  return best;
+}
+
+// 编辑器里找打开着这篇笔记的那个 MarkdownView（不一定是当前激活的：拖拽时焦点常在面板上）
+export function viewForPath(plugin, path) {
+  let found = null;
+  plugin.app.workspace.iterateAllLeaves((leaf) => {
+    const v = leaf.view;
+    if (!found && v instanceof MarkdownView && v.file && v.file.path === path && v.editor) found = v;
+  });
+  return found;
+}
+
+// Hidden editors in Obsidian Reading ("preview") view go stale after background
+// vault writes; only use an open editor directly when it is in editing mode.
+export function sourceViewForPath(plugin, path) {
+  const view = plugin.viewForPath(path);
+  return view && (!view.getMode || view.getMode() === "source") ? view : null;
+}
+
+export function sessionsAtTask(plugin, path, line, lines) {
+  const block = blockAt(lines, line);
+  if (!block) return [];
+  const bid = J.blockIdOf(lines[block.start]);
+  const found = new Map();
+  const width = s => (s.match(/^[ \t]*/)?.[0] || "").replace(/\t/g, "    ").length;
+  for (let n = block.start + 1; n <= block.end; n++) {
+    const link = J.parseLink(lines[n]);
+    if (!link) continue;
+    let owner = n - 1;
+    while (owner > block.start && (!lines[owner].trim() || width(lines[owner]) >= width(lines[n]))) owner--;
+    if (owner !== block.start) continue;
+    const transport = link.agent === "antigravity" && /obsidian:\/\/agent-deck\?do=open&agent=antigravity&sid=/.test(lines[n]) ? "cli" : "";
+    found.set(`${link.agent}:${link.sid}`, { ...plugin.usage.meta.get(link.sid), ...link, ...(transport ? { transport } : {}) });
+  }
+  for (const job of Object.values(plugin.jobs)) {
+    if (job.path !== path || !((bid && job.blockId === bid) || job.lineText === lines[block.start])) continue;
+    found.set(`${job.agent}:${job.sessionId || job.id}`, { ...plugin.usage.meta.get(job.sessionId), ...job, sid: job.sessionId });
+  }
+  return [...found.values()];
+}
+
+export function openClientSession(plugin, session) {
+  const owned = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
+  session = { ...owned, ...session, transport: owned?.transport || session.transport };
+  if (!canOpenClient(session)) return plugin.notice(t("此 {agent} 会话可查看和归档正文，暂不支持转到桌面端", { agent: AGENTS[session.agent]?.name || session.agent }));
+  if (!session.sid) return plugin.notice(t("正在建立会话，请稍后再打开"));
+  const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
+  if (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(job)) return plugin.notice(t("首轮仍在执行，结束后再打开桌面中的同一会话"));
+  return openSessionRaw(plugin, session.agent, session.sid, session.app, session);
+}
+
+export function primeMirrorCache(plugin, refs = [], sourcePath = "") {
+  if (!refs.length || plugin._primingMirrors) return;
+  plugin._mirrorBoardCache ||= new Map();
+  const pending = refs.filter((r) => r?.target && r?.blockId);
+  if (!pending.length) return;
+  plugin._primingMirrors = true;
+  Promise.resolve().then(async () => {
+    let changed = false;
+    for (const ref of pending) {
+      const key = `${ref.target}#${ref.blockId}`;
+      const dest = plugin.app.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
+      if (!dest?.path) continue;
+      try {
+        const text = await plugin.readNote(dest.path);
+        const task = J.findTaskByBlockId(text, ref.blockId);
+        if (!task) continue;
+        const lines = text.split("\n");
+        const block = blockAt(lines, task.line);
+        let link = null;
+        let latestConclusion = "";
+        if (block) {
+          for (let m = block.start + 1; m <= block.end; m++) {
+            if (!link) link = J.parseLink(lines[m]);
+            if (/^\s*[-*+]\s+(?:💬\s|(?:第\d+轮|Round\s+\d+)[：:])/.test(lines[m])) {
+              latestConclusion = J.stripPinMarker(lines[m].trim().replace(/^[-*+]\s+(?:💬\s+(?:(?:第\d+轮|Round\s+\d+)[：:])?|(?:第\d+轮|Round\s+\d+)[：:])\s*/, "").replace(J.RECORD_PROVENANCE_RE, "")).trim();
+            }
+          }
+        }
+        const titleMarkdown = cleanBoardCardTitleMarkdown(task.body);
+        const next = {
+          title: J.stripInlineTitleMarkup(J.stripBlockId(task.body).replace(/^🤖\s*/u, "")),
+          titleMarkdown,
+          kw: task.kw || "TODO",
+          column: classifyTaskStatusColumn(task.kw || "TODO"),
+          agent: link?.agent || "",
+          sid: link?.sid || "",
+          hasLink: Boolean(link),
+          latestConclusion,
+          mirrorTarget: { path: dest.path, line: task.line, blockId: ref.blockId },
+        };
+        const prev = plugin._mirrorBoardCache.get(key);
+        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+          plugin._mirrorBoardCache.set(key, next);
+          changed = true;
+        }
+      } catch { /* ignore unreadable target */ }
+    }
+    if (changed) dispatchRefresh(plugin);
+  }).finally(() => { plugin._primingMirrors = false; });
+}
+
+export async function openMirrorSource(plugin, targetPath, line = 0) {
+  const file = plugin.app.vault.getAbstractFileByPath(targetPath);
+  if (!file) return plugin.notice(t("找不到笔记：{path}", { path: targetPath }));
+  const leaf = plugin.app.workspace.getLeaf(false);
+  await leaf.openFile(file, { eState: { line: Math.max(0, line) } });
+}
+
+/** Resolve an Obsidian mirror embed line (`- ![[note#^blockId]]`) against its source note. */
+export async function resolveMirrorLine(plugin, rawLine, sourcePath = "") {
+  const ref = J.parseMirrorRef(rawLine);
+  if (!ref) return null;
+  const dest = plugin.app?.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
+  if (!dest?.path) return null;
+  let text = "";
+  try {
+    text = typeof plugin.readNote === "function"
+      ? await plugin.readNote(dest.path)
+      : await plugin.app?.vault?.cachedRead?.(dest);
+  } catch {
+    return null;
+  }
+  if (typeof text !== "string" || !text) return null;
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const task = J.findTaskByBlockId(text, ref.blockId);
+  let idx = task ? task.line : -1;
+  if (idx < 0) {
+    const fenced = J.fencedLines(lines);
+    idx = lines.findIndex((line, i) => !fenced.has(i) && J.blockIdOf(line) === ref.blockId);
+  }
+  if (idx < 0 || idx >= lines.length) return null;
+  const parsedKw = J.kwLine(lines[idx]);
+  return {
+    path: dest.path,
+    line: idx,
+    blockId: ref.blockId,
+    rawLine: lines[idx],
+    kw: parsedKw?.kw || task?.kw || "",
+    body: parsedKw?.body || task?.body || "",
+    target: ref.target,
+    alias: ref.alias || "",
+  };
+}
+
+/** Mutate the source block line referenced by `mirrorRef` (`{ path, blockId }`), idempotently. */
+export async function updateMirrorBlock(plugin, mirrorRef, mutateLine) {
+  if (!mirrorRef?.path || !mirrorRef?.blockId || typeof mutateLine !== "function") {
+    return { ok: false, changed: false };
+  }
+  const result = { ok: false, changed: false, path: mirrorRef.path, line: -1, before: "", after: "" };
+  await updateNote(plugin, mirrorRef.path, (text) => {
+    const crlf = /\r\n/.test(text);
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const task = J.findTaskByBlockId(text, mirrorRef.blockId);
+    let idx = task ? task.line : -1;
+    if (idx < 0) {
+      const fenced = J.fencedLines(lines);
+      idx = lines.findIndex((line, i) => !fenced.has(i) && J.blockIdOf(line) === mirrorRef.blockId);
+    }
+    if (idx < 0 || idx >= lines.length) return text;
+    const before = lines[idx];
+    const next = mutateLine(before, idx, lines);
+    result.ok = true;
+    result.line = idx;
+    result.before = before;
+    result.after = typeof next === "string" ? next : before;
+    if (typeof next !== "string" || next === before) return text;
+    lines[idx] = next;
+    result.changed = true;
+    return lines.join(crlf ? "\r\n" : "\n");
+  });
+  return result;
+}
+
+export function projectFolderSuggestions(plugin, limit = 8) {
+  return recentProjectFolders(plugin.usage?.meta, { limit: limit * 2 })
+    .filter((item) => !sameFolder(item.path, plugin.vaultPath) && !isTempPath(item.path))
+    .slice(0, limit);
+}
+
+export function openProjectFolder(plugin, dirPath) {
+  if (!dirPath) return;
+  openLocalPath(dirPath, { app: plugin.app });
+}

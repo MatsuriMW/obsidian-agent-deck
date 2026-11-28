@@ -8,17 +8,12 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
+import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./readers.js";
 
+export { stripWinLongPrefix };
 const home = () => os.homedir();
-
-export function stripWinLongPrefix(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/^\\\\\?\\UNC\\/i.test(s)) return "\\\\" + s.slice(8);
-  if (/^\/\/\?\/UNC\//i.test(s)) return "//" + s.slice(8);
-  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
 
 export function isTempPath(raw) {
   const p = stripWinLongPrefix(raw).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -30,7 +25,7 @@ export function isTempPath(raw) {
 }
 
 export function normalizeProjectFolder(raw) {
-  let p = stripWinLongPrefix(raw).replace(/^~(?=[\\/])/, home()).replace(/\\/g, "/");
+  let p = expandHome(stripWinLongPrefix(raw), home()).replace(/\\/g, "/");
   if (!p) return "";
   const isUnc = p.startsWith("//");
   p = isUnc ? ("//" + p.slice(2).replace(/\/+$/, "")) : p.replace(/\/+$/, "");
@@ -249,35 +244,16 @@ export function recentProjectFolders(meta, { limit = 12 } = {}) {
   return [...byRoot.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, Math.max(1, limit));
 }
 
-function electronDialog() {
-  try {
-    const req = typeof window !== "undefined" && typeof window.require === "function"
-      ? window.require
-      : (typeof require === "function" ? require : null);
-    return req?.("electron")?.remote?.dialog || null;
-  } catch {
-    return null;
-  }
+export function canPickNativeFolder(opts = {}) {
+  return hostCanPickNativeFolder(opts);
 }
 
-export function canPickNativeFolder() {
-  return typeof electronDialog()?.showOpenDialog === "function";
-}
-
-export async function pickNativeFolder(defaultPath = "") {
-  const dlg = electronDialog();
-  if (typeof dlg?.showOpenDialog !== "function") return "";
-  try {
-    const normDefault = normalizeProjectFolder(defaultPath);
-    const res = await dlg.showOpenDialog({
-      properties: ["openDirectory", "createDirectory"],
-      ...(normDefault && folderExists(normDefault) ? { defaultPath: normDefault } : {}),
-    });
-    if (!res || res.canceled) return "";
-    return normalizeProjectFolder(res.filePaths?.[0] || "");
-  } catch {
-    return "";
-  }
+export async function pickNativeFolder(defaultPath = "", opts = {}) {
+  return hostPickNativeFolder(defaultPath, {
+    ...opts,
+    normalize: normalizeProjectFolder,
+    exists: folderExists,
+  });
 }
 
 /**

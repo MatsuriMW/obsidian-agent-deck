@@ -12,15 +12,14 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-
-const expandHome = (p, homeDir) => String(p || "").replace(/^~(?=\/)/, homeDir);
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 
 export function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   if (env?.DOUBAOWORK_DATA_DIR) return [expandHome(env.DOUBAOWORK_DATA_DIR, homeDir)];
-  if (platform === "darwin") return [path.join(homeDir, "Library", "Application Support", "DoubaoWork")];
+  if (platform === "darwin") return [path.join(osUserDataDir({ homeDir, platform, env }), "DoubaoWork")];
   if (platform === "win32") {
-    const appData = env?.APPDATA || path.join(homeDir, "AppData", "Roaming");
-    const localAppData = env?.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
+    const appData = osUserDataDir({ homeDir, platform, env });
+    const localAppData = osLocalAppDataDir({ homeDir, platform, env });
     return [
       path.join(localAppData, "DoubaoWork", "User Data"),
       path.join(localAppData, "DoubaoWork"),
@@ -28,7 +27,7 @@ export function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.pl
       path.join(appData, "DoubaoWork"),
     ];
   }
-  return [path.join(env?.XDG_CONFIG_HOME || path.join(homeDir, ".config"), "DoubaoWork")];
+  return [path.join(osUserDataDir({ homeDir, platform, env }), "DoubaoWork")];
 }
 
 export function doubaoWorkDataDir(homeDir = os.homedir(), platform = process.platform, env = process.env) {

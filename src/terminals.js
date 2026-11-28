@@ -6,6 +6,8 @@ import os from "os";
 import { randomBytes } from "crypto";
 import { spawn, execFile } from "child_process";
 import { appleScriptString, safeWarpConfigName } from "./security.js";
+import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir } from "./platform.js";
+import { openExternalAsync } from "./host-bridge.js";
 import { t } from "./i18n.js";
 
 const fsp = fs.promises;
@@ -19,16 +21,8 @@ function shellQuote(s) {
   return `'${String(s || "").replace(/'/g, "'\\''")}'`;
 }
 
-async function defaultOpenExternal(url, platform) {
-  try {
-    const { shell } = require("electron");
-    if (shell && typeof shell.openExternal === "function") {
-      await shell.openExternal(url);
-      return true;
-    }
-  } catch { /* not electron */ }
-  if (platform === "win32") return false;
-  return new Promise((resolve) => execFile("/usr/bin/open", [url], (err) => resolve(!err)));
+function defaultOpenExternal(url, platform) {
+  return openExternalAsync(url, { platform });
 }
 
 // CMD's /k tail is raw command text, so keep it out of the terminal's argv quoting.
@@ -231,12 +225,12 @@ export function createTerminalController(overrides = {}) {
     } catch { return false; }
   });
   const execFire = overrides.execFire || ((bin, args) => {
-    try { execFile(bin, args, () => {}); return true; } catch { return false; }
+    try { execFile(bin, args, { windowsHide: platform === "win32" }, () => {}); return true; } catch { return false; }
   });
 
   const pathImpl = platform === "win32" ? path.win32 : path.posix;
   const expandHome = (p) => (p.startsWith("~/") ? pathImpl.join(home(), p.slice(2)) : p);
-  const localAppData = () => env.LOCALAPPDATA || pathImpl.join(home(), "AppData", "Local");
+  const localAppData = () => osLocalAppDataDir({ homeDir: home(), platform, env, join: pathImpl.join });
 
   const appInstalled = (name) => {
     if (!name || platform !== "darwin") return false;
@@ -248,12 +242,14 @@ export function createTerminalController(overrides = {}) {
     const candidates = [];
     for (const p of extraPaths) candidates.push(expandHome(p));
     if (name) {
-      candidates.push(
-        pathImpl.join(home(), ".local/bin", name),
-        `/opt/homebrew/bin/${name}`,
-        `/usr/local/bin/${name}`,
-        `/usr/bin/${name}`,
-      );
+      candidates.push(pathImpl.join(home(), ".local/bin", name));
+      if (platform !== "win32") {
+        candidates.push(
+          `/opt/homebrew/bin/${name}`,
+          `/usr/local/bin/${name}`,
+          `/usr/bin/${name}`,
+        );
+      }
       const pathDirs = String(env.PATH || "").split(pathImpl.delimiter).filter(Boolean);
       for (const d of pathDirs) {
         const dir = platform === "win32" ? d.replace(/^"(.*)"$/, "$1") : d;
@@ -323,7 +319,10 @@ export function createTerminalController(overrides = {}) {
     return false;
   };
 
-  const DETECTED_FILE = () => path.join(home(), ".agent-deck", "terminal.json");
+  const DETECTED_FILE = () => pathImpl.join(
+    overrides.home ? pathImpl.join(home(), ".agent-deck") : agentDeckHomeDir({ env }),
+    "terminal.json",
+  );
 
   async function terminalHost(pid) {
     if (platform === "win32") return "";
@@ -442,7 +441,7 @@ export function createTerminalController(overrides = {}) {
       const q = (s) => JSON.stringify(String(s).replace(/[\r\n\0]+/g, " "));
       const name = safeWarpConfigName(title) + "-" + randomBytes(6).toString("hex");
       if (platform === "win32") {
-        const appData = env.APPDATA || pathImpl.join(home(), "AppData", "Roaming");
+        const appData = osUserDataDir({ homeDir: home(), platform, env, join: pathImpl.join });
         const d = pathImpl.join(appData, "warp", "Warp", "data", "tab_configs");
         mkdirSync(d, { recursive: true });
         writeFileSync(pathImpl.join(d, name + ".toml"), [

@@ -1,7 +1,6 @@
 # Dream 记忆共享（方向草案）
 
-> **这不是契约，是方向。** 现在的契约是 [`shared-memory.md`](shared-memory.md)：整份快照单向导出 + 可选 git push + Telegram Companion 联动。
-> 本文讨论的是"接下来可能要做"的一步：**把 Dream 出来的记忆按条目共享给别的 Agent**，以及为什么先做发布层、再做 MCP。
+> **这不是契约，是方向草案。** 基础整份快照共享已落地于 [`src/dream-sharing.js`](../../src/dream-sharing.js)（见 [`shared-memory.md`](shared-memory.md)），`scope` / `audience` 按条共享发布层等扩展仍为远期草案（未排期）。
 > 状态：草案，未排期；实现前需要先把「未决问题」拍板。
 
 ## 1. 现在卡在哪

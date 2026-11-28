@@ -1,20 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-function uniqResolved(dirs) {
-  const seen = new Set();
-  const out = [];
-  for (const dir of dirs) {
-    const trimmed = String(dir || "").trim();
-    if (!trimmed) continue;
-    const resolved = path.resolve(trimmed);
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
-    out.push(resolved);
-  }
-  return out;
-}
+import { osUserDataDir, uniqResolved } from "./platform.js";
 
 /**
  * Locate Electron userData directories used by Orca (`com.stablyai.orca`).
@@ -29,14 +16,7 @@ export function orcaDataDirs(opts = {}) {
   const explicit = [env?.ORCA_DATA_DIR, env?.ORCA_USER_DATA_DIR].filter((v) => String(v || "").trim());
   if (explicit.length > 0) return uniqResolved(explicit);
 
-  let baseDir = "";
-  if (platform === "darwin") {
-    baseDir = path.join(home, "Library", "Application Support");
-  } else if (platform === "win32") {
-    baseDir = String(env?.APPDATA || "").trim() || path.join(home, "AppData", "Roaming");
-  } else {
-    baseDir = String(env?.XDG_CONFIG_HOME || "").trim() || path.join(home, ".config");
-  }
+  const baseDir = osUserDataDir({ homeDir: home, platform, env });
 
   return uniqResolved([path.join(baseDir, "orca")]);
 }

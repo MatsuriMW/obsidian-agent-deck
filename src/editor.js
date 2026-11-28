@@ -503,8 +503,13 @@ function saidHandlers(plugin) {
   });
 }
 
-function buildDecorations(view, plugin) {
-  const builder = new RangeSetBuilder();
+export function buildDecorations(view, plugin, {
+  BuilderClass = RangeSetBuilder,
+  DecorationClass = Decoration,
+  GripClass = GripWidget,
+  PillClass = PillWidget,
+} = {}) {
+  const builder = new BuilderClass();
   const info = view.state.field(plugin.editorInfoField, false);
   const path = info && info.file && info.file.path;
   if (!path || !plugin.settings.showEditorPills) return builder.finish();
@@ -544,25 +549,25 @@ function buildDecorations(view, plugin) {
         // that is already marked DONE is only noise.
         if (job?.destination === "background" && state?.kind === "done") state = null;
         const prog = line.length < 2000 && plugin.lineProgressInfo ? plugin.lineProgressInfo(text, map.lines, n, session, job) : null;
-        if (!prog && typeof Decoration.line === "function" && (RESULT_LINE_RE.test(text) || SUB_LINE_RE.test(text))) {
-          builder.add(line.from, line.from, Decoration.line({ class: "ad-said" }));
+        if (!prog && typeof DecorationClass.line === "function" && (RESULT_LINE_RE.test(text) || SUB_LINE_RE.test(text))) {
+          builder.add(line.from, line.from, DecorationClass.line({ class: "ad-said" }));
         }
         const isBgJob = state?.job?.destination === "background";
         if (!prog && state && !J.isDoneLine(text) && !isBgJob) {
-          const widget = new PillWidget(plugin, path, n, state);
-          builder.add(line.to, line.to, Decoration.widget({ widget, side: 1, block: false }));
+          const widget = new PillClass(plugin, path, n, state);
+          builder.add(line.to, line.to, DecorationClass.widget({ widget, side: 1, block: false }));
         }
         // 光标所在的段落都出委派箭头：任务行、AI 记录行（💬 / ⏱ / 🔗 回传日志）、普通段落一视同仁，
         // 顶层的 AI 记录父行也照给。RangeSetBuilder 要求按 from/side 递增加入：行尾小图标与折叠/视图切换按钮（side 1..4）
         // 紧跟标题文字同行显示，全宽进度条或后台进度块置于最后（side: 6）单独换落下一行，避免把标题小箭头挤到下一行。
         if (n === cursorLine && plugin.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text)) {
-          builder.add(line.to, line.to, Decoration.widget({ widget: new GripWidget(plugin, path, n, text), side: 1, block: false }));
+          builder.add(line.to, line.to, DecorationClass.widget({ widget: new GripClass(plugin, path, n, text), side: 1, block: false }));
         }
         if (prog) {
-          builder.add(line.to, line.to, Decoration.widget({ widget: new LineProgressWidget(plugin, path, n, prog), side: 6, block: false }));
+          builder.add(line.to, line.to, DecorationClass.widget({ widget: new LineProgressWidget(plugin, path, n, prog), side: 6, block: false }));
         } else if (state && !J.isDoneLine(text) && isBgJob) {
-          const widget = new PillWidget(plugin, path, n, state);
-          builder.add(line.to, line.to, Decoration.widget({ widget, side: 6, block: false }));
+          const widget = new PillClass(plugin, path, n, state);
+          builder.add(line.to, line.to, DecorationClass.widget({ widget, side: 6, block: false }));
         }
       }
       if (line.to >= to) break;

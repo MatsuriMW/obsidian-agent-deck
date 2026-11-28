@@ -1,4 +1,5 @@
 import os from "os";
+import { expandHome } from "./platform.js";
 
 // Hide addresses before shortening the visible summary, then restore complete
 // Markdown links. Truncation must never cut a target in half.
@@ -8,7 +9,7 @@ export function formatSummaryLinks(raw, format = text => text) {
   const encode = c => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c);
   const target = address => {
     if (/^(?:https?|file):/i.test(address)) return address.replace(/[()\s]/g, encode);
-    const path = address.replace(/^~(?=\/)/, os.homedir()).replace(/\\/g, "/");
+    const path = expandHome(address, os.homedir()).replace(/\\/g, "/");
     return (path.startsWith("/") ? "file://" : "file:///") + path.replace(/[()\s?#]/g, encode);
   };
   const address = value => /^(?:https?:\/\/|file:\/\/|[a-z]:[\\/]|~?\/)/i.test(value);

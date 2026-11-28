@@ -5,74 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { isNodeBinaryFile, osUserDataDir, renameWithRetrySync, resolveNodeBinary } from "../platform.js";
 import { mcpSettingsOf } from "./config.js";
 
 export const MCP_SERVER_NAME = "agent-deck-memory";
+export { resolveNodeBinary };
 
 function defaultHome(homeDir) {
   return homeDir ? path.resolve(homeDir) : os.homedir();
-}
-
-function isNodeBinaryFile(filePath, platform = process.platform) {
-  if (!filePath) return false;
-  const base = path.basename(filePath).toLowerCase();
-  if (base !== "node" && base !== "node.exe") return false;
-  try {
-    if (!fs.statSync(filePath).isFile()) return false;
-    if (platform !== "win32") fs.accessSync(filePath, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function parseSemverTuple(name) {
-  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(name || ""));
-  return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
-}
-
-export function resolveNodeBinary({
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  execPath = process.execPath,
-} = {}) {
-  if (isNodeBinaryFile(execPath, platform)) return execPath;
-  const exe = platform === "win32" ? "node.exe" : "node";
-  for (const dir of String(env?.PATH || "").split(path.delimiter).filter(Boolean)) {
-    const cand = path.join(dir, exe);
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  const home = defaultHome(homeDir);
-  const candidates = [];
-  if (platform === "win32") {
-    if (env?.NVM_SYMLINK) candidates.push(path.join(env.NVM_SYMLINK, exe));
-    if (env?.ProgramFiles) candidates.push(path.join(env.ProgramFiles, "nodejs", exe));
-    if (env?.LOCALAPPDATA) candidates.push(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
-    candidates.push(path.join(home, "scoop", "shims", exe));
-  } else {
-    const nvmRoot = path.join(home, ".nvm", "versions", "node");
-    try {
-      const vers = fs.readdirSync(nvmRoot)
-        .map((n) => ({ name: n, semver: parseSemverTuple(n) }))
-        .filter((x) => x.semver)
-        .sort((a, b) => (b.semver[0] - a.semver[0]) || (b.semver[1] - a.semver[1]) || (b.semver[2] - a.semver[2]));
-      for (const v of vers) candidates.push(path.join(nvmRoot, v.name, "bin", exe));
-    } catch { /* no nvm */ }
-    candidates.push(
-      path.join(home, ".volta", "bin", exe),
-      path.join(home, ".fnm", "current", "bin", exe),
-      path.join(home, ".asdf", "shims", exe),
-      path.join(home, ".nodenv", "shims", exe),
-      path.join("/opt", "homebrew", "bin", exe),
-      path.join("/usr", "local", "bin", exe),
-      path.join("/usr", "bin", exe),
-    );
-  }
-  for (const cand of candidates) {
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  return "";
 }
 
 function normPath(p) {
@@ -85,11 +25,11 @@ function normPath(p) {
 function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
   const home = defaultHome(homeDir);
   const codexHome = env?.CODEX_HOME && !homeDir ? path.resolve(env.CODEX_HOME) : path.join(home, ".codex");
-  const claudeDesktopPath = platform === "darwin"
-    ? path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-    : platform === "win32"
-      ? path.join(env?.APPDATA && !homeDir ? path.resolve(env.APPDATA) : path.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json")
-      : path.join(home, ".config", "Claude", "claude_desktop_config.json");
+  const claudeDesktopPath = path.join(
+    osUserDataDir({ homeDir: home, platform, env: homeDir ? {} : env }),
+    "Claude",
+    "claude_desktop_config.json",
+  );
   const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir
     ? path.join(path.resolve(env.XDG_CONFIG_HOME), "opencode")
     : path.join(home, ".config", "opencode");
@@ -309,11 +249,13 @@ export function readTomlServer(text, serverName = MCP_SERVER_NAME) {
 
   const block = lines.slice(main.start + 1, main.end).join("\n");
   const cmdMatch = /^\s*command\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*')/m.exec(block);
-  const argsMatch = /^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(block);
+  const argsPrefix = /^\s*args\s*=\s*/m.exec(block);
+  const argsSlice = argsPrefix ? block.slice(argsPrefix.index + argsPrefix[0].length) : "";
+  const argsBracket = extractBracketArray(argsSlice);
   return {
     found: true,
     command: cmdMatch ? parseTomlSingleString(cmdMatch[1]) : "",
-    args: argsMatch ? parseTomlStringList(argsMatch[1]) : [],
+    args: argsBracket ? parseTomlStringList(argsBracket.slice(1, -1)) : [],
   };
 }
 
@@ -717,7 +659,7 @@ function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
     try { fs.chmodSync(tmpPath, mode); } catch { /* ignore */ }
   }
   try {
-    fs.renameSync(tmpPath, filePath);
+    renameWithRetrySync(tmpPath, filePath);
   } catch (err) {
     try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ }
     throw err;

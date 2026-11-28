@@ -36,6 +36,7 @@ import { runHandoffDispatch } from "./teleagent-dispatch.js";
 import { dispatchTeleagentLinux } from "./teleagent-dispatch-linux.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
+import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.js";
 import {
   ancestorLines, withContext, freshTaskText, stripInternalIdentifiers,
   buildDelegationPayload, buildPromptFromContext, createDelegationRunner, HarnessPipeline,
@@ -180,38 +181,7 @@ export function linkLine(indent, agent, name, sid) {
   return J.linkLine(indent, agent, String(name || "").slice(0, 48), sid);
 }
 
-export function openExternal(url) {
-  try {
-    const { shell } = require("electron");
-    if (shell && typeof shell.openExternal === "function") {
-      Promise.resolve(shell.openExternal(url)).catch(() => {});
-      return true;
-    }
-  } catch { /* not electron */ }
-  try {
-    if (process.platform === "win32") execFile("cmd.exe", ["/c", "start", "", url], { windowsHide: true }, () => {});
-    else if (process.platform === "darwin") execFile("/usr/bin/open", [url], () => {});
-    else execFile("xdg-open", [url], () => {});
-    return true;
-  } catch { return false; }
-}
-
-export function openExternalAsync(url) {
-  try {
-    const { shell } = require("electron");
-    if (shell && typeof shell.openExternal === "function") {
-      return Promise.resolve(shell.openExternal(url)).then(() => true, () => false);
-    }
-  } catch { /* not electron */ }
-  return new Promise((resolve) => {
-    try {
-      const done = (err) => resolve(!err);
-      if (process.platform === "win32") execFile("cmd.exe", ["/c", "start", "", url], { windowsHide: true }, done);
-      else if (process.platform === "darwin") execFile("/usr/bin/open", [url], done);
-      else execFile("xdg-open", [url], done);
-    } catch { resolve(false); }
-  });
-}
+export { openExternal, openExternalAsync };
 
 export {
   TERMINAL_REGISTRY,
@@ -288,8 +258,7 @@ export function openAgentApp(agent) {
 }
 
 export function copyText(text) {
-  try { require("electron").clipboard.writeText(text); return true; } catch { /* not electron */ }
-  try { navigator.clipboard.writeText(text); return true; } catch { return false; }
+  return writeClipboard(text);
 }
 
 function focusOrResume(plugin, agent, sid, resumeCmd, cwd) {
@@ -364,7 +333,7 @@ export function openSession(plugin, agent, sid, app = "", session = null) {
     // The desktop build currently only exposes dsh://open (focus the client). Keep the
     // session id on the clipboard and say so, instead of pretending to deep-link a row.
     openExternal("dsh://open");
-    try { navigator.clipboard.writeText(sid); } catch { /* clipboard */ }
+    writeClipboard(sid, { app: plugin.app });
     plugin.notice(t("已打开 DeepSeek Harness；会话号已复制"));
     return true;
   }

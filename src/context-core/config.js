@@ -7,23 +7,11 @@ import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../memory-query-core.js";
 import { MEMORY_DIR_DEFAULT } from "../memory-store.js";
 import { normalizeRelPath } from "./note-hygiene.js";
+import { stripWinPrefix, realPathSafe } from "../platform.js";
 
-export { normalizeRelPath };
+export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
 export const PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
-
-export function stripWinPrefix(p) {
-  return String(p || "").replace(/^(?:\\\\\?\\UNC\\|\/\/\?\/UNC\/)/i, "\\\\").replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
-
-export function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
-  try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
-  } catch {
-    return path.resolve(clean);
-  }
-}
 
 export function resolveNearestRealPath(p) {
   const clean = stripWinPrefix(path.resolve(p));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
 import { pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import * as J from '../src/journal.js';
@@ -334,28 +334,25 @@ try {
   assert.equal(v3.decorations.filter((d) => d.spec.block && d.spec.widget?.rows).length, 0);
 
   // The delegate arrow follows the cursor line: top-level parents, 💬 replies, plain items and manual tasks all get it.
-  const editorSource = fs.readFileSync(new URL('../src/editor.js', import.meta.url), 'utf8');
-  const decorStart = editorSource.indexOf('function buildDecorations('), decorEnd = editorSource.indexOf('\nexport function createEditorExtension', decorStart);
-  const decorate = vm.runInNewContext(editorSource.slice(decorStart, decorEnd) + '\nbuildDecorations', {
-    J,
-    BULLET_RE: /^(\s*)([-*+]|\d+[.)])\s+(.*)$/,
-    // 和真实 RangeSetBuilder 一样要求按 from 递增加入：光标行的委派箭头如果插在行首装饰之前，会抛
-    // "Ranges must be added sorted"，把整层编辑器装饰（箭头、状态药丸）一起打掉。
-    RangeSetBuilder: class {
-      constructor() { this.ranges = []; this.lastFrom = 0; }
-      add(from, to, spec) {
-        if (from < this.lastFrom) throw new Error("Ranges must be added sorted by `from` position and `startSide`");
-        this.lastFrom = from;
-        this.ranges.push(spec);
-      }
-      finish() { return this.ranges; }
-    },
-    Decoration: { widget: x => x, line: (spec) => ({ line: true, ...spec }) },
-    RESULT_LINE_RE: /^\s*[-*+]\s+💬/,
-    SUB_LINE_RE: /^\s*[-*+]\s+🤖\s*(?:子代理|side chat)/,
-    GripWidget: class { constructor() { this.grip = true; } },
-    PillWidget: class {},
-  });
+  const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/editor.js';");
+  // 和真实 RangeSetBuilder 一样要求按 from 递增加入：光标行的委派箭头如果插在行首装饰之前，会抛
+  // "Ranges must be added sorted"，把整层编辑器装饰（箭头、状态药丸）一起打掉。
+  class SortedRangeSetBuilder {
+    constructor() { this.ranges = []; this.lastFrom = 0; }
+    add(from, to, spec) {
+      if (from < this.lastFrom) throw new Error("Ranges must be added sorted by `from` position and `startSide`");
+      this.lastFrom = from;
+      this.ranges.push(spec);
+    }
+    finish() { return this.ranges; }
+  }
+  const decorOpts = {
+    BuilderClass: SortedRangeSetBuilder,
+    DecorationClass: { widget: (x) => x, line: (spec) => ({ line: true, ...spec }) },
+    GripClass: class { constructor() { this.grip = true; } },
+    PillClass: class {},
+  };
+  const decorate = (view, pluginObj) => buildDecorations(view, pluginObj, decorOpts);
 
   const makeEditorView = (lineIndex) => ({
     state: {

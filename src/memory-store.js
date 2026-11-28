@@ -3,6 +3,9 @@
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
+import { deriveTrustLevel, isMemoryStale } from "./memory-query-core.js";
+
+export { deriveTrustLevel, isMemoryStale };
 
 export const MEMORY_DIR_DEFAULT = "Agent Deck/记忆";
 export const MEMORY_LOG_FILE = "log.md";
@@ -12,7 +15,7 @@ export const OVERVIEW_END = "<!-- ad:memory:end -->";
 export const MEMORY_STATES = ["有效", "已拒绝", "已被替代"];
 export const MEMORY_KINDS = { fact: "事实", preference: "偏好", pattern: "待验证规律", lesson: "项目经验" };
 export const STATE_TO_STATUS = { 有效: "active", 已被替代: "deprecated", 已拒绝: "rejected" };
-export const STATUS_TO_STATE = { active: "有效", stable: "有效", confirmed: "有效", deprecated: "已被替代", superseded: "已被替代", rejected: "已拒绝" };
+export const STATUS_TO_STATE = { active: "有效", proposed: "有效", stable: "有效", confirmed: "有效", deprecated: "已被替代", superseded: "已被替代", rejected: "已拒绝" };
 const VALID_PROVENANCE = new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
 const VALID_VERDICTS = new Set(["pending", "confirmed", "refuted"]);
 
@@ -35,23 +38,6 @@ export function deriveProvenance(sources = [], explicit = "") {
   if (hasImport) return "import";
   if (hasLink) return "user-log";
   return "manual";
-}
-
-export function deriveTrustLevel(entry = {}) {
-  if (!entry) return "unverified";
-  if (entry.verified === true || String(entry.verifiedBy || "").trim().toLowerCase().startsWith("human:")) return "human-reviewed";
-  const prov = deriveProvenance(entry.sources, entry.provenance);
-  const gen = String(entry.generatedBy || "").trim().toLowerCase();
-  if (prov === "ai-log" || gen === "mcp") return "ai-derived";
-  if (prov === "user-log" || prov === "mixed" || prov === "import" || prov === "manual" || prov === "consolidated") return "user-authored";
-  return "unverified";
-}
-
-export function isMemoryStale(entry = {}, nowMs = Date.now()) {
-  const raw = String(entry?.staleAfter || entry?.validUntil || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  const untilMs = Date.parse(raw);
-  return Number.isFinite(untilMs) && nowMs >= untilMs + 86400000;
 }
 
 export function appendMemoryLogContent(current = "", { date = "", action = "Update", summary = "", items = [] } = {}) {
@@ -151,8 +137,11 @@ export function serializeMemoryFile({
   staleAfter = "",
   private: isPrivate = false,
 }) {
-  const cleanState = MEMORY_STATES.includes(state) ? state : (STATUS_TO_STATE[oneLine(status).toLowerCase()] || "有效");
-  const cleanStatus = STATE_TO_STATUS[cleanState] || "active";
+  const rawStatus = oneLine(status).toLowerCase();
+  const cleanState = MEMORY_STATES.includes(state) ? state : (STATUS_TO_STATE[rawStatus] || "有效");
+  const cleanStatus = (cleanState === "有效" && verified !== true && rawStatus === "proposed")
+    ? "proposed"
+    : (STATE_TO_STATUS[cleanState] || "active");
   const cleanProv = deriveProvenance(sources, provenance);
   const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase())
     ? oneLine(verdict).toLowerCase()
@@ -351,10 +340,14 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
   if (KIND_BY_LABEL[typeRaw] && KIND_BY_LABEL[typeRaw] !== kind) kind = KIND_BY_LABEL[typeRaw];
   if (!kind) kind = text ? inferMemoryKind(text) : "fact";
   const type = MEMORY_KINDS[kind] || typeRaw || "事实";
+  const rawStatus = oneLine(meta.status).toLowerCase();
   const state = MEMORY_STATES.includes(oneLine(meta.state))
     ? oneLine(meta.state)
-    : (STATUS_TO_STATE[oneLine(meta.status).toLowerCase()] || "有效");
-  const status = STATE_TO_STATUS[state] || "active";
+    : (STATUS_TO_STATE[rawStatus] || "有效");
+  const verifiedTrue = oneLine(meta.verified).toLowerCase() === "true";
+  const status = (state === "有效" && !verifiedTrue && rawStatus === "proposed")
+    ? "proposed"
+    : (STATE_TO_STATUS[state] || "active");
   const date = /^\d{4}-\d{2}-\d{2}/.exec(oneLine(meta.date))?.[0] || day;
   const id = text ? memoryIdOf(text) : idNow;
 

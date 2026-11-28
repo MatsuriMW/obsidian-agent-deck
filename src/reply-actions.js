@@ -1,0 +1,281 @@
+import { AGENTS, truncate } from "./constants.js";
+import { blockAt } from "./delegation.js";
+import { sameFolder } from "./project-folders.js";
+import { FollowUpModal } from "./dialog.js";
+import { updateNote } from "./note-updates.js";
+import * as J from "./journal.js";
+import {
+  parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
+  anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer,
+} from "./thread-replies.js";
+import { ReplyModal } from "./reply-modal.js";
+import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
+import { inboxRemove } from "./reply-inbox.js";
+import { writeClipboard } from "./host-bridge.js";
+import { t } from "./i18n.js";
+
+// ----- 回复协议：❓ → ✍️ 答 → 下一轮 -----
+// 光标那一块里的问答。没有 ❓ 就返回 null，不改笔记。
+export function threadAt(lines, line) {
+  const block = blockAt(lines, line);
+  if (!block) return null;
+  const parsed = parseThread(lines, block);
+  return { block, parsed, question: pendingQuestion(parsed) || parsed.questions.at(-1) || null };
+}
+
+// 手写优先：直接补一行空的 `✍️ 答：`，把光标放进去，不弹任何东西。
+export function insertReplySlot(plugin, editor) {
+  const lines = editor.getValue().split("\n");
+  const info = plugin.threadAt(lines, editor.getCursor().line);
+  if (!info?.question) return plugin.notice(t("这一块里还没有 ❓ 提问"));
+  const slot = answerSlot(lines, info.question.line);
+  if (!slot) return plugin.notice(t("没找到提问那一行"));
+  if (slot.exists) {
+    editor.setCursor({ line: slot.line, ch: (editor.getLine(slot.line) || "").length });
+    return;
+  }
+  editor.replaceRange(`${slot.indent}- ✍️ 答：\n`, { line: slot.line, ch: 0 });
+  editor.setCursor({ line: slot.line, ch: (slot.indent + "- ✍️ 答：").length });
+  plugin.notice(t("写完后可以「回答并继续」，或直接让 Agent 续跑"), 6000);
+}
+
+export async function replyToQuestion(plugin, path, editor, { line } = {}) {
+  let lines;
+  let atLine = Number.isInteger(line) ? line : -1;
+  if (atLine < 0) {
+    const sourceView = plugin.sourceViewForPath(path);
+    const ed = sourceView?.editor || editor;
+    if (!ed) return plugin.notice(t("请先打开这篇笔记"));
+    lines = ed.getValue().split("\n");
+    atLine = ed.getCursor().line;
+  } else {
+    lines = (await plugin.readNote(path)).split("\n");
+  }
+  const info = plugin.threadAt(lines, atLine);
+  if (!info) return plugin.notice(t("把光标放在要回复的那一条任务里"));
+  const { block, question } = info;
+  if (!question) return plugin.notice(t("这一块里还没有 ❓ 提问"));
+  const sessionsAtBlock = plugin.sessionsAtTask(path, block.start, lines);
+  const activeSession = [...sessionsAtBlock].reverse().find((s) => plugin.canContinueSession(s)) || sessionsAtBlock.at(-1);
+  const workspace = plugin.workspaceLabelFor(activeSession);
+  new ReplyModal(plugin.app, {
+    question: question.text,
+    options: suggestOptions(question.text),
+    value: question.answer || "",
+    workspace,
+    hint: t("只写进笔记里那行「✍️ 答：」，不新开会话"),
+    onSubmit: (answer, { continue: keepGoing } = {}) => plugin.applyReply(path, block.start, { questionText: question.text, answer, continueSession: keepGoing }),
+    canContinue: sessionsAtBlock.some((s) => plugin.canContinueSession(s)),
+  }).open();
+}
+
+// 老数据兼容：把已经写好的 ❓ / ✍️ 补上块号（幂等，可对有历史问答的笔记跑一遍）。
+export async function anchorThread(plugin, path, editor) {
+  const lines = editor.getValue().split("\n");
+  const block = blockAt(lines, editor.getCursor().line);
+  if (!block) return plugin.notice(t("把光标放在要补块号的那一条任务里"));
+  const blockId = J.blockIdOf(lines[block.start]);
+  let changed = false;
+  await updateNote(plugin, path, (text) => {
+    const next = anchorThreadText(text, { blockId, atLine: block.start, seedPrefix: path });
+    changed = next !== text;
+    return next;
+  });
+  plugin.notice(changed ? t("已给这一块里的问答补上块号") : t("这一块的问答都有块号了"), 6000);
+}
+
+// 回复信箱：侧栏里的非模态列表。
+// 第一次出现时把侧栏亮出来（否则用户看不见），但**键盘焦点还给原来那个元素**；
+// 已经在侧栏里就不再 reveal，免得反复把你的侧栏标签抢回去。
+export async function openReplyInbox(plugin, { focus = false } = {}) {
+  const existing = plugin.app.workspace.getLeavesOfType(REPLY_INBOX_TYPE)[0];
+  const leaf = existing || plugin.app.workspace.getRightLeaf(false);
+  if (!leaf) return;
+  const previous = typeof document !== "undefined" ? document.activeElement : null;
+  if (!existing) await leaf.setViewState({ type: REPLY_INBOX_TYPE, active: false });
+  if (!existing || focus) plugin.app.workspace.revealLeaf(leaf);
+  if (!focus && previous && typeof document !== "undefined" && previous !== document.activeElement) {
+    try { previous.focus?.(); } catch { /* 焦点元素没了就算了，别强抢 */ }
+  }
+  const view = leaf.view;
+  if (view instanceof ReplyInboxView) {
+    plugin.replyInboxView = view;
+    await view.render({ force: true });
+  }
+  return view;
+}
+
+export function refreshReplyInbox(plugin) {
+  const view = plugin.app.workspace.getLeavesOfType(REPLY_INBOX_TYPE)[0]?.view;
+  if (view instanceof ReplyInboxView) { plugin.replyInboxView = view; view.render?.(); }
+}
+
+// 信箱里点「原文」：定位到那一行（这时抢焦点是用户自己点的，没问题）。
+export async function openReplySource(plugin, item) {
+  const file = plugin.app.vault.getAbstractFileByPath(item.path);
+  if (!file) return plugin.notice(t("这篇笔记不在了"));
+  await plugin.app.workspace.openLinkText(item.path, "", false);
+  const lines = (await plugin.readNote(item.path)).split("\n");
+  const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
+  if (at < 0) return;
+  const sourceView = plugin.sourceViewForPath(item.path);
+  if (sourceView?.editor) {
+    sourceView.editor.setCursor({ line: at, ch: (sourceView.editor.getLine(at) || "").length });
+    sourceView.editor.scrollIntoView({ from: { line: at, ch: 0 }, to: { line: at, ch: 0 } }, true);
+  } else {
+    plugin.viewForPath(item.path)?.setEphemeralState?.({ line: at, focus: true });
+  }
+}
+
+// 信箱里提交回答：和笔记里写 ✍️ 答 走同一条路。
+export async function submitInboxReply(plugin, item, answer, { continueSession = false } = {}) {
+  const lines = (await plugin.readNote(item.path).catch(() => "")).split("\n");
+  const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
+  if (at < 0) {
+    plugin.settings.replyInbox = inboxRemove(plugin.settings.replyInbox || [], item);
+    await plugin.saveSettings();
+    plugin.refreshReplyInbox();
+    return plugin.notice(t("找不到这一条任务了（可能已经答过或删了）"));
+  }
+  await plugin.applyReply(item.path, at, { questionText: item.question, answer, continueSession });
+  plugin.settings.replyInbox = inboxRemove(plugin.settings.replyInbox || [], item);
+  await plugin.saveSettings();
+  plugin.refreshReplyInbox();
+}
+
+// 复制 `[[笔记#^ad-q-…]]`：别的笔记、会话、Linear 里都能直接指到这一问。
+export async function copyQuestionRef(plugin, path, thread) {
+  const lines = (await plugin.readNote(path)).split("\n");
+  const blockId = J.blockIdOf(lines[thread.block.start] || "");
+  const seed = `${path}|${blockId}|${thread.question.text}`;
+  const id = thread.question.id || makeQuestionId(seed);
+  if (!thread.question.id) await updateNote(plugin, path, (text) => ensureQuestionId(text, { blockId, questionText: thread.question.text, seed }));
+  const link = `[[${path.replace(/\.md$/, "")}#^${id}]]`;
+  writeClipboard(link, { app: plugin.app });
+  plugin.notice(t("已复制块引用：{link}", { link }), 6000);
+}
+
+// 写回答（幂等）+ 可选续聊同一会话。抽成方法，方便真机验证直接调用。
+export async function applyReply(plugin, path, atLine, { questionText = "", answer = "", continueSession = false } = {}) {
+  if (!String(answer || "").trim()) return false;
+  const before = await plugin.readNote(path);
+  const lines = before.split("\n");
+  const block = blockAt(lines, atLine);
+  const blockId = block ? J.blockIdOf(lines[block.start]) : "";
+  const seed = `${path}|${blockId}|${questionText}`;
+  const questionId = makeQuestionId(seed);
+  // 先给 ❓ 补上 `^ad-q-…`，回答行拿到稳定的 `^ad-a-…`：双链能指过来，定位也不靠正文。
+  await updateNote(plugin, path, (text) => ensureQuestionId(text, { blockId, questionText, seed }));
+  let changed = false;
+  await updateNote(plugin, path, (text) => {
+    const next = fillAnswer(text, { questionText, answer, blockId, questionId });
+    changed = next !== text;
+    return next;
+  });
+  if (Array.isArray(plugin.settings?.replyInbox) && plugin.settings.replyInbox.length) {
+    const beforeInbox = plugin.settings.replyInbox.length;
+    plugin.settings.replyInbox = inboxRemove(plugin.settings.replyInbox, {
+      path,
+      blockId,
+      questionId,
+      question: questionText,
+    }).filter((x) => !(x.path === path && blockId && x.blockId === blockId && questionText && x.question === questionText));
+    if (plugin.settings.replyInbox.length !== beforeInbox) {
+      await plugin.saveSettings();
+      plugin.refreshReplyInbox();
+    }
+  }
+  plugin.notice(changed ? t("已写回回答：{answer}", { answer: truncate(answer, 40) }) : t("回答已经是这样了，没有改动"), changed ? 6000 : 5000);
+  if (continueSession) await plugin.continueAfterReply(path, atLine, answer);
+  return changed;
+}
+
+// 续聊：回答当成下一轮的追问发给原来那个会话，不新开。
+export async function continueAfterReply(plugin, path, atLine, answer) {
+  const lines = (await plugin.readNote(path)).split("\n");
+  const block = blockAt(lines, atLine);
+  const sessions = plugin.sessionsAtTask(path, atLine, lines);
+  const session = [...sessions].reverse().find((s) => plugin.canContinueSession(s)) || sessions.at(-1);
+  if (!session) return plugin.notice(t("这一块还没绑定会话；回答已写进笔记"), 6000);
+  const blockId = block ? J.blockIdOf(lines[block.start]) : "";
+  try {
+    const prompt = `${t("我对上一问的回答：{answer}", { answer })}\n${t("请按这个继续，不用再问同一件事。")}`;
+    await plugin.delegator.continueSession({
+      ...session,
+      path,
+      ...(blockId ? { blockId } : {}),
+      ...(session.destination ? {} : { destination: "background" }),
+    }, prompt);
+  } catch (e) {
+    plugin.notice(t("续聊没发出去：{error}（回答已写进笔记，可以重试）", { error: String(e.message || e) }), 8000);
+  }
+}
+
+// 原地手写完 `✍️ 答` 之后直接发给会话继续，不用重开 ReplyModal。
+export async function submitWrittenReply(plugin, path, editor, { line } = {}) {
+  let lines;
+  let atLine = Number.isInteger(line) ? line : -1;
+  if (atLine < 0) {
+    const sourceView = plugin.sourceViewForPath(path);
+    const ed = sourceView?.editor || editor;
+    if (!ed) return plugin.notice(t("请先打开这篇笔记"));
+    lines = ed.getValue().split("\n");
+    atLine = ed.getCursor().line;
+  } else {
+    lines = (await plugin.readNote(path)).split("\n");
+  }
+  const block = blockAt(lines, atLine);
+  if (!block) return plugin.notice(t("把光标放在要续聊的那一条任务里"));
+  const written = latestWrittenAnswer(lines, block);
+  if (!written) return plugin.notice(t("这一块里还没有写好的「✍️ 答」"));
+  const sessions = plugin.sessionsAtTask(path, block.start, lines);
+  if (!sessions.length) return plugin.notice(t("这一块还没绑定会话"));
+  if (!sessions.some((s) => plugin.canContinueSession(s))) {
+    return plugin.notice(t("当前绑定的会话不支持在 Obsidian 内续聊，请在原客户端继续"));
+  }
+  const blockId = J.blockIdOf(lines[block.start]);
+  if (written.question?.id || blockId) {
+    const before = (plugin.settings.replyInbox || []).length;
+    const qid = written.question?.id || "";
+    const qtext = written.question?.text || "";
+    plugin.settings.replyInbox = inboxRemove(plugin.settings.replyInbox || [], {
+      path,
+      blockId,
+      questionId: qid,
+      question: qtext,
+    }).filter((x) => !(x.path === path && blockId && x.blockId === blockId && qtext && x.question === qtext));
+    if (plugin.settings.replyInbox.length !== before) {
+      await plugin.saveSettings();
+      plugin.refreshReplyInbox();
+    }
+  }
+  await plugin.continueAfterReply(path, block.start, written.answer);
+}
+
+export function workspaceLabelFor(plugin, session) {
+  if (!session) return "";
+  const job = Object.values(plugin.jobs || {}).find((j) => j.sessionId && (j.sessionId === session.sid || j.sessionId === session.sessionId));
+  const rawCwd = String(job?.cwd || session.cwd || "").trim();
+  if (!rawCwd) return "";
+  if (plugin.vaultPath && sameFolder(rawCwd, plugin.vaultPath)) return t("库根目录");
+  const proj = job?.project || plugin.usage?.meta?.get?.(session.sid || session.sessionId)?.proj || "";
+  return proj ? `${proj} · ${rawCwd}` : rawCwd;
+}
+
+export function openFollowUp(plugin, session, { path = "", line = -1, blockId = "", title = "" } = {}) {
+  new FollowUpModal(plugin.app, {
+    session,
+    title,
+    workspace: plugin.workspaceLabelFor(session),
+    onSubmit: async (prompt) => {
+      const target = {
+        ...session,
+        ...(path ? { path } : {}),
+        ...(blockId ? { blockId } : {}),
+        ...(session.destination ? {} : { destination: "background" }),
+      };
+      await plugin.delegator.continueSession(target, prompt);
+      plugin.notice(t("已发送追问到 {agent}", { agent: AGENTS[session.agent]?.name || session.agent }), 4000);
+    },
+  }).open();
+}

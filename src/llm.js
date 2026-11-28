@@ -9,20 +9,15 @@ import os from "os";
 import path from "path";
 import http from "http";
 import https from "https";
-import { spawn, execFile } from "child_process";
+import { spawn } from "child_process";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
-import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
-import { cleanEnv, expandedPathEntries } from "./cli-env.js";
+import { resolveSecret, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs } from "./cli-env.js";
+import { expandHome, rmTempDirSync, stripWinLongPrefix } from "./platform.js";
 
 const home = () => os.homedir();
-
-// Windows 上 .cmd 包装脚本被杀掉后，真正的子进程可能还短暂持有临时目录，
-// 直接 rmSync 会抛 EPERM/EBUSY 并把真正的错误盖掉。重试几次，仍失败就留给系统清理。
-function rmTempDir(dir) {
-  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); }
-  catch { /* 临时目录，交给系统回收 */ }
-}
+const rmTempDir = (dir) => rmTempDirSync(dir);
 
 function workDir() {
   const dir = path.join(os.tmpdir(), "agent-deck-autolog");
@@ -37,22 +32,13 @@ function buildEnv(env = process.env) {
 
 function resolveBin(name, configured = "", homeDir = home(), env = process.env) {
   const custom = String(configured || "").trim();
-  if (custom) return custom;
-  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  if (custom) return expandHome(stripWinLongPrefix(custom), homeDir);
   const dirs = [
     path.join(homeDir, ".local", "bin"),
     path.join(homeDir, ".qoder", "bin", "qodercli"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    ...String(env.PATH || "").split(path.delimiter).filter(Boolean),
+    ...expandedPathEntries(env?.PATH || "", homeDir, { env }),
   ];
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const p = path.join(dir, `${name}${ext}`);
-      try { if (fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch { /* next */ }
-    }
-  }
-  return "";
+  return findInPathDirs(name, dirs, { env });
 }
 
 function hasClaudeSettingsAuth(homeDir) {
@@ -333,15 +319,12 @@ export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", 
   return answer;
 }
 
-export function fetchAgyModels(configured = "") {
+export async function fetchAgyModels(configured = "") {
   const bin = resolveBin("agy", configured) || "agy";
-  return new Promise((resolve) => {
-    execFile(bin, ["models"], { env: buildEnv(), timeout: 10000, maxBuffer: 1 << 20 }, (err, out) => {
-      if (err) return resolve([]);
-      const list = String(out || "").split("\n").map((l) => l.split("\t")[0].trim()).filter((id) => id && !id.startsWith("Fetching"));
-      resolve([...new Set(list)]);
-    });
-  });
+  const res = await execCli(bin, ["models"], { env: buildEnv(), timeout: 10000, maxBuffer: 1 << 20 });
+  if (!res.ok) return [];
+  const list = String(res.stdout || "").split("\n").map((l) => l.split("\t")[0].trim()).filter((id) => id && !id.startsWith("Fetching"));
+  return [...new Set(list)];
 }
 
 // —— 整理来源的备用链 ——

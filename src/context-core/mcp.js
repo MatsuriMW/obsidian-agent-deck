@@ -8,6 +8,7 @@ import {
   DATE_RE,
   resolveVault,
   loadMemories,
+  activeMemories,
   countArchivedMemories,
   searchMemories,
   recentMemories,
@@ -67,6 +68,7 @@ const MEMORY_TOOLS = [
         verified_only: { type: "boolean", description: "只看已人工确认的记忆" },
         trust: { type: "string", enum: ["human", "user", "ai"], description: "按可信度过滤（human=已人工确认 / user=用户日志 / ai=AI提炼）" },
         include_stale: { type: "boolean", description: "包含已过复核截止期的记忆" },
+        include_proposed: { type: "boolean", description: "包含外部 AI 写入但尚未人工审阅的待审提案（默认不混入）" },
         include_inactive: { type: "boolean", description: "包含已被替代的历史条目" },
       },
       required: ["query"],
@@ -97,6 +99,7 @@ const MEMORY_TOOLS = [
         verified_only: { type: "boolean" },
         trust: { type: "string", enum: ["human", "user", "ai"], description: "按可信度过滤（human=已人工确认 / user=用户日志 / ai=AI提炼）" },
         include_stale: { type: "boolean", description: "包含已过复核截止期的有效记忆（默认包含）" },
+        include_proposed: { type: "boolean", description: "包含外部 AI 写入但尚未人工审阅的待审提案（默认不混入）" },
         include_inactive: { type: "boolean", description: "包含已被替代/已归档的历史条目" },
       },
     },
@@ -109,6 +112,7 @@ const MEMORY_TOOLS = [
       properties: {
         ref: { type: "string", description: "记忆文件名、id（m-...）或概念/项目名" },
         depth: { type: "integer", minimum: 1, maximum: 2, description: "图谱遍历深度，默认 2" },
+        include_proposed: { type: "boolean", description: "包含尚未人工审阅的待审提案（默认不混入）" },
       },
       required: ["ref"],
     },
@@ -293,8 +297,9 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
     }
 
     const includeArchived = (name === "memory_search" || name === "memory_recent") && Boolean(args.include_inactive);
+    const includeProposed = Boolean(args.include_proposed);
     const { dir, entries } = loadMemories(root, { includeArchived, configDir });
-    const active = entries.filter((e) => e.state === "有效" && !e.private);
+    const active = activeMemories(entries, { includeProposed });
     const indexes = buildIndexes(entries);
 
     if (name === "memory_index") {
@@ -320,7 +325,7 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       const extras = {
         supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
         supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
-        neighbors: neighborsOf(active, hit, { vault: root, limit: 2 }),
+        neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readIndexes, includeProposed }),
       };
       const out = [formatRead(hit), formatEntry(hit, [], extras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n");
       return { content: [{ type: "text", text: out }] };
@@ -331,19 +336,21 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
     for (const [label, val] of [["since", since], ["until", until]]) {
       if (val && !DATE_RE.test(val)) return { isError: true, content: [{ type: "text", text: `${label} 格式需为 YYYY-MM-DD，收到：${val}` }] };
     }
-    const basePool = args.include_inactive ? entries.filter((e) => !e.private) : active;
+    const basePool = args.include_inactive
+      ? entries.filter((e) => !e.private && (includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed"))
+      : active;
     const pool = basePool.filter((e) => inDateRange(e, { since, until }));
     const extrasFor = (entry) => ({
       supersedes: (entry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
       supersededBy: indexes.supersededBy.get(entry.id) || indexes.supersededBy.get(entry.name) || [],
-      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2 }),
+      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2, indexes, includeProposed }),
     });
 
     if (name === "memory_graph") {
       const ref = String(args.ref || "").trim();
       if (!ref) return { isError: true, content: [{ type: "text", text: "缺少参数 ref" }] };
       const depth = Number(args.depth) === 1 ? 1 : 2;
-      return { content: [{ type: "text", text: formatGraph(graphOf(entries, ref, { vault: root, depth })) }] };
+      return { content: [{ type: "text", text: formatGraph(graphOf(entries, ref, { vault: root, depth, includeProposed })) }] };
     }
 
     if (name === "memory_search") {
@@ -354,6 +361,8 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         project: args.project || "",
         verifiedOnly: Boolean(args.verified_only),
         includeStale: Boolean(args.include_inactive || args.include_stale),
+        includeInactive: Boolean(args.include_inactive),
+        includeProposed,
         trust: args.trust || "",
       });
       if (!hits.length) {
@@ -370,6 +379,7 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         verifiedOnly: Boolean(args.verified_only),
         trust: args.trust || "",
         includeStale: args.include_stale !== false || Boolean(args.include_inactive),
+        includeProposed,
       });
       if (!list.length) return { content: [{ type: "text", text: "记忆库当前没有符合条件的条目。" }] };
       return { content: [{ type: "text", text: list.map((e, i) => `${i + 1}. ${formatEntry(e, [], extrasFor(e))}`).join("\n") }] };
@@ -457,11 +467,13 @@ export function startStdioLoop(server, input = process.stdin, output = process.s
     }
   };
 
+  const isLspHeaderStart = (head) => /^(?:Content-Length|Content-Type)\s*:/i.test(head);
+
   const pump = () => {
     for (;;) {
       if (!buf.length) return;
       const headStr = buf.subarray(0, Math.min(buf.length, 128)).toString("utf8");
-      if (/^Content-Length:\s*\d+/i.test(headStr)) {
+      if (isLspHeaderStart(headStr)) {
         frameMode = "lsp";
         const sep = buf.indexOf("\r\n\r\n");
         if (sep < 0) {
@@ -537,7 +549,7 @@ export function startStdioLoop(server, input = process.stdin, output = process.s
     if (buf.length + part.length > maxFrameBytes + MAX_STDIO_HEADER_BYTES && !part.includes("\n") && !part.includes("\r\n\r\n")) {
       const headStr = (buf.length ? buf : part).subarray(0, 128).toString("utf8");
       buf = Buffer.alloc(0);
-      if (!/^Content-Length:\s*\d+/i.test(headStr)) droppingOversized = true;
+      if (!isLspHeaderStart(headStr)) droppingOversized = true;
       send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `MCP frame exceeds ${maxFrameBytes} bytes` } });
       return;
     }

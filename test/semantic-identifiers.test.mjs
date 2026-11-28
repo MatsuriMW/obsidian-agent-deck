@@ -60,21 +60,17 @@ test('delegation writes the prepared semantic ID against fresh note contents and
  assert.ok(note.includes(sid)&&note.includes('another-session'));
 });
 test('manual binding waits for naming, relocates the task after edits and preserves the new text',async()=>{
- const fs=await import('node:fs');const {runInNewContext}=await import('node:vm');
- const {dayKeyToday,fmtClock,AGENTS}=await import('../src/constants.js');
- const source=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- const start=source.indexOf('  async bindSessionAt('),end=source.indexOf('  // 把笔记里的第',start);
- class MarkdownView{}
+ const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
  let note='- TODO 整理日志';const cm={state:{doc:{toString:()=>note}}};
  const view=new MarkdownView();view.file={path:'test.md'};view.editor={cm,transaction({changes:[change]}){
   const lines=note.split('\n');const offset=p=>lines.slice(0,p.line).reduce((n,line)=>n+line.length+1,0)+p.ch;
   note=note.slice(0,offset(change.from))+change.text+note.slice(offset(change.to));
  }};
- const bind=runInNewContext('({'+source.slice(start,end)+'}).bindSessionAt',{MarkdownView,J,dayKeyToday,fmtClock,AGENTS,Date,t:x=>x,setTimeout(){}});
  const id=J.makeBlockId(sid,'antigravity','journal-cleanup');
  const p={settings:{},app:{workspace:{iterateAllLeaves(fn){fn({view})}}},usage:{meta:new Map(),summary:()=>null},liveSessions:()=>[],
   taskBlockId:async()=>{note='- 用户新增笔记\n'+note;return id},markBound(){},notice(){},refreshUI(){},journalSync:{run:async()=>{}}};
- await bind.call(p,cm,0,{agent:'antigravity',sid,title:'整理日志'});
+ await bindSessionAt(p,cm,0,{agent:'antigravity',sid,title:'整理日志'});
  assert.ok(note.startsWith('- 用户新增笔记\n'));assert.ok(note.includes('^'+id));assert.equal(p.settings.taskBindings[sid].blockId,id);
 });
 test('scan writeback prepares a semantic ID before saving the first result',async()=>{

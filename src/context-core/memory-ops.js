@@ -4,33 +4,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { writeAtomicSync } from "../platform.js";
 import {
   STOP_LATIN,
   STOP_CJK,
   rawTerms,
   terms,
-  isHybridTerm,
-  isDistinctiveLatinTerm,
   isPrivateFrontmatter,
   isPathExcluded,
   deriveTrustLevel,
   isMemoryStale,
   computeIdfMap,
-  PROPOSAL_ONLY_RE,
+  scoreMemoryEntry,
   normalizeProjectKey,
-  entryMetaTerms,
-  analyzeTextHits,
 } from "../memory-query-core.js";
 import {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,
   MEMORY_ARCHIVE_SUBDIR,
   STATE_TO_STATUS,
-  STATUS_TO_STATE,
+  appendMemoryLogContent,
   deriveProvenance,
   memoryIdOf,
-  yamlStr,
   parseMemoryFile,
+  serializeMemoryFile,
   classifyAnchorStatus,
 } from "../memory-store.js";
 import { deriveShortMemoryTitle, normalizeLinkName } from "../memory-graph.js";
@@ -39,6 +36,11 @@ import {
   readPluginConfig,
   memoryDirOf,
   excludedDirsOf,
+  isCaseInsensitiveFs,
+  isPathContainedIn,
+  normalizeRelPath,
+  readVaultFileStrict,
+  realPathSafe,
 } from "./config.js";
 
 export {
@@ -95,46 +97,91 @@ export function countArchivedMemories(vault, opts = {}) {
   }
 }
 
-export function loadMemories(vault, { includeArchived = false, configDir = "" } = {}) {
+const MEM_CACHE = new Map();
+
+export function clearMemoryCache() {
+  MEM_CACHE.clear();
+}
+
+export const isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
+
+export function loadMemories(vault, { includeArchived = false, configDir = "", bypassCache = false } = {}) {
   const dir = memoryDirOf(vault, { configDir });
+  const realVault = realPathSafe(vault);
+  const realDir = realPathSafe(dir);
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  if (!isPathContainedIn(realVault, realDir, { caseInsensitive })) {
+    return { dir, entries: [] };
+  }
+  const relDir = normalizeRelPath(path.relative(realVault, realDir));
+
   let names = [];
   try {
     names = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "索引.md" && n !== MEMORY_LOG_FILE);
   } catch {
     return { dir, entries: [] };
   }
-  const entries = [];
-  for (const name of names.sort()) {
-    try {
-      const abs = path.join(dir, name);
-      const raw = fs.readFileSync(abs, "utf8");
-      if (isPrivateFrontmatter(raw)) continue;
-      const parsed = parseMemory(raw);
-      if (parsed && !parsed.private) entries.push({ ...parsed, name: name.replace(/\.md$/, ""), path: abs });
-    } catch { /* skip unreadable */ }
-  }
+
+  const cacheKey = `${realVault}|${realDir}|${includeArchived ? 1 : 0}`;
+  const prevCache = !bypassCache ? MEM_CACHE.get(cacheKey)?.files : null;
+  const nextFiles = new Map();
+
+  const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
+    const out = [];
+    for (const name of [...fileNames].sort()) {
+      const abs = path.join(folderAbs, name);
+      try {
+        const lst = fs.lstatSync(abs);
+        if (lst.isSymbolicLink() || !lst.isFile()) continue;
+        const cached = prevCache?.get(abs);
+        if (cached && cached.mtimeMs === lst.mtimeMs && cached.size === lst.size) {
+          nextFiles.set(abs, cached);
+          if (cached.entry) out.push(cached.entry);
+          continue;
+        }
+        const relPath = folderRel ? `${folderRel}/${name}` : name;
+        const raw = readVaultFileStrict(vault, relPath, { realVault });
+        let entry = null;
+        if (!isPrivateFrontmatter(raw)) {
+          const parsed = parseMemory(raw);
+          if (parsed && !parsed.private) {
+            entry = archived
+              ? { ...parsed, name: name.replace(/\.md$/, ""), path: abs, archived: true }
+              : { ...parsed, name: name.replace(/\.md$/, ""), path: abs };
+          }
+        }
+        nextFiles.set(abs, { mtimeMs: lst.mtimeMs, size: lst.size, entry });
+        if (entry) out.push(entry);
+      } catch { /* skip unreadable, symlink, or out-of-vault entry */ }
+    }
+    return out;
+  };
+
+  const entries = loadFolder(dir, relDir, false, names);
   if (includeArchived) {
     const archiveDir = path.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {
-      archNames = fs.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
+      const archLst = fs.lstatSync(archiveDir);
+      if (!archLst.isSymbolicLink() && archLst.isDirectory() && isPathContainedIn(realDir, realPathSafe(archiveDir), { caseInsensitive })) {
+        archNames = fs.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
+      }
     } catch {
       archNames = [];
     }
-    for (const name of archNames.sort()) {
-      try {
-        const abs = path.join(archiveDir, name);
-        const raw = fs.readFileSync(abs, "utf8");
-        if (isPrivateFrontmatter(raw)) continue;
-        const parsed = parseMemory(raw);
-        if (parsed && !parsed.private) entries.push({ ...parsed, name: name.replace(/\.md$/, ""), path: abs, archived: true });
-      } catch { /* skip corrupt archived entry */ }
+    if (archNames.length) {
+      const archRel = relDir ? `${relDir}/${MEMORY_ARCHIVE_SUBDIR}` : MEMORY_ARCHIVE_SUBDIR;
+      entries.push(...loadFolder(archiveDir, archRel, true, archNames));
     }
   }
+
+  if (MEM_CACHE.size >= 32 && !MEM_CACHE.has(cacheKey)) MEM_CACHE.clear();
+  MEM_CACHE.set(cacheKey, { files: nextFiles });
   return { dir, entries };
 }
 
-export const activeMemories = (entries) => entries.filter((e) => e.state === "有效" && !e.private);
+export const activeMemories = (entries, { includeProposed = false } = {}) =>
+  entries.filter((e) => e && e.state === "有效" && !e.private && (includeProposed || !isProposedMemory(e)));
 
 function matchesProject(entry, wantProj) {
   if (!wantProj) return true;
@@ -149,7 +196,7 @@ function isUniversalMemory(entry) {
   return !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference");
 }
 
-export function searchMemories(entries, query, k = 5, { kind = "", project = "", verifiedOnly = false, includeStale = false, trust = "", nowMs = Date.now() } = {}) {
+export function searchMemories(entries, query, k = 5, { kind = "", project = "", verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", nowMs = Date.now() } = {}) {
   const wanted = terms(query);
   if (!wanted.size) return [];
   const wantKind = KIND_BY_LABEL[kind] || kind;
@@ -157,7 +204,10 @@ export function searchMemories(entries, query, k = 5, { kind = "", project = "",
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
   const pool = entries.filter((e) => {
     if (!e || e.private) return false;
-    if (String(e.status || "").toLowerCase() === "rejected" || String(e.verdict || "").toLowerCase() === "refuted") return false;
+    if (!includeProposed && isProposedMemory(e)) return false;
+    const st = String(e.status || "").toLowerCase();
+    if (!includeInactive && (st === "deprecated" || e.state === "已被替代")) return false;
+    if (st === "rejected" || String(e.verdict || "").toLowerCase() === "refuted") return false;
     if (!includeStale && isMemoryStale(e, nowMs)) return false;
     if (wantKind && e.kind !== wantKind) return false;
     if (verifiedOnly && !e.verified) return false;
@@ -169,67 +219,32 @@ export function searchMemories(entries, query, k = 5, { kind = "", project = "",
   const idf = pool.length >= 6 ? computeIdfMap(pool) : null;
   const singleTokenQuery = wanted.size === 1;
   const shortCjkQuery = wanted.size <= 2 && [...wanted].every((w) => /^[\u4e00-\u9fff]{2}$/.test(w));
+  const allowSingleToken = singleTokenQuery || shortCjkQuery;
+  const lowQuery = String(query || "").toLowerCase();
   const scored = [];
   for (const entry of pool) {
-    const textTerms = terms(entry.text);
-    const metaTerms = entryMetaTerms(entry);
-    const textHits = [...textTerms].filter((w) => wanted.has(w) && !STOP_CJK.has(w));
-    const metaHits = [...metaTerms].filter((w) => wanted.has(w) && !textTerms.has(w) && !STOP_CJK.has(w));
-    const projectMatch = Boolean(wantProj && (
-      normProject(entry.project || entry.appliesTo) === wantProj ||
-      normProject(stripLink(entry.projectLink)) === wantProj ||
-      matchesProject(entry, wantProj)
-    ));
     const entryConceptLabels = [
       ...(entry.concepts || []).map(stripLink),
       ...(entry.projectLink ? [stripLink(entry.projectLink)] : []),
     ].filter(Boolean);
-    const lowQuery = String(query || "").toLowerCase();
     const conceptMatch = entryConceptLabels.find((c) => {
       const lc = c.toLowerCase();
       return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc)
         ? new RegExp(`(?<![a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery)
         : lowQuery.includes(lc));
     });
-    const hasHybrid = textHits.some(isHybridTerm);
-    const hasDistinctiveLatin = textHits.some(isDistinctiveLatinTerm);
-    const qualified =
-      textHits.length >= 2 ||
-      (singleTokenQuery && (textHits.length >= 1 || metaHits.length >= 1)) ||
-      (shortCjkQuery && (textHits.length >= 1 || metaHits.length >= 1)) ||
-      hasHybrid ||
-      (hasDistinctiveLatin && textHits.length >= 1) ||
-      (textHits.length >= 1 && metaHits.length >= 1) ||
-      Boolean(conceptMatch) ||
-      (projectMatch && (textHits.length >= 1 || metaHits.length >= 1));
-    if (!qualified) continue;
-    const { overlappedOnly } = analyzeTextHits(entry.text, wanted);
-    const wgt = (w) => {
-      const base = idf?.get(w) ?? 1;
-      const damp = overlappedOnly.has(w) ? 0.5 : 1;
-      if (isHybridTerm(w)) return base * 1.4 * damp;
-      if (isDistinctiveLatinTerm(w)) return base * 1.15 * damp;
-      return base * damp;
-    };
-    let score = textHits.reduce((s, w) => s + wgt(w), 0) + 0.6 * metaHits.reduce((s, w) => s + wgt(w), 0);
-    const matchedTerms = new Set([...textHits, ...metaHits]);
-    if (wanted.size >= 2 && matchedTerms.size >= 1) {
-      score *= 1 + 0.35 * Math.min(1, matchedTerms.size / Math.min(wanted.size, 6));
-    }
-    if (conceptMatch) score += textHits.length ? 1.8 : 3.0;
-    score /= 1 + Math.max(0, textTerms.size - 24) * 0.015;
-    const tLevel = entry.trust || deriveTrustLevel(entry);
-    if (tLevel === "human-reviewed") score *= 1.35;
-    else if (tLevel === "ai-derived") score *= 0.72;
-    if (entry.kind === "pattern" && entry.verdict !== "confirmed") score *= 0.85;
-    if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;
-    if (isMemoryStale(entry, nowMs)) score *= 0.35;
-    if (projectMatch) score *= 1.35;
-    else if (wantProj && isUniversalMemory(entry)) score *= 0.85;
-    if (wantProj && (entry.kind === "lesson" || entry.type === "项目经验")) score *= 1.15;
-    const why = [...new Set([...textHits, ...metaHits])];
-    if (conceptMatch && !why.includes(`图谱:${conceptMatch}`)) why.push(`图谱:${conceptMatch}`);
-    scored.push({ entry, why, score });
+    const detail = scoreMemoryEntry(entry, wanted, {
+      idf,
+      projectName: project,
+      nowMs,
+      includeStale,
+      includeInactive,
+      includeProposed,
+      allowSingleToken,
+      universalPenalty: Boolean(wantProj),
+      graphHit: conceptMatch ? { hop: 1, explicitRef: true, bonus: 3.0, via: conceptMatch } : null,
+    });
+    if (detail.score > 0) scored.push({ entry, why: detail.why, score: detail.score });
   }
   return scored
     .sort((a, b) => b.score - a.score || String(b.entry.date).localeCompare(String(a.entry.date)) || a.entry.name.localeCompare(b.entry.name))
@@ -246,10 +261,22 @@ export const inDateRange = (entry, { since = "", until = "" } = {}) => {
   return true;
 };
 
+const conceptsOfEntry = (e) => [...new Set([...(e?.concepts || []).map(stripLink), ...(e?.projectLink ? [stripLink(e.projectLink)] : [])].filter(Boolean))];
+const sourceTargetsOfEntry = (e) => [...new Set((e?.sourceNotes?.length ? e.sourceNotes : (e?.sources || []).map(sourceLink)).map(linkTarget).filter(Boolean))];
+
 export function buildIndexes(entries = []) {
   const byId = new Map();
   const byName = new Map();
   const supersededBy = new Map();
+  const byConcept = new Map();
+  const byConceptNorm = new Map();
+  const bySourceNote = new Map();
+  const addBucket = (map, key, item) => {
+    if (!key) return;
+    let bucket = map.get(key);
+    if (!bucket) { bucket = []; map.set(key, bucket); }
+    if (!bucket.includes(item)) bucket.push(item);
+  };
   const resolveRef = (raw) => {
     const clean = stripLink(raw);
     if (!clean) return null;
@@ -258,8 +285,16 @@ export function buildIndexes(entries = []) {
     return byId.get(clean) || byName.get(base) || null;
   };
   for (const e of entries) {
+    if (!e) continue;
     if (e.id) byId.set(e.id, e);
     if (e.name) byName.set(e.name, e);
+    for (const c of conceptsOfEntry(e)) {
+      addBucket(byConcept, c, e);
+      addBucket(byConceptNorm, normProject(c), e);
+    }
+    for (const src of sourceTargetsOfEntry(e)) {
+      addBucket(bySourceNote, src, e);
+    }
   }
   const addSupersededBy = (oldKey, cur) => {
     if (!oldKey || !cur) return;
@@ -284,77 +319,89 @@ export function buildIndexes(entries = []) {
       }
     }
   }
-  return { byId, byName, resolveRef, supersededBy };
+  return { byId, byName, resolveRef, supersededBy, byConcept, byConceptNorm, bySourceNote };
 }
 
 export function notePathOf(vault, target) {
-  const rel = String(target || "").trim().replace(/\\/g, "/");
+  const rel = String(target || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!vault || !rel || rel.split("/").includes("..")) return "";
   const excluded = excludedDirsOf(vault);
-  for (const candidate of [`${rel}.md`, rel]) {
-    if (isPathExcluded(candidate, excluded)) return "";
-    const abs = path.join(vault, ...candidate.split("/").filter(Boolean));
+  const realVault = realPathSafe(vault);
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  const candidates = rel.toLowerCase().endsWith(".md") ? [rel] : [`${rel}.md`, rel];
+  for (const candidate of candidates) {
+    if (isPathExcluded(candidate, excluded, { caseInsensitive })) return "";
     try {
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        if (isPrivateFrontmatter(fs.readFileSync(abs, "utf8"))) return "";
-        return abs;
-      }
+      const raw = readVaultFileStrict(vault, candidate, { realVault });
+      if (isPrivateFrontmatter(raw)) return "";
+      return path.join(realVault, ...candidate.split("/").filter(Boolean));
     } catch { /* ignore */ }
   }
   return "";
 }
 
-export function neighborsOf(entries = [], entry = null, { vault = "", limit = 2 } = {}) {
+export function neighborsOf(entries = [], entry = null, { vault = "", limit = 2, indexes = null, includeProposed = false } = {}) {
   if (!entry) return { coConcept: [], coCitation: [], notes: [] };
-  const mineConcepts = new Set([...(entry.concepts || []).map(stripLink), ...(entry.projectLink ? [stripLink(entry.projectLink)] : [])].filter(Boolean));
-  const coConcept = [];
-  if (mineConcepts.size) {
-    for (const other of entries) {
-      if (other === entry || other.name === entry.name) continue;
-      const otherC = [...(other.concepts || []).map(stripLink), ...(other.projectLink ? [stripLink(other.projectLink)] : [])];
-      const sharedC = otherC.filter((c) => mineConcepts.has(c));
-      if (sharedC.length) coConcept.push({ entry: other, shared: [...new Set(sharedC)] });
+  const allowed = new Set(entries);
+  const idx = indexes || buildIndexes(entries);
+  const mineConcepts = new Set(conceptsOfEntry(entry));
+  const coConceptMap = new Map();
+  for (const c of mineConcepts) {
+    for (const other of idx.byConcept.get(c) || []) {
+      if (other === entry || other.name === entry.name || !allowed.has(other)) continue;
+      if (!includeProposed && isProposedMemory(other)) continue;
+      let shared = coConceptMap.get(other);
+      if (!shared) { shared = []; coConceptMap.set(other, shared); }
+      if (!shared.includes(c)) shared.push(c);
     }
-    coConcept.sort((a, b) => b.shared.length - a.shared.length || String(b.entry.date).localeCompare(String(a.entry.date)));
-    coConcept.length = Math.min(coConcept.length, limit);
   }
-  const mine = new Set((entry.sourceNotes?.length ? entry.sourceNotes : entry.sources.map(sourceLink)).map(linkTarget).filter(Boolean));
-  const coCitation = [];
-  for (const other of entries) {
-    if (other === entry || other.name === entry.name) continue;
-    const otherSrcs = (other.sourceNotes?.length ? other.sourceNotes : other.sources.map(sourceLink)).map(linkTarget);
-    const shared = otherSrcs.filter((t) => t && mine.has(t));
-    if (shared.length) coCitation.push({ entry: other, shared });
+  const coConcept = [...coConceptMap.entries()]
+    .map(([other, shared]) => ({ entry: other, shared }))
+    .sort((a, b) => b.shared.length - a.shared.length || String(b.entry.date).localeCompare(String(a.entry.date)))
+    .slice(0, limit);
+
+  const mine = new Set(sourceTargetsOfEntry(entry));
+  const coCitationMap = new Map();
+  for (const src of mine) {
+    for (const other of idx.bySourceNote.get(src) || []) {
+      if (other === entry || other.name === entry.name || !allowed.has(other)) continue;
+      if (!includeProposed && isProposedMemory(other)) continue;
+      let shared = coCitationMap.get(other);
+      if (!shared) { shared = []; coCitationMap.set(other, shared); }
+      if (!shared.includes(src)) shared.push(src);
+    }
   }
-  coCitation.sort((a, b) => b.shared.length - a.shared.length || String(b.entry.date).localeCompare(String(a.entry.date)));
-  coCitation.length = Math.min(coCitation.length, limit);
+  const coCitation = [...coCitationMap.entries()]
+    .map(([other, shared]) => ({ entry: other, shared }))
+    .sort((a, b) => b.shared.length - a.shared.length || String(b.entry.date).localeCompare(String(a.entry.date)))
+    .slice(0, limit);
+
   const notes = [...mine].map((t) => notePathOf(vault, t)).filter(Boolean).slice(0, limit);
   return { coConcept, coCitation, notes };
 }
 
-export function graphOf(entries = [], ref = "", { vault = "", depth = 2 } = {}) {
+export function graphOf(entries = [], ref = "", { vault = "", depth = 2, includeProposed = false } = {}) {
   const clean = stripLink(ref);
   if (!clean) return null;
-  const activePool = activeMemories(entries);
+  const activePool = activeMemories(entries, { includeProposed });
   const indexes = buildIndexes(entries);
+  const activeIdx = buildIndexes(activePool);
   const seedEntry = indexes.resolveRef(clean) || entries.find((e) => e.name === clean) || null;
-  const conceptsOf = (e) => [...new Set([...(e?.concepts || []).map(stripLink), ...(e?.projectLink ? [stripLink(e.projectLink)] : [])].filter(Boolean))];
   if (seedEntry) {
-    const near = neighborsOf(activePool, seedEntry, { vault, limit: 6 });
-    const seedConcepts = conceptsOf(seedEntry);
+    const near = neighborsOf(activePool, seedEntry, { vault, limit: 6, indexes: activeIdx, includeProposed });
+    const seedConcepts = conceptsOfEntry(seedEntry);
+    const seedConceptSet = new Set(seedConcepts);
     const hop2 = [];
     if (depth >= 2 && seedConcepts.length) {
       const seenNames = new Set([seedEntry.name, ...near.coConcept.map((x) => x.entry.name)]);
       for (const c of near.coConcept) {
-        for (const cName of conceptsOf(c.entry)) {
-          if (seedConcepts.includes(cName)) continue;
-          for (const other of activePool) {
+        for (const cName of conceptsOfEntry(c.entry)) {
+          if (seedConceptSet.has(cName)) continue;
+          for (const other of activeIdx.byConcept.get(cName) || []) {
             if (seenNames.has(other.name)) continue;
-            if (conceptsOf(other).includes(cName)) {
-              seenNames.add(other.name);
-              hop2.push({ entry: other, via: `${c.shared[0]} → ${cName}` });
-              if (hop2.length >= 6) break;
-            }
+            seenNames.add(other.name);
+            hop2.push({ entry: other, via: `${c.shared[0]} → ${cName}` });
+            if (hop2.length >= 6) break;
           }
           if (hop2.length >= 6) break;
         }
@@ -373,21 +420,19 @@ export function graphOf(entries = [], ref = "", { vault = "", depth = 2 } = {}) 
     };
   }
   const want = normProject(clean);
-  const hop1 = activePool.filter((e) => conceptsOf(e).some((c) => normProject(c) === want || c.toLowerCase() === clean.toLowerCase()));
+  const hop1 = (activeIdx.byConceptNorm.get(want) || []).slice();
   if (!hop1.length) return { mode: "concept", concept: clean, hop1: [], hop2: [], notePath: notePathOf(vault, clean) };
   const hop2 = [];
   if (depth >= 2) {
     const seen = new Set(hop1.map((e) => e.name));
     const bridgeConcepts = new Set();
-    for (const e of hop1) for (const c of conceptsOf(e)) if (normProject(c) !== want) bridgeConcepts.add(c);
+    for (const e of hop1) for (const c of conceptsOfEntry(e)) if (normProject(c) !== want) bridgeConcepts.add(c);
     for (const bc of bridgeConcepts) {
-      for (const e of activePool) {
+      for (const e of activeIdx.byConcept.get(bc) || []) {
         if (seen.has(e.name)) continue;
-        if (conceptsOf(e).includes(bc)) {
-          seen.add(e.name);
-          hop2.push({ entry: e, via: `${clean} → ${bc}` });
-          if (hop2.length >= 6) break;
-        }
+        seen.add(e.name);
+        hop2.push({ entry: e, via: `${clean} → ${bc}` });
+        if (hop2.length >= 6) break;
       }
       if (hop2.length >= 6) break;
     }
@@ -431,12 +476,14 @@ export function formatGraph(g) {
   return rows.join("\n");
 }
 
-export function recentMemories(entries, n = 10, { kind = "", project = "", verifiedOnly = false, includeStale = true, trust = "", nowMs = Date.now() } = {}) {
+export function recentMemories(entries, n = 10, { kind = "", project = "", verifiedOnly = false, includeStale = true, includeProposed = false, trust = "", nowMs = Date.now() } = {}) {
   const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
   return [...entries]
     .filter((e) => {
+      if (!e || e.private) return false;
+      if (!includeProposed && isProposedMemory(e)) return false;
       if (wantKind && e.kind !== wantKind) return false;
       if (verifiedOnly && !e.verified) return false;
       if (wantTrust && (e.trust || deriveTrustLevel(e)) !== wantTrust) return false;
@@ -452,7 +499,7 @@ export function findMemory(entries, dir, ref) {
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
   if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
-  const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/, "");
+  const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
   const dirNorm = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
   let relWant = want;
@@ -464,12 +511,17 @@ export function findMemory(entries, dir, ref) {
       break;
     }
   }
-  const abs = path.resolve(dir, relWant);
-  const absArchive = path.resolve(dir, MEMORY_ARCHIVE_SUBDIR, path.basename(relWant));
-  const insideMain = abs === path.join(dir, path.basename(abs));
+  const abs = path.resolve(dir, `${relWant}.md`);
+  const absArchive = path.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path.basename(relWant)}.md`);
+  const insideMain = abs === path.resolve(dir, path.basename(abs));
   const insideArchive = abs === absArchive;
   if (!insideMain && !insideArchive) return null;
-  return entries.find((e) => e.path === abs) || entries.find((e) => e.name === path.basename(relWant)) || null;
+  const caseInsensitive = isCaseInsensitiveFs(dir);
+  const samePath = (a, b) => (caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const exact = entries.find((e) => samePath(path.resolve(e.path), abs));
+  if (exact) return exact;
+  if (relWant.includes("/")) return null;
+  return entries.find((e) => e.name === path.basename(relWant)) || null;
 }
 
 export const formatEntry = (entry, why = [], extra = {}) => {
@@ -594,10 +646,11 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
       return fs.existsSync(path.join(vault, `${clean}.md`)) || fs.existsSync(path.join(vault, clean));
     }
     : null;
-  let verified = 0, unanchoredVault = 0, externalImport = 0, staleCount = 0;
+  let verified = 0, unanchoredVault = 0, externalImport = 0, staleCount = 0, proposedCount = 0;
   for (const e of entries) {
     if (Object.hasOwn(byState, e.state)) byState[e.state]++;
     if (e.state === "有效") {
+      if (isProposedMemory(e)) proposedCount++;
       if (Object.hasOwn(byKind, e.kind)) byKind[e.kind]++;
       if (e.verified) verified++;
       if (isMemoryStale(e)) staleCount++;
@@ -612,9 +665,10 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
     }
   }
   const archPart = archivedCount ? ` · 已归档 ${archivedCount} 条` : "";
+  const propPart = proposedCount ? `（含待审提案 ${proposedCount}）` : "";
   return [
     `记忆库统计：共 ${entries.length} 条`,
-    `状态：有效 ${byState.有效} · 已拒绝 ${byState.已拒绝} · 已被替代 ${byState.已被替代}`,
+    `状态：有效 ${byState.有效}${propPart} · 已拒绝 ${byState.已拒绝} · 已被替代 ${byState.已被替代}`,
     `有效分类：项目经验 ${byKind.lesson} · 偏好 ${byKind.preference} · 事实 ${byKind.fact} · 待验证规律 ${byKind.pattern}`,
     `来源分布：用户日志 ${byProv.user} · AI 提炼 ${byProv.ai} · 混合 ${byProv.mixed} · 导入/手动 ${byProv.other}`,
     `质量：已确认 ${verified}/${byState.有效} · 过复核期 ${staleCount} 条 · 库内可补锚 ${unanchoredVault} 条 · 外部导入免补锚 ${externalImport} 条${archPart}`,
@@ -638,8 +692,6 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
     ? String(shortTitle).replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "") || "记忆"
     : deriveShortMemoryTitle(clean, 22);
   const taken = new Set(fs.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)));
-  let name = nameBase;
-  for (let n = 2; taken.has(name) && n < 100; n++) name = `${nameBase}-${n}`;
   const cleanDesc = String(description || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 160);
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
@@ -653,33 +705,57 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
   const cleanTags = (Array.isArray(tags) ? tags : []).map((x) => String(x || "").replace(/[\r\n<>]+/g, " ").trim()).filter(Boolean).slice(0, 5);
   const srcLine = String(source || "agent-mcp").replace(/[\r\n]+/g, " ").trim();
   const srcLinks = [sourceLink(srcLine)].filter(Boolean);
-  const lines = [
-    "---",
-    `id: ${id}`,
-    `title: ${yamlStr(clean)}`,
-    `kind: ${cleanKind}`,
-    `type: ${LABEL_BY_KIND[cleanKind]}`,
-    "state: 有效",
-    "status: active",
-    `date: ${date}`,
-    ...(cleanDesc ? [`description: ${yamlStr(cleanDesc)}`] : []),
-    ...(cleanProj ? [`project: ${yamlStr(cleanProj)}`] : []),
-    ...(cleanProjLink ? [`project_link: ${yamlStr(cleanProjLink)}`] : []),
-    ...(cleanDomain ? [`domain: ${yamlStr(cleanDomain)}`] : []),
-    ...(cleanConcepts.length ? ["concepts:", ...cleanConcepts.map((c) => `  - ${yamlStr(c)}`)] : []),
-    ...(cleanTags.length ? ["tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`)] : []),
-    "provenance: ai-log",
-    "generated_by: mcp",
-    ...(cleanKind === "pattern" ? ["verdict: pending"] : []),
-    ...(srcLinks.length ? ["source_notes:", ...srcLinks.map((s) => `  - ${yamlStr(s)}`)] : []),
-    "sources:",
-    `  - ${yamlStr(srcLine)}`,
-    "---",
-    "",
-    clean,
-    "",
-  ];
-  const filePath = path.join(dir, `${name}.md`);
-  fs.writeFileSync(filePath, lines.join("\n"), { encoding: "utf8", flag: "wx" });
+  const md = serializeMemoryFile({
+    id,
+    kind: cleanKind,
+    text: clean,
+    description: cleanDesc,
+    state: "有效",
+    status: "proposed",
+    date,
+    sources: [srcLine],
+    sourceNotes: srcLinks,
+    concepts: cleanConcepts,
+    projectLink: cleanProjLink,
+    project: cleanProj,
+    domain: cleanDomain,
+    tags: cleanTags,
+    provenance: "ai-log",
+    generatedBy: "mcp",
+    verified: false,
+    verdict: cleanKind === "pattern" ? "pending" : "",
+  });
+
+  const candidates = [nameBase, ...Array.from({ length: 98 }, (_, i) => `${nameBase}-${i + 2}`)];
+  let filePath = "";
+  let name = "";
+  for (const cand of candidates) {
+    if (taken.has(cand)) continue;
+    const tryPath = path.join(dir, `${cand}.md`);
+    try {
+      fs.writeFileSync(tryPath, md, { encoding: "utf8", flag: "wx" });
+      filePath = tryPath;
+      name = cand;
+      break;
+    } catch (err) {
+      if (err?.code === "EEXIST") continue;
+      throw err;
+    }
+  }
+  if (!filePath) throw new Error(`记忆文件名已用尽（${nameBase}）`);
+
+  try {
+    const logPath = path.join(dir, MEMORY_LOG_FILE);
+    let prevLog = "";
+    try { prevLog = fs.readFileSync(logPath, "utf8"); } catch { /* ignore new log */ }
+    const nextLog = appendMemoryLogContent(prevLog, {
+      date,
+      action: "MCP-Propose",
+      summary: `外部 Agent 提交待审提案 1 条：${name}`,
+      items: [`[[${name}]] (${id}) — ${clean.slice(0, 60)}`],
+    });
+    if (nextLog && nextLog !== prevLog) writeAtomicSync(logPath, nextLog);
+  } catch { /* log append is best-effort */ }
+  clearMemoryCache();
   return { created: true, duplicate: false, path: filePath, id, name };
 }

@@ -1,6 +1,7 @@
 # 双链上下文协议（草案 v0.1）
 
-> 状态：**M1.1–M1.3 已在 `src/context-core/`、`src/harness.js`、`src/delegation.js` 落地（2026-11-26）；M2（四维正交字段 / 断言级 `sources` 核验）与 M3 仍为规划草案**。本文件定义契约与边界，全链路流转与装配图见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)。
+> 状态：**2026-11-28 · 基线 `1.13.43`：M1.1–M1.3 已在 `src/context-core/`、`src/harness.js`、`src/delegation.js` 落地；M2（四维正交字段 / 断言级 `sources` 核验）与 M3 仍为规划草案**。
+> 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位
 
@@ -168,7 +169,7 @@ status: stable
 
 极少数跨界判偏由 `ConfirmSendModal` 折叠预览清单（带类型角标）单条取消勾选兜底。
 
-## 8. 运行时工具（纯 Node 内核 + CLI v9 + stdio MCP v8）
+## 8. 运行时工具（纯 Node 内核 + CLI v10 + stdio MCP v9）
 
 | 动词 | 输入 | 输出 | 约束 |
 | --- | --- | --- | --- |
@@ -176,9 +177,9 @@ status: stable
 | `vault_outline` (`vault-outline`) | §3 的 `ref` | 标题树、顶层列表类型、OKF 4–6 键摘要与 `^mem-*`/6 位块锚点清单 | 只给结构不带正文，自动跳过 AI 自动记录行，用于"先看目录再决定读哪段" |
 | `vault_read` (`vault-read`) | §3 的 `ref` / `start_line` / `max_lines` / `expected_hash` / `include_ai_logs=false` | 正文、行范围、`changedSinceDispatch` 漂移标记、可展开子锚点；空正文页附高信号反链摘要 | 剥离 `^ad-*` 内部块号，保留 `^mem-*` 与 6 位块号；默认过滤 AI 自动记录子树并硬拒绝插件生成文件/记忆库（记忆走 `memory_*`）；超过 30 条反链宽泛词只计数提示缩窄；私密笔记硬拒绝 |
 | `vault_related` (`vault-related`) | `ref`, `k=8` | 一跳结构邻居（`father`/推导 `sons`/`domain`/强信号用户反链/出链）+ 关联 Dream 记忆 | 每条必带人话理由（`why`）；不返回分数 |
-| `memory_{index,search,read,recent,graph}` + 可选 `--allow-write` `memory_propose` | 见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) | 长期记忆 目录 / 检索 / 原文溯源 / 近期 / 图谱 1–2 跳（写提案仅落待审） | CLI（[memory-query.mjs](../../scripts/memory-query.mjs) `v9`）与 stdio MCP（[memory-mcp.mjs](../../scripts/memory-mcp.mjs) `v8`）共用零 Obsidian [src/context-core/](../../src/context-core/index.js) 内核 |
+| `memory_{index,search,read,recent,graph}` + 可选 `--allow-write` `memory_propose` | 见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) | 长期记忆 目录 / 检索 / 原文溯源 / 近期 / 图谱 1–2 跳（写提案仅落 `status: proposed` 待审） | CLI（[memory-query.mjs](../../scripts/memory-query.mjs) `v10`）与 stdio MCP（[memory-mcp.mjs](../../scripts/memory-mcp.mjs) `v9`）共用零 Obsidian [src/context-core/](../../src/context-core/index.js) 内核 |
 
-> 2026-11-26–27 落地：`src/context-core/`（`note-hygiene.js` 统一净化叶子层，`INDEX_VERSION = 2` / `FTS_SCHEMA_VERSION = 2`）同时兼容 `.obsidian/`、`.outline-journal/`、`--config-dir` 与纯 Markdown 目录，维护 `~/.agent-deck/index/*.json` + `*.fts.sqlite` 可丢弃增量索引（长驻 MCP 带 2.5s 内存 TTL 复用）；**严格落实「AI 自动生成物不视作用户数据」契约**——日记中的 `🤖` 自动记录子树、`💬`/`第N轮`/`Round N`/`⏱`/`📋`/`🔗`/`❓`、`<!-- ad-* -->` 与 `Agent Deck/` 下自动生成目录（含 `派发/`、`Answers/`、`Conversations/`、`Exports/`、`任务/`、`done/`、`记忆/` 及 `长期记忆.md`/`安全审计.md`/`工作台.md`/`记忆-体检.md`）均不进 `docs_fts`、反链图、`vault_find`、`vault_outline` 与默认 `vault_read`，同时保留手写条目与 `✍️ 答：`；已沉淀记忆统一走 `memory_*` 门控服务。`mcp-clients.js` + 设置页实验功能「外部 Agent 接入」支持自动解析真机 `node`（解决 macOS GUI `Obsidian Helper` + 精简 `PATH` 问题）并一键无损写入 **9 家外部客户端**（Claude Code / Codex TOML / Cursor / Antigravity / Claude Desktop / Gemini CLI / OpenCode / DeepSeek Harness Desktop & ACP）及实机握手校验。
+> 2026-11-26–28 落地：`src/context-core/`（`note-hygiene.js` 统一净化叶子层，`config.js` `readVaultFileStrict()` `lstatSync` + Vault 越界隔离，`INDEX_VERSION = 2` / `FTS_SCHEMA_VERSION = 3`，含 `cjk_bigrams` 二元中文索引、`bm25(0.0, 4.0, 2.0, 1.0)` 列权重与 WAL + `busy_timeout`）同时兼容 `.obsidian/`、`.outline-journal/`、`--config-dir` 与纯 Markdown 目录，维护 `~/.agent-deck/index/*.json`（`writeAtomicSync`）+ `*.fts.sqlite` 可丢弃增量索引（长驻 MCP 带 2.5s 内存 TTL 与 `MEM_CACHE` 按 `(mtimeMs, size)` 复用）；**严格落实「AI 自动生成物不视作用户数据」契约**——日记中的 `🤖` 自动记录子树、`💬`/`第N轮`/`Round N`/`⏱`/`📋`/`🔗`/`❓`、`<!-- ad-* -->` 与 `Agent Deck/` 下自动生成目录（含 `派发/`、`Answers/`、`Conversations/`、`Exports/`、`任务/`、`done/`、`记忆/` 及 `长期记忆.md`/`安全审计.md`/`工作台.md`/`记忆-体检.md`）均不进 `docs_fts`、反链图、`vault_find`、`vault_outline` 与默认 `vault_read`，同时保留手写条目与 `✍️ 答：`；已沉淀记忆统一走 `memory_*` 门控服务（`memory_propose` 写入 `status: proposed` 并隔离于默认提示词与默认搜索之外，支持 `include_proposed`/`--include-proposed` 显式检索，人工确认后升格 `active`）。`mcp.js` 兼容先 `Content-Type` 后 `Content-Length` 帧头，`mcp-clients.js`（`readTomlServer` 复用 `extractBracketArray`）+ 设置页实验功能「外部 Agent 接入」支持自动解析真机 `node`（解决 macOS GUI `Obsidian Helper` + 精简 `PATH` 问题）并一键无损写入 **9 家外部客户端**（Claude Code / Codex TOML / Cursor / Antigravity / Claude Desktop / Gemini CLI / OpenCode / DeepSeek Harness Desktop & ACP）及实机握手校验。
 
 ## 9. 回写层
 
@@ -260,7 +261,7 @@ Bases 是只读视图，**不能承载写操作**，所以三个动作都必须�
 
 | 现有模块 | 复用方式 | 已落地 / 演进点 |
 | --- | --- | --- |
-| `src/context-core/*` | 零 Obsidian / DOM 纯 Node 内核 | 统一 `.obsidian` / `.outline-journal` / 纯目录、`~/.agent-deck/index/` 增量 JSON + `node:sqlite` FTS5（含 `peekVaultIndexStatus` O(1) 状态探测与手动重建）、`vault_{find,outline,read,related}` + `memory_*`（支持 `dream.mcp.toolsMode` 动态切换 `all` 9 工具 / `memory-only` 5 工具、`dream.mcp.excludeAiLogs` 控制全库检索 AI 记录隔离，以及 `dream.mcp.{allowWrite,agentPrompt}` 持久化）、`mcp-clients.js` 9 家一键接入、CLI `v9` + stdio MCP `v8`（`index.js` 省略 `vault-ops.js` 保持 `main.js` 精简并挂 `this.contextCore`） |
+| `src/context-core/*` | 零 Obsidian / DOM 纯 Node 内核 | 统一 `.obsidian` / `.outline-journal` / 纯目录、`~/.agent-deck/index/` 增量 JSON + `node:sqlite` FTS5 / `cjk_bigrams`（含 `peekVaultIndexStatus` O(1) 状态探测与手动重建）、`vault_{find,outline,read,related}` + `memory_*`（支持 `dream.mcp.toolsMode` 动态切换 `all` 9 工具 / `memory-only` 5 工具、`dream.mcp.excludeAiLogs` 控制全库检索 AI 记录隔离，以及 `dream.mcp.{allowWrite,agentPrompt}` 持久化）、`mcp-clients.js` 9 家一键接入、CLI `v10` + stdio MCP `v9`（`index.js` 省略 `vault-ops.js` 保持 `main.js` 精简并挂 `this.contextCore`） |
 | `src/harness.js` `resolveDelegationContext` | 注入层由它产出 | 已切「前稳后动」`ContextBundle`、中英加权 `estimateTokens`、外围预算压缩、可选 `entryMapMode` 与 `AGENTS.md`/`CLAUDE.md` 分工 |
 | `src/harness.js` `resolveWikilinkSnippets` | 保留为兜底 | 超限改指针清单；截断附章节行号目录；OKF 4–6 键摘要；正文为空由 `vaultRead` 退到高信号反链 |
 | `src/outline.js` `ancestorLines` / `extractWikilinkRefs` / `frontmatterEnd` | 零改动复用 | 由 `harness.js`、`vault-index.js`、`vault-ops.js` 与 `fts-index.js` 共用 |
@@ -285,6 +286,6 @@ Bases 是只读视图，**不能承载写操作**，所以三个动作都必须�
 ## 13. 已决与待决问题
 
 - `father` 单向化后，`sons` 派生视图（**已定**）：由 `vault-index.js` 扫描后放内存 `sonsByFather` 派生视图，不写回原笔记。
-- 运行时工具形态（**已定**）：stdio MCP（`scripts/memory-mcp.mjs` `v7`）与 CLI（`scripts/memory-query.mjs` `v8`）双出，签名完全一致，同源打包自 `src/context-core/`。
+- 运行时工具形态（**已定**）：stdio MCP（`scripts/memory-mcp.mjs` `v9`）与 CLI（`scripts/memory-query.mjs` `v10`）双出，签名完全一致，同源打包自 `src/context-core/`。
 - 独立客户端存储抽象（**已定**）：文件系统 Markdown 正本 + `~/.agent-deck/index/` 可丢弃增量 JSON + SQLite FTS5，已同步至 `Outline Journal` 桌面端共用。
 - 待定：`def` → `description` 是否双向同步（当前保持只读兼容映射）；TTL 是否按 `type` 提供推荐默认值（当前仅显式 `stale_after` 参与判定）。

@@ -3,30 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {pathToFileURL} from 'node:url';
-import esbuild from 'esbuild';
 import { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine } from '../src/agent-ingestors.js';
 import { SessionTitleManager, parseSessionTitleReply } from '../src/session-titles.js';
-const root=path.resolve(import.meta.dirname,'..');
-const source=fs.readFileSync(path.join(root,'src/main.js'),'utf8');
-const stubs=new Map();
-for(const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*"([^\"]+)"/g)){
- const spec=match[2];
- if(['./constants.js','./readers.js','./workflow.js','./attention.js','./i18n.js','./journal-archive.js','./organize-journal.js','./journal-layout.js','./journal-policy.js','./project-workbench.js','./agent-registry.js','./task-mentions.js'].includes(spec)) continue;
- const exports=match[1].split(',').map(n=>n.trim().split(/\s+as\s+/)[0]).filter(Boolean);
- stubs.set(spec,exports.map(n=>n==='Plugin'?`export class Plugin { constructor(){this.cleanups=[]} register(fn){this.cleanups.push(fn)} registerView(){} addRibbonIcon(){} addSettingTab(){} registerEditorExtension(){} registerMarkdownPostProcessor(){} addCommand(){} registerObsidianProtocolHandler(){} registerInterval(id){this.register(()=>clearInterval(id))} }`: /^[A-Z]/.test(n)?`export class ${n} {constructor(){this.runners=new Map()} hide(){} stop(){} }`:`export function ${n}(){}`).join('\n'));
-}
-const built=await esbuild.build({stdin:{contents:"export {default as AgentDeckPlugin} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js';",resolveDir:root},bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'ui-only',setup(b){b.onResolve({filter:/.*/},args=>stubs.has(args.path)?{path:args.path,namespace:'ui'}:undefined);b.onLoad({filter:/.*/,namespace:'ui'},args=>({contents:stubs.get(args.path),loader:'js'}))}}]});
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-startup-'));
-const modulePath=path.join(dir,'plugin.mjs');fs.writeFileSync(modulePath,built.outputFiles[0].text);
-const {AgentDeckPlugin,AgentUsage,UsageStore}=await import(pathToFileURL(modulePath));
-fs.rmSync(dir,{recursive:true,force:true});
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
+const {default: AgentDeckPlugin, AgentUsage, UsageStore} = await loadPluginBundle(
+  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js';",
+);
 const p=new AgentDeckPlugin();
 let layouts=[],reads=0,release;
 const gate=new Promise(r=>release=r);
 UsageStore.prototype.load=async function(file){reads++;this.file=file;await gate;};
 AgentUsage.prototype.loadCache=async()=>{reads++;return false};
-p.app={vault:{adapter:{getBasePath:()=>'/vault'}},workspace:{onLayoutReady(fn){layouts.push(fn)}}};p.manifest={id:'agent-deck'};p.loadData=async()=>({showMenuBar:false,importNautilus:false});p.setupRibbon=()=>{};p.refreshUI=()=>{};
+p.app={vault:{adapter:{getBasePath:()=>'/vault'},on(){}},workspace:{onLayoutReady(fn){layouts.push(fn)},on(){}}};p.manifest={id:'agent-deck'};p.loadData=async()=>({showMenuBar:false,importNautilus:false});p.setupRibbon=()=>{};p.refreshUI=()=>{};
 const loading=p.onload();
 let loaded=false;loading.then(()=>loaded=true);
 await new Promise(r=>setTimeout(r,20));

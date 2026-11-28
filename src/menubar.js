@@ -15,9 +15,11 @@ import { agentImageBuffer } from "./agent-assets.js";
 import { AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { ManagedTimers, safeRun } from "./runtime-guard.js";
+import { agentDeckHomeDir, renameWithRetrySync } from "./platform.js";
+import { isDesktopHost } from "./host-bridge.js";
+import { drainCommandDir } from "./client-bridge.js";
 
 const fsp = fs.promises;
-const home = () => os.homedir();
 
 // The Swift helper compiles its Chinese literals into the binary and looks each
 // one up through L(). These are the keys it can ask for, so the plugin pushes
@@ -62,7 +64,7 @@ export class MenuBarBridge {
   constructor(plugin) {
     this.plugin = plugin;
     this._timers = new ManagedTimers();
-    this.dir = path.join(home(), ".agent-deck");
+    this.dir = agentDeckHomeDir();
     this.appPath = path.join(this.dir, "AgentDeckMenuBar.app");
     this.binPath = path.join(this.appPath, "Contents", "MacOS", "AgentDeckMenuBar");
     this.infoPath = path.join(this.appPath, "Contents", "Info.plist");
@@ -77,7 +79,12 @@ export class MenuBarBridge {
     this.starting = null;
   }
 
-  get enabled() { return process.platform === "darwin" && this.plugin.settings.showMenuBar !== false; }
+  get enabled() {
+    return process.platform === "darwin"
+      && !isDesktopHost(this.plugin?.app)
+      && this.plugin?.isLocalTrackingEnabled?.() !== false
+      && this.plugin.settings.showMenuBar !== false;
+  }
 
   isAlive() {
     try {
@@ -207,28 +214,7 @@ export class MenuBarBridge {
   }
 
   drainCommands() {
-    let changed = false;
-    let names;
-    try { names = fs.readdirSync(this.cmdDir).filter((n) => n.endsWith(".json")).sort(); } catch { return false; }
-    for (const name of names) {
-      const filePath = path.join(this.cmdDir, name);
-      try {
-        const raw = fs.readFileSync(filePath, "utf8");
-        try { fs.unlinkSync(filePath); } catch { /* raced */ }
-        const cmd = JSON.parse(raw);
-        if (cmd?.action === "togglePin" && cmd.sid && typeof this.plugin.setMenuBarSessionPinned === "function") {
-          if (this.plugin.setMenuBarSessionPinned(String(cmd.sid), cmd.pinned)) changed = true;
-        } else if (cmd?.action === "setNowGroupBy" && ["project", "status", "flat"].includes(cmd.mode)) {
-          this.plugin.settings.ui = { ...(this.plugin.settings.ui || {}), nowGroupBy: cmd.mode };
-          this.plugin.saveSettings?.();
-          this.plugin.refreshUI?.();
-          changed = true;
-        }
-      } catch {
-        try { fs.unlinkSync(filePath); } catch { /* ignore */ }
-      }
-    }
-    return changed;
+    return drainCommandDir(this.cmdDir, this.plugin);
   }
 
   update(force = false) {
@@ -245,7 +231,7 @@ export class MenuBarBridge {
       const tmp = this.statePath + ".tmp";
       fs.mkdirSync(this.dir, { recursive: true });
       fs.writeFileSync(tmp, json, "utf8");
-      fs.renameSync(tmp, this.statePath);
+      renameWithRetrySync(tmp, this.statePath);
     } catch (e) { console.error("[agent-deck] menu bar state", e); }
   }
 

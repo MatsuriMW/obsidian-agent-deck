@@ -13,11 +13,19 @@ export function unorganizedRecordKeys(plan) {
 }
 
 export class JournalOrganizer {
-  constructor(plugin) {
+  constructor(plugin, {
+    today = dayKeyToday,
+    NoticeClass = Notice,
+    scheduleTimeout = setTimeout,
+    createFragment = null,
+  } = {}) {
     this.plugin = plugin;
+    this._today = today;
+    this._NoticeClass = NoticeClass;
+    this._createFragment = createFragment || (() => document.createDocumentFragment());
     const schedule = () => {
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.check().catch(error => console.warn('[agent-deck] journal layout', error)), 2000);
+      this.timer = scheduleTimeout(() => this.check().catch(error => console.warn('[agent-deck] journal layout', error)), 2000);
     };
     for (const name of ['file-open', 'active-leaf-change', 'editor-change']) plugin.registerEvent(plugin.app.workspace.on(name, schedule));
     plugin.registerEvent(plugin.app.vault.on('modify', file => { if (file.path === plugin.app.workspace.getActiveFile()?.path) schedule(); }));
@@ -35,7 +43,7 @@ export class JournalOrganizer {
       const view = p.app.workspace.getActiveViewOfType(MarkdownView);
       const file = view?.file;
       if (!file || view.editor?.cm?.composing || file.path !== p.journalTarget()?.path) return;
-      const day = dayKeyToday(p.settings);
+      const day = this._today(p.settings);
       const previous = p.settings.journalOrganizePrompt || { notes: {} };
       const count = previous.day === day ? previous.count || 0 : 0;
       if (count >= 2) return;
@@ -50,7 +58,7 @@ export class JournalOrganizer {
       await p.saveSettings();
       if (p._unloaded) return;
       this.notice?.hide();
-      const fragment = document.createDocumentFragment();
+      const fragment = this._createFragment();
       fragment.createEl('div', { text: t('这篇日记的 AI 记录有些分散或顺序混乱，要整理日志吗？') });
       const actions = fragment.createDiv({ cls: 'ad-btnrow' });
       actions.createEl('button', { text: t('整理日志') }).onclick = async () => {
@@ -58,7 +66,7 @@ export class JournalOrganizer {
         try { await p.organizeJournal(file); } catch (error) { p.notice(error.message); }
       };
       actions.createEl('button', { text: t('稍后') }).onclick = () => this.notice?.hide();
-      this.notice = new Notice(fragment, 20000);
+      this.notice = new this._NoticeClass(fragment, 20000);
     } finally { this.checking = false; }
   }
 }

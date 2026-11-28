@@ -6,7 +6,7 @@
 
 When Obsidian is launched from the macOS GUI (Dock / Spotlight), it often does not inherit the `PATH` configured in `.zshrc`.
 
-- **Fix**: Run `which <binary>` in your terminal (e.g. `/opt/homebrew/bin/claude`), paste the full path into Settings → Agents, and click **Check**.
+- **Fix**: Run `which <binary>` in your terminal (e.g. `/opt/homebrew/bin/claude`), paste the full path into Settings → Delegation → Agent configuration, and click **Check**.
 - Note: **Check** only verifies path and version; confirm login status directly inside the client or terminal.
 
 ## 2. Cursor or Trae sessions are not appearing
@@ -28,7 +28,7 @@ Because Trae's local `ModularData/ai-agent/database.db` is SQLCipher-encrypted (
 ## 3. What is the current Windows support status?
 
 Day-to-day testing is primarily on macOS. On Windows:
-- **Adapted**: Core session tracking (Cursor tracking also needs `sqlite3` on `PATH`), Dashboard, auto-journaling, memory library, fractal boards, and background CLI/ACP delegation.
+- **Adapted**: Core session tracking (reads local SQLite databases via Obsidian's built-in `node:sqlite` with no separate `sqlite3` install needed on Windows or macOS, falling back to the `sqlite3` CLI only on older runtimes), Dashboard, auto-journaling, memory library, fractal boards, and background CLI/ACP delegation.
 - **macOS-only (degrades safely without errors on Windows)**: Opening/resuming sessions in a terminal, focusing desktop app windows, Claude Desktop session tracking, and the menu bar helper.
 
 Windows real-world feedback via [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) is very welcome.

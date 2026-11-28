@@ -15,6 +15,7 @@ import path from "node:path";
 import { t } from "./i18n.js";
 import { teleAgentDatabases } from "./teleagent.js";
 import { querySqliteRowsSync } from "./sqlite.js";
+import { rmTempDirSync } from "./platform.js";
 
 // 失败时回报的阶段名，前端/日志按它定位卡点，不要只说“失败了”。
 export const DISPATCH_STAGES = [
@@ -512,7 +513,7 @@ export async function dispatchTeleagentTask(payload, deps = {}) {
     return { ok: false, stage: "spawn", error: String(error && error.message || error) };
   } finally {
     if (dir) {
-      try { fsMod.rmSync(dir, { recursive: true, force: true }); } catch { /* 清理失败不影响结果 */ }
+      rmTempDirSync(dir, { fsMod });
     }
   }
 }

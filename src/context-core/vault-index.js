@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { agentDeckHomeDir, isTestRuntime, writeAtomicSync } from "../platform.js";
 import { fencedLines, LIST_RE, subtreeEnd } from "../outline.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../memory-query-core.js";
 import { normalizeLinkName } from "../memory-graph.js";
@@ -34,16 +35,12 @@ import { ftsFilePath, ftsNeedsSync, loadNodeSqlite, syncFtsIndex } from "./fts-i
 
 export { isInternalTaskBlockId };
 export const INDEX_VERSION = 2;
-export const DEFAULT_INDEX_DIR = () => path.join(os.homedir(), ".agent-deck", "index");
+export const DEFAULT_INDEX_DIR = () => path.join(agentDeckHomeDir(), "index");
 
 const INLINE_TAG_RE = /(?:^|[\s(（\[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 const WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 
 const MEM_CACHE = new Map();
-
-function isTestRuntime() {
-  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
-}
 
 export function computeAnchorHash(text) {
   const norm = String(text || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
@@ -331,14 +328,14 @@ export function loadVaultIndex(vault, {
   if (shouldPersist && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs.existsSync(cacheFile))) {
     try {
       fs.mkdirSync(cacheDir, { recursive: true });
-      fs.writeFileSync(cacheFile, JSON.stringify({
+      writeAtomicSync(cacheFile, JSON.stringify({
         version: INDEX_VERSION,
         vault: realVault,
         excludedKey: exclKey,
         excludeAiLogs: effectiveExcludeAiLogs,
         updatedAt: Date.now(),
         entries: nextEntries,
-      }), "utf8");
+      }));
     } catch { /* cache write is best-effort */ }
   }
 
@@ -566,7 +563,7 @@ export function peekVaultIndexStatus(vault, { indexDir = "", configDir = "" } = 
   if (!cleanVault || !fs.existsSync(cleanVault)) {
     return {
       exists: false,
-      ftsEngine: hasSqlite ? "sqlite-fts5" : "json-fallback",
+      ftsEngine: hasSqlite ? "sqlite-fts5-pending" : "json-fallback",
       indexedFiles: 0,
       generatedCount: 0,
       privateCount: 0,
@@ -585,7 +582,7 @@ export function peekVaultIndexStatus(vault, { indexDir = "", configDir = "" } = 
     const st = inMem.builtIndex.stats;
     return {
       exists: true,
-      ftsEngine: st.ftsEngine || (hasSqlite && fs.existsSync(candidateFts) ? "sqlite-fts5" : "json-fallback"),
+      ftsEngine: st.ftsEngine || (hasSqlite && fs.existsSync(candidateFts) ? "sqlite-fts5" : (hasSqlite ? "sqlite-fts5-pending" : "json-fallback")),
       indexedFiles: st.indexedFiles || 0,
       generatedCount: st.generatedCount || 0,
       privateCount: st.privateCount || 0,
@@ -610,7 +607,7 @@ export function peekVaultIndexStatus(vault, { indexDir = "", configDir = "" } = 
       const stat = fs.statSync(cacheFile);
       return {
         exists: true,
-        ftsEngine: hasSqlite && fs.existsSync(candidateFts) ? "sqlite-fts5" : (hasSqlite ? "sqlite-fts5" : "json-fallback"),
+        ftsEngine: hasSqlite && fs.existsSync(candidateFts) ? "sqlite-fts5" : (hasSqlite ? "sqlite-fts5-pending" : "json-fallback"),
         indexedFiles,
         generatedCount,
         privateCount,
@@ -622,7 +619,7 @@ export function peekVaultIndexStatus(vault, { indexDir = "", configDir = "" } = 
   }
   return {
     exists: false,
-    ftsEngine: hasSqlite ? "sqlite-fts5" : "json-fallback",
+    ftsEngine: hasSqlite ? "sqlite-fts5-pending" : "json-fallback",
     indexedFiles: 0,
     generatedCount: 0,
     privateCount: 0,

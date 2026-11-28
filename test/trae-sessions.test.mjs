@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import vm from "node:vm";
 import { test } from "node:test";
 import { register } from "node:module";
 import { writeMockNodeBin } from "./helpers/mock-cli.mjs";
@@ -407,12 +406,9 @@ test("Trae delegation supports `traecli acp serve` when CLI exists and desktop h
   }
 });
 
-test("maybePromptTraeHooks prompts once when Trae is running and installs hooks on click", async () => {
-  const mainSrc = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  const start = mainSrc.indexOf("  async maybePromptTraeHooks()");
-  const end = mainSrc.indexOf("  cursorHooksStatus()", start);
-  const methodSrc = mainSrc.slice(start, end).trim();
+const { maybePromptTraeHooks } = await import("../src/agent-watchers.js");
 
+test("maybePromptTraeHooks prompts once when Trae is running and installs hooks on click", async () => {
   function makeEl(tag, opts = {}) {
     const el = {
       tagName: tag.toUpperCase(),
@@ -433,12 +429,8 @@ test("maybePromptTraeHooks prompts once when Trae is running and installs hooks 
 
   let running = true;
   let installedCalls = 0;
-  const plugin = vm.runInNewContext(`({ ${methodSrc} })`, {
-    Notice: FakeNotice,
-    t: (s) => s,
-    document: { createDocumentFragment: () => makeEl("fragment") },
-  });
-  Object.assign(plugin, {
+  const promptEnv = { NoticeClass: FakeNotice, doc: { createDocumentFragment: () => makeEl("fragment") } };
+  const plugin = {
     _unloaded: false,
     settings: { ...DEFAULTS, traeHooksPrompted: false },
     agentEnabled: (id) => id === "trae",
@@ -447,7 +439,8 @@ test("maybePromptTraeHooks prompts once when Trae is running and installs hooks 
     saveSettings: async () => {},
     installTraeHooks: () => { installedCalls++; },
     notice: () => {},
-  });
+    maybePromptTraeHooks() { return maybePromptTraeHooks(this, promptEnv); },
+  };
 
   assert.equal(await plugin.maybePromptTraeHooks(), true);
   assert.equal(notices.length, 1);

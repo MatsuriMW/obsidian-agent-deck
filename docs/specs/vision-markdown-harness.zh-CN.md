@@ -47,23 +47,24 @@ Agent Deck/工作台.md  → 唯一的入口索引                → 人看    
 - 词法/向量检索只在"我不知道它在哪"时兜底；
 - **不存关联分数**，只存信号（显式边 > 共同来源 > 共同邻居 > 使用次数），每条关联都要能解释"为什么带它进来"。
 
-## 5. 已落地（2026-11-18 批次，未发版）
+## 5. 已落地（对齐 `1.13.43`）
 
-- 记忆库一文一条 + Base/看板/逐条审阅三种读法 + 体检 + 来源块号与双向回链
-- 记忆注入（相关度、预算、去噪）与 `agentText` 注入降噪
-- 派发草稿（先看再发）+ 派发载荷（派发后快照）+ `anchor` 回指 + 归档
-- 规划（目标 → task.md，产出即看板）+ 文件级看板（无母项也能合成根）
-- 技能卡（134 个外部 Skill → 库内笔记，真实路径在 frontmatter）
-- 工作台总览；管家 Agent 可配置
-- 记忆索引（`记忆/索引.md`）
+- 记忆库一文一条 + OKF v0.2 / 图谱边元数据 + `status: proposed` 提案隔离（`AI提炼·未确认`）+ Base / 记忆看板 / 逐条审阅 + 独立 Canvas 2D **记忆图谱**（「编辑室 / 星图」双视觉风格）+ 体检 + 来源块号与双向回链 + `<dir>/log.md`
+- 记忆注入（相关度、任务域分流、预算、1–2 跳概念扩散、MMR-lite 去重）与 `agentText` 注入降噪
+- 纯 Node Context Core（`src/context-core/`）：零依赖 `scripts/memory-query.mjs`（`v10`）、stdio `scripts/memory-mcp.mjs`（`v9`）、内置 `node:sqlite` FTS5 `trigram` + `cjk_bigrams` 全文检索引擎（`FTS_SCHEMA_VERSION = 3`，`note-hygiene.js` 严格隔离 `private` 与 AI 自动日志）、9 家外部客户端一键 MCP 配置与握手检测
+- 模块化无环分层与跨宿主接口：三大超长文件拆分后全图 0 循环依赖，由 `platform.js` / `host-bridge.js` / `client-bridge.js` / `plugin.api`（`v1`）与 `localTracking` 统一承接 Obsidian 与 Outline Journal 跨端客户端
+- 能力分流 `entryMapMode`（可自主读文件的 CLI/ACP 自动采用低噪入口地图与章节目录，纯桌面交接保留摘要内联）与显式任务进度（`25%`/`1/3`）保留续做
+- 派发草稿（`先生成草稿 → 修改 → 点委派` 完整闭环）+ 派发载荷快照（`anchor` 回指、阻塞归档）
+- 规划（目标 → `task.md`，产出即看板）+ 原地分形看板 + 分批波次协同与管家看护（15 分钟无输出提醒 + 失败项换角重派）
+- 子代理树（`session-tree.js`）、聚合端统一去重（T3 Code / Cindy / Orca）与跨 Agent 原生会话标题统一层
+- 技能卡（外部 Skill → 库内只读侧影，真实路径在 frontmatter）与工作台总览
 
 ## 6. 还没做到
 
-1. **运行时记忆查询**：Agent 遇到语义不详不能主动查，只能吃自动注入（最关键的缺口）；
-2. **管家只做事后汇总**，不做中途干预；
-3. **子代理不可见**（`parentSid` 已有数据，UI 未展示）；
-4. **派发前草稿**已做，但**未在真实派发中跑通"改完草稿→点委派"**的完整闭环；
-5. 技能卡是只读侧影，改卡片不会回写 `SKILL.md`；短链只支持单技能。
+1. **完整 M2 证据链与四维正交生命周期收口**：正文断言级 `[^s1]` 与独立正交字段（`status` / `verified[]` / `verdict`）的完整自动化核验与老化队列仍在 M2 规划内；
+2. **M3 按条共享发布层与可重放审计**：私有记忆按条 `scope: private|shared` 发布撤回与历史派发 1 秒精确回放待落地（当前仅整份快照单向共享）；
+3. **技能卡双向写回**：`技能/*.md` 保持只读侧影，修改卡片正文不写回外部 `SKILL.md`；短链目前按单技能解析；
+4. **Windows 真机端到端 GUI 验证**：Windows 跨平台逻辑与 `node:sqlite` / `taskkill` / `agy stdin` 已合入并通过 `windows-latest` CI 单测，真机 Obsidian 界面与非 `wt.exe` 终端交互尚未实机验收。
 
 ## 7. 红线
 

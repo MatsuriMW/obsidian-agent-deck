@@ -7,10 +7,10 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { execFile } from "child_process";
-import { randomUUID } from "crypto";
 import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
 import { findNodeBinary } from "./cursor-sessions.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "./platform.js";
+import { checkProcessRunning } from "./security.js";
 
 export const TRAE_HOOK_MARKER = "agent-deck-trae-hook";
 export const TRAE_HOOK_VERSION = 2;
@@ -26,9 +26,9 @@ export const TRAE_HOOK_EVENTS = [
 ];
 const TOOL_MATCHER_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
 
-export const traeEventsDir = (homeDir = os.homedir()) => path.join(homeDir, ".agent-deck", "trae-events");
-export const traeHooksDir = (homeDir = os.homedir()) => path.join(homeDir, ".agent-deck", "hooks");
-export const traeHookScriptPath = (homeDir = os.homedir()) => path.join(traeHooksDir(homeDir), "trae-hook.mjs");
+export const traeEventsDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "trae-events");
+export const traeHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
+export const traeHookScriptPath = (homeDir = "") => path.join(traeHooksDir(homeDir), "trae-hook.mjs");
 
 export function traeConfigDirs(homeDir = os.homedir()) {
   const candidates = [path.join(homeDir, ".trae-cn"), path.join(homeDir, ".trae")];
@@ -43,35 +43,16 @@ export function traeHooksJsonPaths(homeDir = os.homedir()) {
 }
 
 export function traeDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
-  if (platform === "win32") {
-    const appData = env.APPDATA || path.join(homeDir, "AppData", "Roaming");
-    return [path.join(appData, "Trae CN"), path.join(appData, "Trae")];
-  }
-  if (platform === "darwin") {
-    const appSup = path.join(homeDir, "Library", "Application Support");
-    return [path.join(appSup, "Trae CN"), path.join(appSup, "Trae")];
-  }
-  const xdg = env.XDG_CONFIG_HOME || path.join(homeDir, ".config");
-  return [path.join(xdg, "Trae CN"), path.join(xdg, "Trae")];
+  const base = osUserDataDir({ homeDir, platform, env });
+  return [path.join(base, "Trae CN"), path.join(base, "Trae")];
 }
-
-function writeAtomicSync(file, data, mode) {
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, data, mode ? { encoding: "utf8", mode } : "utf8");
-    if (mode) try { fs.chmodSync(tmp, mode); } catch { /* ignore on win32 */ }
-    fs.renameSync(tmp, file);
-  } finally { try { fs.unlinkSync(tmp); } catch { /* committed or absent */ } }
-}
-
-const quoteShell = (s) => `"${String(s || "").replace(/(["\\$`])/g, "\\$1")}"`;
 
 export function traeHookScript() {
   return `// ${TRAE_HOOK_MARKER} v${TRAE_HOOK_VERSION}
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 
 const MAX_OUTPUT = 65536;
 const MAX_INPUT = 16384;
@@ -159,7 +140,13 @@ if (event && sid) {
   }
 
   try {
-    const dir = process.env.AGENT_DECK_TRAE_EVENTS_DIR || path.join(os.homedir(), ".agent-deck", "trae-events");
+    const adOverride = String(process.env.AGENT_DECK_HOME || "").trim();
+    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+    const siblingRoot = path.basename(scriptDir) === "hooks" ? path.resolve(scriptDir, "..") : "";
+    const adHome = adOverride
+      ? path.resolve(adOverride.replace(/^~(?=[\\\\/]|$)/, os.homedir()))
+      : (siblingRoot || path.join(os.homedir(), ".agent-deck"));
+    const dir = process.env.AGENT_DECK_TRAE_EVENTS_DIR || path.join(adHome, "trae-events");
     fs.mkdirSync(dir, { recursive: true });
     const safeSid = sid.replace(/[^a-zA-Z0-9._-]/g, "_");
     fs.appendFileSync(path.join(dir, safeSid + ".jsonl"), JSON.stringify(rec) + "\\n");
@@ -201,6 +188,12 @@ function groupHasInvalidMatcher(ev, entry) {
   return entry.matcher === "*";
 }
 
+function groupHasCorruptedWinPath(entry, platform) {
+  if (!entry || typeof entry !== "object") return false;
+  if (isDeckCommand(entry.command) && hasCorruptedWinHookPath(entry.command, platform)) return true;
+  return Array.isArray(entry.hooks) && entry.hooks.some((h) => isDeckCommand(h?.command) && hasCorruptedWinHookPath(h?.command, platform));
+}
+
 function readHooksJson(file) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -208,9 +201,10 @@ function readHooksJson(file) {
   } catch { return { version: 1, hooks: {} }; }
 }
 
-export function traeHooksStatus({ homeDir = os.homedir() } = {}) {
+export function traeHooksStatus({ homeDir = "", platform = process.platform } = {}) {
+  const osHome = homeDir || os.homedir();
   const scriptPath = traeHookScriptPath(homeDir);
-  const hooksPaths = traeHooksJsonPaths(homeDir);
+  const hooksPaths = traeHooksJsonPaths(osHome);
   const scriptExists = fs.existsSync(scriptPath);
   let scriptUpToDate = false;
   if (scriptExists) {
@@ -222,12 +216,14 @@ export function traeHooksStatus({ homeDir = os.homedir() } = {}) {
   const existingJsonPaths = hooksPaths.filter((p) => fs.existsSync(p));
   let matchedEvents = 0;
   let hasInvalidMatcher = false;
+  let hasCorruptedWinPath = false;
   if (existingJsonPaths.length === hooksPaths.length) {
     const configs = existingJsonPaths.map((p) => readHooksJson(p));
     for (const ev of TRAE_HOOK_EVENTS) {
       const allHave = configs.every((cfg) => {
         const list = Array.isArray(cfg.hooks?.[ev]) ? cfg.hooks[ev] : [];
         if (list.some((entry) => groupHasInvalidMatcher(ev, entry))) hasInvalidMatcher = true;
+        if (list.some((entry) => groupHasCorruptedWinPath(entry, platform))) hasCorruptedWinPath = true;
         return list.some(groupHasDeckHook);
       });
       if (allHave) matchedEvents++;
@@ -238,6 +234,7 @@ export function traeHooksStatus({ homeDir = os.homedir() } = {}) {
       if (configs.some((cfg) => {
         const list = Array.isArray(cfg.hooks?.[ev]) ? cfg.hooks[ev] : [];
         if (list.some((entry) => groupHasInvalidMatcher(ev, entry))) hasInvalidMatcher = true;
+        if (list.some((entry) => groupHasCorruptedWinPath(entry, platform))) hasCorruptedWinPath = true;
         return list.some(groupHasDeckHook);
       })) matchedEvents++;
     }
@@ -245,18 +242,26 @@ export function traeHooksStatus({ homeDir = os.homedir() } = {}) {
   const installed = scriptExists && existingJsonPaths.length === hooksPaths.length && matchedEvents === TRAE_HOOK_EVENTS.length;
   const outdated = (scriptExists && !scriptUpToDate)
     || hasInvalidMatcher
+    || hasCorruptedWinPath
     || (matchedEvents > 0 && (matchedEvents < TRAE_HOOK_EVENTS.length || existingJsonPaths.length < hooksPaths.length));
   return { installed, outdated, matchedEvents, totalEvents: TRAE_HOOK_EVENTS.length, scriptExists, scriptPath, hooksPath: hooksPaths[0], hooksPaths };
 }
 
-export function installTraeHooks({ homeDir = os.homedir(), nodePath = "" } = {}) {
+export function installTraeHooks({
+  homeDir = "",
+  nodePath = "",
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath,
+} = {}) {
+  const osHome = homeDir || os.homedir();
   const scriptPath = traeHookScriptPath(homeDir);
-  const hooksPaths = traeHooksJsonPaths(homeDir);
+  const hooksPaths = traeHooksJsonPaths(osHome);
   const eventsDir = traeEventsDir(homeDir);
   fs.mkdirSync(eventsDir, { recursive: true });
   writeAtomicSync(scriptPath, traeHookScript(), 0o755);
 
-  const node = nodePath || findNodeBinary(homeDir);
+  const node = nodePath || findNodeBinary(osHome, { platform, env, execPath });
   for (const hooksPath of hooksPaths) {
     const cfg = readHooksJson(hooksPath);
     if (!Number.isFinite(cfg.version) || cfg.version < 1) cfg.version = 1;
@@ -266,7 +271,7 @@ export function installTraeHooks({ homeDir = os.homedir(), nodePath = "" } = {})
       const cleaned = stripDeckHooksFromEvent(hooks[ev]);
       const group = {
         ...(TOOL_MATCHER_EVENTS.has(ev) ? { matcher: ".*" } : {}),
-        hooks: [{ type: "command", command: `${quoteShell(node)} ${quoteShell(scriptPath)} ${ev}` }],
+        hooks: [{ type: "command", command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` }],
       };
       cleaned.push(group);
       hooks[ev] = cleaned;
@@ -277,12 +282,13 @@ export function installTraeHooks({ homeDir = os.homedir(), nodePath = "" } = {})
   return { scriptPath, hooksPath: hooksPaths[0], hooksPaths, eventsDir };
 }
 
-export function uninstallTraeHooks({ homeDir = os.homedir() } = {}) {
+export function uninstallTraeHooks({ homeDir = "" } = {}) {
+  const osHome = homeDir || os.homedir();
   const scriptPath = traeHookScriptPath(homeDir);
   const allTargets = [...new Set([
-    ...traeHooksJsonPaths(homeDir),
-    path.join(homeDir, ".trae-cn", "hooks.json"),
-    path.join(homeDir, ".trae", "hooks.json"),
+    ...traeHooksJsonPaths(osHome),
+    path.join(osHome, ".trae-cn", "hooks.json"),
+    path.join(osHome, ".trae", "hooks.json"),
   ])];
   const hooksPaths = [];
   for (const hooksPath of allTargets) {
@@ -303,17 +309,14 @@ export function uninstallTraeHooks({ homeDir = os.homedir() } = {}) {
   return { scriptPath, hooksPath: hooksPaths[0] || allTargets[0], hooksPaths };
 }
 
-export function isTraeRunning({ platform = process.platform, exec = execFile } = {}) {
-  const cmd = platform === "win32" ? "tasklist" : platform === "darwin" ? "/bin/ps" : "ps";
-  const args = platform === "win32" ? ["/FI", "IMAGENAME eq Trae*", "/FO", "CSV", "/NH"] : ["-eo", "comm="];
-  return new Promise((resolve) => {
-    exec(cmd, args, { timeout: 2000, maxBuffer: 1 << 20 }, (err, out) => {
-      if (err) return resolve(false);
-      const text = String(out || "");
-      if (platform === "win32") return resolve(/"trae(?: cn)?\.exe"/i.test(text));
-      if (platform === "darwin") return resolve(text.split("\n").some((line) => /(?:^|\/)Trae(?: CN)?\.app\/Contents\/MacOS\/(?:Electron|Trae(?: CN)?)$/i.test(line.trim())));
-      return resolve(text.split("\n").some((line) => /(?:^|\/)trae(?:-cn)?(?:\.appimage)?$/i.test(line.trim())));
-    });
+export function isTraeRunning({ platform = process.platform, exec } = {}) {
+  return checkProcessRunning({
+    platform,
+    ...(exec ? { exec } : {}),
+    winFilter: "IMAGENAME eq Trae*",
+    matchWin: (text) => /"trae(?: cn)?\.exe"/i.test(text),
+    matchDarwin: (line) => /(?:^|\/)Trae(?: CN)?\.app\/Contents\/MacOS\/(?:Electron|Trae(?: CN)?)$/i.test(line),
+    matchLinux: (line) => /(?:^|\/)trae(?:-cn)?(?:\.appimage)?$/i.test(line),
   });
 }
 

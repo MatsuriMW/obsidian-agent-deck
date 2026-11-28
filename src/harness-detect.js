@@ -17,19 +17,20 @@ import { geminiCliHome } from "./gemini-cli-sessions.js";
 import { cindyDataDirs, cindyDatabases } from "./cindy-sessions.js";
 import { orcaDataDirs, orcaDatabases } from "./orca-sessions.js";
 import { traeDataDirs } from "./trae-sessions.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 
 // 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae。
 // 启动时只要 data.harnessesDetected.version 落后，就自动按新规则重跑一次，
 // 否则老用户会一直停在旧判定上（1.13.4 合并后 TeleAgent 被误关就是这么来的）。
 export const HARNESS_DETECTION_VERSION = 5;
 
-const norm = (p, homeDir) => String(p || "").replace(/^~(?=\/)/, homeDir);
+const norm = (p, homeDir) => expandHome(p, homeDir);
 
 function defaultAppDirs(homeDir, platform, env) {
   if (platform === "darwin") return ["/Applications", path.join(homeDir, "Applications")];
   if (platform === "win32") {
-    const localAppData = env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
-    const appData = env.APPDATA || path.join(homeDir, "AppData", "Roaming");
+    const localAppData = osLocalAppDataDir({ homeDir, platform, env });
+    const appData = osUserDataDir({ homeDir, platform, env });
     return [
       path.join(localAppData, "Programs"),
       localAppData,
@@ -44,8 +45,8 @@ function defaultAppDirs(homeDir, platform, env) {
 function defaultPathEntries(homeDir, platform, env) {
   if (homeDir !== os.homedir() || env !== process.env || platform !== process.platform) {
     const sep = platform === "win32" ? ";" : ":";
-    const localAppData = env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
-    const appData = env.APPDATA || path.join(homeDir, "AppData", "Roaming");
+    const localAppData = osLocalAppDataDir({ homeDir, platform, env });
+    const appData = osUserDataDir({ homeDir, platform, env });
     const extra = platform === "win32"
       ? [
           path.join(appData, "npm"),
@@ -76,9 +77,7 @@ function pathExists(p) {
 }
 
 function claudeDesktopSessionsDir(homeDir, platform, env) {
-  if (platform === "win32") return path.join(env.APPDATA || path.join(homeDir, "AppData", "Roaming"), "Claude", "claude-code-sessions");
-  if (platform === "darwin") return path.join(homeDir, "Library", "Application Support", "Claude", "claude-code-sessions");
-  return path.join(env.XDG_CONFIG_HOME || path.join(homeDir, ".config"), "Claude", "claude-code-sessions");
+  return path.join(osUserDataDir({ homeDir, platform, env }), "Claude", "claude-code-sessions");
 }
 
 function buildSpecs({ homeDir, platform, env, appDirs }) {
@@ -190,8 +189,8 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
       apps: win ? ["Qoder/Qoder.exe"] : ["Qoder.app"],
       dataPaths: [
         path.join(homeDir, ".qoder"),
-        ...(platform === "darwin" ? [path.join(homeDir, "Library", "Application Support", "com.qoder.app.stable")] : []),
-        ...(win ? [path.join(env.APPDATA || path.join(homeDir, "AppData", "Roaming"), "Qoder")] : []),
+        ...(platform === "darwin" ? [path.join(osUserDataDir({ homeDir, platform, env }), "com.qoder.app.stable")] : []),
+        ...(win ? [path.join(osUserDataDir({ homeDir, platform, env }), "Qoder")] : []),
       ],
     },
     hermes: {
@@ -342,7 +341,7 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
       apps: win ? ["TeleClaw/TeleAgent/TeleAgent.exe", "TeleAgent/TeleAgent.exe"] : [],
       dataPaths: [
         path.join(homeDir, ".local", "share", "TeleAgent"),
-        ...(win ? [path.join(env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local"), "TeleAgent")] : []),
+        ...(win ? [path.join(osLocalAppDataDir({ homeDir, platform, env }), "TeleAgent")] : []),
       ],
     },
   };

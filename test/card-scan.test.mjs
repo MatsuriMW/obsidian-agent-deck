@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { register } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
-import {AgentUsage} from '../src/readers.js';
-import {AGENTS, DEFAULTS, deepMerge} from '../src/constants.js';
 
-const source=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-const start=source.indexOf('  async scanNow('),end=source.indexOf('  async rebuildUsage()',start);
+register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class App{};export class PluginSettingTab{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c);}`));
+
+const {AgentUsage} = await import('../src/readers.js');
+const {DEFAULTS, deepMerge} = await import('../src/constants.js');
+const {scanNow} = await import('../src/scan-coordinator.js');
+
 const notices=[];
-const scanNow=vm.runInNewContext('('+source.slice(start,end).trim().replace('async scanNow','async function scanNow')+')',{
-  AgentUsage,AGENTS,Date,console,Notice:class{constructor(text){notices.push(text)}},t:(text,vars={})=>text.replace(/\{(\w+)\}/g,(_,key)=>vars[key])
-});
+class FakeNotice { constructor(text){ notices.push(text); } }
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-card-scan-'));
 const original={};
 try {
@@ -42,14 +42,14 @@ try {
   usage.maybeSaveCache=()=>cacheWrites++;
   const p={settings,usage,refreshUI(){},store:{merge(touched,u){merges++;assert.ok(touched.size>0);assert.equal(u,usage)},prune(){}},
     delegator:{resolveHandoffs(){}},journalSync:{run:async()=>{}},notice(message){throw new Error(message)}};
-  await scanNow.call(p,false,{agent:'workbuddy',days:7});
+  await scanNow(p,false,{agent:'workbuddy',days:7,NoticeClass:FakeNotice});
   assert.ok(usage.meta.has('recent'),'manual seven-day scan recovers non-primary history even with a complete parse offset');
   assert.equal(usage.meta.get('recent').out,20);
   assert.equal(usage.meta.get('old').out,99,'old session metadata is preserved');
   assert.deepEqual(usage.files.get(old),{sentinel:true},'logs outside seven days remain untouched');
   assert.ok(usage.meta.has('unrelated'),'other Agents remain intact');assert.ok(!usage.files.has(other),'other Agents are not scanned');
   assert.equal(usage.lastScan,now-60000,'scoped scan does not move the global incremental cursor');
-  await scanNow.call(p,false,{agent:'workbuddy',days:7});
+  await scanNow(p,false,{agent:'workbuddy',days:7,NoticeClass:FakeNotice});
   assert.equal(usage.meta.get('recent').out,20,'repeated manual scans do not double token totals');
   assert.equal(merges,2);assert.equal(cacheWrites,2);assert.ok(notices.some(text=>text.includes('7')));
   const primaryOld=path.join(roots[1][0],'primary-old.jsonl');fs.writeFileSync(primaryOld,'{}\n');fs.utimesSync(primaryOld,new Date(now-10*day),new Date(now-10*day));

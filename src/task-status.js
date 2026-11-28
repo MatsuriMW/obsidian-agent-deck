@@ -325,7 +325,7 @@ export function registerTaskStatusMenu(plugin) {
     const matched = target && STATUS_TOKEN.exec(target.raw)?.[2];
     return matched && matched.toUpperCase() === String(target.keyword || "").toUpperCase() ? target : null;
   };
-  for(const type of ['mousedown','click','keydown'])plugin.registerDomEvent(document,type,event=>{
+  if (typeof document !== "undefined") for(const type of ['mousedown','click','keydown'])plugin.registerDomEvent(document,type,event=>{
     if(type==='keydown'&&!['Enter',' '].includes(event.key))return;
     if(type!=='keydown'&&event.button!==0)return;
     const target=locate(event.target);if(!target)return;

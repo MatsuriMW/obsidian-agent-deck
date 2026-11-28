@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.42 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.43 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -4972,7 +4972,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   margin-top: 6px;
 }
 .ad-settings .ad-proj-chip {
-  max-width: 280px;
+  display: inline-block;
+  max-width: min(360px, 100%);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7739,6 +7740,13 @@ body:not(.is-focused) .ad-prog[data-mode=run] .ad-prog-tail {
   border-radius: 999px;
   background: rgba(46, 160, 67, 0.14);
   color: var(--color-green, #2ea043);
+}
+.ad-memory-board__proposed {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ad-warn) 16%, transparent);
+  color: var(--ad-warn);
 }
 .ad-memory-board__conflict {
   font-size: 10.5px;

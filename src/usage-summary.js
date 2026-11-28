@@ -1,0 +1,206 @@
+// Agent Deck — per-day summary aggregation and live/recent session views.
+
+import { unionSegs } from "./constants.js";
+import {
+  disambiguateProjectLabels,
+  isPlaceholderClientTitle,
+  isScratchCwd,
+  normalizeProjectRoot,
+  projectName,
+} from "./session-paths.js";
+
+export const AI_IDLE = 5;            // minutes between two events still counted as one working span
+export const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet
+
+export function cleanLive(v, now = Date.now()) {
+  if (!v) return v;
+  if (v.state === "run" && now - (v.at || 0) > LIVE_STALE) v.quiet = true;
+  else v.quiet = false;
+  return v;
+}
+
+export function resolveParentInfo(usage, meta) {
+  let parentTitle = meta?.parentTitle || "";
+  let parentCwd = "";
+  let curSid = meta?.parentSid || "";
+  const seen = new Set(meta?.sid ? [meta.sid] : []);
+  for (let depth = 0; depth < 4 && curSid && !seen.has(curSid); depth++) {
+    seen.add(curSid);
+    const pm = usage.meta.get(curSid);
+    if (!pm) break;
+    if (!parentTitle) parentTitle = pm.title || usage.titles.get(pm.sid) || "";
+    if (!parentCwd && normalizeProjectRoot(pm.cwd)) parentCwd = pm.cwd;
+    if (parentTitle && parentCwd) break;
+    curSid = pm.parentSid || "";
+  }
+  return { parentTitle, parentCwd };
+}
+
+export function summarizeDay(usage, key) {
+  const sessions = new Map();
+  const asked = {};
+  let prompts = 0;
+  for (const fc of usage.files.values()) {
+    if (fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) continue;
+    for (const [sid, title] of fc.titles) {
+      if (usage.clientTitles.has(sid) && !usage.titles.has(sid) && !usage.customTitles.has(sid) && title && !isPlaceholderClientTitle(title)) {
+        usage.titles.set(sid, title);
+      }
+    }
+    const day = fc.days.get(key);
+    if (!day) continue;
+    let fileHasVisible = false;
+    for (const [sid, s] of day.sess) {
+      if (usage.delegatedOwnerOf(sid, s.agent || fc.agent)) continue;
+      fileHasVisible = true;
+      const cur = sessions.get(sid);
+      if (cur) {
+        cur.ts.push(...s.ts);
+        if (cur.text.length < 300 && s.text) cur.text += (cur.text ? " / " : "") + s.text;
+      } else {
+        sessions.set(sid, { sid, proj: s.proj, cwd: s.cwd, app: s.app, agent: s.agent, ts: [...s.ts], text: s.text, min: 0, out: 0, fresh: 0, cached: 0, segs: [] });
+      }
+    }
+    if (fileHasVisible) {
+      prompts += day.prompts;
+      asked[fc.agent] = (asked[fc.agent] || 0) + day.prompts;
+    }
+  }
+  if (!sessions.size) return null;
+  const res = { wall: 0, agent: 0, sessions: sessions.size, prompts, calls: 0, out: 0, fresh: 0, cached: 0, segs: [], proj: {}, models: {}, list: [], by: {} };
+  const spans = [];
+  const projEntries = new Map();
+  for (const s of sessions.values()) {
+    const meta = usage.meta.get(s.sid);
+    const { parentCwd } = meta ? usage._resolveParentInfo(meta) : { parentCwd: "" };
+    const ownRoot = normalizeProjectRoot(s.cwd);
+    const effCwd = ownRoot ? s.cwd : (parentCwd || s.cwd);
+    const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
+    s._effCwd = effCwd;
+    s._effRoot = effRoot;
+    s.label = effRoot ? projectName(effRoot) : s.proj;
+    if (!effRoot && isScratchCwd(s.cwd)) {
+      const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
+      if (title) s.label = title.slice(0, 24);
+    }
+    if (effRoot && !projEntries.has(effRoot)) {
+      projEntries.set(effRoot, { key: effRoot, baseName: s.label, root: effRoot });
+    }
+  }
+  const disambiguated = disambiguateProjectLabels([...projEntries.values()]);
+  for (const s of sessions.values()) {
+    if (s._effRoot && disambiguated.has(s._effRoot)) s.label = disambiguated.get(s._effRoot);
+    s.ts.sort((a, b) => a - b);
+    let a = s.ts[0], b = a + 1;
+    const g = (res.by[s.agent] ||= { wall: 0, agent: 0, out: 0, fresh: 0, cached: 0, segs: [], calls: 0, prompts: asked[s.agent] || 0, models: {} });
+    const push = () => {
+      spans.push([a, b]); s.segs.push([a, b]); s.min += b - a; res.agent += b - a; g.agent += b - a; g.segs.push([a, b]);
+      const pj = (res.proj[s.label] ||= { min: 0, out: 0, cwd: s._effCwd || s.cwd, agents: {} });
+      pj.min += b - a; pj.agents[s.agent] = (pj.agents[s.agent] || 0) + b - a;
+    };
+    for (const tm of s.ts.slice(1)) {
+      if (tm - b <= AI_IDLE) b = Math.max(b, tm);
+      else { push(); a = tm; b = tm + 1; }
+    }
+    push();
+  }
+  res.segs = unionSegs(spans);
+  res.wall = Math.round(res.segs.reduce((n, [a, b]) => n + b - a, 0));
+  const seen = new Set();
+  for (const fc of usage.files.values()) {
+    if ((fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) || !fc.days.has(key)) continue;
+    for (const [id, m] of fc.msgs) {
+      if (m.key !== key || seen.has(id) || usage.delegatedOwnerOf(m.sid, fc.agent)) continue;
+      seen.add(id);
+      res.calls++; res.out += m.out; res.fresh += m.fresh; res.cached += m.cached;
+      (res.proj[sessions.get(m.sid)?.label || m.proj] ||= { min: 0, out: 0, agents: {} }).out += m.out;
+      const liveModel = m.model && m.model !== "<synthetic>";
+      if (sessions.has(m.sid)) {
+        const ss = sessions.get(m.sid);
+        const g = res.by[ss.agent];
+        ss.out += m.out; ss.fresh += m.fresh; ss.cached += m.cached;
+        g.out += m.out; g.calls++; g.fresh += m.fresh; g.cached += m.cached;
+        if (liveModel) g.models[m.model] = (g.models[m.model] || 0) + m.out;
+      }
+      if (liveModel) res.models[m.model] = (res.models[m.model] || 0) + m.out;
+    }
+  }
+  for (const g of Object.values(res.by)) {
+    g.segs = unionSegs(g.segs);
+    g.wall = Math.round(g.segs.reduce((n, [a, b]) => n + b - a, 0));
+    g.agent = Math.round(g.agent);
+  }
+  for (const s of sessions.values()) {
+    const m = usage.meta.get(s.sid) || {};
+    res.list.push({
+      sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
+      title: usage.titles.get(s.sid) || m.title || "", text: s.text.slice(0, 300),
+      min: Math.round(s.min), out: s.out, fresh: s.fresh, cached: s.cached,
+      turns: m.turns || 0, todo: m.todo || null,
+      segs: s.segs.map(([a, b]) => [Math.round(a), Math.round(b)]),
+    });
+  }
+  for (const x of res.list) if (res.by[x.agent]) res.by[x.agent].sessions = (res.by[x.agent].sessions || 0) + 1;
+  res.wall = Math.round(res.wall); res.agent = Math.round(res.agent);
+  res.segs = res.segs.map(([a, b]) => [Math.round(a), Math.round(b)]);
+  for (const p of Object.values(res.proj)) { p.min = Math.round(p.min); p.out = Math.round(p.out); for (const k in p.agents || {}) p.agents[k] = Math.round(p.agents[k]); }
+  res.list.sort((a, b) => (b.segs[b.segs.length - 1]?.[1] || 0) - (a.segs[a.segs.length - 1]?.[1] || 0));
+  return res;
+}
+
+export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
+  const out = [];
+  const seen = new Set();
+  for (const fc of usage.files.values()) {
+    const v = fc.live;
+    if (!v || !v.at || v.at < since) continue;
+    const sid = fc.sid;
+    if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
+    const meta = usage.meta.get(sid) || {};
+    const live = cleanLive({ ...v }, Date.now());
+    if (live.quiet && live.state === "run") live.state = "quiet";
+    if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
+    seen.add(sid);
+    if (meta.parentSid) {
+      const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
+      if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
+      if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
+    }
+    out.push({
+      ...meta,
+      ...live,
+      sid,
+      agent: fc.agent,
+      cwd: v.cwd || fc.cwd,
+      app: v.app || fc.app,
+      title: usage.titles.get(sid) || v.title || meta.title || "",
+      clientTitle: usage.hasClientTitle(sid),
+      model: v.model || meta.model || "",
+      tokens: (meta.out || 0) + (meta.fresh || 0),
+      lastAt: v.at,
+    });
+  }
+  return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
+}
+
+export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "" } = {}) {
+  const out = [];
+  for (const m of usage.meta.values()) {
+    if (!m.lastAt || m.lastAt < since) continue;
+    if (agent && m.agent !== agent) continue;
+    if (usage.delegatedOwnerOf(m.sid, m.agent)) continue;
+    if (usage.hidden(m.sid) && !["run", "running", "starting"].includes(m.state)) continue;
+    if (m.parentSid) {
+      const { parentTitle, parentCwd } = usage._resolveParentInfo(m);
+      if (parentTitle && !m.parentTitle) m.parentTitle = parentTitle;
+      if (parentCwd && !m.parentCwd) m.parentCwd = parentCwd;
+    }
+    out.push({
+      ...m,
+      title: usage.titles.get(m.sid) || m.title || "",
+      clientTitle: usage.hasClientTitle(m.sid),
+      tokens: (m.out || 0) + (m.fresh || 0),
+    });
+  }
+  return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
+}

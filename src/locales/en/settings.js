@@ -887,6 +887,7 @@ export default {
   "前往设置": "Configure",
   "本地全文索引": "Local full-text index",
   "当前环境不支持离线状态检测": "Offline index status is unavailable in this environment",
+  "SQLite FTS5（待建库）": "SQLite FTS5 (pending)",
   "JSON 回退": "JSON fallback",
   "{engine} · 尚未建立（首次查询自动生成或点右侧重建）": "{engine} · Not built yet (created on first query or click Rebuild)",
   "{engine} · {indexed} 篇用户笔记 · 跳过 {gen} 个生成文件 · {priv} 篇私密": "{engine} · {indexed} user notes · skipped {gen} generated · {priv} private",

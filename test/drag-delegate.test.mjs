@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import vm from "node:vm";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { register, createRequire } from "node:module";
 
 globalThis.require = createRequire(import.meta.url);
@@ -570,9 +570,9 @@ test("installListDragBridge handles Bullet plugin and vanilla Obsidian unordered
 });
 
 test("explicitAgent card drop overrides conflicting @other_agent while keeping matching @agent/model", async () => {
-  const mainSource = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  const start = mainSource.indexOf("  async delegateDrop(");
-  const end = mainSource.indexOf("\n  async gripSend(", start);
+  const { delegateDrop, delegationText } = await loadPluginBundle(
+    "export { delegateDrop } from './src/note-delegation.js'; export { delegationText } from './src/delegation.js';",
+  );
   const sent = [];
   const fakePlugin = {
     settings: deepMerge(DEFAULTS, {}),
@@ -593,39 +593,33 @@ test("explicitAgent card drop overrides conflicting @other_agent while keeping m
       delegate: async (opts) => sent.push(opts),
     },
   };
-  const ctx = {
-    canDelegateDrop,
-    delegationText: () => "",
-    taskMention,
-    mentionTrigger: () => "@",
-    mentionOptions,
-    hasAgentCapability: () => false,
-    defaultDestination: () => "desktop",
-    t: (s) => s,
-  };
-  const fn = vm.runInNewContext(`({${mainSource.slice(start, end)}})`, ctx).delegateDrop.bind(fakePlugin);
+  const fn = (agent, item, fromEl, opts) => delegateDrop(fakePlugin, agent, item, fromEl, opts);
+  const expectFor = (lineText) => delegationText([lineText], { start: 0, end: 0, indent: 0, text: lineText });
 
   // Conflicting @codex on a line dragged onto Claude card -> routes to Claude.
-  await fn("claude", { path: "note.md", line: 0, lineText: "- TODO 检查日志 @codex" }, null, {
+  const line1 = "- TODO 检查日志 @codex";
+  await fn("claude", { path: "note.md", line: 0, lineText: line1 }, null, {
     confirmed: true,
-    expectedText: "",
+    expectedText: expectFor(line1),
     explicitAgent: true,
   });
   assert.equal(sent[0].agent, "claude");
 
   // Matching @claude/claude-sonnet-5 on a line dragged onto Claude card -> preserves model!
-  await fn("claude", { path: "note.md", line: 0, lineText: "- TODO 检查日志 @claude/claude-sonnet-5" }, null, {
+  const line2 = "- TODO 检查日志 @claude/claude-sonnet-5";
+  await fn("claude", { path: "note.md", line: 0, lineText: line2 }, null, {
     confirmed: true,
-    expectedText: "",
+    expectedText: expectFor(line2),
     explicitAgent: true,
   });
   assert.equal(sent[1].agent, "claude");
   assert.equal(sent[1].model, "claude-sonnet-5");
 
   // Multi-mention line dropped with explicitAgent: true onto dsh -> does not throw!
-  await fn("dsh", { path: "note.md", line: 0, lineText: "- TODO 对比 @claude 和 @codex" }, null, {
+  const line3 = "- TODO 对比 @claude 和 @codex";
+  await fn("dsh", { path: "note.md", line: 0, lineText: line3 }, null, {
     confirmed: true,
-    expectedText: "",
+    expectedText: expectFor(line3),
     explicitAgent: true,
   });
   assert.equal(sent[2].agent, "dsh");
@@ -820,9 +814,7 @@ test("installListDragBridge guards bullet fast-flick, trusted buttons:0, dragsta
 });
 
 test("noteDragItem clears _dragItem on non-card drop, restores data-drop-hint, and flushes deferred renders", async () => {
-  const mainSource = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  const start = mainSource.indexOf("  noteDragItem(");
-  const end = mainSource.indexOf("\n  acceptsItemDrag(", start);
+  const { noteDragItem } = await loadPluginBundle("export { noteDragItem } from './src/note-delegation.js';");
 
   const root = makeDomElement("div");
   const body = root.createDiv({ cls: "" });
@@ -842,9 +834,8 @@ test("noteDragItem clears _dragItem on non-card drop, restores data-drop-hint, a
     _dragItem: null,
     _dragCleanup: null,
   };
-  const fn = vm.runInNewContext(`({${mainSource.slice(start, end)}})`, { document: fakeDoc, setTimeout }).noteDragItem.bind(fakePlugin);
 
-  fn({ path: "note.md", line: 0, lineText: "- TODO task" });
+  noteDragItem(fakePlugin, { path: "note.md", line: 0, lineText: "- TODO task" }, { doc: fakeDoc, timerSetTimeout: setTimeout });
   assert.equal(body.classList.contains("ad-dragging-item"), true);
   assert.ok(fakePlugin._dragItem);
 

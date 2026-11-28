@@ -1,10 +1,17 @@
-# Spec 变更核对清单
+# Spec 与模块架构变更核对清单
 
-> 仅在改动数据/笔记契约、Agent 能力边界或 UI 布局结构时核对：
+> 在改动模块边界、数据/笔记契约、Agent 能力或 UI 布局结构时核对：
 
-- **范围**：对应 `MAT-xxx` / 涉及 Spec / 明确边界外不做的事项
-- **红线**：
+- **范围与路由**：对应 Linear `MAT-xxx` / 涉及 Spec / 明确边界外不做的事项（路由表见 [`../../AGENTS.md`](../../AGENTS.md)）
+- **架构与模块边界**：
+  - [ ] 增删或重命名 `src/` 模块已同步 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)（通过 `test/architecture-refactor.test.mjs` 100% 校验）
+  - [ ] `src/` 全图保持 **0 循环依赖**；`src/context-core/` 保持零 Obsidian / Electron / `@codemirror/*` / `i18n.js` 边界
+  - [ ] 跨平台路径/原子写走 [`src/platform.js`](../../src/platform.js)，剪贴板/外链/配置目录走 [`src/host-bridge.js`](../../src/host-bridge.js)，子进程走 [`src/security.js`](../../src/security.js)
+- **数据、契约与版本门禁**：
   - [ ] 保护手写内容、已改 AI 标题、代码块与已有链接；模型等待在按文件写入锁外执行
-  - [ ] 公共层无按 Agent/模型特判；改解析/清洗规则时递增 `USAGE_CACHE_VERSION`；缺失用量不估算
-  - [ ] 隔离 `darwin` 能力，分别标注 macOS / Windows 实测与未测空白
-  - [ ] 符合 `--ad-*`、默认左对齐、中英/深浅色/360px+ 无溢出
+  - [ ] 公共层无按 Agent/模型特判；缺失用量与活跃耗时绝不估算
+  - [ ] 改动持久化/解析/索引/外围脚本协议已递增对应版本（`STORE_VERSION` / `USAGE_CACHE_VERSION` / `SUMMARY_VERSION` / `HARNESS_DETECTION_VERSION` / `INDEX_VERSION` / `FTS_SCHEMA_VERSION` / `MEMORY_QUERY_ASSET_VERSION` / `MEMORY_MCP_ASSET_VERSION`）
+- **UI、部署与验证**：
+  - [ ] 符合 `--ad-*`、默认左对齐、5 页设置唯一入口、三语 `t()` / 菜单栏 `labels`、中英/深浅色/360px+ 无溢出
+  - [ ] `main.js <= 3.8 MB`、`styles.css <= 512 KB`（`npm run check:deploy`）且新增测试不引入 `node:vm` 或源码切片
+  - [ ] 隔离 `darwin` 能力，分别标注 macOS / Windows 实测与未测空白，并同步 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)

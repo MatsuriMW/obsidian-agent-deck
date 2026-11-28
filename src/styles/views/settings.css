@@ -1078,7 +1078,8 @@
   }
 
   & .ad-proj-chip {
-    max-width: 280px;
+    display: inline-block;
+    max-width: min(360px, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

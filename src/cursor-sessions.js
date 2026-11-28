@@ -6,10 +6,10 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { execFile } from "child_process";
-import { randomUUID } from "crypto";
 import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
 import { querySqliteRows } from "./sqlite.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, resolveNodeBinary, writeAtomicSync } from "./platform.js";
+import { checkProcessRunning } from "./security.js";
 
 const fsp = fs.promises;
 
@@ -31,16 +31,14 @@ export const CURSOR_HOOK_EVENTS = [
   "stop",
 ];
 
-export const cursorEventsDir = (homeDir = os.homedir()) => path.join(homeDir, ".agent-deck", "cursor-events");
-export const cursorHooksDir = (homeDir = os.homedir()) => path.join(homeDir, ".agent-deck", "hooks");
-export const cursorHookScriptPath = (homeDir = os.homedir()) => path.join(cursorHooksDir(homeDir), "cursor-hook.mjs");
+export const cursorEventsDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "cursor-events");
+export const cursorHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
+export const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir), "cursor-hook.mjs");
 export const cursorHooksJsonPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "hooks.json");
 export const cursorTrackingDbPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "ai-tracking", "ai-code-tracking.db");
 
 export function cursorStateDbPath(homeDir = os.homedir(), platform = process.platform, env = process.env) {
-  if (platform === "win32") return path.join(env.APPDATA || path.join(homeDir, "AppData", "Roaming"), "Cursor", "User", "globalStorage", "state.vscdb");
-  if (platform === "darwin") return path.join(homeDir, "Library", "Application Support", "Cursor", "User", "globalStorage", "state.vscdb");
-  return path.join(homeDir, ".config", "Cursor", "User", "globalStorage", "state.vscdb");
+  return path.join(osUserDataDir({ homeDir, platform, env }), "Cursor", "User", "globalStorage", "state.vscdb");
 }
 
 function parseSemver(ver) {
@@ -59,36 +57,8 @@ export function isSupportedCursorVersion(ver) {
   return true;
 }
 
-function writeAtomicSync(file, data, mode) {
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, data, mode ? { encoding: "utf8", mode } : "utf8");
-    if (mode) try { fs.chmodSync(tmp, mode); } catch { /* ignore on win32 */ }
-    fs.renameSync(tmp, file);
-  } finally { try { fs.unlinkSync(tmp); } catch { /* committed or absent */ } }
-}
-
-const quoteShell = (s) => `"${String(s || "").replace(/(["\\$`])/g, "\\$1")}"`;
-
-export function findNodeBinary(homeDir = os.homedir()) {
-  const baseExec = path.basename(process.execPath || "").toLowerCase();
-  if (baseExec === "node" || baseExec === "node.exe") return process.execPath;
-  const candidates = [
-    "/opt/homebrew/bin/node",
-    "/usr/local/bin/node",
-  ];
-  try {
-    const nvmDir = path.join(homeDir, ".nvm", "versions", "node");
-    if (fs.existsSync(nvmDir)) {
-      const vers = fs.readdirSync(nvmDir).sort().reverse();
-      for (const v of vers) candidates.push(path.join(nvmDir, v, "bin", "node"));
-    }
-  } catch { /* no nvm */ }
-  for (const c of candidates) {
-    try { if (fs.existsSync(c)) return c; } catch { /* ignore */ }
-  }
-  return "node";
+export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
+  return resolveNodeBinary({ homeDir, ...opts }) || "node";
 }
 
 export function cursorHookScript() {
@@ -96,6 +66,7 @@ export function cursorHookScript() {
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 
 const MAX_OUTPUT = 65536;
 const MAX_INPUT = 16384;
@@ -222,7 +193,13 @@ if (event && sid && supported(p.cursor_version)) {
   }
 
   try {
-    const dir = process.env.AGENT_DECK_CURSOR_EVENTS_DIR || path.join(os.homedir(), ".agent-deck", "cursor-events");
+    const adOverride = String(process.env.AGENT_DECK_HOME || "").trim();
+    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+    const siblingRoot = path.basename(scriptDir) === "hooks" ? path.resolve(scriptDir, "..") : "";
+    const adHome = adOverride
+      ? path.resolve(adOverride.replace(/^~(?=[\\\\/]|$)/, os.homedir()))
+      : (siblingRoot || path.join(os.homedir(), ".agent-deck"));
+    const dir = process.env.AGENT_DECK_CURSOR_EVENTS_DIR || path.join(adHome, "cursor-events");
     fs.mkdirSync(dir, { recursive: true });
     const safeSid = sid.replace(/[^a-zA-Z0-9._-]/g, "_");
     fs.appendFileSync(path.join(dir, safeSid + ".jsonl"), JSON.stringify(rec) + "\\n");
@@ -246,9 +223,10 @@ function readHooksJson(file) {
   } catch { return { version: 1, hooks: {} }; }
 }
 
-export function cursorHooksStatus({ homeDir = os.homedir() } = {}) {
+export function cursorHooksStatus({ homeDir = "", platform = process.platform } = {}) {
+  const osHome = homeDir || os.homedir();
   const scriptPath = cursorHookScriptPath(homeDir);
-  const hooksPath = cursorHooksJsonPath(homeDir);
+  const hooksPath = cursorHooksJsonPath(osHome);
   const scriptExists = fs.existsSync(scriptPath);
   let scriptUpToDate = false;
   if (scriptExists) {
@@ -258,34 +236,44 @@ export function cursorHooksStatus({ homeDir = os.homedir() } = {}) {
     } catch { scriptUpToDate = false; }
   }
   let matchedEvents = 0;
+  let hasCorruptedWinPath = false;
   if (fs.existsSync(hooksPath)) {
     const cfg = readHooksJson(hooksPath);
     const hooks = cfg.hooks && typeof cfg.hooks === "object" ? cfg.hooks : {};
     for (const ev of CURSOR_HOOK_EVENTS) {
       const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
-      if (list.some(isDeckHookEntry)) matchedEvents++;
+      const deckEntries = list.filter(isDeckHookEntry);
+      if (deckEntries.length) matchedEvents++;
+      if (deckEntries.some((entry) => hasCorruptedWinHookPath(entry?.command, platform))) hasCorruptedWinPath = true;
     }
   }
   const installed = scriptExists && matchedEvents === CURSOR_HOOK_EVENTS.length;
-  const outdated = (scriptExists && !scriptUpToDate) || (matchedEvents > 0 && matchedEvents < CURSOR_HOOK_EVENTS.length);
+  const outdated = (scriptExists && !scriptUpToDate) || hasCorruptedWinPath || (matchedEvents > 0 && matchedEvents < CURSOR_HOOK_EVENTS.length);
   return { installed, outdated, matchedEvents, totalEvents: CURSOR_HOOK_EVENTS.length, scriptExists, scriptPath, hooksPath };
 }
 
-export function installCursorHooks({ homeDir = os.homedir(), nodePath = "" } = {}) {
+export function installCursorHooks({
+  homeDir = "",
+  nodePath = "",
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath,
+} = {}) {
+  const osHome = homeDir || os.homedir();
   const scriptPath = cursorHookScriptPath(homeDir);
-  const hooksPath = cursorHooksJsonPath(homeDir);
+  const hooksPath = cursorHooksJsonPath(osHome);
   const eventsDir = cursorEventsDir(homeDir);
   fs.mkdirSync(eventsDir, { recursive: true });
   writeAtomicSync(scriptPath, cursorHookScript(), 0o755);
 
-  const node = nodePath || findNodeBinary(homeDir);
+  const node = nodePath || findNodeBinary(osHome, { platform, env, execPath });
   const cfg = readHooksJson(hooksPath);
   if (!Number.isFinite(cfg.version) || cfg.version < 1) cfg.version = 1;
   const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
 
   for (const ev of CURSOR_HOOK_EVENTS) {
     const existing = Array.isArray(hooks[ev]) ? hooks[ev].filter((e) => !isDeckHookEntry(e)) : [];
-    existing.push({ command: `${quoteShell(node)} ${quoteShell(scriptPath)} ${ev}` });
+    existing.push({ command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` });
     hooks[ev] = existing;
   }
   cfg.hooks = hooks;
@@ -293,9 +281,9 @@ export function installCursorHooks({ homeDir = os.homedir(), nodePath = "" } = {
   return { scriptPath, hooksPath, eventsDir };
 }
 
-export function uninstallCursorHooks({ homeDir = os.homedir() } = {}) {
+export function uninstallCursorHooks({ homeDir = "" } = {}) {
   const scriptPath = cursorHookScriptPath(homeDir);
-  const hooksPath = cursorHooksJsonPath(homeDir);
+  const hooksPath = cursorHooksJsonPath(homeDir || os.homedir());
   if (fs.existsSync(hooksPath)) {
     const cfg = readHooksJson(hooksPath);
     const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
@@ -312,17 +300,14 @@ export function uninstallCursorHooks({ homeDir = os.homedir() } = {}) {
   return { scriptPath, hooksPath };
 }
 
-export function isCursorRunning({ platform = process.platform, exec = execFile } = {}) {
-  const cmd = platform === "win32" ? "tasklist" : platform === "darwin" ? "/bin/ps" : "ps";
-  const args = platform === "win32" ? ["/FI", "IMAGENAME eq Cursor.exe", "/FO", "CSV", "/NH"] : ["-eo", "comm="];
-  return new Promise((resolve) => {
-    exec(cmd, args, { timeout: 2000, maxBuffer: 1 << 20 }, (err, out) => {
-      if (err) return resolve(false);
-      const text = String(out || "");
-      if (platform === "win32") return resolve(/"cursor\.exe"/i.test(text));
-      if (platform === "darwin") return resolve(text.split("\n").some((line) => /(?:^|\/)Cursor\.app\/Contents\/MacOS\/Cursor$/i.test(line.trim())));
-      return resolve(text.split("\n").some((line) => /(?:^|\/)cursor(?:\.appimage)?$/i.test(line.trim())));
-    });
+export function isCursorRunning({ platform = process.platform, exec } = {}) {
+  return checkProcessRunning({
+    platform,
+    ...(exec ? { exec } : {}),
+    winFilter: "IMAGENAME eq Cursor.exe",
+    matchWin: (text) => /"cursor\.exe"/i.test(text),
+    matchDarwin: (line) => /(?:^|\/)Cursor\.app\/Contents\/MacOS\/Cursor$/i.test(line),
+    matchLinux: (line) => /(?:^|\/)cursor(?:\.appimage)?$/i.test(line),
   });
 }
 

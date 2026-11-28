@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 import { register } from 'node:module';
 import * as J from '../src/journal.js';
 import { blockAt, ancestorLines, delegationText, freshTaskText, hasLink, Delegator } from '../src/delegation.js';
 import { aiRecordGroups } from '../src/ai-records.js';
 import { DEFAULTS, deepMerge } from '../src/constants.js';
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,next){if(s==='obsidian')return {url:'data:text/javascript,export class MarkdownView{};export class Notice{}',shortCircuit:true};return next(s,c)}`));
 const { AutoLog } = await import('../src/autolog.js');
 const sid = '11111111-2222-3333-4444-555555555555';
@@ -50,15 +49,16 @@ const rec = { key: '🤖 原始标题', label: '🤖 原始标题', blockId: 'ad
 assert.ok(al.autoLine('- DOING 10:00 🤖 用户改写的标题 ^ad-title', rec, { sid, segs: [[60, 120]] }, 'paused').text.includes('用户改写的标题'));
 
 // Exercise the actual UI entry point without starting an agent or opening Obsidian.
-const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-const start = source.indexOf('  async delegateTarget('), end = source.indexOf('\n  async delegateDrop(', start);
-const target = vm.runInNewContext('({' + source.slice(start, end) + '})', { blockAt, J, findLink: (ls, b) => hasLink(ls, b) >= 0, t: x => x });
+const { delegateTarget } = await loadPluginBundle("export { delegateTarget } from './src/note-delegation.js';");
+const target = {
+  app: { vault: { getAbstractFileByPath: () => ({ path: 'note.md' }), read: async () => '' } },
+  viewForPath: () => null,
+};
 const auto = '- DOING 🤖 自动记录 ^ad-auto\n  - 💬 可继续的上下文\n  - ⏱ 10:00–11:00';
-target.app = { vault: { getAbstractFileByPath: () => ({path:'note.md'}), read: async () => auto } };
-target.viewForPath = () => null;
-assert.ok(!(await target.delegateTarget({path:'note.md',line:0,lineText:auto.split('\n')[0]})).error, 'auto records remain available for delegation');
+target.app.vault.read = async () => auto;
+assert.ok(!(await delegateTarget(target, { path: 'note.md', line: 0, lineText: auto.split('\n')[0] })).error, 'auto records remain available for delegation');
 target.viewForPath = () => ({ getMode: () => 'preview', editor: { getValue() { throw new Error('preview hidden editor is stale'); } } });
-assert.ok(!(await target.delegateTarget({path:'note.md',line:0,lineText:auto.split('\n')[0]})).error, 'preview mode reads fresh vault note instead of stale editor');
+assert.ok(!(await delegateTarget(target, { path: 'note.md', line: 0, lineText: auto.split('\n')[0] })).error, 'preview mode reads fresh vault note instead of stale editor');
 console.log('PASS accumulated AI context, subtree boundaries, protected summaries and titles, and delegation entry');
 
 const multilines = ['- 项目', '  母块的补充说明', '  ```md', '  - 代码示例，不能当母块', '  ```', '  - 💬 分析结果', '    结果的补充说明', '    - TODO 执行'];
@@ -88,9 +88,14 @@ current=J.syncSessionEntry(current,{sid,blockId:childId,rounds:[{n:1,ask:'继续
 assert.ok(current.includes('子任务验证通过') && J.hasRecordedTurn(current,'original',1));
 assert.ok(J.width(current.split('\n').find(line=>line.includes('子任务验证通过')))>J.width(current.split('\n')[replyIndex]),'new results belong under the delegated reply');
 
-const editorSource=fs.readFileSync(new URL('../src/editor.js',import.meta.url),'utf8');
-const decorStart=editorSource.indexOf('function buildDecorations('),decorEnd=editorSource.indexOf('\nexport function createEditorExtension',decorStart);
-const decorate=vm.runInNewContext(editorSource.slice(decorStart,decorEnd)+'\nbuildDecorations',{J,BULLET_RE:/^(\s*)([-*+]|\d+[.)])\s+(.*)$/,RangeSetBuilder:class{constructor(){this.ranges=[];}add(from,to,spec){this.ranges.push(spec);}finish(){return this.ranges;}},Decoration:{widget:x=>x},GripWidget:class{constructor(){this.grip=true;}},PillWidget:class{}});
+const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/editor.js';");
+const decorOpts = {
+  BuilderClass: class { constructor() { this.ranges = []; } add(from, to, spec) { this.ranges.push(spec); } finish() { return this.ranges; } },
+  DecorationClass: { widget: x => x },
+  GripClass: class { constructor() { this.grip = true; } },
+  PillClass: class {},
+};
+const decorate = (view, pluginObj) => buildDecorations(view, pluginObj, decorOpts);
 const record='  - 💬 可再次委派的 AI 结果';
 const view={state:{field:()=>({file:{path:'note.md'}}),doc:{lineAt:()=>({number:1,from:0,to:record.length,text:record})},selection:{main:{empty:true,head:0}}},visibleRanges:[{from:0,to:record.length}]};
 assert.ok(decorate(view,{settings:{showEditorPills:true},_lastEditor:view,lineMap:()=>({sessionByParent:new Map()}),jobAtLine(){}}).some(item=>item.widget.grip),'reply lines expose the real paper-plane entry');

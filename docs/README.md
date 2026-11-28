@@ -1,25 +1,41 @@
 # Agent Deck 文档导航
 
-- [`../AGENTS.md`](../AGENTS.md)：核心不变式、验证命令与交接规则。
-- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前交付基线、双平台实测边界、活跃 Backlog 与快捷键速查（安装时同步为库内 `README-交接.md`）。
+- [`../AGENTS.md`](../AGENTS.md)：源码边界、模块-Spec 快速路由、核心不变式与完整门禁命令。
+- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前交付基线（`v1.13.43`）、双平台实测边界、活跃 Backlog 与快捷键速查（安装时同步为库内 `README-交接.md`）。
+- [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md)：`src/` 全量模块目录树 × 分层依赖 DAG × 跨宿主 API（`plugin.api` / `clientBridge` / `app.hostBridge`）。
 
-## `docs/specs/` 规范索引
-| 文档 | 覆盖范围 |
-| --- | --- |
-| [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) | 仓库完整项目结构、`src/` 全模块锚点（含纯 Node Context Core）、21 家 Agent + 自定义 ACP 边界、Mac/Windows 热点与交接坐标 |
-| [`specs/data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md) | 任务行/AI 块格式、状态关键词、语义块号清理、短链与 AI 总结、并发队列与 Dashboard 口径 |
-| [`specs/vision-markdown-harness.zh-CN.md`](specs/vision-markdown-harness.zh-CN.md) | **核心构想**：为什么"Markdown 即 Harness"、三条原则、四层结构、与 RAG 的分野、已落地映射与缺口 |
-| [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) | **契约草案**：Obsidian 原生语法基线、锚点引用、证据链（脚注归因）、注入预算、运行时工具签名、回写、记忆四维字段与画像字段契约（§10.1–10.3） |
-| [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) | **Milestone 路线图（v4）**：代码级现状诊断、M0 基线、M1（上下文提取与 MCP 对外供给：M1.1–M1.3）、M2/M3、并行轨道与冻结边界、全量映射、止损与两轮自审 |
-| [`specs/information-flow.zh-CN.md`](specs/information-flow.zh-CN.md) | **信息与功能流转**：一次派发全链路、Prompt 组装顺序（现状 vs 前稳后动）、问答闭环、Dream 三条路径与双链强弱信号治理流转图 |
-| [`specs/design-language-and-ui.md`](specs/design-language-and-ui.md) | `src/styles/` 分层架构、`--ad-*` token、默认左对齐、5 页设置秩序与验收矩阵 |
-| [`specs/ui-language.md`](specs/ui-language.md) | `t()` 写法、不翻译边界与菜单栏 `labels` 同步 |
-| [`specs/acp-integration.zh-CN.md`](specs/acp-integration.zh-CN.md) | 新 Agent 接入原则、协议接法与会话隔离边界 |
-| [`specs/shared-memory.md`](specs/shared-memory.md) | Dreaming 单向共享文件、Git 提交范围与 Companion 联动契约 |
-| [`specs/dream-memory-handoff-2026-11-26.zh-CN.md`](specs/dream-memory-handoff-2026-11-26.zh-CN.md) | **Dream 升级专项交接（2026-11-26）**：不拆插件架构决策、方向 1–5 融合对照、三阶段改动台账、OKF v0.2 + 图谱契约、CLI/MCP 速查、实机备份回滚与待办 |
-| [`specs/pitfalls-and-lessons.md`](specs/pitfalls-and-lessons.md) | Obsidian API、长日志性能、ACP/子进程与标题保护硬坑 |
-| [`specs/spec-change-template.md`](specs/spec-change-template.md) | 契约/边界变更核对清单 |
-| [`specs/fractal-boards-roadmap.md`](specs/fractal-boards-roadmap.md) | 后续方向：WorkFlowy 分形看板（意义、大纲/Harness/双链实现路线与红线） |
-| [`specs/harness-delta-2026-11-18.zh-CN.md`](specs/harness-delta-2026-11-18.zh-CN.md) | 单批增量说明（文本 harness 视角）：这一轮新增了什么、因此能做到什么、回复协议的设计意见 |
-| [`specs/dream-shared-memory.md`](specs/dream-shared-memory.md) | **方向草案**：Dream 记忆按条共享（scope/audience、发布层、MCP 接入、撤销红线），参照 Notion 的 MCP + personal memories 模型 |
-| [`specs/teleagent-adapter.zh-CN.md`](specs/teleagent-adapter.zh-CN.md) | 已合入 1.13.20（P0 只读追踪 + P1 复制交接与 Windows UIA / Linux `xdotool` 填入式派发）：TeleAgent（星辰超级智能体）本地 SQLite 契约、`SUPER_AGENT_APP_DATA_DIR`、多账号发现与附件路径剥离；P2 深链与状态增强未实现 |
+## 1. 活契约（Living Specs — 改动对应模块必须同步）
+
+| Spec 文档 | 负责范围 | 管辖源码模块（`src/`） |
+| --- | --- | --- |
+| [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) | 仓库目录树、分层 DAG、0 循环依赖、21 家 Agent 能力边界、跨宿主 API 与双平台验证口径 | 全 `src/` 模块索引、`src/main.js`、`src/platform.js`、`src/host-bridge.js`、`src/client-bridge.js`、`src/scan-coordinator.js` |
+| [`specs/data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md) | 持久化版本、日记/任务写入、结论总结层、语义块号、回复信箱、Dashboard 口径与记忆存储/检索 | `src/constants.js`, `src/readers.js`, `src/usage-*.js`, `src/journal*.js`, `src/conclusion.js`, `src/note-updates.js`, `src/autolog.js`, `src/sync.js`, `src/memory-*.js`, `src/dream*.js` |
+| [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) | Obsidian 原生语法基线、软/硬锚点、OKF 映射、前稳后动预算、`entryMapMode`、纯 Node Context Core CLI (`v10`) / MCP (`v9`) 与 9 家客户端 | `src/context-core/`, `src/harness.js`, `src/delegation.js`, `src/outline.js`, `src/memory-query-core.js` |
+| [`specs/information-flow.zh-CN.md`](specs/information-flow.zh-CN.md) | 五大端到端信息流（派发、Prompt 装配、问答闭环、Dream 三路径、双链强弱信号）与代码落点 | 跨模块总览（`harness` / `delegation` / `autolog` / `dream` / `context-core` / `workbench` / `reply`） |
+| [`specs/design-language-and-ui.md`](specs/design-language-and-ui.md) | `src/styles/` 三层级联、`--ad-*` Token、默认左对齐、5 页设置分拆模块映射、多视图与 UI 硬约束 | `src/styles/`, `src/settings*.js`, `src/view.js`, `src/dashboard*.js`, `src/editor.js`, `src/memory-board.js`, `src/memory-graph-view.js`, `src/dialog.js` |
+| [`specs/ui-language.md`](specs/ui-language.md) | `t()` 写法、不翻译边界、自定义语言包查找（`vaultConfigDir`）与菜单栏多语言同步 | `src/i18n.js`, `src/locales/`, `src/menubar-state.js`, `src/menubar.js`, `src/menubar.swift` |
+| [`specs/acp-integration.zh-CN.md`](specs/acp-integration.zh-CN.md) | 新 Agent 接入三原则、21 家 + 自定义 ACP 协议接口、CLI 与代理发现边界 | `src/delegation-runners.js`, `src/custom-acp.js`, `src/agent-registry.js`, `src/cli-env.js`, `src/scan-coordinator.js`, `src/settings-delegate.js`, `src/plugin-diagnostics.js` |
+| [`specs/pitfalls-and-lessons.md`](specs/pitfalls-and-lessons.md) | 运行时、SQLite FTS5、`status: proposed` 隔离、跨宿主、Chromium CSS 与测试避坑清单 | 全局（重点 `context-core` / `sqlite` / `host-bridge` / `styles` / `test/helpers/`） |
+| [`specs/spec-change-template.md`](specs/spec-change-template.md) | 模块架构、契约、版本号与部署预算变更评审清单 | 改动模块或契约前必对 |
+
+## 2. 愿景与演进路线图（Roadmaps & Drafts）
+
+| 文档 | 定位 | 关联代码状态 |
+| --- | --- | --- |
+| [`specs/vision-markdown-harness.zh-CN.md`](specs/vision-markdown-harness.zh-CN.md) | **核心构想**：Markdown 即 Harness、结构优先、与 RAG 分野及红线 | 已落地映射对齐 `1.13.43` |
+| [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) | **Milestone 路线图（v4）**：M0–M3 演进、并行轨道 W/A/T、止损线与自审记录 | M0–M1.3 已落地，M2/M3 按步推进 |
+| [`specs/teleagent-adapter.zh-CN.md`](specs/teleagent-adapter.zh-CN.md) | **TeleAgent 接入方案**：本地 SQLite 实测表、填入派发与防误绑设计 | P0/P1 与 Linux/Win 派发已合入并完成模块化拆分 |
+| [`specs/fractal-boards-roadmap.md`](specs/fractal-boards-roadmap.md) | **分形看板演进**：WorkFlowy 式原位看板、局部聚焦与镜像红线 | 一期见 `src/fractal-board.js` / `src/memory-board.js` / `src/workbench-note.js` |
+| [`specs/shared-memory.md`](specs/shared-memory.md) | **共享记忆 v1 契约**：整份快照单向导出、最小 Git 提交与 Companion 联动 | 已落地于 `src/dream-sharing.js` |
+| [`specs/dream-shared-memory.md`](specs/dream-shared-memory.md) | **按条共享方向草案**：`scope` / `audience` 发布层与撤销红线 | 远期草案，未排期 |
+
+## 3. 历史归档快照（Archived Snapshots — 只读留档，不作现行依据）
+
+| 文档 | 说明 | 现行替代文档 |
+| --- | --- | --- |
+| [`specs/dream-memory-handoff-2026-11-26.zh-CN.md`](specs/dream-memory-handoff-2026-11-26.zh-CN.md) | Dream 阶段 A/B/C 阶段性交接快照（早于 `src/context-core/` 单源打包与三大文件拆分） | [`architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) · [`context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) · [`data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md) |
+| [`specs/harness-delta-2026-11-18.zh-CN.md`](specs/harness-delta-2026-11-18.zh-CN.md) | 2026-11-18 单批增量快照（基线 `1.12.2`） | [`harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) · [`context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) |
+
+## 4. 用户文档（Wiki）
+
+面向用户的中英双语教程与常见问题位于 `docs/wiki/`（含 [`wiki/_Sidebar.md`](wiki/_Sidebar.md)、[`wiki/Home.md`](wiki/Home.md)、[`wiki/Home.en.md`](wiki/Home.en.md) 等，经 `.github/workflows/sync-wiki.yml` 同步至 GitHub Wiki）。
