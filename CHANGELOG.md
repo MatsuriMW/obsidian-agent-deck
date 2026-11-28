@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.45
+
+- **宿主托管更新适配（[`src/host-bridge.js`](src/host-bridge.js)、[`src/main.js`](src/main.js)、[`src/plugin-commands.js`](src/plugin-commands.js)、[`src/plugin-diagnostics.js`](src/plugin-diagnostics.js)、[`src/settings-about.js`](src/settings-about.js)、[`src/view.js`](src/view.js)）**：
+  - 新增 `hostManagesPluginUpdates(app)` 读取 `app.hostBridge.managesPluginUpdates`：当桌面宿主（如 Outline Journal）接管插件更新时，自动跳过启动与每小时更新检查、不注册 `check-update` 命令、屏蔽弹窗提醒，并隐藏侧栏更新提示条与「设置 → 关于」中的自动检查开关及检查按钮；Obsidian 独立版保持原有检查流程不变。
+- **Windows 终端交接与 CLI 路径校验加固（[`src/delegation.js`](src/delegation.js)、[`src/delegation-runners.js`](src/delegation-runners.js)、[`src/terminals.js`](src/terminals.js)）**：
+  - `handoffCli` 在打开终端前先校验 CLI 可执行文件路径（支持 Windows 扩展名补全与普通文件判定），仅在终端启动成功后登记待认领任务；启动失败时清理临时任务/脚本文件并给出明确提示。
+  - Windows PowerShell 包装脚本改用 `Diagnostics.ProcessStartInfo` 与 `ConvertTo-NativeArgument`（末尾反斜杠使用 `\z` 锚定）绕开 PowerShell 5.1 旧式参数解析问题。
+  - 新增 `resolveWindowsTerminalCli()` 解析同级 `.exe` 透传批处理与标准 npm `cmd-shim`（同时兼容 `cmd-shim` 6.0.3 与 `main` 两种 `PATHEXT` 布局及 `resolveNodeBinary` 兜底），拒绝无法安全透传参数的自定义批处理文件；`cmd.exe` 系统终端回退改用 `/d /c start ""` 并通过工作目录参数传递路径。
+
 ## 1.13.44
 
 - **更新检查与提示体验改进（[`src/update-check.js`](src/update-check.js)、[`src/plugin-diagnostics.js`](src/plugin-diagnostics.js)、[`src/main.js`](src/main.js)、[`src/view.js`](src/view.js)、[`src/settings-about.js`](src/settings-about.js)）**：

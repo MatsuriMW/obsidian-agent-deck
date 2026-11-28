@@ -600,6 +600,16 @@ console.log('PASS about architecture mermaid reflects current 21 agents and Cont
   pAbout.manifest.version = '1.13.44';
   aboutTab.display();
   assert.equal(aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update')), undefined, 'About banner disappears once current matches latest');
+
+  pAbout.manifest.version = '1.13.43';
+  pAbout.app = { hostBridge: { managesPluginUpdates: true } };
+  aboutTab.display();
+  assert.equal(aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update')), undefined, 'About banner is hidden when host manages plugin updates');
+  assert.equal(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '检查更新'), undefined, 'About Check for updates button is hidden when host manages plugin updates');
+  assert.equal(aboutTab.containerEl.all().find(el => String(el.options.text || '') === '自动检查新版本'), undefined, 'About auto-check toggle is hidden when host manages plugin updates');
+  assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '打开 GitHub 仓库'), 'About keeps GitHub repository button');
+  assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '反馈 Issue'), 'About keeps Issue button');
+  assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap'), 'About keeps Roadmap button');
   aboutTab.hide();
   console.log('PASS About tab update banner, skip flow, and #wishlist Roadmap link');
 }

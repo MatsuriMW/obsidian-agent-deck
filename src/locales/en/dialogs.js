@@ -172,6 +172,9 @@ export default {
   "要拖一个列表项": "Drag a list item",
   "📋 任务已复制，粘贴到 {agent} 里发出": "📋 Task copied; paste it into {agent} and send",
   "已在 {terminal} 里开 {agent}": "Opened {agent} in {terminal}",
+  "找不到 {agent} CLI，请检查可执行文件路径": "{agent} CLI not found. Check the executable path.",
+  "无法打开终端，请检查主力终端设置": "Could not open a terminal. Check the preferred terminal setting.",
+  "无法用此批处理文件传递任务，请改用 {agent} 的原生可执行文件或 npm 启动器": "This batch file cannot pass the task. Use the native {agent} executable or npm launcher.",
   "半小时里没在客户端看到这个任务的新会话":
     "No new session for this task appeared in the client within half an hour",
   "✅ {agent} 做完了一轮：{name}": "✅ {agent} finished a turn: {name}",

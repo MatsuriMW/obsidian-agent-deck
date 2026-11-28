@@ -115,8 +115,8 @@ test("checkForUpdates throttles failed auto-checks and awaits in-flight checks f
       'export async function requestUrl() { throw new Error("stub requestUrl"); }',
       "export async function requestUrl(req) { return globalThis.__adTestRequestUrl(req); }",
     );
-  const { checkForUpdates } = await loadPluginBundle(
-    "export { checkForUpdates } from './src/plugin-diagnostics.js';",
+  const { checkForUpdates, promptUpdate, registerPluginCommands } = await loadPluginBundle(
+    "export { checkForUpdates, promptUpdate } from './src/plugin-diagnostics.js';\nexport { registerPluginCommands } from './src/plugin-commands.js';",
     { obsidianStub: customObsidian },
   );
 
@@ -178,6 +178,39 @@ test("checkForUpdates throttles failed auto-checks and awaits in-flight checks f
     assert.equal(plugin2.settings.updateLatestVersion, "1.13.44");
     assert.deepEqual(prompts, ["1.13.44"]);
     assert.equal(refreshed, 1);
+
+    // 3. When host manages plugin updates, checkForUpdates, promptUpdate, and check-update command are suppressed.
+    const callsBeforeHost = callSeq;
+    const noticesBeforeHost = notices.length;
+    const hostPlugin = {
+      app: { hostBridge: { managesPluginUpdates: true } },
+      manifest: { version: "1.13.43" },
+      settings: { updateCheck: true, updateCheckLastAt: 0, updateLatestVersion: "", updateLatestUrl: "" },
+      saveSettings: async () => {},
+      refreshUI: () => {},
+      promptUpdate: () => { throw new Error("should not prompt when host manages updates"); },
+    };
+    assert.equal(await checkForUpdates(hostPlugin, { manual: false }), null);
+    assert.equal(await checkForUpdates(hostPlugin, { manual: true }), null);
+    assert.equal(callSeq, callsBeforeHost, "checkForUpdates skips network requests when host manages updates");
+    promptUpdate(hostPlugin, { latestVersion: "1.13.44", currentVersion: "1.13.43", url: "https://example.com" });
+    assert.equal(notices.length, noticesBeforeHost, "promptUpdate does not display Notice when host manages updates");
+
+    const standaloneCmds = [];
+    registerPluginCommands({
+      app: {},
+      addCommand: (c) => standaloneCmds.push(c.id),
+      registerEditorExtension: () => {},
+    });
+    assert.ok(standaloneCmds.includes("check-update"), "standalone build registers check-update command");
+
+    const hostCmds = [];
+    registerPluginCommands({
+      app: { hostBridge: { managesPluginUpdates: true } },
+      addCommand: (c) => hostCmds.push(c.id),
+      registerEditorExtension: () => {},
+    });
+    assert.ok(!hostCmds.includes("check-update"), "host-managed build omits check-update command");
   } finally {
     delete globalThis.__adTestNotices;
     if (origRequestUrl === undefined) delete globalThis.__adTestRequestUrl;

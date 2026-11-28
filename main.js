@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.44 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.45 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -2059,6 +2059,9 @@ var dialogs_default = {
   "\u8981\u62D6\u4E00\u4E2A\u5217\u8868\u9879": "Drag a list item",
   "\u{1F4CB} \u4EFB\u52A1\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u5230 {agent} \u91CC\u53D1\u51FA": "\u{1F4CB} Task copied; paste it into {agent} and send",
   "\u5DF2\u5728 {terminal} \u91CC\u5F00 {agent}": "Opened {agent} in {terminal}",
+  "\u627E\u4E0D\u5230 {agent} CLI\uFF0C\u8BF7\u68C0\u67E5\u53EF\u6267\u884C\u6587\u4EF6\u8DEF\u5F84": "{agent} CLI not found. Check the executable path.",
+  "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u4E3B\u529B\u7EC8\u7AEF\u8BBE\u7F6E": "Could not open a terminal. Check the preferred terminal setting.",
+  "\u65E0\u6CD5\u7528\u6B64\u6279\u5904\u7406\u6587\u4EF6\u4F20\u9012\u4EFB\u52A1\uFF0C\u8BF7\u6539\u7528 {agent} \u7684\u539F\u751F\u53EF\u6267\u884C\u6587\u4EF6\u6216 npm \u542F\u52A8\u5668": "This batch file cannot pass the task. Use the native {agent} executable or npm launcher.",
   "\u534A\u5C0F\u65F6\u91CC\u6CA1\u5728\u5BA2\u6237\u7AEF\u770B\u5230\u8FD9\u4E2A\u4EFB\u52A1\u7684\u65B0\u4F1A\u8BDD": "No new session for this task appeared in the client within half an hour",
   "\u2705 {agent} \u505A\u5B8C\u4E86\u4E00\u8F6E\uFF1A{name}": "\u2705 {agent} finished a turn: {name}",
   "Claude Code \u4E0D\u4FE1\u4EFB\u8FD9\u4E2A\u5DE5\u4F5C\u76EE\u5F55\uFF1A{cwd} \u5728\u7EC8\u7AEF\u91CC cd \u5230\u90A3\u513F\u8FD0\u884C\u4E00\u6B21 claude\uFF0C\u63A5\u53D7\u4FE1\u4EFB\u63D0\u793A\uFF1B\u6216\u8005\u5728\u300C\u59D4\u6D3E\u300D\u8BBE\u7F6E\u91CC\u628A\u5DE5\u4F5C\u76EE\u5F55\u6362\u6210\u4E00\u4E2A\u5DF2\u7ECF\u4FE1\u4EFB\u7684\u76EE\u5F55\u3002\uFF08\u8FD9\u6B21\u6CA1\u6709\u771F\u6B63\u8DD1\u8D77\u6765\uFF0C\u5DF2\u7ECF\u628A \u{1F517} \u548C DELEGATED \u64A4\u56DE\uFF09": "Claude Code does not trust this working directory: {cwd}. cd there in a terminal and run claude once to accept the trust prompt, or change the working directory in the Delegation settings to one Claude Code already trusts. (This run never actually started, so \u{1F517} and DELEGATED were rolled back)",
@@ -4129,6 +4132,9 @@ var zh_TW_default = {
   "\u8981\u62D6\u4E00\u4E2A\u5217\u8868\u9879": "\u8981\u62D6\u4E00\u500B\u5217\u8868\u9805",
   "\u{1F4CB} \u4EFB\u52A1\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u5230 {agent} \u91CC\u53D1\u51FA": "\u{1F4CB} \u4EFB\u52D9\u5DF2\u8907\u88FD\uFF0C\u8CBC\u4E0A\u5230 {agent} \u88E1\u767C\u51FA",
   "\u5DF2\u5728 {terminal} \u91CC\u5F00 {agent}": "\u5DF2\u5728 {terminal} \u88E1\u958B {agent}",
+  "\u627E\u4E0D\u5230 {agent} CLI\uFF0C\u8BF7\u68C0\u67E5\u53EF\u6267\u884C\u6587\u4EF6\u8DEF\u5F84": "\u627E\u4E0D\u5230 {agent} CLI\uFF0C\u8ACB\u6AA2\u67E5\u57F7\u884C\u6A94\u8DEF\u5F91",
+  "\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u4E3B\u529B\u7EC8\u7AEF\u8BBE\u7F6E": "\u7121\u6CD5\u958B\u555F\u7D42\u7AEF\u6A5F\uFF0C\u8ACB\u6AA2\u67E5\u9810\u8A2D\u7D42\u7AEF\u6A5F\u8A2D\u5B9A",
+  "\u65E0\u6CD5\u7528\u6B64\u6279\u5904\u7406\u6587\u4EF6\u4F20\u9012\u4EFB\u52A1\uFF0C\u8BF7\u6539\u7528 {agent} \u7684\u539F\u751F\u53EF\u6267\u884C\u6587\u4EF6\u6216 npm \u542F\u52A8\u5668": "\u7121\u6CD5\u900F\u904E\u6B64\u6279\u6B21\u6A94\u50B3\u905E\u4EFB\u52D9\uFF0C\u8ACB\u6539\u7528 {agent} \u7684\u539F\u751F\u57F7\u884C\u6A94\u6216 npm \u555F\u52D5\u5668",
   "\u534A\u5C0F\u65F6\u91CC\u6CA1\u5728\u5BA2\u6237\u7AEF\u770B\u5230\u8FD9\u4E2A\u4EFB\u52A1\u7684\u65B0\u4F1A\u8BDD": "\u534A\u5C0F\u6642\u88E1\u6C92\u5728\u5BA2\u6236\u7AEF\u770B\u5230\u9019\u500B\u4EFB\u52D9\u7684\u65B0\u6703\u8A71",
   "\u2705 {agent} \u505A\u5B8C\u4E86\u4E00\u8F6E\uFF1A{name}": "\u2705 {agent} \u505A\u5B8C\u4E86\u4E00\u8F2A\uFF1A{name}",
   "Claude Code \u4E0D\u4FE1\u4EFB\u8FD9\u4E2A\u5DE5\u4F5C\u76EE\u5F55\uFF1A{cwd} \u5728\u7EC8\u7AEF\u91CC cd \u5230\u90A3\u513F\u8FD0\u884C\u4E00\u6B21 claude\uFF0C\u63A5\u53D7\u4FE1\u4EFB\u63D0\u793A\uFF1B\u6216\u8005\u5728\u300C\u59D4\u6D3E\u300D\u8BBE\u7F6E\u91CC\u628A\u5DE5\u4F5C\u76EE\u5F55\u6362\u6210\u4E00\u4E2A\u5DF2\u7ECF\u4FE1\u4EFB\u7684\u76EE\u5F55\u3002\uFF08\u8FD9\u6B21\u6CA1\u6709\u771F\u6B63\u8DD1\u8D77\u6765\uFF0C\u5DF2\u7ECF\u628A \u{1F517} \u548C DELEGATED \u64A4\u56DE\uFF09": "Claude Code \u4E0D\u4FE1\u4EFB\u9019\u500B\u5DE5\u4F5C\u76EE\u9304\uFF1A{cwd} \u5728\u7D42\u7AEF\u88E1 cd \u5230\u90A3\u5152\u57F7\u884C\u4E00\u6B21 claude\uFF0C\u63A5\u53D7\u4FE1\u4EFB\u63D0\u793A\uFF1B\u6216\u8005\u5728\u300C\u59D4\u6D3E\u300D\u8A2D\u5B9A\u88E1\u628A\u5DE5\u4F5C\u76EE\u9304\u63DB\u6210\u4E00\u500B\u5DF2\u7D93\u4FE1\u4EFB\u7684\u76EE\u9304\u3002\uFF08\u9019\u6B21\u6C92\u6709\u771F\u6B63\u8DD1\u8D77\u4F86\uFF0C\u5DF2\u7D93\u628A \u{1F517} \u548C DELEGATED \u64A4\u56DE\uFF09",
@@ -6436,6 +6442,9 @@ function getElectronRemote() {
 }
 function isDesktopHost(app) {
   return Boolean(app?.isDesktopHost);
+}
+function hostManagesPluginUpdates(app) {
+  return app?.hostBridge?.managesPluginUpdates === true;
 }
 function vaultConfigDir(app) {
   return String(app?.vault?.configDir || "").replace(/^\/+|\/+$/g, "") || ".obsidian";
@@ -23791,7 +23800,7 @@ function createTerminalController(overrides = {}) {
   }
   function openWindowsHost(dir, args) {
     const wt = findWinBin("wt.exe");
-    return !!(wt && execDetached(wt, ["-d", dir, ...args], { cwd: dir }) || execDetached("cmd.exe", ["/c", "start", "", "/D", dir, ...args], { cwd: dir }));
+    return !!(wt && execDetached(wt, ["-d", dir, ...args], { cwd: dir }) || execDetached("cmd.exe", ["/d", "/c", "start", "", ...args], { cwd: dir }));
   }
   async function openWslTmux(bin, dir, title, args, background) {
     const probe = "command -v tmux >/dev/null && command -v powershell.exe >/dev/null && pwd";
@@ -26832,9 +26841,11 @@ function resolveBinaryInEnv(configured, candidates, names) {
   const custom = configured && String(configured).trim();
   if (custom) {
     const p = norm2(custom);
-    try {
-      if (import_fs23.default.existsSync(p)) return p;
-    } catch {
+    for (const cand of expandCandidateExts(p)) {
+      try {
+        if (import_fs23.default.statSync(cand).isFile()) return cand;
+      } catch {
+      }
     }
     return findInPathDirs(custom, expandedPathEntries());
   }
@@ -26862,6 +26873,36 @@ function resolveInstalledAgentBinary(agent, configured = "") {
   const spec = AGENT_BINARY_SPECS[agent];
   if (!spec) return resolveBinaryInEnv(configured, [], agent ? [agent] : []);
   return resolveBinaryInEnv(configured, spec.candidates(), [spec.fallback, ...spec.altFallbacks || []]);
+}
+function resolveWindowsTerminalCli(bin, { platform = process.platform, pathDirs = null } = {}) {
+  if (!/\.(?:cmd|bat)$/i.test(bin)) return { bin, prefix: [] };
+  const useWinPath = platform === "win32" && (/^[a-zA-Z]:[\\/]|^\\\\/.test(bin) || process.platform === "win32");
+  const pathImpl = useWinPath ? import_path20.default.win32 : import_path20.default;
+  const dir = pathImpl.dirname(bin);
+  try {
+    const source = import_fs23.default.readFileSync(bin, "utf8").trim();
+    const direct = /^@echo off\r?\n\s*"%~dp0\\?([^"\\/%\r\n]+\.exe)" %\*$/i.exec(source);
+    if (direct) {
+      const executable = pathImpl.join(dir, direct[1]);
+      if (import_fs23.default.statSync(executable).isFile()) return { bin: executable, prefix: [] };
+    }
+    const npm = /^@ECHO off\r?\n\s*GOTO start\r?\n\s*:find_dp0\r?\n\s*SET dp0=%~dp0\r?\n\s*EXIT \/b\r?\n\s*:start\r?\n\s*SETLOCAL\r?\n\s*CALL :find_dp0\r?\n\s*IF EXIST "%dp0%\\node\.exe" \(\r?\n\s*SET "_prog=%dp0%\\node\.exe"\r?\n\s*\) ELSE \(\r?\n\s*SET "_prog=node"(?:\r?\n\s*SET PATHEXT=%PATHEXT:;\.JS;=;%)?\r?\n\s*\)\r?\n\s*endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & (?:set PATHEXT=%PATHEXT:;\.JS;=;% & )?"%_prog%"(?:\s+([^"&|<>%!^\r\n]+?))?\s+"%dp0%\\([^"%\r\n]+)" %\*$/i.exec(source);
+    if (npm) {
+      const nodeArgs = npm[1] ? npm[1].trim().split(/\s+/).filter(Boolean) : [];
+      if (nodeArgs.some((arg) => !/^--?[A-Za-z0-9][A-Za-z0-9._=:/-]*$/.test(arg))) return null;
+      const relEntry = useWinPath ? npm[2] : npm[2].replace(/\\/g, "/");
+      const entry = pathImpl.resolve(dir, relEntry);
+      if (!import_fs23.default.statSync(entry).isFile()) return null;
+      const searchDirs = Array.isArray(pathDirs) ? [dir, ...pathDirs] : [dir, ...expandedPathEntries()];
+      const node = findInPathDirs("node.exe", searchDirs, { platform: "win32" }) || (Array.isArray(pathDirs) ? "" : resolveNodeBinary({
+        platform: "win32",
+        execPath: process.platform === "win32" ? process.execPath : ""
+      }));
+      if (node) return { bin: node, prefix: [...nodeArgs, entry] };
+    }
+  } catch {
+  }
+  return null;
 }
 function uninstalledAgentsFor(plugin, available = []) {
   const pool = Array.isArray(available) ? available.filter(Boolean) : [];
@@ -28326,13 +28367,23 @@ function buildWindowsPowerShellLauncher({ bin, preArgs = [], taskFile = "", post
     ...preArgs.map((a) => psSingleQuote(stripWinLongPrefix(a))),
     ...cleanFile ? ["$taskText"] : [],
     ...postArgs.map((a) => psSingleQuote(stripWinLongPrefix(a)))
-  ].join(" ");
+  ].join(", ");
   return "\uFEFF" + [
     "$ErrorActionPreference = 'Stop'",
     "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)",
     "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
     cleanFile ? `$taskText = [System.IO.File]::ReadAllText(${psSingleQuote(cleanFile)}, [System.Text.UTF8Encoding]::new($false))` : "$taskText = ''",
-    `& ${psSingleQuote(cleanBin)}${invokeArgs ? " " + invokeArgs : ""}`
+    // ProcessStartInfo avoids PowerShell 5.1's legacy native argument conversion.
+    String.raw`function ConvertTo-NativeArgument([string]$value) {
+  '"' + (($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)\z', '$1$1') + '"'
+}`,
+    `$nativeArguments = @(${invokeArgs})`,
+    `$start = [Diagnostics.ProcessStartInfo]::new(${psSingleQuote(cleanBin)})`,
+    "$start.UseShellExecute = $false",
+    "$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath",
+    "$start.Arguments = ($nativeArguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '",
+    "$child = [Diagnostics.Process]::Start($start)",
+    "try { $child.WaitForExit(); $global:LASTEXITCODE = $child.ExitCode } finally { $child.Dispose() }"
   ].join("\r\n") + "\r\n";
 }
 function findDraftLink(lines = [], block = null) {
@@ -29125,6 +29176,21 @@ ${source}`;
     opts = mentionOptions(this.plugin, opts);
     if (!hasAgentCapability(opts.agent, "terminalHandoff")) return this.delegate(opts);
     const agent = opts.agent;
+    const agentName2 = AGENTS[agent]?.name || agent;
+    const configured = this.C[agent]?.path || "";
+    const initialBin = agent === "hermes" ? findHermesCliBinary(configured) : findAgentBinary(agent, configured);
+    let launchBin = initialBin;
+    if (configured || process.platform === "win32") {
+      launchBin = resolveInstalledAgentBinary(agent, agent === "hermes" ? initialBin : configured);
+      if (!launchBin && process.platform !== "win32") {
+        const candidate = String(agent === "hermes" ? initialBin : configured).trim();
+        if (candidate && !candidate.includes("/") && !candidate.includes("\\")) {
+          const loginPath = await resolveLoginShellPath();
+          if (loginPath) launchBin = findInPathDirs(candidate, loginPath.split(":").filter(Boolean));
+        }
+      }
+      if (!launchBin) throw new Error(t("\u627E\u4E0D\u5230 {agent} CLI\uFF0C\u8BF7\u68C0\u67E5\u53EF\u6267\u884C\u6587\u4EF6\u8DEF\u5F84", { agent: agentName2 }));
+    }
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
     const resolved = await this.resolveBlockContext(opts, t("\u8981\u62D6\u4E00\u4E2A\u5217\u8868\u9879"));
     const target = resolveDispatchFolder({
@@ -29169,10 +29235,9 @@ ${source}`;
     }
     const dir = import_path21.default.join(import_os19.default.tmpdir(), "agent-deck");
     await fsp9.mkdir(dir, { recursive: true });
-    const stamp = Date.now().toString(36);
+    const stamp = (0, import_crypto13.randomUUID)();
     const taskFile = import_path21.default.join(dir, `task-${stamp}.txt`);
-    await fsp9.writeFile(taskFile, prompt, "utf8");
-    const bin = findAgentBinary(agent, this.C[agent]?.path || "");
+    const ps1File = process.platform === "win32" ? import_path21.default.join(dir, `run-${stamp}.ps1`) : "";
     const job = this.buildJobBase({
       agent,
       name,
@@ -29186,13 +29251,10 @@ ${source}`;
       handoff: true,
       cli: true,
       app: agent === "codex" ? "codex_cli_rs" : "cli",
-      step: t("\u5728\u7EC8\u7AEF\u91CC\u5F00 {agent}", { agent: AGENTS[agent]?.name || agent }),
+      step: t("\u5728\u7EC8\u7AEF\u91CC\u5F00 {agent}", { agent: agentName2 }),
       cwd,
       project: projectName2
     });
-    this.jobs[job.id] = job;
-    this.plugin.saveJobs();
-    let launchBin = bin;
     let preArgs = [];
     let postArgs = [];
     if (agent === "opencode") {
@@ -29203,7 +29265,6 @@ ${source}`;
       const addDir = this.vaultPath && !sameFolder(cwd, this.vaultPath) ? ["--add-dir", this.vaultPath] : [];
       preArgs = ["-w", cwd, ...addDir, ...perm, "-m", model, "--reasoning-effort", effort, "-n", name, "--"];
     } else if (agent === "hermes") {
-      launchBin = findHermesCliBinary(this.C.hermes?.path || "");
       const m = model && model !== "hermes-default" ? resolveCliModel(this.plugin, "hermes", model) : "";
       preArgs = ["chat", ...m ? ["-m", m] : [], ...effort ? ["--reasoning", effort] : [], ...this.C.hermes?.autoApprove ? ["--yolo"] : [], "-q"];
     } else if (agent === "gemini") {
@@ -29220,18 +29281,29 @@ ${source}`;
     } else {
       preArgs = [...extraArgs, "--"];
     }
-    let cmd;
-    if (process.platform === "win32") {
-      const ps1File = import_path21.default.join(dir, `run-${stamp}.ps1`);
-      await fsp9.writeFile(ps1File, buildWindowsPowerShellLauncher({ bin: launchBin, preArgs, taskFile, postArgs }), "utf8");
-      cmd = `powershell.exe -NoExit -ExecutionPolicy Bypass -File "${ps1File}"`;
-    } else {
-      const quoteArg = (a) => /^--?[A-Za-z0-9_-]*$/.test(a) ? a : shellQuote2(a);
-      const parts = [shellQuote2(launchBin), ...preArgs.map(quoteArg), `"$(cat ${shellQuote2(taskFile)})"`, ...postArgs.map(quoteArg)];
-      cmd = parts.join(" ");
+    let term;
+    try {
+      await fsp9.writeFile(taskFile, prompt, "utf8");
+      let cmd;
+      if (ps1File) {
+        const windowsCli = resolveWindowsTerminalCli(launchBin);
+        if (!windowsCli) throw new Error(t("\u65E0\u6CD5\u7528\u6B64\u6279\u5904\u7406\u6587\u4EF6\u4F20\u9012\u4EFB\u52A1\uFF0C\u8BF7\u6539\u7528 {agent} \u7684\u539F\u751F\u53EF\u6267\u884C\u6587\u4EF6\u6216 npm \u542F\u52A8\u5668", { agent: agentName2 }));
+        await fsp9.writeFile(ps1File, buildWindowsPowerShellLauncher({ bin: windowsCli.bin, preArgs: [...windowsCli.prefix, ...preArgs], taskFile, postArgs }), "utf8");
+        cmd = `powershell.exe -NoExit -ExecutionPolicy Bypass -File "${ps1File}"`;
+      } else {
+        const quoteArg = (a) => /^--?[A-Za-z0-9_-]*$/.test(a) ? a : shellQuote2(a);
+        const parts = [shellQuote2(launchBin), ...preArgs.map(quoteArg), `"$(cat ${shellQuote2(taskFile)})"`, ...postArgs.map(quoteArg)];
+        cmd = parts.join(" ");
+      }
+      term = await this.openTerminal(cmd, cwd, this.plugin.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
+      if (!term) throw new Error(t("\u65E0\u6CD5\u6253\u5F00\u7EC8\u7AEF\uFF0C\u8BF7\u68C0\u67E5\u4E3B\u529B\u7EC8\u7AEF\u8BBE\u7F6E"));
+    } catch (error) {
+      await Promise.allSettled([taskFile, ps1File].filter(Boolean).map((file) => fsp9.unlink(file)));
+      throw error;
     }
-    const term = await this.openTerminal(cmd, cwd, this.plugin.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
-    this.plugin.notice(t("\u5DF2\u5728 {terminal} \u91CC\u5F00 {agent}", { terminal: term === "terminal" ? t("\u7CFB\u7EDF\u7EC8\u7AEF") : TERMINAL_NAME[term] || t("\u7EC8\u7AEF"), agent: AGENTS[agent]?.name || agent }), 6e3);
+    this.jobs[job.id] = job;
+    this.plugin.saveJobs();
+    this.plugin.notice(t("\u5DF2\u5728 {terminal} \u91CC\u5F00 {agent}", { terminal: term === "terminal" ? t("\u7CFB\u7EDF\u7EC8\u7AEF") : TERMINAL_NAME[term] || t("\u7EC8\u7AEF"), agent: agentName2 }), 6e3);
     this.plugin.refreshUI();
     return job;
   }
@@ -36370,7 +36442,7 @@ var AgentDeckView = class extends import_obsidian4.ItemView {
         this.render();
       }
     };
-    const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings);
+    const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
     if (availableUpdate) {
       const banner = dash.createDiv({ cls: "ad-update-banner" });
       const info = banner.createDiv({ cls: "ad-update-banner__text" });
@@ -47811,7 +47883,8 @@ function renderAboutTab(tab, body) {
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("\u7248\u672C {version} \xB7 Apache-2.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("\u6B22\u8FCE\u5728 GitHub Issues \u53CD\u9988 bug\uFF0C\u6216\u5728 Roadmap \u63D0\u4EA4\u5EFA\u8BAE\u5E76\u4E3A\u4F60\u671F\u5F85\u7684\u65B9\u5411\u6295\u7968\u3002") });
-  const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true });
+  const standaloneUpdates = !hostManagesPluginUpdates(p.app);
+  const availableUpdate = standaloneUpdates ? getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true }) : null;
   if (availableUpdate) {
     const updBanner = c.createDiv({ cls: "ad-about-update" });
     const updText = updBanner.createDiv({ cls: "ad-about-update__text" });
@@ -47842,21 +47915,25 @@ function renderAboutTab(tab, body) {
       });
     }
   }
-  tab.rowToggle(c, t("\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C"), t("\u542F\u52A8\u65F6\u4E0E\u6301\u7EED\u8FD0\u884C\u671F\u95F4\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u9192\u5E76\u5728\u9762\u677F\u4E0E\u5173\u4E8E\u9875\u4FDD\u7559\u5165\u53E3"), p.settings.updateCheck !== false, (v) => {
-    p.settings.updateCheck = v;
-    p.saveSettings();
-  });
+  if (standaloneUpdates) {
+    tab.rowToggle(c, t("\u81EA\u52A8\u68C0\u67E5\u65B0\u7248\u672C"), t("\u542F\u52A8\u65F6\u4E0E\u6301\u7EED\u8FD0\u884C\u671F\u95F4\u6BCF\u5929\u6700\u591A\u68C0\u67E5\u4E00\u6B21 GitHub Releases\uFF0C\u6709\u65B0\u7248\u65F6\u63D0\u9192\u5E76\u5728\u9762\u677F\u4E0E\u5173\u4E8E\u9875\u4FDD\u7559\u5165\u53E3"), p.settings.updateCheck !== false, (v) => {
+      p.settings.updateCheck = v;
+      p.saveSettings();
+    });
+  }
   const btns = c.createDiv({ cls: "ad-btnrow" });
-  const checkBtn = tab.bigButton(btns, t("\u68C0\u67E5\u66F4\u65B0"), async () => {
-    if (checkBtn.disabled) return;
-    checkBtn.disabled = true;
-    try {
-      await p.checkForUpdates({ manual: true });
-    } finally {
-      checkBtn.disabled = false;
-      if (c.isConnected !== false) tab.display();
-    }
-  });
+  if (standaloneUpdates) {
+    const checkBtn = tab.bigButton(btns, t("\u68C0\u67E5\u66F4\u65B0"), async () => {
+      if (checkBtn.disabled) return;
+      checkBtn.disabled = true;
+      try {
+        await p.checkForUpdates({ manual: true });
+      } finally {
+        checkBtn.disabled = false;
+        if (c.isConnected !== false) tab.display();
+      }
+    });
+  }
   tab.bigButton(btns, t("\u6253\u5F00 GitHub \u4ED3\u5E93"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck"));
   tab.bigButton(btns, t("\u53CD\u9988 Issue"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
   tab.bigButton(btns, t("\u67E5\u770B Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
@@ -65600,6 +65677,7 @@ function openExternal2(plugin, url) {
   return openExternal(url, { app: plugin.app });
 }
 async function checkForUpdates(plugin, { manual = false } = {}) {
+  if (hostManagesPluginUpdates(plugin.app)) return null;
   while (plugin._updateCheckPromise) {
     if (!manual) return null;
     try {
@@ -65647,6 +65725,7 @@ async function checkForUpdates(plugin, { manual = false } = {}) {
   return await run;
 }
 function promptUpdate(plugin, info) {
+  if (hostManagesPluginUpdates(plugin.app)) return;
   if (typeof document === "undefined") return;
   const frag = document.createDocumentFragment();
   const wrap = document.createElement("div");
@@ -66124,7 +66203,9 @@ function registerPluginCommands(plugin) {
   plugin.addCommand({ id: "draft-delegation", name: t("\u59D4\u6D3E\uFF1A\u5148\u751F\u6210\u8349\u7A3F\uFF08\u4E0D\u53D1\u9001\uFF0C\u770B\u5B8C\u518D\u70B9\u59D4\u6D3E\uFF09"), callback: () => plugin.makeDispatchDraft() });
   plugin.addCommand({ id: "skills-refresh", name: t("\u6280\u80FD\uFF1A\u5237\u65B0\u6280\u80FD\u5361\uFF08\u5916\u90E8 Skill \u2192 \u5E93\u5185\u7B14\u8BB0\uFF09"), callback: () => plugin.refreshSkillCards() });
   plugin.addCommand({ id: "import-nautilus", name: t("\u5BFC\u5165\u87BA\u65CB\u65E5\u7A0B\u7684\u5386\u53F2\u7528\u91CF"), callback: () => plugin.importNautilus(true) });
-  plugin.addCommand({ id: "check-update", name: t("\u68C0\u67E5 Agent Deck \u66F4\u65B0"), callback: () => plugin.checkForUpdates({ manual: true }) });
+  if (!hostManagesPluginUpdates(plugin.app)) {
+    plugin.addCommand({ id: "check-update", name: t("\u68C0\u67E5 Agent Deck \u66F4\u65B0"), callback: () => plugin.checkForUpdates({ manual: true }) });
+  }
   plugin.addCommand({ id: "clean-jobs", name: t("\u6E05\u7406\u5DF2\u7ED3\u675F\u7684\u59D4\u6D3E\u8BB0\u5F55"), callback: () => plugin.cleanJobs() });
   plugin.addCommand({ id: "export-diagnostics", name: t("\u5BFC\u51FA\u8131\u654F\u8BCA\u65AD\u62A5\u544A\uFF08Trace / \u7248\u672C / \u7194\u65AD\u72B6\u6001\uFF09"), callback: () => plugin.exportDiagnostics() });
   plugin.addCommand({ id: "security-audit-replay", name: t("\u5B89\u5168\uFF1A\u56DE\u653E\u6700\u8FD1 30 \u5929\u4F1A\u8BDD\u7684\u5DE5\u5177\u8C03\u7528\u5E76\u751F\u6210\u5BA1\u8BA1\u62A5\u544A"), callback: () => plugin.runSecurityAuditReport() });
@@ -66373,13 +66454,15 @@ var AgentDeckPlugin = class extends import_obsidian35.Plugin {
       this.defer(() => this.recoverJobs(), 4e3);
       this.getJournalPolicy();
       this.defer(() => this.maybeOpenWelcomeShowcase().catch((e) => console.error("[agent-deck] showcase", e)), 600);
-      this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {
-      }), 12e3);
-      this.registerInterval(window.setInterval(
-        () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {
-        })),
-        UPDATE_CHECK_POLL_MS
-      ));
+      if (!hostManagesPluginUpdates(this.app)) {
+        this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {
+        }), 12e3);
+        this.registerInterval(window.setInterval(
+          () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {
+          })),
+          UPDATE_CHECK_POLL_MS
+        ));
+      }
     });
   }
   onunload() {

@@ -1,5 +1,5 @@
 import { readConversation } from "./conversation.js";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { cardPathOf, skillRefIn } from "./skill-cards.js";
 import { updateNote } from "./note-updates.js";
 import { parseThread, replyPromptText, lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-replies.js";
@@ -45,6 +45,7 @@ import {
 import {
   findAgentBinary,
   resolveInstalledAgentBinary,
+  resolveWindowsTerminalCli,
   findDshBinary,
   findAgyBinary,
   findOpenCodeBinary,
@@ -54,6 +55,8 @@ import {
   findClaudeBinary,
   findTrustedDir,
   findCodexTrustedDir,
+  findInPathDirs,
+  resolveLoginShellPath,
   cleanEnv,
   resolveCliModel,
   codexCliArgs,
@@ -84,6 +87,8 @@ export {
   findClaudeBinary,
   findTrustedDir,
   findCodexTrustedDir,
+  findInPathDirs,
+  resolveLoginShellPath,
   cleanEnv,
   resolveCliModel,
   codexCliArgs,
@@ -361,7 +366,7 @@ export function buildWindowsPowerShellLauncher({ bin, preArgs = [], taskFile = "
     ...preArgs.map((a) => psSingleQuote(stripWinLongPrefix(a))),
     ...(cleanFile ? ["$taskText"] : []),
     ...postArgs.map((a) => psSingleQuote(stripWinLongPrefix(a))),
-  ].join(" ");
+  ].join(", ");
   // Windows PowerShell 5.1 reads script source as ANSI unless it sees a Unicode BOM.
   return "\uFEFF" + [
     "$ErrorActionPreference = 'Stop'",
@@ -370,7 +375,17 @@ export function buildWindowsPowerShellLauncher({ bin, preArgs = [], taskFile = "
     cleanFile
       ? `$taskText = [System.IO.File]::ReadAllText(${psSingleQuote(cleanFile)}, [System.Text.UTF8Encoding]::new($false))`
       : "$taskText = ''",
-    `& ${psSingleQuote(cleanBin)}${invokeArgs ? " " + invokeArgs : ""}`,
+    // ProcessStartInfo avoids PowerShell 5.1's legacy native argument conversion.
+    String.raw`function ConvertTo-NativeArgument([string]$value) {
+  '"' + (($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)\z', '$1$1') + '"'
+}`,
+    `$nativeArguments = @(${invokeArgs})`,
+    `$start = [Diagnostics.ProcessStartInfo]::new(${psSingleQuote(cleanBin)})`,
+    "$start.UseShellExecute = $false",
+    "$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath",
+    "$start.Arguments = ($nativeArguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '",
+    "$child = [Diagnostics.Process]::Start($start)",
+    "try { $child.WaitForExit(); $global:LASTEXITCODE = $child.ExitCode } finally { $child.Dispose() }",
   ].join("\r\n") + "\r\n";
 }
 
@@ -1153,6 +1168,21 @@ export class Delegator {
     opts = mentionOptions(this.plugin, opts);
     if (!hasAgentCapability(opts.agent, "terminalHandoff")) return this.delegate(opts);
     const agent = opts.agent;
+    const agentName = AGENTS[agent]?.name || agent;
+    const configured = this.C[agent]?.path || "";
+    const initialBin = agent === "hermes" ? findHermesCliBinary(configured) : findAgentBinary(agent, configured);
+    let launchBin = initialBin;
+    if (configured || process.platform === "win32") {
+      launchBin = resolveInstalledAgentBinary(agent, agent === "hermes" ? initialBin : configured);
+      if (!launchBin && process.platform !== "win32") {
+        const candidate = String(agent === "hermes" ? initialBin : configured).trim();
+        if (candidate && !candidate.includes("/") && !candidate.includes("\\")) {
+          const loginPath = await resolveLoginShellPath();
+          if (loginPath) launchBin = findInPathDirs(candidate, loginPath.split(":").filter(Boolean));
+        }
+      }
+      if (!launchBin) throw new Error(t("找不到 {agent} CLI，请检查可执行文件路径", { agent: agentName }));
+    }
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
     const resolved = await this.resolveBlockContext(opts, t("要拖一个列表项"));
     const target = resolveDispatchFolder({
@@ -1202,10 +1232,9 @@ export class Delegator {
     // 任务文字放进临时文件，POSIX 用 "$(cat …)" 取、Windows 用 PowerShell 读 UTF-8 文件：多行、引号都不用转义
     const dir = path.join(os.tmpdir(), "agent-deck");
     await fsp.mkdir(dir, { recursive: true });
-    const stamp = Date.now().toString(36);
+    const stamp = randomUUID();
     const taskFile = path.join(dir, `task-${stamp}.txt`);
-    await fsp.writeFile(taskFile, prompt, "utf8");
-    const bin = findAgentBinary(agent, this.C[agent]?.path || "");
+    const ps1File = process.platform === "win32" ? path.join(dir, `run-${stamp}.ps1`) : "";
     const job = this.buildJobBase({
       agent,
       name,
@@ -1219,13 +1248,10 @@ export class Delegator {
       handoff: true,
       cli: true,
       app: agent === "codex" ? "codex_cli_rs" : "cli",
-      step: t("在终端里开 {agent}", { agent: AGENTS[agent]?.name || agent }),
+      step: t("在终端里开 {agent}", { agent: agentName }),
       cwd,
       project: projectName,
     });
-    this.jobs[job.id] = job;
-    this.plugin.saveJobs();
-    let launchBin = bin;
     let preArgs = [];
     let postArgs = [];
     if (agent === "opencode") {
@@ -1236,7 +1262,6 @@ export class Delegator {
       const addDir = this.vaultPath && !sameFolder(cwd, this.vaultPath) ? ["--add-dir", this.vaultPath] : [];
       preArgs = ["-w", cwd, ...addDir, ...perm, "-m", model, "--reasoning-effort", effort, "-n", name, "--"];
     } else if (agent === "hermes") {
-      launchBin = findHermesCliBinary(this.C.hermes?.path || "");
       const m = model && model !== "hermes-default" ? resolveCliModel(this.plugin, "hermes", model) : "";
       preArgs = ["chat", ...(m ? ["-m", m] : []), ...(effort ? ["--reasoning", effort] : []), ...(this.C.hermes?.autoApprove ? ["--yolo"] : []), "-q"];
     } else if (agent === "gemini") {
@@ -1254,18 +1279,29 @@ export class Delegator {
       // 任务前面加 --：任务常以「- TODO」开头，不加会被当成命令行参数（unknown option）
       preArgs = [...extraArgs, "--"];
     }
-    let cmd;
-    if (process.platform === "win32") {
-      const ps1File = path.join(dir, `run-${stamp}.ps1`);
-      await fsp.writeFile(ps1File, buildWindowsPowerShellLauncher({ bin: launchBin, preArgs, taskFile, postArgs }), "utf8");
-      cmd = `powershell.exe -NoExit -ExecutionPolicy Bypass -File "${ps1File}"`;
-    } else {
-      const quoteArg = (a) => (/^--?[A-Za-z0-9_-]*$/.test(a) ? a : shellQuote(a));
-      const parts = [shellQuote(launchBin), ...preArgs.map(quoteArg), `"$(cat ${shellQuote(taskFile)})"`, ...postArgs.map(quoteArg)];
-      cmd = parts.join(" ");
+    let term;
+    try {
+      await fsp.writeFile(taskFile, prompt, "utf8");
+      let cmd;
+      if (ps1File) {
+        const windowsCli = resolveWindowsTerminalCli(launchBin);
+        if (!windowsCli) throw new Error(t("无法用此批处理文件传递任务，请改用 {agent} 的原生可执行文件或 npm 启动器", { agent: agentName }));
+        await fsp.writeFile(ps1File, buildWindowsPowerShellLauncher({ bin: windowsCli.bin, preArgs: [...windowsCli.prefix, ...preArgs], taskFile, postArgs }), "utf8");
+        cmd = `powershell.exe -NoExit -ExecutionPolicy Bypass -File "${ps1File}"`;
+      } else {
+        const quoteArg = (a) => (/^--?[A-Za-z0-9_-]*$/.test(a) ? a : shellQuote(a));
+        const parts = [shellQuote(launchBin), ...preArgs.map(quoteArg), `"$(cat ${shellQuote(taskFile)})"`, ...postArgs.map(quoteArg)];
+        cmd = parts.join(" ");
+      }
+      term = await this.openTerminal(cmd, cwd, this.plugin.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
+      if (!term) throw new Error(t("无法打开终端，请检查主力终端设置"));
+    } catch (error) {
+      await Promise.allSettled([taskFile, ps1File].filter(Boolean).map(file => fsp.unlink(file)));
+      throw error;
     }
-    const term = await this.openTerminal(cmd, cwd, this.plugin.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
-    this.plugin.notice(t("已在 {terminal} 里开 {agent}", { terminal: term === "terminal" ? t("系统终端") : (TERMINAL_NAME[term] || t("终端")), agent: AGENTS[agent]?.name || agent }), 6000);
+    this.jobs[job.id] = job;
+    this.plugin.saveJobs();
+    this.plugin.notice(t("已在 {terminal} 里开 {agent}", { terminal: term === "terminal" ? t("系统终端") : (TERMINAL_NAME[term] || t("终端")), agent: agentName }), 6000);
     this.plugin.refreshUI();
     return job;
   }

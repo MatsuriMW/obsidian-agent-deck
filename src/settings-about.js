@@ -4,7 +4,7 @@ import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { agentIcon } from "./icons.js";
-import { writeClipboard, isDesktopHost } from "./host-bridge.js";
+import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "./host-bridge.js";
 import { t, currentLanguage, listCustomLocales } from "./i18n.js";
 import { getAvailableUpdate } from "./update-check.js";
 
@@ -235,7 +235,8 @@ export function renderAboutTab(tab, body) {
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("版本 {version} · Apache-2.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("欢迎在 GitHub Issues 反馈 bug，或在 Roadmap 提交建议并为你期待的方向投票。") });
-  const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true });
+  const standaloneUpdates = !hostManagesPluginUpdates(p.app);
+  const availableUpdate = standaloneUpdates ? getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true }) : null;
   if (availableUpdate) {
     const updBanner = c.createDiv({ cls: "ad-about-update" });
     const updText = updBanner.createDiv({ cls: "ad-about-update__text" });
@@ -265,17 +266,21 @@ export function renderAboutTab(tab, body) {
       });
     }
   }
-  tab.rowToggle(c, t("自动检查新版本"), t("启动时与持续运行期间每天最多检查一次 GitHub Releases，有新版时提醒并在面板与关于页保留入口"), p.settings.updateCheck !== false, (v) => { p.settings.updateCheck = v; p.saveSettings(); });
+  if (standaloneUpdates) {
+    tab.rowToggle(c, t("自动检查新版本"), t("启动时与持续运行期间每天最多检查一次 GitHub Releases，有新版时提醒并在面板与关于页保留入口"), p.settings.updateCheck !== false, (v) => { p.settings.updateCheck = v; p.saveSettings(); });
+  }
   const btns = c.createDiv({ cls: "ad-btnrow" });
-  const checkBtn = tab.bigButton(btns, t("检查更新"), async () => {
-    if (checkBtn.disabled) return;
-    checkBtn.disabled = true;
-    try { await p.checkForUpdates({ manual: true }); }
-    finally {
-      checkBtn.disabled = false;
-      if (c.isConnected !== false) tab.display();
-    }
-  });
+  if (standaloneUpdates) {
+    const checkBtn = tab.bigButton(btns, t("检查更新"), async () => {
+      if (checkBtn.disabled) return;
+      checkBtn.disabled = true;
+      try { await p.checkForUpdates({ manual: true }); }
+      finally {
+        checkBtn.disabled = false;
+        if (c.isConnected !== false) tab.display();
+      }
+    });
+  }
   tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck"));
   tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
   tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#wishlist"));

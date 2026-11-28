@@ -94,4 +94,22 @@ try{
  assert.equal(updSaves,1);
  assert.equal(updPanel.plugin.settings.updateSkippedVersion,'1.13.44');
  assert.equal(updRoot.all().find(el=>el.classList.contains('ad-update-banner')),undefined,'dismissing hides sidebar banner');
+
+ const hostManagedRoot=treeNode('div');
+ const hostManagedPanel=new AgentDeckView({
+  containerEl:{isShown:()=>true},contentEl:hostManagedRoot,
+ },{
+  app:{hostBridge:{managesPluginUpdates:true}},
+  manifest:{version:'1.13.43'},
+  settings:{
+   experimentalDashboard:false,
+   updateLatestVersion:'1.13.44',
+   updateLatestUrl:'https://github.com/MatsuriMW/obsidian-agent-deck/releases/tag/1.13.44',
+   updateSkippedVersion:'',
+  },
+  store:{get(){}},liveSessions:()=>[],recentSessions:()=>[],
+ });
+ hostManagedPanel.search='fixture';hostManagedPanel.secHead=()=>null;hostManagedPanel.renderSearch=()=>{};
+ hostManagedPanel.render();
+ assert.equal(hostManagedRoot.all().find(el=>el.classList.contains('ad-update-banner')),undefined,'sidebar hides update banner when host manages plugin updates');
 }finally{delete globalThis.document;fs.rmSync(dir,{recursive:true,force:true})}

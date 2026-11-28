@@ -1,6 +1,14 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.44**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+基线：**1.13.45**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+
+Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
+
+## 1.13.45 宿主托管更新适配与 Windows 终端交接加固（2026-11-29）
+
+- **宿主托管更新（`app.hostBridge.managesPluginUpdates`）**：`src/host-bridge.js` 新增 `hostManagesPluginUpdates(app)`，接入 `src/main.js`、`src/plugin-commands.js`、`src/plugin-diagnostics.js`（含 `checkForUpdates` 与 `promptUpdate`）、`src/settings-about.js` 与 `src/view.js`，并在 `docs/specs/architecture-and-boundaries.md` 同步契约。
+- **Windows 终端交接与 `cmd-shim` 兼容**：`delegation.js` `handoffCli` 增加前置 CLI 校验、失败不留挂起任务与临时文件清理，`buildWindowsPowerShellLauncher` 改用 `ProcessStartInfo` + `\z` 末尾反斜杠转义；`delegation-runners.js` `resolveBinaryInEnv` 支持自定义路径补全 Windows 扩展名，`resolveWindowsTerminalCli` 兼容 `cmd-shim` 6.0.3 与 `main` 布局并补充 `resolveNodeBinary` 兜底；`terminals.js` `openWindowsHost` 改用 `cmd.exe /d /c start ""`。
+- **实测范围与未测空白**：macOS arm64 全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check`、CodeRabbit 审查与 3 平台 CI（`ubuntu-latest`/`macos-latest`/`windows-latest`）覆盖本次改动；Windows 真机 GUI 与真实 Agent 账号现场复测仍待进行。
 
 ## 1.13.44 更新检查常驻入口、设置页滚动修复与 Spec 事实核实（2026-11-29）
 
@@ -67,6 +75,12 @@
 - macOS arm64 上 `npm test`、`npm run eval`、隔离 `npm run build`、`npm run check:deploy` 和 `git diff --check` 通过。用实际 Obsidian 和独立测试库，经 tmux 跑完两轮打开终端、终端委派和恢复 CLI 会话。此前也在隔离会话中实跑了 Herdr Core 和 Tern。
 - Windows Server 2025 验证机用实际 Obsidian、WezTerm 和 Ubuntu WSL 2。WezTerm 和 WSL tmux 各通过两轮，三个入口均在带空格和中文的项目目录执行探针命令。原生 CMD 回归验证了中文、引号和 `&` 参数。WezTerm 使用了适配验证机的 WebGPU 软件渲染配置。Windows 11 用户桌面与其余 Windows 终端的 GUI 待实测。[Windows 验证日志](https://github.com/MatsuriMW/obsidian-agent-deck/actions/runs/46112750724)
 - Windows 侧参考 GitHub Desktop 的安装发现和 VS Code 的系统终端回退，macOS 侧对照 OpenInTerminal 的逐终端启动方式。[GitHub Desktop](https://github.com/desktop/desktop/blob/development/app/src/lib/shells/win32.ts) · [VS Code](https://github.com/microsoft/vscode/blob/main/src/vs/platform/externalTerminal/node/externalTerminalService.ts) · [OpenInTerminal](https://github.com/ji4n1ng/OpenInTerminal)
+
+### Outline Journal 的 Windows 委派回归（2026-11-29）
+
+- `delegation.js` 在启动前校验 CLI 路径。终端返回启动成功后登记待认领会话。启动失败时清理任务载荷并返回错误，桌面宿主同步清除任务卡的「启动中」。
+- `terminals.js` 通过子进程的工作目录传递 Windows 路径。PowerShell 委派脚本用 UTF-8 读取载荷，经 `ProcessStartInfo` 传递原生进程参数。`delegation-runners.js` 识别标准 npm Node 启动器和直接转发给相邻可执行文件的批处理。其他批处理入口会显示选择提示。
+- Windows x64 Electron 在隔离 CrossOver 瓶通过 10 项委派检查。覆盖系统终端、WezTerm 缺失回退、`wt.exe` 替身、特殊字符路径、PowerShell 旧式参数模式、批处理转发、npm 启动器、未识别的批处理、缺失 CLI 和终端启动失败。真实 Agent 账号和新增改动的 Windows 真机复测留待进行。
 
 ## 1.13.39 首次缺日记统一引导共享策略与设置页顶部 TOC 发版（2026-11-27）
 

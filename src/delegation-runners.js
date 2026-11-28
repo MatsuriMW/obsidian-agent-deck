@@ -24,7 +24,7 @@ import {
   cleanEnv,
 } from "./cli-env.js";
 import { isTempPath, sameFolder } from "./project-folders.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir, stripWinLongPrefix } from "./platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
 
 const fsp = fs.promises;
@@ -238,7 +238,9 @@ function resolveBinaryInEnv(configured, candidates, names) {
   const custom = configured && String(configured).trim();
   if (custom) {
     const p = norm(custom);
-    try { if (fs.existsSync(p)) return p; } catch { /* fall through */ }
+    for (const cand of expandCandidateExts(p)) {
+      try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
+    }
     return findInPathDirs(custom, expandedPathEntries());
   }
   for (const p of candidates) {
@@ -264,6 +266,41 @@ export function resolveInstalledAgentBinary(agent, configured = "") {
   const spec = AGENT_BINARY_SPECS[agent];
   if (!spec) return resolveBinaryInEnv(configured, [], agent ? [agent] : []);
   return resolveBinaryInEnv(configured, spec.candidates(), [spec.fallback, ...(spec.altFallbacks || [])]);
+}
+
+export function resolveWindowsTerminalCli(bin, { platform = process.platform, pathDirs = null } = {}) {
+  if (!/\.(?:cmd|bat)$/i.test(bin)) return { bin, prefix: [] };
+  const useWinPath = platform === "win32" && (/^[a-zA-Z]:[\\/]|^\\\\/.test(bin) || process.platform === "win32");
+  const pathImpl = useWinPath ? path.win32 : path;
+  const dir = pathImpl.dirname(bin);
+  try {
+    const source = fs.readFileSync(bin, "utf8").trim();
+    // A pass-through into a sibling executable has no shell state to preserve.
+    const direct = /^@echo off\r?\n\s*"%~dp0\\?([^"\\/%\r\n]+\.exe)" %\*$/i.exec(source);
+    if (direct) {
+      const executable = pathImpl.join(dir, direct[1]);
+      if (fs.statSync(executable).isFile()) return { bin: executable, prefix: [] };
+    }
+    // npm cmd-shim uses local node.exe first, then PATH. Support both cmd-shim 6.0.3
+    // (SET PATHEXT inside ELSE) and main (set PATHEXT on endLocal line), anchored to
+    // the full shim header so custom batch wrappers with extra commands are rejected.
+    const npm = /^@ECHO off\r?\n\s*GOTO start\r?\n\s*:find_dp0\r?\n\s*SET dp0=%~dp0\r?\n\s*EXIT \/b\r?\n\s*:start\r?\n\s*SETLOCAL\r?\n\s*CALL :find_dp0\r?\n\s*IF EXIST "%dp0%\\node\.exe" \(\r?\n\s*SET "_prog=%dp0%\\node\.exe"\r?\n\s*\) ELSE \(\r?\n\s*SET "_prog=node"(?:\r?\n\s*SET PATHEXT=%PATHEXT:;\.JS;=;%)?\r?\n\s*\)\r?\n\s*endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & (?:set PATHEXT=%PATHEXT:;\.JS;=;% & )?"%_prog%"(?:\s+([^"&|<>%!^\r\n]+?))?\s+"%dp0%\\([^"%\r\n]+)" %\*$/i.exec(source);
+    if (npm) {
+      const nodeArgs = npm[1] ? npm[1].trim().split(/\s+/).filter(Boolean) : [];
+      if (nodeArgs.some((arg) => !/^--?[A-Za-z0-9][A-Za-z0-9._=:/-]*$/.test(arg))) return null;
+      const relEntry = useWinPath ? npm[2] : npm[2].replace(/\\/g, "/");
+      const entry = pathImpl.resolve(dir, relEntry);
+      if (!fs.statSync(entry).isFile()) return null;
+      const searchDirs = Array.isArray(pathDirs) ? [dir, ...pathDirs] : [dir, ...expandedPathEntries()];
+      const node = findInPathDirs("node.exe", searchDirs, { platform: "win32" })
+        || (Array.isArray(pathDirs) ? "" : resolveNodeBinary({
+          platform: "win32",
+          execPath: process.platform === "win32" ? process.execPath : "",
+        }));
+      if (node) return { bin: node, prefix: [...nodeArgs, entry] };
+    }
+  } catch { /* unresolved batch entry point */ }
+  return null;
 }
 
 export function uninstalledAgentsFor(plugin, available = []) {

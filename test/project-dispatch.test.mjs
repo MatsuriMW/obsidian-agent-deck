@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Delegator, ancestorLines, buildWindowsPowerShellLauncher, psSingleQuote } from '../src/delegation.js';
-import { parseCodexTrustedDirs } from '../src/delegation-runners.js';
+import { parseCodexTrustedDirs, resetLoginShellPathCache, resolveWindowsTerminalCli } from '../src/delegation-runners.js';
 import { DEFAULTS, deepMerge } from '../src/constants.js';
 import { writeMockNodeBin } from './helpers/mock-cli.mjs';
 
@@ -115,7 +115,7 @@ try {
   );
 
   // handoffCli resolves registered project folders and passes Codex -C + --add-dir vault.
-  plugin.settings.delegate.codex.path = bin;
+  plugin.settings.delegate.codex.path = process.platform === 'win32' ? process.execPath : bin;
   const termCalls = [];
   d.openTerminal = async (cmd, cwd, ...rest) => { termCalls.push({ cmd, cwd, rest }); return 'terminal'; };
   const handoffJob = await d.handoffCli({
@@ -129,12 +129,23 @@ try {
     const psMatch = /-File "([^"]+\.ps1)"/.exec(termCalls[0].cmd);
     assert.ok(psMatch, 'win32 handoffCli generates a PowerShell launcher script');
     const psNorm = fs.readFileSync(psMatch[1], 'utf8').replace(/\\/g, '/');
-    assert.ok(psNorm.includes(`'-C' '${norm(project)}'`), 'win32 codex handoffCli sets -C project cwd in ps1');
-    assert.ok(psNorm.includes(`'--add-dir' '${norm(vault)}'`), 'win32 codex handoffCli includes --add-dir vaultPath in ps1');
+    assert.ok(psNorm.includes("'-C', '" + norm(project) + "'"), 'win32 codex handoffCli sets -C project cwd in ps1');
+    assert.ok(psNorm.includes("'--add-dir', '" + norm(vault) + "'"), 'win32 codex handoffCli includes --add-dir vaultPath in ps1');
   } else {
     assert.ok(termCalls[0].cmd.includes(`-C '${norm(project)}'`), 'codex handoffCli sets -C project cwd');
     assert.ok(termCalls[0].cmd.includes(`--add-dir '${norm(vault)}'`), 'codex handoffCli includes --add-dir vaultPath');
   }
+
+  const handoffOptions = { file: { path: 'task.md' }, lines: lines(), line: 1, agent: 'codex', newSession: true };
+  const priorJobIds = Object.keys(d.jobs);
+  const brokenPath = path.join(root, 'missing-codex');
+  plugin.settings.delegate.codex.path = brokenPath;
+  await assert.rejects(() => d.handoffCli(handoffOptions), /找不到 Codex CLI/);
+  assert.equal(termCalls.length, 1, 'missing CLI must not open a terminal');
+  plugin.settings.delegate.codex.path = process.platform === 'win32' ? process.execPath : bin;
+  d.openTerminal = async () => '';
+  await assert.rejects(() => d.handoffCli(handoffOptions), /无法打开终端/);
+  assert.deepEqual(Object.keys(d.jobs), priorJobIds, 'failed terminal handoffs must not leave pending jobs');
 
   // continueSession recovers gracefully when a job's previous cwd was removed on disk.
   const goneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-gone-'));
@@ -169,7 +180,7 @@ rl.on('line', (line) => {
   // Windows PowerShell UTF-8 launcher escaping & Codex TOML trusted-dirs parsing
   assert.equal(psSingleQuote("it's $var %TEMP%"), "'it''s $var %TEMP%'");
   const psScript = buildWindowsPowerShellLauncher({
-    bin: 'C:\\Program Files\\nodejs\\codex.cmd',
+    bin: 'C:\\Program Files\\Codex\\codex.exe',
     preArgs: ['exec', '--model', "o'3"],
     taskFile: 'C:\\Users\\陈\\AppData\\Local\\Temp\\prompt.txt',
     postArgs: ['--full'],
@@ -177,7 +188,207 @@ rl.on('line', (line) => {
   assert.equal(psScript.charCodeAt(0), 0xfeff, 'Windows PowerShell must detect UTF-8 in launcher source');
   assert.match(psScript, /\[Console\]::InputEncoding/);
   assert.match(psScript, /\[System\.IO\.File\]::ReadAllText\('C:\\Users\\陈\\AppData\\Local\\Temp\\prompt\.txt'/);
-  assert.match(psScript, /& 'C:\\Program Files\\nodejs\\codex\.cmd' 'exec' '--model' 'o''3' \$taskText '--full'/);
+  assert.ok(psScript.includes("[Diagnostics.ProcessStartInfo]::new('C:\\Program Files\\Codex\\codex.exe')"));
+  assert.ok(psScript.includes("@('exec', '--model', 'o''3', $taskText, '--full')"));
+  assert.ok(psScript.includes(String.raw`(\\+)\z`), 'PowerShell native arg escaper anchors trailing backslashes at end of string');
+
+  // resolveWindowsTerminalCli resolves sibling .exe pass-throughs, cmd-shim 6.0.3 & main, and rejects custom batch scripts.
+  {
+    const winDir = path.join(root, 'win-cli');
+    const nodeDir = path.join(root, 'win-node');
+    const pkgDir = path.join(winDir, 'node_modules', 'demo');
+    fs.mkdirSync(pkgDir, { recursive: true });
+    fs.mkdirSync(nodeDir, { recursive: true });
+    const nativeExe = path.join(winDir, 'codex.exe');
+    const entryJs = path.join(pkgDir, 'cli.js');
+    const pathNodeExe = path.join(nodeDir, 'node.exe');
+    fs.writeFileSync(nativeExe, '');
+    fs.writeFileSync(entryJs, '');
+    fs.writeFileSync(pathNodeExe, '');
+
+    assert.deepEqual(resolveWindowsTerminalCli(nativeExe, { platform: 'win32' }), { bin: nativeExe, prefix: [] });
+
+    const directNoSlash = path.join(winDir, 'direct1.cmd');
+    fs.writeFileSync(directNoSlash, '@echo off\r\n"%~dp0codex.exe" %*\r\n');
+    assert.deepEqual(resolveWindowsTerminalCli(directNoSlash, { platform: 'win32' }), { bin: nativeExe, prefix: [] });
+
+    const directWithSlash = path.join(winDir, 'direct2.cmd');
+    fs.writeFileSync(directWithSlash, '@echo off\r\n"%~dp0\\codex.exe" %*\r\n');
+    assert.deepEqual(resolveWindowsTerminalCli(directWithSlash, { platform: 'win32' }), { bin: nativeExe, prefix: [] });
+
+    const shim603 = path.join(winDir, 'demo-603.cmd');
+    fs.writeFileSync(shim603, [
+      '@ECHO off',
+      'GOTO start',
+      ':find_dp0',
+      'SET dp0=%~dp0',
+      'EXIT /b',
+      ':start',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      '  SET PATHEXT=%PATHEXT:;.JS;=;%',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\demo\\cli.js" %*',
+      '',
+    ].join('\r\n'));
+    assert.deepEqual(
+      resolveWindowsTerminalCli(shim603, { platform: 'win32', pathDirs: [nodeDir] }),
+      { bin: pathNodeExe, prefix: [entryJs] },
+      'cmd-shim 6.0.3 layout resolves PATH node.exe and target script',
+    );
+
+    const shimMain = path.join(winDir, 'demo-main.cmd');
+    fs.writeFileSync(shimMain, [
+      '@ECHO off',
+      'GOTO start',
+      ':find_dp0',
+      'SET dp0=%~dp0',
+      'EXIT /b',
+      ':start',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\\node_modules\\demo\\cli.js" %*',
+      '',
+    ].join('\r\n'));
+    const localNodeExe = path.join(winDir, 'node.exe');
+    fs.writeFileSync(localNodeExe, '');
+    assert.deepEqual(
+      resolveWindowsTerminalCli(shimMain, { platform: 'win32', pathDirs: [nodeDir] }),
+      { bin: localNodeExe, prefix: [entryJs] },
+      'cmd-shim main layout prefers sibling node.exe over PATH',
+    );
+
+    const prefixedCustom = path.join(winDir, 'prefixed.cmd');
+    fs.writeFileSync(prefixedCustom, [
+      '@ECHO off',
+      'SET EXTRA=1',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\\node_modules\\demo\\cli.js" %*',
+    ].join('\r\n'));
+    assert.equal(resolveWindowsTerminalCli(prefixedCustom, { platform: 'win32', pathDirs: [nodeDir] }), null);
+
+    const customBatch = path.join(winDir, 'custom.bat');
+    fs.writeFileSync(customBatch, '@echo off\r\necho custom\r\n"%~dp0codex.exe" %*\r\n');
+    assert.equal(resolveWindowsTerminalCli(customBatch, { platform: 'win32', pathDirs: [nodeDir] }), null);
+
+    const shimFlags = path.join(winDir, 'demo-flags.cmd');
+    fs.writeFileSync(shimFlags, [
+      '@ECHO off',
+      'GOTO start',
+      ':find_dp0',
+      'SET dp0=%~dp0',
+      'EXIT /b',
+      ':start',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" --no-warnings --max-old-space-size=4096 "%dp0%\\node_modules\\demo\\cli.js" %*',
+    ].join('\r\n'));
+    assert.deepEqual(
+      resolveWindowsTerminalCli(shimFlags, { platform: 'win32', pathDirs: [nodeDir] }),
+      { bin: localNodeExe, prefix: ['--no-warnings', '--max-old-space-size=4096', entryJs] },
+      'cmd-shim with safe Node interpreter flags preserves flags ahead of entry script',
+    );
+
+    const shimChained = path.join(winDir, 'demo-chained.cmd');
+    fs.writeFileSync(shimChained, [
+      '@ECHO off',
+      'GOTO start',
+      ':find_dp0',
+      'SET dp0=%~dp0',
+      'EXIT /b',
+      ':start',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" --no-warnings & echo evil "%dp0%\\node_modules\\demo\\cli.js" %*',
+    ].join('\r\n'));
+    assert.equal(resolveWindowsTerminalCli(shimChained, { platform: 'win32', pathDirs: [nodeDir] }), null);
+
+    const shimEval = path.join(winDir, 'demo-eval.cmd');
+    fs.writeFileSync(shimEval, [
+      '@ECHO off',
+      'GOTO start',
+      ':find_dp0',
+      'SET dp0=%~dp0',
+      'EXIT /b',
+      ':start',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" -e evil "%dp0%\\node_modules\\demo\\cli.js" %*',
+    ].join('\r\n'));
+    assert.equal(resolveWindowsTerminalCli(shimEval, { platform: 'win32', pathDirs: [nodeDir] }), null);
+  }
+
+  if (process.platform !== 'win32') {
+    const loginBinDir = path.join(root, 'login-shell-bin');
+    fs.mkdirSync(loginBinDir, { recursive: true });
+    const bareName = 'my-login-codex';
+    const bareBin = path.join(loginBinDir, bareName);
+    fs.writeFileSync(bareBin, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const mockShell = path.join(root, 'mock-login-shell.sh');
+    fs.writeFileSync(mockShell, `#!/bin/sh\nprintf "__AD_PATH__%s__AD_PATH__" ${JSON.stringify(loginBinDir)}\n`, { mode: 0o755 });
+
+    const prevShell = process.env.SHELL;
+    const prevTerm = d.openTerminal;
+    const prevCodexPath = plugin.settings.delegate.codex.path;
+    const loginCalls = [];
+    process.env.SHELL = mockShell;
+    resetLoginShellPathCache();
+    d.openTerminal = async (cmd, cwd) => { loginCalls.push({ cmd, cwd }); return 'terminal'; };
+    try {
+      plugin.settings.delegate.codex.path = bareName;
+      const loginJob = await d.handoffCli({
+        file: { path: 'task.md' }, lines: lines(), line: 1, agent: 'codex', newSession: true,
+      });
+      assert.equal(loginCalls.length, 1);
+      assert.ok(loginCalls[0].cmd.includes(bareBin), 'handoffCli resolves bare CLI name from login-shell PATH');
+      assert.ok(loginJob.id);
+
+      // Directory path or missing explicit path must still be rejected immediately.
+      plugin.settings.delegate.codex.path = loginBinDir;
+      await assert.rejects(() => d.handoffCli({
+        file: { path: 'task.md' }, lines: lines(), line: 1, agent: 'codex', newSession: true,
+      }), /找不到 Codex CLI/);
+      plugin.settings.delegate.codex.path = path.join(root, 'missing', bareName);
+      await assert.rejects(() => d.handoffCli({
+        file: { path: 'task.md' }, lines: lines(), line: 1, agent: 'codex', newSession: true,
+      }), /找不到 Codex CLI/);
+    } finally {
+      if (prevShell === undefined) delete process.env.SHELL;
+      else process.env.SHELL = prevShell;
+      resetLoginShellPathCache();
+      d.openTerminal = prevTerm;
+      plugin.settings.delegate.codex.path = prevCodexPath;
+    }
+  }
 
   const parsedTrusted = parseCodexTrustedDirs([
     '[projects."C:\\\\work\\\\My Repo"]',

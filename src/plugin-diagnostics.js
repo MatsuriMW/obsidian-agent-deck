@@ -5,7 +5,7 @@ import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, STORE_VERSION, MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "./constants.js";
 import { agentDeckHomeDir } from "./platform.js";
-import { isDesktopHost, openExternal as openExternalRaw, openLocalPath, writeClipboard } from "./host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, openLocalPath, writeClipboard } from "./host-bridge.js";
 import { SUMMARY_VERSION, USAGE_CACHE_VERSION } from "./readers.js";
 import { evaluatePermissionPolicy, spawnCli, killChildProcess } from "./security.js";
 import { runSecurityAudit, renderSecurityAuditReport, parseAuditConfig } from "./security-audit.js";
@@ -303,6 +303,7 @@ export function openExternal(plugin, url) {
 }
 
 export async function checkForUpdates(plugin, { manual = false } = {}) {
+  if (hostManagesPluginUpdates(plugin.app)) return null;
   while (plugin._updateCheckPromise) {
     if (!manual) return null;
     try { await plugin._updateCheckPromise; } catch { /* handled by original caller */ }
@@ -347,6 +348,7 @@ export async function checkForUpdates(plugin, { manual = false } = {}) {
 }
 
 export function promptUpdate(plugin, info) {
+  if (hostManagesPluginUpdates(plugin.app)) return;
   if (typeof document === "undefined") return;
   const frag = document.createDocumentFragment();
   const wrap = document.createElement("div");

@@ -33,6 +33,10 @@ export function isDesktopHost(app) {
   return Boolean(app?.isDesktopHost);
 }
 
+export function hostManagesPluginUpdates(app) {
+  return app?.hostBridge?.managesPluginUpdates === true;
+}
+
 /**
  * Resolve the active Vault configuration directory name (e.g. `.obsidian` or `.outline-journal`).
  */

@@ -266,7 +266,7 @@ function decodeWindowsCommand(encoded) {
     installed.delete(wezterm);
     installed.delete(wt);
     assert.equal(await ctrl.openTerminal(task, cwd, 'wezterm'), 'terminal');
-    assert.deepEqual(calls, [['cmd.exe', ['/c', 'start', '', '/D', cwd, ...scriptArgs], cwd]]);
+    assert.deepEqual(calls, [['cmd.exe', ['/d', '/c', 'start', '', ...scriptArgs], cwd]]);
   } finally {
     if (oldPath === undefined) delete process.env.PATH;
     else process.env.PATH = oldPath;

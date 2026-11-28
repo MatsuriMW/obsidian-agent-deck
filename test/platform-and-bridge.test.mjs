@@ -47,6 +47,7 @@ import {
   uninstallTraeHooks,
 } from "../src/trae-sessions.js";
 import {
+  hostManagesPluginUpdates,
   isDesktopHost,
   vaultConfigDir,
   vaultBasePath,
@@ -170,6 +171,11 @@ test("host-bridge delegates to app.hostBridge overrides and resolves vault confi
 
   assert.equal(isDesktopHost(fakeApp), true);
   assert.equal(isDesktopHost({}), false);
+  assert.equal(hostManagesPluginUpdates({ hostBridge: { managesPluginUpdates: true } }), true);
+  assert.equal(hostManagesPluginUpdates({ hostBridge: { managesPluginUpdates: false } }), false);
+  assert.equal(hostManagesPluginUpdates({ hostBridge: { managesPluginUpdates: "yes" } }), false);
+  assert.equal(hostManagesPluginUpdates({}), false);
+  assert.equal(hostManagesPluginUpdates(null), false);
   assert.equal(vaultConfigDir(fakeApp), ".outline-journal");
   assert.equal(vaultConfigDir({}), ".obsidian");
   assert.equal(vaultBasePath(fakeApp), "/vault/root");

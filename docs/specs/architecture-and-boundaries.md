@@ -71,6 +71,7 @@
   - 委派、快照与状态控制：`delegate`, `getSessions`, `getSnapshot`, `applyCommand`, `subscribe`, `setPinned`, `setNowGroupBy`, `isLocalTrackingEnabled`, `setLocalTrackingEnabled`, `openSession`
   - 镜像块与上下文内核：`resolveMirrorLine`, `updateMirrorBlock`, `contextCore`, `clientBridge`
 - **宿主能力与本地追踪适配（`src/host-bridge.js` / `src/client-bridge.js`）**：
+  - `app.hostBridge.managesPluginUpdates` 为 `true` 时，宿主管理更新。Agent Deck 不注册检查命令和计时器，并隐藏关于页的检查控件和仪表盘更新条。未声明该能力的 Obsidian 继续使用自身的更新功能。
   - 支持宿主注入 `app.hostBridge`（`openPath`, `openExternal`, `writeClipboard`, `pickFolder`, `showSaveDialog`）与 `app.localTracking` 开关，自动识别 `.obsidian` / `.outline-journal` 配置目录（`vaultConfigDir`）与 `isDesktopHost(app)`，禁止任何业务模块裸调 `navigator.clipboard`、`window.open` 或硬编码 `.obsidian`。
   - 关闭 `localTracking` 时取消挂起写入并阻断 `UsageStore.save`/`saveSync` 写空 `usage.json`，停用后台扫描、目录 Watcher 与自动日记，保留磁盘历史与 `@agent` 委派能力。
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()`（均带重载窗口空防护）。

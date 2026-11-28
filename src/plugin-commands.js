@@ -1,5 +1,5 @@
 import { MarkdownView } from "obsidian";
-import { isDesktopHost } from "./host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost } from "./host-bridge.js";
 import { blockAt } from "./delegation.js";
 import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "./record-menu.js";
 import * as J from "./journal.js";
@@ -250,7 +250,9 @@ export function registerPluginCommands(plugin) {
   plugin.addCommand({ id: "draft-delegation", name: t("委派：先生成草稿（不发送，看完再点委派）"), callback: () => plugin.makeDispatchDraft() });
   plugin.addCommand({ id: "skills-refresh", name: t("技能：刷新技能卡（外部 Skill → 库内笔记）"), callback: () => plugin.refreshSkillCards() });
   plugin.addCommand({ id: "import-nautilus", name: t("导入螺旋日程的历史用量"), callback: () => plugin.importNautilus(true) });
-  plugin.addCommand({ id: "check-update", name: t("检查 Agent Deck 更新"), callback: () => plugin.checkForUpdates({ manual: true }) });
+  if (!hostManagesPluginUpdates(plugin.app)) {
+    plugin.addCommand({ id: "check-update", name: t("检查 Agent Deck 更新"), callback: () => plugin.checkForUpdates({ manual: true }) });
+  }
   plugin.addCommand({ id: "clean-jobs", name: t("清理已结束的委派记录"), callback: () => plugin.cleanJobs() });
   plugin.addCommand({ id: "export-diagnostics", name: t("导出脱敏诊断报告（Trace / 版本 / 熔断状态）"), callback: () => plugin.exportDiagnostics() });
   plugin.addCommand({ id: "security-audit-replay", name: t("安全：回放最近 30 天会话的工具调用并生成审计报告"), callback: () => plugin.runSecurityAuditReport() });

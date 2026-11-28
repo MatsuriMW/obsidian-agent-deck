@@ -10,6 +10,7 @@ import { t } from "./i18n.js";
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions, STANDALONE_PROJECT_ID } from "./project-workbench.js";
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
+import { hostManagesPluginUpdates } from "./host-bridge.js";
 
 export const VIEW_TYPE = "agent-deck-view";
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
@@ -192,7 +193,7 @@ export class AgentDeckView extends ItemView {
     };
     input.onkeydown = (e) => { if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; this.search = ""; this.render(); } };
 
-    const availableUpdate = getAvailableUpdate(p.manifest?.version, p.settings);
+    const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
     if (availableUpdate) {
       const banner = dash.createDiv({ cls: "ad-update-banner" });
       const info = banner.createDiv({ cls: "ad-update-banner__text" });

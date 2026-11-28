@@ -8,7 +8,7 @@ import path from "path";
 import { Plugin, MarkdownRenderChild, editorInfoField } from "obsidian";
 import { AGENTS, DEFAULTS, deepMerge, syncDelegationSettings } from "./constants.js";
 import { agentDeckHomeDir } from "./platform.js";
-import { isDesktopHost, vaultBasePath, vaultConfigDir } from "./host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost, vaultBasePath, vaultConfigDir } from "./host-bridge.js";
 import { PLUGIN_API_VERSION, createClientBridge } from "./client-bridge.js";
 import {
   AgentUsage, UsageStore, SUMMARY_VERSION,
@@ -281,11 +281,13 @@ export default class AgentDeckPlugin extends Plugin {
       this.defer(() => this.recoverJobs(), 4000);
       this.getJournalPolicy();
       this.defer(() => this.maybeOpenWelcomeShowcase().catch((e) => console.error("[agent-deck] showcase", e)), 600);
-      this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {}), 12000);
-      this.registerInterval(window.setInterval(
-        () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {})),
-        UPDATE_CHECK_POLL_MS,
-      ));
+      if (!hostManagesPluginUpdates(this.app)) {
+        this.defer(() => this.checkForUpdates({ manual: false }).catch(() => {}), 12000);
+        this.registerInterval(window.setInterval(
+          () => safeRun("updateCheck:poll", () => this.checkForUpdates({ manual: false }).catch(() => {})),
+          UPDATE_CHECK_POLL_MS,
+        ));
+      }
     });
   }
 

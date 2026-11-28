@@ -378,7 +378,7 @@ export function createTerminalController(overrides = {}) {
   function openWindowsHost(dir, args) {
     const wt = findWinBin("wt.exe");
     return !!((wt && execDetached(wt, ["-d", dir, ...args], { cwd: dir }))
-      || execDetached("cmd.exe", ["/c", "start", "", "/D", dir, ...args], { cwd: dir }));
+      || execDetached("cmd.exe", ["/d", "/c", "start", "", ...args], { cwd: dir }));
   }
 
   async function openWslTmux(bin, dir, title, args, background) {
