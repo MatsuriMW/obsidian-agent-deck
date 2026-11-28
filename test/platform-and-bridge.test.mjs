@@ -148,7 +148,7 @@ test("platform.js normalizes Windows long/UNC paths, tilde expansion, file URLs,
   const winQoder = qoderDesktopDbPaths({ homeDir: "/h", platform: "win32", env: { APPDATA: "/win/roaming" } });
   assert.ok(winQoder.some((p) => p.endsWith(path.join("Qoder", "main.sqlite"))));
   const linuxQoder = qoderDesktopDbPaths({ homeDir: "/home/a", platform: "linux", env: { XDG_CONFIG_HOME: "/xdg/cfg" } });
-  assert.ok(linuxQoder.some((p) => p.startsWith("/xdg/cfg")));
+  assert.ok(linuxQoder.some((p) => p.startsWith(path.join("/xdg/cfg"))));
 });
 
 test("host-bridge delegates to app.hostBridge overrides and resolves vault configDir/basePath", async () => {

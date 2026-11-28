@@ -1,3 +1,5 @@
+> **This project is still in an early stage and iterating rapidly, so there may be bugs or rough edges in the experience. Feedback and contributions are very welcome — feel free to open an [Issue](https://github.com/MatsuriMW/obsidian-agent-deck/issues) or [PR](https://github.com/MatsuriMW/obsidian-agent-deck/pulls), share feedback in the [Community](#community), or email me at [matsuriismywaifu@gmail.com](mailto:matsuriismywaifu@gmail.com).**
+
 <div align="center">
 
 <img src="assets/hero-banner.en.svg" width="100%" alt="Agent Deck — Markdown-first multi-client AI control deck and long-term memory loop" />
@@ -43,8 +45,6 @@ Agent Deck brings AI sessions scattered across local clients into Obsidian, keep
 - [Install](#install)
 - [Community](#community)
 - [Privacy and license](#privacy-and-license)
-
-**This project is still in an early stage and iterating rapidly, so there may be bugs or rough edges in the experience. Feedback and contributions are very welcome — feel free to open an [Issue](https://github.com/MatsuriMW/obsidian-agent-deck/issues) or [PR](https://github.com/MatsuriMW/obsidian-agent-deck/pulls), share feedback in the [Community](#community), or email me at [matsuriismywaifu@gmail.com](mailto:matsuriismywaifu@gmail.com).**
 
 ## Features
 

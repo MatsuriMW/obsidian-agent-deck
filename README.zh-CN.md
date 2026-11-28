@@ -1,3 +1,5 @@
+> **目前此项目还比较早期，正在快速迭代中，可能 bug 较多或体验上略粗糙。欢迎提 [Issue](https://github.com/MatsuriMW/obsidian-agent-deck/issues)、[PR](https://github.com/MatsuriMW/obsidian-agent-deck/pulls)，去[用户群](#用户群)反馈，或者给我发邮件（[matsuriismywaifu@gmail.com](mailto:matsuriismywaifu@gmail.com)）。**
+
 <div align="center">
 
 <img src="assets/hero-banner.svg" width="100%" alt="Agent Deck — 以 Markdown 为正本的多客户端 AI 总控台与长期记忆闭环" />
@@ -43,8 +45,6 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 - [安装](#安装)
 - [用户群](#用户群)
 - [隐私与开源协议](#隐私与开源协议)
-
-**目前此项目还比较早期，正在快速迭代中，可能 bug 较多或体验上略粗糙。欢迎提 [Issue](https://github.com/MatsuriMW/obsidian-agent-deck/issues)、[PR](https://github.com/MatsuriMW/obsidian-agent-deck/pulls)，去[用户群](#用户群)反馈，或者给我发邮件（[matsuriismywaifu@gmail.com](mailto:matsuriismywaifu@gmail.com)）。**
 
 ## 核心功能
 
