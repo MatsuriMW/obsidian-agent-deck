@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.13.49**（2026-11-30）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
+> 基线：**v1.13.50**（2026-11-30）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -8,10 +8,10 @@
 .
 ├── AGENTS.md / CLAUDE.md          # 唯一规则正本 AGENTS.md + 快速路由表；CLAUDE.md 为精简入口
 ├── eslint.config.mjs              # ESLint 9/10 扁平配置：context-core 隔离、跨端宿主桥、安全 DOM 与定时器门禁
-├── config/typecheck.json / knip.json  # 核心契约文件 // @ts-check 类型检查与死代码/孤岛扫描配置
+├── knip.json                      # 死代码与孤岛模块扫描配置
 ├── lefthook.yml / .coderabbit.yaml / sonar-project.properties  # Git pre-commit/pre-push、CodeRabbit 与 SonarQube 配置
 ├── esbuild.config.mjs             # 四入口单源打包（见下表）
-├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.49）
+├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.50）
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── context-core/              # 零 Obsidian / Electron / CM6 / i18n 依赖纯 Node Context 内核（10 文件）
@@ -30,7 +30,7 @@
 │   ├── memory-query.mjs           # 构建产物：纯 Node CLI（MEMORY_QUERY_ASSET_VERSION = 10）
 │   └── memory-mcp.mjs             # 构建产物：纯 Node stdio MCP Server（MEMORY_MCP_ASSET_VERSION = 9）
 ├── test/                          # Node 原生单测、lint 对抗测试（lint-rules.test.mjs）与协议金标准锁（protocol-golden.test.mjs）
-├── .github/workflows/ci.yml       # Linux / macOS / Windows 三端 lint、typecheck、测试、评测与构建 CI 矩阵
+├── .github/workflows/ci.yml       # Linux / macOS / Windows 三端 lint、测试、评测与构建 CI 矩阵
 ├── assets/                        # Agent 图标（agents/*.png）、架构图与演示图（零孤岛、禁视频、单图 ≤ 800 KB；大演示视频托管至 GitHub Releases）
 └── docs/                          # README.md 分级导航、task-workflow.zh-CN.md、specs/*.md、wiki/
 ```

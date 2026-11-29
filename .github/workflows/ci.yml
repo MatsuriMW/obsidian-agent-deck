@@ -30,9 +30,6 @@ jobs:
       - name: Run ESLint & architecture lint
         run: npm run lint
 
-      - name: Run JSDoc typecheck
-        run: npm run typecheck
-
       - name: Ensure sqlite3 CLI on Windows
         if: runner.os == 'Windows'
         run: choco install sqlite -y --no-progress

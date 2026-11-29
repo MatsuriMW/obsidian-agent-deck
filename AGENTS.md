@@ -31,6 +31,6 @@
 11. **媒体资产防膨胀**：`assets/` 严禁无引用孤岛文件、严禁视频文件、新图严格 `<= 800 KB`（大演示视频/录屏一律上传 GitHub Releases 并在文档引用，不进 Git 仓库）；由 [`scripts/lint-arch.mjs`](scripts/lint-arch.mjs)、[`scripts/check-staged-assets.mjs`](scripts/check-staged-assets.mjs) 与 [`lefthook.yml`](lefthook.yml) 门禁强制拦截。
 
 ## 接手、验证与交接
-- **标准门禁**：`npm run lint && npm run typecheck && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check`（改动 Swift 加跑 `swiftc -typecheck src/menubar.swift` 与 `swiftlint lint src/menubar.swift`；`eslint.config.mjs`、`scripts/lint-arch.mjs` 与 `test/protocol-golden.test.mjs` 自动守卫分层、宿主桥、多端协议与版本文档同步）。
+- **标准门禁**：`npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check`（改动 Swift 加跑 `swiftc -typecheck src/menubar.swift` 与 `swiftlint lint src/menubar.swift`；`eslint.config.mjs`、`scripts/lint-arch.mjs` 与 `test/protocol-golden.test.mjs` 自动守卫分层、宿主桥、多端协议与版本文档同步）。
 - **安装与重载**：`npm run install:plugin -- <Vault路径>`；Mac 热重载 `obsidian vault=马自立 plugin:reload id=agent-deck`。
 - **交接**：同步受影响 Spec、[`docs/task-workflow.zh-CN.md`](docs/task-workflow.zh-CN.md)（实测平台与未测空白）及 Linear `P-MAT-42`；未经确认不改版本号或打 tag。

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-agent-deck",
-  "version": "1.13.49",
+  "version": "1.13.50",
   "description": "Track local AI agents, delegate from notes, and review daily token usage and project activity in a dashboard.",
   "scripts": {
     "build": "node esbuild.config.mjs",
@@ -13,7 +13,6 @@
     "lint:arch": "node scripts/lint-arch.mjs",
     "lint:fast": "oxlint src",
     "lint": "npm run lint:eslint && npm run lint:arch",
-    "typecheck": "tsc -p config/typecheck.json",
     "check:dead": "npx --yes knip --no-exit-code",
     "lint:sonar": "SONAR_SCANNER_OPTS=\"-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7897\" sonar-scanner",
     "test": "node scripts/run-tests.mjs"
@@ -33,10 +32,8 @@
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
-    "typescript": "^7.0.2"
+    "eslint": "^10.16.0"
   },
   "dependencies": {
     "fzstd": "^0.1.1"

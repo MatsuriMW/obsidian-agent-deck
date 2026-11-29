@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.50
+
+- **移除冗余 TypeScript 开发依赖与类型检查配置（[`package.json`](package.json)、[`package-lock.json`](package-lock.json)）**：纯 JS 仓库移除未实际注解类型的 `typescript`、`@types/node` 及 `jsconfig.json`/`config/typecheck.json`，消除 Obsidian 社区插件审核的 `@typescript-eslint/no-unsafe-*` 误报并精简锁文件。
+- **弹出窗口定时器兼容修复（[`src/runtime-guard.js`](src/runtime-guard.js)、[`test/architecture-refactor.test.mjs`](test/architecture-refactor.test.mjs)）**：移除 `ManagedTimers` 与 `bindConnectedInterval` 的 `globalThis` 默认值，优先使用 `el.ownerDocument.defaultView` 与 `window` 回退以兼容 Obsidian 弹出窗口（popout window）。
+
 ## 1.13.49
 
 - **客户端归档 30 秒内即时翻 `DONE`（[`src/sync.js`](src/sync.js)、[`test/autolog.test.mjs`](test/autolog.test.mjs)）**

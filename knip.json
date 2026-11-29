@@ -15,9 +15,6 @@
     "scripts/memory-query.mjs",
     "scripts/memory-mcp.mjs"
   ],
-  "ignoreDependencies": [
-    "@types/node"
-  ],
   "ignoreUnresolved": [
     "obsidian",
     "@codemirror/.*",
