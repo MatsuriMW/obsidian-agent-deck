@@ -6,7 +6,7 @@ pre-commit:
       exclude: "scripts/memory-(query|mcp)\\.mjs"
       run: npx eslint {staged_files}
     arch-lint:
-      glob: "{src,scripts,test,docs/specs,assets,docs/wiki}/**,README*.md,CHANGELOG.md"
+      glob: "{src/**,scripts/**,test/**,docs/specs/**,assets/**,docs/wiki/**,README*.md,CHANGELOG.md}"
       run: npm run lint:arch
     staged-assets:
       run: node scripts/check-staged-assets.mjs

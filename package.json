@@ -14,7 +14,7 @@
     "lint:fast": "oxlint src",
     "lint": "npm run lint:eslint && npm run lint:arch",
     "typecheck": "tsc -p jsconfig.json",
-    "check:dead": "knip --no-exit-code",
+    "check:dead": "npx --yes knip --no-exit-code",
     "lint:sonar": "SONAR_SCANNER_OPTS=\"-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7897\" sonar-scanner",
     "test": "node scripts/run-tests.mjs"
   },
@@ -36,7 +36,6 @@
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
-    "knip": "^6.49.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
