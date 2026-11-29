@@ -35575,8 +35575,12 @@ function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session = null
 }
 
 // src/runtime-guard.js
+function defaultTimerHost(el = null) {
+  if (el?.ownerDocument?.defaultView) return el.ownerDocument.defaultView;
+  return typeof window !== "undefined" ? window : null;
+}
 var ManagedTimers = class {
-  constructor(host = globalThis) {
+  constructor(host = defaultTimerHost()) {
     this.host = host;
     this.intervals = /* @__PURE__ */ new Set();
     this.timeouts = /* @__PURE__ */ new Set();
@@ -35693,11 +35697,11 @@ async function safeRun(label, fn, { breaker = null, now = Date.now(), onError = 
     return { ok: false, skipped: false, value: void 0, error };
   }
 }
-function bindConnectedInterval(el, prop, tick, ms, host = globalThis) {
+function bindConnectedInterval(el, prop, tick, ms, host = defaultTimerHost(el)) {
   const prev = el?.[prop];
   if (prev != null) {
     try {
-      (host.clearInterval || clearInterval)(prev);
+      (host?.clearInterval || clearInterval)(prev);
     } catch {
     }
   }

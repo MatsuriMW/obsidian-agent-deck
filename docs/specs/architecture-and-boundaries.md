@@ -8,7 +8,7 @@
 .
 ├── AGENTS.md / CLAUDE.md          # 唯一规则正本 AGENTS.md + 快速路由表；CLAUDE.md 为精简入口
 ├── eslint.config.mjs              # ESLint 9/10 扁平配置：context-core 隔离、跨端宿主桥、安全 DOM 与定时器门禁
-├── jsconfig.json / knip.json      # 核心契约文件 // @ts-check 类型检查与死代码/孤岛扫描配置
+├── config/typecheck.json / knip.json  # 核心契约文件 // @ts-check 类型检查与死代码/孤岛扫描配置
 ├── lefthook.yml / .coderabbit.yaml / sonar-project.properties  # Git pre-commit/pre-push、CodeRabbit 与 SonarQube 配置
 ├── esbuild.config.mjs             # 四入口单源打包（见下表）
 ├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.49）

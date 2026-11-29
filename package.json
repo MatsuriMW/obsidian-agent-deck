@@ -13,7 +13,7 @@
     "lint:arch": "node scripts/lint-arch.mjs",
     "lint:fast": "oxlint src",
     "lint": "npm run lint:eslint && npm run lint:arch",
-    "typecheck": "tsc -p jsconfig.json",
+    "typecheck": "tsc -p config/typecheck.json",
     "check:dead": "npx --yes knip --no-exit-code",
     "lint:sonar": "SONAR_SCANNER_OPTS=\"-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7897\" sonar-scanner",
     "test": "node scripts/run-tests.mjs"

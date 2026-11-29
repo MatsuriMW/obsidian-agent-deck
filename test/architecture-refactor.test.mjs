@@ -104,6 +104,13 @@ test("ManagedTimers tracks and disposes all timers and ignores new ones after di
   assert.equal(timers.size, 0);
   assert.equal(timers.setInterval(() => {}, 1000), null);
   assert.notEqual(i1, null);
+
+  const nodeTimers = new ManagedTimers();
+  const nodeTimeout = nodeTimers.setTimeout(() => {}, 5000);
+  assert.notEqual(nodeTimeout, null);
+  assert.equal(nodeTimers.size, 1);
+  nodeTimers.dispose();
+  assert.equal(nodeTimers.size, 0);
 });
 
 test("bindConnectedInterval self-cleans when DOM widget disconnects", () => {
@@ -116,6 +123,29 @@ test("bindConnectedInterval self-cleans when DOM widget disconnects", () => {
   const el = { isConnected: true };
   let ticks = 0;
   bindConnectedInterval(el, "_adTimer", () => { ticks++; }, 500, host);
+  savedFn();
+  assert.equal(ticks, 1);
+  el.isConnected = false;
+  savedFn();
+  assert.equal(ticks, 1);
+  assert.equal(cleared, 1);
+  assert.equal(el._adTimer, null);
+});
+
+test("bindConnectedInterval defaults to el.ownerDocument.defaultView for popout windows", () => {
+  let savedFn = null;
+  let cleared = 0;
+  const popoutView = {
+    setInterval: (fn) => { savedFn = fn; return 88; },
+    clearInterval: (id) => { if (id === 88) cleared++; },
+  };
+  const el = {
+    isConnected: true,
+    ownerDocument: { defaultView: popoutView },
+  };
+  let ticks = 0;
+  bindConnectedInterval(el, "_adTimer", () => { ticks++; }, 500);
+  assert.equal(el._adTimer, 88);
   savedFn();
   assert.equal(ticks, 1);
   el.isConnected = false;

@@ -1,7 +1,12 @@
 // Lifecycle-safe timers, circuit breakers, and host-isolating execution guards.
 
+function defaultTimerHost(el = null) {
+  if (el?.ownerDocument?.defaultView) return el.ownerDocument.defaultView;
+  return typeof window !== "undefined" ? window : null;
+}
+
 export class ManagedTimers {
-  constructor(host = globalThis) {
+  constructor(host = defaultTimerHost()) {
     this.host = host;
     this.intervals = new Set();
     this.timeouts = new Set();
@@ -122,10 +127,10 @@ export async function safeRun(label, fn, { breaker = null, now = Date.now(), onE
   }
 }
 
-export function bindConnectedInterval(el, prop, tick, ms, host = globalThis) {
+export function bindConnectedInterval(el, prop, tick, ms, host = defaultTimerHost(el)) {
   const prev = el?.[prop];
   if (prev != null) {
-    try { (host.clearInterval || clearInterval)(prev); } catch { /* ignore */ }
+    try { (host?.clearInterval || clearInterval)(prev); } catch { /* ignore */ }
   }
   const set = typeof host?.setInterval === "function" ? host.setInterval.bind(host) : setInterval;
   const clr = typeof host?.clearInterval === "function" ? host.clearInterval.bind(host) : clearInterval;
