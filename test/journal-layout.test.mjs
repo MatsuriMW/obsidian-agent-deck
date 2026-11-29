@@ -190,4 +190,22 @@ console.log('PASS built-in templates: language detection, Chinese/English overri
   assert.ok(parsed.sections.active.text.includes('正在做') && parsed.sections.done.text.includes('完成任务'));
   assert.equal(hasBoundedJournalFrame('# 普通随笔\n\n- 只有一句话\n', layout), false, 'plain notes without section headings do not trigger bounded frame fallback');
 }
+// 5) 实时预览隐藏 :end 注释时，在空分区下回车把正文打到 section:<key>:end 之后、---/下一分区之前，无损吸纳回当前分区。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }));
+  const spilled = good.replace(
+    '<!-- agent-deck:section:todo:end -->',
+    '<!-- agent-deck:section:todo:end -->\n- TODO 用户在空白分区下手写的待办\n\t- 补充细节',
+  );
+  assert.throws(() => readJournalLayout(spilled), /分区标记不完整/);
+  const repaired = repairJournalLayout(spilled, layout);
+  assert.ok(repaired, 'spilled manual text right after :end before --- is absorbed back cleanly');
+  const parsed = readJournalLayout(repaired);
+  assert.ok(parsed.sections.todo.text.includes('- TODO 用户在空白分区下手写的待办'));
+  assert.ok(parsed.sections.todo.text.includes('\t- 补充细节'));
+  // 已有 test case：隔着 --- 在分区之间的 stray text 仍拒绝猜归属
+  const mangled = good.replace('<!-- agent-deck:section:done:heading -->', '- DONE 夹在分区外的条目\n<!-- agent-deck:section:done:heading -->');
+  assert.equal(repairJournalLayout(mangled, layout), null, 'ambiguous text separated by --- still returns null');
+}
 console.log('PASS marker recovery: English error code, inline glued markers, deleted sections, and heading-frame fallback');

@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.48 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.49 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -2305,6 +2305,7 @@ var dialogs_default = {
 var writers_default = {
   "\u95EE\u7B54\u6587\u4EF6\u5DF2\u88AB\u624B\u52A8\u4FEE\u6539\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF0C\u8BF7\u53E6\u5B58\u540E\u91CD\u8BD5": "The answer file was edited manually and has been preserved. Save it elsewhere before retrying",
   "\u8BF7\u5148\u5173\u95ED\u7B14\u8BB0\u4E2D\u7684\u4EE3\u7801\u5757\uFF0C\u518D\u5EFA\u7ACB\u65E5\u5FD7\u5206\u533A": "Close the code fence in this note before creating journal sections",
+  "\u81EA\u52A8\u8BB0\u65E5\u8BB0\u5DF2\u6682\u505C\uFF1A{path} \u7684\u5206\u533A\u6807\u8BB0\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u8FD0\u884C\u300C\u6574\u7406\u4ECA\u65E5\u65E5\u8BB0\u300D\u4FEE\u590D": `Auto-logging paused: section markers in {path} are incomplete. Run "Organize today's journal" to fix.`,
   // autolog.js — status notices and the organize summary.
   "\u4ECA\u5929\u7684\u65E5\u8BB0 {path} \u8FD8\u6CA1\u5EFA": "Today's journal {path} has not been created yet",
   "\u6A21\u578B\u56DE\u7684\u4E0D\u662F JSON": "The model did not return JSON",
@@ -2577,7 +2578,8 @@ var editor_default = {
   "\u786E\u8BA4\u5220\u9664\u8FD9\u4E00\u8F6E\u8BB0\u5F55": "Delete this round",
   "\u5DF2\u590D\u5236\u8FD9\u4E00\u8F6E\u8BB0\u5F55": "Copied this round",
   "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u6587\u672C": "Copy failed \u2014 select the text manually",
-  "\u5DF2\u5220\u9664\u8FD9\u4E00\u8F6E\u8BB0\u5F55": "Deleted this round"
+  "\u5DF2\u5220\u9664\u8FD9\u4E00\u8F6E\u8BB0\u5F55": "Deleted this round",
+  "Dream \u957F\u671F\u8BB0\u5FC6\u951A\u70B9 ({id})": "Dream long-term memory anchor ({id})"
 };
 
 // src/locales/en/dashboard.js
@@ -4275,6 +4277,7 @@ var zh_TW_default = {
   "\u6B63\u5728\u53D1\u9001\u2026": "\u6B63\u5728\u50B3\u9001\u2026",
   "\u95EE\u7B54\u6587\u4EF6\u5DF2\u88AB\u624B\u52A8\u4FEE\u6539\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF0C\u8BF7\u53E6\u5B58\u540E\u91CD\u8BD5": "\u554F\u7B54\u6A94\u6848\u5DF2\u88AB\u624B\u52D5\u4FEE\u6539\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF0C\u8ACB\u53E6\u5B58\u5F8C\u91CD\u8A66",
   "\u8BF7\u5148\u5173\u95ED\u7B14\u8BB0\u4E2D\u7684\u4EE3\u7801\u5757\uFF0C\u518D\u5EFA\u7ACB\u65E5\u5FD7\u5206\u533A": "\u8ACB\u5148\u95DC\u9589\u7B46\u8A18\u4E2D\u7684\u7A0B\u5F0F\u78BC\u584A\uFF0C\u518D\u5EFA\u7ACB\u65E5\u8A8C\u5206\u5340",
+  "\u81EA\u52A8\u8BB0\u65E5\u8BB0\u5DF2\u6682\u505C\uFF1A{path} \u7684\u5206\u533A\u6807\u8BB0\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u8FD0\u884C\u300C\u6574\u7406\u4ECA\u65E5\u65E5\u8BB0\u300D\u4FEE\u590D": "\u81EA\u52D5\u8A18\u65E5\u8A18\u5DF2\u66AB\u505C\uFF1A{path} \u7684\u5206\u5340\u6A19\u8A18\u4E0D\u5B8C\u6574\uFF0C\u8ACB\u57F7\u884C\u300C\u6574\u7406\u4ECA\u65E5\u65E5\u8A18\u300D\u4FEE\u5FA9",
   "\u4ECA\u5929\u7684\u65E5\u8BB0 {path} \u8FD8\u6CA1\u5EFA": "\u4ECA\u5929\u7684\u65E5\u8A18 {path} \u9084\u6C92\u5EFA",
   "\u65E5\u8BB0\u6B63\u5728\u88AB\u6539\uFF0C\u8FD9\u4E00\u8F6E\u6CA1\u5199": "\u65E5\u8A18\u6B63\u5728\u88AB\u6539\uFF0C\u9019\u4E00\u8F2A\u6C92\u5BEB",
   "\u4E0D\u518D\u7BA1\uFF1A{name}\uFF08\u8FD9\u4E00\u884C\u6CA1\u4E86\uFF09": "\u4E0D\u518D\u7BA1\uFF1A{name}\uFF08\u9019\u4E00\u884C\u6C92\u4E86\uFF09",
@@ -5066,7 +5069,8 @@ var zh_TW_default = {
   "\u5DE5\u5177\u4E0E\u9694\u79BB": "\u5DE5\u5177\u8207\u9694\u96E2",
   "\u5916\u90E8 Agent \u63D0\u793A\u8BCD": "\u5916\u90E8 Agent \u63D0\u793A\u8A5E",
   "\u672C\u673A\u5BA2\u6237\u7AEF\u63A5\u5165": "\u672C\u6A5F\u7528\u6236\u7AEF\u63A5\u5165",
-  "\u624B\u52A8\u590D\u5236\u914D\u7F6E": "\u624B\u52D5\u8907\u88FD\u8A2D\u5B9A"
+  "\u624B\u52A8\u590D\u5236\u914D\u7F6E": "\u624B\u52D5\u8907\u88FD\u8A2D\u5B9A",
+  "Dream \u957F\u671F\u8BB0\u5FC6\u951A\u70B9 ({id})": "Dream \u9577\u671F\u8A18\u61B6\u9328\u9EDE ({id})"
 };
 
 // src/i18n.js
@@ -42023,6 +42027,26 @@ function repairJournalLayout(text, layout) {
       lines.splice(insertAt, 0, endLine);
     }
   }
+  for (const key of ["active", "todo", "done", "notes"]) {
+    const endLine = `<!-- agent-deck:section:${key}:end -->`;
+    const endAt = findSectionRow((v) => v === endLine);
+    if (endAt < 0) continue;
+    const fences = fencedLines(lines);
+    let lastContentAt = -1;
+    for (let i = endAt + 1; i < lines.length; i++) {
+      if (fences.has(i)) {
+        lastContentAt = i;
+        continue;
+      }
+      const trimmed = lines[i].trim();
+      if (trimmed === "---" || MARKER_LINE_RE.test(trimmed)) break;
+      if (trimmed) lastContentAt = i;
+    }
+    if (lastContentAt > endAt) {
+      lines.splice(endAt, 1);
+      lines.splice(lastContentAt, 0, endLine);
+    }
+  }
   const presentKeys = () => {
     const out2 = /* @__PURE__ */ new Map();
     for (const key of ["active", "todo", "done", "notes"]) {
@@ -49457,6 +49481,15 @@ function matchRobotMark(line) {
   const from = m[1].length;
   return { from, to: from + m[2].length };
 }
+var MEM_ANCHOR_RE = /(\s*)(\^mem-[A-Za-z0-9-]+)\s*$/;
+function matchMemAnchor(line) {
+  const raw = String(line || "");
+  const m = MEM_ANCHOR_RE.exec(raw);
+  if (!m) return null;
+  const idStart = m.index + m[1].length;
+  if (idStart > 0 && !/\s/.test(raw[idStart - 1])) return null;
+  return { from: m.index, to: idStart + m[2].length, id: m[2] };
+}
 function agentFromAutoLogState(plugin, blockId, taskLine) {
   const all = plugin?.settings?.autoLogState;
   if (!all || typeof all !== "object") return "";
@@ -49566,6 +49599,44 @@ var AgentMarkWidget = class extends import_view6.WidgetType {
     return false;
   }
 };
+var SVG_NS2 = "http://www.w3.org/2000/svg";
+function createMemAnchorBadge(doc, id) {
+  const span = doc.createElement("span");
+  span.className = "ad-mem-anchor";
+  span.dataset.memId = id;
+  const label = t("Dream \u957F\u671F\u8BB0\u5FC6\u951A\u70B9 ({id})", { id });
+  span.title = label;
+  span.setAttribute("aria-label", label);
+  const svg = doc.createElementNS(SVG_NS2, "svg");
+  svg.setAttribute("class", "ad-mem-anchor__icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path43 = doc.createElementNS(SVG_NS2, "path");
+  path43.setAttribute("d", "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");
+  path43.setAttribute("fill", "none");
+  path43.setAttribute("stroke", "currentColor");
+  path43.setAttribute("stroke-width", "2");
+  path43.setAttribute("stroke-linecap", "round");
+  path43.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(path43);
+  span.appendChild(svg);
+  return span;
+}
+var MemAnchorWidget = class extends import_view6.WidgetType {
+  constructor(id) {
+    super();
+    this.id = id;
+  }
+  eq(other) {
+    return other.id === this.id;
+  }
+  toDOM(view) {
+    return createMemAnchorBadge(view.dom.ownerDocument, this.id);
+  }
+  ignoreEvent() {
+    return false;
+  }
+};
 function inCode2(view, pos) {
   try {
     for (let n = (0, import_language3.syntaxTree)(view.state).resolveInner(pos, 1); n; n = n.parent) {
@@ -49606,21 +49677,29 @@ function recordIconsExtension(plugin, images = AGENT_IMAGES) {
             const line = doc.lineAt(pos);
             const text = line.text;
             if (!inCode2(view, line.from)) {
+              let lineLastTo = line.from;
               const roundHit = matchRoundPrefix(text);
               if (roundHit) {
                 const rf = line.from + roundHit.from;
                 const rt = line.from + roundHit.to;
                 if (!selectionTouches(sel, rf, rt)) {
                   out.add(rf, rt, import_view6.Decoration.replace({ widget: new RoundBadgeWidget(roundHit.round) }));
+                  lineLastTo = rt;
                 }
                 for (const lbl of matchBriefLabels(text)) {
-                  out.add(line.from + lbl.from, line.from + lbl.to, import_view6.Decoration.mark({ class: "ad-record-label" }));
+                  const lf = line.from + lbl.from;
+                  const lt = line.from + lbl.to;
+                  out.add(lf, lt, import_view6.Decoration.mark({ class: "ad-record-label" }));
+                  if (lt > lineLastTo) lineLastTo = lt;
                 }
               } else {
                 const briefLabels = text.includes("\u{1F4AC}") ? matchBriefLabels(text) : [];
                 if (briefLabels.length) {
                   for (const lbl of briefLabels) {
-                    out.add(line.from + lbl.from, line.from + lbl.to, import_view6.Decoration.mark({ class: "ad-record-label" }));
+                    const lf = line.from + lbl.from;
+                    const lt = line.from + lbl.to;
+                    out.add(lf, lt, import_view6.Decoration.mark({ class: "ad-record-label" }));
+                    if (lt > lineLastTo) lineLastTo = lt;
                   }
                 } else if (text.includes("\u{1F916}")) {
                   const robotHit = matchRobotMark(text);
@@ -49631,8 +49710,19 @@ function recordIconsExtension(plugin, images = AGENT_IMAGES) {
                       const agent = resolveLineAgent(getLines(), line.number - 1, { plugin, path: path43, doc });
                       if (agent && images?.[agent]) {
                         out.add(rf, rt, import_view6.Decoration.replace({ widget: new AgentMarkWidget(agent, images) }));
+                        lineLastTo = rt;
                       }
                     }
+                  }
+                }
+              }
+              if (text.includes("^mem-")) {
+                const memHit = matchMemAnchor(text);
+                if (memHit) {
+                  const mf = line.from + memHit.from;
+                  const mt = line.from + memHit.to;
+                  if (mf >= lineLastTo && !selectionTouches(sel, mf, mt)) {
+                    out.add(mf, mt, import_view6.Decoration.replace({ widget: new MemAnchorWidget(memHit.id) }));
                   }
                 }
               }
@@ -52586,6 +52676,7 @@ var AutoLog = class {
     this._born = Date.now();
     this._at = 0;
     this._err = "";
+    this._layoutWarned = "";
   }
   get cfg() {
     return this.p.settings;
@@ -52685,7 +52776,16 @@ var AutoLog = class {
   // 新写一块：AI 区域在的时候一定写进区域里；还没有区域才按用户选择的插入位置建区
   placeBlock(text, blockLines) {
     const block = blockLines.join("\n");
-    let custom = readJournalLayout(text);
+    let custom;
+    try {
+      custom = readJournalLayout(text);
+    } catch (err2) {
+      if (!isJournalLayoutIncompleteError(err2)) throw err2;
+      const repaired = repairJournalLayout(text, configuredJournalLayout(this.cfg));
+      if (!repaired) throw err2;
+      text = repaired;
+      custom = readJournalLayout(text);
+    }
     if (!custom) {
       const placementPolicy = typeof this.p.getJournalPolicy === "function" ? this.p.getJournalPolicy() : this.cfg.journalPolicy;
       text = renderJournal(planJournal(text, {
@@ -53097,11 +53197,20 @@ var AutoLog = class {
       if (archived.length) report.updated = true;
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
       await this.p.saveSettings();
+      this._layoutWarned = "";
       return report;
     } catch (e) {
       console.error("[agent-deck] \u81EA\u52A8\u8BB0\u65E5\u8BB0\u5931\u8D25", e);
       report.error = String(e.message || e);
       if (e?.code) report.errorCode = e.code;
+      const isLayoutErr = e?.code === JOURNAL_LAYOUT_INCOMPLETE || isJournalLayoutIncompleteError(e);
+      if (!manual && notify && isLayoutErr) {
+        const warnDay = this.dayKey();
+        if (this._layoutWarned !== warnDay) {
+          this._layoutWarned = warnDay;
+          new import_obsidian14.Notice(t("\u81EA\u52A8\u8BB0\u65E5\u8BB0\u5DF2\u6682\u505C\uFF1A{path} \u7684\u5206\u533A\u6807\u8BB0\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u8FD0\u884C\u300C\u6574\u7406\u4ECA\u65E5\u65E5\u8BB0\u300D\u4FEE\u590D", { path: this.journalPath(warnDay) }), 1e4);
+        }
+      }
       return report;
     }
   }
@@ -53522,6 +53631,17 @@ function safeTopRule(text) {
   }
 }
 var STATE_KW2 = STATE_KW;
+function resolveDoneClockSegs(info, span) {
+  if (info?.segs?.length) return info.segs;
+  if (!span?.start || !span?.end) return [];
+  const toMin = (hhmm) => {
+    const [h, m] = String(hhmm).split(":").map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return ((h * 60 + m - dayOffset()) % 1440 + 1440) % 1440;
+  };
+  const a = toMin(span.start), b = toMin(span.end);
+  return a != null && b != null ? [[a, b < a ? b + 1440 : b]] : [];
+}
 var JournalSync = class {
   constructor(plugin) {
     this.p = plugin;
@@ -53706,9 +53826,10 @@ var JournalSync = class {
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
         let next = text;
         this._reopenedInPass = false;
+        this._stateDirtyInPass = false;
         if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
         if (this.cfg.agentKw !== false) next = this.keywords(next);
-        if (this._reopenedInPass) stateDirty = true;
+        if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
         if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
         if (this.cfg.kidBlocks !== false) {
           next = this.spawnAll(next);
@@ -53726,9 +53847,10 @@ var JournalSync = class {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
           let next = text;
           this._reopenedInPass = false;
+          this._stateDirtyInPass = false;
           if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
           if (this.cfg.agentKw !== false) next = this.keywords(next);
-          if (this._reopenedInPass) stateDirty = true;
+          if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
           if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
           next = this.spawnAll(next);
           next = this.sides(next);
@@ -53999,35 +54121,97 @@ var JournalSync = class {
     if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor);
     return cleanCompletedIdentifiers(out);
   }
-  // 自动记日记建的条目没有 🔗 行，靠 ^blockId / 名字认：也跟着会话在 DOING 和中间态之间切。
-  // 只动 DOING 和 TOREVIEW 这类中间态；PAUSED / DONE 归 AutoLog 管，你改成别的不碰；归档的交给 AutoLog 记 DONE。
-  // 同一行挂了几个会话：有一个在跑就是 DOING，否则取第一个停下来的状态
+  // 自动记日记建的条目没有 🔗 行，靠 ^blockId / 名字认：跟着会话在 DOING 与中间态之间切，
+  // 客户端归档且同任务全部会话均已归档时也在此处（30 秒轮询内）立即翻成 DONE；PAUSED 闲置切换仍归 AutoLog 管。
+  // 同一行挂了几个会话：全部归档则翻 DONE；否则有一个在跑就是 DOING，或取第一个停下来的状态。
   autoKeywords(text, spanFor) {
-    const daySt = (this.cfg.autoLogState || {})[dayKeyToday(this.cfg)] || {};
+    const allState = this.cfg.autoLogState || {};
+    const today = dayKeyToday(this.cfg);
     const linked = linkMap(text);
-    const want = /* @__PURE__ */ new Map();
-    for (const [sid, rec] of Object.entries(daySt)) {
-      if (!rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.archived(sid) || this.usage?.isSubagentSession?.(sid)) continue;
-      const m = this.usage.meta.get(sid);
-      if (!m) continue;
-      if (this.usage?.delegatedOwnerOf?.(sid, m.agent) || m.agent && m.agent !== "t3code" && this.usage?.t3OwnerOf?.(sid)) continue;
-      const found = findTask(text, rec.key, rec.blockId || "", sid);
-      if (found && isManualTask(this.cfg, text.split("\n")[found.line])) continue;
-      const canReopen = Boolean(found && found.kw === "DONE" && rec.archivedDone && !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]));
-      if (!found || !(found.kw === "DOING" || AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED" || canReopen)) continue;
-      const kw = m.state === "run" ? "DOING" : STATE_KW2[m.state] || (canReopen ? "PAUSED" : "");
-      if (!kw) continue;
-      if (kw === "DOING" || !want.has(found.line)) want.set(found.line, { kw, sid, canReopen, rec, agent: m.agent });
-    }
-    if (!want.size) return text;
     const ls = text.split("\n");
+    const byLine = /* @__PURE__ */ new Map();
+    const resolveSpan = typeof spanFor === "function" ? spanFor : (sid, p, lines, n, kw) => this.sessionTimeSpan(sid, p, lines, n, kw);
+    const inspectBucket = (dayBucket, isToday) => {
+      if (!dayBucket || typeof dayBucket !== "object") return;
+      for (const [sid, rec] of Object.entries(dayBucket)) {
+        if (!rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid)) continue;
+        if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
+        const m = this.usage.meta.get(sid);
+        const selfAgent = rec.agent || m?.agent || "";
+        if (this.usage?.delegatedOwnerOf?.(sid, selfAgent) || selfAgent && selfAgent !== "t3code" && this.usage?.t3OwnerOf?.(sid)) continue;
+        const found = findTask(text, rec.key, rec.blockId || "", sid);
+        if (!found || isManualTask(this.cfg, ls[found.line])) continue;
+        let list = byLine.get(found.line);
+        if (!list) {
+          list = [];
+          byLine.set(found.line, list);
+        }
+        list.push({ sid, rec, found, dayBucket, archived: this.archived(sid), meta: m });
+      }
+    };
+    inspectBucket(allState[today], true);
+    for (const [d, bucket] of Object.entries(allState)) {
+      if (d !== today) inspectBucket(bucket, false);
+    }
+    if (!byLine.size) return text;
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     let changed = false;
-    for (const [n, { kw, sid, canReopen, rec, agent }] of [...want.entries()].sort((a, b) => b[0] - a[0])) {
+    for (const [n, entries] of [...byLine.entries()].sort((a, b) => b[0] - a[0])) {
       const p = splitTask(ls[n]);
       if (!p || p.cb || !p.kw) continue;
-      const span = spanFor(sid, p, ls, n, kw);
-      let nextLine = formatSessionTaskLine(p, { ...span, kw, showTimeRange });
+      const curKw = entries[0].found.kw;
+      if (!DONE_KWS.includes(curKw) && entries.every((e) => e.archived)) {
+        const allSiblingsArchived = entries.every(({ rec: rec2, dayBucket }) => !rec2.blockId || Object.entries(dayBucket).every(
+          ([otherSid, otherRec]) => !otherRec || otherRec.skip || otherRec.gone || otherRec.blockId !== rec2.blockId || this.archived(otherSid)
+        ));
+        const manualLocked = entries.some(({ rec: rec2 }) => rec2.blockId && this.cfg.manualTaskStates?.[rec2.blockId]);
+        if (allSiblingsArchived && !manualLocked) {
+          let primary = entries[0];
+          for (const e of entries) {
+            if ((e.meta?.lastAt || 0) > (primary.meta?.lastAt || 0)) primary = e;
+          }
+          const targetSids = entries.map((e) => e.sid);
+          const info = this.segmentsForTask(targetSids);
+          const span2 = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info?.segs);
+          const nextLine2 = formatSessionTaskLine(p, { ...span2 || {}, kw: "DONE", showTimeRange });
+          if (nextLine2 !== ls[n]) {
+            ls[n] = nextLine2;
+            changed = true;
+          }
+          const clockSegs = resolveDoneClockSegs(info, span2);
+          if (clockSegs.length) {
+            if (upsertClockLine(ls, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0))) changed = true;
+          }
+          for (const { rec: rec2, meta } of entries) {
+            rec2.status = "done";
+            rec2.archivedDone = true;
+            rec2.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
+            rec2.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
+            delete rec2.fresh;
+            delete rec2.parkedAt;
+            delete rec2.hold;
+            delete rec2.autoPaused;
+            delete rec2.autoKw;
+            delete rec2.doneHint;
+          }
+          this._stateDirtyInPass = true;
+          continue;
+        }
+      }
+      let winner = null;
+      for (const e of entries) {
+        if (e.archived || !e.meta) continue;
+        const { sid: sid2, rec: rec2, found, meta } = e;
+        const canReopen2 = Boolean(found.kw === "DONE" && rec2.archivedDone && !(rec2.blockId && this.cfg.manualTaskStates?.[rec2.blockId]));
+        if (!(found.kw === "DOING" || AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED" || canReopen2)) continue;
+        const kw2 = meta.state === "run" ? "DOING" : STATE_KW2[meta.state] || (canReopen2 ? "PAUSED" : "");
+        if (!kw2) continue;
+        if (kw2 === "DOING" || !winner) winner = { kw: kw2, sid: sid2, canReopen: canReopen2, rec: rec2, agent: meta.agent };
+      }
+      if (!winner) continue;
+      const { kw, sid, canReopen, rec, agent } = winner;
+      const span = resolveSpan(sid, p, ls, n, kw);
+      let nextLine = formatSessionTaskLine(p, { ...span || {}, kw, showTimeRange });
       if (canReopen) {
         const restored = ensureBlockId(nextLine, rec.blockId || makeBlockId(sid, agent));
         nextLine = restored.line;
@@ -54037,6 +54221,7 @@ var JournalSync = class {
         delete rec.doneRounds;
         rec.status = kw === "DOING" ? "doing" : "paused";
         this._reopenedInPass = true;
+        this._stateDirtyInPass = true;
       }
       if (nextLine !== ls[n]) {
         ls[n] = nextLine;
@@ -54068,16 +54253,7 @@ var JournalSync = class {
     const span = this.sessionTimeSpan(sid, p, lines, n, "DONE", info?.segs);
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     lines[n] = formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
-    let clockSegs = info?.segs?.length ? info.segs : [];
-    if (!clockSegs.length && span.start && span.end) {
-      const toMin = (hhmm) => {
-        const [h, m] = String(hhmm).split(":").map(Number);
-        if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-        return ((h * 60 + m - dayOffset()) % 1440 + 1440) % 1440;
-      };
-      const a = toMin(span.start), b = toMin(span.end);
-      if (a != null && b != null) clockSegs = [[a, b < a ? b + 1440 : b]];
-    }
+    const clockSegs = resolveDoneClockSegs(info, span);
     if (clockSegs.length) {
       upsertClockLine(lines, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0));
     }

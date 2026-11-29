@@ -769,5 +769,143 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
       entry && [...entry.summary].length > 25 && [...entry.summary].length <= 32, entry);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// AutoLog 写入新会话时遇到实时预览导致的 :end 溢出手写待办，自动无损修回原分区而不卡死
+{
+  const layoutJournal = [
+    "---",
+    "journal: 每日",
+    "---",
+    "<!-- agent-deck:layout:start -->",
+    "",
+    "---",
+    "<!-- agent-deck:section:done:heading -->",
+    "## 已完成",
+    "<!-- agent-deck:section:done:end -->",
+    "",
+    "---",
+    "<!-- agent-deck:section:active:heading -->",
+    "## 正在做",
+    "<!-- agent-deck:section:active:end -->",
+    "",
+    "---",
+    "<!-- agent-deck:section:todo:heading -->",
+    "## 还要做",
+    "<!-- agent-deck:section:todo:end -->",
+    "- TODO 手写待办在 :end 外",
+    "\t- 子项不丢",
+    "---",
+    "<!-- agent-deck:layout:end -->",
+    "",
+  ].join("\n");
+  const sid = "autolog-heal-spill-1";
+  const p = fakePlugin(layoutJournal, [{ sid, agent: "antigravity", min: 5, segs: nowSegs(5), title: "修日记分区" }], { [sid]: { title: "修日记分区", lastText: "已修好", rounds: [] } });
+  const al = new AutoLog(p);
+  al.ask = async () => new Map([[sid, { label: "修日记分区", proj: "", summary: "已修好", kind: "code", matchKey: null, done: false, todos: [], skip: false }]]);
+  const r = await al.runOnce({ fallback: true, manual: true, notify: false });
+  const out = p.journal;
+  check("AutoLog auto-heals section:todo:end spill without error", !r.error && out.includes("修日记分区"), { r, out });
+  check("AutoLog preserves user todo items inside ## 还要做 when healing",
+    out.indexOf("- TODO 手写待办在 :end 外") > out.indexOf("## 还要做")
+    && out.indexOf("\t- 子项不丢") < out.indexOf("<!-- agent-deck:section:todo:end -->"),
+    out);
+}
+{ // JournalSync 30 秒轮询路径下，客户端归档的 AutoLog 🤖 条目（DOING / PAUSED / TOREVIEW）立即翻 DONE、补 ⏱ 并写 archivedDone；取消归档后再重开
+  const sidRun = "sync-instant-done-1";
+  const sidPaused = "sync-instant-done-2";
+  const sidReview = "sync-instant-done-3";
+  const sidManual = "sync-instant-manual-4";
+  const sidMultiA = "sync-instant-multi-a";
+  const sidMultiB = "sync-instant-multi-b";
+  const segs = nowSegs(12);
+  const startClock = J.clock(segs[0][0]);
+  const idRun = J.makeBlockId(sidRun, "antigravity", "run");
+  const idPaused = J.makeBlockId(sidPaused, "antigravity", "pause");
+  const idReview = J.makeBlockId(sidReview, "antigravity", "rev");
+  const idMan = J.makeBlockId(sidManual, "antigravity", "man");
+  const idMulti = J.makeBlockId(sidMultiA, "antigravity", "multi");
+  const note = [
+    `- DOING 🤖 ${startClock} **进行中归档** ^${idRun}`,
+    `- PAUSED 🤖 ${startClock} **暂停中归档** ^${idPaused}`,
+    `- TOREVIEW 🤖 ${startClock} **待复核归档** ^${idReview}`,
+    `- PAUSED 🤖 ${startClock} **手动锁定暂停** ^${idMan}`,
+    `- DOING 🤖 ${startClock} **多会话共享任务** ^${idMulti}`,
+  ].join("\n");
+  const p = fakePlugin(
+    note,
+    [
+      { sid: sidRun, agent: "antigravity", min: 12, segs },
+      { sid: sidPaused, agent: "antigravity", min: 12, segs },
+      { sid: sidReview, agent: "antigravity", min: 12, segs },
+      { sid: sidManual, agent: "antigravity", min: 12, segs },
+      { sid: sidMultiA, agent: "antigravity", min: 12, segs },
+      { sid: sidMultiB, agent: "claude", min: 12, segs },
+    ],
+    {
+      [sidRun]: { agent: "antigravity", state: "wait", lastAt: Date.now() },
+      [sidPaused]: { agent: "antigravity", state: "wait", lastAt: Date.now() },
+      [sidReview]: { agent: "antigravity", state: "wait", lastAt: Date.now() },
+      [sidManual]: { agent: "antigravity", state: "wait", lastAt: Date.now() },
+      [sidMultiA]: { agent: "antigravity", state: "wait", lastAt: Date.now() },
+      [sidMultiB]: { agent: "claude", state: "wait", lastAt: Date.now() },
+    },
+    {
+      manualTaskStates: { [idMan]: true },
+      autoLogState: {
+        [dayKeyToday({ dayCutoff: 0 })]: {
+          [sidRun]: { key: "🤖 **进行中归档**", label: "🤖 **进行中归档**", blockId: idRun, status: "doing", agent: "antigravity" },
+          [sidPaused]: { key: "🤖 **暂停中归档**", label: "🤖 **暂停中归档**", blockId: idPaused, status: "paused", agent: "antigravity" },
+          [sidReview]: { key: "🤖 **待复核归档**", label: "🤖 **待复核归档**", blockId: idReview, status: "paused", agent: "antigravity" },
+          [sidManual]: { key: "🤖 **手动锁定暂停**", label: "🤖 **手动锁定暂停**", blockId: idMan, status: "paused", agent: "antigravity" },
+          [sidMultiA]: { key: "🤖 **多会话共享任务**", label: "🤖 **多会话共享任务**", blockId: idMulti, status: "doing", agent: "antigravity" },
+          [sidMultiB]: { key: "🤖 **多会话共享任务**", label: "🤖 **多会话共享任务**", blockId: idMulti, status: "doing", agent: "claude" },
+        },
+      },
+    },
+  );
+  p.usage.archived.add(sidRun);
+  p.usage.archived.add(sidPaused);
+  p.usage.archived.add(sidReview);
+  p.usage.archived.add(sidManual);
+  p.usage.archived.add(sidMultiA);
+  const sync = new JournalSync(p);
+  const day = dayKeyToday(p.settings);
+  const daySt = p.settings.autoLogState[day];
+
+  let out = J.cleanCompletedIdentifiers(sync.keywords(note));
+  check("JournalSync flips DOING/PAUSED/TOREVIEW archived AutoLog entries immediately to DONE",
+    /^- DONE .*进行中归档\*\*$/m.test(out)
+    && /^- DONE .*暂停中归档\*\*$/m.test(out)
+    && /^- DONE .*待复核归档\*\*$/m.test(out)
+    && out.includes("⏱"),
+    out);
+  check("JournalSync marks archivedDone on completed AutoLog state",
+    daySt[sidRun].archivedDone === true && daySt[sidRun].status === "done", daySt[sidRun]);
+  check("JournalSync respects manualTaskStates on archived AutoLog entry",
+    out.includes("- PAUSED 🤖") && out.includes(`^${idMan}`), out);
+  check("JournalSync waits until all sibling sessions on shared blockId are archived",
+    out.includes(`**多会话共享任务** ^${idMulti}`) && !/- DONE .*多会话共享任务/m.test(out), out);
+
+  // 第二个同任务会话也归档后，立即翻成 DONE
+  p.usage.archived.add(sidMultiB);
+  out = J.cleanCompletedIdentifiers(sync.keywords(out));
+  check("JournalSync flips multi-session AutoLog entry to DONE once last session archives",
+    /^- DONE .*多会话共享任务\*\*$/m.test(out) && daySt[sidMultiA].archivedDone === true && daySt[sidMultiB].archivedDone === true,
+    out);
+
+  // 取消归档后立即重新打开并恢复 blockId
+  p.usage.archived.delete(sidRun);
+  p.usage.meta.get(sidRun).state = "run";
+  out = J.cleanCompletedIdentifiers(sync.keywords(out));
+  check("JournalSync reopens unarchived AutoLog entry and restores blockId",
+    out.includes(`**进行中归档** ^${idRun}`) && daySt[sidRun].archivedDone === undefined,
+    out);
+
+  // autoLogArchiveDone=false 时不自动翻 DONE
+  p.settings.autoLogArchiveDone = false;
+  p.usage.archived.add(sidRun);
+  const untouched = sync.keywords(out);
+  check("JournalSync skips instant archive DONE when autoLogArchiveDone is false",
+    !/- DONE .*进行中归档/m.test(untouched), untouched);
+}
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all passed");

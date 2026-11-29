@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.49
+
+- **客户端归档 30 秒内即时翻 `DONE`（[`src/sync.js`](src/sync.js)、[`test/autolog.test.mjs`](test/autolog.test.mjs)）**
+  - `JournalSync.autoKeywords()` 检测并入同一任务或同一会话已归档的 `🤖` 自动追踪条目时，在 `DOING` / `PAUSED` / `TOREVIEW` 状态下即时翻转为 `DONE` 并补写 `⏱` 耗时，同时遵守多会话共存保护与人工状态锁定（`manualTaskStates`）。
+- **Live Preview 日记分区 `:end` 溢出自动自愈与后台提醒（[`src/journal-layout.js`](src/journal-layout.js)、[`src/autolog.js`](src/autolog.js)、[`test/journal-layout.test.mjs`](test/journal-layout.test.mjs)、[`test/autolog.test.mjs`](test/autolog.test.mjs)）**
+  - `repairJournalLayout()` 无损回收紧跟在 `section:<key>:end` 之后的手动行到对应分区结束标记前；`placeBlock()` 遇到 `JOURNAL_LAYOUT_INCOMPLETE` 时自动自愈并按日去重提示无法自动修复的异常。
+- **Dream 长期记忆硬锚点 `^mem-*` 折叠为微徽标（[`src/record-icons.js`](src/record-icons.js)、[`src/styles/views/record-views.css`](src/styles/views/record-views.css)、[`test/record-icons.test.mjs`](test/record-icons.test.mjs)）**
+  - 编辑器将行尾 `^mem-*` 块引用锚点渲染为轻量微徽标，兼顾跳转锚点能力与正文阅读整洁度。
+
 ## 1.13.48
 
 - **任务状态右键菜单分组与配色优化（[`src/task-status.js`](src/task-status.js)、[`src/styles/views/keyword.css`](src/styles/views/keyword.css)、[`test/task-status.test.mjs`](test/task-status.test.mjs)）**：改用非原生 `.ad-status-menu` 分组展示常用任务状态与 `data-ad-kw` 语义配色，并将全部 AI 状态收拢至「AI 状态」子菜单。

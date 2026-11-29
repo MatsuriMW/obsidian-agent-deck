@@ -18,7 +18,7 @@ import { sessionProjectName } from "./readers.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule } from "./organize-journal.js";
-import { readJournalLayout, configuredJournalLayout } from "./journal-layout.js";
+import { readJournalLayout, configuredJournalLayout, repairJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { condenseUserPrompt } from "./prompt-text.js";
 import {
   resolveConclusionConfig, prepareReplyForSummary, prepareTaskForSummary,
@@ -41,6 +41,7 @@ export class AutoLog {
     this._born = Date.now();
     this._at = 0;            // 上一次整理的时刻；0 = 启动后还没整理过
     this._err = "";
+    this._layoutWarned = "";
   }
 
   get cfg() { return this.p.settings; }
@@ -132,7 +133,16 @@ export class AutoLog {
   // 新写一块：AI 区域在的时候一定写进区域里；还没有区域才按用户选择的插入位置建区
   placeBlock(text, blockLines) {
     const block = blockLines.join("\n");
-    let custom = readJournalLayout(text);
+    let custom;
+    try {
+      custom = readJournalLayout(text);
+    } catch (err) {
+      if (!isJournalLayoutIncompleteError(err)) throw err;
+      const repaired = repairJournalLayout(text, configuredJournalLayout(this.cfg));
+      if (!repaired) throw err;
+      text = repaired;
+      custom = readJournalLayout(text);
+    }
     if (!custom) {
       const placementPolicy = typeof this.p.getJournalPolicy === "function"
         ? this.p.getJournalPolicy()
@@ -550,11 +560,20 @@ export class AutoLog {
       if (archived.length) report.updated = true;
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
       await this.p.saveSettings();
+      this._layoutWarned = "";
       return report;
     } catch (e) {
       console.error("[agent-deck] 自动记日记失败", e);
       report.error = String(e.message || e);
       if (e?.code) report.errorCode = e.code;
+      const isLayoutErr = e?.code === JOURNAL_LAYOUT_INCOMPLETE || isJournalLayoutIncompleteError(e);
+      if (!manual && notify && isLayoutErr) {
+        const warnDay = this.dayKey();
+        if (this._layoutWarned !== warnDay) {
+          this._layoutWarned = warnDay;
+          new Notice(t("自动记日记已暂停：{path} 的分区标记不完整，请运行「整理今日日记」修复", { path: this.journalPath(warnDay) }), 10000);
+        }
+      }
       return report;
     }
   }

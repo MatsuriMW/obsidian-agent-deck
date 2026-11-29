@@ -144,6 +144,29 @@ export function repairJournalLayout(text, layout) {
     }
   }
 
+  // 2.5) 实时预览隐藏了 :end 注释时，在空分区下回车容易把正文打到 section:<key>:end 之后、---/下一分区之前；
+  // 若该缝隙仅有内容而无其他标记或分割线，将其无损吸纳回当前分区。
+  for (const key of ['active', 'todo', 'done', 'notes']) {
+    const endLine = `<!-- agent-deck:section:${key}:end -->`;
+    const endAt = findSectionRow((v) => v === endLine);
+    if (endAt < 0) continue;
+    const fences = fencedLines(lines);
+    let lastContentAt = -1;
+    for (let i = endAt + 1; i < lines.length; i++) {
+      if (fences.has(i)) {
+        lastContentAt = i;
+        continue;
+      }
+      const trimmed = lines[i].trim();
+      if (trimmed === '---' || MARKER_LINE_RE.test(trimmed)) break;
+      if (trimmed) lastContentAt = i;
+    }
+    if (lastContentAt > endAt) {
+      lines.splice(endAt, 1);
+      lines.splice(lastContentAt, 0, endLine);
+    }
+  }
+
   // 3) 恰好缺了 1 个分区（只剩 2 个分区）时：优先用框架内可见 ## 标题找回，否则确认全文无重复标题后按顺序补空分区。
   const presentKeys = () => {
     const out = new Map();

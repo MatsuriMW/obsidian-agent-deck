@@ -26,6 +26,18 @@ import { detailForRound } from "./log-detail.js";
 
 const STATE_KW = J.STATE_KW;
 
+function resolveDoneClockSegs(info, span) {
+  if (info?.segs?.length) return info.segs;
+  if (!span?.start || !span?.end) return [];
+  const toMin = (hhmm) => {
+    const [h, m] = String(hhmm).split(":").map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return (((h * 60 + m - J.dayOffset()) % 1440) + 1440) % 1440;
+  };
+  const a = toMin(span.start), b = toMin(span.end);
+  return a != null && b != null ? [[a, b < a ? b + 1440 : b]] : [];
+}
+
 export class JournalSync {
   constructor(plugin) {
     this.p = plugin;
@@ -211,9 +223,10 @@ export class JournalSync {
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
         let next = text;
         this._reopenedInPass = false;
+        this._stateDirtyInPass = false;
         if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
         if (this.cfg.agentKw !== false) next = this.keywords(next);
-        if (this._reopenedInPass) stateDirty = true;
+        if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
         if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
         if (this.cfg.kidBlocks !== false) { next = this.spawnAll(next); next = this.subsIntoAll(next); next = this.sides(next); }
         next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
@@ -229,9 +242,10 @@ export class JournalSync {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
           let next = text;
           this._reopenedInPass = false;
+          this._stateDirtyInPass = false;
           if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
           if (this.cfg.agentKw !== false) next = this.keywords(next);
-          if (this._reopenedInPass) stateDirty = true;
+          if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
           if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
           next = this.spawnAll(next);
           next = this.sides(next);
@@ -506,35 +520,102 @@ export class JournalSync {
     return J.cleanCompletedIdentifiers(out);
   }
 
-  // 自动记日记建的条目没有 🔗 行，靠 ^blockId / 名字认：也跟着会话在 DOING 和中间态之间切。
-  // 只动 DOING 和 TOREVIEW 这类中间态；PAUSED / DONE 归 AutoLog 管，你改成别的不碰；归档的交给 AutoLog 记 DONE。
-  // 同一行挂了几个会话：有一个在跑就是 DOING，否则取第一个停下来的状态
+  // 自动记日记建的条目没有 🔗 行，靠 ^blockId / 名字认：跟着会话在 DOING 与中间态之间切，
+  // 客户端归档且同任务全部会话均已归档时也在此处（30 秒轮询内）立即翻成 DONE；PAUSED 闲置切换仍归 AutoLog 管。
+  // 同一行挂了几个会话：全部归档则翻 DONE；否则有一个在跑就是 DOING，或取第一个停下来的状态。
   autoKeywords(text, spanFor) {
-    const daySt = (this.cfg.autoLogState || {})[dayKeyToday(this.cfg)] || {};
+    const allState = this.cfg.autoLogState || {};
+    const today = dayKeyToday(this.cfg);
     const linked = J.linkMap(text);
-    const want = new Map();   // 行号 → { kw, sid }
-    for (const [sid, rec] of Object.entries(daySt)) {
-      if (!rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.archived(sid) || this.usage?.isSubagentSession?.(sid)) continue;
-      const m = this.usage.meta.get(sid);
-      if (!m) continue;
-      if (this.usage?.delegatedOwnerOf?.(sid, m.agent) || (m.agent && m.agent !== "t3code" && this.usage?.t3OwnerOf?.(sid))) continue;
-      const found = J.findTask(text, rec.key, rec.blockId || "", sid);
-      if (found && J.isManualTask(this.cfg, text.split("\n")[found.line])) continue;
-      const canReopen = Boolean(found && found.kw === "DONE" && rec.archivedDone && !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]));
-      if (!found || !(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen)) continue;
-      const kw = m.state === "run" ? "DOING" : (STATE_KW[m.state] || (canReopen ? "PAUSED" : ""));
-      if (!kw) continue;
-      if (kw === "DOING" || !want.has(found.line)) want.set(found.line, { kw, sid, canReopen, rec, agent: m.agent });
-    }
-    if (!want.size) return text;
     const ls = text.split("\n");
+    const byLine = new Map();
+    const resolveSpan = typeof spanFor === "function"
+      ? spanFor
+      : (sid, p, lines, n, kw) => this.sessionTimeSpan(sid, p, lines, n, kw);
+
+    const inspectBucket = (dayBucket, isToday) => {
+      if (!dayBucket || typeof dayBucket !== "object") return;
+      for (const [sid, rec] of Object.entries(dayBucket)) {
+        if (!rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid)) continue;
+        if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
+        const m = this.usage.meta.get(sid);
+        const selfAgent = rec.agent || m?.agent || "";
+        if (this.usage?.delegatedOwnerOf?.(sid, selfAgent) || (selfAgent && selfAgent !== "t3code" && this.usage?.t3OwnerOf?.(sid))) continue;
+        const found = J.findTask(text, rec.key, rec.blockId || "", sid);
+        if (!found || J.isManualTask(this.cfg, ls[found.line])) continue;
+        let list = byLine.get(found.line);
+        if (!list) {
+          list = [];
+          byLine.set(found.line, list);
+        }
+        list.push({ sid, rec, found, dayBucket, archived: this.archived(sid), meta: m });
+      }
+    };
+
+    inspectBucket(allState[today], true);
+    for (const [d, bucket] of Object.entries(allState)) {
+      if (d !== today) inspectBucket(bucket, false);
+    }
+    if (!byLine.size) return text;
+
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     let changed = false;
-    for (const [n, { kw, sid, canReopen, rec, agent }] of [...want.entries()].sort((a, b) => b[0] - a[0])) {
+    for (const [n, entries] of [...byLine.entries()].sort((a, b) => b[0] - a[0])) {
       const p = J.splitTask(ls[n]);
       if (!p || p.cb || !p.kw) continue;
-      const span = spanFor(sid, p, ls, n, kw);
-      let nextLine = J.formatSessionTaskLine(p, { ...span, kw, showTimeRange });
+      const curKw = entries[0].found.kw;
+
+      // 分支 A：该行关联的所有会话都已归档，立刻翻为 DONE + 更新 ⏱ + 记录 archivedDone
+      if (!J.DONE_KWS.includes(curKw) && entries.every((e) => e.archived)) {
+        const allSiblingsArchived = entries.every(({ rec, dayBucket }) => !rec.blockId || Object.entries(dayBucket).every(
+          ([otherSid, otherRec]) => !otherRec || otherRec.skip || otherRec.gone || otherRec.blockId !== rec.blockId || this.archived(otherSid),
+        ));
+        const manualLocked = entries.some(({ rec }) => rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]);
+        if (allSiblingsArchived && !manualLocked) {
+          let primary = entries[0];
+          for (const e of entries) {
+            if ((e.meta?.lastAt || 0) > (primary.meta?.lastAt || 0)) primary = e;
+          }
+          const targetSids = entries.map((e) => e.sid);
+          const info = this.segmentsForTask(targetSids);
+          const span = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info?.segs);
+          const nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw: "DONE", showTimeRange });
+          if (nextLine !== ls[n]) {
+            ls[n] = nextLine;
+            changed = true;
+          }
+          const clockSegs = resolveDoneClockSegs(info, span);
+          if (clockSegs.length) {
+            if (J.upsertClockLine(ls, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0))) changed = true;
+          }
+          for (const { rec, meta } of entries) {
+            rec.status = "done";
+            rec.archivedDone = true;
+            rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
+            rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
+            delete rec.fresh; delete rec.parkedAt; delete rec.hold;
+            delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
+          }
+          this._stateDirtyInPass = true;
+          continue;
+        }
+      }
+
+      // 分支 B：未归档会话的实时状态同步，及取消归档后自动重开
+      let winner = null;
+      for (const e of entries) {
+        if (e.archived || !e.meta) continue;
+        const { sid, rec, found, meta } = e;
+        const canReopen = Boolean(found.kw === "DONE" && rec.archivedDone && !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]));
+        if (!(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen)) continue;
+        const kw = meta.state === "run" ? "DOING" : (STATE_KW[meta.state] || (canReopen ? "PAUSED" : ""));
+        if (!kw) continue;
+        if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, rec, agent: meta.agent };
+      }
+      if (!winner) continue;
+      const { kw, sid, canReopen, rec, agent } = winner;
+      const span = resolveSpan(sid, p, ls, n, kw);
+      let nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw, showTimeRange });
       if (canReopen) {
         const restored = J.ensureBlockId(nextLine, rec.blockId || J.makeBlockId(sid, agent));
         nextLine = restored.line;
@@ -544,6 +625,7 @@ export class JournalSync {
         delete rec.doneRounds;
         rec.status = kw === "DOING" ? "doing" : "paused";
         this._reopenedInPass = true;
+        this._stateDirtyInPass = true;
       }
       if (nextLine !== ls[n]) {
         ls[n] = nextLine;
@@ -573,16 +655,7 @@ export class JournalSync {
     const span = this.sessionTimeSpan(sid, p, lines, n, "DONE", info?.segs);
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     lines[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
-    let clockSegs = info?.segs?.length ? info.segs : [];
-    if (!clockSegs.length && span.start && span.end) {
-      const toMin = (hhmm) => {
-        const [h, m] = String(hhmm).split(":").map(Number);
-        if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-        return (((h * 60 + m - J.dayOffset()) % 1440) + 1440) % 1440;
-      };
-      const a = toMin(span.start), b = toMin(span.end);
-      if (a != null && b != null) clockSegs = [[a, b < a ? b + 1440 : b]];
-    }
+    const clockSegs = resolveDoneClockSegs(info, span);
     if (clockSegs.length) {
       J.upsertClockLine(lines, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0));
     }

@@ -55,6 +55,7 @@ const {
   matchRoundTextPrefix,
   matchBriefLabels,
   matchRobotMark,
+  matchMemAnchor,
   agentFromClockLine,
   resolveLineAgent,
   recordIconsExtension,
@@ -107,6 +108,17 @@ const { recordCopyText } = await import("../src/record-menu.js");
 
   assert.equal(matchRobotMark("普通段落里聊到 🤖 图标"), null);
   assert.equal(matchRobotMark("- 普通手写项里提到 🤖 符号"), null);
+}
+
+// 2b. Dream ^mem-* 锚点识别：仅匹配行尾带前置空白（或行首）的 ^mem-* 块号
+{
+  const sampleMemLine = "\t- 第13轮：**任务**：x；**结论**：y ^mem-415481c8";
+  const m = matchMemAnchor(sampleMemLine);
+  assert.deepEqual(m, { from: sampleMemLine.indexOf(" ^mem-"), to: sampleMemLine.length, id: "^mem-415481c8" });
+  assert.deepEqual(matchMemAnchor("^mem-solo123 "), { from: 0, to: 12, id: "^mem-solo123" });
+  assert.equal(matchMemAnchor("- DOING 🤖 **任务** ^ad-123456"), null);
+  assert.equal(matchMemAnchor("- 普通文本 ^mem-1234 后面还有正文"), null);
+  assert.equal(matchMemAnchor("- 无空格粘连^mem-1234"), null);
 }
 
 // 3. Agent 归属推断：blockId → 🔗 → ⏱ → autoLogState → 空（保留 🤖）
@@ -170,11 +182,11 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.equal(aiRecordGroups(out).length, 1);
 }
 
-// 5. CM6 装饰器：替换圆圈与 Agent 桌面 icon，光标落入区间时让位给源码
+// 5. CM6 装饰器：替换圆圈、Agent 桌面 icon 与 ^mem-* 徽标，光标落入区间时让位给源码
 {
   const lines = [
     "- DOING 🤖 10:00 **任务** ^codex-fix-1234567890",
-    "\t- 第1轮：**任务**：改样式；**结论**：已完成",
+    "\t- 第1轮：**任务**：改样式；**结论**：已完成 ^mem-415481c8",
     "\t- 💬 第2轮：老格式结论",
     "\t- ❓ 第3轮：追问保持原样",
     "- DONE 🤖 11:00 **未知来源保留机器人**",
@@ -206,33 +218,41 @@ const { recordCopyText } = await import("../src/record-menu.js");
 
   const ext = recordIconsExtension({}, { codex: "data:image/png;base64,AAA" });
   const inst = new ext.cls(makeView(fullText.length, fullText.length));
-  assert.equal(inst.decorations.length, 3, "replaces codex 🤖 + round 1 + legacy round 2, skips ❓ and unknown 🤖");
+  assert.equal(inst.decorations.length, 4, "replaces codex 🤖 + round 1 + ^mem-* + legacy round 2, skips ❓ and unknown 🤖");
   assert.equal(inst.decorations[0].value.widget.agent, "codex");
   assert.equal(inst.decorations[1].value.widget.round, 1);
-  assert.equal(inst.decorations[2].value.widget.round, 2);
+  assert.equal(inst.decorations[2].value.widget.id, "^mem-415481c8");
+  assert.equal(inst.decorations[3].value.widget.round, 2);
+  for (let i = 1; i < inst.decorations.length; i++) {
+    assert.ok(inst.decorations[i].from >= inst.decorations[i - 1].to, "decorations remain strictly ascending");
+  }
 
   // 光标停在「第1轮：」内部时，该项退回源码
   const round1From = offsets[1].from + 3;
   const instEditing = new ext.cls(makeView(round1From, round1From));
-  assert.equal(instEditing.decorations.length, 2, "selection touching round 1 reveals raw markdown");
+  assert.equal(instEditing.decorations.length, 3, "selection touching round 1 reveals raw markdown");
 
-  // 圆圈徽章 DOM 结构：数字包在内层 .ad-round-badge__num 中以便光学居中
+  // 光标停在 ^mem-415481c8 内部时，块号退回源码
+  const memPos = offsets[1].to - 3;
+  const instEditingMem = new ext.cls(makeView(memPos, memPos));
+  assert.equal(instEditingMem.decorations.length, 3, "selection touching ^mem-* reveals raw block id");
+
+  // 圆圈徽章与记忆锚点徽章 DOM 结构
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: "",
+    dataset: {},
+    attrs: {},
+    children: [],
+    _text: "",
+    appendChild(c) { this.children.push(c); return c; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; },
+    set textContent(v) { this._text = String(v); },
+  });
   const fakeDoc = {
-    createElement(tag) {
-      const el = {
-        tagName: tag.toUpperCase(),
-        className: "",
-        dataset: {},
-        attrs: {},
-        children: [],
-        _text: "",
-        appendChild(c) { this.children.push(c); return c; },
-        setAttribute(k, v) { this.attrs[k] = String(v); },
-        get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; },
-        set textContent(v) { this._text = String(v); },
-      };
-      return el;
-    },
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
   };
   const RoundBadgeWidgetCls = inst.decorations[1].value.widget.constructor;
   const badgeEl = new RoundBadgeWidgetCls(9).toDOM({ dom: { ownerDocument: fakeDoc } });
@@ -244,6 +264,15 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.equal(badgeEl.textContent, "9");
   assert.equal(badgeEl.title, "第 9 轮");
   assert.equal(badgeEl.attrs["aria-label"], "第 9 轮");
+
+  const MemAnchorWidgetCls = inst.decorations[2].value.widget.constructor;
+  const memEl = new MemAnchorWidgetCls("^mem-415481c8").toDOM({ dom: { ownerDocument: fakeDoc } });
+  assert.equal(memEl.className, "ad-mem-anchor");
+  assert.equal(memEl.dataset.memId, "^mem-415481c8");
+  assert.equal(memEl.children.length, 1);
+  assert.equal(memEl.children[0].tagName, "SVG");
+  assert.equal(memEl.children[0].attrs.class, "ad-mem-anchor__icon");
+  assert.match(memEl.title, /\^mem-415481c8/);
 }
 
 console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");

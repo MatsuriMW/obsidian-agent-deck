@@ -105,6 +105,18 @@ export function matchRobotMark(line) {
   return { from, to: from + m[2].length };
 }
 
+const MEM_ANCHOR_RE = /(\s*)(\^mem-[A-Za-z0-9-]+)\s*$/;
+
+export function matchMemAnchor(line) {
+  const raw = String(line || "");
+  const m = MEM_ANCHOR_RE.exec(raw);
+  if (!m) return null;
+  const idStart = m.index + m[1].length;
+  // Require start-of-line or preceding whitespace so mid-word text is never matched
+  if (idStart > 0 && !/\s/.test(raw[idStart - 1])) return null;
+  return { from: m.index, to: idStart + m[2].length, id: m[2] };
+}
+
 function agentFromAutoLogState(plugin, blockId, taskLine) {
   const all = plugin?.settings?.autoLogState;
   if (!all || typeof all !== "object") return "";
@@ -224,6 +236,47 @@ class AgentMarkWidget extends WidgetType {
   }
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createMemAnchorBadge(doc, id) {
+  const span = doc.createElement("span");
+  span.className = "ad-mem-anchor";
+  span.dataset.memId = id;
+  const label = t("Dream 长期记忆锚点 ({id})", { id });
+  span.title = label;
+  span.setAttribute("aria-label", label);
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ad-mem-anchor__icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(path);
+  span.appendChild(svg);
+  return span;
+}
+
+class MemAnchorWidget extends WidgetType {
+  constructor(id) {
+    super();
+    this.id = id;
+  }
+  eq(other) {
+    return other.id === this.id;
+  }
+  toDOM(view) {
+    return createMemAnchorBadge(view.dom.ownerDocument, this.id);
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 function inCode(view, pos) {
   try {
     for (let n = syntaxTree(view.state).resolveInner(pos, 1); n; n = n.parent) {
@@ -268,21 +321,29 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
             const line = doc.lineAt(pos);
             const text = line.text;
             if (!inCode(view, line.from)) {
+              let lineLastTo = line.from;
               const roundHit = matchRoundPrefix(text);
               if (roundHit) {
                 const rf = line.from + roundHit.from;
                 const rt = line.from + roundHit.to;
                 if (!selectionTouches(sel, rf, rt)) {
                   out.add(rf, rt, Decoration.replace({ widget: new RoundBadgeWidget(roundHit.round) }));
+                  lineLastTo = rt;
                 }
                 for (const lbl of matchBriefLabels(text)) {
-                  out.add(line.from + lbl.from, line.from + lbl.to, Decoration.mark({ class: "ad-record-label" }));
+                  const lf = line.from + lbl.from;
+                  const lt = line.from + lbl.to;
+                  out.add(lf, lt, Decoration.mark({ class: "ad-record-label" }));
+                  if (lt > lineLastTo) lineLastTo = lt;
                 }
               } else {
                 const briefLabels = text.includes("💬") ? matchBriefLabels(text) : [];
                 if (briefLabels.length) {
                   for (const lbl of briefLabels) {
-                    out.add(line.from + lbl.from, line.from + lbl.to, Decoration.mark({ class: "ad-record-label" }));
+                    const lf = line.from + lbl.from;
+                    const lt = line.from + lbl.to;
+                    out.add(lf, lt, Decoration.mark({ class: "ad-record-label" }));
+                    if (lt > lineLastTo) lineLastTo = lt;
                   }
                 } else if (text.includes("🤖")) {
                   const robotHit = matchRobotMark(text);
@@ -293,8 +354,19 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
                       const agent = resolveLineAgent(getLines(), line.number - 1, { plugin, path, doc });
                       if (agent && images?.[agent]) {
                         out.add(rf, rt, Decoration.replace({ widget: new AgentMarkWidget(agent, images) }));
+                        lineLastTo = rt;
                       }
                     }
+                  }
+                }
+              }
+              if (text.includes("^mem-")) {
+                const memHit = matchMemAnchor(text);
+                if (memHit) {
+                  const mf = line.from + memHit.from;
+                  const mt = line.from + memHit.to;
+                  if (mf >= lineLastTo && !selectionTouches(sel, mf, mt)) {
+                    out.add(mf, mt, Decoration.replace({ widget: new MemAnchorWidget(memHit.id) }));
                   }
                 }
               }

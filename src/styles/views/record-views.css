@@ -182,6 +182,41 @@
   text-box-edge: cap alphabetic;
 }
 
+/* Dream 长期记忆硬锚点（^mem-*）折叠微徽标 */
+.ad-mem-anchor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 32%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 7%, transparent);
+  color: var(--text-muted);
+  vertical-align: middle;
+  position: relative;
+  top: -0.1em;
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+  opacity: 0.78;
+  transition: opacity 120ms ease, border-color 120ms ease, color 120ms ease;
+
+  &:hover {
+    opacity: 1;
+    border-color: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+    color: var(--text-accent);
+  }
+}
+
+.ad-mem-anchor__icon {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
 .ad-record-label {
   font-weight: 600;
   color: var(--text-normal);

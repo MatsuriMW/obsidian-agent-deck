@@ -4,6 +4,7 @@
 export default {
   "问答文件已被手动修改，已保留原文，请另存后重试": "The answer file was edited manually and has been preserved. Save it elsewhere before retrying",
   "请先关闭笔记中的代码块，再建立日志分区": "Close the code fence in this note before creating journal sections",
+  "自动记日记已暂停：{path} 的分区标记不完整，请运行「整理今日日记」修复": "Auto-logging paused: section markers in {path} are incomplete. Run \"Organize today's journal\" to fix.",
   // autolog.js — status notices and the organize summary.
   "今天的日记 {path} 还没建": "Today's journal {path} has not been created yet",
   "模型回的不是 JSON": "The model did not return JSON",
