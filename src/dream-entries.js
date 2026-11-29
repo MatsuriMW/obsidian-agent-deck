@@ -30,7 +30,7 @@ export function memoryEntries(text) {
     let end = i + 1;
     while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
     const body = lines.slice(i, end).join("\n");
-    const state = /\n  - 状态：(已拒绝|已被替代)/.exec(body)?.[1] || "有效";
+    const state = /\n {2}- 状态：(已拒绝|已被替代)/.exec(body)?.[1] || "有效";
     entries.push({
       id: m[3] ? "m-" + m[3].slice(6) : memoryId(m[2]),
       text: m[2],

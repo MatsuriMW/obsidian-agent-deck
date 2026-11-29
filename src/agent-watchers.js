@@ -3,8 +3,8 @@
 import fs from "fs";
 import { Notice } from "obsidian";
 import {
-  cursorEventsDir, cursorHooksStatus, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper,
-  traeEventsDir, traeHooksStatus, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper,
+  cursorEventsDir, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper,
+  traeEventsDir, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper,
   grokBotPersistenceDir, museCacheDir,
 } from "./readers.js";
 import { t } from "./i18n.js";

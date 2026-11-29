@@ -1,0 +1,25 @@
+included:
+  - src/menubar.swift
+
+disabled_rules:
+  - line_length
+  - identifier_name
+  - function_body_length
+  - type_body_length
+  - file_length
+  - trailing_comma
+  - opening_brace
+  - statement_position
+  - cyclomatic_complexity
+  - large_tuple
+  - nesting
+  - multiple_closures_with_trailing_closure
+  - todo
+  - implicit_optional_initialization
+
+opt_in_rules:
+  - empty_count
+  - contains_over_filter_count
+  - first_where
+  - last_where
+  - toggle_bool

@@ -1,0 +1,617 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as espree from "espree";
+
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+export const L0_LEAF_FILES = new Set([
+  "platform.js",
+  "outline.js",
+  "memory-query-core.js",
+  "memory-graph.js",
+  "runtime-guard.js",
+  "prompt-text.js",
+  "sqlite.js",
+  "attention.js",
+  "fold-actions.js",
+  "lattice.js",
+  "log-detail.js",
+  "session-tree.js",
+  "skill-cards.js",
+  "update-check.js",
+]);
+
+export const FILE_SIZE_CAPS = {
+  defaultLimit: 1250,
+  overrides: {
+    "main.js": 650,
+    "host-bridge.js": 320,
+    "client-bridge.js": 360,
+    "locales/zh-TW.js": 2450,
+    "dream.js": 2000,
+    "project-workbench.js": 1900,
+    "journal.js": 1700,
+    "delegation.js": 1700,
+    "desktop-sessions.js": 1650,
+    "delegation-runners.js": 1650,
+    "fractal-board.js": 1560,
+    "memory-graph-view.js": 1420,
+    "usage-adapters.js": 1420,
+    "view.js": 1320,
+  },
+};
+
+function walkJsFiles(dir, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkJsFiles(abs, out);
+    else if (ent.name.endsWith(".js")) out.push(abs);
+  }
+  return out.sort();
+}
+
+function walkAllSrcFiles(dir, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkAllSrcFiles(abs, out);
+    else if (/\.(?:js|css|swift|c|h|md)$/.test(ent.name)) out.push(abs);
+  }
+  return out.sort();
+}
+
+function walkAst(node, visit) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkAst(item, visit);
+    return;
+  }
+  if (typeof node.type === "string") visit(node);
+  for (const [key, val] of Object.entries(node)) {
+    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
+    if (val && typeof val === "object") walkAst(val, visit);
+  }
+}
+
+function parseModuleAst(source) {
+  return espree.parse(String(source || ""), {
+    ecmaVersion: "latest",
+    sourceType: "module",
+  });
+}
+
+export function parseStaticImports(source) {
+  const ast = parseModuleAst(source);
+  const specs = new Set();
+  walkAst(ast, (node) => {
+    if (
+      (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration")
+      && node.source?.type === "Literal"
+      && typeof node.source.value === "string"
+      && node.source.value.startsWith(".")
+    ) {
+      specs.add(node.source.value);
+    } else if (
+      node.type === "ImportExpression"
+      && node.source?.type === "Literal"
+      && typeof node.source.value === "string"
+      && node.source.value.startsWith(".")
+    ) {
+      specs.add(node.source.value);
+    }
+  });
+  return [...specs];
+}
+
+export function resolveRelImport(fromRel, spec, existingSet) {
+  const baseDir = path.posix.dirname(fromRel);
+  const raw = path.posix.normalize(path.posix.join(baseDir, spec));
+  const candidates = [raw, `${raw}.js`, path.posix.join(raw, "index.js")];
+  for (const c of candidates) {
+    if (!existingSet || existingSet.has(c)) return c;
+  }
+  return raw.endsWith(".js") ? raw : `${raw}.js`;
+}
+
+export function buildImportGraph(filesByRel) {
+  const relSet = new Set(Object.keys(filesByRel));
+  const graph = new Map();
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const deps = [];
+    const seen = new Set();
+    for (const spec of parseStaticImports(code)) {
+      const target = resolveRelImport(rel, spec, relSet);
+      if (!seen.has(target)) {
+        seen.add(target);
+        deps.push(target);
+      }
+    }
+    graph.set(rel, deps);
+  }
+  return graph;
+}
+
+export function findImportCycles(graph) {
+  const state = new Map();
+  const cycles = [];
+  const seenKey = new Set();
+
+  function dfs(node, stack) {
+    state.set(node, 1);
+    for (const dep of graph.get(node) || []) {
+      const s = state.get(dep) || 0;
+      if (s === 1) {
+        const start = stack.indexOf(dep);
+        const cyc = [...stack.slice(start), dep];
+        const minNode = cyc.slice(0, -1).reduce((a, b) => (a < b ? a : b));
+        const rotIdx = cyc.indexOf(minNode);
+        const norm = [...cyc.slice(rotIdx, -1), ...cyc.slice(0, rotIdx), minNode].join(" -> ");
+        if (!seenKey.has(norm)) {
+          seenKey.add(norm);
+          cycles.push(cyc);
+        }
+      } else if (s === 0 && graph.has(dep)) {
+        dfs(dep, [...stack, dep]);
+      }
+    }
+    state.set(node, 2);
+  }
+
+  for (const node of [...graph.keys()].sort()) {
+    if (!state.get(node)) dfs(node, [node]);
+  }
+  return cycles;
+}
+
+export function checkLayerBoundaries(graph) {
+  const errors = [];
+  const CONTEXT_CORE_ALLOWED_INTERNAL = new Set([
+    "platform.js",
+    "outline.js",
+    "memory-query-core.js",
+    "memory-graph.js",
+    "memory-store.js",
+  ]);
+  for (const [fromRel, deps] of graph.entries()) {
+    for (const toRel of deps) {
+      if (toRel === "main.js") {
+        errors.push(`Layer violation: src/${fromRel} cannot import L5 entry src/main.js`);
+      }
+      if (L0_LEAF_FILES.has(fromRel)) {
+        errors.push(`Layer violation: L0 leaf src/${fromRel} cannot import internal src/${toRel}`);
+      }
+      if (fromRel.startsWith("context-core/")) {
+        if (!toRel.startsWith("context-core/") && !CONTEXT_CORE_ALLOWED_INTERNAL.has(toRel)) {
+          errors.push(`Layer violation: src/${fromRel} (context-core) cannot import src/${toRel}`);
+        }
+        if (fromRel === "context-core/index.js" && toRel === "context-core/vault-ops.js") {
+          errors.push("Bundle budget guard: src/context-core/index.js must NOT re-export vault-ops.js");
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+export function checkFileSizes(filesByRel, caps = FILE_SIZE_CAPS) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const norm = rel.replace(/\\/g, "/");
+    const limit = caps.overrides?.[norm] ?? caps.defaultLimit;
+    if (!limit) continue;
+    const lines = String(code).split("\n").length;
+    if (lines > limit) {
+      errors.push(`File size guardrail: src/${norm} is ${lines} lines (limit ${limit}). Split cohesive helpers instead of growing monoliths.`);
+    }
+  }
+  return errors;
+}
+
+export function extractPluginApiObjectKeys(mainSource) {
+  const ast = parseModuleAst(mainSource);
+  const keys = [];
+  walkAst(ast, (node) => {
+    if (
+      node.type === "AssignmentExpression"
+      && node.left?.type === "MemberExpression"
+      && node.left.object?.type === "ThisExpression"
+      && node.left.property?.name === "api"
+      && node.right?.type === "CallExpression"
+      && node.right.arguments?.[0]?.type === "ObjectExpression"
+    ) {
+      for (const prop of node.right.arguments[0].properties || []) {
+        const k = prop.key?.name || prop.key?.value;
+        if (k) keys.push(k);
+      }
+    }
+  });
+  return keys;
+}
+
+export function extractClientCommandNames(clientBridgeSource) {
+  const ast = parseModuleAst(clientBridgeSource);
+  const names = new Set();
+  walkAst(ast, (node) => {
+    if (
+      node.type === "FunctionDeclaration"
+      && node.id?.name === "applyClientCommand"
+    ) {
+      walkAst(node.body, (inner) => {
+        if (
+          inner.type === "BinaryExpression"
+          && inner.operator === "==="
+          && inner.left?.type === "Identifier"
+          && inner.left.name === "action"
+          && inner.right?.type === "Literal"
+          && typeof inner.right.value === "string"
+        ) {
+          names.add(inner.right.value);
+        }
+      });
+    }
+  });
+  return [...names].sort();
+}
+
+export function checkHostAndProtocolContracts({
+  mainSource,
+  clientBridgeSource,
+  pluginApiMethods,
+  pluginApiMetaKeys,
+  clientBridgeCommands,
+  hostCapabilityKeys,
+  createHostCapabilities,
+}) {
+  const errors = [];
+  if (typeof mainSource === "string" && Array.isArray(pluginApiMethods)) {
+    const actualKeys = new Set(extractPluginApiObjectKeys(mainSource));
+    const expectedKeys = new Set([...pluginApiMethods, ...(pluginApiMetaKeys || [])]);
+    for (const k of [...actualKeys].sort()) {
+      if (!expectedKeys.has(k)) {
+        errors.push(`Plugin API contract drift: this.api exposes undocumented key "${k}" not listed in PLUGIN_API_METHODS/META`);
+      }
+    }
+    for (const k of [...expectedKeys].sort()) {
+      if (!actualKeys.has(k)) {
+        errors.push(`Plugin API contract drift: expected key "${k}" missing from this.api in src/main.js`);
+      }
+    }
+  }
+  if (typeof clientBridgeSource === "string" && Array.isArray(clientBridgeCommands)) {
+    const actualCmds = new Set(extractClientCommandNames(clientBridgeSource));
+    const expectedCmds = new Set(clientBridgeCommands);
+    for (const c of [...actualCmds].sort()) {
+      if (!expectedCmds.has(c)) {
+        errors.push(`ClientBridge command drift: action "${c}" in applyClientCommand() missing from CLIENT_BRIDGE_COMMANDS`);
+      }
+    }
+    for (const c of [...expectedCmds].sort()) {
+      if (!actualCmds.has(c)) {
+        errors.push(`ClientBridge command drift: CLIENT_BRIDGE_COMMANDS("${c}") not handled in applyClientCommand()`);
+      }
+    }
+  }
+  if (typeof createHostCapabilities === "function" && Array.isArray(hostCapabilityKeys)) {
+    const actualCaps = new Set(Object.keys(createHostCapabilities({}) || {}));
+    const expectedCaps = new Set(hostCapabilityKeys);
+    for (const k of [...actualCaps].sort()) {
+      if (!expectedCaps.has(k)) {
+        errors.push(`Host capability drift: createHostCapabilities() key "${k}" missing from HOST_CAPABILITY_KEYS`);
+      }
+    }
+    for (const k of [...expectedCaps].sort()) {
+      if (!actualCaps.has(k)) {
+        errors.push(`Host capability drift: HOST_CAPABILITY_KEYS("${k}") missing from createHostCapabilities()`);
+      }
+    }
+  }
+  return errors;
+}
+
+export function checkSubprocessWindowsHide(filesByRel) {
+  const errors = [];
+  const MAC_LINUX_BIN_RE = /^(?:\/usr\/bin\/|\/bin\/|xdg-open|ps$)/;
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    if (!/\bchild_process\b/.test(code)) continue;
+    const ast = parseModuleAst(code);
+    const cpNames = new Set();
+    walkAst(ast, (node) => {
+      if (node.type === "ImportDeclaration" && node.source?.value === "node:child_process") {
+        for (const s of node.specifiers || []) {
+          if (s.imported?.name && /^(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)$/.test(s.imported.name)) {
+            cpNames.add(s.local?.name || s.imported.name);
+          }
+        }
+      }
+    });
+    if (!cpNames.size) continue;
+    walkAst(ast, (node) => {
+      if (node.type !== "CallExpression" || node.callee?.type !== "Identifier") return;
+      const fnName = node.callee.name;
+      if (!cpNames.has(fnName)) return;
+      const firstArg = node.arguments?.[0];
+      if (firstArg?.type === "Literal" && typeof firstArg.value === "string" && MAC_LINUX_BIN_RE.test(firstArg.value)) return;
+      if (rel === "cli-env.js" && fnName === "execFile") return; // guarded by platform === "win32" early return
+      if (rel === "security.js" && fnName === "spawn") return; // wrapped with win32 windowsHide branches
+      const optsArg = (node.arguments || []).find((a) => a && a.type === "ObjectExpression");
+      const hasHideProp = optsArg?.properties?.some((p) => p.type === "Property" && p.key?.name === "windowsHide");
+      if (!hasHideProp) {
+        errors.push(`Windows subprocess guard: src/${rel} calls ${fnName}() without windowsHide option`);
+      }
+    });
+  }
+  return errors;
+}
+
+export function checkTestRegistry(testFiles, runnerSource) {
+  const errors = [];
+  const ast = parseModuleAst(runnerSource);
+  const registered = new Set();
+  walkAst(ast, (node) => {
+    if (
+      node.type === "VariableDeclarator"
+      && node.id?.type === "Identifier"
+      && (node.id.name === "nodeTestBatches" || node.id.name === "standaloneTests")
+      && node.init?.type === "ArrayExpression"
+    ) {
+      walkAst(node.init, (inner) => {
+        if (inner.type === "Literal" && typeof inner.value === "string" && inner.value.endsWith(".test.mjs")) {
+          registered.add(inner.value);
+        }
+      });
+    }
+  });
+  const onDisk = new Set((testFiles || []).filter((f) => f.endsWith(".test.mjs")));
+  for (const f of [...onDisk].sort()) {
+    if (!registered.has(f)) {
+      errors.push(`Unregistered test file: test/${f} is missing from scripts/run-tests.mjs`);
+    }
+  }
+  for (const f of [...registered].sort()) {
+    if (!onDisk.has(f)) {
+      errors.push(`Missing test file: scripts/run-tests.mjs references test/${f} which does not exist`);
+    }
+  }
+  return errors;
+}
+
+export function checkSpecAndVersionSync(root, actualSrcRels, versionMap) {
+  const errors = [];
+  const archPath = path.join(root, "docs/specs/architecture-and-boundaries.md");
+  const contractsPath = path.join(root, "docs/specs/data-and-markdown-contracts.md");
+  if (!fs.existsSync(archPath) || !fs.existsSync(contractsPath)) {
+    errors.push("Missing docs/specs/architecture-and-boundaries.md or data-and-markdown-contracts.md");
+    return errors;
+  }
+  const archText = fs.readFileSync(archPath, "utf8");
+  const contractsText = fs.readFileSync(contractsPath, "utf8");
+
+  // 1. Bidirectional src/ module sync in architecture-and-boundaries.md
+  for (const rel of actualSrcRels) {
+    if (!archText.includes(`\`src/${rel}\``)) {
+      errors.push(`Spec sync drift: src/${rel} missing from docs/specs/architecture-and-boundaries.md`);
+    }
+  }
+  const referenced = [...new Set(
+    [...archText.matchAll(/`(src\/[a-zA-Z0-9._/-]+\.(?:js|css|swift|c|h|md))`/g)].map((m) => m[1]),
+  )].sort();
+  for (const rel of referenced) {
+    if (!fs.existsSync(path.join(root, rel))) {
+      errors.push(`Spec ghost entry: docs/specs/architecture-and-boundaries.md references ${rel} which does not exist`);
+    }
+  }
+
+  // 2. Version constant alignment across docs/specs/
+  const combinedSpecs = `${archText}\n${contractsText}`;
+  const checks = [
+    ["STORE_VERSION", `STORE_VERSION\\s*=\\s*${versionMap.STORE_VERSION}`],
+    ["MEMORY_QUERY_ASSET_VERSION", `MEMORY_QUERY_ASSET_VERSION\\s*=\\s*${versionMap.MEMORY_QUERY_ASSET_VERSION}`],
+    ["MEMORY_MCP_ASSET_VERSION", `MEMORY_MCP_ASSET_VERSION\\s*=\\s*${versionMap.MEMORY_MCP_ASSET_VERSION}`],
+    ["HARNESS_DETECTION_VERSION", `HARNESS_DETECTION_VERSION\\s*=\\s*${versionMap.HARNESS_DETECTION_VERSION}`],
+    ["SUMMARY_VERSION", `SUMMARY_VERSION\\s*=\\s*${versionMap.SUMMARY_VERSION}`],
+    ["USAGE_CACHE_VERSION", `USAGE_CACHE_VERSION\\s*=\\s*${versionMap.USAGE_CACHE_VERSION}`],
+    ["INDEX_VERSION", `INDEX_VERSION\\s*=\\s*${versionMap.INDEX_VERSION}`],
+    ["FTS_SCHEMA_VERSION", `FTS_SCHEMA_VERSION\\s*=\\s*${versionMap.FTS_SCHEMA_VERSION}`],
+    ["PLUGIN_API_VERSION", `version:\\s*${versionMap.PLUGIN_API_VERSION}`],
+    ["CLIENT_BRIDGE_SCHEMA_VERSION", `schemaVersion=${versionMap.CLIENT_BRIDGE_SCHEMA_VERSION}`],
+  ];
+  for (const [name, pattern] of checks) {
+    if (!new RegExp(pattern).test(combinedSpecs)) {
+      errors.push(`Spec version drift: ${name}=${versionMap[name]} is out of sync with docs/specs/`);
+    }
+  }
+  // Ensure architecture-and-boundaries.md itself does not hold stale USAGE_CACHE_VERSION
+  const archCacheMatch = /USAGE_CACHE_VERSION\s*=\s*(\d+)/.exec(archText);
+  if (archCacheMatch && Number(archCacheMatch[1]) !== versionMap.USAGE_CACHE_VERSION) {
+    errors.push(`Spec version drift: architecture-and-boundaries.md lists USAGE_CACHE_VERSION=${archCacheMatch[1]} (actual ${versionMap.USAGE_CACHE_VERSION})`);
+  }
+
+  return errors;
+}
+
+export const ASSET_MAX_BYTES = 800 * 1024;
+export const LEGACY_LARGE_ASSETS = new Set([
+  "assets/demo.gif",
+  "assets/ai-record-operations-demo.gif",
+]);
+const FORBIDDEN_ASSET_VIDEO_RE = /\.(?:mp4|mov|mkv|webm|m4v|avi)$/i;
+const ASSET_REF_RE = /(?<![a-zA-Z0-9_-])assets\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g;
+
+function walkAssetFiles(dir, root, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === ".DS_Store") continue;
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkAssetFiles(abs, root, out);
+    else out.push(path.relative(root, abs).replace(/\\/g, "/"));
+  }
+  return out.sort();
+}
+
+function walkMarkdownFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkMarkdownFiles(abs, out);
+    else if (ent.name.endsWith(".md")) out.push(abs);
+  }
+  return out.sort();
+}
+
+export function checkAssetHygiene(root = DEFAULT_ROOT) {
+  const assetsDir = path.join(root, "assets");
+  if (!fs.existsSync(assetsDir)) return [];
+
+  const assetRels = walkAssetFiles(assetsDir, root);
+  if (!assetRels.length) return [];
+
+  const referenced = new Set();
+  const addRefsFromText = (text) => {
+    for (const m of String(text || "").matchAll(ASSET_REF_RE)) {
+      referenced.add(`assets/${m[1]}`);
+    }
+  };
+
+  const srcDir = path.join(root, "src");
+  if (fs.existsSync(srcDir)) {
+    for (const abs of walkJsFiles(srcDir)) {
+      const code = fs.readFileSync(abs, "utf8");
+      addRefsFromText(code);
+      if (path.basename(abs) === "welcome-demo.js") {
+        for (const m of code.matchAll(/\$\{RAW_BASE\}\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g)) {
+          referenced.add(`assets/${m[1]}`);
+        }
+        for (const m of code.matchAll(/\$\{IMG_BASE\}\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g)) {
+          referenced.add(`assets/shadow/${m[1]}`);
+        }
+      }
+    }
+  }
+
+  for (const name of ["README.md", "README.zh-CN.md", "CHANGELOG.md"]) {
+    const p = path.join(root, name);
+    if (fs.existsSync(p)) addRefsFromText(fs.readFileSync(p, "utf8"));
+  }
+  for (const abs of walkMarkdownFiles(path.join(root, "docs", "wiki"))) {
+    addRefsFromText(fs.readFileSync(abs, "utf8"));
+  }
+
+  const errors = [];
+  for (const rel of assetRels) {
+    const abs = path.join(root, rel);
+    if (FORBIDDEN_ASSET_VIDEO_RE.test(rel)) {
+      errors.push(`Asset media guard: ${rel} is a video; host videos on GitHub Releases instead of committing them.`);
+      continue;
+    }
+    const size = fs.statSync(abs).size;
+    if (size > ASSET_MAX_BYTES && !LEGACY_LARGE_ASSETS.has(rel)) {
+      errors.push(
+        `Asset size guardrail: ${rel} is ${(size / 1024).toFixed(1)}KB (limit ${(ASSET_MAX_BYTES / 1024).toFixed(0)}KB); compress to WebP or host on GitHub Releases.`,
+      );
+    }
+    if (!referenced.has(rel)) {
+      errors.push(
+        `Orphan asset: ${rel} is not referenced by src/, README, Wiki, or CHANGELOG; remove unused assets with trash to prevent repo bloat.`,
+      );
+    }
+  }
+  return errors;
+}
+
+export function checkOpenSourceHygiene(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    if (/\/Users\/chenchen/.test(code) || /马自立/.test(code)) {
+      errors.push(`Open-source hygiene violation: src/${rel} contains personal local path or vault name`);
+    }
+  }
+  return errors;
+}
+
+export async function runArchLint(root = DEFAULT_ROOT) {
+  const srcDir = path.join(root, "src");
+  const absJs = walkJsFiles(srcDir);
+  const absAllSrc = walkAllSrcFiles(srcDir);
+  const filesByRel = {};
+  for (const abs of absJs) {
+    const rel = path.relative(srcDir, abs).replace(/\\/g, "/");
+    filesByRel[rel] = fs.readFileSync(abs, "utf8");
+  }
+  const allSrcRels = absAllSrc.map((abs) => path.relative(srcDir, abs).replace(/\\/g, "/"));
+
+  const graph = buildImportGraph(filesByRel);
+  const errors = [];
+
+  for (const cyc of findImportCycles(graph)) {
+    errors.push(`Circular import detected: ${cyc.map((c) => `src/${c}`).join(" -> ")}`);
+  }
+  errors.push(...checkLayerBoundaries(graph));
+  errors.push(...checkFileSizes(filesByRel));
+  errors.push(...checkSubprocessWindowsHide(filesByRel));
+  errors.push(...checkOpenSourceHygiene(filesByRel));
+  errors.push(...checkAssetHygiene(root));
+
+  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod] = await Promise.all([
+    import(pathToFileURL(path.join(srcDir, "constants.js")).href),
+    import(pathToFileURL(path.join(srcDir, "host-bridge.js")).href),
+    import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
+    import(pathToFileURL(path.join(srcDir, "usage-cache.js")).href),
+    import(pathToFileURL(path.join(srcDir, "usage-store.js")).href),
+    import(pathToFileURL(path.join(srcDir, "harness-detect.js")).href),
+    import(pathToFileURL(path.join(srcDir, "context-core/vault-index.js")).href),
+    import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
+  ]);
+
+  errors.push(...checkHostAndProtocolContracts({
+    mainSource: filesByRel["main.js"],
+    clientBridgeSource: filesByRel["client-bridge.js"],
+    pluginApiMethods: clientBridgeMod.PLUGIN_API_METHODS,
+    pluginApiMetaKeys: clientBridgeMod.PLUGIN_API_META_KEYS,
+    clientBridgeCommands: clientBridgeMod.CLIENT_BRIDGE_COMMANDS,
+    hostCapabilityKeys: hostBridgeMod.HOST_CAPABILITY_KEYS,
+    createHostCapabilities: hostBridgeMod.createHostCapabilities,
+  }));
+
+  const testDir = path.join(root, "test");
+  const runnerPath = path.join(root, "scripts/run-tests.mjs");
+  if (fs.existsSync(testDir) && fs.existsSync(runnerPath)) {
+    const testFiles = fs.readdirSync(testDir).filter((f) => f.endsWith(".test.mjs"));
+    errors.push(...checkTestRegistry(testFiles, fs.readFileSync(runnerPath, "utf8")));
+  }
+
+  errors.push(...checkSpecAndVersionSync(root, allSrcRels, {
+    STORE_VERSION: constMod.STORE_VERSION,
+    MEMORY_QUERY_ASSET_VERSION: constMod.MEMORY_QUERY_ASSET_VERSION,
+    MEMORY_MCP_ASSET_VERSION: constMod.MEMORY_MCP_ASSET_VERSION,
+    HARNESS_DETECTION_VERSION: harnessDetectMod.HARNESS_DETECTION_VERSION,
+    SUMMARY_VERSION: storeMod.SUMMARY_VERSION,
+    USAGE_CACHE_VERSION: cacheMod.USAGE_CACHE_VERSION,
+    INDEX_VERSION: vaultIndexMod.INDEX_VERSION,
+    FTS_SCHEMA_VERSION: ftsMod.FTS_SCHEMA_VERSION,
+    PLUGIN_API_VERSION: clientBridgeMod.PLUGIN_API_VERSION,
+    CLIENT_BRIDGE_SCHEMA_VERSION: clientBridgeMod.CLIENT_BRIDGE_SCHEMA_VERSION,
+  }));
+
+  return {
+    ok: errors.length === 0,
+    fileCount: absAllSrc.length,
+    jsCount: absJs.length,
+    errors,
+  };
+}
+
+const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isCli) {
+  runArchLint()
+    .then((res) => {
+      if (!res.ok) {
+        console.error(`✗ arch lint failed (${res.errors.length} issue(s)):\n- ${res.errors.join("\n- ")}`);
+        process.exit(1);
+      }
+      console.log(`PASS lint-arch: ${res.fileCount} src/ files (${res.jsCount} JS) · 0 cycles · layer/protocol/host/version/spec/assets synced`);
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}

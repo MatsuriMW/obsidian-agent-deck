@@ -9,8 +9,9 @@ import { serializeNote } from "./note-updates.js";
 //
 // 状态记在 settings.autoLogState：{ 日记日: { 会话号: { key, label, status, … } } }。
 
-import { Notice, MarkdownView } from "obsidian";
-import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, dayMinute, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions } from "./constants.js";
+import { Notice } from "obsidian";
+import { isMarkdownView } from "./host-bridge.js";
+import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions } from "./constants.js";
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
@@ -102,7 +103,7 @@ export class AutoLog {
     let view = null;
     this.p.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (!view && v instanceof MarkdownView && v.file && v.file.path === file.path && v.getMode && v.getMode() === "source") view = v;
+      if (!view && isMarkdownView(v) && v.file && v.file.path === file.path && v.getMode && v.getMode() === "source") view = v;
     });
     return view;
   }
@@ -372,7 +373,7 @@ export class AutoLog {
         });
       }
       this._err = "";
-    } catch (e) {
+    } catch {
       this._err = t("模型回的不是 JSON");
       if (fallback) return buildFallback();
     }
@@ -877,7 +878,7 @@ export class AutoLog {
     return out;
   }
 
-  digest(d, idle, file) {
+  digest(d, idle, _file) {
     const sec = (head, list) => (list.length ? t("**{head}（{n} 件）**", { head, n: list.length }) + "\n" + list.map((s) => "· " + s).join("\n") : "");
     const parts = [
       sec(t("▶ 在做"), d.doing),

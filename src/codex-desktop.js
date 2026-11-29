@@ -2,7 +2,6 @@
 import fs from "fs";
 import path from "path";
 import { createHash } from "crypto";
-import { spawn } from "child_process";
 import { createInterface } from "readline";
 import { t } from "./i18n.js";
 import { isScratchCwd } from "./readers.js";

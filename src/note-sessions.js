@@ -1,6 +1,5 @@
-import { MarkdownView } from "obsidian";
 import { AGENTS, fmtTok, truncate } from "./constants.js";
-import { openLocalPath } from "./host-bridge.js";
+import { openLocalPath, isMarkdownView } from "./host-bridge.js";
 import { computeTaskMetrics } from "./task-metrics.js";
 import { blockAt, openSession as openSessionRaw } from "./delegation.js";
 import { pickPermissionOption } from "./delegation-runners.js";
@@ -268,7 +267,7 @@ export function viewForPath(plugin, path) {
   let found = null;
   plugin.app.workspace.iterateAllLeaves((leaf) => {
     const v = leaf.view;
-    if (!found && v instanceof MarkdownView && v.file && v.file.path === path && v.editor) found = v;
+    if (!found && isMarkdownView(v) && v.file && v.file.path === path && v.editor) found = v;
   });
   return found;
 }

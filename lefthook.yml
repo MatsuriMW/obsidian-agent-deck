@@ -1,0 +1,21 @@
+pre-commit:
+  parallel: true
+  commands:
+    eslint-staged:
+      glob: "{src,scripts}/**/*.{js,mjs}"
+      exclude: "scripts/memory-(query|mcp)\\.mjs"
+      run: npx eslint {staged_files}
+    arch-lint:
+      glob: "{src,scripts,test,docs/specs,assets,docs/wiki}/**,README*.md,CHANGELOG.md"
+      run: npm run lint:arch
+    staged-assets:
+      run: node scripts/check-staged-assets.mjs
+    diff-whitespace:
+      run: git diff --cached --check
+    secrets:
+      run: gitleaks protect --staged --no-banner
+
+pre-push:
+  commands:
+    verify:
+      run: npm run lint && npm run typecheck && npm test

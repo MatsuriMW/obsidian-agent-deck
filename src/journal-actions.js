@@ -263,7 +263,7 @@ export function openSessionForEditor(plugin, editor, view) {
   if (!view || !view.file) return;
   const filePath = view.file.path, line = editor.getCursor().line;
   const map = plugin.lineMap(filePath, editor.cm.state.doc);
-  let s = map.sessionByParent.get(line);
+  const s = map.sessionByParent.get(line);
   if (!s) {
     const text = editor.getLine(line);
     const job = plugin.jobAtLine(filePath, line, text);

@@ -9,7 +9,6 @@ import os from "os";
 import path from "path";
 import http from "http";
 import https from "https";
-import { spawn } from "child_process";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";

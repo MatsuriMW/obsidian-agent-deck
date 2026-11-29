@@ -121,7 +121,7 @@ export function serializeMemoryFile({
   conflictsWith = [],
   supersedes = [],
   supersededBy = "",
-  evidence = [],
+  evidence: _evidence = [],
   project = "",
   appliesTo = "",
   domain = "",
@@ -351,6 +351,7 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
   const date = /^\d{4}-\d{2}-\d{2}/.exec(oneLine(meta.date))?.[0] || day;
   const id = text ? memoryIdOf(text) : idNow;
 
+  /** @type {Record<string, any>} */
   const nextMeta = { ...meta, id, title: text, kind, type, state, status, date };
   const coreKeys = ["id", "title", "kind", "type", "state", "status", "date"];
   const extraKeys = keyOrder.filter((k) => !coreKeys.includes(k));

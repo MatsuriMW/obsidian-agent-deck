@@ -1,0 +1,14 @@
+title = "Agent Deck gitleaks config"
+
+[allowlist]
+description = "Ignore local untracked dirs, dependencies, and synthetic test fixture tokens"
+paths = [
+  '''^node_modules/''',
+  '''^work/''',
+  '''^demo-raw/''',
+  '''^demo-film/''',
+]
+regexes = [
+  '''sk-proj-1234567890abcdef123456''',
+  '''cursor-main-1234567890''',
+]

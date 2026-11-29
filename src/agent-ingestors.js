@@ -409,8 +409,6 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
   let d;
   try { d = JSON.parse(line); } catch { return; }
-  const ms = Date.parse(d.created_at);
-  if (!ms || usage.stale("antigravity", ms)) return;
   const sid = fc.sid;
   if (d.type === "SYSTEM_MESSAGE") {
     if (d.step_index === 0 || (d.step_index == null && !fc.seenUserInput)) {
@@ -428,6 +426,8 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     }
     return;
   }
+  const ms = Date.parse(d.created_at);
+  if (!ms || usage.stale("antigravity", ms)) return;
   if (d.type === "USER_INPUT") {
     fc.seenUserInput = true;
     const raw = String(d.content || "");

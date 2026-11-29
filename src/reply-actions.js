@@ -262,7 +262,7 @@ export function workspaceLabelFor(plugin, session) {
   return proj ? `${proj} · ${rawCwd}` : rawCwd;
 }
 
-export function openFollowUp(plugin, session, { path = "", line = -1, blockId = "", title = "" } = {}) {
+export function openFollowUp(plugin, session, { path = "", line: _line = -1, blockId = "", title = "" } = {}) {
   new FollowUpModal(plugin.app, {
     session,
     title,

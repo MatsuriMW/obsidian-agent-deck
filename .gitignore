@@ -9,3 +9,14 @@ work/
 paseo.json
 
 bin/
+
+# Raw videos & screen captures (host large demos on GitHub Releases, never commit raw captures)
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4v
+CleanShot*
+assets/raw/
+assets/tmp/
+assets/*.raw.*

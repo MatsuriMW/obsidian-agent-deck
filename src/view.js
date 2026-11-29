@@ -7,7 +7,7 @@ import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { SESSION_MIME } from "./editor.js";
 import { t } from "./i18n.js";
-import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions, STANDALONE_PROJECT_ID } from "./project-workbench.js";
+import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
@@ -994,7 +994,7 @@ export class AgentDeckView extends ItemView {
           seg.title = `${d.key} · ${a.name} ${fmtMin(d.by[id].wall)}`;
         }
       } else {
-        const dot = stack.createDiv({ cls: "ad-bar__zero" });
+        stack.createDiv({ cls: "ad-bar__zero" });
       }
       col.createDiv({ cls: "ad-bar__label", text: d.key.slice(5).replace("_", "/") });
     }

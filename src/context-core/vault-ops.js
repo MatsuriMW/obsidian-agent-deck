@@ -1,11 +1,10 @@
 // Vault-level read-only context tools (`vault_find`, `vault_outline`, `vault_read`, `vault_related`).
 // Zero Obsidian / Electron / i18n dependencies; enforces privacy gates and zero-silent-loss guarantees.
 
-import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../outline.js";
-import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, STOP_CJK, terms } from "../memory-query-core.js";
+import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, terms } from "../memory-query-core.js";
 import { normalizeLinkName } from "../memory-graph.js";
 import { mcpSettingsOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
@@ -106,7 +105,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
       if (relIdx < 0) continue;
       idx = relIdx;
     }
-    let start = idx;
+    const start = idx;
     let end = idx + 1;
     const targetLine = lines[idx];
     const picked = [];

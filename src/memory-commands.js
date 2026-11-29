@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { MarkdownView } from "obsidian";
 import { dayKeyToday } from "./constants.js";
-import { vaultConfigDir } from "./host-bridge.js";
+import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
 import { blockAt, ancestorLines } from "./delegation.js";
 import { resolveDispatchFolder } from "./project-folders.js";
@@ -181,7 +181,7 @@ export async function copyMcpConfig(plugin, format = "json", { allowWrite = fals
       },
     }, null, 2);
   }
-  try { await navigator?.clipboard?.writeText?.(text); } catch { /* clipboard optional */ }
+  try { writeClipboard(text, { app: plugin.app }); } catch { /* clipboard optional */ }
   plugin.notice(t("已复制外部 Agent 记忆接入配置"), 5000);
   return text;
 }

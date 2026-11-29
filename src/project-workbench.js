@@ -1292,7 +1292,7 @@ export function moveTaskBoardCardStatus(text, cardLine, targetColumn) {
   const stamp = m[2] || "";
   let rest = m[3];
 
-  const cb = /^\[([ xX\/\-])\]\s*/.exec(rest);
+  const cb = /^\[([ xX/-])\]\s*/.exec(rest);
   let cbStr = "";
   if (cb) {
     const mark = targetColumn === "done" ? "x" : targetColumn === "doing" ? "/" : " ";
@@ -1732,7 +1732,7 @@ export function setTaskBlockKeywordById(text = "", { blockId = "", title = "", k
   const prefix = m[1];
   const stamp = m[2] || "";
   let rest = m[3];
-  const cb = /^\[([ xX\/\-])\]\s*/.exec(rest);
+  const cb = /^\[([ xX/-])\]\s*/.exec(rest);
   let cbStr = "";
   if (cb) {
     const upper = keyword.toUpperCase();

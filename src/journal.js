@@ -9,14 +9,14 @@ import { createHash } from "crypto";
 import { AGENTS, pad, fmtTok, fmtClock, unionSegs, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js";
 import { t } from "./i18n.js";
 import { detailForRound } from "./log-detail.js";
-import { cleanUserPrompt, condenseUserPrompt } from "./prompt-text.js";
+import { condenseUserPrompt } from "./prompt-text.js";
 import { formatSummaryLinks } from "./summary-links.js";
 import { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, parseMirrorRef } from "./outline.js";
 import { TASK_KWS } from "./context-core/note-hygiene.js";
 
 export { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, parseMirrorRef, TASK_KWS };
 export const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
-export const CHECKBOX_RE = /^\[([ xX\/\-])\]\s*/;
+export const CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
 // 任务关键词，长的在前（TODOFORAI 在 TODO 前、WAITING 在 WAIT 前），并要求词边界且只匹配全大写或全小写
 export const TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}`;
 export const KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
@@ -538,7 +538,7 @@ export function parseLink(line) {
 export const deckSessionUrl = (agent, sid) => `obsidian://agent-deck?do=open&agent=${encodeURIComponent(agent)}&sid=${encodeURIComponent(sid)}`;
 
 export function linkLine(indent, agent, title, sid) {
-  const safe = String(title || "").replace(/[\[\]()`]+/g, " ").trim();
+  const safe = String(title || "").replace(/[[\]()`]+/g, " ").trim();
   if (OBSIDIAN_LINK_LABELS[agent]) {
     return `${indent}- 🔗 [${OBSIDIAN_LINK_LABELS[agent]}：${safe}](${deckSessionUrl(agent, sid)})`;
   }
@@ -635,7 +635,7 @@ export function oneSentenceConclusion(raw, max = 90) {
     const cleaned = cleanReply(source);
     if (!cleaned) return "";
     const lines = cleaned.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
-    let pick = lines.find((l) => /^(?:结论|总结|核心结论|一句话总结|已完成|已修复|已更新|已实现|原因|问题在于|搞定|改好)[：:，,\s]/.test(l))
+    const pick = lines.find((l) => /^(?:结论|总结|核心结论|一句话总结|已完成|已修复|已更新|已实现|原因|问题在于|搞定|改好)[：:，,\s]/.test(l))
       || lines.find((l) => l.length >= 6 && !/^(?:好的|收到|明白|没问题|我来|让我|先看)[，。！!,.]*$/.test(l))
       || lines[lines.length - 1]
       || cleaned;
@@ -819,7 +819,7 @@ function sortRecordedRounds(lines, parent) {
 }
 
 export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160 } = {}) {
-  let lines = text.split("\n");
+  const lines = text.split("\n");
   let n = -1, linkAt = -1;
   if (blockId) n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
   if (sid && text.includes(sid)) {
@@ -1187,7 +1187,7 @@ function blockSpan(lines, start) {
 // s = { sid, agent, title, state, since, until, dropKey, blockId, ensureBlockId, segs, tok }
 // 返回 { text, line, kind, blockId, parentLine? } 或 { text, error }
 export function bindInto(text, at, s, { below = false, direct = false, ensureBlockId: ensureIdOpt = false, rules = null } = {}) {
-  let lines = text.split("\n");
+  const lines = text.split("\n");
   const target = dropKind(lines, at, below, direct);
   if (!target) return { text, error: t("这一行放不了会话：拖到列表项、空的列表项或空行上") };
   let n = target.line;

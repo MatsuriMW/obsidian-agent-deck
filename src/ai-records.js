@@ -171,7 +171,7 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
 }
 
 // The display setting determines the initial state, including merged summaries.
-export function recordStartsOpen(mode, group) {
+export function recordStartsOpen(mode, _group) {
   return mode === "expanded";
 }
 
@@ -263,10 +263,10 @@ export function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
   } else if (/^(?:TODO|todo)\s+🤖\s/.test(body)) {
     kind = "todo"; kindLabel = "待确认";
     content = body.replace(/^(?:TODO|todo)\s+🤖\s+/, "");
-  } else if (DONE_SUBAGENT_BODY_RE.test(body) || /^\[[xX\-]\]\s+🤖(?:\s|$)/.test(body)) {
+  } else if (DONE_SUBAGENT_BODY_RE.test(body) || /^\[[xX-]\]\s+🤖(?:\s|$)/.test(body)) {
     kind = "subagent"; kindLabel = "子代理";
     content = body
-      .replace(/^(?:\[[xX\-]\]\s+)?(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+)?(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s+)?🤖\s*/, "")
+      .replace(/^(?:\[[xX-]\]\s+)?(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+)?(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s+)?🤖\s*/, "")
       .trim();
   }
 

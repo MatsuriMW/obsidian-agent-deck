@@ -771,7 +771,7 @@ function serializeMemoryFile({
   conflictsWith = [],
   supersedes = [],
   supersededBy = "",
-  evidence = [],
+  evidence: _evidence = [],
   project = "",
   appliesTo = "",
   domain = "",
@@ -2623,7 +2623,7 @@ ${r.body || ""}`.toLowerCase();
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
 var DEFAULT_INDEX_DIR = () => path5.join(agentDeckHomeDir(), "index");
-var INLINE_TAG_RE = /(?:^|[\s(（\[【])#([\p{L}\p{N}_/-]{1,48})/gu;
+var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE2 = /* @__PURE__ */ new Map();
 function computeAnchorHash(text) {
@@ -2695,7 +2695,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       const tg = String(tm[1] || "").trim();
       if (tg && !/^\d+$/.test(tg)) tagSet.add(tg);
     }
-    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/\-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const matches = [...masked.matchAll(WIKILINK_SCAN_RE)];
     if (matches.length) {
       const startsWithLink = /^(?:!?\[\[)/.test(strippedForPos);
@@ -3150,7 +3150,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
       if (relIdx < 0) continue;
       idx = relIdx;
     }
-    let start = idx;
+    const start = idx;
     let end = idx + 1;
     const targetLine = lines[idx];
     const picked = [];
@@ -3913,7 +3913,7 @@ function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "") 
 }
 function parseServerArgs(args = []) {
   const list = Array.isArray(args) ? args.map((a) => String(a)) : [];
-  let script = list[0] || "";
+  const script = list[0] || "";
   let vault = "";
   let configDir = "";
   let allowWrite = false;
@@ -4009,7 +4009,7 @@ function parseTomlKeySegments(headerContent) {
 }
 function matchTomlServerHeader(line, serverName) {
   const trimmed = String(line || "").trim();
-  const hm = /^\[([^\[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
+  const hm = /^\[([^[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
   if (!hm) return { matched: false, isMain: false };
   const segs = parseTomlKeySegments(hm[1]);
   if (!segs || segs.length < 2 || segs[0] !== "mcp_servers" || segs[1] !== serverName) {
@@ -4160,7 +4160,7 @@ function parseYamlInlineArray(rawArr) {
       }
       out.push(parseYamlScalar(`${q}${val}${q}`));
     } else {
-      let start = i;
+      const start = i;
       while (i < inner.length && inner[i] !== ",") i++;
       const token = parseYamlScalar(inner.slice(start, i));
       if (token !== "") out.push(token);
@@ -4798,7 +4798,8 @@ function verifyMcpHandshake({
     input: JSON.stringify({ bin, args, allowWrite: Boolean(allowWrite), toolsMode: wantToolsMode, timeoutMs }),
     encoding: "utf8",
     timeout: timeoutMs + 1e3,
-    env: spawnEnv
+    env: spawnEnv,
+    windowsHide: true
   });
   const latencyMs = Date.now() - t0;
   if (res.error) return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: res.error.message || String(res.error) };

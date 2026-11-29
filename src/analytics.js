@@ -182,7 +182,8 @@ function compareProjects(a, b, sortBy, sortDir) {
 
 function clipSegmentToClockHours(a, b, cutoffMinutes) {
   const out = [];
-  let cur = a + cutoffMinutes, end = b + cutoffMinutes;
+  let cur = a + cutoffMinutes;
+  const end = b + cutoffMinutes;
   while (cur < end) {
     const hourAbs = Math.floor(cur / 60);
     const nextBound = Math.min(end, (hourAbs + 1) * 60);

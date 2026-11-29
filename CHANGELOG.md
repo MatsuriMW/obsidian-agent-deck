@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.48
+
+- **任务状态右键菜单分组与配色优化（[`src/task-status.js`](src/task-status.js)、[`src/styles/views/keyword.css`](src/styles/views/keyword.css)、[`test/task-status.test.mjs`](test/task-status.test.mjs)）**：改用非原生 `.ad-status-menu` 分组展示常用任务状态与 `data-ad-kw` 语义配色，并将全部 AI 状态收拢至「AI 状态」子菜单。
+- **Antigravity 与 Cursor 父子归档边界修复（[`src/agent-ingestors.js`](src/agent-ingestors.js)、[`src/usage-adapters.js`](src/usage-adapters.js)、[`src/usage-cache.js`](src/usage-cache.js)，`USAGE_CACHE_VERSION = 30`）**：`ingestAntigravityLine` 在 `stale` 过滤前先解析 `step_index === 0` `SYSTEM_MESSAGE` 的 `parentSid` 关系；`readCursorMeta` 将 `cursorParents` 父会话纳入 `readCursorDbMeta` 查询集，修复父会话归档状态漏检。
+- **Dreaming 长期记忆默认关闭每天自动整理校验与回归锁（[`src/constants.js`](src/constants.js)、[`src/settings-dream.js`](src/settings-dream.js)、[`test/dream.test.mjs`](test/dream.test.mjs)）**：确认并测试锁定 `DEFAULTS.dream.enabled === false`（`DEFAULTS.dream.share.enabled === false`），默认不触发每日后台自动整理，仍支持按需手动触发。
+- **跨端宿主契约加固、静态分析门禁与 `assets/` 仓库瘦身（[`src/host-bridge.js`](src/host-bridge.js)、[`src/client-bridge.js`](src/client-bridge.js)、[`eslint.config.mjs`](eslint.config.mjs)、[`scripts/lint-arch.mjs`](scripts/lint-arch.mjs)、[`scripts/check-staged-assets.mjs`](scripts/check-staged-assets.mjs)、[`lefthook.yml`](lefthook.yml)、[`test/lint-rules.test.mjs`](test/lint-rules.test.mjs)、[`test/protocol-golden.test.mjs`](test/protocol-golden.test.mjs)）**：收口 6 处跨 realm `instanceof MarkdownView`、统一 `writeClipboard` / `getElectronModule`、替换 2 处 `innerHTML` 为安全 SVG DOM 构造、补齐 `windowsHide: true` 与零警告 ESLint 规则；清理 `assets/` 25 个无用旧素材并建立 `pre-commit` 与架构门禁防止孤岛/视频/超大二进制资产反复提交膨胀仓库。
+
 ## 1.13.47
 
 - **统一记录追踪层父子归档传递（[`src/readers.js`](src/readers.js)、[`src/autolog.js`](src/autolog.js)、[`src/sync.js`](src/sync.js)、[`src/scan-coordinator.js`](src/scan-coordinator.js)）**：

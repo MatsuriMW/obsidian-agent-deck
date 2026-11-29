@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.47 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.48 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -34,7 +34,7 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_path33 = __toESM(require("path"), 1);
-var import_obsidian35 = require("obsidian");
+var import_obsidian33 = require("obsidian");
 
 // src/locales/en/main.js
 var main_default = {
@@ -163,9 +163,7 @@ var main_default = {
   "\u4EBA\u5DE5\u7BA1\u7406\uFF1AAI \u4E0D\u8986\u76D6\u6B64\u4EFB\u52A1\u72B6\u6001": "Managed manually: AI will not override this task status",
   "\u72B6\u6001\u7531\u4F1A\u8BDD\u81EA\u52A8\u540C\u6B65": "Status follows the session automatically",
   "\u9009\u62E9\u4E00\u4E2A\u4EFB\u52A1\u72B6\u6001": "Choose a task status",
-  "\u7B49\u5F85\u4E0E\u7A0D\u540E": "Waiting and later",
   "AI \u72B6\u6001": "AI states",
-  "\u5176\u4ED6\u5173\u952E\u8BCD": "Other keywords",
   "\u6062\u590D\u81EA\u52A8\u8DDF\u968F\uFF1A{state}": "Resume automatic status: {state}",
   "Cursor Hooks \u5DF2\u5B89\u88C5\uFF1A{path}": "Cursor Hooks installed: {path}",
   "\u5DF2\u4ECE Cursor \u914D\u7F6E\u79FB\u9664 Agent Deck Hooks": "Removed Agent Deck Hooks from Cursor config",
@@ -2825,9 +2823,7 @@ var zh_TW_default = {
   "\u4EBA\u5DE5\u7BA1\u7406\uFF1AAI \u4E0D\u8986\u76D6\u6B64\u4EFB\u52A1\u72B6\u6001": "\u4EBA\u5DE5\u7BA1\u7406\uFF1AAI \u4E0D\u8986\u84CB\u6B64\u4EFB\u52D9\u72C0\u614B",
   "\u72B6\u6001\u7531\u4F1A\u8BDD\u81EA\u52A8\u540C\u6B65": "\u72C0\u614B\u7531\u6703\u8A71\u81EA\u52D5\u540C\u6B65",
   "\u9009\u62E9\u4E00\u4E2A\u4EFB\u52A1\u72B6\u6001": "\u9078\u64C7\u4E00\u500B\u4EFB\u52D9\u72C0\u614B",
-  "\u7B49\u5F85\u4E0E\u7A0D\u540E": "\u7B49\u5F85\u8207\u7A0D\u5F8C",
   "AI \u72B6\u6001": "AI \u72C0\u614B",
-  "\u5176\u4ED6\u5173\u952E\u8BCD": "\u5176\u4ED6\u95DC\u9375\u8A5E",
   "\u6062\u590D\u81EA\u52A8\u8DDF\u968F\uFF1A{state}": "\u6062\u5FA9\u81EA\u52D5\u8DDF\u96A8\uFF1A{state}",
   "Cursor Hooks \u5DF2\u5B89\u88C5\uFF1A{path}": "Cursor Hooks \u5DF2\u5B89\u88DD\uFF1A{path}",
   "\u5DF2\u4ECE Cursor \u914D\u7F6E\u79FB\u9664 Agent Deck Hooks": "\u5DF2\u5F9E Cursor \u914D\u7F6E\u79FB\u9664 Agent Deck Hooks",
@@ -6446,6 +6442,23 @@ function isDesktopHost(app) {
 function hostManagesPluginUpdates(app) {
   return app?.hostBridge?.managesPluginUpdates === true;
 }
+var HOST_CAPABILITY_KEYS = Object.freeze([
+  "isDesktopHost",
+  "managesPluginUpdates",
+  "hasOpenExternal",
+  "hasOpenPath",
+  "hasWriteClipboard",
+  "hasPickFolder",
+  "hasShowSaveDialog",
+  "hasLocalTracking",
+  "configDir"
+]);
+function isMarkdownView(view) {
+  if (!view || typeof view !== "object") return false;
+  if (typeof view.getViewType === "function") return view.getViewType() === "markdown";
+  if (view.constructor?.name === "MarkdownView") return true;
+  return Boolean(view.editor && "file" in view);
+}
 function vaultConfigDir(app) {
   return String(app?.vault?.configDir || "").replace(/^\/+|\/+$/g, "") || ".obsidian";
 }
@@ -6605,6 +6618,39 @@ var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
 var CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 var PLUGIN_API_VERSION = 1;
+var CLIENT_BRIDGE_COMMANDS = Object.freeze([
+  "togglePin",
+  "setNowGroupBy",
+  "scan",
+  "openSession",
+  "setLocalTracking"
+]);
+var PLUGIN_API_META_KEYS = Object.freeze([
+  "version",
+  "contextCore",
+  "clientBridge"
+]);
+var PLUGIN_API_METHODS = Object.freeze([
+  "taskMention",
+  "mentionOptions",
+  "stripTaskMention",
+  "mentionSuggestions",
+  "aiRecordGroups",
+  "makeBlockId",
+  "readableSlug",
+  "delegate",
+  "getSessions",
+  "getSnapshot",
+  "applyCommand",
+  "subscribe",
+  "setPinned",
+  "setNowGroupBy",
+  "isLocalTrackingEnabled",
+  "setLocalTrackingEnabled",
+  "openSession",
+  "resolveMirrorLine",
+  "updateMirrorBlock"
+]);
 var VALID_NOW_GROUP_MODES = /* @__PURE__ */ new Set(["project", "status", "flat"]);
 var LIVE_ACTIVE_STATES = /* @__PURE__ */ new Set(["run", "starting", "running", "busy", "needs-approval", "needok"]);
 function applyClientCommand(plugin, cmd) {
@@ -10006,8 +10052,6 @@ function ingestAntigravityLine(ctx, line, fc, touched) {
   } catch {
     return;
   }
-  const ms = Date.parse(d.created_at);
-  if (!ms || usage.stale("antigravity", ms)) return;
   const sid = fc.sid;
   if (d.type === "SYSTEM_MESSAGE") {
     if (d.step_index === 0 || d.step_index == null && !fc.seenUserInput) {
@@ -10025,6 +10069,8 @@ function ingestAntigravityLine(ctx, line, fc, touched) {
     }
     return;
   }
+  const ms = Date.parse(d.created_at);
+  if (!ms || usage.stale("antigravity", ms)) return;
   if (d.type === "USER_INPUT") {
     fc.seenUserInput = true;
     const raw = String(d.content || "");
@@ -11542,7 +11588,7 @@ var fsp3 = import_fs9.default.promises;
 var temporaryFile2 = (file) => `${file}.${(0, import_crypto2.randomUUID)()}.tmp`;
 var gzipAsync = (0, import_util.promisify)(import_zlib.default.gzip);
 var gunzipAsync = (0, import_util.promisify)(import_zlib.default.gunzip);
-var USAGE_CACHE_VERSION = 29;
+var USAGE_CACHE_VERSION = 30;
 function packDay(day) {
   return { ...day, sess: [...day.sess instanceof Map ? day.sess : /* @__PURE__ */ new Map()] };
 }
@@ -13443,7 +13489,7 @@ async function desktopMessages(db, agent, sid) {
       }
       if (kind === "turn") {
         const userItemId = String(body.userItemId || "");
-        let target = turns.find((t2) => !t2.turnItemId && t2.userMsg && (!userItemId || t2.userMsg.id === userItemId)) || ensureLastTurn();
+        const target = turns.find((t2) => !t2.turnItemId && t2.userMsg && (!userItemId || t2.userMsg.id === userItemId)) || ensureLastTurn();
         target.turnItemId = row.id;
         byTurnItemId.set(row.id, target);
         target.turnState = String(row.lifecycleState || body.state || "").toLowerCase();
@@ -14342,7 +14388,6 @@ function parseGeminiCliSession(rawText, fallback = {}) {
   let startedAt = parseIsoMs(meta.startTime);
   let lastAt = parseIsoMs(meta.lastUpdated);
   let model = "";
-  let lastStep = "";
   let lastRole = "";
   let lastError = "";
   const entries = [];
@@ -14366,7 +14411,6 @@ function parseGeminiCliSession(rawText, fallback = {}) {
     } else if (m.type === "gemini") {
       const text = extractGeminiText(m.content);
       const tools = Array.isArray(m.toolCalls) ? m.toolCalls.map((tc) => ({ name: String(tc?.name || tc?.displayName || "").trim() })).filter((tc) => tc.name) : [];
-      if (tools.length) lastStep = tools[tools.length - 1].name;
       const u = normalizeTokens(m.tokens);
       if (u) {
         usages.push({
@@ -15171,10 +15215,14 @@ function applyClaudeDesktop(usage) {
 async function readCursorMeta(usage, { onlyAgent } = {}) {
   if (onlyAgent && onlyAgent !== "cursor") return;
   if (!usage.enabled("cursor")) return;
-  const sids = [];
+  const sidSet = /* @__PURE__ */ new Set();
   for (const fc of usage.files.values()) {
-    if (fc.agent === "cursor" && fc.sid) sids.push(fc.sid);
+    if (fc.agent === "cursor" && fc.sid) sidSet.add(fc.sid);
   }
+  for (const parentSid of usage.cursorParents?.values?.() || []) {
+    if (parentSid) sidSet.add(parentSid);
+  }
+  const sids = [...sidSet];
   if (!sids.length) return;
   const metaMap = await readCursorDbMeta(sids, { homeDir: home2() });
   for (const [sid, info] of metaMap) {
@@ -17529,7 +17577,7 @@ function serializeMemoryFile({
   conflictsWith = [],
   supersedes = [],
   supersededBy = "",
-  evidence = [],
+  evidence: _evidence = [],
   project = "",
   appliesTo = "",
   domain = "",
@@ -19236,7 +19284,7 @@ function syncFtsIndex(ftsFile, {
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
 var DEFAULT_INDEX_DIR = () => import_node_path8.default.join(agentDeckHomeDir(), "index");
-var INLINE_TAG_RE = /(?:^|[\s(（\[【])#([\p{L}\p{N}_/-]{1,48})/gu;
+var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE = /* @__PURE__ */ new Map();
 function computeAnchorHash(text) {
@@ -19308,7 +19356,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       const tg = String(tm[1] || "").trim();
       if (tg && !/^\d+$/.test(tg)) tagSet.add(tg);
     }
-    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/\-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const matches = [...masked.matchAll(WIKILINK_SCAN_RE)];
     if (matches.length) {
       const startsWithLink = /^(?:!?\[\[)/.test(strippedForPos);
@@ -19892,7 +19940,7 @@ function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "") 
 }
 function parseServerArgs(args = []) {
   const list = Array.isArray(args) ? args.map((a) => String(a)) : [];
-  let script = list[0] || "";
+  const script = list[0] || "";
   let vault = "";
   let configDir = "";
   let allowWrite = false;
@@ -19988,7 +20036,7 @@ function parseTomlKeySegments(headerContent) {
 }
 function matchTomlServerHeader(line, serverName) {
   const trimmed = String(line || "").trim();
-  const hm = /^\[([^\[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
+  const hm = /^\[([^[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
   if (!hm) return { matched: false, isMain: false };
   const segs = parseTomlKeySegments(hm[1]);
   if (!segs || segs.length < 2 || segs[0] !== "mcp_servers" || segs[1] !== serverName) {
@@ -20139,7 +20187,7 @@ function parseYamlInlineArray(rawArr) {
       }
       out.push(parseYamlScalar(`${q}${val}${q}`));
     } else {
-      let start = i;
+      const start = i;
       while (i < inner.length && inner[i] !== ",") i++;
       const token = parseYamlScalar(inner.slice(start, i));
       if (token !== "") out.push(token);
@@ -20777,7 +20825,8 @@ function verifyMcpHandshake({
     input: JSON.stringify({ bin, args, allowWrite: Boolean(allowWrite), toolsMode: wantToolsMode, timeoutMs }),
     encoding: "utf8",
     timeout: timeoutMs + 1e3,
-    env: spawnEnv
+    env: spawnEnv,
+    windowsHide: true
   });
   const latencyMs = Date.now() - t0;
   if (res.error) return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: res.error.message || String(res.error) };
@@ -20896,7 +20945,7 @@ function formatSummaryLinks(raw, format = (text) => text) {
 
 // src/journal.js
 var STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
-var CHECKBOX_RE = /^\[([ xX\/\-])\]\s*/;
+var CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
 var TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}`;
 var KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
 var KW_WORD_RE = KEYWORD_RE;
@@ -21347,7 +21396,7 @@ function parseLink(line) {
 }
 var deckSessionUrl = (agent, sid) => `obsidian://agent-deck?do=open&agent=${encodeURIComponent(agent)}&sid=${encodeURIComponent(sid)}`;
 function linkLine(indent, agent, title, sid) {
-  const safe = String(title || "").replace(/[\[\]()`]+/g, " ").trim();
+  const safe = String(title || "").replace(/[[\]()`]+/g, " ").trim();
   if (OBSIDIAN_LINK_LABELS[agent]) {
     return `${indent}- \u{1F517} [${OBSIDIAN_LINK_LABELS[agent]}\uFF1A${safe}](${deckSessionUrl(agent, sid)})`;
   }
@@ -21413,7 +21462,7 @@ function oneSentenceConclusion(raw, max = 90) {
     const cleaned = cleanReply(source);
     if (!cleaned) return "";
     const lines = cleaned.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
-    let pick = lines.find((l) => /^(?:结论|总结|核心结论|一句话总结|已完成|已修复|已更新|已实现|原因|问题在于|搞定|改好)[：:，,\s]/.test(l)) || lines.find((l) => l.length >= 6 && !/^(?:好的|收到|明白|没问题|我来|让我|先看)[，。！!,.]*$/.test(l)) || lines[lines.length - 1] || cleaned;
+    const pick = lines.find((l) => /^(?:结论|总结|核心结论|一句话总结|已完成|已修复|已更新|已实现|原因|问题在于|搞定|改好)[：:，,\s]/.test(l)) || lines.find((l) => l.length >= 6 && !/^(?:好的|收到|明白|没问题|我来|让我|先看)[，。！!,.]*$/.test(l)) || lines[lines.length - 1] || cleaned;
     return firstSentence(pick, max);
   });
 }
@@ -21527,7 +21576,7 @@ function sortRecordedRounds(lines, parent) {
   for (let i = slots.length - 1; i >= 0; i--) lines.splice(slots[i][0], slots[i][1] - slots[i][0], ...records[i].lines);
 }
 function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160 } = {}) {
-  let lines = text.split("\n");
+  const lines = text.split("\n");
   let n = -1, linkAt = -1;
   if (blockId) n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
   if (sid && text.includes(sid)) {
@@ -21839,7 +21888,7 @@ function blockSpan(lines, start) {
   return [start, end];
 }
 function bindInto(text, at, s, { below = false, direct = false, ensureBlockId: ensureIdOpt = false, rules = null } = {}) {
-  let lines = text.split("\n");
+  const lines = text.split("\n");
   const target = dropKind(lines, at, below, direct);
   if (!target) return { text, error: t("\u8FD9\u4E00\u884C\u653E\u4E0D\u4E86\u4F1A\u8BDD\uFF1A\u62D6\u5230\u5217\u8868\u9879\u3001\u7A7A\u7684\u5217\u8868\u9879\u6216\u7A7A\u884C\u4E0A") };
   let n = target.line;
@@ -22524,7 +22573,7 @@ function conversationMarkdown(session, messages) {
 }
 function conversationPath(session, messages = []) {
   const title = conversationTitle(session, messages);
-  const safeTitle = title.replace(/\.\.+/g, "-").replace(/[\\/:*?"<>|\[\]#^]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "\u5BF9\u8BDD";
+  const safeTitle = title.replace(/\.\.+/g, "-").replace(/[\\/:*?"<>|[\]#^]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "\u5BF9\u8BDD";
   const sid = String(session?.sid || session?.sessionId || "unknown");
   const agent = String(session?.agent || "unknown").replace(/[^a-zA-Z0-9_-]/g, "_");
   const hash4 = (0, import_crypto6.createHash)("sha256").update(`${agent}:${sid}`).digest("hex").slice(0, 8);
@@ -23046,7 +23095,7 @@ async function saveBackgroundAnswer(plugin, job, round) {
   if ([...reply].length <= BACKGROUND_INLINE_LIMIT) return reply;
   const question = backgroundQuestion(job, round);
   const title = cleanBackgroundText(job.name || "\u95EE\u7B54", job).split("\n")[0].replace(/^#+\s*/, "");
-  const name = title.replace(/[\\/:*?"<>|\[\]#^]/g, "-").slice(0, 70) || "\u95EE\u7B54";
+  const name = title.replace(/[\\/:*?"<>|[\]#^]/g, "-").slice(0, 70) || "\u95EE\u7B54";
   const n = round.n || 1, files = job.backgroundFiles || (job.backgroundFiles = {}), prior = files[n];
   const hash4 = (text) => (0, import_crypto9.createHash)("sha256").update(text).digest("hex");
   const suffix = hash4(job.sessionId || job.id).slice(0, 10);
@@ -24554,7 +24603,7 @@ return ""`);
           p = Number((await run("/bin/ps", ["-o", "ppid=", "-p", String(p)])).trim()) || 0;
           if (p) chain.add(p);
         }
-        let blocks = [];
+        const blocks = [];
         try {
           const ls = JSON.parse(await run(ternBin, ["ls", "--json"]) || "{}");
           for (const se of ls.sessions || []) for (const tab of se.tabs || []) for (const b of tab.blocks || []) if (b.live) blocks.push(b.id);
@@ -25521,9 +25570,7 @@ function findExecutable(name, env = process.env) {
 }
 function resolveElectronClipboard() {
   try {
-    const req = typeof require === "function" ? require : null;
-    if (!req) return null;
-    const electron = req("electron");
+    const electron = getElectronModule();
     if (electron && electron.clipboard && typeof electron.clipboard.writeText === "function") {
       return electron.clipboard;
     }
@@ -28530,7 +28577,7 @@ function delegationText(lines, block, { newSession = false } = {}) {
 function blockTitle(block, trigger = "@") {
   if (!block) return "";
   const first = stripBlockId(stripTaskMention(block.text, trigger).split("\n")[0] || "");
-  return first.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/\-]\]\s+/, "").replace(/^\s*(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?/, "").replace(TITLE_KW_RE, "").replace(/[#*_`>[\]]/g, "").trim();
+  return first.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(/^\s*(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?/, "").replace(TITLE_KW_RE, "").replace(/[#*_`>[\]]/g, "").trim();
 }
 function hasLink(lines, block) {
   for (let i = block.start + 1; i <= block.end; i++) if (LINK_RE2.test(lines[i]) && markOwner(lines, i) === block.start) return i;
@@ -28547,7 +28594,7 @@ function findLink(lines, block) {
   const back = /`([0-9a-f-]{16,}|session-[0-9a-f-]{20,})`/i.exec(lines[at]);
   return { line: at, sid: m && m[1] || cx && cx[1] || wb && decodeURIComponent(wb[1]) || back && back[1] || "", raw: lines[at] };
 }
-var DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
+var DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
 function markDelegated(line) {
   const raw = line || "";
   const s = STATUS_RE.exec(raw);
@@ -30290,7 +30337,7 @@ function aiRecordGroups(text, trackedIds2 = /* @__PURE__ */ new Set()) {
   }
   return out;
 }
-function recordStartsOpen(mode, group) {
+function recordStartsOpen(mode, _group) {
   return mode === "expanded";
 }
 function recordIsOpen(settings, mode, group) {
@@ -30380,10 +30427,10 @@ function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
     kind = "todo";
     kindLabel = "\u5F85\u786E\u8BA4";
     content = body.replace(/^(?:TODO|todo)\s+🤖\s+/, "");
-  } else if (DONE_SUBAGENT_BODY_RE.test(body) || /^\[[xX\-]\]\s+🤖(?:\s|$)/.test(body)) {
+  } else if (DONE_SUBAGENT_BODY_RE.test(body) || /^\[[xX-]\]\s+🤖(?:\s|$)/.test(body)) {
     kind = "subagent";
     kindLabel = "\u5B50\u4EE3\u7406";
-    content = body.replace(/^(?:\[[xX\-]\]\s+)?(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+)?(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s+)?🤖\s*/, "").trim();
+    content = body.replace(/^(?:\[[xX-]\]\s+)?(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+)?(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s+)?🤖\s*/, "").trim();
   }
   const nonEmptyChildren = (childLines || []).filter((l) => String(l || "").trim());
   const baseIndent = nonEmptyChildren.length ? Math.min(...nonEmptyChildren.map((l) => width(l))) : 0;
@@ -30808,12 +30855,51 @@ var EMPTY_VIEW_LABELS = {
   cards: "\u5361\u7247\u89C6\u56FE \xB7 \u5DF2\u6536\u8D77 {n} \u6761\u8BB0\u5F55",
   timeline: "\u65F6\u95F4\u7EBF\u89C6\u56FE \xB7 \u5DF2\u6536\u8D77 {n} \u6761\u8BB0\u5F55"
 };
+var SVG_NS = "http://www.w3.org/2000/svg";
 var VIEW_FALLBACK_ICON = {
-  outline: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/></svg>',
-  table: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M6.5 6.5V13"/></svg>',
-  cards: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="5" height="4.5" rx="1"/><rect x="9" y="2.5" width="5" height="4.5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>',
-  timeline: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 3v10M5 4.5h8M5 8h6M5 11.5h8"/></svg>'
+  outline: {
+    attrs: { strokeLinecap: "round" },
+    shapes: [["path", { d: "M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" }]]
+  },
+  table: {
+    attrs: { strokeLinecap: "round", strokeLinejoin: "round" },
+    shapes: [
+      ["rect", { x: "2", y: "3", width: "12", height: "10", rx: "1.5" }],
+      ["path", { d: "M2 6.5h12M6.5 6.5V13" }]
+    ]
+  },
+  cards: {
+    attrs: { strokeLinejoin: "round" },
+    shapes: [
+      ["rect", { x: "2", y: "2.5", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "9", y: "2.5", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "2", y: "9", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "9", y: "9", width: "5", height: "4.5", rx: "1" }]
+    ]
+  },
+  timeline: {
+    attrs: { strokeLinecap: "round" },
+    shapes: [["path", { d: "M5 3v10M5 4.5h8M5 8h6M5 11.5h8" }]]
+  }
 };
+function renderFallbackViewIcon(doc, parent, mode) {
+  const spec = VIEW_FALLBACK_ICON[mode] || VIEW_FALLBACK_ICON.outline;
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  if (spec.attrs.strokeLinecap) svg.setAttribute("stroke-linecap", spec.attrs.strokeLinecap);
+  if (spec.attrs.strokeLinejoin) svg.setAttribute("stroke-linejoin", spec.attrs.strokeLinejoin);
+  for (const [tag, attrs] of spec.shapes) {
+    const node = doc.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  }
+  parent.appendChild(svg);
+}
 function renderInlineText(doc, container, text, sourcePath, plugin) {
   for (const tok of tokenizeInlineMarkdown(text)) {
     if (tok.type === "text") {
@@ -30875,7 +30961,7 @@ var ViewToggleWidget = class extends import_view2.WidgetType {
     ico.className = "ad-view-toggle__ico";
     ico.setAttribute("aria-hidden", "true");
     if (this.plugin.setRecordViewIcon) this.plugin.setRecordViewIcon(ico, this.viewMode);
-    else ico.innerHTML = VIEW_FALLBACK_ICON[this.viewMode] || VIEW_FALLBACK_ICON.outline;
+    else renderFallbackViewIcon(doc, ico, this.viewMode);
     const label = btn.appendChild(doc.createElement("span"));
     label.className = "ad-view-toggle__label";
     label.textContent = recordViewLabel(this.viewMode);
@@ -32780,7 +32866,7 @@ function moveTaskBoardCardStatus(text, cardLine, targetColumn) {
   const prefix = m[1];
   const stamp = m[2] || "";
   let rest = m[3];
-  const cb = /^\[([ xX\/\-])\]\s*/.exec(rest);
+  const cb = /^\[([ xX/-])\]\s*/.exec(rest);
   let cbStr = "";
   if (cb) {
     const mark = targetColumn === "done" ? "x" : targetColumn === "doing" ? "/" : " ";
@@ -33175,7 +33261,7 @@ function setTaskBlockKeywordById(text = "", { blockId = "", title = "", keyword 
   const prefix = m[1];
   const stamp = m[2] || "";
   let rest = m[3];
-  const cb = /^\[([ xX\/\-])\]\s*/.exec(rest);
+  const cb = /^\[([ xX/-])\]\s*/.exec(rest);
   let cbStr = "";
   if (cb) {
     const upper = keyword.toUpperCase();
@@ -33258,8 +33344,8 @@ function findBoardWaveBanner(waves = {}, { path: path43 = "", parentBlockId = ""
 
 // src/task-status.js
 var import_obsidian2 = require("obsidian");
-var STATUS_TOKEN = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)([A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)/;
-var LIST_STATUS_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
+var STATUS_TOKEN = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)([A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)/;
+var LIST_STATUS_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
 var EXTRA_STATE_KWS = ["YES", "NO", "MAYBE", "ARCHIVED"];
 function knownTaskKeywords(app = null) {
   const words = /* @__PURE__ */ new Set([...TASK_KWS.split("|"), ...EXTRA_STATE_KWS]);
@@ -33275,9 +33361,9 @@ function knownTaskKeywords(app = null) {
   return words;
 }
 function updateCheckboxPrefix(prefix, keyword) {
-  if (!/\[[ xX/\-]\]/.test(prefix)) return prefix;
+  if (!/\[[ xX/-]\]/.test(prefix)) return prefix;
   const box = !keyword ? " " : DONE_KWS.includes(keyword) ? keyword.startsWith("CANCEL") ? "-" : "x" : keyword === "DOING" ? "/" : " ";
-  return prefix.replace(/\[[ xX/\-]\]/, `[${box}]`);
+  return prefix.replace(/\[[ xX/-]\]/, `[${box}]`);
 }
 function replaceTaskStatus(raw, keyword, { knownKeywords = null } = {}) {
   if (!/^[A-Z][A-Z0-9_-]*$/.test(keyword)) return null;
@@ -33451,47 +33537,51 @@ async function applyBatchStatusChoice(plugin, editor, lineNumbers, keyword) {
   plugin.refreshUI?.();
   return updatedCount;
 }
+var STATUS_MENU_GROUPS = [
+  ["TODO", "DOING", "PAUSED", "DONE"],
+  ["CANCELLED", "FAILED", "SUSPENDED"],
+  ["LATER", "WAITING"]
+];
+function enableStyledMenu(menu) {
+  menu?.setUseNativeMenu?.(false);
+  menu?.dom?.classList?.add?.("ad-status-menu");
+  return menu;
+}
+function addKeywordItem(menu, keyword, { currentKeyword = "", onChoose }) {
+  menu.addItem((item) => {
+    item.setTitle(keyword).setChecked(Boolean(currentKeyword && keyword === currentKeyword)).onClick(() => onChoose(keyword));
+    item.dom?.setAttribute?.("data-ad-kw", keyword);
+  });
+}
 function appendStatusChoices(menu, plugin, { currentKeyword = "", suggested = "", hasSuggested = false, allowClear = false, onChoose, position }) {
-  for (const keyword of ["TODO", "DOING", "PAUSED", "DONE", "CANCELED"]) {
-    menu.addItem((item) => item.setTitle(keyword).setChecked(Boolean(currentKeyword && keyword === currentKeyword)).onClick(() => onChoose(keyword)));
-  }
-  const groups = [
-    [t("\u7B49\u5F85\u4E0E\u7A0D\u540E"), ["LATER", "WAITING", "WAIT", "SUSPENDED"]],
-    [t("AI \u72B6\u6001"), [...AGENT_KWS]],
-    [t("\u5176\u4ED6\u5173\u952E\u8BCD"), ["IN-PROGRESS", "CANCELLED", "FAILED"]]
-  ];
-  const known = new Set(TASK_KWS.split("|"));
-  for (const p of Object.values(plugin.app?.plugins?.plugins || {})) {
-    for (const [key, value] of Object.entries(p.settings || {})) {
-      if (/^additional.*Keywords$/.test(key) && Array.isArray(value)) {
-        for (const kw of value) {
-          if (/^[A-Z][A-Z0-9_-]*$/.test(kw) && !known.has(kw)) {
-            groups[2][1].push(kw);
-            known.add(kw);
-          }
-        }
-      }
+  menu?.dom?.classList?.add?.("ad-status-menu");
+  for (let gi = 0; gi < STATUS_MENU_GROUPS.length; gi += 1) {
+    if (gi > 0) menu.addSeparator();
+    for (const keyword of STATUS_MENU_GROUPS[gi]) {
+      addKeywordItem(menu, keyword, { currentKeyword, onChoose });
     }
   }
-  for (const [title, keywords] of groups) {
-    menu.addItem((item) => {
-      item.setTitle(title);
-      if (typeof item.setSubmenu === "function") {
-        const sub = item.setSubmenu();
-        for (const kw of keywords) sub.addItem((i) => i.setTitle(kw).setChecked(Boolean(currentKeyword && kw === currentKeyword)).onClick(() => onChoose(kw)));
-      } else {
-        item.onClick(() => {
-          const sub = new import_obsidian2.Menu();
-          for (const kw of keywords) sub.addItem((i) => i.setTitle(kw).setChecked(Boolean(currentKeyword && kw === currentKeyword)).onClick(() => onChoose(kw)));
-          sub.showAtPosition(position);
-        });
-      }
-    });
-  }
+  menu.addSeparator();
+  const aiKeywords = [...AGENT_KWS];
+  menu.addItem((item) => {
+    item.setTitle(t("AI \u72B6\u6001"));
+    if (typeof item.setSubmenu === "function") {
+      const sub = item.setSubmenu();
+      if (menu.useNativeMenu === false) sub?.setUseNativeMenu?.(false);
+      sub?.dom?.classList?.add?.("ad-status-menu");
+      for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
+    } else {
+      item.onClick(() => {
+        const sub = enableStyledMenu(new import_obsidian2.Menu());
+        for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
+        sub.showAtPosition(position);
+      });
+    }
+  });
+  menu.addSeparator();
   if (allowClear) {
     menu.addItem((item) => item.setTitle(t("\u6E05\u9664\u72B6\u6001\u5173\u952E\u8BCD")).onClick(() => onChoose("")));
   }
-  menu.addSeparator();
   menu.addItem(
     (item) => item.setTitle(suggested ? t("\u6062\u590D\u81EA\u52A8\u8DDF\u968F\uFF1A{state}", { state: suggested }) : hasSuggested ? t("\u6062\u590D\u81EA\u52A8\u8DDF\u968F") : t("\u6CA1\u6709\u53EF\u8DDF\u968F\u7684\u4F1A\u8BDD\u72B6\u6001")).setDisabled(!suggested && !hasSuggested).onClick(() => onChoose(null))
   );
@@ -33520,10 +33610,11 @@ function openBatchStatusMenu(plugin, editor, position = null) {
     const coords = cm.coordsAtPos?.(cm.state.selection.main.head);
     pos = coords ? { x: coords.left, y: coords.bottom } : { x: 120, y: 120 };
   }
-  const menu = new import_obsidian2.Menu();
+  const menu = enableStyledMenu(new import_obsidian2.Menu());
   menu.addItem(
     (item) => item.setTitle(lineNumbers.length > 1 ? t("\u6279\u91CF\u8C03\u6574 {n} \u4E2A\u5757\u7684\u4EFB\u52A1\u72B6\u6001", { n: lineNumbers.length }) : t("\u8C03\u6574\u5F53\u524D\u5757\u7684\u4EFB\u52A1\u72B6\u6001")).setDisabled(true)
   );
+  menu.addSeparator();
   populateBatchStatusMenu(menu, plugin, editor, lineNumbers, pos);
   menu.showAtPosition(pos || { x: 120, y: 120 });
   return menu;
@@ -33537,9 +33628,10 @@ async function statusMenu(plugin, target, position) {
   if (view?.editor && selected.length >= 2 && selected.includes(n)) {
     return openBatchStatusMenu(plugin, view.editor, position);
   }
-  const suggested = suggestedStatus(plugin.settings, plugin.usage, text, n), menu = new import_obsidian2.Menu();
+  const suggested = suggestedStatus(plugin.settings, plugin.usage, text, n), menu = enableStyledMenu(new import_obsidian2.Menu());
   const choose = (keyword) => applyStatusChoice(plugin, target, keyword).catch((error) => new import_obsidian2.Notice(error.message));
   menu.addItem((item) => item.setTitle(isManualTask(plugin.settings, text.split("\n")[n]) ? t("\u4EBA\u5DE5\u7BA1\u7406\uFF1AAI \u4E0D\u8986\u76D6\u6B64\u4EFB\u52A1\u72B6\u6001") : suggested ? t("\u72B6\u6001\u7531\u4F1A\u8BDD\u81EA\u52A8\u540C\u6B65") : t("\u9009\u62E9\u4E00\u4E2A\u4EFB\u52A1\u72B6\u6001")).setDisabled(true));
+  menu.addSeparator();
   appendStatusChoices(menu, plugin, { currentKeyword: target.keyword, suggested, position, onChoose: choose });
   menu.showAtPosition(position);
 }
@@ -33656,7 +33748,32 @@ function rememberBoardPref(plugin, key, patch, stableKey = "") {
   plugin.saveSettings?.();
   plugin.refreshUI?.();
 }
-var BOARD_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.5" y="2.5" width="3.5" height="7.5" rx="1"/><rect x="11" y="2.5" width="3" height="9.5" rx="1"/></svg>';
+var BOARD_ICON_RECTS = [
+  ["2", "2.5", "3.5", "11"],
+  ["6.5", "2.5", "3.5", "7.5"],
+  ["11", "2.5", "3", "9.5"]
+];
+function appendBoardIconSvg(doc, parent) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const [x, y, width2, height] of BOARD_ICON_RECTS) {
+    const r = doc.createElementNS(ns, "rect");
+    r.setAttribute("x", x);
+    r.setAttribute("y", y);
+    r.setAttribute("width", width2);
+    r.setAttribute("height", height);
+    r.setAttribute("rx", "1");
+    svg.appendChild(r);
+  }
+  parent.appendChild(svg);
+}
 var BoardToggleWidget = class extends import_view3.WidgetType {
   constructor(plugin, key, line, mode, count) {
     super();
@@ -33678,7 +33795,7 @@ var BoardToggleWidget = class extends import_view3.WidgetType {
     btn.setAttribute("aria-label", btn.title);
     const ico = btn.appendChild(doc.createElement("span"));
     ico.className = "ad-board-toggle__ico";
-    ico.innerHTML = BOARD_ICON_SVG;
+    appendBoardIconSvg(doc, ico);
     const label = btn.appendChild(doc.createElement("span"));
     label.textContent = this.mode === "board" ? t("\u5927\u7EB2") : t("\u770B\u677F {n}", { n: this.count });
     btn.addEventListener("mousedown", (e) => {
@@ -35784,7 +35901,7 @@ var PillWidget = class extends import_view4.WidgetType {
   eq(other) {
     return other.path === this.path && other.line === this.line && other.sig === this.sig;
   }
-  toDOM(view) {
+  toDOM(_view) {
     const p = this.plugin;
     const info = this.info;
     const el = document.createElement("span");
@@ -37593,7 +37710,7 @@ var AgentDeckView = class extends import_obsidian4.ItemView {
           seg.title = `${d.key} \xB7 ${a.name} ${fmtMin(d.by[id].wall)}`;
         }
       } else {
-        const dot = stack.createDiv({ cls: "ad-bar__zero" });
+        stack.createDiv({ cls: "ad-bar__zero" });
       }
       col.createDiv({ cls: "ad-bar__label", text: d.key.slice(5).replace("_", "/") });
     }
@@ -38082,7 +38199,8 @@ function compareProjects(a, b, sortBy, sortDir) {
 }
 function clipSegmentToClockHours(a, b, cutoffMinutes) {
   const out = [];
-  let cur = a + cutoffMinutes, end = b + cutoffMinutes;
+  let cur = a + cutoffMinutes;
+  const end = b + cutoffMinutes;
   while (cur < end) {
     const hourAbs = Math.floor(cur / 60);
     const nextBound = Math.min(end, (hourAbs + 1) * 60);
@@ -39102,7 +39220,7 @@ function renderSecurityAuditReport(result) {
   }
   lines.push("");
   lines.push(`## ${t("\u547D\u4E2D\u660E\u7EC6")}${result.truncated ? ` (${t("\u4EC5\u5C55\u793A\u6700\u8FD1 {n} \u6761", { n: result.findings.length })})` : ""}`, "");
-  const cleanTitle = (s) => String(s || "").replace(/[\[\]\r\n]/g, " ").trim();
+  const cleanTitle = (s) => String(s || "").replace(/[[\]\r\n]/g, " ").trim();
   const severityGroups = [
     { sev: 3, label: `\u{1F534} ${t("\u9AD8\u5371")}` },
     { sev: 2, label: `\u{1F7E0} ${t("\u4E2D\u5371")}` },
@@ -45132,7 +45250,7 @@ function memoryEntries(text) {
     let end = i + 1;
     while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
     const body = lines.slice(i, end).join("\n");
-    const state = /\n  - 状态：(已拒绝|已被替代)/.exec(body)?.[1] || "\u6709\u6548";
+    const state = /\n {2}- 状态：(已拒绝|已被替代)/.exec(body)?.[1] || "\u6709\u6548";
     entries.push({
       id: m[3] ? "m-" + m[3].slice(6) : memoryId(m[2]),
       text: m[2],
@@ -46166,7 +46284,6 @@ ${String(rawReply || "").slice(0, 2e3)}`;
   // 0 Token 补齐 OKF 元信息 + 挂接 Obsidian 图谱边（concepts / project_link / source_notes / supersedes 双链）+ 可选短命题重命名。
   async backfillOkfMetadata({ dryRun = false, renameShort = false, relinkGraph = true } = {}) {
     if (!this.storeMode) throw new Error(t("\u8BF7\u5148\u8FD0\u884C\u300C\u8BB0\u5FC6\uFF1A\u628A\u957F\u671F\u8BB0\u5FC6\u8FC1\u79FB\u5230\u8BB0\u5FC6\u5E93\u300D"));
-    const knownProjects = Object.keys(this.plugin.settings?.projectFolders || {});
     const catalog = relinkGraph ? this.buildConceptCatalog() : null;
     const loaded = await this.loadEntries();
     const idToLink = new Map(loaded.map((e) => [e.id, `[[${e.path.replace(/\.md$/, "")}]]`]));
@@ -46194,8 +46311,7 @@ ${String(rawReply || "").slice(0, 2e3)}`;
         const hasValidFrom = origFm.some((l) => /^valid_from:\s*\S+/.test(l));
         const hasConceptsKey = origFm.some((l) => /^concepts:/.test(l));
         const hasProjLinkKey = origFm.some((l) => /^project_link:\s*\S+/.test(l));
-        const hasSrcNotesKey = origFm.some((l) => /^source_notes:/.test(l));
-        let nextProject = cur.project || this.inferProjectName(cur.text, cur.sources);
+        const nextProject = cur.project || this.inferProjectName(cur.text, cur.sources);
         const graphAuto = relinkGraph && catalog ? matchConceptLinks(cur.text, catalog, { max: 3, strictAuto: true, projectName: nextProject }) : { concepts: [], projectLink: "" };
         const autoSrcNotes = relinkGraph ? this.resolveSourceNotes(cur.sources) : [];
         const needProject = !hasProject && Boolean(nextProject);
@@ -46418,7 +46534,7 @@ ${String(rawReply || "").slice(0, 2e3)}`;
       const candidates = active2.filter((e) => {
         const base = e.path.split("/").pop().replace(/\.md$/, "");
         if (/^\d{4}-\d{2}-\d{2}-/.test(base)) return true;
-        if (/[的了着和与及或把被将对向在为是，、；：（(\[【「『《“‘\-]$/u.test(base)) return true;
+        if (/[的了着和与及或把被将对向在为是，、；：（([【「『《“‘-]$/u.test(base)) return true;
         const hasUnclosed = [["\u300C", "\u300D"], ["\u300E", "\u300F"], ["\u300A", "\u300B"], ["\u3010", "\u3011"], ["\uFF08", "\uFF09"], ["(", ")"]].some(([o, c]) => {
           const oi = base.lastIndexOf(o);
           const ci = base.lastIndexOf(c);
@@ -46746,7 +46862,7 @@ ${String(rawReply || "").slice(0, 2e3)}`;
         }
         const lines = String(await this.plugin.app.vault.read(file)).split("\n");
         const quote3 = ref.quote.replace(/[\r\n]+/g, " ").trim();
-        let idx = lines.findIndex((l) => l.includes(quote3));
+        const idx = lines.findIndex((l) => l.includes(quote3));
         if (idx < 0) {
           const loose = lines.findIndex((l) => l.includes(quote3.slice(0, Math.min(8, quote3.length))));
           if (loose >= 0) {
@@ -47256,7 +47372,7 @@ ${String(rawReply || "").slice(0, 2e3)}`;
           const { existing, fresh, replaced } = plan(current);
           const lines = current.split("\n");
           for (const e of [...existing].reverse()) if (e.state === "\u6709\u6548" && replaced.has(e.id)) {
-            const updated = e.body.replace(/\n  - 状态：有效/, "");
+            const updated = e.body.replace(/\n {2}- 状态：有效/, "");
             lines.splice(e.line, e.end - e.line, ...updated.split("\n"), "  - \u72B6\u6001\uFF1A\u5DF2\u88AB\u66FF\u4EE3");
           }
           text = lines.join("\n");
@@ -47480,7 +47596,7 @@ function renderDreamTab(tab, body) {
     tab.bigButton(hubBtns, t("\u5BFC\u5165\u8BB0\u5FC6\u2026"), () => p.openMemoryImport?.());
   }
   const card = tab.card(body, t("Dreaming \xB7 \u957F\u671F\u8BB0\u5FC6"), t("\u4ECE\u8FD1 14 \u5929\u65E5\u5FD7\u63D0\u70BC\u8BB0\u5FC6\uFF0C\u4FDD\u5B58\u5230\u7B14\u8BB0"));
-  tab.rowToggle(card, t("\u6BCF\u5929\u81EA\u52A8\u6574\u7406"), "", s.enabled, (v) => {
+  tab.rowToggle(card, t("\u6BCF\u5929\u81EA\u52A8\u6574\u7406"), "", Boolean(s.enabled), (v) => {
     s.enabled = v;
     p.saveSettings();
   });
@@ -49226,7 +49342,7 @@ function wrapRemainder(doc, keywordSpan) {
   }
   if (wrap.childNodes.length) keywordSpan.after(wrap);
 }
-var LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/\-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
+var LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
 var TASK_HOSTS = "li, p, h1, h2, h3, h4, h5, h6";
 var IN_CODE = "pre, code, .table-cell-wrapper";
 function applyKeywordStyle(root) {
@@ -51220,7 +51336,7 @@ struct SessionListView: View {
 
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 4) {
-                if (mode == "project" || mode == "status"), !groups.isEmpty {
+                if (mode == "project" || mode == "status") && !groups.isEmpty {
                     ForEach(groups) { group in
                         let collapsed = model.isGroupCollapsed(mode, group.id)
                         GroupHeaderRow(
@@ -52540,7 +52656,7 @@ var AutoLog = class {
     let view = null;
     this.p.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (!view && v instanceof import_obsidian14.MarkdownView && v.file && v.file.path === file.path && v.getMode && v.getMode() === "source") view = v;
+      if (!view && isMarkdownView(v) && v.file && v.file.path === file.path && v.getMode && v.getMode() === "source") view = v;
     });
     return view;
   }
@@ -52809,7 +52925,7 @@ var AutoLog = class {
         });
       }
       this._err = "";
-    } catch (e) {
+    } catch {
       this._err = t("\u6A21\u578B\u56DE\u7684\u4E0D\u662F JSON");
       if (fallback) return buildFallback();
     }
@@ -53355,7 +53471,7 @@ var AutoLog = class {
     }
     return out;
   }
-  digest(d, idle, file) {
+  digest(d, idle, _file) {
     const sec = (head, list) => list.length ? t("**{head}\uFF08{n} \u4EF6\uFF09**", { head, n: list.length }) + "\n" + list.map((s) => "\xB7 " + s).join("\n") : "";
     const parts = [
       sec(t("\u25B6 \u5728\u505A"), d.doing),
@@ -53398,7 +53514,6 @@ var AutoLog = class {
 };
 
 // src/sync.js
-var import_obsidian15 = require("obsidian");
 function safeTopRule(text) {
   try {
     return ensureTopRule(text);
@@ -53534,7 +53649,7 @@ var JournalSync = class {
     const out = [];
     this.p.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (v instanceof import_obsidian15.MarkdownView && v.file && v.editor && v.editor.cm) {
+      if (isMarkdownView(v) && v.file && v.editor && v.editor.cm) {
         try {
           const doc = v.editor.cm.state.doc.toString();
           if (doc.includes("\u{1F517}") || doc.includes("^") && taskItems(doc).some((task) => isDeckBlockId(task.blockId))) out.push(v);
@@ -53552,7 +53667,6 @@ var JournalSync = class {
     return f && f.extension === "md" ? f : null;
   }
   replace(view, before, after) {
-    const cm = view.editor.cm;
     const change = diffLines(before, after);
     if (change) {
       try {
@@ -54273,7 +54387,7 @@ var JournalSync = class {
 };
 
 // src/journal-organizer.js
-var import_obsidian16 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 function unorganizedRecordKeys(plan) {
   const occurrences = /* @__PURE__ */ new Map();
   return [...plan.active, ...plan.todo || [], ...plan.done.filter((entry) => entry.ai)].filter((entry) => !entry.organized).map((entry) => {
@@ -54286,7 +54400,7 @@ function unorganizedRecordKeys(plan) {
 var JournalOrganizer = class {
   constructor(plugin, {
     today = dayKeyToday,
-    NoticeClass = import_obsidian16.Notice,
+    NoticeClass = import_obsidian15.Notice,
     scheduleTimeout = setTimeout,
     createFragment = null
   } = {}) {
@@ -54315,7 +54429,7 @@ var JournalOrganizer = class {
     try {
       await p._usageReady;
       if (p._unloaded) return;
-      const view = p.app.workspace.getActiveViewOfType(import_obsidian16.MarkdownView);
+      const view = p.app.workspace.getActiveViewOfType(import_obsidian15.MarkdownView);
       const file = view?.file;
       if (!file || view.editor?.cm?.composing || file.path !== p.journalTarget()?.path) return;
       const day = this._today(p.settings);
@@ -54382,7 +54496,7 @@ var AttentionTracker = class {
 };
 
 // src/memory-board.js
-var import_obsidian17 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 var MEMORY_BOARD_TYPE = "agent-deck-memory-board";
 var MEMORY_STATE_ORDER = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
 function sourceRefs(entry) {
@@ -54399,7 +54513,7 @@ function groupMemories(entries = []) {
   }
   return columns;
 }
-var MemoryBoardView = class extends import_obsidian17.ItemView {
+var MemoryBoardView = class extends import_obsidian16.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -54603,7 +54717,7 @@ var MemoryBoardView = class extends import_obsidian17.ItemView {
 };
 
 // src/memory-graph-view.js
-var import_obsidian18 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/memory-graph-data.js
 var IDEAL_EDGE_LEN = {
@@ -55532,7 +55646,7 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.quadraticCurveTo(x, y, x + rr, y);
   ctx.closePath();
 }
-var MemoryGraphView = class extends import_obsidian18.ItemView {
+var MemoryGraphView = class extends import_obsidian17.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -56621,8 +56735,8 @@ var MemoryGraphView = class extends import_obsidian18.ItemView {
 };
 
 // src/mention-suggest.js
-var import_obsidian19 = require("obsidian");
-var TaskAgentSuggest = class extends import_obsidian19.EditorSuggest {
+var import_obsidian18 = require("obsidian");
+var TaskAgentSuggest = class extends import_obsidian18.EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -56678,10 +56792,10 @@ function registerTaskAgentSuggest(plugin) {
 }
 
 // src/reply-inbox-view.js
-var import_obsidian20 = require("obsidian");
+var import_obsidian19 = require("obsidian");
 var REPLY_INBOX_TYPE = "agent-deck-reply-inbox";
 var shortPath = (path43 = "") => String(path43).replace(/\.md$/, "");
-var ReplyInboxView = class extends import_obsidian20.ItemView {
+var ReplyInboxView = class extends import_obsidian19.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -57073,7 +57187,7 @@ function buildMenuBarState(plugin, opts = {}) {
 
 // src/agent-watchers.js
 var import_fs29 = __toESM(require("fs"), 1);
-var import_obsidian21 = require("obsidian");
+var import_obsidian20 = require("obsidian");
 var HOOK_AGENT_SPECS = {
   trae: {
     agent: "trae",
@@ -57214,7 +57328,7 @@ function uninstallAgentHooks(plugin, key) {
   plugin.notice(spec.removedMsg());
   return res;
 }
-async function maybePromptAgentHooks(plugin, key, { NoticeClass = import_obsidian21.Notice, doc = typeof document !== "undefined" ? document : null } = {}) {
+async function maybePromptAgentHooks(plugin, key, { NoticeClass = import_obsidian20.Notice, doc = typeof document !== "undefined" ? document : null } = {}) {
   const spec = HOOK_AGENT_SPECS[key];
   if (plugin._unloaded || plugin[spec.promptingKey] || plugin[spec.noticeKey]) return false;
   if (!plugin.agentEnabled(spec.agent) || plugin.settings[spec.promptedKey]) return false;
@@ -57284,7 +57398,7 @@ function maybePromptCursorHooks(plugin, env) {
 // src/scan-coordinator.js
 var import_fs30 = __toESM(require("fs"), 1);
 var import_path28 = __toESM(require("path"), 1);
-var import_obsidian22 = require("obsidian");
+var import_obsidian21 = require("obsidian");
 var fsp12 = import_fs30.default.promises;
 function setLocalTrackingEnabled(plugin, enabled) {
   const next = Boolean(enabled);
@@ -57369,7 +57483,7 @@ async function initializePrimaryAgents(plugin, { UsageClass = AgentUsage } = {})
   if (plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) plugin.settingTab.display();
   return touched;
 }
-async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, NoticeClass = import_obsidian22.Notice } = {}) {
+async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, NoticeClass = import_obsidian21.Notice } = {}) {
   if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
   await plugin._usageReady;
   if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
@@ -57458,14 +57572,14 @@ async function rebuildUsage(plugin) {
   plugin.usage.delegatedOwners?.clear?.();
   await plugin.store.save();
   await plugin.scanNow(true);
-  new import_obsidian22.Notice(t("Agent Deck\uFF1A\u5386\u53F2\u5DF2\u91CD\u7B97"));
+  new import_obsidian21.Notice(t("Agent Deck\uFF1A\u5386\u53F2\u5DF2\u91CD\u7B97"));
 }
 async function rescanAndLog(plugin) {
   if (plugin._manualRescan || plugin._scanning) return plugin.notice(t("\u6B63\u5728\u626B\u63CF\u6216\u6574\u7406\u4F1A\u8BDD\u2026"));
   plugin._manualRescan = true;
   let progress;
   try {
-    progress = new import_obsidian22.Notice(t("\u6B63\u5728\u626B\u63CF\u6216\u6574\u7406\u4F1A\u8BDD\u2026"), 0);
+    progress = new import_obsidian21.Notice(t("\u6B63\u5728\u626B\u63CF\u6216\u6574\u7406\u4F1A\u8BDD\u2026"), 0);
     await Promise.all([plugin.journalSync._running, plugin.autoLog?._running]);
     const scan = await plugin.scanNow(true, { manual: true });
     if (!scan || plugin._unloaded) return;
@@ -57503,14 +57617,14 @@ async function importNautilus(plugin, manual = false) {
   try {
     raw = await fsp12.readFile(import_path28.default.join(dir, "ai-usage.json"), "utf8");
   } catch {
-    if (manual) new import_obsidian22.Notice(t("\u6CA1\u6709\u627E\u5230\u87BA\u65CB\u65E5\u7A0B\u7684 ai-usage.json"));
+    if (manual) new import_obsidian21.Notice(t("\u6CA1\u6709\u627E\u5230\u87BA\u65CB\u65E5\u7A0B\u7684 ai-usage.json"));
     return;
   }
   let src;
   try {
     src = JSON.parse(raw);
   } catch {
-    if (manual) new import_obsidian22.Notice(t("\u87BA\u65CB\u65E5\u7A0B\u7684 ai-usage.json \u89E3\u6790\u5931\u8D25"));
+    if (manual) new import_obsidian21.Notice(t("\u87BA\u65CB\u65E5\u7A0B\u7684 ai-usage.json \u89E3\u6790\u5931\u8D25"));
     return;
   }
   const days = src.days || {};
@@ -57528,7 +57642,7 @@ async function importNautilus(plugin, manual = false) {
   }
   plugin.store.imported = { ...plugin.store.imported || {}, nautilus: Date.now() };
   await plugin.store.save();
-  if (manual || added) new import_obsidian22.Notice(t("Agent Deck\uFF1A\u4ECE\u87BA\u65CB\u65E5\u7A0B\u5BFC\u5165 {days} \u5929\u5386\u53F2", { days: added }));
+  if (manual || added) new import_obsidian21.Notice(t("Agent Deck\uFF1A\u4ECE\u87BA\u65CB\u65E5\u7A0B\u5BFC\u5165 {days} \u5929\u5386\u53F2", { days: added }));
   plugin.refreshUI();
 }
 function recoverJobs(plugin) {
@@ -57761,12 +57875,12 @@ async function togglePrimary(plugin, agent) {
   if (plugin.app.setting?.activeTab === plugin.settingTab) plugin.settingTab.display();
   plugin.scanNow(true);
   plugin.refreshUI();
-  new import_obsidian22.Notice(t("Agent Deck \u4E3B\u529B\uFF1A{agents}", { agents: plugin.settings.primaryAgents.map((x) => AGENTS[x].short).join(" + ") }));
+  new import_obsidian21.Notice(t("Agent Deck \u4E3B\u529B\uFF1A{agents}", { agents: plugin.settings.primaryAgents.map((x) => AGENTS[x].short).join(" + ") }));
 }
 async function setAgentEnabled(plugin, agent, on) {
   var _a, _b, _c;
   if (plugin.isPrimary(agent) && !on) {
-    new import_obsidian22.Notice(t("\u4E3B\u529B Agent \u4E0D\u80FD\u5173\u6389\uFF1B\u5148\u628A\u4E3B\u529B\u6362\u6389"));
+    new import_obsidian21.Notice(t("\u4E3B\u529B Agent \u4E0D\u80FD\u5173\u6389\uFF1B\u5148\u628A\u4E3B\u529B\u6362\u6389"));
     return;
   }
   const wasOn = plugin.agentEnabled(agent);
@@ -57781,7 +57895,7 @@ async function setAgentEnabled(plugin, agent, on) {
   if (agent === "cursor") plugin.watchCursorEvents();
   if (agent === "trae") plugin.watchTraeEvents();
   if (agent === "muse" && on && !wasOn) {
-    new import_obsidian22.Notice(t("\u5DF2\u5F00\u542F Muse \u8FFD\u8E2A\uFF1AMuse \u4EC5\u5728\u91CD\u542F\u6216\u5237\u65B0\u5386\u53F2\u65F6\u5199\u5165\u672C\u5730\u7F13\u5B58\uFF0C\u66F4\u65B0\u540E\u4F1A\u81EA\u52A8\u8FFD\u8E2A\u3002"), 6e3);
+    new import_obsidian21.Notice(t("\u5DF2\u5F00\u542F Muse \u8FFD\u8E2A\uFF1AMuse \u4EC5\u5728\u91CD\u542F\u6216\u5237\u65B0\u5386\u53F2\u65F6\u5199\u5165\u672C\u5730\u7F13\u5B58\uFF0C\u66F4\u65B0\u540E\u4F1A\u81EA\u52A8\u8FFD\u8E2A\u3002"), 6e3);
   }
   if (plugin.app.setting?.activeTab === plugin.settingTab) plugin.settingTab.display();
   plugin.scanNow(true);
@@ -57932,10 +58046,10 @@ function recentSessions(plugin, { days = 7, limit = 100 } = {}) {
 // src/memory-commands.js
 var import_fs31 = __toESM(require("fs"), 1);
 var import_path29 = __toESM(require("path"), 1);
-var import_obsidian25 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 
 // src/memory-review.js
-var import_obsidian23 = require("obsidian");
+var import_obsidian22 = require("obsidian");
 var KINDS = Object.entries(MEMORY_KINDS).map(([id, label]) => ({ id, label }));
 function clickableSources(entry) {
   return (entry.sources || []).slice(0, 3).map((raw) => {
@@ -57953,7 +58067,7 @@ var PROV_LABELS = {
   consolidated: "\u5DE9\u56FA\u5408\u5E76",
   manual: "\u624B\u52A8\u521B\u5EFA"
 };
-var MemoryReviewModal = class extends import_obsidian23.Modal {
+var MemoryReviewModal = class extends import_obsidian22.Modal {
   constructor(app, entries, onSave, onDone, { onUpdate = null, onOpenSource = null, onOpenLocalGraph = null, onResolveConflict = null, allEntries = null } = {}) {
     super(app);
     this.entries = entries;
@@ -58220,9 +58334,9 @@ var MemoryReviewModal = class extends import_obsidian23.Modal {
 };
 
 // src/memory-import.js
-var import_obsidian24 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 var KINDS2 = Object.entries(MEMORY_KINDS).map(([id, label]) => ({ id, label }));
-var MemoryImportModal = class extends import_obsidian24.Modal {
+var MemoryImportModal = class extends import_obsidian23.Modal {
   constructor(plugin, initialDocs = [], { onImported } = {}) {
     super(plugin.app);
     this.plugin = plugin;
@@ -58446,7 +58560,7 @@ var MemoryImportModal = class extends import_obsidian24.Modal {
     }
   }
 };
-var MemoryCreateModal = class extends import_obsidian24.Modal {
+var MemoryCreateModal = class extends import_obsidian23.Modal {
   constructor(plugin, { onCreated } = {}) {
     super(plugin.app);
     this.plugin = plugin;
@@ -58771,7 +58885,7 @@ async function copyMcpConfig(plugin, format = "json", { allowWrite = false } = {
     }, null, 2);
   }
   try {
-    await navigator?.clipboard?.writeText?.(text);
+    writeClipboard(text, { app: plugin.app });
   } catch {
   }
   plugin.notice(t("\u5DF2\u590D\u5236\u5916\u90E8 Agent \u8BB0\u5FC6\u63A5\u5165\u914D\u7F6E"), 5e3);
@@ -58803,7 +58917,7 @@ async function backlinkSourceLines(plugin) {
 async function planTask(plugin) {
   var _a, _b;
   const file = plugin.app.workspace.getActiveFile();
-  const active2 = plugin.app.workspace.getActiveViewOfType(import_obsidian25.MarkdownView);
+  const active2 = plugin.app.workspace.getActiveViewOfType(import_obsidian24.MarkdownView);
   const view = file ? active2 && active2.file?.path === file.path ? !active2.getMode || active2.getMode() === "source" ? active2 : null : plugin.sourceViewForPath(file.path) : null;
   if (!file || !view?.editor) return plugin.notice(t("\u8BF7\u5148\u6253\u5F00\u8981\u89C4\u5212\u7684\u7B14\u8BB0\uFF0C\u628A\u5149\u6807\u653E\u5728\u76EE\u6807\u90A3\u4E00\u884C"));
   const lines = view.editor.getValue().split("\n");
@@ -59058,7 +59172,7 @@ async function listEditedPayloads(plugin) {
 }
 async function makeDispatchDraft(plugin) {
   const file = plugin.app.workspace.getActiveFile();
-  const active2 = plugin.app.workspace.getActiveViewOfType(import_obsidian25.MarkdownView);
+  const active2 = plugin.app.workspace.getActiveViewOfType(import_obsidian24.MarkdownView);
   const view = file ? active2 && active2.file?.path === file.path ? !active2.getMode || active2.getMode() === "source" ? active2 : null : plugin.sourceViewForPath(file.path) : null;
   if (!file || !view?.editor) return plugin.notice(t("\u8BF7\u5148\u6253\u5F00\u7B14\u8BB0\uFF0C\u628A\u5149\u6807\u653E\u5728\u8981\u6D3E\u53D1\u7684\u90A3\u4E00\u6761\u4E0A"));
   try {
@@ -59160,7 +59274,7 @@ async function reviewMemories(plugin) {
   if (!plugin.dreaming.storeMode) return plugin.notice(t("\u8BF7\u5148\u8FD0\u884C\u300C\u8BB0\u5FC6\uFF1A\u628A\u957F\u671F\u8BB0\u5FC6\u8FC1\u79FB\u5230\u8BB0\u5FC6\u5E93\u300D"));
   const entries = await plugin.dreaming.loadEntries();
   if (!entries.length) return plugin.notice(t("\u8BB0\u5FC6\u5E93\u91CC\u8FD8\u6CA1\u6709\u6761\u76EE"));
-  const view = plugin.app.workspace.getActiveViewOfType(import_obsidian25.MarkdownView);
+  const view = plugin.app.workspace.getActiveViewOfType(import_obsidian24.MarkdownView);
   const active2 = view?.file || plugin.app.workspace.getActiveFile();
   const line = view?.editor ? view.editor.getLine(view.editor.getCursor().line) : "";
   const cursorOrderedAll = orderForReview(entries, { path: active2?.path || "", line: line || "", dir: plugin.dreaming.dir });
@@ -60328,11 +60442,8 @@ async function dismissWorkbenchWave(plugin, waveId) {
   await plugin.saveSettings();
 }
 
-// src/note-sessions.js
-var import_obsidian27 = require("obsidian");
-
 // src/conversation-modal.js
-var import_obsidian26 = require("obsidian");
+var import_obsidian25 = require("obsidian");
 function sessionSubtitle(session = {}) {
   const parts = [];
   const cwd = String(session.cwd || "").trim().replace(/[/\\]+$/, "");
@@ -60348,7 +60459,7 @@ function actionButton(parent, label, iconName, cls = "ad-btn") {
   btn.createSpan({ text: label });
   return btn;
 }
-var ConversationModal = class extends import_obsidian26.Modal {
+var ConversationModal = class extends import_obsidian25.Modal {
   constructor(app, plugin, session) {
     super(app);
     this.plugin = plugin;
@@ -60380,9 +60491,9 @@ var ConversationModal = class extends import_obsidian26.Modal {
       try {
         const file = await archiveConversation(this.plugin, this.session);
         await this.app.workspace.getLeaf(false).openFile(file);
-        new import_obsidian26.Notice(t("\u5DF2\u5F52\u6863\uFF1A{path}", { path: file.path }));
+        new import_obsidian25.Notice(t("\u5DF2\u5F52\u6863\uFF1A{path}", { path: file.path }));
       } catch (e) {
-        new import_obsidian26.Notice(e.message);
+        new import_obsidian25.Notice(e.message);
       } finally {
         archive.disabled = false;
       }
@@ -60438,7 +60549,7 @@ var ConversationModal = class extends import_obsidian26.Modal {
       if (this.closed || signature === this.signature) return;
       this.signature = signature;
       this.renderComponent?.unload();
-      this.renderComponent = new import_obsidian26.Component();
+      this.renderComponent = new import_obsidian25.Component();
       this.renderComponent.load();
       this.messagesEl.empty();
       if (!messages.length) {
@@ -60461,7 +60572,7 @@ var ConversationModal = class extends import_obsidian26.Modal {
         }
         if (m.text) {
           const body = item.createDiv({ cls: "ad-conv-msg__body" });
-          await import_obsidian26.MarkdownRenderer.render(this.app, m.text, body, "", this.renderComponent);
+          await import_obsidian25.MarkdownRenderer.render(this.app, m.text, body, "", this.renderComponent);
           if (this.closed) return;
         }
         if (Array.isArray(m.tools) && m.tools.length) this.renderTools(item, m.tools);
@@ -60530,7 +60641,7 @@ var ConversationModal = class extends import_obsidian26.Modal {
     this.contentEl.empty();
   }
 };
-var AcpPermissionModal = class extends import_obsidian26.Modal {
+var AcpPermissionModal = class extends import_obsidian25.Modal {
   constructor(app, info, resolve) {
     super(app);
     this.info = info;
@@ -60827,7 +60938,7 @@ function viewForPath(plugin, path43) {
   let found = null;
   plugin.app.workspace.iterateAllLeaves((leaf) => {
     const v = leaf.view;
-    if (!found && v instanceof import_obsidian27.MarkdownView && v.file && v.file.path === path43 && v.editor) found = v;
+    if (!found && isMarkdownView(v) && v.file && v.file.path === path43 && v.editor) found = v;
   });
   return found;
 }
@@ -60993,7 +61104,7 @@ function openProjectFolder(plugin, dirPath) {
 }
 
 // src/note-delegation.js
-var import_obsidian30 = require("obsidian");
+var import_obsidian28 = require("obsidian");
 
 // src/task-id.js
 var caches = /* @__PURE__ */ new WeakMap();
@@ -61023,7 +61134,7 @@ function semanticTaskId(plugin, seed, agent, title, runModel = runJournalModel) 
 }
 
 // src/dialog.js
-var import_obsidian28 = require("obsidian");
+var import_obsidian26 = require("obsidian");
 function resolveTaskProjectState(plugin, path43, lines, block, { preferredCwd = "" } = {}) {
   const contextLines = ancestorLines(lines, block.start);
   const projectHint = plugin.settings?.autoProjectFolder === false ? null : resolveProjectForTask({
@@ -61286,7 +61397,7 @@ function renderProjectFolderPicker(parent, plugin, state, { compact = false, onR
     }
   }
 }
-var DelegateOptionsModal = class extends import_obsidian28.Modal {
+var DelegateOptionsModal = class extends import_obsidian26.Modal {
   constructor(app, plugin, path43, line) {
     super(app);
     this.plugin = plugin;
@@ -61329,7 +61440,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
       this.model = selected.model || this.plugin.defaultModel(this.agent);
       this.effort = selected.effort || this.plugin.settings.delegate[this.agent]?.effort || "high";
     } catch (e) {
-      new import_obsidian28.Notice(e.message);
+      new import_obsidian26.Notice(e.message);
       this.close();
       return;
     }
@@ -61341,8 +61452,8 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
     const p = this.plugin;
     contentEl.empty();
     const head = contentEl.createDiv({ cls: "ad-modalhead" });
-    const title = head.createDiv({ cls: "ad-modalhead__title", text: "Delegate this block" });
-    const sub = head.createDiv({ cls: "ad-modalhead__sub", text: `${blockTitle(this.block, mentionTrigger(p)).slice(0, 80)} \xB7 ${this.path}` });
+    head.createDiv({ cls: "ad-modalhead__title", text: "Delegate this block" });
+    head.createDiv({ cls: "ad-modalhead__sub", text: `${blockTitle(this.block, mentionTrigger(p)).slice(0, 80)} \xB7 ${this.path}` });
     const preview = contentEl.createDiv({ cls: "ad-preview" });
     const pre = preview.createEl("pre", { cls: "ad-preview__text" });
     const full = delegationText(this.lines || [], this.block);
@@ -61404,7 +61515,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
           await p.refreshAcpModels(this.agent);
           this.render();
         } catch (e) {
-          new import_obsidian28.Notice(e.message);
+          new import_obsidian26.Notice(e.message);
           refresh.disabled = false;
         }
       };
@@ -61494,7 +61605,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
       const check = validateSelectedProjectState(p, this.projectState);
       if (!check.ok) {
         this.render();
-        new import_obsidian28.Notice(check.error, 6e3);
+        new import_obsidian26.Notice(check.error, 6e3);
         return;
       }
       this.cwd = check.cwd;
@@ -61505,7 +61616,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
       goIcon.textContent = "";
       lattice(goIcon, "orbit");
       try {
-        const job = await p.delegator.delegate({
+        await p.delegator.delegate({
           ignoreMention: true,
           destination: this.destination,
           file: this.file,
@@ -61528,7 +61639,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
         go.removeAttribute("disabled");
         setLucide(goIcon, "send");
         label.textContent = "Delegate";
-        new import_obsidian28.Notice(String(e.message || e), 6e3);
+        new import_obsidian26.Notice(String(e.message || e), 6e3);
       }
     };
   }
@@ -61536,7 +61647,7 @@ var DelegateOptionsModal = class extends import_obsidian28.Modal {
     this.contentEl.empty();
   }
 };
-var ConfirmSendModal = class extends import_obsidian28.Modal {
+var ConfirmSendModal = class extends import_obsidian26.Modal {
   constructor(app, { agent, text, path: path43, where, destination, permission = "", newSession = false, context = [], draft = null, plugin = null, projectState = null, memories = [], previewMemoryLoader = null }, onSend) {
     super(app);
     this.agent = agent;
@@ -61666,7 +61777,7 @@ var ConfirmSendModal = class extends import_obsidian28.Modal {
         const check = validateSelectedProjectState(this.plugin, this.projectState);
         if (!check.ok) {
           this.render();
-          new import_obsidian28.Notice(check.error, 6e3);
+          new import_obsidian26.Notice(check.error, 6e3);
           return;
         }
         project = {
@@ -61741,7 +61852,7 @@ function destinationPicker(parent, agent, value, onChange) {
   select.onchange = update;
   update();
 }
-var ArchiveTargetModal = class extends import_obsidian28.Modal {
+var ArchiveTargetModal = class extends import_obsidian26.Modal {
   constructor(app, plugin, file, base, plan) {
     super(app);
     this.plugin = plugin;
@@ -61770,7 +61881,7 @@ var ArchiveTargetModal = class extends import_obsidian28.Modal {
     field.createDiv({ cls: "ad-hint", text: t("\u5199\u5165\u987A\u5E8F\uFF1A{order}\uFF08\u5728 \u8BBE\u7F6E \u2192 \u8BB0\u5F55 \u91CC\u6539\uFF09", { order }) });
     const sugg = contentEl.createDiv({ cls: "ad-hint" });
     const all = () => this.app.vault.getMarkdownFiles().map((f) => f.path).sort();
-    let files = all();
+    const files = all();
     const render = () => {
       sugg.empty();
       const q = input.value.trim().toLowerCase();
@@ -61815,7 +61926,7 @@ function askApiConsentInApp(app, message) {
     new ApiConsentModal(app, message, resolve).open();
   });
 }
-var ApiConsentModal = class extends import_obsidian28.Modal {
+var ApiConsentModal = class extends import_obsidian26.Modal {
   constructor(app, message, resolve) {
     super(app);
     this.message = message;
@@ -61851,7 +61962,7 @@ function askJournalMarkerRepair(app, { mode = "repair", firstTime = false, notes
     new JournalMarkerModal(app, { mode, firstTime, notes }, resolve).open();
   });
 }
-var JournalMarkerModal = class extends import_obsidian28.Modal {
+var JournalMarkerModal = class extends import_obsidian26.Modal {
   constructor(app, { mode, firstTime, notes }, resolve) {
     super(app);
     this.mode = mode === "rebuild" ? "rebuild" : "repair";
@@ -61892,7 +62003,7 @@ var JournalMarkerModal = class extends import_obsidian28.Modal {
     this.contentEl.empty();
   }
 };
-var FollowUpModal = class extends import_obsidian28.Modal {
+var FollowUpModal = class extends import_obsidian26.Modal {
   constructor(app, { session = {}, title = "", workspace = "", onSubmit } = {}) {
     super(app);
     this.session = session;
@@ -61939,7 +62050,7 @@ var FollowUpModal = class extends import_obsidian28.Modal {
       } catch (e) {
         go.disabled = false;
         label.textContent = t("\u53D1\u9001\u5230\u539F\u4F1A\u8BDD");
-        new import_obsidian28.Notice(String(e?.message || e), 6e3);
+        new import_obsidian26.Notice(String(e?.message || e), 6e3);
       }
     };
     go.onclick = submit;
@@ -62006,7 +62117,7 @@ var import_fs32 = __toESM(require("fs"), 1);
 var import_promises4 = __toESM(require("fs/promises"), 1);
 var import_os24 = __toESM(require("os"), 1);
 var import_path30 = __toESM(require("path"), 1);
-var import_obsidian29 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 var SAFE_HREF_RE = /^(?:https?:|mailto:|obsidian:|claude:|codex:|workbuddy:|dsh:|antigravity:|opencode:|qoder:|cursor:|\/|#|\.\.?\/)/i;
 function dedentVisualLines(lines, cols) {
   if (!cols) return [...lines];
@@ -62800,7 +62911,7 @@ async function renderMarkdownFragment(plugin, md, path43, comp) {
   if (!md) return "";
   const host = document.createElement("div");
   try {
-    await import_obsidian29.MarkdownRenderer.render(plugin.app, md, host, path43, comp);
+    await import_obsidian27.MarkdownRenderer.render(plugin.app, md, host, path43, comp);
     return host.innerHTML;
   } finally {
     host.remove();
@@ -62808,7 +62919,7 @@ async function renderMarkdownFragment(plugin, md, path43, comp) {
 }
 async function renderTaskHtmlForExport(plugin, extracted, path43, viewMode) {
   const effectiveView = resolveExportView(extracted, viewMode);
-  const comp = new import_obsidian29.Component();
+  const comp = new import_obsidian27.Component();
   comp.load();
   try {
     let outlineBodyHtml = "";
@@ -63042,7 +63153,7 @@ async function bindSessionAt(plugin, cm, line, data, { below = false, direct = f
   let view = null;
   plugin.app.workspace.iterateAllLeaves((leaf) => {
     const v = leaf.view;
-    if (!view && v instanceof import_obsidian30.MarkdownView && v.editor && v.editor.cm === cm) view = v;
+    if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cm) view = v;
   });
   if (!view || !data || !data.sid) return;
   const sid = data.sid;
@@ -63099,11 +63210,11 @@ async function bindSessionAt(plugin, cm, line, data, { below = false, direct = f
   plugin.refreshUI();
 }
 function mergeTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
-  let view = cmOrView instanceof import_obsidian30.MarkdownView ? cmOrView : null;
+  let view = isMarkdownView(cmOrView) ? cmOrView : null;
   if (!view) {
     plugin.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (!view && v instanceof import_obsidian30.MarkdownView && v.editor && v.editor.cm === cmOrView) view = v;
+      if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cmOrView) view = v;
     });
   }
   if (!view || !view.editor) return;
@@ -63146,11 +63257,11 @@ function mergeTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
   plugin.refreshUI();
 }
 function nestTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
-  let view = cmOrView instanceof import_obsidian30.MarkdownView ? cmOrView : null;
+  let view = isMarkdownView(cmOrView) ? cmOrView : null;
   if (!view) {
     plugin.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (!view && v instanceof import_obsidian30.MarkdownView && v.editor && v.editor.cm === cmOrView) view = v;
+      if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cmOrView) view = v;
     });
   }
   if (!view || !view.editor) return;
@@ -63191,7 +63302,7 @@ function openMergeTaskForEditor(plugin, editor, view, event = null) {
   }
   const candidates = taskItems(lines.join("\n")).filter((item) => item.line !== taskLine);
   if (!candidates.length) return plugin.notice(t("\u5F53\u524D\u7B14\u8BB0\u91CC\u6CA1\u6709\u522B\u7684\u4EFB\u52A1\u6761\u76EE\u53EF\u5408\u5E76"));
-  const menu = new import_obsidian30.Menu();
+  const menu = new import_obsidian28.Menu();
   for (const c of candidates.slice(0, 20)) {
     menu.addItem((mi) => {
       const tag = c.auto ? "\u{1F916} " : "";
@@ -63258,7 +63369,7 @@ async function delegateTarget(plugin, item, { newSession = false } = {}) {
   if (!file) return { error: t("\u627E\u4E0D\u5230\u8FD9\u7BC7\u7B14\u8BB0") };
   const view = plugin.viewForPath(item.path);
   const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await plugin.app.vault.read(file)).split("\n");
-  let line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
+  const line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
   if (line < 0) return { error: t("\u8FD9\u4E00\u884C\u521A\u6539\u8FC7\uFF0C\u91CD\u65B0\u6765\u4E00\u6B21") };
   const block = blockAt(lines, line) || paragraphBlock(lines, line);
   if (!newSession && block && findLink(lines, block)) return { error: t("\u5DF2\u7ECF\u7ED1\u7740\u4F1A\u8BDD\uFF0C\u4E0D\u59D4\u6D3E") };
@@ -63402,7 +63513,7 @@ async function taskActions(plugin, path43, line, event) {
   const sourceView = plugin.sourceViewForPath(path43);
   const view = sourceView || plugin.viewForPath(path43);
   const sessions = plugin.sessionsAtTask(path43, line, lines);
-  const menu = new import_obsidian30.Menu();
+  const menu = new import_obsidian28.Menu();
   const thread = plugin.threadAt(lines, line);
   const blockId = blockIdOf(lines[block.start]);
   if (thread?.question && pendingQuestion(thread.parsed)) {
@@ -63482,7 +63593,7 @@ function populateRecordExportMenu(plugin, sub, { path: path43 = "", line = 0, vi
   sub.addItem((si) => si.setTitle(t("\u53E6\u5B58\u4E3A\u5E76\u79FB\u51FA\u539F\u6587\u2026")).setIcon("folder-output").onClick(() => saveTaskAsFile(plugin, path43, line)));
 }
 function openRecordViewMenu(plugin, event, { path: path43 = "", line = 0, viewMode = "outline", onSelect } = {}) {
-  const menu = new import_obsidian30.Menu();
+  const menu = new import_obsidian28.Menu();
   const views = [
     ["outline", t("\u5927\u7EB2"), "list-tree"],
     ["table", t("\u8868\u683C"), "table"],
@@ -63503,7 +63614,7 @@ function openRecordViewMenu(plugin, event, { path: path43 = "", line = 0, viewMo
         plugin.populateRecordExportMenu(mi.setSubmenu(), opts);
       } else {
         mi.onClick(() => {
-          const sub = new import_obsidian30.Menu();
+          const sub = new import_obsidian28.Menu();
           plugin.populateRecordExportMenu(sub, opts);
           if (event) sub.showAtMouseEvent(event);
         });
@@ -63537,7 +63648,7 @@ async function gripPick(plugin, item, e) {
     if (line >= 0 && plugin.sessionsAtTask(item.path, line, lines).length) return plugin.taskActions(item.path, line, e);
   }
   const main = plugin.defaultTarget();
-  const menu = new import_obsidian30.Menu();
+  const menu = new import_obsidian28.Menu();
   for (const id of AGENT_ORDER.filter((x) => plugin.agentEnabled(x) && canDelegateDrop(x))) {
     menu.addItem((mi) => {
       mi.setTitle(AGENTS[id].name + (id === main ? " \xB7 " + t("\u4E3B\u529B") : ""));
@@ -63606,7 +63717,7 @@ async function recordRowMenu(plugin, event, { path: path43, line } = {}) {
   const lines = text.split("\n");
   const raw = lines[line];
   if (raw === void 0) return null;
-  const menu = new import_obsidian30.Menu();
+  const menu = new import_obsidian28.Menu();
   if (CONTEXT_RECORD_RE.test(raw)) {
     const pinned = hasPinMarker(raw);
     menu.addItem((item) => item.setTitle(pinned ? t("\u53D6\u6D88 Pin\uFF08\u6062\u590D\u5E38\u89C4\u6298\u53E0\uFF09") : t("Pin \u4E3A\u5173\u952E\u8BB0\u5F55\uFF08\u6298\u53E0\u4E0D\u9690\u85CF \xB7 Dreaming \u4F18\u5148\uFF09")).onClick(() => plugin.toggleRecordPin(path43, line)));
@@ -63656,8 +63767,8 @@ async function delegateViewRow(plugin, path43, line, agent = "", model = "") {
 }
 
 // src/reply-modal.js
-var import_obsidian31 = require("obsidian");
-var ReplyModal = class extends import_obsidian31.Modal {
+var import_obsidian29 = require("obsidian");
+var ReplyModal = class extends import_obsidian29.Modal {
   constructor(app, { question = "", options = [], value = "", hint = "", workspace = "", canContinue = false, onSubmit } = {}) {
     super(app);
     this.question = question;
@@ -63943,7 +64054,7 @@ function workspaceLabelFor(plugin, session) {
   const proj = job?.project || plugin.usage?.meta?.get?.(session.sid || session.sessionId)?.proj || "";
   return proj ? `${proj} \xB7 ${rawCwd}` : rawCwd;
 }
-function openFollowUp(plugin, session, { path: path43 = "", line = -1, blockId = "", title = "" } = {}) {
+function openFollowUp(plugin, session, { path: path43 = "", line: _line = -1, blockId = "", title = "" } = {}) {
   new FollowUpModal(plugin.app, {
     session,
     title,
@@ -63967,7 +64078,7 @@ var import_path31 = __toESM(require("path"), 1);
 
 // src/workbench-modal.js
 var import_fs33 = __toESM(require("fs"), 1);
-var import_obsidian32 = require("obsidian");
+var import_obsidian30 = require("obsidian");
 function extractGoalFromBlock(block, trigger) {
   if (!block) return "";
   const title = blockTitle(block, trigger);
@@ -63976,7 +64087,7 @@ function extractGoalFromBlock(block, trigger) {
   return details.length ? `${title}
 ${details.map((d) => `- ${d}`).join("\n")}` : title;
 }
-var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
+var ProjectWorkbenchModal = class extends import_obsidian30.Modal {
   constructor(app, plugin, opts = {}) {
     super(app);
     this.plugin = plugin;
@@ -64170,7 +64281,7 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
   }
   async runCopilotPlan() {
     if (!this.goal.trim()) {
-      new import_obsidian32.Notice(t("\u8BF7\u5148\u8F93\u5165\u9879\u76EE\u76EE\u6807\u6216\u9700\u6C42\u63CF\u8FF0"));
+      new import_obsidian30.Notice(t("\u8BF7\u5148\u8F93\u5165\u9879\u76EE\u76EE\u6807\u6216\u9700\u6C42\u63CF\u8FF0"));
       return;
     }
     this.planning = true;
@@ -64238,12 +64349,12 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
         }));
       } else {
         this.applyFallbackPlan();
-        new import_obsidian32.Notice(t("\u6A21\u578B\u8FD4\u56DE\u672A\u6309\u7ED3\u6784\u5316\u683C\u5F0F\u8F93\u51FA\uFF0C\u5DF2\u6309\u5C0F\u961F\u89D2\u8272\u751F\u6210\u53EF\u7F16\u8F91\u8349\u6848"));
+        new import_obsidian30.Notice(t("\u6A21\u578B\u8FD4\u56DE\u672A\u6309\u7ED3\u6784\u5316\u683C\u5F0F\u8F93\u51FA\uFF0C\u5DF2\u6309\u5C0F\u961F\u89D2\u8272\u751F\u6210\u53EF\u7F16\u8F91\u8349\u6848"));
       }
     } catch (e) {
       if (this._closed) return;
       this.applyFallbackPlan();
-      new import_obsidian32.Notice(t("\u672A\u8FDE\u4E0A\u6574\u7406\u6A21\u578B\uFF0C\u5DF2\u6309\u5C0F\u961F\u89D2\u8272\u751F\u6210\u53EF\u7F16\u8F91\u8349\u6848\uFF1A{msg}", { msg: e.message || e }), 5e3);
+      new import_obsidian30.Notice(t("\u672A\u8FDE\u4E0A\u6574\u7406\u6A21\u578B\uFF0C\u5DF2\u6309\u5C0F\u961F\u89D2\u8272\u751F\u6210\u53EF\u7F16\u8F91\u8349\u6848\uFF1A{msg}", { msg: e.message || e }), 5e3);
     } finally {
       this.planning = false;
       if (!this._closed) this.render();
@@ -64316,12 +64427,12 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
   async commitTasks({ dispatch = false } = {}) {
     const active2 = this.subtasks.filter((s) => s.checked !== false && String(s.title || "").trim());
     if (!active2.length) {
-      new import_obsidian32.Notice(t("\u8BF7\u81F3\u5C11\u4FDD\u7559\u4E00\u6761\u8981\u5199\u5165\u7684\u5B50\u4EFB\u52A1"));
+      new import_obsidian30.Notice(t("\u8BF7\u81F3\u5C11\u4FDD\u7559\u4E00\u6761\u8981\u5199\u5165\u7684\u5B50\u4EFB\u52A1"));
       return;
     }
     const cwdTrimmed = String(this.cwd || "").trim();
     if (dispatch && cwdTrimmed && !import_fs33.default.existsSync(cwdTrimmed)) {
-      new import_obsidian32.Notice(t("\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u5B58\u5728\uFF0C\u8BF7\u5148\u4FEE\u6B63\u8DEF\u5F84\uFF1A{cwd}", { cwd: cwdTrimmed }), 6e3);
+      new import_obsidian30.Notice(t("\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u5B58\u5728\uFF0C\u8BF7\u5148\u4FEE\u6B63\u8DEF\u5F84\uFF1A{cwd}", { cwd: cwdTrimmed }), 6e3);
       return;
     }
     this.dispatching = true;
@@ -64355,13 +64466,13 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
           } : { enabled: false }
         });
       } else {
-        new import_obsidian32.Notice(t("\u5DF2\u5C06 {n} \u6761\u534F\u4F5C\u5B50\u4EFB\u52A1\u5199\u5165\u7B14\u8BB0", { n: active2.length }));
+        new import_obsidian30.Notice(t("\u5DF2\u5C06 {n} \u6761\u534F\u4F5C\u5B50\u4EFB\u52A1\u5199\u5165\u7B14\u8BB0", { n: active2.length }));
       }
       if (!this._closed) this.close();
     } catch (e) {
       this.dispatching = false;
       if (!this._closed) this.render();
-      new import_obsidian32.Notice(String(e.message || e), 6e3);
+      new import_obsidian30.Notice(String(e.message || e), 6e3);
     }
   }
   render() {
@@ -64740,7 +64851,7 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
       this.subtasks = res.subtasks;
       if (res.movedCount) {
         this._draftEdited = true;
-        new import_obsidian32.Notice(t("\u5DF2\u5C06 {n} \u6761\u540C\u6587\u4EF6\u51B2\u7A81\u5B50\u4EFB\u52A1\u81EA\u52A8\u9519\u5F00\u81F3\u4E0B\u4E00\u6279", { n: res.movedCount }));
+        new import_obsidian30.Notice(t("\u5DF2\u5C06 {n} \u6761\u540C\u6587\u4EF6\u51B2\u7A81\u5B50\u4EFB\u52A1\u81EA\u52A8\u9519\u5F00\u81F3\u4E0B\u4E00\u6279", { n: res.movedCount }));
       }
       this.render();
     };
@@ -64771,7 +64882,7 @@ var ProjectWorkbenchModal = class extends import_obsidian32.Modal {
       }
       if (swapped) {
         this._draftEdited = true;
-        new import_obsidian32.Notice(t("\u5DF2\u4E3A {n} \u6761\u5B50\u4EFB\u52A1\u5207\u6362\u4E3A\u53EF\u7528 Agent", { n: swapped }));
+        new import_obsidian30.Notice(t("\u5DF2\u4E3A {n} \u6761\u5B50\u4EFB\u52A1\u5207\u6362\u4E3A\u53EF\u7528 Agent", { n: swapped }));
       }
       this.render();
     };
@@ -65035,7 +65146,7 @@ function openSessionForEditor(plugin, editor, view) {
   if (!view || !view.file) return;
   const filePath = view.file.path, line = editor.getCursor().line;
   const map = plugin.lineMap(filePath, editor.cm.state.doc);
-  let s = map.sessionByParent.get(line);
+  const s = map.sessionByParent.get(line);
   if (!s) {
     const text = editor.getLine(line);
     const job = plugin.jobAtLine(filePath, line, text);
@@ -65307,7 +65418,7 @@ var import_fs35 = __toESM(require("fs"), 1);
 var import_path32 = __toESM(require("path"), 1);
 var import_child_process8 = require("child_process");
 var obsidianNs3 = __toESM(require("obsidian"), 1);
-var import_obsidian33 = require("obsidian");
+var import_obsidian31 = require("obsidian");
 
 // src/welcome-demo.js
 var SHOWCASE_VERSION = "1.10.0";
@@ -66006,7 +66117,7 @@ function checkAttention(plugin) {
     fragment.createEl("div", { text: `${title}
 ${body}` });
     fragment.createEl("button", { text: t("\u524D\u5F80\u5904\u7406") }).onclick = open;
-    const alert = { open, notice: new import_obsidian33.Notice(fragment, 0) };
+    const alert = { open, notice: new import_obsidian31.Notice(fragment, 0) };
     try {
       alert.system = new Notification(title, { body, tag: `agent-deck:${key}` });
       alert.system.onclick = () => {
@@ -66022,7 +66133,7 @@ ${body}` });
 }
 function notice(plugin, msg, ms) {
   try {
-    new import_obsidian33.Notice(msg, ms);
+    new import_obsidian31.Notice(msg, ms);
   } catch {
     console.log("[agent-deck]", msg);
   }
@@ -66083,11 +66194,11 @@ async function checkForUpdates(plugin, { manual = false } = {}) {
       if (shouldPromptUpdate(info.latestVersion, info.currentVersion, plugin.settings, { manual })) {
         plugin.promptUpdate(info);
       } else if (manual) {
-        new import_obsidian33.Notice(t("Agent Deck \u5DF2\u662F\u6700\u65B0\u7248\u672C v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4e3);
+        new import_obsidian31.Notice(t("Agent Deck \u5DF2\u662F\u6700\u65B0\u7248\u672C v{version}", { version: info.currentVersion || plugin.manifest?.version || "" }), 4e3);
       }
       return info;
     } catch (e) {
-      if (manual) new import_obsidian33.Notice(t("\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A{error}", { error: String(e?.message || e) }), 6e3);
+      if (manual) new import_obsidian31.Notice(t("\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A{error}", { error: String(e?.message || e) }), 6e3);
       return null;
     } finally {
       if (plugin._updateCheckPromise === run) plugin._updateCheckPromise = null;
@@ -66143,7 +66254,7 @@ function promptUpdate(plugin, info) {
   });
   wrap.appendChild(bar);
   frag.appendChild(wrap);
-  noticeEl = new import_obsidian33.Notice(frag, 2e4);
+  noticeEl = new import_obsidian31.Notice(frag, 2e4);
 }
 async function readNote(plugin, notePath2) {
   const view = plugin.sourceViewForPath(notePath2);
@@ -66331,7 +66442,7 @@ async function runSecurityAuditReport(plugin, { days = 30, agent = "", overrideD
 }
 
 // src/plugin-commands.js
-var import_obsidian34 = require("obsidian");
+var import_obsidian32 = require("obsidian");
 function registerPluginMenus(plugin) {
   if (typeof plugin.app.workspace?.on !== "function") return;
   plugin.registerEvent(plugin.app.workspace.on("editor-menu", (menu, editor) => {
@@ -66426,7 +66537,7 @@ function registerPluginCommands(plugin) {
     id: "open-project-workbench",
     name: t("\u6253\u5F00\u9879\u76EE\u534F\u4F5C\u5DE5\u4F5C\u53F0\uFF1A\u5C0F\u961F\u7F16\u6392\u4E0E\u62C6\u89E3\u6D3E\u53D1"),
     callback: () => {
-      const view = plugin.app.workspace.getActiveViewOfType(import_obsidian34.MarkdownView);
+      const view = plugin.app.workspace.getActiveViewOfType(import_obsidian32.MarkdownView);
       const line = view?.file && (!view.getMode || view.getMode() === "source") ? view.editor.getCursor().line : -1;
       plugin.openProjectWorkbench(view?.file && line >= 0 && blockAt(view.editor.getValue().split("\n"), line) ? { path: view.file.path, line } : {});
     }
@@ -66606,7 +66717,7 @@ function registerPluginProtocol(plugin) {
 }
 
 // src/main.js
-var AgentDeckPlugin = class extends import_obsidian35.Plugin {
+var AgentDeckPlugin = class extends import_obsidian33.Plugin {
   async onload() {
     const hostTracking = this.app?.localTracking;
     this._localTrackingEnabled = typeof hostTracking?.isEnabled === "function" ? Boolean(hostTracking.isEnabled()) : true;
@@ -66674,7 +66785,7 @@ var AgentDeckPlugin = class extends import_obsidian35.Plugin {
     this.store = new UsageStore(this, this.settings);
     this.usage = new AgentUsage({ cfg: this.settings, settings: this.settings });
     this.usageCacheFile = import_path33.default.join(agentDeckHomeDir(), "usage-cache.json.gz");
-    this.editorInfoField = import_obsidian35.editorInfoField;
+    this.editorInfoField = import_obsidian33.editorInfoField;
     this._launchingWaves = /* @__PURE__ */ new Set();
     this._finalizingWaves = /* @__PURE__ */ new Set();
     this.delegator = new Delegator(this);
@@ -66766,7 +66877,7 @@ var AgentDeckPlugin = class extends import_obsidian35.Plugin {
     registerTaskStatusMenu(this);
     registerPluginMenus(this);
     this.registerMarkdownPostProcessor((el, ctx) => {
-      const child = new import_obsidian35.MarkdownRenderChild(el);
+      const child = new import_obsidian33.MarkdownRenderChild(el);
       const cleanupRecords = renderAIRecords(el, this, ctx);
       const cleanupBoards = renderTaskBoards(el, this, ctx);
       child.onunload = () => {

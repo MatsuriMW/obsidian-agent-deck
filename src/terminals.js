@@ -730,7 +730,7 @@ export function createTerminalController(overrides = {}) {
           p = Number((await run("/bin/ps", ["-o", "ppid=", "-p", String(p)])).trim()) || 0;
           if (p) chain.add(p);
         }
-        let blocks = [];
+        const blocks = [];
         try {
           const ls = JSON.parse(await run(ternBin, ["ls", "--json"]) || "{}");
           for (const se of ls.sessions || []) for (const tab of se.tabs || []) for (const b of tab.blocks || []) if (b.live) blocks.push(b.id);

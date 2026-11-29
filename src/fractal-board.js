@@ -106,7 +106,33 @@ function rememberBoardPref(plugin, key, patch, stableKey = "") {
   plugin.refreshUI?.();
 }
 
-const BOARD_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.5" y="2.5" width="3.5" height="7.5" rx="1"/><rect x="11" y="2.5" width="3" height="9.5" rx="1"/></svg>';
+const BOARD_ICON_RECTS = [
+  ["2", "2.5", "3.5", "11"],
+  ["6.5", "2.5", "3.5", "7.5"],
+  ["11", "2.5", "3", "9.5"],
+];
+
+function appendBoardIconSvg(doc, parent) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const [x, y, width, height] of BOARD_ICON_RECTS) {
+    const r = doc.createElementNS(ns, "rect");
+    r.setAttribute("x", x);
+    r.setAttribute("y", y);
+    r.setAttribute("width", width);
+    r.setAttribute("height", height);
+    r.setAttribute("rx", "1");
+    svg.appendChild(r);
+  }
+  parent.appendChild(svg);
+}
 
 class BoardToggleWidget extends WidgetType {
   constructor(plugin, key, line, mode, count) {
@@ -130,7 +156,7 @@ class BoardToggleWidget extends WidgetType {
 
     const ico = btn.appendChild(doc.createElement("span"));
     ico.className = "ad-board-toggle__ico";
-    ico.innerHTML = BOARD_ICON_SVG;
+    appendBoardIconSvg(doc, ico);
 
     const label = btn.appendChild(doc.createElement("span"));
     label.textContent = this.mode === "board" ? t("大纲") : t("看板 {n}", { n: this.count });

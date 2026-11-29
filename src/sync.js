@@ -11,7 +11,7 @@ import { updateNote } from "./note-updates.js";
 // 只动开着的笔记；今天的日记没开着的话直接改文件。改动按行做，
 // 不进撤销记录；正在用输入法打字的那一下不写，等下一轮。
 
-import { MarkdownView } from "obsidian";
+import { isMarkdownView } from "./host-bridge.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
@@ -159,7 +159,7 @@ export class JournalSync {
     const out = [];
     this.p.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
-      if (v instanceof MarkdownView && v.file && v.editor && v.editor.cm) {
+      if (isMarkdownView(v) && v.file && v.editor && v.editor.cm) {
         try {
           const doc = v.editor.cm.state.doc.toString();
           if (doc.includes("🔗") || (doc.includes("^") && J.taskItems(doc).some(task => J.isDeckBlockId(task.blockId)))) out.push(v);
@@ -177,7 +177,6 @@ export class JournalSync {
   }
 
   replace(view, before, after) {
-    const cm = view.editor.cm;
     const change = J.diffLines(before, after);
     if (change) {
       try { view.editor.transaction({ changes: [change] }); return true; } catch { /* fall through */ }

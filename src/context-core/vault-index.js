@@ -3,7 +3,6 @@
 // Private notes (`private: true` or inside `excludedDirs`) never leak metadata into the index.
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { agentDeckHomeDir, isTestRuntime, writeAtomicSync } from "../platform.js";
@@ -37,7 +36,7 @@ export { isInternalTaskBlockId };
 export const INDEX_VERSION = 2;
 export const DEFAULT_INDEX_DIR = () => path.join(agentDeckHomeDir(), "index");
 
-const INLINE_TAG_RE = /(?:^|[\s(（\[【])#([\p{L}\p{N}_/-]{1,48})/gu;
+const INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 const WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 
 const MEM_CACHE = new Map();
@@ -128,7 +127,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
 
     const strippedForPos = masked
       .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
-      .replace(/^\[[ xX/\-]\]\s+/, "")
+      .replace(/^\[[ xX/-]\]\s+/, "")
       .replace(TASK_KW_STRIP_RE, "")
       .replace(/^\s*#{1,6}\s+/, "")
       .replace(BLOCK_ID_SUFFIX_RE, "")

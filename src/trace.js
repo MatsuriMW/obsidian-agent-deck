@@ -2,7 +2,6 @@
 
 import fs from "fs";
 import fsp from "fs/promises";
-import os from "os";
 import path from "path";
 import { redactSecrets } from "./security.js";
 import { agentDeckHomeDir, isTestRuntime } from "./platform.js";

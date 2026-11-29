@@ -7,7 +7,6 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
-import { spawn } from "child_process";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { parseCustomAcpEnv } from "./custom-acp.js";
@@ -1345,6 +1344,7 @@ export class T3CodeRunner extends BaseRunner {
   }
 }
 
+// eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
 
 export function parseAgyModelsOutput(raw) {

@@ -53,7 +53,7 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   if ([...reply].length <= BACKGROUND_INLINE_LIMIT) return reply;
   const question = backgroundQuestion(job, round);
   const title = cleanBackgroundText(job.name || "问答", job).split("\n")[0].replace(/^#+\s*/, "");
-  const name = title.replace(/[\\/:*?"<>|\[\]#^]/g, "-").slice(0, 70) || "问答";
+  const name = title.replace(/[\\/:*?"<>|[\]#^]/g, "-").slice(0, 70) || "问答";
   const n = round.n || 1, files = (job.backgroundFiles ||= {}), prior = files[n];
   const hash = text => createHash("sha256").update(text).digest("hex");
   const suffix = hash(job.sessionId || job.id).slice(0, 10);

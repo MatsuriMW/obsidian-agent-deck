@@ -37,6 +37,64 @@ export function hostManagesPluginUpdates(app) {
   return app?.hostBridge?.managesPluginUpdates === true;
 }
 
+export const HOST_CAPABILITY_KEYS = Object.freeze([
+  "isDesktopHost",
+  "managesPluginUpdates",
+  "hasOpenExternal",
+  "hasOpenPath",
+  "hasWriteClipboard",
+  "hasPickFolder",
+  "hasShowSaveDialog",
+  "hasLocalTracking",
+  "configDir",
+]);
+
+/**
+ * Snapshot the active host adapter capabilities for Obsidian, Electron desktop shells (e.g. Outline Journal), or Node tests.
+ */
+export function createHostCapabilities(app) {
+  const bridge = app?.hostBridge;
+  return {
+    isDesktopHost: isDesktopHost(app),
+    managesPluginUpdates: hostManagesPluginUpdates(app),
+    hasOpenExternal: typeof bridge?.openExternal === "function",
+    hasOpenPath: typeof bridge?.openPath === "function",
+    hasWriteClipboard: typeof bridge?.writeClipboard === "function",
+    hasPickFolder: typeof bridge?.pickFolder === "function",
+    hasShowSaveDialog: typeof bridge?.showSaveDialog === "function",
+    hasLocalTracking: typeof app?.localTracking?.isEnabled === "function",
+    configDir: vaultConfigDir(app),
+  };
+}
+
+/**
+ * Cross-realm safe MarkdownView check (safe across Obsidian, Electron/Outline Journal shims, and Node test stubs).
+ */
+export function isMarkdownView(view) {
+  if (!view || typeof view !== "object") return false;
+  if (typeof view.getViewType === "function") return view.getViewType() === "markdown";
+  if (view.constructor?.name === "MarkdownView") return true;
+  return Boolean(view.editor && "file" in view);
+}
+
+/**
+ * Cross-realm safe TFile check without hardcoding `instanceof TFile`.
+ */
+export function isVaultFile(file) {
+  if (!file || typeof file !== "object") return false;
+  if (file.constructor?.name === "TFile") return true;
+  return typeof file.path === "string" && typeof file.extension === "string" && !Array.isArray(file.children);
+}
+
+/**
+ * Cross-realm safe TFolder check without hardcoding `instanceof TFolder`.
+ */
+export function isVaultFolder(folder) {
+  if (!folder || typeof folder !== "object") return false;
+  if (folder.constructor?.name === "TFolder") return true;
+  return typeof folder.path === "string" && Array.isArray(folder.children);
+}
+
 /**
  * Resolve the active Vault configuration directory name (e.g. `.obsidian` or `.outline-journal`).
  */

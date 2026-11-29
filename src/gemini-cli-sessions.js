@@ -191,7 +191,6 @@ export function parseGeminiCliSession(rawText, fallback = {}) {
   let startedAt = parseIsoMs(meta.startTime);
   let lastAt = parseIsoMs(meta.lastUpdated);
   let model = "";
-  let lastStep = "";
   let lastRole = "";
   let lastError = "";
   const entries = [];
@@ -220,7 +219,6 @@ export function parseGeminiCliSession(rawText, fallback = {}) {
       const tools = Array.isArray(m.toolCalls)
         ? m.toolCalls.map((tc) => ({ name: String(tc?.name || tc?.displayName || "").trim() })).filter((tc) => tc.name)
         : [];
-      if (tools.length) lastStep = tools[tools.length - 1].name;
       const u = normalizeTokens(m.tokens);
       if (u) {
         usages.push({

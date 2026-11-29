@@ -335,8 +335,8 @@ export class DelegateOptionsModal extends Modal {
     const p = this.plugin;
     contentEl.empty();
     const head = contentEl.createDiv({ cls: "ad-modalhead" });
-    const title = head.createDiv({ cls: "ad-modalhead__title", text: "Delegate this block" });
-    const sub = head.createDiv({ cls: "ad-modalhead__sub", text: `${blockTitle(this.block, mentionTrigger(p)).slice(0, 80)} · ${this.path}` });
+    head.createDiv({ cls: "ad-modalhead__title", text: "Delegate this block" });
+    head.createDiv({ cls: "ad-modalhead__sub", text: `${blockTitle(this.block, mentionTrigger(p)).slice(0, 80)} · ${this.path}` });
 
     const preview = contentEl.createDiv({ cls: "ad-preview" });
     const pre = preview.createEl("pre", { cls: "ad-preview__text" });
@@ -494,7 +494,7 @@ export class DelegateOptionsModal extends Modal {
       goIcon.textContent = "";
       lattice(goIcon, "orbit");
       try {
-        const job = await p.delegator.delegate({
+        await p.delegator.delegate({
           ignoreMention: true,
           destination: this.destination,
           file: this.file,
@@ -776,7 +776,7 @@ export class ArchiveTargetModal extends Modal {
     // Vault suggestions; the first few matches are enough, the field stays free text.
     const sugg = contentEl.createDiv({ cls: "ad-hint" });
     const all = () => this.app.vault.getMarkdownFiles().map((f) => f.path).sort();
-    let files = all();
+    const files = all();
     const render = () => {
       sugg.empty();
       const q = input.value.trim().toLowerCase();

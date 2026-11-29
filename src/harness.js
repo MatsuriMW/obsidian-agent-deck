@@ -1,7 +1,7 @@
 // Extensible Harness pipeline: outline/link context resolvers, payload builder, and runner factory.
 import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
-import { ancestorLines, extractWikilinkRefs, frontmatterEnd, subtreeEnd } from "./outline.js";
+import { ancestorLines, extractWikilinkRefs, subtreeEnd } from "./outline.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
 import {
@@ -51,6 +51,7 @@ export function agentText(text) {
         .replace(/[\u200b-\u200f\u2060\ufeff]/g, "")
         .replace(/\u00a0/g, " ")
         .replace(/[ \t]+$/, "")
+        // eslint-disable-next-line no-control-regex
         .replace(/\u0000(\d+)\u0000/g, (_, n) => spans[Number(n)] ?? "");
     })
     .join("\n");

@@ -1,8 +1,8 @@
-import { MarkdownView, Menu } from "obsidian";
+import { Menu } from "obsidian";
 import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
 import { AGENTS, AGENT_ORDER, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
-import { openExternal, openLocalPath, writeClipboard } from "./host-bridge.js";
+import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./host-bridge.js";
 import { blockAt, paragraphBlock, freshTaskText, stripInternalIdentifiers, ancestorLines, delegationText, findDraftLink, findLink, openAgentApp as openAgentAppRaw } from "./delegation.js";
 import { folderExists, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode, projectNameForSelection, resolveTaskProjectState } from "./dialog.js";
@@ -102,7 +102,7 @@ export function taskBlockId(plugin, seed, agent, title) {
 // 面板里的会话卡片拖到了笔记第 line 行上（默认挂为子块；按住 ⌥ 直接绑定这一项）
 export async function bindSessionAt(plugin, cm, line, data, { below = false, direct = false } = {}) {
   let view = null;
-  plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && v instanceof MarkdownView && v.editor && v.editor.cm === cm) view = v; });
+  plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cm) view = v; });
   if (!view || !data || !data.sid) return;
   const sid = data.sid;
   const meta = plugin.usage.meta.get(sid) || {};
@@ -156,9 +156,9 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
 
 // 把笔记里的第 srcLine 条任务合并/绑定到第 dstLine 条任务上（不管是 🤖 自动记的还是人写的）
 export function mergeTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
-  let view = cmOrView instanceof MarkdownView ? cmOrView : null;
+  let view = isMarkdownView(cmOrView) ? cmOrView : null;
   if (!view) {
-    plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && v instanceof MarkdownView && v.editor && v.editor.cm === cmOrView) view = v; });
+    plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cmOrView) view = v; });
   }
   if (!view || !view.editor) return;
   const text = view.editor.getValue();
@@ -200,9 +200,9 @@ export function mergeTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText =
 
 // 把笔记里的第 srcLine 条任务整块挂为第 dstLine 条任务的子块（不动母块原文）
 export function nestTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
-  let view = cmOrView instanceof MarkdownView ? cmOrView : null;
+  let view = isMarkdownView(cmOrView) ? cmOrView : null;
   if (!view) {
-    plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && v instanceof MarkdownView && v.editor && v.editor.cm === cmOrView) view = v; });
+    plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cmOrView) view = v; });
   }
   if (!view || !view.editor) return;
   const text = view.editor.getValue();
@@ -312,7 +312,7 @@ export async function delegateTarget(plugin, item, { newSession = false } = {}) 
   if (!file) return { error: t("找不到这篇笔记") };
   const view = plugin.viewForPath(item.path);
   const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await plugin.app.vault.read(file)).split("\n");
-  let line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
+  const line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
   if (line < 0) return { error: t("这一行刚改过，重新来一次") };
   // 自动记录也可以作为任务；只有这一块自己的绑定才阻止重复发送。
   // 不带列表标记的普通段落没有子块，就把这一行当成一项。

@@ -1,0 +1,185 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ESLint } from "eslint";
+import * as arch from "../scripts/lint-arch.mjs";
+
+const ROOT_DIR = path.resolve(import.meta.dirname, "..");
+
+async function lintText(eslint, code, relPath) {
+  const results = await eslint.lintText(code, { filePath: path.join(ROOT_DIR, relPath) });
+  return results.flatMap((r) => r.messages);
+}
+
+test("ESLint AST guards catch direct violations, optional-chaining bypasses, and honor allowlists", async () => {
+  const eslint = new ESLint({
+    cwd: ROOT_DIR,
+    overrideConfigFile: path.join(ROOT_DIR, "eslint.config.mjs"),
+  });
+
+  // 1. Bare clipboard (direct & optional-chained) blocked outside host-bridge.js
+  const clipDirect = await lintText(eslint, 'export const f = () => navigator.clipboard.writeText("x");\n', "src/view.js");
+  assert.ok(clipDirect.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("writeClipboard")));
+
+  const clipOpt = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText?.("x");\n', "src/memory-commands.js");
+  assert.ok(clipOpt.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("writeClipboard")));
+
+  const clipHostOk = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText("x");\n', "src/host-bridge.js");
+  assert.equal(clipHostOk.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
+
+  // 2. Bare window.open (direct & optional-chained) blocked outside host-bridge.js
+  const winOpenOpt = await lintText(eslint, 'export const f = () => window?.open("https://example.com");\n', "src/dialog.js");
+  assert.ok(winOpenOpt.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("openExternal")));
+
+  // 3. Cross-realm instanceof MarkdownView/TFile/TFolder blocked outside host-bridge.js
+  const instMv = await lintText(eslint, "export const f = (v) => v instanceof MarkdownView;\n", "src/autolog.js");
+  assert.ok(instMv.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("isMarkdownView")));
+
+  const instTf = await lintText(eslint, "export const f = (OB, x) => x instanceof OB.TFile;\n", "src/sync.js");
+  assert.ok(instTf.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("isVaultFile")));
+
+  // 4. Raw innerHTML/outerHTML writes & insertAdjacentHTML blocked everywhere
+  const innerHtmlWrite = await lintText(eslint, 'export const f = (el) => { el.innerHTML = "<b>x</b>"; };\n', "src/fractal-board.js");
+  assert.ok(innerHtmlWrite.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("innerHTML")));
+
+  const innerHtmlReadOk = await lintText(eslint, "export const f = (el) => el.innerHTML;\n", "src/task-export.js");
+  assert.equal(innerHtmlReadOk.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
+
+  const adjHtml = await lintText(eslint, 'export const f = (el) => el.insertAdjacentHTML("beforeend", "<b>x</b>");\n', "src/record-display.js");
+  assert.ok(adjHtml.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("insertAdjacentHTML")));
+
+  // 5. Hardcoded .obsidian path (string literal + template literal bypass) blocked outside allowlist
+  const dotObsidian = await lintText(eslint, 'export const p = ".obsidian/plugins/agent-deck/data.json";\n', "src/plugin-commands.js");
+  assert.ok(dotObsidian.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes(".obsidian")));
+
+  const dotObsidianTpl = await lintText(eslint, 'export const p = (v) => `${v}/.obsidian/plugins/agent-deck`;\n', "src/context-core/vault-ops.js");
+  assert.ok(dotObsidianTpl.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes(".obsidian")));
+
+  const dotObsidianAllowed = await lintText(eslint, 'export const p = ".obsidian";\n', "src/context-core/config.js");
+  assert.equal(dotObsidianAllowed.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
+
+  // 6. Direct electron require() blocked outside host-bridge.js
+  const electronReq = await lintText(eslint, 'export const e = () => require("electron");\n', "src/teleagent-dispatch-linux.js");
+  assert.ok(electronReq.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("getElectronModule")));
+
+  // 7. Pure Node context-core guards (obsidian, i18n, DOM globals, app.*)
+  const coreObsidian = await lintText(eslint, 'import { Notice } from "obsidian"; export const x = Notice;\n', "src/context-core/memory-ops.js");
+  assert.ok(coreObsidian.some((m) => m.ruleId === "no-restricted-imports"));
+
+  const coreI18n = await lintText(eslint, 'import { t } from "../i18n.js"; export const x = t("a");\n', "src/context-core/vault-ops.js");
+  assert.ok(coreI18n.some((m) => m.ruleId === "no-restricted-imports"));
+
+  const coreApp = await lintText(eslint, "export const f = (app) => app?.vault?.getName();\n", "src/context-core/vault-index.js");
+  assert.ok(coreApp.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("app.*")));
+
+  const coreDom = await lintText(eslint, "export const f = () => window.location.href;\n", "src/context-core/note-hygiene.js");
+  assert.ok(coreDom.some((m) => m.ruleId === "no-restricted-globals"));
+
+  // 8. main.js bare setInterval blocked unless wrapped by registerInterval
+  const bareInterval = await lintText(eslint, "export function f() { window.setInterval(() => {}, 1000); }\n", "src/main.js");
+  assert.ok(bareInterval.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("registerInterval")));
+
+  const wrappedInterval = await lintText(eslint, "export function f(p) { p.registerInterval(window.setInterval(() => {}, 1000)); }\n", "src/main.js");
+  assert.equal(wrappedInterval.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
+});
+
+test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, windowsHide, and drift", () => {
+  // 1. Import parser handles comments, regexes, export *, dynamic import
+  const specs = arch.parseStaticImports([
+    '// import "./commented.js";',
+    '/* import "./block.js"; */',
+    'const re = /["\x27\\/]/;',
+    'import { a } from "./alpha.js";',
+    'export * from "./beta.js";',
+    'export const load = () => (re ? import("./gamma.js") : null);',
+  ].join("\n"));
+  assert.deepEqual(specs.sort(), ["./alpha.js", "./beta.js", "./gamma.js"]);
+
+  // 2. Cycle detection
+  const cycGraph = arch.buildImportGraph({
+    "a.js": 'import "./b.js";',
+    "b.js": 'import "./a.js";',
+  });
+  assert.equal(arch.findImportCycles(cycGraph).length, 1);
+
+  // 3. Layer boundaries (L0 leaf, context-core isolation, index.js -> vault-ops.js, L5 main.js back-import)
+  const badGraph = arch.buildImportGraph({
+    "platform.js": 'import "./constants.js";',
+    "context-core/memory-ops.js": 'import "../view.js";',
+    "context-core/index.js": 'export * from "./vault-ops.js";',
+    "view.js": 'import "./main.js";',
+  });
+  const layerErrs = arch.checkLayerBoundaries(badGraph);
+  assert.equal(layerErrs.length, 4);
+
+  // 4. File size caps
+  const big = Array(700).fill("const x = 1;").join("\n");
+  assert.equal(arch.checkFileSizes({ "main.js": big }).length, 1);
+
+  // 5. Subprocess windowsHide check (ignores RegExp.exec)
+  const subErrs = arch.checkSubprocessWindowsHide({
+    "bad.js": 'import { execFile } from "node:child_process"; execFile("tool.exe", [], { timeout: 1000 }); const m = /a/.exec("a");',
+    "good.js": 'import { execFile } from "node:child_process"; execFile("tool.exe", [], { timeout: 1000, windowsHide: true });',
+  });
+  assert.equal(subErrs.length, 1);
+
+  // 6. Test registry check
+  const regErrs = arch.checkTestRegistry(
+    ["a.test.mjs", "unregistered.test.mjs"],
+    'export const nodeTestBatches = [["a.test.mjs"]]; export const standaloneTests = ["ghost.test.mjs"];',
+  );
+  assert.equal(regErrs.length, 2);
+
+  // 7. Contract drift checks
+  const contractErrs = arch.checkHostAndProtocolContracts({
+    mainSource: "class X { f() { this.api = Object.freeze({ version: 1, extraProp: true }); } }",
+    clientBridgeSource: 'export function applyClientCommand(p, cmd) { const action = cmd.action; if (action === "togglePin") {} if (action === "rogueCmd") {} }',
+    pluginApiMethods: ["missingMethod"],
+    pluginApiMetaKeys: ["version"],
+    clientBridgeCommands: ["togglePin"],
+    hostCapabilityKeys: ["missingCap"],
+    createHostCapabilities: () => ({ extraCap: true }),
+  });
+  assert.equal(contractErrs.length, 5);
+
+  // 8. Open-source hygiene check
+  assert.equal(arch.checkOpenSourceHygiene({ "demo.js": 'const p = "/Users/chenchen/vault";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "ok.js": 'const p = "vault";' }).length, 0);
+});
+
+test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversized assets while allowing legacy GIFs", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-asset-lint-"));
+  try {
+    fs.mkdirSync(path.join(tmpDir, "assets", "agents"), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+
+    // Valid small referenced assets + allowlisted legacy GIF
+    fs.writeFileSync(path.join(tmpDir, "assets", "hero.png"), Buffer.alloc(1024, 1));
+    fs.writeFileSync(path.join(tmpDir, "assets", "agents", "claude.png"), Buffer.alloc(512, 2));
+    fs.writeFileSync(path.join(tmpDir, "assets", "demo.gif"), Buffer.alloc(arch.ASSET_MAX_BYTES + 128, 3));
+    fs.writeFileSync(
+      path.join(tmpDir, "README.md"),
+      '<img src="assets/hero.png" />\n<img src="assets/demo.gif" />\n',
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "src", "agent-assets.js"),
+      'import claude from "../assets/agents/claude.png"; export default { claude };\n',
+    );
+    assert.deepEqual(arch.checkAssetHygiene(tmpDir), []);
+
+    // Add orphan asset, video file, and oversized non-legacy PNG
+    fs.writeFileSync(path.join(tmpDir, "assets", "orphan.png"), Buffer.alloc(256, 4));
+    fs.writeFileSync(path.join(tmpDir, "assets", "clip.mp4"), Buffer.alloc(256, 5));
+    fs.writeFileSync(path.join(tmpDir, "assets", "huge.png"), Buffer.alloc(arch.ASSET_MAX_BYTES + 1024, 6));
+    fs.appendFileSync(path.join(tmpDir, "README.md"), '<img src="assets/huge.png" />\n');
+
+    const errs = arch.checkAssetHygiene(tmpDir);
+    assert.ok(errs.some((e) => e.includes("Orphan asset: assets/orphan.png")));
+    assert.ok(errs.some((e) => e.includes("Asset media guard: assets/clip.mp4")));
+    assert.ok(errs.some((e) => e.includes("Asset size guardrail: assets/huge.png")));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -1548,7 +1548,7 @@ struct SessionListView: View {
 
         ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 4) {
-                if (mode == "project" || mode == "status"), !groups.isEmpty {
+                if (mode == "project" || mode == "status") && !groups.isEmpty {
                     ForEach(groups) { group in
                         let collapsed = model.isGroupCollapsed(mode, group.id)
                         GroupHeaderRow(

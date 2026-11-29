@@ -5,8 +5,8 @@ import { t } from "./i18n.js";
 
 export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
 
-const STATUS_TOKEN = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)([A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)/;
-const LIST_STATUS_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
+const STATUS_TOKEN = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)([A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)/;
+const LIST_STATUS_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
 const EXTRA_STATE_KWS = ["YES", "NO", "MAYBE", "ARCHIVED"];
 
 export function knownTaskKeywords(app = null) {
@@ -24,13 +24,13 @@ export function knownTaskKeywords(app = null) {
 }
 
 function updateCheckboxPrefix(prefix, keyword) {
-  if (!/\[[ xX/\-]\]/.test(prefix)) return prefix;
+  if (!/\[[ xX/-]\]/.test(prefix)) return prefix;
   const box = !keyword
     ? " "
     : J.DONE_KWS.includes(keyword)
       ? (keyword.startsWith("CANCEL") ? "-" : "x")
       : keyword === "DOING" ? "/" : " ";
-  return prefix.replace(/\[[ xX/\-]\]/, `[${box}]`);
+  return prefix.replace(/\[[ xX/-]\]/, `[${box}]`);
 }
 
 export function replaceTaskStatus(raw, keyword, { knownKeywords = null } = {}) {
@@ -202,47 +202,57 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
   return updatedCount;
 }
 
+const STATUS_MENU_GROUPS = [
+  ["TODO", "DOING", "PAUSED", "DONE"],
+  ["CANCELLED", "FAILED", "SUSPENDED"],
+  ["LATER", "WAITING"],
+];
+
+function enableStyledMenu(menu) {
+  menu?.setUseNativeMenu?.(false);
+  menu?.dom?.classList?.add?.("ad-status-menu");
+  return menu;
+}
+
+function addKeywordItem(menu, keyword, { currentKeyword = "", onChoose }) {
+  menu.addItem((item) => {
+    item
+      .setTitle(keyword)
+      .setChecked(Boolean(currentKeyword && keyword === currentKeyword))
+      .onClick(() => onChoose(keyword));
+    item.dom?.setAttribute?.("data-ad-kw", keyword);
+  });
+}
+
 function appendStatusChoices(menu, plugin, { currentKeyword = "", suggested = "", hasSuggested = false, allowClear = false, onChoose, position }) {
-  for (const keyword of ["TODO", "DOING", "PAUSED", "DONE", "CANCELED"]) {
-    menu.addItem((item) => item.setTitle(keyword).setChecked(Boolean(currentKeyword && keyword === currentKeyword)).onClick(() => onChoose(keyword)));
-  }
-  const groups = [
-    [t("等待与稍后"), ["LATER", "WAITING", "WAIT", "SUSPENDED"]],
-    [t("AI 状态"), [...J.AGENT_KWS]],
-    [t("其他关键词"), ["IN-PROGRESS", "CANCELLED", "FAILED"]],
-  ];
-  const known = new Set(J.TASK_KWS.split("|"));
-  for (const p of Object.values(plugin.app?.plugins?.plugins || {})) {
-    for (const [key, value] of Object.entries(p.settings || {})) {
-      if (/^additional.*Keywords$/.test(key) && Array.isArray(value)) {
-        for (const kw of value) {
-          if (/^[A-Z][A-Z0-9_-]*$/.test(kw) && !known.has(kw)) {
-            groups[2][1].push(kw);
-            known.add(kw);
-          }
-        }
-      }
+  menu?.dom?.classList?.add?.("ad-status-menu");
+  for (let gi = 0; gi < STATUS_MENU_GROUPS.length; gi += 1) {
+    if (gi > 0) menu.addSeparator();
+    for (const keyword of STATUS_MENU_GROUPS[gi]) {
+      addKeywordItem(menu, keyword, { currentKeyword, onChoose });
     }
   }
-  for (const [title, keywords] of groups) {
-    menu.addItem((item) => {
-      item.setTitle(title);
-      if (typeof item.setSubmenu === "function") {
-        const sub = item.setSubmenu();
-        for (const kw of keywords) sub.addItem((i) => i.setTitle(kw).setChecked(Boolean(currentKeyword && kw === currentKeyword)).onClick(() => onChoose(kw)));
-      } else {
-        item.onClick(() => {
-          const sub = new Menu();
-          for (const kw of keywords) sub.addItem((i) => i.setTitle(kw).setChecked(Boolean(currentKeyword && kw === currentKeyword)).onClick(() => onChoose(kw)));
-          sub.showAtPosition(position);
-        });
-      }
-    });
-  }
+  menu.addSeparator();
+  const aiKeywords = [...J.AGENT_KWS];
+  menu.addItem((item) => {
+    item.setTitle(t("AI 状态"));
+    if (typeof item.setSubmenu === "function") {
+      const sub = item.setSubmenu();
+      if (menu.useNativeMenu === false) sub?.setUseNativeMenu?.(false);
+      sub?.dom?.classList?.add?.("ad-status-menu");
+      for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
+    } else {
+      item.onClick(() => {
+        const sub = enableStyledMenu(new Menu());
+        for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
+        sub.showAtPosition(position);
+      });
+    }
+  });
+  menu.addSeparator();
   if (allowClear) {
     menu.addItem((item) => item.setTitle(t("清除状态关键词")).onClick(() => onChoose("")));
   }
-  menu.addSeparator();
   menu.addItem((item) =>
     item
       .setTitle(suggested ? t("恢复自动跟随：{state}", { state: suggested }) : hasSuggested ? t("恢复自动跟随") : t("没有可跟随的会话状态"))
@@ -277,10 +287,11 @@ export function openBatchStatusMenu(plugin, editor, position = null) {
     const coords = cm.coordsAtPos?.(cm.state.selection.main.head);
     pos = coords ? { x: coords.left, y: coords.bottom } : { x: 120, y: 120 };
   }
-  const menu = new Menu();
+  const menu = enableStyledMenu(new Menu());
   menu.addItem((item) =>
     item.setTitle(lineNumbers.length > 1 ? t("批量调整 {n} 个块的任务状态", { n: lineNumbers.length }) : t("调整当前块的任务状态")).setDisabled(true),
   );
+  menu.addSeparator();
   populateBatchStatusMenu(menu, plugin, editor, lineNumbers, pos);
   menu.showAtPosition(pos || { x: 120, y: 120 });
   return menu;
@@ -295,9 +306,10 @@ async function statusMenu(plugin,target,position) {
   if (view?.editor && selected.length >= 2 && selected.includes(n)) {
     return openBatchStatusMenu(plugin, view.editor, position);
   }
-  const suggested=suggestedStatus(plugin.settings,plugin.usage,text,n), menu=new Menu();
+  const suggested=suggestedStatus(plugin.settings,plugin.usage,text,n), menu=enableStyledMenu(new Menu());
   const choose=keyword=>applyStatusChoice(plugin,target,keyword).catch(error=>new Notice(error.message));
   menu.addItem(item=>item.setTitle(J.isManualTask(plugin.settings,text.split('\n')[n])?t('人工管理：AI 不覆盖此任务状态'):(suggested?t('状态由会话自动同步'):t('选择一个任务状态'))).setDisabled(true));
+  menu.addSeparator();
   appendStatusChoices(menu, plugin, { currentKeyword: target.keyword, suggested, position, onChoose: choose });
   menu.showAtPosition(position);
 }

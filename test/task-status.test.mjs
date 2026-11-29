@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {register} from 'node:module';
-register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class Menu{constructor(){(globalThis.__statusMenus ||= []).push(this);this.items=[]}addItem(fn){const i={setTitle(v){this.title=v;return this},setChecked(){return this},setDisabled(){return this},onClick(fn){this.click=fn;return this}};fn(i);this.items.push(i);return this}addSeparator(){}showAtPosition(){}};export class MarkdownView{};',shortCircuit:true};return n(s,c)}`));
+register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class Menu{constructor(){(globalThis.__statusMenus ||= []).push(this);this.items=[];this.entries=[];this.useNativeMenu=true;const classes=new Set();this.dom={classes,classList:{add(c){classes.add(c)}}}}setUseNativeMenu(v){this.useNativeMenu=v;return this}addItem(fn){const attrs={};const i={dom:{attrs,setAttribute(k,v){attrs[k]=v}},setTitle(v){this.title=v;return this},setChecked(){return this},setDisabled(){return this},onClick(fn){this.click=fn;return this}};fn(i);this.items.push(i);this.entries.push(i);return this}addSeparator(){this.entries.push({separator:true});return this}showAtPosition(){}};export class MarkdownView{};',shortCircuit:true};return n(s,c)}`));
 const {replaceTaskStatus,locateStatusTask,suggestedStatus,applyStatusChoice}=await import('../src/task-status.js');
 const {JournalSync}=await import('../src/sync.js');
 const {AutoLog}=await import('../src/autolog.js');
@@ -51,11 +51,51 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
  registerTaskStatusMenu(p);
  let stopped=false;handlers.click({target:token,button:0,clientX:10,clientY:20,preventDefault(){},stopImmediatePropagation(){stopped=true}});
  await new Promise(r=>setTimeout(r,0));assert.ok(stopped,'keyword clicks must not reach the Query handler');
- const menu=globalThis.__statusMenus.at(-1);assert.ok(menu.items.some(i=>i.title==='PAUSED'));
- const others=menu.items.find(i=>/Other keywords|其他关键词/.test(i.title));others.click();
- const options=globalThis.__statusMenus.at(-1).items.map(i=>i.title);
- for(const banned of ['TODOFORAI','TODO4AI','TODO2AI','TODOTOAI','NOW'])assert.ok(!options.includes(banned),'removed aliases cannot return from plugin configuration');
- assert.ok(options.includes('MAYBE'),'other custom keywords are preserved');
+ const menu=globalThis.__statusMenus.at(-1);
+ assert.equal(menu.useNativeMenu, false, "status menu disables native menu so CSS colors render");
+ assert.ok(menu.dom.classes.has("ad-status-menu"), "status menu gets ad-status-menu class");
+ const actualLayout = menu.entries.map((entry) => (entry.separator ? "---" : entry.title));
+ assert.deepEqual(actualLayout.slice(1, -1), [
+   "---",
+   "TODO",
+   "DOING",
+   "PAUSED",
+   "DONE",
+   "---",
+   "CANCELLED",
+   "FAILED",
+   "SUSPENDED",
+   "---",
+   "LATER",
+   "WAITING",
+   "---",
+   "AI 状态",
+   "---",
+ ]);
+ assert.match(actualLayout.at(-1), /恢复自动跟随|Resume automatic status/);
+ const topKeywords = ["TODO", "DOING", "PAUSED", "DONE", "CANCELLED", "FAILED", "SUSPENDED", "LATER", "WAITING"];
+ for (const item of menu.items) {
+   if (topKeywords.includes(item.title)) {
+     assert.equal(item.dom.attrs["data-ad-kw"], item.title, `${item.title} carries color attribute`);
+   } else {
+     assert.equal(item.dom.attrs["data-ad-kw"], undefined, `${item.title} has no keyword color attribute`);
+   }
+ }
+ const aiMenuEntry = menu.items.find((i) => /AI 状态|AI states/.test(i.title));
+ assert.ok(aiMenuEntry, "only the AI states submenu exists");
+ aiMenuEntry.click();
+ const aiSubmenu = globalThis.__statusMenus.at(-1);
+ assert.equal(aiSubmenu.useNativeMenu, false, "AI states submenu disables native menu");
+ assert.ok(aiSubmenu.dom.classes.has("ad-status-menu"), "AI states submenu gets ad-status-menu class");
+ const aiSubmenuOptions = aiSubmenu.items.map((i) => i.title);
+ assert.deepEqual(aiSubmenuOptions, J.AGENT_KWS);
+ for (const item of aiSubmenu.items) {
+   assert.equal(item.dom.attrs["data-ad-kw"], item.title, `${item.title} carries color attribute in AI submenu`);
+ }
+ const allRenderedTitles = [...menu.items.map((i) => i.title), ...aiSubmenuOptions];
+ for (const removed of ["WAIT", "IN-PROGRESS", "CANCELED", "TODOFORAI", "TODO4AI", "TODO2AI", "TODOTOAI", "NOW", "MAYBE", "等待与稍后", "Waiting and later", "其他关键词", "Other keywords"]) {
+   assert.ok(!allRenderedTitles.includes(removed), `removed item ${removed} must not appear in status menu`);
+ }
  delete globalThis.document;delete globalThis.__statusMenus;
 }
 

@@ -782,7 +782,6 @@ export class Dreaming {
   // 0 Token 补齐 OKF 元信息 + 挂接 Obsidian 图谱边（concepts / project_link / source_notes / supersedes 双链）+ 可选短命题重命名。
   async backfillOkfMetadata({ dryRun = false, renameShort = false, relinkGraph = true } = {}) {
     if (!this.storeMode) throw new Error(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
-    const knownProjects = Object.keys(this.plugin.settings?.projectFolders || {});
     const catalog = relinkGraph ? this.buildConceptCatalog() : null;
     const loaded = await this.loadEntries();
     const idToLink = new Map(loaded.map((e) => [e.id, `[[${e.path.replace(/\.md$/, "")}]]`]));
@@ -810,9 +809,8 @@ export class Dreaming {
       const hasValidFrom = origFm.some((l) => /^valid_from:\s*\S+/.test(l));
       const hasConceptsKey = origFm.some((l) => /^concepts:/.test(l));
       const hasProjLinkKey = origFm.some((l) => /^project_link:\s*\S+/.test(l));
-      const hasSrcNotesKey = origFm.some((l) => /^source_notes:/.test(l));
 
-      let nextProject = cur.project || this.inferProjectName(cur.text, cur.sources);
+      const nextProject = cur.project || this.inferProjectName(cur.text, cur.sources);
 
       const graphAuto = (relinkGraph && catalog)
         ? matchConceptLinks(cur.text, catalog, { max: 3, strictAuto: true, projectName: nextProject })
@@ -1026,7 +1024,7 @@ export class Dreaming {
       const candidates = active.filter((e) => {
         const base = e.path.split("/").pop().replace(/\.md$/, "");
         if (/^\d{4}-\d{2}-\d{2}-/.test(base)) return true;
-        if (/[的了着和与及或把被将对向在为是，、；：（(\[【「『《“‘\-]$/u.test(base)) return true;
+        if (/[的了着和与及或把被将对向在为是，、；：（([【「『《“‘-]$/u.test(base)) return true;
         const hasUnclosed = [["「", "」"], ["『", "』"], ["《", "》"], ["【", "】"], ["（", "）"], ["(", ")"]].some(([o, c]) => {
           const oi = base.lastIndexOf(o);
           const ci = base.lastIndexOf(c);
@@ -1352,7 +1350,7 @@ export class Dreaming {
         if (!file) { missing.push({ entry, raw }); fixed.push(raw); continue; }
         const lines = String(await this.plugin.app.vault.read(file)).split("\n");
         const quote = ref.quote.replace(/[\r\n]+/g, " ").trim();
-        let idx = lines.findIndex((l) => l.includes(quote));
+        const idx = lines.findIndex((l) => l.includes(quote));
         if (idx < 0) {
           // 原文被编辑过：能定位到大致位置就只报告，不按新行号改，也不改原话。
           const loose = lines.findIndex((l) => l.includes(quote.slice(0, Math.min(8, quote.length))));
@@ -1789,7 +1787,7 @@ export class Dreaming {
           const { existing, fresh, replaced } = plan(current);
           const lines = current.split("\n");
           for (const e of [...existing].reverse()) if (e.state === "有效" && replaced.has(e.id)) {
-            const updated = e.body.replace(/\n  - 状态：有效/, "");
+            const updated = e.body.replace(/\n {2}- 状态：有效/, "");
             lines.splice(e.line, e.end - e.line, ...updated.split("\n"), "  - 状态：已被替代");
           }
           text = lines.join("\n");

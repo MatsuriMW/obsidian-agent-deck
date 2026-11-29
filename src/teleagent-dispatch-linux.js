@@ -21,6 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { t } from "./i18n.js";
+import { getElectronModule } from "./host-bridge.js";
 import { normalizePayload } from "./teleagent-dispatch.js";
 
 export const TELEAGENT_MAIN_CLASS = "teleagent";
@@ -93,9 +94,7 @@ export function findExecutable(name, env = process.env) {
 // 非 Electron（node 测试/脚本）时返回 null，由调用方回退。
 export function resolveElectronClipboard() {
   try {
-    const req = typeof require === "function" ? require : null;
-    if (!req) return null;
-    const electron = req("electron");
+    const electron = getElectronModule();
     if (electron && electron.clipboard && typeof electron.clipboard.writeText === "function") {
       return electron.clipboard;
     }

@@ -136,7 +136,7 @@ export function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir
 
 function parseServerArgs(args = []) {
   const list = Array.isArray(args) ? args.map((a) => String(a)) : [];
-  let script = list[0] || "";
+  const script = list[0] || "";
   let vault = "";
   let configDir = "";
   let allowWrite = false;
@@ -213,7 +213,7 @@ function parseTomlKeySegments(headerContent) {
 
 function matchTomlServerHeader(line, serverName) {
   const trimmed = String(line || "").trim();
-  const hm = /^\[([^\[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
+  const hm = /^\[([^[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
   if (!hm) return { matched: false, isMain: false };
   const segs = parseTomlKeySegments(hm[1]);
   if (!segs || segs.length < 2 || segs[0] !== "mcp_servers" || segs[1] !== serverName) {
@@ -367,7 +367,7 @@ function parseYamlInlineArray(rawArr) {
       }
       out.push(parseYamlScalar(`${q}${val}${q}`));
     } else {
-      let start = i;
+      const start = i;
       while (i < inner.length && inner[i] !== ",") i++;
       const token = parseYamlScalar(inner.slice(start, i));
       if (token !== "") out.push(token);
@@ -1013,6 +1013,7 @@ export function verifyMcpHandshake({
     encoding: "utf8",
     timeout: timeoutMs + 1000,
     env: spawnEnv,
+    windowsHide: true,
   });
   const latencyMs = Date.now() - t0;
   if (res.error) return { ok: false, toolsCount: 0, toolNames: [], latencyMs, error: res.error.message || String(res.error) };

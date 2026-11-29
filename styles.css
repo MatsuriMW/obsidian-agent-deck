@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.47 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.48 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -3129,6 +3129,67 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   .tsq-ico.is-fire * {
     animation: none !important;
   }
+}
+.ad-status-menu .menu-item:first-child.is-disabled {
+  font-size: var(--font-ui-smaller);
+}
+.ad-status-menu .menu-item[data-ad-kw] .menu-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--font-medium);
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--ad-kw-color, var(--text-normal)) 78%, var(--text-normal));
+}
+.ad-status-menu .menu-item[data-ad-kw] .menu-item-title::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--ad-kw-color, var(--text-muted));
+}
+.ad-status-menu .menu-item[data-ad-kw] .menu-item-icon.mod-checked {
+  color: var(--ad-kw-color, var(--text-muted));
+}
+.ad-status-menu .menu-item:is([data-ad-kw=TODO], [data-ad-kw=LATER]) {
+  --ad-kw-color: #5c86b4;
+}
+.ad-status-menu .menu-item[data-ad-kw=DOING] {
+  --ad-kw-color: #c8635f;
+}
+.ad-status-menu .menu-item[data-ad-kw=PAUSED] {
+  --ad-kw-color: #b39a3e;
+}
+.ad-status-menu .menu-item[data-ad-kw=DONE] {
+  --ad-kw-color: #629c7f;
+}
+.ad-status-menu .menu-item[data-ad-kw=CANCELLED] {
+  --ad-kw-color: #a4a8ac;
+}
+.ad-status-menu .menu-item:is([data-ad-kw=FAILED], [data-ad-kw=ERRORED]) {
+  --ad-kw-color: #93606b;
+}
+.ad-status-menu .menu-item[data-ad-kw=SUSPENDED] {
+  --ad-kw-color: #a17f66;
+}
+.ad-status-menu .menu-item[data-ad-kw=WAITING] {
+  --ad-kw-color: #8f7fb6;
+}
+.ad-status-menu .menu-item[data-ad-kw=TOREVIEW] {
+  --ad-kw-color: #6fa9b8;
+}
+.ad-status-menu .menu-item[data-ad-kw=NEEDOK] {
+  --ad-kw-color: #bf7a45;
+}
+.ad-status-menu .menu-item[data-ad-kw=HITLIMIT] {
+  --ad-kw-color: #8a5a8c;
+}
+.ad-status-menu .menu-item[data-ad-kw=QUEUED] {
+  --ad-kw-color: #6f86a8;
+}
+.ad-status-menu .menu-item[data-ad-kw=DELEGATED] {
+  --ad-kw-color: #5b9690;
 }
 
 /* src/styles/views/record-views.css */

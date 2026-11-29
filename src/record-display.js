@@ -98,12 +98,52 @@ const EMPTY_VIEW_LABELS = {
   cards: "卡片视图 · 已收起 {n} 条记录",
   timeline: "时间线视图 · 已收起 {n} 条记录",
 };
+const SVG_NS = "http://www.w3.org/2000/svg";
 const VIEW_FALLBACK_ICON = {
-  outline: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/></svg>',
-  table: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M6.5 6.5V13"/></svg>',
-  cards: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="5" height="4.5" rx="1"/><rect x="9" y="2.5" width="5" height="4.5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>',
-  timeline: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 3v10M5 4.5h8M5 8h6M5 11.5h8"/></svg>',
+  outline: {
+    attrs: { strokeLinecap: "round" },
+    shapes: [["path", { d: "M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" }]],
+  },
+  table: {
+    attrs: { strokeLinecap: "round", strokeLinejoin: "round" },
+    shapes: [
+      ["rect", { x: "2", y: "3", width: "12", height: "10", rx: "1.5" }],
+      ["path", { d: "M2 6.5h12M6.5 6.5V13" }],
+    ],
+  },
+  cards: {
+    attrs: { strokeLinejoin: "round" },
+    shapes: [
+      ["rect", { x: "2", y: "2.5", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "9", y: "2.5", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "2", y: "9", width: "5", height: "4.5", rx: "1" }],
+      ["rect", { x: "9", y: "9", width: "5", height: "4.5", rx: "1" }],
+    ],
+  },
+  timeline: {
+    attrs: { strokeLinecap: "round" },
+    shapes: [["path", { d: "M5 3v10M5 4.5h8M5 8h6M5 11.5h8" }]],
+  },
 };
+
+function renderFallbackViewIcon(doc, parent, mode) {
+  const spec = VIEW_FALLBACK_ICON[mode] || VIEW_FALLBACK_ICON.outline;
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  if (spec.attrs.strokeLinecap) svg.setAttribute("stroke-linecap", spec.attrs.strokeLinecap);
+  if (spec.attrs.strokeLinejoin) svg.setAttribute("stroke-linejoin", spec.attrs.strokeLinejoin);
+  for (const [tag, attrs] of spec.shapes) {
+    const node = doc.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  }
+  parent.appendChild(svg);
+}
 
 function renderInlineText(doc, container, text, sourcePath, plugin) {
   for (const tok of tokenizeInlineMarkdown(text)) {
@@ -166,7 +206,7 @@ class ViewToggleWidget extends WidgetType {
     ico.className = "ad-view-toggle__ico";
     ico.setAttribute("aria-hidden", "true");
     if (this.plugin.setRecordViewIcon) this.plugin.setRecordViewIcon(ico, this.viewMode);
-    else ico.innerHTML = VIEW_FALLBACK_ICON[this.viewMode] || VIEW_FALLBACK_ICON.outline;
+    else renderFallbackViewIcon(doc, ico, this.viewMode);
 
     const label = btn.appendChild(doc.createElement("span"));
     label.className = "ad-view-toggle__label";

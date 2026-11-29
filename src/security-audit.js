@@ -781,7 +781,7 @@ export function renderSecurityAuditReport(result) {
   lines.push("");
 
   lines.push(`## ${t("命中明细")}${result.truncated ? ` (${t("仅展示最近 {n} 条", { n: result.findings.length })})` : ""}`, "");
-  const cleanTitle = (s) => String(s || "").replace(/[\[\]\r\n]/g, " ").trim();
+  const cleanTitle = (s) => String(s || "").replace(/[[\]\r\n]/g, " ").trim();
   const severityGroups = [
     { sev: 3, label: `🔴 ${t("高危")}` },
     { sev: 2, label: `🟠 ${t("中危")}` },

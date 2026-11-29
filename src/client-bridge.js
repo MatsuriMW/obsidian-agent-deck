@@ -10,6 +10,42 @@ import { vaultConfigDir, vaultBasePath } from "./host-bridge.js";
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 export const PLUGIN_API_VERSION = 1;
 
+export const CLIENT_BRIDGE_COMMANDS = Object.freeze([
+  "togglePin",
+  "setNowGroupBy",
+  "scan",
+  "openSession",
+  "setLocalTracking",
+]);
+
+export const PLUGIN_API_META_KEYS = Object.freeze([
+  "version",
+  "contextCore",
+  "clientBridge",
+]);
+
+export const PLUGIN_API_METHODS = Object.freeze([
+  "taskMention",
+  "mentionOptions",
+  "stripTaskMention",
+  "mentionSuggestions",
+  "aiRecordGroups",
+  "makeBlockId",
+  "readableSlug",
+  "delegate",
+  "getSessions",
+  "getSnapshot",
+  "applyCommand",
+  "subscribe",
+  "setPinned",
+  "setNowGroupBy",
+  "isLocalTrackingEnabled",
+  "setLocalTrackingEnabled",
+  "openSession",
+  "resolveMirrorLine",
+  "updateMirrorBlock",
+]);
+
 const VALID_NOW_GROUP_MODES = new Set(["project", "status", "flat"]);
 const LIVE_ACTIVE_STATES = new Set(["run", "starting", "running", "busy", "needs-approval", "needok"]);
 

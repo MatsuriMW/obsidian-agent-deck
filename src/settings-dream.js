@@ -77,7 +77,7 @@ export function renderDreamTab(tab, body) {
   }
 
   const card = tab.card(body, t("Dreaming · 长期记忆"), t("从近 14 天日志提炼记忆，保存到笔记"));
-  tab.rowToggle(card, t("每天自动整理"), "", s.enabled, (v) => { s.enabled = v; p.saveSettings(); });
+  tab.rowToggle(card, t("每天自动整理"), "", Boolean(s.enabled), (v) => { s.enabled = v; p.saveSettings(); });
   tab.rowToggle(card, t("派发时注入相关记忆"), t("按当前任务从长期记忆里挑出最多 5 条相关条目一起发给 Agent；词面不相关时不注入"), s.inject !== false, (v) => { s.inject = v; p.saveSettings(); });
   tab.rowSegmented(
     card,

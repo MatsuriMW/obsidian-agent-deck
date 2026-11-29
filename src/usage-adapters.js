@@ -704,10 +704,14 @@ export function applyClaudeDesktop(usage) {
 export async function readCursorMeta(usage, { onlyAgent } = {}) {
   if (onlyAgent && onlyAgent !== "cursor") return;
   if (!usage.enabled("cursor")) return;
-  const sids = [];
+  const sidSet = new Set();
   for (const fc of usage.files.values()) {
-    if (fc.agent === "cursor" && fc.sid) sids.push(fc.sid);
+    if (fc.agent === "cursor" && fc.sid) sidSet.add(fc.sid);
   }
+  for (const parentSid of usage.cursorParents?.values?.() || []) {
+    if (parentSid) sidSet.add(parentSid);
+  }
+  const sids = [...sidSet];
   if (!sids.length) return;
   const metaMap = await readCursorDbMeta(sids, { homeDir: home() });
   for (const [sid, info] of metaMap) {

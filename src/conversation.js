@@ -244,7 +244,7 @@ export function conversationPath(session, messages = []) {
   const title = conversationTitle(session, messages);
   const safeTitle = title
     .replace(/\.\.+/g, "-")
-    .replace(/[\\/:*?"<>|\[\]#^]/g, "-")
+    .replace(/[\\/:*?"<>|[\]#^]/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 50)

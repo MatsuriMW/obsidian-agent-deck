@@ -480,7 +480,7 @@ function wrapRemainder(doc, keywordSpan) {
 
 // 便宜的第一道筛子：候选行必须以全大写或全小写关键词开头（`DOING …` / `todo …` / `> - TODO …`）。
 // 命中才跑完整的关键词正则、再去查祖先与已渲染的标记，大笔记里省下大部分开销。
-const LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/\-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
+const LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
 const TASK_HOSTS = "li, p, h1, h2, h3, h4, h5, h6";
 const IN_CODE = "pre, code, .table-cell-wrapper";
 

@@ -1,6 +1,5 @@
 // Desktop databases are read in a transaction; no daemon, model call or database write.
 import fs from "fs";
-import path from "path";
 import { querySqliteRowsStrict, toSqliteUriPath } from "./sqlite.js";
 export { toSqliteUriPath };
 import { stripQwenWorkContext, stripTeleAgentContext } from "./prompt-text.js";
@@ -1471,7 +1470,7 @@ export async function desktopMessages(db, agent, sid) {
 
       if (kind === "turn") {
         const userItemId = String(body.userItemId || "");
-        let target = turns.find((t) => !t.turnItemId && t.userMsg && (!userItemId || t.userMsg.id === userItemId)) || ensureLastTurn();
+        const target = turns.find((t) => !t.turnItemId && t.userMsg && (!userItemId || t.userMsg.id === userItemId)) || ensureLastTurn();
         target.turnItemId = row.id;
         byTurnItemId.set(row.id, target);
         target.turnState = String(row.lifecycleState || body.state || "").toLowerCase();

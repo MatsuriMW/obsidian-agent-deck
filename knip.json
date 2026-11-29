@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.js",
+    "src/context-core/cli.js",
+    "src/context-core/mcp.js",
+    "scripts/check-staged-assets.mjs"
+  ],
+  "project": [
+    "src/**/*.js",
+    "scripts/*.mjs",
+    "test/**/*.mjs"
+  ],
+  "ignore": [
+    "scripts/memory-query.mjs",
+    "scripts/memory-mcp.mjs"
+  ],
+  "ignoreDependencies": [
+    "@types/node"
+  ],
+  "ignoreUnresolved": [
+    "obsidian",
+    "@codemirror/.*",
+    "electron",
+    "^\\./menubar\\.swift$"
+  ]
+}

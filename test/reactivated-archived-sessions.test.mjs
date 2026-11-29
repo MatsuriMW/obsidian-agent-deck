@@ -1072,3 +1072,78 @@ test("AutoLog, JournalSync (🔗 & Claude subs), and organizeJournal settle suba
   assert.match(settledSubs, /\t- DONE 检查测试/);
   assert.match(settledSubs, /子代理 `abcd1234`/);
 });
+
+test("non-primary Antigravity cross-day, DSH, and Codex subagents inherit parent archive and revert cleanly", () => {
+  assert.ok(USAGE_CACHE_VERSION >= 30);
+
+  // 1. Non-primary Antigravity subagent: step_index 0 SYSTEM_MESSAGE happened yesterday (stale), reply today
+  const agUsage = new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { antigravity: true }, primaryAgents: ["dsh"], hideArchived: true } });
+  const agParent = "903ba5d4-c871-4743-9837-ad7c57b16921";
+  const agSub = "11111111-2222-4333-8444-555555555555";
+  const agNormal = "22222222-3333-4444-8555-666666666666";
+  const yestIso = new Date(Date.now() - 86400000).toISOString();
+  const nowIso = new Date().toISOString();
+  const touched = new Set();
+
+  const fcAgSub = agUsage.ensureFile(`/tmp/.gemini/antigravity/brain/${agSub}/.system_generated/logs/transcript.jsonl`, "antigravity");
+  agUsage.ingestAntigravity(JSON.stringify({
+    type: "SYSTEM_MESSAGE",
+    step_index: 0,
+    created_at: yestIso,
+    content: `[Message] timestamp=${yestIso} sender=${agParent} priority=HIGH content=subtask`,
+  }), fcAgSub, touched);
+  agUsage.ingestAntigravity(JSON.stringify({
+    type: "PLANNER_RESPONSE",
+    step_index: 1,
+    created_at: nowIso,
+    status: "DONE",
+    content: "completed cross-day subtask",
+  }), fcAgSub, touched);
+
+  assert.equal(agUsage.parentSidOf(agSub), agParent);
+  assert.equal(agUsage.isSubagentSession(agSub), true);
+  assert.equal(agUsage.isArchived(agSub), false);
+  agUsage.archived.add(agParent);
+  assert.equal(agUsage.isArchived(agSub), true);
+  assert.equal(agUsage.archivedSids().has(agSub), true);
+  agUsage.archived.delete(agParent);
+  assert.equal(agUsage.isArchived(agSub), false);
+
+  // Guard: a regular user session with a later step_index SYSTEM_MESSAGE must NOT become a subagent
+  const fcAgNormal = agUsage.ensureFile(`/tmp/.gemini/antigravity/brain/${agNormal}/.system_generated/logs/transcript.jsonl`, "antigravity");
+  agUsage.ingestAntigravity(JSON.stringify({ type: "USER_INPUT", step_index: 0, created_at: nowIso, content: "<USER_REQUEST>\nhi\n</USER_REQUEST>" }), fcAgNormal, touched);
+  agUsage.ingestAntigravity(JSON.stringify({ type: "SYSTEM_MESSAGE", step_index: 2, created_at: yestIso, content: `[Message] sender=${agParent}` }), fcAgNormal, touched);
+  assert.equal(agUsage.isSubagentSession(agNormal), false);
+
+  // 2. DeepSeek Harness: parentSession ("session-...") + delegationDepth 1 subagent inherits archive
+  const dshUsage = new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { dsh: true }, primaryAgents: ["dsh"], hideArchived: true } });
+  const dshParent = "session-6e350189-7446-4bd9-ad7b-9aee979de7be";
+  const dshSub = "086389c3-b0de-4fbf-a7a0-7e2833fd6d25";
+  const fcDshSub = dshUsage.ensureFile(`/tmp/.dsh/sessions/proj/${dshSub}/session.v4.jsonl.zstd`, "dsh");
+  dshUsage.ingestDsh(JSON.stringify({
+    type: "session", version: 4, id: dshSub, createdAt: Date.now() - 86400000, cwd: "/tmp/proj",
+    parentSession: dshParent, delegationDepth: 1,
+  }), fcDshSub, touched);
+  assert.equal(dshUsage.parentSidOf(dshSub), dshParent);
+  assert.equal(dshUsage.isSubagentSession(dshSub), true);
+  dshUsage.archived.add(dshParent);
+  assert.equal(dshUsage.isArchived(dshSub), true);
+  dshUsage.archived.delete(dshParent);
+  assert.equal(dshUsage.isArchived(dshSub), false);
+
+  // 3. Codex: source.subagent.thread_spawn.parent_thread_id inherits archive and reverts on unarchive
+  const cxUsage = new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { codex: true }, primaryAgents: ["dsh"], hideArchived: true } });
+  const cxParent = "019a0000-0000-7000-8000-000000000001";
+  const cxSub = "019a0000-0000-7000-8000-000000000002";
+  const fcCxSub = cxUsage.ensureFile(`/tmp/.codex/sessions/2026/11/30/rollout-${cxSub}.jsonl`, "codex");
+  cxUsage.ingestCodex(JSON.stringify({
+    timestamp: yestIso, type: "session_meta",
+    payload: { id: cxSub, cwd: "/tmp/proj", originator: "codex_cli_rs", source: { subagent: { thread_spawn: { parent_thread_id: cxParent, depth: 1 } } } },
+  }), fcCxSub, touched);
+  assert.equal(cxUsage.parentSidOf(cxSub), cxParent);
+  assert.equal(cxUsage.isSubagentSession(cxSub), true);
+  cxUsage.archived.add(cxParent);
+  assert.equal(cxUsage.isArchived(cxSub), true);
+  cxUsage.archived.delete(cxParent);
+  assert.equal(cxUsage.isArchived(cxSub), false);
+});

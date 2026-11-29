@@ -591,7 +591,7 @@ function serializeMemoryFile({
   conflictsWith = [],
   supersedes = [],
   supersededBy = "",
-  evidence = [],
+  evidence: _evidence = [],
   project = "",
   appliesTo = "",
   domain = "",
@@ -2518,7 +2518,7 @@ ${r.body || ""}`.toLowerCase();
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
 var DEFAULT_INDEX_DIR = () => path5.join(agentDeckHomeDir(), "index");
-var INLINE_TAG_RE = /(?:^|[\s(（\[【])#([\p{L}\p{N}_/-]{1,48})/gu;
+var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE2 = /* @__PURE__ */ new Map();
 function computeAnchorHash(text) {
@@ -2590,7 +2590,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       const tg = String(tm[1] || "").trim();
       if (tg && !/^\d+$/.test(tg)) tagSet.add(tg);
     }
-    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/\-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const matches = [...masked.matchAll(WIKILINK_SCAN_RE)];
     if (matches.length) {
       const startsWithLink = /^(?:!?\[\[)/.test(strippedForPos);
@@ -3045,7 +3045,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
       if (relIdx < 0) continue;
       idx = relIdx;
     }
-    let start = idx;
+    const start = idx;
     let end = idx + 1;
     const targetLine = lines[idx];
     const picked = [];

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
+    "maxNodeModuleJsDepth": 0,
+    "types": ["node"]
+  },
+  "exclude": ["node_modules"],
+  "include": [
+    "src/platform.js",
+    "src/host-bridge.js",
+    "src/client-bridge.js",
+    "src/runtime-guard.js",
+    "src/context-core/config.js",
+    "src/context-core/note-hygiene.js"
+  ]
+}

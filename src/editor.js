@@ -209,7 +209,7 @@ class PillWidget extends WidgetType {
     this.sig = sigFor(info);
   }
   eq(other) { return other.path === this.path && other.line === this.line && other.sig === this.sig; }
-  toDOM(view) {
+  toDOM(_view) {
     const p = this.plugin;
     const info = this.info;
     const el = document.createElement("span");

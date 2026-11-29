@@ -1,0 +1,62 @@
+{
+  "pluginApiV1": {
+    "version": 1,
+    "metaKeysSorted": [
+      "clientBridge",
+      "contextCore",
+      "version"
+    ],
+    "methodsSorted": [
+      "aiRecordGroups",
+      "applyCommand",
+      "delegate",
+      "getSessions",
+      "getSnapshot",
+      "isLocalTrackingEnabled",
+      "makeBlockId",
+      "mentionOptions",
+      "mentionSuggestions",
+      "openSession",
+      "readableSlug",
+      "resolveMirrorLine",
+      "setLocalTrackingEnabled",
+      "setNowGroupBy",
+      "setPinned",
+      "stripTaskMention",
+      "subscribe",
+      "taskMention",
+      "updateMirrorBlock"
+    ]
+  },
+  "clientBridgeV1": {
+    "schemaVersion": 1,
+    "commandsSorted": [
+      "openSession",
+      "scan",
+      "setLocalTracking",
+      "setNowGroupBy",
+      "togglePin"
+    ]
+  },
+  "hostCapabilitiesV1": {
+    "keysSorted": [
+      "configDir",
+      "hasLocalTracking",
+      "hasOpenExternal",
+      "hasOpenPath",
+      "hasPickFolder",
+      "hasShowSaveDialog",
+      "hasWriteClipboard",
+      "isDesktopHost",
+      "managesPluginUpdates"
+    ]
+  },
+  "contextCoreV1": {
+    "configDirs": [
+      ".outline-journal",
+      ".obsidian"
+    ],
+    "indexVersion": 2,
+    "ftsSchemaVersion": 3
+  }
+}

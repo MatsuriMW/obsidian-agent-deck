@@ -18,7 +18,7 @@ import { folderExists, normalizeProjectFolder, projectFolderForName, rememberPro
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { AGENTS, DEFAULTS, CONFIRM_FIRST, clamp, truncate, journalPath } from "./constants.js";
+import { AGENTS, DEFAULTS, clamp, truncate, journalPath } from "./constants.js";
 import {
   TERMINAL_REGISTRY,
   TERMINAL_NAME,
@@ -101,8 +101,6 @@ export {
 };
 
 const fsp = fs.promises;
-const home = () => os.homedir();
-const norm = (p) => stripWinLongPrefix(p).replace(/^~(?=[\\/])/, home());
 
 export { CONFIRM_FIRST } from "./constants.js";
 
@@ -145,7 +143,7 @@ export function delegationText(lines, block, { newSession = false } = {}) {
 export function blockTitle(block, trigger = "@") {
   if (!block) return "";
   const first = J.stripBlockId(stripTaskMention(block.text, trigger).split("\n")[0] || "");
-  return first.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/\-]\]\s+/, "").replace(/^\s*(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?/, "")
+  return first.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(/^\s*(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?/, "")
     .replace(TITLE_KW_RE, "")
     .replace(/[#*_`>[\]]/g, "").trim();
 }
@@ -172,7 +170,7 @@ export function statusOf(line) {
   return m ? m[2].toUpperCase() : "";
 }
 
-const DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/\-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
+const DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
 
 export function markDelegated(line) {
   const raw = line || "";
