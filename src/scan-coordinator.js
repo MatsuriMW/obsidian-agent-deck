@@ -95,7 +95,7 @@ export async function initializePrimaryAgents(plugin, { UsageClass = AgentUsage 
   plugin.settings.primaryAgents = primaries;
   plugin.settings.primaryAgentsInitialized = true;
   for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
-  for (const key of ["archived", "archivedClaude"]) for (const sid of usage[key]) plugin.usage[key].add(sid);
+  for (const key of ["archived", "archivedClaude", "subagentSids"]) for (const sid of usage[key] || []) plugin.usage[key]?.add(sid);
   if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
   plugin.usage.dirty = true;
   await plugin.saveSettings();
@@ -140,9 +140,11 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
       for (const sid of usage.clientTitles || []) plugin.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) plugin.usage.customTitles.add(sid);
+      for (const sid of usage.subagentSids || []) plugin.usage.subagentSids?.add(sid);
       for (const m of usage.meta.values()) {
         if (m?.agent !== agent || !m.sid) continue;
-        if (usage.isArchived(m.sid)) plugin.usage.archived.add(m.sid);
+        const directArch = typeof usage._isDirectlyArchived === "function" ? usage._isDirectlyArchived(m.sid) : usage.isArchived(m.sid);
+        if (directArch) plugin.usage.archived.add(m.sid);
         else plugin.usage.archived.delete(m.sid);
       }
       if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);

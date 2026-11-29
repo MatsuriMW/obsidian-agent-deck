@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.47
+
+- **统一记录追踪层父子归档传递（[`src/readers.js`](src/readers.js)、[`src/autolog.js`](src/autolog.js)、[`src/sync.js`](src/sync.js)、[`src/scan-coordinator.js`](src/scan-coordinator.js)）**：
+  - `AgentUsage` 新增 `parentSidOf(sid)`、`_isDirectlyArchived(sid)` 与 `archivedSids()`，`isArchived(sid)` 沿 `meta.parentSid` / `deskBySid.parentSid` / `cursorParents` 父链最多 8 跳带环保护向上继承归档状态（不修改子会话自身的 `meta.archived` 或 `usage.archived`，母会话取消归档时子会话立即解除归档）。
+  - `AutoLog.archived()`、`AutoLog.runOnce()` / `processDay()`（通过 `hasOpenRecordToArchive()` 允许已有未完成子代理条目随母会话归档收口 `DONE`，同时继续禁止为未建项子代理新建独立条目）、`JournalSync.archived()` / `subsInto()`（`kidState` 在 `parentArchived` 时同步将 Claude `subs` 子块收口为 `DONE`）、`organizeJournal` 与 `suggestedStatus` 统一收口到同一父子归档继承层。
+- **Antigravity 子代理父子识别与自动 `DONE`（[`src/agent-ingestors.js`](src/agent-ingestors.js)、[`src/usage-cache.js`](src/usage-cache.js)，`USAGE_CACHE_VERSION = 29`）**：
+  - `ingestAntigravityLine` 解析子会话（`invoke_subagent` / `swarm`）`step_index === 0`（或首次 `USER_INPUT` 前）`SYSTEM_MESSAGE` 中的 `[Message] ... sender=<parentSid>` 建立 `parentSid` / `isSubagent` 关联，并在 `PLANNER_RESPONSE` `DONE` 时收口为 `done`（父会话后续收到子代理回信的 `SYSTEM_MESSAGE` 不误标），解决 Antigravity 子代理因缺少独立 `.pbtxt` 而不随主代理归档自动 `DONE` 的问题。
+
 ## 1.13.46
 
 - **Antigravity 归档状态与原生标题接入（[`src/usage-adapters.js`](src/usage-adapters.js)、[`src/readers.js`](src/readers.js)、[`src/scan-coordinator.js`](src/scan-coordinator.js)、[`src/usage-cache.js`](src/usage-cache.js)，`USAGE_CACHE_VERSION = 28`）**：

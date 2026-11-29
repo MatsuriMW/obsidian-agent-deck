@@ -1,8 +1,14 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.46**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+基线：**1.13.47**（2026-11-30）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
+
+## 1.13.47 全 Agent 父子归档继承与 Antigravity 子代理追踪（2026-11-30）
+
+- **统一追踪层父子归档传递**：`src/readers.js` 新增 `parentSidOf(sid)`、`_isDirectlyArchived(sid)` 与 `archivedSids()`，`isArchived(sid)` 沿父链最多 8 跳带环保护继承母会话归档而不污染子会话自身归档标记；`src/autolog.js` 经 `archivedSids()` 与 `hasOpenRecordToArchive()` 在保持「新子代理不独立建项」的前提下，让已有未完成子代理条目（含 `archivePast` 跨日历史与 `organizeJournal`）随母会话归档自动收口 `DONE`；`src/sync.js` `keywords` 与 `subsInto`（`kidState(..., parentArchived)`）同步在母会话归档时将 `🔗` 子代理与 Claude `subs` 子块收口 `DONE`，取消归档后即时解除；`src/scan-coordinator.js` 同步 `subagentSids` 并仅按 `_isDirectlyArchived` 写回 `usage.archived`。
+- **Antigravity 子代理识别（`USAGE_CACHE_VERSION = 29`）**：`src/agent-ingestors.js` `ingestAntigravityLine` 从子会话 `step_index === 0`（或首次 `USER_INPUT` 前）`SYSTEM_MESSAGE` 提取 `[Message] ... sender=<parentSid>` 绑定 `parentSid` / `isSubagent`（父会话后续回信 `SYSTEM_MESSAGE` 不误标），并在 `PLANNER_RESPONSE` `DONE` 时置 `state = "done"`；回归单测覆盖 `test/reactivated-archived-sessions.test.mjs`。
+- **实测范围与未测空白**：macOS arm64 全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check`、主库 `马自立` 安装热重载及本机真实 Antigravity（含 `invoke_subagent` 与 `swarm` 子代理）与 DSH 子代理数据实测通过；**未测空白**：Windows 真机与未在本机产生真机数据的部分客户端仍依赖单测夹具。
 
 ## 1.13.46 Antigravity 与全 Agent 归档及原生标题同步修复（2026-11-29）
 

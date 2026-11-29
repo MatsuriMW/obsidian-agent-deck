@@ -157,12 +157,30 @@ export class AutoLog {
   }
 
   archived() {
+    if (this.cfg.autoLogArchiveDone === false) return new Set();
+    if (typeof this.usage?.archivedSids === "function") return this.usage.archivedSids();
     const out = new Set();
-    if (this.cfg.autoLogArchiveDone === false) return out;
     for (const sid of this.usage.archivedClaude || []) out.add(sid);
     for (const sid of this.usage.archived || []) out.add(sid);
     for (const [sid, m] of this.usage.meta || []) if (m?.archived) out.add(sid);
+    if (typeof this.usage?.isArchived === "function" && out.size) {
+      for (const sid of this.usage.meta?.keys?.() || []) if (!out.has(sid) && this.usage.isArchived(sid)) out.add(sid);
+      for (const sid of this.usage.subagentSids || []) if (!out.has(sid) && this.usage.isArchived(sid)) out.add(sid);
+    }
     return out;
+  }
+
+  hasOpenRecordToArchive(sid, arch, day = "") {
+    if (!sid || !arch?.has(sid)) return false;
+    if (day) {
+      const rec = this.cfg.autoLogState?.[day]?.[sid];
+      return Boolean(rec && rec.key && !rec.skip && !rec.gone && rec.status !== "done");
+    }
+    for (const st of Object.values(this.cfg.autoLogState || {})) {
+      const rec = st?.[sid];
+      if (rec && rec.key && !rec.skip && !rec.gone && rec.status !== "done") return true;
+    }
+    return false;
   }
 
   isReactivated(x, rec, last, arch) {
@@ -465,7 +483,7 @@ export class AutoLog {
         return sinceMs;
       };
       for (const x of data.list) {
-        if (this.isSubagent(x.sid)) continue;
+        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch)) continue;
         const origin = this.originDayOf(x, day);
         if (origin !== day) {
           (crossByOrigin.get(origin) || crossByOrigin.set(origin, []).get(origin)).push(x);
@@ -560,7 +578,7 @@ export class AutoLog {
         if (!x.segs || !x.segs.length) continue;
         if (!this.agentOn(x.agent) || background.has(x.sid)) continue;
         if (this.usage?.delegatedOwnerOf?.(x.sid, x.agent) || (x.agent !== "t3code" && this.usage?.t3OwnerOf?.(x.sid))) continue; // T3 Code 转发到底层 Agent 的会话统一归入 T3 Code，不重复记录
-        if (this.isSubagent(x.sid)) continue; // 子代理/子会话归属母会话，不单独记作独立任务
+        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/子会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
         if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
         const last = x.segs[x.segs.length - 1][1];
         const active = now - last <= idle;

@@ -690,10 +690,11 @@ export class JournalSync {
     return text;
   }
 
-  kidState(r, parentWait) {
+  kidState(r, parentWait, parentArchived = false) {
     const quiet = (Date.now() - (r.at || r.start || 0)) / 60e3;
     if (r.state === "done") return { st: "done", kw: "DONE" };
     if (r.state === "fail" || r.state === "error") return { st: "fail", kw: r.state === "error" || r.end === "failed" ? "FAILED" : "CANCELLED" };
+    if (parentArchived) return { st: "done", kw: "DONE" };
     if (quiet <= 5) return { st: "run", kw: "DOING" };
     if (!r.bg && parentWait) return { st: "fail", kw: "CANCELLED" };
     return { st: "quiet", kw: "DOING" };
@@ -713,6 +714,7 @@ export class JournalSync {
   subsInto(text, sid) {
     const parent = this.usage.meta.get(sid) || {};
     const parentWait = parent.state !== "run";
+    const parentArchived = this.archived(sid);
     const today = dayKeyToday(this.cfg);
     const subs = this.usage.subsOf(sid).filter((r) => (r.desc || r.type) && dayKey(r.start, this.cfg) === today);
     if (!subs.length) return text;
@@ -745,7 +747,7 @@ export class JournalSync {
           : J.formatSessionTaskLine(pt, { kw, start: startTime || pt.since || time, end: time || pt.until || pt.since, showTimeRange });
       };
       for (const r of subs) {
-        const id = r.id.slice(0, 8), k = this.kidState(r, parentWait), over = k.st === "done" || k.st === "fail";
+        const id = r.id.slice(0, 8), k = this.kidState(r, parentWait, parentArchived), over = k.st === "done" || k.st === "fail";
         const had = known.get(id);
         if (had) {
           if (!had.open) continue;

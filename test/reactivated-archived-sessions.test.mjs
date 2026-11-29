@@ -839,3 +839,236 @@ test("Desktop SQLite incremental scan (since = now - 60s) detects archive, unarc
     fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }
 });
+
+test("Antigravity subagent transcripts link parentSid from step_index=0 SYSTEM_MESSAGE without misclassifying parent", () => {
+  const usage = new AgentUsage({ cfg: deepMerge(DEFAULTS, {}), settings: deepMerge(DEFAULTS, {}) });
+  const parentSid = "903ba5d4-c871-4743-9837-ad7c57b16921";
+  const childSid = "7dbb283b-f431-43e6-aad9-83ee8ff5d708";
+  const nowIso = new Date().toISOString();
+  const touched = new Set();
+
+  const parentFc = usage.ensureFile(`/Users/u/.gemini/antigravity/brain/${parentSid}/.system_generated/logs/transcript.jsonl`, "antigravity");
+  usage.ingestAntigravity(JSON.stringify({
+    step_index: 0,
+    type: "USER_INPUT",
+    created_at: nowIso,
+    content: "<USER_REQUEST>\nReview local changes\n</USER_REQUEST>",
+  }), parentFc, touched);
+  usage.ingestAntigravity(JSON.stringify({
+    step_index: 5,
+    type: "SYSTEM_MESSAGE",
+    created_at: nowIso,
+    content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=${childSid} priority=MESSAGE_PRIORITY_HIGH content=Review complete\n</SYSTEM_MESSAGE>`,
+  }), parentFc, touched);
+
+  assert.equal(usage.isSubagentSession(parentSid), false, "parent receiving child reply SYSTEM_MESSAGE must not be marked subagent");
+  assert.equal(parentFc.parentSid, "");
+
+  const childFc = usage.ensureFile(`/Users/u/.gemini/antigravity/brain/${childSid}/.system_generated/logs/transcript.jsonl`, "antigravity");
+  usage.ingestAntigravity(JSON.stringify({
+    step_index: 0,
+    type: "SYSTEM_MESSAGE",
+    created_at: nowIso,
+    content: `The following is a <SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=${parentSid} priority=MESSAGE_PRIORITY_HIGH content=Review uncommitted changes\n</SYSTEM_MESSAGE>`,
+  }), childFc, touched);
+  usage.ingestAntigravity(JSON.stringify({
+    step_index: 1,
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: nowIso,
+    content: "All checks passed with 0 findings.",
+    output_tokens: 42,
+    input_tokens: 100,
+  }), childFc, touched);
+
+  assert.equal(childFc.parentSid, parentSid);
+  assert.equal(childFc.isSubagent, true);
+  assert.equal(usage.isSubagentSession(childSid), true);
+  assert.equal(usage.meta.get(childSid)?.parentSid, parentSid);
+  assert.equal(usage.meta.get(childSid)?.isSubagent, true);
+  assert.equal(usage.meta.get(childSid)?.state, "done");
+  assert.equal(usage.meta.get(childSid)?.step, "");
+});
+
+test("parent archive propagates across unified session layer for all agents without mutating child direct archive flags", () => {
+  const usage = new AgentUsage({ cfg: deepMerge(DEFAULTS, {}), settings: deepMerge(DEFAULTS, {}) });
+  const settings = deepMerge(DEFAULTS, {});
+  const plugin = { settings, usage };
+  const al = new AutoLog(plugin);
+  const sync = new JournalSync(plugin);
+
+  // 1. Multi-hop chain (grandparent -> parent -> child) via meta.parentSid
+  const gpSid = "aaaa0000-0000-4000-8000-000000000001";
+  const pSid = "aaaa0000-0000-4000-8000-000000000002";
+  const cSid = "aaaa0000-0000-4000-8000-000000000003";
+  usage.meta.set(gpSid, { sid: gpSid, agent: "antigravity", state: "wait", archived: false });
+  usage.meta.set(pSid, { sid: pSid, agent: "antigravity", state: "wait", parentSid: gpSid, isSubagent: true, archived: false });
+  usage.meta.set(cSid, { sid: cSid, agent: "antigravity", state: "wait", parentSid: pSid, isSubagent: true, archived: false });
+  usage.markSubagent(pSid, gpSid, true);
+  usage.markSubagent(cSid, pSid, true);
+
+  // 2. Claude desktop deskBySid parent link
+  const claudeParent = "claude-parent-1";
+  const claudeChild = "claude-child-1";
+  usage.deskBySid.set(claudeChild, { sid: claudeChild, parentSid: claudeParent });
+  usage.archivedClaude.add(claudeParent);
+  assert.equal(usage.isArchived(claudeChild), true, "Claude deskBySid child inherits parent archivedClaude");
+  assert.equal(al.archived().has(claudeChild), true);
+  assert.equal(sync.archived(claudeChild), true);
+  usage.archivedClaude.delete(claudeParent);
+  assert.equal(usage.isArchived(claudeChild), false, "unarchiving Claude parent clears child");
+
+  // 3. Cursor cursorParents link
+  const curParent = "cursor-parent-1";
+  const curChild = "cursor-child-1";
+  usage.cursorParents.set(curChild, curParent);
+  usage.archived.add(curParent);
+  assert.equal(usage.isArchived(curChild), true, "Cursor child inherits parent archived");
+  assert.equal(al.archived().has(curChild), true);
+  usage.archived.delete(curParent);
+  assert.equal(usage.isArchived(curChild), false);
+
+  // 4. Codex / DSH / Trae meta.parentSid link
+  for (const agent of ["codex", "dsh", "trae"]) {
+    const mp = `${agent}-par-1`;
+    const mc = `${agent}-chi-1`;
+    usage.meta.set(mp, { sid: mp, agent, state: "wait", archived: true });
+    usage.meta.set(mc, { sid: mc, agent, state: "wait", parentSid: mp, isSubagent: true, archived: false });
+    assert.equal(usage.isArchived(mc), true, `${agent}: child inherits parent archived`);
+    assert.equal(usage.meta.get(mc).archived, false, `${agent}: child direct meta.archived stays unmutated`);
+    usage.meta.get(mp).archived = false;
+    assert.equal(usage.isArchived(mc), false, `${agent}: unarchiving parent clears child`);
+  }
+
+  // 5. Grandparent archive propagates 2 hops and clears cleanly
+  usage.archived.add(gpSid);
+  assert.equal(usage.isArchived(pSid), true);
+  assert.equal(usage.isArchived(cSid), true);
+  assert.equal(al.archived().has(cSid), true);
+  assert.equal(sync.archived(cSid), true);
+  assert.equal(suggestedStatus(settings, usage, `- DOING 子代理任务\n\t- 🔗 Antigravity：子代理 \`${cSid}\``, 0), "DONE");
+  usage.archived.delete(gpSid);
+  assert.equal(usage.isArchived(cSid), false);
+
+  // 6. Parent cycle safety (A <-> B without stack overflow or infinite loop)
+  usage.meta.set("cyc-a", { sid: "cyc-a", agent: "codex", parentSid: "cyc-b", archived: false });
+  usage.meta.set("cyc-b", { sid: "cyc-b", agent: "codex", parentSid: "cyc-a", archived: false });
+  assert.equal(usage.isArchived("cyc-a"), false);
+});
+
+test("AutoLog, JournalSync (🔗 & Claude subs), and organizeJournal settle subagents to DONE when parent is archived", async () => {
+  const cfg = { dayCutoff: 0, autoLog: true, autoLogMinMinutes: 1 };
+  const today = dayKeyToday(cfg);
+  const yesterday = dayKey(Date.now() - 86400000, cfg);
+  const todayPath = `日记/${today}.md`;
+  const yesterdayPath = `日记/${yesterday}.md`;
+  const dayStart = startOfDay(Date.now(), cfg);
+  const t1 = dayStart + 600 * 60000;
+
+  const parentToday = "11111111-1111-4111-8111-111111111111";
+  const childTodayOpen = "22222222-2222-4222-8222-222222222222";
+  const childTodayNew = "33333333-3333-4333-8333-333333333333";
+  const parentPast = "44444444-4444-4444-8444-444444444444";
+  const childPastOpen = "55555555-5555-4555-8555-555555555555";
+
+  const meta = {
+    [parentToday]: { sid: parentToday, agent: "antigravity", state: "wait", lastAt: t1 + 300000, rounds: [{ n: 1, at: t1, ask: "主任务", said: "完成" }], archived: false },
+    [childTodayOpen]: { sid: childTodayOpen, agent: "antigravity", state: "wait", parentSid: parentToday, isSubagent: true, lastAt: t1 + 300000, rounds: [{ n: 1, at: t1, ask: "子任务", said: "完成" }], archived: false },
+    [childTodayNew]: { sid: childTodayNew, agent: "antigravity", state: "wait", parentSid: parentToday, isSubagent: true, lastAt: t1 + 300000, rounds: [{ n: 1, at: t1, ask: "未建项子代理", said: "完成" }], archived: false },
+    [parentPast]: { sid: parentPast, agent: "codex", state: "wait", lastAt: t1 - 86400000, archived: true },
+    [childPastOpen]: { sid: childPastOpen, agent: "codex", state: "wait", parentSid: parentPast, isSubagent: true, lastAt: t1 - 86400000, archived: false },
+  };
+
+  const p = makeVaultPlugin({
+    files: {
+      [todayPath]: [
+        `- DOING 🤖 **主任务** ^ad-main-1`,
+        `- DOING 🤖 **已追踪子任务** ^ad-sub-1`,
+      ].join("\n"),
+      [yesterdayPath]: `- PAUSED 🤖 **昨日子任务** ^ad-past-sub-1\n\t- ⏱ 10:00–10:15 · 共 15m`,
+    },
+    meta,
+    summaryByDay: {
+      [today]: {
+        list: [
+          { sid: parentToday, agent: "antigravity", min: 5, segs: [[600, 605]], title: "主任务" },
+          { sid: childTodayOpen, agent: "antigravity", min: 5, segs: [[600, 605]], title: "已追踪子任务" },
+          { sid: childTodayNew, agent: "antigravity", min: 5, segs: [[600, 605]], title: "未建项子代理" },
+        ],
+      },
+      [yesterday]: {
+        list: [{ sid: childPastOpen, agent: "codex", min: 15, segs: [[600, 615]], title: "昨日子任务" }],
+      },
+    },
+    cfg: {
+      ...cfg,
+      autoLogState: {
+        [today]: {
+          [parentToday]: { key: "🤖 **主任务**", label: "🤖 **主任务**", blockId: "ad-main-1", agent: "antigravity", status: "doing" },
+          [childTodayOpen]: { key: "🤖 **已追踪子任务**", label: "🤖 **已追踪子任务**", blockId: "ad-sub-1", agent: "antigravity", status: "doing" },
+        },
+        [yesterday]: {
+          [childPastOpen]: { key: "🤖 **昨日子任务**", label: "🤖 **昨日子任务**", blockId: "ad-past-sub-1", agent: "codex", status: "paused" },
+        },
+      },
+    },
+  });
+
+  // Wire full AgentUsage parent-inheritance methods onto mock usage
+  const realProto = AgentUsage.prototype;
+  p.usage.subagentSids = new Set([childTodayOpen, childTodayNew, childPastOpen]);
+  p.usage.parentSidOf = realProto.parentSidOf.bind(p.usage);
+  p.usage._isDirectlyArchived = realProto._isDirectlyArchived.bind(p.usage);
+  p.usage.isArchived = realProto.isArchived.bind(p.usage);
+  p.usage.archivedSids = realProto.archivedSids.bind(p.usage);
+  p.usage.isSubagentSession = realProto.isSubagentSession.bind(p.usage);
+
+  // Archive today's parent -> AutoLog closes today's already-tracked child (without creating childTodayNew) AND archivePast closes yesterday's child
+  p.usage.meta.get(parentToday).archived = true;
+  const al = new AutoLog(p);
+  al.nowMin = () => 620;
+  al.ask = async () => new Map();
+  await al.run({ manual: true });
+
+  assert.match(p._store[todayPath], /- DONE 🤖 \*\*主任务\*\*/);
+  assert.match(p._store[todayPath], /- DONE 🤖 \*\*已追踪子任务\*\*/);
+  assert.ok(!p._store[todayPath].includes("未建项子代理"), "untracked subagent still must not create standalone journal item");
+  assert.match(p._store[yesterdayPath], /- DONE 🤖 \*\*昨日子任务\*\*/, "archivePast marks past-day subagent DONE when parent is archived");
+
+  // JournalSync.keywords() flips 🔗-bound subagent to DONE when parent is archived, and reopens on parent unarchive
+  const sync = new JournalSync(p);
+  const syncedText = sync.keywords([
+    `- DOING 手写子代理任务`,
+    `\t- 🔗 Antigravity：子代理 \`${childTodayOpen}\``,
+  ].join("\n"));
+  assert.match(syncedText, /^- DONE 手写子代理任务/m);
+
+  // planJournal (organizeJournal) marks subagent block DONE when parent is archived
+  const plan = planJournal(`- DOING 🤖 **看板子任务** ^ad-org-sub`, {
+    tracked: new Map([["ad-org-sub", new Set([childTodayOpen])]]),
+    archived: al.archived(),
+  });
+  assert.equal(plan.done.length, 1, "planJournal moves child block to done when parent is archived");
+
+  // Unarchiving parent clears child archive and JournalSync reopens archivedDone entry
+  p.usage.meta.get(parentToday).archived = false;
+  assert.equal(sync.archived(childTodayOpen), false);
+  p.settings.autoLogState[today][childTodayOpen].archivedDone = true;
+  const reopenedText = sync.keywords(syncedText);
+  assert.match(reopenedText, /^- TOREVIEW 手写子代理任务/m);
+
+  // JournalSync.subsInto() settles open Claude subs child block when parent is archived
+  const claudeSid = "66666666-6666-4666-8666-666666666666";
+  p.usage.meta.set(claudeSid, { sid: claudeSid, agent: "claude", state: "wait", archived: true });
+  p.usage.subs = new Map([[claudeSid, new Map([["abcd1234", { id: "abcd1234", desc: "检查测试", start: Date.now() - 120000, at: Date.now(), state: "run", last: "完成检查", tok: new Map([["out", 250]]) }]])]]);
+  p.usage.subsOf = (sid) => [...(p.usage.subs.get(sid)?.values() || [])];
+  const subsNote = [
+    `- DOING 主会话`,
+    `\t- 🔗 [Claude：主会话](claude://resume?session=${claudeSid})`,
+    `\t- DOING 检查测试`,
+    `\t\t- 🔗 子代理 \`abcd1234\``,
+  ].join("\n");
+  const settledSubs = sync.subsInto(subsNote, claudeSid);
+  assert.match(settledSubs, /\t- DONE 检查测试/);
+  assert.match(settledSubs, /子代理 `abcd1234`/);
+});

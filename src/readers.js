@@ -260,6 +260,16 @@ export class AgentUsage {
     this._markDelegatedTouched(changedSids, touched);
   }
 
+  parentSidOf(sid) {
+    if (!sid) return "";
+    const next = this.meta.get(sid)?.parentSid
+      || this.deskBySid?.get(sid)?.parentSid
+      || this.cursorParents?.get(sid)
+      || "";
+    const clean = String(next || "").trim();
+    return clean && clean !== sid ? clean : "";
+  }
+
   delegatedOwnerOf(sid, selfAgent = "") {
     let cur = String(sid || "").trim();
     if (!cur) return null;
@@ -275,8 +285,7 @@ export class AgentUsage {
           return { agent: ownerAgent, sid: ownerSid };
         }
       }
-      const next = this.meta.get(cur)?.parentSid || this.cursorParents?.get(cur) || "";
-      cur = String(next || "").trim();
+      cur = this.parentSidOf(cur);
     }
     return null;
   }
@@ -290,8 +299,7 @@ export class AgentUsage {
       visited.add(cur);
       const ownerSid = this.delegatedOwners.get(cur)?.get(ownerAgent);
       if (ownerSid) return ownerSid;
-      const next = this.meta.get(cur)?.parentSid || this.cursorParents?.get(cur) || "";
-      cur = String(next || "").trim();
+      cur = this.parentSidOf(cur);
     }
     return "";
   }
@@ -422,9 +430,35 @@ export class AgentUsage {
   readDoubaoWorkSessions(opts) { return readDoubaoWorkLogs(this, opts); }
   readGeminiCliSessions(opts) { return readGeminiCliLogs(this, opts); }
 
-  isArchived(sid) {
+  _isDirectlyArchived(sid) {
     if (!sid) return false;
     return this.archivedClaude.has(sid) || this.archived.has(sid) || !!this.meta.get(sid)?.archived;
+  }
+
+  isArchived(sid) {
+    let cur = String(sid || "").trim();
+    if (!cur) return false;
+    const visited = new Set();
+    for (let depth = 0; depth < 8 && cur; depth++) {
+      if (visited.has(cur)) break;
+      visited.add(cur);
+      if (this._isDirectlyArchived(cur)) return true;
+      cur = this.parentSidOf(cur);
+    }
+    return false;
+  }
+
+  archivedSids() {
+    const out = new Set();
+    for (const sid of this.archivedClaude || []) out.add(sid);
+    for (const sid of this.archived || []) out.add(sid);
+    for (const [sid, m] of this.meta || []) if (m?.archived) out.add(sid);
+    if (!out.size) return out;
+    for (const sid of this.meta?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.deskBySid?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.cursorParents?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.subagentSids || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    return out;
   }
 
   hidden(sid) {

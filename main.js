@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.46 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.47 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -10009,7 +10009,24 @@ function ingestAntigravityLine(ctx, line, fc, touched) {
   const ms = Date.parse(d.created_at);
   if (!ms || usage.stale("antigravity", ms)) return;
   const sid = fc.sid;
+  if (d.type === "SYSTEM_MESSAGE") {
+    if (d.step_index === 0 || d.step_index == null && !fc.seenUserInput) {
+      const mSender = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(String(d.content || ""));
+      if (mSender && mSender[1] !== sid) {
+        fc.parentSid = mSender[1];
+        fc.isSubagent = true;
+        usage.markSubagent?.(sid, fc.parentSid, true);
+        const existing = usage.meta.get(sid);
+        if (existing) {
+          existing.parentSid = fc.parentSid;
+          existing.isSubagent = true;
+        }
+      }
+    }
+    return;
+  }
   if (d.type === "USER_INPUT") {
+    fc.seenUserInput = true;
     const raw = String(d.content || "");
     const mMod = /Model Selection` from `[^`]*` to `([^`]+)`/.exec(raw);
     if (mMod) fc.model = mMod[1];
@@ -10059,10 +10076,10 @@ function ingestAntigravityLine(ctx, line, fc, touched) {
         v.step = stepText(tc.name, inp);
       }
     } else {
-      v.state = d.status === "ERROR" ? "error" : d.status === "RUNNING" ? "run" : "wait";
-      if (v.state === "wait") v.step = "";
+      v.state = d.status === "ERROR" ? "error" : d.status === "RUNNING" ? "run" : (fc.parentSid || fc.isSubagent) && d.status === "DONE" ? "done" : "wait";
+      if (v.state === "wait" || v.state === "done") v.step = "";
       if (typeof d.content === "string" && d.content.trim()) v.lastText = d.content.trim();
-      finishRound(fc, ms, v.lastText, v.state === "wait");
+      finishRound(fc, ms, v.lastText, v.state === "wait" || v.state === "done");
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
     }
@@ -11525,7 +11542,7 @@ var fsp3 = import_fs9.default.promises;
 var temporaryFile2 = (file) => `${file}.${(0, import_crypto2.randomUUID)()}.tmp`;
 var gzipAsync = (0, import_util.promisify)(import_zlib.default.gzip);
 var gunzipAsync = (0, import_util.promisify)(import_zlib.default.gunzip);
-var USAGE_CACHE_VERSION = 28;
+var USAGE_CACHE_VERSION = 29;
 function packDay(day) {
   return { ...day, sess: [...day.sess instanceof Map ? day.sess : /* @__PURE__ */ new Map()] };
 }
@@ -15870,6 +15887,12 @@ var AgentUsage = class {
     }
     this._markDelegatedTouched(changedSids, touched);
   }
+  parentSidOf(sid) {
+    if (!sid) return "";
+    const next = this.meta.get(sid)?.parentSid || this.deskBySid?.get(sid)?.parentSid || this.cursorParents?.get(sid) || "";
+    const clean2 = String(next || "").trim();
+    return clean2 && clean2 !== sid ? clean2 : "";
+  }
   delegatedOwnerOf(sid, selfAgent = "") {
     let cur = String(sid || "").trim();
     if (!cur) return null;
@@ -15885,8 +15908,7 @@ var AgentUsage = class {
           return { agent: ownerAgent, sid: ownerSid };
         }
       }
-      const next = this.meta.get(cur)?.parentSid || this.cursorParents?.get(cur) || "";
-      cur = String(next || "").trim();
+      cur = this.parentSidOf(cur);
     }
     return null;
   }
@@ -15899,8 +15921,7 @@ var AgentUsage = class {
       visited.add(cur);
       const ownerSid = this.delegatedOwners.get(cur)?.get(ownerAgent);
       if (ownerSid) return ownerSid;
-      const next = this.meta.get(cur)?.parentSid || this.cursorParents?.get(cur) || "";
-      cur = String(next || "").trim();
+      cur = this.parentSidOf(cur);
     }
     return "";
   }
@@ -16077,9 +16098,33 @@ var AgentUsage = class {
   readGeminiCliSessions(opts) {
     return readGeminiCliSessions(this, opts);
   }
-  isArchived(sid) {
+  _isDirectlyArchived(sid) {
     if (!sid) return false;
     return this.archivedClaude.has(sid) || this.archived.has(sid) || !!this.meta.get(sid)?.archived;
+  }
+  isArchived(sid) {
+    let cur = String(sid || "").trim();
+    if (!cur) return false;
+    const visited = /* @__PURE__ */ new Set();
+    for (let depth = 0; depth < 8 && cur; depth++) {
+      if (visited.has(cur)) break;
+      visited.add(cur);
+      if (this._isDirectlyArchived(cur)) return true;
+      cur = this.parentSidOf(cur);
+    }
+    return false;
+  }
+  archivedSids() {
+    const out = /* @__PURE__ */ new Set();
+    for (const sid of this.archivedClaude || []) out.add(sid);
+    for (const sid of this.archived || []) out.add(sid);
+    for (const [sid, m] of this.meta || []) if (m?.archived) out.add(sid);
+    if (!out.size) return out;
+    for (const sid of this.meta?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.deskBySid?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.cursorParents?.keys?.() || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    for (const sid of this.subagentSids || []) if (!out.has(sid) && this.isArchived(sid)) out.add(sid);
+    return out;
   }
   hidden(sid) {
     if (this.settings.hideArchived === false) return false;
@@ -52547,12 +52592,29 @@ var AutoLog = class {
     return all[day] || (all[day] = {});
   }
   archived() {
+    if (this.cfg.autoLogArchiveDone === false) return /* @__PURE__ */ new Set();
+    if (typeof this.usage?.archivedSids === "function") return this.usage.archivedSids();
     const out = /* @__PURE__ */ new Set();
-    if (this.cfg.autoLogArchiveDone === false) return out;
     for (const sid of this.usage.archivedClaude || []) out.add(sid);
     for (const sid of this.usage.archived || []) out.add(sid);
     for (const [sid, m] of this.usage.meta || []) if (m?.archived) out.add(sid);
+    if (typeof this.usage?.isArchived === "function" && out.size) {
+      for (const sid of this.usage.meta?.keys?.() || []) if (!out.has(sid) && this.usage.isArchived(sid)) out.add(sid);
+      for (const sid of this.usage.subagentSids || []) if (!out.has(sid) && this.usage.isArchived(sid)) out.add(sid);
+    }
     return out;
+  }
+  hasOpenRecordToArchive(sid, arch, day = "") {
+    if (!sid || !arch?.has(sid)) return false;
+    if (day) {
+      const rec = this.cfg.autoLogState?.[day]?.[sid];
+      return Boolean(rec && rec.key && !rec.skip && !rec.gone && rec.status !== "done");
+    }
+    for (const st of Object.values(this.cfg.autoLogState || {})) {
+      const rec = st?.[sid];
+      if (rec && rec.key && !rec.skip && !rec.gone && rec.status !== "done") return true;
+    }
+    return false;
   }
   isReactivated(x, rec, last, arch) {
     if (!rec || arch.has(x?.sid)) return false;
@@ -52856,7 +52918,7 @@ var AutoLog = class {
         return sinceMs;
       };
       for (const x of data.list) {
-        if (this.isSubagent(x.sid)) continue;
+        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch)) continue;
         const origin = this.originDayOf(x, day);
         if (origin !== day) {
           (crossByOrigin.get(origin) || crossByOrigin.set(origin, []).get(origin)).push(x);
@@ -52945,7 +53007,7 @@ var AutoLog = class {
         if (!x.segs || !x.segs.length) continue;
         if (!this.agentOn(x.agent) || background.has(x.sid)) continue;
         if (this.usage?.delegatedOwnerOf?.(x.sid, x.agent) || x.agent !== "t3code" && this.usage?.t3OwnerOf?.(x.sid)) continue;
-        if (this.isSubagent(x.sid)) continue;
+        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue;
         if (linked.has(x.sid)) continue;
         const last = x.segs[x.segs.length - 1][1];
         const active2 = now - last <= idle;
@@ -54023,10 +54085,11 @@ var JournalSync = class {
     for (const sid of sids) text = this.subsInto(text, sid);
     return text;
   }
-  kidState(r, parentWait) {
+  kidState(r, parentWait, parentArchived = false) {
     const quiet = (Date.now() - (r.at || r.start || 0)) / 6e4;
     if (r.state === "done") return { st: "done", kw: "DONE" };
     if (r.state === "fail" || r.state === "error") return { st: "fail", kw: r.state === "error" || r.end === "failed" ? "FAILED" : "CANCELLED" };
+    if (parentArchived) return { st: "done", kw: "DONE" };
     if (quiet <= 5) return { st: "run", kw: "DOING" };
     if (!r.bg && parentWait) return { st: "fail", kw: "CANCELLED" };
     return { st: "quiet", kw: "DOING" };
@@ -54045,6 +54108,7 @@ var JournalSync = class {
   subsInto(text, sid) {
     const parent = this.usage.meta.get(sid) || {};
     const parentWait = parent.state !== "run";
+    const parentArchived = this.archived(sid);
     const today = dayKeyToday(this.cfg);
     const subs = this.usage.subsOf(sid).filter((r) => (r.desc || r.type) && dayKey(r.start, this.cfg) === today);
     if (!subs.length) return text;
@@ -54088,7 +54152,7 @@ var JournalSync = class {
         lines[k] = pt.auto ? formatAutoTaskLine({ prefix: pt.prefix, kw, start: startTime || pt.since || time, end: time || pt.until || pt.since, title: pt.title, preserveTitle: true, showTimeRange, blockId: pt.blockId }) : formatSessionTaskLine(pt, { kw, start: startTime || pt.since || time, end: time || pt.until || pt.since, showTimeRange });
       };
       for (const r of subs) {
-        const id = r.id.slice(0, 8), k = this.kidState(r, parentWait), over = k.st === "done" || k.st === "fail";
+        const id = r.id.slice(0, 8), k = this.kidState(r, parentWait, parentArchived), over = k.st === "done" || k.st === "fail";
         const had = known.get(id);
         if (had) {
           if (!had.open) continue;
@@ -57298,7 +57362,7 @@ async function initializePrimaryAgents(plugin, { UsageClass = AgentUsage } = {})
   plugin.settings.primaryAgents = primaries;
   plugin.settings.primaryAgentsInitialized = true;
   for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
-  for (const key of ["archived", "archivedClaude"]) for (const sid of usage[key]) plugin.usage[key].add(sid);
+  for (const key of ["archived", "archivedClaude", "subagentSids"]) for (const sid of usage[key] || []) plugin.usage[key]?.add(sid);
   if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
   plugin.usage.dirty = true;
   await plugin.saveSettings();
@@ -57341,9 +57405,11 @@ async function scanNow(plugin, force = false, { agent = "", days = 0, manual = f
       for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
       for (const sid of usage.clientTitles || []) plugin.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) plugin.usage.customTitles.add(sid);
+      for (const sid of usage.subagentSids || []) plugin.usage.subagentSids?.add(sid);
       for (const m of usage.meta.values()) {
         if (m?.agent !== agent || !m.sid) continue;
-        if (usage.isArchived(m.sid)) plugin.usage.archived.add(m.sid);
+        const directArch = typeof usage._isDirectlyArchived === "function" ? usage._isDirectlyArchived(m.sid) : usage.isArchived(m.sid);
+        if (directArch) plugin.usage.archived.add(m.sid);
         else plugin.usage.archived.delete(m.sid);
       }
       if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);

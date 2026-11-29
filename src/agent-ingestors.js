@@ -412,7 +412,24 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   const ms = Date.parse(d.created_at);
   if (!ms || usage.stale("antigravity", ms)) return;
   const sid = fc.sid;
+  if (d.type === "SYSTEM_MESSAGE") {
+    if (d.step_index === 0 || (d.step_index == null && !fc.seenUserInput)) {
+      const mSender = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(String(d.content || ""));
+      if (mSender && mSender[1] !== sid) {
+        fc.parentSid = mSender[1];
+        fc.isSubagent = true;
+        usage.markSubagent?.(sid, fc.parentSid, true);
+        const existing = usage.meta.get(sid);
+        if (existing) {
+          existing.parentSid = fc.parentSid;
+          existing.isSubagent = true;
+        }
+      }
+    }
+    return;
+  }
   if (d.type === "USER_INPUT") {
+    fc.seenUserInput = true;
     const raw = String(d.content || "");
     const mMod = /Model Selection` from `[^`]*` to `([^`]+)`/.exec(raw);
     if (mMod) fc.model = mMod[1];
@@ -459,10 +476,10 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
         v.step = stepText(tc.name, inp);
       }
     } else {
-      v.state = d.status === "ERROR" ? "error" : d.status === "RUNNING" ? "run" : "wait";
-      if (v.state === "wait") v.step = "";
+      v.state = d.status === "ERROR" ? "error" : d.status === "RUNNING" ? "run" : (fc.parentSid || fc.isSubagent) && d.status === "DONE" ? "done" : "wait";
+      if (v.state === "wait" || v.state === "done") v.step = "";
       if (typeof d.content === "string" && d.content.trim()) v.lastText = d.content.trim();
-      finishRound(fc, ms, v.lastText, v.state === "wait");
+      finishRound(fc, ms, v.lastText, v.state === "wait" || v.state === "done");
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
     }
