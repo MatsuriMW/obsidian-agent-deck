@@ -1,8 +1,14 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.45**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+基线：**1.13.46**（2026-11-29）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
+
+## 1.13.46 Antigravity 与全 Agent 归档及原生标题同步修复（2026-11-29）
+
+- **Antigravity 归档状态与原生标题接入（`USAGE_CACHE_VERSION = 28`）**：`src/usage-adapters.js` 新增精确顶层 pbtxt 解析器 `parseAntigravityAnnotation` 与增量读取器 `readAntigravityAnnotations`（按文件 `(mtimeMs, size)` 缓存并支持 `force: true` 与文件删除清理），同时扫描 `~/.gemini/antigravity/annotations/*.pbtxt` 与 `~/.gemini/antigravity-cli/annotations/*.pbtxt` 的顶层 `archived` 与 `title`；接入 `readCodexArchived`、`AgentUsage`（`src/readers.js` `noteMeta` 初值同步与 `resetTitles` 清缓存）、`scan-coordinator.js` 单卡重扫同步与 `test/reactivated-archived-sessions.test.mjs`，使 Antigravity 已归档会话自动落为 `DONE`、受「归档的会话不再列出」隐藏控制、取消归档自动重开，并把客户端原生标题纳入统一 `clientTitles` 层；同步更新 `docs/specs/data-and-markdown-contracts.md`。
+- **全 Agent 归档与标题适配器跨端补全（`USAGE_CACHE_VERSION = 28`）**：① 桌面 SQLite 增量补漏：`src/usage-adapters.js` `readDesktopDatabases` 向 `src/desktop-sessions.js` `desktopSessions` 传入已追踪 `trackedSids`，各家分支同步计入 `archived_at` / `time_archived` / `rec.archivedAt` / `rec.updatedAt`，并在归档变化时标 `usage.dirty = true`，修复 Orca / Hermes / OpenCode / QwenWork / TeleAgent / T3 Code / Qoder / Cindy / MiniMax 在 30 秒增量轮询中漏检归档、取消归档与改名；② `readClaudeDesktop` 移除 `local_*.json` 的 14 天截断（保留 `(path, mtimeMs)` 缓存），修复默认 14 天设置下旧归档状态与桌面自定义标题丢失；③ `src/session-paths.js` `isPlaceholderClientTitle` 过滤 `New session - <ISO>` 等带时间戳占位标题；④ `src/cursor-sessions.js` `readCursorDbMeta` 将 `composerData` 缺省 `isArchived` 视作 `false` 以支持取消归档清标，并补齐 `workspaceStorage/*/state.vscdb`（`allComposers`）回退；回归单测覆盖 `test/reactivated-archived-sessions.test.mjs`、`test/codex-titles.test.mjs` 与 `test/cursor-sessions.test.mjs`。
+- **实测范围与未测空白**：macOS arm64 全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check`、本机 11 项真实数据 / 隔离真实 DB 副本 60 秒增量轮询实测（Antigravity、Claude 14d 301 条归档、QwenWork 占位过滤、Orca / Hermes / OpenCode / QwenWork / Qoder / T3 Code / Cindy / Cursor）及 `马自立` Vault 安装热重载通过；**未测空白**：Windows 真机客户端数据库路径及本机无会话数据的 MiniMax / TeleAgent / Kimi Code 真机数据未测。
 
 ## 1.13.45 宿主托管更新适配与 Windows 终端交接加固（2026-11-29）
 

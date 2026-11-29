@@ -1,7 +1,7 @@
-// Background session-title fallback: when a client does not write its own
-// auto-summarized sidebar title (e.g. Antigravity), ask the configured journal
-// model once if runnable and quota permits; otherwise fall back silently to the
-// first prompt / task title without errors or surprise API prompts.
+// Background session-title fallback: when a client or session lacks a native
+// auto-summarized sidebar title (e.g. headless CLI runs without annotation title),
+// ask the configured journal model once if runnable and quota permits; otherwise
+// fall back silently to the first prompt / task title without errors or surprise API prompts.
 import { cleanUserPrompt } from "./prompt-text.js";
 import { detectJournalProviders, runJournalModel } from "./llm.js";
 

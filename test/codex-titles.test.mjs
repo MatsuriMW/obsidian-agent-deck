@@ -418,6 +418,10 @@ test("Claude Desktop placeholder titles ('Side chat') are filtered and titleSour
   assert.equal(isPlaceholderClientTitle("Side chat"), true);
   assert.equal(isPlaceholderClientTitle("  new thread "), true);
   assert.equal(isPlaceholderClientTitle("新对话"), true);
+  assert.equal(isPlaceholderClientTitle("New session - 2026-11-18T19:53:00.594Z"), true);
+  assert.equal(isPlaceholderClientTitle("New chat - 2026-11-18"), true);
+  assert.equal(isPlaceholderClientTitle("New thread - 2026-11-18T08:00:00Z"), true);
+  assert.equal(isPlaceholderClientTitle("New session architecture review"), false);
   assert.equal(isPlaceholderClientTitle("真实任务标题"), false);
 
   try {
@@ -440,6 +444,14 @@ test("Claude Desktop placeholder titles ('Side chat') are filtered and titleSour
         sessionId: "local_rename", cliSessionId: sidRename, title: "桌面端用户手动重命名", titleSource: "user",
         createdAt: Date.now(), lastActivityAt: Date.now(), isArchived: false,
       }));
+      const sidOldArch = "99999999-0000-4000-8000-000000000003";
+      const oldArchFile = path.join(deskDir, "local_old_arch.json");
+      fs.writeFileSync(oldArchFile, JSON.stringify({
+        sessionId: "local_old_arch", cliSessionId: sidOldArch, title: "四十天前已归档桌面会话", titleSource: "user",
+        createdAt: Date.now() - 40 * 86400000, lastActivityAt: Date.now() - 40 * 86400000, isArchived: true,
+      }));
+      const oldDate = new Date(Date.now() - 40 * 86400000);
+      fs.utimesSync(oldArchFile, oldDate, oldDate);
 
       const projDir = path.join(tmpHome, ".claude/projects/test-proj");
       fs.mkdirSync(projDir, { recursive: true });
@@ -450,6 +462,9 @@ test("Claude Desktop placeholder titles ('Side chat') are filtered and titleSour
       fs.writeFileSync(path.join(projDir, `${sidRename}.jsonl`), [
         JSON.stringify({ type: "user", timestamp: nowIso, sessionId: sidRename, cwd: tmpHome, message: { content: "日志快照" } }),
         JSON.stringify({ type: "custom-title", customTitle: "早期 JSONL 命名", sessionId: sidRename }),
+      ].join("\n") + "\n");
+      fs.writeFileSync(path.join(projDir, `${sidOldArch}.jsonl`), [
+        JSON.stringify({ type: "user", timestamp: nowIso, sessionId: sidOldArch, cwd: tmpHome, message: { content: "旧归档会话" } }),
       ].join("\n") + "\n");
 
       const usage = new AgentUsage({
@@ -462,6 +477,8 @@ test("Claude Desktop placeholder titles ('Side chat') are filtered and titleSour
       assert.equal(usage.titles.get(sidSide), "事实与逻辑评估", "'Side chat' placeholder must not replace real JSONL custom-title");
       assert.equal(usage.titles.get(sidRename), "桌面端用户手动重命名", "titleSource:'user' desktop rename overrides earlier custom-title");
       assert.equal(usage.meta.get(sidRename)?.title, "桌面端用户手动重命名");
+      assert.equal(usage.isArchived(sidOldArch), true, "40-day-old Claude Desktop local_*.json isArchived is preserved even with fullHistoryDays=14");
+      assert.equal(usage.titles.get(sidOldArch), "四十天前已归档桌面会话", "40-day-old Claude Desktop title is preserved even with fullHistoryDays=14");
     });
   } finally {
     if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = prevXdg;

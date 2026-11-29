@@ -140,6 +140,11 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
       for (const sid of usage.clientTitles || []) plugin.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) plugin.usage.customTitles.add(sid);
+      for (const m of usage.meta.values()) {
+        if (m?.agent !== agent || !m.sid) continue;
+        if (usage.isArchived(m.sid)) plugin.usage.archived.add(m.sid);
+        else plugin.usage.archived.delete(m.sid);
+      }
       if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
       plugin.usage.errors = [...plugin.usage.errors, ...usage.errors].slice(-20);
       plugin.usage.dirty = true;

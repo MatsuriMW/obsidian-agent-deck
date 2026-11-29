@@ -18,7 +18,8 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, startOfDay } = await import("../src/constants.js");
-const { AgentUsage } = await import("../src/readers.js");
+const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { parseAntigravityAnnotation } = await import("../src/usage-adapters.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { JournalSync } = await import("../src/sync.js");
 const { planJournal, renderJournal } = await import("../src/organize-journal.js");
@@ -148,7 +149,7 @@ test("WorkBuddy DB deleted_at=-1 is not archived and force refresh clears unarch
 });
 
 test("isArchived, AutoLog.archived, JournalSync.archived and suggestedStatus respect archived/archivedClaude/meta.archived across all agents", () => {
-  const agents = ["workbuddy", "claude", "codex", "qoder", "cindy", "orca", "t3code", "kimicode", "cursor", "dsh", "hermes", "minimax", "opencode"];
+  const agents = ["workbuddy", "claude", "codex", "qoder", "cindy", "orca", "t3code", "kimicode", "cursor", "dsh", "hermes", "minimax", "opencode", "antigravity"];
   const usage = new AgentUsage({ cfg: deepMerge(DEFAULTS, {}), settings: deepMerge(DEFAULTS, {}) });
   const settings = deepMerge(DEFAULTS, {});
   const plugin = { settings, usage };
@@ -172,7 +173,7 @@ test("isArchived, AutoLog.archived, JournalSync.archived and suggestedStatus res
 });
 
 test("same-day archived session reactivates in-place (active and idle, repeatable) across all tracked agents", async () => {
-  const agents = ["workbuddy", "claude", "codex", "qoder", "cindy", "orca", "t3code", "kimicode", "cursor", "dsh", "hermes", "minimax", "opencode"];
+  const agents = ["workbuddy", "claude", "codex", "qoder", "cindy", "orca", "t3code", "kimicode", "cursor", "dsh", "hermes", "minimax", "opencode", "antigravity"];
   const cfg = { dayCutoff: 0, autoLog: true, autoLogMinMinutes: 1 };
   const today = dayKeyToday(cfg);
   const dayStart = startOfDay(Date.now(), cfg);
@@ -516,4 +517,325 @@ test("multi-session linked task and organizeJournal-archived linked task reopen 
   p.usage.meta.get(sOrg).state = "run";
   orgOut = sync.keywords(orgOut);
   assert.ok(/^- DOING .*整理归档任务 \^ad-org1234567/m.test(orgOut), `expected organizeJournal-archived linked task to reopen:\n${orgOut}`);
+});
+
+test("parseAntigravityAnnotation parses top-level title/archived accurately and ignores nested or quoted false positives", () => {
+  const real = parseAntigravityAnnotation(
+    'title:"无锡高三英语阅读教学讲义"  archived:true  archival_status_timestamp:{seconds:1795929337  nanos:481358000}  plan_execute:true',
+  );
+  assert.deepEqual(real, { title: "无锡高三英语阅读教学讲义", archived: true });
+
+  const quotedArchived = parseAntigravityAnnotation(
+    'title:"Fix archived:true bug" last_user_view_time:{seconds:1795929337}',
+  );
+  assert.deepEqual(quotedArchived, { title: "Fix archived:true bug", archived: false });
+
+  const nestedIgnored = parseAntigravityAnnotation(
+    'title:"Main Title" side_question_titles:{key:"sub-1" value:"Sub Title"} nested:{archived:true title:"Wrong Title"} archived:false',
+  );
+  assert.deepEqual(nestedIgnored, { title: "Main Title", archived: false });
+
+  const escapesAndConcat = parseAntigravityAnnotation(
+    '# comment\ntitle: "Foo \\"Bar\\" \\\\ " "\\344\\270\\255\\346\\226\\207"\narchived: 1\n',
+  );
+  assert.deepEqual(escapesAndConcat, { title: 'Foo "Bar" \\ 中文', archived: true });
+});
+
+test("Antigravity annotations pbtxt drives archive/unarchive, DONE status, hidden(), and clientTitle end-to-end", async () => {
+  assert.ok(USAGE_CACHE_VERSION >= 28);
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-agy-ann-"));
+  const origHome = process.env.HOME;
+  const origUserProfile = process.env.USERPROFILE;
+  try {
+    process.env.HOME = tmpHome;
+    if (process.platform === "win32") process.env.USERPROFILE = tmpHome;
+
+    const sidArch = "8da18642-c5d1-4e40-9b80-376a98caaf1c";
+    const sidCli = "cli18642-c5d1-4e40-9b80-376a98caaf1d";
+    const sidPlaceholder = "ph018642-c5d1-4e40-9b80-376a98caaf1e";
+    const sidNoAnn = "no018642-c5d1-4e40-9b80-376a98caaf1f";
+
+    const writeTranscript = (baseDir, sid, promptText) => {
+      const logDir = path.join(baseDir, "brain", sid, ".system_generated", "logs");
+      fs.mkdirSync(logDir, { recursive: true });
+      const now = Date.now();
+      const lines = [
+        { type: "USER_INPUT", step_index: 0, created_at: new Date(now - 120000).toISOString(), content: promptText },
+        { type: "PLANNER_RESPONSE", step_index: 1, status: "DONE", created_at: new Date(now - 60000).toISOString(), content: "已完成核查。" },
+      ];
+      fs.writeFileSync(path.join(logDir, "transcript.jsonl"), lines.map((x) => JSON.stringify(x)).join("\n") + "\n");
+    };
+
+    const ideDir = path.join(tmpHome, ".gemini", "antigravity");
+    const cliDir = path.join(tmpHome, ".gemini", "antigravity-cli");
+    fs.mkdirSync(path.join(ideDir, "annotations"), { recursive: true });
+    fs.mkdirSync(path.join(cliDir, "annotations"), { recursive: true });
+
+    writeTranscript(ideDir, sidArch, "制作高三高二英语教学套件");
+    writeTranscript(cliDir, sidCli, "Run CLI build check");
+    writeTranscript(ideDir, sidPlaceholder, "Fallback prompt title for placeholder");
+    writeTranscript(ideDir, sidNoAnn, "Fallback prompt title without annotation");
+
+    const archAnnPath = path.join(ideDir, "annotations", `${sidArch}.pbtxt`);
+    fs.writeFileSync(archAnnPath, 'title:"无锡高三英语阅读教学讲义"  archived:true  archival_status_timestamp:{seconds:1795929337  nanos:481358000}  plan_execute:true\n');
+    fs.writeFileSync(path.join(cliDir, "annotations", `${sidCli}.pbtxt`), 'title:"CLI Task"\n');
+    fs.writeFileSync(path.join(ideDir, "annotations", `${sidPlaceholder}.pbtxt`), 'title:"New chat"\n');
+
+    const settings = deepMerge(DEFAULTS, {});
+    const usage = new AgentUsage({ cfg: settings, settings });
+    await usage.scan({ force: true });
+
+    assert.equal(usage.isArchived(sidArch), true);
+    assert.equal(usage.meta.get(sidArch)?.archived, true);
+    assert.equal(usage.hidden(sidArch), true);
+    assert.equal(usage.meta.get(sidArch)?.title, "无锡高三英语阅读教学讲义");
+    assert.equal(usage.hasClientTitle(sidArch), true);
+
+    assert.equal(usage.meta.get(sidCli)?.title, "CLI Task");
+    assert.equal(usage.hasClientTitle(sidCli), true);
+    assert.equal(usage.isArchived(sidCli), false);
+
+    assert.equal(usage.hasClientTitle(sidPlaceholder), false);
+    assert.equal(usage.meta.get(sidPlaceholder)?.title, "Fallback prompt title for placeholder");
+    assert.equal(usage.hasClientTitle(sidNoAnn), false);
+    assert.equal(usage.meta.get(sidNoAnn)?.title, "Fallback prompt title without annotation");
+
+    const al = new AutoLog({ settings, usage });
+    const sync = new JournalSync({ settings, usage });
+    assert.equal(al.archived().has(sidArch), true);
+    assert.equal(sync.archived(sidArch), true);
+    assert.equal(
+      suggestedStatus(settings, usage, `- PAUSED 英语教学套件\n\t- 🔗 [Antigravity](antigravity://open) \`${sidArch}\``, 0),
+      "DONE",
+    );
+
+    const today = dayKeyToday(settings);
+    const note = `- PAUSED 01:34-13:07 kami -> 制作高三高二英语教学套件 ^agy-test1234\n\t- 🔗 [Antigravity：制作高三高二英语教学套件](antigravity://open) \`${sidArch}\`\n`;
+    const p = makeVaultPlugin({ files: { [`日记/${today}.md`]: note }, cfg: settings });
+    p.usage = usage;
+    const realSync = new JournalSync(p);
+    const syncedOut = realSync.keywords(note);
+    assert.match(syncedOut, /^- DONE .*制作高三高二英语教学套件/m);
+
+    // Unarchive and rename in pbtxt -> clears archived state and updates title
+    fs.writeFileSync(archAnnPath, 'title:"改名后的讲义"  archived:false\n');
+    await usage.readCodexArchived({ force: true });
+    assert.equal(usage.isArchived(sidArch), false);
+    assert.equal(usage.meta.get(sidArch)?.archived, false);
+    assert.equal(usage.hidden(sidArch), false);
+    assert.equal(usage.meta.get(sidArch)?.title, "改名后的讲义");
+    assert.equal(usage.titles.get(sidArch), "改名后的讲义");
+
+    // Re-archive then delete pbtxt -> deletion clears archived state
+    fs.writeFileSync(archAnnPath, 'title:"再次归档"  archived:true\n');
+    await usage.readCodexArchived({ force: true });
+    assert.equal(usage.isArchived(sidArch), true);
+    fs.unlinkSync(archAnnPath);
+    await usage.readCodexArchived({ force: true });
+    assert.equal(usage.isArchived(sidArch), false);
+    assert.equal(usage.meta.get(sidArch)?.archived, false);
+  } finally {
+    if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+    if (origUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origUserProfile;
+    fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  }
+});
+
+test("Desktop SQLite incremental scan (since = now - 60s) detects archive, unarchive, and rename across Orca, Hermes, Qoder, OpenCode, QwenWork, T3 Code, Cindy, and MiniMax", async () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-desktop-inc-"));
+  const envKeys = [
+    "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME",
+    "HERMES_HOME", "MINIMAX_DATA_DIR", "MAVIS_DATA_DIR",
+    "T3_DATA_DIR", "T3_STATE_DIR", "QWENWORK_HOME",
+    "CINDY_DATA_DIR", "XDT_USER_DATA_DIR", "ORCA_DATA_DIR", "ORCA_USER_DATA_DIR",
+  ];
+  const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+  const sqlite = resolveSqliteBinary();
+  const runSql = (db, sql) => {
+    fs.mkdirSync(path.dirname(db), { recursive: true });
+    execFileSync(sqlite, [db, sql], { stdio: "pipe" });
+  };
+  try {
+    for (const k of envKeys) delete process.env[k];
+    process.env.HOME = tmpHome;
+    if (process.platform === "win32") {
+      process.env.USERPROFILE = tmpHome;
+      process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming");
+    }
+    if (process.platform === "linux") process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+    const now = Date.now();
+    const twoHoursAgo = now - 2 * 3600 * 1000;
+    const twoHoursAgoSec = Math.floor(twoHoursAgo / 1000);
+    const twoHoursIso = new Date(twoHoursAgo).toISOString();
+
+    const userDataBase = process.platform === "darwin"
+      ? path.join(tmpHome, "Library", "Application Support")
+      : process.platform === "win32"
+        ? path.join(tmpHome, "AppData", "Roaming")
+        : path.join(tmpHome, ".config");
+
+    // 1. Orca
+    const orcaDb = path.join(userDataBase, "orca", "agent-session-domain.db");
+    const orcaSid = "orca-inc-1";
+    const mkOrcaRec = (name, extra = {}) => JSON.stringify({
+      conversationName: name,
+      createdAt: twoHoursAgo,
+      updatedAt: twoHoursAgo,
+      lastTurn: { at: twoHoursAgo, state: "idle", outcome: "success" },
+      ...extra,
+    }).replace(/'/g, "''");
+    runSql(orcaDb, `
+      CREATE TABLE agent_session_records (session_id TEXT PRIMARY KEY, record_json TEXT);
+      CREATE TABLE journal_items (item_id TEXT, session_id TEXT, epoch TEXT, kind TEXT, message_role TEXT, hidden INTEGER, root INTEGER, subagent_row INTEGER, ordinal INTEGER, sequence INTEGER, sequence_index INTEGER, turn_completed_at INTEGER, live_work INTEGER, lifecycle_state TEXT, payload_json TEXT);
+      INSERT INTO agent_session_records VALUES ('${orcaSid}', '${mkOrcaRec("Orca Initial")}');
+      INSERT INTO journal_items VALUES ('oi-1', '${orcaSid}', '', 'message', 'user', 0, 1, 0, 1, 1, 1, ${twoHoursAgo}, 0, 'completed', '${JSON.stringify({ observedAt: twoHoursAgo, body: { role: "user", kind: "message", blocks: [{ type: "text", text: "Orca task" }] } }).replace(/'/g, "''")}');
+    `);
+
+    // 2. Hermes
+    const hermesDb = path.join(tmpHome, ".hermes", "state.db");
+    const hermesSid = "hermes-inc-1";
+    runSql(hermesDb, `
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, cwd TEXT, parent_session_id TEXT, model TEXT, source TEXT, started_at REAL, ended_at REAL, end_reason TEXT, last_activity_at REAL, archived INTEGER, hidden INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, message_count INTEGER);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_name TEXT, timestamp REAL, finish_reason TEXT, active INTEGER, compacted INTEGER);
+      INSERT INTO sessions VALUES ('${hermesSid}', 'Hermes Initial', '${tmpHome.replace(/'/g, "''")}', '', 'hermes-3', 'cli', ${twoHoursAgoSec}, ${twoHoursAgoSec}, 'stop', ${twoHoursAgoSec}, 0, 0, 10, 20, 0, 0, 1);
+      INSERT INTO messages VALUES (1, '${hermesSid}', 'user', 'Hermes prompt', NULL, NULL, ${twoHoursAgoSec}, 'stop', 1, 0);
+    `);
+
+    // 3. Qoder (both with archived_at and verified compatible)
+    const qoderDb = path.join(userDataBase, "com.qoder.app.stable", "main.sqlite");
+    const qoderSid = "qoder-inc-1";
+    runSql(qoderDb, `
+      CREATE TABLE chat_sessions (session_id TEXT PRIMARY KEY, title TEXT, cwd TEXT, owner_session_id TEXT, model TEXT, created_at INTEGER, updated_at INTEGER, archived INTEGER, archived_at INTEGER, deleted_at INTEGER);
+      CREATE TABLE chat_session_messages (session_id TEXT, message_id TEXT, sequence INTEGER, status TEXT, payload_json TEXT, created_at INTEGER, updated_at INTEGER);
+      INSERT INTO chat_sessions VALUES ('${qoderSid}', 'Qoder Initial', '${tmpHome.replace(/'/g, "''")}', '', 'qoder-1', ${twoHoursAgo}, ${twoHoursAgo}, 0, NULL, NULL);
+      INSERT INTO chat_session_messages VALUES ('${qoderSid}', 'qm1', 1, 'completed', '${JSON.stringify({ role: "user", content: "Qoder prompt", createdAt: twoHoursAgo }).replace(/'/g, "''")}', ${twoHoursAgo}, ${twoHoursAgo});
+    `);
+
+    // 4. OpenCode + QwenWork (also tests timestamped placeholder title filtering)
+    const ocDb = path.join(tmpHome, ".local", "share", "opencode", "opencode.db");
+    const ocSid = "oc-inc-1";
+    runSql(ocDb, `
+      CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT, model TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
+      CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+      CREATE TABLE session_part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+      INSERT INTO session_v2 VALUES ('${ocSid}', 'OpenCode Initial', '${tmpHome.replace(/'/g, "''")}', '', 'opencode-1', ${twoHoursAgo}, ${twoHoursAgo}, NULL, 0, 0, '');
+      INSERT INTO session_message VALUES ('om1', '${ocSid}', 'user', 1, ${twoHoursAgo}, ${twoHoursAgo}, '${JSON.stringify({ role: "user" })}');
+      INSERT INTO session_part VALUES ('op1', 'om1', '${ocSid}', 0, 'text', ${twoHoursAgo}, ${twoHoursAgo}, '${JSON.stringify({ type: "text", text: "OpenCode prompt" })}');
+    `);
+
+    const qwDb = path.join(tmpHome, ".qwenworkcn", ".harness", "flash-cli", "qwenwork", "qwenwork.db");
+    const qwSid = "qw-inc-1";
+    runSql(qwDb, `
+      CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, parent_id TEXT, model TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+      INSERT INTO session VALUES ('${qwSid}', 'New session - 2026-11-18T19:53:00.594Z', '${tmpHome.replace(/'/g, "''")}', '', 'qwen-1', ${twoHoursAgo}, ${twoHoursAgo}, NULL, 0, 0, '');
+      INSERT INTO message VALUES ('qm1', '${qwSid}', ${twoHoursAgo}, ${twoHoursAgo}, '${JSON.stringify({ role: "user" })}');
+      INSERT INTO part VALUES ('qp1', 'qm1', '${qwSid}', 0, 'text', ${twoHoursAgo}, ${twoHoursAgo}, '${JSON.stringify({ type: "text", text: "QwenWork actual prompt" })}');
+    `);
+
+    // 5. T3 Code v2
+    const t3Db = path.join(tmpHome, ".t3", "userdata", "statev2.sqlite");
+    const t3Sid = "t3-inc-1";
+    runSql(t3Db, `
+      CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, payload_json TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT);
+      CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT);
+      CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT, thread_id TEXT, run_attempt_id TEXT, ordinal INTEGER, status TEXT, completed_at TEXT, payload_json TEXT);
+      CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT);
+      CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT, requested_at TEXT, completed_at TEXT);
+      CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, updated_at TEXT, payload_json TEXT, search_text TEXT);
+      INSERT INTO orchestration_v2_projection_threads VALUES ('${t3Sid}', 'p1', 'T3 Initial', '${JSON.stringify({ worktreePath: tmpHome }).replace(/'/g, "''")}', '${twoHoursIso}', '${twoHoursIso}', NULL, NULL);
+      INSERT INTO orchestration_v2_projection_messages VALUES ('tm1', '${t3Sid}', 'run1', 'user', 0, '${twoHoursIso}', '${twoHoursIso}', '${JSON.stringify({ text: "T3 prompt" }).replace(/'/g, "''")}', 'T3 prompt');
+    `);
+
+    // 6. Cindy
+    const cindyDb = path.join(userDataBase, "Cindy", "cindy-main.db");
+    const cindySid = "cindy-inc-1";
+    runSql(cindyDb, `
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, working_dir TEXT, project_dir TEXT, worktree_path TEXT, model TEXT, status TEXT, created_at INTEGER, updated_at INTEGER, deleted_at INTEGER, hidden_at INTEGER, last_activity_at INTEGER, active_turn_started_at INTEGER, last_turn_ended_at INTEGER);
+      CREATE TABLE messages (id TEXT PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, created_at INTEGER, rewind_at INTEGER);
+      INSERT INTO sessions VALUES ('${cindySid}', 'Cindy Initial', '${tmpHome.replace(/'/g, "''")}', '', '', 'cindy-1', 'active', ${twoHoursAgo}, ${twoHoursAgo}, NULL, NULL, ${twoHoursAgo}, 0, ${twoHoursAgo});
+      INSERT INTO messages VALUES ('cm1', '${cindySid}', 'user', 'Cindy prompt', ${twoHoursAgo}, NULL);
+    `);
+
+    // 7. MiniMax
+    const mmDb = path.join(tmpHome, ".minimax", "v2", "sqlite", "runtime-state.sqlite");
+    const mmSid = "mm-inc-1";
+    runSql(mmDb, `
+      CREATE TABLE local_runtime_sessions (session_id TEXT PRIMARY KEY, title TEXT, workspace_dir TEXT, project_workspace_dir TEXT, project_id TEXT, parent_session_id TEXT, runtime TEXT, session_type TEXT, status TEXT, archived INTEGER, visibility TEXT, created_at_ms INTEGER, updated_at_ms INTEGER, error_message TEXT);
+      CREATE TABLE local_runtime_projects (project_id TEXT PRIMARY KEY, workspace_dir TEXT);
+      CREATE TABLE local_runtime_message_rows (id INTEGER PRIMARY KEY, msg_id TEXT, session_id TEXT, role TEXT, turn_id TEXT, created_at_ms INTEGER, data_json TEXT);
+      CREATE TABLE local_runtime_token_usage (id INTEGER PRIMARY KEY, session_id TEXT, turn_id TEXT, model TEXT, ts INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER);
+      INSERT INTO local_runtime_sessions VALUES ('${mmSid}', 'MiniMax Initial', '${tmpHome.replace(/'/g, "''")}', '', '', '', 'desktop', 'chat', 'idle', 0, 'visible', ${twoHoursAgo}, ${twoHoursAgo}, '');
+      INSERT INTO local_runtime_message_rows VALUES (1, 'mm-m1', '${mmSid}', 'user', 't1', ${twoHoursAgo}, '${JSON.stringify({ role: "user", content: "MiniMax prompt" }).replace(/'/g, "''")}');
+    `);
+
+    const settings = deepMerge(DEFAULTS, { fullHistoryDays: 14 });
+    const usage = new AgentUsage({ cfg: settings, settings, historyAgents: ["orca", "hermes", "qoder", "opencode", "qwenwork", "t3code", "cindy", "minimax"] });
+    await usage.scan({ force: true });
+
+    const allSids = [orcaSid, hermesSid, qoderSid, ocSid, qwSid, t3Sid, cindySid, mmSid];
+    for (const sid of allSids) {
+      assert.equal(usage.meta.has(sid), true, `${sid} discovered on initial scan`);
+      assert.equal(usage.isArchived(sid), false, `${sid} initially unarchived`);
+    }
+    assert.equal(usage.hasClientTitle(qwSid), false, "QwenWork timestamped 'New session - <ISO>' is filtered as placeholder");
+    assert.equal(usage.meta.get(qwSid)?.title, "QwenWork actual prompt");
+
+    // Archive all 8 WITHOUT touching message timestamps, then run incremental readDesktopDatabases(since = now - 60s)
+    const archNow = Date.now();
+    const archIso = new Date(archNow).toISOString();
+    runSql(orcaDb, `UPDATE agent_session_records SET record_json = '${mkOrcaRec("Orca Initial", { archived: true, archivedAt: archNow, updatedAt: archNow })}' WHERE session_id = '${orcaSid}';`);
+    runSql(hermesDb, `UPDATE sessions SET archived = 1 WHERE id = '${hermesSid}';`);
+    runSql(qoderDb, `UPDATE chat_sessions SET archived = 1, archived_at = ${archNow} WHERE session_id = '${qoderSid}';`);
+    runSql(ocDb, `UPDATE session_v2 SET time_archived = ${archNow} WHERE id = '${ocSid}';`);
+    runSql(qwDb, `UPDATE session SET time_archived = ${archNow} WHERE id = '${qwSid}';`);
+    runSql(t3Db, `UPDATE orchestration_v2_projection_threads SET archived_at = '${archIso}' WHERE thread_id = '${t3Sid}';`);
+    runSql(cindyDb, `UPDATE sessions SET status = 'archived' WHERE id = '${cindySid}';`);
+    runSql(mmDb, `UPDATE local_runtime_sessions SET archived = 1 WHERE session_id = '${mmSid}';`);
+
+    usage.dirty = false;
+    await usage.readDesktopDatabases({ floor: archNow - 60000, onlyAgent: "", strictSince: false, touched: new Set() });
+    for (const sid of allSids) {
+      assert.equal(usage.isArchived(sid), true, `${sid} archive detected in 60s incremental scan`);
+      assert.equal(usage.meta.get(sid)?.archived, true, `${sid} meta.archived updated in 60s incremental scan`);
+    }
+    assert.equal(usage.dirty, true);
+
+    // Unarchive AND rename all 8 (again without bumping message/updated timestamps) -> incremental scan clears archived & updates title
+    runSql(orcaDb, `UPDATE agent_session_records SET record_json = '${mkOrcaRec("Orca Renamed")}' WHERE session_id = '${orcaSid}';`);
+    runSql(hermesDb, `UPDATE sessions SET archived = 0, title = 'Hermes Renamed' WHERE id = '${hermesSid}';`);
+    runSql(qoderDb, `UPDATE chat_sessions SET archived = 0, archived_at = NULL, title = 'Qoder Renamed' WHERE session_id = '${qoderSid}';`);
+    runSql(ocDb, `UPDATE session_v2 SET time_archived = NULL, title = 'OpenCode Renamed' WHERE id = '${ocSid}';`);
+    runSql(qwDb, `UPDATE session SET time_archived = NULL, title = 'QwenWork Renamed' WHERE id = '${qwSid}';`);
+    runSql(t3Db, `UPDATE orchestration_v2_projection_threads SET archived_at = NULL, title = 'T3 Renamed' WHERE thread_id = '${t3Sid}';`);
+    runSql(cindyDb, `UPDATE sessions SET status = 'active', title = 'Cindy Renamed' WHERE id = '${cindySid}';`);
+    runSql(mmDb, `UPDATE local_runtime_sessions SET archived = 0, title = 'MiniMax Renamed' WHERE session_id = '${mmSid}';`);
+
+    usage.dirty = false;
+    await usage.readDesktopDatabases({ floor: archNow - 60000, onlyAgent: "", strictSince: false, touched: new Set() });
+    const expectedTitles = {
+      [orcaSid]: "Orca Renamed",
+      [hermesSid]: "Hermes Renamed",
+      [qoderSid]: "Qoder Renamed",
+      [ocSid]: "OpenCode Renamed",
+      [qwSid]: "QwenWork Renamed",
+      [t3Sid]: "T3 Renamed",
+      [cindySid]: "Cindy Renamed",
+      [mmSid]: "MiniMax Renamed",
+    };
+    for (const sid of allSids) {
+      assert.equal(usage.isArchived(sid), false, `${sid} unarchive detected in 60s incremental scan`);
+      assert.equal(usage.meta.get(sid)?.archived, false, `${sid} meta.archived cleared in 60s incremental scan`);
+      assert.equal(usage.meta.get(sid)?.title, expectedTitles[sid], `${sid} rename detected in 60s incremental scan`);
+    }
+    assert.equal(usage.dirty, true);
+  } finally {
+    for (const k of envKeys) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+    fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  }
 });

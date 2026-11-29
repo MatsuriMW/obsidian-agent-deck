@@ -546,6 +546,72 @@ test("JournalSync.kidState maps failed/error subagents to FAILED and done subage
   assert.deepEqual(sync.kidState({ state: "fail", end: "cancelled", at: now, start: now }, true), { st: "fail", kw: "CANCELLED" });
 });
 
+test("Cursor readCursorDbMeta/readCursorMeta clears archived when isArchived key is omitted and falls back to workspaceStorage", async () => {
+  const homeDir = path.join(tmpRoot, "cursor-arch-home");
+  const prevHome = process.env.HOME;
+  const prevUp = process.env.USERPROFILE;
+  const prevAppData = process.env.APPDATA;
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+  try {
+    process.env.HOME = homeDir;
+    if (process.platform === "win32") {
+      process.env.USERPROFILE = homeDir;
+      process.env.APPDATA = path.join(homeDir, "AppData", "Roaming");
+    }
+    if (process.platform === "linux") process.env.XDG_CONFIG_HOME = path.join(homeDir, ".config");
+
+    const sidGlobal = "aaaa1111-2222-4333-8444-555555555501";
+    const sidWs = "bbbb1111-2222-4333-8444-555555555502";
+    const stateDb = CS.cursorStateDbPath(homeDir);
+    const wsDb = path.join(path.dirname(path.dirname(stateDb)), "workspaceStorage", "ws-1", "state.vscdb");
+    const evDir = CS.cursorEventsDir(homeDir);
+    fs.mkdirSync(evDir, { recursive: true });
+    const now = Date.now();
+    for (const [sid, prompt] of [[sidGlobal, "Global prompt"], [sidWs, "Workspace prompt"]]) {
+      fs.writeFileSync(path.join(evDir, `${sid}.jsonl`), [
+        { event: "sessionStart", sid, at: now - 5000, version: "3.30.14", cwd: "/tmp/proj" },
+        { event: "beforeSubmitPrompt", sid, gen: "g1", at: now - 4000, version: "3.30.14", prompt },
+        { event: "stop", sid, gen: "g1", at: now - 1000, status: "completed", version: "3.30.14" },
+      ].map((x) => JSON.stringify(x)).join("\n") + "\n");
+    }
+
+    runSql(stateDb, `
+      CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO cursorDiskKV VALUES ('composerData:${sidGlobal}', '${JSON.stringify({ name: "Global Archived", isArchived: true }).replace(/'/g, "''")}');
+    `);
+    runSql(wsDb, `
+      CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO ItemTable VALUES ('composer.composerData', '${JSON.stringify({ allComposers: [{ composerId: sidWs, name: "Workspace Title", isArchived: true }] }).replace(/'/g, "''")}');
+    `);
+
+    const usage = new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { cursor: true }, primaryAgents: ["cursor"] } });
+    await usage.scan({ force: true });
+    assert.equal(usage.isArchived(sidGlobal), true);
+    assert.equal(usage.meta.get(sidGlobal)?.archived, true);
+    assert.equal(usage.titles.get(sidGlobal), "Global Archived");
+    assert.equal(usage.isArchived(sidWs), true);
+    assert.equal(usage.meta.get(sidWs)?.archived, true);
+    assert.equal(usage.titles.get(sidWs), "Workspace Title");
+
+    // Unarchive by OMITTING isArchived key in globalStorage and setting false in workspaceStorage
+    usage.dirty = false;
+    runSql(stateDb, `UPDATE cursorDiskKV SET value = '${JSON.stringify({ name: "Global Unarchived" }).replace(/'/g, "''")}' WHERE key = 'composerData:${sidGlobal}';`);
+    runSql(wsDb, `UPDATE ItemTable SET value = '${JSON.stringify({ allComposers: [{ composerId: sidWs, name: "Workspace Title", isArchived: false }] }).replace(/'/g, "''")}' WHERE key = 'composer.composerData';`);
+    await usage.readCursorMeta();
+    assert.equal(usage.isArchived(sidGlobal), false, "omitted isArchived key in globalStorage must clear archived state");
+    assert.equal(usage.meta.get(sidGlobal)?.archived, false);
+    assert.equal(usage.titles.get(sidGlobal), "Global Unarchived");
+    assert.equal(usage.isArchived(sidWs), false);
+    assert.equal(usage.meta.get(sidWs)?.archived, false);
+    assert.equal(usage.dirty, true);
+  } finally {
+    process.env.HOME = prevHome;
+    if (prevUp === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUp;
+    if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = prevXdg;
+  }
+});
+
 test.after(() => {
   process.env.HOME = origHome;
   if (process.platform === "win32") {

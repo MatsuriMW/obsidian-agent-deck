@@ -124,13 +124,20 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
     try {
       const wantFull = usage.settings?.desktopFullHistory === true;
       const dbFloor = !strictSince && wantFull && usage.isPrimary(agent) ? 0 : floor;
-      const sessions = await desktopSessions(db, agent, dbFloor);
+      const trackedSids = new Set();
+      for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
+      for (const fc of usage.files.values()) if (fc?.agent === agent && fc.sid) trackedSids.add(fc.sid);
+      const sessions = await desktopSessions(db, agent, dbFloor, { trackedSids });
       const scope = usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replaceAll("-", ""));
       for (const row of sessions) {
         const key = `${db}#${row.sid}`;
-        if (row.archived || row.deletedAt) usage.archived.add(row.sid); else usage.archived.delete(row.sid);
+        const nextArch = !!(row.archived || row.deletedAt);
+        if (nextArch) usage.archived.add(row.sid); else usage.archived.delete(row.sid);
         const meta = usage.meta.get(row.sid);
-        if (meta) meta.archived = !!(row.archived || row.deletedAt);
+        if (meta && !!meta.archived !== nextArch) {
+          meta.archived = nextArch;
+          usage.dirty = true;
+        }
         if (row.deletedAt) continue;
         const previous = usage.files.get(key);
         const hasRealRowTitle = Boolean(row.title && !isPlaceholderClientTitle(row.title));
@@ -275,6 +282,178 @@ export function applyCodexTitles(usage) {
   }
 }
 
+function decodePbtxtString(src, start) {
+  const quote = src[start];
+  const bytes = [];
+  let i = start + 1;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === quote) return { text: Buffer.from(bytes).toString("utf8"), next: i + 1 };
+    if (ch === "\\") {
+      i++;
+      if (i >= src.length) break;
+      const esc = src[i];
+      if (esc === "a") { bytes.push(0x07); i++; }
+      else if (esc === "b") { bytes.push(0x08); i++; }
+      else if (esc === "f") { bytes.push(0x0c); i++; }
+      else if (esc === "n") { bytes.push(0x0a); i++; }
+      else if (esc === "r") { bytes.push(0x0d); i++; }
+      else if (esc === "t") { bytes.push(0x09); i++; }
+      else if (esc === "v") { bytes.push(0x0b); i++; }
+      else if (esc === "\\" || esc === '"' || esc === "'") { bytes.push(esc.charCodeAt(0)); i++; }
+      else if (esc >= "0" && esc <= "7") {
+        let oct = esc;
+        if (i + 1 < src.length && src[i + 1] >= "0" && src[i + 1] <= "7") { oct += src[i + 1]; if (i + 2 < src.length && src[i + 2] >= "0" && src[i + 2] <= "7") oct += src[i + 2]; }
+        bytes.push(parseInt(oct, 8) & 0xff);
+        i += oct.length;
+      } else if (esc === "x" || esc === "X") {
+        const hex = /^[0-9a-fA-F]{1,2}/.exec(src.slice(i + 1, i + 3));
+        if (hex) { bytes.push(parseInt(hex[0], 16)); i += 1 + hex[0].length; }
+        else { bytes.push(esc.charCodeAt(0)); i++; }
+      } else if (esc === "u" || esc === "U") {
+        const want = esc === "u" ? 4 : 8;
+        const hex = src.slice(i + 1, i + 1 + want);
+        if (hex.length === want && /^[0-9a-fA-F]+$/.test(hex)) {
+          const cp = parseInt(hex, 16);
+          if (cp <= 0x10ffff) for (const b of Buffer.from(String.fromCodePoint(cp), "utf8")) bytes.push(b);
+          i += 1 + want;
+        } else {
+          bytes.push(esc.charCodeAt(0));
+          i++;
+        }
+      } else {
+        for (const b of Buffer.from(esc, "utf8")) bytes.push(b);
+        i++;
+      }
+      continue;
+    }
+    const cp = src.codePointAt(i);
+    const step = cp > 0xffff ? 2 : 1;
+    for (const b of Buffer.from(src.slice(i, i + step), "utf8")) bytes.push(b);
+    i += step;
+  }
+  return { text: Buffer.from(bytes).toString("utf8"), next: i };
+}
+
+function skipPbtxtWsAndComments(src, i) {
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") { i++; continue; }
+    if (ch === "#") {
+      const nl = src.indexOf("\n", i);
+      if (nl < 0) return src.length;
+      i = nl + 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+export function parseAntigravityAnnotation(raw) {
+  if (typeof raw !== "string" || !raw) return { title: "", archived: false };
+  let title = "";
+  let archived = false;
+  let depth = 0;
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === "#") {
+      const nl = raw.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = decodePbtxtString(raw, i).next;
+      continue;
+    }
+    if (ch === "{" || ch === "<") { depth++; i++; continue; }
+    if (ch === "}" || ch === ">") { if (depth > 0) depth--; i++; continue; }
+    if (depth === 0 && /[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < raw.length && /[A-Za-z0-9_]/.test(raw[j])) j++;
+      const key = raw.slice(i, j);
+      let k = j;
+      while (k < raw.length && (raw[k] === " " || raw[k] === "\t")) k++;
+      if (raw[k] === ":") {
+        let v = skipPbtxtWsAndComments(raw, k + 1);
+        if (key === "title" && (raw[v] === '"' || raw[v] === "'")) {
+          let combined = "";
+          while (v < raw.length && (raw[v] === '"' || raw[v] === "'")) {
+            const part = decodePbtxtString(raw, v);
+            combined += part.text;
+            v = skipPbtxtWsAndComments(raw, part.next);
+          }
+          title = normCodexTitle(combined).slice(0, 120);
+          i = v;
+          continue;
+        }
+        if (key === "archived") {
+          const m = /^[A-Za-z0-9_]+/.exec(raw.slice(v));
+          if (m) {
+            archived = /^(?:true|t|1)$/i.test(m[0]);
+            i = v + m[0].length;
+            continue;
+          }
+        }
+        i = k + 1;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return { title, archived };
+}
+
+async function readAntigravityAnnotations(usage, { force = false } = {}) {
+  const dirs = [
+    [path.join(home(), ".gemini", "antigravity-cli", "annotations"), 0],
+    [path.join(home(), ".gemini", "antigravity", "annotations"), 1],
+  ];
+  const cache = (usage._agyAnnCache ||= new Map());
+  const seenPaths = new Set();
+  const bySid = new Map();
+  for (const [dir, priority] of dirs) {
+    let ents;
+    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      if (!e.isFile() || !e.name.endsWith(".pbtxt")) continue;
+      const sid = e.name.slice(0, -6);
+      if (!sid) continue;
+      const filePath = path.join(dir, e.name);
+      seenPaths.add(filePath);
+      let st;
+      try { st = await fsp.stat(filePath); } catch { continue; }
+      const stamp = `${st.mtimeMs}:${st.size}`;
+      let entry = !force ? cache.get(filePath) : null;
+      if (!entry || entry.stamp !== stamp) {
+        let raw;
+        try { raw = await fsp.readFile(filePath, "utf8"); } catch { continue; }
+        const parsed = parseAntigravityAnnotation(raw);
+        entry = { stamp, sid, mtimeMs: st.mtimeMs, priority, archived: parsed.archived, title: parsed.title };
+        cache.set(filePath, entry);
+      }
+      const prev = bySid.get(sid);
+      if (!prev || entry.mtimeMs > prev.mtimeMs || (entry.mtimeMs === prev.mtimeMs && entry.priority > prev.priority)) {
+        bySid.set(sid, entry);
+      }
+    }
+  }
+  for (const p of cache.keys()) {
+    if (!seenPaths.has(p)) cache.delete(p);
+  }
+  const archived = [];
+  const titles = new Map();
+  for (const [sid, entry] of bySid) {
+    if (entry.archived) archived.push(sid);
+    if (entry.title) titles.set(sid, entry.title);
+  }
+  return { archived, titles };
+}
+
 export async function readCodexArchived(usage, { force = false } = {}) {
   const dirArchived = new Set();
   const codex = process.env.CODEX_HOME || path.join(home(), ".codex");
@@ -360,7 +539,8 @@ export async function readCodexArchived(usage, { force = false } = {}) {
     const wbArchTask = querySqliteRows(wbDb, "SELECT id FROM sessions WHERE status = 'archived' OR coalesce(deleted_at, 0) > 0");
     const wbRowsTask = querySqliteRows(wbDb, "SELECT id, coalesce(nullif(custom_title,''), title, '') AS title, coalesce(cwd,'') AS cwd, coalesce(model,'') AS model, coalesce(group_title,'') AS groupTitle, coalesce(status,'') AS status, case when coalesce(custom_title,'') != '' then 1 else 0 end AS isCustom FROM sessions");
     const dshTask = fsp.readFile(path.join(home(), ".dsh/storages/workspace.json"), "utf8").then((s) => JSON.parse(s)).catch(() => null);
-    const [codexRes, wbArch, wbRows, ws] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask]);
+    const agyTask = readAntigravityAnnotations(usage, { force });
+    const [codexRes, wbArch, wbRows, ws, agyRes] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask, agyTask]);
     for (const id of codexRes.archived) db.add(id);
     usage._codexDbTitles = new Map();
     for (const entry of codexRes.titles) {
@@ -387,6 +567,10 @@ export async function readCodexArchived(usage, { force = false } = {}) {
       }
     }
     for (const id of (ws && ws.global && ws.global.archivedSessionIds) || []) db.add(String(id));
+    for (const id of agyRes.archived) db.add(id);
+    for (const [id, title] of agyRes.titles) {
+      if (title) usage.noteClientTitle(id, title);
+    }
     usage._dbArchived = db;
   }
   const nextAux = new Set([...dirArchived, ...(usage._dbArchived || [])]);
@@ -394,8 +578,12 @@ export async function readCodexArchived(usage, { force = false } = {}) {
   for (const id of nextAux) usage.archived.add(id);
   usage._auxArchived = nextAux;
   for (const m of usage.meta.values()) {
-    if (m.agent === "codex" || m.agent === "workbuddy" || m.agent === "dsh") {
-      m.archived = nextAux.has(m.sid);
+    if (m.agent === "codex" || m.agent === "workbuddy" || m.agent === "dsh" || m.agent === "antigravity") {
+      const nextArch = nextAux.has(m.sid);
+      if (!!m.archived !== nextArch) {
+        m.archived = nextArch;
+        usage.dirty = true;
+      }
     }
   }
 }
@@ -409,7 +597,6 @@ export async function readClaudeDesktop(usage) {
   usage.deskByLocal.clear();
   usage.archivedClaude.clear();
   if (usage.settings.claudeDesktop === false || !usage.enabled("claude")) return;
-  const cutoff = Math.min(Date.now() - 7 * 864e5, usage.sinceMs());
   const walk = async (dir, depth) => {
     let ents;
     try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
@@ -419,7 +606,6 @@ export async function readClaudeDesktop(usage) {
       if (!e.isFile() || !/^local_.*\.json$/.test(e.name)) continue;
       let st;
       try { st = await fsp.stat(p); } catch { continue; }
-      if (st.mtimeMs < cutoff) continue;
       let d = usage.desk.get(p);
       if (!d || d.mtime !== st.mtimeMs) {
         let raw;
@@ -482,8 +668,10 @@ export function readClaudeSideChats(usage) {
 }
 
 export function applyClaudeDesktop(usage) {
+  const prevArch = new Map();
   for (const m of usage.meta.values()) {
     if (m.agent !== "claude") continue;
+    prevArch.set(m.sid, !!m.archived);
     m.deskTitle = ""; m.parentSid = ""; m.parentTitle = ""; m.archived = false;
     m.sideChats = 0; m.sideSince = 0;
     if (!m.isSubagent && m.sid) usage.subagentSids?.delete(m.sid);
@@ -498,6 +686,11 @@ export function applyClaudeDesktop(usage) {
     if (d.parentSid && d.parentSid !== d.sid) usage.markSubagent(d.sid, d.parentSid);
     m.archived = d.archived === true;
     if (d.created && !m.startedAt) m.startedAt = d.created;
+  }
+  for (const m of usage.meta.values()) {
+    if (m.agent === "claude" && !!m.archived !== (prevArch.get(m.sid) || false)) {
+      usage.dirty = true;
+    }
   }
   for (const [sid, list] of usage.sideChats) {
     const m = usage.meta.get(sid);
@@ -523,7 +716,10 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
     if (m) {
       if (info.cwd && (!m.cwd || m.cwd === "~")) m.cwd = info.cwd;
       if (info.model && !m.model) m.model = info.model;
-      if (typeof info.archived === "boolean") m.archived = info.archived;
+      if (typeof info.archived === "boolean" && !!m.archived !== info.archived) {
+        m.archived = info.archived;
+        usage.dirty = true;
+      }
     }
     if (typeof info.archived === "boolean") {
       if (info.archived) usage.archived.add(sid);

@@ -148,6 +148,7 @@ export class AgentUsage {
     this._codexDbTitles = new Map();
     this.archived = new Set();       // Codex archived_sessions
     this._auxArchived = new Set();   // aux CLI/DB archive IDs managed by readCodexArchived
+    this._agyAnnCache = new Map();   // Antigravity annotation pbtxt stamp cache
     this.desk = new Map();           // Claude desktop local_*.json path -> desktop session entry
     this.deskBySid = new Map();      // cliSessionId -> desktop session entry
     this.deskByLocal = new Map();    // desktop sessionId (local_…) -> desktop session entry
@@ -173,6 +174,7 @@ export class AgentUsage {
     this._codexGlobalSqliteTitles.clear();
     this._codexIndexTitles.clear();
     this._codexDbTitles.clear();
+    this._agyAnnCache?.clear();
     this._dbAt = 0;
   }
 
@@ -513,7 +515,7 @@ export class AgentUsage {
 
   noteMeta(fc, sid, patch) {
     let m = this.meta.get(sid);
-    if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: false });
+    if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: this.archived.has(sid) || this.archivedClaude.has(sid) });
     Object.assign(m, patch);
     if (!fc?.sub && fc?.parentSid && fc.parentSid !== sid && !m.parentSid) m.parentSid = fc.parentSid;
     if ((!fc?.sub && fc?.isSubagent) || patch?.isSubagent) m.isSubagent = true;

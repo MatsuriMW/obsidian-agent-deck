@@ -528,8 +528,30 @@ function extractCindyMsgUsage(u) {
   return { out: output, fresh: input + cacheCreate, cached: cacheRead };
 }
 
-export async function desktopSessions(db, agent, since) {
-  if (agent === "qoder") return desktopQuery(db, `SELECT session_id AS sid,title,cwd,owner_session_id AS parentSid,model,created_at AS startedAt,updated_at AS updatedAt,archived,deleted_at AS deletedAt, max(updated_at, coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0)) AS revision FROM chat_sessions WHERE revision >= ${Math.floor(since)}`);
+function normalizeTrackedSet(trackedSids) {
+  if (!trackedSids) return new Set();
+  return trackedSids instanceof Set ? trackedSids : new Set(trackedSids);
+}
+
+function trackedSqlClause(col, trackedSet) {
+  if (!trackedSet || !trackedSet.size) return "";
+  if (trackedSet.size > 500) return " OR 1=1";
+  return ` OR ${col} IN (${[...trackedSet].map(quote).join(",")})`;
+}
+
+export async function desktopSessions(db, agent, since, { trackedSids = null } = {}) {
+  const tracked = normalizeTrackedSet(trackedSids);
+  if (agent === "qoder") {
+    const qCols = await tableColumns(db, "chat_sessions");
+    const hasArchAt = qCols.has("archived_at");
+    const actExpr = hasArchAt
+      ? "max(updated_at, coalesce(archived_at, 0), coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0))"
+      : "max(updated_at, coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0))";
+    return desktopQuery(
+      db,
+      `SELECT session_id AS sid,title,cwd,owner_session_id AS parentSid,model,created_at AS startedAt,updated_at AS updatedAt,archived,deleted_at AS deletedAt, (${actExpr} + coalesce(archived, 0) * 1000000) AS revision FROM chat_sessions WHERE (${actExpr} >= ${Math.floor(since)} OR deleted_at IS NOT NULL${trackedSqlClause("session_id", tracked)})`,
+    );
+  }
   if (agent === "cindy") {
     const tables = await desktopQuery(
       db,
@@ -608,7 +630,7 @@ export async function desktopSessions(db, agent, since) {
         fresh: 0,
         cached: 0,
       };
-    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs || tracked.has(s.sid));
   }
   if (agent === "orca") {
     const sinceMs = Math.max(0, Math.floor(since || 0));
@@ -634,7 +656,7 @@ export async function desktopSessions(db, agent, since) {
       FROM agent_session_records r
       ${hasChatState ? "LEFT JOIN journal_chat_state cs ON cs.session_id = r.session_id" : ""}`,
     );
-    return rows.map((s) => {
+    return rows.reduce((acc, s) => {
       const rec = json(s.recordJson, {});
       const startedAt = desktopTime(rec.createdAt);
       const itemAt = desktopTime(s.lastItemAt);
@@ -642,8 +664,10 @@ export async function desktopSessions(db, agent, since) {
       const lastTurnAt = desktopTime(rec.lastTurn?.at);
       const contentAt = Math.max(itemAt, chatAt, lastTurnAt, startedAt);
       const updatedAt = Math.max(contentAt, desktopTime(rec.updatedAt) && !lastTurnAt && !itemAt ? desktopTime(rec.updatedAt) : 0, startedAt);
+      const filterAt = Math.max(updatedAt, desktopTime(rec.archivedAt), desktopTime(rec.updatedAt));
       const archived = Boolean(rec.archivedAt || rec.archived);
       const deletedAt = rec.deletedAt ? desktopTime(rec.deletedAt) || 1 : 0;
+      if (!deletedAt && filterAt < sinceMs && !tracked.has(s.sid)) return acc;
       const lastTurnState = String(rec.lastTurn?.state || "").toLowerCase();
       const outcome = String(s.lastTurnOutcome || rec.lastTurn?.outcome || "").toLowerCase();
       const recentLive = Boolean(s.hasLiveTurn) || lastTurnState === "running";
@@ -653,7 +677,7 @@ export async function desktopSessions(db, agent, since) {
           ? "error"
           : "wait";
       const model = String(rec.options?.model || s.turnModel || rec.provider || "").trim();
-      return {
+      acc.push({
         sid: s.sid,
         title: String(rec.conversationName || "").trim(),
         cwd: orcaCwdFromRecord(rec),
@@ -669,8 +693,9 @@ export async function desktopSessions(db, agent, since) {
         out: 0,
         fresh: 0,
         cached: 0,
-      };
-    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+      });
+      return acc;
+    }, []);
   }
   if (agent === "hermes") {
     const sinceSec = since > 0 ? Math.floor(since / 1000) : 0;
@@ -682,7 +707,7 @@ export async function desktopSessions(db, agent, since) {
       COALESCE((SELECT role FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastRole,
       COALESCE((SELECT finish_reason FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastFinish,
       CAST(MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) * 1000 AS INTEGER) + COALESCE(s.message_count, 0) + COALESCE(s.output_tokens, 0) + COALESCE(s.archived, 0) * 1000000 AS revision
-      FROM sessions s WHERE COALESCE(s.hidden, 0) = 0 AND MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) >= ${sinceSec}`);
+      FROM sessions s WHERE COALESCE(s.hidden, 0) = 0 AND (MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) >= ${sinceSec}${trackedSqlClause("s.id", tracked)})`);
     return rows.map((s) => {
       const ended = hermesTime(s.endedAt);
       const startedAt = hermesTime(s.startedAt);
@@ -734,12 +759,12 @@ export async function desktopSessions(db, agent, since) {
         + COALESCE(s.archived, 0) * 1000000 AS revision
       FROM local_runtime_sessions s
       WHERE COALESCE(s.visibility, 'visible') != 'hidden'
-        AND MAX(
+        AND (MAX(
           COALESCE(s.updated_at_ms, 0),
           COALESCE(s.created_at_ms, 0),
           COALESCE((SELECT MAX(m.created_at_ms) FROM local_runtime_message_rows m WHERE m.session_id = s.session_id), 0),
           COALESCE((SELECT MAX(t.ts) FROM local_runtime_token_usage t WHERE t.session_id = s.session_id), 0)
-        ) >= ${sinceMs}`);
+        ) >= ${sinceMs}${trackedSqlClause("s.session_id", tracked)})`);
     return rows.map((s) => {
       const startedAt = desktopTime(s.startedAt);
       const updatedAt = desktopTime(s.updatedAt) || startedAt;
@@ -804,16 +829,18 @@ export async function desktopSessions(db, agent, since) {
         COALESCE((SELECT SUM(COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.cachedInputTokens'), 0)) FROM orchestration_v2_projection_provider_turns pt WHERE pt.thread_id = t.thread_id), 0) AS cachedTokens
         FROM orchestration_v2_projection_threads t
         LEFT JOIN projection_projects p ON p.project_id = t.project_id`);
-      return rows.map((s) => {
+      return rows.reduce((acc, s) => {
         const startedAt = desktopTime(s.startedAt);
         const updatedAt = Math.max(desktopTime(s.updatedAt), desktopTime(s.lastMsgAt), desktopTime(s.lastRunAt), startedAt);
+        const archivedAt = desktopTime(s.archivedAt);
         const archived = Boolean(s.archivedAt);
         const deletedAt = s.deletedAt ? desktopTime(s.deletedAt) || 1 : 0;
+        if (!deletedAt && Math.max(updatedAt, archivedAt) < sinceMs && !tracked.has(s.sid)) return acc;
         const out = Number(s.outTokens) || 0;
         const fresh = Number(s.freshTokens) || 0;
         const cached = Number(s.cachedTokens) || 0;
         const rawTitle = String(s.title || "").trim();
-        return {
+        acc.push({
           sid: s.sid,
           title: rawTitle === "New thread" ? "" : rawTitle,
           cwd: s.cwd || "",
@@ -829,8 +856,9 @@ export async function desktopSessions(db, agent, since) {
           out,
           fresh,
           cached,
-        };
-      }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+        });
+        return acc;
+      }, []);
     }
     if (hasV1) {
       const rows = await desktopQuery(db, `SELECT t.thread_id AS sid,
@@ -847,13 +875,15 @@ export async function desktopSessions(db, agent, since) {
         FROM projection_threads t
         LEFT JOIN projection_projects p ON p.project_id = t.project_id
         LEFT JOIN projection_thread_sessions s ON s.thread_id = t.thread_id`);
-      return rows.map((s) => {
+      return rows.reduce((acc, s) => {
         const startedAt = desktopTime(s.startedAt);
         const updatedAt = Math.max(desktopTime(s.updatedAt), desktopTime(s.lastMsgAt), startedAt);
+        const archivedAt = desktopTime(s.archivedAt);
         const archived = Boolean(s.archivedAt);
         const deletedAt = s.deletedAt ? desktopTime(s.deletedAt) || 1 : 0;
+        if (!deletedAt && Math.max(updatedAt, archivedAt) < sinceMs && !tracked.has(s.sid)) return acc;
         const rawTitle = String(s.title || "").trim();
-        return {
+        acc.push({
           sid: s.sid,
           title: rawTitle === "New thread" ? "" : rawTitle,
           cwd: s.cwd || "",
@@ -869,13 +899,20 @@ export async function desktopSessions(db, agent, since) {
           out: 0,
           fresh: 0,
           cached: 0,
-        };
-      }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+        });
+        return acc;
+      }, []);
     }
     return [];
   }
   const [table, message, part] = await openCodeTables(db);
-  const rows = await desktopQuery(db, `SELECT *, max(time_updated, coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0)) AS revision FROM ${table} WHERE revision >= ${Math.floor(since)}`);
+  const ocCols = await tableColumns(db, table);
+  const hasTimeArch = ocCols.has("time_archived");
+  const actExpr = hasTimeArch
+    ? `max(time_updated, coalesce(time_archived, 0), coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))`
+    : `max(time_updated, coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))`;
+  const revExpr = hasTimeArch ? `(${actExpr} + CASE WHEN coalesce(time_archived, 0) > 0 THEN 1000000 ELSE 0 END)` : actExpr;
+  const rows = await desktopQuery(db, `SELECT *, ${revExpr} AS revision FROM ${table} WHERE (${actExpr} >= ${Math.floor(since)}${trackedSqlClause(`${table}.id`, tracked)})`);
   return rows.map((s) => ({ sid: s.id, title: s.title || "", cwd: s.directory, parentSid: s.parent_id || "", model: modelName(s.model), startedAt: s.time_created, updatedAt: s.time_updated, revision: s.revision, archived: !!s.time_archived,
     state: s.time_busy > (s.time_idle || 0) ? "run" : s.idle_outcome === "error" ? "error" : "", }));
 }

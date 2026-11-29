@@ -1,4 +1,4 @@
-/* Agent Deck 1.13.45 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.13.46 — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -8437,12 +8437,40 @@ async function readCursorDbMeta(sids, { homeDir = import_os2.default.homedir() }
     const entry = out.get(sid) || {};
     const title = String(d.name || "").replace(/\s+/g, " ").trim();
     if (title) entry.title = title.slice(0, 120);
-    if (typeof d.isArchived === "boolean") entry.archived = d.isArchived;
+    entry.archived = d.isArchived === true;
     const fsPath = d.workspaceIdentifier?.uri?.fsPath || "";
     if (fsPath) entry.cwd = fsPath;
     const modelName2 = d.modelConfig?.modelName || "";
     if (modelName2 && !entry.model) entry.model = modelName2;
     out.set(sid, entry);
+  }
+  const wsRoot = import_path2.default.join(import_path2.default.dirname(import_path2.default.dirname(stateDb)), "workspaceStorage");
+  const sidSet = new Set(list);
+  const wsDirs = await fsp.readdir(wsRoot, { withFileTypes: true }).catch(() => []);
+  for (const dir of wsDirs) {
+    if (!dir.isDirectory()) continue;
+    const wsDb = import_path2.default.join(wsRoot, dir.name, "state.vscdb");
+    if (!import_fs2.default.existsSync(wsDb)) continue;
+    const wsRows = await querySqliteRows(wsDb, "SELECT value FROM ItemTable WHERE key = 'composer.composerData' LIMIT 1");
+    const rawVal = wsRows[0]?.value;
+    if (!rawVal) continue;
+    let parsed;
+    try {
+      parsed = typeof rawVal === "string" ? JSON.parse(rawVal) : rawVal;
+    } catch {
+      continue;
+    }
+    const composers = Array.isArray(parsed?.allComposers) ? parsed.allComposers : [];
+    for (const c of composers) {
+      const sid = String(c?.composerId || "").trim();
+      if (!sid || !sidSet.has(sid)) continue;
+      const entry = out.get(sid) || {};
+      const title = String(c.name || "").replace(/\s+/g, " ").trim();
+      if (!entry.title && title) entry.title = title.slice(0, 120);
+      if (typeof c.isArchived === "boolean") entry.archived = entry.archived === true || c.isArchived;
+      else if (entry.archived === void 0) entry.archived = false;
+      out.set(sid, entry);
+    }
   }
   return out;
 }
@@ -11192,6 +11220,7 @@ var PLACEHOLDER_CLIENT_TITLES = /* @__PURE__ */ new Set([
   "\u672A\u547D\u540D\u4F1A\u8BDD",
   "\u8C46\u5305"
 ]);
+var PLACEHOLDER_CLIENT_TITLE_RE = /^new (?:session|chat|thread)\s*[-–—]\s*\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/i;
 function cleanCwdPrefix(cwd) {
   return stripWinLongPrefix(cwd, { trim: true, uncStyle: "posix" });
 }
@@ -11322,7 +11351,7 @@ function normCodexTitle(s) {
 }
 function isPlaceholderClientTitle(title) {
   const s = normCodexTitle(title).toLowerCase();
-  return !s || PLACEHOLDER_CLIENT_TITLES.has(s);
+  return !s || PLACEHOLDER_CLIENT_TITLES.has(s) || PLACEHOLDER_CLIENT_TITLE_RE.test(s);
 }
 function isPromptMirrorTitle(title, firstUserMessage) {
   const t2 = normCodexTitle(title);
@@ -11496,7 +11525,7 @@ var fsp3 = import_fs9.default.promises;
 var temporaryFile2 = (file) => `${file}.${(0, import_crypto2.randomUUID)()}.tmp`;
 var gzipAsync = (0, import_util.promisify)(import_zlib.default.gzip);
 var gunzipAsync = (0, import_util.promisify)(import_zlib.default.gunzip);
-var USAGE_CACHE_VERSION = 27;
+var USAGE_CACHE_VERSION = 28;
 function packDay(day) {
   return { ...day, sess: [...day.sess instanceof Map ? day.sess : /* @__PURE__ */ new Map()] };
 }
@@ -12513,8 +12542,26 @@ function extractCindyMsgUsage(u) {
   const cacheRead = Number(u.cacheReadInputTokens ?? u.cacheReadTokens ?? u.cache_read_input_tokens) || 0;
   return { out: output, fresh: input + cacheCreate, cached: cacheRead };
 }
-async function desktopSessions(db, agent, since) {
-  if (agent === "qoder") return desktopQuery(db, `SELECT session_id AS sid,title,cwd,owner_session_id AS parentSid,model,created_at AS startedAt,updated_at AS updatedAt,archived,deleted_at AS deletedAt, max(updated_at, coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0)) AS revision FROM chat_sessions WHERE revision >= ${Math.floor(since)}`);
+function normalizeTrackedSet(trackedSids) {
+  if (!trackedSids) return /* @__PURE__ */ new Set();
+  return trackedSids instanceof Set ? trackedSids : new Set(trackedSids);
+}
+function trackedSqlClause(col, trackedSet) {
+  if (!trackedSet || !trackedSet.size) return "";
+  if (trackedSet.size > 500) return " OR 1=1";
+  return ` OR ${col} IN (${[...trackedSet].map(quote).join(",")})`;
+}
+async function desktopSessions(db, agent, since, { trackedSids = null } = {}) {
+  const tracked = normalizeTrackedSet(trackedSids);
+  if (agent === "qoder") {
+    const qCols = await tableColumns(db, "chat_sessions");
+    const hasArchAt = qCols.has("archived_at");
+    const actExpr2 = hasArchAt ? "max(updated_at, coalesce(archived_at, 0), coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0))" : "max(updated_at, coalesce((SELECT max(updated_at) FROM chat_session_messages m WHERE m.session_id=chat_sessions.session_id),0))";
+    return desktopQuery(
+      db,
+      `SELECT session_id AS sid,title,cwd,owner_session_id AS parentSid,model,created_at AS startedAt,updated_at AS updatedAt,archived,deleted_at AS deletedAt, (${actExpr2} + coalesce(archived, 0) * 1000000) AS revision FROM chat_sessions WHERE (${actExpr2} >= ${Math.floor(since)} OR deleted_at IS NOT NULL${trackedSqlClause("session_id", tracked)})`
+    );
+  }
   if (agent === "cindy") {
     const tables = await desktopQuery(
       db,
@@ -12582,7 +12629,7 @@ async function desktopSessions(db, agent, since) {
         fresh: 0,
         cached: 0
       };
-    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs || tracked.has(s.sid));
   }
   if (agent === "orca") {
     const sinceMs = Math.max(0, Math.floor(since || 0));
@@ -12607,7 +12654,7 @@ async function desktopSessions(db, agent, since) {
       FROM agent_session_records r
       ${hasChatState ? "LEFT JOIN journal_chat_state cs ON cs.session_id = r.session_id" : ""}`
     );
-    return rows2.map((s) => {
+    return rows2.reduce((acc, s) => {
       const rec = json(s.recordJson, {});
       const startedAt = desktopTime(rec.createdAt);
       const itemAt = desktopTime(s.lastItemAt);
@@ -12615,14 +12662,16 @@ async function desktopSessions(db, agent, since) {
       const lastTurnAt = desktopTime(rec.lastTurn?.at);
       const contentAt = Math.max(itemAt, chatAt, lastTurnAt, startedAt);
       const updatedAt = Math.max(contentAt, desktopTime(rec.updatedAt) && !lastTurnAt && !itemAt ? desktopTime(rec.updatedAt) : 0, startedAt);
+      const filterAt = Math.max(updatedAt, desktopTime(rec.archivedAt), desktopTime(rec.updatedAt));
       const archived = Boolean(rec.archivedAt || rec.archived);
       const deletedAt = rec.deletedAt ? desktopTime(rec.deletedAt) || 1 : 0;
+      if (!deletedAt && filterAt < sinceMs && !tracked.has(s.sid)) return acc;
       const lastTurnState = String(rec.lastTurn?.state || "").toLowerCase();
       const outcome = String(s.lastTurnOutcome || rec.lastTurn?.outcome || "").toLowerCase();
       const recentLive = Boolean(s.hasLiveTurn) || lastTurnState === "running";
       const state = recentLive && Date.now() - Math.max(contentAt, desktopTime(rec.updatedAt)) <= TOOL_LOOP_IDLE_MIN * 6e4 ? "run" : outcome === "failure" || outcome === "error" ? "error" : "wait";
       const model = String(rec.options?.model || s.turnModel || rec.provider || "").trim();
-      return {
+      acc.push({
         sid: s.sid,
         title: String(rec.conversationName || "").trim(),
         cwd: orcaCwdFromRecord(rec),
@@ -12638,8 +12687,9 @@ async function desktopSessions(db, agent, since) {
         out: 0,
         fresh: 0,
         cached: 0
-      };
-    }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+      });
+      return acc;
+    }, []);
   }
   if (agent === "hermes") {
     const sinceSec = since > 0 ? Math.floor(since / 1e3) : 0;
@@ -12651,7 +12701,7 @@ async function desktopSessions(db, agent, since) {
       COALESCE((SELECT role FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastRole,
       COALESCE((SELECT finish_reason FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastFinish,
       CAST(MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) * 1000 AS INTEGER) + COALESCE(s.message_count, 0) + COALESCE(s.output_tokens, 0) + COALESCE(s.archived, 0) * 1000000 AS revision
-      FROM sessions s WHERE COALESCE(s.hidden, 0) = 0 AND MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) >= ${sinceSec}`);
+      FROM sessions s WHERE COALESCE(s.hidden, 0) = 0 AND (MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) >= ${sinceSec}${trackedSqlClause("s.id", tracked)})`);
     return rows2.map((s) => {
       const ended = hermesTime(s.endedAt);
       const startedAt = hermesTime(s.startedAt);
@@ -12703,12 +12753,12 @@ async function desktopSessions(db, agent, since) {
         + COALESCE(s.archived, 0) * 1000000 AS revision
       FROM local_runtime_sessions s
       WHERE COALESCE(s.visibility, 'visible') != 'hidden'
-        AND MAX(
+        AND (MAX(
           COALESCE(s.updated_at_ms, 0),
           COALESCE(s.created_at_ms, 0),
           COALESCE((SELECT MAX(m.created_at_ms) FROM local_runtime_message_rows m WHERE m.session_id = s.session_id), 0),
           COALESCE((SELECT MAX(t.ts) FROM local_runtime_token_usage t WHERE t.session_id = s.session_id), 0)
-        ) >= ${sinceMs}`);
+        ) >= ${sinceMs}${trackedSqlClause("s.session_id", tracked)})`);
     return rows2.map((s) => {
       const startedAt = desktopTime(s.startedAt);
       const updatedAt = desktopTime(s.updatedAt) || startedAt;
@@ -12767,16 +12817,18 @@ async function desktopSessions(db, agent, since) {
         COALESCE((SELECT SUM(COALESCE(json_extract(pt.payload_json, '$.turnTokenUsage.cachedInputTokens'), 0)) FROM orchestration_v2_projection_provider_turns pt WHERE pt.thread_id = t.thread_id), 0) AS cachedTokens
         FROM orchestration_v2_projection_threads t
         LEFT JOIN projection_projects p ON p.project_id = t.project_id`);
-      return rows2.map((s) => {
+      return rows2.reduce((acc, s) => {
         const startedAt = desktopTime(s.startedAt);
         const updatedAt = Math.max(desktopTime(s.updatedAt), desktopTime(s.lastMsgAt), desktopTime(s.lastRunAt), startedAt);
+        const archivedAt = desktopTime(s.archivedAt);
         const archived = Boolean(s.archivedAt);
         const deletedAt = s.deletedAt ? desktopTime(s.deletedAt) || 1 : 0;
+        if (!deletedAt && Math.max(updatedAt, archivedAt) < sinceMs && !tracked.has(s.sid)) return acc;
         const out = Number(s.outTokens) || 0;
         const fresh = Number(s.freshTokens) || 0;
         const cached2 = Number(s.cachedTokens) || 0;
         const rawTitle = String(s.title || "").trim();
-        return {
+        acc.push({
           sid: s.sid,
           title: rawTitle === "New thread" ? "" : rawTitle,
           cwd: s.cwd || "",
@@ -12792,8 +12844,9 @@ async function desktopSessions(db, agent, since) {
           out,
           fresh,
           cached: cached2
-        };
-      }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+        });
+        return acc;
+      }, []);
     }
     if (hasV1) {
       const rows2 = await desktopQuery(db, `SELECT t.thread_id AS sid,
@@ -12810,13 +12863,15 @@ async function desktopSessions(db, agent, since) {
         FROM projection_threads t
         LEFT JOIN projection_projects p ON p.project_id = t.project_id
         LEFT JOIN projection_thread_sessions s ON s.thread_id = t.thread_id`);
-      return rows2.map((s) => {
+      return rows2.reduce((acc, s) => {
         const startedAt = desktopTime(s.startedAt);
         const updatedAt = Math.max(desktopTime(s.updatedAt), desktopTime(s.lastMsgAt), startedAt);
+        const archivedAt = desktopTime(s.archivedAt);
         const archived = Boolean(s.archivedAt);
         const deletedAt = s.deletedAt ? desktopTime(s.deletedAt) || 1 : 0;
+        if (!deletedAt && Math.max(updatedAt, archivedAt) < sinceMs && !tracked.has(s.sid)) return acc;
         const rawTitle = String(s.title || "").trim();
-        return {
+        acc.push({
           sid: s.sid,
           title: rawTitle === "New thread" ? "" : rawTitle,
           cwd: s.cwd || "",
@@ -12832,13 +12887,18 @@ async function desktopSessions(db, agent, since) {
           out: 0,
           fresh: 0,
           cached: 0
-        };
-      }).filter((s) => s.deletedAt || s.updatedAt >= sinceMs);
+        });
+        return acc;
+      }, []);
     }
     return [];
   }
   const [table, message, part] = await openCodeTables(db);
-  const rows = await desktopQuery(db, `SELECT *, max(time_updated, coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0)) AS revision FROM ${table} WHERE revision >= ${Math.floor(since)}`);
+  const ocCols = await tableColumns(db, table);
+  const hasTimeArch = ocCols.has("time_archived");
+  const actExpr = hasTimeArch ? `max(time_updated, coalesce(time_archived, 0), coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))` : `max(time_updated, coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))`;
+  const revExpr = hasTimeArch ? `(${actExpr} + CASE WHEN coalesce(time_archived, 0) > 0 THEN 1000000 ELSE 0 END)` : actExpr;
+  const rows = await desktopQuery(db, `SELECT *, ${revExpr} AS revision FROM ${table} WHERE (${actExpr} >= ${Math.floor(since)}${trackedSqlClause(`${table}.id`, tracked)})`);
   return rows.map((s) => ({
     sid: s.id,
     title: s.title || "",
@@ -14442,14 +14502,21 @@ async function readDesktopDatabases(usage, { floor, onlyAgent, strictSince, touc
     try {
       const wantFull = usage.settings?.desktopFullHistory === true;
       const dbFloor = !strictSince && wantFull && usage.isPrimary(agent) ? 0 : floor;
-      const sessions = await desktopSessions(db, agent, dbFloor);
+      const trackedSids = /* @__PURE__ */ new Set();
+      for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
+      for (const fc of usage.files.values()) if (fc?.agent === agent && fc.sid) trackedSids.add(fc.sid);
+      const sessions = await desktopSessions(db, agent, dbFloor, { trackedSids });
       const scope = usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replaceAll("-", ""));
       for (const row of sessions) {
         const key = `${db}#${row.sid}`;
-        if (row.archived || row.deletedAt) usage.archived.add(row.sid);
+        const nextArch = !!(row.archived || row.deletedAt);
+        if (nextArch) usage.archived.add(row.sid);
         else usage.archived.delete(row.sid);
         const meta = usage.meta.get(row.sid);
-        if (meta) meta.archived = !!(row.archived || row.deletedAt);
+        if (meta && !!meta.archived !== nextArch) {
+          meta.archived = nextArch;
+          usage.dirty = true;
+        }
         if (row.deletedAt) continue;
         const previous = usage.files.get(key);
         const hasRealRowTitle = Boolean(row.title && !isPlaceholderClientTitle(row.title));
@@ -14606,6 +14673,221 @@ function applyCodexTitles(usage) {
     if (resolved) usage.noteClientTitle(sid, resolved);
   }
 }
+function decodePbtxtString(src, start) {
+  const quote3 = src[start];
+  const bytes = [];
+  let i = start + 1;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === quote3) return { text: Buffer.from(bytes).toString("utf8"), next: i + 1 };
+    if (ch === "\\") {
+      i++;
+      if (i >= src.length) break;
+      const esc = src[i];
+      if (esc === "a") {
+        bytes.push(7);
+        i++;
+      } else if (esc === "b") {
+        bytes.push(8);
+        i++;
+      } else if (esc === "f") {
+        bytes.push(12);
+        i++;
+      } else if (esc === "n") {
+        bytes.push(10);
+        i++;
+      } else if (esc === "r") {
+        bytes.push(13);
+        i++;
+      } else if (esc === "t") {
+        bytes.push(9);
+        i++;
+      } else if (esc === "v") {
+        bytes.push(11);
+        i++;
+      } else if (esc === "\\" || esc === '"' || esc === "'") {
+        bytes.push(esc.charCodeAt(0));
+        i++;
+      } else if (esc >= "0" && esc <= "7") {
+        let oct = esc;
+        if (i + 1 < src.length && src[i + 1] >= "0" && src[i + 1] <= "7") {
+          oct += src[i + 1];
+          if (i + 2 < src.length && src[i + 2] >= "0" && src[i + 2] <= "7") oct += src[i + 2];
+        }
+        bytes.push(parseInt(oct, 8) & 255);
+        i += oct.length;
+      } else if (esc === "x" || esc === "X") {
+        const hex = /^[0-9a-fA-F]{1,2}/.exec(src.slice(i + 1, i + 3));
+        if (hex) {
+          bytes.push(parseInt(hex[0], 16));
+          i += 1 + hex[0].length;
+        } else {
+          bytes.push(esc.charCodeAt(0));
+          i++;
+        }
+      } else if (esc === "u" || esc === "U") {
+        const want = esc === "u" ? 4 : 8;
+        const hex = src.slice(i + 1, i + 1 + want);
+        if (hex.length === want && /^[0-9a-fA-F]+$/.test(hex)) {
+          const cp2 = parseInt(hex, 16);
+          if (cp2 <= 1114111) for (const b of Buffer.from(String.fromCodePoint(cp2), "utf8")) bytes.push(b);
+          i += 1 + want;
+        } else {
+          bytes.push(esc.charCodeAt(0));
+          i++;
+        }
+      } else {
+        for (const b of Buffer.from(esc, "utf8")) bytes.push(b);
+        i++;
+      }
+      continue;
+    }
+    const cp = src.codePointAt(i);
+    const step = cp > 65535 ? 2 : 1;
+    for (const b of Buffer.from(src.slice(i, i + step), "utf8")) bytes.push(b);
+    i += step;
+  }
+  return { text: Buffer.from(bytes).toString("utf8"), next: i };
+}
+function skipPbtxtWsAndComments(src, i) {
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === " " || ch === "	" || ch === "\r" || ch === "\n") {
+      i++;
+      continue;
+    }
+    if (ch === "#") {
+      const nl = src.indexOf("\n", i);
+      if (nl < 0) return src.length;
+      i = nl + 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+function parseAntigravityAnnotation(raw) {
+  if (typeof raw !== "string" || !raw) return { title: "", archived: false };
+  let title = "";
+  let archived = false;
+  let depth = 0;
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === "#") {
+      const nl = raw.indexOf("\n", i);
+      if (nl < 0) break;
+      i = nl + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = decodePbtxtString(raw, i).next;
+      continue;
+    }
+    if (ch === "{" || ch === "<") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (ch === "}" || ch === ">") {
+      if (depth > 0) depth--;
+      i++;
+      continue;
+    }
+    if (depth === 0 && /[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < raw.length && /[A-Za-z0-9_]/.test(raw[j])) j++;
+      const key = raw.slice(i, j);
+      let k = j;
+      while (k < raw.length && (raw[k] === " " || raw[k] === "	")) k++;
+      if (raw[k] === ":") {
+        let v = skipPbtxtWsAndComments(raw, k + 1);
+        if (key === "title" && (raw[v] === '"' || raw[v] === "'")) {
+          let combined = "";
+          while (v < raw.length && (raw[v] === '"' || raw[v] === "'")) {
+            const part = decodePbtxtString(raw, v);
+            combined += part.text;
+            v = skipPbtxtWsAndComments(raw, part.next);
+          }
+          title = normCodexTitle(combined).slice(0, 120);
+          i = v;
+          continue;
+        }
+        if (key === "archived") {
+          const m = /^[A-Za-z0-9_]+/.exec(raw.slice(v));
+          if (m) {
+            archived = /^(?:true|t|1)$/i.test(m[0]);
+            i = v + m[0].length;
+            continue;
+          }
+        }
+        i = k + 1;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return { title, archived };
+}
+async function readAntigravityAnnotations(usage, { force = false } = {}) {
+  const dirs = [
+    [import_path12.default.join(home2(), ".gemini", "antigravity-cli", "annotations"), 0],
+    [import_path12.default.join(home2(), ".gemini", "antigravity", "annotations"), 1]
+  ];
+  const cache = usage._agyAnnCache || (usage._agyAnnCache = /* @__PURE__ */ new Map());
+  const seenPaths = /* @__PURE__ */ new Set();
+  const bySid = /* @__PURE__ */ new Map();
+  for (const [dir, priority] of dirs) {
+    let ents;
+    try {
+      ents = await fsp4.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of ents) {
+      if (!e.isFile() || !e.name.endsWith(".pbtxt")) continue;
+      const sid = e.name.slice(0, -6);
+      if (!sid) continue;
+      const filePath = import_path12.default.join(dir, e.name);
+      seenPaths.add(filePath);
+      let st;
+      try {
+        st = await fsp4.stat(filePath);
+      } catch {
+        continue;
+      }
+      const stamp = `${st.mtimeMs}:${st.size}`;
+      let entry = !force ? cache.get(filePath) : null;
+      if (!entry || entry.stamp !== stamp) {
+        let raw;
+        try {
+          raw = await fsp4.readFile(filePath, "utf8");
+        } catch {
+          continue;
+        }
+        const parsed = parseAntigravityAnnotation(raw);
+        entry = { stamp, sid, mtimeMs: st.mtimeMs, priority, archived: parsed.archived, title: parsed.title };
+        cache.set(filePath, entry);
+      }
+      const prev = bySid.get(sid);
+      if (!prev || entry.mtimeMs > prev.mtimeMs || entry.mtimeMs === prev.mtimeMs && entry.priority > prev.priority) {
+        bySid.set(sid, entry);
+      }
+    }
+  }
+  for (const p of cache.keys()) {
+    if (!seenPaths.has(p)) cache.delete(p);
+  }
+  const archived = [];
+  const titles = /* @__PURE__ */ new Map();
+  for (const [sid, entry] of bySid) {
+    if (entry.archived) archived.push(sid);
+    if (entry.title) titles.set(sid, entry.title);
+  }
+  return { archived, titles };
+}
 async function readCodexArchived(usage, { force = false } = {}) {
   const dirArchived = /* @__PURE__ */ new Set();
   const codex = process.env.CODEX_HOME || import_path12.default.join(home2(), ".codex");
@@ -14693,7 +14975,8 @@ async function readCodexArchived(usage, { force = false } = {}) {
     const wbArchTask = querySqliteRows(wbDb, "SELECT id FROM sessions WHERE status = 'archived' OR coalesce(deleted_at, 0) > 0");
     const wbRowsTask = querySqliteRows(wbDb, "SELECT id, coalesce(nullif(custom_title,''), title, '') AS title, coalesce(cwd,'') AS cwd, coalesce(model,'') AS model, coalesce(group_title,'') AS groupTitle, coalesce(status,'') AS status, case when coalesce(custom_title,'') != '' then 1 else 0 end AS isCustom FROM sessions");
     const dshTask = fsp4.readFile(import_path12.default.join(home2(), ".dsh/storages/workspace.json"), "utf8").then((s) => JSON.parse(s)).catch(() => null);
-    const [codexRes, wbArch, wbRows, ws] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask]);
+    const agyTask = readAntigravityAnnotations(usage, { force });
+    const [codexRes, wbArch, wbRows, ws, agyRes] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask, agyTask]);
     for (const id of codexRes.archived) db.add(id);
     usage._codexDbTitles = /* @__PURE__ */ new Map();
     for (const entry of codexRes.titles) {
@@ -14720,6 +15003,10 @@ async function readCodexArchived(usage, { force = false } = {}) {
       }
     }
     for (const id of ws && ws.global && ws.global.archivedSessionIds || []) db.add(String(id));
+    for (const id of agyRes.archived) db.add(id);
+    for (const [id, title] of agyRes.titles) {
+      if (title) usage.noteClientTitle(id, title);
+    }
     usage._dbArchived = db;
   }
   const nextAux = /* @__PURE__ */ new Set([...dirArchived, ...usage._dbArchived || []]);
@@ -14727,8 +15014,12 @@ async function readCodexArchived(usage, { force = false } = {}) {
   for (const id of nextAux) usage.archived.add(id);
   usage._auxArchived = nextAux;
   for (const m of usage.meta.values()) {
-    if (m.agent === "codex" || m.agent === "workbuddy" || m.agent === "dsh") {
-      m.archived = nextAux.has(m.sid);
+    if (m.agent === "codex" || m.agent === "workbuddy" || m.agent === "dsh" || m.agent === "antigravity") {
+      const nextArch = nextAux.has(m.sid);
+      if (!!m.archived !== nextArch) {
+        m.archived = nextArch;
+        usage.dirty = true;
+      }
     }
   }
 }
@@ -14740,7 +15031,6 @@ async function readClaudeDesktop(usage) {
   usage.deskByLocal.clear();
   usage.archivedClaude.clear();
   if (usage.settings.claudeDesktop === false || !usage.enabled("claude")) return;
-  const cutoff = Math.min(Date.now() - 7 * 864e5, usage.sinceMs());
   const walk = async (dir, depth) => {
     let ents;
     try {
@@ -14761,7 +15051,6 @@ async function readClaudeDesktop(usage) {
       } catch {
         continue;
       }
-      if (st.mtimeMs < cutoff) continue;
       let d = usage.desk.get(p);
       if (!d || d.mtime !== st.mtimeMs) {
         let raw;
@@ -14826,8 +15115,10 @@ function readClaudeSideChats(usage) {
   });
 }
 function applyClaudeDesktop(usage) {
+  const prevArch = /* @__PURE__ */ new Map();
   for (const m of usage.meta.values()) {
     if (m.agent !== "claude") continue;
+    prevArch.set(m.sid, !!m.archived);
     m.deskTitle = "";
     m.parentSid = "";
     m.parentTitle = "";
@@ -14846,6 +15137,11 @@ function applyClaudeDesktop(usage) {
     if (d.parentSid && d.parentSid !== d.sid) usage.markSubagent(d.sid, d.parentSid);
     m.archived = d.archived === true;
     if (d.created && !m.startedAt) m.startedAt = d.created;
+  }
+  for (const m of usage.meta.values()) {
+    if (m.agent === "claude" && !!m.archived !== (prevArch.get(m.sid) || false)) {
+      usage.dirty = true;
+    }
   }
   for (const [sid, list] of usage.sideChats) {
     const m = usage.meta.get(sid);
@@ -14870,7 +15166,10 @@ async function readCursorMeta(usage, { onlyAgent } = {}) {
     if (m) {
       if (info.cwd && (!m.cwd || m.cwd === "~")) m.cwd = info.cwd;
       if (info.model && !m.model) m.model = info.model;
-      if (typeof info.archived === "boolean") m.archived = info.archived;
+      if (typeof info.archived === "boolean" && !!m.archived !== info.archived) {
+        m.archived = info.archived;
+        usage.dirty = true;
+      }
     }
     if (typeof info.archived === "boolean") {
       if (info.archived) usage.archived.add(sid);
@@ -15465,6 +15764,7 @@ var AgentUsage = class {
     this._codexDbTitles = /* @__PURE__ */ new Map();
     this.archived = /* @__PURE__ */ new Set();
     this._auxArchived = /* @__PURE__ */ new Set();
+    this._agyAnnCache = /* @__PURE__ */ new Map();
     this.desk = /* @__PURE__ */ new Map();
     this.deskBySid = /* @__PURE__ */ new Map();
     this.deskByLocal = /* @__PURE__ */ new Map();
@@ -15489,6 +15789,7 @@ var AgentUsage = class {
     this._codexGlobalSqliteTitles.clear();
     this._codexIndexTitles.clear();
     this._codexDbTitles.clear();
+    this._agyAnnCache?.clear();
     this._dbAt = 0;
   }
   get primaries() {
@@ -15873,7 +16174,7 @@ var AgentUsage = class {
   }
   noteMeta(fc, sid, patch) {
     let m = this.meta.get(sid);
-    if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: false });
+    if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: this.archived.has(sid) || this.archivedClaude.has(sid) });
     Object.assign(m, patch);
     if (!fc?.sub && fc?.parentSid && fc.parentSid !== sid && !m.parentSid) m.parentSid = fc.parentSid;
     if (!fc?.sub && fc?.isSubagent || patch?.isSubagent) m.isSubagent = true;
@@ -57040,6 +57341,11 @@ async function scanNow(plugin, force = false, { agent = "", days = 0, manual = f
       for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) plugin.usage[key].set(id, value);
       for (const sid of usage.clientTitles || []) plugin.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) plugin.usage.customTitles.add(sid);
+      for (const m of usage.meta.values()) {
+        if (m?.agent !== agent || !m.sid) continue;
+        if (usage.isArchived(m.sid)) plugin.usage.archived.add(m.sid);
+        else plugin.usage.archived.delete(m.sid);
+      }
       if (usage.delegatedOwners?.size) plugin.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
       plugin.usage.errors = [...plugin.usage.errors, ...usage.errors].slice(-20);
       plugin.usage.dirty = true;

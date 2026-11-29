@@ -21,6 +21,7 @@ const PLACEHOLDER_CLIENT_TITLES = new Set([
   "未命名会话",
   "豆包",
 ]);
+const PLACEHOLDER_CLIENT_TITLE_RE = /^new (?:session|chat|thread)\s*[-–—]\s*\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/i;
 
 function cleanCwdPrefix(cwd) {
   return stripWinLongPrefix(cwd, { trim: true, uncStyle: "posix" });
@@ -170,7 +171,7 @@ export function normCodexTitle(s) {
 
 export function isPlaceholderClientTitle(title) {
   const s = normCodexTitle(title).toLowerCase();
-  return !s || PLACEHOLDER_CLIENT_TITLES.has(s);
+  return !s || PLACEHOLDER_CLIENT_TITLES.has(s) || PLACEHOLDER_CLIENT_TITLE_RE.test(s);
 }
 
 export function isPromptMirrorTitle(title, firstUserMessage) {

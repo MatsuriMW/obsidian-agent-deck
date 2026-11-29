@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.46
+
+- **Antigravity 归档状态与原生标题接入（[`src/usage-adapters.js`](src/usage-adapters.js)、[`src/readers.js`](src/readers.js)、[`src/scan-coordinator.js`](src/scan-coordinator.js)、[`src/usage-cache.js`](src/usage-cache.js)，`USAGE_CACHE_VERSION = 28`）**：
+  - 新增顶层 pbtxt 解析器 `parseAntigravityAnnotation` 与增量读取器 `readAntigravityAnnotations`，同步 `~/.gemini/antigravity/annotations/*.pbtxt` 与 `~/.gemini/antigravity-cli/annotations/*.pbtxt` 中的 `archived` 与 `title`，使 Antigravity 已归档会话自动翻为 `DONE`、受「归档的会话不再列出」控制、取消归档自动重开，并将原生标题纳入统一 `clientTitles` 层；冷启动 `noteMeta` 与单 Agent 局部重扫同步归档标记。
+- **跨 Agent 归档与占位标题适配器补全（[`src/desktop-sessions.js`](src/desktop-sessions.js)、[`src/usage-adapters.js`](src/usage-adapters.js)、[`src/session-paths.js`](src/session-paths.js)、[`src/cursor-sessions.js`](src/cursor-sessions.js)）**：
+  - 桌面 SQLite 入口 `readDesktopDatabases` 向 `desktopSessions` 传入已追踪 `trackedSids`，各适配器补全 `archived_at` / `time_archived` / `rec.archivedAt` / `rec.updatedAt` 过滤与 `usage.dirty` 标记，修复 Orca、Hermes、OpenCode、QwenWork、TeleAgent、T3 Code、Qoder、Cindy、MiniMax 在 30 秒增量轮询中漏检归档、取消归档与改名的问题。
+  - `readClaudeDesktop` 移除 `local_*.json` 的 14 天截断（保留 `(path, mtimeMs)` 缓存），避免默认 14 天配置下较老 Claude Desktop 会话丢失归档状态与自定义标题。
+  - `isPlaceholderClientTitle` 新增带 ISO 时间戳占位标题过滤（如 `New session - 2026-11-18T...`），修复 QwenWork / OpenCode 默认占位标题误占 `clientTitle` 的问题。
+  - Cursor `readCursorDbMeta` 将 `composerData` 缺省 `isArchived` 视作未归档以支持取消归档清标，并补充 `workspaceStorage/*/state.vscdb`（`allComposers`）回退读取。
+
 ## 1.13.45
 
 - **宿主托管更新适配（[`src/host-bridge.js`](src/host-bridge.js)、[`src/main.js`](src/main.js)、[`src/plugin-commands.js`](src/plugin-commands.js)、[`src/plugin-diagnostics.js`](src/plugin-diagnostics.js)、[`src/settings-about.js`](src/settings-about.js)、[`src/view.js`](src/view.js)）**：

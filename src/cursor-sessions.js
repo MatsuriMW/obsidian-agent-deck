@@ -345,12 +345,37 @@ export async function readCursorDbMeta(sids, { homeDir = os.homedir() } = {}) {
     const entry = out.get(sid) || {};
     const title = String(d.name || "").replace(/\s+/g, " ").trim();
     if (title) entry.title = title.slice(0, 120);
-    if (typeof d.isArchived === "boolean") entry.archived = d.isArchived;
+    entry.archived = d.isArchived === true;
     const fsPath = d.workspaceIdentifier?.uri?.fsPath || "";
     if (fsPath) entry.cwd = fsPath;
     const modelName = d.modelConfig?.modelName || "";
     if (modelName && !entry.model) entry.model = modelName;
     out.set(sid, entry);
+  }
+
+  const wsRoot = path.join(path.dirname(path.dirname(stateDb)), "workspaceStorage");
+  const sidSet = new Set(list);
+  const wsDirs = await fsp.readdir(wsRoot, { withFileTypes: true }).catch(() => []);
+  for (const dir of wsDirs) {
+    if (!dir.isDirectory()) continue;
+    const wsDb = path.join(wsRoot, dir.name, "state.vscdb");
+    if (!fs.existsSync(wsDb)) continue;
+    const wsRows = await querySqliteRows(wsDb, "SELECT value FROM ItemTable WHERE key = 'composer.composerData' LIMIT 1");
+    const rawVal = wsRows[0]?.value;
+    if (!rawVal) continue;
+    let parsed;
+    try { parsed = typeof rawVal === "string" ? JSON.parse(rawVal) : rawVal; } catch { continue; }
+    const composers = Array.isArray(parsed?.allComposers) ? parsed.allComposers : [];
+    for (const c of composers) {
+      const sid = String(c?.composerId || "").trim();
+      if (!sid || !sidSet.has(sid)) continue;
+      const entry = out.get(sid) || {};
+      const title = String(c.name || "").replace(/\s+/g, " ").trim();
+      if (!entry.title && title) entry.title = title.slice(0, 120);
+      if (typeof c.isArchived === "boolean") entry.archived = entry.archived === true || c.isArchived;
+      else if (entry.archived === undefined) entry.archived = false;
+      out.set(sid, entry);
+    }
   }
 
   return out;
