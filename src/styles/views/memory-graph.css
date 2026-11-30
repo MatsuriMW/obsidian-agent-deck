@@ -266,6 +266,7 @@
   border-radius: 999px;
   display: inline-block;
   flex: 0 0 auto;
+  background: currentColor;
 
   &.is-hex {
     clip-path: polygon(25% 6%, 75% 6%, 100% 50%, 75% 94%, 25% 94%, 0% 50%);
@@ -280,7 +281,7 @@
   }
 
   &.is-ghost {
-    background: transparent !important;
+    background: transparent;
     border: 1.5px dashed currentColor;
   }
 

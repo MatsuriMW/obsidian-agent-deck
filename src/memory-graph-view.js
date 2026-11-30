@@ -712,7 +712,6 @@ export class MemoryGraphView extends ItemView {
     const addSwatch = (label, color, shapeCls = "") => {
       const item = lg.createSpan({ cls: "ad-mem-graph__lgitem" });
       const sw = item.createSpan({ cls: `ad-mem-graph__swatch ${shapeCls}`.trim() });
-      sw.style.background = color;
       sw.style.color = color;
       item.createSpan({ text: label });
     };

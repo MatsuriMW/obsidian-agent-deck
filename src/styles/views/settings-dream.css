@@ -1,0 +1,6 @@
+/* Dreaming 设置页的工作区与召回测试 */
+.ad-dream-hub { display: flex; flex-direction: column; gap: 8px; }
+.ad-dream-recall { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ad-dream-recall__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ad-dream-recall__list { display: flex; flex-direction: column; gap: 5px; }
+.ad-dream-recall__item { padding: 6px 8px; border-radius: 6px; background: var(--background-secondary); font-size: 12px; line-height: 1.4; }

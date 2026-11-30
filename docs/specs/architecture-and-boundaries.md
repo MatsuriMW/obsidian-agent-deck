@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.13.51**（2026-11-30）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
+> 基线：**v1.13.52**（2026-11-30）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -11,12 +11,12 @@
 ├── knip.json                      # 死代码与孤岛模块扫描配置
 ├── lefthook.yml / .coderabbit.yaml / sonar-project.properties  # Git pre-commit/pre-push、CodeRabbit 与 SonarQube 配置
 ├── esbuild.config.mjs             # 构建插件、样式与记忆脚本（见下表）
-├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.51）
+├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.13.52）
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── context-core/              # 零 Obsidian / Electron / CM6 / i18n 依赖纯 Node Context 内核（10 文件）
 │   ├── locales/                   # i18n 英文与繁中词表分片（en.js、en/*.js、zh-TW.js）
-│   ├── styles/                    # index.css → base/*.css → views/*.css → base/motion.css（14 文件）
+│   ├── styles/                    # index.css → base/*.css → views/*.css → base/motion.css
 │   ├── native/                    # treeland-activate.c 等可选 Linux treeland helper
 │   └── *.js, menubar.swift        # 领域模块与 Swift 菜单栏助手
 ├── scripts/
@@ -53,9 +53,15 @@
 - **L4 视图、5 页设置与功能控制器**：`src/settings.js` + `src/settings-*.js`（5 Tab 唯一入口）、`src/view.js`、`src/editor.js`、`src/dashboard*.js`、`src/dialog.js`、`src/menubar*.js`、`src/scan-coordinator.js`、`src/agent-watchers.js`、`src/note-delegation.js`、`src/note-sessions.js`、`src/reply-actions.js`、`src/journal-actions.js`、`src/memory-commands.js`、`src/memory-script-payload.js`、`src/workbench-waves.js`、`src/plugin-commands.js`、`src/plugin-diagnostics.js`、`src/client-bridge.js`
 - **L5 薄装配入口**：`src/main.js`（仅负责 `onload` / `onunload`、挂载 `this.api` / `this.clientBridge` / `this.contextCore` 与薄委托方法）
 
+### 修复归属
+
+按出错行为选模块。单个客户端的日志字段变化由对应适配器处理。多个客户端共用的归档语义由会话公共层处理。视图的筛选和样式由对应的展示模块处理。
+
+改动共享行为时，验证受影响的调用入口。需要在入口接入修复时，由入口调用负责该行为的模块。短期兼容分支也留在该模块，注明何时生效和何时可删。
+
 ## 3. 全量模块目录树 × 职责 × 权威 Spec × 核心测试
 
-> 下表精确列出 `src/` 下全部 173 个源码文件（禁写省略通配符），供 Agent 按任务域零猜测直达模块、Spec 与单测。
+> 下表逐项列出 `src/` 的源码路径、模块职责、对应 Spec 和代表性测试。
 
 | 领域 | 源码文件（精确路径） | 核心职责与关键锚点 | 权威 Spec | 代表单测 |
 | --- | --- | --- | --- | --- |
@@ -67,7 +73,7 @@
 | **侧栏面板、Dashboard、菜单栏与原生助手** | `src/view.js`, `src/dashboard.js`, `src/dashboard-data.js`, `src/analytics.js`, `src/menubar.js`, `src/menubar-state.js`, `src/menubar.swift`, `src/session-titles.js`, `src/welcome-demo.js`, `src/agent-assets.js`, `src/icons.js`, `src/lattice.js`, `src/native/README.md`, `src/native/treeland-activate.c`, `src/native/treeland-foreign-toplevel-manager-v1-client-protocol.h`, `src/native/treeland-foreign-toplevel-manager-v1-protocol.c` | `view.js` 右侧栏（「现在」三模式、拖放目标与最近会话）；`dashboard.js` / `dashboard-data.js` / `analytics.js` 严格基于真实已存日桶的回顾统计；`menubar-state.js` 跨端菜单栏快照（与侧栏共用 `orderNowSessions`）；`menubar.js` + `menubar.swift` `darwin` 菜单栏原生助手；`session-titles.js` 后台标题摘要；`welcome-demo.js` 新功能引导；`agent-assets.js` / `icons.js` / `lattice.js` 图标与点阵组件；`native/` Linux treeland 窗口激活扩展 | [`design-language-and-ui.md`](design-language-and-ui.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md) | [`test/dashboard-data.test.mjs`](../../test/dashboard-data.test.mjs), [`test/dashboard-view.test.mjs`](../../test/dashboard-view.test.mjs), [`test/menubar-agents.test.mjs`](../../test/menubar-agents.test.mjs), [`test/menubar-startup.test.mjs`](../../test/menubar-startup.test.mjs), [`test/drag-delegate.test.mjs`](../../test/drag-delegate.test.mjs) |
 | **纯 Node Context Core（CLI `v10` / MCP `v9`）** | `src/context-core/config.js`, `src/context-core/note-hygiene.js`, `src/context-core/vault-index.js`, `src/context-core/fts-index.js`, `src/context-core/memory-ops.js`, `src/context-core/vault-ops.js`, `src/context-core/mcp-clients.js`, `src/context-core/cli.js`, `src/context-core/mcp.js`, `src/context-core/index.js` | `config.js` 双宿主 `.obsidian`/`.outline-journal` 探测与 `readVaultFileStrict` 防越界/软链；`note-hygiene.js` 统一净化叶子层；`vault-index.js`（`INDEX_VERSION=2`）可丢弃增量索引；`fts-index.js`（`FTS_SCHEMA_VERSION=3`）`node:sqlite` FTS5 `trigram` + `cjk_bigrams` + WAL/`busy_timeout`；`memory-ops.js`（含 `MEM_CACHE`、倒排图谱、`status: proposed` 隔离与 `--include-proposed`）；`vault-ops.js` `vault_{find,outline,read,related}`；`mcp-clients.js` 9 客户端探测/0600写入/握手校验；`cli.js` / `mcp.js` / `index.js` | [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md) | [`test/context-core.test.mjs`](../../test/context-core.test.mjs), [`test/memory-query.test.mjs`](../../test/memory-query.test.mjs), [`test/memory-mcp.test.mjs`](../../test/memory-mcp.test.mjs), [`test/mcp-clients.test.mjs`](../../test/mcp-clients.test.mjs), [`test/context-eval.test.mjs`](../../test/context-eval.test.mjs) |
 | **Dream 记忆、知识图谱、看板与模型调用** | `src/memory-commands.js`, `src/dream-evidence.js`, `src/dream-entries.js`, `src/memory-graph.js`, `src/memory-graph-data.js`, `src/memory-graph-view.js`, `src/dream.js`, `src/dream-sharing.js`, `src/memory-store.js`, `src/memory-query-core.js`, `src/memory-import.js`, `src/memory-review.js`, `src/memory-board.js`, `src/planner.js`, `src/workbench-note.js`, `src/skill-cards.js`, `src/llm.js` | `dream-evidence.js` / `dream-entries.js` / `dream.js` 材料采集、提炼、巩固、归档与体检；`memory-store.js` 一文一条存储与 OKF v0.2 解析（`status: active\|proposed\|deprecated\|rejected`）；`memory-query-core.js` 单一真源检索评分（`deriveTrustLevel`/`isMemoryStale`）；`memory-graph.js` / `memory-graph-data.js` / `memory-graph-view.js` 双主题 Canvas 知识图谱；`memory-board.js` / `memory-review.js` / `memory-import.js` 看板与审阅；`memory-commands.js` 命令协调；`dream-sharing.js`、`planner.js`、`workbench-note.js`、`skill-cards.js`、`llm.js` | [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) | [`test/memory-store.test.mjs`](../../test/memory-store.test.mjs), [`test/memory-board.test.mjs`](../../test/memory-board.test.mjs), [`test/memory-graph.test.mjs`](../../test/memory-graph.test.mjs), [`test/memory-graph-view.test.mjs`](../../test/memory-graph-view.test.mjs), [`test/dream.test.mjs`](../../test/dream.test.mjs), [`test/dream-regression.test.mjs`](../../test/dream-regression.test.mjs) |
-| **样式层（CSS）** | `src/styles/index.css`, `src/styles/base/tokens.css`, `src/styles/base/atoms.css`, `src/styles/base/controls.css`, `src/styles/base/motion.css`, `src/styles/views/dashboard.css`, `src/styles/views/dashboard-cards.css`, `src/styles/views/editor.css`, `src/styles/views/keyword.css`, `src/styles/views/record-views.css`, `src/styles/views/settings.css`, `src/styles/views/modals.css`, `src/styles/views/review.css`, `src/styles/views/memory-graph.css` | `index.css` 唯一汇总入口（产出 `styles.css`）；`base/tokens.css` `--ad-*` 作用域变量；`base/atoms.css` 与 `base/controls.css` 原子与复合控件；9 份 `views/*.css` 原生嵌套收敛；`base/motion.css` 放末尾处理失焦暂停与动效降级 | [`design-language-and-ui.md`](design-language-and-ui.md) | 部署体积 check + Obsidian 明暗宽窄屏实机回归 |
+| **样式层（CSS）** | `src/styles/index.css`, `src/styles/base/tokens.css`, `src/styles/base/atoms.css`, `src/styles/base/controls.css`, `src/styles/base/motion.css`, `src/styles/views/dashboard.css`, `src/styles/views/dashboard-cards.css`, `src/styles/views/editor.css`, `src/styles/views/keyword.css`, `src/styles/views/record-views.css`, `src/styles/views/settings.css`, `src/styles/views/settings-dream.css`, `src/styles/views/modals.css`, `src/styles/views/review.css`, `src/styles/views/memory-board.css`, `src/styles/views/memory-graph.css` | `index.css` 汇总样式导入，由架构 lint 检查；`base/tokens.css` `--ad-*` 作用域变量；`base/atoms.css` 与 `base/controls.css` 原子与复合控件；`views/*.css` 按功能划分；`base/motion.css` 放末尾处理失焦暂停与动效降级 | [`design-language-and-ui.md`](design-language-and-ui.md) | 部署体积 check + Obsidian 明暗宽窄屏实机回归 |
 | **国际化（i18n）** | `src/i18n.js`, `src/locales/en.js`, `src/locales/en/dashboard.js`, `src/locales/en/dialogs.js`, `src/locales/en/editor.js`, `src/locales/en/main.js`, `src/locales/en/menubar.js`, `src/locales/en/runtime.js`, `src/locales/en/settings.js`, `src/locales/en/view.js`, `src/locales/en/writers.js`, `src/locales/zh-TW.js` | `i18n.js` gettext 风格中文键查询与自定义 JSON 语言包加载；`en/*.js` 按模块分片英译（`en.js` 聚合）；`zh-TW.js` 繁體词表；与 `src/menubar.swift` `labels` 联动 | [`ui-language.md`](ui-language.md) | [`test/i18n.test.mjs`](../../test/i18n.test.mjs), [`test/errors-i18n.test.mjs`](../../test/errors-i18n.test.mjs) |
 
 ## 4. 跨宿主契约与持久化目录（Obsidian / Outline Journal / 螺旋日程）

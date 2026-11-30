@@ -149,7 +149,6 @@
   }
 
   & .is-toc-flash {
-    border-color: var(--interactive-accent) !important;
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 20%, transparent);
     transition: box-shadow .2s ease, border-color .2s ease;
   }
@@ -199,6 +198,10 @@
     flex-direction: column;
     gap: 16px;
     max-width: 1040px;
+
+    & .is-toc-flash {
+      border-color: var(--interactive-accent);
+    }
   }
 
   /* ---- 卡片、表单行与桌面控件尺寸覆写 ---- */
@@ -653,11 +656,6 @@
       border: 0;
       background: transparent;
       box-shadow: none;
-
-      & svg {
-        width: 17px;
-        height: 17px;
-      }
     }
 
     & .ad-set-agent__top {

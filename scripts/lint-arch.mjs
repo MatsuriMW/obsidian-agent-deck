@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { transformSync } from "esbuild";
 import * as espree from "espree";
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -205,6 +206,14 @@ export function checkFileSizes(filesByRel, caps = FILE_SIZE_CAPS) {
     }
   }
   return errors;
+}
+
+export function checkStyleEntry(source) {
+  const file = "src/styles/index.css";
+  const { code, warnings } = transformSync(source, { loader: "css", legalComments: "none", sourcefile: file });
+  // esbuild prints each parsed import on its own line and removes comments.
+  if (!warnings.length && code.trimEnd().split("\n").every((line) => !line || line.startsWith("@import "))) return [];
+  return [`Style entry guard: ${file} only accepts @import rules and comments. Move feature rules to their stylesheet in src/styles/.`];
 }
 
 export function extractPluginApiObjectKeys(mainSource) {
@@ -563,6 +572,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   }
   errors.push(...checkLayerBoundaries(graph));
   errors.push(...checkFileSizes(filesByRel));
+  errors.push(...checkStyleEntry(fs.readFileSync(path.join(srcDir, "styles", "index.css"), "utf8")));
   errors.push(...checkSubprocessWindowsHide(filesByRel));
   errors.push(...checkOpenSourceHygiene(filesByRel));
   errors.push(...checkAssetHygiene(root));

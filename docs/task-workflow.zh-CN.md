@@ -4,6 +4,12 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.13.52 样式归位与入口 lint（2026-11-30）
+
+记忆看板、Dreaming 设置和记忆相关弹窗的样式已迁入对应模块。架构 lint 检查 `src/styles/index.css` 只包含导入和注释。
+
+在 macOS 的 Chromium 测试页载入 Obsidian 1.15.1 内置样式。浅色和深色主题分别以 360、540 和 820 px 宽度对比两份构建，计算样式、布局和截图均一致。验证范围为浏览器测试页。
+
 ## 1.13.51 审计修复与 Claude 会话状态（2026-11-30）
 
 - 晚睡预设的凌晨睡眠由螺旋日程 `plugin.api.parseJournal()` 判定。Agent Deck 手动整理和自动归类共用排序逻辑，将睡眠块和子项前移到同篇日记的同组固定事件之前，并从自动会话匹配候选中排除。macOS 干净 Vault 同时启用两插件，实测两条入口均保留块号、子项、同篇归属和面板的 `6h56m` 显示。

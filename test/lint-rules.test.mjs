@@ -223,6 +223,24 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
   assert.equal(arch.checkOpenSourceHygiene({ "ok.js": 'const p = "vault";' }).length, 0);
 });
 
+test("style entry lint allows imports and comments and rejects feature rules", () => {
+  const entry = [
+    "/*! Header with { braces } */",
+    '@import "./base/tokens.css";',
+    '@import url("./views/settings.css") layer(views) screen;',
+    "/* .ad-sample { color: red; } */",
+  ].join("\r\n");
+  assert.deepEqual(arch.checkStyleEntry(entry), []);
+
+  for (const featureRule of [
+    ".ad-sample { color: red; }",
+    "@media (prefers-reduced-motion: reduce) { .ad-sample { animation: none; } }",
+    '@import "./views/name/*"; .ad-sample {} @import "*/more.css";',
+  ]) {
+    assert.match(arch.checkStyleEntry(entry + "\n" + featureRule)[0], /src\/styles\/index\.css.*@import/);
+  }
+});
+
 test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversized assets while allowing legacy GIFs", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-asset-lint-"));
   try {
