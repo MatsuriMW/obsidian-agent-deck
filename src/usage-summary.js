@@ -11,6 +11,17 @@ import {
 
 export const AI_IDLE = 5;            // minutes between two events still counted as one working span
 export const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet
+const CLAUDE_RUN_STALE = 20 * 60 * 1000;
+const CLAUDE_RUNNING = new Set(["run", "running", "starting", "busy"]);
+
+function claudeSessionState(usage, sid, state, at, now, timeout = CLAUDE_RUN_STALE) {
+  if (!CLAUDE_RUNNING.has(state)) return state;
+  if (usage.isArchived(sid)) return "done";
+  const transcriptAt = usage.claudeLogActivity?.get(sid);
+  const desktopAt = usage.deskBySid?.get(sid)?.active || 0;
+  if (transcriptAt === null || now - Math.max(at, transcriptAt || 0, desktopAt) >= timeout) return "quiet";
+  return state;
+}
 
 export function cleanLive(v, now = Date.now()) {
   if (!v) return v;
@@ -151,15 +162,25 @@ export function summarizeDay(usage, key) {
 export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
   const out = [];
   const seen = new Set();
+  const now = Date.now();
   for (const fc of usage.files.values()) {
     const v = fc.live;
     if (!v || !v.at || v.at < since) continue;
     const sid = fc.sid;
     if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
+    const claude = fc.agent === "claude";
+    if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
     const meta = usage.meta.get(sid) || {};
-    const live = cleanLive({ ...v }, Date.now());
-    if (live.quiet && live.state === "run") live.state = "quiet";
-    if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
+    const live = { ...v };
+    if (claude) {
+      live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
+      live.quiet = live.state === "quiet";
+      if (live.state !== v.state) live.step = "";
+    } else {
+      cleanLive(live, now);
+      if (live.quiet && live.state === "run") live.state = "quiet";
+      if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
+    }
     seen.add(sid);
     if (meta.parentSid) {
       const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
@@ -185,11 +206,14 @@ export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
 
 export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "" } = {}) {
   const out = [];
+  const now = Date.now();
   for (const m of usage.meta.values()) {
     if (!m.lastAt || m.lastAt < since) continue;
     if (agent && m.agent !== agent) continue;
     if (usage.delegatedOwnerOf(m.sid, m.agent)) continue;
-    if (usage.hidden(m.sid) && !["run", "running", "starting"].includes(m.state)) continue;
+    const claude = m.agent === "claude";
+    if (usage.hidden(m.sid) && (claude || !["run", "running", "starting"].includes(m.state))) continue;
+    const state = claude ? claudeSessionState(usage, m.sid, m.state, m.lastAt, now) : m.state;
     if (m.parentSid) {
       const { parentTitle, parentCwd } = usage._resolveParentInfo(m);
       if (parentTitle && !m.parentTitle) m.parentTitle = parentTitle;
@@ -197,6 +221,8 @@ export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "" 
     }
     out.push({
       ...m,
+      state,
+      step: state === m.state ? m.step : "",
       title: usage.titles.get(m.sid) || m.title || "",
       clientTitle: usage.hasClientTitle(m.sid),
       tokens: (m.out || 0) + (m.fresh || 0),

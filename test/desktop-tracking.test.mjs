@@ -143,3 +143,125 @@ test('manual binding persists the note path and task identity used by conversati
  await bindSessionAt(plugin,cm,0,{agent:'opencode',sid:'ses_binding_test',title:'验收'});
  assert.ok(bound);
 });
+
+function claudeFixture(t, { hideArchived = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-claude-state-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const projects = path.join(dir, 'projects');
+  const desktop = path.join(dir, 'desktop');
+  fs.mkdirSync(projects);
+  fs.mkdirSync(desktop);
+  const sid = '3f24e619-d646-494c-8736-bbc021ab1234';
+  const log = path.join(projects, `${sid}.jsonl`);
+  const archive = (isArchived, lastActivityAt = now) => fs.writeFileSync(path.join(desktop, 'local_session.json'), JSON.stringify({
+    cliSessionId: sid, sessionId: 'local_session', title: 'Claude regression', lastActivityAt, isArchived,
+  }));
+  const append = (at, type, message) => fs.appendFileSync(log, JSON.stringify({
+    sessionId: sid, uuid: `event-${at}`, entrypoint: 'sdk', cwd: dir, timestamp: new Date(at).toISOString(), type, message,
+  }) + '\n');
+  const settings = deepMerge(DEFAULTS, { primaryAgents: ['claude'], hideArchived });
+  const open = () => {
+    const usage = new AgentUsage({ settings, cfg: settings });
+    usage.roots = () => [[projects, 'claude']];
+    usage.deskRoots = () => [desktop];
+    for (const key of ['readCodexTitles', 'readCodexArchived', 'readDesktopDatabases', 'readClaudeSideChats', 'readCursorMeta',
+      'readGrokBotSessions', 'readMuseSessions', 'readKimiCodeSessions', 'readDoubaoWorkSessions', 'readGeminiCliSessions']) usage[key] = async () => {};
+    return usage;
+  };
+  return { dir, sid, log, usage: open(), open, append, archive };
+}
+
+const pendingClaudeTool = { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'true' } }] };
+
+test('Claude JSONL interrupt marker stops a fresh run without adding a prompt or a completed turn', async (t) => {
+  t.mock.method(Date, 'now', () => now);
+  const { usage, sid, append } = claudeFixture(t);
+  append(now - 3000, 'user', { content: 'Check this file' });
+  append(now - 2000, 'assistant', pendingClaudeTool);
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'run');
+  append(now - 1000, 'user', { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] });
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'wait');
+  assert.equal(usage.liveSessions()[0].state, 'wait');
+  assert.equal(usage.sessions()[0].step, '');
+  assert.equal(usage.meta.get(sid).rounds.length, 1);
+  assert.ok(!usage.meta.get(sid).rounds[0].doneAt);
+  assert.equal(usage.summary(dayKey(now, usage.cfg)).prompts, 1);
+});
+
+test('Claude silent user and tool tails age out while a fresh tool result or new turn is still active', async (t) => {
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const { usage, sid, append, archive } = claudeFixture(t);
+  const before = now - 19 * 60000;
+  append(before, 'user', { content: 'Check this file' });
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'run');
+  clock += 2 * 60000;
+  assert.equal(usage.sessions()[0].state, 'quiet');
+  append(before + 1000, 'assistant', pendingClaudeTool);
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'quiet');
+  assert.equal(usage.liveSessions()[0].step, '');
+  assert.equal(usage.meta.get(sid).state, 'run');
+  append(clock - 2000, 'user', { content: [{ type: 'tool_result', tool_use_id: 'tool', content: 'Scan in progress' }] });
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'run');
+  assert.equal(usage.liveSessions()[0].state, 'run');
+  append(clock - 1000, 'user', { content: 'Continue checking the file' });
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'run');
+  assert.equal(usage.liveSessions()[0].state, 'run');
+  clock += 21 * 60000;
+  archive(false, clock - 1000);
+  await usage.scan();
+  assert.equal(usage.sessions()[0].state, 'run');
+  assert.equal(usage.liveSessions()[0].state, 'run');
+});
+
+test('Claude desktop archive hides even a fresh run and unarchiving restores tracking', async (t) => {
+  t.mock.method(Date, 'now', () => now);
+  const { usage, sid, append, archive } = claudeFixture(t);
+  append(now - 5000, 'user', { content: 'Check this file' });
+  archive(true);
+  await usage.scan();
+  assert.equal(usage.isArchived(sid), true);
+  assert.deepEqual(usage.sessions(), []);
+  assert.deepEqual(usage.liveSessions(), []);
+  usage.settings.hideArchived = false;
+  assert.equal(usage.sessions()[0].state, 'done');
+  assert.equal(usage.liveSessions()[0].state, 'done');
+  usage.settings.hideArchived = true;
+  archive(false);
+  await usage.scan();
+  assert.equal(usage.isArchived(sid), false);
+  assert.equal(usage.sessions()[0].state, 'run');
+});
+
+test('Claude deleted JSONL stops showing as running even with a fresh cache, preserving previous usage', async (t) => {
+  t.mock.method(Date, 'now', () => now);
+  const { dir, usage, sid, log, append, open } = claudeFixture(t);
+  append(now - 5000, 'user', { content: 'Check this file' });
+  append(now - 4000, 'assistant', { ...pendingClaudeTool, id: 'call', usage: { input_tokens: 11, output_tokens: 7 } });
+  await usage.scan();
+  assert.equal(usage.liveSessions()[0].state, 'run');
+  const cache = path.join(dir, 'parse-cache.gz');
+  await usage.saveCache(cache);
+  const transcript = fs.readFileSync(log);
+  fs.unlinkSync(log);
+  for (const reader of [usage, open()]) {
+    if (reader !== usage) assert.equal(await reader.loadCache(cache), true);
+    await reader.scan();
+    assert.deepEqual(reader.liveSessions(), []);
+    assert.equal(reader.sessions()[0].state, 'quiet');
+    assert.equal(reader.sessions()[0].tokens, 18);
+    assert.equal(reader.isArchived(sid), false);
+    assert.equal(reader.summary(dayKey(now, reader.cfg)).out, 7);
+  }
+  fs.writeFileSync(log, transcript);
+  append(now - 1000, 'user', { content: 'Continue checking the file' });
+  await usage.scan();
+  assert.equal(usage.liveSessions()[0].state, 'run');
+  assert.equal(usage.sessions()[0].tokens, 18);
+});

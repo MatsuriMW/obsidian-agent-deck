@@ -96,7 +96,7 @@ export function resolveLoginShellPath() {
   const shell = process.env.SHELL || "/bin/zsh";
   const marker = "__AD_PATH__";
   return new Promise((resolve) => {
-    execFile(shell, ["-lc", `printf "${marker}%s${marker}" "$PATH"`], { encoding: "utf8", timeout: 3000 }, (err, out) => {
+    execFile(shell, ["-lc", `printf "${marker}%s${marker}" "$PATH"`], { encoding: "utf8", timeout: 3000, windowsHide: true }, (err, out) => {
       const m = !err && /__AD_PATH__([\s\S]*?)__AD_PATH__/.exec(out || "");
       cachedLoginShellPath = m ? m[1].trim() : "";
       resolve(cachedLoginShellPath);

@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { archiveCompletedTo } from "./journal-archive.js";
-import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame } from "./organize-journal.js";
+import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, repairJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY } from "./journal-policy.js";
 import { openSharedJournalSetupModal } from "./journal-setup-modal.js";
@@ -87,7 +87,7 @@ export async function organizeJournal(plugin, file = plugin.journalTarget()) {
       return plugin.repairJournalMarkers(file, base);
     }
   }
-  const next = renderJournal(plan);
+  const next = orderMorningSleep(plugin, renderJournal(plan));
   if (next !== base && !await plugin.writeJournal(file, base, next)) return plugin.notice(t("日记刚有变化，请再整理一次"));
   let stateChanged = false;
   const today = dayKeyToday(plugin.settings);

@@ -3,12 +3,33 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine } from '../src/agent-ingestors.js';
 import { SessionTitleManager, parseSessionTitleReply } from '../src/session-titles.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
-const {default: AgentDeckPlugin, AgentUsage, UsageStore} = await loadPluginBundle(
-  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js';",
+const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScripts} = await loadPluginBundle(
+  "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js'; export {installRuntimeMemoryScripts} from './src/memory-commands.js';",
 );
+{
+  const vaultPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ad runtime scripts '));
+  try {
+    const pluginDir = path.join(vaultPath, '.obsidian', 'plugins', 'agent-deck');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    const scripts = ['// query\n', '// mcp\n'];
+    const payload = gzipSync(JSON.stringify(scripts)).toString('base64');
+    const paths = ['memory-query.mjs', 'memory-mcp.mjs'].map((name) => path.join(pluginDir, 'scripts', name));
+    installRuntimeMemoryScripts({ vaultPath, pluginDir }, payload);
+    assert.deepEqual(paths.map((file) => fs.readFileSync(file, 'utf8')), scripts);
+    fs.writeFileSync(paths[1], '// stale\n');
+    fs.utimesSync(paths[0], new Date(0), new Date(0));
+    installRuntimeMemoryScripts({ vaultPath, pluginDir }, payload);
+    assert.deepEqual(paths.map((file) => fs.readFileSync(file, 'utf8')), scripts);
+    assert.equal(fs.statSync(paths[0]).mtimeMs, 0, 'do not rewrite a matching script');
+  } finally {
+    fs.rmSync(vaultPath, { recursive: true, force: true });
+  }
+}
+
 const p=new AgentDeckPlugin();
 let layouts=[],reads=0,release;
 const gate=new Promise(r=>release=r);

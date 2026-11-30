@@ -34,6 +34,57 @@ function splitFrontMatter(lines) {
   return splitFrontMatterLines(lines);
 }
 
+function spiralFixedEvents(plugin, text) {
+  const spiral = plugin.app?.plugins?.plugins?.['nautilus-spiral'];
+  try {
+    const items = spiral?.api?.parseJournal?.(text);
+    return Array.isArray(items) ? items.filter(item => item?.kind === 'event') : [];
+  } catch { return []; }
+}
+
+export function morningSleepLines(plugin, text) {
+  return new Set(spiralFixedEvents(plugin, text).filter(item => item.morningSleep === true).map(item => item.line));
+}
+
+export function orderMorningSleep(plugin, text) {
+  const events = spiralFixedEvents(plugin, text);
+  if (!events.some(item => item.morningSleep === true)) return text;
+  const separator = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const fence = J.fencedLines(lines);
+  const byLine = new Map(events.map(item => [item.line, item]));
+  const insertions = new Map(), moved = new Map();
+  let firstEvent = -1;
+  const { start } = splitFrontMatter(lines);
+  for (let i = start; i < lines.length; i++) {
+    if (!lines[i].trim() || J.width(lines[i]) > 0) continue;
+    if (fence.has(i) || !J.LIST_RE.test(lines[i])) {
+      firstEvent = -1;
+      continue;
+    }
+    const event = byLine.get(i);
+    if (!event) continue;
+    if (!event.morningSleep) {
+      if (firstEvent < 0) firstEvent = i;
+      continue;
+    }
+    if (firstEvent < 0) continue;
+    let end = J.subtreeEnd(lines, i);
+    while (end > i + 1 && !lines[end - 1].trim()) end--;
+    if (!insertions.has(firstEvent)) insertions.set(firstEvent, []);
+    insertions.get(firstEvent).push(...lines.slice(i, end));
+    moved.set(i, end);
+  }
+  if (!moved.size) return text;
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (insertions.has(i)) out.push(...insertions.get(i));
+    if (moved.has(i)) i = moved.get(i) - 1;
+    else out.push(lines[i]);
+  }
+  return out.join(separator);
+}
+
 function blockText(lines, start, end) {
   const chunk = lines.slice(start, end);
   while (chunk.length && !chunk.at(-1).trim()) chunk.pop();

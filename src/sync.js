@@ -26,18 +26,6 @@ import { detailForRound } from "./log-detail.js";
 
 const STATE_KW = J.STATE_KW;
 
-function resolveDoneClockSegs(info, span) {
-  if (info?.segs?.length) return info.segs;
-  if (!span?.start || !span?.end) return [];
-  const toMin = (hhmm) => {
-    const [h, m] = String(hhmm).split(":").map(Number);
-    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-    return (((h * 60 + m - J.dayOffset()) % 1440) + 1440) % 1440;
-  };
-  const a = toMin(span.start), b = toMin(span.end);
-  return a != null && b != null ? [[a, b < a ? b + 1440 : b]] : [];
-}
-
 export class JournalSync {
   constructor(plugin) {
     this.p = plugin;
@@ -432,6 +420,7 @@ export class JournalSync {
       list.push({ line: i, sid: link.sid });
       linksByOwner.set(owner[i], list);
     }
+    let autoByLine;
     const primaryLinkByOwner = new Map();
     for (const [ownerIdx, list] of linksByOwner.entries()) {
       if (list.length <= 1) {
@@ -479,7 +468,11 @@ export class JournalSync {
           const t = this.usage.meta.get(link.sid)?.lastAt || 0;
           if (t > bestTime) { bestTime = t; latestSid = link.sid; latestAt = i; }
         }
-        if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid))) ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions).split("\n");
+        autoByLine ||= this.autoEntriesByLine(text, text.split("\n"));
+        const autoEntries = autoByLine.get(n) || [];
+        if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
+          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries).split("\n");
+        }
         continue;
       }
       const archRec = cur.kw === "DONE" ? this.archivedDoneRec(k.sid) : null;
@@ -520,29 +513,22 @@ export class JournalSync {
     return J.cleanCompletedIdentifiers(out);
   }
 
-  // 自动记日记建的条目没有 🔗 行，靠 ^blockId / 名字认：跟着会话在 DOING 与中间态之间切，
-  // 客户端归档且同任务全部会话均已归档时也在此处（30 秒轮询内）立即翻成 DONE；PAUSED 闲置切换仍归 AutoLog 管。
-  // 同一行挂了几个会话：全部归档则翻 DONE；否则有一个在跑就是 DOING，或取第一个停下来的状态。
-  autoKeywords(text, spanFor) {
+  autoEntriesByLine(text, ls) {
     const allState = this.cfg.autoLogState || {};
     const today = dayKeyToday(this.cfg);
     const linked = J.linkMap(text);
-    const ls = text.split("\n");
     const byLine = new Map();
-    const resolveSpan = typeof spanFor === "function"
-      ? spanFor
-      : (sid, p, lines, n, kw) => this.sessionTimeSpan(sid, p, lines, n, kw);
-
     const inspectBucket = (dayBucket, isToday) => {
       if (!dayBucket || typeof dayBucket !== "object") return;
       for (const [sid, rec] of Object.entries(dayBucket)) {
-        if (!rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid)) continue;
+        if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid)) continue;
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
         const m = this.usage.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";
         if (this.usage?.delegatedOwnerOf?.(sid, selfAgent) || (selfAgent && selfAgent !== "t3code" && this.usage?.t3OwnerOf?.(sid))) continue;
         const found = J.findTask(text, rec.key, rec.blockId || "", sid);
         if (!found || J.isManualTask(this.cfg, ls[found.line])) continue;
+        if (rec.blockId && found.blockId && found.blockId !== rec.blockId && J.findSessionTask(text, sid)?.line !== found.line) continue;
         let list = byLine.get(found.line);
         if (!list) {
           list = [];
@@ -556,8 +542,42 @@ export class JournalSync {
     for (const [d, bucket] of Object.entries(allState)) {
       if (d !== today) inspectBucket(bucket, false);
     }
+    return byLine;
+  }
+
+  canArchiveAutoEntries(entries) {
+    return entries.every(({ archived, rec, dayBucket }) => archived && (!rec.blockId || (
+      !this.cfg.manualTaskStates?.[rec.blockId] && Object.entries(dayBucket).every(
+        ([sid, sibling]) => !sibling || sibling.skip || sibling.gone || sibling.blockId !== rec.blockId || this.archived(sid),
+      )
+    )));
+  }
+
+  markAutoArchived(entries) {
+    for (const { rec, meta } of entries) {
+      rec.status = "done";
+      rec.archivedDone = true;
+      rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
+      rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
+      delete rec.fresh; delete rec.parkedAt; delete rec.hold;
+      delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
+    }
+    if (entries.length) this._stateDirtyInPass = true;
+  }
+
+  autoKeywords(text, spanFor) {
+    const ls = text.split("\n");
+    const byLine = this.autoEntriesByLine(text, ls);
     if (!byLine.size) return text;
 
+    const owners = J.ownersOf(ls);
+    const linkedLines = new Set();
+    for (let i = 0; i < ls.length; i++) {
+      if (owners[i] >= 0 && J.parseLink(ls[i])) linkedLines.add(owners[i]);
+    }
+    const resolveSpan = typeof spanFor === "function"
+      ? spanFor
+      : (sid, p, lines, n, kw) => this.sessionTimeSpan(sid, p, lines, n, kw);
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     let changed = false;
     for (const [n, entries] of [...byLine.entries()].sort((a, b) => b[0] - a[0])) {
@@ -565,40 +585,16 @@ export class JournalSync {
       if (!p || p.cb || !p.kw) continue;
       const curKw = entries[0].found.kw;
 
-      // 分支 A：该行关联的所有会话都已归档，立刻翻为 DONE + 更新 ⏱ + 记录 archivedDone
-      if (!J.DONE_KWS.includes(curKw) && entries.every((e) => e.archived)) {
-        const allSiblingsArchived = entries.every(({ rec, dayBucket }) => !rec.blockId || Object.entries(dayBucket).every(
-          ([otherSid, otherRec]) => !otherRec || otherRec.skip || otherRec.gone || otherRec.blockId !== rec.blockId || this.archived(otherSid),
-        ));
-        const manualLocked = entries.some(({ rec }) => rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]);
-        if (allSiblingsArchived && !manualLocked) {
-          let primary = entries[0];
-          for (const e of entries) {
-            if ((e.meta?.lastAt || 0) > (primary.meta?.lastAt || 0)) primary = e;
-          }
-          const targetSids = entries.map((e) => e.sid);
-          const info = this.segmentsForTask(targetSids);
-          const span = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info?.segs);
-          const nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw: "DONE", showTimeRange });
-          if (nextLine !== ls[n]) {
-            ls[n] = nextLine;
-            changed = true;
-          }
-          const clockSegs = resolveDoneClockSegs(info, span);
-          if (clockSegs.length) {
-            if (J.upsertClockLine(ls, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0))) changed = true;
-          }
-          for (const { rec, meta } of entries) {
-            rec.status = "done";
-            rec.archivedDone = true;
-            rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
-            rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
-            delete rec.fresh; delete rec.parkedAt; delete rec.hold;
-            delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
-          }
-          this._stateDirtyInPass = true;
-          continue;
-        }
+      // 有显式链接的任务在 keywords 中统一检查两类会话。
+      if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries)) {
+        const primary = entries.reduce((latest, e) => (e.meta?.lastAt || 0) > (latest.meta?.lastAt || 0) ? e : latest);
+        const info = this.segmentsForTask(entries.map((e) => e.sid));
+        const span = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info.segs);
+        ls[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
+        if (info.segs.length) J.upsertClockLine(ls, n, info.segs, info.who, info.out + info.fresh);
+        this.markAutoArchived(entries);
+        changed = true;
+        continue;
       }
 
       // 分支 B：未归档会话的实时状态同步，及取消归档后自动重开
@@ -641,8 +637,8 @@ export class JournalSync {
     return changed ? ls.join("\n") : text;
   }
 
-  // 归档 = 做完：DONE + 实际时段，收掉 🔗 行
-  finish(text, sid, linkAt, allSids = null) {
+  // 所有关联会话归档后，写入 DONE 与已知时段，保留会话链接。
+  finish(text, sid, linkAt, allSids = null, autoEntries = []) {
     const lines = text.split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
     if (at < 0) return text;
@@ -651,14 +647,12 @@ export class JournalSync {
     const p = J.splitTask(lines[n]);
     if (!p || J.isManualTask(this.cfg, lines[n])) return text;
     const targetSids = Array.isArray(allSids) && allSids.length ? allSids : [sid];
-    const info = this.segmentsForTask(targetSids);
-    const span = this.sessionTimeSpan(sid, p, lines, n, "DONE", info?.segs);
+    const info = this.segmentsForTask([...targetSids, ...autoEntries.map((e) => e.sid)]);
+    const span = this.sessionTimeSpan(sid, p, lines, n, "DONE", info.segs);
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     lines[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
-    const clockSegs = resolveDoneClockSegs(info, span);
-    if (clockSegs.length) {
-      J.upsertClockLine(lines, n, clockSegs, info?.who || "", (info?.out || 0) + (info?.fresh || 0));
-    }
+    if (info.segs.length) J.upsertClockLine(lines, n, info.segs, info.who, info.out + info.fresh);
+    this.markAutoArchived(autoEntries);
     // Keep the session link usable after removing the finished task's IDs.
     for (const targetSid of new Set(targetSids.filter(Boolean))) {
       const meta = this.usage?.meta?.get?.(targetSid);

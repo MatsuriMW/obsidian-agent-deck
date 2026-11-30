@@ -158,7 +158,7 @@ For the full compatibility matrix, per-client requirements, and known limits, se
 1. In Obsidian, open Settings → Community plugins → Browse, search for **Agent Deck**, then install and enable it;
 2. Or download the latest [GitHub Release](https://github.com/MatsuriMW/obsidian-agent-deck/releases), copy `main.js`, `manifest.json` and `styles.css` into `<your vault>/.obsidian/plugins/agent-deck/`, then enable it in the plugin settings.
 
-Current version: **1.13.37**, requires Obsidian **1.4.0+** on desktop (mobile is not supported). Session tracking, task binding and the Dashboard need no extra dependencies (local SQLite stores are read via Obsidian's built-in `node:sqlite`, with no separate `sqlite3` CLI required on macOS or Windows); see the [Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models.en) for full client and platform details.
+The plugin requires Obsidian **1.4.0+** on desktop. Enabling it installs the memory CLI and MCP scripts in your vault. External clients need Node.js to run them. Session tracking prefers the host’s built-in `node:sqlite`. See the [wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models) for platform and client requirements.
 
 ## Community
 

@@ -137,6 +137,7 @@ export class AgentUsage {
     this.historyAgents = opts.historyAgents || [];
     this.files = new Map();        // path -> file cache
     this.meta = new Map();         // sid -> live session meta (merged across files)
+    this.claudeLogActivity = new Map(); // sid -> latest transcript activity, or null if its cached transcript is gone
     this.titles = new Map();       // client-provided session title index
     this.clientTitles = new Set(); // sids with native client/summary title (vs prompt fallback)
     this.customTitles = new Set(); // sids explicitly renamed by the user in client
@@ -351,6 +352,7 @@ export class AgentUsage {
   async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, onProgress } = {}) {
     const touched = new Set();
     const floor = since || this.sinceMs();
+    const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
     await this.readCodexTitles({ force });
     await this.readCodexArchived({ force });
     await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
@@ -365,6 +367,7 @@ export class AgentUsage {
         }
         let st;
         try { st = await fsp.stat(p); } catch { continue; }
+        if (agent === "claude") claudePaths?.add(p);
         const fc = this.files.get(p);
         if (strictSince && st.mtimeMs < floor) continue;
         if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
@@ -380,6 +383,7 @@ export class AgentUsage {
         await new Promise((r) => setImmediate(r));
       }
     }
+    if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
     await this.readClaudeDesktop();
     await this.readClaudeSideChats();
     this.applyClaudeDesktop();
@@ -391,6 +395,26 @@ export class AgentUsage {
     await this.readGeminiCliSessions({ floor, onlyAgent, strictSince, touched });
     if (!onlyAgent && !strictSince) this.lastScan = Date.now();
     return touched;
+  }
+
+  async refreshClaudeLogActivity(scannedPaths) {
+    const activity = new Map();
+    for (const [file, fc] of this.files) {
+      if (fc.agent !== "claude" || fc.sub || !fc.sid || !fc.live?.at) continue;
+      const sid = fc.sid;
+      if (!scannedPaths.has(file)) {
+        if (activity.get(sid)) continue;
+        // Confirm absence explicitly. A failed or limited directory walk does not prove deletion.
+        let missing;
+        try { missing = !(await fsp.stat(file)).isFile(); }
+        catch (error) {
+          missing = error.code === "ENOENT" || error.code === "ENOTDIR";
+        }
+        if (missing) { activity.set(sid, null); continue; }
+      }
+      activity.set(sid, Math.max(activity.get(sid) || 0, fc.live.at));
+    }
+    this.claudeLogActivity = activity;
   }
 
   desktopDatabases() { return listDesktopDatabases(); }

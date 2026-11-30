@@ -206,14 +206,20 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     }
   } else if (d.type === "user" && !d.isSidechain) {
     const c = d.message && d.message.content;
-    const text = cleanUserPrompt(typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b.type === "tool_result") ? c.filter((b) => b.type === "text").map((b) => b.text).join("") : "");
-    if (isPromptText(text)) {
+    const text = cleanUserPrompt(typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b.type === "text").map((b) => b.text).join("") : "");
+    if (fc.agent === "claude" && /^\[Request interrupted/.test(text)) {
+      const meta = usage.meta.get(sid);
+      if (ms >= v.at) { v.state = "wait"; v.step = ""; }
+      if (meta && ms >= meta.lastAt) usage.noteMeta(fc, sid, { lastAt: ms, state: "wait", step: "" });
+      return;
+    }
+    if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && isPromptText(text)) {
       day.prompts++;
       startRound(fc, ms, text, d.uuid || String(ms), v);
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
-      v.state = /^\s*\[Request interrupted/.test(text) ? "wait" : "run";
+      v.state = "run";
       usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: v.state, todo: v.todo, turns: v.turns, rounds: v.rounds });
     }
   }

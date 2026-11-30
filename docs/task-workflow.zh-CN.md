@@ -1,8 +1,18 @@
 # Agent Deck 交接状态与速查
 
-基线：**1.13.47**（2026-11-30）｜ Linear：[P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+插件版本见 [manifest.json](../manifest.json)。项目记录见 [P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
+
+## 1.13.51 审计修复与 Claude 会话状态（2026-11-30）
+
+- 晚睡预设的凌晨睡眠由螺旋日程 `plugin.api.parseJournal()` 判定。Agent Deck 手动整理和自动归类共用排序逻辑，将睡眠块和子项前移到同篇日记的同组固定事件之前，并从自动会话匹配候选中排除。macOS 干净 Vault 同时启用两插件，实测两条入口均保留块号、子项、同篇归属和面板的 `6h56m` 显示。
+- [GitHub Issue #13](https://github.com/MatsuriMW/obsidian-agent-deck/issues/13) 的 Claude 运行态修复。识别日志里的显式中断，最近会话在 20 分钟无活动后显示安静。桌面归档优先于日志尾状态，删日志后退出「现在」并保留历史用量。解析缓存版本升至 `31`。在 macOS Obsidian 1.15.0 干净 Vault 回放 Claude JSONL 和桌面归档数据，验证两处列表、归档显示开关、删日志后重载、继续对话和工具结果续活。Windows 真机与真实 Claude 账号待测。
+- 索引、长期记忆总览和派发提示过滤待审记忆。生成草稿时读取实际记忆文件。插件启动后更新库里已有的索引。
+- 即时回写、自动整理和历史日记补归档检查任务下绑定的会话。全部归档才写 `DONE`，保留手动状态和链接。没有活动时段时省略 `⏱`。
+- 公开安装仍使用三个发布文件。`main.js` 内嵌记忆 CLI 和 MCP 脚本。插件启用时补齐或更新脚本，部署检查对比内嵌与独立产物。设置页在保存工具范围后检测 MCP 握手，刷新后保留本次检测结果。
+- 暂存检查读取 Git 索引，覆盖中文文件名、重命名和带空格的路径。静态检查覆盖计算属性、动态导入、Windows 子进程选项及 Spec 中的版本冲突。
+- macOS arm64 的干净 Obsidian Vault 从三个候选发布文件启用插件。实测了脚本安装及重载修复、CLI 检索和私密笔记拦截、MCP 5/9 工具握手、旧索引更新、草稿隔离、会话记录、混合绑定归档和重开、回复、后台派发回写与看板。委派使用本地测试 CLI。Windows 真机和真实 Agent 账号留待验证。
 
 ## 1.13.47 全 Agent 父子归档继承与 Antigravity 子代理追踪（2026-11-30）
 
@@ -126,7 +136,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 
 - **跨 Agent 会话标题统一层与零依赖 `node:sqlite`（`src/sqlite.js`、`src/readers.js`、`src/agent-ingestors.js`、`src/desktop-sessions.js`、`src/cursor-sessions.js`、`src/teleagent-dispatch.js`、`src/main.js`、`test/codex-titles.test.mjs`，`USAGE_CACHE_VERSION = 27`）**：
   - 修复 Codex 标题被覆盖问题：动态探测 `state_*.sqlite` 列结构优先读取 `threads.name`、过滤与 `first_user_message` 镜像一致的伪标题、按数字序挑选 `state_<N>.sqlite` 并移除 30 天截断，按更新时间戳与 `session_index.jsonl`（UTF-8 BOM / CRLF / 同 ID 重命名覆盖）及 `.codex-global-state.{json,sqlite}` 择新合并。
-  - 统一全 21 家 Agent 标题层：[`isPlaceholderClientTitle`](src/readers.js) 过滤 `"Side chat"` / `"New thread"` / `"New Maker"` / `"新对话"` 等泛化占位标题；`readClaudeDesktop()` 扩展至至少覆盖 `sinceMs()` 并支持 `titleSource: "user"` 覆盖旧命名；`readDesktopDatabases()` 在 `revision` 未变时亦即时同步重命名；`summary()` 仅采纳 `this.clientTitles.has(sid)` 条目、停止 WorkBuddy/Antigravity/DSH/Kimi Code/Gemini CLI 首句兜底污染 `fc.titles`/`usage.titles`；`resetTitles()` 完整复位标题状态并在局部扫描时同步合并 `clientTitles`/`customTitles`。
+  - 统一全 21 家 Agent 标题层：[`isPlaceholderClientTitle`](../src/readers.js) 过滤 `"Side chat"` / `"New thread"` / `"New Maker"` / `"新对话"` 等泛化占位标题；`readClaudeDesktop()` 扩展至至少覆盖 `sinceMs()` 并支持 `titleSource: "user"` 覆盖旧命名；`readDesktopDatabases()` 在 `revision` 未变时亦即时同步重命名；`summary()` 仅采纳 `this.clientTitles.has(sid)` 条目、停止 WorkBuddy/Antigravity/DSH/Kimi Code/Gemini CLI 首句兜底污染 `fc.titles`/`usage.titles`；`resetTitles()` 完整复位标题状态并在局部扫描时同步合并 `clientTitles`/`customTitles`。
   - `src/sqlite.js` 提供 `querySqliteRowsStrict` / `querySqliteRows` / `querySqliteRowsSync`（优先使用内置 `node:sqlite` + `?immutable=1` / `PRAGMA query_only = ON` 并回退 `sqlite3` CLI），统一接管 Codex / WorkBuddy / Cursor、全部 9 家桌面 SQLite Agent 与 TeleAgent 落库校验，彻底消除 Windows 缺少 `sqlite3.exe` 的静默丢数据问题。
 - **设置页「Agent 配置 + 模型」合一、标签归位与「记哪几个 Agent」折叠抽屉（`src/settings.js`、`src/agent-registry.js`、`src/constants.js`、`src/styles/`、`src/locales/{en/settings,zh-TW}.js`）**：
   - 将「Agent 配置」与「管理模型」整合为按 Agent 聚合卡片（内嵌默认折叠 `可用模型` 抽屉与跨 Agent 筛选），补齐 T3 Code 配置卡片与 11 项默认/枚举/文案一致性修正；「记忆 MCP」迁至「实验功能」、「AI 协作回顾」迁回「记录 → 展示与维护」；「记哪几个 Agent」改为默认折叠抽屉（实时计数 + `全部关闭 / 全部开启` 不触发折叠）。

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.51
+
+- 修复待审记忆出现在派发草稿和记忆索引的问题。插件重载后刷新已有索引。
+- 修复任务同时绑定自动记录和显式会话时提前归档的问题。全部关联会话归档后才标为完成。缺少实际活动时段时省略耗时。
+- 公开安装的三个发布文件包含记忆 CLI 和 MCP。插件启用时补齐脚本，切换 MCP 工具范围后可立即检查握手，设置页刷新会保留结果。
+- 修复 Claude 会话中断、归档或删掉日志后持续显示「在跑」的问题。最近的会话超过 20 分钟无活动时显示「安静」。[#13](https://github.com/MatsuriMW/obsidian-agent-deck/issues/13)
+- 和螺旋日程 2.7.5 联动。手动整理和自动归类按同一规则将凌晨睡眠整块移到同篇日记同组固定事件之前。
+- 加强 lint 的跨平台路径、宿主 API 和版本一致性检查，并同步 Spec 与安装说明。
+
 ## 1.13.50
 
 - **移除冗余 TypeScript 开发依赖与类型检查配置（[`package.json`](package.json)、[`package-lock.json`](package-lock.json)）**：纯 JS 仓库移除未实际注解类型的 `typescript`、`@types/node` 及 `jsconfig.json`/`config/typecheck.json`，消除 Obsidian 社区插件审核的 `@typescript-eslint/no-unsafe-*` 误报并精简锁文件。

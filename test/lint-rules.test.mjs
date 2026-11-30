@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { validateStagedAssets } from "../scripts/check-staged-assets.mjs";
 import { ESLint } from "eslint";
 import * as arch from "../scripts/lint-arch.mjs";
 
@@ -83,6 +85,78 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
 
   const wrappedInterval = await lintText(eslint, "export function f(p) { p.registerInterval(window.setInterval(() => {}, 1000)); }\n", "src/main.js");
   assert.equal(wrappedInterval.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
+});
+
+test("host guards cover computed properties, dynamic imports, and globalThis", async () => {
+  const eslint = new ESLint({ cwd: ROOT_DIR });
+  for (const [code, file, rule] of [
+    ['export const x = navigator["clipboard"];', "src/view.js", "no-restricted-syntax"],
+    ['export const x = window["open"]("https://example.com");', "src/view.js", "no-restricted-syntax"],
+    ['export const x = require("obsidian");', "src/context-core/config.js", "no-restricted-syntax"],
+    ['export const x = import("obsidian");', "src/context-core/memory-ops.js", "no-restricted-syntax"],
+    ['export const x = import("@codemirror/state");', "src/context-core/memory-ops.js", "no-restricted-syntax"],
+    ['export const x = globalThis.document;', "src/context-core/memory-ops.js", "no-restricted-globals"],
+  ]) {
+    const messages = await lintText(eslint, code, file);
+    assert.ok(messages.some((m) => m.ruleId === rule), code);
+  }
+});
+
+test("Windows subprocess guard checks standard imports, namespace calls, and false values", () => {
+  const errors = arch.checkSubprocessWindowsHide({
+    "bare.js": 'import { spawn } from "child_process"; spawn("tool");',
+    "namespace.js": 'import * as proc from "node:child_process"; proc["spawn"]("tool");',
+    "require.js": 'const { spawn: launch } = require("child_process"); launch("tool");',
+    "false.js": 'import { spawn } from "node:child_process"; spawn("tool", [], { windowsHide: false });',
+    "true.js": 'import proc from "child_process"; proc.spawn("tool", [], { windowsHide: true });',
+    "conditional.js": 'import { spawn } from "node:child_process"; spawn("tool", { windowsHide: process.platform === "win32" });',
+  });
+  assert.deepEqual(errors.map((err) => /src\/([^ ]+)/.exec(err)?.[1]), ["bare.js", "namespace.js", "require.js", "false.js"]);
+});
+
+test("Spec version guard rejects numeric prefixes and contradictory values", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-spec-version-"));
+  try {
+    const dir = path.join(root, "docs", "specs");
+    fs.mkdirSync(dir, { recursive: true });
+    const archPath = path.join(dir, "architecture-and-boundaries.md");
+    const contracts = path.join(dir, "data-and-markdown-contracts.md");
+    fs.writeFileSync(archPath, "FTS_SCHEMA_VERSION = 30");
+    fs.writeFileSync(contracts, "");
+    assert.ok(arch.checkSpecAndVersionSync(root, [], { FTS_SCHEMA_VERSION: 3 }).some((e) => e.includes("FTS_SCHEMA_VERSION")));
+    fs.writeFileSync(archPath, "FTS_SCHEMA_VERSION = 3");
+    fs.writeFileSync(contracts, "FTS_SCHEMA_VERSION = 2");
+    assert.ok(arch.checkSpecAndVersionSync(root, [], { FTS_SCHEMA_VERSION: 3 }).some((e) => e.includes("data-and-markdown-contracts.md")));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("staged assets check Unicode paths, renamed videos, and the CLI in a path with spaces", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad staged assets "));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  try {
+    git("init", "-q");
+    git("config", "core.quotePath", "true");
+    fs.mkdirSync(path.join(root, "assets"));
+    fs.writeFileSync(path.join(root, "assets", "原始资源.png"), "original asset");
+    git("add", "assets");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=hooks-disabled", "commit", "-qm", "fixture");
+
+    git("mv", "assets/原始资源.png", "assets/改名视频.mp4");
+    fs.writeFileSync(path.join(root, "assets", "超限图片.png"), Buffer.alloc(2 * 1024 * 1024));
+    git("add", "assets");
+    fs.writeFileSync(path.join(root, "assets", "超限图片.png"), "unstaged smaller copy");
+
+    const res = validateStagedAssets({ root, allowLarge: false });
+    assert.ok(res.errors.some((e) => e.includes("超限图片.png") && e.includes("oversized")));
+    assert.ok(res.errors.some((e) => e.includes("改名视频.mp4") && e.includes("video")));
+    const script = path.join(root, "check-staged-assets.mjs");
+    fs.copyFileSync(path.join(ROOT_DIR, "scripts", "check-staged-assets.mjs"), script);
+    assert.equal(spawnSync(process.execPath, [script], { cwd: root }).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, windowsHide, and drift", () => {

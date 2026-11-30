@@ -310,33 +310,54 @@ export function checkHostAndProtocolContracts({
 
 export function checkSubprocessWindowsHide(filesByRel) {
   const errors = [];
-  const MAC_LINUX_BIN_RE = /^(?:\/usr\/bin\/|\/bin\/|xdg-open|ps$)/;
+  const childProcessModule = (name) => name === "node:child_process" || name === "child_process";
+  const method = /^(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)$/;
+  const posixBinary = /^(?:\/usr\/s?bin\/|\/bin\/|xdg-open$|ps$)/;
+  const propertyName = (node, computed) => computed || node?.type === "Literal" ? node?.value : node?.name;
+  const hidesOnWindows = (node) => node?.value === true || (
+    node?.type === "BinaryExpression" && node.operator === "===" && node.right?.value === "win32" &&
+    (node.left?.name === "platform" || (node.left?.object?.name === "process" && node.left?.property?.name === "platform"))
+  );
   for (const [rel, code] of Object.entries(filesByRel)) {
     if (!/\bchild_process\b/.test(code)) continue;
     const ast = parseModuleAst(code);
-    const cpNames = new Set();
+    const calls = new Map();
+    const namespaces = new Set();
     walkAst(ast, (node) => {
-      if (node.type === "ImportDeclaration" && node.source?.value === "node:child_process") {
-        for (const s of node.specifiers || []) {
-          if (s.imported?.name && /^(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)$/.test(s.imported.name)) {
-            cpNames.add(s.local?.name || s.imported.name);
+      if (node.type === "ImportDeclaration" && childProcessModule(node.source?.value)) {
+        for (const spec of node.specifiers) {
+          if (spec.type === "ImportSpecifier") {
+            const name = spec.imported.name || spec.imported.value;
+            if (method.test(name)) calls.set(spec.local.name, name);
+          } else namespaces.add(spec.local.name);
+        }
+      }
+      if (node.type === "VariableDeclarator" && node.init?.type === "CallExpression" &&
+          node.init.callee?.name === "require" && childProcessModule(node.init.arguments?.[0]?.value)) {
+        if (node.id.type === "Identifier") namespaces.add(node.id.name);
+        if (node.id.type === "ObjectPattern") {
+          for (const prop of node.id.properties) {
+            const name = propertyName(prop.key, prop.computed);
+            if (method.test(name) && prop.value?.type === "Identifier") calls.set(prop.value.name, name);
           }
         }
       }
     });
-    if (!cpNames.size) continue;
+    if (!calls.size && !namespaces.size) continue;
     walkAst(ast, (node) => {
-      if (node.type !== "CallExpression" || node.callee?.type !== "Identifier") return;
-      const fnName = node.callee.name;
-      if (!cpNames.has(fnName)) return;
-      const firstArg = node.arguments?.[0];
-      if (firstArg?.type === "Literal" && typeof firstArg.value === "string" && MAC_LINUX_BIN_RE.test(firstArg.value)) return;
-      if (rel === "cli-env.js" && fnName === "execFile") return; // guarded by platform === "win32" early return
+      if (node.type !== "CallExpression") return;
+      const { callee, arguments: args } = node;
+      const fnName = callee.type === "Identifier" ? calls.get(callee.name)
+        : callee.type === "MemberExpression" && namespaces.has(callee.object?.name) ? propertyName(callee.property, callee.computed) : "";
+      if (!fnName || !method.test(fnName)) return;
+      if (typeof args[0]?.value === "string" && posixBinary.test(args[0].value)) return;
       if (rel === "security.js" && fnName === "spawn") return; // wrapped with win32 windowsHide branches
-      const optsArg = (node.arguments || []).find((a) => a && a.type === "ObjectExpression");
-      const hasHideProp = optsArg?.properties?.some((p) => p.type === "Property" && p.key?.name === "windowsHide");
-      if (!hasHideProp) {
-        errors.push(`Windows subprocess guard: src/${rel} calls ${fnName}() without windowsHide option`);
+      const opts = args[1]?.type === "ObjectExpression" ? args[1] : args[2];
+      const hide = opts?.type === "ObjectExpression" && opts.properties.findLast(
+        (prop) => prop.type === "SpreadElement" || propertyName(prop.key, prop.computed) === "windowsHide",
+      );
+      if (!hidesOnWindows(hide?.value)) {
+        errors.push(`Windows subprocess guard: src/${rel} calls ${fnName}() without windowsHide: true on Windows`);
       }
     });
   }
@@ -401,29 +422,24 @@ export function checkSpecAndVersionSync(root, actualSrcRels, versionMap) {
     }
   }
 
-  // 2. Version constant alignment across docs/specs/
-  const combinedSpecs = `${archText}\n${contractsText}`;
-  const checks = [
-    ["STORE_VERSION", `STORE_VERSION\\s*=\\s*${versionMap.STORE_VERSION}`],
-    ["MEMORY_QUERY_ASSET_VERSION", `MEMORY_QUERY_ASSET_VERSION\\s*=\\s*${versionMap.MEMORY_QUERY_ASSET_VERSION}`],
-    ["MEMORY_MCP_ASSET_VERSION", `MEMORY_MCP_ASSET_VERSION\\s*=\\s*${versionMap.MEMORY_MCP_ASSET_VERSION}`],
-    ["HARNESS_DETECTION_VERSION", `HARNESS_DETECTION_VERSION\\s*=\\s*${versionMap.HARNESS_DETECTION_VERSION}`],
-    ["SUMMARY_VERSION", `SUMMARY_VERSION\\s*=\\s*${versionMap.SUMMARY_VERSION}`],
-    ["USAGE_CACHE_VERSION", `USAGE_CACHE_VERSION\\s*=\\s*${versionMap.USAGE_CACHE_VERSION}`],
-    ["INDEX_VERSION", `INDEX_VERSION\\s*=\\s*${versionMap.INDEX_VERSION}`],
-    ["FTS_SCHEMA_VERSION", `FTS_SCHEMA_VERSION\\s*=\\s*${versionMap.FTS_SCHEMA_VERSION}`],
-    ["PLUGIN_API_VERSION", `version:\\s*${versionMap.PLUGIN_API_VERSION}`],
-    ["CLIENT_BRIDGE_SCHEMA_VERSION", `schemaVersion=${versionMap.CLIENT_BRIDGE_SCHEMA_VERSION}`],
-  ];
-  for (const [name, pattern] of checks) {
-    if (!new RegExp(pattern).test(combinedSpecs)) {
-      errors.push(`Spec version drift: ${name}=${versionMap[name]} is out of sync with docs/specs/`);
+  const specs = new Map([
+    ["architecture-and-boundaries.md", archText],
+    ["data-and-markdown-contracts.md", contractsText],
+  ]);
+  for (const [name, expected] of Object.entries(versionMap)) {
+    const field = name === "PLUGIN_API_VERSION" ? "this\\.api[^\\n]*?\\bversion\\s*:"
+      : name === "CLIENT_BRIDGE_SCHEMA_VERSION" ? "\\bschemaVersion\\s*=" : `\\b${name}\\s*=`;
+    const pattern = new RegExp(`${field}\\s*(\\d+)\\b`, "g");
+    let found = false;
+    for (const [file, source] of specs) {
+      for (const [, written] of source.matchAll(pattern)) {
+        found = true;
+        if (Number(written) !== expected) {
+          errors.push(`Spec version drift: ${file} lists ${name}=${written} (actual ${expected})`);
+        }
+      }
     }
-  }
-  // Ensure architecture-and-boundaries.md itself does not hold stale USAGE_CACHE_VERSION
-  const archCacheMatch = /USAGE_CACHE_VERSION\s*=\s*(\d+)/.exec(archText);
-  if (archCacheMatch && Number(archCacheMatch[1]) !== versionMap.USAGE_CACHE_VERSION) {
-    errors.push(`Spec version drift: architecture-and-boundaries.md lists USAGE_CACHE_VERSION=${archCacheMatch[1]} (actual ${versionMap.USAGE_CACHE_VERSION})`);
+    if (!found) errors.push(`Spec version drift: ${name}=${expected} is missing from docs/specs/`);
   }
 
   return errors;

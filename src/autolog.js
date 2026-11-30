@@ -17,7 +17,7 @@ import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-
 import { sessionProjectName } from "./readers.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
-import { planJournal, renderJournal, ensureTopRule } from "./organize-journal.js";
+import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, repairJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { condenseUserPrompt } from "./prompt-text.js";
 import {
@@ -214,6 +214,17 @@ export class AutoLog {
 
   allArchived(st, sid, rec, arch) {
     return arch.has(sid) && (!rec.blockId || Object.entries(st).every(([other, item]) => item.skip || item.gone || item.blockId !== rec.blockId || arch.has(other)));
+  }
+
+  linkedSessionsArchived(text, ownerLine, arch) {
+    if (ownerLine == null || !text.includes("🔗")) return true;
+    const lines = text.split("\n");
+    const end = J.subtreeEnd(lines, ownerLine);
+    for (let i = ownerLine + 1; i < end; i++) {
+      const link = J.parseLink(lines[i]);
+      if (link && !arch.has(link.sid) && J.markOwner(lines, i) === ownerLine) return false;
+    }
+    return true;
   }
 
   autoParked(rec, cur) { return cur === "paused" && !!rec && !!rec.autoPaused; }
@@ -628,7 +639,8 @@ export class AutoLog {
       const ask = todo.slice(0, this.batch);
       let ans = new Map();
       if (ask.length) {
-        const open = J.openTasks(base).filter((i) => !this.hasChildren(base, i.line)).slice(0, 60);
+        const sleepLines = morningSleepLines(this.p, base);
+        const open = J.openTasks(base).filter((i) => !sleepLines.has(i.line) && !this.hasChildren(base, i.line)).slice(0, 60);
         ans = await this.ask(ask, open, fallback, !manual);
         report.asked += ask.length;
         report.error = this._err || "";
@@ -660,7 +672,13 @@ export class AutoLog {
               const allRecorded = recorded.length > 0 && recorded.every((r) => text.includes(J.turnMarker(x.sid, r.n)));
               if (m.state === "done" && !allRecorded) m = null;
             }
-            if (!m && a.matchKey) m = J.taskItems(text).find((i) => i.state === "open" && i.key === a.matchKey) || null;
+            if (!m && a.matchKey) {
+              const candidates = J.taskItems(text).filter((i) => i.state === "open" && i.key === a.matchKey);
+              if (candidates.length) {
+                const sleepLines = morningSleepLines(this.p, text);
+                m = candidates.find((i) => !sleepLines.has(i.line)) || null;
+              }
+            }
             if (m && !active && m.state !== "doing" && m.state !== "paused") m = null;
             if (!m && !a.label) { st[x.sid] = { skip: true }; continue; }
             if (m && m.state === "done") justClaimedDone = true;
@@ -716,7 +734,7 @@ export class AutoLog {
           const archDone = this.allArchived(st, x.sid, rec, arch);
           const blockedKw = this.blockedKeyword(x.sid);
           const doneReview = !active && !blockedKw && Boolean((a && a.done) || rec.doneHint);
-          if (!manualState && (archDone || grokIdleDone)) {
+          if (!manualState && (archDone || grokIdleDone) && this.linkedSessionsArchived(text, found?.line, arch)) {
             text = this.autoLine(text, rec, x, "done").text;
             rec.status = "done";
             rec.doneAtMin = last;
@@ -828,7 +846,7 @@ export class AutoLog {
         const merged = new Map();
         for (const [k, segs] of byKey) merged.set(k, unionSegs([...(work[k] || []).filter((s) => s[1] != null), ...segs]));
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "");
-        text = J.cleanCompletedIdentifiers(J.clocksLast(text));
+        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text)));
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
         if (!(await this.write(file, base, text))) {
@@ -875,6 +893,7 @@ export class AutoLog {
         const found = J.findTask(text, rec.key, rec.blockId || "", sid);
         if (!found) { rec.gone = true; continue; }
         if (J.isManualTask(this.cfg, text.split("\n")[found.line])) continue;
+        if (!this.linkedSessionsArchived(text, found.line, arch)) continue;
         if (found.state === "done") { rec.status = found.state; delete rec.autoPaused; continue; }
         const x = list.find((s) => s.sid === sid && s.segs && s.segs.length) || null;
         text = this.autoLine(text, rec, x || { sid, agent: rec.agent }, "done").text;

@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_MAIN_BYTES = 3.8 * 1024 * 1024;
@@ -53,6 +54,17 @@ if (!cVer || !mVer || cVer !== mVer) {
 }
 if (!cMcpVer || !mMcpVer || cMcpVer !== mMcpVer) {
   errors.push(`memory-mcp asset version drift: constants=${cMcpVer || "missing"} vs script=${mMcpVer || "missing"}`);
+}
+
+// Obsidian installs only main.js, manifest.json and styles.css from a release.
+try {
+  const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
+  const payload = /\bmemory_script_payload_default\s*=\s*"([A-Za-z0-9+/=]+)"/.exec(main)?.[1];
+  if (!payload) throw new Error("embedded payload missing");
+  const [query, mcp] = JSON.parse(gunzipSync(Buffer.from(payload, "base64")).toString("utf8"));
+  if (query !== mqText || mcp !== mcpText) throw new Error("embedded and standalone scripts differ");
+} catch (error) {
+  errors.push(`public install memory scripts: ${error.message}`);
 }
 
 if (errors.length) {

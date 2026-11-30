@@ -1,5 +1,7 @@
 import esbuild from "esbuild";
-import fs from "fs";
+import fs from "node:fs";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 const watch = process.argv.includes("--watch");
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -15,6 +17,8 @@ const jsOptions = {
   format: "cjs",
   platform: "node",
   target: "es2020",
+  minifyWhitespace: true,
+  plugins: [{ name: "runtime-memory-scripts", setup: embedRuntimeMemoryScripts }],
   external: ["obsidian", "@codemirror/view", "@codemirror/state", "@codemirror/language"],
   loader: { ".swift": "text", ".png": "dataurl" },
   banner: { js: banner },
@@ -69,29 +73,29 @@ const mcpOptions = {
   legalComments: "none",
 };
 
-function chmodScripts() {
-  for (const out of ["scripts/memory-query.mjs", "scripts/memory-mcp.mjs"]) {
-    try { fs.chmodSync(out, 0o755); } catch { /* ignore on win32 */ }
-  }
+function embedRuntimeMemoryScripts(build) {
+  build.onLoad({ filter: /[/\\]memory-script-payload\.js$/ }, async () => {
+    const scripts = await Promise.all([cliOptions, mcpOptions].map((options) =>
+      esbuild.build({ ...options, write: false, metafile: true }),
+    ));
+    const watchFiles = new Set();
+    const texts = scripts.map(({ outputFiles: [file], metafile }) => {
+      fs.writeFileSync(file.path, file.contents, { mode: 0o755 });
+      if (process.platform !== "win32") fs.chmodSync(file.path, 0o755);
+      for (const input of Object.keys(metafile.inputs)) watchFiles.add(path.resolve(input));
+      return file.text;
+    });
+    const payload = gzipSync(JSON.stringify(texts)).toString("base64");
+    return { contents: `export default ${JSON.stringify(payload)};`, watchFiles: [...watchFiles] };
+  });
 }
 
 if (watch) {
-  const [jsCtx, cssCtx, cliCtx, mcpCtx] = await Promise.all([
-    esbuild.context(jsOptions),
-    esbuild.context(cssOptions),
-    esbuild.context(cliOptions),
-    esbuild.context(mcpOptions),
-  ]);
-  await Promise.all([jsCtx.watch(), cssCtx.watch(), cliCtx.watch(), mcpCtx.watch()]);
+  const [jsCtx, cssCtx] = await Promise.all([esbuild.context(jsOptions), esbuild.context(cssOptions)]);
+  await Promise.all([jsCtx.watch(), cssCtx.watch()]);
   console.log("watching…");
 } else {
-  await Promise.all([
-    esbuild.build(jsOptions),
-    esbuild.build(cssOptions),
-    esbuild.build(cliOptions),
-    esbuild.build(mcpOptions),
-  ]);
-  chmodScripts();
+  await Promise.all([esbuild.build(jsOptions), esbuild.build(cssOptions)]);
   const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
   console.log(`built ${manifest.name} v${manifest.version} (cli v${mqVer}, mcp v${mcpVer})`);
 }

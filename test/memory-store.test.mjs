@@ -44,6 +44,7 @@ test("概览只重写生成区块，人工内容原样保留；标记损坏时�
   assert.ok(twice.startsWith(human.trimEnd()), "再次生成不会重复前言");
   assert.ok(!twice.includes("用户偏好中文回复"));
   assert.equal(renderOverview(`${human}${OVERVIEW_START}`, [ENTRY]), null);
+  assert.doesNotMatch(renderOverview(human, [{ ...ENTRY, status: "proposed", text: "待审正文" }]), /待审正文/);
 });
 
 test("文件名按日期+摘要生成且自动去重", () => {
@@ -299,12 +300,14 @@ test("记忆索引：一个文件列出全部标题与链接，按日期倒序",
   const text = renderMemoryIndex([
     { path: "记忆/a.md", kind: "fact", title: "旧的事", date: "2026-11-01" },
     { path: "记忆/b.md", kind: "lesson", title: "新的经验", date: "2026-11-18" },
+    { path: "记忆/待审.md", kind: "fact", title: "待审条目", concepts: ["[[待审概念]]"], state: "有效", status: "proposed" },
   ], "2026-11-18 05:30");
   const lines = text.split("\n");
   assert.match(lines[0], /^# 记忆索引$/);
   assert.match(text, /共 2 条/);
   assert.ok(text.indexOf("新的经验") < text.indexOf("旧的事"), "日期新的在前");
   assert.match(text, /\[\[记忆\/b\]\]/);
+  assert.doesNotMatch(text, /待审条目|待审概念/);
   assert.match(renderMemoryIndex([]), /还没有记忆/);
 });
 

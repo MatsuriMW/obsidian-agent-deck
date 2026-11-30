@@ -94,7 +94,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 
 ## 五、当前受限与各客户端边界
 
-1. **仅桌面端 & Windows 适配现状**：不支持 Obsidian 移动端。日常以 macOS 实测为主；Windows 已适配基础追踪（基于 Obsidian 内置 `node:sqlite` 直接读取本地数据库，无需另装 `sqlite3`，仅老旧运行时回退 `sqlite3` CLI）、Dashboard、日记/记忆/看板以及后台 CLI/ACP 委派，但尚未经过 Windows 真机 Obsidian 全流程验证，且**暂不支持**在终端里打开/续聊会话、桌面端窗口唤起、Claude Desktop 桌面端会话追踪以及菜单栏助手（这些功能在 Windows 上会安全降级不报错）。欢迎 Windows 用户在 Issues 或用户群反馈实机问题。
+1. **Windows 桌面端**。Windows 支持会话追踪、Dashboard、日记、记忆、看板和后台 CLI/ACP 委派。终端委派和续聊已在 Windows Server 2025 上用系统终端、WezTerm 和 WSL tmux 验证。Windows 11 ARM64 另有 Obsidian 界面回归记录。菜单栏助手仅支持 macOS。各 Agent 的桌面唤起能力见上方矩阵，实测范围见 [交接记录](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/docs/task-workflow.zh-CN.md)。
 2. **委派依赖本机客户端**：自动委派要本机 CLI 或桌面应用来执行，暂不支持用远程 API 直接跑任务，插件也不会替你安装或登录客户端。
 3. **对话窗口只读**：Obsidian 内的对话查看用于看正文、停止当前轮和保存归档，不设自由输入框；支持的会话可从任务菜单轻量追问或「回答并继续」，其余需回客户端继续。
 4. **各客户端的边界**：

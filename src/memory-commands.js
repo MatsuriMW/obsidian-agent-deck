@@ -2,8 +2,12 @@
 
 import fs from "fs";
 import path from "path";
+import { gunzipSync } from "node:zlib";
 import { MarkdownView } from "obsidian";
 import { dayKeyToday } from "./constants.js";
+import runtimeScriptPayload from "./memory-script-payload.js";
+import { writeAtomicSync } from "./platform.js";
+import { isPathContainedIn } from "./context-core/config.js";
 import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
 import { blockAt, ancestorLines } from "./delegation.js";
@@ -145,6 +149,22 @@ export async function polishMemoryShortTitles(plugin) {
     return res;
   } catch (e) {
     plugin.notice(t("短命题润色未完成：{error}", { error: e.message }), 8000);
+  }
+}
+
+export function installRuntimeMemoryScripts(plugin, payload = runtimeScriptPayload) {
+  if (!payload || !plugin.vaultPath || !plugin.pluginDir || !fs.existsSync(plugin.pluginDir)) return;
+  const vault = fs.realpathSync(plugin.vaultPath);
+  const pluginDir = fs.realpathSync(plugin.pluginDir);
+  const scriptsDir = path.join(pluginDir, "scripts");
+  if (!isPathContainedIn(vault, pluginDir) || fs.lstatSync(scriptsDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error("Agent Deck runtime scripts directory must be inside the vault");
+  }
+  const scripts = JSON.parse(gunzipSync(Buffer.from(payload, "base64")).toString("utf8"));
+  for (const [i, name] of ["memory-query.mjs", "memory-mcp.mjs"].entries()) {
+    const file = path.join(scriptsDir, name);
+    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(file, "utf8") === scripts[i]) continue;
+    writeAtomicSync(file, scripts[i], 0o755);
   }
 }
 
@@ -348,6 +368,7 @@ export function watchMemoryFolder(plugin) {
       } catch (e) { console.error("[agent-deck] 记忆库同步失败", e); }
     }, 300);
   };
+  if (plugin.dreaming.storeMode && plugin.app.vault.getAbstractFileByPath?.(`${plugin.dreaming.dir}/索引.md`)) flushSync();
   const onTouch = async (file) => {
     if (plugin._unloaded || !plugin.dreaming.storeMode || plugin.dreaming._suppressWatch || !plugin.dreaming.isEntryPath(file?.path)) return;
     try { await plugin.dreaming.reconcileFile(file); } catch (e) { console.error("[agent-deck] 规范化记忆文件失败", e); }

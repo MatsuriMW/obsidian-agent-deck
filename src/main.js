@@ -123,6 +123,8 @@ export default class AgentDeckPlugin extends Plugin {
     this.vaultPath = vaultBasePath(this.app);
     this.manifestDir = this.manifest.dir || `${vaultConfigDir(this.app)}/plugins/${this.manifest.id}`;
     this.pluginDir = path.join(this.vaultPath, this.manifestDir);
+    try { memCmds.installRuntimeMemoryScripts(this); }
+    catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
     this.usageFile = path.join(this.pluginDir, "usage.json");
     this.contextCore = contextCore;
     this.reloadLocales();

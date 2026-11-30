@@ -36,6 +36,8 @@ import { runHandoffDispatch } from "./teleagent-dispatch.js";
 import { dispatchTeleagentLinux } from "./teleagent-dispatch-linux.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
+import { loadMemories } from "./context-core/memory-ops.js";
+import { summarizeMemoryIndex } from "./memory-store.js";
 import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.js";
 import {
   ancestorLines, withContext, freshTaskText, stripInternalIdentifiers,
@@ -581,40 +583,18 @@ export class Delegator {
   // 当派发启用了入口地图模式（hasEntryMap）且脚本存在时，即使记忆数为空也保留全库 vault-* 入口用法。
   async memoryToolHint({ projectName = "", repoRuleFiles = [], hasEntryMap = false } = {}) {
     try {
-      let script = this.plugin?.resolveMcpPaths?.()?.mqScript || "";
-      if (!script) {
-        const configDir = this.plugin?.app?.vault?.configDir || "";
-        const fallbackDir = this.plugin?.manifest?._sourceDir ? path.join(this.plugin.manifest._sourceDir, "scripts") : "";
-        script = path.join(resolvePluginScriptsDir(this.vaultPath, { configDir, fallbackDir }), "memory-query.mjs");
-      }
-      const relDir = String(this.settings?.dream?.dir || "Agent Deck/记忆").replace(/[\\/]+$/, "");
-      const dir = path.join(this.vaultPath, ...relDir.split("/").filter(Boolean));
-      // 用 fs 而不是 vault.adapter：adapter.exists 对 .obsidian 下的文件一律返回 false（2026-11-18 实测）。
-      const hasMemoryDir = fs.existsSync(dir);
-      if (!fs.existsSync(script) || (!hasMemoryDir && !hasEntryMap)) return "";
+      const configDir = this.plugin?.app?.vault?.configDir || "";
+      const fallbackDir = this.plugin?.manifest?._sourceDir ? path.join(this.plugin.manifest._sourceDir, "scripts") : "";
+      const script = this.plugin?.resolveMcpPaths?.()?.mqScript
+        || path.join(resolvePluginScriptsDir(this.vaultPath, { configDir, fallbackDir }), "memory-query.mjs");
+      if (!this.vaultPath || !fs.existsSync(script)) return "";
+      const { dir, entries } = loadMemories(this.vaultPath, { configDir });
+      if (!fs.existsSync(dir) && !hasEntryMap) return "";
       const head = `${t("需要更多背景时：")}node "${script}" search "关键词"`;
-      let count = 0;
-      let topics = [];
-      const indexPath = path.join(dir, "索引.md");
-      if (hasMemoryDir && fs.existsSync(indexPath)) {
-        try {
-          const idxText = fs.readFileSync(indexPath, "utf8");
-          const cm = /^共\s+(\d+)\s+条有效非私密记忆/m.exec(idxText);
-          if (cm) count = Number(cm[1]) || 0;
-          const tm = /^高频概念：(.+)$/m.exec(idxText);
-          if (tm) {
-            topics = [...tm[1].matchAll(/\[\[([^\]]+)\]\]/g)]
-              .map((m) => String(m[1] || "").trim())
-              .filter(Boolean)
-              .slice(0, 6);
-          }
-        } catch { /* fallback below */ }
-      }
-      if (!count && hasMemoryDir && !fs.existsSync(indexPath)) {
-        try {
-          count = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "索引.md" && n !== "log.md").length;
-        } catch { count = 0; }
-      }
+      // 已安装的旧索引可能把待审条目算成有效。以实际记忆文件为准。
+      const { visible, topConcepts } = summarizeMemoryIndex(entries);
+      const count = visible.length;
+      const topics = topConcepts.slice(0, 6).map(([name]) => name);
       if (count <= 0 && !repoRuleFiles.length && !hasEntryMap) return head;
       const parts = [];
       if (count > 0) {

@@ -13,6 +13,7 @@ import {
   isPathExcluded,
   deriveTrustLevel,
   isMemoryStale,
+  isProposedMemory,
   computeIdfMap,
   scoreMemoryEntry,
   normalizeProjectKey,
@@ -102,7 +103,7 @@ export function clearMemoryCache() {
   MEM_CACHE.clear();
 }
 
-export const isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
+export { isProposedMemory };
 
 export function loadMemories(vault, { includeArchived = false, configDir = "", bypassCache = false } = {}) {
   const dir = memoryDirOf(vault, { configDir });

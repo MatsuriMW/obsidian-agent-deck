@@ -13,11 +13,11 @@ const COMMON_RESTRICTED_SYNTAX = [
 
 const HOST_ADAPTER_SYNTAX_GUARDS = [
   {
-    selector: "MemberExpression[object.name='navigator'][property.name='clipboard']",
+    selector: "MemberExpression[object.name='navigator']:matches([property.name='clipboard'],[property.value='clipboard'])",
     message: "Use writeClipboard() from src/host-bridge.js instead of bare navigator.clipboard.",
   },
   {
-    selector: "CallExpression[callee.object.name='window'][callee.property.name='open']",
+    selector: "CallExpression > MemberExpression.callee[object.name='window']:matches([property.name='open'],[property.value='open'])",
     message: "Use openExternal() / openExternalAsync() from src/host-bridge.js instead of bare window.open().",
   },
   {
@@ -58,9 +58,19 @@ const CONTEXT_CORE_RESTRICTED_GLOBALS = [
   { name: "activeWindow", message: "src/context-core must remain pure Node / host-agnostic." },
 ];
 
+const CONTEXT_CORE_HOST_MODULE = "/^(?:obsidian|electron|(?:node:)?vm|@codemirror\\/.*|.*\\/i18n\\.js|.*\\/locales\\/.*)$/";
+const CONTEXT_CORE_GLOBAL_RULE = ["error", {
+  checkGlobalObject: true,
+  globals: CONTEXT_CORE_RESTRICTED_GLOBALS,
+}];
+
 const CONTEXT_CORE_SYNTAX_RULES = [
   ...COMMON_RESTRICTED_SYNTAX,
   ...HOST_ADAPTER_SYNTAX_GUARDS,
+  {
+    selector: `CallExpression[callee.name='require'][arguments.0.value=${CONTEXT_CORE_HOST_MODULE}], ImportExpression[source.value=${CONTEXT_CORE_HOST_MODULE}]`,
+    message: "src/context-core cannot load a host module through require() or import().",
+  },
   {
     selector: "MemberExpression[object.name='app']",
     message: "src/context-core must never reference app.* (prevents host scanner false positives and keeps pure Node isolation).",
@@ -262,7 +272,7 @@ export default [
       globals: NODE_GLOBALS,
     },
     rules: {
-      "no-restricted-globals": ["error", ...CONTEXT_CORE_RESTRICTED_GLOBALS],
+      "no-restricted-globals": CONTEXT_CORE_GLOBAL_RULE,
       "no-restricted-imports": ["error", {
         paths: [
           { name: "obsidian", message: "src/context-core cannot import obsidian." },
@@ -285,7 +295,7 @@ export default [
       globals: NODE_GLOBALS,
     },
     rules: {
-      "no-restricted-globals": ["error", ...CONTEXT_CORE_RESTRICTED_GLOBALS],
+      "no-restricted-globals": CONTEXT_CORE_GLOBAL_RULE,
       "no-restricted-imports": ["error", {
         paths: [
           { name: "obsidian", message: "src/context-core cannot import obsidian." },

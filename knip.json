@@ -4,7 +4,8 @@
     "src/main.js",
     "src/context-core/cli.js",
     "src/context-core/mcp.js",
-    "scripts/check-staged-assets.mjs"
+    "scripts/check-staged-assets.mjs",
+    "test/*.test.mjs"
   ],
   "project": [
     "src/**/*.js",

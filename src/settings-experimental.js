@@ -33,7 +33,7 @@ export function renderMemoryMcpCard(tab, body) {
     configDir: cfgDir,
   });
   const statusText = assetCheck.checked
-    ? assetCheck.items.map((it) => `${it.name}: ${it.status === "ok" ? t("已就绪 v{v}", { v: it.expectedVersion }) : it.status === "missing" ? t("未安装（需重新运行 install:plugin）") : t("版本过期（当前 v{a} / 期望 v{e}）", { a: it.actualVersion, e: it.expectedVersion })}`).join(" ｜ ")
+    ? assetCheck.items.map((it) => `${it.name}: ${it.status === "ok" ? t("已就绪 v{v}", { v: it.expectedVersion }) : it.status === "missing" ? t("未就绪（请重载插件）") : t("版本过期（当前 v{a} / 期望 v{e}）", { a: it.actualVersion, e: it.expectedVersion })}`).join(" ｜ ")
     : t("未检测到 Vault 路径");
   mcpCard.createDiv({ cls: "ad-mcp-assets", text: statusText });
 
@@ -46,10 +46,19 @@ export function renderMemoryMcpCard(tab, body) {
   let renderIndexStats = () => {};
   let handshakeStatus = null;
   let promptTa = null;
+  const renderHandshake = () => {
+    const status = tab.containerEl?.querySelector?.(".ad-mcp-handshake") || handshakeStatus;
+    if (!status) return;
+    const saved = tab._memoryMcpHandshake;
+    const res = saved?.toolsMode === mcpCfg.toolsMode && saved.allowWrite === mcpCfg.allowWrite ? saved.result : null;
+    status.hidden = !res;
+    status.setText(!res ? "" : res.ok
+      ? t("握手通过：{n} 个工具（{ms}ms）", { n: res.toolsCount, ms: res.latencyMs })
+      : t("握手失败：{error}", { error: res.error || "unknown" }));
+  };
   const clearHandshake = () => {
-    if (!handshakeStatus) return;
-    handshakeStatus.setText("");
-    handshakeStatus.hidden = true;
+    tab._memoryMcpHandshake = null;
+    renderHandshake();
   };
 
   // 显性控制 1：工具暴露范围
@@ -207,8 +216,8 @@ export function renderMemoryMcpCard(tab, body) {
     const headRow = clientsWrap.createDiv({ cls: "ad-mcp-clients__head" });
     headRow.createSpan({ cls: "ad-mcp-clients__title", text: t("本机客户端一键接入") });
     const headBtns = headRow.createDiv({ cls: "ad-btnrow ad-mcp-clients__tools" });
-    handshakeStatus = clientsWrap.createDiv({ cls: "ad-hint" });
-    handshakeStatus.hidden = true;
+    handshakeStatus = clientsWrap.createDiv({ cls: "ad-hint ad-mcp-handshake" });
+    renderHandshake();
     const rowsEl = clientsWrap.createDiv({ cls: "ad-mcp-clients__list" });
 
     const statusTextFor = (c) => {
@@ -257,13 +266,24 @@ export function renderMemoryMcpCard(tab, body) {
       }
     };
 
-    tab.bigButton(headBtns, t("检测握手"), () => {
+    tab.bigButton(headBtns, t("检测握手"), async () => {
       if (!core.verifyMcpHandshake) return;
-      const res = core.verifyMcpHandshake({ mcpScript, vaultPath: p.vaultPath, allowWrite: mcpAllowWrite, toolsMode: mcpCfg.toolsMode, configDir: cfgDir });
-      handshakeStatus.hidden = false;
-      handshakeStatus.setText(res.ok
-        ? t("握手通过：{n} 个工具（{ms}ms）", { n: res.toolsCount, ms: res.latencyMs })
-        : t("握手失败：{error}", { error: res.error || "unknown" }));
+      const toolsMode = mcpCfg.toolsMode;
+      const allowWrite = mcpAllowWrite;
+      const pending = { toolsMode, allowWrite, result: null };
+      tab._memoryMcpHandshake = pending;
+      renderHandshake();
+      let res;
+      try {
+        await p.saveSettings();
+        if (tab._memoryMcpHandshake !== pending) return;
+        res = core.verifyMcpHandshake({ mcpScript, vaultPath: p.vaultPath, allowWrite, toolsMode, configDir: cfgDir });
+      } catch (error) {
+        res = { ok: false, error: error?.message || String(error) };
+      }
+      if (tab._memoryMcpHandshake !== pending) return;
+      pending.result = res;
+      renderHandshake();
     }, "ad-btn--compact");
     tab.bigButton(headBtns, t("同步已接入客户端"), () => {
       const outdated = core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir })

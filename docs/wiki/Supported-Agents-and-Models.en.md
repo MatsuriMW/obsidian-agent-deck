@@ -94,7 +94,7 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
 
 ## 5. Known Limits & Client Boundaries
 
-1. **Desktop only & Windows status**: Obsidian mobile is not supported. Day-to-day testing happens primarily on macOS. On Windows, core tracking (reads local SQLite databases via Obsidian's built-in `node:sqlite` with no separate `sqlite3` CLI needed, falling back to `sqlite3` only on older runtimes), Dashboard, journaling/memory/boards, and background CLI/ACP delegation are adapted, though full end-to-end Obsidian UI testing on a real Windows machine is still limited. Opening/resuming in a terminal, focusing desktop apps, Claude Desktop session tracking, and the menu bar helper are **macOS-only** (they degrade safely without errors on Windows).
+1. **Windows desktop**. Windows supports session tracking, the dashboard, journal, memory, boards, and background CLI/ACP delegation. Terminal delegation and resume were verified on Windows Server 2025 with the system terminal, WezTerm, and WSL tmux. The project also ran Obsidian UI checks on Windows 11 ARM64. The menu bar helper requires macOS. See the table above for per-agent desktop launch support and the [verification notes](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/docs/task-workflow.zh-CN.md) for the test scope.
 2. **Delegation needs local clients**: Tasks run through your local CLI or desktop app; remote API keys cannot replace them, and the plugin never installs or signs in for you.
 3. **Read-only conversation viewer**: The in-Obsidian modal is for reading, stopping an active turn, and saving archives. Supported sessions allow follow-ups via the task menu or Reply inbox; others continue in their native client.
 4. **Per-client boundaries**:

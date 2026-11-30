@@ -1190,8 +1190,14 @@ export class Dreaming {
   async syncOverview() {
     const entries = await this.loadEntries();
     // 顺带刷新索引页：AI 与人都能一次看全标题，不受文件名长度限制。
-    try { await this.write(`${this.dir}/索引.md`, renderMemoryIndex(entries)); }
-    catch (e) { console.error("[agent-deck] 写记忆索引失败", e); }
+    try {
+      const indexPath = `${this.dir}/索引.md`;
+      const previousIndex = await this.read(indexPath);
+      const stamp = /^共 \d+ 条有效非私密记忆 · 由插件生成（([^）]+)）/m.exec(previousIndex)?.[1];
+      if (!stamp || previousIndex !== renderMemoryIndex(entries, stamp)) {
+        await this.write(indexPath, renderMemoryIndex(entries));
+      }
+    } catch (e) { console.error("[agent-deck] 写记忆索引失败", e); }
     const current = await this.read(this.memoryPath);
     const next = renderOverview(current, entries);
     if (next == null) throw new Error(t("长期记忆笔记的生成区块标记不完整，请先修复标记"));

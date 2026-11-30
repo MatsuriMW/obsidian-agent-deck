@@ -3,7 +3,7 @@
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
-import { deriveTrustLevel, isMemoryStale } from "./memory-query-core.js";
+import { deriveTrustLevel, isMemoryStale, isProposedMemory } from "./memory-query-core.js";
 
 export { deriveTrustLevel, isMemoryStale };
 
@@ -402,7 +402,7 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
 // Skip private: true entries so confidential notes never enter overview, shared snapshot, or Companion profile.
 export function renderMemoryList(entries = []) {
   return entries
-    .filter((e) => e.text && !e.private)
+    .filter((e) => e.text && !e.private && !isProposedMemory(e))
     .map((e) => {
       const anchor = `^dream-${String(e.id || memoryIdOf(e.text)).replace(/^m-/, "")}`;
       const head = `- **${MEMORY_KINDS[e.kind] || e.type || "记忆"}**：${oneLine(e.text)} ${anchor}`;
@@ -482,27 +482,37 @@ export function orderForReview(entries = [], { path = "", line = "", dir = "" } 
   return [...entries.slice(start), ...entries.slice(0, start)];
 }
 
+export function summarizeMemoryIndex(entries = []) {
+  const visible = entries.filter((e) => e && !e.private && !isProposedMemory(e) && (!e.state || e.state === "有效"));
+  const conceptCounts = new Map();
+  for (const e of visible) {
+    const seen = new Set();
+    for (const raw of [...(e.concepts || []), ...(e.projectLink ? [e.projectLink] : [])]) {
+      const name = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      conceptCounts.set(name, (conceptCounts.get(name) || 0) + 1);
+    }
+  }
+  const topConcepts = [...conceptCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 15);
+  return { visible, topConcepts };
+}
+
 // 记忆索引：一个文件装下全部有效非私密条目的标题，AI 一次 cat/grep 就能看到所有记忆，
 // 不依赖文件名长度（文件名有 255 字节上限，中文约 85 字就会截断）。
 export function renderMemoryIndex(entries = [], at = "") {
   const stamp = at || new Date().toISOString().slice(0, 16).replace("T", " ");
-  const visible = (entries || []).filter((e) => e && !e.private && (!e.state || e.state === "有效"));
+  const { visible, topConcepts } = summarizeMemoryIndex(entries);
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
   let verifiedCount = 0;
   const projects = new Set();
-  const conceptCounts = new Map();
   for (const e of visible) {
     if (e.kind && Object.hasOwn(byKind, e.kind)) byKind[e.kind]++;
     if (e.verified) verifiedCount++;
     if (e.project) projects.add(e.project);
-    const seenConcept = new Set();
-    for (const raw of [...(e.concepts || []), ...(e.projectLink ? [e.projectLink] : [])]) {
-      const name = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
-      const lk = name.toLowerCase();
-      if (!name || seenConcept.has(lk)) continue;
-      seenConcept.add(lk);
-      conceptCounts.set(name, (conceptCounts.get(name) || 0) + 1);
-    }
   }
   const rows = [...visible]
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.title || a.text).localeCompare(String(b.title || b.text)))
@@ -525,7 +535,6 @@ export function renderMemoryIndex(entries = [], at = "") {
     `已确认 ${verifiedCount}`,
   ];
   const projectLine = projects.size ? `涉及项目：${[...projects].slice(0, 12).join("、")}${projects.size > 12 ? "…" : ""}` : "";
-  const topConcepts = [...conceptCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15);
   const conceptLine = topConcepts.length ? `高频概念：${topConcepts.map(([name, n]) => `[[${name}]](${n})`).join(" · ")}` : "";
   return [
     "# 记忆索引",
@@ -533,7 +542,7 @@ export function renderMemoryIndex(entries = [], at = "") {
     `共 ${visible.length} 条有效非私密记忆 · 由插件生成（${stamp}）。这里只有标题，正文在各自文件里。`,
     `分布：${statsParts.join(" · ")}${projectLine ? `｜${projectLine}` : ""}`,
     ...(conceptLine ? [conceptLine] : []),
-    "AI 用法：`grep -h '^title:' 记忆/*.md`、直接读这个文件，或用 `memory-query.mjs` / MCP 检索。",
+    "AI 用法：直接读这个文件，或用 `memory-query.mjs` / MCP 检索。",
     "",
     ...(rows.length ? rows : ["- （还没有记忆）"]),
     "",

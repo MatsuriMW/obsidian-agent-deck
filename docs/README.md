@@ -1,7 +1,7 @@
 # Agent Deck 文档导航
 
 - [`../AGENTS.md`](../AGENTS.md)：源码边界、模块-Spec 快速路由、核心不变式与完整门禁命令。
-- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前交付基线（`v1.13.44`）、双平台实测边界、活跃 Backlog 与快捷键速查（安装时同步为库内 `README-交接.md`）。
+- [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：当前变更与实测范围、活跃 Backlog 与快捷键速查（仓库安装脚本同步为库内 `README-交接.md`）。
 - [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md)：`src/` 全量模块目录树 × 分层依赖 DAG × 跨宿主 API（`plugin.api` / `clientBridge` / `app.hostBridge`）。
 
 ## 1. 活契约（Living Specs — 改动对应模块必须同步）

@@ -2003,7 +2003,7 @@ export default {
   "让 Claude Code、Codex、Antigravity、Cursor 等在库外直接检索全库笔记（FTS5）与 Dream 记忆": "讓 Claude Code、Codex、Antigravity、Cursor 等在庫外直接檢索全庫筆記（FTS5）與 Dream 記憶",
   "让 Claude Code、Codex、Antigravity、Cursor、OpenCode 等在库外直接检索与溯源 Dream 记忆": "讓 Claude Code、Codex、Antigravity、Cursor、OpenCode 等在庫外直接檢索與溯源 Dream 記憶",
   "已就绪 v{v}": "已就緒 v{v}",
-  "未安装（需重新运行 install:plugin）": "未安裝（需重新執行 install:plugin）",
+  "未就绪（请重载插件）": "未就緒（請重新載入外掛）",
   "版本过期（当前 v{a} / 期望 v{e}）": "版本過期（目前 v{a} / 期望 v{e}）",
   "未检测到 Vault 路径": "未偵測到 Vault 路徑",
   "复制 MCP 配置 JSON": "複製 MCP 設定 JSON",

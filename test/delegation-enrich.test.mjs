@@ -213,33 +213,28 @@ test("ContextBundle 联合 enrichPrompt：同时扫描祖先链双链，且稳�
   );
 });
 
-test("memoryToolHint 读取 索引.md 的有效条数、高频概念并附带 --project 过滤提示", async () => {
+test("memoryToolHint 核对实际记忆文件，忽略旧索引中的待审主题", async () => {
   const vault = makeVault();
   const memDir = path.join(vault, "Agent Deck", "记忆");
-  fs.writeFileSync(
-    path.join(memDir, "索引.md"),
-    [
-      "# 记忆索引",
-      "",
-      "共 3 条有效非私密记忆 · 由插件生成。",
-      "分布：项目经验 2 · 偏好 1 · 事实 0 · 待验证规律 0 · 已确认 2",
-      "高频概念：[[Agent Deck]](3) · [[Obsidian]](2) · [[CodeRabbit]](1)",
-    ].join("\n"),
-  );
-  const d = makeDelegator(vault);
-  const hint = await d.memoryToolHint({ projectName: "Agent Deck" });
-  const hintLines = hint.split("\n");
   const scriptPath = path.join(vault, ".obsidian", "plugins", "agent-deck", "scripts", "memory-query.mjs");
-  assert.equal(hintLines[0], `需要更多背景时：node "${scriptPath}" search "关键词"`, "首行契约保持不变");
-  assert.match(hintLines[1], /共 3 条有效记忆/);
-  assert.match(hintLines[1], /--project "Agent Deck"/);
-  assert.match(hintLines[1], /常见主题：Agent Deck \/ Obsidian \/ CodeRabbit/);
-
-  // 索引里写明 0 条有效非私密记忆时，即使目录内有已拒绝文件也不误报条数。
-  fs.writeFileSync(path.join(memDir, "已拒绝条目.md"), "---\nstate: 已拒绝\n---\n拒绝\n");
-  fs.writeFileSync(path.join(memDir, "索引.md"), "# 记忆索引\n\n共 0 条有效非私密记忆 · 由插件生成。\n");
-  const emptyHint = await d.memoryToolHint();
-  assert.equal(emptyHint, `需要更多背景时：node "${scriptPath}" search "关键词"`);
+  const head = `需要更多背景时：node "${scriptPath}" search "关键词"`;
+  try {
+    fs.writeFileSync(path.join(memDir, "索引.md"), "# 记忆索引\n\n共 7 条有效非私密记忆。\n高频概念：[[待审概念]](7)\n");
+    fs.writeFileSync(path.join(memDir, "有效.md"), "---\nkind: fact\nstate: 有效\nconcepts:\n  - \"[[Agent Deck]]\"\n---\n有效经验。\n");
+    fs.writeFileSync(path.join(memDir, "待审.md"), "---\nkind: fact\nstate: 有效\nstatus: proposed\nconcepts:\n  - \"[[待审概念]]\"\n---\n待审经验。\n");
+    fs.writeFileSync(path.join(memDir, "私密.md"), "---\nkind: fact\nstate: 有效\nprivate: true\n---\n私密经验。\n");
+    const d = makeDelegator(vault);
+    const hint = await d.memoryToolHint({ projectName: "Agent Deck" });
+    assert.equal(hint.split("\n")[0], head);
+    assert.match(hint, /共 1 条有效记忆/);
+    assert.match(hint, /--project "Agent Deck"/);
+    assert.match(hint, /常见主题：Agent Deck/);
+    assert.doesNotMatch(hint, /待审概念/);
+    fs.unlinkSync(path.join(memDir, "有效.md"));
+    assert.equal(await d.memoryToolHint(), head);
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+  }
 });
 
 test("memoryToolHint 包含全库 vault-* 入口与仓库 AGENTS.md / CLAUDE.md 分工提示", async () => {
@@ -249,7 +244,7 @@ test("memoryToolHint 包含全库 vault-* 入口与仓库 AGENTS.md / CLAUDE.md 
   try {
     fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "# rules\n");
     fs.writeFileSync(path.join(repoDir, "CLAUDE.md"), "# claude\n");
-    fs.writeFileSync(path.join(vault, "Agent Deck", "记忆", "索引.md"), "# 记忆索引\n\n共 5 条有效非私密记忆 · 由插件生成。\n");
+    fs.writeFileSync(path.join(vault, "Agent Deck", "记忆", "事实.md"), "---\nkind: fact\nstate: 有效\n---\n有效经验。\n");
 
     assert.deepEqual(detectRepoRuleFiles(repoDir, vault), ["AGENTS.md", "CLAUDE.md"]);
     assert.deepEqual(detectRepoRuleFiles(vault, vault), [], "Vault 自身目录不算外部仓库规则");

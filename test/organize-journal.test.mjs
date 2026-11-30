@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
-import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING } from '../src/organize-journal.js';
+import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } from '../src/organize-journal.js';
 import { taskLineAt } from '../src/journal.js';
 
 const sid = '11111111-2222-3333-4444-555555555555';
+
+{
+  const meeting = '- 10:00–11:00 上午会议';
+  const sleep = '- 02:46–09:42 😴 睡觉 ^sleep-record';
+  const child = '  - 原有备注 [[日记链接]]';
+  const note = ['---', 'day: 2026-11-30', '---', '## 固定事件', meeting, '', sleep, child, '', '## 备注', '```md', meeting, sleep, '```', ''];
+  const plugin = { app: { plugins: { plugins: { 'nautilus-spiral': { api: { parseJournal: text => text.split(/\r?\n/).flatMap((line, i) =>
+    line === meeting ? [{ kind: 'event', line: i }] : line === sleep ? [{ kind: 'event', line: i, morningSleep: true }] : [],
+  ) } } } } } };
+  const original = note.join('\r\n');
+  const actual = orderMorningSleep(plugin, original);
+  assert.equal(actual, ['---', 'day: 2026-11-30', '---', '## 固定事件', sleep, child, meeting, '', '', '## 备注', '```md', meeting, sleep, '```', ''].join('\r\n'));
+  assert.equal(orderMorningSleep(plugin, actual), actual);
+  assert.equal(orderMorningSleep({}, original), original);
+}
 const source = [
   '---', 'journal: 每日', '---',
   '- DONE 09:00 手写完成',

@@ -312,6 +312,7 @@ function computeIdfMap(entries = []) {
   for (const [w, count] of df) idf.set(w, Math.log((n + 1) / (count + 1)) + 1);
   return idf;
 }
+var isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
 function scoreMemoryEntry(entry, wanted, {
   idf = null,
   projectName = "",
@@ -328,7 +329,7 @@ function scoreMemoryEntry(entry, wanted, {
   if (!entry || !wanted?.size && !graphHit) return zero;
   const st = String(entry.status || "").trim().toLowerCase();
   const verdict = String(entry.verdict || "").trim().toLowerCase();
-  if (!includeInactive && st === "deprecated" || st === "rejected" || !includeProposed && st === "proposed" || verdict === "refuted") return zero;
+  if (!includeInactive && st === "deprecated" || st === "rejected" || !includeProposed && isProposedMemory(entry) || verdict === "refuted") return zero;
   const stale = isMemoryStale(entry, nowMs);
   if (stale && !includeStale) return { ...zero, stale: true };
   const textTerms = terms(entry.text);
@@ -1471,7 +1472,6 @@ var MEM_CACHE = /* @__PURE__ */ new Map();
 function clearMemoryCache() {
   MEM_CACHE.clear();
 }
-var isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
 function loadMemories(vault, { includeArchived = false, configDir = "", bypassCache = false } = {}) {
   const dir = memoryDirOf(vault, { configDir });
   const realVault = realPathSafe(vault);

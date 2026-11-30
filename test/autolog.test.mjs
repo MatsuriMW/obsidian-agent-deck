@@ -518,7 +518,10 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   baseDate.setHours(10, 0, 0, 0);
   const tEnd1 = baseDate.getTime() + 12 * 60000; // 10:12
   const tEnd2 = baseDate.getTime() + 28 * 60000; // 10:28
-  const p = fakePlugin("", [], {
+  const p = fakePlugin("", [
+    { sid: sid1, agent: "claude", segs: [[600, 612]] },
+    { sid: sid2, agent: "codex", segs: [[612, 628]] },
+  ], {
     [sid1]: { agent: "claude", state: "wait", lastAt: tEnd1 },
     [sid2]: { agent: "codex", state: "wait", lastAt: tEnd2 },
   }, { dayCutoff: 0 });
@@ -906,6 +909,65 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   const untouched = sync.keywords(out);
   check("JournalSync skips instant archive DONE when autoLogArchiveDone is false",
     !/- DONE .*进行中归档/m.test(untouched), untouched);
+}
+{ // 混合自动记录与显式链接，两条会话都归档后才完成。
+  const auto = "67f52b28-6deb-4aa9-9f0f-1350b63a0c01";
+  const linked = "67f52b28-6deb-4aa9-9f0f-1350b63a0c02";
+  const id = J.makeBlockId(auto, "claude", "mixed");
+  const title = "🤖 **混合绑定**";
+  const note = `- DOING ${title} ^${id}\n${J.linkLine("\t", "claude", "另一会话", linked)}`;
+  const p = fakePlugin(note, [], {
+    [auto]: { agent: "claude", state: "run", lastAt: Date.now() },
+    [linked]: { agent: "claude", state: "run", lastAt: Date.now() },
+  }, { autoLogState: { [dayKeyToday(DEFAULTS)]: { [auto]: { key: title, blockId: id, status: "doing", agent: "claude" } } } });
+  const log = new AutoLog(p);
+  const current = p.settings.autoLogState[p.day];
+  p.usage.summary = () => ({ list: [{ sid: auto, agent: "claude", min: 4, segs: nowSegs(4) }] });
+  p.usage.archived = new Set([auto]);
+  await log.runOnce({ fallback: true, manual: true, notify: false });
+  check("自动整理也保留尚有显式会话的任务", !p.journal.includes("- DONE") && p.journal.includes(linked), p.journal);
+  const pastDay = "2000_01_01";
+  p.settings.autoLogState[pastDay] = current;
+  p.files.set(log.journalPath(pastDay), { path: log.journalPath(pastDay), extension: "md" });
+  await log.archivePast(p.usage.archived, p.day);
+  check("补归档历史日记也保留尚有显式会话的任务", !p.journal.includes("- DONE"), p.journal);
+  delete p.settings.autoLogState[pastDay];
+  p.usage.summary = () => ({ list: [] });
+  const sync = new JournalSync(p);
+  for (const sid of [auto, linked]) {
+    p.usage.archived = new Set([sid]);
+    const next = sync.keywords(note);
+    check(`混合绑定只归档 ${sid} 时保持进行中`, !next.includes("- DONE") && next.includes(linked), next);
+  }
+  p.usage.archived = new Set([linked]);
+  const otherTask = note.replace(`^${id}`, "^ad-unrelated-same-title");
+  check("显式绑定归档时，不把有不同块号的同名自动任务当成另一个会话",
+    sync.keywords(otherTask).startsWith("- DONE"), otherTask);
+  p.usage.archived = new Set([auto, linked]);
+  const done = sync.keywords(note);
+  check("全部会话归档后完成并保留链接", done.startsWith("- DONE") && done.includes(linked), done);
+  check("缺少活动时段时不补写耗时", !done.includes("⏱"), done);
+  check("归档后同步标记自动记录", p.settings.autoLogState[p.day][auto].archivedDone === true, done);
+}
+{
+  const sleep = "- 02:46–09:42 😴 睡觉 ^sleep-note";
+  const meeting = "- 10:00–11:00 上午会议";
+  const manual = "- TODO 检查睡眠报告";
+  const note = ["## 固定事件", meeting, "", sleep, "", "## 待办", manual, ""].join("\n");
+  const sid = "sleep-related-session";
+  const p = fakePlugin(note, [{ sid, agent: "claude", min: 5, segs: nowSegs(5) }]);
+  p.app.plugins.plugins["nautilus-spiral"] = { api: { parseJournal: text => text.split(/\r?\n/).flatMap((line, index) =>
+    line === meeting ? [{ kind: "event", line: index }] : line === sleep ? [{ kind: "event", line: index, morningSleep: true }] : [],
+  ) } };
+  const log = new AutoLog(p);
+  let candidates = [];
+  log.ask = async (_items, open) => {
+    candidates = open.map(item => item.label);
+    return new Map([[sid, { label: "核对睡眠报告", matchKey: J.workKey("😴 睡觉"), todos: [] }]]);
+  };
+  await log.runOnce({ fallback: true, manual: false, notify: false });
+  check("自动归类保护凌晨睡眠并先于同组固定事件", p.journal.includes(sleep + "\n") && p.journal.indexOf(sleep) < p.journal.indexOf(meeting), p.journal);
+  check("自动归类不把凌晨睡眠当作待办或会话目标", !candidates.some(label => label.includes("😴 睡觉")) && candidates.includes("检查睡眠报告") && p.journal.includes("🤖 **核对睡眠报告**"), { candidates, journal: p.journal });
 }
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all passed");

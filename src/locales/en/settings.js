@@ -833,7 +833,7 @@ export default {
   "让 Claude Code、Codex、Antigravity、OpenCode、DeepSeek Harness、Cursor 等在库外直接检索全库笔记（FTS5）与 Dream 记忆": "Let Claude Code, Codex, Antigravity, OpenCode, DeepSeek Harness, Cursor, etc. search the full Vault (FTS5) and Dream memories from outside.",
   "让 Claude Code、Codex、Antigravity、Cursor、OpenCode 等在库外直接检索与溯源 Dream 记忆": "Let Claude Code, Codex, Antigravity, Cursor, OpenCode, etc. search and trace Dream memories directly from outside Obsidian.",
   "已就绪 v{v}": "Ready v{v}",
-  "未安装（需重新运行 install:plugin）": "Not installed (run install:plugin)",
+  "未就绪（请重载插件）": "Unavailable (reload the plugin)",
   "版本过期（当前 v{a} / 期望 v{e}）": "Version mismatch (installed v{a} / expected v{e})",
   "未检测到 Vault 路径": "Vault path unavailable",
   "复制 MCP 配置 JSON": "Copy MCP Config JSON",

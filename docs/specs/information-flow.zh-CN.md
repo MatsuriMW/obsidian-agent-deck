@@ -184,7 +184,7 @@ flowchart TB
 |---|---|
 | **Dream 触发环** | 构建载荷时（`dream-memory` resolver），即**派发那一刻**；不是运行中、不是回写后，**续聊不会重复注入** |
 | **命中与预算** | 词面重合 ≥ 2 词（中文二元组 / ≥4 字符非停用英文技术词 / 元数据补盲），只取 `state=有效` 且有 `kind`（跳过 `private: true`）；最多 **5 条 / 1200 字**；M2 起按 `resolveDispatchFolder` 结果做工程域 vs 个人域分流（通用问答保持 0 注入） |
-| **记忆索引与门禁** | `renderMemoryIndex()` 生成 `索引.md`（M1.1 过滤 `private` 与非 `有效` 条目并按域/类型分组）；M3.1 接通 `RunTrace` 轨迹诊断 → `eval-context.mjs` Golden 集门禁 |
+| **记忆索引与门禁** | `renderMemoryIndex()` 生成 `索引.md`（过滤私密、待审和非有效条目。草稿的条数与常见概念从记忆文件计算）；M3.1 接通 `RunTrace` 轨迹诊断 → `eval-context.mjs` Golden 集门禁 |
 | **长回答外存** | 后台回答 ≤500 字直接进子块；>500 字外存 `Agent Deck/Answers/*.md`，日记子块只保留双链 |
 | **Dashboard 统计** | `usage.json` + 日记 `🔗` + `autoLogState` 汇总：总览显示 `缓存读取占比 = cached/(fresh+cached)`；「模型分布」表在 `问答轮次` 列括号内展示 `(tokens/轮)`，在 `缓存命中` 列展示比例（因包含重复缓存读取，评测上下文压缩/前缀稳定度时建议重点看未缓存输入 `fresh`） |
 
@@ -195,7 +195,7 @@ flowchart TB
 | 步骤 | 代码坐标 | 说明 |
 |---|---|---|
 | 取块与能力分流 | `src/agent-registry.js` `canAgentReadLocalFiles` / `src/delegation.js` `resolveBlockContext` / `src/note-delegation.js` / `src/harness.js` `resolveDelegationContext` | 按目标 Agent 与工作位置自动分流 `entryMapMode`（CLI/ACP 后台与终端只给入口地图 + OKF 元信息 + 标题 TOC / 行数提示；桌面粘贴保留 ≤3 篇摘要内联、第 4 篇起指针、坏锚点告警与 950 token 加权预算压缩），`extractTaskProgress` 对 `1%–99%` 任务注入基于已有进度继续提示，`note-hygiene.js` + `readVaultFileStrict()` 排除日记 AI 日志子树、`private: true` 与排除目录 |
-| Dream 注入与索引 | `src/memory-commands.js` → `src/dream.js` / `src/memory-query-core.js` / `src/memory-store.js` | `MIN_MEMORY_OVERLAP = 2`（含英文技术词、CJK 去停用词与 1–2 跳图谱扩散）、`limit = 5`、`maxChars = 1200`；`dream-memory` 接入任务域分流与 OKF 信任加权（单一真源收口进 `memory-query-core.js`）；`status: proposed` 默认隔离、`renderMemoryIndex` 严格过滤 `state === "有效"` 与非 `private: true` |
+| Dream 注入与索引 | `src/memory-commands.js` → `src/dream.js` / `src/memory-query-core.js` / `src/memory-store.js` | `MIN_MEMORY_OVERLAP = 2`（含英文技术词、CJK 去停用词与 1–2 跳图谱扩散）、`limit = 5`、`maxChars = 1200`；`dream-memory` 接入任务域分流与 OKF 信任加权（单一真源收口进 `memory-query-core.js`）；`status: proposed` 默认隔离、`renderMemoryIndex` 接受有效条目，过滤私密和待审条目 |
 | 拼装 ContextBundle | `src/harness.js` `createContextBundle` / `renderContextBundle` / `buildDelegationPayload` | 按**前稳后动**顺序生成结构化包（`prefix` → `entries` → `tail`），`compressLinkedSectionForBudget` 双语保留元信息与章节目录，永不截断任务正文 |
 | 富化、仓内规则与工具入口 | `src/delegation.js` `Delegator.enrichPrompt` / `detectRepoRuleFiles` / `memoryToolHint` | 并行扫描祖先链+任务块双链、技能路径、`replyText`、仓内 `AGENTS.md`/`CLAUDE.md` 分工与 `memory_*` / `vault-*` 用法并写入对应槽位后重渲；`AntigravityRunner` 在超长/多行或 Windows `.cmd` 下改走 `agy --input-format stream-json` `stdin` NDJSON |
 | 纯 Node 库级 CLI / MCP 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` (`v10`) + `scripts/memory-mcp.mjs` (`v9`)；Built-in `node:sqlite` FTS5 `trigram` + `cjk_bigrams`（`FTS_SCHEMA_VERSION=3`）与 WAL/`busy_timeout`；默认双向聚焦（`dream.scope = "ai-records"` 仅提炼 AI 记录、`dream.mcp.excludeAiLogs = true` 检索隔离 AI 日志）；设置页 `src/settings-experimental.js` 支持 9 家客户端一键配置与握手检测 |
