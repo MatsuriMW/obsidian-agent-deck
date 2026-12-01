@@ -469,6 +469,12 @@ test("AgentDeckPlugin.onload preserves existing jobs and migrates legacy aiPrima
     p.notice = () => {};
     p.setupRibbon = () => {};
     p.refreshUI = () => {};
+    p.detectedHarnesses = () => ({
+      detected: { codex: true },
+      details: { codex: { installed: true, via: ["bin"] } },
+      installed: ["codex"],
+      missing: [],
+    });
     await p.onload();
 
     assert.deepEqual(p.settings.primaryAgents, ["codex"], "legacy aiPrimary migrates into primaryAgents instead of being shadowed by DEFAULTS");
