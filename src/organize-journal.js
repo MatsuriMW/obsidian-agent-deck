@@ -1,6 +1,7 @@
 import * as J from './journal.js';
 import { readJournalLayout, renderJournalLayout, builtinJournalLayout } from './journal-layout.js';
 import { splitFrontMatterLines, findAiInsertPosition } from './journal-policy.js';
+import { parseSpiralFixedEvents } from './spiral-compat.js';
 
 // Journal layout
 //
@@ -35,11 +36,7 @@ function splitFrontMatter(lines) {
 }
 
 function spiralFixedEvents(plugin, text) {
-  const spiral = plugin.app?.plugins?.plugins?.['nautilus-spiral'];
-  try {
-    const items = spiral?.api?.parseJournal?.(text);
-    return Array.isArray(items) ? items.filter(item => item?.kind === 'event') : [];
-  } catch { return []; }
+  return parseSpiralFixedEvents(plugin?.app, text);
 }
 
 export function morningSleepLines(plugin, text) {

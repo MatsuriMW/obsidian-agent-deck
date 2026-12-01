@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin}};export class Notice{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c)}`));
 const {AgentDeckSettingsTab, TABS} = await import('../src/settings.js');
 const {aboutArchitectureMermaid} = await import('../src/settings-about.js');
-const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings} = await import('../src/constants.js');
+const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings, defaultModelFor} = await import('../src/constants.js');
 const {modelCatalogAgents} = await import('../src/agent-registry.js');
 
 assert.deepEqual(TABS.map(([id]) => id), ['delegate', 'record', 'dream', 'experimental', 'about'], 'settings include an experimental features page');
+
+assert.equal(defaultModelFor({ delegate: { codex: { model: 'from-delegate' } }, models: { defaultByAgent: { codex: 'from-legacy' } } }, 'codex'), 'from-delegate');
+assert.equal(defaultModelFor({ delegate: {}, models: { defaultByAgent: { codex: 'from-legacy' } } }, 'codex'), 'from-legacy');
+assert.equal(defaultModelFor({}, 'codex'), DEFAULTS.delegate.codex.model);
 
 const plugin = {settings:deepMerge(DEFAULTS,{}),saveSettings(){}};
 const tab = new AgentDeckSettingsTab({},plugin);
@@ -25,6 +29,8 @@ const migrated = syncDelegationSettings(deepMerge(DEFAULTS, {}), {
 assert.equal(migrated.delegate.codex.model, 'legacy-codex');
 assert.equal(migrated.delegate.claude.effort, 'max');
 assert.equal(migrated.delegate.dsh.effort, 'off');
+assert.equal(migrated.models.defaultByAgent, undefined);
+assert.equal(migrated.models.effortByAgent, undefined);
 
 // Catalog draft save/discard only touches catalog fields and never overwrites newer delegation defaults.
 tab.modelsDraft();
@@ -34,7 +40,8 @@ await tab.setDefaultEffort('claude', 'max');
 await tab.setDefaultEffort('codex', 'low');
 await tab.setDefaultEffort('dsh', 'off');
 assert.equal(plugin.settings.delegate.codex.model, 'custom-model');
-assert.equal(plugin.settings.models.defaultByAgent.codex, 'custom-model');
+assert.equal(plugin.settings.models.defaultByAgent, undefined);
+assert.equal(plugin.settings.models.effortByAgent, undefined);
 assert.ok(tab.draft.enabled.includes('custom-model'));
 // Simulate stale fields on draft to verify saveDraft/discardDraft ignore them.
 tab.draft.defaultByAgent = { claude: 'stale-claude', codex: 'stale-codex' };
@@ -45,7 +52,7 @@ assert.equal(plugin.settings.delegate.claude.effort, 'max', 'saveDraft does not 
 assert.equal(plugin.settings.delegate.codex.effort, 'low');
 assert.equal(plugin.settings.delegate.dsh.effort, 'off');
 assert.equal(plugin.settings.delegate.codex.model, 'custom-model', 'saveDraft does not overwrite delegation model');
-assert.equal(plugin.settings.models.defaultByAgent.codex, 'custom-model');
+assert.equal(plugin.settings.models.defaultByAgent, undefined);
 assert.equal(plugin.settings.delegate.target, 'claude');
 
 tab.draft.pinned.push('unsaved-pin');
@@ -370,7 +377,7 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   assert.ok(upgraded.models.enabled.includes('dsh-default'), 'upgraded vault receives dsh-default option once');
   assert.ok(upgraded.models.enabled.includes('minimax-default') && upgraded.models.enabled.includes('gemini-default'), 'upgraded vault seeds new built-in *-default models once');
   assert.equal(upgraded.delegate.dsh.model, 'dsh-default', 'legacy built-in DSH preset migrates to dsh-default');
-  assert.equal(upgraded.models.defaultByAgent.dsh, 'dsh-default');
+  assert.equal(upgraded.models.defaultByAgent, undefined);
   assert.equal(upgraded.dshDefaultSeeded, true);
 
   // Explicit user override afterwards survives re-sync, as do custom third-party DSH models on upgrade.

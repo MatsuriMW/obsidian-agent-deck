@@ -1,13 +1,13 @@
-import fs from "fs";
-import path from "path";
 import { archiveCompletedTo } from "./journal-archive.js";
 import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
-import { readJournalLayout, configuredJournalLayout, repairJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
+import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY } from "./journal-policy.js";
 import { openSharedJournalSetupModal } from "./journal-setup-modal.js";
 import { activeJob } from "./workflow.js";
 import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
-import { isDesktopHost, vaultConfigDir } from "./host-bridge.js";
+import { isDesktopHost } from "./host-bridge.js";
+import { blockSessionMap } from "./ai-records.js";
+import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
 import { normalizeProjectRoot } from "./readers.js";
 import { ArchiveTargetModal, askJournalMarkerRepair } from "./dialog.js";
 import * as J from "./journal.js";
@@ -20,8 +20,6 @@ import { ProjectWorkbenchModal } from "./workbench-modal.js";
 import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "./project-workbench.js";
 import { setTaskBoardEffect, taskBoardMode } from "./fractal-board.js";
 
-const fsp = fs.promises;
-
 // Which journal the two commands act on: the note you are looking at when it
 // sits next to today's journal, otherwise today's journal.
 export function journalTarget(plugin) {
@@ -30,11 +28,7 @@ export function journalTarget(plugin) {
 }
 
 export async function journalPlan(plugin, file, base) {
-  const tracked = new Map();
-  const add = (id, sid) => { if (!id) return; if (!tracked.has(id)) tracked.set(id, new Set()); if (sid) tracked.get(id).add(sid); };
-  for (const day of Object.values(plugin.settings.autoLogState || {})) for (const [sid, rec] of Object.entries(day)) if (!rec.skip && !rec.gone) add(rec.blockId, sid);
-  for (const [sid, rec] of Object.entries(plugin.settings.taskBindings || {})) add(rec.blockId, sid);
-  for (const job of Object.values(plugin.jobs)) if (job.path === file.path) add(job.blockId, job.sessionId);
+  const tracked = blockSessionMap(plugin, { filePath: file.path, excludeSkipped: true, includeUnboundBlock: true });
   const turns = new Map(Object.entries(plugin.settings.archiveTaskTurns || {}));
   for (const [sid, meta] of plugin.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
   for (const job of Object.values(plugin.jobs)) if (job.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter(m => m.role === "user").length || 0));
@@ -61,12 +55,9 @@ export async function writeJournal(plugin, file, base, next) {
 
 // 确定性无损自愈：先最小补齐标记；补不齐但可见 ## 标题与 --- 框架完整时，剥掉残余坏标记交给标题边界接管。
 export function autoHealJournalMarkers(plugin, base) {
-  const layout = configuredJournalLayout(plugin.settings);
-  const fixed = repairJournalLayout(base, layout);
-  if (fixed) return fixed;
-  const stripped = stripJournalLayout(base);
-  if (stripped !== base && hasBoundedJournalFrame(stripped, layout)) return stripped;
-  return null;
+  return healJournalLayout(base, configuredJournalLayout(plugin.settings), {
+    canStripFallback: hasBoundedJournalFrame,
+  })?.text || null;
 }
 
 // Rebuild only the bounded task sections; outside notes remain untouched.
@@ -132,7 +123,7 @@ export async function organizeJournal(plugin, file = plugin.journalTarget()) {
 
 // 分区标记被删掉且无法无损自愈时先问一句：点头才重建，不点头一个字都不动。
 export async function repairJournalMarkers(plugin, file, base, { retry } = {}) {
-  const fixed = repairJournalLayout(base, configuredJournalLayout(plugin.settings));
+  const fixed = healJournalLayout(base, configuredJournalLayout(plugin.settings))?.text;
   const mode = fixed ? "repair" : "rebuild";
   const firstTime = !plugin.settings.journalMarkerIntroShown;
   const go = await askJournalMarkerRepair(plugin.app, { mode, firstTime, notes: [file.path] });
@@ -161,7 +152,7 @@ export async function logNowWithMarkerGuard(plugin, options) {
   if (firstTime) { plugin.settings.journalMarkerIntroShown = true; await plugin.saveSettings(); }
   if (!go) { plugin.notice(t("分区标记没动；补上分区标记和 --- 分割线后再整理")); return r; }
   for (const { file, base } of needAsk) {
-    const next = repairJournalLayout(base, configuredJournalLayout(plugin.settings)) || stripJournalLayout(base);
+    const next = healJournalLayout(base, configuredJournalLayout(plugin.settings))?.text || stripJournalLayout(base);
     await plugin.writeJournal(file, base, next);
   }
   return plugin.autoLog.logNow(options);
@@ -404,41 +395,13 @@ export async function ensureNoteFile(plugin, targetPath, content = "") {
 }
 
 export async function restoreNautilusAgentBar(plugin) {
-  const p = path.join(plugin.vaultPath, vaultConfigDir(plugin.app), "plugins", "nautilus-spiral", "data.json");
-  try {
-    const data = JSON.parse(await fsp.readFile(p, "utf8"));
-    if (data.agentStatus !== true) {
-      data.agentStatus = true;
-      await fsp.writeFile(p, JSON.stringify(data, null, 1), "utf8");
-    }
-  } catch { /* not installed */ }
-  const naut = plugin.app.plugins && plugin.app.plugins.plugins && plugin.app.plugins.plugins["nautilus-spiral"];
-  if (naut && naut.settings) {
-    naut.settings.agentStatus = true;
-    try { await naut.saveData?.(naut.settings); } catch { /* best-effort */ }
-    try { naut.tickAgents?.(); } catch { /* best-effort */ }
-  }
+  await setSpiralAgentBarVisible(plugin, true, { backup: false });
   plugin.notice(t("已恢复螺旋日程右下角的 Agent 汇总"), 6000);
 }
 
 export async function hideNautilusAgentBar(plugin) {
   if (process.platform !== "darwin" || isDesktopHost(plugin.app) || plugin.settings.menuBarHideNautilus === false) return;
-  const p = path.join(plugin.vaultPath, vaultConfigDir(plugin.app), "plugins", "nautilus-spiral", "data.json");
-  let data = null;
-  try { data = JSON.parse(await fsp.readFile(p, "utf8")); } catch { /* not installed */ }
-  let changed = false;
-  if (data && data.agentStatus !== false) {
-    try { await fsp.copyFile(p, p + `.agent-deck-backup-${Date.now()}`); } catch { /* best-effort */ }
-    data.agentStatus = false;
-    try { await fsp.writeFile(p, JSON.stringify(data, null, 1), "utf8"); changed = true; } catch { /* keep going */ }
-  }
-  const naut = plugin.app.plugins && plugin.app.plugins.plugins && plugin.app.plugins.plugins["nautilus-spiral"];
-  if (naut && naut.settings) {
-    if (naut.settings.agentStatus !== false) changed = true;
-    naut.settings.agentStatus = false;
-    try { await naut.saveData?.(naut.settings); } catch { /* best-effort */ }
-    try { naut.tickAgents?.(); } catch { /* the bar may not be built yet */ }
-  }
+  const { changed } = await setSpiralAgentBarVisible(plugin, false, { backup: true });
   if (changed && !plugin.settings.menuBarMigrated) {
     plugin.settings.menuBarMigrated = true;
     await plugin.saveSettings();
@@ -450,22 +413,23 @@ export async function hideNautilusAgentBar(plugin) {
 }
 
 export function getOwnJournalPolicy(plugin) {
-  return normalizeJournalPolicy(plugin.settings.journalPolicy, {
+  const rawPolicy = plugin.settings.journalPolicy;
+  const legacyManual = !rawPolicy?.configured && plugin.settings.journalAutoCreate === false;
+  return normalizeJournalPolicy(legacyManual ? { ...(rawPolicy || {}), mode: "manual" } : rawPolicy, {
     legacyAutoCreate: plugin.settings.journalAutoCreate !== false,
   });
 }
 
 export function getJournalPolicy(plugin) {
   const own = plugin.getOwnJournalPolicy();
-  const spiral = plugin.app?.plugins?.plugins?.["nautilus-spiral"];
-  const peerRaw = typeof spiral?.getOwnJournalPolicy === "function" ? spiral.getOwnJournalPolicy() : null;
+  const peerRaw = readSpiralJournalPolicy(plugin.app);
   if (!peerRaw) return own;
   const peer = normalizeJournalPolicy(peerRaw);
   const peerWins = (peer.configured && !own.configured)
     || (peer.updatedAt > own.updatedAt && (peer.configured || !own.configured));
   if (peerWins) {
     plugin.settings.journalPolicy = { ...peer };
-    plugin.settings.journalAutoCreate = peer.mode === "auto";
+    delete plugin.settings.journalAutoCreate;
     plugin.saveSettings().catch(() => {});
     return peer;
   }
@@ -487,9 +451,9 @@ export async function applySharedJournalPolicy(plugin, policy, { from = "" } = {
     && own.updatedAt === incoming.updatedAt;
   if (same) return;
   plugin.settings.journalPolicy = { ...incoming };
-  plugin.settings.journalAutoCreate = incoming.mode === "auto";
+  delete plugin.settings.journalAutoCreate;
   await plugin.saveSettings();
-  if (plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) {
+  if (plugin.settingTab && plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) {
     plugin.settingTab.display();
   }
 }
@@ -504,10 +468,9 @@ export async function updateJournalPolicy(plugin, patch = {}) {
     updatedAt: Number(patch.updatedAt) || Date.now(),
   });
   plugin.settings.journalPolicy = { ...next };
-  plugin.settings.journalAutoCreate = next.mode === "auto";
+  delete plugin.settings.journalAutoCreate;
   await plugin.saveSettings();
-  const spiral = plugin.app?.plugins?.plugins?.["nautilus-spiral"];
-  try { await spiral?.applySharedJournalPolicy?.(next, { from: "agent-deck" }); } catch { /* peer sync best-effort */ }
+  await pushSpiralJournalPolicy(plugin.app, next, { from: "agent-deck" });
   try { plugin.app?.workspace?.trigger?.("shared:journal-policy-changed", { from: "agent-deck", policy: next }); } catch { /* ignore */ }
   return next;
 }

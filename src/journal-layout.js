@@ -353,3 +353,15 @@ export function renderJournalLayout({ head, done, active, todo = '', notes = '',
   if (layout.order.includes('todo')) return head + `${START}\n\n---\n${bands.join('\n\n---\n')}\n\n---\n${END}` + tail;
   return [head.trimEnd(), `${START}\n${bands.join('\n\n---\n\n')}\n${END}`, tail].filter(Boolean).join('\n\n').replace(/\n*$/, '\n');
 }
+
+export function healJournalLayout(text, layout, { canStripFallback = null } = {}) {
+  const fixed = repairJournalLayout(text, layout);
+  if (fixed) return { text: fixed, kind: 'repair' };
+  if (typeof canStripFallback === 'function') {
+    const stripped = stripJournalLayout(text);
+    if (stripped !== text && canStripFallback(stripped, layout)) {
+      return { text: stripped, kind: 'strip-bounded' };
+    }
+  }
+  return null;
+}

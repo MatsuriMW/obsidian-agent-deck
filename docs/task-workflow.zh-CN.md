@@ -4,6 +4,16 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.13.53 架构审查收敛、螺旋日程日界同步与测试精简（2026-12-01）
+
+- **Codex 审查修复与冗余收口**：
+  - `onload` 与持久化保护：`normalizeLoadedSettings`、`savePluginSettings`、`savePluginJobs` 防止启动初期尚未恢复 `jobs` 时覆盖磁盘既有委派作业；清理 `aiPrimary` 迁移死分支。
+  - 状态机与退役配置收口：`src/journal.js` 新增统一 `isManualTaskState` / `markRecordDone` / `reopenArchivedRecord` 供 `autolog.js` 与 `sync.js` 共用；退役 `models.defaultByAgent`/`effortByAgent`（统一由 `defaultModelFor()` 读取）与 `journalAutoCreate` 双写（在 `normalizeLoadedSettings` 一次性迁入 `journalPolicy.mode = "manual"`）；修复 `applySharedJournalPolicy` 空 `settingTab`/`activeTab` 判空。
+  - 公共原语去重与螺旋日程伴生收敛：`healJournalLayout`（`src/journal-layout.js`）、`refreshAgentWatchers`/`closeAllAgentWatchers`（`src/agent-watchers.js`）、`inCode`、`readHooksJson`、`normalizeProjectKey`、`loadNodeSqlite`（加入 `lint-arch.mjs` `CONTEXT_CORE_ALLOWED_INTERNAL` 白名单）、`src/spiral-compat.js`（螺旋日程兼容层）与 `effectiveDayCutoff`（`src/scan-coordinator.js`）。
+  - **统一层日界坐标偏移修复（`src/scan-coordinator.js`、`test/next-round-fixes.test.mjs`、`docs/specs/architecture-and-boundaries.md`）**：`spiralUsageSnapshot()` 优先按螺旋日程 `journalDayCutoff`（回退 `settings.dayCutoff`）为 `segs` / `by[agent].segs` / `list[].segs` 补回 `+dayCutoff * 60` 分钟偏移（不改写原对象，并跳过自带零点坐标的 `imported === "nautilus"` 历史天）。
+  - 测试整合（127 → 124 套，零断言损失）：将 `block-id-readability.test.mjs` 合并进 `semantic-identifiers.test.mjs`、`background-artifacts.test.mjs` 合并进 `background-output.test.mjs`、`running-projects.test.mjs` 合并进 `task-status.test.mjs` 并更新 `scripts/run-tests.mjs`。
+- **实测范围与未测空白**：macOS arm64 全量 `npm run lint`、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 及 Node 内置产物冒烟测试通过，并已同步至本地 `马自立` Vault；**未测空白**：Obsidian 桌面端 GUI 实机刷新与 Windows 真机尚未实测。
+
 ## 1.13.52 样式归位与入口 lint（2026-11-30）
 
 记忆看板、Dreaming 设置和记忆相关弹窗的样式已迁入对应模块。架构 lint 检查 `src/styles/index.css` 只包含导入和注释。

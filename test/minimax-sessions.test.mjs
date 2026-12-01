@@ -134,7 +134,7 @@ test("MiniMax Code registration, capabilities, workflow and link helpers", () =>
   assert.ok(AGENT_ORDER.includes("minimax"));
   assert.equal(AGENTS.minimax.name, "MiniMax Code");
   assert.equal(DEFAULTS.agents.minimax, true);
-  assert.equal(DEFAULTS.models.defaultByAgent.minimax, "minimax-default");
+  assert.equal(DEFAULTS.delegate.minimax.model, "minimax-default");
 
   assert.ok(acpAgents().includes("minimax"));
   assert.ok(acpAutoApproveAgents().includes("minimax"));

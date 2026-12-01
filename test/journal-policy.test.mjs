@@ -23,8 +23,16 @@ const {
 const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/journal-setup-modal.js");
 const { planJournal, renderJournal, ensureTopRule } = await import("../src/organize-journal.js");
 const { AutoLog } = await import("../src/autolog.js");
-const { DEFAULTS } = await import("../src/constants.js");
+const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
+const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible } = await import("../src/spiral-compat.js");
+const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+const { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy, blockSessionMap } = await loadPluginBundle(
+  "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal-actions.js'; export { blockSessionMap } from './src/ai-records.js';",
+);
+const fs = await import("node:fs");
+const os = await import("node:os");
+const path = await import("node:path");
 
 test("normalizeJournalPolicy handles fresh installs and legacy autoCreate=false upgrade", () => {
   const fresh = normalizeJournalPolicy(undefined, { legacyAutoCreate: true });
@@ -361,4 +369,88 @@ test("JournalSetupModal switches copy and dismissedDay guard based on whether ta
   mCustom.state.templateText = "## 晨间计划\n{{ai}}\n## 夜间总结";
   await mCustom.refreshTemplateHints();
   assert.equal(mCustom.state.aiPlacement, "placeholder");
+});
+
+test("journalAutoCreate migrates into journalPolicy.mode without dual-write and spiral-compat adapts Spiral cleanly", async () => {
+  // 1. Legacy journalAutoCreate=false migrates once in normalizeLoadedSettings and drops the legacy key
+  const { settings } = normalizeLoadedSettings({ journalAutoCreate: false });
+  assert.equal(settings.journalPolicy.mode, "manual");
+  assert.equal(settings.journalAutoCreate, undefined);
+  assert.equal(DEFAULTS.journalAutoCreate, undefined);
+
+  // 2. updateJournalPolicy and applySharedJournalPolicy keep journalPolicy as single source of truth
+  let pushed = null;
+  const mockApp = {
+    plugins: {
+      plugins: {
+        "nautilus-spiral": {
+          api: {
+            dayCutoff: () => 5,
+            parseJournal: () => [
+              { kind: "event", line: 0, morningSleep: true },
+              { kind: "task", line: 1 },
+            ],
+          },
+          journalDayCutoff: () => 4,
+          applySharedJournalPolicy: async (policy) => { pushed = policy; },
+        },
+      },
+    },
+    workspace: { trigger() {} },
+  };
+  const plugin = {
+    app: mockApp,
+    settings: { journalPolicy: { ...DEFAULT_JOURNAL_POLICY } },
+    saveSettings: async () => {},
+    getOwnJournalPolicy() { return getOwnJournalPolicy(this); },
+    getJournalPolicy() { return this.getOwnJournalPolicy(); },
+  };
+  const updated = await updateJournalPolicy(plugin, { mode: "manual" });
+  assert.equal(updated.mode, "manual");
+  assert.equal(plugin.settings.journalAutoCreate, undefined);
+  assert.equal(pushed?.mode, "manual");
+
+  await applySharedJournalPolicy(plugin, { ...updated, mode: "auto", updatedAt: updated.updatedAt + 10 }, { from: "nautilus-spiral" });
+  assert.equal(plugin.settings.journalPolicy.mode, "auto");
+  assert.equal(plugin.settings.journalAutoCreate, undefined);
+
+  // 3. spiral-compat prefers api.dayCutoff() and filters parseJournal events safely
+  assert.equal(readSpiralDayCutoff(mockApp), 5);
+  assert.deepEqual(parseSpiralFixedEvents(mockApp, "- 02:00-08:00 sleep"), [{ kind: "event", line: 0, morningSleep: true }]);
+
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-spiral-compat-"));
+  try {
+    const spiralDir = path.join(tmpVault, ".obsidian", "plugins", "nautilus-spiral");
+    fs.mkdirSync(spiralDir, { recursive: true });
+    fs.writeFileSync(path.join(spiralDir, "data.json"), JSON.stringify({ agentStatus: true }));
+    const res = await setSpiralAgentBarVisible({ vaultPath: tmpVault, app: mockApp }, false, { backup: true });
+    assert.equal(res.changed, true);
+    const disk = JSON.parse(fs.readFileSync(path.join(spiralDir, "data.json"), "utf8"));
+    assert.equal(disk.agentStatus, false);
+  } finally {
+    fs.rmSync(tmpVault, { recursive: true, force: true });
+  }
+
+  // 4. Unified blockSessionMap handles autoLogState + taskBindings + jobs with optional filters
+  const bmap = blockSessionMap({
+    settings: {
+      autoLogState: {
+        "2026_12_01": {
+          "s-keep": { blockId: "ad-1" },
+          "s-skip": { blockId: "ad-2", skip: true },
+        },
+      },
+      taskBindings: {
+        "s-bind": { blockId: "ad-1" },
+      },
+    },
+    jobs: {
+      j1: { blockId: "ad-3", sessionId: "s-job", path: "日记/2026-12-01.md" },
+      j2: { blockId: "ad-4", sessionId: "s-other", path: "notes/other.md" },
+    },
+  }, { filePath: "日记/2026-12-01.md", excludeSkipped: true, includeUnboundBlock: true });
+  assert.deepEqual([...bmap.get("ad-1")].sort(), ["s-bind", "s-keep"]);
+  assert.equal(bmap.has("ad-2"), false);
+  assert.deepEqual([...bmap.get("ad-3")], ["s-job"]);
+  assert.equal(bmap.has("ad-4"), false);
 });

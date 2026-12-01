@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, ensureTopRule, hasBoundedJournalFrame } from '../src/organize-journal.js';
-import { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout } from '../src/journal-layout.js';
+import { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout, healJournalLayout } from '../src/journal-layout.js';
+import * as J from '../src/journal.js';
 
 const source = '# 随笔\n\n保留上面的文字\n\n---\n## 已完成\n- DONE 完成任务 ^ad-done\n  - ❓ 第1轮：问题\n  - 💬 第1轮：结论\n\n---\n## 进行中\n### DOING\n- DOING 正在做 ^ad-active\n  - 手写子项\n\n---\n\n## 手写原题\n\n\n- DONE 手写完成\n```md\n## 已完成\n\n\n- DONE 示例 ^ad-code\n```\n';
 const orders = [['done','active','notes'],['active','done','notes'],['notes','done','active'],['notes','active','done'],['done','notes','active'],['active','notes','done']];
@@ -207,5 +208,20 @@ console.log('PASS built-in templates: language detection, Chinese/English overri
   // 已有 test case：隔着 --- 在分区之间的 stray text 仍拒绝猜归属
   const mangled = good.replace('<!-- agent-deck:section:done:heading -->', '- DONE 夹在分区外的条目\n<!-- agent-deck:section:done:heading -->');
   assert.equal(repairJournalLayout(mangled, layout), null, 'ambiguous text separated by --- still returns null');
+
+  // healJournalLayout 统一分支：可修复返回 repair，框架完好返回 strip-bounded，否则 null
+  assert.equal(healJournalLayout(spilled, layout)?.kind, 'repair');
+  const shattered = stripJournalLayout(good).replace('## 已完成', '<!-- agent-deck:section:done:end -->## 已完成');
+  assert.equal(healJournalLayout(shattered, layout, { canStripFallback: hasBoundedJournalFrame })?.kind, 'strip-bounded');
+  assert.equal(healJournalLayout(mangled, layout), null);
+  assert.equal(healJournalLayout('<!-- agent-deck:section:done:end -->\n- 普通随笔\n', layout, { canStripFallback: hasBoundedJournalFrame }), null);
+
+  // mergeTasks 共用顶层 blockSpan
+  const merged = J.mergeTasks(
+    '- DOING 🤖 自动任务 ^ad-auto1\n  - 🔗 [Claude](claude://x)\n- TODO 手写任务\n  - 子笔记',
+    0,
+    2,
+  );
+  assert.ok(!merged.error && merged.text.includes('手写任务') && merged.text.includes('子笔记') && merged.text.includes('🔗 [Claude]'), merged);
 }
 console.log('PASS marker recovery: English error code, inline glued markers, deleted sections, and heading-frame fallback');

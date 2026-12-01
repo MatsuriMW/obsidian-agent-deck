@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
 import {
-  AGENTS, AGENT_ORDER, MODEL_CATALOG, DEFAULTS, clamp, dayKey,
+  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor,
 } from "./constants.js";
 import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings-agents.js";
@@ -12,6 +12,8 @@ import { syncModelGroups } from "./model-groups.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
 import { scanAgentWait, scanLimitQueue, resolveExternalState, buildLineProgressInfo } from "./external-state.js";
 import { safeRun } from "./runtime-guard.js";
+import { refreshAgentWatchers, closeAllAgentWatchers } from "./agent-watchers.js";
+import { readSpiralDayCutoff } from "./spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import * as J from "./journal.js";
@@ -27,10 +29,7 @@ export function setLocalTrackingEnabled(plugin, enabled) {
     plugin._timers?.clear?.(plugin._scanTimer);
     clearInterval(plugin._scanTimer);
     plugin._scanTimer = null;
-    plugin.closeCursorWatcher();
-    plugin.closeTraeWatcher();
-    plugin.closeGrokBotWatcher();
-    plugin.closeMuseWatcher();
+    closeAllAgentWatchers(plugin);
     plugin.menubar?.stop?.();
     if (plugin.usage) {
       plugin.usage.files?.clear?.();
@@ -55,10 +54,7 @@ export function setLocalTrackingEnabled(plugin, enabled) {
     ])
       .then(() => {
         if (plugin._unloaded || !plugin.isLocalTrackingEnabled()) return;
-        plugin.watchCursorEvents();
-        plugin.watchTraeEvents();
-        plugin.watchGrokBotPersistence();
-        plugin.watchMuseCache();
+        refreshAgentWatchers(plugin);
         plugin.scheduleScan();
         if (plugin.settings?.showMenuBar !== false) plugin.menubar?.start?.().catch(() => {});
         return plugin.scanNow(false);
@@ -163,8 +159,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (manual || touched.size || externalChanged || cutoffChanged) plugin.notifySpiral?.();
     if (!manual) plugin.journalSync.run().catch((e) => console.error("[agent-deck] journal sync", e));
     if (!scoped) {
-      if (!plugin._cursorWatcher && plugin.agentEnabled("cursor")) plugin.watchCursorEvents();
-      if (!plugin._traeWatcher && plugin.agentEnabled("trae")) plugin.watchTraeEvents();
+      refreshAgentWatchers(plugin, { agents: ["cursor", "trae"], onlyMissing: true });
       plugin.maybePromptCursorHooks?.().catch(() => {});
       plugin.maybePromptTraeHooks?.().catch(() => {});
     }
@@ -315,13 +310,16 @@ export function cleanJobs(plugin) {
 }
 
 export function spiralJournalCutoff(plugin) {
-  const spiral = plugin.app?.plugins?.plugins?.["nautilus-spiral"];
-  const cutoff = spiral?.journalDayCutoff?.() ?? spiral?.settings?.dayCutoff;
-  return Number.isFinite(cutoff) && cutoff >= 0 && cutoff < 24 ? cutoff : null;
+  return readSpiralDayCutoff(plugin.app);
+}
+
+export function effectiveDayCutoff(plugin) {
+  const raw = readSpiralDayCutoff(plugin.app) ?? plugin._standaloneDayCutoff ?? plugin.settings?.dayCutoff;
+  return Number.isFinite(raw) && raw >= 0 && raw < 24 ? raw : 0;
 }
 
 export function syncJournalCutoff(plugin) {
-  plugin.settings.dayCutoff = spiralJournalCutoff(plugin) ?? plugin._standaloneDayCutoff ?? plugin.settings.dayCutoff ?? 0;
+  plugin.settings.dayCutoff = effectiveDayCutoff(plugin);
   J.setDayOffset(plugin.settings.dayCutoff * 60);
 }
 
@@ -338,12 +336,13 @@ export function notifySpiral(plugin) {
 
 export async function savePluginSettings(plugin) {
   syncModelGroups(plugin.settings, (agent) => plugin.agentEnabled(agent));
-  plugin.settings.jobs = plugin.jobs;
+  if (plugin.jobs && typeof plugin.jobs === "object") plugin.settings.jobs = plugin.jobs;
+  else if (!plugin.settings.jobs || typeof plugin.settings.jobs !== "object") plugin.settings.jobs = {};
   await plugin.saveData({ ...plugin.settings, dayCutoff: plugin._standaloneDayCutoff ?? plugin.settings.dayCutoff });
 }
 
 export function savePluginJobs(plugin) {
-  plugin.settings.jobs = plugin.jobs;
+  if (plugin.jobs && typeof plugin.jobs === "object") plugin.settings.jobs = plugin.jobs;
   plugin.saveSettings().catch(() => {});
 }
 
@@ -383,6 +382,34 @@ export function agentCatalog() {
   return out;
 }
 
+function shiftSegs(segs, offsetMin) {
+  if (!Array.isArray(segs)) return segs;
+  return segs.map((seg) => (
+    Array.isArray(seg) && seg.length >= 2 && Number.isFinite(seg[0]) && Number.isFinite(seg[1])
+      ? [seg[0] + offsetMin, seg[1] + offsetMin]
+      : seg
+  ));
+}
+
+function shiftDayForSpiral(day, offsetMin) {
+  if (!day || !offsetMin || day.imported === "nautilus") return day;
+  const by = day.by && typeof day.by === "object"
+    ? Object.fromEntries(Object.entries(day.by).map(([id, row]) => [
+        id,
+        row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row,
+      ]))
+    : day.by;
+  const list = Array.isArray(day.list)
+    ? day.list.map((row) => (row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row))
+    : day.list;
+  return {
+    ...day,
+    segs: shiftSegs(day.segs, offsetMin),
+    ...(by !== undefined ? { by } : {}),
+    ...(list !== undefined ? { list } : {}),
+  };
+}
+
 export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
   if (plugin._unloaded || !plugin.settings) return null;
   const fmt = String(format || "YYYY_MM_DD");
@@ -390,13 +417,15 @@ export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
     const m = /^(\d{4})_(\d{2})_(\d{2})$/.exec(String(k || ""));
     return m ? fmt.replace("YYYY", m[1]).replace("MM", m[2]).replace("DD", m[3]) : String(k || "");
   };
+  const effectiveCutoff = effectiveDayCutoff(plugin);
+  const offsetMin = Math.round(effectiveCutoff * 60);
   const days = {};
   for (const [k, raw] of Object.entries(plugin.store?.days || {})) {
-    if (raw) days[mapKey(k)] = raw;
+    if (raw) days[mapKey(k)] = shiftDayForSpiral(raw, offsetMin);
   }
-  const today = dayKey(Date.now(), plugin.settings);
+  const today = dayKey(Date.now(), { ...plugin.settings, dayCutoff: effectiveCutoff });
   const liveToday = plugin.usage?.summary?.(today);
-  if (liveToday) days[mapKey(today)] = liveToday;
+  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(liveToday, offsetMin);
   return {
     source: "agent-deck",
     agents: agentCatalog(),
@@ -431,10 +460,7 @@ export async function redetectHarnesses(plugin, { scan = true, notify = true } =
     if (primaries.length) plugin.settings.primaryAgents = primaries;
   }
   await plugin.saveSettings();
-  plugin.watchCursorEvents();
-  plugin.watchTraeEvents();
-  plugin.watchGrokBotPersistence();
-  plugin.watchMuseCache();
+  refreshAgentWatchers(plugin);
   if (plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) {
     plugin.settingTab.display();
   }
@@ -455,11 +481,7 @@ export async function redetectHarnesses(plugin, { scan = true, notify = true } =
 }
 
 export function defaultModel(plugin, agent) {
-  const del = plugin.settings.delegate?.[agent]?.model;
-  if (del !== undefined) return del;
-  const mod = plugin.settings.models?.defaultByAgent?.[agent];
-  if (mod !== undefined) return mod;
-  return DEFAULTS.models.defaultByAgent[agent] ?? "";
+  return defaultModelFor(plugin.settings, agent);
 }
 
 export async function togglePrimary(plugin, agent) {
@@ -475,10 +497,7 @@ export async function togglePrimary(plugin, agent) {
   plugin.settings.primaryAgents = list.length ? list : [agent];
   (plugin.settings.agents ||= {})[agent] = true;
   await plugin.saveSettings();
-  if (agent === "grokbot") plugin.watchGrokBotPersistence();
-  if (agent === "muse") plugin.watchMuseCache();
-  if (agent === "cursor") plugin.watchCursorEvents();
-  if (agent === "trae") plugin.watchTraeEvents();
+  refreshAgentWatchers(plugin, { agent });
   if (plugin.app.setting?.activeTab === plugin.settingTab) plugin.settingTab.display();
   plugin.scanNow(true);
   plugin.refreshUI();
@@ -494,10 +513,7 @@ export async function setAgentEnabled(plugin, agent, on) {
     ((plugin.settings.ui ||= {}).agentOrders ||= {}).tracking = order.filter((id) => id !== agent).concat(agent);
   }
   await plugin.saveSettings();
-  if (agent === "grokbot") plugin.watchGrokBotPersistence();
-  if (agent === "muse") plugin.watchMuseCache();
-  if (agent === "cursor") plugin.watchCursorEvents();
-  if (agent === "trae") plugin.watchTraeEvents();
+  refreshAgentWatchers(plugin, { agent });
   if (agent === "muse" && on && !wasOn) {
     new Notice(t("已开启 Muse 追踪：Muse 仅在重启或刷新历史时写入本地缓存，更新后会自动追踪。"), 6000);
   }

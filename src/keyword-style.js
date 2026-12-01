@@ -237,7 +237,7 @@ const active = (plugin) =>
 const activeIcons = (plugin) =>
   plugin.settings.keywordStyle !== false && !todoSeqRendersIcons(plugin);
 
-const inCode = (view, pos) => {
+export const inCode = (view, pos) => {
   try {
     for (let n = syntaxTree(view.state).resolveInner(pos, 1); n; n = n.parent) {
       if (/codeblock|inline-code|frontmatter|hmd-code/i.test(n.name)) return true;

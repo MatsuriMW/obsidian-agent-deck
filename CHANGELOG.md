@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.53
+
+- 修复启动阶段未恢复 `jobs` 前写盘覆盖委派作业的风险，统一归档/重开状态机并修复 `applySharedJournalPolicy` 空引用。
+- 修复 `spiralUsageSnapshot()` 在 `dayCutoff > 0` 时的日界坐标偏移，抽离 `src/spiral-compat.js` 伴生适配层与统一 `effectiveDayCutoff`。
+- 退役 `models.defaultByAgent` / `effortByAgent` 与 `journalAutoCreate` 双写（保留一次性兼容迁移），去重 `healJournalLayout`、`refreshAgentWatchers`、`loadNodeSqlite`、`inCode` 等共享逻辑，并精简合并 3 套重叠测试（127 → 124 套，零覆盖损失）。
+
 ## 1.13.52
 
 - 清理图标尺寸、设置页跳转高亮和图谱空心图例的 `!important`，保留原有显示效果。

@@ -6,7 +6,7 @@
 
 import path from "path";
 import { Plugin, MarkdownRenderChild, editorInfoField } from "obsidian";
-import { AGENTS, DEFAULTS, deepMerge, syncDelegationSettings } from "./constants.js";
+import { AGENTS, normalizeLoadedSettings } from "./constants.js";
 import { agentDeckHomeDir } from "./platform.js";
 import { hostManagesPluginUpdates, isDesktopHost, vaultBasePath, vaultConfigDir } from "./host-bridge.js";
 import { PLUGIN_API_VERSION, createClientBridge } from "./client-bridge.js";
@@ -72,42 +72,29 @@ export default class AgentDeckPlugin extends Plugin {
       this.register(hostTracking.onChange((enabled) => this.setLocalTrackingEnabled(enabled)));
     }
     const data = await this.loadData();
-    this.settings = syncDelegationSettings(deepMerge(DEFAULTS, data || {}), data || {});
+    let { settings, needsSave } = normalizeLoadedSettings(data);
+    this.settings = settings;
     this.syncCustomAcpAgents();
-    // 日记目录改成留空自动检测：以前存下的默认值「日记」当作没设过（只迁一次）
-    if (!this.settings.journalFolderAuto) { if (this.settings.journalFolder === "日记") this.settings.journalFolder = ""; this.settings.journalFolderAuto = true; }
-    this.settings.primaryAgentsInitialized = data?.primaryAgentsInitialized ?? !!(Array.isArray(data?.primaryAgents) || data?.aiPrimary);
-    if (!this.settings.primaryAgentsInitialized) this.settings.primaryAgents = [];
-    if (!Array.isArray(this.settings.primaryAgents)) this.settings.primaryAgents = this.settings.aiPrimary ? [this.settings.aiPrimary] : ["claude"];
-    this.settings.primaryAgents = this.settings.primaryAgents.filter((x) => AGENTS[x]).slice(0, 3);
+    this.settings.primaryAgents = (Array.isArray(this.settings.primaryAgents) ? this.settings.primaryAgents : []).filter((x) => AGENTS[x]).slice(0, 3);
+    this.jobs = this.settings.jobs;
+    this._standaloneDayCutoff = this.settings.dayCutoff;
+    this.syncJournalCutoff();
+    this._scannedDayCutoff = this.settings.dayCutoff;
     if (this._localTrackingEnabled) {
       if (!data?.harnessesDetected) {
         applyHarnessDetection(this.settings, {
           mode: data?.agents ? "migrate" : "initial",
           detection: this.detectedHarnesses(),
         });
-        this.saveSettings().catch(() => {});
+        needsSave = true;
       } else if (!(Number(data.harnessesDetected.version) >= HARNESS_DETECTION_VERSION)) {
         // 探测规则升级过（比如补了某个 Agent 的探测）：按新规则重跑一次，
         // 否则用户会一直停在旧判定上，出现“明明装了却没出现/卸载了还在”的错觉。
         applyHarnessDetection(this.settings, { mode: "redetect", detection: this.detectedHarnesses() });
-        this.saveSettings().catch(() => {});
-      } else if (data && !data.dshDefaultSeeded) {
-        this.saveSettings().catch(() => {});
+        needsSave = true;
       }
     }
-    this.settings.jobs = this.settings.jobs && typeof this.settings.jobs === "object" ? this.settings.jobs : {};
-    this._standaloneDayCutoff = this.settings.dayCutoff;
-    this.syncJournalCutoff();
-    this._scannedDayCutoff = this.settings.dayCutoff;
-    this.jobs = this.settings.jobs;
-    // 自动会话记录改为默认打开、扫描间隔改为 30 秒：老库也迁一次，之后再手动改就尊重用户的
-    if (!this.settings.defaultsMigratedAutoLog) {
-      this.settings.autoLog = true;
-      this.settings.pollSeconds = 30;
-      this.settings.defaultsMigratedAutoLog = true;
-      this.saveSettings().catch(() => {});
-    }
+    if (needsSave) this.saveSettings().catch(() => {});
     this.attentionTracker = new AttentionTracker();
     this.attentionAlerts = new Map();
     this.extState = { perm: new Map(), queue: new Map(), sig: "" };
@@ -268,10 +255,7 @@ export default class AgentDeckPlugin extends Plugin {
       if (process.platform === "darwin" && !isDesktopHost(this.app) && this.settings.menuBarHideNautilus !== false) this.defer(() => this.hideNautilusAgentBar().catch(() => {}), 2500);
       this.scheduleScan();
       this.startStewardWatch();
-      this.watchCursorEvents();
-      this.watchTraeEvents();
-      this.watchGrokBotPersistence();
-      this.watchMuseCache();
+      this.refreshAgentWatchers();
       this.watchMemoryFolder();
       this.registerInterval(window.setInterval(() => safeRun("autoLog:tick", () => { if (this.isLocalTrackingEnabled()) return this.autoLog.tick(); }, { breaker: this._faultBreakers?.autoLog }), 60 * 1000));
       this.registerInterval(window.setInterval(() => safeRun("dream:tick", () => this.dreaming.tick(), { breaker: this._faultBreakers?.dreaming }), 60 * 1000));
@@ -313,10 +297,7 @@ export default class AgentDeckPlugin extends Plugin {
     clearTimeout(this._refreshTimer);
     this._scanTimer = null;
     this._refreshTimer = null;
-    this.closeCursorWatcher();
-    this.closeTraeWatcher();
-    this.closeGrokBotWatcher();
-    this.closeMuseWatcher();
+    this.closeAllAgentWatchers();
     this.menubar?.stop();
     this.clientBridge?.dispose?.();
     for (const runner of this.delegator?.runners?.values?.() || []) {
@@ -378,6 +359,8 @@ export default class AgentDeckPlugin extends Plugin {
   closeGrokBotWatcher() { return watchers.closeGrokBotWatcher(this); }
   watchMuseCache() { return watchers.watchMuseCache(this); }
   closeMuseWatcher() { return watchers.closeMuseWatcher(this); }
+  refreshAgentWatchers(opts) { return watchers.refreshAgentWatchers(this, opts); }
+  closeAllAgentWatchers() { return watchers.closeAllAgentWatchers(this); }
   traeHooksStatus() { return traeHooksStatus(); }
   installTraeHooks() { return watchers.installTraeHooks(this); }
   uninstallTraeHooks() { return watchers.uninstallTraeHooks(this); }

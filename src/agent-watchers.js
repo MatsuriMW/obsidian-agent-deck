@@ -122,6 +122,26 @@ export function closeMuseWatcher(plugin) {
   closeAgentWatcher(plugin, "muse");
 }
 
+const WATCHED_AGENTS = [
+  { agent: "cursor", watcherKey: "_cursorWatcher", watch: (p) => p.watchCursorEvents?.(), close: (p) => p.closeCursorWatcher?.() },
+  { agent: "trae", watcherKey: "_traeWatcher", watch: (p) => p.watchTraeEvents?.(), close: (p) => p.closeTraeWatcher?.() },
+  { agent: "grokbot", watcherKey: "_grokWatcher", watch: (p) => p.watchGrokBotPersistence?.(), close: (p) => p.closeGrokBotWatcher?.() },
+  { agent: "muse", watcherKey: "_museWatcher", watch: (p) => p.watchMuseCache?.(), close: (p) => p.closeMuseWatcher?.() },
+];
+
+export function refreshAgentWatchers(plugin, { agent = "", onlyMissing = false, agents = null } = {}) {
+  const allow = agent ? new Set([agent]) : Array.isArray(agents) ? new Set(agents) : null;
+  for (const entry of WATCHED_AGENTS) {
+    if (allow && !allow.has(entry.agent)) continue;
+    if (onlyMissing && (plugin[entry.watcherKey] || !plugin.agentEnabled?.(entry.agent))) continue;
+    entry.watch(plugin);
+  }
+}
+
+export function closeAllAgentWatchers(plugin) {
+  for (const entry of WATCHED_AGENTS) entry.close(plugin);
+}
+
 function dismissHookPromptNotice(plugin, spec) {
   plugin[spec.noticeKey]?.hide?.();
   plugin[spec.noticeKey] = null;

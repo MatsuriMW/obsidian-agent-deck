@@ -6,7 +6,7 @@ import { runJournalModel } from "./llm.js";
 import { MEMORY_LABELS as LABELS, memoryId, notePath, memoryEntries } from "./dream-entries.js";
 import { MEMORY_ARCHIVE_SUBDIR, MEMORY_DIR_DEFAULT, MEMORY_LOG_FILE, STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, classifyAnchorStatus, deriveProvenance, deriveTrustLevel, expandImportedDocs, formatSourceLine, isMemoryStale, memoryAnchorId, memoryBase, memoryFileName, memoryIdOf, memorySlug, parseMemoryFile, parseSourceLine, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderOverview, serializeMemoryFile, yamlStr } from "./memory-store.js";
 import { buildVaultConceptCatalog, expandGraphMemories, extractSourceNotes, matchConceptLinks, normalizeLinkName, suggestConceptPromotions } from "./memory-graph.js";
-import { terms, pickMemoriesFromEntries, memorySimilarity } from "./memory-query-core.js";
+import { terms, pickMemoriesFromEntries, memorySimilarity, normalizeProjectKey } from "./memory-query-core.js";
 import { DreamSharing } from "./dream-sharing.js";
 import { t } from "./i18n.js";
 
@@ -320,7 +320,6 @@ export class Dreaming {
     const mdFiles = vault?.getMarkdownFiles?.() || [];
     if (!mdFiles.length || !mc?.getFileCache) return parents;
     const memPrefix = `${this.dir}/`.toLowerCase();
-    const norm = (s) => String(s || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
     for (const f of mdFiles) {
       const lp = String(f.path || "").toLowerCase();
       if (lp.startsWith(memPrefix) || lp.startsWith("日记/")) continue;
@@ -335,7 +334,7 @@ export class Dreaming {
       }
       if (list.length) {
         const base = f.path.split("/").pop().replace(/\.md$/i, "");
-        parents.set(norm(base), [...new Set(list)]);
+        parents.set(normalizeProjectKey(base), [...new Set(list)]);
       }
     }
     return parents;
@@ -495,12 +494,11 @@ export class Dreaming {
     }
     const knownProjects = Object.keys(this.plugin.settings?.projectFolders || {});
     if (!knownProjects.length) return "";
-    const normProj = (s) => String(s || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
     const low = String(text || "").toLowerCase();
-    const normText = normProj(text);
+    const normText = normalizeProjectKey(text);
     return knownProjects.find((kp) => {
       if (!kp) return false;
-      const nkp = normProj(kp);
+      const nkp = normalizeProjectKey(kp);
       return low.includes(kp.toLowerCase()) || (nkp.length >= 3 && normText.includes(nkp));
     }) || "";
   }

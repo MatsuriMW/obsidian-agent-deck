@@ -493,10 +493,7 @@ export class JournalSync {
         const restored = J.ensureBlockId(nextLine, archRec.blockId || J.makeBlockId(k.sid, m?.agent || k.agent));
         nextLine = restored.line;
         archRec.blockId = restored.blockId;
-        delete archRec.archivedDone;
-        delete archRec.doneEndMs;
-        delete archRec.doneRounds;
-        archRec.status = kw === "DOING" ? "doing" : "paused";
+        J.reopenArchivedRecord(archRec, kw);
         this._reopenedInPass = true;
       }
       if (nextLine !== ls[n]) ls[n] = nextLine;
@@ -555,12 +552,7 @@ export class JournalSync {
 
   markAutoArchived(entries) {
     for (const { rec, meta } of entries) {
-      rec.status = "done";
-      rec.archivedDone = true;
-      rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
-      rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
-      delete rec.fresh; delete rec.parkedAt; delete rec.hold;
-      delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
+      J.markRecordDone(rec, { archived: true, meta });
     }
     if (entries.length) this._stateDirtyInPass = true;
   }
@@ -602,6 +594,7 @@ export class JournalSync {
       for (const e of entries) {
         if (e.archived || !e.meta) continue;
         const { sid, rec, found, meta } = e;
+        if (J.isManualTaskState(this.cfg, ls[n], rec.blockId)) continue;
         const canReopen = Boolean(found.kw === "DONE" && rec.archivedDone && !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]));
         if (!(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen)) continue;
         const kw = meta.state === "run" ? "DOING" : (STATE_KW[meta.state] || (canReopen ? "PAUSED" : ""));
@@ -616,10 +609,7 @@ export class JournalSync {
         const restored = J.ensureBlockId(nextLine, rec.blockId || J.makeBlockId(sid, agent));
         nextLine = restored.line;
         rec.blockId = restored.blockId;
-        delete rec.archivedDone;
-        delete rec.doneEndMs;
-        delete rec.doneRounds;
-        rec.status = kw === "DOING" ? "doing" : "paused";
+        J.reopenArchivedRecord(rec, kw);
         this._reopenedInPass = true;
         this._stateDirtyInPass = true;
       }

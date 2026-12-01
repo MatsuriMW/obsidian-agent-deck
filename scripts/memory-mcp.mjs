@@ -3,7 +3,7 @@
 
 // src/context-core/mcp.js
 import fs6 from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/context-core/config.js
 import fs2 from "node:fs";
@@ -2091,33 +2091,23 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
 }
 
 // src/context-core/vault-ops.js
-import path6 from "node:path";
+import path7 from "node:path";
 import { createHash as createHash3 } from "node:crypto";
 
 // src/context-core/vault-index.js
 import fs5 from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 import { createHash as createHash2 } from "node:crypto";
 
 // src/context-core/fts-index.js
 import fs4 from "node:fs";
-import path4 from "node:path";
+import path5 from "node:path";
+
+// src/sqlite.js
 import { createRequire } from "node:module";
+import path4 from "node:path";
 import { pathToFileURL } from "node:url";
-var FTS_SCHEMA_VERSION = 3;
-var MAX_BODY_CHARS = 48e3;
-function extractCjkBigrams(text) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const run of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
-    const chars = [...run];
-    for (let i = 1; i < chars.length; i++) {
-      const bg = chars[i - 1] + chars[i];
-      counts.set(bg, (counts.get(bg) || 0) + 1);
-    }
-  }
-  return counts;
-}
-var cachedSqlite = void 0;
+var cachedNodeSqlite = void 0;
 function withoutSqliteWarning(fn) {
   const orig = process.emitWarning;
   process.emitWarning = function filteredWarning(warning, ...rest) {
@@ -2132,7 +2122,7 @@ function withoutSqliteWarning(fn) {
   }
 }
 function loadNodeSqlite() {
-  if (cachedSqlite !== void 0) return cachedSqlite;
+  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
   const modId = "node:sqlite";
   const loaders = [];
   if (typeof module !== "undefined" && typeof module.require === "function") {
@@ -2143,14 +2133,29 @@ function loadNodeSqlite() {
     try {
       const mod = withoutSqliteWarning(() => makeReq()(modId));
       if (mod && typeof mod.DatabaseSync === "function") {
-        cachedSqlite = mod;
-        return cachedSqlite;
+        cachedNodeSqlite = mod;
+        return cachedNodeSqlite;
       }
     } catch {
     }
   }
-  cachedSqlite = null;
-  return cachedSqlite;
+  cachedNodeSqlite = null;
+  return cachedNodeSqlite;
+}
+
+// src/context-core/fts-index.js
+var FTS_SCHEMA_VERSION = 3;
+var MAX_BODY_CHARS = 48e3;
+function extractCjkBigrams(text) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const run of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
+    const chars = [...run];
+    for (let i = 1; i < chars.length; i++) {
+      const bg = chars[i - 1] + chars[i];
+      counts.set(bg, (counts.get(bg) || 0) + 1);
+    }
+  }
+  return counts;
 }
 function ftsFilePath(cacheFile) {
   const s = String(cacheFile || "");
@@ -2263,7 +2268,7 @@ function syncFtsIndex(ftsFile, {
 } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
-  fs4.mkdirSync(path4.dirname(ftsFile), { recursive: true });
+  fs4.mkdirSync(path5.dirname(ftsFile), { recursive: true });
   const db = new sqlite.DatabaseSync(ftsFile);
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   let syncedCount = 0;
@@ -2517,7 +2522,7 @@ ${r.body || ""}`.toLowerCase();
 
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
-var DEFAULT_INDEX_DIR = () => path5.join(agentDeckHomeDir(), "index");
+var DEFAULT_INDEX_DIR = () => path6.join(agentDeckHomeDir(), "index");
 var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE2 = /* @__PURE__ */ new Map();
@@ -2526,9 +2531,9 @@ function computeAnchorHash(text) {
   return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
 }
 function indexFilePath(realVault, indexDir = "") {
-  const dir = indexDir ? path5.resolve(indexDir) : DEFAULT_INDEX_DIR();
+  const dir = indexDir ? path6.resolve(indexDir) : DEFAULT_INDEX_DIR();
   const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
-  return { dir, file: path5.join(dir, `${key}.json`) };
+  return { dir, file: path6.join(dir, `${key}.json`) };
 }
 function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
   if (isPrivateFrontmatter(raw)) {
@@ -2611,7 +2616,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       }
     }
   }
-  const baseName = path5.posix.basename(relPath, ".md");
+  const baseName = path6.posix.basename(relPath, ".md");
   return {
     path: relPath,
     name: baseName,
@@ -2652,12 +2657,12 @@ function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensi
       const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
       if (ent.isDirectory()) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const nextDir = path5.join(absDir, ent.name);
+        const nextDir = path6.join(absDir, ent.name);
         if (!isPathContainedIn(rootReal, realPathSafe(nextDir), { caseInsensitive })) continue;
         walk(nextDir, rel);
       } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".md")) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const abs = path5.join(absDir, ent.name);
+        const abs = path6.join(absDir, ent.name);
         try {
           const lst = fs5.lstatSync(abs);
           if (lst.isSymbolicLink() || !lst.isFile()) continue;
@@ -2691,7 +2696,7 @@ function loadVaultIndex(vault, {
   const mcpCfg = mcpSettingsOf(cleanVault, { configDir });
   const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
   const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
-  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path5.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
+  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path6.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
   const generatedMatchers = buildGeneratedMatchers({
     memoryDir: memRel,
     dreamPath: cfg?.dream?.path || "",
@@ -2829,7 +2834,7 @@ function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path5.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(path6.posix.basename(rel, ".md").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {
@@ -2887,7 +2892,7 @@ function loadVaultIndex(vault, {
     if (!cands.length) {
       return { path: "", subpath, blockedPrivate: privateLowerNames.has(bare), blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
     }
-    const fromDir = fromPath ? path5.posix.dirname(fromPath) : "";
+    const fromDir = fromPath ? path6.posix.dirname(fromPath) : "";
     const sorted = [...cands].sort((a, b) => {
       const aSame = fromDir && fromDir !== "." && a.startsWith(`${fromDir}/`) ? 0 : 1;
       const bSame = fromDir && fromDir !== "." && b.startsWith(`${fromDir}/`) ? 0 : 1;
@@ -3519,7 +3524,7 @@ ${leadText}`);
   return {
     ok: true,
     path: relPath,
-    absPath: path6.join(vault, ...relPath.split("/").filter(Boolean)),
+    absPath: path7.join(vault, ...relPath.split("/").filter(Boolean)),
     subpath,
     mode,
     totalLines: lines.length,
@@ -3599,7 +3604,7 @@ function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
     const targetMeta = idx.byPath.get(targetPath);
     items.push({
       path: targetPath,
-      name: targetMeta?.name || path6.posix.basename(targetPath, ".md"),
+      name: targetMeta?.name || path7.posix.basename(targetPath, ".md"),
       kind,
       why,
       trust: targetMeta?.verified ? "verified" : "",
@@ -3848,13 +3853,13 @@ var PROPOSE_TOOL = {
 };
 function createMcpServer({ vault = "", allowWrite = false, indexDir = "", configDir = "" } = {}) {
   const resolveRoot = () => {
-    const root = vault ? path7.resolve(vault) : resolveVault();
+    const root = vault ? path8.resolve(vault) : resolveVault();
     if (!root || !fs6.existsSync(root)) throw new Error(`\u627E\u4E0D\u5230 Vault \u6839\u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
     return root;
   };
   const resolveMcpCfg = () => {
     try {
-      const root = vault ? path7.resolve(vault) : resolveVault();
+      const root = vault ? path8.resolve(vault) : resolveVault();
       if (root && fs6.existsSync(root)) return mcpSettingsOf(root, { configDir });
     } catch {
     }

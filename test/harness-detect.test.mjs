@@ -447,3 +447,42 @@ test("探测规则升级后用 version 触发一次自动重跑（不是只在�
   assert.equal(settings.agents.teleagent, true);
   assert.ok(HARNESS_DETECTION_VERSION >= 2, "v2 才补上 TeleAgent 与自建目录剔除");
 });
+
+test("AgentDeckPlugin.onload preserves existing jobs and migrates legacy aiPrimary during harness upgrade", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';");
+  const p = new AgentDeckPlugin();
+  const savedSnapshots = [];
+  const existingJobs = {
+    "job-1": { id: "job-1", agent: "codex", state: "running", sessionId: "s-1" },
+  };
+  try {
+    p.app = { vault: { adapter: { getBasePath: () => "/vault" }, on() {} }, workspace: { onLayoutReady() {}, on() {} } };
+    p.manifest = { id: "agent-deck" };
+    p.loadData = async () => ({
+      aiPrimary: "codex",
+      jobs: existingJobs,
+      harnessesDetected: { version: 1, at: 1, installed: ["codex"] },
+      defaultsMigratedAutoLog: false,
+    });
+    p.saveData = async (snap) => { savedSnapshots.push(snap); };
+    p.notice = () => {};
+    p.setupRibbon = () => {};
+    p.refreshUI = () => {};
+    await p.onload();
+
+    assert.deepEqual(p.settings.primaryAgents, ["codex"], "legacy aiPrimary migrates into primaryAgents instead of being shadowed by DEFAULTS");
+    assert.deepEqual(p.jobs, existingJobs, "plugin.jobs preserves existing jobs");
+    assert.deepEqual(p.settings.jobs, existingJobs, "settings.jobs preserves existing jobs");
+    assert.ok(savedSnapshots.length >= 1 && savedSnapshots.every((snap) => snap.jobs && snap.jobs["job-1"]?.sessionId === "s-1"),
+      "early startup saveSettings never overwrites existing jobs with undefined");
+
+    // Direct savePluginSettings guard when plugin.jobs is temporarily unset
+    p.jobs = undefined;
+    await p.saveSettings();
+    assert.deepEqual(savedSnapshots.at(-1).jobs, existingJobs, "savePluginSettings keeps settings.jobs when plugin.jobs is unset");
+  } finally {
+    p.onunload();
+    for (const fn of p.cleanups) fn();
+  }
+});

@@ -6,7 +6,7 @@ import path from "node:path";
 import esbuild from "esbuild";
 import { pathToFileURL } from "node:url";
 import { normalizeProjectFolder } from "../src/project-folders.js";
-import { AGENT_ORDER } from "../src/constants.js";
+import { AGENT_ORDER, dayKey } from "../src/constants.js";
 import * as J from "../src/journal.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -690,6 +690,100 @@ test("AgentDeckPlugin exposes agentCatalog (21+ agents) and spiralUsageSnapshot 
     assert.equal(raw.spiralUsageSnapshot("YYYY-MM-DD"), null);
     p._unloaded = true;
     assert.equal(p.spiralUsageSnapshot("YYYY-MM-DD"), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("spiralUsageSnapshot shifts cutoff-relative segs to midnight-relative coordinates for Nautilus Spiral", async () => {
+  const env = makeVaultEnv({});
+  try {
+    const p = makePlugin(env);
+    p.settings.dayCutoff = 8;
+    const todayCutoff8 = dayKey(Date.now(), { dayCutoff: 8 });
+    const todayCutoff8Dash = todayCutoff8.replaceAll("_", "-");
+    const todayCutoff45 = dayKey(Date.now(), { dayCutoff: 4.5 });
+    const todayCutoff45Dash = todayCutoff45.replaceAll("_", "-");
+
+    const storeDay = {
+      wall: 23,
+      agent: 23,
+      out: 300,
+      segs: [[352, 360], [1050, 1065]],
+      by: {
+        cindy: { wall: 8, agent: 8, out: 120, segs: [[352, 360]] },
+        claude: { wall: 15, agent: 15, out: 180, segs: [[1050, 1065]] },
+      },
+      list: [
+        { sid: "s-cindy", agent: "cindy", title: "物联管理重构", min: 8, out: 120, segs: [[352, 360]] },
+        { sid: "s-claude", agent: "claude", min: 15, out: 180, segs: [[1050, 1065]] },
+      ],
+    };
+    const importedDay = {
+      wall: 20,
+      agent: 20,
+      out: 100,
+      imported: "nautilus",
+      segs: [[600, 620]],
+      by: { claude: { wall: 20, segs: [[600, 620]], out: 100 } },
+      list: [{ sid: "s-imp", agent: "claude", min: 20, out: 100, segs: [[600, 620]] }],
+    };
+    const liveDay = {
+      wall: 8,
+      agent: 8,
+      out: 200,
+      segs: [[352, 360]],
+      by: { cindy: { wall: 8, agent: 8, out: 200, segs: [[352, 360]] } },
+      list: [{ sid: "s-live-cindy", agent: "cindy", title: "物联管理重构", min: 8, out: 200, segs: [[352, 360]] }],
+    };
+
+    p.store = {
+      days: {
+        "2026_11_20": storeDay,
+        "2026_11_19": importedDay,
+      },
+    };
+    p.usage = {
+      summary: (k) => (k === todayCutoff8 || k === todayCutoff45 ? liveDay : null),
+    };
+
+    const snap = p.spiralUsageSnapshot("YYYY-MM-DD");
+    assert.deepEqual(snap.days["2026-11-20"].segs, [[832, 840], [1530, 1545]]);
+    assert.deepEqual(snap.days["2026-11-20"].by.cindy.segs, [[832, 840]]);
+    assert.deepEqual(snap.days["2026-11-20"].by.claude.segs, [[1530, 1545]]);
+    assert.deepEqual(snap.days["2026-11-20"].list[0].segs, [[832, 840]]);
+    assert.deepEqual(snap.days["2026-11-20"].list[1].segs, [[1530, 1545]]);
+    assert.deepEqual(snap.days[todayCutoff8Dash].segs, [[832, 840]]);
+    assert.deepEqual(snap.days[todayCutoff8Dash].by.cindy.segs, [[832, 840]]);
+    assert.deepEqual(snap.days[todayCutoff8Dash].list[0].segs, [[832, 840]]);
+
+    // Historical days imported from nautilus-spiral/ai-usage.json are already midnight-relative
+    assert.deepEqual(snap.days["2026-11-19"].segs, [[600, 620]]);
+    assert.deepEqual(snap.days["2026-11-19"].by.claude.segs, [[600, 620]]);
+    assert.deepEqual(snap.days["2026-11-19"].list[0].segs, [[600, 620]]);
+
+    // Source store/summary objects must not be mutated
+    assert.deepEqual(storeDay.segs, [[352, 360], [1050, 1065]]);
+    assert.deepEqual(storeDay.by.cindy.segs, [[352, 360]]);
+    assert.deepEqual(storeDay.list[0].segs, [[352, 360]]);
+    assert.deepEqual(liveDay.segs, [[352, 360]]);
+
+    // Fractional dayCutoff (4.5 -> +270 min)
+    p.settings.dayCutoff = 4.5;
+    const snapFrac = p.spiralUsageSnapshot("YYYY-MM-DD");
+    assert.deepEqual(snapFrac.days["2026-11-20"].segs, [[622, 630], [1320, 1335]]);
+    assert.deepEqual(snapFrac.days[todayCutoff45Dash].segs, [[622, 630]]);
+
+    // Startup race: nautilus-spiral owns cutoff=8 before plugin.settings.dayCutoff is synced
+    p.settings.dayCutoff = 0;
+    p.app.plugins = {
+      plugins: {
+        "nautilus-spiral": { journalDayCutoff: () => 8 },
+      },
+    };
+    const snapRace = p.spiralUsageSnapshot("YYYY-MM-DD");
+    assert.deepEqual(snapRace.days["2026-11-20"].segs, [[832, 840], [1530, 1545]]);
+    assert.deepEqual(snapRace.days[todayCutoff8Dash].segs, [[832, 840]]);
   } finally {
     env.cleanup();
   }

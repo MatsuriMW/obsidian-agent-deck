@@ -1471,19 +1471,8 @@ export function mergeTasks(text, srcLine, dstLine, { preferId = "", showTimeRang
   const kd = kwLine(lines[dstLine]);
   if (!ps || !pd || !ks || !kd) return { text, error: t("只能把任务列表项合并到另一条任务列表项上") };
 
-  const blockSpan = (start) => {
-    const base = width(lines[start]);
-    let end = start;
-    for (let i = start + 1; i < lines.length; i++) {
-      if (!lines[i].trim()) continue;
-      if (width(lines[i]) <= base) break;
-      end = i;
-    }
-    return [start, end];
-  };
-
-  const [s0, s1] = blockSpan(srcLine);
-  const [d0, d1] = blockSpan(dstLine);
+  const [s0, s1] = blockSpan(lines, srcLine);
+  const [d0, d1] = blockSpan(lines, dstLine);
   if ((s0 >= d0 && s0 <= d1) || (d0 >= s0 && d0 <= s1)) {
     return { text, error: t("父子任务不能直接互相合并") };
   }
@@ -1627,4 +1616,30 @@ export function extractTaskProgress(raw) {
     return { pct: 50, raw: m[1].trim() };
   }
   return null;
+}
+
+export function isManualTaskState(cfg, lineText, blockId = "") {
+  return Boolean(isManualTask(cfg, lineText) || (blockId && cfg?.manualTaskStates?.[blockId]));
+}
+
+export function markRecordDone(rec, { archived = false, doneAtMin = undefined, meta = null, now = Date.now() } = {}) {
+  rec.status = "done";
+  if (doneAtMin !== undefined && Number.isFinite(doneAtMin)) rec.doneAtMin = doneAtMin;
+  rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || rec.lastAtMs || now;
+  rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : (rec.lastRounds ?? 0);
+  if (archived) rec.archivedDone = true;
+  else delete rec.archivedDone;
+  delete rec.fresh;
+  delete rec.parkedAt;
+  delete rec.hold;
+  delete rec.autoPaused;
+  delete rec.autoKw;
+  delete rec.doneHint;
+}
+
+export function reopenArchivedRecord(rec, kw) {
+  delete rec.archivedDone;
+  delete rec.doneEndMs;
+  delete rec.doneRounds;
+  rec.status = kw === "DOING" ? "doing" : "paused";
 }

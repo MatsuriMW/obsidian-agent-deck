@@ -11,6 +11,7 @@ import { extractWikilinkRefs } from "./outline.js";
 import { expandHome, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./readers.js";
+import { normalizeProjectKey } from "./memory-query-core.js";
 
 export { stripWinLongPrefix };
 const home = () => os.homedir();
@@ -86,9 +87,7 @@ export function projectFolderEntries(settings) {
 
 // "Agent Deck" and "agent-deck" name the same project; keep punctuation out of
 // the loose match so the two spellings still resolve.
-export function projectKey(name) {
-  return String(name || "").toLowerCase().replace(/[\s_\-·.]+/g, "");
-}
+export const projectKey = normalizeProjectKey;
 
 export function projectNameForFolder(settings, folder) {
   const hit = projectFolderEntries(settings).find((e) => sameFolder(e.path, folder));

@@ -82,6 +82,22 @@ test('scan writeback prepares a semantic ID before saving the first result',asyn
  const p={settings:{roundPolish:false},usage:{archived:new Set(),meta:new Map([[sid,{agent:'qoder',state:'wait',lastText:'完成整理',rounds:[{n:1,said:'完成整理'}]}]])},taskBlockId:async()=>{calls++;return id}};
  const sync=new JournalSync(p);sync.queueRefineTurn=()=>{};sync.queueMerge=()=>{};
  const ids=await sync.prepareTaskIds(text);const output=sync.results(text,ids);
- assert.ok(output.includes('^'+id));assert.ok(output.includes('完成整理'));assert.equal(calls,1);
- await sync.prepareTaskIds(output);await sync.prepareTaskIds(output.replace('DOING','DONE'));assert.equal(calls,1);
+  assert.ok(output.includes('^'+id));assert.ok(output.includes('完成整理'));assert.equal(calls,1);
+  await sync.prepareTaskIds(output);await sync.prepareTaskIds(output.replace('DOING','DONE'));assert.equal(calls,1);
+});
+
+test('块号里的人读提示：英文标题给语义词，中文标题给日期', () => {
+  assert.equal(J.readableSlug('journal cleanup'), 'journal-cleanup');
+  assert.equal(J.normalizeTaskSlug('重构看板'), '', '中文无法直接做 slug');
+  assert.match(J.readableSlug('重构看板', Date.parse('2026-11-18T12:00:00Z')), /^d\d{4}$/);
+  assert.equal(J.readableSlug('重构看板', Date.parse('2026-11-18T12:00:00+08:00')), 'd1118');
+});
+
+test('生成的块号仍能被识别为内部块号（会被隐藏和剥除），但前缀可读', () => {
+  const zh = J.makeBlockId('', 'ad', J.readableSlug('重构看板'));
+  const en = J.makeBlockId('', 'ad', J.readableSlug('journal cleanup'));
+  assert.match(zh, /^ad-d\d{4}-[a-z0-9]{10}$/);
+  assert.match(en, /^ad-journal-cleanup-[a-z0-9]{10}$/);
+  assert.ok(J.isDeckBlockId(zh) && J.isDeckBlockId(en), '仍然是内部标识，注入时会被剥掉');
+  assert.notEqual(zh, J.makeBlockId('', 'ad', J.readableSlug('重构看板')), '唯一性不变');
 });

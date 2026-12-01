@@ -503,18 +503,24 @@ export function trackedBlockIds(plugin) {
   return ids;
 }
 
-export function blockSessionMap(plugin) {
+export function blockSessionMap(plugin, { filePath = "", excludeSkipped = false, includeUnboundBlock = false } = {}) {
   const out = new Map();
   const add = (id, sid) => {
-    if (!id || !sid) return;
+    if (!id || (!sid && !includeUnboundBlock)) return;
     if (!out.has(id)) out.set(id, new Set());
-    out.get(id).add(sid);
+    if (sid) out.get(id).add(sid);
   };
   for (const day of Object.values(plugin?.settings?.autoLogState || {})) {
-    for (const [sid, rec] of Object.entries(day || {})) add(rec?.blockId, sid);
+    for (const [sid, rec] of Object.entries(day || {})) {
+      if (excludeSkipped && (!rec || rec.skip || rec.gone)) continue;
+      add(rec?.blockId, sid);
+    }
   }
   for (const [sid, rec] of Object.entries(plugin?.settings?.taskBindings || {})) add(rec?.blockId, sid);
-  for (const job of Object.values(plugin?.jobs || {})) add(job?.blockId, job?.sessionId);
+  for (const job of Object.values(plugin?.jobs || {})) {
+    if (filePath && job?.path !== filePath) continue;
+    add(job?.blockId, job?.sessionId);
+  }
   return out;
 }
 

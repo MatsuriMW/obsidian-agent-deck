@@ -8,7 +8,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
-import { findNodeBinary } from "./cursor-sessions.js";
+import { findNodeBinary, readHooksJson } from "./cursor-sessions.js";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "./platform.js";
 import { checkProcessRunning } from "./security.js";
 
@@ -192,13 +192,6 @@ function groupHasCorruptedWinPath(entry, platform) {
   if (!entry || typeof entry !== "object") return false;
   if (isDeckCommand(entry.command) && hasCorruptedWinHookPath(entry.command, platform)) return true;
   return Array.isArray(entry.hooks) && entry.hooks.some((h) => isDeckCommand(h?.command) && hasCorruptedWinHookPath(h?.command, platform));
-}
-
-function readHooksJson(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { version: 1, hooks: {} };
-  } catch { return { version: 1, hooks: {} }; }
 }
 
 export function traeHooksStatus({ homeDir = "", platform = process.platform } = {}) {

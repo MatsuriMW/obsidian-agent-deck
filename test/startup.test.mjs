@@ -298,3 +298,36 @@ console.log('PASS startup barrier, unload during restore, shared live snapshot, 
  assert.ok(quotaMgr.quotaBlockedUntil > Date.now(), 'quota error backs off silently');
  assert.equal(parseSessionTitleReply('```json\n{"title":"「测试标题」"}\n```'), '测试标题');
 }
+
+{
+  // refreshAgentWatchers / closeAllAgentWatchers 统一刷新和关闭监听器
+  const calls = [];
+  const p = new AgentDeckPlugin();
+  p.agentEnabled = (id) => id === 'cursor' || id === 'muse';
+  p._cursorWatcher = { existing: true };
+  p.watchCursorEvents = () => calls.push('watch:cursor');
+  p.watchTraeEvents = () => calls.push('watch:trae');
+  p.watchGrokBotPersistence = () => calls.push('watch:grokbot');
+  p.watchMuseCache = () => calls.push('watch:muse');
+  p.closeCursorWatcher = () => calls.push('close:cursor');
+  p.closeTraeWatcher = () => calls.push('close:trae');
+  p.closeGrokBotWatcher = () => calls.push('close:grokbot');
+  p.closeMuseWatcher = () => calls.push('close:muse');
+
+  p.refreshAgentWatchers({ agents: ['cursor', 'trae', 'muse'], onlyMissing: true });
+  assert.deepEqual(calls, ['watch:muse'], 'onlyMissing skips existing cursor watcher and disabled trae watcher');
+  calls.length = 0;
+  p.refreshAgentWatchers({ agent: 'trae' });
+  assert.deepEqual(calls, ['watch:trae']);
+  calls.length = 0;
+  p.closeAllAgentWatchers();
+  assert.deepEqual(calls, ['close:cursor', 'close:trae', 'close:grokbot', 'close:muse']);
+
+  // effectiveDayCutoff prefers Spiral api.dayCutoff() while keeping standalone dayCutoff intact
+  p.settings = {};
+  p.app = { plugins: { plugins: { 'nautilus-spiral': { api: { dayCutoff: () => 6 }, journalDayCutoff: () => 4 } } } };
+  p._standaloneDayCutoff = 2;
+  p.syncJournalCutoff();
+  assert.equal(p.settings.dayCutoff, 6);
+  assert.equal(p._standaloneDayCutoff, 2);
+}

@@ -572,7 +572,6 @@ export const DEFAULTS = {
   journalFolder: "",       // 日记目录；留空自动检测（找不到就用「日记」）
   journalFormat: "",       // 日记文件名格式（moment 写法）；留空自动检测
   journalAutoWrite: true,  // 自动建项、结论和状态回写总开关；手动整理仍可用
-  journalAutoCreate: true, // 今天日记不存在时自动新建；关闭后只写入已存在的日记（同步 journalPolicy.mode）
   journalPolicy: {
     configured: false,
     mode: "auto",
@@ -737,9 +736,7 @@ export const DEFAULTS = {
     pinned: ["claude-opus-5-5", "claude-sonnet-5", "deepseek-v4-pro"],
     order: MODEL_CATALOG.map((m) => m.id),
     custom: [],
-    defaultByAgent: { claude: "claude-opus-5-5", codex: "gpt-6.1-sol", dsh: "dsh-default", antigravity: "antigravity-default", opencode: "opencode-default", hermes: "hermes-default", minimax: "minimax-default", gemini: "gemini-default", cursor: "cursor-default", trae: "trae-default", kimicode: "kimicode-default", qoder: "qoder-ultimate" },
     effort: "high",
-    effortByAgent: {},
   },
   ui: {
     showSparkline: true,
@@ -775,6 +772,14 @@ const LEGACY_DSH_PRESETS = new Set([
   "",
 ]);
 
+export function defaultModelFor(settings, agent) {
+  const del = settings?.delegate?.[agent]?.model;
+  if (del !== undefined) return del;
+  const legacy = settings?.models?.defaultByAgent?.[agent];
+  if (legacy !== undefined) return legacy;
+  return DEFAULTS.delegate?.[agent]?.model ?? "";
+}
+
 export function syncDelegationSettings(settings, raw = null) {
   if (!settings || typeof settings !== "object") return settings;
   if (!settings.resultMaxDefault350) {
@@ -783,8 +788,6 @@ export function syncDelegationSettings(settings, raw = null) {
   }
   const d = (settings.delegate ||= {});
   const m = (settings.models ||= {});
-  m.defaultByAgent ||= {};
-  m.effortByAgent ||= {};
   m.enabled = Array.isArray(m.enabled) ? m.enabled : [];
   const customAcpIds = (Array.isArray(settings.customAcpAgents) ? settings.customAcpAgents : [])
     .map((x) => String(x?.id || "").trim().toLowerCase())
@@ -804,32 +807,31 @@ export function syncDelegationSettings(settings, raw = null) {
     const model = rawDelModel !== undefined ? rawDelModel
       : rawModModel !== undefined ? rawModModel
       : cfg.model !== undefined ? cfg.model
-      : m.defaultByAgent[agent] !== undefined ? m.defaultByAgent[agent]
-      : (DEFAULTS.models.defaultByAgent[agent] ?? "");
+      : m.defaultByAgent?.[agent] !== undefined ? m.defaultByAgent[agent]
+      : (DEFAULTS.delegate?.[agent]?.model ?? "");
     cfg.model = model;
-    m.defaultByAgent[agent] = model;
     // Never re-enable a model the user explicitly turned off in models.enabled;
     // only ensure it is enabled on first-time migration or missing enabled list.
     const shouldSeedEnabled = !raw || !Array.isArray(raw?.models?.enabled) || (rawDelModel === undefined && rawModModel !== undefined);
     if (model && shouldSeedEnabled && !m.enabled.includes(model) && raw) m.enabled.push(model);
     const rawDelEffort = raw?.delegate?.[agent]?.effort;
     const rawModEffort = raw?.models?.effortByAgent?.[agent];
-    const effort = rawDelEffort || rawModEffort || cfg.effort || m.effortByAgent[agent] || DEFAULTS.delegate[agent]?.effort || "high";
+    const effort = rawDelEffort || rawModEffort || cfg.effort || m.effortByAgent?.[agent] || DEFAULTS.delegate[agent]?.effort || "high";
     cfg.effort = effort;
-    m.effortByAgent[agent] = effort;
   }
   if (!settings.dshDefaultSeeded) {
     if (Array.isArray(raw?.models?.enabled) && !m.enabled.includes("dsh-default")) {
       m.enabled.push("dsh-default");
     }
-    const curDshModel = d.dsh?.model ?? m.defaultByAgent.dsh ?? "";
+    const curDshModel = d.dsh?.model ?? m.defaultByAgent?.dsh ?? "";
     if (LEGACY_DSH_PRESETS.has(curDshModel)) {
       d.dsh ||= {};
       d.dsh.model = "dsh-default";
-      m.defaultByAgent.dsh = "dsh-default";
     }
     settings.dshDefaultSeeded = true;
   }
+  delete m.defaultByAgent;
+  delete m.effortByAgent;
   if (Array.isArray(raw?.models?.enabled)) {
     const nonDshDefaults = MODEL_CATALOG
       .map((x) => x.id)
@@ -845,6 +847,36 @@ export function syncDelegationSettings(settings, raw = null) {
     if (seededChanged) settings.seededDefaultModels = [...seeded];
   }
   return settings;
+}
+
+export function normalizeLoadedSettings(rawData = null) {
+  const raw = rawData && typeof rawData === "object" ? rawData : {};
+  const settings = syncDelegationSettings(deepMerge(DEFAULTS, raw), raw);
+  let needsSave = Boolean(rawData && !rawData.dshDefaultSeeded);
+  // 日记目录改成留空自动检测：以前存下的默认值「日记」当作没设过（只迁一次）
+  if (!settings.journalFolderAuto) {
+    if (settings.journalFolder === "日记") settings.journalFolder = "";
+    settings.journalFolderAuto = true;
+  }
+  const rawPolicy = raw.journalPolicy && typeof raw.journalPolicy === "object" ? raw.journalPolicy : {};
+  if (raw.journalAutoCreate === false && rawPolicy.mode !== "auto" && rawPolicy.mode !== "manual") {
+    settings.journalPolicy = { ...(settings.journalPolicy || {}), mode: "manual" };
+  }
+  delete settings.journalAutoCreate;
+  const hasSavedPrimaries = Array.isArray(raw.primaryAgents);
+  settings.primaryAgentsInitialized = raw.primaryAgentsInitialized ?? !!(hasSavedPrimaries || raw.aiPrimary);
+  if (!settings.primaryAgentsInitialized) settings.primaryAgents = [];
+  else if (!hasSavedPrimaries && raw.aiPrimary) settings.primaryAgents = [raw.aiPrimary];
+  else if (!Array.isArray(settings.primaryAgents)) settings.primaryAgents = ["claude"];
+  settings.jobs = settings.jobs && typeof settings.jobs === "object" && !Array.isArray(settings.jobs) ? settings.jobs : {};
+  // 自动会话记录改为默认打开、扫描间隔改为 30 秒：老库也迁一次，之后再手动改就尊重用户的
+  if (!settings.defaultsMigratedAutoLog) {
+    settings.autoLog = true;
+    settings.pollSeconds = 30;
+    settings.defaultsMigratedAutoLog = true;
+    needsSave = true;
+  }
+  return { settings, needsSave };
 }
 
 export function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }

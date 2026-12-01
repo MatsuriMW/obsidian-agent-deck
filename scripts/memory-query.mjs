@@ -3,7 +3,7 @@
 
 // src/context-core/cli.js
 import fs7 from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/context-core/memory-ops.js
@@ -2196,33 +2196,23 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
 }
 
 // src/context-core/vault-ops.js
-import path6 from "node:path";
+import path7 from "node:path";
 import { createHash as createHash3 } from "node:crypto";
 
 // src/context-core/vault-index.js
 import fs5 from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 import { createHash as createHash2 } from "node:crypto";
 
 // src/context-core/fts-index.js
 import fs4 from "node:fs";
-import path4 from "node:path";
+import path5 from "node:path";
+
+// src/sqlite.js
 import { createRequire } from "node:module";
+import path4 from "node:path";
 import { pathToFileURL } from "node:url";
-var FTS_SCHEMA_VERSION = 3;
-var MAX_BODY_CHARS = 48e3;
-function extractCjkBigrams(text) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const run2 of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
-    const chars = [...run2];
-    for (let i = 1; i < chars.length; i++) {
-      const bg = chars[i - 1] + chars[i];
-      counts.set(bg, (counts.get(bg) || 0) + 1);
-    }
-  }
-  return counts;
-}
-var cachedSqlite = void 0;
+var cachedNodeSqlite = void 0;
 function withoutSqliteWarning(fn) {
   const orig = process.emitWarning;
   process.emitWarning = function filteredWarning(warning, ...rest) {
@@ -2237,7 +2227,7 @@ function withoutSqliteWarning(fn) {
   }
 }
 function loadNodeSqlite() {
-  if (cachedSqlite !== void 0) return cachedSqlite;
+  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
   const modId = "node:sqlite";
   const loaders = [];
   if (typeof module !== "undefined" && typeof module.require === "function") {
@@ -2248,14 +2238,29 @@ function loadNodeSqlite() {
     try {
       const mod = withoutSqliteWarning(() => makeReq()(modId));
       if (mod && typeof mod.DatabaseSync === "function") {
-        cachedSqlite = mod;
-        return cachedSqlite;
+        cachedNodeSqlite = mod;
+        return cachedNodeSqlite;
       }
     } catch {
     }
   }
-  cachedSqlite = null;
-  return cachedSqlite;
+  cachedNodeSqlite = null;
+  return cachedNodeSqlite;
+}
+
+// src/context-core/fts-index.js
+var FTS_SCHEMA_VERSION = 3;
+var MAX_BODY_CHARS = 48e3;
+function extractCjkBigrams(text) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const run2 of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
+    const chars = [...run2];
+    for (let i = 1; i < chars.length; i++) {
+      const bg = chars[i - 1] + chars[i];
+      counts.set(bg, (counts.get(bg) || 0) + 1);
+    }
+  }
+  return counts;
 }
 function ftsFilePath(cacheFile) {
   const s = String(cacheFile || "");
@@ -2368,7 +2373,7 @@ function syncFtsIndex(ftsFile, {
 } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
-  fs4.mkdirSync(path4.dirname(ftsFile), { recursive: true });
+  fs4.mkdirSync(path5.dirname(ftsFile), { recursive: true });
   const db = new sqlite.DatabaseSync(ftsFile);
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   let syncedCount = 0;
@@ -2622,7 +2627,7 @@ ${r.body || ""}`.toLowerCase();
 
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
-var DEFAULT_INDEX_DIR = () => path5.join(agentDeckHomeDir(), "index");
+var DEFAULT_INDEX_DIR = () => path6.join(agentDeckHomeDir(), "index");
 var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE2 = /* @__PURE__ */ new Map();
@@ -2631,9 +2636,9 @@ function computeAnchorHash(text) {
   return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
 }
 function indexFilePath(realVault, indexDir = "") {
-  const dir = indexDir ? path5.resolve(indexDir) : DEFAULT_INDEX_DIR();
+  const dir = indexDir ? path6.resolve(indexDir) : DEFAULT_INDEX_DIR();
   const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
-  return { dir, file: path5.join(dir, `${key}.json`) };
+  return { dir, file: path6.join(dir, `${key}.json`) };
 }
 function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
   if (isPrivateFrontmatter(raw)) {
@@ -2716,7 +2721,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       }
     }
   }
-  const baseName = path5.posix.basename(relPath, ".md");
+  const baseName = path6.posix.basename(relPath, ".md");
   return {
     path: relPath,
     name: baseName,
@@ -2757,12 +2762,12 @@ function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensi
       const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
       if (ent.isDirectory()) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const nextDir = path5.join(absDir, ent.name);
+        const nextDir = path6.join(absDir, ent.name);
         if (!isPathContainedIn(rootReal, realPathSafe(nextDir), { caseInsensitive })) continue;
         walk(nextDir, rel);
       } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".md")) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const abs = path5.join(absDir, ent.name);
+        const abs = path6.join(absDir, ent.name);
         try {
           const lst = fs5.lstatSync(abs);
           if (lst.isSymbolicLink() || !lst.isFile()) continue;
@@ -2796,7 +2801,7 @@ function loadVaultIndex(vault, {
   const mcpCfg = mcpSettingsOf(cleanVault, { configDir });
   const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
   const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
-  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path5.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
+  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path6.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
   const generatedMatchers = buildGeneratedMatchers({
     memoryDir: memRel,
     dreamPath: cfg?.dream?.path || "",
@@ -2934,7 +2939,7 @@ function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path5.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(path6.posix.basename(rel, ".md").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {
@@ -2992,7 +2997,7 @@ function loadVaultIndex(vault, {
     if (!cands.length) {
       return { path: "", subpath, blockedPrivate: privateLowerNames.has(bare), blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
     }
-    const fromDir = fromPath ? path5.posix.dirname(fromPath) : "";
+    const fromDir = fromPath ? path6.posix.dirname(fromPath) : "";
     const sorted = [...cands].sort((a, b) => {
       const aSame = fromDir && fromDir !== "." && a.startsWith(`${fromDir}/`) ? 0 : 1;
       const bSame = fromDir && fromDir !== "." && b.startsWith(`${fromDir}/`) ? 0 : 1;
@@ -3624,7 +3629,7 @@ ${leadText}`);
   return {
     ok: true,
     path: relPath,
-    absPath: path6.join(vault, ...relPath.split("/").filter(Boolean)),
+    absPath: path7.join(vault, ...relPath.split("/").filter(Boolean)),
     subpath,
     mode,
     totalLines: lines.length,
@@ -3704,7 +3709,7 @@ function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
     const targetMeta = idx.byPath.get(targetPath);
     items.push({
       path: targetPath,
-      name: targetMeta?.name || path6.posix.basename(targetPath, ".md"),
+      name: targetMeta?.name || path7.posix.basename(targetPath, ".md"),
       kind,
       why,
       trust: targetMeta?.verified ? "verified" : "",
@@ -3794,42 +3799,42 @@ function formatVaultRelated(res) {
 // src/context-core/mcp-clients.js
 import fs6 from "node:fs";
 import os2 from "node:os";
-import path7 from "node:path";
+import path8 from "node:path";
 import { spawnSync } from "node:child_process";
 var MCP_SERVER_NAME = "agent-deck-memory";
 function defaultHome(homeDir) {
-  return homeDir ? path7.resolve(homeDir) : os2.homedir();
+  return homeDir ? path8.resolve(homeDir) : os2.homedir();
 }
 function normPath(p) {
   const s = String(p || "").trim();
   if (!s) return "";
-  const clean = path7.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
+  const clean = path8.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
   return process.platform === "win32" ? clean.toLowerCase() : clean;
 }
 function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
   const home = defaultHome(homeDir);
-  const codexHome = env?.CODEX_HOME && !homeDir ? path7.resolve(env.CODEX_HOME) : path7.join(home, ".codex");
-  const claudeDesktopPath = path7.join(
+  const codexHome = env?.CODEX_HOME && !homeDir ? path8.resolve(env.CODEX_HOME) : path8.join(home, ".codex");
+  const claudeDesktopPath = path8.join(
     osUserDataDir({ homeDir: home, platform, env: homeDir ? {} : env }),
     "Claude",
     "claude_desktop_config.json"
   );
-  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path7.join(path7.resolve(env.XDG_CONFIG_HOME), "opencode") : path7.join(home, ".config", "opencode");
-  const dshHome = env?.DSH_HOME && !homeDir ? path7.resolve(env.DSH_HOME) : path7.join(home, ".dsh");
+  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path8.join(path8.resolve(env.XDG_CONFIG_HOME), "opencode") : path8.join(home, ".config", "opencode");
+  const dshHome = env?.DSH_HOME && !homeDir ? path8.resolve(env.DSH_HOME) : path8.join(home, ".dsh");
   const specs = [
     {
       id: "claude-code",
       label: "Claude Code",
       format: "json",
-      configPath: path7.join(home, ".claude.json"),
-      detectPath: path7.join(home, ".claude"),
+      configPath: path8.join(home, ".claude.json"),
+      detectPath: path8.join(home, ".claude"),
       restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "codex",
       label: "Codex",
       format: "toml",
-      configPath: path7.join(codexHome, "config.toml"),
+      configPath: path8.join(codexHome, "config.toml"),
       detectPath: codexHome,
       restartHint: "\u91CD\u5F00 Codex \u4F1A\u8BDD\u751F\u6548"
     },
@@ -3837,16 +3842,16 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       id: "cursor",
       label: "Cursor",
       format: "json",
-      configPath: path7.join(home, ".cursor", "mcp.json"),
-      detectPath: path7.join(home, ".cursor"),
+      configPath: path8.join(home, ".cursor", "mcp.json"),
+      detectPath: path8.join(home, ".cursor"),
       restartHint: "\u91CD\u542F Cursor \u6216\u5237\u65B0 MCP \u751F\u6548"
     },
     {
       id: "antigravity",
       label: "Antigravity",
       format: "json",
-      configPath: path7.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      detectPath: path7.join(home, ".gemini", "antigravity"),
+      configPath: path8.join(home, ".gemini", "antigravity", "mcp_config.json"),
+      detectPath: path8.join(home, ".gemini", "antigravity"),
       restartHint: "\u5237\u65B0 Antigravity MCP \u751F\u6548"
     },
     {
@@ -3854,46 +3859,46 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
       label: "Claude Desktop",
       format: "json",
       configPath: claudeDesktopPath,
-      detectPath: path7.dirname(claudeDesktopPath),
+      detectPath: path8.dirname(claudeDesktopPath),
       restartHint: "\u91CD\u542F Claude Desktop \u751F\u6548"
     },
     {
       id: "gemini-cli",
       label: "Gemini CLI",
       format: "json",
-      configPath: path7.join(home, ".gemini", "settings.json"),
-      detectPath: path7.join(home, ".gemini"),
+      configPath: path8.join(home, ".gemini", "settings.json"),
+      detectPath: path8.join(home, ".gemini"),
       restartHint: "\u91CD\u5F00 Gemini CLI \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "opencode",
       label: "OpenCode",
       format: "opencode-json",
-      configPath: path7.join(openCodeDir, "opencode.json"),
+      configPath: path8.join(openCodeDir, "opencode.json"),
       detectPath: openCodeDir,
-      altDetectPaths: [path7.join(home, ".local", "share", "opencode")],
+      altDetectPaths: [path8.join(home, ".local", "share", "opencode")],
       restartHint: "\u91CD\u5F00 OpenCode \u4F1A\u8BDD\u751F\u6548"
     },
     {
       id: "dsh-desktop",
       label: "DeepSeek Harness",
       format: "dsh-cordis-yaml",
-      configPath: path7.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
-      detectPath: path7.join(dshHome, "profiles", "desktop"),
+      configPath: path8.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
+      detectPath: path8.join(dshHome, "profiles", "desktop"),
       restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
     },
     {
       id: "dsh-acp",
       label: "DeepSeek Harness (ACP)",
       format: "dsh-cordis-yaml",
-      configPath: path7.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
-      detectPath: path7.join(dshHome, "profiles", "acp"),
+      configPath: path8.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
+      detectPath: path8.join(dshHome, "profiles", "acp"),
       restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
     }
   ];
   if (configOverrides && typeof configOverrides === "object") {
     for (const spec of specs) {
-      if (configOverrides[spec.id]) spec.configPath = path7.resolve(configOverrides[spec.id]);
+      if (configOverrides[spec.id]) spec.configPath = path8.resolve(configOverrides[spec.id]);
     }
   }
   return specs;
@@ -3905,7 +3910,7 @@ function customConfigDirFlag(configDir) {
   return normalizeCfgDir(configDir);
 }
 function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "") {
-  const args = [path7.resolve(mcpScript), "--vault", path7.resolve(vaultPath)];
+  const args = [path8.resolve(mcpScript), "--vault", path8.resolve(vaultPath)];
   const customCfg = customConfigDirFlag(configDir);
   if (customCfg) args.push("--config-dir", customCfg);
   if (allowWrite) args.push("--allow-write");
@@ -4434,7 +4439,7 @@ function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
 `;
 }
 function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
-  fs6.mkdirSync(path7.dirname(filePath), { recursive: true });
+  fs6.mkdirSync(path8.dirname(filePath), { recursive: true });
   let mode = 384;
   if (fs6.existsSync(filePath)) {
     try {
@@ -4552,12 +4557,12 @@ function listMcpClients({
       const sameVault = !wantVault || normPath(parsed.vault) === wantVault;
       const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path7.basename(cur.command || "").toLowerCase();
+      const baseCmd = path8.basename(cur.command || "").toLowerCase();
       const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path7.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      const sameCmd = validNodeName && (!path8.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
       status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
     }
-    const rawRel = spec.configPath.startsWith(home + path7.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const rawRel = spec.configPath.startsWith(home + path8.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
     const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
     return {
       id: spec.id,
@@ -4792,7 +4797,7 @@ function verifyMcpHandshake({
   }
   const wantToolsMode = toolsMode || mcpSettingsOf(vaultPath, { configDir }).toolsMode;
   const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
-  if (indexDir) args.push("--index-dir", path7.resolve(indexDir));
+  if (indexDir) args.push("--index-dir", path8.resolve(indexDir));
   const t0 = Date.now();
   const res = spawnSync(bin, ["-e", HANDSHAKE_STEP_SCRIPT], {
     input: JSON.stringify({ bin, args, allowWrite: Boolean(allowWrite), toolsMode: wantToolsMode, timeoutMs }),
@@ -4919,9 +4924,9 @@ function run(argv, { start } = {}) {
   }
   if (!verb || verb === "-h" || verb === "--help") return { code: verb ? 0 : 2, out: usage() };
   const resolveScriptSibling = (vaultRoot = "") => {
-    const sibling = path8.join(path8.dirname(fileURLToPath2(import.meta.url)), "memory-mcp.mjs");
+    const sibling = path9.join(path9.dirname(fileURLToPath2(import.meta.url)), "memory-mcp.mjs");
     if (fs7.existsSync(sibling)) return sibling;
-    return vaultRoot ? path8.join(resolvePluginScriptsDir(vaultRoot), "memory-mcp.mjs") : "";
+    return vaultRoot ? path9.join(resolvePluginScriptsDir(vaultRoot), "memory-mcp.mjs") : "";
   };
   if (verb === "mcp-uninstall") {
     const id = args[0] || "";
@@ -4933,7 +4938,7 @@ function run(argv, { start } = {}) {
       return { code: 1, out: e?.message || String(e) };
     }
   }
-  const vault = flags.vault ? path8.resolve(flags.vault) : resolveVault(start);
+  const vault = flags.vault ? path9.resolve(flags.vault) : resolveVault(start);
   if (!vault || !fs7.existsSync(vault)) return { code: 2, out: `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
   const indexOpts = {
     ...flags.indexDir ? { indexDir: flags.indexDir, persist: true } : {},

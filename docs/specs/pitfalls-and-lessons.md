@@ -1,6 +1,6 @@
 # 关键技术坑与约束
 
-> 基线：**v1.13.47**（2026-11-30）｜ 定位：跨模块运行时、SQLite FTS5、CSS、跨端与测试避坑手册
+> 基线：**v1.13.53**（2026-12-01）｜ 定位：跨模块运行时、SQLite FTS5、CSS、跨端与测试避坑手册
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时需将窄范围 `@` 补全重排到内部 `suggests` 列表前列，卸载时按对象移除（升级 Obsidian 需复测未公开 `suggests` 数组）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于成功显示当前条目；必须以 `lineStatus` 实际返回同一会话且含 token 为准，否则不得让出，且不活跃会话需从备用元数据合成输入+输出 token。
@@ -37,3 +37,5 @@
 - **Chromium `<button>` Flexbox 省略号失效陷阱**：在按钮或 chip（如 `.ad-proj-chip`）上直接写 `display: flex; overflow: hidden; text-overflow: ellipsis;` 不会渲染省略号反而硬截断文本；单行省略按钮改用 `display: inline-block; max-width: min(360px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`。
 - **测试禁止 `node:vm` 与源码字符串切片**：所有需要加载带 Obsidian / CodeMirror 依赖模块的测试统一复用 [`test/helpers/load-plugin.mjs`](../../test/helpers/load-plugin.mjs) 或直接 `import` 拆分后的真实模块，杜绝因源码行号/缩进变化产生的脆弱测试。
 - **跨 realm `instanceof`、`innerHTML`、可选链剪贴板与 `spawnSync` 弹窗陷阱（由 ESLint + `lint-arch.mjs` 永久门禁）**：在 Outline Journal 等独立 Electron 宿主 shim 中直接 `v instanceof MarkdownView` 会因跨 realm 构造器不一致或鸭子类型视图对象失效，统一改走 [`src/host-bridge.js`](../../src/host-bridge.js) 的 `isMarkdownView` / `isVaultFile` / `isVaultFolder`；`navigator?.clipboard` 可选链仍会被旧正则漏过，必须由 [`eslint.config.mjs`](../../eslint.config.mjs) AST 规则统一拦回 `writeClipboard()`（连同字面量与模板字符串中的 `.obsidian` 路径硬编码与写 `innerHTML`）；`mcp-clients.js` 的 `verifyMcpHandshake` 调用 `spawnSync` 时须显式传 `windowsHide: true` 防 Windows 弹窗闪烁；`USAGE_CACHE_VERSION` 等持久化版本常量改完须同步更新 `architecture-and-boundaries.md`（由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 与 [`test/protocol-golden.test.mjs`](../../test/protocol-golden.test.mjs) 强校验）。
+- **启动顺序与 `jobs` 持久化保护**：`onload()` 中在恢复 `this.jobs` 之前若发生写盘（或 `normalizeLoadedSettings` 迁移触发保存），必须通过 `savePluginSettings` / `savePluginJobs` 守卫防止空 `jobs` 覆盖磁盘既有委派作业；`applySharedJournalPolicy` 在 `settingTab` 与 `activeTab` 均为 `undefined` 时必须判空再重绘。
+- **禁止退役配置双写与跨层循环引入**：`models.defaultByAgent`/`effortByAgent` 与 `journalAutoCreate` 仅在 `normalizeLoadedSettings` 做一次性兼容迁移，不再双写旧键；在 `src/constants.js` 内做迁移时不得反向导入 `src/journal-policy.js`（否则触发 L1→L3 循环依赖）；SQLite 加载与代码块跳过等公共原语统一复用 `src/sqlite.js`（`loadNodeSqlite`）、`src/outline.js`（`inCode`）与 `src/agent-watchers.js`（`refreshAgentWatchers` / `closeAllAgentWatchers`）。

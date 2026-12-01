@@ -4,12 +4,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
 import { fencedLines, frontmatterEnd } from "../outline.js";
 import { isPrivateFrontmatter } from "../memory-query-core.js";
+import { loadNodeSqlite } from "../sqlite.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "./note-hygiene.js";
 
+export { loadNodeSqlite };
 export const FTS_SCHEMA_VERSION = 3;
 const MAX_BODY_CHARS = 48000;
 
@@ -23,43 +23,6 @@ function extractCjkBigrams(text) {
     }
   }
   return counts;
-}
-
-let cachedSqlite = undefined;
-
-function withoutSqliteWarning(fn) {
-  const orig = process.emitWarning;
-  process.emitWarning = function filteredWarning(warning, ...rest) {
-    const msg = typeof warning === "string" ? warning : warning?.message || "";
-    if (msg.includes("SQLite is an experimental feature")) return;
-    return orig.call(this, warning, ...rest);
-  };
-  try {
-    return fn();
-  } finally {
-    process.emitWarning = orig;
-  }
-}
-
-export function loadNodeSqlite() {
-  if (cachedSqlite !== undefined) return cachedSqlite;
-  const modId = "node:" + "sqlite";
-  const loaders = [];
-  if (typeof module !== "undefined" && typeof module.require === "function") {
-    loaders.push(() => module.require.bind(module));
-  }
-  loaders.push(() => createRequire(pathToFileURL(path.join(process.cwd(), "_")).href));
-  for (const makeReq of loaders) {
-    try {
-      const mod = withoutSqliteWarning(() => makeReq()(modId));
-      if (mod && typeof mod.DatabaseSync === "function") {
-        cachedSqlite = mod;
-        return cachedSqlite;
-      }
-    } catch { /* try next loader */ }
-  }
-  cachedSqlite = null;
-  return cachedSqlite;
 }
 
 export function ftsFilePath(cacheFile) {

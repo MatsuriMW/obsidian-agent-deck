@@ -18,6 +18,7 @@ import { VaultMarkdownPickerModal } from "./journal-setup-modal.js";
 import { discoverGrokBotStorage } from "./grok-bot-sessions.js";
 import { discoverMuseConversations } from "./muse-sessions.js";
 import { isDesktopHost } from "./host-bridge.js";
+import { isSpiralInstalled } from "./spiral-compat.js";
 
 const HOTKEY_MOD_SYMBOL = { control: "⌃", option: "⌥", shift: "⇧", command: "⌘", ctrl: "⌃", alt: "⌥", cmd: "⌘" };
 
@@ -358,7 +359,7 @@ export function renderRecordTab(tab, body) {
   tab.rowText(jr, t("日记目录"), t("当前：{folder}；今天：{path}", { folder: det.folder || t("库根目录"), source: det.folderSource, path: journalPath(tab.app, s) }), s.journalFolder || "", t("自动：{folder}", { folder: det.folder || t("库根目录") }), (v) => { s.journalFolder = v.trim(); p.saveSettings(); tab.display(); });
   tab.rowText(jr, t("日记文件名格式"), t("例如 YYYY-MM-DD；当前：{format}", { format: det.format, source: det.source }), s.journalFormat || "", t("自动：{format}", { format: det.format }), (v) => { s.journalFormat = v.trim(); p.saveSettings(); tab.display(); });
   const policy = typeof p.getJournalPolicy === "function" ? p.getJournalPolicy() : (s.journalPolicy || {});
-  const hasSpiral = !!tab.app?.plugins?.plugins?.["nautilus-spiral"];
+  const hasSpiral = isSpiralInstalled(tab.app);
   const obsTpl = detectObsidianDailyTemplate(tab.app);
   tab.row(
     jr,
@@ -376,7 +377,7 @@ export function renderRecordTab(tab, body) {
           if (typeof p.updateJournalPolicy === "function") {
             p.updateJournalPolicy({ mode: v, configured: true }).then(() => tab.display());
           } else {
-            s.journalAutoCreate = v === "auto";
+            s.journalPolicy = { ...(s.journalPolicy || {}), mode: v, configured: true };
             p.saveSettings();
             tab.display();
           }

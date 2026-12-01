@@ -543,7 +543,6 @@ export function renderProjectFolders(tab, card) {
 export function setDefaultModel(tab, agent, value) {
   const s = tab.plugin.settings;
   s.delegate[agent].model = value;
-  s.models.defaultByAgent[agent] = value;
   if (value && !s.models.enabled.includes(value)) s.models.enabled.push(value);
   if (tab.draft && value && !tab.draft.enabled.includes(value)) tab.draft.enabled.push(value);
   return tab.plugin.saveSettings();
@@ -552,7 +551,6 @@ export function setDefaultModel(tab, agent, value) {
 export function setDefaultEffort(tab, agent, value) {
   const s = tab.plugin.settings;
   s.delegate[agent].effort = value;
-  (s.models.effortByAgent ||= {})[agent] = value;
   return tab.plugin.saveSettings();
 }
 
@@ -636,7 +634,6 @@ export async function persistModelsChange(tab, mutator) {
       const enabledForAgent = (p.modelsFor ? p.modelsFor(agent) : []).filter((x) => m.enabled.includes(x.id));
       const fallback = enabledForAgent.find((x) => x.id === `${agent}-default`)?.id || enabledForAgent[0]?.id || "";
       if (p.settings.delegate?.[agent]) p.settings.delegate[agent].model = fallback;
-      (m.defaultByAgent ||= {})[agent] = fallback;
     }
   }
   tab.draft = catalogSnapshot(m);
@@ -893,16 +890,14 @@ export function saveDraft(tab) {
   for (const agent of delegateAgents()) {
     const cur = p.defaultModel ? p.defaultModel(agent) : p.settings.delegate[agent]?.model;
     if (cur && prevCustomIds.has(cur) && !nextCustomIds.has(cur)) {
-      const fallback = DEFAULTS.models.defaultByAgent[agent];
+      const fallback = DEFAULTS.delegate?.[agent]?.model ?? "";
       p.settings.delegate[agent].model = fallback;
-      p.settings.models.defaultByAgent[agent] = fallback;
     }
     const active = p.defaultModel ? p.defaultModel(agent) : p.settings.delegate[agent]?.model;
     if (active && !p.settings.models.enabled.includes(active)) {
       const enabledForAgent = p.modelsFor ? p.modelsFor(agent).filter((x) => p.settings.models.enabled.includes(x.id)) : [];
       const fallback = enabledForAgent.find((x) => x.id === `${agent}-default`)?.id || enabledForAgent[0]?.id || "";
       if (p.settings.delegate?.[agent]) p.settings.delegate[agent].model = fallback;
-      p.settings.models.defaultByAgent[agent] = fallback;
     }
   }
   tab.draft = catalogSnapshot(p.settings.models);

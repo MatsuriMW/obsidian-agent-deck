@@ -6,9 +6,9 @@
 
 import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
-import { syntaxTree } from "@codemirror/language";
 import { AGENTS } from "./constants.js";
 import { AGENT_IMAGES } from "./agent-assets.js";
+import { inCode } from "./keyword-style.js";
 import { t } from "./i18n.js";
 import {
   TASK_KWS_RE_SRC,
@@ -275,15 +275,6 @@ class MemAnchorWidget extends WidgetType {
   ignoreEvent() {
     return false;
   }
-}
-
-function inCode(view, pos) {
-  try {
-    for (let n = syntaxTree(view.state).resolveInner(pos, 1); n; n = n.parent) {
-      if (/codeblock|inline-code|frontmatter|hmd-code/i.test(n.name)) return true;
-    }
-  } catch { /* ignore */ }
-  return false;
 }
 
 function selectionTouches(sel, from, to) {

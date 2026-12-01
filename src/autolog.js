@@ -17,8 +17,8 @@ import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-
 import { sessionProjectName } from "./readers.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
-import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines } from "./organize-journal.js";
-import { readJournalLayout, configuredJournalLayout, repairJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
+import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
+import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { condenseUserPrompt } from "./prompt-text.js";
 import {
   resolveConclusionConfig, prepareReplyForSummary, prepareTaskForSummary,
@@ -94,9 +94,11 @@ export class AutoLog {
   }
 
   async journalTemplate(path) {
+    const rawPolicy = this.cfg.journalPolicy;
+    const legacyManual = !rawPolicy?.configured && this.cfg.journalAutoCreate === false;
     const policy = typeof this.p.getJournalPolicy === "function"
       ? this.p.getJournalPolicy()
-      : normalizeJournalPolicy(this.cfg.journalPolicy, { legacyAutoCreate: this.cfg.journalAutoCreate !== false });
+      : normalizeJournalPolicy(legacyManual ? { ...(rawPolicy || {}), mode: "manual" } : rawPolicy, { legacyAutoCreate: this.cfg.journalAutoCreate !== false });
     return resolveJournalInitialContent(this.p.app, policy, { path, now: new Date() });
   }
 
@@ -138,9 +140,9 @@ export class AutoLog {
       custom = readJournalLayout(text);
     } catch (err) {
       if (!isJournalLayoutIncompleteError(err)) throw err;
-      const repaired = repairJournalLayout(text, configuredJournalLayout(this.cfg));
-      if (!repaired) throw err;
-      text = repaired;
+      const healed = healJournalLayout(text, configuredJournalLayout(this.cfg), { canStripFallback: hasBoundedJournalFrame });
+      if (!healed) throw err;
+      text = healed.text;
       custom = readJournalLayout(text);
     }
     if (!custom) {
@@ -483,7 +485,9 @@ export class AutoLog {
             return report;
           }
         } else {
-          const autoCreate = this.cfg.journalAutoCreate !== false;
+          const autoCreate = this.cfg.journalPolicy?.configured
+            ? this.cfg.journalPolicy.mode === "auto"
+            : (this.cfg.journalAutoCreate !== false && this.cfg.journalPolicy?.mode !== "manual");
           file = autoCreate ? await this.createJournal(day) : null;
           if (!file) {
             if (manual || autoCreate) report.error = t("今天的日记 {path} 还没建", { path: this.journalPath(day) });
@@ -701,7 +705,7 @@ export class AutoLog {
             rec.key = found.key;
           }
           const cur = found ? found.state : null;
-          const manualState = found && (J.isManualTask(this.cfg, text.split("\n")[found.line]) || (rec.blockId && !!this.cfg.manualTaskStates?.[rec.blockId]));
+          const manualState = found && J.isManualTaskState(this.cfg, text.split("\n")[found.line], rec.blockId);
           const meta = this.usage.meta.get(x.sid) || {};
           const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
           const reactivated = !manualState && !justClaimedDone && cur === "done" && !(x.agent === "grokbot" && !rec.archivedDone) && this.isReactivated(x, rec, last, arch);
@@ -736,13 +740,7 @@ export class AutoLog {
           const doneReview = !active && !blockedKw && Boolean((a && a.done) || rec.doneHint);
           if (!manualState && (archDone || grokIdleDone) && this.linkedSessionsArchived(text, found?.line, arch)) {
             text = this.autoLine(text, rec, x, "done").text;
-            rec.status = "done";
-            rec.doneAtMin = last;
-            rec.doneEndMs = meta.lastAt || Date.now();
-            rec.doneRounds = rawRounds.length;
-            if (archDone) rec.archivedDone = true;
-            else delete rec.archivedDone;
-            delete rec.fresh; delete rec.parkedAt; delete rec.hold; delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
+            J.markRecordDone(rec, { archived: archDone, doneAtMin: last, meta });
             clocks.add(rec.key);
             if (archDone) {
               digest.archived.push(`${name}（${x.min}m）`);
@@ -888,17 +886,29 @@ export class AutoLog {
       if (!hits.length) continue;
       const base = await this.read(file);
       let text = base;
-      const before = new Map(hits.map(([sid, rec]) => [sid, { status: rec.status, autoPaused: rec.autoPaused, gone: rec.gone }]));
+      const before = new Map(hits.map(([sid, rec]) => [sid, { ...rec }]));
       for (const [sid, rec] of hits) {
         const found = J.findTask(text, rec.key, rec.blockId || "", sid);
         if (!found) { rec.gone = true; continue; }
-        if (J.isManualTask(this.cfg, text.split("\n")[found.line])) continue;
+        if (J.isManualTaskState(this.cfg, text.split("\n")[found.line], rec.blockId)) continue;
         if (!this.linkedSessionsArchived(text, found.line, arch)) continue;
-        if (found.state === "done") { rec.status = found.state; delete rec.autoPaused; continue; }
+        const byArchive = arch.has(sid) && this.allArchived(st, sid, rec, arch);
+        const meta = this.usage.meta.get(sid) || null;
+        if (found.state === "done") {
+          rec.status = found.state;
+          delete rec.autoPaused;
+          if (byArchive) {
+            rec.archivedDone = true;
+            if (rec.doneEndMs == null) rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now();
+            if (rec.doneRounds == null) rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
+          }
+          continue;
+        }
         const x = list.find((s) => s.sid === sid && s.segs && s.segs.length) || null;
         text = this.autoLine(text, rec, x || { sid, agent: rec.agent }, "done").text;
         if (x) text = this.autoClock(text, rec.key, x.segs, agentName(x.agent), (x.out || 0) + (x.fresh || 0), x.sid, rec.blockId || "");
-        rec.status = "done"; delete rec.autoPaused;
+        const lastMin = x ? x.segs[x.segs.length - 1][1] : undefined;
+        J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta });
         out.push(rec.label);
       }
       if (text !== base && !(await this.write(file, base, text))) {
@@ -906,9 +916,8 @@ export class AutoLog {
         for (const [sid, rec] of hits) {
           const b = before.get(sid);
           if (!b) continue;
-          rec.status = b.status;
-          if (b.autoPaused === undefined) delete rec.autoPaused; else rec.autoPaused = b.autoPaused;
-          if (b.gone === undefined) delete rec.gone; else rec.gone = b.gone;
+          for (const k of Object.keys(rec)) delete rec[k];
+          Object.assign(rec, b);
         }
         continue;
       }

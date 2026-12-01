@@ -969,5 +969,133 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   check("自动归类保护凌晨睡眠并先于同组固定事件", p.journal.includes(sleep + "\n") && p.journal.indexOf(sleep) < p.journal.indexOf(meeting), p.journal);
   check("自动归类不把凌晨睡眠当作待办或会话目标", !candidates.some(label => label.includes("😴 睡觉")) && candidates.includes("检查睡眠报告") && p.journal.includes("🤖 **核对睡眠报告**"), { candidates, journal: p.journal });
 }
+{ // archivePast sets archivedDone/doneEndMs/doneRounds for archived sessions, skips archivedDone for grokIdleDone, and respects manualTaskStates
+  const pastDay = "2000_01_02";
+  const sidArch = "11111111-2222-3333-4444-555555555501";
+  const sidManual = "11111111-2222-3333-4444-555555555502";
+  const sidGrok = "past-grok-idle-1";
+  const idArch = "ad-pastarch01";
+  const idManual = "ad-pastman001";
+  const idGrok = "ad-pastgrok1";
+  const pastNote = [
+    `- DOING 🤖 **昨日归档任务** ^${idArch}`,
+    `- DOING 🤖 **昨日锁定任务** ^${idManual}`,
+    `- DOING 🤖 **昨日 Grok 任务** ^${idGrok}`,
+    "",
+  ].join("\n");
+  const p = fakePlugin(pastNote, [], {
+    [sidArch]: { agent: "claude", state: "wait", lastAt: Date.now() - 86400e3, rounds: [{ n: 1, said: "ok" }] },
+    [sidManual]: { agent: "claude", state: "wait", lastAt: Date.now() - 86400e3 },
+    [sidGrok]: { agent: "grokbot", state: "wait", lastAt: Date.now() - 86400e3 },
+  }, {
+    autoLogGrokBotDoneMinutes: 60,
+    manualTaskStates: { [idManual]: "DOING" },
+    autoLogState: {
+      [pastDay]: {
+        [sidArch]: { key: "🤖 昨日归档任务", label: "🤖 昨日归档任务", blockId: idArch, agent: "claude", status: "doing" },
+        [sidManual]: { key: "🤖 昨日锁定任务", label: "🤖 昨日锁定任务", blockId: idManual, agent: "claude", status: "doing" },
+        [sidGrok]: { key: "🤖 昨日 Grok 任务", label: "🤖 昨日 Grok 任务", blockId: idGrok, agent: "grokbot", status: "doing" },
+      },
+    },
+  });
+  const log = new AutoLog(p);
+  const pastPath = log.journalPath(pastDay);
+  p.files.set(pastPath, { path: pastPath, extension: "md" });
+  p.usage.summary = (d) => (d === pastDay ? { list: [{ sid: sidGrok, agent: "grokbot", min: 5, segs: [[60, 65]] }] } : { list: [] });
+  p.usage.archived = new Set([sidArch, sidManual]);
+  await log.archivePast(p.usage.archived, p.day);
+  const stPast = p.settings.autoLogState[pastDay];
+  check("archivePast marks archivedDone, doneEndMs and doneRounds",
+    p.journal.includes("- DONE 🤖 **昨日归档任务**")
+    && stPast[sidArch].status === "done"
+    && stPast[sidArch].archivedDone === true
+    && Number.isFinite(stPast[sidArch].doneEndMs)
+    && stPast[sidArch].doneRounds === 1,
+    { rec: stPast[sidArch], journal: p.journal });
+  check("archivePast respects manualTaskStates[blockId]",
+    p.journal.includes(`- DOING 🤖 **昨日锁定任务** ^${idManual}`) && stPast[sidManual].status === "doing",
+    { rec: stPast[sidManual], journal: p.journal });
+  check("archivePast does not set archivedDone for grokIdleDone",
+    p.journal.includes("- DONE 🤖 **昨日 Grok 任务**") && stPast[sidGrok].status === "done" && stPast[sidGrok].archivedDone === undefined,
+    stPast[sidGrok]);
+  // Unarchiving past-day session allows JournalSync to reopen a linked DONE entry via archivedDoneRec(sidArch)
+  p.usage.archived = new Set();
+  p.usage.meta.set(sidArch, { agent: "claude", state: "run", lastAt: Date.now() });
+  const sync = new JournalSync(p);
+  const linkedToday = `- DONE 延续昨日任务\n${J.linkLine("\t", "claude", "延续昨日任务", sidArch)}\n`;
+  const reopened = sync.keywords(linkedToday);
+  check("JournalSync reopens archivePast-completed entry on unarchive",
+    reopened.includes("- DOING 延续昨日任务") && stPast[sidArch].archivedDone === undefined && stPast[sidArch].status === "doing",
+    { rec: stPast[sidArch], reopened });
+}
+{ // placeBlock uses healJournalLayout strip-bounded fallback when markers are shattered but headings+rules remain
+  const p = fakePlugin([
+    "# 随笔",
+    "",
+    "---",
+    "<!-- agent-deck:section:done:end -->## 已完成",
+    "",
+    "---",
+    "## 进行中",
+    "- TODO 手写进行中",
+    "",
+    "---",
+    "## 还要做",
+    "",
+    "---",
+    "区外保留笔记",
+    "",
+  ].join("\n"), []);
+  const log = new AutoLog(p);
+  const placed = log.placeBlock(p.journal, ["- DOING 🤖 **新会话** ^ad-heal01"]);
+  const parsed = readJournalLayout(placed);
+  check("placeBlock strip-bounded heal rebuilds valid markers and preserves outside notes",
+    parsed.sections.active.text.includes("- DOING 🤖 **新会话**")
+    && parsed.sections.active.text.includes("- TODO 手写进行中")
+    && placed.includes("区外保留笔记"),
+    placed);
+}
+{ // Mixed-bound line without ^blockId in text keeps manualTaskStates protection, and archivePast preserves lastAtMs/lastRounds when meta is evicted
+  const sidLink = "11111111-2222-3333-4444-555555555601";
+  const sidAuto = "11111111-2222-3333-4444-555555555602";
+  const lockedId = "ad-mixlock01";
+  const mixedNote = `- DOING 🤖 混合锁定任务\n${J.linkLine("\t", "claude", "混合锁定任务", sidLink)}\n`;
+  const p = fakePlugin(mixedNote, [], {
+    [sidLink]: { agent: "claude", state: "wait", lastAt: Date.now() },
+    [sidAuto]: { agent: "claude", state: "run", lastAt: Date.now() },
+  }, {
+    manualTaskStates: { [lockedId]: "DOING" },
+    autoLogState: {
+      [dayKeyToday(DEFAULTS)]: {
+        [sidAuto]: { key: "🤖 混合锁定任务", label: "🤖 混合锁定任务", blockId: lockedId, agent: "claude", status: "doing" },
+      },
+    },
+  });
+  p.usage.archived = new Set([sidLink, sidAuto]);
+  const sync = new JournalSync(p);
+  const out = sync.keywords(mixedNote);
+  check("JournalSync keeps mixed-bound line with manualTaskStates[rec.blockId] protected even without ^blockId in text",
+    out.startsWith("- DOING 🤖 混合锁定任务"), out);
+
+  // archivePast preserves lastAtMs / lastRounds when session was evicted from usage.meta
+  const pastDay = "2000_01_03";
+  const sidEvicted = "11111111-2222-3333-4444-555555555603";
+  const evictedEnd = 1700000000000;
+  const p2 = fakePlugin("- DOING 🤖 **已驱逐元数据任务** ^ad-evict01\n", [], {}, {
+    autoLogState: {
+      [pastDay]: {
+        [sidEvicted]: { key: "🤖 已驱逐元数据任务", label: "🤖 已驱逐元数据任务", blockId: "ad-evict01", agent: "claude", status: "doing", lastAtMs: evictedEnd, lastRounds: 4 },
+      },
+    },
+  });
+  const log2 = new AutoLog(p2);
+  p2.files.set(log2.journalPath(pastDay), { path: log2.journalPath(pastDay), extension: "md" });
+  p2.usage.archived = new Set([sidEvicted]);
+  await log2.archivePast(p2.usage.archived, p2.day);
+  const rec2 = p2.settings.autoLogState[pastDay][sidEvicted];
+  check("archivePast preserves lastAtMs and lastRounds when usage.meta is absent",
+    rec2.status === "done" && rec2.archivedDone === true && rec2.doneEndMs === evictedEnd && rec2.doneRounds === 4,
+    rec2);
+}
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all passed");

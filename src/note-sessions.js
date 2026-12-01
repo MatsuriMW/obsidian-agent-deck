@@ -13,6 +13,7 @@ import { hasAgentCapability } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
 import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
 import { parseLinkLine } from "./menubar-state.js";
+import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
 export const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;
@@ -104,15 +105,11 @@ export function openSessionBySid(plugin, sid, agent = "") {
 
 // 螺旋日程接管进度显示时不重复画 pill；链接去重另核对具体会话。
 export function nautilusOwnsLine(plugin, text, session = null, requireTokens = true) {
-  const n = plugin.app.plugins && plugin.app.plugins.plugins && plugin.app.plugins.plugins["nautilus-spiral"];
-  if (!n || !n.settings || plugin.settings.yieldToNautilus === false) return false;
-  if (typeof n.lineStatus !== "function" || n.settings.lineProgress === false || n.settings.showAi === false) return false;
+  if (plugin.settings.yieldToNautilus === false || !canSpiralRenderProgress(plugin.app)) return false;
   if (!NAUTILUS_LINE_RE.test(text)) return false;
   if (session?.sid) {
-    try {
-      const shown = n.lineStatus?.(text);
-      return shown?.sid === session.sid && (!requireTokens || !session.tokens || shown.tok > 0);
-    } catch { return false; }
+    const shown = readSpiralLineStatus(plugin.app, text);
+    return shown?.sid === session.sid && (!requireTokens || !session.tokens || shown.tok > 0);
   }
   return true;
 }
@@ -123,9 +120,7 @@ export function redundantSessionLink(plugin, group, lines) {
   if (links.length !== 1) return -1; // Multiple sessions need their individual entrances.
   const n = links[0], raw = lines[group.line], link = J.parseLink(lines[n]);
   if (!link || !plugin.nautilusOwnsLine(raw) || raw.length >= 2000 || n - group.line > 12) return -1;
-  const nautilus = plugin.app.plugins.plugins["nautilus-spiral"];
-  try { return nautilus.lineStatus?.(raw, link)?.sid === link.sid ? n : -1; }
-  catch { return -1; } // Older integrations retain the ordinary link.
+  return readSpiralLineStatus(plugin.app, raw, link)?.sid === link.sid ? n : -1;
 }
 
 export function openJob(plugin, jobId, sid) {

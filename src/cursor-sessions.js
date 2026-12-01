@@ -216,7 +216,7 @@ if (event === "sessionStart" || event === "beforeSubmitPrompt") {
 
 const isDeckHookEntry = (entry) => typeof entry?.command === "string" && entry.command.includes("cursor-hook.mjs");
 
-function readHooksJson(file) {
+export function readHooksJson(file) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { version: 1, hooks: {} };

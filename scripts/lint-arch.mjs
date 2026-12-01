@@ -172,6 +172,7 @@ export function checkLayerBoundaries(graph) {
     "memory-query-core.js",
     "memory-graph.js",
     "memory-store.js",
+    "sqlite.js",
   ]);
   for (const [fromRel, deps] of graph.entries()) {
     for (const toRel of deps) {

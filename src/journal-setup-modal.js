@@ -11,6 +11,7 @@ import {
   normalizePromptDay,
   getSharedJournalPromptState,
 } from "./journal-policy.js";
+import { isSpiralInstalled } from "./spiral-compat.js";
 
 export class VaultMarkdownPickerModal extends FuzzySuggestModalBase {
   constructor(app, onChoose) {
@@ -106,7 +107,7 @@ export class JournalSetupModal extends Modal {
     const el = this.contentEl;
     el.empty();
 
-    const hasSpiral = !!this.app?.plugins?.plugins?.["nautilus-spiral"];
+    const hasSpiral = isSpiralInstalled(this.app);
     const obsTpl = detectObsidianDailyTemplate(this.app);
     const exists = this.noteExists();
 

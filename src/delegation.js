@@ -18,7 +18,7 @@ import { folderExists, normalizeProjectFolder, projectFolderForName, rememberPro
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { AGENTS, DEFAULTS, clamp, truncate, journalPath } from "./constants.js";
+import { AGENTS, DEFAULTS, clamp, truncate, journalPath, defaultModelFor } from "./constants.js";
 import {
   TERMINAL_REGISTRY,
   TERMINAL_NAME,
@@ -781,11 +781,7 @@ export class Delegator {
   get C() { return this.settings.delegate || DEFAULTS.delegate; }
 
   defaultModel(agent) {
-    const a = this.C[agent] || {};
-    if (a.model !== undefined) return a.model;
-    const mod = this.settings?.models?.defaultByAgent?.[agent];
-    if (mod !== undefined) return mod;
-    return DEFAULTS.models.defaultByAgent[agent] ?? "";
+    return defaultModelFor(this.settings, agent);
   }
 
   async delegate(opts) {
