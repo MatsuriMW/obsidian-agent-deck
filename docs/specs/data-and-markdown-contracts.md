@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.13.53 源码**（2026-12-01）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.13.54 源码**（2026-12-01）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/memory-*.js`、`src/dream*.js`
 
 ## 1. 日记任务行与 AI 记录
 
@@ -12,7 +12,7 @@
 - **摘要短链与 AI 总结**：
   - 摘要中的长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt` 过滤口语废话以提高信息密度。
-  - 日记内仅记录时间（`HH:mm`），不重复写日期；默认以自然日零点（`dayCutoff: 0`）分割，跨日延续对话保留在原起始日日记中并合并时段，零点后新对话写入新一天。
+  - 日记内仅记录时间（`HH:mm`），不重复写日期；默认以自然日零点（`dayCutoff: 0`）分割，跨日延续对话保留在原起始日日记中并合并时段，同时在当天日记 AI 区幂等补写一行轻量引用 `- 📎 今天 <span?>续聊：[[<起始日>#^<blockId>]]（<Agent> · 第 … 轮） <!-- ad-cont:<短会话号>:<hash> -->`（起始条目无块号时退回 `[[<起始日>]]`，手改后不覆盖，Dreaming 与螺旋日程解析自动跳过），零点后新对话写入新一天。
   - 后台回答按清理后的正文计数：不超过 500 字，完整原文直接写入子块；超过 500 字，只写完整问答文件链接。文件保存在 `Agent Deck/Answers/`，包含完整问题与回答；不写会话号、定位标识或追踪注释。保留正文代码、命令与链接，不另调总结模型。文件校验值保存在插件状态中，手动修改过的文件不覆盖。
   - 普通会话的结论长度默认 350，保留用户自定义值；与后台 500 字分流规则独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 的定位顺序是「🔗 深链 → `^blockId` → 会话标记 → 标题 key」，新增的会话标记匹配读子行里的 `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->`，所以标题被模型改写、块号在 DONE 后清掉，也能把同一个会话认回原来那条（`src/autolog.js` 建项前先按会话认领）。已 DONE 的条目只有在「这轮对话都记过」时才复用，真接着聊仍按新条目记。

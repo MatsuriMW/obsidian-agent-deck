@@ -616,8 +616,10 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   al.nowMin = () => 20;
   al.ask = async (items) => new Map(items.map(({ x }) => [x.sid, { label: x.title, slug: "new-day", summary: "", matchKey: null, done: false, todos: [], skip: false }]));
   await al.run();
-  check("cross-day conversation stays in yesterday's journal and is not duplicated in today's journal",
+  check("cross-day conversation stays in yesterday's journal and leaves a continuation ref in today's journal",
     !files[`日记/${today}.md`].includes("跨夜任务")
+    && files[`日记/${today}.md`].includes(`- 📎 今天 00:00–00:10 续聊：[[${yesterday}#^ad-cross]]（Codex`)
+    && files[`日记/${today}.md`].includes("<!-- ad-cont:")
     && files[`日记/${today}.md`].includes("新的一天任务")
     && files[`日记/${yesterday}.md`].includes("跨夜任务")
     && files[`日记/${yesterday}.md`].includes("⏱ 23:40–00:10")
@@ -1096,6 +1098,146 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   check("archivePast preserves lastAtMs and lastRounds when usage.meta is absent",
     rec2.status === "done" && rec2.archivedDone === true && rec2.doneEndMs === evictedEnd && rec2.doneRounds === 4,
     rec2);
+}
+{ // Issue #14: cross-day continuation reference in today's journal (idempotent update, hand-edit protection, no-blockId fallback, organize/hygiene)
+  const { dayKey } = await import("../src/constants.js");
+  const { planJournal, renderJournal } = await import("../src/organize-journal.js");
+  const { stripInternalIdentifiers } = await import("../src/harness.js");
+  const { cleanUserNoteLine, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");
+
+  const cfg = deepMerge(DEFAULTS, { dayCutoff: 0 });
+  const midnight = startOfDay(Date.now(), cfg);
+  const now = midnight + 120 * 60000;
+  const yMs = midnight - 30 * 60000;
+  const today = dayKey(now, cfg), yesterday = dayKey(yMs, cfg);
+  const sid1 = "cross-ref-sid-1";
+  const sidSkip = "cross-ref-skip-2";
+  const sidOff = "cross-ref-off-3";
+  const sidDoneNoId = "cross-ref-noid-4";
+
+  const files = {
+    [`日记/${today}.md`]: "",
+    [`日记/${yesterday}.md`]: [
+      "- DOING 🤖 **昨天排查** ^claude-cross-ref01",
+      "\t- ⏱ 23:30–23:50 · 共 20m · Claude",
+      "- DOING 🤖 **无块号旧项** ^ad-noid01",
+      `\t- 第1轮：**任务**：修完；**结论**：已解决。 ${J.turnMarker(sidDoneNoId, 1)}`,
+    ].join("\n") + "\n",
+  };
+
+  const todayList = [
+    { sid: sid1, agent: "claude", min: 5, segs: [[60, 65]], title: "昨天排查" },
+    { sid: sidSkip, agent: "claude", min: 5, segs: [[70, 75]], title: "被跳过会话" },
+    { sid: sidOff, agent: "codex", min: 5, segs: [[80, 85]], title: "关闭Agent会话" },
+    { sid: sidDoneNoId, agent: "claude", min: 5, segs: [[90, 95]], title: "无块号旧项" },
+  ];
+  const summaryMap = {
+    [yesterday]: {
+      list: [
+        { sid: sid1, agent: "claude", min: 20, segs: [[1410, 1430]], title: "昨天排查" },
+        { sid: sidDoneNoId, agent: "claude", min: 10, segs: [[1300, 1310]], title: "无块号旧项" },
+      ],
+    },
+    [today]: { list: todayList },
+  };
+  const meta = new Map([
+    [sid1, {
+      agent: "claude",
+      startedAt: yMs,
+      lastAt: midnight + 65 * 60000,
+      state: "wait",
+      rounds: [
+        { n: 33, at: yMs, ask: "昨天问题" },
+        { n: 34, at: midnight + 61 * 60000, ask: "今天继续", said: "定位了。" },
+      ],
+    }],
+    [sidSkip, { agent: "claude", startedAt: yMs, lastAt: midnight + 75 * 60000, state: "wait" }],
+    [sidOff, { agent: "codex", startedAt: yMs, lastAt: midnight + 85 * 60000, state: "wait" }],
+    [sidDoneNoId, { agent: "claude", startedAt: yMs, lastAt: midnight + 95 * 60000, state: "wait", rounds: [{ n: 1, at: yMs }] }],
+  ]);
+
+  cfg.autoLogAgents = { ...cfg.autoLogAgents, codex: false };
+  cfg.autoLogState = {
+    [yesterday]: {
+      [sid1]: { key: "🤖 **昨天排查**", label: "🤖 **昨天排查**", blockId: "claude-cross-ref01", agent: "claude", status: "doing" },
+      [sidSkip]: { skip: true },
+      [sidOff]: { key: "🤖 **关闭Agent会话**", label: "🤖 **关闭Agent会话**", blockId: "codex-off01", agent: "codex", status: "doing" },
+      [sidDoneNoId]: { key: "🤖 **无块号旧项**", label: "🤖 **无块号旧项**", blockId: "ad-noid01", agent: "claude", status: "doing" },
+    },
+  };
+
+  const p = {
+    settings: cfg,
+    jobs: {},
+    app: {
+      vault: {
+        getAbstractFileByPath: (path) => (Object.hasOwn(files, path) ? { path, extension: "md" } : null),
+        read: async (f) => files[f.path],
+        process: async (f, fn) => { files[f.path] = fn(files[f.path]); },
+      },
+      workspace: { iterateAllLeaves() {} },
+      plugins: { plugins: {} },
+    },
+    usage: { summary: (d) => summaryMap[d] || { list: [] }, meta, archived: new Set([sidDoneNoId]), archivedClaude: new Set() },
+    saveSettings: async () => {}, refreshUI() {}, scanNow: async () => {},
+  };
+
+  // Scenario 3: Today has ONLY cross-day sessions (todayList empty) -> AI layout + ref still created; filtered sessions omitted
+  const al = new AutoLog(p);
+  al.nowMin = () => 120;
+  al.ask = async (items) => new Map(items.map(({ x }) => [x.sid, { label: x.title, summary: "", matchKey: null, done: false, todos: [], skip: false }]));
+  await al.run();
+
+  const todayNote1 = files[`日记/${today}.md`];
+  check("cross-day ref created even when today has no new sessions",
+    todayNote1.includes(`- 📎 今天 01:00–01:05 续聊：[[${yesterday}#^claude-cross-ref01]]（Claude · 第 34 轮） <!-- ad-cont:`)
+    && !todayNote1.includes("被跳过会话")
+    && !todayNote1.includes("关闭Agent会话"),
+    todayNote1);
+  check("origin entry without blockId links cleanly to note without broken #^",
+    todayNote1.includes(`[[${yesterday}]]`) && !todayNote1.includes(`[[${yesterday}#^]]`),
+    todayNote1);
+
+  // Scenario 1: Idempotent in-place update when today segments & rounds advance
+  todayList[0].segs = [[60, 65], [100, 115]];
+  meta.get(sid1).rounds.push(
+    { n: 35, at: midnight + 102 * 60000, ask: "第二段" },
+    { n: 36, at: midnight + 114 * 60000, ask: "第三段" },
+  );
+  await al.run();
+  const todayNote2 = files[`日记/${today}.md`];
+  const refMatches = todayNote2.match(/^- 📎 .*claude-cross-ref01/gm) || [];
+  check("cross-day ref updates in place with extended span and round range without duplicates",
+    refMatches.length === 1
+    && todayNote2.includes(`- 📎 今天 01:00–01:05、01:40–01:55 续聊：[[${yesterday}#^claude-cross-ref01]]（Claude · 第 34–36 轮） <!-- ad-cont:`),
+    todayNote2);
+
+  // Scenario 6: organizeJournal (planJournal + renderJournal) preserves the continuation ref inside active band
+  const organized = renderJournal(planJournal(todayNote2));
+  const orgMatches = organized.match(/^- 📎 .*claude-cross-ref01/gm) || [];
+  check("organizeJournal preserves cross-day continuation ref without duplicating or dropping it",
+    orgMatches.length === 1 && organized.includes("<!-- ad-cont:"),
+    organized);
+
+  // Scenario 7: stripInternalIdentifiers & note-hygiene handle <!-- ad-cont:... --> cleanly
+  const sampleRefLine = todayNote2.split("\n").find((l) => l.includes("claude-cross-ref01")) || "";
+  check("stripInternalIdentifiers strips <!-- ad-cont:... -->",
+    !stripInternalIdentifiers(sampleRefLine).includes("<!-- ad-cont:")
+    && stripInternalIdentifiers(sampleRefLine).includes(`[[${yesterday}#^claude-cross-ref01]]`),
+    stripInternalIdentifiers(sampleRefLine));
+  check("note-hygiene cleans ad-cont and marks the line as AI-generated",
+    !cleanUserNoteLine(sampleRefLine).includes("<!-- ad-cont:")
+    && aiGeneratedLineIndices([sampleRefLine]).has(0),
+    sampleRefLine);
+
+  // Scenario 2: Hand-edited continuation ref is preserved untouched
+  files[`日记/${today}.md`] = todayNote2.replace("01:00–01:05、01:40–01:55 续聊", "手动备注续聊");
+  todayList[0].segs = [[60, 65], [100, 120]];
+  await al.run();
+  check("hand-edited cross-day ref is never overwritten",
+    files[`日记/${today}.md`].includes("手动备注续聊")
+    && !files[`日记/${today}.md`].includes("01:40–02:00"),
+    files[`日记/${today}.md`]);
 }
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all passed");

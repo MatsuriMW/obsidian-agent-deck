@@ -4,6 +4,17 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.13.54 跨天续聊当天日记引用与全量实机验证（2026-12-01）
+
+- **Issue #14（跨天续聊当天日记留引用）**：在 `src/journal.js`（`formatClockSegs`、`crossDayRefLine`、`upsertCrossDayRef` 与 `RECORD_PROVENANCE_*` 扩展 `cont`）、`src/context-core/note-hygiene.js`（`PROVENANCE_RE` / `PROVENANCE_LINE_RE`）、`src/autolog.js`（`syncCrossDayRefs` 及 `originRec?.skip` 跳过修复）、`src/locales/` 与螺旋日程 `2.7.8` `src/core/journal.js`（`AD_RECORD_RE` 扩展 `cont`）落地并补齐单测与契约文档。
+- **macOS Obsidian 1.15.1 全量实机测试（`马自立` 库）**：
+  - 自动化门禁：macOS arm64 全量 `npm run lint`、`npm test`（124 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 通过，并已同步至本地 `马自立` Vault；螺旋日程侧同步通过 `npm run lint`、`npm run typecheck`、`npm test`（6 单元 + 9×2 集成）、`npm run check:release`、`npm run check:public` 与 `npm run build:sync`。
+  - 两款插件在 Obsidian「第三方插件」及官方 CLI `obsidian plugin:reload` 重载均无报错，`obsidian dev:errors` 全程 **0 条** 来自 `agent-deck` / `nautilus-spiral` 的异常。
+  - **螺旋日程（`nautilus-spiral` 2.7.8）**：6 页设置（作息与日记 / 日历与提醒 / 显示与外观〔含「预估优先（轻量）」「完整执行与复盘」预设与番茄钟开关〕 / 复盘与计时〔含「打开完整螺旋复盘」、自定义偏差原因、AI 复盘提示词〕 / Agent 与活动 / 关于）与「螺旋复盘」完整视图（`nautilus-spiral-review`）渲染正常；实机 `parseJournal` 正确折叠子步骤（`substeps: { done: 1, total: 2 }`、`progress: 0.5`）、跳过子备注时间段与 `<!-- ad-cont:... -->`（0 误认事件）；编辑器 DOM 验证 `^nw-t12345` 尾缀视觉隐藏且原文保留；`editTasks` / `pause` / `tickStatusBar` 验证 `TODO → DOING → PAUSED → DONE` 与状态栏更新正常，`calendarFor()` 正常。
+  - **Agent Deck（1.13.54）**：5 页设置（委派 / 记录 / Dreaming / 实验功能 / 关于）、侧栏面板、回顾 Dashboard（`agent-deck-dashboard`）均渲染正常；`data.json` 无 `journalAutoCreate` / `models.defaultByAgent` / `models.effortByAgent` 退役键，`jobs` 对象完整；`applySharedJournalPolicy()` 在设置关闭时双向调用不报错；`spiralUsageSnapshot()` 与螺旋日程 `dayCutoff` 同步正常；`organizeJournal()` 在缺失 `section:todo:end` 的损坏测试笔记上无损修复并保留待办与区外内容。
+  - **Issue #14 实机端到端**：在 `日记/2026_12_01.md` 自动生成跨天引用 `- 📎 今天 00:47–00:52、01:03–01:21、05:53–06:14 续聊：[[2026_11_30#^agy-spiral-timeline-015gn0k6or]]（Antigravity · 第 6–16 轮） <!-- ad-cont:015gn0k6or:c01a7fe4 -->`；`metadataCache` 命中 `2026_11_30.md` 第 117 行块锚、`openLinkText()` 真实跳转回 `日记/2026_11_30.md`，手动重跑 `autoLog.run({ manual: true })` 幂等保持单行不重复，且螺旋日程 0 误认事件；另在库内临时隔离笔记上实机验证了时段/轮次原地刷新（`10:20–10:27、14:00–14:15`、`第 34–36 轮`）、无块号条目退回 `[[origin]]`、手改该行不被覆盖以及 `organizeJournal()` 完整保留该行与区外内容；全部临时测试笔记均已用 `trash` 清理并恢复焦点至 `日记/2026_12_01.md`。
+- **未测空白**：Windows 真机尚未实测。
+
 ## 1.13.53 架构审查收敛、螺旋日程日界同步与测试精简（2026-12-01）
 
 - **Codex 审查修复与冗余收口**：

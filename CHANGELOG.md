@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.54
+
+- 跨天续聊的会话保留原起始日条目并合并时段，同时在当天日记 AI 区幂等补写一行轻量引用 `- 📎 今天 <时段?>续聊：[[<起始日>#^<blockId>]]（<Agent> · 第 … 轮）`，支持原地刷新、无块号条目回退、手改保护、Dreaming/降噪隔离与螺旋日程 2.7.8 解析兼容；同时修复跨天历史 `skip` 记录在 `runOnce()` 中未跳过的边界。（[#14](https://github.com/MatsuriMW/obsidian-agent-deck/issues/14)）
+
 ## 1.13.53
 
 - 修复启动阶段未恢复 `jobs` 前写盘覆盖委派作业的风险，统一归档/重开状态机并修复 `applySharedJournalPolicy` 空引用。

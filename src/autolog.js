@@ -531,6 +531,7 @@ export class AutoLog {
         const keep = [];
         for (const x of crossList) {
           const originRec = this.cfg.autoLogState?.[originDay]?.[x.sid];
+          if (originRec?.skip) continue;
           const found = originRec ? J.findTask(originText, originRec.key, originRec.blockId || "", x.sid) : J.findSessionTask(originText, x.sid);
           if (found && found.state === "done") {
             if (originRec) originRec.status = "done";
@@ -571,6 +572,7 @@ export class AutoLog {
         }
         await this.processDay(originDay, originFile, originList, day, arch, { dry, fallback, manual, notify }, report, shiftMin);
       }
+      if (crossByOrigin.size) await this.syncCrossDayRefs(day, file, crossByOrigin, report);
       const archived = await this.archivePast(arch, day);
       if (archived.length) report.updated = true;
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
@@ -861,6 +863,67 @@ export class AutoLog {
       if (snap && day) this.cfg.autoLogState[day] = JSON.parse(snap);
       throw e;
     }
+  }
+
+  // 跨天续聊时在当天日记补一条轻量引用，指向起始日条目，既留痕迹又不复制整块任务。
+  async syncCrossDayRefs(day, file, crossByOrigin, report) {
+    if (!crossByOrigin?.size || !file) return;
+    const todayStart = startOfDay(Date.now(), this.cfg);
+    const background = new Set(Object.values(this.p.jobs || {}).filter((job) => job.destination === "background").map((job) => job.sessionId));
+    const refs = [];
+    for (const [originDay, crossList] of crossByOrigin) {
+      const originFile = this.journalFile(originDay);
+      if (!originFile) continue;
+      const originText = await this.read(originFile);
+      const originBase = originFile.basename || originFile.path.replace(/\\/g, "/").replace(/\.md$/i, "").split("/").pop();
+      for (const xToday of crossList) {
+        if (!xToday?.segs?.length) continue;
+        if (!this.agentOn(xToday.agent) || background.has(xToday.sid)) continue;
+        if (this.usage?.delegatedOwnerOf?.(xToday.sid, xToday.agent) || (xToday.agent !== "t3code" && this.usage?.t3OwnerOf?.(xToday.sid))) continue;
+        if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[xToday.sid]) continue;
+        if (this.isSubagent(xToday.sid)) continue;
+        const originRec = this.cfg.autoLogState?.[originDay]?.[xToday.sid];
+        if (originRec?.skip || originRec?.gone) continue;
+        const found = originRec
+          ? J.findTask(originText, originRec.key, originRec.blockId || "", xToday.sid)
+          : J.findSessionTask(originText, xToday.sid);
+        if (!found) continue;
+        const meta = this.usage?.meta?.get?.(xToday.sid) || {};
+        const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
+        const todayRoundNums = rawRounds
+          .map((r, idx) => (r && ((r.at && r.at >= todayStart) || (r.doneAt && r.doneAt >= todayStart)) ? (Number(r.n) || idx + 1) : 0))
+          .filter((n) => n > 0);
+        const rounds = todayRoundNums.length ? { from: Math.min(...todayRoundNums), to: Math.max(...todayRoundNums) } : null;
+        const blockId = found.blockId || "";
+        const target = blockId ? `[[${originBase}#^${blockId}]]` : `[[${originBase}]]`;
+        const line = J.crossDayRefLine({
+          sid: xToday.sid,
+          originBase,
+          blockId,
+          segs: xToday.segs,
+          agent: agentName(xToday.agent),
+          rounds,
+        });
+        refs.push({ sid: xToday.sid, line, target });
+      }
+    }
+    if (!refs.length) return;
+    await serializeNote(this.p, file.path, async () => {
+      const base = await this.read(file);
+      const linked = J.linkMap(base);
+      let text = base;
+      const insertedTargets = [];
+      for (const ref of refs) {
+        if (linked.has(ref.sid) || J.findSessionTask(text, ref.sid)) continue;
+        const up = J.upsertCrossDayRef(text, ref.sid, ref.line, (t, blk) => this.placeBlock(t, blk));
+        if (up.changed) text = up.text;
+        if (up.inserted) insertedTargets.push(ref.target);
+      }
+      if (text !== base && await this.write(file, base, text)) {
+        report.updated = true;
+        for (const target of insertedTargets) report.changes.push(t("跨天续聊引用：{target}", { target }));
+      }
+    });
   }
 
   // 前几天记下、还挂着的行：会话归档了（或 Grok Bot 长时间无新对话），就在它当天的日记里补成 DONE。

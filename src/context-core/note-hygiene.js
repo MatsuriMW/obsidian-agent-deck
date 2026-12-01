@@ -12,7 +12,7 @@ export function normalizeRelPath(p) {
 export const TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 export const TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
 export const BLOCK_ID_SUFFIX_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
-export const PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+) -->/g;
+export const PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
 export const PIN_MARKER_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
 export const INTERNAL_BLOCK_ID_RE = /^(?:ad-[a-z0-9-]+|(?:agy|claude|codex|dsh|wb|oc|qoder|cursor|trae|grokbot|ta|t3code|cindy|orca|muse|kimi|doubao|gemini|hermes|minimax|qwenwork)-(?:[a-z][a-z0-9]{0,15}-){0,2}[a-z0-9]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
@@ -25,7 +25,7 @@ const AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|
 const AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
 const AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
 const USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
-const PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock):[^>]+-->/i;
+const PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock|cont):[^>]+-->/i;
 const LAYOUT_MARKER_RE = /^\s*<!--\s*agent-deck:(?:layout|section):[^>]+-->\s*$/i;
 const CONVERSATION_EXPORT_RE = /^<!--\s*agent-deck-conversation\b/i;
 const GENERATED_DEMO_RE = /^agent deck\/(?:功能示例|welcome)-[^/]+\.md$/i;

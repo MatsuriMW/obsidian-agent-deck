@@ -43,9 +43,9 @@ export const CONTEXT_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋)\s
 export const RECORD_ICON_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:])/;
 // 本插件写下的记录行（和 ai-records.js 的 AI_RECORD_RE 一致），⏱ 也在其中
 export const RECORD_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|(?:TODO|todo)\s+🤖\s)/;
-export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+) -->/g;
-export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+) -->[ \t]*$/;
-const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+) -->/;
+export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
+export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*$/;
+const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
 export const PIN_MARKER = "<!-- ad-pin -->";
 export const PIN_MARKER_RE = /(?:^|[ \t]+)<!--\s*ad-pin\s*-->/i;
 export function hasPinMarker(line) { return PIN_MARKER_RE.test(String(line || "")); }
@@ -181,8 +181,8 @@ export function tsToActiveSegs(tsList = [], idleMin = 5) {
   return unionSegs(out);
 }
 
-// ⏱ 行：交叠时段先按 unionSegs 去重，间隔不超过 10 分钟并成一段写最后 8 段，后面是真实净用时、token、哪个 Agent
-export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
+// 合并并格式化活动时段（间隔 <= 10 分钟并成一段，供 ⏱ 行与跨天续聊引用共用）
+export function formatClockSegs(segs, { max = 8, ellipsis = false } = {}) {
   const valid = (segs || []).filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0]);
   const merged = unionSegs(valid);
   const shown = [];
@@ -191,9 +191,54 @@ export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
     if (prev && a - prev[1] <= 10) prev[1] = Math.max(prev[1], b);
     else shown.push([a, b]);
   }
+  const text = `${ellipsis && shown.length > max ? "… " : ""}${shown.slice(-max).map(([a, b]) => `${clock(a)}–${clock(b)}`).join("、")}`;
+  return { merged, shown, text };
+}
+
+// ⏱ 行：交叠时段先按 unionSegs 去重，间隔不超过 10 分钟并成一段写最后 8 段，后面是真实净用时、token、哪个 Agent
+export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
+  const { merged, text } = formatClockSegs(segs, { max: 8, ellipsis });
   const total = Math.round(merged.reduce((n, [a, b]) => n + Math.max(0, b - a), 0));
-  const line = `${indent}- ⏱ ${ellipsis && shown.length > 8 ? "… " : ""}${shown.slice(-8).map(([a, b]) => `${clock(a)}–${clock(b)}`).join("、")} · 共 ${durTag(total)}${tok ? ` · ${fmtTok(tok)} tok` : ""}${who ? " · " + who : ""}`;
+  const line = `${indent}- ⏱ ${text} · 共 ${durTag(total)}${tok ? ` · ${fmtTok(tok)} tok` : ""}${who ? " · " + who : ""}`;
   return `${line} <!-- ad-clock:${clockHash(line)} -->`;
+}
+
+// 跨天续聊在当天日记留一条轻量引用，指向起始日条目并带署名与防手改签名。
+export function crossDayRefLine({ sid, originBase, blockId = "", segs = [], agent = "", rounds = null }) {
+  const target = blockId ? `[[${originBase}#^${blockId}]]` : `[[${originBase}]]`;
+  const { text: span } = formatClockSegs(segs, { max: 4, ellipsis: true });
+  const roundTag = rounds?.from > 0
+    ? (rounds.to > rounds.from ? t("第 {from}–{to} 轮", { from: rounds.from, to: rounds.to }) : t("第 {n} 轮", { n: rounds.from }))
+    : "";
+  const metaParts = [agent, roundTag].filter(Boolean);
+  const meta = metaParts.length ? t("（{meta}）", { meta: metaParts.join(" · ") }) : "";
+  const body = span
+    ? t("- 📎 今天 {span} 续聊：{target}{meta}", { span, target, meta })
+    : t("- 📎 今天续聊：{target}{meta}", { target, meta });
+  return `${body} <!-- ad-cont:${shortSessionId(sid)}:${clockHash(body)} -->`;
+}
+
+// 在当天日记里幂等插入或原地更新跨天续聊引用；若用户手动改过或加了子项/块号，保持原样不覆盖。
+export function upsertCrossDayRef(text, sid, line, placeFn) {
+  const crlf = /\r\n/.test(String(text || ""));
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const fenced = fencedLines(lines);
+  const short = shortSessionId(sid);
+  const re = new RegExp(`^(.*?) <!-- ad-cont:${short}:([a-f0-9]+) -->\\s*$`);
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const m = re.exec(lines[i]);
+    if (!m) continue;
+    if (lines[i] === line) return { text, changed: false, inserted: false };
+    if (clockHash(m[1]) !== m[2] || blockIdOf(lines[i]) || hasDescendants(lines, i)) {
+      return { text, changed: false, inserted: false };
+    }
+    lines[i] = line;
+    const next = lines.join("\n");
+    return { text: crlf ? next.replace(/\n/g, "\r\n") : next, changed: true, inserted: false };
+  }
+  const next = typeof placeFn === "function" ? placeFn(text, [line]) : `${String(text || "").replace(/\n*$/, "")}\n${line}\n`;
+  return { text: next, changed: next !== text, inserted: next !== text };
 }
 
 function clockHash(line) {
