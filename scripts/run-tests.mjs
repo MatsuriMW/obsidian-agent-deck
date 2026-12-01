@@ -94,6 +94,7 @@ export const nodeTestBatches = [
     "codex-titles.test.mjs",
     "platform-and-bridge.test.mjs",
     "lint-rules.test.mjs",
+    "design-lint.test.mjs",
     "protocol-golden.test.mjs",
   ],
 ];

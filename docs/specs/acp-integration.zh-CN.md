@@ -1,11 +1,11 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.13.44**（2026-11-29）｜ 管辖模块：`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings-delegate.js`、`src/plugin-diagnostics.js`
+> 基线：**v1.13.44**（2026-11-29）｜ 管辖模块：`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
 
 ## 新 Agent 接入三原则
 1. **必须打通终端交互**：无 CLI 的客户端不纳入委派；可委派与终端交接 Agent（`delegate || terminalHandoff`）自动由 `@` 唤起列表（`routableAgents()`）动态覆盖。
 2. **优先打通桌面跳转**：尽量支持会话级协议链接（Obsidian 会话回链统一经 `J.deckSessionUrl()` 构造）。
-3. **插件内只读与归档**：对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）通过 `agent-registry.js` 声明式 capability 驱动，兼容 `configOptions` 与标准 `SessionModelState`（`session/set_model`），并由 `src/cli-env.js` 扩充跨 Mac 工具链 PATH、登录 shell PATH 兜底发现及 macOS GUI 无显式代理时经 `scutil --proxy` 自动继承系统代理（60s 缓存）；`src/scan-coordinator.js` 中的 `allModels()` 动态聚合所有 `settings.delegate[*].availableModels`，设置页 [`src/settings-delegate.js`](../../src/settings-delegate.js) 由表驱动 `renderAcpCard` 统一渲染 ACP 卡片，命令探针 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
+3. **插件内只读与归档**：对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）通过 `agent-registry.js` 声明式 capability 驱动，兼容 `configOptions` 与标准 `SessionModelState`（`session/set_model`），并由 `src/cli-env.js` 扩充跨 Mac 工具链 PATH、登录 shell PATH 兜底发现及 macOS GUI 无显式代理时经 `scutil --proxy` 自动继承系统代理（60s 缓存）；`src/scan-coordinator.js` 中的 `allModels()` 动态聚合所有 `settings.delegate[*].availableModels`，设置页 [`src/settings/delegate.js`](../../src/settings/delegate.js) 由表驱动 `renderAcpCard` 统一渲染 ACP 卡片，命令探针 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
 
 ## 各 Agent 接法与隔离边界
 

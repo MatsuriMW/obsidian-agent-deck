@@ -4,13 +4,23 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.14.0 切换 AGPL-3.0 开源协议、去 AI 味视觉门禁与旧兼容清理（2026-12-02）
+
+- **核心改动**:
+  - **协议切换（`Apache-2.0` → `AGPL-3.0-only`）**: 更新 [`LICENSE`](../LICENSE)、[`NOTICE`](../NOTICE)（保留早期 Apache-2.0 社区贡献与 MIT 第三方组件署名）、[`package.json`](../package.json)、[`package-lock.json`](../package-lock.json)、[`esbuild.config.mjs`](../esbuild.config.mjs)、设置页「关于」（[`src/settings/about.js`](../src/settings/about.js) / [`src/locales/en/settings.js`](../src/locales/en/settings.js)）、双语 README、横幅 SVG 与 Spec/规则引用。
+  - **去 AI 味视觉门禁**: 纳入 [`scripts/lint-design.mjs`](../scripts/lint-design.mjs)（并入 `npm run lint:arch`）、[`test/design-lint.test.mjs`](../test/design-lint.test.mjs) 与 [`.swiftlint.yml`](../.swiftlint.yml) 自定义规则。
+  - **遗留兼容与文档整理**: 移除已退役 `journalAutoCreate` 兼容分支并更新测试；删除过期归档目录 `docs/archive/` 并同步文档链接。
+- **验证与平台覆盖**:
+  - **macOS 自动化门禁**: 已通过 `npm run build`、`npm run lint`（含 `eslint` 与 `lint-arch` / `lint-design` 183 个源文件 0 循环依赖）、`npm test`（126 套全过）、`npm run eval`、`npm run check:deploy`（`v1.14.0`）、`swiftc -typecheck src/menubar.swift`、`swiftlint lint src/menubar.swift`（0 violations）与 `git diff --check`。
+  - **未测空白**: 本次发版未在 Windows 实机执行 GUI 手动点击验证。
+
 ## 1.13.55 todo4AI 待派发队列、光学对齐打磨、目录整理与全量实机发布（2026-12-02）
 
 - **核心改动**:
   - **todo4AI 待派发与快速记录**: 新增 `todo4AI` 待派发队列、`todo4ai` 自动大写与 `TODO + 机器人` 双图标、右侧栏「现在」上方全宽黑白色低饱和入口（纸飞机图标）、`QuickCaptureModal` 置顶命令，以及 `BatchStagedModal` / `ProjectWorkbenchModal` 批量派发与 WIP 并发护栏，整体文案去比喻化。
   - **跨天续聊与设置页**: 优化跨天续聊引用胶囊视觉，修复 `6` 位永久块锚跨日日记跳转；设置页「版本与支持」前置并完善双语 Wiki 与「查看 Wiki 文档」入口。
   - **样式分层与光学对齐**: 拆分 `src/styles/base/{buttons,forms,pills,surfaces,icons}.css`，统一全插件低饱和度胶囊与控件规范；重做侧栏「最近的会话」单行工具栏与「现在」分段切换；打磨委派系列弹窗（`ConfirmSendModal`、`DelegateOptionsModal`、`ProjectWorkbenchModal`、`BatchStagedModal`、`QuickCaptureModal`）及辅助面板按钮/复选框/下拉框光学对齐与宽度收敛。
-  - **仓库目录整理**: 适配器迁至 [`src/adapters/`](../src/adapters/)、设置子页迁至 [`src/settings/`](../src/settings/)、文档分类至 [`docs/specs/`](specs/) / [`docs/roadmaps/`](roadmaps/) / [`docs/archive/`](archive/) / [`docs/wiki/`](wiki/)。
+  - **仓库目录整理**: 适配器迁至 [`src/adapters/`](../src/adapters/)、设置子页迁至 [`src/settings/`](../src/settings/)、文档分类至 [`docs/specs/`](specs/) / [`docs/roadmaps/`](roadmaps/) / [`docs/wiki/`](wiki/)。
 - **验证与平台覆盖**:
   - **macOS 自动化门禁**: `npm run lint`、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 全量通过。
   - **macOS 实机验证（Obsidian 1.15.1 · `马自立` Vault）**: 实测 `BatchStagedModal`（无横向溢出、底部按钮对齐）、`QuickCaptureModal`（实际写入 `todo4AI` 条目到今日日记、不切换当前笔记、编辑器大写与双图标渲染正常）、`ProjectWorkbenchModal`、`DelegateOptionsModal`、侧栏顶部日记操作条、全宽快速记录入口、「现在」分段切换、「最近的会话」单行三控件过滤、跨天续聊 `2026_12_01#^...` 跳转及设置页 5 个标签页；`dev:errors` 无 `agent-deck` 报错。
@@ -775,4 +785,4 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
   - `src/dream.js` / `src/main.js` 补强 `backfillOkfMetadata`（0-Token 补全 OKF + 图谱边 + 短命名重命名，期间 `_suppressWatch` 抑制监听且 `reconcileFile` 安全跳过 `ENOENT`，`resolveSourceNotes` 将 `source_notes` 过滤为库内实际可解析笔记同时无损保留 `sources` 原文审计串）。
 - **验证边界（macOS 已测，Windows 端未测）**：
   - 已运行并全通过 `npm test`（含 `test/memory-graph.test.mjs`, `test/memory-store.test.mjs`, `test/memory-query.test.mjs`, `test/memory-mcp.test.mjs`, `test/dream-context.test.mjs`, `test/architecture-refactor.test.mjs`, `test/i18n.test.mjs`）、`npm run eval`（`ok: true`，11 条记忆用例 `recall=1, precision=1, orderMismatches=0, privacyLeaks=0, budgetViolations=0`）、`npm run build`、`npm run check:deploy` 与 `git diff --check`。
-  - 实机备份至 `~/obsidian-backups/agent-deck-memory-graph-2026-11-26` 后在 `马自立` Vault 热重载执行升级与图谱预设：120 条记忆（原 `121` 篇 `.md` 含 `1` 篇 `索引.md`）全部升为短命题文件名并补齐 OKF/图谱边，`metadataCache.resolvedLinks` 从 1 篇 1 条边增至 90 篇 177 条已解析边（`withConcepts=65`、`withSourceNotes=64`、`withUnresolved=0`、`dev:errors` 无新报错），并通过库内安装脚本验证 `memory-query.mjs`（`stats` / `graph` / `search`）与 `memory-mcp.mjs`（`memory_graph`）；详见 [`specs/dream-memory-handoff-2026-11-26.zh-CN.md`](archive/dream-memory-handoff-2026-11-26.zh-CN.md)。阶段 C 新 LLM 提炼提示词（`short_title` + 候选约束 `concepts`）真机 E2E、Windows 端与 Obsidian 图形界面点击交互尚未实测。
+  - 实机备份至 `~/obsidian-backups/agent-deck-memory-graph-2026-11-26` 后在 `马自立` Vault 热重载执行升级与图谱预设：120 条记忆（原 `121` 篇 `.md` 含 `1` 篇 `索引.md`）全部升为短命题文件名并补齐 OKF/图谱边，`metadataCache.resolvedLinks` 从 1 篇 1 条边增至 90 篇 177 条已解析边（`withConcepts=65`、`withSourceNotes=64`、`withUnresolved=0`、`dev:errors` 无新报错），并通过库内安装脚本验证 `memory-query.mjs`（`stats` / `graph` / `search`）与 `memory-mcp.mjs`（`memory_graph`）。阶段 C 新 LLM 提炼提示词（`short_title` + 候选约束 `concepts`）真机 E2E、Windows 端与 Obsidian 图形界面点击交互尚未实测。

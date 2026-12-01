@@ -8,7 +8,7 @@
 
 [English](README.md) · **简体中文**
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3b82f6.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3b82f6.svg)](LICENSE)
 [![CI](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MatsuriMW/obsidian-agent-deck?color=ef5b5b&label=release)](https://github.com/MatsuriMW/obsidian-agent-deck/releases)
 
@@ -176,5 +176,5 @@ Agent Deck 内置支持 **21 家本地 Agent + 任意自定义 ACP CLI**，覆�
 ## 隐私与开源协议
 
 - **本地优先**：会话读取、面板统计、Dashboard 与菜单栏都只读本机文件，不上传数据；只有你主动委派、自动整理、AI 总结或 Dreaming 时，对应文本才会发给本机已登录的模型服务。
-- **开源协议**：[Apache 2.0](LICENSE)，见 [NOTICE](NOTICE)。
+- **开源协议**：[AGPL-3.0](LICENSE)，见 [NOTICE](NOTICE)。
 - **更多**：完整改动见 [CHANGELOG.md](CHANGELOG.md)；开发者文档见 [docs/](docs/)；动态见 Twitter [@Matsurimywaifu](https://x.com/Matsurimywaifu)。

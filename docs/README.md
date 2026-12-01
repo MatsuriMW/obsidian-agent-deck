@@ -29,13 +29,6 @@
 | [`roadmaps/shared-memory.md`](roadmaps/shared-memory.md) | **共享记忆 v1 契约**：整份快照单向导出、最小 Git 提交与 Companion 联动 | 已落地于 `src/dream-sharing.js` |
 | [`roadmaps/dream-shared-memory.md`](roadmaps/dream-shared-memory.md) | **按条共享方向草案**：`scope` / `audience` 发布层与撤销红线 | 远期草案，未排期 |
 
-## 3. 历史归档快照（Archived Snapshots — `docs/archive/`，只读留档，不作现行依据）
-
-| 文档 | 说明 | 现行替代文档 |
-| --- | --- | --- |
-| [`archive/dream-memory-handoff-2026-11-26.zh-CN.md`](archive/dream-memory-handoff-2026-11-26.zh-CN.md) | Dream 阶段 A/B/C 阶段性交接快照（早于 `src/context-core/` 单源打包与三大文件拆分） | [`architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) · [`context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) · [`data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md) |
-| [`archive/harness-delta-2026-11-18.zh-CN.md`](archive/harness-delta-2026-11-18.zh-CN.md) | 2026-11-18 单批增量快照（基线 `1.12.2`） | [`harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md) · [`context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) |
-
-## 4. 用户文档（Wiki）
+## 3. 用户文档（Wiki）
 
 面向用户的中英双语教程与常见问题位于 `docs/wiki/`（含 [`wiki/_Sidebar.md`](wiki/_Sidebar.md)、[`wiki/Home.md`](wiki/Home.md)、[`wiki/Home.en.md`](wiki/Home.en.md) 等，经 `.github/workflows/sync-wiki.yml` 同步至 GitHub Wiki）。

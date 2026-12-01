@@ -99,7 +99,7 @@ TeleAgent 的 `session` 表没有 `time_busy` / `idle_outcome`，无法像新版
 - `session.parent_id` 非空的可作为子会话来展示，与 DSH/Antigravity 的子块展示规则一致。
 
 > [!NOTE] 模块拆分说明（`v1.13.44`）
-> 本方案 P0/P1 与填入派发已合入主干并经 `1.13.44` 模块化重构：§3–§4 中出现的 `src/delegation.js:632`、`src/readers.js`、`src/settings.js` 为合入前的设计期坐标；现行归属模块分布于 [`src/teleagent.js`](../../src/teleagent.js)、[`src/teleagent-dispatch.js`](../../src/teleagent-dispatch.js)、[`src/teleagent-dispatch-linux.js`](../../src/teleagent-dispatch-linux.js)、[`src/session-paths.js`](../../src/session-paths.js)、[`src/usage-adapters.js`](../../src/usage-adapters.js)、[`src/delegation.js`](../../src/delegation.js)、[`src/note-delegation.js`](../../src/note-delegation.js)、[`src/settings-delegate.js`](../../src/settings-delegate.js) 与 [`src/settings-record.js`](../../src/settings-record.js)。
+> 本方案 P0/P1 与填入派发已合入主干并经 `1.13.44` 模块化重构：§3–§4 中出现的 `src/delegation.js:632`、`src/readers.js`、`src/settings.js` 为合入前的设计期坐标；现行归属模块分布于 [`src/adapters/teleagent.js`](../../src/adapters/teleagent.js)、[`src/teleagent-dispatch.js`](../../src/teleagent-dispatch.js)、[`src/teleagent-dispatch-linux.js`](../../src/teleagent-dispatch-linux.js)、[`src/session-paths.js`](../../src/session-paths.js)、[`src/usage-adapters.js`](../../src/usage-adapters.js)、[`src/delegation.js`](../../src/delegation.js)、[`src/note-delegation.js`](../../src/note-delegation.js)、[`src/settings/delegate.js`](../../src/settings/delegate.js) 与 [`src/settings/record.js`](../../src/settings/record.js)。
 
 ## 3. 委派设计（WorkBuddy 同款「复制 + 唤起」）
 
@@ -152,7 +152,7 @@ TeleAgent 的 `session` 表没有 `time_busy` / `idle_outcome`，无法像新版
 | `src/desktop-sessions.js` | 新增 `teleagent` 分支（复用 `session`/`message`/`part` SQL）、`finish` 归一化、模型名回退 | ~40 |
 | `src/delegation.js` | `AGENT_APPS.teleagent`、`openAgentApp` 平台分支、`openSession` 分支 | ~25 |
 | `src/journal.js` | `linkLine()` 的 `teleagent` 分支（`obsidian://agent-deck?…`） | ~3 |
-| `src/settings.js` / `src/settings-agents.js` | Agent 卡片、来源与扫描、启用状态 | ~25 |
+| `src/settings.js` / `src/settings/agents.js` | Agent 卡片、来源与扫描、启用状态 | ~25 |
 | `src/locales/en/*.js` | 新增文案英文 | ~10 |
 | `test/teleagent-sessions.test.mjs` | 建夹具库、路径发现、解析、token、认领 | ~150 |
 | `README.md`（英文）/ `README.zh-CN.md`（中文） | 支持表加一行（追踪 ✅ / 后台委派 ❌ / 桌面交接 ✅ 复制 / 终端 ❌ / 直达 ⚠️ 唤起+复制）；1.13.17 起 `README.en.md` 已被上游删除，英文正本是 `README.md` | ~4 |

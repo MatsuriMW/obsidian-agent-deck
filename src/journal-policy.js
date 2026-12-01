@@ -20,12 +20,10 @@ export const DEFAULT_JOURNAL_POLICY = {
   updatedAt: 0,
 };
 
-export function normalizeJournalPolicy(raw, { legacyAutoCreate = true } = {}) {
+export function normalizeJournalPolicy(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const configured = src.configured === true;
-  const mode = JOURNAL_MODES.includes(src.mode)
-    ? src.mode
-    : (legacyAutoCreate === false ? "manual" : "auto");
+  const mode = JOURNAL_MODES.includes(src.mode) ? src.mode : "auto";
   const templateSource = TEMPLATE_SOURCES.includes(src.templateSource) ? src.templateSource : "obsidian";
   const templatePath = String(src.templatePath || "").trim();
   const templateText = String(src.templateText ?? "");

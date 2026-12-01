@@ -8,7 +8,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3b82f6.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3b82f6.svg)](LICENSE)
 [![CI](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/MatsuriMW/obsidian-agent-deck/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/MatsuriMW/obsidian-agent-deck?color=ef5b5b&label=release)](https://github.com/MatsuriMW/obsidian-agent-deck/releases)
 
@@ -176,5 +176,5 @@ You can also ask in [GitHub Discussions](https://github.com/MatsuriMW/obsidian-a
 ## Privacy and license
 
 - **Local first**: session reading, panel statistics, the Dashboard and the menu bar only read local files and upload nothing. Only when you delegate, tidy, summarise or run Dreaming is the relevant text sent to a model service your local client is signed in to.
-- **License**: [Apache 2.0](LICENSE), see [NOTICE](NOTICE).
+- **License**: [AGPL-3.0](LICENSE), see [NOTICE](NOTICE).
 - **More**: full changes in [CHANGELOG.md](CHANGELOG.md); developer docs in [docs/](docs/); updates on Twitter [@Matsurimywaifu](https://x.com/Matsurimywaifu).

@@ -33,7 +33,7 @@ node scripts/build-native.mjs          # 产物 bin/treeland-activate（已在 .
   Deepin/treeland 的协议 XML 生成（生成器版本见文件头）。协议代码版权：
   `SPDX-FileCopyrightText: 2024 UnionTech Software Technology Co., Ltd.`，`SPDX-License-Identifier: MIT`
   （见 `…-protocol.c` 头部）。本项目只做调用与打包，未修改协议代码。
-- `treeland-activate.c` 为本项目自有代码（Apache-2.0，随仓库 LICENSE）。
+- `treeland-activate.c` 为本项目自有代码（AGPL-3.0，随仓库 LICENSE；早期提交基于 Apache-2.0 兼容并入）。
 
 重新生成（协议 XML 来自 treeland 仓库）：
 

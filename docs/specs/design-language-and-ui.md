@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.13.52**（2026-11-30）｜ 管辖模块：`src/styles/`、`src/settings*.js`、`src/view.js`、`src/editor.js`、`src/dashboard*.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
+> 基线：**v1.13.52**（2026-11-30）｜ 管辖模块：`src/styles/`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/editor.js`、`src/dashboard*.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 唯一正本在 `src/styles/`，由 `esbuild` 从 `src/styles/index.css` 打包生成根目录 `styles.css`（`npm run build`）；禁止直接修改 `styles.css`。导入严格遵循三层级联：
@@ -16,6 +16,12 @@
 修复样式时，优先改负责该组件的原有规则。单视图的修复放在对应的 `views/*.css`，并用视图根类限定作用域。共享控件的通用修复放在 `base/`，单视图需要调整尺寸或颜色时优先复用已有的 `--ad-*` 变量。
 
 `index.css` 只包含 `@import` 和注释，由 `npm run lint:arch` 校验。记忆看板和 Dreaming 设置分别使用 `views/memory-board.css` 和 `views/settings-dream.css`。派发记忆预览、记忆审阅、新建和导入弹窗使用 `views/modals.css`。迁移样式时，核对导入顺序和改动前后的计算样式。
+
+### 1.1 去 AI 味样式与内联门禁（`scripts/lint-design.mjs`）
+由 `npm run lint:design` 独立执行并并入 `npm run lint:arch`（配套对抗单测见 [`test/design-lint.test.mjs`](../../test/design-lint.test.mjs)），统一拦截 CSS 与 JS 内联样式中的 AI 模板化反模式：
+- **硬规则（零新增）**：`no-literal-font-family`（`font-family` / `font` 简写禁硬编码字族，须继承宿主或走 `var(--ad-figure)` / `var(--font-monospace)`，仅 `base/tokens.css` 白名单）、`no-edge-highlight-or-glow`（禁 `inset` 白色/1px 边缘高光、居中发光 `0 0 >=6px` `box-shadow` 与白色半透明描边；保留 `0 0 0 2px` 焦点环与方向性投影）、`no-backdrop-filter`（仅 `views/memory-graph.css` 画布浮窗白名单）、`no-gradient-text`（仅 `views/keyword.css` TODOseq 词条白名单）、`no-unscoped-settings-selector`（`views/settings.css` 所有规则须收敛在 `.ad-settings` 下）。
+- **棘轮上限（存量只降不升）**：`no-uppercase-slop`（`uppercase` 与 `letter-spacing >= 0.08em`）、`no-decorative-gradient`、`no-hardcoded-color`（剥离 `var(--*, fallback)` 后禁新增非中性色值，token 定义文件除外）、`no-important-slop`。JS 侧同步经 `espree` 检查 `el.style.*`、`setProperty()`、`cssText` 与 `setAttribute("style", ...)`。
+- **显式豁免语法**：仅允许 `/* design-lint-disable-next-line <rule-id> -- <reason> */`，缺 `-- <reason>` 直接报错；SwiftUI 菜单栏侧在 [`.swiftlint.yml`](../../.swiftlint.yml) 同步配置 `no_uppercase_slop` 与 `no_custom_font_slop`。
 
 ## 2. CSS Token（`src/styles/base/tokens.css`）
 作用域限定在 `.ad-view`、`.ad-settings`、`.ad-modal`、`.ad-review`、`.ad-mem-graph`（`.ad-settings` 局部覆写 `--ad-radius: 10px`、`--ad-accent: var(--interactive-accent)`）：

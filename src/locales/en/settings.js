@@ -535,7 +535,7 @@ export default {
   "Agent 记的条目（🤖）、已经绑着会话的、有 ⏱ 记录的不会再委派。": "Items recorded by an agent (🤖), items already bound to a session, and items with a ⏱ entry are never delegated again.",
   "笔记里的一项拖到面板的会话卡片上：把这个会话绑给它。在客户端里归档会话：这一项记 DONE + ⏱。": "Drag an item from a note onto a session card in the panel to bind that session to it. Archiving the session in the client records DONE + ⏱ on the item.",
   "行尾 pill 是进度：委派中可以 × 取消，出错可以重试。和螺旋日程一起用时，pill 让给螺旋的进度行，点进度行打开会话。": "The pill at the end of the line is progress: × cancels a running delegation and errors can be retried. When Nautilus Spiral is in use the pill yields to its progress line; click that line to open the session.",
-  "版本 {version} · Apache-2.0 License": "Version {version} · Apache-2.0 License",
+  "版本 {version} · AGPL-3.0 License": "Version {version} · AGPL-3.0 License",
   "核心结构与信息流转": "Core architecture & information flow",
   "Markdown 为正本：提取上下文委派给 21 家内置或自定义 Agent，只读采集日志回写状态与结论，再沉淀为回顾、长期记忆与外部 MCP / CLI 上下文服务。": "Markdown as single source of truth: extract context for 21 built-in or custom Agents, read local logs read-only to sync status & conclusions, and distill Review Dashboard insights, Dreaming memory, and external MCP / CLI context services.",
   "欢迎在 GitHub Issues 反馈 bug，或在 Roadmap 提交建议并为你期待的方向投票。": "Report bugs on GitHub Issues or share and upvote feature ideas on the Roadmap.",

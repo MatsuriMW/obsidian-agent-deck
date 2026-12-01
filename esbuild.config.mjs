@@ -8,7 +8,7 @@ const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const constantsText = fs.readFileSync("src/constants.js", "utf8");
 const mqVer = Number(/MEMORY_QUERY_ASSET_VERSION\s*=\s*(\d+)/.exec(constantsText)?.[1] || 1);
 const mcpVer = Number(/MEMORY_MCP_ASSET_VERSION\s*=\s*(\d+)/.exec(constantsText)?.[1] || 1);
-const banner = `/* Agent Deck ${pkg.version} — Apache-2.0 — https://github.com/MatsuriMW/obsidian-agent-deck */`;
+const banner = `/* Agent Deck ${pkg.version} — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */`;
 
 const jsOptions = {
   entryPoints: ["src/main.js"],

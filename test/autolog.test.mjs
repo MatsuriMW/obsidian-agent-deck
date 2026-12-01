@@ -703,16 +703,16 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   check('renamed session reuses its recorded entry instead of duplicating it',
     !p.journal.includes('完全不同的新标题') && (p.journal.match(/agent-deck ->/g) || []).length === 1, p.journal);
 }
-{ // journalAutoCreate: false 不抢先新建空白日记；手动存在后照常写入；Periodic Notes 模板回退
+{ // journalPolicy.mode: "manual" 不抢先新建空白日记；手动存在后照常写入；Periodic Notes 模板回退
   const list = [{ sid: "no-create-1", agent: "claude", min: 5, segs: nowSegs(5), title: "不要抢建" }];
-  const p = fakePlugin("", list, {}, { journalAutoCreate: false }, { missingJournal: true });
+  const p = fakePlugin("", list, {}, { journalPolicy: { mode: "manual" } }, { missingJournal: true });
   const al = new AutoLog(p);
   al.ask = async (items) => new Map(items.map(({ x }) => [x.sid, { label: "不要抢建", summary: "完成", kind: "code", matchKey: null, done: false, todos: [], skip: false }]));
   const bgReport = await al.runOnce({ fallback: true, manual: false });
-  check("journalAutoCreate=false does not create missing journal on background run and omits error",
+  check("journalPolicy.mode=manual does not create missing journal on background run and omits error",
     !p.files.has(`日记/${p.day}.md`) && !bgReport.error, { has: p.files.has(`日记/${p.day}.md`), bgReport });
   const manReport = await al.runOnce({ fallback: true, manual: true });
-  check("journalAutoCreate=false reports missing journal on manual run without creating file",
+  check("journalPolicy.mode=manual reports missing journal on manual run without creating file",
     !p.files.has(`日记/${p.day}.md`) && manReport.error.includes("还没建"), manReport);
 
   await p.ensureNoteFile(`日记/${p.day}.md`, "---\ntags: [daily]\n---\n- TODO 手动建的\n");

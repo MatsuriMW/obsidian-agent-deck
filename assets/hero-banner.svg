@@ -69,7 +69,7 @@
     <text x="68" y="308" fill="#9ea4b3" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="16.5" font-weight="400">统一追踪 17+ 本地 Agent，直接从笔记与日记派活，进度、用量与记忆全部落回 Markdown。</text>
 
     <!-- Bottom metadata strip -->
-    <text x="68" y="388" fill="#777d8c" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="1.4">· 17+ AGENTS   · CLAUDE CODE + CODEX + GEMINI   · MEMORY LOOP   · APACHE-2.0</text>
+    <text x="68" y="388" fill="#777d8c" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="1.4">· 17+ AGENTS   · CLAUDE CODE + CODEX + GEMINI   · MEMORY LOOP   · AGPL-3.0</text>
 
     <!-- Right side: minimalist layered deck graphic (no character) -->
     <!-- Back card: Memory -->

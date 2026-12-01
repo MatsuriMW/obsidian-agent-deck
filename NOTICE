@@ -2,3 +2,14 @@ Agent Deck
 Copyright 2026 马自立 (MatsuriMW)
 
 This product includes software developed by MatsuriMW (https://github.com/MatsuriMW/obsidian-agent-deck).
+
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only); see LICENSE.
+
+Prior community contributions submitted before the transition from Apache-2.0 to AGPL-3.0-only
+(including contributions by NedFlanders and wyj) were contributed under the Apache License 2.0,
+which is one-way compatible with AGPL-3.0-only, and retain their original attribution notices.
+
+Third-party components:
+- fzstd (MIT License)
+- UnionTech Software Technology Co., Ltd. treeland-foreign-toplevel-manager-v1 Wayland protocol
+  bindings in src/native/ (MIT License, Copyright 2024 UnionTech Software Technology Co., Ltd.)

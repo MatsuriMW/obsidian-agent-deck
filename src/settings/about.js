@@ -165,7 +165,7 @@ export function renderAboutTab(tab, body) {
   const p = tab.plugin;
   const c = tab.card(body, t("版本与支持"));
   const meta = c.createDiv({ cls: "ad-about-meta" });
-  meta.createDiv({ text: t("版本 {version} · Apache-2.0 License", { version: p.manifest.version }) });
+  meta.createDiv({ text: t("版本 {version} · AGPL-3.0 License", { version: p.manifest.version }) });
   meta.createDiv({ text: t("欢迎在 GitHub Issues 反馈 bug，或在 Roadmap 提交建议并为你期待的方向投票。") });
   const standaloneUpdates = !hostManagesPluginUpdates(p.app);
   const availableUpdate = standaloneUpdates ? getAvailableUpdate(p.manifest?.version, p.settings, { includeSkipped: true }) : null;

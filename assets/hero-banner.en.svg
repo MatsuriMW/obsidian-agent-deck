@@ -69,7 +69,7 @@
     <text x="68" y="308" fill="#9ea4b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="400">Track 17+ local agents, delegate straight from notes, and keep every result in plain Markdown.</text>
 
     <!-- Bottom metadata strip -->
-    <text x="68" y="388" fill="#777d8c" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="1.4">· 17+ AGENTS   · CLAUDE CODE + CODEX + GEMINI   · MEMORY LOOP   · APACHE-2.0</text>
+    <text x="68" y="388" fill="#777d8c" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="1.4">· 17+ AGENTS   · CLAUDE CODE + CODEX + GEMINI   · MEMORY LOOP   · AGPL-3.0</text>
 
     <!-- Right side: minimalist layered deck graphic (no character) -->
     <!-- Back card: Memory -->

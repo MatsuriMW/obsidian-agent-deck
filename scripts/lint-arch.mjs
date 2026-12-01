@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformSync } from "esbuild";
 import * as espree from "espree";
+import { runDesignLint } from "./lint-design.mjs";
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -577,6 +578,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkSubprocessWindowsHide(filesByRel));
   errors.push(...checkOpenSourceHygiene(filesByRel));
   errors.push(...checkAssetHygiene(root));
+  errors.push(...runDesignLint(root).errors);
 
   const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
@@ -635,7 +637,7 @@ if (isCli) {
         console.error(`✗ arch lint failed (${res.errors.length} issue(s)):\n- ${res.errors.join("\n- ")}`);
         process.exit(1);
       }
-      console.log(`PASS lint-arch: ${res.fileCount} src/ files (${res.jsCount} JS) · 0 cycles · layer/protocol/host/version/spec/assets synced`);
+      console.log(`PASS lint-arch: ${res.fileCount} src/ files (${res.jsCount} JS) · 0 cycles · layer/protocol/host/version/spec/assets/design synced`);
     })
     .catch((err) => {
       console.error(err);

@@ -28,13 +28,14 @@
 │   ├── eval-context.mjs           # 离线 Context 评测基准（npm run eval）
 │   ├── install.mjs                # 安装产物、外围 CLI/MCP 脚本与 README-交接.md 至 Vault
 │   ├── lint-arch.mjs              # AST 架构门禁：0 循环依赖、分层边界、宿主/协议契约、测试注册、版本同步与 assets 孤岛/体积校验（npm run lint:arch）
+│   ├── lint-design.mjs            # 去 AI 味视觉/样式门禁：禁硬编码字体、边缘高光/发光、全大写、毛玻璃、装饰渐变、裸色值与无作用域设置规则（npm run lint:design，并入 lint:arch）
 │   ├── run-tests.mjs              # 统一单测调度入口（npm test；与 test/*.test.mjs 100% 校验对齐）
 │   ├── memory-query.mjs           # 构建产物：纯 Node CLI（MEMORY_QUERY_ASSET_VERSION = 10）
 │   └── memory-mcp.mjs             # 构建产物：纯 Node stdio MCP Server（MEMORY_MCP_ASSET_VERSION = 9）
 ├── test/                          # Node 原生单测、lint 对抗测试（lint-rules.test.mjs）与协议金标准锁（protocol-golden.test.mjs）
 ├── .github/workflows/ci.yml       # Linux / macOS / Windows 三端 lint、测试、评测与构建 CI 矩阵
 ├── assets/                        # Agent 图标（agents/*.png）、架构图与演示图（零孤岛、禁视频、单图 ≤ 800 KB；大演示视频托管至 GitHub Releases）
-└── docs/                          # README.md 分级导航、task-workflow.zh-CN.md、specs/ 活契约、roadmaps/ 路线图、archive/ 历史快照、wiki/
+└── docs/                          # README.md 分级导航、task-workflow.zh-CN.md、specs/ 活契约、roadmaps/ 路线图、wiki/
 ```
 
 | 构建产物 | 正本入口 | 版本 / 体积上限 | 说明 |
@@ -121,14 +122,14 @@
 | 豆包工作（Doubao Work） | macOS：`~/Library/Application Support/DoubaoWork/`；Windows：`%LOCALAPPDATA%` / `%APPDATA%` 下 `DoubaoWork\User Data` 与 `DoubaoWork`（支持 `DOUBAOWORK_DATA_DIR`） | 桌面（仅追踪） | 多 Profile 会话键按 `path.dirname(conv.filePath)#sid` 隔离；只读扫描 LevelDB `.log` 与 `.ldb` 中的 V8 Structured Clone 会话元数据；完整正文存于 SQLCipher 加密 `messages.db` 严格不解密，token/模型保留为 `0`/未提供；打开 `com.work.pc.doubao` / `doubaowork://` 并复制会话号 |
 | Gemini CLI | `~/.gemini/tmp/<projectSlug>/chats/session-*.jsonl`（兼容旧版 `session-*.json`，支持 `GEMINI_CLI_HOME`） | 后台、终端 | 通过 `~/.gemini/projects.json` 与 `.project_root` 还原 `cwd`，支持 JSONL `$set` / `$patch` / `$rewindTo` 与上下文前缀剥离；按 `input - cached` / `cached` / `output + thoughts` 统计 token；支持 `gemini --acp` 后台委派、应用内追问与终端 `gemini --resume <sid>` 续聊 |
 
-## 6. 双平台、Apache-2.0 隔离与最新验证边界
+## 6. 双平台、AGPL-3.0 开源隔离与最新验证边界
 
-- **可选集成与开源隔离**：Magpie、Multica、螺旋日程、Telegram Companion、Bullet 折叠与个人主库路径必须运行时探测；`manifest.json` / `package.json` 描述不带冗余 `"Obsidian"`。
+- **可选集成与开源隔离**：Outline Journal、螺旋日程、Logseq Style Tasks（TODOseq）、Telegram Companion、Bullet 折叠与个人主库路径必须运行时探测；`manifest.json` / `package.json` 描述不带冗余 `"Obsidian"`。
 - **macOS 专属与 Windows / Linux 热点**：
   - 已隔离：`src/menubar.js` 限 `process.platform === "darwin"`；`src/sqlite.js` 优先调用内置 `node:sqlite` 并回退 `sqlite3` CLI；`src/security.js` `killChildProcess()` 在 Windows 下先 `taskkill /PID <pid> /T /F` 清理 `.cmd`/`.bat` 子孙进程树再兜底杀父进程；`src/cli-env.js` `cleanEnv()` 在 `darwin` 读 `scutil --proxy`、在 `win32` 读 `parseWindowsRegProxy()`；`src/platform.js` 统一路径归一化、原子写与 `node` 探测；`src/session-paths.js` 与 `src/usage-adapters.js` 区分 `APPDATA`/`LOCALAPPDATA`/`Library/Application Support`，并在 `win32` 跳过 `claudeDesktop`；`src/plugin-diagnostics.js` `checkBinary()` 与 `src/host-bridge.js` `openExternalAsync()` 跨平台兜底；TeleAgent 填入式交接按平台路由至 `src/teleagent-dispatch.js`（Windows UIA）与 `src/teleagent-dispatch-linux.js`（Linux `xdotool` + 可选 `src/native/treeland-activate.c`）。
   - 终端委派、恢复 CLI 会话与设置终端入口由 `src/terminals.js` 共用 `cliTerminal`。macOS 支持完整终端菜单（查找 `/Applications` 与 `~/Applications`），Tern 启动失败回退系统终端。Windows 接入系统终端、WezTerm、Warp、Alacritty、Tern、Herdr 与默认 WSL tmux（优先已安装可执行文件，Warp/Alacritty 支持安装注册项定位；Warp 用支持 Tab Config 深链的版本，Tern 需 `tern.exe` 在 `PATH`，Herdr 需桌面端与 `hc.exe`，WSL tmux 在默认发行版互操作执行 Windows Agent CLI），启动失败依次尝试 `wt.exe` 和 `cmd.exe`；PowerShell 5.1 委派脚本带 UTF-8 BOM 解析中文路径。Windows 已运行 CLI 会话标签页定位与焦点切换待适配。
 - **`v1.13.44` 实测记录（2026-11-29）**：
-  - **已实测（macOS arm64）**：`src/` 全部三大超大文件拆解（0 循环依赖）、全量测试消除 `node:vm`/源码切片债务（复用 `test/helpers/load-plugin.mjs`）、B1–B9 + A1–A4 Context Core & 记忆隔离加固（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / WAL + `busy_timeout` / `status: proposed` 隔离 / LSP `Content-Type` 头顺序兼容）、全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 与 `马自立` Vault 实机回归（5,779 篇重建、`vault-find "记忆"`、5 页设置、`.ad-proj-chip` 省略号、120 张卡片看板、`MemoryBoardView` `AI提炼·未确认` 徽标、真实 `propose -> isolate -> confirm -> recall` 闭环及 `dev:errors` 零新增报错）；GitHub Actions CI 覆盖 `ubuntu` / `macos` / `windows-latest` 三端单测与构建矩阵。
+  - **已实测（macOS arm64）**：`src/` 全部三大超大文件拆解（0 循环依赖）、全量测试消除 `node:vm`/源码切片债务（复用 `test/helpers/load-plugin.mjs`）、B1–B9 + A1–A4 Context Core & 记忆隔离加固（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / WAL + `busy_timeout` / `status: proposed` 隔离 / LSP `Content-Type` 头顺序兼容）、全量 `npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 与本地真实 Vault 实机回归（5,779 篇重建、`vault-find "记忆"`、5 页设置、`.ad-proj-chip` 省略号、120 张卡片看板、`MemoryBoardView` `AI提炼·未确认` 徽标、真实 `propose -> isolate -> confirm -> recall` 闭环及 `dev:errors` 零新增报错）；GitHub Actions CI 覆盖 `ubuntu` / `macos` / `windows-latest` 三端单测与构建矩阵。
   - **未测空白**：Windows 真机 Obsidian / Outline Journal GUI 界面点击与 Outline Journal macOS/Windows 桌面端现场手动操作仍待实测（不可外推为双端 GUI 通过）。
 
 - **公开安装**。社区市场和手动安装使用同样的三个发布文件。`npm run check:deploy` 会逐字对比内嵌脚本与独立产物。当前候选构建的实测范围见 [交接记录](../task-workflow.zh-CN.md)。

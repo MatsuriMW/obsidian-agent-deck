@@ -94,11 +94,9 @@ export class AutoLog {
   }
 
   async journalTemplate(path) {
-    const rawPolicy = this.cfg.journalPolicy;
-    const legacyManual = !rawPolicy?.configured && this.cfg.journalAutoCreate === false;
     const policy = typeof this.p.getJournalPolicy === "function"
       ? this.p.getJournalPolicy()
-      : normalizeJournalPolicy(legacyManual ? { ...(rawPolicy || {}), mode: "manual" } : rawPolicy, { legacyAutoCreate: this.cfg.journalAutoCreate !== false });
+      : normalizeJournalPolicy(this.cfg.journalPolicy);
     return resolveJournalInitialContent(this.p.app, policy, { path, now: new Date() });
   }
 
@@ -485,9 +483,7 @@ export class AutoLog {
             return report;
           }
         } else {
-          const autoCreate = this.cfg.journalPolicy?.configured
-            ? this.cfg.journalPolicy.mode === "auto"
-            : (this.cfg.journalAutoCreate !== false && this.cfg.journalPolicy?.mode !== "manual");
+          const autoCreate = normalizeJournalPolicy(this.cfg.journalPolicy).mode === "auto";
           file = autoCreate ? await this.createJournal(day) : null;
           if (!file) {
             if (manual || autoCreate) report.error = t("今天的日记 {path} 还没建", { path: this.journalPath(day) });

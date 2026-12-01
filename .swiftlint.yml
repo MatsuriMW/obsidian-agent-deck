@@ -23,3 +23,15 @@ opt_in_rules:
   - first_where
   - last_where
   - toggle_bool
+
+custom_rules:
+  no_uppercase_slop:
+    name: "No Uppercase Slop"
+    regex: '\.textCase\(\.uppercase\)'
+    message: "Avoid .textCase(.uppercase) on UI labels; keep natural casing."
+    severity: error
+  no_custom_font_slop:
+    name: "No Hardcoded Custom Font"
+    regex: '(?:Font\.custom\(|NSFont\s*\(\s*name:)'
+    message: "Use system semantic fonts instead of hardcoded Font.custom / NSFont(name:)."
+    severity: error

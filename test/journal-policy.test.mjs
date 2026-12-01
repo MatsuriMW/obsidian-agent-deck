@@ -34,16 +34,16 @@ const fs = await import("node:fs");
 const os = await import("node:os");
 const path = await import("node:path");
 
-test("normalizeJournalPolicy handles fresh installs and legacy autoCreate=false upgrade", () => {
-  const fresh = normalizeJournalPolicy(undefined, { legacyAutoCreate: true });
+test("normalizeJournalPolicy handles fresh installs and explicit manual mode", () => {
+  const fresh = normalizeJournalPolicy(undefined);
   assert.equal(fresh.configured, false);
   assert.equal(fresh.mode, "auto");
   assert.equal(fresh.templateSource, "obsidian");
   assert.equal(fresh.aiPlacement, "bottom");
 
-  const upgradedOff = normalizeJournalPolicy({}, { legacyAutoCreate: false });
-  assert.equal(upgradedOff.configured, false);
-  assert.equal(upgradedOff.mode, "manual");
+  const manual = normalizeJournalPolicy({ mode: "manual" });
+  assert.equal(manual.configured, false);
+  assert.equal(manual.mode, "manual");
 
   const custom = normalizeJournalPolicy({
     configured: true,
@@ -315,7 +315,7 @@ test("JournalSetupModal switches copy and dismissedDay guard based on whether ta
   };
   const plugin = {
     app,
-    settings: { journalAutoCreate: true },
+    settings: {},
     getJournalPolicy: () => ({ ...DEFAULT_JOURNAL_POLICY, configured: true, mode: "auto" }),
   };
 
@@ -359,7 +359,7 @@ test("JournalSetupModal switches copy and dismissedDay guard based on whether ta
 
   // Typing {{ai}} live while unconfigured auto-selects placeholder placement
   const mCustom = new JournalSetupModal(app, {
-    settings: { journalAutoCreate: true },
+    settings: {},
     getJournalPolicy: () => ({ ...DEFAULT_JOURNAL_POLICY, configured: false, mode: "auto" }),
   }, { day: "2026_11_27", targetPath: "missing.md" });
   mCustom.contentEl = makeEl("div");

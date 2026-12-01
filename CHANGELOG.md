@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.0
+
+- **开源协议切换为 AGPL-3.0-only**: 将仓库协议由 Apache-2.0 切换为 GNU Affero General Public License v3.0（`AGPL-3.0-only`），更新 `LICENSE`、`NOTICE`（保留早期 Apache-2.0 社区贡献与 MIT 第三方组件署名）、包元数据、构建产物头、设置页「关于」文案、双语 README 与横幅 SVG。
+- **去 AI 味视觉/样式门禁**: 新增 `scripts/lint-design.mjs`（并入 `npm run lint:arch`）与 `test/design-lint.test.mjs`，配套 `.swiftlint.yml` 自定义规则守卫 CSS、JS 内联样式与 macOS 菜单栏视觉规范。
+- **遗留兼容与归档文档清理**: 移除已退役的 `journalAutoCreate` 兼容回退分支并同步测试；清理过期快照目录 `docs/archive/` 并更新文档索引与 Spec 引用。
+
 ## 1.13.55
 
 - **todo4AI 待派发队列与快速记录**: 支持将 `todo4AI` / `todo4ai` 记为「待派发（todo4AI）」排队条目，并在编辑区自动大写格式化、显示 TODO + 机器人双图标；右侧栏「现在」上方新增全宽低饱和度黑白色「快速记录 / 添加待派发任务」入口（纸飞机图标），并将「快速记录到今日日记」置顶为 `Agent Deck` 首条命令；支持多条待派发批量选择与 WIP 并发护栏弹窗、同一任务多辅助并发分组、以及项目工作台派发流程。所有交互文案去除晦涩比喻，改为大众直观表达。

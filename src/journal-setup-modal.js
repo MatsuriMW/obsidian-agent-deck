@@ -46,9 +46,7 @@ export class JournalSetupModal extends Modal {
     this._headingsReq = 0;
 
     const basePolicy = initialPolicy || plugin?.getJournalPolicy?.() || {};
-    this.state = normalizeJournalPolicy(basePolicy, {
-      legacyAutoCreate: plugin?.settings?.journalAutoCreate !== false,
-    });
+    this.state = normalizeJournalPolicy(basePolicy);
     if (this.state.configured && basePolicy?.aiPlacement) this._userPickedPlacement = true;
   }
 

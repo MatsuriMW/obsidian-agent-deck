@@ -413,11 +413,7 @@ export async function hideNautilusAgentBar(plugin) {
 }
 
 export function getOwnJournalPolicy(plugin) {
-  const rawPolicy = plugin.settings.journalPolicy;
-  const legacyManual = !rawPolicy?.configured && plugin.settings.journalAutoCreate === false;
-  return normalizeJournalPolicy(legacyManual ? { ...(rawPolicy || {}), mode: "manual" } : rawPolicy, {
-    legacyAutoCreate: plugin.settings.journalAutoCreate !== false,
-  });
+  return normalizeJournalPolicy(plugin.settings.journalPolicy);
 }
 
 export function getJournalPolicy(plugin) {
@@ -429,7 +425,6 @@ export function getJournalPolicy(plugin) {
     || (peer.updatedAt > own.updatedAt && (peer.configured || !own.configured));
   if (peerWins) {
     plugin.settings.journalPolicy = { ...peer };
-    delete plugin.settings.journalAutoCreate;
     plugin.saveSettings().catch(() => {});
     return peer;
   }
@@ -451,7 +446,6 @@ export async function applySharedJournalPolicy(plugin, policy, { from = "" } = {
     && own.updatedAt === incoming.updatedAt;
   if (same) return;
   plugin.settings.journalPolicy = { ...incoming };
-  delete plugin.settings.journalAutoCreate;
   await plugin.saveSettings();
   if (plugin.settingTab && plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) {
     plugin.settingTab.display();
@@ -468,7 +462,6 @@ export async function updateJournalPolicy(plugin, patch = {}) {
     updatedAt: Number(patch.updatedAt) || Date.now(),
   });
   plugin.settings.journalPolicy = { ...next };
-  delete plugin.settings.journalAutoCreate;
   await plugin.saveSettings();
   await pushSpiralJournalPolicy(plugin.app, next, { from: "agent-deck" });
   try { plugin.app?.workspace?.trigger?.("shared:journal-policy-changed", { from: "agent-deck", policy: next }); } catch { /* ignore */ }
