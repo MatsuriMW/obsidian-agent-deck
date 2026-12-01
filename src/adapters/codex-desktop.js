@@ -3,12 +3,12 @@ import fs from "fs";
 import path from "path";
 import { createHash } from "crypto";
 import { createInterface } from "readline";
-import { t } from "./i18n.js";
-import { isScratchCwd } from "./readers.js";
-import { projectNameForFolder, sameFolder } from "./project-folders.js";
-import { sandboxFor } from "./constants.js";
-import { redactSecrets, spawnCli, killChildProcess } from "./security.js";
-import { cleanEnv, expandedPathEntries, findInPathDirs } from "./cli-env.js";
+import { t } from "../i18n.js";
+import { isScratchCwd } from "../readers.js";
+import { projectNameForFolder, sameFolder } from "../project-folders.js";
+import { sandboxFor } from "../constants.js";
+import { redactSecrets, spawnCli, killChildProcess } from "../security.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs } from "../cli-env.js";
 
 const taskHash = (text) => createHash("sha1").update(String(text)).digest("hex");
 

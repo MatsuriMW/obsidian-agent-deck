@@ -15,30 +15,34 @@ Get your local AI agent sessions into Obsidian and complete your first "delegate
 
 On first launch, Agent Deck automatically detects installed clients on your machine and disables uninstalled ones to keep the UI clean:
 
-1. Open the **Agent Deck** right-sidebar panel.
-2. Under **Now**, group active sessions by **Project**, **Status** (waiting / unclaimed / running / error), or a flat **List**.
-3. Click any session card to inspect its read-only conversation, jump back to the desktop client or terminal, or drag it onto a journal task line to bind it.
-4. Open the **Collaboration Review Dashboard** to inspect your daily token heatmap, 24-hour rhythm & concurrency, agent/model breakdown, and project effort — 100% local, zero network calls, zero extra LLM calls.
+1. Open the **Agent Deck** right-sidebar panel (the prominent **Quick capture / add staged task** bar below search lets you capture a thought or `todo4AI` task into today's journal without leaving your current note).
+2. Under **Now**, group active focus sessions by **Project**, **Status** (waiting / unclaimed / running / error), or a flat **List**; dimmed secondary tasks live in the collapsible **Secondary** section at the bottom.
+3. Whenever today's journal or your active note contains `- todo4AI ...` tasks, a compact **Staged (N)** strip appears at the top of the panel with one-click **Send next** and **Batch send** actions.
+4. Click any session card to inspect its read-only conversation, jump back to the desktop client or terminal, or drag it onto a journal task line to bind it.
+5. Open the **Collaboration Review Dashboard** to inspect your daily token heatmap, 24-hour rhythm & concurrency, agent/model breakdown, and project effort — 100% local, zero network calls, zero extra LLM calls.
 
 > **Tip**: Mark your 1–2 most-used clients as **Primary Agents** in Settings (primary agents scan full history; all others scan today only for speed).
 
 ## 3. Enable Automatic Journaling
 
-1. In Settings → Recording → Journal and archives, verify your daily note path template (matches Obsidian Daily Notes or Nautilus Spiral). **Auto-journal** is enabled by default; adjust tracked clients inside the collapsible **Which agents to record** drawer, choose a detail level (brief / standard / detailed), and keep the default **Child `- ⏱` block** timing scheme if you track upfront parent estimates.
-2. New sessions throughout the day automatically match or create task lines in your daily note, syncing status (`DOING` / `TOREVIEW` / `DONE`), active time ranges, and per-round summaries. Long responses are saved to linked notes.
+1. In Settings → Recording → Journal and archives, verify your daily note path template (matches Obsidian Daily Notes or Nautilus Spiral). If no journal policy is configured yet and today's daily note is missing, a one-time setup modal (synced bidirectionally with Nautilus Spiral) lets you choose template auto-creation (including `{{ai}}` placement) or manual creation. **Auto-journal** is enabled by default; adjust tracked clients inside the collapsible **Which agents to record** drawer, configure summary style/lengths or a dedicated summarizer under **Task conclusions & summary model**, and keep the default **Child `- ⏱` block** timing scheme if you track upfront parent estimates.
+2. New sessions throughout the day automatically match or create task lines in your daily note, syncing status (`DOING` / `TOREVIEW` / `DONE`), active time ranges, and per-round summaries, and flipping open entries to `DONE` within 30s when archived in the client. Resuming a previous day's session keeps the start-day entry intact and adds a lightweight `- 📎 Continued [[<start-day>#^blockId|Task title]] · ...` reference line in today's AI section (auto-seeding a permanent 6-char anchor if the origin block lost its ID). Long responses are saved to linked notes.
 3. Hand-edited titles, explicit inline progress markers, and manual prose are never overwritten.
 
 ## 4. Delegate Straight from Notes
 
-From any task line or paragraph in your journal or notes, delegate in three ways:
+From any task line or paragraph in your journal or notes, delegate in four ways:
 
-1. **Paper-plane handle**: Click the paper-plane icon at the end of the current paragraph to preview context, choose project folder/permissions, and send.
+1. **Paper-plane handle**: Click the paper-plane icon at the end of the current paragraph to preview context, choose project folder/permissions, and send. When active focus sessions reach the **Focus slot limit (default 3, configurable under Settings → Delegation → Multitasking & terminals)**, the modal shows a gentle notice and offers **Stage (todo4AI)**.
 2. **Drag and drop**: Drag a list item onto an agent card in the sidebar.
 3. **Inline `@` / `/` completion**: Type `@` to pick an agent and `/` to pick a model and reasoning effort.
+4. **Staged queue (`todo4AI`) & batch dispatch**: Write `- todo4AI <task>` (or use the quick-capture bar / command with `⌘+Enter` / `Ctrl+Enter`), then use **Send next** or **Batch send** in the sidebar strip to preview and swap agents per row before dispatching.
 
 Progress, follow-up questions (`❓` / `✍️ Answer: …`), and final conclusions write back directly beneath the same task line.
 
 ## 5. Next Steps
+
+- **5-tab Settings with sticky TOC**: Delegation, Recording, Dreaming, Experiments, and About all include a top jump bar; **Version and support** (with direct Wiki access) sits first on the About tab.
 
 - **In-place fractal board**: Any block with multiple direct child tasks shows a **Board N** button — click to toggle between outline and Kanban in place.
 - **macOS menu bar helper**: Enable in Settings to access today's metrics and waiting sessions via `⌃⌥⌘D` with an optional **Pin** floating window (requires Xcode Command Line Tools).

@@ -1,6 +1,6 @@
 # 共享 Dream 长期记忆契约
 
-> 状态：v1 契约（整份快照，已落地于 [`src/dream-sharing.js`](../../src/dream-sharing.js)）｜ 相关活契约：[`context-protocol.zh-CN.md`](context-protocol.zh-CN.md)、[`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)；按条共享方向见 [`dream-shared-memory.md`](dream-shared-memory.md)。
+> 状态：v1 契约（整份快照，已落地于 [`src/dream-sharing.js`](../../src/dream-sharing.js)）｜ 相关活契约：[`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md)、[`data-and-markdown-contracts.md`](../specs/data-and-markdown-contracts.md)；按条共享方向见 [`dream-shared-memory.md`](dream-shared-memory.md)。
 
 ## 单向共享语义
 - **数据源与导出**：读取最近 14 天日记及委派任务笔记提炼记忆，写入 `Agent Deck/长期记忆.md`；共享快照导出到用户配置的专用 Markdown 路径（支持 Mac / Windows 绝对路径与 `~/`）。

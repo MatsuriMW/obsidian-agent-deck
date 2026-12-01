@@ -1,10 +1,10 @@
 // Agent Deck — settings tab: Experimental Features (External MCP / CLI Memory & Search).
 
 import { Notice } from "obsidian";
-import { MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "./constants.js";
-import { checkExternalAssets } from "./trace.js";
-import { t } from "./i18n.js";
-import { writeClipboard } from "./host-bridge.js";
+import { MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "../constants.js";
+import { checkExternalAssets } from "../trace.js";
+import { t } from "../i18n.js";
+import { writeClipboard } from "../host-bridge.js";
 
 export function renderMemoryMcpCard(tab, body) {
   const p = tab.plugin;

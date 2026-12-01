@@ -15,11 +15,11 @@
 | 改动领域 | 主入口模块（全量索引见 [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md)） | 权威 Spec |
 | --- | --- | --- |
 | 底座、宿主桥与跨端 API | `src/platform.js`, `src/host-bridge.js`, `src/client-bridge.js`, `src/main.js` | [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md) |
-| 会话扫描、用量与 21 家适配器 | `src/readers.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/*-sessions.js` | [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md) · [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
+| 会话扫描、用量与 21 家适配器 | `src/readers.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/adapters/*` | [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md) · [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
 | 委派、Harness、终端与 ACP | `src/harness.js`, `src/delegation*.js`, `src/note-delegation.js`, `src/agent-registry.js`, `src/terminals.js`, `src/custom-acp.js` | [`context-protocol.zh-CN.md`](docs/specs/context-protocol.zh-CN.md) · [`acp-integration.zh-CN.md`](docs/specs/acp-integration.zh-CN.md) · [`information-flow.zh-CN.md`](docs/specs/information-flow.zh-CN.md) |
 | 日记、结论、块号与回复信箱 | `src/journal*.js`, `src/autolog.js`, `src/sync.js`, `src/conclusion.js`, `src/note-updates.js`, `src/reply-*.js` | [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
 | Dream 记忆、图谱与纯 Node MCP/CLI | `src/context-core/`, `src/dream*.js`, `src/memory-*.js` | [`context-protocol.zh-CN.md`](docs/specs/context-protocol.zh-CN.md) · [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
-| 5 页设置、侧栏、编辑器与样式 | `src/settings*.js`, `src/view.js`, `src/editor.js`, `src/dashboard*.js`, `src/styles/` | [`design-language-and-ui.md`](docs/specs/design-language-and-ui.md) |
+| 5 页设置、侧栏、编辑器与样式 | `src/settings.js`, `src/settings/*`, `src/view.js`, `src/editor.js`, `src/dashboard*.js`, `src/styles/` | [`design-language-and-ui.md`](docs/specs/design-language-and-ui.md) |
 | 文案、三语与 macOS 菜单栏 | `src/i18n.js`, `src/locales/`, `src/menubar*.js`, `src/menubar.swift` | [`ui-language.md`](docs/specs/ui-language.md) |
 | 避坑记录与变更自检 | [`test/architecture-refactor.test.mjs`](test/architecture-refactor.test.mjs) | [`pitfalls-and-lessons.md`](docs/specs/pitfalls-and-lessons.md) · [`spec-change-template.md`](docs/specs/spec-change-template.md) |
 
@@ -31,7 +31,7 @@
 5. **口径诚实与版本门禁**：缺失 token 与活跃耗时绝不估算；改动持久化/缓存/索引/脚本协议须递增对应版本常量（当前值见 [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md)）：`STORE_VERSION`、`MEMORY_QUERY_ASSET_VERSION`、`MEMORY_MCP_ASSET_VERSION`（`constants.js` + `npm run build`）、`USAGE_CACHE_VERSION`（`usage-cache.js`）、`SUMMARY_VERSION`（`usage-store.js`）、`HARNESS_DETECTION_VERSION`（`harness-detect.js`）、`INDEX_VERSION`（`context-core/vault-index.js`）、`FTS_SCHEMA_VERSION`（`context-core/fts-index.js`）。
 6. **注入、块号与隐私隔离**：注入过 `agentText`（遮蔽代码块，不动 `__`）；`^ad-*`/`^dsh-*` 剥除，`^mem-*` 与 6 位号永不剥除；[`src/context-core/note-hygiene.js`](src/context-core/note-hygiene.js) 排除 AI 记录子树与 `Agent Deck/` 生成目录；`private: true` 硬拦截；`memory_propose` 仅落 `status: proposed` 并隔离于默认检索与 prompt 之外。
 7. **记忆迁移与派发快照**：`dream.store` 的 `text`/`files` 互斥；`长期记忆.md` 不覆盖人工前言；派发载荷为派发瞬间快照。
-8. **UI、样式与三语**：样式仅改 `src/styles/`（复用 `--ad-*`），默认左对齐，设置页保持 5 页唯一入口（[`src/settings.js`](src/settings.js) + `src/settings-*.js`）；三语与 [`src/menubar.swift`](src/menubar.swift) / [`src/locales/en/menubar.js`](src/locales/en/menubar.js) 同步。
+8. **UI、样式与三语**：样式仅改 `src/styles/`（复用 `--ad-*`），默认左对齐，设置页保持 5 页唯一入口（[`src/settings.js`](src/settings.js) + `src/settings/*.js`）；三语与 [`src/menubar.swift`](src/menubar.swift) / [`src/locales/en/menubar.js`](src/locales/en/menubar.js) 同步。
 9. **测试规范**：禁止 `node:vm`、`source.indexOf` 源码切片或正则截断 `import`；需加载带 Obsidian/CM6 模块时复用 [`test/helpers/load-plugin.mjs`](test/helpers/load-plugin.mjs) 或直接 `import`。
 10. **双平台诚实**：`darwin` 专属能力在 Windows 无报错降级；单平台实测绝不外推为双平台通过。
 11. **媒体资产防膨胀**：`assets/` 严禁无引用孤岛文件、严禁视频文件、新图严格 `<= 800 KB`（大演示视频/录屏一律上传 GitHub Releases 并在文档引用，不进 Git 仓库）；由 [`scripts/lint-arch.mjs`](scripts/lint-arch.mjs)、[`scripts/check-staged-assets.mjs`](scripts/check-staged-assets.mjs) 与 [`lefthook.yml`](lefthook.yml) 门禁强制拦截。

@@ -6,8 +6,8 @@ import zlib from "zlib";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { renameWithRetrySync, writeAtomicSync } from "./platform.js";
-import { packCursorState, unpackCursorState } from "./cursor-sessions.js";
-import { packTraeState, unpackTraeState } from "./trae-sessions.js";
+import { packCursorState, unpackCursorState } from "./adapters/cursor-sessions.js";
+import { packTraeState, unpackTraeState } from "./adapters/trae-sessions.js";
 
 const fsp = fs.promises;
 const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
@@ -15,7 +15,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 31;
+export const USAGE_CACHE_VERSION = 32;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };

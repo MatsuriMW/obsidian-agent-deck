@@ -8,7 +8,7 @@ import {
   snappyUncompress,
   discoverDoubaoWorkConversations,
   buildDoubaoWorkConversation,
-} from "../src/doubaowork-sessions.js";
+} from "../src/adapters/doubaowork-sessions.js";
 
 function v8OneByte(str) {
   const b = Buffer.from(str, "utf8");

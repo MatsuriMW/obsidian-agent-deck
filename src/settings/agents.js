@@ -1,4 +1,4 @@
-import { AGENT_ORDER } from "./constants.js";
+import { AGENT_ORDER } from "../constants.js";
 
 export function settingsAgentOrder(settings, section, enabled) {
   const saved = settings.ui?.agentOrders?.[section];

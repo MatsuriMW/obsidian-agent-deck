@@ -25,7 +25,7 @@ if (process.platform === "win32") {
   delete process.env.APPDATA;
 }
 
-const CS = await import("../src/cursor-sessions.js");
+const CS = await import("../src/adapters/cursor-sessions.js");
 const { resolveSqliteBinary } = await import("../src/sqlite.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { JournalSync } = await import("../src/sync.js");

@@ -21,8 +21,8 @@
   --ad-mg-border: rgba(59, 53, 47, 0.13);
   --ad-mg-ink: #26221e;
   --ad-mg-muted: #6d645b;
-  --ad-mg-chip: rgba(59, 53, 47, 0.06);
-  --ad-mg-chip-on: rgba(61, 110, 158, 0.15);
+  --ad-mg-chip: rgba(59, 53, 47, 0.05);
+  --ad-mg-chip-on: rgba(116, 109, 148, 0.10);
   --ad-mg-accent: #3d6e9e;
   --ad-mg-shadow: 0 10px 28px rgba(45, 38, 30, 0.09);
   background: var(--ad-mg-bg);
@@ -37,10 +37,13 @@
     --ad-mg-border: rgba(145, 174, 228, 0.2);
     --ad-mg-ink: #ecf2fc;
     --ad-mg-muted: #9eb2d4;
-    --ad-mg-chip: rgba(145, 174, 228, 0.1);
-    --ad-mg-chip-on: rgba(94, 184, 255, 0.22);
+    --ad-mg-chip: rgba(145, 174, 228, 0.08);
+    --ad-mg-chip-on: rgba(145, 174, 228, 0.13);
     --ad-mg-accent: #5eb8ff;
     --ad-mg-shadow: 0 16px 38px rgba(0, 0, 0, 0.45);
+    --ad-pill-good-fg: color-mix(in srgb, var(--ad-pill-good) var(--ad-pill-ink-mix), var(--ad-mg-muted));
+    --ad-pill-warn-fg: color-mix(in srgb, var(--ad-pill-warn) var(--ad-pill-ink-mix), var(--ad-mg-muted));
+    --ad-pill-bad-fg: color-mix(in srgb, var(--ad-pill-bad) var(--ad-pill-ink-mix), var(--ad-mg-muted));
   }
 }
 
@@ -51,8 +54,8 @@
   --ad-mg-border: rgba(235, 228, 216, 0.14);
   --ad-mg-ink: #ece6dc;
   --ad-mg-muted: #aba091;
-  --ad-mg-chip: rgba(235, 228, 216, 0.08);
-  --ad-mg-chip-on: rgba(120, 169, 214, 0.22);
+  --ad-mg-chip: rgba(235, 228, 216, 0.06);
+  --ad-mg-chip-on: rgba(145, 174, 228, 0.13);
   --ad-mg-accent: #78a9d6;
   --ad-mg-shadow: 0 14px 34px rgba(0, 0, 0, 0.36);
 
@@ -64,8 +67,8 @@
     --ad-mg-border: rgba(145, 174, 228, 0.2);
     --ad-mg-ink: #ecf2fc;
     --ad-mg-muted: #9eb2d4;
-    --ad-mg-chip: rgba(145, 174, 228, 0.1);
-    --ad-mg-chip-on: rgba(94, 184, 255, 0.24);
+    --ad-mg-chip: rgba(145, 174, 228, 0.08);
+    --ad-mg-chip-on: rgba(145, 174, 228, 0.13);
     --ad-mg-accent: #5eb8ff;
     --ad-mg-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
   }
@@ -168,7 +171,7 @@
   font-size: 11.5px;
   line-height: 1.25;
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: var(--ad-pill-radius);
   cursor: pointer;
   white-space: nowrap;
   box-shadow: none;
@@ -182,13 +185,13 @@
 
   &:hover {
     color: var(--ad-mg-ink);
-    border-color: var(--ad-mg-accent);
+    border-color: color-mix(in srgb, var(--ad-mg-accent) 45%, var(--ad-mg-border));
   }
 
   &.is-active {
     background-color: var(--ad-mg-chip-on);
     color: var(--ad-mg-ink);
-    border-color: var(--ad-mg-accent);
+    border-color: color-mix(in srgb, var(--ad-mg-accent) 45%, var(--ad-mg-border));
     font-weight: 550;
   }
 }
@@ -380,39 +383,24 @@
 .ad-mem-graph__badge {
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--ad-pill-radius);
   background: var(--ad-mg-chip);
   color: var(--ad-mg-muted);
 
   &.is-ok {
-    background: rgba(111, 143, 124, 0.18);
-    color: #557a64;
+    background: var(--ad-pill-good-bg);
+    color: var(--ad-pill-good-fg);
   }
 
   &.is-warn {
-    background: rgba(169, 132, 95, 0.2);
-    color: #9b7044;
+    background: var(--ad-pill-warn-bg);
+    color: var(--ad-pill-warn-fg);
   }
 
   &.is-bad {
-    background: rgba(200, 90, 83, 0.18);
-    color: #c85a53;
+    background: var(--ad-pill-bad-bg);
+    color: var(--ad-pill-bad-fg);
   }
-}
-
-.theme-dark .ad-mem-graph .ad-mem-graph__badge.is-ok,
-.ad-mem-graph[data-style="observatory"] .ad-mem-graph__badge.is-ok {
-  color: #8cc2a0;
-}
-
-.theme-dark .ad-mem-graph .ad-mem-graph__badge.is-warn,
-.ad-mem-graph[data-style="observatory"] .ad-mem-graph__badge.is-warn {
-  color: #dfb485;
-}
-
-.theme-dark .ad-mem-graph .ad-mem-graph__badge.is-bad,
-.ad-mem-graph[data-style="observatory"] .ad-mem-graph__badge.is-bad {
-  color: #f08982;
 }
 
 .ad-mem-graph__body {
@@ -454,7 +442,7 @@
   border: 1px solid var(--ad-mg-border);
   background-color: var(--ad-mg-panel-solid);
   color: var(--ad-mg-ink);
-  border-radius: 999px;
+  border-radius: var(--ad-pill-radius);
   padding: 3px 9px;
   font-size: 11.5px;
   cursor: pointer;
@@ -464,7 +452,7 @@
   box-shadow: none;
 
   &:hover {
-    border-color: var(--ad-mg-accent);
+    border-color: color-mix(in srgb, var(--ad-mg-accent) 45%, var(--ad-mg-border));
   }
 
   &.is-ghost {

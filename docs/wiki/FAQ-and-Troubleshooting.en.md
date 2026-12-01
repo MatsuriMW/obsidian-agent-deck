@@ -28,8 +28,8 @@ Because Trae's local `ModularData/ai-agent/database.db` is SQLCipher-encrypted (
 ## 3. What is the current Windows support status?
 
 Day-to-day testing is primarily on macOS. On Windows:
-- **Adapted**: Core session tracking (reads local SQLite databases via Obsidian's built-in `node:sqlite` with no separate `sqlite3` install needed on Windows or macOS, falling back to the `sqlite3` CLI only on older runtimes), Dashboard, auto-journaling, memory library, fractal boards, and background CLI/ACP delegation.
-- **macOS-only (degrades safely without errors on Windows)**: Opening/resuming sessions in a terminal, focusing desktop app windows, Claude Desktop session tracking, and the menu bar helper.
+- **Adapted**: Core session tracking (reads local SQLite databases via Obsidian's built-in `node:sqlite` with no separate `sqlite3` install needed on Windows or macOS, falling back to the `sqlite3` CLI only on older runtimes), Dashboard, auto-journaling, memory library, fractal boards, background CLI/ACP delegation (with PowerShell `ProcessStartInfo` & npm `cmd-shim` resolution), and terminal delegation/resume (System Terminal, WezTerm, Warp, Alacritty, Tern, Herdr, and WSL tmux; System Terminal, WezTerm & WSL tmux verified on Windows Server 2025).
+- **macOS-only / limited (degrades safely without errors on Windows)**: Desktop app window focusing for macOS-only launchers, Claude Desktop session tracking, and the menu bar helper.
 
 Windows real-world feedback via [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) is very welcome.
 
@@ -44,7 +44,19 @@ Never store plaintext API keys inside a synced Obsidian vault. Use:
 
 Agent Deck enforces **honest accounting**: when a client's local logs or cloud sandbox do not expose per-message billed token counts (for example, **Trae Hooks** omit token/model fields, **Orca** only records window occupancy/estimates in `contextUsage`, plus **Grok Bot**, **Muse**, **Doubao Work**, some **Qoder** desktop records, and older **QwenWork** JSONL), the plugin displays `0` or "Unavailable" rather than guessing from character counts.
 
-## 6. How to file a useful bug report
+## 6. Preventing Premature Empty Journals (Templater) & Cross-Day Continuation Refs
+
+- **Journal policy / manual creation**: When today's daily note is missing and no policy is saved yet, a one-time modal (synced with Nautilus Spiral) lets you pick template auto-creation or **Manual creation**. In manual mode, background sync and Quick Capture both wait until your note exists instead of creating an empty file prematurely.
+- **Cross-day continuation**: Resuming an earlier day's session preserves the start-day entry and merges active spans, appending only a lightweight `- 📎 Continued [[<start-day>#^blockId|Task title]] · ...` line to today's AI section (ensuring a permanent block anchor so clicks jump straight to that task line).
+
+## 7. Why does dispatching warn "Focus has 3/3 active sessions"?
+
+Agent Deck ships a soft **Focus slot limit** (default `3`) to prevent context-switching overload:
+- You can still dispatch immediately from the modal, or click **Stage (todo4AI)** to save the task to **Staged (N)** and send it once a focus slot opens.
+- Check **Dispatch as secondary concurrency (quiet alerts)** (or right-click a sidebar card → **Move to secondary**) for low-priority tasks so they don't occupy focus slots or interrupt with non-permission alerts.
+- Adjust or disable the cap anytime under **Settings → Delegation → Multitasking & terminals → Focus slot limit**.
+
+## 8. How to file a useful bug report
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.

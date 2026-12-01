@@ -257,6 +257,15 @@ export default class AgentDeckPlugin extends Plugin {
       this.startStewardWatch();
       this.refreshAgentWatchers();
       this.watchMemoryFolder();
+      this.refreshStagedQueue().catch(() => {});
+      if (this.app?.vault?.on) {
+        for (const ev of ["modify", "create", "delete"]) {
+          this.registerEvent(this.app.vault.on(ev, (f) => noteDelegation.scheduleStagedQueueRefresh(this, f)));
+        }
+      }
+      if (this.app?.workspace?.on) {
+        this.registerEvent(this.app.workspace.on("active-leaf-change", () => noteDelegation.scheduleStagedQueueRefresh(this)));
+      }
       this.registerInterval(window.setInterval(() => safeRun("autoLog:tick", () => { if (this.isLocalTrackingEnabled()) return this.autoLog.tick(); }, { breaker: this._faultBreakers?.autoLog }), 60 * 1000));
       this.registerInterval(window.setInterval(() => safeRun("dream:tick", () => this.dreaming.tick(), { breaker: this._faultBreakers?.dreaming }), 60 * 1000));
       this.registerInterval(window.setInterval(() => safeRun("externalState:poll", () => this.pollExternalState(), { breaker: this._faultBreakers?.externalState }), 10 * 1000));
@@ -279,6 +288,7 @@ export default class AgentDeckPlugin extends Plugin {
 
   onunload() {
     this._unloaded = true;
+    clearTimeout(this._stagedTimer);
     this._dragCleanup?.();
     this._offMemoryContext?.();
     this.conversationModal?.close();
@@ -528,6 +538,16 @@ export default class AgentDeckPlugin extends Plugin {
   addDelegateMenuItems(menu, notePath, line, addItem) { return noteDelegation.addDelegateMenuItems(this, menu, notePath, line, addItem); }
   recordMenuModels() { return noteDelegation.recordMenuModels(this); }
   delegateViewRow(notePath, line, agent, model) { return noteDelegation.delegateViewRow(this, notePath, line, agent, model); }
+  getStagedQueueItems() { return noteDelegation.getStagedQueueItems(this); }
+  refreshStagedQueue(opts) { return noteDelegation.refreshStagedQueue(this, opts); }
+  markTaskAsTodo4Ai(notePath, line) { return noteDelegation.markTaskAsTodo4Ai(this, notePath, line); }
+  stageActiveEditorTask() { return noteDelegation.stageActiveEditorTask(this); }
+  dispatchStagedItem(item, opts) { return noteDelegation.dispatchStagedItem(this, item, opts); }
+  dispatchNextStaged() { return noteDelegation.dispatchNextStaged(this); }
+  openBatchStagedModal(items) { return noteDelegation.openBatchStagedModal(this, items); }
+  setSessionAmbient(s, ambient) { return noteDelegation.setSessionAmbient(this, s, ambient); }
+  openQuickCaptureModal() { return noteDelegation.openQuickCaptureModal(this); }
+  captureToTodayJournal(content, opts) { return noteDelegation.captureToTodayJournal(this, content, opts); }
 
   // ---------- reply protocol ----------
   threadAt(lines, line) { return replyActions.threadAt(lines, line); }

@@ -12,6 +12,7 @@ import {
   resolveSessionProject, isWaitingSession, isActiveNowSession,
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "./project-workbench.js";
+import { isAmbientSession } from "./staged-queue.js";
 
 export function menuStateLabel(state) {
   return t(({ run: "在跑", wait: "等你", quiet: "安静", "needs-approval": "等你允许", queued: "排队续跑", error: "出错", limit: "限额", recent: "最近", done: "完成", idle: "空闲" })[state] || "空闲");
@@ -217,6 +218,9 @@ export function buildMenuBarState(plugin, opts = {}) {
     const pb = pinnedIndex.has(b.sid) ? pinnedIndex.get(b.sid) : -1;
     if ((pb >= 0 ? 1 : 0) !== (pa >= 0 ? 1 : 0)) return (pb >= 0 ? 1 : 0) - (pa >= 0 ? 1 : 0);
     if (pa >= 0 && pb >= 0 && pa !== pb) return pa - pb;
+    const aa = isAmbientSession(cfg, a, plugin.jobs) ? 1 : 0;
+    const ab = isAmbientSession(cfg, b, plugin.jobs) ? 1 : 0;
+    if (aa !== ab) return aa - ab;
     return menuRank(a.state) - menuRank(b.state) || (b.lastAt || 0) - (a.lastAt || 0);
   }).map((s) => toMenuSession(s));
 

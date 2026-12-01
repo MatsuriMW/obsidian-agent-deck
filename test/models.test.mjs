@@ -2,7 +2,7 @@ import { register } from 'node:module';
 import assert from 'node:assert/strict';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin}};export class Notice{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c)}`));
 const {AgentDeckSettingsTab, TABS} = await import('../src/settings.js');
-const {aboutArchitectureMermaid} = await import('../src/settings-about.js');
+const {aboutArchitectureMermaid} = await import('../src/settings/about.js');
 const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings, defaultModelFor} = await import('../src/constants.js');
 const {modelCatalogAgents} = await import('../src/agent-registry.js');
 
@@ -231,7 +231,7 @@ assert.equal(minimalRowWrap.all().find(el => el.classList.contains('ad-modelrow_
 const targetPickers = [...delBody.all(), ...recBody.all()].filter(el => el.classList.contains('ad-targetpick'));
 assert.equal(targetPickers.length, 1, 'default delegation target picker appears exactly once across all pages');
 assert.equal(targetPickers[0].children.length, AGENT_ORDER.filter(id => !AGENTS[id]?.trackingOnly).length, 'default target picker shows enabled delegable/handoff Agents');
-assert.equal(delBody.all().filter(el => el.tag === 'select').length, 14, 'twelve default-model selects + primary terminal select + steward agent select');
+assert.equal(delBody.all().filter(el => el.tag === 'select').length, 15, 'twelve default-model selects + primary terminal select + steward agent select + wipLimit select');
 assert.equal(delBody.all().filter(el => el.classList.contains('ad-codex-picker')).length, 0, 'Codex uses the standard select menu');
 assert.equal(delBody.all().filter(el => el.classList.contains('ad-effort')).length, 12, 'exactly one default effort control per configurable Agent on Delegation page');
 assert.equal(recBody.all().filter(el => el.classList.contains('ad-set-agent')).length, AGENT_ORDER.length, 'Recording page lists all tracked Agents');
@@ -507,7 +507,7 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
     record: ['来源与扫描', '日记与归档', '任务结论与总结模型', '展示与维护'],
     dream: ['记忆库工作区', 'Dreaming · 长期记忆', '与其他 Agent 共享记忆'],
     experimental: ['工具与隔离', '本地全文索引', '外部 Agent 提示词', '本机客户端接入', '手动复制配置'],
-    about: ['Agent Deck', '界面语言', '核心结构与信息流转', '常用操作', '版本与支持'],
+    about: ['版本与支持', 'Agent Deck', '界面语言', '核心结构与信息流转', '常用操作'],
   };
   const tocTab = new AgentDeckSettingsTab({}, {
     ...plugin,
@@ -590,9 +590,14 @@ console.log('PASS about architecture mermaid reflects current 21 agents and Cont
   const banner = aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update'));
   assert.ok(banner, 'About tab displays persistent update banner when newer version is recorded');
   assert.ok(banner.all().some(el => String(el.options.text || '').includes('1.13.44')));
+  const wikiBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Wiki 文档');
+  assert.ok(wikiBtn, 'About tab exposes View Wiki button in Version and Support card');
+  wikiBtn.onclick();
+  assert.equal(openedUrls[0], 'https://github.com/MatsuriMW/obsidian-agent-deck/wiki');
+
   const roadmapBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap');
   roadmapBtn.onclick();
-  assert.equal(openedUrls[0], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
+  assert.equal(openedUrls[1], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
 
   const skipBtn = banner.all().find(el => el.tag === 'button' && el.options.text === '跳过此版');
   assert.ok(skipBtn, 'About update banner exposes Skip button when not yet skipped');
@@ -614,6 +619,7 @@ console.log('PASS about architecture mermaid reflects current 21 agents and Cont
   assert.equal(aboutTab.containerEl.all().find(el => el.classList.contains('ad-about-update')), undefined, 'About banner is hidden when host manages plugin updates');
   assert.equal(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '检查更新'), undefined, 'About Check for updates button is hidden when host manages plugin updates');
   assert.equal(aboutTab.containerEl.all().find(el => String(el.options.text || '') === '自动检查新版本'), undefined, 'About auto-check toggle is hidden when host manages plugin updates');
+  assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Wiki 文档'), 'About keeps View Wiki button');
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '打开 GitHub 仓库'), 'About keeps GitHub repository button');
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '反馈 Issue'), 'About keeps Issue button');
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap'), 'About keeps Roadmap button');

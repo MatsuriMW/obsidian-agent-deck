@@ -3,15 +3,16 @@
 import { Notice, Menu } from "obsidian";
 import {
   AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS, syncDelegationSettings,
-} from "./constants.js";
-import { agentIcon } from "./icons.js";
-import { t } from "./i18n.js";
-import { syncModelGroups } from "./model-groups.js";
-import { settingsAgentOrder } from "./settings-agents.js";
-import { delegateAgents, cliHandoffAgents, modelCatalogAgents } from "./agent-registry.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderEntries, sameFolder } from "./project-folders.js";
-import { getTerminalOptions } from "./terminals.js";
-import { AddModelModal, CustomAcpAgentModal } from "./settings-modals.js";
+} from "../constants.js";
+import { agentIcon } from "../icons.js";
+import { t } from "../i18n.js";
+import { syncModelGroups } from "../model-groups.js";
+import { settingsAgentOrder } from "./agents.js";
+import { delegateAgents, cliHandoffAgents, modelCatalogAgents } from "../agent-registry.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderEntries, sameFolder } from "../project-folders.js";
+import { getTerminalOptions } from "../terminals.js";
+import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
+import { resolveWipLimit } from "../staged-queue.js";
 
 export function catalogSnapshot(src = {}) {
   return {
@@ -443,6 +444,24 @@ export function renderDelegateTab(tab, body) {
   const stewardAgentVal = stewardNow.enabled === false || !stewardNow.agent || !p.agentEnabled(stewardNow.agent) ? "off" : stewardNow.agent;
   const showTerminal = cliHandoffAgents().some((id) => p.agentEnabled(id));
   const opsCard = tab.card(body, t("多任务与终端"), t("看板多任务波次汇总与交互式终端委派"));
+  tab.rowSelect(
+    opsCard,
+    t("主线槽位上限"),
+    t("主线活跃会话达上限时，派发确认窗会提示可先暂存为 todo4AI 待派发任务；选「关闭」不限制"),
+    [
+      { id: "0", label: t("关闭") },
+      { id: "2", label: t("2 条主线") },
+      { id: "3", label: t("3 条主线（默认）") },
+      { id: "4", label: t("4 条主线") },
+      { id: "5", label: t("5 条主线") },
+    ],
+    String(resolveWipLimit(s)),
+    (v) => {
+      (s.ui ||= {}).wipLimit = Number(v);
+      p.saveSettings();
+      p.refreshUI?.();
+    },
+  );
   tab.rowSelect(
     opsCard,
     t("管家 Agent"),

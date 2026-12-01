@@ -15,7 +15,7 @@ register(
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-grokbot-test-"));
 process.env.HOME = tmpRoot;
 
-const GB = await import("../src/grok-bot-sessions.js");
+const GB = await import("../src/adapters/grok-bot-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { conversationMessages, conversationTitle, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");
 const J = await import("../src/journal.js");

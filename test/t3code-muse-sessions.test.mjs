@@ -24,7 +24,7 @@ import {
   discoverMuseConversations,
   parseMuseConversation,
   buildMuseConversation,
-} from "../src/muse-sessions.js";
+} from "../src/adapters/muse-sessions.js";
 import { AgentUsage, USAGE_CACHE_VERSION } from "../src/readers.js";
 import { readConversation } from "../src/conversation.js";
 import { detectInstalledHarnesses } from "../src/harness-detect.js";

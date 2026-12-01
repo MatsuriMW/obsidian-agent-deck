@@ -9,7 +9,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { osUserDataDir } from "./platform.js";
+import { osUserDataDir } from "../platform.js";
 
 const BASE32_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const BASE32_LOOKUP = new Map([...BASE32_ALPHA].map((ch, idx) => [ch, idx]));

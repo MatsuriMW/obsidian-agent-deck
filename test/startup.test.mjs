@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { gzipSync } from 'node:zlib';
-import { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine } from '../src/agent-ingestors.js';
+import { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine, extractAntigravityPromptPath } from '../src/agent-ingestors.js';
+import { inferWorkspaceRoot, projectName } from '../src/readers.js';
 import { SessionTitleManager, parseSessionTitleReply } from '../src/session-titles.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
 const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScripts} = await loadPluginBundle(
@@ -330,4 +331,84 @@ console.log('PASS startup barrier, unload during restore, shared live snapshot, 
   p.syncJournalCutoff();
   assert.equal(p.settings.dayCutoff, 6);
   assert.equal(p._standaloneDayCutoff, 2);
+}
+
+{
+  // Antigravity prompt/tool cwd extraction: never treat URLs or .gemini/ paths as cwd,
+  // strip trailing CJK punctuation, and let tool calls upgrade a weak prompt guess.
+  assert.equal(extractAntigravityPromptPath('看看 https://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d 和 obsidian://open?file=a'), '');
+  assert.equal(
+    extractAntigravityPromptPath('请使用 gmail skill（/Users/chenchen/.gemini/config/plugins/gmail/skills/gmail/SKILL.md）：1. 总结'),
+    '',
+  );
+  assert.equal(
+    extractAntigravityPromptPath('按 /Users/chenchen/.gemini/config/SKILL.md）：1. 再检查 /Users/alice/claude/agent-deck/src/view.js），谢谢'),
+    '/Users/alice/claude/agent-deck/src/view.js',
+  );
+  assert.equal(
+    extractAntigravityPromptPath('查看 Windows 文件 C:\\Users\\alice\\repo\\src\\main.js，再看 D:/work/app/index.js'),
+    'C:\\Users\\alice\\repo\\src\\main.js',
+  );
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-agy-cwd-'));
+  try {
+    const repo = path.join(tmp, 'agent-deck');
+    const other = path.join(tmp, 'notes');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(repo, 'package.json'), '{}');
+    const realFile = path.join(repo, 'src', 'view.js');
+    fs.writeFileSync(realFile, '');
+    const noteFile = path.join(other, 'todo.md');
+    fs.writeFileSync(noteFile, '');
+
+    const makeFc = (sid) => ({
+      path: `${sid}.jsonl`, agent: 'antigravity', sid, id: sid, cwd: '', app: 'antigravity',
+      days: new Map(), msgs: new Map(), titles: new Map(), live: null,
+    });
+
+    // 1. URLs in USER_INPUT must not poison fc.cwd; subsequent tool call resolves real repo
+    const u1 = new AgentUsage({ settings: { agents: { antigravity: true }, primaryAgents: [] } });
+    const fc1 = makeFc('ag-url-1');
+    const ctx1 = { usage: u1, inferWorkspaceRoot, projectName };
+    for (const url of [
+      'https://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d 这是审查',
+      '查看 https://github.com/MatsuriMW/obsidian-agent-deck/issues/14 并实现',
+      'https://mp.weixin.qq.com/s/sWNtXSgS7XptpiGrBGW9iQ 看这篇文章',
+    ]) {
+      ingestAntigravityLine(ctx1, JSON.stringify({
+        type: 'USER_INPUT', created_at: new Date().toISOString(), content: url,
+      }), fc1, new Set());
+      assert.equal(fc1.cwd, '', `URL prompt must not set fc.cwd for: ${url}`);
+    }
+    ingestAntigravityLine(ctx1, JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date().toISOString(),
+      tool_calls: [{ name: 'view_file', args: { AbsolutePath: realFile, Path: realFile } }],
+    }), fc1, new Set());
+    assert.equal(fc1.cwd, repo);
+    assert.equal(u1.meta.get('ag-url-1')?.cwd, repo);
+
+    // 2. Weak prompt guess (cwdFromPrompt) gets upgraded by real tool-call path
+    const u2 = new AgentUsage({ settings: { agents: { antigravity: true }, primaryAgents: [] } });
+    const fc2 = makeFc('ag-upgrade-2');
+    const ctx2 = { usage: u2, inferWorkspaceRoot, projectName };
+    ingestAntigravityLine(ctx2, JSON.stringify({
+      type: 'USER_INPUT',
+      created_at: new Date().toISOString(),
+      content: `参考 @[${noteFile}]，帮我修改`,
+    }), fc2, new Set());
+    assert.equal(fc2.cwd, other);
+    assert.equal(fc2.cwdFromPrompt, true);
+    ingestAntigravityLine(ctx2, JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: new Date().toISOString(),
+      tool_calls: [{ name: 'view_file', args: { TargetFile: realFile } }],
+    }), fc2, new Set());
+    assert.equal(fc2.cwd, repo);
+    assert.equal(fc2.cwdFromPrompt, false);
+    assert.equal(u2.meta.get('ag-upgrade-2')?.cwd, repo);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }

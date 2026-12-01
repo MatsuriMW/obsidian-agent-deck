@@ -6,17 +6,17 @@ import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { ManagedTimers } from "./runtime-guard.js";
 import { JOURNAL_PROVIDERS, fetchAgyModels } from "./llm.js";
-import { settingsAgentOrder, moveSettingsAgent } from "./settings-agents.js";
+import { settingsAgentOrder, moveSettingsAgent } from "./settings/agents.js";
 import {
   renderAcpCard, renderDelegateTab, renderProjectFolders,
   setDefaultModel, setDefaultEffort, jumpToAgentModels, modelSelect, effortControl,
   modelsDraft, isDraftDirty, discardDraft, persistModelsChange,
   renderCustomAcpSection, renderAgentModels, groupAction, modelRow, moveModel, renderDraftBar, saveDraft,
-} from "./settings-delegate.js";
-import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderRecordTab } from "./settings-record.js";
-import { renderDreamTab } from "./settings-dream.js";
-import { renderMemoryMcpCard, renderExperimentalTab } from "./settings-experimental.js";
-import { renderAboutDiagram, renderAboutTab } from "./settings-about.js";
+} from "./settings/delegate.js";
+import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderRecordTab } from "./settings/record.js";
+import { renderDreamTab } from "./settings/dream.js";
+import { renderMemoryMcpCard, renderExperimentalTab } from "./settings/experimental.js";
+import { renderAboutDiagram, renderAboutTab } from "./settings/about.js";
 
 export const TABS = [
   ["delegate", "委派", "send"],

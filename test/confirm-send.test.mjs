@@ -65,4 +65,23 @@ const second = await open();
 second.contentEl.all().find(el => el.cls === 'ad-btn ad-send__go').onclick();
 assert.ok(second.closed);
 assert.equal(sends, 1, 'send delegates once');
+
+let staged = 0;
+const third = new ConfirmSendModal({}, {
+  agent: 'dsh',
+  text: '- 示例任务',
+  path: '日记.md',
+  where: 'model · high',
+  wipInfo: { active: 3, limit: 3 },
+  onStage: () => { staged++; },
+}, () => { sends++; });
+third.onOpen();
+await new Promise((r) => setTimeout(r, 10));
+const thirdButtons = third.contentEl.all().filter(el => el.tag === 'button');
+assert.equal(thirdButtons.length, 3, 'WIP limit shows soft stage button alongside cancel and send');
+assert.ok(thirdButtons[2].focused, 'send still retains keyboard focus when WIP hint is shown');
+thirdButtons[1].onclick();
+assert.ok(third.closed);
+assert.equal(staged, 1, 'stage button calls onStage');
+assert.equal(sends, 1, 'stage button does not delegate');
 console.log('PASS confirm send: one action pair, cancel and send behavior, keyboard focus');

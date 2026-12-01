@@ -7,10 +7,10 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
+import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
 import { findNodeBinary, readHooksJson } from "./cursor-sessions.js";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "./platform.js";
-import { checkProcessRunning } from "./security.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
+import { checkProcessRunning } from "../security.js";
 
 export const TRAE_HOOK_MARKER = "agent-deck-trae-hook";
 export const TRAE_HOOK_VERSION = 2;

@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { t } from "./i18n.js";
-import { teleAgentDatabases } from "./teleagent.js";
+import { teleAgentDatabases } from "./adapters/teleagent.js";
 import { querySqliteRowsSync } from "./sqlite.js";
 import { rmTempDirSync } from "./platform.js";
 

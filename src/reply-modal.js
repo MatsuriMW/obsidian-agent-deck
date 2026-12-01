@@ -43,10 +43,10 @@ export class ReplyModal extends Modal {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.submit({ continue: false }); }
     });
 
-    const row = contentEl.createDiv({ cls: "modal-button-container" });
-    row.createEl("button", { text: t("记下回答"), cls: "mod-cta" }).addEventListener("click", () => this.submit({ continue: false }));
-    if (this.canContinue) row.createEl("button", { text: t("回答并继续") }).addEventListener("click", () => this.submit({ continue: true }));
-    row.createEl("button", { text: t("取消") }).addEventListener("click", () => this.close());
+    const row = contentEl.createDiv({ cls: "ad-modalfoot" });
+    row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => this.close());
+    if (this.canContinue) row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("回答并继续"), attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: true }));
+    row.createEl("button", { text: t("记下回答"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: false }));
     window.setTimeout(() => this.input?.focus(), 0);
   }
 

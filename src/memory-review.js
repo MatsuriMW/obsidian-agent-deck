@@ -186,23 +186,23 @@ export class MemoryReviewModal extends Modal {
     contentEl.createDiv({ cls: "ad-muted", text: t("确认后按相关度参与派发；拒绝后不再使用，也不会被 Dreaming 重新生成") });
 
     const row = contentEl.createDiv({ cls: "ad-mem-review__actions" });
-    const confirmBtn = row.createEl("button", { text: t("✓ 确认 (1)"), cls: "mod-cta" });
+    const confirmBtn = row.createEl("button", { text: t("✓ 确认 (1)"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } });
     confirmBtn.addEventListener("click", () => this.commitState("有效"));
-    row.createEl("button", { text: t("✕ 拒绝 (2)") }).addEventListener("click", () => this.commitState("已拒绝"));
-    row.createEl("button", { text: t("↻ 已替代 (3)") }).addEventListener("click", () => this.commitState("已被替代"));
+    row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("✕ 拒绝 (2)"), attr: { type: "button" } }).addEventListener("click", () => this.commitState("已拒绝"));
+    row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("↻ 已替代 (3)"), attr: { type: "button" } }).addEventListener("click", () => this.commitState("已被替代"));
     if (this.onUpdate) {
-      row.createEl("button", { text: t("✎ 编辑 (E)") }).addEventListener("click", () => { this.editing = true; this.render(); });
+      row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("✎ 编辑 (E)"), attr: { type: "button" } }).addEventListener("click", () => { this.editing = true; this.render(); });
     }
     if (this.onOpenLocalGraph) {
-      row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("局部图谱") }).addEventListener("click", () => {
+      row.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("局部图谱"), attr: { type: "button" } }).addEventListener("click", () => {
         this.onOpenLocalGraph(entry);
         this.close();
       });
     }
     if (this.index > 0) {
-      row.createEl("button", { text: t("← 上一条") }).addEventListener("click", () => { this.stepIndex(-1); this.render(); });
+      row.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("← 上一条"), attr: { type: "button" } }).addEventListener("click", () => { this.stepIndex(-1); this.render(); });
     }
-    row.createEl("button", { text: t("跳过 (S)") }).addEventListener("click", () => { this.stepIndex(1); this.render(); });
+    row.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("跳过 (S)"), attr: { type: "button" } }).addEventListener("click", () => { this.stepIndex(1); this.render(); });
     setTimeout(() => confirmBtn.focus(), 10);
   }
 
@@ -232,9 +232,9 @@ export class MemoryReviewModal extends Modal {
     const conceptsIn = form.createEl("input", { cls: "ad-input ad-input--wide", attr: { placeholder: t("概念双链（逗号分隔，可选）") } });
     conceptsIn.value = (entry.concepts || []).map((c) => String(c || "").replace(/^\[\[|\]\]$/g, "")).filter(Boolean).join(", ");
 
-    const foot = contentEl.createDiv({ cls: "modal-button-container" });
-    foot.createEl("button", { text: t("取消") }).addEventListener("click", () => { this.editing = false; this.render(); });
-    const saveBtn = foot.createEl("button", { text: t("保存修改并确认"), cls: "mod-cta" });
+    const foot = contentEl.createDiv({ cls: "ad-modalfoot" });
+    foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => { this.editing = false; this.render(); });
+    const saveBtn = foot.createEl("button", { text: t("保存修改并确认"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } });
     saveBtn.addEventListener("click", async () => {
       const text = ta.value.trim();
       if (!text) return;
@@ -268,8 +268,8 @@ export class MemoryReviewModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.createEl("p", { text: t("审完了。") });
-    const row = contentEl.createDiv({ cls: "modal-button-container" });
-    row.createEl("button", { text: t("关闭"), cls: "mod-cta" }).addEventListener("click", () => this.close());
+    const row = contentEl.createDiv({ cls: "ad-modalfoot" });
+    row.createEl("button", { text: t("关闭"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } }).addEventListener("click", () => this.close());
   }
 
   onClose() {

@@ -1,5 +1,5 @@
 > [!NOTE] 历史归档快照（2026-11-26，只读留档）
-> 本文早于 `src/context-core/` 四入口单源打包与 `v1.13.40` 模块拆分。文中 §5 关于「`scripts/memory-query.mjs` 双份实现手动同步」与 `ASSET_VERSION = 5/4` 等描述已过期，现行实现与契约请以 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)、[`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) 与 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md) 为准。
+> 本文早于 `src/context-core/` 四入口单源打包与 `v1.13.40` 模块拆分。文中 §5 关于「`scripts/memory-query.mjs` 双份实现手动同步」与 `ASSET_VERSION = 5/4` 等描述已过期，现行实现与契约请以 [`architecture-and-boundaries.md`](../specs/architecture-and-boundaries.md)、[`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md) 与 [`data-and-markdown-contracts.md`](../specs/data-and-markdown-contracts.md) 为准。
 
 # Dream 记忆系统升级与 Graph-Native OKF 融合交接文档（2026-11-26）
 

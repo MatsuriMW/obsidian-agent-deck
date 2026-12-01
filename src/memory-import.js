@@ -119,10 +119,10 @@ export class MemoryImportModal extends Modal {
     fileInput.style.display = "none";
     fileInput.addEventListener("change", () => this.handleFiles(fileInput.files));
 
-    btnRow.createEl("button", { text: t("选择文件…") }).addEventListener("click", () => fileInput.click());
-    btnRow.createEl("button", { text: t("加入当前笔记") }).addEventListener("click", () => this.addActiveNote());
+    btnRow.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("选择文件…"), attr: { type: "button" } }).addEventListener("click", () => fileInput.click());
+    btnRow.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("加入当前笔记"), attr: { type: "button" } }).addEventListener("click", () => this.addActiveNote());
     if (this.docs.length) {
-      btnRow.createEl("button", { text: t("清空文件") }).addEventListener("click", () => {
+      btnRow.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("清空文件"), attr: { type: "button" } }).addEventListener("click", () => {
         this.docs = [];
         this.candidates = [];
         this.skippedDupes = 0;
@@ -161,7 +161,8 @@ export class MemoryImportModal extends Modal {
       const extractBar = contentEl.createDiv({ cls: "ad-mem-import__bar" });
       const runBtn = extractBar.createEl("button", {
         text: this.extracting ? t("正在提炼…") : t("用模型提炼候选记忆"),
-        cls: "mod-cta",
+        cls: "ad-btn ad-btn--cta mod-cta",
+        attr: { type: "button" },
       });
       runBtn.disabled = !this.docs.length || this.extracting;
       runBtn.addEventListener("click", () => this.runModelExtraction());
@@ -182,7 +183,9 @@ export class MemoryImportModal extends Modal {
       });
       if (this.candidates.length) {
         const toggleAll = bar.createEl("button", {
+          cls: "ad-btn ad-btn--xs ad-btn--ghost",
           text: selectedCount === this.candidates.length ? t("取消全选") : t("全选"),
+          attr: { type: "button" },
         });
         toggleAll.addEventListener("click", () => {
           const next = selectedCount !== this.candidates.length;
@@ -221,10 +224,11 @@ export class MemoryImportModal extends Modal {
 
     // 4. 底部操作栏
     const foot = contentEl.createDiv({ cls: "ad-modalfoot" });
-    foot.createEl("button", { text: t("取消") }).addEventListener("click", () => this.close());
+    foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => this.close());
     const submit = foot.createEl("button", {
       text: t("导入 {n} 条到记忆库", { n: selectedCount }),
-      cls: "mod-cta",
+      cls: "ad-btn ad-btn--cta mod-cta",
+      attr: { type: "button" },
     });
     submit.disabled = !selectedCount || this.extracting;
     submit.addEventListener("click", () => this.submit());
@@ -291,8 +295,8 @@ export class MemoryCreateModal extends Modal {
     setTimeout(() => input.focus(), 20);
 
     const foot = contentEl.createDiv({ cls: "ad-modalfoot" });
-    foot.createEl("button", { text: t("取消") }).addEventListener("click", () => this.close());
-    const submit = foot.createEl("button", { text: t("保存记忆"), cls: "mod-cta" });
+    foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => this.close());
+    const submit = foot.createEl("button", { cls: "ad-btn ad-btn--cta mod-cta", text: t("保存记忆"), attr: { type: "button" } });
     const save = async () => {
       const text = input.value.trim();
       if (!text) return this.plugin.notice(t("记忆内容不能为空"));

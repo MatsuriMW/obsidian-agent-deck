@@ -107,6 +107,31 @@ export function matchRobotMark(line) {
 
 const MEM_ANCHOR_RE = /(\s*)(\^mem-[A-Za-z0-9-]+)\s*$/;
 
+const CONT_NEW_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:续聊|續聊|Continued)\s+)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)?$/u;
+const CONT_LEGACY_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:今天(?:\s+[^续\n]+?)?\s*续聊|今天(?:\s+[^續\n]+?)?\s*續聊|Continued today[^:\n]*)[：:]\s*)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)$/u;
+
+export function matchContRef(line) {
+  const raw = String(line || "");
+  if (!raw.includes("📎")) return null;
+  const m = CONT_NEW_RE.exec(raw) || CONT_LEGACY_RE.exec(raw);
+  if (!m) return null;
+  const prefixFrom = m[1].length;
+  const prefixTo = prefixFrom + m[2].length;
+  const linkEnd = prefixTo + m[3].length;
+  const trimmedTail = (m[4] || "").replace(/\s+$/, "");
+  const metaFrom = linkEnd;
+  const metaTo = trimmedTail ? linkEnd + trimmedTail.length : linkEnd;
+  let agent = "";
+  const cleanedTail = trimmedTail.replace(/^[（(]\s*|[）)]\s*$/g, "").trim();
+  if (cleanedTail) {
+    for (const part of cleanedTail.split(/\s+·\s+/).reverse()) {
+      const hit = agentFromLabel(part.trim());
+      if (hit) { agent = hit; break; }
+    }
+  }
+  return { prefixFrom, prefixTo, metaFrom, metaTo, agent };
+}
+
 export function matchMemAnchor(line) {
   const raw = String(line || "");
   const m = MEM_ANCHOR_RE.exec(raw);
@@ -277,6 +302,56 @@ class MemAnchorWidget extends WidgetType {
   }
 }
 
+function createContBadge(doc, agent = "", images = AGENT_IMAGES) {
+  const span = doc.createElement("span");
+  span.className = "ad-cont-badge";
+  span.title = t("跨天续聊");
+  span.setAttribute("aria-label", t("跨天续聊"));
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ad-cont-badge__icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M3.5 3.5v5.5h8.5M9.5 6.5 12 9l-2.5 2.5");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.5");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(path);
+  span.appendChild(svg);
+  if (agent && images?.[agent]) {
+    const img = doc.createElement("img");
+    img.className = "ad-cont-badge__agent";
+    img.src = images[agent];
+    img.alt = AGENTS[agent]?.short || agent;
+    img.decoding = "async";
+    img.draggable = false;
+    span.appendChild(img);
+  }
+  const txt = doc.createElement("span");
+  txt.textContent = t("续聊");
+  span.appendChild(txt);
+  return span;
+}
+
+class ContBadgeWidget extends WidgetType {
+  constructor(agent = "", images = AGENT_IMAGES) {
+    super();
+    this.agent = agent;
+    this.images = images;
+  }
+  eq(other) {
+    return other.agent === this.agent;
+  }
+  toDOM(view) {
+    return createContBadge(view.dom.ownerDocument, this.agent, this.images);
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 function selectionTouches(sel, from, to) {
   for (const range of sel.ranges) {
     if (range.from <= to && range.to >= from) return true;
@@ -313,6 +388,24 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
             const text = line.text;
             if (!inCode(view, line.from)) {
               let lineLastTo = line.from;
+              const contHit = text.includes("📎") ? matchContRef(text) : null;
+              if (contHit) {
+                out.add(line.from, line.from, Decoration.line({ class: "ad-cont-line" }));
+                const pf = line.from + contHit.prefixFrom;
+                const pt = line.from + contHit.prefixTo;
+                if (!selectionTouches(sel, pf, pt)) {
+                  out.add(pf, pt, Decoration.replace({ widget: new ContBadgeWidget(contHit.agent, images) }));
+                  lineLastTo = pt;
+                }
+                if (contHit.metaTo > contHit.metaFrom) {
+                  const mf = line.from + contHit.metaFrom;
+                  const mt = line.from + contHit.metaTo;
+                  out.add(mf, mt, Decoration.mark({ class: "ad-cont-meta" }));
+                  if (mt > lineLastTo) lineLastTo = mt;
+                }
+                pos = next = line.to + 1;
+                continue;
+              }
               const roundHit = matchRoundPrefix(text);
               if (roundHit) {
                 const rf = line.from + roundHit.from;
@@ -468,6 +561,36 @@ export function applyRecordIcons(root, { plugin = null, ctx = null, images = AGE
 
   for (const li of root.querySelectorAll("li")) {
     if (li.closest(IN_CODE)) continue;
+    // 0. 跨天续聊引用行：替换为紧凑「续聊」徽标并弱化时间/轮次元数据
+    const contTextNode = !li.querySelector(":scope > .ad-cont-badge, :scope > p > .ad-cont-badge") ? firstDirectTextNode(li) : null;
+    const contLead = contTextNode && /^📎\s+(?:续聊|續聊|Continued)(?:\s+today[^:\n]*[：:]|\s*)$/u.exec(contTextNode.textContent);
+    if (contLead) {
+      const host = li.querySelector(":scope > p") || li;
+      const tailNodes = [];
+      let seenLink = false;
+      for (const n of host.childNodes) {
+        if (n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName)) break;
+        if (n.nodeType === 1 && n.matches?.("a.internal-link")) { seenLink = true; continue; }
+        if (seenLink && n.nodeType === 3 && n.textContent?.trim()) tailNodes.push(n);
+      }
+      let agent = "";
+      for (const n of tailNodes) {
+        for (const part of String(n.textContent || "").replace(/^[（(]\s*|[）)]\s*$/g, "").split(/\s+·\s+/).reverse()) {
+          const hit = agentFromLabel(part.trim());
+          if (hit) { agent = hit; break; }
+        }
+        if (agent) break;
+      }
+      li.classList.add("ad-cont-item");
+      contTextNode.replaceWith(createContBadge(doc, agent, images));
+      for (const n of tailNodes) {
+        const span = doc.createElement("span");
+        span.className = "ad-cont-meta";
+        span.textContent = n.textContent;
+        n.replaceWith(span);
+      }
+      continue;
+    }
     // 1. 结论行行首「第N轮：」或历史「💬 第N轮：」→ 圆圈数字 icon（并加粗历史未加粗的「任务」「结论」）
     if (!li.querySelector(":scope > .ad-round-badge, :scope > p > .ad-round-badge")) {
       const textNode = firstDirectTextNode(li);

@@ -29,17 +29,17 @@ import {
   installCursorHooks,
   uninstallCursorHooks,
   isCursorRunning,
-} from "./cursor-sessions.js";
+} from "./adapters/cursor-sessions.js";
 import {
   traeEventsDir,
   traeHooksStatus,
   installTraeHooks,
   uninstallTraeHooks,
   isTraeRunning,
-} from "./trae-sessions.js";
-import { grokBotPersistenceDir } from "./grok-bot-sessions.js";
-import { museCacheDir } from "./muse-sessions.js";
-import { doubaoWorkIndexedDbDir } from "./doubaowork-sessions.js";
+} from "./adapters/trae-sessions.js";
+import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
+import { museCacheDir } from "./adapters/muse-sessions.js";
+import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
 import {
   codexStateFiles,
   disambiguateProjectLabels,

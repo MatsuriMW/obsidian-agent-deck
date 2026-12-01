@@ -443,7 +443,7 @@ export function layoutMarkerRanges(text) {
 }
 
 export function adBlockIdRanges(text, trackedIds = new Set()) {
-  if (!text || (!text.includes("^") && !text.includes("🔗"))) return [];
+  if (!text || (!text.includes("^") && !text.includes("🔗") && !text.includes("<!-- ad-"))) return [];
   const out = [];
   let offset = 0, fence = "", fenceLength = 0;
   for (const line of text.split("\n")) {
@@ -452,7 +452,7 @@ export function adBlockIdRanges(text, trackedIds = new Set()) {
       if (!fence) { fence = marker[1][0]; fenceLength = marker[1].length; }
       else if (marker[1][0] === fence && marker[1].length >= fenceLength && !marker[2].trim()) fence = "";
     } else if (!fence) {
-      for (const m of line.matchAll(/[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|pin) -->/g)) {
+      for (const m of line.matchAll(/[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+|pin) -->/g)) {
         out.push({ from: offset + m.index, to: offset + m.index + m[0].length });
       }
       const id = /(?:[ \t]+|^)\^([a-z0-9-]+)(?:\S*)?[ \t]*$/i.exec(line);

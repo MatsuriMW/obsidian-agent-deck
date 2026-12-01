@@ -106,6 +106,7 @@ export function registerPluginMenus(plugin) {
 }
 
 export function registerPluginCommands(plugin) {
+  plugin.addCommand({ id: "quick-capture-thought", name: t("快速记录到今日日记 / 添加待派发任务（不切笔记）"), callback: () => plugin.openQuickCaptureModal?.() });
   plugin.addCommand({ id: "open-dashboard", name: t("打开 Agent Deck 面板"), callback: () => plugin.activateView() });
   plugin.addCommand({
     id: "open-project-workbench",
@@ -182,7 +183,8 @@ export function registerPluginCommands(plugin) {
   plugin.addCommand({ id: "reply-inbox-open", name: t("打开回复信箱（非模态，不抢焦点）"), callback: () => plugin.openReplyInbox({ focus: true }) });
   plugin.addCommand({ id: "reply-anchor-thread", name: t("给这一块的问答补块号（老数据，可被双链引用）"), editorCallback: (editor, view) => { if (view?.file) plugin.anchorThread(view.file.path, editor); } });
   plugin.addCommand({ id: "next-attention", name: t("处理下一条需要授权或确认的会话"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "N" }], callback: () => {
-    const alert = plugin.attentionAlerts.values().next().value;
+    const alerts = [...plugin.attentionAlerts.values()];
+    const alert = alerts.find((a) => !a.ambient) || alerts[0];
     if (alert) alert.open(); else plugin.notice(t("目前没有需要授权或确认的会话"));
   } });
   plugin.addCommand({ id: "conversation-line", name: t("查看当前任务的对话、续聊与归档"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "C" }], editorCallback: (editor, view) => plugin.conversationForEditor(editor, view) });
@@ -248,6 +250,9 @@ export function registerPluginCommands(plugin) {
   plugin.addCommand({ id: "payload-archive", name: t("派发载荷：归档 30 天前的旧文件"), callback: () => plugin.archivePayloads() });
   plugin.addCommand({ id: "payload-edited", name: t("派发载荷：列出被改过的载荷"), callback: () => plugin.listEditedPayloads() });
   plugin.addCommand({ id: "draft-delegation", name: t("委派：先生成草稿（不发送，看完再点委派）"), callback: () => plugin.makeDispatchDraft() });
+  plugin.addCommand({ id: "stage-task-todo4ai", name: t("委派：将当前任务加入待派发队列（标为 todo4AI，暂不发送）"), editorCallback: () => plugin.stageActiveEditorTask?.() });
+  plugin.addCommand({ id: "dispatch-next-staged", name: t("委派：发送待派发队列的下一条任务"), callback: () => plugin.dispatchNextStaged?.() });
+  plugin.addCommand({ id: "dispatch-all-staged", name: t("委派：批量派发全部待派发任务（预览后并发派出）"), callback: () => plugin.openBatchStagedModal?.() });
   plugin.addCommand({ id: "skills-refresh", name: t("技能：刷新技能卡（外部 Skill → 库内笔记）"), callback: () => plugin.refreshSkillCards() });
   plugin.addCommand({ id: "import-nautilus", name: t("导入螺旋日程的历史用量"), callback: () => plugin.importNautilus(true) });
   if (!hostManagesPluginUpdates(plugin.app)) {

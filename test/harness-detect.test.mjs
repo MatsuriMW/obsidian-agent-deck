@@ -322,7 +322,9 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
     view.render();
     assert.deepEqual(view.visibleAgentIds(), ["workbuddy", "dsh"]);
     const filterWrap = view.contentEl.all().find((el) => el.classList.contains("ad-filters"));
-    assert.deepEqual(filterWrap.children.map((b) => b.text), ["全部", "在跑", "等你", "WorkBuddy", "DSH"]);
+    assert.deepEqual(filterWrap.children.map((b) => b.text), ["全部", "在跑", "等你"]);
+    const agentSelect = view.contentEl.all().find((el) => el.classList.contains("ad-recent-agent"));
+    assert.deepEqual(agentSelect.children.map((o) => o.text), ["全部 Agent", "WorkBuddy", "DSH"]);
     settings.ui.agentCards.hidden = ["claude", "workbuddy"];
     const cardModal = new AgentCardsModal(view);
     cardModal.onOpen();

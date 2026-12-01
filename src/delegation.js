@@ -4,6 +4,7 @@ import { cardPathOf, skillRefIn } from "./skill-cards.js";
 import { updateNote } from "./note-updates.js";
 import { parseThread, replyPromptText, lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-replies.js";
 import { inboxAdd } from "./reply-inbox.js";
+import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 // Agent Deck — delegate a note block to Claude Code or DeepSeek Harness.
 //
 // Claude Code: `claude --bg` (fallback: `claude -p --session-id`), then the
@@ -241,7 +242,7 @@ export const AGENT_APPS = {
   kimicode: { bundle: "com.kimi.code.desktop", url: "kimi-code://" },
   doubaowork: { bundle: "com.work.pc.doubao", url: "doubaowork://" },
   // TeleAgent 的 macOS bundle id 没有核验到（本机只有 Windows 安装），留空直接走 URL scheme；
-  // 桌面版注册的 scheme 是 teleai-cowork（Linux 上实测，见 docs/specs/teleagent-adapter.zh-CN.md）。
+  // 桌面版注册的 scheme 是 teleai-cowork（Linux 上实测，见 docs/roadmaps/teleagent-adapter.zh-CN.md）。
   teleagent: { bundle: "", url: "teleai-cowork://" },
 };
 
@@ -882,7 +883,9 @@ export class Delegator {
       cwd,
       project: projectName,
       noteDispatch,
+      ...(opts.ambient ? { ambient: true } : {}),
     });
+    if (opts.ambient) setAmbientSession(this.settings, job.id, true);
     // 记下载荷路径与派发时的 hash：之后若文件被改，说明人动过手，可以单独取用。
     if (payload) { job.payloadPath = payload.path; job.payloadHash = payload.hash; }
     if (resolved.bundle?.stats) job.contextStats = { ...resolved.bundle.stats };
@@ -1320,6 +1323,10 @@ export class Delegator {
 
   onSession(job, sid) {
     job.sessionId = sid;
+    if (job.ambient || isAmbientSession(this.settings, job.id)) {
+      job.ambient = true;
+      setAmbientSession(this.settings, [sid, job.id], true);
+    }
     if (job.noteDispatch && !job.handoff) {
       const map = (this.settings.noteDispatchSessions ||= {});
       map[sid] = Date.now();

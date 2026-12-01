@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { resolveSqliteBinary } from '../src/sqlite.js';
-import { teleAgentDatabases, teleAgentHome, teleAgentOwners } from '../src/teleagent.js';
+import { teleAgentDatabases, teleAgentHome, teleAgentOwners } from '../src/adapters/teleagent.js';
 import { stripTeleAgentContext } from '../src/prompt-text.js';
 import { desktopMessages, desktopSessions } from '../src/desktop-sessions.js';
 import { AgentUsage } from '../src/readers.js';

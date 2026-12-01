@@ -14,8 +14,14 @@ export function inboxAdd(list = [], item = {}) {
 
 export const inboxRemove = (list = [], item = {}) => (list || []).filter((x) => inboxKey(x) !== inboxKey(item));
 
-// 新的在前。
-export const inboxSorted = (list = []) => [...(list || [])].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+// 新的在前；有主线/辅助判定时，主线永远排在辅助前面。
+export const inboxSorted = (list = [], { isAmbient = null } = {}) => [...(list || [])].sort((a, b) => {
+  if (typeof isAmbient === "function") {
+    const diff = (isAmbient(a) ? 1 : 0) - (isAmbient(b) ? 1 : 0);
+    if (diff) return diff;
+  }
+  return (Number(b.at) || 0) - (Number(a.at) || 0);
+});
 
 const widthOf = (line) => ((/^[ \t]*/.exec(line) || [""])[0]).replace(/\t/g, "    ").length;
 

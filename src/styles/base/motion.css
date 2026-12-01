@@ -35,7 +35,7 @@
   100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--ad-agent) 0%, transparent); }
 }
 
-/* 3×3 点阵等待动画单格亮起节拍（见 base/atoms.css 与 src/lattice.js） */
+/* 3×3 点阵等待动画单格亮起节拍（见 base/icons.css 与 src/lattice.js） */
 @keyframes ad-ll-on {
   0%, 100% { opacity: var(--ad-ll-idle); }
   18%, 42% { opacity: 1; }

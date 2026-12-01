@@ -272,11 +272,19 @@ class Icon extends WidgetType {
     el.className = `tsq-ico tsq-ico-${this.kind}${this.fire ? " is-fire" : ""}`;
     el.setAttribute("data-kw", this.keyword);
     el.setAttribute("aria-hidden", "true");
-    const svg = new DOMParser().parseFromString(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[this.kind] || ""}</svg>`,
-      "image/svg+xml",
-    ).documentElement;
-    el.appendChild(document.importNode(svg, true));
+    const makeSvg = (body, cls = "") => {
+      const parsed = new DOMParser().parseFromString(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${cls ? ` class="${cls}"` : ""}>${body}</svg>`,
+        "image/svg+xml",
+      ).documentElement;
+      return document.importNode(parsed, true);
+    };
+    if (this.kind === "bot") {
+      el.appendChild(makeSvg(ICON.todo, "tsq-ico__todo"));
+      el.appendChild(makeSvg(ICON.bot, "tsq-ico__bot"));
+    } else {
+      el.appendChild(makeSvg(ICON[this.kind] || ""));
+    }
     return el;
   }
 
@@ -480,7 +488,7 @@ function wrapRemainder(doc, keywordSpan) {
 
 // 便宜的第一道筛子：候选行必须以全大写或全小写关键词开头（`DOING …` / `todo …` / `> - TODO …`）。
 // 命中才跑完整的关键词正则、再去查祖先与已渲染的标记，大笔记里省下大部分开销。
-const LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
+const LOOKS_LIKE_TASK = /^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:todo4AI|[A-Z][A-Z0-9-]*|[a-z][a-z0-9-]*)\b/;
 const TASK_HOSTS = "li, p, h1, h2, h3, h4, h5, h6";
 const IN_CODE = "pre, code, .table-cell-wrapper";
 

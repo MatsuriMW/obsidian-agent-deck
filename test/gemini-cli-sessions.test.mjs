@@ -7,7 +7,7 @@ import {
   discoverGeminiCliSessions,
   parseGeminiCliSession,
   buildGeminiCliConversation,
-} from "../src/gemini-cli-sessions.js";
+} from "../src/adapters/gemini-cli-sessions.js";
 
 test("discoverGeminiCliSessions and parseGeminiCliSession handle JSONL v0.70+ with $set, $patch, $rewindTo, context stripping, and tokens", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-gemini-"));

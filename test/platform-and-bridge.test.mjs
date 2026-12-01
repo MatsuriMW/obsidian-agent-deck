@@ -38,14 +38,14 @@ import {
   installCursorHooks,
   isCursorRunning,
   uninstallCursorHooks,
-} from "../src/cursor-sessions.js";
+} from "../src/adapters/cursor-sessions.js";
 import {
   traeEventsDir,
   traeHooksStatus,
   installTraeHooks,
   isTraeRunning,
   uninstallTraeHooks,
-} from "../src/trae-sessions.js";
+} from "../src/adapters/trae-sessions.js";
 import {
   hostManagesPluginUpdates,
   isDesktopHost,

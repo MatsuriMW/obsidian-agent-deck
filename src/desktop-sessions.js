@@ -3,8 +3,8 @@ import fs from "fs";
 import { querySqliteRowsStrict, toSqliteUriPath } from "./sqlite.js";
 export { toSqliteUriPath };
 import { stripQwenWorkContext, stripTeleAgentContext } from "./prompt-text.js";
-import { cleanCindyText } from "./cindy-sessions.js";
-import { extractOrcaMessageText } from "./orca-sessions.js";
+import { cleanCindyText } from "./adapters/cindy-sessions.js";
+import { extractOrcaMessageText } from "./adapters/orca-sessions.js";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const json = (value, fallback = {}) => { try { return typeof value === "string" ? JSON.parse(value) : value || fallback; } catch { return fallback; } };

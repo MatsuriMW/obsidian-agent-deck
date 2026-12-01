@@ -1,0 +1,306 @@
+/* ==========================================================================
+   [基础层 3/8] 统一表单与分段切换控件（base/forms.css）
+   --------------------------------------------------------------------------
+   集中定义拨动开关（.ad-switch）、搜索栏（.ad-search）、输入框/多行输入/
+   自绘下拉框（.ad-input / .ad-textarea / .ad-select）、分段切换（.ad-seg /
+   .ad-seg--sm）、表单行（.ad-row / .ad-field / .ad-form）与通用折叠三角重置。
+   ========================================================================== */
+
+/* ---------- 1. 拨动开关（Switch） ---------- */
+
+.ad-switch,
+button.ad-switch {
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  width: 38px;
+  height: 22px;
+  min-height: 22px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  transition: background .2s ease;
+
+  & .ad-switch__knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+    transition: transform .2s cubic-bezier(.2, .8, .2, 1);
+  }
+
+  &.is-on {
+    background: var(--ad-agent, var(--ad-accent));
+  }
+
+  &.is-disabled {
+    opacity: .45;
+    cursor: default;
+  }
+
+  &.is-on .ad-switch__knob,
+  &[aria-checked="true"] .ad-switch__knob {
+    transform: translateX(16px);
+  }
+}
+
+/* ---------- 2. 搜索栏、输入框与自绘下拉框 ---------- */
+
+.ad-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--ad-line);
+  border-radius: 9px;
+  padding: 0 9px;
+  background: var(--background-primary);
+  min-width: 160px;
+
+  & .ad-search__icon {
+    color: var(--ad-faint);
+    font-size: 13px;
+
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  & .ad-search__input {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 6px 0;
+    font-size: 12px;
+    width: 100%;
+    color: var(--ad-ink);
+
+    &:focus {
+      box-shadow: none;
+    }
+  }
+}
+
+.ad-input,
+.ad-select,
+select.ad-select,
+.ad-textarea {
+  border: 1px solid var(--ad-line);
+  background: var(--background-primary);
+  color: var(--ad-ink);
+  border-radius: var(--ad-ctrl-radius, 8px);
+  padding: 6px 9px;
+  font-size: var(--ad-ctrl-font, 12px);
+  line-height: var(--ad-ctrl-line, normal);
+  box-shadow: none;
+
+  &:focus {
+    border-color: var(--ad-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-accent) 18%, transparent);
+  }
+}
+
+.ad-input,
+.ad-select,
+select.ad-select {
+  min-height: var(--ad-ctrl-min-h, 0);
+  height: auto;
+}
+
+.ad-input--wide {
+  width: var(--ad-input-wide-w, 220px);
+}
+
+.ad-input--num {
+  width: var(--ad-input-num-w, 62px);
+  text-align: center;
+}
+
+.ad-textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+/* 用双线性渐变自绘下拉小箭头，屏蔽浏览器原生 select 外观差异 */
+.ad-select,
+select.ad-select,
+select.ad-input {
+  appearance: none;
+  box-sizing: border-box;
+  height: auto;
+  min-height: var(--ad-ctrl-min-h, 0);
+  box-shadow: none;
+  padding-right: 26px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ad-muted) 50%),
+    linear-gradient(135deg, var(--ad-muted) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+
+  &.ad-select--sm {
+    font-size: 11px;
+    padding: 5px 24px 5px 8px;
+  }
+
+  &.ad-select--xs {
+    height: 24px;
+    min-height: 24px;
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 0 22px 0 8px;
+    border-radius: 7px;
+    background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
+  }
+}
+
+/* ---------- 3. 分段切换（Segmented Control） ---------- */
+
+.ad-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--ad-pill-neutral-bg, var(--background-modifier-hover));
+  flex: none;
+
+  & .ad-seg__btn,
+  & button.ad-seg__btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    height: auto;
+    min-height: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    cursor: pointer;
+    color: var(--ad-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 4px 9px;
+    border-radius: 999px;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+
+    &:hover {
+      color: var(--ad-ink);
+    }
+
+    &.is-on {
+      background: var(--background-primary);
+      color: var(--ad-ink);
+      box-shadow: var(--ad-seg-on-shadow, 0 1px 2px rgba(0, 0, 0, .08));
+    }
+  }
+
+  /* 紧凑工具栏变体（与 .ad-select--xs 严格对齐 24px 高度） */
+  &.ad-seg--sm {
+    height: 24px;
+    box-sizing: border-box;
+    padding: 2px;
+    border-radius: 8px;
+
+    & .ad-seg__btn,
+    & button.ad-seg__btn {
+      height: 20px;
+      padding: 0 6.5px;
+      font-size: 10.5px;
+      font-weight: 550;
+      line-height: 1;
+      border-radius: 6px;
+    }
+  }
+}
+
+/* ---------- 4. 表单行、字段与折叠三角重置 ---------- */
+
+.ad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ad-line);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  & .ad-row__left {
+    min-width: 0;
+  }
+
+  & .ad-row__name {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  & .ad-row__desc {
+    font-size: 10px;
+    color: var(--ad-muted);
+    margin-top: 2px;
+    line-height: 1.45;
+  }
+
+  & .ad-row__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+
+  & .ad-row__value {
+    font-size: 11px;
+    color: var(--ad-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.ad-field {
+  margin-top: 10px;
+
+  & .ad-field__label {
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 5px;
+  }
+}
+
+.ad-form {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 可折叠 details/summary 通用三角重置与展开动画（模型分组、子设置、委派 Agent 详情共用） */
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, .ad-delegate-agent > summary) {
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+  content: "›";
+  display: inline-block;
+  font-size: 16px;
+  transition: transform .12s ease;
+}
+
+details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+  transform: rotate(90deg);
+}

@@ -77,6 +77,7 @@ test('organize journal has the default Ctrl+Alt+L shortcut',async()=>{
  const { registerPluginCommands } = await loadPluginBundle("export { registerPluginCommands } from './src/plugin-commands.js';");
  const commands = [];
  registerPluginCommands({ addCommand(cmd) { commands.push(cmd); }, app: { workspace: {} }, settings: {} });
+ assert.equal(commands[0]?.id, 'quick-capture-thought');
  const cmd = commands.find((c) => c.id === 'group-active-journal');
  assert.ok(cmd);
  assert.deepEqual(cmd.hotkeys, [{ modifiers: ['Ctrl', 'Alt'], key: 'L' }]);

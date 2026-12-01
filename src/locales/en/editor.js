@@ -63,4 +63,6 @@ export default {
   "复制失败，请手动选择文本": "Copy failed — select the text manually",
   "已删除这一轮记录": "Deleted this round",
   "Dream 长期记忆锚点 ({id})": "Dream long-term memory anchor ({id})",
+  "跨天续聊": "Cross-day continuation",
+  "续聊": "Continued",
 };

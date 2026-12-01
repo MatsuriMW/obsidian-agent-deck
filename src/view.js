@@ -8,6 +8,8 @@ import { lattice } from "./lattice.js";
 import { SESSION_MIME } from "./editor.js";
 import { t } from "./i18n.js";
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
+import { countFocusActive, isAmbientSession, resolveWipLimit, splitFocusAndAmbient } from "./staged-queue.js";
+import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
@@ -81,6 +83,8 @@ export class AgentDeckView extends ItemView {
     this.expandedProjects = new Set();
     this.collapsedNowProjects = new Set();
     this.collapsedNowStatus = new Set();
+    this.stagedExpanded = false;
+    this.ambientExpanded = false;
     this._scroll = 0;
     this._bottomSlack = 0;
   }
@@ -234,17 +238,17 @@ export class AgentDeckView extends ItemView {
       return;
     }
 
-    const journalActions = dash.createDiv({ cls: "ad-btnrow" });
+    const journalActions = dash.createDiv({ cls: "ad-btnrow ad-journal-acts" });
     for (const action of [
       { label: t("整理日志版面"), hint: t("按正在做、还要做、已完成重排日记里的已有条目"), run: () => p.organizeJournal() },
       { label: t("归档已完成的日志到…"), hint: t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件"), run: () => p.archiveCompletedJournal() },
     ]) {
-      const button = journalActions.createEl("button", { text: action.label });
+      const button = journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: action.label, attr: { type: "button" } });
       button.title = action.hint;
       button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (e) { p.notice(e.message); } finally { button.disabled = false; } };
     }
 
-    journalActions.createEl("button", { text: t("跳到正在做") }).onclick = () => p.jumpRunningProject();
+    journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("跳到正在做"), attr: { type: "button" } }).onclick = () => p.jumpRunningProject();
 
     // Hero：今天的数字 + 时间轴 + 花时间最多的项目
     const hero = dash.createDiv({ cls: "ad-hero" });
@@ -259,34 +263,64 @@ export class AgentDeckView extends ItemView {
       hero.createDiv({ cls: "ad-hero__hint", text: t("今天还没有会话") });
     }
 
+    const quickCap = dash.createEl("button", {
+      cls: "ad-quickcap",
+      attr: { type: "button", title: t("快速记录到今日日记，或添加 todo4AI 待派发任务") },
+    });
+    setLucide(quickCap.createSpan({ cls: "ad-quickcap__icon" }), "send");
+    quickCap.createSpan({ cls: "ad-quickcap__label", text: t("快速记录 / 添加待派发任务") });
+    quickCap.createSpan({ cls: "ad-quickcap__tag", text: "TODO4AI" });
+    quickCap.onclick = () => p.openQuickCaptureModal?.();
+
     // Now
     const nowSec = dash.createDiv({ cls: "ad-sec ad-sec--now" });
     const nowGroupBy = this.nowGroupBy();
-    const nowHead = this.secHead(nowSec, t("现在"), t("{run} 个在跑 · {wait} 个等你", { run: running.length, wait: waiting.length }));
-    const nowSwitch = nowHead.createDiv({ cls: "ad-range" });
-    for (const [id, label] of [["project", t("按项目")], ["status", t("按状态")], ["flat", t("列表")]]) {
-      const b = nowSwitch.createEl("button", { cls: "ad-chip ad-nowgroup__btn" + (nowGroupBy === id ? " is-on" : ""), text: label });
-      b.onclick = () => {
+    const nowActive = live.filter((x) => isActiveNowSession(x, now));
+    const { focus: focusActiveList, ambient: ambientActiveList } = splitFocusAndAmbient(nowActive, p.settings, p.jobs);
+    const wipLimit = resolveWipLimit(p.settings);
+    const focusCount = countFocusActive(nowActive, p.settings, { jobs: p.jobs });
+    if (!p._stagedQueue && p.refreshStagedQueue) p.refreshStagedQueue().catch(() => {});
+    const stagedItems = p.getStagedQueueItems?.() || [];
+    const nowSub = wipLimit > 0 && (focusCount > 0 || stagedItems.length > 0 || ambientActiveList.length > 0)
+      ? (ambientActiveList.length
+        ? t("主线 {focus}/{limit} · {wait} 等你 · 辅助 {ambient}", { focus: focusCount, limit: wipLimit, wait: waiting.length, ambient: ambientActiveList.length })
+        : t("主线 {focus}/{limit} · {wait} 等你", { focus: focusCount, limit: wipLimit, wait: waiting.length }))
+      : t("{run} 个在跑 · {wait} 个等你", { run: running.length, wait: waiting.length });
+    const nowHead = this.secHead(nowSec, t("现在"), nowSub);
+    renderSegControl(nowHead, "ad-range", "ad-nowgroup__btn",
+      [["project", t("按项目")], ["status", t("按状态")], ["flat", t("列表")]],
+      nowGroupBy,
+      (id) => {
         if (this.nowGroupBy() === id) return;
         (p.settings.ui ||= {}).nowGroupBy = id;
         p.saveSettings();
         p.menubar?.update?.(true);
         this.render();
-      };
-    }
+      },
+    );
     const nowList = nowSec.createDiv({ cls: "ad-nowlist" });
     if (nowGroupBy === "project") {
-      const nowActive = live.filter((x) => isActiveNowSession(x, now));
-      this.renderNowProjects(nowList, nowActive);
+      this.renderNowProjects(nowList, focusActiveList, !ambientActiveList.length);
     } else if (nowGroupBy === "status") {
-      const nowActive = live.filter((x) => isActiveNowSession(x, now));
-      this.renderNowStatus(nowList, nowActive, now);
+      this.renderNowStatus(nowList, focusActiveList, now, !ambientActiveList.length);
     } else {
-      const nowItems = this.nowOrdered([...running, ...waiting]).slice(0, 6);
-      if (!nowItems.length) this.empty(nowList, t("现在没有在跑的会话"));
+      const nowItems = this.nowOrdered(focusActiveList).slice(0, 6);
+      if (!nowItems.length && !ambientActiveList.length) this.empty(nowList, t("现在没有在跑的会话"));
       for (const s of nowItems) this.sessionCard(nowList, s, true);
       this.nowReorder(nowList);
     }
+    renderAmbientSection(nowList, ambientActiveList, {
+      expanded: this.ambientExpanded,
+      onToggle: () => { this.ambientExpanded = !this.ambientExpanded; this.render(); },
+      renderCard: (el, s, c) => this.sessionCard(el, s, c),
+    });
+    renderStagedStrip(nowSec, p, {
+      items: stagedItems,
+      expanded: this.stagedExpanded,
+      onToggleExpand: () => { this.stagedExpanded = !this.stagedExpanded; this.render(); },
+      focusActive: focusCount,
+      wipLimit,
+    });
 
     this.agentSection(dash, today);
 
@@ -307,35 +341,36 @@ export class AgentDeckView extends ItemView {
     }
     const filteredRecent = filterRecentRows(recent, this.filter);
     const recHead = this.secHead(recSec, t("最近的会话"), t("{n} 个 · 最近 {days} 天", { n: filteredRecent.length, days }));
-    const range = recHead.createDiv({ cls: "ad-range" });
-    for (const [id, label] of [["agent", t("按 Agent")], ["project", t("按项目")]]) {
-      const gb = range.createEl("button", { cls: "ad-chip ad-groupby__btn" + (recentGroupBy === id ? " is-on" : ""), text: label });
-      gb.onclick = () => {
-        if (this.recentGroupBy() === id) return;
-        this._bottomSlack = 0;
-        (p.settings.ui ||= {}).recentGroupBy = id;
-        p.saveSettings();
-        this.render();
-      };
-    }
-    for (const d of RECENT_DAY_OPTIONS) {
-      const rb = range.createEl("button", { cls: "ad-chip ad-range__btn" + (days === d ? " is-on" : ""), text: t("{days} 天", { days: d }) });
-      rb.onclick = () => {
+    renderSegControl(recHead, "ad-range", "ad-range__btn",
+      RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]),
+      days,
+      (d) => {
         if (this.recentDays() === d) return;
         this._bottomSlack = 0;
         (p.settings.ui ||= {}).recentDays = d;
         p.saveSettings();
         this.render();
-      };
-    }
-    const filters = recHead.createDiv({ cls: "ad-filters" });
-    const agentFilters = AGENT_ORDER
-      .filter((id) => isEnabled(id) || recentAgents.has(id) || this.filter === id)
-      .map((id) => [id, id === "qwenwork" ? t("千问办公") : id === "doubaowork" ? t("豆包工作") : (AGENTS[id]?.short || id)]);
-    for (const [id, label] of [["all", t("全部")], ["live", t("在跑")], ["wait", t("等你")], ...agentFilters]) {
-      const b = filters.createEl("button", { cls: "ad-chip" + (this.filter === id ? " is-on" : ""), text: label });
-      b.onclick = () => { this._bottomSlack = 0; this.filter = id; this.render(); };
-    }
+      },
+    );
+    renderRecentToolbar(recSec, {
+      recent,
+      recentAgents,
+      filter: this.filter,
+      recentGroupBy,
+      isEnabled,
+      onGroupChange: (id) => {
+        if (this.recentGroupBy() === id) return;
+        this._bottomSlack = 0;
+        (p.settings.ui ||= {}).recentGroupBy = id;
+        p.saveSettings();
+        this.render();
+      },
+      onFilterChange: (id) => {
+        this._bottomSlack = 0;
+        this.filter = id;
+        this.render();
+      },
+    });
     recSec._head = recHead;
     recSec._rows = filteredRecent;
     recSec._list = recSec.createDiv({ cls: "ad-sessionlist" });
@@ -462,7 +497,7 @@ export class AgentDeckView extends ItemView {
     this.render();
   }
 
-  renderNowProjects(nowList, liveRows) {
+  renderNowProjects(nowList, liveRows, allowEmpty = true) {
     const p = this.plugin;
     const hidden = p.settings?.nowHidden || {};
     const visibleRows = this.nowOrdered(liveRows);
@@ -473,7 +508,7 @@ export class AgentDeckView extends ItemView {
       ...g,
       sessions: g.sessions.filter((s) => !hidden[s.sid]),
     })).filter((g) => g.sessions.length > 0);
-    if (!groups.length) return this.empty(nowList, t("现在没有在跑的会话"));
+    if (!groups.length) return allowEmpty ? this.empty(nowList, t("现在没有在跑的会话")) : null;
     for (const g of groups) {
       const collapsed = this.collapsedNowProjects.has(g.id);
       const card = nowList.createDiv({ cls: `ad-projgroup ${collapsed ? "is-collapsed" : "is-open"}${g.counts.attention ? " has-attention" : ""}` });
@@ -525,7 +560,7 @@ export class AgentDeckView extends ItemView {
     }
   }
 
-  renderNowStatus(nowList, liveRows, now = Date.now()) {
+  renderNowStatus(nowList, liveRows, now = Date.now(), allowEmpty = true) {
     const p = this.plugin;
     const hidden = p.settings?.nowHidden || {};
     const groups = buildNowStatusGroups(this.nowOrdered(liveRows), {
@@ -536,7 +571,7 @@ export class AgentDeckView extends ItemView {
       ...g,
       sessions: g.sessions.filter((s) => !hidden[s.sid]),
     })).filter((g) => g.sessions.length > 0);
-    if (!groups.length) return this.empty(nowList, t("现在没有在跑的会话"));
+    if (!groups.length) return allowEmpty ? this.empty(nowList, t("现在没有在跑的会话")) : null;
     for (const g of groups) {
       const collapsed = this.collapsedNowStatus.has(g.id);
       const card = nowList.createDiv({ cls: `ad-projgroup ${collapsed ? "is-collapsed" : "is-open"}${g.attention ? " has-attention" : ""}` });
@@ -1127,7 +1162,9 @@ export class AgentDeckView extends ItemView {
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         const m = new Menu();
+        const ambient = isAmbientSession(p.settings, s, p.jobs);
         m.addItem((i) => i.setTitle(t("打开会话")).setIcon("arrow-up-right").onClick(open));
+        m.addItem((i) => i.setTitle(ambient ? t("升为主线") : t("降为辅助并发")).setIcon(ambient ? "arrow-up" : "bell-off").onClick(() => p.setSessionAmbient?.(s, !ambient)));
         m.addItem((i) => i.setTitle(t("从「现在」移除")).setIcon("x").onClick(() => this.removeFromNow(s.sid)));
         m.showAtMouseEvent(e);
       });
@@ -1236,9 +1273,9 @@ export class AgentCardsModal extends Modal {
       add.onclick = () => change((layout) => { layout.hidden = layout.hidden.filter((x) => x !== id); });
     }
     const foot = el.createDiv({ cls: "ad-modalfoot" });
-    const settings = foot.createEl("button", { text: t("Agent 设置") });
+    const settings = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("Agent 设置"), attr: { type: "button" } });
     settings.onclick = () => { this.close(); view.plugin.openSettings("record"); };
-    foot.createEl("button", { text: t("完成") }).onclick = () => this.close();
+    foot.createEl("button", { cls: "ad-btn ad-btn--cta", text: t("完成"), attr: { type: "button" } }).onclick = () => this.close();
   }
 
   onClose() { this.contentEl.empty(); }

@@ -1,0 +1,217 @@
+/* ==========================================================================
+   [基础层 2/8] 统一按钮家族（base/buttons.css）
+   --------------------------------------------------------------------------
+   集中定义全部按钮原语与状态变体：
+     .ad-btn（--ghost / --soft / --cta / .mod-cta / --compact / --delegate）、
+     .ad-iconbtn、.ad-linkbtn、.ad-star、.ad-arrow、.ad-morebtn、.ad-btnrow。
+   使用 element-qualified 选择器（button.ad-*）提升特异性，确保在任意视图中
+   稳定覆盖 Obsidian 默认 button:not(.clickable-icon) 样式。
+   ========================================================================== */
+
+/* ---------- 1. 无边框轻量按钮重置 ---------- */
+
+:is(.ad-linkbtn, .ad-star, .ad-arrow, .ad-morebtn),
+button:is(.ad-linkbtn, .ad-star, .ad-arrow, .ad-morebtn) {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  height: auto;
+  min-height: 0;
+  cursor: pointer;
+}
+
+/* ---------- 2. 边框实体按钮共用基线 ---------- */
+
+:is(.ad-iconbtn, .ad-btn),
+button:is(.ad-iconbtn, .ad-btn) {
+  appearance: none;
+  border: 1px solid var(--ad-line);
+  background: var(--background-primary);
+  box-shadow: none;
+  border-radius: var(--ad-btn-radius, 9px);
+  cursor: pointer;
+
+  &:hover {
+    transform: translateY(var(--ad-btn-hover-y, -1px));
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* ---------- 3. 轻量文字按钮与图标按钮 ---------- */
+
+.ad-linkbtn,
+button.ad-linkbtn {
+  color: var(--ad-muted);
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 7px;
+
+  &:hover {
+    background: var(--background-modifier-hover);
+    color: var(--ad-ink);
+  }
+}
+
+.ad-iconbtn,
+button.ad-iconbtn {
+  font-size: 14px;
+  color: var(--ad-muted);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform .16s ease, background .16s ease, color .16s ease;
+
+  &:hover {
+    color: var(--ad-ink);
+  }
+}
+
+/* ---------- 4. 主体按钮家族（.ad-btn） ---------- */
+
+.ad-btn,
+button.ad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: var(--ad-ink);
+  min-height: var(--ad-btn-min-h, 0);
+  height: auto;
+  padding: 7px 12px;
+  font-size: var(--ad-btn-font, 12px);
+  line-height: var(--ad-btn-line, 1.25);
+  font-weight: 600;
+  transition: transform .15s ease, background .15s ease, border-color .15s ease;
+
+  &[disabled] {
+    opacity: .85;
+    cursor: default;
+  }
+
+  &.ad-btn--ghost {
+    background: transparent;
+  }
+
+  &.ad-btn--soft {
+    background: var(--background-modifier-hover);
+    border-color: transparent;
+
+    &:hover {
+      background: color-mix(in srgb, var(--ad-ink) 11%, transparent);
+    }
+  }
+
+  /* 紧凑不换行按钮（设置行内跳转 / 次要操作共用） */
+  &.ad-btn--compact {
+    flex: none;
+    white-space: nowrap;
+    min-height: 30px;
+    padding: 5px 10px;
+  }
+
+  /* 工具栏紧凑按钮（侧栏日志操作 / 弹窗行内工具栏共用） */
+  &.ad-btn--xs {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border-radius: 8px;
+    background: var(--ad-surface);
+    color: var(--ad-ink);
+    white-space: nowrap;
+  }
+
+  /* Obsidian 默认 .mod-cta 过于鲜艳，统一收束为插件柔和强调色 */
+  &.ad-btn--cta,
+  &.mod-cta {
+    background: var(--ad-accent);
+    color: var(--text-on-accent);
+    border-color: transparent;
+  }
+
+  &.ad-btn--cta:hover {
+    filter: brightness(1.05);
+    background: var(--ad-accent);
+  }
+
+  &.mod-cta:hover {
+    background: color-mix(in srgb, var(--ad-accent) 88%, #000);
+  }
+
+  /* 委派发送按钮：点击进入 .is-busy 时触发左侧填充扫光 */
+  &.ad-btn--delegate {
+    position: relative;
+    overflow: hidden;
+    min-width: 100px;
+
+    & .ad-btn__fill {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .3));
+      transform: translateX(-100%);
+    }
+
+    & .ad-btn__label {
+      position: relative;
+      z-index: 1;
+    }
+
+    &.is-busy .ad-btn__fill {
+      transform: translateX(0);
+      transition: transform .9s cubic-bezier(.2, .8, .2, 1);
+    }
+  }
+}
+
+.ad-btnrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+
+  &.ad-btnrow--end {
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- 5. 主力星标与折叠箭头按钮 ---------- */
+
+.ad-star,
+button.ad-star {
+  color: var(--ad-faint);
+  font-size: 13px;
+  padding: 0 1px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    color: var(--ad-warn);
+  }
+
+  &.is-on {
+    color: var(--ad-star);
+    text-shadow: 0 0 10px rgba(179, 154, 106, .28);
+  }
+}
+
+.ad-arrow,
+button.ad-arrow {
+  color: var(--ad-muted);
+  font-size: 14px;
+  border-radius: 7px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+
+  &:hover {
+    color: var(--ad-ink);
+    background: var(--background-modifier-hover);
+  }
+}

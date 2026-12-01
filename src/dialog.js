@@ -527,7 +527,7 @@ export class DelegateOptionsModal extends Modal {
 
 // 把手单击后的确认：看一眼要发出去的整块，再发给主力
 export class ConfirmSendModal extends Modal {
-  constructor(app, { agent, text, path, where, destination, permission = "", newSession = false, context = [], draft = null, plugin = null, projectState = null, memories = [], previewMemoryLoader = null }, onSend) {
+  constructor(app, { agent, text, path, where, destination, permission = "", newSession = false, context = [], draft = null, plugin = null, projectState = null, memories = [], previewMemoryLoader = null, wipInfo = null, onStage = null }, onSend) {
     super(app);
     this.agent = agent;
     this.text = text;
@@ -542,6 +542,8 @@ export class ConfirmSendModal extends Modal {
     this.projectState = projectState;
     this.memories = Array.isArray(memories) ? memories : [];
     this.previewMemoryLoader = previewMemoryLoader;
+    this.wipInfo = wipInfo;
+    this.onStage = onStage;
     this._memSeq = 0;
     this.excludedMemoryIds = new Set();
     this.onSend = onSend;
@@ -590,6 +592,18 @@ export class ConfirmSendModal extends Modal {
     }
     if (this.newSession) contentEl.createDiv({ cls: "ad-hint", text: t("这次将新建会话，原会话及记录保留。") });
     if (this.draft) contentEl.createDiv({ cls: "ad-hint", text: t("将发送已编辑草稿：{path}", { path: this.draft.path }) });
+    const showStageBtn = Boolean(
+      this.wipInfo && this.wipInfo.limit > 0 && this.wipInfo.active >= this.wipInfo.limit && typeof this.onStage === "function",
+    );
+    if (showStageBtn) {
+      contentEl.createDiv({
+        cls: "ad-hint ad-send__wip",
+        text: t("当前主线已有 {active}/{limit} 个活跃会话，可先存为 todo4AI 待派发任务，避免并行过多。", {
+          active: this.wipInfo.active,
+          limit: this.wipInfo.limit,
+        }),
+      });
+    }
 
     if (this.memories.length) {
       const details = contentEl.createEl("details", { cls: "ad-send__memories" });
@@ -651,6 +665,12 @@ export class ConfirmSendModal extends Modal {
     const foot = contentEl.createDiv({ cls: "ad-send__foot" });
     const btns = foot.createDiv({ cls: "ad-send__btns" });
     btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消") }).onclick = () => this.close();
+    if (this.wipInfo && this.wipInfo.limit > 0 && this.wipInfo.active >= this.wipInfo.limit && typeof this.onStage === "function") {
+      btns.createEl("button", { cls: "ad-btn ad-btn--ghost ad-send__stage", text: t("暂存待派发 (todo4AI)") }).onclick = () => {
+        this.close();
+        this.onStage();
+      };
+    }
     const go = btns.createEl("button", { cls: "ad-btn ad-send__go" });
     setLucide(go.createSpan({ cls: "ad-btn__icon" }), "send");
     go.createSpan({ text: t("发送") });

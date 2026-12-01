@@ -560,7 +560,7 @@ export function buildDecorations(view, plugin, {
         // 光标所在的段落都出委派箭头：任务行、AI 记录行（💬 / ⏱ / 🔗 回传日志）、普通段落一视同仁，
         // 顶层的 AI 记录父行也照给。RangeSetBuilder 要求按 from/side 递增加入：行尾小图标与折叠/视图切换按钮（side 1..4）
         // 紧跟标题文字同行显示，全宽进度条或后台进度块置于最后（side: 6）单独换落下一行，避免把标题小箭头挤到下一行。
-        if (n === cursorLine && plugin.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text)) {
+        if (n === cursorLine && plugin.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
           builder.add(line.to, line.to, DecorationClass.widget({ widget: new GripClass(plugin, path, n, text), side: 1, block: false }));
         }
         if (prog) {
@@ -577,6 +577,7 @@ export function buildDecorations(view, plugin, {
   return builder.finish();
 }
 
+const CONT_REF_LINE_RE = /<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->/;
 const SIMPLE_BULLET_RE = /^\s*(?:[-*+]|\d+[.)])\s/;
 
 function cursorLineOf(view, plugin) {
@@ -587,7 +588,7 @@ function cursorLineOf(view, plugin) {
 function lineHasGripTarget(doc, lineZero) {
   if (lineZero < 0 || lineZero >= doc.lines) return false;
   const text = doc.line(lineZero + 1).text;
-  return Boolean(text.trim()) && !/^\s*<!--/.test(text);
+  return Boolean(text.trim()) && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text);
 }
 
 export function createEditorExtension(plugin) {

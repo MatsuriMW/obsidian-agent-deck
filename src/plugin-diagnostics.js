@@ -26,6 +26,8 @@ import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from ".
 import { REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
 import { SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
 import { activeJob } from "./workflow.js";
+import { isActiveNowSession } from "./project-workbench.js";
+import { countFocusActive, isAmbientSession, resolveWipLimit, shouldNudgeSlotPull } from "./staged-queue.js";
 
 // ---------- setup ----------
 export function setupRibbon(plugin) {
@@ -256,16 +258,38 @@ export function checkAttention(plugin) {
       if (runner?.permissionModal) runner.permissionModal.open();
       else plugin.openSession(session.agent, session.sid || session.sessionId, session.app, session);
     };
+    const ambient = isAmbientSession(plugin.settings, session, plugin.jobs);
+    if (ambient && reason !== "需要授权") {
+      plugin.attentionAlerts.set(key, { open, ambient: true, reason });
+      continue;
+    }
     const fragment = document.createDocumentFragment();
     fragment.createEl("div", { text: `${title}\n${body}` });
     fragment.createEl("button", { text: t("前往处理") }).onclick = open;
-    const alert = { open, notice: new Notice(fragment, 0) };
+    const alert = { open, ambient, reason, notice: new Notice(fragment, 0) };
     try {
       alert.system = new Notification(title, { body, tag: `agent-deck:${key}` });
       alert.system.onclick = () => { window.focus(); open(); };
       alert.system.onerror = () => console.warn("[agent-deck] 系统通知不可用，请检查 Obsidian 的通知权限");
     } catch (error) { console.warn("[agent-deck] 系统通知不可用", error); }
     plugin.attentionAlerts.set(key, alert);
+  }
+  const liveNow = (plugin.liveSessions?.({ hours: 6 }) || []).filter((x) => isActiveNowSession(x));
+  const nextFocus = countFocusActive(liveNow, plugin.settings, { jobs: plugin.jobs });
+  const wipLimit = resolveWipLimit(plugin.settings);
+  const stagedCount = (plugin.getStagedQueueItems?.() || []).length;
+  const prevFocus = plugin._lastFocusCount;
+  plugin._lastFocusCount = nextFocus;
+  if (shouldNudgeSlotPull({ prevFocus, nextFocus, wipLimit, stagedCount, lastNudgeAt: plugin._lastSlotNudgeAt || 0 })) {
+    plugin._lastSlotNudgeAt = Date.now();
+    const frag = document.createDocumentFragment();
+    frag.createEl("div", { text: t("主线空出 {free} 个槽位 · 还有 {n} 条待派发任务", { free: wipLimit - nextFocus, n: stagedCount }) });
+    const pull = frag.createEl("button", { text: t("发送下一条") });
+    const notice = new Notice(frag, 8000);
+    pull.onclick = () => {
+      notice.hide();
+      plugin.dispatchNextStaged?.();
+    };
   }
 }
 

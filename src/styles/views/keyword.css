@@ -21,6 +21,11 @@
   font-size: 0.9em;
 }
 
+:is(.markdown-source-view.is-live-preview, .markdown-preview-view)
+  .todoseq-keyword-formatted[data-task-keyword] {
+  text-transform: uppercase;
+}
+
 /* Source mode - simpler styling without bold/size */
 .markdown-source-view:not(.is-live-preview) .todoseq-keyword-formatted {
   font-weight: normal;
@@ -68,6 +73,14 @@
   [data-task-keyword='LATER']
 ) {
   --tsq-kw: #5c86b4;
+}
+.todoseq-keyword-formatted:is(
+  [data-task-keyword='TODO4AI'],
+  [data-task-keyword='TODOFORAI'],
+  [data-task-keyword='TODO2AI'],
+  [data-task-keyword='TODOTOAI']
+) {
+  --tsq-kw: #6b7ec4;
 }
 .todoseq-keyword-formatted:is(
   [data-task-keyword='DOING'],
@@ -190,8 +203,23 @@
   transform-box: view-box;
   transform-origin: 12px 12px;
 }
+.tsq-ico.tsq-ico-bot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14em;
+  width: auto;
+  vertical-align: -0.16em;
+}
+.tsq-ico.tsq-ico-bot svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
 .tsq-ico:is([data-kw='TODO'], [data-kw='LATER']) {
   --tsq-ico: #5c86b4;
+}
+.tsq-ico:is([data-kw='TODO4AI'], [data-kw='TODOFORAI'], [data-kw='TODO2AI'], [data-kw='TODOTOAI']) {
+  --tsq-ico: #6b7ec4;
 }
 .tsq-ico:is([data-kw='DOING'], [data-kw='NOW'], [data-kw='IN-PROGRESS']) {
   --tsq-ico: #c8635f;
@@ -297,7 +325,8 @@
 }
 
 /* TODO: the eight segments of circle-dashed light up one by one */
-.tsq-ico-todo.is-fire .seg {
+.tsq-ico-todo.is-fire .seg,
+.tsq-ico-bot.is-fire .seg {
   animation: tsq-fade 0.3s ease-out both;
   animation-delay: calc((var(--i) + 1) * 0.1s);
 }

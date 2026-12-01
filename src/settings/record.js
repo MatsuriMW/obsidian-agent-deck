@@ -3,22 +3,22 @@
 import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, DEFAULT_RECORD_RULES, resolveRecordRules, fmtTok, journalPath, detectJournalFormat,
-} from "./constants.js";
-import { changeLogDetail } from "./log-detail.js";
-import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "./journal-layout.js";
-import { archivePath } from "./journal-archive.js";
-import { agentIcon, setLucide } from "./icons.js";
-import { t, currentLanguage } from "./i18n.js";
-import { settingsAgentOrder } from "./settings-agents.js";
-import { detectInstalledHarnesses } from "./harness-detect.js";
-import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, API_PRESETS, testJournalModel } from "./llm.js";
-import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "./conclusion.js";
-import { detectObsidianDailyTemplate } from "./journal-policy.js";
-import { VaultMarkdownPickerModal } from "./journal-setup-modal.js";
-import { discoverGrokBotStorage } from "./grok-bot-sessions.js";
-import { discoverMuseConversations } from "./muse-sessions.js";
-import { isDesktopHost } from "./host-bridge.js";
-import { isSpiralInstalled } from "./spiral-compat.js";
+} from "../constants.js";
+import { changeLogDetail } from "../log-detail.js";
+import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "../journal-layout.js";
+import { archivePath } from "../journal-archive.js";
+import { agentIcon, setLucide } from "../icons.js";
+import { t, currentLanguage } from "../i18n.js";
+import { settingsAgentOrder } from "./agents.js";
+import { detectInstalledHarnesses } from "../harness-detect.js";
+import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, API_PRESETS, testJournalModel } from "../llm.js";
+import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "../conclusion.js";
+import { detectObsidianDailyTemplate } from "../journal-policy.js";
+import { VaultMarkdownPickerModal } from "../journal-setup-modal.js";
+import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js";
+import { discoverMuseConversations } from "../adapters/muse-sessions.js";
+import { isDesktopHost } from "../host-bridge.js";
+import { isSpiralInstalled } from "../spiral-compat.js";
 
 const HOTKEY_MOD_SYMBOL = { control: "⌃", option: "⌥", shift: "⇧", command: "⌘", ctrl: "⌃", alt: "⌥", cmd: "⌘" };
 

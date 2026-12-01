@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { osUserDataDir, uniqResolved } from "./platform.js";
+import { osUserDataDir, uniqResolved } from "../platform.js";
 
 const DEFAULT_CINDY_APP_DIRS = ["Cindy", "CindyGlobal", "xdt-maker"];
 const CINDY_DB_FILE_RE = /^(?:cindy|xdt-maker)-.+\.db$/i;

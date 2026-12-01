@@ -85,31 +85,31 @@ export class MemoryBoardView extends ItemView {
     const pendingCount = this.entries.filter((e) => e.state === "有效" && !e.verified).length;
     head.createSpan({ text: t("共 {n} 条（有效 {active} · 待确认 {pending}）", { n: this.entries.length, active: activeCount, pending: pendingCount }) });
 
-    head.createEl("button", { text: t("刷新") }).addEventListener("click", () => this.refresh());
-    head.createEl("button", { text: t("知识图谱") }).addEventListener("click", () => this.plugin.openMemoryGraph?.());
-    head.createEl("button", { text: t("+ 新建") }).addEventListener("click", () => this.plugin.openMemoryCreate?.(() => this.refresh()));
-    head.createEl("button", { text: t("导入…") }).addEventListener("click", () => this.plugin.openMemoryImport?.([], { onImported: () => this.refresh() }));
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("刷新"), attr: { type: "button" } }).addEventListener("click", () => this.refresh());
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("知识图谱"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryGraph?.());
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("+ 新建"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryCreate?.(() => this.refresh()));
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("导入…"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryImport?.([], { onImported: () => this.refresh() }));
     if (this.plugin?.dreaming?.storeMode) {
-      head.createEl("button", { text: t("逐条审阅") }).addEventListener("click", () => this.plugin.reviewMemories?.());
+      head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("逐条审阅"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.reviewMemories?.());
       const userLogPending = this.entries.filter(
         (e) => e.state === "有效" && !e.verified && (e.provenance === "user-log" || e.provenance === "manual" || e.provenance === "mixed"),
       );
       if (userLogPending.length > 0 && typeof this.plugin.confirmUserLogMemories === "function") {
-        head.createEl("button", { text: t("批量确认本人日志 ({n})", { n: userLogPending.length }) }).addEventListener("click", async () => {
+        head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("批量确认本人日志 ({n})", { n: userLogPending.length }), attr: { type: "button" } }).addEventListener("click", async () => {
           await this.plugin.confirmUserLogMemories(userLogPending);
           await this.refresh();
         });
       }
-      head.createEl("button", { text: t("立即 Dream") }).addEventListener("click", async () => {
+      head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("立即 Dream"), attr: { type: "button" } }).addEventListener("click", async () => {
         await this.plugin.dreaming.run(true, { drain: true });
         await this.refresh();
       });
-      head.createEl("button", { text: t("巩固去重") }).addEventListener("click", async () => {
+      head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("巩固去重"), attr: { type: "button" } }).addEventListener("click", async () => {
         await this.plugin.consolidateMemories?.();
         await this.refresh();
       });
     } else if (this.plugin?.dreaming) {
-      const migrateBtn = head.createEl("button", { cls: "mod-cta", text: t("初始化 / 迁移记忆库") });
+      const migrateBtn = head.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("初始化 / 迁移记忆库"), attr: { type: "button" } });
       migrateBtn.addEventListener("click", async () => {
         await this.plugin.migrateMemoryToFiles?.();
         await this.refresh();

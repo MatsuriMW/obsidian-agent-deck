@@ -1,0 +1,134 @@
+/* ==========================================================================
+   [基础层 4/8] 统一胶囊视觉层（base/pills.css）
+   --------------------------------------------------------------------------
+   集中定义全部胶囊/标签/徽章的低饱和度视觉 Token 与共享基础组件
+   （.ad-filters / .ad-chip / .ad-cap / .ad-badge），避免各视图重复调色。
+   作用域收敛在 Agent Deck 容器及挂载于笔记正文的行内胶囊，绝不污染 :root。
+   ========================================================================== */
+
+/* ---------- 1. 胶囊全局饱和度旋钮与中性/语义三元组 ---------- */
+
+:is(
+  .ad-view,
+  .ad-settings,
+  .ad-modal,
+  .ad-review,
+  .ad-mem-graph,
+  .ad-memory-board,
+  .ad-pill,
+  .ad-cont-badge,
+  .ad-round-badge,
+  .ad-mem-anchor,
+  .ad-record-table-wrap,
+  .ad-board-wrap
+) {
+  --ad-pill-radius: 999px;
+
+  /* 统一降饱和旋钮：控制文字色、底色与边框色混入灰度基线的比例 */
+  --ad-pill-ink-mix: 52%;
+  --ad-pill-bg-mix: 6%;
+  --ad-pill-bd-mix: 16%;
+  --ad-pill-bd-hover-mix: 28%;
+
+  /* 中性灰胶囊基线 */
+  --ad-pill-neutral-bg: color-mix(in srgb, var(--text-normal) 5%, transparent);
+  --ad-pill-neutral-bg-hover: var(--background-modifier-hover);
+  --ad-pill-neutral-bd: var(--background-modifier-border);
+  --ad-pill-neutral-fg: var(--text-muted);
+
+  /* 语义色源（未直接继承 tokens.css 的外挂 DOM 也能通过 fallback 解析） */
+  --ad-pill-accent: var(--ad-accent, #746d94);
+  --ad-pill-good: var(--ad-good, #6f8f7c);
+  --ad-pill-warn: var(--ad-warn, #a9845f);
+  --ad-pill-bad: var(--ad-bad, #a86f6d);
+  --ad-pill-live: var(--ad-live, #c8635f);
+
+  /* 预计算的低饱和度语义三元组（前景 / 背景 / 边框） */
+  --ad-pill-accent-fg: color-mix(in srgb, var(--ad-pill-accent) var(--ad-pill-ink-mix), var(--text-muted));
+  --ad-pill-accent-bg: color-mix(in srgb, var(--ad-pill-accent) var(--ad-pill-bg-mix), transparent);
+  --ad-pill-accent-bd: color-mix(in srgb, var(--ad-pill-accent) var(--ad-pill-bd-mix), var(--background-modifier-border));
+
+  --ad-pill-good-fg: color-mix(in srgb, var(--ad-pill-good) var(--ad-pill-ink-mix), var(--text-muted));
+  --ad-pill-good-bg: color-mix(in srgb, var(--ad-pill-good) var(--ad-pill-bg-mix), transparent);
+  --ad-pill-good-bd: color-mix(in srgb, var(--ad-pill-good) var(--ad-pill-bd-mix), var(--background-modifier-border));
+
+  --ad-pill-warn-fg: color-mix(in srgb, var(--ad-pill-warn) var(--ad-pill-ink-mix), var(--text-muted));
+  --ad-pill-warn-bg: color-mix(in srgb, var(--ad-pill-warn) var(--ad-pill-bg-mix), transparent);
+  --ad-pill-warn-bd: color-mix(in srgb, var(--ad-pill-warn) var(--ad-pill-bd-mix), var(--background-modifier-border));
+
+  --ad-pill-bad-fg: color-mix(in srgb, var(--ad-pill-bad) var(--ad-pill-ink-mix), var(--text-muted));
+  --ad-pill-bad-bg: color-mix(in srgb, var(--ad-pill-bad) var(--ad-pill-bg-mix), transparent);
+  --ad-pill-bad-bd: color-mix(in srgb, var(--ad-pill-bad) var(--ad-pill-bd-mix), var(--background-modifier-border));
+
+  --ad-pill-live-fg: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-ink-mix), var(--text-muted));
+  --ad-pill-live-bg: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-bg-mix), transparent);
+  --ad-pill-live-bd: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-bd-mix), var(--background-modifier-border));
+}
+
+/* ---------- 2. 筛选胶囊（Filters & Chips） ---------- */
+
+.ad-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ad-chip,
+button.ad-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
+  box-shadow: none;
+  border: 1px solid var(--ad-pill-neutral-bd);
+  background: transparent;
+  color: var(--ad-pill-neutral-fg);
+  border-radius: var(--ad-pill-radius);
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all .15s ease;
+
+  &:hover {
+    color: var(--ad-ink);
+    border-color: var(--ad-faint);
+    background: var(--ad-pill-neutral-bg);
+  }
+
+  &.is-on {
+    background: color-mix(in srgb, var(--ad-ink) 84%, var(--background-primary));
+    color: var(--background-primary);
+    border-color: transparent;
+  }
+}
+
+/* ---------- 3. 能力胶囊与状态徽章（Capabilities & Badges） ---------- */
+
+.ad-cap {
+  font-size: 9px;
+  border: 1px solid var(--ad-pill-neutral-bd);
+  border-radius: var(--ad-pill-radius);
+  padding: 1px 6px;
+  color: var(--ad-pill-neutral-fg);
+}
+
+.ad-badge {
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: color-mix(in srgb, var(--ad-ink) 84%, var(--background-primary));
+  color: var(--background-primary);
+
+  &.ad-badge--soft {
+    background: var(--ad-pill-neutral-bg);
+    color: var(--ad-pill-neutral-fg);
+  }
+}

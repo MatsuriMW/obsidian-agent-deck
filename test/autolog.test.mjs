@@ -617,8 +617,8 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   al.ask = async (items) => new Map(items.map(({ x }) => [x.sid, { label: x.title, slug: "new-day", summary: "", matchKey: null, done: false, todos: [], skip: false }]));
   await al.run();
   check("cross-day conversation stays in yesterday's journal and leaves a continuation ref in today's journal",
-    !files[`日记/${today}.md`].includes("跨夜任务")
-    && files[`日记/${today}.md`].includes(`- 📎 今天 00:00–00:10 续聊：[[${yesterday}#^ad-cross]]（Codex`)
+    !files[`日记/${today}.md`].includes(`- DOING 🤖 00:00`)
+    && files[`日记/${today}.md`].includes(`- 📎 续聊 [[${yesterday}#^ad-cross|跨夜任务]] · 00:00–00:10 · Codex`)
     && files[`日记/${today}.md`].includes("<!-- ad-cont:")
     && files[`日记/${today}.md`].includes("新的一天任务")
     && files[`日记/${yesterday}.md`].includes("跨夜任务")
@@ -1189,14 +1189,21 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   await al.run();
 
   const todayNote1 = files[`日记/${today}.md`];
+  const yAfter = files[`日记/${yesterday}.md`];
+  const noIdPerm = J.permanentBlockId(sidDoneNoId, "");
   check("cross-day ref created even when today has no new sessions",
-    todayNote1.includes(`- 📎 今天 01:00–01:05 续聊：[[${yesterday}#^claude-cross-ref01]]（Claude · 第 34 轮） <!-- ad-cont:`)
+    todayNote1.includes(`- 📎 续聊 [[${yesterday}#^claude-cross-ref01|昨天排查]] · 01:00–01:05 · 第 34 轮 · Claude <!-- ad-cont:`)
     && !todayNote1.includes("被跳过会话")
     && !todayNote1.includes("关闭Agent会话"),
     todayNote1);
-  check("origin entry without blockId links cleanly to note without broken #^",
-    todayNote1.includes(`[[${yesterday}]]`) && !todayNote1.includes(`[[${yesterday}#^]]`),
-    todayNote1);
+  check("DONE origin entry missing blockId automatically receives a permanent 6-char anchor for reliable jumping",
+    yAfter.includes(`**无块号旧项** ^${noIdPerm}`)
+    && todayNote1.includes(`[[${yesterday}#^${noIdPerm}|无块号旧项]]`)
+    && J.cleanCompletedIdentifiers(yAfter).includes(`^${noIdPerm}`),
+    { yAfter, todayNote1 });
+  check("crossDayRefLine falls back cleanly to [[origin|alias]] when blockId is empty",
+    J.crossDayRefLine({ sid: sidDoneNoId, originBase: yesterday, blockId: "", title: "无块号旧项", segs: [[90, 95]], agent: "Claude" })
+      .includes(`- 📎 续聊 [[${yesterday}|无块号旧项]] · 01:30–01:35 · Claude <!-- ad-cont:`));
 
   // Scenario 1: Idempotent in-place update when today segments & rounds advance
   todayList[0].segs = [[60, 65], [100, 115]];
@@ -1209,7 +1216,7 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   const refMatches = todayNote2.match(/^- 📎 .*claude-cross-ref01/gm) || [];
   check("cross-day ref updates in place with extended span and round range without duplicates",
     refMatches.length === 1
-    && todayNote2.includes(`- 📎 今天 01:00–01:05、01:40–01:55 续聊：[[${yesterday}#^claude-cross-ref01]]（Claude · 第 34–36 轮） <!-- ad-cont:`),
+    && todayNote2.includes(`- 📎 续聊 [[${yesterday}#^claude-cross-ref01|昨天排查]] · 01:00–01:05、01:40–01:55 · 第 34–36 轮 · Claude <!-- ad-cont:`),
     todayNote2);
 
   // Scenario 6: organizeJournal (planJournal + renderJournal) preserves the continuation ref inside active band
@@ -1223,7 +1230,7 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   const sampleRefLine = todayNote2.split("\n").find((l) => l.includes("claude-cross-ref01")) || "";
   check("stripInternalIdentifiers strips <!-- ad-cont:... -->",
     !stripInternalIdentifiers(sampleRefLine).includes("<!-- ad-cont:")
-    && stripInternalIdentifiers(sampleRefLine).includes(`[[${yesterday}#^claude-cross-ref01]]`),
+    && stripInternalIdentifiers(sampleRefLine).includes(`[[${yesterday}#^claude-cross-ref01|昨天排查]]`),
     stripInternalIdentifiers(sampleRefLine));
   check("note-hygiene cleans ad-cont and marks the line as AI-generated",
     !cleanUserNoteLine(sampleRefLine).includes("<!-- ad-cont:")
@@ -1231,13 +1238,32 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
     sampleRefLine);
 
   // Scenario 2: Hand-edited continuation ref is preserved untouched
-  files[`日记/${today}.md`] = todayNote2.replace("01:00–01:05、01:40–01:55 续聊", "手动备注续聊");
+  files[`日记/${today}.md`] = todayNote2.replace("01:00–01:05、01:40–01:55 · 第 34–36 轮", "手动备注续聊");
   todayList[0].segs = [[60, 65], [100, 120]];
   await al.run();
   check("hand-edited cross-day ref is never overwritten",
     files[`日记/${today}.md`].includes("手动备注续聊")
     && !files[`日记/${today}.md`].includes("01:40–02:00"),
     files[`日记/${today}.md`]);
+
+  // Scenario 8: Existing untouched ad-cont ref whose origin finished & stripped blockId self-heals on run
+  const sidSettled = "cross-settled-legacy-5";
+  const settledOriginRec = { key: "🤖 **已结算原任务**", label: "🤖 **已结算原任务**", blockId: "claude-settled05", agent: "claude", status: "doing" };
+  cfg.autoLogState[yesterday][sidSettled] = settledOriginRec;
+  files[`日记/${yesterday}.md`] += `- DONE 🤖 23:00-23:45 **已结算原任务**\n\t- ⏱ 23:00–23:45 · 共 45m · Claude\n`;
+  const initialLine = J.crossDayRefLine({ sid: sidSettled, originBase: yesterday, blockId: "claude-settled05", title: "已结算原任务", segs: [[10, 25]], agent: "Claude", rounds: { from: 5, to: 5 } });
+  files[`日记/${today}.md`] = files[`日记/${today}.md`].replace("<!-- agent-deck:section:active:end -->", `${initialLine}\n<!-- agent-deck:section:active:end -->`);
+  settledOriginRec.status = "done";
+  settledOriginRec.archivedDone = true;
+  (cfg.autoLogState[today] ||= {})[sidSettled] = { key: "🤖 **今日新条目**", label: "🤖 **今日新条目**", blockId: "claude-today05", agent: "claude", status: "done", archivedDone: true };
+  todayList.push({ sid: sidSettled, agent: "claude", min: 15, segs: [[10, 25]], title: "已结算原任务" });
+  meta.set(sidSettled, { agent: "claude", startedAt: yMs, lastAt: midnight + 25 * 60000, state: "wait", rounds: [{ n: 5, at: midnight + 12 * 60000 }] });
+  await al.run();
+  const permSettled = J.permanentBlockId(sidSettled, "");
+  check("existing untouched ad-cont ref self-heals origin permanent anchor even after session settled",
+    files[`日记/${yesterday}.md`].includes(`**已结算原任务** ^${permSettled}`)
+    && files[`日记/${today}.md`].includes(`[[${yesterday}#^${permSettled}|已结算原任务]]`),
+    { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all passed");

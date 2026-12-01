@@ -16,11 +16,16 @@
   gap: 8px;
   flex-wrap: wrap;
 
-  & .ad-target {
+  & .ad-target,
+  & button.ad-target {
     appearance: none;
     display: inline-flex;
     align-items: center;
     gap: 7px;
+    height: auto;
+    min-height: 0;
+    line-height: 1.25;
+    box-shadow: none;
     border: 1px solid var(--ad-line);
     background: var(--background-primary);
     color: var(--ad-ink);
@@ -32,14 +37,14 @@
     transition: all .16s ease;
 
     &:hover {
-      border-color: color-mix(in srgb, var(--ad-agent) 40%, var(--ad-line));
+      border-color: color-mix(in srgb, var(--ad-agent, var(--ad-ink)) 36%, var(--ad-line));
       transform: translateY(-1px);
     }
 
     &.is-on {
-      border-color: color-mix(in srgb, var(--ad-agent) 52%, var(--ad-line));
-      background: var(--ad-agent-soft);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-agent) 12%, transparent);
+      border-color: color-mix(in srgb, var(--ad-agent, var(--ad-ink)) 36%, var(--ad-line));
+      background: color-mix(in srgb, var(--ad-agent, var(--ad-ink)) var(--ad-pill-bg-mix, 6%), var(--background-primary));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-agent, var(--ad-ink)) 10%, transparent);
     }
 
     & .ad-glyph {
@@ -62,7 +67,7 @@
     &.ad-target--sm {
       padding: 6px 9px;
       font-size: 11px;
-      border-radius: 999px;
+      border-radius: var(--ad-pill-radius, 999px);
     }
   }
 
@@ -135,10 +140,13 @@
     justify-content: space-between;
   }
 
-  & .ad-effort__stop {
+  & .ad-effort__stop,
+  & button.ad-effort__stop {
     appearance: none;
     border: 0;
     background: transparent;
+    box-shadow: none;
+    min-height: 0;
     padding: 0;
     width: 14px;
     height: 14px;
@@ -211,10 +219,18 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 
-  & .ad-modelpick__item {
+  & .ad-modelpick__item,
+  & button.ad-modelpick__item {
     appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    min-height: 0;
     min-width: 0;
     text-align: left;
+    box-shadow: none;
+    line-height: 1.35;
     border: 1px solid var(--ad-line);
     border-radius: 9px;
     background: var(--background-primary);
@@ -234,9 +250,10 @@
 
   & .ad-modelpick__top {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 6px;
+    width: 100%;
   }
 
   & .ad-modelpick__name {
@@ -261,35 +278,11 @@
   }
 }
 
-/* ---------- 4. 能力胶囊、费用与状态徽章（跨弹窗与目录复用） ---------- */
-
-.ad-cap {
-  font-size: 9px;
-  border: 1px solid var(--ad-line);
-  border-radius: 999px;
-  padding: 1px 6px;
-  color: var(--ad-muted);
-}
+/* ---------- 4. 费用标签（其余胶囊已迁入 base/pills.css） ---------- */
 
 .ad-cost {
   font-size: 9px;
   color: var(--ad-faint);
-}
-
-.ad-badge {
-  font-size: 8px;
-  font-weight: 750;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  padding: 1px 4px;
-  background: var(--ad-ink);
-  color: var(--background-primary);
-
-  &.ad-badge--soft {
-    background: var(--background-modifier-hover);
-    color: var(--ad-muted);
-  }
 }
 
 /* ---------- 5. 模型目录与分组列表（Models Catalog） ---------- */

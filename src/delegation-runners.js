@@ -10,7 +10,7 @@ import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { parseCustomAcpEnv } from "./custom-acp.js";
-import { CodexDesktopRunner } from "./codex-desktop.js";
+import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { evaluatePermissionPolicy, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";
 import {
   expandedPathEntries,

@@ -12,6 +12,7 @@ export async function resolve(specifier, context, next) {
         export const Decoration = {
           replace(spec) { return { kind: "replace", ...spec }; },
           mark(spec) { return { kind: "mark", ...spec }; },
+          line(spec) { return { kind: "line", ...spec }; },
         };
         export const ViewPlugin = {
           fromClass(cls) { return { cls }; },
@@ -56,12 +57,14 @@ const {
   matchBriefLabels,
   matchRobotMark,
   matchMemAnchor,
+  matchContRef,
   agentFromClockLine,
   resolveLineAgent,
   recordIconsExtension,
+  applyRecordIcons,
 } = await import("../src/record-icons.js");
 const { syncSessionEntry } = await import("../src/journal.js");
-const { isBriefRecord, parseAiRecordRow, aiRecordGroups } = await import("../src/ai-records.js");
+const { isBriefRecord, parseAiRecordRow, aiRecordGroups, adBlockIdRanges } = await import("../src/ai-records.js");
 const { recordCopyText } = await import("../src/record-menu.js");
 
 // 1. 圆圈轮次前缀匹配：新格式 + 历史 💬 格式，跳过 ❓ / 📋 / 累计总结
@@ -273,6 +276,98 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.equal(memEl.children[0].tagName, "SVG");
   assert.equal(memEl.children[0].attrs.class, "ad-mem-anchor__icon");
   assert.match(memEl.title, /\^mem-415481c8/);
+
+  // 跨天续聊引用匹配、注释隐藏与徽标装饰（Live Preview + Reading View）
+  const contLine = "- 📎 续聊 [[2026_12_01#^abc123|优化三件套并制作推广卡片]] · 00:01–01:24 · 第 9–20 轮 · Antigravity <!-- ad-cont:0ydq2rxvs1:8704c85e -->";
+  const contHit = matchContRef(contLine);
+  assert.ok(contHit);
+  assert.equal(contLine.slice(contHit.prefixFrom, contHit.prefixTo), "📎 续聊 ");
+  assert.equal(contLine.slice(contHit.metaFrom, contHit.metaTo), " · 00:01–01:24 · 第 9–20 轮 · Antigravity");
+  assert.equal(contHit.agent, "antigravity");
+
+  const enContLine = "- 📎 Continued [[2026_12_01#^abc123|Spiral polish]] · 00:01–01:24 · Claude <!-- ad-cont:abc:def1 -->";
+  const enHit = matchContRef(enContLine);
+  assert.ok(enHit);
+  assert.equal(enHit.agent, "claude");
+
+  const hiddenOnlyCont = adBlockIdRanges(contLine);
+  assert.equal(hiddenOnlyCont.length, 1, "adBlockIdRanges hides trailing <!-- ad-cont:... --> even without ^ on line");
+  assert.equal(contLine.slice(hiddenOnlyCont[0].from, hiddenOnlyCont[0].to), " <!-- ad-cont:0ydq2rxvs1:8704c85e -->");
+
+  const contExt = recordIconsExtension({}, { antigravity: "data:image/png;base64,AAA" });
+  const contView = {
+    visibleRanges: [{ from: 0, to: contLine.length }],
+    state: {
+      doc: {
+        lines: 1,
+        lineAt() { return { from: 0, to: contLine.length, text: contLine, number: 1 }; },
+        line() { return { from: 0, to: contLine.length, text: contLine, number: 1 }; },
+      },
+      selection: { ranges: [{ from: contLine.length, to: contLine.length }] },
+    },
+  };
+  const contInst = new contExt.cls(contView);
+  assert.equal(contInst.decorations[0].value.kind, "line");
+  assert.equal(contInst.decorations[0].value.class, "ad-cont-line");
+  assert.equal(contInst.decorations[1].value.kind, "replace");
+  assert.equal(contInst.decorations[2].value.kind, "mark");
+  assert.equal(contInst.decorations[2].value.class, "ad-cont-meta");
+  const contBadgeEl = contInst.decorations[1].value.widget.toDOM({ dom: { ownerDocument: fakeDoc } });
+  assert.equal(contBadgeEl.className, "ad-cont-badge");
+  assert.equal(contBadgeEl.children.some((c) => c.className === "ad-cont-badge__agent"), true);
+
+  // Reading View post-processor on continuation ref <li>
+  const makeNode = (tag, text = "") => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      nodeType: tag === "#text" ? 3 : 1,
+      className: "",
+      _cls: new Set(),
+      dataset: {},
+      attrs: {},
+      children: [],
+      childNodes: [],
+      _text: text,
+      classList: {
+        add(...cs) { cs.forEach((c) => node._cls.add(c)); node.className = [...node._cls].join(" "); },
+        contains(c) { return node._cls.has(c); },
+      },
+      appendChild(c) { this.children.push(c); this.childNodes.push(c); return c; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      matches(sel) { return sel === "a.internal-link" && this.tagName === "A" && this._cls.has("internal-link"); },
+      closest() { return null; },
+      querySelector() { return null; },
+      querySelectorAll(sel) { return sel === "li" && this.tagName === "UL" ? this.children : []; },
+      replaceWith(rep) {
+        if (!this.parent) return;
+        const idx = this.parent.childNodes.indexOf(this);
+        if (idx >= 0) this.parent.childNodes[idx] = rep;
+      },
+      get textContent() { return this.nodeType === 3 ? this._text : (this.childNodes.length ? this.childNodes.map((c) => c.textContent).join("") : this._text); },
+      set textContent(v) { this._text = String(v); },
+    };
+    return node;
+  };
+  const ul2 = makeNode("ul");
+  ul2.ownerDocument = {
+    createElement: (tag) => makeNode(tag),
+    createElementNS: (_ns, tag) => makeNode(tag),
+  };
+  const li2 = makeNode("li");
+  li2.parent = ul2;
+  const tLead = makeNode("#text", "📎 续聊 ");
+  tLead.parent = li2;
+  const aLink = makeNode("a", "设计番茄骰子插件方案");
+  aLink.classList.add("internal-link");
+  aLink.parent = li2;
+  const tTail = makeNode("#text", " · 00:01–01:24 · Antigravity");
+  tTail.parent = li2;
+  li2.childNodes.push(tLead, aLink, tTail);
+  ul2.children.push(li2);
+  applyRecordIcons(ul2, { images: { antigravity: "data:image/png;base64,iVBORw0KGgo=" } });
+  assert.ok(li2.classList.contains("ad-cont-item"));
+  assert.equal(li2.childNodes[0].className, "ad-cont-badge");
+  assert.equal(li2.childNodes[2].className, "ad-cont-meta");
 }
 
 console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");

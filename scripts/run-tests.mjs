@@ -40,6 +40,7 @@ export const nodeTestBatches = [
     "steward-watch.test.mjs",
     "thread-replies.test.mjs",
     "reply-inbox.test.mjs",
+    "staged-queue.test.mjs",
     "work-mode.test.mjs",
   ],
   ["reactivated-archived-sessions.test.mjs"],

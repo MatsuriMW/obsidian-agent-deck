@@ -61,6 +61,7 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
     ["- needok 待授权", "NEEDOK", "needok"],
     ["- todoforai 交给 AI", "TODOFORAI", "todoforai"],
     ["- todo4ai 交给 AI", "TODO4AI", "todo4ai"],
+    ["- todo4AI 交给 AI", "TODO4AI", "todo4AI"],
     ["> - todo 引用待办", "TODO", "todo"],
     ["## todo 标题任务", "TODO", "todo"],
     ["- [ ] doing 复选框任务", "DOING", "doing"],
@@ -231,6 +232,7 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
     ["LI", "todo 写文档"],
     ["LI", "done 完成任务"],
     ["LI", "todo4ai 交给 AI"],
+    ["LI", "todo4AI 交给 AI"],
     ["LI", "in-progress 推进中"],
     ["LI", "Now we ship"],
   ].map(([tag, txt]) => {
@@ -251,12 +253,65 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
   check("reading view handles lowercase digit keyword todo4ai",
     hostItems[2].childNodes[0].attrs["data-task-keyword"] === "TODO4AI" && hostItems[2].childNodes[0].textContent === "todo4ai",
     hostItems[2].childNodes);
-  check("reading view handles lowercase hyphenated in-progress",
-    hostItems[3].childNodes[0].attrs["data-task-keyword"] === "IN-PROGRESS" && hostItems[3].childNodes[0].textContent === "in-progress",
+  check("reading view handles mixed-case keyword todo4AI",
+    hostItems[3].childNodes[0].attrs["data-task-keyword"] === "TODO4AI" && hostItems[3].childNodes[0].textContent === "todo4AI",
     hostItems[3].childNodes);
-  check("reading view leaves Title Case prose untouched",
-    hostItems[4].childNodes.length === 1 && hostItems[4].childNodes[0].nodeType === 3,
+  check("reading view handles lowercase hyphenated in-progress",
+    hostItems[4].childNodes[0].attrs["data-task-keyword"] === "IN-PROGRESS" && hostItems[4].childNodes[0].textContent === "in-progress",
     hostItems[4].childNodes);
+  check("reading view leaves Title Case prose untouched",
+    hostItems[5].childNodes.length === 1 && hostItems[5].childNodes[0].nodeType === 3,
+    hostItems[5].childNodes);
+
+  // todo4AI / todo4ai renders dual TODO+Robot icon widget and keyword.css uppercases task keywords
+  const todo4AiIcons = new IconExt2(makeView(["- todo4ai 交给 AI", "- todo4AI 交给 AI"]));
+  check("todo4ai/todo4AI emit bot icon widgets with canonical data-kw TODO4AI",
+    todo4AiIcons.decorations.length === 2
+    && todo4AiIcons.decorations.every((d) => d.value.spec.widget.kind === "bot" && d.value.spec.widget.keyword === "TODO4AI"),
+    todo4AiIcons.decorations);
+
+  const prevDoc = globalThis.document;
+  const prevParser = globalThis.DOMParser;
+  try {
+    const mkSvgNode = (cls) => ({ nodeType: 1, tagName: "SVG", className: cls || "", children: [] });
+    globalThis.DOMParser = class {
+      parseFromString(html) {
+        const cls = /class="([^"]+)"/.exec(html)?.[1] || "";
+        return { documentElement: mkSvgNode(cls) };
+      }
+    };
+    globalThis.document = {
+      createElement(tag) {
+        const attrs = {};
+        return {
+          tagName: tag.toUpperCase(),
+          className: "",
+          attrs,
+          children: [],
+          setAttribute(k, v) { attrs[k] = String(v); },
+          appendChild(c) { this.children.push(c); return c; },
+        };
+      },
+      importNode(n) { return n; },
+    };
+    const dom = todo4AiIcons.decorations[0].value.spec.widget.toDOM();
+    check("TODO4AI icon widget renders TODO + Robot dual SVGs",
+      dom.className.includes("tsq-ico-bot")
+      && dom.attrs["data-kw"] === "TODO4AI"
+      && dom.children.length === 2
+      && dom.children[0].className === "tsq-ico__todo"
+      && dom.children[1].className === "tsq-ico__bot",
+      dom);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.DOMParser = prevParser;
+  }
+
+  const { readFileSync } = await import("node:fs");
+  const keywordCss = readFileSync(new URL("../src/styles/views/keyword.css", import.meta.url), "utf8");
+  check("keyword.css uppercases formatted task keywords in live preview and reading view",
+    keywordCss.includes("text-transform: uppercase") && keywordCss.includes("tsq-ico-bot"),
+    keywordCss.slice(0, 200));
 }
 
 if (fail) { console.log(`\n${fail} FAILED`); process.exit(1); }

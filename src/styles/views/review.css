@@ -267,9 +267,9 @@
   & :is(.ad-review__insight, button.ad-review__insight, button.ad-review__chip) {
     height: auto;
     padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--ad-line);
-    color: var(--ad-muted);
+    border-radius: var(--ad-pill-radius);
+    border: 1px solid var(--ad-pill-neutral-bd);
+    color: var(--ad-pill-neutral-fg);
     box-shadow: none;
   }
 
@@ -288,7 +288,8 @@
   }
 
   & :is(button.ad-review__insight, button.ad-review__chip)[aria-pressed="true"] {
-    border-color: var(--interactive-accent);
+    border-color: color-mix(in srgb, var(--ad-ink) 32%, var(--ad-line));
+    background: var(--ad-pill-neutral-bg);
     color: var(--ad-ink);
     font-weight: 600;
   }

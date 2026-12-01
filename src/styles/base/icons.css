@@ -1,0 +1,127 @@
+/* ==========================================================================
+   [基础层 6/8] 图标、Agent 徽标、状态栏与点阵动画（base/icons.css）
+   --------------------------------------------------------------------------
+   包含：行内图标统一居中与 --ad-ico 尺寸表、PNG Agent 徽标、旋转加载、
+         底部状态栏计数、以及 3×3 点阵等待动画（配合 src/lattice.js）。
+   ========================================================================== */
+
+/* ---------- 1. 行内图标容器与统一 SVG 尺寸表 ---------- */
+
+.ad-icon,
+.ad-glyph,
+.ad-tabicon,
+.ad-btn__icon,
+.ad-iconbtn__icon,
+.ad-arrow__icon,
+.ad-state__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+
+  & svg {
+    display: block;
+  }
+}
+
+.ad-icon svg {
+  width: 1em;
+  height: 1em;
+  stroke-width: 2;
+}
+
+.ad-glyph {
+  width: 1em;
+  height: 1em;
+  flex: none;
+
+  & svg {
+    width: 1em;
+    height: 1em;
+  }
+
+  &.ad-glyph--img {
+    overflow: hidden;
+    border-radius: 24%;
+  }
+}
+
+/* PNG 形式的 Agent 徽标（如 Antigravity / Cursor），禁止拖拽图片本身 */
+.ad-agentimg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 24%;
+  -webkit-user-drag: none;
+}
+
+/* 按钮与导航内嵌图标尺寸表 */
+.ad-iconbtn,
+.ad-star,
+.ad-arrow      { --ad-ico: 14px; }
+
+.ad-tabicon      { --ad-ico: 14px; margin-right: 5px; flex: none; }
+.ad-btn__icon    { --ad-ico: 13px; margin-right: 5px; flex: none; }
+.ad-state__icon  { --ad-ico: 10px; }
+.ad-iconbtn__icon { --ad-ico: 15px; color: var(--text-muted); }
+.ad-arrow__icon  { --ad-ico: 14px; color: var(--text-muted); }
+
+:is(.ad-tabicon, .ad-btn__icon, .ad-state__icon) svg {
+  width: var(--ad-ico);
+  height: var(--ad-ico);
+}
+
+:is(.ad-iconbtn, .ad-star, .ad-arrow, .ad-iconbtn__icon, .ad-arrow__icon) svg.svg-icon {
+  width: var(--ad-ico);
+  height: var(--ad-ico);
+}
+
+:is(.ad-iconbtn__icon, .ad-arrow__icon) svg {
+  stroke-width: 2;
+}
+
+.ad-spin svg {
+  animation: ad-spin 1.2s linear infinite;
+}
+
+.ad-statusbar {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+
+  &:hover {
+    color: var(--text-normal);
+  }
+}
+
+/* ---------- 2. 3×3 点阵等待动画（配合 src/lattice.js） ---------- */
+
+.ad-lattice {
+  --ad-ll-cell: 3px;
+  --ad-ll-gap: 1px;
+  --ad-ll-idle: .28;
+  display: inline-grid;
+  grid-template-columns: repeat(3, var(--ad-ll-cell));
+  gap: var(--ad-ll-gap);
+  flex: none;
+  vertical-align: middle;
+
+  .ad-btn__icon & {
+    --ad-ll-cell: 3.5px;
+    --ad-ll-idle: .3;
+  }
+
+  & .ad-lattice__cell {
+    width: var(--ad-ll-cell);
+    height: var(--ad-ll-cell);
+    border-radius: 50%;
+    background: currentColor;
+    opacity: var(--ad-ll-idle);
+    animation: ad-ll-on var(--ad-ll-cycle) cubic-bezier(.77, 0, .175, 1) infinite;
+
+    &[data-hole] {
+      animation: none;
+      opacity: calc(var(--ad-ll-idle) * .47);
+    }
+  }
+}

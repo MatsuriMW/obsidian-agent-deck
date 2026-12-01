@@ -48,7 +48,7 @@ process.env.CINDY_DATA_DIR = cindyDir;
 process.env.XDT_USER_DATA_DIR = "";
 process.env.T3_DATA_DIR = t3Dir;
 
-const { cindyDataDirs, cindyDatabases, cleanCindyText } = await import("../src/cindy-sessions.js");
+const { cindyDataDirs, cindyDatabases, cleanCindyText } = await import("../src/adapters/cindy-sessions.js");
 const { desktopQuery, toSqliteUriPath, desktopSessions, desktopMessages, cindyDelegatedSids, t3CodeDelegatedSids } = await import("../src/desktop-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION, projectName, isScratchCwd, normalizeProjectRoot } = await import("../src/readers.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday } = await import("../src/constants.js");
@@ -58,7 +58,7 @@ const J = await import("../src/journal.js");
 const { sessionDeepLink } = await import("../src/delegation.js");
 const { detectInstalledHarnesses } = await import("../src/harness-detect.js");
 const { extractToolCallsFromDesktopDb, runSecurityAudit } = await import("../src/security-audit.js");
-const { recommendPrimaryAgents } = await import("../src/settings-agents.js");
+const { recommendPrimaryAgents } = await import("../src/settings/agents.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { DashboardData } = await import("../src/dashboard-data.js");
 const { JournalSync } = await import("../src/sync.js");

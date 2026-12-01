@@ -6,10 +6,10 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
-import { querySqliteRows } from "./sqlite.js";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, resolveNodeBinary, writeAtomicSync } from "./platform.js";
-import { checkProcessRunning } from "./security.js";
+import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
+import { querySqliteRows } from "../sqlite.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, resolveNodeBinary, writeAtomicSync } from "../platform.js";
+import { checkProcessRunning } from "../security.js";
 
 const fsp = fs.promises;
 

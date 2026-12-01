@@ -24,7 +24,7 @@ if (process.platform === "win32") {
   delete process.env.APPDATA;
 }
 
-const TS = await import("../src/trae-sessions.js");
+const TS = await import("../src/adapters/trae-sessions.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { conversationMessages, conversationMarkdown, readConversation } = await import("../src/conversation.js");
 const { extractToolCallsFromJsonl } = await import("../src/security-audit.js");

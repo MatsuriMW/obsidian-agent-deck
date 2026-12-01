@@ -8,16 +8,16 @@ import { dayKey, dayKeyToday } from "./constants.js";
 import { osUserDataDir } from "./platform.js";
 import { querySqliteRows } from "./sqlite.js";
 import { desktopSessions, desktopMessages, t3CodeDelegatedSids, cindyDelegatedSids, orcaDelegatedSids } from "./desktop-sessions.js";
-import { teleAgentDatabases } from "./teleagent.js";
-import { cindyDatabases } from "./cindy-sessions.js";
-import { orcaDatabases } from "./orca-sessions.js";
+import { teleAgentDatabases } from "./adapters/teleagent.js";
+import { cindyDatabases } from "./adapters/cindy-sessions.js";
+import { orcaDatabases } from "./adapters/orca-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
-import { readCursorDbMeta } from "./cursor-sessions.js";
-import { discoverGrokBotStorage, parseGrokBotTranscript } from "./grok-bot-sessions.js";
-import { discoverMuseConversations, parseMuseConversation } from "./muse-sessions.js";
-import { discoverKimiCodeSessions, parseKimiCodeSession } from "./kimicode-sessions.js";
-import { discoverDoubaoWorkConversations } from "./doubaowork-sessions.js";
-import { discoverGeminiCliSessions, parseGeminiCliSession } from "./gemini-cli-sessions.js";
+import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
+import { discoverGrokBotStorage, parseGrokBotTranscript } from "./adapters/grok-bot-sessions.js";
+import { discoverMuseConversations, parseMuseConversation } from "./adapters/muse-sessions.js";
+import { discoverKimiCodeSessions, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
+import { discoverDoubaoWorkConversations } from "./adapters/doubaowork-sessions.js";
+import { discoverGeminiCliSessions, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
 import {
   codexStateFiles,
   isPlaceholderClientTitle,

@@ -31,9 +31,8 @@ export default {
     "(the model was not asked, so new sessions were recorded under their own titles: {error})",
   "没有要改的：会话都已经记过了，或者还太短（不到 {min} 分钟）":
     "Nothing to change: every session is already recorded, or still too short (under {min} minutes)",
-  "- 📎 今天 {span} 续聊：{target}{meta}": "- 📎 Continued today {span}: {target}{meta}",
-  "- 📎 今天续聊：{target}{meta}": "- 📎 Continued today: {target}{meta}",
-  "（{meta}）": " ({meta})",
+  "- 📎 续聊 {target} · {meta}": "- 📎 Continued {target} · {meta}",
+  "- 📎 续聊 {target}": "- 📎 Continued {target}",
   "第 {from}–{to} 轮": "Rounds {from}–{to}",
   "跨天续聊引用：{target}": "Cross-day continuation ref: {target}",
 

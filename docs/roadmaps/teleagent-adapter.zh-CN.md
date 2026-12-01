@@ -6,7 +6,7 @@
 ## 0. 结论
 
 - **可以接入**，定位为第 12 家 Agent（上游 1.13.x 已有 11 家）：**只读追踪 + 复制交接式委派**，与 WorkBuddy 同档（`desktopHandoffOnly`）。
-- **不做**后台执行、不做终端交互委派：桌面端没有 CLI/ACP，`/usr/bin/teleagent` 只是 GUI 启动器，按 [`acp-integration.zh-CN.md`](acp-integration.zh-CN.md) 第 1 条「无 CLI 的客户端不纳入委派」处理。
+- **不做**后台执行、不做终端交互委派：桌面端没有 CLI/ACP，`/usr/bin/teleagent` 只是 GUI 启动器，按 [`acp-integration.zh-CN.md`](../specs/acp-integration.zh-CN.md) 第 1 条「无 CLI 的客户端不纳入委派」处理。
 - 相对 WorkBuddy 的两个有利条件：
   1. 会话**全部落在本地 SQLite**（本机样本 115 个会话里 106 个是云端路径或空目录，说明云电脑会话也会出现在本地库），只读追踪不依赖客户端保持运行；
   2. `teleagent.db` 与 **OpenCode 同构**（`session` / `message` / `part`），可复用现有 `src/desktop-sessions.js`，不必新写解析器。

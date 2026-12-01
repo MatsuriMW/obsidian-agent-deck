@@ -1,10 +1,10 @@
 // Agent Deck — settings modals (custom model & custom ACP agent).
 
 import { Notice, Modal } from "obsidian";
-import { AGENTS } from "./constants.js";
-import { modelCatalogAgents } from "./agent-registry.js";
-import { normalizeCustomAcpId, normalizeCustomAcpEntry } from "./custom-acp.js";
-import { t } from "./i18n.js";
+import { AGENTS } from "../constants.js";
+import { modelCatalogAgents } from "../agent-registry.js";
+import { normalizeCustomAcpId, normalizeCustomAcpEntry } from "../custom-acp.js";
+import { t } from "../i18n.js";
 
 export class AddModelModal extends Modal {
   constructor(app, plugin, onAdd, existing = null, { defaultAgent = "" } = {}) {

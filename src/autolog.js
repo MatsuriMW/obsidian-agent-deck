@@ -117,8 +117,8 @@ export class AutoLog {
   }
 
   // 只改前后不一样的那几行；这期间日记被改过就不写，返回 false
-  async write(file, base, next, { cleanup = true } = {}) {
-    if (cleanup) next = ensureTopRule(J.cleanCompletedIdentifiers(next));
+  async write(file, base, next, { cleanup = true, keepIds = null } = {}) {
+    if (cleanup) next = ensureTopRule(J.cleanCompletedIdentifiers(next, new Set(), keepIds));
     if (base === next) return true;
     const v = this.viewFor(file);
     if (v) {
@@ -572,9 +572,11 @@ export class AutoLog {
         }
         await this.processDay(originDay, originFile, originList, day, arch, { dry, fallback, manual, notify }, report, shiftMin);
       }
-      if (crossByOrigin.size) await this.syncCrossDayRefs(day, file, crossByOrigin, report);
       const archived = await this.archivePast(arch, day);
       if (archived.length) report.updated = true;
+      if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
+        await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
+      }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
       await this.p.saveSettings();
       this._layoutWarned = "";
@@ -846,10 +848,10 @@ export class AutoLog {
         const merged = new Map();
         for (const [k, segs] of byKey) merged.set(k, unionSegs([...(work[k] || []).filter((s) => s[1] != null), ...segs]));
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "");
-        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text)));
+        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), this.crossDayKeepIds(day)));
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
-        if (!(await this.write(file, base, text))) {
+        if (!(await this.write(file, base, text, { keepIds: this.crossDayKeepIds(day) }))) {
           this.cfg.autoLogState[day] = JSON.parse(snap);
           if (day === todayDay) report.error = t("日记正在被改，这一轮没写");
           return;
@@ -865,17 +867,74 @@ export class AutoLog {
     }
   }
 
+  crossDayKeepIds(day) {
+    const keep = new Set();
+    for (const rec of Object.values(this.cfg.autoLogState?.[day] || {})) {
+      if (rec?.crossDayLinked && rec.blockId) keep.add(rec.blockId);
+    }
+    return keep.size ? keep : null;
+  }
+
+  async ensureOriginAnchor(originFile, originRec, sid, originTextCache = null) {
+    let originText = originTextCache?.get(originFile.path);
+    if (originText == null) {
+      originText = await this.read(originFile);
+      originTextCache?.set(originFile.path, originText);
+    }
+    const found = originRec
+      ? J.findTask(originText, originRec.key, originRec.blockId || "", sid)
+      : J.findSessionTask(originText, sid);
+    if (!found) return null;
+    let blockId = found.blockId || "";
+    if (!blockId) {
+      await serializeNote(this.p, originFile.path, async () => {
+        const curText = await this.read(originFile);
+        const curFound = originRec
+          ? J.findTask(curText, originRec.key, originRec.blockId || "", sid)
+          : J.findSessionTask(curText, sid);
+        if (!curFound) return;
+        if (curFound.blockId) { blockId = curFound.blockId; return; }
+        const crlf = /\r\n/.test(curText);
+        const lines = curText.replace(/\r\n/g, "\n").split("\n");
+        const perm = J.permanentBlockId(sid, curText);
+        lines[curFound.line] = `${lines[curFound.line].trimEnd()} ^${perm}`;
+        const nextOrigin = lines.join(crlf ? "\r\n" : "\n");
+        if (await this.write(originFile, curText, nextOrigin, { cleanup: false })) {
+          blockId = perm;
+          originText = nextOrigin;
+          originTextCache?.set(originFile.path, nextOrigin);
+        }
+      });
+    }
+    if (originRec && blockId) {
+      originRec.blockId = blockId;
+      originRec.crossDayLinked = true;
+    }
+    const originLines = originText.replace(/\r\n/g, "\n").split("\n");
+    const originTitle = J.splitTask(originLines[found.line] || "")?.title || originRec?.label || "";
+    const originBase = originFile.basename || originFile.path.replace(/\\/g, "/").replace(/\.md$/i, "").split("/").pop();
+    return { blockId, title: originTitle, originBase };
+  }
+
   // 跨天续聊时在当天日记补一条轻量引用，指向起始日条目，既留痕迹又不复制整块任务。
-  async syncCrossDayRefs(day, file, crossByOrigin, report) {
-    if (!crossByOrigin?.size || !file) return;
+  async syncCrossDayRefs(day, file, crossByOrigin, todaySummaryList = [], report = { changes: [] }) {
+    if (!file) return;
     const todayStart = startOfDay(Date.now(), this.cfg);
     const background = new Set(Object.values(this.p.jobs || {}).filter((job) => job.destination === "background").map((job) => job.sessionId));
     const refs = [];
-    for (const [originDay, crossList] of crossByOrigin) {
+    const originTextCache = new Map();
+    const buildRounds = (sid) => {
+      const meta = this.usage?.meta?.get?.(sid) || {};
+      const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
+      const nums = rawRounds
+        .map((r, idx) => (r && ((r.at && r.at >= todayStart) || (r.doneAt && r.doneAt >= todayStart)) ? (Number(r.n) || idx + 1) : 0))
+        .filter((n) => n > 0);
+      return nums.length ? { from: Math.min(...nums), to: Math.max(...nums) } : null;
+    };
+    const seenShorts = new Set();
+    for (const [originDay, crossList] of crossByOrigin || []) {
       const originFile = this.journalFile(originDay);
       if (!originFile) continue;
-      const originText = await this.read(originFile);
-      const originBase = originFile.basename || originFile.path.replace(/\\/g, "/").replace(/\.md$/i, "").split("/").pop();
       for (const xToday of crossList) {
         if (!xToday?.segs?.length) continue;
         if (!this.agentOn(xToday.agent) || background.has(xToday.sid)) continue;
@@ -884,27 +943,57 @@ export class AutoLog {
         if (this.isSubagent(xToday.sid)) continue;
         const originRec = this.cfg.autoLogState?.[originDay]?.[xToday.sid];
         if (originRec?.skip || originRec?.gone) continue;
-        const found = originRec
-          ? J.findTask(originText, originRec.key, originRec.blockId || "", xToday.sid)
-          : J.findSessionTask(originText, xToday.sid);
-        if (!found) continue;
-        const meta = this.usage?.meta?.get?.(xToday.sid) || {};
-        const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
-        const todayRoundNums = rawRounds
-          .map((r, idx) => (r && ((r.at && r.at >= todayStart) || (r.doneAt && r.doneAt >= todayStart)) ? (Number(r.n) || idx + 1) : 0))
-          .filter((n) => n > 0);
-        const rounds = todayRoundNums.length ? { from: Math.min(...todayRoundNums), to: Math.max(...todayRoundNums) } : null;
-        const blockId = found.blockId || "";
-        const target = blockId ? `[[${originBase}#^${blockId}]]` : `[[${originBase}]]`;
+        const ensured = await this.ensureOriginAnchor(originFile, originRec, xToday.sid, originTextCache);
+        if (!ensured) continue;
+        const target = ensured.blockId ? `[[${ensured.originBase}#^${ensured.blockId}]]` : `[[${ensured.originBase}]]`;
         const line = J.crossDayRefLine({
           sid: xToday.sid,
-          originBase,
-          blockId,
+          originBase: ensured.originBase,
+          blockId: ensured.blockId,
+          title: ensured.title || xToday.title || "",
           segs: xToday.segs,
           agent: agentName(xToday.agent),
-          rounds,
+          rounds: buildRounds(xToday.sid),
         });
-        refs.push({ sid: xToday.sid, line, target });
+        seenShorts.add(J.shortSessionId(xToday.sid));
+        refs.push({ sid: xToday.sid, line, target, existingOnly: false });
+      }
+    }
+    // 补自愈当天已存在但起始日任务已归档/脱离 crossByOrigin 的未手改续聊引用（确保原任务保留持久块号以便跳转）
+    const curTodayText = await this.read(file);
+    if (curTodayText.includes("<!-- ad-cont:")) {
+      const byShort = new Map();
+      for (const d of Object.keys(this.cfg.autoLogState || {}).sort()) {
+        if (d === day) continue;
+        for (const [sid, rec] of Object.entries(this.cfg.autoLogState[d] || {})) {
+          if (!rec || rec.skip || rec.gone) continue;
+          const sh = J.shortSessionId(sid);
+          if (!seenShorts.has(sh)) byShort.set(sh, { originDay: d, sid, rec });
+        }
+      }
+      const sumBySid = new Map((todaySummaryList || []).map((s) => [s.sid, s]));
+      for (const m of curTodayText.matchAll(/<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/g)) {
+        const hit = byShort.get(m[1]);
+        if (!hit || seenShorts.has(m[1])) continue;
+        seenShorts.add(m[1]);
+        const originFile = this.journalFile(hit.originDay);
+        if (!originFile) continue;
+        const ensured = await this.ensureOriginAnchor(originFile, hit.rec, hit.sid, originTextCache);
+        if (!ensured) continue;
+        const sumEntry = sumBySid.get(hit.sid);
+        const meta = this.usage?.meta?.get?.(hit.sid) || {};
+        const agentId = sumEntry?.agent || hit.rec.agent || meta.agent || "";
+        const target = ensured.blockId ? `[[${ensured.originBase}#^${ensured.blockId}]]` : `[[${ensured.originBase}]]`;
+        const line = J.crossDayRefLine({
+          sid: hit.sid,
+          originBase: ensured.originBase,
+          blockId: ensured.blockId,
+          title: ensured.title || sumEntry?.title || "",
+          segs: sumEntry?.segs || [],
+          agent: agentName(agentId),
+          rounds: buildRounds(hit.sid),
+        });
+        refs.push({ sid: hit.sid, line, target, existingOnly: true });
       }
     }
     if (!refs.length) return;
@@ -914,8 +1003,8 @@ export class AutoLog {
       let text = base;
       const insertedTargets = [];
       for (const ref of refs) {
-        if (linked.has(ref.sid) || J.findSessionTask(text, ref.sid)) continue;
-        const up = J.upsertCrossDayRef(text, ref.sid, ref.line, (t, blk) => this.placeBlock(t, blk));
+        if (!ref.existingOnly && (linked.has(ref.sid) || J.findSessionTask(text, ref.sid))) continue;
+        const up = J.upsertCrossDayRef(text, ref.sid, ref.line, ref.existingOnly ? null : (t, blk) => this.placeBlock(t, blk));
         if (up.changed) text = up.text;
         if (up.inserted) insertedTargets.push(ref.target);
       }
@@ -974,7 +1063,7 @@ export class AutoLog {
         J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta });
         out.push(rec.label);
       }
-      if (text !== base && !(await this.write(file, base, text))) {
+      if (text !== base && !(await this.write(file, base, text, { keepIds: this.crossDayKeepIds(day) }))) {
         // 那一天的日记正在被改：这一轮跳过，状态改回去
         for (const [sid, rec] of hits) {
           const b = before.get(sid);

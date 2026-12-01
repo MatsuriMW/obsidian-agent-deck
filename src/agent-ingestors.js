@@ -5,8 +5,8 @@
 // agents can be registered without modifying `src/readers.js`.
 
 import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
-import { ingestCursorEvent } from "./cursor-sessions.js";
-import { ingestTraeEvent } from "./trae-sessions.js";
+import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
+import { ingestTraeEvent } from "./adapters/trae-sessions.js";
 import { t } from "./i18n.js";
 
 const DSH_TOUCH = new Set([
@@ -411,6 +411,33 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
 }
 
 // ---- Antigravity ----
+const AGY_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+const AGY_GEMINI_INTERNAL_RE = /\/\.gemini(?:\/|$)/i;
+const AGY_MENTION_PATH_RE = /@\[((?:[A-Za-z]:(?:\\|\/(?!\/))|\/)[^\]]+)\]/g;
+const AGY_INLINE_PATH_RE = /(?:^|[\s([{"'「（`])((?:\/Users\/|\/home\/|[A-Za-z]:(?:\\|\/(?!\/)))[^\s`"'<>)\]）}」】，。；：！？]+)/g;
+
+function isIgnoredAntigravityPath(p) {
+  return !p || AGY_URI_SCHEME_RE.test(p) || AGY_GEMINI_INTERNAL_RE.test(p.replace(/\\/g, "/"));
+}
+
+function cleanAntigravityPathCandidate(raw) {
+  return String(raw || "").trim().replace(/[.,;:!?]+$/, "");
+}
+
+export function extractAntigravityPromptPath(text) {
+  const s = String(text || "");
+  if (!s) return "";
+  for (const re of [AGY_MENTION_PATH_RE, AGY_INLINE_PATH_RE]) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const cand = cleanAntigravityPathCandidate(m[1]);
+      if (!isIgnoredAntigravityPath(cand)) return cand;
+    }
+  }
+  return "";
+}
+
 export function ingestAntigravityLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
   let d;
@@ -440,9 +467,13 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     const mMod = /Model Selection` from `[^`]*` to `([^`]+)`/.exec(raw);
     if (mMod) fc.model = mMod[1];
     const text = cleanUserPrompt(raw);
-    const mPath = /@\[((?:[A-Za-z]:[\\/]|\/)[^\]]+)\]/.exec(text) || /((?:\/Users\/|[A-Za-z]:[\\/])[^\s`"'<>)\]]+)/.exec(text);
-    if (mPath && !fc.cwd) {
-      fc.cwd = ctx.inferWorkspaceRoot(mPath[1]);
+    if (!fc.cwd || fc.cwd === "~") {
+      const promptPath = extractAntigravityPromptPath(text);
+      const inferred = promptPath ? ctx.inferWorkspaceRoot(promptPath) : "";
+      if (inferred) {
+        fc.cwd = inferred;
+        fc.cwdFromPrompt = true;
+      }
     }
     const { day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd || "~", "antigravity");
     const v = usage.liveOf(fc, sid, ms);
@@ -475,9 +506,19 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
       for (const tc of tools) {
         const inp = unquoteArgs(tc.args);
         const p0 = inp.Path || inp.TargetFile || inp.SearchPath || inp.DirectoryPath || "";
-        if (p0 && typeof p0 === "string" && (p0.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p0)) && (!fc.cwd || fc.cwd === "~") && !p0.replace(/\\/g, "/").includes("/.gemini/")) {
-          fc.cwd = ctx.inferWorkspaceRoot(p0);
-          s.cwd = fc.cwd; s.proj = ctx.projectName(fc.cwd);
+        if (
+          p0 && typeof p0 === "string"
+          && (p0.startsWith("/") || /^[A-Za-z]:(?:\\|\/(?!\/))/.test(p0))
+          && !AGY_URI_SCHEME_RE.test(p0)
+          && (!fc.cwd || fc.cwd === "~" || fc.cwdFromPrompt)
+          && !p0.replace(/\\/g, "/").includes("/.gemini/")
+        ) {
+          const inferred = ctx.inferWorkspaceRoot(p0);
+          if (inferred) {
+            fc.cwd = inferred;
+            fc.cwdFromPrompt = false;
+            s.cwd = fc.cwd; s.proj = ctx.projectName(fc.cwd);
+          }
         }
         v.step = stepText(tc.name, inp);
       }

@@ -18,7 +18,7 @@ export { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, parseMirr
 export const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
 export const CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
 // 任务关键词，长的在前（TODOFORAI 在 TODO 前、WAITING 在 WAIT 前），并要求词边界且只匹配全大写或全小写
-export const TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}`;
+export const TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}|todo4AI`;
 export const KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
 const KW_WORD_RE = KEYWORD_RE;
 
@@ -126,7 +126,7 @@ export function makeBlockId(seed = "", agent = "", slug = "") {
 
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
-export function cleanCompletedIdentifiers(text, trackedIds = new Set()) {
+export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null) {
   const crlf = /\r\n/.test(text);
   const lines = text.replace(/\r\n/g, "\n").split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
   const record = raw => RECORD_LINE_RE.test(raw) || /^\s*[-*+]\s+⏳\s/.test(raw);
@@ -146,10 +146,16 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set()) {
     if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent])) continue;
     if (i !== parent && !record(lines[i])) continue;
     const id = blockIdOf(lines[i]);
-    if (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id))) lines[i] = stripBlockId(lines[i]);
+    if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
     if (record(lines[i])) lines[i] = lines[i].replace(RECORD_PROVENANCE_RE, "");
   }
   return lines.join(crlf ? "\r\n" : "\n");
+}
+
+export function permanentBlockId(seed = "", text = "") {
+  const h = shortSessionId(seed || String(Date.now())) + "012345";
+  for (let i = 0; i <= h.length - 6; i++) { const id = h.slice(i, i + 6); if (!text.includes(`^${id}`)) return id; }
+  return h.slice(0, 6);
 }
 
 export function ensureBlockId(line, preferId = "") {
@@ -204,17 +210,17 @@ export function clockLine(indent, segs, who, tok = 0, ellipsis = false) {
 }
 
 // 跨天续聊在当天日记留一条轻量引用，指向起始日条目并带署名与防手改签名。
-export function crossDayRefLine({ sid, originBase, blockId = "", segs = [], agent = "", rounds = null }) {
-  const target = blockId ? `[[${originBase}#^${blockId}]]` : `[[${originBase}]]`;
+export function crossDayRefLine({ sid, originBase, blockId = "", title = "", segs = [], agent = "", rounds = null }) {
+  const link = blockId ? `${originBase}#^${blockId}` : originBase;
+  const cleanAlias = stripInlineTitleMarkup(title || "").replace(/\|/g, "·").replace(/[\r\n[\]]/g, " ").replace(/\s+/g, " ").trim();
+  const alias = Array.from(cleanAlias).slice(0, 48).join("").trim();
+  const target = alias ? `[[${link}|${alias}]]` : `[[${link}]]`;
   const { text: span } = formatClockSegs(segs, { max: 4, ellipsis: true });
   const roundTag = rounds?.from > 0
     ? (rounds.to > rounds.from ? t("第 {from}–{to} 轮", { from: rounds.from, to: rounds.to }) : t("第 {n} 轮", { n: rounds.from }))
     : "";
-  const metaParts = [agent, roundTag].filter(Boolean);
-  const meta = metaParts.length ? t("（{meta}）", { meta: metaParts.join(" · ") }) : "";
-  const body = span
-    ? t("- 📎 今天 {span} 续聊：{target}{meta}", { span, target, meta })
-    : t("- 📎 今天续聊：{target}{meta}", { target, meta });
+  const meta = [span, roundTag, agent].filter(Boolean).join(" · ");
+  const body = meta ? t("- 📎 续聊 {target} · {meta}", { target, meta }) : t("- 📎 续聊 {target}", { target });
   return `${body} <!-- ad-cont:${shortSessionId(sid)}:${clockHash(body)} -->`;
 }
 

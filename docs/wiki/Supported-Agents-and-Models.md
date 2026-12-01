@@ -94,7 +94,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 
 ## 五、当前受限与各客户端边界
 
-1. **Windows 桌面端**。Windows 支持会话追踪、Dashboard、日记、记忆、看板和后台 CLI/ACP 委派。终端委派和续聊已在 Windows Server 2025 上用系统终端、WezTerm 和 WSL tmux 验证。Windows 11 ARM64 另有 Obsidian 界面回归记录。菜单栏助手仅支持 macOS。各 Agent 的桌面唤起能力见上方矩阵，实测范围见 [交接记录](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/docs/task-workflow.zh-CN.md)。
+1. **Windows 桌面端**。Windows 支持会话追踪（本地 SQLite 库优先走 Obsidian 内置 `node:sqlite`，免单独装 `sqlite3`）、Dashboard、日记、记忆、看板、后台 CLI/ACP 委派，以及安全原生参数透传（PowerShell `ProcessStartInfo` 与 npm `cmd-shim` 解析）。终端委派与续聊可选系统终端、WezTerm、Warp、Alacritty、Tern、Herdr 与 WSL tmux，其中系统终端、WezTerm 与 WSL tmux 已在 Windows Server 2025 实测通过；Windows 11 ARM64 另有 Obsidian 界面回归记录。菜单栏助手仅支持 macOS。各 Agent 的桌面唤起能力见上方矩阵，实测范围见 [交接记录](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/docs/task-workflow.zh-CN.md)。
 2. **委派依赖本机客户端**：自动委派要本机 CLI 或桌面应用来执行，暂不支持用远程 API 直接跑任务，插件也不会替你安装或登录客户端。
 3. **对话窗口只读**：Obsidian 内的对话查看用于看正文、停止当前轮和保存归档，不设自由输入框；支持的会话可从任务菜单轻量追问或「回答并继续」，其余需回客户端继续。
 4. **各客户端的边界**：
@@ -102,7 +102,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **Trae（Trae CN / 国际版）**：本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密库，插件绝不解密；完全通过 Trae 原生 `hooks.json` 采集新会话。必须由用户在 Trae 设置里打开「全局 Hooks」（建议设为「本地自动运行」）后新会话才会写入 `~/.agent-deck/trae-events/`；因 Trae Hook stdin 不携带 token 与模型名，Token 统计如实显示为 `0`。装有 `traecli` 时支持 `traecli acp serve` 后台委派，未装 CLI 时自动复制任务并唤起 `Trae CN` / `Trae` 桌面端。
    - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通。
    - **Qoder**：命令行与桌面端不互通，桌面端没给 token 时显示「未提供」。
-   - **Antigravity**：同时追踪 IDE（`~/.gemini/antigravity/brain`）与独立 `agy` CLI（`~/.gemini/antigravity-cli/brain`）的本地会话日志，通过官方 `agy` CLI（非 `acp`）实现后台委派、应用内 `--resume` 续聊与终端 `agy -i` 交接；IDE 与 CLI 会话彼此独立、不支持桌面 IDE 交接，导出正文不含工具结果与内部推理。
+   - **Antigravity**：同时追踪 IDE（`~/.gemini/antigravity/brain`）与独立 `agy` CLI（`~/.gemini/antigravity-cli/brain`）的本地会话日志，并同步 `annotations/*.pbtxt` 中的原生标题与归档状态（归档自动翻 `DONE`、取消归档自动重开），支持 `invoke_subagent` / `swarm` 子代理父子归档级联传递；自动过滤消息中的 URL（如 `https://...`）与内部 `.gemini` 状态路径以免误认成项目目录名；通过官方 `agy --input-format stream-json --output-format stream-json`（stdin 传 NDJSON，支持多行/超长提示词）实现后台委派、应用内 `--resume` 续聊与终端 `agy -i` 交接；IDE 与 CLI 会话彼此独立、不支持桌面 IDE 交接，导出正文不含工具结果与内部推理。
    - **DeepSeek Harness**：客户端仍在迭代，委派会话在客户端里可能落到「未分组」，通常需刷新客户端才出现。
    - **OpenCode**：后台与桌面共用会话，但打开桌面端后仍需手动选一次。
    - **Hermes Agent**：没有桌面界面，只能在插件里看，或在终端恢复。后台委派直接拉起单个 `hermes-acp` 实例执行，**不会**转交 Default Agent 或 Hermes `kanban` 编排器二次分配；且独立 `hermes-acp` 只读环境变量 `HERMES_HOME`（默认 `~/.hermes` 即 `default` profile），不解析 `-p/--profile`，也不跟随 `hermes profile use`。终端委派（`hermes chat`）则会跟随 `hermes profile use`。追踪侧同时只读扫描 `$HERMES_HOME/state.db` 与 `$HERMES_HOME/profiles/*/state.db`。
@@ -116,6 +116,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **Kimi Code**：支持追踪 v1.5 / v2 会话（`wire.jsonl` 及 `agents/main/wire.jsonl`，精确统计 token）及通过 `kimi acp` 进行后台委派与应用内续聊（未装 CLI 时可唤起桌面端）。
    - **豆包工作**：只读追踪本地 IndexedDB 中的会话列表元数据（标题与活跃时间），完整正文存于本地加密数据库 `sdk_storage`，插件不解密，token 显示「用量未提供」。
    - **Gemini CLI**：只读追踪 `~/.gemini/tmp/*/chats/session-*.jsonl`（及旧版 `.json`），自动剥离 `<session_context>` / `<hook_context>` 注入块并统计 token；支持 `gemini --acp` 后台委派、应用内追问与终端 `gemini --resume` 续聊（无桌面 GUI）。
+   - **跨端原生标题与 30 秒增量同步**：Codex、Claude Desktop、Cursor、OpenCode、QwenWork、Qoder、Hermes、MiniMax、TeleAgent、T3 Code、Cindy、Orca 等客户端均已接入统一标题过滤（忽略通用占位标题）与 30 秒增量轮询中的改名 / 归档 / 取消归档同步。
 5. **终端交互的实测范围**：表驱动终端注册表已适配 11 家终端（系统终端、iTerm2、Warp、Ghostty、cmux、tmux、WezTerm、Kitty、Alacritty、Tern、Herdr）及 Windows `wt.exe`/`cmd.exe` 回退，但真实交互目视目前仅在 macOS 的 **Tern** 和 **Herdr** 上实测通过；其余终端与 Windows 真机尚待实操验证。
 6. **正在做的方向**：派发前可视化上下文、防引用漂移、Dream 记忆按条共享、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。
 

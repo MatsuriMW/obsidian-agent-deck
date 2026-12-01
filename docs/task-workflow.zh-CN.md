@@ -4,6 +4,18 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.13.55 todo4AI 待派发队列、光学对齐打磨、目录整理与全量实机发布（2026-12-02）
+
+- **核心改动**:
+  - **todo4AI 待派发与快速记录**: 新增 `todo4AI` 待派发队列、`todo4ai` 自动大写与 `TODO + 机器人` 双图标、右侧栏「现在」上方全宽黑白色低饱和入口（纸飞机图标）、`QuickCaptureModal` 置顶命令，以及 `BatchStagedModal` / `ProjectWorkbenchModal` 批量派发与 WIP 并发护栏，整体文案去比喻化。
+  - **跨天续聊与设置页**: 优化跨天续聊引用胶囊视觉，修复 `6` 位永久块锚跨日日记跳转；设置页「版本与支持」前置并完善双语 Wiki 与「查看 Wiki 文档」入口。
+  - **样式分层与光学对齐**: 拆分 `src/styles/base/{buttons,forms,pills,surfaces,icons}.css`，统一全插件低饱和度胶囊与控件规范；重做侧栏「最近的会话」单行工具栏与「现在」分段切换；打磨委派系列弹窗（`ConfirmSendModal`、`DelegateOptionsModal`、`ProjectWorkbenchModal`、`BatchStagedModal`、`QuickCaptureModal`）及辅助面板按钮/复选框/下拉框光学对齐与宽度收敛。
+  - **仓库目录整理**: 适配器迁至 [`src/adapters/`](../src/adapters/)、设置子页迁至 [`src/settings/`](../src/settings/)、文档分类至 [`docs/specs/`](specs/) / [`docs/roadmaps/`](roadmaps/) / [`docs/archive/`](archive/) / [`docs/wiki/`](wiki/)。
+- **验证与平台覆盖**:
+  - **macOS 自动化门禁**: `npm run lint`、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`git diff --check` 全量通过。
+  - **macOS 实机验证（Obsidian 1.15.1 · `马自立` Vault）**: 实测 `BatchStagedModal`（无横向溢出、底部按钮对齐）、`QuickCaptureModal`（实际写入 `todo4AI` 条目到今日日记、不切换当前笔记、编辑器大写与双图标渲染正常）、`ProjectWorkbenchModal`、`DelegateOptionsModal`、侧栏顶部日记操作条、全宽快速记录入口、「现在」分段切换、「最近的会话」单行三控件过滤、跨天续聊 `2026_12_01#^...` 跳转及设置页 5 个标签页；`dev:errors` 无 `agent-deck` 报错。
+  - **未测空白**: 本次未在 Windows 环境运行实机 GUI 与跨平台外观实测；Windows 下 `darwin` 专属能力（菜单栏 Swift 辅助等）继续按规格走降级路径。
+
 ## 1.13.54 跨天续聊当天日记引用与全量实机验证（2026-12-01）
 
 - **Issue #14（跨天续聊当天日记留引用）**：在 `src/journal.js`（`formatClockSegs`、`crossDayRefLine`、`upsertCrossDayRef` 与 `RECORD_PROVENANCE_*` 扩展 `cont`）、`src/context-core/note-hygiene.js`（`PROVENANCE_RE` / `PROVENANCE_LINE_RE`）、`src/autolog.js`（`syncCrossDayRefs` 及 `originRec?.skip` 跳过修复）、`src/locales/` 与螺旋日程 `2.7.8` `src/core/journal.js`（`AD_RECORD_RE` 扩展 `cont`）落地并补齐单测与契约文档。
@@ -212,7 +224,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
   - **能力自动分流（`src/agent-registry.js` / `src/delegation.js` / `src/harness.js`）**：新增 `canAgentReadLocalFiles(id, destination)`，让可自主读文件的 CLI/ACP 后台及终端 Agent 在 `resolveBlockContext` 时自动启用 `entryMapMode`（仅注入 `[[双链]]` 路径、OKF 元信息与标题 TOC / 无标题正文行数提示、入口地图隔离声明，并在 `memoryToolHint` 保留 `vault-*` 入口）；桌面复制/回退与 `_performHandoff` 保持完整摘要内联（`test/delegation-enrich.test.mjs`、`test/harness-context.test.mjs` 回归锁定）。
   - **一键 MCP 客户端扩至 9 家（`src/context-core/mcp-clients.js` / `src/settings.js` / `locales`）**：新增 **OpenCode**（`~/.config/opencode/opencode.json` `mcp.servers["agent-deck-memory"] = { type: "local", command: [...] }`，兼容并清理旧 `mcp.<name>`）与 **DeepSeek Harness Desktop & ACP**（`~/.dsh/profiles/{desktop,acp}/cordis.patch.yml` 无损文本级 Cordis 块编辑，支持 `[]` 切换、含 ` #` 路径、多行 `args`、重复条目去重并保留注释 / `!!js` / 同组 `mcp-kimi-cu`）；`dsh acp --patch ... --dump-config` 实机验证增删零报错，本机只读探测全部 9 家客户端就绪。
   - **隔离 6 次多 Agent 实测（macOS arm64，不碰主库与用户配置）**：在 `/tmp` 构造 4 篇深章节笔记并使用真实 `entryMapMode` prompt（长笔记引用 `326 → 208` tokens），实跑 `agy` CLI（2/2）、`dsh acp`（2/2）、`codex exec -m gpt-6.1-sol --sandbox read-only`（2/2，含显式 `memory-query.mjs vault-read`），**6/6 主动读取原文并精确命中深层隐藏答案**。
-  - **全量 Spec 清理与项目结构梳理**：补全 [architecture-and-boundaries.md](specs/architecture-and-boundaries.md) §1 完整目录树与 §2 全量 `src/` 分层；清理 [context-protocol.zh-CN.md](specs/context-protocol.zh-CN.md)、[harness-roadmap.zh-CN.md](specs/harness-roadmap.zh-CN.md)、[information-flow.zh-CN.md](specs/information-flow.zh-CN.md)、[acp-integration.zh-CN.md](specs/acp-integration.zh-CN.md)、[data-and-markdown-contracts.md](specs/data-and-markdown-contracts.md)、[Supported-Agents-and-Models*.md](wiki/Supported-Agents-and-Models.md) 及 `outline-journal-app` Spec 中残留的 `ai-filter.js`、`agy acp`、`6 家` 与 2026-11-18 过时代码基线描述。
+  - **全量 Spec 清理与项目结构梳理**：补全 [architecture-and-boundaries.md](specs/architecture-and-boundaries.md) §1 完整目录树与 §2 全量 `src/` 分层；清理 [context-protocol.zh-CN.md](specs/context-protocol.zh-CN.md)、[harness-roadmap.zh-CN.md](roadmaps/harness-roadmap.zh-CN.md)、[information-flow.zh-CN.md](specs/information-flow.zh-CN.md)、[acp-integration.zh-CN.md](specs/acp-integration.zh-CN.md)、[data-and-markdown-contracts.md](specs/data-and-markdown-contracts.md)、[Supported-Agents-and-Models*.md](wiki/Supported-Agents-and-Models.md) 及 `outline-journal-app` Spec 中残留的 `ai-filter.js`、`agy acp`、`6 家` 与 2026-11-18 过时代码基线描述。
 - **纯 Node Context Layer 内核（`src/context-core/`）、统一净化叶子层、2 轮 CodeRabbit 审查加固与 Antigravity 官方 `agy` CLI 迁移（2026-11-26 – 2026-11-27）**：
   - 将记忆与全库上下文逻辑抽离为零 Obsidian / 零 DOM 依赖的 `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js`，`esbuild.config.mjs` 四入口无警告单源同步产出 `main.js`（`3553.4 KB`，导出 `contextCore` 挂载 `this.contextCore`）、`scripts/memory-query.mjs`（`ASSET_VERSION = 9`）与 `scripts/memory-mcp.mjs`（`ASSET_VERSION = 8`），支持 `.obsidian/`、`.outline-journal/`、自定义 `--config-dir` 与纯 Markdown 目录。
   - **结构抽象与 `/simplify` 统一**：将分散在 5 处模块的任务关键词、21 家 Agent 内部块号规则、`cleanUserNoteLine`、YAML `parseFrontmatter`/`extractOkfSummaryParts`、`findHeadingRange`/`collectRemainingHeadings`、AI 自动记录子树判定与生成目录匹配器收口进单一纯 JS 叶子模块 `src/context-core/note-hygiene.js`（取代旧 `ai-filter.js`；禁止反向导入 `config.js`/`memory-store.js` 以免污染 `journal.js` → `harness-detect.test.mjs` UI-only stub 测试）；复用到 `memory-query-core.js` 的 `PROPOSAL_ONLY_RE` / `normalizeProjectKey` / `entryMetaTerms` / `analyzeTextHits`，`trace.js` `checkExternalAssets` 直接复用 `scriptsDir`，`cli.js`/`mcp.js` 共用 `isMainModule`，并修复 `src/harness.js` `compressLinkedSectionForBudget` 英文模式下硬编码中文哨兵标记的 bug。
@@ -413,7 +425,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 
 ## 1.13.13 T3 Code（追踪/委派/去重）、Muse 分对话流追踪、离线安全回放闭环与按任务用量聚合
 
-- 新增 **自定义 ACP Agent 通用入口**（`src/custom-acp.js` + `settings.customAcpAgents` + `src/settings.js`「委派 → 自定义 ACP Agent」卡片与弹窗）：支持用户直接填写任意 ACP 兼容 CLI 的 ID、显示名、命令路径、启动参数与环境变量（每行 `KEY=VALUE`，值经 `resolveSecret` 支持 `secret:KEY` / `env:VAR` 防明文），启动与保存时动态同步至 `AGENTS` / `AGENT_ORDER` / `CAPABILITIES`（`runnerKind: "acp"`, `continueInApp: true`），天然接入 `@` 路由、ACP 权限护栏、Trace 与应用内续聊，且不被 `harness-detect` 自动关闭；同步修复 `checkBinary` 在 macOS GUI 下传入 `cleanEnv()` 以避免 `PATH` 缺失报 `ENOENT`。同步将 `obsidian-agent-client` 其余 4 项借鉴（上下文占用指示器 + 会话 Fork、Obsidian Keychain、Windows WSL 模式、选区行号临时上下文 + 一键派发代码块）纳入 [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) v4.2 与 Linear `P-MAT-42`。
+- 新增 **自定义 ACP Agent 通用入口**（`src/custom-acp.js` + `settings.customAcpAgents` + `src/settings.js`「委派 → 自定义 ACP Agent」卡片与弹窗）：支持用户直接填写任意 ACP 兼容 CLI 的 ID、显示名、命令路径、启动参数与环境变量（每行 `KEY=VALUE`，值经 `resolveSecret` 支持 `secret:KEY` / `env:VAR` 防明文），启动与保存时动态同步至 `AGENTS` / `AGENT_ORDER` / `CAPABILITIES`（`runnerKind: "acp"`, `continueInApp: true`），天然接入 `@` 路由、ACP 权限护栏、Trace 与应用内续聊，且不被 `harness-detect` 自动关闭；同步修复 `checkBinary` 在 macOS GUI 下传入 `cleanEnv()` 以避免 `PATH` 缺失报 `ENOENT`。同步将 `obsidian-agent-client` 其余 4 项借鉴（上下文占用指示器 + 会话 Fork、Obsidian Keychain、Windows WSL 模式、选区行号临时上下文 + 一键派发代码块）纳入 [`specs/harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md) v4.2 与 Linear `P-MAT-42`。
 - 新增 **启动自动检查更新与一键跳转更新**（`src/update-check.js` + `settings.updateCheck` / `updateCheckLastAt` / `updateSkippedVersion` + 命令 `check-update` + 设置页「关于 → 版本与支持」开关与「检查更新」按钮）：每天最多静默检查一次 GitHub Releases，发现新版时弹出带「去更新」（直达 Release 页面）、「社区插件页」与「跳过此版」按钮的提示条；新增单测 `test/update-check.test.mjs`。
 - 升级 **协作回顾 Dashboard 与离线安全审计报告排版**（`src/dashboard.js`、`src/dashboard-data.js`、`src/analytics.js`、`src/security-audit.js`）：Dashboard 新增「跨会话任务投入」与「安全回放与护栏（7 天/30 天回放、打开报告与白名单统计）」卡片；安全审计补齐临时/构建目录降噪（`ignore_temp_noise`）、Antigravity `transcript.jsonl` 工具提取，并将报告明细从窄 6 列 Markdown 表格升级为**单文件内按「🔴 高危 / 🟠 中危 / 🟡 低危」分组 + 多行脱敏代码块**（兼容大写参数名 `CommandLine`/`Path`/`Replacement`/`Content` 与截断转义还原）。
 - 升级 **三语功能示例 / What's New 导览与触发规则**（`src/welcome-demo.js`、`src/main.js`、`assets/menubar.png`）：确立「顶部 2 行极简上手（默认超过 3 分钟自动记录）→ **本期新功能永远置顶** → 交互练习沙盒在后」永久排版规范，去除内部技术术语并配齐 7 张静态截图（含新版支持右上角 Pin 置顶的 `assets/menubar.png`、去掉开头 `demo.gif`）；打开示例文档默认进入**阅读/预览模式（`mode: "preview"`）**；触发规则改为 `shouldOpenShowcaseForVersion`（首次安装、从 `< 1.13.13` 升级到 `>= 1.13.13` 含跨版本如 `1.12.x → 1.13.20`、以及后续任意大/次版本升级自动刷新弹出一次，同次版本补丁更新不打扰）。
@@ -447,7 +459,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 
 与 RAG 的分野：**结构优先**（人工标注的大纲/双链/frontmatter 信噪比高于 embedding），检索只做兜底，**不存关联分数、只存信号**。
 
-完整构想与已落地映射见 [`specs/vision-markdown-harness.zh-CN.md`](specs/vision-markdown-harness.zh-CN.md)；契约见 [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md)；方向与落地记录见 [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md)。
+完整构想与已落地映射见 [`specs/vision-markdown-harness.zh-CN.md`](roadmaps/vision-markdown-harness.zh-CN.md)；契约见 [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md)；方向与落地记录见 [`specs/harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md)。
 
 ## 交接时必须知道的风险与未确认项（2026-11-18 收尾更新）
 
@@ -488,7 +500,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 
 `1.13.2` 完成两件事：**千问办公 2.x 会话追踪**（读取新版客户端内置引擎的 SQLite 会话库，保留旧版 `projects` JSONL 回退，剥除首条用户消息里引擎注入的工作区说明与工具清单，缓存版本升到 15 以重读旧缓存）；**README 改版**（开头加目录与三张功能图，功能段落只留用户视角，新增记忆 Base 表格截图，英文版同步）。已随 tag `1.13.2` 发布（[Release](https://github.com/MatsuriMW/obsidian-agent-deck/releases/tag/1.13.2)），macOS / Ubuntu CI 通过；`windows-latest` 仍卡在 `test/llm.test.mjs` 的两处既有失败（超时清理 `EBUSY` 覆盖原错误、`agy --print` 断言），本次未处理。
 
-上一版 `1.13.1` 在 `1.13.0` 基础上依据首次 `windows-latest` CI 实报缺陷完成跨平台兼容性修复（`src/sqlite.js` 跨平台探测替换 `/usr/bin/sqlite3`、Windows `.cmd`/`.bat` CLI 拉起、`CodexDesktopRunner` trace 与脱敏补齐、跨平台测试垫片 `test/helpers/mock-cli.mjs`）并面向用户刷新中英文 README 功能说明。接手后续 M1.2 / M1.3 时先看本节，再看 [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md)（方向）与 [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md)（契约草案）。
+上一版 `1.13.1` 在 `1.13.0` 基础上依据首次 `windows-latest` CI 实报缺陷完成跨平台兼容性修复（`src/sqlite.js` 跨平台探测替换 `/usr/bin/sqlite3`、Windows `.cmd`/`.bat` CLI 拉起、`CodexDesktopRunner` trace 与脱敏补齐、跨平台测试垫片 `test/helpers/mock-cli.mjs`）并面向用户刷新中英文 README 功能说明。接手后续 M1.2 / M1.3 时先看本节，再看 [`specs/harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md)（方向）与 [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md)（契约草案）。
 
 **新增模块**
 
@@ -592,7 +604,7 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 2. ~~记忆看板与 Base 是两套只读/可写视图，记忆**不能**在看板上新建。~~ **已补齐（2026-11-19）**：`记忆.base` 过滤掉 `索引.md`（`file.path != "<dir>/索引.md"`），配合 `watchMemoryFolder` + `reconcileMemoryFile` 支持在 `记忆.base` 直接新建、改行内 `title`/`type`/`state`/`date` 与删除文件并自动同步 `索引.md`、`长期记忆.md`、记忆看板与孤儿回链；记忆看板新增 `+ 新建`（`MemoryCreateModal`）与卡片 `删除` 按钮，命令面板新增 `记忆：新建一条记忆` / `记忆：删除当前这条记忆`。模式 B（`extractFromDocs`）改为按文档分批提炼，避免多文档共享单个 12 条上限。
 3. 载荷被改后的差异**没有进 Dream**（只做了 hash 留痕 + 汇总清单）。
 
-## 活跃 Backlog（主焦 Milestone 1，详细切片见 [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md)）
+## 活跃 Backlog（主焦 Milestone 1，详细切片见 [`specs/harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md)）
 
 | 阶段 / 事项 | 范围与边界约束 | 参考 Spec / 模块 | Linear |
 | --- | --- | --- | --- |
@@ -600,12 +612,12 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
 | **M1.2 结构提取、锚点校验与透明预览** | 节点 4–6 键摘要（`type`/`def`/`domain`/`father`/`status`）与空正文反链块退路（位置判强弱 + `#tag` 信号）；通用软/硬锚点 sha256 漂移校验与续聊变更提醒；`father` 单向一跳邻接；`ConfirmSendModal` 轻量预览/剔除（带记忆类型角标）、未链接提及提示与项目主页入口 | `src/harness.js`, `src/outline.js`, `src/dialog.js`, [`context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md), [`information-flow.zh-CN.md`](specs/information-flow.zh-CN.md) | `MAT-640`, `MAT-641`, `MAT-628` |
 | **M1.3 对外供给：纯 Node 库级 Context MCP** | 剥离 Obsidian API 的纯 Node 内核；`vault_outline` / `vault_read` / `vault_related` / `vault_find` + `memory_*` 共用 stdio MCP；跨平台路径与一键接入；入口地图预算裁剪（带分组 `索引.md`/Quickstart 导航线索、中英加权 token 校准及与仓库 `AGENTS.md` 分工）与呼出率止损 | `src/context-core.js`, `scripts/memory-query.mjs`, `src/settings.js` | `MAT-642` |
 | **M2 上下文可信度与证据闭环** | 记忆四维正交升级、任务域分流（工程 `lesson` vs 个人记忆 vs 0 注入通用问答）、YAML 单层/嵌套解析契约对齐、`state.processed`/`reconcile` 改写边界与归档（`M2.1`）；全库 34 条断链缺口与同源矛盾检测（`M2.2`）；双链反推低置信 `sources` + 可选 L2 脚注（`M2.3`）；Claude/Codex 中断与额度结束原因 | `src/memory-store.js`, `src/dream.js`, `src/memory-query-core.js`, `src/agent-ingestors.js` | `MAT-644`, `MAT-633` |
-| **M3 回写复利、按条共享与跨端底座** | job 读取清单、`log.md`、`ad-attest`、载荷差异与纠偏结果进 Dream（`lesson` 症状→修法）+ `continueSession`/`handoff`/`Dreaming` 全量接入 `RunTrace` 回流 `eval-context.mjs` 门禁（`M3.1`）；Dream 按条共享发布层 + `scope=shared` MCP（`M3.2`）；1 秒可重放与独立客户端底座（`M3.3`） | [`dream-shared-memory.md`](specs/dream-shared-memory.md), `src/dream-sharing.js`, `src/trace.js`, `scripts/eval-context.mjs` | 见 Milestone M3 |
+| **M3 回写复利、按条共享与跨端底座** | job 读取清单、`log.md`、`ad-attest`、载荷差异与纠偏结果进 Dream（`lesson` 症状→修法）+ `continueSession`/`handoff`/`Dreaming` 全量接入 `RunTrace` 回流 `eval-context.mjs` 门禁（`M3.1`）；Dream 按条共享发布层 + `scope=shared` MCP（`M3.2`）；1 秒可重放与独立客户端底座（`M3.3`） | [`dream-shared-memory.md`](roadmaps/dream-shared-memory.md), `src/dream-sharing.js`, `src/trace.js`, `scripts/eval-context.mjs` | 见 Milestone M3 |
 | **轨道 W：Windows 端适配与实测** | 评估合入 `feat/win-compat`（`84b8c01`）+ SashaYang333 Windows 全端实机验证（含脚本路径转义） | `src/platform.js`, `src/delegation.js`, `src/main.js`, `src/readers.js` | `MAT-643` |
 | **轨道 A：Agent 生态与终端扩展** | 扩大委派/记录/追踪覆盖：**Hermes Agent**、**千问**、**Kimi Code**、**ZCode**、**MiniMax Code（客户端 + CLI）**、**Claude 客户端直接委派**，以及表驱动扩展**更多终端**（Ghostty / WezTerm / Kitty / Alacritty / Windows 终端等） | `src/agent-registry.js`, `src/agent-ingestors.js`, `src/delegation-runners.js`, `src/delegation.js`, [`acp-integration.zh-CN.md`](specs/acp-integration.zh-CN.md) | 见路线图 §6.1 轨道 A |
 | **轨道 T1：Muse & Claude CLI** | Muse 会话只读追踪（`MAT-629`）；Claude CLI 对话追踪全链路复核（`MAT-630`） | `src/readers.js`, `src/agent-ingestors.js`, `src/conversation.js` | `MAT-629`, `MAT-630` |
 | **轨道 T2：低优体验与技术债** | Dashboard 任务闭环率、ACP 工具时间线/流式回写、`MAT-479` 其余重构、Pi 支持与块级粒度（M1 后排期） | `src/dashboard.js`, `src/delegation-runners.js`, `src/view.js` | `MAT-625`, `MAT-631`, `MAT-632`, `MAT-479` |
-| **现阶段冻结项** | D10 全库稳定画像、工作台/分形看板大改版、技能卡双向写回 | [`specs/harness-roadmap.zh-CN.md`](specs/harness-roadmap.zh-CN.md) §6.2 & §7.2 | — |
+| **现阶段冻结项** | D10 全库稳定画像、工作台/分形看板大改版、技能卡双向写回 | [`specs/harness-roadmap.zh-CN.md`](roadmaps/harness-roadmap.zh-CN.md) §6.2 & §7.2 | — |
 
 ## 操作速查（同步至库内 `README-交接.md`）
 
@@ -763,4 +775,4 @@ Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates
   - `src/dream.js` / `src/main.js` 补强 `backfillOkfMetadata`（0-Token 补全 OKF + 图谱边 + 短命名重命名，期间 `_suppressWatch` 抑制监听且 `reconcileFile` 安全跳过 `ENOENT`，`resolveSourceNotes` 将 `source_notes` 过滤为库内实际可解析笔记同时无损保留 `sources` 原文审计串）。
 - **验证边界（macOS 已测，Windows 端未测）**：
   - 已运行并全通过 `npm test`（含 `test/memory-graph.test.mjs`, `test/memory-store.test.mjs`, `test/memory-query.test.mjs`, `test/memory-mcp.test.mjs`, `test/dream-context.test.mjs`, `test/architecture-refactor.test.mjs`, `test/i18n.test.mjs`）、`npm run eval`（`ok: true`，11 条记忆用例 `recall=1, precision=1, orderMismatches=0, privacyLeaks=0, budgetViolations=0`）、`npm run build`、`npm run check:deploy` 与 `git diff --check`。
-  - 实机备份至 `~/obsidian-backups/agent-deck-memory-graph-2026-11-26` 后在 `马自立` Vault 热重载执行升级与图谱预设：120 条记忆（原 `121` 篇 `.md` 含 `1` 篇 `索引.md`）全部升为短命题文件名并补齐 OKF/图谱边，`metadataCache.resolvedLinks` 从 1 篇 1 条边增至 90 篇 177 条已解析边（`withConcepts=65`、`withSourceNotes=64`、`withUnresolved=0`、`dev:errors` 无新报错），并通过库内安装脚本验证 `memory-query.mjs`（`stats` / `graph` / `search`）与 `memory-mcp.mjs`（`memory_graph`）；详见 [`specs/dream-memory-handoff-2026-11-26.zh-CN.md`](specs/dream-memory-handoff-2026-11-26.zh-CN.md)。阶段 C 新 LLM 提炼提示词（`short_title` + 候选约束 `concepts`）真机 E2E、Windows 端与 Obsidian 图形界面点击交互尚未实测。
+  - 实机备份至 `~/obsidian-backups/agent-deck-memory-graph-2026-11-26` 后在 `马自立` Vault 热重载执行升级与图谱预设：120 条记忆（原 `121` 篇 `.md` 含 `1` 篇 `索引.md`）全部升为短命题文件名并补齐 OKF/图谱边，`metadataCache.resolvedLinks` 从 1 篇 1 条边增至 90 篇 177 条已解析边（`withConcepts=65`、`withSourceNotes=64`、`withUnresolved=0`、`dev:errors` 无新报错），并通过库内安装脚本验证 `memory-query.mjs`（`stats` / `graph` / `search`）与 `memory-mcp.mjs`（`memory_graph`）；详见 [`specs/dream-memory-handoff-2026-11-26.zh-CN.md`](archive/dream-memory-handoff-2026-11-26.zh-CN.md)。阶段 C 新 LLM 提炼提示词（`short_title` + 候选约束 `concepts`）真机 E2E、Windows 端与 Obsidian 图形界面点击交互尚未实测。

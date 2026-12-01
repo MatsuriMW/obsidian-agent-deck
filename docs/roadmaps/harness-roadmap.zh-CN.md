@@ -2,9 +2,9 @@
 
 状态：**v4（按 Milestone 重构；M1.3 已随 `1.13.32–1.13.44` 落地，详见各节 ✅ 标注）**｜基线：`1.12.2` 起步 → 当前 `1.13.44`｜Linear：[`P-MAT-42`](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
-相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`information-flow.zh-CN.md`](information-flow.zh-CN.md) · [`harness-delta-2026-11-18.zh-CN.md`](harness-delta-2026-11-18.zh-CN.md) · [`dream-shared-memory.md`](dream-shared-memory.md) · [`fractal-boards-roadmap.md`](fractal-boards-roadmap.md)
+相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md) · [`information-flow.zh-CN.md`](../specs/information-flow.zh-CN.md) · [`harness-delta-2026-11-18.zh-CN.md`](../archive/harness-delta-2026-11-18.zh-CN.md) · [`dream-shared-memory.md`](dream-shared-memory.md) · [`fractal-boards-roadmap.md`](fractal-boards-roadmap.md)
 
-> 本文件是 Agent Deck 文本 Harness 的**执行路线图**：明确每个 Milestone 交付什么、**明确不做什么**、对应源码接缝与验收判据。协议细则看 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md)，总纲构想看 [`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md)。
+> 本文件是 Agent Deck 文本 Harness 的**执行路线图**：明确每个 Milestone 交付什么、**明确不做什么**、对应源码接缝与验收判据。协议细则看 [`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md)，总纲构想看 [`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md)。
 
 ---
 

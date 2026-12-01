@@ -18,7 +18,7 @@ const {
   discoverKimiCodeSessions,
   parseKimiCodeSession,
   buildKimiCodeConversation,
-} = await import("../src/kimicode-sessions.js");
+} = await import("../src/adapters/kimicode-sessions.js");
 const { DEFAULTS, deepMerge } = await import("../src/constants.js");
 const { Delegator } = await import("../src/delegation.js");
 const { resolveInstalledAgentBinary } = await import("../src/delegation-runners.js");

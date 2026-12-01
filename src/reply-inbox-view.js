@@ -6,6 +6,7 @@ import { AGENTS } from "./constants.js";
 import { inboxSorted, stillPending } from "./reply-inbox.js";
 import { suggestOptions } from "./thread-replies.js";
 import { canContinueSession } from "./agent-registry.js";
+import { isAmbientSession } from "./staged-queue.js";
 
 export const REPLY_INBOX_TYPE = "agent-deck-reply-inbox";
 
@@ -28,8 +29,9 @@ export class ReplyInboxView extends ItemView {
 
   // 只在"条目集合"变了才重建 DOM：用户正在输入时不能被刷新打断，更不能抢焦点。
   async render({ force = false } = {}) {
-    const items = inboxSorted(this.plugin.settings.replyInbox || []);
-    const sig = JSON.stringify(items.map((x) => [x.path, x.questionId || x.question, x.question, x.sid || ""]));
+    const isAmb = (item) => isAmbientSession(this.plugin?.settings, item, this.plugin?.jobs);
+    const items = inboxSorted(this.plugin.settings.replyInbox || [], { isAmbient: isAmb });
+    const sig = JSON.stringify(items.map((x) => [x.path, x.questionId || x.question, x.question, x.sid || "", isAmb(x) ? 1 : 0]));
     if (!force && sig === this.signature) {
       this.paintCount(items.length);
       return;
@@ -60,10 +62,12 @@ export class ReplyInboxView extends ItemView {
 
   row(parent, item) {
     const key = `${item.path}#${item.questionId || item.question}`;
-    const card = parent.createDiv({ cls: "ad-inbox__card" });
+    const ambient = isAmbientSession(this.plugin?.settings, item, this.plugin?.jobs);
+    const card = parent.createDiv({ cls: `ad-inbox__card${ambient ? " is-ambient" : ""}` });
     const top = card.createDiv({ cls: "ad-inbox__top" });
     const agent = AGENTS[item.agent]?.name || item.agent || "";
     top.createSpan({ cls: "ad-inbox__meta", text: [agent, item.title || shortPath(item.path)].filter(Boolean).join(" · ") });
+    if (ambient) top.createSpan({ cls: "ad-inbox__ambient", text: t("辅助") });
     const open = top.createEl("button", { cls: "ad-inbox__link", text: t("原文") });
     open.setAttribute("type", "button");
     open.onclick = () => this.plugin.openReplySource(item);
@@ -86,7 +90,7 @@ export class ReplyInboxView extends ItemView {
     const actions = card.createDiv({ cls: "ad-inbox__actions" });
     const canContinue = canContinueSession(item, this.plugin?.jobs);
     if (canContinue) {
-      const send = actions.createEl("button", { cls: "mod-cta", text: t("回答并继续") });
+      const send = actions.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("回答并继续") });
       send.setAttribute("type", "button");
       send.onclick = async () => {
         const value = input.value.trim();
@@ -96,7 +100,7 @@ export class ReplyInboxView extends ItemView {
         this.drafts.delete(key);
       };
     }
-    const keep = actions.createEl("button", { ...(canContinue ? {} : { cls: "mod-cta" }), text: t("先记下回答") });
+    const keep = actions.createEl("button", { cls: canContinue ? "ad-btn ad-btn--xs ad-btn--ghost" : "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("先记下回答") });
     keep.setAttribute("type", "button");
     keep.onclick = async () => {
       const value = input.value.trim();

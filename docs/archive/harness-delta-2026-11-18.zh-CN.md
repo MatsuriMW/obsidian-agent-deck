@@ -1,5 +1,5 @@
 > [!NOTE] 历史归档快照（2026-11-18，只读留档）
-> 本文为早期基线 `1.12.2` 的单批增量记录，已被 [`harness-roadmap.zh-CN.md`](harness-roadmap.zh-CN.md)、[`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) 与 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 吸收取代，仅保留作历史留档。
+> 本文为早期基线 `1.12.2` 的单批增量记录，已被 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)、[`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md) 与 [`architecture-and-boundaries.md`](../specs/architecture-and-boundaries.md) 吸收取代，仅保留作历史留档。
 
 # 文本 harness 增量：2026-11-18（未发版，基线 1.12.2）
 

@@ -110,6 +110,8 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.equal(setTaskLineStatus('- [x] done 任务', ''), '- [ ] 任务');
   assert.equal(setTaskLineStatus('- api 设计', 'TODO'), '- TODO api 设计');
   assert.equal(setTaskLineStatus('- Done 任务', 'TODO'), '- TODO Done 任务');
+  assert.equal(setTaskLineStatus('- 任务', 'todo4AI'), '- todo4AI 任务');
+  assert.equal(replaceTaskStatus('- todo4AI 任务', 'DOING'), '- DOING 任务');
 
   // Batch update across multiple selected blocks (mixed AI + manual + plain + nested record lines skipped).
   const batchLines = [

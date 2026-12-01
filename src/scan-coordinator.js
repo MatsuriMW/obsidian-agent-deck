@@ -7,7 +7,7 @@ import {
   AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor,
 } from "./constants.js";
 import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
-import { recommendPrimaryAgents, settingsAgentOrder } from "./settings-agents.js";
+import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
 import { syncModelGroups } from "./model-groups.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
 import { scanAgentWait, scanLimitQueue, resolveExternalState, buildLineProgressInfo } from "./external-state.js";

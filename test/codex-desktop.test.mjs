@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isCodexDesktop } from '../src/delegation.js';
-import { CodexDesktopRunner, codexDesktopBinary } from '../src/codex-desktop.js';
+import { CodexDesktopRunner, codexDesktopBinary } from '../src/adapters/codex-desktop.js';
 import { writeMockNodeBin, rmDirSafe } from './helpers/mock-cli.mjs';
 assert.equal(isCodexDesktop('agent_deck'),true);
 assert.equal(isCodexDesktop('codex_cli_rs'),false);

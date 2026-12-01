@@ -1,12 +1,12 @@
 // Agent Deck — settings tab: Dreaming (Memory Hub, Consolidation, Recall & Sharing).
 
 import { Notice } from "obsidian";
-import { DEFAULTS } from "./constants.js";
-import { notePath } from "./dream-entries.js";
-import { companionInstalled, dreamModelConfig } from "./dream.js";
-import { externalMemoryPath } from "./dream-sharing.js";
-import { t } from "./i18n.js";
-import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, testJournalModel } from "./llm.js";
+import { DEFAULTS } from "../constants.js";
+import { notePath } from "../dream-entries.js";
+import { companionInstalled, dreamModelConfig } from "../dream.js";
+import { externalMemoryPath } from "../dream-sharing.js";
+import { t } from "../i18n.js";
+import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, testJournalModel } from "../llm.js";
 
 export function renderDreamTab(tab, body) {
   const p = tab.plugin, s = p.settings.dream;

@@ -2,7 +2,7 @@
 
 > 状态：**2026-11-29 对齐 `1.13.44` + `src/context-core/`（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / `status: proposed` 隔离）+ 生产 `entryMapMode` 自动分流**（对应模块见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/reply-*.js`。
-> 相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
+> 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。
 
 ---
@@ -203,12 +203,12 @@ flowchart TB
 | 问答写回与信箱 | `src/reply-actions.js` + `src/thread-replies.js` + `src/reply-inbox.js` + `src/reply-inbox-view.js` | `^ad-q-*` / `^ad-a-*` 锚点、`stillPending` 校对、焦点归还与剪贴板/外链走 `src/host-bridge.js` |
 | 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal.js` `syncSessionEntry` / `src/conclusion.js` / `src/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |
 | 卡住看护与删除守卫 | `src/workbench-waves.js` + `src/steward-watch.js` + `src/note-updates.js` | 15 分钟无输出提醒一次；笔记不存在时不写入 |
-| Dashboard 指标与设置页 | `src/analytics.js` + `src/dashboard.js` + `src/dashboard-data.js` + `src/settings*.js` | `cacheHitRate`、`tokensPerTurn`、`fresh / out / cached`、项目归属；5 页设置拆入 `src/settings-{delegate,record,dream,experimental,about,modals,agents}.js` |
+| Dashboard 指标与设置页 | `src/analytics.js` + `src/dashboard.js` + `src/dashboard-data.js` + `src/settings.js` + `src/settings/*` | `cacheHitRate`、`tokensPerTurn`、`fresh / out / cached`、项目归属；5 页设置拆入 `src/settings/{delegate,record,dream,experimental,about,modals,agents}.js` |
 
 ---
 
 ## 还没做完 / 边界事项
 
-- **M1.2 剩余增强与 M2 正交字段**：双链句中/块首位置强弱反链块退路、未链接提及消歧与 `#tag` 范围信号、记忆四维正交字段（`status` / `verified[]` / `verdict`）及 20 次日常生产派发抽检呼出率仍在演进计划内（见 [`harness-roadmap.zh-CN.md`](harness-roadmap.zh-CN.md)）。
+- **M1.2 剩余增强与 M2 正交字段**：双链句中/块首位置强弱反链块退路、未链接提及消歧与 `#tag` 范围信号、记忆四维正交字段（`status` / `verified[]` / `verdict`）及 20 次日常生产派发抽检呼出率仍在演进计划内（见 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）。
 - **Windows**：全链路仅 CI 单测覆盖，Windows 真机 Obsidian / Outline Journal GUI 交互未实机点测。
 - **权限类交互**：授权审批仍走 attention 通知或权限弹窗，不走 `❓/✍️` 问答闭环。

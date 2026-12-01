@@ -47,6 +47,66 @@
       }
     }
 
+    & .ad-quickcap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      margin: 8px 0 4px;
+      border-radius: var(--ad-radius-sm);
+      border: 1px solid var(--ad-line);
+      background: var(--ad-surface);
+      color: var(--ad-ink);
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+
+      &:hover {
+        background: var(--background-modifier-hover);
+        border-color: color-mix(in srgb, var(--ad-ink) 24%, var(--ad-line));
+
+        & .ad-quickcap__icon {
+          color: var(--ad-ink);
+        }
+      }
+
+      & .ad-quickcap__icon {
+        display: inline-flex;
+        flex: none;
+        width: 14px;
+        height: 14px;
+        color: var(--ad-muted);
+        transition: color 120ms ease;
+
+        & svg {
+          width: 14px;
+          height: 14px;
+        }
+      }
+
+      & .ad-quickcap__label {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        font-size: 12.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      & .ad-quickcap__tag {
+        flex: none;
+        font-size: 10.5px;
+        font-family: var(--font-monospace);
+        padding: 1px 6px;
+        border-radius: var(--ad-pill-radius);
+        color: var(--ad-pill-neutral-fg);
+        background: var(--ad-pill-neutral-bg);
+      }
+    }
+
     & .ad-update-banner {
       display: flex;
       align-items: center;
@@ -297,58 +357,50 @@
         var(--background-secondary);
     }
 
-    /* ---------- 3. 分区容器与标题 ---------- */
+    /* ---------- 3. 分区容器与最近会话工具栏（基础 .ad-sechead / .ad-toolbar 已迁入 base/surfaces.css） ---------- */
+
+    & .ad-journal-acts {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px;
+      margin-top: 8px;
+
+      & .ad-btn {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
 
     & .ad-sec {
       margin-top: 16px;
 
-      & .ad-sechead {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 8px;
-        padding: 0 2px;
-
-        & .ad-filters {
-          margin-left: auto;
-        }
-      }
-
-      & .ad-sechead__title {
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: -.01em;
-      }
-
-      & .ad-sechead__sub {
-        font-size: 10px;
-        font-weight: 500;
-        color: var(--ad-muted);
+      & .ad-range {
+        margin-left: auto;
       }
 
       &.ad-sec--recent {
-        & .ad-sechead {
-          flex-wrap: wrap;
-          gap: 6px;
+        & .ad-recent-bar {
+          margin-bottom: 8px;
+          gap: 5px;
         }
 
-        & .ad-sechead__title {
-          flex-wrap: wrap;
-        }
-
-        & .ad-range {
-          display: inline-flex;
-          gap: 4px;
+        & .ad-recent-agent {
           margin-left: auto;
-        }
+          width: auto;
+          flex: 1 1 82px;
+          min-width: 82px;
+          max-width: 132px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: var(--ad-muted);
 
-        & .ad-filters {
-          margin-left: 0;
-          width: 100%;
+          &.is-active {
+            color: var(--ad-ink);
+            border-color: color-mix(in srgb, var(--ad-ink) 30%, var(--ad-line));
+            font-weight: 600;
+          }
         }
       }
     }

@@ -8,15 +8,15 @@ import { expandedPathEntries } from "./delegation-runners.js";
 import {
   cursorStateDbPath,
   cursorTrackingDbPath,
-} from "./cursor-sessions.js";
-import { grokBotDataDir, grokBotPersistenceDir } from "./grok-bot-sessions.js";
-import { museDataDirs } from "./muse-sessions.js";
-import { kimiCodeDataDirs } from "./kimicode-sessions.js";
-import { doubaoWorkDataDir, doubaoWorkIndexedDbDir } from "./doubaowork-sessions.js";
-import { geminiCliHome } from "./gemini-cli-sessions.js";
-import { cindyDataDirs, cindyDatabases } from "./cindy-sessions.js";
-import { orcaDataDirs, orcaDatabases } from "./orca-sessions.js";
-import { traeDataDirs } from "./trae-sessions.js";
+} from "./adapters/cursor-sessions.js";
+import { grokBotDataDir, grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
+import { museDataDirs } from "./adapters/muse-sessions.js";
+import { kimiCodeDataDirs } from "./adapters/kimicode-sessions.js";
+import { doubaoWorkDataDir, doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
+import { geminiCliHome } from "./adapters/gemini-cli-sessions.js";
+import { cindyDataDirs, cindyDatabases } from "./adapters/cindy-sessions.js";
+import { orcaDataDirs, orcaDatabases } from "./adapters/orca-sessions.js";
+import { traeDataDirs } from "./adapters/trae-sessions.js";
 import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 
 // 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae。

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AGENT_ORDER } from '../src/constants.js';
-import { settingsAgentOrder, moveSettingsAgent, recommendPrimaryAgents } from '../src/settings-agents.js';
+import { settingsAgentOrder, moveSettingsAgent, recommendPrimaryAgents } from '../src/settings/agents.js';
 import { syncModelGroups } from '../src/model-groups.js';
 
 test('two settings orders are independent, validated and survive reload', () => {

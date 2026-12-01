@@ -8,6 +8,8 @@ import { expandHome, osUserDataDir, stripWinLongPrefix } from "./platform.js";
 const home = () => os.homedir();
 const norm = (p) => expandHome(p, home());
 const CINDY_DIALOGUE_RE = /\/(?:Cindy|CindyGlobal|xdt-maker)\/owners\/[^/]+\/dialogues(?:\/|$)/i;
+const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+const GEMINI_INTERNAL_RE = /\/\.gemini\/(?:antigravity(?:-cli)?|config|tmp)(?:\/|$)/i;
 const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
 
 const PLACEHOLDER_CLIENT_TITLES = new Set([
@@ -30,6 +32,7 @@ function cleanCwdPrefix(cwd) {
 export function isScratchCwd(cwd) {
   const p = cleanCwdPrefix(cwd).replace(/\\/g, "/").replace(/\/+$/, "");
   if (!p) return false;
+  if (URI_SCHEME_RE.test(p) || GEMINI_INTERNAL_RE.test(p)) return true;
   const leaf = p.split("/").pop() || "";
   if (/^\d+-[0-9a-f-]{16,}$/i.test(leaf) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(leaf)) return true;
   if (/^[a-z]$/i.test(leaf)) return true;
@@ -48,9 +51,10 @@ export function isScratchCwd(cwd) {
 export function projectName(cwd) {
   if (!cwd) return "?";
   const normCwd = cleanCwdPrefix(cwd).replace(/\\/g, "/");
+  if (URI_SCHEME_RE.test(normCwd)) return "?";
   if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(normCwd)) return "WorkBuddy";
   if (/\/\.dsh\/sessions\//.test(normCwd)) return "DSH";
-  if (/\/\.gemini\/antigravity\//.test(normCwd)) return "Antigravity";
+  if (GEMINI_INTERNAL_RE.test(normCwd)) return "Antigravity";
   if (/\/\.qwenworkcn\/workspace\//.test(normCwd)) return "QwenWork";
   if (CINDY_DIALOGUE_RE.test(normCwd)) return "Cindy";
   const p = normCwd.split("/.claude/worktrees/")[0].replace(/\/+$/, "");
@@ -63,8 +67,8 @@ export function projectName(cwd) {
 
 /** Walk upward from a touched path to find the enclosing repository/workspace root. */
 export function inferWorkspaceRoot(target) {
-  const clean = String(target || "").replace(/[\\/]+$/, "");
-  if (!clean) return "";
+  const clean = cleanCwdPrefix(target).replace(/[\\/]+$/, "");
+  if (!clean || URI_SCHEME_RE.test(clean) || GEMINI_INTERNAL_RE.test(clean.replace(/\\/g, "/"))) return "";
   let dir = clean;
   try {
     if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) dir = path.dirname(clean);
@@ -86,8 +90,9 @@ export function inferWorkspaceRoot(target) {
 export function normalizeProjectRoot(cwd) {
   const raw = cleanCwdPrefix(cwd).replace(/\\/g, "/");
   if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:\/?$/.test(raw)) return "";
+  if (URI_SCHEME_RE.test(raw)) return "";
   if (isScratchCwd(raw)) return "";
-  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(raw) || /\/\.dsh\/sessions\//.test(raw) || /\/\.gemini\/antigravity\//.test(raw) || /\/\.qwenworkcn\/workspace\//.test(raw)) return "";
+  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(raw) || /\/\.dsh\/sessions\//.test(raw) || GEMINI_INTERNAL_RE.test(raw) || /\/\.qwenworkcn\/workspace\//.test(raw)) return "";
   let stripped = raw.split("/.claude/worktrees/")[0];
   stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
   if (/^[a-z]:\//i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);

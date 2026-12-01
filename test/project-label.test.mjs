@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, sessionProjectName, SUMMARY_VERSION } from '../src/readers.js';
+import { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, normalizeProjectRoot, projectName, sessionProjectName, SUMMARY_VERSION, USAGE_CACHE_VERSION } from '../src/readers.js';
 
 // --- which directories are machine workspaces -------------------------------
 for (const cwd of [
@@ -98,6 +98,34 @@ function usage(sessions, titles) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// URL schemes and Gemini internal paths must never be turned into project names,
+// while real paths with CJK punctuation or Windows drive letters remain valid.
+{
+  assert.ok(USAGE_CACHE_VERSION >= 32);
+  for (const bad of [
+    'https://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d',
+    's://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d',
+    's://github.com/MatsuriMW/obsidian-agent-deck/issues/14',
+    's://mp.weixin.qq.com/s/sWNtXSgS7XptpiGrBGW9iQ',
+    'n://f8406ecc-a0f4-4d10-a3f7-39fd281d0888',
+    '/Users/chenchen/.gemini/config/plugins/gmail/skills/gmail/SKILL.md',
+    '/Users/chenchen/.gemini/antigravity-cli/brain/abc',
+  ]) {
+    assert.equal(isScratchCwd(bad), true, `isScratchCwd(${bad})`);
+    assert.equal(normalizeProjectRoot(bad), '', `normalizeProjectRoot(${bad})`);
+    assert.equal(sessionProjectName(bad), '', `sessionProjectName(${bad})`);
+    assert.equal(inferWorkspaceRoot(bad), '', `inferWorkspaceRoot(${bad})`);
+  }
+  assert.equal(projectName('s://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d'), '?');
+  assert.equal(projectName('/Users/chenchen/.gemini/config/plugins/gmail/skills/gmail/SKILL.md'), 'Antigravity');
+  assert.equal(projectName('/Users/chenchen/.gemini/antigravity-cli/brain/abc'), 'Antigravity');
+
+  assert.equal(isScratchCwd('/Users/x/work/项目（测试）'), false);
+  assert.equal(sessionProjectName('/Users/x/work/项目（测试）'), '项目（测试）');
+  assert.equal(isScratchCwd('C:\\Users\\alice\\repo'), false);
+  assert.equal(sessionProjectName('C:\\Users\\alice\\repo'), 'repo');
 }
 
 console.log('PASS project labels: scratch workspaces use the session title, real folders keep their name');

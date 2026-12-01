@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { osUserDataDir, uniqResolved } from "./platform.js";
+import { osUserDataDir, uniqResolved } from "../platform.js";
 
 /**
  * Locate Electron userData directories used by Orca (`com.stablyai.orca`).
