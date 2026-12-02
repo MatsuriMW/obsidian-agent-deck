@@ -300,6 +300,65 @@ export function renderMemoryMcpCard(tab, body) {
     renderClients();
   }
 
+  if (p.vaultPath && core?.listRecallHookClients && core?.installRecallHook && core?.uninstallRecallHook) {
+    const queryScript = mcpPaths.mqScript || "";
+    const hooksWrap = mcpCard.createDiv({ cls: "ad-mcp-clients ad-recall-hooks" });
+    tab.registerToc(hooksWrap, t("自动召回 Hook"));
+    const hookHead = hooksWrap.createDiv({ cls: "ad-mcp-clients__head" });
+    hookHead.createSpan({ cls: "ad-mcp-clients__title", text: t("DeepSeek Harness 自动召回 Hook（实验性）") });
+    hooksWrap.createDiv({
+      cls: "ad-field__desc",
+      text: t("仅对 DeepSeek Harness（Desktop / ACP）开放实验，其他外部 Agent 已关闭。开启后在每轮开始自动注入常驻画像并静默召回 Top 3 相关记忆。"),
+    });
+    const hookRowsEl = hooksWrap.createDiv({ cls: "ad-mcp-clients__list" });
+
+    const hookStatusTextFor = (c) => {
+      if (c.status === "error") return t("配置异常");
+      if (c.status === "connected") return t("Hook 已开启");
+      if (c.status === "outdated") return t("Hook 需更新");
+      return c.detected ? t("未开启") : t("未检测到");
+    };
+
+    const renderHooks = () => {
+      hookRowsEl.empty();
+      const items = core.listRecallHookClients({ vaultPath: p.vaultPath, queryScript, configDir: cfgDir });
+      for (const c of items) {
+        const row = hookRowsEl.createDiv({ cls: "ad-mcp-client" });
+        const left = row.createDiv({ cls: "ad-mcp-client__info" });
+        const top = left.createDiv({ cls: "ad-mcp-client__top" });
+        top.createSpan({ cls: "ad-mcp-client__name", text: c.label });
+        const badgeCls = c.status === "connected" ? "is-ok" : c.status === "outdated" ? "is-warn" : c.status === "error" ? "is-err" : "";
+        top.createSpan({ cls: `ad-mcp-badge ${badgeCls}`.trim(), text: hookStatusTextFor(c) });
+        left.createDiv({ cls: "ad-mcp-client__path", text: c.error ? `${c.displayPath} — ${c.error}` : c.displayPath, attr: { title: c.configPath } });
+        const actions = row.createDiv({ cls: "ad-mcp-client__actions" });
+        if (c.status !== "connected" && c.status !== "error") {
+          const actionLabel = c.installed ? t("更新 Hook") : t("开启 Hook");
+          tab.bigButton(actions, actionLabel, () => {
+            try {
+              const res = core.installRecallHook(c.id, { vaultPath: p.vaultPath, queryScript, configDir: cfgDir });
+              new Notice(t("{name} 已开启自动召回 Hook（{hint}）", { name: res.label, hint: t(res.restartHint) }));
+              renderHooks();
+            } catch (e) {
+              new Notice(t("开启 Hook 失败：{error}", { error: e?.message || e }));
+            }
+          }, "ad-btn--soft ad-btn--compact");
+        }
+        if (c.installed) {
+          tab.bigButton(actions, t("关闭 Hook"), () => {
+            try {
+              core.uninstallRecallHook(c.id);
+              new Notice(t("已从 {name} 关闭自动召回 Hook", { name: c.label }));
+              renderHooks();
+            } catch (e) {
+              new Notice(t("关闭 Hook 失败：{error}", { error: e?.message || e }));
+            }
+          }, "ad-btn--ghost ad-btn--compact");
+        }
+      }
+    };
+    renderHooks();
+  }
+
   const mcpMore = tab.subDetails(mcpCard, "mcp-manual", t("手动复制配置与 CLI 命令"));
   const mcpBtns = mcpMore.createDiv({ cls: "ad-btnrow" });
   tab.bigButton(mcpBtns, t("复制 MCP 配置 JSON"), () => p.copyMcpConfig?.("json", { allowWrite: mcpAllowWrite }), "ad-btn--compact");

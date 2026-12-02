@@ -3,13 +3,57 @@
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
-import { deriveTrustLevel, isMemoryStale, isProposedMemory } from "./memory-query-core.js";
+import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./memory-query-core.js";
 
 export { deriveTrustLevel, isMemoryStale };
 
 export const MEMORY_DIR_DEFAULT = "Agent Deck/记忆";
+export const MEMORY_INDEX_FILE = "索引.md";
 export const MEMORY_LOG_FILE = "log.md";
+export const MEMORY_RULES_FILE = "提取规则.md";
+export const MEMORY_PROFILE_FILE = "常驻画像.md";
 export const MEMORY_ARCHIVE_SUBDIR = "archive";
+export const MEMORY_RULES_TEMPLATE = [
+  "# Dreaming 记忆提取规则",
+  "",
+  "<!-- 修改此文件后立即在下次 Dreaming 提炼时生效，不会被当成记忆条目。 -->",
+  "",
+  "## 重点提炼",
+  "- 跨会话仍成立的工程原则、架构约定与个人偏好",
+  "",
+  "## 始终跳过",
+  "- 一次性调试日志、临时状态与尚未实测的猜想",
+  "",
+  "## 按项目规则",
+  "- 例：`agent-deck` 重点保留跨平台兼容与契约边界",
+  "",
+].join("\n");
+
+export function isReservedMemoryFile(nameOrPath = "") {
+  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
+  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
+}
+
+// 清洗用户维护的提取规则文档：剥离 YAML frontmatter、Obsidian/HTML 注释，保留纯净指引并限长。
+export function extractMemoryRules(raw = "", maxChars = 1500) {
+  const text = String(raw || "").replace(/\r\n/g, "\n");
+  if (!text.trim()) return "";
+  const lines = text.split("\n");
+  let bodyStart = 0;
+  if (lines[0]?.trim() === "---") {
+    const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+    if (end > 0) bodyStart = end + 1;
+  }
+  const cleaned = lines
+    .slice(bodyStart)
+    .join("\n")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/%%[\s\S]*?%%/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!cleaned) return "";
+  return maxChars > 0 && cleaned.length > maxChars ? cleaned.slice(0, maxChars).trimEnd() : cleaned;
+}
 export const OVERVIEW_START = "<!-- ad:memory:start -->";
 export const OVERVIEW_END = "<!-- ad:memory:end -->";
 export const MEMORY_STATES = ["有效", "已拒绝", "已被替代"];
@@ -113,14 +157,21 @@ export function serializeMemoryFile({
   status = "",
   statusAt = "",
   date = "",
+  eventDate = "",
   description = "",
   sources = [],
   sourceNotes = null,
   concepts = [],
+  extends: extendsLinks = [],
   projectLink = "",
   conflictsWith = [],
   supersedes = [],
   supersededBy = "",
+  revisionTargets = [],
+  revisionAppliedAt = "",
+  glossaryTerm = "",
+  glossaryPath = "",
+  glossaryBefore = "",
   evidence: _evidence = [],
   project = "",
   appliesTo = "",
@@ -131,6 +182,8 @@ export function serializeMemoryFile({
   verified = false,
   verifiedBy = "",
   verifiedAt = "",
+  alwaysInject = false,
+  scopePending = false,
   verdict = "",
   validFrom = "",
   validUntil = "",
@@ -147,7 +200,9 @@ export function serializeMemoryFile({
     ? oneLine(verdict).toLowerCase()
     : (kind === "pattern" ? (verified ? "confirmed" : "pending") : "");
   const cleanConcepts = (Array.isArray(concepts) ? concepts : []).map(oneLine).filter(Boolean);
+  const cleanExtends = (Array.isArray(extendsLinks) ? extendsLinks : []).map(oneLine).filter(Boolean);
   const cleanConflicts = (Array.isArray(conflictsWith) ? conflictsWith : []).map(oneLine).filter(Boolean);
+  const cleanEventDate = /^\d{4}-\d{2}-\d{2}/.exec(oneLine(eventDate))?.[0] || "";
   const resolvedSourceNotes = Array.isArray(sourceNotes) ? sourceNotes.map(oneLine).filter(Boolean) : extractSourceNotes(sources);
   const lines = [
     "---",
@@ -159,12 +214,18 @@ export function serializeMemoryFile({
     `status: ${cleanStatus}`,
     ...(oneLine(statusAt) ? [`status_at: ${oneLine(statusAt)}`] : []),
     `date: ${oneLine(date)}`,
+    ...(cleanEventDate ? [`event_date: ${cleanEventDate}`] : []),
   ];
+  if (glossaryTerm) lines.push(`glossary_term: ${yamlStr(glossaryTerm)}`, `glossary_path: ${yamlStr(glossaryPath)}`,
+    `glossary_before: ${yamlStr(glossaryBefore)}`);
+  if (revisionAppliedAt) lines.push(`revision_applied_at: ${yamlStr(revisionAppliedAt)}`);
+  if (revisionTargets.length) lines.push("revision_targets:", ...revisionTargets.map((target) => `  - ${yamlStr(target)}`));
   if (oneLine(description)) lines.push(`description: ${yamlStr(oneLine(description).slice(0, 160))}`);
   if (oneLine(project)) lines.push(`project: ${yamlScalar(project)}`);
   if (oneLine(projectLink)) lines.push(`project_link: ${yamlStr(oneLine(projectLink))}`);
   if (oneLine(appliesTo) && oneLine(appliesTo) !== oneLine(project)) lines.push(`applies_to: ${yamlScalar(appliesTo)}`);
   if (oneLine(domain)) lines.push(`domain: ${yamlScalar(domain)}`);
+  if (scopePending === true) lines.push("scope_pending: true");
   if (cleanConcepts.length) lines.push("concepts:", ...cleanConcepts.map((c) => `  - ${yamlStr(c)}`));
   const cleanTags = (Array.isArray(tags) ? tags : []).map(oneLine).filter(Boolean);
   if (cleanTags.length) lines.push("tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`));
@@ -175,6 +236,7 @@ export function serializeMemoryFile({
     if (oneLine(verifiedBy)) lines.push(`verified_by: ${yamlScalar(verifiedBy)}`);
     if (oneLine(verifiedAt)) lines.push(`verified_at: ${yamlScalar(verifiedAt)}`);
   }
+  if (alwaysInject === true) lines.push("always_inject: true");
   if (cleanVerdict) lines.push(`verdict: ${cleanVerdict}`);
   if (oneLine(validFrom)) lines.push(`valid_from: ${oneLine(validFrom)}`);
   if (oneLine(validUntil)) lines.push(`valid_until: ${oneLine(validUntil)}`);
@@ -182,6 +244,7 @@ export function serializeMemoryFile({
   if (isPrivate === true) lines.push("private: true");
   if (supersedes.length) lines.push("supersedes:", ...supersedes.map((s) => `  - ${yamlStr(s)}`));
   if (oneLine(supersededBy)) lines.push(`superseded_by: ${yamlStr(supersededBy)}`);
+  if (cleanExtends.length) lines.push("extends:", ...cleanExtends.map((x) => `  - ${yamlStr(x)}`));
   if (cleanConflicts.length) lines.push("conflicts_with:", ...cleanConflicts.map((c) => `  - ${yamlStr(c)}`));
   if (resolvedSourceNotes.length) lines.push("source_notes:", ...resolvedSourceNotes.map((s) => `  - ${yamlStr(s)}`));
   if (sources.length) lines.push("sources:", ...sources.map((s) => `  - ${yamlStr(s)}`));
@@ -205,6 +268,31 @@ function parseTagsValue(raw) {
   const s = oneLine(raw);
   if (!s) return [];
   return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+}
+
+export function memoryRevision(entry, { evidence = false } = {}) {
+  return `${entry.id}:${createHash("sha256").update(JSON.stringify([
+    entry.text, entry.kind, entry.project, entry.projectLink, entry.appliesTo,
+    entry.state, entry.status, Boolean(entry.verified), ...(evidence ? [entry.sources || [], entry.domain || "", Boolean(entry.scopePending)] : []),
+    entry.validFrom, entry.validUntil, entry.staleAfter, entry.verdict, entry.revisionTargets || [],
+    entry.glossaryTerm || "", entry.glossaryPath || "", entry.glossaryBefore || "",
+  ])).digest("hex").slice(0, 24)}`;
+}
+
+// A reviewed revision publishes its predecessor links with one Markdown write.
+export function projectMemoryRevisions(entries) {
+  const retired = new Map();
+  for (const entry of entries) {
+    if (!entry.revisionAppliedAt || entry.private || !entry.revisionTargets?.length) continue;
+    for (const target of entry.revisionTargets) retired.set(target, entry);
+  }
+  if (!retired.size) return entries;
+  return entries.map((entry) => {
+    const successor = retired.get(memoryRevision(entry));
+    if (!successor || successor.id === entry.id || entry.private || memoryProjectKey(entry) !== memoryProjectKey(successor)) return entry;
+    return { ...entry, state: "已被替代", status: "deprecated", statusAt: successor.revisionAppliedAt.slice(0, 10),
+      supersededBy: successor.path ? `[[${successor.path.replace(/\.md$/i, "")}]]` : successor.id };
+  });
 }
 
 // Tolerant of user-added frontmatter, OKF v0.2 nested/inline attributes & Base-created rows.
@@ -262,9 +350,15 @@ export function parseMemoryFile(content) {
     state,
     status,
     statusAt: str(meta.status_at),
+    revisionTargets: Array.isArray(meta.revision_targets) ? meta.revision_targets.filter(Boolean) : [],
+    revisionAppliedAt: str(meta.revision_applied_at),
+    glossaryTerm: str(meta.glossary_term),
+    glossaryPath: str(meta.glossary_path),
+    glossaryBefore: str(meta.glossary_before),
     verified,
     verifiedBy,
     verifiedAt,
+    alwaysInject: str(meta.always_inject).toLowerCase() === "true",
     provenance,
     generatedBy: str(meta.generated_by) || str(genObj?.by) || str(meta.generated_by_child),
     verdict,
@@ -279,11 +373,14 @@ export function parseMemoryFile(content) {
     conflictsWith: Array.isArray(meta.conflicts_with) ? meta.conflicts_with.filter(Boolean) : [],
     appliesTo: str(meta.applies_to),
     domain: str(meta.domain) || str(meta.category),
+    scopePending: str(meta.scope_pending).toLowerCase() === "true",
     tags: parseTagsValue(meta.tags),
     date: str(meta.date),
+    eventDate: /^\d{4}-\d{2}-\d{2}/.exec(str(meta.event_date))?.[0] || "",
     sources,
     supersedes: Array.isArray(meta.supersedes) ? meta.supersedes.filter(Boolean) : [],
     supersededBy: str(meta.superseded_by),
+    extends: Array.isArray(meta.extends) ? meta.extends.filter(Boolean) : [],
     evidence: [],
   };
   const ev = body.findIndex((l) => l.trim() === "## 证据");
@@ -402,7 +499,7 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
 // Skip private: true entries so confidential notes never enter overview, shared snapshot, or Companion profile.
 export function renderMemoryList(entries = []) {
   return entries
-    .filter((e) => e.text && !e.private && !isProposedMemory(e))
+    .filter((e) => e.text && !e.private && !e.glossaryTerm && !isProposedMemory(e))
     .map((e) => {
       const anchor = `^dream-${String(e.id || memoryIdOf(e.text)).replace(/^m-/, "")}`;
       const head = `- **${MEMORY_KINDS[e.kind] || e.type || "记忆"}**：${oneLine(e.text)} ${anchor}`;
@@ -431,20 +528,38 @@ export function memoryBase(dir = MEMORY_DIR_DEFAULT) {
     `    - 'file.inFolder("${dir}")'`,
     `    - '!file.inFolder("${dir}/${MEMORY_ARCHIVE_SUBDIR}")'`,
     '    - file.ext == "md"',
-    `    - 'file.path != "${dir}/索引.md"'`,
+    `    - 'file.path != "${dir}/${MEMORY_INDEX_FILE}"'`,
     `    - 'file.path != "${dir}/${MEMORY_LOG_FILE}"'`,
+    `    - 'file.path != "${dir}/${MEMORY_RULES_FILE}"'`,
+    `    - 'file.path != "${dir}/${MEMORY_PROFILE_FILE}"'`,
     "",
     "views:",
     "  - type: table",
     "    name: 全部记忆",
-    "    order: [title, type, project_link, concepts, state, status, verified, date]",
+    "    order: [title, type, project, project_link, domain, concepts, extends, state, status, verified, always_inject, event_date, date]",
+    "  - type: table",
+    "    name: 按项目",
+    "    groupBy: { property: note.project, direction: ASC }",
+    "    order: [title, project, domain, state, verified, date]",
+    "  - type: table",
+    "    name: 按领域",
+    "    groupBy: { property: note.domain, direction: ASC }",
+    "    order: [title, domain, project, state, verified, date]",
+    "  - type: table",
+    "    name: 常驻画像",
+    "    filters:",
+    "      and:",
+    '        - state == "有效"',
+    '        - verified == true',
+    '        - always_inject == true',
+    "    order: [title, type, project, date]",
     "  - type: table",
     "    name: 待确认",
     "    filters:",
     "      and:",
     '        - state == "有效"',
     '        - verified != true',
-    "    order: [title, type, project, provenance, date]",
+    "    order: [title, type, project, domain, scope_pending, provenance, date]",
     "  - type: table",
     "    name: 已失效",
     "    filters:",
@@ -483,7 +598,7 @@ export function orderForReview(entries = [], { path = "", line = "", dir = "" } 
 }
 
 export function summarizeMemoryIndex(entries = []) {
-  const visible = entries.filter((e) => e && !e.private && !isProposedMemory(e) && (!e.state || e.state === "有效"));
+  const visible = entries.filter((e) => e && !e.private && !e.glossaryTerm && !isProposedMemory(e) && (!e.state || e.state === "有效"));
   const conceptCounts = new Map();
   for (const e of visible) {
     const seen = new Set();
@@ -520,7 +635,7 @@ export function renderMemoryIndex(entries = [], at = "") {
       const proj = e.project ? `[${e.project}] ` : "";
       const trust = deriveTrustLevel(e);
       const stale = isMemoryStale(e);
-      const mark = stale ? "⚠过期 " : trust === "human-reviewed" ? "✓ " : trust === "ai-derived" ? "[AI未确认] " : "";
+      const mark = stale ? "⚠过期 " : trust === "human-reviewed" ? (e.alwaysInject ? "✓★ " : "✓ ") : trust === "ai-derived" ? "[AI未确认] " : "";
       const conceptLabels = (Array.isArray(e.concepts) ? e.concepts : [])
         .map((c) => String(c || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim())
         .filter(Boolean);
@@ -545,6 +660,78 @@ export function renderMemoryIndex(entries = [], at = "") {
     "AI 用法：直接读这个文件，或用 `memory-query.mjs` / MCP 检索。",
     "",
     ...(rows.length ? rows : ["- （还没有记忆）"]),
+    "",
+  ].join("\n");
+}
+
+// 0-Token 筛选尚未置顶但适合进入常驻画像的跨会话稳定偏好/身份事实。
+export function suggestProfileCandidates(entries = [], { max = 8, nowMs = Date.now() } = {}) {
+  return (entries || [])
+    .filter((e) => {
+      if (!e || e.private || isProposedMemory(e) || (e.state && e.state !== "有效")) return false;
+      if (e.alwaysInject && e.verified) return false;
+      const st = String(e.status || "").trim().toLowerCase();
+      if (st === "deprecated" || st === "rejected" || String(e.verdict || "").trim().toLowerCase() === "refuted") return false;
+      if (isMemoryStale(e, nowMs)) return false;
+      if (e.provenance === "ai-log") return false;
+      return e.kind === "preference" || e.kind === "fact";
+    })
+    .sort((a, b) => {
+      const aGlobal = a.project || a.projectLink ? 0 : 1;
+      const bGlobal = b.project || b.projectLink ? 0 : 1;
+      const aPref = a.kind === "preference" ? 1 : 0;
+      const bPref = b.kind === "preference" ? 1 : 0;
+      return (bGlobal - aGlobal)
+        || (bPref - aPref)
+        || (Number(Boolean(b.verified)) - Number(Boolean(a.verified)))
+        || String(b.date || "").localeCompare(String(a.date || ""))
+        || String(a.title || a.text || "").localeCompare(String(b.title || b.text || ""));
+    })
+    .slice(0, Math.max(0, max));
+}
+
+function profileEntryMarkdown(entry) {
+  const link = `[[${String(entry.path || "").replace(/\.md$/i, "")}]]`;
+  const kindLabel = MEMORY_KINDS[entry.kind] || entry.type || "记忆";
+  const proj = entry.project ? ` [${entry.project}]` : "";
+  const day = entry.eventDate || entry.date || "—";
+  return `- ${day} · **${kindLabel}**${proj}：${entry.text} → ${link}`;
+}
+
+// 原生 Markdown 常驻画像投影：汇总 Static 常驻画像、近 14 天 Dynamic 上下文与可置顶候选。
+export function renderMemoryProfileNote(entries = [], { at = "", hitStats = null, nowMs = Date.now() } = {}) {
+  const stamp = at || new Date().toISOString().slice(0, 16).replace("T", " ");
+  const profile = selectMemoryProfile(entries, {
+    maxStatic: 12,
+    maxDynamic: 6,
+    maxChars: 2400,
+    hitStats,
+    nowMs,
+  });
+  const candidates = suggestProfileCandidates(entries, { max: 8, nowMs });
+  return [
+    "# 常驻画像",
+    "",
+    `Static ${profile.staticEntries.length} 条 · Dynamic ${profile.dynamicEntries.length} 条 · 候选建议 ${candidates.length} 条 · 由插件生成（${stamp}）。`,
+    "每次派发与 DeepSeek Harness Hook 首轮自动注入 Static（稳定 KV Cache 前缀）；可在记忆看板点击 `★` 或在卡片 frontmatter 设置 `always_inject: true` 与 `verified: true`。",
+    "",
+    "## 常驻画像（Static · 每次对话稳定注入）",
+    "",
+    ...(profile.staticEntries.length
+      ? profile.staticEntries.map(profileEntryMarkdown)
+      : ["- （暂无已确认的常驻条目；可从下方候选或记忆看板点选 `★` 置顶）"]),
+    "",
+    "## 近期活跃上下文（Dynamic · 近 14 天）",
+    "",
+    ...(profile.dynamicEntries.length
+      ? profile.dynamicEntries.map(profileEntryMarkdown)
+      : ["- （近 14 天暂无活跃记忆）"]),
+    "",
+    "## 常驻画像候选建议（尚未置顶）",
+    "",
+    ...(candidates.length
+      ? candidates.map(profileEntryMarkdown)
+      : ["- （暂无额外候选）"]),
     "",
   ].join("\n");
 }

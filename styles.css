@@ -1,4 +1,4 @@
-/* Agent Deck 1.14.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.15.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -8436,8 +8436,18 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   background: transparent;
   border: 1.5px dashed currentColor;
 }
-.ad-mem-graph__swatch.is-square {
-  border-radius: 2px;
+.ad-mem-graph__swatch.is-line {
+  width: 15px;
+  height: 0;
+  border-radius: 0;
+  border-top: 2px solid currentColor;
+}
+.ad-mem-graph__swatch.is-supersedes,
+.ad-mem-graph__swatch.is-conflict {
+  border-top-style: dashed;
+}
+.ad-mem-graph__swatch.is-source {
+  border-top-style: dotted;
 }
 .ad-mem-graph__tooltip {
   position: absolute;

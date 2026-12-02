@@ -120,7 +120,7 @@ test("mcp-clients: 9 家客户端隔离安装、备份、状态切换（只读 v
   }
 });
 
-test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 9 工具与 --allow-write 10 工具", () => {
+test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 11 工具与 --allow-write 12 工具", () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-hs-vault-"));
   const indexDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-hs-idx-"));
   try {
@@ -130,13 +130,15 @@ test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 9 工�
 
     const ro = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: false, indexDir });
     assert.equal(ro.ok, true);
-    assert.equal(ro.toolsCount, 9);
+    assert.equal(ro.toolsCount, 11);
+    assert.ok(ro.toolNames.includes("memory_profile"));
+    assert.ok(ro.toolNames.includes("memory_glossary"));
     assert.ok(ro.toolNames.includes("vault_find"));
     assert.ok(!ro.toolNames.includes("memory_propose"));
 
     const rw = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: true, indexDir });
     assert.equal(rw.ok, true);
-    assert.equal(rw.toolsCount, 10);
+    assert.equal(rw.toolsCount, 12);
     assert.ok(rw.toolNames.includes("memory_propose"));
 
     const cfgDir = path.join(vault, ".outline-journal", "plugins", "agent-deck");
@@ -145,13 +147,14 @@ test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 9 工�
 
     const roMemOnly = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: false, configDir: ".outline-journal", indexDir });
     assert.equal(roMemOnly.ok, true);
-    assert.equal(roMemOnly.toolsCount, 5);
+    assert.equal(roMemOnly.toolsCount, 7);
+    assert.ok(roMemOnly.toolNames.includes("memory_profile"));
     assert.ok(!roMemOnly.toolNames.includes("vault_find"));
     assert.ok(!roMemOnly.toolNames.includes("memory_propose"));
 
     const rwMemOnly = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: true, toolsMode: "memory-only", configDir: ".outline-journal", indexDir });
     assert.equal(rwMemOnly.ok, true);
-    assert.equal(rwMemOnly.toolsCount, 6);
+    assert.equal(rwMemOnly.toolsCount, 8);
     assert.ok(!rwMemOnly.toolNames.includes("vault_find"));
     assert.ok(rwMemOnly.toolNames.includes("memory_propose"));
   } finally {

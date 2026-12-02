@@ -12,25 +12,37 @@ import {
   isPrivateFrontmatter,
   isPathExcluded,
   deriveTrustLevel,
+  effectiveMemoryDate,
   isMemoryStale,
   isProposedMemory,
   computeIdfMap,
   scoreMemoryEntry,
+  expandQueryWithAliases,
+  selectMemoryProfile,
   normalizeProjectKey,
+  memoryDomainKey,
+  isMemoryVisible,
+  isMemoryCurrent,
+  memoryInProject,
+  memoryProjectKey,
+  projectScopeTerms,
 } from "../memory-query-core.js";
 import {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,
+  MEMORY_RULES_FILE,
   MEMORY_ARCHIVE_SUBDIR,
   STATE_TO_STATUS,
   appendMemoryLogContent,
   deriveProvenance,
+  isReservedMemoryFile,
   memoryIdOf,
   parseMemoryFile,
+  projectMemoryRevisions,
   serializeMemoryFile,
   classifyAnchorStatus,
 } from "../memory-store.js";
-import { deriveShortMemoryTitle, normalizeLinkName } from "../memory-graph.js";
+import { deriveShortMemoryTitle, expandExtendsMemories, normalizeLinkName } from "../memory-graph.js";
 import {
   resolveVault,
   readPluginConfig,
@@ -46,6 +58,7 @@ import {
 export {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,
+  MEMORY_RULES_FILE,
   MEMORY_ARCHIVE_SUBDIR,
   STOP_LATIN,
   STOP_CJK,
@@ -53,6 +66,7 @@ export {
   terms,
   deriveProvenance,
   deriveTrustLevel,
+  effectiveMemoryDate,
   isMemoryStale,
   classifyAnchorStatus,
   resolveVault,
@@ -117,7 +131,7 @@ export function loadMemories(vault, { includeArchived = false, configDir = "", b
 
   let names = [];
   try {
-    names = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "索引.md" && n !== MEMORY_LOG_FILE);
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && !isReservedMemoryFile(n));
   } catch {
     return { dir, entries: [] };
   }
@@ -177,42 +191,76 @@ export function loadMemories(vault, { includeArchived = false, configDir = "", b
 
   if (MEM_CACHE.size >= 32 && !MEM_CACHE.has(cacheKey)) MEM_CACHE.clear();
   MEM_CACHE.set(cacheKey, { files: nextFiles });
-  return { dir, entries };
+  return { dir, entries: projectMemoryRevisions(entries) };
 }
 
-export const activeMemories = (entries, { includeProposed = false } = {}) =>
-  entries.filter((e) => e && e.state === "有效" && !e.private && (includeProposed || !isProposedMemory(e)));
+export const visibleMemories = (entries, opts) => entries.filter((e) => isMemoryVisible(e, opts));
+export const activeMemories = (entries, opts) => entries.filter((e) => isMemoryCurrent(e, { ...opts, includeStale: true }));
 
-function matchesProject(entry, wantProj) {
-  if (!wantProj) return true;
-  if (normProject(entry.project || entry.appliesTo).includes(wantProj)) return true;
-  if (normProject(stripLink(entry.projectLink)).includes(wantProj)) return true;
-  if ((entry.concepts || []).some((c) => normProject(stripLink(c)).includes(wantProj))) return true;
-  if (normProject(entry.text).includes(wantProj)) return true;
-  return false;
+export function buildMemoryProfile(entries = [], {
+  projectName = "",
+  projectScopedDynamic = false,
+  isCodeProject = null,
+  maxStatic = 6,
+  maxDynamic = 4,
+  maxChars = 900,
+  dynamicWindowDays = 14,
+  hitStats = null,
+  nowMs = Date.now(),
+} = {}) {
+  return selectMemoryProfile(entries, {
+    projectName,
+    projectScopedDynamic,
+    isCodeProject,
+    maxStatic,
+    maxDynamic,
+    maxChars,
+    dynamicWindowDays,
+    hitStats,
+    nowMs,
+  });
 }
 
-function isUniversalMemory(entry) {
-  return !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference");
+export function formatProfile(profile = {}, { projectName = "" } = {}) {
+  const statics = Array.isArray(profile.staticEntries) ? profile.staticEntries : [];
+  const dynamics = Array.isArray(profile.dynamicEntries) ? profile.dynamicEntries : [];
+  const head = projectName ? `用户记忆画像（项目作用域：${projectName}）` : "用户记忆画像";
+  if (!statics.length && !dynamics.length) {
+    return `${head}\n（暂无已标记 always_inject 且已确认的常驻条目，且近 14 天暂无活跃记忆；可在记忆审阅或 frontmatter 添加 always_inject: true）`;
+  }
+  const rows = [head];
+  if (statics.length) {
+    rows.push("", `常驻偏好与原则（Static · ${statics.length} 条）：`);
+    for (const e of statics) {
+      const proj = e.project ? ` [${e.project}]` : "";
+      rows.push(`- [${e.type || e.kind}]${proj} ${e.text} (${e.id})`);
+    }
+  }
+  if (dynamics.length) {
+    rows.push("", `近期活跃上下文（Dynamic · 近 14 天 · ${dynamics.length} 条）：`);
+    for (const e of dynamics) {
+      const proj = e.project ? ` [${e.project}]` : "";
+      rows.push(`- ${e.date || ""} [${e.type || e.kind}]${e.verified ? " ✓" : ""}${proj} ${e.text} (${e.id})`);
+    }
+  }
+  return rows.join("\n");
 }
 
-export function searchMemories(entries, query, k = 5, { kind = "", project = "", verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", nowMs = Date.now() } = {}) {
-  const wanted = terms(query);
-  if (!wanted.size) return [];
+export function searchMemories(entries, query, k = 5, { kind = "", project = "", domain = "", domainName = "", isCodeProject = null, verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", aliasMap = null, excludeIds = null, hitStats = null, nowMs = Date.now(), automatic = false } = {}) {
+  const { baseWanted: wanted, aliasWanted, aliasHits } = expandQueryWithAliases(query, aliasMap);
+  if (!wanted.size && !aliasWanted.size) return [];
   const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
+  const wantDomain = memoryDomainKey(domain);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
   const pool = entries.filter((e) => {
-    if (!e || e.private) return false;
-    if (!includeProposed && isProposedMemory(e)) return false;
-    const st = String(e.status || "").toLowerCase();
-    if (!includeInactive && (st === "deprecated" || e.state === "已被替代")) return false;
-    if (st === "rejected" || String(e.verdict || "").toLowerCase() === "refuted") return false;
-    if (!includeStale && isMemoryStale(e, nowMs)) return false;
+    if (!isMemoryCurrent(e, { includeProposed, includeInactive, includeStale, nowMs }) || excluded.has(e.id)) return false;
     if (wantKind && e.kind !== wantKind) return false;
+    if (wantDomain && memoryDomainKey(e.domain) !== wantDomain) return false;
     if (verifiedOnly && !e.verified) return false;
     if (wantTrust && (e.trust || deriveTrustLevel(e)) !== wantTrust) return false;
-    if (wantProj && !matchesProject(e, wantProj) && !isUniversalMemory(e)) return false;
+    if ((automatic || wantProj) && !memoryInProject(e, project)) return false;
     return true;
   });
   if (!pool.length) return [];
@@ -221,41 +269,57 @@ export function searchMemories(entries, query, k = 5, { kind = "", project = "",
   const shortCjkQuery = wanted.size <= 2 && [...wanted].every((w) => /^[\u4e00-\u9fff]{2}$/.test(w));
   const allowSingleToken = singleTokenQuery || shortCjkQuery;
   const lowQuery = String(query || "").toLowerCase();
-  const scored = [];
+  const scopeTerms = wantProj ? projectScopeTerms(project) : null;
+  const hasTaskTokens = Boolean(scopeTerms?.size && [...wanted].some((w) => !scopeTerms.has(w)));
+  const graphHits = new Map();
   for (const entry of pool) {
     const entryConceptLabels = [
       ...(entry.concepts || []).map(stripLink),
       ...(entry.projectLink ? [stripLink(entry.projectLink)] : []),
     ].filter(Boolean);
     const conceptMatch = entryConceptLabels.find((c) => {
+      if (hasTaskTokens && (normProject(c) === wantProj || scopeTerms?.has(c.toLowerCase()))) return false;
       const lc = c.toLowerCase();
       return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc)
         ? new RegExp(`(?<![a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery)
         : lowQuery.includes(lc));
     });
+    if (conceptMatch) graphHits.set(entry.id, { hop: 1, explicitRef: true, bonus: 3.0, via: conceptMatch });
+  }
+  const score = (entry) => {
     const detail = scoreMemoryEntry(entry, wanted, {
       idf,
       projectName: project,
+      domainName,
+      isCodeProject,
       nowMs,
       includeStale,
       includeInactive,
       includeProposed,
       allowSingleToken,
       universalPenalty: Boolean(wantProj),
-      graphHit: conceptMatch ? { hop: 1, explicitRef: true, bonus: 3.0, via: conceptMatch } : null,
+      aliasWanted,
+      aliasHits,
+      hitStats,
+      graphHit: graphHits.get(entry.id),
     });
-    if (detail.score > 0) scored.push({ entry, why: detail.why, score: detail.score });
-  }
-  return scored
-    .sort((a, b) => b.score - a.score || String(b.entry.date).localeCompare(String(a.entry.date)) || a.entry.name.localeCompare(b.entry.name))
-    .slice(0, Math.max(1, k))
-    .map(({ entry, why }) => ({ entry, why }));
+    return { entry, why: detail.why, score: detail.score };
+  };
+  const rank = (a, b) => b.score - a.score
+    || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry))
+    || String(a.entry.name || a.entry.id).localeCompare(String(b.entry.name || b.entry.id));
+  const limit = Math.max(1, Math.min(20, Number(k) || 5));
+  const seeds = pool.map(score).filter((hit) => hit.score > 0).sort(rank).slice(0, limit);
+  const before = graphHits.size;
+  expandExtendsMemories(pool, graphHits, { seedEntryIds: seeds.map(({ entry }) => entry.id), limit: 4 });
+  const ranked = graphHits.size > before ? pool.map(score).filter((hit) => hit.score > 0).sort(rank) : seeds;
+  return ranked.slice(0, limit).map(({ entry, why }) => ({ entry, why }));
 }
 
 export const inDateRange = (entry, { since = "", until = "" } = {}) => {
   if (!since && !until) return true;
-  const day = String(entry?.date || "");
-  if (!DATE_RE.test(day)) return false;
+  const day = effectiveMemoryDate(entry);
+  if (!day) return false;
   if (since && day < since) return false;
   if (until && day > until) return false;
   return true;
@@ -268,6 +332,7 @@ export function buildIndexes(entries = []) {
   const byId = new Map();
   const byName = new Map();
   const supersededBy = new Map();
+  const extendedBy = new Map();
   const byConcept = new Map();
   const byConceptNorm = new Map();
   const bySourceNote = new Map();
@@ -318,8 +383,17 @@ export function buildIndexes(entries = []) {
         if (e.name) addSupersededBy(e.name, repl);
       }
     }
+    for (const ext of e.extends || []) {
+      const parent = resolveRef(ext);
+      if (parent) {
+        addBucket(extendedBy, parent.id, e);
+        addBucket(extendedBy, parent.name, e);
+      } else {
+        addBucket(extendedBy, ext, e);
+      }
+    }
   }
-  return { byId, byName, resolveRef, supersededBy, byConcept, byConceptNorm, bySourceNote };
+  return { byId, byName, resolveRef, supersededBy, extendedBy, byConcept, byConceptNorm, bySourceNote };
 }
 
 export function notePathOf(vault, target) {
@@ -377,23 +451,36 @@ export function neighborsOf(entries = [], entry = null, { vault = "", limit = 2,
     .slice(0, limit);
 
   const notes = [...mine].map((t) => notePathOf(vault, t)).filter(Boolean).slice(0, limit);
-  return { coConcept, coCitation, notes };
+  const extendsParents = (entry.extends || [])
+    .map((raw) => idx.resolveRef(raw))
+    .filter((parent) => parent && allowed.has(parent) && (includeProposed || !isProposedMemory(parent)))
+    .slice(0, limit);
+  const extendedByChildren = (idx.extendedBy?.get(entry.id) || idx.extendedBy?.get(entry.name) || [])
+    .filter((child) => child && allowed.has(child) && (includeProposed || !isProposedMemory(child)))
+    .slice(0, limit);
+  return { coConcept, coCitation, extendsParents, extendedByChildren, notes };
 }
 
 export function graphOf(entries = [], ref = "", { vault = "", depth = 2, includeProposed = false } = {}) {
   const clean = stripLink(ref);
   if (!clean) return null;
-  const activePool = activeMemories(entries, { includeProposed });
-  const indexes = buildIndexes(entries);
+  const visibleEntries = visibleMemories(entries, { includeProposed });
+  const activePool = activeMemories(visibleEntries, { includeProposed });
+  const indexes = buildIndexes(visibleEntries);
   const activeIdx = buildIndexes(activePool);
-  const seedEntry = indexes.resolveRef(clean) || entries.find((e) => e.name === clean) || null;
+  const seedEntry = indexes.resolveRef(clean) || visibleEntries.find((e) => e.name === clean) || null;
   if (seedEntry) {
     const near = neighborsOf(activePool, seedEntry, { vault, limit: 6, indexes: activeIdx, includeProposed });
     const seedConcepts = conceptsOfEntry(seedEntry);
     const seedConceptSet = new Set(seedConcepts);
     const hop2 = [];
     if (depth >= 2 && seedConcepts.length) {
-      const seenNames = new Set([seedEntry.name, ...near.coConcept.map((x) => x.entry.name)]);
+      const seenNames = new Set([
+        seedEntry.name,
+        ...near.coConcept.map((x) => x.entry.name),
+        ...near.extendsParents.map((x) => x.name),
+        ...near.extendedByChildren.map((x) => x.name),
+      ]);
       for (const c of near.coConcept) {
         for (const cName of conceptsOfEntry(c.entry)) {
           if (seedConceptSet.has(cName)) continue;
@@ -414,6 +501,8 @@ export function graphOf(entries = [], ref = "", { vault = "", depth = 2, include
       concepts: seedConcepts,
       supersedes: (seedEntry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
       supersededBy: indexes.supersededBy.get(seedEntry.id) || indexes.supersededBy.get(seedEntry.name) || [],
+      extendsList: (seedEntry.extends || []).map((id) => indexes.resolveRef(id) || id),
+      extendedBy: activeIdx.extendedBy.get(seedEntry.id) || activeIdx.extendedBy.get(seedEntry.name) || [],
       conflicts: (seedEntry.conflictsWith || []).map((c) => indexes.resolveRef(c) || c),
       near,
       hop2,
@@ -459,6 +548,8 @@ export function formatGraph(g) {
   if (e.projectLink) rows.push(`项目节点：${e.projectLink}`);
   if (g.supersedes.length) rows.push(`取代：${g.supersedes.map((x) => (typeof x === "string" ? x : `[[${x.name}]]`)).join("、")}`);
   if (g.supersededBy.length) rows.push(`已被取代：${g.supersededBy.map((x) => `[[${x.name}]]`).join("、")}`);
+  if (g.extendsList?.length) rows.push(`延伸自：${g.extendsList.map((x) => (typeof x === "string" ? x : `[[${x.name}]]：${x.text}`)).join("；")}`);
+  if (g.extendedBy?.length) rows.push(`补充细则：${g.extendedBy.map((x) => `[[${x.name}]]：${x.text}`).join("；")}`);
   if (g.conflicts.length) rows.push(`冲突边：${g.conflicts.map((x) => (typeof x === "string" ? x : `[[${x.name}]]`)).join("、")}`);
   if (g.near.coConcept.length) {
     rows.push("同概念记忆（1 跳）：");
@@ -482,20 +573,20 @@ export function recentMemories(entries, n = 10, { kind = "", project = "", verif
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
   return [...entries]
     .filter((e) => {
-      if (!e || e.private) return false;
-      if (!includeProposed && isProposedMemory(e)) return false;
+      if (!isMemoryVisible(e, { includeProposed })) return false;
       if (wantKind && e.kind !== wantKind) return false;
       if (verifiedOnly && !e.verified) return false;
       if (wantTrust && (e.trust || deriveTrustLevel(e)) !== wantTrust) return false;
       if (!includeStale && isMemoryStale(e, nowMs)) return false;
-      if (wantProj && !matchesProject(e, wantProj)) return false;
+      if (wantProj && memoryProjectKey(e) !== wantProj) return false;
       return true;
     })
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.name.localeCompare(b.name))
     .slice(0, Math.max(1, n));
 }
 
-export function findMemory(entries, dir, ref) {
+export function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
+  entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
   if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
@@ -528,10 +619,10 @@ export const formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const staleBadge = isMemoryStale(entry) ? " [已过复核期]" : "";
   const archBadge = entry.archived ? " [已归档]" : "";
-  const verifiedBadge = tLevel === "human-reviewed" ? " ✓" : tLevel === "ai-derived" ? " [AI提炼·未确认]" : "";
+  const verifiedBadge = tLevel === "human-reviewed" ? (entry.alwaysInject ? " ✓ [常驻]" : " ✓") : tLevel === "ai-derived" ? " [AI提炼·未确认]" : "";
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
-    `${entry.date || "无日期"} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
+    `${entry.date || "无日期"}${entry.eventDate && entry.eventDate !== entry.date ? `（发生 ${entry.eventDate}）` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
     `   文件：${entry.path}`,
   ];
   if (entry.description) rows.push(`   描述：${entry.description}`);
@@ -546,12 +637,19 @@ export const formatEntry = (entry, why = [], extra = {}) => {
   const supersededBy = (extra.supersededBy || []).map((cur) => `[[${cur.name}]]（${cur.date || "无日期"}）`);
   if (!supersededBy.length && entry.supersededBy) supersededBy.push(entry.supersededBy);
   if (supersededBy.length) rows.push(`   已被取代：${supersededBy.join("、")}`);
+  const extendsList = (extra.extendsList || entry.extends || []).map((p) => (typeof p === "string" ? p : `[[${p.name}]]`));
+  if (extendsList.length) rows.push(`   延伸自：${extendsList.join("、")}`);
+  const extendedBy = (extra.extendedBy || []).map((c) => `[[${c.name}]]`);
+  if (extendedBy.length) rows.push(`   补充细则：${extendedBy.join("、")}`);
   const near = extra.neighbors || {};
   const nearBits = [];
   for (const c of near.coConcept || []) nearBits.push(`同概念 [[${c.entry.name}]]（${c.shared.join("、")}）`);
   for (const c of near.coCitation || []) nearBits.push(`同源 [[${c.entry.name}]]${c.shared?.length ? `（同引 ${c.shared[0]}）` : ""}`);
+  for (const p of near.extendsParents || []) nearBits.push(`延伸自 [[${p.name}]]`);
+  for (const ch of near.extendedByChildren || []) nearBits.push(`补充细则 [[${ch.name}]]`);
   for (const note of near.notes || []) nearBits.push(`原文 ${note}`);
   if (nearBits.length) rows.push(`   邻接：${nearBits.join("；")}`);
+  if (extra.sourceExcerpt) rows.push(`   原文摘录：${extra.sourceExcerpt}`);
   return rows.join("\n");
 };
 
@@ -560,13 +658,14 @@ export function formatRead(entry) {
   const rows = [
     `记忆：${entry.text}`,
     `文件：${entry.path}`,
-    `类型：${entry.type || entry.kind}　状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）　可信度：${tLevel}　日期：${entry.date || "无"}${entry.project ? `　项目：${entry.project}` : ""}${entry.verified ? "　已验证" : ""}`,
+    `类型：${entry.type || entry.kind}　状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）　可信度：${tLevel}　日期：${entry.date || "无"}${entry.eventDate ? `　发生日期：${entry.eventDate}` : ""}${entry.project ? `　项目：${entry.project}` : ""}${entry.verified ? "　已验证" : ""}${entry.alwaysInject ? "　常驻画像" : ""}`,
   ];
   if (entry.description) rows.push(`描述：${entry.description}`);
   if (entry.tags?.length) rows.push(`标签：${entry.tags.join("、")}`);
   if (entry.staleAfter || entry.validUntil) rows.push(`复核截止：${entry.staleAfter || entry.validUntil}`);
   if (entry.supersedes.length) rows.push(`替代：${entry.supersedes.join("；")}`);
   if (entry.supersededBy) rows.push(`被取代：${entry.supersededBy}`);
+  if (entry.extends?.length) rows.push(`延伸自：${entry.extends.join("；")}`);
   if (entry.conflictsWith?.length) rows.push(`冲突：${entry.conflictsWith.join("、")}`);
   const links = entry.sources.map(sourceLink).filter(Boolean);
   if (links.length) rows.push("来源：", ...links.map((l) => `- ${l}`));
@@ -594,7 +693,7 @@ export function formatIndex(entries = [], { kind = "", project = "", limit = 30 
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
     if (wantKind && e.kind !== wantKind) return false;
-    if (wantProj && !matchesProject(e, wantProj)) return false;
+    if (wantProj && memoryProjectKey(e) !== wantProj) return false;
     return true;
   });
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
@@ -675,7 +774,7 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
   ].join("\n");
 }
 
-export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], tags = [], source = "agent-mcp", configDir = "" } = {}) {
+export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], eventDate = "", tags = [], source = "agent-mcp", configDir = "" } = {}) {
   const clean = String(text || "").replace(/[\r\n]+/g, " ").trim();
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {
     throw new Error("记忆正文需为 4–500 字的单行纯文本，且不能包含 <>");
@@ -702,6 +801,11 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
     .map((x) => cleanSingleLineLink(x))
     .filter(Boolean)
     .map((c) => `[[${c}]]`))].slice(0, 5);
+  const cleanExtends = [...new Set((Array.isArray(extendsArgs) ? extendsArgs : [])
+    .map((x) => cleanSingleLineLink(x))
+    .filter(Boolean)
+    .map((c) => (/^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`)))].slice(0, 4);
+  const cleanEventDate = DATE_RE.test(String(eventDate || "").trim()) ? String(eventDate).trim() : "";
   const cleanTags = (Array.isArray(tags) ? tags : []).map((x) => String(x || "").replace(/[\r\n<>]+/g, " ").trim()).filter(Boolean).slice(0, 5);
   const srcLine = String(source || "agent-mcp").replace(/[\r\n]+/g, " ").trim();
   const srcLinks = [sourceLink(srcLine)].filter(Boolean);
@@ -713,9 +817,11 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
     state: "有效",
     status: "proposed",
     date,
+    eventDate: cleanEventDate,
     sources: [srcLine],
     sourceNotes: srcLinks,
     concepts: cleanConcepts,
+    extends: cleanExtends,
     projectLink: cleanProjLink,
     project: cleanProj,
     domain: cleanDomain,

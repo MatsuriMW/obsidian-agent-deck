@@ -1,5 +1,5 @@
 // 记忆审阅：按钮 + 快捷键高速审阅，支持来源跳转与内联编辑。
-import { Modal } from "obsidian";
+import { Modal, Notice } from "obsidian";
 import { MEMORY_KINDS } from "./memory-store.js";
 import { t } from "./i18n.js";
 
@@ -24,7 +24,7 @@ const PROV_LABELS = {
 };
 
 export class MemoryReviewModal extends Modal {
-  constructor(app, entries, onSave, onDone, { onUpdate = null, onOpenSource = null, onOpenLocalGraph = null, onResolveConflict = null, allEntries = null } = {}) {
+  constructor(app, entries, onSave, onDone, { onUpdate = null, onOpenSource = null, onOpenLocalGraph = null, onResolveConflict = null, allEntries = null, closeOnSave = false } = {}) {
     super(app);
     this.entries = entries;
     this.index = 0;
@@ -34,6 +34,7 @@ export class MemoryReviewModal extends Modal {
     this.onOpenSource = onOpenSource;
     this.onOpenLocalGraph = onOpenLocalGraph;
     this.onResolveConflict = onResolveConflict;
+    this.closeOnSave = closeOnSave;
     this.entryByTarget = new Map();
     for (const e of [...(Array.isArray(allEntries) ? allEntries : []), ...(entries || [])]) {
       if (!e?.path) continue;
@@ -71,7 +72,7 @@ export class MemoryReviewModal extends Modal {
         e.preventDefault();
         if (this.index > 0) { this.stepIndex(-1); this.render(); }
       }
-      else if ((e.key === "e" || e.key === "E") && this.onUpdate) { e.preventDefault(); this.editing = true; this.render(); }
+      else if ((e.key === "e" || e.key === "E") && this.onUpdate && !entry.glossaryTerm && !entry.revisionTargets?.length) { e.preventDefault(); this.editing = true; this.render(); }
     };
     this.modalEl?.addEventListener?.("keydown", this._keyHandler);
     this.render();
@@ -80,11 +81,17 @@ export class MemoryReviewModal extends Modal {
   async commitState(state) {
     const entry = this.entries[this.index];
     if (!entry) return;
+    if (state === "有效" && entry.scopePending && this.onUpdate) {
+      this.editing = true;
+      this.render();
+      return;
+    }
     try {
-      await this.onSave(entry, state);
+      if (await this.onSave(entry, state) === false) return;
       entry.state = state;
       if (state === "有效") entry.verified = true;
-    } catch (e) { console.error("[agent-deck] 保存记忆状态失败", e); }
+    } catch (e) { console.error("[agent-deck] 保存记忆状态失败", e); return; }
+    if (this.closeOnSave) { this.close(); return; }
     this.editing = false;
     this.stepIndex(1);
     this.render();
@@ -100,18 +107,26 @@ export class MemoryReviewModal extends Modal {
     const head = contentEl.createDiv({ cls: "ad-mem-review__head" });
     head.createDiv({ cls: "ad-send__title", text: t("记忆审阅 {now}/{all}", { now: this.index + 1, all: this.entries.length }) });
     const statusBadge = entry.verified ? t("已确认") : t("待确认");
+    const evHint = entry.eventDate && entry.eventDate !== entry.date ? ` · ${t("发生于 {date}", { date: entry.eventDate })}` : "";
     head.createDiv({
       cls: "ad-muted",
-      text: `${entry.type || entry.kind} · ${entry.state || "有效"} · ${statusBadge} · ${entry.date || t("无日期")}`,
+      text: `${entry.type || entry.kind} · ${entry.state || "有效"} · ${statusBadge} · ${entry.date || t("无日期")}${evHint}`,
     });
 
-    if (entry.provenance || entry.project || entry.tags?.length) {
+    if (entry.provenance || entry.project || entry.domain || entry.scopePending || entry.tags?.length || entry.extends?.length || (entry.verified && entry.alwaysInject)) {
       const chips = contentEl.createDiv({ cls: "ad-mem-review__chips" });
+      if (entry.verified && entry.alwaysInject) chips.createSpan({ cls: "ad-mem-review__chip", text: t("常驻画像") });
+      for (const ext of entry.extends || []) {
+        const label = String(ext || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("/").pop();
+        if (label) chips.createSpan({ cls: "ad-mem-review__chip", text: t("延伸自：{name}", { name: label }) });
+      }
       if (entry.provenance) {
         const provLabel = PROV_LABELS[entry.provenance] || entry.provenance;
         chips.createSpan({ cls: "ad-mem-review__chip", text: t(provLabel) });
       }
       if (entry.project) chips.createSpan({ cls: "ad-mem-review__chip", text: entry.project });
+      if (entry.domain) chips.createSpan({ cls: "ad-mem-review__chip", text: t("领域：{name}", { name: entry.domain }) });
+      if (entry.scopePending) chips.createSpan({ cls: "ad-mem-review__chip", text: t("待确认归属") });
       for (const tg of entry.tags || []) chips.createSpan({ cls: "ad-mem-review__chip", text: `#${tg}` });
     }
 
@@ -121,6 +136,21 @@ export class MemoryReviewModal extends Modal {
     }
 
     contentEl.createEl("p", { cls: "ad-mem-review__text", text: entry.text });
+
+    if (entry.glossaryTerm) {
+      const glossary = contentEl.createDiv({ cls: "ad-mem-review__conflicts" });
+      glossary.createDiv({ text: t("术语定义变更：{term}", { term: entry.glossaryTerm }) });
+      if (entry.glossaryBefore) glossary.createDiv({ cls: "ad-muted", text: t("原定义：{text}", { text: entry.glossaryBefore }) });
+    }
+    if (entry.status === "proposed" && entry.revisionTargets?.length) {
+      const affected = contentEl.createDiv({ cls: "ad-mem-review__conflicts" });
+      affected.createSpan({ text: t("确认后替代以下记忆") });
+      for (const link of entry.supersedes || []) {
+        const target = String(link).replace(/^\[\[|\]\]$/g, "");
+        const peer = this.entryByTarget.get(target);
+        affected.createDiv({ cls: "ad-muted", text: peer?.text || target });
+      }
+    }
 
     if (entry.conflictsWith?.length) {
       const confBox = contentEl.createDiv({ cls: "ad-mem-review__conflicts" });
@@ -186,11 +216,11 @@ export class MemoryReviewModal extends Modal {
     contentEl.createDiv({ cls: "ad-muted", text: t("确认后按相关度参与派发；拒绝后不再使用，也不会被 Dreaming 重新生成") });
 
     const row = contentEl.createDiv({ cls: "ad-mem-review__actions" });
-    const confirmBtn = row.createEl("button", { text: t("✓ 确认 (1)"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } });
+    const confirmBtn = row.createEl("button", { text: entry.scopePending ? t("确认归属 (1)") : t("✓ 确认 (1)"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } });
     confirmBtn.addEventListener("click", () => this.commitState("有效"));
     row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("✕ 拒绝 (2)"), attr: { type: "button" } }).addEventListener("click", () => this.commitState("已拒绝"));
     row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("↻ 已替代 (3)"), attr: { type: "button" } }).addEventListener("click", () => this.commitState("已被替代"));
-    if (this.onUpdate) {
+    if (this.onUpdate && !entry.glossaryTerm && !entry.revisionTargets?.length) {
       row.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("✎ 编辑 (E)"), attr: { type: "button" } }).addEventListener("click", () => { this.editing = true; this.render(); });
     }
     if (this.onOpenLocalGraph) {
@@ -226,11 +256,28 @@ export class MemoryReviewModal extends Modal {
 
     const projIn = metaRow.createEl("input", { cls: "ad-input", attr: { placeholder: t("适用项目（可选）") } });
     projIn.value = entry.project || "";
+    const domainIn = metaRow.createEl("input", { cls: "ad-input", attr: { placeholder: t("领域（可选）"), "aria-label": t("领域（可选）") } });
+    domainIn.value = entry.domain || "";
     const tagsIn = metaRow.createEl("input", { cls: "ad-input", attr: { placeholder: t("标签（逗号分隔）") } });
     tagsIn.value = (entry.tags || []).join(", ");
 
     const conceptsIn = form.createEl("input", { cls: "ad-input ad-input--wide", attr: { placeholder: t("概念双链（逗号分隔，可选）") } });
     conceptsIn.value = (entry.concepts || []).map((c) => String(c || "").replace(/^\[\[|\]\]$/g, "")).filter(Boolean).join(", ");
+
+    let sharedCb = null;
+    if (entry.scopePending) {
+      form.createDiv({ cls: "ad-muted", text: t("填写适用项目，或明确将这条记忆共享给所有项目。") });
+      const shared = form.createEl("label", { cls: "ad-mem-create__verify" });
+      sharedCb = shared.createEl("input", { type: "checkbox" });
+      shared.createSpan({ text: t("共享给所有项目") });
+      sharedCb.addEventListener("change", () => { if (sharedCb.checked) projIn.value = ""; });
+      projIn.addEventListener("input", () => { if (projIn.value.trim()) sharedCb.checked = false; });
+    }
+
+    const alwaysLabel = form.createEl("label", { cls: "ad-mem-create__verify" });
+    const alwaysCb = alwaysLabel.createEl("input", { type: "checkbox" });
+    alwaysCb.checked = Boolean(entry.alwaysInject);
+    alwaysLabel.createSpan({ text: t("设为常驻画像（始终注入稳定前缀）") });
 
     const foot = contentEl.createDiv({ cls: "ad-modalfoot" });
     foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => { this.editing = false; this.render(); });
@@ -240,23 +287,37 @@ export class MemoryReviewModal extends Modal {
       if (!text) return;
       const description = descIn.value.trim();
       const project = projIn.value.trim();
+      const domain = domainIn.value.trim();
+      const shareAcrossProjects = Boolean(sharedCb?.checked);
+      if (entry.scopePending && !project && !shareAcrossProjects) {
+        new Notice(t("请填写适用项目或选择共享给所有项目"));
+        return;
+      }
       const tags = tagsIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
       const concepts = conceptsIn.value.split(/[,，]/)
         .map((s) => String(s || "").replace(/^\[\[|\]\]$/g, "").trim())
         .filter(Boolean)
         .map((s) => `[[${s}]]`);
+      const alwaysInject = Boolean(alwaysCb.checked);
       try {
-        await this.onUpdate?.(entry, { text, description, kind: nextKind, project, tags, concepts, state: "有效", verified: true });
+        saveBtn.disabled = true;
+        const saved = await this.onUpdate?.(entry, { text, description, kind: nextKind, project, domain, tags, concepts, alwaysInject, shareAcrossProjects, state: "有效", verified: true });
+        if (!saved) { new Notice(t("记忆或来源版本已变化，请重新打开审阅")); return; }
         entry.text = text;
         entry.description = description;
         entry.kind = nextKind;
         entry.type = MEMORY_KINDS[nextKind] || entry.type;
         entry.project = project;
+        entry.domain = domain;
+        entry.scopePending = false;
         entry.tags = tags;
         entry.concepts = concepts;
+        entry.alwaysInject = alwaysInject;
         entry.state = "有效";
         entry.verified = true;
-      } catch (e) { console.error("[agent-deck] 更新记忆失败", e); }
+      } catch (e) { console.error("[agent-deck] 更新记忆失败", e); return; }
+      finally { saveBtn.disabled = false; }
+      if (this.closeOnSave) { this.close(); return; }
       this.editing = false;
       this.stepIndex(1);
       this.render();

@@ -288,8 +288,19 @@
     border: 1.5px dashed currentColor;
   }
 
-  &.is-square {
-    border-radius: 2px;
+  &.is-line {
+    width: 15px;
+    height: 0;
+    border-radius: 0;
+    border-top: 2px solid currentColor;
+  }
+
+  &.is-supersedes, &.is-conflict {
+    border-top-style: dashed;
+  }
+
+  &.is-source {
+    border-top-style: dotted;
   }
 }
 

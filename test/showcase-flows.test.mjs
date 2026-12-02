@@ -125,6 +125,8 @@ const bundle = await esbuild.build({
       export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
       export { Dreaming } from "./src/dream.js";
       export { MemoryBoardView } from "./src/memory-board.js";
+      export { stageGlossaryCorrection } from "./src/memory-commands.js";
+      export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
       export { DEFAULTS, deepMerge } from "./src/constants.js";
     `,
     resolveDir: root,
@@ -282,8 +284,11 @@ test("Showcase §4 draft flow: Delegator.delegate actually sends user-edited dra
   const env = makeVaultEnv({
     "inbox.md": "- TODO @claude 结合 [[资料A]] 推进任务 ^ad-d1\n",
     "资料/资料A.md": "# 资料A\n参考内容 A\n",
-    "技能/my-skill.md": "---\ntype: 技能\nskill: \"my-skill\"\npath: \"/tmp/skills/my-skill/SKILL.md\"\n---\n",
+
   });
+  const skillPath = path.join(env.vaultRoot, "SKILL.md");
+  fs.writeFileSync(skillPath, "# Skill");
+  env.files.set("技能/my-skill.md", { path: "技能/my-skill.md", extension: "md", text: `---\ntype: 技能\npath: "${skillPath}"\n---\n# my-skill\n执行步骤摘要。\n` });
   let capturedPrompt = "";
   class FakeClaudeRunner {
     constructor(d, j) { this.d = d; this.j = j; }
@@ -315,13 +320,49 @@ test("Showcase §4 draft flow: Delegator.delegate actually sends user-edited dra
       "结合 [[资料A]] 推进任务",
       "USER_EDITED_DRAFT_TEXT 使用 [[技能/my-skill]]，不要管 `[[技能/fake-skill]]`",
     );
+    let copied = "";
+    p.delegator.copyText = (text) => { copied = text; };
+    p.delegator.openAgentApp = async () => {};
+    await p.delegator.delegate({ file: { path: "inbox.md" }, line: 0, agent: "qoder", destination: "desktop" });
+    assert.match(copied, /USER_EDITED_DRAFT_TEXT/);
+    assert.match(copied, /执行步骤摘要/);
+    assert.ok(!copied.includes(skillPath));
+    assert.match(env.files.get(draftPath).text, /^status: draft$/m);
     await p.delegator.delegate({ file: { path: "inbox.md" }, line: 0, destination: "background" });
     assert.ok(capturedPrompt.includes("USER_EDITED_DRAFT_TEXT"), "runner receives the user-edited draft body, NOT overwritten by bundle");
     assert.ok(capturedPrompt.startsWith("本次任务按这份已确认的草稿执行："), "draft approval header stays at line 0");
-    assert.ok(capturedPrompt.includes("/tmp/skills/my-skill/SKILL.md"), "skill added in draft resolves to real SKILL.md path");
+    assert.ok(capturedPrompt.includes(skillPath), "skill added in draft resolves to real SKILL.md path");
     assert.ok(!capturedPrompt.includes("fake-skill/SKILL.md"), "backticked skill link is ignored");
     assert.match(env.files.get(draftPath).text, /^status: dispatched$/m);
+    assert.ok(env.files.get(draftPath).text.includes(capturedPrompt.slice(capturedPrompt.indexOf("<!-- agent-deck:skills:start -->"))));
     assert.ok(env.files.get("inbox.md").text.includes("已派发载荷"));
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Workbench glossary correction stages one proposal and changes the glossary only after approval", async () => {
+  const glossaryPath = "Projects/Alpha/术语表.md";
+  const original = "# 术语表\n\n## 线上镜像\n- 别名：镜像\n- 定义：旧定义\n";
+  const env = makeVaultEnv({ [glossaryPath]: original });
+  try {
+    const p = makePlugin(env);
+    p.settings.dream = { ...p.settings.dream, store: "files" };
+    p.dreaming.projectGlossary = () => ({
+      project: "Alpha", path: glossaryPath, entries: M.parseProjectGlossary(env.files.get(glossaryPath).text),
+    });
+    const stage = () => M.stageGlossaryCorrection(p, p.dreaming.projectGlossary(), "镜像", "新的可验证定义");
+    const [staged, duplicate] = await Promise.all([stage(), stage()]);
+    assert.ok(staged);
+    assert.equal(duplicate, staged);
+    assert.equal(env.files.get(glossaryPath).text, original);
+    const proposed = (await p.dreaming.loadEntries()).find((entry) => entry.path === staged);
+    assert.equal(proposed.status, "proposed");
+    assert.equal(proposed.glossaryTerm, "线上镜像");
+    assert.match(proposed.sources[0], /术语表-更正#\^mem-/);
+    assert.equal(await p.dreaming.setEntryState(staged, "有效", { expected: proposed }), true);
+    assert.equal(p.dreaming.projectGlossary().entries[0].definition, "新的可验证定义");
+    assert.equal((await p.dreaming.loadEntries()).find((entry) => entry.path === staged).status, "active");
   } finally {
     env.cleanup();
   }

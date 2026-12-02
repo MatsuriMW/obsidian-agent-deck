@@ -31,12 +31,16 @@ import {
 } from "./note-hygiene.js";
 import {
   MCP_SERVER_NAME,
+  DSH_RECALL_HOOK_ID,
   buildMcpArgs,
   resolveNodeBinary,
   listMcpClients,
   installMcpClient,
   uninstallMcpClient,
   verifyMcpHandshake,
+  listRecallHookClients,
+  installRecallHook,
+  uninstallRecallHook,
 } from "./mcp-clients.js";
 
 export const contextCore = {
@@ -67,12 +71,16 @@ export const contextCore = {
   parseFrontmatter,
   findHeadingRange,
   MCP_SERVER_NAME,
+  DSH_RECALL_HOOK_ID,
   buildMcpArgs,
   resolveNodeBinary,
   listMcpClients,
   installMcpClient,
   uninstallMcpClient,
   verifyMcpHandshake,
+  listRecallHookClients,
+  installRecallHook,
+  uninstallRecallHook,
 };
 
 export {
@@ -103,10 +111,14 @@ export {
   parseFrontmatter,
   findHeadingRange,
   MCP_SERVER_NAME,
+  DSH_RECALL_HOOK_ID,
   buildMcpArgs,
   resolveNodeBinary,
   listMcpClients,
   installMcpClient,
   uninstallMcpClient,
   verifyMcpHandshake,
+  listRecallHookClients,
+  installRecallHook,
+  uninstallRecallHook,
 };

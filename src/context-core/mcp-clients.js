@@ -6,9 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { isNodeBinaryFile, osUserDataDir, renameWithRetrySync, resolveNodeBinary } from "../platform.js";
-import { mcpSettingsOf } from "./config.js";
+import { CONFIG_DIRS, mcpSettingsOf } from "./config.js";
 
 export const MCP_SERVER_NAME = "agent-deck-memory";
+export const DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";
+export const RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
+const RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 export { resolveNodeBinary };
 
 function defaultHome(homeDir) {
@@ -422,7 +425,7 @@ function extractBracketArray(text) {
   return "";
 }
 
-function findDshEntryRanges(lines, entryId) {
+function findDshEntryRanges(lines, entryId, { requireMcpName = true } = {}) {
   const ranges = [];
   for (let i = 0; i < lines.length; i++) {
     const m = /^(\s*-\s+)id\s*:\s*(.+?)\s*$/.exec(lines[i]);
@@ -486,7 +489,7 @@ function findDshEntryRanges(lines, entryId) {
     }
     const blockText = lines.slice(i, end).join("\n");
     const hasDshMcpName = /^\s*name\s*:\s*["']?@deepseek-ai\/dsh-mcp-client["']?(?:\s+#.*)?$/m.test(blockText);
-    if (!inInsertBlock && !hasDshMcpName) continue;
+    if (!inInsertBlock && (!requireMcpName || !hasDshMcpName)) continue;
     ranges.push({ start: i, end, dashIndent, outerStart, outerEnd });
   }
   return ranges;
@@ -494,21 +497,6 @@ function findDshEntryRanges(lines, entryId) {
 
 function dshServerId(serverName = MCP_SERVER_NAME) {
   return `mcp-${serverName}`;
-}
-
-function buildDshCordisInsertBlock(serverName, { command = "node", args = [] } = {}) {
-  const entryId = dshServerId(serverName);
-  const formattedArgs = args.map((a) => JSON.stringify(String(a))).join(", ");
-  return [
-    "- insert:",
-    `    - id: ${entryId}`,
-    `      name: "@deepseek-ai/dsh-mcp-client"`,
-    "      config:",
-    `        serverName: ${JSON.stringify(String(serverName))}`,
-    `        transport: "stdio"`,
-    `        command: ${JSON.stringify(String(command))}`,
-    `        args: [${formattedArgs}]`,
-  ];
 }
 
 function buildDshCordisChildItem(serverName, { command = "node", args = [] } = {}, dashIndent = 4) {
@@ -569,17 +557,30 @@ export function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
 }
 
 export function upsertDshCordisServer(text, serverName = MCP_SERVER_NAME, { command = "node", args = [] } = {}) {
+  return upsertDshEntryById(
+    text,
+    dshServerId(serverName),
+    (indent) => buildDshCordisChildItem(serverName, { command, args }, indent),
+    { requireMcpName: true },
+  );
+}
+
+export function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
+  return removeDshEntryById(text, dshServerId(serverName), { requireMcpName: true });
+}
+
+function upsertDshEntryById(text, entryId, buildChildLines, { requireMcpName = true } = {}) {
   const check = validateDshCordisYamlText(text);
   if (check.error) throw new Error(check.error);
   const { lines, isEmptyArray, emptyIdx } = check;
-  const fullBlock = buildDshCordisInsertBlock(serverName, { command, args });
+  const fullBlock = ["- insert:", ...buildChildLines(4)];
   if (isEmptyArray) {
     const next = [...lines];
     next.splice(emptyIdx, 1, ...fullBlock);
     const joined = next.join("\n");
     return joined.endsWith("\n") ? joined : `${joined}\n`;
   }
-  const ranges = findDshEntryRanges(lines, dshServerId(serverName));
+  const ranges = findDshEntryRanges(lines, entryId, { requireMcpName });
   if (!ranges.length) {
     const next = [...lines];
     while (next.length && next[next.length - 1] === "") next.pop();
@@ -602,7 +603,7 @@ export function upsertDshCordisServer(text, serverName = MCP_SERVER_NAME, { comm
     }
     const hit = ranges[hitIdx];
     if (!replaced && i === hit.start) {
-      out.push(...buildDshCordisChildItem(serverName, { command, args }, hit.dashIndent));
+      out.push(...buildChildLines(hit.dashIndent));
       replaced = true;
     }
   }
@@ -610,12 +611,12 @@ export function upsertDshCordisServer(text, serverName = MCP_SERVER_NAME, { comm
   return joined.endsWith("\n") ? joined : `${joined}\n`;
 }
 
-export function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
+function removeDshEntryById(text, entryId, { requireMcpName = true } = {}) {
   const check = validateDshCordisYamlText(text);
   if (check.error) throw new Error(check.error);
   if (check.isEmptyArray) return check.normalized;
   const { lines } = check;
-  const ranges = findDshEntryRanges(lines, dshServerId(serverName));
+  const ranges = findDshEntryRanges(lines, entryId, { requireMcpName });
   if (!ranges.length) return check.normalized;
   const out = [];
   for (let i = 0; i < lines.length; i++) {
@@ -635,6 +636,145 @@ export function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
   }
   const joined = out.join("\n");
   return joined.endsWith("\n") ? joined : `${joined}\n`;
+}
+
+function buildDshHookChildLines({ queryScript = "", vaultPath = "", configDir = "" } = {}, dashIndent = 4) {
+  const pad = " ".repeat(Math.max(0, dashIndent));
+  const sub = " ".repeat(Math.max(0, dashIndent + 2));
+  const cfgSub = " ".repeat(Math.max(0, dashIndent + 4));
+  const customCfg = customConfigDirFlag(configDir);
+  const lines = [
+    `${pad}- id: ${DSH_RECALL_HOOK_ID}`,
+    `${sub}name: ${JSON.stringify(path.resolve(queryScript))}`,
+    `${sub}config:`,
+    `${cfgSub}vaultPath: ${JSON.stringify(path.resolve(vaultPath))}`,
+  ];
+  if (customCfg) lines.push(`${cfgSub}configDir: ${JSON.stringify(customCfg)}`);
+  return lines;
+}
+
+export function readDshCordisHook(text) {
+  const check = validateDshCordisYamlText(text);
+  if (check.error) return { found: false, name: "", vaultPath: "", configDir: "", error: check.error };
+  const ranges = findDshEntryRanges(check.lines, DSH_RECALL_HOOK_ID, { requireMcpName: false });
+  if (!ranges.length) return { found: false, name: "", vaultPath: "", configDir: "", error: "" };
+  const blockLines = check.lines.slice(ranges[0].start, ranges[0].end);
+  let name = "", vaultPath = "", configDir = "";
+  for (const line of blockLines) {
+    const nm = /^\s*name\s*:\s*(.+?)\s*$/.exec(line);
+    if (nm) name = parseYamlScalar(nm[1]);
+    const vm = /^\s*vaultPath\s*:\s*(.+?)\s*$/.exec(line);
+    if (vm) vaultPath = parseYamlScalar(vm[1]);
+    const cm = /^\s*configDir\s*:\s*(.+?)\s*$/.exec(line);
+    if (cm) configDir = parseYamlScalar(cm[1]);
+  }
+  return { found: true, name, vaultPath, configDir, error: "" };
+}
+
+export function upsertDshCordisHook(text, opts = {}) {
+  return upsertDshEntryById(text, DSH_RECALL_HOOK_ID, (indent) => buildDshHookChildLines(opts, indent), { requireMcpName: false });
+}
+
+export function removeDshCordisHook(text) {
+  return removeDshEntryById(text, DSH_RECALL_HOOK_ID, { requireMcpName: false });
+}
+
+const OBSIDIAN_DEFAULT_CONFIG_DIR = CONFIG_DIRS[1];
+
+function normHookCfgDir(dir) {
+  const c = customConfigDirFlag(dir);
+  return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
+}
+
+// Direct Recall Hook 目前仅对 DeepSeek Harness（Desktop / ACP）开放实验，其他外部 Agent 一律关闭。
+export function listRecallHookClients({
+  vaultPath = "",
+  queryScript = "",
+  configDir = "",
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null,
+} = {}) {
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides })
+    .filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
+  const wantScript = normPath(queryScript);
+  const wantVault = normPath(vaultPath);
+  const wantCfg = normHookCfgDir(configDir);
+  return specs.map((spec) => {
+    const detected = fs.existsSync(spec.detectPath) || fs.existsSync(spec.configPath);
+    let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
+    if (fs.existsSync(spec.configPath)) {
+      try {
+        parsed = { exists: true, ...readDshCordisHook(fs.readFileSync(spec.configPath, "utf8")) };
+      } catch (e) {
+        parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
+      }
+    }
+    const matches = parsed.found
+      && (!wantScript || normPath(parsed.name) === wantScript)
+      && (!wantVault || normPath(parsed.vaultPath) === wantVault)
+      && normHookCfgDir(parsed.configDir) === wantCfg;
+    let status = "not-installed";
+    if (parsed.error) status = "error";
+    else if (parsed.found) status = matches ? "connected" : "outdated";
+    return {
+      id: spec.id,
+      label: spec.label,
+      experimental: true,
+      detected,
+      installed: parsed.found,
+      matches,
+      status,
+      configPath: spec.configPath,
+      displayPath: spec.configPath,
+      restartHint: spec.restartHint,
+      error: parsed.error || "",
+    };
+  });
+}
+
+export function installRecallHook(clientId, {
+  vaultPath = "",
+  queryScript = "",
+  configDir = "",
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null,
+} = {}) {
+  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
+    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp），其他 Agent 已关闭：${clientId}`);
+  }
+  if (!vaultPath || !fs.existsSync(vaultPath)) throw new Error(`找不到 Vault 目录：${vaultPath || "(未指定)"}`);
+  if (!queryScript || !fs.existsSync(queryScript)) throw new Error(`找不到 memory-query.mjs 脚本：${queryScript || "(未指定)"}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
+  const raw = fs.existsSync(spec.configPath) ? fs.readFileSync(spec.configPath, "utf8") : "[]\n";
+  const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
+}
+
+export function uninstallRecallHook(clientId, {
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null,
+} = {}) {
+  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
+    throw new Error(`Direct Recall Hook 当前仅支持 DeepSeek Harness（dsh-desktop / dsh-acp），其他 Agent 已关闭：${clientId}`);
+  }
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
+  if (!fs.existsSync(spec.configPath)) {
+    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  }
+  const raw = fs.readFileSync(spec.configPath, "utf8");
+  const next = removeDshCordisHook(raw);
+  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
 }
 
 function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
@@ -963,7 +1103,7 @@ child.stdout.on("data", (chunk) => {
       const hasPropose = toolNames.includes("memory_propose");
       const hasVaultTools = toolNames.includes("vault_find");
       const wantMode = cfg.toolsMode === "memory-only" ? "memory-only" : "all";
-      const okCount = wantMode === "memory-only" ? (tools.length >= 5 && !hasVaultTools) : (tools.length >= 9 && hasVaultTools);
+      const okCount = wantMode === "memory-only" ? (tools.length >= 6 && !hasVaultTools) : (tools.length >= 10 && hasVaultTools);
       const ok = okCount && (cfg.allowWrite ? hasPropose : !hasPropose);
       try { child.stdin.end(); } catch {}
       return finish({ ok, toolsCount: tools.length, toolNames, error: ok ? "" : "工具列表异常（mode=" + wantMode + ", count=" + tools.length + ", allowWrite=" + Boolean(cfg.allowWrite) + "）" });

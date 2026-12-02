@@ -1,15 +1,19 @@
 // Pure Node stdio MCP Server bundled into `scripts/memory-mcp.mjs`.
-// Exposes 5 memory tools + 4 vault context tools (+ optional `memory_propose` under `--allow-write`).
+// Exposes 7 memory tools + 4 vault context tools (+ optional `memory_propose` under `--allow-write`).
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMainModule, mcpSettingsOf } from "./config.js";
+import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
+import { isMainModule, mcpSettingsOf, readPluginConfig } from "./config.js";
 import {
   DATE_RE,
   resolveVault,
   loadMemories,
   activeMemories,
+  visibleMemories,
   countArchivedMemories,
+  buildMemoryProfile,
+  formatProfile,
   searchMemories,
   recentMemories,
   findMemory,
@@ -33,6 +37,8 @@ import {
   formatVaultRead,
   vaultRelated,
   formatVaultRelated,
+  loadVaultAliasMap,
+  resolveMemorySourceExcerpt,
 } from "./vault-ops.js";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -54,8 +60,30 @@ const MEMORY_TOOLS = [
     },
   },
   {
+    name: "memory_profile",
+    description: "免检索关键词直接获取用户常驻个人画像（已人工确认的 always_inject 偏好与原则）及近 14 天活跃上下文。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "限定或加权的项目名（可选）" },
+        is_code_project: { type: "boolean", description: "是否为代码项目（为 true 时过滤无关个人生活动态）" },
+        max_static: { type: "integer", minimum: 1, maximum: 12, description: "常驻条目上限，默认 6" },
+        max_dynamic: { type: "integer", minimum: 0, maximum: 10, description: "近期动态条目上限，默认 4" },
+      },
+    },
+  },
+  {
+    name: "memory_glossary",
+    description: "读取指定项目的术语表。可按规范名或别名定位定义与来源。",
+    inputSchema: {
+      type: "object",
+      properties: { project: { type: "string" }, query: { type: "string" }, history: { type: "boolean" } },
+      required: ["project"],
+    },
+  },
+  {
     name: "memory_search",
-    description: "按关键词检索 Agent Deck 长期记忆（支持中英文混合词如 A股、技术词、项目名、时间窗），返回匹配原因、来源日记块号与取代链。",
+    description: "按关键词检索 Agent Deck 长期记忆（支持中英文混合词如 A股、概念别名展开、项目名、时间窗），返回匹配原因、来源日记块号与取代链。",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,10 +91,12 @@ const MEMORY_TOOLS = [
         k: { type: "integer", minimum: 1, maximum: 20, description: "返回条数上限，默认 5" },
         kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
         project: { type: "string", description: "限定项目名" },
+        domain: { type: "string", description: "按领域精确筛选，可用领域名或双链" },
         since: { type: "string", description: "起始日期 YYYY-MM-DD" },
         until: { type: "string", description: "结束日期 YYYY-MM-DD" },
         verified_only: { type: "boolean", description: "只看已人工确认的记忆" },
         trust: { type: "string", enum: ["human", "user", "ai"], description: "按可信度过滤（human=已人工确认 / user=用户日志 / ai=AI提炼）" },
+        with_source: { type: "boolean", description: "命中后按来源 ^mem-* 块号附带原笔记对应块摘录（Hybrid 模式）" },
         include_stale: { type: "boolean", description: "包含已过复核截止期的记忆" },
         include_proposed: { type: "boolean", description: "包含外部 AI 写入但尚未人工审阅的待审提案（默认不混入）" },
         include_inactive: { type: "boolean", description: "包含已被替代的历史条目" },
@@ -81,6 +111,7 @@ const MEMORY_TOOLS = [
       type: "object",
       properties: {
         ref: { type: "string", description: "记忆文件名（不含路径）或记忆 id（m-...）" },
+        include_proposed: { type: "boolean", description: "显式读取待人工审阅的提案" },
       },
       required: ["ref"],
     },
@@ -189,6 +220,8 @@ const PROPOSE_TOOL = {
       project: { type: "string", description: "适用项目名（可选）" },
       project_link: { type: "string", description: "项目双链（如 [[Agent Deck]]）" },
       concepts: { type: "array", items: { type: "string" }, description: "关联概念双链列表（如 [[RAG]]）" },
+      extends: { type: "array", items: { type: "string" }, description: "给已有记忆补充细则时指向母记忆的双链或 ID" },
+      event_date: { type: "string", description: "事件实际发生日期 YYYY-MM-DD（仅当与记录日不同时填）" },
       tags: { type: "array", items: { type: "string" }, description: "最多 5 个关键词标签" },
       description: { type: "string", description: "简短触发/适用条件说明（OKF description）" },
       domain: { type: "string", description: "领域名，如 engineering / life / finance" },
@@ -239,6 +272,8 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
           ...args,
           shortTitle: args.short_title || "",
           projectLink: args.project_link || "",
+          eventDate: args.event_date || "",
+          extends: Array.isArray(args.extends) ? args.extends : [],
           configDir,
         });
         const msg = res.rejected
@@ -296,11 +331,23 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       return { ...(res.ok ? {} : { isError: true }), content: [{ type: "text", text: formatVaultRelated(res) }] };
     }
 
+    if (name === "memory_glossary") {
+      const project = String(args.project || "").trim();
+      if (!project) return { isError: true, content: [{ type: "text", text: "请指定项目 project" }] };
+      const glossary = loadProjectGlossary(root, project, { configDir });
+      const text = args.history
+        ? formatGlossaryHistory(glossary, loadMemories(root, { configDir }).entries, args.query)
+        : formatProjectGlossary(glossary, matchGlossary(glossary, args.query), { maxChars: 6000, limit: 30 });
+      return { content: [{ type: "text", text: text || "这个项目没有匹配的可读术语。" }] };
+    }
+
     const includeArchived = (name === "memory_search" || name === "memory_recent") && Boolean(args.include_inactive);
     const includeProposed = Boolean(args.include_proposed);
     const { dir, entries } = loadMemories(root, { includeArchived, configDir });
     const active = activeMemories(entries, { includeProposed });
-    const indexes = buildIndexes(entries);
+    const indexes = buildIndexes(visibleMemories(entries, { includeProposed }));
+
+    const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
 
     if (name === "memory_index") {
       const text = [
@@ -311,21 +358,35 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       return { content: [{ type: "text", text }] };
     }
 
+    if (name === "memory_profile") {
+      const profile = buildMemoryProfile(active, {
+        projectName: args.project || "",
+        isCodeProject: typeof args.is_code_project === "boolean" ? args.is_code_project : null,
+        maxStatic: Number(args.max_static) || 6,
+        maxDynamic: args.max_dynamic !== undefined ? Number(args.max_dynamic) : 4,
+        hitStats,
+      });
+      return { content: [{ type: "text", text: formatProfile(profile, { projectName: args.project || "" }) }] };
+    }
+
     if (name === "memory_read") {
       const ref = String(args.ref || "").trim();
       if (!ref) return { isError: true, content: [{ type: "text", text: "缺少参数 ref" }] };
       let readEntries = entries;
-      let hit = findMemory(readEntries, dir, ref);
+      let hit = findMemory(readEntries, dir, ref, { includeProposed });
       if (!hit) {
         readEntries = loadMemories(root, { includeArchived: true, configDir }).entries;
-        hit = findMemory(readEntries, dir, ref);
+        hit = findMemory(readEntries, dir, ref, { includeProposed });
       }
       if (!hit) return { isError: true, content: [{ type: "text", text: `找不到记忆：${ref}` }] };
-      const readIndexes = buildIndexes(readEntries);
+      const readIndexes = buildIndexes(visibleMemories(readEntries, { includeProposed }));
+      const readActiveIdx = buildIndexes(activeMemories(readEntries, { includeProposed }));
       const extras = {
         supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
         supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
-        neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readIndexes, includeProposed }),
+        extendsList: (hit.extends || []).map((id) => readIndexes.resolveRef(id) || id),
+        extendedBy: readActiveIdx.extendedBy?.get(hit.id) || readActiveIdx.extendedBy?.get(hit.name) || [],
+        neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readActiveIdx, includeProposed }),
       };
       const out = [formatRead(hit), formatEntry(hit, [], extras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n");
       return { content: [{ type: "text", text: out }] };
@@ -340,10 +401,14 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       ? entries.filter((e) => !e.private && (includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed"))
       : active;
     const pool = basePool.filter((e) => inDateRange(e, { since, until }));
-    const extrasFor = (entry) => ({
+    const activeIdx = buildIndexes(active);
+    const extrasFor = (entry, { withSource = false } = {}) => ({
       supersedes: (entry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
       supersededBy: indexes.supersededBy.get(entry.id) || indexes.supersededBy.get(entry.name) || [],
-      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2, indexes, includeProposed }),
+      extendsList: (entry.extends || []).map((id) => indexes.resolveRef(id) || id),
+      extendedBy: activeIdx.extendedBy?.get(entry.id) || activeIdx.extendedBy?.get(entry.name) || [],
+      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2, indexes: activeIdx, includeProposed }),
+      ...(withSource ? { sourceExcerpt: resolveMemorySourceExcerpt(root, entry, { indexOpts }) } : {}),
     });
 
     if (name === "memory_graph") {
@@ -356,19 +421,26 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
     if (name === "memory_search") {
       const query = String(args.query || "").trim();
       if (!query) return { isError: true, content: [{ type: "text", text: "缺少参数 query" }] };
+      let aliasMap = null;
+      try { aliasMap = loadVaultAliasMap(root, indexOpts); } catch { aliasMap = null; }
+      aliasMap = withGlossaryAliases(aliasMap, loadProjectGlossary(root, args.project, { configDir }));
       const hits = searchMemories(pool, query, Number(args.k) || 5, {
         kind: args.kind || "",
         project: args.project || "",
+        domain: args.domain || "",
         verifiedOnly: Boolean(args.verified_only),
         includeStale: Boolean(args.include_inactive || args.include_stale),
         includeInactive: Boolean(args.include_inactive),
         includeProposed,
         trust: args.trust || "",
+        aliasMap,
+        hitStats,
       });
       if (!hits.length) {
         return { content: [{ type: "text", text: `没有匹配「${query}」的记忆（当前有效记忆 ${pool.length} 条）。` }] };
       }
-      const out = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry))}`).join("\n");
+      const withSource = Boolean(args.with_source);
+      const out = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry, { withSource }))}`).join("\n");
       return { content: [{ type: "text", text: out }] };
     }
 
@@ -413,15 +485,20 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         return ok({
           resources: [
             { uri: "memory://index", name: "Agent Deck 记忆索引", description: "全部有效非私密长期记忆概览", mimeType: "text/plain" },
+            { uri: "memory://profile", name: "Agent Deck 常驻用户画像", description: "已人工确认的常驻偏好/原则与近 14 天活跃上下文", mimeType: "text/plain" },
           ],
         });
       }
       if (method === "resources/read") {
         const uri = String(params?.uri || "");
-        if (uri !== "memory://index") return err(-32602, `Unknown resource: ${uri}`);
+        if (uri !== "memory://index" && uri !== "memory://profile") return err(-32602, `Unknown resource: ${uri}`);
         const root = resolveRoot();
         const { entries } = loadMemories(root, { configDir });
-        return ok({ contents: [{ uri, mimeType: "text/plain", text: formatIndex(entries) }] });
+        const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
+        const text = uri === "memory://profile"
+          ? formatProfile(buildMemoryProfile(activeMemories(entries), { hitStats }))
+          : formatIndex(entries);
+        return ok({ contents: [{ uri, mimeType: "text/plain", text }] });
       }
       return err(-32601, `Method not found: ${method}`);
     } catch (e) {

@@ -11,11 +11,11 @@ export function skillRoots(home = os.homedir()) {
   return [path.join(home, ".config/skillshare/skills/data"), path.join(home, ".dsh/skills"), path.join(home, ".claude/skills")];
 }
 
-function readFrontmatter(text) {
-  const m = /^---\n([\s\S]*?)\n---/.exec(String(text || ""));
-  if (!m) return {};
+export function readFrontmatter(text) {
+  const { fm } = splitCard(text);
+  if (!fm) return {};
   const out = {};
-  const lines = m[1].split("\n");
+  const lines = fm.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const hit = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(lines[i]);
     if (!hit) continue;
@@ -71,8 +71,9 @@ const bodyHash = (text) => createHash("sha256").update(String(text || "").replac
 
 // 拆成 frontmatter 与正文，用来判断"人有没有改过正文"。
 export function splitCard(raw) {
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(String(raw || ""));
-  return m ? { fm: m[1], body: m[2], head: `---\n${m[1]}\n---\n` } : { fm: "", body: String(raw || ""), head: "" };
+  const text = String(raw || "");
+  const m = /^(---\r?\n((?:[^\n]*\n)*?)---[ \t]*(?:\r?\n|$))([\s\S]*)$/.exec(text);
+  return m ? { fm: m[2].replace(/\r?\n$/, ""), body: m[3], head: m[1] } : { fm: "", body: text, head: "" };
 }
 
 export function skillCardMarkdown(skill, at = new Date().toISOString().slice(0, 10)) {
@@ -84,7 +85,7 @@ export function skillCardMarkdown(skill, at = new Date().toISOString().slice(0, 
     "## 怎么用",
     "",
     "- 委派时：在派发草稿 frontmatter 写 `skill: \"[[技能/" + skill.name + "]]\"`，或直接在任务行里写这个双链。",
-    "- Agent 拿到的是上面的 `path`，由它自己去读——技能内容不塞进 prompt。",
+    "- 卡片正文随委派发送。支持本机文件的 Agent 可继续读取上面的 SKILL.md。",
     "",
   ].join("\n");
   return [

@@ -1,8 +1,53 @@
 # Agent Deck 交接状态与速查
 
+## 2026-12-02 · 项目术语与记忆审批
+
+- 一文一条模式新增项目术语和验收学习。工作台可打开或初始化术语表。用户在任务下记录「术语更正」或「验收通过」后，Dream 写为待审。术语批准后更新 Markdown 正本，派发、CLI、GMCP 和 DeepSeek Hook 可读到新定义。CLI 资产 v15，MCP 资产 v14。
+- 巩固与替换的批准绑定来源版本，撤回新版保留已批准的替换记录。GMCP 直接读取、图谱、画像和来源摘录遵守各自的待审与项目边界。
+- 主库 Obsidian 安装并热重载后，用已登记的 `agent-deck` 项目从工作台打开术语表，连续写入两次术语更正并在逐条审阅界面确认。待审状态保留当前定义。批准后 GMCP stdio 和 CLI 返回新定义、原文链接及最新在前的两次历史，未知项目读取不到该术语。
+- 实测发现登记名 `agent-deck` 与项目主页名 `Agent Deck.md` 不一致时无法使用主页的术语表链接。已修复并增加回归，在修复版本重跑主库工作流。
+- DeepSeek Harness 0.2.2-rc.5 原生 ACP 在真实项目目录的首个 `agent/pre-step` 收到最新定义与原文链接。验收探针在调用模型前停止。macOS 全量 128 套测试、离线评测及构建部署校验通过。Outline Journal、DeepSeek Desktop 界面交互和 Windows / Linux 实机仍待验证。 [后续两轮方案](roadmaps/memory-lifecycle.zh-CN.md)
+
+## 2026-12-02 · 快捷术语更正、技能卡预览与图谱审阅
+
+- 项目工作台支持直接更正术语。提案即时生成，原话追加到术语表旁的更正日志。确认前继续读取旧定义，确认后更新术语表。看板提供单独的待审提案队列，图谱可对当前条目打开审阅。
+- 委派前可预览单张或多张技能卡。后台、交互终端和桌面交接读取已编辑的草稿。能读取本机文件的目标同时获得可用的 `SKILL.md` 路径。后台发送和终端成功打开后保存实际载荷，剪贴板交接保留草稿。
+- macOS 主库热重载后，在已登记的 Agent Deck 项目使用快捷表单更正并确认 Direct Recall Hook，实测单条审阅、来源块号、CLI 与 GMCP 历史、跨项目隔离、已安装 DeepSeek 首步 Hook 回调。主库两张现有技能卡的桌面确认预览与生成载荷一致，后台目标能得到两个本机路径。已用图谱打开一条现有待确认记忆，核对审阅范围为 1/1。
+- 全部 128 套测试、离线评测、构建与部署校验通过。技能卡主库验收在发送确认页取消，DeepSeek 回调验证停在模型调用前。其他宿主和 Windows / Linux 本次未做实机验证。
+
+## 2026-12-02 · 记忆图谱项目聚焦与关系
+
+- 工作台打开当前项目，单条记忆可以查看一跳邻域。首屏优先显示已确认记忆。用不同的线与标签区分补充、替代、冲突和来源，术语详情直接可查审批记录和原文。
+- 主库热重载后用 Direct Recall Hook 的三次批准记录验收。默认显示最近版本，展开历史出现两条替代边，三个原文入口均跳到对应块。补充方向与冲突双向在已安装界面用内存样例验证，未写入样例记忆。
+- 显式引用记忆的委派入口改为限长正文，略过原始 YAML 和自动附加的绝对路径。主库上核对委派、GMCP/CLI 和 DeepSeek 首步 Hook 输出。模型实测边界到调用前。
+
+## 2026-12-02 · 按项目与领域召回记忆
+
+- 新建 Base 可按项目和领域分组。图谱补齐与归档保留原有 Base 的视图、列或筛选。Dream 采用来源项目与领域，归属不明的提案须选项目或明确共享，再进入可召回范围。
+- CLI `search --domain` 与 GMCP `memory_search.domain` 支持显式领域筛选。委派与 DeepSeek 首步按当前项目范围召回。已确认的同领域通用记忆有任务正文命中时加权，动态近期记忆按已配置领域的当前项目收窄。CLI 资产 v16，MCP 资产 v15。
+- 在 macOS Obsidian 主库的实际 Agent Deck 项目验证，同项目和同领域通用记忆均召回，其他项目和待审条目均被排除。主库审阅验证空归属无法获批，明确选择共享后可获批。验收样本已清理，项目主页恢复原样，原 Base 内容核对一致。
+- 全部 128 套测试、离线评测、构建与部署校验通过。DeepSeek 验收覆盖已部署资产的首步回调，止于模型调用前。
+
+## 2026-12-02 · 记忆检索词法增强与 LongMemEval 实验清理
+
+- 保留通用词法与去重改进：过滤英文问句高频虚词（`COMMON_LATIN`）、规则单复数别名扩展（`alternateNumber`）及同来源结果轻度降权（`sameSourceCount`），防止单一来源或英文功能词挤占预算。
+- 移除针对 LongMemEval-S 对话轮次评测引入的分支与实验脚本：删除 `scripts/eval-longmemeval.mjs` 及 `eval:longmemeval` 脚本，拆掉 `pickMemoriesFromEntries` / `recallBlock` 中的超预算按句摘录截断与 `dream.js` / `recall-hook.js` 中针对比较/合计缺项的提示尾句，恢复「超预算整条跳过、需要原文按来源块锚深读」的原有口径；CLI 资产 v18，MCP 资产 v17。
+- macOS 自动化门禁（`npm run lint`、`npm test` 128 套、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check`）及主库 `马自立` 安装热重载通过，`obsidian dev:errors` 无 `agent-deck` 报错；Outline Journal、Windows 与 Linux 实机仍待验证。
+
 插件版本见 [manifest.json](../manifest.json)。项目记录见 [P-MAT-42](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
+
+## 1.15.0 项目术语表、记忆图谱、技能卡预览与精准召回优化（2026-12-02）
+
+- **核心改动**:
+  - **生效边界、项目术语与学习信号**: 修补 Dream 改写绕过人工确认、`private: true` 泄入概念目录、GMCP `read`/`graph`/`profile` 门控与实际投递统计；落地一项目一文件术语表、`glossary` 历史查询、工作台快捷更正与看板独立待审队列；支持任务下 `术语更正` / `验收通过` / `已实测` 信号。
+  - **委派技能卡与双链图谱**: 支持 `[[技能/...]]` 预览与可用 `SKILL.md` 路径注入；记忆图谱支持项目聚焦默认视角、单条一跳邻域与 `extends`/`supersedes`/`conflicts_with`/来源边；显式记忆双链剥除原始 YAML。
+  - **项目/领域与精准召回**: 保护既有 `记忆.base` 自定义视图，支持 `domain` 筛选与共享同领域加权；移除项目名回声泛滥、项目主页隐式种子与同项目单泛词免检，增强 `description`/`tags` 口语触发词（CLI v19 / MCP v18），保留 `COMMON_LATIN` / `alternateNumber` / 同源轻度降权。
+- **验证与平台覆盖**:
+  - **macOS 自动化门禁**: `npm run lint`（`eslint` + `lint-arch`/`lint-design`）、`npm test`（128 套）、`npm run eval`（16 项记忆召回/precision=1/recall=1）、`npm run build`、`npm run check:deploy`（`v1.15.0`）、`swiftc -typecheck src/menubar.swift`、`swiftlint lint src/menubar.swift`（0 violations）与 `git diff --check` 全量通过。
+  - **macOS 实机验证（Obsidian · `马自立` Vault）**: 安装并热重载后 `dev:errors` 无 `agent-deck` 报错；实测主库查询「Agent Deck 待审提案会不会被搜到」「Agent Deck 今天吃什么午饭」「新增一个按钮样式」均返回 0 条噪音，查询「Agent Deck 主包体积限制是多少」精准命中 1 条；前期已实机验过术语更正审批、GMCP、DeepSeek 首步 Hook（止于模型调用前）、技能卡预览与项目/领域分组隔离。
+  - **未测空白**: Outline Journal、DeepSeek Desktop 图形界面及 Windows / Linux 实机尚未验证。
 
 ## 1.14.0 切换 AGPL-3.0 开源协议、去 AI 味视觉门禁与旧兼容清理（2026-12-02）
 

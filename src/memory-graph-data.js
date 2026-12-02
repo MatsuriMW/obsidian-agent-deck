@@ -1,4 +1,5 @@
 // 记忆知识图谱数据建模与力导向 / 项目聚类物理布局引擎（纯数据层，零 Obsidian / DOM / i18n 依赖）。
+import { isMemoryStale, memoryProjectKey, normalizeProjectKey } from "./memory-query-core.js";
 import { deriveProvenance, deriveTrustLevel, parseSourceLine } from "./memory-store.js";
 import { extractSourceNotes, normalizeLinkName, suggestConceptPromotions } from "./memory-graph.js";
 
@@ -7,6 +8,7 @@ const IDEAL_EDGE_LEN = {
   concept: 112,
   conflict: 94,
   supersedes: 86,
+  extends: 92,
   source: 128,
 };
 
@@ -66,9 +68,72 @@ function noteExists(existingSet, name) {
 }
 
 function resolveProjectName(entry) {
-  const link = normalizeLinkName(entry?.projectLink || "");
-  const proj = String(entry?.project || "").trim();
-  return link || proj;
+  return String(entry?.project || "").trim() || baseName(normalizeLinkName(entry?.projectLink || ""));
+}
+
+function memoryRelations(entries) {
+  const paths = new Map();
+  const aliases = new Map();
+  const idOf = (entry) => "mem:" + (entry.id || entry.path);
+  for (const entry of entries) {
+    if (entry.path) paths.set(normKey(entry.path), entry);
+    for (const raw of new Set([entry.id, baseName(entry.path), entry.title].map(normKey).filter(Boolean))) {
+      aliases.set(raw, aliases.has(raw) ? null : entry);
+    }
+  }
+  const find = (target) => {
+    const key = normKey(normalizeLinkName(target));
+    return paths.get(key) || aliases.get(key);
+  };
+  const relations = [];
+  const relationsById = new Map();
+  const termHistoryById = new Map();
+  const groups = new Map();
+  const historical = new Set();
+  const seen = new Set();
+  const add = (from, to, type) => {
+    if (!from || !to || from === to) return;
+    const dir = [idOf(from), idOf(to)];
+    const key = JSON.stringify([type, ...(type === "conflict" ? [...dir].sort() : dir)]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    relations.push({ source: dir[0], target: dir[1], edgeType: type });
+    for (const [entry, other, outgoing] of [[from, to, true], [to, from, false]]) {
+      const id = idOf(entry);
+      if (!relationsById.has(id)) relationsById.set(id, []);
+      relationsById.get(id).push({ type, other, outgoing });
+    }
+  };
+
+  for (const entry of entries) {
+    for (const target of entry.extends || []) add(entry, find(target), "extends");
+    for (const target of entry.conflictsWith || []) add(entry, find(target), "conflict");
+    if (entry.status !== "proposed") {
+      for (const target of entry.supersedes || []) add(entry, find(target), "supersedes");
+    }
+    const newer = find(entry.supersededBy);
+    if (newer?.status !== "proposed") add(newer, entry, "supersedes");
+    if (entry.verified && entry.status === "active" && entry.glossaryTerm && entry.glossaryPath) {
+      const key = JSON.stringify([memoryProjectKey(entry), entry.glossaryPath, entry.glossaryTerm.toLowerCase()]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(entry);
+    }
+  }
+  const clean = (text) => String(text || "").trim().replace(/\s+/g, " ");
+  const approval = (entry) => String(entry.verifiedAt || entry.date || "");
+  for (const group of groups.values()) {
+    const ordered = [...group].sort((a, b) => approval(a).localeCompare(approval(b)));
+    const history = [...ordered].reverse();
+    for (let i = 0; i < ordered.length; i++) {
+      const entry = ordered[i], prev = ordered[i - 1];
+      termHistoryById.set(idOf(entry), history);
+      if (prev && approval(prev) < approval(entry)) {
+        historical.add(prev);
+        if (clean(entry.glossaryBefore) === clean(prev.text)) add(entry, prev, "supersedes");
+      }
+    }
+  }
+  return { relations, relationsById, termHistoryById, historical };
 }
 
 export function buildMemoryGraphModel(entries = [], options = {}) {
@@ -76,6 +141,10 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     includeArchived = false,
     includeSources = false,
     onlyPending = false,
+    onlyVerified = false,
+    rootId: requestedRootId = "",
+    rootPath = "",
+    allowSource = () => true,
     onlyConflicts = false,
     kind = "all",
     project = "all",
@@ -85,15 +154,18 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     promotionMinCount = 5,
   } = options;
 
-  const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+  const list = Array.isArray(entries) ? entries.filter((entry) => entry && !entry.private) : [];
   const existingSet = buildExistingSet(existingNotes);
-  const activeEntries = list.filter((e) => (e.state || "有效") === "有效");
+  const { relations, relationsById, termHistoryById, historical } = memoryRelations(list);
+  const activeEntries = list.filter((e) => (e.state || "有效") === "有效" && !historical.has(e) && e.status !== "proposed");
+  const rootEntry = rootPath ? list.find((entry) => entry.path === rootPath) : null;
+  const isProject = (entry) => project === "all" || [memoryProjectKey(entry), normalizeProjectKey(resolveProjectName(entry))].includes(normalizeProjectKey(project));
+  const isHistorical = (entry) => historical.has(entry) || (entry.state || "有效") !== "有效" || entry.status === "deprecated" || entry.status === "rejected" || entry.verdict === "refuted";
   const promo = suggestConceptPromotions(activeEntries, { existingNotes, minCount: promotionMinCount });
   const promoKeys = new Set((promo?.ghostCandidates || []).map((x) => normKey(x.name)));
 
   const projectNames = new Set();
   for (const e of list) {
-    if (!includeArchived && (e.state || "有效") !== "有效") continue;
     const pname = resolveProjectName(e);
     if (pname) projectNames.add(pname);
   }
@@ -101,13 +173,13 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
 
   const q = String(query || "").trim().toLowerCase();
   const filtered = list.filter((e) => {
-    const st = e.state || "有效";
-    if (!includeArchived && st !== "有效") return false;
-    if (onlyPending && (st !== "有效" || e.verified)) return false;
-    if (onlyConflicts && !(e.conflictsWith?.length)) return false;
+    if (e === rootEntry) return true;
+    const archived = isHistorical(e);
+    if (!isProject(e) || (!includeArchived && archived)) return false;
+    if (onlyPending && (archived || e.verified)) return false;
+    if (onlyConflicts && !e.conflictsWith?.length && !(relationsById.get("mem:" + (e.id || e.path)) || []).some(({ type }) => type === "conflict")) return false;
+    if (!onlyPending && !onlyConflicts && onlyVerified && !archived && (!e.verified || e.status === "proposed" || isMemoryStale(e))) return false;
     if (kind && kind !== "all" && (e.kind || "fact") !== kind) return false;
-    const pname = resolveProjectName(e);
-    if (project && project !== "all" && pname !== project) return false;
     if (q) {
       const hay = [
         e.title,
@@ -115,6 +187,8 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
         e.description,
         e.project,
         e.projectLink,
+        e.glossaryTerm,
+        e.glossaryBefore,
         ...(e.concepts || []),
         ...(e.tags || []),
         ...(e.sources || []),
@@ -127,11 +201,10 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     return true;
   });
 
-  const nodes = [];
-  const edges = [];
+  let nodes = [];
+  let edges = [];
   const nodeById = new Map();
   const memNodes = [];
-  const memLookup = new Map();
   const projectNodes = new Map();
   const conceptNodes = new Map();
   const sourceNodes = new Map();
@@ -139,13 +212,18 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
   let maxHits = 0;
   for (const e of filtered) {
     const id = "mem:" + (e.id || e.path || `${nodes.length}`);
-    const label = String(e.title || e.text || baseName(e.path) || id).trim();
+    const label = String(e.glossaryTerm || e.title || e.text || baseName(e.path) || id).trim();
     const hits = Number(hitStats?.[e.id]?.count || e.hits || 0) || 0;
     if (hits > maxHits) maxHits = hits;
     const provenance = deriveProvenance(e.sources || [], e.provenance || "");
     const trust = deriveTrustLevel({ ...e, provenance });
     const pname = resolveProjectName(e);
-    const parsedSources = (e.sources || []).map((raw) => parseSourceLine(raw)).filter(Boolean);
+    const sourceRefs = [...(e.sources || []), ...(e.sourceNotes || [])];
+    const accepted = sourceRefs.filter((raw) => allowSource(extractSourceNotes([raw])[0]?.slice(2, -2) || "", e.path));
+    const sourceLinks = extractSourceNotes(accepted);
+    const parsedSources = [...new Map(accepted.map((raw) => parseSourceLine(raw)).filter(Boolean).reverse().map((src) => [
+      extractSourceNotes([src.raw])[0] || src.raw, src,
+    ])).values()].reverse();
     const node = {
       id,
       nodeType: "memory",
@@ -161,12 +239,10 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
       date: e.date || "",
       path: e.path || "",
       concepts: (e.concepts || []).map((c) => normalizeLinkName(c)).filter(Boolean),
-      sources: [...(e.sources || [])],
+      sourceLinks,
       parsedSources,
-      conflictsWith: [...(e.conflictsWith || [])],
-      supersedes: [...(e.supersedes || [])],
-      supersededBy: String(e.supersededBy || "").trim(),
-      hasConflict: (e.conflictsWith?.length || 0) > 0,
+      historical: isHistorical(e),
+      hasConflict: Boolean(e.conflictsWith?.length) || (relationsById.get(id) || []).some(({ type }) => type === "conflict"),
       degree: 0,
       radius: 6,
       entry: e,
@@ -174,17 +250,6 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     nodes.push(node);
     nodeById.set(node.id, node);
     memNodes.push(node);
-
-    const registerKey = (k) => {
-      const nk = normKey(k);
-      if (nk && !memLookup.has(nk)) memLookup.set(nk, node);
-    };
-    if (e.id) registerKey(e.id);
-    if (e.path) {
-      registerKey(e.path);
-      registerKey(baseName(e.path));
-    }
-    if (e.title) registerKey(e.title);
   }
 
   const addEdge = (source, target, edgeType) => {
@@ -243,8 +308,7 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     }
 
     if (includeSources) {
-      const srcPaths = extractSourceNotes(mNode.sources);
-      for (const sp of srcPaths) {
+      for (const sp of mNode.sourceLinks) {
         const sk = normKey(sp);
         if (!sk) continue;
         let sNode = sourceNodes.get(sk);
@@ -276,42 +340,18 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     cNode.promotionReady = !cNode.existsInVault && (promoKeys.has(ck) || cNode.memoryCount >= promotionMinCount);
   }
 
-  const seenConflicts = new Set();
-  const seenSupersedes = new Set();
-  for (const mNode of memNodes) {
-    for (const rawTarget of mNode.conflictsWith) {
-      const name = normalizeLinkName(rawTarget);
-      const target = memLookup.get(normKey(name)) || memLookup.get(normKey(baseName(name)));
-      if (!target || target.id === mNode.id) continue;
-      const pairKey = mNode.id < target.id ? `${mNode.id}|${target.id}` : `${target.id}|${mNode.id}`;
-      if (seenConflicts.has(pairKey)) continue;
-      seenConflicts.add(pairKey);
-      addEdge(mNode.id, target.id, "conflict");
-      mNode.hasConflict = true;
-      target.hasConflict = true;
-    }
-
-    for (const rawTarget of mNode.supersedes) {
-      const name = normalizeLinkName(rawTarget);
-      const target = memLookup.get(normKey(name)) || memLookup.get(normKey(baseName(name)));
-      if (!target || target.id === mNode.id) continue;
-      const dirKey = `${mNode.id}->${target.id}`;
-      if (seenSupersedes.has(dirKey)) continue;
-      seenSupersedes.add(dirKey);
-      addEdge(mNode.id, target.id, "supersedes");
-    }
-
-    if (mNode.supersededBy) {
-      const name = normalizeLinkName(mNode.supersededBy);
-      const newer = memLookup.get(normKey(name)) || memLookup.get(normKey(baseName(name)));
-      if (newer && newer.id !== mNode.id) {
-        const dirKey = `${newer.id}->${mNode.id}`;
-        if (!seenSupersedes.has(dirKey)) {
-          seenSupersedes.add(dirKey);
-          addEdge(newer.id, mNode.id, "supersedes");
-        }
-      }
-    }
+  edges.push(...relations.filter(({ source, target }) => nodeById.has(source) && nodeById.has(target)));
+  const rootId = rootEntry ? "mem:" + (rootEntry.id || rootEntry.path) : requestedRootId;
+  if (rootId && nodeById.has(rootId)) {
+    const direct = new Set([rootId]);
+    edges = edges.filter(({ source, target }) => {
+      if (source !== rootId && target !== rootId) return false;
+      direct.add(source);
+      direct.add(target);
+      return true;
+    });
+    nodes = nodes.filter((node) => direct.has(node.id));
+    for (const id of nodeById.keys()) if (!direct.has(id)) nodeById.delete(id);
   }
 
   const adj = new Map();
@@ -332,6 +372,7 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
   }
 
   for (const n of nodes) {
+    if (rootId && n.nodeType !== "memory") n.memoryCount = n.degree;
     if (n.nodeType === "project") {
       n.radius = 10 + Math.min(7, Math.sqrt(n.memoryCount || 1) * 2.2);
     } else if (n.nodeType === "concept") {
@@ -343,27 +384,25 @@ export function buildMemoryGraphModel(entries = [], options = {}) {
     }
   }
 
-  let ghostConcepts = 0;
-  for (const cNode of conceptNodes.values()) {
-    if (cNode.promotionReady) ghostConcepts += 1;
-  }
-
   const stats = {
     totalEntries: list.length,
-    memories: memNodes.length,
-    projects: projectNodes.size,
-    concepts: conceptNodes.size,
-    ghostConcepts,
-    sources: sourceNodes.size,
+    memories: nodes.filter((n) => n.nodeType === "memory").length,
+    projects: nodes.filter((n) => n.nodeType === "project").length,
+    concepts: nodes.filter((n) => n.nodeType === "concept").length,
+    ghostConcepts: nodes.filter((n) => n.promotionReady).length,
+    sources: nodes.filter((n) => n.nodeType === "source").length,
     edges: edges.length,
-    conflicts: seenConflicts.size,
-    pending: memNodes.filter((n) => (n.state || "有效") === "有效" && !n.verified).length,
+    conflicts: edges.filter((e) => e.edgeType === "conflict").length,
+    pending: nodes.filter((n) => n.nodeType === "memory" && !n.historical && !n.verified).length,
   };
 
   return {
     nodes,
     edges,
     nodeById,
+    rootId: nodeById.has(rootId) ? rootId : "",
+    relationsById,
+    termHistoryById,
     adj,
     edgesByNode,
     projects,

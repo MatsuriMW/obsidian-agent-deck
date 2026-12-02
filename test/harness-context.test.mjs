@@ -368,6 +368,19 @@ test("extractOkfHeader 在整篇双链内联时提取极简 OKF 元信息，纯�
   assert.ok(!prompt.includes("- [[无头]] (docs/无头.md):\n[元信息"));
 });
 
+test("显式记忆双链在入口地图中携带记忆正文，省略 YAML 与待审条目", async () => {
+  const plugin = makePlugin({
+    记忆甲: { path: "Agent Deck/记忆/甲.md", content: "---\nid: m-a\ntype: 事实\nstatus: active\nverified: true\nprivate_key_hint: META_SENTINEL ^mem-yaml-fake\n# 内部属性\ntrap: META_HEADING_SENTINEL\n---\n可用的记忆正文\n## 证据\n- 长证据" },
+    待审乙: { path: "Agent Deck/记忆/乙.md", content: "---\nid: m-b\nstatus: proposed\n---\nWAITING_SENTINEL" },
+  });
+  const task = "- TODO 检查 [[记忆甲]]、[[记忆甲#^mem-yaml-fake]]、[[记忆甲#内部属性]] 和 [[待审乙]]";
+  const { prompt } = await buildDelegationPayload({
+    plugin, file: { path: "任务.md" }, lines: [task], block: single(task), opts: { entryMapMode: true },
+  });
+  assert.match(prompt, /可用的记忆正文/);
+  assert.doesNotMatch(prompt, /META_(?:HEADING_)?SENTINEL|WAITING_SENTINEL|Agent Deck\/记忆\/甲\.md|长证据/);
+});
+
 test("estimateTokens 消除中英 4-6 倍偏差，外围预算超限时只压缩引用摘录并保留任务正文", async () => {
   assert.ok(estimateTokens("你好世界") > estimateTokens("abcd"));
   const longText = Array.from({ length: 12 }, (_, i) => `- 第 ${i + 1} 条较长的中文架构规则与边界约束描述用于触发预算裁剪`).join("\n");
@@ -489,4 +502,20 @@ test("harness surfaces explicit partial progress in delegation context and omits
   const plain = await promptFor(plugin, "- TODO 无进度 1h");
   assert.equal(plain.bundle.stats.taskProgress, null);
   assert.equal(plain.bundle.tail.progressNote, "");
+});
+
+test("ContextBundle 将常驻画像 profileSection 置于稳定前缀并在 tail 之前渲染", async () => {
+  const { createContextBundle, renderContextBundle } = await import("../src/harness.js");
+  const plugin = makePlugin({});
+  const bundle = createContextBundle(plugin, {
+    block: single("- TODO 实现新功能"),
+    file: { path: "日记/2026_11_28.md" },
+    profileSection: "常驻个人画像与偏好\n- 偏好：直接先给结论",
+    resolverSections: ["与当前任务相关的长期记忆\n- 项目经验：保持 ESM"],
+  });
+  assert.match(bundle.prefix.profileSection, /常驻个人画像与偏好/);
+  assert.match(bundle.entries.resolverSections.join("\n"), /与当前任务相关的长期记忆/);
+  const rendered = renderContextBundle(bundle);
+  assert.ok(rendered.indexOf("常驻个人画像与偏好") < rendered.indexOf("与当前任务相关的长期记忆"));
+  assert.ok(rendered.indexOf("与当前任务相关的长期记忆") < rendered.indexOf("实现新功能"));
 });

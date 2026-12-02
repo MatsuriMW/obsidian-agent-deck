@@ -378,7 +378,7 @@ test("graph 子命令沿概念边做 1-2 跳扩散，并解析双链化的 super
   }
 });
 
-test("stats 区分库内可补锚与外部导入免补锚，并支持 archive/ 归档检索与读取", () => {
+test("stats 区分库内可补锚与外部导入免补锚，并支持 archive/ 归档检索与读取", async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-arch-cli-"));
   try {
     fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
@@ -494,6 +494,106 @@ test("stats 区分库内可补锚与外部导入免补锚，并支持 archive/ �
     const winArchRead = run(["read", "archive\\旧版归档规则.md", "--vault", vault]);
     assert.equal(winArchRead.code, 0);
     assert.match(winArchRead.out, /归档后的旧版打包规则/);
+
+    // P0: selectMemoryProfile + expandQueryWithAliases + CLI profile / search --with-source / 概念别名召回
+    const { expandQueryWithAliases, selectMemoryProfile } = await import("../src/memory-query-core.js");
+    const today = new Date().toISOString().slice(0, 10);
+    const profEntries = [
+      { id: "p-ok", kind: "preference", state: "有效", status: "active", verified: true, alwaysInject: true, date: today, text: "常驻规范" },
+      { id: "p-unv", kind: "preference", state: "有效", status: "active", verified: false, alwaysInject: true, date: today, text: "未确认不得常驻" },
+      { id: "p-priv", kind: "preference", state: "有效", status: "active", verified: true, alwaysInject: true, private: true, date: today, text: "私密不得常驻" },
+      { id: "p-life", kind: "fact", state: "有效", status: "active", verified: true, alwaysInject: false, date: today, text: "睡眠时间 7.5 小时" },
+    ];
+    const profCode = selectMemoryProfile(profEntries, { isCodeProject: true, nowMs: Date.now() });
+    assert.deepEqual(profCode.staticEntries.map((e) => e.id), ["p-ok"]);
+    assert.ok(!profCode.dynamicEntries.some((e) => e.id === "p-life"), "代码项目过滤个人生活 fact");
+
+    const exp = expandQueryWithAliases("看下老登股怎么配", {
+      triggers: [{ trigger: "老登股", low: "老登股", canonical: "红利股", isAscii: false, expansions: ["红利股", "高股息股"] }],
+      size: 1,
+    });
+    assert.ok(exp.aliasWanted.has("红利"));
+    assert.equal(exp.matchedAliases[0].trigger, "老登股");
+
+    fs.writeFileSync(
+      path.join(dir, "常驻规则.md"),
+      `---\nid: m-prof-1\ntitle: "常驻代码规范"\nkind: lesson\nstate: 有效\nverified: true\nalways_inject: true\ndate: ${today}\nsources:\n  - "[[日记/2026_11_20#^mem-src1]]（用户日志，第 1—1 行）；原文：常驻"\n---\n\n常驻代码规范：不得跳过验证\n`,
+    );
+    fs.writeFileSync(path.join(dir, "提取规则.md"), "## 优先记住\n- 优先保留规范\n");
+    fs.writeFileSync(path.join(vault, "日记/2026_11_20.md"), "- 常驻规范原始记录内容 ^mem-src1\n");
+    fs.mkdirSync(path.join(vault, "Concepts"), { recursive: true });
+    fs.writeFileSync(path.join(vault, "Concepts/验证.md"), "---\naliases:\n  - 跑测门禁\n---\n\n");
+
+    const profCli = run(["profile", "--vault", vault]);
+    assert.equal(profCli.code, 0);
+    assert.match(profCli.out, /常驻偏好与原则/);
+    assert.match(profCli.out, /常驻代码规范/);
+    assert.ok(!profCli.out.includes("优先保留规范"), "提取规则.md 不得当成记忆展示");
+
+    const withSrcCli = run(["search", "跑测门禁", "--with-source", "--vault", vault]);
+    assert.equal(withSrcCli.code, 0);
+    assert.match(withSrcCli.out, /常驻代码规范/);
+    assert.match(withSrcCli.out, /别名:跑测门禁→验证/);
+    assert.match(withSrcCli.out, /原文摘录：.*常驻规范原始记录内容/);
+
+    // P1: event_date 双时间轴优先排序/过滤 + extends 图谱展示
+    const { effectiveMemoryDate } = await import("../src/memory-query-core.js");
+    assert.equal(effectiveMemoryDate({ date: "2026-12-02", eventDate: "2025-05-01" }), "2025-05-01");
+    assert.equal(effectiveMemoryDate({ date: "2026-12-02" }), "2026-12-02");
+    assert.equal(effectiveMemoryDate({ date: "2026-12-02", eventDate: "2025-99-99" }), "2026-12-02", "非法 event_date 自动回退合法 date");
+    assert.equal(effectiveMemoryDate({ date: "2026-99-99", eventDate: "bad" }), "");
+
+    fs.writeFileSync(
+      path.join(dir, "事件日父规则.md"),
+      `---\nid: m-p1-par\ntitle: "父规则：统一测试入口"\nkind: lesson\nstate: 有效\nverified: true\ndate: ${today}\n---\n\n父规则：统一测试入口\n`,
+    );
+    fs.writeFileSync(
+      path.join(dir, "事件日子细则.md"),
+      `---\nid: m-p1-chd\ntitle: "子细则：2025 历史事件记录"\nkind: lesson\nstate: 有效\nverified: true\ndate: ${today}\nevent_date: 2025-05-01\nextends:\n  - "[[Agent Deck/记忆/事件日父规则]]"\n---\n\n子细则：2025 历史事件记录（补充特殊参数）\n`,
+    );
+
+    const sinceFiltered = run(["search", "历史事件", "--since", "2026-01-01", "--vault", vault]);
+    assert.equal(sinceFiltered.code, 0);
+    assert.match(sinceFiltered.out, /没有匹配/, "event_date=2025-05-01 即使今天入库也不得命中 --since 2026-01-01");
+
+    const sinceHit = run(["search", "历史事件", "--since", "2025-01-01", "--vault", vault]);
+    assert.equal(sinceHit.code, 0);
+    assert.match(sinceHit.out, /2025 历史事件记录/);
+
+    const extGraph = run(["graph", "事件日父规则", "--vault", vault]);
+    assert.equal(extGraph.code, 0);
+    assert.match(extGraph.out, /补充细则：\[\[事件日子细则\]\]/);
+
+    // 精准召回：项目作用域内的自动检索不因任务提到项目名或概念 [[agent]] 而回声命中无关记忆
+    const { searchMemories } = await import("../src/context-core/memory-ops.js");
+    const echoCorpus = [
+      {
+        id: "m-bundle-size",
+        kind: "lesson",
+        type: "项目经验",
+        state: "有效",
+        project: "Agent Deck",
+        projectLink: "[[Agent Deck]]",
+        concepts: ["[[Agent Deck]]"],
+        text: "Agent Deck 插件主包体积距 3.8MB 红线仅约 43KB，新增依赖前先核算包体",
+      },
+      {
+        id: "m-agent-concept",
+        kind: "lesson",
+        type: "项目经验",
+        state: "有效",
+        concepts: ["[[agent]]"],
+        text: "跨平台统一配置规则通过入口文件串联",
+      },
+    ];
+    assert.deepEqual(
+      searchMemories(echoCorpus, "Agent Deck 今天吃什么午饭", 5, { project: "agent-deck", automatic: true }),
+      [],
+    );
+    assert.deepEqual(
+      searchMemories(echoCorpus, "Agent Deck 主包体积限制是多少", 5, { project: "agent-deck", automatic: true }).map((h) => h.entry.id),
+      ["m-bundle-size"],
+    );
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }

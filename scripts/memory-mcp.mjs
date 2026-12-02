@@ -2,16 +2,101 @@
 /* Built from src/context-core/mcp.js by `npm run build` — do not edit directly. */
 
 // src/context-core/mcp.js
-import fs6 from "node:fs";
-import path8 from "node:path";
+import fs7 from "node:fs";
+import path9 from "node:path";
 
-// src/context-core/config.js
-import fs2 from "node:fs";
-import path2 from "node:path";
-import { fileURLToPath } from "node:url";
+// src/context-core/project-glossary.js
+import fs3 from "node:fs";
+import path3 from "node:path";
+
+// src/outline.js
+var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+function width(line) {
+  let w = 0;
+  for (const c of (/^\s*/.exec(line) || [""])[0]) w += c === "	" ? 4 : 1;
+  return w;
+}
+function fencedLines(lines) {
+  const out = /* @__PURE__ */ new Set();
+  let fence = "";
+  let size = 0;
+  for (let n = 0; n < lines.length; n++) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[n]);
+    if (fence || m) out.add(n);
+    if (m && !fence) {
+      fence = m[1][0];
+      size = m[1].length;
+    } else if (m && m[1][0] === fence && m[1].length >= size && !m[2].trim()) {
+      fence = "";
+    }
+  }
+  return out;
+}
+function frontmatterEnd(lines) {
+  if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].trim() === "---") return i + 1;
+  }
+  return lines.length;
+}
+function subtreeEnd(lines, startLine, maxEnd = lines.length) {
+  const indent = width(lines[startLine] || "");
+  let end = startLine + 1;
+  const limit = Math.min(maxEnd, lines.length);
+  while (end < limit && (!lines[end].trim() || width(lines[end]) > indent)) end++;
+  return end;
+}
 
 // src/memory-query-core.js
 var MIN_MEMORY_OVERLAP = 2;
+var COMMON_LATIN = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "are",
+  "was",
+  "were",
+  "you",
+  "can",
+  "could",
+  "did",
+  "does",
+  "had",
+  "has",
+  "how",
+  "who",
+  "why",
+  "would",
+  "should",
+  "its",
+  "our",
+  "not",
+  "but",
+  "out",
+  "too",
+  "about",
+  "please",
+  "an",
+  "as",
+  "at",
+  "be",
+  "by",
+  "do",
+  "if",
+  "in",
+  "is",
+  "it",
+  "me",
+  "my",
+  "of",
+  "on",
+  "or",
+  "so",
+  "to",
+  "up",
+  "us",
+  "we"
+]);
 var STOP_LATIN = /* @__PURE__ */ new Set([
   "this",
   "that",
@@ -217,11 +302,19 @@ function normalizeProjectKey(name) {
 function stripLinkWrap(raw) {
   return String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
 }
+function memoryDomainName(value) {
+  if (typeof value !== "string") return "";
+  return stripLinkWrap(value.trim()).split("/").pop().replace(/\.md$/i, "").replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
+}
+function memoryDomainKey(value) {
+  return normalizeProjectKey(memoryDomainName(value));
+}
 function entryMetaTerms(entry) {
   const parts = [];
   if (entry?.project) parts.push(entry.project);
   if (entry?.projectLink) parts.push(stripLinkWrap(entry.projectLink));
   if (Array.isArray(entry?.concepts)) parts.push(...entry.concepts.map(stripLinkWrap));
+  if (Array.isArray(entry?.extends)) parts.push(...entry.extends.map(stripLinkWrap));
   if (Array.isArray(entry?.conflictsWith)) parts.push(...entry.conflictsWith.map(stripLinkWrap));
   if (entry?.appliesTo) parts.push(entry.appliesTo);
   if (Array.isArray(entry?.tags)) parts.push(...entry.tags);
@@ -236,15 +329,41 @@ function entryMetaTerms(entry) {
   }
   return terms(parts.join(" "));
 }
+function projectScopeTerms(projectName = "", entry = null) {
+  const out = /* @__PURE__ */ new Set();
+  for (const raw of [projectName, entry?.project, stripLinkWrap(entry?.projectLink)]) {
+    const clean = String(raw || "").trim();
+    if (!clean) continue;
+    for (const w of terms(clean)) out.add(w);
+    for (const part of clean.split(/[\s_\-·./]+/)) {
+      if (!part) continue;
+      for (const w of terms(part)) out.add(w);
+    }
+  }
+  return out;
+}
+function entryTriggerTerms(entry) {
+  const parts = [];
+  if (entry?.description) parts.push(entry.description);
+  if (Array.isArray(entry?.tags)) parts.push(...entry.tags);
+  if (Array.isArray(entry?.concepts)) parts.push(...entry.concepts.map(stripLinkWrap));
+  return terms(parts.join(" "));
+}
 var TECH_DOMAINS = /* @__PURE__ */ new Set(["engineering", "code", "dev", "build", "cross-platform", "readers", "ops", "infra", "software", "tech"]);
 var LIFE_DOMAINS = /* @__PURE__ */ new Set(["life", "health", "personal", "lifestyle", "family", "travel", "finance", "diet", "sleep"]);
 var PERSONAL_LIFE_RE = /(睡眠|作息|座驾|汽车|轮毂|健身|体重|饮食|咖啡|买房|红利股|老登股|消费板块|旅游|家人|父母|恋爱|婚姻|星座|\br90\b)/i;
 var PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 function isMemoryStale(entry, nowMs = Date.now()) {
-  const raw = String(entry?.staleAfter || entry?.validUntil || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  const untilMs = Date.parse(raw);
-  return Number.isFinite(untilMs) && nowMs >= untilMs + 864e5;
+  return [entry?.staleAfter, entry?.validUntil].some((date) => {
+    const raw = String(date || "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) && nowMs >= Date.parse(raw) + 864e5;
+  });
+}
+function effectiveMemoryDate(entry) {
+  const ev = String(entry?.eventDate || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ev) && Number.isFinite(Date.parse(ev))) return ev;
+  const d = String(entry?.date || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) ? d : "";
 }
 function deriveTrustLevel(entry) {
   if (!entry) return "unverified";
@@ -275,8 +394,9 @@ function analyzeTextHits(text, wanted) {
   const cjkOverlapped = /* @__PURE__ */ new Set();
   const cjkNonOverlapped = /* @__PURE__ */ new Set();
   const nonCjkHits = /* @__PURE__ */ new Set();
+  const raw = rawTerms(s);
   for (const w of wanted || []) {
-    if (!STOP_CJK.has(w) && !/^[\u4e00-\u9fff]{2}$/.test(w) && rawTerms(s).has(w)) nonCjkHits.add(w);
+    if (!STOP_CJK.has(w) && !/^[\u4e00-\u9fff]{2}$/.test(w) && raw.has(w)) nonCjkHits.add(w);
   }
   let distinctCjk = 0;
   for (const run of s.match(/[\u4e00-\u9fff]{2,}/g) || []) {
@@ -313,9 +433,145 @@ function computeIdfMap(entries = []) {
   return idf;
 }
 var isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
+function matchAliasTrigger(lowerQuery, item) {
+  if (!item?.low) return false;
+  if (item.isAscii) {
+    const esc = item.low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
+  }
+  return lowerQuery.includes(item.low);
+}
+function alternateNumber(word) {
+  if (!/^[a-z]{4,}$/.test(word) || STOP_LATIN.has(word) || /(?:ss|us|is|ous)$/.test(word) || ["news", "series", "species", "windows"].includes(word)) return "";
+  if (word.endsWith("ies")) return word.slice(0, -3) + "y";
+  if (/(?:ches|shes|xes|zes|sses)$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith("s")) return word.slice(0, -1);
+  if (/(?:ch|sh|x|z)$/.test(word)) return word + "es";
+  if (/[^aeiou]y$/.test(word)) return word.slice(0, -1) + "ies";
+  return word + "s";
+}
+function expandQueryWithAliases(queryText = "", aliasMap = null, { maxMatches = 4 } = {}) {
+  const baseWanted = new Set([...terms(queryText)].filter((word) => !COMMON_LATIN.has(word)));
+  const aliasWanted = /* @__PURE__ */ new Set();
+  const aliasHits = /* @__PURE__ */ new Map();
+  for (const word of baseWanted) {
+    const alternate = alternateNumber(word);
+    if (!alternate || baseWanted.has(alternate) || COMMON_LATIN.has(alternate)) continue;
+    aliasWanted.add(alternate);
+    aliasHits.set(alternate, `${word}\u2192${alternate}`);
+  }
+  const matchedAliases = [];
+  const triggers = Array.isArray(aliasMap?.triggers) ? aliasMap.triggers : [];
+  if (!triggers.length || !String(queryText || "").trim()) {
+    return { baseWanted, aliasWanted, aliasHits, matchedAliases };
+  }
+  const lower = String(queryText || "").toLowerCase();
+  for (const item of triggers) {
+    if (matchedAliases.length >= maxMatches) break;
+    if (!matchAliasTrigger(lower, item)) continue;
+    matchedAliases.push(item);
+    for (const exp of item.expansions || []) {
+      const targetLabel = item.canonical && item.canonical.toLowerCase() !== item.low ? item.canonical : exp;
+      const reason = `${item.trigger}\u2192${targetLabel}`;
+      for (const w of terms(exp)) {
+        if (baseWanted.has(w) || STOP_CJK.has(w) || COMMON_LATIN.has(w)) continue;
+        aliasWanted.add(w);
+        if (!aliasHits.has(w)) aliasHits.set(w, reason);
+      }
+    }
+  }
+  return { baseWanted, aliasWanted, aliasHits, matchedAliases };
+}
+function isMemoryVisible(entry, { includeProposed = false } = {}) {
+  return Boolean(entry && !entry.private && !entry.glossaryTerm && (includeProposed || !entry.scopePending && !isProposedMemory(entry)));
+}
+function memoryProjectKey(entry) {
+  const projectLink = stripLinkWrap(entry?.projectLink).split("#")[0].split("/").pop();
+  return normalizeProjectKey(entry?.project || entry?.appliesTo || projectLink?.replace(/\.md$/i, ""));
+}
+function memoryInProject(entry, projectName = "") {
+  const key = memoryProjectKey(entry);
+  return !key || key === normalizeProjectKey(projectName);
+}
+function isMemoryCurrent(entry, { includeInactive = false, includeProposed = false, includeStale = false, nowMs = Date.now() } = {}) {
+  if (!isMemoryVisible(entry, { includeProposed })) return false;
+  const status = String(entry.status || "").trim().toLowerCase();
+  if (entry.state === "\u5DF2\u62D2\u7EDD" || status === "rejected") return false;
+  if (!includeInactive && (entry.state && entry.state !== "\u6709\u6548" || status === "deprecated" || entry.verdict === "refuted")) return false;
+  const from = String(entry.validFrom || "").trim();
+  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from) && nowMs < Date.parse(from)) return false;
+  return includeStale || !isMemoryStale(entry, nowMs);
+}
+function selectMemoryProfile(entries = [], {
+  projectName = "",
+  projectScopedDynamic = false,
+  isCodeProject = null,
+  excludeIds = null,
+  nowMs = Date.now(),
+  maxStatic = 6,
+  maxDynamic = 4,
+  maxChars = 900,
+  dynamicWindowDays = 14,
+  hitStats = null
+} = {}) {
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const wantProj = normalizeProjectKey(projectName);
+  const eligible = [];
+  for (const entry of entries || []) {
+    if (!isMemoryCurrent(entry, { nowMs }) || excluded.has(entry.id) || !memoryInProject(entry, projectName)) continue;
+    eligible.push({ entry, projectMatch: Boolean(wantProj && memoryProjectKey(entry) === wantProj) });
+  }
+  if (!eligible.length) {
+    return { staticEntries: [], dynamicEntries: [], allEntries: [], staticIds: [], dynamicIds: [] };
+  }
+  const hitCountOf = (id) => Number(hitStats?.[id]?.count || 0);
+  const staticPool = eligible.filter(({ entry }) => entry.verified === true && entry.alwaysInject === true).sort((a, b) => Number(b.projectMatch) - Number(a.projectMatch) || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry)) || String(a.entry.id || "").localeCompare(String(b.entry.id || "")));
+  const staticLimitChars = maxDynamic > 0 ? Math.floor(maxChars * 0.65) : maxChars;
+  const staticEntries = [];
+  const staticIds = /* @__PURE__ */ new Set();
+  let usedChars = 0;
+  for (const { entry } of staticPool) {
+    if (staticEntries.length >= maxStatic) break;
+    const cost = String(entry.text || "").length + 14;
+    if (staticEntries.length && usedChars + cost > staticLimitChars) continue;
+    if (!staticEntries.length && cost > maxChars) continue;
+    staticEntries.push(entry);
+    staticIds.add(entry.id);
+    usedChars += cost;
+  }
+  const dynamicPool = eligible.filter(({ entry, projectMatch }) => {
+    if (staticIds.has(entry.id) || projectScopedDynamic && wantProj && !projectMatch) return false;
+    const d = effectiveMemoryDate(entry);
+    if (!d) return false;
+    const ageDays = (nowMs - Date.parse(d)) / 864e5;
+    if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > dynamicWindowDays) return false;
+    if (isCodeProject === true && isPersonalKind(entry) && !projectMatch && !isTechDomain(entry)) {
+      return false;
+    }
+    return true;
+  }).sort((a, b) => Number(b.projectMatch) - Number(a.projectMatch) || Number(Boolean(b.entry.verified)) - Number(Boolean(a.entry.verified)) || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry)) || hitCountOf(b.entry.id) - hitCountOf(a.entry.id));
+  const dynamicEntries = [];
+  const dynamicIds = [];
+  for (const { entry } of dynamicPool) {
+    if (dynamicEntries.length >= maxDynamic) break;
+    const cost = String(entry.text || "").length + 14;
+    if (usedChars + cost > maxChars) continue;
+    dynamicEntries.push(entry);
+    dynamicIds.push(entry.id);
+    usedChars += cost;
+  }
+  return {
+    staticEntries,
+    dynamicEntries,
+    allEntries: [...staticEntries, ...dynamicEntries],
+    staticIds: [...staticIds],
+    dynamicIds
+  };
+}
 function scoreMemoryEntry(entry, wanted, {
   idf = null,
   projectName = "",
+  domainName = "",
   isCodeProject = null,
   nowMs = Date.now(),
   includeStale = false,
@@ -323,26 +579,49 @@ function scoreMemoryEntry(entry, wanted, {
   includeProposed = false,
   allowSingleToken = false,
   universalPenalty = false,
-  graphHit = null
+  graphHit = null,
+  aliasWanted = null,
+  aliasHits = null,
+  hitStat = null,
+  hitStats = null
 } = {}) {
   const zero = { score: 0, why: [], textHits: [], metaHits: [], projectMatch: false, trust: "unverified", stale: false, distinctHits: 0 };
-  if (!entry || !wanted?.size && !graphHit) return zero;
-  const st = String(entry.status || "").trim().toLowerCase();
+  if (!entry || !wanted?.size && !aliasWanted?.size && !graphHit) return zero;
   const verdict = String(entry.verdict || "").trim().toLowerCase();
-  if (!includeInactive && st === "deprecated" || st === "rejected" || !includeProposed && isProposedMemory(entry) || verdict === "refuted") return zero;
   const stale = isMemoryStale(entry, nowMs);
-  if (stale && !includeStale) return { ...zero, stale: true };
-  const textTerms = terms(entry.text);
-  const textHits = wanted?.size ? [...textTerms].filter((w) => wanted.has(w) && !STOP_CJK.has(w)) : [];
-  const metaTerms = entryMetaTerms(entry);
-  const metaHits = wanted?.size ? [...metaTerms].filter((w) => wanted.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
-  const { distinctHits, overlappedOnly } = wanted?.size ? analyzeTextHits(entry.text, wanted) : { distinctHits: 0, overlappedOnly: /* @__PURE__ */ new Set() };
+  if (!isMemoryCurrent(entry, { includeInactive, includeProposed, includeStale, nowMs })) return { ...zero, stale };
   const wantProj = normalizeProjectKey(projectName);
-  const entryProj = normalizeProjectKey(entry.project || entry.appliesTo || stripLinkWrap(entry.projectLink));
-  const projectMatch = Boolean(wantProj && entryProj && (wantProj === entryProj || entryProj.includes(wantProj) || wantProj.includes(entryProj)));
+  const entryProj = memoryProjectKey(entry);
+  const projectMatch = Boolean(wantProj && entryProj === wantProj);
+  const scopeTerms = wantProj ? projectScopeTerms(projectName, projectMatch ? entry : null) : null;
+  let effectiveWanted = wanted;
+  let effectiveAliasWanted = aliasWanted;
+  if (scopeTerms?.size && wanted?.size) {
+    const nonScope = new Set([...wanted].filter((w) => !scopeTerms.has(w)));
+    if (nonScope.size > 0) {
+      effectiveWanted = nonScope;
+      if (aliasWanted?.size) {
+        effectiveAliasWanted = new Set([...aliasWanted].filter((w) => !scopeTerms.has(w)));
+      }
+    }
+  }
+  const textTerms = terms(entry.text);
+  const textHits = effectiveWanted?.size ? [...textTerms].filter((w) => effectiveWanted.has(w) && !STOP_CJK.has(w)) : [];
+  const metaTerms = entryMetaTerms(entry);
+  const metaHits = effectiveWanted?.size ? [...metaTerms].filter((w) => effectiveWanted.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
+  const triggerTerms = entryTriggerTerms(entry);
+  const triggerMetaHits = metaHits.filter((w) => triggerTerms.has(w));
+  const otherMetaHits = metaHits.filter((w) => !triggerTerms.has(w));
+  const aliasTextHits = effectiveAliasWanted?.size ? [...textTerms].filter((w) => effectiveAliasWanted.has(w) && !effectiveWanted?.has(w) && !STOP_CJK.has(w)) : [];
+  const aliasMetaHits = effectiveAliasWanted?.size ? [...metaTerms].filter((w) => effectiveAliasWanted.has(w) && !effectiveWanted?.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
+  const { distinctHits, overlappedOnly } = effectiveWanted?.size ? analyzeTextHits(entry.text, effectiveWanted) : { distinctHits: 0, overlappedOnly: /* @__PURE__ */ new Set() };
+  const wantDomain = memoryDomainKey(domainName);
+  const sharedDomainMatch = Boolean(wantDomain && entry.verified && !entryProj && (textHits.length || triggerMetaHits.length || aliasTextHits.length) && memoryDomainKey(entry.domain) === wantDomain);
   const hasHybrid = textHits.some(isHybridTerm);
   const hasDistinctiveLatin = textHits.some(isDistinctiveLatinTerm);
-  const lexicalQualified = textHits.length >= MIN_MEMORY_OVERLAP || allowSingleToken && (textHits.length >= 1 || metaHits.length >= 1) || hasDistinctiveLatin || hasHybrid || textHits.length >= 1 && metaHits.length >= 1 || projectMatch && (textHits.length >= 1 || metaHits.length >= 1);
+  const hasAliasHit = aliasTextHits.length >= 1 || aliasMetaHits.length >= 1;
+  const hasTriggerMetaQualified = triggerMetaHits.length >= MIN_MEMORY_OVERLAP || triggerMetaHits.some(isDistinctiveLatinTerm) || triggerMetaHits.some(isHybridTerm);
+  const lexicalQualified = textHits.length >= MIN_MEMORY_OVERLAP || allowSingleToken && (textHits.length >= 1 || metaHits.length >= 1) || hasDistinctiveLatin || hasHybrid || hasAliasHit || hasTriggerMetaQualified || textHits.length >= 1 && metaHits.length >= 1;
   const hasGraph = Boolean(graphHit && Number(graphHit.bonus) > 0);
   const hasHop1Graph = hasGraph && (graphHit.hop === 1 || graphHit.explicitRef === true);
   const hasStrongGraph = hasHop1Graph || Boolean(hasGraph && graphHit.parentEdge === true);
@@ -359,10 +638,10 @@ function scoreMemoryEntry(entry, wanted, {
     if (isDistinctiveLatinTerm(w)) return base * 1.15 * damp;
     return base * damp;
   };
-  let score = textHits.reduce((s, w) => s + weightOf(w), 0) + 0.6 * metaHits.reduce((s, w) => s + weightOf(w), 0);
+  let score = textHits.reduce((s, w) => s + weightOf(w), 0) + 0.85 * triggerMetaHits.reduce((s, w) => s + weightOf(w), 0) + 0.6 * otherMetaHits.reduce((s, w) => s + weightOf(w), 0) + 0.75 * aliasTextHits.reduce((s, w) => s + weightOf(w), 0) + 0.45 * aliasMetaHits.reduce((s, w) => s + weightOf(w), 0);
   const matchedTerms = /* @__PURE__ */ new Set([...textHits, ...metaHits]);
-  if (wanted?.size >= 2 && matchedTerms.size >= 2) {
-    const coverage = matchedTerms.size / Math.min(wanted.size, 6);
+  if (effectiveWanted?.size >= 2 && matchedTerms.size >= 2) {
+    const coverage = matchedTerms.size / Math.min(effectiveWanted.size, 6);
     score += 1.45 * coverage;
   }
   score /= 1 + Math.max(0, textTerms.size - 24) * 0.015;
@@ -373,6 +652,7 @@ function scoreMemoryEntry(entry, wanted, {
   if ((entry.kind === "pattern" || entry.type === "\u5F85\u9A8C\u8BC1\u89C4\u5F8B") && verdict !== "confirmed") score *= 0.85;
   if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;
   if (stale) score *= 0.35;
+  if (sharedDomainMatch) score *= 1.18;
   if (projectMatch) score *= 1.35;
   else if (universalPenalty && wantProj && !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference")) score *= 0.85;
   if (isCodeProject === true) {
@@ -386,464 +666,32 @@ function scoreMemoryEntry(entry, wanted, {
   } else if (wantProj && isLessonKind(entry)) {
     score *= 1.15;
   }
-  if (entry.date && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
-    const ageDays = (nowMs - Date.parse(entry.date)) / 864e5;
+  const effDate = effectiveMemoryDate(entry);
+  if (effDate) {
+    const ageDays = (nowMs - Date.parse(effDate)) / 864e5;
     if (Number.isFinite(ageDays)) {
       if (ageDays <= 90) score += 0.08;
       else if (ageDays > 180) score = Math.max(0.01, score - 0.05);
     }
   }
-  const why = [.../* @__PURE__ */ new Set([...textHits, ...metaHits])];
+  const resolvedHitStat = hitStat || (hitStats && entry?.id ? hitStats[entry.id] : null);
+  const hitCount = Number(resolvedHitStat?.count || 0);
+  if (entry.verified === true && hitCount >= 3) {
+    score += Math.min(0.35, Math.log1p(hitCount) * 0.12);
+  }
+  const aliasWhy = [];
+  for (const w of [...aliasTextHits, ...aliasMetaHits]) {
+    const reason = aliasHits?.get(w);
+    const label = reason ? `\u522B\u540D:${reason}` : `\u522B\u540D:${w}`;
+    if (!aliasWhy.includes(label)) aliasWhy.push(label);
+    if (aliasWhy.length >= 2) break;
+  }
+  const why = [.../* @__PURE__ */ new Set([...textHits, ...metaHits, ...aliasWhy])];
+  if (sharedDomainMatch) why.unshift(`\u540C\u9886\u57DF:${memoryDomainName(entry.domain)}`);
+  if (entry.verified === true && hitCount >= 3) why.push(`\u9AD8\u9891:${hitCount}`);
   if (projectMatch && (entry.project || entry.appliesTo)) why.push(`\u9879\u76EE:${entry.project || entry.appliesTo}`);
   if (hasGraph && graphHit.via) why.push(`\u56FE\u8C31:${graphHit.via}`);
   return { score, why, textHits, metaHits, projectMatch, trust, stale, distinctHits };
-}
-
-// src/memory-store.js
-import { createHash } from "crypto";
-
-// src/memory-graph.js
-function normalizeLinkName(raw) {
-  let s = String(raw || "").trim();
-  if (!s) return "";
-  s = s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "").trim();
-  if (s.startsWith("[[") && s.endsWith("]]")) s = s.slice(2, -2);
-  s = s.split("|")[0].split("#")[0].trim();
-  if (s.toLowerCase().endsWith(".md")) s = s.slice(0, -3).trim();
-  return s;
-}
-function extractSourceNotes(sources = []) {
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const raw of Array.isArray(sources) ? sources : []) {
-    const m = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim());
-    if (!m) continue;
-    const inner = m[1].split("|")[0].trim();
-    if (!inner) continue;
-    const canonical = `[[${inner}]]`;
-    if (!seen.has(canonical)) {
-      seen.add(canonical);
-      out.push(canonical);
-    }
-  }
-  return out;
-}
-var QUOTE_PAIRS = [
-  ["\u300C", "\u300D"],
-  ["\u300E", "\u300F"],
-  ["\u300A", "\u300B"],
-  ["\u3010", "\u3011"],
-  ["\u201C", "\u201D"],
-  ["\u2018", "\u2019"]
-];
-function deriveShortMemoryTitle(text = "", max = 22) {
-  let s = String(text || "").replace(/[\r\n]+/g, " ").trim();
-  s = s.replace(/（待验证(?:推断)?）$/g, "").replace(/[（(][^）)]{1,24}[）)]/g, "").trim();
-  const prefixes = [
-    /^(?:用户在|用户的|用户指定|用户习惯|用户认为|用户偏好|用户要求|用户倾向|用户推断|用户以|用户按)[，：:\s]*/u,
-    /^(?:AI\s*编码记录里的|AI\s*记录称|AI\s*记录建议|AI\s*记录提出|AI\s*记录认为|AI\s*记录将)[，：:\s]*/iu,
-    /^(?:推断|用户)[，：:\s]+/u
-  ];
-  for (let pass = 0; pass < 2; pass++) {
-    for (const re of prefixes) s = s.replace(re, "").trim();
-  }
-  s = s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
-  if (!s) return "\u8BB0\u5FC6";
-  const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
-  const chars = [...s];
-  if (chars.length <= max) {
-    return s.replace(trailingRe, "") || "\u8BB0\u5FC6";
-  }
-  const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
-  const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
-  const stack = [];
-  let clauseCut = -1;
-  for (let i = 0; i < Math.min(chars.length, max); i++) {
-    const ch = chars[i];
-    if (openSet.has(ch)) {
-      stack.push(ch);
-    } else if (closeToOpen.has(ch)) {
-      const want = closeToOpen.get(ch);
-      const pos = stack.lastIndexOf(want);
-      if (pos >= 0) stack.splice(pos, 1);
-    } else if (i >= 9 && stack.length === 0 && "\uFF0C\u3002\uFF1B\uFF1A\u3001,.;:".includes(ch)) {
-      const candidate = chars.slice(0, i).join("").replace(trailingRe, "").trim();
-      if (i <= 13 && /^(?:在.{1,10}[中时里内]|当.{1,10}时|对于.{1,10}|关于.{1,10}|涉及.{1,10})$/u.test(candidate)) {
-        continue;
-      }
-      clauseCut = i;
-      break;
-    }
-  }
-  if (clauseCut >= 9) {
-    const picked = chars.slice(0, clauseCut).join("").replace(trailingRe, "").trim();
-    if (picked) return picked;
-  }
-  let cut = chars.slice(0, max).join("");
-  if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
-    const trimmed = cut.replace(/[A-Za-z0-9_-]+$/, "").trim();
-    if ([...trimmed].length >= 6) cut = trimmed;
-  }
-  for (const [open, close] of QUOTE_PAIRS) {
-    const openIdx = cut.lastIndexOf(open);
-    const closeIdx = cut.lastIndexOf(close);
-    if (openIdx >= 0 && openIdx > closeIdx) {
-      const before = cut.slice(0, openIdx).replace(trailingRe, "").trim();
-      if ([...before].length >= 6) cut = before;
-      else cut = cut.slice(0, openIdx) + cut.slice(openIdx + open.length);
-    }
-  }
-  const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
-  if ([...strippedDangling].length >= 6) cut = strippedDangling;
-  return cut.replace(trailingRe, "").trim() || "\u8BB0\u5FC6";
-}
-
-// src/memory-store.js
-var MEMORY_DIR_DEFAULT = "Agent Deck/\u8BB0\u5FC6";
-var MEMORY_LOG_FILE = "log.md";
-var MEMORY_ARCHIVE_SUBDIR = "archive";
-var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
-var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
-var STATE_TO_STATUS = { \u6709\u6548: "active", \u5DF2\u88AB\u66FF\u4EE3: "deprecated", \u5DF2\u62D2\u7EDD: "rejected" };
-var STATUS_TO_STATE = { active: "\u6709\u6548", proposed: "\u6709\u6548", stable: "\u6709\u6548", confirmed: "\u6709\u6548", deprecated: "\u5DF2\u88AB\u66FF\u4EE3", superseded: "\u5DF2\u88AB\u66FF\u4EE3", rejected: "\u5DF2\u62D2\u7EDD" };
-var VALID_PROVENANCE = /* @__PURE__ */ new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
-var VALID_VERDICTS = /* @__PURE__ */ new Set(["pending", "confirmed", "refuted"]);
-function deriveProvenance(sources = [], explicit = "") {
-  const clean = String(explicit || "").trim().toLowerCase();
-  if (VALID_PROVENANCE.has(clean)) return clean;
-  const list = Array.isArray(sources) ? sources : [];
-  if (!list.length) return "manual";
-  let hasUser = false, hasAi = false, hasImport = false, hasLink = false;
-  for (const raw of list) {
-    const s = String(raw || "");
-    if (s.includes("\u7528\u6237\u65E5\u5FD7")) hasUser = true;
-    if (s.includes("AI \u8BB0\u5F55")) hasAi = true;
-    if (s.includes("Claude \u8BB0\u5FC6\u5BFC\u51FA") || s.includes("\u5BFC\u5165")) hasImport = true;
-    if (/^\[\[/.test(s)) hasLink = true;
-  }
-  if (hasUser && hasAi) return "mixed";
-  if (hasUser) return "user-log";
-  if (hasAi) return "ai-log";
-  if (hasImport) return "import";
-  if (hasLink) return "user-log";
-  return "manual";
-}
-function appendMemoryLogContent(current = "", { date = "", action = "Update", summary = "", items = [] } = {}) {
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? String(date) : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const heading = `## ${day}`;
-  const cleanSummary = oneLine(summary);
-  if (!cleanSummary) return String(current || "");
-  const bullets = (Array.isArray(items) ? items : []).map(oneLine).filter(Boolean).slice(0, 8).map((x) => `  - ${x}`);
-  const block = [`- **${oneLine(action) || "Update"}**\uFF1A${cleanSummary}`, ...bullets].join("\n");
-  const base = String(current || "").trim() ? String(current).replace(/\r\n/g, "\n").trimEnd() : "# \u8BB0\u5FC6\u53D8\u66F4\u65E5\u5FD7\n\n\u6309\u65E5\u671F\u8BB0\u5F55 Dreaming \u63D0\u70BC\u3001\u7761\u7720\u5408\u5E76\u3001OKF \u5143\u4FE1\u606F\u8865\u9F50\u4E0E\u4EBA\u5DE5\u5BA1\u9605\u53D8\u66F4\u3002";
-  const idx = base.indexOf(heading);
-  if (idx >= 0) {
-    const afterHead = idx + heading.length;
-    return `${base.slice(0, afterHead)}
-${block}${base.slice(afterHead)}
-`;
-  }
-  const firstSection = base.indexOf("\n## ");
-  if (firstSection >= 0) {
-    return `${base.slice(0, firstSection)}
-
-${heading}
-${block}
-${base.slice(firstSection + 1)}
-`;
-  }
-  return `${base}
-
-${heading}
-${block}
-`;
-}
-var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24);
-var memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
-function yamlStr(value) {
-  return `"${String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-function unYamlStr(value) {
-  const text = String(value ?? "").trim();
-  return text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1).replace(/\\(["\\])/g, "$1") : text;
-}
-function oneLine(value) {
-  return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
-}
-function yamlScalar(value) {
-  const v = oneLine(value);
-  if (!v) return "";
-  if (/[:#\r\n]/.test(v) || /^[\s[\]{}*&!|>'"%@`]/.test(v)) return yamlStr(v);
-  return v;
-}
-function serializeMemoryFile({
-  id,
-  kind,
-  text,
-  state = "\u6709\u6548",
-  status = "",
-  statusAt = "",
-  date = "",
-  description = "",
-  sources = [],
-  sourceNotes = null,
-  concepts = [],
-  projectLink = "",
-  conflictsWith = [],
-  supersedes = [],
-  supersededBy = "",
-  evidence: _evidence = [],
-  project = "",
-  appliesTo = "",
-  domain = "",
-  tags = [],
-  provenance = "",
-  generatedBy = "",
-  verified = false,
-  verifiedBy = "",
-  verifiedAt = "",
-  verdict = "",
-  validFrom = "",
-  validUntil = "",
-  staleAfter = "",
-  private: isPrivate = false
-}) {
-  const rawStatus = oneLine(status).toLowerCase();
-  const cleanState = MEMORY_STATES.includes(state) ? state : STATUS_TO_STATE[rawStatus] || "\u6709\u6548";
-  const cleanStatus = cleanState === "\u6709\u6548" && verified !== true && rawStatus === "proposed" ? "proposed" : STATE_TO_STATUS[cleanState] || "active";
-  const cleanProv = deriveProvenance(sources, provenance);
-  const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase()) ? oneLine(verdict).toLowerCase() : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
-  const cleanConcepts = (Array.isArray(concepts) ? concepts : []).map(oneLine).filter(Boolean);
-  const cleanConflicts = (Array.isArray(conflictsWith) ? conflictsWith : []).map(oneLine).filter(Boolean);
-  const resolvedSourceNotes = Array.isArray(sourceNotes) ? sourceNotes.map(oneLine).filter(Boolean) : extractSourceNotes(sources);
-  const lines = [
-    "---",
-    `id: ${oneLine(id) || memoryIdOf(text)}`,
-    `title: ${yamlStr(oneLine(text))}`,
-    `kind: ${oneLine(kind)}`,
-    `type: ${MEMORY_KINDS[kind] || oneLine(kind)}`,
-    `state: ${cleanState}`,
-    `status: ${cleanStatus}`,
-    ...oneLine(statusAt) ? [`status_at: ${oneLine(statusAt)}`] : [],
-    `date: ${oneLine(date)}`
-  ];
-  if (oneLine(description)) lines.push(`description: ${yamlStr(oneLine(description).slice(0, 160))}`);
-  if (oneLine(project)) lines.push(`project: ${yamlScalar(project)}`);
-  if (oneLine(projectLink)) lines.push(`project_link: ${yamlStr(oneLine(projectLink))}`);
-  if (oneLine(appliesTo) && oneLine(appliesTo) !== oneLine(project)) lines.push(`applies_to: ${yamlScalar(appliesTo)}`);
-  if (oneLine(domain)) lines.push(`domain: ${yamlScalar(domain)}`);
-  if (cleanConcepts.length) lines.push("concepts:", ...cleanConcepts.map((c) => `  - ${yamlStr(c)}`));
-  const cleanTags = (Array.isArray(tags) ? tags : []).map(oneLine).filter(Boolean);
-  if (cleanTags.length) lines.push("tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`));
-  if (cleanProv) lines.push(`provenance: ${cleanProv}`);
-  if (oneLine(generatedBy)) lines.push(`generated_by: ${yamlScalar(generatedBy)}`);
-  if (verified === true) {
-    lines.push("verified: true");
-    if (oneLine(verifiedBy)) lines.push(`verified_by: ${yamlScalar(verifiedBy)}`);
-    if (oneLine(verifiedAt)) lines.push(`verified_at: ${yamlScalar(verifiedAt)}`);
-  }
-  if (cleanVerdict) lines.push(`verdict: ${cleanVerdict}`);
-  if (oneLine(validFrom)) lines.push(`valid_from: ${oneLine(validFrom)}`);
-  if (oneLine(validUntil)) lines.push(`valid_until: ${oneLine(validUntil)}`);
-  if (oneLine(staleAfter)) lines.push(`stale_after: ${oneLine(staleAfter)}`);
-  if (isPrivate === true) lines.push("private: true");
-  if (supersedes.length) lines.push("supersedes:", ...supersedes.map((s) => `  - ${yamlStr(s)}`));
-  if (oneLine(supersededBy)) lines.push(`superseded_by: ${yamlStr(supersededBy)}`);
-  if (cleanConflicts.length) lines.push("conflicts_with:", ...cleanConflicts.map((c) => `  - ${yamlStr(c)}`));
-  if (resolvedSourceNotes.length) lines.push("source_notes:", ...resolvedSourceNotes.map((s) => `  - ${yamlStr(s)}`));
-  if (sources.length) lines.push("sources:", ...sources.map((s) => `  - ${yamlStr(s)}`));
-  lines.push("---", "", oneLine(text), "");
-  return lines.join("\n");
-}
-function parseInlineObject(raw) {
-  const s = oneLine(raw);
-  if (!s.startsWith("{") || !s.endsWith("}")) return null;
-  const out = {};
-  for (const part of s.slice(1, -1).split(",")) {
-    const m = /^([A-Za-z_][\w-]*)\s*:\s*(.+)$/.exec(part.trim());
-    if (m) out[m[1]] = unYamlStr(m[2]);
-  }
-  return out;
-}
-function parseTagsValue(raw) {
-  if (Array.isArray(raw)) return raw.map(oneLine).filter(Boolean);
-  const s = oneLine(raw);
-  if (!s) return [];
-  return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
-}
-function parseMemoryFile(content) {
-  const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return null;
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return null;
-  const meta = {};
-  let list = "";
-  for (const line of lines.slice(1, end)) {
-    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
-    if (m) {
-      const key = m[1];
-      list = m[2] ? "" : key;
-      meta[key] = m[2] ? unYamlStr(m[2]) : [];
-      continue;
-    }
-    const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr(item[1]));
-    const sub = /^\s+([A-Za-z_][\w-]*):\s*(.+)$/.exec(line);
-    if (sub && Array.isArray(meta[list]) && !meta[list].length) {
-      meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
-    }
-  }
-  const str = (v) => typeof v === "string" ? v.trim() : "";
-  const body = lines.slice(end + 1);
-  const bodyText = body.find((l) => l.trim() && l.trim() !== "## \u8BC1\u636E")?.trim() || "";
-  const title = str(meta.title);
-  const typeRaw = str(meta.type);
-  const kindRaw = str(meta.kind);
-  const stateRaw = str(meta.state);
-  const statusRaw = str(meta.status).toLowerCase();
-  const idRaw = str(meta.id);
-  const text = bodyText || title;
-  const kind = MEMORY_KINDS[kindRaw] ? kindRaw : KIND_BY_LABEL[typeRaw] || (text && (stateRaw || statusRaw || idRaw) ? inferMemoryKind(text) : "");
-  if (!kind || !text) return null;
-  const genObj = parseInlineObject(meta.generated);
-  const verObj = parseInlineObject(meta.verified);
-  const verFirst = Array.isArray(meta.verified) ? String(meta.verified[0] || "") : "";
-  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
-  const verifiedAt = str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
-  const verified = str(meta.verified).toLowerCase() === "true" || Boolean(verifiedBy) || Boolean(verObj?.by);
-  const state = MEMORY_STATES.includes(stateRaw) ? stateRaw : STATUS_TO_STATE[statusRaw] || "\u6709\u6548";
-  const status = statusRaw || STATE_TO_STATUS[state] || "active";
-  const sources = Array.isArray(meta.sources) ? meta.sources.filter(Boolean) : [];
-  const provenance = deriveProvenance(sources, str(meta.provenance));
-  const verdictRaw = str(meta.verdict).toLowerCase();
-  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
-  const entry = {
-    id: idRaw || memoryIdOf(text),
-    kind,
-    title,
-    type: typeRaw || MEMORY_KINDS[kind] || "",
-    text,
-    description: str(meta.description) || str(meta.def),
-    state,
-    status,
-    statusAt: str(meta.status_at),
-    verified,
-    verifiedBy,
-    verifiedAt,
-    provenance,
-    generatedBy: str(meta.generated_by) || str(genObj?.by) || str(meta.generated_by_child),
-    verdict,
-    validFrom: str(meta.valid_from),
-    validUntil: str(meta.valid_until),
-    staleAfter: str(meta.stale_after),
-    private: str(meta.private).toLowerCase() === "true",
-    project: str(meta.project),
-    projectLink: str(meta.project_link),
-    concepts: Array.isArray(meta.concepts) ? meta.concepts.filter(Boolean) : parseTagsValue(meta.concepts),
-    sourceNotes: Array.isArray(meta.source_notes) ? meta.source_notes.filter(Boolean) : [],
-    conflictsWith: Array.isArray(meta.conflicts_with) ? meta.conflicts_with.filter(Boolean) : [],
-    appliesTo: str(meta.applies_to),
-    domain: str(meta.domain) || str(meta.category),
-    tags: parseTagsValue(meta.tags),
-    date: str(meta.date),
-    sources,
-    supersedes: Array.isArray(meta.supersedes) ? meta.supersedes.filter(Boolean) : [],
-    supersededBy: str(meta.superseded_by),
-    evidence: []
-  };
-  const ev = body.findIndex((l) => l.trim() === "## \u8BC1\u636E");
-  if (ev >= 0) for (const line of body.slice(ev + 1)) {
-    const m = /^-\s+(.*)$/.exec(line);
-    if (m) entry.evidence.push(m[1].trim());
-  }
-  entry.trust = deriveTrustLevel(entry);
-  return entry;
-}
-var KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
-function inferMemoryKind(text = "", hint = "") {
-  const h = String(hint || "").trim().toLowerCase();
-  if (MEMORY_KINDS[h]) return h;
-  if (KIND_BY_LABEL[hint]) return KIND_BY_LABEL[hint];
-  const s = String(text || "");
-  if (/（待验证|待验证推断|待验证）|\b(?:hypothesis|unverified)\b/i.test(s) || /^(?:用户)?推断[，：:\s]/.test(s)) return "pattern";
-  if (/偏好|喜欢|不喜欢|反感|倾向|习惯|要求|严禁|不买|宁可|优先|\b(?:prefer|prefers|wants|always|never)\b/i.test(s)) return "preference";
-  if (/经验|教训|踩坑|必须|应当|切忌|避免|方案|架构|系统中|在\s*[A-Za-z\u4e00-\u9fff]+\s*中[，,]/i.test(s)) return "lesson";
-  return "fact";
-}
-function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
-  const sources = Array.isArray(entry?.sources) ? entry.sources.map((s) => String(s || "").trim()).filter(Boolean) : [];
-  if (!sources.length) {
-    return { hasSources: false, anchored: false, unanchoredVault: false, externalImportOnly: false };
-  }
-  let anchoredCount = 0;
-  let unanchoredVaultCount = 0;
-  let externalCount = 0;
-  for (const s of sources) {
-    if (/^\[\[[^\]|#]+#\^[A-Za-z0-9-]+\]\]/.test(s)) {
-      anchoredCount++;
-      continue;
-    }
-    const m = /^\[\[([^\]|#]+)\]\]/.exec(s);
-    if (m) {
-      const target = m[1].trim();
-      let anchorable = false;
-      if (entry?.provenance === "import") {
-        anchorable = typeof existsInVault === "function" && Boolean(existsInVault(target));
-      } else if (typeof existsInVault === "function") {
-        anchorable = Boolean(existsInVault(target)) || s.includes("\u7528\u6237\u65E5\u5FD7") || s.includes("AI \u8BB0\u5F55");
-      } else {
-        anchorable = true;
-      }
-      if (anchorable) unanchoredVaultCount++;
-      else externalCount++;
-    } else {
-      externalCount++;
-    }
-  }
-  return {
-    hasSources: true,
-    anchored: unanchoredVaultCount === 0 && anchoredCount > 0,
-    unanchoredVault: unanchoredVaultCount > 0,
-    externalImportOnly: unanchoredVaultCount === 0 && anchoredCount === 0 && externalCount > 0
-  };
-}
-
-// src/outline.js
-var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
-function width(line) {
-  let w = 0;
-  for (const c of (/^\s*/.exec(line) || [""])[0]) w += c === "	" ? 4 : 1;
-  return w;
-}
-function fencedLines(lines) {
-  const out = /* @__PURE__ */ new Set();
-  let fence = "";
-  let size = 0;
-  for (let n = 0; n < lines.length; n++) {
-    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[n]);
-    if (fence || m) out.add(n);
-    if (m && !fence) {
-      fence = m[1][0];
-      size = m[1].length;
-    } else if (m && m[1][0] === fence && m[1].length >= size && !m[2].trim()) {
-      fence = "";
-    }
-  }
-  return out;
-}
-function frontmatterEnd(lines) {
-  if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") return i + 1;
-  }
-  return lines.length;
-}
-function subtreeEnd(lines, startLine, maxEnd = lines.length) {
-  const indent = width(lines[startLine] || "");
-  let end = startLine + 1;
-  const limit = Math.min(maxEnd, lines.length);
-  while (end < limit && (!lines[end].trim() || width(lines[end]) > indent)) end++;
-  return end;
 }
 
 // src/context-core/note-hygiene.js
@@ -890,7 +738,7 @@ function cleanUserNoteLine(line, { inFence = false } = {}) {
 function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
   return (lines || []).map((line, idx) => cleanUserNoteLine(line, { inFence: fenced.has(idx) }));
 }
-function unYamlStr2(value) {
+function unYamlStr(value) {
   const text = String(value ?? "").trim();
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
     return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
@@ -901,13 +749,13 @@ function unYamlStr2(value) {
   return text;
 }
 function parseListValue(raw) {
-  if (Array.isArray(raw)) return raw.map((x) => unYamlStr2(x).trim()).filter(Boolean);
+  if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
   const s = String(raw || "").trim();
   if (!s) return [];
   if (s.startsWith("[") && s.endsWith("]")) {
-    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr2(x).trim()).filter(Boolean);
+    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
   }
-  return s.split(/[,，]/).map((x) => unYamlStr2(x).trim()).filter(Boolean);
+  return s.split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
 }
 function parseFrontmatter(lines = []) {
   const fmEnd = frontmatterEnd(lines);
@@ -923,7 +771,7 @@ function parseFrontmatter(lines = []) {
       const val = String(m[2] ?? "").trim();
       if (val) {
         activeKey = "";
-        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseListValue(val) : unYamlStr2(val);
+        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseListValue(val) : unYamlStr(val);
       } else {
         activeKey = key;
         meta[key] = [];
@@ -932,7 +780,7 @@ function parseFrontmatter(lines = []) {
     }
     const item = /^\s+-\s*(.*)$/.exec(line);
     if (item && activeKey && Array.isArray(meta[activeKey])) {
-      const v = unYamlStr2(item[1]).trim();
+      const v = unYamlStr(item[1]).trim();
       if (v) meta[activeKey].push(v);
     }
   }
@@ -1136,6 +984,763 @@ function aiGeneratedLineIndices(lines = [], { startLine = 0 } = {}) {
     if (owner?.kind === "ai") skipped.add(i);
   }
   return skipped;
+}
+
+// src/context-core/config.js
+import fs2 from "node:fs";
+import path2 from "node:path";
+import { fileURLToPath } from "node:url";
+
+// src/memory-store.js
+import { createHash } from "crypto";
+
+// src/memory-graph.js
+var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
+  "ai",
+  "agent",
+  "llm",
+  "app",
+  "web",
+  "api",
+  "ui",
+  "ux",
+  "mac",
+  "ios",
+  "todo",
+  "done",
+  "note",
+  "notes",
+  "work",
+  "code",
+  "test",
+  "git",
+  "\u65E5\u5E38",
+  "\u53E3\u5F84",
+  "\u81EA\u6211",
+  "\u5386\u53F2",
+  "\u8BB0\u5FC6",
+  "\u5F00\u53D1",
+  "\u7528\u6237",
+  "\u65B9\u6CD5",
+  "\u7CFB\u7EDF",
+  "\u5DE5\u5177",
+  "\u9879\u76EE",
+  "\u6982\u5FF5",
+  "\u95EE\u9898",
+  "\u8BB0\u5F55",
+  "\u5185\u5BB9",
+  "\u8BBE\u8BA1",
+  "\u89C6\u9891",
+  "\u6587\u7AE0",
+  "\u5B66\u4E60",
+  "\u6295\u8D44",
+  "\u7BA1\u7406",
+  "\u5DE5\u4F5C",
+  "\u65F6\u95F4",
+  "\u6570\u636E",
+  "\u6A21\u578B",
+  "\u601D\u7EF4",
+  "\u7ED3\u6784",
+  "\u539F\u5219",
+  "\u7ECF\u9A8C",
+  "\u4E60\u60EF",
+  "\u504F\u597D",
+  "\u5206\u6790",
+  "\u5199\u4F5C",
+  "\u4EA7\u54C1",
+  "\u77E5\u8BC6",
+  "\u641C\u7D22",
+  "\u4FE1\u606F",
+  "\u6587\u4EF6",
+  "\u6D88\u8D39",
+  "\u98CE\u9669",
+  "\u601D\u8DEF",
+  "\u903B\u8F91",
+  "\u65B9\u5F0F",
+  "\u7B56\u7565",
+  "\u80FD\u529B",
+  "\u4EF7\u503C",
+  "\u673A\u5236",
+  "\u72B6\u6001",
+  "\u6A21\u5F0F",
+  "\u4F18\u5316",
+  "\u65B9\u6848",
+  "\u6D41\u7A0B",
+  "\u573A\u666F",
+  "\u6548\u679C",
+  "\u91CD\u70B9",
+  "\u6838\u5FC3",
+  "\u57FA\u7840",
+  "\u89C4\u5219",
+  "\u7ED3\u8BBA",
+  "\u5EFA\u8BAE",
+  "\u5224\u65AD",
+  "\u6D4B\u8BD5",
+  "\u914D\u7F6E",
+  "\u529F\u80FD",
+  "\u4EA4\u4E92",
+  "\u89C6\u56FE",
+  "\u5217\u8868",
+  "\u76EE\u5F55",
+  "\u8DEF\u5F84",
+  "\u94FE\u63A5",
+  "\u6587\u672C",
+  "\u683C\u5F0F",
+  "\u73AF\u5883",
+  "\u811A\u672C"
+]);
+var SKIP_PREFIXES = ["\u65E5\u8BB0/", "agent deck/", "\u6280\u80FD/", "templates/", "assets/", "excalidraw/"];
+function normalizeLinkName(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  s = s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "").trim();
+  if (s.startsWith("[[") && s.endsWith("]]")) s = s.slice(2, -2);
+  s = s.split("|")[0].split("#")[0].trim();
+  if (s.toLowerCase().endsWith(".md")) s = s.slice(0, -3).trim();
+  return s;
+}
+function extractSourceNotes(sources = []) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of Array.isArray(sources) ? sources : []) {
+    const m = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim());
+    if (!m) continue;
+    const inner = m[1].split("|")[0].trim();
+    if (!inner) continue;
+    const canonical = `[[${inner}]]`;
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      out.push(canonical);
+    }
+  }
+  return out;
+}
+var QUOTE_PAIRS = [
+  ["\u300C", "\u300D"],
+  ["\u300E", "\u300F"],
+  ["\u300A", "\u300B"],
+  ["\u3010", "\u3011"],
+  ["\u201C", "\u201D"],
+  ["\u2018", "\u2019"]
+];
+function deriveShortMemoryTitle(text = "", max = 22) {
+  let s = String(text || "").replace(/[\r\n]+/g, " ").trim();
+  s = s.replace(/（待验证(?:推断)?）$/g, "").replace(/[（(][^）)]{1,24}[）)]/g, "").trim();
+  const prefixes = [
+    /^(?:用户在|用户的|用户指定|用户习惯|用户认为|用户偏好|用户要求|用户倾向|用户推断|用户以|用户按)[，：:\s]*/u,
+    /^(?:AI\s*编码记录里的|AI\s*记录称|AI\s*记录建议|AI\s*记录提出|AI\s*记录认为|AI\s*记录将)[，：:\s]*/iu,
+    /^(?:推断|用户)[，：:\s]+/u
+  ];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const re of prefixes) s = s.replace(re, "").trim();
+  }
+  s = s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return "\u8BB0\u5FC6";
+  const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
+  const chars = [...s];
+  if (chars.length <= max) {
+    return s.replace(trailingRe, "") || "\u8BB0\u5FC6";
+  }
+  const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
+  const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
+  const stack = [];
+  let clauseCut = -1;
+  for (let i = 0; i < Math.min(chars.length, max); i++) {
+    const ch = chars[i];
+    if (openSet.has(ch)) {
+      stack.push(ch);
+    } else if (closeToOpen.has(ch)) {
+      const want = closeToOpen.get(ch);
+      const pos = stack.lastIndexOf(want);
+      if (pos >= 0) stack.splice(pos, 1);
+    } else if (i >= 9 && stack.length === 0 && "\uFF0C\u3002\uFF1B\uFF1A\u3001,.;:".includes(ch)) {
+      const candidate = chars.slice(0, i).join("").replace(trailingRe, "").trim();
+      if (i <= 13 && /^(?:在.{1,10}[中时里内]|当.{1,10}时|对于.{1,10}|关于.{1,10}|涉及.{1,10})$/u.test(candidate)) {
+        continue;
+      }
+      clauseCut = i;
+      break;
+    }
+  }
+  if (clauseCut >= 9) {
+    const picked = chars.slice(0, clauseCut).join("").replace(trailingRe, "").trim();
+    if (picked) return picked;
+  }
+  let cut = chars.slice(0, max).join("");
+  if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
+    const trimmed = cut.replace(/[A-Za-z0-9_-]+$/, "").trim();
+    if ([...trimmed].length >= 6) cut = trimmed;
+  }
+  for (const [open, close] of QUOTE_PAIRS) {
+    const openIdx = cut.lastIndexOf(open);
+    const closeIdx = cut.lastIndexOf(close);
+    if (openIdx >= 0 && openIdx > closeIdx) {
+      const before = cut.slice(0, openIdx).replace(trailingRe, "").trim();
+      if ([...before].length >= 6) cut = before;
+      else cut = cut.slice(0, openIdx) + cut.slice(openIdx + open.length);
+    }
+  }
+  const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
+  if ([...strippedDangling].length >= 6) cut = strippedDangling;
+  return cut.replace(trailingRe, "").trim() || "\u8BB0\u5FC6";
+}
+function normKey(value) {
+  return String(value || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
+}
+function classifyConceptTerm(term) {
+  const clean = String(term || "").trim();
+  const low = clean.toLowerCase();
+  if (!clean || clean.length < 2 || clean.length > 24) return "";
+  if (/^\d+$/.test(clean) || /^[a-z0-9_-]{1,2}$/i.test(clean)) return "";
+  if (CONCEPT_STOPWORDS.has(low)) return "";
+  if (/^[a-z0-9][a-z0-9 _.-]*$/i.test(clean)) return clean.length >= 3 ? "strict" : "";
+  if (/^[a-z][\u4e00-\u9fff]+$/i.test(clean)) return "strict";
+  if (/^[\u4e00-\u9fff]+$/.test(clean)) return [...clean].length >= 3 ? "strict" : "candidate";
+  return [...clean].length >= 3 ? "strict" : "";
+}
+function iterConceptFiles(files = [], {
+  excludedDirs = [],
+  memoryDir = "Agent Deck/\u8BB0\u5FC6",
+  incomingCounts = null,
+  maxHubInlinks = 80,
+  exemptProjects = []
+} = {}) {
+  const memPrefix = `${String(memoryDir || "Agent Deck/\u8BB0\u5FC6").replace(/\/+$/, "").toLowerCase()}/`;
+  const excluded = (Array.isArray(excludedDirs) ? excludedDirs : []).map((d) => String(d || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
+  const exemptKeys = new Set((Array.isArray(exemptProjects) ? exemptProjects : []).map((p) => normKey(p)).filter(Boolean));
+  const out = [];
+  for (const rawFile of files || []) {
+    const filePath = typeof rawFile === "string" ? rawFile : String(rawFile?.path || "");
+    if (!filePath || !filePath.toLowerCase().endsWith(".md")) continue;
+    const lowPath = filePath.toLowerCase();
+    if (lowPath.startsWith(memPrefix)) continue;
+    if (SKIP_PREFIXES.some((p) => lowPath.startsWith(p))) continue;
+    if (excluded.some((d) => lowPath === d || lowPath.startsWith(`${d}/`))) continue;
+    const baseName = String(rawFile?.name || filePath.split("/").pop().slice(0, -3)).trim();
+    if (!baseName) continue;
+    const aliases = Array.isArray(rawFile?.aliases) ? rawFile.aliases : typeof rawFile?.aliases === "string" ? rawFile.aliases.split(/[,，]/) : [];
+    const nk = normKey(baseName);
+    const isExemptProject = nk && exemptKeys.has(nk) || aliases.some((a) => exemptKeys.has(normKey(a)));
+    if (!isExemptProject && incomingCounts && (incomingCounts.get(filePath) || 0) >= maxHubInlinks) continue;
+    out.push({ filePath, baseName, aliases, nk });
+  }
+  return out;
+}
+function buildConceptAliasMap(files = [], opts = {}) {
+  const byTrigger = /* @__PURE__ */ new Map();
+  for (const { baseName, aliases } of iterConceptFiles(files, opts)) {
+    const groupTerms = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of [baseName, ...aliases]) {
+      const term = String(raw || "").trim();
+      if (!term || !classifyConceptTerm(term)) continue;
+      const tk = term.toLowerCase();
+      if (seen.has(tk)) continue;
+      seen.add(tk);
+      groupTerms.push(term);
+      if (groupTerms.length >= 8) break;
+    }
+    if (groupTerms.length < 2) continue;
+    for (const trigger of groupTerms) {
+      const tk = trigger.toLowerCase();
+      const expansions = groupTerms.filter((t) => t.toLowerCase() !== tk).slice(0, 4);
+      if (!expansions.length) continue;
+      const prev = byTrigger.get(tk);
+      if (!prev) {
+        byTrigger.set(tk, {
+          trigger,
+          low: tk,
+          canonical: baseName,
+          isAscii: /^[a-z0-9][a-z0-9 _.-]*$/i.test(trigger),
+          expansions
+        });
+      } else {
+        const merged = [.../* @__PURE__ */ new Set([...prev.expansions, ...expansions])].slice(0, 4);
+        byTrigger.set(tk, { ...prev, expansions: merged });
+      }
+    }
+  }
+  const triggers = [...byTrigger.values()].sort((a, b) => b.low.length - a.low.length || a.canonical.localeCompare(b.canonical));
+  return { triggers, size: triggers.length };
+}
+function entryRefKeys(entry) {
+  const keys = [];
+  if (entry?.id) keys.push(String(entry.id).trim().toLowerCase());
+  const cleanPath = String(entry?.path || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
+  if (cleanPath) keys.push(normKey(cleanPath));
+  const fileBase = cleanPath.split("/").pop()?.trim() || "";
+  if (fileBase) keys.push(normKey(fileBase));
+  if (entry?.name) keys.push(normKey(entry.name));
+  return [...new Set(keys.filter(Boolean))];
+}
+function resolveExtendsTarget(byRef, raw) {
+  const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
+  if (!targetName) return null;
+  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  const full = normKey(targetName);
+  if (full && byRef.has(full)) return byRef.get(full);
+  const base = normKey(targetName.split("/").pop());
+  return base ? byRef.get(base) || null : null;
+}
+function buildExtendsGraph(activeEntries = []) {
+  const byRef = /* @__PURE__ */ new Map();
+  const extendedBy = /* @__PURE__ */ new Map();
+  for (const e of activeEntries) {
+    for (const k of entryRefKeys(e)) if (!byRef.has(k)) byRef.set(k, e);
+  }
+  for (const child of activeEntries) {
+    for (const raw of Array.isArray(child?.extends) ? child.extends : []) {
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (!parent || parent === child) continue;
+      const pk = parent.id || entryRefKeys(parent)[0];
+      if (!pk) continue;
+      const bucket = extendedBy.get(pk) || [];
+      if (!bucket.includes(child)) bucket.push(child);
+      extendedBy.set(pk, bucket);
+    }
+  }
+  return { byRef, extendedBy };
+}
+function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Map(), { seedEntryIds = null, limit = 6 } = {}) {
+  const active = (activeEntries || []).filter((e) => e && e.state === "\u6709\u6548" && !e.private && e.status !== "deprecated" && e.status !== "rejected" && e.verdict !== "refuted");
+  if (!active.length) return hits;
+  const { byRef, extendedBy } = buildExtendsGraph(active);
+  const seedIds = /* @__PURE__ */ new Set([...hits.keys(), ...Array.isArray(seedEntryIds) || seedEntryIds instanceof Set ? seedEntryIds : []]);
+  if (!seedIds.size) return hits;
+  const byId = new Map(active.map((e) => [e.id, e]));
+  let added = 0;
+  for (const id of seedIds) {
+    if (added >= limit) break;
+    const entry = byId.get(id);
+    if (!entry) continue;
+    const selfLabel = String(entry.path || "").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    const pk = entry.id || entryRefKeys(entry)[0];
+    for (const child of extendedBy.get(pk) || []) {
+      if (added >= limit) break;
+      if (!hits.has(child.id)) {
+        hits.set(child.id, { hop: 1, via: `\u8865\u5145\u7EC6\u5219:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+    for (const raw of Array.isArray(entry.extends) ? entry.extends : []) {
+      if (added >= limit) break;
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (parent && parent.id !== entry.id && !hits.has(parent.id)) {
+        hits.set(parent.id, { hop: 1, via: `\u5EF6\u4F38\u81EA:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+  }
+  return hits;
+}
+
+// src/memory-store.js
+var MEMORY_DIR_DEFAULT = "Agent Deck/\u8BB0\u5FC6";
+var MEMORY_INDEX_FILE = "\u7D22\u5F15.md";
+var MEMORY_LOG_FILE = "log.md";
+var MEMORY_RULES_FILE = "\u63D0\u53D6\u89C4\u5219.md";
+var MEMORY_PROFILE_FILE = "\u5E38\u9A7B\u753B\u50CF.md";
+var MEMORY_ARCHIVE_SUBDIR = "archive";
+var MEMORY_RULES_TEMPLATE = [
+  "# Dreaming \u8BB0\u5FC6\u63D0\u53D6\u89C4\u5219",
+  "",
+  "<!-- \u4FEE\u6539\u6B64\u6587\u4EF6\u540E\u7ACB\u5373\u5728\u4E0B\u6B21 Dreaming \u63D0\u70BC\u65F6\u751F\u6548\uFF0C\u4E0D\u4F1A\u88AB\u5F53\u6210\u8BB0\u5FC6\u6761\u76EE\u3002 -->",
+  "",
+  "## \u91CD\u70B9\u63D0\u70BC",
+  "- \u8DE8\u4F1A\u8BDD\u4ECD\u6210\u7ACB\u7684\u5DE5\u7A0B\u539F\u5219\u3001\u67B6\u6784\u7EA6\u5B9A\u4E0E\u4E2A\u4EBA\u504F\u597D",
+  "",
+  "## \u59CB\u7EC8\u8DF3\u8FC7",
+  "- \u4E00\u6B21\u6027\u8C03\u8BD5\u65E5\u5FD7\u3001\u4E34\u65F6\u72B6\u6001\u4E0E\u5C1A\u672A\u5B9E\u6D4B\u7684\u731C\u60F3",
+  "",
+  "## \u6309\u9879\u76EE\u89C4\u5219",
+  "- \u4F8B\uFF1A`agent-deck` \u91CD\u70B9\u4FDD\u7559\u8DE8\u5E73\u53F0\u517C\u5BB9\u4E0E\u5951\u7EA6\u8FB9\u754C",
+  ""
+].join("\n");
+function isReservedMemoryFile(nameOrPath = "") {
+  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
+  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
+}
+var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
+var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
+var STATE_TO_STATUS = { \u6709\u6548: "active", \u5DF2\u88AB\u66FF\u4EE3: "deprecated", \u5DF2\u62D2\u7EDD: "rejected" };
+var STATUS_TO_STATE = { active: "\u6709\u6548", proposed: "\u6709\u6548", stable: "\u6709\u6548", confirmed: "\u6709\u6548", deprecated: "\u5DF2\u88AB\u66FF\u4EE3", superseded: "\u5DF2\u88AB\u66FF\u4EE3", rejected: "\u5DF2\u62D2\u7EDD" };
+var VALID_PROVENANCE = /* @__PURE__ */ new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
+var VALID_VERDICTS = /* @__PURE__ */ new Set(["pending", "confirmed", "refuted"]);
+function deriveProvenance(sources = [], explicit = "") {
+  const clean = String(explicit || "").trim().toLowerCase();
+  if (VALID_PROVENANCE.has(clean)) return clean;
+  const list = Array.isArray(sources) ? sources : [];
+  if (!list.length) return "manual";
+  let hasUser = false, hasAi = false, hasImport = false, hasLink = false;
+  for (const raw of list) {
+    const s = String(raw || "");
+    if (s.includes("\u7528\u6237\u65E5\u5FD7")) hasUser = true;
+    if (s.includes("AI \u8BB0\u5F55")) hasAi = true;
+    if (s.includes("Claude \u8BB0\u5FC6\u5BFC\u51FA") || s.includes("\u5BFC\u5165")) hasImport = true;
+    if (/^\[\[/.test(s)) hasLink = true;
+  }
+  if (hasUser && hasAi) return "mixed";
+  if (hasUser) return "user-log";
+  if (hasAi) return "ai-log";
+  if (hasImport) return "import";
+  if (hasLink) return "user-log";
+  return "manual";
+}
+function appendMemoryLogContent(current = "", { date = "", action = "Update", summary = "", items = [] } = {}) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? String(date) : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const heading = `## ${day}`;
+  const cleanSummary = oneLine(summary);
+  if (!cleanSummary) return String(current || "");
+  const bullets = (Array.isArray(items) ? items : []).map(oneLine).filter(Boolean).slice(0, 8).map((x) => `  - ${x}`);
+  const block = [`- **${oneLine(action) || "Update"}**\uFF1A${cleanSummary}`, ...bullets].join("\n");
+  const base = String(current || "").trim() ? String(current).replace(/\r\n/g, "\n").trimEnd() : "# \u8BB0\u5FC6\u53D8\u66F4\u65E5\u5FD7\n\n\u6309\u65E5\u671F\u8BB0\u5F55 Dreaming \u63D0\u70BC\u3001\u7761\u7720\u5408\u5E76\u3001OKF \u5143\u4FE1\u606F\u8865\u9F50\u4E0E\u4EBA\u5DE5\u5BA1\u9605\u53D8\u66F4\u3002";
+  const idx = base.indexOf(heading);
+  if (idx >= 0) {
+    const afterHead = idx + heading.length;
+    return `${base.slice(0, afterHead)}
+${block}${base.slice(afterHead)}
+`;
+  }
+  const firstSection = base.indexOf("\n## ");
+  if (firstSection >= 0) {
+    return `${base.slice(0, firstSection)}
+
+${heading}
+${block}
+${base.slice(firstSection + 1)}
+`;
+  }
+  return `${base}
+
+${heading}
+${block}
+`;
+}
+var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24);
+var memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
+function yamlStr(value) {
+  return `"${String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+function unYamlStr2(value) {
+  const text = String(value ?? "").trim();
+  return text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1).replace(/\\(["\\])/g, "$1") : text;
+}
+function oneLine(value) {
+  return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+}
+function yamlScalar(value) {
+  const v = oneLine(value);
+  if (!v) return "";
+  if (/[:#\r\n]/.test(v) || /^[\s[\]{}*&!|>'"%@`]/.test(v)) return yamlStr(v);
+  return v;
+}
+function serializeMemoryFile({
+  id,
+  kind,
+  text,
+  state = "\u6709\u6548",
+  status = "",
+  statusAt = "",
+  date = "",
+  eventDate = "",
+  description = "",
+  sources = [],
+  sourceNotes = null,
+  concepts = [],
+  extends: extendsLinks = [],
+  projectLink = "",
+  conflictsWith = [],
+  supersedes = [],
+  supersededBy = "",
+  revisionTargets = [],
+  revisionAppliedAt = "",
+  glossaryTerm = "",
+  glossaryPath = "",
+  glossaryBefore = "",
+  evidence: _evidence = [],
+  project = "",
+  appliesTo = "",
+  domain = "",
+  tags = [],
+  provenance = "",
+  generatedBy = "",
+  verified = false,
+  verifiedBy = "",
+  verifiedAt = "",
+  alwaysInject = false,
+  scopePending = false,
+  verdict = "",
+  validFrom = "",
+  validUntil = "",
+  staleAfter = "",
+  private: isPrivate = false
+}) {
+  const rawStatus = oneLine(status).toLowerCase();
+  const cleanState = MEMORY_STATES.includes(state) ? state : STATUS_TO_STATE[rawStatus] || "\u6709\u6548";
+  const cleanStatus = cleanState === "\u6709\u6548" && verified !== true && rawStatus === "proposed" ? "proposed" : STATE_TO_STATUS[cleanState] || "active";
+  const cleanProv = deriveProvenance(sources, provenance);
+  const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase()) ? oneLine(verdict).toLowerCase() : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
+  const cleanConcepts = (Array.isArray(concepts) ? concepts : []).map(oneLine).filter(Boolean);
+  const cleanExtends = (Array.isArray(extendsLinks) ? extendsLinks : []).map(oneLine).filter(Boolean);
+  const cleanConflicts = (Array.isArray(conflictsWith) ? conflictsWith : []).map(oneLine).filter(Boolean);
+  const cleanEventDate = /^\d{4}-\d{2}-\d{2}/.exec(oneLine(eventDate))?.[0] || "";
+  const resolvedSourceNotes = Array.isArray(sourceNotes) ? sourceNotes.map(oneLine).filter(Boolean) : extractSourceNotes(sources);
+  const lines = [
+    "---",
+    `id: ${oneLine(id) || memoryIdOf(text)}`,
+    `title: ${yamlStr(oneLine(text))}`,
+    `kind: ${oneLine(kind)}`,
+    `type: ${MEMORY_KINDS[kind] || oneLine(kind)}`,
+    `state: ${cleanState}`,
+    `status: ${cleanStatus}`,
+    ...oneLine(statusAt) ? [`status_at: ${oneLine(statusAt)}`] : [],
+    `date: ${oneLine(date)}`,
+    ...cleanEventDate ? [`event_date: ${cleanEventDate}`] : []
+  ];
+  if (glossaryTerm) lines.push(
+    `glossary_term: ${yamlStr(glossaryTerm)}`,
+    `glossary_path: ${yamlStr(glossaryPath)}`,
+    `glossary_before: ${yamlStr(glossaryBefore)}`
+  );
+  if (revisionAppliedAt) lines.push(`revision_applied_at: ${yamlStr(revisionAppliedAt)}`);
+  if (revisionTargets.length) lines.push("revision_targets:", ...revisionTargets.map((target) => `  - ${yamlStr(target)}`));
+  if (oneLine(description)) lines.push(`description: ${yamlStr(oneLine(description).slice(0, 160))}`);
+  if (oneLine(project)) lines.push(`project: ${yamlScalar(project)}`);
+  if (oneLine(projectLink)) lines.push(`project_link: ${yamlStr(oneLine(projectLink))}`);
+  if (oneLine(appliesTo) && oneLine(appliesTo) !== oneLine(project)) lines.push(`applies_to: ${yamlScalar(appliesTo)}`);
+  if (oneLine(domain)) lines.push(`domain: ${yamlScalar(domain)}`);
+  if (scopePending === true) lines.push("scope_pending: true");
+  if (cleanConcepts.length) lines.push("concepts:", ...cleanConcepts.map((c) => `  - ${yamlStr(c)}`));
+  const cleanTags = (Array.isArray(tags) ? tags : []).map(oneLine).filter(Boolean);
+  if (cleanTags.length) lines.push("tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`));
+  if (cleanProv) lines.push(`provenance: ${cleanProv}`);
+  if (oneLine(generatedBy)) lines.push(`generated_by: ${yamlScalar(generatedBy)}`);
+  if (verified === true) {
+    lines.push("verified: true");
+    if (oneLine(verifiedBy)) lines.push(`verified_by: ${yamlScalar(verifiedBy)}`);
+    if (oneLine(verifiedAt)) lines.push(`verified_at: ${yamlScalar(verifiedAt)}`);
+  }
+  if (alwaysInject === true) lines.push("always_inject: true");
+  if (cleanVerdict) lines.push(`verdict: ${cleanVerdict}`);
+  if (oneLine(validFrom)) lines.push(`valid_from: ${oneLine(validFrom)}`);
+  if (oneLine(validUntil)) lines.push(`valid_until: ${oneLine(validUntil)}`);
+  if (oneLine(staleAfter)) lines.push(`stale_after: ${oneLine(staleAfter)}`);
+  if (isPrivate === true) lines.push("private: true");
+  if (supersedes.length) lines.push("supersedes:", ...supersedes.map((s) => `  - ${yamlStr(s)}`));
+  if (oneLine(supersededBy)) lines.push(`superseded_by: ${yamlStr(supersededBy)}`);
+  if (cleanExtends.length) lines.push("extends:", ...cleanExtends.map((x) => `  - ${yamlStr(x)}`));
+  if (cleanConflicts.length) lines.push("conflicts_with:", ...cleanConflicts.map((c) => `  - ${yamlStr(c)}`));
+  if (resolvedSourceNotes.length) lines.push("source_notes:", ...resolvedSourceNotes.map((s) => `  - ${yamlStr(s)}`));
+  if (sources.length) lines.push("sources:", ...sources.map((s) => `  - ${yamlStr(s)}`));
+  lines.push("---", "", oneLine(text), "");
+  return lines.join("\n");
+}
+function parseInlineObject(raw) {
+  const s = oneLine(raw);
+  if (!s.startsWith("{") || !s.endsWith("}")) return null;
+  const out = {};
+  for (const part of s.slice(1, -1).split(",")) {
+    const m = /^([A-Za-z_][\w-]*)\s*:\s*(.+)$/.exec(part.trim());
+    if (m) out[m[1]] = unYamlStr2(m[2]);
+  }
+  return out;
+}
+function parseTagsValue(raw) {
+  if (Array.isArray(raw)) return raw.map(oneLine).filter(Boolean);
+  const s = oneLine(raw);
+  if (!s) return [];
+  return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr2(x).trim()).filter(Boolean);
+}
+function memoryRevision(entry, { evidence = false } = {}) {
+  return `${entry.id}:${createHash("sha256").update(JSON.stringify([
+    entry.text,
+    entry.kind,
+    entry.project,
+    entry.projectLink,
+    entry.appliesTo,
+    entry.state,
+    entry.status,
+    Boolean(entry.verified),
+    ...evidence ? [entry.sources || [], entry.domain || "", Boolean(entry.scopePending)] : [],
+    entry.validFrom,
+    entry.validUntil,
+    entry.staleAfter,
+    entry.verdict,
+    entry.revisionTargets || [],
+    entry.glossaryTerm || "",
+    entry.glossaryPath || "",
+    entry.glossaryBefore || ""
+  ])).digest("hex").slice(0, 24)}`;
+}
+function projectMemoryRevisions(entries) {
+  const retired = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (!entry.revisionAppliedAt || entry.private || !entry.revisionTargets?.length) continue;
+    for (const target of entry.revisionTargets) retired.set(target, entry);
+  }
+  if (!retired.size) return entries;
+  return entries.map((entry) => {
+    const successor = retired.get(memoryRevision(entry));
+    if (!successor || successor.id === entry.id || entry.private || memoryProjectKey(entry) !== memoryProjectKey(successor)) return entry;
+    return {
+      ...entry,
+      state: "\u5DF2\u88AB\u66FF\u4EE3",
+      status: "deprecated",
+      statusAt: successor.revisionAppliedAt.slice(0, 10),
+      supersededBy: successor.path ? `[[${successor.path.replace(/\.md$/i, "")}]]` : successor.id
+    };
+  });
+}
+function parseMemoryFile(content) {
+  const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
+  if (lines[0]?.trim() !== "---") return null;
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (end < 0) return null;
+  const meta = {};
+  let list = "";
+  for (const line of lines.slice(1, end)) {
+    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
+    if (m) {
+      const key = m[1];
+      list = m[2] ? "" : key;
+      meta[key] = m[2] ? unYamlStr2(m[2]) : [];
+      continue;
+    }
+    const item = /^\s+-\s*(.*)$/.exec(line);
+    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr2(item[1]));
+    const sub = /^\s+([A-Za-z_][\w-]*):\s*(.+)$/.exec(line);
+    if (sub && Array.isArray(meta[list]) && !meta[list].length) {
+      meta[`${list}_${sub[1]}`] = unYamlStr2(sub[2]);
+    }
+  }
+  const str = (v) => typeof v === "string" ? v.trim() : "";
+  const body = lines.slice(end + 1);
+  const bodyText = body.find((l) => l.trim() && l.trim() !== "## \u8BC1\u636E")?.trim() || "";
+  const title = str(meta.title);
+  const typeRaw = str(meta.type);
+  const kindRaw = str(meta.kind);
+  const stateRaw = str(meta.state);
+  const statusRaw = str(meta.status).toLowerCase();
+  const idRaw = str(meta.id);
+  const text = bodyText || title;
+  const kind = MEMORY_KINDS[kindRaw] ? kindRaw : KIND_BY_LABEL[typeRaw] || (text && (stateRaw || statusRaw || idRaw) ? inferMemoryKind(text) : "");
+  if (!kind || !text) return null;
+  const genObj = parseInlineObject(meta.generated);
+  const verObj = parseInlineObject(meta.verified);
+  const verFirst = Array.isArray(meta.verified) ? String(meta.verified[0] || "") : "";
+  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr2(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
+  const verifiedAt = str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
+  const verified = str(meta.verified).toLowerCase() === "true" || Boolean(verifiedBy) || Boolean(verObj?.by);
+  const state = MEMORY_STATES.includes(stateRaw) ? stateRaw : STATUS_TO_STATE[statusRaw] || "\u6709\u6548";
+  const status = statusRaw || STATE_TO_STATUS[state] || "active";
+  const sources = Array.isArray(meta.sources) ? meta.sources.filter(Boolean) : [];
+  const provenance = deriveProvenance(sources, str(meta.provenance));
+  const verdictRaw = str(meta.verdict).toLowerCase();
+  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
+  const entry = {
+    id: idRaw || memoryIdOf(text),
+    kind,
+    title,
+    type: typeRaw || MEMORY_KINDS[kind] || "",
+    text,
+    description: str(meta.description) || str(meta.def),
+    state,
+    status,
+    statusAt: str(meta.status_at),
+    revisionTargets: Array.isArray(meta.revision_targets) ? meta.revision_targets.filter(Boolean) : [],
+    revisionAppliedAt: str(meta.revision_applied_at),
+    glossaryTerm: str(meta.glossary_term),
+    glossaryPath: str(meta.glossary_path),
+    glossaryBefore: str(meta.glossary_before),
+    verified,
+    verifiedBy,
+    verifiedAt,
+    alwaysInject: str(meta.always_inject).toLowerCase() === "true",
+    provenance,
+    generatedBy: str(meta.generated_by) || str(genObj?.by) || str(meta.generated_by_child),
+    verdict,
+    validFrom: str(meta.valid_from),
+    validUntil: str(meta.valid_until),
+    staleAfter: str(meta.stale_after),
+    private: str(meta.private).toLowerCase() === "true",
+    project: str(meta.project),
+    projectLink: str(meta.project_link),
+    concepts: Array.isArray(meta.concepts) ? meta.concepts.filter(Boolean) : parseTagsValue(meta.concepts),
+    sourceNotes: Array.isArray(meta.source_notes) ? meta.source_notes.filter(Boolean) : [],
+    conflictsWith: Array.isArray(meta.conflicts_with) ? meta.conflicts_with.filter(Boolean) : [],
+    appliesTo: str(meta.applies_to),
+    domain: str(meta.domain) || str(meta.category),
+    scopePending: str(meta.scope_pending).toLowerCase() === "true",
+    tags: parseTagsValue(meta.tags),
+    date: str(meta.date),
+    eventDate: /^\d{4}-\d{2}-\d{2}/.exec(str(meta.event_date))?.[0] || "",
+    sources,
+    supersedes: Array.isArray(meta.supersedes) ? meta.supersedes.filter(Boolean) : [],
+    supersededBy: str(meta.superseded_by),
+    extends: Array.isArray(meta.extends) ? meta.extends.filter(Boolean) : [],
+    evidence: []
+  };
+  const ev = body.findIndex((l) => l.trim() === "## \u8BC1\u636E");
+  if (ev >= 0) for (const line of body.slice(ev + 1)) {
+    const m = /^-\s+(.*)$/.exec(line);
+    if (m) entry.evidence.push(m[1].trim());
+  }
+  entry.trust = deriveTrustLevel(entry);
+  return entry;
+}
+function parseSourceLine(raw) {
+  const s = String(raw || "");
+  const m = /^\[\[([^\]|#]+)(?:#\^([^\]|]+))?\]\]（([^，]+)，第 (\d+)—(\d+) 行）；原文：([\s\S]*)$/.exec(s);
+  if (!m) return { raw: s, target: (/^\[\[([^\]|#]+)/.exec(s) || [])[1] || "", quoted: false };
+  return { raw: s, target: m[1], blockId: m[2] || "", kind: m[3], from: Number(m[4]), to: Number(m[5]), quote: m[6], quoted: true };
+}
+var KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
+function inferMemoryKind(text = "", hint = "") {
+  const h = String(hint || "").trim().toLowerCase();
+  if (MEMORY_KINDS[h]) return h;
+  if (KIND_BY_LABEL[hint]) return KIND_BY_LABEL[hint];
+  const s = String(text || "");
+  if (/（待验证|待验证推断|待验证）|\b(?:hypothesis|unverified)\b/i.test(s) || /^(?:用户)?推断[，：:\s]/.test(s)) return "pattern";
+  if (/偏好|喜欢|不喜欢|反感|倾向|习惯|要求|严禁|不买|宁可|优先|\b(?:prefer|prefers|wants|always|never)\b/i.test(s)) return "preference";
+  if (/经验|教训|踩坑|必须|应当|切忌|避免|方案|架构|系统中|在\s*[A-Za-z\u4e00-\u9fff]+\s*中[，,]/i.test(s)) return "lesson";
+  return "fact";
+}
+function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
+  const sources = Array.isArray(entry?.sources) ? entry.sources.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  if (!sources.length) {
+    return { hasSources: false, anchored: false, unanchoredVault: false, externalImportOnly: false };
+  }
+  let anchoredCount = 0;
+  let unanchoredVaultCount = 0;
+  let externalCount = 0;
+  for (const s of sources) {
+    if (/^\[\[[^\]|#]+#\^[A-Za-z0-9-]+\]\]/.test(s)) {
+      anchoredCount++;
+      continue;
+    }
+    const m = /^\[\[([^\]|#]+)\]\]/.exec(s);
+    if (m) {
+      const target = m[1].trim();
+      let anchorable = false;
+      if (entry?.provenance === "import") {
+        anchorable = typeof existsInVault === "function" && Boolean(existsInVault(target));
+      } else if (typeof existsInVault === "function") {
+        anchorable = Boolean(existsInVault(target)) || s.includes("\u7528\u6237\u65E5\u5FD7") || s.includes("AI \u8BB0\u5F55");
+      } else {
+        anchorable = true;
+      }
+      if (anchorable) unanchoredVaultCount++;
+      else externalCount++;
+    } else {
+      externalCount++;
+    }
+  }
+  return {
+    hasSources: true,
+    anchored: unanchoredVaultCount === 0 && anchoredCount > 0,
+    unanchoredVault: unanchoredVaultCount > 0,
+    externalImportOnly: unanchoredVaultCount === 0 && anchoredCount === 0 && externalCount > 0
+  };
 }
 
 // src/platform.js
@@ -1433,9 +2038,181 @@ function isMainModule(metaUrl) {
   }
 }
 
+// src/context-core/project-glossary.js
+var ALIAS_LINE = /^- (?:别名|別名|Aliases?)[：:]\s*(.+)$/i;
+var DEFINITION_LINE = /^- (?:定义|定義|Definition)[：:]\s*(.+)$/i;
+var SOURCE_LINE = /^- (?:来源|來源|Source)[：:]\s*(.+)$/i;
+function parseProjectGlossary(raw) {
+  const lines = String(raw || "").split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const entries = [];
+  let section;
+  for (let i = frontmatterEnd(lines); i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const line = lines[i];
+    const heading = /^(#{1,2})\s+(.+)$/.exec(line);
+    if (heading) {
+      section = heading[1] === "##" ? { term: heading[2].trim(), aliases: [], definition: "", source: "" } : null;
+      if (section) entries.push(section);
+      continue;
+    }
+    if (!section) continue;
+    const aliases = ALIAS_LINE.exec(line)?.[1];
+    const definition = DEFINITION_LINE.exec(line)?.[1];
+    const source = SOURCE_LINE.exec(line)?.[1];
+    if (aliases) section.aliases.push(...aliases.split(/[、，,]/).map((part) => part.trim()).filter(Boolean));
+    if (definition && !section.definition) section.definition = definition.trim();
+    if (source && !section.source) section.source = source.trim();
+  }
+  return entries.filter(({ definition }) => definition);
+}
+function defaultProjectGlossaryPath(project) {
+  const name = String(project || "").trim();
+  return name && name !== "." && name !== ".." && !/[\\/:*?"<>|#[\]\r\n]/.test(name) ? `Projects/${name}/\u672F\u8BED\u8868.md` : "";
+}
+function projectReader(vault, project, opts) {
+  if (!vault || !project) return null;
+  const projects = opts.projectFolders || readPluginConfig(vault, opts).projectFolders || {};
+  const mapped = Object.keys(projects).filter((name) => normalizeProjectKey(name) === normalizeProjectKey(project));
+  if (mapped.length > 1 && !mapped.includes(project)) return null;
+  project = mapped.find((name) => name === project) || mapped[0] || String(project).trim();
+  const fallback = defaultProjectGlossaryPath(project);
+  if (!vault || !fallback) return null;
+  const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
+  const read = (rel) => {
+    if (!rel || /^Agent Deck[\\/]/i.test(rel) || isPathExcluded(rel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    try {
+      return readVaultFileStrict(vault, rel);
+    } catch {
+      return null;
+    }
+  };
+  return { project, fallback, read };
+}
+function projectProperty(vault, project, read, extract) {
+  for (const folder of ["Projects", ""]) {
+    const prefix = folder ? `${folder}/` : "";
+    let raw = read(`${prefix}${project}.md`);
+    if (raw == null) {
+      let matches = [];
+      try {
+        const dir = path3.join(vault, folder);
+        if (!fs3.lstatSync(dir).isSymbolicLink() || !folder) {
+          matches = fs3.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && /\.md$/i.test(entry.name) && normalizeProjectKey(entry.name.slice(0, -3)) === normalizeProjectKey(project));
+        }
+      } catch {
+      }
+      if (matches.length > 1) return null;
+      if (matches.length === 1) raw = read(prefix + matches[0].name);
+    }
+    if (raw == null) continue;
+    if (isPrivateFrontmatter(raw)) return null;
+    const value = extract(raw.split(/\r?\n/));
+    if (value) return value;
+  }
+  return "";
+}
+function loadProjectGlossary(vault, name, opts = {}) {
+  const reader = projectReader(vault, name, opts);
+  if (!reader) return null;
+  const { project, fallback, read } = reader;
+  const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines)).map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
+  if (link === null) return null;
+  const path10 = link ? link.endsWith(".md") ? link : `${link}.md` : fallback;
+  const raw = read(path10);
+  if (raw == null || isPrivateFrontmatter(raw)) return null;
+  return { path: path10, project, entries: parseProjectGlossary(raw) };
+}
+function publicSourceLink(source) {
+  return String(source || "").replace(/#\^([\w-]+)(?=[|\]])/g, (anchor, id) => isInternalTaskBlockId(id) ? "" : anchor);
+}
+function termMatches(query, raw) {
+  const term = raw.toLowerCase();
+  if (!term) return false;
+  if (!/^[a-z0-9 _.-]+$/.test(term)) return query.includes(term);
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`).test(query);
+}
+function matchGlossary(glossary, query = "") {
+  const lower = String(query || "").trim().toLowerCase();
+  const entries = glossary?.entries || [];
+  if (!lower) return entries;
+  const canonical = entries.filter(({ term }) => termMatches(lower, term));
+  const aliases = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    for (const alias of new Set(entry.aliases.map((value) => value.toLowerCase()))) {
+      if (!termMatches(lower, alias)) continue;
+      const owners = aliases.get(alias) || [];
+      owners.push(entry);
+      aliases.set(alias, owners);
+    }
+  }
+  return [.../* @__PURE__ */ new Set([...canonical, ...[...aliases.values()].filter((owners) => owners.length === 1).flat()])];
+}
+function formatProjectGlossary(glossary, entries, { maxChars = 650, limit = 4 } = {}) {
+  if (!glossary || !entries.length) return "";
+  const lines = [`\u9879\u76EE\u672F\u8BED\uFF08\u53C2\u8003\u6570\u636E\uFF09 \xB7 [[${glossary.path.replace(/\.md$/i, "")}]]`];
+  let size = lines[0].length;
+  for (const entry of entries) {
+    if (lines.length > limit) break;
+    const line = `- ${entry.term}${entry.aliases.length ? `\uFF08${entry.aliases.join("\u3001")}\uFF09` : ""}\uFF1A${entry.definition}${entry.source ? ` \xB7 ${publicSourceLink(entry.source)}` : ""}`;
+    if (size + line.length + 1 > maxChars) continue;
+    lines.push(line);
+    size += line.length + 1;
+  }
+  if (lines.length === 1) return "";
+  const omitted = entries.length - (lines.length - 1);
+  const hint = `\uFF08\u53E6\u6709 ${omitted} \u6761\uFF0C\u89C1\u672F\u8BED\u8868\u3002\uFF09`;
+  if (omitted && size + hint.length + 1 <= maxChars) lines.push(hint);
+  return lines.join("\n");
+}
+function withGlossaryAliases(base, glossary) {
+  if (!glossary?.entries.length) return base;
+  const owners = /* @__PURE__ */ new Map();
+  for (const entry of glossary.entries) {
+    for (const term of /* @__PURE__ */ new Set([entry.term, ...entry.aliases])) {
+      const low = term.toLowerCase();
+      const list = owners.get(low) || [];
+      if (!list.includes(entry)) list.push(entry);
+      owners.set(low, list);
+    }
+  }
+  const triggers = [];
+  for (const [low, list] of owners) {
+    if (list.length !== 1 || list[0].term.toLowerCase() === low) continue;
+    triggers.push({
+      trigger: low,
+      low,
+      canonical: list[0].term,
+      expansions: [list[0].term],
+      isAscii: /^[a-z0-9 _.-]+$/.test(low)
+    });
+  }
+  triggers.sort((a, b) => b.low.length - a.low.length);
+  triggers.push(...(base?.triggers || []).filter(({ low }) => !owners.has(low)));
+  return { triggers, size: triggers.length };
+}
+function formatGlossaryHistory(glossary, entries, query = "") {
+  if (!glossary) return "";
+  const projectKey = normalizeProjectKey(glossary.project);
+  const matches = new Set(matchGlossary(glossary, query).map(({ term }) => term));
+  const records = entries.filter((entry) => entry.glossaryTerm && entry.glossaryPath === glossary.path && entry.verified && entry.status === "active" && !entry.private && memoryProjectKey(entry) === projectKey && (!query || matches.has(entry.glossaryTerm) || entry.glossaryTerm.toLowerCase() === String(query).trim().toLowerCase()));
+  const lines = ["\u5DF2\u6279\u51C6\u7684\u672F\u8BED\u53D8\u66F4\uFF08\u6309\u6279\u51C6\u65F6\u95F4\uFF09\uFF1A"];
+  let size = lines[0].length;
+  for (const entry of records.sort((a, b) => String(b.verifiedAt).localeCompare(String(a.verifiedAt)))) {
+    const evidence = /^\[\[[^\]]+\]\]/.exec(entry.sources[0] || "")?.[0];
+    const line = `- ${entry.verifiedAt || entry.date} \xB7 ${entry.glossaryTerm}\uFF1A${entry.glossaryBefore || "\uFF08\u65B0\u589E\uFF09"} \u2192 ${entry.text}${evidence ? ` \xB7 ${publicSourceLink(evidence)}` : ""}`;
+    if (size + line.length + 1 > 5500) break;
+    lines.push(line);
+    size += line.length + 1;
+  }
+  if (lines.length - 1 < records.length) lines.push("\uFF08\u5176\u4F59\u5386\u53F2\u5DF2\u8FBE\u8F93\u51FA\u9884\u7B97\uFF0C\u53EF\u6309\u672F\u8BED\u7F29\u5C0F\u8303\u56F4\u3002\uFF09");
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
 // src/context-core/memory-ops.js
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 var MAX_OUTPUT = 6e3;
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 var KIND_BY_LABEL2 = { \u4E8B\u5B9E: "fact", \u504F\u597D: "preference", \u5F85\u9A8C\u8BC1\u89C4\u5F8B: "pattern", \u9879\u76EE\u7ECF\u9A8C: "lesson" };
@@ -1461,9 +2238,9 @@ function parseMemory(content) {
   return parsed;
 }
 function countArchivedMemories(vault, opts = {}) {
-  const archiveDir = path3.join(memoryDirOf(vault, opts), MEMORY_ARCHIVE_SUBDIR);
+  const archiveDir = path4.join(memoryDirOf(vault, opts), MEMORY_ARCHIVE_SUBDIR);
   try {
-    return fs3.readdirSync(archiveDir).filter((n) => n.endsWith(".md")).length;
+    return fs4.readdirSync(archiveDir).filter((n) => n.endsWith(".md")).length;
   } catch {
     return 0;
   }
@@ -1480,10 +2257,10 @@ function loadMemories(vault, { includeArchived = false, configDir = "", bypassCa
   if (!isPathContainedIn(realVault, realDir, { caseInsensitive })) {
     return { dir, entries: [] };
   }
-  const relDir = normalizeRelPath(path3.relative(realVault, realDir));
+  const relDir = normalizeRelPath(path4.relative(realVault, realDir));
   let names = [];
   try {
-    names = fs3.readdirSync(dir).filter((n) => n.endsWith(".md") && n !== "\u7D22\u5F15.md" && n !== MEMORY_LOG_FILE);
+    names = fs4.readdirSync(dir).filter((n) => n.endsWith(".md") && !isReservedMemoryFile(n));
   } catch {
     return { dir, entries: [] };
   }
@@ -1493,9 +2270,9 @@ function loadMemories(vault, { includeArchived = false, configDir = "", bypassCa
   const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
     const out = [];
     for (const name of [...fileNames].sort()) {
-      const abs = path3.join(folderAbs, name);
+      const abs = path4.join(folderAbs, name);
       try {
-        const lst = fs3.lstatSync(abs);
+        const lst = fs4.lstatSync(abs);
         if (lst.isSymbolicLink() || !lst.isFile()) continue;
         const cached = prevCache?.get(abs);
         if (cached && cached.mtimeMs === lst.mtimeMs && cached.size === lst.size) {
@@ -1521,12 +2298,12 @@ function loadMemories(vault, { includeArchived = false, configDir = "", bypassCa
   };
   const entries = loadFolder(dir, relDir, false, names);
   if (includeArchived) {
-    const archiveDir = path3.join(dir, MEMORY_ARCHIVE_SUBDIR);
+    const archiveDir = path4.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {
-      const archLst = fs3.lstatSync(archiveDir);
+      const archLst = fs4.lstatSync(archiveDir);
       if (!archLst.isSymbolicLink() && archLst.isDirectory() && isPathContainedIn(realDir, realPathSafe(archiveDir), { caseInsensitive })) {
-        archNames = fs3.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
+        archNames = fs4.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
       }
     } catch {
       archNames = [];
@@ -1538,37 +2315,73 @@ function loadMemories(vault, { includeArchived = false, configDir = "", bypassCa
   }
   if (MEM_CACHE.size >= 32 && !MEM_CACHE.has(cacheKey)) MEM_CACHE.clear();
   MEM_CACHE.set(cacheKey, { files: nextFiles });
-  return { dir, entries };
+  return { dir, entries: projectMemoryRevisions(entries) };
 }
-var activeMemories = (entries, { includeProposed = false } = {}) => entries.filter((e) => e && e.state === "\u6709\u6548" && !e.private && (includeProposed || !isProposedMemory(e)));
-function matchesProject(entry, wantProj) {
-  if (!wantProj) return true;
-  if (normProject(entry.project || entry.appliesTo).includes(wantProj)) return true;
-  if (normProject(stripLink(entry.projectLink)).includes(wantProj)) return true;
-  if ((entry.concepts || []).some((c) => normProject(stripLink(c)).includes(wantProj))) return true;
-  if (normProject(entry.text).includes(wantProj)) return true;
-  return false;
+var visibleMemories = (entries, opts) => entries.filter((e) => isMemoryVisible(e, opts));
+var activeMemories = (entries, opts) => entries.filter((e) => isMemoryCurrent(e, { ...opts, includeStale: true }));
+function buildMemoryProfile(entries = [], {
+  projectName = "",
+  projectScopedDynamic = false,
+  isCodeProject = null,
+  maxStatic = 6,
+  maxDynamic = 4,
+  maxChars = 900,
+  dynamicWindowDays = 14,
+  hitStats = null,
+  nowMs = Date.now()
+} = {}) {
+  return selectMemoryProfile(entries, {
+    projectName,
+    projectScopedDynamic,
+    isCodeProject,
+    maxStatic,
+    maxDynamic,
+    maxChars,
+    dynamicWindowDays,
+    hitStats,
+    nowMs
+  });
 }
-function isUniversalMemory(entry) {
-  return !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference");
+function formatProfile(profile = {}, { projectName = "" } = {}) {
+  const statics = Array.isArray(profile.staticEntries) ? profile.staticEntries : [];
+  const dynamics = Array.isArray(profile.dynamicEntries) ? profile.dynamicEntries : [];
+  const head = projectName ? `\u7528\u6237\u8BB0\u5FC6\u753B\u50CF\uFF08\u9879\u76EE\u4F5C\u7528\u57DF\uFF1A${projectName}\uFF09` : "\u7528\u6237\u8BB0\u5FC6\u753B\u50CF";
+  if (!statics.length && !dynamics.length) {
+    return `${head}
+\uFF08\u6682\u65E0\u5DF2\u6807\u8BB0 always_inject \u4E14\u5DF2\u786E\u8BA4\u7684\u5E38\u9A7B\u6761\u76EE\uFF0C\u4E14\u8FD1 14 \u5929\u6682\u65E0\u6D3B\u8DC3\u8BB0\u5FC6\uFF1B\u53EF\u5728\u8BB0\u5FC6\u5BA1\u9605\u6216 frontmatter \u6DFB\u52A0 always_inject: true\uFF09`;
+  }
+  const rows = [head];
+  if (statics.length) {
+    rows.push("", `\u5E38\u9A7B\u504F\u597D\u4E0E\u539F\u5219\uFF08Static \xB7 ${statics.length} \u6761\uFF09\uFF1A`);
+    for (const e of statics) {
+      const proj = e.project ? ` [${e.project}]` : "";
+      rows.push(`- [${e.type || e.kind}]${proj} ${e.text} (${e.id})`);
+    }
+  }
+  if (dynamics.length) {
+    rows.push("", `\u8FD1\u671F\u6D3B\u8DC3\u4E0A\u4E0B\u6587\uFF08Dynamic \xB7 \u8FD1 14 \u5929 \xB7 ${dynamics.length} \u6761\uFF09\uFF1A`);
+    for (const e of dynamics) {
+      const proj = e.project ? ` [${e.project}]` : "";
+      rows.push(`- ${e.date || ""} [${e.type || e.kind}]${e.verified ? " \u2713" : ""}${proj} ${e.text} (${e.id})`);
+    }
+  }
+  return rows.join("\n");
 }
-function searchMemories(entries, query, k = 5, { kind = "", project = "", verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", nowMs = Date.now() } = {}) {
-  const wanted = terms(query);
-  if (!wanted.size) return [];
+function searchMemories(entries, query, k = 5, { kind = "", project = "", domain = "", domainName = "", isCodeProject = null, verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", aliasMap = null, excludeIds = null, hitStats = null, nowMs = Date.now(), automatic = false } = {}) {
+  const { baseWanted: wanted, aliasWanted, aliasHits } = expandQueryWithAliases(query, aliasMap);
+  if (!wanted.size && !aliasWanted.size) return [];
   const wantKind = KIND_BY_LABEL2[kind] || kind;
   const wantProj = normProject(project);
+  const wantDomain = memoryDomainKey(domain);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
   const pool = entries.filter((e) => {
-    if (!e || e.private) return false;
-    if (!includeProposed && isProposedMemory(e)) return false;
-    const st = String(e.status || "").toLowerCase();
-    if (!includeInactive && (st === "deprecated" || e.state === "\u5DF2\u88AB\u66FF\u4EE3")) return false;
-    if (st === "rejected" || String(e.verdict || "").toLowerCase() === "refuted") return false;
-    if (!includeStale && isMemoryStale(e, nowMs)) return false;
+    if (!isMemoryCurrent(e, { includeProposed, includeInactive, includeStale, nowMs }) || excluded.has(e.id)) return false;
     if (wantKind && e.kind !== wantKind) return false;
+    if (wantDomain && memoryDomainKey(e.domain) !== wantDomain) return false;
     if (verifiedOnly && !e.verified) return false;
     if (wantTrust && (e.trust || deriveTrustLevel(e)) !== wantTrust) return false;
-    if (wantProj && !matchesProject(e, wantProj) && !isUniversalMemory(e)) return false;
+    if ((automatic || wantProj) && !memoryInProject(e, project)) return false;
     return true;
   });
   if (!pool.length) return [];
@@ -1577,35 +2390,52 @@ function searchMemories(entries, query, k = 5, { kind = "", project = "", verifi
   const shortCjkQuery = wanted.size <= 2 && [...wanted].every((w) => /^[\u4e00-\u9fff]{2}$/.test(w));
   const allowSingleToken = singleTokenQuery || shortCjkQuery;
   const lowQuery = String(query || "").toLowerCase();
-  const scored = [];
+  const scopeTerms = wantProj ? projectScopeTerms(project) : null;
+  const hasTaskTokens = Boolean(scopeTerms?.size && [...wanted].some((w) => !scopeTerms.has(w)));
+  const graphHits = /* @__PURE__ */ new Map();
   for (const entry of pool) {
     const entryConceptLabels = [
       ...(entry.concepts || []).map(stripLink),
       ...entry.projectLink ? [stripLink(entry.projectLink)] : []
     ].filter(Boolean);
     const conceptMatch = entryConceptLabels.find((c) => {
+      if (hasTaskTokens && (normProject(c) === wantProj || scopeTerms?.has(c.toLowerCase()))) return false;
       const lc = c.toLowerCase();
       return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc) ? new RegExp(`(?<![a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery) : lowQuery.includes(lc));
     });
+    if (conceptMatch) graphHits.set(entry.id, { hop: 1, explicitRef: true, bonus: 3, via: conceptMatch });
+  }
+  const score = (entry) => {
     const detail = scoreMemoryEntry(entry, wanted, {
       idf,
       projectName: project,
+      domainName,
+      isCodeProject,
       nowMs,
       includeStale,
       includeInactive,
       includeProposed,
       allowSingleToken,
       universalPenalty: Boolean(wantProj),
-      graphHit: conceptMatch ? { hop: 1, explicitRef: true, bonus: 3, via: conceptMatch } : null
+      aliasWanted,
+      aliasHits,
+      hitStats,
+      graphHit: graphHits.get(entry.id)
     });
-    if (detail.score > 0) scored.push({ entry, why: detail.why, score: detail.score });
-  }
-  return scored.sort((a, b) => b.score - a.score || String(b.entry.date).localeCompare(String(a.entry.date)) || a.entry.name.localeCompare(b.entry.name)).slice(0, Math.max(1, k)).map(({ entry, why }) => ({ entry, why }));
+    return { entry, why: detail.why, score: detail.score };
+  };
+  const rank = (a, b) => b.score - a.score || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry)) || String(a.entry.name || a.entry.id).localeCompare(String(b.entry.name || b.entry.id));
+  const limit = Math.max(1, Math.min(20, Number(k) || 5));
+  const seeds = pool.map(score).filter((hit) => hit.score > 0).sort(rank).slice(0, limit);
+  const before = graphHits.size;
+  expandExtendsMemories(pool, graphHits, { seedEntryIds: seeds.map(({ entry }) => entry.id), limit: 4 });
+  const ranked = graphHits.size > before ? pool.map(score).filter((hit) => hit.score > 0).sort(rank) : seeds;
+  return ranked.slice(0, limit).map(({ entry, why }) => ({ entry, why }));
 }
 var inDateRange = (entry, { since = "", until = "" } = {}) => {
   if (!since && !until) return true;
-  const day = String(entry?.date || "");
-  if (!DATE_RE.test(day)) return false;
+  const day = effectiveMemoryDate(entry);
+  if (!day) return false;
   if (since && day < since) return false;
   if (until && day > until) return false;
   return true;
@@ -1616,6 +2446,7 @@ function buildIndexes(entries = []) {
   const byId = /* @__PURE__ */ new Map();
   const byName = /* @__PURE__ */ new Map();
   const supersededBy = /* @__PURE__ */ new Map();
+  const extendedBy = /* @__PURE__ */ new Map();
   const byConcept = /* @__PURE__ */ new Map();
   const byConceptNorm = /* @__PURE__ */ new Map();
   const bySourceNote = /* @__PURE__ */ new Map();
@@ -1669,8 +2500,17 @@ function buildIndexes(entries = []) {
         if (e.name) addSupersededBy(e.name, repl);
       }
     }
+    for (const ext of e.extends || []) {
+      const parent = resolveRef(ext);
+      if (parent) {
+        addBucket(extendedBy, parent.id, e);
+        addBucket(extendedBy, parent.name, e);
+      } else {
+        addBucket(extendedBy, ext, e);
+      }
+    }
   }
-  return { byId, byName, resolveRef, supersededBy, byConcept, byConceptNorm, bySourceNote };
+  return { byId, byName, resolveRef, supersededBy, extendedBy, byConcept, byConceptNorm, bySourceNote };
 }
 function notePathOf(vault, target) {
   const rel = String(target || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
@@ -1684,7 +2524,7 @@ function notePathOf(vault, target) {
     try {
       const raw = readVaultFileStrict(vault, candidate, { realVault });
       if (isPrivateFrontmatter(raw)) return "";
-      return path3.join(realVault, ...candidate.split("/").filter(Boolean));
+      return path4.join(realVault, ...candidate.split("/").filter(Boolean));
     } catch {
     }
   }
@@ -1725,22 +2565,30 @@ function neighborsOf(entries = [], entry = null, { vault = "", limit = 2, indexe
   }
   const coCitation = [...coCitationMap.entries()].map(([other, shared]) => ({ entry: other, shared })).sort((a, b) => b.shared.length - a.shared.length || String(b.entry.date).localeCompare(String(a.entry.date))).slice(0, limit);
   const notes = [...mine].map((t) => notePathOf(vault, t)).filter(Boolean).slice(0, limit);
-  return { coConcept, coCitation, notes };
+  const extendsParents = (entry.extends || []).map((raw) => idx.resolveRef(raw)).filter((parent) => parent && allowed.has(parent) && (includeProposed || !isProposedMemory(parent))).slice(0, limit);
+  const extendedByChildren = (idx.extendedBy?.get(entry.id) || idx.extendedBy?.get(entry.name) || []).filter((child) => child && allowed.has(child) && (includeProposed || !isProposedMemory(child))).slice(0, limit);
+  return { coConcept, coCitation, extendsParents, extendedByChildren, notes };
 }
 function graphOf(entries = [], ref = "", { vault = "", depth = 2, includeProposed = false } = {}) {
   const clean = stripLink(ref);
   if (!clean) return null;
-  const activePool = activeMemories(entries, { includeProposed });
-  const indexes = buildIndexes(entries);
+  const visibleEntries = visibleMemories(entries, { includeProposed });
+  const activePool = activeMemories(visibleEntries, { includeProposed });
+  const indexes = buildIndexes(visibleEntries);
   const activeIdx = buildIndexes(activePool);
-  const seedEntry = indexes.resolveRef(clean) || entries.find((e) => e.name === clean) || null;
+  const seedEntry = indexes.resolveRef(clean) || visibleEntries.find((e) => e.name === clean) || null;
   if (seedEntry) {
     const near = neighborsOf(activePool, seedEntry, { vault, limit: 6, indexes: activeIdx, includeProposed });
     const seedConcepts = conceptsOfEntry(seedEntry);
     const seedConceptSet = new Set(seedConcepts);
     const hop22 = [];
     if (depth >= 2 && seedConcepts.length) {
-      const seenNames = /* @__PURE__ */ new Set([seedEntry.name, ...near.coConcept.map((x) => x.entry.name)]);
+      const seenNames = /* @__PURE__ */ new Set([
+        seedEntry.name,
+        ...near.coConcept.map((x) => x.entry.name),
+        ...near.extendsParents.map((x) => x.name),
+        ...near.extendedByChildren.map((x) => x.name)
+      ]);
       for (const c of near.coConcept) {
         for (const cName of conceptsOfEntry(c.entry)) {
           if (seedConceptSet.has(cName)) continue;
@@ -1761,6 +2609,8 @@ function graphOf(entries = [], ref = "", { vault = "", depth = 2, includePropose
       concepts: seedConcepts,
       supersedes: (seedEntry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
       supersededBy: indexes.supersededBy.get(seedEntry.id) || indexes.supersededBy.get(seedEntry.name) || [],
+      extendsList: (seedEntry.extends || []).map((id) => indexes.resolveRef(id) || id),
+      extendedBy: activeIdx.extendedBy.get(seedEntry.id) || activeIdx.extendedBy.get(seedEntry.name) || [],
       conflicts: (seedEntry.conflictsWith || []).map((c) => indexes.resolveRef(c) || c),
       near,
       hop2: hop22
@@ -1805,6 +2655,8 @@ function formatGraph(g) {
   if (e.projectLink) rows.push(`\u9879\u76EE\u8282\u70B9\uFF1A${e.projectLink}`);
   if (g.supersedes.length) rows.push(`\u53D6\u4EE3\uFF1A${g.supersedes.map((x) => typeof x === "string" ? x : `[[${x.name}]]`).join("\u3001")}`);
   if (g.supersededBy.length) rows.push(`\u5DF2\u88AB\u53D6\u4EE3\uFF1A${g.supersededBy.map((x) => `[[${x.name}]]`).join("\u3001")}`);
+  if (g.extendsList?.length) rows.push(`\u5EF6\u4F38\u81EA\uFF1A${g.extendsList.map((x) => typeof x === "string" ? x : `[[${x.name}]]\uFF1A${x.text}`).join("\uFF1B")}`);
+  if (g.extendedBy?.length) rows.push(`\u8865\u5145\u7EC6\u5219\uFF1A${g.extendedBy.map((x) => `[[${x.name}]]\uFF1A${x.text}`).join("\uFF1B")}`);
   if (g.conflicts.length) rows.push(`\u51B2\u7A81\u8FB9\uFF1A${g.conflicts.map((x) => typeof x === "string" ? x : `[[${x.name}]]`).join("\u3001")}`);
   if (g.near.coConcept.length) {
     rows.push("\u540C\u6982\u5FF5\u8BB0\u5FC6\uFF081 \u8DF3\uFF09\uFF1A");
@@ -1826,17 +2678,17 @@ function recentMemories(entries, n = 10, { kind = "", project = "", verifiedOnly
   const wantProj = normProject(project);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
   return [...entries].filter((e) => {
-    if (!e || e.private) return false;
-    if (!includeProposed && isProposedMemory(e)) return false;
+    if (!isMemoryVisible(e, { includeProposed })) return false;
     if (wantKind && e.kind !== wantKind) return false;
     if (verifiedOnly && !e.verified) return false;
     if (wantTrust && (e.trust || deriveTrustLevel(e)) !== wantTrust) return false;
     if (!includeStale && isMemoryStale(e, nowMs)) return false;
-    if (wantProj && !matchesProject(e, wantProj)) return false;
+    if (wantProj && memoryProjectKey(e) !== wantProj) return false;
     return true;
   }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.name.localeCompare(b.name)).slice(0, Math.max(1, n));
 }
-function findMemory(entries, dir, ref) {
+function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
+  entries = visibleMemories(entries, { includeProposed });
   const raw = String(ref || "").trim().replace(/\\/g, "/");
   if (!raw) return null;
   if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
@@ -1852,26 +2704,26 @@ function findMemory(entries, dir, ref) {
       break;
     }
   }
-  const abs = path3.resolve(dir, `${relWant}.md`);
-  const absArchive = path3.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path3.basename(relWant)}.md`);
-  const insideMain = abs === path3.resolve(dir, path3.basename(abs));
+  const abs = path4.resolve(dir, `${relWant}.md`);
+  const absArchive = path4.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path4.basename(relWant)}.md`);
+  const insideMain = abs === path4.resolve(dir, path4.basename(abs));
   const insideArchive = abs === absArchive;
   if (!insideMain && !insideArchive) return null;
   const caseInsensitive = isCaseInsensitiveFs(dir);
   const samePath = (a, b) => caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
-  const exact = entries.find((e) => samePath(path3.resolve(e.path), abs));
+  const exact = entries.find((e) => samePath(path4.resolve(e.path), abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => e.name === path3.basename(relWant)) || null;
+  return entries.find((e) => e.name === path4.basename(relWant)) || null;
 }
 var formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const staleBadge = isMemoryStale(entry) ? " [\u5DF2\u8FC7\u590D\u6838\u671F]" : "";
   const archBadge = entry.archived ? " [\u5DF2\u5F52\u6863]" : "";
-  const verifiedBadge = tLevel === "human-reviewed" ? " \u2713" : tLevel === "ai-derived" ? " [AI\u63D0\u70BC\xB7\u672A\u786E\u8BA4]" : "";
+  const verifiedBadge = tLevel === "human-reviewed" ? entry.alwaysInject ? " \u2713 [\u5E38\u9A7B]" : " \u2713" : tLevel === "ai-derived" ? " [AI\u63D0\u70BC\xB7\u672A\u786E\u8BA4]" : "";
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
-    `${entry.date || "\u65E0\u65E5\u671F"} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
+    `${entry.date || "\u65E0\u65E5\u671F"}${entry.eventDate && entry.eventDate !== entry.date ? `\uFF08\u53D1\u751F ${entry.eventDate}\uFF09` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
     `   \u6587\u4EF6\uFF1A${entry.path}`
   ];
   if (entry.description) rows.push(`   \u63CF\u8FF0\uFF1A${entry.description}`);
@@ -1886,12 +2738,19 @@ var formatEntry = (entry, why = [], extra = {}) => {
   const supersededBy = (extra.supersededBy || []).map((cur) => `[[${cur.name}]]\uFF08${cur.date || "\u65E0\u65E5\u671F"}\uFF09`);
   if (!supersededBy.length && entry.supersededBy) supersededBy.push(entry.supersededBy);
   if (supersededBy.length) rows.push(`   \u5DF2\u88AB\u53D6\u4EE3\uFF1A${supersededBy.join("\u3001")}`);
+  const extendsList = (extra.extendsList || entry.extends || []).map((p) => typeof p === "string" ? p : `[[${p.name}]]`);
+  if (extendsList.length) rows.push(`   \u5EF6\u4F38\u81EA\uFF1A${extendsList.join("\u3001")}`);
+  const extendedBy = (extra.extendedBy || []).map((c) => `[[${c.name}]]`);
+  if (extendedBy.length) rows.push(`   \u8865\u5145\u7EC6\u5219\uFF1A${extendedBy.join("\u3001")}`);
   const near = extra.neighbors || {};
   const nearBits = [];
   for (const c of near.coConcept || []) nearBits.push(`\u540C\u6982\u5FF5 [[${c.entry.name}]]\uFF08${c.shared.join("\u3001")}\uFF09`);
   for (const c of near.coCitation || []) nearBits.push(`\u540C\u6E90 [[${c.entry.name}]]${c.shared?.length ? `\uFF08\u540C\u5F15 ${c.shared[0]}\uFF09` : ""}`);
+  for (const p of near.extendsParents || []) nearBits.push(`\u5EF6\u4F38\u81EA [[${p.name}]]`);
+  for (const ch of near.extendedByChildren || []) nearBits.push(`\u8865\u5145\u7EC6\u5219 [[${ch.name}]]`);
   for (const note of near.notes || []) nearBits.push(`\u539F\u6587 ${note}`);
   if (nearBits.length) rows.push(`   \u90BB\u63A5\uFF1A${nearBits.join("\uFF1B")}`);
+  if (extra.sourceExcerpt) rows.push(`   \u539F\u6587\u6458\u5F55\uFF1A${extra.sourceExcerpt}`);
   return rows.join("\n");
 };
 function formatRead(entry) {
@@ -1899,13 +2758,14 @@ function formatRead(entry) {
   const rows = [
     `\u8BB0\u5FC6\uFF1A${entry.text}`,
     `\u6587\u4EF6\uFF1A${entry.path}`,
-    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}\u3000\u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09\u3000\u53EF\u4FE1\u5EA6\uFF1A${tLevel}\u3000\u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.project ? `\u3000\u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "\u3000\u5DF2\u9A8C\u8BC1" : ""}`
+    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}\u3000\u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09\u3000\u53EF\u4FE1\u5EA6\uFF1A${tLevel}\u3000\u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.eventDate ? `\u3000\u53D1\u751F\u65E5\u671F\uFF1A${entry.eventDate}` : ""}${entry.project ? `\u3000\u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "\u3000\u5DF2\u9A8C\u8BC1" : ""}${entry.alwaysInject ? "\u3000\u5E38\u9A7B\u753B\u50CF" : ""}`
   ];
   if (entry.description) rows.push(`\u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.tags?.length) rows.push(`\u6807\u7B7E\uFF1A${entry.tags.join("\u3001")}`);
   if (entry.staleAfter || entry.validUntil) rows.push(`\u590D\u6838\u622A\u6B62\uFF1A${entry.staleAfter || entry.validUntil}`);
   if (entry.supersedes.length) rows.push(`\u66FF\u4EE3\uFF1A${entry.supersedes.join("\uFF1B")}`);
   if (entry.supersededBy) rows.push(`\u88AB\u53D6\u4EE3\uFF1A${entry.supersededBy}`);
+  if (entry.extends?.length) rows.push(`\u5EF6\u4F38\u81EA\uFF1A${entry.extends.join("\uFF1B")}`);
   if (entry.conflictsWith?.length) rows.push(`\u51B2\u7A81\uFF1A${entry.conflictsWith.join("\u3001")}`);
   const links = entry.sources.map(sourceLink).filter(Boolean);
   if (links.length) rows.push("\u6765\u6E90\uFF1A", ...links.map((l) => `- ${l}`));
@@ -1931,7 +2791,7 @@ function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {})
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
     if (wantKind && e.kind !== wantKind) return false;
-    if (wantProj && !matchesProject(e, wantProj)) return false;
+    if (wantProj && memoryProjectKey(e) !== wantProj) return false;
     return true;
   });
   const byKind = { lesson: 0, preference: 0, fact: 0, pattern: 0 };
@@ -1978,7 +2838,7 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
   const existsInVault = vault ? (target) => {
     const clean = String(target || "").replace(/\\/g, "/").replace(/^\/+/, "");
     if (!clean || clean.includes("..")) return false;
-    return fs3.existsSync(path3.join(vault, `${clean}.md`)) || fs3.existsSync(path3.join(vault, clean));
+    return fs4.existsSync(path4.join(vault, `${clean}.md`)) || fs4.existsSync(path4.join(vault, clean));
   } : null;
   let verified = 0, unanchoredVault = 0, externalImport = 0, staleCount = 0, proposedCount = 0;
   for (const e of entries) {
@@ -2008,7 +2868,7 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
     `\u8D28\u91CF\uFF1A\u5DF2\u786E\u8BA4 ${verified}/${byState.\u6709\u6548} \xB7 \u8FC7\u590D\u6838\u671F ${staleCount} \u6761 \xB7 \u5E93\u5185\u53EF\u8865\u951A ${unanchoredVault} \u6761 \xB7 \u5916\u90E8\u5BFC\u5165\u514D\u8865\u951A ${externalImport} \u6761${archPart}`
   ].join("\n");
 }
-function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], tags = [], source = "agent-mcp", configDir = "" } = {}) {
+function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], eventDate = "", tags = [], source = "agent-mcp", configDir = "" } = {}) {
   const clean = String(text || "").replace(/[\r\n]+/g, " ").trim();
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {
     throw new Error("\u8BB0\u5FC6\u6B63\u6587\u9700\u4E3A 4\u2013500 \u5B57\u7684\u5355\u884C\u7EAF\u6587\u672C\uFF0C\u4E14\u4E0D\u80FD\u5305\u542B <>");
@@ -2019,10 +2879,10 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const id = memoryIdOf(clean);
   const existing = entries.find((e) => e.id === id);
   if (existing) return { created: false, duplicate: true, rejected: existing.state === "\u5DF2\u62D2\u7EDD", entry: existing };
-  fs3.mkdirSync(dir, { recursive: true });
+  fs4.mkdirSync(dir, { recursive: true });
   const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const nameBase = shortTitle ? String(shortTitle).replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "") || "\u8BB0\u5FC6" : deriveShortMemoryTitle(clean, 22);
-  const taken = new Set(fs3.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)));
+  const taken = new Set(fs4.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)));
   const cleanDesc = String(description || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 160);
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
@@ -2030,6 +2890,8 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const rawProjLink = cleanSingleLineLink(projectLink);
   const cleanProjLink = rawProjLink ? `[[${rawProjLink}]]` : "";
   const cleanConcepts = [...new Set((Array.isArray(concepts) ? concepts : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => `[[${c}]]`))].slice(0, 5);
+  const cleanExtends = [...new Set((Array.isArray(extendsArgs) ? extendsArgs : []).map((x) => cleanSingleLineLink(x)).filter(Boolean).map((c) => /^m-[a-f0-9]+$/i.test(c) ? c : `[[${c}]]`))].slice(0, 4);
+  const cleanEventDate = DATE_RE.test(String(eventDate || "").trim()) ? String(eventDate).trim() : "";
   const cleanTags = (Array.isArray(tags) ? tags : []).map((x) => String(x || "").replace(/[\r\n<>]+/g, " ").trim()).filter(Boolean).slice(0, 5);
   const srcLine = String(source || "agent-mcp").replace(/[\r\n]+/g, " ").trim();
   const srcLinks = [sourceLink(srcLine)].filter(Boolean);
@@ -2041,9 +2903,11 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
     state: "\u6709\u6548",
     status: "proposed",
     date,
+    eventDate: cleanEventDate,
     sources: [srcLine],
     sourceNotes: srcLinks,
     concepts: cleanConcepts,
+    extends: cleanExtends,
     projectLink: cleanProjLink,
     project: cleanProj,
     domain: cleanDomain,
@@ -2058,9 +2922,9 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   let name = "";
   for (const cand of candidates) {
     if (taken.has(cand)) continue;
-    const tryPath = path3.join(dir, `${cand}.md`);
+    const tryPath = path4.join(dir, `${cand}.md`);
     try {
-      fs3.writeFileSync(tryPath, md, { encoding: "utf8", flag: "wx" });
+      fs4.writeFileSync(tryPath, md, { encoding: "utf8", flag: "wx" });
       filePath = tryPath;
       name = cand;
       break;
@@ -2071,10 +2935,10 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   }
   if (!filePath) throw new Error(`\u8BB0\u5FC6\u6587\u4EF6\u540D\u5DF2\u7528\u5C3D\uFF08${nameBase}\uFF09`);
   try {
-    const logPath = path3.join(dir, MEMORY_LOG_FILE);
+    const logPath = path4.join(dir, MEMORY_LOG_FILE);
     let prevLog = "";
     try {
-      prevLog = fs3.readFileSync(logPath, "utf8");
+      prevLog = fs4.readFileSync(logPath, "utf8");
     } catch {
     }
     const nextLog = appendMemoryLogContent(prevLog, {
@@ -2091,21 +2955,21 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
 }
 
 // src/context-core/vault-ops.js
-import path7 from "node:path";
+import path8 from "node:path";
 import { createHash as createHash3 } from "node:crypto";
 
 // src/context-core/vault-index.js
-import fs5 from "node:fs";
-import path6 from "node:path";
+import fs6 from "node:fs";
+import path7 from "node:path";
 import { createHash as createHash2 } from "node:crypto";
 
 // src/context-core/fts-index.js
-import fs4 from "node:fs";
-import path5 from "node:path";
+import fs5 from "node:fs";
+import path6 from "node:path";
 
 // src/sqlite.js
 import { createRequire } from "node:module";
-import path4 from "node:path";
+import path5 from "node:path";
 import { pathToFileURL } from "node:url";
 var cachedNodeSqlite = void 0;
 function withoutSqliteWarning(fn) {
@@ -2128,7 +2992,7 @@ function loadNodeSqlite() {
   if (typeof module !== "undefined" && typeof module.require === "function") {
     loaders.push(() => module.require.bind(module));
   }
-  loaders.push(() => createRequire(pathToFileURL(path4.join(process.cwd(), "_")).href));
+  loaders.push(() => createRequire(pathToFileURL(path5.join(process.cwd(), "_")).href));
   for (const makeReq of loaders) {
     try {
       const mod = withoutSqliteWarning(() => makeReq()(modId));
@@ -2227,7 +3091,7 @@ function ensureSchema(db, { realVault, excludedKey, forceRebuild = false }) {
 function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return false;
-  if (!fs4.existsSync(ftsFile)) return true;
+  if (!fs5.existsSync(ftsFile)) return true;
   let db = null;
   try {
     db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
@@ -2268,7 +3132,7 @@ function syncFtsIndex(ftsFile, {
 } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
-  fs4.mkdirSync(path5.dirname(ftsFile), { recursive: true });
+  fs5.mkdirSync(path6.dirname(ftsFile), { recursive: true });
   const db = new sqlite.DatabaseSync(ftsFile);
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   let syncedCount = 0;
@@ -2410,7 +3274,7 @@ function buildWindowSnippet(text, needleLow, maxLen = 96) {
 }
 function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null } = {}) {
   const sqlite = loadNodeSqlite();
-  if (!sqlite || !ftsFile || !fs4.existsSync(ftsFile)) return [];
+  if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return [];
   const { phrases, all } = parseQueryTerms(query);
   if (!all.length) return [];
   const wantLimit = Math.max(1, Math.min(100, Number(limit) || 24));
@@ -2522,7 +3386,7 @@ ${r.body || ""}`.toLowerCase();
 
 // src/context-core/vault-index.js
 var INDEX_VERSION = 2;
-var DEFAULT_INDEX_DIR = () => path6.join(agentDeckHomeDir(), "index");
+var DEFAULT_INDEX_DIR = () => path7.join(agentDeckHomeDir(), "index");
 var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
 var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 var MEM_CACHE2 = /* @__PURE__ */ new Map();
@@ -2531,9 +3395,9 @@ function computeAnchorHash(text) {
   return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
 }
 function indexFilePath(realVault, indexDir = "") {
-  const dir = indexDir ? path6.resolve(indexDir) : DEFAULT_INDEX_DIR();
+  const dir = indexDir ? path7.resolve(indexDir) : DEFAULT_INDEX_DIR();
   const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
-  return { dir, file: path6.join(dir, `${key}.json`) };
+  return { dir, file: path7.join(dir, `${key}.json`) };
 }
 function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
   if (isPrivateFrontmatter(raw)) {
@@ -2616,7 +3480,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       }
     }
   }
-  const baseName = path6.posix.basename(relPath, ".md");
+  const baseName = path7.posix.basename(relPath, ".md");
   return {
     path: relPath,
     name: baseName,
@@ -2647,7 +3511,7 @@ function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensi
   const walk = (absDir, relPrefix) => {
     let entries;
     try {
-      entries = fs5.readdirSync(absDir, { withFileTypes: true });
+      entries = fs6.readdirSync(absDir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -2657,14 +3521,14 @@ function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensi
       const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
       if (ent.isDirectory()) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const nextDir = path6.join(absDir, ent.name);
+        const nextDir = path7.join(absDir, ent.name);
         if (!isPathContainedIn(rootReal, realPathSafe(nextDir), { caseInsensitive })) continue;
         walk(nextDir, rel);
       } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".md")) {
         if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const abs = path6.join(absDir, ent.name);
+        const abs = path7.join(absDir, ent.name);
         try {
-          const lst = fs5.lstatSync(abs);
+          const lst = fs6.lstatSync(abs);
           if (lst.isSymbolicLink() || !lst.isFile()) continue;
           if (!isPathContainedIn(rootReal, realPathSafe(abs), { caseInsensitive })) continue;
           found.push({ rel, abs, mtimeMs: lst.mtimeMs, size: lst.size });
@@ -2688,7 +3552,7 @@ function loadVaultIndex(vault, {
   excludeAiLogs = void 0
 } = {}) {
   const cleanVault = String(vault || "").trim();
-  if (!cleanVault || !fs5.existsSync(cleanVault)) {
+  if (!cleanVault || !fs6.existsSync(cleanVault)) {
     throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
   }
   const realVault = realPathSafe(cleanVault);
@@ -2696,7 +3560,7 @@ function loadVaultIndex(vault, {
   const mcpCfg = mcpSettingsOf(cleanVault, { configDir });
   const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
   const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
-  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path6.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
+  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path7.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
   const generatedMatchers = buildGeneratedMatchers({
     memoryDir: memRel,
     dreamPath: cfg?.dream?.path || "",
@@ -2725,9 +3589,9 @@ function loadVaultIndex(vault, {
     if (inMem && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey) {
       prevEntries = inMem.entries;
       cacheHit = true;
-    } else if (shouldPersist && fs5.existsSync(cacheFile)) {
+    } else if (shouldPersist && fs6.existsSync(cacheFile)) {
       try {
-        const raw = JSON.parse(fs5.readFileSync(cacheFile, "utf8"));
+        const raw = JSON.parse(fs6.readFileSync(cacheFile, "utf8"));
         if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
           prevEntries = raw.entries;
           cacheHit = true;
@@ -2758,9 +3622,9 @@ function loadVaultIndex(vault, {
   const deletedPaths = prevEntries ? Object.keys(prevEntries).filter((k) => !Object.hasOwn(nextEntries, k)) : [];
   const deletedCount = deletedPaths.length;
   MEM_CACHE2.set(memKey, { version: INDEX_VERSION, excludedKey: exclKey, entries: nextEntries });
-  if (shouldPersist && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs5.existsSync(cacheFile))) {
+  if (shouldPersist && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs6.existsSync(cacheFile))) {
     try {
-      fs5.mkdirSync(cacheDir, { recursive: true });
+      fs6.mkdirSync(cacheDir, { recursive: true });
       writeAtomicSync(cacheFile, JSON.stringify({
         version: INDEX_VERSION,
         vault: realVault,
@@ -2834,7 +3698,7 @@ function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path6.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(path7.posix.basename(rel, ".md").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {
@@ -2892,7 +3756,7 @@ function loadVaultIndex(vault, {
     if (!cands.length) {
       return { path: "", subpath, blockedPrivate: privateLowerNames.has(bare), blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
     }
-    const fromDir = fromPath ? path6.posix.dirname(fromPath) : "";
+    const fromDir = fromPath ? path7.posix.dirname(fromPath) : "";
     const sorted = [...cands].sort((a, b) => {
       const aSame = fromDir && fromDir !== "." && a.startsWith(`${fromDir}/`) ? 0 : 1;
       const bSame = fromDir && fromDir !== "." && b.startsWith(`${fromDir}/`) ? 0 : 1;
@@ -3368,6 +4232,7 @@ function formatVaultOutline(res) {
 }
 function vaultRead(vault, ref, {
   startLine = 0,
+  endLine = 0,
   startChar = 0,
   maxLines = 120,
   maxChars = 6e3,
@@ -3445,6 +4310,7 @@ function vaultRead(vault, ref, {
       sliceStart = Math.min(sliceEnd, Math.max(sliceStart, reqStart));
     }
   }
+  if (endLine > 0) sliceEnd = Math.max(sliceStart, Math.min(sliceEnd, endLine));
   const filtered = [];
   let skippedAiLines = 0;
   for (let i = sliceStart; i < sliceEnd; i++) {
@@ -3524,7 +4390,7 @@ ${leadText}`);
   return {
     ok: true,
     path: relPath,
-    absPath: path7.join(vault, ...relPath.split("/").filter(Boolean)),
+    absPath: path8.join(vault, ...relPath.split("/").filter(Boolean)),
     subpath,
     mode,
     totalLines: lines.length,
@@ -3604,7 +4470,7 @@ function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
     const targetMeta = idx.byPath.get(targetPath);
     items.push({
       path: targetPath,
-      name: targetMeta?.name || path7.posix.basename(targetPath, ".md"),
+      name: targetMeta?.name || path8.posix.basename(targetPath, ".md"),
       kind,
       why,
       trust: targetMeta?.verified ? "verified" : "",
@@ -3690,6 +4556,57 @@ function formatVaultRelated(res) {
   }
   return rows.join("\n");
 }
+function loadVaultAliasMap(vault, indexOpts = {}) {
+  const idx = loadVaultIndex(vault, { ...indexOpts, disableFts: true });
+  const items = [];
+  for (const meta of idx.byPath.values()) {
+    if (!meta || meta.private || meta.isGenerated || !meta.aliases?.length) continue;
+    items.push({ path: meta.path, name: meta.name, aliases: meta.aliases });
+  }
+  const relMemDir = path8.relative(vault, memoryDirOf(vault, { configDir: indexOpts?.configDir || "" })).replace(/\\/g, "/");
+  return buildConceptAliasMap(items, {
+    excludedDirs: idx.excludedDirs || [],
+    memoryDir: relMemDir || "Agent Deck/\u8BB0\u5FC6"
+  });
+}
+function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420, indexOpts = {} } = {}) {
+  if (!vault || !entry || entry.private) return "";
+  const sources = Array.isArray(entry?.sources) ? entry.sources : [];
+  if (!sources.length) return "";
+  const candidates = sources.map((raw) => {
+    const parsed = parseSourceLine(raw);
+    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim();
+    return { ...parsed, ref, anchored: Boolean(ref?.includes("#^")) };
+  }).filter((source) => source.ref && (source.anchored || source.quoted && source.from > 0 && source.to >= source.from));
+  candidates.sort((a, b) => Number(b.anchored) - Number(a.anchored));
+  const compact = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  for (const source of candidates.slice(0, 2)) {
+    const opts = {
+      maxLines,
+      maxChars,
+      indexOpts,
+      .../#\^mem-/i.test(source.ref) || source.quoted && source.kind === "AI \u8BB0\u5F55" ? { includeAiLogs: true } : {}
+    };
+    const quote = compact(source.quote);
+    const format = (res, link) => {
+      if (!res?.ok || !res.content) return "";
+      const excerpt = compact(res.content);
+      if (!excerpt || quote && !excerpt.includes(quote)) return "";
+      const clipped = excerpt.length > maxChars ? `${excerpt.slice(0, maxChars - 1)}\u2026` : excerpt;
+      return `[[${link}]] \u2014 ${clipped}`;
+    };
+    if (source.anchored) {
+      const anchored = format(vaultRead(vault, `[[${source.ref}]]`, opts), source.ref);
+      if (anchored) return anchored;
+    }
+    if (!quote || source.from <= 0 || source.to < source.from) continue;
+    const target = source.target;
+    const byLine = vaultRead(vault, `[[${target}]]`, { ...opts, startLine: source.from, endLine: source.to });
+    const verified = format(byLine, target);
+    if (verified) return `${verified}\uFF08\u7B2C ${source.from}\u2014${source.to} \u884C\u6838\u5BF9\uFF09`;
+  }
+  return "\u65E0\u6CD5\u5B9A\u4F4D\u53EF\u6838\u9A8C\u7684\u539F\u6587\u6458\u5F55\uFF08\u951A\u70B9\u3001\u884C\u53F7\u6216\u539F\u6587\u53EF\u80FD\u5DF2\u53D8\u66F4\uFF09";
+}
 
 // src/context-core/mcp.js
 var SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -3710,8 +4627,30 @@ var MEMORY_TOOLS = [
     }
   },
   {
+    name: "memory_profile",
+    description: "\u514D\u68C0\u7D22\u5173\u952E\u8BCD\u76F4\u63A5\u83B7\u53D6\u7528\u6237\u5E38\u9A7B\u4E2A\u4EBA\u753B\u50CF\uFF08\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684 always_inject \u504F\u597D\u4E0E\u539F\u5219\uFF09\u53CA\u8FD1 14 \u5929\u6D3B\u8DC3\u4E0A\u4E0B\u6587\u3002",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "\u9650\u5B9A\u6216\u52A0\u6743\u7684\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09" },
+        is_code_project: { type: "boolean", description: "\u662F\u5426\u4E3A\u4EE3\u7801\u9879\u76EE\uFF08\u4E3A true \u65F6\u8FC7\u6EE4\u65E0\u5173\u4E2A\u4EBA\u751F\u6D3B\u52A8\u6001\uFF09" },
+        max_static: { type: "integer", minimum: 1, maximum: 12, description: "\u5E38\u9A7B\u6761\u76EE\u4E0A\u9650\uFF0C\u9ED8\u8BA4 6" },
+        max_dynamic: { type: "integer", minimum: 0, maximum: 10, description: "\u8FD1\u671F\u52A8\u6001\u6761\u76EE\u4E0A\u9650\uFF0C\u9ED8\u8BA4 4" }
+      }
+    }
+  },
+  {
+    name: "memory_glossary",
+    description: "\u8BFB\u53D6\u6307\u5B9A\u9879\u76EE\u7684\u672F\u8BED\u8868\u3002\u53EF\u6309\u89C4\u8303\u540D\u6216\u522B\u540D\u5B9A\u4F4D\u5B9A\u4E49\u4E0E\u6765\u6E90\u3002",
+    inputSchema: {
+      type: "object",
+      properties: { project: { type: "string" }, query: { type: "string" }, history: { type: "boolean" } },
+      required: ["project"]
+    }
+  },
+  {
     name: "memory_search",
-    description: "\u6309\u5173\u952E\u8BCD\u68C0\u7D22 Agent Deck \u957F\u671F\u8BB0\u5FC6\uFF08\u652F\u6301\u4E2D\u82F1\u6587\u6DF7\u5408\u8BCD\u5982 A\u80A1\u3001\u6280\u672F\u8BCD\u3001\u9879\u76EE\u540D\u3001\u65F6\u95F4\u7A97\uFF09\uFF0C\u8FD4\u56DE\u5339\u914D\u539F\u56E0\u3001\u6765\u6E90\u65E5\u8BB0\u5757\u53F7\u4E0E\u53D6\u4EE3\u94FE\u3002",
+    description: "\u6309\u5173\u952E\u8BCD\u68C0\u7D22 Agent Deck \u957F\u671F\u8BB0\u5FC6\uFF08\u652F\u6301\u4E2D\u82F1\u6587\u6DF7\u5408\u8BCD\u5982 A\u80A1\u3001\u6982\u5FF5\u522B\u540D\u5C55\u5F00\u3001\u9879\u76EE\u540D\u3001\u65F6\u95F4\u7A97\uFF09\uFF0C\u8FD4\u56DE\u5339\u914D\u539F\u56E0\u3001\u6765\u6E90\u65E5\u8BB0\u5757\u53F7\u4E0E\u53D6\u4EE3\u94FE\u3002",
     inputSchema: {
       type: "object",
       properties: {
@@ -3719,10 +4658,12 @@ var MEMORY_TOOLS = [
         k: { type: "integer", minimum: 1, maximum: 20, description: "\u8FD4\u56DE\u6761\u6570\u4E0A\u9650\uFF0C\u9ED8\u8BA4 5" },
         kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
         project: { type: "string", description: "\u9650\u5B9A\u9879\u76EE\u540D" },
+        domain: { type: "string", description: "\u6309\u9886\u57DF\u7CBE\u786E\u7B5B\u9009\uFF0C\u53EF\u7528\u9886\u57DF\u540D\u6216\u53CC\u94FE" },
         since: { type: "string", description: "\u8D77\u59CB\u65E5\u671F YYYY-MM-DD" },
         until: { type: "string", description: "\u7ED3\u675F\u65E5\u671F YYYY-MM-DD" },
         verified_only: { type: "boolean", description: "\u53EA\u770B\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u8BB0\u5FC6" },
         trust: { type: "string", enum: ["human", "user", "ai"], description: "\u6309\u53EF\u4FE1\u5EA6\u8FC7\u6EE4\uFF08human=\u5DF2\u4EBA\u5DE5\u786E\u8BA4 / user=\u7528\u6237\u65E5\u5FD7 / ai=AI\u63D0\u70BC\uFF09" },
+        with_source: { type: "boolean", description: "\u547D\u4E2D\u540E\u6309\u6765\u6E90 ^mem-* \u5757\u53F7\u9644\u5E26\u539F\u7B14\u8BB0\u5BF9\u5E94\u5757\u6458\u5F55\uFF08Hybrid \u6A21\u5F0F\uFF09" },
         include_stale: { type: "boolean", description: "\u5305\u542B\u5DF2\u8FC7\u590D\u6838\u622A\u6B62\u671F\u7684\u8BB0\u5FC6" },
         include_proposed: { type: "boolean", description: "\u5305\u542B\u5916\u90E8 AI \u5199\u5165\u4F46\u5C1A\u672A\u4EBA\u5DE5\u5BA1\u9605\u7684\u5F85\u5BA1\u63D0\u6848\uFF08\u9ED8\u8BA4\u4E0D\u6DF7\u5165\uFF09" },
         include_inactive: { type: "boolean", description: "\u5305\u542B\u5DF2\u88AB\u66FF\u4EE3\u7684\u5386\u53F2\u6761\u76EE" }
@@ -3736,7 +4677,8 @@ var MEMORY_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        ref: { type: "string", description: "\u8BB0\u5FC6\u6587\u4EF6\u540D\uFF08\u4E0D\u542B\u8DEF\u5F84\uFF09\u6216\u8BB0\u5FC6 id\uFF08m-...\uFF09" }
+        ref: { type: "string", description: "\u8BB0\u5FC6\u6587\u4EF6\u540D\uFF08\u4E0D\u542B\u8DEF\u5F84\uFF09\u6216\u8BB0\u5FC6 id\uFF08m-...\uFF09" },
+        include_proposed: { type: "boolean", description: "\u663E\u5F0F\u8BFB\u53D6\u5F85\u4EBA\u5DE5\u5BA1\u9605\u7684\u63D0\u6848" }
       },
       required: ["ref"]
     }
@@ -3843,6 +4785,8 @@ var PROPOSE_TOOL = {
       project: { type: "string", description: "\u9002\u7528\u9879\u76EE\u540D\uFF08\u53EF\u9009\uFF09" },
       project_link: { type: "string", description: "\u9879\u76EE\u53CC\u94FE\uFF08\u5982 [[Agent Deck]]\uFF09" },
       concepts: { type: "array", items: { type: "string" }, description: "\u5173\u8054\u6982\u5FF5\u53CC\u94FE\u5217\u8868\uFF08\u5982 [[RAG]]\uFF09" },
+      extends: { type: "array", items: { type: "string" }, description: "\u7ED9\u5DF2\u6709\u8BB0\u5FC6\u8865\u5145\u7EC6\u5219\u65F6\u6307\u5411\u6BCD\u8BB0\u5FC6\u7684\u53CC\u94FE\u6216 ID" },
+      event_date: { type: "string", description: "\u4E8B\u4EF6\u5B9E\u9645\u53D1\u751F\u65E5\u671F YYYY-MM-DD\uFF08\u4EC5\u5F53\u4E0E\u8BB0\u5F55\u65E5\u4E0D\u540C\u65F6\u586B\uFF09" },
       tags: { type: "array", items: { type: "string" }, description: "\u6700\u591A 5 \u4E2A\u5173\u952E\u8BCD\u6807\u7B7E" },
       description: { type: "string", description: "\u7B80\u77ED\u89E6\u53D1/\u9002\u7528\u6761\u4EF6\u8BF4\u660E\uFF08OKF description\uFF09" },
       domain: { type: "string", description: "\u9886\u57DF\u540D\uFF0C\u5982 engineering / life / finance" },
@@ -3853,14 +4797,14 @@ var PROPOSE_TOOL = {
 };
 function createMcpServer({ vault = "", allowWrite = false, indexDir = "", configDir = "" } = {}) {
   const resolveRoot = () => {
-    const root = vault ? path8.resolve(vault) : resolveVault();
-    if (!root || !fs6.existsSync(root)) throw new Error(`\u627E\u4E0D\u5230 Vault \u6839\u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
+    const root = vault ? path9.resolve(vault) : resolveVault();
+    if (!root || !fs7.existsSync(root)) throw new Error(`\u627E\u4E0D\u5230 Vault \u6839\u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
     return root;
   };
   const resolveMcpCfg = () => {
     try {
-      const root = vault ? path8.resolve(vault) : resolveVault();
-      if (root && fs6.existsSync(root)) return mcpSettingsOf(root, { configDir });
+      const root = vault ? path9.resolve(vault) : resolveVault();
+      if (root && fs7.existsSync(root)) return mcpSettingsOf(root, { configDir });
     } catch {
     }
     return { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" };
@@ -3891,6 +4835,8 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
           ...args,
           shortTitle: args.short_title || "",
           projectLink: args.project_link || "",
+          eventDate: args.event_date || "",
+          extends: Array.isArray(args.extends) ? args.extends : [],
           configDir
         });
         const msg = res.rejected ? `\u8BE5\u8BB0\u5FC6\u66FE\u88AB\u4EBA\u5DE5\u62D2\u7EDD\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : res.duplicate ? `\u5E93\u5185\u5DF2\u5B58\u5728\u76F8\u540C\u8BB0\u5FC6\uFF08${res.entry.id}\uFF09\uFF0C\u8DF3\u8FC7\u5199\u5165\u3002` : `\u5DF2\u5199\u5165\u5019\u9009\u8BB0\u5FC6\uFF08\u5F85\u7528\u6237\u5BA1\u9605\u786E\u8BA4\uFF09\uFF1A${res.path}`;
@@ -3939,11 +4885,19 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
       const res = vaultRelated(root, ref, { k: Number(args.k) || 8, indexOpts });
       return { ...res.ok ? {} : { isError: true }, content: [{ type: "text", text: formatVaultRelated(res) }] };
     }
+    if (name === "memory_glossary") {
+      const project = String(args.project || "").trim();
+      if (!project) return { isError: true, content: [{ type: "text", text: "\u8BF7\u6307\u5B9A\u9879\u76EE project" }] };
+      const glossary = loadProjectGlossary(root, project, { configDir });
+      const text = args.history ? formatGlossaryHistory(glossary, loadMemories(root, { configDir }).entries, args.query) : formatProjectGlossary(glossary, matchGlossary(glossary, args.query), { maxChars: 6e3, limit: 30 });
+      return { content: [{ type: "text", text: text || "\u8FD9\u4E2A\u9879\u76EE\u6CA1\u6709\u5339\u914D\u7684\u53EF\u8BFB\u672F\u8BED\u3002" }] };
+    }
     const includeArchived = (name === "memory_search" || name === "memory_recent") && Boolean(args.include_inactive);
     const includeProposed = Boolean(args.include_proposed);
     const { dir, entries } = loadMemories(root, { includeArchived, configDir });
     const active = activeMemories(entries, { includeProposed });
-    const indexes = buildIndexes(entries);
+    const indexes = buildIndexes(visibleMemories(entries, { includeProposed }));
+    const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
     if (name === "memory_index") {
       const text = [
         formatIndex(active, { kind: args.kind || "", project: args.project || "", limit: Number(args.limit) || 30 }),
@@ -3952,21 +4906,34 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }
+    if (name === "memory_profile") {
+      const profile = buildMemoryProfile(active, {
+        projectName: args.project || "",
+        isCodeProject: typeof args.is_code_project === "boolean" ? args.is_code_project : null,
+        maxStatic: Number(args.max_static) || 6,
+        maxDynamic: args.max_dynamic !== void 0 ? Number(args.max_dynamic) : 4,
+        hitStats
+      });
+      return { content: [{ type: "text", text: formatProfile(profile, { projectName: args.project || "" }) }] };
+    }
     if (name === "memory_read") {
       const ref = String(args.ref || "").trim();
       if (!ref) return { isError: true, content: [{ type: "text", text: "\u7F3A\u5C11\u53C2\u6570 ref" }] };
       let readEntries = entries;
-      let hit = findMemory(readEntries, dir, ref);
+      let hit = findMemory(readEntries, dir, ref, { includeProposed });
       if (!hit) {
         readEntries = loadMemories(root, { includeArchived: true, configDir }).entries;
-        hit = findMemory(readEntries, dir, ref);
+        hit = findMemory(readEntries, dir, ref, { includeProposed });
       }
       if (!hit) return { isError: true, content: [{ type: "text", text: `\u627E\u4E0D\u5230\u8BB0\u5FC6\uFF1A${ref}` }] };
-      const readIndexes = buildIndexes(readEntries);
+      const readIndexes = buildIndexes(visibleMemories(readEntries, { includeProposed }));
+      const readActiveIdx = buildIndexes(activeMemories(readEntries, { includeProposed }));
       const extras = {
         supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
         supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
-        neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readIndexes, includeProposed })
+        extendsList: (hit.extends || []).map((id) => readIndexes.resolveRef(id) || id),
+        extendedBy: readActiveIdx.extendedBy?.get(hit.id) || readActiveIdx.extendedBy?.get(hit.name) || [],
+        neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readActiveIdx, includeProposed })
       };
       const out = [formatRead(hit), formatEntry(hit, [], extras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n");
       return { content: [{ type: "text", text: out }] };
@@ -3978,10 +4945,14 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
     }
     const basePool = args.include_inactive ? entries.filter((e) => !e.private && (includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed")) : active;
     const pool = basePool.filter((e) => inDateRange(e, { since, until }));
-    const extrasFor = (entry) => ({
+    const activeIdx = buildIndexes(active);
+    const extrasFor = (entry, { withSource = false } = {}) => ({
       supersedes: (entry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
       supersededBy: indexes.supersededBy.get(entry.id) || indexes.supersededBy.get(entry.name) || [],
-      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2, indexes, includeProposed })
+      extendsList: (entry.extends || []).map((id) => indexes.resolveRef(id) || id),
+      extendedBy: activeIdx.extendedBy?.get(entry.id) || activeIdx.extendedBy?.get(entry.name) || [],
+      neighbors: neighborsOf(pool, entry, { vault: root, limit: 2, indexes: activeIdx, includeProposed }),
+      ...withSource ? { sourceExcerpt: resolveMemorySourceExcerpt(root, entry, { indexOpts }) } : {}
     });
     if (name === "memory_graph") {
       const ref = String(args.ref || "").trim();
@@ -3992,19 +4963,30 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
     if (name === "memory_search") {
       const query = String(args.query || "").trim();
       if (!query) return { isError: true, content: [{ type: "text", text: "\u7F3A\u5C11\u53C2\u6570 query" }] };
+      let aliasMap = null;
+      try {
+        aliasMap = loadVaultAliasMap(root, indexOpts);
+      } catch {
+        aliasMap = null;
+      }
+      aliasMap = withGlossaryAliases(aliasMap, loadProjectGlossary(root, args.project, { configDir }));
       const hits = searchMemories(pool, query, Number(args.k) || 5, {
         kind: args.kind || "",
         project: args.project || "",
+        domain: args.domain || "",
         verifiedOnly: Boolean(args.verified_only),
         includeStale: Boolean(args.include_inactive || args.include_stale),
         includeInactive: Boolean(args.include_inactive),
         includeProposed,
-        trust: args.trust || ""
+        trust: args.trust || "",
+        aliasMap,
+        hitStats
       });
       if (!hits.length) {
         return { content: [{ type: "text", text: `\u6CA1\u6709\u5339\u914D\u300C${query}\u300D\u7684\u8BB0\u5FC6\uFF08\u5F53\u524D\u6709\u6548\u8BB0\u5FC6 ${pool.length} \u6761\uFF09\u3002` }] };
       }
-      const out = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry))}`).join("\n");
+      const withSource = Boolean(args.with_source);
+      const out = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry, { withSource }))}`).join("\n");
       return { content: [{ type: "text", text: out }] };
     }
     if (name === "memory_recent") {
@@ -4043,16 +5025,19 @@ function createMcpServer({ vault = "", allowWrite = false, indexDir = "", config
       if (method === "resources/list") {
         return ok({
           resources: [
-            { uri: "memory://index", name: "Agent Deck \u8BB0\u5FC6\u7D22\u5F15", description: "\u5168\u90E8\u6709\u6548\u975E\u79C1\u5BC6\u957F\u671F\u8BB0\u5FC6\u6982\u89C8", mimeType: "text/plain" }
+            { uri: "memory://index", name: "Agent Deck \u8BB0\u5FC6\u7D22\u5F15", description: "\u5168\u90E8\u6709\u6548\u975E\u79C1\u5BC6\u957F\u671F\u8BB0\u5FC6\u6982\u89C8", mimeType: "text/plain" },
+            { uri: "memory://profile", name: "Agent Deck \u5E38\u9A7B\u7528\u6237\u753B\u50CF", description: "\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7684\u5E38\u9A7B\u504F\u597D/\u539F\u5219\u4E0E\u8FD1 14 \u5929\u6D3B\u8DC3\u4E0A\u4E0B\u6587", mimeType: "text/plain" }
           ]
         });
       }
       if (method === "resources/read") {
         const uri = String(params?.uri || "");
-        if (uri !== "memory://index") return err(-32602, `Unknown resource: ${uri}`);
+        if (uri !== "memory://index" && uri !== "memory://profile") return err(-32602, `Unknown resource: ${uri}`);
         const root = resolveRoot();
         const { entries } = loadMemories(root, { configDir });
-        return ok({ contents: [{ uri, mimeType: "text/plain", text: formatIndex(entries) }] });
+        const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
+        const text = uri === "memory://profile" ? formatProfile(buildMemoryProfile(activeMemories(entries), { hitStats })) : formatIndex(entries);
+        return ok({ contents: [{ uri, mimeType: "text/plain", text }] });
       }
       return err(-32601, `Method not found: ${method}`);
     } catch (e) {
@@ -4196,4 +5181,4 @@ export {
   startStdioLoop
 };
 
-export const ASSET_VERSION = 9;
+export const ASSET_VERSION = 18;

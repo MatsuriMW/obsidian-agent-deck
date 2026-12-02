@@ -151,18 +151,21 @@ export default class AgentDeckPlugin extends Plugin {
           contextLines: context.contextLines || [],
           blockText: context.block?.text || "",
         });
-        const proj = o.projectName || dispatch.projectName || "";
+        const proj = o.memoryProjectName ?? (o.projectName || dispatch.projectName || "");
         const isCodeProject = Boolean(
           proj || (dispatch.folder && this.vaultPath && !sameFolder(dispatch.folder, this.vaultPath)),
         );
-        const { section, picked } = await this.dreaming.pickContext(task, {
+        const { section, staticSection, picked, staticPicked } = await this.dreaming.pickContext(task, {
           projectName: proj,
           isCodeProject,
           refs: (context.refs || []).map((r) => r.target),
           excludeIds: o.excludeMemoryIds || null,
         });
-        if (picked?.length) this.dreaming.recordHits?.(picked.map((e) => e.id));
-        return section ? { section, memoryIds: picked.map((e) => e.id) } : null;
+        const allPicked = [...(staticPicked || []), ...(picked || [])];
+        const allIds = [...new Set(allPicked.map((e) => e.id).filter(Boolean))];
+        return (staticSection || section)
+          ? { ...(staticSection ? { prefixSection: staticSection } : {}), ...(section ? { section } : {}), memoryIds: allIds }
+          : null;
       },
     });
     this.journalSync = new JournalSync(this);
@@ -439,8 +442,10 @@ export default class AgentDeckPlugin extends Plugin {
   planTask() { return memCmds.planTask(this); }
   toggleBoardFile() { return memCmds.toggleBoardFile(this); }
   openMemoryBase() { return memCmds.openMemoryBase(this); }
+  openMemoryRules() { return memCmds.openMemoryRules(this); }
+  openMemoryProfile() { return memCmds.openMemoryProfile(this); }
   openMemoryBoard() { return memCmds.openMemoryBoard(this); }
-  openMemoryGraph() { return memCmds.openMemoryGraph(this); }
+  openMemoryGraph(opts) { return memCmds.openMemoryGraph(this, opts); }
   refreshMemoryBoards() { return memCmds.refreshMemoryBoards(this); }
   openMemoryCreate(onCreated) { return memCmds.openMemoryCreate(this, onCreated); }
   deleteMemoryFile(filePath) { return memCmds.deleteMemoryFile(this, filePath); }
@@ -454,7 +459,8 @@ export default class AgentDeckPlugin extends Plugin {
   makeDispatchDraft() { return memCmds.makeDispatchDraft(this); }
   refreshSkillCards() { return memCmds.refreshSkillCards(this); }
   confirmUserLogMemories(entries) { return memCmds.confirmUserLogMemories(this, entries); }
-  reviewMemories() { return memCmds.reviewMemories(this); }
+  reviewMemories(opts) { return memCmds.reviewMemories(this, opts); }
+  openGlossaryCorrection(project) { return memCmds.openGlossaryCorrection(this, project); }
   markMemory(state) { return memCmds.markMemory(this, state); }
 
   writeWorkbenchTasks(opts) { return waveCmds.writeWorkbenchTasks(this, opts); }

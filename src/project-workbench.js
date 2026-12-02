@@ -486,7 +486,7 @@ export function assignTeamToRoles(
   });
 }
 
-export function buildCopilotPlanPrompt({ goal = "", projectName = "", cwd = "", contextLines = [], roles = [], availableAgents = [] } = {}) {
+export function buildCopilotPlanPrompt({ goal = "", projectName = "", cwd = "", contextLines = [], roles = [], availableAgents = [], memoryBrief = "" } = {}) {
   const roleDesc = roles.map((r) => `- ${r.label} (建议 ${r.agent}): ${r.hint}`).join("\n");
   const agentsDesc = availableAgents.map((id) => `${id} (${AGENTS[id]?.name || id})`).join(", ");
   const ctx = contextLines.filter((l) => l && l.trim()).slice(-6).join("\n");
@@ -499,6 +499,7 @@ export function buildCopilotPlanPrompt({ goal = "", projectName = "", cwd = "", 
     `可用 Agent ID（agent 字段必须从这里选）：${agentsDesc || "claude"}`,
     roleDesc ? `当前小队分工：\n${roleDesc}` : "",
     ctx ? `相关父级上下文：\n${ctx}` : "",
+    memoryBrief ? `记忆库多视角预检简报（避坑与对齐偏好）：\n${memoryBrief}` : "",
     `待拆解目标：\n${String(goal || "").trim()}`,
   ].filter(Boolean).join("\n\n");
 }
@@ -1818,4 +1819,46 @@ export function findBoardWaveBanner(waves = {}, { path = "", parentBlockId = "",
   });
   doneCandidates.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
   return doneCandidates[0] || null;
+}
+
+// 工作台副驾 4 槽位记忆简报（当前项目坑 / 常驻偏好 / 关联概念 / 近期动态），严控在 maxChars 内。
+export function formatWorkbenchMemoryBrief({
+  projectName = "",
+  staticPicked = [],
+  dynamicPicked = [],
+  picked = [],
+  details = [],
+  maxChars = 400,
+} = {}) {
+  const seen = new Set();
+  const normProj = String(projectName || "").trim().toLowerCase();
+  const detailList = Array.isArray(details) ? details : [];
+  const slots = [
+    ["当前项目坑", detailList.filter((d) => d?.entry && (d.projectMatch || (normProj && String(d.entry.project || "").trim().toLowerCase() === normProj))).sort((a, b) => Number(b.entry.kind === "lesson") - Number(a.entry.kind === "lesson")).map((d) => d.entry)],
+    ["常驻偏好", Array.isArray(staticPicked) ? staticPicked : []],
+    ["关联概念", detailList.filter((d) => d?.entry && Array.isArray(d.why) && d.why.some((w) => w.startsWith("图谱:") || w.startsWith("别名:"))).map((d) => d.entry)],
+    ["近期动态", [...(Array.isArray(dynamicPicked) ? dynamicPicked : []), ...(Array.isArray(picked) ? picked : [])]],
+  ];
+  const lines = [];
+  let len = 0;
+  for (const [label, list] of slots) {
+    const items = [];
+    for (const e of list) {
+      if (!e?.text || (e.id && seen.has(e.id))) continue;
+      if (e.id) seen.add(e.id);
+      items.push(truncate(String(e.text).replace(/\s+/g, " ").trim(), 72));
+      if (items.length >= 2) break;
+    }
+    if (!items.length) continue;
+    const line = `- ${label}：${items.join("；")}`;
+    const addLen = (lines.length ? 1 : 0) + line.length;
+    if (len + addLen <= maxChars) {
+      lines.push(line);
+      len += addLen;
+    } else if (!lines.length && maxChars > 24) {
+      lines.push(truncate(line, maxChars));
+      break;
+    }
+  }
+  return lines.join("\n").slice(0, maxChars);
 }

@@ -193,3 +193,227 @@ test("图谱 2 跳检索：任务通过 [[概念]]/father 连通时，零词面�
   const projRes = await plugin.dreaming.pickContext("修一个 css 颜色对齐细节", { projectName: "Agent Deck", isCodeProject: true });
   assert.equal(projRes.picked.length, 0, "任务词面与项目无关时，projectName 不得强行灌入无关同项目记忆");
 });
+
+test("P0: pickContext 分离常驻画像与动态检索、保留轻归因提示并支持提取规则读取", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const corpus = [
+    { id: "m-static", kind: "preference", type: "偏好", state: "有效", verified: true, alwaysInject: true, date: today, text: "先给结论再展开细节" },
+    { id: "m-static-unv", kind: "preference", type: "偏好", state: "有效", verified: false, alwaysInject: true, date: today, text: "未确认条目不进常驻" },
+    { id: "m-dyn", kind: "lesson", type: "项目经验", state: "有效", verified: true, project: "agent-deck", date: today, text: "agent-deck 发布前必须运行 build 与 lint" },
+    { id: "m-life", kind: "fact", type: "事实", state: "有效", verified: true, date: today, text: "每周三固定打羽毛球一小时" },
+  ];
+  const plugin = makePlugin(null);
+  plugin.settings.dream.store = "files";
+  plugin.settings.dream.dir = "Agent Deck/记忆";
+  plugin.dreaming.loadEntries = async () => corpus;
+  const rulesText = "## 优先记住\n- 用户明确做出的架构权衡与边界条件\n\n## 跳过不记\n- 一次性报错堆栈\n";
+  plugin.app.vault.getAbstractFileByPath = (p) => (p === "Agent Deck/记忆/提取规则.md" ? { path: p } : null);
+  plugin.app.vault.read = async (f) => (f?.path === "Agent Deck/记忆/提取规则.md" ? rulesText : "");
+
+  const ctx = await plugin.dreaming.pickContext("运行 agent-deck build 与 lint 验证", { projectName: "agent-deck", isCodeProject: true });
+  assert.equal(ctx.staticPicked.length, 1);
+  assert.equal(ctx.staticPicked[0].id, "m-static");
+  assert.match(ctx.staticSection, /常驻个人画像与偏好/);
+  assert.match(ctx.section, /\[记忆\]/);
+  assert.ok(ctx.picked.some((e) => e.id === "m-dyn"));
+  assert.ok(!ctx.picked.some((e) => e.id === "m-static"), "dynamic section 去重，不重复列出 staticPicked");
+  assert.ok(!ctx.picked.some((e) => e.id === "m-life"), "代码项目不注入生活事实");
+
+  const rules = await plugin.dreaming.readExtractionRules();
+  assert.match(rules, /用户明确做出的架构权衡与边界条件/);
+});
+
+test("P1: pickContext 对命中母规则二跳拉出 extends 子细则，且提取 Prompt 包含三分法与 event_date", async () => {
+  const { buildExtractionPrompt, buildConsolidationPrompt } = await import("../src/dream-entries.js");
+  const extPrompt = buildExtractionPrompt();
+  assert.match(extPrompt, /event_date/);
+  assert.match(extPrompt, /extends/);
+  const conPrompt = buildConsolidationPrompt();
+  assert.match(conPrompt, /extends/);
+
+  const plugin = makePlugin(null);
+  plugin.settings.dream.store = "files";
+  plugin.dreaming.loadEntries = async () => [
+    {
+      id: "m-base",
+      name: "esbuild打包基线",
+      path: "Agent Deck/记忆/esbuild打包基线.md",
+      kind: "lesson",
+      type: "项目经验",
+      state: "有效",
+      verified: true,
+      project: "agent-deck",
+      date: "2026-12-01",
+      text: "esbuild 打包插件必须保持外部依赖列表稳定",
+    },
+    {
+      id: "m-ext-child",
+      name: "esbuild样式例外",
+      path: "Agent Deck/记忆/esbuild样式例外.md",
+      kind: "lesson",
+      type: "项目经验",
+      state: "有效",
+      verified: true,
+      project: "agent-deck",
+      extends: ["[[Agent Deck/记忆/esbuild打包基线]]"],
+      date: "2026-12-01",
+      eventDate: "2025-05-01",
+      text: "补充例外：css 入口只能保留 @import 语句",
+    },
+  ];
+  const ctx = await plugin.dreaming.pickContext("修改 esbuild 打包 插件 配置", {
+    projectName: "agent-deck",
+    isCodeProject: true,
+  });
+  assert.ok(ctx.picked.some((e) => e.id === "m-base"), "直接关键词命中母规则");
+  assert.ok(ctx.picked.some((e) => e.id === "m-ext-child"), "即使查询未含 css，也应经 extends 强关联拉出子细则");
+  const childDetail = ctx.details.find((d) => d.entry.id === "m-ext-child");
+  assert.ok(childDetail?.why?.some((w) => w.includes("细则关联") || w.includes("补充细则")), `应标出细则关联理由：${childDetail?.why}`);
+});
+
+test("P2: hitStats 温和封顶加分、>90 天零命中 AI 衰减候选、>=5 次命中常驻晋升与健康报告", async () => {
+  const { scoreMemoryEntry, rawTerms } = await import("../src/memory-query-core.js");
+  const { collectDecayCandidates, collectProfilePromotionHints, formatHealthReport } = await import("../src/dream-entries.js");
+  const nowMs = Date.parse("2026-12-02T00:00:00Z");
+
+  // 1) scoreMemoryEntry 仅对 verified && count >= 3 给 <= 0.35 温和加分
+  const baseEntry = { id: "m-hit-v", kind: "lesson", state: "有效", status: "active", verified: true, date: "2026-10-01", text: "SQLite 索引重建后需清理内存缓存" };
+  const unvEntry = { ...baseEntry, id: "m-hit-u", verified: false };
+  const q = rawTerms("SQLite 索引重建 清理内存缓存");
+  const s0 = scoreMemoryEntry(baseEntry, q, { nowMs, hitStats: { "m-hit-v": { count: 2 } } });
+  const s5 = scoreMemoryEntry(baseEntry, q, { nowMs, hitStats: { "m-hit-v": { count: 5 } } });
+  const sCap = scoreMemoryEntry(baseEntry, q, { nowMs, hitStats: { "m-hit-v": { count: 500 } } });
+  const sUnv = scoreMemoryEntry(unvEntry, q, { nowMs, hitStats: { "m-hit-u": { count: 20 } } });
+  const sUnv0 = scoreMemoryEntry(unvEntry, q, { nowMs, hitStats: {} });
+  assert.ok(s5.score > s0.score && s5.why.includes("高频:5"));
+  assert.ok(sCap.score - s0.score <= 0.3501, "高频加分必须有 <=0.35 上限");
+  assert.equal(sUnv.score, sUnv0.score, "未确认条目不得享受 hitStats 加分");
+
+  // 2) collectDecayCandidates (>90天 0命中 未确认 ai-log) & collectProfilePromotionHints (>=5次 已确认未置顶偏好)
+  const corpus = [
+    { id: "m-decay", path: "Agent Deck/记忆/decay.md", kind: "lesson", state: "有效", provenance: "ai-log", verified: false, date: "2026-06-01", sources: [], text: "超期零命中纯 AI 经验" },
+    { id: "m-ver-old", path: "Agent Deck/记忆/verold.md", kind: "lesson", state: "有效", provenance: "ai-log", verified: true, date: "2026-06-01", sources: [], text: "已确认老经验不得进衰减" },
+    { id: "m-ai-hit", path: "Agent Deck/记忆/aihit.md", kind: "lesson", state: "有效", provenance: "ai-log", verified: false, date: "2026-06-01", sources: [], text: "近期仍命中的未确认 AI 经验" },
+    { id: "m-promo", path: "Agent Deck/记忆/promo.md", kind: "preference", state: "有效", provenance: "user-log", verified: true, alwaysInject: false, date: "2026-10-01", sources: ["[[日记/x]]"], text: "高频命中但未置顶偏好" },
+    { id: "m-already", path: "Agent Deck/记忆/already.md", kind: "preference", state: "有效", provenance: "user-log", verified: true, alwaysInject: true, date: "2026-10-01", sources: ["[[日记/y]]"], text: "已置顶偏好不重复推荐" },
+  ];
+  const stats = { "m-ai-hit": { count: 2 }, "m-promo": { count: 6 }, "m-already": { count: 10 } };
+  const decay = collectDecayCandidates(corpus, stats, { nowMs });
+  assert.deepEqual(decay.map((e) => e.id), ["m-decay"]);
+  const promos = collectProfilePromotionHints(corpus, stats, { minHits: 5 });
+  assert.deepEqual(promos.map((x) => x.entry.id), ["m-promo"]);
+
+  // 3) formatHealthReport 包含两个新板块
+  const plugin = makePlugin(null);
+  plugin.settings.dream.store = "files";
+  plugin.settings.dream.hitStats = stats;
+  plugin.dreaming.loadEntries = async () => corpus;
+  const rep = await plugin.dreaming.healthReport();
+  assert.match(rep, /睡眠衰减候选（>90天零命中未确认AI） \| 1 \|/);
+  assert.match(rep, /常驻画像晋升建议（命中≥5次偏好） \| 1 \|/);
+  assert.match(rep, /高频命中但未置顶偏好/);
+
+  // 4) consolidate dryRun 优先纳入 zeroHit90dAi 并透传 hits 计数
+  let capturedPrompt = "";
+  const conPlugin = makePlugin(null);
+  conPlugin.settings.dream.store = "files";
+  conPlugin.settings.dream.hitStats = stats;
+  conPlugin.dreaming.model = async (prompt) => {
+    capturedPrompt = prompt;
+    return JSON.stringify({ merges: [], extends: [], deprecate: [], conflicts: [] });
+  };
+  conPlugin.dreaming.audit = async () => ({
+    entries: corpus,
+    nearDuplicates: [],
+    sameSourcePairs: [],
+    decayCandidates: [corpus[0]],
+  });
+  await conPlugin.dreaming.consolidate({ manual: false, dryRun: true });
+  assert.match(capturedPrompt, /"zeroHit90dAi":true/);
+  assert.match(capturedPrompt, /"hits":6/);
+});
+
+test("Dream 模型看不到私密笔记的规范名和别名", async () => {
+  const plugin = makePlugin();
+  plugin.app.vault.getMarkdownFiles = () => [{ path: "概念/私密原案代号.md" }];
+  plugin.app.metadataCache.getFileCache = () => ({ frontmatter: { private: true, aliases: ["项目简称甲"] } });
+  plugin.dreaming.model = async (prompt) => {
+    assert.doesNotMatch(prompt, /私密原案代号/);
+    return '{"memories":[]}';
+  };
+  await plugin.dreaming.analyzeMemoryBatchDetailed(
+    new Map([["S1", { kind: "user", text: "项目简称甲" }]]),
+    { entries: [], rejected: [], automatic: true },
+  );
+});
+
+test("英文虚词不足以触发记忆召回，同等相关时优先保留独立来源", async () => {
+  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const make = (id, text, source) => ({ id, text, sources: [source], state: "有效", kind: "fact" });
+  const filler = make("filler", "How did you do it? We could ask them.", "[[闲聊]]");
+  assert.deepEqual(pickMemoriesFromEntries([filler], "How did you do it?"), []);
+
+  const a = make("a", "Gamma battery calibration requires dry ceramic plates and humidity records.", "[[试验记录#^ceramic]]");
+  const b = make("b", "Gamma battery calibration notes rubber mounts, air filters, and loading times.", "[[试验记录#^rubber]]");
+  const c = make("c", "Gamma battery calibration checks the thermal monitor before sealing the lid.", "[[试验记录#^rubber]]");
+  const got = pickMemoriesFromEntries([a, b, c], "Gamma battery calibration", { limit: 2, maxChars: 220 });
+  assert.deepEqual(got.map((entry) => entry.id), ["c", "a"]);
+  const filter = make("filter", "A quartz filter sits inside its insulated housing.", "[[滤器]]");
+  assert.deepEqual(pickMemoriesFromEntries([filter], "How many filters are kept?").map((entry) => entry.id), ["filter"]);
+});
+
+test("精准召回：剥离项目名回声、取消单泛词免检，并支持 description/tags 口语触发词", async () => {
+  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const { expandGraphMemories } = await import("../src/memory-graph.js");
+  const corpus = [
+    {
+      id: "m-bundle",
+      kind: "lesson",
+      type: "项目经验",
+      state: "有效",
+      project: "Agent Deck",
+      projectLink: "[[Agent Deck]]",
+      concepts: ["[[Agent Deck]]"],
+      text: "Agent Deck 插件主包体积距 3.8MB 红线仅约 43KB，新增依赖前须先核算包体",
+    },
+    {
+      id: "m-win",
+      kind: "lesson",
+      type: "项目经验",
+      state: "有效",
+      project: "Agent Deck",
+      projectLink: "[[Agent Deck]]",
+      concepts: ["[[Agent Deck]]"],
+      text: "定位 Windows 兼容问题时先区分插件层与宿主层",
+    },
+    {
+      id: "m-verify",
+      kind: "lesson",
+      type: "项目经验",
+      state: "有效",
+      verified: true,
+      project: "Agent Deck",
+      projectLink: "[[Agent Deck]]",
+      description: "测试报告全绿但界面按钮变形或未真机看图时",
+      tags: ["报告全绿", "真机验收"],
+      text: "AI 编码记录里的全部通过常只覆盖语法检查，引用结论时必须保留验证层级，不能当作真机或视觉验收",
+    },
+  ];
+  const opts = { projectName: "agent-deck", isCodeProject: true };
+
+  // 1. 问句含当前项目名但任务无关时，不得回声灌入同项目记忆
+  assert.deepEqual(pickMemoriesFromEntries(corpus, "Agent Deck 待审提案会不会被搜到", opts), []);
+  assert.deepEqual(pickMemoriesFromEntries(corpus, "Agent Deck 今天吃什么午饭", opts), []);
+
+  // 2. 同项目内仅命中一个普通双字词（如「新增」）不得免检召回
+  assert.deepEqual(pickMemoriesFromEntries(corpus, "新增一个按钮样式", opts), []);
+
+  // 3. 真任务提及项目名时，只带出强相关主包体积记忆，不带出无关同项目条目；图谱也不拿项目主页当隐式种子
+  const gHits = expandGraphMemories(corpus, "Agent Deck 主包体积限制是多少", { projectName: "agent-deck" });
+  const bundleHits = pickMemoriesFromEntries(corpus, "Agent Deck 主包体积限制是多少", { ...opts, graphHits: gHits });
+  assert.deepEqual(bundleHits.map((e) => e.id), ["m-bundle"]);
+
+  // 4. 日常口语说法通过 description/tags 命中正式验收记忆
+  const colloquialHits = pickMemoriesFromEntries(corpus, "报告全绿，按钮却变形，能算过吗？", opts);
+  assert.deepEqual(colloquialHits.map((e) => e.id), ["m-verify"]);
+});

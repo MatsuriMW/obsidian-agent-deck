@@ -3,8 +3,10 @@
 import fs from "fs";
 import path from "path";
 import { gunzipSync } from "node:zlib";
-import { MarkdownView } from "obsidian";
+import { MarkdownView, Modal } from "obsidian";
 import { dayKeyToday } from "./constants.js";
+import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
+import { collectLearningProposals } from "./dream-entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
 import { writeAtomicSync } from "./platform.js";
 import { isPathContainedIn } from "./context-core/config.js";
@@ -13,8 +15,9 @@ import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./cont
 import { blockAt, ancestorLines } from "./delegation.js";
 import { resolveDispatchFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./editor.js";
+import { serializeNote } from "./note-updates.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
-import { memoryBase, orderForReview } from "./memory-store.js";
+import { MEMORY_PROFILE_FILE, MEMORY_RULES_FILE, MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview } from "./memory-store.js";
 import { recommendedGraphSettings } from "./memory-graph.js";
 import { MEMORY_BOARD_TYPE } from "./memory-board.js";
 import { MEMORY_GRAPH_TYPE } from "./memory-graph-view.js";
@@ -290,6 +293,24 @@ export async function openMemoryBase(plugin) {
   await plugin.app.workspace.openLinkText(basePath, "", false);
 }
 
+export async function openMemoryRules(plugin) {
+  if (!plugin.dreaming.storeMode) return plugin.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+  const target = `${plugin.dreaming.dir}/${MEMORY_RULES_FILE}`;
+  if (!plugin.app.vault.getAbstractFileByPath(target)) {
+    await plugin.writeVaultFile(target, MEMORY_RULES_TEMPLATE);
+  }
+  await plugin.app.workspace.openLinkText(target, "", false);
+  return target;
+}
+
+export async function openMemoryProfile(plugin) {
+  if (!plugin.dreaming.storeMode) return plugin.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+  await plugin.dreaming.syncOverview();
+  const target = `${plugin.dreaming.dir}/${MEMORY_PROFILE_FILE}`;
+  await plugin.app.workspace.openLinkText(target, "", false);
+  return target;
+}
+
 export async function openMemoryBoard(plugin) {
   const existing = plugin.app.workspace.getLeavesOfType(MEMORY_BOARD_TYPE)[0];
   const leaf = existing || plugin.app.workspace.getRightLeaf(false);
@@ -298,12 +319,15 @@ export async function openMemoryBoard(plugin) {
   return leaf.view?.refresh?.();
 }
 
-export async function openMemoryGraph(plugin) {
+export async function openMemoryGraph(plugin, opts = {}) {
+  const active = plugin.app.workspace.getActiveFile?.()?.path;
+  const path = opts.path || (!opts.project && active?.startsWith(`${plugin.dreaming.dir}/`) ? active : "");
+  const scope = path || opts.project ? { path, project: opts.project } : null;
   const existing = plugin.app.workspace.getLeavesOfType(MEMORY_GRAPH_TYPE)[0];
   const leaf = existing || plugin.app.workspace.getLeaf(false);
   if (!existing) await leaf.setViewState({ type: MEMORY_GRAPH_TYPE, active: true });
   plugin.app.workspace.revealLeaf(leaf);
-  return leaf.view?.refresh?.({ fit: true });
+  return leaf.view?.refresh?.({ fit: true, scope });
 }
 
 export async function refreshMemoryBoards(plugin) {
@@ -370,10 +394,15 @@ export function watchMemoryFolder(plugin) {
   };
   if (plugin.dreaming.storeMode && plugin.app.vault.getAbstractFileByPath?.(`${plugin.dreaming.dir}/索引.md`)) flushSync();
   const onTouch = async (file) => {
-    if (plugin._unloaded || !plugin.dreaming.storeMode || plugin.dreaming._suppressWatch || !plugin.dreaming.isEntryPath(file?.path)) return;
+    if (plugin._unloaded || !plugin.dreaming.storeMode || plugin.dreaming._suppressWatch) return;
+    plugin.dreaming.invalidateContextCache();
+    if (!plugin.dreaming.isEntryPath(file?.path)) return;
     try { await plugin.dreaming.reconcileFile(file); } catch (e) { console.error("[agent-deck] 规范化记忆文件失败", e); }
     flushSync();
   };
+  if (typeof plugin.app.metadataCache?.on === "function") {
+    plugin.registerEvent(plugin.app.metadataCache.on("changed", () => plugin.dreaming.invalidateContextCache()));
+  }
   plugin.registerEvent(plugin.app.vault.on("create", onTouch));
   plugin.registerEvent(plugin.app.vault.on("modify", onTouch));
   plugin.registerEvent(plugin.app.vault.on("delete", (file) => {
@@ -554,7 +583,7 @@ export async function confirmUserLogMemories(plugin, entries = []) {
   plugin.dreaming._suppressWatch = true;
   try {
     for (const entry of entries) {
-      if (!entry?.path || entry.verified || entry.state !== "有效") continue;
+      if (!entry?.path || entry.verified || entry.scopePending || entry.state !== "有效" || entry.glossaryTerm || entry.revisionTargets?.length) continue;
       if (await plugin.dreaming.setEntryState(entry.path, "有效")) {
         confirmed++;
         logItems.push(`${entry.id}: ${entry.text.slice(0, 48)}`);
@@ -578,7 +607,77 @@ export async function confirmUserLogMemories(plugin, entries = []) {
   return confirmed;
 }
 
-export async function reviewMemories(plugin) {
+// Reuse the same deterministic proposal as the scheduled Dream pass.
+export async function stageGlossaryCorrection(plugin, glossary, term, definition) {
+  const { dreaming: dream, app: { vault } } = plugin;
+  const name = String(term || "").trim();
+  const text = String(definition || "").trim();
+  const project = glossary?.project;
+  if (!dream.storeMode || !project || !name || name.length > 72 || text.length < 2 || text.length > 320
+    || /[<>\r\n=＝]/.test(name) || /[<>\r\n]/.test(text)) return null;
+
+  const target = glossary.path.replace(/\.md$/i, "") + "-更正.md";
+  if (isPathExcluded(target, plugin.settings?.delegate?.excludedDirs)) return null;
+  return serializeNote(plugin, target, async () => {
+    const date = dayKeyToday(plugin.settings).replace(/_/g, "-");
+    const quote = `术语更正：${name} = ${text}`;
+    const source = { kind: "user", project, text: quote, date };
+    const [proposal] = collectLearningProposals(dream, new Map([["S1", source]]));
+    if (!proposal || proposal.glossaryPath !== glossary.path) return null;
+    const existing = (await dream.loadEntries()).find((entry) => entry.id === proposal.id);
+    if (existing) return existing.status === "proposed" ? existing.path : null;
+    const anchor = memoryAnchorId(target, proposal.id);
+    const stanza = `- [[${project}]] ${date}\n  - ✍️ 答：${quote} ^${anchor}`;
+    let line = 0;
+    const append = (raw) => {
+      if (isPrivateFrontmatter(raw)) return raw;
+      const lines = raw.split("\n");
+      const at = lines.findIndex((row) => row.trimEnd().endsWith(` ^${anchor}`));
+      if (at >= 0) { line = at + 1; return raw; }
+      const prefix = raw.endsWith("\n") ? raw + "\n" : raw + "\n\n";
+      line = prefix.split("\n").length + 1;
+      return prefix + stanza + "\n";
+    };
+    const file = vault.getAbstractFileByPath(target);
+    if (file) await vault.process(file, append);
+    else await vault.create(target, append("# 项目术语更正\n"));
+    if (!line) return null;
+    const proof = formatSourceLine({ target: target.replace(/\.md$/i, ""), blockId: anchor, kind: "用户日志", from: line, to: line, quote });
+    return dream.writeEntry({ ...proposal, status: "proposed", generatedBy: "dream-learning" }, [proof]);
+  });
+}
+
+export function openGlossaryCorrection(plugin, project) {
+  if (!plugin.dreaming.storeMode) return plugin.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+  const glossary = plugin.dreaming.projectGlossary(project);
+  if (!glossary) return plugin.notice(t("请先打开或创建项目术语表"));
+  const modal = new Modal(plugin.app);
+  modal.setTitle(t("更正项目术语"));
+  const root = modal.contentEl;
+  root.addClass("ad-modal");
+  const term = root.createEl("label", { cls: "ad-field" });
+  term.createSpan({ text: t("术语或别名") });
+  const name = term.createEl("input", { cls: "ad-input ad-input--wide", attr: { maxlength: "72" } });
+  const def = root.createEl("label", { cls: "ad-field" });
+  def.createSpan({ text: t("新定义") });
+  const definition = def.createEl("textarea", { cls: "ad-textarea", attr: { rows: "3", maxlength: "320" } });
+  const actions = root.createDiv({ cls: "ad-modalfoot" });
+  const submit = actions.createEl("button", { cls: "ad-btn ad-btn--cta", text: t("生成提案并审阅") });
+  submit.addEventListener("click", async () => {
+    submit.disabled = true;
+    try {
+      const path = await stageGlossaryCorrection(plugin, glossary, name.value, definition.value);
+      if (!path) return plugin.notice(t("请填写可辨认的术语和不同的新定义"));
+      modal.close();
+      await reviewMemories(plugin, { path });
+    } catch (error) {
+      plugin.notice(t("无法保存术语更正：{error}", { error: error.message }));
+    } finally { submit.disabled = false; }
+  });
+  modal.open();
+}
+
+export async function reviewMemories(plugin, { path = "", proposalsOnly = false } = {}) {
   if (!plugin.dreaming.storeMode) return plugin.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
   const entries = await plugin.dreaming.loadEntries();
   if (!entries.length) return plugin.notice(t("记忆库里还没有条目"));
@@ -591,8 +690,11 @@ export async function reviewMemories(plugin) {
     ? entries.find((e) => e.path === active.path)
     : (cursorOrderedAll[0] && String(line || "").includes(cursorOrderedAll[0].path.replace(/\.md$/i, "")) ? cursorOrderedAll[0] : null);
   const needReview = entries.filter((e) => e.state === "有效" && (!e.verified || (e.conflictsWith || []).length > 0));
-  const pool = needReview.length ? [...needReview] : [...entries];
-  if (cursorMatch && !pool.some((e) => e.path === cursorMatch.path)) pool.unshift(cursorMatch);
+  const pool = path ? entries.filter((entry) => entry.path === path)
+    : proposalsOnly ? needReview.filter((entry) => entry.status === "proposed")
+      : needReview.length ? [...needReview] : [...entries];
+  if (!pool.length) return plugin.notice(t("记忆库里还没有条目"));
+  if (!path && !proposalsOnly && cursorMatch && !pool.some((e) => e.path === cursorMatch.path)) pool.unshift(cursorMatch);
   const rank = (e) => {
     if (e.state === "有效" && (e.conflictsWith || []).length > 0) return 0;
     if (e.state === "有效" && !e.verified) {
@@ -607,30 +709,33 @@ export async function reviewMemories(plugin) {
     const short = clean.split("/").pop();
     return entries.find((e) => e.path.replace(/\.md$/i, "") === clean || e.path.replace(/\.md$/i, "").split("/").pop() === short);
   };
-  const hasLocalGraph = Boolean(plugin.app.commands?.commands?.["graph:open-local"]);
-  new MemoryReviewModal(
+  plugin._memoryReviewModal?.close();
+  const modal = new MemoryReviewModal(
     plugin.app,
     queue,
-    async (entry, state) => { await plugin.dreaming.setEntryState(entry.path, state); entry.state = state; },
+    async (entry, state) => {
+      if (!await plugin.dreaming.setEntryState(entry.path, state, { expected: entry })) {
+        plugin.notice(t("记忆或来源版本已变化，请重新打开审阅"));
+        return false;
+      }
+      if (path && entry.glossaryTerm && state === "有效") plugin.notice(t("术语表已更新"));
+      return true;
+    },
     async () => {
+      if (plugin._memoryReviewModal === modal) plugin._memoryReviewModal = null;
       try { await plugin.dreaming.syncOverview(); } catch (e) { console.error("[agent-deck] 重建记忆概览失败", e); }
       await plugin.refreshMemoryBoards();
     },
     {
       allEntries: entries,
-      onUpdate: (entry, patch) => plugin.dreaming.updateEntry(entry.path, patch),
+      closeOnSave: Boolean(path),
+      onUpdate: (entry, patch) => plugin.dreaming.updateEntry(entry.path, { ...patch, expected: entry }),
       onOpenSource: (target) => plugin.app.workspace.openLinkText(target, "", false),
-      ...(hasLocalGraph ? {
-        onOpenLocalGraph: async (entry) => {
-          if (!entry?.path) return;
-          await plugin.app.workspace.openLinkText(entry.path.replace(/\.md$/i, ""), "", false);
-          plugin.app.commands.executeCommandById("graph:open-local");
-        },
-      } : {}),
+      onOpenLocalGraph: (entry) => plugin.openMemoryGraph({ path: entry.path }),
       onResolveConflict: async (entry, peerTarget, action) => {
         const peer = findPeer(peerTarget);
         if (action === "keep-current") {
-          await plugin.dreaming.setEntryState(entry.path, "有效");
+          if (!await plugin.dreaming.setEntryState(entry.path, "有效", { expected: entry })) return;
           if (peer) {
             await plugin.dreaming.setEntryState(peer.path, "已被替代", { supersededBy: `[[${entry.path.replace(/\.md$/i, "")}]]` });
           } else {
@@ -642,7 +747,9 @@ export async function reviewMemories(plugin) {
         }
       },
     },
-  ).open();
+  );
+  plugin._memoryReviewModal = modal;
+  modal.open();
 }
 
 export async function markMemory(plugin, state) {

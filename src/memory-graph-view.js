@@ -1,6 +1,7 @@
 // 记忆知识图谱（standalone ItemView）：双视觉风格（编辑室莫兰迪纸墨 / 星图观测站）、
-// 零外部依赖 Canvas 2D 渲染、力导向 / 项目聚类双布局、1–2 跳邻域聚焦与右侧检验抽屉。
+// 零外部依赖 Canvas 2D 渲染、力导向 / 项目聚类双布局、一跳邻域聚焦与右侧检验抽屉。
 import { ItemView } from "obsidian";
+import { isPathExcluded } from "./memory-query-core.js";
 import { MEMORY_KINDS } from "./memory-store.js";
 import { extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
 import { buildMemoryGraphModel, graphBounds, neighborhoodOf, seedGraphLayout, stepGraphLayout } from "./memory-graph-data.js";
@@ -157,6 +158,7 @@ export class MemoryGraphView extends ItemView {
     this.filterQuery = "";
     this.filterProject = "all";
     this.onlyPending = false;
+    this.onlyVerified = true;
     this.onlyConflicts = false;
     this.includeSources = false;
     this.includeArchived = false;
@@ -164,6 +166,7 @@ export class MemoryGraphView extends ItemView {
     this.selectedId = "";
     this.hoveredId = "";
     this.focusRootId = "";
+    this.focusPath = "";
 
     this.camera = { x: 480, y: 320, scale: 1 };
     this.canvasSize = { width: 960, height: 640 };
@@ -248,9 +251,31 @@ export class MemoryGraphView extends ItemView {
     return out;
   }
 
-  async refresh({ fit = false } = {}) {
+  async refresh({ fit = false, scope = null } = {}) {
     this.entries = await (this.plugin?.dreaming?.loadEntries?.() || Promise.resolve([]));
+    if (scope) {
+      const entry = scope.path ? this.entries.find((e) => !e.private && e.path === scope.path) : null;
+      this.filterProject = scope.project || entry?.project || normalizeLinkName(entry?.projectLink || "").split("/").pop() || "all";
+      this.filterQuery = "";
+      this.onlyVerified = true;
+      this.onlyPending = this.onlyConflicts = this.includeArchived = false;
+      this.includeSources = Boolean(entry);
+      this.focusRootId = this.selectedId = "";
+      this.focusPath = entry?.path || "";
+      if (this._searchInput) this._searchInput.value = "";
+      this.updateToolbarStates();
+    }
     this.rebuildModel({ fit });
+  }
+
+  setFocus(node = null) {
+    this.focusRootId = node?.id || "";
+    this.focusPath = node?.path || "";
+    if (this.focusPath) this.includeSources = true;
+    if (node?.project && this.filterProject !== "all") this.filterProject = node.project;
+    if (node) this.selectedId = node.id || "";
+    this.updateToolbarStates();
+    this.rebuildModel({ fit: true });
   }
 
   rebuildModel({ fit = false } = {}) {
@@ -259,15 +284,20 @@ export class MemoryGraphView extends ItemView {
       includeArchived: this.includeArchived,
       includeSources: this.includeSources,
       onlyPending: this.onlyPending,
+      onlyVerified: this.onlyVerified,
+      rootId: this.focusRootId,
+      rootPath: this.focusPath,
+      allowSource: (link, origin) => this.sourceIsVisible(link, origin),
       onlyConflicts: this.onlyConflicts,
       project: this.filterProject,
-      query: this.filterQuery,
+      query: this.focusRootId || this.focusPath ? "" : this.filterQuery,
       hitStats,
       existingNotes: this.existingNotesSet(),
     });
-    if (this.selectedId && !this.model.nodeById.has(this.selectedId)) this.selectedId = "";
+    this.focusRootId = this.model.rootId;
+    if (!this.focusRootId) this.focusPath = "";
+    if (!this.model.nodeById.has(this.selectedId)) this.selectedId = this.focusRootId;
     if (this.hoveredId && !this.model.nodeById.has(this.hoveredId)) this.hoveredId = "";
-    if (this.focusRootId && !this.model.nodeById.has(this.focusRootId)) this.focusRootId = "";
 
     this.refreshProjectSelect();
     this.reseedAndSettle(fit);
@@ -331,15 +361,14 @@ export class MemoryGraphView extends ItemView {
       this._escBound = true;
       root.addEventListener?.("keydown", (e) => {
         if (e.key === "Escape" && (this.focusRootId || this.selectedId)) {
-          this.focusRootId = "";
           this.selectNode("");
+          this.setFocus();
         }
       });
     }
 
     const bar = root.createDiv({ cls: "ad-mem-graph__bar" });
 
-    // 1. Style switcher (Editorial / Observatory)
     const styleGroup = bar.createDiv({ cls: "ad-mem-graph__seg" });
     this._styleBtns = new Map();
     for (const [id, label] of [["editorial", t("编辑室")], ["observatory", t("星图")]]) {
@@ -348,7 +377,6 @@ export class MemoryGraphView extends ItemView {
       this._styleBtns.set(id, btn);
     }
 
-    // 2. Layout switcher (Force / Project Cluster)
     const layoutGroup = bar.createDiv({ cls: "ad-mem-graph__seg" });
     this._layoutBtns = new Map();
     for (const [id, label] of [["force", t("力导向")], ["cluster", t("项目聚类")]]) {
@@ -357,7 +385,6 @@ export class MemoryGraphView extends ItemView {
       this._layoutBtns.set(id, btn);
     }
 
-    // 3. Color perspective
     const colorSel = bar.createEl("select", { cls: "ad-mem-graph__sel", attr: { "aria-label": t("着色维度") } });
     for (const [id, label] of [["kind", t("按类型")], ["trust", t("按可信度")], ["heat", t("按热度")]]) {
       const opt = colorSel.createEl("option", { text: label });
@@ -366,14 +393,12 @@ export class MemoryGraphView extends ItemView {
     }
     colorSel.addEventListener("change", () => this.setColorBy(colorSel.value));
 
-    // 4. Project filter
     this._projectSelect = bar.createEl("select", { cls: "ad-mem-graph__sel", attr: { "aria-label": t("按项目筛选") } });
     this._projectSelect.addEventListener("change", () => {
       this.filterProject = this._projectSelect.value || "all";
-      this.rebuildModel({ fit: true });
+      this.setFocus();
     });
 
-    // 5. Search box
     const searchIn = bar.createEl("input", {
       cls: "ad-mem-graph__search",
       attr: { type: "search", placeholder: t("搜索记忆、概念或项目…") },
@@ -382,30 +407,33 @@ export class MemoryGraphView extends ItemView {
     searchIn.value = this.filterQuery;
     searchIn.addEventListener("input", () => {
       this.filterQuery = searchIn.value || "";
-      this.rebuildModel({ fit: true });
+      this.setFocus();
     });
 
-    // 6. Toggle pills
     const filterGroup = bar.createDiv({ cls: "ad-mem-graph__group" });
     this._filterPills = [];
     const pills = [
+      { key: "onlyVerified", label: t("仅已确认") },
       { key: "onlyPending", label: t("待确认") },
       { key: "onlyConflicts", label: t("仅冲突") },
-      { key: "includeSources", label: t("来源") },
-      { key: "includeArchived", label: t("含归档") },
+      { key: "includeSources", label: t("显示来源节点") },
+      { key: "includeArchived", label: t("含历史与归档") },
     ];
     for (const spec of pills) {
       const pill = filterGroup.createEl("button", { cls: "ad-mem-graph__pill", text: spec.label });
       pill.addEventListener("click", () => {
         this[spec.key] = !this[spec.key];
+        if (this[spec.key] && spec.key === "onlyPending") this.onlyVerified = false;
+        if (this[spec.key] && spec.key === "onlyVerified") this.onlyPending = false;
         this.updateToolbarStates();
         this.rebuildModel({ fit: true });
       });
       this._filterPills.push({ key: spec.key, el: pill });
     }
 
-    // 7. Utility actions
     const actGroup = bar.createDiv({ cls: "ad-mem-graph__group" });
+    this._clearFocus = actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("退出一跳邻域") });
+    this._clearFocus.addEventListener("click", () => this.setFocus());
     actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("适配视野") }).addEventListener("click", () => this.fitCamera());
     actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("刷新") }).addEventListener("click", () => this.refresh({ fit: false }));
     actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("看板") }).addEventListener("click", () => this.plugin?.openMemoryBoard?.());
@@ -438,14 +466,11 @@ export class MemoryGraphView extends ItemView {
     if (!sel) return;
     sel.empty();
     sel.createEl("option", { text: t("全部项目") }).value = "all";
-    for (const pname of this.model.projects || []) {
-      const opt = sel.createEl("option", { text: pname });
-      opt.value = pname;
-      if (this.filterProject === pname) opt.selected = true;
-    }
-    if (this.filterProject !== "all" && !(this.model.projects || []).includes(this.filterProject)) {
-      this.filterProject = "all";
-    }
+    const projects = new Set(this.model.projects);
+    if (this.filterProject !== "all") projects.add(this.filterProject);
+    for (const pname of projects) sel.createEl("option", { text: pname }).value = pname;
+    sel.value = this.filterProject;
+    if (this._clearFocus) this._clearFocus.hidden = !this.focusRootId;
   }
 
   updateToolbarStates() {
@@ -457,6 +482,7 @@ export class MemoryGraphView extends ItemView {
     }
     for (const { key, el } of this._filterPills || []) {
       el.classList?.toggle?.("is-active", Boolean(this[key]));
+      el.setAttribute?.("aria-pressed", String(Boolean(this[key])));
     }
   }
 
@@ -638,17 +664,27 @@ export class MemoryGraphView extends ItemView {
     this.plugin?.app?.workspace?.openLinkText?.(dest?.path || clean, "", false);
   }
 
-  openSourceNote(link) {
+  sourceIsVisible(link, origin = "") {
+    if (!link) return true;
+    const app = this.plugin?.app;
+    const target = link.split("#", 1)[0];
+    const file = app?.metadataCache?.getFirstLinkpathDest?.(target, origin);
+    const fm = file && app?.metadataCache?.getFileCache?.(file)?.frontmatter;
+    return !(String(fm?.private).toLowerCase() === "true"
+      || isPathExcluded(file?.path || target, this.plugin?.settings?.delegate?.excludedDirs));
+  }
+
+  openSourceNote(link, origin = "") {
+    if (!this.sourceIsVisible(link, origin)) return;
     const target = link.split("#", 1)[0];
     const app = this.plugin?.app;
-    const file = app?.metadataCache?.getFirstLinkpathDest?.(target, "");
+    const file = app?.metadataCache?.getFirstLinkpathDest?.(target, origin);
     if (!file) return this.plugin?.notice?.(t("找不到笔记：{path}", { path: target }));
-    return app.workspace?.openLinkText?.(file.path + link.slice(target.length), "", false);
+    return app.workspace?.openLinkText?.(file.path + link.slice(target.length), "", true);
   }
 
   selectNode(nodeId, { panTo = false } = {}) {
     this.selectedId = nodeId && this.model.nodeById.has(nodeId) ? nodeId : "";
-    if (!this.selectedId && this.focusRootId) this.focusRootId = "";
     if (panTo && this.selectedId) {
       const p = this.layoutState.positions.get(this.selectedId);
       if (p) {
@@ -733,7 +769,12 @@ export class MemoryGraphView extends ItemView {
     addSwatch(t("项目"), pal.project, "is-hex");
     addSwatch(t("概念"), pal.concept, "is-diamond");
     if (s.ghostConcepts > 0) addSwatch(t("候选概念"), pal.ghostConcept, "is-diamond is-ghost");
-    if (this.includeSources) addSwatch(t("来源"), pal.source, "is-square");
+    for (const [type, label, color] of [
+      ["extends", t("补充"), pal.concept], ["supersedes", t("替代"), pal.supersedes],
+      ["conflict", t("冲突"), pal.conflict], ["source", t("来源连线"), pal.source],
+    ]) {
+      if (this.model.edges.some((edge) => edge.edgeType === type)) addSwatch(label, color, `is-line is-${type}`);
+    }
   }
 
   renderEmptyState() {
@@ -769,12 +810,11 @@ export class MemoryGraphView extends ItemView {
       actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("重置筛选") }).addEventListener("click", () => {
         this.filterQuery = "";
         this.filterProject = "all";
-        this.onlyPending = false;
-        this.onlyConflicts = false;
+        this.onlyPending = this.onlyVerified = this.onlyConflicts = false;
         if (this._searchInput) this._searchInput.value = "";
         if (this._projectSelect) this._projectSelect.value = "all";
         this.updateToolbarStates();
-        this.rebuildModel({ fit: true });
+        this.setFocus();
       });
     } else {
       card.createDiv({ cls: "ad-mem-graph__emptytitle", text: t("记忆库暂时为空") });
@@ -813,7 +853,7 @@ export class MemoryGraphView extends ItemView {
     const badges = drawer.createDiv({ cls: "ad-mem-graph__badges" });
     if (node.nodeType === "memory") {
       badges.createSpan({ cls: "ad-mem-graph__badge", text: t(MEMORY_KINDS[node.kind] || node.kind) });
-      badges.createSpan({ cls: "ad-mem-graph__badge", text: t(node.state || "有效") });
+      badges.createSpan({ cls: "ad-mem-graph__badge", text: node.entry?.status === "proposed" ? t("待审提案") : node.historical && node.state === "有效" ? t("历史版本") : t(node.state || "有效") });
       badges.createSpan({
         cls: `ad-mem-graph__badge ${node.verified ? "is-ok" : "is-warn"}`,
         text: node.verified ? t("✓ 已确认") : t("待确认"),
@@ -833,16 +873,11 @@ export class MemoryGraphView extends ItemView {
       }
 
       const actions = drawer.createDiv({ cls: "ad-mem-graph__actions" });
-      if (node.state === "有效" && !node.verified) {
-        const okBtn = actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("✓ 确认") });
-        okBtn.addEventListener("click", async () => {
-          await this.plugin?.dreaming?.setEntryState?.(node.path, "有效");
-          this.plugin?.dreaming?.syncOverview?.().catch?.(() => {});
-          await this.plugin?.refreshMemoryBoards?.();
-          await this.refresh({ fit: false });
-        });
-      }
-      if (node.state !== "已拒绝") {
+      if (node.path && node.state === "有效" && (!node.verified || node.hasConflict)) {
+        const label = node.entry?.status === "proposed" ? t("审阅提案") : t("审阅记忆");
+        actions.createEl("button", { cls: "ad-mem-graph__btn", text: label })
+          .addEventListener("click", () => this.plugin?.reviewMemories?.({ path: node.path }));
+      } else if (node.state !== "已拒绝") {
         const rejBtn = actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("✕ 拒绝") });
         rejBtn.addEventListener("click", async () => {
           await this.plugin?.dreaming?.setEntryState?.(node.path, "已拒绝");
@@ -856,15 +891,8 @@ export class MemoryGraphView extends ItemView {
           this.plugin?.app?.workspace?.openLinkText?.(node.path, "", false);
         });
       }
-      const focused = this.focusRootId === node.id;
-      actions.createEl("button", {
-        cls: `ad-mem-graph__btn ${focused ? "is-active" : ""}`.trim(),
-        text: focused ? t("退出聚焦") : t("聚焦邻域"),
-      }).addEventListener("click", () => {
-        this.focusRootId = focused ? "" : node.id;
-        this.renderDrawer();
-        this.requestDraw();
-      });
+      this.addFocusAction(actions, node);
+      this.renderMemoryRelations(drawer, node);
 
       if (node.project || node.concepts?.length) {
         const relSec = drawer.createDiv({ cls: "ad-mem-graph__sec" });
@@ -888,17 +916,6 @@ export class MemoryGraphView extends ItemView {
         }
       }
 
-      if (node.conflictsWith?.length) {
-        const cSec = drawer.createDiv({ cls: "ad-mem-graph__sec" });
-        cSec.createDiv({ cls: "ad-mem-graph__seclabel", text: t("冲突对象") });
-        const list = cSec.createDiv({ cls: "ad-mem-graph__chiplist" });
-        for (const rawC of node.conflictsWith) {
-          const cname = normalizeLinkName(rawC);
-          list.createEl("button", { cls: "ad-mem-graph__chip is-conflict", text: cname || rawC })
-            .addEventListener("click", () => this.openWikiTarget(cname || rawC));
-        }
-      }
-
       if (node.parsedSources?.length) {
         const sSec = drawer.createDiv({ cls: "ad-mem-graph__sec" });
         sSec.createDiv({ cls: "ad-mem-graph__seclabel", text: t("来源定位 ({n})", { n: node.parsedSources.length }) });
@@ -908,7 +925,7 @@ export class MemoryGraphView extends ItemView {
           item.createDiv({ cls: "ad-mem-graph__reltitle", text: src.quote || src.target || src.raw });
           item.createDiv({ cls: "ad-mem-graph__relmeta", text: link });
           item.disabled = !link;
-          if (link) item.addEventListener("click", () => this.openSourceNote(link));
+          if (link) item.addEventListener("click", () => this.openSourceNote(link, node.path));
         }
       }
       return;
@@ -932,15 +949,7 @@ export class MemoryGraphView extends ItemView {
       actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("打开笔记") })
         .addEventListener("click", () => this.openWikiTarget(node.label));
     }
-    const focused = this.focusRootId === node.id;
-    actions.createEl("button", {
-      cls: `ad-mem-graph__btn ${focused ? "is-active" : ""}`.trim(),
-      text: focused ? t("退出聚焦") : t("聚焦邻域"),
-    }).addEventListener("click", () => {
-      this.focusRootId = focused ? "" : node.id;
-      this.renderDrawer();
-      this.requestDraw();
-    });
+    this.addFocusAction(actions, node);
 
     const connectedIds = [...(this.model.adj.get(node.id) || [])];
     const memNeighbors = connectedIds
@@ -957,6 +966,44 @@ export class MemoryGraphView extends ItemView {
           text: `${t(MEMORY_KINDS[mn.kind] || mn.kind)} · ${mn.verified ? t("已确认") : t("待确认")}${mn.date ? ` · ${mn.date}` : ""}`,
         });
         item.addEventListener("click", () => this.selectNode(mn.id, { panTo: true }));
+      }
+    }
+  }
+
+  addFocusAction(actions, node) {
+    if (this.focusRootId === node.id) return;
+    actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("查看一跳邻域") })
+      .addEventListener("click", () => this.setFocus(node.nodeType === "memory" ? node : { id: node.id }));
+  }
+
+  renderMemoryRelations(drawer, node) {
+    const relations = this.model.relationsById.get(node.id) || [];
+    if (relations.length) {
+      const section = drawer.createDiv({ cls: "ad-mem-graph__sec" });
+      section.createDiv({ cls: "ad-mem-graph__seclabel", text: t("记忆关系") });
+      for (const { type, other, outgoing } of relations) {
+        const label = type === "conflict" ? t("冲突")
+          : type === "extends" ? (outgoing ? t("补充自") : t("补充细节"))
+            : (outgoing ? t("替代旧版") : t("被新版替代"));
+        const item = section.createEl("button", { cls: "ad-mem-graph__relitem" });
+        item.createDiv({ cls: "ad-mem-graph__reltitle", text: other.glossaryTerm || other.title || other.text });
+        item.createDiv({ cls: "ad-mem-graph__relmeta", text: label });
+        item.addEventListener("click", () => this.setFocus({ path: other.path, project: other.project }));
+      }
+    }
+    const history = this.model.termHistoryById.get(node.id);
+    if (!history?.length) return;
+    const section = drawer.createDiv({ cls: "ad-mem-graph__sec" });
+    section.createDiv({ cls: "ad-mem-graph__seclabel", text: t("术语变更历史 ({n})", { n: history.length }) });
+    for (const entry of history) {
+      const row = section.createDiv({ cls: "ad-mem-graph__body" });
+      const link = extractSourceNotes([...(entry.sources || []), ...(entry.sourceNotes || [])])[0]?.slice(2, -2) || "";
+      row.createEl("button", { cls: "ad-mem-graph__chip", text: entry.verifiedAt || entry.date })
+        .addEventListener("click", () => this.setFocus({ path: entry.path }));
+      row.createDiv({ text: `${entry.glossaryBefore || t("新增术语")} → ${entry.text}` });
+      if (link && this.sourceIsVisible(link, entry.path)) {
+        row.createEl("button", { cls: "ad-mem-graph__chip", text: t("打开原文") })
+          .addEventListener("click", () => this.openSourceNote(link, entry.path));
       }
     }
   }
@@ -1039,7 +1086,6 @@ export class MemoryGraphView extends ItemView {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Background plate
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, w, h);
 
@@ -1090,13 +1136,11 @@ export class MemoryGraphView extends ItemView {
       }
     }
 
-    // 2. Camera transform
     const scale = this.camera.scale || 1;
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(scale, scale);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 3. Project / semantic cluster halos in cluster mode
     if (this.layoutMode === "cluster" && this.layoutState.clusterCenters?.size) {
       for (const cc of this.layoutState.clusterCenters.values()) {
         if (!cc.label && !cc.isKindCluster && cc.count === 0) continue;
@@ -1125,11 +1169,9 @@ export class MemoryGraphView extends ItemView {
       }
     }
 
-    // 4. Spotlight state
-    const activeId = this.hoveredId || this.focusRootId || this.selectedId;
-    const spot = activeId ? neighborhoodOf(this.model, activeId, 2) : null;
+    const activeId = this.focusRootId || this.hoveredId || this.selectedId;
+    const spot = activeId ? neighborhoodOf(this.model, activeId, 1) : null;
 
-    // 5. Edges
     for (const edge of this.model.edges) {
       const ps = this.layoutState.positions.get(edge.source);
       const pt = this.layoutState.positions.get(edge.target);
@@ -1157,6 +1199,9 @@ export class MemoryGraphView extends ItemView {
         ctx.strokeStyle = pal.supersedes;
         ctx.lineWidth = 1.2 / scale;
         ctx.setLineDash([3 / scale, 3 / scale]);
+      } else if (edge.edgeType === "extends") {
+        ctx.strokeStyle = pal.concept;
+        ctx.lineWidth = 1.35 / scale;
       } else if (edge.edgeType === "source") {
         ctx.strokeStyle = isDirect ? pal.edgeHot : pal.sourceEdge;
         ctx.lineWidth = 0.9 / scale;
@@ -1171,6 +1216,18 @@ export class MemoryGraphView extends ItemView {
       ctx.quadraticCurveTo(cpx, cpy, pt.x, pt.y);
       ctx.stroke();
 
+      if ((edge.edgeType === "extends" || edge.edgeType === "supersedes") && inSpot) {
+        const ax = 0.0625 * ps.x + 0.375 * cpx + 0.5625 * pt.x;
+        const ay = 0.0625 * ps.y + 0.375 * cpy + 0.5625 * pt.y;
+        const angle = Math.atan2(pt.y - ay, pt.x - ax);
+        const r = 6 / scale;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(ax - r * Math.cos(angle - 0.5), ay - r * Math.sin(angle - 0.5));
+        ctx.lineTo(ax, ay);
+        ctx.lineTo(ax - r * Math.cos(angle + 0.5), ay - r * Math.sin(angle + 0.5));
+        ctx.stroke();
+      }
       if (edge.edgeType === "conflict" && inSpot) {
         ctx.setLineDash([]);
         ctx.fillStyle = pal.conflict;
@@ -1180,7 +1237,6 @@ export class MemoryGraphView extends ItemView {
       ctx.restore();
     }
 
-    // 6. Nodes & collect label candidates
     const labelCandidates = [];
     for (const node of this.model.nodes) {
       const p = this.layoutState.positions.get(node.id);
@@ -1188,8 +1244,7 @@ export class MemoryGraphView extends ItemView {
 
       const isSelf = node.id === activeId;
       const isHop1 = spot?.hop1?.has(node.id);
-      const isHop2 = spot?.hop2?.has(node.id);
-      const alpha = !spot ? 1 : isSelf || isHop1 ? 1 : isHop2 ? 0.58 : 0.12;
+      const alpha = !spot || isSelf || isHop1 ? 1 : 0.12;
       const fill = this.nodeFillColor(node, pal);
       const r = node.radius || 7;
 
@@ -1313,7 +1368,6 @@ export class MemoryGraphView extends ItemView {
 
     ctx.restore();
 
-    // 7. Screen-space LOD + greedy AABB anti-collision label pass
     if (labelCandidates.length) {
       labelCandidates.sort((a, b) => b.prio - a.prio);
       const placed = [];

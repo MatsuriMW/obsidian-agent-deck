@@ -319,3 +319,21 @@ test("canAgentReadLocalFiles 与 resolveBlockContext 按 Agent 能力自动启�
     fs.rmSync(vault, { recursive: true, force: true });
   }
 });
+
+test("显式多张技能卡按选择顺序随委派注入，私密卡和代码示例不进入载荷", async () => {
+  const vaultPath = makeVault({ script: false, memory: false });
+  const d = makeDelegator(vaultPath);
+  const cards = new Map([
+    ["技能/登记.md", "---\npath: /missing/SKILL.md\n---\n# 登记\n\n先核对变更记录。"],
+    ["技能/验收.md", "---\n---\n# 验收\n\n逐项验证预期结果。"],
+    ["技能/保密.md", "---\nprivate: true\n---\n禁止外发的技能正文"],
+    ["技能/示例.md", "# 示例\n不应出现的内容"],
+  ]);
+  d.plugin.app.vault.getAbstractFileByPath = (p) => cards.has(p) ? { path: p } : null;
+  d.plugin.app.vault.read = async (f) => cards.get(f.path);
+  const target = { file: { path: "inbox/当前.md" }, block: { text: "- TODO [[技能/登记]] [[技能/验收]] [[技能/保密]] `[[技能/示例]]`" },
+    opts: { agent: "cursor", destination: "desktop" }, prompt: "发送的任务" };
+  await d.enrichPrompt(target);
+  assert.match(target.prompt, /先核对变更记录。[\s\S]*逐项验证预期结果。/);
+  assert.doesNotMatch(target.prompt, /禁止外发的技能正文|不应出现的内容|\/missing\/SKILL\.md/);
+});

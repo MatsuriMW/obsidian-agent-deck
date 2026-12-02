@@ -66,6 +66,7 @@ export function renderDreamTab(tab, body) {
     tab.bigButton(maintBtns, t("升级图谱边与短命名"), async () => { await p.backfillMemoryOkf?.({ renameShort: true }); tab.display(); });
     tab.bigButton(maintBtns, t("润色短命名（模型）"), async () => { await p.polishMemoryShortTitles?.(); tab.display(); });
     tab.bigButton(maintBtns, t("归档超期失效记忆"), async () => { await p.archiveDeprecatedMemories?.(); tab.display(); });
+    tab.bigButton(maintBtns, t("编辑提取规则"), () => p.openMemoryRules?.());
     hub.appendChild(maint.parentElement);
   } else {
     hubSummary.textContent = t("当前模式：单文件长期记忆（{path}）。迁移到一文一条后可使用记忆看板、Base 表格、按条审阅与巩固去重。", { path: s.path || "Agent Deck/长期记忆.md" });
@@ -77,7 +78,11 @@ export function renderDreamTab(tab, body) {
   }
 
   const card = tab.card(body, t("Dreaming · 长期记忆"), t("从近 14 天日志提炼记忆，保存到笔记"));
-  tab.rowToggle(card, t("每天自动整理"), "", Boolean(s.enabled), (v) => { s.enabled = v; p.saveSettings(); });
+  tab.rowToggle(card, t("每天自动整理"), p.dreaming?.storeMode ? "" : t("请先运行「记忆：把长期记忆迁移到记忆库」"), Boolean(s.enabled), (v) => {
+    if (v && !p.dreaming?.storeMode) return p.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+    s.enabled = v;
+    p.saveSettings();
+  });
   tab.rowToggle(card, t("派发时注入相关记忆"), t("按当前任务从长期记忆里挑出最多 5 条相关条目一起发给 Agent；词面不相关时不注入"), s.inject !== false, (v) => { s.inject = v; p.saveSettings(); });
   tab.rowSegmented(
     card,

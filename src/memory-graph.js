@@ -127,7 +127,7 @@ function classifyConceptTerm(term) {
   return [...clean].length >= 3 ? "strict" : "";
 }
 
-export function buildVaultConceptCatalog(files = [], {
+function iterConceptFiles(files = [], {
   excludedDirs = [],
   memoryDir = "Agent Deck/记忆",
   incomingCounts = null,
@@ -137,8 +137,7 @@ export function buildVaultConceptCatalog(files = [], {
   const memPrefix = `${String(memoryDir || "Agent Deck/记忆").replace(/\/+$/, "").toLowerCase()}/`;
   const excluded = (Array.isArray(excludedDirs) ? excludedDirs : []).map((d) => String(d || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const exemptKeys = new Set((Array.isArray(exemptProjects) ? exemptProjects : []).map((p) => normKey(p)).filter(Boolean));
-  const byTerm = new Map();
-  const byNorm = new Map();
+  const out = [];
 
   for (const rawFile of files || []) {
     const filePath = typeof rawFile === "string" ? rawFile : String(rawFile?.path || "");
@@ -148,7 +147,7 @@ export function buildVaultConceptCatalog(files = [], {
     if (SKIP_PREFIXES.some((p) => lowPath.startsWith(p))) continue;
     if (excluded.some((d) => lowPath === d || lowPath.startsWith(`${d}/`))) continue;
 
-    const baseName = filePath.split("/").pop().slice(0, -3).trim();
+    const baseName = String(rawFile?.name || filePath.split("/").pop().slice(0, -3)).trim();
     if (!baseName) continue;
     const aliases = Array.isArray(rawFile?.aliases)
       ? rawFile.aliases
@@ -157,6 +156,16 @@ export function buildVaultConceptCatalog(files = [], {
     const isExemptProject = (nk && exemptKeys.has(nk)) || aliases.some((a) => exemptKeys.has(normKey(a)));
     if (!isExemptProject && incomingCounts && (incomingCounts.get(filePath) || 0) >= maxHubInlinks) continue;
 
+    out.push({ filePath, baseName, aliases, nk });
+  }
+  return out;
+}
+
+export function buildVaultConceptCatalog(files = [], opts = {}) {
+  const byTerm = new Map();
+  const byNorm = new Map();
+
+  for (const { filePath, baseName, aliases, nk } of iterConceptFiles(files, opts)) {
     if (nk && !byNorm.has(nk)) byNorm.set(nk, baseName);
     for (const alias of aliases) {
       const ank = normKey(alias);
@@ -184,6 +193,46 @@ export function buildVaultConceptCatalog(files = [], {
 
   const items = [...byTerm.values()].sort((a, b) => b.low.length - a.low.length || a.noteName.localeCompare(b.noteName));
   return { items, byNorm };
+}
+
+// 从 Vault 概念页的 aliases 构建 0-Token 双向同义词展开表，供查询扩展使用。
+export function buildConceptAliasMap(files = [], opts = {}) {
+  const byTrigger = new Map();
+  for (const { baseName, aliases } of iterConceptFiles(files, opts)) {
+    const groupTerms = [];
+    const seen = new Set();
+    for (const raw of [baseName, ...aliases]) {
+      const term = String(raw || "").trim();
+      if (!term || !classifyConceptTerm(term)) continue;
+      const tk = term.toLowerCase();
+      if (seen.has(tk)) continue;
+      seen.add(tk);
+      groupTerms.push(term);
+      if (groupTerms.length >= 8) break;
+    }
+    if (groupTerms.length < 2) continue;
+
+    for (const trigger of groupTerms) {
+      const tk = trigger.toLowerCase();
+      const expansions = groupTerms.filter((t) => t.toLowerCase() !== tk).slice(0, 4);
+      if (!expansions.length) continue;
+      const prev = byTrigger.get(tk);
+      if (!prev) {
+        byTrigger.set(tk, {
+          trigger,
+          low: tk,
+          canonical: baseName,
+          isAscii: /^[a-z0-9][a-z0-9 _.-]*$/i.test(trigger),
+          expansions,
+        });
+      } else {
+        const merged = [...new Set([...prev.expansions, ...expansions])].slice(0, 4);
+        byTrigger.set(tk, { ...prev, expansions: merged });
+      }
+    }
+  }
+  const triggers = [...byTrigger.values()].sort((a, b) => b.low.length - a.low.length || a.canonical.localeCompare(b.canonical));
+  return { triggers, size: triggers.length };
 }
 
 function findSpanInText(lowerText, item) {
@@ -243,8 +292,87 @@ function entryConceptKeys(entry) {
   return out;
 }
 
+function entryRefKeys(entry) {
+  const keys = [];
+  if (entry?.id) keys.push(String(entry.id).trim().toLowerCase());
+  const cleanPath = String(entry?.path || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
+  if (cleanPath) keys.push(normKey(cleanPath));
+  const fileBase = cleanPath.split("/").pop()?.trim() || "";
+  if (fileBase) keys.push(normKey(fileBase));
+  if (entry?.name) keys.push(normKey(entry.name));
+  return [...new Set(keys.filter(Boolean))];
+}
+
+function resolveExtendsTarget(byRef, raw) {
+  const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
+  if (!targetName) return null;
+  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  const full = normKey(targetName);
+  if (full && byRef.has(full)) return byRef.get(full);
+  const base = normKey(targetName.split("/").pop());
+  return base ? (byRef.get(base) || null) : null;
+}
+
+// 构建活跃记忆的 extends / 反向 extendedBy 一跳语义索引。
+export function buildExtendsGraph(activeEntries = []) {
+  const byRef = new Map();
+  const extendedBy = new Map();
+  for (const e of activeEntries) {
+    for (const k of entryRefKeys(e)) if (!byRef.has(k)) byRef.set(k, e);
+  }
+  for (const child of activeEntries) {
+    for (const raw of Array.isArray(child?.extends) ? child.extends : []) {
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (!parent || parent === child) continue;
+      const pk = parent.id || entryRefKeys(parent)[0];
+      if (!pk) continue;
+      const bucket = extendedBy.get(pk) || [];
+      if (!bucket.includes(child)) bucket.push(child);
+      extendedBy.set(pk, bucket);
+    }
+  }
+  return { byRef, extendedBy };
+}
+
+// 沿 extends（补充细则 ↔ 延伸自）扩展 1 跳强语义邻居。
+export function expandExtendsMemories(activeEntries = [], hits = new Map(), { seedEntryIds = null, limit = 6 } = {}) {
+  const active = (activeEntries || []).filter((e) => e && e.state === "有效" && !e.private && e.status !== "deprecated" && e.status !== "rejected" && e.verdict !== "refuted");
+  if (!active.length) return hits;
+  const { byRef, extendedBy } = buildExtendsGraph(active);
+  const seedIds = new Set([...hits.keys(), ...(Array.isArray(seedEntryIds) || seedEntryIds instanceof Set ? seedEntryIds : [])]);
+  if (!seedIds.size) return hits;
+  const byId = new Map(active.map((e) => [e.id, e]));
+  let added = 0;
+  for (const id of seedIds) {
+    if (added >= limit) break;
+    const entry = byId.get(id);
+    if (!entry) continue;
+    const selfLabel = String(entry.path || "").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    // 子条目补充细则：命中的母记忆 → 拉入扩展它的细则记忆
+    const pk = entry.id || entryRefKeys(entry)[0];
+    for (const child of extendedBy.get(pk) || []) {
+      if (added >= limit) break;
+      if (!hits.has(child.id)) {
+        hits.set(child.id, { hop: 1, via: `补充细则:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+    // 父条目溯源：命中细则记忆 → 拉入它延伸自的母记忆
+    for (const raw of Array.isArray(entry.extends) ? entry.extends : []) {
+      if (added >= limit) break;
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (parent && parent.id !== entry.id && !hits.has(parent.id)) {
+        hits.set(parent.id, { hop: 1, via: `延伸自:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+  }
+  return hits;
+}
+
 export function expandGraphMemories(entries = [], queryText = "", {
   seedRefs = [],
+  seedEntryIds = null,
   projectName = "",
   catalog = null,
   conceptParents = null,
@@ -256,10 +384,12 @@ export function expandGraphMemories(entries = [], queryText = "", {
 
   const seedNames = new Map(); // normKey -> display name
   const explicitSeedKeys = new Set();
+  const activeProjKey = normKey(projectName);
   const addSeed = (raw, explicit = false) => {
     const name = normalizeLinkName(raw);
     const k = normKey(name);
     if (!k || CONCEPT_STOPWORDS.has(name.toLowerCase())) return;
+    if (!explicit && activeProjKey && k === activeProjKey) return;
     if (!seedNames.has(k)) seedNames.set(k, name);
     if (explicit) explicitSeedKeys.add(k);
   };
@@ -291,7 +421,9 @@ export function expandGraphMemories(entries = [], queryText = "", {
       }
     }
   }
-  if (!seedNames.size) return hits;
+  if (!seedNames.size) {
+    return expandExtendsMemories(active, hits, { seedEntryIds, limit });
+  }
 
   const hop1Entries = [];
   for (const e of active) {
@@ -348,7 +480,7 @@ export function expandGraphMemories(entries = [], queryText = "", {
       }
     }
   }
-  return hits;
+  return expandExtendsMemories(active, hits, { seedEntryIds, limit: Math.max(4, limit) });
 }
 
 export function suggestConceptPromotions(entries = [], { existingNotes = null, minCount = 5 } = {}) {

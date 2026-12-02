@@ -149,10 +149,42 @@ test("记忆图谱数据建模：过滤、冲突/替代边、候选概念与邻�
   assert.equal(pendingOnly.stats.memories, 2);
 
   const conflictOnly = buildMemoryGraphModel(entries, { onlyConflicts: true });
-  assert.equal(conflictOnly.stats.memories, 1);
+  assert.equal(conflictOnly.stats.memories, 2);
 
   const withArchived = buildMemoryGraphModel(entries, { includeArchived: true });
   assert.equal(withArchived.stats.memories, 6);
+});
+
+test("项目首屏与一跳邻域：隐藏待审和旧版，从可审条目直接打开例外节点", () => {
+  const entries = makeSampleEntries();
+  const model = buildMemoryGraphModel(entries, { project: "Agent Deck", onlyVerified: true, rootPath: entries[0].path, includeSources: true });
+  assert.equal(model.rootId, "mem:m-1");
+  assert.ok(model.nodeById.has("src:[[日记/2026_11_20#^mem-111]]"));
+  assert.ok(!model.nodeById.has("mem:m-5"));
+  assert.ok(!model.nodeById.has("mem:m-3"));
+  assert.ok(!model.nodeById.has("mem:m-2"));
+  assert.equal(model.relationsById.get(model.rootId).find((rel) => rel.type === "conflict")?.other.id, "m-2");
+  const pending = buildMemoryGraphModel(entries, { project: "agent-deck", onlyVerified: true, rootPath: entries[1].path });
+  assert.equal(pending.rootId, "mem:m-2");
+  assert.deepEqual(pending.nodes.filter((n) => n.nodeType === "memory").map((n) => n.id).sort(), ["mem:m-1", "mem:m-2"]);
+});
+
+test("已批准的术语历史按定义衔接形成替代链，补充和块级来源保持各自关系", () => {
+  const change = (id, text, glossaryBefore) => ({
+    id, text, glossaryBefore, path: `记忆/${id}.md`, project: "agent-deck", verified: true, status: "active",
+    glossaryTerm: "Direct Recall Hook", glossaryPath: "Projects/agent-deck/术语表.md", verifiedAt: `2026-12-02T09:0${id}:00Z`,
+    sourceNotes: [`[[术语更正#^mem-${id}]]`],
+  });
+  const entries = [change("3", "第三版", "第二版"), change("1", "第一版", "初始版"), change("2", "第二版", "第一版")];
+  entries.push({ id: "detail", verified: true, project: "agent-deck", path: "记忆/补充.md", extends: ["[[记忆/3]]"] },
+    { ...change("4", "待审版", "第三版"), verified: false, status: "proposed" });
+  const current = buildMemoryGraphModel(entries, { onlyVerified: true, includeSources: true, rootPath: "记忆/3.md" });
+  assert.deepEqual(current.termHistoryById.get("mem:3").map((entry) => entry.id), ["3", "2", "1"]);
+  assert.ok(current.nodeById.has("src:[[术语更正#^mem-3]]"));
+  assert.deepEqual(current.edges.find((e) => e.edgeType === "extends"), { source: "mem:detail", target: "mem:3", edgeType: "extends" });
+  assert.ok(!current.nodeById.has("mem:2"));
+  const history = buildMemoryGraphModel(entries, { onlyVerified: true, includeArchived: true, rootPath: "记忆/2.md" });
+  assert.deepEqual(history.edges.filter((e) => e.edgeType === "supersedes").map(({ source, target }) => [source, target]), [["mem:2", "mem:1"], ["mem:3", "mem:2"]]);
 });
 
 test("记忆图谱物理布局：Force 与 Cluster（含 >40 节点 Barnes-Hut 路径）收敛且无 NaN", () => {
@@ -253,15 +285,14 @@ function makeDomEl(tag = "div") {
 
 test("MemoryGraphView：双风格切换、交互筛选、检查抽屉动作与生命周期清理", async () => {
   assert.deepEqual(MEMORY_GRAPH_STYLES, ["editorial", "observatory"]);
-  const entries = makeSampleEntries();
-  const stateCalls = [];
+  const entries = [...makeSampleEntries(), { id: "private", path: "private.md", text: "私密", private: true }];
+  const reviewCalls = [];
   const openedLinks = [];
-  let refreshedBoards = 0;
   let saved = 0;
   const plugin = {
     settings: { ui: { memoryGraphStyle: "editorial", memoryGraphLayout: "force", memoryGraphColorBy: "kind" } },
     saveSettings: async () => { saved++; },
-    refreshMemoryBoards: async () => { refreshedBoards++; },
+    reviewMemories: ({ path }) => reviewCalls.push(path),
     app: {
       vault: { getFiles: () => [{ path: "Agent Deck/记忆/m-1.md", basename: "m-1" }] },
       metadataCache: {
@@ -273,7 +304,6 @@ test("MemoryGraphView：双风格切换、交互筛选、检查抽屉动作与�
       storeMode: true,
       cfg: { hitStats: { "m-1": { count: 4 } } },
       loadEntries: async () => entries,
-      setEntryState: async (path, st) => { stateCalls.push({ path, st }); return true; },
       syncOverview: async () => "",
     },
   };
@@ -284,7 +314,22 @@ test("MemoryGraphView：双风格切换、交互筛选、检查抽屉动作与�
 
   await view.onOpen();
   assert.equal(view.contentEl.getAttribute("data-style"), "editorial");
-  assert.equal(view.model.stats.memories, 5);
+  assert.equal(view.model.stats.memories, 3);
+  view.onlyVerified = false;
+  view.rebuildModel();
+
+  await view.refresh({ scope: { project: "Agent Deck" }, fit: true });
+  assert.ok(view.model.nodes.filter((n) => n.nodeType === "memory").every((n) => n.project === "agent-deck"));
+  await view.refresh({ scope: { path: "Agent Deck/记忆/m-1.md" }, fit: true });
+  assert.equal(view.focusRootId, "mem:m-1");
+  assert.equal(view._clearFocus.hidden, false);
+  assert.ok(view.model.edges.every(({ source, target }) => source === view.focusRootId || target === view.focusRootId));
+  assert.ok(view.model.nodeById.has("src:[[日记/2026_11_20#^mem-111]]"));
+  await view._clearFocus.click();
+  assert.equal(view.focusRootId, "");
+  await view.refresh({ scope: {} });
+  view.onlyVerified = false;
+  view.rebuildModel();
 
   // Switch between visual themes & layouts and ensure persistence
   view.setVisualStyle("observatory");
@@ -300,13 +345,11 @@ test("MemoryGraphView：双风格切换、交互筛选、检查抽屉动作与�
   // Draw explicitly into mock 2D context without errors
   view.draw();
 
-  // Select pending memory m-2 and trigger confirm button from Inspector drawer
   view.selectNode("mem:m-2", { panTo: true });
-  const confirmBtn = view._drawerEl.all().find((el) => el.tag === "button" && el.textContent === "✓ 确认");
-  assert.ok(confirmBtn, "confirm button renders in Inspector drawer for pending memory");
-  await confirmBtn.click();
-  assert.deepEqual(stateCalls, [{ path: "Agent Deck/记忆/m-2.md", st: "有效" }]);
-  assert.equal(refreshedBoards, 1);
+  const review = view._drawerEl.all().find((el) => el.tag === "button" && el.textContent === "审阅记忆");
+  assert.ok(review);
+  await review.click();
+  assert.deepEqual(reviewCalls, ["Agent Deck/记忆/m-2.md"]);
 
   view.includeSources = true;
   view.rebuildModel();

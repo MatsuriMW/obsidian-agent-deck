@@ -27,6 +27,7 @@ const {
   assignTeamToRoles,
   buildCopilotPlanPrompt,
   buildCopilotFixPrompt,
+  formatWorkbenchMemoryBrief,
   parseCopilotPlanResponse,
   fallbackCopilotPlan,
   isQuotaOrProviderErrorText,
@@ -2559,4 +2560,34 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
     else globalThis.requestAnimationFrame = prevRaf;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("P2: formatWorkbenchMemoryBrief 输出四槽位 <400 字简报并注入 buildCopilotPlanPrompt", () => {
+  const brief = formatWorkbenchMemoryBrief({
+    projectName: "agent-deck",
+    staticPicked: [
+      { id: "m-s1", kind: "preference", text: "方案先给结论并标注来源出处，避免空话" },
+    ],
+    dynamicPicked: [
+      { id: "m-d1", kind: "fact", text: "最近 14 天刚把 memory-query 升到 v13" },
+    ],
+    picked: [
+      { id: "m-p1", kind: "lesson", project: "agent-deck", text: "修改打包脚本前需确认主包不超过 3.8MB 上限" },
+    ],
+    details: [
+      { entry: { id: "m-p1", kind: "lesson", project: "agent-deck", text: "修改打包脚本前需确认主包不超过 3.8MB 上限" }, projectMatch: true, why: ["项目:agent-deck"] },
+      { entry: { id: "m-g1", kind: "lesson", text: "子进程例外规则：Windows 传 windowsHide" }, why: ["图谱:补充细则:子进程"] },
+      { entry: { id: "m-s1", kind: "preference", text: "方案先给结论并标注来源出处，避免空话" }, why: ["常驻画像"] },
+    ],
+    maxChars: 400,
+  });
+  assert.ok(brief.length > 0 && brief.length <= 400, `len=${brief.length}`);
+  assert.match(brief, /当前项目坑：.*3\.8MB/);
+  assert.match(brief, /常驻偏好：.*先给结论/);
+  assert.match(brief, /关联概念：.*windowsHide/);
+  assert.match(brief, /近期动态：.*v13/);
+
+  const prompt = buildCopilotPlanPrompt({ goal: "优化工作台性能", projectName: "agent-deck", memoryBrief: brief });
+  assert.match(prompt, /记忆库多视角预检简报/);
+  assert.match(prompt, /当前项目坑：/);
 });

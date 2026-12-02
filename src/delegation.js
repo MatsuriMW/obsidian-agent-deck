@@ -1,6 +1,7 @@
 import { readConversation } from "./conversation.js";
 import { createHash, randomUUID } from "crypto";
-import { cardPathOf, skillRefIn } from "./skill-cards.js";
+import { splitCard } from "./skill-cards.js";
+import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLinkTargets } from "./skill-card-context.js";
 import { updateNote } from "./note-updates.js";
 import { parseThread, replyPromptText, lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-replies.js";
 import { inboxAdd } from "./reply-inbox.js";
@@ -43,7 +44,7 @@ import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.j
 import {
   ancestorLines, withContext, freshTaskText, stripInternalIdentifiers,
   buildDelegationPayload, buildPromptFromContext, createDelegationRunner, HarnessPipeline,
-  renderContextBundle,
+  renderContextBundle, isMemoryLinkPath,
 } from "./harness.js";
 import {
   findAgentBinary,
@@ -405,10 +406,10 @@ export function findDraftLink(lines = [], block = null) {
 }
 
 function draftFieldsOf(raw = "") {
-  const fm = /^---\n([\s\S]*?)\n---/.exec(String(raw || ""));
+  const { fm } = splitCard(raw);
   if (!fm) return { status: "", cwd: "", project: "" };
   const readVal = (key) => {
-    const m = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(fm[1]);
+    const m = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(fm);
     if (!m) return "";
     const v = m[1].trim();
     if (v.startsWith('"') && v.endsWith('"')) {
@@ -486,33 +487,38 @@ export class Delegator {
       block,
       opts: { ...opts, entryMapMode: effectiveEntryMap },
     });
-    return { file, lines, block, title, name, ...payload };
+    return { file, lines, block, title, name, opts, ...payload };
   }
 
-  // 草稿与派发共用：收集技能路径、引用笔记绝对路径、记忆查询提示与问答回灌；
+  skillCardPreview({ file, block, contextLines, opts }, draft = "") {
+    return renderSkillCards(this.plugin.app, {
+      sourcePath: file?.path,
+      task: [...(contextLines || []), block?.text || ""].join("\n"),
+      draft,
+      localFiles: !opts?.agent || canAgentReadLocalFiles(opts.agent, opts.destination || ""),
+      excludedDirs: this.settings?.delegate?.excludedDirs,
+    });
+  }
+
+  // 草稿与派发共用：收集技能卡、引用笔记绝对路径、记忆查询提示与问答回灌；
   // 有 bundle 时写入对应槽位按「前稳后动」重渲，草稿（useRawPrompt）或独立调用则保留当前 prompt 正文并幂等补全。
   async enrichPrompt(resolved, skillRaw = "", { useRawPrompt = false } = {}) {
     const vault = this.plugin?.app?.vault;
     if (!vault || !resolved) return resolved;
     try {
-      const scanLines = [
-        ...(Array.isArray(resolved.contextLines) ? resolved.contextLines : []),
-        ...String(resolved.block?.text || "").split("\n"),
-      ];
-      // 代码块与行内代码里出现的 [[...]] 只是文字，不是引用。
-      const fenced = J.fencedLines(scanLines);
-      const scan = scanLines.map((line, i) => (fenced.has(i) ? "" : line.replace(/`[^`]*`/g, ""))).join("\n");
+      const task = [...(resolved.contextLines || []), resolved.block?.text || ""].join("\n");
+      const skillOptions = { sourcePath: resolved.file?.path, task, draft: skillRaw };
+      const skillNames = new Set(requestedSkillCards(this.plugin.app, skillOptions).map((card) => card.name));
       const notePaths = [];
       const privatePaths = resolved.bundle?.privatePaths instanceof Set ? resolved.bundle.privatePaths : new Set();
       const excludedDirs = this.settings?.delegate?.excludedDirs || [];
-      for (const m of scan.matchAll(/\[\[([^\]|#]+)/g)) {
-        const name = m[1].trim();
+      for (const name of skillLinkTargets(task)) {
         const skillBase = name.replace(/^技能\//, "").replace(/\.md$/i, "");
-        if (!name || name.startsWith("技能/") || vault.getAbstractFileByPath(`技能/${skillBase}.md`)) continue;
+        if (!name || name.startsWith("技能/") || skillNames.has(skillBase)) continue;
         const dest = this.plugin.app.metadataCache?.getFirstLinkpathDest?.(name, resolved.file?.path || "");
         // 任务块自己、以及它挂着的派发载荷/草稿、隐私排除目录与 private: true 笔记都不是素材。
         if (!dest || dest.extension !== "md" || dest.path === resolved.file?.path || dest.path.startsWith("Agent Deck/派发/")) continue;
-        if (privatePaths.has(dest.path) || isPathExcluded(dest.path, excludedDirs)) continue;
+        if (privatePaths.has(dest.path) || isPathExcluded(dest.path, excludedDirs) || isMemoryLinkPath(this.plugin, dest.path)) continue;
         if (this.plugin?.readNote) {
           try {
             const raw = await this.plugin.readNote(dest.path);
@@ -535,23 +541,21 @@ export class Delegator {
         contextLines: resolved.contextLines || [],
         blockText: resolved.block?.text || "",
       });
-      const hintProject = resolved.projectName || dispatchTarget.projectName || "";
-      const repoRuleFiles = detectRepoRuleFiles(dispatchTarget.folder, this.vaultPath);
+      const hintProject = resolved.projectName ?? (dispatchTarget.projectName || "");
+      const repoRuleFiles = detectRepoRuleFiles(resolved.cwd || dispatchTarget.folder, this.vaultPath);
       const hasEntryMap = Boolean(resolved.bundle?.stats?.entryMapMode && resolved.bundle?.stats?.inlinedLinks > 0);
       const memoryHint = await this.memoryToolHint({ projectName: hintProject, repoRuleFiles, hasEntryMap });
       const replyText = replyPromptText(parseThread(resolved.lines, resolved.block));
-      const plainSkill = [...scan.matchAll(/\[\[([^\]|#]+)/g)]
-        .map((m) => m[1].trim().replace(/\.md$/i, ""))
-        .find((name) => vault.getAbstractFileByPath(`技能/${name}.md`)) || "";
-      const skillName = (skillRefIn(skillRaw) || skillRefIn(scan) || plainSkill).replace(/\.md$/i, "");
-      const cardFile = skillName ? vault.getAbstractFileByPath(`技能/${skillName}.md`) : null;
-      const skillPath = cardFile ? cardPathOf(await vault.read(cardFile)) : "";
-      const skillLine = skillPath ? `${t("使用技能：")}${skillName}（${skillPath}）——先读这个文件，按其中流程执行。` : "";
+      const skillLine = await this.skillCardPreview(resolved, skillRaw);
 
       if (resolved.bundle && !useRawPrompt) {
         const b = resolved.bundle;
-        if (memoryHint && !b.prefix.memoryHint) b.prefix.memoryHint = memoryHint;
-        if (skillLine && !b.prefix.skillLine) b.prefix.skillLine = skillLine;
+        if (memoryHint && !b.prefix.memoryHint) {
+          const [stable, ...details] = memoryHint.split("\n");
+          b.prefix.memoryHint = stable;
+          if (details.length) (b.entries.extraSections ||= []).unshift(details.join("\n"));
+        }
+        b.prefix.skillLine = skillLine;
         if (notePathsBlock && !b.entries.notePaths) b.entries.notePaths = notePathsBlock;
         if (replyText && !b.tail.replyText) b.tail.replyText = replyText;
         if (b.stats) {
@@ -565,7 +569,8 @@ export class Delegator {
       }
 
       // 草稿（useRawPrompt）或独立调用：保留当前 prompt 正文，稳定段放前面，每轮变的 replyText 放末尾（前稳后动），且各段幂等不重复。
-      const pre = [memoryHint, skillLine, notePathsBlock]
+      resolved.prompt = replaceSkillCardSection(resolved.prompt, skillLine);
+      const pre = [memoryHint, notePathsBlock]
         .filter((s) => s && !resolved.prompt.includes(s === notePathsBlock ? notesHead : s));
       if (pre.length) resolved.prompt = `${pre.join("\n\n")}\n\n${resolved.prompt}`;
       if (replyText && !resolved.prompt.includes(replyText)) resolved.prompt = `${resolved.prompt}\n\n${replyText}`;
@@ -605,7 +610,7 @@ export class Delegator {
           const entry = findProjectQuickstartEntry(this.vaultPath, projectName);
           if (entry) parts.push(t("项目入口：vault-outline {entry}", { entry: JSON.stringify(entry) }));
         }
-        parts.push(t("图谱：graph \"概念\"｜目录：index｜单条：read <id/文件名>｜近期：recent 10"));
+        parts.push(t("画像：profile｜图谱：graph \"概念\"｜目录：index｜单条：read <id/文件名>｜近期：recent 10"));
         parts.push(t("全库：vault-find \"关键词\"｜vault-outline <笔记>｜vault-read <笔记#章节>｜vault-related <笔记>"));
         if (topics.length) parts.push(t("常见主题：{topics}", { topics: topics.join(" / ") }));
       } else if (hasEntryMap) {
@@ -618,6 +623,25 @@ export class Delegator {
     } catch { return ""; }
   }
 
+  async readLinkedDraft({ lines, block }) {
+    const path = findDraftLink(lines, block);
+    return path ? await this.readDraft(path, null, { consume: false }) : null;
+  }
+
+  async enrichDispatchDraft(resolved, draft) {
+    if (!draft) return this.enrichPrompt(resolved);
+    resolved.prompt = draft.body;
+    return this.enrichPrompt(resolved, draft.raw, { useRawPrompt: true });
+  }
+
+  async archiveDispatchDraft(resolved, draft) {
+    const sent = await this.readDraft(draft.path.replace(/\.md$/i, ""), resolved, {
+      expectedRaw: draft.raw, sentBody: resolved.prompt,
+    });
+    if (!sent) throw new Error(t("派发草稿已变化，请重新确认后发送"));
+    return sent;
+  }
+
   // 载荷快照：没有草稿时先把富化写进 payload 再落盘，让"文件为准"这句话站得住。
   async payloadSnapshot(resolved, draft, agent, meta = {}) {
     if (!draft) await this.enrichPrompt(resolved);
@@ -625,16 +649,19 @@ export class Delegator {
   }
 
   // 读草稿：只有 frontmatter 仍为 status: draft 才算待发草稿；消费后标成 dispatched 并更新笔记链接文案。
-  async readDraft(draftPath, resolved, { consume = true } = {}) {
+  async readDraft(draftPath, resolved, { consume = true, expectedRaw = null, sentBody = null } = {}) {
     try {
       const relPath = `${draftPath}.md`;
       const bare = draftPath.replace(/\.md$/, "");
       const file = this.plugin.app.vault.getAbstractFileByPath(relPath);
       if (!file) return null;
-      const raw = await this.plugin.app.vault.read(file);
+      const vault = this.plugin.app.vault;
+      const raw = await vault.read(file);
+      if (expectedRaw !== null && raw !== expectedRaw) return null;
       const fields = draftFieldsOf(raw);
       if (fields.status !== "draft") return null;
-      const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, "").trim();
+      const { head, body: rawBody } = splitCard(raw);
+      const body = rawBody.trim();
       if (!body) return null;
       if (!consume) {
         return {
@@ -648,10 +675,19 @@ export class Delegator {
           ...(fields.project ? { project: fields.project } : {}),
         };
       }
-      const next = raw
+      const updatedHead = head
         .replace(/^status: .*$/m, "status: dispatched")
         .replace(/^(created: .+)$/m, `$1\ndispatched: ${new Date().toISOString()}`);
-      if (next !== raw) await this.plugin.app.vault.modify(file, next);
+      const next = updatedHead + (sentBody === null ? raw.slice(head.length) : `\n${sentBody}\n`);
+      if (typeof vault.process === "function") {
+        let written = false;
+        await vault.process(file, (current) => {
+          if (current !== raw) return current;
+          written = true;
+          return next;
+        });
+        if (!written) return null;
+      } else await vault.modify(file, next);
       const hash = createHash("sha256").update(next).digest("hex").slice(0, 16);
       if (resolved?.file?.path) {
         await updateNote(this.plugin, resolved.file.path, (text) => {
@@ -799,7 +835,7 @@ export class Delegator {
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
     const trace = new RunTrace({ agent, traceDir: opts.traceDir });
     const ctxSpan = trace.startSpan("context.resolve");
-    const resolved = await this.resolveBlockContext(opts, t("光标要放在一个列表项里"));
+    let resolved = await this.resolveBlockContext(opts, t("光标要放在一个列表项里"));
     trace.endSpan(ctxSpan, "ok", { linkCount: resolved.bundle?.stats?.linkCount || 0 });
     const target = resolveDispatchFolder({
       settings: this.settings,
@@ -840,10 +876,10 @@ export class Delegator {
       cwd = this.vaultPath;
       projectName = "";
       autoProject = null;
+      resolved = await this.resolveBlockContext({ ...opts, lines: resolved.lines, block: resolved.block, memoryProjectName: "" }, t("光标要放在一个列表项里"));
     }
     // 优先用挂在任务块下面的草稿：用户改过的内容就是这一趟真正要发的内容。
-    const draftPath = findDraftLink(resolved.lines, resolved.block);
-    const draft = draftPath ? await this.readDraft(draftPath, resolved) : null;
+    let draft = await this.readLinkedDraft(resolved);
     if (draft?.cwd && !validExplicitCwd && !opts.explicitVault && folderExists(draft.cwd)) {
       cwd = draft.cwd;
       projectName = draft.project || projectName || path.basename(draft.cwd);
@@ -851,9 +887,8 @@ export class Delegator {
     resolved.projectName = projectName;
     resolved.cwd = cwd;
     if (draft) {
-      // 草稿正文可能被手改（比如加了 [[技能/x]]），基于草稿正文幂等富化且不让 bundle 覆盖草稿。
-      resolved.prompt = draft.body;
-      await this.enrichPrompt(resolved, draft.raw || "", { useRawPrompt: true });
+      await this.enrichDispatchDraft(resolved, draft);
+      draft = await this.archiveDispatchDraft(resolved, draft);
     }
     // 载荷快照：先富化再落盘。payload 里缺了引用笔记 / 技能路径 / 记忆查询用法，
     // 而 prompt 写着"两者冲突时以文件为准"，那句话就名不副实。
@@ -888,7 +923,10 @@ export class Delegator {
     if (opts.ambient) setAmbientSession(this.settings, job.id, true);
     // 记下载荷路径与派发时的 hash：之后若文件被改，说明人动过手，可以单独取用。
     if (payload) { job.payloadPath = payload.path; job.payloadHash = payload.hash; }
-    if (resolved.bundle?.stats) job.contextStats = { ...resolved.bundle.stats };
+    if (resolved.bundle?.stats) {
+      job.contextStats = { ...resolved.bundle.stats };
+      if (draft) Object.assign(job.contextStats, { memoryIds: [], memoryCount: 0 });
+    }
     job.traceId = trace.traceId;
     trace.jobId = job.id;
     trace.project = projectName;
@@ -1096,7 +1134,7 @@ export class Delegator {
       && rememberProjectFolder(this.settings, projectName, target.explicit)) this.plugin.saveSettings?.();
     resolved.projectName = projectName;
     resolved.cwd = cwd;
-    await this.enrichPrompt(resolved);
+    await this.enrichDispatchDraft(resolved, await this.readLinkedDraft(resolved));
     const job = this.buildJobBase({
       agent,
       name: resolved.name,
@@ -1180,7 +1218,8 @@ export class Delegator {
       && rememberProjectFolder(this.settings, projectName, target.explicit)) this.plugin.saveSettings?.();
     resolved.projectName = projectName;
     resolved.cwd = cwd;
-    await this.enrichPrompt(resolved);
+    const draft = await this.readLinkedDraft(resolved);
+    await this.enrichDispatchDraft(resolved, draft);
     const { lines, block, name, question, prompt } = resolved;
     // 交互式 claude 在没信任过的目录里会先停在信任提示上，任务就不会自己跑：和后台委派一样换到信任过的目录，库用 --add-dir 加进去
     const extraArgs = [];
@@ -1223,6 +1262,7 @@ export class Delegator {
       model,
       effort,
       handoff: true,
+      contextStats: resolved.bundle?.stats,
       cli: true,
       app: agent === "codex" ? "codex_cli_rs" : "cli",
       step: t("在终端里开 {agent}", { agent: agentName }),
@@ -1276,6 +1316,10 @@ export class Delegator {
       await Promise.allSettled([taskFile, ps1File].filter(Boolean).map(file => fsp.unlink(file)));
       throw error;
     }
+    if (draft) {
+      try { await this.archiveDispatchDraft(resolved, draft); }
+      catch { this.plugin.notice(t("已打开终端，草稿已变化，请核对派发载荷"), 8000); }
+    }
     this.jobs[job.id] = job;
     this.plugin.saveJobs();
     this.plugin.notice(t("已在 {terminal} 里开 {agent}", { terminal: term === "terminal" ? t("系统终端") : (TERMINAL_NAME[term] || t("终端")), agent: agentName }), 6000);
@@ -1321,8 +1365,16 @@ export class Delegator {
     return buildPromptFromContext(this.plugin, opts);
   }
 
+  recordDeliveredMemories(job) {
+    if (!job.contextStats?.memoryIds?.length || job.contextStats.memoryDelivered) return;
+    this.plugin.dreaming?.recordHits(job.contextStats.memoryIds);
+    job.contextStats.memoryDelivered = true;
+    this.saveJobs();
+  }
+
   onSession(job, sid) {
     job.sessionId = sid;
+    if (job.handoff) this.recordDeliveredMemories(job);
     if (job.ambient || isAmbientSession(this.settings, job.id)) {
       job.ambient = true;
       setAmbientSession(this.settings, [sid, job.id], true);
@@ -1385,6 +1437,7 @@ export class Delegator {
   }
 
   async onDone(job) {
+    this.recordDeliveredMemories(job);
     try { if (job._linkPromise) await job._linkPromise; } catch { /* link failed */ }
     this.refreshUI();
     const agent = AGENTS[job.agent];

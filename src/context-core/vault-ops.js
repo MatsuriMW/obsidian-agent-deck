@@ -5,8 +5,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../outline.js";
 import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, terms } from "../memory-query-core.js";
-import { normalizeLinkName } from "../memory-graph.js";
-import { mcpSettingsOf, readVaultFileStrict } from "./config.js";
+import { parseSourceLine } from "../memory-store.js";
+import { buildConceptAliasMap, normalizeLinkName } from "../memory-graph.js";
+import { mcpSettingsOf, memoryDirOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
 import {
   BLOCK_ID_SUFFIX_RE,
@@ -444,6 +445,7 @@ export function formatVaultOutline(res) {
 
 export function vaultRead(vault, ref, {
   startLine = 0,
+  endLine = 0,
   startChar = 0,
   maxLines = 120,
   maxChars = 6000,
@@ -526,6 +528,7 @@ export function vaultRead(vault, ref, {
     }
   }
 
+  if (endLine > 0) sliceEnd = Math.max(sliceStart, Math.min(sliceEnd, endLine));
   const filtered = [];
   let skippedAiLines = 0;
   for (let i = sliceStart; i < sliceEnd; i++) {
@@ -793,4 +796,57 @@ export function formatVaultRelated(res) {
     for (const m of res.memories) rows.push(`- [[${m.name}]] (${m.id}) — ${m.why}：${m.text}`);
   }
   return rows.join("\n");
+}
+
+// 复用 Vault 索引缓存构建 0-Token 概念别名展开表（不触发 FTS 重建）。
+export function loadVaultAliasMap(vault, indexOpts = {}) {
+  const idx = loadVaultIndex(vault, { ...indexOpts, disableFts: true });
+  const items = [];
+  for (const meta of idx.byPath.values()) {
+    if (!meta || meta.private || meta.isGenerated || !meta.aliases?.length) continue;
+    items.push({ path: meta.path, name: meta.name, aliases: meta.aliases });
+  }
+  const relMemDir = path.relative(vault, memoryDirOf(vault, { configDir: indexOpts?.configDir || "" })).replace(/\\/g, "/");
+  return buildConceptAliasMap(items, {
+    excludedDirs: idx.excludedDirs || [],
+    memoryDir: relMemDir || "Agent Deck/记忆",
+  });
+}
+
+// Hybrid 原文块联动：按记忆 sources 的 [[笔记#^mem-*]] 锚点读取原笔记片段，受隐私闸门约束。
+export function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420, indexOpts = {} } = {}) {
+  if (!vault || !entry || entry.private) return "";
+  const sources = Array.isArray(entry?.sources) ? entry.sources : [];
+  if (!sources.length) return "";
+  const candidates = sources.map((raw) => {
+    const parsed = parseSourceLine(raw);
+    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim();
+    return { ...parsed, ref, anchored: Boolean(ref?.includes("#^")) };
+  }).filter((source) => source.ref && (source.anchored || (source.quoted && source.from > 0 && source.to >= source.from)));
+  candidates.sort((a, b) => Number(b.anchored) - Number(a.anchored));
+  const compact = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  for (const source of candidates.slice(0, 2)) {
+    const opts = {
+      maxLines, maxChars, indexOpts,
+      ...(/#\^mem-/i.test(source.ref) || (source.quoted && source.kind === "AI 记录") ? { includeAiLogs: true } : {}),
+    };
+    const quote = compact(source.quote);
+    const format = (res, link) => {
+      if (!res?.ok || !res.content) return "";
+      const excerpt = compact(res.content);
+      if (!excerpt || (quote && !excerpt.includes(quote))) return "";
+      const clipped = excerpt.length > maxChars ? `${excerpt.slice(0, maxChars - 1)}…` : excerpt;
+      return `[[${link}]] — ${clipped}`;
+    };
+    if (source.anchored) {
+      const anchored = format(vaultRead(vault, `[[${source.ref}]]`, opts), source.ref);
+      if (anchored) return anchored;
+    }
+    if (!quote || source.from <= 0 || source.to < source.from) continue;
+    const target = source.target;
+    const byLine = vaultRead(vault, `[[${target}]]`, { ...opts, startLine: source.from, endLine: source.to });
+    const verified = format(byLine, target);
+    if (verified) return `${verified}（第 ${source.from}—${source.to} 行核对）`;
+  }
+  return "无法定位可核验的原文摘录（锚点、行号或原文可能已变更）";
 }

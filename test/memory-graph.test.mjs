@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildConceptAliasMap,
+  buildExtendsGraph,
   buildVaultConceptCatalog,
   deriveShortMemoryTitle,
+  expandExtendsMemories,
   expandGraphMemories,
   extractSourceNotes,
   matchConceptLinks,
@@ -146,4 +149,74 @@ test("suggestConceptPromotions 聚合高频概念并区分未建页虚节点与�
   assert.equal(promo.denseConcepts.length, 1);
   assert.equal(promo.denseConcepts[0].name, "Obsidian");
   assert.ok(!promo.all.some((x) => x.name === "方法"), "停用词不进入升格建议");
+});
+
+test("buildConceptAliasMap 收集概念别名映射并跳过停用词/记忆目录/枢纽", () => {
+  const aliasMap = buildConceptAliasMap([
+    { path: "Concepts/红利股.md", basename: "红利股", aliases: ["老登股", "高股息股"] },
+    { path: "Concepts/方法.md", basename: "方法", aliases: ["办法"] },
+    { path: "Agent Deck/记忆/2026-11-20-x.md", basename: "2026-11-20-x", aliases: ["记忆里的词"] },
+    { path: "Agent Deck/Agent Deck.md", basename: "Agent Deck", aliases: ["AD"] },
+  ], { memoryDir: "Agent Deck/记忆", hubNames: ["Agent Deck"] });
+  const hit = aliasMap.triggers.find((x) => x.low === "老登股");
+  assert.equal(hit?.canonical, "红利股");
+  assert.ok(hit?.expansions.includes("高股息股"));
+  assert.ok(!aliasMap.triggers.some((x) => x.low === "办法"), "停用词概念不得注册别名");
+  assert.ok(!aliasMap.triggers.some((x) => x.low === "记忆里的词"), "记忆目录自身文件不得参与别名表");
+  assert.ok(!aliasMap.triggers.some((x) => x.low === "ad"), "枢纽笔记别名不扩张");
+});
+
+test("P1: buildExtendsGraph 与 expandExtendsMemories / expandGraphMemories 双向 1 跳强连通扩散", () => {
+  const entries = [
+    {
+      id: "m-parent",
+      name: "父规则",
+      path: "Agent Deck/记忆/父规则.md",
+      kind: "lesson",
+      state: "有效",
+      concepts: ["[[子进程]]"],
+      text: "所有子进程调用必须走 security.js 封装",
+    },
+    {
+      id: "m-child",
+      name: "子细则",
+      path: "Agent Deck/记忆/子细则.md",
+      kind: "lesson",
+      state: "有效",
+      extends: ["[[Agent Deck/记忆/父规则]]"],
+      text: "Windows 端还要强制开启 windowsHide: true 以防闪窗",
+    },
+    {
+      id: "m-sup",
+      name: "已淘汰子细则",
+      path: "Agent Deck/记忆/已淘汰子细则.md",
+      kind: "lesson",
+      state: "已被替代",
+      extends: ["[[Agent Deck/记忆/父规则]]"],
+      text: "旧方案",
+    },
+  ];
+  const g = buildExtendsGraph(entries.filter((e) => e.state === "有效"));
+  assert.deepEqual(g.extendedBy.get("m-parent").map((e) => e.id), ["m-child"]);
+  assert.ok(g.byRef.get("m-parent"));
+
+  const expanded = expandExtendsMemories(entries, new Map(), { seedEntryIds: ["m-parent"] });
+  const childHit = expanded.get("m-child");
+  assert.ok(childHit, "命中父规则时应 1 跳拉出子细则");
+  assert.match(childHit.via, /补充细则:/);
+  assert.equal(expanded.has("m-sup"), false, "已失效子细则不拉出");
+
+  const graphFromChild = expandGraphMemories(entries, "", { seedEntryIds: ["m-child"], limit: 6 });
+  assert.match(graphFromChild.get("m-parent")?.via || "", /延伸自:/, "从子细则也能反向溯源到父规则");
+
+  // 环路、自环与私密子条目安全性
+  const cyclic = [
+    { id: "m-c1", name: "A", path: "Agent Deck/记忆/A.md", kind: "lesson", state: "有效", extends: ["[[B]]", "[[A]]", "[[缺失]]"], text: "环 A" },
+    { id: "m-c2", name: "B", path: "Agent Deck/记忆/B.md", kind: "lesson", state: "有效", extends: ["[[A]]"], text: "环 B" },
+    { id: "m-priv", name: "P", path: "Agent Deck/记忆/P.md", kind: "lesson", state: "有效", private: true, extends: ["[[A]]"], text: "sk-priv" },
+  ];
+  const cycHit = expandExtendsMemories(cyclic, new Map(), { seedEntryIds: ["m-c1"] });
+  assert.equal(cycHit.has("m-c2"), true);
+  assert.equal(cycHit.has("m-c1"), false);
+  assert.equal(cycHit.has("m-priv"), false);
 });

@@ -36,6 +36,8 @@ export const nodeTestBatches = [
     "memory-graph-view.test.mjs",
     "context-core.test.mjs",
     "mcp-clients.test.mjs",
+    "recall-hook.test.mjs",
+    "project-glossary.test.mjs",
     "session-tree.test.mjs",
     "steward-watch.test.mjs",
     "thread-replies.test.mjs",

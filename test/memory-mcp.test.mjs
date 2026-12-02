@@ -145,7 +145,7 @@ test("memory-mcp: newline JSON stdio 跑通 initialize / tools/list / index / se
     assert.equal(responses.length, 6);
     assert.equal(responses[0].result.serverInfo.name, "agent-deck-memory");
     assert.deepEqual(responses[1].result.tools.map((t) => t.name), [
-      "memory_index", "memory_search", "memory_read", "memory_recent", "memory_graph",
+      "memory_index", "memory_profile", "memory_glossary", "memory_search", "memory_read", "memory_recent", "memory_graph",
       "vault_find", "vault_outline", "vault_read", "vault_related",
     ]);
     assert.match(responses[2].result.content[0].text, /共 2 条有效记忆（已确认 1 条）/);
@@ -399,7 +399,7 @@ test("memory-mcp: toolsMode='memory-only' 动态切换暴露工具并按 exclude
     }));
     const srv = createCoreMcpServer({ vault, allowWrite: false, configDir: ".obsidian", indexDir });
     const list1 = srv.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
-    assert.equal(list1.result.tools.length, 5);
+    assert.equal(list1.result.tools.length, 7);
     assert.ok(list1.result.tools.every((t) => t.name.startsWith("memory_")));
 
     const blockedCall = srv.handleRequest({
@@ -416,7 +416,7 @@ test("memory-mcp: toolsMode='memory-only' 动态切换暴露工具并按 exclude
       dream: { dir: "Agent Deck/记忆", mcp: { toolsMode: "all", excludeAiLogs: false } },
     }));
     const list2 = srv.handleRequest({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} });
-    assert.equal(list2.result.tools.length, 9);
+    assert.equal(list2.result.tools.length, 11);
     assert.ok(list2.result.tools.some((t) => t.name === "vault_find"));
 
     const findAi = srv.handleRequest({
@@ -482,6 +482,187 @@ test("memory-mcp B8: Content-Type 先行的 LSP 帧头也能正常解码响应",
     assert.equal(responses.length, 1);
     assert.equal(responses[0].error, undefined);
     assert.equal(responses[0].result.serverInfo.name, "agent-deck-memory");
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+  }
+});
+
+test("memory-mcp P0: memory_profile、memory://profile、别名扩展检索与 with_source 原文摘录", () => {
+  const vault = makeTestVault();
+  try {
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    const today = new Date().toISOString().slice(0, 10);
+    fs.writeFileSync(
+      path.join(memDir, "always-pref.md"),
+      [
+        "---",
+        "id: m-always",
+        'title: "所有回复默认直接先给结论"',
+        "kind: preference",
+        "state: 有效",
+        "verified: true",
+        "always_inject: true",
+        `date: ${today}`,
+        "---",
+        "",
+        "所有回复默认直接先给结论",
+        "",
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(memDir, "always-unverified.md"),
+      [
+        "---",
+        "id: m-always-unv",
+        'title: "未确认条目即使标注 always_inject 也不进常驻"',
+        "kind: preference",
+        "state: 有效",
+        "verified: false",
+        "always_inject: true",
+        "date: 2026-01-01",
+        "---",
+        "",
+        "未确认条目即使标注 always_inject 也不进常驻",
+        "",
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(memDir, "提取规则.md"),
+      "## 优先记住\n- 优先保留工具边界约束\n",
+    );
+    fs.mkdirSync(path.join(vault, "日记"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vault, "日记", "2026_11_20.md"),
+      "- A 股只投科技方向，不碰高股息红利股 ^mem-11223344\n\t- 补充：消费也暂时回避\n",
+    );
+    fs.mkdirSync(path.join(vault, "Concepts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(vault, "Concepts", "红利股.md"),
+      "---\naliases:\n  - 老登股\n---\n\n概念定义。\n",
+    );
+
+    const srv = createMcpServer({ vault });
+    const profRes = srv.handleRequest({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "memory_profile", arguments: {} } });
+    const profText = profRes.result.content[0].text;
+    assert.match(profText, /所有回复默认直接先给结论/);
+    assert.ok(!profText.includes("未确认条目即使标注 always_inject 也不进常驻"));
+    assert.ok(!profText.includes("sk-secret"));
+    assert.ok(!profText.includes("优先保留工具边界约束"), "提取规则.md 不得混入记忆条");
+
+    const resList = srv.handleRequest({ jsonrpc: "2.0", id: 11, method: "resources/list", params: {} });
+    assert.ok(resList.result.resources.some((r) => r.uri === "memory://profile"));
+
+    const resProfile = srv.handleRequest({ jsonrpc: "2.0", id: 12, method: "resources/read", params: { uri: "memory://profile" } });
+    assert.match(resProfile.result.contents[0].text, /所有回复默认直接先给结论/);
+    fs.writeFileSync(path.join(memDir, "scoped-profile.md"),
+      `---\nid: m-scoped\nkind: lesson\nstate: 有效\nverified: true\nalways_inject: true\nproject: 项目甲\ndate: ${today}\n---\n\n项目甲专属规则\n`);
+    const defaultProfile = srv.handleRequest({ jsonrpc: "2.0", id: 98, method: "resources/read", params: { uri: "memory://profile" } });
+    assert.doesNotMatch(defaultProfile.result.contents[0].text, /项目甲专属规则/);
+    const scopedProfile = srv.handleRequest({ jsonrpc: "2.0", id: 97, method: "tools/call",
+      params: { name: "memory_profile", arguments: { project: "项目甲" } } });
+    assert.match(scopedProfile.result.content[0].text, /项目甲专属规则/);
+
+    const aliasSearch = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "老登股 仓位", with_source: true } },
+    });
+    const searchText = aliasSearch.result.content[0].text;
+    assert.match(searchText, /不买红利股/);
+    assert.match(searchText, /别名:老登股→红利股/);
+    assert.match(searchText, /原文摘录：.*A 股只投科技方向/);
+
+    // AI 自动记录块中的 ^mem-* 溯源锚点在显式 with_source: true 时应可正常摘录原文，private 笔记仍硬拦截
+    fs.writeFileSync(
+      path.join(vault, "日记", "2026_12_01.md"),
+      "- PAUSED 🤖 10:00-10:30 **AI 任务**\n\t- 第1轮：**结论**：AI 自动记录溯源块内容 ^mem-ai9988\n",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "ai-sourced.md"),
+      [
+        "---",
+        "id: m-ai-src",
+        'title: "AI 溯源块需支持 with_source 原文摘录"',
+        "kind: lesson",
+        "state: 有效",
+        "provenance: ai-log",
+        `date: ${today}`,
+        "sources:",
+        '  - "[[日记/2026_12_01#^mem-ai9988]]（AI 记录，第 2—2 行）"',
+        "---",
+        "",
+        "AI 溯源块需支持 with_source 原文摘录",
+        "",
+      ].join("\n"),
+    );
+    const aiSrcSearch = srv.handleRequest({
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "AI 溯源块 with_source", with_source: true } },
+    });
+    assert.match(aiSrcSearch.result.content[0].text, /原文摘录：.*AI 自动记录溯源块内容/);
+
+    // P1: memory_propose 写入 extends 与 event_date + memory_graph 返回双向 extends
+    const writeSrv = createMcpServer({ vault, allowWrite: true });
+    const propParent = writeSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 15,
+      method: "tools/call",
+      params: {
+        name: "memory_propose",
+        arguments: {
+          text: "P1 MCP 父原则：公共规范统一放 core",
+          short_title: "P1 MCP 父原则",
+          kind: "lesson",
+          event_date: "2025-05-01",
+        },
+      },
+    });
+    assert.equal(propParent.result.isError, undefined);
+    const parentFileMatch = /：\s*(.+)$/.exec(propParent.result.content[0].text);
+    const parentRel = parentFileMatch ? parentFileMatch[1].replace(/\.md$/, "") : "";
+    assert.ok(parentRel);
+
+    const propChild = writeSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 16,
+      method: "tools/call",
+      params: {
+        name: "memory_propose",
+        arguments: {
+          text: "P1 MCP 子细则：扩展参数走 schema",
+          short_title: "P1 MCP 子细则",
+          kind: "lesson",
+          extends: [`[[${parentRel}]]`],
+          event_date: "2025-05-02",
+        },
+      },
+    });
+    assert.equal(propChild.result.isError, undefined);
+
+    for (const name of ["memory_graph", "memory_read"]) {
+      const hidden = writeSrv.handleRequest({
+        jsonrpc: "2.0", id: 99, method: "tools/call",
+        params: { name, arguments: { ref: "P1 MCP 子细则" } },
+      });
+      assert.doesNotMatch(hidden.result.content[0].text, /扩展参数走 schema/);
+    }
+    const gChild = writeSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 17,
+      method: "tools/call",
+      params: { name: "memory_graph", arguments: { ref: "P1 MCP 子细则", include_proposed: true } },
+    });
+    assert.match(gChild.result.content[0].text, /延伸自：/);
+    const readChild = writeSrv.handleRequest({
+      jsonrpc: "2.0",
+      id: 18,
+      method: "tools/call",
+      params: { name: "memory_read", arguments: { ref: "P1 MCP 子细则", include_proposed: true } },
+    });
+    assert.match(readChild.result.content[0].text, /2025-05-02/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }

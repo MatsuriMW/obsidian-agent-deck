@@ -66,9 +66,10 @@ export class MemoryBoardView extends ItemView {
       if (this.filterKind !== "all" && e.kind !== this.filterKind) return false;
       if (this.filterVerified === "pending" && (e.verified || e.state !== "有效")) return false;
       if (this.filterVerified === "verified" && !e.verified) return false;
+      if (this.filterVerified === "profile" && !(e.verified && e.alwaysInject && e.state === "有效")) return false;
       if (this.filterVerified === "conflicts" && !(e.conflictsWith?.length)) return false;
       if (q) {
-        const hay = `${e.title || e.text} ${e.text || ""} ${e.project || ""} ${(e.tags || []).join(" ")} ${(e.concepts || []).join(" ")}`.toLowerCase();
+        const hay = `${e.title || e.text} ${e.text || ""} ${e.project || ""} ${e.domain || ""} ${(e.tags || []).join(" ")} ${(e.concepts || []).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -86,10 +87,14 @@ export class MemoryBoardView extends ItemView {
     head.createSpan({ text: t("共 {n} 条（有效 {active} · 待确认 {pending}）", { n: this.entries.length, active: activeCount, pending: pendingCount }) });
 
     head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("刷新"), attr: { type: "button" } }).addEventListener("click", () => this.refresh());
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("★ 常驻画像"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryProfile?.());
     head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("知识图谱"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryGraph?.());
     head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("+ 新建"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryCreate?.(() => this.refresh()));
     head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("导入…"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryImport?.([], { onImported: () => this.refresh() }));
     if (this.plugin?.dreaming?.storeMode) {
+      const proposed = this.entries.filter((entry) => entry.status === "proposed").length;
+      if (proposed) head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("待审提案 ({n})", { n: proposed }), attr: { type: "button" } })
+        .addEventListener("click", () => this.plugin.reviewMemories?.({ proposalsOnly: true }));
       head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("逐条审阅"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.reviewMemories?.());
       const userLogPending = this.entries.filter(
         (e) => e.state === "有效" && !e.verified && (e.provenance === "user-log" || e.provenance === "manual" || e.provenance === "mixed"),
@@ -126,7 +131,7 @@ export class MemoryBoardView extends ItemView {
     });
 
     const verSel = filters.createEl("select", { cls: "ad-memory-board__sel" });
-    for (const [id, label] of [["all", t("全部审阅状态")], ["pending", t("仅待确认")], ["verified", t("仅已确认")], ["conflicts", t("仅冲突待裁决")]]) {
+    for (const [id, label] of [["all", t("全部审阅状态")], ["pending", t("仅待确认")], ["verified", t("仅已确认")], ["profile", t("仅常驻画像")], ["conflicts", t("仅冲突待裁决")]]) {
       const opt = verSel.createEl("option", { text: label });
       opt.value = id;
       if (this.filterVerified === id) opt.selected = true;
@@ -172,18 +177,40 @@ export class MemoryBoardView extends ItemView {
         card.draggable = true;
         card.addEventListener("dragstart", (e) => e.dataTransfer?.setData("text/plain", entry.path));
         const isProposed = String(entry.status || "").trim().toLowerCase() === "proposed";
-        if (entry.project || entry.verified || isProposed || entry.conflictsWith?.length) {
+        if (entry.project || entry.verified || entry.domain || isProposed || entry.conflictsWith?.length) {
           const badges = card.createDiv({ cls: "ad-memory-board__badges" });
           if (entry.verified) badges.createSpan({ cls: "ad-memory-board__ok", text: t("✓ 已确认") });
           else if (isProposed) badges.createSpan({ cls: "ad-memory-board__proposed", text: t("AI提炼·未确认") });
+          if (entry.verified && entry.alwaysInject) badges.createSpan({ cls: "ad-memory-board__ok", text: t("★ 常驻") });
           if (entry.conflictsWith?.length) badges.createSpan({ cls: "ad-memory-board__conflict", text: t("⚠ 冲突 {n}", { n: entry.conflictsWith.length }) });
           if (entry.project) badges.createSpan({ cls: "ad-memory-board__proj", text: entry.project });
+          if (entry.domain) badges.createSpan({ cls: "ad-memory-board__proj", text: t("领域：{name}", { name: entry.domain }) });
         }
         card.createDiv({ cls: "ad-memory-board__title", text: entry.title || entry.text });
         const foot = card.createDiv({ cls: "ad-memory-board__cardfoot" });
         foot.createDiv({ cls: "ad-muted", text: `${entry.type || entry.kind} · ${entry.date || ""}` });
         const act = foot.createDiv({ cls: "ad-memory-board__cardact" });
-        if (entry.state === "有效" && !entry.verified) {
+        if (!isProposed && !entry.scopePending && entry.state === "有效" && typeof this.plugin?.dreaming?.updateEntry === "function") {
+          const pinBtn = act.createEl("button", {
+            cls: "ad-memory-board__quick",
+            text: entry.alwaysInject && entry.verified ? "★" : "☆",
+            attr: { "aria-label": entry.alwaysInject ? t("取消常驻画像") : t("设为常驻画像"), type: "button" },
+          });
+          pinBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const nextPin = !(entry.alwaysInject && entry.verified);
+            await this.plugin.dreaming.updateEntry(entry.path, {
+              alwaysInject: nextPin,
+              ...(nextPin ? { verified: true } : {}),
+            });
+            await this.refresh();
+            this.plugin.dreaming.syncOverview().catch(() => {});
+          });
+        }
+        if (isProposed) {
+          act.createEl("button", { cls: "ad-memory-board__quick", text: t("审阅提案"), attr: { type: "button" } })
+            .addEventListener("click", (e) => { e.stopPropagation(); this.plugin.reviewMemories?.({ path: entry.path }); });
+        } else if (entry.state === "有效" && !entry.verified) {
           const okBtn = act.createEl("button", { cls: "ad-memory-board__quick", text: "✓", attr: { "aria-label": t("确认这条记忆") } });
           okBtn.addEventListener("click", async (e) => {
             e.stopPropagation();

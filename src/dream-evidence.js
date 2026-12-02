@@ -84,11 +84,11 @@ export function evidenceBlocks(text, path, { aiOnly = false } = {}) {
       flush();
       const indent = width(line);
       while (stack.length && stack.at(-1).indent >= indent) stack.pop();
-      const isQuestion = /^\s*(?:[-*+]|\d+[.)])\s+❓\s/.test(line);
+      const isUserRecord = /^\s*(?:[-*+]|\d+[.)])\s+(?:❓\s|✍️\s*答[：:])/.test(line);
       const isAiLine = AI_RECORD_RE.test(line) || AI_LINE_RE.test(line);
-      const isChildRecord = RECORD_ICON_RE.test(line);
+      const isChildRecord = isUserRecord || RECORD_ICON_RE.test(line);
       const parent = stack.at(-1);
-      kind = isQuestion ? "user" : isAiLine ? "ai" : parent?.kind || "user";
+      kind = isUserRecord ? "user" : isAiLine ? "ai" : parent?.kind || "user";
       if (isChildRecord && parent?.itemId) directAiOwners.add(parent.itemId);
       aiRelevant = isAiLine || isChildRecord || Boolean(parent?.aiRelevant);
       pinned = linePinned || Boolean(parent?.pinned);

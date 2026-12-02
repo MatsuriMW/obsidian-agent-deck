@@ -122,21 +122,29 @@ test("迁移：每条记忆一个文件，状态保留，人工前言留下", as
   assert.equal(memoryEntries(note).length, 2, "概览仍可被旧解析器读取");
 });
 
-test("文件库模式：新记忆写成文件，派发时能读到", async () => {
+test("文件库模式：新记忆先待审，确认后才进入派发", async () => {
   const { p, files } = makePlugin({ dream: { store: "files" } });
   const settings = p.settings;
   files.set(journalPath(p.app, settings, dayKeyToday(settings)), "- TODO 以后请用中文回复 ^user-pref\n  - 💬 AI 记录：构建完成");
   const dream = new Dreaming(p, async () => JSON.stringify({ memories: [{ text: "偏好中文回复", kind: "preference", sources: ["S1"], quotes: [{ source: "S1", text: "以后请用中文回复" }], replaces: [] }] }));
   await dream.run();
   assert.equal(p.settings.dream.lastError, "");
-  const mem = [...files.keys()].filter((k) => k.startsWith("Agent Deck/记忆/") && !k.endsWith("/索引.md") && !k.endsWith("/log.md"));
+  const { isReservedMemoryFile } = await import("../src/memory-store.js");
+  const mem = [...files.keys()].filter((k) => k.startsWith("Agent Deck/记忆/") && !isReservedMemoryFile(k));
   assert.equal(mem.length, 1);
   const parsed = parseMemoryFile(files.get(mem[0]));
   assert.equal(parsed.text, "偏好中文回复");
   assert.match(parsed.sources[0], /\[\[日记\/.*#\^/);
   const note = files.get(settings.dream.path);
   assert.ok(note.includes(OVERVIEW_START));
-  assert.ok(note.includes("偏好中文回复"));
+  assert.ok(!note.includes("偏好中文回复"));
+  assert.equal((await dream.pickContext("偏好中文回复")).picked.length, 0);
+  const [proposed] = await dream.loadEntries();
+  assert.equal(proposed.status, "proposed");
+  assert.equal(proposed.scopePending, true);
+  assert.equal(await dream.setEntryState(proposed.path, "有效", { expected: proposed }), false);
+  assert.equal(await dream.updateEntry(proposed.path, { expected: proposed, state: "有效", verified: true, shareAcrossProjects: true }), true);
+  assert.match(await dream.syncOverview(), /偏好中文回复/);
   assert.match(await dream.contextSection("请用中文回复这句话"), /偏好中文回复/);
 });
 
@@ -793,4 +801,93 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
   await dream.updateEntry("Agent Deck/记忆/待审提案.md", { verified: true });
   assert.equal(parseMemoryFile(files.get("Agent Deck/记忆/待审提案.md")).status, "active");
   assert.equal(parseMemoryFile(files.get("Agent Deck/记忆/待审提案.md")).verified, true);
+});
+
+test("P0: always_inject 往返、isReservedMemoryFile、extractMemoryRules 与 memoryBase 常驻画像视图", async () => {
+  const { isReservedMemoryFile, extractMemoryRules, memoryBase, MEMORY_RULES_TEMPLATE, reconcileMemoryFile } = await import("../src/memory-store.js");
+  const raw = serializeMemoryFile({
+    id: "m-always-rt",
+    kind: "preference",
+    text: "所有设计必须保持分层纯净",
+    state: "有效",
+    verified: true,
+    alwaysInject: true,
+    date: "2026-11-28",
+  });
+  assert.match(raw, /^always_inject: true$/m);
+  const parsed = parseMemoryFile(raw);
+  assert.equal(parsed.alwaysInject, true);
+  const rec = reconcileMemoryFile(raw, { today: "2026-11-28" });
+  assert.match(rec, /^always_inject: true$/m);
+
+  assert.equal(isReservedMemoryFile("索引.md"), true);
+  assert.equal(isReservedMemoryFile("log.md"), true);
+  assert.equal(isReservedMemoryFile("提取规则.md"), true);
+  assert.equal(isReservedMemoryFile("普通记忆.md"), false);
+
+  const extracted = extractMemoryRules(MEMORY_RULES_TEMPLATE);
+  assert.match(extracted, /重点提炼/);
+  assert.match(extracted, /始终跳过/);
+
+  const base = memoryBase("Agent Deck/记忆");
+  assert.match(base, /file\.path != "Agent Deck\/记忆\/提取规则\.md"/);
+  assert.match(base, /常驻画像/);
+  assert.match(base, /always_inject/);
+});
+
+test("P1: event_date 与 extends YAML 往返序列化、兼容保持及 memoryBase 双字段展示", async () => {
+  const { memoryBase, reconcileMemoryFile } = await import("../src/memory-store.js");
+  const raw = serializeMemoryFile({
+    id: "m-p1-child",
+    kind: "lesson",
+    text: "在 Windows 端派发前必须补带 windowsHide: true 参数",
+    state: "有效",
+    verified: true,
+    date: "2026-12-02",
+    eventDate: "2025-05-01",
+    extends: ["[[Agent Deck/记忆/子进程安全父规则]]"],
+  });
+  assert.match(raw, /^event_date: 2025-05-01$/m);
+  assert.match(raw, /^extends:\n {2}- "\[\[Agent Deck\/记忆\/子进程安全父规则\]\]"$/m);
+  const parsed = parseMemoryFile(raw);
+  assert.equal(parsed.eventDate, "2025-05-01");
+  assert.deepEqual(parsed.extends, ["[[Agent Deck/记忆/子进程安全父规则]]"]);
+  const reconciled = reconcileMemoryFile(raw, { today: "2026-12-02" });
+  assert.match(reconciled, /^event_date: 2025-05-01$/m);
+  assert.match(reconciled, /^extends:/m);
+
+  const base = memoryBase("Agent Deck/记忆");
+  assert.match(base, /event_date/);
+  assert.match(base, /extends/);
+});
+
+test("常驻画像投影：isReservedMemoryFile、memoryBase、候选推荐与幂等渲染", async () => {
+  const {
+    MEMORY_PROFILE_FILE,
+    isReservedMemoryFile,
+    memoryBase,
+    renderMemoryProfileNote,
+    suggestProfileCandidates,
+  } = await import("../src/memory-store.js");
+  assert.equal(isReservedMemoryFile(MEMORY_PROFILE_FILE), true);
+  assert.match(memoryBase("Agent Deck/记忆"), /常驻画像\.md/);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const entries = [
+    { id: "s-1", kind: "preference", state: "有效", status: "active", verified: true, alwaysInject: true, provenance: "import", date: today, path: "Agent Deck/记忆/s1.md", text: "结论优先并给出依据" },
+    { id: "c-1", kind: "preference", state: "有效", status: "active", verified: false, alwaysInject: false, provenance: "user-log", date: today, path: "Agent Deck/记忆/c1.md", text: "跨项目长效文风偏好" },
+    { id: "c-ai", kind: "fact", state: "有效", status: "active", verified: false, alwaysInject: false, provenance: "ai-log", date: "2026-01-01", path: "Agent Deck/记忆/cai.md", text: "AI 临时记录不应进候选" },
+    { id: "c-priv", kind: "fact", state: "有效", status: "active", verified: true, alwaysInject: false, private: true, provenance: "user-log", date: today, path: "Agent Deck/记忆/cpriv.md", text: "私密条目" },
+  ];
+  const cands = suggestProfileCandidates(entries);
+  assert.deepEqual(cands.map((e) => e.id), ["c-1"]);
+
+  const md1 = renderMemoryProfileNote(entries, { at: "2026-12-02 07:30" });
+  const md2 = renderMemoryProfileNote(entries, { at: "2026-12-02 07:30" });
+  assert.equal(md1, md2);
+  assert.match(md1, /Static 1 条/);
+  assert.match(md1, /结论优先并给出依据/);
+  assert.match(md1, /跨项目长效文风偏好/);
+  assert.ok(!md1.includes("AI 临时记录"));
+  assert.ok(!md1.includes("私密条目"));
 });

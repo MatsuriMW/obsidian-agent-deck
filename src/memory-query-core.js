@@ -3,6 +3,12 @@
 
 export const MIN_MEMORY_OVERLAP = 2;
 
+const COMMON_LATIN = new Set([
+  "the", "and", "for", "are", "was", "were", "you", "can", "could", "did", "does", "had", "has", "how",
+  "who", "why", "would", "should", "its", "our", "not", "but", "out", "too", "about", "please",
+  "an", "as", "at", "be", "by", "do", "if", "in", "is", "it", "me", "my", "of", "on", "or", "so", "to", "up", "us", "we",
+]);
+
 export const STOP_LATIN = new Set([
   "this", "that", "with", "from", "have", "will", "your", "they", "them", "what", "when", "where", "which",
   "into", "onto", "only", "also", "more", "most", "some", "such", "than", "then", "very", "just", "like",
@@ -106,11 +112,22 @@ function stripLinkWrap(raw) {
   return String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
 }
 
+export function memoryDomainName(value) {
+  if (typeof value !== "string") return "";
+  return stripLinkWrap(value.trim()).split("/").pop().replace(/\.md$/i, "")
+    .replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
+}
+
+export function memoryDomainKey(value) {
+  return normalizeProjectKey(memoryDomainName(value));
+}
+
 export function entryMetaTerms(entry) {
   const parts = [];
   if (entry?.project) parts.push(entry.project);
   if (entry?.projectLink) parts.push(stripLinkWrap(entry.projectLink));
   if (Array.isArray(entry?.concepts)) parts.push(...entry.concepts.map(stripLinkWrap));
+  if (Array.isArray(entry?.extends)) parts.push(...entry.extends.map(stripLinkWrap));
   if (Array.isArray(entry?.conflictsWith)) parts.push(...entry.conflictsWith.map(stripLinkWrap));
   if (entry?.appliesTo) parts.push(entry.appliesTo);
   if (Array.isArray(entry?.tags)) parts.push(...entry.tags);
@@ -126,16 +143,46 @@ export function entryMetaTerms(entry) {
   return terms(parts.join(" "));
 }
 
+export function projectScopeTerms(projectName = "", entry = null) {
+  const out = new Set();
+  for (const raw of [projectName, entry?.project, stripLinkWrap(entry?.projectLink)]) {
+    const clean = String(raw || "").trim();
+    if (!clean) continue;
+    for (const w of terms(clean)) out.add(w);
+    for (const part of clean.split(/[\s_\-·./]+/)) {
+      if (!part) continue;
+      for (const w of terms(part)) out.add(w);
+    }
+  }
+  return out;
+}
+
+function entryTriggerTerms(entry) {
+  const parts = [];
+  if (entry?.description) parts.push(entry.description);
+  if (Array.isArray(entry?.tags)) parts.push(...entry.tags);
+  if (Array.isArray(entry?.concepts)) parts.push(...entry.concepts.map(stripLinkWrap));
+  return terms(parts.join(" "));
+}
+
 const TECH_DOMAINS = new Set(["engineering", "code", "dev", "build", "cross-platform", "readers", "ops", "infra", "software", "tech"]);
 const LIFE_DOMAINS = new Set(["life", "health", "personal", "lifestyle", "family", "travel", "finance", "diet", "sleep"]);
 const PERSONAL_LIFE_RE = /(睡眠|作息|座驾|汽车|轮毂|健身|体重|饮食|咖啡|买房|红利股|老登股|消费板块|旅游|家人|父母|恋爱|婚姻|星座|\br90\b)/i;
 export const PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 
 export function isMemoryStale(entry, nowMs = Date.now()) {
-  const raw = String(entry?.staleAfter || entry?.validUntil || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  const untilMs = Date.parse(raw);
-  return Number.isFinite(untilMs) && nowMs >= untilMs + 86400000;
+  return [entry?.staleAfter, entry?.validUntil].some((date) => {
+    const raw = String(date || "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) && nowMs >= Date.parse(raw) + 86400000;
+  });
+}
+
+// 有效事件时间轴：优先取合法事件实际发生日期 eventDate，缺省或非法日期时安全回退入库 date。
+export function effectiveMemoryDate(entry) {
+  const ev = String(entry?.eventDate || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ev) && Number.isFinite(Date.parse(ev))) return ev;
+  const d = String(entry?.date || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) ? d : "";
 }
 
 export function deriveTrustLevel(entry) {
@@ -173,8 +220,9 @@ export function analyzeTextHits(text, wanted) {
   const cjkOverlapped = new Set();
   const cjkNonOverlapped = new Set();
   const nonCjkHits = new Set();
+  const raw = rawTerms(s);
   for (const w of wanted || []) {
-    if (!STOP_CJK.has(w) && !/^[\u4e00-\u9fff]{2}$/.test(w) && rawTerms(s).has(w)) nonCjkHits.add(w);
+    if (!STOP_CJK.has(w) && !/^[\u4e00-\u9fff]{2}$/.test(w) && raw.has(w)) nonCjkHits.add(w);
   }
   let distinctCjk = 0;
   for (const run of s.match(/[\u4e00-\u9fff]{2,}/g) || []) {
@@ -215,9 +263,173 @@ export function computeIdfMap(entries = []) {
 
 export const isProposedMemory = (entry) => String(entry?.status || "").trim().toLowerCase() === "proposed";
 
+function matchAliasTrigger(lowerQuery, item) {
+  if (!item?.low) return false;
+  if (item.isAscii) {
+    const esc = item.low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
+  }
+  return lowerQuery.includes(item.low);
+}
+
+// Regular English singular/plural forms supplement exact matches at the existing alias weight.
+function alternateNumber(word) {
+  if (!/^[a-z]{4,}$/.test(word) || STOP_LATIN.has(word) || /(?:ss|us|is|ous)$/.test(word)
+    || ["news", "series", "species", "windows"].includes(word)) return "";
+  if (word.endsWith("ies")) return word.slice(0, -3) + "y";
+  if (/(?:ches|shes|xes|zes|sses)$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith("s")) return word.slice(0, -1);
+  if (/(?:ch|sh|x|z)$/.test(word)) return word + "es";
+  if (/[^aeiou]y$/.test(word)) return word.slice(0, -1) + "ies";
+  return word + "s";
+}
+
+// 0-Token 别名查询扩展：命中概念别名时将规范名与同义词元并入补充集合，并保留「触发词→目标概念」归因。
+export function expandQueryWithAliases(queryText = "", aliasMap = null, { maxMatches = 4 } = {}) {
+  const baseWanted = new Set([...terms(queryText)].filter((word) => !COMMON_LATIN.has(word)));
+  const aliasWanted = new Set();
+  const aliasHits = new Map();
+  for (const word of baseWanted) {
+    const alternate = alternateNumber(word);
+    if (!alternate || baseWanted.has(alternate) || COMMON_LATIN.has(alternate)) continue;
+    aliasWanted.add(alternate);
+    aliasHits.set(alternate, `${word}→${alternate}`);
+  }
+  const matchedAliases = [];
+  const triggers = Array.isArray(aliasMap?.triggers) ? aliasMap.triggers : [];
+  if (!triggers.length || !String(queryText || "").trim()) {
+    return { baseWanted, aliasWanted, aliasHits, matchedAliases };
+  }
+  const lower = String(queryText || "").toLowerCase();
+  for (const item of triggers) {
+    if (matchedAliases.length >= maxMatches) break;
+    if (!matchAliasTrigger(lower, item)) continue;
+    matchedAliases.push(item);
+    for (const exp of item.expansions || []) {
+      const targetLabel = item.canonical && item.canonical.toLowerCase() !== item.low ? item.canonical : exp;
+      const reason = `${item.trigger}→${targetLabel}`;
+      for (const w of terms(exp)) {
+        if (baseWanted.has(w) || STOP_CJK.has(w) || COMMON_LATIN.has(w)) continue;
+        aliasWanted.add(w);
+        if (!aliasHits.has(w)) aliasHits.set(w, reason);
+      }
+    }
+  }
+  return { baseWanted, aliasWanted, aliasHits, matchedAliases };
+}
+
+export function isMemoryVisible(entry, { includeProposed = false } = {}) {
+  return Boolean(entry && !entry.private && !entry.glossaryTerm && (includeProposed || (!entry.scopePending && !isProposedMemory(entry))));
+}
+
+export function memoryProjectKey(entry) {
+  const projectLink = stripLinkWrap(entry?.projectLink).split("#")[0].split("/").pop();
+  return normalizeProjectKey(entry?.project || entry?.appliesTo || projectLink?.replace(/\.md$/i, ""));
+}
+
+export function memoryInProject(entry, projectName = "") {
+  const key = memoryProjectKey(entry);
+  return !key || key === normalizeProjectKey(projectName);
+}
+
+export function isMemoryCurrent(entry, { includeInactive = false, includeProposed = false, includeStale = false, nowMs = Date.now() } = {}) {
+  if (!isMemoryVisible(entry, { includeProposed })) return false;
+  const status = String(entry.status || "").trim().toLowerCase();
+  if (entry.state === "已拒绝" || status === "rejected") return false;
+  if (!includeInactive && ((entry.state && entry.state !== "有效") || status === "deprecated" || entry.verdict === "refuted")) return false;
+  const from = String(entry.validFrom || "").trim();
+  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from) && nowMs < Date.parse(from)) return false;
+  return includeStale || !isMemoryStale(entry, nowMs);
+}
+
+// 常驻画像选择器：Static 严格限于已人工确认且标记 always_inject 的全局/同项目条目；Dynamic 取近 14 天活跃记忆。
+export function selectMemoryProfile(entries = [], {
+  projectName = "",
+  projectScopedDynamic = false,
+  isCodeProject = null,
+  excludeIds = null,
+  nowMs = Date.now(),
+  maxStatic = 6,
+  maxDynamic = 4,
+  maxChars = 900,
+  dynamicWindowDays = 14,
+  hitStats = null,
+} = {}) {
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const wantProj = normalizeProjectKey(projectName);
+  const eligible = [];
+  for (const entry of entries || []) {
+    if (!isMemoryCurrent(entry, { nowMs }) || excluded.has(entry.id) || !memoryInProject(entry, projectName)) continue;
+    eligible.push({ entry, projectMatch: Boolean(wantProj && memoryProjectKey(entry) === wantProj) });
+  }
+  if (!eligible.length) {
+    return { staticEntries: [], dynamicEntries: [], allEntries: [], staticIds: [], dynamicIds: [] };
+  }
+
+  const hitCountOf = (id) => Number(hitStats?.[id]?.count || 0);
+  const staticPool = eligible
+    .filter(({ entry }) => entry.verified === true && entry.alwaysInject === true)
+    .sort((a, b) =>
+      Number(b.projectMatch) - Number(a.projectMatch)
+      || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry))
+      || String(a.entry.id || "").localeCompare(String(b.entry.id || "")));
+
+  const staticLimitChars = maxDynamic > 0 ? Math.floor(maxChars * 0.65) : maxChars;
+  const staticEntries = [];
+  const staticIds = new Set();
+  let usedChars = 0;
+  for (const { entry } of staticPool) {
+    if (staticEntries.length >= maxStatic) break;
+    const cost = String(entry.text || "").length + 14;
+    if (staticEntries.length && usedChars + cost > staticLimitChars) continue;
+    if (!staticEntries.length && cost > maxChars) continue;
+    staticEntries.push(entry);
+    staticIds.add(entry.id);
+    usedChars += cost;
+  }
+
+  const dynamicPool = eligible
+    .filter(({ entry, projectMatch }) => {
+      if (staticIds.has(entry.id) || (projectScopedDynamic && wantProj && !projectMatch)) return false;
+      const d = effectiveMemoryDate(entry);
+      if (!d) return false;
+      const ageDays = (nowMs - Date.parse(d)) / 86400000;
+      if (!Number.isFinite(ageDays) || ageDays < -1 || ageDays > dynamicWindowDays) return false;
+      if (isCodeProject === true && isPersonalKind(entry) && !projectMatch && !isTechDomain(entry)) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) =>
+      Number(b.projectMatch) - Number(a.projectMatch)
+      || Number(Boolean(b.entry.verified)) - Number(Boolean(a.entry.verified))
+      || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry))
+      || hitCountOf(b.entry.id) - hitCountOf(a.entry.id));
+
+  const dynamicEntries = [];
+  const dynamicIds = [];
+  for (const { entry } of dynamicPool) {
+    if (dynamicEntries.length >= maxDynamic) break;
+    const cost = String(entry.text || "").length + 14;
+    if (usedChars + cost > maxChars) continue;
+    dynamicEntries.push(entry);
+    dynamicIds.push(entry.id);
+    usedChars += cost;
+  }
+
+  return {
+    staticEntries,
+    dynamicEntries,
+    allEntries: [...staticEntries, ...dynamicEntries],
+    staticIds: [...staticIds],
+    dynamicIds,
+  };
+}
+
 export function scoreMemoryEntry(entry, wanted, {
   idf = null,
   projectName = "",
+  domainName = "",
   isCodeProject = null,
   nowMs = Date.now(),
   includeStale = false,
@@ -226,34 +438,63 @@ export function scoreMemoryEntry(entry, wanted, {
   allowSingleToken = false,
   universalPenalty = false,
   graphHit = null,
+  aliasWanted = null,
+  aliasHits = null,
+  hitStat = null,
+  hitStats = null,
 } = {}) {
   const zero = { score: 0, why: [], textHits: [], metaHits: [], projectMatch: false, trust: "unverified", stale: false, distinctHits: 0 };
-  if (!entry || (!wanted?.size && !graphHit)) return zero;
-  const st = String(entry.status || "").trim().toLowerCase();
+  if (!entry || (!wanted?.size && !aliasWanted?.size && !graphHit)) return zero;
   const verdict = String(entry.verdict || "").trim().toLowerCase();
-  if ((!includeInactive && st === "deprecated") || st === "rejected" || (!includeProposed && isProposedMemory(entry)) || verdict === "refuted") return zero;
   const stale = isMemoryStale(entry, nowMs);
-  if (stale && !includeStale) return { ...zero, stale: true };
-
-  const textTerms = terms(entry.text);
-  const textHits = wanted?.size ? [...textTerms].filter((w) => wanted.has(w) && !STOP_CJK.has(w)) : [];
-  const metaTerms = entryMetaTerms(entry);
-  const metaHits = wanted?.size ? [...metaTerms].filter((w) => wanted.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
-  const { distinctHits, overlappedOnly } = wanted?.size ? analyzeTextHits(entry.text, wanted) : { distinctHits: 0, overlappedOnly: new Set() };
+  if (!isMemoryCurrent(entry, { includeInactive, includeProposed, includeStale, nowMs })) return { ...zero, stale };
 
   const wantProj = normalizeProjectKey(projectName);
-  const entryProj = normalizeProjectKey(entry.project || entry.appliesTo || stripLinkWrap(entry.projectLink));
-  const projectMatch = Boolean(wantProj && entryProj && (wantProj === entryProj || entryProj.includes(wantProj) || wantProj.includes(entryProj)));
+  const entryProj = memoryProjectKey(entry);
+  const projectMatch = Boolean(wantProj && entryProj === wantProj);
+  const scopeTerms = wantProj ? projectScopeTerms(projectName, projectMatch ? entry : null) : null;
+  let effectiveWanted = wanted;
+  let effectiveAliasWanted = aliasWanted;
+  if (scopeTerms?.size && wanted?.size) {
+    const nonScope = new Set([...wanted].filter((w) => !scopeTerms.has(w)));
+    if (nonScope.size > 0) {
+      effectiveWanted = nonScope;
+      if (aliasWanted?.size) {
+        effectiveAliasWanted = new Set([...aliasWanted].filter((w) => !scopeTerms.has(w)));
+      }
+    }
+  }
+
+  const textTerms = terms(entry.text);
+  const textHits = effectiveWanted?.size ? [...textTerms].filter((w) => effectiveWanted.has(w) && !STOP_CJK.has(w)) : [];
+  const metaTerms = entryMetaTerms(entry);
+  const metaHits = effectiveWanted?.size ? [...metaTerms].filter((w) => effectiveWanted.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
+  const triggerTerms = entryTriggerTerms(entry);
+  const triggerMetaHits = metaHits.filter((w) => triggerTerms.has(w));
+  const otherMetaHits = metaHits.filter((w) => !triggerTerms.has(w));
+  const aliasTextHits = effectiveAliasWanted?.size ? [...textTerms].filter((w) => effectiveAliasWanted.has(w) && !effectiveWanted?.has(w) && !STOP_CJK.has(w)) : [];
+  const aliasMetaHits = effectiveAliasWanted?.size ? [...metaTerms].filter((w) => effectiveAliasWanted.has(w) && !effectiveWanted?.has(w) && !textTerms.has(w) && !STOP_CJK.has(w)) : [];
+  const { distinctHits, overlappedOnly } = effectiveWanted?.size ? analyzeTextHits(entry.text, effectiveWanted) : { distinctHits: 0, overlappedOnly: new Set() };
+
+  const wantDomain = memoryDomainKey(domainName);
+  const sharedDomainMatch = Boolean(wantDomain && entry.verified && !entryProj
+    && (textHits.length || triggerMetaHits.length || aliasTextHits.length) && memoryDomainKey(entry.domain) === wantDomain);
 
   const hasHybrid = textHits.some(isHybridTerm);
   const hasDistinctiveLatin = textHits.some(isDistinctiveLatinTerm);
+  const hasAliasHit = aliasTextHits.length >= 1 || aliasMetaHits.length >= 1;
+  const hasTriggerMetaQualified =
+    triggerMetaHits.length >= MIN_MEMORY_OVERLAP ||
+    triggerMetaHits.some(isDistinctiveLatinTerm) ||
+    triggerMetaHits.some(isHybridTerm);
   const lexicalQualified =
     textHits.length >= MIN_MEMORY_OVERLAP ||
     (allowSingleToken && (textHits.length >= 1 || metaHits.length >= 1)) ||
     hasDistinctiveLatin ||
     hasHybrid ||
-    (textHits.length >= 1 && metaHits.length >= 1) ||
-    (projectMatch && (textHits.length >= 1 || metaHits.length >= 1));
+    hasAliasHit ||
+    hasTriggerMetaQualified ||
+    (textHits.length >= 1 && metaHits.length >= 1);
   const hasGraph = Boolean(graphHit && Number(graphHit.bonus) > 0);
   const hasHop1Graph = hasGraph && (graphHit.hop === 1 || graphHit.explicitRef === true);
   const hasStrongGraph = hasHop1Graph || Boolean(hasGraph && graphHit.parentEdge === true);
@@ -273,12 +514,17 @@ export function scoreMemoryEntry(entry, wanted, {
     if (isDistinctiveLatinTerm(w)) return base * 1.15 * damp;
     return base * damp;
   };
-  let score = textHits.reduce((s, w) => s + weightOf(w), 0) + 0.6 * metaHits.reduce((s, w) => s + weightOf(w), 0);
+  let score =
+    textHits.reduce((s, w) => s + weightOf(w), 0)
+    + 0.85 * triggerMetaHits.reduce((s, w) => s + weightOf(w), 0)
+    + 0.6 * otherMetaHits.reduce((s, w) => s + weightOf(w), 0)
+    + 0.75 * aliasTextHits.reduce((s, w) => s + weightOf(w), 0)
+    + 0.45 * aliasMetaHits.reduce((s, w) => s + weightOf(w), 0);
 
   // 多词覆盖加分：防止单高频泛词（如"路径"/"默认"）盖过同时命中多关键词的经验/规则。
   const matchedTerms = new Set([...textHits, ...metaHits]);
-  if (wanted?.size >= 2 && matchedTerms.size >= 2) {
-    const coverage = matchedTerms.size / Math.min(wanted.size, 6);
+  if (effectiveWanted?.size >= 2 && matchedTerms.size >= 2) {
+    const coverage = matchedTerms.size / Math.min(effectiveWanted.size, 6);
     score += 1.45 * coverage;
   }
 
@@ -292,6 +538,7 @@ export function scoreMemoryEntry(entry, wanted, {
   if ((entry.kind === "pattern" || entry.type === "待验证规律") && verdict !== "confirmed") score *= 0.85;
   if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;
   if (stale) score *= 0.35;
+  if (sharedDomainMatch) score *= 1.18;
   if (projectMatch) score *= 1.35;
   else if (universalPenalty && wantProj && !entry.project && !entry.appliesTo && !entry.projectLink && (entry.kind === "lesson" || entry.kind === "preference")) score *= 0.85;
 
@@ -307,15 +554,31 @@ export function scoreMemoryEntry(entry, wanted, {
     score *= 1.15;
   }
 
-  if (entry.date && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
-    const ageDays = (nowMs - Date.parse(entry.date)) / 86400000;
+  const effDate = effectiveMemoryDate(entry);
+  if (effDate) {
+    const ageDays = (nowMs - Date.parse(effDate)) / 86400000;
     if (Number.isFinite(ageDays)) {
       if (ageDays <= 90) score += 0.08;
       else if (ageDays > 180) score = Math.max(0.01, score - 0.05);
     }
   }
 
-  const why = [...new Set([...textHits, ...metaHits])];
+  const resolvedHitStat = hitStat || (hitStats && entry?.id ? hitStats[entry.id] : null);
+  const hitCount = Number(resolvedHitStat?.count || 0);
+  if (entry.verified === true && hitCount >= 3) {
+    score += Math.min(0.35, Math.log1p(hitCount) * 0.12);
+  }
+
+  const aliasWhy = [];
+  for (const w of [...aliasTextHits, ...aliasMetaHits]) {
+    const reason = aliasHits?.get(w);
+    const label = reason ? `别名:${reason}` : `别名:${w}`;
+    if (!aliasWhy.includes(label)) aliasWhy.push(label);
+    if (aliasWhy.length >= 2) break;
+  }
+  const why = [...new Set([...textHits, ...metaHits, ...aliasWhy])];
+  if (sharedDomainMatch) why.unshift(`同领域:${memoryDomainName(entry.domain)}`);
+  if (entry.verified === true && hitCount >= 3) why.push(`高频:${hitCount}`);
   if (projectMatch && (entry.project || entry.appliesTo)) why.push(`项目:${entry.project || entry.appliesTo}`);
   if (hasGraph && graphHit.via) why.push(`图谱:${graphHit.via}`);
   return { score, why, textHits, metaHits, projectMatch, trust, stale, distinctHits };
@@ -330,22 +593,24 @@ export function pickMemoriesFromEntries(entries = [], text = "", {
   maxChars = 1200,
   formatLine = (e) => `- ${e.type || e.kind || ""}：${e.text}`,
   projectName = "",
+  domainName = "",
   isCodeProject = null,
   excludeIds = null,
   includeStale = false,
   includeProposed = false,
   nowMs = Date.now(),
   graphHits = null,
+  aliasMap = null,
+  hitStats = null,
   returnDetails = false,
 } = {}) {
-  const wanted = terms(text);
+  const { baseWanted: wanted, aliasWanted, aliasHits } = expandQueryWithAliases(text, aliasMap);
   const gMap = graphHits instanceof Map ? graphHits : null;
-  if (!wanted.size && !(gMap && gMap.size)) return [];
+  if (!wanted.size && !aliasWanted.size && !(gMap && gMap.size)) return [];
   const excluded = excludeIds instanceof Set ? excludeIds : new Set(Array.isArray(excludeIds) ? excludeIds : []);
   const eligible = (entries || []).filter((e) => {
-    if (!e || e.state !== "有效" || !e.kind || e.private || excluded.has(e.id)) return false;
-    if (!includeProposed && isProposedMemory(e)) return false;
-    return true;
+    return isMemoryCurrent(e, { includeProposed, includeStale, nowMs })
+      && e.kind && !excluded.has(e.id) && memoryInProject(e, projectName);
   });
   if (!eligible.length) return [];
   const idf = eligible.length >= 6 ? computeIdfMap(eligible) : null;
@@ -354,33 +619,61 @@ export function pickMemoriesFromEntries(entries = [], text = "", {
       const detail = scoreMemoryEntry(entry, wanted, {
         idf,
         projectName,
+        domainName,
         isCodeProject,
         includeStale,
         includeProposed,
         nowMs,
         graphHit: gMap ? (gMap.get(entry.id) || null) : null,
+        aliasWanted,
+        aliasHits,
+        hitStats,
       });
-      return { entry, line: formatLine(entry), ...detail, index };
+      const source = /^\[\[([^\]|]+)\]/.exec(entry.sources?.[0] || "")?.[1] || "";
+      return { entry, cost: formatLine(entry).length + 1, source, ...detail, index, used: false };
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || b.index - a.index);
   const out = [];
   const selectedItems = [];
+  const sourceCounts = new Map();
   let size = 0;
-  for (const item of scored) {
-    if (out.length >= limit) break;
-    if (size + item.line.length + 1 > maxChars) continue;
-    const txt = String(item.entry?.text || "").trim();
-    const curSize = terms(txt).size;
-    const isNearDup = txt.length >= 16 && curSize >= 6 && selectedItems.some((prev) => {
-      if (prev.length < 16 || prev.size < 6) return false;
-      const sim = memorySimilarity(prev.text, txt);
-      return sim.containment >= 0.65 || sim.jaccard >= 0.55;
-    });
-    if (isNearDup) continue;
-    out.push(returnDetails ? { entry: item.entry, score: item.score, why: item.why, projectMatch: item.projectMatch, trust: item.trust, stale: item.stale } : item.entry);
-    selectedItems.push({ text: txt, size: curSize, length: txt.length });
-    size += item.line.length + 1;
+  let topScore = 0;
+  while (out.length < limit) {
+    let chosen = null;
+    let bestPriority = 0;
+    for (const item of scored) {
+      if (item.used) continue;
+      if (out.length >= 1 && topScore >= 8 && item.score < topScore * 0.22
+        && item.distinctHits < 2 && !item.metaHits.length && !gMap?.get(item.entry.id)) {
+        item.used = true;
+        continue;
+      }
+      // A second item from the same citation needs stronger evidence than an independent one.
+      const sameSourceCount = sourceCounts.get(item.source) || 0;
+      const priority = item.score / (1 + 0.25 * sameSourceCount);
+      if (priority <= bestPriority) continue;
+      const { entry, cost } = item;
+      if (size + cost > maxChars) continue;
+      const text = String(entry.text || "").trim();
+      const termCount = terms(text).size;
+      const duplicate = text.length >= 16 && termCount >= 6 && selectedItems.some((prev) => {
+        if (prev.text.length < 16 || prev.termCount < 6) return false;
+        const sim = memorySimilarity(prev.text, text);
+        return sim.containment >= 0.65 || sim.jaccard >= 0.55;
+      });
+      if (duplicate) { item.used = true; continue; }
+      chosen = { item, entry, cost, text, termCount };
+      bestPriority = priority;
+    }
+    if (!chosen) break;
+    const { item, entry, cost, text, termCount } = chosen;
+    if (!out.length) topScore = item.score;
+    item.used = true;
+    out.push(returnDetails ? { entry, score: item.score, why: item.why, projectMatch: item.projectMatch, trust: item.trust, stale: item.stale } : entry);
+    selectedItems.push({ text, termCount });
+    if (item.source) sourceCounts.set(item.source, (sourceCounts.get(item.source) || 0) + 1);
+    size += cost;
   }
   return out;
 }

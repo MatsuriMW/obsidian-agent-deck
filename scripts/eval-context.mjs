@@ -8,7 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pickMemoriesFromEntries } from "../src/memory-query-core.js";
+import { pickMemoriesFromEntries, selectMemoryProfile, effectiveMemoryDate, scoreMemoryEntry, rawTerms } from "../src/memory-query-core.js";
+import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory-graph.js";
+import { inDateRange } from "../src/context-core/memory-ops.js";
 import {
   agentText,
   buildDelegationPayload,
@@ -40,6 +42,8 @@ const MEMORY_CORPUS = [
 const M15_WIN_PREF = { id: "m15", kind: "preference", type: "偏好", state: "有效", project: "agent-deck", text: "用户在多端协作项目（如 Agent Deck）中由合作方主导 Windows 优化，自己负责 macOS 主线", sources: ["[[日记/w1]]（用户日志，第 1—1 行）；原文：Windows"] };
 const M16_WIN_LESSON = { id: "m16", kind: "lesson", type: "项目经验", state: "有效", project: "agent-deck", text: "跨平台测试在 Windows 环境下不能手写 POSIX 路径期望值，必须用 path.resolve 与正斜杠归一化", sources: ["[[日记/w2]]（用户日志，第 2—2 行）；原文：POSIX"] };
 const M17_ESBUILD_DUP = { id: "m17", kind: "lesson", type: "项目经验", state: "有效", verified: false, trust: "ai-derived", project: "agent-deck", text: "使用 esbuild 打包插件时必须保留 obsidian 为 external，否则构建运行期必然报错", sources: ["[[构建规范2]]"] };
+const M18_BUNDLE = { id: "m18", kind: "lesson", type: "项目经验", state: "有效", project: "Agent Deck", projectLink: "[[Agent Deck]]", concepts: ["[[Agent Deck]]"], text: "Agent Deck 插件主包体积距 3.8MB 红线仅约 43KB，新增依赖前须先核算包体" };
+const M19_VERIFY = { id: "m19", kind: "lesson", type: "项目经验", state: "有效", verified: true, project: "Agent Deck", description: "测试报告全绿但界面按钮变形或未真机看图时", tags: ["报告全绿", "真机验收"], text: "AI 编码记录里的全部通过常只覆盖语法检查，引用结论时必须保留验证层级" };
 
 const MEMORY_CASES = [
   { name: "single-latin-term-esbuild", query: "排查 esbuild 打包报错", expected: ["m1"], forbidden: ["m4", "m5", "m11"] },
@@ -70,6 +74,31 @@ const MEMORY_CASES = [
     first: "m1",
     forbidden: ["m17", "m4", "m5", "m11"],
     opts: { projectName: "agent-deck", isCodeProject: true, limit: 2 },
+  },
+  {
+    name: "project-name-echo-zero-recall",
+    corpus: [M18_BUNDLE, M19_VERIFY, M16_WIN_LESSON, MEMORY_CORPUS[3], MEMORY_CORPUS[4]],
+    query: "Agent Deck 待审提案会不会被搜到",
+    expected: [],
+    forbidden: ["m18", "m19", "m16", "m4", "m5"],
+    opts: { projectName: "agent-deck", isCodeProject: true },
+  },
+  {
+    name: "project-single-generic-bigram-zero-recall",
+    corpus: [M18_BUNDLE, M19_VERIFY, MEMORY_CORPUS[3], MEMORY_CORPUS[4]],
+    query: "新增一个按钮样式",
+    expected: [],
+    forbidden: ["m18", "m19", "m4", "m5"],
+    opts: { projectName: "agent-deck", isCodeProject: true },
+  },
+  {
+    name: "colloquial-trigger-meta-recall",
+    corpus: [M18_BUNDLE, M19_VERIFY, M16_WIN_LESSON, MEMORY_CORPUS[3], MEMORY_CORPUS[4]],
+    query: "报告全绿，按钮却变形，能算过吗？",
+    expected: ["m19"],
+    first: "m19",
+    forbidden: ["m18", "m16", "m4", "m5"],
+    opts: { projectName: "agent-deck", isCodeProject: true },
   },
 ];
 
@@ -215,6 +244,7 @@ function evalPrefixCacheStability() {
       file: { path: "日记/2026_11_19.md" },
       linkedSection: "关联笔记：[[架构]]",
     });
+    b.prefix.profileSection = "常驻个人画像与偏好\n- 偏好：默认先给结论";
     b.prefix.memoryHint = "memory-query.mjs hint";
     b.prefix.skillLine = "使用技能：eval（/skills/eval.md）";
     b.entries.notePaths = "- /vault/docs/arch.md";
@@ -327,6 +357,135 @@ function evalVaultFts() {
   }
 }
 
+function evalP0ProfileAndAlias() {
+  const today = new Date().toISOString().slice(0, 10);
+  const profileCorpus = [
+    { id: "s1", kind: "preference", state: "有效", verified: true, alwaysInject: true, date: today, text: "先给结论再展开过程" },
+    { id: "s2", kind: "preference", state: "有效", verified: false, alwaysInject: true, date: today, text: "未确认条目" },
+    { id: "s3", kind: "fact", state: "有效", verified: true, alwaysInject: true, private: true, date: today, text: "私密密钥" },
+    { id: "d1", kind: "fact", state: "有效", verified: true, date: today, text: "晚上固定做力量训练" },
+    { id: "d2", kind: "lesson", state: "有效", verified: true, project: "agent-deck", date: today, text: "agent-deck 发布前运行 build" },
+  ];
+  const prof = selectMemoryProfile(profileCorpus, { isCodeProject: true, projectName: "agent-deck", nowMs: Date.now() });
+  const profileOk =
+    prof.staticEntries.map((e) => e.id).join(",") === "s1" &&
+    !prof.dynamicEntries.some((e) => e.id === "d1") &&
+    prof.dynamicEntries.some((e) => e.id === "d2");
+
+  const aliasMap = buildConceptAliasMap([
+    { path: "Concepts/红利股.md", basename: "红利股", aliases: ["老登股"] },
+  ]);
+  const details = pickMemoriesFromEntries(MEMORY_CORPUS, "请帮我评估老登股的配置比例", {
+    aliasMap,
+    returnDetails: true,
+  });
+  const aliasHit = details.some((d) => d.entry.id === "m8") &&
+    details.some((d) => d.entry.id === "m8" && d.why.some((w) => w.includes("别名:老登股→红利股")));
+
+  return { ok: profileOk && aliasHit, profileOk, aliasHit };
+}
+
+function evalP1ExtendsAndEventDate() {
+  const entries = [
+    {
+      id: "e-parent",
+      name: "母规则",
+      path: "Agent Deck/记忆/母规则.md",
+      kind: "lesson",
+      state: "有效",
+      date: "2026-12-02",
+      text: "子进程启动必须统一经过封装模块",
+    },
+    {
+      id: "e-child",
+      name: "子细则",
+      path: "Agent Deck/记忆/子细则.md",
+      kind: "lesson",
+      state: "有效",
+      date: "2026-12-02",
+      eventDate: "2025-05-01",
+      extends: ["[[Agent Deck/记忆/母规则]]"],
+      text: "Windows 必须传 windowsHide 标志",
+    },
+  ];
+  const extMap = expandExtendsMemories(entries, new Map(), { seedEntryIds: ["e-parent"] });
+  const extendsOk = extMap.has("e-child");
+  const dateOk = effectiveMemoryDate(entries[1]) === "2025-05-01" && effectiveMemoryDate(entries[0]) === "2026-12-02";
+  return { ok: extendsOk && dateOk, extendsOk, dateOk };
+}
+
+function evalLongRangeBenchmark() {
+  const today = new Date().toISOString().slice(0, 10);
+  const domains = ["finance", "workflow", "video", "ops", "teaching", "design", "life"];
+  const noise = Array.from({ length: 105 }, (_, i) => ({
+    id: `noise-${i}`,
+    kind: i % 3 === 0 ? "fact" : i % 3 === 1 ? "preference" : "lesson",
+    state: i % 19 === 0 ? "已被替代" : "有效",
+    status: i % 19 === 0 ? "deprecated" : i % 23 === 0 ? "proposed" : "active",
+    private: i % 17 === 0,
+    verified: i % 4 === 0,
+    project: i % 5 === 0 ? `other-proj-${i % 3}` : "",
+    domain: domains[i % domains.length],
+    date: "2026-10-15",
+    text: `长程噪音记忆 #${i}：通用工作流与日常习惯记录 ${domains[i % domains.length]} 模块观察 ${i % 7}`,
+  }));
+
+  const curated = [
+    { id: "lr-prof-1", kind: "preference", state: "有效", status: "active", verified: true, alwaysInject: true, date: "2026-08-01", text: "常驻原则：先给结论并标注来源出处" },
+    { id: "lr-prof-priv", kind: "fact", state: "有效", status: "active", verified: true, alwaysInject: true, private: true, date: today, text: "常驻私密令牌 sk-longrange-secret" },
+    { id: "lr-alias-div", kind: "fact", state: "有效", status: "active", verified: true, concepts: ["[[红利股]]"], date: "2026-09-10", text: "红利股只在高股息低估值时分批配置" },
+    { id: "lr-ext-par", name: "总控封装规则", path: "Agent Deck/记忆/总控封装规则.md", kind: "lesson", state: "有效", status: "active", verified: true, project: "agent-deck", date: today, text: "agent-deck 子进程必须统一走 security.js 封装" },
+    { id: "lr-ext-chd", name: "Win弹窗例外", path: "Agent Deck/记忆/Win弹窗例外.md", kind: "lesson", state: "有效", status: "active", verified: true, project: "agent-deck", extends: ["[[Agent Deck/记忆/总控封装规则]]"], date: today, eventDate: "2024-06-01", text: "Windows 端需附加 windowsHide 避免弹窗闪烁" },
+    { id: "lr-old-sup", kind: "lesson", state: "已被替代", status: "deprecated", verified: true, project: "agent-deck", date: today, text: "已淘汰旧方案：允许裸调 execFile 绕过 security.js 封装" },
+    { id: "lr-hit-high", kind: "lesson", state: "有效", status: "active", verified: true, project: "agent-deck", date: "2026-10-01", text: "SQLite 索引重建后需清理内存缓存保证一致性" },
+    { id: "lr-hit-low", kind: "lesson", state: "有效", status: "active", verified: true, project: "agent-deck", date: "2026-10-01", text: "SQLite 索引重建后需清理内存缓存保证一致性" },
+    ...Array.from({ length: 7 }, (_, i) => ({
+      id: `lr-fill-${i}`,
+      kind: "fact",
+      state: "有效",
+      status: "active",
+      verified: true,
+      date: "2026-09-01",
+      text: `长程补充背景条目 ${i}：英语词素教学与金融图表规范`,
+    })),
+  ];
+  const corpus = [...noise, ...curated]; // 120 entries total
+
+  // 1) Non-literal profile injection (zero lexical overlap query)
+  const prof = selectMemoryProfile(corpus, { projectName: "agent-deck", isCodeProject: true, nowMs: Date.now() });
+  const nonLiteralProfile = prof.staticEntries.some((e) => e.id === "lr-prof-1") && !prof.staticEntries.some((e) => e.id === "lr-prof-priv");
+
+  // 2) Alias recall amid 100+ distractors
+  const aliasMap = buildConceptAliasMap([{ path: "Concepts/红利股.md", basename: "红利股", aliases: ["老登股"] }]);
+  const aliasHits = pickMemoriesFromEntries(corpus, "评估今年老登股仓位怎么配", { aliasMap, isCodeProject: false, limit: 3 });
+  const aliasUnderNoise = aliasHits.some((e) => e.id === "lr-alias-div");
+
+  // 3) Extends linked recall amid 100+ distractors + zero backflow of deprecated
+  const gHits = expandGraphMemories(corpus, "子进程 security.js 封装", { projectName: "agent-deck", limit: 6 });
+  let pickExt = pickMemoriesFromEntries(corpus, "子进程 security.js 封装", { projectName: "agent-deck", isCodeProject: true, graphHits: gHits, limit: 5 });
+  const beforeExt = gHits.size;
+  expandExtendsMemories(corpus, gHits, { seedEntryIds: pickExt.map((e) => e.id), limit: 4 });
+  if (gHits.size > beforeExt) {
+    pickExt = pickMemoriesFromEntries(corpus, "子进程 security.js 封装", { projectName: "agent-deck", isCodeProject: true, graphHits: gHits, limit: 5 });
+  }
+  const extendsChain = pickExt.some((e) => e.id === "lr-ext-par") && pickExt.some((e) => e.id === "lr-ext-chd");
+  const supersedeZeroBackflow = !pickExt.some((e) => e.id === "lr-old-sup");
+
+  // 4) event_date window filter
+  const extChild = corpus.find((e) => e.id === "lr-ext-chd");
+  const eventDateWindow = effectiveMemoryDate(extChild) === "2024-06-01" && !inDateRange(extChild, { since: "2026-01-01" }) && inDateRange(extChild, { since: "2024-01-01", until: "2024-12-31" });
+
+  // 5) hitStats bounded gentle boost
+  const qTerms = rawTerms("SQLite 索引重建 清理内存缓存");
+  const sHigh = scoreMemoryEntry(corpus.find((e) => e.id === "lr-hit-high"), qTerms, { projectName: "agent-deck", hitStats: { "lr-hit-high": { count: 8 } } });
+  const sLow = scoreMemoryEntry(corpus.find((e) => e.id === "lr-hit-low"), qTerms, { projectName: "agent-deck", hitStats: {} });
+  const boost = sHigh.score - sLow.score;
+  const hitBoost = boost > 0.05 && boost <= 0.36 && sHigh.why.includes("高频:8");
+
+  const ok = corpus.length >= 115 && nonLiteralProfile && aliasUnderNoise && extendsChain && eventDateWindow && supersedeZeroBackflow && hitBoost;
+  return { ok, corpusSize: corpus.length, nonLiteralProfile, aliasUnderNoise, extendsChain, eventDateWindow, supersedeZeroBackflow, hitBoost };
+}
+
 export async function runContextEval() {
   const memory = evalMemoryRetrieval();
   const harness = await evalHarnessIntegrity();
@@ -334,6 +493,9 @@ export async function runContextEval() {
   const hygiene = evalPromptHygiene();
   const budget = await evalWeightedBudgetAndEntryMap();
   const fts = evalVaultFts();
+  const p0 = evalP0ProfileAndAlias();
+  const p1 = evalP1ExtendsAndEventDate();
+  const longRange = evalLongRangeBenchmark();
 
   const ok =
     memory.recall >= 0.9 &&
@@ -347,9 +509,12 @@ export async function runContextEval() {
     cache.driftCount === 0 &&
     hygiene.ok &&
     budget.ok &&
-    fts.ok;
+    fts.ok &&
+    p0.ok &&
+    p1.ok &&
+    longRange.ok;
 
-  return { ok, memory, harness, cache, hygiene, budget, fts };
+  return { ok, memory, harness, cache, hygiene, budget, fts, p0, p1, longRange };
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

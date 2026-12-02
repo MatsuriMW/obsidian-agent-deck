@@ -1,3 +1,4 @@
+import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
 // Pure Node CLI entry bundled into `scripts/memory-query.mjs`.
 // Preserves all 6 memory verbs and adds 4 read-only Vault context verbs.
 
@@ -7,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,
+  MEMORY_RULES_FILE,
   MEMORY_ARCHIVE_SUBDIR,
   STOP_LATIN,
   STOP_CJK,
@@ -25,6 +27,8 @@ import {
   classifyAnchorStatus,
   countArchivedMemories,
   loadMemories,
+  buildMemoryProfile,
+  formatProfile,
   searchMemories,
   inDateRange,
   buildIndexes,
@@ -41,6 +45,7 @@ import {
   formatStats,
   proposeMemory,
   activeMemories,
+  visibleMemories,
   withBudget,
 } from "./memory-ops.js";
 import {
@@ -52,18 +57,35 @@ import {
   formatVaultRead,
   vaultRelated,
   formatVaultRelated,
+  loadVaultAliasMap,
+  resolveMemorySourceExcerpt,
 } from "./vault-ops.js";
 import {
-  listMcpClients,
+  DSH_RECALL_HOOK_ID,
   installMcpClient,
+  installRecallHook,
+  listMcpClients,
+  listRecallHookClients,
   uninstallMcpClient,
+  uninstallRecallHook,
   verifyMcpHandshake,
 } from "./mcp-clients.js";
+import {
+  DSH_HOOK_INJECT,
+  applyDshRecallHook,
+  runPromptRecall,
+  runSessionStartRecall,
+} from "./recall-hook.js";
 import { isMainModule, resolvePluginScriptsDir } from "./config.js";
+
+export const name = DSH_RECALL_HOOK_ID;
+export const inject = DSH_HOOK_INJECT;
+export const apply = applyDshRecallHook;
 
 export {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,
+  MEMORY_RULES_FILE,
   MEMORY_ARCHIVE_SUBDIR,
   STOP_LATIN,
   STOP_CJK,
@@ -82,6 +104,8 @@ export {
   classifyAnchorStatus,
   countArchivedMemories,
   loadMemories,
+  buildMemoryProfile,
+  formatProfile,
   searchMemories,
   inDateRange,
   buildIndexes,
@@ -111,7 +135,9 @@ const usage = () =>
   [
     "用法：",
     '  node memory-query.mjs index [--kind K] [--project P] [--k 30] [--vault /库根]',
-    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--verified] [--trust human|user|ai] [--include-stale] [--all] [--vault /库根]',
+    '  node memory-query.mjs glossary [关键词] --project P [--history] [--vault /库根]',
+    '  node memory-query.mjs profile [--project P] [--code] [--vault /库根]',
+    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|user|ai] [--with-source] [--include-stale] [--all] [--vault /库根]',
     "  node memory-query.mjs graph <记忆文件名/ID/概念名> [--depth 2] [--vault /库根]",
     "  node memory-query.mjs read <记忆文件名或ID> [--vault /库根]",
     "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|user|ai] [--vault /库根]",
@@ -123,6 +149,10 @@ const usage = () =>
     "  node memory-query.mjs mcp-clients [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-install <客户端ID|all> [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-uninstall <客户端ID>",
+    "  node memory-query.mjs hook <session-start|prompt-recall> [--cwd DIR] [--session SID] [--prompt TEXT] [--json] [--state-dir DIR] [--vault /库根]",
+    "  node memory-query.mjs hook-status [--vault /库根]",
+    "  node memory-query.mjs hook-install <dsh-desktop|dsh-acp|all> [--vault /库根]",
+    "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp>",
   ].join("\n");
 
 export function run(argv, { start } = {}) {
@@ -154,6 +184,14 @@ export function run(argv, { start } = {}) {
     fulltext: true,
     allowWrite: false,
     includeAiLogs: false,
+    withSource: false,
+    history: false,
+    isCodeProject: null,
+    cwd: "",
+    session: "",
+    prompt: "",
+    stateDir: "",
+    json: false,
   };
   const args = [];
   for (let i = 0; i < rest.length; i++) {
@@ -173,6 +211,14 @@ export function run(argv, { start } = {}) {
     else if (a === "--no-fulltext") flags.fulltext = false;
     else if (a === "--allow-write") flags.allowWrite = true;
     else if (a === "--include-ai-logs") flags.includeAiLogs = true;
+    else if (a === "--with-source") flags.withSource = true;
+    else if (a === "--history") flags.history = true;
+    else if (a === "--code") flags.isCodeProject = true;
+    else if (a === "--cwd") flags.cwd = rest[++i] || "";
+    else if (a === "--session") flags.session = rest[++i] || "";
+    else if (a === "--prompt") flags.prompt = rest[++i] || "";
+    else if (a === "--state-dir") flags.stateDir = rest[++i] || "";
+    else if (a === "--json") flags.json = true;
     else if (a === "--domain") flags.domain = rest[++i] || "";
     else if (a === "--type") flags.type = rest[++i] || "";
     else if (a === "--tag") flags.tag = rest[++i] || "";
@@ -203,11 +249,22 @@ export function run(argv, { start } = {}) {
   }
   if (!verb || verb === "-h" || verb === "--help") return { code: verb ? 0 : 2, out: usage() };
 
-  const resolveScriptSibling = (vaultRoot = "") => {
-    const sibling = path.join(path.dirname(fileURLToPath(import.meta.url)), "memory-mcp.mjs");
+  const resolveScriptSibling = (vaultRoot = "", filename = "memory-mcp.mjs") => {
+    const sibling = path.join(path.dirname(fileURLToPath(import.meta.url)), filename);
     if (fs.existsSync(sibling)) return sibling;
-    return vaultRoot ? path.join(resolvePluginScriptsDir(vaultRoot), "memory-mcp.mjs") : "";
+    return vaultRoot ? path.join(resolvePluginScriptsDir(vaultRoot), filename) : "";
   };
+
+  if (verb === "hook-uninstall") {
+    const id = args[0] || "";
+    if (!id) return { code: 2, out: usage() };
+    try {
+      const res = uninstallRecallHook(id);
+      return { code: 0, out: res.removed ? `已关闭 Direct Recall Hook：${id}（${res.configPath}）` : `${id} 未开启 Hook，无需移除` };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
 
   if (verb === "mcp-uninstall") {
     const id = args[0] || "";
@@ -221,12 +278,65 @@ export function run(argv, { start } = {}) {
   }
 
   const vault = flags.vault ? path.resolve(flags.vault) : resolveVault(start);
-  if (!vault || !fs.existsSync(vault)) return { code: 2, out: `找不到库根；用 --vault 指过来：${flags.vault || "(未给)"}` };
+  if (!vault || !fs.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `找不到库根；用 --vault 指过来：${flags.vault || "(未给)"}` };
 
   const indexOpts = {
     ...(flags.indexDir ? { indexDir: flags.indexDir, persist: true } : {}),
     ...(flags.configDir ? { configDir: flags.configDir } : {}),
   };
+
+  if (verb === "hook-status") {
+    const queryScript = resolveScriptSibling(vault, "memory-query.mjs");
+    const list = listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir });
+    const lines = list.map((c) => `- ${c.id} (${c.label}) [实验性]：${c.status}${c.detected ? "" : " [未检测到]"} — ${c.configPath}`);
+    lines.push("说明：Direct Recall Hook 当前仅对 DeepSeek Harness 开放实验，其他外部 Agent 已关闭。");
+    return { code: 0, out: lines.join("\n") };
+  }
+
+  if (verb === "hook-install") {
+    const target = args[0] || "";
+    if (!target) return { code: 2, out: usage() };
+    const queryScript = resolveScriptSibling(vault, "memory-query.mjs");
+    const ids = target === "all"
+      ? listRecallHookClients({ vaultPath: vault, queryScript, configDir: flags.configDir }).filter((c) => c.detected).map((c) => c.id)
+      : [target];
+    if (!ids.length) return { code: 1, out: "未检测到 DeepSeek Harness 配置目录" };
+    try {
+      const results = [];
+      for (const id of ids) {
+        const r = installRecallHook(id, { vaultPath: vault, queryScript, configDir: flags.configDir });
+        results.push(`已为 ${r.label} 开启 Direct Recall Hook → ${r.configPath}（${r.restartHint}）`);
+      }
+      return { code: 0, out: results.join("\n") };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
+
+  if (verb === "hook") {
+    const sub = args[0] || "";
+    try {
+      let stdinPayload = {};
+      if (!process.stdin.isTTY) {
+        try {
+          const rawIn = fs.readFileSync(0, "utf8").trim();
+          if (rawIn.startsWith("{")) stdinPayload = JSON.parse(rawIn);
+        } catch { /* ignore invalid stdin */ }
+      }
+      const cwd = flags.cwd || String(stdinPayload.cwd || "");
+      const sessionId = flags.session || String(stdinPayload.session_id || stdinPayload.sessionId || "");
+      const prompt = flags.prompt || String(stdinPayload.prompt || stdinPayload.message || "");
+      const res = sub === "session-start"
+        ? runSessionStartRecall({ vault, cwd, sessionId, configDir: flags.configDir, stateDir: flags.stateDir })
+        : sub === "prompt-recall"
+          ? runPromptRecall({ vault, cwd, sessionId, prompt, configDir: flags.configDir, stateDir: flags.stateDir })
+          : { injected: false, text: "", memoryIds: [], mode: "unknown" };
+      if (flags.json) return { code: 0, out: JSON.stringify(res) };
+      return { code: 0, out: res.injected ? res.text : "" };
+    } catch {
+      return { code: 0, out: flags.json ? JSON.stringify({ injected: false, text: "" }) : "" };
+    }
+  }
 
   if (verb === "mcp-clients") {
     const mcpScript = resolveScriptSibling(vault);
@@ -290,6 +400,16 @@ export function run(argv, { start } = {}) {
     return { code: res.ok ? 0 : 1, out: formatVaultRelated(res) };
   }
 
+  if (verb === "glossary") {
+    if (!flags.project) return { code: 2, out: "请用 --project 指定项目" };
+    const glossary = loadProjectGlossary(vault, flags.project, { configDir: flags.configDir });
+    const query = args.join(" ");
+    const out = flags.history
+      ? formatGlossaryHistory(glossary, loadMemories(vault, { configDir: flags.configDir }).entries, query)
+      : formatProjectGlossary(glossary, matchGlossary(glossary, query), { maxChars: 6000, limit: 30 });
+    return { code: 0, out: out || "这个项目没有匹配的可读术语。" };
+  }
+
   for (const [flag, value] of [["--since", flags.since], ["--until", flags.until]]) {
     if (value && !DATE_RE.test(value)) return { code: 2, out: `${flag} 要写 YYYY-MM-DD，收到的是：${value}` };
   }
@@ -305,15 +425,26 @@ export function run(argv, { start } = {}) {
   const rangeNote = flags.since || flags.until
     ? `（时间过滤 ${flags.since || "…"} → ${flags.until || "…"}：${dated} 条不在区间或无日期，已排除）`
     : "";
-  const indexes = buildIndexes(entries);
-  const extrasFor = (entry) => ({
+  const indexes = buildIndexes(visibleMemories(entries, flags));
+  const activeIndexes = buildIndexes(all);
+  const extrasFor = (entry, { withSource = false } = {}) => ({
     supersedes: (entry.supersedes || []).map((id) => indexes.resolveRef(id) || id),
     supersededBy: indexes.supersededBy.get(entry.id) || indexes.supersededBy.get(entry.name) || [],
-    neighbors: neighborsOf(pool, entry, { vault, limit: 2, indexes, includeProposed: flags.includeProposed }),
+    extendsList: (entry.extends || []).map((id) => indexes.resolveRef(id) || id),
+    extendedBy: activeIndexes.extendedBy?.get(entry.id) || activeIndexes.extendedBy?.get(entry.name) || [],
+    neighbors: neighborsOf(pool, entry, { vault, limit: 2, indexes: activeIndexes, includeProposed: flags.includeProposed }),
+    ...(withSource ? { sourceExcerpt: resolveMemorySourceExcerpt(vault, entry, { indexOpts }) } : {}),
   });
 
   if (verb === "index") {
     return { code: 0, out: formatIndex(pool, { kind: flags.kind, project: flags.project, limit: flags.k === 5 ? 30 : flags.k }) };
+  }
+
+  const hitStats = readPluginConfig(vault, { configDir: flags.configDir })?.dream?.hitStats || null;
+
+  if (verb === "profile") {
+    const profile = buildMemoryProfile(pool, { projectName: flags.project, isCodeProject: flags.isCodeProject, hitStats });
+    return { code: 0, out: formatProfile(profile, { projectName: flags.project }) };
   }
 
   if (verb === "stats") {
@@ -329,20 +460,27 @@ export function run(argv, { start } = {}) {
   if (verb === "search") {
     const query = args.join(" ").trim();
     if (!query) return { code: 2, out: usage() };
+    let aliasMap = null;
+    try { aliasMap = loadVaultAliasMap(vault, indexOpts); } catch { aliasMap = null; }
+    aliasMap = withGlossaryAliases(aliasMap, loadProjectGlossary(vault, flags.project, { configDir: flags.configDir }));
     const hits = searchMemories(pool, query, flags.k, {
       kind: flags.kind,
       project: flags.project,
+      domain: flags.domain,
+      isCodeProject: flags.isCodeProject,
       verifiedOnly: flags.verified,
       includeStale: flags.all || flags.includeStale,
       includeInactive: flags.all,
       includeProposed: flags.includeProposed,
       trust: flags.trust,
+      aliasMap,
+      hitStats,
     });
     if (!hits.length) {
       const scope = pool.length === all.length ? `可查 ${pool.length} 条有效记忆` : `时间过滤后还有 ${pool.length} 条（原 ${all.length} 条）`;
       return { code: 0, out: `没有匹配「${query}」的记忆（${scope}，目录：${dir}）。${rangeNote}` };
     }
-    const blocks = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry))}`);
+    const blocks = hits.map((h, i) => `${i + 1}. ${formatEntry(h.entry, h.why, extrasFor(h.entry, { withSource: flags.withSource }))}`);
     return { code: 0, out: withBudget(blocks) + (rangeNote ? `\n${rangeNote}` : "") };
   }
 
@@ -367,16 +505,18 @@ export function run(argv, { start } = {}) {
     const target = args[0];
     if (!target) return { code: 2, out: usage() };
     let allEntries = entries;
-    let hit = findMemory(allEntries, dir, target);
+    let hit = findMemory(allEntries, dir, target, flags);
     if (!hit) {
       allEntries = loadMemories(vault, { includeArchived: true, configDir: flags.configDir }).entries;
-      hit = findMemory(allEntries, dir, target);
+      hit = findMemory(allEntries, dir, target, flags);
     }
     if (!hit) return { code: 1, out: `找不到记忆：${target}（目录：${dir}）。先用 search 或 recent 取文件名。` };
-    const readIndexes = buildIndexes(allEntries);
+    const readIndexes = buildIndexes(visibleMemories(allEntries, flags));
     const readExtras = {
       supersedes: (hit.supersedes || []).map((id) => readIndexes.resolveRef(id) || id),
       supersededBy: readIndexes.supersededBy.get(hit.id) || readIndexes.supersededBy.get(hit.name) || [],
+      extendsList: (hit.extends || []).map((id) => readIndexes.resolveRef(id) || id),
+      extendedBy: readIndexes.extendedBy?.get(hit.id) || readIndexes.extendedBy?.get(hit.name) || [],
       neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed }),
     };
     return { code: 0, out: [formatRead(hit), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };

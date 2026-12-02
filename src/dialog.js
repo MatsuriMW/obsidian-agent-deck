@@ -1,5 +1,6 @@
 // Agent Deck — the per-delegation options sheet.
 
+import { replaceSkillCardSection } from "./skill-card-context.js";
 import { Modal, Notice } from "obsidian";
 import { AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS } from "./constants.js";
 import { getAgentCapability, delegateAgents, hasAgentCapability } from "./agent-registry.js";
@@ -527,7 +528,7 @@ export class DelegateOptionsModal extends Modal {
 
 // 把手单击后的确认：看一眼要发出去的整块，再发给主力
 export class ConfirmSendModal extends Modal {
-  constructor(app, { agent, text, path, where, destination, permission = "", newSession = false, context = [], draft = null, plugin = null, projectState = null, memories = [], previewMemoryLoader = null, wipInfo = null, onStage = null }, onSend) {
+  constructor(app, { agent, text, path, where, destination, permission = "", newSession = false, context = [], draft = null, plugin = null, projectState = null, memories = [], previewMemoryLoader = null, skillPreviewLoader = null, wipInfo = null, onStage = null }, onSend) {
     super(app);
     this.agent = agent;
     this.text = text;
@@ -542,6 +543,7 @@ export class ConfirmSendModal extends Modal {
     this.projectState = projectState;
     this.memories = Array.isArray(memories) ? memories : [];
     this.previewMemoryLoader = previewMemoryLoader;
+    this.skillPreviewLoader = skillPreviewLoader;
     this.wipInfo = wipInfo;
     this.onStage = onStage;
     this._memSeq = 0;
@@ -559,6 +561,20 @@ export class ConfirmSendModal extends Modal {
     this.render();
   }
 
+  async loadSkillPreview() {
+    if (!this.skillPreviewLoader || !this.skillPreviewEl) return;
+    const el = this.skillPreviewEl;
+    const destination = this.destination;
+    const section = await Promise.resolve(this.skillPreviewLoader(destination)).catch(() => "");
+    if (destination !== this.destination || el !== this.skillPreviewEl || el.isConnected === false) return;
+    el.empty();
+    if (!section) return;
+    const details = el.createEl("details", { cls: "ad-send__memories" });
+    details.createEl("summary", { cls: "ad-send__memsum", text: t("预览随任务发送的技能卡") });
+    const lines = section.split("\n").filter((line) => !/^<!-- agent-deck:skills:/.test(line));
+    details.createEl("pre", { cls: "ad-send__draft", text: lines.join("\n").trim() });
+  }
+
   render() {
     const { contentEl } = this;
     const a = AGENTS[this.agent] || AGENTS.claude;
@@ -570,7 +586,7 @@ export class ConfirmSendModal extends Modal {
     tt.createDiv({ cls: "ad-send__title", text: this.newSession ? t("重新委派给 {agent}", { agent: a.name }) : t("发给 {agent}", { agent: a.name }) });
     tt.createDiv({ cls: "ad-send__sub", text: this.where });
 
-    destinationPicker(contentEl, this.agent, this.destination, (v) => { this.destination = v; });
+    destinationPicker(contentEl, this.agent, this.destination, (v) => { this.destination = v; this.loadSkillPreview(); });
     // 这一次的权限 / 工作模式：默认值来自设置页，这里可以临时改。
     workModePicker(contentEl, this.agent, this.permission, (v) => { this.permission = v; });
     if (this.plugin && this.projectState) {
@@ -605,6 +621,8 @@ export class ConfirmSendModal extends Modal {
       });
     }
 
+    this.skillPreviewEl = contentEl.createDiv();
+    this.loadSkillPreview();
     if (this.memories.length) {
       const details = contentEl.createEl("details", { cls: "ad-send__memories" });
       details.createEl("summary", {
@@ -634,7 +652,7 @@ export class ConfirmSendModal extends Modal {
     // 要发出去的整块：有已编辑草稿时直接预览草稿正文；否则按缩进画成小卡片。
     const card = contentEl.createDiv({ cls: "ad-send__card" });
     if (this.draft) {
-      card.createEl("pre", { cls: "ad-send__draft", text: this.draft.body });
+      card.createEl("pre", { cls: "ad-send__draft", text: replaceSkillCardSection(this.draft.body) });
       const meta = contentEl.createDiv({ cls: "ad-send__meta" });
       meta.createSpan({ text: t("来自派发草稿（发送时以草稿文件为准）") });
       meta.createSpan({ cls: "ad-send__path", text: this.path });

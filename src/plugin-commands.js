@@ -241,6 +241,8 @@ export function registerPluginCommands(plugin) {
   plugin.addCommand({ id: "memory-archive-deprecated", name: t("记忆：归档超期失效记忆到 archive/"), callback: () => plugin.archiveDeprecatedMemories() });
   plugin.addCommand({ id: "memory-restore-archived", name: t("记忆：恢复当前这条已归档记忆"), callback: () => plugin.restoreCurrentArchivedMemory() });
   plugin.addCommand({ id: "memory-polish-titles", name: t("记忆：用模型润色图谱短命题文件名"), callback: () => plugin.polishMemoryShortTitles() });
+  plugin.addCommand({ id: "memory-rules", name: t("记忆：编辑 Dreaming 提取规则"), callback: () => plugin.openMemoryRules() });
+  plugin.addCommand({ id: "memory-profile", name: t("记忆：查看 / 刷新常驻画像（常驻画像.md）"), callback: () => plugin.openMemoryProfile() });
   plugin.addCommand({ id: "memory-copy-mcp", name: t("记忆：复制外部 Agent MCP 接入配置"), callback: () => plugin.copyMcpConfig("json", { allowWrite: Boolean(plugin.settings?.dream?.mcp?.allowWrite) }) });
   plugin.addCommand({ id: "plan-task", name: t("规划：把当前这一条拆成 task.md（自带看板结构）"), callback: () => plugin.planTask() });
   plugin.addCommand({ id: "board-file-toggle", name: t("看板：把当前笔记设为 / 取消看板文件"), callback: () => plugin.toggleBoardFile() });

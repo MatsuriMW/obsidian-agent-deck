@@ -61,7 +61,7 @@ assert.deepEqual(evidenceBlocks('---\nprivate: metadata\n---\n- TODO 真正正�
   files.set(path,files.get(path)+'\n- TODO 后续新增记录');
   await d.run();assert.equal(sent.at(-1).length,1);assert.ok(sent.at(-1)[0].text.includes('后续新增记录'));
   // Pending work runs after one minute; errors retain the one-hour cooldown.
-  p.settings.dream.enabled=true;p.settings.dream.coverage.pending=1;p.settings.dream.lastAttempt=Date.now()-61000;
+  p.settings.dream.enabled=true;p.settings.dream.store='files';p.settings.dream.coverage.pending=1;p.settings.dream.lastAttempt=Date.now()-61000;
   let ticks=0;d.run=async()=>ticks++;
   await d.tick();assert.equal(ticks,1);
   p.settings.dream.lastError='failure';await d.tick();assert.equal(ticks,1);
@@ -275,11 +275,16 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
   const cons = await d.consolidate({ manual: false });
   assert.equal(cons.merged, 1);
   const allEntries = await d.loadEntries();
-  const mergedEntry = allEntries.find(e => e.text.includes('external') && e.state === '有效');
-  assert.ok(mergedEntry, '合并后生成有效新记忆');
+  const mergedEntry = allEntries.find(e => e.text.includes('external') && e.revisionTargets.length);
+  assert.ok(mergedEntry, '合并后生成待审记忆');
+  assert.equal(mergedEntry.status, 'proposed');
   assert.equal(mergedEntry.supersedes.length, 2);
   assert.equal(mergedEntry.sources.length, 2, '合并继承双份来源');
-  assert.equal(parseMemoryFile(files.get('Agent Deck/记忆/2026-11-18-a.md')).state, '已被替代');
+  assert.equal(parseMemoryFile(files.get('Agent Deck/记忆/2026-11-18-a.md')).state, '有效');
+  await d.setEntryState(mergedEntry.path, '有效', { expected: mergedEntry });
+  assert.equal((await d.loadEntries()).find(e => e.id === 'm-a1').state, '已被替代');
+  await d.setEntryState(mergedEntry.path, '已拒绝');
+  assert.equal((await d.loadEntries()).find(e => e.id === 'm-a1').state, '已被替代', '撤回后不得静默复活已被替代的规则');
 
   // Sleep-time consolidation writes bidirectional conflicts_with idempotently and respects autoArchive for pre-existing old deprecated items.
   p.app.vault.rename = async (f, nextPath) => {
@@ -305,8 +310,8 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
   assert.equal(cons3.conflictsMarked, 0, '再次巩固相同冲突边应幂等不重复写入');
 
   // Round 2: merge preserves verified/concepts/short_title and redirects conflicts referencing merged fromIds, then rejecting one side clears residual conflict edge.
-  files.set('Agent Deck/记忆/合并源一.md', serializeMemoryFile({ id: 'm-mc1', kind: 'lesson', text: '打包插件必须执行检查流程', verified: true, verifiedBy: 'human:user', concepts: ['[[Obsidian]]'], date: '2026-11-25', sources: ['[[日记/2026_11_25]]'] }));
-  files.set('Agent Deck/记忆/合并源二.md', serializeMemoryFile({ id: 'm-mc2', kind: 'lesson', text: '发布插件之前需完成打包检查', verified: false, concepts: ['[[Agent Deck]]'], date: '2026-11-26', sources: ['[[日记/2026_11_26]]'] }));
+  files.set('Agent Deck/记忆/合并源一.md', serializeMemoryFile({ id: 'm-mc1', kind: 'lesson', text: '打包插件必须执行检查流程', verified: true, verifiedBy: 'human:user', project: 'agent-deck', concepts: ['[[Obsidian]]'], date: '2026-11-25', sources: ['[[日记/2026_11_25]]'] }));
+  files.set('Agent Deck/记忆/合并源二.md', serializeMemoryFile({ id: 'm-mc2', kind: 'lesson', text: '发布插件之前需完成打包检查', verified: false, project: 'agent-deck', concepts: ['[[Agent Deck]]'], date: '2026-11-26', sources: ['[[日记/2026_11_26]]'] }));
   files.set('Agent Deck/记忆/冲突丙.md', serializeMemoryFile({ id: 'm-c3', kind: 'lesson', text: '热修补丁可跳过全部检查直接部署', verified: false, date: '2026-11-26', sources: ['[[日记/2026_11_26]]'] }));
   d.model = async () => JSON.stringify({
     merges: [{ keepText: '打包发布插件前必须完成全部构建检查', short_title: '测试合并与冲突迁移', kind: 'lesson', project: 'agent-deck', tags: ['deploy'], fromIds: ['m-mc1', 'm-mc2'] }],
@@ -315,12 +320,19 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
   });
   const consRemap = await d.consolidate({ manual: false });
   assert.equal(consRemap.merged, 1);
-  assert.equal(consRemap.conflictsMarked, 1, '合并同批次涉及的冲突应重映射到合并后的新条目');
+  assert.equal(consRemap.conflictsMarked, 1, '已发布记忆继续显示冲突');
   const mergedRemap = parseMemoryFile(files.get('Agent Deck/记忆/测试合并与冲突迁移.md'));
-  assert.equal(mergedRemap.verified, true, '任一源条已确认，合并结果应保留已确认状态');
+  assert.equal(mergedRemap.verified, false, '合并改写必须重新人工确认');
+  assert.equal(mergedRemap.status, 'proposed');
+  assert.equal(parseMemoryFile(files.get('Agent Deck/记忆/合并源一.md')).verified, true);
   assert.deepEqual(mergedRemap.concepts, ['[[Obsidian]]', '[[Agent Deck]]']);
-  assert.deepEqual(mergedRemap.conflictsWith, ['[[Agent Deck/记忆/冲突丙]]']);
-  assert.deepEqual(parseMemoryFile(files.get('Agent Deck/记忆/冲突丙.md')).conflictsWith, ['[[Agent Deck/记忆/测试合并与冲突迁移]]']);
+  assert.deepEqual(mergedRemap.conflictsWith, []);
+  assert.deepEqual(parseMemoryFile(files.get('Agent Deck/记忆/冲突丙.md')).conflictsWith, ['[[Agent Deck/记忆/合并源一]]']);
+  const stagedPath = 'Agent Deck/记忆/测试合并与冲突迁移.md';
+  const fromPath = 'Agent Deck/记忆/合并源一.md';
+  files.set(fromPath, files.get(fromPath).replaceAll('打包插件必须执行检查流程', '人工修正了打包检查规则'));
+  assert.equal(await d.setEntryState(stagedPath, '有效', { expected: mergedRemap }), false, '源条目已编辑时审批应拒绝旧提案');
+  assert.equal(parseMemoryFile(files.get(stagedPath)).status, 'proposed');
   await d.setEntryState('Agent Deck/记忆/冲突丙.md', '已拒绝');
   assert.deepEqual(parseMemoryFile(files.get('Agent Deck/记忆/测试合并与冲突迁移.md')).conflictsWith, [], '拒绝冲突对手方后应清理残留 conflicts_with');
 

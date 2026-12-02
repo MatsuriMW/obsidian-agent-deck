@@ -13,6 +13,7 @@ import { mentionTrigger, stripTaskMention } from "./task-mentions.js";
 import { destinations, defaultDestination } from "./workflow.js";
 import { JOURNAL_PROVIDERS, detectJournalProviders, resolveJournalProvider, runJournalModel } from "./llm.js";
 import * as J from "./journal.js";
+import { defaultProjectGlossaryPath } from "./context-core/project-glossary.js";
 import {
   resolveSessionProject,
   resolveTeamPresets,
@@ -22,6 +23,7 @@ import {
   resolveStewardConfig,
   buildCopilotPlanPrompt,
   buildCopilotFixPrompt,
+  formatWorkbenchMemoryBrief,
   parseCopilotPlanResponse,
   fallbackCopilotPlan,
   detectStageScopeOverlaps,
@@ -290,6 +292,20 @@ export class ProjectWorkbenchModal extends Modal {
         };
 
     try {
+      let memoryBrief = "";
+      try {
+        if (typeof this.plugin?.dreaming?.pickContext === "function") {
+          const isCodeProject = Boolean(this.cwd && (!this.plugin.vaultPath || this.cwd.replace(/\/+$/, "") !== this.plugin.vaultPath.replace(/\/+$/, "")));
+          const memCtx = await this.plugin.dreaming.pickContext(this.goal, {
+            projectName: this.projectName,
+            isCodeProject,
+            limit: 6,
+            maxChars: 1200,
+          });
+          memoryBrief = [memCtx.glossarySection, formatWorkbenchMemoryBrief({ projectName: this.projectName, ...memCtx, maxChars: 400 })]
+            .filter(Boolean).join("\n\n");
+        }
+      } catch { memoryBrief = ""; }
       const prompt = buildCopilotPlanPrompt({
         goal: this.goal,
         projectName: this.projectName,
@@ -297,6 +313,7 @@ export class ProjectWorkbenchModal extends Modal {
         contextLines: this.contextLines,
         roles,
         availableAgents: plannerPool,
+        memoryBrief,
       });
       let raw = await runJournalModel(prompt, planCfg, { polish: false });
       if (isQuotaOrProviderErrorText(raw)) {
@@ -490,6 +507,27 @@ export class ProjectWorkbenchModal extends Modal {
       attr: { type: "text", placeholder: t("例如：agent-deck"), value: this.projectName },
     });
 
+    const glossaryBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目术语表"), attr: { type: "button" } });
+    glossaryBtn.disabled = !defaultProjectGlossaryPath(this.projectName);
+    glossaryBtn.onclick = async () => {
+      const path = this.plugin.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
+      if (!path) return;
+      try {
+        if (!this.app.vault.getAbstractFileByPath(path)) await p.writeVaultFile(path, "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n");
+        await this.app.workspace.openLinkText(path.replace(/\.md$/i, ""), "", false);
+      } catch (error) {
+        new Notice(t("无法打开项目术语表：{error}", { error: error.message }));
+      }
+    };
+    const correctBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("更正项目术语"), attr: { type: "button" } });
+    correctBtn.disabled = !defaultProjectGlossaryPath(this.projectName);
+    correctBtn.onclick = () => p.openGlossaryCorrection?.(this.projectName);
+    const graphBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目记忆图谱"), attr: { type: "button" } });
+    graphBtn.disabled = !this.projectName;
+    graphBtn.onclick = async () => {
+      await p.openMemoryGraph?.({ project: this.projectName });
+      this.close();
+    };
     const cwdField = metaGrid.createDiv({ cls: "ad-field" });
     cwdField.createDiv({ cls: "ad-field__label", text: t("工作目录 (cwd)") });
     const folderEntries = projectFolderEntries(p.settings);
@@ -557,7 +595,9 @@ export class ProjectWorkbenchModal extends Modal {
       this.updateActionCounts();
     };
     projInput.oninput = () => {
+      correctBtn.disabled = glossaryBtn.disabled = !defaultProjectGlossaryPath(projInput.value);
       this.projectName = projInput.value.trim();
+      graphBtn.disabled = !this.projectName;
       const folder = projectFolderForName(p.settings, this.projectName);
       if (folder && (!this.cwd || sameFolder(this.cwd, p.vaultPath))) {
         this.cwd = folder;
