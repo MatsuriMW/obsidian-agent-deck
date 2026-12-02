@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.2
+
+- **数据结构与持久化层解耦**: 抽离 Dream 解析/存储（`dream-parser.js` / `dream-store.js`）、会话分组与看板/波次模型（`session-groups.js` / `fractal-board-model.js` / `workbench-wave-model.js`）、MCP 客户端编解码与握手（`context-core/mcp-formats.js` / `mcp-handshake.js`）、Hook/SQLite 适配器公共层与 MiniMax/T3 Code/Aux 会话解析（`adapters/hook-session-core.js` / `sqlite-session-helpers.js` / `minimax-sessions.js` / `t3code-sessions.js` / `aux-session-meta.js`）及日记正文/树形核心（`journal-core.js` / `journal-text.js` / `journal-tree.js`）。
+- **业务逻辑层拆分**: 抽离 Dream 维护流水线、工作区命令、暂存队列控制器、委派载荷与写回、ACP 执行器、Agent 可执行文件解析、会话启动器与导出样式模块（`dream-maintenance.js` / `workspace-commands.js` / `staged-queue-controller.js` / `delegation-payload.js` / `delegation-writeback.js` / `acp-runner.js` / `agent-binaries.js` / `session-launcher.js` / `task-export-style.js`）。
+- **UI 组件与样式模块化**: 抽离基础 UI 原语、项目目录选择器、委派弹窗、分形看板 DOM、记忆图谱画布/抽屉、侧栏图表/弹窗、编辑器拖拽桥与设置页控件（`ui-primitives.js` / `project-folder-picker.js` / `delegate-modals.js` / `fractal-board-dom.js` / `memory-graph-renderer.js` / `memory-graph-drawer.js` / `view-charts.js` / `view-modals.js` / `editor-drag-bridge.js` / `settings/controls.js`）；清理设置页 `.parentElement` DOM 搬迁补丁；拆分 4 份独立视图 CSS 并合并 `settings-dream.css` 进 `.ad-settings` 作用域；收敛 `scripts/lint-arch.mjs` 超长文件白名单至仅剩 4 个底座/本地化入口。
+- **全链路 E2E 回归测试**: 新增 [`test/e2e-refactor-flows.test.mjs`](test/e2e-refactor-flows.test.mjs)（7 条端到端业务流，总计 129 套测试），覆盖构建产物加载、CLI/MCP 协议、Dream 维护、委派队列与日记写回、SQLite/Hook 适配器、分形看板/拖拽/波次以及图表/图谱/6 弹窗/5 设置页。
+
 ## 1.15.1
 
 - **Windows CLI `hook` 管道非阻塞修复**: 传入 `--cwd` / `--session` / `--prompt` 参数时跳过同步读取 `stdin`，并解除测试调度器对子进程 `stdin` 管道的继承，修复 Windows 下管道未关闭导致的阻塞问题（CLI v20）。

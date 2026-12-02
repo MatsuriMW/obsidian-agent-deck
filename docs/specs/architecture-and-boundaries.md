@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.15.1**（2026-12-03）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
+> 基线：**v1.15.2**（2026-12-03）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -11,7 +11,7 @@
 ├── knip.json                      # 死代码与孤岛模块扫描配置
 ├── lefthook.yml / .coderabbit.yaml / sonar-project.properties  # Git pre-commit/pre-push、CodeRabbit 与 SonarQube 配置
 ├── esbuild.config.mjs             # 构建插件、样式与记忆脚本（见下表）
-├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.15.1）
+├── manifest.json / versions.json  # Obsidian 插件清单与版本映射（当前 1.15.2）
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── adapters/                  # 独立客户端会话解析与适配器（11 文件）

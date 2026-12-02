@@ -38,6 +38,15 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 1.15.2 三层架构解耦拆分与全链路 E2E 回归验证（2026-12-03）
+
+- **核心改动**:
+  - **三层架构解耦与去补丁化**: 按数据结构/持久化（Dream 解析存储、会话分组、看板/波次模型、MCP 编解码与握手、Hook/SQLite 公共层、日记正文与树形核心）、业务逻辑（Dream 维护、工作区命令、暂存队列控制器、委派载荷与写回、ACP 执行、可执行文件探测、会话启动器与导出样式）及 UI/样式（基础 UI 原语、目录选择器、委派/侧栏弹窗、分形看板 DOM、记忆图谱渲染/抽屉、编辑器拖拽桥、设置页控件与 4 份视图 CSS 拆分）完成模块化重构，消除设置页 `.parentElement` 搬迁补丁并将 `scripts/lint-arch.mjs` 超长白名单收敛至仅 4 个文件。
+  - **7 条端到端业务流 E2E 测试**: 新增 [`test/e2e-refactor-flows.test.mjs`](../test/e2e-refactor-flows.test.mjs) 并注册进 `scripts/run-tests.mjs`，覆盖构建产物加载、CLI/MCP 协议、Dream 生命周期、委派写回、适配器统计、看板/拖拽/波次及图表/图谱/6 弹窗/5 设置页。
+- **验证与平台覆盖**:
+  - **macOS 自动化门禁**: `npm run lint`（`eslint` + `lint-arch`/`lint-design`，`224` 个 `src/` 文件 · `0` 循环依赖）、`npm test`（`129` 套，含 7 条 E2E 全通）、`npm run eval`、`npm run build`、`npm run check:deploy`（`v1.15.2`）及 `git diff --check` 全量通过。
+  - **未测空白**: Obsidian / Outline Journal 实机 UI 与 Windows / Linux 实机仍待验证（推送标签后由 GitHub Actions CI/Release 覆盖三端自动化构建校验）。
+
 ## 1.15.1 修复 Windows hook 管道阻塞、午夜 valid_from 时区偏移与双语 Wiki（2026-12-03）
 
 - **核心改动**:
