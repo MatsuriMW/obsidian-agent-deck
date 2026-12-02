@@ -535,6 +535,50 @@ export function checkAssetHygiene(root = DEFAULT_ROOT) {
   return errors;
 }
 
+export const DOC_SIZE_CAPS = Object.freeze({
+  "AGENTS.md": 14 * 1024,
+  "docs/task-workflow.zh-CN.md": 16 * 1024,
+  "docs/specs/architecture-and-boundaries.md": 36 * 1024,
+  "docs/specs/data-and-markdown-contracts.md": 24 * 1024,
+  "docs/specs/context-protocol.zh-CN.md": 22 * 1024,
+  "docs/specs/design-language-and-ui.md": 14 * 1024,
+  "docs/specs/pitfalls-and-lessons.md": 14 * 1024,
+  "docs/specs/acp-integration.zh-CN.md": 8 * 1024,
+});
+
+export const DOC_MAX_PROSE_LINE_CHARS = 700;
+
+export function checkDocBloat(
+  root = DEFAULT_ROOT,
+  { caps = DOC_SIZE_CAPS, maxLineChars = DOC_MAX_PROSE_LINE_CHARS } = {},
+) {
+  const errors = [];
+  for (const [rel, maxBytes] of Object.entries(caps)) {
+    const abs = path.join(root, ...rel.split("/"));
+    if (!fs.existsSync(abs)) continue;
+    const text = fs.readFileSync(abs, "utf8");
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > maxBytes) {
+      errors.push(`Doc size bloat: ${rel} is ${bytes}B (cap ${maxBytes}B)`);
+    }
+    let inFence = false;
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      if (line.trim().startsWith("|")) continue;
+      if (line.length > maxLineChars) {
+        errors.push(`Doc prose line bloat: ${rel}:${i + 1} is ${line.length} chars (cap ${maxLineChars} chars)`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function checkOpenSourceHygiene(filesByRel) {
   const errors = [];
   for (const [rel, code] of Object.entries(filesByRel)) {
@@ -568,6 +612,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkSubprocessWindowsHide(filesByRel));
   errors.push(...checkOpenSourceHygiene(filesByRel));
   errors.push(...checkAssetHygiene(root));
+  errors.push(...checkDocBloat(root));
   errors.push(...runDesignLint(root).errors);
 
   const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod] = await Promise.all([

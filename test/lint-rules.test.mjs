@@ -275,3 +275,33 @@ test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversize
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("scripts/lint-arch.mjs checkDocBloat enforces byte caps and prose line length while allowing tables and code fences", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-doc-bloat-"));
+  try {
+    fs.mkdirSync(path.join(tmpDir, "docs", "specs"), { recursive: true });
+    const longCell = "x".repeat(arch.DOC_MAX_PROSE_LINE_CHARS + 50);
+    const validDoc = [
+      "# Heading",
+      `| Col | \`${longCell}\` |`,
+      "```text",
+      longCell,
+      "```",
+      "Short prose paragraph.",
+    ].join("\n");
+    fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), validDoc, "utf8");
+    assert.deepEqual(arch.checkDocBloat(tmpDir, { caps: { "AGENTS.md": 4096 } }), []);
+
+    const bloatDoc = [
+      "a".repeat(arch.DOC_MAX_PROSE_LINE_CHARS + 1),
+      "b".repeat(500),
+    ].join("\n");
+    fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), bloatDoc, "utf8");
+    const errs = arch.checkDocBloat(tmpDir, { caps: { "AGENTS.md": 100 } });
+    assert.equal(errs.length, 2, `expected byte cap + prose line errors, got: ${errs.join("; ")}`);
+    assert.ok(errs.some((e) => e.includes("Doc size bloat: AGENTS.md")));
+    assert.ok(errs.some((e) => e.includes("Doc prose line bloat: AGENTS.md:1")));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

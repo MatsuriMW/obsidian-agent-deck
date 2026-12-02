@@ -1,13 +1,13 @@
 # 界面语言 / UI language
 
-> 基线：**v1.13.44**（2026-11-29）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar.js`、`src/menubar.swift`、`src/host-bridge.js`（`vaultConfigDir`）
+> 基线：**v1.15.2**（2026-12-03）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar.js`、`src/menubar.swift`、`src/host-bridge.js`（`vaultConfigDir`）
 
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 
 ## 判定与自定义语言包
 
 - **内置语系**：`auto`（跟随宿主 `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
-- **自定义语言包（升级不覆盖）**：插件启动及点击「重新扫描语言包」时会扫描 Vault 内 `Agent Deck/locales/*.json`（优先）与插件配置目录下 `<vaultConfigDir>/plugins/agent-deck/locales/*.json`（经 `src/host-bridge.js` `vaultConfigDir(app)` 自动兼容 `.obsidian` 与 `.outline-journal`；忽略 `template.json`）。格式为扁平 `{ "中文原文": "译文" }`，可选 `"_meta": { "name": "日本語" }`。放入 `zh-TW.json` 也可局部覆盖内置繁體中文词条。可在「设置 → 关于 → 界面语言」一键导出 `Agent Deck/locales/template.json` 交给 AI 翻译。
+- **自定义语言包（升级不覆盖）**：启动及点击「重新扫描语言包」时扫描 `Agent Deck/locales/*.json`（优先）与 `<vaultConfigDir>/plugins/agent-deck/locales/*.json`（经 `vaultConfigDir(app)` 兼容 `.obsidian` 与 `.outline-journal`，忽略 `template.json`）。格式为 `{ "中文原文": "译文" }`（可选 `"_meta": { "name": "…" }`），支持放 `zh-TW.json` 局部覆盖，或从关于页导出 `template.json`。
 - **回退策略**：`zh-TW` 优先查用户自定义 `zh-TW` 覆盖包，再查内置 `src/locales/zh-TW.js`，最后回退中文原文；其他自定义语言包缺少某条词条时，`zh*` 回退简体中文原文，其余语系先回退英文再回退中文原文。
 
 ## 写法

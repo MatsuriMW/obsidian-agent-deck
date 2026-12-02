@@ -1,47 +1,58 @@
 # Agent Deck · 项目规则与开发约定
 
 ## 项目目标（Goals）
-- **Markdown 为唯一正本**：收拢 21 类内置本地 AI 客户端 + 自定义 ACP CLI 的会话到 Obsidian / Outline Journal 笔记库，让日记、大纲、任务与长期记忆均以原生 Markdown 落盘（人可直接读、改、立刻生效），视图（表格 / 卡片 / 时间线 / 分形看板 / 图谱 / Base）皆为无损投影。
-- **Markdown 即 Harness（AI 上下文提供者）**：结构优先、检索兜底（大纲层级、双链、硬块号、OKF v0.2 元数据 + FTS5 兜底）；派发时按预算与入口地图低噪、可审阅、可溯源地供给上下文，并通过纯 Node Context Core（CLI / stdio MCP）向外部 Agent 开放。
-- **完整人机协作闭环**：从笔记或 `todo4AI` 待派发队列派活 → 追踪状态与 `❓/✍️` 问答 → 无损写回结论、活跃时段与真实用量 → Dreaming 提炼经人工确认的长期记忆并反哺下次派发。
-- **跨宿主与多平台稳健**：一套源码兼容 Obsidian 与 Outline Journal 桌面宿主，覆盖 macOS / Windows / Linux（原生能力按平台无错降级），保持 AGPL-3.0 公开开源卫生。
+
+-   **Markdown 为唯一正本**：收拢 21 类内置本地 AI 客户端 + 自定义 ACP CLI 会话到 Obsidian / Outline Journal 笔记库，让日记、大纲、任务与长期记忆以原生 Markdown 落盘（人可直接读、改、立刻生效），视图（表格 / 卡片 / 时间线 / 分形看板 / 图谱 / Base）皆为无损投影。
+-   **Markdown 即 Harness（AI 上下文提供者）**：结构优先、检索兜底（大纲层级、双链、硬块号、OKF v0.2 元数据 + FTS5 兜底）；派发时按预算与入口地图低噪、可审阅、可溯源地供给上下文，并通过纯 Node Context Core（CLI / stdio MCP）向外部 Agent 开放。
+-   **完整人机协作闭环**：从笔记或 `todo4AI` 待派发队列派活 → 追踪状态与 `❓/✍️` 问答 → 无损写回结论、活跃时段与真实用量 → Dreaming 提炼经人工确认的长期记忆并反哺下次派发。
+-   **跨宿主与多平台稳健**：一套源码兼容 Obsidian 与 Outline Journal 桌面宿主，覆盖 macOS / Windows / Linux（原生能力按平台无错降级），保持 AGPL-3.0 公开开源卫生。
 
 ## 非目标（Non-Goals）
-- **不做替代客户端的内置聊天壳**：插件内对话窗口只做只读查看与归档，不提供续聊输入框；真实交互留在各 Agent 客户端 / CLI / 终端。
-- **不自造非 Obsidian 原生笔记语法**：正文严禁写入自定义引用语法、Dataview 查询或外部插件专有语法；机器侧锚点留在插件状态或 HTML 注释中，且内部任务块号（`^ad-*` 与各 Agent 语义任务号）注入前必剥离。
-- **不估算、不静默丢弃、不覆盖手写内容**：缺失的 token、模型与活跃耗时绝不估算，步骤数绝不换算为进度百分比；上下文裁剪或降级必须显式声明；永不覆盖手写正文、代码块、已有链接与用户修改过的 AI 标题。
-- **不以黑盒 RAG 取代结构与人工审阅**：不存储不可解释的相似度黑盒分数；AI 自动日志子树与 `Agent Deck/` 生成目录不回灌通用索引；`private: true` 硬隔离；外部 MCP `memory_propose` 仅落 `status: proposed`，未经人工确认绝不进入默认检索与自动注入。
-- **不破解加密本地库、不支持移动端、不引入重型栈**：`isDesktopOnly: true`；严禁解密客户端加密数据库（如 Trae `database.db` / 豆包工作 `messages.db` 等 SQLCipher 加密库）；不引入 TypeScript 编译链或重型 UI 框架（React / Vue / Tailwind）；不把视频或超限媒体提交进 Git；不把可选伴生插件或个人路径设为硬依赖。
+
+-   **不做替代客户端的内置聊天壳**：插件内对话窗口只做只读查看与归档，不提供续聊输入框；真实交互留在各 Agent 客户端 / CLI / 终端。
+-   **不自造非 Obsidian 原生笔记语法**：正文严禁写入自定义引用语法、Dataview 查询或外部插件专有语法；机器侧锚点留在插件状态或 HTML 注释中，且内部任务块号（`^ad-*` 与各 Agent 语义任务号）注入前必剥离。
+-   **不估算、不静默丢弃、不覆盖手写内容**：缺失的 token、模型与活跃耗时绝不估算，步骤数绝不换算为进度百分比；上下文裁剪或降级必须显式声明；永不覆盖手写正文、代码块、已有链接与用户修改过的 AI 标题。
+-   **不以黑盒 RAG 取代结构与人工审阅**：不存储不可解释的相似度黑盒分数；AI 自动日志子树与 `Agent Deck/` 生成目录不回灌通用索引；`private: true` 硬隔离；外部 MCP `memory_propose` 仅落 `status: proposed`，未经人工确认绝不进入默认检索与自动注入。
+-   **不破解加密本地库、不支持移动端、不引入重型栈**：`isDesktopOnly: true`；严禁解密客户端加密数据库（如 Trae `database.db` / 豆包工作 `messages.db` 等 SQLCipher 加密库）；不引入 TypeScript 编译链或重型 UI 框架（React / Vue / Tailwind）；不把视频或超限媒体提交进 Git；不把可选伴生插件或个人路径设为硬依赖。
 
 ## 技术栈（Technology Stack）
-- **核心语言与宿主**：Pure ESM JavaScript（`package.json` `"type": "module"`，无 TypeScript，插件打包目标 ES2020，CLI/MCP 目标 Node 20，CI 运行于 Node 22），运行于 Obsidian Desktop（`minAppVersion: 1.4.0` / Electron / CodeMirror 6）及 Outline Journal 桌面宿主；唯一 npm 运行时依赖为 `fzstd`（DeepSeek Harness zstd 会话解压）。
-- **原生辅助**：macOS 菜单栏助手为 Swift（[`src/menubar.swift`](src/menubar.swift)，以文本内联打包）；Linux Wayland（treeland）可选窗口激活助手为 C（[`src/native/treeland-activate.c`](src/native/treeland-activate.c)，经 `npm run build:native` 按需编译）。
-- **本地数据与检索引擎**：优先使用内置 `node:sqlite`（`DatabaseSync`，旧环境回退 `sqlite3` CLI）；[`src/context-core/`](src/context-core/) 实现零宿主依赖的 SQLite FTS5（`trigram` + `cjk_bigrams` + WAL/`busy_timeout`）索引、纯 Node CLI（`scripts/memory-query.mjs`）与 stdio MCP Server（`scripts/memory-mcp.mjs`，通过 [`src/context-core/mcp-clients.js`](src/context-core/mcp-clients.js) 支持 9 家外部客户端配置与握手校验）。
-- **样式与国际化**：原生 CSS（[`src/styles/`](src/styles/)，目标 `chrome108`，原生 CSS 嵌套 + `--ad-*` token + container queries）；内置 gettext 风格三语（`zh` / `zh-TW` / `en`）与 JSON 自定义语言包。
-- **构建、质量与 CI**：`esbuild` 四路构建（`main.js` CJS 插件包并 gzip 内嵌两份记忆脚本、`styles.css`、纯 Node ESM `scripts/memory-query.mjs` 与 `scripts/memory-mcp.mjs`）；必选质量门禁覆盖 ESLint 10 扁平配置（[`eslint.config.mjs`](eslint.config.mjs)）、AST 架构门禁（[`scripts/lint-arch.mjs`](scripts/lint-arch.mjs)）、去 AI 味样式/内联门禁（[`scripts/lint-design.mjs`](scripts/lint-design.mjs)，已并入 `lint:arch`，配套 [`.swiftlint.yml`](.swiftlint.yml) 守卫 SwiftUI 菜单栏）、`node:test`（[`scripts/run-tests.mjs`](scripts/run-tests.mjs)）、离线 Context 评测（[`scripts/eval-context.mjs`](scripts/eval-context.mjs)）、部署校验（[`scripts/check-deploy.mjs`](scripts/check-deploy.mjs)）、`lefthook`（含 `gitleaks` 与 [`scripts/check-staged-assets.mjs`](scripts/check-staged-assets.mjs)）、`swiftc` 与 GitHub Actions 三端 CI（`ubuntu` / `macos` / `windows-latest`）；本地可选诊断工具包括 `oxlint` / `knip` / `sonar-scanner`（非 `devDependencies` 与 CI 门禁）。
+
+-   **核心语言与宿主**：Pure ESM JavaScript（`"type": "module"`，无 TypeScript，插件目标 ES2020，CLI/MCP 目标 Node 20，CI 运行于 Node 22），运行于 Obsidian Desktop（`minAppVersion: 1.4.0` / Electron / CodeMirror 6）及 Outline Journal；唯一 npm 运行时依赖为 `fzstd`。
+-   **原生与检索引擎**：macOS 菜单栏助手为 Swift（`src/menubar.swift`，文本内联打包），Linux Wayland 窗口助手为 C（`src/native/treeland-activate.c`）；本地检索引擎优先内置 `node:sqlite`（回退 `sqlite3` CLI），`src/context-core/` 实现零宿主依赖 FTS5 索引、CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`）。
+-   **样式与国际化**：原生 CSS（`src/styles/`，`--ad-*` token + container queries）；内置 gettext 风格三语（`zh` / `zh-TW` / `en`）与自定义语言包。
+-   **构建与门禁**：`esbuild` 四路构建（`main.js`、`styles.css`、`scripts/memory-query.mjs`、`scripts/memory-mcp.mjs`）；必选门禁含 ESLint、AST 架构/文档/视觉门禁（`scripts/lint-arch.mjs`、`scripts/lint-design.mjs`、`.swiftlint.yml`）、`node:test`、离线 Context 评测、`check-deploy`、`lefthook` 与三端 CI（`ubuntu` / `macos` / `windows-latest`）。
 
 ## 工程规范与约束（Conventions）
-- **源码边界与开源隔离**：`src/`（含 `adapters/`、`settings/`、`context-core/`、`locales/`、`styles/`、`menubar.swift`、`native/`）为唯一正本，禁止直改 4 份构建产物 `main.js`、`styles.css`、`scripts/memory-query.mjs`、`scripts/memory-mcp.mjs` 或 Vault 内已装文件；遵循 [`LICENSE`](LICENSE) / [`NOTICE`](NOTICE)，`src/` 禁个人路径/私库名；Outline Journal、螺旋日程（Nautilus Spiral）、Logseq Style Tasks（TODOseq）、Telegram Companion、Bullet 折叠仅运行时可选探测；[`README.md`](README.md) / [`README.zh-CN.md`](README.zh-CN.md) 仅面向用户，版本流水账留 [`CHANGELOG.md`](CHANGELOG.md)。
-- **架构分层与修复归属**：`src/` 严格 **0 循环依赖**，L0 叶子（[`scripts/lint-arch.mjs`](scripts/lint-arch.mjs) `L0_LEAF_FILES`）禁引任何 `src/` 内部模块，任意模块禁反引 L5 入口 `src/main.js`，单文件不超 [`scripts/lint-arch.mjs`](scripts/lint-arch.mjs) 行数上限（默认 `1250` 行，`src/main.js <= 650` 行），`src/main.js` 仅负责装配与薄委派；`src/context-core/` 严禁引入 `obsidian`/`electron`/`@codemirror/*`/`i18n.js`/`locales/*`、出现 `app.*`/DOM 全局或调用 `eval()`/`new Function()`，仅允许引入 `scripts/lint-arch.mjs` 白名单内的 6 份内部模块（`platform.js`、`outline.js`、`memory-query-core.js`、`memory-graph.js`、`memory-store.js`、`sqlite.js`），且全 `src/` 禁 `vm`/`node:vm`、`context-core/index.js` 不重导出 `vault-ops.js` 以守 `main.js <= 3.8 MiB`、`styles.css <= 512 KiB`；增删 `src/` 文件同步 [`docs/specs/architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md)（测试强校验）。修复优先改负责该行为的现有模块：客户端差异留 `src/adapters/` 或对应适配器，宿主差异留 `src/host-bridge.js`，共享行为改公共模块；临时兼容分支注明触发与移除条件，并从正常入口验证修复。
-- **跨平台、跨宿主与安全路由**：路径、原子写（`writeAtomicSync`）与 Node 探测走 [`src/platform.js`](src/platform.js)；剪贴板、外链/路径、配置目录（`.obsidian`/`.outline-journal`）、跨 realm 守卫（`isMarkdownView`/`isVaultFile`/`isVaultFolder`）与桌面宿主判断走 [`src/host-bridge.js`](src/host-bridge.js)（[`eslint.config.mjs`](eslint.config.mjs) 禁止裸调 `navigator.clipboard`/`window.open`/`require("electron")`/写 `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`instanceof MarkdownView|TFile|TFolder`/硬编码 `.obsidian`）；子进程走 [`src/security.js`](src/security.js)（Windows 必带 `windowsHide: true`）；`src/main.js` 的 `setInterval` 必须包进 `this.registerInterval(...)`；`darwin` 专属能力在 Windows / Linux 无报错降级，单平台实测绝不外推为双平台通过。
-- **数据、笔记、记忆与版本门禁**：笔记无损（保留手写内容、代码块、会话链接与用户改过的 AI 标题），模型等待不得占用按文件排队的写锁（[`src/note-updates.js`](src/note-updates.js)）；写入格式、`[🔗](url)`、块号清理、原生标题与占位过滤（[`src/session-paths.js`](src/session-paths.js) / [`src/readers.js`](src/readers.js)，无标题 LLM 兜底在 [`src/session-titles.js`](src/session-titles.js)）、`delegatedOwners` 去重与 token 让渡走公共规则；注入经 `agentText`（遮蔽代码块，不动 `__`），内部任务块号（`^ad-*` 与各 Agent 语义任务号，见 [`src/journal.js`](src/journal.js) `isDeckBlockId`）剥除、`^mem-*` 与 6 位号永不剥除，[`src/context-core/note-hygiene.js`](src/context-core/note-hygiene.js) 排除 AI 记录子树与 `Agent Deck/` 生成目录，`private: true` 硬拦截，`memory_propose` 仅落 `status: proposed` 并隔离于默认检索与 prompt 之外；`dream.store` 的 `text`/`files` 互斥，`长期记忆.md` 不覆盖人工前言，派发载荷为派发瞬间快照。改动持久化/缓存/索引/脚本/跨端协议须递增对应版本常量并同步 Spec（当前值见 [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) 与 [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md)）：`STORE_VERSION`、`MEMORY_QUERY_ASSET_VERSION`、`MEMORY_MCP_ASSET_VERSION`（`src/constants.js` + `npm run build`）、`USAGE_CACHE_VERSION`（`src/usage-cache.js`）、`SUMMARY_VERSION`（`src/usage-store.js`）、`HARNESS_DETECTION_VERSION`（`src/harness-detect.js`）、`INDEX_VERSION`（`src/context-core/vault-index.js`）、`FTS_SCHEMA_VERSION`（`src/context-core/fts-index.js`）、`PLUGIN_API_VERSION`、`CLIENT_BRIDGE_SCHEMA_VERSION`（`src/client-bridge.js`）。
-- **UI、样式、去 AI 味门禁、三语与媒体资产**：样式仅改 `src/styles/`（复用 `--ad-*` token，默认左对齐），`src/styles/index.css` 仅含 `@import` 与注释，单视图修复归入对应 `views/*.css`；遵守 [`scripts/lint-design.mjs`](scripts/lint-design.mjs) 与 [`.swiftlint.yml`](.swiftlint.yml) 去 AI 味视觉门禁（硬禁硬编码字体、边缘高光/发光阴影、白名单外 `backdrop-filter` 与渐变字、以及 `views/settings.css` 逃逸 `.ad-settings` 作用域；棘轮限制全大写宽字距、装饰渐变、裸色值与 `!important`，同步覆盖 CSS、JS `el.style`/`setProperty`/`cssText` 与 SwiftUI 菜单栏，显式豁免必须写 `/* design-lint-disable-next-line <rule-id> -- <reason> */`）；设置页保持 5 页唯一入口（[`src/settings.js`](src/settings.js) + `src/settings/*.js`）；UI 文案走 `t()` 字面量 key（`{name}` 占位，不翻译笔记写入文本、状态词、路径、ID 或 prompt），三语与 [`src/menubar.swift`](src/menubar.swift) / [`src/locales/en/menubar.js`](src/locales/en/menubar.js) 同步；`assets/` 禁无引用孤岛、禁视频、新图 `<= 800 KB`（大演示视频/录屏托管 GitHub Releases）。
-- **测试规范**：禁止 `node:vm`、`source.indexOf` 源码切片或正则截断 `import`；加载带 Obsidian/CM6 模块复用 [`test/helpers/load-plugin.mjs`](test/helpers/load-plugin.mjs) 或直接 `import`；所有 `test/*.test.mjs` 必须在 [`scripts/run-tests.mjs`](scripts/run-tests.mjs) 注册（`lint-arch.mjs` 强制校验）。
+
+-   **源码边界与开源隔离**：`src/`（含 `adapters/`、`settings/`、`context-core/`、`locales/`、`styles/`、`menubar.swift`、`native/`）为唯一正本，禁止直改 4 份构建产物或 Vault 内已装文件；遵循 `LICENSE` / `NOTICE`，`src/` 禁个人路径/私库名；配套插件（Outline Journal、螺旋日程、TODOseq、Telegram Companion、Bullet 折叠）仅运行时可选探测；`README.md` 面向用户，版本流水账留 `CHANGELOG.md`。
+-   **架构分层与体量红线**：
+    -   `src/` 严格 **0 循环依赖**，L0 叶子禁引内部模块，任意模块禁反引 L5 入口 `src/main.js`，遵守单文件行数上限（默认 `1250` 行，`src/main.js <= 650` 行），增删 `src/` 文件同步 `architecture-and-boundaries.md`。
+    -   `src/context-core/` 严禁引入 `obsidian`/`electron`/`@codemirror/*`/`i18n.js`/`locales/*`、出现 `app.*`/DOM 全局或 `eval()`/`new Function()`，仅允许白名单 6 份内部模块；全 `src/` 禁 `vm`/`node:vm`、`context-core/index.js` 不重导出 `vault-ops.js` 以守 `main.js <= 3.8 MiB`、`styles.css <= 512 KiB`。
+-   **根因归属与反热修**：
+    -   **按路由落层（只修根因、不扩大无关改动面，模块入口见下表）**：单个客户端的日志格式/逐行解析/伪标题/心跳噪声/去重差异收口在 `src/adapters/*`、`src/agent-ingestors.js` 或读取适配层（`src/readers.js` 仅作扫描协调与门面）；跨客户端共享语义改公共层；宿主/平台/进程/伴生兼容收口在 `src/host-bridge.js`、`src/platform.js`、`src/security.js` / `src/cli-env.js`、`src/spiral-compat.js`；样式修复归入 `src/styles/base/*.css` 或对应 `src/styles/views/*.css`。
+    -   **禁止症状式热修**：`src/main.js`（L5）与视图/控制器层（`src/view.js`、`src/dashboard*.js`、`src/menubar*.js`、`src/editor.js`、`src/settings/*`）只消费 `AGENTS` 注册表与下层规范化结果，禁止在上层按客户端名写 `if` 特判、对下游数据做二次清洗、跨处复制规则、或用 `setTimeout`/裸样式覆写掩盖状态与样式根因（定时器走 `ManagedTimers`）。
+    -   **兼容出口与测试落位**：确因上游客户端或宿主缺陷需留临时兼容分支时，须收口在对应适配器/桥接模块并注明触发与移除条件；修复须在根因所属层补回归测试并从正常入口验证。
+-   **跨平台、跨宿主与安全路由**：路径/原子写/Node 探测走 `src/platform.js`；剪贴板、外链、配置目录、跨 realm 守卫（`isMarkdownView`/`isVaultFile`/`isVaultFolder`）与宿主判断走 `src/host-bridge.js`；子进程走 `src/security.js`（Windows 带 `windowsHide: true`）；`src/main.js` 的 `setInterval` 走 `this.registerInterval(...)`；`darwin` 专属能力在 Windows / Linux 无错降级，单平台实测绝不外推双平台通过。
+-   **数据、记忆与版本门禁**：笔记无损，模型等待必须在写锁（`src/note-updates.js`）外执行；写入格式、`delegatedOwners` 去重、内部块号（`^ad-*` 剥离、`^mem-*`/6 位号保留）、AI 日志屏蔽与 `status: proposed` 隔离遵循 `data-and-markdown-contracts.md` 与 `context-protocol.zh-CN.md`。改动持久化/缓存/索引/脚本/跨端协议须递增对应版本常量并同步 `architecture-and-boundaries.md`。
+-   **UI、视觉门禁、三语与资产**：样式仅改 `src/styles/`（复用 `--ad-*` token，默认左对齐），`index.css` 仅含 `@import`；视觉规则走 `scripts/lint-design.mjs` 与 `.swiftlint.yml`（豁免须写 `-- <reason>`）；设置页保持 5 页唯一入口；UI 文案走 `t()` 字面量 key（三语与 `src/menubar.swift` 同步）；`assets/` 禁孤岛/视频且新图 `<= 800 KB`。
+-   **测试规范**：禁止 `node:vm`、`source.indexOf` 源码切片或正则截断 `import`；复用 `test/helpers/load-plugin.mjs` 或直接 `import`；所有 `test/*.test.mjs` 必须在 `scripts/run-tests.mjs` 注册。
+-   **文档反膨胀纪律**：Spec 原地覆盖旧表述不追加历史流水账，只记现行契约、不变量与 WHY；版本号只在代码与 `architecture-and-boundaries.md` 单点维护；`docs/task-workflow.zh-CN.md` 只留近 3 版基线与未测空白；所有文档体积与单段长度受 `lint-arch.mjs` `checkDocBloat` 门禁约束。
 
 ## 改什么 → 模块入口 → 必读 Spec
 
-| 改动领域 | 主入口模块（全量索引见 [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md)） | 权威 Spec |
+| 改动领域 | 主入口模块（全量索引见 `architecture-and-boundaries.md`） | 权威 Spec |
 | --- | --- | --- |
-| 底座、宿主桥与跨端 API | `src/platform.js`, `src/host-bridge.js`, `src/client-bridge.js`, `src/main.js` | [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md) |
-| 会话扫描、用量与 21 家适配器 | `src/readers.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/adapters/*` | [`architecture-and-boundaries.md`](docs/specs/architecture-and-boundaries.md) · [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
-| 委派、Harness、终端与 ACP | `src/harness.js`, `src/delegation*.js`, `src/staged-queue*.js`, `src/note-delegation.js`, `src/agent-registry.js`, `src/terminals.js`, `src/custom-acp.js` | [`context-protocol.zh-CN.md`](docs/specs/context-protocol.zh-CN.md) · [`acp-integration.zh-CN.md`](docs/specs/acp-integration.zh-CN.md) · [`information-flow.zh-CN.md`](docs/specs/information-flow.zh-CN.md) |
-| 日记、结论、块号与回复信箱 | `src/journal*.js`, `src/spiral-compat.js`, `src/autolog.js`, `src/sync.js`, `src/conclusion.js`, `src/note-updates.js`, `src/reply-*.js` | [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
-| Dream 记忆、图谱与纯 Node MCP/CLI | `src/context-core/`, `src/dream*.js`, `src/memory-*.js` | [`context-protocol.zh-CN.md`](docs/specs/context-protocol.zh-CN.md) · [`data-and-markdown-contracts.md`](docs/specs/data-and-markdown-contracts.md) |
-| 5 页设置、侧栏、编辑器与样式 | `src/settings.js`, `src/settings/*`, `src/view.js`, `src/editor.js`, `src/dashboard*.js`, `src/styles/`, `scripts/lint-design.mjs` | [`design-language-and-ui.md`](docs/specs/design-language-and-ui.md) |
-| 文案、三语与 macOS 菜单栏 | `src/i18n.js`, `src/locales/`, `src/menubar*.js`, `src/menubar.swift` | [`ui-language.md`](docs/specs/ui-language.md) |
-| 避坑记录与变更自检 | `scripts/lint-arch.mjs`, `scripts/lint-design.mjs`, [`test/architecture-refactor.test.mjs`](test/architecture-refactor.test.mjs), [`test/design-lint.test.mjs`](test/design-lint.test.mjs), [`test/protocol-golden.test.mjs`](test/protocol-golden.test.mjs) | [`pitfalls-and-lessons.md`](docs/specs/pitfalls-and-lessons.md) · [`spec-change-template.md`](docs/specs/spec-change-template.md) |
+| 底座、宿主桥与跨端 API | `src/platform.js`, `src/host-bridge.js`, `src/client-bridge.js`, `src/main.js` | `architecture-and-boundaries.md` |
+| 会话扫描、用量与 21 家适配器 | `src/readers.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/agent-ingestors.js`, `src/adapters/*` | `architecture-and-boundaries.md` · `data-and-markdown-contracts.md` |
+| 委派、Harness、终端与 ACP | `src/harness.js`, `src/delegation*.js`, `src/staged-queue*.js`, `src/note-delegation.js`, `src/agent-registry.js`, `src/terminals.js`, `src/custom-acp.js` | `context-protocol.zh-CN.md` · `acp-integration.zh-CN.md` · `information-flow.zh-CN.md` |
+| 日记、结论、块号与回复信箱 | `src/journal*.js`, `src/spiral-compat.js`, `src/autolog.js`, `src/sync.js`, `src/conclusion.js`, `src/note-updates.js`, `src/reply-*.js` | `data-and-markdown-contracts.md` |
+| Dream 记忆、图谱与纯 Node MCP/CLI | `src/context-core/`, `src/dream*.js`, `src/memory-*.js` | `context-protocol.zh-CN.md` · `data-and-markdown-contracts.md` |
+| 5 页设置、侧栏、编辑器与样式 | `src/settings.js`, `src/settings/*`, `src/view.js`, `src/editor.js`, `src/dashboard*.js`, `src/styles/`, `scripts/lint-design.mjs` | `design-language-and-ui.md` |
+| 文案、三语与 macOS 菜单栏 | `src/i18n.js`, `src/locales/`, `src/menubar*.js`, `src/menubar.swift` | `ui-language.md` |
+| 避坑记录与变更自检 | `scripts/lint-arch.mjs`, `scripts/lint-design.mjs`, `test/architecture-refactor.test.mjs`, `test/design-lint.test.mjs`, `test/protocol-golden.test.mjs` | `pitfalls-and-lessons.md` · `spec-change-template.md` |
 
 ## 验证、安装与交接
-- **标准门禁**：`npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check`（`npm run lint` 执行 `lint:eslint` + 含 `lint:design` 的 `lint:arch`，也可单跑 `npm run lint:design`；改动 Swift 加跑 `swiftc -typecheck src/menubar.swift` 与 `swiftlint lint src/menubar.swift` 验证 [`.swiftlint.yml`](.swiftlint.yml) 自定义规则；`eslint.config.mjs`、`scripts/lint-arch.mjs`、`scripts/lint-design.mjs` 与 `test/protocol-golden.test.mjs` 自动守卫分层、宿主桥、样式、多端协议与版本文档同步）。
-- **安装与重载**：`npm run install:plugin -- <Vault路径>`；Obsidian CLI 热重载 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。
-- **交接**：同步受影响 Spec 与 [`docs/task-workflow.zh-CN.md`](docs/task-workflow.zh-CN.md)（实测平台与未测空白）；未经确认不改版本号或打 tag。
+
+-   **标准门禁**：`npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check`（改动 Swift 加跑 `swiftc -typecheck src/menubar.swift` 与 `swiftlint lint src/menubar.swift`）。
+-   **安装与重载**：`npm run install:plugin -- <Vault路径>`；Obsidian CLI 热重载 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。
+-   **交接**：同步受影响 Spec 与 `docs/task-workflow.zh-CN.md`（实测平台与未测空白）；未经确认不改版本号或打 tag。

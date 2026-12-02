@@ -1,6 +1,6 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 状态：**2026-11-29 对齐 `1.13.44` + `src/context-core/`（`FTS_SCHEMA_VERSION = 3` / `cjk_bigrams` / `status: proposed` 隔离）+ 生产 `entryMapMode` 自动分流**（对应模块见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 基线：**v1.15.2**（2026-12-03）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离与生产 `entryMapMode` 自动分流（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/reply-*.js`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。
@@ -190,7 +190,7 @@ flowchart TB
 
 ---
 
-## 代码落点对照（当前基线 `1.13.44`）
+## 代码落点对照（模块坐标见 `architecture-and-boundaries.md`）
 
 | 步骤 | 代码坐标 | 说明 |
 |---|---|---|
@@ -198,7 +198,7 @@ flowchart TB
 | Dream 注入与索引 | `src/memory-commands.js` → `src/dream.js` / `src/memory-query-core.js` / `src/memory-store.js` | `MIN_MEMORY_OVERLAP = 2`（含英文技术词、CJK 去停用词与 1–2 跳图谱扩散）、`limit = 5`、`maxChars = 1200`；`dream-memory` 接入任务域分流与 OKF 信任加权（单一真源收口进 `memory-query-core.js`）；`status: proposed` 默认隔离、`renderMemoryIndex` 接受有效条目，过滤私密和待审条目 |
 | 拼装 ContextBundle | `src/harness.js` `createContextBundle` / `renderContextBundle` / `buildDelegationPayload` | 按**前稳后动**顺序生成结构化包（`prefix` → `entries` → `tail`），`compressLinkedSectionForBudget` 双语保留元信息与章节目录，永不截断任务正文 |
 | 富化、仓内规则与工具入口 | `src/delegation.js` `Delegator.enrichPrompt` / `detectRepoRuleFiles` / `memoryToolHint` | 并行扫描祖先链+任务块双链、技能路径、`replyText`、仓内 `AGENTS.md`/`CLAUDE.md` 分工与 `memory_*` / `vault-*` 用法并写入对应槽位后重渲；`AntigravityRunner` 在超长/多行或 Windows `.cmd` 下改走 `agy --input-format stream-json` `stdin` NDJSON |
-| 纯 Node 库级 CLI / MCP 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` (`v10`) + `scripts/memory-mcp.mjs` (`v9`)；Built-in `node:sqlite` FTS5 `trigram` + `cjk_bigrams`（`FTS_SCHEMA_VERSION=3`）与 WAL/`busy_timeout`；默认双向聚焦（`dream.scope = "ai-records"` 仅提炼 AI 记录、`dream.mcp.excludeAiLogs = true` 检索隔离 AI 日志）；设置页 `src/settings/experimental.js` 支持 9 家客户端一键配置与握手检测 |
+| 纯 Node 库级 CLI / MCP 与一键接入 | `src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,cli,mcp,index}.js` | 四入口同步打包 `main.js` + `scripts/memory-query.mjs` + `scripts/memory-mcp.mjs`（资产与 `FTS_SCHEMA_VERSION` 版本见 `architecture-and-boundaries.md`）；Built-in `node:sqlite` FTS5 `trigram` + `cjk_bigrams` 与 WAL/`busy_timeout`；默认双向聚焦（`dream.scope = "ai-records"` 仅提炼 AI 记录、`dream.mcp.excludeAiLogs = true` 检索隔离 AI 日志）；设置页 `src/settings/experimental.js` 支持 9 家客户端一键配置与握手检测 |
 | 载荷快照 | `src/delegation.js` `payloadSnapshot` / `writeTaskPayload` | 无草稿时先富化再落盘 `Agent Deck/派发/*.md`；有草稿时按草稿原文幂等富化且保留 `entryMap` / 隐私统计 |
 | 问答写回与信箱 | `src/reply-actions.js` + `src/thread-replies.js` + `src/reply-inbox.js` + `src/reply-inbox-view.js` | `^ad-q-*` / `^ad-a-*` 锚点、`stillPending` 校对、焦点归还与剪贴板/外链走 `src/host-bridge.js` |
 | 续聊、回写与结论总结 | `src/delegation.js` `continueSession` / `src/journal.js` `syncSessionEntry` / `src/conclusion.js` / `src/scan-coordinator.js` | 续聊回传 `✍️` 回答；12 行入站问句检测；`conclusion.js` 分流编码（`90`）/问答（`200`）/合并（`180`）总结；Antigravity 统一走官方 `agy` CLI (`--resume`) |
