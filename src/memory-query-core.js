@@ -338,7 +338,10 @@ export function isMemoryCurrent(entry, { includeInactive = false, includePropose
   if (entry.state === "已拒绝" || status === "rejected") return false;
   if (!includeInactive && ((entry.state && entry.state !== "有效") || status === "deprecated" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
-  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from) && nowMs < Date.parse(from)) return false;
+  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    const fromMs = new Date(`${from}T00:00:00`).getTime();
+    if (Number.isFinite(fromMs) && nowMs < fromMs) return false;
+  }
   return includeStale || !isMemoryStale(entry, nowMs);
 }
 

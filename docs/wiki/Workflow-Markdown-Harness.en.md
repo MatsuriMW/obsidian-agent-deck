@@ -10,9 +10,9 @@ When you delegate from any task or subtask (always reading unsaved editor buffer
 
 - **Parent outline chain**: The hierarchy from root heading/task down to the current subtask so the agent understands the bigger picture.
 - **Prior Q&A & progress**: Existing `💬` logs, `❓` questions, and `✍️` answers under the same task.
-- **Relevant long-term memories**: Up to 5 relevant entries from your memory library, each with a link back to the original journal block so the agent can verify source context.
+- **Relevant long-term memories & project glossary**: Injects up to 5 project-scoped memories by precision relevance (allowing fewer than 5 or none when relevance is low) plus matching project glossary definitions; supports colloquial symptom matching via `description`/`tags`, attaches source journal links for verification, and strips raw YAML frontmatter when inline-expanding explicit memory wikilinks.
 - **Linked notes**: Excerpts from `[[wikilinks]]` referenced in the task (when there are many links, paths are passed for on-demand reading; notes marked `private` are never sent out).
-- **Skill cards**: Mention `[[Skills/xxx]]` in a task to attach a local skill's instructions to that run.
+- **Skill cards**: Reference up to 4 `[[技能/xxx]]` cards in a task or draft to preview their excerpts before sending; agents that can read local files also receive the resolved `SKILL.md` path, and edited drafts are preserved when switching to terminal or desktop handoff.
 
 > **Preview before sending**: Run `Delegate: write a draft (do not send)` to materialize the full dispatch payload right under the task line so you can edit it before sending. Actual dispatches also save an immutable snapshot (`Agent Deck/派发/*.md`) for later review.
 

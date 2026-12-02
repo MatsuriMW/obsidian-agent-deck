@@ -18,8 +18,8 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 | --- | --- |
 | [[Quick Start\|Quick-Start.en]] | Installing Agent Deck and running your first tracking → journaling → delegation loop in 3 minutes |
 | [[Supported Agents & Models\|Supported-Agents-and-Models.en]] | Full 21-agent matrix (including Chinese clients & upfront setup prerequisites), mainstream models, limits & Custom ACP |
-| [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]] | Managing AI auto-logged records (drag-nest / group rows / Pin / tidy layout), notes as context, `todo4AI` staged queue & WIP guardrails, secondary concurrency dimming, Quick Capture, cross-day continuation refs, 4 record views, in-place fractal boards & skill cards |
-| [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]] | One-note-per-memory library, Base table & memory board, Memory Graph, `status: proposed` review isolation, SQLite FTS5 search, 9-client MCP / CLI & privacy boundaries |
+| [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]] | Managing AI auto-logged records (drag-nest / group rows / Pin / tidy layout), notes as context, `todo4AI` staged queue & WIP guardrails, secondary concurrency dimming, Quick Capture, cross-day continuation refs, 4 record views, in-place fractal boards & skill card preview |
+| [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]] | One-note-per-memory library, Base table (project/domain views) & memory board, per-project Glossary & quick correction, Memory Graph (project-focused / 1-hop / relation edges), `status: proposed` review isolation, precision recall, SQLite FTS5 search, 9-client MCP / CLI & privacy boundaries |
 | [[FAQ & Troubleshooting\|FAQ-and-Troubleshooting.en]] | macOS PATH, Trae & Cursor Hooks prerequisites, Windows status, `env:`/`secret:` keys & redacted diagnostics |
 
 ## Useful Links

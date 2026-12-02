@@ -417,3 +417,10 @@ test("精准召回：剥离项目名回声、取消单泛词免检，并支持 d
   const colloquialHits = pickMemoriesFromEntries(corpus, "报告全绿，按钮却变形，能算过吗？", opts);
   assert.deepEqual(colloquialHits.map((e) => e.id), ["m-verify"]);
 });
+
+test("validFrom 按本地日历零点生效，避免 UTC+ 时区午夜后失效", async () => {
+  const { isMemoryCurrent } = await import("../src/memory-query-core.js");
+  const afterMidnight = new Date("2026-12-03T00:15:00").getTime();
+  assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-03" }, { nowMs: afterMidnight }), true);
+  assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-04" }, { nowMs: afterMidnight }), false);
+});

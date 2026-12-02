@@ -12,30 +12,34 @@ Agent Deck 不只记录「今天 AI 干了什么」，还通过 **Dreaming** 把
 
 在「设置 → Dreaming」中可选择存储模式（两者互斥，支持显式迁移）：
 
-- **一文一条模式（推荐）**：每条记忆是 `Agent Deck/记忆/*.md` 下的独立 Markdown 文件，frontmatter 包含 `id / title / kind / type / state / date / sources`。
-  - 可用 Obsidian **Base 表格**（`Agent Deck/记忆.base`）按类型与状态筛选排序。
-  - 可在 **记忆看板** 里按状态三列拖拽管理。
-  - 支持 **逐条审阅**（确认 / 拒绝）。
+- **一文一条模式（推荐）**：每条记忆是 `Agent Deck/记忆/*.md` 下的独立 Markdown 文件，frontmatter 包含 `id / title / kind / type / state / date / project / domain / sources` 等元信息（委派和内部查询会在本地解析元数据，仅按需传递正文和必要字段，不把整段 YAML 塞进上下文）。
+  - 可用 Obsidian **Base 表格**（`Agent Deck/记忆.base`）按项目、领域、类型与状态筛选排序；新建库默认提供按项目和按领域分组视图，图谱补齐与归档会无损保留你在现有 Base 中手改的列、筛选与排序。
+  - 可在 **记忆看板** 里按状态三列拖拽管理，并设有独立「待审提案」入口与批量/逐条确认操作。
+  - 支持 **逐条审阅**（确认 / 拒绝、切换常驻画像 `always_inject`、直接补项目归属或设为共享、跳回单条局部图谱）。
 - **单文件模式**：集中写入 `Agent Deck/长期记忆.md`，严格保留你手写的前言与手工内容，仅更新 `<!-- ad:memory:start -->` 生成区块。
 
-## 2. 溯源、Pin 提权与记忆体检
+## 2. 溯源、项目术语表、图谱与精准召回
 
 - **双向溯源与微徽标**：每条记忆都附带来源日记的块号链接（`^mem-*`），Agent 注入后可回原文核对；被提炼的那一行日记也会获得反向回链。编辑器会将行尾 `^mem-*` 锚点折叠渲染为轻量微徽标，兼顾跳转与正文整洁。
-- **待审提案隔离（`status: proposed`）**：外部客户端通过 `--allow-write` 调用 `memory_propose` 写入的候选条目固定落为 `status: proposed` 并记录于 `<目录>/log.md` 审计日志，默认从常规 `memory_*` 检索与派发提示词中隔离；在记忆看板中带「AI提炼·未确认」徽标，人工确认后自动升格为 `active`。
+- **一项目一份术语表（Project Glossary）与快捷更正**：每个项目在 `Projects/<项目名>/术语表.md`（或项目主页 `glossary: "[[路径]]"` 指定笔记）维护权威术语定义与别名，同一个简称在不同项目可保留独立含义，项目未知时不猜测。在项目工作台点击 **「更正项目术语」** 即可即时提交更正，审批前继续读取旧定义，并在 **逐条审阅** 核对原话与目标版本后写回术语表；撤回新版时旧版保持退役状态，支持通过 CLI `glossary --history` 或 MCP `memory_glossary` 回查全部已批准变更历史。
+- **学习信号与归属审阅**：在一文一条模式下，任务下记录的 `✍️ 答：术语更正：简称 = 新定义`、`✍️ 答：验收通过：结果` 或 `✍️ 答：已实测：结果` 会被 Dreaming 识别并生成可检查的待审提案；新提炼条目优先继承来源任务的项目与来源笔记/项目主页的领域，归属不明或冲突的提案标为 `scope_pending: true`，需在审阅中选定项目或明确设为共享后才能进入召回范围。
+- **待审提案隔离（`status: proposed`）与版本绑定**：Dreaming 新提炼、替换、合并以及外部客户端通过 `--allow-write` 调用 `memory_propose` 写入的候选条目默认落为 `status: proposed` 并记录于 `<目录>/log.md`，默认从常规 `memory_*` 检索、图谱首屏与派发提示词中隔离；已确认记忆不会被未经审阅的改写绕过停用。
 - **关键记录提权**：在日记或视图里把某一轮记录 Pin 住（`<!-- ad-pin -->`）后，Dreaming 会优先把该条纳入提炼批次并提权。
-- **记忆体检与整理**：运行命令 `记忆：体检`，一键汇总无来源、待确认与疑似重复的记忆条目；支持定期合并去重并把超期失效条目自动归档至 `archive/`。
+- **记忆体检与整理**：运行命令 `记忆：体检`，一键汇总无来源、待确认、>90 天零命中 AI 候选与疑似重复的记忆条目；支持定期合并去重并把超期失效条目自动归档至 `archive/`。
 - **记忆导入**：支持从 `.md / .json / .zip` 导入外部记忆，提供 0 Token 拆条或模型提炼两种方式。
-- **记忆图谱（Memory Graph）**：运行命令「打开记忆图谱」（或在「设置 → Dreaming → 记忆库工作区」点击按钮），以「编辑室 / 星图」双视觉风格浏览概念聚类、筛选核验状态并跳回原笔记（支持搜索命中自动适配相机、空结果一键重置与 `Esc` 退出聚焦）。
+- **记忆图谱（Memory Graph）**：从项目工作台点击 **「打开项目记忆图谱」** 默认聚焦当前项目有效且已确认记忆，从单条记忆打开则展示 **一跳邻域**；使用不同连线区分 **补充（`extends`）**、**替代（`supersedes`）**、**冲突（`conflicts_with`）** 与 **来源块**，待审、历史版本与来源节点按需展开，在图内即可直接打开单条审阅或跳回原笔记块。
+- **精准召回与噪音控制**：派发与自动召回严格隔离项目边界；当查询包含非项目词时自动剔除当前项目名回声、不把项目主页当隐式种子，并取消同项目单泛词免检；支持通过 `description` / `tags` / `concepts` 中的日常口语症状触发正式记忆，顶部高分明确时自动剪枝低相关尾巴（允许少于 5 条甚至留空），并过滤英文问句高频虚词、扩展规则单复数别名且对同来源结果做轻度降权。
 
 ## 3. 外部 Agent 接入（MCP / CLI）
 
 在「设置 → 实验功能 → 外部 Agent 接入（MCP / CLI）」中，支持一键探测并写入 **9 家外部客户端**（Claude Code、Codex、Cursor、Antigravity、Claude Desktop、Gemini CLI、OpenCode、DeepSeek Harness 桌面版/ACP）：
 
-- 通过零依赖 `memory-query` CLI 与 stdio `memory-mcp` 暴露记忆检索（`memory_*`）与基于内置 SQLite FTS5（含 `cjk_bigrams` 二元中文索引与列权重 BM25 排序）的全库检索（`vault_*`），支持切换全部 9 个工具或仅 `memory_*` 5 个工具，以及按需开启 `--allow-write` 提案写入。
+- 通过零依赖 `memory-query` CLI 与 stdio `memory-mcp` 暴露 **11 项只读工具**（7 项 `memory_*`：`memory_index / memory_profile / memory_glossary / memory_search / memory_read / memory_recent / memory_graph`，以及 4 项基于内置 SQLite FTS5 `trigram` + `cjk_bigrams` 二元中文索引的全库检索工具 `vault_*`）与 `memory://index`、`memory://profile` 资源；支持切换全部工具或仅 `memory_*`，按需开启 `--allow-write` 提案写入。
+- `memory_search` / CLI `search` 支持 `--domain` / `domain` 显式领域筛选；`with_source` 优先按块号回读，无块号时按原始行范围与原话复核，原文漂移时明确提示；仅面向 DeepSeek Harness（`dsh-desktop` / `dsh-acp`）提供零 LLM 的 `agent/pre-step` Direct Recall Hook 与会话级去重。
 - 全库检索默认排除日记中的 AI 自动记录子树（`excludeAiLogs`）与 `Agent Deck/` 生成目录，且通过严格路径校验防止符号链接越界，与 Dreaming 默认从 AI 自动记录中提炼经验（`scope: ai-records`，可选 `all`）形成双向焦点隔离。
 
 ## 4. 隐私边界与安全护栏
 
 - **本地优先**：Dreaming 每日自动整理（`dream.enabled`）默认关闭，只有在你主动启用或手动触发时，才会把最近 14 天的 AI 自动记录（或切换为全部日记）发给你配置的本地 CLI 或 OpenAI 兼容模型；自动调用 API 计费前会先征求确认。
-- **`private` 隔离**：标记了 `private` 的笔记永远不会随派发或记忆提取外发。
+- **`private` 隔离**：标记了 `private: true` 的笔记在建立概念目录、别名、关系索引和原始材料采集前即被硬拦截，永远不会进入 Dream 模型输入、派发、图谱或 MCP/CLI 返回结果。
 - **离线安全回放**：可在 Dashboard 中一键回放近 7 / 30 天的历史工具调用，输出按高 / 中 / 低危分组的脱敏审计报告（`Agent Deck/安全审计.md`），并在 frontmatter 中维护白名单同步给实时 ACP 权限护栏。

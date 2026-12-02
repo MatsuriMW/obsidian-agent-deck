@@ -147,7 +147,7 @@ export const standaloneTests = [
 function run(args) {
   // Tests that initialize their own Git repositories must not inherit a hook's worktree or index.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-  execFileSync(process.execPath, args, { stdio: "inherit", cwd: ROOT, env });
+  execFileSync(process.execPath, args, { stdio: ["ignore", "inherit", "inherit"], cwd: ROOT, env });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

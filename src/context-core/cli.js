@@ -317,7 +317,8 @@ export function run(argv, { start } = {}) {
     const sub = args[0] || "";
     try {
       let stdinPayload = {};
-      if (!process.stdin.isTTY) {
+      const hasCliInput = Boolean(flags.cwd || flags.session || flags.prompt);
+      if (!hasCliInput && !process.stdin.isTTY) {
         try {
           const rawIn = fs.readFileSync(0, "utf8").trim();
           if (rawIn.startsWith("{")) stdinPayload = JSON.parse(rawIn);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -414,6 +415,39 @@ test("recall-hook: 仅向 DeepSeek Harness 开放安装与卸载（保留现有 
     const badCli = runCli(["hook-install", "claude-code", "--vault", env.vault]);
     assert.equal(badCli.code, 1);
     assert.match(badCli.out, /DeepSeek Harness/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("recall-hook: CLI 带 --cwd/--session/--prompt 参数时即使 stdin 管道未关闭也立即退出不阻塞", async () => {
+  const env = setupHookVault();
+  try {
+    const cliScript = path.resolve("scripts/memory-query.mjs");
+    const res = await new Promise((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [cliScript, "hook", "prompt-recall", "--cwd", env.vault, "--session", "open-stdin", "--prompt", "请帮忙看看今年老登股仓位配置逻辑", "--json", "--state-dir", env.stateDir, "--vault", env.vault],
+        { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+      );
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => { out += d; });
+      child.stderr.on("data", (d) => { err += d; });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error("memory-query.mjs hook hung on open stdin pipe"));
+      }, 5000);
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        resolve({ code, out, err });
+      });
+      // Intentionally keep child.stdin open until child exits.
+    });
+    assert.equal(res.code, 0, res.err);
+    const parsed = JSON.parse(res.out);
+    assert.equal(parsed.injected, true);
+    assert.match(parsed.text, /红利股只在高股息低估值时分批配置/);
   } finally {
     env.cleanup();
   }

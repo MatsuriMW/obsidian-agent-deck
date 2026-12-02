@@ -495,7 +495,10 @@ function isMemoryCurrent(entry, { includeInactive = false, includeProposed = fal
   if (entry.state === "\u5DF2\u62D2\u7EDD" || status === "rejected") return false;
   if (!includeInactive && (entry.state && entry.state !== "\u6709\u6548" || status === "deprecated" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
-  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from) && nowMs < Date.parse(from)) return false;
+  if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    const fromMs = (/* @__PURE__ */ new Date(`${from}T00:00:00`)).getTime();
+    if (Number.isFinite(fromMs) && nowMs < fromMs) return false;
+  }
   return includeStale || !isMemoryStale(entry, nowMs);
 }
 function selectMemoryProfile(entries = [], {
@@ -6391,7 +6394,8 @@ function run(argv, { start } = {}) {
     const sub = args[0] || "";
     try {
       let stdinPayload = {};
-      if (!process.stdin.isTTY) {
+      const hasCliInput = Boolean(flags.cwd || flags.session || flags.prompt);
+      if (!hasCliInput && !process.stdin.isTTY) {
         try {
           const rawIn = fs9.readFileSync(0, "utf8").trim();
           if (rawIn.startsWith("{")) stdinPayload = JSON.parse(rawIn);
@@ -6634,4 +6638,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 19;
+export const ASSET_VERSION = 20;

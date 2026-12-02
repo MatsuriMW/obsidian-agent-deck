@@ -38,6 +38,17 @@
 
 Outline Journal 内置构建从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令和关于页控件由宿主提供。Obsidian 版保留插件自己的检查。实现约定见 [架构规格](specs/architecture-and-boundaries.md)。
 
+## 2026-12-03 · Windows CI 管道阻塞修复、实机UI/CLI/MCP核验与 Wiki 更新
+
+- **Windows CI 与午夜时区修复**：`1.15.0` 推送后 `CI`（run `46915973623`）在 `macos-latest` 与 `ubuntu-latest` 通过，`windows-latest` 因 `run-tests.mjs` 继承 `stdin` 管道且 `src/context-core/cli.js` `hook` 子命令无条件同步读取 `fd 0` 而超时。现改为传入 `--cwd` / `--session` / `--prompt` 参数时跳过读 `stdin`，并将 `scripts/run-tests.mjs` 子进程 `stdio` 设为 `["ignore", "inherit", "inherit"]`，补齐 open-stdin 管道不阻塞回归测试（`MEMORY_QUERY_ASSET_VERSION = 20`）；同时修复 `isMemoryCurrent()` 将 `valid_from`（`YYYY-MM-DD`）按 UTC 零点解析导致 UTC+ 时区午夜后新建偏好记忆短暂失效的问题（改为本地日历零点比较，`MEMORY_MCP_ASSET_VERSION = 19`）。
+- **macOS `马自立` 主库全链路实机核验（Obsidian）**：
+  - 安装并热重载后插件版本 `1.15.0`、`obsidian dev:errors` 0 `agent-deck` 报错。
+  - `pickContext` 实测：「Agent Deck 待审提案会不会被搜到」「新增一个按钮样式」`queryHits = []`，「Agent Deck 主包体积限制是多少」精准命中 1 条，「Direct Recall Hook 是怎么工作的」带出已批准术语；`delegator.skillCardPreview` 正确展开 `[[技能/agent-reach]]` 与 `[[技能/dbs-benchmark]]` 正文与本机 `SKILL.md` 路径。
+  - 已安装 CLI v20（`glossary --history`、`search`、`profile`、`hook prompt-recall --json`）与 stdio MCP v19（11 项工具、`memory_glossary`、`memory_search`、`memory_profile`）全部实测通过。
+  - 实机截图核验 `Agent Deck` 项目聚焦记忆图谱、项目协作工作台（术语表/更正/图谱入口）与记忆看板界面渲染与对齐无异常。
+- **双语 Wiki 更新**：同步更新 [`docs/wiki/`](wiki/Home.md) 中英文 6 篇页面（项目术语表、学习信号、图谱聚焦/关系边、Base 项目/领域视图、精准召回、技能卡预览与 `private` 前置隔离）。
+- **未测空白**：Windows 修复仅在 macOS 模拟 open-stdin 管道验证，待推送 `main` 后由 `windows-latest` CI 实跑；Outline Journal 与 Linux 实机仍待验证。
+
 ## 1.15.0 项目术语表、记忆图谱、技能卡预览与精准召回优化（2026-12-02）
 
 - **核心改动**:
