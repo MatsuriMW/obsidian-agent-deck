@@ -31,6 +31,41 @@ function blockedGeneratedError(ref, resolved) {
   return `目标属于 AI/插件自动生成文件，不作为用户数据参与 Vault 检索：${ref}`;
 }
 
+function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = "" } = {}) {
+  if (!entry || entry.isGenerated) return false;
+  if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) return false;
+  if (wantType && entry.type.toLowerCase() !== wantType) return false;
+  if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) return false;
+  return true;
+}
+
+function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "读取" } = {}) {
+  const idx = loadVaultIndex(vault, indexOpts);
+  const resolved = idx.resolveNote(ref);
+  if (resolved.blockedPrivate) {
+    return { ok: false, error: { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止${privateAction}：${ref}` } };
+  }
+  if (resolved.blockedGenerated) {
+    return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
+  }
+  if (!resolved.path) {
+    return { ok: false, error: { ok: false, blockedPrivate: false, error: `找不到笔记：${ref}` } };
+  }
+  const relPath = resolved.path;
+  const meta = idx.byPath.get(relPath);
+  if (!readRaw) return { ok: true, idx, resolved, relPath, meta, raw: "" };
+  let raw = "";
+  try {
+    raw = readRawNote(vault, relPath, readOverride);
+  } catch (e) {
+    return { ok: false, error: { ok: false, error: `读取笔记失败（${relPath}）：${e?.message || e}` } };
+  }
+  if (isPrivateFrontmatter(raw)) {
+    return { ok: false, error: { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止${privateAction}：${relPath}` } };
+  }
+  return { ok: true, idx, resolved, relPath, meta, raw };
+}
+
 function readRawNote(vault, relPath, readOverride = null) {
   if (typeof readOverride === "function") {
     const ov = readOverride(relPath);
@@ -166,11 +201,9 @@ export function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "
   const idx = loadVaultIndex(vault, indexOpts);
   const matchesByPath = new Map();
 
+  const filterOpts = { wantDomain, wantType, wantTag };
   for (const entry of idx.byPath.values()) {
-    if (entry.isGenerated) continue;
-    if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) continue;
-    if (wantType && entry.type.toLowerCase() !== wantType) continue;
-    if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) continue;
+    if (!matchesDocFilters(entry, filterOpts)) continue;
 
     const why = [];
     let rank = 0;
@@ -252,22 +285,12 @@ export function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "
   if (fulltext !== false && q && idx.ftsFile) {
     const ftsHits = searchFtsIndex(idx.ftsFile, q, {
       limit: wantK * 3,
-      filterPath: (rel) => {
-        const entry = idx.byPath.get(rel);
-        if (!entry || entry.isGenerated) return false;
-        if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) return false;
-        if (wantType && entry.type.toLowerCase() !== wantType) return false;
-        if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) return false;
-        return true;
-      },
+      filterPath: (rel) => matchesDocFilters(idx.byPath.get(rel), filterOpts),
     });
     for (let hitIdx = 0; hitIdx < ftsHits.length; hitIdx++) {
       const hit = ftsHits[hitIdx];
       const entry = idx.byPath.get(hit.path);
-      if (!entry || entry.isGenerated) continue;
-      if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) continue;
-      if (wantType && entry.type.toLowerCase() !== wantType) continue;
-      if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) continue;
+      if (!matchesDocFilters(entry, filterOpts)) continue;
 
       const ftsPos = Number.isFinite(hit.ftsRank) ? hit.ftsRank : hitIdx;
       const ftsBoost = Math.max(0, 8 - Math.floor(ftsPos / 2));
@@ -346,28 +369,9 @@ export function formatVaultFind(res) {
 }
 
 export function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} } = {}) {
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止读取：${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `找不到笔记：${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
-  let raw = "";
-  try {
-    raw = readRawNote(vault, relPath, readOverride);
-  } catch (e) {
-    return { ok: false, error: `读取笔记失败（${relPath}）：${e?.message || e}` };
-  }
-  if (isPrivateFrontmatter(raw)) {
-    return { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止读取：${relPath}` };
-  }
+  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
+  if (!note.ok) return note.error;
+  const { idx, resolved, relPath, meta, raw } = note;
   const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
@@ -456,28 +460,9 @@ export function vaultRead(vault, ref, {
 } = {}) {
   const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
   const effectiveIncludeAiLogs = typeof includeAiLogs === "boolean" ? includeAiLogs : !mcpCfg.excludeAiLogs;
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止读取：${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `找不到笔记：${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
-  let raw = "";
-  try {
-    raw = readRawNote(vault, relPath, readOverride);
-  } catch (e) {
-    return { ok: false, error: `读取笔记失败（${relPath}）：${e?.message || e}` };
-  }
-  if (isPrivateFrontmatter(raw)) {
-    return { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止读取：${relPath}` };
-  }
+  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
+  if (!note.ok) return note.error;
+  const { idx, resolved, relPath, meta, raw } = note;
 
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
@@ -681,19 +666,9 @@ export function formatVaultRead(res) {
 
 export function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
   const wantK = Math.max(1, Math.min(20, Number(k) || 8));
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止访问：${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `找不到笔记：${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
+  const note = resolveReadableNote(vault, ref, { indexOpts, readRaw: false, privateAction: "访问" });
+  if (!note.ok) return note.error;
+  const { idx, relPath, meta } = note;
   const items = [];
   const seen = new Set([relPath]);
   const pushItem = (targetPath, kind, why, extra = {}) => {

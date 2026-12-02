@@ -1,0 +1,292 @@
+/* ---------- 5. 对话回放弹窗与工具调用时间线 ---------- */
+
+.modal.ad-conversation-modal {
+  width: min(680px, 94vw);
+}
+
+.ad-conversation {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  padding-top: 2px;
+
+  & .ad-textarea {
+    width: 100%;
+    margin: 8px 0;
+  }
+
+  /* 共用行内小图标槽位（14px / 13px 两档） */
+  & :is(.ad-conv-agent__mark, .ad-conv-msg__ico) {
+    display: inline-flex;
+    width: 14px;
+    height: 14px;
+  }
+
+  & :is(.ad-btn__ico, .ad-conv-foot__ico) {
+    display: inline-flex;
+    width: 13px;
+    height: 13px;
+  }
+
+  & .ad-conv-foot__ico {
+    flex: none;
+  }
+
+  & .ad-conv-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  & .ad-conv-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px 2px 6px;
+    border-radius: var(--ad-pill-radius);
+    background: color-mix(in srgb, var(--ad-agent, var(--text-normal)) var(--ad-pill-bg-mix), transparent);
+    border: 1px solid color-mix(in srgb, var(--ad-agent, var(--text-normal)) var(--ad-pill-bd-mix), var(--ad-line));
+    color: var(--ad-ink);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  & .ad-conv-sub {
+    font-family: var(--ad-figure);
+    font-size: 11px;
+    color: var(--ad-muted);
+  }
+
+  & .ad-conv-title {
+    margin-top: 8px;
+    font-size: 17px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  & .ad-conv-actions {
+    margin-top: 12px;
+    align-items: center;
+
+    & .ad-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: none;
+    }
+  }
+
+  & .ad-conv-refresh {
+    margin-left: auto;
+  }
+
+  & .ad-conv-note {
+    margin-top: 10px;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--ad-muted);
+  }
+
+  /* 对话消息流允许划词复制，不受弹窗拖拽/按钮禁止选中限制 */
+  & .ad-conversation__messages {
+    max-height: 52vh;
+    overflow-y: auto;
+    margin: 12px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--ad-line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    user-select: text;
+  }
+
+  & .ad-conv-empty {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 18px 16px;
+    border-radius: var(--ad-radius-sm);
+    border: 1px dashed var(--ad-line);
+    background: var(--ad-surface);
+  }
+
+  & .ad-conv-empty__ico {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--background-primary);
+    border: 1px solid var(--ad-line);
+    color: var(--ad-muted);
+
+    & svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+
+  & .ad-conv-empty__text {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--ad-muted);
+    padding-top: 4px;
+  }
+
+  & .ad-conversation__message {
+    padding: 11px 14px;
+    border-radius: var(--ad-radius-sm);
+    border: 1px solid var(--ad-line);
+    overflow-wrap: anywhere;
+
+    &.is-user {
+      background: var(--ad-surface);
+    }
+
+    &.is-assistant {
+      background: var(--background-primary);
+      border-left: 3px solid var(--ad-agent, var(--ad-accent));
+    }
+
+    & pre {
+      white-space: pre-wrap;
+    }
+  }
+
+  & .ad-conv-msg__role {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--ad-muted);
+  }
+
+  & .ad-conv-msg__body {
+    font-size: 13px;
+    line-height: 1.65;
+
+    & > :first-child {
+      margin-top: 0;
+    }
+
+    & > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  /* 对话状态提示条：通过 --ad-status-tone 统一错误与警告着色 */
+  & .ad-conv-status {
+    padding: 9px 12px;
+    border-radius: var(--ad-radius-sm);
+    border: 1px solid var(--ad-line);
+    background: var(--ad-surface);
+    font-size: 12px;
+    color: var(--ad-muted);
+
+    &.is-error { --ad-status-tone: var(--ad-bad); }
+    &.is-warn  { --ad-status-tone: var(--ad-warn); }
+
+    &:is(.is-error, .is-warn) {
+      border-left: 3px solid var(--ad-status-tone);
+      color: var(--ad-status-tone);
+    }
+
+    &.is-live {
+      border-left: 3px solid var(--ad-agent, var(--ad-accent));
+    }
+  }
+
+  & .ad-conv-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ad-line);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--ad-muted);
+  }
+
+  /* 工具调用时间线（Cursor 会话等展示工具参数、耗时与缺失结果） */
+  & .ad-tool-timeline {
+    margin-top: 8px;
+    padding-left: 10px;
+    border-left: 2px solid var(--background-modifier-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  & .ad-tool-timeline__title {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  & .ad-tool-item {
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: var(--ad-radius-sm);
+    background: var(--background-secondary);
+    text-align: left;
+
+    &.is-success { --ad-tool-tone: var(--ad-good); }
+    &.is-error   { --ad-tool-tone: var(--ad-bad); }
+    &.is-missing { --ad-tool-tone: var(--ad-warn); }
+
+    &:is(.is-success, .is-error, .is-missing) .ad-tool-item__glyph {
+      color: var(--ad-tool-tone);
+    }
+  }
+
+  & .ad-tool-item__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  & .ad-tool-item__glyph {
+    font-family: var(--font-monospace);
+  }
+
+  & .ad-tool-item__error {
+    color: var(--ad-bad);
+  }
+
+  & .ad-tool-item__missing {
+    color: var(--ad-warn);
+  }
+
+  & .ad-tool-item__status,
+  & .ad-tool-item__dur {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  & .ad-tool-item__input {
+    margin-top: 4px;
+    font-family: var(--font-monospace);
+    font-size: 11px;
+    color: var(--text-muted);
+    word-break: break-all;
+  }
+
+  & .ad-tool-item__output,
+  & .ad-tool-item__details pre {
+    margin: 4px 0 0;
+    font-size: 11px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+
+  & .ad-tool-item__details summary {
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+}

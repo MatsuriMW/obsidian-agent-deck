@@ -299,6 +299,25 @@ class RecordViewWidget extends WidgetType {
     stepTag.className = "ad-rt-step";
     stepTag.textContent = label;
   }
+  appendInline(doc, parent, text, cls = "ad-rt-text") {
+    const el = parent.appendChild(doc.createElement("div"));
+    el.className = cls;
+    renderInlineText(doc, el, text, this.sourcePath, this.plugin);
+    return el;
+  }
+  appendPromptBlock(doc, view, parent, row, cls) {
+    if (!row.prompt) return null;
+    const el = this.appendInline(doc, parent, row.prompt, cls);
+    this.bindJump(el, view, row.promptLine ?? row.line);
+    return el;
+  }
+  appendConclusionAndChildren(doc, view, parent, row, wrapperCls = "") {
+    if (!row.conclusion && !row.children?.length) return;
+    const host = wrapperCls ? parent.appendChild(doc.createElement("div")) : parent;
+    if (wrapperCls) host.className = wrapperCls;
+    if (row.conclusion) this.appendInline(doc, host, row.conclusion);
+    this.appendChildren(doc, view, host, row.children);
+  }
   // 四视图的行不再放行内 📌：Pin 与委派都收进右键菜单（和编辑器里一致）。
   bindRowMenu(el, row) {
     if (this.readOnly) return;
@@ -362,30 +381,19 @@ class RecordViewWidget extends WidgetType {
         const tdSpan = tr.appendChild(doc.createElement("td"));
         tdSpan.className = "ad-rt-span";
         tdSpan.colSpan = hasPromptCol ? 2 : 1;
-        const textEl = tdSpan.appendChild(doc.createElement("div"));
-        textEl.className = "ad-rt-text";
-        renderInlineText(doc, textEl, row.conclusion, this.sourcePath, this.plugin);
+        this.appendInline(doc, tdSpan, row.conclusion);
         this.appendChildren(doc, view, tdSpan, row.children);
       } else {
         if (hasPromptCol) {
           const tdPrompt = tr.appendChild(doc.createElement("td"));
           tdPrompt.className = "ad-rt-prompt";
           this.appendStepTag(doc, tdPrompt, row);
-          if (row.prompt) {
-            const pEl = tdPrompt.appendChild(doc.createElement("div"));
-            pEl.className = "ad-rt-text";
-            renderInlineText(doc, pEl, row.prompt, this.sourcePath, this.plugin);
-          }
+          this.appendPromptBlock(doc, view, tdPrompt, row, "ad-rt-text");
           this.bindJump(tdPrompt, view, row.promptLine ?? row.line);
         }
         const tdConclusion = tr.appendChild(doc.createElement("td"));
         tdConclusion.className = "ad-rt-conclusion";
-        if (row.conclusion) {
-          const cEl = tdConclusion.appendChild(doc.createElement("div"));
-          cEl.className = "ad-rt-text";
-          renderInlineText(doc, cEl, row.conclusion, this.sourcePath, this.plugin);
-        }
-        this.appendChildren(doc, view, tdConclusion, row.children);
+        this.appendConclusionAndChildren(doc, view, tdConclusion, row);
       }
       this.bindJump(tr, view, row.conclusionLine ?? row.line);
     }
@@ -402,22 +410,8 @@ class RecordViewWidget extends WidgetType {
       this.renderRoundMarker(doc, head, row);
       this.appendStepTag(doc, head, row);
       this.bindRowMenu(card, row);
-      if (row.prompt) {
-        const promptEl = card.appendChild(doc.createElement("div"));
-        promptEl.className = "ad-rt-card__prompt";
-        renderInlineText(doc, promptEl, row.prompt, this.sourcePath, this.plugin);
-        this.bindJump(promptEl, view, row.promptLine ?? row.line);
-      }
-      if (row.conclusion || row.children?.length) {
-        const body = card.appendChild(doc.createElement("div"));
-        body.className = "ad-rt-card__body";
-        if (row.conclusion) {
-          const textEl = body.appendChild(doc.createElement("div"));
-          textEl.className = "ad-rt-text";
-          renderInlineText(doc, textEl, row.conclusion, this.sourcePath, this.plugin);
-        }
-        this.appendChildren(doc, view, body, row.children);
-      }
+      this.appendPromptBlock(doc, view, card, row, "ad-rt-card__prompt");
+      this.appendConclusionAndChildren(doc, view, card, row, "ad-rt-card__body");
       this.bindJump(card, view, row.conclusionLine ?? row.line);
     }
   }
@@ -444,22 +438,8 @@ class RecordViewWidget extends WidgetType {
       this.renderRoundMarker(doc, head, row);
       this.appendStepTag(doc, head, row);
       this.bindRowMenu(item, row);
-      if (row.prompt) {
-        const promptEl = item.appendChild(doc.createElement("div"));
-        promptEl.className = "ad-rt-tl-prompt";
-        renderInlineText(doc, promptEl, row.prompt, this.sourcePath, this.plugin);
-        this.bindJump(promptEl, view, row.promptLine ?? row.line);
-      }
-      if (row.conclusion || row.children?.length) {
-        const replyEl = item.appendChild(doc.createElement("div"));
-        replyEl.className = "ad-rt-tl-reply";
-        if (row.conclusion) {
-          const textEl = replyEl.appendChild(doc.createElement("div"));
-          textEl.className = "ad-rt-text";
-          renderInlineText(doc, textEl, row.conclusion, this.sourcePath, this.plugin);
-        }
-        this.appendChildren(doc, view, replyEl, row.children);
-      }
+      this.appendPromptBlock(doc, view, item, row, "ad-rt-tl-prompt");
+      this.appendConclusionAndChildren(doc, view, item, row, "ad-rt-tl-reply");
       this.bindJump(item, view, row.conclusionLine ?? row.line);
     }
   }

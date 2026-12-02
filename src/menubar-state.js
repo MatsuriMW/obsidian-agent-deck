@@ -5,7 +5,7 @@ import {
 } from "./constants.js";
 import { projectName } from "./readers.js";
 import { sessionDeepLink, isCliSession, isCodexDesktop } from "./delegation.js";
-import { usesDeckSessionLink } from "./agent-registry.js";
+import { getAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { t } from "./i18n.js";
 import * as J from "./journal.js";
 import {
@@ -100,7 +100,8 @@ export function buildMenuBarState(plugin, opts = {}) {
     const a = AGENTS[agent];
     const state = s.state || "idle";
     const kw = menuKeyword(state);
-    const acp = agent === "antigravity" && (s.job?.transport === "cli" || s.job?.transport === "acp");
+    const acp = usesDeckSessionLink(agent, { transport: s.job?.transport }) && !usesDeckSessionLink(agent);
+    const cap = getAgentCapability(agent);
     const whereByAgent = {
       claude: s.app === "cli" ? t("终端") : t("桌面版"),
       qoder: s.app === "cli" ? t("终端") : t("桌面版"),
@@ -117,8 +118,11 @@ export function buildMenuBarState(plugin, opts = {}) {
       : (acp || usesDeckSessionLink(agent) || (isCliSession(agent, s.app) && cfg.cliOpen !== "desktop"))
         ? J.deckSessionUrl(agent, s.sid)
         : sessionDeepLink(agent, s.sid);
-    const copyByAgent = { codex: `codex resume ${s.sid}`, hermes: `hermes --resume ${s.sid}`, minimax: s.app === "cli" ? `mcode --session ${s.sid}` : s.sid };
-    const copy = s.isPendingJob ? "" : ((["dsh", "antigravity", "opencode", "qoder", "teleagent"].includes(agent) || AGENTS[agent].trackingOnly) ? s.sid : (copyByAgent[agent] || ""));
+    const copy = s.isPendingJob
+      ? ""
+      : (cap.copySidOnOpen || a.trackingOnly)
+        ? s.sid
+        : (typeof cap.copyResumeCmd === "function" ? cap.copyResumeCmd(s.sid, s.app) : "");
     const prog = plugin.sessionProgressText(s, s.job);
     const stepStr = [prog, s.step ? truncate(s.step, 30) : ""].filter(Boolean).join(" · ");
     const pinIdx = pinnedIndex.has(s.sid) ? pinnedIndex.get(s.sid) : -1;

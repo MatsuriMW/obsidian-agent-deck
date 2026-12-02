@@ -11,8 +11,9 @@ import http from "http";
 import https from "https";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
-import { resolveSecret, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";
+import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs } from "./cli-env.js";
+import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
 import { expandHome, rmTempDirSync, stripWinLongPrefix } from "./platform.js";
 
 const home = () => os.homedir();
@@ -163,23 +164,11 @@ export function resolveJournalProvider(cfg = {}, { homeDir = home(), env = proce
   return "claude";
 }
 
-function runProcess(bin, args, { label, timeout = 120, stdin = null, env = buildEnv() }) {
-  return new Promise((resolve, reject) => {
-    let child;
-    const stdio = stdin == null ? ["ignore", "pipe", "pipe"] : ["pipe", "pipe", "pipe"];
-    try { child = spawnCli(bin, args, { cwd: workDir(), env, stdio }); }
-    catch (e) { return reject(new Error(t("启动 {name} 失败：{msg}", { name: label, msg: e.message }))); }
-    let out = "", err = "";
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { err += d; });
-    const timer = setTimeout(() => { killChildProcess(child); reject(new Error(t("{name} 等了 {n} 秒没回来", { name: label, n: timeout }))); }, timeout * 1000);
-    child.on("error", (e) => { clearTimeout(timer); reject(new Error(t("启动 {name} 失败：{msg}", { name: label, msg: e.message }))); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, out, err }); });
-    if (stdin != null) {
-      child.stdin.on("error", () => {});
-      child.stdin.end(stdin);
-    }
-  });
+async function runProcess(bin, args, { label, timeout = 120, stdin = null, env = buildEnv() }) {
+  const res = await captureCliProcess(bin, args, { cwd: workDir(), env, stdin, timeout: timeout * 1000, maxStdout: 0, maxStderr: 0 });
+  if (res.timedOut) throw new Error(t("{name} 等了 {n} 秒没回来", { name: label, n: timeout }));
+  if (res.spawnError) throw new Error(t("启动 {name} 失败：{msg}", { name: label, msg: res.err }));
+  return { code: res.code, out: res.out, err: res.err };
 }
 
 // 一问一答：-p 打完就退，不写会话记录（否则它自己也会被追踪成一个会话），
@@ -320,16 +309,14 @@ export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", 
 
 export async function fetchAgyModels(configured = "") {
   const bin = resolveBin("agy", configured) || "agy";
-  const res = await execCli(bin, ["models"], { env: buildEnv(), timeout: 10000, maxBuffer: 1 << 20 });
-  if (!res.ok) return [];
-  const list = String(res.stdout || "").split("\n").map((l) => l.split("\t")[0].trim()).filter((id) => id && !id.startsWith("Fetching"));
-  return [...new Set(list)];
+  const models = await fetchAgyCliModels({ binPath: bin, cwd: workDir(), env: buildEnv(), timeout: 10000, throwOnError: false });
+  return models.map((m) => m.value);
 }
 
 // —— 整理来源的备用链 ——
 // 主来源撞限额、超时或起不来时换下一个来源（另一个 CLI 或自填 API），
 // 全部问不到才退回本地规则。冷却期内的来源直接跳过，上次成功的来源优先。
-const QUOTA_ERROR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
+export const QUOTA_ERROR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
 const CONFIG_ERROR_RE = /请先填写/;
 const DEFAULT_COOLDOWN_MIN = 30;
 const coolingUntil = new Map();

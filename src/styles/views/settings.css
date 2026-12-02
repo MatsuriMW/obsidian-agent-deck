@@ -55,13 +55,6 @@
   }
 
   /* ---- 头部品牌与吸顶标签导航 ---- */
-  & .ad-set-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 14px;
-  }
-
   & .ad-brand__mark {
     background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
     color: var(--interactive-accent);
@@ -1292,22 +1285,11 @@
     line-height: 1.65;
   }
 
-  & .ad-about-guide__text,
-  & .ad-about-p {
+  & .ad-about-guide__text {
     font-size: 12px;
     line-height: 1.75;
     color: var(--ad-muted);
     overflow-wrap: anywhere;
-  }
-
-  & .ad-about-details {
-    margin-top: 14px;
-    font-size: 12px;
-
-    & summary {
-      cursor: pointer;
-      color: var(--ad-muted);
-    }
   }
 
   & .ad-about-meta {
@@ -1704,4 +1686,11 @@
     line-height: 1.5;
     resize: vertical;
   }
+
+  /* Dreaming 设置页的工作区与召回测试 */
+  & .ad-dream-hub { display: flex; flex-direction: column; gap: 8px; }
+  & .ad-dream-recall { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  & .ad-dream-recall__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  & .ad-dream-recall__list { display: flex; flex-direction: column; gap: 5px; }
+  & .ad-dream-recall__item { padding: 6px 8px; border-radius: 6px; background: var(--background-secondary); font-size: 12px; line-height: 1.4; }
 }

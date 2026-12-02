@@ -6,8 +6,7 @@ import zlib from "zlib";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { renameWithRetrySync, writeAtomicSync } from "./platform.js";
-import { packCursorState, unpackCursorState } from "./adapters/cursor-sessions.js";
-import { packTraeState, unpackTraeState } from "./adapters/trae-sessions.js";
+import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
 
 const fsp = fs.promises;
 const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
@@ -15,7 +14,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 32;
+export const USAGE_CACHE_VERSION = 33;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -37,8 +36,7 @@ export function packFile(f) {
   if (f.tot) out.tot = f.tot;
   if (f.tasks) out.tasks = { seq: f.tasks.seq, seen: [...f.tasks.seen], map: [...f.tasks.map] };
   if (f.rounds) out.rounds = { seen: [...f.rounds.seen], list: f.rounds.list };
-  if (f.cursor) out.cur = packCursorState(f.cursor);
-  if (f.trae) out.tr = packTraeState(f.trae);
+  if (f.hook) out.hk = packHookState(f.hook);
   return out;
 }
 
@@ -52,8 +50,7 @@ export function unpackFile(o) {
     tot: o.tot || null,
     tasks: o.tasks ? { seq: o.tasks.seq || 0, seen: new Set(o.tasks.seen || []), map: new Map(o.tasks.map || []) } : null,
     rounds: o.rounds ? { seen: new Set(o.rounds.seen || []), list: o.rounds.list || [] } : null,
-    cursor: unpackCursorState(o.cur),
-    trae: unpackTraeState(o.tr),
+    hook: unpackHookState(o.hk),
   };
 }
 

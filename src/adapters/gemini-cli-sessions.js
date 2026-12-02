@@ -9,24 +9,14 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-
-const expandHome = (p, homeDir) => String(p || "").replace(/^~(?=\/)/, homeDir);
+import { expandHome, toEpochMs } from "../platform.js";
 
 export function geminiCliHome(homeDir = os.homedir(), env = process.env) {
   if (env?.GEMINI_CLI_HOME) return expandHome(env.GEMINI_CLI_HOME, homeDir);
   return path.join(homeDir, ".gemini");
 }
 
-function parseIsoMs(value) {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value > 1e12 ? Math.floor(value) : Math.floor(value * 1000);
-  }
-  if (typeof value === "string" && value.trim()) {
-    const ms = Date.parse(value);
-    return Number.isFinite(ms) && ms > 0 ? ms : 0;
-  }
-  return 0;
-}
+const parseIsoMs = (value) => toEpochMs(value);
 
 export function stripGeminiInjectedContext(text) {
   return String(text || "")
@@ -123,10 +113,10 @@ function normalizeTokens(tok) {
   if (!tok || typeof tok !== "object") return null;
   const rawInput = Number(tok.input || 0) || 0;
   const cached = Math.max(0, Number(tok.cached || 0) || 0);
-  const inp = Math.max(0, rawInput - cached);
+  const fresh = Math.max(0, rawInput - cached);
   const out = Math.max(0, (Number(tok.output || 0) || 0) + (Number(tok.thoughts || 0) || 0));
-  if (!inp && !cached && !out) return null;
-  return { inp, cache: cached, out };
+  if (!fresh && !cached && !out) return null;
+  return { fresh, cached, out };
 }
 
 export function parseGeminiCliSession(rawText, fallback = {}) {

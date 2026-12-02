@@ -11,6 +11,16 @@ export function serializeNote(plugin, path, task) {
   return next.finally(() => { if (pending.get(path) === next) pending.delete(path); });
 }
 
+export async function ensureVaultFolder(app, folderPath) {
+  const vault = app?.vault;
+  if (!vault) return;
+  let cur = "";
+  for (const part of String(folderPath || "").split("/").filter(Boolean)) {
+    cur = cur ? `${cur}/${part}` : part;
+    if (!vault.getAbstractFileByPath(cur)) await vault.createFolder(cur);
+  }
+}
+
 export function updateNote(plugin, path, transform) {
   return serializeNote(plugin, path, async () => {
     // Let Chinese/Japanese IME composition finish before touching the editor.

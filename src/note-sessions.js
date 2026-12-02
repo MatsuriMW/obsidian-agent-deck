@@ -9,7 +9,7 @@ import { dispatchRefresh } from "./editor.js";
 import * as J from "./journal.js";
 import { AcpPermissionModal, ConversationModal } from "./conversation-modal.js";
 import { t } from "./i18n.js";
-import { hasAgentCapability } from "./agent-registry.js";
+import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
 import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
 import { parseLinkLine } from "./menubar-state.js";
@@ -92,8 +92,12 @@ export function requestAcpPermission(plugin, info, runner, { PermissionModal = A
 
 export function openSession(plugin, agent, sid, app, session) {
   const job = Object.values(plugin.jobs).find((j) => j.agent === agent && j.sessionId === sid);
-  if (agent === "antigravity" && (job?.transport === "cli" || job?.transport === "acp")) return plugin.openConversation({ ...job, sid });
-  if (job && ["claude", "codex", "qoder", "workbuddy"].includes(agent)) return plugin.openClientSession({ ...job, ...session, sid, agent });
+  if (usesDeckSessionLink(agent, { transport: job?.transport }) && hasAgentCapability(agent, "continueInApp") && job?.transport) {
+    return plugin.openConversation({ ...job, sid });
+  }
+  if (job && hasAgentCapability(agent, "waitDesktopUntilDone") || (job && agent === "workbuddy")) {
+    return plugin.openClientSession({ ...job, ...session, sid, agent });
+  }
   return openSessionRaw(plugin, agent, sid, app, session);
 }
 
@@ -286,7 +290,8 @@ export function sessionsAtTask(plugin, path, line, lines) {
     let owner = n - 1;
     while (owner > block.start && (!lines[owner].trim() || width(lines[owner]) >= width(lines[n]))) owner--;
     if (owner !== block.start) continue;
-    const transport = link.agent === "antigravity" && /obsidian:\/\/agent-deck\?do=open&agent=antigravity&sid=/.test(lines[n]) ? "cli" : "";
+    const cap = getAgentCapability(link.agent);
+    const transport = cap.deckLinkLineRe?.test(lines[n]) ? "cli" : "";
     found.set(`${link.agent}:${link.sid}`, { ...plugin.usage.meta.get(link.sid), ...link, ...(transport ? { transport } : {}) });
   }
   for (const job of Object.values(plugin.jobs)) {

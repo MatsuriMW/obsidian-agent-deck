@@ -99,6 +99,7 @@ export const nodeTestBatches = [
     "design-lint.test.mjs",
     "protocol-golden.test.mjs",
   ],
+  ["e2e-refactor-flows.test.mjs"],
 ];
 
 export const standaloneTests = [

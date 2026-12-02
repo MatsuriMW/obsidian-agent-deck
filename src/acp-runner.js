@@ -1,0 +1,532 @@
+// Shared BaseRunner lifecycle, CliProcessRunner, and local JSON-RPC ACP runner.
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { AGENTS, MODEL_CATALOG, truncate } from "./constants.js";
+import { getAgentCapability } from "./agent-registry.js";
+import { parseCustomAcpEnv } from "./custom-acp.js";
+import { evaluatePermissionPolicy, redactSecrets, spawnCli, killChildProcess } from "./security.js";
+import {
+  cleanEnv,
+  findAgentBinary,
+  resolveExecutableWithFallback,
+  splitShellArgs,
+} from "./agent-binaries.js";
+import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { t } from "./i18n.js";
+
+const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
+
+export function resolveDshModel(id) {
+  const m = MODEL_CATALOG.find((x) => x.agent === "dsh" && x.id === id);
+  if (m) return { value: m.value };
+  if (String(id || "").startsWith("[")) return { value: id };
+  return null;
+}
+
+export function dshEffort(e) {
+  const map = { off: "off", low: "low", medium: "high", high: "high", xhigh: "max", max: "max" };
+  return map[e] || "high";
+}
+
+function buildAcpModelEntry(agent, value, name, provider, description) {
+  const builtin = MODEL_CATALOG.find((m) => m.agent === agent && m.value === value);
+  return {
+    id: builtin?.id || `${agent}-acp-${Buffer.from(value).toString("base64url")}`,
+    agent,
+    name: name || value,
+    value,
+    provider: provider || AGENTS[agent]?.name || agent,
+    context: "—",
+    tags: [],
+    note: description || t("ACP 服务端返回的模型"),
+  };
+}
+
+export function acpModels(agent, configOptions = [], modelsState = null) {
+  const option = (Array.isArray(configOptions) ? configOptions : []).find((x) => x.category === "model" || x.id === "model");
+  const result = [];
+  for (const group of option?.options || []) {
+    for (const item of group.options || [group]) {
+      if (typeof item.value !== "string") continue;
+      result.push(buildAcpModelEntry(agent, item.value, item.name, group.options ? group.name : "", item.description));
+    }
+  }
+  if (!result.length && Array.isArray(modelsState?.availableModels)) {
+    for (const item of modelsState.availableModels) {
+      const value = typeof item?.modelId === "string" ? item.modelId : typeof item?.value === "string" ? item.value : typeof item?.id === "string" ? item.id : "";
+      if (value) result.push(buildAcpModelEntry(agent, value, item.name, "", item.description));
+    }
+  }
+  return result;
+}
+
+export function dshModels(configOptions) {
+  return acpModels("dsh", configOptions);
+}
+
+export function isAllowPermissionOption(option) {
+  return /^(allow)|(^allow[_-])|\ballow\b|允许/i.test([option?.kind, option?.optionId, option?.name].filter(Boolean).join(" "));
+}
+
+export function pickPermissionOption(options = [], allow = true) {
+  if (allow) {
+    return options.find((o) => /^allow[_-]?once$/i.test(String(o?.kind || "")) || /^allow[_-]?once$/i.test(String(o?.optionId || "")))
+      || options.find((o) => /^allow/i.test(String(o?.kind || "")))
+      || options.find((o) => /^allow/i.test(String(o?.optionId || "")))
+      || options.find((o) => /\ballow\b|允许/i.test(String(o?.name || "")))
+      || options.find((o) => isAllowPermissionOption(o));
+  }
+  return options.find((o) => /^(reject[_-]?once|deny)$/i.test(String(o?.kind || "")) || /^(reject[_-]?once|deny)$/i.test(String(o?.optionId || "")))
+    || options.find((o) => /^(reject|deny)/i.test(String(o?.kind || "")))
+    || options.find((o) => /^(reject|deny)/i.test(String(o?.optionId || "")))
+    || options.find((o) => /\b(reject|deny)\b|拒绝|取消/i.test(String(o?.name || "")));
+}
+
+export function acpSpawnArgs(agent, bin, extraArgs = "", cap = getAgentCapability(agent)) {
+  const baseName = path.basename(String(bin || "")).replace(/\.(exe|cmd|bat)$/i, "");
+  let sub = Array.isArray(cap?.acpArgs) ? [...cap.acpArgs] : ["acp"];
+  if (!cap?.customAcp) {
+    if (agent === "hermes" && baseName === "hermes") sub = ["acp"];
+    else if (baseName.endsWith("-acp") && sub[0] === "acp") sub = [];
+  }
+  return [...sub, ...splitShellArgs(String(extraArgs || ""))];
+}
+
+function extractAcpText(content) {
+  if (!content) return "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((b) => extractAcpText(b)).join("");
+  if (typeof content === "object") {
+    if (typeof content.text === "string") return content.text;
+    if (typeof content.content === "string" || Array.isArray(content.content)) return extractAcpText(content.content);
+  }
+  return "";
+}
+
+// ----- Shared runner lifecycle base -----
+export class BaseRunner {
+  constructor(delegator, job) {
+    this.d = delegator;
+    this.job = job;
+    this.child = null;
+    this.finished = false;
+    this.timer = null;
+    this.sessionTimer = null;
+    this.pollTimer = null;
+    this.stderrTail = "";
+  }
+
+  _clearTimers() {
+    clearTimeout(this.timer);
+    clearTimeout(this.sessionTimer);
+    clearTimeout(this.pollTimer);
+    this.timer = null;
+    this.sessionTimer = null;
+    this.pollTimer = null;
+  }
+
+  _finish(state, beforeSave) {
+    if (this.finished) return false;
+    this.finished = true;
+    this._clearTimers();
+    beforeSave?.();
+    this.job.state = state;
+    this.job.endedAt = Date.now();
+    this.d.saveJobs();
+    const usage = (this.job.contextUsed != null || this.job.contextSize != null)
+      ? { contextUsed: this.job.contextUsed ?? null, contextSize: this.job.contextSize ?? null }
+      : null;
+    this.trace?.finalize(state, { error: this.job.error || "", transport: this.job.transport || "", usage });
+    return true;
+  }
+
+  _attachStderr(child, { maxLen = 4000, storeJobStderr = true } = {}) {
+    let err = "";
+    child?.stderr?.on("data", (b) => {
+      err += b.toString();
+      if (maxLen > 0 && err.length > maxLen) err = err.slice(-maxLen);
+      this.stderrTail = err;
+      if (storeJobStderr) this.job.stderr = redactSecrets(err.slice(-1000));
+    });
+    return () => err;
+  }
+
+  _drainLines(buf, onLine, flushAll = false) {
+    let cur = buf;
+    let at;
+    while ((at = cur.indexOf("\n")) >= 0) {
+      const line = cur.slice(0, at);
+      cur = cur.slice(at + 1);
+      onLine(line);
+    }
+    if (flushAll && cur.trim()) {
+      const tail = cur;
+      cur = "";
+      onLine(tail);
+    }
+    return cur;
+  }
+
+  _recordAssistantText(text, { updateLastText = false } = {}) {
+    if (!text) return;
+    this.job.result = text;
+    if (updateLastText) this.job.lastText = text.slice(-2000);
+    this.job.conversation ||= [];
+    this.job.conversation.push({ role: "assistant", text, at: Date.now() });
+  }
+
+  _killChild() {
+    killChildProcess(this.child, "SIGTERM");
+  }
+
+  cancel() {
+    if (!this._finish("cancelled", () => this.onCleanup("cancel"))) return;
+    this.onAfterCancel?.();
+  }
+
+  done(result) {
+    if (!this._finish("done", () => this.onDoneCleanup?.(result))) return;
+    this.onAfterDone?.();
+    this.d.onDone(this.job);
+  }
+
+  fail(message) {
+    if (!this._finish("error", () => {
+      this.onCleanup("fail");
+      this.job.error = String(message || "").slice(0, 500);
+    })) return;
+    this.onAfterFail?.();
+    this.d.onError(this.job);
+  }
+
+  onCleanup(_reason) {}
+}
+
+// Shared lifecycle overrides for one-shot/streaming CLI runners.
+export class CliProcessRunner extends BaseRunner {
+  onCleanup() {
+    this._killChild();
+  }
+
+  onDoneCleanup(result) {
+    this._recordAssistantText(result, { updateLastText: true });
+  }
+
+  onAfterCancel() {
+    this.d.refreshUI();
+  }
+}
+
+// ----- Local ACP agents: Harness, Antigravity, OpenCode, Cursor, Trae, Hermes, MiniMax, Gemini, KimiCode -----
+export class AcpRunner extends BaseRunner {
+  constructor(delegator, job) {
+    super(delegator, job);
+    this.agent = job.agent || "dsh";
+    this.label = AGENTS[this.agent]?.name || this.agent;
+    this.buf = "";
+    this.nextId = 1;
+    this.pending = new Map();
+    this.assistantText = "";
+    this.lastStep = "";
+    this.sessionId = "";
+  }
+
+  async start(opts) {
+    const d = this.d;
+    const cap = getAgentCapability(this.agent);
+    const cfg = d.settings?.delegate?.[this.agent] || {};
+    const configuredBin = cfg.path || cap.acpCommand || "";
+    let bin = findAgentBinary(this.agent, configuredBin);
+    const hasPathSep = bin.includes("/") || bin.includes("\\");
+    if (!hasPathSep || !fs.existsSync(bin)) {
+      bin = await resolveExecutableWithFallback(bin, path.basename(bin));
+    }
+    const cwd = norm(opts.cwd || cfg.cwd || d.vaultPath);
+    this.cwd = cwd;
+    const model = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : (cap.acpDefaultModel || ""));
+    const effort = opts.effort || cfg.effort || cap.acpDefaultEffort || "";
+    const spawnArgs = acpSpawnArgs(this.agent, bin, cfg.extraArgs || "", cap);
+    const customEnv = cap.acpEnvRaw ? parseCustomAcpEnv(cap.acpEnvRaw) : {};
+    this.job.command = redactSecrets([bin, ...spawnArgs].join(" "));
+    this.trace?.recordFrame("acp.spawn", `${path.basename(bin)} ${spawnArgs.join(" ")}`);
+    const child = spawnCli(bin, spawnArgs, { cwd, env: cleanEnv(customEnv), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.child = child;
+    this.job.state = "running";
+    this.job.startedAt = Date.now();
+    const getErr = this._attachStderr(child);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (text) => this.onData(text));
+    child.stdin.on("error", (e) => this.fail(e.message));
+    child.on("error", (e) => {
+      if (e?.code === "ENOENT") {
+        this.fail(t("找不到 {agent} 可执行文件「{bin}」，请确认已安装或已在设置中填写命令行路径", { agent: this.label, bin }));
+      } else {
+        this.fail(String(e && e.message || e));
+      }
+    });
+    child.on("close", (code) => {
+      if (this.buf.trim()) this.onData("\n");
+      if (this.finished) return;
+      const detail = redactSecrets(getErr().trim()).slice(-400);
+      this.fail(detail || t("{agent} ACP 提前退出（{code}）", { agent: this.label, code }));
+    });
+    try {
+      const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} }, 30000);
+      this.capabilities = init?.agentCapabilities || {};
+      if (opts.sessionId && !this.capabilities.sessionCapabilities?.resume && !this.capabilities.loadSession) {
+        throw new Error(t("{agent} 未声明会话恢复能力，请升级后再续聊", { agent: this.label }));
+      }
+      const method = opts.sessionId ? (this.capabilities.sessionCapabilities?.resume ? "session/resume" : "session/load") : "session/new";
+      this.loadingSession = !!opts.sessionId;
+      const made = await this.request(method, { cwd, mcpServers: [], ...(opts.sessionId ? { sessionId: opts.sessionId } : {}) }, 60000);
+      this.loadingSession = false;
+      if (this.finished) return false;
+      this.sessionId = opts.sessionId || made?.sessionId || made?.session_id;
+      if (!this.sessionId) throw new Error(t("{agent} 没有返回会话号", { agent: this.label }));
+      this.job.sessionId = this.sessionId;
+      this.job.transport = "acp";
+      let configOptions = made?.configOptions || [];
+      const modelsState = made?.models || null;
+      const available = acpModels(this.agent, configOptions, modelsState);
+      if (available.length) {
+        const agentCfg = ((d.settings ||= {}).delegate ||= {})[this.agent] ||= {};
+        agentCfg.availableModels = available;
+        this.job.availableModels = available;
+      }
+      if (opts.discoverOnly) { this.done({}); return true; }
+      this.job.state = "running";
+      this.d.saveJobs();
+      this.d.onSession(this.job, this.sessionId);
+      const isDefault = (!model || model === `${this.agent}-default`) && cap.acpModelOptional;
+      const modelOption = configOptions.find((x) => x.category === "model" || x.id === "model");
+      const hasSessionModelPicker = Array.isArray(modelsState?.availableModels) && modelsState.availableModels.length > 0;
+      if (opts.model && !isDefault && !modelOption && !hasSessionModelPicker) {
+        throw new Error(t("{agent} 未提供模型选择", { agent: this.label }));
+      }
+      if (!isDefault && (!opts.sessionId || opts.model) && (modelOption || hasSessionModelPicker)) {
+        const custom = this.d.plugin?.modelById?.(model);
+        const builtin = MODEL_CATALOG.find((x) => x.agent === this.agent && (x.id === model || x.value === model));
+        const selected = custom?.value || (this.agent === "dsh" ? resolveDshModel(model)?.value : (builtin?.value || builtin?.cli || model));
+        if (!selected) throw new Error(t("无法识别 {agent} 模型：{model}", { agent: this.label, model }));
+        if (modelOption) {
+          const changed = await this.request("session/set_config_option", { sessionId: this.sessionId, configId: modelOption.id, value: selected }, 15000);
+          configOptions = changed?.configOptions || configOptions;
+        } else {
+          await this.request("session/set_model", { sessionId: this.sessionId, modelId: selected }, 15000);
+        }
+      }
+      const effortOption = configOptions.find((x) => x.category === "thought_level" || x.id === "reasoning_effort" || x.id === "variant");
+      if (opts.effort && !effortOption && !cap.acpEffortOptional) throw new Error(t("{agent} 未提供推理强度选择", { agent: this.label }));
+      if (effortOption && effort && (!opts.sessionId || opts.effort)) {
+        const value = this.agent === "dsh" ? dshEffort(effort) : effort;
+        if (!cap.acpAllowUnknownEffort && !effortOption.options?.some((o) => o.value === value)) {
+          throw new Error(t("当前模型不支持推理强度 {value}", { value }));
+        }
+        await this.request("session/set_config_option", { sessionId: this.sessionId, configId: effortOption.id, value }, 15000);
+      }
+      if (this.finished) return false;
+      this.job.conversation ||= [];
+      this.job.conversation.push({ role: "user", text: opts.prompt, at: Date.now() });
+      this.job.step = t("等待回复…");
+      this.d.saveJobsSoon();
+      this.d.refreshUI();
+      this.timer = setTimeout(() => this.fail(t("委派超过 30 分钟没有结束")), 30 * 60000);
+      this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: opts.prompt }] }, 31 * 60000)
+        .then((r) => this.done(r))
+        .catch((e) => {
+          const msg = (e && e.message) || String(e);
+          const extra = this.stderrTail.trim();
+          const detail = extra && !msg.includes(extra.slice(-60)) ? `${msg} (${redactSecrets(extra).slice(-240)})` : msg;
+          this.fail(detail);
+        });
+    } catch (e) {
+      this.fail(e && e.message || String(e));
+    }
+    return true;
+  }
+
+  onData(text) {
+    this.buf = this._drainLines(this.buf + text, (rawLine) => {
+      const line = rawLine.replace(/^\uFEFF/, "").trim();
+      if (!line) return;
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      this.onMessage(msg);
+    });
+  }
+
+  onMessage(msg) {
+    if (msg.id != null && this.pending.has(msg.id)) {
+      const p = this.pending.get(msg.id);
+      this.pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.error) {
+        const errMsg = msg.error.message || JSON.stringify(msg.error);
+        this.trace?.recordFrame("acp.rpc_error", errMsg);
+        p.reject(new Error(errMsg));
+      } else p.resolve(msg.result);
+      return;
+    }
+    if (this.finished) return;
+    const method = msg.method;
+    if (!method) return;
+    const params = msg.params || {};
+    if (method === "session/update") {
+      const u = params.update || {};
+      const kind = u.sessionUpdate;
+      if (kind === "agent_message_chunk" && !this.loadingSession) {
+        const text = extractAcpText(u.content);
+        if (text) { this.assistantText += text; this.job.lastText = this.assistantText.slice(-2000); }
+      } else if (kind === "agent_thought_chunk") {
+        const text = extractAcpText(u.content);
+        if (text) {
+          this.job.thought = text.slice(-500);
+          if (!this.lastStep) this.job.step = t("思考中…");
+        }
+      } else if (kind === "tool_call" || kind === "tool_call_update") {
+        const name = u.title || u.kind || u.toolName || "tool";
+        this.lastStep = truncate(name, 40);
+        this.job.step = this.lastStep;
+        if (this.job.state !== "needs-approval") this.job.state = "running";
+        if (kind === "tool_call") this.trace?.recordFrame("acp.tool_call", name);
+      } else if (kind === "usage_update") {
+        this.job.contextUsed = u.used;
+        this.job.contextSize = u.size;
+      }
+      this.d.saveJobsSoon();
+      this.d.refreshUI();
+      return;
+    }
+    if (method === "session/request_permission") {
+      const cfg = this.d.settings?.delegate?.[this.agent] || {};
+      const options = params.options || [];
+      const policy = evaluatePermissionPolicy(params.toolCall, {
+        cwd: this.cwd || cfg.cwd || this.d.vaultPath,
+        vaultPath: this.d.vaultPath,
+        autoApprove: cfg.autoApprove === true,
+        allowlist: this.d.settings?.securityAllowlist || [],
+      });
+      this.trace?.recordFrame("acp.permission_request", `${params.toolCall?.title || params.toolCall?.kind || "tool"} [${policy.reason}]`);
+      if (this.d.plugin?.requestAcpPermission && !policy.allowAuto) {
+        this.job.state = "needs-approval";
+        this.job.step = policy.escalated
+          ? t("高风险操作需确认：{title}", { title: params.toolCall?.title || policy.risk })
+          : (params.toolCall?.title || t("等待工具授权"));
+        this.d.saveJobs(); this.d.refreshUI();
+        const settlePermission = (selected, stepText = "") => {
+          if (this.finished) return;
+          this.trace?.recordPermission({
+            tool: params.toolCall?.title || params.toolCall?.kind || "tool",
+            mode: policy.escalated ? "policy_escalated" : "manual",
+            outcome: selected ? "selected" : "cancelled",
+            risk: policy.risk,
+          });
+          this.respond(msg.id, { outcome: selected ? { outcome: "selected", optionId: selected.optionId } : { outcome: "cancelled" } });
+          this.job.state = "running"; this.job.step = stepText;
+          this.d.saveJobs(); this.d.refreshUI();
+        };
+        Promise.resolve().then(() => this.d.plugin.requestAcpPermission({
+          agent: this.agent,
+          toolCall: params.toolCall,
+          options,
+          policyReason: policy.reason,
+          escalated: policy.escalated,
+        }, this))
+          .then((optionId) => settlePermission(options.find((o) => o.optionId === optionId), ""))
+          .catch(() => settlePermission(null, t("工具调用已取消")));
+        return;
+      }
+      const auto = policy.allowAuto === true;
+      const option = pickPermissionOption(options, auto);
+      this.trace?.recordPermission({
+        tool: params.toolCall?.title || params.toolCall?.kind || "tool",
+        mode: auto ? "auto_policy_ok" : (policy.escalated ? "escalated_headless_deny" : "headless_deny"),
+        outcome: option ? "selected" : "cancelled",
+        risk: policy.risk,
+      });
+      if (!auto) {
+        this.job.step = t("工具调用已拒绝");
+        this.d.notify({ title: t("{agent} 需要你允许", { agent: this.label }), body: t("「{name}」的工具调用已拒绝。可在委派设置中调整权限后重试。", { name: this.job.name }), job: this.job });
+      }
+      this.respond(msg.id, { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } });
+      return;
+    }
+    if (msg.id != null) this.send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Unsupported method: ${method}` } });
+  }
+
+  respond(id, result) { this.send({ jsonrpc: "2.0", id, result }); }
+
+  send(o) {
+    if (!this.child || !this.child.stdin || this.child.stdin.destroyed) return;
+    try { this.child.stdin.write(JSON.stringify(o) + "\n"); } catch { /* closed */ }
+  }
+
+  request(method, params, timeout = 20000) {
+    if (this.finished) return Promise.reject(new Error(t("{agent} 连接已关闭", { agent: this.label })));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        this.trace?.recordFrame("acp.rpc_timeout", `${method} (${timeout}ms)`);
+        const base = t("{method} 超时", { method });
+        const extra = this.stderrTail?.trim();
+        reject(new Error(extra ? `${base}: ${redactSecrets(extra).slice(-240)}` : base));
+      }, timeout);
+      this.pending.set(id, { resolve, reject, timer });
+      this.send({ jsonrpc: "2.0", id, method, params });
+    });
+  }
+
+  onCleanup(reason) {
+    this.permissionModal?.close();
+    for (const m of this.permissionModals || []) m.close();
+    this.permissionModals?.clear?.();
+    this.clearPending();
+    if (reason === "cancel") {
+      if (this.sessionId) { try { this.send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
+      this.close();
+    }
+  }
+
+  onAfterCancel() {
+    this.d.refreshUI();
+  }
+
+  onDoneCleanup(result) {
+    this.permissionModal?.close();
+    for (const m of this.permissionModals || []) m.close();
+    this.permissionModals?.clear?.();
+    this.clearPending();
+    this.job.stopReason = result && result.stopReason || "";
+    if (!this.assistantText && result && typeof result === "object") {
+      const fallback = extractAcpText(result.content ?? result.output ?? result.text ?? result.reply);
+      if (fallback) this.assistantText = fallback;
+    }
+    this._recordAssistantText(this.assistantText);
+  }
+
+  onAfterDone() {
+    this.close();
+  }
+
+  onAfterFail() {
+    this.close();
+  }
+
+  clearPending() {
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(t("{agent} 连接已结束", { agent: this.label }))); }
+    this.pending.clear();
+  }
+
+  close() {
+    if (this.sessionId && this.capabilities?.sessionCapabilities?.close) { try { this.send({ jsonrpc: "2.0", id: this.nextId++, method: "session/close", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
+    if (this.child) {
+      this.child.stdin.end();
+      const timer = setTimeout(() => killChildProcess(this.child, "SIGTERM"), 1200);
+      this.child.once("close", () => clearTimeout(timer));
+      if (typeof timer?.unref === "function") timer.unref();
+    }
+    this.d.refreshUI();
+  }
+}

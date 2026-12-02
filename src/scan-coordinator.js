@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
 import {
-  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor,
+  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor, isDelegatedSession,
 } from "./constants.js";
 import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
@@ -83,6 +83,7 @@ export async function initializePrimaryAgents(plugin, { UsageClass = AgentUsage 
   const candidates = {
     files: usage.files,
     meta: new Map([...usage.meta].filter(([, meta]) => plugin.agentEnabled(meta.agent))),
+    isDelegatedAway: (sid, agent) => usage?.isDelegatedAway?.(sid, agent) ?? false,
     delegatedOwnerOf: (sid, agent) => usage?.delegatedOwnerOf?.(sid, agent) ?? null,
     t3OwnerOf: (sid) => usage?.t3OwnerOf?.(sid) ?? "",
   };
@@ -453,6 +454,7 @@ export async function redetectHarnesses(plugin, { scan = true, notify = true } =
     const candidates = {
       files: plugin.usage.files,
       meta: new Map([...plugin.usage.meta].filter(([, meta]) => plugin.agentEnabled(meta.agent))),
+      isDelegatedAway: (sid, agent) => plugin.usage?.isDelegatedAway?.(sid, agent) ?? false,
       delegatedOwnerOf: (sid, agent) => plugin.usage?.delegatedOwnerOf?.(sid, agent) ?? null,
       t3OwnerOf: (sid) => plugin.usage?.t3OwnerOf?.(sid) ?? "",
     };
@@ -602,7 +604,7 @@ export function liveSessions(plugin, { hours = 24 } = {}) {
     if (seen.has(sid) || plugin.usage.hidden(sid)) continue;
     const meta = plugin.usage.meta.get(sid);
     if (!meta || !plugin.agentEnabled(meta.agent)) continue;
-    if (plugin.usage.delegatedOwnerOf?.(sid, meta.agent)) continue;
+    if (isDelegatedSession(plugin.usage, sid, meta.agent)) continue;
     const resolved = plugin.applyExternalState(meta, now);
     if (resolved.state === "needs-approval" || resolved.state === "queued") {
       list.push(resolved);

@@ -1,17 +1,12 @@
-// Agent-specific delegation runners & CLI environment helpers.
-//
-// Each runner implements start(opts) and cancel() against the Delegator
-// host interface. New runner kinds can be registered via registerRunnerClass().
-
-import fs from "fs";
+// Agent-specific delegation runners facade, non-ACP headless/CLI runners, and runner factory.
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
-import { getAgentCapability } from "./agent-registry.js";
-import { parseCustomAcpEnv } from "./custom-acp.js";
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
-import { evaluatePermissionPolicy, redactSecrets, spawnCli, execCli, killChildProcess } from "./security.js";
+import { redactSecrets, spawnCli, execCli } from "./security.js";
+import { sameFolder } from "./project-folders.js";
+import { expandHome, stripWinLongPrefix } from "./platform.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -21,199 +16,40 @@ import {
   parseScutilProxy,
   parseWindowsRegProxy,
   cleanEnv,
-} from "./cli-env.js";
-import { isTempPath, sameFolder } from "./project-folders.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, stripWinLongPrefix } from "./platform.js";
+  resolveInstalledAgentBinary,
+  resolveWindowsTerminalCli,
+  uninstalledAgentsFor,
+  findAgentBinary,
+  findHermesCliBinary,
+  resolveExecutableWithFallback,
+  findDshBinary,
+  findAgyBinary,
+  findOpenCodeBinary,
+  findQoderBinary,
+  findWorkbuddyBinary,
+  findClaudeBinary,
+  findT3Binary,
+  findTrustedDir,
+  parseCodexTrustedDirs,
+  findCodexTrustedDir,
+  splitShellArgs,
+  captureCliProcess,
+  parseAgyModelsOutput,
+  fetchAgyCliModels,
+} from "./agent-binaries.js";
+import {
+  BaseRunner,
+  CliProcessRunner,
+  AcpRunner,
+  resolveDshModel,
+  dshEffort,
+  acpModels,
+  dshModels,
+  isAllowPermissionOption,
+  pickPermissionOption,
+  acpSpawnArgs,
+} from "./acp-runner.js";
 import { t } from "./i18n.js";
-
-const fsp = fs.promises;
-const home = () => os.homedir();
-const norm = (p) => expandHome(stripWinLongPrefix(p), home());
-
-const AGENT_BINARY_SPECS = {
-  codex: {
-    fallback: "codex",
-    candidates: () => [
-      "/Applications/Codex.app/Contents/Resources/codex",
-      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-      path.join(home(), "Applications/Codex.app/Contents/Resources/codex"),
-      path.join(home(), ".local/bin/codex"),
-      path.join(home(), ".npm-global/bin/codex"),
-      path.join(home(), ".bun/bin/codex"),
-      "/opt/homebrew/bin/codex",
-      "/usr/local/bin/codex",
-    ],
-  },
-  dsh: {
-    fallback: "dsh",
-    candidates: () => [
-      "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
-      path.join(home(), "Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"),
-      path.join(home(), ".local/bin/dsh"),
-      path.join(home(), ".npm-global/bin/dsh"),
-      "/opt/homebrew/bin/dsh",
-      "/usr/local/bin/dsh",
-    ],
-  },
-  antigravity: {
-    fallback: "agy",
-    candidates: () => process.platform === "win32"
-      ? [
-          path.join(home(), ".local", "bin", "agy.exe"),
-          path.join(home(), ".gemini", "antigravity-cli", "bin", "agy.exe"),
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "Programs", "antigravity-cli", "agy.exe"),
-          path.join(home(), ".npm-global", "bin", "agy.cmd"),
-        ]
-      : [
-          path.join(home(), ".local/bin/agy"),
-          path.join(home(), ".npm-global/bin/agy"),
-          "/opt/homebrew/bin/agy",
-          "/usr/local/bin/agy",
-          "/Applications/Antigravity.app/Contents/Resources/bin/agy",
-          "/Applications/Antigravity.app/Contents/Resources/app/bin/agy",
-          path.join(home(), "Applications/Antigravity.app/Contents/Resources/app/bin/agy"),
-        ],
-  },
-  opencode: {
-    fallback: "opencode",
-    candidates: () => [
-      "/Applications/OpenCode.app/Contents/Resources/opencode-cli",
-      path.join(home(), "Applications/OpenCode.app/Contents/Resources/opencode-cli"),
-      path.join(home(), ".opencode/bin/opencode"),
-      path.join(home(), ".local/bin/opencode"),
-      path.join(home(), ".npm-global/bin/opencode"),
-      path.join(home(), ".bun/bin/opencode"),
-      "/opt/homebrew/bin/opencode",
-      "/usr/local/bin/opencode",
-    ],
-  },
-  qoder: {
-    fallback: "qodercli",
-    candidates: () => [
-      path.join(home(), ".qoder/bin/qodercli/qodercli"),
-      path.join(home(), ".local/bin/qodercli"),
-      path.join(home(), ".local/bin/qoder"),
-      path.join(home(), ".qoder/entry/qoder"),
-      "/opt/homebrew/bin/qodercli",
-      "/usr/local/bin/qodercli",
-    ],
-  },
-  workbuddy: {
-    fallback: "codebuddy",
-    candidates: () => [
-      path.join(home(), ".local/bin/codebuddy"),
-      path.join(home(), ".npm-global/bin/codebuddy"),
-      "/opt/homebrew/bin/codebuddy",
-      "/usr/local/bin/codebuddy",
-    ],
-  },
-  hermes: {
-    fallback: "hermes-acp",
-    candidates: () => [
-      ...hermesBinLocations("hermes-acp"),
-      ...hermesBinLocations("hermes"),
-    ],
-  },
-  gemini: {
-    fallback: "gemini",
-    candidates: () => [
-      path.join(home(), ".local/bin/gemini"),
-      path.join(home(), ".npm-global/bin/gemini"),
-      path.join(home(), ".bun/bin/gemini"),
-      "/opt/homebrew/bin/gemini",
-      "/usr/local/bin/gemini",
-    ],
-  },
-  cursor: {
-    fallback: "agent",
-    altFallbacks: ["cursor-agent"],
-    candidates: () => process.platform === "win32"
-      ? [
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.cmd"),
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.exe"),
-          path.join(home(), ".local", "bin", "agent.exe"),
-          path.join(home(), ".local", "bin", "agent.cmd"),
-          path.join(home(), ".local", "bin", "cursor-agent.exe"),
-          path.join(home(), ".local", "bin", "cursor-agent.cmd"),
-        ]
-      : [
-          path.join(home(), ".local/bin/agent"),
-          path.join(home(), ".local/bin/cursor-agent"),
-          "/opt/homebrew/bin/agent",
-          "/usr/local/bin/agent",
-        ],
-  },
-  trae: {
-    fallback: "traecli",
-    altFallbacks: ["trae-cli"],
-    candidates: () => process.platform === "win32"
-      ? [
-          path.join(home(), ".local", "bin", "traecli.exe"),
-          path.join(home(), ".local", "bin", "traecli.cmd"),
-          path.join(home(), ".trae", "bin", "traecli.exe"),
-          path.join(home(), ".trae-cn", "bin", "traecli.exe"),
-          path.join(osUserDataDir({ homeDir: home(), platform: "win32" }), "npm", "traecli.cmd"),
-        ]
-      : [
-          path.join(home(), ".local/bin/traecli"),
-          path.join(home(), ".trae/bin/traecli"),
-          path.join(home(), ".trae-cn/bin/traecli"),
-          "/opt/homebrew/bin/traecli",
-          "/usr/local/bin/traecli",
-        ],
-  },
-  minimax: {
-    fallback: "mcode",
-    candidates: () => [
-      path.join(home(), ".minimax-code/bin/mcode"),
-      path.join(home(), ".local/bin/mcode"),
-      path.join(home(), ".npm-global/bin/mcode"),
-      path.join(home(), ".bun/bin/mcode"),
-      "/opt/homebrew/bin/mcode",
-      "/usr/local/bin/mcode",
-    ],
-  },
-  t3code: {
-    fallback: "t3",
-    candidates: () => [
-      path.join(home(), ".t3/bin/t3"),
-      path.join(home(), ".local/bin/t3"),
-      "/opt/homebrew/bin/t3",
-      "/usr/local/bin/t3",
-    ],
-  },
-  kimicode: {
-    fallback: "kimi",
-    altFallbacks: ["kimi-code"],
-    candidates: () => process.platform === "win32"
-      ? [
-          path.join(home(), ".local", "bin", "kimi.exe"),
-          path.join(home(), ".local", "bin", "kimi.cmd"),
-          path.join(home(), ".local", "bin", "kimi-code.exe"),
-          path.join(home(), ".local", "bin", "kimi-code.cmd"),
-          path.join(osUserDataDir({ homeDir: home(), platform: "win32" }), "npm", "kimi.cmd"),
-        ]
-      : [
-          path.join(home(), ".local/bin/kimi"),
-          path.join(home(), ".local/bin/kimi-code"),
-          path.join(home(), ".npm-global/bin/kimi"),
-          path.join(home(), ".bun/bin/kimi"),
-          "/opt/homebrew/bin/kimi",
-          "/usr/local/bin/kimi",
-        ],
-  },
-  claude: {
-    fallback: "claude",
-    candidates: () => [
-      path.join(home(), ".local/bin/claude"),
-      path.join(home(), ".npm-global/bin/claude"),
-      path.join(home(), ".bun/bin/claude"),
-      "/opt/homebrew/bin/claude",
-      "/usr/local/bin/claude",
-      "/usr/bin/claude",
-    ],
-  },
-};
 
 export {
   expandedPathEntries,
@@ -224,247 +60,37 @@ export {
   parseScutilProxy,
   parseWindowsRegProxy,
   cleanEnv,
+  resolveInstalledAgentBinary,
+  resolveWindowsTerminalCli,
+  uninstalledAgentsFor,
+  findAgentBinary,
+  findHermesCliBinary,
+  resolveExecutableWithFallback,
+  findDshBinary,
+  findAgyBinary,
+  findOpenCodeBinary,
+  findQoderBinary,
+  findWorkbuddyBinary,
+  findClaudeBinary,
+  findT3Binary,
+  findTrustedDir,
+  parseCodexTrustedDirs,
+  findCodexTrustedDir,
+  resolveDshModel,
+  dshEffort,
+  acpModels,
+  dshModels,
+  isAllowPermissionOption,
+  pickPermissionOption,
+  acpSpawnArgs,
+  AcpRunner,
+  parseAgyModelsOutput,
+  fetchAgyCliModels,
+  sandboxFor,
+  SANDBOX_ALIAS,
 };
 
-function expandCandidateExts(p, platform = process.platform) {
-  if (platform === "win32" && !/\.(?:exe|cmd|bat|com)$/i.test(p)) {
-    return [`${p}.exe`, `${p}.cmd`, `${p}.bat`, p];
-  }
-  return [p];
-}
-
-function resolveBinaryInEnv(configured, candidates, names) {
-  const custom = configured && String(configured).trim();
-  if (custom) {
-    const p = norm(custom);
-    for (const cand of expandCandidateExts(p)) {
-      try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
-    }
-    return findInPathDirs(custom, expandedPathEntries());
-  }
-  for (const p of candidates) {
-    for (const cand of expandCandidateExts(p)) {
-      try { if (fs.statSync(cand).isFile()) return cand; } catch { /* next */ }
-    }
-  }
-  const dirs = expandedPathEntries();
-  for (const name of names) {
-    const hit = findInPathDirs(name, dirs);
-    if (hit) return hit;
-  }
-  return "";
-}
-
-function findBinary(configured, candidates, fallback, altFallbacks = []) {
-  const custom = configured && String(configured).trim();
-  if (custom) return norm(custom);
-  return resolveBinaryInEnv("", candidates, [fallback, ...altFallbacks]) || fallback;
-}
-
-export function resolveInstalledAgentBinary(agent, configured = "") {
-  const spec = AGENT_BINARY_SPECS[agent];
-  if (!spec) return resolveBinaryInEnv(configured, [], agent ? [agent] : []);
-  return resolveBinaryInEnv(configured, spec.candidates(), [spec.fallback, ...(spec.altFallbacks || [])]);
-}
-
-export function resolveWindowsTerminalCli(bin, { platform = process.platform, pathDirs = null } = {}) {
-  if (!/\.(?:cmd|bat)$/i.test(bin)) return { bin, prefix: [] };
-  const useWinPath = platform === "win32" && (/^[a-zA-Z]:[\\/]|^\\\\/.test(bin) || process.platform === "win32");
-  const pathImpl = useWinPath ? path.win32 : path;
-  const dir = pathImpl.dirname(bin);
-  try {
-    const source = fs.readFileSync(bin, "utf8").trim();
-    // A pass-through into a sibling executable has no shell state to preserve.
-    const direct = /^@echo off\r?\n\s*"%~dp0\\?([^"\\/%\r\n]+\.exe)" %\*$/i.exec(source);
-    if (direct) {
-      const executable = pathImpl.join(dir, direct[1]);
-      if (fs.statSync(executable).isFile()) return { bin: executable, prefix: [] };
-    }
-    // npm cmd-shim uses local node.exe first, then PATH. Support both cmd-shim 6.0.3
-    // (SET PATHEXT inside ELSE) and main (set PATHEXT on endLocal line), anchored to
-    // the full shim header so custom batch wrappers with extra commands are rejected.
-    const npm = /^@ECHO off\r?\n\s*GOTO start\r?\n\s*:find_dp0\r?\n\s*SET dp0=%~dp0\r?\n\s*EXIT \/b\r?\n\s*:start\r?\n\s*SETLOCAL\r?\n\s*CALL :find_dp0\r?\n\s*IF EXIST "%dp0%\\node\.exe" \(\r?\n\s*SET "_prog=%dp0%\\node\.exe"\r?\n\s*\) ELSE \(\r?\n\s*SET "_prog=node"(?:\r?\n\s*SET PATHEXT=%PATHEXT:;\.JS;=;%)?\r?\n\s*\)\r?\n\s*endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & (?:set PATHEXT=%PATHEXT:;\.JS;=;% & )?"%_prog%"(?:\s+([^"&|<>%!^\r\n]+?))?\s+"%dp0%\\([^"%\r\n]+)" %\*$/i.exec(source);
-    if (npm) {
-      const nodeArgs = npm[1] ? npm[1].trim().split(/\s+/).filter(Boolean) : [];
-      if (nodeArgs.some((arg) => !/^--?[A-Za-z0-9][A-Za-z0-9._=:/-]*$/.test(arg))) return null;
-      const relEntry = useWinPath ? npm[2] : npm[2].replace(/\\/g, "/");
-      const entry = pathImpl.resolve(dir, relEntry);
-      if (!fs.statSync(entry).isFile()) return null;
-      const searchDirs = Array.isArray(pathDirs) ? [dir, ...pathDirs] : [dir, ...expandedPathEntries()];
-      const node = findInPathDirs("node.exe", searchDirs, { platform: "win32" })
-        || (Array.isArray(pathDirs) ? "" : resolveNodeBinary({
-          platform: "win32",
-          execPath: process.platform === "win32" ? process.execPath : "",
-        }));
-      if (node) return { bin: node, prefix: [...nodeArgs, entry] };
-    }
-  } catch { /* unresolved batch entry point */ }
-  return null;
-}
-
-export function uninstalledAgentsFor(plugin, available = []) {
-  const pool = Array.isArray(available) ? available.filter(Boolean) : [];
-  if (!pool.length) return new Set();
-  const missing = new Set();
-  for (const id of pool) {
-    const cap = getAgentCapability(id);
-    const configured = plugin?.settings?.delegate?.[id]?.path || cap.acpCommand || "";
-    if (!resolveInstalledAgentBinary(id, configured)) missing.add(id);
-  }
-  // If none resolved (e.g. sandboxed test fixture), avoid marking every agent uninstalled.
-  return missing.size < pool.length ? missing : new Set();
-}
-
-export function findAgentBinary(agent, configured = "") {
-  const spec = AGENT_BINARY_SPECS[agent];
-  if (!spec) {
-    const custom = configured && String(configured).trim();
-    return custom ? norm(custom) : agent || "";
-  }
-  return findBinary(configured, spec.candidates(), spec.fallback, spec.altFallbacks || []);
-}
-
-function hermesBinLocations(name) {
-  return [
-    path.join(home(), `.local/bin/${name}`),
-    path.join(home(), `.local/share/uv/tools/hermes-agent/bin/${name}`),
-    `/opt/homebrew/bin/${name}`,
-    `/usr/local/bin/${name}`,
-  ];
-}
-
-export function findHermesCliBinary(configured = "") {
-  const custom = configured && String(configured).trim();
-  if (custom) {
-    const normalized = norm(custom);
-    if (path.basename(normalized) === "hermes-acp") {
-      const sibling = path.join(path.dirname(normalized), "hermes");
-      try { if (fs.existsSync(sibling)) return sibling; } catch { /* fallback below */ }
-    } else return normalized;
-  }
-  return findBinary("", hermesBinLocations("hermes"), "hermes");
-}
-
-export async function resolveExecutableWithFallback(bin, fallbackName = "") {
-  if (!bin) return bin;
-  if (bin.includes("/") || bin.includes("\\")) {
-    try { if (fs.existsSync(bin)) return bin; } catch { /* try shell fallback if bare name available */ }
-  }
-  if (process.platform === "win32") {
-    // Windows 没有 login shell（resolveLoginShellPath 直接返回空），改用 PATH + PATHEXT 找裸名。
-    const hit = findInPathDirs(fallbackName || path.basename(bin), expandedPathEntries());
-    return hit || bin;
-  }
-  const shellPath = await resolveLoginShellPath();
-  if (!shellPath) return bin;
-  const hit = findInPathDirs(fallbackName || path.basename(bin), shellPath.split(":").filter(Boolean));
-  return hit || bin;
-}
-
-export const findDshBinary = (configured = "") => findAgentBinary("dsh", configured);
-export const findAgyBinary = (configured = "") => findAgentBinary("antigravity", configured);
-export const findOpenCodeBinary = (configured = "") => findAgentBinary("opencode", configured);
-export const findQoderBinary = (configured = "") => findAgentBinary("qoder", configured);
-export const findWorkbuddyBinary = (configured = "") => findAgentBinary("workbuddy", configured);
-export const findClaudeBinary = (configured = "") => findAgentBinary("claude", configured);
-export const findT3Binary = (configured = "") => findAgentBinary("t3code", configured);
-
-function pickTrusted(list, vaultPath) {
-  const vaultHit = (list || []).find((p) => sameFolder(p, vaultPath));
-  if (vaultHit) return vaultHit;
-  const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-  const normCmp = (p) => stripWinLongPrefix(p).replace(/\\/g, "/").replace(/\/+$/, "");
-  const isAncestor = (parent, child) => {
-    const a = normCmp(parent);
-    const b = normCmp(child);
-    if (!a || !b) return false;
-    return (process.platform === "win32" || /^[a-z]:\//i.test(a))
-      ? b.toLowerCase().startsWith(a.toLowerCase() + "/")
-      : b.startsWith(a + "/");
-  };
-  const trusted = (list || []).filter((p) => isDir(p) && !isTempPath(p));
-  const notAncestor = trusted.filter((p) => !sameFolder(p, vaultPath) && !isAncestor(p, vaultPath));
-  notAncestor.sort((a, b) => a.length - b.length);
-  if (notAncestor.length) return notAncestor[0];
-  trusted.sort((a, b) => a.length - b.length);
-  return trusted[0] || vaultPath;
-}
-
-export async function findTrustedDir(vaultPath) {
-  try {
-    const projects = JSON.parse(await fsp.readFile(path.join(home(), ".claude.json"), "utf8")).projects || {};
-    return pickTrusted(Object.keys(projects).filter((p) => projects[p] && projects[p].hasTrustDialogAccepted), vaultPath);
-  } catch { return vaultPath; }
-}
-
-export function parseCodexTrustedDirs(tomlText = "") {
-  const out = [];
-  for (const m of String(tomlText || "").matchAll(/^\[projects\."((?:\\.|[^"\\])+)"\]\s*\r?\n\s*trust_level\s*=\s*"trusted"/gm)) {
-    out.push(m[1].replace(/\\\\/g, "\\").replace(/\\"/g, '"'));
-  }
-  for (const m of String(tomlText || "").matchAll(/^\[projects\.'([^']+)'\]\s*\r?\n\s*trust_level\s*=\s*['"]trusted['"]/gm)) {
-    out.push(m[1]);
-  }
-  return out;
-}
-
-export async function findCodexTrustedDir(vaultPath) {
-  try {
-    const toml = await fsp.readFile(path.join(process.env.CODEX_HOME || path.join(home(), ".codex"), "config.toml"), "utf8");
-    return pickTrusted(parseCodexTrustedDirs(toml), vaultPath);
-  } catch { return vaultPath; }
-}
-
-function splitArgs(s) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(s))) out.push(m[1] ?? m[2] ?? m[3]);
-  return out;
-}
-
-function spawnCapture(bin, args, { cwd, env, timeout = 30000 }) {
-  return new Promise((resolve) => {
-    let out = "", err = "", done = false;
-    let child;
-    try { child = spawnCli(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] }); }
-    catch (e) { return resolve({ ok: false, out: "", err: String(e && e.message || e) }); }
-    const timer = setTimeout(() => { if (!done) { done = true; killChildProcess(child, "SIGTERM"); resolve({ ok: false, out, err: err || t("超时") }); } }, timeout);
-    child.stdout.on("data", (b) => { out += b.toString(); if (out.length > 20000) out = out.slice(-20000); });
-    child.stderr.on("data", (b) => { err += b.toString(); if (err.length > 10000) err = err.slice(-10000); });
-    child.on("error", (e) => { if (done) return; done = true; clearTimeout(timer); resolve({ ok: false, out, err: String(e && e.message || e) }); });
-    child.on("close", (code) => { if (done) return; done = true; clearTimeout(timer); resolve({ ok: code === 0, out, err, code }); });
-  });
-}
-
-function execCapture(bin, args, { cwd, env, timeout = 10000, maxBuffer = 8 * 1024 * 1024 } = {}) {
-  return new Promise((resolve) => {
-    let out = "", err = "", done = false;
-    let child;
-    try { child = spawnCli(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true }); }
-    catch (e) { return resolve({ ok: false, out: "", err: String(e && e.message || e) }); }
-    const finish = (res) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(res);
-    };
-    const timer = setTimeout(() => {
-      killChildProcess(child, "SIGTERM");
-      finish({ ok: false, out, err: err || t("超时") });
-    }, timeout);
-    child.stdout?.on("data", (b) => {
-      out += b.toString();
-      if (out.length > maxBuffer) out = out.slice(-maxBuffer);
-    });
-    child.stderr?.on("data", (b) => {
-      err += b.toString();
-      if (err.length > maxBuffer) err = err.slice(-maxBuffer);
-    });
-    child.on("error", (e) => finish({ ok: false, out, err: String(e && e.message || e) }));
-    child.on("close", (code) => finish({ ok: code === 0, out, err }));
-  });
-}
+const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
 
 // 内置模型在命令行里的名字（opus / sonnet …）；不在目录里的原样传
 export function resolveCliModel(plugin, agent, model) {
@@ -473,8 +99,6 @@ export function resolveCliModel(plugin, agent, model) {
   return m?.cli || m?.value || model;
 }
 
-export { sandboxFor, SANDBOX_ALIAS };
-
 export function codexCliArgs(plugin, opts = {}) {
   const cfg = plugin.settings.delegate.codex || DEFAULTS.delegate.codex;
   const rawModel = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : "");
@@ -482,153 +106,6 @@ export function codexCliArgs(plugin, opts = {}) {
   const effort = opts.effort || cfg.effort || "low";
   const sandbox = sandboxFor(opts.permission || opts.sandbox, cfg.sandbox || "workspace-write");
   return [...(model ? ["--model", model] : []), "-c", `model_reasoning_effort=${JSON.stringify(effort)}`, "--sandbox", sandbox];
-}
-
-export function resolveDshModel(id) {
-  const m = MODEL_CATALOG.find((x) => x.agent === "dsh" && x.id === id);
-  if (m) return { value: m.value };
-  if (String(id || "").startsWith("[")) return { value: id };
-  return null;
-}
-
-export function dshEffort(e) {
-  const map = { off: "off", low: "low", medium: "high", high: "high", xhigh: "max", max: "max" };
-  return map[e] || "high";
-}
-
-function buildAcpModelEntry(agent, value, name, provider, description) {
-  const builtin = MODEL_CATALOG.find((m) => m.agent === agent && m.value === value);
-  return {
-    id: builtin?.id || `${agent}-acp-${Buffer.from(value).toString("base64url")}`,
-    agent,
-    name: name || value,
-    value,
-    provider: provider || AGENTS[agent]?.name || agent,
-    context: "—",
-    tags: [],
-    note: description || t("ACP 服务端返回的模型"),
-  };
-}
-
-export function acpModels(agent, configOptions = [], modelsState = null) {
-  const option = (Array.isArray(configOptions) ? configOptions : []).find((x) => x.category === "model" || x.id === "model");
-  const result = [];
-  for (const group of option?.options || []) {
-    for (const item of group.options || [group]) {
-      if (typeof item.value !== "string") continue;
-      result.push(buildAcpModelEntry(agent, item.value, item.name, group.options ? group.name : "", item.description));
-    }
-  }
-  if (!result.length && Array.isArray(modelsState?.availableModels)) {
-    for (const item of modelsState.availableModels) {
-      const value = typeof item?.modelId === "string" ? item.modelId : typeof item?.value === "string" ? item.value : typeof item?.id === "string" ? item.id : "";
-      if (value) result.push(buildAcpModelEntry(agent, value, item.name, "", item.description));
-    }
-  }
-  return result;
-}
-
-export function isAllowPermissionOption(option) {
-  return /^(allow)|(^allow[_-])|\ballow\b|允许/i.test([option?.kind, option?.optionId, option?.name].filter(Boolean).join(" "));
-}
-
-export function pickPermissionOption(options = [], allow = true) {
-  if (allow) {
-    return options.find((o) => /^allow[_-]?once$/i.test(String(o?.kind || "")) || /^allow[_-]?once$/i.test(String(o?.optionId || "")))
-      || options.find((o) => /^allow/i.test(String(o?.kind || "")))
-      || options.find((o) => /^allow/i.test(String(o?.optionId || "")))
-      || options.find((o) => /\ballow\b|允许/i.test(String(o?.name || "")))
-      || options.find((o) => isAllowPermissionOption(o));
-  }
-  return options.find((o) => /^(reject[_-]?once|deny)$/i.test(String(o?.kind || "")) || /^(reject[_-]?once|deny)$/i.test(String(o?.optionId || "")))
-    || options.find((o) => /^(reject|deny)/i.test(String(o?.kind || "")))
-    || options.find((o) => /^(reject|deny)/i.test(String(o?.optionId || "")))
-    || options.find((o) => /\b(reject|deny)\b|拒绝|取消/i.test(String(o?.name || "")));
-}
-
-export function acpSpawnArgs(agent, bin, extraArgs = "", cap = getAgentCapability(agent)) {
-  const baseName = path.basename(String(bin || "")).replace(/\.(exe|cmd|bat)$/i, "");
-  let sub = Array.isArray(cap?.acpArgs) ? [...cap.acpArgs] : ["acp"];
-  if (!cap?.customAcp) {
-    if (agent === "hermes" && baseName === "hermes") sub = ["acp"];
-    else if (baseName.endsWith("-acp") && sub[0] === "acp") sub = [];
-  }
-  return [...sub, ...splitArgs(String(extraArgs || ""))];
-}
-
-export function dshModels(configOptions) {
-  return acpModels("dsh", configOptions);
-}
-
-// ----- Shared runner lifecycle base -----
-class BaseRunner {
-  constructor(delegator, job) {
-    this.d = delegator;
-    this.job = job;
-    this.child = null;
-    this.finished = false;
-    this.timer = null;
-    this.sessionTimer = null;
-    this.pollTimer = null;
-  }
-
-  _clearTimers() {
-    clearTimeout(this.timer);
-    clearTimeout(this.sessionTimer);
-    clearTimeout(this.pollTimer);
-    this.timer = null;
-    this.sessionTimer = null;
-    this.pollTimer = null;
-  }
-
-  _finish(state, beforeSave) {
-    if (this.finished) return false;
-    this.finished = true;
-    this._clearTimers();
-    beforeSave?.();
-    this.job.state = state;
-    this.job.endedAt = Date.now();
-    this.d.saveJobs();
-    const usage = (this.job.contextUsed != null || this.job.contextSize != null)
-      ? { contextUsed: this.job.contextUsed ?? null, contextSize: this.job.contextSize ?? null }
-      : null;
-    this.trace?.finalize(state, { error: this.job.error || "", transport: this.job.transport || "", usage });
-    return true;
-  }
-
-  _recordAssistantText(text, { updateLastText = false } = {}) {
-    if (!text) return;
-    this.job.result = text;
-    if (updateLastText) this.job.lastText = text.slice(-2000);
-    this.job.conversation ||= [];
-    this.job.conversation.push({ role: "assistant", text, at: Date.now() });
-  }
-
-  _killChild() {
-    killChildProcess(this.child, "SIGTERM");
-  }
-
-  cancel() {
-    if (!this._finish("cancelled", () => this.onCleanup("cancel"))) return;
-    this.onAfterCancel?.();
-  }
-
-  done(result) {
-    if (!this._finish("done", () => this.onDoneCleanup?.(result))) return;
-    this.onAfterDone?.();
-    this.d.onDone(this.job);
-  }
-
-  fail(message) {
-    if (!this._finish("error", () => {
-      this.onCleanup("fail");
-      this.job.error = String(message || "").slice(0, 500);
-    })) return;
-    this.onAfterFail?.();
-    this.d.onError(this.job);
-  }
-
-  onCleanup(_reason) {}
 }
 
 // ----- Claude Code -----
@@ -662,13 +139,13 @@ export class ClaudeRunner extends BaseRunner {
     const addVault = cfg.addVault !== false && d.vaultPath && !sameFolder(d.vaultPath, cwd);
     const common = [...(modelCli ? ["--model", modelCli] : []), "--effort", effort, "--permission-mode", permission, "-n", name];
     if (addVault) common.push("--add-dir", d.vaultPath);
-    if (cfg.extraArgs && cfg.extraArgs.trim()) common.push(...splitArgs(cfg.extraArgs));
+    if (cfg.extraArgs && cfg.extraArgs.trim()) common.push(...splitShellArgs(cfg.extraArgs));
     const prompt = opts.prompt;
     if (cfg.useBackground === true && this.job.destination !== "background") {
       const args = ["--bg", ...common, "--", prompt];
       this.job.command = redactSecrets(`${bin} ${args.slice(0, -2).join(" ")} …`);
       this.trace?.recordFrame("claude.bg_spawn", `${path.basename(bin)} --bg`);
-      const res = await spawnCapture(bin, args, { cwd, env: cleanEnv(), timeout: 30000 });
+      const res = await captureCliProcess(bin, args, { cwd, env: cleanEnv(), timeout: 30000, maxStdout: 20000, maxStderr: 10000 });
       if (res.ok) {
         const m = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(res.out || "");
         if (m) {
@@ -706,12 +183,11 @@ export class ClaudeRunner extends BaseRunner {
     this.job.startedAt = Date.now();
     this.job.short = "";
     this.job.agentState = "headless";
-    let err = "";
+    const getErr = this._attachStderr(child);
     const output = [];
     this.job.conversation = [{ role: "user", text: prompt, at: Date.now() }];
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data", s => { output.push(s); this.job.lastText = ((this.job.lastText || "") + s).slice(-2000); });
-    child.stderr.on("data", (b) => { err += b.toString(); if (err.length > 4000) err = err.slice(-4000); this.job.stderr = redactSecrets(err.slice(-1000)); });
+    child.stdout.on("data", (s) => { output.push(s); this.job.lastText = ((this.job.lastText || "") + s).slice(-2000); });
     child.on("error", (e) => this.fail(String(e && e.message || e)));
     child.on("close", (code) => {
       if (this.finished) return;
@@ -719,8 +195,9 @@ export class ClaudeRunner extends BaseRunner {
         this.job.result = output.join("");
         this.job.conversation.push({ role: "assistant", text: this.job.result, at: Date.now() });
         this.done();
+      } else {
+        this.fail(getErr().trim() || t("claude 退出码 {code}", { code }));
       }
-      else this.fail(err.trim() || t("claude 退出码 {code}", { code }));
     });
     this.d.saveJobs();
     this.d.onSession(this.job, sid);
@@ -731,7 +208,7 @@ export class ClaudeRunner extends BaseRunner {
   async watchAgents() {
     if (this.finished) return;
     const bin = findClaudeBinary(this.d.settings.delegate.claude.path || "");
-    const res = await execCapture(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: cleanEnv(), timeout: 10000 });
+    const res = await captureCliProcess(bin, ["agents", "--json"], { cwd: this.d.vaultPath, env: cleanEnv(), timeout: 10000 });
     let found = false;
     if (res.ok) {
       try {
@@ -785,11 +262,7 @@ export function qoderPermissionArgs(permission) {
   return ["--permission-mode", "auto"];
 }
 
-export class QoderRunner extends BaseRunner {
-  constructor(delegator, job) {
-    super(delegator, job);
-  }
-
+export class QoderRunner extends CliProcessRunner {
   async start(opts) {
     const d = this.d;
     const cfg = d.settings.delegate.qoder || DEFAULTS.delegate.qoder;
@@ -808,7 +281,7 @@ export class QoderRunner extends BaseRunner {
     const args = ["-p", ...sessionArgs, "-w", cwd, ...(model ? ["-m", model] : []), "--reasoning-effort", effort, ...qoderPermissionArgs(perm)];
     if (!opts.sessionId && opts.name) args.push("-n", opts.name);
     if (d.vaultPath && !sameFolder(cwd, d.vaultPath)) args.push("--add-dir", d.vaultPath);
-    for (const a of splitArgs(cfg.extraArgs || "")) args.push(a);
+    for (const a of splitShellArgs(cfg.extraArgs || "")) args.push(a);
     args.push("--", opts.prompt);
     this.job.command = redactSecrets([bin, ...args.slice(0, -1), "<prompt>"].join(" "));
     this.trace?.recordFrame("qoder.spawn", path.basename(bin));
@@ -823,7 +296,8 @@ export class QoderRunner extends BaseRunner {
       if (this.finished) return;
       this.d.onSession(this.job, this.sessionId);
     }, 250);
-    let out = "", err = "";
+    let out = "";
+    const getErr = this._attachStderr(child);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (text) => {
       out += text;
@@ -831,17 +305,12 @@ export class QoderRunner extends BaseRunner {
       this.d.saveJobsSoon();
       this.d.refreshUI();
     });
-    child.stderr.on("data", (b) => {
-      err += b.toString();
-      if (err.length > 4000) err = err.slice(-4000);
-      this.job.stderr = redactSecrets(err.slice(-1000));
-    });
     child.on("error", (e) => this.fail(String(e && e.message || e)));
     child.on("close", (code) => {
       if (this.finished) return;
       clearTimeout(this.sessionTimer);
       this.sessionTimer = null;
-      const combined = `${err}\n${out}`.trim();
+      const combined = `${getErr()}\n${out}`.trim();
       if (code !== 0 && /not logged in|qodercli login/i.test(combined)) {
         if (this.job.destination === "background") this.fail(combined);
         else this.fallbackToDesktop(opts.prompt);
@@ -875,361 +344,9 @@ export class QoderRunner extends BaseRunner {
     this.d.notice(t("📋 Qoder CLI 尚未登录，已复制任务并打开 Qoder 桌面版（也可在设置里登录 CLI）"), 10000);
     this.d.refreshUI();
   }
-
-  onCleanup() {
-    this._killChild();
-  }
-
-  onDoneCleanup(result) {
-    this._recordAssistantText(result, { updateLastText: true });
-  }
-
-  onAfterCancel() {
-    this.d.refreshUI();
-  }
 }
 
-function extractAcpText(content) {
-  if (!content) return "";
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((b) => extractAcpText(b)).join("");
-  if (typeof content === "object") {
-    if (typeof content.text === "string") return content.text;
-    if (typeof content.content === "string" || Array.isArray(content.content)) return extractAcpText(content.content);
-  }
-  return "";
-}
-
-// ----- Local ACP agents: Harness, Antigravity, and OpenCode -----
-export class AcpRunner extends BaseRunner {
-  constructor(delegator, job) {
-    super(delegator, job);
-    this.agent = job.agent || "dsh";
-    this.label = AGENTS[this.agent]?.name || this.agent;
-    this.buf = "";
-    this.nextId = 1;
-    this.pending = new Map();
-    this.assistantText = "";
-    this.lastStep = "";
-    this.sessionId = "";
-    this.stderrTail = "";
-  }
-
-  async start(opts) {
-    const d = this.d;
-    const cap = getAgentCapability(this.agent);
-    const cfg = d.settings?.delegate?.[this.agent] || {};
-    const configuredBin = cfg.path || cap.acpCommand || "";
-    let bin = findAgentBinary(this.agent, configuredBin);
-    const hasPathSep = bin.includes("/") || bin.includes("\\");
-    if (!hasPathSep || !fs.existsSync(bin)) {
-      bin = await resolveExecutableWithFallback(bin, path.basename(bin));
-    }
-    const cwd = norm(opts.cwd || cfg.cwd || d.vaultPath);
-    this.cwd = cwd;
-    const model = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : (cap.acpDefaultModel || ""));
-    const effort = opts.effort || cfg.effort || cap.acpDefaultEffort || "";
-    const spawnArgs = acpSpawnArgs(this.agent, bin, cfg.extraArgs || "", cap);
-    const customEnv = cap.acpEnvRaw ? parseCustomAcpEnv(cap.acpEnvRaw) : {};
-    this.job.command = redactSecrets([bin, ...spawnArgs].join(" "));
-    this.trace?.recordFrame("acp.spawn", `${path.basename(bin)} ${spawnArgs.join(" ")}`);
-    const child = spawnCli(bin, spawnArgs, { cwd, env: cleanEnv(customEnv), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    this.child = child;
-    this.job.state = "running";
-    this.job.startedAt = Date.now();
-    let err = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (text) => this.onData(text));
-    child.stdin.on("error", (e) => this.fail(e.message));
-    child.stderr.on("data", (b) => {
-      err += b.toString();
-      if (err.length > 4000) err = err.slice(-4000);
-      this.stderrTail = err;
-      this.job.stderr = redactSecrets(err.slice(-1000));
-    });
-    child.on("error", (e) => {
-      if (e?.code === "ENOENT") {
-        this.fail(t("找不到 {agent} 可执行文件「{bin}」，请确认已安装或已在设置中填写命令行路径", { agent: this.label, bin }));
-      } else {
-        this.fail(String(e && e.message || e));
-      }
-    });
-    child.on("close", (code) => {
-      if (this.buf.trim()) this.onData("\n");
-      if (this.finished) return;
-      const detail = redactSecrets(err.trim()).slice(-400);
-      this.fail(detail || t("{agent} ACP 提前退出（{code}）", { agent: this.label, code }));
-    });
-    try {
-      const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} }, 30000);
-      this.capabilities = init?.agentCapabilities || {};
-      if (opts.sessionId && !this.capabilities.sessionCapabilities?.resume && !this.capabilities.loadSession) {
-        throw new Error(t("{agent} 未声明会话恢复能力，请升级后再续聊", { agent: this.label }));
-      }
-      const method = opts.sessionId ? (this.capabilities.sessionCapabilities?.resume ? "session/resume" : "session/load") : "session/new";
-      this.loadingSession = !!opts.sessionId;
-      const made = await this.request(method, { cwd, mcpServers: [], ...(opts.sessionId ? { sessionId: opts.sessionId } : {}) }, 60000);
-      this.loadingSession = false;
-      if (this.finished) return false;
-      this.sessionId = opts.sessionId || made?.sessionId || made?.session_id;
-      if (!this.sessionId) throw new Error(t("{agent} 没有返回会话号", { agent: this.label }));
-      this.job.sessionId = this.sessionId;
-      this.job.transport = "acp";
-      let configOptions = made?.configOptions || [];
-      const modelsState = made?.models || null;
-      const available = acpModels(this.agent, configOptions, modelsState);
-      if (available.length) {
-        const agentCfg = ((d.settings ||= {}).delegate ||= {})[this.agent] ||= {};
-        agentCfg.availableModels = available;
-        this.job.availableModels = available;
-      }
-      if (opts.discoverOnly) { this.done({}); return true; }
-      this.job.state = "running";
-      this.d.saveJobs();
-      this.d.onSession(this.job, this.sessionId);
-      const isDefault = (!model || model === `${this.agent}-default`) && cap.acpModelOptional;
-      const modelOption = configOptions.find((x) => x.category === "model" || x.id === "model");
-      const hasSessionModelPicker = Array.isArray(modelsState?.availableModels) && modelsState.availableModels.length > 0;
-      if (opts.model && !isDefault && !modelOption && !hasSessionModelPicker) {
-        throw new Error(t("{agent} 未提供模型选择", { agent: this.label }));
-      }
-      if (!isDefault && (!opts.sessionId || opts.model) && (modelOption || hasSessionModelPicker)) {
-        const custom = this.d.plugin?.modelById?.(model);
-        const builtin = MODEL_CATALOG.find((x) => x.agent === this.agent && (x.id === model || x.value === model));
-        const selected = custom?.value || (this.agent === "dsh" ? resolveDshModel(model)?.value : (builtin?.value || builtin?.cli || model));
-        if (!selected) throw new Error(t("无法识别 {agent} 模型：{model}", { agent: this.label, model }));
-        if (modelOption) {
-          const changed = await this.request("session/set_config_option", { sessionId: this.sessionId, configId: modelOption.id, value: selected }, 15000);
-          configOptions = changed?.configOptions || configOptions;
-        } else {
-          await this.request("session/set_model", { sessionId: this.sessionId, modelId: selected }, 15000);
-        }
-      }
-      const effortOption = configOptions.find((x) => x.category === "thought_level" || x.id === "reasoning_effort" || x.id === "variant");
-      if (opts.effort && !effortOption && !cap.acpEffortOptional) throw new Error(t("{agent} 未提供推理强度选择", { agent: this.label }));
-      if (effortOption && effort && (!opts.sessionId || opts.effort)) {
-        const value = this.agent === "dsh" ? dshEffort(effort) : effort;
-        if (!cap.acpAllowUnknownEffort && !effortOption.options?.some((o) => o.value === value)) {
-          throw new Error(t("当前模型不支持推理强度 {value}", { value }));
-        }
-        await this.request("session/set_config_option", { sessionId: this.sessionId, configId: effortOption.id, value }, 15000);
-      }
-      if (this.finished) return false;
-      this.job.conversation ||= [];
-      this.job.conversation.push({ role: "user", text: opts.prompt, at: Date.now() });
-      this.job.step = t("等待回复…");
-      this.d.saveJobsSoon();
-      this.d.refreshUI();
-      this.timer = setTimeout(() => this.fail(t("委派超过 30 分钟没有结束")), 30 * 60000);
-      this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: opts.prompt }] }, 31 * 60000)
-        .then((r) => this.done(r))
-        .catch((e) => {
-          const msg = (e && e.message) || String(e);
-          const extra = this.stderrTail.trim();
-          const detail = extra && !msg.includes(extra.slice(-60)) ? `${msg} (${redactSecrets(extra).slice(-240)})` : msg;
-          this.fail(detail);
-        });
-    } catch (e) {
-      this.fail(e && e.message || String(e));
-    }
-    return true;
-  }
-
-  onData(text) {
-    this.buf += text;
-    let at;
-    while ((at = this.buf.indexOf("\n")) >= 0) {
-      const line = this.buf.slice(0, at).replace(/^\uFEFF/, "").trim();
-      this.buf = this.buf.slice(at + 1);
-      if (!line) continue;
-      let msg;
-      try { msg = JSON.parse(line); } catch { continue; }
-      this.onMessage(msg);
-    }
-  }
-
-  onMessage(msg) {
-    if (msg.id != null && this.pending.has(msg.id)) {
-      const p = this.pending.get(msg.id);
-      this.pending.delete(msg.id);
-      clearTimeout(p.timer);
-      if (msg.error) {
-        const errMsg = msg.error.message || JSON.stringify(msg.error);
-        this.trace?.recordFrame("acp.rpc_error", errMsg);
-        p.reject(new Error(errMsg));
-      } else p.resolve(msg.result);
-      return;
-    }
-    if (this.finished) return;
-    const method = msg.method;
-    if (!method) return;
-    const params = msg.params || {};
-    if (method === "session/update") {
-      const u = params.update || {};
-      const kind = u.sessionUpdate;
-      if (kind === "agent_message_chunk" && !this.loadingSession) {
-        const text = extractAcpText(u.content);
-        if (text) { this.assistantText += text; this.job.lastText = this.assistantText.slice(-2000); }
-      } else if (kind === "agent_thought_chunk") {
-        const text = extractAcpText(u.content);
-        if (text) {
-          this.job.thought = text.slice(-500);
-          if (!this.lastStep) this.job.step = t("思考中…");
-        }
-      } else if (kind === "tool_call" || kind === "tool_call_update") {
-        const name = u.title || u.kind || u.toolName || "tool";
-        this.lastStep = truncate(name, 40);
-        this.job.step = this.lastStep;
-        if (this.job.state !== "needs-approval") this.job.state = "running";
-        if (kind === "tool_call") this.trace?.recordFrame("acp.tool_call", name);
-      } else if (kind === "usage_update") {
-        this.job.contextUsed = u.used;
-        this.job.contextSize = u.size;
-      }
-      this.d.saveJobsSoon();
-      this.d.refreshUI();
-      return;
-    }
-    if (method === "session/request_permission") {
-      const cfg = this.d.settings?.delegate?.[this.agent] || {};
-      const options = params.options || [];
-      const policy = evaluatePermissionPolicy(params.toolCall, {
-        cwd: this.cwd || cfg.cwd || this.d.vaultPath,
-        vaultPath: this.d.vaultPath,
-        autoApprove: cfg.autoApprove === true,
-        allowlist: this.d.settings?.securityAllowlist || [],
-      });
-      this.trace?.recordFrame("acp.permission_request", `${params.toolCall?.title || params.toolCall?.kind || "tool"} [${policy.reason}]`);
-      if (this.d.plugin?.requestAcpPermission && !policy.allowAuto) {
-        this.job.state = "needs-approval";
-        this.job.step = policy.escalated
-          ? t("高风险操作需确认：{title}", { title: params.toolCall?.title || policy.risk })
-          : (params.toolCall?.title || t("等待工具授权"));
-        this.d.saveJobs(); this.d.refreshUI();
-        const settlePermission = (selected, stepText = "") => {
-          if (this.finished) return;
-          this.trace?.recordPermission({
-            tool: params.toolCall?.title || params.toolCall?.kind || "tool",
-            mode: policy.escalated ? "policy_escalated" : "manual",
-            outcome: selected ? "selected" : "cancelled",
-            risk: policy.risk,
-          });
-          this.respond(msg.id, { outcome: selected ? { outcome: "selected", optionId: selected.optionId } : { outcome: "cancelled" } });
-          this.job.state = "running"; this.job.step = stepText;
-          this.d.saveJobs(); this.d.refreshUI();
-        };
-        Promise.resolve().then(() => this.d.plugin.requestAcpPermission({
-          agent: this.agent,
-          toolCall: params.toolCall,
-          options,
-          policyReason: policy.reason,
-          escalated: policy.escalated,
-        }, this))
-          .then((optionId) => settlePermission(options.find((o) => o.optionId === optionId), ""))
-          .catch(() => settlePermission(null, t("工具调用已取消")));
-        return;
-      }
-      const auto = policy.allowAuto === true;
-      const option = pickPermissionOption(options, auto);
-      this.trace?.recordPermission({
-        tool: params.toolCall?.title || params.toolCall?.kind || "tool",
-        mode: auto ? "auto_policy_ok" : (policy.escalated ? "escalated_headless_deny" : "headless_deny"),
-        outcome: option ? "selected" : "cancelled",
-        risk: policy.risk,
-      });
-      if (!auto) {
-        this.job.step = t("工具调用已拒绝");
-        this.d.notify({ title: t("{agent} 需要你允许", { agent: this.label }), body: t("「{name}」的工具调用已拒绝。可在委派设置中调整权限后重试。", { name: this.job.name }), job: this.job });
-      }
-      this.respond(msg.id, { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } });
-      return;
-    }
-    if (msg.id != null) this.send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Unsupported method: ${method}` } });
-  }
-
-  respond(id, result) { this.send({ jsonrpc: "2.0", id, result }); }
-
-  send(o) {
-    if (!this.child || !this.child.stdin || this.child.stdin.destroyed) return;
-    try { this.child.stdin.write(JSON.stringify(o) + "\n"); } catch { /* closed */ }
-  }
-
-  request(method, params, timeout = 20000) {
-    if (this.finished) return Promise.reject(new Error(t("{agent} 连接已关闭", { agent: this.label })));
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        this.trace?.recordFrame("acp.rpc_timeout", `${method} (${timeout}ms)`);
-        const base = t("{method} 超时", { method });
-        const extra = this.stderrTail?.trim();
-        reject(new Error(extra ? `${base}: ${redactSecrets(extra).slice(-240)}` : base));
-      }, timeout);
-      this.pending.set(id, { resolve, reject, timer });
-      this.send({ jsonrpc: "2.0", id, method, params });
-    });
-  }
-
-  onCleanup(reason) {
-    this.permissionModal?.close();
-    for (const m of this.permissionModals || []) m.close();
-    this.permissionModals?.clear?.();
-    this.clearPending();
-    if (reason === "cancel") {
-      if (this.sessionId) { try { this.send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
-      this.close();
-    }
-  }
-
-  onAfterCancel() {
-    this.d.refreshUI();
-  }
-
-  onDoneCleanup(result) {
-    this.permissionModal?.close();
-    for (const m of this.permissionModals || []) m.close();
-    this.permissionModals?.clear?.();
-    this.clearPending();
-    this.job.stopReason = result && result.stopReason || "";
-    if (!this.assistantText && result && typeof result === "object") {
-      const fallback = extractAcpText(result.content ?? result.output ?? result.text ?? result.reply);
-      if (fallback) this.assistantText = fallback;
-    }
-    this._recordAssistantText(this.assistantText);
-  }
-
-  onAfterDone() {
-    this.close();
-  }
-
-  onAfterFail() {
-    this.close();
-  }
-
-  clearPending() {
-    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(t("{agent} 连接已结束", { agent: this.label }))); }
-    this.pending.clear();
-  }
-
-  close() {
-    if (this.sessionId && this.capabilities?.sessionCapabilities?.close) { try { this.send({ jsonrpc: "2.0", id: this.nextId++, method: "session/close", params: { sessionId: this.sessionId } }); } catch { /* closed */ } }
-    if (this.child) {
-      this.child.stdin.end();
-      const timer = setTimeout(() => killChildProcess(this.child, "SIGTERM"), 1200);
-      this.child.once("close", () => clearTimeout(timer));
-      if (typeof timer?.unref === "function") timer.unref();
-    }
-    this.d.refreshUI();
-  }
-}
-
-const CUSTOM_RUNNER_CLASSES = new Map();
-
-export class T3CodeRunner extends BaseRunner {
-  constructor(delegator, job) {
-    super(delegator, job);
-  }
-
+export class T3CodeRunner extends CliProcessRunner {
   _parseJsonOutput(text) {
     const raw = String(text || "").trim();
     if (!raw) return null;
@@ -1246,7 +363,8 @@ export class T3CodeRunner extends BaseRunner {
     return new Promise((resolve) => {
       const child = spawnCli(bin, args, { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
       this.child = child;
-      let out = "", err = "";
+      let out = "";
+      const getErr = this._attachStderr(child);
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
         out += chunk;
@@ -1254,13 +372,8 @@ export class T3CodeRunner extends BaseRunner {
         this.d.saveJobsSoon();
         this.d.refreshUI();
       });
-      child.stderr.on("data", (b) => {
-        err += b.toString();
-        if (err.length > 4000) err = err.slice(-4000);
-        this.job.stderr = redactSecrets(err.slice(-1000));
-      });
       child.on("error", (e) => resolve({ code: -1, out, err: String(e && e.message || e), spawnError: true, errCode: e?.code || "" }));
-      child.on("close", (code) => resolve({ code: code ?? 1, out, err, spawnError: false }));
+      child.on("close", (code) => resolve({ code: code ?? 1, out, err: getErr(), spawnError: false }));
       try {
         child.stdin.write(prompt);
         child.stdin.end();
@@ -1274,7 +387,7 @@ export class T3CodeRunner extends BaseRunner {
     const rawBin = findT3Binary(cfg.path || "");
     const bin = await resolveExecutableWithFallback(rawBin, path.basename(rawBin));
     const cwd = norm(opts.cwd || cfg.cwd || d.vaultPath);
-    const extra = splitArgs(cfg.extraArgs || "");
+    const extra = splitShellArgs(cfg.extraArgs || "");
     const isFollowUp = Boolean(opts.sessionId);
     const buildArgs = () => {
       if (isFollowUp) return ["thread", "send", opts.sessionId, "-", "--wait", "--json", ...extra];
@@ -1299,11 +412,10 @@ export class T3CodeRunner extends BaseRunner {
     let res = await this._runOnce(bin, args, cwd, opts.prompt);
     if (this.finished) return true;
 
-    // Auto-register cwd as a T3 Code project if start failed because project isn't added yet.
     const combinedFirst = `${res.err}\n${res.out}`.trim();
     if (!isFollowUp && !res.spawnError && res.code !== 0 && /no project|project.*not found|not a project/i.test(combinedFirst)) {
       this.trace?.recordFrame("t3code.project_add", cwd);
-      const addRes = await execCapture(bin, ["project", "add", cwd], { cwd, env: cleanEnv(), timeout: 10000 });
+      const addRes = await captureCliProcess(bin, ["project", "add", cwd], { cwd, env: cleanEnv(), timeout: 10000 });
       if (addRes.ok && !this.finished) {
         res = await this._runOnce(bin, args, cwd, opts.prompt);
         if (this.finished) return true;
@@ -1330,56 +442,6 @@ export class T3CodeRunner extends BaseRunner {
     }
     return true;
   }
-
-  onCleanup() {
-    this._killChild();
-  }
-
-  onDoneCleanup(result) {
-    this._recordAssistantText(result, { updateLastText: true });
-  }
-
-  onAfterCancel() {
-    this.d.refreshUI();
-  }
-}
-
-// eslint-disable-next-line no-control-regex
-const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
-
-export function parseAgyModelsOutput(raw) {
-  const clean = String(raw || "").replace(ANSI_ESCAPE_RE, "").replace(/\r/g, "\n");
-  const seen = new Set();
-  const list = [];
-  for (const rawLine of clean.split("\n")) {
-    const line = rawLine.trim();
-    if (!line || /Fetching available models/i.test(line)) continue;
-    const m = /^(\S+)(?:\t+|\s{2,})(.+)$/.exec(line);
-    const value = (m ? m[1] : line.split(/\s+/)[0]).trim();
-    if (!value || seen.has(value) || !/^[a-z0-9][a-z0-9._:-]*$/i.test(value)) continue;
-    seen.add(value);
-    const label = m ? m[2].trim() : value;
-    list.push({
-      id: `antigravity-cli-${Buffer.from(value).toString("base64url")}`,
-      agent: "antigravity",
-      name: label || value,
-      value,
-      provider: "Antigravity",
-      context: "—",
-      tags: [],
-      note: t("agy CLI 返回的模型"),
-    });
-  }
-  return list;
-}
-
-export async function fetchAgyCliModels({ binPath = "", cwd = "" } = {}) {
-  const bin = findAgyBinary(binPath);
-  const res = await execCapture(bin, ["models"], { cwd: cwd || process.cwd(), env: cleanEnv(), timeout: 15000 });
-  const models = parseAgyModelsOutput(res.out);
-  if (models.length) return models;
-  if (!res.ok) throw new Error(redactSecrets((res.err || res.out || t("agy 退出码 {code}", { code: res.code ?? 1 })).trim().slice(0, 300)));
-  throw new Error(t("没有读到可用 agy 模型"));
 }
 
 function extractAgyStreamText(val) {
@@ -1389,7 +451,7 @@ function extractAgyStreamText(val) {
   return "";
 }
 
-export class AntigravityRunner extends BaseRunner {
+export class AntigravityRunner extends CliProcessRunner {
   constructor(delegator, job) {
     super(delegator, job);
     this.assistantText = "";
@@ -1434,20 +496,6 @@ export class AntigravityRunner extends BaseRunner {
     }
   }
 
-  _drainBuffer(flushAll = false) {
-    let at;
-    while ((at = this.buf.indexOf("\n")) >= 0) {
-      const line = this.buf.slice(0, at);
-      this.buf = this.buf.slice(at + 1);
-      this._consumeLine(line);
-    }
-    if (flushAll && this.buf.trim()) {
-      const tail = this.buf;
-      this.buf = "";
-      this._consumeLine(tail);
-    }
-  }
-
   async start(opts) {
     const d = this.d;
     const cfg = d.settings.delegate.antigravity || DEFAULTS.delegate.antigravity;
@@ -1456,7 +504,7 @@ export class AntigravityRunner extends BaseRunner {
     const rawModel = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : "antigravity-default");
     const model = resolveCliModel(d.plugin, "antigravity", rawModel);
     const effort = opts.effort !== undefined ? opts.effort : (cfg.effort || "");
-    const extra = splitArgs(cfg.extraArgs || "");
+    const extra = splitShellArgs(cfg.extraArgs || "");
     const rawPrompt = String(opts.prompt ?? "");
     const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(String(bin || ""));
     const useStdin = isWinCmd || (process.platform === "win32" && rawPrompt.length > 6000) || rawPrompt.length > 60000;
@@ -1499,23 +547,17 @@ export class AntigravityRunner extends BaseRunner {
     this.d.saveJobs();
     this.d.refreshUI();
 
-    let err = "";
+    const getErr = this._attachStderr(child);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (text) => {
-      this.buf += text;
-      this._drainBuffer(false);
-    });
-    child.stderr?.on("data", (b) => {
-      err += b.toString();
-      if (err.length > 4000) err = err.slice(-4000);
-      this.job.stderr = redactSecrets(err.slice(-1000));
+      this.buf = this._drainLines(this.buf + text, (line) => this._consumeLine(line));
     });
     child.on("error", (e) => this.fail(String(e && e.message || e)));
     child.on("close", (code) => {
       if (this.finished) return;
-      this._drainBuffer(true);
+      this.buf = this._drainLines(this.buf, (line) => this._consumeLine(line), true);
       const fr = this.finalResult;
-      const errTail = redactSecrets(err.trim().slice(-1000));
+      const errTail = redactSecrets(getErr().trim().slice(-1000));
       if (fr && fr.status && fr.status !== "SUCCESS") {
         this.fail(String(fr.error || errTail || t("agy 退出码 {code}", { code })));
         return;
@@ -1534,19 +576,9 @@ export class AntigravityRunner extends BaseRunner {
     this.timer = setTimeout(() => this.fail(t("委派超过 30 分钟没有结束")), 30 * 60000);
     return true;
   }
-
-  onCleanup() {
-    this._killChild();
-  }
-
-  onDoneCleanup(result) {
-    this._recordAssistantText(result, { updateLastText: true });
-  }
-
-  onAfterCancel() {
-    this.d.refreshUI();
-  }
 }
+
+const CUSTOM_RUNNER_CLASSES = new Map();
 
 export const BUILTIN_RUNNER_CLASSES = {
   claude: ClaudeRunner,

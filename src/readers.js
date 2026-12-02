@@ -8,7 +8,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { decompress } from "fzstd";
-import { AGENTS, clamp, dayKey, dayKeyToday, dayMinute } from "./constants.js";
+import { AGENTS, clamp, dayKey, dayKeyToday, dayMinute, isDelegatedSession } from "./constants.js";
+export { isDelegatedSession };
 import {
   stepText,
   todoOf,
@@ -305,6 +306,7 @@ export class AgentUsage {
     return "";
   }
 
+  isDelegatedAway(sid, selfAgent = "") { return Boolean(this.delegatedOwnerOf(sid, selfAgent)); }
   t3OwnerOf(sid) { return this._specificOwnerOf(sid, "t3code"); }
   cindyOwnerOf(sid) { return this._specificOwnerOf(sid, "cindy"); }
   orcaOwnerOf(sid) { return this._specificOwnerOf(sid, "orca"); }
@@ -605,7 +607,7 @@ export class AgentUsage {
       this.readSubMeta(p, fc).catch(() => {});
     }
     if (st.size < fc.size) {
-      fc.size = 0; fc.offset = 0; fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.tasks = null; fc.rounds = null; fc.cursor = null; fc.trae = null;
+      fc.size = 0; fc.offset = 0; fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.tasks = null; fc.rounds = null; fc.hook = null;
     }
     fc.mtime = st.mtimeMs;
     if (st.size === fc.offset) { fc.size = st.size; return; }

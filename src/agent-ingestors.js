@@ -9,6 +9,66 @@ import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
 import { ingestTraeEvent } from "./adapters/trae-sessions.js";
 import { t } from "./i18n.js";
 
+export function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
+  if (!title || !sid) return;
+  if (usage.noteClientTitle) {
+    usage.noteClientTitle(sid, title, { fc, ...(custom ? { custom: true } : {}) });
+    return;
+  }
+  fc.titles.set(sid, title);
+  usage.titles.set(sid, title);
+  const m = usage.meta.get(sid);
+  if (m) m.title = title;
+}
+
+export function recordMsgUsage(usage, fc, sid, {
+  id = "",
+  key = "",
+  proj = "",
+  msgModel = "",
+  out = 0,
+  fresh = 0,
+  cached = 0,
+  ms = 0,
+  s,
+  v,
+  app = "",
+  fallbackModel = "",
+  includeErr = false,
+} = {}) {
+  const meta = usage.meta.get(sid) || {};
+  const resolvedModel = id ? (msgModel || v.model || "") : (v.model || meta.model || fallbackModel);
+  const fields = {
+    title: v.title,
+    text: s.text,
+    cwd: v.cwd,
+    app,
+    model: resolvedModel,
+    lastAt: Math.max(ms, meta.lastAt || 0),
+    state: v.state,
+    step: v.step,
+    ...(includeErr ? { err: v.err } : {}),
+    todo: v.todo,
+    turns: v.turns,
+    rounds: v.rounds,
+    lastText: v.lastText,
+  };
+  if (id) {
+    const prev = fc.msgs.get(id) || { out: 0, fresh: 0, cached: 0 };
+    const m = { key, sid, proj, model: msgModel || "", out, fresh, cached, at: ms };
+    fc.msgs.set(id, m);
+    usage.noteMeta(fc, sid, {
+      ...fields,
+      out: (meta.out || 0) - prev.out + m.out,
+      fresh: (meta.fresh || 0) - prev.fresh + m.fresh,
+      cached: (meta.cached || 0) - prev.cached + m.cached,
+      calls: (meta.calls || 0) + (prev.out || prev.fresh || prev.cached ? 0 : 1),
+    });
+  } else {
+    usage.noteMeta(fc, sid, fields);
+  }
+}
+
 const DSH_TOUCH = new Set([
   "user/message",
   "assistant/message",
@@ -139,14 +199,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   if (d.type === "custom-title" || d.type === "ai-title") {
     const title = d.type === "custom-title" ? d.customTitle : d.aiTitle;
     const sid = d.sessionId || fc.sid;
-    if (title && sid) {
-      if (usage.noteClientTitle) usage.noteClientTitle(sid, title, { fc, custom: d.type === "custom-title" });
-      else {
-        fc.titles.set(sid, title);
-        usage.titles.set(sid, title);
-        const m = usage.meta.get(sid); if (m) m.title = title;
-      }
-    }
+    applyClientTitle(usage, fc, sid, title, { custom: d.type === "custom-title" });
     fc.sid = sid;
     return;
   }
@@ -186,23 +239,23 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       v.rounds = fc.rounds ? fc.rounds.list : [];
     }
     const u = d.message.usage;
-    const meta = usage.meta.get(sid) || {};
-    if (u && d.message.id && !d.isSidechain) {
-      const id = `${d.message.id}:${d.requestId || ""}`;
-      const prev = fc.msgs.get(id) || { out: 0, fresh: 0, cached: 0 };
-      const m = { key, sid, proj: s.proj, model: (d.message.model && d.message.model !== "unknown" ? d.message.model : "") || v.model || "", out: u.output_tokens || 0, fresh: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, at: ms };
-      fc.msgs.set(id, m);
-      usage.noteMeta(fc, sid, {
-        title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, model: v.model,
-        lastAt: Math.max(ms, meta.lastAt || 0),
-        out: (meta.out || 0) - prev.out + m.out,
-        fresh: (meta.fresh || 0) - prev.fresh + m.fresh,
-        cached: (meta.cached || 0) - prev.cached + m.cached,
-        calls: (meta.calls || 0) + (prev.out || prev.fresh || prev.cached ? 0 : 1),
-        state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText,
+    if (!d.isSidechain) {
+      const hasUsage = Boolean(u && d.message.id);
+      const cached = hasUsage ? (u.cache_read_input_tokens || 0) : 0;
+      const msgModel = (d.message.model && d.message.model !== "unknown" ? d.message.model : "") || v.model || "";
+      recordMsgUsage(usage, fc, sid, {
+        id: hasUsage ? `${d.message.id}:${d.requestId || ""}` : "",
+        key,
+        proj: s.proj,
+        msgModel,
+        out: hasUsage ? (u.output_tokens || 0) : 0,
+        fresh: hasUsage ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0,
+        cached,
+        ms,
+        s,
+        v,
+        app: fc.app,
       });
-    } else if (!d.isSidechain) {
-      usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, model: v.model, lastAt: Math.max(ms, meta.lastAt || 0), state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText });
     }
   } else if (d.type === "user" && !d.isSidechain) {
     const c = d.message && d.message.content;
@@ -308,13 +361,21 @@ export function ingestCodexLine(ctx, line, fc, touched) {
     v.turns = fc.rounds ? fc.rounds.list.length : 0;
     v.rounds = fc.rounds ? fc.rounds.list : [];
   }
-  const meta = usage.meta.get(sid) || {};
-  if (tokMsg) {
-    const m = { key, sid, proj: s.proj, model: fc.model, ...tokMsg, at: ms };
-    fc.msgs.set(`codex:${fc.id}:${fc.msgs.size}`, m);
-    usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, model: fc.model, lastAt: Math.max(ms, meta.lastAt || 0), out: (meta.out || 0) + m.out, fresh: (meta.fresh || 0) + m.fresh, cached: (meta.cached || 0) + m.cached, calls: (meta.calls || 0) + 1, state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText });
-  } else if (isDialogue) {
-    usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, model: fc.model || meta.model, lastAt: Math.max(ms, meta.lastAt || 0), state: v.state, step: v.step, err: v.err, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText });
+  if (tokMsg || isDialogue) {
+    recordMsgUsage(usage, fc, sid, {
+      id: tokMsg ? `codex:${fc.id}:${fc.msgs.size}` : "",
+      key,
+      proj: s.proj,
+      msgModel: fc.model,
+      out: tokMsg?.out || 0,
+      fresh: tokMsg?.fresh || 0,
+      cached: tokMsg?.cached || 0,
+      ms,
+      s,
+      v,
+      app: fc.app,
+      includeErr: !tokMsg,
+    });
   }
 }
 
@@ -324,14 +385,7 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
   let d;
   try { d = JSON.parse(line); } catch { return; }
   if (d.type === "ai-title") {
-    if (d.aiTitle) {
-      if (usage.noteClientTitle) usage.noteClientTitle(fc.sid, d.aiTitle, { fc });
-      else {
-        fc.titles.set(fc.sid, d.aiTitle);
-        usage.titles.set(fc.sid, d.aiTitle);
-        const m = usage.meta.get(fc.sid); if (m) m.title = d.aiTitle;
-      }
-    }
+    applyClientTitle(usage, fc, fc.sid, d.aiTitle);
     return;
   }
   if (!["message", "reasoning", "function_call", "function_call_result"].includes(d.type) || !+d.timestamp) return;
@@ -385,29 +439,21 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
   const pd = d.providerData || {}, u = pd.usage;
   const mod = pd.requestModelName || pd.model || v.model;
   if (mod) v.model = mod;
-  const meta = usage.meta.get(fc.sid) || {};
-  if (u && pd.messageId) {
-    const cached = (u.inputTokensDetails || []).reduce((k, x) => k + ((x && x.cached_tokens) || 0), 0);
-    const id = "wb:" + pd.messageId;
-    const prev = fc.msgs.get(id) || { out: 0, fresh: 0, cached: 0 };
-    const m = { key, sid: fc.sid, proj: s.proj, model: v.model, out: u.outputTokens || 0, fresh: Math.max(0, (u.inputTokens || 0) - cached), cached, at: ms };
-    fc.msgs.set(id, m);
-    usage.noteMeta(fc, fc.sid, {
-      title: v.title, text: s.text, cwd: v.cwd, app: wbApp, model: m.model,
-      lastAt: Math.max(ms, meta.lastAt || 0),
-      out: (meta.out || 0) - prev.out + m.out,
-      fresh: (meta.fresh || 0) - prev.fresh + m.fresh,
-      cached: (meta.cached || 0) - prev.cached + m.cached,
-      calls: (meta.calls || 0) + (prev.out || prev.fresh || prev.cached ? 0 : 1),
-      state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText,
-    });
-  } else {
-    usage.noteMeta(fc, fc.sid, {
-      title: v.title, text: s.text, cwd: v.cwd, app: wbApp, model: v.model || meta.model,
-      lastAt: Math.max(ms, meta.lastAt || 0),
-      state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText,
-    });
-  }
+  const hasUsage = Boolean(u && pd.messageId);
+  const cached = hasUsage ? (u.inputTokensDetails || []).reduce((k, x) => k + ((x && x.cached_tokens) || 0), 0) : 0;
+  recordMsgUsage(usage, fc, fc.sid, {
+    id: hasUsage ? ("wb:" + pd.messageId) : "",
+    key,
+    proj: s.proj,
+    msgModel: v.model,
+    out: hasUsage ? (u.outputTokens || 0) : 0,
+    fresh: hasUsage ? Math.max(0, (u.inputTokens || 0) - cached) : 0,
+    cached,
+    ms,
+    s,
+    v,
+    app: wbApp,
+  });
 }
 
 // ---- Antigravity ----
@@ -536,28 +582,22 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   }
   v.cwd = fc.cwd || "~"; v.app = "antigravity";
   const out = d.output_tokens || 0, fresh = d.input_tokens || 0, cached = d.cache_read_tokens || 0;
-  const meta = usage.meta.get(sid) || {};
-  if (out || fresh || cached) {
-    const id = `ag:${sid}:${d.step_index ?? fc.msgs.size}`;
-    const prev = fc.msgs.get(id) || { out: 0, fresh: 0, cached: 0 };
-    const m = { key, sid, proj: s.proj, model: v.model || "antigravity", out, fresh, cached, at: ms };
-    fc.msgs.set(id, m);
-    usage.noteMeta(fc, sid, {
-      title: v.title, text: s.text, cwd: v.cwd, app: "antigravity", model: m.model,
-      lastAt: Math.max(ms, meta.lastAt || 0),
-      out: (meta.out || 0) - prev.out + m.out,
-      fresh: (meta.fresh || 0) - prev.fresh + m.fresh,
-      cached: (meta.cached || 0) - prev.cached + m.cached,
-      calls: (meta.calls || 0) + (prev.out || prev.fresh || prev.cached ? 0 : 1),
-      state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText, err: v.err,
-    });
-  } else {
-    usage.noteMeta(fc, sid, {
-      title: v.title, text: s.text, cwd: v.cwd, app: "antigravity", model: v.model || meta.model || "antigravity",
-      lastAt: Math.max(ms, meta.lastAt || 0),
-      state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText, err: v.err,
-    });
-  }
+  const hasUsage = Boolean(out || fresh || cached);
+  recordMsgUsage(usage, fc, sid, {
+    id: hasUsage ? `ag:${sid}:${d.step_index ?? fc.msgs.size}` : "",
+    key,
+    proj: s.proj,
+    msgModel: v.model || "antigravity",
+    out,
+    fresh,
+    cached,
+    ms,
+    s,
+    v,
+    app: "antigravity",
+    fallbackModel: "antigravity",
+    includeErr: true,
+  });
 }
 
 // ---- DeepSeek Harness ----
@@ -581,15 +621,7 @@ export function ingestDshLine(ctx, line, fc, touched) {
   }
   if (!ms) return;
   if (typ === "session/title") {
-    const title = d.data && d.data.title;
-    if (title) {
-      if (usage.noteClientTitle) usage.noteClientTitle(fc.sid, title, { fc });
-      else {
-        fc.titles.set(fc.sid, title);
-        usage.titles.set(fc.sid, title);
-        const m = usage.meta.get(fc.sid); if (m) m.title = title;
-      }
-    }
+    applyClientTitle(usage, fc, fc.sid, d.data && d.data.title);
     return;
   }
   if (!DSH_TOUCH.has(typ) || usage.stale("dsh", ms)) return;
@@ -637,21 +669,20 @@ export function ingestDshLine(ctx, line, fc, touched) {
     const src = msg.source || {};
     if (src.model) v.model = src.model;
     const u = data.usage;
-    const meta = usage.meta.get(sid) || {};
-    if (u && (u.outputTokens || u.inputTokens || u.cacheReadTokens)) {
-      const id = msg.id || `dsh:${sid}:${d.seq ?? fc.msgs.size}`;
-      const m = {
-        key, sid, proj: s.proj, model: src.model || v.model,
-        out: u.outputTokens || 0,
-        fresh: (u.inputTokens || 0) + (u.cacheWriteTokens || 0),
-        cached: u.cacheReadTokens || 0,
-        at: ms,
-      };
-      fc.msgs.set(id, m);
-      usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: "dsh", model: m.model, lastAt: Math.max(ms, meta.lastAt || 0), out: (meta.out || 0) + m.out, fresh: (meta.fresh || 0) + m.fresh, cached: (meta.cached || 0) + m.cached, calls: (meta.calls || 0) + 1, state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText });
-    } else {
-      usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: "dsh", model: v.model || meta.model, lastAt: Math.max(ms, meta.lastAt || 0), state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds, lastText: v.lastText });
-    }
+    const hasUsage = Boolean(u && (u.outputTokens || u.inputTokens || u.cacheReadTokens));
+    recordMsgUsage(usage, fc, sid, {
+      id: hasUsage ? (msg.id || `dsh:${sid}:${d.seq ?? fc.msgs.size}`) : "",
+      key,
+      proj: s.proj,
+      msgModel: src.model || v.model,
+      out: hasUsage ? (u.outputTokens || 0) : 0,
+      fresh: hasUsage ? (u.inputTokens || 0) + (u.cacheWriteTokens || 0) : 0,
+      cached: hasUsage ? (u.cacheReadTokens || 0) : 0,
+      ms,
+      s,
+      v,
+      app: "dsh",
+    });
   } else if (typ === "turn/end") {
     const reason = data.reason || {};
     const isChild = !!(fc.parentSid || fc.isSubagent);

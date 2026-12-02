@@ -50,8 +50,8 @@ test("discoverGeminiCliSessions and parseGeminiCliSession handle JSONL v0.70+ wi
     assert.equal(parsed.entries[1].text, "README 结构清晰，已核对完毕。");
     assert.equal(parsed.usages.length, 1);
     assert.deepEqual(
-      { inp: parsed.usages[0].inp, cache: parsed.usages[0].cache, out: parsed.usages[0].out },
-      { inp: 800, cache: 1200, out: 450 },
+      { fresh: parsed.usages[0].fresh, cached: parsed.usages[0].cached, out: parsed.usages[0].out },
+      { fresh: 800, cached: 1200, out: 450 },
     );
 
     const conv = buildGeminiCliConversation(`${jsonlPath}#abcd1234-0000-4000-8000-000000000001`);
@@ -76,6 +76,6 @@ test("parseGeminiCliSession supports legacy session-*.json format", () => {
   assert.equal(parsed.id, "legacy-001");
   assert.equal(parsed.title, "解释一下 ACP 协议");
   assert.equal(parsed.usages.length, 1);
-  assert.equal(parsed.usages[0].inp, 500);
+  assert.equal(parsed.usages[0].fresh, 500);
   assert.equal(parsed.usages[0].out, 120);
 });

@@ -11,7 +11,8 @@ import { serializeNote } from "./note-updates.js";
 
 import { Notice } from "obsidian";
 import { isMarkdownView } from "./host-bridge.js";
-import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions } from "./constants.js";
+import { getAgentCapability } from "./agent-registry.js";
+import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
@@ -69,7 +70,7 @@ export class AutoLog {
     const cwd = x?.cwd || this.usage?.meta?.get(x?.sid)?.cwd || "";
     const proj = sessionProjectName(cwd);
     if (proj) return proj;
-    if (x?.agent === "grokbot") {
+    if (getAgentCapability(x?.agent).allowTitleFallbackOnNoProject) {
       const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
       return String(meta?.title || x?.title || "").trim();
     }
@@ -230,13 +231,7 @@ export class AutoLog {
   autoParked(rec, cur) { return cur === "paused" && !!rec && !!rec.autoPaused; }
 
   hasChildren(text, line) {
-    const lines = text.split("\n");
-    const base = J.width(lines[line]);
-    for (let i = line + 1; i < lines.length; i++) {
-      if (!lines[i].trim()) continue;
-      return J.width(lines[i]) > base;
-    }
-    return false;
+    return J.hasDescendants(text.split("\n"), line);
   }
 
   // 这一行现在改写成什么状态（通过 ^blockId + sid + key 追踪，保留/补齐 ^xxxxx 块 ID）
@@ -295,23 +290,8 @@ export class AutoLog {
     if (!found || !segs.length) return text;
     const lines = text.split("\n");
     const at = found.line;
-    const line = J.clockLine(J.childIndent(lines, at), segs, who, tok, true);
     if (sid && !J.isDoneLine(lines[at])) { const l = J.linkUnder(lines, at); if (l && l.sid === sid && J.markOwner(lines, l.line) === at && !J.blockIdOf(lines[l.line]) && !J.hasDescendants(lines, l.line)) lines.splice(l.line, 1); }
-    const base = J.width(lines[at]);
-    let end = at;
-    for (let i = at + 1; i < lines.length; i++) {
-      if (lines[i].trim() && J.width(lines[i]) <= base) break;
-      if (lines[i].trim()) end = i;
-      if (J.CLOCK_RE.test(lines[i]) && J.markOwner(lines, i) === at) {
-        if (!J.isAgentClockLine(lines[i], who)) continue;
-        if (lines[i] === line.replace(/ <!-- ad-clock:[a-f0-9]+ -->$/, "")) return J.cleanCompletedIdentifiers(lines.join("\n"));
-        if (!J.mutableClock(lines, i)) return J.cleanCompletedIdentifiers(lines.join("\n"));
-        if (lines[i] === line) return J.cleanCompletedIdentifiers(lines.join("\n"));
-        lines[i] = line;
-        return J.cleanCompletedIdentifiers(lines.join("\n"));
-      }
-    }
-    lines.splice(end + 1, 0, line);
+    J.upsertClockLine(lines, at, segs, who, tok, true);
     return J.cleanCompletedIdentifiers(lines.join("\n"));
   }
 
@@ -352,7 +332,7 @@ export class AutoLog {
         const meta = this.usage.meta.get(x.sid) || {};
         const proj = this.projectOf(x);
         const promptText = condenseUserPrompt((x.text || "").split(" / ")[0]);
-        const rawLabel = (x.agent === "grokbot" && x.title === proj) ? (promptText || x.title) : (x.title || promptText);
+        const rawLabel = (getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj) ? (promptText || x.title) : (x.title || promptText);
         const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, this.rules().titleMax) : "";
         const { kind, result: summary } = fallbackConclusion({ ask: x.text || promptText || "", said: meta.lastText || "", cfg: this.cfg });
         if (label) out.set(x.sid, { label, proj, summary, kind, matchKey: null, done: false, todos: [], skip: false });
@@ -417,7 +397,7 @@ export class AutoLog {
   // 跨日期会话留在原起始日日记，过了零点的新会话再记到今天。
   originDayOf(x, today) {
     const sid = x?.sid;
-    if (!sid || x?.agent === "grokbot") return today;
+    if (!sid || getAgentCapability(x?.agent).skipCrossDayOrigin) return today;
     const todayRec = this.cfg.autoLogState?.[today]?.[sid];
     if (todayRec && !todayRec.gone && (todayRec.key || todayRec.blockId || todayRec.skip)) return today;
     let sawPrior = false;
@@ -612,14 +592,14 @@ export class AutoLog {
       for (const x of list) {
         if (!x.segs || !x.segs.length) continue;
         if (!this.agentOn(x.agent) || background.has(x.sid)) continue;
-        if (this.usage?.delegatedOwnerOf?.(x.sid, x.agent) || (x.agent !== "t3code" && this.usage?.t3OwnerOf?.(x.sid))) continue; // T3 Code 转发到底层 Agent 的会话统一归入 T3 Code，不重复记录
+        if (isDelegatedSession(this.usage, x.sid, x.agent)) continue; // 转发到底层 Agent 的会话统一归入协调器，不重复记录
         if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/子会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
         if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
         const last = x.segs[x.segs.length - 1][1];
         const active = now - last <= idle;
         const rec = st[x.sid];
         const wasDoneRecord = Boolean(rec && (rec.status === "done" || rec.archivedDone || rec.archivedOut));
-        const reactivatedRec = Boolean(rec && wasDoneRecord && !(x.agent === "grokbot" && !rec.archivedDone) && this.isReactivated(x, rec, last, arch));
+        const reactivatedRec = Boolean(rec && wasDoneRecord && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && this.isReactivated(x, rec, last, arch));
         if (rec && rec.skip) {
           if (!reactivatedRec) continue;
           todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
@@ -633,7 +613,7 @@ export class AutoLog {
         if (!rec) {
           if (x.min < this.minMinutes && !arch.has(x.sid)) continue;
           todo.push({ x, active, fresh: true, ...(x._fromPriorDay ? { sinceMs: x._sinceMs || startOfDay(Date.now(), this.cfg) } : {}) });
-        } else if (x.agent === "grokbot" && rec.status === "done" && rec.doneAtMin != null && last > rec.doneAtMin && active) {
+        } else if (getAgentCapability(x.agent).reactivateRequiresArchivedDone && rec.status === "done" && rec.doneAtMin != null && last > rec.doneAtMin && active) {
           todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || 0 });
         } else if (reactivatedRec && !J.findTask(base, rec.key, rec.blockId || "", x.sid)) {
           todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
@@ -708,7 +688,7 @@ export class AutoLog {
           const manualState = found && J.isManualTaskState(this.cfg, text.split("\n")[found.line], rec.blockId);
           const meta = this.usage.meta.get(x.sid) || {};
           const rawRounds = Array.isArray(meta.rounds) ? meta.rounds : [];
-          const reactivated = !manualState && !justClaimedDone && cur === "done" && !(x.agent === "grokbot" && !rec.archivedDone) && this.isReactivated(x, rec, last, arch);
+          const reactivated = !manualState && !justClaimedDone && cur === "done" && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && this.isReactivated(x, rec, last, arch);
           if (manualState) {
             rec.status = cur;
             if (cur === "done") clocks.add(rec.key);
@@ -734,7 +714,8 @@ export class AutoLog {
             delete rec.autoKw;
           }
           const name = J.workKey(rec.label).replace(J.AUTO_MARK, "");
-          const grokIdleDone = x.agent === "grokbot" && grokDone > 0 && now - last >= grokDone && !(rec.hold && Date.now() < rec.hold);
+          const idleSetting = getAgentCapability(x.agent).idleDoneTimeoutSetting;
+          const grokIdleDone = Boolean(idleSetting) && grokDone > 0 && now - last >= grokDone && !(rec.hold && Date.now() < rec.hold);
           const archDone = this.allArchived(st, x.sid, rec, arch);
           const blockedKw = this.blockedKeyword(x.sid);
           const doneReview = !active && !blockedKw && Boolean((a && a.done) || rec.doneHint);
@@ -934,7 +915,7 @@ export class AutoLog {
       for (const xToday of crossList) {
         if (!xToday?.segs?.length) continue;
         if (!this.agentOn(xToday.agent) || background.has(xToday.sid)) continue;
-        if (this.usage?.delegatedOwnerOf?.(xToday.sid, xToday.agent) || (xToday.agent !== "t3code" && this.usage?.t3OwnerOf?.(xToday.sid))) continue;
+        if (isDelegatedSession(this.usage, xToday.sid, xToday.agent)) continue;
         if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[xToday.sid]) continue;
         if (this.isSubagent(xToday.sid)) continue;
         const originRec = this.cfg.autoLogState?.[originDay]?.[xToday.sid];
@@ -1024,7 +1005,7 @@ export class AutoLog {
       const st = this.cfg.autoLogState[day] || {};
       const list = (this.usage.summary(day) || {}).list || [];
       const grokIdleDone = (sid, r) => {
-        if (r.agent !== "grokbot" || !grokDone) return false;
+        if (!getAgentCapability(r.agent).idleDoneTimeoutSetting || !grokDone) return false;
         const x = list.find((s) => s.sid === sid && s.segs && s.segs.length);
         const lastMin = x ? x.segs[x.segs.length - 1][1] : 0;
         const lastMs = startOfDay(new Date(String(day).replace(/^(\d{4})\D(\d{2})\D(\d{2})$/, "$1-$2-$3") + "T12:00:00").getTime(), this.cfg) + lastMin * 60000;

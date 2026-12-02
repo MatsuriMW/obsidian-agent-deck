@@ -46,6 +46,12 @@ export default {
     "(This task is already at {pct}% progress; continue from existing progress rather than starting from scratch)",
   "发送": "Send",
   "接下来在哪里工作": "Where to work next",
+  "委派这一项": "Delegate this block",
+  "委派到": "Delegate to",
+  "思考强度": "Effort",
+  "工作模式": "Mode",
+  "提示词后缀": "Prompt suffix",
+  "正在委派…": "Delegating",
 
   // ----- conversation / ACP permission dialogs -----
   "会话正文": "Session transcript",

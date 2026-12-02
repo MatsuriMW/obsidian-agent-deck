@@ -7,6 +7,8 @@ import path3 from "node:path";
 
 // src/outline.js
 var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+var TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
+var MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 function width(line) {
   let w = 0;
   for (const c of (/^\s*/.exec(line) || [""])[0]) w += c === "	" ? 4 : 1;
@@ -28,12 +30,24 @@ function fencedLines(lines) {
   }
   return out;
 }
-function frontmatterEnd(lines) {
+function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
   if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") return i + 1;
+    if (lines[i].trim() !== "---") continue;
+    if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;
+    return i + 1;
   }
-  return lines.length;
+  return requireClosed ? 0 : lines.length;
+}
+function unYamlStr(value) {
+  const text = String(value ?? "").trim();
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
+    return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
+  }
+  if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
+    return text.slice(1, -1).replace(/''/g, "'");
+  }
+  return text;
 }
 function subtreeEnd(lines, startLine, maxEnd = lines.length) {
   const indent = width(lines[startLine] || "");
@@ -697,7 +711,6 @@ function scoreMemoryEntry(entry, wanted, {
 function normalizeRelPath(p) {
   return String(p || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
 }
-var TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 var TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
 var BLOCK_ID_SUFFIX_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
 var PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
@@ -708,7 +721,7 @@ var AI_AUTO_TASK_RE = new RegExp(
   "i"
 );
 var AI_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|📋|⏱)\s|(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|⏳\s*(?:第\s*\d+\s*轮|Round\s+\d+)|📄\s+\[\[Agent Deck\/(?:派发|Answers|Conversations)\/|📝\s+\[\[Agent Deck\/派发\/)/i;
-var AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|\[(?:Antigravity|Claude(?:\s+Code)?|Codex|DSH|DeepSeek(?:\s+Harness)?|WorkBuddy|OpenCode|Qoder|Cursor|Trae|Hermes(?:\s+Agent)?|MiniMax(?:\s+Code)?|Gemini(?:\s+CLI)?|Kimi(?:\s+Code)?|GrokBot|TeleAgent|T3Code|Cindy|Orca|Muse|Doubao|千问办公)[^\]]*\]\()/i;
+var AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|\[(?:Antigravity|Claude(?:\s+Code)?|Codex|DSH|DeepSeek(?:\s+Harness)?|WorkBuddy|OpenCode|Qoder|Cursor|Trae|Hermes(?:\s+Agent)?|MiniMax(?:\s+Code)?|Gemini(?:\s+CLI)?|Kimi(?:\s+Code)?|Grok(?:\s*Bot)?|TeleAgent|T3(?:\s*Code)?|Cindy|Orca|Muse|Doubao|豆包工作|千问办公)[^\]]*\]\()/i;
 var AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
 var AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
 var USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
@@ -736,16 +749,6 @@ function cleanUserNoteLine(line, { inFence = false } = {}) {
 }
 function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
   return (lines || []).map((line, idx) => cleanUserNoteLine(line, { inFence: fenced.has(idx) }));
-}
-function unYamlStr(value) {
-  const text = String(value ?? "").trim();
-  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
-    return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
-  }
-  if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
-    return text.slice(1, -1).replace(/''/g, "'");
-  }
-  return text;
 }
 function parseListValue(raw) {
   if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
@@ -1359,8 +1362,17 @@ function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
 }
+function sliceFrontmatter(raw) {
+  const text = String(raw ?? "").replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
+}
 var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
 var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
+var KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
 var STATE_TO_STATUS = { \u6709\u6548: "active", \u5DF2\u88AB\u66FF\u4EE3: "deprecated", \u5DF2\u62D2\u7EDD: "rejected" };
 var STATUS_TO_STATE = { active: "\u6709\u6548", proposed: "\u6709\u6548", stable: "\u6709\u6548", confirmed: "\u6709\u6548", deprecated: "\u5DF2\u88AB\u66FF\u4EE3", superseded: "\u5DF2\u88AB\u66FF\u4EE3", rejected: "\u5DF2\u62D2\u7EDD" };
 var VALID_PROVENANCE = /* @__PURE__ */ new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
@@ -1419,10 +1431,6 @@ var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24
 var memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
 function yamlStr(value) {
   return `"${String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-function unYamlStr2(value) {
-  const text = String(value ?? "").trim();
-  return text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1).replace(/\\(["\\])/g, "$1") : text;
 }
 function oneLine(value) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
@@ -1540,7 +1548,7 @@ function parseInlineObject(raw) {
   const out = {};
   for (const part of s.slice(1, -1).split(",")) {
     const m = /^([A-Za-z_][\w-]*)\s*:\s*(.+)$/.exec(part.trim());
-    if (m) out[m[1]] = unYamlStr2(m[2]);
+    if (m) out[m[1]] = unYamlStr(m[2]);
   }
   return out;
 }
@@ -1548,7 +1556,7 @@ function parseTagsValue(raw) {
   if (Array.isArray(raw)) return raw.map(oneLine).filter(Boolean);
   const s = oneLine(raw);
   if (!s) return [];
-  return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr2(x).trim()).filter(Boolean);
+  return s.replace(/^\[|\]$/g, "").split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
 }
 function memoryRevision(entry, { evidence = false } = {}) {
   return `${entry.id}:${createHash("sha256").update(JSON.stringify([
@@ -1591,29 +1599,27 @@ function projectMemoryRevisions(entries) {
   });
 }
 function parseMemoryFile(content) {
-  const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return null;
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return null;
+  const { fmLines, bodyLines } = sliceFrontmatter(content);
+  if (!fmLines) return null;
   const meta = {};
   let list = "";
-  for (const line of lines.slice(1, end)) {
+  for (const line of fmLines) {
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) {
       const key = m[1];
       list = m[2] ? "" : key;
-      meta[key] = m[2] ? unYamlStr2(m[2]) : [];
+      meta[key] = m[2] ? unYamlStr(m[2]) : [];
       continue;
     }
     const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr2(item[1]));
+    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr(item[1]));
     const sub = /^\s+([A-Za-z_][\w-]*):\s*(.+)$/.exec(line);
     if (sub && Array.isArray(meta[list]) && !meta[list].length) {
-      meta[`${list}_${sub[1]}`] = unYamlStr2(sub[2]);
+      meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
     }
   }
   const str = (v) => typeof v === "string" ? v.trim() : "";
-  const body = lines.slice(end + 1);
+  const body = bodyLines;
   const bodyText = body.find((l) => l.trim() && l.trim() !== "## \u8BC1\u636E")?.trim() || "";
   const title = str(meta.title);
   const typeRaw = str(meta.type);
@@ -1627,7 +1633,7 @@ function parseMemoryFile(content) {
   const genObj = parseInlineObject(meta.generated);
   const verObj = parseInlineObject(meta.verified);
   const verFirst = Array.isArray(meta.verified) ? String(meta.verified[0] || "") : "";
-  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr2(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
+  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
   const verifiedAt = str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
   const verified = str(meta.verified).toLowerCase() === "true" || Boolean(verifiedBy) || Boolean(verObj?.by);
   const state = MEMORY_STATES.includes(stateRaw) ? stateRaw : STATUS_TO_STATE[statusRaw] || "\u6709\u6548";
@@ -1693,7 +1699,6 @@ function parseSourceLine(raw) {
   if (!m) return { raw: s, target: (/^\[\[([^\]|#]+)/.exec(s) || [])[1] || "", quoted: false };
   return { raw: s, target: m[1], blockId: m[2] || "", kind: m[3], from: Number(m[4]), to: Number(m[5]), quote: m[6], quoted: true };
 }
-var KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
 function inferMemoryKind(text = "", hint = "") {
   const h = String(hint || "").trim().toLowerCase();
   if (MEMORY_KINDS[h]) return h;
@@ -2219,10 +2224,10 @@ function loadProjectGlossary(vault, name2, opts = {}) {
   const { project, fallback, read } = reader;
   const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines)).map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
   if (link === null) return null;
-  const path12 = link ? link.endsWith(".md") ? link : `${link}.md` : fallback;
-  const raw = read(path12);
+  const path14 = link ? link.endsWith(".md") ? link : `${link}.md` : fallback;
+  const raw = read(path14);
   if (raw == null || isPrivateFrontmatter(raw)) return null;
-  return { path: path12, project, entries: parseProjectGlossary(raw) };
+  return { path: path14, project, entries: parseProjectGlossary(raw) };
 }
 function loadProjectDomain(vault, name2, opts = {}) {
   const reader = projectReader(vault, name2, opts);
@@ -2319,8 +2324,8 @@ function formatGlossaryHistory(glossary, entries, query = "") {
 }
 
 // src/context-core/cli.js
-import fs9 from "node:fs";
-import path11 from "node:path";
+import fs11 from "node:fs";
+import path13 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/context-core/memory-ops.js
@@ -2328,8 +2333,7 @@ import fs4 from "node:fs";
 import path4 from "node:path";
 var MAX_OUTPUT = 6e3;
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-var KIND_BY_LABEL2 = { \u4E8B\u5B9E: "fact", \u504F\u597D: "preference", \u5F85\u9A8C\u8BC1\u89C4\u5F8B: "pattern", \u9879\u76EE\u7ECF\u9A8C: "lesson" };
-var LABEL_BY_KIND = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
+var LABEL_BY_KIND = MEMORY_KINDS;
 var TRUST_ALIASES = {
   human: "human-reviewed",
   "human-reviewed": "human-reviewed",
@@ -2483,7 +2487,7 @@ function formatProfile(profile = {}, { projectName = "" } = {}) {
 function searchMemories(entries, query, k = 5, { kind = "", project = "", domain = "", domainName = "", isCodeProject = null, verifiedOnly = false, includeStale = false, includeInactive = false, includeProposed = false, trust = "", aliasMap = null, excludeIds = null, hitStats = null, nowMs = Date.now(), automatic = false } = {}) {
   const { baseWanted: wanted, aliasWanted, aliasHits } = expandQueryWithAliases(query, aliasMap);
   if (!wanted.size && !aliasWanted.size) return [];
-  const wantKind = KIND_BY_LABEL2[kind] || kind;
+  const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const wantDomain = memoryDomainKey(domain);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
@@ -2787,7 +2791,7 @@ function formatGraph(g) {
   return rows.join("\n");
 }
 function recentMemories(entries, n = 10, { kind = "", project = "", verifiedOnly = false, includeStale = true, includeProposed = false, trust = "", nowMs = Date.now() } = {}) {
-  const wantKind = KIND_BY_LABEL2[kind] || kind;
+  const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const wantTrust = TRUST_ALIASES[String(trust || "").trim().toLowerCase()] || "";
   return [...entries].filter((e) => {
@@ -2900,7 +2904,7 @@ function withBudget(blocks, maxOutput = MAX_OUTPUT) {
   return out.join("\n");
 }
 function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {}) {
-  const wantKind = KIND_BY_LABEL2[kind] || kind;
+  const wantKind = KIND_BY_LABEL[kind] || kind;
   const wantProj = normProject(project);
   const filtered = activeMemories(entries).filter((e) => {
     if (wantKind && e.kind !== wantKind) return false;
@@ -2986,7 +2990,7 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {
     throw new Error("\u8BB0\u5FC6\u6B63\u6587\u9700\u4E3A 4\u2013500 \u5B57\u7684\u5355\u884C\u7EAF\u6587\u672C\uFF0C\u4E14\u4E0D\u80FD\u5305\u542B <>");
   }
-  const cleanKind = KIND_BY_LABEL2[kind] || kind;
+  const cleanKind = KIND_BY_LABEL[kind] || kind;
   if (!Object.hasOwn(LABEL_BY_KIND, cleanKind)) throw new Error(`\u672A\u77E5\u8BB0\u5FC6\u7C7B\u578B\uFF1A${kind}`);
   const { dir, entries } = loadMemories(vault, { includeArchived: true, configDir });
   const id = memoryIdOf(clean);
@@ -3958,6 +3962,39 @@ function blockedGeneratedError(ref, resolved) {
   }
   return `\u76EE\u6807\u5C5E\u4E8E AI/\u63D2\u4EF6\u81EA\u52A8\u751F\u6210\u6587\u4EF6\uFF0C\u4E0D\u4F5C\u4E3A\u7528\u6237\u6570\u636E\u53C2\u4E0E Vault \u68C0\u7D22\uFF1A${ref}`;
 }
+function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = "" } = {}) {
+  if (!entry || entry.isGenerated) return false;
+  if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) return false;
+  if (wantType && entry.type.toLowerCase() !== wantType) return false;
+  if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) return false;
+  return true;
+}
+function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "\u8BFB\u53D6" } = {}) {
+  const idx = loadVaultIndex(vault, indexOpts);
+  const resolved = idx.resolveNote(ref);
+  if (resolved.blockedPrivate) {
+    return { ok: false, error: { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62${privateAction}\uFF1A${ref}` } };
+  }
+  if (resolved.blockedGenerated) {
+    return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
+  }
+  if (!resolved.path) {
+    return { ok: false, error: { ok: false, blockedPrivate: false, error: `\u627E\u4E0D\u5230\u7B14\u8BB0\uFF1A${ref}` } };
+  }
+  const relPath = resolved.path;
+  const meta = idx.byPath.get(relPath);
+  if (!readRaw) return { ok: true, idx, resolved, relPath, meta, raw: "" };
+  let raw = "";
+  try {
+    raw = readRawNote(vault, relPath, readOverride);
+  } catch (e) {
+    return { ok: false, error: { ok: false, error: `\u8BFB\u53D6\u7B14\u8BB0\u5931\u8D25\uFF08${relPath}\uFF09\uFF1A${e?.message || e}` } };
+  }
+  if (isPrivateFrontmatter(raw)) {
+    return { ok: false, error: { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62${privateAction}\uFF1A${relPath}` } };
+  }
+  return { ok: true, idx, resolved, relPath, meta, raw };
+}
 function readRawNote(vault, relPath, readOverride = null) {
   if (typeof readOverride === "function") {
     const ov = readOverride(relPath);
@@ -4083,11 +4120,9 @@ function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", full
   const wantTag = String(tag || "").trim().replace(/^#/, "").toLowerCase();
   const idx = loadVaultIndex(vault, indexOpts);
   const matchesByPath = /* @__PURE__ */ new Map();
+  const filterOpts = { wantDomain, wantType, wantTag };
   for (const entry of idx.byPath.values()) {
-    if (entry.isGenerated) continue;
-    if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) continue;
-    if (wantType && entry.type.toLowerCase() !== wantType) continue;
-    if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) continue;
+    if (!matchesDocFilters(entry, filterOpts)) continue;
     const why = [];
     let rank = 0;
     const nameLow = entry.name.toLowerCase();
@@ -4161,22 +4196,12 @@ function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", full
   if (fulltext !== false && q && idx.ftsFile) {
     const ftsHits = searchFtsIndex(idx.ftsFile, q, {
       limit: wantK * 3,
-      filterPath: (rel) => {
-        const entry = idx.byPath.get(rel);
-        if (!entry || entry.isGenerated) return false;
-        if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) return false;
-        if (wantType && entry.type.toLowerCase() !== wantType) return false;
-        if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) return false;
-        return true;
-      }
+      filterPath: (rel) => matchesDocFilters(idx.byPath.get(rel), filterOpts)
     });
     for (let hitIdx = 0; hitIdx < ftsHits.length; hitIdx++) {
       const hit = ftsHits[hitIdx];
       const entry = idx.byPath.get(hit.path);
-      if (!entry || entry.isGenerated) continue;
-      if (wantDomain && !`${entry.domain} ${entry.category}`.toLowerCase().includes(wantDomain)) continue;
-      if (wantType && entry.type.toLowerCase() !== wantType) continue;
-      if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) continue;
+      if (!matchesDocFilters(entry, filterOpts)) continue;
       const ftsPos = Number.isFinite(hit.ftsRank) ? hit.ftsRank : hitIdx;
       const ftsBoost = Math.max(0, 8 - Math.floor(ftsPos / 2));
       const label = hit.matchKind === "phrase" ? "\u6B63\u6587\u77ED\u8BED\u547D\u4E2D" : "\u6B63\u6587\u5168\u6587\u547D\u4E2D";
@@ -4252,28 +4277,9 @@ function formatVaultFind(res) {
   return withBudget(blocks) + tail;
 }
 function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} } = {}) {
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62\u8BFB\u53D6\uFF1A${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `\u627E\u4E0D\u5230\u7B14\u8BB0\uFF1A${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
-  let raw = "";
-  try {
-    raw = readRawNote(vault, relPath, readOverride);
-  } catch (e) {
-    return { ok: false, error: `\u8BFB\u53D6\u7B14\u8BB0\u5931\u8D25\uFF08${relPath}\uFF09\uFF1A${e?.message || e}` };
-  }
-  if (isPrivateFrontmatter(raw)) {
-    return { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62\u8BFB\u53D6\uFF1A${relPath}` };
-  }
+  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
+  if (!note.ok) return note.error;
+  const { idx, resolved, relPath, meta, raw } = note;
   const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
@@ -4356,28 +4362,9 @@ function vaultRead(vault, ref, {
 } = {}) {
   const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
   const effectiveIncludeAiLogs = typeof includeAiLogs === "boolean" ? includeAiLogs : !mcpCfg.excludeAiLogs;
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62\u8BFB\u53D6\uFF1A${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `\u627E\u4E0D\u5230\u7B14\u8BB0\uFF1A${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
-  let raw = "";
-  try {
-    raw = readRawNote(vault, relPath, readOverride);
-  } catch (e) {
-    return { ok: false, error: `\u8BFB\u53D6\u7B14\u8BB0\u5931\u8D25\uFF08${relPath}\uFF09\uFF1A${e?.message || e}` };
-  }
-  if (isPrivateFrontmatter(raw)) {
-    return { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62\u8BFB\u53D6\uFF1A${relPath}` };
-  }
+  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
+  if (!note.ok) return note.error;
+  const { idx, resolved, relPath, meta, raw } = note;
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
@@ -4562,19 +4549,9 @@ function formatVaultRead(res) {
 }
 function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
   const wantK = Math.max(1, Math.min(20, Number(k) || 8));
-  const idx = loadVaultIndex(vault, indexOpts);
-  const resolved = idx.resolveNote(ref);
-  if (resolved.blockedPrivate) {
-    return { ok: false, blockedPrivate: true, error: `\u76EE\u6807\u7B14\u8BB0\u53D7\u9690\u79C1\u8BBE\u7F6E\u4FDD\u62A4\uFF0C\u7981\u6B62\u8BBF\u95EE\uFF1A${ref}` };
-  }
-  if (resolved.blockedGenerated) {
-    return { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) };
-  }
-  if (!resolved.path) {
-    return { ok: false, blockedPrivate: false, error: `\u627E\u4E0D\u5230\u7B14\u8BB0\uFF1A${ref}` };
-  }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
+  const note = resolveReadableNote(vault, ref, { indexOpts, readRaw: false, privateAction: "\u8BBF\u95EE" });
+  if (!note.ok) return note.error;
+  const { idx, relPath, meta } = note;
   const items = [];
   const seen = /* @__PURE__ */ new Set([relPath]);
   const pushItem = (targetPath, kind, why, extra = {}) => {
@@ -4722,115 +4699,15 @@ function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420
 }
 
 // src/context-core/mcp-clients.js
-import fs7 from "node:fs";
+import fs9 from "node:fs";
 import os2 from "node:os";
+import path11 from "node:path";
+
+// src/context-core/mcp-formats.js
+import fs7 from "node:fs";
 import path9 from "node:path";
-import { spawnSync } from "node:child_process";
 var MCP_SERVER_NAME = "agent-deck-memory";
 var DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";
-var RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
-var RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
-function defaultHome(homeDir) {
-  return homeDir ? path9.resolve(homeDir) : os2.homedir();
-}
-function normPath(p) {
-  const s = String(p || "").trim();
-  if (!s) return "";
-  const clean = path9.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? clean.toLowerCase() : clean;
-}
-function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
-  const home = defaultHome(homeDir);
-  const codexHome = env?.CODEX_HOME && !homeDir ? path9.resolve(env.CODEX_HOME) : path9.join(home, ".codex");
-  const claudeDesktopPath = path9.join(
-    osUserDataDir({ homeDir: home, platform, env: homeDir ? {} : env }),
-    "Claude",
-    "claude_desktop_config.json"
-  );
-  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path9.join(path9.resolve(env.XDG_CONFIG_HOME), "opencode") : path9.join(home, ".config", "opencode");
-  const dshHome = env?.DSH_HOME && !homeDir ? path9.resolve(env.DSH_HOME) : path9.join(home, ".dsh");
-  const specs = [
-    {
-      id: "claude-code",
-      label: "Claude Code",
-      format: "json",
-      configPath: path9.join(home, ".claude.json"),
-      detectPath: path9.join(home, ".claude"),
-      restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
-    },
-    {
-      id: "codex",
-      label: "Codex",
-      format: "toml",
-      configPath: path9.join(codexHome, "config.toml"),
-      detectPath: codexHome,
-      restartHint: "\u91CD\u5F00 Codex \u4F1A\u8BDD\u751F\u6548"
-    },
-    {
-      id: "cursor",
-      label: "Cursor",
-      format: "json",
-      configPath: path9.join(home, ".cursor", "mcp.json"),
-      detectPath: path9.join(home, ".cursor"),
-      restartHint: "\u91CD\u542F Cursor \u6216\u5237\u65B0 MCP \u751F\u6548"
-    },
-    {
-      id: "antigravity",
-      label: "Antigravity",
-      format: "json",
-      configPath: path9.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      detectPath: path9.join(home, ".gemini", "antigravity"),
-      restartHint: "\u5237\u65B0 Antigravity MCP \u751F\u6548"
-    },
-    {
-      id: "claude-desktop",
-      label: "Claude Desktop",
-      format: "json",
-      configPath: claudeDesktopPath,
-      detectPath: path9.dirname(claudeDesktopPath),
-      restartHint: "\u91CD\u542F Claude Desktop \u751F\u6548"
-    },
-    {
-      id: "gemini-cli",
-      label: "Gemini CLI",
-      format: "json",
-      configPath: path9.join(home, ".gemini", "settings.json"),
-      detectPath: path9.join(home, ".gemini"),
-      restartHint: "\u91CD\u5F00 Gemini CLI \u4F1A\u8BDD\u751F\u6548"
-    },
-    {
-      id: "opencode",
-      label: "OpenCode",
-      format: "opencode-json",
-      configPath: path9.join(openCodeDir, "opencode.json"),
-      detectPath: openCodeDir,
-      altDetectPaths: [path9.join(home, ".local", "share", "opencode")],
-      restartHint: "\u91CD\u5F00 OpenCode \u4F1A\u8BDD\u751F\u6548"
-    },
-    {
-      id: "dsh-desktop",
-      label: "DeepSeek Harness",
-      format: "dsh-cordis-yaml",
-      configPath: path9.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
-      detectPath: path9.join(dshHome, "profiles", "desktop"),
-      restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
-    },
-    {
-      id: "dsh-acp",
-      label: "DeepSeek Harness (ACP)",
-      format: "dsh-cordis-yaml",
-      configPath: path9.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
-      detectPath: path9.join(dshHome, "profiles", "acp"),
-      restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
-    }
-  ];
-  if (configOverrides && typeof configOverrides === "object") {
-    for (const spec of specs) {
-      if (configOverrides[spec.id]) spec.configPath = path9.resolve(configOverrides[spec.id]);
-    }
-  }
-  return specs;
-}
 function normalizeCfgDir(dir) {
   return String(dir || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
 }
@@ -4871,6 +4748,27 @@ function parseServerArgs(args = []) {
     if (a === "--allow-write") allowWrite = true;
   }
   return { script, vault, configDir, allowWrite };
+}
+function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
+  let mode = 384;
+  if (fs7.existsSync(filePath)) {
+    try {
+      const st = fs7.statSync(filePath);
+      if (st.mode & 511) mode = st.mode & 511;
+    } catch {
+    }
+    if (backup) {
+      const bakPath = `${filePath}.agent-deck.bak`;
+      fs7.copyFileSync(filePath, bakPath);
+      if (process.platform !== "win32") {
+        try {
+          fs7.chmodSync(bakPath, mode);
+        } catch {
+        }
+      }
+    }
+  }
+  writeAtomicSync(filePath, content, { mode });
 }
 function parseTomlStringList(rawArrayText) {
   const out = [];
@@ -4967,6 +4865,29 @@ function findTomlSectionRanges(lines, serverName) {
     }
   }
   return ranges;
+}
+function extractBracketArray(text) {
+  const s = String(text || "");
+  if (!s.startsWith("[")) return "";
+  let inQuote = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuote) {
+      if (inQuote === '"' && ch === "\\" && i + 1 < s.length) {
+        i++;
+        continue;
+      }
+      if (inQuote === "'" && ch === "'" && s[i + 1] === "'") {
+        i++;
+        continue;
+      }
+      if (ch === inQuote) inQuote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") inQuote = ch;
+    else if (ch === "]") return s.slice(0, i + 1);
+  }
+  return "";
 }
 function readTomlServer(text, serverName = MCP_SERVER_NAME) {
   const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
@@ -5128,29 +5049,6 @@ function validateDshCordisYamlText(text) {
   }
   return { normalized, lines, isEmptyArray: false, error: "" };
 }
-function extractBracketArray(text) {
-  const s = String(text || "");
-  if (!s.startsWith("[")) return "";
-  let inQuote = "";
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (inQuote) {
-      if (inQuote === '"' && ch === "\\" && i + 1 < s.length) {
-        i++;
-        continue;
-      }
-      if (inQuote === "'" && ch === "'" && s[i + 1] === "'") {
-        i++;
-        continue;
-      }
-      if (ch === inQuote) inQuote = "";
-      continue;
-    }
-    if (ch === '"' || ch === "'") inQuote = ch;
-    else if (ch === "]") return s.slice(0, i + 1);
-  }
-  return "";
-}
 function findDshEntryRanges(lines, entryId, { requireMcpName = true } = {}) {
   const ranges = [];
   for (let i = 0; i < lines.length; i++) {
@@ -5242,57 +5140,6 @@ function buildDshCordisChildItem(serverName, { command = "node", args = [] } = {
     `${cfgSub}args: [${formattedArgs}]`
   ];
 }
-function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
-  const check = validateDshCordisYamlText(text);
-  if (check.error) return { found: false, command: "", args: [], error: check.error };
-  const ranges = findDshEntryRanges(check.lines, dshServerId(serverName));
-  if (!ranges.length) return { found: false, command: "", args: [], error: "" };
-  const blockLines = check.lines.slice(ranges[0].start, ranges[0].end);
-  let command = "";
-  let args = [];
-  for (let i = 0; i < blockLines.length; i++) {
-    const line = blockLines[i];
-    const cmdM = /^\s*command\s*:\s*(.+?)\s*$/.exec(line);
-    if (cmdM) {
-      command = parseYamlScalar(cmdM[1]);
-      continue;
-    }
-    const argsM = /^(\s*)args\s*:\s*(.*?)\s*$/.exec(line);
-    if (argsM) {
-      const rawTail = argsM[2].trim();
-      const inlineArr = rawTail.startsWith("[") ? extractBracketArray(rawTail) : "";
-      if (inlineArr) {
-        args = parseYamlInlineArray(inlineArr);
-      } else if (!rawTail || rawTail.startsWith("#")) {
-        const baseIndent = argsM[1].length;
-        const collected = [];
-        for (let j = i + 1; j < blockLines.length; j++) {
-          const itemLine = blockLines[j];
-          const trimmed = itemLine.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
-          const indent = itemLine.search(/\S/);
-          if (indent <= baseIndent) break;
-          const li = /^\s*-\s+(.*)$/.exec(itemLine);
-          if (li) collected.push(parseYamlScalar(li[1]));
-          else break;
-        }
-        args = collected;
-      }
-    }
-  }
-  return { found: true, command, args, error: "" };
-}
-function upsertDshCordisServer(text, serverName = MCP_SERVER_NAME, { command = "node", args = [] } = {}) {
-  return upsertDshEntryById(
-    text,
-    dshServerId(serverName),
-    (indent) => buildDshCordisChildItem(serverName, { command, args }, indent),
-    { requireMcpName: true }
-  );
-}
-function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
-  return removeDshEntryById(text, dshServerId(serverName), { requireMcpName: true });
-}
 function upsertDshEntryById(text, entryId, buildChildLines, { requireMcpName = true } = {}) {
   const check = validateDshCordisYamlText(text);
   if (check.error) throw new Error(check.error);
@@ -5363,6 +5210,57 @@ function removeDshEntryById(text, entryId, { requireMcpName = true } = {}) {
   return joined.endsWith("\n") ? joined : `${joined}
 `;
 }
+function readDshCordisServer(text, serverName = MCP_SERVER_NAME) {
+  const check = validateDshCordisYamlText(text);
+  if (check.error) return { found: false, command: "", args: [], error: check.error };
+  const ranges = findDshEntryRanges(check.lines, dshServerId(serverName));
+  if (!ranges.length) return { found: false, command: "", args: [], error: "" };
+  const blockLines = check.lines.slice(ranges[0].start, ranges[0].end);
+  let command = "";
+  let args = [];
+  for (let i = 0; i < blockLines.length; i++) {
+    const line = blockLines[i];
+    const cmdM = /^\s*command\s*:\s*(.+?)\s*$/.exec(line);
+    if (cmdM) {
+      command = parseYamlScalar(cmdM[1]);
+      continue;
+    }
+    const argsM = /^(\s*)args\s*:\s*(.*?)\s*$/.exec(line);
+    if (argsM) {
+      const rawTail = argsM[2].trim();
+      const inlineArr = rawTail.startsWith("[") ? extractBracketArray(rawTail) : "";
+      if (inlineArr) {
+        args = parseYamlInlineArray(inlineArr);
+      } else if (!rawTail || rawTail.startsWith("#")) {
+        const baseIndent = argsM[1].length;
+        const collected = [];
+        for (let j = i + 1; j < blockLines.length; j++) {
+          const itemLine = blockLines[j];
+          const trimmed = itemLine.trim();
+          if (!trimmed || trimmed.startsWith("#")) continue;
+          const indent = itemLine.search(/\S/);
+          if (indent <= baseIndent) break;
+          const li = /^\s*-\s+(.*)$/.exec(itemLine);
+          if (li) collected.push(parseYamlScalar(li[1]));
+          else break;
+        }
+        args = collected;
+      }
+    }
+  }
+  return { found: true, command, args, error: "" };
+}
+function upsertDshCordisServer(text, serverName = MCP_SERVER_NAME, { command = "node", args = [] } = {}) {
+  return upsertDshEntryById(
+    text,
+    dshServerId(serverName),
+    (indent) => buildDshCordisChildItem(serverName, { command, args }, indent),
+    { requireMcpName: true }
+  );
+}
+function removeDshCordisServer(text, serverName = MCP_SERVER_NAME) {
+  return removeDshEntryById(text, dshServerId(serverName), { requireMcpName: true });
+}
 function buildDshHookChildLines({ queryScript = "", vaultPath = "", configDir = "" } = {}, dashIndent = 4) {
   const pad = " ".repeat(Math.max(0, dashIndent));
   const sub = " ".repeat(Math.max(0, dashIndent + 2));
@@ -5400,362 +5298,121 @@ function upsertDshCordisHook(text, opts = {}) {
 function removeDshCordisHook(text) {
   return removeDshEntryById(text, DSH_RECALL_HOOK_ID, { requireMcpName: false });
 }
-var OBSIDIAN_DEFAULT_CONFIG_DIR = CONFIG_DIRS[1];
-function normHookCfgDir(dir) {
-  const c = customConfigDirFlag(dir);
-  return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
+function parseJsonObjectStrict(raw, configPath = "") {
+  if (!String(raw || "").trim()) return {};
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`\u914D\u7F6E\u6587\u4EF6\u4E0D\u662F\u6709\u6548 JSON \u5BF9\u8C61\uFF1A${configPath}`);
+  }
+  return data;
 }
-function listRecallHookClients({
-  vaultPath = "",
-  queryScript = "",
-  configDir = "",
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  configOverrides = null
-} = {}) {
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
-  const wantScript = normPath(queryScript);
-  const wantVault = normPath(vaultPath);
-  const wantCfg = normHookCfgDir(configDir);
-  return specs.map((spec) => {
-    const detected = fs7.existsSync(spec.detectPath) || fs7.existsSync(spec.configPath);
-    let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
-    if (fs7.existsSync(spec.configPath)) {
-      try {
-        parsed = { exists: true, ...readDshCordisHook(fs7.readFileSync(spec.configPath, "utf8")) };
-      } catch (e) {
-        parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
-      }
-    }
-    const matches = parsed.found && (!wantScript || normPath(parsed.name) === wantScript) && (!wantVault || normPath(parsed.vaultPath) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
-    let status = "not-installed";
-    if (parsed.error) status = "error";
-    else if (parsed.found) status = matches ? "connected" : "outdated";
-    return {
-      id: spec.id,
-      label: spec.label,
-      experimental: true,
-      detected,
-      installed: parsed.found,
-      matches,
-      status,
-      configPath: spec.configPath,
-      displayPath: spec.configPath,
-      restartHint: spec.restartHint,
-      error: parsed.error || ""
-    };
-  });
-}
-function installRecallHook(clientId, {
-  vaultPath = "",
-  queryScript = "",
-  configDir = "",
-  backup = true,
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  configOverrides = null
-} = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
-  }
-  if (!vaultPath || !fs7.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
-  if (!queryScript || !fs7.existsSync(queryScript)) throw new Error(`\u627E\u4E0D\u5230 memory-query.mjs \u811A\u672C\uFF1A${queryScript || "(\u672A\u6307\u5B9A)"}`);
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  const raw = fs7.existsSync(spec.configPath) ? fs7.readFileSync(spec.configPath, "utf8") : "[]\n";
-  const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
-}
-function uninstallRecallHook(clientId, {
-  backup = true,
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  configOverrides = null
-} = {}) {
-  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
-    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
-  }
-  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
-  if (!fs7.existsSync(spec.configPath)) {
-    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  }
-  const raw = fs7.readFileSync(spec.configPath, "utf8");
-  const next = removeDshCordisHook(raw);
-  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  writeAtomicWithBackup(spec.configPath, next, { backup });
-  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
-}
-function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {
-  fs7.mkdirSync(path9.dirname(filePath), { recursive: true });
-  let mode = 384;
-  if (fs7.existsSync(filePath)) {
-    try {
-      const st = fs7.statSync(filePath);
-      if (st.mode & 511) mode = st.mode & 511;
-    } catch {
-    }
-    if (backup) {
-      const bakPath = `${filePath}.agent-deck.bak`;
-      fs7.copyFileSync(filePath, bakPath);
-      if (process.platform !== "win32") {
-        try {
-          fs7.chmodSync(bakPath, mode);
-        } catch {
-        }
-      }
-    }
-  }
-  const tmpPath = `${filePath}.agent-deck.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-  fs7.writeFileSync(tmpPath, content, { encoding: "utf8", mode, flag: "wx" });
-  if (process.platform !== "win32") {
-    try {
-      fs7.chmodSync(tmpPath, mode);
-    } catch {
-    }
-  }
-  try {
-    renameWithRetrySync(tmpPath, filePath);
-  } catch (err) {
-    try {
-      fs7.rmSync(tmpPath, { force: true });
-    } catch {
-    }
-    throw err;
-  }
-}
-function readClientEntry(spec) {
-  if (!fs7.existsSync(spec.configPath)) {
-    return { exists: false, found: false, command: "", args: [], error: "" };
-  }
-  let raw = "";
-  try {
-    raw = fs7.readFileSync(spec.configPath, "utf8");
-  } catch (e) {
-    return { exists: true, found: false, command: "", args: [], error: e?.message || String(e) };
-  }
-  if (spec.format === "toml") {
-    const parsed = readTomlServer(raw, MCP_SERVER_NAME);
-    return { exists: true, ...parsed, error: "" };
-  }
-  if (spec.format === "dsh-cordis-yaml") {
-    const parsed = readDshCordisServer(raw, MCP_SERVER_NAME);
-    return { exists: true, ...parsed };
-  }
-  if (!raw.trim()) return { exists: true, found: false, command: "", args: [], error: "" };
+function readJsonWith(raw, extract) {
+  if (!String(raw || "").trim()) return { found: false, command: "", args: [], error: "" };
   try {
     const json = JSON.parse(raw);
     if (!json || typeof json !== "object" || Array.isArray(json)) {
-      return { exists: true, found: false, command: "", args: [], error: "\u914D\u7F6E\u6587\u4EF6\u6839\u8282\u70B9\u4E0D\u662F JSON \u5BF9\u8C61" };
+      return { found: false, command: "", args: [], error: "\u914D\u7F6E\u6587\u4EF6\u6839\u8282\u70B9\u4E0D\u662F JSON \u5BF9\u8C61" };
     }
-    if (spec.format === "opencode-json") {
+    return extract(json);
+  } catch (e) {
+    return { found: false, command: "", args: [], error: `JSON \u89E3\u6790\u5931\u8D25\uFF1A${e?.message || e}` };
+  }
+}
+var FORMAT_CODECS = {
+  toml: {
+    defaultRaw: "",
+    read: (raw, serverName) => readTomlServer(raw, serverName),
+    upsert: (raw, serverName, entry) => upsertTomlServer(raw, serverName, entry),
+    remove: (raw, serverName) => removeTomlServer(raw, serverName)
+  },
+  "dsh-cordis-yaml": {
+    defaultRaw: "[]\n",
+    read: (raw, serverName) => readDshCordisServer(raw, serverName),
+    upsert: (raw, serverName, entry) => upsertDshCordisServer(raw, serverName, entry),
+    remove: (raw, serverName) => removeDshCordisServer(raw, serverName)
+  },
+  "opencode-json": {
+    defaultRaw: "",
+    read: (raw, serverName) => readJsonWith(raw, (json) => {
       if (json.mcp !== void 0 && (typeof json.mcp !== "object" || json.mcp === null || Array.isArray(json.mcp))) {
-        return { exists: true, found: false, command: "", args: [], error: "opencode.json \u4E2D mcp \u5B57\u6BB5\u4E0D\u662F\u5BF9\u8C61" };
+        return { found: false, command: "", args: [], error: "opencode.json \u4E2D mcp \u5B57\u6BB5\u4E0D\u662F\u5BF9\u8C61" };
       }
       if (json.mcp?.servers !== void 0 && (typeof json.mcp.servers !== "object" || json.mcp.servers === null || Array.isArray(json.mcp.servers))) {
-        return { exists: true, found: false, command: "", args: [], error: "opencode.json \u4E2D mcp.servers \u5B57\u6BB5\u4E0D\u662F\u5BF9\u8C61" };
+        return { found: false, command: "", args: [], error: "opencode.json \u4E2D mcp.servers \u5B57\u6BB5\u4E0D\u662F\u5BF9\u8C61" };
       }
-      const entry2 = json.mcp?.servers?.[MCP_SERVER_NAME] || json.mcp?.[MCP_SERVER_NAME];
-      if (!entry2 || typeof entry2 !== "object") return { exists: true, found: false, command: "", args: [], error: "" };
-      const cmdArr = Array.isArray(entry2.command) ? entry2.command.map((x) => String(x)) : [];
+      const entry = json.mcp?.servers?.[serverName] || json.mcp?.[serverName];
+      if (!entry || typeof entry !== "object") return { found: false, command: "", args: [], error: "" };
+      const cmdArr = Array.isArray(entry.command) ? entry.command.map((x) => String(x)) : [];
       return {
-        exists: true,
         found: true,
-        command: cmdArr.length ? cmdArr[0] : String(entry2.command || ""),
-        args: cmdArr.length > 1 ? cmdArr.slice(1) : Array.isArray(entry2.args) ? entry2.args.map((x) => String(x)) : [],
+        command: cmdArr.length ? cmdArr[0] : String(entry.command || ""),
+        args: cmdArr.length > 1 ? cmdArr.slice(1) : Array.isArray(entry.args) ? entry.args.map((x) => String(x)) : [],
         error: ""
       };
-    }
-    const entry = json.mcpServers?.[MCP_SERVER_NAME];
-    if (!entry || typeof entry !== "object") return { exists: true, found: false, command: "", args: [], error: "" };
-    return {
-      exists: true,
-      found: true,
-      command: String(entry.command || ""),
-      args: Array.isArray(entry.args) ? entry.args.map((x) => String(x)) : [],
-      error: ""
-    };
-  } catch (e) {
-    return { exists: true, found: false, command: "", args: [], error: `JSON \u89E3\u6790\u5931\u8D25\uFF1A${e?.message || e}` };
-  }
-}
-function listMcpClients({
-  vaultPath = "",
-  mcpScript = "",
-  allowWrite = false,
-  configDir = "",
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  configOverrides = null
-} = {}) {
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
-  const home = defaultHome(homeDir);
-  const wantScript = mcpScript ? normPath(mcpScript) : "";
-  const wantVault = vaultPath ? normPath(vaultPath) : "";
-  const wantCfgDir = customConfigDirFlag(configDir);
-  return specs.map((spec) => {
-    const detected = fs7.existsSync(spec.configPath) || fs7.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs7.existsSync(p));
-    const cur = readClientEntry(spec);
-    const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
-    let status = "not-installed";
-    if (cur.error) status = "error";
-    else if (cur.found) {
-      const sameScript = !wantScript || normPath(parsed.script) === wantScript;
-      const sameVault = !wantVault || normPath(parsed.vault) === wantVault;
-      const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
-      const sameMode = parsed.allowWrite === Boolean(allowWrite);
-      const baseCmd = path9.basename(cur.command || "").toLowerCase();
-      const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
-      const sameCmd = validNodeName && (!path9.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
-      status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
-    }
-    const rawRel = spec.configPath.startsWith(home + path9.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
-    const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
-    return {
-      id: spec.id,
-      label: spec.label,
-      format: spec.format,
-      configPath: spec.configPath,
-      displayPath,
-      restartHint: spec.restartHint,
-      detected,
-      installed: cur.found,
-      status,
-      currentVault: parsed.vault,
-      currentScript: parsed.script,
-      currentConfigDir: parsed.configDir,
-      currentAllowWrite: parsed.allowWrite,
-      error: cur.error
-    };
-  });
-}
-function installMcpClient(clientId, {
-  vaultPath,
-  mcpScript,
-  allowWrite = false,
-  configDir = "",
-  backup = true,
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  execPath = process.execPath,
-  configOverrides = null
-} = {}) {
-  if (!vaultPath || !fs7.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
-  if (!mcpScript || !fs7.existsSync(mcpScript)) throw new Error(`\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}`);
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
-  const spec = specs.find((s) => s.id === clientId);
-  if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
-  const nodeCmd = resolveNodeBinary({ homeDir, platform, env, execPath }) || "node";
-  const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
-  if (spec.format === "toml") {
-    const raw = fs7.existsSync(spec.configPath) ? fs7.readFileSync(spec.configPath, "utf8") : "";
-    const next = upsertTomlServer(raw, MCP_SERVER_NAME, { command: nodeCmd, args });
-    writeAtomicWithBackup(spec.configPath, next, { backup });
-  } else if (spec.format === "dsh-cordis-yaml") {
-    const raw = fs7.existsSync(spec.configPath) ? fs7.readFileSync(spec.configPath, "utf8") : "[]\n";
-    const next = upsertDshCordisServer(raw, MCP_SERVER_NAME, { command: nodeCmd, args });
-    writeAtomicWithBackup(spec.configPath, next, { backup });
-  } else if (spec.format === "opencode-json") {
-    let data = {};
-    if (fs7.existsSync(spec.configPath)) {
-      const raw = fs7.readFileSync(spec.configPath, "utf8");
-      if (raw.trim()) {
-        data = JSON.parse(raw);
-        if (!data || typeof data !== "object" || Array.isArray(data)) {
-          throw new Error(`\u914D\u7F6E\u6587\u4EF6\u4E0D\u662F\u6709\u6548 JSON \u5BF9\u8C61\uFF1A${spec.configPath}`);
-        }
+    }),
+    upsert: (raw, serverName, { command, args, configPath = "" }) => {
+      const data = parseJsonObjectStrict(raw, configPath);
+      if (data.mcp !== void 0 && (typeof data.mcp !== "object" || data.mcp === null || Array.isArray(data.mcp))) {
+        throw new Error(`\u914D\u7F6E\u6587\u4EF6 mcp \u5B57\u6BB5\u4E0D\u662F JSON \u5BF9\u8C61\uFF1A${configPath}`);
       }
-    }
-    if (data.mcp !== void 0 && (typeof data.mcp !== "object" || data.mcp === null || Array.isArray(data.mcp))) {
-      throw new Error(`\u914D\u7F6E\u6587\u4EF6 mcp \u5B57\u6BB5\u4E0D\u662F JSON \u5BF9\u8C61\uFF1A${spec.configPath}`);
-    }
-    const prevMcp = data.mcp ? { ...data.mcp } : {};
-    if (prevMcp.servers !== void 0 && (typeof prevMcp.servers !== "object" || prevMcp.servers === null || Array.isArray(prevMcp.servers))) {
-      throw new Error(`\u914D\u7F6E\u6587\u4EF6 mcp.servers \u5B57\u6BB5\u4E0D\u662F JSON \u5BF9\u8C61\uFF1A${spec.configPath}`);
-    }
-    delete prevMcp[MCP_SERVER_NAME];
-    const nextServers = prevMcp.servers ? { ...prevMcp.servers } : {};
-    nextServers[MCP_SERVER_NAME] = { type: "local", command: [nodeCmd, ...args] };
-    const nextObj = { ...data, mcp: { ...prevMcp, servers: nextServers } };
-    writeAtomicWithBackup(spec.configPath, JSON.stringify(nextObj, null, 2) + "\n", { backup });
-  } else {
-    let data = {};
-    if (fs7.existsSync(spec.configPath)) {
-      const raw = fs7.readFileSync(spec.configPath, "utf8");
-      if (raw.trim()) {
-        data = JSON.parse(raw);
-        if (!data || typeof data !== "object" || Array.isArray(data)) {
-          throw new Error(`\u914D\u7F6E\u6587\u4EF6\u4E0D\u662F\u6709\u6548 JSON \u5BF9\u8C61\uFF1A${spec.configPath}`);
-        }
+      const prevMcp = data.mcp ? { ...data.mcp } : {};
+      if (prevMcp.servers !== void 0 && (typeof prevMcp.servers !== "object" || prevMcp.servers === null || Array.isArray(prevMcp.servers))) {
+        throw new Error(`\u914D\u7F6E\u6587\u4EF6 mcp.servers \u5B57\u6BB5\u4E0D\u662F JSON \u5BF9\u8C61\uFF1A${configPath}`);
       }
+      delete prevMcp[serverName];
+      const nextServers = prevMcp.servers ? { ...prevMcp.servers } : {};
+      nextServers[serverName] = { type: "local", command: [command, ...args] };
+      return JSON.stringify({ ...data, mcp: { ...prevMcp, servers: nextServers } }, null, 2) + "\n";
+    },
+    remove: (raw, serverName) => {
+      if (!String(raw || "").trim()) return raw;
+      const data = JSON.parse(raw);
+      const hasNested = Boolean(data?.mcp?.servers && Object.hasOwn(data.mcp.servers, serverName));
+      const hasLegacy = Boolean(data?.mcp && Object.hasOwn(data.mcp, serverName));
+      if (!hasNested && !hasLegacy) return raw;
+      const nextMcp = { ...data.mcp };
+      if (hasLegacy) delete nextMcp[serverName];
+      if (hasNested) {
+        const nextServers = { ...data.mcp.servers };
+        delete nextServers[serverName];
+        nextMcp.servers = nextServers;
+      }
+      return JSON.stringify({ ...data, mcp: nextMcp }, null, 2) + "\n";
     }
-    const nextServers = data.mcpServers && typeof data.mcpServers === "object" && !Array.isArray(data.mcpServers) ? { ...data.mcpServers } : {};
-    nextServers[MCP_SERVER_NAME] = { command: nodeCmd, args };
-    const nextObj = { ...data, mcpServers: nextServers };
-    writeAtomicWithBackup(spec.configPath, JSON.stringify(nextObj, null, 2) + "\n", { backup });
-  }
-  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, allowWrite: Boolean(allowWrite), restartHint: spec.restartHint };
-}
-function uninstallMcpClient(clientId, {
-  backup = true,
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  configOverrides = null
-} = {}) {
-  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
-  const spec = specs.find((s) => s.id === clientId);
-  if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
-  if (!fs7.existsSync(spec.configPath)) {
-    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  }
-  if (spec.format === "toml") {
-    const raw2 = fs7.readFileSync(spec.configPath, "utf8");
-    const next = removeTomlServer(raw2, MCP_SERVER_NAME);
-    if (next === raw2) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-    writeAtomicWithBackup(spec.configPath, next, { backup });
-    return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
-  }
-  if (spec.format === "dsh-cordis-yaml") {
-    const raw2 = fs7.readFileSync(spec.configPath, "utf8");
-    const next = removeDshCordisServer(raw2, MCP_SERVER_NAME);
-    if (next === raw2) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-    writeAtomicWithBackup(spec.configPath, next, { backup });
-    return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
-  }
-  const raw = fs7.readFileSync(spec.configPath, "utf8");
-  if (!raw.trim()) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  const data = JSON.parse(raw);
-  if (spec.format === "opencode-json") {
-    const hasNested = Boolean(data?.mcp?.servers && Object.hasOwn(data.mcp.servers, MCP_SERVER_NAME));
-    const hasLegacy = Boolean(data?.mcp && Object.hasOwn(data.mcp, MCP_SERVER_NAME));
-    if (!hasNested && !hasLegacy) {
-      return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  },
+  json: {
+    defaultRaw: "",
+    read: (raw, serverName) => readJsonWith(raw, (json) => {
+      const entry = json.mcpServers?.[serverName];
+      if (!entry || typeof entry !== "object") return { found: false, command: "", args: [], error: "" };
+      return {
+        found: true,
+        command: String(entry.command || ""),
+        args: Array.isArray(entry.args) ? entry.args.map((x) => String(x)) : [],
+        error: ""
+      };
+    }),
+    upsert: (raw, serverName, { command, args, configPath = "" }) => {
+      const data = parseJsonObjectStrict(raw, configPath);
+      const nextServers = data.mcpServers && typeof data.mcpServers === "object" && !Array.isArray(data.mcpServers) ? { ...data.mcpServers } : {};
+      nextServers[serverName] = { command, args };
+      return JSON.stringify({ ...data, mcpServers: nextServers }, null, 2) + "\n";
+    },
+    remove: (raw, serverName) => {
+      if (!String(raw || "").trim()) return raw;
+      const data = JSON.parse(raw);
+      if (!data?.mcpServers || !Object.hasOwn(data.mcpServers, serverName)) return raw;
+      const nextServers = { ...data.mcpServers };
+      delete nextServers[serverName];
+      return JSON.stringify({ ...data, mcpServers: nextServers }, null, 2) + "\n";
     }
-    const nextMcp = { ...data.mcp };
-    if (hasLegacy) delete nextMcp[MCP_SERVER_NAME];
-    if (hasNested) {
-      const nextServers2 = { ...data.mcp.servers };
-      delete nextServers2[MCP_SERVER_NAME];
-      nextMcp.servers = nextServers2;
-    }
-    const nextObj2 = { ...data, mcp: nextMcp };
-    writeAtomicWithBackup(spec.configPath, JSON.stringify(nextObj2, null, 2) + "\n", { backup });
-    return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
   }
-  if (!data?.mcpServers || !Object.hasOwn(data.mcpServers, MCP_SERVER_NAME)) {
-    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
-  }
-  const nextServers = { ...data.mcpServers };
-  delete nextServers[MCP_SERVER_NAME];
-  const nextObj = { ...data, mcpServers: nextServers };
-  writeAtomicWithBackup(spec.configPath, JSON.stringify(nextObj, null, 2) + "\n", { backup });
-  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
-}
+};
+
+// src/context-core/mcp-handshake.js
+import fs8 from "node:fs";
+import path10 from "node:path";
+import { spawnSync } from "node:child_process";
 var HANDSHAKE_STEP_SCRIPT = `
 const fs = require("fs");
 const { spawn } = require("child_process");
@@ -5828,17 +5485,17 @@ function verifyMcpHandshake({
   timeoutMs = 6e3,
   nodeBin = ""
 } = {}) {
-  if (!mcpScript || !fs7.existsSync(mcpScript)) {
+  if (!mcpScript || !fs8.existsSync(mcpScript)) {
     return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}` };
   }
-  if (!vaultPath || !fs7.existsSync(vaultPath)) {
+  if (!vaultPath || !fs8.existsSync(vaultPath)) {
     return { ok: false, toolsCount: 0, toolNames: [], latencyMs: 0, error: `\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}` };
   }
-  const resolved = nodeBin && fs7.existsSync(nodeBin) ? nodeBin : resolveNodeBinary();
+  const resolved = nodeBin && fs8.existsSync(nodeBin) ? nodeBin : resolveNodeBinary();
   let bin = resolved;
   let spawnEnv = process.env;
   if (!bin) {
-    if (process.versions?.electron && fs7.existsSync(process.execPath)) {
+    if (process.versions?.electron && fs8.existsSync(process.execPath)) {
       bin = process.execPath;
       spawnEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
     } else {
@@ -5847,7 +5504,7 @@ function verifyMcpHandshake({
   }
   const wantToolsMode = toolsMode || mcpSettingsOf(vaultPath, { configDir }).toolsMode;
   const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
-  if (indexDir) args.push("--index-dir", path9.resolve(indexDir));
+  if (indexDir) args.push("--index-dir", path10.resolve(indexDir));
   const t0 = Date.now();
   const res = spawnSync(bin, ["-e", HANDSHAKE_STEP_SCRIPT], {
     input: JSON.stringify({ bin, args, allowWrite: Boolean(allowWrite), toolsMode: wantToolsMode, timeoutMs }),
@@ -5875,11 +5532,313 @@ function verifyMcpHandshake({
   }
 }
 
+// src/context-core/mcp-clients.js
+var RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
+var RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
+function defaultHome(homeDir) {
+  return homeDir ? path11.resolve(homeDir) : os2.homedir();
+}
+function normPath(p) {
+  const s = String(p || "").trim();
+  if (!s) return "";
+  const clean = path11.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? clean.toLowerCase() : clean;
+}
+function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
+  const home = defaultHome(homeDir);
+  const codexHome = env?.CODEX_HOME && !homeDir ? path11.resolve(env.CODEX_HOME) : path11.join(home, ".codex");
+  const claudeDesktopPath = path11.join(
+    osUserDataDir({ homeDir: home, platform, env: homeDir ? {} : env }),
+    "Claude",
+    "claude_desktop_config.json"
+  );
+  const openCodeDir = env?.XDG_CONFIG_HOME && !homeDir ? path11.join(path11.resolve(env.XDG_CONFIG_HOME), "opencode") : path11.join(home, ".config", "opencode");
+  const dshHome = env?.DSH_HOME && !homeDir ? path11.resolve(env.DSH_HOME) : path11.join(home, ".dsh");
+  const specs = [
+    {
+      id: "claude-code",
+      label: "Claude Code",
+      format: "json",
+      configPath: path11.join(home, ".claude.json"),
+      detectPath: path11.join(home, ".claude"),
+      restartHint: "\u91CD\u5F00 Claude Code \u4F1A\u8BDD\u751F\u6548"
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      format: "toml",
+      configPath: path11.join(codexHome, "config.toml"),
+      detectPath: codexHome,
+      restartHint: "\u91CD\u5F00 Codex \u4F1A\u8BDD\u751F\u6548"
+    },
+    {
+      id: "cursor",
+      label: "Cursor",
+      format: "json",
+      configPath: path11.join(home, ".cursor", "mcp.json"),
+      detectPath: path11.join(home, ".cursor"),
+      restartHint: "\u91CD\u542F Cursor \u6216\u5237\u65B0 MCP \u751F\u6548"
+    },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      format: "json",
+      configPath: path11.join(home, ".gemini", "antigravity", "mcp_config.json"),
+      detectPath: path11.join(home, ".gemini", "antigravity"),
+      restartHint: "\u5237\u65B0 Antigravity MCP \u751F\u6548"
+    },
+    {
+      id: "claude-desktop",
+      label: "Claude Desktop",
+      format: "json",
+      configPath: claudeDesktopPath,
+      detectPath: path11.dirname(claudeDesktopPath),
+      restartHint: "\u91CD\u542F Claude Desktop \u751F\u6548"
+    },
+    {
+      id: "gemini-cli",
+      label: "Gemini CLI",
+      format: "json",
+      configPath: path11.join(home, ".gemini", "settings.json"),
+      detectPath: path11.join(home, ".gemini"),
+      restartHint: "\u91CD\u5F00 Gemini CLI \u4F1A\u8BDD\u751F\u6548"
+    },
+    {
+      id: "opencode",
+      label: "OpenCode",
+      format: "opencode-json",
+      configPath: path11.join(openCodeDir, "opencode.json"),
+      detectPath: openCodeDir,
+      altDetectPaths: [path11.join(home, ".local", "share", "opencode")],
+      restartHint: "\u91CD\u5F00 OpenCode \u4F1A\u8BDD\u751F\u6548"
+    },
+    {
+      id: "dsh-desktop",
+      label: "DeepSeek Harness",
+      format: "dsh-cordis-yaml",
+      configPath: path11.join(dshHome, "profiles", "desktop", "cordis.patch.yml"),
+      detectPath: path11.join(dshHome, "profiles", "desktop"),
+      restartHint: "\u91CD\u542F DeepSeek Harness \u751F\u6548"
+    },
+    {
+      id: "dsh-acp",
+      label: "DeepSeek Harness (ACP)",
+      format: "dsh-cordis-yaml",
+      configPath: path11.join(dshHome, "profiles", "acp", "cordis.patch.yml"),
+      detectPath: path11.join(dshHome, "profiles", "acp"),
+      restartHint: "\u91CD\u5F00 dsh acp \u4F1A\u8BDD\u751F\u6548"
+    }
+  ];
+  if (configOverrides && typeof configOverrides === "object") {
+    for (const spec of specs) {
+      if (configOverrides[spec.id]) spec.configPath = path11.resolve(configOverrides[spec.id]);
+    }
+  }
+  return specs;
+}
+var OBSIDIAN_DEFAULT_CONFIG_DIR = CONFIG_DIRS[1];
+function normHookCfgDir(dir) {
+  const c = customConfigDirFlag(dir);
+  return c === OBSIDIAN_DEFAULT_CONFIG_DIR ? "" : c;
+}
+function listRecallHookClients({
+  vaultPath = "",
+  queryScript = "",
+  configDir = "",
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null
+} = {}) {
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
+  const wantScript = normPath(queryScript);
+  const wantVault = normPath(vaultPath);
+  const wantCfg = normHookCfgDir(configDir);
+  return specs.map((spec) => {
+    const detected = fs9.existsSync(spec.detectPath) || fs9.existsSync(spec.configPath);
+    let parsed = { exists: false, found: false, name: "", vaultPath: "", configDir: "", error: "" };
+    if (fs9.existsSync(spec.configPath)) {
+      try {
+        parsed = { exists: true, ...readDshCordisHook(fs9.readFileSync(spec.configPath, "utf8")) };
+      } catch (e) {
+        parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
+      }
+    }
+    const matches = parsed.found && (!wantScript || normPath(parsed.name) === wantScript) && (!wantVault || normPath(parsed.vaultPath) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
+    let status = "not-installed";
+    if (parsed.error) status = "error";
+    else if (parsed.found) status = matches ? "connected" : "outdated";
+    return {
+      id: spec.id,
+      label: spec.label,
+      experimental: true,
+      detected,
+      installed: parsed.found,
+      matches,
+      status,
+      configPath: spec.configPath,
+      displayPath: spec.configPath,
+      restartHint: spec.restartHint,
+      error: parsed.error || ""
+    };
+  });
+}
+function installRecallHook(clientId, {
+  vaultPath = "",
+  queryScript = "",
+  configDir = "",
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null
+} = {}) {
+  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
+    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
+  }
+  if (!vaultPath || !fs9.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
+  if (!queryScript || !fs9.existsSync(queryScript)) throw new Error(`\u627E\u4E0D\u5230 memory-query.mjs \u811A\u672C\uFF1A${queryScript || "(\u672A\u6307\u5B9A)"}`);
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
+  const raw = fs9.existsSync(spec.configPath) ? fs9.readFileSync(spec.configPath, "utf8") : "[]\n";
+  const next = upsertDshCordisHook(raw, { queryScript, vaultPath, configDir });
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, restartHint: spec.restartHint };
+}
+function uninstallRecallHook(clientId, {
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null
+} = {}) {
+  if (!RECALL_HOOK_CLIENT_ID_SET.has(clientId)) {
+    throw new Error(`Direct Recall Hook \u5F53\u524D\u4EC5\u652F\u6301 DeepSeek Harness\uFF08dsh-desktop / dsh-acp\uFF09\uFF0C\u5176\u4ED6 Agent \u5DF2\u5173\u95ED\uFF1A${clientId}`);
+  }
+  const spec = clientSpecs({ homeDir, platform, env, configOverrides }).find((s) => s.id === clientId);
+  if (!fs9.existsSync(spec.configPath)) {
+    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  }
+  const raw = fs9.readFileSync(spec.configPath, "utf8");
+  const next = removeDshCordisHook(raw);
+  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
+}
+function readClientEntry(spec) {
+  if (!fs9.existsSync(spec.configPath)) {
+    return { exists: false, found: false, command: "", args: [], error: "" };
+  }
+  let raw = "";
+  try {
+    raw = fs9.readFileSync(spec.configPath, "utf8");
+  } catch (e) {
+    return { exists: true, found: false, command: "", args: [], error: e?.message || String(e) };
+  }
+  const codec = FORMAT_CODECS[spec.format] || FORMAT_CODECS.json;
+  return { exists: true, ...codec.read(raw, MCP_SERVER_NAME) };
+}
+function listMcpClients({
+  vaultPath = "",
+  mcpScript = "",
+  allowWrite = false,
+  configDir = "",
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null
+} = {}) {
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
+  const home = defaultHome(homeDir);
+  const wantScript = mcpScript ? normPath(mcpScript) : "";
+  const wantVault = vaultPath ? normPath(vaultPath) : "";
+  const wantCfgDir = customConfigDirFlag(configDir);
+  return specs.map((spec) => {
+    const detected = fs9.existsSync(spec.configPath) || fs9.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs9.existsSync(p));
+    const cur = readClientEntry(spec);
+    const parsed = cur.found ? parseServerArgs(cur.args) : { script: "", vault: "", configDir: "", allowWrite: false };
+    let status = "not-installed";
+    if (cur.error) status = "error";
+    else if (cur.found) {
+      const sameScript = !wantScript || normPath(parsed.script) === wantScript;
+      const sameVault = !wantVault || normPath(parsed.vault) === wantVault;
+      const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
+      const sameMode = parsed.allowWrite === Boolean(allowWrite);
+      const baseCmd = path11.basename(cur.command || "").toLowerCase();
+      const validNodeName = baseCmd === "node" || baseCmd === "node.exe";
+      const sameCmd = validNodeName && (!path11.isAbsolute(cur.command) || isNodeBinaryFile(cur.command, platform));
+      status = sameScript && sameVault && sameCfg && sameMode && sameCmd ? "connected" : "outdated";
+    }
+    const rawRel = spec.configPath.startsWith(home + path11.sep) || spec.configPath === home ? `~${spec.configPath.slice(home.length)}` : spec.configPath;
+    const displayPath = platform === "win32" ? rawRel : rawRel.replace(/\\/g, "/");
+    return {
+      id: spec.id,
+      label: spec.label,
+      format: spec.format,
+      configPath: spec.configPath,
+      displayPath,
+      restartHint: spec.restartHint,
+      detected,
+      installed: cur.found,
+      status,
+      currentVault: parsed.vault,
+      currentScript: parsed.script,
+      currentConfigDir: parsed.configDir,
+      currentAllowWrite: parsed.allowWrite,
+      error: cur.error
+    };
+  });
+}
+function installMcpClient(clientId, {
+  vaultPath,
+  mcpScript,
+  allowWrite = false,
+  configDir = "",
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath,
+  configOverrides = null
+} = {}) {
+  if (!vaultPath || !fs9.existsSync(vaultPath)) throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vaultPath || "(\u672A\u6307\u5B9A)"}`);
+  if (!mcpScript || !fs9.existsSync(mcpScript)) throw new Error(`\u627E\u4E0D\u5230 MCP \u811A\u672C\uFF1A${mcpScript || "(\u672A\u6307\u5B9A)"}`);
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
+  const spec = specs.find((s) => s.id === clientId);
+  if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
+  const nodeCmd = resolveNodeBinary({ homeDir, platform, env, execPath }) || "node";
+  const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), configDir);
+  const codec = FORMAT_CODECS[spec.format] || FORMAT_CODECS.json;
+  const raw = fs9.existsSync(spec.configPath) ? fs9.readFileSync(spec.configPath, "utf8") : codec.defaultRaw;
+  const next = codec.upsert(raw, MCP_SERVER_NAME, { command: nodeCmd, args, configPath: spec.configPath });
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, label: spec.label, configPath: spec.configPath, allowWrite: Boolean(allowWrite), restartHint: spec.restartHint };
+}
+function uninstallMcpClient(clientId, {
+  backup = true,
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  configOverrides = null
+} = {}) {
+  const specs = clientSpecs({ homeDir, platform, env, configOverrides });
+  const spec = specs.find((s) => s.id === clientId);
+  if (!spec) throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u5BA2\u6237\u7AEF\uFF1A${clientId}`);
+  if (!fs9.existsSync(spec.configPath)) {
+    return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  }
+  const codec = FORMAT_CODECS[spec.format] || FORMAT_CODECS.json;
+  const raw = fs9.readFileSync(spec.configPath, "utf8");
+  const next = codec.remove(raw, MCP_SERVER_NAME);
+  if (next === raw) return { ok: true, id: spec.id, removed: false, configPath: spec.configPath };
+  writeAtomicWithBackup(spec.configPath, next, { backup });
+  return { ok: true, id: spec.id, removed: true, configPath: spec.configPath };
+}
+
 // src/context-core/recall-hook.js
 import { createHash as createHash4, randomUUID as randomUUID2 } from "node:crypto";
-import fs8 from "node:fs";
+import fs10 from "node:fs";
 import os3 from "node:os";
-import path10 from "node:path";
+import path12 from "node:path";
 var DSH_HOOK_SOURCE_KIND = "agent-deck-memory";
 var DSH_HOOK_INJECT = {
   agents: { required: false },
@@ -5889,9 +5848,9 @@ var HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 var HOOK_STATE_MAX_FILES = 50;
 var MIN_PROMPT_RECALL_CHARS = 12;
 function defaultHookStateDir({ homeDir = "", stateDir = "" } = {}) {
-  if (stateDir) return path10.resolve(stateDir);
-  const home = homeDir ? path10.resolve(homeDir) : os3.homedir();
-  return path10.join(home, ".agent-deck", "hook-state");
+  if (stateDir) return path12.resolve(stateDir);
+  const home = homeDir ? path12.resolve(homeDir) : os3.homedir();
+  return path12.join(home, ".agent-deck", "hook-state");
 }
 function safeSessionKey(sessionId = "") {
   const raw = String(sessionId || "").trim() || "default";
@@ -5909,10 +5868,10 @@ function emptyHookState(now = Date.now()) {
 }
 function loadHookState(sessionId, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path10.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path12.join(dir, `${safeSessionKey(sessionId)}.json`);
   const now = opts.nowMs || Date.now();
   try {
-    const raw = fs8.readFileSync(filePath, "utf8");
+    const raw = fs10.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.version !== HOOK_STATE_VERSION || opts.scope && parsed.scope !== opts.scope) return emptyHookState(now);
     const updatedAt = Number(parsed.updatedAt) || 0;
@@ -5930,10 +5889,10 @@ function loadHookState(sessionId, opts = {}) {
 }
 function pruneHookStateDir(dir, now) {
   try {
-    const files = fs8.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
-      const p = path10.join(dir, n);
+    const files = fs10.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
+      const p = path12.join(dir, n);
       try {
-        return { path: p, mtimeMs: fs8.statSync(p).mtimeMs };
+        return { path: p, mtimeMs: fs10.statSync(p).mtimeMs };
       } catch {
         return null;
       }
@@ -5941,7 +5900,7 @@ function pruneHookStateDir(dir, now) {
     for (let i = 0; i < files.length; i++) {
       if (i >= HOOK_STATE_MAX_FILES || now - files[i].mtimeMs > HOOK_STATE_TTL_MS) {
         try {
-          fs8.rmSync(files[i].path, { force: true });
+          fs10.rmSync(files[i].path, { force: true });
         } catch {
         }
       }
@@ -5951,7 +5910,7 @@ function pruneHookStateDir(dir, now) {
 }
 function saveHookState(sessionId, state, opts = {}) {
   const dir = defaultHookStateDir(opts);
-  const filePath = path10.join(dir, `${safeSessionKey(sessionId)}.json`);
+  const filePath = path12.join(dir, `${safeSessionKey(sessionId)}.json`);
   const now = opts.nowMs || Date.now();
   const payload = {
     version: HOOK_STATE_VERSION,
@@ -6024,7 +5983,7 @@ function runSessionStartRecall({
   homeDir = "",
   nowMs = Date.now()
 } = {}) {
-  if (!vault || !fs8.existsSync(vault)) {
+  if (!vault || !fs10.existsSync(vault)) {
     return { injected: false, text: "", memoryIds: [], projectName: "", isCodeProject: null };
   }
   const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
@@ -6074,7 +6033,7 @@ function runPromptRecall({
   nowMs = Date.now()
 } = {}) {
   const cleanPrompt = String(prompt || "").trim();
-  if (!vault || !fs8.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
+  if (!vault || !fs10.existsSync(vault) || cleanPrompt.length < MIN_PROMPT_RECALL_CHARS || /^[/!]/.test(cleanPrompt)) {
     return { injected: false, text: "", memoryIds: [], mode: "skip", projectName: "" };
   }
   const { projectName, isCodeProject } = inferProjectFromCwd(vault, cwd, { configDir });
@@ -6176,10 +6135,10 @@ function applyDshRecallHook(ctx, config = {}) {
       if (hdr?.parentSession || Number(hdr?.delegationDepth) > 0) return decision;
       const latestHuman = latestHumanPrompt(decision.messages);
       if (alreadyInjectedAfterLatestHuman(decision.messages, latestHuman.index)) return decision;
-      const vault = config.vaultPath ? path10.resolve(config.vaultPath) : resolveVault();
-      if (!vault || !fs8.existsSync(vault)) return decision;
+      const vault = config.vaultPath ? path12.resolve(config.vaultPath) : resolveVault();
+      if (!vault || !fs10.existsSync(vault)) return decision;
       const configDir = normalizeRelPath(config.configDir || "");
-      const stateDir = config.stateDir ? path10.resolve(config.stateDir) : "";
+      const stateDir = config.stateDir ? path12.resolve(config.stateDir) : "";
       let cwd = "";
       try {
         cwd = await ctx.workingDirectory?.ensure?.(event.agent, event.signal);
@@ -6336,9 +6295,9 @@ function run(argv, { start } = {}) {
   }
   if (!verb || verb === "-h" || verb === "--help") return { code: verb ? 0 : 2, out: usage() };
   const resolveScriptSibling = (vaultRoot = "", filename = "memory-mcp.mjs") => {
-    const sibling = path11.join(path11.dirname(fileURLToPath2(import.meta.url)), filename);
-    if (fs9.existsSync(sibling)) return sibling;
-    return vaultRoot ? path11.join(resolvePluginScriptsDir(vaultRoot), filename) : "";
+    const sibling = path13.join(path13.dirname(fileURLToPath2(import.meta.url)), filename);
+    if (fs11.existsSync(sibling)) return sibling;
+    return vaultRoot ? path13.join(resolvePluginScriptsDir(vaultRoot), filename) : "";
   };
   if (verb === "hook-uninstall") {
     const id = args[0] || "";
@@ -6360,8 +6319,8 @@ function run(argv, { start } = {}) {
       return { code: 1, out: e?.message || String(e) };
     }
   }
-  const vault = flags.vault ? path11.resolve(flags.vault) : resolveVault(start);
-  if (!vault || !fs9.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
+  const vault = flags.vault ? path13.resolve(flags.vault) : resolveVault(start);
+  if (!vault || !fs11.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
   const indexOpts = {
     ...flags.indexDir ? { indexDir: flags.indexDir, persist: true } : {},
     ...flags.configDir ? { configDir: flags.configDir } : {}
@@ -6397,7 +6356,7 @@ function run(argv, { start } = {}) {
       const hasCliInput = Boolean(flags.cwd || flags.session || flags.prompt);
       if (!hasCliInput && !process.stdin.isTTY) {
         try {
-          const rawIn = fs9.readFileSync(0, "utf8").trim();
+          const rawIn = fs11.readFileSync(0, "utf8").trim();
           if (rawIn.startsWith("{")) stdinPayload = JSON.parse(rawIn);
         } catch {
         }

@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osUserDataDir, stripWinLongPrefix } from "./platform.js";
+import { expandHome, osUserDataDir, stripWinLongPrefix, toEpochMs } from "./platform.js";
 
 const home = () => os.homedir();
 const norm = (p) => expandHome(p, home());
@@ -203,12 +203,7 @@ export function pickCodexThreadTitle(row, { hasName = false, hasTitle = false, h
 }
 
 export function parseCodexTimestampMs(val) {
-  if (val == null || val === "") return 0;
-  if (typeof val === "number" && Number.isFinite(val)) {
-    return val < 1e12 ? val * 1000 : val;
-  }
-  const parsed = Date.parse(String(val));
-  return Number.isFinite(parsed) ? parsed : 0;
+  return toEpochMs(val);
 }
 
 export { norm };

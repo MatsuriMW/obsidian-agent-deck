@@ -32,6 +32,8 @@ import {
   MEMORY_LOG_FILE,
   MEMORY_RULES_FILE,
   MEMORY_ARCHIVE_SUBDIR,
+  MEMORY_KINDS,
+  KIND_BY_LABEL,
   STATE_TO_STATUS,
   appendMemoryLogContent,
   deriveProvenance,
@@ -77,8 +79,7 @@ export {
 
 export const MAX_OUTPUT = 6000;
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const KIND_BY_LABEL = { 事实: "fact", 偏好: "preference", 待验证规律: "pattern", 项目经验: "lesson" };
-const LABEL_BY_KIND = { fact: "事实", preference: "偏好", pattern: "待验证规律", lesson: "项目经验" };
+const LABEL_BY_KIND = MEMORY_KINDS;
 const TRUST_ALIASES = {
   human: "human-reviewed",
   "human-reviewed": "human-reviewed",

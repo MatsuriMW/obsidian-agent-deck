@@ -79,8 +79,8 @@ test("discoverKimiCodeSessions discovers wire.jsonl + state.json + workspaces.js
     assert.equal(parsed.entries[1].text, "已检查 auth.js，发现一处空指针。");
     assert.equal(parsed.usages.length, 1);
     assert.deepEqual(
-      { inp: parsed.usages[0].inp, cache: parsed.usages[0].cache, out: parsed.usages[0].out },
-      { inp: 1500, cache: 5000, out: 450 },
+      { fresh: parsed.usages[0].fresh, cached: parsed.usages[0].cached, out: parsed.usages[0].out },
+      { fresh: 1500, cached: 5000, out: 450 },
     );
 
     const conv = buildKimiCodeConversation(`${sessions[0].wirePath}#sess-001`);
@@ -148,8 +148,8 @@ test("discoverKimiCodeSessions & parseKimiCodeSession support Desktop v2 (projec
     assert.equal(parsed.entries[1].text, "已定位到 agents/main/wire.jsonl 路径变更。");
     assert.equal(parsed.usages.length, 1);
     assert.deepEqual(
-      { inp: parsed.usages[0].inp, cache: parsed.usages[0].cache, out: parsed.usages[0].out },
-      { inp: 1000, cache: 3000, out: 120 },
+      { fresh: parsed.usages[0].fresh, cached: parsed.usages[0].cached, out: parsed.usages[0].out },
+      { fresh: 1000, cached: 3000, out: 120 },
     );
 
     const parsedProfile = parseKimiCodeSession([
@@ -167,8 +167,8 @@ test("discoverKimiCodeSessions & parseKimiCodeSession support Desktop v2 (projec
     assert.equal(parsedProfile.entries[1].text, "pong");
     assert.equal(parsedProfile.usages.length, 1);
     assert.deepEqual(
-      { id: parsedProfile.usages[0].id, inp: parsedProfile.usages[0].inp, cache: parsedProfile.usages[0].cache, out: parsedProfile.usages[0].out },
-      { id: "msg-live-1", inp: 23605, cache: 3840, out: 3 },
+      { id: parsedProfile.usages[0].id, fresh: parsedProfile.usages[0].fresh, cached: parsedProfile.usages[0].cached, out: parsedProfile.usages[0].out },
+      { id: "msg-live-1", fresh: 23605, cached: 3840, out: 3 },
     );
     assert.equal(parsedProfile.state, "wait");
 
@@ -215,8 +215,8 @@ test("discoverKimiCodeSessions & parseKimiCodeSession support Kimi CLI (~/.kimi/
     assert.equal(parsed.entries[1].tools[0].name, "Shell");
     assert.equal(parsed.usages.length, 1);
     assert.deepEqual(
-      { inp: parsed.usages[0].inp, cache: parsed.usages[0].cache, out: parsed.usages[0].out },
-      { inp: 450, cache: 1000, out: 80 },
+      { fresh: parsed.usages[0].fresh, cached: parsed.usages[0].cached, out: parsed.usages[0].out },
+      { fresh: 450, cached: 1000, out: 80 },
     );
     assert.ok(USAGE_CACHE_VERSION >= 23);
   } finally {

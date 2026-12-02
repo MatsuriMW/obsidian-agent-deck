@@ -1,6 +1,6 @@
 // User-facing destinations and lifecycle, independent of transport protocols.
 import { AGENTS } from "./constants.js";
-import { canDelegateDrop, getAgentCapability, hasAgentCapability } from "./agent-registry.js";
+import { canDelegateDrop, getAgentCapability, hasAgentCapability, listAgentsByCapability } from "./agent-registry.js";
 import { t } from "./i18n.js";
 
 export const activeJob = (job) => ["starting", "running", "needs-approval"].includes(job?.state);
@@ -23,11 +23,15 @@ const DESTINATION_IDS = {
   teleagent: ["desktop"],
 };
 
-const BACKGROUND_DEFAULT_AGENTS = new Set(["antigravity", "qoder", "hermes", "minimax", "cursor", "trae", "kimicode", "gemini", "t3code"]);
-
 export function destinations(agent) {
+  const hintKind = getAgentCapability(agent).desktopHintKind;
+  const desktopHint = hintKind === "paste"
+    ? t("复制任务并打开客户端，等待你粘贴发送。")
+    : hintKind === "dsh"
+      ? t("建立会话后打开 Harness；当前轮结束后在侧栏选择同一会话继续。")
+      : t("先执行首轮，结束后打开桌面中的同一会话；首轮期间避免两边同时发送。");
   const modes = {
-    desktop: { id: "desktop", label: t("在桌面客户端中聊"), hint: ["workbuddy", "qoder", "cursor", "trae", "kimicode", "teleagent"].includes(agent) ? t("复制任务并打开客户端，等待你粘贴发送。") : agent === "dsh" ? t("建立会话后打开 Harness；当前轮结束后在侧栏选择同一会话继续。") : t("先执行首轮，结束后打开桌面中的同一会话；首轮期间避免两边同时发送。") },
+    desktop: { id: "desktop", label: t("在桌面客户端中聊"), hint: desktopHint },
     background: { id: "background", label: t("后台执行"), hint: t("留在当前笔记，完成或需要处理时提醒。") },
     terminal: { id: "terminal", label: t("在终端中聊"), hint: t("打开交互终端，后续在终端继续。") },
   };
@@ -39,7 +43,7 @@ export function destinations(agent) {
 }
 
 export function defaultDestination(plugin, agent) {
-  if (BACKGROUND_DEFAULT_AGENTS.has(agent)) return "background";
+  if (listAgentsByCapability("backgroundDefault").includes(agent)) return "background";
   if (agent === "dsh") return "desktop";
   if (agent === "opencode") return plugin.settings?.delegate?.opencode?.openDesktop ? "desktop" : "background";
   if (agent === "codex") return plugin.settings?.delegate?.codex?.transport === "terminal" ? "terminal" : "desktop";
@@ -63,8 +67,9 @@ export function agentDropMeta(plugin, id, metaKey = false) {
 
 export function canOpenClient(session) {
   if (!session?.agent) return false;
-  if (session.agent === "antigravity" && session.transport === "acp") return false;
-  if (session.agent === "hermes" && session.app !== "cli" && session.app !== "terminal") return false;
+  const cap = getAgentCapability(session.agent);
+  if (Array.isArray(cap.nonResumableTransports) && cap.nonResumableTransports.includes(session.transport)) return false;
+  if (Array.isArray(cap.requiredClientApps) && !cap.requiredClientApps.includes(session.app)) return false;
   return true;
 }
 

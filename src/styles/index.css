@@ -23,9 +23,12 @@
 @import "./views/editor.css";
 @import "./views/keyword.css";
 @import "./views/record-views.css";
+@import "./views/fractal-board.css";
 @import "./views/settings.css";
-@import "./views/settings-dream.css";
 @import "./views/modals.css";
+@import "./views/conversation.css";
+@import "./views/workbench.css";
+@import "./views/reply-inbox.css";
 @import "./views/review.css";
 @import "./views/memory-board.css";
 @import "./views/memory-graph.css";

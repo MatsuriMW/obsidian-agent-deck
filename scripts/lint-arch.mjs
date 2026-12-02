@@ -31,16 +31,6 @@ export const FILE_SIZE_CAPS = {
     "host-bridge.js": 320,
     "client-bridge.js": 360,
     "locales/zh-TW.js": 2450,
-    "dream.js": 2000,
-    "project-workbench.js": 1900,
-    "journal.js": 1700,
-    "delegation.js": 1700,
-    "desktop-sessions.js": 1650,
-    "delegation-runners.js": 1650,
-    "fractal-board.js": 1560,
-    "memory-graph-view.js": 1420,
-    "usage-adapters.js": 1420,
-    "view.js": 1320,
   },
 };
 

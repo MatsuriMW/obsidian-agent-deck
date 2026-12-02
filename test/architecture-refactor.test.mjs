@@ -348,3 +348,24 @@ test("docs/specs/architecture-and-boundaries.md stays 100% synced with src/ modu
     `dead src/ references found in architecture-and-boundaries.md: ${deadRefs.join(", ")}`,
   );
 });
+
+test("all 21 agents stay synced across constants, journal block IDs, and note-hygiene filters", async () => {
+  const { AGENT_ORDER, DEFAULTS, agentBlockPrefix } = await import("../src/constants.js");
+  const { makeBlockId, isDeckBlockId, agentFromBlockId } = await import("../src/journal.js");
+  const { INTERNAL_BLOCK_ID_RE, isInternalTaskBlockId, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");
+
+  for (const id of AGENT_ORDER) {
+    assert.equal(Object.hasOwn(DEFAULTS.agents, id), true, `DEFAULTS.agents missing ${id}`);
+    assert.equal(Object.hasOwn(DEFAULTS.autoLogAgents, id), true, `DEFAULTS.autoLogAgents missing ${id}`);
+    const bid = makeBlockId(`seed-${id}`, id, "check");
+    assert.equal(bid.startsWith(`${agentBlockPrefix(id)}-`), true, `makeBlockId prefix mismatch for ${id}: ${bid}`);
+    assert.equal(isDeckBlockId(bid), true, `isDeckBlockId rejected ${id}: ${bid}`);
+    assert.equal(agentFromBlockId(bid), id, `agentFromBlockId failed for ${id}: ${bid}`);
+    assert.equal(INTERNAL_BLOCK_ID_RE.test(bid), true, `INTERNAL_BLOCK_ID_RE rejected ${id}: ${bid}`);
+    assert.equal(isInternalTaskBlockId(bid), true, `isInternalTaskBlockId rejected ${id}: ${bid}`);
+  }
+  const { AGENTS } = await import("../src/constants.js");
+  const realLinkLines = AGENT_ORDER.map((id) => `- 🔗 [${AGENTS[id].short}：demo](${AGENTS[id].deep}://open)`);
+  const idx = aiGeneratedLineIndices(realLinkLines);
+  assert.equal(idx.size, AGENT_ORDER.length, `AI_LINK_RE must match every agent in AGENT_ORDER`);
+});

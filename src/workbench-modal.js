@@ -7,8 +7,9 @@ import { t } from "./i18n.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { blockAt, blockTitle, ancestorLines } from "./delegation.js";
 import { uninstalledAgentsFor } from "./delegation-runners.js";
-import { resolveTaskProjectState } from "./dialog.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderEntries, projectFolderForName, resolveProjectForTask, sameFolder } from "./project-folders.js";
+import { collectFolderOptions, resolveTaskProjectState } from "./project-folder-picker.js";
+import { renderModalHead } from "./ui-primitives.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderForName, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { mentionTrigger, stripTaskMention } from "./task-mentions.js";
 import { destinations, defaultDestination } from "./workflow.js";
 import { JOURNAL_PROVIDERS, detectJournalProviders, resolveJournalProvider, runJournalModel } from "./llm.js";
@@ -485,20 +486,26 @@ export class ProjectWorkbenchModal extends Modal {
 
   render() {
     const { contentEl } = this;
-    const p = this.plugin;
     contentEl.empty();
-    const presets = resolveTeamPresets(p.settings);
+    const presets = resolveTeamPresets(this.plugin.settings);
     const roles = this.resolvedRoles();
     const agentPool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
 
-    const head = contentEl.createDiv({ cls: "ad-modalhead" });
-    head.createDiv({ cls: "ad-modalhead__title", text: t("项目协作工作台") });
-    head.createDiv({
-      cls: "ad-modalhead__sub",
-      text: t("配置 Agent 协作小队，拆解任务并在确认后并发派发，记录自动落盘到 Markdown"),
+    renderModalHead(contentEl, {
+      title: t("项目协作工作台"),
+      subtitle: t("配置 Agent 协作小队，拆解任务并在确认后并发派发，记录自动落盘到 Markdown"),
     });
+    this.renderMetaSection(contentEl);
+    this.renderTargetSection(contentEl);
+    this.renderTeamSection(contentEl, presets, roles, agentPool);
+    this.renderGoalSection(contentEl, roles, agentPool);
+    this.renderDraftSection(contentEl, agentPool);
+    this.renderFooterSection(contentEl);
+    this.updateActionCounts();
+  }
 
-    // 1. Project & workspace context
+  renderMetaSection(contentEl) {
+    const p = this.plugin;
     const metaGrid = contentEl.createDiv({ cls: "ad-wb-grid" });
     const projField = metaGrid.createDiv({ cls: "ad-field" });
     projField.createDiv({ cls: "ad-field__label", text: t("项目名称") });
@@ -530,9 +537,7 @@ export class ProjectWorkbenchModal extends Modal {
     };
     const cwdField = metaGrid.createDiv({ cls: "ad-field" });
     cwdField.createDiv({ cls: "ad-field__label", text: t("工作目录 (cwd)") });
-    const folderEntries = projectFolderEntries(p.settings);
-    const recentEntries = (p.projectFolderSuggestions?.(8) || [])
-      .filter((r) => r?.path && !folderEntries.some((e) => sameFolder(e.path, r.path)));
+    const { entries: folderEntries, recent: recentEntries } = collectFolderOptions(p.settings, p);
     let folderSel = null;
     if (folderEntries.length || recentEntries.length) {
       folderSel = cwdField.createEl("select", { cls: "ad-input" });
@@ -606,35 +611,39 @@ export class ProjectWorkbenchModal extends Modal {
         this.updateActionCounts();
       }
     };
+  }
 
+  renderTargetSection(contentEl) {
+    const p = this.plugin;
     if (this.targetLine >= 0 && this.targetPath) {
       const targetMeta = contentEl.createDiv({ cls: "ad-hint ad-wb-target" });
       targetMeta.textContent = t("写入位置：{path} 第 {line} 行下方（自动启用分形看板）", { path: this.targetPath, line: this.targetLine + 1 });
-    } else {
-      const targetField = contentEl.createDiv({ cls: "ad-field" });
-      targetField.createDiv({ cls: "ad-field__label", text: t("写入目标笔记") });
-      const targetRow = targetField.createDiv({ cls: "ad-wb-task__top" });
-      const targetInput = targetRow.createEl("input", {
-        cls: "ad-input ad-wb-task__title",
-        attr: { type: "text", placeholder: t("留空则写入今日日记"), value: this.targetPath },
-      });
-      targetInput.oninput = () => { this.targetPath = targetInput.value.trim(); };
-      const todayBtn = targetRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("今日日记"), attr: { type: "button" } });
-      todayBtn.onclick = () => {
-        this.targetPath = journalPath(this.app, p.settings);
+      return;
+    }
+    const targetField = contentEl.createDiv({ cls: "ad-field" });
+    targetField.createDiv({ cls: "ad-field__label", text: t("写入目标笔记") });
+    const targetRow = targetField.createDiv({ cls: "ad-wb-task__top" });
+    const targetInput = targetRow.createEl("input", {
+      cls: "ad-input ad-wb-task__title",
+      attr: { type: "text", placeholder: t("留空则写入今日日记"), value: this.targetPath },
+    });
+    targetInput.oninput = () => { this.targetPath = targetInput.value.trim(); };
+    const todayBtn = targetRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("今日日记"), attr: { type: "button" } });
+    todayBtn.onclick = () => {
+      this.targetPath = journalPath(this.app, p.settings);
+      this.render();
+    };
+    const activeFile = this.app.workspace.getActiveFile?.();
+    if (activeFile?.extension === "md" && activeFile.path !== this.targetPath) {
+      const curBtn = targetRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("当前笔记"), attr: { type: "button" } });
+      curBtn.onclick = () => {
+        this.targetPath = activeFile.path;
         this.render();
       };
-      const activeFile = this.app.workspace.getActiveFile?.();
-      if (activeFile?.extension === "md" && activeFile.path !== this.targetPath) {
-        const curBtn = targetRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("当前笔记"), attr: { type: "button" } });
-        curBtn.onclick = () => {
-          this.targetPath = activeFile.path;
-          this.render();
-        };
-      }
     }
+  }
 
-    // 2. Team preset & role routing
+  renderTeamSection(contentEl, presets, roles, agentPool) {
     const teamField = contentEl.createDiv({ cls: "ad-field" });
     teamField.createDiv({ cls: "ad-field__label", text: t("Agent 协作小队预设") });
     const presetRow = teamField.createDiv({ cls: "ad-wb-presets" });
@@ -737,8 +746,9 @@ export class ProjectWorkbenchModal extends Modal {
         text: t("自动续派管家生成的后续 TODO（最多 2 轮）"),
       });
     }
+  }
 
-    // 3. Goal & copilot planning
+  renderGoalSection(contentEl, roles, agentPool) {
     const goalField = contentEl.createDiv({ cls: "ad-field" });
     goalField.createDiv({ cls: "ad-field__label", text: t("项目目标 / 待拆解任务") });
     const goalArea = goalField.createEl("textarea", {
@@ -806,8 +816,9 @@ export class ProjectWorkbenchModal extends Modal {
         this.saveTeamPreference();
       };
     }
+  }
 
-    // 4. Editable draft list
+  renderDraftSection(contentEl, agentPool) {
     const draftField = contentEl.createDiv({ cls: "ad-field" });
     const draftHead = draftField.createDiv({ cls: "ad-wb-drafthead" });
     this._draftCountEl = draftHead.createDiv({ cls: "ad-field__label" });
@@ -938,8 +949,9 @@ export class ProjectWorkbenchModal extends Modal {
       }
       this.render();
     };
+  }
 
-    // Footer
+  renderFooterSection(contentEl) {
     const foot = contentEl.createDiv({ cls: "ad-modalfoot ad-wb-foot" });
     const skipWrap = foot.createEl("label", { cls: "ad-wb-steward__check ad-wb-footopt" });
     const skipCb = skipWrap.createEl("input", { attr: { type: "checkbox" } });
@@ -964,8 +976,6 @@ export class ProjectWorkbenchModal extends Modal {
     setLucide(this._goBtn.createSpan({ cls: "ad-btn__icon" }), "send");
     this._goBtnLabel = this._goBtn.createSpan();
     this._goBtn.onclick = () => this.commitTasks({ dispatch: true });
-
-    this.updateActionCounts();
   }
 
   onClose() {

@@ -1,23 +1,15 @@
 // Shared Dreaming memory entry parsing and path validation.
-import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { evidenceBlocks } from "./dream-evidence.js";
 import { loadProjectDomain, matchGlossary, reviseGlossary } from "./context-core/project-glossary.js";
 import { parseFrontmatter } from "./context-core/note-hygiene.js";
 import { normalizeLinkName } from "./memory-graph.js";
-import { memoryBase, parseSourceLine } from "./memory-store.js";
+import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "./memory-store.js";
 import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, terms } from "./memory-query-core.js";
 
-export const MEMORY_LABELS = {
-  fact: "事实",
-  preference: "偏好",
-  pattern: "待验证规律",
-  lesson: "项目经验",
-};
-
-const hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24);
-
-export const memoryId = (text) => "m-" + hash(text.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
+export { MEMORY_KINDS as MEMORY_LABELS, memoryIdOf as memoryId };
+const MEMORY_LABELS = MEMORY_KINDS;
+const memoryId = memoryIdOf;
 
 export function notePath(value) {
   const p = String(value || "").trim().replace(/\\/g, "/");

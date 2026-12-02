@@ -2,6 +2,7 @@
 // Pure text <-> entry helpers only; all vault IO stays in dream.js.
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
+import { unYamlStr } from "./outline.js";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
 import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./memory-query-core.js";
 
@@ -34,16 +35,46 @@ export function isReservedMemoryFile(nameOrPath = "") {
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
 }
 
+function sliceFrontmatter(raw) {
+  const text = String(raw ?? "").replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
+}
+
+function locateFrontmatterKey(fmLines, key) {
+  let keyStart = -1;
+  let keyEnd = -1;
+  let scalarVal = "";
+  const existing = [];
+  for (let i = 0; i < fmLines.length; i++) {
+    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(fmLines[i]);
+    if (!m || m[1] !== key) continue;
+    keyStart = i;
+    if (m[2]) {
+      scalarVal = unYamlStr(m[2]);
+      if (scalarVal) existing.push(scalarVal);
+      keyEnd = i + 1;
+      break;
+    }
+    keyEnd = i + 1;
+    while (keyEnd < fmLines.length && /^\s+-\s+/.test(fmLines[keyEnd])) {
+      const itemVal = unYamlStr(fmLines[keyEnd].replace(/^\s+-\s+/, ""));
+      if (itemVal) existing.push(itemVal);
+      keyEnd++;
+    }
+    break;
+  }
+  return { keyStart, keyEnd, scalarVal, existing };
+}
+
 // 清洗用户维护的提取规则文档：剥离 YAML frontmatter、Obsidian/HTML 注释，保留纯净指引并限长。
 export function extractMemoryRules(raw = "", maxChars = 1500) {
-  const text = String(raw || "").replace(/\r\n/g, "\n");
+  const { text, lines, end } = sliceFrontmatter(raw);
   if (!text.trim()) return "";
-  const lines = text.split("\n");
-  let bodyStart = 0;
-  if (lines[0]?.trim() === "---") {
-    const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-    if (end > 0) bodyStart = end + 1;
-  }
+  const bodyStart = end > 0 ? end + 1 : 0;
   const cleaned = lines
     .slice(bodyStart)
     .join("\n")
@@ -58,6 +89,8 @@ export const OVERVIEW_START = "<!-- ad:memory:start -->";
 export const OVERVIEW_END = "<!-- ad:memory:end -->";
 export const MEMORY_STATES = ["有效", "已拒绝", "已被替代"];
 export const MEMORY_KINDS = { fact: "事实", preference: "偏好", pattern: "待验证规律", lesson: "项目经验" };
+export { MEMORY_KINDS as MEMORY_LABELS };
+export const KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
 export const STATE_TO_STATUS = { 有效: "active", 已被替代: "deprecated", 已拒绝: "rejected" };
 export const STATUS_TO_STATE = { active: "有效", proposed: "有效", stable: "有效", confirmed: "有效", deprecated: "已被替代", superseded: "已被替代", rejected: "已拒绝" };
 const VALID_PROVENANCE = new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
@@ -130,12 +163,6 @@ export function memoryFileName({ date, text, shortTitle = "", preferShort = fals
 // `[[双链]]` 裸写进 YAML 会被当成嵌套数组，整段 frontmatter 解析失败，所以列表项一律加引号。
 export function yamlStr(value) {
   return `"${String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
-// 读回时去掉外层引号并还原转义，保证序列化/解析对称。
-function unYamlStr(value) {
-  const text = String(value ?? "").trim();
-  return text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1).replace(/\\(["\\])/g, "$1") : text;
 }
 
 function oneLine(value) {
@@ -297,13 +324,11 @@ export function projectMemoryRevisions(entries) {
 
 // Tolerant of user-added frontmatter, OKF v0.2 nested/inline attributes & Base-created rows.
 export function parseMemoryFile(content) {
-  const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return null;
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return null;
+  const { fmLines, bodyLines } = sliceFrontmatter(content);
+  if (!fmLines) return null;
   const meta = {};
   let list = "";
-  for (const line of lines.slice(1, end)) {
+  for (const line of fmLines) {
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) { const key = m[1]; list = m[2] ? "" : key; meta[key] = m[2] ? unYamlStr(m[2]) : []; continue; }
     const item = /^\s+-\s*(.*)$/.exec(line);
@@ -314,7 +339,7 @@ export function parseMemoryFile(content) {
     }
   }
   const str = (v) => (typeof v === "string" ? v.trim() : "");
-  const body = lines.slice(end + 1);
+  const body = bodyLines;
   const bodyText = body.find((l) => l.trim() && l.trim() !== "## 证据")?.trim() || "";
   const title = str(meta.title);
   const typeRaw = str(meta.type);
@@ -391,17 +416,15 @@ export function parseMemoryFile(content) {
 
 // 兼容 Obsidian Bases 行内新建/编辑：补齐缺失的 state/date/type/kind/id，并保持 title 与正文同步。
 export function reconcileMemoryFile(content, { today = "" } = {}) {
-  const raw = String(content ?? "").replace(/\r\n/g, "\n");
-  const lines = raw.split("\n");
+  const { text: raw, lines, fmLines: slicedFm, bodyLines: slicedBody } = sliceFrontmatter(content);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(today) ? today : new Date().toISOString().slice(0, 10);
 
   let fmLines = [], bodyLines = lines;
   const meta = {}, keyOrder = [], listValues = new Map();
   if (lines[0]?.trim() === "---") {
-    const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-    if (end < 0) return null;
-    fmLines = lines.slice(1, end);
-    bodyLines = lines.slice(end + 1);
+    if (!slicedFm) return null;
+    fmLines = slicedFm;
+    bodyLines = slicedBody;
     let activeList = "";
     for (const line of fmLines) {
       const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
@@ -477,7 +500,7 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
     } else {
       const v = nextMeta[key];
       if (v === undefined || v === "") outFm.push(`${key}:`);
-      else if (typeof v === "string" && (/[:#\r\n]/.test(v) || /^[\s[\]{}*&!|>'"%@`]/.test(v))) outFm.push(`${key}: ${yamlStr(v)}`);
+      else if (typeof v === "string") outFm.push(`${key}: ${yamlScalar(v)}`);
       else outFm.push(`${key}: ${v}`);
     }
   }
@@ -736,8 +759,6 @@ export function renderMemoryProfileNote(entries = [], { at = "", hitStats = null
   ].join("\n");
 }
 
-const KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
-
 export function inferMemoryKind(text = "", hint = "") {
   const h = String(hint || "").trim().toLowerCase();
   if (MEMORY_KINDS[h]) return h;
@@ -850,16 +871,13 @@ export function parseMarkdownToMemories(docs = [], { defaultDate = "" } = {}) {
       push({ ...single, date: single.date || doc.date });
       continue;
     }
-    const lines = raw.split("\n");
+    const { lines, fmLines, end } = sliceFrontmatter(raw);
     let bodyStart = 0, fmDate = doc.date || "";
-    if (lines[0]?.trim() === "---") {
-      const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-      if (end > 0) {
-        bodyStart = end + 1;
-        for (const l of lines.slice(1, end)) {
-          const m = /^(?:date|updated_at|created_at|synced_at):\s*"?(\d{4}-\d{2}-\d{2})/.exec(l.trim());
-          if (m) { fmDate = m[1]; break; }
-        }
+    if (fmLines && end > 0) {
+      bodyStart = end + 1;
+      for (const l of fmLines) {
+        const m = /^(?:date|updated_at|created_at|synced_at):\s*"?(\d{4}-\d{2}-\d{2})/.exec(l.trim());
+        if (m) { fmDate = m[1]; break; }
       }
     }
     const label = String(doc.path || doc.name || "外部导入").replace(/\.md$/i, "");
@@ -934,33 +952,10 @@ export function parseMarkdownToMemories(docs = [], { defaultDate = "" } = {}) {
 export function appendFrontmatterLinks(raw, key, links = []) {
   const cleanLinks = (Array.isArray(links) ? links : [links]).map(oneLine).filter(Boolean);
   if (!cleanLinks.length) return null;
-  const text = String(raw || "").replace(/\r\n/g, "\n");
-  const lines = text.split("\n");
-  if (lines[0]?.trim() !== "---") return null;
-  const fmEnd = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (fmEnd < 0) return null;
+  const { text, fmLines, bodyLines } = sliceFrontmatter(raw);
+  if (!fmLines) return null;
 
-  const origFm = lines.slice(1, fmEnd);
-  const keyRe = new RegExp(`^${key}:(?:\\s*(.*))?$`);
-  const existing = [];
-  let keyStart = -1;
-  let keyEnd = -1;
-  let scalarVal = "";
-  for (let i = 0; i < origFm.length; i++) {
-    const m = keyRe.exec(origFm[i]);
-    if (!m) continue;
-    keyStart = i;
-    scalarVal = unYamlStr(m[1] || "");
-    if (scalarVal) existing.push(scalarVal);
-    keyEnd = i + 1;
-    while (keyEnd < origFm.length && /^\s+-\s+/.test(origFm[keyEnd])) {
-      const itemVal = unYamlStr(origFm[keyEnd].replace(/^\s+-\s+/, ""));
-      if (itemVal) existing.push(itemVal);
-      keyEnd++;
-    }
-    break;
-  }
-
+  const { keyStart, keyEnd, scalarVal, existing } = locateFrontmatterKey(fmLines, key);
   const seen = new Set(existing.map((v) => (normalizeLinkName(v) || oneLine(v)).toLowerCase()).filter(Boolean));
   const toAdd = [];
   for (const link of cleanLinks) {
@@ -971,7 +966,7 @@ export function appendFrontmatterLinks(raw, key, links = []) {
   }
   if (!toAdd.length) return null;
 
-  const nextFm = origFm.slice();
+  const nextFm = fmLines.slice();
   if (keyStart >= 0) {
     if (scalarVal && keyEnd === keyStart + 1) {
       const merged = [scalarVal, ...toAdd].map((v) => `  - ${yamlStr(v)}`);
@@ -983,56 +978,31 @@ export function appendFrontmatterLinks(raw, key, links = []) {
     nextFm.push(`${key}:`, ...toAdd.map((v) => `  - ${yamlStr(v)}`));
   }
 
-  const out = ["---", ...nextFm, "---", ...lines.slice(fmEnd + 1)].join("\n");
+  const out = ["---", ...nextFm, "---", ...bodyLines].join("\n");
   return out === text ? null : out;
 }
 
 export function removeFrontmatterLinks(raw, key, targets = []) {
-  const text = String(raw || "");
   const cleanTargets = new Set(
     (Array.isArray(targets) ? targets : [])
       .map((l) => (normalizeLinkName(l) || oneLine(l)).toLowerCase())
       .filter(Boolean),
   );
   if (!cleanTargets.size) return null;
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return null;
-  const fmEnd = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (fmEnd < 0) return null;
+  const { text, fmLines, bodyLines } = sliceFrontmatter(raw);
+  if (!fmLines) return null;
 
-  const origFm = lines.slice(1, fmEnd);
-  let keyStart = -1;
-  let keyEnd = -1;
-  let scalarVal = "";
-  const existing = [];
-  for (let i = 0; i < origFm.length; i++) {
-    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(origFm[i]);
-    if (!m || m[1] !== key) continue;
-    keyStart = i;
-    if (m[2]) {
-      scalarVal = unYamlStr(m[2]);
-      if (scalarVal) existing.push(scalarVal);
-      keyEnd = i + 1;
-      break;
-    }
-    keyEnd = i + 1;
-    while (keyEnd < origFm.length && /^\s+-\s+/.test(origFm[keyEnd])) {
-      const itemVal = unYamlStr(origFm[keyEnd].replace(/^\s+-\s+/, ""));
-      if (itemVal) existing.push(itemVal);
-      keyEnd++;
-    }
-    break;
-  }
+  const { keyStart, keyEnd, existing } = locateFrontmatterKey(fmLines, key);
   if (keyStart < 0) return null;
   const kept = existing.filter((v) => !cleanTargets.has((normalizeLinkName(v) || oneLine(v)).toLowerCase()));
   if (kept.length === existing.length) return null;
-  const nextFm = origFm.slice();
+  const nextFm = fmLines.slice();
   if (!kept.length) {
     nextFm.splice(keyStart, keyEnd - keyStart);
   } else {
     nextFm.splice(keyStart, keyEnd - keyStart, `${key}:`, ...kept.map((v) => `  - ${yamlStr(v)}`));
   }
-  const out = ["---", ...nextFm, "---", ...lines.slice(fmEnd + 1)].join("\n");
+  const out = ["---", ...nextFm, "---", ...bodyLines].join("\n");
   return out === text ? null : out;
 }
 

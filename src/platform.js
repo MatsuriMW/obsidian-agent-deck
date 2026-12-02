@@ -314,3 +314,23 @@ export function rmTempDirSync(dir, { fsMod = fs, maxRetries = 20, retryDelay = 5
     fsMod.rmSync(dir, { recursive: true, force: true, maxRetries, retryDelay });
   } catch { /* best-effort temp cleanup */ }
 }
+
+/**
+ * Normalize Unix seconds, Unix milliseconds, numeric strings, or ISO date strings into epoch milliseconds.
+ */
+export function toEpochMs(value) {
+  if (value == null || value === "") return 0;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+  }
+  const s = String(value).trim();
+  if (!s) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+  }
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}

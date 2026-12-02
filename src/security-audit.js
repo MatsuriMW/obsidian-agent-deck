@@ -8,7 +8,7 @@ import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
 import { desktopQuery, desktopTime, hermesTime } from "./desktop-sessions.js";
-import { AGENTS } from "./constants.js";
+import { AGENTS, isDelegatedSession } from "./constants.js";
 import { t } from "./i18n.js";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
@@ -623,7 +623,7 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
     if (!fc || !fc.path || !fc.agent || fc.sub) continue;
     if (onlyAgent && fc.agent !== onlyAgent) continue;
     const meta = metaMap.get(fc.sid) || {};
-    if (plugin?.usage?.delegatedOwnerOf?.(fc.sid, fc.agent) || (fc.agent !== "t3code" && plugin?.usage?.t3OwnerOf?.(fc.sid))) continue;
+    if (isDelegatedSession(plugin?.usage, fc.sid, fc.agent)) continue;
     const lastAt = meta.lastAt || fc.mtime || 0;
     if (cutoff && lastAt && lastAt < cutoff) continue;
 

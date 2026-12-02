@@ -359,13 +359,11 @@ export function renderMemoryMcpCard(tab, body) {
     renderHooks();
   }
 
-  const mcpMore = tab.subDetails(mcpCard, "mcp-manual", t("手动复制配置与 CLI 命令"));
+  const mcpMore = tab.subDetails(mcpCard, "mcp-manual", t("手动复制配置与 CLI 命令"), false, t("手动复制配置"));
   const mcpBtns = mcpMore.createDiv({ cls: "ad-btnrow" });
   tab.bigButton(mcpBtns, t("复制 MCP 配置 JSON"), () => p.copyMcpConfig?.("json", { allowWrite: mcpAllowWrite }), "ad-btn--compact");
   tab.bigButton(mcpBtns, t("复制 Claude Code 命令"), () => p.copyMcpConfig?.("claude", { allowWrite: mcpAllowWrite }), "ad-btn--compact");
   tab.bigButton(mcpBtns, t("复制 CLI 查询示例"), () => p.copyMcpConfig?.("cli"), "ad-btn--compact");
-  mcpCard.appendChild(mcpMore.parentElement);
-  tab.registerToc(mcpMore.parentElement, t("手动复制配置"));
 }
 
 export function renderExperimentalTab(tab, body) {

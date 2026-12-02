@@ -12,7 +12,7 @@ import { updateNote } from "./note-updates.js";
 // 不进撤销记录；正在用输入法打字的那一下不写，等下一轮。
 
 import { isMarkdownView } from "./host-bridge.js";
-import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs } from "./constants.js";
+import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { ensureTopRule } from "./organize-journal.js";
@@ -199,6 +199,24 @@ export class JournalSync {
     finally { this._running = null; }
   }
 
+  transformNoteText(text, taskIds = new Map()) {
+    let next = text;
+    this._reopenedInPass = false;
+    this._stateDirtyInPass = false;
+    if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
+    if (this.cfg.agentKw !== false) next = this.keywords(next);
+    const stateDirty = Boolean(this._reopenedInPass || this._stateDirtyInPass);
+    if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
+    if (this.cfg.kidBlocks !== false) {
+      next = this.spawnAll(next);
+      next = this.subsIntoAll(next);
+      next = this.sides(next);
+    }
+    next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
+    next = safeTopRule(J.cleanCompletedIdentifiers(next));
+    return { next, stateDirty };
+  }
+
   async syncNotes() {
     let updated = false;
     let stateDirty = false;
@@ -209,17 +227,9 @@ export class JournalSync {
         const text = cm.state.doc.toString();
         const taskIds = this.cfg.resultBack !== false ? await this.prepareTaskIds(text) : new Map();
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
-        let next = text;
-        this._reopenedInPass = false;
-        this._stateDirtyInPass = false;
-        if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
-        if (this.cfg.agentKw !== false) next = this.keywords(next);
-        if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
-        if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
-        if (this.cfg.kidBlocks !== false) { next = this.spawnAll(next); next = this.subsIntoAll(next); next = this.sides(next); }
-        next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
-        next = safeTopRule(J.cleanCompletedIdentifiers(next));
-        if (next !== text && this.replace(view, text, next)) updated = true;
+        const res = this.transformNoteText(text, taskIds);
+        if (res.stateDirty) stateDirty = true;
+        if (res.next !== text && this.replace(view, text, res.next)) updated = true;
       }
       const file = this.todayJournal();
       if (file && !this.isOpen(file)) {
@@ -228,19 +238,10 @@ export class JournalSync {
           ? await this.prepareTaskIds(await this.p.readNote(file.path)) : new Map();
         await updateNote(this.p, file.path, text => {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-          let next = text;
-          this._reopenedInPass = false;
-          this._stateDirtyInPass = false;
-          if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
-          if (this.cfg.agentKw !== false) next = this.keywords(next);
-          if (this._reopenedInPass || this._stateDirtyInPass) stateDirty = true;
-          if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
-          next = this.spawnAll(next);
-          next = this.sides(next);
-          next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
-          next = safeTopRule(J.cleanCompletedIdentifiers(next));
-          if (next !== text) updated = true;
-          return next;
+          const res = this.transformNoteText(text, taskIds);
+          if (res.stateDirty) stateDirty = true;
+          if (res.next !== text) updated = true;
+          return res.next;
         });
       }
       if (stateDirty) this.p.saveSettings?.().catch?.(() => {});
@@ -323,7 +324,7 @@ export class JournalSync {
     for (const [sid, rec] of Object.entries(daySt)) {
       if (!rec || rec.skip || rec.gone || this.usage?.isSubagentSession?.(sid)) continue;
       const selfAgent = rec.agent || this.usage?.meta?.get?.(sid)?.agent || "";
-      if (this.usage?.delegatedOwnerOf?.(sid, selfAgent) || (selfAgent && selfAgent !== "t3code" && this.usage?.t3OwnerOf?.(sid))) continue;
+      if (isDelegatedSession(this.usage, sid, selfAgent)) continue;
       if ((rec.blockId && text.includes(`^${rec.blockId}`)) || (rec.key && J.findTask(text, rec.key, rec.blockId, sid))) {
         if (!targets.has(sid)) targets.set(sid, { blockId: rec.blockId || "", key: rec.key || "" });
       }
@@ -522,7 +523,7 @@ export class JournalSync {
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
         const m = this.usage.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";
-        if (this.usage?.delegatedOwnerOf?.(sid, selfAgent) || (selfAgent && selfAgent !== "t3code" && this.usage?.t3OwnerOf?.(sid))) continue;
+        if (isDelegatedSession(this.usage, sid, selfAgent)) continue;
         const found = J.findTask(text, rec.key, rec.blockId || "", sid);
         if (!found || J.isManualTask(this.cfg, ls[found.line])) continue;
         if (rec.blockId && found.blockId && found.blockId !== rec.blockId && J.findSessionTask(text, sid)?.line !== found.line) continue;
@@ -670,6 +671,24 @@ export class JournalSync {
     return text;
   }
 
+  scanLinkOwnerKids(lines, sid) {
+    const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
+    const n = at < 0 ? -1 : J.markOwner(lines, at);
+    if (n < 0) return null;
+    const base = J.width(lines[n]);
+    const kidW = J.width(lines[at]);
+    const kidInd = (/^\s*/.exec(lines[at]) || [""])[0];
+    const unit = kidInd.includes("\t") ? "\t" : " ".repeat(Math.max(2, kidW - base));
+    const end = J.subtreeLastLine(lines, n);
+    const kids = [];
+    for (let i = n + 1; i <= end; i++) {
+      if (J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
+      if (/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) continue;
+      kids.push(i);
+    }
+    return { at, n, base, kidW, kidInd, unit, end, kids };
+  }
+
   spawnInto(text, sid) {
     const me = this.usage.deskBySid.get(sid);
     if (!me || !text.includes(sid)) return text;
@@ -682,15 +701,9 @@ export class JournalSync {
     const step = () => {
       const todo = spawned.filter((d) => !lines.some((l) => { const k = J.parseLink(l); return k && k.sid === d.sid; }));
       if (!todo.length) return false;
-      const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
-      const n = at < 0 ? -1 : J.markOwner(lines, at);
-      if (n < 0) return false;
-      const base = J.width(lines[n]), kidW = J.width(lines[at]), kidInd = (/^\s*/.exec(lines[at]) || [""])[0];
-      const unit = kidInd.includes("\t") ? "\t" : " ".repeat(Math.max(2, kidW - base));
-      let end = n;
-      for (let i = n + 1; i < lines.length; i++) { if (!lines[i].trim()) continue; if (J.width(lines[i]) <= base) break; end = i; }
-      const kids = [];
-      for (let i = n + 1; i <= end; i++) if (J.width(lines[i]) === kidW && J.LIST_RE.test(lines[i]) && !/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) kids.push(i);
+      const scope = this.scanLinkOwnerKids(lines, sid);
+      if (!scope) return false;
+      const { kidInd, unit, end, kids } = scope;
       const d = todo[0];
       const name = String(d.title || "").trim() || "没起名的会话";
       const mine = kids.find((i) => {
@@ -725,12 +738,7 @@ export class JournalSync {
   }
 
   kidTodos(lines, n) {
-    const base = J.width(lines[n]);
-    for (let i = n + 1; i < lines.length; i++) {
-      if (!lines[i].trim()) continue;
-      return J.width(lines[i]) > base;
-    }
-    return false;
+    return J.hasDescendants(lines, n);
   }
 
 
@@ -776,19 +784,9 @@ export class JournalSync {
     if (!subs.length) return text;
     const lines = text.split("\n");
     const step = () => {
-      const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
-      const n = at < 0 ? -1 : J.markOwner(lines, at);
-      if (n < 0) return false;
-      const base = J.width(lines[n]), kidW = J.width(lines[at]), kidInd = (/^\s*/.exec(lines[at]) || [""])[0];
-      const unit = kidInd.includes("\t") ? "\t" : " ".repeat(Math.max(2, kidW - base));
-      let end = n;
-      for (let i = n + 1; i < lines.length; i++) { if (!lines[i].trim()) continue; if (J.width(lines[i]) <= base) break; end = i; }
-      const kids = [];
-      for (let i = n + 1; i <= end; i++) {
-        if (J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
-        if (/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) continue;
-        kids.push(i);
-      }
+      const scope = this.scanLinkOwnerKids(lines, sid);
+      if (!scope) return false;
+      const { kidInd, unit, end, kids } = scope;
       const known = new Map(), claimed = new Set();
       for (const k of kids) {
         const mark = J.childMark(lines, k, (l) => { const id = J.kidIdent(l); return id && id.kind === "sub" ? id : null; });
@@ -862,18 +860,12 @@ export class JournalSync {
 
   sideInto(text, sid) {
     const lines = text.split("\n");
-    const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
-    if (at < 0) return text;
-    const n = J.markOwner(lines, at);
-    if (n < 0) return text;
-    const base = J.width(lines[n]), kidW = J.width(lines[at]), kidInd = (/^\s*/.exec(lines[at]) || [""])[0];
-    const unit = kidInd.includes("\t") ? "\t" : " ".repeat(Math.max(2, kidW - base));
-    let end = n;
-    for (let i = n + 1; i < lines.length; i++) { if (!lines[i].trim()) continue; if (J.width(lines[i]) <= base) break; end = i; }
+    const scope = this.scanLinkOwnerKids(lines, sid);
+    if (!scope) return text;
+    let { end } = scope;
+    const { kidInd, unit, kids } = scope;
     const known = new Map();
-    for (let i = n + 1; i <= end; i++) {
-      if (J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
-      if (/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) continue;
+    for (const i of kids) {
       const mark = J.kidUnder(lines, i);
       if (mark && mark.kind === "side") known.set(String(mark.id), { block: i, mark: mark.line, ...mark });
     }

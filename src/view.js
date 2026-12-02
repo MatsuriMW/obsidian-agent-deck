@@ -1,12 +1,16 @@
 // Agent Deck — the sidebar dashboard.
 
 import { agentDropMeta, workspaceLabel } from "./workflow.js";
-import { ItemView, Menu, Modal } from "obsidian";
-import { AGENTS, AGENT_ORDER, fmtMin, fmtTok, timeAgo, truncate, dayKey, dayKeyToday, dayMinute, startOfDay } from "./constants.js";
+import { ItemView, Menu } from "obsidian";
+import { AGENTS, AGENT_ORDER, fmtMin, fmtTok, timeAgo, truncate, dayKey, dayKeyToday } from "./constants.js";
 import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { SESSION_MIME } from "./editor.js";
+import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars } from "./view-charts.js";
+import { AgentCardsModal } from "./view-modals.js";
 import { t } from "./i18n.js";
+
+export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
 import { countFocusActive, isAmbientSession, resolveWipLimit, splitFocusAndAmbient } from "./staged-queue.js";
 import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
@@ -803,49 +807,12 @@ export class AgentDeckView extends ItemView {
 
   // 今天哪几段在用：从第一段所在的整点画到现在，每个 Agent 一条
   dayTimeline(parent, today) {
-    const p = this.plugin;
-    const start = startOfDay(Date.now(), p.settings);
-    const nowMin = dayMinute(Date.now(), p.settings);
-    const first = Math.min(...(today.segs || []).map((s) => s[0]), nowMin);
-    const from = Math.floor(first / 60) * 60;
-    const to = Math.max(Math.ceil(nowMin / 60) * 60, from + 180);
-    const span = to - from;
-    const clock = (m) => { const d = new Date(start + m * 60000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-    const box = parent.createDiv({ cls: "ad-day" });
-    const lanes = AGENT_ORDER.filter((id) => today.by && today.by[id] && (today.by[id].segs || []).length);
-    for (const id of lanes) {
-      const a = AGENTS[id];
-      const lane = box.createDiv({ cls: "ad-day__lane", attr: { "aria-label": `${a.name} ${fmtMin(today.by[id].wall)}` } });
-      for (const [s, e] of today.by[id].segs) {
-        const seg = lane.createDiv({ cls: "ad-day__seg" });
-        seg.style.left = `${((s - from) / span) * 100}%`;
-        seg.style.width = `${(Math.max(e - s, 2) / span) * 100}%`;
-        seg.style.background = a.color;
-        seg.title = `${a.name} ${clock(s)}–${clock(e)}`;
-      }
-    }
-    const now = box.createDiv({ cls: "ad-day__now" });
-    now.style.left = `${((nowMin - from) / span) * 100}%`;
-    const ticks = box.createDiv({ cls: "ad-day__ticks" });
-    ticks.createSpan({ text: clock(from) });
-    ticks.createSpan({ text: clock(Math.round((from + to) / 2)) });
-    ticks.createSpan({ text: t("现在") });
+    renderDayTimeline(this.plugin, parent, today);
   }
 
   // 今天花时间最多的三个项目
   topProjects(parent, today) {
-    const rows = Object.entries(today.proj || {}).filter(([, v]) => v.min >= 1).sort((a, b) => b[1].min - a[1].min).slice(0, 3);
-    if (!rows.length) return;
-    const max = rows[0][1].min;
-    const box = parent.createDiv({ cls: "ad-projs" });
-    for (const [name, v] of rows) {
-      const row = box.createDiv({ cls: "ad-proj" });
-      row.setAttr("title", t("{project} · 今天 {time}", { project: name || "—", time: fmtMin(v.min) }));
-      row.createSpan({ cls: "ad-proj__name", text: name || "—" });
-      const bar = row.createDiv({ cls: "ad-proj__bar" });
-      bar.createDiv({ cls: "ad-proj__fill" }).style.width = `${(v.min / max) * 100}%`;
-      row.createSpan({ cls: "ad-proj__min", text: fmtMin(v.min) });
-    }
+    renderTopProjects(parent, today);
   }
 
   agentCard(parent, id, today, mode = "grid") {
@@ -984,62 +951,11 @@ export class AgentDeckView extends ItemView {
   }
 
   sparkline(parent, agent) {
-    const p = this.plugin;
-    const days = p.store.range(14, p.settings);
-    const vals = days.map((d) => (d.by && d.by[agent] ? d.by[agent].wall : 0));
-    const max = Math.max(1, ...vals);
-    const w = 120, h = 26, gap = 2, bw = (w - gap * (vals.length - 1)) / vals.length;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    svg.setAttribute("class", "ad-spark__svg");
-    vals.forEach((v, i) => {
-      const bh = v ? Math.max(2, (v / max) * (h - 3)) : 1.5;
-      const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-      r.setAttribute("x", String(i * (bw + gap)));
-      r.setAttribute("y", String(h - bh));
-      r.setAttribute("width", String(bw));
-      r.setAttribute("height", String(bh));
-      r.setAttribute("rx", "1.2");
-      r.setAttribute("fill", v ? "var(--ad-agent)" : "var(--background-modifier-border)");
-      r.setAttribute("opacity", v ? "0.85" : "0.5");
-      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-      title.textContent = `${days[i].key} · ${fmtMin(v)}`;
-      r.appendChild(title);
-      svg.appendChild(r);
-    });
-    parent.appendChild(svg);
+    renderSparkline(this.plugin, parent, agent);
   }
 
   usageBars(parent) {
-    const p = this.plugin;
-    const days = p.store.range(14, p.settings);
-    const max = Math.max(1, ...days.map((d) => d.wall || 0));
-    const box = parent.createDiv({ cls: "ad-bars" });
-    for (const d of days) {
-      const col = box.createDiv({ cls: "ad-bar" });
-      const stack = col.createDiv({ cls: "ad-bar__stack" });
-      const total = d.wall || 0;
-      if (total) {
-        const agents = AGENT_ORDER.filter((id) => d.by && d.by[id] && d.by[id].wall > 0);
-        for (const id of agents) {
-          const a = AGENTS[id];
-          const seg = stack.createDiv({ cls: "ad-bar__seg" });
-          seg.style.height = `${((d.by[id].wall || 0) / max) * 100}%`;
-          seg.style.background = a.color;
-          seg.title = `${d.key} · ${a.name} ${fmtMin(d.by[id].wall)}`;
-        }
-      } else {
-        stack.createDiv({ cls: "ad-bar__zero" });
-      }
-      col.createDiv({ cls: "ad-bar__label", text: d.key.slice(5).replace("_", "/") });
-    }
-    const legend = parent.createDiv({ cls: "ad-legend" });
-    for (const id of AGENT_ORDER) {
-      const a = AGENTS[id];
-      const item = legend.createSpan({ cls: "ad-legend__item" });
-      item.createSpan({ cls: "ad-legend__dot", attr: { style: `background:${a.color}` } });
-      item.createSpan({ text: a.short });
-    }
+    renderUsageBars(this.plugin, parent);
   }
 
   sessionCard(parent, s, compact, depth = 0) {
@@ -1226,59 +1142,6 @@ export class AgentDeckView extends ItemView {
     e.createDiv({ cls: "ad-empty__title", text: title });
     if (sub) e.createDiv({ cls: "ad-empty__sub", text: sub });
   }
-}
-
-export class AgentCardsModal extends Modal {
-  constructor(view) { super(view.app); this.view = view; this.modalEl.addClass("ad-cardmanager-dialog"); }
-
-  onOpen() { this.render(); }
-
-  render() {
-    const el = this.contentEl;
-    el.empty();
-    el.addClass("ad-modal", "ad-cardmanager");
-    el.createEl("h3", { text: t("管理 Agent 卡片") });
-    el.createDiv({ cls: "ad-muted", text: t("置顶的 Agent 始终在最上面，未置顶时运行中的优先。同一优先级内可拖动排序。移除不影响追踪和会话。") });
-    const view = this.view;
-    const { hidden, pinned } = view.agentLayout();
-    const visible = view.visibleAgentIds();
-    const change = async (fn) => { await view.updateAgentCards(fn); this.render(); };
-    const button = (parent, label, icon, run, disabled = false) => {
-      const b = parent.createEl("button", { cls: "ad-linkbtn", attr: { "aria-label": label, title: label } });
-      setLucide(b, icon);
-      b.disabled = disabled;
-      b.onclick = run;
-    };
-    const list = el.createDiv({ cls: "ad-cardmanager__list" });
-    if (!visible.length) list.createDiv({ cls: "ad-muted", text: t("还没有 Agent 卡片，点「管理」添加。") });
-    for (const id of visible) {
-      const row = list.createDiv({ cls: "ad-cardmanager__row", attr: { "data-agent": id } });
-      agentIcon(row.createSpan({ cls: "ad-glyph" }), id);
-      row.createSpan({ cls: "ad-cardmanager__name", text: AGENTS[id].name });
-      const group = visible.filter((x) => view.agentPriority(x) === view.agentPriority(id));
-      const i = group.indexOf(id);
-      button(row, t("上移"), "arrow-up", async () => { await view.moveAgentCard(id, group[i - 1]); this.render(); }, i === 0);
-      button(row, t("下移"), "arrow-down", async () => { await view.moveAgentCard(id, group[i + 1], true); this.render(); }, i === group.length - 1);
-      button(row, pinned.includes(id) ? t("取消置顶") : t("置顶卡片"), pinned.includes(id) ? "pin-off" : "pin", () => change((layout) => { layout.pinned = pinned.includes(id) ? layout.pinned.filter((x) => x !== id) : [...layout.pinned, id]; }));
-      button(row, t("从侧边栏移除"), "minus", () => change((layout) => { layout.hidden.push(id); }));
-    }
-    el.createEl("h4", { text: t("添加卡片") });
-    const addable = hidden.filter((id) => view.plugin.agentEnabled(id));
-    if (!addable.length) el.createDiv({ cls: "ad-muted", text: t("所有可用的 Agent 都已添加。") });
-    for (const id of addable) {
-      const row = el.createDiv({ cls: "ad-cardmanager__row", attr: { "data-agent": id } });
-      agentIcon(row.createSpan({ cls: "ad-glyph" }), id);
-      row.createSpan({ cls: "ad-cardmanager__name", text: AGENTS[id].name });
-      const add = row.createEl("button", { cls: "ad-linkbtn", text: t("添加到侧边栏") });
-      add.onclick = () => change((layout) => { layout.hidden = layout.hidden.filter((x) => x !== id); });
-    }
-    const foot = el.createDiv({ cls: "ad-modalfoot" });
-    const settings = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("Agent 设置"), attr: { type: "button" } });
-    settings.onclick = () => { this.close(); view.plugin.openSettings("record"); };
-    foot.createEl("button", { cls: "ad-btn ad-btn--cta", text: t("完成"), attr: { type: "button" } }).onclick = () => this.close();
-  }
-
-  onClose() { this.contentEl.empty(); }
 }
 
 function stateChip(s) {

@@ -7,10 +7,20 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
-import { findNodeBinary, readHooksJson } from "./cursor-sessions.js";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
+import {
+  HOOK_SCRIPT_HELPERS_SRC,
+  buildHookConversation,
+  findNodeBinary,
+  hookScriptPersistSrc,
+  ingestHookEvent,
+  packHookState,
+  readHooksJson,
+  unpackHookState,
+} from "./hook-session-core.js";
+
+export { packHookState as packTraeState, unpackHookState as unpackTraeState };
 
 export const TRAE_HOOK_MARKER = "agent-deck-trae-hook";
 export const TRAE_HOOK_VERSION = 2;
@@ -54,23 +64,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 
-const MAX_OUTPUT = 65536;
-const MAX_INPUT = 16384;
-
-function capString(val, max) {
-  const s = typeof val === "string" ? val : val == null ? "" : JSON.stringify(val);
-  if (s.length <= max) return { text: s, truncated: false, length: s.length };
-  return { text: s.slice(0, max), truncated: true, length: s.length };
-}
-function capInput(input) {
-  if (input == null) return undefined;
-  try {
-    const raw = JSON.stringify(input);
-    if (raw.length <= MAX_INPUT) return input;
-    return { _truncated: true, _length: raw.length, preview: raw.slice(0, MAX_INPUT) };
-  } catch { return undefined; }
-}
-function num(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }
+${HOOK_SCRIPT_HELPERS_SRC}
 
 const eventArg = process.argv[2] || "";
 let raw = "";
@@ -139,18 +133,7 @@ if (event && sid) {
     if (p.compact_summary) rec.summary = String(p.compact_summary).slice(0, 2000);
   }
 
-  try {
-    const adOverride = String(process.env.AGENT_DECK_HOME || "").trim();
-    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-    const siblingRoot = path.basename(scriptDir) === "hooks" ? path.resolve(scriptDir, "..") : "";
-    const adHome = adOverride
-      ? path.resolve(adOverride.replace(/^~(?=[\\\\/]|$)/, os.homedir()))
-      : (siblingRoot || path.join(os.homedir(), ".agent-deck"));
-    const dir = process.env.AGENT_DECK_TRAE_EVENTS_DIR || path.join(adHome, "trae-events");
-    fs.mkdirSync(dir, { recursive: true });
-    const safeSid = sid.replace(/[^a-zA-Z0-9._-]/g, "_");
-    fs.appendFileSync(path.join(dir, safeSid + ".jsonl"), JSON.stringify(rec) + "\\n");
-  } catch {}
+${hookScriptPersistSrc({ dirEnvVar: "AGENT_DECK_TRAE_EVENTS_DIR", eventsSubdir: "trae-events" })}
 }
 
 process.stdout.write("{}\\n");
@@ -315,29 +298,6 @@ export function isTraeRunning({ platform = process.platform, exec } = {}) {
 
 // ----- Event ingestion into AgentUsage -----
 
-function ensureTraeState(fc) {
-  if (!fc.trae) fc.trae = { seenEvents: new Set(), openTools: new Map(), closedTools: new Set() };
-  return fc.trae;
-}
-
-export function packTraeState(t) {
-  if (!t) return undefined;
-  return {
-    se: [...t.seenEvents],
-    ot: [...t.openTools],
-    ct: [...t.closedTools],
-  };
-}
-
-export function unpackTraeState(o) {
-  if (!o) return undefined;
-  return {
-    seenEvents: new Set(o.se || []),
-    openTools: new Map(o.ot || []),
-    closedTools: new Set(o.ct || []),
-  };
-}
-
 function eventDedupKey(d) {
   const ev = d.event || d.hook_event_name || "";
   if (ev === "UserPromptSubmit") return `p:${d.at}:${(d.prompt || "").length}`;
@@ -348,271 +308,51 @@ function eventDedupKey(d) {
   return `${ev}:${d.at}`;
 }
 
-function applyTraeTokens(usage, fc, sid, key, proj, model, ms, d) {
-  const out = Number(d.outTok) || 0;
-  const fresh = (Number(d.inTok) || 0) + (Number(d.cacheWrite) || 0);
-  const cached = Number(d.cacheRead) || 0;
-  if (!out && !fresh && !cached) return null;
-  const msgId = `trae:${sid}:${ms}`;
-  const prev = fc.msgs.get(msgId) || { out: 0, fresh: 0, cached: 0 };
-  const m = { key, sid, proj, model: model || "trae", out, fresh, cached, at: ms };
-  fc.msgs.set(msgId, m);
-  return { prev, m, isNew: !prev.out && !prev.fresh && !prev.cached };
-}
-
-export function ingestTraeEvent(ctx, d, fc, touched) {
-  if (!d || typeof d !== "object") return;
-  const ev = String(d.event || d.hook_event_name || "");
-  const sid = String(d.sid || d.session_id || d.conversation_id || "");
-  const ms = Number(d.at) || 0;
-  if (!ev || !sid || !ms) return;
-
-  const { usage, startRound, finishRound, stepText } = ctx;
-  const ts = ensureTraeState(fc);
-  const dk = eventDedupKey(d);
-  if (ts.seenEvents.has(dk)) return;
-  ts.seenEvents.add(dk);
-
-  fc.sid = sid;
-  if (d.parentSid && d.parentSid !== sid) {
-    fc.parentSid = d.parentSid;
-    usage.markSubagent?.(sid, d.parentSid);
-  }
-  if (d.isSubagent) fc.isSubagent = true;
-  if (d.cwd && (!fc.cwd || fc.cwd === "~")) fc.cwd = d.cwd;
-  else if (!fc.cwd && Array.isArray(d.roots) && d.roots[0]) fc.cwd = d.roots[0];
-  fc.app = "desktop";
-  if (d.model) fc.model = d.model;
-  if (d.title && fc.live) fc.live.title = d.title;
-
-  if (ev === "SessionStart") {
-    const existing = usage.meta.get(sid);
-    usage.noteMeta(fc, sid, {
-      title: d.title || existing?.title || "",
-      cwd: fc.cwd,
-      app: "desktop",
-      model: fc.model || existing?.model || "",
-      lastAt: existing?.lastAt || ms,
-      ...(fc.parentSid ? { parentSid: fc.parentSid } : {}),
-      ...(fc.isSubagent ? { isSubagent: true } : {}),
-    });
-    return;
-  }
-
-  if (usage.stale("trae", ms)) return;
-  if (ev === "PreCompact" || ev === "PostCompact") return;
-
-  const { key, day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd, "desktop");
-  const v = usage.liveOf(fc, sid, ms);
-  v.cwd = fc.cwd;
-  v.app = "desktop";
-  if (fc.model) v.model = fc.model;
-  if (d.title && !v.title) v.title = d.title;
-
-  if (ev === "UserPromptSubmit") {
-    ts.openTools.clear();
-    const ask = cleanUserPrompt(d.prompt || "");
-    if (isPromptText(ask)) {
-      day.prompts++;
-      startRound(fc, ms, d.prompt || "", String(ms));
-      v.turns = fc.rounds ? fc.rounds.list.length : 0;
-      v.rounds = fc.rounds ? fc.rounds.list : [];
-      const line = ask.replace(/\s+/g, " ").trim();
-      if (s.text.length < 300) s.text += (s.text ? " / " : "") + line.slice(0, 300 - s.text.length);
-    }
-    v.state = "run";
-    v.err = "";
-    v.step = "";
-  } else if (ev === "PreToolUse") {
-    const callId = String(d.callId || `t:${ms}:${d.tool || ""}`);
-    if (!ts.closedTools.has(callId)) {
-      const step = stepText(d.tool, d.input);
-      ts.openTools.set(callId, { name: d.tool || "", step, at: ms });
-      v.step = step;
-    }
-    v.state = "run";
-  } else if (ev === "PostToolUse") {
-    const callId = String(d.callId || "");
-    if (callId) {
-      ts.openTools.delete(callId);
-      ts.closedTools.add(callId);
-    }
-    const nextOpen = [...ts.openTools.values()].at(-1);
-    v.step = nextOpen ? nextOpen.step : "";
-    v.state = "run";
-  } else if (ev === "Notification") {
-    if (/permission|approv|confirm/i.test(String(d.notificationType || ""))) {
+const TRAE_INGEST_SPEC = {
+  agent: "trae",
+  startEvent: "SessionStart",
+  ignoreEvents: new Set(["PreCompact", "PostCompact"]),
+  promptEvent: "UserPromptSubmit",
+  toolStartEvent: "PreToolUse",
+  toolEndEvents: new Set(["PostToolUse"]),
+  stopEvent: "Stop",
+  stopTakesText: true,
+  includeSubagentOnStart: true,
+  includeSubagentOnStop: true,
+  resolveSid: (d) => String(d.sid || d.session_id || d.conversation_id || ""),
+  dedupKey: eventDedupKey,
+  onOtherEvent: ({ ev, d, v }) => {
+    if (ev === "Notification" && /permission|approv|confirm/i.test(String(d.notificationType || ""))) {
       v.state = "needs-approval";
       v.step = "";
     }
-  } else if (ev === "Stop") {
-    ts.openTools.clear();
-    v.step = "";
-    if (d.text && String(d.text).trim()) v.lastText = String(d.text);
-    const status = String(d.status || d.stopReason || "").toLowerCase();
-    if (/error|failed/.test(status)) {
-      v.state = "error";
-      v.err = String(d.error || status).slice(0, 120);
-    } else {
-      v.state = "wait";
-      v.err = "";
-    }
-    finishRound(fc, ms, v.lastText, v.state === "wait");
-    v.turns = fc.rounds ? fc.rounds.list.length : 0;
-    v.rounds = fc.rounds ? fc.rounds.list : [];
-    const tokDelta = applyTraeTokens(usage, fc, sid, key, s.proj, v.model || fc.model, ms, d);
-    if (tokDelta) {
-      const meta = usage.meta.get(sid) || {};
-      usage.noteMeta(fc, sid, {
-        title: v.title || meta.title || "",
-        text: s.text || meta.text || "",
-        cwd: v.cwd || meta.cwd || "",
-        app: "desktop",
-        model: tokDelta.m.model,
-        lastAt: Math.max(ms, meta.lastAt || 0),
-        out: (meta.out || 0) - tokDelta.prev.out + tokDelta.m.out,
-        fresh: (meta.fresh || 0) - tokDelta.prev.fresh + tokDelta.m.fresh,
-        cached: (meta.cached || 0) - tokDelta.prev.cached + tokDelta.m.cached,
-        calls: (meta.calls || 0) + (tokDelta.isNew ? 1 : 0),
-        ...(fc.parentSid ? { parentSid: fc.parentSid } : {}),
-        ...(fc.isSubagent ? { isSubagent: true } : {}),
-        state: v.state,
-        step: "",
-        turns: v.turns,
-        rounds: v.rounds,
-        lastText: v.lastText || "",
-        err: v.err || "",
-      });
-      return;
-    }
-  }
+    return false;
+  },
+};
 
-  const meta = usage.meta.get(sid) || {};
-  const parentSid = fc.parentSid || meta.parentSid || "";
-  const isSubagent = Boolean(fc.isSubagent || meta.isSubagent);
-  usage.noteMeta(fc, sid, {
-    title: v.title || meta.title || "",
-    text: s.text || meta.text || "",
-    cwd: v.cwd || meta.cwd || "",
-    app: "desktop",
-    model: v.model || fc.model || meta.model || "",
-    lastAt: Math.max(ms, meta.lastAt || 0),
-    parentSid,
-    ...(isSubagent ? { isSubagent: true } : {}),
-    state: v.state,
-    step: v.step,
-    turns: v.turns || 0,
-    rounds: v.rounds || [],
-    lastText: v.lastText || "",
-    err: v.err || "",
-  });
+export function ingestTraeEvent(ctx, d, fc, touched) {
+  return ingestHookEvent(ctx, d, fc, touched, TRAE_INGEST_SPEC);
 }
 
 // ----- Conversation & Tool Timeline builder -----
 
 export function buildTraeConversation(eventsText) {
-  const events = [];
-  for (const line of String(eventsText || "").split("\n")) {
-    if (!line.trim()) continue;
-    let d;
-    try { d = JSON.parse(line); } catch { continue; }
-    events.push(d);
-  }
-  events.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
-
-  const turns = [];
-  const seenDedup = new Set();
-
-  const getTurn = (d) => {
-    let cur = turns[turns.length - 1];
-    if (!cur || cur.stopped) {
-      cur = { at: Number(d.at) || 0, prompt: "", text: "", texts: [], tools: [], toolById: new Map(), status: "", stopped: false, endAt: 0 };
-      turns.push(cur);
-    }
-    return cur;
-  };
-
-  for (const d of events) {
-    const dk = eventDedupKey(d);
-    if (seenDedup.has(dk)) continue;
-    seenDedup.add(dk);
-    const ev = String(d.event || d.hook_event_name || "");
-    const ms = Number(d.at) || 0;
-
-    if (ev === "UserPromptSubmit") {
-      const ask = cleanUserPrompt(d.prompt || "");
-      const turn = { at: ms, prompt: ask, text: "", texts: [], tools: [], toolById: new Map(), status: "", stopped: false, endAt: 0 };
-      turns.push(turn);
-      continue;
-    }
-
-    if (ev === "PreToolUse" || ev === "PostToolUse") {
-      const turn = getTurn(d);
-      const callId = String(d.callId || "");
-      let tool = callId ? turn.toolById.get(callId) : null;
-      if (!tool) {
-        tool = {
-          callId: callId || `t-${turn.tools.length + 1}`,
-          name: String(d.tool || ""),
-          status: "running",
-          input: d.input,
-          output: "",
-          outputTruncated: false,
-          outputLength: 0,
-          error: "",
-          failureType: "",
-          durationMs: 0,
-          at: ms,
-          endAt: 0,
-          missingResult: false,
-        };
-        turn.tools.push(tool);
-        if (callId) turn.toolById.set(callId, tool);
-      }
-      if (d.tool && !tool.name) tool.name = String(d.tool);
-      if (d.input !== undefined && tool.input === undefined) tool.input = d.input;
-      if (ev === "PreToolUse") {
-        if (!tool.at || ms < tool.at) tool.at = ms;
-      } else {
-        tool.status = d.toolSuccess === false ? "error" : "success";
-        tool.output = String(d.output || "");
-        tool.outputTruncated = !!d.outputTruncated;
-        tool.outputLength = Number(d.outputLength) || tool.output.length;
-        if (d.toolSuccess === false) tool.error = tool.output.slice(0, 200) || "failed";
-        tool.durationMs = Number(d.durationMs) || (tool.at && ms >= tool.at ? ms - tool.at : 0);
-        tool.endAt = ms;
-      }
-    } else if (ev === "Stop") {
-      const turn = getTurn(d);
-      turn.stopped = true;
-      turn.status = String(d.status || d.stopReason || "");
-      const txt = String(d.text || "").trim();
-      if (txt && !turn.texts.includes(txt)) turn.texts.push(txt);
-      turn.text = turn.texts.join("\n\n");
-      turn.endAt = Math.max(turn.endAt || 0, ms);
-    }
-  }
-
-  const messages = [];
-  for (const turn of turns) {
-    for (const tool of turn.tools) {
-      if (tool.status === "running" && (turn.stopped || turn.text)) {
-        tool.status = "missing";
-        tool.missingResult = true;
-      }
-    }
-    if (turn.prompt) messages.push({ role: "user", text: turn.prompt, at: turn.at });
-    const cleanTools = turn.tools.map(({ callId, name, status, input, output, outputTruncated, outputLength, error, failureType, durationMs, at, endAt, missingResult }) => ({
-      callId, name, status, input, output, outputTruncated, outputLength, error, failureType, durationMs, at, endAt, missingResult,
-    }));
-    if (turn.text || cleanTools.length) {
-      messages.push({
-        role: "assistant",
-        text: turn.text || "",
-        at: turn.endAt || turn.at,
-        ...(cleanTools.length ? { tools: cleanTools } : {}),
-      });
-    }
-  }
-  return messages;
+  return buildHookConversation(eventsText, {
+    dedupKey: eventDedupKey,
+    groupByGen: false,
+    promptEvent: "UserPromptSubmit",
+    toolStartEvent: "PreToolUse",
+    toolEndEvents: new Set(["PostToolUse"]),
+    stopEvent: "Stop",
+    stopTakesText: true,
+    applyToolEnd: (_ev, d, tool, ms) => {
+      tool.status = d.toolSuccess === false ? "error" : "success";
+      tool.output = String(d.output || "");
+      tool.outputTruncated = !!d.outputTruncated;
+      tool.outputLength = Number(d.outputLength) || tool.output.length;
+      if (d.toolSuccess === false) tool.error = tool.output.slice(0, 200) || "failed";
+      tool.durationMs = Number(d.durationMs) || (tool.at && ms >= tool.at ? ms - tool.at : 0);
+      tool.endAt = ms;
+    },
+  });
 }

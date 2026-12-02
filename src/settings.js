@@ -1,12 +1,27 @@
 // Agent Deck — settings: Delegation, Recording, Dreaming, Experiments, and About.
 
-import { PluginSettingTab, Notice } from "obsidian";
-import { EFFORTS, syncDelegationSettings } from "./constants.js";
+import { PluginSettingTab } from "obsidian";
+import { syncDelegationSettings } from "./constants.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { ManagedTimers } from "./runtime-guard.js";
-import { JOURNAL_PROVIDERS, fetchAgyModels } from "./llm.js";
 import { settingsAgentOrder, moveSettingsAgent } from "./settings/agents.js";
+import {
+  createSettingsCard,
+  createSubDetails,
+  createSettingRow,
+  createToggle,
+  createSegmented,
+  createSelectInput,
+  createTextInput,
+  createNumberInput,
+  createBigButton,
+  detectedProviderChoices,
+  renderProviderPresetRow,
+  renderModelTestRow,
+  renderApiCredentialsAndEffort,
+  renderClientWikiHint,
+} from "./settings/controls.js";
 import {
   renderAcpCard, renderDelegateTab, renderProjectFolders,
   setDefaultModel, setDefaultEffort, jumpToAgentModels, modelSelect, effortControl,
@@ -214,18 +229,14 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   card(parent, title, sub, renderRight = null, opts = null) {
-    const c = parent.createDiv({ cls: "ad-card" });
-    if (parent === this._tabBody && title && opts?.toc !== false) {
-      this.registerToc(c, opts?.tocLabel || title);
-    }
-    if (title) {
-      const h = c.createDiv({ cls: "ad-card__head" + (renderRight ? " ad-card__head--bar" : "") });
-      const textWrap = renderRight ? h.createDiv({ cls: "ad-card__head-text" }) : h;
-      textWrap.createDiv({ cls: "ad-card__title", text: title });
-      if (sub) textWrap.createDiv({ cls: "ad-card__sub", text: sub });
-      if (renderRight) renderRight(h.createDiv({ cls: "ad-card__head-actions" }), h);
-    }
-    return c;
+    return createSettingsCard(
+      parent,
+      title,
+      sub,
+      renderRight,
+      opts,
+      parent === this._tabBody ? (el, label) => this.registerToc(el, label) : null,
+    );
   }
 
   delegateSummaryPills(agent) {
@@ -349,30 +360,18 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     this.display();
   }
 
-  subDetails(parent, key, title, defaultOpen = false) {
-    const d = parent.createEl("details", { cls: "ad-subdetails" });
-    d.dataset.section = key;
-    d.open = this.subOpen[key] ?? defaultOpen;
-    d.ontoggle = () => { if (d.isConnected) this.subOpen[key] = d.open; };
-    const sum = d.createEl("summary", { cls: "ad-subdetails__head" });
-    sum.createSpan({ text: title });
-    return d.createDiv({ cls: "ad-subdetails__body" });
+  subDetails(parent, key, title, defaultOpen = false, tocLabel = "") {
+    return createSubDetails(
+      parent,
+      this.subOpen,
+      key,
+      title,
+      defaultOpen,
+      tocLabel ? (el) => this.registerToc(el, tocLabel) : null,
+    );
   }
 
-  row(parent, name, desc, right) {
-    const r = parent.createDiv({ cls: "ad-row" });
-    const left = r.createDiv({ cls: "ad-row__left" });
-    left.createDiv({ cls: "ad-row__name", text: name });
-    if (desc) left.createDiv({ cls: "ad-row__desc", text: desc });
-    const rr = r.createDiv({ cls: "ad-row__right" });
-    if (typeof right === "function") right(rr, r);
-    else if (typeof right === "string") rr.createSpan({ cls: "ad-row__value", text: right });
-    else if (right) rr.appendChild(right);
-    if (Array.from(rr.children || []).some((c) => c.classList?.contains?.("ad-seg--many")) || rr.querySelector?.(".ad-seg--many")) {
-      r.classList?.add?.("ad-row--stack");
-    }
-    return r;
-  }
+  row(parent, name, desc, right) { return createSettingRow(parent, name, desc, right); }
 
   rowToggle(parent, name, desc, value, onChange, disabled = false) {
     let el;
@@ -405,131 +404,31 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   detectedProviderChoices(detected, firstOption) {
-    return [
-      firstOption,
-      ...detected.providers.map((x) => ({
-        id: x.id,
-        label: `${x.label} ${x.available ? t("（已登录）") : x.found ? t("（未登录）") : t("（未安装）")}`,
-      })),
-      { id: "api", label: t("自定义 API（OpenAI 兼容）") },
-    ];
+    return detectedProviderChoices(detected, firstOption);
   }
 
-  providerPresetRow(parent, { label, desc, resolved, emptyLabel, value, onChange, showAgyRefresh = false, agyPath = "" }) {
-    const spec = JOURNAL_PROVIDERS[resolved];
-    const presetModels = [...new Set([
-      ...(resolved === "agy" && this._agyJournalModels?.length ? this._agyJournalModels : []),
-      ...(spec?.models || []),
-    ])];
-    if (resolved === "api" || !presetModels.length) return;
-    this.row(parent, label, desc, (rr) => {
-      this.selectInput(
-        rr,
-        [{ id: "", label: emptyLabel }, ...presetModels.map((m) => ({ id: m, label: m }))],
-        presetModels.includes(value) ? value : "",
-        onChange,
-      );
-      if (showAgyRefresh && resolved === "agy") {
-        this.bigButton(rr, t("刷新列表"), async () => {
-          const list = await fetchAgyModels(agyPath);
-          if (!list.length) return new Notice(t("没有读到可用 agy 模型"));
-          this._agyJournalModels = list;
-          new Notice(t("已读取 {n} 个 agy 模型", { n: list.length }));
-          this.display();
-        });
-      }
-    });
+  providerPresetRow(parent, opts) {
+    return renderProviderPresetRow(this, parent, opts);
   }
 
-  renderModelTestRow(parent, { label, desc, value, placeholder, wide, onChange, pendingText, testFn }) {
-    this.row(parent, label, desc, (rr) => {
-      this.textInput(rr, value, placeholder, onChange, wide ? "ad-input--wide" : "");
-      this.bigButton(rr, t("测试连接"), async () => {
-        new Notice(pendingText, 2500);
-        try {
-          const reply = await testFn();
-          new Notice(t("整理模型可用：{reply}", { reply: reply.slice(0, 60) || "OK" }), 5000);
-        } catch (e) {
-          new Notice(t("整理模型不可用：{msg}", { msg: e?.message || String(e) }), 8000);
-        }
-      });
-    });
+  renderModelTestRow(parent, opts) {
+    return renderModelTestRow(this, parent, opts);
   }
 
-  renderApiCredentialsAndEffort(parent, { showApi, showEffort, urlLabel, urlValue, onUrlChange, keyLabel, keyValue, onKeyChange, effortLabel, effortValue, onEffortChange }) {
-    if (showApi) {
-      this.rowText(parent, urlLabel, t("填写服务商接口地址（自动补齐 /chat/completions）"), urlValue, "https://api.deepseek.com", onUrlChange, "ad-input--wide");
-      const keyInput = this.rowText(parent, keyLabel, t("支持 env:变量名 或 secret:键名（推荐，避免明文进同步盘）；直接填则存于 data.json"), keyValue, t("输入 API Key、env:VAR 或 secret:key（本地 Ollama 可留空）"), onKeyChange, "ad-input--wide");
-      keyInput.type = "password";
-    } else if (showEffort) {
-      this.rowSegmented(parent, effortLabel, "", EFFORTS.codex, effortValue, onEffortChange);
-    }
+  renderApiCredentialsAndEffort(parent, opts) {
+    return renderApiCredentialsAndEffort(this, parent, opts);
   }
 
   renderClientWikiHint(parent) {
-    const url = t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models");
-    const hint = parent.createDiv({ cls: "ad-hint ad-client-wiki-hint" });
-    hint.createSpan({ text: t("部分客户端（主要是一些国内客户端）不支持委派，部分客户端有一些前置的安装或开关配置需求，具体可查看 ") });
-    hint.createEl("a", {
-      cls: "external-link",
-      text: t("GitHub Wiki（支持列表与前置要求）"),
-      href: url,
-      attr: { href: url, target: "_blank", rel: "noopener noreferrer" },
-    });
+    return renderClientWikiHint(parent);
   }
 
-  toggle(parent, value, onChange, disabled = false) {
-    const b = parent.createEl("button", { cls: "ad-switch" + (value ? " is-on" : "") + (disabled ? " is-disabled" : ""), attr: { role: "switch", "aria-checked": String(!!value) } });
-    b.createSpan({ cls: "ad-switch__knob" });
-    let on = !!value;
-    b.setOn = (v) => { on = !!v; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", String(on)); };
-    if (!disabled) b.onclick = () => { b.setOn(!on); onChange(on); };
-    return b;
-  }
-
-  segmented(parent, options, value, onChange, cls = "") {
-    const box = parent.createDiv({ cls: "ad-seg " + (options.length > 2 ? "ad-seg--many " : "") + cls });
-    for (const opt of options) {
-      const b = box.createEl("button", { cls: "ad-seg__btn" + (opt.id === value ? " is-on" : ""), text: opt.label, attr: { "aria-pressed": String(opt.id === value) } });
-      b.title = opt.hint || "";
-      b.onclick = () => {
-        for (const choice of box.children) {
-          choice.classList.toggle("is-on", choice === b);
-          choice.setAttribute("aria-pressed", String(choice === b));
-        }
-        onChange(opt.id);
-      };
-    }
-    return box;
-  }
-
-  selectInput(parent, options, value, onChange, cls = "") {
-    const sel = parent.createEl("select", { cls: "ad-select" + (cls ? " " + cls : "") });
-    for (const opt of options) {
-      const o = sel.createEl("option", { text: opt.label, attr: { value: opt.id } });
-      if (opt.id === value) o.selected = true;
-    }
-    sel.onchange = () => onChange(sel.value);
-    return sel;
-  }
-
-  textInput(parent, value, placeholder, onChange, cls = "") {
-    const input = parent.createEl("input", { cls: "ad-input " + cls, attr: { value: value || "", placeholder: placeholder || "" } });
-    input.onchange = () => onChange(input.value);
-    return input;
-  }
-
-  numberInput(parent, value, min, max, onChange) {
-    const input = parent.createEl("input", { cls: "ad-input ad-input--num", attr: { type: "number", value: String(value), min: String(min), max: String(max) } });
-    input.onchange = () => { const n = Number(input.value); if (Number.isFinite(n)) onChange(Math.max(min, Math.min(max, n))); };
-    return input;
-  }
-
-  bigButton(parent, label, onClick, cls = "") {
-    const b = parent.createEl("button", { cls: "ad-btn " + cls, text: label });
-    b.onclick = onClick;
-    return b;
-  }
+  toggle(parent, value, onChange, disabled = false) { return createToggle(parent, value, onChange, disabled); }
+  segmented(parent, options, value, onChange, cls = "") { return createSegmented(parent, options, value, onChange, cls); }
+  selectInput(parent, options, value, onChange, cls = "") { return createSelectInput(parent, options, value, onChange, cls); }
+  textInput(parent, value, placeholder, onChange, cls = "") { return createTextInput(parent, value, placeholder, onChange, cls); }
+  numberInput(parent, value, min, max, onChange) { return createNumberInput(parent, value, min, max, onChange); }
+  bigButton(parent, label, onClick, cls = "") { return createBigButton(parent, label, onClick, cls); }
 
   // ---------- Tab delegation ----------
   renderAcpCard(body, cfg, spec, modelCtx) { return renderAcpCard(this, body, cfg, spec, modelCtx); }

@@ -235,12 +235,7 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
   }
 }
 
-export function renderRecordTab(tab, body) {
-  const p = tab.plugin;
-  const s = p.settings;
-  const d = s.delegate;
-
-  // 1. 记录 → 来源与扫描
+function renderSourceScanCard(tab, body, s, p) {
   const detection = typeof p.detectedHarnesses === "function"
     ? p.detectedHarnesses()
     : detectInstalledHarnesses({ cfg: s });
@@ -279,6 +274,11 @@ export function renderRecordTab(tab, body) {
     }
   }
 
+  tab.renderClientWikiHint(sourceCard);
+  const scanBar = sourceCard.createDiv({ cls: "ad-btnrow" });
+  tab.bigButton(scanBar, t("立即扫描"), () => p.scanNow(), "mod-cta");
+  tab.bigButton(scanBar, t("重新检测 Harness"), () => p.redetectHarnesses?.());
+
   const sourceMore = tab.subDetails(sourceCard, "source-more", t("更多设置"));
   const spiralCutoff = p.spiralJournalCutoff?.();
   const cutoff = tab.rowNumber(sourceMore, t("日记日期分界"),
@@ -291,50 +291,40 @@ export function renderRecordTab(tab, body) {
     t("关闭时桌面库只读上面的天数：几千个会话、几百 MB 的大库（TeleAgent、T3 Code、豆包工作 等）首次扫描不会卡住；打开后主力 Agent 读全部历史，首次扫描明显变慢"),
     s.desktopFullHistory === true, (v) => { s.desktopFullHistory = v; p.saveSettings(); p.scanNow(true); });
   tab.rowToggle(sourceMore, t("识别 side chat 和母子关系"), t("Claude 桌面版子会话与母子关联"), s.claudeDesktop !== false, (v) => { s.claudeDesktop = v; p.saveSettings(); p.scanNow(true); });
-  if (typeof p.cursorHooksStatus === "function" && p.agentEnabled("cursor")) {
-    const ch = p.cursorHooksStatus();
-    const statusText = ch.outdated
-      ? t("Cursor Hooks 需要更新（{matched}/{total}）", { matched: ch.matchedEvents, total: ch.totalEvents })
-      : ch.installed
-        ? t("已配置 Cursor 3.30.14+ Hooks（{matched}/{total}）", { matched: ch.matchedEvents, total: ch.totalEvents })
-        : t("未安装 Cursor Hooks；仅追踪安装后的 Cursor 3.30.14+ 新会话或新对话轮次");
-    tab.row(sourceMore, "Cursor Hooks", statusText, (curRight) => {
-      tab.bigButton(curRight, ch.installed && !ch.outdated ? t("更新 Hooks") : t("安装 Hooks"), () => {
-        try { p.installCursorHooks(); } catch (e) { p.notice?.(e.message || String(e)); }
+  for (const [statusFn, installFn, uninstallFn, agentId, label, outdatedMsg, installedMsg, missingMsg] of [
+    [
+      "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "cursor", "Cursor Hooks",
+      "Cursor Hooks 需要更新（{matched}/{total}）",
+      "已配置 Cursor 3.30.14+ Hooks（{matched}/{total}）",
+      "未安装 Cursor Hooks；仅追踪安装后的 Cursor 3.30.14+ 新会话或新对话轮次",
+    ],
+    [
+      "traeHooksStatus", "installTraeHooks", "uninstallTraeHooks", "trae", "Trae Hooks",
+      "Trae Hooks 需要更新（{matched}/{total}）",
+      "已配置 Trae Hooks（{matched}/{total}）；需在 Trae 设置 → Hooks 开启「全局 Hooks」（若沙箱拦截写盘请切到「本地自动运行」）",
+      "未安装 Trae Hooks；安装并在 Trae 设置 → Hooks 开启「全局 Hooks」后可追踪 Trae 会话",
+    ],
+  ]) {
+    if (typeof p[statusFn] !== "function" || !p.agentEnabled(agentId)) continue;
+    const h = p[statusFn]();
+    const statusText = h.outdated
+      ? t(outdatedMsg, { matched: h.matchedEvents, total: h.totalEvents })
+      : h.installed
+        ? t(installedMsg, { matched: h.matchedEvents, total: h.totalEvents })
+        : t(missingMsg);
+    tab.row(sourceMore, label, statusText, (right) => {
+      tab.bigButton(right, h.installed && !h.outdated ? t("更新 Hooks") : t("安装 Hooks"), () => {
+        try { p[installFn](); } catch (e) { p.notice?.(e.message || String(e)); }
         tab.display();
       });
-      if (ch.installed || ch.matchedEvents > 0 || ch.scriptExists) {
-        tab.bigButton(curRight, t("卸载 Hooks"), () => {
-          try { p.uninstallCursorHooks(); } catch (e) { p.notice?.(e.message || String(e)); }
+      if (h.installed || h.matchedEvents > 0 || h.scriptExists) {
+        tab.bigButton(right, t("卸载 Hooks"), () => {
+          try { p[uninstallFn](); } catch (e) { p.notice?.(e.message || String(e)); }
           tab.display();
         });
       }
     });
   }
-  if (typeof p.traeHooksStatus === "function" && p.agentEnabled("trae")) {
-    const th = p.traeHooksStatus();
-    const statusText = th.outdated
-      ? t("Trae Hooks 需要更新（{matched}/{total}）", { matched: th.matchedEvents, total: th.totalEvents })
-      : th.installed
-        ? t("已配置 Trae Hooks（{matched}/{total}）；需在 Trae 设置 → Hooks 开启「全局 Hooks」（若沙箱拦截写盘请切到「本地自动运行」）", { matched: th.matchedEvents, total: th.totalEvents })
-        : t("未安装 Trae Hooks；安装并在 Trae 设置 → Hooks 开启「全局 Hooks」后可追踪 Trae 会话");
-    tab.row(sourceMore, "Trae Hooks", statusText, (traeRight) => {
-      tab.bigButton(traeRight, th.installed && !th.outdated ? t("更新 Hooks") : t("安装 Hooks"), () => {
-        try { p.installTraeHooks(); } catch (e) { p.notice?.(e.message || String(e)); }
-        tab.display();
-      });
-      if (th.installed || th.matchedEvents > 0 || th.scriptExists) {
-        tab.bigButton(traeRight, t("卸载 Hooks"), () => {
-          try { p.uninstallTraeHooks(); } catch (e) { p.notice?.(e.message || String(e)); }
-          tab.display();
-        });
-      }
-    });
-  }
-  tab.renderClientWikiHint(sourceCard);
-  const scanBar = sourceCard.createDiv({ cls: "ad-btnrow" });
-  tab.bigButton(scanBar, t("立即扫描"), () => p.scanNow(), "mod-cta");
-  tab.bigButton(scanBar, t("重新检测 Harness"), () => p.redetectHarnesses?.());
   tab.bigButton(sourceMore.createDiv({ cls: "ad-btnrow" }), t("导入螺旋日程的历史"), () => p.importNautilus());
   const logDetails = tab.subDetails(sourceMore, "log-paths", t("本机日志"));
   const paths = logDetails.createDiv({ cls: "ad-pathlist" });
@@ -349,10 +339,9 @@ export function renderRecordTab(tab, body) {
   if (errs.length) {
     for (const x of errs.slice(-6)) logDetails.createDiv({ cls: "ad-error-line", text: `${x.path}: ${x.message}` });
   }
+}
 
-  sourceCard.appendChild(sourceMore.parentElement);
-
-  // 2. 记录 → 日记与归档
+function renderJournalArchiveCard(tab, body, s, p, d) {
   const jr = tab.card(body, t("日记与归档"), t("将会话记录写入今天的日记"));
   tab.rowToggle(jr, t("启用日记写入"), "", s.journalAutoWrite !== false, (v) => { s.journalAutoWrite = v; p.saveSettings(); });
   const det = detectJournalFormat(tab.app, s);
@@ -523,9 +512,6 @@ export function renderRecordTab(tab, body) {
     };
   }
   if (!logAgents.length) agBox.createSpan({ cls: "ad-muted", text: t("暂无已启用的 Harness") });
-  const grain = tab.row(jr, t("自动记录颗粒度"), t("选择记录的时机"), (rr) => {
-    tab.segmented(rr, [{ id: "latest", label: t("最新进展") }, { id: "round", label: t("每轮记录") }, { id: "paused", label: t("停歇或归档") }], s.autoLogGranularity || DEFAULTS.autoLogGranularity, (v) => { s.autoLogGranularity = v; p.saveSettings(); tab.display(); });
-  });
   const rules = (s.recordRules = resolveRecordRules(s));
   const timingRow = tab.row(jr, t("会话计时方式"), "", (rr) => {
     tab.segmented(
@@ -549,25 +535,29 @@ export function renderRecordTab(tab, body) {
     { id: "latest1", label: t("最新一条") },
   ], s.aiRecordDisplay || DEFAULTS.aiRecordDisplay, (v) => { s.aiRecordDisplay = v; p.saveSettings(); p.refreshUI(); tab.display(); });
   tab.rowToggle(jr, t("关键词配色与图标"), t("Logseq 风格的关键词颜色与图标；同时开着 Logseq Style Tasks 时，请关掉它的「格式化任务关键词」"), s.keywordStyle !== false, (v) => { s.keywordStyle = v; p.saveSettings(); p.refreshUI(); tab.display(); });
+  const jrBtns = jr.createDiv({ cls: "ad-btnrow" });
+  tab.bigButton(jrBtns, t("现在整理一次"), () => p.autoLog.logNow());
+
   const jrMore = tab.subDetails(jr, "recording-more", t("更多设置"));
-  jrMore.appendChild(grain);
+  tab.row(jrMore, t("自动记录颗粒度"), t("选择记录的时机"), (rr) => {
+    tab.segmented(rr, [{ id: "latest", label: t("最新进展") }, { id: "round", label: t("每轮记录") }, { id: "paused", label: t("停歇或归档") }], s.autoLogGranularity || DEFAULTS.autoLogGranularity, (v) => { s.autoLogGranularity = v; p.saveSettings(); tab.display(); });
+  });
   tab.rowNumber(jrMore, t("首次记录最近多少轮"), t("第一次接入某个会话 / Bot 时只补最近几轮；之后只记当天产生的新轮次"), s.autoLogFirstRounds || DEFAULTS.autoLogFirstRounds, 1, 100, (v) => { s.autoLogFirstRounds = Math.max(1, Math.round(v)); p.saveSettings(); });
 
-  const wb = jrMore;
-  tab.rowToggle(wb, t("把状态改成 DELEGATED"), "", d.markStatus !== false, (v) => { d.markStatus = v; p.saveSettings(); });
-  tab.rowToggle(wb, t("写 🔗 绑定行"), t("删除绑定行可解除关联"), d.writeLink !== false, (v) => { d.writeLink = v; p.saveSettings(); });
-  tab.rowToggle(wb, t("委派任务回写"), t("委派完成后写 💬 结论"), s.autoWriteResult !== false, (v) => { s.autoWriteResult = v; p.saveSettings(); });
-  tab.rowToggle(wb, t("回写日记"), t("更新已绑定任务的状态与结论"), s.journalSync !== false, (v) => { s.journalSync = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("把状态改成 DELEGATED"), "", d.markStatus !== false, (v) => { d.markStatus = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("写 🔗 绑定行"), t("删除绑定行可解除关联"), d.writeLink !== false, (v) => { d.writeLink = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("委派任务回写"), t("委派完成后写 💬 结论"), s.autoWriteResult !== false, (v) => { s.autoWriteResult = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("回写日记"), t("更新已绑定任务的状态与结论"), s.journalSync !== false, (v) => { s.journalSync = v; p.saveSettings(); });
   for (const [key, label, desc] of [
     ["resultBack", t("会话结论写回（💬）"), ""],
     ["agentKw", t("状态关键词跟着会话"), ""],
     ["autoLogKw", t("自动记的条目也跟着切状态"), ""],
     ["kidBlocks", t("子会话和 side chat 子块"), ""],
   ]) {
-    tab.rowToggle(wb, label, desc, s[key] !== false, (v) => { s[key] = v; p.saveSettings(); });
+    tab.rowToggle(jrMore, label, desc, s[key] !== false, (v) => { s[key] = v; p.saveSettings(); });
   }
-  tab.rowToggle(wb, t("归档的会话记成 DONE"), "", s.autoLogArchiveDone !== false, (v) => { s.autoLogArchiveDone = v; p.saveSettings(); });
-  tab.rowToggle(wb, t("整理完弹通知"), "", s.autoLogNotify !== false, (v) => { s.autoLogNotify = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("归档的会话记成 DONE"), "", s.autoLogArchiveDone !== false, (v) => { s.autoLogArchiveDone = v; p.saveSettings(); });
+  tab.rowToggle(jrMore, t("整理完弹通知"), "", s.autoLogNotify !== false, (v) => { s.autoLogNotify = v; p.saveSettings(); });
 
   const rulesBox = tab.subDetails(jrMore, "record-rules", t("记录规则细则"));
   tab.rowToggle(rulesBox, t("母块标题自动加粗"), t("生成 AI 自动记录时用 **标题** 突出显示"), rules.boldTitle !== false, (v) => { rules.boldTitle = v; p.saveSettings(); });
@@ -609,13 +599,10 @@ export function renderRecordTab(tab, body) {
   }
   tab.rowText(tpl, t("默认归档位置"), t("库内 Markdown 路径"), s.doneArchivePath, DEFAULTS.doneArchivePath, (v) => { try { s.doneArchivePath = archivePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
   tab.rowSegmented(tpl, t("归档顺序"), "", [{ id: "prepend", label: t("插到开头") }, { id: "append", label: t("追加到末尾") }], s.archiveOrder || "prepend", (v) => { s.archiveOrder = v; p.saveSettings(); });
-  const jrBtns = jr.createDiv({ cls: "ad-btnrow" });
-  tab.bigButton(jrBtns, t("现在整理一次"), () => p.autoLog.logNow());
   tab.bigButton(tpl.createDiv({ cls: "ad-btnrow" }), t("恢复默认整理模板"), () => { s.journalLayout = null; s.journalLayoutLanguage = "auto"; p.saveSettings(); tab.display(); });
+}
 
-  jr.appendChild(jrMore.parentElement);
-
-  // 3. 记录 → 任务结论与总结模型（可单独指定总结 Agent，全部结论格式/字数/提示词收口于此）
+function renderSummaryModelCard(tab, body, s, p) {
   const detected = detectJournalProviders({ cfg: s });
   const detectedNames = detected.available.map((x) => x.label).join("、");
   const modelSub = detected.available.length
@@ -797,14 +784,14 @@ export function renderRecordTab(tab, body) {
   }
   tab.rowText(modelMore, t("润色用的模型"), t("留空沿用整理模型"), s.roundPolishModel || "", t("同整理用的模型"), (v) => { s.roundPolishModel = v.trim(); p.saveSettings(); });
   tab.rowNumber(modelMore, t("润色超时（秒）"), "", s.roundPolishTimeout || DEFAULTS.roundPolishTimeout, 5, 300, (v) => { s.roundPolishTimeout = v; p.saveSettings(); });
-  const sched = modelMore;
-  tab.rowNumber(sched, t("整理间隔（分钟）"), t("至少 5 分钟"), s.autoLogEvery || 20, 5, 240, (v) => { s.autoLogEvery = v; p.saveSettings(); });
-  tab.rowNumber(sched, t("首次整理延迟（分钟）"), "", s.autoLogStartDelay ?? 1, 1, 240, (v) => { s.autoLogStartDelay = v; p.saveSettings(); });
-  tab.rowNumber(sched, t("最短记录时长（分钟）"), t("0 表示立即记录"), s.autoLogMinMinutes ?? 1, 0, 120, (v) => { s.autoLogMinMinutes = v; p.saveSettings(); });
-  tab.rowNumber(sched, t("暂停判定（分钟）"), t("至少 5 分钟"), s.autoLogIdle || 10, 5, 480, (v) => { s.autoLogIdle = v; p.saveSettings(); });
-  tab.rowNumber(sched, t("每批会话数"), "", s.autoLogBatch || 8, 1, 20, (v) => { s.autoLogBatch = v; p.saveSettings(); });
+  tab.rowNumber(modelMore, t("整理间隔（分钟）"), t("至少 5 分钟"), s.autoLogEvery || 20, 5, 240, (v) => { s.autoLogEvery = v; p.saveSettings(); });
+  tab.rowNumber(modelMore, t("首次整理延迟（分钟）"), "", s.autoLogStartDelay ?? 1, 1, 240, (v) => { s.autoLogStartDelay = v; p.saveSettings(); });
+  tab.rowNumber(modelMore, t("最短记录时长（分钟）"), t("0 表示立即记录"), s.autoLogMinMinutes ?? 1, 0, 120, (v) => { s.autoLogMinMinutes = v; p.saveSettings(); });
+  tab.rowNumber(modelMore, t("暂停判定（分钟）"), t("至少 5 分钟"), s.autoLogIdle || 10, 5, 480, (v) => { s.autoLogIdle = v; p.saveSettings(); });
+  tab.rowNumber(modelMore, t("每批会话数"), "", s.autoLogBatch || 8, 1, 20, (v) => { s.autoLogBatch = v; p.saveSettings(); });
+}
 
-  // 4. 记录 → 展示与维护
+function renderDisplayMaintCard(tab, body, s, p) {
   const ui = tab.card(body, t("展示与维护"), t("会话打开方式、面板、编辑器与菜单栏显示、缓存维护"));
   tab.rowSegmented(ui, t("终端会话打开方式"), "", [{ id: "terminal", label: t("终端") }, { id: "desktop", label: t("桌面版") }], s.cliOpen === "desktop" ? "desktop" : "terminal", (v) => { s.cliOpen = v; p.saveSettings(); tab.display(); });
   tab.rowToggle(ui, t("归档的会话不再列出"), "", s.hideArchived !== false, (v) => { s.hideArchived = v; p.saveSettings(); p.refreshUI(); });
@@ -822,21 +809,11 @@ export function renderRecordTab(tab, body) {
     catch (error) { new Notice(t("设置保存失败：{error}", { error: error.message })); }
     tab.display();
   });
-  const uiMore = tab.subDetails(ui, "display-more", t("更多设置"));
-  tab.rowToggle(uiMore, t("最近 14 天的条形图"), "", s.ui.showUsageBars !== false, (v) => { s.ui.showUsageBars = v; p.saveSettings(); p.refreshUI(); });
-  tab.rowToggle(uiMore, t("每个 Agent 的小火花线"), "", s.ui.showSparkline !== false, (v) => { s.ui.showSparkline = v; p.saveSettings(); p.refreshUI(); });
 
   const isMac = process.platform === "darwin" && !isDesktopHost(tab.app);
   tab.mbSwitch = null;
   if (isMac) {
     tab.mbSwitch = tab.rowToggle(ui, t("macOS 菜单栏"), "", s.showMenuBar !== false, (v) => { s.showMenuBar = v; p.saveSettings(); p.applyUiSettings(); });
-    tab.rowSegmented(uiMore, t("菜单栏显示哪些 Agent"), "", [{ id: "primary-running", label: t("主力与在跑的") }, { id: "all", label: t("全部已启用") }], s.menuBarAgentScope || "primary-running", (v) => { s.menuBarAgentScope = v; p.saveSettings(); p.menubar?.update(true); tab.display(); });
-    for (const [key, label, desc, min, max] of [
-      ["menuBarPrimaryLimit", t("菜单栏：主力最多几个"), "", 3, 12],
-      ["menuBarOtherLimit", t("菜单栏：其它 Agent 最多几个"), "", 1, 6],
-    ]) {
-      tab.rowNumber(uiMore, label, desc, s[key] || (key === "menuBarPrimaryLimit" ? 6 : 3), min, max, (v) => { s[key] = v; p.saveSettings(); p.refreshUI(); });
-    }
     tab.row(ui, t("菜单栏快捷键"), t("点输入框后按组合键，需包含 ⌃、⌥ 或 ⌘"), (hkRight) => {
       const hkInput = hkRight.createEl("input", { cls: "ad-hotkey", attr: { type: "text", spellcheck: "false", tabindex: "0", "aria-label": t("菜单栏快捷键") } });
       hkInput.value = hotkeyDisplay(s.menuBarHotkey);
@@ -877,6 +854,18 @@ export function renderRecordTab(tab, body) {
     });
   }
 
+  const uiMore = tab.subDetails(ui, "display-more", t("更多设置"));
+  tab.rowToggle(uiMore, t("最近 14 天的条形图"), "", s.ui.showUsageBars !== false, (v) => { s.ui.showUsageBars = v; p.saveSettings(); p.refreshUI(); });
+  tab.rowToggle(uiMore, t("每个 Agent 的小火花线"), "", s.ui.showSparkline !== false, (v) => { s.ui.showSparkline = v; p.saveSettings(); p.refreshUI(); });
+  if (isMac) {
+    tab.rowSegmented(uiMore, t("菜单栏显示哪些 Agent"), "", [{ id: "primary-running", label: t("主力与在跑的") }, { id: "all", label: t("全部已启用") }], s.menuBarAgentScope || "primary-running", (v) => { s.menuBarAgentScope = v; p.saveSettings(); p.menubar?.update(true); tab.display(); });
+    for (const [key, label, desc, min, max] of [
+      ["menuBarPrimaryLimit", t("菜单栏：主力最多几个"), "", 3, 12],
+      ["menuBarOtherLimit", t("菜单栏：其它 Agent 最多几个"), "", 1, 6],
+    ]) {
+      tab.rowNumber(uiMore, label, desc, s[key] || (key === "menuBarPrimaryLimit" ? 6 : 3), min, max, (v) => { s[key] = v; p.saveSettings(); p.refreshUI(); });
+    }
+  }
   tab.rowToggle(uiMore, t("使用螺旋日程的进度显示"), "", s.yieldToNautilus !== false, (v) => { s.yieldToNautilus = v; p.saveSettings(); p.refreshUI(); });
   if (isMac) {
     tab.rowToggle(uiMore, t("关闭螺旋日程右下角的 Agent 汇总"), "", s.menuBarHideNautilus !== false, (v) => { s.menuBarHideNautilus = v; p.saveSettings(); if (v) p.hideNautilusAgentBar().catch(() => {}); else p.restoreNautilusAgentBar().catch(() => {}); });
@@ -893,5 +882,14 @@ export function renderRecordTab(tab, body) {
   stats.createSpan({ text: t("{n} 个会话索引", { n: p.usage.meta.size }) });
   stats.createSpan({ cls: "ad-dot", text: "·" });
   stats.createSpan({ text: t("{n} 个日志文件", { n: p.usage.files.size }) });
-  ui.appendChild(uiMore.parentElement);
+}
+
+export function renderRecordTab(tab, body) {
+  const p = tab.plugin;
+  const s = p.settings;
+  const d = s.delegate;
+  renderSourceScanCard(tab, body, s, p);
+  renderJournalArchiveCard(tab, body, s, p, d);
+  renderSummaryModelCard(tab, body, s, p);
+  renderDisplayMaintCard(tab, body, s, p);
 }

@@ -260,7 +260,7 @@ test("P0 #1: settings, DelegateOptionsModal, AcpPermissionModal expose Antigravi
     dm.agent = "antigravity";
     await dm.onOpen();
     const dmText = dm.contentEl.all().map((e) => e.text).join("\n");
-    assert.ok(dmText.includes("Auto-approve tool calls"), "DelegateOptionsModal shows Auto-approve toggle for Antigravity");
+    assert.ok(dmText.includes("自动允许工具调用") || dmText.includes("Auto-approve tool calls"), "DelegateOptionsModal shows Auto-approve toggle for Antigravity");
     assert.ok(!dmText.includes("工具请求逐次确认，完成后"), "hint does not contradict autoApprove toggle");
     const dmSwitch = dm.contentEl.all().find((e) => e.classes.has("ad-switch"));
     dmSwitch.onclick();

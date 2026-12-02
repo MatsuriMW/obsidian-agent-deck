@@ -67,7 +67,6 @@ export function renderDreamTab(tab, body) {
     tab.bigButton(maintBtns, t("润色短命名（模型）"), async () => { await p.polishMemoryShortTitles?.(); tab.display(); });
     tab.bigButton(maintBtns, t("归档超期失效记忆"), async () => { await p.archiveDeprecatedMemories?.(); tab.display(); });
     tab.bigButton(maintBtns, t("编辑提取规则"), () => p.openMemoryRules?.());
-    hub.appendChild(maint.parentElement);
   } else {
     hubSummary.textContent = t("当前模式：单文件长期记忆（{path}）。迁移到一文一条后可使用记忆看板、Base 表格、按条审阅与巩固去重。", { path: s.path || "Agent Deck/长期记忆.md" });
     tab.bigButton(hubBtns, t("迁移到一文一条记忆库（推荐）"), async () => {
@@ -147,6 +146,18 @@ export function renderDreamTab(tab, body) {
     testFn: () => testJournalModel(dreamModelConfig(p.settings)),
   });
 
+  const actions = card.createDiv({ cls: "ad-btnrow" });
+  const run = tab.bigButton(actions, t("现在 Dream 一次"), async () => {
+    const task = p.dreaming.run(true, { drain: true }); update();
+    try { await task; } finally { update(); }
+  });
+  const progress = card.createDiv({ cls: "ad-dream-progress", attr: { role: "status", "aria-live": "polite" } });
+  const phase = progress.createDiv();
+  const elapsed = progress.createDiv({ cls: "ad-muted" });
+  const meter = progress.createEl("progress", { attr: { "aria-label": t("Dream 整理进度") } });
+  card.createDiv({ cls: "ad-muted", text: t("可直接编辑长期记忆笔记") });
+  const summary = card.createDiv({ cls: "ad-muted" });
+
   const dreamMore = tab.subDetails(card, "dream-more", t("更多设置"));
   tab.renderApiCredentialsAndEffort(dreamMore, {
     showApi: curDreamProvider === "api",
@@ -174,20 +185,7 @@ export function renderDreamTab(tab, body) {
   if (companionInstalled(p.app)) {
     tab.rowToggle(dreamMore, t("同步到 Telegram Companion 陪伴档案"), t("同步有效记忆，最多 6000 字"), s.syncProfile, (v) => { s.syncProfile = v; p.saveSettings(); });
   }
-  const actions = card.createDiv({ cls: "ad-btnrow" });
-  const run = tab.bigButton(actions, t("现在 Dream 一次"), async () => {
-    const task = p.dreaming.run(true, { drain: true }); update();
-    try { await task; } finally { update(); }
-  });
-  const progress = card.createDiv({ cls: "ad-dream-progress", attr: { role: "status", "aria-live": "polite" } });
-  const phase = progress.createDiv();
-  const elapsed = progress.createDiv({ cls: "ad-muted" });
-  const meter = progress.createEl("progress", { attr: { "aria-label": t("Dream 整理进度") } });
   tab.bigButton(dreamMore.createDiv({ cls: "ad-btnrow" }), t("导出长期记忆 Markdown 副本"), () => p.dreaming.exportMemory());
-  card.createDiv({ cls: "ad-muted", text: t("可直接编辑长期记忆笔记") });
-  const summary = card.createDiv({ cls: "ad-muted" });
-
-  card.appendChild(dreamMore.parentElement);
 
   // 2. 召回效果测试（0 Token 本地调试派发注入命中率）
   const recallDetails = tab.subDetails(card, "dream-recall", t("召回效果测试（本地 0 Token 调试）"));
@@ -231,21 +229,19 @@ export function renderDreamTab(tab, body) {
   };
   recallBtn.addEventListener("click", runRecall);
   recallInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runRecall(); } });
-  card.appendChild(recallDetails.parentElement);
 
   const c = s.share, sharing = p.dreaming.sharing;
   const shared = tab.card(body, t("与其他 Agent 共享记忆"), t("将记忆导出到固定文件，供其他 Agent 读取"));
   tab.rowToggle(shared, t("自动同步共享记忆"), t("Dream 完成后同步，并按下方间隔定期同步"), c.enabled, (v) => { c.enabled = v; p.saveSettings(); });
   tab.rowText(shared, t("共享文件路径"), t("绝对路径，支持 ~/"), c.path, "/Users/me/shared-agent-memory/memory.md", (v) => { try { c.path = v.trim() ? externalMemoryPath(v) : ""; p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
-  const shareMore = tab.subDetails(shared, "share-more", t("更多设置"));
-  tab.rowNumber(shareMore, t("定期同步间隔（小时）"), t("1–168 小时"), c.intervalHours, 1, 168, (v) => { c.intervalHours = v; p.saveSettings(); });
-  tab.rowToggle(shareMore, t("同步后提交并推送 Git"), t("共享文件需位于 Git 仓库中；推送到 origin 当前分支"), c.gitPush, (v) => { c.gitPush = v; p.saveSettings(); });
   const syncNow = tab.bigButton(shared.createDiv({ cls: "ad-btnrow" }), t("立即同步共享记忆"), async () => {
     const task = sharing.sync(); update();
     try { await task; } finally { update(); }
   });
   const sharedStatus = shared.createDiv({ cls: "ad-muted", attr: { role: "status", "aria-live": "polite" } });
-  shared.appendChild(shareMore.parentElement);
+  const shareMore = tab.subDetails(shared, "share-more", t("更多设置"));
+  tab.rowNumber(shareMore, t("定期同步间隔（小时）"), t("1–168 小时"), c.intervalHours, 1, 168, (v) => { c.intervalHours = v; p.saveSettings(); });
+  tab.rowToggle(shareMore, t("同步后提交并推送 Git"), t("共享文件需位于 Git 仓库中；推送到 origin 当前分支"), c.gitPush, (v) => { c.gitPush = v; p.saveSettings(); });
   const update = () => {
     const d = p.dreaming, state = d.progress;
     run.disabled = d.busy;

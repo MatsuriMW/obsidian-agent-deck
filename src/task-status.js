@@ -5,8 +5,6 @@ import { t } from "./i18n.js";
 
 export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
 
-const STATUS_TOKEN = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)/;
-const LIST_STATUS_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s*)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
 const EXTRA_STATE_KWS = ["YES", "NO", "MAYBE", "ARCHIVED"];
 const isValidStatusKeyword = (kw) => kw === "todo4AI" || /^[A-Z][A-Z0-9_-]*$/.test(kw);
 
@@ -24,40 +22,20 @@ export function knownTaskKeywords(app = null) {
   return words;
 }
 
-function updateCheckboxPrefix(prefix, keyword) {
-  if (!/\[[ xX/-]\]/.test(prefix)) return prefix;
-  const box = !keyword
-    ? " "
-    : J.DONE_KWS.includes(keyword)
-      ? (keyword.startsWith("CANCEL") ? "-" : "x")
-      : keyword === "DOING" ? "/" : " ";
-  return prefix.replace(/\[[ xX/-]\]/, `[${box}]`);
-}
-
 export function replaceTaskStatus(raw, keyword, { knownKeywords = null } = {}) {
   if (!isValidStatusKeyword(keyword)) return null;
-  const match = STATUS_TOKEN.exec(raw);
-  if (!match) return null;
-  if (/^[a-z]/.test(match[2]) && !(knownKeywords || knownTaskKeywords()).has(match[2].toUpperCase())) return null;
-  const prefix = updateCheckboxPrefix(match[1], keyword);
-  return prefix + keyword + raw.slice(match[0].length);
+  return J.rewriteTaskLineStatus(raw, keyword, {
+    requireExistingKeyword: true,
+    knownKeywords: knownKeywords || knownTaskKeywords(),
+  });
 }
 
 /** Set, replace, or clear ("") a task status keyword on any list item line. */
 export function setTaskLineStatus(raw, keyword, { knownKeywords = null } = {}) {
   if (keyword !== "" && !isValidStatusKeyword(keyword)) return null;
-  const lead = LIST_STATUS_LEAD.exec(raw);
-  if (!lead) return null;
-  const known = knownKeywords || knownTaskKeywords();
-  const prefix = updateCheckboxPrefix(lead[1], keyword);
-  const rest = lead[2] || "";
-  const firstToken = /^(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)(?:\s+)?/.exec(rest);
-  if (firstToken && known.has(firstToken[1].toUpperCase())) {
-    const tail = rest.slice(firstToken[0].length);
-    return keyword ? `${prefix}${keyword}${tail ? " " + tail : ""}` : `${prefix}${tail}`;
-  }
-  if (!keyword) return null;
-  return `${prefix}${keyword}${rest ? " " + rest : ""}`;
+  return J.rewriteTaskLineStatus(raw, keyword, {
+    knownKeywords: knownKeywords || knownTaskKeywords(),
+  });
 }
 
 export function selectionLineRanges(doc, selection) {
@@ -335,7 +313,7 @@ export function registerTaskStatusMenu(plugin) {
       target={path:view.file.path,raw:line.text,keyword:keyword.dataset.taskKeyword};
     });
     if(!target){const li=keyword.closest('li[data-ad-status-path]');if(li)target={path:li.dataset.adStatusPath,raw:li.dataset.adStatusRaw,keyword:keyword.dataset.taskKeyword};}
-    const matched = target && STATUS_TOKEN.exec(target.raw)?.[2];
+    const matched = target && J.extractTaskStatusToken(target.raw);
     return matched && matched.toUpperCase() === String(target.keyword || "").toUpperCase() ? target : null;
   };
   if (typeof document !== "undefined") for(const type of ['mousedown','click','keydown'])plugin.registerDomEvent(document,type,event=>{

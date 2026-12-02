@@ -20,6 +20,7 @@ import {
   buildBoardSiblingContext,
   delegableAgents,
   limitAgentsFromSessions,
+  resolveRoleAgent,
   resolveStewardConfig,
   createWorkbenchWave,
   syncWaveWithState,
@@ -38,6 +39,90 @@ import {
   MAX_STEWARD_ROUNDS,
 } from "./project-workbench.js";
 import { t } from "./i18n.js";
+
+function collectWrittenSubtaskLines(subtasks, lines, startCursor) {
+  const out = [];
+  let cursor = startCursor;
+  for (const item of subtasks) {
+    out.push({
+      line: cursor,
+      blockId: J.blockIdOf(lines[cursor]),
+      agent: item.agent,
+      destination: item.destination,
+      stage: Math.max(1, Number(item.stage) || 1),
+      title: item.title,
+    });
+    cursor += 1 + (item.detail && item.detail.trim() ? 1 : 0);
+  }
+  return out;
+}
+
+async function dispatchWorkerBatch(plugin, {
+  file,
+  lines,
+  tasks,
+  siblingModel,
+  stage,
+  totalStages,
+  upstreamReports = [],
+  cwd = "",
+  projectName = "",
+  skipConfirmFirst = false,
+  resetFields = false,
+}) {
+  const results = await Promise.allSettled(
+    tasks.map(({ item, block }) => {
+      const boardContext = item.boardContext || (siblingModel
+        ? buildBoardSiblingContext(siblingModel, item.line, { upstreamReports, stage, totalStages })
+        : "");
+      return plugin.delegator.delegate({
+        ignoreMention: true,
+        file,
+        lines,
+        block,
+        agent: item.agent,
+        destination: item.destination || undefined,
+        cwd: cwd || undefined,
+        projectName: projectName || undefined,
+        ...(skipConfirmFirst ? { skipConfirmFirst: true } : {}),
+        ...(boardContext ? { boardContext } : {}),
+      });
+    }),
+  );
+  const failed = results.filter((r) => r.status === "rejected");
+  const workers = tasks.map(({ item, block }, idx) => {
+    const r = results[idx];
+    const job = r.status === "fulfilled" ? r.value : null;
+    return {
+      jobId: job?.id || "",
+      blockId: item.blockId || job?.blockId || J.blockIdOf(lines[block.start]),
+      line: item.line,
+      title: item.title,
+      agent: item.agent,
+      state: r.status === "fulfilled" ? (job?.state || "running") : "error",
+      error: r.status === "rejected" ? (r.reason?.message || String(r.reason || "")) : "",
+      sessionId: job?.sessionId || "",
+      ...(resetFields ? { result: "", endedAt: 0 } : {}),
+    };
+  });
+  return { results, failed, okCount: results.length - failed.length, workers };
+}
+
+async function failWave(plugin, wave, errMsg, { markStewardBlock = false, noticeText = "" } = {}) {
+  if (markStewardBlock && wave.steward?.blockId && wave.path) {
+    await updateNote(plugin, wave.path, (text) => setTaskBlockKeywordById(text, {
+      blockId: wave.steward.blockId,
+      keyword: "ERRORED",
+      onlyIfKeywords: ["DELEGATED", "DOING", "TODO"],
+    })).catch(() => {});
+  }
+  wave.state = "error";
+  wave.error = errMsg;
+  wave.updatedAt = Date.now();
+  await plugin.saveSettings();
+  plugin.refreshUI();
+  if (noticeText) plugin.notice(noticeText, 8000);
+}
 
 export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parentTitle = "", subtasks = [], enableBoard = true } = {}) {
   const ensured = await plugin.ensureNoteFile(path);
@@ -72,19 +157,7 @@ export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parent
       while (insertAt > existingBlock.start + 1 && !lines[insertAt - 1].trim()) insertAt -= 1;
       lines.splice(insertAt, 0, ...inserted);
       parentLine = existingBlock.start;
-      subtaskLines = [];
-      let cursor = insertAt;
-      for (const item of activeSubtasks) {
-        subtaskLines.push({
-          line: cursor,
-          blockId: J.blockIdOf(lines[cursor]),
-          agent: item.agent,
-          destination: item.destination,
-          stage: Math.max(1, Number(item.stage) || 1),
-          title: item.title,
-        });
-        cursor += 1 + (item.detail && item.detail.trim() ? 1 : 0);
-      }
+      subtaskLines = collectWrittenSubtaskLines(activeSubtasks, lines, insertAt);
     } else {
       const snippet = formatWorkbenchTasksMarkdown({
         parentTitle,
@@ -94,24 +167,11 @@ export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parent
         includeParent: true,
         assignBlockIds: true,
       });
-      const inserted = snippet.split("\n");
-      const placed = insertWorkbenchBlockLines(lines, inserted);
+      const placed = insertWorkbenchBlockLines(lines, snippet.split("\n"));
       lines.splice(0, lines.length, ...placed.lines);
       parentLine = placed.parentLine;
       parentBlockId = J.blockIdOf(lines[parentLine]);
-      subtaskLines = [];
-      let cursor = parentLine + 1;
-      for (const item of activeSubtasks) {
-        subtaskLines.push({
-          line: cursor,
-          blockId: J.blockIdOf(lines[cursor]),
-          agent: item.agent,
-          destination: item.destination,
-          stage: Math.max(1, Number(item.stage) || 1),
-          title: item.title,
-        });
-        cursor += 1 + (item.detail && item.detail.trim() ? 1 : 0);
-      }
+      subtaskLines = collectWrittenSubtaskLines(activeSubtasks, lines, parentLine + 1);
     }
     finalLines = lines;
     return lines.join("\n");
@@ -202,27 +262,17 @@ export async function dispatchWorkbenchTasks(plugin, {
         }],
       }
     : null;
-  const results = await Promise.allSettled(
-    currentTasks.map(({ item, block }) => {
-      const boardContext = item.boardContext || (siblingModel
-        ? buildBoardSiblingContext(siblingModel, item.line, { stage: firstStage, totalStages })
-        : "");
-      return plugin.delegator.delegate({
-        ignoreMention: true,
-        file,
-        lines: freshLines,
-        block,
-        agent: item.agent,
-        destination: item.destination,
-        cwd: cwd || undefined,
-        projectName: projectName || undefined,
-        ...(skipConfirmFirst ? { skipConfirmFirst: true } : {}),
-        ...(boardContext ? { boardContext } : {}),
-      });
-    }),
-  );
-  const failed = results.filter((r) => r.status === "rejected");
-  const okCount = results.length - failed.length;
+  const { failed, okCount, workers } = await dispatchWorkerBatch(plugin, {
+    file,
+    lines: freshLines,
+    tasks: currentTasks,
+    siblingModel,
+    stage: firstStage,
+    totalStages,
+    cwd,
+    projectName,
+    skipConfirmFirst,
+  });
   const stewardCfg = steward && steward.enabled !== false && steward.agent ? steward : null;
   if (okCount && queuedStages.length && stewardCfg) {
     plugin.notice(t("已派发第 1 批 {n} 个协作子任务（共 {stages} 批）；全部完成后将由管家 {agent} 汇总推进", {
@@ -249,20 +299,6 @@ export async function dispatchWorkbenchTasks(plugin, {
   }
 
   if (okCount > 0 && (stewardCfg || queuedStages.length > 0)) {
-    const workers = currentTasks.map(({ item, block }, idx) => {
-      const r = results[idx];
-      const job = r.status === "fulfilled" ? r.value : null;
-      return {
-        jobId: job?.id || "",
-        blockId: item.blockId || job?.blockId || J.blockIdOf(freshLines[block.start]),
-        line: item.line,
-        title: item.title,
-        agent: item.agent,
-        state: r.status === "fulfilled" ? (job?.state || "running") : "error",
-        error: r.status === "rejected" ? (r.reason?.message || String(r.reason || "")) : "",
-        sessionId: job?.sessionId || "",
-      };
-    });
     const wave = createWorkbenchWave({
       path,
       parentBlockId,
@@ -364,12 +400,12 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const limitAgents = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
   const uninstalledAgents = uninstalledAgentsFor(plugin, available);
   const preferredDefault = plugin.defaultTarget?.() || "";
-  const healthyFallback = (preferredDefault && available.includes(preferredDefault) && !uninstalledAgents.has(preferredDefault) && !limitAgents.has(preferredDefault) ? preferredDefault : "")
-    || available.find((id) => !uninstalledAgents.has(id) && !limitAgents.has(id))
-    || available.find((id) => !uninstalledAgents.has(id))
-    || preferredDefault
-    || available[0]
-    || "claude";
+  const healthyFallback = resolveRoleAgent(preferredDefault, {
+    availableAgents: available,
+    limitAgents,
+    uninstalledAgents,
+    fallbackAgent: preferredDefault || available[0] || "claude",
+  }).agent;
   const subtaskLines = pending.map((card) => ({
     line: card.line,
     blockId: card.blockId || J.blockIdOf(lines[card.line]) || assignedCardIds.get(card.line) || "",
@@ -501,12 +537,8 @@ export async function completeWaveWithoutSteward(plugin, wave) {
   const allWorkers = [...(wave.completedWorkers || []), ...(wave.workers || [])];
   const failCount = allWorkers.filter((w) => w.state === "error" || w.state === "cancelled").length;
   if (failCount > 0) {
-    wave.state = "error";
-    wave.error = t("有 {n} 个子任务未完成，请在看板检查并重新派发", { n: failCount });
-    wave.updatedAt = Date.now();
-    await plugin.saveSettings();
-    plugin.refreshUI();
-    plugin.notice(`⚠️ ${wave.error}`, 8000);
+    const errMsg = t("有 {n} 个子任务未完成，请在看板检查并重新派发", { n: failCount });
+    await failWave(plugin, wave, errMsg, { noticeText: `⚠️ ${errMsg}` });
     return;
   }
   wave.state = "done";
@@ -538,25 +570,17 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
   try {
     const file = plugin.app.vault.getAbstractFileByPath(wave.path);
     if (!file) {
-      wave.state = "error";
-      wave.error = t("找不到目标笔记：{path}", { path: wave.path });
-      wave.updatedAt = Date.now();
-      await plugin.saveSettings();
-      plugin.refreshUI();
+      await failWave(plugin, wave, t("找不到目标笔记：{path}", { path: wave.path }));
       return;
     }
 
     const failedWorkers = (wave.workers || []).filter((w) => w.state === "error" || w.state === "cancelled");
     const anySucceeded = (wave.workers || []).some((w) => w.state === "done");
     if (!force && failedWorkers.length > 0) {
-      wave.state = "error";
-      wave.error = !anySucceeded
+      const errMsg = !anySucceeded
         ? t("第 {stage} 批全部子任务未完成，已暂停推进后续阶段；可点「重派失败项」恢复", { stage: wave.stage || 1 })
         : t("第 {stage} 批有 {n} 个子任务未完成，已暂停推进下一批；可点「重派失败项」或跳过失败继续", { stage: wave.stage || 1, n: failedWorkers.length });
-      wave.updatedAt = Date.now();
-      await plugin.saveSettings();
-      plugin.refreshUI();
-      plugin.notice(`⚠️ ${wave.error}`, 8000);
+      await failWave(plugin, wave, errMsg, { noticeText: `⚠️ ${errMsg}` });
       return;
     }
 
@@ -611,49 +635,25 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
       }],
     };
 
-    const results = await Promise.allSettled(
-      nextTasks.map(({ item, block }) => {
-        const boardContext = buildBoardSiblingContext(siblingModel, item.line, {
-          upstreamReports,
-          stage: nextStage.stage,
-          totalStages: wave.totalStages || nextStage.stage,
-        });
-        return plugin.delegator.delegate({
-          ignoreMention: true,
-          ...(wave.skipConfirmFirst ? { skipConfirmFirst: true } : {}),
-          file,
-          lines: freshLines,
-          block,
-          agent: item.agent,
-          destination: item.destination || undefined,
-          cwd: wave.cwd || undefined,
-          projectName: wave.projectName || undefined,
-          ...(boardContext ? { boardContext } : {}),
-        });
-      }),
-    );
+    const { okCount, workers } = await dispatchWorkerBatch(plugin, {
+      file,
+      lines: freshLines,
+      tasks: nextTasks,
+      siblingModel,
+      stage: nextStage.stage,
+      totalStages: wave.totalStages || nextStage.stage,
+      upstreamReports,
+      cwd: wave.cwd,
+      projectName: wave.projectName,
+      skipConfirmFirst: Boolean(wave.skipConfirmFirst),
+      resetFields: true,
+    });
 
     wave.stage = nextStage.stage;
-    wave.workers = nextTasks.map(({ item, block }, idx) => {
-      const r = results[idx];
-      const job = r.status === "fulfilled" ? r.value : null;
-      return {
-        jobId: job?.id || "",
-        blockId: item.blockId || job?.blockId || J.blockIdOf(freshLines[block.start]),
-        line: item.line,
-        title: item.title,
-        agent: item.agent,
-        state: r.status === "fulfilled" ? (job?.state || "running") : "error",
-        error: r.status === "rejected" ? (r.reason?.message || String(r.reason || "")) : "",
-        sessionId: job?.sessionId || "",
-        result: "",
-        endedAt: 0,
-      };
-    });
+    wave.workers = workers;
     wave.updatedAt = Date.now();
     await plugin.saveSettings();
     plugin.refreshUI();
-    const okCount = results.filter((r) => r.status === "fulfilled").length;
     if (okCount) {
       plugin.notice(t("🚀 第 {prev} 批已完成，自动派发第 {stage}/{total} 批（{n} 个子任务）", {
         prev: prevStage,
@@ -743,11 +743,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
 
   const file = plugin.app.vault.getAbstractFileByPath(wave.path);
   if (!file) {
-    wave.state = "error";
-    wave.error = t("找不到目标笔记：{path}", { path: wave.path });
-    wave.updatedAt = Date.now();
-    await plugin.saveSettings();
-    plugin.refreshUI();
+    await failWave(plugin, wave, t("找不到目标笔记：{path}", { path: wave.path }));
     return;
   }
 
@@ -764,11 +760,12 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
     const available = delegableAgents(plugin);
     const limited = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
     const uninstalled = uninstalledAgentsFor(plugin, available);
-    const healthyFallback = available.find((id) => !uninstalled.has(id) && !limited.has(id))
-      || available.find((id) => !uninstalled.has(id))
-      || available[0]
-      || "claude";
-    const stewardAgent = available.includes(wave.steward?.agent) ? wave.steward.agent : healthyFallback;
+    const stewardAgent = resolveRoleAgent(wave.steward?.agent, {
+      availableAgents: available,
+      limitAgents: limited,
+      uninstalledAgents: uninstalled,
+      fallbackAgent: "claude",
+    }).agent;
     wave.steward.agent = stewardAgent;
 
     const stewardPrompt = buildStewardPrompt({
@@ -830,12 +827,8 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
       await plugin.finalizeStewardWave(wave, stewardJob);
     }
   } catch (e) {
-    wave.state = "error";
-    wave.error = String(e?.message || e || t("未知错误"));
-    wave.updatedAt = Date.now();
-    await plugin.saveSettings();
-    plugin.refreshUI();
-    plugin.notice(t("⚠️ 管家汇总启动失败：{err}", { err: wave.error }), 8000);
+    const errMsg = String(e?.message || e || t("未知错误"));
+    await failWave(plugin, wave, errMsg, { noticeText: t("⚠️ 管家汇总启动失败：{err}", { err: errMsg }) });
   } finally {
     plugin._launchingWaves.delete(waveId);
   }
@@ -847,19 +840,11 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
   plugin._finalizingWaves.add(wave.id);
   try {
     if (stewardJob.state === "error") {
-      if (wave.steward?.blockId && wave.path) {
-        await updateNote(plugin, wave.path, (text) => setTaskBlockKeywordById(text, {
-          blockId: wave.steward.blockId,
-          keyword: "ERRORED",
-          onlyIfKeywords: ["DELEGATED", "DOING", "TODO"],
-        })).catch(() => {});
-      }
-      wave.state = "error";
-      wave.error = stewardJob.error || t("管家执行失败");
-      wave.updatedAt = Date.now();
-      await plugin.saveSettings();
-      plugin.refreshUI();
-      plugin.notice(t("⚠️ 管家汇总失败：{err}", { err: wave.error }), 8000);
+      const errMsg = stewardJob.error || t("管家执行失败");
+      await failWave(plugin, wave, errMsg, {
+        markStewardBlock: true,
+        noticeText: t("⚠️ 管家汇总失败：{err}", { err: errMsg }),
+      });
       return;
     }
 
@@ -886,19 +871,10 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     });
     if (!outcome && (!raw.trim() || isQuotaOrProviderErrorText(raw))) {
       const errMsg = truncate(raw.trim() || t("管家未返回有效汇总内容"), 180);
-      if (wave.steward?.blockId && wave.path) {
-        await updateNote(plugin, wave.path, (text) => setTaskBlockKeywordById(text, {
-          blockId: wave.steward.blockId,
-          keyword: "ERRORED",
-          onlyIfKeywords: ["DELEGATED", "DOING", "TODO"],
-        })).catch(() => {});
-      }
-      wave.state = "error";
-      wave.error = errMsg;
-      wave.updatedAt = Date.now();
-      await plugin.saveSettings();
-      plugin.refreshUI();
-      plugin.notice(t("⚠️ 管家汇总失败：{err}", { err: wave.error }), 8000);
+      await failWave(plugin, wave, errMsg, {
+        markStewardBlock: true,
+        noticeText: t("⚠️ 管家汇总失败：{err}", { err: errMsg }),
+      });
       return;
     }
     const nextTasks = outcome?.nextTasks || [];

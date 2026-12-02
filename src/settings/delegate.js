@@ -405,7 +405,6 @@ export function renderDelegateTab(tab, body) {
     text: t("派活时按项目选目录；笔记里的双链、路径或「项目 -> 标题」也能认出项目，笔记项目优先于各 Agent 的默认目录。Codex 会把会话归到同名项目。"),
   });
   tab.renderProjectFolders(projectBox);
-  routingCard.appendChild(projectBox.parentElement);
 
   const rulesMore = tab.subDetails(routingCard, "rules-more", t("更多设置"));
   tab.rowToggle(rulesMore, t("非日记笔记的派发也记进当天日记"), t("默认不记，结论仍写回原笔记；打开后和普通会话一样进当天日记"), s.noteDispatchJournal === true, (v) => { s.noteDispatchJournal = v; p.saveSettings(); });
@@ -437,7 +436,6 @@ export function renderDelegateTab(tab, body) {
     d.excludedDirs = excludedTa.value.split(/[\n,;]+/).map((line) => line.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
     p.saveSettings();
   };
-  routingCard.appendChild(rulesMore.parentElement);
 
   // 4. 委派 → 多任务与终端
   const stewardNow = s.projectTeams?.stewards?.default || {};

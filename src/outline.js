@@ -2,10 +2,11 @@
 // Pure functions only: zero dependency on Obsidian, DOM, or note writers.
 
 export const LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+export const TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 export const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 // 与 WIKILINK_RE 相同，但包含 `![[...]]` 嵌入引用；上下文解析用，统计/归档仍按 WIKILINK_RE 排除镜像。
 const EMBED_WIKILINK_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
-export const MIRROR_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[^\]]\]\s+)?(?:(?:TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED)\s+)?(!?\[\[([^\]|#]+)#\^([A-Za-z0-9-]+)(?:\|([^\]]+))?\]\])\s*$/i;
+export const MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 
 export function parseMirrorRef(line) {
   const m = MIRROR_LINE_RE.exec(String(line || ""));
@@ -41,12 +42,26 @@ export function fencedLines(lines) {
   return out;
 }
 
-export function frontmatterEnd(lines) {
+export function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
   if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") return i + 1;
+    if (lines[i].trim() !== "---") continue;
+    if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;
+    return i + 1;
   }
-  return lines.length;
+  return requireClosed ? 0 : lines.length;
+}
+
+/** Unquote a single- or double-quoted YAML scalar string. */
+export function unYamlStr(value) {
+  const text = String(value ?? "").trim();
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
+    return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
+  }
+  if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
+    return text.slice(1, -1).replace(/''/g, "'");
+  }
+  return text;
 }
 
 export function ownersOf(lines, fenced = null) {
@@ -76,6 +91,19 @@ export function subtreeEnd(lines, startLine, maxEnd = lines.length) {
   const limit = Math.min(maxEnd, lines.length);
   while (end < limit && (!lines[end].trim() || width(lines[end]) > indent)) end++;
   return end;
+}
+
+/** Last inclusive non-blank line index belonging to the subtree rooted at `startLine`. */
+export function subtreeLastLine(lines, startLine, maxEnd = lines.length - 1) {
+  const indent = width(lines[startLine] || "");
+  const limit = Math.min(maxEnd, lines.length - 1);
+  let last = startLine;
+  for (let i = startLine + 1; i <= limit; i++) {
+    if (!lines[i].trim()) continue;
+    if (width(lines[i]) <= indent) break;
+    last = i;
+  }
+  return last;
 }
 
 // 从最外层到直接母项，保留母项正文与续行，不带兄弟分支。

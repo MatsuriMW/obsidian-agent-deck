@@ -232,7 +232,7 @@ export class JournalSetupModal extends Modal {
     };
 
     const okBtn = foot.createEl("button", {
-      cls: "ad-btn ad-btn--primary",
+      cls: "ad-btn ad-btn--cta",
       text: this.state.mode === "auto"
         ? (exists ? t("保存设定") : t("保存并新建今日日记"))
         : t("记住设定"),

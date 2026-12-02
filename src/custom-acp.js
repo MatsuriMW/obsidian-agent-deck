@@ -4,6 +4,7 @@
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { resolveSecret } from "./security.js";
+import { splitShellArgs } from "./agent-binaries.js";
 
 export const BUILTIN_AGENT_IDS = Object.freeze([...AGENT_ORDER]);
 const BUILTIN_SET = new Set(BUILTIN_AGENT_IDS);
@@ -19,34 +20,7 @@ export function normalizeCustomAcpId(raw) {
   return id;
 }
 
-export function parseCustomAcpArgs(raw) {
-  if (Array.isArray(raw)) return raw.map((x) => String(x || "").trim()).filter(Boolean);
-  const text = String(raw || "").trim();
-  if (!text) return [];
-  const out = [];
-  let cur = "";
-  let quote = "";
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === "\\" && quote === '"' && i + 1 < text.length) {
-        cur += text[++i];
-      } else if (ch === quote) {
-        quote = "";
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (/\s/.test(ch)) {
-      if (cur) { out.push(cur); cur = ""; }
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+export const parseCustomAcpArgs = splitShellArgs;
 
 export function parseCustomAcpEnv(raw, { resolve = resolveSecret } = {}) {
   const out = {};

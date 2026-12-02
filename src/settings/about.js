@@ -182,7 +182,7 @@ export function renderAboutTab(tab, body) {
       updText.createSpan({ cls: "ad-about-update__badge", text: t("已跳过提醒") });
     }
     const updActs = updBanner.createDiv({ cls: "ad-about-update__actions" });
-    tab.bigButton(updActs, t("去更新"), () => p.openExternal(availableUpdate.url), "ad-btn--primary");
+    tab.bigButton(updActs, t("去更新"), () => p.openExternal(availableUpdate.url), "ad-btn--cta");
     if (!isDesktopHost(p.app) && p.app?.setting?.openTabById) {
       tab.bigButton(updActs, t("社区插件页"), () => {
         p.app.setting.open?.();

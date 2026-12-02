@@ -1,0 +1,328 @@
+// Session grouping, live status bucketing, project identity attribution, and role-agent selection.
+
+import { AGENTS, AGENT_ORDER } from "./constants.js";
+import { t } from "./i18n.js";
+import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./readers.js";
+import { activeJob } from "./workflow.js";
+
+export const STANDALONE_PROJECT_ID = "__standalone__";
+
+const RUNNING_STATES = new Set(["run", "starting", "running", "busy"]);
+const ATTENTION_STATES = new Set(["needs-approval", "error", "limit"]);
+export const WAIT_ACTIVE_MS = 30 * 60e3;
+
+export function normalizeJobState(job) {
+  if (!job) return "idle";
+  if (job.state === "needs-approval") return "needs-approval";
+  if (job.state === "starting" || job.state === "running") return "run";
+  return job.state || "idle";
+}
+
+export function isWaitingSession(session, now = Date.now(), { maxWaitAgeMs = WAIT_ACTIVE_MS } = {}) {
+  if (!session) return false;
+  const st = session.state || "idle";
+  if (st === "needs-approval" || st === "queued") return true;
+  if (st !== "wait" && st !== "quiet") return false;
+  if (session.job && activeJob(session.job)) return true;
+  if (session.parentSid) return false;
+  if (!session.lastAt) return true;
+  return now - session.lastAt <= maxWaitAgeMs;
+}
+
+export function isActiveNowSession(session, now = Date.now(), opts = {}) {
+  if (!session) return false;
+  const st = session.state || "idle";
+  if (RUNNING_STATES.has(st) || ATTENTION_STATES.has(st)) return true;
+  return isWaitingSession(session, now, opts);
+}
+
+function stateRank(state) {
+  if (state === "needs-approval") return 0;
+  if (RUNNING_STATES.has(state)) return 1;
+  if (state === "error" || state === "limit") return 2;
+  if (state === "wait" || state === "quiet") return 3;
+  if (state === "queued") return 4;
+  if (state === "done" || state === "cancelled") return 6;
+  return 5;
+}
+
+/** 「现在」按状态分组的固定顺序、徽章颜色与是否算「要你处理」。 */
+export const NOW_STATUS_BUCKETS = [
+  { id: "waiting", label: "等你", tone: "wait", attention: true },
+  { id: "pending", label: "⏳ 待认领", tone: "wait", attention: false },
+  { id: "running", label: "在跑", tone: "live", attention: false },
+  { id: "error", label: "异常", tone: "error", attention: true },
+];
+
+/**
+ * Which status bucket a live row belongs to. Pending jobs (dispatched but no
+ * session claimed them yet) are checked first: their job state reads
+ * "starting" and would otherwise look like a running session.
+ */
+export function nowStatusOf(session, now = Date.now()) {
+  if (!session) return "";
+  if (session.isPendingJob) return "pending";
+  const st = session.state || "idle";
+  if (st === "error" || st === "limit") return "error";
+  if (RUNNING_STATES.has(st)) return "running";
+  if (isWaitingSession(session, now)) return "waiting";
+  return "";
+}
+
+/** Group live sessions and active jobs into the 「现在」 status buckets, empty ones dropped. */
+export function buildNowStatusGroups(sessions = [], { jobs = {}, agentEnabled = () => true, now = Date.now() } = {}) {
+  const merged = mergeSessionsWithJobs(sessions, jobs, agentEnabled);
+  const buckets = new Map(NOW_STATUS_BUCKETS.map((b) => [b.id, { ...b, sessions: [] }]));
+  for (const s of merged) {
+    const id = nowStatusOf(s, now);
+    if (id) buckets.get(id).sessions.push(s);
+  }
+  const out = [];
+  for (const g of buckets.values()) {
+    if (!g.sessions.length) continue;
+    g.sessions.sort((a, b) => stateRank(a.state) - stateRank(b.state) || (b.lastAt || 0) - (a.lastAt || 0));
+    out.push(g);
+  }
+  return out;
+}
+
+function resolveDirectProjectIdentity(session) {
+  const root = normalizeProjectRoot(session?.cwd || "");
+  if (root) return { name: sessionProjectName(root), root };
+  const raw = String(session?.project || "").trim();
+  if (raw && raw !== "?" && raw !== "~") return { name: raw, root: "" };
+  return { name: "", root: "" };
+}
+
+export function resolveProjectIdentity(session, bySid = null) {
+  const direct = resolveDirectProjectIdentity(session);
+  if (direct.name) return direct;
+  let curSid = session?.parentSid || "";
+  const seen = new Set(session?.sid ? [session.sid] : []);
+  for (let depth = 0; depth < 4 && curSid && !seen.has(curSid); depth++) {
+    seen.add(curSid);
+    const parent = bySid?.get?.(curSid);
+    if (!parent) break;
+    const found = resolveDirectProjectIdentity(parent);
+    if (found.name) return found;
+    curSid = parent.parentSid || "";
+  }
+  const pRoot = normalizeProjectRoot(session?.parentCwd || "");
+  if (pRoot) return { name: sessionProjectName(pRoot), root: pRoot };
+  return { name: "", root: "" };
+}
+
+export function resolveSessionProject(session, bySid = null) {
+  return resolveProjectIdentity(session, bySid).name;
+}
+
+export function mergeSessionsWithJobs(sessions = [], jobs = {}, agentEnabled = () => true) {
+  const out = [];
+  const seenKey = new Set();
+  const jobBySid = new Map();
+  for (const job of Object.values(jobs || {})) {
+    if (!job || !agentEnabled(job.agent)) continue;
+    if (job.sessionId) jobBySid.set(`${job.agent}:${job.sessionId}`, job);
+  }
+  for (const s of sessions || []) {
+    if (!s || !agentEnabled(s.agent)) continue;
+    const key = `${s.agent}:${s.sid}`;
+    const job = s.job || jobBySid.get(key) || null;
+    const state = job && activeJob(job) ? normalizeJobState(job) : (s.state || "idle");
+    out.push({ ...s, state, job: job || s.job || null });
+    seenKey.add(key);
+  }
+  for (const job of Object.values(jobs || {})) {
+    if (!job || !agentEnabled(job.agent)) continue;
+    if (!activeJob(job)) continue;
+    const sid = job.sessionId || job.id;
+    const key = `${job.agent}:${sid}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    out.push({
+      sid,
+      agent: job.agent,
+      title: job.name || AGENTS[job.agent]?.name || job.agent,
+      text: job.blockText || job.question || "",
+      cwd: job.cwd || "",
+      app: job.app || "",
+      state: normalizeJobState(job),
+      step: job.step || (job.handoff ? t("等你在客户端发出") : t("正在启动会话…")),
+      lastAt: job.endedAt || job.startedAt || Date.now(),
+      tokens: job.tokens || 0,
+      model: job.model || "",
+      job,
+      isPendingJob: true,
+    });
+  }
+  return out;
+}
+
+export function orderNowSessions(items = [], settings = {}) {
+  const hidden = settings?.nowHidden || {};
+  const order = settings?.nowOrder || [];
+  return (items || [])
+    .filter((x) => x && !hidden[x.sid])
+    .map((x, i) => ({ x, i, k: order.indexOf(x.sid) }))
+    .sort((a, b) => {
+      if (a.k < 0 && b.k < 0) return a.i - b.i;
+      if (a.k < 0) return -1;
+      if (b.k < 0) return 1;
+      return a.k - b.k;
+    })
+    .map((o) => o.x);
+}
+
+/** Group live/recent sessions and active jobs by workspace project for P0 process management. */
+export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = () => true, now = Date.now() } = {}) {
+  const merged = mergeSessionsWithJobs(sessions, jobs, agentEnabled);
+  const bySid = new Map(merged.map((s) => [s.sid, s]));
+  const byProj = new Map();
+  for (const s of merged) {
+    const { name: baseName, root } = resolveProjectIdentity(s, bySid);
+    const key = root ? `root:${root}` : (baseName ? `name:${baseName}` : STANDALONE_PROJECT_ID);
+    let g = byProj.get(key);
+    if (!g) {
+      g = {
+        id: baseName || STANDALONE_PROJECT_ID,
+        name: baseName || t("独立会话"),
+        baseName,
+        root,
+        key,
+        isStandalone: !baseName,
+        cwds: [],
+        agents: [],
+        sessions: [],
+        activeJobIds: [],
+        latestAt: 0,
+        counts: { running: 0, waiting: 0, attention: 0, error: 0, limit: 0, queued: 0, total: 0 },
+      };
+      byProj.set(key, g);
+    }
+    g.sessions.push(s);
+    if (s.cwd && !g.cwds.includes(s.cwd)) g.cwds.push(s.cwd);
+    if (s.agent && !g.agents.includes(s.agent)) g.agents.push(s.agent);
+    if (s.job && activeJob(s.job) && !g.activeJobIds.includes(s.job.id)) g.activeJobIds.push(s.job.id);
+    if ((s.lastAt || 0) > g.latestAt) g.latestAt = s.lastAt || 0;
+    const st = s.state || "idle";
+    g.counts.total += 1;
+    if (RUNNING_STATES.has(st)) g.counts.running += 1;
+    if (isWaitingSession(s, now)) g.counts.waiting += 1;
+    if (ATTENTION_STATES.has(st)) g.counts.attention += 1;
+    if (st === "error") g.counts.error += 1;
+    if (st === "limit") g.counts.limit += 1;
+    if (st === "queued") g.counts.queued += 1;
+  }
+
+  const groups = [...byProj.values()];
+  const namedBuckets = groups.filter((g) => !g.isStandalone);
+  const nameCounts = new Map();
+  for (const g of namedBuckets) nameCounts.set(g.baseName, (nameCounts.get(g.baseName) || 0) + 1);
+  const labels = disambiguateProjectLabels(namedBuckets);
+  for (const g of namedBuckets) {
+    if ((nameCounts.get(g.baseName) || 0) > 1) {
+      g.id = g.root || g.key;
+      g.name = labels.get(g.key) || g.baseName;
+    } else {
+      g.id = g.baseName;
+      g.name = g.baseName;
+    }
+  }
+  for (const g of groups) {
+    delete g.baseName;
+    delete g.root;
+    delete g.key;
+    g.agents.sort((a, b) => AGENT_ORDER.indexOf(a) - AGENT_ORDER.indexOf(b));
+    g.sessions.sort((a, b) => stateRank(a.state) - stateRank(b.state) || (b.lastAt || 0) - (a.lastAt || 0));
+  }
+  groups.sort((a, b) => {
+    const att = (b.counts.attention > 0 ? 1 : 0) - (a.counts.attention > 0 ? 1 : 0);
+    if (att) return att;
+    const run = (b.counts.running > 0 ? 1 : 0) - (a.counts.running > 0 ? 1 : 0);
+    if (run) return run;
+    if (a.isStandalone !== b.isStandalone) return a.isStandalone ? 1 : -1;
+    const wait = (b.counts.waiting > 0 ? 1 : 0) - (a.counts.waiting > 0 ? 1 : 0);
+    if (wait) return wait;
+    return (b.latestAt || 0) - (a.latestAt || 0) || a.name.localeCompare(b.name);
+  });
+  return groups;
+}
+
+/**
+ * Plan collapsed/expanded recent session cards grouped by project under a strict card cap.
+ */
+export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxCards = 30, jobs = {}, agentEnabled = () => true } = {}) {
+  const groups = buildProjectGroups(rows, { jobs, agentEnabled }).slice(0, maxCards);
+  let extraBudget = Math.max(0, maxCards - groups.length);
+  let renderedCount = 0;
+  const planned = groups.map((g) => {
+    const isSingle = g.sessions.length === 1;
+    const isExpanded = !isSingle && expanded.has(g.id);
+    const extra = isExpanded ? Math.min(g.sessions.length - 1, extraBudget) : 0;
+    extraBudget -= extra;
+    const visibleItems = g.sessions.slice(0, 1 + extra);
+    renderedCount += visibleItems.length;
+    return {
+      ...g,
+      items: g.sessions,
+      visibleItems,
+      expanded: isExpanded,
+      stacked: !isSingle && !isExpanded,
+      unshownCount: Math.max(0, g.sessions.length - visibleItems.length),
+    };
+  });
+  return {
+    mode: "project",
+    total: rows.length,
+    renderedCount,
+    hiddenCount: Math.max(0, rows.length - renderedCount),
+    groups: planned,
+  };
+}
+
+export function resolveRoleAgent(
+  preferredAgent,
+  { availableAgents = [], limitAgents = new Set(), uninstalledAgents = new Set(), usageCounts = null, fallbackAgent = "" } = {},
+) {
+  const pool = availableAgents.length ? availableAgents : ["claude"];
+  const isHealthy = (id) => Boolean(id && pool.includes(id) && !uninstalledAgents.has(id) && !limitAgents.has(id));
+  if (isHealthy(preferredAgent)) {
+    return { agent: preferredAgent, fallbackFrom: "", limited: false, uninstalled: false };
+  }
+  const healthy = pool.filter((id) => isHealthy(id));
+  if (healthy.length) {
+    let pick = healthy[0];
+    if (usageCounts instanceof Map) {
+      let minUse = Infinity;
+      for (const id of healthy) {
+        const count = usageCounts.get(id) || 0;
+        if (count < minUse) { minUse = count; pick = id; }
+      }
+    }
+    return {
+      agent: pick,
+      fallbackFrom: preferredAgent && preferredAgent !== pick ? preferredAgent : "",
+      limited: Boolean(preferredAgent && limitAgents.has(preferredAgent)),
+      uninstalled: Boolean(preferredAgent && uninstalledAgents.has(preferredAgent)),
+    };
+  }
+  const installed = pool.filter((id) => !uninstalledAgents.has(id));
+  const installedPick = installed.includes(preferredAgent) ? preferredAgent : (installed[0] || "");
+  if (installedPick) {
+    return {
+      agent: installedPick,
+      fallbackFrom: preferredAgent && preferredAgent !== installedPick ? preferredAgent : "",
+      limited: limitAgents.has(installedPick) || Boolean(preferredAgent && limitAgents.has(preferredAgent)),
+      uninstalled: Boolean(preferredAgent && uninstalledAgents.has(preferredAgent)),
+    };
+  }
+  const kept = preferredAgent && pool.includes(preferredAgent)
+    ? preferredAgent
+    : (fallbackAgent && pool.includes(fallbackAgent) ? fallbackAgent : pool[0]);
+  return {
+    agent: kept,
+    fallbackFrom: preferredAgent && preferredAgent !== kept ? preferredAgent : "",
+    limited: limitAgents.has(kept),
+    uninstalled: uninstalledAgents.has(kept),
+  };
+}

@@ -1,6 +1,7 @@
 // Staged prompt queue ("待派发队列") and secondary concurrency ("辅助并发" / ambient) pure logic.
 
 import * as J from "./journal.js";
+import { frontmatterEnd, subtreeLastLine } from "./outline.js";
 import { stripTaskMention, taskMention } from "./task-mentions.js";
 import { activeJob } from "./workflow.js";
 
@@ -138,13 +139,7 @@ export function extractStagedTasks(text, { path = "", jobs = {}, trigger = "@", 
     const line = lines[i];
     if (!J.LIST_RE.test(line) || J.RECORD_LINE_RE.test(line)) continue;
 
-    const indent = J.width(line);
-    let end = i;
-    for (let j = i + 1; j < lines.length; j++) {
-      if (!lines[j].trim()) { end = j; continue; }
-      if (J.width(lines[j]) <= indent) break;
-      end = j;
-    }
+    const end = subtreeLastLine(lines, i);
 
     const kwInfo = J.kwLine(line);
     const isTodo4Ai = kwInfo?.kw === "TODO4AI";
@@ -249,15 +244,6 @@ export function formatCaptureBlock(content, { asTodo4Ai = false } = {}) {
   return out.join("\n");
 }
 
-function frontmatterStartIndex(lines) {
-  if ((lines[0] || "").trim() !== "---") return 0;
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() !== "---") continue;
-    return lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l)) ? i + 1 : 0;
-  }
-  return 0;
-}
-
 function findBoundedFrameBounds(lines, start, fence) {
   const nextNonBlank = (from) => {
     let k = from;
@@ -289,7 +275,7 @@ export function appendCaptureToJournal(text, { content = "", asTodo4Ai = false }
   const crlf = raw.includes("\r\n");
   const norm = raw.replace(/\r\n/g, "\n");
   const lines = norm ? norm.split("\n") : [];
-  const start = frontmatterStartIndex(lines);
+  const start = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
   const fence = J.fencedLines(lines);
   const frame = findBoundedFrameBounds(lines, start, fence);
   const blockLines = block.split("\n");

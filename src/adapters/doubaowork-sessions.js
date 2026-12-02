@@ -12,7 +12,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../platform.js";
 
 export function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   if (env?.DOUBAOWORK_DATA_DIR) return [expandHome(env.DOUBAOWORK_DATA_DIR, homeDir)];
@@ -200,9 +200,7 @@ function readFieldString(buf, start, end, keyName) {
 function parseUnixSec(raw) {
   const str = typeof raw === "number" ? String(Math.floor(raw)) : String(raw || "").trim();
   if (!/^\d{9,13}$/.test(str)) return 0;
-  const n = Number(str);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return n > 1e12 ? Math.floor(n) : Math.floor(n * 1000);
+  return toEpochMs(str);
 }
 
 function readFieldTimestamp(buf, start, end, keyNames) {

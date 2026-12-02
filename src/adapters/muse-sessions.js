@@ -8,7 +8,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osCacheDir, osUserDataDir } from "../platform.js";
+import { expandHome, osCacheDir, osUserDataDir, toEpochMs } from "../platform.js";
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1);
 
@@ -34,15 +34,13 @@ export function museDataDirs(homeDir = os.homedir(), platform = process.platform
 
 export function museTime(value) {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    if (value >= 1e12) return Math.round(value);
-    if (value >= 1.5e9) return Math.round(value * 1000);
+    if (value >= 1.5e9) return toEpochMs(value);
     return Math.round(APPLE_EPOCH_MS + value * 1000);
   }
   if (typeof value === "string" && value.trim()) {
     const num = Number(value);
     if (Number.isFinite(num) && num > 0) return museTime(num);
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : 0;
+    return toEpochMs(value);
   }
   return 0;
 }

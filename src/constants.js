@@ -57,6 +57,7 @@ export const AGENTS = {
     id: "workbuddy",
     name: "WorkBuddy",
     short: "WorkBuddy",
+    blockPrefix: "wb",
     glyph: "✦",
     color: "#71917f",
     soft: "rgba(113,145,127,.13)",
@@ -81,6 +82,7 @@ export const AGENTS = {
     id: "antigravity",
     name: "Antigravity",
     short: "Antigravity",
+    blockPrefix: "agy",
     glyph: "⟡",
     color: "#8b6fb8",
     soft: "rgba(139,111,184,.13)",
@@ -93,6 +95,7 @@ export const AGENTS = {
     id: "opencode",
     name: "OpenCode",
     short: "OpenCode",
+    blockPrefix: "oc",
     glyph: "▣",
     color: "#777b83",
     soft: "rgba(119,123,131,.13)",
@@ -216,6 +219,7 @@ export const AGENTS = {
     id: "kimicode",
     name: "Kimi Code",
     short: "Kimi Code",
+    blockPrefix: "kimi",
     glyph: "◈",
     color: "#2b6cb0",
     soft: "rgba(43,108,176,.13)",
@@ -228,6 +232,7 @@ export const AGENTS = {
     id: "doubaowork",
     name: "豆包工作",
     short: "豆包工作",
+    blockPrefix: "doubao",
     glyph: "◎",
     color: "#3b82f6",
     soft: "rgba(59,130,246,.13)",
@@ -253,6 +258,7 @@ export const AGENTS = {
     id: "teleagent",
     name: "TeleAgent",
     short: "TeleAgent",
+    blockPrefix: "ta",
     glyph: "✳",
     color: "#2f7d6d",
     soft: "rgba(47,125,109,.13)",
@@ -292,6 +298,16 @@ export const AGENTS = {
 export const AGENT_ORDER = ["claude", "codex", "workbuddy", "dsh", "antigravity", "opencode", "qoder", "hermes", "minimax", "qwenwork", "teleagent", "cursor", "trae", "grokbot", "t3code", "cindy", "orca", "muse", "kimicode", "doubaowork", "gemini"];
 
 export const AGENT_SHORT = (id) => (AGENTS[id] ? AGENTS[id].short : id || "Agent");
+export const agentBlockPrefix = (id) => (AGENTS[id]?.blockPrefix || id || "ad");
+
+/** Returns true when `sid` is delegated/aggregated under another active client agent. */
+export function isDelegatedSession(usage, sid, selfAgent = "") {
+  if (!usage || !sid) return false;
+  if (typeof usage.isDelegatedAway === "function") return Boolean(usage.isDelegatedAway(sid, selfAgent));
+  if (typeof usage.delegatedOwnerOf === "function" && usage.delegatedOwnerOf(sid, selfAgent)) return true;
+  if (selfAgent && selfAgent !== "t3code" && typeof usage.t3OwnerOf === "function" && usage.t3OwnerOf(sid)) return true;
+  return false;
+}
 
 // Models shown in the layered picker. `cli` is what Claude Code receives;
 // `value` is what the DeepSeek Harness ACP config option receives.
@@ -544,7 +560,7 @@ export const CLAUDE_PERMISSIONS = [
 export const DEFAULTS = {
   version: STORE_VERSION,
   // Which agents are read. Primary agents are always on.
-  agents: { claude: true, codex: true, workbuddy: true, dsh: true, antigravity: true, opencode: true, qoder: true, hermes: true, minimax: true, qwenwork: true, teleagent: true, cursor: true, trae: true, grokbot: true, t3code: true, cindy: true, orca: true, muse: true, kimicode: true, doubaowork: true, gemini: true },
+  agents: Object.fromEntries(AGENT_ORDER.map((id) => [id, true])),
   customAcpAgents: [],
   primaryAgents: ["claude", "dsh"],
   // 0 = midnight (00:00); otherwise the hour at which a new journal day begins.
@@ -640,7 +656,7 @@ export const DEFAULTS = {
   autoLogBatch: 8,         // 一轮最多问模型几个会话
   // 没写不等于关：设置页用 `agOn[id] !== false` 判定，缺省值等于「开」。TeleAgent 的历史库有上千个会话，
   // 首次接入会把最近若干轮一次性补进当天日记，所以这里显式关掉，需要时在设置里手动打开。
-  autoLogAgents: { claude: true, codex: true, workbuddy: true, dsh: true, antigravity: true, opencode: true, qoder: true, cursor: true, trae: true, grokbot: true, teleagent: false, t3code: true, cindy: true, orca: true, muse: true, kimicode: true, doubaowork: true, gemini: true },
+  autoLogAgents: Object.fromEntries(AGENT_ORDER.map((id) => [id, id !== "teleagent"])),
   autoLogProvider: "auto",
   autoLogEffort: "low",
   autoLogModel: "",

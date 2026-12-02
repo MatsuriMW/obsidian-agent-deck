@@ -1,0 +1,167 @@
+// Desktop app launcher, deep-link opening, CLI session resume, and terminal PowerShell launcher helpers.
+import { execFile } from "child_process";
+import { AGENTS } from "./constants.js";
+import {
+  AGENT_APPS,
+  getAgentCapability,
+  isCliSession,
+  isCodexDesktop,
+  sessionDeepLink,
+} from "./agent-registry.js";
+import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.js";
+import { openTerminal, focusCliSession } from "./terminals.js";
+import { stripWinLongPrefix } from "./project-folders.js";
+import {
+  findAgentBinary,
+  findHermesCliBinary,
+  findQoderBinary,
+  findWorkbuddyBinary,
+} from "./agent-binaries.js";
+import { t } from "./i18n.js";
+
+export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink };
+
+export const shellQuote = (s) => "'" + String(s).replace(/'/g, "'\"'\"'") + "'";
+export const cliQuote = (s) => (process.platform === "win32" ? `"${String(s ?? "").replace(/"/g, '\\"')}"` : shellQuote(s));
+export const psSingleQuote = (s) => "'" + String(s ?? "").replace(/'/g, "''") + "'";
+
+export function copyText(text) {
+  return writeClipboard(text);
+}
+
+export function openAgentApp(agent) {
+  const app = AGENT_APPS[agent];
+  if (!app) return Promise.resolve(false);
+  if (process.platform !== "darwin") return Promise.resolve(openExternal(app.url));
+  const bundles = [app.bundle, ...(app.fallbackBundles || [])].filter(Boolean);
+  return new Promise((resolve) => {
+    const tryNext = (idx) => {
+      if (idx >= bundles.length) return resolve(openExternal(app.url));
+      execFile("/usr/bin/open", ["-b", bundles[idx]], { windowsHide: true }, (err) => {
+        if (!err) return resolve(true);
+        tryNext(idx + 1);
+      });
+    };
+    tryNext(0);
+  });
+}
+
+function focusOrResume(plugin, agent, sid, resumeCmd, cwd) {
+  focusCliSession(agent, sid).then((how) => {
+    if (how === "tab") return;
+    if (how === "app") return plugin.notice(t("已切到终端"));
+    openTerminal(resumeCmd, cwd, plugin.settings.cliTerminal || "auto", AGENTS[agent]?.short || "Claude");
+  }).catch(() => openTerminal(resumeCmd, cwd, plugin.settings.cliTerminal || "auto"));
+  return true;
+}
+
+const sessionCwd = (plugin, sid, session) => (session && session.cwd) || (plugin.usage && plugin.usage.meta.get(sid) || {}).cwd || "";
+
+const CLI_RESUME_SPECS = {
+  hermes: (plugin, sid) => `${cliQuote(findHermesCliBinary(plugin.settings?.delegate?.hermes?.path || ""))} --resume ${cliQuote(sid)}`,
+  gemini: (plugin, sid) => `${cliQuote(findAgentBinary("gemini", plugin.settings?.delegate?.gemini?.path || ""))} --resume ${cliQuote(sid)}`,
+  qoder: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findQoderBinary(plugin.settings?.delegate?.qoder?.path || ""))} -r ${cliQuote(sid)}` : ""),
+  minimax: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findAgentBinary("minimax", plugin.settings?.delegate?.minimax?.path || ""))} --session ${cliQuote(sid)}` : ""),
+};
+
+export function openSession(plugin, agent, sid, app = "", session = null) {
+  if (!sid) { plugin.notice(t("这个会话还没有会话号，稍等一秒再点")); return false; }
+
+  const cliSpec = CLI_RESUME_SPECS[agent];
+  if (cliSpec) {
+    const cmd = cliSpec(plugin, sid, app);
+    if (cmd) return focusOrResume(plugin, agent, sid, cmd, sessionCwd(plugin, sid, session));
+  }
+
+  const meta = session || (plugin.usage && plugin.usage.meta.get(sid)) || {};
+  const cap = getAgentCapability(agent);
+
+  if (agent === "cindy") {
+    copyText(sid);
+    openExternalAsync(sessionDeepLink("cindy", sid)).then((ok) => {
+      if (ok) return;
+      return openAgentApp("cindy").then((opened) => plugin.notice(opened ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
+    });
+    return true;
+  }
+
+  if (agent === "claude") {
+    if (app === "cli" && plugin.settings.cliOpen !== "desktop") {
+      return focusOrResume(plugin, agent, sid, `claude --resume ${cliQuote(sid)}`, sessionCwd(plugin, sid, session));
+    }
+    openExternal(sessionDeepLink("claude", sid));
+    return true;
+  }
+
+  if (agent === "workbuddy") {
+    if (app === "cli" || meta.app === "cli") {
+      return focusOrResume(plugin, agent, sid, `${cliQuote(findWorkbuddyBinary(plugin.settings?.delegate?.workbuddy?.path || ""))} -r ${cliQuote(sid)}`, meta.cwd || "");
+    }
+    openExternal(sessionDeepLink("workbuddy", sid));
+    return true;
+  }
+
+  if (agent === "codex") {
+    if (!isCodexDesktop(app || meta.app) && plugin.settings.cliOpen !== "desktop") {
+      return focusOrResume(plugin, agent, sid, `codex resume ${sid}`, meta.cwd || "");
+    }
+    openExternal(sessionDeepLink("codex", sid));
+    copyText(`codex resume ${sid}`);
+    return true;
+  }
+
+  if (agent === "dsh") {
+    openExternal("dsh://open");
+    writeClipboard(sid, { app: plugin.app });
+    plugin.notice(t("已打开 DeepSeek Harness；会话号已复制"));
+    return true;
+  }
+
+  if (agent === "antigravity") {
+    if ((app === "cli" || session?.transport === "cli") && plugin.settings.cliOpen !== "desktop") {
+      return focusOrResume(plugin, agent, sid, `agy --resume ${sid}`, meta.cwd || "");
+    }
+    openAgentApp("antigravity");
+    copyText(sid);
+    plugin.notice(t("已打开 Antigravity；会话号已复制"));
+    return true;
+  }
+
+  if (cap.desktopApp) {
+    copyText(sid);
+    openAgentApp(agent).then((ok) => plugin.notice(ok ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
+    return true;
+  }
+
+  return false;
+}
+
+export function buildWindowsPowerShellLauncher({ bin, preArgs = [], taskFile = "", postArgs = [] } = {}) {
+  const cleanBin = stripWinLongPrefix(bin);
+  const cleanFile = stripWinLongPrefix(taskFile);
+  const invokeArgs = [
+    ...preArgs.map((a) => psSingleQuote(stripWinLongPrefix(a))),
+    ...(cleanFile ? ["$taskText"] : []),
+    ...postArgs.map((a) => psSingleQuote(stripWinLongPrefix(a))),
+  ].join(", ");
+  // Windows PowerShell 5.1 reads script source as ANSI unless it sees a Unicode BOM.
+  return "\uFEFF" + [
+    "$ErrorActionPreference = 'Stop'",
+    "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    cleanFile
+      ? `$taskText = [System.IO.File]::ReadAllText(${psSingleQuote(cleanFile)}, [System.Text.UTF8Encoding]::new($false))`
+      : "$taskText = ''",
+    // ProcessStartInfo avoids PowerShell 5.1's legacy native argument conversion.
+    String.raw`function ConvertTo-NativeArgument([string]$value) {
+  '"' + (($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)\z', '$1$1') + '"'
+}`,
+    `$nativeArguments = @(${invokeArgs})`,
+    `$start = [Diagnostics.ProcessStartInfo]::new(${psSingleQuote(cleanBin)})`,
+    "$start.UseShellExecute = $false",
+    "$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath",
+    "$start.Arguments = ($nativeArguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '",
+    "$child = [Diagnostics.Process]::Start($start)",
+    "try { $child.WaitForExit(); $global:LASTEXITCODE = $child.ExitCode } finally { $child.Dispose() }",
+  ].join("\r\n") + "\r\n";
+}

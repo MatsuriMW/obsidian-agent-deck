@@ -6,10 +6,22 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
+import { cleanUserPrompt } from "../prompt-text.js";
 import { querySqliteRows } from "../sqlite.js";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, resolveNodeBinary, writeAtomicSync } from "../platform.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
+import {
+  HOOK_SCRIPT_HELPERS_SRC,
+  buildHookConversation,
+  findNodeBinary,
+  hookScriptPersistSrc,
+  ingestHookEvent,
+  packHookState,
+  readHooksJson,
+  unpackHookState,
+} from "./hook-session-core.js";
+
+export { findNodeBinary, readHooksJson, packHookState as packCursorState, unpackHookState as unpackCursorState };
 
 const fsp = fs.promises;
 
@@ -57,10 +69,6 @@ export function isSupportedCursorVersion(ver) {
   return true;
 }
 
-export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
-  return resolveNodeBinary({ homeDir, ...opts }) || "node";
-}
-
 export function cursorHookScript() {
   return `// ${CURSOR_HOOK_MARKER} v${CURSOR_HOOK_VERSION}
 import fs from "node:fs";
@@ -68,8 +76,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 
-const MAX_OUTPUT = 65536;
-const MAX_INPUT = 16384;
+${HOOK_SCRIPT_HELPERS_SRC}
 
 function parseSemver(v) {
   const m = /(\\d+)\\.(\\d+)\\.(\\d+)/.exec(String(v || ""));
@@ -83,20 +90,6 @@ function supported(v) {
   for (let i = 0; i < 3; i++) if (c[i] !== min[i]) return c[i] > min[i];
   return true;
 }
-function capString(val, max) {
-  const s = typeof val === "string" ? val : val == null ? "" : JSON.stringify(val);
-  if (s.length <= max) return { text: s, truncated: false, length: s.length };
-  return { text: s.slice(0, max), truncated: true, length: s.length };
-}
-function capInput(input) {
-  if (input == null) return undefined;
-  try {
-    const raw = JSON.stringify(input);
-    if (raw.length <= MAX_INPUT) return input;
-    return { _truncated: true, _length: raw.length, preview: raw.slice(0, MAX_INPUT) };
-  } catch { return undefined; }
-}
-function num(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }
 
 const eventArg = process.argv[2] || "";
 let raw = "";
@@ -192,18 +185,7 @@ if (event && sid && supported(p.cursor_version)) {
     rec.trigger = String(p.trigger || "");
   }
 
-  try {
-    const adOverride = String(process.env.AGENT_DECK_HOME || "").trim();
-    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-    const siblingRoot = path.basename(scriptDir) === "hooks" ? path.resolve(scriptDir, "..") : "";
-    const adHome = adOverride
-      ? path.resolve(adOverride.replace(/^~(?=[\\\\/]|$)/, os.homedir()))
-      : (siblingRoot || path.join(os.homedir(), ".agent-deck"));
-    const dir = process.env.AGENT_DECK_CURSOR_EVENTS_DIR || path.join(adHome, "cursor-events");
-    fs.mkdirSync(dir, { recursive: true });
-    const safeSid = sid.replace(/[^a-zA-Z0-9._-]/g, "_");
-    fs.appendFileSync(path.join(dir, safeSid + ".jsonl"), JSON.stringify(rec) + "\\n");
-  } catch {}
+${hookScriptPersistSrc({ dirEnvVar: "AGENT_DECK_CURSOR_EVENTS_DIR", eventsSubdir: "cursor-events" })}
 }
 
 if (event === "sessionStart" || event === "beforeSubmitPrompt") {
@@ -215,13 +197,6 @@ if (event === "sessionStart" || event === "beforeSubmitPrompt") {
 }
 
 const isDeckHookEntry = (entry) => typeof entry?.command === "string" && entry.command.includes("cursor-hook.mjs");
-
-export function readHooksJson(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { version: 1, hooks: {} };
-  } catch { return { version: 1, hooks: {} }; }
-}
 
 export function cursorHooksStatus({ homeDir = "", platform = process.platform } = {}) {
   const osHome = homeDir || os.homedir();
@@ -383,31 +358,6 @@ export async function readCursorDbMeta(sids, { homeDir = os.homedir() } = {}) {
 
 // ----- Event ingestion into AgentUsage -----
 
-function ensureCursorState(fc) {
-  if (!fc.cursor) fc.cursor = { seenEvents: new Set(), openTools: new Map(), closedTools: new Set(), transcript: "" };
-  return fc.cursor;
-}
-
-export function packCursorState(c) {
-  if (!c) return undefined;
-  return {
-    se: [...c.seenEvents],
-    ot: [...c.openTools],
-    ct: [...c.closedTools],
-    tp: c.transcript || "",
-  };
-}
-
-export function unpackCursorState(o) {
-  if (!o) return undefined;
-  return {
-    seenEvents: new Set(o.se || []),
-    openTools: new Map(o.ot || []),
-    closedTools: new Set(o.ct || []),
-    transcript: o.tp || "",
-  };
-}
-
 function eventDedupKey(d) {
   const ev = d.event || "";
   if (ev === "beforeSubmitPrompt") return `p:${d.gen || d.at}`;
@@ -420,18 +370,6 @@ function eventDedupKey(d) {
   return `${ev}:${d.gen || ""}:${d.at}`;
 }
 
-function applyCursorTokens(usage, fc, sid, key, proj, model, ms, d) {
-  const out = Number(d.outTok) || 0;
-  const fresh = (Number(d.inTok) || 0) + (Number(d.cacheWrite) || 0);
-  const cached = Number(d.cacheRead) || 0;
-  if (!out && !fresh && !cached) return null;
-  const msgId = `cursor:${sid}:${d.gen || ms}`;
-  const prev = fc.msgs.get(msgId) || { out: 0, fresh: 0, cached: 0 };
-  const m = { key, sid, proj, model: model || "cursor", out, fresh, cached, at: ms };
-  fc.msgs.set(msgId, m);
-  return { prev, m, isNew: !prev.out && !prev.fresh && !prev.cached };
-}
-
 function linkCursorChild(usage, parentSid, childSid) {
   if (!parentSid || !childSid || parentSid === childSid) return;
   (usage.cursorParents ||= new Map()).set(childSid, parentSid);
@@ -440,199 +378,69 @@ function linkCursorChild(usage, parentSid, childSid) {
   if (childMeta && !childMeta.parentSid) childMeta.parentSid = parentSid;
 }
 
-export function ingestCursorEvent(ctx, d, fc, touched) {
-  if (!d || typeof d !== "object") return;
-  if (!isSupportedCursorVersion(d.version)) return;
-  const ev = String(d.event || d.hook_event_name || "");
-  const sid = String(d.sid || d.parent_conversation_id || d.conversation_id || d.session_id || "");
-  const ms = Number(d.at) || 0;
-  if (!ev || !sid || !ms) return;
-
-  const { usage, startRound, finishRound, stepText } = ctx;
-  const cs = ensureCursorState(fc);
-  const dk = eventDedupKey(d);
-  if (cs.seenEvents.has(dk)) return;
-  cs.seenEvents.add(dk);
-
-  fc.sid = sid;
-  if (d.parentSid && d.parentSid !== sid) {
-    fc.parentSid = d.parentSid;
-    linkCursorChild(usage, d.parentSid, sid);
-  }
-  if (d.isSubagent) fc.isSubagent = true;
-  if (d.cwd && (!fc.cwd || fc.cwd === "~")) fc.cwd = d.cwd;
-  else if (!fc.cwd && Array.isArray(d.roots) && d.roots[0]) fc.cwd = d.roots[0];
-  fc.app = "desktop";
-  if (d.model) fc.model = d.model;
-  if (d.transcript) cs.transcript = d.transcript;
-
-  if (ev === "sessionStart") {
-    const existingLastAt = usage.meta.get(sid)?.lastAt || 0;
-    usage.noteMeta(fc, sid, {
-      cwd: fc.cwd,
-      app: "desktop",
-      model: fc.model || usage.meta.get(sid)?.model || "",
-      lastAt: existingLastAt || ms,
-    });
-    return;
-  }
-
-  if (usage.stale("cursor", ms)) return;
-
-  // Closing/archiving (`sessionEnd`) or background compaction (`preCompact`) must not
-  // fabricate conversation activity or bump `lastAt` past the last real turn.
-  if (ev === "preCompact") return;
-  if (ev === "sessionEnd") {
-    cs.openTools.clear();
-    if (fc.live) {
-      fc.live.step = "";
-      if (fc.live.state === "run") fc.live.state = "wait";
-    }
-    const meta = usage.meta.get(sid);
-    if (meta) {
-      usage.noteMeta(fc, sid, {
-        state: meta.state === "run" ? "wait" : meta.state,
-        step: "",
-      });
-    }
-    return;
-  }
-
-  const { key, day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd, "desktop");
-  const v = usage.liveOf(fc, sid, ms);
-  v.cwd = fc.cwd;
-  v.app = "desktop";
-  if (fc.model) v.model = fc.model;
-
-  if (ev === "beforeSubmitPrompt") {
-    cs.openTools.clear();
-    const ask = cleanUserPrompt(d.prompt || "");
-    if (isPromptText(ask)) {
-      day.prompts++;
-      startRound(fc, ms, d.prompt || "", d.gen ? `gen:${d.gen}` : String(ms));
+const CURSOR_INGEST_SPEC = {
+  agent: "cursor",
+  startEvent: "sessionStart",
+  endEvent: "sessionEnd",
+  ignoreEvents: new Set(["preCompact"]),
+  promptEvent: "beforeSubmitPrompt",
+  toolStartEvent: "preToolUse",
+  toolEndEvents: new Set(["postToolUse", "postToolUseFailure"]),
+  stopEvent: "stop",
+  includeGenInRound: true,
+  includeGenInMsgId: true,
+  validateEvent: (d) => isSupportedCursorVersion(d.version),
+  resolveSid: (d) => String(d.sid || d.parent_conversation_id || d.conversation_id || d.session_id || ""),
+  dedupKey: eventDedupKey,
+  onParentSid: (usage, parentSid, sid) => linkCursorChild(usage, parentSid, sid),
+  resolveParentSid: (usage, sid) => usage.cursorParents?.get(sid) || "",
+  onOtherEvent: ({ ev, d, ms, fc, usage, v, finishRound, noteTokens }) => {
+    const sid = fc.sid;
+    if (ev === "afterAgentResponse") {
+      if (d.text && String(d.text).trim()) v.lastText = String(d.text);
+      finishRound(fc, ms, v.lastText, false);
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
-      const line = ask.replace(/\s+/g, " ").trim();
-      if (s.text.length < 300) s.text += (s.text ? " / " : "") + line.slice(0, 300 - s.text.length);
+      v.state = "run";
+      return noteTokens(v.step);
     }
-    v.state = "run";
-    v.err = "";
-    v.step = "";
-  } else if (ev === "preToolUse") {
-    const callId = String(d.callId || `t:${ms}:${d.tool || ""}`);
-    if (!cs.closedTools.has(callId)) {
-      const step = stepText(d.tool, d.input);
-      cs.openTools.set(callId, { name: d.tool || "", step, at: ms });
-      v.step = step;
+    if (ev === "afterAgentThought") {
+      v.state = "run";
+      return false;
     }
-    v.state = "run";
-  } else if (ev === "postToolUse" || ev === "postToolUseFailure") {
-    const callId = String(d.callId || "");
-    if (callId) {
-      cs.openTools.delete(callId);
-      cs.closedTools.add(callId);
+    if (ev === "subagentStart") {
+      const subId = String(d.subId || d.parentCallId || "");
+      if (subId) {
+        const r = usage.subOf(sid, subId);
+        if (!r.start || ms < r.start) r.start = ms;
+        r.at = Math.max(r.at, ms);
+        r.desc = String(d.task || r.desc || "");
+        r.type = String(d.subType || r.type || "");
+        r.bg = !!d.bg;
+        if (!r.endAt) r.state = "run";
+      }
+      linkCursorChild(usage, sid, d.childSid);
+    } else if (ev === "subagentStop") {
+      const subId = String(d.subId || d.childSid || "");
+      if (subId) {
+        const r = usage.subOf(sid, subId);
+        r.at = Math.max(r.at, ms);
+        r.endAt = ms;
+        const st = String(d.status || "").toLowerCase();
+        r.state = st === "error" || st === "failed" ? "error" : "done";
+        r.end = String(d.error || d.summary || d.status || "done");
+        r.last = String(d.summary || d.error || "");
+        if (d.task && !r.desc) r.desc = String(d.task);
+        if (d.subType && !r.type) r.type = String(d.subType);
+      }
+      linkCursorChild(usage, sid, d.childSid);
     }
-    const nextOpen = [...cs.openTools.values()].at(-1);
-    v.step = nextOpen ? nextOpen.step : "";
-    // A tool failure can be recovered in the same turn; never mark the turn errored here.
-    v.state = "run";
-  } else if (ev === "afterAgentResponse") {
-    if (d.text && String(d.text).trim()) v.lastText = String(d.text);
-    finishRound(fc, ms, v.lastText, false);
-    v.turns = fc.rounds ? fc.rounds.list.length : 0;
-    v.rounds = fc.rounds ? fc.rounds.list : [];
-    v.state = "run";
-    const tokDelta = applyCursorTokens(usage, fc, sid, key, s.proj, v.model || fc.model, ms, d);
-    if (tokDelta) {
-      const meta = usage.meta.get(sid) || {};
-      usage.noteMeta(fc, sid, {
-        title: v.title, text: s.text, cwd: v.cwd, app: "desktop", model: tokDelta.m.model,
-        lastAt: Math.max(ms, meta.lastAt || 0),
-        out: (meta.out || 0) - tokDelta.prev.out + tokDelta.m.out,
-        fresh: (meta.fresh || 0) - tokDelta.prev.fresh + tokDelta.m.fresh,
-        cached: (meta.cached || 0) - tokDelta.prev.cached + tokDelta.m.cached,
-        calls: (meta.calls || 0) + (tokDelta.isNew ? 1 : 0),
-        state: v.state, step: v.step, turns: v.turns, rounds: v.rounds, lastText: v.lastText, err: v.err,
-      });
-      return;
-    }
-  } else if (ev === "afterAgentThought") {
-    v.state = "run";
-  } else if (ev === "stop") {
-    cs.openTools.clear();
-    v.step = "";
-    const status = String(d.status || "").toLowerCase();
-    if (status === "error" || status === "failed") {
-      v.state = "error";
-      v.err = String(d.error || status).slice(0, 120);
-    } else {
-      v.state = "wait";
-      v.err = "";
-    }
-    finishRound(fc, ms, v.lastText, v.state === "wait");
-    v.turns = fc.rounds ? fc.rounds.list.length : 0;
-    v.rounds = fc.rounds ? fc.rounds.list : [];
-    const tokDelta = applyCursorTokens(usage, fc, sid, key, s.proj, v.model || fc.model, ms, d);
-    if (tokDelta) {
-      const meta = usage.meta.get(sid) || {};
-      usage.noteMeta(fc, sid, {
-        title: v.title, text: s.text, cwd: v.cwd, app: "desktop", model: tokDelta.m.model,
-        lastAt: Math.max(ms, meta.lastAt || 0),
-        out: (meta.out || 0) - tokDelta.prev.out + tokDelta.m.out,
-        fresh: (meta.fresh || 0) - tokDelta.prev.fresh + tokDelta.m.fresh,
-        cached: (meta.cached || 0) - tokDelta.prev.cached + tokDelta.m.cached,
-        calls: (meta.calls || 0) + (tokDelta.isNew ? 1 : 0),
-        state: v.state, step: "", turns: v.turns, rounds: v.rounds, lastText: v.lastText, err: v.err,
-      });
-      return;
-    }
-  } else if (ev === "subagentStart") {
-    const subId = String(d.subId || d.parentCallId || "");
-    if (subId) {
-      const r = usage.subOf(sid, subId);
-      if (!r.start || ms < r.start) r.start = ms;
-      r.at = Math.max(r.at, ms);
-      r.desc = String(d.task || r.desc || "");
-      r.type = String(d.subType || r.type || "");
-      r.bg = !!d.bg;
-      if (!r.endAt) r.state = "run";
-    }
-    linkCursorChild(usage, sid, d.childSid);
-  } else if (ev === "subagentStop") {
-    const subId = String(d.subId || d.childSid || "");
-    if (subId) {
-      const r = usage.subOf(sid, subId);
-      r.at = Math.max(r.at, ms);
-      r.endAt = ms;
-      const st = String(d.status || "").toLowerCase();
-      r.state = st === "error" || st === "failed" ? "error" : "done";
-      r.end = String(d.error || d.summary || d.status || "done");
-      r.last = String(d.summary || d.error || "");
-      if (d.task && !r.desc) r.desc = String(d.task);
-      if (d.subType && !r.type) r.type = String(d.subType);
-    }
-    linkCursorChild(usage, sid, d.childSid);
-  }
+    return false;
+  },
+};
 
-  const meta = usage.meta.get(sid) || {};
-  const parentSid = fc.parentSid || usage.cursorParents?.get(sid) || meta.parentSid || "";
-  const isSubagent = Boolean(fc.isSubagent || meta.isSubagent);
-  usage.noteMeta(fc, sid, {
-    title: v.title || meta.title || "",
-    text: s.text || meta.text || "",
-    cwd: v.cwd || meta.cwd || "",
-    app: "desktop",
-    model: v.model || fc.model || meta.model || "",
-    lastAt: Math.max(ms, meta.lastAt || 0),
-    parentSid,
-    ...(isSubagent ? { isSubagent: true } : {}),
-    state: v.state,
-    step: v.step,
-    turns: v.turns || 0,
-    rounds: v.rounds || [],
-    lastText: v.lastText || "",
-    err: v.err || "",
-  });
+export function ingestCursorEvent(ctx, d, fc, touched) {
+  return ingestHookEvent(ctx, d, fc, touched, CURSOR_INGEST_SPEC);
 }
 
 // ----- Conversation & Tool Timeline builder -----
@@ -665,82 +473,17 @@ function parseTranscriptTurns(transcriptText) {
 }
 
 export function buildCursorConversation(eventsText, transcriptText = "") {
-  const events = [];
-  for (const line of String(eventsText || "").split("\n")) {
-    if (!line.trim()) continue;
-    let d;
-    try { d = JSON.parse(line); } catch { continue; }
-    if (!isSupportedCursorVersion(d.version)) continue;
-    events.push(d);
-  }
-  events.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
-
-  const turns = [];
-  const byGen = new Map();
-  const seenDedup = new Set();
-
-  const getTurn = (d) => {
-    const gen = String(d.gen || "");
-    if (gen && byGen.has(gen)) return byGen.get(gen);
-    let cur = turns[turns.length - 1];
-    if (!cur || (gen && cur.gen && cur.gen !== gen)) {
-      cur = { gen, at: Number(d.at) || 0, prompt: "", text: "", texts: [], tools: [], toolById: new Map(), status: "", error: "", stopped: false };
-      turns.push(cur);
-      if (gen) byGen.set(gen, cur);
-    }
-    return cur;
-  };
-
-  for (const d of events) {
-    const dk = eventDedupKey(d);
-    if (seenDedup.has(dk)) continue;
-    seenDedup.add(dk);
-    const ev = String(d.event || d.hook_event_name || "");
-    const ms = Number(d.at) || 0;
-
-    if (ev === "beforeSubmitPrompt") {
-      const gen = String(d.gen || "");
-      const ask = cleanUserPrompt(d.prompt || "");
-      let turn = gen && byGen.get(gen);
-      if (!turn) {
-        turn = { gen, at: ms, prompt: ask, text: "", texts: [], tools: [], toolById: new Map(), status: "", error: "", stopped: false };
-        turns.push(turn);
-        if (gen) byGen.set(gen, turn);
-      } else if (ask) {
-        turn.prompt = ask;
-        if (!turn.at || ms < turn.at) turn.at = ms;
-      }
-      continue;
-    }
-
-    if (ev === "preToolUse" || ev === "postToolUse" || ev === "postToolUseFailure") {
-      const turn = getTurn(d);
-      const callId = String(d.callId || "");
-      let tool = callId ? turn.toolById.get(callId) : null;
-      if (!tool) {
-        tool = {
-          callId: callId || `t-${turn.tools.length + 1}`,
-          name: String(d.tool || ""),
-          status: "running",
-          input: d.input,
-          output: "",
-          outputTruncated: false,
-          outputLength: 0,
-          error: "",
-          failureType: "",
-          durationMs: 0,
-          at: ms,
-          endAt: 0,
-          missingResult: false,
-        };
-        turn.tools.push(tool);
-        if (callId) turn.toolById.set(callId, tool);
-      }
-      if (d.tool && !tool.name) tool.name = String(d.tool);
-      if (d.input !== undefined && tool.input === undefined) tool.input = d.input;
-      if (ev === "preToolUse") {
-        if (!tool.at || ms < tool.at) tool.at = ms;
-      } else if (ev === "postToolUse") {
+  return buildHookConversation(eventsText, {
+    validateEvent: (d) => isSupportedCursorVersion(d.version),
+    dedupKey: eventDedupKey,
+    groupByGen: true,
+    promptEvent: "beforeSubmitPrompt",
+    toolStartEvent: "preToolUse",
+    toolEndEvents: new Set(["postToolUse", "postToolUseFailure"]),
+    responseEvent: "afterAgentResponse",
+    stopEvent: "stop",
+    applyToolEnd: (ev, d, tool, ms) => {
+      if (ev === "postToolUse") {
         tool.status = "success";
         tool.output = String(d.output || "");
         tool.outputTruncated = !!d.outputTruncated;
@@ -754,79 +497,42 @@ export function buildCursorConversation(eventsText, transcriptText = "") {
         tool.durationMs = Number(d.durationMs) || (tool.at && ms >= tool.at ? ms - tool.at : 0);
         tool.endAt = ms;
       }
-    } else if (ev === "afterAgentResponse") {
-      const turn = getTurn(d);
-      const txt = String(d.text || "").trim();
-      if (txt && !turn.texts.includes(txt)) turn.texts.push(txt);
-      turn.text = turn.texts.join("\n\n");
-      turn.endAt = Math.max(turn.endAt || 0, ms);
-    } else if (ev === "stop") {
-      const turn = getTurn(d);
-      turn.stopped = true;
-      turn.status = String(d.status || "");
-      turn.error = String(d.error || "");
-      turn.endAt = Math.max(turn.endAt || 0, ms);
-    }
-  }
-
-  // Supplement missing assistant text from Cursor's transcript ONLY for turns already started in Hooks.
-  if (transcriptText && turns.length) {
-    const tTurns = parseTranscriptTurns(transcriptText);
-    const firstPrompt = turns.find((t) => t.prompt)?.prompt || "";
-    let offset = 0;
-    if (firstPrompt) {
-      const matchIdx = tTurns.findIndex((tt) => tt.prompt === firstPrompt);
-      if (matchIdx >= 0) offset = matchIdx;
-      else offset = Math.max(0, tTurns.length - turns.length);
-    }
-    for (let i = 0; i < turns.length; i++) {
-      const turn = turns[i];
-      const tt = tTurns[offset + i];
-      if (!tt) continue;
-      if (firstPrompt && i === 0 && tt.prompt && tt.prompt !== firstPrompt) continue;
-      if (!turn.text && tt.responses.length) turn.text = tt.responses.join("\n\n");
-      if (!turn.tools.length && tt.toolUses.length) {
-        turn.tools = tt.toolUses.map((tu, idx) => ({
-          callId: `tr-${i}-${idx}`,
-          name: tu.name,
-          status: "missing",
-          input: tu.input,
-          output: "",
-          outputTruncated: false,
-          outputLength: 0,
-          error: "",
-          failureType: "",
-          durationMs: 0,
-          at: turn.at,
-          endAt: 0,
-          missingResult: true,
-        }));
+    },
+    supplementTurns: !transcriptText ? null : (turns) => {
+      const tTurns = parseTranscriptTurns(transcriptText);
+      const firstPrompt = turns.find((t) => t.prompt)?.prompt || "";
+      let offset = 0;
+      if (firstPrompt) {
+        const matchIdx = tTurns.findIndex((tt) => tt.prompt === firstPrompt);
+        if (matchIdx >= 0) offset = matchIdx;
+        else offset = Math.max(0, tTurns.length - turns.length);
       }
-    }
-  }
-
-  const messages = [];
-  for (const turn of turns) {
-    for (const tool of turn.tools) {
-      if (tool.status === "running" && (turn.stopped || turn.text)) {
-        tool.status = "missing";
-        tool.missingResult = true;
+      for (let i = 0; i < turns.length; i++) {
+        const turn = turns[i];
+        const tt = tTurns[offset + i];
+        if (!tt) continue;
+        if (firstPrompt && i === 0 && tt.prompt && tt.prompt !== firstPrompt) continue;
+        if (!turn.text && tt.responses.length) turn.text = tt.responses.join("\n\n");
+        if (!turn.tools.length && tt.toolUses.length) {
+          turn.tools = tt.toolUses.map((tu, idx) => ({
+            callId: `tr-${i}-${idx}`,
+            name: tu.name,
+            status: "missing",
+            input: tu.input,
+            output: "",
+            outputTruncated: false,
+            outputLength: 0,
+            error: "",
+            failureType: "",
+            durationMs: 0,
+            at: turn.at,
+            endAt: 0,
+            missingResult: true,
+          }));
+        }
       }
-    }
-    if (turn.prompt) messages.push({ role: "user", text: turn.prompt, at: turn.at });
-    const cleanTools = turn.tools.map(({ callId, name, status, input, output, outputTruncated, outputLength, error, failureType, durationMs, at, endAt, missingResult }) => ({
-      callId, name, status, input, output, outputTruncated, outputLength, error, failureType, durationMs, at, endAt, missingResult,
-    }));
-    if (turn.text || cleanTools.length) {
-      messages.push({
-        role: "assistant",
-        text: turn.text || "",
-        at: turn.endAt || turn.at,
-        ...(cleanTools.length ? { tools: cleanTools } : {}),
-      });
-    }
-  }
-  return messages;
+    },
+  });
 }
 
 export async function readCursorTranscript(eventsText, fallbackPath = "") {

@@ -10,8 +10,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { createHash } from "crypto";
-
-const expandHome = (p, homeDir) => String(p || "").replace(/^~(?=[\\/])/, homeDir);
+import { expandHome, toEpochMs } from "../platform.js";
 
 export function kimiCodeDataDirs(homeDir = os.homedir(), env = process.env) {
   const dirs = [];
@@ -27,16 +26,7 @@ export function kimiCodeDataDirs(homeDir = os.homedir(), env = process.env) {
 }
 
 export function kimiCodeTime(value) {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value > 1e12 ? Math.floor(value) : Math.floor(value * 1000);
-  }
-  if (typeof value === "string" && value.trim()) {
-    const num = Number(value);
-    if (Number.isFinite(num) && num > 0) return kimiCodeTime(num);
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  }
-  return 0;
+  return toEpochMs(value);
 }
 
 function readJsonSafe(filePath) {
@@ -168,11 +158,11 @@ function normalizeUsage(u) {
   const inputCacheRead = Number(u.inputCacheRead ?? u.input_cache_read ?? 0) || 0;
   const output = Number(u.output ?? u.output_tokens ?? u.completion_tokens ?? 0) || 0;
   const promptFallback = Number(u.input_tokens ?? u.prompt_tokens ?? 0) || 0;
-  const inp = (inputOther + inputCacheCreation) || Math.max(0, promptFallback - inputCacheRead);
-  const cache = Math.max(0, inputCacheRead);
+  const fresh = (inputOther + inputCacheCreation) || Math.max(0, promptFallback - inputCacheRead);
+  const cached = Math.max(0, inputCacheRead);
   const out = Math.max(0, output);
-  if (!inp && !cache && !out) return null;
-  return { inp, cache, out };
+  if (!fresh && !cached && !out) return null;
+  return { fresh, cached, out };
 }
 
 export function discoverKimiCodeSessions(opts = {}) {
@@ -338,8 +328,8 @@ export function parseKimiCodeSession(wireText, meta = {}, fallback = {}) {
           if (
             lastAnonUsage &&
             lastAnonUsage.idx === usages.length - 1 &&
-            lastAnonUsage.inp === u.inp &&
-            lastAnonUsage.cache === u.cache &&
+            lastAnonUsage.fresh === u.fresh &&
+            lastAnonUsage.cached === u.cached &&
             lastAnonUsage.out === u.out &&
             Math.abs((at || 0) - (lastAnonUsage.at || 0)) <= 2000
           ) {
