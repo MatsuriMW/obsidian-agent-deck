@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0
+
+- **自定义追踪源（Custom Tracking Sources）**: 设置页「记录 → 来源与扫描」新增自定义追踪源，支持一键 **「扫描发现」** 自动识别本机家目录隐藏目录、系统应用数据目录及 `~/.agent-deck/custom-events/` 中的 **Claude JSONL / OpenCode·千问办公 SQLite / WorkBuddy JSONL / Codex JSONL / 通用 JSONL 事件流** 五类格式（自动跳过加密库与内置目录）；支持选目录自动嗅探格式与 **「复制接入 Prompt 给 AI」**（兼容极简 JSONL 与 Hook stdin JSON 透传），并在卡片实时展示文件/会话诊断状态（`USAGE_CACHE_VERSION = 34`）。
+- **Windows GUI 子进程 `PATH` 丢失修复**: 修复 Windows GUI 启动的 Obsidian 中 `process.env` 键名为 `Path` 时，`cleanEnv()` 与 `llm.js` 的 `buildEnv()`/`resolveBin()` 展开对象后写入残缺 `PATH` 覆盖原 `Path`、导致子进程找不到 `powershell` 等系统命令的问题；改为 `win32` 大小写无关读取并清理重复 `path` 键后再写回 `PATH`（[#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21)）。
+- **双语文档与回归测试**: 同步更新中英文 `README` 与 `docs/wiki/`（新增企业魔改/自研客户端接入指南）；新增 [`test/custom-tracking-agents.test.mjs`](test/custom-tracking-agents.test.mjs) 与 Windows `Path`/`PATH` 变体回归单测（总计 130 套测试）。
+
 ## 1.15.2
 
 - **数据结构与持久化层解耦**: 抽离 Dream 解析/存储（`dream-parser.js` / `dream-store.js`）、会话分组与看板/波次模型（`session-groups.js` / `fractal-board-model.js` / `workbench-wave-model.js`）、MCP 客户端编解码与握手（`context-core/mcp-formats.js` / `mcp-handshake.js`）、Hook/SQLite 适配器公共层与 MiniMax/T3 Code/Aux 会话解析（`adapters/hook-session-core.js` / `sqlite-session-helpers.js` / `minimax-sessions.js` / `t3code-sessions.js` / `aux-session-meta.js`）及日记正文/树形核心（`journal-core.js` / `journal-text.js` / `journal-tree.js`）。

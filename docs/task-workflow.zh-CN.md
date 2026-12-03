@@ -9,6 +9,12 @@
 
 ## 近期交付基线
 
+### 1.16.0 · 自定义追踪源与 Windows GUI PATH 修复（2026-12-03）
+- **核心改动**：
+  - **自定义追踪源（Custom Tracking Sources）**：支持通用 JSONL 事件流、Claude/WorkBuddy/Codex JSONL 与 OpenCode/千问办公 SQLite 五类格式；提供一键「扫描发现」、选目录自动嗅探格式、「复制接入 Prompt 给 AI」与卡片实时诊断（`USAGE_CACHE_VERSION = 34`），并同步双语 README 与 Wiki。
+  - **Windows GUI `PATH` 修复（[#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21)）**：修复 `cleanEnv()` 及 `llm.js` `buildEnv()`/`resolveBin()` 在 Windows GUI 进程 `Path`/`PATH` 大小写共存时丢失系统 `PATH` 的问题，新增跨平台回归单测。
+- **门禁覆盖**：macOS `npm run lint`（`eslint` + `lint-arch` / `lint-design`，`226` 个 `src/` 文件 · `0` 循环依赖）、`npm test`（`130` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 通过。
+
 ### 1.15.2 · 三层架构解耦拆分与全链路 E2E 回归（2026-12-03）
 - **核心改动**：
   - 按数据结构/持久化、业务逻辑、UI/样式三层完成模块化拆分（含 `fractal-board.css`、`conversation.css`、`workbench.css`、`reply-inbox.css` 拆分及 `settings-dream.css` 并入 `settings.css`），消除设置页 `.parentElement` 搬迁补丁，将 `scripts/lint-arch.mjs` 超长白名单收敛至仅 4 个文件。
@@ -19,12 +25,9 @@
 - **核心改动**：`hook` 命令传入 `--cwd`/`--session`/`--prompt` 时跳过同步读 `fd 0`，消除 Windows 管道阻塞（`MEMORY_QUERY_ASSET_VERSION` 升至当前版本）；`isMemoryCurrent()` 对 `YYYY-MM-DD` 的 `valid_from` 按本地日历零点解析；同步更新 [`docs/wiki/`](wiki/Home.md) 中英文 6 篇页面。
 - **实机验证**：GitHub Actions 三端 CI（`ubuntu`/`macos`/`windows-latest`）与 macOS `马自立` 主库实机热重载均通过。
 
-### 1.15.0 · 项目术语表、记忆图谱、技能卡预览与精准召回（2026-12-02）
-- **核心改动**：落地一项目一文件术语表、`glossary` 历史查询、工作台快捷更正与看板独立待审队列；支持 `[[技能/...]]` 预览与可用 `SKILL.md` 路径注入；记忆图谱支持项目聚焦、一跳邻域与 `extends`/`supersedes`/`conflicts_with`/来源边；支持 `domain` 筛选与精准召回，移除 LongMemEval 临时实验分支，恢复「超预算整条跳过、需要原文按来源块锚深读」。
-
 ## 当前未测空白（待后续实机验证）
 
-- **Windows / Linux 桌面实机 GUI**：近期改动尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收（仅过三端 CI 自动化门禁）。
+- **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复，macOS 上已过 `win32` 模拟单测）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
 - **自定义追踪源（Custom Tracking Sources）**：已完成 macOS 自动化回归与本机真实目录扫描验证，尚未在 Obsidian GUI 手动点选及 Windows / Linux 真机实测。
