@@ -4073,6 +4073,43 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
   }
   return items;
 }
+var FIND_INDEX_CACHE = /* @__PURE__ */ new WeakMap();
+function getFindIndex(idx) {
+  const cached = FIND_INDEX_CACHE.get(idx.byPath);
+  if (cached && cached.size === idx.byPath.size) return cached;
+  const items = [];
+  const termToItems = /* @__PURE__ */ new Map();
+  const addTerm = (term, item) => {
+    let bucket = termToItems.get(term);
+    if (!bucket) {
+      bucket = /* @__PURE__ */ new Set();
+      termToItems.set(term, bucket);
+    }
+    bucket.add(item);
+  };
+  for (const entry of idx.byPath.values()) {
+    if (!entry || entry.isGenerated) continue;
+    const item = {
+      entry,
+      nameLow: entry.name.toLowerCase(),
+      aliasLows: (entry.aliases || []).map((a) => a.toLowerCase()),
+      titleTerms: terms([entry.name, ...entry.aliases || []].join(" ")),
+      defTerms: terms(entry.def),
+      metaTerms: terms([entry.domain, entry.category, entry.type, ...entry.tags || []].join(" ")),
+      headTerms: terms((entry.headings || []).map((h) => h.title).join(" ")),
+      pathTerms: terms(entry.path.replace(/\.md$/i, "").replace(/\//g, " "))
+    };
+    items.push(item);
+    for (const w of item.titleTerms) addTerm(w, item);
+    for (const w of item.defTerms) addTerm(w, item);
+    for (const w of item.metaTerms) addTerm(w, item);
+    for (const w of item.headTerms) addTerm(w, item);
+    for (const w of item.pathTerms) addTerm(w, item);
+  }
+  const built = { size: idx.byPath.size, items, termToItems };
+  FIND_INDEX_CACHE.set(idx.byPath, built);
+  return built;
+}
 function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", fulltext = true, indexOpts = {} } = {}) {
   const q = String(query || "").trim();
   const wantK = Math.max(1, Math.min(30, Number(k) || 8));
@@ -4082,40 +4119,54 @@ function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", full
   const wantType = String(type || "").trim().toLowerCase();
   const wantTag = String(tag || "").trim().replace(/^#/, "").toLowerCase();
   const idx = loadVaultIndex(vault, indexOpts);
+  const findIdx = getFindIndex(idx);
   const matchesByPath = /* @__PURE__ */ new Map();
   const filterOpts = { wantDomain, wantType, wantTag };
-  for (const entry of idx.byPath.values()) {
-    if (!matchesDocFilters(entry, filterOpts)) continue;
+  const hasFacetFilter = Boolean(wantDomain || wantType || wantTag);
+  let candidates = findIdx.items;
+  if (!hasFacetFilter && wantTerms.size > 0) {
+    const picked = /* @__PURE__ */ new Set();
+    for (const w of wantTerms) {
+      const bucket = findIdx.termToItems.get(w);
+      if (bucket) {
+        for (const item of bucket) picked.add(item);
+      }
+    }
+    if (lowQ) {
+      for (const item of findIdx.items) {
+        if (picked.has(item)) continue;
+        if (item.nameLow.includes(lowQ) || item.aliasLows.some((a) => a.includes(lowQ))) picked.add(item);
+      }
+    }
+    candidates = picked;
+  }
+  const distinctiveTerms = wantTerms.size ? [...wantTerms].filter((w) => isDistinctiveLatinTerm(w) || isHybridTerm(w)) : [];
+  for (const item of candidates) {
+    const { entry, nameLow, aliasLows, titleTerms, defTerms, metaTerms, headTerms, pathTerms } = item;
+    if (hasFacetFilter && !matchesDocFilters(entry, filterOpts)) continue;
     const why = [];
     let rank = 0;
-    const nameLow = entry.name.toLowerCase();
-    const aliasExact = (entry.aliases || []).find((a) => a.toLowerCase() === lowQ);
+    const aliasExactIdx = lowQ ? aliasLows.indexOf(lowQ) : -1;
     if (lowQ && nameLow === lowQ) {
       rank += 100;
       why.push("\u6807\u9898\u7CBE\u786E\u5339\u914D");
-    } else if (aliasExact) {
+    } else if (aliasExactIdx >= 0) {
       rank += 90;
-      why.push(`\u522B\u540D\u7CBE\u786E\u5339\u914D:${aliasExact}`);
+      why.push(`\u522B\u540D\u7CBE\u786E\u5339\u914D:${entry.aliases[aliasExactIdx]}`);
     } else if (lowQ && nameLow.includes(lowQ)) {
       rank += 45;
       why.push("\u6807\u9898\u5305\u542B");
-    } else if (lowQ && (entry.aliases || []).some((a) => a.toLowerCase().includes(lowQ))) {
+    } else if (lowQ && aliasLows.some((a) => a.includes(lowQ))) {
       rank += 35;
       why.push("\u522B\u540D\u5305\u542B");
     }
     if (wantTerms.size) {
-      const titleTerms = terms([entry.name, ...entry.aliases || []].join(" "));
-      const defTerms = terms(entry.def);
-      const metaTerms = terms([entry.domain, entry.category, entry.type, ...entry.tags || []].join(" "));
-      const headTerms = terms((entry.headings || []).map((h) => h.title).join(" "));
-      const pathTerms = terms(entry.path.replace(/\.md$/i, "").replace(/\//g, " "));
       const tHits = [...titleTerms].filter((w) => wantTerms.has(w));
       const dHits = [...defTerms].filter((w) => wantTerms.has(w) && !titleTerms.has(w));
       const mHits = [...metaTerms].filter((w) => wantTerms.has(w));
       const hHits = [...headTerms].filter((w) => wantTerms.has(w));
       const pHits = [...pathTerms].filter((w) => wantTerms.has(w) && !titleTerms.has(w));
       const covered = /* @__PURE__ */ new Set([...tHits, ...dHits, ...mHits, ...hHits, ...pHits]);
-      const distinctiveTerms = [...wantTerms].filter((w) => isDistinctiveLatinTerm(w) || isHybridTerm(w));
       if (!why.length) {
         let okMatch = false;
         if (distinctiveTerms.length > 0) {
@@ -4124,7 +4175,7 @@ function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", full
           const minCovered = wantTerms.size === 1 ? 1 : wantTerms.size >= 4 ? Math.min(3, Math.ceil(wantTerms.size * 0.45)) : 2;
           okMatch = covered.size >= minCovered;
         }
-        if (!okMatch && !wantDomain && !wantType && !wantTag) continue;
+        if (!okMatch && !hasFacetFilter) continue;
       }
       rank += tHits.length * 10 + dHits.length * 6 + mHits.length * 5 + hHits.length * 4 + pHits.length * 3;
       if (tHits.length) why.push(`\u6807\u9898\u8BCD:${tHits.slice(0, 3).join("/")}`);
@@ -4132,7 +4183,7 @@ function vaultFind(vault, query, { k = 8, domain = "", type = "", tag = "", full
       if (mHits.length) why.push(`\u5C5E\u6027:${mHits.slice(0, 3).join("/")}`);
       if (hHits.length) why.push(`\u7AE0\u8282:${hHits.slice(0, 2).join("/")}`);
       if (pHits.length) why.push(`\u8DEF\u5F84:${pHits.slice(0, 2).join("/")}`);
-    } else if (wantDomain || wantType || wantTag) {
+    } else if (hasFacetFilter) {
       rank += 10;
       if (wantDomain) why.push(`\u9886\u57DF:${entry.domain || entry.category}`);
       if (wantType) why.push(`\u7C7B\u578B:${entry.type}`);

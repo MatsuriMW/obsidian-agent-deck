@@ -13,5 +13,12 @@ test("offline context eval meets recall, privacy, zero-silent-loss, and prefix s
   assert.equal(result.harness.passed, result.harness.total);
   assert.equal(result.cache.driftCount, 0, "follow-up turns must not invalidate stable KV-cache prefix");
   assert.equal(result.hygiene.ok, true, "internal anchors/comments stripped while preserving code fences, __, and ^mem-*");
+  assert.ok(result.scale.corpusSize >= 5000, `scale corpusSize=${result.scale.corpusSize} < 5000`);
+  assert.equal(result.scale.privacyLeaks, 0, "private notes must never leak in 5k scale benchmark");
+  assert.equal(result.scale.aiLogLeaks, 0, "AI logs must never leak in 5k scale benchmark");
+  assert.equal(result.scale.generatedFileLeaks, 0, "Agent Deck generated files must never leak in 5k scale benchmark");
+  assert.ok(result.scale.recall >= 0.9, `scale recall=${result.scale.recall} < 0.9`);
+  assert.ok(result.scale.p95Ms < 30, `scale vault_find p95Ms=${result.scale.p95Ms} >= 30ms`);
+  assert.equal(result.scale.ok, true, "5,000-note adversarial scale gate must pass");
   assert.equal(result.ok, true);
 });

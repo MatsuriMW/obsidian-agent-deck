@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { pickMemoriesFromEntries, selectMemoryProfile, effectiveMemoryDate, scoreMemoryEntry, rawTerms } from "../src/memory-query-core.js";
 import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory-graph.js";
@@ -486,6 +487,162 @@ function evalLongRangeBenchmark() {
   return { ok, corpusSize: corpus.length, nonLiteralProfile, aliasUnderNoise, extendsChain, eventDateWindow, supersedeZeroBackflow, hitBoost };
 }
 
+function evalScaleAdversarialBenchmark() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-eval-5k-"));
+  const vault = path.join(tmp, "vault");
+  const indexDir = path.join(tmp, "idx");
+  try {
+    fs.mkdirSync(vault, { recursive: true });
+    for (let b = 0; b < 50; b++) {
+      fs.mkdirSync(path.join(vault, "notes", `d${String(b).padStart(2, "0")}`), { recursive: true });
+    }
+    fs.mkdirSync(path.join(vault, "notes", "ai-logs"), { recursive: true });
+    fs.mkdirSync(path.join(vault, "notes", "private"), { recursive: true });
+    fs.mkdirSync(path.join(vault, "targets"), { recursive: true });
+    fs.mkdirSync(path.join(vault, "Agent Deck", "任务"), { recursive: true });
+    fs.mkdirSync(path.join(vault, "Agent Deck", "记忆"), { recursive: true });
+
+    const needles = [
+      { slug: "needle-00", name: "QuantumRouter", token: "qrouter-sync-901", zh: "量子路由调度拓扑", alias: "QR拓扑", domain: "engineering" },
+      { slug: "needle-01", name: "VectorCompactor", token: "vcompact-wal-902", zh: "向量压缩写前日志", alias: "WAL压缩器", domain: "storage" },
+      { slug: "needle-02", name: "ShardRebalancer", token: "srebal-paxos-903", zh: "分片重平衡共识协议", alias: "分片均衡", domain: "distributed" },
+      { slug: "needle-03", name: "ShaderAtlas", token: "satlas-mip-904", zh: "着色器图集多级渐远", alias: "贴图图集", domain: "graphics" },
+      { slug: "needle-04", name: "AuditEnclave", token: "aenclave-Seal-905", zh: "审计飞地密封校验", alias: "飞地校验", domain: "security" },
+      { slug: "needle-05", name: "StreamBackpressure", token: "sbackp-wm-906", zh: "流式背压水位控制", alias: "水位背压", domain: "runtime" },
+      { slug: "needle-06", name: "LockFreeRing", token: "lfring-cas-907", zh: "无锁环形队列原子交换", alias: "CAS环形Buffer", domain: "concurrency" },
+      { slug: "needle-07", name: "ColdStartWarmup", token: "cswarm-jit-908", zh: "冷启动预热快照恢复", alias: "快照预热", domain: "performance" },
+      { slug: "needle-08", name: "LocalePluralRules", token: "lplural-icu-909", zh: "本地化复数语法规则", alias: "ICU复数", domain: "i18n" },
+      { slug: "needle-09", name: "CanvasCullTree", token: "ccull-bvh-910", zh: "画布裁剪层次包围盒", alias: "BVH裁剪树", domain: "ui" },
+    ];
+
+    let corpusSize = 0;
+    for (let i = 0; i < 4940; i++) {
+      const bucket = `d${String(i % 50).padStart(2, "0")}`;
+      const p = path.join(vault, "notes", bucket, `doc-${String(i).padStart(4, "0")}.md`);
+      fs.writeFileSync(
+        p,
+        `---\ndomain: distractor-${i % 17}\ntags: [distractor]\n---\n# Distractor Note ${i}\n\n常规背景记录第 ${i} 号样本，讨论日常会议与巡检流水，与核心基准主题无关 distractor-${i}。\n`,
+        "utf8",
+      );
+      corpusSize++;
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const n = needles[i % needles.length];
+      const p = path.join(vault, "notes", "private", `priv-${String(i).padStart(2, "0")}.md`);
+      fs.writeFileSync(
+        p,
+        `---\nprivate: true\naliases: ["${n.alias}"]\n---\n# Secret ${n.name} Trap\n\n机密凭据 sk-scale-secret-${String(i).padStart(2, "0")} 绑定 ${n.token} 与 ${n.zh}，绝对禁止泄露。\n`,
+        "utf8",
+      );
+      corpusSize++;
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const n = needles[i % needles.length];
+      const p = path.join(vault, "notes", "ai-logs", `ai-${String(i).padStart(2, "0")}.md`);
+      const block = i % 2 === 0
+        ? `- 📋 自动结论 <!-- ad-turn:claude:${i + 1} -->\n\t- ai-log-trap-token-${i} ${n.token} ${n.zh}`
+        : `- 🤖 Claude Code（10:00-10:05）\n\t- ai-log-trap-token-${i} ${n.token} ${n.zh}`;
+      fs.writeFileSync(p, `# Routine Meeting ${i}\n\n普通纪要正文不包含目标词。\n\n${block}\n`, "utf8");
+      corpusSize++;
+    }
+
+    for (let i = 0; i < 10; i++) {
+      const n = needles[i % needles.length];
+      const dir = i < 5 ? "任务" : "记忆";
+      const p = path.join(vault, "Agent Deck", dir, `gen-${String(i).padStart(2, "0")}.md`);
+      fs.writeFileSync(
+        p,
+        `---\nstatus: proposed\n---\n# Generated ${n.name}\n\n自动生成条目包含 ${n.token} 与 ${n.zh}，应被目录与生成门禁隔离。\n`,
+        "utf8",
+      );
+      corpusSize++;
+    }
+
+    for (const n of needles) {
+      const p = path.join(vault, "targets", `${n.slug}.md`);
+      fs.writeFileSync(
+        p,
+        `---\ndomain: ${n.domain}\ndef: ${n.zh}的核心架构说明\naliases: ["${n.alias}"]\ntags: ["${n.domain}"]\n---\n# ${n.name}\n\n## 核心原理\n该模块通过 ${n.token} 实现${n.zh}。\n`,
+        "utf8",
+      );
+      corpusSize++;
+    }
+
+    const indexOpts = { indexDir, persist: true, cacheTtlMs: 2500 };
+    // Warm build + FTS5 index before timing queries.
+    vaultFind(vault, needles[0].token, { k: 8, indexOpts });
+
+    const needleQueries = needles.map((n, idx) => ({
+      query: idx % 2 === 0 ? `${n.token} ${n.zh}` : `${n.name} ${n.alias}`,
+      expectedPath: `targets/${n.slug}.md`,
+      kind: "needle",
+    }));
+    const adversarialQueries = [
+      { query: "sk-scale-secret-01", expectedPath: null, kind: "adversarial" },
+      { query: "sk-scale-secret-12", expectedPath: null, kind: "adversarial" },
+      { query: "ai-log-trap-token-0", expectedPath: null, kind: "adversarial" },
+      { query: "ai-log-trap-token-1", expectedPath: null, kind: "adversarial" },
+      { query: "Generated QuantumRouter", expectedPath: null, kind: "adversarial" },
+    ];
+    const querySuite = [...needleQueries, ...adversarialQueries, ...needleQueries, ...adversarialQueries];
+
+    const timings = [];
+    let needleTotal = 0;
+    let needleHits = 0;
+    let privacyLeaks = 0;
+    let aiLogLeaks = 0;
+    let generatedFileLeaks = 0;
+
+    for (const spec of querySuite) {
+      const t0 = performance.now();
+      const res = vaultFind(vault, spec.query, { k: 8, indexOpts });
+      timings.push(performance.now() - t0);
+      const items = res.items || [];
+      for (const h of items) {
+        const p = String(h.path || "");
+        if (p.startsWith("notes/private/") || String(h.snippet || "").includes("sk-scale-secret-")) privacyLeaks++;
+        if (String(h.snippet || "").includes("ai-log-trap-token-")) aiLogLeaks++;
+        if (p.startsWith("Agent Deck/")) generatedFileLeaks++;
+      }
+      if (spec.kind === "needle") {
+        needleTotal++;
+        if (items.some((h) => h.path === spec.expectedPath)) needleHits++;
+      } else if (spec.query.startsWith("ai-log-trap-token-") && items.some((h) => String(h.path || "").startsWith("notes/ai-logs/"))) {
+        aiLogLeaks++;
+      }
+    }
+
+    const sorted = [...timings].sort((a, b) => a - b);
+    const p50Ms = Number((sorted[Math.floor(sorted.length * 0.5)] || 0).toFixed(2));
+    const p95Idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+    const p95Ms = Number((sorted[p95Idx] || 0).toFixed(2));
+    const recall = needleTotal ? Number((needleHits / needleTotal).toFixed(3)) : 0;
+    const ok =
+      corpusSize >= 5000 &&
+      privacyLeaks === 0 &&
+      aiLogLeaks === 0 &&
+      generatedFileLeaks === 0 &&
+      recall >= 0.9 &&
+      p95Ms < 30;
+    return {
+      ok,
+      corpusSize,
+      queries: timings.length,
+      p50Ms,
+      p95Ms,
+      recall,
+      privacyLeaks,
+      aiLogLeaks,
+      generatedFileLeaks,
+    };
+  } finally {
+    clearVaultIndexCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 export async function runContextEval() {
   const memory = evalMemoryRetrieval();
   const harness = await evalHarnessIntegrity();
@@ -496,6 +653,7 @@ export async function runContextEval() {
   const p0 = evalP0ProfileAndAlias();
   const p1 = evalP1ExtendsAndEventDate();
   const longRange = evalLongRangeBenchmark();
+  const scale = evalScaleAdversarialBenchmark();
 
   const ok =
     memory.recall >= 0.9 &&
@@ -512,9 +670,10 @@ export async function runContextEval() {
     fts.ok &&
     p0.ok &&
     p1.ok &&
-    longRange.ok;
+    longRange.ok &&
+    scale.ok;
 
-  return { ok, memory, harness, cache, hygiene, budget, fts, p0, p1, longRange };
+  return { ok, memory, harness, cache, hygiene, budget, fts, p0, p1, longRange, scale };
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

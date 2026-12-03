@@ -2,6 +2,9 @@ import esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { syncMenuBarSwift } from "./scripts/sync-menubar-swift.mjs";
+
+syncMenuBarSwift();
 
 const watch = process.argv.includes("--watch");
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));

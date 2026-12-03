@@ -9,6 +9,7 @@ import { blockAt, blockTitle, ancestorLines } from "./delegation.js";
 import { uninstalledAgentsFor } from "./delegation-runners.js";
 import { collectFolderOptions, resolveTaskProjectState } from "./project-folder-picker.js";
 import { renderModalHead } from "./ui-primitives.js";
+import { patchText, reconcileKeyed } from "./ui-reactive.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderForName, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { mentionTrigger, stripTaskMention } from "./task-mentions.js";
 import { destinations, defaultDestination } from "./workflow.js";
@@ -77,6 +78,7 @@ export class ProjectWorkbenchModal extends Modal {
     this._closed = false;
     this._draftEdited = false;
     this._lastAutoProject = this.projectName || "";
+    this._subtaskSeq = 0;
   }
 
   detectAgentReadiness() {
@@ -484,136 +486,169 @@ export class ProjectWorkbenchModal extends Modal {
     }
   }
 
-  render() {
-    const { contentEl } = this;
+  _ensureShell(contentEl) {
+    const attached = this._shell
+      && this._shell.root === contentEl
+      && (!Array.isArray(contentEl.children) || contentEl.children.includes(this._shell.metaSlot));
+    if (attached) return this._shell;
     contentEl.empty();
-    const presets = resolveTeamPresets(this.plugin.settings);
-    const roles = this.resolvedRoles();
-    const agentPool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
-
     renderModalHead(contentEl, {
       title: t("项目协作工作台"),
       subtitle: t("配置 Agent 协作小队，拆解任务并在确认后并发派发，记录自动落盘到 Markdown"),
     });
-    this.renderMetaSection(contentEl);
-    this.renderTargetSection(contentEl);
-    this.renderTeamSection(contentEl, presets, roles, agentPool);
-    this.renderGoalSection(contentEl, roles, agentPool);
-    this.renderDraftSection(contentEl, agentPool);
-    this.renderFooterSection(contentEl);
+    this._shell = {
+      root: contentEl,
+      metaSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      targetSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      teamSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      goalSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      draftSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      footerSlot: contentEl.createDiv({ cls: "ad-slot" }),
+    };
+    this.renderFooterSection(this._shell.footerSlot);
+    return this._shell;
+  }
+
+  render() {
+    const { contentEl } = this;
+    const shell = this._ensureShell(contentEl);
+    const presets = resolveTeamPresets(this.plugin.settings);
+    const roles = this.resolvedRoles();
+    const agentPool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
+
+    this.renderMetaSection(shell.metaSlot);
+    this.renderTargetSection(shell.targetSlot);
+    this.renderTeamSection(shell.teamSlot, presets, roles, agentPool);
+    this.renderGoalSection(shell.goalSlot, roles, agentPool);
+    this.renderDraftSection(shell.draftSlot, agentPool);
+    if (shell.footerSlot._skipCb) shell.footerSlot._skipCb.checked = this.skipConfirmFirst !== false;
     this.updateActionCounts();
   }
 
   renderMetaSection(contentEl) {
     const p = this.plugin;
-    const metaGrid = contentEl.createDiv({ cls: "ad-wb-grid" });
-    const projField = metaGrid.createDiv({ cls: "ad-field" });
-    projField.createDiv({ cls: "ad-field__label", text: t("项目名称") });
-    const projInput = projField.createEl("input", {
-      cls: "ad-input",
-      attr: { type: "text", placeholder: t("例如：agent-deck"), value: this.projectName },
-    });
-
-    const glossaryBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目术语表"), attr: { type: "button" } });
-    glossaryBtn.disabled = !defaultProjectGlossaryPath(this.projectName);
-    glossaryBtn.onclick = async () => {
-      const path = this.plugin.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
-      if (!path) return;
-      try {
-        if (!this.app.vault.getAbstractFileByPath(path)) await p.writeVaultFile(path, "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n");
-        await this.app.workspace.openLinkText(path.replace(/\.md$/i, ""), "", false);
-      } catch (error) {
-        new Notice(t("无法打开项目术语表：{error}", { error: error.message }));
-      }
-    };
-    const correctBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("更正项目术语"), attr: { type: "button" } });
-    correctBtn.disabled = !defaultProjectGlossaryPath(this.projectName);
-    correctBtn.onclick = () => p.openGlossaryCorrection?.(this.projectName);
-    const graphBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目记忆图谱"), attr: { type: "button" } });
-    graphBtn.disabled = !this.projectName;
-    graphBtn.onclick = async () => {
-      await p.openMemoryGraph?.({ project: this.projectName });
-      this.close();
-    };
-    const cwdField = metaGrid.createDiv({ cls: "ad-field" });
-    cwdField.createDiv({ cls: "ad-field__label", text: t("工作目录 (cwd)") });
     const { entries: folderEntries, recent: recentEntries } = collectFolderOptions(p.settings, p);
-    let folderSel = null;
-    if (folderEntries.length || recentEntries.length) {
-      folderSel = cwdField.createEl("select", { cls: "ad-input" });
-      folderSel.createEl("option", { value: "", text: t("库根目录（不指定项目）") });
-      for (const e of folderEntries) folderSel.createEl("option", { value: e.name, text: `${e.name} · ${e.path}` });
-      if (recentEntries.length) {
-        const grp = folderSel.createEl("optgroup", { attr: { label: t("最近使用过的工作目录") } });
-        recentEntries.forEach((r, idx) => grp.createEl("option", { value: `__recent:${idx}`, text: `${r.name} · ${r.path}` }));
+    const folderSig = `${canPickNativeFolder() ? 1 : 0}|${folderEntries.map((e) => `${e.name}:${e.path}`).join(",")}|${recentEntries.map((r) => `${r.name}:${r.path}`).join(",")}`;
+    let st = contentEl._metaState;
+    if (!st || st.folderSig !== folderSig) {
+      contentEl.empty();
+      const metaGrid = contentEl.createDiv({ cls: "ad-wb-grid" });
+      const projField = metaGrid.createDiv({ cls: "ad-field" });
+      projField.createDiv({ cls: "ad-field__label", text: t("项目名称") });
+      const projInput = projField.createEl("input", {
+        cls: "ad-input",
+        attr: { type: "text", placeholder: t("例如：agent-deck"), value: this.projectName },
+      });
+      const glossaryBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目术语表"), attr: { type: "button" } });
+      glossaryBtn.onclick = async () => {
+        const gPath = this.plugin.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
+        if (!gPath) return;
+        try {
+          if (!this.app.vault.getAbstractFileByPath(gPath)) await p.writeVaultFile(gPath, "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n");
+          await this.app.workspace.openLinkText(gPath.replace(/\.md$/i, ""), "", false);
+        } catch (error) {
+          new Notice(t("无法打开项目术语表：{error}", { error: error.message }));
+        }
+      };
+      const correctBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("更正项目术语"), attr: { type: "button" } });
+      correctBtn.onclick = () => p.openGlossaryCorrection?.(this.projectName);
+      const graphBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目记忆图谱"), attr: { type: "button" } });
+      graphBtn.onclick = async () => {
+        await p.openMemoryGraph?.({ project: this.projectName });
+        this.close();
+      };
+      const cwdField = metaGrid.createDiv({ cls: "ad-field" });
+      cwdField.createDiv({ cls: "ad-field__label", text: t("工作目录 (cwd)") });
+      let folderSel = null;
+      if (folderEntries.length || recentEntries.length) {
+        folderSel = cwdField.createEl("select", { cls: "ad-input" });
+        folderSel.createEl("option", { value: "", text: t("库根目录（不指定项目）") });
+        for (const e of folderEntries) folderSel.createEl("option", { value: e.name, text: `${e.name} · ${e.path}` });
+        if (recentEntries.length) {
+          const grp = folderSel.createEl("optgroup", { attr: { label: t("最近使用过的工作目录") } });
+          recentEntries.forEach((r, idx) => grp.createEl("option", { value: `__recent:${idx}`, text: `${r.name} · ${r.path}` }));
+        }
+        folderSel.onchange = () => {
+          let hit = null;
+          if (folderSel.value.startsWith("__recent:")) hit = recentEntries[Number(folderSel.value.slice(9))] || null;
+          else hit = folderEntries.find((e) => e.name === folderSel.value) || null;
+          this.cwd = hit ? hit.path : (p.vaultPath || "");
+          if (hit && (!this.projectName || this.projectName === this._lastAutoProject)) {
+            this.projectName = hit.name;
+            this._lastAutoProject = hit.name;
+            const savedByProj = p.settings?.projectTeams?.byProject || {};
+            if (savedByProj[this.projectName]) {
+              this.presetId = savedByProj[this.projectName];
+              this.roleOverrides = {};
+            }
+            this.syncStewardFromSettings();
+          }
+          this.render();
+        };
       }
+      const cwdRow = cwdField.createDiv({ cls: "ad-wb-task__top" });
+      const cwdInput = cwdRow.createEl("input", {
+        cls: "ad-input ad-input--wide",
+        attr: { type: "text", placeholder: p.vaultPath || "", value: this.cwd },
+      });
+      cwdInput.style.flex = "1";
+      if (canPickNativeFolder()) {
+        const browseBtn = cwdRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("浏览目录…"), attr: { type: "button" } });
+        browseBtn.onclick = async () => {
+          const picked = await pickNativeFolder(this.cwd || p.vaultPath || "");
+          if (!picked) return;
+          this.cwd = picked;
+          const reg = folderEntries.find((e) => sameFolder(e.path, picked));
+          const rec = recentEntries.find((r) => sameFolder(r.path, picked));
+          const name = reg?.name || rec?.name || picked.split("/").pop() || "";
+          if (name && (!this.projectName || this.projectName === this._lastAutoProject)) {
+            this.projectName = name;
+            this._lastAutoProject = name;
+          }
+          this.render();
+        };
+      }
+      cwdInput.oninput = () => {
+        this.cwd = cwdInput.value;
+        if (folderSel) {
+          const regMatch = folderEntries.find((e) => sameFolder(e.path, this.cwd));
+          const recIdx = !regMatch ? recentEntries.findIndex((r) => sameFolder(r.path, this.cwd)) : -1;
+          folderSel.value = regMatch ? regMatch.name : (recIdx >= 0 ? `__recent:${recIdx}` : "");
+        }
+        this.updateActionCounts();
+      };
+      projInput.oninput = () => {
+        correctBtn.disabled = glossaryBtn.disabled = !defaultProjectGlossaryPath(projInput.value);
+        this.projectName = projInput.value.trim();
+        graphBtn.disabled = !this.projectName;
+        const folder = projectFolderForName(p.settings, this.projectName);
+        if (folder && (!this.cwd || sameFolder(this.cwd, p.vaultPath))) {
+          this.cwd = folder;
+          cwdInput.value = folder;
+          if (folderSel) folderSel.value = folderEntries.find((e) => sameFolder(e.path, folder))?.name || "";
+          this.updateActionCounts();
+        }
+      };
+      st = contentEl._metaState = { folderSig, projInput, cwdInput, folderSel, glossaryBtn, correctBtn, graphBtn };
+    }
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (activeEl !== st.projInput && st.projInput.value !== this.projectName) st.projInput.value = this.projectName;
+    if (activeEl !== st.cwdInput && st.cwdInput.value !== this.cwd) st.cwdInput.value = this.cwd;
+    st.glossaryBtn.disabled = st.correctBtn.disabled = !defaultProjectGlossaryPath(this.projectName);
+    st.graphBtn.disabled = !this.projectName;
+    if (st.folderSel) {
       const regMatch = folderEntries.find((e) => sameFolder(e.path, this.cwd));
       const recIdx = !regMatch ? recentEntries.findIndex((r) => sameFolder(r.path, this.cwd)) : -1;
-      folderSel.value = regMatch ? regMatch.name : (recIdx >= 0 ? `__recent:${recIdx}` : "");
-      folderSel.onchange = () => {
-        let hit = null;
-        if (folderSel.value.startsWith("__recent:")) hit = recentEntries[Number(folderSel.value.slice(9))] || null;
-        else hit = folderEntries.find((e) => e.name === folderSel.value) || null;
-        this.cwd = hit ? hit.path : (p.vaultPath || "");
-        if (hit && (!this.projectName || this.projectName === this._lastAutoProject)) {
-          this.projectName = hit.name;
-          this._lastAutoProject = hit.name;
-          const savedByProj = p.settings?.projectTeams?.byProject || {};
-          if (savedByProj[this.projectName]) {
-            this.presetId = savedByProj[this.projectName];
-            this.roleOverrides = {};
-          }
-          this.syncStewardFromSettings();
-        }
-        this.render();
-      };
+      st.folderSel.value = regMatch ? regMatch.name : (recIdx >= 0 ? `__recent:${recIdx}` : "");
     }
-    const cwdRow = cwdField.createDiv({ cls: "ad-wb-task__top" });
-    const cwdInput = cwdRow.createEl("input", {
-      cls: "ad-input ad-input--wide",
-      attr: { type: "text", placeholder: p.vaultPath || "", value: this.cwd },
-    });
-    cwdInput.style.flex = "1";
-    if (canPickNativeFolder()) {
-      const browseBtn = cwdRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("浏览目录…"), attr: { type: "button" } });
-      browseBtn.onclick = async () => {
-        const picked = await pickNativeFolder(this.cwd || p.vaultPath || "");
-        if (!picked) return;
-        this.cwd = picked;
-        const reg = folderEntries.find((e) => sameFolder(e.path, picked));
-        const rec = recentEntries.find((r) => sameFolder(r.path, picked));
-        const name = reg?.name || rec?.name || picked.split("/").pop() || "";
-        if (name && (!this.projectName || this.projectName === this._lastAutoProject)) {
-          this.projectName = name;
-          this._lastAutoProject = name;
-        }
-        this.render();
-      };
-    }
-    cwdInput.oninput = () => {
-      this.cwd = cwdInput.value;
-      if (folderSel) {
-        const regMatch = folderEntries.find((e) => sameFolder(e.path, this.cwd));
-        const recIdx = !regMatch ? recentEntries.findIndex((r) => sameFolder(r.path, this.cwd)) : -1;
-        folderSel.value = regMatch ? regMatch.name : (recIdx >= 0 ? `__recent:${recIdx}` : "");
-      }
-      this.updateActionCounts();
-    };
-    projInput.oninput = () => {
-      correctBtn.disabled = glossaryBtn.disabled = !defaultProjectGlossaryPath(projInput.value);
-      this.projectName = projInput.value.trim();
-      graphBtn.disabled = !this.projectName;
-      const folder = projectFolderForName(p.settings, this.projectName);
-      if (folder && (!this.cwd || sameFolder(this.cwd, p.vaultPath))) {
-        this.cwd = folder;
-        cwdInput.value = folder;
-        if (folderSel) folderSel.value = folderEntries.find((e) => sameFolder(e.path, folder))?.name || "";
-        this.updateActionCounts();
-      }
-    };
   }
 
   renderTargetSection(contentEl) {
+    const activeFile = this.app?.workspace?.getActiveFile?.();
+    const sig = `${this.targetLine}|${this.targetPath}|${activeFile?.path || ""}`;
+    if (contentEl._adSig === sig && contentEl.children?.length) return;
+    contentEl._adSig = sig;
+    contentEl.empty();
     const p = this.plugin;
     if (this.targetLine >= 0 && this.targetPath) {
       const targetMeta = contentEl.createDiv({ cls: "ad-hint ad-wb-target" });
@@ -633,7 +668,6 @@ export class ProjectWorkbenchModal extends Modal {
       this.targetPath = journalPath(this.app, p.settings);
       this.render();
     };
-    const activeFile = this.app.workspace.getActiveFile?.();
     if (activeFile?.extension === "md" && activeFile.path !== this.targetPath) {
       const curBtn = targetRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("当前笔记"), attr: { type: "button" } });
       curBtn.onclick = () => {
@@ -644,6 +678,10 @@ export class ProjectWorkbenchModal extends Modal {
   }
 
   renderTeamSection(contentEl, presets, roles, agentPool) {
+    const teamSig = `${this.presetId}|${this.stewardEnabled ? 1 : 0}|${this.stewardAgent}|${this.stewardAutoContinue ? 1 : 0}|${roles.map((r) => `${r.id}:${r.agent}:${r.fallbackFrom || ""}`).join(",")}|${agentPool.join(",")}`;
+    if (contentEl._adSig === teamSig && contentEl.children?.length) return;
+    contentEl._adSig = teamSig;
+    contentEl.empty();
     const teamField = contentEl.createDiv({ cls: "ad-field" });
     teamField.createDiv({ cls: "ad-field__label", text: t("Agent 协作小队预设") });
     const presetRow = teamField.createDiv({ cls: "ad-wb-presets" });
@@ -749,103 +787,110 @@ export class ProjectWorkbenchModal extends Modal {
   }
 
   renderGoalSection(contentEl, roles, agentPool) {
-    const goalField = contentEl.createDiv({ cls: "ad-field" });
-    goalField.createDiv({ cls: "ad-field__label", text: t("项目目标 / 待拆解任务") });
-    const goalArea = goalField.createEl("textarea", {
-      cls: "ad-textarea",
-      attr: { rows: "3", placeholder: t("描述这一阶段要推进的目标，或直接贴入多行要点…") },
-    });
-    goalArea.value = this.goal;
-    goalArea.oninput = () => { this.goal = goalArea.value; };
-    goalArea.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !this.planning && !this.dispatching) {
-        e.preventDefault();
-        this.runCopilotPlan();
-      }
-    });
-
-    const planBar = goalField.createDiv({ cls: "ad-wb-planbar" });
-    const aiBtn = planBar.createEl("button", {
-      cls: "ad-btn ad-btn--cta",
-      attr: { type: "button", title: "⌘Enter / Ctrl+Enter" },
-    });
-    setLucide(aiBtn.createSpan({ cls: "ad-btn__icon" }), "sparkles");
-    aiBtn.createSpan({ text: this.planning ? t("正在拆解任务…") : t("AI 副驾拆解并配队") });
-    aiBtn.disabled = this.planning || this.dispatching;
-    aiBtn.onclick = () => this.runCopilotPlan();
-
-    const quickBtn = planBar.createEl("button", {
-      cls: "ad-btn ad-btn--ghost",
-      text: t("按小队快速拆分"),
-      attr: { type: "button" },
-    });
-    quickBtn.disabled = this.planning || this.dispatching;
-    quickBtn.onclick = () => { this.applyFallbackPlan(); this.render(); };
-
-    const addBtn = planBar.createEl("button", {
-      cls: "ad-btn ad-btn--ghost",
-      text: t("+ 添加子任务"),
-      attr: { type: "button" },
-    });
-    addBtn.disabled = this.dispatching;
-    addBtn.onclick = () => {
-      const fallbackAgent = roles[0]?.agent || agentPool[0] || "claude";
-      this.subtasks.push({
-        checked: true,
-        title: "",
-        role: t("新增任务"),
-        agent: fallbackAgent,
-        stage: 1,
-        destination: this.teamDestination(fallbackAgent),
-        detail: "",
+    let st = contentEl._goalState;
+    if (!st) {
+      contentEl.empty();
+      const goalField = contentEl.createDiv({ cls: "ad-field" });
+      goalField.createDiv({ cls: "ad-field__label", text: t("项目目标 / 待拆解任务") });
+      const goalArea = goalField.createEl("textarea", {
+        cls: "ad-textarea",
+        attr: { rows: "3", placeholder: t("描述这一阶段要推进的目标，或直接贴入多行要点…") },
       });
-      this.render();
-    };
+      goalArea.oninput = () => { this.goal = goalArea.value; };
+      goalArea.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !this.planning && !this.dispatching) {
+          e.preventDefault();
+          this.runCopilotPlan();
+        }
+      });
 
-    if (this.plannerOptions.length > 1) {
-      const plannerWrap = planBar.createDiv({ cls: "ad-wb-planner" });
-      plannerWrap.createSpan({ cls: "ad-wb-role__hint", text: t("拆解模型") });
-      const planSel = plannerWrap.createEl("select", { cls: "ad-input ad-wb-select" });
-      for (const opt of this.plannerOptions) {
-        planSel.createEl("option", { text: opt.label, attr: { value: opt.id } });
-      }
-      planSel.value = this.plannerProvider;
-      planSel.disabled = this.planning || this.dispatching;
-      planSel.onchange = () => {
-        this.plannerProvider = planSel.value;
-        this.saveTeamPreference();
+      const planBar = goalField.createDiv({ cls: "ad-wb-planbar" });
+      const aiBtn = planBar.createEl("button", {
+        cls: "ad-btn ad-btn--cta",
+        attr: { type: "button", title: "⌘Enter / Ctrl+Enter" },
+      });
+      setLucide(aiBtn.createSpan({ cls: "ad-btn__icon" }), "sparkles");
+      const aiLabel = aiBtn.createSpan();
+      aiBtn.onclick = () => this.runCopilotPlan();
+
+      const quickBtn = planBar.createEl("button", {
+        cls: "ad-btn ad-btn--ghost",
+        text: t("按小队快速拆分"),
+        attr: { type: "button" },
+      });
+      quickBtn.onclick = () => { this.applyFallbackPlan(); this.render(); };
+
+      const addBtn = planBar.createEl("button", {
+        cls: "ad-btn ad-btn--ghost",
+        text: t("+ 添加子任务"),
+        attr: { type: "button" },
+      });
+      addBtn.onclick = () => {
+        const curRoles = st.roles;
+        const curPool = st.agentPool;
+        const fallbackAgent = curRoles[0]?.agent || curPool[0] || "claude";
+        this.subtasks.push({
+          checked: true,
+          title: "",
+          role: t("新增任务"),
+          agent: fallbackAgent,
+          stage: 1,
+          destination: this.teamDestination(fallbackAgent),
+          detail: "",
+        });
+        this.render();
       };
+
+      const plannerSlot = planBar.createDiv({ cls: "ad-slot" });
+      st = contentEl._goalState = { goalArea, aiBtn, aiLabel, quickBtn, addBtn, plannerSlot, roles, agentPool, plannerSig: "" };
+    }
+    st.roles = roles;
+    st.agentPool = agentPool;
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (activeEl !== st.goalArea && st.goalArea.value !== this.goal) st.goalArea.value = this.goal;
+    patchText(st.aiLabel, this.planning ? t("正在拆解任务…") : t("AI 副驾拆解并配队"));
+    st.aiBtn.disabled = this.planning || this.dispatching;
+    st.quickBtn.disabled = this.planning || this.dispatching;
+    st.addBtn.disabled = this.dispatching;
+
+    const pSig = `${this.plannerProvider}|${this.planning ? 1 : 0}|${this.dispatching ? 1 : 0}|${this.plannerOptions.map((o) => `${o.id}:${o.label}`).join(",")}`;
+    if (st.plannerSig !== pSig) {
+      st.plannerSig = pSig;
+      st.plannerSlot.empty();
+      if (this.plannerOptions.length > 1) {
+        const plannerWrap = st.plannerSlot.createDiv({ cls: "ad-wb-planner" });
+        plannerWrap.createSpan({ cls: "ad-wb-role__hint", text: t("拆解模型") });
+        const planSel = plannerWrap.createEl("select", { cls: "ad-input ad-wb-select" });
+        for (const opt of this.plannerOptions) {
+          planSel.createEl("option", { text: opt.label, attr: { value: opt.id } });
+        }
+        planSel.value = this.plannerProvider;
+        planSel.disabled = this.planning || this.dispatching;
+        planSel.onchange = () => {
+          this.plannerProvider = planSel.value;
+          this.saveTeamPreference();
+        };
+      }
     }
   }
 
-  renderDraftSection(contentEl, agentPool) {
-    const draftField = contentEl.createDiv({ cls: "ad-field" });
-    const draftHead = draftField.createDiv({ cls: "ad-wb-drafthead" });
-    this._draftCountEl = draftHead.createDiv({ cls: "ad-field__label" });
-    if (this.planSource) {
-      draftHead.createSpan({
-        cls: `ad-wb-badge is-${this.planSource}`,
-        text: this.planSource === "ai" ? t("AI 拆解") : t("模板拆分"),
-      });
-    }
-    const list = draftField.createDiv({ cls: "ad-wb-tasks" });
-    if (!this.subtasks.length) {
-      list.createDiv({ cls: "ad-hint", text: t("输入目标后点击「AI 副驾拆解并配队」或「按小队快速拆分」生成子任务草案。") });
-    }
-    this.subtasks.forEach((item, idx) => {
-      const row = list.createDiv({ cls: "ad-wb-task" });
+  _fillSubtaskRow(row, item, agentPool) {
+    row._item = item;
+    const fillInner = () => {
+      row.empty();
+      const curItem = row._item;
       const top = row.createDiv({ cls: "ad-wb-task__top" });
 
       const cb = top.createEl("input", { attr: { type: "checkbox" } });
-      cb.checked = item.checked !== false;
-      cb.onchange = () => { item.checked = cb.checked; this.updateActionCounts(); };
+      cb.checked = curItem.checked !== false;
+      cb.onchange = () => { row._item.checked = cb.checked; this.updateActionCounts(); };
 
       const titleIn = top.createEl("input", {
         cls: "ad-input ad-wb-task__title",
-        attr: { type: "text", placeholder: t("子任务标题"), value: item.title || "" },
+        attr: { type: "text", placeholder: t("子任务标题"), value: curItem.title || "" },
       });
       titleIn.oninput = () => {
-        item.title = titleIn.value;
+        row._item.title = titleIn.value;
         this._draftEdited = true;
         this.updateActionCounts();
       };
@@ -853,7 +898,8 @@ export class ProjectWorkbenchModal extends Modal {
       const delBtn = top.createEl("button", { cls: "ad-linkbtn", text: "×", attr: { type: "button", title: t("移除") } });
       delBtn.onclick = () => {
         this._draftEdited = true;
-        this.subtasks.splice(idx, 1);
+        const pos = this.subtasks.indexOf(row._item);
+        if (pos >= 0) this.subtasks.splice(pos, 1);
         this.render();
       };
 
@@ -862,12 +908,12 @@ export class ProjectWorkbenchModal extends Modal {
       for (const id of agentPool) {
         agentSel.createEl("option", { text: this.agentOptionLabel(id), attr: { value: id } });
       }
-      agentSel.value = agentPool.includes(item.agent) ? item.agent : (agentPool[0] || "claude");
+      agentSel.value = agentPool.includes(curItem.agent) ? curItem.agent : (agentPool[0] || "claude");
       agentSel.onchange = () => {
-        item._manualAgent = true;
+        row._item._manualAgent = true;
         this._draftEdited = true;
-        item.agent = agentSel.value;
-        item.destination = this.teamDestination(item.agent);
+        row._item.agent = agentSel.value;
+        row._item.destination = this.teamDestination(row._item.agent);
         this.render();
       };
 
@@ -875,80 +921,131 @@ export class ProjectWorkbenchModal extends Modal {
       for (const n of [1, 2, 3]) {
         stageSel.createEl("option", { text: t("第 {n} 批", { n }), attr: { value: String(n) } });
       }
-      stageSel.value = String(Math.min(3, Math.max(1, Number(item.stage) || 1)));
+      stageSel.value = String(Math.min(3, Math.max(1, Number(curItem.stage) || 1)));
       stageSel.onchange = () => {
         this._draftEdited = true;
-        item.stage = Number(stageSel.value) || 1;
+        row._item.stage = Number(stageSel.value) || 1;
         this.updateActionCounts();
       };
 
       const destSel = metaRow.createEl("select", { cls: "ad-input ad-wb-select" });
-      const destOpts = destinations(item.agent);
+      const destOpts = destinations(curItem.agent);
       for (const d of destOpts) destSel.createEl("option", { text: d.label, attr: { value: d.id } });
-      destSel.value = destOpts.some((d) => d.id === item.destination) ? item.destination : (destOpts[0]?.id || "background");
-      destSel.onchange = () => { item.destination = destSel.value; };
+      destSel.value = destOpts.some((d) => d.id === curItem.destination) ? curItem.destination : (destOpts[0]?.id || "background");
+      destSel.onchange = () => { row._item.destination = destSel.value; };
 
       const detailIn = row.createEl("input", {
         cls: "ad-input ad-wb-task__detail",
-        attr: { type: "text", placeholder: t("补充要求或验收标准（可选）"), value: item.detail || "" },
+        attr: { type: "text", placeholder: t("补充要求或验收标准（可选）"), value: curItem.detail || "" },
       });
       detailIn.oninput = () => {
+        row._item.detail = detailIn.value;
         this._draftEdited = true;
-        item.detail = detailIn.value;
         this.updateActionCounts();
       };
-    });
-
-    this._conflictHintEl = draftField.createDiv({ cls: "ad-wb-banner" });
-    this._conflictHintEl.hidden = true;
-    this._conflictTextEl = this._conflictHintEl.createSpan({ cls: "ad-wb-banner__text" });
-    this._staggerBtn = this._conflictHintEl.createEl("button", {
-      cls: "ad-btn ad-btn--ghost ad-wb-inlinebtn",
-      text: t("一键错峰排批"),
-      attr: { type: "button" },
-    });
-    this._staggerBtn.hidden = true;
-    this._staggerBtn.onclick = () => {
-      const res = staggerConflictingStages(this.subtasks);
-      this.subtasks = res.subtasks;
-      if (res.movedCount) {
-        this._draftEdited = true;
-        new Notice(t("已将 {n} 条同文件冲突子任务自动错开至下一批", { n: res.movedCount }));
-      }
-      this.render();
+      row._refs = { cb, titleIn, agentSel, stageSel, destSel, detailIn, poolKey: agentPool.join(",") };
     };
 
-    this._preflightEl = draftField.createDiv({ cls: "ad-wb-banner is-warn" });
-    this._preflightEl.hidden = true;
-    this._preflightTextEl = this._preflightEl.createSpan({ cls: "ad-wb-banner__text" });
-    this._swapAgentBtn = this._preflightEl.createEl("button", {
-      cls: "ad-btn ad-btn--ghost ad-wb-inlinebtn",
-      text: t("一键替换为可用 Agent"),
-      attr: { type: "button" },
-    });
-    this._swapAgentBtn.hidden = true;
-    this._swapAgentBtn.onclick = () => {
-      const pool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
-      const healthy = pool.filter((id) => !this.uninstalledAgents.has(id) && !this.limitAgents.has(id));
-      if (!healthy.length) return;
-      let cursor = 0;
-      let swapped = 0;
-      for (const item of this.subtasks) {
-        if (!item || item.checked === false) continue;
-        if (this.uninstalledAgents.has(item.agent) || this.limitAgents.has(item.agent)) {
-          const next = healthy[cursor % healthy.length];
-          cursor += 1;
-          item.agent = next;
-          item.destination = this.teamDestination(next);
-          swapped += 1;
+    if (!row._refs || row._refs.poolKey !== agentPool.join(",")) {
+      fillInner();
+      return;
+    }
+    const r = row._refs;
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    r.cb.checked = item.checked !== false;
+    if (activeEl !== r.titleIn && r.titleIn.value !== (item.title || "")) r.titleIn.value = item.title || "";
+    if (activeEl !== r.detailIn && r.detailIn.value !== (item.detail || "")) r.detailIn.value = item.detail || "";
+    r.agentSel.value = agentPool.includes(item.agent) ? item.agent : (agentPool[0] || "claude");
+    r.stageSel.value = String(Math.min(3, Math.max(1, Number(item.stage) || 1)));
+    const destOpts = destinations(item.agent);
+    const destKey = destOpts.map((d) => `${d.id}:${d.label}`).join(",");
+    if (r.destKey !== destKey) {
+      r.destKey = destKey;
+      r.destSel.empty();
+      for (const d of destOpts) r.destSel.createEl("option", { text: d.label, attr: { value: d.id } });
+    }
+    r.destSel.value = destOpts.some((d) => d.id === item.destination) ? item.destination : (destOpts[0]?.id || "background");
+  }
+
+  renderDraftSection(contentEl, agentPool) {
+    let st = contentEl._draftState;
+    if (!st) {
+      contentEl.empty();
+      const draftField = contentEl.createDiv({ cls: "ad-field" });
+      const draftHead = draftField.createDiv({ cls: "ad-wb-drafthead" });
+      this._draftCountEl = draftHead.createDiv({ cls: "ad-field__label" });
+      const badgeEl = draftHead.createSpan({ cls: "ad-wb-badge" });
+      const emptyHint = draftField.createDiv({ cls: "ad-hint", text: t("输入目标后点击「AI 副驾拆解并配队」或「按小队快速拆分」生成子任务草案。") });
+      const list = draftField.createDiv({ cls: "ad-wb-tasks" });
+
+      this._conflictHintEl = draftField.createDiv({ cls: "ad-wb-banner" });
+      this._conflictHintEl.hidden = true;
+      this._conflictTextEl = this._conflictHintEl.createSpan({ cls: "ad-wb-banner__text" });
+      this._staggerBtn = this._conflictHintEl.createEl("button", {
+        cls: "ad-btn ad-btn--ghost ad-wb-inlinebtn",
+        text: t("一键错峰排批"),
+        attr: { type: "button" },
+      });
+      this._staggerBtn.hidden = true;
+      this._staggerBtn.onclick = () => {
+        const res = staggerConflictingStages(this.subtasks);
+        this.subtasks = res.subtasks;
+        if (res.movedCount) {
+          this._draftEdited = true;
+          new Notice(t("已将 {n} 条同文件冲突子任务自动错开至下一批", { n: res.movedCount }));
         }
-      }
-      if (swapped) {
-        this._draftEdited = true;
-        new Notice(t("已为 {n} 条子任务切换为可用 Agent", { n: swapped }));
-      }
-      this.render();
-    };
+        this.render();
+      };
+
+      this._preflightEl = draftField.createDiv({ cls: "ad-wb-banner is-warn" });
+      this._preflightEl.hidden = true;
+      this._preflightTextEl = this._preflightEl.createSpan({ cls: "ad-wb-banner__text" });
+      this._swapAgentBtn = this._preflightEl.createEl("button", {
+        cls: "ad-btn ad-btn--ghost ad-wb-inlinebtn",
+        text: t("一键替换为可用 Agent"),
+        attr: { type: "button" },
+      });
+      this._swapAgentBtn.hidden = true;
+      this._swapAgentBtn.onclick = () => {
+        const pool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
+        const healthy = pool.filter((id) => !this.uninstalledAgents.has(id) && !this.limitAgents.has(id));
+        if (!healthy.length) return;
+        let cursor = 0;
+        let swapped = 0;
+        for (const item of this.subtasks) {
+          if (!item || item.checked === false) continue;
+          if (this.uninstalledAgents.has(item.agent) || this.limitAgents.has(item.agent)) {
+            const next = healthy[cursor % healthy.length];
+            cursor += 1;
+            item.agent = next;
+            item.destination = this.teamDestination(next);
+            swapped += 1;
+          }
+        }
+        if (swapped) {
+          this._draftEdited = true;
+          new Notice(t("已为 {n} 条子任务切换为可用 Agent", { n: swapped }));
+        }
+        this.render();
+      };
+      st = contentEl._draftState = { badgeEl, emptyHint, list };
+    }
+
+    st.badgeEl.hidden = !this.planSource;
+    if (this.planSource) {
+      st.badgeEl.className = `ad-wb-badge is-${this.planSource}`;
+      patchText(st.badgeEl, this.planSource === "ai" ? t("AI 拆解") : t("模板拆分"));
+    }
+    st.emptyHint.hidden = this.subtasks.length > 0;
+    reconcileKeyed(st.list, this.subtasks, {
+      keyOf: (item) => item._key || (item._key = `st-${++this._subtaskSeq}`),
+      create: (item) => {
+        const row = st.list.createDiv({ cls: "ad-wb-task" });
+        this._fillSubtaskRow(row, item, agentPool);
+        return row;
+      },
+      update: (row, item) => this._fillSubtaskRow(row, item, agentPool),
+    });
   }
 
   renderFooterSection(contentEl) {
@@ -956,6 +1053,7 @@ export class ProjectWorkbenchModal extends Modal {
     const skipWrap = foot.createEl("label", { cls: "ad-wb-steward__check ad-wb-footopt" });
     const skipCb = skipWrap.createEl("input", { attr: { type: "checkbox" } });
     skipCb.checked = this.skipConfirmFirst !== false;
+    contentEl._skipCb = skipCb;
     skipCb.onchange = () => {
       this.skipConfirmFirst = skipCb.checked;
       this.saveTeamPreference();
@@ -980,6 +1078,7 @@ export class ProjectWorkbenchModal extends Modal {
 
   onClose() {
     this._closed = true;
+    this._shell = null;
     this.contentEl.empty();
   }
 }

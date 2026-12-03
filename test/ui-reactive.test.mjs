@@ -145,13 +145,25 @@ function createRealDomMock(tag = "div", opts = {}, doc = null) {
 }
 
 const viewStubs = {
-  obsidian: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
+  obsidian: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
   "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+  "./src/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
   "./lattice.js": "export function lattice(){};",
+  "./src/lattice.js": "export function lattice(){};",
   "./editor.js": 'export const SESSION_MIME="test";',
+  "./src/editor.js": 'export const SESSION_MIME="test";',
 };
+const srcDir = path.resolve(import.meta.dirname, "../src");
 const viewBuilt = await esbuild.build({
-  entryPoints: [path.resolve(import.meta.dirname, "../src/view.js")],
+  stdin: {
+    contents: `
+      export { AgentDeckView } from "./src/view.js";
+      export { DashboardView } from "./src/dashboard.js";
+      export { ProjectWorkbenchModal } from "./src/workbench-modal.js";
+    `,
+    resolveDir: path.resolve(import.meta.dirname, ".."),
+    loader: "js",
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -160,8 +172,15 @@ const viewBuilt = await esbuild.build({
     {
       name: "ui-reactive-test-stubs",
       setup(b) {
-        b.onResolve({ filter: /.*/ }, (a) => (viewStubs[a.path] ? { path: a.path, namespace: "ui" } : undefined));
-        b.onLoad({ filter: /.*/, namespace: "ui" }, (a) => ({ contents: viewStubs[a.path] }));
+        b.onResolve({ filter: /.*/ }, (a) => {
+          if (a.path === "obsidian") return { path: a.path, namespace: "ui" };
+          if (a.resolveDir === srcDir && viewStubs[a.path]) return { path: a.path, namespace: "ui" };
+          if (a.path.endsWith(".png")) return { path: "png", namespace: "ui" };
+          return undefined;
+        });
+        b.onLoad({ filter: /.*/, namespace: "ui" }, (a) => ({
+          contents: a.path === "png" ? 'export default "";' : viewStubs[a.path],
+        }));
       },
     },
   ],
@@ -170,7 +189,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ui-reactive-"));
 const viewBundlePath = path.join(tmpDir, "view.mjs");
 fs.writeFileSync(viewBundlePath, viewBuilt.outputFiles[0].text);
 test.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
-const { AgentDeckView } = await import(pathToFileURL(viewBundlePath));
+const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await import(pathToFileURL(viewBundlePath));
 
 test("createMemoSelector caches by scalar and array keys and supports invalidation", () => {
   let runs = 0;
@@ -362,6 +381,71 @@ test("AgentDeckView preserves search input focus, card DOM identity, and live up
     assert.ok(contentEl.querySelector(".ad-update-banner"));
     contentEl.querySelector(".ad-update-banner__dismiss").onclick();
     assert.equal(contentEl.querySelector(".ad-update-banner"), null);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("DashboardView & ProjectWorkbenchModal preserve inputs, open records, and sibling subtask nodes across re-renders", async () => {
+  const doc = { activeElement: null, body: createRealDomMock("body") };
+  globalThis.document = doc;
+  try {
+    const settings = deepMerge(DEFAULTS, {});
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dashPlugin = { settings, views: new Set() };
+    const dashRoot = createRealDomMock("ROOT", {}, doc);
+    doc.body.appendChild(dashRoot);
+    const dash = new DashboardView(
+      { containerEl: { isShown: () => true }, contentEl: dashRoot, app: { workspace: { on: () => ({}) } } },
+      dashPlugin,
+    );
+    dash.data = {
+      rows: [
+        { sid: "d1", agent: "kimicode", day: todayIso, title: "Row 1", tokens: 120, min: 10, wall: 10, turns: 1, projectName: "p1", reason: "cwd", sources: [] },
+        { sid: "d2", agent: "hermes", day: todayIso, title: "Row 2", tokens: 240, min: 15, wall: 15, turns: 2, projectName: "p1", reason: "cwd", sources: [] },
+      ],
+      pages: [],
+      unreadable: 0,
+      securityAudit: null,
+    };
+    dash.paint();
+    const dashSearch = dashRoot.querySelector(".ad-review__search");
+    const firstRecord = dashRoot.querySelector(".ad-review__records-list").children[0];
+    assert.ok(dashSearch && firstRecord);
+    firstRecord.open = true;
+    dashSearch.focus();
+
+    dash.data.rows = [
+      { sid: "d1", agent: "kimicode", day: todayIso, title: "Row 1", tokens: 300, min: 12, wall: 12, turns: 2, projectName: "p1", reason: "cwd", sources: [] },
+      dash.data.rows[1],
+    ];
+    dash.paint();
+    assert.equal(dashRoot.querySelector(".ad-review__search"), dashSearch, "dashboard search input preserves node identity");
+    assert.equal(dashRoot.querySelector(".ad-review__records-list").children[0], firstRecord, "record <details> node reuses exact DOM instance");
+    assert.equal(firstRecord.open, true, "record <details> preserves open state across paint");
+
+    const wbRoot = createRealDomMock("ROOT", {}, doc);
+    const modal = new ProjectWorkbenchModal(
+      { workspace: { getActiveFile: () => null }, vault: {} },
+      { settings, liveSessions: () => [], defaultTarget: () => "codex", vaultPath: "" },
+      { projectName: "demo", goal: "Ship phase 4", cwd: "/tmp/demo" },
+    );
+    modal.contentEl = wbRoot;
+    modal.modalEl = createRealDomMock("div");
+    await modal.onOpen();
+
+    const goalArea = wbRoot.querySelector(".ad-textarea");
+    assert.ok(goalArea);
+    goalArea.focus();
+    const quickBtn = wbRoot.querySelector(".ad-wb-planbar").querySelectorAll(".ad-btn")[1];
+    quickBtn.onclick();
+    const firstTaskTitle = wbRoot.querySelectorAll(".ad-wb-task__title")[0];
+    const secondTaskTitle = wbRoot.querySelectorAll(".ad-wb-task__title")[1];
+    assert.ok(firstTaskTitle && secondTaskTitle);
+    modal.render();
+    assert.equal(wbRoot.querySelector(".ad-textarea"), goalArea, "workbench goal textarea survives render");
+    assert.equal(wbRoot.querySelectorAll(".ad-wb-task__title")[0], firstTaskTitle, "workbench subtask 0 input reuses DOM node");
+    assert.equal(wbRoot.querySelectorAll(".ad-wb-task__title")[1], secondTaskTitle, "workbench subtask 1 input reuses DOM node");
   } finally {
     delete globalThis.document;
   }

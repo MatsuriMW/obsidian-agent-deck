@@ -17,7 +17,8 @@ import { t } from "./i18n.js";
 import { ManagedTimers, safeRun } from "./runtime-guard.js";
 import { agentDeckHomeDir, renameWithRetrySync } from "./platform.js";
 import { isDesktopHost } from "./host-bridge.js";
-import { drainCommandDir, drainCommandDirAsync } from "./client-bridge.js";
+import { applyClientCommand, drainCommandDir, drainCommandDirAsync } from "./client-bridge.js";
+import { MenuBarIpcServer } from "./menubar-ipc.js";
 
 const fsp = fs.promises;
 
@@ -70,6 +71,7 @@ export class MenuBarBridge {
     this.infoPath = path.join(this.appPath, "Contents", "Info.plist");
     this.srcPath = path.join(this.dir, "AgentDeckMenuBar.swift");
     this.statePath = path.join(this.dir, "menubar.json");
+    this.sockPath = path.join(this.dir, "menubar.sock");
     this.cmdDir = path.join(this.dir, "cmds");
     this.pidPath = path.join(this.dir, "menubar.pid");
     this.hashPath = path.join(this.dir, "menubar.sha");
@@ -77,6 +79,15 @@ export class MenuBarBridge {
     this.lastJson = "";
     this.disabled = false;
     this.starting = null;
+    this.ipc = new MenuBarIpcServer({
+      sockPath: this.sockPath,
+      onCommand: (cmd) => {
+        const res = applyClientCommand(this.plugin, cmd);
+        if (res?.changed) void this.update(true);
+        return res;
+      },
+      getState: () => this._buildPayload(),
+    });
   }
 
   get enabled() {
@@ -153,6 +164,7 @@ export class MenuBarBridge {
     if (compiled) await this.plugin.saveSettings();
     if (!this.enabled) return;
     if (this._timers.disposed) this._timers = new ManagedTimers();
+    await this.ipc?.start?.().catch(() => false);
     await this.update(true);
     if (compiled || !(await this.isAliveAsync())) this.launch();
     this._timers.clear(this.timer);
@@ -191,7 +203,7 @@ export class MenuBarBridge {
 
   launch() {
     this.lastLaunch = Date.now();
-    const args = ["-n", "-g", this.appPath, "--args", "--state", this.statePath, "--parent", String(process.pid), "--pidfile", this.pidPath];
+    const args = ["-n", "-g", this.appPath, "--args", "--state", this.statePath, "--socket", this.sockPath, "--parent", String(process.pid), "--pidfile", this.pidPath];
     // 等 pkill 跑完再 open：两个都是异步的，抢跑时 pkill 会把刚起来的新助手一起杀掉，图标就没了
     this.killExisting(() => {
       if (!this.enabled) return;
@@ -215,9 +227,16 @@ export class MenuBarBridge {
 
   show() {
     if (!this.enabled) return;
+    this.ipc?.broadcast?.({ type: "show", at: Date.now() });
     fsp.mkdir(this.dir, { recursive: true })
       .then(() => fsp.writeFile(path.join(this.dir, "show-panel"), String(Date.now()), "utf8"))
       .catch((e) => console.error("[agent-deck] menu bar show", e));
+  }
+
+  _buildPayload() {
+    if (typeof this.plugin?.buildMenuBarState !== "function") return null;
+    const { updatedAt, ...rest } = this.plugin.buildMenuBarState();
+    return { body: JSON.stringify(rest), payload: { updatedAt, ...rest, labels: menuLabels() } };
   }
 
   drainCommands() {
@@ -233,14 +252,15 @@ export class MenuBarBridge {
     this._updating = (async () => {
       try {
         if (await drainCommandDirAsync(this.cmdDir, this.plugin)) force = true;
-        // 助手被杀或崩了就拉回来。以前这句在「状态没变就返回」之后，空闲时图标消失了也不会补
         if (this.timer && !(await this.isAliveAsync()) && Date.now() - (this.lastLaunch || 0) > 10000) this.launch();
-        const { updatedAt, ...rest } = this.plugin.buildMenuBarState();
-        const body = JSON.stringify(rest);
+        const built = this._buildPayload();
+        if (!built) return;
+        const { body, payload } = built;
         if (!force && !this._updatePendingForce && body === this.lastJson) return;
         this._updatePendingForce = false;
         this.lastJson = body;
-        const json = JSON.stringify({ updatedAt, ...rest, labels: menuLabels() });
+        this.ipc?.broadcast?.({ type: "state", payload });
+        const json = JSON.stringify(payload);
         const tmp = this.statePath + ".tmp";
         await fsp.mkdir(this.dir, { recursive: true });
         await fsp.writeFile(tmp, json, "utf8");
@@ -255,6 +275,7 @@ export class MenuBarBridge {
   stop() {
     this._timers?.dispose();
     this.timer = null;
+    this.ipc?.stop?.();
     this.killExisting();
   }
 

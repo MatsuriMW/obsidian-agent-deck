@@ -6,6 +6,7 @@ import { agentIcon } from "./icons.js";
 import { ManagedTimers } from "./runtime-guard.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
+import { createMemoSelector, patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
 
@@ -32,6 +33,20 @@ export class DashboardView extends ItemView {
     this.projectSortBy = "tokens"; this.projectSortDir = "desc";
     this.limit = 40;
     this._timers = new ManagedTimers();
+    this._aggMemo = createMemoSelector(
+      (rows, from, to, opts) => aggregateDashboard(rows, from, to, opts),
+      (rows, from, to, opts) => [
+        rows,
+        from,
+        to,
+        opts.project ?? "__ALL__",
+        opts.agent ?? "__ALL__",
+        opts.model ?? "__ALL__",
+        opts.dayCutoff ?? 0,
+        opts.projectSortBy || "",
+        opts.projectSortDir || "",
+      ],
+    );
   }
   getViewType() { return DASHBOARD_TYPE; }
   getDisplayText() { return t("Agent Deck 回顾"); }
@@ -50,7 +65,7 @@ export class DashboardView extends ItemView {
     this.register(() => this._timers?.dispose());
     await this.render();
   }
-  async onClose() { this._closed = true; this.plugin.views.delete(this); this._timers?.dispose(); this._sourceTimer = null; }
+  async onClose() { this._closed = true; this._shell = null; this.plugin.views.delete(this); this._timers?.dispose(); this._sourceTimer = null; }
   onResize() { if (this._pendingRender) this.render(); }
   scheduleRender() { this._timers.clear(this._sourceTimer); this._sourceTimer = this._timers.setTimeout(() => this.render(), 800); }
 
@@ -63,12 +78,12 @@ export class DashboardView extends ItemView {
       this._pendingRender = true; return;
     }
     this._pendingRender = false; this._loading = true;
-    if (!this.data) this.contentEl.setText(t("正在汇总 AI 记录…"));
+    if (!this.data && !this._shell) this.contentEl.setText(t("正在汇总 AI 记录…"));
     try {
       this.data = await this.loader.load();
       if (!this._closed) this.paint();
     } catch (e) {
-      if (!this._closed) { this.contentEl.empty(); this.contentEl.createEl("p", { text: t("汇总失败：{error}", { error: e.message }) }); this.button(this.contentEl, t("重试"), () => this.render()); }
+      if (!this._closed) { this._shell = null; this.contentEl.empty(); this.contentEl.createEl("p", { text: t("汇总失败：{error}", { error: e.message }) }); this.button(this.contentEl, t("重试"), () => this.render()); }
     } finally {
       this._loading = false;
       if (this._pendingRender && !this._closed) { this._pendingRender = false; this.scheduleRender(); }
@@ -80,10 +95,14 @@ export class DashboardView extends ItemView {
     button.onclick = action; return button;
   }
   update() { this.limit = 40; this.paint(); }
-  paint() {
-    const root = this.contentEl, scroll = root.scrollTop;
-    const heatLeft = root.querySelector(".ad-review__heat-scroll")?.scrollLeft;
-    const opened = new Set([...root.querySelectorAll(".ad-review__record[open]")].map(el => el.dataset.record));
+
+  _ensureShell(root) {
+    const attached = this._shell
+      && this._shell.root === root
+      && this._shell.page.isConnected !== false
+      && (!Array.isArray(root.children) || root.children.includes(this._shell.page));
+    if (attached) return { shell: this._shell, remounted: false };
+
     root.empty();
     const page = root.createDiv({ cls: "ad-review__page" });
     const head = page.createDiv({ cls: "ad-review__head" });
@@ -93,15 +112,22 @@ export class DashboardView extends ItemView {
     const actions = head.createDiv({ cls: "ad-review__actions" });
     this.button(actions, t("会话面板"), () => this.plugin.activateView());
     this.button(actions, t("刷新数据"), async () => { await this.plugin.scanNow(); await this.render(); });
+    this.button(actions, t("复制简报"), () => {
+      if (this._copyCtx) this.copySummary(this._copyCtx.data, this._copyCtx.from, this._copyCtx.to, this._copyCtx.projectScope);
+    });
 
     const controls = page.createDiv({ cls: "ad-review__controls" });
     const presets = controls.createDiv({ cls: "ad-review__presets" });
+    const presetButtons = [];
     for (const n of [7, 30, 90, 365]) {
-      const end = isoDay(dayKeyToday(this.plugin.settings)), start = shiftDay(end, 1 - n);
-      const button = this.button(presets, n === 365 ? t("最近一年") : t("{n} 天", { n }), () => { this.from = start; this.to = end; this.selectedDay = ""; this.update(); });
-      button.setAttribute("aria-pressed", String(this.from === start && this.to === end));
+      const button = this.button(presets, n === 365 ? t("最近一年") : t("{n} 天", { n }), () => {
+        const end = isoDay(dayKeyToday(this.plugin.settings)), start = shiftDay(end, 1 - n);
+        this.from = start; this.to = end; this.selectedDay = ""; this.update();
+      });
+      presetButtons.push([n, button]);
     }
     const dates = controls.createDiv({ cls: "ad-review__dates" });
+    const dateInputs = {};
     for (const [key, label] of [["from", t("开始日期")], ["to", t("结束日期")]]) {
       const wrap = dates.createEl("label", { text: label });
       const input = wrap.createEl("input", { type: "date", value: this[key] });
@@ -113,49 +139,136 @@ export class DashboardView extends ItemView {
         this[key] = input.value; this.selectedDay = ""; this.update();
       };
       input.onblur = () => { if (this._pendingRender) this.scheduleRender(); };
+      dateInputs[key] = input;
+    }
+
+    this._shell = {
+      root,
+      page,
+      presetButtons,
+      dateInputs,
+      heatmapSlot: page.createDiv({ cls: "ad-slot" }),
+      selectionSlot: page.createDiv({ cls: "ad-slot" }),
+      statsSlot: page.createDiv({ cls: "ad-slot" }),
+      insightsSlot: page.createDiv({ cls: "ad-slot" }),
+      notesSlot: page.createDiv({ cls: "ad-slot" }),
+      rhythmSlot: page.createDiv({ cls: "ad-slot" }),
+      agentsSlot: page.createDiv({ cls: "ad-slot" }),
+      modelsSlot: page.createDiv({ cls: "ad-slot" }),
+      projectsSlot: page.createDiv({ cls: "ad-slot" }),
+      multiSlot: page.createDiv({ cls: "ad-slot" }),
+      recordsSlot: page.createDiv({ cls: "ad-slot" }),
+      auditSlot: page.createDiv({ cls: "ad-slot" }),
+      methodSlot: page.createDiv({ cls: "ad-slot" }),
+    };
+    return { shell: this._shell, remounted: true };
+  }
+
+  paint() {
+    const root = this.contentEl, scroll = root.scrollTop;
+    const heatLeft = root.querySelector(".ad-review__heat-scroll")?.scrollLeft;
+    const opened = new Set([...root.querySelectorAll(".ad-review__record[open]")].map(el => el.dataset.record));
+    const { shell, remounted } = this._ensureShell(root);
+
+    const todayEnd = isoDay(dayKeyToday(this.plugin.settings));
+    for (const [n, btn] of shell.presetButtons) {
+      const start = shiftDay(todayEnd, 1 - n);
+      patchAttr(btn, "aria-pressed", String(this.from === start && this.to === todayEnd));
+    }
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    for (const key of ["from", "to"]) {
+      const input = shell.dateInputs[key];
+      if (activeEl !== input && input.value !== this[key]) input.value = this[key];
     }
 
     const dayCutoff = this.plugin.settings.dayCutoff ?? 0;
-    const overview = aggregateDashboard(this.data.rows, this.from, this.to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
-    this.heatmap(page, overview);
+    const overview = this._aggMemo(this.data.rows, this.from, this.to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
+    const heatSig = `${this.from}|${this.to}|${this.selectedDay}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${overview.tokens}|${overview.activeDays}|${overview.rows.length}`;
+    if (shell.heatmapSlot._adSig !== heatSig) {
+      shell.heatmapSlot._adSig = heatSig;
+      shell.heatmapSlot.empty();
+      this.heatmap(shell.heatmapSlot, overview);
+    }
+
     const from = this.selectedDay || this.from, to = this.selectedDay || this.to;
-    const projectScope = aggregateDashboard(this.data.rows, from, to, {
+    const projectScope = this._aggMemo(this.data.rows, from, to, {
       agent: this.agent,
       model: this.model,
       dayCutoff,
       projectSortBy: this.projectSortBy,
       projectSortDir: this.projectSortDir,
     });
-    const agentScope = aggregateDashboard(this.data.rows, from, to, { project: this.project, model: this.model, dayCutoff });
-    const modelScope = aggregateDashboard(this.data.rows, from, to, { project: this.project, agent: this.agent, dayCutoff });
-    const data = aggregateDashboard(this.data.rows, from, to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
-    this.button(actions, t("复制简报"), () => this.copySummary(data, from, to, projectScope));
+    const agentScope = this._aggMemo(this.data.rows, from, to, { project: this.project, model: this.model, dayCutoff });
+    const modelScope = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, dayCutoff });
+    const data = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
+    this._copyCtx = { data, from, to, projectScope };
 
-    const selection = page.createDiv({ cls: "ad-review__selection" });
+    shell.selectionSlot.empty();
+    const selection = shell.selectionSlot.createDiv({ cls: "ad-review__selection" });
     selection.createSpan({ text: this.selectedDay || `${this.from} — ${this.to}` });
     if (this.selectedDay) this.button(selection, t("查看整个日期范围"), () => { this.selectedDay = ""; this.update(); });
     if (this.project !== null) this.button(selection, t("清除项目筛选"), () => { this.project = null; this.update(); });
     if (this.agent !== null) this.button(selection, t("清除 Agent 筛选"), () => { this.agent = null; this.update(); });
     if (this.model !== null) this.button(selection, t("清除模型筛选"), () => { this.model = null; this.update(); });
-    const stats = page.createDiv({ cls: "ad-review__stats" });
-    for (const [label, value] of [[t("总 token"), fmtTok(data.tokens)], [t("活跃耗时"), fmtMin(data.wall)], [t("会话数"), String(data.sessions)], [t("活跃天数"), String(data.activeDays)]]) {
-      const stat = stats.createDiv(); stat.createSpan({ text: label }); stat.createEl("strong", { text: value });
+
+    const dataSig = `${from}|${to}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${this.recordFilter}|${data.tokens}|${data.wall}|${data.sessions}|${data.activeDays}|${data.rows.length}|${this.data.unreadable}`;
+    if (shell.statsSlot._adSig !== dataSig) {
+      shell.statsSlot._adSig = dataSig;
+      shell.statsSlot.empty();
+      const stats = shell.statsSlot.createDiv({ cls: "ad-review__stats" });
+      for (const [label, value] of [[t("总 token"), fmtTok(data.tokens)], [t("活跃耗时"), fmtMin(data.wall)], [t("会话数"), String(data.sessions)], [t("活跃天数"), String(data.activeDays)]]) {
+        const stat = stats.createDiv(); stat.createSpan({ text: label }); stat.createEl("strong", { text: value });
+      }
+      shell.insightsSlot.empty();
+      this.insights(shell.insightsSlot, data);
+      shell.notesSlot.empty();
+      shell.notesSlot.createEl("p", { cls: "ad-review__note", text: t("输入 {fresh} · 输出 {out} · 缓存读取 {cached}。耗时按活跃时段去重；不同项目同时工作时，项目耗时之和可能超过总耗时。", { fresh: fmtTok(data.fresh), out: fmtTok(data.out), cached: fmtTok(data.cached) }) });
+      if (data.missingTokens || data.missingSpans || this.data.unreadable) shell.notesSlot.createEl("p", { cls: "ad-review__note", text: t("数据缺口：{tokens} 条日记录未提供 token，{spans} 条缺少活跃时段，{files} 篇来源暂时无法读取；统计不作估算。", { tokens: data.missingTokens, spans: data.missingSpans, files: this.data.unreadable }) });
+      shell.rhythmSlot.empty();
+      this.rhythm(shell.rhythmSlot, data);
+      shell.multiSlot.empty();
+      this.multiSessionTasks(shell.multiSlot, data);
     }
-    this.insights(page, data);
-    page.createEl("p", { cls: "ad-review__note", text: t("输入 {fresh} · 输出 {out} · 缓存读取 {cached}。耗时按活跃时段去重；不同项目同时工作时，项目耗时之和可能超过总耗时。", { fresh: fmtTok(data.fresh), out: fmtTok(data.out), cached: fmtTok(data.cached) }) });
-    if (data.missingTokens || data.missingSpans || this.data.unreadable) page.createEl("p", { cls: "ad-review__note", text: t("数据缺口：{tokens} 条日记录未提供 token，{spans} 条缺少活跃时段，{files} 篇来源暂时无法读取；统计不作估算。", { tokens: data.missingTokens, spans: data.missingSpans, files: this.data.unreadable }) });
-    this.rhythm(page, data);
-    this.agentBreakdown(page, agentScope);
-    this.modelBreakdown(page, modelScope);
-    this.projects(page, projectScope);
-    this.multiSessionTasks(page, data);
-    this.records(page, from, to, data, opened);
-    this.securityAuditSection(page);
-    const details = page.createEl("details", { cls: "ad-review__method" });
-    details.createEl("summary", { text: t("统计与项目识别规则") });
-    details.createEl("p", { text: t("只统计本机已经追踪并保存的历史。每日沿用日记分界 {hour}:00；token 包含输入、输出和缓存读取，不代表费用。", { hour: this.plugin.settings.dayCutoff ?? 0 }) });
-    details.createEl("p", { text: t("项目优先采用日记条目中的页面链接，再匹配标题、目录与重复出现的正文关键词。重名或证据冲突时留在未归类；更正作用于该会话所有日期，可随时恢复自动识别。") });
-    root.scrollTop = scroll;
+
+    const agentsSig = `${dataSig}|${agentScope.tokens}|${agentScope.agents?.length || 0}`;
+    if (shell.agentsSlot._adSig !== agentsSig) {
+      shell.agentsSlot._adSig = agentsSig;
+      shell.agentsSlot.empty();
+      this.agentBreakdown(shell.agentsSlot, agentScope);
+    }
+    const modelsSig = `${dataSig}|${modelScope.tokens}|${modelScope.models?.length || 0}`;
+    if (shell.modelsSlot._adSig !== modelsSig) {
+      shell.modelsSlot._adSig = modelsSig;
+      shell.modelsSlot.empty();
+      this.modelBreakdown(shell.modelsSlot, modelScope);
+    }
+    const projSig = `${dataSig}|${this.projectSortBy}|${this.projectSortDir}|${projectScope.tokens}|${projectScope.projects?.length || 0}`;
+    if (shell.projectsSlot._adSig !== projSig) {
+      shell.projectsSlot._adSig = projSig;
+      shell.projectsSlot.empty();
+      this.projects(shell.projectsSlot, projectScope);
+    }
+
+    this.records(shell.recordsSlot, from, to, data, opened);
+
+    const auditSig = `${this.data?.securityAudit?.generatedAt || ""}|${this.data?.securityAudit?.totalToolCalls || 0}|${this.plugin.settings?.securityAllowlist?.length || 0}`;
+    if (shell.auditSlot._adSig !== auditSig) {
+      shell.auditSlot._adSig = auditSig;
+      shell.auditSlot.empty();
+      this.securityAuditSection(shell.auditSlot);
+    }
+
+    const methodSig = `${dayCutoff}`;
+    if (shell.methodSlot._adSig !== methodSig) {
+      shell.methodSlot._adSig = methodSig;
+      shell.methodSlot.empty();
+      const details = shell.methodSlot.createEl("details", { cls: "ad-review__method" });
+      details.createEl("summary", { text: t("统计与项目识别规则") });
+      details.createEl("p", { text: t("只统计本机已经追踪并保存的历史。每日沿用日记分界 {hour}:00；token 包含输入、输出和缓存读取，不代表费用。", { hour: dayCutoff }) });
+      details.createEl("p", { text: t("项目优先采用日记条目中的页面链接，再匹配标题、目录与重复出现的正文关键词。重名或证据冲突时留在未归类；更正作用于该会话所有日期，可随时恢复自动识别。") });
+    }
+
+    if (remounted && typeof scroll === "number") root.scrollTop = scroll;
     const heatScroll = root.querySelector(".ad-review__heat-scroll");
     const heatRange = `${this.from}:${this.to}`;
     if (heatScroll) heatScroll.scrollLeft = this._heatRange === heatRange ? heatLeft ?? heatScroll.scrollWidth : heatScroll.scrollWidth;
@@ -479,108 +592,135 @@ export class DashboardView extends ItemView {
   }
 
   records(parent, from, to, baseData, initialOpened = new Set()) {
-    const section = parent.createEl("section", { cls: "ad-review__records" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("记录明细") });
-    const countEl = head.createSpan();
-    const toolbar = section.createDiv({ cls: "ad-review__toolbar" });
-    const search = toolbar.createEl("input", { type: "search", cls: "ad-review__search", value: this.query, attr: { placeholder: t("搜索标题、项目、模型或日记内容…"), "aria-label": t("搜索记录明细") } });
-    const chips = toolbar.createDiv({ cls: "ad-review__chips" });
-    const filterButtons = new Map();
-    for (const [id, label] of [
-      ["all", t("全部")],
-      ["journal", t("仅含日记")],
-      ["unclassified", baseData.unclassifiedCount ? t("待归类 ({n})", { n: baseData.unclassifiedCount }) : t("未归类")],
-    ]) {
-      const btn = this.button(chips, label, () => {
-        this.recordFilter = id;
+    let state = parent._recordsState;
+    if (!state) {
+      const section = parent.createEl("section", { cls: "ad-review__records" });
+      const head = section.createDiv({ cls: "ad-review__sectionhead" });
+      head.createEl("h2", { text: t("记录明细") });
+      const countEl = head.createSpan();
+      const toolbar = section.createDiv({ cls: "ad-review__toolbar" });
+      const search = toolbar.createEl("input", { type: "search", cls: "ad-review__search", value: this.query, attr: { placeholder: t("搜索标题、项目、模型或日记内容…"), "aria-label": t("搜索记录明细") } });
+      const chips = toolbar.createDiv({ cls: "ad-review__chips" });
+      const filterButtons = new Map();
+      for (const [id, label] of [["all", t("全部")], ["journal", t("仅含日记")], ["unclassified", t("未归类")]]) {
+        const btn = this.button(chips, label, () => {
+          this.recordFilter = id;
+          this.limit = 40;
+          for (const [k, el] of filterButtons) patchAttr(el, "aria-pressed", String(k === id));
+          state.renderList();
+        }, "ad-review__chip");
+        filterButtons.set(id, btn);
+      }
+      const sortChips = toolbar.createDiv({ cls: "ad-review__chips" });
+      const sortButtons = new Map();
+      for (const [id, label] of [["day", t("按日期")], ["tokens", t("按 Token")], ["wall", t("按耗时")]]) {
+        const btn = this.button(sortChips, label, () => {
+          this.sortBy = id;
+          this.limit = 40;
+          for (const [k, el] of sortButtons) patchAttr(el, "aria-pressed", String(k === id));
+          state.renderList();
+        }, "ad-review__chip");
+        sortButtons.set(id, btn);
+      }
+      const listEl = section.createDiv({ cls: "ad-review__records-list" });
+      const moreSlot = section.createDiv({ cls: "ad-slot" });
+      state = parent._recordsState = {
+        from,
+        to,
+        section,
+        countEl,
+        search,
+        filterButtons,
+        sortButtons,
+        listEl,
+        moreSlot,
+        fillRecord: (details, row, openedSet) => {
+          const key = `${row.agent}:${row.sid}:${row.day}`;
+          details.dataset.record = key;
+          if (openedSet.has(key)) details.open = true;
+          const sig = `${key}|${row.title || ""}|${row.tokens || 0}|${row.min || 0}|${row.projectName || ""}|${row.reason || ""}|${row.model || ""}|${row.turns || 0}|${(row.sources || []).map((s) => `${s.path}:${s.line}:${s.blockId || ""}`).join(",")}`;
+          if (details._adSig === sig && details.children?.length) return;
+          details._adSig = sig;
+          const wasOpen = Boolean(details.open);
+          details.empty();
+          if (wasOpen) details.open = true;
+          const summary = details.createEl("summary");
+          summary.createSpan({ cls: "ad-review__record-title", text: row.title || (row.residual ? t("未归属的历史用量") : row.legacy ? t("历史汇总") : t("未命名会话")) });
+          const metaEl = summary.createSpan({ cls: "ad-review__record-meta" });
+          if (row.agent) this.renderAgentBadges(metaEl, [row.agent]);
+          const metaParts = [row.day, AGENTS[row.agent]?.short || row.agent || "—"];
+          if (row.model) metaParts.push(row.model);
+          if (row.turns) metaParts.push(t("{n} 次问答", { n: row.turns }));
+          metaParts.push(row.tokens ? fmtTok(row.tokens) + " tok" : t("用量未提供"), fmtMin(row.min));
+          metaEl.createSpan({ text: metaParts.join(" · ") });
+          const content = details.createDiv({ cls: "ad-review__record-body" });
+          const reason = ({ manual: t("手动指定"), link: t("页面链接"), title: t("标题匹配"), cwd: t("目录匹配"), keyword: t("重复关键词"), unknown: t("未归类") })[row.reason];
+          content.createEl("p", { text: `${row.projectName || t("未归类")} · ${reason}` });
+          const actions = content.createDiv({ cls: "ad-review__actions" });
+          if (!row.legacy) {
+            this.button(actions, t("更正项目"), () => new ProjectPicker(this, row).open());
+            this.button(actions, t("打开会话"), () => this.plugin.openSession(row.agent, row.sid, row.app || "", row));
+          }
+          const unique = new Set();
+          for (const source of row.sources) {
+            const id = `${source.path}:${source.line}`;
+            if (unique.has(id)) continue; unique.add(id);
+            this.button(content, source.path, () => this.app.workspace.openLinkText(source.path + (source.blockId ? `#^${source.blockId}` : ""), "", true), "ad-review__source");
+            content.createEl("pre", { cls: "ad-review__excerpt", text: source.text });
+          }
+          if (!unique.size) content.createEl("p", { cls: "ad-review__note", text: t("尚未找到对应日记条目；用量来自已保存的会话日统计。") });
+        },
+        renderList: (opened = new Set()) => {
+          const filtered = this._aggMemo(this.data.rows, state.from, state.to, {
+            project: this.project,
+            agent: this.agent,
+            model: this.model,
+            dayCutoff: this.plugin.settings.dayCutoff ?? 0,
+            onlyJournaled: this.recordFilter === "journal",
+            onlyUnclassified: this.recordFilter === "unclassified",
+            query: this.query,
+            sortBy: this.sortBy,
+          });
+          patchText(countEl, t("{n} 条日记录", { n: filtered.rows.length }));
+          const visible = filtered.rows.slice(0, this.limit);
+          reconcileKeyed(listEl, visible, {
+            keyOf: (row) => `${row.agent}:${row.sid}:${row.day}`,
+            create: (row) => {
+              const details = listEl.createEl("details", { cls: "ad-review__record" });
+              state.fillRecord(details, row, opened);
+              return details;
+            },
+            update: (details, row) => state.fillRecord(details, row, opened),
+          });
+          moreSlot.empty();
+          if (!visible.length) {
+            moreSlot.createEl("p", { cls: "ad-review__note", text: t("没有符合筛选条件的记录") });
+          } else if (filtered.rows.length > this.limit) {
+            this.button(moreSlot, t("再显示 40 条"), () => {
+              this.limit += 40;
+              state.renderList();
+            });
+          }
+        },
+      };
+      search.oninput = () => {
+        this.query = search.value;
         this.limit = 40;
-        for (const [k, el] of filterButtons) el.setAttribute("aria-pressed", String(k === id));
-        renderList(new Set());
-      }, "ad-review__chip");
-      btn.setAttribute("aria-pressed", String(this.recordFilter === id));
-      filterButtons.set(id, btn);
+        state.renderList();
+      };
+      search.onblur = () => { if (this._pendingRender) this.scheduleRender(); };
     }
-    const sortChips = toolbar.createDiv({ cls: "ad-review__chips" });
-    const sortButtons = new Map();
-    for (const [id, label] of [
-      ["day", t("按日期")],
-      ["tokens", t("按 Token")],
-      ["wall", t("按耗时")],
-    ]) {
-      const btn = this.button(sortChips, label, () => {
-        this.sortBy = id;
-        this.limit = 40;
-        for (const [k, el] of sortButtons) el.setAttribute("aria-pressed", String(k === id));
-        renderList(new Set());
-      }, "ad-review__chip");
-      btn.setAttribute("aria-pressed", String(this.sortBy === id));
-      sortButtons.set(id, btn);
+    state.from = from;
+    state.to = to;
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (activeEl !== state.search && state.search.value !== this.query) {
+      state.search.value = this.query;
     }
-    const listEl = section.createDiv({ cls: "ad-review__records-list" });
-    const renderList = (opened = new Set()) => {
-      const filtered = aggregateDashboard(this.data.rows, from, to, {
-        project: this.project,
-        agent: this.agent,
-        model: this.model,
-        dayCutoff: this.plugin.settings.dayCutoff ?? 0,
-        onlyJournaled: this.recordFilter === "journal",
-        onlyUnclassified: this.recordFilter === "unclassified",
-        query: this.query,
-        sortBy: this.sortBy,
-      });
-      countEl.setText(t("{n} 条日记录", { n: filtered.rows.length }));
-      listEl.empty();
-      if (!filtered.rows.length) {
-        listEl.createEl("p", { cls: "ad-review__note", text: t("没有符合筛选条件的记录") });
-        return;
-      }
-      for (const row of filtered.rows.slice(0, this.limit)) {
-        const details = listEl.createEl("details", { cls: "ad-review__record" });
-        const key = `${row.agent}:${row.sid}:${row.day}`;
-        details.dataset.record = key;
-        if (opened.has(key)) details.open = true;
-        const summary = details.createEl("summary");
-        summary.createSpan({ cls: "ad-review__record-title", text: row.title || (row.residual ? t("未归属的历史用量") : row.legacy ? t("历史汇总") : t("未命名会话")) });
-        const metaEl = summary.createSpan({ cls: "ad-review__record-meta" });
-        if (row.agent) this.renderAgentBadges(metaEl, [row.agent]);
-        const metaParts = [row.day, AGENTS[row.agent]?.short || row.agent || "—"];
-        if (row.model) metaParts.push(row.model);
-        if (row.turns) metaParts.push(t("{n} 次问答", { n: row.turns }));
-        metaParts.push(row.tokens ? fmtTok(row.tokens) + " tok" : t("用量未提供"), fmtMin(row.min));
-        metaEl.createSpan({ text: metaParts.join(" · ") });
-        const content = details.createDiv({ cls: "ad-review__record-body" });
-        const reason = ({ manual: t("手动指定"), link: t("页面链接"), title: t("标题匹配"), cwd: t("目录匹配"), keyword: t("重复关键词"), unknown: t("未归类") })[row.reason];
-        content.createEl("p", { text: `${row.projectName || t("未归类")} · ${reason}` });
-        const actions = content.createDiv({ cls: "ad-review__actions" });
-        if (!row.legacy) {
-          this.button(actions, t("更正项目"), () => new ProjectPicker(this, row).open());
-          this.button(actions, t("打开会话"), () => this.plugin.openSession(row.agent, row.sid, row.app || "", row));
-        }
-        const unique = new Set();
-        for (const source of row.sources) {
-          const id = `${source.path}:${source.line}`;
-          if (unique.has(id)) continue; unique.add(id);
-          this.button(content, source.path, () => this.app.workspace.openLinkText(source.path + (source.blockId ? `#^${source.blockId}` : ""), "", true), "ad-review__source");
-          content.createEl("pre", { cls: "ad-review__excerpt", text: source.text });
-        }
-        if (!unique.size) content.createEl("p", { cls: "ad-review__note", text: t("尚未找到对应日记条目；用量来自已保存的会话日统计。") });
-      }
-      if (filtered.rows.length > this.limit) {
-        this.button(listEl, t("再显示 40 条"), () => {
-          const curOpened = new Set([...listEl.querySelectorAll(".ad-review__record[open]")].map(el => el.dataset.record));
-          this.limit += 40;
-          renderList(curOpened);
-        });
-      }
-    };
-    search.oninput = () => {
-      this.query = search.value;
-      this.limit = 40;
-      renderList(new Set());
-    };
-    search.onblur = () => { if (this._pendingRender) this.scheduleRender(); };
-    renderList(initialOpened);
+    const uncBtn = state.filterButtons.get("unclassified");
+    if (uncBtn) patchText(uncBtn, baseData.unclassifiedCount ? t("待归类 ({n})", { n: baseData.unclassifiedCount }) : t("未归类"));
+    for (const [k, el] of state.filterButtons) patchAttr(el, "aria-pressed", String(this.recordFilter === k));
+    for (const [k, el] of state.sortButtons) patchAttr(el, "aria-pressed", String(this.sortBy === k));
+    state.renderList(initialOpened);
   }
 
   multiSessionTasks(parent, data) {
