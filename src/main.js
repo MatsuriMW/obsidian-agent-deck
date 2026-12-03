@@ -53,6 +53,8 @@ import {
   setMenuBarSessionPinned as setMenuBarSessionPinnedHelper,
   buildMenuBarState as buildMenuBarStateHelper,
 } from "./menubar-state.js";
+import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
+import { ScanWorkerClient } from "./scan-worker-client.js";
 import * as watchers from "./agent-watchers.js";
 import * as scanCoord from "./scan-coordinator.js";
 import * as memCmds from "./memory-commands.js";
@@ -74,6 +76,8 @@ export default class AgentDeckPlugin extends Plugin {
     const data = await this.loadData();
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
+    this.vaultPath = vaultBasePath(this.app);
+    scanCoord.initLocalStateDb(this, data);
     this.syncCustomAcpAgents();
     this.syncCustomTrackingAgents();
     this.settings.primaryAgents = (Array.isArray(this.settings.primaryAgents) ? this.settings.primaryAgents : []).filter((x) => AGENTS[x]).slice(0, 3);
@@ -108,7 +112,6 @@ export default class AgentDeckPlugin extends Plugin {
       externalState: new CircuitBreaker({ threshold: 5, cooldownMs: 60000 }),
     };
     this.agentShortNames = Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.short || a.name || id]));
-    this.vaultPath = vaultBasePath(this.app);
     this.manifestDir = this.manifest.dir || `${vaultConfigDir(this.app)}/plugins/${this.manifest.id}`;
     this.pluginDir = path.join(this.vaultPath, this.manifestDir);
     try { memCmds.installRuntimeMemoryScripts(this); }
@@ -120,6 +123,7 @@ export default class AgentDeckPlugin extends Plugin {
     this.store = new UsageStore(this, this.settings);
     this.usage = new AgentUsage({ cfg: this.settings, settings: this.settings });
     this.usageCacheFile = path.join(agentDeckHomeDir(), "usage-cache.json.gz");
+    this.scanWorker = new ScanWorkerClient({ homeDir: agentDeckHomeDir() });
     this.editorInfoField = editorInfoField;
     this._launchingWaves = new Set();
     this._finalizingWaves = new Set();
@@ -243,7 +247,13 @@ export default class AgentDeckPlugin extends Plugin {
       await this.store.load(this.usageFile);
       if (this._unloaded) return;
       if (this.isLocalTrackingEnabled()) {
-        await this.usage.loadCache(this.usageCacheFile);
+        let loaded = this.localStateDb?.isOpen?.() ? loadUsageCacheSqlite(this.usage, this.localStateDb) : false;
+        if (!loaded) {
+          loaded = await this.usage.loadCache(this.usageCacheFile);
+          if (loaded && !this._unloaded && this.localStateDb?.isOpen?.()) {
+            saveUsageCacheSqlite(this.usage, this.localStateDb);
+          }
+        }
         if (this._unloaded) return;
         if (this.store.summary !== SUMMARY_VERSION) this.store.rebuild(this.usage);
       }
@@ -305,13 +315,21 @@ export default class AgentDeckPlugin extends Plugin {
     if (this.journalSync) this.journalSync._stopped = true;
     if (this.isLocalTrackingEnabled() && this.store) { clearTimeout(this.store.saveTimer); if (this.store.dirty || this.store.saving) this.store.saveSync(); }
     else if (this.store) clearTimeout(this.store.saveTimer);
-    if (this.isLocalTrackingEnabled() && this.usage && (this.usage.dirty || this.usage.saving)) this.usage.saveCacheSync(this.usageCacheFile);
+    if (this.isLocalTrackingEnabled() && this.usage && (this.usage.dirty || this.usage.saving)) {
+      if (this.localStateDb?.isOpen?.()) saveUsageCacheSqlite(this.usage, this.localStateDb);
+      else this.usage.saveCacheSync(this.usageCacheFile);
+    }
+    if (this.localStateDb?.isOpen?.()) {
+      try { scanCoord.saveRuntimeState(this); } catch { /* ignore */ }
+      this.localStateDb.close();
+    }
     this._timers?.dispose?.();
     clearInterval(this._scanTimer);
     clearTimeout(this._refreshTimer);
     this._scanTimer = null;
     this._refreshTimer = null;
     this.closeAllAgentWatchers();
+    this.scanWorker?.dispose?.();
     this.menubar?.stop();
     this.clientBridge?.dispose?.();
     for (const runner of this.delegator?.runners?.values?.() || []) {
@@ -400,6 +418,7 @@ export default class AgentDeckPlugin extends Plugin {
   setStandaloneDayCutoff(value) { return scanCoord.setStandaloneDayCutoff(this, value); }
   notifySpiral() { return scanCoord.notifySpiral(this); }
   saveSettings() { return scanCoord.savePluginSettings(this); }
+  saveRuntimeState(keys) { return scanCoord.saveRuntimeState(this, keys); }
   saveJobs() { return scanCoord.savePluginJobs(this); }
   allModels(custom) { return scanCoord.allModels(this, custom); }
   modelsFor(agent) { return scanCoord.modelsFor(this, agent); }

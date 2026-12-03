@@ -1,11 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "src/main.js",
-    "src/context-core/cli.js",
-    "src/context-core/mcp.js",
+    "src/context-core/index.js",
     "scripts/check-staged-assets.mjs",
-    "test/*.test.mjs"
+    "test/*.test.mjs",
+    "test/helpers/load-plugin.mjs"
   ],
   "project": [
     "src/**/*.js",
@@ -13,13 +12,20 @@
     "test/**/*.mjs"
   ],
   "ignore": [
-    "scripts/memory-query.mjs",
     "scripts/memory-mcp.mjs"
   ],
-  "ignoreUnresolved": [
+  "ignoreDependencies": [
     "obsidian",
-    "@codemirror/.*",
-    "electron",
-    "^\\./menubar\\.swift$"
+    "@codemirror/view",
+    "@codemirror/state",
+    "@codemirror/language",
+    "espree"
+  ],
+  "ignoreBinaries": [
+    "oxlint",
+    "sonar-scanner",
+    "pkg-config",
+    "reg",
+    "xdg-open"
   ]
 }

@@ -15,7 +15,7 @@ const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|la
 const CLAUDE_USER_TYPE_RE = /"type"\s*:\s*"user"/;
 const SIDECHAIN_TRUE_RE = /"isSidechain"\s*:\s*true/;
 
-export function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
+function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
   if (!title || !sid) return;
   if (usage.noteClientTitle) {
     usage.noteClientTitle(sid, title, { fc, ...(custom ? { custom: true } : {}) });
@@ -27,7 +27,7 @@ export function applyClientTitle(usage, fc, sid, title, { custom = false } = {})
   if (m) m.title = title;
 }
 
-export function recordMsgUsage(usage, fc, sid, {
+function recordMsgUsage(usage, fc, sid, {
   id = "",
   key = "",
   proj = "",
@@ -86,7 +86,7 @@ const DSH_TOUCH = new Set([
   "step/end",
 ]);
 
-export function unquoteArgs(args) {
+function unquoteArgs(args) {
   if (!args || typeof args !== "object") return {};
   const out = {};
   for (const [k, v] of Object.entries(args)) {
@@ -720,7 +720,7 @@ export function ingestCursorLine(ctx, line, fc, touched) {
   ingestCursorEvent(ctx, d, fc, touched);
 }
 
-export function ingestTraeLine(ctx, line, fc, touched) {
+function ingestTraeLine(ctx, line, fc, touched) {
   let d;
   try { d = JSON.parse(line); } catch { return; }
   ingestTraeEvent(ctx, d, fc, touched);

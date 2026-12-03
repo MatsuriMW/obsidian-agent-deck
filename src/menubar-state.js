@@ -14,14 +14,14 @@ import {
 } from "./project-workbench.js";
 import { isAmbientSession } from "./staged-queue.js";
 
-export function menuStateLabel(state) {
+function menuStateLabel(state) {
   return t(({ run: "在跑", wait: "等你", quiet: "安静", "needs-approval": "等你允许", queued: "排队续跑", error: "出错", limit: "限额", recent: "最近", done: "完成", idle: "空闲" })[state] || "空闲");
 }
 
 // The menu bar speaks TODOseq's keyword language instead of a separate status
 // vocabulary: DOING / WAITING / NEEDOK? / HITLIMIT! map onto the same colours
 // the todo panel uses.
-export function menuKeyword(state) {
+function menuKeyword(state) {
   return ({
     run: { id: "DOING", zh: "在跑" },
     wait: { id: "WAITING", zh: "等你" },
@@ -36,7 +36,7 @@ export function menuKeyword(state) {
   })[state] || { id: "TODO", zh: "空闲" };
 }
 
-export function menuRank(state) {
+function menuRank(state) {
   return ({ run: 0, "needs-approval": 1, wait: 2, quiet: 3, queued: 4, error: 4, limit: 4, recent: 5, done: 6, idle: 7 })[state] ?? 7;
 }
 

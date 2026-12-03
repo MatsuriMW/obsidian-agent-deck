@@ -22,7 +22,7 @@ import { t } from "./i18n.js";
 export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink };
 
 export const shellQuote = (s) => "'" + String(s).replace(/'/g, "'\"'\"'") + "'";
-export const cliQuote = (s) => (process.platform === "win32" ? `"${String(s ?? "").replace(/"/g, '\\"')}"` : shellQuote(s));
+const cliQuote = (s) => (process.platform === "win32" ? `"${String(s ?? "").replace(/"/g, '\\"')}"` : shellQuote(s));
 export const psSingleQuote = (s) => "'" + String(s ?? "").replace(/'/g, "''") + "'";
 
 export function copyText(text) {

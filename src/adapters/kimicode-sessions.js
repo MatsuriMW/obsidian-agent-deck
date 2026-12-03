@@ -25,7 +25,7 @@ export function kimiCodeDataDirs(homeDir = os.homedir(), env = process.env) {
   return dirs;
 }
 
-export function kimiCodeTime(value) {
+function kimiCodeTime(value) {
   return toEpochMs(value);
 }
 
@@ -127,7 +127,7 @@ function loadWorkspaceMap(baseDir) {
   return map;
 }
 
-export function extractKimiContentText(content) {
+function extractKimiContentText(content) {
   if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
   const parts = [];
@@ -208,6 +208,147 @@ export function discoverKimiCodeSessions(opts = {}) {
         seen.add(key);
 
         const meta = metaStat ? readJsonSafe(metaPath) : null;
+        const cwd = String(
+          meta?.workspaceDir || meta?.workdir || meta?.workDir || meta?.cwd || wsMap.get(wsEnt.name) || "",
+        ).trim();
+        const mtimeMs = Math.max(wireStat?.mtimeMs || 0, metaStat?.mtimeMs || 0);
+        const size = (wireStat?.size || 0) + (metaStat?.size || 0);
+
+        sessions.push({
+          id: sessionId,
+          wsHash: wsEnt.name,
+          sessionDir,
+          wirePath,
+          metaPath,
+          meta,
+          cwd,
+          mtimeMs,
+          size,
+          app: /[\\/]\.kimi-code$/i.test(baseDir) ? "desktop" : "cli",
+        });
+      }
+    }
+  }
+
+  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
+  return { sessions };
+}
+
+async function readJsonSafeAsync(filePath) {
+  try { return JSON.parse(await fs.promises.readFile(filePath, "utf8")); } catch { return null; }
+}
+
+async function statFileSafeAsync(filePath) {
+  try {
+    const st = await fs.promises.stat(filePath);
+    return st.isFile() ? st : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveKimiWireFileAsync(sessionDir) {
+  for (const p of [path.join(sessionDir, "agents", "main", "wire.jsonl"), path.join(sessionDir, "wire.jsonl")]) {
+    const st = await statFileSafeAsync(p);
+    if (st) return { wirePath: p, wireStat: st };
+  }
+  const agentsDir = path.join(sessionDir, "agents");
+  try {
+    const entries = await fs.promises.readdir(agentsDir, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+      const p = path.join(agentsDir, ent.name, "wire.jsonl");
+      const st = await statFileSafeAsync(p);
+      if (st) return { wirePath: p, wireStat: st };
+    }
+  } catch { /* no agents dir */ }
+  return { wirePath: "", wireStat: null };
+}
+
+async function resolveKimiMetaFileAsync(sessionDir) {
+  for (const p of [
+    path.join(sessionDir, "state.json"),
+    path.join(sessionDir, "session-meta", "state.json"),
+    path.join(sessionDir, "metadata.json"),
+  ]) {
+    const st = await statFileSafeAsync(p);
+    if (st) return { metaPath: p, metaStat: st };
+  }
+  return { metaPath: "", metaStat: null };
+}
+
+async function loadWorkspaceMapAsync(baseDir) {
+  const map = new Map();
+  const projectsData = await readJsonSafeAsync(path.join(baseDir, "projects.json"));
+  if (projectsData?.projects && typeof projectsData.projects === "object") {
+    for (const [id, entry] of Object.entries(projectsData.projects)) {
+      if (!entry || typeof entry !== "object") continue;
+      const dir = String(entry.root || entry.path || entry.dir || entry.workdir || "").trim();
+      if (dir) map.set(id, dir);
+    }
+  }
+  const wsData = await readJsonSafeAsync(path.join(baseDir, "workspaces.json"));
+  if (wsData?.workspaces && typeof wsData.workspaces === "object") {
+    for (const [id, entry] of Object.entries(wsData.workspaces)) {
+      if (!entry || typeof entry !== "object") continue;
+      const dir = String(entry.path || entry.dir || entry.workdir || entry.root || "").trim();
+      if (dir) {
+        if (!map.has(id)) map.set(id, dir);
+        if (entry.hash && !map.has(String(entry.hash))) map.set(String(entry.hash), dir);
+        if (entry.id && !map.has(String(entry.id))) map.set(String(entry.id), dir);
+      }
+    }
+  }
+  const kimiJson = await readJsonSafeAsync(path.join(baseDir, "kimi.json"));
+  if (Array.isArray(kimiJson?.work_dirs)) {
+    for (const entry of kimiJson.work_dirs) {
+      const dir = String(entry?.path || entry?.dir || "").trim();
+      if (!dir) continue;
+      const hash = createHash("md5").update(dir).digest("hex");
+      if (!map.has(hash)) map.set(hash, dir);
+    }
+  }
+  return map;
+}
+
+export async function discoverKimiCodeSessionsAsync(opts = {}) {
+  const fsp = fs.promises;
+  const dirs = opts.baseDirs
+    ? opts.baseDirs
+    : opts.baseDir
+      ? [opts.baseDir]
+      : kimiCodeDataDirs(opts.homeDir, opts.env);
+
+  const sessions = [];
+  const seen = new Set();
+
+  for (const baseDir of dirs) {
+    const sessionsRoot = path.join(baseDir, "sessions");
+    let wsEntries;
+    try { wsEntries = await fsp.readdir(sessionsRoot, { withFileTypes: true }); } catch { continue; }
+    const wsMap = await loadWorkspaceMapAsync(baseDir);
+
+    for (const wsEnt of wsEntries) {
+      if (!wsEnt.isDirectory() || wsEnt.name.startsWith(".")) continue;
+      const wsDir = path.join(sessionsRoot, wsEnt.name);
+      let sessEntries;
+      try { sessEntries = await fsp.readdir(wsDir, { withFileTypes: true }); } catch { continue; }
+
+      for (const sEnt of sessEntries) {
+        if (!sEnt.isDirectory() || sEnt.name.startsWith(".")) continue;
+        const sessionId = sEnt.name;
+        const sessionDir = path.join(wsDir, sessionId);
+        const [{ wirePath, wireStat }, { metaPath, metaStat }] = await Promise.all([
+          resolveKimiWireFileAsync(sessionDir),
+          resolveKimiMetaFileAsync(sessionDir),
+        ]);
+        if (!wireStat && !metaStat) continue;
+
+        const key = `${wsEnt.name}/${sessionId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const meta = metaStat ? await readJsonSafeAsync(metaPath) : null;
         const cwd = String(
           meta?.workspaceDir || meta?.workdir || meta?.workDir || meta?.cwd || wsMap.get(wsEnt.name) || "",
         ).trim();

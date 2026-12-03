@@ -17,7 +17,7 @@ import { t } from "./i18n.js";
 const MODES = new Set(["collapsed", "expanded", "latest5", "latest3", "latest1"]);
 const LIMITED = new Set(["latest5", "latest3", "latest1"]);
 
-export const displayMode = (plugin) => (MODES.has(plugin.settings?.aiRecordDisplay) ? plugin.settings.aiRecordDisplay : "latest1");
+const displayMode = (plugin) => (MODES.has(plugin.settings?.aiRecordDisplay) ? plugin.settings.aiRecordDisplay : "latest1");
 
 const toggleRecords = StateEffect.define();
 export const setRecordsOpenEffect = StateEffect.define();
@@ -513,7 +513,7 @@ class RecordViewWidget extends WidgetType {
 // put Obsidian's own “…” placeholder next to our “⋯ 更多 3” button — two
 // ellipses for one block. So unfold anything folded inside a managed record
 // block and let our button be the only control.
-export function aiRecordUnfoldExtension(plugin, refreshEffect) {
+function aiRecordUnfoldExtension(plugin, refreshEffect) {
   const foldedInGroups = (view) => {
     const state = view.state;
     const folds = [];

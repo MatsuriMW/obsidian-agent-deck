@@ -19,6 +19,7 @@ export const nodeTestBatches = [
     "dashboard-view.test.mjs",
     "background-output.test.mjs",
     "note-updates.test.mjs",
+    "note-invariants-fuzz.test.mjs",
     "desktop-tracking.test.mjs",
     "round-order.test.mjs",
     "architecture-refactor.test.mjs",
@@ -62,7 +63,7 @@ export const nodeTestBatches = [
     "codex-desktop.test.mjs",
   ],
   ["dsh-prompt.test.mjs"],
-  ["persistence.test.mjs"],
+  ["persistence.test.mjs", "local-state-db.test.mjs"],
   ["record-menu.test.mjs"],
   [
     "cursor-sessions.test.mjs",

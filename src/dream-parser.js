@@ -8,7 +8,7 @@ import { t } from "./i18n.js";
 const AI_EPHEMERAL_STATUS_RE = /(?:尚未实施|不能视为已验证|未说明是否实测|仍待.{0,12}验证|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 export const PROPOSAL_ONLY_AUDIT_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 
-export const MEMORY_CAVEAT = "长期记忆（Dreaming 整理，按本次任务挑出相关条目；标「待验证推断」的是推断而不是事实，与用户本次明确表达冲突时以本次为准；若某条记忆直接影响了你的判断，请自然标出 [记忆]）：";
+const MEMORY_CAVEAT = "长期记忆（Dreaming 整理，按本次任务挑出相关条目；标「待验证推断」的是推断而不是事实，与用户本次明确表达冲突时以本次为准；若某条记忆直接影响了你的判断，请自然标出 [记忆]）：";
 export const PROFILE_STATIC_CAVEAT = "常驻个人画像与偏好（已人工确认，始终生效；与本次明确指令冲突时以本次为准）：";
 export const PROFILE_DYNAMIC_CAVEAT = "近期活跃上下文（近 14 天沉淀）：";
 

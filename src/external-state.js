@@ -6,7 +6,7 @@ import * as J from "./journal.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 
-export const AI_IDLE_MIN = 5;
+const AI_IDLE_MIN = 5;
 export const TOK_BLOCK_MAX = 30;
 export const AGENT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|doing|now|in-progress|toreview|hitlimit|needok|queued|errored|delegated)(?=\s|$))/;
 export const RESULT_LINE_RE = /^\s*[-*+]\s+(?:💬|(?:第\d+轮|Round\s+\d+)[：:])/;

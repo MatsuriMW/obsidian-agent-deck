@@ -13,7 +13,7 @@ export * from "./session-groups.js";
 export * from "./fractal-board-model.js";
 export * from "./workbench-wave-model.js";
 
-export const DEFAULT_TEAM_PRESETS = [
+const DEFAULT_TEAM_PRESETS = [
   {
     id: "fullstack",
     name: "全栈开发小队",

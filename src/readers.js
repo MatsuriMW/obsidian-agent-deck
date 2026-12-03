@@ -83,6 +83,7 @@ import {
   applyCodexTitles as applyCodexTitlesState,
   deskRoots as claudeDeskRoots,
   desktopDatabases as listDesktopDatabases,
+  desktopDatabasesAsync as listDesktopDatabasesAsync,
   qwenWorkHome,
   readClaudeDesktop as readClaudeDesktopLogs,
   readClaudeSideChats as readClaudeSideChatProcs,
@@ -430,6 +431,7 @@ export class AgentUsage {
   }
 
   desktopDatabases() { return listDesktopDatabases(this.settings); }
+  desktopDatabasesAsync() { return listDesktopDatabasesAsync(this.settings); }
   readDesktopDatabases(opts) { return readDesktopDbLogs(this, opts); }
 
   async walk(dir, depth, agent = "") {

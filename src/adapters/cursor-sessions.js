@@ -44,8 +44,8 @@ export const CURSOR_HOOK_EVENTS = [
 ];
 
 export const cursorEventsDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "cursor-events");
-export const cursorHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
-export const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir), "cursor-hook.mjs");
+const cursorHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
+const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir), "cursor-hook.mjs");
 export const cursorHooksJsonPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "hooks.json");
 export const cursorTrackingDbPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "ai-tracking", "ai-code-tracking.db");
 
@@ -58,7 +58,7 @@ function parseSemver(ver) {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-export function isSupportedCursorVersion(ver) {
+function isSupportedCursorVersion(ver) {
   if (!ver) return true;
   const cur = parseSemver(ver);
   const min = parseSemver(CURSOR_MIN_VERSION);
@@ -69,7 +69,7 @@ export function isSupportedCursorVersion(ver) {
   return true;
 }
 
-export function cursorHookScript() {
+function cursorHookScript() {
   return `// ${CURSOR_HOOK_MARKER} v${CURSOR_HOOK_VERSION}
 import fs from "node:fs";
 import path from "node:path";

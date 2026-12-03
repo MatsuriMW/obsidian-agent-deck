@@ -17,7 +17,7 @@ const BOARD_ICON_RECTS = [
   ["11", "2.5", "3", "9.5"],
 ];
 
-export function appendBoardIconSvg(doc, parent) {
+function appendBoardIconSvg(doc, parent) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = doc.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");

@@ -1,0 +1,356 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import esbuild from "esbuild";
+
+import {
+  LOCAL_STATE_DB_VERSION,
+  RUNTIME_STATE_KEYS,
+  openLocalStateDb,
+  vaultStateKey,
+} from "../src/local-state-db.js";
+import {
+  USAGE_CACHE_VERSION,
+  loadUsageCacheSqlite,
+  saveUsageCacheSqlite,
+} from "../src/usage-cache.js";
+import { AgentUsage } from "../src/readers.js";
+import { AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
+import { loadNodeSqlite } from "../src/sqlite.js";
+import { FTS_SCHEMA_VERSION } from "../src/context-core/fts-index.js";
+import {
+  clearVaultIndexCache,
+  loadVaultIndex,
+  peekVaultIndexStatus,
+} from "../src/context-core/vault-index.js";
+import {
+  ScanWorkerClient,
+  applyScanDelta,
+  materializeWorkerScript,
+} from "../src/scan-worker-client.js";
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-state-db-"));
+  return Promise.resolve()
+    .then(() => fn(dir))
+    .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+}
+
+test("LocalStateDb opens WAL DB, persists runtime state, recovers corrupt files, and degrades when SQLite is absent", async () => {
+  assert.equal(openLocalStateDb("/tmp/unused.sqlite", { loadSqlite: () => null }), null);
+  assert.equal(LOCAL_STATE_DB_VERSION, 1);
+
+  await withTempDir(async (dir) => {
+    const dbPath = path.join(dir, "state.sqlite");
+    const db = openLocalStateDb(dbPath);
+    assert.ok(db && db.isOpen());
+
+    const vk = vaultStateKey(path.join(dir, "vault"));
+    db.setRuntimeState(vk, {
+      jobs: { "j-1": { id: "j-1", state: "done" } },
+      autoLogState: { "2026_12_04": { s1: { key: "k1", status: "doing" } } },
+    });
+    const read1 = db.getRuntimeState(vk, RUNTIME_STATE_KEYS);
+    assert.equal(read1.presentKeys.has("jobs"), true);
+    assert.equal(read1.presentKeys.has("autoLogState"), true);
+    assert.equal(read1.presentKeys.has("workbenchWaves"), false);
+    assert.equal(read1.values.jobs["j-1"].state, "done");
+    db.close();
+    assert.equal(db.isOpen(), false);
+
+    // Reopen existing DB
+    const reopened = openLocalStateDb(dbPath);
+    assert.equal(reopened.getRuntimeState(vk).values.autoLogState["2026_12_04"].s1.key, "k1");
+    reopened.close();
+
+    // Corrupt file recovery
+    fs.writeFileSync(dbPath, "not a sqlite file at all");
+    const recovered = openLocalStateDb(dbPath);
+    assert.ok(recovered && recovered.isOpen());
+    recovered.setRuntimeState(vk, { lastScan: 42 });
+    assert.equal(recovered.getRuntimeState(vk).values.lastScan, 42);
+    recovered.close();
+  });
+});
+
+test("data.json config vs runtime state separation and legacy one-time migration", async () => {
+  const {
+    initLocalStateDb,
+    savePluginJobs,
+    savePluginSettings,
+    saveRuntimeState,
+  } = await loadPluginBundle("export { initLocalStateDb, savePluginJobs, savePluginSettings, saveRuntimeState } from './src/scan-coordinator.js';");
+
+  await withTempDir(async (dir) => {
+    const dbPath = path.join(dir, "state.sqlite");
+    const vaultPath = path.join(dir, "vault");
+    fs.mkdirSync(vaultPath, { recursive: true });
+
+    const savedPayloads = [];
+    const legacyRaw = {
+      pollSeconds: 45,
+      jobs: { j1: { id: "j1", state: "running" } },
+      autoLogState: { "2026_12_04": { s1: { key: "task-1" } } },
+      autoLogSeen: { s1: 12345 },
+      workbenchWaves: { w1: { id: "w1", state: "done" } },
+      lastScan: 99999,
+    };
+
+    const plugin = {
+      vaultPath,
+      _stateDbPath: dbPath,
+      settings: deepMerge(DEFAULTS, legacyRaw),
+      jobs: {},
+      agentEnabled: () => true,
+      saveData: async (payload) => { savedPayloads.push(payload); },
+    };
+    plugin.saveSettings = () => savePluginSettings(plugin);
+
+    const db = initLocalStateDb(plugin, legacyRaw);
+    assert.ok(db && db.isOpen());
+    try {
+      assert.equal(plugin.jobs.j1.state, "running");
+
+      // saveRuntimeState & savePluginJobs must NOT touch saveData (data.json)
+      plugin.jobs.j2 = { id: "j2", state: "done" };
+      await saveRuntimeState(plugin, ["jobs"]);
+      savePluginJobs(plugin);
+      assert.equal(savedPayloads.length, 0);
+
+      // savePluginSettings writes config ONLY and strips all RUNTIME_STATE_KEYS
+      plugin.settings.pollSeconds = 60;
+      await savePluginSettings(plugin);
+      assert.equal(savedPayloads.length, 1);
+      const writtenConfig = savedPayloads[0];
+      assert.equal(writtenConfig.pollSeconds, 60);
+      for (const k of RUNTIME_STATE_KEYS) {
+        assert.equal(Object.hasOwn(writtenConfig, k), false, `data.json must omit runtime key ${k}`);
+      }
+    } finally {
+      db.close();
+    }
+
+    // Fresh reload with clean config-only data.json restores runtime state from SQLite
+    const plugin2 = {
+      vaultPath,
+      _stateDbPath: dbPath,
+      settings: deepMerge(DEFAULTS, { pollSeconds: 60 }),
+      jobs: {},
+    };
+    const db2 = initLocalStateDb(plugin2, { pollSeconds: 60 });
+    try {
+      assert.equal(plugin2.jobs.j1.state, "running");
+      assert.equal(plugin2.jobs.j2.state, "done");
+      assert.equal(plugin2.settings.autoLogState["2026_12_04"].s1.key, "task-1");
+      assert.equal(plugin2.settings.workbenchWaves.w1.state, "done");
+      assert.equal(plugin2.settings.lastScan, 99999);
+    } finally {
+      db2.close();
+    }
+  });
+});
+
+test("incremental SQLite usage-cache round-trips Map/Set structures and syncs diffs", async () => {
+  await withTempDir(async (dir) => {
+    const db = openLocalStateDb(path.join(dir, "state.sqlite"));
+    try {
+      const u1 = new AgentUsage({ settings: { agents: {}, primaryAgents: [], dayCutoff: 0 } });
+      for (let i = 0; i < 4; i++) {
+        const p = `/logs/s-${i}.jsonl`;
+        u1.files.set(p, {
+          path: p,
+          agent: "claude",
+          size: 100 + i,
+          offset: 90 + i,
+          mtime: 1700000000000 + i,
+          sid: `sid-${i}`,
+          id: `sid-${i}`,
+          cwd: `/proj/${i}`,
+          app: "cli",
+          model: "claude",
+          days: new Map([["2026_12_04", {
+            sess: new Map([[`sid-${i}`, { proj: `/proj/${i}`, cwd: `/proj/${i}`, app: "cli", agent: "claude", ts: [60, 70], text: "hi" }]]),
+            prompts: 1,
+            out: 10 + i,
+            fresh: 5,
+            cached: 0,
+            calls: 1,
+            wall: 10,
+          }]]),
+          msgs: new Map([["m1", { out: 10 + i, fresh: 5, cached: 0 }]]),
+          titles: new Map([[`sid-${i}`, `Title ${i}`]]),
+          tasks: { seq: 1, seen: new Set(["t1"]), map: new Map([["t1", { done: 0 }]]) },
+          rounds: { seen: new Set([1]), list: [{ n: 1, at: 1000, said: "q" }] },
+          live: null,
+          zstd: false,
+          sub: "",
+          parentSid: "",
+          metaRead: false,
+        });
+        u1.meta.set(`sid-${i}`, { sid: `sid-${i}`, agent: "claude", title: `Title ${i}`, out: 10 + i, segs: [[60, 70]] });
+      }
+      u1.clientTitles.add("sid-0");
+      u1.customTitles.add("sid-1");
+      u1.cursorParents.set("child-1", "sid-0");
+      u1.delegatedOwners.set("raw-1", new Map([["t3code", "owner-1"]]));
+      u1.lastScan = 1700000005555;
+
+      assert.equal(saveUsageCacheSqlite(u1, db), true);
+
+      // Mutate 1 file and delete 1 file -> incremental diff sync
+      u1.files.delete("/logs/s-3.jsonl");
+      u1.meta.delete("sid-3");
+      u1.files.get("/logs/s-1.jsonl").offset = 999;
+      u1.meta.get("sid-1").title = "Updated Title 1";
+      assert.equal(saveUsageCacheSqlite(u1, db), true);
+
+      const u2 = new AgentUsage({ settings: { agents: {}, primaryAgents: [], dayCutoff: 0 } });
+      assert.equal(loadUsageCacheSqlite(u2, db), true);
+      assert.equal(u2.files.size, 3);
+      assert.equal(u2.files.has("/logs/s-3.jsonl"), false);
+      assert.equal(u2.files.get("/logs/s-1.jsonl").offset, 999);
+      assert.equal(u2.meta.get("sid-1").title, "Updated Title 1");
+      assert.ok(u2.files.get("/logs/s-0.jsonl").days.get("2026_12_04").sess instanceof Map);
+      assert.ok(u2.files.get("/logs/s-0.jsonl").tasks.seen instanceof Set);
+      assert.equal(u2.delegatedOwners.get("raw-1")?.get("t3code"), "owner-1");
+      assert.equal(u2.cursorParents.get("child-1"), "sid-0");
+      assert.equal(u2.lastScan, 1700000005555);
+      assert.equal(USAGE_CACHE_VERSION >= 34, true);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test("unified Vault + FTS5 SQLite index stores doc_meta inside *.fts.sqlite without writing *.json", async () => {
+  const sqlite = loadNodeSqlite();
+  assert.ok(sqlite, "node:sqlite is required for unified Vault+FTS5 test");
+  assert.equal(FTS_SCHEMA_VERSION, 4);
+
+  await withTempDir(async (dir) => {
+    const vault = path.join(dir, "vault");
+    const indexDir = path.join(dir, "idx");
+    fs.mkdirSync(path.join(vault, ".obsidian"), { recursive: true });
+    fs.writeFileSync(path.join(vault, "NoteOne.md"), "---\ntype: 概念\ndef: 统一索引测试\n---\n\n# 架构\nSQLite 统一元数据。\n");
+
+    const cold = loadVaultIndex(vault, { indexDir, persist: true });
+    assert.equal(cold.stats.ftsEngine, "sqlite-fts5");
+    assert.equal(cold.cacheFile, cold.ftsFile);
+    assert.ok(cold.ftsFile.endsWith(".fts.sqlite"));
+    assert.equal(fs.existsSync(cold.ftsFile), true);
+    assert.equal(fs.existsSync(cold.ftsFile.replace(/\.fts\.sqlite$/, ".json")), false);
+
+    const db = new sqlite.DatabaseSync(cold.ftsFile, { readOnly: true });
+    const row = db.prepare("SELECT meta_json FROM doc_meta WHERE path = ?").get("NoteOne.md");
+    db.close();
+    assert.equal(JSON.parse(row.meta_json).def, "统一索引测试");
+
+    const status = peekVaultIndexStatus(vault, { indexDir });
+    assert.equal(status.exists, true);
+    assert.equal(status.ftsEngine, "sqlite-fts5");
+    assert.equal(status.indexedFiles, 1);
+
+    const warm = loadVaultIndex(vault, { indexDir, persist: true });
+    assert.equal(warm.stats.cacheHit, true);
+    assert.equal(warm.stats.reindexedFiles, 0);
+
+    clearVaultIndexCache(vault, { indexDir });
+    assert.equal(fs.existsSync(cold.ftsFile), false);
+  });
+});
+
+test("ScanWorkerClient materializes script, executes off-main-thread scan, and falls back gracefully", async () => {
+  await withTempDir(async (dir) => {
+    // Graceful fallback when unavailable
+    const noPayloadClient = new ScanWorkerClient({ payloadB64: "", homeDir: dir });
+    assert.equal(await noPayloadClient.scan({}), null);
+    noPayloadClient.dispose();
+
+    // Materialize dedup + stale cleanup
+    const stale = path.join(dir, "scan-worker.0000000000000000.cjs");
+    fs.writeFileSync(stale, "// stale");
+    const b64 = gzipSync(Buffer.from("console.log('ok');", "utf8")).toString("base64");
+    const matPath = materializeWorkerScript({ dir, payloadB64: b64 });
+    assert.ok(matPath && fs.existsSync(matPath));
+    assert.equal(fs.existsSync(stale), false);
+
+    // Bundle real src/scan-worker.js and run a real node:worker_threads scan
+    const workerFile = path.join(dir, "real-worker.cjs");
+    await esbuild.build({
+      entryPoints: [path.resolve(import.meta.dirname, "../src/scan-worker.js")],
+      bundle: true,
+      outfile: workerFile,
+      format: "cjs",
+      platform: "node",
+      target: "node20",
+      plugins: [{
+        name: "stub-worker-locales",
+        setup(build) {
+          build.onLoad({ filter: /[/\\]src[/\\]locales[/\\](?:en|zh-TW)\.js$/ }, () => ({
+            contents: "export default {};",
+            loader: "js",
+          }));
+        },
+      }],
+    });
+
+    const logDir = path.join(dir, "custom-logs");
+    fs.mkdirSync(logDir, { recursive: true });
+    const logFile = path.join(logDir, "session.jsonl");
+    const nowIso = new Date().toISOString();
+    fs.writeFileSync(
+      logFile,
+      [
+        JSON.stringify({ type: "user", timestamp: nowIso, sessionId: "worker-s1", cwd: dir, message: { content: "hello worker" } }),
+        JSON.stringify({ type: "assistant", timestamp: nowIso, sessionId: "worker-s1", message: { content: "done from worker" } }),
+      ].join("\n") + "\n",
+    );
+
+    const agentsDisabled = Object.fromEntries(AGENT_ORDER.map((id) => [id, false]));
+    const settings = {
+      ...deepMerge(DEFAULTS, {
+        agents: { ...agentsDisabled, "custom-worker-test": true },
+        primaryAgents: [],
+        customTrackingAgents: [
+          { id: "custom-worker-test", name: "WorkerTest", format: "generic-jsonl", path: logFile, enabled: true },
+        ],
+      }),
+    };
+    const dbPath = path.join(dir, "worker-state.sqlite");
+    const client = new ScanWorkerClient({ workerScriptPath: workerFile, timeoutMs: 15000 });
+    try {
+      const res = await client.scan({
+        cfg: settings,
+        settings,
+        historyAgents: [],
+        scanOpts: { since: 0, force: true },
+        dbPath,
+        cutoffChanged: false,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.persistedInWorker, true);
+      assert.ok(res.delta.upsertedFiles.length >= 1);
+
+      const usage = new AgentUsage({ cfg: settings, settings });
+      applyScanDelta(usage, res.delta);
+      assert.ok(usage.files.has(logFile));
+      assert.equal(usage.meta.get("worker-s1")?.agent, "custom-worker-test");
+
+      // Worker also persisted parse cache directly into SQLite
+      const db = openLocalStateDb(dbPath);
+      try {
+        const reloaded = new AgentUsage({ cfg: settings, settings });
+        assert.equal(loadUsageCacheSqlite(reloaded, db), true);
+        assert.ok(reloaded.files.has(logFile));
+      } finally {
+        db.close();
+      }
+    } finally {
+      client.dispose();
+    }
+  });
+});

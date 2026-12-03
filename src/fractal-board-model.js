@@ -8,7 +8,7 @@ import { frontmatterEnd, parseMirrorRef } from "./outline.js";
 import { taskMention, stripTaskMention } from "./task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
 
-export const BOARD_COLUMNS = [
+const BOARD_COLUMNS = [
   { id: "todo", label: "TODO", targetKw: "TODO" },
   { id: "doing", label: "DOING", targetKw: "DOING" },
   { id: "review", label: "待确认", targetKw: "NEEDOK" },

@@ -52,7 +52,7 @@ export function hookScriptPersistSrc({ dirEnvVar, eventsSubdir }) {
   } catch {}`;
 }
 
-export function ensureHookState(fc) {
+function ensureHookState(fc) {
   if (!fc.hook) fc.hook = { seenEvents: new Set(), openTools: new Map(), closedTools: new Set(), transcript: "" };
   return fc.hook;
 }
@@ -77,7 +77,7 @@ export function unpackHookState(o) {
   };
 }
 
-export function applyHookTokens(agent, fc, sid, key, proj, model, ms, d, { includeGen = false } = {}) {
+function applyHookTokens(agent, fc, sid, key, proj, model, ms, d, { includeGen = false } = {}) {
   const out = Number(d.outTok) || 0;
   const fresh = (Number(d.inTok) || 0) + (Number(d.cacheWrite) || 0);
   const cached = Number(d.cacheRead) || 0;

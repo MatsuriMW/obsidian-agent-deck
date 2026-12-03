@@ -24,10 +24,10 @@ import { t } from "./i18n.js";
 import { getElectronModule } from "./host-bridge.js";
 import { normalizePayload } from "./teleagent-dispatch.js";
 
-export const TELEAGENT_MAIN_CLASS = "teleagent";
-export const TELEAGENT_MAIN_TITLE = "TeleAgent 星辰超级智能体";
-export const TELEAGENT_WINDOW_TITLE_RE = /TeleAgent/i;
-export const TELEAGENT_AUX_TITLE_RE = /Screenshot/i;
+const TELEAGENT_MAIN_CLASS = "teleagent";
+const TELEAGENT_MAIN_TITLE = "TeleAgent 星辰超级智能体";
+const TELEAGENT_WINDOW_TITLE_RE = /TeleAgent/i;
+const TELEAGENT_AUX_TITLE_RE = /Screenshot/i;
 
 // 本机实测：主窗 1513×1005+176+40，输入框中心约在窗口内 (700, 780)。
 // 这里存的是**窗口相对比例**，不是绝对像素；窗口大小/位置变了按比例换算。
@@ -36,7 +36,7 @@ export const COMPOSER_POINT_RATIO = Object.freeze({ x: 700 / 1513, y: 780 / 1005
 // 点击前必须做焦点 + 发送按钮蓝色像素 + 输入框非空三重校验（见 submitTeleAgentDispatch）。
 export const RUN_POINT_RATIO = Object.freeze({ x: 1358 / 1513, y: 897 / 1005 });
 
-export const GEOMETRY_LIMITS = Object.freeze({
+const GEOMETRY_LIMITS = Object.freeze({
   minWidth: 900,
   minHeight: 500,
   maxWidth: 5000,
@@ -75,7 +75,7 @@ function defaultRun(command, args, options = {}) {
 }
 
 // 在 PATH 里找可执行文件（不依赖 `which` 命令本身）。
-export function findExecutable(name, env = process.env) {
+function findExecutable(name, env = process.env) {
   const dirs = String((env && env.PATH) || "").split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidate = path.join(dir, name);
@@ -92,7 +92,7 @@ export function findExecutable(name, env = process.env) {
 
 // Obsidian 自带 Electron：插件里能直接拿到 clipboard，比外部 xclip 干净。
 // 非 Electron（node 测试/脚本）时返回 null，由调用方回退。
-export function resolveElectronClipboard() {
+function resolveElectronClipboard() {
   try {
     const electron = getElectronModule();
     if (electron && electron.clipboard && typeof electron.clipboard.writeText === "function") {
@@ -146,7 +146,7 @@ export function geometryIsUsable(geometry) {
   return aspect >= GEOMETRY_LIMITS.minAspect && aspect <= GEOMETRY_LIMITS.maxAspect;
 }
 
-export function pointInWindow(geometry, ratio) {
+function pointInWindow(geometry, ratio) {
   const x = Math.round(geometry.width * ratio.x);
   const y = Math.round(geometry.height * ratio.y);
   return {
@@ -246,7 +246,7 @@ export function resolveActivationHelper({ env = process.env, which = findExecuta
   return "";
 }
 
-export async function activateTeleAgentWindow({ run = defaultRun, helper, env = process.env, title = TELEAGENT_MAIN_TITLE } = {}) {
+async function activateTeleAgentWindow({ run = defaultRun, helper, env = process.env, title = TELEAGENT_MAIN_TITLE } = {}) {
   if (!helper) {
     return { ok: false, stage: "focus", error: t("缺少 treeland 窗口激活 helper（treeland-activate）；treeland 下无法自动把 TeleAgent 切到前台") };
   }
@@ -269,7 +269,7 @@ export function buildFocusPasteArgs(window) {
   ];
 }
 
-export async function focusAndPaste(window, { run = defaultRun, xdotool, env = process.env } = {}) {
+async function focusAndPaste(window, { run = defaultRun, xdotool, env = process.env } = {}) {
   if (!geometryIsUsable(window && window.geometry)) {
     return { ok: false, stage: "composer", error: t("窗口几何异常（{width}×{height}），已中止以免点错位置", { width: (window && window.geometry && window.geometry.width) || "?", height: (window && window.geometry && window.geometry.height) || "?" }) };
   }

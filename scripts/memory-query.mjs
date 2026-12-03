@@ -49,6 +49,52 @@ function unYamlStr(value) {
   }
   return text;
 }
+function sliceFrontmatter(raw) {
+  const text = String(raw ?? "").replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
+}
+function parseYamlListValue(raw) {
+  if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
+  const s = String(raw || "").trim();
+  if (!s) return [];
+  if (s.startsWith("[") && s.endsWith("]")) {
+    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+  }
+  return s.split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+}
+function parseFrontmatterBlock(lines = []) {
+  const fmEnd = frontmatterEnd(lines);
+  if (fmEnd <= 1 || lines[fmEnd - 1]?.trim() !== "---") {
+    return { fmEnd: 0, meta: {} };
+  }
+  const meta = {};
+  let activeKey = "";
+  for (const line of lines.slice(1, fmEnd - 1)) {
+    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
+    if (m) {
+      const key = m[1].toLowerCase();
+      const val = String(m[2] ?? "").trim();
+      if (val) {
+        activeKey = "";
+        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseYamlListValue(val) : unYamlStr(val);
+      } else {
+        activeKey = key;
+        meta[key] = [];
+      }
+      continue;
+    }
+    const item = /^\s+-\s*(.*)$/.exec(line);
+    if (item && activeKey && Array.isArray(meta[activeKey])) {
+      const v = unYamlStr(item[1]).trim();
+      if (v) meta[activeKey].push(v);
+    }
+  }
+  return { fmEnd, meta };
+}
 function subtreeEnd(lines, startLine, maxEnd = lines.length) {
   const indent = width(lines[startLine] || "");
   let end = startLine + 1;
@@ -751,42 +797,10 @@ function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
   return (lines || []).map((line, idx) => cleanUserNoteLine(line, { inFence: fenced.has(idx) }));
 }
 function parseListValue(raw) {
-  if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
-  const s = String(raw || "").trim();
-  if (!s) return [];
-  if (s.startsWith("[") && s.endsWith("]")) {
-    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
-  }
-  return s.split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+  return parseYamlListValue(raw);
 }
 function parseFrontmatter(lines = []) {
-  const fmEnd = frontmatterEnd(lines);
-  if (fmEnd <= 1 || lines[fmEnd - 1]?.trim() !== "---") {
-    return { fmEnd: 0, meta: {} };
-  }
-  const meta = {};
-  let activeKey = "";
-  for (const line of lines.slice(1, fmEnd - 1)) {
-    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
-    if (m) {
-      const key = m[1].toLowerCase();
-      const val = String(m[2] ?? "").trim();
-      if (val) {
-        activeKey = "";
-        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseListValue(val) : unYamlStr(val);
-      } else {
-        activeKey = key;
-        meta[key] = [];
-      }
-      continue;
-    }
-    const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && activeKey && Array.isArray(meta[activeKey])) {
-      const v = unYamlStr(item[1]).trim();
-      if (v) meta[activeKey].push(v);
-    }
-  }
-  return { fmEnd, meta };
+  return parseFrontmatterBlock(lines);
 }
 function extractOkfSummaryParts(source, {
   keys = OKF_SUMMARY_KEYS,
@@ -1361,14 +1375,6 @@ var MEMORY_RULES_TEMPLATE = [
 function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
-}
-function sliceFrontmatter(raw) {
-  const text = String(raw ?? "").replace(/\r\n/g, "\n");
-  const lines = text.split("\n");
-  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
-  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
 }
 var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
 var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
@@ -3125,7 +3131,7 @@ function loadNodeSqlite() {
 }
 
 // src/context-core/fts-index.js
-var FTS_SCHEMA_VERSION = 3;
+var FTS_SCHEMA_VERSION = 4;
 var MAX_BODY_CHARS = 48e3;
 function extractCjkBigrams(text) {
   const counts = /* @__PURE__ */ new Map();
@@ -3170,6 +3176,10 @@ function createTables(db) {
       is_private INTEGER NOT NULL,
       is_generated INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS doc_meta (
+      path TEXT PRIMARY KEY,
+      meta_json TEXT NOT NULL
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
       path UNINDEXED,
       title,
@@ -3188,24 +3198,59 @@ function createTables(db) {
     CREATE INDEX IF NOT EXISTS idx_cjk_bigrams_path ON cjk_bigrams(path);
   `);
 }
-function ensureSchema(db, { realVault, excludedKey, forceRebuild = false }) {
+function ensureSchema(db, { realVault, excludedKey, excludeAiLogs = true, forceRebuild = false }) {
   createTables(db);
   const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
   const curVer = getMeta.get("schema_version")?.v || "";
   const curExcl = getMeta.get("excluded_key")?.v || "";
-  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey;
+  const curExcludeAi = getMeta.get("exclude_ai_logs")?.v || "";
+  const wantExcludeAi = String(Boolean(excludeAiLogs));
+  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey || curExcludeAi !== wantExcludeAi;
   if (reset) {
-    db.exec("DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
+    db.exec("DROP TABLE IF EXISTS doc_meta; DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
     createTables(db);
     const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
     setMeta.run("schema_version", String(FTS_SCHEMA_VERSION));
     setMeta.run("excluded_key", excludedKey);
+    setMeta.run("exclude_ai_logs", wantExcludeAi);
     setMeta.run("vault", realVault);
     setMeta.run("sync_complete", "0");
   }
   return { reset };
 }
-function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
+function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 3000;");
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("sync_complete")?.v || "") !== "1") return { ok: false, entries: {}, updatedAt: 0 };
+    const rows = db.prepare("SELECT path, meta_json FROM doc_meta").all();
+    const entries = {};
+    for (const row of rows) {
+      try {
+        entries[row.path] = JSON.parse(row.meta_json);
+      } catch {
+        return { ok: false, entries: {}, updatedAt: 0 };
+      }
+    }
+    const updatedAt = Number(getMeta.get("updated_at")?.v) || 0;
+    return { ok: true, entries, updatedAt };
+  } catch {
+    return { ok: false, entries: {}, updatedAt: 0 };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+    }
+  }
+}
+function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries = {} } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return false;
   if (!fs5.existsSync(ftsFile)) return true;
@@ -3216,10 +3261,13 @@ function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
     if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return true;
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return true;
     if ((getMeta.get("sync_complete")?.v || "") !== "1") return true;
     const rows = db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all();
     const expectedKeys = Object.keys(entries);
     if (rows.length !== expectedKeys.length) return true;
+    const metaCount = Number(db.prepare("SELECT COUNT(*) AS n FROM doc_meta").get()?.n) || 0;
+    if (metaCount !== expectedKeys.length) return true;
     for (const row of rows) {
       const entry = Object.hasOwn(entries, row.path) ? entries[row.path] : null;
       if (!entry) return true;
@@ -3257,19 +3305,25 @@ function syncFtsIndex(ftsFile, {
   try {
     db.exec("BEGIN IMMEDIATE");
     try {
-      const { reset } = ensureSchema(db, { realVault, excludedKey, forceRebuild });
+      const { reset } = ensureSchema(db, { realVault, excludedKey, excludeAiLogs, forceRebuild });
       const existing = /* @__PURE__ */ new Map();
+      const existingMetaPaths = /* @__PURE__ */ new Set();
       if (!reset) {
         for (const row of db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all()) {
           existing.set(row.path, row);
         }
+        for (const row of db.prepare("SELECT path FROM doc_meta").all()) {
+          existingMetaPaths.add(row.path);
+        }
       }
       const delDoc = db.prepare("DELETE FROM docs WHERE path = ?");
+      const delDocMeta = db.prepare("DELETE FROM doc_meta WHERE path = ?");
       const delFts = db.prepare("DELETE FROM docs_fts WHERE path = ?");
       const delBigram = db.prepare("DELETE FROM cjk_bigrams WHERE path = ?");
       const upsertDoc = db.prepare(
         "INSERT OR REPLACE INTO docs (path, mtime_ms, size, is_private, is_generated) VALUES (?, ?, ?, ?, ?)"
       );
+      const upsertDocMeta = db.prepare("INSERT OR REPLACE INTO doc_meta (path, meta_json) VALUES (?, ?)");
       const insFts = db.prepare("INSERT INTO docs_fts (path, title, meta, body) VALUES (?, ?, ?, ?)");
       const insBigram = db.prepare("INSERT INTO cjk_bigrams (term, path, title_tf, meta_tf, body_tf) VALUES (?, ?, ?, ?, ?)");
       const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
@@ -3277,12 +3331,14 @@ function syncFtsIndex(ftsFile, {
       for (const rel of deletedPaths) {
         delBigram.run(rel);
         delFts.run(rel);
+        delDocMeta.run(rel);
         delDoc.run(rel);
       }
       for (const rel of existing.keys()) {
         if (!Object.hasOwn(entries, rel)) {
           delBigram.run(rel);
           delFts.run(rel);
+          delDocMeta.run(rel);
           delDoc.run(rel);
         }
       }
@@ -3290,7 +3346,11 @@ function syncFtsIndex(ftsFile, {
         const isPriv = entry.private ? 1 : 0;
         const isGen = entry.isGenerated ? 1 : 0;
         const prev = existing.get(rel);
-        if (prev && prev.mtime_ms === entry.mtimeMs && prev.size === entry.size && prev.is_private === isPriv && prev.is_generated === isGen) {
+        const docChanged = !prev || prev.mtime_ms !== entry.mtimeMs || prev.size !== entry.size || prev.is_private !== isPriv || prev.is_generated !== isGen;
+        if (docChanged || !existingMetaPaths.has(rel)) {
+          upsertDocMeta.run(rel, JSON.stringify(entry));
+        }
+        if (!docChanged) {
           continue;
         }
         if (isPriv || isGen) {
@@ -3317,6 +3377,7 @@ function syncFtsIndex(ftsFile, {
         upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
         if (isPrivateFrontmatter(raw)) {
           upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, 1, isGen);
+          upsertDocMeta.run(rel, JSON.stringify({ ...entry, private: true }));
           syncedCount++;
           continue;
         }
@@ -3340,6 +3401,8 @@ function syncFtsIndex(ftsFile, {
         }
         syncedCount++;
       }
+      setMeta.run("exclude_ai_logs", String(Boolean(excludeAiLogs)));
+      setMeta.run("updated_at", String(Date.now()));
       setMeta.run("sync_complete", skippedUnreadable === 0 ? "1" : "0");
       db.exec("COMMIT");
     } catch (err) {
@@ -3700,20 +3763,31 @@ function loadVaultIndex(vault, {
       stats: { ...inMem.builtIndex.stats, cacheHit: true, reindexedFiles: 0 }
     };
   }
+  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
+  const candidateFts = ftsFilePath(cacheFile);
   let prevEntries = null;
   let cacheHit = false;
   if (!forceRebuild) {
     if (inMem && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey) {
       prevEntries = inMem.entries;
       cacheHit = true;
-    } else if (shouldPersist && fs6.existsSync(cacheFile)) {
-      try {
-        const raw = JSON.parse(fs6.readFileSync(cacheFile, "utf8"));
-        if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
-          prevEntries = raw.entries;
+    } else if (shouldPersist) {
+      if (wantFts) {
+        const sqlMeta = loadFtsDocMeta(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs });
+        if (sqlMeta.ok) {
+          prevEntries = sqlMeta.entries;
           cacheHit = true;
         }
-      } catch {
+      }
+      if (!prevEntries && fs6.existsSync(cacheFile)) {
+        try {
+          const raw = JSON.parse(fs6.readFileSync(cacheFile, "utf8"));
+          if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
+            prevEntries = raw.entries;
+            if (!wantFts) cacheHit = true;
+          }
+        } catch {
+        }
       }
     }
   }
@@ -3739,27 +3813,11 @@ function loadVaultIndex(vault, {
   const deletedPaths = prevEntries ? Object.keys(prevEntries).filter((k) => !Object.hasOwn(nextEntries, k)) : [];
   const deletedCount = deletedPaths.length;
   MEM_CACHE2.set(memKey, { version: INDEX_VERSION, excludedKey: exclKey, entries: nextEntries });
-  if (shouldPersist && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs6.existsSync(cacheFile))) {
-    try {
-      fs6.mkdirSync(cacheDir, { recursive: true });
-      writeAtomicSync(cacheFile, JSON.stringify({
-        version: INDEX_VERSION,
-        vault: realVault,
-        excludedKey: exclKey,
-        excludeAiLogs: effectiveExcludeAiLogs,
-        updatedAt: Date.now(),
-        entries: nextEntries
-      }));
-    } catch {
-    }
-  }
   let ftsFile = "";
   let ftsEngine = "json-fallback";
-  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
   if (wantFts) {
-    const candidateFts = ftsFilePath(cacheFile);
     try {
-      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, entries: nextEntries });
+      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs, entries: nextEntries });
       if (needsFtsSync) {
         const res = syncFtsIndex(candidateFts, {
           realVault,
@@ -3784,6 +3842,21 @@ function loadVaultIndex(vault, {
       ftsEngine = "json-fallback";
     }
   }
+  if (shouldPersist && ftsEngine !== "sqlite-fts5" && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs6.existsSync(cacheFile))) {
+    try {
+      fs6.mkdirSync(cacheDir, { recursive: true });
+      writeAtomicSync(cacheFile, JSON.stringify({
+        version: INDEX_VERSION,
+        vault: realVault,
+        excludedKey: exclKey,
+        excludeAiLogs: effectiveExcludeAiLogs,
+        updatedAt: Date.now(),
+        entries: nextEntries
+      }));
+    } catch {
+    }
+  }
+  const effectiveCacheFile = ftsEngine === "sqlite-fts5" && ftsFile ? ftsFile : cacheFile;
   if (cacheHit && reindexedFiles === 0 && deletedCount === 0 && inMem?.builtIndex && inMem.ftsFile === ftsFile && inMem.ftsEngine === ftsEngine) {
     inMem.builtAt = Date.now();
     return {
@@ -3921,7 +3994,7 @@ function loadVaultIndex(vault, {
   const builtIndex = {
     vault: cleanVault,
     realVault,
-    cacheFile,
+    cacheFile: effectiveCacheFile,
     ftsFile,
     excludedDirs: excluded,
     byPath,

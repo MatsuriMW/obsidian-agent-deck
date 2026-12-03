@@ -6,6 +6,10 @@ import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor, isDelegatedSession,
 } from "./constants.js";
+import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
+import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
+import { maybeSaveUsageCacheSqlite } from "./usage-cache.js";
+import { applyScanDelta } from "./scan-worker-client.js";
 import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
 import { syncModelGroups } from "./model-groups.js";
@@ -129,7 +133,39 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     // incremental parsing. Read it separately, then replace only those files.
     const scoped = !!(agent && days);
     const usage = scoped ? new AgentUsage({ cfg: plugin.settings, settings: { ...plugin.settings, primaryAgents: [agent] } }) : plugin.usage;
-    const touched = await usage.scan({ since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) });
+    let touched = null;
+    let persistedInWorker = false;
+    const canUseWorker = !scoped
+      && Boolean(plugin.scanWorker)
+      && (!isTestRuntime() || Boolean(plugin._enableScanWorker))
+      && usage.scan === AgentUsage.prototype.scan;
+    if (canUseWorker) {
+      try {
+        const cleanSettings = JSON.parse(JSON.stringify(plugin.settings || {}));
+        for (const k of RUNTIME_STATE_KEYS) delete cleanSettings[k];
+        const workerRes = await plugin.scanWorker.scan({
+          cfg: cleanSettings,
+          settings: cleanSettings,
+          historyAgents: Array.isArray(usage.historyAgents) ? usage.historyAgents : [],
+          scanOpts: { since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) },
+          dbPath: plugin.localStateDb?.isOpen?.() ? plugin.localStateDb.dbPath : "",
+          cutoffChanged,
+        });
+        if (workerRes?.ok) {
+          applyScanDelta(usage, workerRes.delta);
+          usage.lastScan = workerRes.lastScan || usage.lastScan;
+          usage.errors = Array.isArray(workerRes.errors) ? workerRes.errors : [];
+          touched = new Set(workerRes.touched || []);
+          persistedInWorker = Boolean(workerRes.persistedInWorker);
+          if (persistedInWorker) usage.dirty = false;
+        }
+      } catch (workerErr) {
+        console.warn("[agent-deck] scan worker fallback:", workerErr?.message || workerErr);
+      }
+    }
+    if (!touched) {
+      touched = await usage.scan({ since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) });
+    }
     for (const day of initialDays || []) touched.add(day);
     if (plugin._unloaded) return;
     if (fullScan) plugin._scannedDayCutoff = dayCutoff;
@@ -154,7 +190,11 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     plugin.delegator.resolveHandoffs(plugin.usage);
     plugin.delegator.retryBackgroundResults?.();
     plugin.syncWorkbenchWaves?.().catch((e) => console.error("[agent-deck] wave sync", e));
-    plugin.usage.maybeSaveCache(plugin.usageCacheFile);
+    if (plugin.localStateDb?.isOpen?.()) {
+      if (!persistedInWorker) maybeSaveUsageCacheSqlite(plugin.usage, plugin.localStateDb);
+    } else {
+      plugin.usage.maybeSaveCache(plugin.usageCacheFile);
+    }
     const externalChanged = await plugin.refreshExternalState?.().catch(() => {});
     plugin.refreshUI();
     if (manual || touched.size || externalChanged || cutoffChanged) plugin.notifySpiral?.();
@@ -306,7 +346,7 @@ export function cleanJobs(plugin) {
       delete waves[id];
     }
   }
-  plugin.saveSettings();
+  saveRuntimeState(plugin, ["jobs", "workbenchWaves"]).catch(() => {});
   plugin.refreshUI();
 }
 
@@ -335,16 +375,79 @@ export function notifySpiral(plugin) {
   plugin.clientBridge?.notify?.();
 }
 
+export function initLocalStateDb(plugin, rawData = null) {
+  if (!plugin?.settings) return null;
+  const customPath = String(plugin._stateDbPath || "").trim();
+  const shouldOpen = Boolean(customPath)
+    || (!isTestRuntime() && Boolean(plugin.vaultPath) && fs.existsSync(plugin.vaultPath));
+  if (!shouldOpen) return null;
+  const dbPath = customPath || path.join(agentDeckHomeDir(), "state.sqlite");
+  const db = openLocalStateDb(dbPath);
+  if (!db) return null;
+  const vaultKey = vaultStateKey(plugin.vaultPath || "");
+  plugin.localStateDb = db;
+  plugin._vaultStateKey = vaultKey;
+
+  const { values, presentKeys } = db.getRuntimeState(vaultKey, RUNTIME_STATE_KEYS);
+  const migrate = {};
+  for (const key of RUNTIME_STATE_KEYS) {
+    if (presentKeys.has(key)) {
+      plugin.settings[key] = values[key];
+    } else if (rawData && Object.hasOwn(rawData, key) && rawData[key] !== undefined) {
+      migrate[key] = plugin.settings[key];
+    }
+  }
+  if (Object.keys(migrate).length) {
+    try { db.setRuntimeState(vaultKey, migrate); } catch { /* ignore */ }
+  }
+  plugin.jobs = plugin.settings.jobs && typeof plugin.settings.jobs === "object" && !Array.isArray(plugin.settings.jobs)
+    ? plugin.settings.jobs
+    : (plugin.settings.jobs = {});
+  return db;
+}
+
+export function saveRuntimeState(plugin, keys = RUNTIME_STATE_KEYS) {
+  if (!plugin?.settings) return Promise.resolve(false);
+  if (plugin.jobs && typeof plugin.jobs === "object") plugin.settings.jobs = plugin.jobs;
+  else if (!plugin.settings.jobs || typeof plugin.settings.jobs !== "object") plugin.settings.jobs = {};
+  if (plugin.localStateDb?.isOpen?.()) {
+    const patch = {};
+    for (const k of keys) {
+      if (plugin.settings[k] !== undefined) patch[k] = plugin.settings[k];
+    }
+    try {
+      plugin.localStateDb.setRuntimeState(plugin._vaultStateKey || vaultStateKey(plugin.vaultPath || ""), patch);
+      return Promise.resolve(true);
+    } catch (err) {
+      console.error("[agent-deck] runtime state save", err);
+    }
+  }
+  return plugin.saveSettings?.() ?? Promise.resolve(false);
+}
+
 export async function savePluginSettings(plugin) {
   syncModelGroups(plugin.settings, (agent) => plugin.agentEnabled(agent));
   if (plugin.jobs && typeof plugin.jobs === "object") plugin.settings.jobs = plugin.jobs;
   else if (!plugin.settings.jobs || typeof plugin.settings.jobs !== "object") plugin.settings.jobs = {};
-  await plugin.saveData({ ...plugin.settings, dayCutoff: plugin._standaloneDayCutoff ?? plugin.settings.dayCutoff });
+  const payload = { ...plugin.settings, dayCutoff: plugin._standaloneDayCutoff ?? plugin.settings.dayCutoff };
+  if (plugin.localStateDb?.isOpen?.()) {
+    const runtimePatch = {};
+    for (const k of RUNTIME_STATE_KEYS) {
+      if (payload[k] !== undefined) runtimePatch[k] = payload[k];
+      delete payload[k];
+    }
+    try {
+      plugin.localStateDb.setRuntimeState(plugin._vaultStateKey || vaultStateKey(plugin.vaultPath || ""), runtimePatch);
+    } catch (err) {
+      console.error("[agent-deck] runtime state flush", err);
+    }
+  }
+  await plugin.saveData(payload);
 }
 
 export function savePluginJobs(plugin) {
   if (plugin.jobs && typeof plugin.jobs === "object") plugin.settings.jobs = plugin.jobs;
-  plugin.saveSettings().catch(() => {});
+  saveRuntimeState(plugin, ["jobs"]).catch(() => {});
 }
 
 export function allModels(plugin, custom) {

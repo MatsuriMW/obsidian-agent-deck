@@ -178,7 +178,7 @@ export const TERMINAL_REGISTRY = [
 ];
 
 const TERMINAL_BY_ID = Object.fromEntries(TERMINAL_REGISTRY.map((entry) => [entry.id, entry]));
-export const TERMINAL_ORDER = TERMINAL_REGISTRY.slice().sort((a, b) => a.autoOrder - b.autoOrder).map((e) => e.id);
+const TERMINAL_ORDER = TERMINAL_REGISTRY.slice().sort((a, b) => a.autoOrder - b.autoOrder).map((e) => e.id);
 export const TERMINAL_NAME = Object.fromEntries(TERMINAL_REGISTRY.map((e) => [e.id, e.label()]));
 
 export function getTerminalOptions(platform = process.platform) {

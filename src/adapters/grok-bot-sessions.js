@@ -198,7 +198,7 @@ function unescapeGrokPathContent(text) {
   return String(text || "").replace(/\\([ \\~])/g, "$1").trim();
 }
 
-export function normalizeGrokBotEntry(entry) {
+function normalizeGrokBotEntry(entry) {
   if (!entry || typeof entry !== "object") return null;
   const at = Number(entry.timestampMs) || 0;
   const seq = Number(entry.seq) || 0;

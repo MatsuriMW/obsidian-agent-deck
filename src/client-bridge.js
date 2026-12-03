@@ -147,6 +147,32 @@ export function drainCommandDir(cmdDir, plugin) {
 }
 
 /**
+ * Async variant of `drainCommandDir` for periodic UI timers off the sync FS path.
+ */
+export async function drainCommandDirAsync(cmdDir, plugin) {
+  if (!cmdDir) return false;
+  let changed = false;
+  let names;
+  try {
+    names = (await fs.promises.readdir(cmdDir)).filter((n) => n.endsWith(".json")).sort();
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    const filePath = path.join(cmdDir, name);
+    try {
+      const raw = await fs.promises.readFile(filePath, "utf8");
+      await fs.promises.unlink(filePath).catch(() => {});
+      const cmd = JSON.parse(raw);
+      if (applyClientCommand(plugin, cmd).changed) changed = true;
+    } catch {
+      await fs.promises.unlink(filePath).catch(() => {});
+    }
+  }
+  return changed;
+}
+
+/**
  * Build a normalized session list for host/companion consumers (`plugin.api.getSessions`).
  * Filters out restart-stale jobs unless backed by an active runner so non-running jobs
  * stay idle rather than falsely claiming live activity.

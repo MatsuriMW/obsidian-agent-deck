@@ -12,7 +12,7 @@ const AD_COMMENT_RE = /(?:[ \t]*<!--\s*ad-[a-z0-9-]+(?::[^>]+)?\s*-->)+[ \t]*$/g
 const SEP_ONLY_RE = /^(?:\s*(?:[-*+]|\d+[.)])?\s*[-_*]{3,}\s*)+$/;
 const TASK_KW_RE = new RegExp(`^(?:${TASK_KWS})\\b\\s*`, "i");
 
-export function inferEvidenceDate(path) {
+function inferEvidenceDate(path) {
   const m = /(\d{4})[-_](\d{2})[-_](\d{2})/.exec(String(path || ""));
   if (!m) return "";
   const [, y, mo, d] = m;
@@ -44,7 +44,7 @@ function projectFromLine(rawLine) {
   return "";
 }
 
-export function inferEvidenceProject(line, stack = []) {
+function inferEvidenceProject(line, stack = []) {
   const direct = projectFromLine(line);
   if (direct) return direct;
   for (let i = stack.length - 1; i >= 0; i--) {

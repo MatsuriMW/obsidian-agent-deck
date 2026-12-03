@@ -5,8 +5,8 @@
 //   · 父会话不在列表里（列表按 agent/项目分过组，或父已归档）→ 子卡留在顶层，不假装有父；
 //   · 环（A 的父是 B、B 的父是 A）→ 都不嵌套，按原顺序当顶层，卡片一条都不许丢。
 
-export const keyOfSession = (s) => String(s?.sid || "");
-export const parentOfSession = (s) => String(s?.parentSid || "");
+const keyOfSession = (s) => String(s?.sid || "");
+const parentOfSession = (s) => String(s?.parentSid || "");
 
 // 返回 { order, depth }：order 是整份列表里的先序序号（用于把子卡挪到父卡后面），depth 是缩进层级。
 export function treePlan(items = [], keyOf = keyOfSession, parentOf = parentOfSession) {

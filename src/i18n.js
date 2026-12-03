@@ -17,6 +17,8 @@
 import en from "./locales/en.js";
 import zhTW from "./locales/zh-TW.js";
 
+const resolveTable = (src) => (typeof src === "function" ? src() : src);
+
 let cached = null;
 let preferred = "auto";
 const customLocales = new Map();
@@ -77,7 +79,7 @@ export function exportLocaleTemplate() {
       note: "Translate the values below, rename this file to e.g. ja.json or ko.json in Agent Deck/locales/, then click Rescan in Settings → About → UI Language. Plugin updates will not overwrite files in this folder.",
     },
   };
-  for (const [key, enValue] of Object.entries(en)) out[key] = enValue;
+  for (const [key, enValue] of Object.entries(resolveTable(en))) out[key] = enValue;
   return JSON.stringify(out, null, 2) + "\n";
 }
 
@@ -124,11 +126,11 @@ export function t(key, vars) {
   let text = key;
   const lang = currentLanguage();
   if (lang === "en") {
-    const hit = en[key];
+    const hit = resolveTable(en)[key];
     if (typeof hit === "string" && hit) text = hit;
   } else if (lang === "zh-TW") {
     const override = customLocales.get("zh-TW")?.strings?.[key];
-    const hit = typeof override === "string" && override ? override : zhTW[key];
+    const hit = typeof override === "string" && override ? override : resolveTable(zhTW)[key];
     if (typeof hit === "string" && hit) text = hit;
   } else if (lang !== "zh") {
     const pack = customLocales.get(lang);
@@ -136,7 +138,7 @@ export function t(key, vars) {
     if (typeof customHit === "string" && customHit) {
       text = customHit;
     } else if (!lang.toLowerCase().startsWith("zh")) {
-      const enHit = en[key];
+      const enHit = resolveTable(en)[key];
       if (typeof enHit === "string" && enHit) text = enHit;
     }
   }
@@ -146,5 +148,3 @@ export function t(key, vars) {
     return value === undefined || value === null ? match : String(value);
   });
 }
-
-export default t;

@@ -16,7 +16,7 @@ import { parseLinkLine } from "./menubar-state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
-export const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;
+const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;
 
 export function openConversation(plugin, session) {
   const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));

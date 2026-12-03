@@ -18,14 +18,14 @@ export function geminiCliHome(homeDir = os.homedir(), env = process.env) {
 
 const parseIsoMs = (value) => toEpochMs(value);
 
-export function stripGeminiInjectedContext(text) {
+function stripGeminiInjectedContext(text) {
   return String(text || "")
     .replace(/<session_context>[\s\S]*?<\/session_context>/gi, "")
     .replace(/<hook_context>[\s\S]*?<\/hook_context>/gi, "")
     .trim();
 }
 
-export function extractGeminiText(content) {
+function extractGeminiText(content) {
   if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
   const parts = [];
@@ -93,6 +93,69 @@ export function discoverGeminiCliSessions(opts = {}) {
       const filePath = path.join(chatsDir, name);
       let st;
       try { st = fs.statSync(filePath); } catch { continue; }
+      if (!st.isFile() || st.size <= 0) continue;
+      sessions.push({
+        slug,
+        cwd,
+        filePath,
+        isJsonl: name.endsWith(".jsonl"),
+        mtimeMs: st.mtimeMs || 0,
+        size: st.size || 0,
+      });
+    }
+  }
+
+  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.filePath.localeCompare(b.filePath));
+  return { baseDir, sessions };
+}
+
+export async function discoverGeminiCliSessionsAsync(opts = {}) {
+  const fsp = fs.promises;
+  const baseDir = opts.baseDir || geminiCliHome(opts.homeDir, opts.env);
+  const tmpDir = path.join(baseDir, "tmp");
+  let projectDirs;
+  try {
+    projectDirs = await fsp.readdir(tmpDir, { withFileTypes: true });
+  } catch {
+    return { baseDir, sessions: [] };
+  }
+
+  const projectMap = new Map();
+  try {
+    const raw = JSON.parse(await fsp.readFile(path.join(baseDir, "projects.json"), "utf8"));
+    const projects = raw?.projects;
+    if (projects && typeof projects === "object") {
+      for (const [absPath, slug] of Object.entries(projects)) {
+        if (typeof slug === "string" && slug.trim() && typeof absPath === "string" && absPath.trim()) {
+          projectMap.set(slug.trim(), absPath.trim());
+        }
+      }
+    }
+  } catch { /* optional */ }
+
+  const sessions = [];
+  for (const ent of projectDirs) {
+    if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+    const slug = ent.name;
+    const projDir = path.join(tmpDir, slug);
+    const chatsDir = path.join(projDir, "chats");
+    let files;
+    try {
+      files = await fsp.readdir(chatsDir);
+    } catch {
+      continue;
+    }
+
+    let cwd = projectMap.get(slug) || "";
+    if (!cwd) {
+      try { cwd = (await fsp.readFile(path.join(projDir, ".project_root"), "utf8")).trim(); } catch { /* optional */ }
+    }
+
+    for (const name of files) {
+      if (!name.startsWith("session-") || (!name.endsWith(".jsonl") && !name.endsWith(".json"))) continue;
+      const filePath = path.join(chatsDir, name);
+      let st;
+      try { st = await fsp.stat(filePath); } catch { continue; }
       if (!st.isFile() || st.size <= 0) continue;
       sessions.push({
         slug,

@@ -2,12 +2,12 @@ import { formatDate, dailyNotesOptions } from "./constants.js";
 import { fencedLines } from "./outline.js";
 
 export const AI_ANCHOR_COMMENT = "<!-- agent-deck:ai-anchor -->";
-export const AI_PLACEHOLDER_RE = /\{\{\s*ai\s*\}\}/i;
+const AI_PLACEHOLDER_RE = /\{\{\s*ai\s*\}\}/i;
 const AI_MARKER_RE = /(<!--\s*agent-deck:ai-anchor\s*-->|\{\{\s*ai\s*\}\})/i;
 
-export const JOURNAL_MODES = ["auto", "manual"];
-export const TEMPLATE_SOURCES = ["obsidian", "file", "custom", "none"];
-export const AI_PLACEMENTS = ["bottom", "top", "after-heading", "placeholder"];
+const JOURNAL_MODES = ["auto", "manual"];
+const TEMPLATE_SOURCES = ["obsidian", "file", "custom", "none"];
+const AI_PLACEMENTS = ["bottom", "top", "after-heading", "placeholder"];
 
 export const DEFAULT_JOURNAL_POLICY = {
   configured: false,

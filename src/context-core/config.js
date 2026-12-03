@@ -11,9 +11,9 @@ import { stripWinPrefix, realPathSafe } from "../platform.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
-export const PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
+const PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
 
-export function resolveNearestRealPath(p) {
+function resolveNearestRealPath(p) {
   const clean = stripWinPrefix(path.resolve(p));
   if (fs.existsSync(clean)) return realPathSafe(clean);
   const pending = [];

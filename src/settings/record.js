@@ -29,12 +29,12 @@ import {
 
 const HOTKEY_MOD_SYMBOL = { control: "⌃", option: "⌥", shift: "⇧", command: "⌘", ctrl: "⌃", alt: "⌥", cmd: "⌘" };
 
-export function hotkeyDisplay(spec) {
+function hotkeyDisplay(spec) {
   const parts = String(spec || DEFAULTS.menuBarHotkey).split("+").map((x) => x.trim()).filter(Boolean);
   return parts.map((p) => HOTKEY_MOD_SYMBOL[p.toLowerCase()] || p.toUpperCase()).join("");
 }
 
-export function hotkeyKeyFromEvent(event) {
+function hotkeyKeyFromEvent(event) {
   const key = String(event.key || "");
   if (/^[a-zA-Z]$/.test(key)) return key.toUpperCase();
   if (/^[0-9]$/.test(key)) return key;
@@ -42,7 +42,7 @@ export function hotkeyKeyFromEvent(event) {
   return null;
 }
 
-export function hotkeySpecFromEvent(event, key) {
+function hotkeySpecFromEvent(event, key) {
   const mods = [];
   if (event.ctrlKey) mods.push("control");
   if (event.altKey) mods.push("option");
@@ -250,7 +250,7 @@ const TRACKING_FORMAT_SHORT = {
   "codex-jsonl": () => "Codex JSONL",
 };
 
-export function renderCustomTrackingSection(tab, parent) {
+function renderCustomTrackingSection(tab, parent) {
   const p = tab.plugin;
   const s = p.settings;
   const list = (s.customTrackingAgents ||= []);

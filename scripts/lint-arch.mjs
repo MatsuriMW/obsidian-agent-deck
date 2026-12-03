@@ -615,7 +615,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkDocBloat(root));
   errors.push(...runDesignLint(root).errors);
 
-  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod] = await Promise.all([
+  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod, localStateDbMod] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
     import(pathToFileURL(path.join(srcDir, "host-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
@@ -624,6 +624,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     import(pathToFileURL(path.join(srcDir, "harness-detect.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/vault-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
+    import(pathToFileURL(path.join(srcDir, "local-state-db.js")).href),
   ]);
 
   errors.push(...checkHostAndProtocolContracts({
@@ -650,6 +651,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     HARNESS_DETECTION_VERSION: harnessDetectMod.HARNESS_DETECTION_VERSION,
     SUMMARY_VERSION: storeMod.SUMMARY_VERSION,
     USAGE_CACHE_VERSION: cacheMod.USAGE_CACHE_VERSION,
+    LOCAL_STATE_DB_VERSION: localStateDbMod.LOCAL_STATE_DB_VERSION,
     INDEX_VERSION: vaultIndexMod.INDEX_VERSION,
     FTS_SCHEMA_VERSION: ftsMod.FTS_SCHEMA_VERSION,
     PLUGIN_API_VERSION: clientBridgeMod.PLUGIN_API_VERSION,

@@ -1,0 +1,285 @@
+// Unified local WAL-mode SQLite store (~/.agent-deck/state.sqlite) for volatile
+// plugin runtime state and incremental session parse caches.
+// All tables are derived or local-only; Markdown remains the sole source of truth.
+
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { loadNodeSqlite } from "./sqlite.js";
+
+export const LOCAL_STATE_DB_VERSION = 1;
+export const RUNTIME_STATE_KEYS = Object.freeze([
+  "jobs",
+  "autoLogState",
+  "autoLogSeen",
+  "workbenchWaves",
+  "lastScan",
+]);
+
+/** Derive a deterministic 16-hex vault partition key (case-insensitive on Windows). */
+export function vaultStateKey(vaultPath = "") {
+  const raw = String(vaultPath || "").trim();
+  if (!raw) return "default";
+  const resolved = path.resolve(raw);
+  const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  return createHash("sha256").update(norm).digest("hex").slice(0, 16);
+}
+
+function createSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS meta (
+      k TEXT PRIMARY KEY,
+      v TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS runtime_state (
+      vault_key TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (vault_key, key)
+    );
+    CREATE TABLE IF NOT EXISTS usage_files (
+      cache_key TEXT NOT NULL,
+      path TEXT NOT NULL,
+      agent TEXT NOT NULL,
+      mtime REAL NOT NULL,
+      size INTEGER NOT NULL,
+      offset INTEGER NOT NULL,
+      payload_json TEXT NOT NULL,
+      PRIMARY KEY (cache_key, path)
+    );
+    CREATE TABLE IF NOT EXISTS usage_meta (
+      cache_key TEXT NOT NULL,
+      sid TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      PRIMARY KEY (cache_key, sid)
+    );
+    CREATE TABLE IF NOT EXISTS usage_kv (
+      cache_key TEXT NOT NULL,
+      k TEXT NOT NULL,
+      value_json TEXT NOT NULL,
+      PRIMARY KEY (cache_key, k)
+    );
+  `);
+}
+
+function initDatabase(DatabaseSync, dbPath) {
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    createSchema(db);
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    const curVer = getMeta.get("schema_version")?.v || "";
+    if (curVer !== String(LOCAL_STATE_DB_VERSION)) {
+      db.exec("DROP TABLE IF EXISTS usage_files; DROP TABLE IF EXISTS usage_meta; DROP TABLE IF EXISTS usage_kv;");
+      createSchema(db);
+      db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run("schema_version", String(LOCAL_STATE_DB_VERSION));
+    }
+    db.exec("COMMIT");
+    return db;
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    try { db.close(); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+function quarantineCorruptDb(dbPath) {
+  const stamp = Date.now();
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const file = `${dbPath}${suffix}`;
+    try {
+      if (!fs.existsSync(file)) continue;
+      if (suffix) fs.unlinkSync(file);
+      else fs.renameSync(file, `${file}.corrupt-${stamp}`);
+    } catch {
+      try { fs.unlinkSync(file); } catch { /* ignore */ }
+    }
+  }
+}
+
+/**
+ * Open or initialize the unified local SQLite state/cache database.
+ * Returns `null` when `node:sqlite` is unavailable so callers can degrade cleanly.
+ */
+export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
+  const cleanPath = String(dbPath || "").trim();
+  if (!cleanPath) return null;
+  const sqlite = loadSqlite();
+  if (!sqlite?.DatabaseSync) return null;
+
+  fs.mkdirSync(path.dirname(cleanPath), { recursive: true });
+  let db;
+  try {
+    db = initDatabase(sqlite.DatabaseSync, cleanPath);
+  } catch {
+    try {
+      quarantineCorruptDb(cleanPath);
+      db = initDatabase(sqlite.DatabaseSync, cleanPath);
+    } catch {
+      return null;
+    }
+  }
+
+  let closed = false;
+  const isOpen = () => !closed && Boolean(db);
+
+  const getRuntimeState = (vaultKey, keys = RUNTIME_STATE_KEYS) => {
+    const values = {};
+    const presentKeys = new Set();
+    if (!isOpen()) return { values, presentKeys };
+    const vk = String(vaultKey || "default");
+    const want = new Set(Array.isArray(keys) ? keys : RUNTIME_STATE_KEYS);
+    const rows = db.prepare("SELECT key, value_json FROM runtime_state WHERE vault_key = ?").all(vk);
+    for (const row of rows) {
+      if (!want.has(row.key)) continue;
+      try {
+        values[row.key] = JSON.parse(row.value_json);
+        presentKeys.add(row.key);
+      } catch { /* ignore corrupt entry */ }
+    }
+    return { values, presentKeys };
+  };
+
+  const setRuntimeState = (vaultKey, entries = {}) => {
+    if (!isOpen() || !entries || typeof entries !== "object") return false;
+    const pairs = Object.entries(entries).filter(([k, v]) => k && v !== undefined);
+    if (!pairs.length) return true;
+    const vk = String(vaultKey || "default");
+    const now = Date.now();
+    const upsert = db.prepare(
+      "INSERT OR REPLACE INTO runtime_state (vault_key, key, value_json, updated_at) VALUES (?, ?, ?, ?)",
+    );
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [k, v] of pairs) {
+        upsert.run(vk, k, JSON.stringify(v), now);
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  };
+
+  const loadUsageCache = (cacheKey) => {
+    if (!isOpen()) return null;
+    const ck = String(cacheKey || "cutoff:0");
+    const kvRows = db.prepare("SELECT k, value_json FROM usage_kv WHERE cache_key = ?").all(ck);
+    if (!kvRows.length) return null;
+    const kv = {};
+    for (const row of kvRows) {
+      try { kv[row.k] = JSON.parse(row.value_json); } catch { return null; }
+    }
+    if (kv.v === undefined) return null;
+    const fileRows = db.prepare("SELECT path, payload_json FROM usage_files WHERE cache_key = ?").all(ck);
+    const metaRows = db.prepare("SELECT sid, payload_json FROM usage_meta WHERE cache_key = ?").all(ck);
+    const files = [];
+    for (const row of fileRows) {
+      try {
+        files.push({ path: row.path, payloadJson: row.payload_json, entry: JSON.parse(row.payload_json) });
+      } catch { /* skip corrupt row */ }
+    }
+    const meta = [];
+    for (const row of metaRows) {
+      try {
+        meta.push({ sid: row.sid, payloadJson: row.payload_json, entry: JSON.parse(row.payload_json) });
+      } catch { /* skip corrupt row */ }
+    }
+    return { kv, files, meta };
+  };
+
+  const syncUsageCache = (cacheKey, {
+    kv = {},
+    upsertedFiles = [],
+    deletedFilePaths = [],
+    upsertedMeta = [],
+    deletedMetaSids = [],
+    reset = false,
+  } = {}) => {
+    if (!isOpen()) return false;
+    const ck = String(cacheKey || "cutoff:0");
+    const delFile = db.prepare("DELETE FROM usage_files WHERE cache_key = ? AND path = ?");
+    const upsertFile = db.prepare(
+      "INSERT OR REPLACE INTO usage_files (cache_key, path, agent, mtime, size, offset, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    const delMeta = db.prepare("DELETE FROM usage_meta WHERE cache_key = ? AND sid = ?");
+    const upsertMeta = db.prepare(
+      "INSERT OR REPLACE INTO usage_meta (cache_key, sid, payload_json) VALUES (?, ?, ?)",
+    );
+    const upsertKv = db.prepare(
+      "INSERT OR REPLACE INTO usage_kv (cache_key, k, value_json) VALUES (?, ?, ?)",
+    );
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (reset) {
+        db.prepare("DELETE FROM usage_files WHERE cache_key = ?").run(ck);
+        db.prepare("DELETE FROM usage_meta WHERE cache_key = ?").run(ck);
+        db.prepare("DELETE FROM usage_kv WHERE cache_key = ?").run(ck);
+      }
+      for (const p of deletedFilePaths) delFile.run(ck, p);
+      for (const f of upsertedFiles) {
+        upsertFile.run(
+          ck,
+          f.path,
+          String(f.agent || ""),
+          Number(f.mtime) || 0,
+          Number(f.size) || 0,
+          Number(f.offset) || 0,
+          f.payloadJson,
+        );
+      }
+      for (const sid of deletedMetaSids) delMeta.run(ck, sid);
+      for (const m of upsertedMeta) upsertMeta.run(ck, m.sid, m.payloadJson);
+      for (const [k, v] of Object.entries(kv || {})) {
+        if (v !== undefined) upsertKv.run(ck, k, JSON.stringify(v));
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  };
+
+  const clearUsageCache = (cacheKey = null) => {
+    if (!isOpen()) return false;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (cacheKey) {
+        const ck = String(cacheKey);
+        db.prepare("DELETE FROM usage_files WHERE cache_key = ?").run(ck);
+        db.prepare("DELETE FROM usage_meta WHERE cache_key = ?").run(ck);
+        db.prepare("DELETE FROM usage_kv WHERE cache_key = ?").run(ck);
+      } else {
+        db.exec("DELETE FROM usage_files; DELETE FROM usage_meta; DELETE FROM usage_kv;");
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  };
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    try { db?.close(); } catch { /* already closed */ }
+    db = null;
+  };
+
+  return {
+    dbPath: cleanPath,
+    isOpen,
+    getRuntimeState,
+    setRuntimeState,
+    loadUsageCache,
+    syncUsageCache,
+    clearUsageCache,
+    close,
+  };
+}

@@ -1,5 +1,5 @@
 // A setting change applies to rounds that start afterwards, including existing sessions.
-export const logDetail = value => ['standard', 'detailed'].includes(value) ? value : 'brief';
+const logDetail = value => ['standard', 'detailed'].includes(value) ? value : 'brief';
 export function changeLogDetail(settings, value, at = Date.now()) {
   const previous = logDetail(settings.autoLogDetail), next = logDetail(value);
   if (previous === next) return;

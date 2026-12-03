@@ -14,7 +14,7 @@ import path from "path";
 import os from "os";
 import { expandHome, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../platform.js";
 
-export function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
+function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   if (env?.DOUBAOWORK_DATA_DIR) return [expandHome(env.DOUBAOWORK_DATA_DIR, homeDir)];
   if (platform === "darwin") return [path.join(osUserDataDir({ homeDir, platform, env }), "DoubaoWork")];
   if (platform === "win32") {
@@ -38,7 +38,7 @@ export function doubaoWorkDataDir(homeDir = os.homedir(), platform = process.pla
   return dirs[0] || "";
 }
 
-export function doubaoWorkIndexedDbDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
+function doubaoWorkIndexedDbDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   const roots = doubaoWorkDataDirs(homeDir, platform, env);
   const found = [];
   const seen = new Set();
@@ -362,6 +362,60 @@ export function discoverDoubaoWorkConversations(opts = {}) {
 
       let raw;
       try { raw = fs.readFileSync(filePath); } catch { continue; }
+      const buffers = name.endsWith(".ldb") ? extractLdbBuffers(raw) : [raw];
+      for (const buf of buffers) {
+        for (const conv of parseDoubaoWorkBuffer(buf)) {
+          const prev = merged.get(conv.id);
+          if (!prev || conv.lastAt > prev.lastAt || (conv.lastAt === prev.lastAt && conv.title && !prev.title)) {
+            merged.set(conv.id, {
+              ...conv,
+              startedAt: prev ? Math.min(prev.startedAt, conv.startedAt) : conv.startedAt,
+              filePath,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const conversations = [...merged.values()].sort((a, b) => (b.lastAt - a.lastAt) || a.id.localeCompare(b.id));
+  return { indexedDbDir: primaryDir, conversations, mtimeMs: maxMtime, size: totalSize };
+}
+
+export async function discoverDoubaoWorkConversationsAsync(opts = {}) {
+  const fsp = fs.promises;
+  const idbDirs = opts.indexedDbDir
+    ? [opts.indexedDbDir]
+    : doubaoWorkIndexedDbDirs(opts.homeDir, opts.platform, opts.env);
+  const primaryDir = idbDirs[0] || doubaoWorkIndexedDbDir(opts.homeDir, opts.platform, opts.env);
+  if (!idbDirs.length) return { indexedDbDir: primaryDir, conversations: [], mtimeMs: 0, size: 0 };
+
+  const merged = new Map();
+  let maxMtime = 0;
+  let totalSize = 0;
+
+  for (const idbDir of idbDirs) {
+    let names;
+    try {
+      names = await fsp.readdir(idbDir);
+    } catch {
+      continue;
+    }
+
+    const dataFiles = names
+      .filter((n) => n.endsWith(".log") || n.endsWith(".ldb"))
+      .sort();
+
+    for (const name of dataFiles) {
+      const filePath = path.join(idbDir, name);
+      let st;
+      try { st = await fsp.stat(filePath); } catch { continue; }
+      if (st.size <= 0 || st.size > 64 * 1024 * 1024) continue;
+      totalSize += st.size;
+      if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs;
+
+      let raw;
+      try { raw = await fsp.readFile(filePath); } catch { continue; }
       const buffers = name.endsWith(".ldb") ? extractLdbBuffers(raw) : [raw];
       for (const buf of buffers) {
         for (const conv of parseDoubaoWorkBuffer(buf)) {

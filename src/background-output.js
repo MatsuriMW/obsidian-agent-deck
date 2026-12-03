@@ -5,7 +5,7 @@ import * as J from "./journal.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 import { t } from "./i18n.js";
 
-export const BACKGROUND_INLINE_LIMIT = 500;
+const BACKGROUND_INLINE_LIMIT = 500;
 
 // Remove note locators and plugin bookkeeping, preserving code and working links.
 export function cleanBackgroundText(raw, job = {}) {

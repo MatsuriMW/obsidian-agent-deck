@@ -3,10 +3,10 @@
 
 export const LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
 export const TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
-export const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
+const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 // 与 WIKILINK_RE 相同，但包含 `![[...]]` 嵌入引用；上下文解析用，统计/归档仍按 WIKILINK_RE 排除镜像。
 const EMBED_WIKILINK_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
-export const MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
+const MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 
 export function parseMirrorRef(line) {
   const m = MIRROR_LINE_RE.exec(String(line || ""));
@@ -62,6 +62,58 @@ export function unYamlStr(value) {
     return text.slice(1, -1).replace(/''/g, "'");
   }
   return text;
+}
+
+/** Split raw Markdown text into normalized frontmatter and body line slices without altering original content. */
+export function sliceFrontmatter(raw) {
+  const text = String(raw ?? "").replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
+  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
+}
+
+/** Parse a scalar or inline/YAML array value into trimmed unquoted strings. */
+export function parseYamlListValue(raw) {
+  if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
+  const s = String(raw || "").trim();
+  if (!s) return [];
+  if (s.startsWith("[") && s.endsWith("]")) {
+    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+  }
+  return s.split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+}
+
+/** Parse YAML frontmatter key/value pairs from normalized lines into `{ fmEnd, meta }`. */
+export function parseFrontmatterBlock(lines = []) {
+  const fmEnd = frontmatterEnd(lines);
+  if (fmEnd <= 1 || lines[fmEnd - 1]?.trim() !== "---") {
+    return { fmEnd: 0, meta: {} };
+  }
+  const meta = {};
+  let activeKey = "";
+  for (const line of lines.slice(1, fmEnd - 1)) {
+    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
+    if (m) {
+      const key = m[1].toLowerCase();
+      const val = String(m[2] ?? "").trim();
+      if (val) {
+        activeKey = "";
+        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseYamlListValue(val) : unYamlStr(val);
+      } else {
+        activeKey = key;
+        meta[key] = [];
+      }
+      continue;
+    }
+    const item = /^\s+-\s*(.*)$/.exec(line);
+    if (item && activeKey && Array.isArray(meta[activeKey])) {
+      const v = unYamlStr(item[1]).trim();
+      if (v) meta[activeKey].push(v);
+    }
+  }
+  return { fmEnd, meta };
 }
 
 export function ownersOf(lines, fenced = null) {

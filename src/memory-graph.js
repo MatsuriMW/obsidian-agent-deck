@@ -1,7 +1,7 @@
 // Pure Obsidian Graph & OKF link helpers for Dream memories.
 // Zero Obsidian / Node / src imports so it remains a cycle-free leaf module.
 
-export const CONCEPT_STOPWORDS = new Set([
+const CONCEPT_STOPWORDS = new Set([
   "ai", "agent", "llm", "app", "web", "api", "ui", "ux", "mac", "ios", "todo", "done", "note", "notes",
   "work", "code", "test", "git", "日常", "口径", "自我", "历史", "记忆", "开发", "用户", "方法", "系统",
   "工具", "项目", "概念", "问题", "记录", "内容", "设计", "视频", "文章", "学习", "投资", "管理", "工作",

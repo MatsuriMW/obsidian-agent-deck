@@ -27,7 +27,7 @@ export function parseSessionTitleReply(raw) {
   return s.slice(0, 64);
 }
 
-export function buildSessionTitlePrompt(session) {
+function buildSessionTitlePrompt(session) {
   const firstPrompt = cleanUserPrompt(session?.rounds?.[0]?.ask || session?.text || "").replace(/\s+/g, " ").trim().slice(0, 420);
   const replySample = String(session?.rounds?.[0]?.said || session?.lastText || "").replace(/\s+/g, " ").trim().slice(0, 260);
   const project = String(session?.project || "").trim();

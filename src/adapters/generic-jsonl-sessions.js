@@ -51,7 +51,7 @@ function firstNonEmpty(...vals) {
   return "";
 }
 
-export function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
+function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return null;
 
   const ev = String(d.event || d.hook_event_name || d.type || "").trim();
@@ -615,7 +615,7 @@ function readHeadLines(filePath, maxBytes = 16384, maxLines = 30) {
   }
 }
 
-export function detectJsonlFormat(filePath) {
+function detectJsonlFormat(filePath) {
   const lower = String(filePath || "").toLowerCase();
   if (!lower.endsWith(".jsonl")) return "";
   const lines = readHeadLines(filePath);
@@ -656,6 +656,20 @@ export function hasSqliteMagicHeader(dbPath) {
     if (fd !== undefined) {
       try { fs.closeSync(fd); } catch { /* ignore */ }
     }
+  }
+}
+
+export async function hasSqliteMagicHeaderAsync(dbPath) {
+  let fh;
+  try {
+    fh = await fs.promises.open(dbPath, "r");
+    const buf = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(buf, 0, 16, 0);
+    return bytesRead === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+  } catch {
+    return false;
+  } finally {
+    await fh?.close().catch(() => {});
   }
 }
 

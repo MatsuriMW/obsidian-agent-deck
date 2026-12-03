@@ -32,7 +32,7 @@ for (const [id, info] of Object.entries(AGENTS)) {
   }
 }
 
-export function agentFromLabel(raw) {
+function agentFromLabel(raw) {
   const key = String(raw || "").trim().toLowerCase();
   if (!key) return "";
   if (AGENT_BY_LABEL.has(key)) return AGENT_BY_LABEL.get(key);

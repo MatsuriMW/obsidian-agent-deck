@@ -1,7 +1,7 @@
 // Non-intrusive GitHub Releases update checker for Agent Deck.
 
-export const RELEASES_API_URL = "https://api.github.com/repos/MatsuriMW/obsidian-agent-deck/releases/latest";
-export const RELEASES_PAGE_URL = "https://github.com/MatsuriMW/obsidian-agent-deck/releases/latest";
+const RELEASES_API_URL = "https://api.github.com/repos/MatsuriMW/obsidian-agent-deck/releases/latest";
+const RELEASES_PAGE_URL = "https://github.com/MatsuriMW/obsidian-agent-deck/releases/latest";
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const UPDATE_CHECK_POLL_MS = 60 * 60 * 1000;
 

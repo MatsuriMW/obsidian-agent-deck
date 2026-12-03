@@ -10,13 +10,14 @@ import path from "path";
 import crypto from "crypto";
 import { execFile, spawn } from "child_process";
 import source from "./menubar.swift";
+const getSwiftSource = () => (typeof source === "function" ? source() : source);
 import { agentImageBuffer } from "./agent-assets.js";
 import { AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { ManagedTimers, safeRun } from "./runtime-guard.js";
 import { agentDeckHomeDir, renameWithRetrySync } from "./platform.js";
 import { isDesktopHost } from "./host-bridge.js";
-import { drainCommandDir } from "./client-bridge.js";
+import { drainCommandDir, drainCommandDirAsync } from "./client-bridge.js";
 
 const fsp = fs.promises;
 
@@ -85,6 +86,14 @@ export class MenuBarBridge {
       && this.plugin.settings.showMenuBar !== false;
   }
 
+  async isAliveAsync() {
+    try {
+      const pid = Number((await fsp.readFile(this.pidPath, "utf8")).trim());
+      if (pid > 0) { process.kill(pid, 0); return true; }
+    } catch { /* not running */ }
+    return false;
+  }
+
   isAlive() {
     try {
       const pid = Number(fs.readFileSync(this.pidPath, "utf8").trim());
@@ -95,7 +104,7 @@ export class MenuBarBridge {
 
   async start() {
     if (!this.enabled) return;
-    if (this.timer && this.isAlive()) { this.update(true); return; }
+    if (this.timer && await this.isAliveAsync()) { await this.update(true); return; }
     if (this.starting) return this.starting;
     this.starting = this._start().catch(async (e) => {
       console.error("[agent-deck] menu bar", e);
@@ -109,16 +118,16 @@ export class MenuBarBridge {
   }
 
   // 官方 App 图标给 SwiftUI 用：和 main.js 里嵌的是同一份 PNG
-  writeAgentIcons() {
+  async writeAgentIcons() {
     const dir = path.join(this.dir, "agents");
-    try { fs.mkdirSync(dir, { recursive: true }); } catch { return; }
+    try { await fsp.mkdir(dir, { recursive: true }); } catch { return; }
     for (const id of AGENT_ORDER) {
       try {
         const buf = agentImageBuffer(id);
         if (!buf) continue;
         const p = path.join(dir, `${id}.png`);
-        try { if (fs.statSync(p).size === buf.length) continue; } catch { /* missing */ }
-        fs.writeFileSync(p, buf);
+        try { if ((await fsp.stat(p)).size === buf.length) continue; } catch { /* missing */ }
+        await fsp.writeFile(p, buf);
       } catch { /* 图标写不出去就退回字形 */ }
     }
   }
@@ -127,11 +136,12 @@ export class MenuBarBridge {
     // 上次编译失败留下的 disabled 会让 update() 永远不写状态；重新打开开关就重新试
     this.disabled = false;
     await fsp.mkdir(this.dir, { recursive: true });
-    this.writeAgentIcons();
-    const hash = crypto.createHash("sha256").update(source).digest("hex").slice(0, 16);
+    await this.writeAgentIcons();
+    const swiftSource = getSwiftSource();
+    const hash = crypto.createHash("sha256").update(swiftSource).digest("hex").slice(0, 16);
     let oldHash = "";
     try { oldHash = (await fsp.readFile(this.hashPath, "utf8")).trim(); } catch { /* first run */ }
-    const hasBinary = fs.existsSync(this.binPath);
+    const hasBinary = await fsp.access(this.binPath).then(() => true, () => false);
     const compiled = !hasBinary || oldHash !== hash;
     if (compiled) {
       await this.compile(hash);
@@ -143,20 +153,21 @@ export class MenuBarBridge {
     if (compiled) await this.plugin.saveSettings();
     if (!this.enabled) return;
     if (this._timers.disposed) this._timers = new ManagedTimers();
-    this.update(true);
-    if (compiled || !this.isAlive()) this.launch();
+    await this.update(true);
+    if (compiled || !(await this.isAliveAsync())) this.launch();
     this._timers.clear(this.timer);
     this.timer = this._timers.setInterval(() => safeRun("menubar:update", () => this.update()), 1800);
   }
 
   async compile(hash) {
-    if (!fs.existsSync("/usr/bin/swiftc")) {
+    const hasSwiftc = await fsp.access("/usr/bin/swiftc").then(() => true, () => false);
+    if (!hasSwiftc) {
       throw new Error(t("找不到 /usr/bin/swiftc。安装 Xcode Command Line Tools（xcode-select --install）后再试。"));
     }
     this.plugin.notice(t("正在准备 macOS 菜单栏（第一次要编译一个小助手，约几秒）…"), 6000);
     await new Promise((resolve) => this.killExisting(resolve));
     await fsp.mkdir(path.join(this.appPath, "Contents", "MacOS"), { recursive: true });
-    await fsp.writeFile(this.srcPath, source, "utf8");
+    await fsp.writeFile(this.srcPath, getSwiftSource(), "utf8");
     await fsp.writeFile(this.infoPath, INFO_PLIST, "utf8");
     const tmp = this.binPath + ".new";
     try { await fsp.unlink(tmp); } catch { /* none */ }
@@ -204,34 +215,41 @@ export class MenuBarBridge {
 
   show() {
     if (!this.enabled) return;
-    try {
-      fs.mkdirSync(this.dir, { recursive: true });
-      fs.writeFileSync(path.join(this.dir, "show-panel"), String(Date.now()), "utf8");
-    } catch (e) {
-      console.error("[agent-deck] menu bar show", e);
-    }
+    fsp.mkdir(this.dir, { recursive: true })
+      .then(() => fsp.writeFile(path.join(this.dir, "show-panel"), String(Date.now()), "utf8"))
+      .catch((e) => console.error("[agent-deck] menu bar show", e));
   }
 
   drainCommands() {
     return drainCommandDir(this.cmdDir, this.plugin);
   }
 
-  update(force = false) {
+  async update(force = false) {
     if (!this.enabled || this.disabled) return;
-    try {
-      if (this.drainCommands()) force = true;
-      // 助手被杀或崩了就拉回来。以前这句在「状态没变就返回」之后，空闲时图标消失了也不会补
-      if (this.timer && !this.isAlive() && Date.now() - (this.lastLaunch || 0) > 10000) this.launch();
-      const { updatedAt, ...rest } = this.plugin.buildMenuBarState();
-      const body = JSON.stringify(rest);
-      if (!force && body === this.lastJson) return;
-      this.lastJson = body;
-      const json = JSON.stringify({ updatedAt, ...rest, labels: menuLabels() });
-      const tmp = this.statePath + ".tmp";
-      fs.mkdirSync(this.dir, { recursive: true });
-      fs.writeFileSync(tmp, json, "utf8");
-      renameWithRetrySync(tmp, this.statePath);
-    } catch (e) { console.error("[agent-deck] menu bar state", e); }
+    if (this._updating) {
+      if (force) this._updatePendingForce = true;
+      return this._updating;
+    }
+    this._updating = (async () => {
+      try {
+        if (await drainCommandDirAsync(this.cmdDir, this.plugin)) force = true;
+        // 助手被杀或崩了就拉回来。以前这句在「状态没变就返回」之后，空闲时图标消失了也不会补
+        if (this.timer && !(await this.isAliveAsync()) && Date.now() - (this.lastLaunch || 0) > 10000) this.launch();
+        const { updatedAt, ...rest } = this.plugin.buildMenuBarState();
+        const body = JSON.stringify(rest);
+        if (!force && !this._updatePendingForce && body === this.lastJson) return;
+        this._updatePendingForce = false;
+        this.lastJson = body;
+        const json = JSON.stringify({ updatedAt, ...rest, labels: menuLabels() });
+        const tmp = this.statePath + ".tmp";
+        await fsp.mkdir(this.dir, { recursive: true });
+        await fsp.writeFile(tmp, json, "utf8");
+        renameWithRetrySync(tmp, this.statePath);
+      } catch (e) { console.error("[agent-deck] menu bar state", e); }
+    })().finally(() => {
+      this._updating = null;
+    });
+    return this._updating;
   }
 
   stop() {

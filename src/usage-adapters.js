@@ -17,12 +17,12 @@ import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
 import { discoverGrokBotStorage, parseGrokBotTranscript } from "./adapters/grok-bot-sessions.js";
 import { discoverMuseConversations, parseMuseConversation } from "./adapters/muse-sessions.js";
-import { discoverKimiCodeSessions, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
-import { discoverDoubaoWorkConversations } from "./adapters/doubaowork-sessions.js";
-import { discoverGeminiCliSessions, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
+import { discoverKimiCodeSessionsAsync, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
+import { discoverDoubaoWorkConversationsAsync } from "./adapters/doubaowork-sessions.js";
+import { discoverGeminiCliSessionsAsync, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
-import { hasSqliteMagicHeader, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
+import { hasSqliteMagicHeader, hasSqliteMagicHeaderAsync, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
 
 export {
   t3CodeDataDir,
@@ -269,6 +269,79 @@ export function desktopDatabases(settings = null) {
   return dbs;
 }
 
+async function discoverCustomSqliteDbsAsync(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
+  const clean = String(targetPath || "").trim();
+  if (!clean) return [];
+  const isDbFile = (name) => {
+    const base = path.basename(name).toLowerCase();
+    return /\.(?:db|sqlite|sqlite3)$/i.test(base)
+      && !/(?:-wal|-shm|-journal)$/i.test(base)
+      && !SKIP_SQLITE_NAMES.has(base);
+  };
+  try {
+    const st = await fsp.stat(clean);
+    if (st.isFile()) return (isDbFile(clean) && await hasSqliteMagicHeaderAsync(clean)) ? [clean] : [];
+    if (!st.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  const out = [];
+  const walk = async (dir, depth) => {
+    if (out.length >= maxFiles) return;
+    let ents;
+    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of ents) {
+      if (out.length >= maxFiles) return;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!CUSTOM_SQLITE_SKIP_DIRS.has(ent.name) && depth > 0) await walk(abs, depth - 1);
+      } else if (ent.isFile() && isDbFile(ent.name) && await hasSqliteMagicHeaderAsync(abs)) {
+        out.push(abs);
+      }
+    }
+  };
+  await walk(clean, maxDepth);
+  return out;
+}
+
+export async function desktopDatabasesAsync(settings = null) {
+  const hHome = process.env.HERMES_HOME ? norm(process.env.HERMES_HOME) : path.join(home(), ".hermes");
+  const t3Dir = t3CodeDataDir();
+  const t3V2 = path.join(t3Dir, "statev2.sqlite");
+  const t3V1 = path.join(t3Dir, "state.sqlite");
+  const hasT3V2 = await fsp.access(t3V2).then(() => true, () => false);
+  const dbs = [
+    [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
+    ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
+    [path.join(hHome, "state.db"), "hermes"],
+    [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
+    [hasT3V2 ? t3V2 : t3V1, "t3code"],
+  ];
+  try {
+    const profilesDir = path.join(hHome, "profiles");
+    for (const e of await fsp.readdir(profilesDir, { withFileTypes: true })) {
+      if (e.isDirectory()) dbs.push([path.join(profilesDir, e.name, "state.db"), "hermes"]);
+    }
+  } catch { /* no profiles dir */ }
+  const qwenHarness = path.join(qwenWorkHome(), ".harness");
+  try {
+    for (const e of await fsp.readdir(qwenHarness, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const db = path.join(qwenHarness, e.name, "qwenwork", "qwenwork.db");
+      if (await fsp.access(db).then(() => true, () => false)) dbs.push([db, "qwenwork"]);
+    }
+  } catch { /* older version has no .harness directory */ }
+  for (const db of teleAgentDatabases()) dbs.push([db, "teleagent"]);
+  for (const db of cindyDatabases()) dbs.push([db, "cindy"]);
+  for (const db of orcaDatabases()) dbs.push([db, "orca"]);
+  for (const entry of listCustomTrackingAgents(settings)) {
+    if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
+    const target = resolveCustomTrackingPath(entry);
+    for (const db of await discoverCustomSqliteDbsAsync(target)) dbs.push([db, entry.id]);
+  }
+  return dbs;
+}
+
 export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSince, touched }) {
   const delegatedMaps = new Map();
   const failedDelegators = new Set();
@@ -277,8 +350,13 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
       delegatedMaps.set(ownerAgent, new Map());
     }
   }
-  for (const [db, agent] of usage.desktopDatabases()) {
-    if (!usage.enabled(agent) || (onlyAgent && agent !== onlyAgent) || !fs.existsSync(db)) continue;
+  const hasCustomDbs = Object.hasOwn(usage, "desktopDatabases");
+  const dbList = !hasCustomDbs && typeof usage.desktopDatabasesAsync === "function"
+    ? await usage.desktopDatabasesAsync()
+    : usage.desktopDatabases();
+  for (const [db, agent] of dbList) {
+    if (!usage.enabled(agent) || (onlyAgent && agent !== onlyAgent)) continue;
+    if (!(await fsp.access(db).then(() => true, () => false))) continue;
     if (DELEGATING_SQLITE_AGENTS.includes(agent)) {
       try {
         const delegated = await delegatedSidsFor(agent, db);
@@ -590,7 +668,7 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
     return;
   }
 
-  const { sessions } = discoverKimiCodeSessions({ homeDir: home() });
+  const { sessions } = await discoverKimiCodeSessionsAsync({ homeDir: home() });
   const activeIds = new Set();
   const scope = primaryScope(usage, "kimicode");
 
@@ -687,7 +765,7 @@ export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "",
     return;
   }
 
-  const storage = discoverDoubaoWorkConversations({ homeDir: home() });
+  const storage = await discoverDoubaoWorkConversationsAsync({ homeDir: home() });
   const activeIds = new Set();
   const scope = primaryScope(usage, "doubaowork");
 
@@ -770,7 +848,7 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
     return;
   }
 
-  const { sessions } = discoverGeminiCliSessions({ homeDir: home() });
+  const { sessions } = await discoverGeminiCliSessionsAsync({ homeDir: home() });
   const activeIds = new Set();
   const scope = primaryScope(usage, "gemini");
 

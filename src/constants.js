@@ -899,7 +899,7 @@ export function normalizeLoadedSettings(rawData = null) {
 
 export function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 export function pad(n) { return String(n).padStart(2, "0"); }
-export function fmtKey(d = new Date(), cfg = {}) {
+function fmtKey(d = new Date(), cfg = {}) {
   const fmt = cfg.format || "YYYY_MM_DD";
   return fmt.replace("YYYY", d.getFullYear()).replace("MM", pad(d.getMonth() + 1)).replace("DD", pad(d.getDate()));
 }

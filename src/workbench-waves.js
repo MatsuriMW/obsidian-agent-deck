@@ -119,7 +119,7 @@ async function failWave(plugin, wave, errMsg, { markStewardBlock = false, notice
   wave.state = "error";
   wave.error = errMsg;
   wave.updatedAt = Date.now();
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
   plugin.refreshUI();
   if (noticeText) plugin.notice(noticeText, 8000);
 }
@@ -324,7 +324,7 @@ export async function dispatchWorkbenchTasks(plugin, {
         onlyFromColumns: ["todo"],
       })).catch(() => {});
     }
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     await plugin.syncWorkbenchWaves();
   }
   plugin.refreshUI();
@@ -523,7 +523,7 @@ export async function syncWorkbenchWaves(plugin) {
     }
   }
   if (dirty) {
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     plugin.refreshUI();
   }
   for (const waveId of toAdvance) await plugin.advanceWaveToNextStage(waveId);
@@ -552,7 +552,7 @@ export async function completeWaveWithoutSteward(plugin, wave) {
       onlyFromColumns: ["todo", "doing"],
     })).catch(() => {});
   }
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
   plugin.refreshUI();
   plugin.notice(t("✅ 全部 {stages} 批协作子任务已完成", { stages: wave.totalStages || 1 }), 6000);
 }
@@ -616,7 +616,7 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
 
     if (!nextTasks.length) {
       wave.updatedAt = Date.now();
-      await plugin.saveSettings();
+      await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
       shouldSyncAfter = true;
       return;
     }
@@ -652,7 +652,7 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
     wave.stage = nextStage.stage;
     wave.workers = workers;
     wave.updatedAt = Date.now();
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     plugin.refreshUI();
     if (okCount) {
       plugin.notice(t("🚀 第 {prev} 批已完成，自动派发第 {stage}/{total} 批（{n} 个子任务）", {
@@ -699,7 +699,7 @@ export async function stewardWatchTick(plugin) {
       done.push({ waveId: wave.id, jobId: finding.worker?.jobId || "", minutes: finding.minutes });
     }
   }
-  if (dirty) await plugin.saveSettings();
+  if (dirty) await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
   return { notified: done.length, findings: done };
 }
 
@@ -751,7 +751,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
   wave.state = "running";
   wave.error = "";
   wave.updatedAt = Date.now();
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
   plugin.refreshUI();
 
   try {
@@ -817,7 +817,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
     wave.steward.jobId = stewardJob?.id || "";
     wave.steward.blockId = stewardBlockId;
     wave.updatedAt = Date.now();
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     plugin.refreshUI();
     plugin.notice(t("🧭 队员已全部完成，管家 {agent} 开始汇总并继续推进", {
       agent: AGENTS[stewardAgent]?.short || stewardAgent,
@@ -858,7 +858,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
       }
       wave.state = "cancelled";
       wave.updatedAt = Date.now();
-      await plugin.saveSettings();
+      await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
       plugin.refreshUI();
       return;
     }
@@ -933,7 +933,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     wave.summary = outcome?.summary || extractStewardFallbackSummary(raw);
     wave.nextTaskCount = addedNextLines.length;
     wave.updatedAt = Date.now();
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     plugin.refreshUI();
 
     if (addedNextLines.length) {
@@ -993,7 +993,7 @@ export async function retryStewardWave(plugin, waveId, { agent = "" } = {}) {
   wave.steward.jobId = "";
   wave.steward.blockId = "";
   wave.updatedAt = Date.now();
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
   return plugin.launchStewardForWave(waveId, { force: true });
 }
 
@@ -1007,7 +1007,7 @@ export async function cancelWorkbenchWave(plugin, waveId) {
   wave.queuedStages = [];
   wave.updatedAt = Date.now();
   plugin.refreshUI();
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
 }
 
 export async function retryFailedWaveWorkers(plugin, waveId) {
@@ -1126,7 +1126,7 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
       wave.steward.blockId = "";
     }
     wave.updatedAt = Date.now();
-    await plugin.saveSettings();
+    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
     plugin.refreshUI();
     plugin.notice(t("🔄 已重新派发 {n} 个失败子任务", { n: restarted }));
     await plugin.syncWorkbenchWaves();
@@ -1139,5 +1139,5 @@ export async function dismissWorkbenchWave(plugin, waveId) {
   wave.dismissed = true;
   wave.updatedAt = Date.now();
   plugin.refreshUI();
-  await plugin.saveSettings();
+  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
 }

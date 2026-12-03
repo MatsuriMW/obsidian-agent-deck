@@ -2,7 +2,7 @@
 // Pure text <-> entry helpers only; all vault IO stays in dream.js.
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
-import { unYamlStr } from "./outline.js";
+import { sliceFrontmatter, unYamlStr } from "./outline.js";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
 import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./memory-query-core.js";
 
@@ -33,15 +33,6 @@ export const MEMORY_RULES_TEMPLATE = [
 export function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
-}
-
-function sliceFrontmatter(raw) {
-  const text = String(raw ?? "").replace(/\r\n/g, "\n");
-  const lines = text.split("\n");
-  if (lines[0]?.trim() !== "---") return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return { text, lines, fmLines: null, bodyLines: lines, end: -1 };
-  return { text, lines, fmLines: lines.slice(1, end), bodyLines: lines.slice(end + 1), end };
 }
 
 function locateFrontmatterKey(fmLines, key) {
@@ -87,12 +78,12 @@ export function extractMemoryRules(raw = "", maxChars = 1500) {
 }
 export const OVERVIEW_START = "<!-- ad:memory:start -->";
 export const OVERVIEW_END = "<!-- ad:memory:end -->";
-export const MEMORY_STATES = ["有效", "已拒绝", "已被替代"];
+const MEMORY_STATES = ["有效", "已拒绝", "已被替代"];
 export const MEMORY_KINDS = { fact: "事实", preference: "偏好", pattern: "待验证规律", lesson: "项目经验" };
 export { MEMORY_KINDS as MEMORY_LABELS };
 export const KIND_BY_LABEL = Object.fromEntries(Object.entries(MEMORY_KINDS).map(([k, v]) => [v, k]));
 export const STATE_TO_STATUS = { 有效: "active", 已被替代: "deprecated", 已拒绝: "rejected" };
-export const STATUS_TO_STATE = { active: "有效", proposed: "有效", stable: "有效", confirmed: "有效", deprecated: "已被替代", superseded: "已被替代", rejected: "已拒绝" };
+const STATUS_TO_STATE = { active: "有效", proposed: "有效", stable: "有效", confirmed: "有效", deprecated: "已被替代", superseded: "已被替代", rejected: "已拒绝" };
 const VALID_PROVENANCE = new Set(["user-log", "ai-log", "mixed", "import", "manual", "consolidated"]);
 const VALID_VERDICTS = new Set(["pending", "confirmed", "refuted"]);
 
@@ -759,7 +750,7 @@ export function renderMemoryProfileNote(entries = [], { at = "", hitStats = null
   ].join("\n");
 }
 
-export function inferMemoryKind(text = "", hint = "") {
+function inferMemoryKind(text = "", hint = "") {
   const h = String(hint || "").trim().toLowerCase();
   if (MEMORY_KINDS[h]) return h;
   if (KIND_BY_LABEL[hint]) return KIND_BY_LABEL[hint];

@@ -75,7 +75,7 @@ function boardSelectionId(card) {
   return id ? `${id}#${Number.isInteger(card?.line) ? card.line : ""}` : "";
 }
 
-export function taskBoardPref(settings, group) {
+function taskBoardPref(settings, group) {
   const map = settings?.taskBoardViews;
   const fallback = { mode: "outline", groupBy: "status", zoomStack: [] };
   if (!map || !group) return fallback;

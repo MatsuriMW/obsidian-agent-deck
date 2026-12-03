@@ -2,7 +2,7 @@
 // and AI-generated log / generated-file filtering.
 // Pure Node leaf module: zero Obsidian / Electron / i18n dependencies.
 
-import { fencedLines, frontmatterEnd, LIST_RE, TASK_KWS, unYamlStr, width } from "../outline.js";
+import { fencedLines, frontmatterEnd, LIST_RE, parseFrontmatterBlock, parseYamlListValue, TASK_KWS, unYamlStr, width } from "../outline.js";
 
 /** Normalize a Vault-relative POSIX path without leading or trailing slashes. */
 export function normalizeRelPath(p) {
@@ -12,7 +12,7 @@ export function normalizeRelPath(p) {
 export { TASK_KWS, unYamlStr };
 export const TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
 export const BLOCK_ID_SUFFIX_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
-export const PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
+const PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
 export const PIN_MARKER_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
 export const INTERNAL_BLOCK_ID_RE = /^(?:ad-[a-z0-9-]+|(?:agy|claude|codex|dsh|wb|oc|qoder|cursor|trae|grokbot|ta|t3code|cindy|orca|muse|kimi|doubao|gemini|hermes|minimax|qwenwork)-(?:[a-z][a-z0-9]{0,15}-){0,2}[a-z0-9]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
@@ -32,13 +32,13 @@ const GENERATED_DEMO_RE = /^agent deck\/(?:功能示例|welcome)-[^/]+\.md$/i;
 const GENERATED_FM_TYPE_RE = /^type:\s*["']?(?:派发载荷|dispatch-payload)["']?\s*$/i;
 const GENERATED_FM_BY_RE = /^generated_by:\s*["']?agent-deck["']?\s*$/i;
 
-export const OKF_SUMMARY_KEYS = ["type", "description", "def", "domain", "category", "father", "status", "verified", "stale_after"];
+const OKF_SUMMARY_KEYS = ["type", "description", "def", "domain", "category", "father", "status", "verified", "stale_after"];
 
 export function isInternalTaskBlockId(id) {
   return INTERNAL_BLOCK_ID_RE.test(String(id || "").trim());
 }
 
-export function isLayoutMarkerLine(line) {
+function isLayoutMarkerLine(line) {
   return LAYOUT_MARKER_RE.test(String(line || ""));
 }
 
@@ -57,43 +57,11 @@ export function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
 }
 
 export function parseListValue(raw) {
-  if (Array.isArray(raw)) return raw.map((x) => unYamlStr(x).trim()).filter(Boolean);
-  const s = String(raw || "").trim();
-  if (!s) return [];
-  if (s.startsWith("[") && s.endsWith("]")) {
-    return s.slice(1, -1).split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
-  }
-  return s.split(/[,，]/).map((x) => unYamlStr(x).trim()).filter(Boolean);
+  return parseYamlListValue(raw);
 }
 
 export function parseFrontmatter(lines = []) {
-  const fmEnd = frontmatterEnd(lines);
-  if (fmEnd <= 1 || lines[fmEnd - 1]?.trim() !== "---") {
-    return { fmEnd: 0, meta: {} };
-  }
-  const meta = {};
-  let activeKey = "";
-  for (const line of lines.slice(1, fmEnd - 1)) {
-    const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
-    if (m) {
-      const key = m[1].toLowerCase();
-      const val = String(m[2] ?? "").trim();
-      if (val) {
-        activeKey = "";
-        meta[key] = val.startsWith("[") && val.endsWith("]") ? parseListValue(val) : unYamlStr(val);
-      } else {
-        activeKey = key;
-        meta[key] = [];
-      }
-      continue;
-    }
-    const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && activeKey && Array.isArray(meta[activeKey])) {
-      const v = unYamlStr(item[1]).trim();
-      if (v) meta[activeKey].push(v);
-    }
-  }
-  return { fmEnd, meta };
+  return parseFrontmatterBlock(lines);
 }
 
 export function extractOkfSummaryParts(source, {

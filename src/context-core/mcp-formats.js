@@ -8,7 +8,7 @@ import { writeAtomicSync } from "../platform.js";
 export const MCP_SERVER_NAME = "agent-deck-memory";
 export const DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";
 
-export function normalizeCfgDir(dir) {
+function normalizeCfgDir(dir) {
   return String(dir || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
 }
 

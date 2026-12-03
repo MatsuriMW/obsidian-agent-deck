@@ -26,11 +26,11 @@ import {
 } from "./journal-text.js";
 
 export { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, TASK_KWS };
-export const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
-export const CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
+const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
+const CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
 // 任务关键词，长的在前（TODOFORAI 在 TODO 前、WAITING 在 WAIT 前），并要求词边界且只匹配全大写或全小写
 export const TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}|todo4AI`;
-export const KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
+const KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
 const KW_WORD_RE = KEYWORD_RE;
 
 // TOREVIEW / NEEDOK / … are the states an agent session switches a line through.
@@ -62,7 +62,7 @@ export function stripBoundSessionSuffix(line, link = parseLink(line)) {
   const suffix = /[ \t]+`([^`]+)`[ \t]*$/.exec(s);
   return suffix?.[1] === link.sid ? s.slice(0, suffix.index).trimEnd() : s;
 }
-export const KID_LINK_RE = /^\s*[-*+]\s+🔗\s*(子代理|side chat)\s*`(?:pid\s*)?([0-9a-z]+)`/;
+const KID_LINK_RE = /^\s*[-*+]\s+🔗\s*(子代理|side chat)\s*`(?:pid\s*)?([0-9a-z]+)`/;
 export const AUTO_MARK = "🤖 ";
 
 const AGENT_ID_PREFIX = Object.fromEntries(AGENT_ORDER.map((id) => [id, agentBlockPrefix(id)]));
@@ -168,7 +168,7 @@ export function tsToActiveSegs(tsList = [], idleMin = 5) {
 }
 
 // 合并并格式化活动时段（间隔 <= 10 分钟并成一段，供 ⏱ 行与跨天续聊引用共用）
-export function formatClockSegs(segs, { max = 8, ellipsis = false } = {}) {
+function formatClockSegs(segs, { max = 8, ellipsis = false } = {}) {
   const valid = (segs || []).filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0]);
   const merged = unionSegs(valid);
   const shown = [];
@@ -234,7 +234,7 @@ function clockHash(line) {
 }
 
 // 无原始签名的旧记录按用户内容保留；已修改、加块号或子块的记录也不再更新。
-export function mutableClock(lines, n) {
+function mutableClock(lines, n) {
   const marker = /^(.*?) <!-- ad-clock:([a-f0-9]+) -->\s*$/.exec(lines[n]);
   return !!marker && clockHash(marker[1]) === marker[2] && !blockIdOf(lines[n]) && !hasDescendants(lines, n);
 }
@@ -446,7 +446,7 @@ export const isDoneLine = (raw) => DONE_KWS.includes(kwLine(raw)?.kw || '');
 const STATUS_REWRITE_TOKEN_RE = /^(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)(\s+)?/;
 const BUILTIN_TASK_KW_SET = new Set(TASK_KWS.split("|"));
 
-export function checkboxMarkForKeyword(keyword) {
+function checkboxMarkForKeyword(keyword) {
   const upper = String(keyword || "").toUpperCase();
   if (!upper) return " ";
   if (DONE_KWS.includes(upper)) return upper.startsWith("CANCEL") ? "-" : "x";
@@ -611,7 +611,7 @@ export function hasDescendants(lines, n) {
 }
 
 export const linkUnder = (lines, n) => childMark(lines, n, parseLink);
-export const resultUnder = (lines, n) => childMark(lines, n, (l) => (RESULT_RE.test(l) ? {} : null));
+const resultUnder = (lines, n) => childMark(lines, n, (l) => (RESULT_RE.test(l) ? {} : null));
 
 // 这一项的子项用多深的缩进：已经有子项就跟着它，没有就用 tab（和委派写 🔗 的习惯一样）
 export function childIndent(lines, n) {
@@ -923,7 +923,7 @@ export function kidIdent(line) {
   return m ? { kind: m[1] === "子代理" ? "sub" : "side", id: m[2], open: false } : null;
 }
 const KID_NORM_RE = new RegExp(`^\\s*(?:\\d+[.)、]\\s*)?(?:(?:${TASK_KWS_RE_SRC})\\s+)?(?:\\d{1,2}[:：]\\d{2}(?:\\s*[-–~～到至]\\s*\\d{1,2}[:：]\\d{2})?\\s*)?`);
-export const kidNorm = (s) => String(s || "").replace(/🤖/g, "").replace(KID_NORM_RE, "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+const kidNorm = (s) => String(s || "").replace(/🤖/g, "").replace(KID_NORM_RE, "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 export function kidMatch(body, desc) {
   const a = kidNorm(body), d = kidNorm(desc);
   if (a.length < 4 || d.length < 4) return false;

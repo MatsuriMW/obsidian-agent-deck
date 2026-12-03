@@ -13,7 +13,7 @@ const MAX_FRAMES = 30;
 const MAX_SPANS = 32;
 let lastPrunedAt = 0;
 
-export function makeTraceId(now = Date.now()) {
+function makeTraceId(now = Date.now()) {
   const rand = Math.random().toString(36).slice(2, 7);
   return `tr_${Number(now).toString(36)}_${rand}`;
 }

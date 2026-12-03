@@ -63,10 +63,11 @@
 
 ## 4. 持久化与口径
 
-- **`data.json`（版本号见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）**：
-  - 启动加载经 `normalizeLoadedSettings` 迁移已退役旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写，并通过 `savePluginSettings` / `savePluginJobs` 防止启动先写设置覆盖既有 `jobs`。
-  - 常规运行态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`workbenchWaves`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`（3 天清理，静默非授权通知；`todo4AI`/`todo4ai`/未绑定 `📝 派发草稿` 作为待派发队列，不改原文）、`menuBarAutoTitles`、`dream.*` 及 `ui.nowGroupBy`/`ui.recentGroupBy`；切换多视图不改写 Markdown 原文或块号。
-- **缓存与版本门禁**：修改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；变更日汇总结构或项目标签口径须递增 `SUMMARY_VERSION`（所有持久化与脚本资产版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+- **`data.json` 与 `~/.agent-deck/state.sqlite` 分层持久化（版本号见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）**：
+  - 启动加载经 `normalizeLoadedSettings` 迁移已退役旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写，并通过 `savePluginSettings` / `saveRuntimeState` / `savePluginJobs` 防止启动先写设置覆盖既有 `jobs`。
+  - 当 `node:sqlite` 可用时，高频易变运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`）与会话增量解析缓存统一落入 `~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，自动一次性迁移旧 `data.json` / `.json.gz`），Vault `data.json` 仅保留声明式配置（降低 iCloud/Sync 冲突）；旧运行时无损回退 `data.json` + `.json.gz`。
+  - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`（3 天清理，静默非授权通知；`todo4AI`/`todo4ai`/未绑定 `📝 派发草稿` 作为待派发队列，不改原文）、`menuBarAutoTitles`、`dream.*` 及 `ui.nowGroupBy`/`ui.recentGroupBy`；切换多视图不改写 Markdown 原文或块号。
+- **缓存与版本门禁**：修改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；变更日汇总结构或项目标签口径须递增 `SUMMARY_VERSION`；变更本地状态库或统一 Vault/FTS 索引表结构须递增 `LOCAL_STATE_DB_VERSION` / `FTS_SCHEMA_VERSION`（所有持久化与脚本资产版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 - **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar-state.js`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；标题层（`noteClientTitle` / `isPlaceholderClientTitle` / `resetTitles`）优先采用客户端真实标题、拒绝镜像/占位标题（`summary()` 仅采纳 `clientTitles`），无原生标题时仅在无需未授权计费 API 时后台生成简短标题，失败静默退回首句。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
 - **项目归属与「等你」口径**：以 `normalizeProjectRoot`（剥离 `/.claude/worktrees/...`）为唯一项目键，同名冲突才加最短父目录区分；临时目录（`/Codex/YYYY-MM-DD/...`、`/Cindy/owners/...`、`default-workspace` 等）不单独建项，子代理沿 `parentSid`/`parentCwd` 继承母会话项目；等待计数仅纳入 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。

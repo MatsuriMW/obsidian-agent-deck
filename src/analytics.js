@@ -10,7 +10,7 @@ export function calendarDays(from, to) {
   for (let key = from; key <= to; date.setDate(date.getDate() + 1), key = dateKey(date)) days.push(key);
   return days;
 }
-export function dateKey(date) {
+function dateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 export const isoDay = key => String(key).replace(/^(\d{4})\D(\d{2})\D(\d{2})$/, "$1-$2-$3");

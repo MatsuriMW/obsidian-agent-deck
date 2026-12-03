@@ -8,7 +8,7 @@ import { memorySimilarity } from "./memory-query-core.js";
 import { t } from "./i18n.js";
 
 /** Locate a quoted source line by block id first (when given) or verbatim substring match. */
-export function locateSourceQuote(lines, rawQuote, blockId = "", { allowLoose = false } = {}) {
+function locateSourceQuote(lines, rawQuote, blockId = "", { allowLoose = false } = {}) {
   const quote = String(rawQuote || "").replace(/[\r\n]+/g, " ").trim();
   if (blockId) {
     const escaped = String(blockId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

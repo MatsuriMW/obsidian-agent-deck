@@ -26,7 +26,7 @@ import {
 } from "./mcp-formats.js";
 import { verifyMcpHandshake } from "./mcp-handshake.js";
 
-export const RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
+const RECALL_HOOK_CLIENT_IDS = Object.freeze(["dsh-desktop", "dsh-acp"]);
 const RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 
 export {

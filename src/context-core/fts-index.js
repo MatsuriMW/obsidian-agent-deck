@@ -10,7 +10,7 @@ import { loadNodeSqlite } from "../sqlite.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "./note-hygiene.js";
 
 export { loadNodeSqlite };
-export const FTS_SCHEMA_VERSION = 3;
+export const FTS_SCHEMA_VERSION = 4;
 const MAX_BODY_CHARS = 48000;
 
 function extractCjkBigrams(text) {
@@ -31,7 +31,7 @@ export function ftsFilePath(cacheFile) {
   return s.endsWith(".json") ? `${s.slice(0, -5)}.fts.sqlite` : `${s}.fts.sqlite`;
 }
 
-export function sanitizeBodyForFts(raw, { excludeAiLogs = true } = {}) {
+function sanitizeBodyForFts(raw, { excludeAiLogs = true } = {}) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
@@ -60,6 +60,10 @@ function createTables(db) {
       is_private INTEGER NOT NULL,
       is_generated INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS doc_meta (
+      path TEXT PRIMARY KEY,
+      meta_json TEXT NOT NULL
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
       path UNINDEXED,
       title,
@@ -79,25 +83,94 @@ function createTables(db) {
   `);
 }
 
-function ensureSchema(db, { realVault, excludedKey, forceRebuild = false }) {
+function ensureSchema(db, { realVault, excludedKey, excludeAiLogs = true, forceRebuild = false }) {
   createTables(db);
   const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
   const curVer = getMeta.get("schema_version")?.v || "";
   const curExcl = getMeta.get("excluded_key")?.v || "";
-  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey;
+  const curExcludeAi = getMeta.get("exclude_ai_logs")?.v || "";
+  const wantExcludeAi = String(Boolean(excludeAiLogs));
+  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey || curExcludeAi !== wantExcludeAi;
   if (reset) {
-    db.exec("DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
+    db.exec("DROP TABLE IF EXISTS doc_meta; DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
     createTables(db);
     const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
     setMeta.run("schema_version", String(FTS_SCHEMA_VERSION));
     setMeta.run("excluded_key", excludedKey);
+    setMeta.run("exclude_ai_logs", wantExcludeAi);
     setMeta.run("vault", realVault);
     setMeta.run("sync_complete", "0");
   }
   return { reset };
 }
 
-export function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
+export function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile || !fs.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 3000;");
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("sync_complete")?.v || "") !== "1") return { ok: false, entries: {}, updatedAt: 0 };
+    const rows = db.prepare("SELECT path, meta_json FROM doc_meta").all();
+    const entries = {};
+    for (const row of rows) {
+      try {
+        entries[row.path] = JSON.parse(row.meta_json);
+      } catch {
+        return { ok: false, entries: {}, updatedAt: 0 };
+      }
+    }
+    const updatedAt = Number(getMeta.get("updated_at")?.v) || 0;
+    return { ok: true, entries, updatedAt };
+  } catch {
+    return { ok: false, entries: {}, updatedAt: 0 };
+  } finally {
+    try { db?.close(); } catch { /* ignore */ }
+  }
+}
+
+export function peekFtsIndexStatus(ftsFile) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile || !fs.existsSync(ftsFile)) return null;
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db.exec("PRAGMA busy_timeout = 3000;");
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return null;
+    if ((getMeta.get("sync_complete")?.v || "") !== "1") return null;
+    const agg = db.prepare(
+      "SELECT COUNT(*) AS total, COALESCE(SUM(is_private), 0) AS priv, COALESCE(SUM(is_generated), 0) AS gen FROM docs",
+    ).get();
+    const totalFiles = Number(agg?.total) || 0;
+    const privateCount = Number(agg?.priv) || 0;
+    const generatedCount = Number(agg?.gen) || 0;
+    const indexedFiles = Math.max(0, totalFiles - privateCount - generatedCount);
+    const excludeRaw = getMeta.get("exclude_ai_logs")?.v;
+    const updatedAt = Number(getMeta.get("updated_at")?.v) || fs.statSync(ftsFile).mtimeMs || 0;
+    return {
+      exists: true,
+      ftsEngine: "sqlite-fts5",
+      indexedFiles,
+      generatedCount,
+      privateCount,
+      totalFiles,
+      updatedAt,
+      excludeAiLogs: excludeRaw === undefined ? true : excludeRaw !== "false",
+    };
+  } catch {
+    return null;
+  } finally {
+    try { db?.close(); } catch { /* ignore */ }
+  }
+}
+
+export function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries = {} } = {}) {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return false;
   if (!fs.existsSync(ftsFile)) return true;
@@ -108,10 +181,13 @@ export function ftsNeedsSync(ftsFile, { excludedKey = "", entries = {} } = {}) {
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
     if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return true;
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return true;
     if ((getMeta.get("sync_complete")?.v || "") !== "1") return true;
     const rows = db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all();
     const expectedKeys = Object.keys(entries);
     if (rows.length !== expectedKeys.length) return true;
+    const metaCount = Number(db.prepare("SELECT COUNT(*) AS n FROM doc_meta").get()?.n) || 0;
+    if (metaCount !== expectedKeys.length) return true;
     for (const row of rows) {
       const entry = Object.hasOwn(entries, row.path) ? entries[row.path] : null;
       if (!entry) return true;
@@ -154,20 +230,26 @@ export function syncFtsIndex(ftsFile, {
   try {
     db.exec("BEGIN IMMEDIATE");
     try {
-      const { reset } = ensureSchema(db, { realVault, excludedKey, forceRebuild });
+      const { reset } = ensureSchema(db, { realVault, excludedKey, excludeAiLogs, forceRebuild });
       const existing = new Map();
+      const existingMetaPaths = new Set();
       if (!reset) {
         for (const row of db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all()) {
           existing.set(row.path, row);
         }
+        for (const row of db.prepare("SELECT path FROM doc_meta").all()) {
+          existingMetaPaths.add(row.path);
+        }
       }
 
       const delDoc = db.prepare("DELETE FROM docs WHERE path = ?");
+      const delDocMeta = db.prepare("DELETE FROM doc_meta WHERE path = ?");
       const delFts = db.prepare("DELETE FROM docs_fts WHERE path = ?");
       const delBigram = db.prepare("DELETE FROM cjk_bigrams WHERE path = ?");
       const upsertDoc = db.prepare(
         "INSERT OR REPLACE INTO docs (path, mtime_ms, size, is_private, is_generated) VALUES (?, ?, ?, ?, ?)",
       );
+      const upsertDocMeta = db.prepare("INSERT OR REPLACE INTO doc_meta (path, meta_json) VALUES (?, ?)");
       const insFts = db.prepare("INSERT INTO docs_fts (path, title, meta, body) VALUES (?, ?, ?, ?)");
       const insBigram = db.prepare("INSERT INTO cjk_bigrams (term, path, title_tf, meta_tf, body_tf) VALUES (?, ?, ?, ?, ?)");
       const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
@@ -176,12 +258,14 @@ export function syncFtsIndex(ftsFile, {
       for (const rel of deletedPaths) {
         delBigram.run(rel);
         delFts.run(rel);
+        delDocMeta.run(rel);
         delDoc.run(rel);
       }
       for (const rel of existing.keys()) {
         if (!Object.hasOwn(entries, rel)) {
           delBigram.run(rel);
           delFts.run(rel);
+          delDocMeta.run(rel);
           delDoc.run(rel);
         }
       }
@@ -190,7 +274,11 @@ export function syncFtsIndex(ftsFile, {
         const isPriv = entry.private ? 1 : 0;
         const isGen = entry.isGenerated ? 1 : 0;
         const prev = existing.get(rel);
-        if (prev && prev.mtime_ms === entry.mtimeMs && prev.size === entry.size && prev.is_private === isPriv && prev.is_generated === isGen) {
+        const docChanged = !prev || prev.mtime_ms !== entry.mtimeMs || prev.size !== entry.size || prev.is_private !== isPriv || prev.is_generated !== isGen;
+        if (docChanged || !existingMetaPaths.has(rel)) {
+          upsertDocMeta.run(rel, JSON.stringify(entry));
+        }
+        if (!docChanged) {
           continue;
         }
         if (isPriv || isGen) {
@@ -215,6 +303,7 @@ export function syncFtsIndex(ftsFile, {
         upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
         if (isPrivateFrontmatter(raw)) {
           upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, 1, isGen);
+          upsertDocMeta.run(rel, JSON.stringify({ ...entry, private: true }));
           syncedCount++;
           continue;
         }
@@ -239,6 +328,8 @@ export function syncFtsIndex(ftsFile, {
         }
         syncedCount++;
       }
+      setMeta.run("exclude_ai_logs", String(Boolean(excludeAiLogs)));
+      setMeta.run("updated_at", String(Date.now()));
       setMeta.run("sync_complete", skippedUnreadable === 0 ? "1" : "0");
       db.exec("COMMIT");
     } catch (err) {

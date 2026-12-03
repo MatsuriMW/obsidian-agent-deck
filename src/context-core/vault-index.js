@@ -30,7 +30,7 @@ import {
   buildGeneratedMatchers,
   isGeneratedVaultFile,
 } from "./note-hygiene.js";
-import { ftsFilePath, ftsNeedsSync, loadNodeSqlite, syncFtsIndex } from "./fts-index.js";
+import { ftsFilePath, ftsNeedsSync, loadFtsDocMeta, loadNodeSqlite, peekFtsIndexStatus, syncFtsIndex } from "./fts-index.js";
 
 export { isInternalTaskBlockId };
 export const INDEX_VERSION = 2;
@@ -283,20 +283,32 @@ export function loadVaultIndex(vault, {
     };
   }
 
+  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
+  const candidateFts = ftsFilePath(cacheFile);
+
   let prevEntries = null;
   let cacheHit = false;
   if (!forceRebuild) {
     if (inMem && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey) {
       prevEntries = inMem.entries;
       cacheHit = true;
-    } else if (shouldPersist && fs.existsSync(cacheFile)) {
-      try {
-        const raw = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
-        if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
-          prevEntries = raw.entries;
+    } else if (shouldPersist) {
+      if (wantFts) {
+        const sqlMeta = loadFtsDocMeta(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs });
+        if (sqlMeta.ok) {
+          prevEntries = sqlMeta.entries;
           cacheHit = true;
         }
-      } catch { /* corrupt cache, rebuild */ }
+      }
+      if (!prevEntries && fs.existsSync(cacheFile)) {
+        try {
+          const raw = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+          if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
+            prevEntries = raw.entries;
+            if (!wantFts) cacheHit = true;
+          }
+        } catch { /* corrupt cache, rebuild */ }
+      }
     }
   }
 
@@ -324,27 +336,11 @@ export function loadVaultIndex(vault, {
   const deletedCount = deletedPaths.length;
   MEM_CACHE.set(memKey, { version: INDEX_VERSION, excludedKey: exclKey, entries: nextEntries });
 
-  if (shouldPersist && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs.existsSync(cacheFile))) {
-    try {
-      fs.mkdirSync(cacheDir, { recursive: true });
-      writeAtomicSync(cacheFile, JSON.stringify({
-        version: INDEX_VERSION,
-        vault: realVault,
-        excludedKey: exclKey,
-        excludeAiLogs: effectiveExcludeAiLogs,
-        updatedAt: Date.now(),
-        entries: nextEntries,
-      }));
-    } catch { /* cache write is best-effort */ }
-  }
-
   let ftsFile = "";
   let ftsEngine = "json-fallback";
-  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
   if (wantFts) {
-    const candidateFts = ftsFilePath(cacheFile);
     try {
-      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, entries: nextEntries });
+      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs, entries: nextEntries });
       if (needsFtsSync) {
         const res = syncFtsIndex(candidateFts, {
           realVault,
@@ -369,6 +365,21 @@ export function loadVaultIndex(vault, {
       ftsEngine = "json-fallback";
     }
   }
+
+  if (shouldPersist && ftsEngine !== "sqlite-fts5" && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs.existsSync(cacheFile))) {
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      writeAtomicSync(cacheFile, JSON.stringify({
+        version: INDEX_VERSION,
+        vault: realVault,
+        excludedKey: exclKey,
+        excludeAiLogs: effectiveExcludeAiLogs,
+        updatedAt: Date.now(),
+        entries: nextEntries,
+      }));
+    } catch { /* cache write is best-effort */ }
+  }
+  const effectiveCacheFile = ftsEngine === "sqlite-fts5" && ftsFile ? ftsFile : cacheFile;
 
   if (
     cacheHit &&
@@ -523,7 +534,7 @@ export function loadVaultIndex(vault, {
   const builtIndex = {
     vault: cleanVault,
     realVault,
-    cacheFile,
+    cacheFile: effectiveCacheFile,
     ftsFile,
     excludedDirs: excluded,
     byPath,
@@ -589,6 +600,10 @@ export function peekVaultIndexStatus(vault, { indexDir = "", configDir = "" } = 
       updatedAt: inMem.builtAt || 0,
       excludeAiLogs: mcpCfg.excludeAiLogs,
     };
+  }
+  if (hasSqlite && fs.existsSync(candidateFts)) {
+    const ftsStatus = peekFtsIndexStatus(candidateFts);
+    if (ftsStatus) return ftsStatus;
   }
   if (fs.existsSync(cacheFile)) {
     try {

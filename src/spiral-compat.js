@@ -6,9 +6,9 @@ import { vaultConfigDir } from "./host-bridge.js";
 
 const fsp = fs.promises;
 
-export const SPIRAL_PLUGIN_ID = "nautilus-spiral";
+const SPIRAL_PLUGIN_ID = "nautilus-spiral";
 
-export function getSpiralPlugin(app) {
+function getSpiralPlugin(app) {
   return app?.plugins?.plugins?.[SPIRAL_PLUGIN_ID] || null;
 }
 

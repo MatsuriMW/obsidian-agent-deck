@@ -98,7 +98,7 @@ function pruneHookStateDir(dir, now) {
   } catch { /* ignore */ }
 }
 
-export function saveHookState(sessionId, state, opts = {}) {
+function saveHookState(sessionId, state, opts = {}) {
   const dir = defaultHookStateDir(opts);
   const filePath = path.join(dir, `${safeSessionKey(sessionId)}.json`);
   const now = opts.nowMs || Date.now();
@@ -289,7 +289,7 @@ function deepFreeze(obj) {
   return obj;
 }
 
-export function createDshRecallMessage(text) {
+function createDshRecallMessage(text) {
   return deepFreeze({
     id: randomUUID(),
     role: "user",

@@ -54,57 +54,177 @@ export function unpackFile(o) {
   };
 }
 
+function hydrateUsageFromParsed(usage, data) {
+  const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
+  if (!data || data.v !== USAGE_CACHE_VERSION || !Array.isArray(data.files)) return false;
+  if (data.cutoff !== undefined && data.cutoff !== curCutoff) return false;
+  usage.files = new Map();
+  usage.subagentSids = new Set();
+  for (const entry of data.files) {
+    if (!entry || !entry.p) continue;
+    const fc = unpackFile(entry);
+    usage.files.set(fc.path, fc);
+    if (!fc.sub && fc.sid && (fc.isSubagent || (fc.parentSid && fc.parentSid !== fc.sid))) {
+      usage.subagentSids.add(fc.sid);
+    }
+  }
+  if (Array.isArray(data.meta)) usage.meta = new Map(data.meta);
+  usage.cursorParents = new Map(Array.isArray(data.cursorParents) ? data.cursorParents : []);
+  for (const [childSid, parentSid] of usage.cursorParents) {
+    if (childSid && parentSid && parentSid !== childSid) usage.subagentSids.add(childSid);
+  }
+  usage.clientTitles = new Set(Array.isArray(data.clientTitles) ? data.clientTitles : []);
+  usage.customTitles = new Set(Array.isArray(data.customTitles) ? data.customTitles : []);
+  usage.delegatedOwners = new Map();
+  if (Array.isArray(data.delegatedOwners)) {
+    for (const entry of data.delegatedOwners) {
+      if (!Array.isArray(entry) || !entry[0]) continue;
+      const [sid, rawOwners] = entry;
+      const ownersMap = new Map(Array.isArray(rawOwners) ? rawOwners : Object.entries(rawOwners || {}));
+      if (ownersMap.size) usage.delegatedOwners.set(sid, ownersMap);
+    }
+  }
+  for (const m of usage.meta.values()) {
+    if (m?.sid && (m.isSubagent || (m.parentSid && m.parentSid !== m.sid))) {
+      usage.subagentSids.add(m.sid);
+    }
+    if (m?.clientTitle && m.sid) {
+      usage.clientTitles.add(m.sid);
+      if (m.title && !usage.titles.has(m.sid)) usage.titles.set(m.sid, m.title);
+      if (m.customTitle) usage.customTitles.add(m.sid);
+    }
+  }
+  usage.lastScan = usage.files.size > 0 ? (Number(data.lastScan) || 0) : 0;
+  return usage.files.size > 0;
+}
+
 export async function loadUsageCache(usage, file) {
   try {
     const raw = await fsp.readFile(file);
     const data = JSON.parse((await gunzipAsync(raw)).toString("utf8"));
-    const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
-    if (!data || data.v !== USAGE_CACHE_VERSION || !Array.isArray(data.files)) return false;
-    if (data.cutoff !== undefined && data.cutoff !== curCutoff) return false;
-    usage.files = new Map();
-    usage.subagentSids = new Set();
-    for (const entry of data.files) {
-      if (!entry || !entry.p) continue;
-      const fc = unpackFile(entry);
-      usage.files.set(fc.path, fc);
-      if (!fc.sub && fc.sid && (fc.isSubagent || (fc.parentSid && fc.parentSid !== fc.sid))) {
-        usage.subagentSids.add(fc.sid);
-      }
-    }
-    if (Array.isArray(data.meta)) usage.meta = new Map(data.meta);
-    usage.cursorParents = new Map(Array.isArray(data.cursorParents) ? data.cursorParents : []);
-    for (const [childSid, parentSid] of usage.cursorParents) {
-      if (childSid && parentSid && parentSid !== childSid) usage.subagentSids.add(childSid);
-    }
-    usage.clientTitles = new Set(Array.isArray(data.clientTitles) ? data.clientTitles : []);
-    usage.customTitles = new Set(Array.isArray(data.customTitles) ? data.customTitles : []);
-    usage.delegatedOwners = new Map();
-    if (Array.isArray(data.delegatedOwners)) {
-      for (const entry of data.delegatedOwners) {
-        if (!Array.isArray(entry) || !entry[0]) continue;
-        const [sid, rawOwners] = entry;
-        const ownersMap = new Map(Array.isArray(rawOwners) ? rawOwners : Object.entries(rawOwners || {}));
-        if (ownersMap.size) usage.delegatedOwners.set(sid, ownersMap);
-      }
-    }
-    for (const m of usage.meta.values()) {
-      if (m?.sid && (m.isSubagent || (m.parentSid && m.parentSid !== m.sid))) {
-        usage.subagentSids.add(m.sid);
-      }
-      if (m?.clientTitle && m.sid) {
-        usage.clientTitles.add(m.sid);
-        if (m.title && !usage.titles.has(m.sid)) usage.titles.set(m.sid, m.title);
-        if (m.customTitle) usage.customTitles.add(m.sid);
-      }
-    }
-    usage.lastScan = usage.files.size > 0 ? (Number(data.lastScan) || 0) : 0;
-    return usage.files.size > 0;
+    return hydrateUsageFromParsed(usage, data);
   } catch (_) {
     usage.files = new Map();
     usage.delegatedOwners = new Map();
     usage.lastScan = 0;
     return false;
   }
+}
+
+export function usageCacheKey(usage) {
+  const cutoff = Number.isFinite(usage?.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
+  return `cutoff:${cutoff}`;
+}
+
+export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage)) {
+  if (!db?.isOpen?.()) return false;
+  try {
+    const loaded = db.loadUsageCache(cacheKey);
+    if (!loaded) return false;
+    const data = {
+      ...loaded.kv,
+      files: loaded.files.map((f) => f.entry),
+      meta: loaded.meta.map((m) => [m.sid, m.entry]),
+    };
+    const ok = hydrateUsageFromParsed(usage, data);
+    if (!ok) return false;
+    usage._sqliteCacheKey = cacheKey;
+    usage._sqliteFileStamps = new Map(loaded.files.map((f) => [f.path, f.payloadJson]));
+    usage._sqliteMetaJson = new Map(loaded.meta.map((m) => [m.sid, m.payloadJson]));
+    return true;
+  } catch {
+    usage.files = new Map();
+    usage.delegatedOwners = new Map();
+    usage.lastScan = 0;
+    return false;
+  }
+}
+
+export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage)) {
+  if (!db?.isOpen?.()) return false;
+  try {
+    const sameKey = usage._sqliteCacheKey === cacheKey
+      && usage._sqliteFileStamps instanceof Map
+      && usage._sqliteMetaJson instanceof Map;
+    const prevFiles = sameKey ? usage._sqliteFileStamps : new Map();
+    const prevMeta = sameKey ? usage._sqliteMetaJson : new Map();
+
+    const nextFileStamps = new Map();
+    const upsertedFiles = [];
+    for (const [p, fc] of usage.files.entries()) {
+      const payloadJson = JSON.stringify(packFile(fc));
+      nextFileStamps.set(p, payloadJson);
+      if (!sameKey || prevFiles.get(p) !== payloadJson) {
+        upsertedFiles.push({
+          path: p,
+          agent: fc.agent || "",
+          mtime: fc.mtime || 0,
+          size: fc.size || 0,
+          offset: fc.offset || 0,
+          payloadJson,
+        });
+      }
+    }
+    const deletedFilePaths = [];
+    if (sameKey) {
+      for (const oldPath of prevFiles.keys()) {
+        if (!nextFileStamps.has(oldPath)) deletedFilePaths.push(oldPath);
+      }
+    }
+
+    const nextMetaJson = new Map();
+    const upsertedMeta = [];
+    for (const [sid, m] of usage.meta.entries()) {
+      const payloadJson = JSON.stringify(m);
+      nextMetaJson.set(sid, payloadJson);
+      if (!sameKey || prevMeta.get(sid) !== payloadJson) {
+        upsertedMeta.push({ sid, payloadJson });
+      }
+    }
+    const deletedMetaSids = [];
+    if (sameKey) {
+      for (const oldSid of prevMeta.keys()) {
+        if (!nextMetaJson.has(oldSid)) deletedMetaSids.push(oldSid);
+      }
+    }
+
+    const cutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
+    const kv = {
+      v: USAGE_CACHE_VERSION,
+      cutoff,
+      lastScan: usage.lastScan || 0,
+      clientTitles: [...usage.clientTitles],
+      customTitles: [...usage.customTitles],
+      cursorParents: usage.cursorParents?.size ? [...usage.cursorParents] : [],
+      delegatedOwners: usage.delegatedOwners?.size
+        ? [...usage.delegatedOwners.entries()].map(([sid, owners]) => [sid, [...owners.entries()]])
+        : [],
+    };
+    db.syncUsageCache(cacheKey, {
+      kv,
+      upsertedFiles,
+      deletedFilePaths,
+      upsertedMeta,
+      deletedMetaSids,
+      reset: !sameKey,
+    });
+    usage._sqliteCacheKey = cacheKey;
+    usage._sqliteFileStamps = nextFileStamps;
+    usage._sqliteMetaJson = nextMetaJson;
+    usage.dirty = false;
+    usage.savedAt = Date.now();
+    return true;
+  } catch (e) {
+    usage.dirty = true;
+    console.error("[agent-deck] sqlite usage cache", e);
+    return false;
+  }
+}
+
+export function maybeSaveUsageCacheSqlite(usage, db, minIntervalMs = 30000) {
+  if (!usage?.dirty || !db?.isOpen?.()) return false;
+  if (Date.now() - (usage.savedAt || 0) < minIntervalMs) return false;
+  return saveUsageCacheSqlite(usage, db);
 }
 
 export function serializeUsageCache(usage) {

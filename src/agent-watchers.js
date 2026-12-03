@@ -221,7 +221,7 @@ function markPrompted(plugin, spec) {
   }
 }
 
-export function installAgentHooks(plugin, key) {
+function installAgentHooks(plugin, key) {
   const spec = HOOK_AGENT_SPECS[key];
   const res = spec.installHelper();
   dismissHookPromptNotice(plugin, spec);
@@ -233,7 +233,7 @@ export function installAgentHooks(plugin, key) {
   return res;
 }
 
-export function uninstallAgentHooks(plugin, key) {
+function uninstallAgentHooks(plugin, key) {
   const spec = HOOK_AGENT_SPECS[key];
   const res = spec.uninstallHelper();
   dismissHookPromptNotice(plugin, spec);
@@ -242,7 +242,7 @@ export function uninstallAgentHooks(plugin, key) {
   return res;
 }
 
-export async function maybePromptAgentHooks(plugin, key, { NoticeClass = Notice, doc = typeof document !== "undefined" ? document : null } = {}) {
+async function maybePromptAgentHooks(plugin, key, { NoticeClass = Notice, doc = typeof document !== "undefined" ? document : null } = {}) {
   const spec = HOOK_AGENT_SPECS[key];
   if (plugin._unloaded || plugin[spec.promptingKey] || plugin[spec.noticeKey]) return false;
   if (!plugin.agentEnabled(spec.agent) || plugin.settings[spec.promptedKey]) return false;

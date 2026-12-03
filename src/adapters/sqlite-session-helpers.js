@@ -58,7 +58,7 @@ export function decodeTail(raw) {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 
-export function isDelegatedPlaceholder(value) {
+function isDelegatedPlaceholder(value) {
   const s = String(value || "").trim();
   if (!s || s === "shared") return true;
   if (s.startsWith("provider-session:provider-instance:")) return true;

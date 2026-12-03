@@ -106,7 +106,7 @@ export function themePalette(style, dark) {
       };
 }
 
-export function drawPolygon(ctx, cx, cy, sides, radius, rot = 0) {
+function drawPolygon(ctx, cx, cy, sides, radius, rot = 0) {
   ctx.beginPath();
   for (let i = 0; i < sides; i++) {
     const a = rot + (i / sides) * Math.PI * 2;
@@ -118,7 +118,7 @@ export function drawPolygon(ctx, cx, cy, sides, radius, rot = 0) {
   ctx.closePath();
 }
 
-export function drawRoundedRect(ctx, x, y, w, h, r) {
+function drawRoundedRect(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w * 0.5, h * 0.5);
   ctx.beginPath();
   ctx.moveTo(x + rr, y);

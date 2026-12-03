@@ -8,7 +8,7 @@ export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
 const EXTRA_STATE_KWS = ["YES", "NO", "MAYBE", "ARCHIVED"];
 const isValidStatusKeyword = (kw) => kw === "todo4AI" || /^[A-Z][A-Z0-9_-]*$/.test(kw);
 
-export function knownTaskKeywords(app = null) {
+function knownTaskKeywords(app = null) {
   const words = new Set([...J.TASK_KWS.split("|"), ...EXTRA_STATE_KWS]);
   for (const p of Object.values(app?.plugins?.plugins || {})) {
     for (const [key, value] of Object.entries(p?.settings || {})) {

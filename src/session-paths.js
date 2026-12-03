@@ -185,7 +185,9 @@ export function isPromptMirrorTitle(title, firstUserMessage) {
   return Boolean(t && f && (t === f || f.startsWith(t) || t.startsWith(f)));
 }
 
-export const isCodexPromptMirror = isPromptMirrorTitle;
+export function isCodexPromptMirror(title, firstUserMessage) {
+  return isPromptMirrorTitle(title, firstUserMessage);
+}
 
 export function pickCodexThreadTitle(row, { hasName = false, hasTitle = false, hasFirstUserMsg = false } = {}) {
   if (!row || typeof row !== "object") return null;

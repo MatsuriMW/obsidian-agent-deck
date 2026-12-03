@@ -17,8 +17,14 @@ const jsOptions = {
   format: "cjs",
   platform: "node",
   target: "es2020",
+  charset: "utf8",
   minifyWhitespace: true,
-  plugins: [{ name: "runtime-memory-scripts", setup: embedRuntimeMemoryScripts }],
+  minifySyntax: true,
+  plugins: [
+    { name: "runtime-memory-scripts", setup: embedRuntimeMemoryScripts },
+    { name: "scan-worker-bundle", setup: embedScanWorker },
+    { name: "compressed-embedded-assets", setup: compressEmbeddedAssets },
+  ],
   external: ["obsidian", "@codemirror/view", "@codemirror/state", "@codemirror/language"],
   loader: { ".swift": "text", ".png": "dataurl" },
   banner: { js: banner },
@@ -87,6 +93,82 @@ function embedRuntimeMemoryScripts(build) {
     });
     const payload = gzipSync(JSON.stringify(texts)).toString("base64");
     return { contents: `export default ${JSON.stringify(payload)};`, watchFiles: [...watchFiles] };
+  });
+}
+
+function stubWorkerLocales(build) {
+  build.onLoad({ filter: /[/\\]src[/\\]locales[/\\](?:en|zh-TW)\.js$/ }, (args) => ({
+    contents: "export default {};",
+    loader: "js",
+    watchFiles: [args.path],
+  }));
+}
+
+function embedScanWorker(build) {
+  build.onLoad({ filter: /[/\\]scan-worker-payload\.js$/ }, async () => {
+    const built = await esbuild.build({
+      entryPoints: ["src/scan-worker.js"],
+      bundle: true,
+      write: false,
+      metafile: true,
+      format: "cjs",
+      platform: "node",
+      target: "node20",
+      charset: "utf8",
+      minifyWhitespace: true,
+      minifySyntax: true,
+      legalComments: "none",
+      plugins: [{ name: "stub-worker-locales", setup: stubWorkerLocales }],
+    });
+    const payload = gzipSync(built.outputFiles[0].contents, { level: 9 }).toString("base64");
+    const watchFiles = Object.keys(built.metafile?.inputs || {}).map((p) => path.resolve(p));
+    return { contents: `export default ${JSON.stringify(payload)};`, watchFiles };
+  });
+}
+
+function compressEmbeddedAssets(build) {
+  build.onLoad({ filter: /[/\\]src[/\\]locales[/\\](?:en|zh-TW)\.js$/ }, async (args) => {
+    const built = await esbuild.build({
+      entryPoints: [args.path],
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "node",
+      metafile: true,
+    });
+    const code = built.outputFiles[0].text;
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`);
+    const payload = gzipSync(JSON.stringify(mod.default), { level: 9 }).toString("base64");
+    const watchFiles = Object.keys(built.metafile?.inputs || {}).map((p) => path.resolve(p));
+    return {
+      contents: [
+        `import { gunzipSync } from "node:zlib";`,
+        `let _table = null;`,
+        `export default function loadLocale() {`,
+        `  if (!_table) _table = JSON.parse(gunzipSync(Buffer.from(${JSON.stringify(payload)}, "base64")).toString("utf8"));`,
+        `  return _table;`,
+        `}`,
+      ].join("\n"),
+      loader: "js",
+      watchFiles,
+    };
+  });
+
+  build.onLoad({ filter: /[/\\]src[/\\]menubar\.swift$/ }, (args) => {
+    const swift = fs.readFileSync(args.path, "utf8");
+    const payload = gzipSync(swift, { level: 9 }).toString("base64");
+    return {
+      contents: [
+        `import { gunzipSync } from "node:zlib";`,
+        `let _swift = null;`,
+        `export default function loadMenubarSwift() {`,
+        `  if (!_swift) _swift = gunzipSync(Buffer.from(${JSON.stringify(payload)}, "base64")).toString("utf8");`,
+        `  return _swift;`,
+        `}`,
+      ].join("\n"),
+      loader: "js",
+      watchFiles: [args.path],
+    };
   });
 }
 

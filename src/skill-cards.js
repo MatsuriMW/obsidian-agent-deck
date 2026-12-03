@@ -7,7 +7,7 @@ import { createHash } from "crypto";
 
 export const SKILL_DIR = "技能";
 
-export function skillRoots(home = os.homedir()) {
+function skillRoots(home = os.homedir()) {
   return [path.join(home, ".config/skillshare/skills/data"), path.join(home, ".dsh/skills"), path.join(home, ".claude/skills")];
 }
 

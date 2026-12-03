@@ -17,7 +17,7 @@ const parseJson = (value, fallback = null) => {
   try { return JSON.parse(String(value || "")); } catch { return fallback; }
 };
 
-export function inferToolKind(name) {
+function inferToolKind(name) {
   const s = String(name || "").toLowerCase();
   if (/bash|shell|exec|command|terminal|run_/.test(s)) return "execute";
   if (/write|edit|patch|delete|remove|move|rename|mkdir|create_file|file_change/.test(s)) return "edit";

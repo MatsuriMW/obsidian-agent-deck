@@ -14,7 +14,7 @@ import { getTerminalOptions } from "../terminals.js";
 import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
 import { resolveWipLimit } from "../staged-queue.js";
 
-export function catalogSnapshot(src = {}) {
+function catalogSnapshot(src = {}) {
   return {
     enabled: [...(src.enabled || [])],
     pinned: [...(src.pinned || [])],

@@ -1,4 +1,4 @@
-import { serializeNote } from "./note-updates.js";
+import { serializeNote, commitNoteIfUnchanged } from "./note-updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
 // 你在日记里写任务，是预计；Agent 的会话日志是自己会写的实际记录。这一块把
@@ -118,17 +118,7 @@ export class AutoLog {
   // 只改前后不一样的那几行；这期间日记被改过就不写，返回 false
   async write(file, base, next, { cleanup = true, keepIds = null } = {}) {
     if (cleanup) next = ensureTopRule(J.cleanCompletedIdentifiers(next, new Set(), keepIds));
-    if (base === next) return true;
-    const v = this.viewFor(file);
-    if (v) {
-      if (v.editor.cm?.composing || v.editor.getValue() !== base) return false;
-      const change = J.diffLines(base, next);
-      if (change) v.editor.transaction({ changes: [change] });
-      return true;
-    }
-    let ok = false;
-    await this.p.app.vault.process(file, (cur) => { ok = cur === base; return ok ? next : cur; });
-    return ok;
+    return commitNoteIfUnchanged(this.p, file, base, next, { view: this.viewFor(file) });
   }
 
   // 新写一块：AI 区域在的时候一定写进区域里；还没有区域才按用户选择的插入位置建区
@@ -554,7 +544,8 @@ export class AutoLog {
         await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
       }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
-      await this.p.saveSettings();
+      if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState", "autoLogSeen"]);
+      else await this.p.saveSettings();
       this._layoutWarned = "";
       return report;
     } catch (e) {

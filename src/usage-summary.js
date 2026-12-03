@@ -10,7 +10,7 @@ import {
 } from "./session-paths.js";
 
 export const AI_IDLE = 5;            // minutes between two events still counted as one working span
-export const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet
+const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet
 const CLAUDE_RUN_STALE = 20 * 60 * 1000;
 const CLAUDE_RUNNING = new Set(["run", "running", "starting", "busy"]);
 
@@ -23,7 +23,7 @@ function claudeSessionState(usage, sid, state, at, now, timeout = CLAUDE_RUN_STA
   return state;
 }
 
-export function cleanLive(v, now = Date.now()) {
+function cleanLive(v, now = Date.now()) {
   if (!v) return v;
   if (v.state === "run" && now - (v.at || 0) > LIVE_STALE) v.quiet = true;
   else v.quiet = false;

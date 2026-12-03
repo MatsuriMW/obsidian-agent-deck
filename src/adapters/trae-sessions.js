@@ -37,10 +37,10 @@ export const TRAE_HOOK_EVENTS = [
 const TOOL_MATCHER_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
 
 export const traeEventsDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "trae-events");
-export const traeHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
-export const traeHookScriptPath = (homeDir = "") => path.join(traeHooksDir(homeDir), "trae-hook.mjs");
+const traeHooksDir = (homeDir = "") => path.join(agentDeckHomeDir({ homeDir }), "hooks");
+const traeHookScriptPath = (homeDir = "") => path.join(traeHooksDir(homeDir), "trae-hook.mjs");
 
-export function traeConfigDirs(homeDir = os.homedir()) {
+function traeConfigDirs(homeDir = os.homedir()) {
   const candidates = [path.join(homeDir, ".trae-cn"), path.join(homeDir, ".trae")];
   const existing = candidates.filter((d) => {
     try { return fs.existsSync(d); } catch { return false; }
@@ -48,7 +48,7 @@ export function traeConfigDirs(homeDir = os.homedir()) {
   return existing.length ? existing : [candidates[0]];
 }
 
-export function traeHooksJsonPaths(homeDir = os.homedir()) {
+function traeHooksJsonPaths(homeDir = os.homedir()) {
   return traeConfigDirs(homeDir).map((d) => path.join(d, "hooks.json"));
 }
 
@@ -57,7 +57,7 @@ export function traeDataDirs(homeDir = os.homedir(), platform = process.platform
   return [path.join(base, "Trae CN"), path.join(base, "Trae")];
 }
 
-export function traeHookScript() {
+function traeHookScript() {
   return `// ${TRAE_HOOK_MARKER} v${TRAE_HOOK_VERSION}
 import fs from "node:fs";
 import path from "node:path";

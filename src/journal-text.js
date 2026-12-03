@@ -4,10 +4,10 @@
 import { TASK_KWS } from "./outline.js";
 import { formatSummaryLinks } from "./summary-links.js";
 
-export const TIME_SPAN_PREFIX_RE = /^(\d{1,2})[:：](\d{2})(?:\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2}))?\s*/;
+const TIME_SPAN_PREFIX_RE = /^(\d{1,2})[:：](\d{2})(?:\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2}))?\s*/;
 export const TIME_RANGE_PREFIX_RE = /^(\d{1,2})[:：](\d{2})\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2})\s*/;
 
-export const BLOCK_ID_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
+const BLOCK_ID_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
 export function blockIdOf(line) {
   const m = BLOCK_ID_RE.exec(String(line || ""));
   return m ? m[1] : "";
@@ -16,7 +16,7 @@ export function stripBlockId(s) {
   return String(s || "").replace(BLOCK_ID_RE, "").trimEnd();
 }
 
-export const PIN_MARKER = "<!-- ad-pin -->";
+const PIN_MARKER = "<!-- ad-pin -->";
 export const PIN_MARKER_RE = /(?:^|[ \t]+)<!--\s*ad-pin\s*-->/i;
 export function hasPinMarker(line) { return PIN_MARKER_RE.test(String(line || "")); }
 export function stripPinMarker(line) {
@@ -99,7 +99,7 @@ export function summarizeAutoTitle(raw, max = 22) {
   return chars.length > max ? chars.slice(0, max).join("").replace(/[，,。；;：:、\s]+$/, "").trim() : s;
 }
 
-export function prefixAutoTitle(title, project = "") {
+function prefixAutoTitle(title, project = "") {
   const body = String(title || "").trim();
   const proj = String(project || "").replace(/\s+/g, " ").trim();
   if (!body || !proj) return body;

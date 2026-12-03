@@ -47,7 +47,7 @@ function stateRank(state) {
 }
 
 /** 「现在」按状态分组的固定顺序、徽章颜色与是否算「要你处理」。 */
-export const NOW_STATUS_BUCKETS = [
+const NOW_STATUS_BUCKETS = [
   { id: "waiting", label: "等你", tone: "wait", attention: true },
   { id: "pending", label: "⏳ 待认领", tone: "wait", attention: false },
   { id: "running", label: "在跑", tone: "live", attention: false },
@@ -94,7 +94,7 @@ function resolveDirectProjectIdentity(session) {
   return { name: "", root: "" };
 }
 
-export function resolveProjectIdentity(session, bySid = null) {
+function resolveProjectIdentity(session, bySid = null) {
   const direct = resolveDirectProjectIdentity(session);
   if (direct.name) return direct;
   let curSid = session?.parentSid || "";

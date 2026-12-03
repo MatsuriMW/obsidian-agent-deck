@@ -49,7 +49,7 @@ export function judgeWave(wave, { jobs = {}, metaMap = null, now = Date.now(), s
   return out;
 }
 
-export const findingKey = (f) => `${f?.waveId || ""}:${f?.worker?.jobId || f?.job?.id || ""}:${f?.kind || ""}`;
+const findingKey = (f) => `${f?.waveId || ""}:${f?.worker?.jobId || f?.job?.id || ""}:${f?.kind || ""}`;
 
 // 这一轮里还没报过的（同一 wave 同一 worker 同一条件只报一次）。
 export function newFindings(wave, findings = []) {

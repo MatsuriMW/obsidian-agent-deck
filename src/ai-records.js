@@ -5,7 +5,7 @@ export const AI_RECORD_RE = J.RECORD_LINE_RE;
 export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|(?:TODO|todo)\s+🤖\s)/;
 export const DONE_SUBAGENT_BODY_RE = /^(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+(?:(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?)\s+)?🤖(?:\s|$))/;
 export const RECORD_VIEWS = new Set(["outline", "table", "cards", "timeline"]);
-export const RECORD_VIEW_LABELS = {
+const RECORD_VIEW_LABELS = {
   outline: "大纲",
   table: "表格",
   cards: "卡片",
@@ -541,7 +541,7 @@ export function collectGroupSids(group, lines, blockMap) {
   return sids;
 }
 
-export function roundStartedAt(plugin, rawLine, round, groupSids = []) {
+function roundStartedAt(plugin, rawLine, round, groupSids = []) {
   if (round == null || !groupSids.length) return 0;
   let sid = groupSids[0];
   if (groupSids.length > 1) {
@@ -570,7 +570,7 @@ export function roundStartedAt(plugin, rawLine, round, groupSids = []) {
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
-export function localDayKey(ms) {
+function localDayKey(ms) {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }

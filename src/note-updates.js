@@ -1,6 +1,71 @@
 import * as J from "./journal.js";
+import { isMarkdownView } from "./host-bridge.js";
 
 const queues = new WeakMap();
+
+function resolveOpenSourceView(plugin, notePath) {
+  if (!notePath) return null;
+  const direct = plugin?.viewForPath?.(notePath);
+  if (direct) return direct;
+  let found = null;
+  plugin?.app?.workspace?.iterateAllLeaves?.((leaf) => {
+    const v = leaf?.view;
+    if (!found && isMarkdownView(v) && v.file && v.file.path === notePath && v.getMode && v.getMode() === "source") {
+      found = v;
+    }
+  });
+  return found;
+}
+
+/**
+ * Optimistically commit `next` only if the note's current content still equals `base`
+ * and the editor is not composing IME text. Returns `false` when aborted or conflicted.
+ */
+export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { view: explicitView = null } = {}) {
+  if (plugin?._unloaded) return false;
+  if (base === next) return true;
+  const isFileObj = Boolean(fileOrPath && typeof fileOrPath === "object");
+  const notePath = typeof fileOrPath === "string" ? fileOrPath : (fileOrPath?.path || "");
+  if (!isFileObj && notePath) {
+    const known = typeof plugin.app?.vault?.getAbstractFileByPath === "function"
+      ? plugin.app.vault.getAbstractFileByPath(notePath)
+      : undefined;
+    if (known === null) return false;
+  }
+
+  const view = explicitView || resolveOpenSourceView(plugin, notePath);
+  if (view && (!view.getMode || view.getMode() === "source")) {
+    if (view.editor?.cm?.composing || view.editor?.getValue?.() !== base) return false;
+    const change = J.diffLines(base, next);
+    if (change) view.editor.transaction({ changes: [change] });
+    return true;
+  }
+
+  const file = isFileObj
+    ? fileOrPath
+    : (notePath ? plugin.app?.vault?.getAbstractFileByPath?.(notePath) : null);
+  if (file && plugin.app?.vault?.process) {
+    let ok = false;
+    await plugin.app.vault.process(file, (cur) => {
+      ok = cur === base;
+      return ok ? next : cur;
+    });
+    return ok;
+  }
+  if (notePath && plugin.readNote && plugin.writeNote) {
+    const cur = await plugin.readNote(notePath);
+    if (cur !== base) return false;
+    await plugin.writeNote(notePath, next);
+    return true;
+  }
+  if (file && plugin.app?.vault?.read && plugin.app?.vault?.modify) {
+    const cur = await plugin.app.vault.read(file);
+    if (cur !== base) return false;
+    await plugin.app.vault.modify(file, next);
+    return true;
+  }
+  return false;
+}
 
 // Queue the whole read/merge/write transaction, independently for each note.
 export function serializeNote(plugin, path, task) {
