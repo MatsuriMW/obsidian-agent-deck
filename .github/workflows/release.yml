@@ -73,3 +73,62 @@ jobs:
             styles.css
           generate_release_notes: true
           fail_on_unmatched_files: true
+
+      - name: Notify Discord changelog
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const webhook = process.env.DISCORD_WEBHOOK;
+            if (!webhook) {
+              console.log("DISCORD_CHANGELOG_WEBHOOK not set, skipping.");
+              process.exit(0);
+            }
+            const tag = process.env.TAG;
+            const repo = process.env.REPO;
+            const releaseUrl = `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
+
+            let body = "";
+            if (fs.existsSync("CHANGELOG.md")) {
+              const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+              const target = tag.replace(/^v/, "");
+              let start = -1;
+              for (let i = 0; i < lines.length; i++) {
+                const m = lines[i].match(/^##\s+v?(\S+)/);
+                if (m && m[1] === target) { start = i + 1; break; }
+              }
+              if (start !== -1) {
+                const out = [];
+                for (let i = start; i < lines.length; i++) {
+                  if (/^##\s+/.test(lines[i])) break;
+                  out.push(lines[i]);
+                }
+                body = out.join("\n").trim();
+              }
+            }
+            if (body.length > 3800) {
+              body = `${body.slice(0, 3800).trimEnd()}\n…\n\n[查看完整更新日志](${releaseUrl})`;
+            }
+            const res = await fetch(webhook, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                username: "Agent Deck Release",
+                embeds: [{
+                  title: `Agent Deck ${tag}`,
+                  url: releaseUrl,
+                  description: body || "New release published.",
+                  color: 0x5865F2,
+                  footer: { text: `${repo} · ${tag}` },
+                  timestamp: new Date().toISOString(),
+                }],
+              }),
+            });
+            if (!res.ok) {
+              throw new Error(`Discord webhook failed: ${res.status} ${await res.text()}`);
+            }
+          '
