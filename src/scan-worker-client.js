@@ -186,6 +186,11 @@ export class ScanWorkerClient {
     this._rejectAll(new Error("Scan worker disposed"));
     const w = this._worker;
     this._worker = null;
-    try { w?.terminate?.().catch?.(() => {}); } catch { /* ignore */ }
+    if (!w?.terminate) return Promise.resolve();
+    try {
+      return Promise.resolve(w.terminate()).catch(() => {});
+    } catch {
+      return Promise.resolve();
+    }
   }
 }

@@ -83,19 +83,12 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson) {
 
 if (parentPort) {
   let usage = null;
-  let stateDb = null;
-  let stateDbPath = "";
   const sentFileStamps = new Map();
   const sentMetaJson = new Map();
 
-  const closeDb = () => {
-    try { stateDb?.close?.(); } catch { /* ignore */ }
-    stateDb = null;
-    stateDbPath = "";
-  };
-
   parentPort.on("message", async (msg) => {
     const id = msg?.id;
+    let stateDb = null;
     try {
       if (msg?.type === "reset") {
         usage = null;
@@ -118,13 +111,7 @@ if (parentPort) {
         cutoffChanged = false,
       } = msg.payload || {};
 
-      if (dbPath && dbPath !== stateDbPath) {
-        closeDb();
-        stateDb = openLocalStateDb(dbPath);
-        stateDbPath = stateDb ? dbPath : "";
-      } else if (!dbPath && stateDb) {
-        closeDb();
-      }
+      if (dbPath) stateDb = openLocalStateDb(dbPath);
 
       const forceReset = Boolean(scanOpts?.force || cutoffChanged);
       syncCustomAcpRegistry(settings?.customAcpAgents || []);
@@ -149,6 +136,8 @@ if (parentPort) {
       }
 
       const delta = computeScanDelta(usage, sentFileStamps, sentMetaJson);
+      try { stateDb?.close?.(); } catch { /* ignore */ }
+      stateDb = null;
       parentPort.postMessage({
         id,
         ok: true,
@@ -164,6 +153,8 @@ if (parentPort) {
         ok: false,
         error: err?.message || String(err),
       });
+    } finally {
+      try { stateDb?.close?.(); } catch { /* ignore */ }
     }
   });
 }

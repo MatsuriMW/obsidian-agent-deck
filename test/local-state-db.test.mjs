@@ -37,7 +37,7 @@ function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-state-db-"));
   return Promise.resolve()
     .then(() => fn(dir))
-    .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+    .finally(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 }
 
 test("LocalStateDb opens WAL DB, persists runtime state, recovers corrupt files, and degrades when SQLite is absent", async () => {
@@ -350,7 +350,7 @@ test("ScanWorkerClient materializes script, executes off-main-thread scan, and f
         db.close();
       }
     } finally {
-      client.dispose();
+      await client.dispose();
     }
   });
 });

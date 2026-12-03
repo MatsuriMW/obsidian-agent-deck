@@ -65,9 +65,11 @@ function createSchema(db) {
 
 function initDatabase(DatabaseSync, dbPath) {
   const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
-  db.exec("BEGIN IMMEDIATE");
+  let inTx = false;
   try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+    db.exec("BEGIN IMMEDIATE");
+    inTx = true;
     createSchema(db);
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     const curVer = getMeta.get("schema_version")?.v || "";
@@ -77,9 +79,12 @@ function initDatabase(DatabaseSync, dbPath) {
       db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run("schema_version", String(LOCAL_STATE_DB_VERSION));
     }
     db.exec("COMMIT");
+    inTx = false;
     return db;
   } catch (err) {
-    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    if (inTx) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    }
     try { db.close(); } catch { /* ignore */ }
     throw err;
   }

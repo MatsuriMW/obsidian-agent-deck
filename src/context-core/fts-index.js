@@ -223,11 +223,11 @@ export function syncFtsIndex(ftsFile, {
 
   fs.mkdirSync(path.dirname(ftsFile), { recursive: true });
   const db = new sqlite.DatabaseSync(ftsFile);
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   let syncedCount = 0;
   let skippedUnreadable = 0;
 
   try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
     db.exec("BEGIN IMMEDIATE");
     try {
       const { reset } = ensureSchema(db, { realVault, excludedKey, excludeAiLogs, forceRebuild });
