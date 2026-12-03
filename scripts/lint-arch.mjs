@@ -21,6 +21,7 @@ export const L0_LEAF_FILES = new Set([
   "log-detail.js",
   "session-tree.js",
   "skill-cards.js",
+  "ui-reactive.js",
   "update-check.js",
 ]);
 

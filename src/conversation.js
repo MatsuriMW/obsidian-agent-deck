@@ -3,11 +3,10 @@ import { updateNote, serializeNote } from "./note-updates.js";
 import fs from "fs";
 import { AGENTS } from "./constants.js";
 import { desktopMessages } from "./desktop-sessions.js";
-import { buildCursorConversation, readCursorTranscript } from "./adapters/cursor-sessions.js";
+import { getDriver } from "./drivers/index.js";
 import { buildTraeConversation } from "./adapters/trae-sessions.js";
 import { buildGrokBotConversation } from "./adapters/grok-bot-sessions.js";
 import { buildMuseConversation } from "./adapters/muse-sessions.js";
-import { buildKimiCodeConversation } from "./adapters/kimicode-sessions.js";
 import { buildDoubaoWorkConversation } from "./adapters/doubaowork-sessions.js";
 import { buildGeminiCliConversation } from "./adapters/gemini-cli-sessions.js";
 import { buildGenericJsonlConversation } from "./adapters/generic-jsonl-sessions.js";
@@ -21,11 +20,11 @@ const textOf = (content) => typeof content === "string" ? content : (Array.isArr
   .filter((b) => ["text", "input_text", "output_text"].includes(b?.type)).map((b) => b.text || "").join("\n");
 
 export function conversationMessages(agent, source, transcriptText = "") {
-  if (agent === "cursor") return buildCursorConversation(source, transcriptText);
+  const convFromSource = getDriver(agent)?.conversation?.fromSource;
+  if (convFromSource) return convFromSource(source, transcriptText);
   if (agent === "trae") return buildTraeConversation(source);
   if (agent === "grokbot") return buildGrokBotConversation(source);
   if (agent === "muse") return buildMuseConversation(source);
-  if (agent === "kimicode") return buildKimiCodeConversation(source);
   if (agent === "doubaowork") return buildDoubaoWorkConversation(source);
   if (agent === "gemini") return buildGeminiCliConversation(source);
   const fmt = AGENTS[agent]?.customTrackingFormat || "";
@@ -80,8 +79,9 @@ export async function readConversation(plugin, session, cache = new Map()) {
       messages.push(...rows.filter((m) => m.text.trim()).map(({ role, text, at }) => ({ role, text, at })));
       continue;
     }
-    if (session.agent === "kimicode") {
-      messages.push(...buildKimiCodeConversation(file.path));
+    const kimicodeConv = getDriver("kimicode")?.conversation?.fromSource;
+    if (session.agent === "kimicode" && kimicodeConv) {
+      messages.push(...kimicodeConv(file.path));
       continue;
     }
     if (session.agent === "doubaowork") {
@@ -97,7 +97,8 @@ export async function readConversation(plugin, session, cache = new Map()) {
     let entry = cache.get(file.path);
     if (session.agent === "cursor") {
       const rawText = await fs.promises.readFile(realPath, "utf8");
-      const tr = await readCursorTranscript(rawText, file.cursor?.transcript || "");
+      const readTranscript = getDriver("cursor")?.conversation?.readTranscript;
+      const tr = readTranscript ? await readTranscript(rawText, file.cursor?.transcript || "") : { path: "", mtime: 0, size: 0, text: "" };
       if (!entry || entry.mtime !== stat.mtimeMs || entry.size !== stat.size || entry.tp !== tr.path || entry.tMtime !== tr.mtime || entry.tSize !== tr.size) {
         entry = {
           mtime: stat.mtimeMs,

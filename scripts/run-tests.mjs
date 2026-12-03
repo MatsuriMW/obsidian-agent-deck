@@ -84,6 +84,7 @@ export const nodeTestBatches = [
     "kimicode-sessions.test.mjs",
     "doubaowork-sessions.test.mjs",
     "gemini-cli-sessions.test.mjs",
+    "ui-reactive.test.mjs",
     "context-eval.test.mjs",
     "security-trace.test.mjs",
     "security-audit.test.mjs",
@@ -102,6 +103,7 @@ export const nodeTestBatches = [
     "protocol-golden.test.mjs",
   ],
   ["e2e-refactor-flows.test.mjs"],
+  ["driver-contract.test.mjs"],
 ];
 
 export const standaloneTests = [

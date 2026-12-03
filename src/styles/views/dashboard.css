@@ -22,6 +22,16 @@
     gap: 4px;
     min-height: 100%;
 
+    & .ad-slot:empty {
+      display: none;
+    }
+
+    & .ad-dash__body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
     & .ad-head {
       display: flex;
       align-items: center;

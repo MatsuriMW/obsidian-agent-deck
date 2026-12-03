@@ -1202,6 +1202,14 @@ button.ad-chip {
   gap: 4px;
   min-height: 100%;
 }
+.ad-view .ad-dash .ad-slot:empty {
+  display: none;
+}
+.ad-view .ad-dash .ad-dash__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .ad-view .ad-dash .ad-head {
   display: flex;
   align-items: center;

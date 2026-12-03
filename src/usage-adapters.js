@@ -20,6 +20,7 @@ import { discoverMuseConversations, parseMuseConversation } from "./adapters/mus
 import { discoverKimiCodeSessionsAsync, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
 import { discoverDoubaoWorkConversationsAsync } from "./adapters/doubaowork-sessions.js";
 import { discoverGeminiCliSessionsAsync, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
+import { hermesDbPaths, hermesDbPathsAsync } from "./drivers/hermes.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { hasSqliteMagicHeader, hasSqliteMagicHeaderAsync, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
@@ -233,23 +234,16 @@ export function discoverCustomSqliteDbs(targetPath, { maxDepth = 4, maxFiles = 2
 }
 
 export function desktopDatabases(settings = null) {
-  const hHome = process.env.HERMES_HOME ? norm(process.env.HERMES_HOME) : path.join(home(), ".hermes");
   const t3Dir = t3CodeDataDir();
   const t3V2 = path.join(t3Dir, "statev2.sqlite");
   const t3V1 = path.join(t3Dir, "state.sqlite");
   const dbs = [
     [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
     ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
-    [path.join(hHome, "state.db"), "hermes"],
+    ...hermesDbPaths().map((db) => [db, "hermes"]),
     [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
     [fs.existsSync(t3V2) ? t3V2 : t3V1, "t3code"],
   ];
-  try {
-    const profilesDir = path.join(hHome, "profiles");
-    for (const e of fs.readdirSync(profilesDir, { withFileTypes: true })) {
-      if (e.isDirectory()) dbs.push([path.join(profilesDir, e.name, "state.db"), "hermes"]);
-    }
-  } catch { /* no profiles dir */ }
   const qwenHarness = path.join(qwenWorkHome(), ".harness");
   try {
     for (const e of fs.readdirSync(qwenHarness, { withFileTypes: true })) {
@@ -305,7 +299,6 @@ async function discoverCustomSqliteDbsAsync(targetPath, { maxDepth = 4, maxFiles
 }
 
 export async function desktopDatabasesAsync(settings = null) {
-  const hHome = process.env.HERMES_HOME ? norm(process.env.HERMES_HOME) : path.join(home(), ".hermes");
   const t3Dir = t3CodeDataDir();
   const t3V2 = path.join(t3Dir, "statev2.sqlite");
   const t3V1 = path.join(t3Dir, "state.sqlite");
@@ -313,16 +306,10 @@ export async function desktopDatabasesAsync(settings = null) {
   const dbs = [
     [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
     ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
-    [path.join(hHome, "state.db"), "hermes"],
+    ...(await hermesDbPathsAsync()).map((db) => [db, "hermes"]),
     [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
     [hasT3V2 ? t3V2 : t3V1, "t3code"],
   ];
-  try {
-    const profilesDir = path.join(hHome, "profiles");
-    for (const e of await fsp.readdir(profilesDir, { withFileTypes: true })) {
-      if (e.isDirectory()) dbs.push([path.join(profilesDir, e.name, "state.db"), "hermes"]);
-    }
-  } catch { /* no profiles dir */ }
   const qwenHarness = path.join(qwenWorkHome(), ".harness");
   try {
     for (const e of await fsp.readdir(qwenHarness, { withFileTypes: true })) {

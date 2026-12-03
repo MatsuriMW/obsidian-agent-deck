@@ -5,13 +5,9 @@ import path from "path";
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { delegateAgents } from "./agent-registry.js";
 import { expandedPathEntries } from "./delegation-runners.js";
-import {
-  cursorStateDbPath,
-  cursorTrackingDbPath,
-} from "./adapters/cursor-sessions.js";
+import { getDriver } from "./drivers/index.js";
 import { grokBotDataDir, grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museDataDirs } from "./adapters/muse-sessions.js";
-import { kimiCodeDataDirs } from "./adapters/kimicode-sessions.js";
 import { doubaoWorkDataDir, doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
 import { geminiCliHome } from "./adapters/gemini-cli-sessions.js";
 import { cindyDataDirs, cindyDatabases } from "./adapters/cindy-sessions.js";
@@ -88,7 +84,6 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
     .filter(Boolean)
     .flatMap((d) => [path.join(norm(d, homeDir), "projects"), norm(d, homeDir)]);
   const codexHome = env.CODEX_HOME ? norm(env.CODEX_HOME, homeDir) : path.join(homeDir, ".codex");
-  const hermesHome = env.HERMES_HOME ? norm(env.HERMES_HOME, homeDir) : path.join(homeDir, ".hermes");
   const minimaxHome = env.MINIMAX_DATA_DIR
     ? norm(env.MINIMAX_DATA_DIR, homeDir)
     : env.MAVIS_DATA_DIR
@@ -193,17 +188,7 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
         ...(win ? [path.join(osUserDataDir({ homeDir, platform, env }), "Qoder")] : []),
       ],
     },
-    hermes: {
-      binNames: ["hermes-acp", "hermes"],
-      binPaths: [
-        path.join(homeDir, ".local", "bin", "hermes-acp"),
-        path.join(homeDir, ".local", "bin", "hermes"),
-        path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "bin", "hermes-acp"),
-        path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "bin", "hermes"),
-      ],
-      apps: [],
-      dataPaths: [hermesHome],
-    },
+    hermes: getDriver("hermes").detection.spec({ homeDir, platform, env }),
     minimax: {
       binNames: ["mcode"],
       binPaths: [
@@ -223,19 +208,7 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
       apps: win ? ["QwenWorkCN/QwenWorkCN.exe", "QwenWork/QwenWork.exe"] : ["QwenWorkCN.app", "QwenWork.app", "千问办公.app"],
       dataPaths: [qwenHome],
     },
-    cursor: {
-      binNames: ["cursor", "agent", "cursor-agent"],
-      binPaths: [],
-      apps: win ? ["cursor/Cursor.exe", "Cursor/Cursor.exe"] : ["Cursor.app"],
-      // 只留 Cursor 自己产出的路径。~/.agent-deck/cursor-events 与 ~/.cursor/hooks.json
-      // 都是插件自己的 installCursorHooks 写出来的（见 cursor-sessions.js），把它们当安装证据
-      // 会自证：卸载 Cursor 并删掉它的数据后，插件昨天留下的目录仍然让检测判定“装了”。
-      dataPaths: [
-        path.join(homeDir, ".cursor"),
-        cursorTrackingDbPath(homeDir),
-        cursorStateDbPath(homeDir, platform, env),
-      ],
-    },
+    cursor: getDriver("cursor").detection.spec({ homeDir, platform, env }),
     trae: {
       binNames: ["traecli", "trae-cli"],
       binPaths: [
@@ -300,15 +273,7 @@ function buildSpecs({ homeDir, platform, env, appDirs }) {
       apps: win ? [] : ["Muse.app"],
       dataPaths: museDataDirs(homeDir, platform, env),
     },
-    kimicode: {
-      binNames: ["kimi", "kimi-code"],
-      binPaths: [
-        path.join(homeDir, ".local", "bin", "kimi"),
-        path.join(homeDir, ".local", "bin", "kimi-code"),
-      ],
-      apps: win ? ["Kimi Code/Kimi Code.exe"] : ["Kimi Code.app"],
-      dataPaths: kimiCodeDataDirs(homeDir, env),
-    },
+    kimicode: getDriver("kimicode").detection.spec({ homeDir, platform, env }),
     doubaowork: {
       binNames: [],
       binPaths: [],

@@ -19,6 +19,7 @@ import { cindyDelegatedSids, cindyMessages, cindySessions } from "./adapters/cin
 import { orcaDelegatedSids, orcaMessages, orcaSessions } from "./adapters/orca-sessions.js";
 import { t3CodeDelegatedSids, t3CodeMessages, t3CodeSessions } from "./adapters/t3code-sessions.js";
 import { minimaxMessages, minimaxSessions } from "./adapters/minimax-sessions.js";
+import { hermesDriver } from "./drivers/hermes.js";
 
 export {
   toSqliteUriPath,
@@ -36,6 +37,7 @@ const SQLITE_ADAPTERS = Object.freeze({
   orca: { sessions: orcaSessions, messages: orcaMessages, delegatedSids: orcaDelegatedSids },
   t3code: { sessions: t3CodeSessions, messages: t3CodeMessages, delegatedSids: t3CodeDelegatedSids },
   minimax: { sessions: minimaxSessions, messages: minimaxMessages },
+  hermes: { sessions: hermesDriver.sqlite.sessions, messages: hermesDriver.sqlite.messages },
 });
 
 export const DELEGATING_SQLITE_AGENTS = Object.freeze(
@@ -74,41 +76,6 @@ export async function desktopSessions(db, agent, since, { trackedSids = null } =
       `SELECT session_id AS sid,title,cwd,owner_session_id AS parentSid,model,created_at AS startedAt,updated_at AS updatedAt,archived,deleted_at AS deletedAt, (${actExpr} + coalesce(archived, 0) * 1000000) AS revision FROM chat_sessions WHERE (${actExpr} >= ${Math.floor(since)} OR deleted_at IS NOT NULL${trackedSqlClause("session_id", tracked)})`,
     );
   }
-  if (agent === "hermes") {
-    const sinceSec = since > 0 ? Math.floor(since / 1000) : 0;
-    const rows = await desktopQuery(db, `SELECT s.id AS sid, COALESCE(s.title, '') AS title, COALESCE(s.cwd, '') AS cwd, COALESCE(s.parent_session_id, '') AS parentSid,
-      COALESCE(s.model, '') AS model, COALESCE(s.source, '') AS source, s.started_at AS startedAt, s.ended_at AS endedAt, COALESCE(s.end_reason, '') AS endReason,
-      s.last_activity_at AS updatedAt, COALESCE(s.archived, 0) AS archived,
-      COALESCE(s.input_tokens, 0) AS inputTokens, COALESCE(s.output_tokens, 0) AS outputTokens,
-      COALESCE(s.cache_read_tokens, 0) AS cacheReadTokens, COALESCE(s.cache_write_tokens, 0) AS cacheWriteTokens,
-      COALESCE((SELECT role FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastRole,
-      COALESCE((SELECT finish_reason FROM messages m WHERE m.session_id=s.id AND (m.active=1 OR m.compacted=1) ORDER BY m.id DESC LIMIT 1), '') AS lastFinish,
-      CAST(MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) * 1000 AS INTEGER) + COALESCE(s.message_count, 0) + COALESCE(s.output_tokens, 0) + COALESCE(s.archived, 0) * 1000000 AS revision
-      FROM sessions s WHERE COALESCE(s.hidden, 0) = 0 AND (MAX(COALESCE(s.last_activity_at, 0), COALESCE(s.ended_at, 0), COALESCE(s.started_at, 0)) >= ${sinceSec}${trackedSqlClause("s.id", tracked)})`);
-    return rows.map((s) => {
-      const ended = hermesTime(s.endedAt);
-      const startedAt = hermesTime(s.startedAt);
-      const updatedAt = hermesTime(s.updatedAt) || ended || startedAt;
-      const reason = String(s.endReason || "");
-      const running = !ended && !reason && (s.lastRole === "user" || s.lastRole === "tool" || s.lastFinish === "tool_calls");
-      return {
-        sid: s.sid,
-        title: s.title || "",
-        cwd: s.cwd || "",
-        parentSid: s.parentSid || "",
-        model: s.model || "",
-        app: /^acp$/i.test(String(s.source || "")) ? "acp" : "cli",
-        startedAt,
-        updatedAt,
-        revision: Number(s.revision) || updatedAt,
-        archived: !!s.archived,
-        state: ended || reason ? (/error|fail|abort/i.test(reason) ? "error" : "wait") : running ? "run" : "wait",
-        out: Number(s.outputTokens) || 0,
-        fresh: (Number(s.inputTokens) || 0) + (Number(s.cacheWriteTokens) || 0),
-        cached: Number(s.cacheReadTokens) || 0,
-      };
-    });
-  }
   const tables = await openCodeTables(db);
   if (!tables) return [];
   const [table, message, part] = tables;
@@ -137,20 +104,6 @@ export async function desktopMessages(db, agent, sid) {
   const adapter = SQLITE_ADAPTERS[agent];
   if (adapter?.messages) {
     return adapter.messages(db, sid);
-  }
-  if (agent === "hermes") {
-    const rows = await desktopQuery(db, `SELECT id, role, content, tool_calls AS toolCalls, tool_name AS toolName, timestamp AS created, finish_reason AS finishReason FROM messages WHERE session_id=${quote(sid)} AND (active=1 OR compacted=1) ORDER BY id`);
-    return rows.flatMap((row) => {
-      const role = row.role;
-      const calls = json(row.toolCalls, []);
-      const lastCall = Array.isArray(calls) && calls.length ? calls[calls.length - 1] : null;
-      const tool = lastCall?.function?.name || lastCall?.name || row.toolName || "";
-      const at = hermesTime(row.created);
-      if (role !== "user" && role !== "assistant") return [];
-      const text = typeof row.content === "string" ? row.content : "";
-      const state = role === "user" || row.finishReason === "tool_calls" ? "run" : "wait";
-      return [{ id: row.id, role, text, at, end: state === "wait" ? at : 0, updated: at, state, step: state === "run" ? tool : "", error: "", model: "", out: 0, fresh: 0, cached: 0 }];
-    });
   }
   let rows;
   if (agent === "qoder") {
