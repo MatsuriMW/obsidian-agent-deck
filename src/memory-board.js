@@ -3,6 +3,7 @@
 import { ItemView } from "obsidian";
 import { MEMORY_KINDS, readDroppedBrowserFiles } from "./memory-store.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const MEMORY_BOARD_TYPE = "agent-deck-memory-board";
 export const MEMORY_STATE_ORDER = ["有效", "已拒绝", "已被替代"];
@@ -50,13 +51,13 @@ export class MemoryBoardView extends ItemView {
       e.preventDefault();
       e.stopPropagation();
       const docs = await readDroppedBrowserFiles(e.dataTransfer.files);
-      if (docs.length) this.plugin.openMemoryImport?.(docs, { onImported: () => this.refresh() });
+      if (docs.length) resolveKernelContext(this.plugin).memory.openMemoryImport?.(docs, { onImported: () => this.refresh() });
     });
     await this.refresh();
   }
 
   async refresh() {
-    this.entries = (await this.plugin.dreaming.loadEntries()).sort((a, b) => (a.date < b.date ? 1 : -1));
+    this.entries = (await resolveKernelContext(this.plugin).memory.dreaming.loadEntries()).sort((a, b) => (a.date < b.date ? 1 : -1));
     this.render();
   }
 
@@ -87,36 +88,36 @@ export class MemoryBoardView extends ItemView {
     head.createSpan({ text: t("共 {n} 条（有效 {active} · 待确认 {pending}）", { n: this.entries.length, active: activeCount, pending: pendingCount }) });
 
     head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("刷新"), attr: { type: "button" } }).addEventListener("click", () => this.refresh());
-    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("★ 常驻画像"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryProfile?.());
-    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("知识图谱"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryGraph?.());
-    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("+ 新建"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryCreate?.(() => this.refresh()));
-    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("导入…"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.openMemoryImport?.([], { onImported: () => this.refresh() }));
-    if (this.plugin?.dreaming?.storeMode) {
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("★ 常驻画像"), attr: { type: "button" } }).addEventListener("click", () => resolveKernelContext(this.plugin).memory.openMemoryProfile?.());
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("知识图谱"), attr: { type: "button" } }).addEventListener("click", () => resolveKernelContext(this.plugin).memory.openMemoryGraph?.());
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("+ 新建"), attr: { type: "button" } }).addEventListener("click", () => resolveKernelContext(this.plugin).memory.openMemoryCreate?.(() => this.refresh()));
+    head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("导入…"), attr: { type: "button" } }).addEventListener("click", () => resolveKernelContext(this.plugin).memory.openMemoryImport?.([], { onImported: () => this.refresh() }));
+    if (resolveKernelContext(this.plugin).memory?.dreaming?.storeMode) {
       const proposed = this.entries.filter((entry) => entry.status === "proposed").length;
       if (proposed) head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("待审提案 ({n})", { n: proposed }), attr: { type: "button" } })
-        .addEventListener("click", () => this.plugin.reviewMemories?.({ proposalsOnly: true }));
-      head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("逐条审阅"), attr: { type: "button" } }).addEventListener("click", () => this.plugin.reviewMemories?.());
+        .addEventListener("click", () => resolveKernelContext(this.plugin).memory.reviewMemories?.({ proposalsOnly: true }));
+      head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("逐条审阅"), attr: { type: "button" } }).addEventListener("click", () => resolveKernelContext(this.plugin).memory.reviewMemories?.());
       const userLogPending = this.entries.filter(
         (e) => e.state === "有效" && !e.verified && (e.provenance === "user-log" || e.provenance === "manual" || e.provenance === "mixed"),
       );
-      if (userLogPending.length > 0 && typeof this.plugin.confirmUserLogMemories === "function") {
+      if (userLogPending.length > 0 && typeof resolveKernelContext(this.plugin).memory.confirmUserLogMemories === "function") {
         head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("批量确认本人日志 ({n})", { n: userLogPending.length }), attr: { type: "button" } }).addEventListener("click", async () => {
-          await this.plugin.confirmUserLogMemories(userLogPending);
+          await resolveKernelContext(this.plugin).memory.confirmUserLogMemories(userLogPending);
           await this.refresh();
         });
       }
       head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("立即 Dream"), attr: { type: "button" } }).addEventListener("click", async () => {
-        await this.plugin.dreaming.run(true, { drain: true });
+        await resolveKernelContext(this.plugin).memory.dreaming.run(true, { drain: true });
         await this.refresh();
       });
       head.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("巩固去重"), attr: { type: "button" } }).addEventListener("click", async () => {
-        await this.plugin.consolidateMemories?.();
+        await resolveKernelContext(this.plugin).memory.consolidateMemories?.();
         await this.refresh();
       });
-    } else if (this.plugin?.dreaming) {
+    } else if (resolveKernelContext(this.plugin).memory?.dreaming) {
       const migrateBtn = head.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("初始化 / 迁移记忆库"), attr: { type: "button" } });
       migrateBtn.addEventListener("click", async () => {
-        await this.plugin.migrateMemoryToFiles?.();
+        await resolveKernelContext(this.plugin).memory.migrateMemoryToFiles?.();
         await this.refresh();
       });
     }
@@ -168,9 +169,9 @@ export class MemoryBoardView extends ItemView {
         e.preventDefault();
         const path = e.dataTransfer?.getData("text/plain");
         if (!path) return;
-        await this.plugin.dreaming.setEntryState(path, column.state);
+        await resolveKernelContext(this.plugin).memory.dreaming.setEntryState(path, column.state);
         await this.refresh();
-        this.plugin.dreaming.syncOverview().catch(() => {});
+        resolveKernelContext(this.plugin).memory.dreaming.syncOverview().catch(() => {});
       });
       for (const entry of column.items) {
         const card = col.createDiv({ cls: "ad-memory-board__card" });
@@ -190,7 +191,7 @@ export class MemoryBoardView extends ItemView {
         const foot = card.createDiv({ cls: "ad-memory-board__cardfoot" });
         foot.createDiv({ cls: "ad-muted", text: `${entry.type || entry.kind} · ${entry.date || ""}` });
         const act = foot.createDiv({ cls: "ad-memory-board__cardact" });
-        if (!isProposed && !entry.scopePending && entry.state === "有效" && typeof this.plugin?.dreaming?.updateEntry === "function") {
+        if (!isProposed && !entry.scopePending && entry.state === "有效" && typeof resolveKernelContext(this.plugin).memory?.dreaming?.updateEntry === "function") {
           const pinBtn = act.createEl("button", {
             cls: "ad-memory-board__quick",
             text: entry.alwaysInject && entry.verified ? "★" : "☆",
@@ -199,39 +200,39 @@ export class MemoryBoardView extends ItemView {
           pinBtn.addEventListener("click", async (e) => {
             e.stopPropagation();
             const nextPin = !(entry.alwaysInject && entry.verified);
-            await this.plugin.dreaming.updateEntry(entry.path, {
+            await resolveKernelContext(this.plugin).memory.dreaming.updateEntry(entry.path, {
               alwaysInject: nextPin,
               ...(nextPin ? { verified: true } : {}),
             });
             await this.refresh();
-            this.plugin.dreaming.syncOverview().catch(() => {});
+            resolveKernelContext(this.plugin).memory.dreaming.syncOverview().catch(() => {});
           });
         }
         if (isProposed) {
           act.createEl("button", { cls: "ad-memory-board__quick", text: t("审阅提案"), attr: { type: "button" } })
-            .addEventListener("click", (e) => { e.stopPropagation(); this.plugin.reviewMemories?.({ path: entry.path }); });
+            .addEventListener("click", (e) => { e.stopPropagation(); resolveKernelContext(this.plugin).memory.reviewMemories?.({ path: entry.path }); });
         } else if (entry.state === "有效" && !entry.verified) {
           const okBtn = act.createEl("button", { cls: "ad-memory-board__quick", text: "✓", attr: { "aria-label": t("确认这条记忆") } });
           okBtn.addEventListener("click", async (e) => {
             e.stopPropagation();
-            await this.plugin.dreaming.setEntryState(entry.path, "有效");
+            await resolveKernelContext(this.plugin).memory.dreaming.setEntryState(entry.path, "有效");
             await this.refresh();
-            this.plugin.dreaming.syncOverview().catch(() => {});
+            resolveKernelContext(this.plugin).memory.dreaming.syncOverview().catch(() => {});
           });
         }
         if (entry.state !== "已拒绝") {
           const rejBtn = act.createEl("button", { cls: "ad-memory-board__quick", text: "✕", attr: { "aria-label": t("拒绝这条记忆") } });
           rejBtn.addEventListener("click", async (e) => {
             e.stopPropagation();
-            await this.plugin.dreaming.setEntryState(entry.path, "已拒绝");
+            await resolveKernelContext(this.plugin).memory.dreaming.setEntryState(entry.path, "已拒绝");
             await this.refresh();
-            this.plugin.dreaming.syncOverview().catch(() => {});
+            resolveKernelContext(this.plugin).memory.dreaming.syncOverview().catch(() => {});
           });
         }
         const del = act.createEl("button", { cls: "ad-memory-board__del", text: t("删除"), attr: { "aria-label": t("删除这条记忆") } });
         del.addEventListener("click", async (e) => {
           e.stopPropagation();
-          await this.plugin.deleteMemoryFile?.(entry.path);
+          await resolveKernelContext(this.plugin).memory.deleteMemoryFile?.(entry.path);
         });
         const refs = sourceRefs(entry);
         if (refs.length) {
@@ -239,10 +240,10 @@ export class MemoryBoardView extends ItemView {
           badge.addEventListener("click", (e) => {
             e.stopPropagation();
             const ref = refs[0];
-            this.plugin.app.workspace.openLinkText(`${ref.path}${ref.blockId ? `#^${ref.blockId}` : ""}`, "", false);
+            resolveKernelContext(this.plugin).host.app.workspace.openLinkText(`${ref.path}${ref.blockId ? `#^${ref.blockId}` : ""}`, "", false);
           });
         }
-        card.addEventListener("click", () => this.plugin.app.workspace.openLinkText(entry.path, "", false));
+        card.addEventListener("click", () => resolveKernelContext(this.plugin).host.app.workspace.openLinkText(entry.path, "", false));
       }
     }
     board.scrollLeft = prevLeft;

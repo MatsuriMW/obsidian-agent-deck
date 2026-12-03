@@ -2,7 +2,7 @@
 
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
-import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./readers.js";
+import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";

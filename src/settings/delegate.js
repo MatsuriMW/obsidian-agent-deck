@@ -13,6 +13,7 @@ import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFo
 import { getTerminalOptions } from "../terminals.js";
 import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
 import { resolveWipLimit } from "../staged-queue.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 function catalogSnapshot(src = {}) {
   return {
@@ -558,21 +559,21 @@ export function renderProjectFolders(tab, card) {
 }
 
 export function setDefaultModel(tab, agent, value) {
-  const s = tab.plugin.settings;
+  const s = resolveKernelContext(tab.plugin).host.settings;
   s.delegate[agent].model = value;
   if (value && !s.models.enabled.includes(value)) s.models.enabled.push(value);
   if (tab.draft && value && !tab.draft.enabled.includes(value)) tab.draft.enabled.push(value);
-  return tab.plugin.saveSettings();
+  return resolveKernelContext(tab.plugin).host.saveSettings();
 }
 
 export function setDefaultEffort(tab, agent, value) {
-  const s = tab.plugin.settings;
+  const s = resolveKernelContext(tab.plugin).host.settings;
   s.delegate[agent].effort = value;
-  return tab.plugin.saveSettings();
+  return resolveKernelContext(tab.plugin).host.saveSettings();
 }
 
 export function jumpToAgentModels(tab, agent) {
-  const ui = (tab.plugin.settings.ui ||= {});
+  const ui = (resolveKernelContext(tab.plugin).host.settings.ui ||= {});
   if (ui.delegateGroups?.[agent]) ui.delegateGroups[agent].open = true;
   if (ui.modelGroups?.[agent]) ui.modelGroups[agent].open = true;
   tab.subOpen[`models-${agent}`] = true;
@@ -583,10 +584,10 @@ export function jumpToAgentModels(tab, agent) {
 }
 
 export function modelSelect(tab, parent, agent, value, onChange) {
-  const all = tab.plugin.modelsFor(agent);
-  const enabled = all.filter((m) => tab.plugin.modelEnabled(m.id));
+  const all = resolveKernelContext(tab.plugin).tracking.modelsFor(agent);
+  const enabled = all.filter((m) => resolveKernelContext(tab.plugin).tracking.modelEnabled(m.id));
   const models = agent === "codex" ? [...all] : [...enabled];
-  if (value && !models.some((m) => m.id === value)) models.push(tab.plugin.modelById(value) || { id: value, name: value });
+  if (value && !models.some((m) => m.id === value)) models.push(resolveKernelContext(tab.plugin).tracking.modelById(value) || { id: value, name: value });
   const hasDefaultEntry = models.some((m) => m.id === `${agent}-default` || m.id === "");
   const options = [
     ...(hasDefaultEntry ? [] : [{ id: "", label: t("不指定（使用当前默认模型）") }]),
@@ -617,7 +618,7 @@ export function effortControl(tab, parent, agent, value, onChange) {
 }
 
 export function modelsDraft(tab) {
-  if (!tab.draft) tab.draft = catalogSnapshot(tab.plugin.settings.models);
+  if (!tab.draft) tab.draft = catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models);
   if (!tab.draft.enabled) tab.draft.enabled = [];
   if (!tab.draft.pinned) tab.draft.pinned = [];
   if (!tab.draft.order) tab.draft.order = [];
@@ -627,11 +628,11 @@ export function modelsDraft(tab) {
 
 export function isDraftDirty(tab) {
   if (!tab.draft) return false;
-  return JSON.stringify(catalogSnapshot(tab.draft)) !== JSON.stringify(catalogSnapshot(tab.plugin.settings.models));
+  return JSON.stringify(catalogSnapshot(tab.draft)) !== JSON.stringify(catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models));
 }
 
 export function discardDraft(tab) {
-  tab.draft = catalogSnapshot(tab.plugin.settings.models);
+  tab.draft = catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models);
   tab.display();
 }
 
@@ -867,7 +868,7 @@ export function modelRow(tab, parent, m, d, _agent, defaultId, pinned) {
 }
 
 export function moveModel(tab, d, m, dir) {
-  const order = d.order.length ? [...d.order] : tab.plugin.allModels(d.custom).map((x) => x.id);
+  const order = d.order.length ? [...d.order] : resolveKernelContext(tab.plugin).tracking.allModels(d.custom).map((x) => x.id);
   const i = order.indexOf(m.id);
   if (i < 0) return;
   const j = i + dir;

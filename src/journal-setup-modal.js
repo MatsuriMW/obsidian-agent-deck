@@ -12,6 +12,7 @@ import {
   getSharedJournalPromptState,
 } from "./journal-policy.js";
 import { isSpiralInstalled } from "./spiral-compat.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export class VaultMarkdownPickerModal extends FuzzySuggestModalBase {
   constructor(app, onChoose) {
@@ -45,7 +46,7 @@ export class JournalSetupModal extends Modal {
     this._hasAiToken = false;
     this._headingsReq = 0;
 
-    const basePolicy = initialPolicy || plugin?.getJournalPolicy?.() || {};
+    const basePolicy = initialPolicy || resolveKernelContext(plugin).journal?.getJournalPolicy?.() || {};
     this.state = normalizeJournalPolicy(basePolicy);
     if (this.state.configured && basePolicy?.aiPlacement) this._userPickedPlacement = true;
   }
@@ -244,7 +245,7 @@ export class JournalSetupModal extends Modal {
       }
       const shared = getSharedJournalPromptState(this.app);
       shared.dismissedDay = "";
-      const savedPolicy = await this.plugin?.updateJournalPolicy?.({
+      const savedPolicy = await resolveKernelContext(this.plugin).journal?.updateJournalPolicy?.({
         ...this.state,
         configured: true,
       });
@@ -347,7 +348,7 @@ export class JournalSetupModal extends Modal {
 }
 
 export async function openSharedJournalSetupModal(plugin, { day = "", targetPath = "", caller = "agent-deck", manualTrigger = false } = {}) {
-  const app = plugin?.app;
+  const app = resolveKernelContext(plugin).host?.app;
   if (!app) return { saved: false, dismissed: false };
   const shared = getSharedJournalPromptState(app);
   if (shared.modalPromise) return shared.modalPromise;
@@ -355,7 +356,7 @@ export async function openSharedJournalSetupModal(plugin, { day = "", targetPath
   if (!manualTrigger && dayKey && normalizePromptDay(shared.dismissedDay) === dayKey) {
     return { saved: false, dismissed: true };
   }
-  const initialPolicy = plugin.getJournalPolicy?.();
+  const initialPolicy = resolveKernelContext(plugin).journal.getJournalPolicy?.();
   shared.modalPromise = new Promise((resolve) => {
     const modal = new JournalSetupModal(app, plugin, {
       day: dayKey,

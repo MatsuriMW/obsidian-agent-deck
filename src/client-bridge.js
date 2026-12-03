@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { agentDeckHomeDir, writeAtomicSync } from "./platform.js";
 import { vaultConfigDir, vaultBasePath } from "./host-bridge.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 export const PLUGIN_API_VERSION = 1;
@@ -60,11 +61,11 @@ export function applyClientCommand(plugin, cmd) {
 
   if (action === "togglePin") {
     const sid = String(cmd.sid || "").trim();
-    if (!sid || typeof plugin?.setMenuBarSessionPinned !== "function") {
+    if (!sid || typeof resolveKernelContext(plugin).ui?.setMenuBarSessionPinned !== "function") {
       return { ok: false, changed: false, reason: "missing-sid-or-handler" };
     }
     const want = cmd.pinned === undefined ? null : Boolean(cmd.pinned);
-    const changed = Boolean(plugin.setMenuBarSessionPinned(sid, want));
+    const changed = Boolean(resolveKernelContext(plugin).ui.setMenuBarSessionPinned(sid, want));
     return { ok: true, changed };
   }
 
@@ -73,24 +74,24 @@ export function applyClientCommand(plugin, cmd) {
     if (!VALID_NOW_GROUP_MODES.has(mode)) {
       return { ok: false, changed: false, reason: "invalid-mode" };
     }
-    if (!plugin?.settings) {
+    if (!resolveKernelContext(plugin).host?.settings) {
       return { ok: false, changed: false, reason: "missing-settings" };
     }
-    const prev = plugin.settings.ui?.nowGroupBy;
-    plugin.settings.ui = { ...(plugin.settings.ui || {}), nowGroupBy: mode };
-    plugin.saveSettings?.();
-    plugin.refreshUI?.();
+    const prev = resolveKernelContext(plugin).host.settings.ui?.nowGroupBy;
+    resolveKernelContext(plugin).host.settings.ui = { ...(resolveKernelContext(plugin).host.settings.ui || {}), nowGroupBy: mode };
+    resolveKernelContext(plugin).host.saveSettings?.();
+    resolveKernelContext(plugin).ui.refreshUI?.();
     return { ok: true, changed: prev !== mode };
   }
 
   if (action === "scan") {
-    if (plugin?.isLocalTrackingEnabled?.() === false) {
+    if (resolveKernelContext(plugin).tracking?.isLocalTrackingEnabled?.() === false) {
       return { ok: false, changed: false, reason: "local-tracking-disabled" };
     }
-    if (typeof plugin?.scanNow !== "function") {
+    if (typeof resolveKernelContext(plugin).tracking?.scanNow !== "function") {
       return { ok: false, changed: false, reason: "missing-scan" };
     }
-    void plugin.scanNow(Boolean(cmd.force), {
+    void resolveKernelContext(plugin).tracking.scanNow(Boolean(cmd.force), {
       agent: String(cmd.agent || ""),
       days: Number(cmd.days) || 0,
     });
@@ -100,20 +101,20 @@ export function applyClientCommand(plugin, cmd) {
   if (action === "openSession") {
     const agent = String(cmd.agent || "").trim();
     const sid = String(cmd.sid || "").trim();
-    if (!sid || typeof plugin?.openSession !== "function") {
+    if (!sid || typeof resolveKernelContext(plugin).delegation?.openSession !== "function") {
       return { ok: false, changed: false, reason: "missing-session-target" };
     }
-    const opened = Boolean(plugin.openSession(agent, sid, String(cmd.app || "")));
+    const opened = Boolean(resolveKernelContext(plugin).delegation.openSession(agent, sid, String(cmd.app || "")));
     return { ok: opened, changed: false };
   }
 
   if (action === "setLocalTracking") {
-    if (typeof plugin?.setLocalTrackingEnabled !== "function") {
+    if (typeof resolveKernelContext(plugin).tracking?.setLocalTrackingEnabled !== "function") {
       return { ok: false, changed: false, reason: "missing-local-tracking-handler" };
     }
-    const prev = plugin.isLocalTrackingEnabled?.() !== false;
+    const prev = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false;
     const next = Boolean(cmd.enabled);
-    plugin.setLocalTrackingEnabled(next);
+    resolveKernelContext(plugin).tracking.setLocalTrackingEnabled(next);
     return { ok: true, changed: prev !== next };
   }
 
@@ -179,12 +180,12 @@ export async function drainCommandDirAsync(cmdDir, plugin) {
  */
 export function buildClientSessions(plugin, { hours = 24 } = {}) {
   if (!plugin) return [];
-  const trackingOn = plugin.isLocalTrackingEnabled?.() !== false;
-  const pinnedSet = new Set(Array.isArray(plugin.settings?.menuBarPinnedSids) ? plugin.settings.menuBarPinnedSids : []);
-  const live = trackingOn && typeof plugin.liveSessions === "function" ? plugin.liveSessions({ hours }) : [];
-  const runners = plugin.delegator?.runners instanceof Map
-    ? plugin.delegator.runners
-    : (plugin.runners instanceof Map ? plugin.runners : null);
+  const trackingOn = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false;
+  const pinnedSet = new Set(Array.isArray(resolveKernelContext(plugin).host.settings?.menuBarPinnedSids) ? resolveKernelContext(plugin).host.settings.menuBarPinnedSids : []);
+  const live = trackingOn && typeof resolveKernelContext(plugin).tracking.liveSessions === "function" ? resolveKernelContext(plugin).tracking.liveSessions({ hours }) : [];
+  const runners = resolveKernelContext(plugin).delegation.delegator?.runners instanceof Map
+    ? resolveKernelContext(plugin).delegation.delegator.runners
+    : (resolveKernelContext(plugin).delegation.runners instanceof Map ? resolveKernelContext(plugin).delegation.runners : null);
   const byKey = new Map();
 
   for (const item of Array.isArray(live) ? live : []) {
@@ -218,7 +219,7 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
     });
   }
 
-  const jobs = plugin.jobs && typeof plugin.jobs === "object" ? Object.values(plugin.jobs) : [];
+  const jobs = resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object" ? Object.values(resolveKernelContext(plugin).delegation.jobs) : [];
   for (const job of jobs) {
     if (!job || typeof job !== "object") continue;
     const sid = String(job.sessionId || job.sid || "");
@@ -260,23 +261,23 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
  * so disk writers can skip redundant writes cleanly.
  */
 export function buildClientSnapshot(plugin, { includeLive = true, hours = 6 } = {}) {
-  const menuState = typeof plugin?.buildMenuBarState === "function" ? plugin.buildMenuBarState({ hours }) : {};
+  const menuState = typeof resolveKernelContext(plugin).ui?.buildMenuBarState === "function" ? resolveKernelContext(plugin).ui.buildMenuBarState({ hours }) : {};
   const { updatedAt, ...stableMenuState } = menuState && typeof menuState === "object" ? menuState : {};
-  const app = plugin?.app || null;
+  const app = resolveKernelContext(plugin).host?.app || null;
   const vaultName = String(app?.vault?.getName?.() || "");
-  const vPath = String(plugin?.vaultPath || vaultBasePath(app) || "");
-  const trackingOn = plugin?.isLocalTrackingEnabled?.() !== false;
+  const vPath = String(resolveKernelContext(plugin).host?.vaultPath || vaultBasePath(app) || "");
+  const trackingOn = resolveKernelContext(plugin).tracking?.isLocalTrackingEnabled?.() !== false;
 
   const base = {
     schemaVersion: CLIENT_BRIDGE_SCHEMA_VERSION,
     source: "agent-deck",
-    pluginVersion: String(plugin?.manifest?.version || ""),
+    pluginVersion: String(resolveKernelContext(plugin).host?.manifest?.version || ""),
     platform: process.platform,
     vault: vaultName,
     vaultPath: vPath,
     configDir: vaultConfigDir(app),
     localTracking: trackingOn,
-    dayCutoff: Number(plugin?.settings?.dayCutoff || 0),
+    dayCutoff: Number(resolveKernelContext(plugin).host?.settings?.dayCutoff || 0),
     ...stableMenuState,
     ...(includeLive ? { updatedAt: Number(updatedAt || Date.now()), generatedAt: Date.now() } : {}),
   };
@@ -332,8 +333,8 @@ export function createClientBridge(plugin, { homeDir = "" } = {}) {
     dispose: () => {
       listeners.clear();
     },
-    isLocalTrackingEnabled: () => plugin?.isLocalTrackingEnabled?.() !== false,
-    setLocalTrackingEnabled: (enabled) => plugin?.setLocalTrackingEnabled?.(enabled),
+    isLocalTrackingEnabled: () => resolveKernelContext(plugin).tracking?.isLocalTrackingEnabled?.() !== false,
+    setLocalTrackingEnabled: (enabled) => resolveKernelContext(plugin).tracking?.setLocalTrackingEnabled?.(enabled),
   };
 
   return bridge;

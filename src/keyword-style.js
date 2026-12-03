@@ -11,6 +11,7 @@ import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { AUTO_MARK, DONE_KWS, TASK_KWS_RE_SRC } from "./journal.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // ---- 图标数据：与 TODOseq 的 src/logseq-style/keyword-icons.ts 一致（Lucide 路径） ----
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -211,7 +212,7 @@ export const isDoneKeyword = (keyword) => DONE_KWS.includes(String(keyword || ""
  */
 function todoSetting(plugin, key) {
   try {
-    const plugins = plugin.app?.plugins?.plugins || {};
+    const plugins = resolveKernelContext(plugin).host.app?.plugins?.plugins || {};
     const todo = plugins["logseq-style-tasks"] || plugins["todoseq"];
     return todo?.settings ? todo.settings[key] : undefined;
   } catch {
@@ -231,11 +232,11 @@ export function todoSeqRendersIcons(plugin) {
 
 /** 配色与完成态文字这一层是否由这边渲染 */
 const active = (plugin) =>
-  plugin.settings.keywordStyle !== false && !todoSeqFormatsKeywords(plugin);
+  resolveKernelContext(plugin).host.settings.keywordStyle !== false && !todoSeqFormatsKeywords(plugin);
 
 /** 图标这一层是否由这边渲染 */
 const activeIcons = (plugin) =>
-  plugin.settings.keywordStyle !== false && !todoSeqRendersIcons(plugin);
+  resolveKernelContext(plugin).host.settings.keywordStyle !== false && !todoSeqRendersIcons(plugin);
 
 export const inCode = (view, pos) => {
   try {

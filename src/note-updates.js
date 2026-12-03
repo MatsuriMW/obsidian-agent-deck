@@ -1,14 +1,15 @@
 import * as J from "./journal.js";
 import { isMarkdownView } from "./host-bridge.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const queues = new WeakMap();
 
 function resolveOpenSourceView(plugin, notePath) {
   if (!notePath) return null;
-  const direct = plugin?.viewForPath?.(notePath);
+  const direct = resolveKernelContext(plugin).host?.viewForPath?.(notePath);
   if (direct) return direct;
   let found = null;
-  plugin?.app?.workspace?.iterateAllLeaves?.((leaf) => {
+  resolveKernelContext(plugin).host?.app?.workspace?.iterateAllLeaves?.((leaf) => {
     const v = leaf?.view;
     if (!found && isMarkdownView(v) && v.file && v.file.path === notePath && v.getMode && v.getMode() === "source") {
       found = v;
@@ -22,13 +23,13 @@ function resolveOpenSourceView(plugin, notePath) {
  * and the editor is not composing IME text. Returns `false` when aborted or conflicted.
  */
 export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { view: explicitView = null } = {}) {
-  if (plugin?._unloaded) return false;
+  if (resolveKernelContext(plugin).host?._unloaded) return false;
   if (base === next) return true;
   const isFileObj = Boolean(fileOrPath && typeof fileOrPath === "object");
   const notePath = typeof fileOrPath === "string" ? fileOrPath : (fileOrPath?.path || "");
   if (!isFileObj && notePath) {
-    const known = typeof plugin.app?.vault?.getAbstractFileByPath === "function"
-      ? plugin.app.vault.getAbstractFileByPath(notePath)
+    const known = typeof resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath === "function"
+      ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(notePath)
       : undefined;
     if (known === null) return false;
   }
@@ -43,25 +44,25 @@ export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { vi
 
   const file = isFileObj
     ? fileOrPath
-    : (notePath ? plugin.app?.vault?.getAbstractFileByPath?.(notePath) : null);
-  if (file && plugin.app?.vault?.process) {
+    : (notePath ? resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath?.(notePath) : null);
+  if (file && resolveKernelContext(plugin).host.app?.vault?.process) {
     let ok = false;
-    await plugin.app.vault.process(file, (cur) => {
+    await resolveKernelContext(plugin).host.app.vault.process(file, (cur) => {
       ok = cur === base;
       return ok ? next : cur;
     });
     return ok;
   }
-  if (notePath && plugin.readNote && plugin.writeNote) {
-    const cur = await plugin.readNote(notePath);
+  if (notePath && resolveKernelContext(plugin).host.readNote && resolveKernelContext(plugin).host.writeNote) {
+    const cur = await resolveKernelContext(plugin).host.readNote(notePath);
     if (cur !== base) return false;
-    await plugin.writeNote(notePath, next);
+    await resolveKernelContext(plugin).host.writeNote(notePath, next);
     return true;
   }
-  if (file && plugin.app?.vault?.read && plugin.app?.vault?.modify) {
-    const cur = await plugin.app.vault.read(file);
+  if (file && resolveKernelContext(plugin).host.app?.vault?.read && resolveKernelContext(plugin).host.app?.vault?.modify) {
+    const cur = await resolveKernelContext(plugin).host.app.vault.read(file);
     if (cur !== base) return false;
-    await plugin.app.vault.modify(file, next);
+    await resolveKernelContext(plugin).host.app.vault.modify(file, next);
     return true;
   }
   return false;
@@ -89,15 +90,15 @@ export async function ensureVaultFolder(app, folderPath) {
 export function updateNote(plugin, path, transform) {
   return serializeNote(plugin, path, async () => {
     // Let Chinese/Japanese IME composition finish before touching the editor.
-    while (!plugin._unloaded && plugin.viewForPath?.(path)?.editor.cm?.composing) {
+    while (!resolveKernelContext(plugin).host._unloaded && resolveKernelContext(plugin).host.viewForPath?.(path)?.editor.cm?.composing) {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    if (plugin._unloaded) return;
+    if (resolveKernelContext(plugin).host._unloaded) return;
     // 笔记已经不在库里（被删/改名）时不要动残留的编辑器：写进一个没有文件的编辑器，
     // 结果是内容跑到别的笔记上（2026-11-18 真机踩过，覆盖掉了一篇交接卡）。
-    const known = typeof plugin.app?.vault?.getAbstractFileByPath === "function" ? plugin.app.vault.getAbstractFileByPath(path) : undefined;
+    const known = typeof resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath === "function" ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path) : undefined;
     if (known === null) return;
-    const view = plugin.viewForPath?.(path);
+    const view = resolveKernelContext(plugin).host.viewForPath?.(path);
     if (view && (!view.getMode || view.getMode() === "source")) {
       const before = view.editor.getValue();
       const next = transform(before);
@@ -105,16 +106,16 @@ export function updateNote(plugin, path, transform) {
       if (change) view.editor.transaction({ changes: [change] });
       return;
     }
-    const file = plugin.app?.vault?.getAbstractFileByPath(path);
-    if (file && plugin.app.vault.process) {
-      await plugin.app.vault.process(file, transform);
+    const file = resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath(path);
+    if (file && resolveKernelContext(plugin).host.app.vault.process) {
+      await resolveKernelContext(plugin).host.app.vault.process(file, transform);
       return;
     }
-    const before = plugin.readNote ? await plugin.readNote(path) : await plugin.app.vault.read(file);
+    const before = resolveKernelContext(plugin).host.readNote ? await resolveKernelContext(plugin).host.readNote(path) : await resolveKernelContext(plugin).host.app.vault.read(file);
     const next = transform(before);
     if (next !== before) {
-      if (plugin.writeNote) await plugin.writeNote(path, next);
-      else await plugin.app.vault.modify(file, next);
+      if (resolveKernelContext(plugin).host.writeNote) await resolveKernelContext(plugin).host.writeNote(path, next);
+      else await resolveKernelContext(plugin).host.app.vault.modify(file, next);
     }
   });
 }

@@ -104,6 +104,7 @@ export const nodeTestBatches = [
   ],
   ["e2e-refactor-flows.test.mjs"],
   ["driver-contract.test.mjs"],
+  ["kernel-context.test.mjs"],
 ];
 
 export const standaloneTests = [

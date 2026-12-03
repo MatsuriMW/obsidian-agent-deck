@@ -1,7 +1,7 @@
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
-import { AGENTS, AGENT_ORDER, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
+import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
@@ -30,8 +30,9 @@ import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStag
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export const VIEW_TYPE = "agent-deck-view";
+export { VIEW_TYPE };
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
 export const MAX_RECENT_CARDS = 30;
 
@@ -120,17 +121,17 @@ export class AgentDeckView extends ItemView {
   }
 
   recentDays() {
-    const v = Number(this.plugin.settings?.ui?.recentDays);
+    const v = Number(resolveKernelContext(this.plugin).host.settings?.ui?.recentDays);
     return RECENT_DAY_OPTIONS.includes(v) ? v : 7;
   }
 
   nowGroupBy() {
-    const v = this.plugin.settings?.ui?.nowGroupBy;
+    const v = resolveKernelContext(this.plugin).host.settings?.ui?.nowGroupBy;
     return v === "flat" || v === "status" ? v : "project";
   }
 
   recentGroupBy() {
-    return this.plugin.settings?.ui?.recentGroupBy === "project" ? "project" : "agent";
+    return resolveKernelContext(this.plugin).host.settings?.ui?.recentGroupBy === "project" ? "project" : "agent";
   }
 
   getViewType() { return VIEW_TYPE; }
@@ -139,7 +140,7 @@ export class AgentDeckView extends ItemView {
 
   async onOpen() {
     this.contentEl.addClass("ad-view");
-    this.plugin.views.add(this);
+    resolveKernelContext(this.plugin).ui.views.add(this);
     const onScroll = () => {
       if (this._reconcilingScroll) return;
       this._scroll = this.contentEl.scrollTop;
@@ -156,7 +157,7 @@ export class AgentDeckView extends ItemView {
   async onClose() {
     this._shell = null;
     this._resultSec = null;
-    this.plugin.views.delete(this);
+    resolveKernelContext(this.plugin).ui.views.delete(this);
   }
 
   onResize() {
@@ -603,7 +604,7 @@ export class AgentDeckView extends ItemView {
   }
 
   runningAgents() {
-    const live = this._liveFrame || this.plugin.liveSessions({ hours: 6 });
+    const live = this._liveFrame || resolveKernelContext(this.plugin).tracking.liveSessions({ hours: 6 });
     return new Set(live.filter((session) => ["run", "starting", "running", "busy"].includes(session.state)).map((session) => session.agent));
   }
 
@@ -612,14 +613,14 @@ export class AgentDeckView extends ItemView {
   }
 
   agentLayout() {
-    const saved = this.plugin.settings.ui.agentCards || {};
+    const saved = resolveKernelContext(this.plugin).host.settings.ui.agentCards || {};
     const valid = (ids) => [...new Set((Array.isArray(ids) ? ids : []).filter((id) => AGENT_ORDER.includes(id)))];
     return { order: valid([...(Array.isArray(saved.order) ? saved.order : []), ...AGENT_ORDER]), hidden: valid(saved.hidden), pinned: valid(saved.pinned) };
   }
 
   visibleAgentIds() {
     const { order, hidden, pinned } = this.agentLayout();
-    const visible = order.filter((id) => !hidden.includes(id) && this.plugin.agentEnabled(id));
+    const visible = order.filter((id) => !hidden.includes(id) && resolveKernelContext(this.plugin).tracking.agentEnabled(id));
     const running = this.runningAgents();
     const priority = (id) => (pinned.includes(id) ? 0 : running.has(id) ? 1 : 2);
     return visible.sort((a, b) => priority(a) - priority(b));
@@ -628,9 +629,9 @@ export class AgentDeckView extends ItemView {
   async updateAgentCards(change) {
     const layout = this.agentLayout();
     change(layout);
-    this.plugin.settings.ui.agentCards = layout;
-    await this.plugin.saveSettings();
-    for (const view of this.plugin.views) view.render();
+    resolveKernelContext(this.plugin).host.settings.ui.agentCards = layout;
+    await resolveKernelContext(this.plugin).host.saveSettings();
+    for (const view of resolveKernelContext(this.plugin).ui.views) view.render();
   }
 
   moveAgentCard(id, target, after = false) {
@@ -669,7 +670,7 @@ export class AgentDeckView extends ItemView {
 
   // 「现在」：去掉移除过的，按拖出来的顺序排；没排过的（新来的）放最上面
   nowOrdered(items) {
-    return orderNowSessions(items, this.plugin.settings);
+    return orderNowSessions(items, resolveKernelContext(this.plugin).host.settings);
   }
 
   nowReorder(list) {
@@ -693,20 +694,20 @@ export class AgentDeckView extends ItemView {
       e.preventDefault();
       this._nowDropped = true;
       const sids = [...list.querySelectorAll(".ad-sess")].map((el) => el.dataset.sid);
-      const rest = (this.plugin.settings.nowOrder || []).filter((x) => !sids.includes(x));
-      this.plugin.settings.nowOrder = [...sids, ...rest].slice(0, 60);
-      this.plugin.saveSettings();
+      const rest = (resolveKernelContext(this.plugin).host.settings.nowOrder || []).filter((x) => !sids.includes(x));
+      resolveKernelContext(this.plugin).host.settings.nowOrder = [...sids, ...rest].slice(0, 60);
+      resolveKernelContext(this.plugin).host.saveSettings();
     });
   }
 
   removeFromNow(sid) {
-    const st = this.plugin.settings;
+    const st = resolveKernelContext(this.plugin).host.settings;
     const cutoff = Date.now() - 3 * 86400000;
     const hidden = Object.fromEntries(Object.entries(st.nowHidden || {}).filter(([, at]) => at > cutoff));
     hidden[sid] = Date.now();
     st.nowHidden = hidden;
     st.nowOrder = (st.nowOrder || []).filter((x) => x !== sid);
-    this.plugin.saveSettings();
+    resolveKernelContext(this.plugin).host.saveSettings();
     this.render();
   }
 
@@ -898,7 +899,7 @@ export class AgentDeckView extends ItemView {
   renderSearch(sec) {
     const list = sec._list;
     const words = this.search.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = this.plugin.recentSessions({ days: 3650, limit: 5000 }).filter((x) => {
+    const rows = resolveKernelContext(this.plugin).tracking.recentSessions({ days: 3650, limit: 5000 }).filter((x) => {
       const hay = [x.title, x.text, x.cwd, x.step, x.lastText, x.model, x.parentTitle, AGENTS[x.agent]?.name, x.agent, x.sid].filter(Boolean).join(" ").toLowerCase();
       return words.every((w) => hay.includes(w));
     });
@@ -955,18 +956,18 @@ export class AgentDeckView extends ItemView {
 
   // 刚委派出去的会话有了会话号：卡片从它的 Agent 卡片飞进「现在」
   playFly(dash) {
-    const flying = this.plugin._flying;
+    const flying = resolveKernelContext(this.plugin).ui._flying;
     if (flying && Date.now() < flying.until) {
       const t = dash.querySelector(`.ad-nowlist .ad-sess[data-sid="${CSS.escape(flying.sid)}"]`);
       if (t) { t.style.opacity = "0"; flying.target = t; }
     }
-    const fly = this.plugin._fly;
+    const fly = resolveKernelContext(this.plugin).ui._fly;
     if (!fly) return;
-    if (Date.now() - fly.at > 10000) { this.plugin._fly = null; return; }
+    if (Date.now() - fly.at > 10000) { resolveKernelContext(this.plugin).ui._fly = null; return; }
     const target = dash.querySelector(`.ad-nowlist .ad-sess[data-sid="${CSS.escape(fly.sid)}"]`);
     const from = dash.querySelector(`.ad-agentcard[data-agent="${fly.agent}"]`);
     if (!target || !from) return;
-    this.plugin._fly = null;
+    resolveKernelContext(this.plugin).ui._fly = null;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { target.addClass("is-landed"); return; }
     requestAnimationFrame(() => {
       const a = from.getBoundingClientRect(), b = target.getBoundingClientRect();
@@ -977,7 +978,7 @@ export class AgentDeckView extends ItemView {
       Object.assign(ghost.style, { position: "fixed", left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px`, margin: "0", zIndex: "9999", pointerEvents: "none", transformOrigin: "top left" });
       layer.appendChild(ghost);
       target.style.opacity = "0";
-      const curFly = this.plugin._flying = { sid: fly.sid, until: Date.now() + 3000, target };
+      const curFly = resolveKernelContext(this.plugin).ui._flying = { sid: fly.sid, until: Date.now() + 3000, target };
       const sx = a.width / b.width, sy = a.height / b.height;
       const dx = a.left - b.left, dy = a.top - b.top;
       const anim = ghost.animate([
@@ -990,7 +991,7 @@ export class AgentDeckView extends ItemView {
         const t = curFly.target || target;
         t.style.opacity = "";
         t.addClass("is-landed");
-        if (this.plugin._flying === curFly) this.plugin._flying = null;
+        if (resolveKernelContext(this.plugin).ui._flying === curFly) resolveKernelContext(this.plugin).ui._flying = null;
       };
       anim.onfinish = done;
       anim.oncancel = done;

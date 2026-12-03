@@ -1,6 +1,7 @@
 import { Notice, MarkdownView } from 'obsidian';
 import { dayKeyToday } from './constants.js';
 import { t } from './i18n.js';
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function unorganizedRecordKeys(plan) {
   const occurrences = new Map();
@@ -27,9 +28,9 @@ export class JournalOrganizer {
       clearTimeout(this.timer);
       this.timer = scheduleTimeout(() => this.check().catch(error => console.warn('[agent-deck] journal layout', error)), 2000);
     };
-    for (const name of ['file-open', 'active-leaf-change', 'editor-change']) plugin.registerEvent(plugin.app.workspace.on(name, schedule));
-    plugin.registerEvent(plugin.app.vault.on('modify', file => { if (file.path === plugin.app.workspace.getActiveFile()?.path) schedule(); }));
-    plugin.register(() => { clearTimeout(this.timer); this.notice?.hide(); });
+    for (const name of ['file-open', 'active-leaf-change', 'editor-change']) resolveKernelContext(plugin).host.registerEvent(resolveKernelContext(plugin).host.app.workspace.on(name, schedule));
+    resolveKernelContext(plugin).host.registerEvent(resolveKernelContext(plugin).host.app.vault.on('modify', file => { if (file.path === resolveKernelContext(plugin).host.app.workspace.getActiveFile()?.path) schedule(); }));
+    resolveKernelContext(plugin).host.register(() => { clearTimeout(this.timer); this.notice?.hide(); });
     schedule();
   }
 

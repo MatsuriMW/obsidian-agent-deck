@@ -2,10 +2,11 @@
 
 import { AGENTS, AGENT_ORDER, fmtMin, dayMinute, startOfDay } from "./constants.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function renderDayTimeline(plugin, parent, today) {
-  const start = startOfDay(Date.now(), plugin.settings);
-  const nowMin = dayMinute(Date.now(), plugin.settings);
+  const start = startOfDay(Date.now(), resolveKernelContext(plugin).host.settings);
+  const nowMin = dayMinute(Date.now(), resolveKernelContext(plugin).host.settings);
   const first = Math.min(...(today.segs || []).map((s) => s[0]), nowMin);
   const from = Math.floor(first / 60) * 60;
   const to = Math.max(Math.ceil(nowMin / 60) * 60, from + 180);
@@ -48,7 +49,7 @@ export function renderTopProjects(parent, today) {
 }
 
 export function renderSparkline(plugin, parent, agent) {
-  const days = plugin.store.range(14, plugin.settings);
+  const days = resolveKernelContext(plugin).tracking.store.range(14, resolveKernelContext(plugin).host.settings);
   const vals = days.map((d) => (d.by && d.by[agent] ? d.by[agent].wall : 0));
   const max = Math.max(1, ...vals);
   const w = 120, h = 26, gap = 2, bw = (w - gap * (vals.length - 1)) / vals.length;
@@ -74,7 +75,7 @@ export function renderSparkline(plugin, parent, agent) {
 }
 
 export function renderUsageBars(plugin, parent) {
-  const days = plugin.store.range(14, plugin.settings);
+  const days = resolveKernelContext(plugin).tracking.store.range(14, resolveKernelContext(plugin).host.settings);
   const max = Math.max(1, ...days.map((d) => d.wall || 0));
   const box = parent.createDiv({ cls: "ad-bars" });
   for (const d of days) {

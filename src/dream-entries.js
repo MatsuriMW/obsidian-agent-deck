@@ -6,6 +6,7 @@ import { parseFrontmatter } from "./context-core/note-hygiene.js";
 import { normalizeLinkName } from "./memory-graph.js";
 import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "./memory-store.js";
 import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, terms } from "./memory-query-core.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { MEMORY_KINDS as MEMORY_LABELS, memoryIdOf as memoryId };
 const MEMORY_LABELS = MEMORY_KINDS;
@@ -45,7 +46,7 @@ export function memoryEntries(text) {
 
 export async function ensureMemoryBase(dream) {
   const path = `${dream.dir}.base`;
-  const vault = dream.plugin.app.vault;
+  const vault = resolveKernelContext(dream.plugin).host.app.vault;
   if (vault.getAbstractFileByPath(path)) return;
   try {
     await vault.create(path, memoryBase(dream.dir));
@@ -55,7 +56,7 @@ export async function ensureMemoryBase(dream) {
 }
 
 export async function updateReviewedEntry(dream, file, previous, next) {
-  const vault = dream.plugin.app.vault;
+  const vault = resolveKernelContext(dream.plugin).host.app.vault;
   if (typeof vault.process !== "function") {
     if (await vault.read(file) !== previous) return false;
     await vault.modify(file, next);
@@ -72,8 +73,8 @@ export async function updateReviewedEntry(dream, file, previous, next) {
 
 export async function prepareMemoryScopes(dream, sources, entries) {
   const plugin = dream.plugin;
-  const projectFolders = plugin.settings?.projectFolders || {};
-  const excludedDirs = plugin.settings?.delegate?.excludedDirs || [];
+  const projectFolders = resolveKernelContext(plugin).host.settings?.projectFolders || {};
+  const excludedDirs = resolveKernelContext(plugin).host.settings?.delegate?.excludedDirs || [];
   const projectNames = new Map(Object.keys(projectFolders).map((name) => [normalizeProjectKey(name), name]));
   const domains = new Map(entries.filter((entry) => entry.verified && !entry.private && (entry.state || "有效") === "有效")
     .map((entry) => [memoryDomainKey(entry.domain), memoryDomainName(entry.domain)]).filter(([key]) => key));
@@ -99,8 +100,8 @@ export async function prepareMemoryScopes(dream, sources, entries) {
     const project = projectNames.get(normalizeProjectKey(name)) || name;
     const domain = memoryDomainName(meta.domain || meta.category);
     if (project && !domain && !projectDomains.has(project)) {
-      projectDomains.set(project, loadProjectDomain(plugin.vaultPath, project, {
-        configDir: plugin.app.vault?.configDir, excludedDirs, projectFolders,
+      projectDomains.set(project, loadProjectDomain(resolveKernelContext(plugin).host.vaultPath, project, {
+        configDir: resolveKernelContext(plugin).host.app.vault?.configDir, excludedDirs, projectFolders,
       }));
     }
     const sourceDomain = domain || projectDomains.get(project) || "";
@@ -331,7 +332,7 @@ export async function validateLearningSource(dream, entry) {
   const proof = parseSourceLine(entry.sources[0]);
   if (!proof.quoted || proof.kind !== "用户日志" || !proof.target || !proof.quote) return false;
   const sourcePath = `${proof.target}.md`;
-  if (isPathExcluded(sourcePath, dream.plugin.settings?.delegate?.excludedDirs)) return false;
+  if (isPathExcluded(sourcePath, resolveKernelContext(dream.plugin).host.settings?.delegate?.excludedDirs)) return false;
   const original = await dream.read(sourcePath);
   if (!original || isPrivateFrontmatter(original)) return false;
   const compact = (text) => text.replace(/\s+/g, " ");
@@ -344,7 +345,7 @@ export async function applyGlossaryProposal(dream, entry) {
   const glossary = dream.projectGlossary(entry.project);
   if (!glossary || glossary.path !== entry.glossaryPath) return false;
   const proof = parseSourceLine(entry.sources[0]);
-  const vault = dream.plugin.app.vault;
+  const vault = resolveKernelContext(dream.plugin).host.app.vault;
   const file = vault.getAbstractFileByPath(glossary.path);
   if (!file || typeof vault.process !== "function") return false;
   let accepted = false;

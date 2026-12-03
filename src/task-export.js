@@ -6,7 +6,7 @@ import { Component, MarkdownRenderer } from "obsidian";
 import * as J from "./journal.js";
 import { ensureVaultFolder } from "./note-updates.js";
 import { AGENTS } from "./constants.js";
-import { blockAt } from "./delegation.js";
+import { blockAt } from "./delegation-payload.js";
 import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "./host-bridge.js";
 import {
   RECORD_VIEWS, aiRecordGroups, recordViewMode, buildTableModel, buildGroupTableRows,
@@ -17,6 +17,7 @@ import {
 import { allowedHrefSchemes } from "./agent-registry.js";
 import { TASK_EXPORT_STYLE } from "./task-export-style.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const SAFE_HREF_RE = new RegExp(`^(?:${allowedHrefSchemes().map((s) => `${s}:`).join("|")}|/|#|\\.\\.?/)`, "i");
 
@@ -105,10 +106,10 @@ function extractStructuredRecords(lines, blockStart, blockEnd, cleanedLines, plu
   const group = groups.find((g) => g.line === blockStart) || null;
   if (!group) return null;
 
-  const duplicate = plugin?.redundantSessionLink?.(group, lines) ?? -1;
+  const duplicate = resolveKernelContext(plugin).delegation?.redundantSessionLink?.(group, lines) ?? -1;
   const entries = (group.tableEntries || []).filter((e) => e.line !== duplicate);
   const sids = collectGroupSids(group, lines, blockMap);
-  const agentNames = plugin?.agentShortNames
+  const agentNames = resolveKernelContext(plugin).tracking?.agentShortNames
     || Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.short || a.name || id]));
 
   const parsedRows = buildGroupTableRows(group, entries, lines, plugin, {
@@ -133,7 +134,7 @@ function extractStructuredRecords(lines, blockStart, blockEnd, cleanedLines, plu
     : "";
 
   return {
-    viewMode: recordViewMode(plugin?.settings, group),
+    viewMode: recordViewMode(resolveKernelContext(plugin).host?.settings, group),
     rows: model.rows,
     footer: model.footer,
     hasPromptCol: model.hasPromptCol,
@@ -204,9 +205,9 @@ export function removeTaskBlockFromNote(text, start, end) {
 }
 
 function initialExportDir(plugin, sourcePath = "") {
-  const saved = String(plugin.settings?.lastTaskExportDir || "").trim();
+  const saved = String(resolveKernelContext(plugin).host.settings?.lastTaskExportDir || "").trim();
   if (saved && fs.existsSync(saved)) return saved;
-  const vaultBase = plugin.app?.vault?.adapter?.basePath || "";
+  const vaultBase = resolveKernelContext(plugin).host.app?.vault?.adapter?.basePath || "";
   if (vaultBase && sourcePath) {
     const noteDir = pathMod.dirname(pathMod.join(vaultBase, sourcePath));
     if (fs.existsSync(noteDir)) return noteDir;
@@ -215,9 +216,9 @@ function initialExportDir(plugin, sourcePath = "") {
 }
 
 function rememberExportDir(plugin, filePath) {
-  if (!plugin.settings || !filePath) return;
-  plugin.settings.lastTaskExportDir = pathMod.dirname(filePath);
-  plugin.saveSettings?.();
+  if (!resolveKernelContext(plugin).host.settings || !filePath) return;
+  resolveKernelContext(plugin).host.settings.lastTaskExportDir = pathMod.dirname(filePath);
+  resolveKernelContext(plugin).host.saveSettings?.();
 }
 
 function ensureExt(filePath, ext) {
@@ -227,13 +228,13 @@ function ensureExt(filePath, ext) {
 
 export async function writeExportFile(plugin, chosenPath, content) {
   const abs = pathMod.resolve(chosenPath);
-  const vaultBase = vaultBasePath(plugin?.app);
+  const vaultBase = vaultBasePath(resolveKernelContext(plugin).host?.app);
   if (vaultBase) {
     const rel = pathMod.relative(pathMod.resolve(vaultBase), abs);
     if (rel && !rel.startsWith("..") && !pathMod.isAbsolute(rel)) {
       const vaultPath = rel.split(pathMod.sep).join("/");
-      const vault = plugin.app.vault;
-      await ensureVaultFolder(plugin.app, vaultPath.split("/").slice(0, -1).join("/"));
+      const vault = resolveKernelContext(plugin).host.app.vault;
+      await ensureVaultFolder(resolveKernelContext(plugin).host.app, vaultPath.split("/").slice(0, -1).join("/"));
       const existing = vault.getAbstractFileByPath(vaultPath);
       if (existing) await vault.modify(existing, content);
       else await vault.create(vaultPath, content);
@@ -585,12 +586,12 @@ export function buildTaskPlainText(extracted, sourcePath = "") {
 }
 
 async function copyTaskFormatted(plugin, path, line, { buildText, successMsg, viewMode = "" }) {
-  const text = await plugin.readNote(path);
+  const text = await resolveKernelContext(plugin).host.readNote(path);
   const extracted = extractTaskBlock(text, line, path, plugin);
-  if (!extracted) return plugin.notice(t("未找到可导出的任务块"));
+  if (!extracted) return resolveKernelContext(plugin).host.notice(t("未找到可导出的任务块"));
   const output = buildText(extracted, path, { viewMode });
-  if (!writeClipboard(output)) return plugin.notice(t("写入剪贴板失败"));
-  plugin.notice(successMsg);
+  if (!writeClipboard(output)) return resolveKernelContext(plugin).host.notice(t("写入剪贴板失败"));
+  resolveKernelContext(plugin).host.notice(successMsg);
 }
 
 export async function copyTaskMarkdown(plugin, path, line) {
@@ -626,7 +627,7 @@ async function renderMarkdownFragment(plugin, md, path, comp) {
   if (!md) return "";
   const host = document.createElement("div");
   try {
-    await MarkdownRenderer.render(plugin.app, md, host, path, comp);
+    await MarkdownRenderer.render(resolveKernelContext(plugin).host.app, md, host, path, comp);
     return host.innerHTML;
   } finally {
     host.remove();
@@ -664,15 +665,15 @@ async function prepareExportTarget(plugin, path, line, {
   viewMode = "",
 }) {
   const remote = getElectronRemote();
-  const hasHostSave = typeof plugin?.app?.hostBridge?.showSaveDialog === "function";
+  const hasHostSave = typeof resolveKernelContext(plugin).host?.app?.hostBridge?.showSaveDialog === "function";
   if ((!remote?.dialog && !hasHostSave) || (requireWindow && !remote?.BrowserWindow)) {
-    plugin.notice(unavailableMsg);
+    resolveKernelContext(plugin).host.notice(unavailableMsg);
     return null;
   }
-  const text = await plugin.readNote(path);
+  const text = await resolveKernelContext(plugin).host.readNote(path);
   const extracted = extractTaskBlock(text, line, path, plugin);
   if (!extracted) {
-    plugin.notice(t("未找到可导出的任务块"));
+    resolveKernelContext(plugin).host.notice(t("未找到可导出的任务块"));
     return null;
   }
   const effectiveView = resolveExportView(extracted, viewMode);
@@ -681,12 +682,12 @@ async function prepareExportTarget(plugin, path, line, {
     title,
     defaultPath: pathMod.join(initialExportDir(plugin, path), `${extracted.suggestedName}${ext}`),
     filters: [{ name: filterName, extensions: [ext.replace(/^\./, "")] }],
-  }, { app: plugin?.app });
+  }, { app: resolveKernelContext(plugin).host?.app });
   if (!picked || picked.canceled || !picked.filePath) return null;
   const targetFile = ensureExt(picked.filePath, ext);
-  const vaultBase = vaultBasePath(plugin?.app);
+  const vaultBase = vaultBasePath(resolveKernelContext(plugin).host?.app);
   if (ext === ".md" && vaultBase && pathMod.resolve(pathMod.join(vaultBase, path)) === pathMod.resolve(targetFile)) {
-    plugin.notice(t("不能覆盖当前所在笔记"));
+    resolveKernelContext(plugin).host.notice(t("不能覆盖当前所在笔记"));
     return null;
   }
   return { remote, extracted, effectiveView, targetFile };
@@ -720,9 +721,9 @@ export async function exportTaskToPdf(plugin, path, line, options = {}) {
     await fsp.mkdir(pathMod.dirname(targetPdf), { recursive: true });
     await fsp.writeFile(targetPdf, pdfData);
     rememberExportDir(plugin, targetPdf);
-    plugin.notice(t("已导出 PDF：{path}", { path: targetPdf }));
+    resolveKernelContext(plugin).host.notice(t("已导出 PDF：{path}", { path: targetPdf }));
   } catch (e) {
-    plugin.notice(t("导出 PDF 失败：{error}", { error: String(e?.message || e) }));
+    resolveKernelContext(plugin).host.notice(t("导出 PDF 失败：{error}", { error: String(e?.message || e) }));
   } finally {
     if (win && !win.isDestroyed?.()) win.destroy();
     if (tmpHtml) await fsp.unlink(tmpHtml).catch(() => {});
@@ -736,7 +737,7 @@ async function exportTaskToTextFile(plugin, path, line, { ext, filterName, dialo
   const content = await buildContent(extracted, path, { viewMode: effectiveView });
   const written = await writeExportFile(plugin, targetFile, content);
   rememberExportDir(plugin, targetFile);
-  plugin.notice(onSuccess(written.path));
+  resolveKernelContext(plugin).host.notice(onSuccess(written.path));
 }
 
 export async function exportTaskToHtml(plugin, path, line, options = {}) {
@@ -793,13 +794,13 @@ export async function saveTaskAsFile(plugin, path, line) {
   const written = await writeExportFile(plugin, targetFile, content);
   rememberExportDir(plugin, targetFile);
 
-  const latest = await plugin.readNote(path);
+  const latest = await resolveKernelContext(plugin).host.readNote(path);
   const check = extractTaskBlock(latest, line, path, plugin);
   if (!check || check.rawText !== extracted.rawText) {
-    return plugin.notice(t("原笔记内容刚有变化，已保存副本到 {path}，原文保留", { path: written.path }));
+    return resolveKernelContext(plugin).host.notice(t("原笔记内容刚有变化，已保存副本到 {path}，原文保留", { path: written.path }));
   }
   const updated = removeTaskBlockFromNote(latest, check.start, check.end);
-  await plugin.writeNote(path, updated);
-  plugin.refreshUI?.();
-  plugin.notice(t("已另存为并移出原文本：{path}", { path: written.path }));
+  await resolveKernelContext(plugin).host.writeNote(path, updated);
+  resolveKernelContext(plugin).ui.refreshUI?.();
+  resolveKernelContext(plugin).host.notice(t("已另存为并移出原文本：{path}", { path: written.path }));
 }

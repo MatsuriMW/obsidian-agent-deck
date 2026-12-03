@@ -334,3 +334,78 @@ export function toEpochMs(value) {
   const parsed = Date.parse(s);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
+
+/** Parses a CLI extra-args string or array into individual shell tokens. */
+export function splitShellArgs(raw) {
+  if (Array.isArray(raw)) return raw.map((x) => String(x || "").trim()).filter(Boolean);
+  const text = String(raw || "").trim();
+  if (!text) return [];
+  const out = [];
+  let cur = "";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < text.length) cur += text[++i];
+      else if (ch === quote) quote = "";
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur) { out.push(cur); cur = ""; }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Checks whether a raw path points inside an OS temporary directory. */
+export function isTempPath(raw) {
+  const p = stripWinLongPrefix(raw).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  if (!p) return false;
+  if (/^\/(?:private\/)?(?:tmp|var)(?:\/|$)/.test(p)) return true;
+  if (/(?:\/appdata\/local\/temp|^[a-z]:\/windows\/temp)(?:\/|$)/i.test(p)) return true;
+  const sysTmp = stripWinLongPrefix(os.tmpdir()).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return Boolean(sysTmp && (p === sysTmp || p.startsWith(`${sysTmp}/`)));
+}
+
+/** Normalizes a project folder path while rejecting home, drive roots, or scratch paths. */
+export function normalizeProjectFolder(raw) {
+  let p = expandHome(stripWinLongPrefix(raw), os.homedir()).replace(/\\/g, "/");
+  if (!p) return "";
+  const isUnc = p.startsWith("//");
+  p = isUnc ? ("//" + p.slice(2).replace(/\/+$/, "")) : p.replace(/\/+$/, "");
+  if (/^[a-z]:(?:\/|$)/i.test(p)) p = p[0].toUpperCase() + p.slice(1);
+  const homeRaw = stripWinLongPrefix(os.homedir()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const homePath = /^[a-z]:(?:\/|$)/i.test(homeRaw) ? homeRaw[0].toUpperCase() + homeRaw.slice(1) : homeRaw;
+  const winLike = process.platform === "win32" || /^[A-Z]:(?:\/|$)/.test(p) || isUnc;
+  const isHome = Boolean(homePath && (winLike ? p.toLowerCase() === homePath.toLowerCase() : p === homePath));
+  if (!p || p === "~" || p === "/" || p === "//" || /^[A-Za-z]:$/.test(p) || isHome) return "";
+  if (/^[A-Z]:\/.+/.test(p) || /^\/\/[^/]+\/[^/]+/.test(p)) return p;
+  if (process.platform !== "win32" && path.isAbsolute(p)) return p;
+  return "";
+}
+
+function realFolder(p) {
+  try {
+    const fn = fs.realpathSync?.native || fs.realpathSync;
+    const resolved = stripWinLongPrefix(fn(p)).replace(/\\/g, "/");
+    const trimmed = resolved.startsWith("//") ? ("//" + resolved.slice(2).replace(/\/+$/, "")) : resolved.replace(/\/+$/, "");
+    return /^[a-z]:(?:\/|$)/i.test(trimmed) ? trimmed[0].toUpperCase() + trimmed.slice(1) : trimmed;
+  } catch {
+    return p;
+  }
+}
+
+/** Compares two project folder paths across symlinks and platform case conventions. */
+export function sameFolder(a, b) {
+  const x = normalizeProjectFolder(a);
+  const y = normalizeProjectFolder(b);
+  if (!x || !y) return false;
+  const rx = realFolder(x);
+  const ry = realFolder(y);
+  const winPair = process.platform === "win32" || (/^(?:[A-Za-z]:\/|\/\/)/.test(rx) && /^(?:[A-Za-z]:\/|\/\/)/.test(ry));
+  return winPair ? rx.toLowerCase() === ry.toLowerCase() : rx === ry;
+}

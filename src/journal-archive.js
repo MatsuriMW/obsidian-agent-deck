@@ -1,6 +1,7 @@
 import * as J from './journal.js';
 import { t } from "./i18n.js";
 import { renderJournal, roundsIn, squeezeBlank } from "./organize-journal.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const ARCHIVE_TITLE = '# 已完成的 AI 任务';
 
@@ -134,39 +135,39 @@ export async function archiveCompletedTo(plugin, file, base, plan, { path, order
   if (!blocks.length) throw new Error(t('没有可归档的 AI 任务'));
 
   const date = archiveDate(file);
-  const turns = new Map(Object.entries(plugin.settings.archiveTaskTurns || {}));
+  const turns = new Map(Object.entries(resolveKernelContext(plugin).host.settings.archiveTaskTurns || {}));
   for (const entry of blocks) if (entry.blockId) turns.set(entry.blockId, entry.turns);
 
-  const existing = plugin.app.vault.getAbstractFileByPath(targetPath);
-  const before = existing ? await plugin.readNote(targetPath) : '';
+  const existing = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(targetPath);
+  const before = existing ? await resolveKernelContext(plugin).host.readNote(targetPath) : '';
   const after = mergeArchive(before, { date, blocks: blocks.map((b) => b.text), turns, prepend: order !== 'append' });
 
   let target = existing;
   if (target) {
-    if (after !== before && !await plugin.autoLog.write(target, before, after)) throw new Error(t('归档文件刚有变化，请重试；原日记保留'));
+    if (after !== before && !await resolveKernelContext(plugin).journal.autoLog.write(target, before, after)) throw new Error(t('归档文件刚有变化，请重试；原日记保留'));
   } else {
-    await ensureFolders(plugin.app.vault, targetPath);
-    target = await plugin.app.vault.create(targetPath, after);
+    await ensureFolders(resolveKernelContext(plugin).host.app.vault, targetPath);
+    target = await resolveKernelContext(plugin).host.app.vault.create(targetPath, after);
   }
 
   // By block id when there is one: two blocks can read the same.
   const skip = new Set(blocks.map((b) => b.blockId || b.text));
   const next = renderJournal(plan, { skip });
-  if (next !== base && !await plugin.autoLog.write(file, base, next, { cleanup: false })) throw new Error(t('日记刚有变化，归档副本已保存，原日记保留；重试不会重复归档'));
+  if (next !== base && !await resolveKernelContext(plugin).journal.autoLog.write(file, base, next, { cleanup: false })) throw new Error(t('日记刚有变化，归档副本已保存，原日记保留；重试不会重复归档'));
 
-  plugin.settings.archiveTaskTurns = Object.fromEntries(turns);
-  plugin.settings.doneArchivePath = targetPath;
+  resolveKernelContext(plugin).host.settings.archiveTaskTurns = Object.fromEntries(turns);
+  resolveKernelContext(plugin).host.settings.doneArchivePath = targetPath;
   const archivedBlockIds = new Set(blocks.map((b) => b.blockId).filter(Boolean));
   const archivedSids = new Set(blocks.flatMap((b) => Array.isArray(b.sid) ? b.sid : []));
   const archivedKeys = new Set(blocks.map((b) => {
     const k = J.kwLine(String(b.text || '').split('\n')[0]);
     return k ? J.workKey(k.body) : '';
   }).filter(Boolean));
-  for (const daySt of Object.values(plugin.settings.autoLogState || {})) {
+  for (const daySt of Object.values(resolveKernelContext(plugin).host.settings.autoLogState || {})) {
     for (const [sid, rec] of Object.entries(daySt || {})) {
       if (!rec) continue;
       if (!archivedSids.has(sid) && !(rec.blockId && archivedBlockIds.has(rec.blockId)) && !(rec.key && archivedKeys.has(J.workKey(rec.key)))) continue;
-      const meta = plugin.usage?.meta?.get?.(sid);
+      const meta = resolveKernelContext(plugin).tracking.usage?.meta?.get?.(sid);
       rec.status = "done";
       rec.archivedOut = true;
       rec.gone = true;
@@ -174,6 +175,6 @@ export async function archiveCompletedTo(plugin, file, base, plan, { path, order
       if (rec.doneRounds == null) rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : 0;
     }
   }
-  await plugin.saveSettings?.();
+  await resolveKernelContext(plugin).host.saveSettings?.();
   return { target, moved: blocks.length };
 }

@@ -1,13 +1,16 @@
 import { Menu } from "obsidian";
 import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
-import { AGENTS, AGENT_ORDER, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
+import { AGENTS, AGENT_ORDER, ITEM_MIME, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
 import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./host-bridge.js";
-import { blockAt, paragraphBlock, freshTaskText, stripInternalIdentifiers, ancestorLines, delegationText, findDraftLink, findLink, openAgentApp as openAgentAppRaw } from "./delegation.js";
+import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink } from "./delegation-payload.js";
+import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
+import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
+import { ancestorLines } from "./outline.js";
 import { folderExists, resolveProjectForTask, sameFolder } from "./project-folders.js";
-import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode, projectNameForSelection, resolveTaskProjectState } from "./dialog.js";
+import { projectNameForSelection, resolveTaskProjectState } from "./project-folder-picker.js";
+import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "./dialog.js";
 import { agentIcon, setLucide } from "./icons.js";
-import { ITEM_MIME } from "./editor.js";
 import { blockSessionMap } from "./ai-records.js";
 import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "./record-menu.js";
 import * as J from "./journal.js";
@@ -36,6 +39,7 @@ import {
   openQuickCaptureModal,
   setSessionAmbient,
 } from "./staged-queue-controller.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 export {
   getStagedQueueItems,
   refreshStagedQueue,
@@ -54,8 +58,8 @@ export {
 // 一个会话绑到了日记里（拖拽、委派、归档收尾）：告诉自动记日记别再替它新写一行
 export function markBound(plugin, sid, blockId = "", key = "", extra = null) {
   if (!sid) return;
-  const day = dayKeyToday(plugin.settings);
-  const st = ((plugin.settings.autoLogState ||= {})[day] ||= {});
+  const day = dayKeyToday(resolveKernelContext(plugin).host.settings);
+  const st = ((resolveKernelContext(plugin).host.settings.autoLogState ||= {})[day] ||= {});
   const prev = st[sid] || {};
   st[sid] = {
     ...prev,
@@ -65,7 +69,7 @@ export function markBound(plugin, sid, blockId = "", key = "", extra = null) {
     ...(key ? { key } : {}),
     ...(extra && typeof extra === "object" ? extra : {}),
   };
-  plugin.saveSettings().catch(() => {});
+  resolveKernelContext(plugin).host.saveSettings().catch(() => {});
 }
 
 export async function toggleRecordPin(plugin, path, lineIndex, { editor = null } = {}) {
@@ -78,7 +82,7 @@ export async function toggleRecordPin(plugin, path, lineIndex, { editor = null }
     if (next !== lineObj.text) {
       editor.cm.dispatch({ changes: { from: lineObj.from, to: lineObj.to, insert: next } });
     }
-    plugin.notice(nowPinned ? t("已 Pin 关键记录") : t("已取消 Pin"), 3000);
+    resolveKernelContext(plugin).host.notice(nowPinned ? t("已 Pin 关键记录") : t("已取消 Pin"), 3000);
     return nowPinned;
   }
   await updateNote(plugin, path, (text) => {
@@ -89,7 +93,7 @@ export async function toggleRecordPin(plugin, path, lineIndex, { editor = null }
     lines[lineIndex] = next;
     return lines.join("\n");
   });
-  plugin.notice(nowPinned ? t("已 Pin 关键记录") : t("已取消 Pin"), 3000);
+  resolveKernelContext(plugin).host.notice(nowPinned ? t("已 Pin 关键记录") : t("已取消 Pin"), 3000);
   return nowPinned;
 }
 
@@ -103,15 +107,15 @@ export function recordSessionAt(plugin, lines, parentLine) {
   const sids = blockSessionMap(plugin).get(bid);
   if (!sids || !sids.size) return null;
   return [...sids]
-    .map((sid) => plugin.usage.meta.get(sid))
+    .map((sid) => resolveKernelContext(plugin).tracking.usage.meta.get(sid))
     .filter(Boolean)
     .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0] || null;
 }
 
 export async function copyRecordLine(plugin, line, mode = "all") {
   const out = recordCopyText(line, mode);
-  const copied = writeClipboard(out, { app: plugin.app });
-  plugin.notice(copied ? t("已复制这一轮记录") : t("复制失败，请手动选择文本"), 3000);
+  const copied = writeClipboard(out, { app: resolveKernelContext(plugin).host.app });
+  resolveKernelContext(plugin).host.notice(copied ? t("已复制这一轮记录") : t("复制失败，请手动选择文本"), 3000);
 }
 
 export function deleteRecordBlock(plugin, editor, line) {
@@ -119,7 +123,7 @@ export function deleteRecordBlock(plugin, editor, line) {
   const range = recordDeleteRange(lines, line);
   if (!range) return false;
   editor.replaceRange("", range.from, range.to);
-  plugin.notice(t("已删除这一轮记录"), 3000);
+  resolveKernelContext(plugin).host.notice(t("已删除这一轮记录"), 3000);
   return true;
 }
 
@@ -130,29 +134,29 @@ export function taskBlockId(plugin, seed, agent, title) {
 // 面板里的会话卡片拖到了笔记第 line 行上（默认挂为子块；按住 ⌥ 直接绑定这一项）
 export async function bindSessionAt(plugin, cm, line, data, { below = false, direct = false } = {}) {
   let view = null;
-  plugin.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cm) view = v; });
+  resolveKernelContext(plugin).host.app.workspace.iterateAllLeaves((leaf) => { const v = leaf.view; if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cm) view = v; });
   if (!view || !data || !data.sid) return;
   const sid = data.sid;
-  const meta = plugin.usage.meta.get(sid) || {};
-  const live = plugin.liveSessions({ hours: 24 }).find((x) => x.sid === sid);
-  const day = dayKeyToday(plugin.settings);
-  const rec = ((plugin.settings.autoLogState || {})[day] || {})[sid];
-  const daySess = ((plugin.usage.summary(day) || {}).list || []).find((x) => x.sid === sid);
+  const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || {};
+  const live = resolveKernelContext(plugin).tracking.liveSessions({ hours: 24 }).find((x) => x.sid === sid);
+  const day = dayKeyToday(resolveKernelContext(plugin).host.settings);
+  const rec = ((resolveKernelContext(plugin).host.settings.autoLogState || {})[day] || {})[sid];
+  const daySess = ((resolveKernelContext(plugin).tracking.usage.summary(day) || {}).list || []).find((x) => x.sid === sid);
   const { start: since, end: until } = J.sessionRecordSpan({
     segs: daySess?.segs, meta: live || meta, kw: J.kwForState(live?.state || meta.state),
-    idleMinutes: Math.max(5, plugin.settings.autoLogIdle || 10),
+    idleMinutes: Math.max(5, resolveKernelContext(plugin).host.settings.autoLogIdle || 10),
   });
   const before = cm.state.doc.toString(), anchor = before.split("\n")[line], notePath = view.file.path;
   const agent = data.agent || meta.agent || "claude";
   const title = data.title || meta.title || (meta.text || "").split(" / ")[0] || sid.slice(0, 8);
   let blockId = (rec && rec.blockId) || (direct && !below && J.blockIdOf(anchor));
-  if (!blockId && plugin.taskBlockId) {
-    blockId = await plugin.taskBlockId(sid, agent, title);
-    if (plugin._unloaded || view.file?.path !== notePath || view.editor.cm !== cm) return;
+  if (!blockId && resolveKernelContext(plugin).delegation.taskBlockId) {
+    blockId = await resolveKernelContext(plugin).delegation.taskBlockId(sid, agent, title);
+    if (resolveKernelContext(plugin).host._unloaded || view.file?.path !== notePath || view.editor.cm !== cm) return;
     const current = cm.state.doc.toString();
     if (current !== before) {
       const matches = current.split("\n").flatMap((raw, n) => raw === anchor ? [n] : []);
-      if (matches.length !== 1) return plugin.notice(t("笔记在拖的时候变了，再拖一次"));
+      if (matches.length !== 1) return resolveKernelContext(plugin).host.notice(t("笔记在拖的时候变了，再拖一次"));
       line = matches[0];
     }
   }
@@ -163,29 +167,29 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
     segs: daySess?.segs, tok: (daySess?.out || 0) + (daySess?.fresh || 0),
     dropKey: rec && rec.created && rec.key ? rec.key : null,
     blockId: blockId || "",
-  }, { below, direct, ensureBlockId: true, rules: plugin.settings.recordRules });
-  if (res.error) return plugin.notice(res.error, 6000);
+  }, { below, direct, ensureBlockId: true, rules: resolveKernelContext(plugin).host.settings.recordRules });
+  if (res.error) return resolveKernelContext(plugin).host.notice(res.error, 6000);
   const change = J.diffLines(text, res.text);
   if (change) view.editor.transaction({ changes: [change] });
   const boundRaw = res.line != null ? (res.text.split("\n")[res.line] || "") : "";
   const key = boundRaw ? J.workKey(J.kwLine(boundRaw)?.body || boundRaw) : "";
-  (plugin.settings.taskBindings ||= {})[sid] = { sid, agent: data.agent || meta.agent || "claude", path: view.file.path, blockId: res.blockId || "", key };
-  plugin.markBound(sid, res.blockId || "", key);
+  (resolveKernelContext(plugin).host.settings.taskBindings ||= {})[sid] = { sid, agent: data.agent || meta.agent || "claude", path: view.file.path, blockId: res.blockId || "", key };
+  resolveKernelContext(plugin).delegation.markBound(sid, res.blockId || "", key);
   const a = AGENTS[data.agent] || AGENTS.claude;
   const msg = res.kind === "child"
     ? t("🔗 已挂为子块：{agent} 会话会作为这条日注的子项持续更新，不改动原文", { agent: a.short })
     : res.kind === "bind"
     ? t("🔗 已绑定：{agent} 会话的每轮 💬、❓、⏱ 和状态都会跟着这一项走", { agent: a.short })
     : t("🔗 新建了一项并绑上 {agent} 会话", { agent: a.short });
-  plugin.notice(msg, 5000);
-  setTimeout(() => plugin.journalSync.run({ force: true }).catch(() => {}), 300);
-  plugin.refreshUI();
+  resolveKernelContext(plugin).host.notice(msg, 5000);
+  setTimeout(() => resolveKernelContext(plugin).journal.journalSync.run({ force: true }).catch(() => {}), 300);
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 function applyTaskLineTreeOp(plugin, cmOrView, srcLine, srcLineText, runOp) {
   let view = isMarkdownView(cmOrView) ? cmOrView : null;
   if (!view) {
-    plugin.app.workspace.iterateAllLeaves((leaf) => {
+    resolveKernelContext(plugin).host.app.workspace.iterateAllLeaves((leaf) => {
       const v = leaf.view;
       if (!view && isMarkdownView(v) && v.editor && v.editor.cm === cmOrView) view = v;
     });
@@ -200,30 +204,30 @@ function applyTaskLineTreeOp(plugin, cmOrView, srcLine, srcLineText, runOp) {
   }
   const out = runOp({ text, sLine, view });
   if (!out) return null;
-  if (out.error) { plugin.notice(out.error, 6000); return null; }
+  if (out.error) { resolveKernelContext(plugin).host.notice(out.error, 6000); return null; }
   const change = J.diffLines(text, out.text);
   if (change) view.editor.transaction({ changes: [change] });
   const afterLines = out.text.split("\n");
-  for (const job of Object.values(plugin.jobs)) {
+  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) {
     if (view.file && job.path === view.file.path && out.matchesJob(job, sLine)) {
       job.line = out.line;
       if (out.updateJobBlockId) job.blockId = out.blockId;
       job.lineText = afterLines[out.line] || job.lineText;
     }
   }
-  plugin.saveSettings().catch(() => {});
-  plugin.notice(out.notice, 5000);
-  setTimeout(() => plugin.journalSync.run({ force: true }).catch(() => {}), 300);
-  plugin.refreshUI();
+  resolveKernelContext(plugin).host.saveSettings().catch(() => {});
+  resolveKernelContext(plugin).host.notice(out.notice, 5000);
+  setTimeout(() => resolveKernelContext(plugin).journal.journalSync.run({ force: true }).catch(() => {}), 300);
+  resolveKernelContext(plugin).ui.refreshUI();
   return out;
 }
 
 // 把笔记里的第 srcLine 条任务合并/绑定到第 dstLine 条任务上（不管是 🤖 自动记的还是人写的）
 export function mergeTaskLines(plugin, cmOrView, srcLine, dstLine, srcLineText = "") {
   applyTaskLineTreeOp(plugin, cmOrView, srcLine, srcLineText, ({ text, sLine }) => {
-    const res = J.mergeTasks(text, sLine, dstLine, { showTimeRange: resolveRecordRules(plugin.settings).showTimeRange });
+    const res = J.mergeTasks(text, sLine, dstLine, { showTimeRange: resolveRecordRules(resolveKernelContext(plugin).host.settings).showTimeRange });
     if (res.error) return { error: res.error };
-    for (const daySt of Object.values(plugin.settings.autoLogState || {})) {
+    for (const daySt of Object.values(resolveKernelContext(plugin).host.settings.autoLogState || {})) {
       if (!daySt || typeof daySt !== "object") continue;
       for (const rec of Object.values(daySt)) {
         if (!rec || typeof rec !== "object") continue;
@@ -266,17 +270,17 @@ export function openMergeTaskForEditor(plugin, editor, view, event = null) {
   if (!J.kwLine(lines[taskLine])) {
     const owner = J.markOwner(lines, taskLine);
     if (owner >= 0 && J.kwLine(lines[owner])) taskLine = owner;
-    else return plugin.notice(t("先把光标放在一条任务行上"));
+    else return resolveKernelContext(plugin).host.notice(t("先把光标放在一条任务行上"));
   }
   const candidates = J.taskItems(lines.join("\n")).filter((item) => item.line !== taskLine);
-  if (!candidates.length) return plugin.notice(t("当前笔记里没有别的任务条目可合并"));
+  if (!candidates.length) return resolveKernelContext(plugin).host.notice(t("当前笔记里没有别的任务条目可合并"));
   const menu = new Menu();
   for (const c of candidates.slice(0, 20)) {
     menu.addItem((mi) => {
       const tag = c.auto ? "🤖 " : "";
       mi.setTitle(t("合并到：{title}", { title: `${tag}${truncate(c.body.replace(/^🤖\s*/, ""), 36)}` }));
       mi.setIcon("git-merge");
-      mi.onClick(() => plugin.mergeTaskLines(view, taskLine, c.line, lines[taskLine]));
+      mi.onClick(() => resolveKernelContext(plugin).delegation.mergeTaskLines(view, taskLine, c.line, lines[taskLine]));
     });
   }
   if (event) menu.showAtMouseEvent(event);
@@ -293,12 +297,12 @@ export function openMergeTaskForEditor(plugin, editor, view, event = null) {
 
 // 编辑器里开始拖一项（把手或选中的文字）：记下来源，拖到 Agent 卡片上时用
 export function noteDragItem(plugin, src, { doc = typeof document !== "undefined" ? document : null, timerSetTimeout = setTimeout } = {}) {
-  plugin._dragCleanup?.();
-  const item = plugin._dragItem = { ...src, at: Date.now() };
+  resolveKernelContext(plugin).ui._dragCleanup?.();
+  const item = resolveKernelContext(plugin).ui._dragItem = { ...src, at: Date.now() };
   if (!doc) return;
   doc.body.classList.add("ad-dragging-item");
   const off = (e) => {
-    plugin._dragCleanup = null;
+    resolveKernelContext(plugin).ui._dragCleanup = null;
     doc.body.classList.remove("ad-dragging-item");
     for (const el of doc.querySelectorAll(".ad-agentcard, .ad-sess")) {
       el.classList.remove("is-drop", "is-cli", "is-drop-blocked");
@@ -310,14 +314,14 @@ export function noteDragItem(plugin, src, { doc = typeof document !== "undefined
     // drop 先于卡片自己的 drop 处理（捕获阶段），来源要留给它读；drop/dragend 结束后清 _dragItem 并补画拖放期间延后的侧栏视图
     if (e && (e.type === "dragend" || e.type === "drop")) {
       timerSetTimeout(() => {
-        if (plugin._dragItem && plugin._dragItem.at === item.at) plugin._dragItem = null;
+        if (resolveKernelContext(plugin).ui._dragItem && resolveKernelContext(plugin).ui._dragItem.at === item.at) resolveKernelContext(plugin).ui._dragItem = null;
         if (!doc.body.classList.contains("ad-dragging-item")) {
-          for (const v of plugin.views || []) if (v._pendingRender) v.render();
+          for (const v of resolveKernelContext(plugin).ui.views || []) if (v._pendingRender) v.render();
         }
       }, 0);
     }
   };
-  plugin._dragCleanup = off;
+  resolveKernelContext(plugin).ui._dragCleanup = off;
   doc.addEventListener("dragend", off, true);
   doc.addEventListener("drop", off, true);
 }
@@ -325,22 +329,22 @@ export function noteDragItem(plugin, src, { doc = typeof document !== "undefined
 export function acceptsItemDrag(plugin, e) {
   const types = e.dataTransfer ? [...e.dataTransfer.types] : [];
   if (types.includes(ITEM_MIME)) return true;
-  return types.includes("text/plain") && plugin._dragItem && Date.now() - plugin._dragItem.at < 120000;
+  return types.includes("text/plain") && resolveKernelContext(plugin).ui._dragItem && Date.now() - resolveKernelContext(plugin).ui._dragItem.at < 120000;
 }
 
 export function readItemDrag(plugin, e) {
   try { const raw = e.dataTransfer.getData(ITEM_MIME); if (raw) return JSON.parse(raw); } catch { /* fall back */ }
-  return plugin._dragItem && Date.now() - plugin._dragItem.at < 120000 ? plugin._dragItem : null;
+  return resolveKernelContext(plugin).ui._dragItem && Date.now() - resolveKernelContext(plugin).ui._dragItem.at < 120000 ? resolveKernelContext(plugin).ui._dragItem : null;
 }
 
 // 笔记里的一项拖到了某个 Agent 卡片上：Claude / DSH 后台直接跑，Codex / WorkBuddy 打开客户端交接
 // 这一项能不能委派：能就给出笔记、行和整块，不能就给出原因
 export async function delegateTarget(plugin, item, { newSession = false } = {}) {
   if (!item || !item.path) return { error: t("没认出拖的是哪一项") };
-  const file = plugin.app.vault.getAbstractFileByPath(item.path);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(item.path);
   if (!file) return { error: t("找不到这篇笔记") };
-  const view = plugin.viewForPath(item.path);
-  const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await plugin.app.vault.read(file)).split("\n");
+  const view = resolveKernelContext(plugin).host.viewForPath(item.path);
+  const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await resolveKernelContext(plugin).host.app.vault.read(file)).split("\n");
   const line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
   if (line < 0) return { error: t("这一行刚改过，重新来一次") };
   // 自动记录也可以作为任务；只有这一块自己的绑定才阻止重复发送。
@@ -351,11 +355,11 @@ export async function delegateTarget(plugin, item, { newSession = false } = {}) 
 }
 
 export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, destination, permission, cwd = "", explicitVault = false, preferredCwd = "", projectName = "", fromDialog = false, newSession = false, confirmed = false, expectedText, boardContext = "", model = "", explicitAgent = false, excludeMemoryIds = null, ambient = false } = {}) {
-  plugin._dragItem = null;
+  resolveKernelContext(plugin).ui._dragItem = null;
   if (!canDelegateDrop(agent)) return;
-  const target = await plugin.delegateTarget(item, { newSession });
-  if (target.error) return plugin.notice(target.error);
-  if (confirmed && expectedText !== undefined && delegationText(target.lines, target.block, { newSession }) !== expectedText) return plugin.notice(t("任务内容已变化，请重新预览后发送"));
+  const target = await resolveKernelContext(plugin).delegation.delegateTarget(item, { newSession });
+  if (target.error) return resolveKernelContext(plugin).host.notice(target.error);
+  if (confirmed && expectedText !== undefined && delegationText(target.lines, target.block, { newSession }) !== expectedText) return resolveKernelContext(plugin).host.notice(t("任务内容已变化，请重新预览后发送"));
   try {
     let ignoreMention = newSession;
     if (explicitAgent && !ignoreMention) {
@@ -373,45 +377,45 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
     agent = opts.agent;
     destination ||= cli && hasAgentCapability(agent, "terminalHandoff") ? "terminal" : defaultDestination(plugin, agent);
     if (!confirmed) {
-      const mode = permission || defaultWorkMode(agent, plugin.settings);
+      const mode = permission || defaultWorkMode(agent, resolveKernelContext(plugin).host.settings);
       const draftLink = findDraftLink(target.lines, target.block);
-      const draft = draftLink && plugin.delegator?.readDraft ? await plugin.delegator.readDraft(draftLink, null, { consume: false }) : null;
+      const draft = draftLink && resolveKernelContext(plugin).delegation.delegator?.readDraft ? await resolveKernelContext(plugin).delegation.delegator.readDraft(draftLink, null, { consume: false }) : null;
       const initCwd = preferredCwd || (draft?.cwd && folderExists(draft.cwd) ? draft.cwd : "");
       const projectState = resolveTaskProjectState(plugin, item.path, target.lines, target.block, { preferredCwd: initCwd });
-      const previewModel = opts.model !== undefined && opts.model !== "" ? opts.model : plugin.defaultModel(agent);
+      const previewModel = opts.model !== undefined && opts.model !== "" ? opts.model : resolveKernelContext(plugin).tracking.defaultModel(agent);
       const ctxLines = ancestorLines(target.lines, target.block.start);
       const combinedPreviewText = [target.block.text, ...ctxLines].join("\n");
       const previewRefs = [...combinedPreviewText.matchAll(/\[\[([^\]]+)\]\]/g)]
         .map((m) => String(m[1] || "").split("|")[0].split("#")[0].trim())
         .filter(Boolean);
       const loadPreviewMemories = async (selState) => {
-        if (draft || plugin.settings.dream?.inject === false || typeof plugin.dreaming?.previewContext !== "function") return [];
+        if (draft || resolveKernelContext(plugin).host.settings.dream?.inject === false || typeof resolveKernelContext(plugin).memory.dreaming?.previewContext !== "function") return [];
         const selProj = projectNameForSelection(plugin, selState, selState.cwd);
-        const selIsCode = Boolean(selProj || (selState.cwd && plugin.vaultPath && !sameFolder(selState.cwd, plugin.vaultPath)));
-        return plugin.dreaming.previewContext(combinedPreviewText, {
+        const selIsCode = Boolean(selProj || (selState.cwd && resolveKernelContext(plugin).host.vaultPath && !sameFolder(selState.cwd, resolveKernelContext(plugin).host.vaultPath)));
+        return resolveKernelContext(plugin).memory.dreaming.previewContext(combinedPreviewText, {
           projectName: selProj,
           isCodeProject: selIsCode,
           refs: previewRefs,
         });
       };
       const previewMemories = await loadPreviewMemories(projectState);
-      const wipLimit = resolveWipLimit(plugin.settings);
-      const liveNow = (plugin.liveSessions?.({ hours: 6 }) || []).filter((x) => isActiveNowSession(x));
-      const focusActive = countFocusActive(liveNow, plugin.settings, { jobs: plugin.jobs });
+      const wipLimit = resolveWipLimit(resolveKernelContext(plugin).host.settings);
+      const liveNow = (resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []).filter((x) => isActiveNowSession(x));
+      const focusActive = countFocusActive(liveNow, resolveKernelContext(plugin).host.settings, { jobs: resolveKernelContext(plugin).delegation.jobs });
       const alreadyStaged = J.kwLine(target.lines[target.block.start])?.kw === "TODO4AI";
       const wipInfo = !newSession && !alreadyStaged && wipLimit > 0 ? { active: focusActive, limit: wipLimit } : null;
-      new ConfirmSendModal(plugin.app, {
+      new ConfirmSendModal(resolveKernelContext(plugin).host.app, {
         agent, text: stripInternalIdentifiers(newSession ? freshTaskText(target.block.text) : target.block.text), path: item.path,
         context: ctxLines.map((l) => stripInternalIdentifiers(l)),
-        where: `${plugin.modelLabel(previewModel) || t("客户端模型")} · ${opts.effort || plugin.settings.delegate[agent]?.effort || t("客户端强度")}`,
+        where: `${resolveKernelContext(plugin).tracking.modelLabel(previewModel) || t("客户端模型")} · ${opts.effort || resolveKernelContext(plugin).host.settings.delegate[agent]?.effort || t("客户端强度")}`,
         destination, permission: mode, newSession, draft, plugin, projectState, memories: previewMemories,
         previewMemoryLoader: loadPreviewMemories,
-        skillPreviewLoader: (dest) => plugin.delegator.skillCardPreview?.({
+        skillPreviewLoader: (dest) => resolveKernelContext(plugin).delegation.delegator.skillCardPreview?.({
           file: { path: item.path }, block: target.block, contextLines: ctxLines, opts: { agent, destination: dest },
         }, draft?.raw || ""),
         wipInfo,
         onStage: () => markTaskAsTodo4Ai(plugin, item.path, target.block.start),
-      }, (chosen, chosenMode, chosenProject, extra) => plugin.delegateDrop(agent, item, null, {
+      }, (chosen, chosenMode, chosenProject, extra) => resolveKernelContext(plugin).delegation.delegateDrop(agent, item, null, {
         destination: chosen,
         permission: chosenMode,
         cwd: chosenProject?.cwd || "",
@@ -429,7 +433,7 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       })).open();
       return;
     }
-    await plugin.delegator.delegate({
+    await resolveKernelContext(plugin).delegation.delegator.delegate({
       ...opts,
       destination,
       permission: permission || opts.permission || "",
@@ -443,22 +447,22 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       ...(ambient ? { ambient: true } : {}),
     });
     if (item?.path) scheduleStagedQueueRefresh(plugin, { path: item.path });
-  } catch (e) { plugin.notice(String(e.message || e), 8000); }
-  plugin.refreshUI();
+  } catch (e) { resolveKernelContext(plugin).host.notice(String(e.message || e), 8000); }
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export async function gripSend(plugin, item) {
-  const file = item?.path ? plugin.app.vault.getAbstractFileByPath(item.path) : null;
+  const file = item?.path ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(item.path) : null;
   if (file) {
-    const lines = (await plugin.readNote(item.path)).split("\n");
+    const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split("\n");
     const line = lines[item.line] === item.lineText ? item.line : (item.lineText ? lines.indexOf(item.lineText) : item.line);
-    if (line >= 0 && plugin.sessionsAtTask(item.path, line, lines).length) return plugin.taskActions(item.path, line);
+    if (line >= 0 && resolveKernelContext(plugin).delegation.sessionsAtTask(item.path, line, lines).length) return resolveKernelContext(plugin).delegation.taskActions(item.path, line);
   }
-  return plugin.delegateDrop(plugin.defaultTarget(), item);
+  return resolveKernelContext(plugin).delegation.delegateDrop(resolveKernelContext(plugin).tracking.defaultTarget(), item);
 }
 
 export function canContinueSession(plugin, session, opts) {
-  return canContinueSessionHelper(session, plugin.jobs, opts);
+  return canContinueSessionHelper(session, resolveKernelContext(plugin).delegation.jobs, opts);
 }
 
 // 人在场的一键派发：把这一行任务交给 TeleAgent 的 UI Automation 通道，自动建任务、填词并点「运行」。
@@ -467,20 +471,20 @@ export function canContinueSession(plugin, session, opts) {
 export async function dispatchToTeleagent(plugin, path, line, lines) {
   // 复用拖拽入口的解析：它会把笔记文件对象、整篇行数组和块结构都补齐，
   // handoff 里的 resolveBlockContext 要的就是 file/lines/block，只给 path/line 会报“没有当前笔记”。
-  const target = await plugin.delegateTarget({ path, line, lineText: lines[line] }, { newSession: true });
+  const target = await resolveKernelContext(plugin).delegation.delegateTarget({ path, line, lineText: lines[line] }, { newSession: true });
   if (target.error) {
-    plugin.notice(target.error, 6000);
+    resolveKernelContext(plugin).host.notice(target.error, 6000);
     return;
   }
   const blockText = String(target.lines[target.line] || "");
   const context = target.lines.slice(Math.max(0, target.line - 4), target.line + 1);
-  const resolved = resolveProjectForTask({ settings: plugin.settings, notePath: path, contextLines: context, blockText });
+  const resolved = resolveProjectForTask({ settings: resolveKernelContext(plugin).host.settings, notePath: path, contextLines: context, blockText });
   const project = String(resolved?.name || "").trim();
   if (!project) {
-    plugin.notice(t("这个任务没有登记过项目目录，先在设置里登记项目文件夹"), 8000);
+    resolveKernelContext(plugin).host.notice(t("这个任务没有登记过项目目录，先在设置里登记项目文件夹"), 8000);
     return;
   }
-  await plugin.delegator.handoff({
+  await resolveKernelContext(plugin).delegation.delegator.handoff({
     agent: "teleagent",
     file: target.file,
     lines: target.lines,
@@ -493,53 +497,53 @@ export async function dispatchToTeleagent(plugin, path, line, lines) {
 
 export async function taskActions(plugin, path, line, event) {
   let text;
-  try { text = await plugin.readNote(path); } catch { return; }
+  try { text = await resolveKernelContext(plugin).host.readNote(path); } catch { return; }
   const lines = text.split("\n"), block = blockAt(lines, line);
   if (!block) return;
-  const sourceView = plugin.sourceViewForPath(path);
-  const view = sourceView || plugin.viewForPath(path);
-  const sessions = plugin.sessionsAtTask(path, line, lines);
+  const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
+  const view = sourceView || resolveKernelContext(plugin).host.viewForPath(path);
+  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask(path, line, lines);
   const menu = new Menu();
-  const thread = plugin.threadAt(lines, line);
+  const thread = resolveKernelContext(plugin).delegation.threadAt(lines, line);
   const blockId = J.blockIdOf(lines[block.start]);
   if (thread?.question && pendingQuestion(thread.parsed)) {
     menu.addItem(mi => mi.setTitle(t("✍️ 回复这一问…")).onClick(() => {
       if (sourceView?.editor) sourceView.editor.setCursor({ line: thread.question.line, ch: 0 });
-      plugin.replyToQuestion(path, sourceView?.editor, { line: thread.question.line });
+      resolveKernelContext(plugin).delegation.replyToQuestion(path, sourceView?.editor, { line: thread.question.line });
     }));
-    menu.addItem(mi => mi.setTitle(t("复制这一问的块引用（[[笔记#^块号]]）")).onClick(() => plugin.copyQuestionRef(path, thread)));
+    menu.addItem(mi => mi.setTitle(t("复制这一问的块引用（[[笔记#^块号]]）")).onClick(() => resolveKernelContext(plugin).delegation.copyQuestionRef(path, thread)));
     menu.addSeparator();
   } else {
     const written = latestWrittenAnswer(lines, block);
-    if (written && !written.hasResultAfter && sessions.some((s) => plugin.canContinueSession(s))) {
-      menu.addItem(mi => mi.setTitle(t("把已写好的 ✍️ 答 发给会话继续")).setIcon("send").onClick(() => plugin.submitWrittenReply(path, sourceView?.editor, { line: block.start })));
+    if (written && !written.hasResultAfter && sessions.some((s) => resolveKernelContext(plugin).delegation.canContinueSession(s))) {
+      menu.addItem(mi => mi.setTitle(t("把已写好的 ✍️ 答 发给会话继续")).setIcon("send").onClick(() => resolveKernelContext(plugin).delegation.submitWrittenReply(path, sourceView?.editor, { line: block.start })));
       menu.addSeparator();
     }
   }
   for (const [index, session] of sessions.entries()) {
     const title = `${AGENTS[session.agent]?.name || session.agent} · ${t("会话 {n}", { n: index + 1 })}`;
-    if (plugin.canContinueSession(session, { requireSid: false })) {
-      menu.addItem(mi => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => plugin.openFollowUp(session, { path, line: block.start, blockId, title: session.title || session.name || "" })));
+    if (resolveKernelContext(plugin).delegation.canContinueSession(session, { requireSid: false })) {
+      menu.addItem(mi => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => resolveKernelContext(plugin).delegation.openFollowUp(session, { path, line: block.start, blockId, title: session.title || session.name || "" })));
     }
-    menu.addItem(mi => mi.setTitle(t("查看正文与保存对话 · {title}", { title })).setDisabled(!session.sid).onClick(() => plugin.openConversation(session)));
-    if (canOpenClient(session)) menu.addItem(mi => mi.setTitle(t("在客户端打开 · {title}", { title })).setDisabled(!session.sid || (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(session))).onClick(() => plugin.openClientSession(session)));
-    if (activeJob(session) && plugin.delegator.runners.has(session.id)) menu.addItem(mi => mi.setTitle(t("停止执行 · {title}", { title })).onClick(() => plugin.cancelJob(session.id)));
-    else if (session.handoff && !session.sid && activeJob(session)) menu.addItem(mi => mi.setTitle(t("取消交接 · {title}", { title })).onClick(() => plugin.cancelJob(session.id)));
+    menu.addItem(mi => mi.setTitle(t("查看正文与保存对话 · {title}", { title })).setDisabled(!session.sid).onClick(() => resolveKernelContext(plugin).delegation.openConversation(session)));
+    if (canOpenClient(session)) menu.addItem(mi => mi.setTitle(t("在客户端打开 · {title}", { title })).setDisabled(!session.sid || (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(session))).onClick(() => resolveKernelContext(plugin).delegation.openClientSession(session)));
+    if (activeJob(session) && resolveKernelContext(plugin).delegation.delegator.runners.has(session.id)) menu.addItem(mi => mi.setTitle(t("停止执行 · {title}", { title })).onClick(() => resolveKernelContext(plugin).journal.cancelJob(session.id)));
+    else if (session.handoff && !session.sid && activeJob(session)) menu.addItem(mi => mi.setTitle(t("取消交接 · {title}", { title })).onClick(() => resolveKernelContext(plugin).journal.cancelJob(session.id)));
     menu.addSeparator();
   }
   const prevCwd = sessions.find((s) => s?.cwd && folderExists(s.cwd))?.cwd || "";
-  for (const agent of AGENT_ORDER.filter(a => plugin.agentEnabled(a) && canDelegateDrop(a))) menu.addItem(mi => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => plugin.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}) })));
-  if ((process.platform === "win32" || process.platform === "linux") && plugin.agentEnabled("teleagent")) {
+  for (const agent of AGENT_ORDER.filter(a => resolveKernelContext(plugin).tracking.agentEnabled(a) && canDelegateDrop(a))) menu.addItem(mi => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}) })));
+  if ((process.platform === "win32" || process.platform === "linux") && resolveKernelContext(plugin).tracking.agentEnabled("teleagent")) {
     // Linux 后端目前只做到“填入 + 提示手动提交”，菜单文案不能承诺自动发送。
     const dispatchLabel = process.platform === "linux"
       ? t("派发到 TeleAgent（自动填写，需手动点运行）")
       : t("派发到 TeleAgent（自动填写并发送）");
-    menu.addItem(mi => mi.setTitle(dispatchLabel).setIcon("send").onClick(() => plugin.dispatchToTeleagent(path, block.start, lines)));
+    menu.addItem(mi => mi.setTitle(dispatchLabel).setIcon("send").onClick(() => resolveKernelContext(plugin).delegation.dispatchToTeleagent(path, block.start, lines)));
   }
   menu.addSeparator();
-  menu.addItem(mi => mi.setTitle(t("在项目工作台拆解并分配小队")).setIcon("folder-kanban").onClick(() => plugin.openProjectWorkbench({ path, line: block.start })));
+  menu.addItem(mi => mi.setTitle(t("在项目工作台拆解并分配小队")).setIcon("folder-kanban").onClick(() => resolveKernelContext(plugin).journal.openProjectWorkbench({ path, line: block.start })));
   if (sourceView?.editor) {
-    menu.addItem(mi => mi.setTitle(t("绑定或合并到其他任务")).onClick(() => { sourceView.editor.setCursor({ line: block.start, ch: 0 }); plugin.openMergeTaskForEditor(sourceView.editor, sourceView); }));
+    menu.addItem(mi => mi.setTitle(t("绑定或合并到其他任务")).onClick(() => { sourceView.editor.setCursor({ line: block.start, ch: 0 }); resolveKernelContext(plugin).delegation.openMergeTaskForEditor(sourceView.editor, sourceView); }));
   }
   if (event) menu.showAtMouseEvent(event);
   else {
@@ -632,11 +636,11 @@ export function openRecordViewMenu(plugin, event, { path = "", line = 0, viewMod
     menu.addItem((mi) => {
       mi.setTitle(t("导出")).setIcon("download");
       if (typeof mi.setSubmenu === "function") {
-        plugin.populateRecordExportMenu(mi.setSubmenu(), opts);
+        resolveKernelContext(plugin).delegation.populateRecordExportMenu(mi.setSubmenu(), opts);
       } else {
         mi.onClick(() => {
           const sub = new Menu();
-          plugin.populateRecordExportMenu(sub, opts);
+          resolveKernelContext(plugin).delegation.populateRecordExportMenu(sub, opts);
           if (event) sub.showAtMouseEvent(event);
         });
       }
@@ -649,36 +653,36 @@ export function openRecordViewMenu(plugin, event, { path = "", line = 0, viewMod
 export function openRecordLink(plugin, href, sourcePath = "") {
   if (!href) return;
   if (href.startsWith("/") || /^[a-z]:[\\/]/i.test(href)) {
-    openLocalPath(href, { app: plugin.app });
+    openLocalPath(href, { app: resolveKernelContext(plugin).host.app });
     return;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-    openExternal(href, { app: plugin.app });
+    openExternal(href, { app: resolveKernelContext(plugin).host.app });
     return;
   }
   let target = href;
   try { target = decodeURI(href); } catch { /* keep raw href */ }
-  plugin.app.workspace.openLinkText(target, sourcePath || "", false);
+  resolveKernelContext(plugin).host.app.workspace.openLinkText(target, sourcePath || "", false);
 }
 
 // 把手双击：在把手旁边列出开着的 Agent，选哪个就发给哪个，和拖到那张卡片上一样；同时提供「合并到已有条目」
 export async function gripPick(plugin, item, e) {
   if (item?.path) {
-    const lines = (await plugin.readNote(item.path).catch(() => "")).split("\n");
+    const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split("\n");
     const line = lines[item.line] === item.lineText ? item.line : (item.lineText ? lines.indexOf(item.lineText) : item.line);
-    if (line >= 0 && plugin.sessionsAtTask(item.path, line, lines).length) return plugin.taskActions(item.path, line, e);
+    if (line >= 0 && resolveKernelContext(plugin).delegation.sessionsAtTask(item.path, line, lines).length) return resolveKernelContext(plugin).delegation.taskActions(item.path, line, e);
   }
-  const main = plugin.defaultTarget();
+  const main = resolveKernelContext(plugin).tracking.defaultTarget();
   const menu = new Menu();
-  for (const id of AGENT_ORDER.filter((x) => plugin.agentEnabled(x) && canDelegateDrop(x))) {
+  for (const id of AGENT_ORDER.filter((x) => resolveKernelContext(plugin).tracking.agentEnabled(x) && canDelegateDrop(x))) {
     menu.addItem((mi) => {
       mi.setTitle(AGENTS[id].name + (id === main ? " · " + t("主力") : ""));
       mi.setIcon("bot");
       if (mi.iconEl) agentIcon(mi.iconEl, id);
-      mi.onClick(() => plugin.delegateDrop(id, item, null, { explicitAgent: true }));
+      mi.onClick(() => resolveKernelContext(plugin).delegation.delegateDrop(id, item, null, { explicitAgent: true }));
     });
   }
-  const view = item && item.path ? plugin.sourceViewForPath(item.path) : null;
+  const view = item && item.path ? resolveKernelContext(plugin).host.sourceViewForPath(item.path) : null;
   if (view) {
     const candidates = J.taskItems(view.editor.getValue()).filter((c) => c.line !== item.line);
     if (candidates.length) {
@@ -688,7 +692,7 @@ export async function gripPick(plugin, item, e) {
           const tag = c.auto ? "🤖 " : "";
           mi.setTitle(t("合并到：{title}", { title: `${tag}${truncate(c.body.replace(/^🤖\s*/, ""), 32)}` }));
           mi.setIcon("git-merge");
-          mi.onClick(() => plugin.mergeTaskLines(view, item.line, c.line, item.lineText));
+          mi.onClick(() => resolveKernelContext(plugin).delegation.mergeTaskLines(view, item.line, c.line, item.lineText));
         });
       }
     }
@@ -698,49 +702,49 @@ export async function gripPick(plugin, item, e) {
 
 // 笔记里的一项拖到面板的会话卡片上：把这个会话绑给它（和卡片拖到条目上一样，不委派）
 export async function bindItemToSession(plugin, item, data, opts = {}) {
-  plugin._dragItem = null;
+  resolveKernelContext(plugin).ui._dragItem = null;
   if (!item || !item.path || !data || !data.sid) return;
-  const view = plugin.sourceViewForPath(item.path);
+  const view = resolveKernelContext(plugin).host.sourceViewForPath(item.path);
   if (view) {
     const lines = view.editor.getValue().split("\n");
     const line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
-    if (line < 0) return plugin.notice(t("这一行刚改过，重新拖一次"));
-    return plugin.bindSessionAt(view.editor.cm, line, data, opts);
+    if (line < 0) return resolveKernelContext(plugin).host.notice(t("这一行刚改过，重新拖一次"));
+    return resolveKernelContext(plugin).delegation.bindSessionAt(view.editor.cm, line, data, opts);
   }
-  plugin.notice(t("先把这篇笔记打开再拖"));
+  resolveKernelContext(plugin).host.notice(t("先把这篇笔记打开再拖"));
 }
 
 // 委派出去的会话有了会话号（客户端里能打开了）：下一次画面板时，卡片从 Agents 飞进「现在」
 export function flyFromAgent(plugin, job) {
   if (!job || !job.sessionId) return;
-  plugin._fly = { agent: job.agent, sid: job.sessionId, at: Date.now() };
-  plugin.refreshUI();
+  resolveKernelContext(plugin).ui._fly = { agent: job.agent, sid: job.sessionId, at: Date.now() };
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export function openAgentApp(plugin, agent) {
   return openAgentAppRaw(agent).then((ok) => {
-    if (!ok) plugin.notice(t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent]?.name || agent }));
+    if (!ok) resolveKernelContext(plugin).host.notice(t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent]?.name || agent }));
   });
 }
 
 // ---------- editor actions ----------
 export async function delegateAtLine(plugin, path, line, extraOpts = {}) {
-  const file = plugin.app.vault.getAbstractFileByPath(path);
-  if (!file) return plugin.notice(t("找不到这篇笔记"));
-  const lines = (await plugin.readNote(path)).split("\n");
-  const agent = extraOpts.agent || plugin.defaultTarget();
-  return plugin.delegateDrop(agent, { path, line, lineText: lines[line] }, null, extraOpts);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
+  if (!file) return resolveKernelContext(plugin).host.notice(t("找不到这篇笔记"));
+  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+  const agent = extraOpts.agent || resolveKernelContext(plugin).tracking.defaultTarget();
+  return resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line, lineText: lines[line] }, null, extraOpts);
 }
 
 export function openDelegateModal(plugin, path, line) {
-  new DelegateOptionsModal(plugin.app, plugin, path, line).open();
+  new DelegateOptionsModal(resolveKernelContext(plugin).host.app, plugin, path, line).open();
 }
 
 // 四视图（表格 / 卡片 / 时间线）和阅读视图的行右键菜单：Pin 与委派都收在这里。
 export async function recordRowMenu(plugin, event, { path, line } = {}) {
   if (!path || !Number.isInteger(line) || line < 0) return null;
   let text;
-  try { text = await plugin.readNote(path); } catch { return null; }
+  try { text = await resolveKernelContext(plugin).host.readNote(path); } catch { return null; }
   const lines = text.split("\n");
   const raw = lines[line];
   if (raw === undefined) return null;
@@ -749,10 +753,10 @@ export async function recordRowMenu(plugin, event, { path, line } = {}) {
     const pinned = J.hasPinMarker(raw);
     menu.addItem((item) => item
       .setTitle(pinned ? t("取消 Pin（恢复常规折叠）") : t("Pin 为关键记录（折叠不隐藏 · Dreaming 优先）"))
-      .onClick(() => plugin.toggleRecordPin(path, line)));
+      .onClick(() => resolveKernelContext(plugin).delegation.toggleRecordPin(path, line)));
     menu.addSeparator();
   }
-  plugin.addDelegateMenuItems(menu, path, line);
+  resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, path, line);
   menu.showAtMouseEvent(event);
   return menu;
 }
@@ -762,31 +766,31 @@ export async function recordRowMenu(plugin, event, { path, line } = {}) {
 // 菜单里用的模型名：`*-default` 这类「不传模型参数」的占位符收成短写法，
 // 免得标题变成「委派（DSH · 不指定（使用 DSH 当前默认模型））」这种括号套括号。
 export function delegateModelLabel(plugin, id = "") {
-  const model = plugin.modelById(id);
+  const model = resolveKernelContext(plugin).tracking.modelById(id);
   if (!model) return id || t("客户端模型");
   return model.value === "" ? t("CLI 默认") : model.name;
 }
 
 export function addDelegateMenuItems(plugin, menu, path, line, addItem = null) {
   const add = addItem || ((build) => menu.addItem(build));
-  const primary = plugin.defaultTarget();
-  const modelName = plugin.delegateModelLabel(plugin.defaultModel(primary));
+  const primary = resolveKernelContext(plugin).tracking.defaultTarget();
+  const modelName = resolveKernelContext(plugin).delegation.delegateModelLabel(resolveKernelContext(plugin).tracking.defaultModel(primary));
   add((item) => item
     .setTitle(t("委派（{agent} · {model}）", { agent: AGENTS[primary]?.short || primary, model: modelName }))
     .setIcon("send")
-    .onClick(() => plugin.delegateViewRow(path, line)));
-  const choices = plugin.recordMenuModels();
+    .onClick(() => resolveKernelContext(plugin).delegation.delegateViewRow(path, line)));
+  const choices = resolveKernelContext(plugin).delegation.recordMenuModels();
   add((item) => {
     item.setTitle(t("委派并选择模型")).setIcon("bot");
     const sub = typeof item.setSubmenu === "function" ? item.setSubmenu() : null;
     if (!sub || !choices.length) {
-      item.onClick(() => plugin.delegateViewRow(path, line));
+      item.onClick(() => resolveKernelContext(plugin).delegation.delegateViewRow(path, line));
       return;
     }
     for (const { agent, model } of choices) {
       sub.addItem((entry) => entry
-        .setTitle(`${AGENTS[agent]?.short || agent} · ${plugin.delegateModelLabel(model.id)}`)
-        .onClick(() => plugin.delegateViewRow(path, line, agent, model.id)));
+        .setTitle(`${AGENTS[agent]?.short || agent} · ${resolveKernelContext(plugin).delegation.delegateModelLabel(model.id)}`)
+        .onClick(() => resolveKernelContext(plugin).delegation.delegateViewRow(path, line, agent, model.id)));
     }
   });
 }
@@ -795,18 +799,18 @@ export function addDelegateMenuItems(plugin, menu, path, line, addItem = null) {
 export function recordMenuModels(plugin) {
   const out = [];
   for (const agent of AGENT_ORDER) {
-    if (!plugin.agentEnabled(agent) || !canDelegateDrop(agent)) continue;
-    for (const model of plugin.modelsFor(agent)) if (plugin.modelEnabled(model.id)) out.push({ agent, model });
+    if (!resolveKernelContext(plugin).tracking.agentEnabled(agent) || !canDelegateDrop(agent)) continue;
+    for (const model of resolveKernelContext(plugin).tracking.modelsFor(agent)) if (resolveKernelContext(plugin).tracking.modelEnabled(model.id)) out.push({ agent, model });
   }
   return out;
 }
 
 export function delegateViewRow(plugin, path, line, agent = "", model = "") {
-  const file = plugin.app.vault.getAbstractFileByPath(path);
-  if (!file) return plugin.notice(t("找不到这篇笔记"));
-  return plugin.readNote(path).then((text) => {
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
+  if (!file) return resolveKernelContext(plugin).host.notice(t("找不到这篇笔记"));
+  return resolveKernelContext(plugin).host.readNote(path).then((text) => {
     const lines = text.split("\n");
     if (!(line >= 0 && line < lines.length)) return undefined;
-    return plugin.delegateDrop(agent || plugin.defaultTarget(), { path, line, lineText: lines[line] }, null, { model });
+    return resolveKernelContext(plugin).delegation.delegateDrop(agent || resolveKernelContext(plugin).tracking.defaultTarget(), { path, line, lineText: lines[line] }, null, { model });
   });
 }

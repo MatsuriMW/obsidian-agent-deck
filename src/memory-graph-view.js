@@ -14,6 +14,7 @@ import {
 } from "./memory-graph-renderer.js";
 import { renderGraphEmptyState, renderGraphDrawer, renderMemoryRelations } from "./memory-graph-drawer.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const MEMORY_GRAPH_TYPE = "agent-deck-memory-graph";
 export const MEMORY_GRAPH_STYLES = ["editorial", "observatory"];
@@ -29,7 +30,7 @@ export class MemoryGraphView extends ItemView {
     this.model = buildMemoryGraphModel([]);
     this.layoutState = seedGraphLayout(this.model);
 
-    const ui = plugin?.settings?.ui || {};
+    const ui = resolveKernelContext(plugin).host?.settings?.ui || {};
     this.visualStyle = MEMORY_GRAPH_STYLES.includes(ui.memoryGraphStyle) ? ui.memoryGraphStyle : "editorial";
     this.layoutMode = VALID_LAYOUTS.has(ui.memoryGraphLayout) ? ui.memoryGraphLayout : "force";
     this.colorBy = VALID_COLORS.has(ui.memoryGraphColorBy) ? ui.memoryGraphColorBy : "kind";
@@ -85,10 +86,10 @@ export class MemoryGraphView extends ItemView {
   }
 
   persistUiPref(key, value) {
-    const ui = (this.plugin?.settings && (this.plugin.settings.ui ||= {}));
+    const ui = (resolveKernelContext(this.plugin).host?.settings && (resolveKernelContext(this.plugin).host.settings.ui ||= {}));
     if (ui) {
       ui[key] = value;
-      this.plugin.saveSettings?.().catch?.(() => {});
+      resolveKernelContext(this.plugin).host.saveSettings?.().catch?.(() => {});
     }
   }
 
@@ -119,7 +120,7 @@ export class MemoryGraphView extends ItemView {
   }
 
   existingNotesSet() {
-    const files = this.plugin?.app?.vault?.getFiles?.() || [];
+    const files = resolveKernelContext(this.plugin).host?.app?.vault?.getFiles?.() || [];
     const out = new Set();
     for (const f of files) {
       const p = String(f?.path || f || "");
@@ -131,7 +132,7 @@ export class MemoryGraphView extends ItemView {
   }
 
   async refresh({ fit = false, scope = null } = {}) {
-    this.entries = await (this.plugin?.dreaming?.loadEntries?.() || Promise.resolve([]));
+    this.entries = await (resolveKernelContext(this.plugin).memory?.dreaming?.loadEntries?.() || Promise.resolve([]));
     if (scope) {
       const entry = scope.path ? this.entries.find((e) => !e.private && e.path === scope.path) : null;
       this.filterProject = scope.project || entry?.project || normalizeLinkName(entry?.projectLink || "").split("/").pop() || "all";
@@ -158,7 +159,7 @@ export class MemoryGraphView extends ItemView {
   }
 
   rebuildModel({ fit = false } = {}) {
-    const hitStats = this.plugin?.dreaming?.cfg?.hitStats || {};
+    const hitStats = resolveKernelContext(this.plugin).memory?.dreaming?.cfg?.hitStats || {};
     this.model = buildMemoryGraphModel(this.entries, {
       includeArchived: this.includeArchived,
       includeSources: this.includeSources,
@@ -315,7 +316,7 @@ export class MemoryGraphView extends ItemView {
     this._clearFocus.addEventListener("click", () => this.setFocus());
     actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("适配视野") }).addEventListener("click", () => this.fitCamera());
     actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("刷新") }).addEventListener("click", () => this.refresh({ fit: false }));
-    actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("看板") }).addEventListener("click", () => this.plugin?.openMemoryBoard?.());
+    actGroup.createEl("button", { cls: "ad-mem-graph__btn", text: t("看板") }).addEventListener("click", () => resolveKernelContext(this.plugin).memory?.openMemoryBoard?.());
 
     // Stage
     this._stageEl = root.createDiv({ cls: "ad-mem-graph__stage" });
@@ -527,7 +528,7 @@ export class MemoryGraphView extends ItemView {
       const hit = this.hitTest(sx, sy);
       if (!hit) return;
       if (hit.nodeType === "memory" && hit.path) {
-        this.plugin?.app?.workspace?.openLinkText?.(hit.path, "", false);
+        resolveKernelContext(this.plugin).host?.app?.workspace?.openLinkText?.(hit.path, "", false);
       } else if (hit.nodeType === "source" && hit.path) {
         this.openSourceNote(hit.path);
       } else if ((hit.nodeType === "project" || hit.nodeType === "concept") && hit.existsInVault) {
@@ -539,26 +540,26 @@ export class MemoryGraphView extends ItemView {
   openWikiTarget(rawName) {
     const clean = normalizeLinkName(rawName);
     if (!clean) return;
-    const dest = this.plugin?.app?.metadataCache?.getFirstLinkpathDest?.(clean, "");
-    this.plugin?.app?.workspace?.openLinkText?.(dest?.path || clean, "", false);
+    const dest = resolveKernelContext(this.plugin).host?.app?.metadataCache?.getFirstLinkpathDest?.(clean, "");
+    resolveKernelContext(this.plugin).host?.app?.workspace?.openLinkText?.(dest?.path || clean, "", false);
   }
 
   sourceIsVisible(link, origin = "") {
     if (!link) return true;
-    const app = this.plugin?.app;
+    const app = resolveKernelContext(this.plugin).host?.app;
     const target = link.split("#", 1)[0];
     const file = app?.metadataCache?.getFirstLinkpathDest?.(target, origin);
     const fm = file && app?.metadataCache?.getFileCache?.(file)?.frontmatter;
     return !(String(fm?.private).toLowerCase() === "true"
-      || isPathExcluded(file?.path || target, this.plugin?.settings?.delegate?.excludedDirs));
+      || isPathExcluded(file?.path || target, resolveKernelContext(this.plugin).host?.settings?.delegate?.excludedDirs));
   }
 
   openSourceNote(link, origin = "") {
     if (!this.sourceIsVisible(link, origin)) return;
     const target = link.split("#", 1)[0];
-    const app = this.plugin?.app;
+    const app = resolveKernelContext(this.plugin).host?.app;
     const file = app?.metadataCache?.getFirstLinkpathDest?.(target, origin);
-    if (!file) return this.plugin?.notice?.(t("找不到笔记：{path}", { path: target }));
+    if (!file) return resolveKernelContext(this.plugin).host?.notice?.(t("找不到笔记：{path}", { path: target }));
     return app.workspace?.openLinkText?.(file.path + link.slice(target.length), "", true);
   }
 

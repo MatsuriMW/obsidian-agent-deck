@@ -6,7 +6,7 @@ import { AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS } from "
 import { getAgentCapability, delegateAgents, hasAgentCapability } from "./agent-registry.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { lattice } from "./lattice.js";
-import { blockAt, blockTitle, BULLET_RE, delegationText } from "./delegation.js";
+import { blockAt, blockTitle, BULLET_RE, delegationText } from "./delegation-payload.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { destinations, defaultDestination } from "./workflow.js";
 import { kwLine, fencedLines } from "./journal.js";
@@ -17,6 +17,7 @@ import {
 } from "./project-folder-picker.js";
 import { focusLater, renderModalHead } from "./ui-primitives.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // 这个 Agent 一次派发能选的工作模式；没有权限控制的（ACP 里由客户端管）就返回空。
 export function workModeOptions(agent) {
@@ -83,14 +84,14 @@ export class DelegateOptionsModal extends Modal {
     this.plugin = plugin;
     this.path = path;
     this.line = line;
-    this.agent = plugin.defaultTarget();
-    this.model = plugin.defaultModel(this.agent);
-    this.effort = plugin.settings.delegate[this.agent]?.effort || "high";
-    this.permission = plugin.settings.delegate[this.agent]?.permission || plugin.settings.delegate.claude.permission || "auto";
+    this.agent = resolveKernelContext(plugin).tracking.defaultTarget();
+    this.model = resolveKernelContext(plugin).tracking.defaultModel(this.agent);
+    this.effort = resolveKernelContext(plugin).host.settings.delegate[this.agent]?.effort || "high";
+    this.permission = resolveKernelContext(plugin).host.settings.delegate[this.agent]?.permission || resolveKernelContext(plugin).host.settings.delegate.claude.permission || "auto";
     this.destination = defaultDestination(plugin, this.agent);
     this.cwd = "";
     this.projectState = { projectHint: null, projectSuggest: null, projectConflict: false, projectAlt: null, cwd: "", customCwd: false };
-    this.suffix = plugin.settings.delegate.promptSuffix || "";
+    this.suffix = resolveKernelContext(plugin).host.settings.delegate.promptSuffix || "";
     this.block = null;
     this.file = null;
   }
@@ -102,7 +103,7 @@ export class DelegateOptionsModal extends Modal {
     const file = this.app.vault.getAbstractFileByPath(this.path);
     if (!file) { contentEl.createDiv({ text: t("找不到这篇笔记") }); return; }
     this.file = file;
-    const text = await this.plugin.readNote(file.path);
+    const text = await resolveKernelContext(this.plugin).host.readNote(file.path);
     const lines = text.split("\n");
     this.block = blockAt(lines, this.line);
     this.lines = lines;
@@ -112,8 +113,8 @@ export class DelegateOptionsModal extends Modal {
     try {
       const selected = mentionOptions(this.plugin, { block: this.block, agent: this.agent });
       this.agent = selected.agent;
-      this.model = selected.model || this.plugin.defaultModel(this.agent);
-      this.effort = selected.effort || this.plugin.settings.delegate[this.agent]?.effort || "high";
+      this.model = selected.model || resolveKernelContext(this.plugin).tracking.defaultModel(this.agent);
+      this.effort = selected.effort || resolveKernelContext(this.plugin).host.settings.delegate[this.agent]?.effort || "high";
     } catch (e) { new Notice(e.message); this.close(); return; }
     this.render();
   }

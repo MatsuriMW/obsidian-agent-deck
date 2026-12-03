@@ -8,6 +8,7 @@ import { promisify } from "util";
 import { memoryEntries } from "./dream-entries.js";
 import { expandHome, renameWithRetrySync } from "./platform.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const exec = promisify(execFile);
 export function externalMemoryPath(value) {
@@ -25,7 +26,7 @@ export function sharedMemory(text) {
 
 export class DreamSharing {
   constructor(plugin, readMemory) { this.plugin = plugin; this.readMemory = readMemory; this.busy = false; this.status = ""; }
-  get cfg() { return this.plugin.settings.dream.share; }
+  get cfg() { return resolveKernelContext(this.plugin).host.settings.dream.share; }
   async tick() {
     const c = this.cfg;
     const hours = Math.max(1, Number(c.intervalHours) || 24);
@@ -34,7 +35,7 @@ export class DreamSharing {
     await this.sync(false);
   }
   async sync(manual = true) {
-    if (this.busy) { if (manual) this.plugin.notice(t("长期记忆正在共享同步")); return this.task; }
+    if (this.busy) { if (manual) resolveKernelContext(this.plugin).host.notice(t("长期记忆正在共享同步")); return this.task; }
     this.task = this.performSync(manual);
     return this.task;
   }
@@ -44,12 +45,12 @@ export class DreamSharing {
     try {
       c.lastAttempt = Date.now();
       this.status = t("正在读取长期记忆…");
-      await this.plugin.saveSettings();
+      await resolveKernelContext(this.plugin).host.saveSettings();
       const target = externalMemoryPath(c.path), gitPush = c.gitPush;
       const text = await this.readMemory();
       if (typeof text !== "string") throw new Error(t("还没有长期记忆，请先运行 Dreaming"));
-      if (this.plugin.vaultPath) {
-        const source = path.resolve(this.plugin.vaultPath, this.plugin.settings.dream.path);
+      if (resolveKernelContext(this.plugin).host.vaultPath) {
+        const source = path.resolve(resolveKernelContext(this.plugin).host.vaultPath, resolveKernelContext(this.plugin).host.settings.dream.path);
         const realTarget = await fs.realpath(target).catch(e => { if (e.code !== "ENOENT") throw e; return target; });
         const realSource = await fs.realpath(source).catch(e => { if (e.code !== "ENOENT") throw e; return source; });
         if (realTarget === realSource) throw new Error(t("共享目标不能覆盖原长期记忆笔记"));
@@ -83,14 +84,14 @@ export class DreamSharing {
       }
       c.lastSuccess = Date.now(); c.lastError = "";
       this.status = gitPush ? t("已同步并推送到 origin 当前分支") : t("已同步共享 Markdown");
-      await this.plugin.saveSettings();
-      if (manual) this.plugin.notice(t("{status}：{target}", { status: this.status, target }), 7000);
+      await resolveKernelContext(this.plugin).host.saveSettings();
+      if (manual) resolveKernelContext(this.plugin).host.notice(t("{status}：{target}", { status: this.status, target }), 7000);
       return target;
     } catch (e) {
       c.lastError = e.message;
       this.status = t("共享同步失败：{error}", { error: e.message });
-      await this.plugin.saveSettings();
-      this.plugin.notice(this.status, 8000);
+      await resolveKernelContext(this.plugin).host.saveSettings();
+      resolveKernelContext(this.plugin).host.notice(this.status, 8000);
     } finally { this.busy = false; }
   }
 }

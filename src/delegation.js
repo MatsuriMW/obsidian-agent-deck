@@ -47,6 +47,7 @@ import {
   writeDelegationBackgroundResult, writeDelegationResult, captureDelegationQuestion,
 } from "./delegation-writeback.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { CONFIRM_FIRST } from "./constants.js";
 export {
@@ -68,17 +69,17 @@ const fsp = fs.promises;
 export class Delegator {
   constructor(plugin) {
     this.plugin = plugin;
-    this.jobs = plugin.jobs;
+    this.jobs = resolveKernelContext(plugin).delegation.jobs;
     this.runners = new Map();
     this.harness = new HarnessPipeline();
-    this.settings = plugin.settings;
-    this.vaultPath = plugin.vaultPath;
+    this.settings = resolveKernelContext(plugin).host.settings;
+    this.vaultPath = resolveKernelContext(plugin).host.vaultPath;
   }
 
   async resolveBlockContext(opts, missingBlockMsg) {
     const file = opts.file;
     if (!file) throw new Error(t("没有当前笔记"));
-    const lines = opts.lines || (await this.plugin.readNote(file.path)).split("\n");
+    const lines = opts.lines || (await resolveKernelContext(this.plugin).host.readNote(file.path)).split("\n");
     const block = opts.block || blockAt(lines, opts.line);
     if (!block) throw new Error(missingBlockMsg);
     if (!opts.newSession && hasLink(lines, block) >= 0) throw new Error(t("这一块下面已经有 🔗 了；要重发先删掉那一行"));
@@ -128,9 +129,9 @@ export class Delegator {
     };
   }
 
-  refreshSettings() { this.settings = this.plugin.settings; this.vaultPath = this.plugin.vaultPath; }
-  notice(text, ms) { this.plugin.notice(text, ms); }
-  notify({ title, body }) { this.plugin.notice(`${title}\n${body}`, 12000); }
+  refreshSettings() { this.settings = resolveKernelContext(this.plugin).host.settings; this.vaultPath = resolveKernelContext(this.plugin).host.vaultPath; }
+  notice(text, ms) { resolveKernelContext(this.plugin).host.notice(text, ms); }
+  notify({ title, body }) { resolveKernelContext(this.plugin).host.notice(`${title}\n${body}`, 12000); }
   copyText(text) { return copyText(text); }
   openAgentApp(agent) { return openAgentApp(agent); }
   openTerminal(...args) { return openTerminal(...args); }
@@ -154,13 +155,13 @@ export class Delegator {
     let resolved = await this.resolveBlockContext(opts, t("光标要放在一个列表项里"));
     trace.endSpan(ctxSpan, "ok", { linkCount: resolved.bundle?.stats?.linkCount || 0 });
     let { target, projectName, cwd, autoProject } = resolveValidatedDispatchTarget(this, { agent, opts, resolved, validExplicitCwd });
-    const journalToday = (() => { try { return journalPath(this.plugin.app, this.settings); } catch { return ""; } })();
+    const journalToday = (() => { try { return journalPath(resolveKernelContext(this.plugin).host.app, this.settings); } catch { return ""; } })();
     const noteDispatch = !!resolved.file?.path && resolved.file.path !== journalToday;
     let suggest = null;
     if (!opts.fromDialog && !opts.explicitVault) {
       const seen = (this._projectHinted ||= new Set());
       suggest = suggestProjectForTask({
-        settings: this.settings, recent: this.plugin.projectFolderSuggestions?.(8) || [],
+        settings: this.settings, recent: resolveKernelContext(this.plugin).delegation.projectFolderSuggestions?.(8) || [],
         notePath: resolved.file?.path || "", contextLines: ancestorLines(resolved.lines, resolved.block.start), blockText: resolved.block.text,
       });
       if (suggest && seen.has(suggest.name)) suggest = null;
@@ -221,8 +222,8 @@ export class Delegator {
       counts[requestedModel] = (counts[requestedModel] || 0) + 1;
     }
     this.jobs[job.id] = job;
-    this.plugin.saveJobs();
-    this.plugin.refreshUI();
+    resolveKernelContext(this.plugin).tracking.saveJobs();
+    resolveKernelContext(this.plugin).ui.refreshUI();
     const baseNotice = autoProject
       ? t("🛫 正在委派给 {agent}：{name}（项目 {project}）", { agent: AGENTS[agent]?.name || agent, name: hookPayload.name, project: autoProject.name })
       : t("🛫 正在委派给 {agent}：{name}", { agent: AGENTS[agent]?.name || agent, name: hookPayload.name });
@@ -231,7 +232,7 @@ export class Delegator {
       : suggest
         ? t("这条笔记提到「{name}」，还没登记目录；在委派对话框里选一次即可记住。", { name: suggest.candidate || suggest.name })
         : "";
-    this.plugin.notice(hintNotice ? baseNotice + "\n" + hintNotice : baseNotice, hintNotice ? 9000 : 4000);
+    resolveKernelContext(this.plugin).host.notice(hintNotice ? baseNotice + "\n" + hintNotice : baseNotice, hintNotice ? 9000 : 4000);
     const runner = createDelegationRunner(
       agent, this, job, getRunnerClasses(),
       () => (job.destination === "background" ? undefined : openSession(this.plugin, "codex", job.sessionId, "vscode")),
@@ -305,9 +306,9 @@ export class Delegator {
       const byKnownProj = knownProj ? projectFolderForName(this.settings, knownProj) : "";
       let ctxLines = [];
       let blockText = job.blockText || "";
-      if (!byKnownProj && job.path && this.plugin?.readNote) {
+      if (!byKnownProj && job.path && resolveKernelContext(this.plugin).host?.readNote) {
         try {
-          const noteLines = (await this.plugin.readNote(job.path)).split("\n");
+          const noteLines = (await resolveKernelContext(this.plugin).host.readNote(job.path)).split("\n");
           const at = job.blockId ? noteLines.findIndex((l) => J.blockIdOf(l) === job.blockId) : -1;
           if (at >= 0) { ctxLines = ancestorLines(noteLines, at); blockText = blockText || (blockAt(noteLines, at)?.text || noteLines[at]); }
           else if (noteLines.length) ctxLines = noteLines.slice(0, 40);
@@ -321,7 +322,7 @@ export class Delegator {
           });
       const resolvedCwd = (fallback.folder && folderExists(fallback.folder)) ? fallback.folder : this.vaultPath;
       if (prevRawCwd && this.vaultPath && !sameFolder(prevRawCwd, this.vaultPath)) {
-        this.plugin.notice?.(t("原工作目录不存在（{old}），已改用：{next}", { old: prevRawCwd, next: resolvedCwd }), 7000);
+        resolveKernelContext(this.plugin).host.notice?.(t("原工作目录不存在（{old}），已改用：{next}", { old: prevRawCwd, next: resolvedCwd }), 7000);
       }
       job.cwd = resolvedCwd;
       if (!job.project && fallback.projectName) job.project = fallback.projectName;
@@ -329,10 +330,10 @@ export class Delegator {
       job.cwd = normJobCwd;
     }
     if (!job.conversation?.length && !job.roundOffset) {
-      let offset = this.plugin?.usage?.meta?.get(sid)?.rounds?.length || 0;
-      if (job.path && this.plugin?.readNote) {
+      let offset = resolveKernelContext(this.plugin).tracking?.usage?.meta?.get(sid)?.rounds?.length || 0;
+      if (job.path && resolveKernelContext(this.plugin).host?.readNote) {
         try {
-          const note = await this.plugin.readNote(job.path);
+          const note = await resolveKernelContext(this.plugin).host.readNote(job.path);
           while (J.hasRecordedTurn(note, sid, offset + 1)) offset++;
         } catch { /* note unreadable */ }
       }
@@ -348,8 +349,8 @@ export class Delegator {
 
   nativeActivationHelper() {
     try {
-      const base = this.plugin?.app?.vault?.adapter?.basePath;
-      const dir = this.plugin?.manifest?.dir || this.plugin?.manifestDir;
+      const base = resolveKernelContext(this.plugin).host?.app?.vault?.adapter?.basePath;
+      const dir = resolveKernelContext(this.plugin).host?.manifest?.dir || resolveKernelContext(this.plugin).host?.manifestDir;
       if (!base || !dir) return "";
       const candidate = path.join(base, dir, "bin", "treeland-activate");
       fs.accessSync(candidate, fs.constants.X_OK);
@@ -383,23 +384,23 @@ export class Delegator {
       step: t("等你在 {agent} 里发出去", { agent: AGENTS[agent]?.name || agent }), cwd, project: projectName,
     });
     this.jobs[job.id] = job;
-    this.plugin.saveJobs();
+    resolveKernelContext(this.plugin).tracking.saveJobs();
     this.copyText(resolved.prompt);
     await this.openAgentApp(agent);
-    this.plugin.notice(t("📋 任务已复制，粘贴到 {agent} 里发出", { agent: AGENTS[agent]?.name || agent }), 10000);
+    resolveKernelContext(this.plugin).host.notice(t("📋 任务已复制，粘贴到 {agent} 里发出", { agent: AGENTS[agent]?.name || agent }), 10000);
     const dispatched = await runHandoffDispatch({
       agent, autoSend: opts.autoSend, projectName, text: resolved.prompt,
       dispatchLinux: (payload) => dispatchTeleagentLinux(payload, { activationHelper: this.nativeActivationHelper() }),
     });
-    if (dispatched.skipped === "no-project") this.plugin.notice(t("没有识别到项目名，已退回复制交接"), 8000);
-    else if (dispatched.skipped === "platform") this.plugin.notice(t("派发只在 Windows/Linux 可用"), 8000);
+    if (dispatched.skipped === "no-project") resolveKernelContext(this.plugin).host.notice(t("没有识别到项目名，已退回复制交接"), 8000);
+    else if (dispatched.skipped === "platform") resolveKernelContext(this.plugin).host.notice(t("派发只在 Windows/Linux 可用"), 8000);
     else if (dispatched.ok && dispatched.manualSubmit) {
-      this.plugin.notice(t("已填入任务文本，请在 TeleAgent 里手动点「运行」· {project}", { project: dispatched.project }), 12000);
-      if (dispatched.textVerified === false) this.plugin.notice(t("未能自动确认输入框内容（没有截图工具），请目视确认后再点「运行」"), 10000);
-    } else if (dispatched.ok && dispatched.verified) this.plugin.notice(t("已派发并确认落库 · {project}", { project: dispatched.project }), 6000);
-    else if (dispatched.ok) this.plugin.notice(t("已发送，但本地库里还没查到 · {project}", { project: dispatched.project }), 9000);
-    else if (!dispatched.skipped) this.plugin.notice(t("派发失败（{stage}）：{error}", { stage: dispatched.stage, error: String(dispatched.error || "").slice(0, 120) }), 12000);
-    this.plugin.refreshUI();
+      resolveKernelContext(this.plugin).host.notice(t("已填入任务文本，请在 TeleAgent 里手动点「运行」· {project}", { project: dispatched.project }), 12000);
+      if (dispatched.textVerified === false) resolveKernelContext(this.plugin).host.notice(t("未能自动确认输入框内容（没有截图工具），请目视确认后再点「运行」"), 10000);
+    } else if (dispatched.ok && dispatched.verified) resolveKernelContext(this.plugin).host.notice(t("已派发并确认落库 · {project}", { project: dispatched.project }), 6000);
+    else if (dispatched.ok) resolveKernelContext(this.plugin).host.notice(t("已发送，但本地库里还没查到 · {project}", { project: dispatched.project }), 9000);
+    else if (!dispatched.skipped) resolveKernelContext(this.plugin).host.notice(t("派发失败（{stage}）：{error}", { stage: dispatched.stage, error: String(dispatched.error || "").slice(0, 120) }), 12000);
+    resolveKernelContext(this.plugin).ui.refreshUI();
     return job;
   }
 
@@ -500,7 +501,7 @@ export class Delegator {
         const quoteArg = (a) => (/^--?[A-Za-z0-9_-]*$/.test(a) ? a : shellQuote(a));
         cmd = [shellQuote(launchBin), ...preArgs.map(quoteArg), `"$(cat ${shellQuote(taskFile)})"`, ...postArgs.map(quoteArg)].join(" ");
       }
-      term = await this.openTerminal(cmd, cwd, this.plugin.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
+      term = await this.openTerminal(cmd, cwd, resolveKernelContext(this.plugin).host.settings.cliTerminal || "auto", truncate(name, 24), { background: true });
       if (!term) throw new Error(t("无法打开终端，请检查主力终端设置"));
     } catch (error) {
       await Promise.allSettled([taskFile, ps1File].filter(Boolean).map(file => fsp.unlink(file)));
@@ -508,12 +509,12 @@ export class Delegator {
     }
     if (draft) {
       try { await this.archiveDispatchDraft(resolved, draft); }
-      catch { this.plugin.notice(t("已打开终端，草稿已变化，请核对派发载荷"), 8000); }
+      catch { resolveKernelContext(this.plugin).host.notice(t("已打开终端，草稿已变化，请核对派发载荷"), 8000); }
     }
     this.jobs[job.id] = job;
-    this.plugin.saveJobs();
-    this.plugin.notice(t("已在 {terminal} 里开 {agent}", { terminal: term === "terminal" ? t("系统终端") : (TERMINAL_NAME[term] || t("终端")), agent: agentName }), 6000);
-    this.plugin.refreshUI();
+    resolveKernelContext(this.plugin).tracking.saveJobs();
+    resolveKernelContext(this.plugin).host.notice(t("已在 {terminal} 里开 {agent}", { terminal: term === "terminal" ? t("系统终端") : (TERMINAL_NAME[term] || t("终端")), agent: agentName }), 6000);
+    resolveKernelContext(this.plugin).ui.refreshUI();
     return job;
   }
 
@@ -527,7 +528,7 @@ export class Delegator {
         job.state = "cancelled";
         job.error = t("半小时里没在客户端看到这个任务的新会话");
         job.endedAt = Date.now();
-        this.plugin.notice?.(job.error);
+        resolveKernelContext(this.plugin).host.notice?.(job.error);
         this.saveJobs();
         continue;
       }
@@ -580,6 +581,6 @@ export class Delegator {
     if (this._saveT) return;
     this._saveT = setTimeout(() => { this._saveT = null; this.saveJobs(); }, 1500);
   }
-  saveJobs() { clearTimeout(this._saveT); this._saveT = null; this.plugin.saveSettings(); }
-  refreshUI() { this.plugin.refreshUI(); }
+  saveJobs() { clearTimeout(this._saveT); this._saveT = null; resolveKernelContext(this.plugin).host.saveSettings(); }
+  refreshUI() { resolveKernelContext(this.plugin).ui.refreshUI(); }
 }

@@ -4,6 +4,7 @@ import { Modal } from "obsidian";
 import { AGENTS } from "./constants.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export class AgentCardsModal extends Modal {
   constructor(view) { super(view.app); this.view = view; this.modalEl.addClass("ad-cardmanager-dialog"); }
@@ -40,7 +41,7 @@ export class AgentCardsModal extends Modal {
       button(row, t("从侧边栏移除"), "minus", () => change((layout) => { layout.hidden.push(id); }));
     }
     el.createEl("h4", { text: t("添加卡片") });
-    const addable = hidden.filter((id) => view.plugin.agentEnabled(id));
+    const addable = hidden.filter((id) => resolveKernelContext(view.plugin).tracking.agentEnabled(id));
     if (!addable.length) el.createDiv({ cls: "ad-muted", text: t("所有可用的 Agent 都已添加。") });
     for (const id of addable) {
       const row = el.createDiv({ cls: "ad-cardmanager__row", attr: { "data-agent": id } });
@@ -51,7 +52,7 @@ export class AgentCardsModal extends Modal {
     }
     const foot = el.createDiv({ cls: "ad-modalfoot" });
     const settings = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("Agent 设置"), attr: { type: "button" } });
-    settings.onclick = () => { this.close(); view.plugin.openSettings("record"); };
+    settings.onclick = () => { this.close(); resolveKernelContext(view.plugin).ui.openSettings("record"); };
     foot.createEl("button", { cls: "ad-btn ad-btn--cta", text: t("完成"), attr: { type: "button" } }).onclick = () => this.close();
   }
 

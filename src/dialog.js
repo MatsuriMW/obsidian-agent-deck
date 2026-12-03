@@ -22,6 +22,7 @@ export {
   workModeOptions,
   defaultWorkMode,
 } from "./delegate-modals.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // Pick where finished AI blocks go. The order (prepend/append) lives in the
 // settings; this sheet only chooses the file, defaulting to the last used one.
@@ -32,7 +33,7 @@ export class ArchiveTargetModal extends Modal {
     this.file = file;
     this.base = base;
     this.plan = plan;
-    this.path = plugin.settings.doneArchivePath || DEFAULTS.doneArchivePath;
+    this.path = resolveKernelContext(plugin).host.settings.doneArchivePath || DEFAULTS.doneArchivePath;
   }
 
   onOpen() {
@@ -55,7 +56,7 @@ export class ArchiveTargetModal extends Modal {
     input.value = this.path;
     const error = field.createDiv({ cls: "ad-hint" });
 
-    const order = this.plugin.settings.archiveOrder === "append" ? t("追加到文件末尾") : t("插到文件开头");
+    const order = resolveKernelContext(this.plugin).host.settings.archiveOrder === "append" ? t("追加到文件末尾") : t("插到文件开头");
     field.createDiv({ cls: "ad-hint", text: t("写入顺序：{order}（在 设置 → 记录 里改）", { order }) });
 
     // Vault suggestions; the first few matches are enough, the field stays free text.
@@ -84,7 +85,7 @@ export class ArchiveTargetModal extends Modal {
       let target;
       try { target = archivePath(input.value); } catch (e) { error.setText(e.message); return; }
       this.close();
-      this.plugin.archiveJournalTo(this.file, this.base, this.plan, target);
+      resolveKernelContext(this.plugin).journal.archiveJournalTo(this.file, this.base, this.plan, target);
     };
     focusLater(input);
   }

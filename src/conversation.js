@@ -11,6 +11,7 @@ import { decompress } from "fzstd";
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { cleanUserPrompt } from "./prompt-text.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function conversationMessages(agent, source, transcriptText = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;
@@ -23,9 +24,9 @@ export function conversationMessages(agent, source, transcriptText = "") {
 
 export async function readConversation(plugin, session, cache = new Map()) {
   const sid = session.sid || session.sessionId;
-  const owned = Object.values(plugin.jobs).find((j) => j.sessionId === sid && j.agent === session.agent);
+  const owned = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.sessionId === sid && j.agent === session.agent);
   if (session.agent === "antigravity" && owned?.transport === "acp") return [...(owned.conversation || [])];
-  const files = [...(plugin.usage.files?.values() || [])].filter((f) => f.sid === sid && f.agent === session.agent && !f.sub);
+  const files = [...(resolveKernelContext(plugin).tracking.usage.files?.values() || [])].filter((f) => f.sid === sid && f.agent === session.agent && !f.sub);
   const messages = [];
   const driver = getDriver(session.agent);
   const usesSqlite = Boolean(driver?.sqlite) || AGENTS[session.agent]?.customTrackingFormat === "opencode-sqlite";
@@ -77,7 +78,7 @@ export async function readConversation(plugin, session, cache = new Map()) {
   }
   // A fresh ACP turn can finish before the next filesystem scan discovers its log.
   if (!messages.length) {
-    const job = Object.values(plugin.jobs).find((j) => j.sessionId === sid && j.agent === session.agent);
+    const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.sessionId === sid && j.agent === session.agent);
     messages.push(...(job?.conversation || []));
   }
   return messages;
@@ -213,11 +214,11 @@ export function conversationPath(session, messages = []) {
 }
 
 export async function archiveConversation(plugin, session, { messages: suppliedMessages } = {}) {
-  const active = Object.values(plugin.jobs).find((j) => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
+  const active = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
   if (["starting", "running", "needs-approval"].includes(active?.state)) throw new Error(t("请等当前这一轮结束后再归档"));
   const messages = suppliedMessages || await readConversation(plugin, session);
   if (!messages.length) throw new Error(t("暂未读取到对话正文，请扫描会话后重试"));
-  const vault = plugin.app.vault;
+  const vault = resolveKernelContext(plugin).host.app.vault;
   const title = conversationTitle(session, messages);
   const notePath = conversationPath(session, messages);
   for (const folder of ["Agent Deck", "Agent Deck/Conversations"]) {
@@ -242,12 +243,12 @@ export async function archiveConversation(plugin, session, { messages: suppliedM
 }
 
 async function linkArchive(plugin, session, archivePath, title = "") {
-  if (!plugin.readNote || !plugin.writeNote) return;
+  if (!resolveKernelContext(plugin).host.readNote || !resolveKernelContext(plugin).host.writeNote) return;
   const sid = session.sid || session.sessionId;
-  const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === sid);
-  const binding = Object.values(plugin.settings?.taskBindings || {}).find(b => b.sid === sid);
+  const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find(j => j.agent === session.agent && j.sessionId === sid);
+  const binding = Object.values(resolveKernelContext(plugin).host.settings?.taskBindings || {}).find(b => b.sid === sid);
   const target = binding?.path ? binding : job;
-  if (!target?.path || !plugin.app.vault.getAbstractFileByPath(target.path)) return;
+  if (!target?.path || !resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(target.path)) return;
   const alias = title ? `对话归档 · ${title.slice(0, 36)}` : `对话归档 · ${session.agent}`;
   await updateNote(plugin, target.path, text => {
     if (text.includes(`[[${archivePath}|`)) return text;

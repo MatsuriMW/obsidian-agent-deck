@@ -13,11 +13,12 @@ import {
 } from "./ai-records.js";
 import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE } from "./journal.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const MODES = new Set(["collapsed", "expanded", "latest5", "latest3", "latest1"]);
 const LIMITED = new Set(["latest5", "latest3", "latest1"]);
 
-const displayMode = (plugin) => (MODES.has(plugin.settings?.aiRecordDisplay) ? plugin.settings.aiRecordDisplay : "latest1");
+const displayMode = (plugin) => (MODES.has(resolveKernelContext(plugin).host.settings?.aiRecordDisplay) ? resolveKernelContext(plugin).host.settings.aiRecordDisplay : "latest1");
 
 const toggleRecords = StateEffect.define();
 export const setRecordsOpenEffect = StateEffect.define();
@@ -28,27 +29,27 @@ const groupPrefKeys = (key, stableKey = "") => [key, stableKey].filter((k, i, ar
 // Opening or folding by hand is stored as an exception to the mode default, so
 // switching modes later keeps a sane baseline.
 function rememberOpen(plugin, key, open, startsOpen, stableKey = "") {
-  const expanded = (plugin.settings.aiRecordExpanded ||= {});
-  const closed = (plugin.settings.aiRecordClosed ||= {});
+  const expanded = (resolveKernelContext(plugin).host.settings.aiRecordExpanded ||= {});
+  const closed = (resolveKernelContext(plugin).host.settings.aiRecordClosed ||= {});
   for (const k of groupPrefKeys(key, stableKey)) {
     delete expanded[k];
     delete closed[k];
     if (open !== startsOpen) (open ? expanded : closed)[k] = true;
   }
-  plugin.saveSettings();
-  plugin.refreshUI();
+  resolveKernelContext(plugin).host.saveSettings();
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 function rememberView(plugin, key, viewMode, stableKey = "") {
-  const views = (plugin.settings.aiRecordViews ||= {});
+  const views = (resolveKernelContext(plugin).host.settings.aiRecordViews ||= {});
   const keys = groupPrefKeys(key, stableKey);
   if (viewMode && viewMode !== "outline" && RECORD_VIEWS.has(viewMode)) {
     for (const k of keys) views[k] = viewMode;
   } else {
     for (const k of keys) delete views[k];
   }
-  plugin.saveSettings();
-  plugin.refreshUI();
+  resolveKernelContext(plugin).host.saveSettings();
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 const trackedIds = (plugin) => trackedBlockIds(plugin);
@@ -158,7 +159,7 @@ function renderInlineText(doc, container, text, sourcePath, plugin) {
       a.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        plugin.openRecordLink?.(tok.href, sourcePath);
+        resolveKernelContext(plugin).delegation.openRecordLink?.(tok.href, sourcePath);
       });
       container.appendChild(a);
     } else if (tok.type === "wikilink") {
@@ -205,7 +206,7 @@ class ViewToggleWidget extends WidgetType {
     const ico = btn.appendChild(doc.createElement("span"));
     ico.className = "ad-view-toggle__ico";
     ico.setAttribute("aria-hidden", "true");
-    if (this.plugin.setRecordViewIcon) this.plugin.setRecordViewIcon(ico, this.viewMode);
+    if (resolveKernelContext(this.plugin).delegation.setRecordViewIcon) resolveKernelContext(this.plugin).delegation.setRecordViewIcon(ico, this.viewMode);
     else renderFallbackViewIcon(doc, ico, this.viewMode);
 
     const label = btn.appendChild(doc.createElement("span"));
@@ -225,10 +226,10 @@ class ViewToggleWidget extends WidgetType {
         if (nextView === this.viewMode) return;
         view.dispatch({ effects: setRecordViewEffect.of({ key: this.key, view: nextView }) });
       };
-      if (this.plugin.openRecordViewMenu) {
-        const info = view.state.field?.(this.plugin.editorInfoField, false);
+      if (resolveKernelContext(this.plugin).delegation.openRecordViewMenu) {
+        const info = view.state.field?.(resolveKernelContext(this.plugin).host.editorInfoField, false);
         const path = info?.file?.path || "";
-        this.plugin.openRecordViewMenu(e, { path, line: this.line, key: this.key, viewMode: this.viewMode, onSelect: select });
+        resolveKernelContext(this.plugin).delegation.openRecordViewMenu(e, { path, line: this.line, key: this.key, viewMode: this.viewMode, onSelect: select });
       } else {
         select(this.viewMode === "table" ? "outline" : "table");
       }
@@ -326,7 +327,7 @@ class RecordViewWidget extends WidgetType {
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.plugin?.recordRowMenu?.(e, { path: this.sourcePath, line });
+      resolveKernelContext(this.plugin).delegation?.recordRowMenu?.(e, { path: this.sourcePath, line });
     });
   }
   appendChildren(doc, view, td, children) {
@@ -558,19 +559,19 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
     const ids = trackedIds(plugin);
     const lines = text.split("\n");
     const topLevelLines = new Set();
-    const info = state.field?.(plugin.editorInfoField, false);
+    const info = state.field?.(resolveKernelContext(plugin).host.editorInfoField, false);
     const sourcePath = info?.file?.path || "";
-    const agentNames = plugin.agentShortNames || null;
+    const agentNames = resolveKernelContext(plugin).tracking.agentShortNames || null;
     let sidsByBlock = null;
     for (const { from, to } of adBlockIdRanges(text, ids)) ranges.push(Decoration.replace({}).range(from, to));
     for (const { from, to } of layoutMarkerRanges(text)) ranges.push(Decoration.replace({ inclusive: false }).range(from, to));
     for (const group of aiRecordGroups(text, ids)) {
-      const open = recordIsOpen(plugin.settings, mode, group);
-      const duplicate = plugin.redundantSessionLink?.(group, lines) ?? -1;
+      const open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, group);
+      const duplicate = resolveKernelContext(plugin).delegation.redundantSessionLink?.(group, lines) ?? -1;
       const available = group.records.filter(n => n !== duplicate);
       const tableAll = (group.tableEntries || []).filter(e => e.line !== duplicate);
       const isTopLevel = Boolean(group.topLevel) && tableAll.length > 0;
-      const viewMode = isTopLevel ? recordViewMode(plugin.settings, group) : "outline";
+      const viewMode = isTopLevel ? recordViewMode(resolveKernelContext(plugin).host.settings, group) : "outline";
       if (isTopLevel) topLevelLines.add(group.line);
 
       if (viewMode !== "outline") {
@@ -656,7 +657,7 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
         if (e.is(refreshEffect)) changed = true;
         if (e.is(toggleRecords)) {
           const group = aiRecordGroups(tr.state.doc.toString(), trackedIds(plugin)).find((g) => g.key === e.value);
-          const open = recordIsOpen(plugin.settings, mode, group || { key: e.value, summaries: [] });
+          const open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, group || { key: e.value, summaries: [] });
           setOpen([e.value], !open);
         }
       }
@@ -686,7 +687,7 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
         const groups = aiRecordGroups(startDoc.toString(), trackedIds(plugin));
         const openByLine = new Map();
         for (const g of groups) {
-          if (g.records.length && recordIsOpen(plugin.settings, mode, g)) openByLine.set(g.line, g.key);
+          if (g.records.length && recordIsOpen(resolveKernelContext(plugin).host.settings, mode, g)) openByLine.set(g.line, g.key);
         }
         if (openByLine.size) {
           const keys = [], kept = [];
@@ -720,8 +721,8 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
     }
     return tr;
   });
-  plugin.aiRecordDisplayField = field;
-  plugin.recordTrackedIds = () => trackedIds(plugin);
+  resolveKernelContext(plugin).ui.aiRecordDisplayField = field;
+  resolveKernelContext(plugin).tracking.recordTrackedIds = () => trackedIds(plugin);
   return [field, guardHiddenTail, aiRecordUnfoldExtension(plugin, refreshEffect)];
 }
 
@@ -752,7 +753,7 @@ export function renderAIRecords(el, plugin, ctx) {
   const section = ctx?.getSectionInfo?.(el);
   const srcLines = section?.text ? section.text.split("\n") : [];
   const srcGroups = section?.text ? aiRecordGroups(section.text, ids) : [];
-  const agentNames = plugin.agentShortNames || null;
+  const agentNames = resolveKernelContext(plugin).tracking.agentShortNames || null;
   let sidsByBlock = null;
   const ownText = (li) => [...(li?.childNodes || [])]
     .filter((n) => n.nodeName !== "UL" && n.nodeName !== "OL")
@@ -810,16 +811,16 @@ export function renderAIRecords(el, plugin, ctx) {
       || (parentLine >= 0 && g.line === parentLine)
       || (section && g.line >= (section.lineStart || 0) && g.line <= (section.lineEnd ?? srcLines.length) && records.length > 0 && g.records.length === records.length)
     ) || null;
-    const duplicate = srcGroup ? (plugin.redundantSessionLink?.(srcGroup, srcLines) ?? -1) : -1;
+    const duplicate = srcGroup ? (resolveKernelContext(plugin).delegation.redundantSessionLink?.(srcGroup, srcLines) ?? -1) : -1;
     const tableAll = srcGroup ? (srcGroup.tableEntries || []).filter((e) => e.line !== duplicate) : [];
     const isTopLevel = Boolean(srcGroup?.topLevel) && tableAll.length > 0;
-    const viewMode = isTopLevel ? recordViewMode(plugin.settings, srcGroup) : "outline";
+    const viewMode = isTopLevel ? recordViewMode(resolveKernelContext(plugin).host.settings, srcGroup) : "outline";
 
     if (viewMode !== "outline" && srcGroup) {
       list.dataset.adRecords = "true";
       const summaryCount = tableAll.filter((e) => /💬\s+累计总结[：:]/.test(srcLines[e.line])).length;
       const startsOpen = recordStartsOpen(mode, srcGroup);
-      let open = recordIsOpen(plugin.settings, mode, srcGroup);
+      let open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, srcGroup);
       const doc = list.ownerDocument;
       const button = recordControl(doc, tableAll.length, open, mode, summaryCount > 0);
       const hiddenEntryLines = new Set((srcGroup.tableEntries || []).map((e) => e.line));
@@ -904,7 +905,7 @@ export function renderAIRecords(el, plugin, ctx) {
     const texts = records.map((li) => ownText(li));
     const group = { key, records: records.map((_, i) => i), summaries: summaries.map((li) => records.indexOf(li)), state: done ? "done" : "doing" };
     const startsOpen = recordStartsOpen(mode, group);
-    let open = recordIsOpen(plugin.settings, mode, group);
+    let open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, group);
     const button = recordControl(list.ownerDocument, records.length, open, mode, summaries.length > 0);
     const update = () => {
       const kept = open ? group.records : visibleRecords(group, texts, mode, pinnedSet);
@@ -930,7 +931,7 @@ export function renderAIRecords(el, plugin, ctx) {
       li.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        plugin?.recordRowMenu?.(e, { path: ctx?.sourcePath, line });
+        resolveKernelContext(plugin).delegation?.recordRowMenu?.(e, { path: ctx?.sourcePath, line });
       }, { signal: menuAbort.signal });
     }
     button.onclick = () => { open = !open; rememberOpen(plugin, key, open, startsOpen); update(); };

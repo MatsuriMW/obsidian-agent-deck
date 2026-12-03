@@ -1,10 +1,11 @@
 import { EditorSuggest } from "obsidian";
 import { mentionSuggestions, mentionTrigger } from "./task-mentions.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export class TaskAgentSuggest extends EditorSuggest {
-  constructor(plugin) { super(plugin.app); this.plugin = plugin; }
+  constructor(plugin) { super(resolveKernelContext(plugin).host.app); this.plugin = plugin; }
   onTrigger(cursor, editor) {
-    if (this.plugin.settings.delegate?.mentionSuggest === false) return null;
+    if (resolveKernelContext(this.plugin).host.settings.delegate?.mentionSuggest === false) return null;
     const line = editor.getLine(cursor.line), head = line.slice(0, cursor.ch);
     if (!/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) return null;
     // Do not offer routing inside fenced code blocks or inline code.
@@ -30,12 +31,12 @@ export class TaskAgentSuggest extends EditorSuggest {
     editor.replaceRange(text, start, end);
     editor.setCursor({ line: start.line, ch: start.ch + text.length });
     this.close();
-    if (item.next && this.plugin.settings.delegate?.mentionSuggest !== false) {
+    if (item.next && resolveKernelContext(this.plugin).host.settings.delegate?.mentionSuggest !== false) {
       // Reopen after the editor applies the selection. Obsidian's suggest manager
       // is also what normally opens the next level when a slash is typed.
       setTimeout(() => {
         const cursor = editor.getCursor();
-        if (this.plugin.settings.delegate?.mentionSuggest !== false && cursor.line === start.line && cursor.ch === start.ch + text.length && editor.getLine(start.line).slice(start.ch, cursor.ch) === text) this.app.workspace.editorSuggest?.trigger(editor, file, true);
+        if (resolveKernelContext(this.plugin).host.settings.delegate?.mentionSuggest !== false && cursor.line === start.line && cursor.ch === start.ch + text.length && editor.getLine(start.line).slice(start.ch, cursor.ch) === text) this.app.workspace.editorSuggest?.trigger(editor, file, true);
       }, 0);
     }
   }
@@ -43,10 +44,10 @@ export class TaskAgentSuggest extends EditorSuggest {
 
 export function registerTaskAgentSuggest(plugin) {
   const suggest = new TaskAgentSuggest(plugin);
-  plugin.registerEditorSuggest(suggest);
+  resolveKernelContext(plugin).host.registerEditorSuggest(suggest);
   // Obsidian stops at the first matching suggester. Tasks may match the
   // entire checkbox line, so check our narrow @ pattern before it.
-  const suggests = plugin.app.workspace.editorSuggest?.suggests;
+  const suggests = resolveKernelContext(plugin).host.app.workspace.editorSuggest?.suggests;
   const index = suggests?.indexOf(suggest);
   if (index > 0) suggests.unshift(...suggests.splice(index, 1));
 }

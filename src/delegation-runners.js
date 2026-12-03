@@ -6,7 +6,7 @@ import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } 
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
 import { sameFolder } from "./project-folders.js";
-import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { expandHome, splitShellArgs, stripWinLongPrefix } from "./platform.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -32,7 +32,6 @@ import {
   findTrustedDir,
   parseCodexTrustedDirs,
   findCodexTrustedDir,
-  splitShellArgs,
   captureCliProcess,
   parseAgyModelsOutput,
   fetchAgyCliModels,
@@ -50,6 +49,7 @@ import {
   acpSpawnArgs,
 } from "./acp-runner.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export {
   expandedPathEntries,
@@ -95,12 +95,12 @@ const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
 // 内置模型在命令行里的名字（opus / sonnet …）；不在目录里的原样传
 export function resolveCliModel(plugin, agent, model) {
   if (!model || model === `${agent}-default`) return "";
-  const m = plugin?.modelById?.(model) || MODEL_CATALOG.find((m) => m.agent === agent && m.id === model);
+  const m = resolveKernelContext(plugin).tracking?.modelById?.(model) || MODEL_CATALOG.find((m) => m.agent === agent && m.id === model);
   return m?.cli || m?.value || model;
 }
 
 export function codexCliArgs(plugin, opts = {}) {
-  const cfg = plugin.settings.delegate.codex || DEFAULTS.delegate.codex;
+  const cfg = resolveKernelContext(plugin).host.settings.delegate.codex || DEFAULTS.delegate.codex;
   const rawModel = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : "");
   const model = resolveCliModel(plugin, "codex", rawModel);
   const effort = opts.effort || cfg.effort || "low";

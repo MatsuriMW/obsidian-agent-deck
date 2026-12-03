@@ -32,6 +32,7 @@ import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderR
 import { renderDreamTab } from "./settings/dream.js";
 import { renderMemoryMcpCard, renderExperimentalTab } from "./settings/experimental.js";
 import { renderAboutDiagram, renderAboutTab } from "./settings/about.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const TABS = [
   ["delegate", "委派", "send"],
@@ -83,7 +84,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     this._timers = new ManagedTimers();
     if (this.tab === "models") this._scrollToModels = true;
     this.tab = this.normalizeTab(this.tab);
-    syncDelegationSettings(this.plugin.settings);
+    syncDelegationSettings(resolveKernelContext(this.plugin).host.settings);
     const { containerEl } = this;
     const active = (containerEl.ownerDocument || document).activeElement;
     const focusSearch = !!(active && active.classList && active.classList.contains("ad-search__input"));
@@ -321,8 +322,8 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     grip.onkeydown = async (event) => {
       if (!["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.key)) return;
       event.preventDefault(); event.stopPropagation();
-      const enabled = (id) => this.plugin.agentEnabled(id);
-      const order = settingsAgentOrder(this.plugin.settings, section, enabled).filter((id) => section !== "tracking" || enabled(id) === enabled(agent));
+      const enabled = (id) => resolveKernelContext(this.plugin).tracking.agentEnabled(id);
+      const order = settingsAgentOrder(resolveKernelContext(this.plugin).host.settings, section, enabled).filter((id) => section !== "tracking" || enabled(id) === enabled(agent));
       const after = ["ArrowDown", "ArrowRight"].includes(event.key), target = order[order.indexOf(agent) + (after ? 1 : -1)];
       if (target) await this.moveSettingAgent(section, agent, target, after);
       this.containerEl?.querySelector(`.ad-settings-grip[data-agent="${agent}"]`)?.focus();
@@ -335,7 +336,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
       if (this._settingsDrag?.section !== section) return;
       const target = event.target.closest(selector);
       if (!target || !grid.contains(target)) return;
-      if (section === "tracking" && this.plugin.agentEnabled(this._settingsDrag.agent) !== this.plugin.agentEnabled(target.dataset.agent)) return;
+      if (section === "tracking" && resolveKernelContext(this.plugin).tracking.agentEnabled(this._settingsDrag.agent) !== resolveKernelContext(this.plugin).tracking.agentEnabled(target.dataset.agent)) return;
       event.preventDefault(); event.dataTransfer.dropEffect = "move";
       grid.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
       target.classList.add("is-drop-target");
@@ -355,8 +356,8 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   async moveSettingAgent(section, agent, target, after) {
-    if (!moveSettingsAgent(this.plugin.settings, section, agent, target, after, (id) => this.plugin.agentEnabled(id))) return;
-    await this.plugin.saveSettings();
+    if (!moveSettingsAgent(resolveKernelContext(this.plugin).host.settings, section, agent, target, after, (id) => resolveKernelContext(this.plugin).tracking.agentEnabled(id))) return;
+    await resolveKernelContext(this.plugin).host.saveSettings();
     this.display();
   }
 

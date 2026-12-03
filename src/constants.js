@@ -9,6 +9,9 @@ export const DIRECT_EXECUTE = "直接执行并完成交付，不要停下来向�
 export const STORE_VERSION = 1;
 export const MEMORY_QUERY_ASSET_VERSION = 20;
 export const MEMORY_MCP_ASSET_VERSION = 19;
+export const VIEW_TYPE = "agent-deck-view";
+export const SESSION_MIME = "application/x-agent-deck-session";
+export const ITEM_MIME = "application/x-agent-deck-item";
 
 export const DEFAULT_RECORD_RULES = {
   boldTitle: true,        // 自动记录母块标题自动加粗 **...**

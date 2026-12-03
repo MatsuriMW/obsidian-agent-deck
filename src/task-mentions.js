@@ -2,6 +2,7 @@
 import { AGENTS, AGENT_ORDER, EFFORTS } from "./constants.js";
 import { hasAgentCapability } from "./agent-registry.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const escapeRegExp = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -10,7 +11,7 @@ export function routableAgents() {
 }
 
 export const ROUTABLE_AGENTS = routableAgents();
-export function mentionTrigger(plugin) { return plugin.settings.delegate?.mentionTrigger || "@"; }
+export function mentionTrigger(plugin) { return resolveKernelContext(plugin).host.settings.delegate?.mentionTrigger || "@"; }
 
 export function taskMention(line, trigger = "@") {
   // Keep saved @ routes working after changing the completion trigger.
@@ -31,14 +32,14 @@ export function taskMention(line, trigger = "@") {
 
 export function mentionOptions(plugin, opts) {
   if (opts.mentionResolved) return opts;
-  if (opts.ignoreMention) return { agent: plugin.defaultTarget?.() || "claude", ...opts, mentionResolved: true };
+  if (opts.ignoreMention) return { agent: resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude", ...opts, mentionResolved: true };
   const line = opts.block?.text.split("\n")[0] || opts.lines?.[opts.line] || "";
   const m = taskMention(line, mentionTrigger(plugin));
-  if (!m) return { agent: plugin.defaultTarget?.() || "claude", ...opts, mentionResolved: true };
-  if (!plugin.agentEnabled(m.agent)) throw new Error(t("{agent} 已关闭，请先在设置中启用", { agent: AGENTS[m.agent].name }));
-  if (m.model && !plugin.modelsFor(m.agent).some((x) => x.id === m.model)) throw new Error(t("{trigger}{agent} 的模型不存在，请从 Agent 菜单选择或先添加自定义模型", { trigger: m.trigger, agent: m.agent }));
+  if (!m) return { agent: resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude", ...opts, mentionResolved: true };
+  if (!resolveKernelContext(plugin).tracking.agentEnabled(m.agent)) throw new Error(t("{agent} 已关闭，请先在设置中启用", { agent: AGENTS[m.agent].name }));
+  if (m.model && !resolveKernelContext(plugin).tracking.modelsFor(m.agent).some((x) => x.id === m.model)) throw new Error(t("{trigger}{agent} 的模型不存在，请从 Agent 菜单选择或先添加自定义模型", { trigger: m.trigger, agent: m.agent }));
   if (m.effort && !(EFFORTS[m.agent] || []).some((x) => x.id === m.effort)) throw new Error(t("{trigger}{agent} 不支持强度 {effort}", { trigger: m.trigger, agent: m.agent, effort: m.effort }));
-  return { ...opts, agent: m.agent, model: m.model || plugin.defaultModel(m.agent), effort: m.effort || plugin.settings.delegate[m.agent]?.effort, mentionResolved: true };
+  return { ...opts, agent: m.agent, model: m.model || resolveKernelContext(plugin).tracking.defaultModel(m.agent), effort: m.effort || resolveKernelContext(plugin).host.settings.delegate[m.agent]?.effort, mentionResolved: true };
 }
 
 export function stripTaskMention(text, trigger = "@") {
@@ -76,7 +77,7 @@ function agentModelUsageMap(plugin, agent) {
     const key = String(raw || "").trim().toLowerCase();
     if (key) byRaw.set(key, (byRaw.get(key) || 0) + n);
   };
-  const metas = plugin?.usage?.meta;
+  const metas = resolveKernelContext(plugin).tracking?.usage?.meta;
   if (metas && typeof metas.values === "function") {
     for (const meta of metas.values()) {
       if (!meta || meta.agent !== agent) continue;
@@ -84,7 +85,7 @@ function agentModelUsageMap(plugin, agent) {
       addRaw(meta.model, Math.max(1, Number(meta.turns) || Number(meta.rounds?.length) || 0));
     }
   }
-  const jobs = plugin?.jobs;
+  const jobs = resolveKernelContext(plugin).delegation?.jobs;
   if (jobs && typeof jobs === "object") {
     for (const job of Object.values(jobs)) {
       if (!job || job.agent !== agent) continue;
@@ -99,20 +100,20 @@ export function mentionSuggestions(plugin, query) {
   const parts = query.split("/"), agent = parts[0];
   const routable = routableAgents();
   const alias = { codex: " gpt", dsh: " deepseek", hermes: " hermes-acp", minimax: " mcode mavis", trae: " trae-cn traecli", t3code: " t3 t3-code", kimicode: " kimi kimi-code" };
-  if (parts.length === 1) return routable.filter((id) => plugin.agentEnabled(id) && (id + " " + AGENTS[id].name + (alias[id] || "")).toLowerCase().includes(agent.toLowerCase())).map((id) => ({
+  if (parts.length === 1) return routable.filter((id) => resolveKernelContext(plugin).tracking.agentEnabled(id) && (id + " " + AGENTS[id].name + (alias[id] || "")).toLowerCase().includes(agent.toLowerCase())).map((id) => ({
     value: id,
     label: AGENTS[id].name,
-    next: plugin.modelsFor(id).length > 0,
+    next: resolveKernelContext(plugin).tracking.modelsFor(id).length > 0,
     hint: EFFORTS[id]
       ? t("选择后继续选择具体模型")
       : (hasAgentCapability(id, "acp") ? t("后台 ACP 委派；回车直接选定") : t("客户端交接；模型与强度在客户端设置")),
   }));
-  if (!routable.includes(agent) || !plugin.agentEnabled(agent)) return [];
+  if (!routable.includes(agent) || !resolveKernelContext(plugin).tracking.agentEnabled(agent)) return [];
   if (parts.length === 2) {
-    const all = plugin.modelsFor(agent), enabled = all.filter(m => plugin.modelEnabled(m.id));
+    const all = resolveKernelContext(plugin).tracking.modelsFor(agent), enabled = all.filter(m => resolveKernelContext(plugin).tracking.modelEnabled(m.id));
     const base = (enabled.length ? enabled : all).filter(m => (m.id + " " + m.name).toLowerCase().includes(parts[1].toLowerCase()));
     const byRaw = agentModelUsageMap(plugin, agent);
-    const callCounts = plugin?.settings?.models?.callCounts || {};
+    const callCounts = resolveKernelContext(plugin).host?.settings?.models?.callCounts || {};
     const isDefault = (m) => m.id === `${agent}-default` || m.value === "";
     const countFor = (m) => {
       let total = Number(callCounts[m.id]) || 0;
@@ -128,6 +129,6 @@ export function mentionSuggestions(plugin, query) {
     });
     return sorted.map(m => ({ value: `${agent}/${m.id}`, label: m.name, hint: t("选定模型；可继续输入 / 选择强度") }));
   }
-  if (parts.length === 3 && plugin.modelsFor(agent).some((m) => m.id === parts[1])) return (EFFORTS[agent] || []).filter((e) => e.id.startsWith(parts[2])).map((e) => ({ value: `${agent}/${parts[1]}/${e.id}`, label: e.label, hint: e.hint }));
+  if (parts.length === 3 && resolveKernelContext(plugin).tracking.modelsFor(agent).some((m) => m.id === parts[1])) return (EFFORTS[agent] || []).filter((e) => e.id.startsWith(parts[2])).map((e) => ({ value: `${agent}/${parts[1]}/${e.id}`, label: e.label, hint: e.hint }));
   return [];
 }

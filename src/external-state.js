@@ -5,6 +5,7 @@ import { execFile } from "child_process";
 import * as J from "./journal.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const AI_IDLE_MIN = 5;
 export const TOK_BLOCK_MAX = 30;
@@ -157,15 +158,15 @@ function fmtResetClock(ms) {
 }
 
 function kidStatusSummary(plugin, sid, lv, now = Date.now()) {
-  const subs = plugin.usage?.subsOf?.(sid) || [];
+  const subs = resolveKernelContext(plugin).tracking.usage?.subsOf?.(sid) || [];
   if (!subs.length) return "";
-  const today = dayKeyToday(plugin.settings);
+  const today = dayKeyToday(resolveKernelContext(plugin).host.settings);
   const parentWait = !lv || lv.state !== "run";
   let run = 0;
   let done = 0;
   let fail = 0;
   for (const r of subs) {
-    if (dayKey(r.start, plugin.settings) !== today) continue;
+    if (dayKey(r.start, resolveKernelContext(plugin).host.settings) !== today) continue;
     if (r.state === "done") done++;
     else if (r.state === "fail" || (!r.bg && parentWait && (now - r.at) / 60e3 > AI_IDLE_MIN)) fail++;
     else if ((now - r.at) / 60e3 <= AI_IDLE_MIN) run++;
@@ -191,7 +192,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
   }
   let sub = null;
   let parent = "";
-  for (const [sid, m] of plugin.usage?.subs || new Map()) {
+  for (const [sid, m] of resolveKernelContext(plugin).tracking.usage?.subs || new Map()) {
     for (const x of m.values()) {
       if (String(x.id || "").startsWith(kid.id)) { sub = x; parent = sid; break; }
     }
@@ -208,7 +209,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
       tip: "",
     };
   }
-  const meta = plugin.usage?.meta?.get(parent);
+  const meta = resolveKernelContext(plugin).tracking.usage?.meta?.get(parent);
   const parentWait = !meta || meta.state !== "run";
   const quiet = (now - sub.at) / 60e3;
   let st = "quiet";
@@ -235,14 +236,14 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
   if (kid) return childSubBlockProgress(plugin, kid, now);
 
   const manualPct = parseTaskProgress(rawLine);
-  const est = manualPct == null ? parseEstimatedDuration(rawLine, plugin.settings, now) : null;
+  const est = manualPct == null ? parseEstimatedDuration(rawLine, resolveKernelContext(plugin).host.settings, now) : null;
   const sid = session?.sid || job?.sessionId || "";
-  const archived = !!(sid && plugin.usage?.hidden?.(sid));
+  const archived = !!(sid && resolveKernelContext(plugin).tracking.usage?.hidden?.(sid));
   const active = Boolean(session || job);
   if (manualPct == null && !est && !active) return null;
 
-  const meta = (sid && plugin.usage?.meta?.get(sid)) || session || {};
-  const enriched = sid && plugin.applyExternalState ? plugin.applyExternalState({ ...meta, ...session, sid }) : (session || meta);
+  const meta = (sid && resolveKernelContext(plugin).tracking.usage?.meta?.get(sid)) || session || {};
+  const enriched = sid && resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState({ ...meta, ...session, sid }) : (session || meta);
   const jobActive = job && ["starting", "running", "needs-approval"].includes(job.state);
   const state = jobActive ? (job.state === "starting" ? "starting" : job.state === "needs-approval" ? "needs-approval" : "run") : (enriched.state || "idle");
   const agent = job?.agent || session?.agent || enriched.agent || "claude";

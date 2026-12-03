@@ -8,6 +8,7 @@ import {
   delegableAgents,
   isTerminalWorkerState,
 } from "./project-workbench.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const BOARD_CARD_MIME = "application/x-agent-deck-board-card";
 
@@ -123,7 +124,7 @@ export function renderBoardHeader(doc, wrap, { widget, onGroupBy, onOutline }) {
     });
   }
 
-  if (widget.plugin?.openProjectWorkbench && widget.sourcePath) {
+  if (resolveKernelContext(widget.plugin).journal?.openProjectWorkbench && widget.sourcePath) {
     const planBtn = actions.appendChild(doc.createElement("button"));
     planBtn.type = "button";
     planBtn.className = "ad-board__btn";
@@ -131,11 +132,11 @@ export function renderBoardHeader(doc, wrap, { widget, onGroupBy, onOutline }) {
     planBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.openProjectWorkbench({ path: widget.sourcePath, line: widget.activeGroup.line });
+      resolveKernelContext(widget.plugin).journal.openProjectWorkbench({ path: widget.sourcePath, line: widget.activeGroup.line });
     });
   }
 
-  if (widget.model.todoDispatchCount > 0 && widget.plugin?.dispatchBoardGroup && widget.sourcePath) {
+  if (widget.model.todoDispatchCount > 0 && resolveKernelContext(widget.plugin).delegation?.dispatchBoardGroup && widget.sourcePath) {
     const runBtn = actions.appendChild(doc.createElement("button"));
     runBtn.type = "button";
     runBtn.className = "ad-board__btn is-primary";
@@ -143,7 +144,7 @@ export function renderBoardHeader(doc, wrap, { widget, onGroupBy, onOutline }) {
     runBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.dispatchBoardGroup(widget.sourcePath, widget.activeGroup.line, { model: widget.model });
+      resolveKernelContext(widget.plugin).delegation.dispatchBoardGroup(widget.sourcePath, widget.activeGroup.line, { model: widget.model });
     });
   }
 
@@ -237,7 +238,7 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
 
   const barBtns = bar.appendChild(doc.createElement("div"));
   barBtns.className = "ad-board__actions";
-  if ((wave.state === "waiting" || wave.state === "error") && failedWorkers.length > 0 && widget.plugin?.retryFailedWaveWorkers) {
+  if ((wave.state === "waiting" || wave.state === "error") && failedWorkers.length > 0 && resolveKernelContext(widget.plugin).delegation?.retryFailedWaveWorkers) {
     const rfBtn = barBtns.appendChild(doc.createElement("button"));
     rfBtn.type = "button";
     rfBtn.className = "ad-board__btn is-primary";
@@ -245,10 +246,10 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
     rfBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.retryFailedWaveWorkers(wave.id);
+      resolveKernelContext(widget.plugin).delegation.retryFailedWaveWorkers(wave.id);
     });
   }
-  if (wave.state === "error" && (wave.queuedStages || []).length > 0 && workers.some((w) => w.state === "done") && widget.plugin?.advanceWaveToNextStage) {
+  if (wave.state === "error" && (wave.queuedStages || []).length > 0 && workers.some((w) => w.state === "done") && resolveKernelContext(widget.plugin).delegation?.advanceWaveToNextStage) {
     const nextStageNo = wave.queuedStages[0].stage;
     const contBtn = barBtns.appendChild(doc.createElement("button"));
     contBtn.type = "button";
@@ -257,10 +258,10 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
     contBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.advanceWaveToNextStage(wave.id, { force: true });
+      resolveKernelContext(widget.plugin).delegation.advanceWaveToNextStage(wave.id, { force: true });
     });
   }
-  if (wave.state === "waiting" && wave.steward?.enabled !== false && widget.plugin?.runStewardWaveNow) {
+  if (wave.state === "waiting" && wave.steward?.enabled !== false && resolveKernelContext(widget.plugin).delegation?.runStewardWaveNow) {
     const nowBtn = barBtns.appendChild(doc.createElement("button"));
     nowBtn.type = "button";
     nowBtn.className = "ad-board__btn is-primary";
@@ -268,10 +269,10 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
     nowBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.runStewardWaveNow(wave.id);
+      resolveKernelContext(widget.plugin).delegation.runStewardWaveNow(wave.id);
     });
   }
-  if ((wave.state === "waiting" || wave.state === "running") && widget.plugin?.cancelWorkbenchWave) {
+  if ((wave.state === "waiting" || wave.state === "running") && resolveKernelContext(widget.plugin).delegation?.cancelWorkbenchWave) {
     const stopBtn = barBtns.appendChild(doc.createElement("button"));
     stopBtn.type = "button";
     stopBtn.className = "ad-board__btn";
@@ -279,7 +280,7 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
     stopBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      widget.plugin.cancelWorkbenchWave(wave.id);
+      resolveKernelContext(widget.plugin).delegation.cancelWorkbenchWave(wave.id);
     });
   }
   if (wave.state === "error") {
@@ -304,7 +305,7 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
         retryAgent = agentSel.value;
       });
     }
-    if (widget.plugin?.retryStewardWave) {
+    if (resolveKernelContext(widget.plugin).delegation?.retryStewardWave) {
       const retryBtn = barBtns.appendChild(doc.createElement("button"));
       retryBtn.type = "button";
       retryBtn.className = "ad-board__btn is-primary";
@@ -312,10 +313,10 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
       retryBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        widget.plugin.retryStewardWave(wave.id, { agent: retryAgent });
+        resolveKernelContext(widget.plugin).delegation.retryStewardWave(wave.id, { agent: retryAgent });
       });
     }
-    if (widget.plugin?.cancelWorkbenchWave) {
+    if (resolveKernelContext(widget.plugin).delegation?.cancelWorkbenchWave) {
       const closeBtn = barBtns.appendChild(doc.createElement("button"));
       closeBtn.type = "button";
       closeBtn.className = "ad-board__btn";
@@ -323,13 +324,13 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
       closeBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        widget.plugin.cancelWorkbenchWave(wave.id);
+        resolveKernelContext(widget.plugin).delegation.cancelWorkbenchWave(wave.id);
       });
     }
   }
   if (wave.state === "done") {
-    const stewardJob = wave.steward?.jobId ? widget.plugin?.jobs?.[wave.steward.jobId] : null;
-    if (stewardJob?.sessionId && widget.plugin?.openConversation) {
+    const stewardJob = wave.steward?.jobId ? resolveKernelContext(widget.plugin).delegation?.jobs?.[wave.steward.jobId] : null;
+    if (stewardJob?.sessionId && resolveKernelContext(widget.plugin).delegation?.openConversation) {
       const viewBtn = barBtns.appendChild(doc.createElement("button"));
       viewBtn.type = "button";
       viewBtn.className = "ad-board__btn";
@@ -337,10 +338,10 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
       viewBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        widget.plugin.openConversation({ sid: stewardJob.sessionId, agent: stewardJob.agent || wave.steward?.agent });
+        resolveKernelContext(widget.plugin).delegation.openConversation({ sid: stewardJob.sessionId, agent: stewardJob.agent || wave.steward?.agent });
       });
     }
-    if (widget.plugin?.dismissWorkbenchWave) {
+    if (resolveKernelContext(widget.plugin).delegation?.dismissWorkbenchWave) {
       const dismissBtn = barBtns.appendChild(doc.createElement("button"));
       dismissBtn.type = "button";
       dismissBtn.className = "ad-board__btn";
@@ -348,14 +349,14 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
       dismissBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        widget.plugin.dismissWorkbenchWave(wave.id);
+        resolveKernelContext(widget.plugin).delegation.dismissWorkbenchWave(wave.id);
       });
     }
   }
 }
 
 export function renderBoardQuickAddBar(doc, wrap, { widget }) {
-  const addAgents = widget.plugin?.agentEnabled ? delegableAgents(widget.plugin) : [];
+  const addAgents = resolveKernelContext(widget.plugin).tracking?.agentEnabled ? delegableAgents(widget.plugin) : [];
   const quickBar = wrap.appendChild(doc.createElement("div"));
   quickBar.className = "ad-board__quickadd";
   const addInput = quickBar.appendChild(doc.createElement("input"));
@@ -383,7 +384,7 @@ export function renderBoardQuickAddBar(doc, wrap, { widget }) {
     try {
       await widget.addCard(val, "todo", addAgentSel.value);
     } catch (error) {
-      widget.plugin.notice?.(String(error?.message || error));
+      resolveKernelContext(widget.plugin).host.notice?.(String(error?.message || error));
     }
   };
   addInput.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -654,8 +655,8 @@ function renderBoardCard(doc, list, colEl, col, card, {
     if (e.target?.closest?.("a, .internal-link, .external-link, .tag, .cm-hashtag")) return;
     e.preventDefault();
     e.stopPropagation();
-    if (card.isMirror && card.mirrorTarget?.path && widget.plugin?.openMirrorSource) {
-      widget.plugin.openMirrorSource(card.mirrorTarget.path, card.mirrorTarget.line);
+    if (card.isMirror && card.mirrorTarget?.path && resolveKernelContext(widget.plugin).delegation?.openMirrorSource) {
+      resolveKernelContext(widget.plugin).delegation.openMirrorSource(card.mirrorTarget.path, card.mirrorTarget.line);
     } else {
       widget.jumpTo(view, card.line);
     }
@@ -724,7 +725,7 @@ function renderBoardCard(doc, list, colEl, col, card, {
     sel.addEventListener("change", (e) => {
       e.stopPropagation();
       widget.setCardAgent(card.line, sel.value)
-        .catch((error) => widget.plugin.notice?.(String(error?.message || error)));
+        .catch((error) => resolveKernelContext(widget.plugin).host.notice?.(String(error?.message || error)));
     });
   } else {
     const badge = foot.appendChild(doc.createElement("span"));

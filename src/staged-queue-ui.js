@@ -4,6 +4,7 @@ import { Modal } from "obsidian";
 import { AGENTS, AGENT_ORDER, truncate } from "./constants.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function renderSegControl(parent, wrapCls, btnCls, items, activeId, onPick) {
   const wrap = parent.createDiv({ cls: `ad-seg ad-seg--sm${wrapCls ? ` ${wrapCls}` : ""}` });
@@ -89,7 +90,7 @@ export function renderStagedStrip(parent, plugin, {
   });
   pullBtn.onclick = (e) => {
     e.stopPropagation();
-    plugin.dispatchStagedItem?.(items[0]);
+    resolveKernelContext(plugin).delegation.dispatchStagedItem?.(items[0]);
   };
   const allBtn = actions.createEl("button", {
     cls: "ad-chip ad-staged__btn is-primary",
@@ -98,7 +99,7 @@ export function renderStagedStrip(parent, plugin, {
   });
   allBtn.onclick = (e) => {
     e.stopPropagation();
-    plugin.openBatchStagedModal?.(items);
+    resolveKernelContext(plugin).delegation.openBatchStagedModal?.(items);
   };
 
   if (expanded) {
@@ -120,7 +121,7 @@ export function renderStagedStrip(parent, plugin, {
       if (item.sourceLabel) {
         info.createSpan({ cls: "ad-staged__src", text: truncate(item.sourceLabel, 18), attr: { title: item.path } });
       }
-      info.onclick = () => plugin.openMirrorSource?.(item.path, item.line);
+      info.onclick = () => resolveKernelContext(plugin).delegation.openMirrorSource?.(item.path, item.line);
       const sendBtn = row.createEl("button", {
         cls: "ad-chip ad-staged__send",
         text: t("派发"),
@@ -128,7 +129,7 @@ export function renderStagedStrip(parent, plugin, {
       });
       sendBtn.onclick = (e) => {
         e.stopPropagation();
-        plugin.dispatchStagedItem?.(item);
+        resolveKernelContext(plugin).delegation.dispatchStagedItem?.(item);
       };
     }
   }
@@ -216,7 +217,7 @@ export class BatchStagedModal extends Modal {
       }
       top.createSpan({ cls: "ad-batch__title", text: truncate(entry.item.title, 56) });
       const meta = body.createDiv({ cls: "ad-batch__meta" });
-      const loc = entry.projectName || entry.cwd || this.plugin?.vaultPath || "";
+      const loc = entry.projectName || entry.cwd || resolveKernelContext(this.plugin).host?.vaultPath || "";
       meta.createSpan({ text: loc });
       if (entry.item.sourceLabel) meta.createSpan({ cls: "ad-batch__tag", text: entry.item.sourceLabel });
       if (entry.item.draftPath) meta.createSpan({ cls: "ad-batch__tag", text: t("📝 草稿") });
@@ -240,7 +241,7 @@ export class BatchStagedModal extends Modal {
     this._goBtn = go;
     go.onclick = async () => {
       const selected = this.entries.filter((e) => e.checked);
-      if (!selected.length) return this.plugin?.notice?.(t("请至少勾选一条待派发任务"));
+      if (!selected.length) return resolveKernelContext(this.plugin).host?.notice?.(t("请至少勾选一条待派发任务"));
       go.disabled = true;
       this.close();
       await this.onConfirm?.(selected, { ambient: this.ambient });

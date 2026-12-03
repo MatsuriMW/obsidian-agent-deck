@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { vaultConfigDir } from "./host-bridge.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const fsp = fs.promises;
 
@@ -66,8 +67,8 @@ export async function pushSpiralJournalPolicy(app, policy, { from = "agent-deck"
 
 export async function setSpiralAgentBarVisible(plugin, visible, { backup = false } = {}) {
   let changed = false;
-  if (plugin?.vaultPath) {
-    const dataPath = path.join(plugin.vaultPath, vaultConfigDir(plugin.app), "plugins", SPIRAL_PLUGIN_ID, "data.json");
+  if (resolveKernelContext(plugin).host?.vaultPath) {
+    const dataPath = path.join(resolveKernelContext(plugin).host.vaultPath, vaultConfigDir(resolveKernelContext(plugin).host.app), "plugins", SPIRAL_PLUGIN_ID, "data.json");
     let data = null;
     try { data = JSON.parse(await fsp.readFile(dataPath, "utf8")); } catch { /* not installed */ }
     if (data && data.agentStatus !== visible) {
@@ -81,7 +82,7 @@ export async function setSpiralAgentBarVisible(plugin, visible, { backup = false
       } catch { /* keep going */ }
     }
   }
-  const naut = getSpiralPlugin(plugin?.app);
+  const naut = getSpiralPlugin(resolveKernelContext(plugin).host?.app);
   if (naut?.settings) {
     if (naut.settings.agentStatus !== visible) changed = true;
     naut.settings.agentStatus = visible;

@@ -19,6 +19,7 @@ import { agentDeckHomeDir, renameWithRetrySync } from "./platform.js";
 import { isDesktopHost } from "./host-bridge.js";
 import { applyClientCommand, drainCommandDir, drainCommandDirAsync } from "./client-bridge.js";
 import { MenuBarIpcServer } from "./menubar-ipc.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const fsp = fs.promises;
 
@@ -92,9 +93,9 @@ export class MenuBarBridge {
 
   get enabled() {
     return process.platform === "darwin"
-      && !isDesktopHost(this.plugin?.app)
-      && this.plugin?.isLocalTrackingEnabled?.() !== false
-      && this.plugin.settings.showMenuBar !== false;
+      && !isDesktopHost(resolveKernelContext(this.plugin).host?.app)
+      && resolveKernelContext(this.plugin).tracking?.isLocalTrackingEnabled?.() !== false
+      && resolveKernelContext(this.plugin).host.settings.showMenuBar !== false;
   }
 
   async isAliveAsync() {
@@ -120,10 +121,10 @@ export class MenuBarBridge {
     this.starting = this._start().catch(async (e) => {
       console.error("[agent-deck] menu bar", e);
       // 起不来就把开关一起关掉，免得设置里亮着、菜单栏却没有图标
-      this.plugin.settings.showMenuBar = false;
-      this.plugin.settingTab?.mbSwitch?.setOn(false);
-      try { await this.plugin.saveSettings(); } catch { /* 下次再存 */ }
-      this.plugin.notice(t("macOS 菜单栏启动失败，已把开关关上：{error}", { error: (e && e.message) || e }), 12000);
+      resolveKernelContext(this.plugin).host.settings.showMenuBar = false;
+      resolveKernelContext(this.plugin).ui.settingTab?.mbSwitch?.setOn(false);
+      try { await resolveKernelContext(this.plugin).host.saveSettings(); } catch { /* 下次再存 */ }
+      resolveKernelContext(this.plugin).host.notice(t("macOS 菜单栏启动失败，已把开关关上：{error}", { error: (e && e.message) || e }), 12000);
     }).finally(() => { this.starting = null; });
     return this.starting;
   }
@@ -159,9 +160,9 @@ export class MenuBarBridge {
     }
     // 编译要几秒；这期间开关被关掉的话，别再把助手拉起来
     if (!this.enabled) return;
-    this.plugin.settings.showMenuBar = true;
-    this.plugin.settingTab?.mbSwitch?.setOn(true);
-    if (compiled) await this.plugin.saveSettings();
+    resolveKernelContext(this.plugin).host.settings.showMenuBar = true;
+    resolveKernelContext(this.plugin).ui.settingTab?.mbSwitch?.setOn(true);
+    if (compiled) await resolveKernelContext(this.plugin).host.saveSettings();
     if (!this.enabled) return;
     if (this._timers.disposed) this._timers = new ManagedTimers();
     await this.ipc?.start?.().catch(() => false);
@@ -176,7 +177,7 @@ export class MenuBarBridge {
     if (!hasSwiftc) {
       throw new Error(t("找不到 /usr/bin/swiftc。安装 Xcode Command Line Tools（xcode-select --install）后再试。"));
     }
-    this.plugin.notice(t("正在准备 macOS 菜单栏（第一次要编译一个小助手，约几秒）…"), 6000);
+    resolveKernelContext(this.plugin).host.notice(t("正在准备 macOS 菜单栏（第一次要编译一个小助手，约几秒）…"), 6000);
     await new Promise((resolve) => this.killExisting(resolve));
     await fsp.mkdir(path.join(this.appPath, "Contents", "MacOS"), { recursive: true });
     await fsp.writeFile(this.srcPath, getSwiftSource(), "utf8");
@@ -234,8 +235,8 @@ export class MenuBarBridge {
   }
 
   _buildPayload() {
-    if (typeof this.plugin?.buildMenuBarState !== "function") return null;
-    const { updatedAt, ...rest } = this.plugin.buildMenuBarState();
+    if (typeof resolveKernelContext(this.plugin).ui?.buildMenuBarState !== "function") return null;
+    const { updatedAt, ...rest } = resolveKernelContext(this.plugin).ui.buildMenuBarState();
     return { body: JSON.stringify(rest), payload: { updatedAt, ...rest, labels: menuLabels() } };
   }
 

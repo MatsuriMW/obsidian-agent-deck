@@ -36,11 +36,12 @@ import {
   renderBoardColumnsAndCards,
   setupBoardColumnLayout,
 } from "./fractal-board-dom.js";
-import { uninstalledAgentsFor } from "./delegation-runners.js";
+import { uninstalledAgentsFor } from "./agent-binaries.js";
 import { updateNote } from "./note-updates.js";
 import { mentionTrigger } from "./task-mentions.js";
 import { findTaskByBlockId } from "./journal.js";
 import { applyBatchStatusChoice } from "./task-status.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const setTaskBoardEffect = StateEffect.define();
 const BOARD_LIST_BUDGET = 320;
@@ -48,9 +49,9 @@ const boardSelections = new Map();
 const boardScrollPositions = new Map();
 
 function readySortedAgents(plugin) {
-  const available = plugin?.agentEnabled ? delegableAgents(plugin) : [];
+  const available = resolveKernelContext(plugin).tracking?.agentEnabled ? delegableAgents(plugin) : [];
   if (!available.length) return { available: [], ordered: [], labelOf: (id) => AGENTS[id]?.short || id };
-  const limited = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
+  const limited = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
   const uninstalled = uninstalledAgentsFor(plugin, available);
   const rank = (id) => (uninstalled.has(id) ? 2 : (limited.has(id) ? 1 : 0));
   const ordered = [...available].sort((a, b) => rank(a) - rank(b));
@@ -99,9 +100,9 @@ export function taskBoardMode(settings, group) {
 }
 
 function rememberBoardPref(plugin, key, patch, stableKey = "") {
-  const views = (plugin.settings.taskBoardViews ||= {});
+  const views = (resolveKernelContext(plugin).host.settings.taskBoardViews ||= {});
   const keys = [key, stableKey].filter((k, i, a) => k && a.indexOf(k) === i);
-  const current = taskBoardPref(plugin.settings, { key, stableKey });
+  const current = taskBoardPref(resolveKernelContext(plugin).host.settings, { key, stableKey });
   const next = { ...current, ...patch };
   if (next.mode !== "board") {
     for (const k of keys) delete views[k];
@@ -111,8 +112,8 @@ function rememberBoardPref(plugin, key, patch, stableKey = "") {
       : { mode: "board", groupBy: next.groupBy, zoomStack: next.zoomStack };
     for (const k of keys) views[k] = val;
   }
-  plugin.saveSettings?.();
-  plugin.refreshUI?.();
+  resolveKernelContext(plugin).host.saveSettings?.();
+  resolveKernelContext(plugin).ui.refreshUI?.();
 }
 
 class BoardToggleWidget extends WidgetType {
@@ -154,12 +155,12 @@ class TaskBoardWidget extends WidgetType {
     this.pinnedSet = new Set(pinnedIds);
     this.boardKey = activeGroup.key || activeGroup.stableKey || "";
     this.selKey = `${sourcePath || ""}::${this.boardKey}`;
-    this.activeWave = findActiveWaveForBoard(plugin?.settings?.workbenchWaves, {
+    this.activeWave = findActiveWaveForBoard(resolveKernelContext(plugin).host?.settings?.workbenchWaves, {
       path: sourcePath,
       parentBlockId: activeGroup.key,
       parentTitle: model.title,
     });
-    this.bannerWave = findBoardWaveBanner(plugin?.settings?.workbenchWaves, {
+    this.bannerWave = findBoardWaveBanner(resolveKernelContext(plugin).host?.settings?.workbenchWaves, {
       path: sourcePath,
       parentBlockId: activeGroup.key,
       parentTitle: model.title,
@@ -211,41 +212,41 @@ class TaskBoardWidget extends WidgetType {
     const ids = cards.map(boardCardPinKey).filter(Boolean);
     if (!ids.length || !this.boardKey) return;
     const legacy = cards.map(boardCardPinId).filter((id) => id && !ids.includes(id));
-    applyTaskBoardPins(this.plugin.settings, this.boardKey, ids, pinned);
-    if (legacy.length) applyTaskBoardPins(this.plugin.settings, this.boardKey, legacy, false);
+    applyTaskBoardPins(resolveKernelContext(this.plugin).host.settings, this.boardKey, ids, pinned);
+    if (legacy.length) applyTaskBoardPins(resolveKernelContext(this.plugin).host.settings, this.boardKey, legacy, false);
     this.saveSettingsSafe();
-    this.plugin.refreshUI?.();
+    resolveKernelContext(this.plugin).ui.refreshUI?.();
   }
   saveSettingsSafe() {
     try {
-      Promise.resolve(this.plugin.saveSettings?.()).catch(() => {});
+      Promise.resolve(resolveKernelContext(this.plugin).host.saveSettings?.()).catch(() => {});
     } catch { /* settings persistence is best-effort */ }
   }
   async applyBulkStatus(keyword) {
     const selected = this.selectedCards();
     const editable = selected.filter((card) => !card.isMirror);
     if (!editable.length) {
-      this.plugin.notice?.(t("所选卡片中没有可改状态的卡（镜像卡请到源笔记修改）"));
+      resolveKernelContext(this.plugin).host.notice?.(t("所选卡片中没有可改状态的卡（镜像卡请到源笔记修改）"));
       return;
     }
-    const editor = this.plugin.viewForPath?.(this.sourcePath)?.editor;
+    const editor = resolveKernelContext(this.plugin).host.viewForPath?.(this.sourcePath)?.editor;
     if (!editor) {
-      this.plugin.notice?.(t("当前笔记没有可写入的编辑器"));
+      resolveKernelContext(this.plugin).host.notice?.(t("当前笔记没有可写入的编辑器"));
       return;
     }
     try {
       await applyBatchStatusChoice(this.plugin, editor, editable.map((card) => card.line), keyword);
       const skipped = selected.length - editable.length;
-      if (skipped) this.plugin.notice?.(t("已跳过 {n} 张镜像卡（请到源笔记修改）", { n: skipped }));
+      if (skipped) resolveKernelContext(this.plugin).host.notice?.(t("已跳过 {n} 张镜像卡（请到源笔记修改）", { n: skipped }));
     } catch (error) {
-      this.plugin.notice?.(String(error?.message || error));
+      resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error));
     }
   }
   async deleteSelectedCards() {
     const selected = this.selectedCards();
     const editable = selected.filter((card) => !card.isMirror);
     if (!editable.length) {
-      this.plugin.notice?.(t("镜像卡不能删除，请到源笔记修改"));
+      resolveKernelContext(this.plugin).host.notice?.(t("镜像卡不能删除，请到源笔记修改"));
       return;
     }
     if (!this.sourcePath) return;
@@ -256,20 +257,20 @@ class TaskBoardWidget extends WidgetType {
       const ids = this.selectionSet();
       for (const card of editable) ids.delete(boardSelectionId(card));
       const pinKeys = [...new Set(editable.flatMap((card) => [boardCardPinKey(card), boardCardPinId(card)]).filter(Boolean))];
-      applyTaskBoardPins(this.plugin.settings, this.boardKey, pinKeys, false);
+      applyTaskBoardPins(resolveKernelContext(this.plugin).host.settings, this.boardKey, pinKeys, false);
       this.saveSettingsSafe();
-      this.plugin.notice?.(t("已删除 {n} 张卡片", { n: editable.length }));
+      resolveKernelContext(this.plugin).host.notice?.(t("已删除 {n} 张卡片", { n: editable.length }));
       const skipped = selected.length - editable.length;
-      if (skipped) this.plugin.notice?.(t("已跳过 {n} 张镜像卡（请到源笔记修改）", { n: skipped }));
-      this.plugin.refreshUI?.();
+      if (skipped) resolveKernelContext(this.plugin).host.notice?.(t("已跳过 {n} 张镜像卡（请到源笔记修改）", { n: skipped }));
+      resolveKernelContext(this.plugin).ui.refreshUI?.();
     } catch (error) {
-      this.plugin.notice?.(String(error?.message || error));
+      resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error));
     }
   }
   renderMarkdown(text, el) {
     const value = String(text || "");
     if (!value) return Promise.resolve();
-    const app = this.plugin?.app;
+    const app = resolveKernelContext(this.plugin).host?.app;
     if (!app || typeof MarkdownRenderer?.render !== "function") {
       el.textContent = value;
       return Promise.resolve();
@@ -315,7 +316,7 @@ class TaskBoardWidget extends WidgetType {
       const choose = (keyword) => {
         if (singleMirror) {
           this.moveCard(singleMirror, { targetColumn: mirrorColumns[keyword] })
-            .catch((error) => this.plugin.notice?.(String(error?.message || error)));
+            .catch((error) => resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error)));
         } else {
           this.applyBulkStatus(keyword);
         }
@@ -341,37 +342,37 @@ class TaskBoardWidget extends WidgetType {
       const addSingle = (title, onClick) => {
         menu.addItem((item) => item.setTitle(title).onClick(onClick));
       };
-      if (target.activeJob && this.plugin?.cancelJob) {
-        addSingle(t("停止"), () => this.plugin.cancelJob(target.activeJob.id));
-      } else if (target.sid && this.plugin?.openConversation) {
-        addSingle(t("正文"), () => this.plugin.openConversation({ sid: target.sid, agent: target.agent }));
+      if (target.activeJob && resolveKernelContext(this.plugin).journal?.cancelJob) {
+        addSingle(t("停止"), () => resolveKernelContext(this.plugin).journal.cancelJob(target.activeJob.id));
+      } else if (target.sid && resolveKernelContext(this.plugin).delegation?.openConversation) {
+        addSingle(t("正文"), () => resolveKernelContext(this.plugin).delegation.openConversation({ sid: target.sid, agent: target.agent }));
       }
-      if (target.column === "todo" && !target.hasLink && !target.activeJob && !target.isMirror && !target.queuedStage && this.plugin?.delegateAtLine && this.sourcePath) {
-        addSingle(t("派发"), () => this.plugin.delegateAtLine(this.sourcePath, target.line, {
+      if (target.column === "todo" && !target.hasLink && !target.activeJob && !target.isMirror && !target.queuedStage && resolveKernelContext(this.plugin).delegation?.delegateAtLine && this.sourcePath) {
+        addSingle(t("派发"), () => resolveKernelContext(this.plugin).delegation.delegateAtLine(this.sourcePath, target.line, {
           ...(target.agent ? { agent: target.agent, explicitAgent: true } : {}),
           boardContext: buildBoardSiblingContext(this.model, target.line),
         }));
-      } else if (["ERRORED", "CANCELED", "CANCELLED", "NEEDOK"].includes(String(target.kw || "").toUpperCase()) && !target.activeJob && !target.isMirror && this.plugin?.delegateAtLine && this.sourcePath) {
+      } else if (["ERRORED", "CANCELED", "CANCELLED", "NEEDOK"].includes(String(target.kw || "").toUpperCase()) && !target.activeJob && !target.isMirror && resolveKernelContext(this.plugin).delegation?.delegateAtLine && this.sourcePath) {
         const boardContext = buildBoardSiblingContext(this.model, target.line);
         const dispatchOpts = {
           ...(target.agent ? { agent: target.agent, explicitAgent: true } : {}),
           newSession: true,
           boardContext,
         };
-        addSingle(t("重新派发（新会话）"), () => this.plugin.delegateAtLine(this.sourcePath, target.line, dispatchOpts));
+        addSingle(t("重新派发（新会话）"), () => resolveKernelContext(this.plugin).delegation.delegateAtLine(this.sourcePath, target.line, dispatchOpts));
         const { ordered, labelOf } = readySortedAgents(this.plugin);
         if (ordered.length > 1) {
           const switchTo = async (alt) => {
             try {
               await this.setCardAgent(target.line, alt);
-              await this.plugin.delegateAtLine(this.sourcePath, target.line, {
+              await resolveKernelContext(this.plugin).delegation.delegateAtLine(this.sourcePath, target.line, {
                 agent: alt,
                 explicitAgent: true,
                 newSession: true,
                 boardContext,
               });
             } catch (error) {
-              this.plugin.notice?.(String(error?.message || error));
+              resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error));
             }
           };
           menu.addItem((item) => {
@@ -458,7 +459,7 @@ class TaskBoardWidget extends WidgetType {
     if (card?.isMirror) {
       if (!targetColumn) return;
       if (!card.mirrorTarget?.path || !card.mirrorTarget?.blockId) {
-        this.plugin.notice?.(t("镜像卡还没解析到源笔记，请稍后刷新或打开源笔记修改"));
+        resolveKernelContext(this.plugin).host.notice?.(t("镜像卡还没解析到源笔记，请稍后刷新或打开源笔记修改"));
         return;
       }
       await updateNote(this.plugin, card.mirrorTarget.path, (text) => {
@@ -474,7 +475,7 @@ class TaskBoardWidget extends WidgetType {
     );
   }
   moveCardSafe(card, opts) {
-    this.moveCard(card, opts).catch((error) => this.plugin.notice?.(String(error?.message || error)));
+    this.moveCard(card, opts).catch((error) => resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error)));
   }
   async addCard(title, column, agent) {
     if (!this.sourcePath || !String(title || "").trim()) return;
@@ -568,27 +569,27 @@ export function taskBoardExtension(plugin, refreshEffect) {
     const ranges = [];
     const doc = state.doc;
     const text = doc.toString();
-    const info = state.field?.(plugin.editorInfoField, false);
+    const info = state.field?.(resolveKernelContext(plugin).host.editorInfoField, false);
     const sourcePath = info?.file?.path || "";
     const ids = trackedBlockIds(plugin);
     const trigger = mentionTrigger(plugin);
-    const fileBoard = Boolean(sourcePath && plugin.settings?.taskBoardFiles?.[sourcePath]);
+    const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
     const groups = extractTaskBoardGroups(text, { trackedIds: ids, trigger, fileBoard });
     const boardLines = new Set();
 
-    const mirrorCache = plugin._mirrorBoardCache || null;
+    const mirrorCache = resolveKernelContext(plugin).ui._mirrorBoardCache || null;
     const resolveMirror = mirrorCache
       ? (ref) => mirrorCache.get(`${ref.target}#${ref.blockId}`) || null
       : null;
 
-    if (plugin?.primeMirrorCache && sourcePath) {
+    if (resolveKernelContext(plugin).delegation?.primeMirrorCache && sourcePath) {
       const mirrorRefs = groups.flatMap((g) => g.cards.filter((c) => c.isMirror && c.mirror).map((c) => c.mirror));
-      if (mirrorRefs.length) plugin.primeMirrorCache(mirrorRefs, sourcePath);
+      if (mirrorRefs.length) resolveKernelContext(plugin).delegation.primeMirrorCache(mirrorRefs, sourcePath);
     }
 
     for (const g of groups) {
       if (!g.topLevel) continue;
-      const pref = taskBoardPref(plugin.settings, g);
+      const pref = taskBoardPref(resolveKernelContext(plugin).host.settings, g);
       ranges.push(Decoration.widget({
         widget: new BoardToggleWidget(plugin, g.key, g.line, pref.mode, g.cards.length),
         side: 4,
@@ -597,8 +598,8 @@ export function taskBoardExtension(plugin, refreshEffect) {
       if (pref.mode === "board") {
         boardLines.add(g.line);
         const { activeGroup, breadcrumbs } = resolveActiveBoardAndBreadcrumbs(g, groups, pref);
-        const pinnedIds = boardPinIds(plugin.settings, activeGroup);
-        const activeWave = findActiveWaveForBoard(plugin?.settings?.workbenchWaves, {
+        const pinnedIds = boardPinIds(resolveKernelContext(plugin).host.settings, activeGroup);
+        const activeWave = findActiveWaveForBoard(resolveKernelContext(plugin).host?.settings?.workbenchWaves, {
           path: sourcePath,
           parentBlockId: activeGroup.key,
           parentTitle: activeGroup.title,
@@ -630,8 +631,8 @@ export function taskBoardExtension(plugin, refreshEffect) {
     create: (state) => build(state),
     update(value, tr) {
       let changed = tr.docChanged;
-      const sourcePath = tr.state.field?.(plugin.editorInfoField, false)?.file?.path || "";
-      const fileBoard = Boolean(sourcePath && plugin.settings?.taskBoardFiles?.[sourcePath]);
+      const sourcePath = tr.state.field?.(resolveKernelContext(plugin).host.editorInfoField, false)?.file?.path || "";
+      const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
       const groups = changed || tr.effects.some((e) => e.is(setTaskBoardEffect))
         ? extractTaskBoardGroups(tr.state.doc.toString(), { trackedIds: trackedBlockIds(plugin), trigger: mentionTrigger(plugin), fileBoard })
         : null;
@@ -655,7 +656,7 @@ export function taskBoardExtension(plugin, refreshEffect) {
     ],
   });
 
-  plugin.taskBoardField = field;
+  resolveKernelContext(plugin).ui.taskBoardField = field;
   return field;
 }
 
@@ -666,17 +667,17 @@ export function renderTaskBoards(el, plugin, ctx) {
   const sourcePath = ctx?.sourcePath || "";
   const ids = trackedBlockIds(plugin);
   const trigger = mentionTrigger(plugin);
-  const fileBoard = Boolean(sourcePath && plugin.settings?.taskBoardFiles?.[sourcePath]);
+  const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
   const groups = extractTaskBoardGroups(section.text, { trackedIds: ids, trigger, fileBoard });
-  const boardGroups = groups.filter((g) => g.topLevel && taskBoardPref(plugin.settings, g).mode === "board");
+  const boardGroups = groups.filter((g) => g.topLevel && taskBoardPref(resolveKernelContext(plugin).host.settings, g).mode === "board");
   if (!boardGroups.length) return () => {};
 
   const srcLines = section.text.split("\n");
-  const mirrorCache = plugin._mirrorBoardCache || null;
+  const mirrorCache = resolveKernelContext(plugin).ui._mirrorBoardCache || null;
   const resolveMirror = mirrorCache ? (ref) => mirrorCache.get(`${ref.target}#${ref.blockId}`) || null : null;
-  if (plugin?.primeMirrorCache && sourcePath) {
+  if (resolveKernelContext(plugin).delegation?.primeMirrorCache && sourcePath) {
     const mirrorRefs = boardGroups.flatMap((g) => g.cards.filter((c) => c.isMirror && c.mirror).map((c) => c.mirror));
-    if (mirrorRefs.length) plugin.primeMirrorCache(mirrorRefs, sourcePath);
+    if (mirrorRefs.length) resolveKernelContext(plugin).delegation.primeMirrorCache(mirrorRefs, sourcePath);
   }
 
   const cleanups = [];
@@ -691,10 +692,10 @@ export function renderTaskBoards(el, plugin, ctx) {
     if (!g) continue;
 
     list.dataset.adBoard = "true";
-    const pref = taskBoardPref(plugin.settings, g);
+    const pref = taskBoardPref(resolveKernelContext(plugin).host.settings, g);
     const { activeGroup, breadcrumbs } = resolveActiveBoardAndBreadcrumbs(g, groups, pref);
-    const pinnedIds = boardPinIds(plugin.settings, activeGroup);
-    const activeWave = findActiveWaveForBoard(plugin?.settings?.workbenchWaves, {
+    const pinnedIds = boardPinIds(resolveKernelContext(plugin).host.settings, activeGroup);
+    const activeWave = findActiveWaveForBoard(resolveKernelContext(plugin).host?.settings?.workbenchWaves, {
       path: sourcePath,
       parentBlockId: activeGroup.key,
       parentTitle: activeGroup.title,

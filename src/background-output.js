@@ -4,6 +4,7 @@ import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const BACKGROUND_INLINE_LIMIT = 500;
 
@@ -59,7 +60,7 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   const suffix = hash(job.sessionId || job.id).slice(0, 10);
   const path = prior?.path || `Agent Deck/Answers/${name}-${suffix}-${n}.md`;
   const body = `# ${title}\n\n## 问题\n\n${question}\n\n## 回答\n\n${reply}\n`;
-  const vault = plugin.app.vault;
+  const vault = resolveKernelContext(plugin).host.app.vault;
   for (const folder of ["Agent Deck", "Agent Deck/Answers"]) await serializeNote(plugin, folder, async () => {
     if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
   });

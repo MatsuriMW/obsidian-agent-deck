@@ -7,6 +7,7 @@ import { agentIcon } from "../icons.js";
 import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "../host-bridge.js";
 import { t, currentLanguage, listCustomLocales } from "../i18n.js";
 import { getAvailableUpdate } from "../update-check.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
 
 export function aboutArchitectureMermaid(lang) {
   if (lang === "en") {
@@ -152,7 +153,7 @@ export function renderAboutDiagram(tab, el) {
     tab._aboutComp?.unload?.();
     tab._aboutComp = new Comp();
     tab._aboutComp.load();
-    Renderer.render(tab.plugin.app, md, el, "", tab._aboutComp).catch(() => {
+    Renderer.render(resolveKernelContext(tab.plugin).host.app, md, el, "", tab._aboutComp).catch(() => {
       el.empty();
       el.createEl("pre", { cls: "ad-about-diagram__raw", text: md.replace(/^```mermaid\n|\n```$/g, "") });
     });

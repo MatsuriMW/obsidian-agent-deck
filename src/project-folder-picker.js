@@ -1,27 +1,28 @@
 // Shared project-folder attribution, validation, and picker UI for delegation and workbench modals.
 
-import { ancestorLines } from "./delegation.js";
+import { ancestorLines } from "./outline.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectCandidatesFromTask, projectFolderEntries, projectKey, rememberProjectFolder, resolveProjectForTask, sameFolder, suggestProjectForTask } from "./project-folders.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function collectFolderOptions(settings, plugin) {
   const entries = projectFolderEntries(settings);
-  const recent = (plugin?.projectFolderSuggestions?.(8) || [])
+  const recent = (resolveKernelContext(plugin).delegation?.projectFolderSuggestions?.(8) || [])
     .filter((r) => r?.path && !entries.some((e) => sameFolder(e.path, r.path)));
   return { entries, recent };
 }
 
 export function resolveTaskProjectState(plugin, path, lines, block, { preferredCwd = "" } = {}) {
   const contextLines = ancestorLines(lines, block.start);
-  const projectHint = plugin.settings?.autoProjectFolder === false ? null : resolveProjectForTask({
-    settings: plugin.settings,
+  const projectHint = resolveKernelContext(plugin).host.settings?.autoProjectFolder === false ? null : resolveProjectForTask({
+    settings: resolveKernelContext(plugin).host.settings,
     notePath: path,
     contextLines,
     blockText: block.text,
   });
   const projectSuggest = suggestProjectForTask({
-    settings: plugin.settings,
-    recent: plugin.projectFolderSuggestions?.(8) || [],
+    settings: resolveKernelContext(plugin).host.settings,
+    recent: resolveKernelContext(plugin).delegation.projectFolderSuggestions?.(8) || [],
     notePath: path,
     contextLines,
     blockText: block.text,
@@ -33,13 +34,13 @@ export function resolveTaskProjectState(plugin, path, lines, block, { preferredC
   // probably another project; surface it instead of silently using the note path.
   let projectAlt = null;
   if (projectHint && !projectConflict) {
-    const registered = new Set(projectFolderEntries(plugin.settings).map((e) => projectKey(e.name)));
+    const registered = new Set(projectFolderEntries(resolveKernelContext(plugin).host.settings).map((e) => projectKey(e.name)));
     const hintKey = projectKey(projectHint.name);
     projectAlt = projectCandidatesFromTask({ blockText: block.text })
       .find((name) => {
         const key = projectKey(name);
         if (!key || key === hintKey || registered.has(key)) return false;
-        return !plugin.app?.metadataCache?.getFirstLinkpathDest?.(name, path);
+        return !resolveKernelContext(plugin).host.app?.metadataCache?.getFirstLinkpathDest?.(name, path);
       }) || null;
   }
   let cwd = projectConflict ? projectSuggest.path : (projectHint ? projectHint.path : "");
@@ -47,15 +48,15 @@ export function resolveTaskProjectState(plugin, path, lines, block, { preferredC
   let selectedName = "";
   if (!cwd && preferredCwd) {
     const normPref = normalizeProjectFolder(preferredCwd);
-    if (normPref && folderExists(normPref) && !sameFolder(normPref, plugin.vaultPath)) {
+    if (normPref && folderExists(normPref) && !sameFolder(normPref, resolveKernelContext(plugin).host.vaultPath)) {
       cwd = normPref;
-      const entries = projectFolderEntries(plugin.settings);
+      const entries = projectFolderEntries(resolveKernelContext(plugin).host.settings);
       const regHit = entries.find((e) => sameFolder(e.path, normPref));
       if (regHit) {
         selectedName = regHit.name;
       } else {
         customCwd = true;
-        const recentHit = (plugin.projectFolderSuggestions?.(8) || []).find((r) => sameFolder(r.path, normPref));
+        const recentHit = (resolveKernelContext(plugin).delegation.projectFolderSuggestions?.(8) || []).find((r) => sameFolder(r.path, normPref));
         selectedName = recentHit?.name || normPref.split("/").pop() || "";
       }
     }
@@ -64,7 +65,7 @@ export function resolveTaskProjectState(plugin, path, lines, block, { preferredC
 }
 
 export function projectNameForSelection(plugin, state, cwd = "") {
-  return (projectFolderEntries(plugin?.settings).find((e) => sameFolder(e.path, cwd))?.name)
+  return (projectFolderEntries(resolveKernelContext(plugin).host?.settings).find((e) => sameFolder(e.path, cwd))?.name)
     || (state?.projectSuggest && sameFolder(state.projectSuggest.path, cwd) ? state.projectSuggest.name : "")
     || (state?.projectHint && sameFolder(state.projectHint.path, cwd) ? state.projectHint.name : "")
     || (state?.selectedName && state?.cwd && sameFolder(state.cwd, cwd) ? state.selectedName : "");
@@ -86,7 +87,7 @@ export function validateSelectedProjectState(plugin, state) {
     state.cwd = norm;
     state.cwdError = "";
   }
-  const explicitVault = sameFolder(norm, plugin?.vaultPath || "");
+  const explicitVault = sameFolder(norm, resolveKernelContext(plugin).host?.vaultPath || "");
   return {
     ok: true,
     cwd: norm,
@@ -96,7 +97,7 @@ export function validateSelectedProjectState(plugin, state) {
 }
 
 export function renderProjectFolderPicker(parent, plugin, state, { compact = false, onRender } = {}) {
-  const { entries, recent } = collectFolderOptions(plugin.settings, plugin);
+  const { entries, recent } = collectFolderOptions(resolveKernelContext(plugin).host.settings, plugin);
   const pf = parent.createDiv({ cls: "ad-field" });
   pf.createDiv({ cls: "ad-field__label", text: t("项目文件夹") });
   const sel = pf.createEl("select", { cls: "ad-input" });
@@ -167,7 +168,7 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
     const browseRow = pf.createDiv({ cls: "ad-btnrow" });
     const browseBtn = browseRow.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("浏览目录…"), attr: { type: "button" } });
     browseBtn.onclick = async () => {
-      const picked = await pickNativeFolder(state.cwd || plugin.vaultPath || "");
+      const picked = await pickNativeFolder(state.cwd || resolveKernelContext(plugin).host.vaultPath || "");
       if (!picked) return;
       const reg = entries.find((e) => sameFolder(e.path, picked));
       const rec = recent.find((r) => sameFolder(r.path, picked));
@@ -185,7 +186,7 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
 
   let inlineErr = null;
   if (compact && (state.customCwd || sel.value === "__custom")) {
-    const input = pf.createEl("input", { cls: "ad-input", attr: { placeholder: plugin.vaultPath || "", value: state.cwd || "" } });
+    const input = pf.createEl("input", { cls: "ad-input", attr: { placeholder: resolveKernelContext(plugin).host.vaultPath || "", value: state.cwd || "" } });
     inlineErr = pf.createDiv({ cls: "ad-hint", text: state.cwdError || "" });
     if (!state.cwdError) inlineErr.hidden = true;
     input.oninput = () => {
@@ -230,7 +231,7 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
     const row = pf.createDiv({ cls: "ad-btnrow" });
     const use = row.createEl("button", { cls: "ad-btn ad-btn--soft", text: t("用任务的项目并记住"), attr: { type: "button" } });
     use.onclick = async () => {
-      if (rememberProjectFolder(plugin.settings, hint.name, hint.path)) await plugin.saveSettings?.();
+      if (rememberProjectFolder(resolveKernelContext(plugin).host.settings, hint.name, hint.path)) await resolveKernelContext(plugin).host.saveSettings?.();
       state.cwd = hint.path;
       state.customCwd = false;
       state.projectHint = null;
@@ -257,7 +258,7 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
     const row = pf.createDiv({ cls: "ad-btnrow" });
     const use = row.createEl("button", { cls: "ad-btn ad-btn--soft", text: t("使用并记住"), attr: { type: "button" } });
     use.onclick = async () => {
-      if (rememberProjectFolder(plugin.settings, hint.name, hint.path)) await plugin.saveSettings?.();
+      if (rememberProjectFolder(resolveKernelContext(plugin).host.settings, hint.name, hint.path)) await resolveKernelContext(plugin).host.saveSettings?.();
       state.cwd = hint.path;
       state.customCwd = false;
       state.projectHint = null;

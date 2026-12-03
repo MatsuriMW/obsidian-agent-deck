@@ -16,6 +16,7 @@ import {
 } from "./context-core/note-hygiene.js";
 import { stripTaskMention, mentionTrigger } from "./task-mentions.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { ancestorLines, extractWikilinkRefs };
 
@@ -184,14 +185,14 @@ function remainingHeadingToc(allLines, fromIdx, maxItems = 6, aiLines = null) {
 }
 
 export function isMemoryLinkPath(plugin, path) {
-  const dream = plugin?.settings?.dream;
+  const dream = resolveKernelContext(plugin).host?.settings?.dream;
   return isGeneratedVaultFile(path, "", buildGeneratedMatchers({ memoryDir: dream?.dir, dreamPath: dream?.path })).isMemoryStore;
 }
 
 async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode = false } = {}) {
   const empty = { section: "", inlined: 0, omitted: [], omittedPrivate: 0, privatePaths: new Set(), warnings: [] };
-  if (!refs.length || !plugin?.readNote || !plugin?.app?.metadataCache?.getFirstLinkpathDest) return empty;
-  const excludedDirs = plugin?.settings?.delegate?.excludedDirs || [];
+  if (!refs.length || !resolveKernelContext(plugin).host?.readNote || !resolveKernelContext(plugin).host?.app?.metadataCache?.getFirstLinkpathDest) return empty;
+  const excludedDirs = resolveKernelContext(plugin).host?.settings?.delegate?.excludedDirs || [];
   const snippets = [];
   const memorySnippets = [];
   const omitted = [];
@@ -202,7 +203,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
   const seen = new Set();
   const rawCache = new Map();
   for (const ref of refs) {
-    const dest = plugin.app.metadataCache.getFirstLinkpathDest(ref.target, file?.path || "");
+    const dest = resolveKernelContext(plugin).host.app.metadataCache.getFirstLinkpathDest(ref.target, file?.path || "");
     if (!dest?.path || dest.extension !== "md") continue;
     if (dest.path === file?.path && !ref.subpath) continue;
     // 技能卡由派发侧单独预览和注入。
@@ -221,7 +222,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
     try {
       let raw = rawCache.get(dest.path);
       if (raw == null) {
-        raw = await plugin.readNote(dest.path);
+        raw = await resolveKernelContext(plugin).host.readNote(dest.path);
         rawCache.set(dest.path, raw);
       }
       if (isPrivateFrontmatter(raw)) {
@@ -515,7 +516,7 @@ export function createContextBundle(plugin, {
   contextBudgetTokens = null,
   entryMapMode = false,
 } = {}) {
-  const c = plugin?.settings?.delegate || {};
+  const c = resolveKernelContext(plugin).host?.settings?.delegate || {};
   const budgetTokens = contextBudgetTokens != null
     ? Number(contextBudgetTokens) || 0
     : (c.contextBudgetTokens != null ? Number(c.contextBudgetTokens) || 0 : DEFAULT_PERIPHERAL_TOKEN_BUDGET);

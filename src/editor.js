@@ -12,7 +12,8 @@
 //     double-click or ⌘-click picks the agent, drag it onto an agent card to delegate.
 
 import { Decoration, WidgetType, ViewPlugin, EditorView } from "@codemirror/view";
-import { RangeSetBuilder, StateEffect } from "@codemirror/state";
+import { RangeSetBuilder } from "@codemirror/state";
+import { refreshEffect, dispatchRefresh } from "./editor-refresh.js";
 import * as J from "./journal.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { lattice } from "./lattice.js";
@@ -32,9 +33,9 @@ import {
   dndHandlers,
   GripWidget,
 } from "./editor-drag-bridge.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export { SESSION_MIME, ITEM_MIME, setDrop, dropField };
-export const refreshEffect = StateEffect.define();
+export { SESSION_MIME, ITEM_MIME, setDrop, dropField, refreshEffect, dispatchRefresh };
 
 function sigFor(x) {
   if (!x) return "none";
@@ -303,13 +304,13 @@ class LineProgressWidget extends WidgetType {
       if (!sid && !jobId) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (jobId && this.plugin.jobs?.[jobId]) this.plugin.openJob(jobId, sid);
-      else if (sid) this.plugin.openSessionBySid(sid, el.dataset.agent || "claude");
+      if (jobId && resolveKernelContext(this.plugin).delegation.jobs?.[jobId]) resolveKernelContext(this.plugin).delegation.openJob(jobId, sid);
+      else if (sid) resolveKernelContext(this.plugin).delegation.openSessionBySid(sid, el.dataset.agent || "claude");
     });
     el.addEventListener("contextmenu", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      this.plugin.taskActions(this.path, this.line, ev);
+      resolveKernelContext(this.plugin).delegation.taskActions(this.path, this.line, ev);
     });
     paintLineProgress(el, this.info);
     return el;
@@ -337,7 +338,7 @@ function saidHandlers(plugin) {
         const k = w === own ? J.parseLink(lineText) : null;
         if (k && k.sid) {
           ev.preventDefault();
-          plugin.openSession(k.agent || "claude", k.sid);
+          resolveKernelContext(plugin).delegation.openSession(k.agent || "claude", k.sid);
           return true;
         }
         if (w < own && lineText.trim()) break;
@@ -354,15 +355,15 @@ export function buildDecorations(view, plugin, {
   PillClass = PillWidget,
 } = {}) {
   const builder = new BuilderClass();
-  const info = view.state.field(plugin.editorInfoField, false);
+  const info = view.state.field(resolveKernelContext(plugin).host.editorInfoField, false);
   const path = info && info.file && info.file.path;
-  if (!path || !plugin.settings.showEditorPills) return builder.finish();
+  if (!path || !resolveKernelContext(plugin).host.settings.showEditorPills) return builder.finish();
   const doc = view.state.doc;
-  const map = plugin.lineMap(path, doc);
+  const map = resolveKernelContext(plugin).delegation.lineMap(path, doc);
   const seen = new Set();
   const sel = view.state.selection.main;
   // 委派箭头只放在最近用过的那个编辑器的光标行上：点到侧栏面板里再回来，它还在
-  const cursorLine = plugin._lastEditor === view && sel.empty ? doc.lineAt(sel.head).number - 1 : -1;
+  const cursorLine = resolveKernelContext(plugin).ui._lastEditor === view && sel.empty ? doc.lineAt(sel.head).number - 1 : -1;
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     while (pos <= to) {
@@ -371,10 +372,10 @@ export function buildDecorations(view, plugin, {
       if (!seen.has(n)) {
         seen.add(n);
         const text = line.text;
-        const job = plugin.jobAtLine(path, n, text);
+        const job = resolveKernelContext(plugin).delegation.jobAtLine(path, n, text);
         const session = map.sessionByParent.get(n) || null;
         // 螺旋日程已接管进度显示时，行尾不重复画 pill。
-        if ((session || job?.sessionId) && plugin.nautilusOwnsLine(text, session || { sid: job.sessionId }, job?.destination !== "background")) { if (line.to >= to) break; pos = line.to + 1; continue; }
+        if ((session || job?.sessionId) && resolveKernelContext(plugin).delegation.nautilusOwnsLine(text, session || { sid: job.sessionId }, job?.destination !== "background")) { if (line.to >= to) break; pos = line.to + 1; continue; }
         let state = null;
         if (job && ["starting", "running"].includes(job.state)) state = { kind: job.state === "starting" ? "starting" : "running", job };
         else if (job && job.state === "needs-approval") state = { kind: "needs-approval", job, session };
@@ -392,7 +393,7 @@ export function buildDecorations(view, plugin, {
         // A finished task keeps no status pill: 「正在执行」「等你」 under a line
         // that is already marked DONE is only noise.
         if (job?.destination === "background" && state?.kind === "done") state = null;
-        const prog = line.length < 2000 && plugin.lineProgressInfo ? plugin.lineProgressInfo(text, map.lines, n, session, job) : null;
+        const prog = line.length < 2000 && resolveKernelContext(plugin).tracking.lineProgressInfo ? resolveKernelContext(plugin).tracking.lineProgressInfo(text, map.lines, n, session, job) : null;
         if (!prog && typeof DecorationClass.line === "function" && (RESULT_LINE_RE.test(text) || SUB_LINE_RE.test(text))) {
           builder.add(line.from, line.from, DecorationClass.line({ class: "ad-said" }));
         }
@@ -404,7 +405,7 @@ export function buildDecorations(view, plugin, {
         // 光标所在的段落都出委派箭头：任务行、AI 记录行（💬 / ⏱ / 🔗 回传日志）、普通段落一视同仁，
         // 顶层的 AI 记录父行也照给。RangeSetBuilder 要求按 from/side 递增加入：行尾小图标与折叠/视图切换按钮（side 1..4）
         // 紧跟标题文字同行显示，全宽进度条或后台进度块置于最后（side: 6）单独换落下一行，避免把标题小箭头挤到下一行。
-        if (n === cursorLine && plugin.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
+        if (n === cursorLine && resolveKernelContext(plugin).host.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
           builder.add(line.to, line.to, DecorationClass.widget({ widget: new GripClass(plugin, path, n, text), side: 1, block: false }));
         }
         if (prog) {
@@ -426,7 +427,7 @@ const SIMPLE_BULLET_RE = /^\s*(?:[-*+]|\d+[.)])\s/;
 
 function cursorLineOf(view, plugin) {
   const sel = view.state.selection.main;
-  return plugin._lastEditor === view && sel.empty ? view.state.doc.lineAt(sel.head).number - 1 : -1;
+  return resolveKernelContext(plugin).ui._lastEditor === view && sel.empty ? view.state.doc.lineAt(sel.head).number - 1 : -1;
 }
 
 function lineHasGripTarget(doc, lineZero) {
@@ -438,14 +439,14 @@ function lineHasGripTarget(doc, lineZero) {
 export function createEditorExtension(plugin) {
   const pluginClass = class {
     constructor(view) {
-      if (view.hasFocus) plugin._lastEditor = view;
+      if (view.hasFocus) resolveKernelContext(plugin).ui._lastEditor = view;
       this._cursorLine = cursorLineOf(view, plugin);
       this.decorations = buildDecorations(view, plugin);
     }
     update(update) {
-      if (update.focusChanged && update.view.hasFocus && plugin._lastEditor !== update.view) {
-        const prev = plugin._lastEditor;
-        plugin._lastEditor = update.view;
+      if (update.focusChanged && update.view.hasFocus && resolveKernelContext(plugin).ui._lastEditor !== update.view) {
+        const prev = resolveKernelContext(plugin).ui._lastEditor;
+        resolveKernelContext(plugin).ui._lastEditor = update.view;
         if (prev && prev !== update.view) { try { prev.dispatch({ effects: refreshEffect.of(null) }); } catch { /* closed */ } }
       }
       const refresh = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshEffect)));
@@ -458,30 +459,22 @@ export function createEditorExtension(plugin) {
         const nextLine = cursorLineOf(update.view, plugin);
         const prevLine = this._cursorLine;
         this._cursorLine = nextLine;
-        if (nextLine === prevLine || plugin.settings.dragGrip === false) return;
+        if (nextLine === prevLine || resolveKernelContext(plugin).host.settings.dragGrip === false) return;
         const doc = update.view.state.doc;
         if (!lineHasGripTarget(doc, prevLine) && !lineHasGripTarget(doc, nextLine)) return;
         this.decorations = buildDecorations(update.view, plugin);
       }
     }
   };
-  if (typeof plugin?.register === "function" && !plugin._listDragBridgeInstalled) {
-    plugin._listDragBridgeInstalled = true;
+  if (typeof resolveKernelContext(plugin).host?.register === "function" && !resolveKernelContext(plugin).ui._listDragBridgeInstalled) {
+    resolveKernelContext(plugin).ui._listDragBridgeInstalled = true;
     const off = installListDragBridge(plugin);
-    if (typeof off === "function") plugin.register(() => {
+    if (typeof off === "function") resolveKernelContext(plugin).host.register(() => {
       off();
-      plugin._listDragBridgeInstalled = false;
+      resolveKernelContext(plugin).ui._listDragBridgeInstalled = false;
     });
   }
   return [ViewPlugin.fromClass(pluginClass, { decorations: (v) => v.decorations }), dropField, dndHandlers(plugin), saidHandlers(plugin), aiRecordDisplayExtension(plugin, refreshEffect), taskBoardExtension(plugin, refreshEffect)];
-}
-
-export async function dispatchRefresh(plugin) {
-  plugin.app.workspace.iterateAllLeaves((leaf) => {
-    const view = leaf.view;
-    const cm = view && view.editor && view.editor.cm;
-    if (cm) { try { cm.dispatch({ effects: refreshEffect.of(null) }); } catch { /* closed */ } }
-  });
 }
 
 export function resolveListItemFromElement(lineEl, plugin, findView = EditorView.findFromDOM) {
@@ -489,7 +482,7 @@ export function resolveListItemFromElement(lineEl, plugin, findView = EditorView
   const cmEl = lineEl.closest?.(".cm-editor");
   const view = cmEl ? findView?.(cmEl) : null;
   if (!view?.state?.doc || typeof view.posAtDOM !== "function") return null;
-  const info = view.state.field?.(plugin.editorInfoField, false);
+  const info = view.state.field?.(resolveKernelContext(plugin).host.editorInfoField, false);
   const path = info?.file?.path;
   if (!path) return null;
   let pos = null;
@@ -539,7 +532,7 @@ export function installListDragBridge(plugin, {
 
   const flushPendingViews = () => {
     if (doc.body?.classList?.contains?.("ad-dragging-item")) return;
-    for (const v of plugin?.views || []) {
+    for (const v of resolveKernelContext(plugin).ui?.views || []) {
       if (v?._pendingRender && typeof v.render === "function") v.render();
     }
   };
@@ -689,7 +682,7 @@ export function installListDragBridge(plugin, {
       if (!meta.delegable) return;
       const dropItem = { path: item.path, line: item.line, lineText: item.lineText };
       setTimeout(() => {
-        plugin.delegateDrop?.(id, dropItem, card, { cli: Boolean(meta.cli), explicitAgent: true });
+        resolveKernelContext(plugin).delegation.delegateDrop?.(id, dropItem, card, { cli: Boolean(meta.cli), explicitAgent: true });
       }, 0);
       return;
     }
@@ -705,7 +698,7 @@ export function installListDragBridge(plugin, {
         state: card.dataset.state || "",
       };
       setTimeout(() => {
-        plugin.bindItemToSession?.(dropItem, sessionData, { direct: Boolean(e.altKey) });
+        resolveKernelContext(plugin).delegation.bindItemToSession?.(dropItem, sessionData, { direct: Boolean(e.altKey) });
       }, 0);
     }
   };

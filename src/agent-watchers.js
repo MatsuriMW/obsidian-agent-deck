@@ -3,13 +3,13 @@
 import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
-import {
-  cursorEventsDir, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper,
-  traeEventsDir, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper,
-  grokBotPersistenceDir, museCacheDir,
-} from "./readers.js";
+import { cursorEventsDir, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper } from "./adapters/cursor-sessions.js";
+import { traeEventsDir, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper } from "./adapters/trae-sessions.js";
+import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
+import { museCacheDir } from "./adapters/muse-sessions.js";
 import { listCustomTrackingAgents, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const HOOK_AGENT_SPECS = {
   trae: {
@@ -60,12 +60,12 @@ export function watchAgentDir(plugin, key, dir, agent) {
   const timerKey = `_${key}WatchTimer`;
   const watcherKey = `_${key}Watcher`;
   const schedule = () => {
-    if (plugin._unloaded) return;
+    if (resolveKernelContext(plugin).host._unloaded) return;
     clearTimeout(plugin[timerKey]);
     plugin[timerKey] = setTimeout(() => {
-      if (plugin._unloaded) return;
-      if (plugin._scanning) return schedule();
-      Promise.resolve(plugin.scanNow(false, { agent })).catch(() => {});
+      if (resolveKernelContext(plugin).host._unloaded) return;
+      if (resolveKernelContext(plugin).tracking._scanning) return schedule();
+      Promise.resolve(resolveKernelContext(plugin).tracking.scanNow(false, { agent })).catch(() => {});
     }, 350);
   };
   try {
@@ -75,9 +75,9 @@ export function watchAgentDir(plugin, key, dir, agent) {
 
 export function watchCursorEvents(plugin) {
   closeAgentWatcher(plugin, "cursor");
-  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false || !plugin.agentEnabled("cursor")) return;
+  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("cursor")) return;
   try {
-    const st = plugin.cursorHooksStatus();
+    const st = resolveKernelContext(plugin).tracking.cursorHooksStatus();
     if (st.installed && st.outdated) installCursorHooksHelper();
   } catch { /* ignore hook refresh errors */ }
   watchAgentDir(plugin, "cursor", cursorEventsDir(), "cursor");
@@ -89,9 +89,9 @@ export function closeCursorWatcher(plugin) {
 
 export function watchTraeEvents(plugin) {
   closeAgentWatcher(plugin, "trae");
-  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false || !plugin.agentEnabled("trae")) return;
+  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("trae")) return;
   try {
-    const st = plugin.traeHooksStatus();
+    const st = resolveKernelContext(plugin).tracking.traeHooksStatus();
     if (st.installed && st.outdated) installTraeHooksHelper();
   } catch { /* ignore hook refresh errors */ }
   watchAgentDir(plugin, "trae", traeEventsDir(), "trae");
@@ -103,9 +103,9 @@ export function closeTraeWatcher(plugin) {
 
 export function watchGrokBotPersistence(plugin) {
   closeAgentWatcher(plugin, "grok");
-  const tracked = Array.isArray(plugin.settings.grokBotTrackedBotIds) ? plugin.settings.grokBotTrackedBotIds.filter(Boolean) : [];
-  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false || !plugin.agentEnabled("grokbot") || !tracked.length) return;
-  watchAgentDir(plugin, "grok", plugin.settings.grokBotPersistenceDir || grokBotPersistenceDir(), "grokbot");
+  const tracked = Array.isArray(resolveKernelContext(plugin).host.settings.grokBotTrackedBotIds) ? resolveKernelContext(plugin).host.settings.grokBotTrackedBotIds.filter(Boolean) : [];
+  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("grokbot") || !tracked.length) return;
+  watchAgentDir(plugin, "grok", resolveKernelContext(plugin).host.settings.grokBotPersistenceDir || grokBotPersistenceDir(), "grokbot");
 }
 
 export function closeGrokBotWatcher(plugin) {
@@ -114,10 +114,10 @@ export function closeGrokBotWatcher(plugin) {
 
 export function watchMuseCache(plugin) {
   closeAgentWatcher(plugin, "muse");
-  const configured = Array.isArray(plugin.settings.museTrackedIds) ? plugin.settings.museTrackedIds : ["hatch-main"];
+  const configured = Array.isArray(resolveKernelContext(plugin).host.settings.museTrackedIds) ? resolveKernelContext(plugin).host.settings.museTrackedIds : ["hatch-main"];
   const tracked = configured.map((x) => String(x || "").trim()).filter(Boolean);
-  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false || !plugin.agentEnabled("muse") || !tracked.length) return;
-  watchAgentDir(plugin, "muse", plugin.settings.museCacheDir || museCacheDir(), "muse");
+  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("muse") || !tracked.length) return;
+  watchAgentDir(plugin, "muse", resolveKernelContext(plugin).host.settings.museCacheDir || museCacheDir(), "muse");
 }
 
 export function closeMuseWatcher(plugin) {
@@ -125,24 +125,24 @@ export function closeMuseWatcher(plugin) {
 }
 
 export function closeCustomTrackingWatchers(plugin) {
-  if (plugin._customTrackingTimers instanceof Map) {
-    for (const timer of plugin._customTrackingTimers.values()) clearTimeout(timer);
-    plugin._customTrackingTimers.clear();
+  if (resolveKernelContext(plugin).tracking._customTrackingTimers instanceof Map) {
+    for (const timer of resolveKernelContext(plugin).tracking._customTrackingTimers.values()) clearTimeout(timer);
+    resolveKernelContext(plugin).tracking._customTrackingTimers.clear();
   }
-  if (plugin._customTrackingWatchers instanceof Map) {
-    for (const w of plugin._customTrackingWatchers.values()) {
+  if (resolveKernelContext(plugin).tracking._customTrackingWatchers instanceof Map) {
+    for (const w of resolveKernelContext(plugin).tracking._customTrackingWatchers.values()) {
       try { w?.close(); } catch { /* already closed */ }
     }
-    plugin._customTrackingWatchers.clear();
+    resolveKernelContext(plugin).tracking._customTrackingWatchers.clear();
   }
 }
 
 export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = false } = {}) {
   if (!onlyAgent && !onlyMissing) closeCustomTrackingWatchers(plugin);
-  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false) return;
-  const watchers = (plugin._customTrackingWatchers ||= new Map());
-  const timers = (plugin._customTrackingTimers ||= new Map());
-  for (const entry of listCustomTrackingAgents(plugin.settings)) {
+  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return;
+  const watchers = (resolveKernelContext(plugin).tracking._customTrackingWatchers ||= new Map());
+  const timers = (resolveKernelContext(plugin).tracking._customTrackingTimers ||= new Map());
+  for (const entry of listCustomTrackingAgents(resolveKernelContext(plugin).host.settings)) {
     if (onlyAgent && entry.id !== onlyAgent) continue;
     if (onlyAgent) {
       clearTimeout(timers.get(entry.id));
@@ -150,7 +150,7 @@ export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = 
       try { watchers.get(entry.id)?.close(); } catch { /* already closed */ }
       watchers.delete(entry.id);
     }
-    if (entry.enabled === false || !plugin.agentEnabled?.(entry.id)) continue;
+    if (entry.enabled === false || !resolveKernelContext(plugin).tracking.agentEnabled?.(entry.id)) continue;
     if (onlyMissing && watchers.has(entry.id)) continue;
     const target = resolveCustomTrackingPath(entry);
     if (!target || !fs.existsSync(target)) continue;
@@ -159,12 +159,12 @@ export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = 
       if (fs.statSync(target).isFile()) watchDir = path.dirname(target);
     } catch { continue; }
     const schedule = () => {
-      if (plugin._unloaded) return;
+      if (resolveKernelContext(plugin).host._unloaded) return;
       clearTimeout(timers.get(entry.id));
       timers.set(entry.id, setTimeout(() => {
-        if (plugin._unloaded) return;
-        if (plugin._scanning) return schedule();
-        Promise.resolve(plugin.scanNow(false, { agent: entry.id })).catch(() => {});
+        if (resolveKernelContext(plugin).host._unloaded) return;
+        if (resolveKernelContext(plugin).tracking._scanning) return schedule();
+        Promise.resolve(resolveKernelContext(plugin).tracking.scanNow(false, { agent: entry.id })).catch(() => {});
       }, 350));
     };
     const watchOpts = (process.platform === "darwin" || process.platform === "win32")
@@ -191,10 +191,10 @@ export function refreshAgentWatchers(plugin, { agent = "", onlyMissing = false, 
   const allow = agent ? new Set([agent]) : Array.isArray(agents) ? new Set(agents) : null;
   for (const entry of WATCHED_AGENTS) {
     if (allow && !allow.has(entry.agent)) continue;
-    if (onlyMissing && (plugin[entry.watcherKey] || !plugin.agentEnabled?.(entry.agent))) continue;
+    if (onlyMissing && (plugin[entry.watcherKey] || !resolveKernelContext(plugin).tracking.agentEnabled?.(entry.agent))) continue;
     entry.watch(plugin);
   }
-  const customIds = new Set(listCustomTrackingAgents(plugin.settings).map((e) => e.id));
+  const customIds = new Set(listCustomTrackingAgents(resolveKernelContext(plugin).host.settings).map((e) => e.id));
   if (!allow) {
     watchCustomTrackingDirs(plugin, { onlyMissing });
   } else {
@@ -215,9 +215,9 @@ function dismissHookPromptNotice(plugin, spec) {
 }
 
 function markPrompted(plugin, spec) {
-  if (!plugin.settings[spec.promptedKey]) {
-    plugin.settings[spec.promptedKey] = true;
-    plugin.saveSettings().catch(() => {});
+  if (!resolveKernelContext(plugin).host.settings[spec.promptedKey]) {
+    resolveKernelContext(plugin).host.settings[spec.promptedKey] = true;
+    resolveKernelContext(plugin).host.saveSettings().catch(() => {});
   }
 }
 
@@ -227,9 +227,9 @@ function installAgentHooks(plugin, key) {
   dismissHookPromptNotice(plugin, spec);
   markPrompted(plugin, spec);
   spec.watchFn(plugin);
-  plugin.notice(spec.installedMsg(res));
-  if (plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) plugin.settingTab.display();
-  plugin.scanNow(false).catch(() => {});
+  resolveKernelContext(plugin).host.notice(spec.installedMsg(res));
+  if (resolveKernelContext(plugin).host.app.setting?.activeTab === resolveKernelContext(plugin).ui.settingTab && resolveKernelContext(plugin).ui.settingTab.containerEl?.isConnected) resolveKernelContext(plugin).ui.settingTab.display();
+  resolveKernelContext(plugin).tracking.scanNow(false).catch(() => {});
   return res;
 }
 
@@ -238,33 +238,33 @@ function uninstallAgentHooks(plugin, key) {
   const res = spec.uninstallHelper();
   dismissHookPromptNotice(plugin, spec);
   markPrompted(plugin, spec);
-  plugin.notice(spec.removedMsg());
+  resolveKernelContext(plugin).host.notice(spec.removedMsg());
   return res;
 }
 
 async function maybePromptAgentHooks(plugin, key, { NoticeClass = Notice, doc = typeof document !== "undefined" ? document : null } = {}) {
   const spec = HOOK_AGENT_SPECS[key];
-  if (plugin._unloaded || plugin[spec.promptingKey] || plugin[spec.noticeKey]) return false;
-  if (!plugin.agentEnabled(spec.agent) || plugin.settings[spec.promptedKey]) return false;
+  if (resolveKernelContext(plugin).host._unloaded || plugin[spec.promptingKey] || plugin[spec.noticeKey]) return false;
+  if (!resolveKernelContext(plugin).tracking.agentEnabled(spec.agent) || resolveKernelContext(plugin).host.settings[spec.promptedKey]) return false;
   const status = spec.statusFn(plugin);
   if (status.installed && !status.outdated) {
-    plugin.settings[spec.promptedKey] = true;
-    await plugin.saveSettings();
+    resolveKernelContext(plugin).host.settings[spec.promptedKey] = true;
+    await resolveKernelContext(plugin).host.saveSettings();
     return false;
   }
   plugin[spec.promptingKey] = true;
   try {
     if (!(await spec.runningFn(plugin))) return false;
-    if (plugin._unloaded || plugin.settings[spec.promptedKey] || !plugin.agentEnabled(spec.agent)) return false;
+    if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).host.settings[spec.promptedKey] || !resolveKernelContext(plugin).tracking.agentEnabled(spec.agent)) return false;
     const cur = spec.statusFn(plugin);
     if (cur.installed && !cur.outdated) {
-      plugin.settings[spec.promptedKey] = true;
-      await plugin.saveSettings();
+      resolveKernelContext(plugin).host.settings[spec.promptedKey] = true;
+      await resolveKernelContext(plugin).host.saveSettings();
       return false;
     }
-    plugin.settings[spec.promptedKey] = true;
-    await plugin.saveSettings();
-    if (plugin._unloaded || !doc) return false;
+    resolveKernelContext(plugin).host.settings[spec.promptedKey] = true;
+    await resolveKernelContext(plugin).host.saveSettings();
+    if (resolveKernelContext(plugin).host._unloaded || !doc) return false;
     const fragment = doc.createDocumentFragment();
     fragment.createEl("div", {
       text: cur.outdated ? spec.outdatedPrompt() : spec.freshPrompt(),
@@ -276,7 +276,7 @@ async function maybePromptAgentHooks(plugin, key, { NoticeClass = Notice, doc = 
     });
     installBtn.onclick = () => {
       dismissHookPromptNotice(plugin, spec);
-      try { spec.installOnPlugin(plugin); } catch (e) { plugin.notice(e?.message || String(e)); }
+      try { spec.installOnPlugin(plugin); } catch (e) { resolveKernelContext(plugin).host.notice(e?.message || String(e)); }
     };
     const laterBtn = actions.createEl("button", { text: t("暂不") });
     laterBtn.onclick = () => dismissHookPromptNotice(plugin, spec);

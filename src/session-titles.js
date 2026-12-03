@@ -4,6 +4,7 @@
 // fall back silently to the first prompt / task title without errors or surprise API prompts.
 import { cleanUserPrompt } from "./prompt-text.js";
 import { detectJournalProviders, runJournalModel } from "./llm.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const QUOTA_ERR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
 const MAX_CACHED_TITLES = 200;
@@ -63,14 +64,14 @@ export class SessionTitleManager {
   }
 
   cachedTitle(sid) {
-    return String(this.plugin.settings?.menuBarAutoTitles?.[sid]?.title || "").trim();
+    return String(resolveKernelContext(this.plugin).host.settings?.menuBarAutoTitles?.[sid]?.title || "").trim();
   }
 
   maybeQueue(sessions = []) {
-    if (!Array.isArray(sessions) || !sessions.length || this.plugin._unloaded) return;
+    if (!Array.isArray(sessions) || !sessions.length || resolveKernelContext(this.plugin).host._unloaded) return;
     const now = Date.now();
     if (now < this.quotaBlockedUntil) return;
-    const cfg = this.plugin.settings || {};
+    const cfg = resolveKernelContext(this.plugin).host.settings || {};
     if (!canRunSilently(cfg, this.detect)) return;
 
     for (const s of sessions) {
@@ -89,7 +90,7 @@ export class SessionTitleManager {
     if (this.running) return;
     this.running = true;
     try {
-      while (this.queue.length && !this.plugin._unloaded) {
+      while (this.queue.length && !resolveKernelContext(this.plugin).host._unloaded) {
         if (Date.now() < this.quotaBlockedUntil) {
           this.queue.length = 0;
           this.queued.clear();
@@ -100,23 +101,23 @@ export class SessionTitleManager {
         if (!s?.sid || s.clientTitle || this.cachedTitle(s.sid)) continue;
         this.attempted.set(s.sid, Date.now() + 15 * 60000);
         try {
-          const cfg = this.plugin.settings || {};
+          const cfg = resolveKernelContext(this.plugin).host.settings || {};
           const raw = await this.model(buildSessionTitlePrompt(s), cfg, { polish: true, automatic: true });
           const title = parseSessionTitleReply(raw);
           if (!title) continue;
-          const map = (this.plugin.settings.menuBarAutoTitles ||= {});
+          const map = (resolveKernelContext(this.plugin).host.settings.menuBarAutoTitles ||= {});
           map[s.sid] = { title, at: Date.now() };
           const keys = Object.keys(map);
           if (keys.length > MAX_CACHED_TITLES) {
             keys.sort((a, b) => (map[a]?.at || 0) - (map[b]?.at || 0));
             for (const old of keys.slice(0, keys.length - MAX_CACHED_TITLES)) delete map[old];
           }
-          await this.plugin.saveSettings?.();
-          this.plugin.menubar?.update?.(true);
+          await resolveKernelContext(this.plugin).host.saveSettings?.();
+          resolveKernelContext(this.plugin).ui.menubar?.update?.(true);
         } catch (e) {
           const msg = String(e?.message || e);
           if (QUOTA_ERR_RE.test(msg)) {
-            const min = Math.max(1, Number(this.plugin.settings?.autoLogCooldownMin) || 30);
+            const min = Math.max(1, Number(resolveKernelContext(this.plugin).host.settings?.autoLogCooldownMin) || 30);
             this.quotaBlockedUntil = Date.now() + min * 60000;
             this.queue.length = 0;
             this.queued.clear();

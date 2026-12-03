@@ -6,47 +6,48 @@ import { MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_PROFILE_FILE, STATE_TO_STATU
 import { extractSourceNotes, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
 import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "./memory-query-core.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export async function readDreamFile(dream, p) {
-  const file = dream.plugin.app.vault.getAbstractFileByPath(p);
-  return file ? dream.plugin.app.vault.read(file) : "";
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(p);
+  return file ? resolveKernelContext(dream.plugin).host.app.vault.read(file) : "";
 }
 
 export async function writeDreamFile(dream, p, text) {
-  const vault = dream.plugin.app.vault;
+  const vault = resolveKernelContext(dream.plugin).host.app.vault;
   const file = vault.getAbstractFileByPath(p);
   if (file) return vault.modify(file, text);
   const parts = p.split("/");
   parts.pop();
-  if (parts.length) await ensureVaultFolder(dream.plugin.app, parts.join("/"));
+  if (parts.length) await ensureVaultFolder(resolveKernelContext(dream.plugin).host.app, parts.join("/"));
   return vault.create(p, text);
 }
 
 export async function moveDreamVaultFile(dream, file, nextPath) {
   const parent = nextPath.split("/").slice(0, -1).join("/");
-  if (parent) await ensureVaultFolder(dream.plugin.app, parent);
-  if (typeof dream.plugin.app.fileManager?.renameFile === "function") {
-    await dream.plugin.app.fileManager.renameFile(file, nextPath);
+  if (parent) await ensureVaultFolder(resolveKernelContext(dream.plugin).host.app, parent);
+  if (typeof resolveKernelContext(dream.plugin).host.app.fileManager?.renameFile === "function") {
+    await resolveKernelContext(dream.plugin).host.app.fileManager.renameFile(file, nextPath);
     return;
   }
-  if (typeof dream.plugin.app.vault.rename === "function") {
-    await dream.plugin.app.vault.rename(file, nextPath);
+  if (typeof resolveKernelContext(dream.plugin).host.app.vault.rename === "function") {
+    await resolveKernelContext(dream.plugin).host.app.vault.rename(file, nextPath);
     return;
   }
-  const latestRaw = await dream.plugin.app.vault.read(file);
+  const latestRaw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
   await writeDreamFile(dream, nextPath, latestRaw);
-  if (typeof dream.plugin.app.vault.trash === "function") await dream.plugin.app.vault.trash(file, false);
+  if (typeof resolveKernelContext(dream.plugin).host.app.vault.trash === "function") await resolveKernelContext(dream.plugin).host.app.vault.trash(file, false);
 }
 
 export async function listDreamEntryPaths(dream) {
-  const folder = dream.plugin.app.vault.getAbstractFileByPath(dream.dir);
+  const folder = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(dream.dir);
   return (folder?.children || [])
     .map((c) => String(c?.path || ""))
     .filter((p) => p.endsWith(".md") && !isReservedMemoryFile(p));
 }
 
 export async function listDreamArchivedPaths(dream) {
-  const folder = dream.plugin.app.vault.getAbstractFileByPath(dream.archiveDir);
+  const folder = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(dream.archiveDir);
   return (folder?.children || [])
     .map((c) => String(c?.path || ""))
     .filter((p) => p.endsWith(".md"));
@@ -56,8 +57,8 @@ export async function loadDreamEntries(dream) {
   const out = [];
   for (const path of await listDreamEntryPaths(dream)) {
     try {
-      const file = dream.plugin.app.vault.getAbstractFileByPath(path);
-      const raw = file ? await dream.plugin.app.vault.read(file) : "";
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
+      const raw = file ? await resolveKernelContext(dream.plugin).host.app.vault.read(file) : "";
       const parsed = parseMemoryFile(raw);
       if (parsed && isPrivateFrontmatter(raw)) parsed.private = true;
       if (parsed) out.push({ ...parsed, path });
@@ -70,8 +71,8 @@ export async function loadDreamArchivedEntries(dream) {
   const out = [];
   for (const path of await listDreamArchivedPaths(dream)) {
     try {
-      const file = dream.plugin.app.vault.getAbstractFileByPath(path);
-      const parsed = file ? parseMemoryFile(await dream.plugin.app.vault.read(file)) : null;
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
+      const parsed = file ? parseMemoryFile(await resolveKernelContext(dream.plugin).host.app.vault.read(file)) : null;
       if (parsed) out.push({ ...parsed, path, archived: true });
     } catch (e) { console.error("[agent-deck] 读取已归档记忆失败", path, e); }
   }
@@ -80,7 +81,7 @@ export async function loadDreamArchivedEntries(dream) {
 
 export function resolveDreamSourceNotes(dream, sources = [], evidence = []) {
   const links = extractSourceNotes(sources, evidence);
-  const cache = dream.plugin.app.metadataCache;
+  const cache = resolveKernelContext(dream.plugin).host.app.metadataCache;
   if (typeof cache?.getFirstLinkpathDest !== "function") return links;
   return links.filter((lnk) => {
     const inner = String(lnk || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
@@ -93,7 +94,7 @@ export function inferDreamProjectName(dream, text = "", evidence = []) {
     const m = /\[\[(?:areas|projects)\/([^\]|/#]+)/i.exec(String(s));
     if (m && !/^[0-9a-f-]{16,}$/i.test(m[1])) return m[1];
   }
-  const knownProjects = Object.keys(dream.plugin.settings?.projectFolders || {});
+  const knownProjects = Object.keys(resolveKernelContext(dream.plugin).host.settings?.projectFolders || {});
   if (!knownProjects.length) return "";
   const low = String(text || "").toLowerCase();
   const normText = normalizeProjectKey(text);
@@ -166,12 +167,12 @@ export async function writeDreamEntry(dream, memory, evidence = [], state = "有
 }
 
 export async function reconcileDreamEntryFile(dream, file) {
-  if (!file || !dream.isEntryPath(file.path) || !dream.plugin.app.vault.getAbstractFileByPath(file.path)) return false;
+  if (!file || !dream.isEntryPath(file.path) || !resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(file.path)) return false;
   try {
-    const raw = await dream.plugin.app.vault.read(file);
+    const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
     const next = reconcileMemoryFile(raw);
     if (!next || next === raw) return false;
-    await dream.plugin.app.vault.modify(file, next);
+    await resolveKernelContext(dream.plugin).host.app.vault.modify(file, next);
     dream.invalidateContextCache();
     return true;
   } catch (e) {
@@ -181,9 +182,9 @@ export async function reconcileDreamEntryFile(dream, file) {
 }
 
 export async function setDreamEntryState(dream, path, state, { supersededBy = "", expected = null } = {}) {
-  const file = dream.plugin.app.vault.getAbstractFileByPath(path);
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return false;
-  const raw = await dream.plugin.app.vault.read(file);
+  const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
   const entry = parseMemoryFile(raw);
   if (!entry || (expected && memoryRevision(entry, { evidence: true }) !== memoryRevision(expected, { evidence: true }))) return false;
   if (state === "有效" && entry.scopePending) return false;
@@ -269,12 +270,12 @@ export async function appendDreamLog(dream, { action = "Update", summary = "", i
 }
 
 export async function addDreamEntryLinks(dream, path, field, links = []) {
-  const file = dream.plugin.app.vault.getAbstractFileByPath(path);
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return false;
-  const raw = await dream.plugin.app.vault.read(file);
+  const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
   const next = appendFrontmatterLinks(raw, field, links);
   if (!next || next === raw) return false;
-  await dream.plugin.app.vault.modify(file, next);
+  await resolveKernelContext(dream.plugin).host.app.vault.modify(file, next);
   dream.invalidateContextCache();
   return true;
 }
@@ -289,12 +290,12 @@ export async function clearDreamConflictEdges(dream, targetPath, peerPaths = nul
   const candidates = Array.isArray(peerPaths) ? peerPaths : await listDreamEntryPaths(dream);
   for (const peerPath of candidates) {
     if (!peerPath || peerPath === p) continue;
-    const peerFile = dream.plugin.app.vault.getAbstractFileByPath(peerPath);
+    const peerFile = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(peerPath);
     if (!peerFile) continue;
-    const raw = await dream.plugin.app.vault.read(peerFile);
+    const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(peerFile);
     const next = removeFrontmatterLinks(raw, "conflicts_with", targets);
     if (!next || next === raw) continue;
-    await dream.plugin.app.vault.modify(peerFile, next);
+    await resolveKernelContext(dream.plugin).host.app.vault.modify(peerFile, next);
     cleared++;
   }
   if (cleared > 0) dream.invalidateContextCache();
@@ -302,9 +303,9 @@ export async function clearDreamConflictEdges(dream, targetPath, peerPaths = nul
 }
 
 export async function updateDreamEntry(dream, path, patch = {}) {
-  const file = dream.plugin.app.vault.getAbstractFileByPath(path);
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return false;
-  const raw = await dream.plugin.app.vault.read(file);
+  const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
   const cur = parseMemoryFile(raw);
   if (!cur || (patch.expected && memoryRevision(cur, { evidence: true }) !== memoryRevision(patch.expected, { evidence: true }))) return false;
   if (isProposedMemory(cur) && (cur.revisionTargets.length || cur.glossaryTerm) && patch.verified === true) return false;
@@ -447,9 +448,9 @@ export async function archiveDeprecatedDreamEntries(dream, { days, dryRun = fals
   const logItems = [];
   dream._suppressWatch = true;
   try {
-    await ensureVaultFolder(dream.plugin.app, dream.archiveDir);
+    await ensureVaultFolder(resolveKernelContext(dream.plugin).host.app, dream.archiveDir);
     for (const entry of candidates) {
-      const file = dream.plugin.app.vault.getAbstractFileByPath(entry.path);
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(entry.path);
       if (!file) continue;
       await clearDreamConflictEdges(dream, entry.path);
       const base = entry.path.split("/").pop().replace(/\.md$/, "");
@@ -481,7 +482,7 @@ export async function restoreArchivedDreamEntry(dream, archivePath, { reactivate
   if (!dream.storeMode) throw new Error(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
   const p = String(archivePath || "");
   if (!p.startsWith(`${dream.archiveDir}/`)) throw new Error(t("只能恢复归档目录中的记忆文件"));
-  const file = dream.plugin.app.vault.getAbstractFileByPath(p);
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(p);
   if (!file) throw new Error(t("找不到要恢复的归档记忆"));
   const taken = new Set((await listDreamEntryPaths(dream)).map((x) => x.split("/").pop().replace(/\.md$/, "")));
   const base = p.split("/").pop().replace(/\.md$/, "");
@@ -522,7 +523,7 @@ export async function migrateDreamToStore(dream) {
   const preamble = text.split("\n").slice(0, first).filter((l) => !/^## \d{4}-\d{2}-\d{2}T/.test(l)).join("\n").trimEnd();
   const rest = preamble || "# Agent Deck 长期记忆";
   dream.cfg.store = "files";
-  await dream.plugin.saveSettings();
+  await resolveKernelContext(dream.plugin).host.saveSettings();
   const overview = renderOverview(rest, await loadDreamEntries(dream));
   await writeDreamFile(dream, dream.memoryPath, overview ?? rest);
   return added;

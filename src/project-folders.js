@@ -5,64 +5,14 @@
 // that project should run in. Pure functions + fs only, so tests can call it.
 
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
-import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
-import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./readers.js";
+import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
 import { normalizeProjectKey } from "./memory-query-core.js";
 
-export { stripWinLongPrefix };
-const home = () => os.homedir();
-
-export function isTempPath(raw) {
-  const p = stripWinLongPrefix(raw).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  if (!p) return false;
-  if (/^\/(?:private\/)?(?:tmp|var)(?:\/|$)/.test(p)) return true;
-  if (/(?:\/appdata\/local\/temp|^[a-z]:\/windows\/temp)(?:\/|$)/i.test(p)) return true;
-  const sysTmp = stripWinLongPrefix(os.tmpdir()).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return Boolean(sysTmp && (p === sysTmp || p.startsWith(`${sysTmp}/`)));
-}
-
-export function normalizeProjectFolder(raw) {
-  let p = expandHome(stripWinLongPrefix(raw), home()).replace(/\\/g, "/");
-  if (!p) return "";
-  const isUnc = p.startsWith("//");
-  p = isUnc ? ("//" + p.slice(2).replace(/\/+$/, "")) : p.replace(/\/+$/, "");
-  if (/^[a-z]:(?:\/|$)/i.test(p)) p = p[0].toUpperCase() + p.slice(1);
-  // Windows 的 os.homedir() 是反斜杠（C:\Users\x），这里 p 已统一成 /，必须同样归一化再比，
-  // 否则家目录会被当成合法项目目录登记进去。
-  const homeRaw = stripWinLongPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
-  const homePath = /^[a-z]:(?:\/|$)/i.test(homeRaw) ? homeRaw[0].toUpperCase() + homeRaw.slice(1) : homeRaw;
-  const winLike = process.platform === "win32" || /^[A-Z]:(?:\/|$)/.test(p) || isUnc;
-  const isHome = Boolean(homePath && (winLike ? p.toLowerCase() === homePath.toLowerCase() : p === homePath));
-  if (!p || p === "~" || p === "/" || p === "//" || /^[A-Za-z]:$/.test(p) || isHome) return "";
-  if (/^[A-Z]:\/.+/.test(p) || /^\/\/[^/]+\/[^/]+/.test(p)) return p;
-  if (process.platform !== "win32" && path.isAbsolute(p)) return p;
-  return "";
-}
-
-function realFolder(p) {
-  try {
-    const fn = fs.realpathSync?.native || fs.realpathSync;
-    const resolved = stripWinLongPrefix(fn(p)).replace(/\\/g, "/");
-    const trimmed = resolved.startsWith("//") ? ("//" + resolved.slice(2).replace(/\/+$/, "")) : resolved.replace(/\/+$/, "");
-    return /^[a-z]:(?:\/|$)/i.test(trimmed) ? trimmed[0].toUpperCase() + trimmed.slice(1) : trimmed;
-  } catch {
-    return p;
-  }
-}
-
-export function sameFolder(a, b) {
-  const x = normalizeProjectFolder(a);
-  const y = normalizeProjectFolder(b);
-  if (!x || !y) return false;
-  const rx = realFolder(x);
-  const ry = realFolder(y);
-  const winPair = process.platform === "win32" || (/^(?:[A-Za-z]:\/|\/\/)/.test(rx) && /^(?:[A-Za-z]:\/|\/\/)/.test(ry));
-  return winPair ? rx.toLowerCase() === ry.toLowerCase() : rx === ry;
-}
+export { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix };
 
 export function folderExists(folder) {
   const p = normalizeProjectFolder(folder);

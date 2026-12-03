@@ -1,11 +1,12 @@
 import { AGENTS, fmtTok, truncate } from "./constants.js";
 import { openLocalPath, isMarkdownView } from "./host-bridge.js";
 import { computeTaskMetrics } from "./task-metrics.js";
-import { blockAt, openSession as openSessionRaw } from "./delegation.js";
-import { pickPermissionOption } from "./delegation-runners.js";
+import { blockAt } from "./delegation-payload.js";
+import { openSession as openSessionRaw } from "./session-launcher.js";
+import { pickPermissionOption } from "./acp-runner.js";
 import { canOpenClient, activeJob } from "./workflow.js";
 import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
-import { dispatchRefresh } from "./editor.js";
+import { dispatchRefresh } from "./editor-refresh.js";
 import * as J from "./journal.js";
 import { AcpPermissionModal, ConversationModal } from "./conversation-modal.js";
 import { t } from "./i18n.js";
@@ -14,59 +15,60 @@ import { updateNote } from "./note-updates.js";
 import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project-workbench.js";
 import { parseLinkLine } from "./menubar-state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
 const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;
 
 export function openConversation(plugin, session) {
-  const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
+  const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find(j => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
   session = { ...job, ...session, sid: session.sid || session.sessionId, transport: job?.transport || session.transport };
-  plugin.conversationModal?.close();
-  plugin.conversationModal = new ConversationModal(plugin.app, plugin, session);
-  plugin.conversationModal.open();
+  resolveKernelContext(plugin).delegation.conversationModal?.close();
+  resolveKernelContext(plugin).delegation.conversationModal = new ConversationModal(resolveKernelContext(plugin).host.app, plugin, session);
+  resolveKernelContext(plugin).delegation.conversationModal.open();
 }
 
 export function refreshDshModels(plugin) {
-  return plugin.refreshAcpModels("dsh");
+  return resolveKernelContext(plugin).delegation.refreshAcpModels("dsh");
 }
 
 export async function refreshAcpModels(plugin, agent) {
-  const models = await plugin.delegator.refreshAcpModels(agent);
-  for (const model of models) if (!plugin.settings.models.enabled.includes(model.id)) plugin.settings.models.enabled.push(model.id);
-  await plugin.saveSettings();
+  const models = await resolveKernelContext(plugin).delegation.delegator.refreshAcpModels(agent);
+  for (const model of models) if (!resolveKernelContext(plugin).host.settings.models.enabled.includes(model.id)) resolveKernelContext(plugin).host.settings.models.enabled.push(model.id);
+  await resolveKernelContext(plugin).host.saveSettings();
   return models;
 }
 
 export function conversationForEditor(plugin, editor, view) {
   if (!view?.file) return;
   const line = editor.getCursor().line;
-  const map = plugin.lineMap(view.file.path, editor.cm.state.doc);
+  const map = resolveKernelContext(plugin).delegation.lineMap(view.file.path, editor.cm.state.doc);
   let session = map.sessionByParent.get(line);
   if (!session) {
-    const job = plugin.jobAtLine(view.file.path, line, editor.getLine(line));
+    const job = resolveKernelContext(plugin).delegation.jobAtLine(view.file.path, line, editor.getLine(line));
     if (job?.sessionId) session = { ...job, sid: job.sessionId };
   }
-  if (!session) return plugin.notice(t("请把光标放在已绑定会话的任务行上"));
-  plugin.openConversation(session);
+  if (!session) return resolveKernelContext(plugin).host.notice(t("请把光标放在已绑定会话的任务行上"));
+  resolveKernelContext(plugin).delegation.openConversation(session);
 }
 
 export function requestAcpPermission(plugin, info, runner, { PermissionModal = AcpPermissionModal } = {}) {
   const options = info?.options || [];
   const runNow = () => {
     if (runner?.finished) return Promise.resolve(undefined);
-    const autoApprove = !info?.escalated && plugin.settings.delegate?.[info.agent]?.autoApprove === true;
-    const policyAllowed = autoApprove && (typeof plugin.canAutoApproveToolCall !== "function" || plugin.canAutoApproveToolCall(info?.toolCall, runner));
+    const autoApprove = !info?.escalated && resolveKernelContext(plugin).host.settings.delegate?.[info.agent]?.autoApprove === true;
+    const policyAllowed = autoApprove && (typeof resolveKernelContext(plugin).ui.canAutoApproveToolCall !== "function" || resolveKernelContext(plugin).ui.canAutoApproveToolCall(info?.toolCall, runner));
     if (policyAllowed) {
       return Promise.resolve(pickPermissionOption(options, true)?.optionId);
     }
     return new Promise((resolve) => {
-      const modal = new PermissionModal(plugin.app, {
+      const modal = new PermissionModal(resolveKernelContext(plugin).host.app, {
         ...info,
         onAutoApprove: async () => {
-          const cfg = (plugin.settings.delegate ||= {})[info.agent] ||= {};
+          const cfg = (resolveKernelContext(plugin).host.settings.delegate ||= {})[info.agent] ||= {};
           cfg.autoApprove = true;
-          await plugin.saveSettings();
-          plugin.notice(t("已开启 {agent} 自动允许工具调用（可在设置或委派弹窗中关闭）", { agent: AGENTS[info.agent]?.name || info.agent }), 5000);
+          await resolveKernelContext(plugin).host.saveSettings();
+          resolveKernelContext(plugin).host.notice(t("已开启 {agent} 自动允许工具调用（可在设置或委派弹窗中关闭）", { agent: AGENTS[info.agent]?.name || info.agent }), 5000);
         },
       }, (choice) => {
         runner?.permissionModals?.delete(modal);
@@ -91,28 +93,28 @@ export function requestAcpPermission(plugin, info, runner, { PermissionModal = A
 }
 
 export function openSession(plugin, agent, sid, app, session) {
-  const job = Object.values(plugin.jobs).find((j) => j.agent === agent && j.sessionId === sid);
+  const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.agent === agent && j.sessionId === sid);
   if (usesDeckSessionLink(agent, { transport: job?.transport }) && hasAgentCapability(agent, "continueInApp") && job?.transport) {
-    return plugin.openConversation({ ...job, sid });
+    return resolveKernelContext(plugin).delegation.openConversation({ ...job, sid });
   }
   if (job && hasAgentCapability(agent, "waitDesktopUntilDone") || (job && agent === "workbuddy")) {
-    return plugin.openClientSession({ ...job, ...session, sid, agent });
+    return resolveKernelContext(plugin).delegation.openClientSession({ ...job, ...session, sid, agent });
   }
   return openSessionRaw(plugin, agent, sid, app, session);
 }
 
 // 给别的插件用（螺旋日程的进度行）：只给会话号，按 Agent Deck 的规矩打开——命令行会话切到它的终端标签
 export function openSessionBySid(plugin, sid, agent = "") {
-  const m = (sid && (plugin.usage.meta.get(sid) || plugin._rescanMeta?.get(sid))) || {};
-  return plugin.openSession(m.agent || agent || "claude", sid, m.app || "", m);
+  const m = (sid && (resolveKernelContext(plugin).tracking.usage.meta.get(sid) || resolveKernelContext(plugin).tracking._rescanMeta?.get(sid))) || {};
+  return resolveKernelContext(plugin).delegation.openSession(m.agent || agent || "claude", sid, m.app || "", m);
 }
 
 // 螺旋日程接管进度显示时不重复画 pill；链接去重另核对具体会话。
 export function nautilusOwnsLine(plugin, text, session = null, requireTokens = true) {
-  if (plugin.settings.yieldToNautilus === false || !canSpiralRenderProgress(plugin.app)) return false;
+  if (resolveKernelContext(plugin).host.settings.yieldToNautilus === false || !canSpiralRenderProgress(resolveKernelContext(plugin).host.app)) return false;
   if (!NAUTILUS_LINE_RE.test(text)) return false;
   if (session?.sid) {
-    const shown = readSpiralLineStatus(plugin.app, text);
+    const shown = readSpiralLineStatus(resolveKernelContext(plugin).host.app, text);
     return shown?.sid === session.sid && (!requireTokens || !session.tokens || shown.tok > 0);
   }
   return true;
@@ -123,22 +125,22 @@ export function redundantSessionLink(plugin, group, lines) {
   const links = group.records.filter(n => /^\s*(?:[-*+]|\d+[.)])\s+🔗/.test(lines[n]));
   if (links.length !== 1) return -1; // Multiple sessions need their individual entrances.
   const n = links[0], raw = lines[group.line], link = J.parseLink(lines[n]);
-  if (!link || !plugin.nautilusOwnsLine(raw) || raw.length >= 2000 || n - group.line > 12) return -1;
-  return readSpiralLineStatus(plugin.app, raw, link)?.sid === link.sid ? n : -1;
+  if (!link || !resolveKernelContext(plugin).delegation.nautilusOwnsLine(raw) || raw.length >= 2000 || n - group.line > 12) return -1;
+  return readSpiralLineStatus(resolveKernelContext(plugin).host.app, raw, link)?.sid === link.sid ? n : -1;
 }
 
 export function openJob(plugin, jobId, sid) {
-  const job = jobId ? plugin.jobs[jobId] : null;
+  const job = jobId ? resolveKernelContext(plugin).delegation.jobs[jobId] : null;
   const sessionId = (job && job.sessionId) || sid;
-  if (!sessionId) { plugin.notice(t("会话还没有会话号，稍等一秒再点")); return; }
-  const meta = plugin.usage.meta.get(sessionId) || null;
+  if (!sessionId) { resolveKernelContext(plugin).host.notice(t("会话还没有会话号，稍等一秒再点")); return; }
+  const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sessionId) || null;
   const agent = job ? job.agent : (meta && meta.agent) || "claude";
-  return plugin.openSession(agent, sessionId, (job && job.app) || (meta && meta.app) || "", meta);
+  return resolveKernelContext(plugin).delegation.openSession(agent, sessionId, (job && job.app) || (meta && meta.app) || "", meta);
 }
 
 export function sessionProgressText(plugin, session, job) {
   const sid = (session && session.sid) || (job && job.sessionId) || "";
-  const meta = (sid && plugin.usage.meta.get(sid)) || session || {};
+  const meta = (sid && resolveKernelContext(plugin).tracking.usage.meta.get(sid)) || session || {};
   const agent = (session && session.agent) || (job && job.agent) || meta.agent || "claude";
   if (agent === "claude") {
     const todo = (session && session.todo) || meta.todo;
@@ -154,7 +156,7 @@ export function sessionProgressText(plugin, session, job) {
 export function jobProgress(plugin, job, session) {
   const sid = (job && job.sessionId) || (session && session.sid) || "";
   if (!sid) return null;
-  const meta = plugin.usage.meta.get(sid) || session;
+  const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || session;
   const agent = (job && job.agent) || (session && session.agent) || (meta && meta.agent) || "claude";
   if (agent !== "claude") return null;
   const todo = meta && meta.todo;
@@ -167,7 +169,7 @@ export function pillTitle(plugin, info) {
   const job = info.job, s = info.session;
   const parts = [];
   if (job) { parts.push(`${AGENTS[job.agent]?.name || job.agent} · ${job.name}`); if (job.step) parts.push(job.step); if (job.error) parts.push(job.error); }
-  const prog = plugin.sessionProgressText(s, job);
+  const prog = resolveKernelContext(plugin).delegation.sessionProgressText(s, job);
   if (prog) parts.push(t("进度：{progress}", { progress: prog }));
   if (s) { parts.push(s.title || s.step || t("未命名会话")); if (s.tokens) parts.push(`${fmtTok(s.tokens)} tok`); }
   return parts.filter(Boolean).join("\n");
@@ -177,7 +179,7 @@ export function pillTitle(plugin, info) {
 // doc 缓存仅保留静态文档结构（lines / links / linkByLine / blockIds），
 // session / job / externalState 每次即时拼装，避免文档未改时读到过期状态。
 export function lineMap(plugin, path, doc) {
-  let cached = plugin._lineMaps[path];
+  let cached = resolveKernelContext(plugin).delegation._lineMaps[path];
   if (!cached || cached.doc !== doc) {
     const lines = doc.toString().split("\n");
     const owners = J.ownersOf(lines), fenced = J.fencedLines(lines);
@@ -199,16 +201,16 @@ export function lineMap(plugin, path, doc) {
       links.push(entry);
     }
     cached = { doc, lines, links, linkByLine, blockIds };
-    plugin._lineMaps[path] = cached;
+    resolveKernelContext(plugin).delegation._lineMaps[path] = cached;
   }
   const sessionByParent = new Map();
   let liveBySid;
   const liveFor = (sid) => {
-    liveBySid ||= new Map(plugin.usage.liveSessions({ since: Date.now() - 86400000, limit: 200 }).map(x => [x.sid, x]));
+    liveBySid ||= new Map(resolveKernelContext(plugin).tracking.usage.liveSessions({ since: Date.now() - 86400000, limit: 200 }).map(x => [x.sid, x]));
     return liveBySid.get(sid);
   };
   const jobsBySid = new Map();
-  for (const job of Object.values(plugin.jobs)) if (!jobsBySid.has(job.sessionId)) jobsBySid.set(job.sessionId, job);
+  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) if (!jobsBySid.has(job.sessionId)) jobsBySid.set(job.sessionId, job);
   const linksByParent = new Map();
   for (const link of cached.links) {
     let arr = linksByParent.get(link.parent);
@@ -216,10 +218,10 @@ export function lineMap(plugin, path, doc) {
     arr.push(link);
   }
   const bind = (line, sid, agent, allLinks = null) => {
-    const meta = plugin.usage.meta.get(sid) || plugin._rescanMeta?.get(sid) || {};
+    const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || resolveKernelContext(plugin).tracking._rescanMeta?.get(sid) || {};
     const live = liveFor(sid);
     const taskLinks = Array.isArray(allLinks) && allLinks.length ? allLinks : [{ sid, agent: agent || live?.agent || meta.agent || "claude" }];
-    const taskMetrics = typeof computeTaskMetrics === "function" ? computeTaskMetrics(taskLinks, plugin.usage) : null;
+    const taskMetrics = typeof computeTaskMetrics === "function" ? computeTaskMetrics(taskLinks, resolveKernelContext(plugin).tracking.usage) : null;
     const singleTokens = live?.tokens ?? meta.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
     const tokens = taskMetrics && taskMetrics.sessionCount > 1 ? Math.max(taskMetrics.tokens, singleTokens) : singleTokens;
     const rawSession = {
@@ -232,14 +234,14 @@ export function lineMap(plugin, path, doc) {
       agent: agent || live?.agent || meta.agent || "claude",
       job: jobsBySid.get(sid),
     };
-    sessionByParent.set(line, plugin.applyExternalState ? plugin.applyExternalState(rawSession) : rawSession);
+    sessionByParent.set(line, resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState(rawSession) : rawSession);
   };
   for (const [parent, arr] of linksByParent) {
     const last = arr[arr.length - 1];
     bind(parent, last.sid, last.agent, arr);
   }
   if (cached.blockIds.size) {
-    const byDay = plugin.settings.autoLogState || {};
+    const byDay = resolveKernelContext(plugin).host.settings.autoLogState || {};
     for (const day of Object.keys(byDay).sort().reverse()) {
       for (const [sid, rec] of Object.entries(byDay[day] || {})) {
         if (!rec?.blockId || rec.skip || rec.gone) continue;
@@ -252,7 +254,7 @@ export function lineMap(plugin, path, doc) {
 }
 
 export function jobAtLine(plugin, path, line, text) {
-  const jobs = Object.values(plugin.jobs).filter((j) => j.path === path);
+  const jobs = Object.values(resolveKernelContext(plugin).delegation.jobs).filter((j) => j.path === path);
   const bid = J.blockIdOf(text);
   let best = null;
   for (const j of jobs) {
@@ -264,7 +266,7 @@ export function jobAtLine(plugin, path, line, text) {
 // 编辑器里找打开着这篇笔记的那个 MarkdownView（不一定是当前激活的：拖拽时焦点常在面板上）
 export function viewForPath(plugin, path) {
   let found = null;
-  plugin.app.workspace.iterateAllLeaves((leaf) => {
+  resolveKernelContext(plugin).host.app.workspace.iterateAllLeaves((leaf) => {
     const v = leaf.view;
     if (!found && isMarkdownView(v) && v.file && v.file.path === path && v.editor) found = v;
   });
@@ -274,7 +276,7 @@ export function viewForPath(plugin, path) {
 // Hidden editors in Obsidian Reading ("preview") view go stale after background
 // vault writes; only use an open editor directly when it is in editing mode.
 export function sourceViewForPath(plugin, path) {
-  const view = plugin.viewForPath(path);
+  const view = resolveKernelContext(plugin).host.viewForPath(path);
   return view && (!view.getMode || view.getMode() === "source") ? view : null;
 }
 
@@ -292,39 +294,39 @@ export function sessionsAtTask(plugin, path, line, lines) {
     if (owner !== block.start) continue;
     const cap = getAgentCapability(link.agent);
     const transport = cap.deckLinkLineRe?.test(lines[n]) ? "cli" : "";
-    found.set(`${link.agent}:${link.sid}`, { ...plugin.usage.meta.get(link.sid), ...link, ...(transport ? { transport } : {}) });
+    found.set(`${link.agent}:${link.sid}`, { ...resolveKernelContext(plugin).tracking.usage.meta.get(link.sid), ...link, ...(transport ? { transport } : {}) });
   }
-  for (const job of Object.values(plugin.jobs)) {
+  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) {
     if (job.path !== path || !((bid && job.blockId === bid) || job.lineText === lines[block.start])) continue;
-    found.set(`${job.agent}:${job.sessionId || job.id}`, { ...plugin.usage.meta.get(job.sessionId), ...job, sid: job.sessionId });
+    found.set(`${job.agent}:${job.sessionId || job.id}`, { ...resolveKernelContext(plugin).tracking.usage.meta.get(job.sessionId), ...job, sid: job.sessionId });
   }
   return [...found.values()];
 }
 
 export function openClientSession(plugin, session) {
-  const owned = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
+  const owned = Object.values(resolveKernelContext(plugin).delegation.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
   session = { ...owned, ...session, transport: owned?.transport || session.transport };
-  if (!canOpenClient(session)) return plugin.notice(t("此 {agent} 会话可查看和归档正文，暂不支持转到桌面端", { agent: AGENTS[session.agent]?.name || session.agent }));
-  if (!session.sid) return plugin.notice(t("正在建立会话，请稍后再打开"));
-  const job = Object.values(plugin.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
-  if (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(job)) return plugin.notice(t("首轮仍在执行，结束后再打开桌面中的同一会话"));
+  if (!canOpenClient(session)) return resolveKernelContext(plugin).host.notice(t("此 {agent} 会话可查看和归档正文，暂不支持转到桌面端", { agent: AGENTS[session.agent]?.name || session.agent }));
+  if (!session.sid) return resolveKernelContext(plugin).host.notice(t("正在建立会话，请稍后再打开"));
+  const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find(j => j.agent === session.agent && j.sessionId === session.sid);
+  if (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(job)) return resolveKernelContext(plugin).host.notice(t("首轮仍在执行，结束后再打开桌面中的同一会话"));
   return openSessionRaw(plugin, session.agent, session.sid, session.app, session);
 }
 
 export function primeMirrorCache(plugin, refs = [], sourcePath = "") {
-  if (!refs.length || plugin._primingMirrors) return;
-  plugin._mirrorBoardCache ||= new Map();
+  if (!refs.length || resolveKernelContext(plugin).delegation._primingMirrors) return;
+  resolveKernelContext(plugin).ui._mirrorBoardCache ||= new Map();
   const pending = refs.filter((r) => r?.target && r?.blockId);
   if (!pending.length) return;
-  plugin._primingMirrors = true;
+  resolveKernelContext(plugin).delegation._primingMirrors = true;
   Promise.resolve().then(async () => {
     let changed = false;
     for (const ref of pending) {
       const key = `${ref.target}#${ref.blockId}`;
-      const dest = plugin.app.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
+      const dest = resolveKernelContext(plugin).host.app.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
       if (!dest?.path) continue;
       try {
-        const text = await plugin.readNote(dest.path);
+        const text = await resolveKernelContext(plugin).host.readNote(dest.path);
         const task = J.findTaskByBlockId(text, ref.blockId);
         if (!task) continue;
         const lines = text.split("\n");
@@ -351,21 +353,21 @@ export function primeMirrorCache(plugin, refs = [], sourcePath = "") {
           latestConclusion,
           mirrorTarget: { path: dest.path, line: task.line, blockId: ref.blockId },
         };
-        const prev = plugin._mirrorBoardCache.get(key);
+        const prev = resolveKernelContext(plugin).ui._mirrorBoardCache.get(key);
         if (JSON.stringify(prev) !== JSON.stringify(next)) {
-          plugin._mirrorBoardCache.set(key, next);
+          resolveKernelContext(plugin).ui._mirrorBoardCache.set(key, next);
           changed = true;
         }
       } catch { /* ignore unreadable target */ }
     }
     if (changed) dispatchRefresh(plugin);
-  }).finally(() => { plugin._primingMirrors = false; });
+  }).finally(() => { resolveKernelContext(plugin).delegation._primingMirrors = false; });
 }
 
 export async function openMirrorSource(plugin, targetPath, line = 0) {
-  const file = plugin.app.vault.getAbstractFileByPath(targetPath);
-  if (!file) return plugin.notice(t("找不到笔记：{path}", { path: targetPath }));
-  const leaf = plugin.app.workspace.getLeaf(false);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(targetPath);
+  if (!file) return resolveKernelContext(plugin).host.notice(t("找不到笔记：{path}", { path: targetPath }));
+  const leaf = resolveKernelContext(plugin).host.app.workspace.getLeaf(false);
   await leaf.openFile(file, { eState: { line: Math.max(0, line) } });
 }
 
@@ -373,13 +375,13 @@ export async function openMirrorSource(plugin, targetPath, line = 0) {
 export async function resolveMirrorLine(plugin, rawLine, sourcePath = "") {
   const ref = J.parseMirrorRef(rawLine);
   if (!ref) return null;
-  const dest = plugin.app?.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
+  const dest = resolveKernelContext(plugin).host.app?.metadataCache?.getFirstLinkpathDest?.(ref.target, sourcePath || "");
   if (!dest?.path) return null;
   let text = "";
   try {
-    text = typeof plugin.readNote === "function"
-      ? await plugin.readNote(dest.path)
-      : await plugin.app?.vault?.cachedRead?.(dest);
+    text = typeof resolveKernelContext(plugin).host.readNote === "function"
+      ? await resolveKernelContext(plugin).host.readNote(dest.path)
+      : await resolveKernelContext(plugin).host.app?.vault?.cachedRead?.(dest);
   } catch {
     return null;
   }
@@ -436,12 +438,12 @@ export async function updateMirrorBlock(plugin, mirrorRef, mutateLine) {
 }
 
 export function projectFolderSuggestions(plugin, limit = 8) {
-  return recentProjectFolders(plugin.usage?.meta, { limit: limit * 2 })
-    .filter((item) => !sameFolder(item.path, plugin.vaultPath) && !isTempPath(item.path))
+  return recentProjectFolders(resolveKernelContext(plugin).tracking.usage?.meta, { limit: limit * 2 })
+    .filter((item) => !sameFolder(item.path, resolveKernelContext(plugin).host.vaultPath) && !isTempPath(item.path))
     .slice(0, limit);
 }
 
 export function openProjectFolder(plugin, dirPath) {
   if (!dirPath) return;
-  openLocalPath(dirPath, { app: plugin.app });
+  openLocalPath(dirPath, { app: resolveKernelContext(plugin).host.app });
 }

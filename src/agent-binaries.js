@@ -14,8 +14,7 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
 } from "./cli-env.js";
-import { isTempPath, sameFolder } from "./project-folders.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, stripWinLongPrefix } from "./platform.js";
+import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
 
 export {
@@ -27,6 +26,7 @@ export {
   parseScutilProxy,
   parseWindowsRegProxy,
   cleanEnv,
+  splitShellArgs,
 };
 
 const fsp = fs.promises;
@@ -399,35 +399,6 @@ export async function findCodexTrustedDir(vaultPath) {
     const toml = await fsp.readFile(path.join(process.env.CODEX_HOME || path.join(home(), ".codex"), "config.toml"), "utf8");
     return pickTrusted(parseCodexTrustedDirs(toml), vaultPath);
   } catch { return vaultPath; }
-}
-
-export function splitShellArgs(raw) {
-  if (Array.isArray(raw)) return raw.map((x) => String(x || "").trim()).filter(Boolean);
-  const text = String(raw || "").trim();
-  if (!text) return [];
-  const out = [];
-  let cur = "";
-  let quote = "";
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === "\\" && quote === '"' && i + 1 < text.length) {
-        cur += text[++i];
-      } else if (ch === quote) {
-        quote = "";
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (/\s/.test(ch)) {
-      if (cur) { out.push(cur); cur = ""; }
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur) out.push(cur);
-  return out;
 }
 
 export function captureCliProcess(bin, args, {

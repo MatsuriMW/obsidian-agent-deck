@@ -1,10 +1,11 @@
 // Agent Deck — project workbench wave & steward multi-stage orchestration.
 
 import { AGENTS, truncate } from "./constants.js";
-import { blockAt, ancestorLines, findLink } from "./delegation.js";
-import { uninstalledAgentsFor } from "./delegation-runners.js";
+import { blockAt, findLink } from "./delegation-payload.js";
+import { ancestorLines } from "./outline.js";
+import { uninstalledAgentsFor } from "./agent-binaries.js";
 import { folderExists, resolveProjectForTask } from "./project-folders.js";
-import { dispatchRefresh } from "./editor.js";
+import { dispatchRefresh } from "./editor-refresh.js";
 import { mentionTrigger } from "./task-mentions.js";
 import { updateNote } from "./note-updates.js";
 import { defaultDestination, destinations } from "./workflow.js";
@@ -39,6 +40,7 @@ import {
   MAX_STEWARD_ROUNDS,
 } from "./project-workbench.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function collectWrittenSubtaskLines(subtasks, lines, startCursor) {
   const out = [];
@@ -75,7 +77,7 @@ async function dispatchWorkerBatch(plugin, {
       const boardContext = item.boardContext || (siblingModel
         ? buildBoardSiblingContext(siblingModel, item.line, { upstreamReports, stage, totalStages })
         : "");
-      return plugin.delegator.delegate({
+      return resolveKernelContext(plugin).delegation.delegator.delegate({
         ignoreMention: true,
         file,
         lines,
@@ -119,13 +121,13 @@ async function failWave(plugin, wave, errMsg, { markStewardBlock = false, notice
   wave.state = "error";
   wave.error = errMsg;
   wave.updatedAt = Date.now();
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-  plugin.refreshUI();
-  if (noticeText) plugin.notice(noticeText, 8000);
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  resolveKernelContext(plugin).ui.refreshUI();
+  if (noticeText) resolveKernelContext(plugin).host.notice(noticeText, 8000);
 }
 
 export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parentTitle = "", subtasks = [], enableBoard = true } = {}) {
-  const ensured = await plugin.ensureNoteFile(path);
+  const ensured = await resolveKernelContext(plugin).journal.ensureNoteFile(path);
   const targetPath = ensured.path;
   const activeSubtasks = (subtasks || []).filter((s) => s && s.checked !== false && String(s.title || "").trim());
   if (!activeSubtasks.length) throw new Error(t("没有可写入的子任务"));
@@ -178,24 +180,24 @@ export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parent
   });
 
   if (enableBoard && parentLine >= 0) {
-    const afterText = await plugin.readNote(targetPath);
+    const afterText = await resolveKernelContext(plugin).host.readNote(targetPath);
     finalLines = afterText.split("\n");
     const groups = extractTaskBoardGroups(afterText, {
-      trackedIds: plugin.recordTrackedIds ? plugin.recordTrackedIds() : new Set(),
+      trackedIds: resolveKernelContext(plugin).tracking.recordTrackedIds ? resolveKernelContext(plugin).tracking.recordTrackedIds() : new Set(),
       trigger: mentionTrigger(plugin),
     });
     const grp = groups.find((g) => g.line === parentLine);
     if (grp) {
-      const views = (plugin.settings.taskBoardViews ||= {});
+      const views = (resolveKernelContext(plugin).host.settings.taskBoardViews ||= {});
       views[grp.key] = "board";
       if (grp.stableKey) views[grp.stableKey] = "board";
-      await plugin.saveSettings();
+      await resolveKernelContext(plugin).host.saveSettings();
       await dispatchRefresh(plugin);
     }
   }
 
-  if (!plugin.viewForPath(targetPath) && plugin.app.workspace.getLeaf) {
-    await plugin.openMirrorSource(targetPath, Math.max(0, parentLine));
+  if (!resolveKernelContext(plugin).host.viewForPath(targetPath) && resolveKernelContext(plugin).host.app.workspace.getLeaf) {
+    await resolveKernelContext(plugin).delegation.openMirrorSource(targetPath, Math.max(0, parentLine));
   }
 
   return { path: targetPath, lines: finalLines, parentLine, parentBlockId, subtaskLines };
@@ -214,9 +216,9 @@ export async function dispatchWorkbenchTasks(plugin, {
   round = 1,
   skipConfirmFirst = false,
 } = {}) {
-  const file = plugin.app.vault.getAbstractFileByPath(path);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) throw new Error(t("找不到目标笔记：{path}", { path }));
-  const freshLines = lines || (await plugin.readNote(path)).split("\n");
+  const freshLines = lines || (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
   const tasks = subtaskLines
     .map((item) => {
       const idx = item.blockId ? freshLines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
@@ -275,27 +277,27 @@ export async function dispatchWorkbenchTasks(plugin, {
   });
   const stewardCfg = steward && steward.enabled !== false && steward.agent ? steward : null;
   if (okCount && queuedStages.length && stewardCfg) {
-    plugin.notice(t("已派发第 1 批 {n} 个协作子任务（共 {stages} 批）；全部完成后将由管家 {agent} 汇总推进", {
+    resolveKernelContext(plugin).host.notice(t("已派发第 1 批 {n} 个协作子任务（共 {stages} 批）；全部完成后将由管家 {agent} 汇总推进", {
       n: okCount,
       stages: totalStages,
       agent: AGENTS[stewardCfg.agent]?.short || stewardCfg.agent,
     }));
   } else if (okCount && queuedStages.length) {
-    plugin.notice(t("已派发第 1 批 {n} 个协作子任务（共 {stages} 批），完成后自动推进下一批", {
+    resolveKernelContext(plugin).host.notice(t("已派发第 1 批 {n} 个协作子任务（共 {stages} 批），完成后自动推进下一批", {
       n: okCount,
       stages: totalStages,
     }));
   } else if (okCount && stewardCfg) {
-    plugin.notice(t("已并发派发 {n} 个协作子任务；完成后将由管家 {agent} 汇总推进", {
+    resolveKernelContext(plugin).host.notice(t("已并发派发 {n} 个协作子任务；完成后将由管家 {agent} 汇总推进", {
       n: okCount,
       agent: AGENTS[stewardCfg.agent]?.short || stewardCfg.agent,
     }));
   } else if (okCount) {
-    plugin.notice(t("已并发派发 {n} 个协作子任务", { n: okCount }));
+    resolveKernelContext(plugin).host.notice(t("已并发派发 {n} 个协作子任务", { n: okCount }));
   }
   if (failed.length) {
     const firstErr = failed[0].reason?.message || String(failed[0].reason || "");
-    plugin.notice(t("{n} 个子任务派发失败：{err}", { n: failed.length, err: firstErr }), 8000);
+    resolveKernelContext(plugin).host.notice(t("{n} 个子任务派发失败：{err}", { n: failed.length, err: firstErr }), 8000);
   }
 
   if (okCount > 0 && (stewardCfg || queuedStages.length > 0)) {
@@ -314,8 +316,8 @@ export async function dispatchWorkbenchTasks(plugin, {
       steward: stewardCfg || { enabled: false, agent: "", destination: "background", autoContinue: false },
       workers,
     });
-    plugin.settings.workbenchWaves ||= {};
-    plugin.settings.workbenchWaves[wave.id] = wave;
+    resolveKernelContext(plugin).host.settings.workbenchWaves ||= {};
+    resolveKernelContext(plugin).host.settings.workbenchWaves[wave.id] = wave;
     if (parentBlockId || parentTitle) {
       await updateNote(plugin, path, (text) => updateTaskBlockStatusById(text, {
         blockId: parentBlockId,
@@ -324,27 +326,27 @@ export async function dispatchWorkbenchTasks(plugin, {
         onlyFromColumns: ["todo"],
       })).catch(() => {});
     }
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    await plugin.syncWorkbenchWaves();
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
   }
-  plugin.refreshUI();
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export async function dispatchBoardGroup(plugin, path, parentLine, { model: providedModel = null } = {}) {
-  const file = plugin.app.vault.getAbstractFileByPath(path);
-  if (!file) return plugin.notice(t("找不到这篇笔记"));
-  let text = await plugin.readNote(path);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
+  if (!file) return resolveKernelContext(plugin).host.notice(t("找不到这篇笔记"));
+  let text = await resolveKernelContext(plugin).host.readNote(path);
   let lines = text.split("\n");
-  const fileBoard = Boolean(plugin.settings?.taskBoardFiles?.[path]);
+  const fileBoard = Boolean(resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[path]);
   const groups = extractTaskBoardGroups(text, {
-    trackedIds: plugin.recordTrackedIds ? plugin.recordTrackedIds() : new Set(),
+    trackedIds: resolveKernelContext(plugin).tracking.recordTrackedIds ? resolveKernelContext(plugin).tracking.recordTrackedIds() : new Set(),
     trigger: mentionTrigger(plugin),
     fileBoard,
   });
   const grp = groups.find((g) => g.line === parentLine);
   if (!grp) return;
   let parentBlockId = grp.fileBoard ? "" : J.blockIdOf(lines[parentLine]);
-  const existingWave = findActiveWaveForBoard(plugin.settings.workbenchWaves, {
+  const existingWave = findActiveWaveForBoard(resolveKernelContext(plugin).host.settings.workbenchWaves, {
     path,
     parentBlockId,
     parentTitle: grp.title,
@@ -354,7 +356,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const pendingInitial = initialModel.columns
     .flatMap((c) => c.cards)
     .filter((c) => c.column === "todo" && !c.hasLink && !c.activeJob && !c.isMirror && !c.queuedStage);
-  if (!pendingInitial.length) return plugin.notice(t("没有待派发的 TODO 子任务"));
+  if (!pendingInitial.length) return resolveKernelContext(plugin).host.notice(t("没有待派发的 TODO 子任务"));
 
   // 并发派发前一次性给父行（非文件级看板）和所有缺失块号的待派发子卡补齐稳定 ^blockId，防并发 writeLink 互相偏移。
   const needParentId = !grp.fileBoard && !parentBlockId;
@@ -380,12 +382,12 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
       }
       return curLines.join("\n");
     });
-    text = await plugin.readNote(path);
+    text = await resolveKernelContext(plugin).host.readNote(path);
     lines = text.split("\n");
   }
 
   const freshGroups = extractTaskBoardGroups(text, {
-    trackedIds: plugin.recordTrackedIds ? plugin.recordTrackedIds() : new Set(),
+    trackedIds: resolveKernelContext(plugin).tracking.recordTrackedIds ? resolveKernelContext(plugin).tracking.recordTrackedIds() : new Set(),
     trigger: mentionTrigger(plugin),
     fileBoard,
   });
@@ -394,12 +396,12 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const pending = model.columns
     .flatMap((c) => c.cards)
     .filter((c) => c.column === "todo" && !c.hasLink && !c.activeJob && !c.isMirror && !c.queuedStage);
-  if (!pending.length) return plugin.notice(t("没有待派发的 TODO 子任务"));
+  if (!pending.length) return resolveKernelContext(plugin).host.notice(t("没有待派发的 TODO 子任务"));
 
   const available = delegableAgents(plugin);
-  const limitAgents = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
+  const limitAgents = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
   const uninstalledAgents = uninstalledAgentsFor(plugin, available);
-  const preferredDefault = plugin.defaultTarget?.() || "";
+  const preferredDefault = resolveKernelContext(plugin).tracking.defaultTarget?.() || "";
   const healthyFallback = resolveRoleAgent(preferredDefault, {
     availableAgents: available,
     limitAgents,
@@ -415,10 +417,10 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
     title: card.title,
     boardContext: buildBoardSiblingContext(model, card.line),
   }));
-  const projectHint = plugin.settings?.autoProjectFolder === false
+  const projectHint = resolveKernelContext(plugin).host.settings?.autoProjectFolder === false
     ? null
     : resolveProjectForTask({
-        settings: plugin.settings,
+        settings: resolveKernelContext(plugin).host.settings,
         notePath: path,
         contextLines: ancestorLines(lines, parentLine),
         blockText: lines[parentLine] || model.title || "",
@@ -429,15 +431,15 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const activeRunningWave = existingWave && (existingWave.state === "waiting" || existingWave.state === "running");
   const steward = activeRunningWave
     ? { enabled: false }
-    : resolveStewardConfig(plugin.settings, {
+    : resolveStewardConfig(resolveKernelContext(plugin).host.settings, {
         projectName: resolvedProjectName,
         availableAgents: available,
         limitAgents,
         uninstalledAgents,
-        defaultAgent: plugin.defaultTarget?.(),
+        defaultAgent: resolveKernelContext(plugin).tracking.defaultTarget?.(),
       });
-  const skipConfirmFirst = plugin.settings?.projectTeams?.skipConfirmFirst !== false;
-  await plugin.dispatchWorkbenchTasks({
+  const skipConfirmFirst = resolveKernelContext(plugin).host.settings?.projectTeams?.skipConfirmFirst !== false;
+  await resolveKernelContext(plugin).delegation.dispatchWorkbenchTasks({
     path,
     lines,
     subtaskLines,
@@ -452,12 +454,12 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
 }
 
 export async function onWorkbenchJobSettled(plugin, job) {
-  if (!job || plugin._unloaded) return;
-  const waves = plugin.settings.workbenchWaves || {};
+  if (!job || resolveKernelContext(plugin).host._unloaded) return;
+  const waves = resolveKernelContext(plugin).host.settings.workbenchWaves || {};
   for (const wave of Object.values(waves)) {
     if (!wave) continue;
     if (wave.state === "running" && wave.steward?.jobId === job.id) {
-      await plugin.finalizeStewardWave(wave, job);
+      await resolveKernelContext(plugin).delegation.finalizeStewardWave(wave, job);
       return;
     }
     if (wave.state === "waiting" && (wave.workers || []).some((w) => w.jobId === job.id || (job.blockId && w.blockId === job.blockId))) {
@@ -485,12 +487,12 @@ export async function onWorkbenchJobSettled(plugin, job) {
       }
     }
   }
-  await plugin.syncWorkbenchWaves();
+  await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
 }
 
 export async function syncWorkbenchWaves(plugin) {
-  if (plugin._unloaded) return;
-  const waves = plugin.settings.workbenchWaves || {};
+  if (resolveKernelContext(plugin).host._unloaded) return;
+  const waves = resolveKernelContext(plugin).host.settings.workbenchWaves || {};
   let dirty = false;
   const toAdvance = [];
   const toLaunch = [];
@@ -499,7 +501,7 @@ export async function syncWorkbenchWaves(plugin) {
   for (const wave of Object.values(waves)) {
     if (!wave) continue;
     if (wave.state === "waiting") {
-      const synced = syncWaveWithState(wave, plugin.jobs, plugin.usage?.meta);
+      const synced = syncWaveWithState(wave, resolveKernelContext(plugin).delegation.jobs, resolveKernelContext(plugin).tracking.usage?.meta);
       if (synced.changed) dirty = true;
       if (synced.allSettled) {
         if (Array.isArray(wave.queuedStages) && wave.queuedStages.length) toAdvance.push(wave.id);
@@ -516,24 +518,24 @@ export async function syncWorkbenchWaves(plugin) {
         } else toComplete.push(wave);
       }
     } else if (wave.state === "running" && wave.steward?.jobId) {
-      const sJob = plugin.jobs?.[wave.steward.jobId];
+      const sJob = resolveKernelContext(plugin).delegation.jobs?.[wave.steward.jobId];
       if (sJob && isTerminalWorkerState(sJob.state)) {
         toFinalize.push({ wave, job: sJob });
       }
     }
   }
   if (dirty) {
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    plugin.refreshUI();
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    resolveKernelContext(plugin).ui.refreshUI();
   }
-  for (const waveId of toAdvance) await plugin.advanceWaveToNextStage(waveId);
-  for (const waveId of toLaunch) await plugin.launchStewardForWave(waveId);
-  for (const wave of toComplete) await plugin.completeWaveWithoutSteward(wave);
-  for (const { wave, job } of toFinalize) await plugin.finalizeStewardWave(wave, job);
+  for (const waveId of toAdvance) await resolveKernelContext(plugin).delegation.advanceWaveToNextStage(waveId);
+  for (const waveId of toLaunch) await resolveKernelContext(plugin).delegation.launchStewardForWave(waveId);
+  for (const wave of toComplete) await resolveKernelContext(plugin).delegation.completeWaveWithoutSteward(wave);
+  for (const { wave, job } of toFinalize) await resolveKernelContext(plugin).delegation.finalizeStewardWave(wave, job);
 }
 
 export async function completeWaveWithoutSteward(plugin, wave) {
-  if (!wave || wave.state !== "waiting" || plugin._unloaded) return;
+  if (!wave || wave.state !== "waiting" || resolveKernelContext(plugin).host._unloaded) return;
   const allWorkers = [...(wave.completedWorkers || []), ...(wave.workers || [])];
   const failCount = allWorkers.filter((w) => w.state === "error" || w.state === "cancelled").length;
   if (failCount > 0) {
@@ -552,23 +554,23 @@ export async function completeWaveWithoutSteward(plugin, wave) {
       onlyFromColumns: ["todo", "doing"],
     })).catch(() => {});
   }
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-  plugin.refreshUI();
-  plugin.notice(t("✅ 全部 {stages} 批协作子任务已完成", { stages: wave.totalStages || 1 }), 6000);
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  resolveKernelContext(plugin).ui.refreshUI();
+  resolveKernelContext(plugin).host.notice(t("✅ 全部 {stages} 批协作子任务已完成", { stages: wave.totalStages || 1 }), 6000);
 }
 
 export async function advanceWaveToNextStage(plugin, waveId, { force = false } = {}) {
-  if (plugin._unloaded) return;
-  const wave = plugin.settings.workbenchWaves?.[waveId];
+  if (resolveKernelContext(plugin).host._unloaded) return;
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
   if (!wave || !["waiting", "error"].includes(wave.state) || (wave.state === "error" && !force) || !Array.isArray(wave.queuedStages) || !wave.queuedStages.length) return;
-  if (plugin._launchingWaves.has(waveId)) return;
-  const synced = syncWaveWithState(wave, plugin.jobs, plugin.usage?.meta);
+  if (resolveKernelContext(plugin).delegation._launchingWaves.has(waveId)) return;
+  const synced = syncWaveWithState(wave, resolveKernelContext(plugin).delegation.jobs, resolveKernelContext(plugin).tracking.usage?.meta);
   if (!force && !synced.allSettled) return;
 
-  plugin._launchingWaves.add(waveId);
+  resolveKernelContext(plugin).delegation._launchingWaves.add(waveId);
   let shouldSyncAfter = false;
   try {
-    const file = plugin.app.vault.getAbstractFileByPath(wave.path);
+    const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(wave.path);
     if (!file) {
       await failWave(plugin, wave, t("找不到目标笔记：{path}", { path: wave.path }));
       return;
@@ -586,8 +588,8 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
 
     wave.state = "waiting";
     wave.error = "";
-    const noteText = await plugin.readNote(wave.path);
-    const batchReports = collectWaveWorkerReports({ workers: wave.workers }, { jobs: plugin.jobs, metaMap: plugin.usage?.meta, noteText, vaultPath: plugin.vaultPath });
+    const noteText = await resolveKernelContext(plugin).host.readNote(wave.path);
+    const batchReports = collectWaveWorkerReports({ workers: wave.workers }, { jobs: resolveKernelContext(plugin).delegation.jobs, metaMap: resolveKernelContext(plugin).tracking.usage?.meta, noteText, vaultPath: resolveKernelContext(plugin).host.vaultPath });
     wave.completedWorkers ||= [];
     const seenCompleted = new Set(wave.completedWorkers.map((w) => w.jobId || w.blockId || `${w.line}:${w.title}`));
     for (const w of wave.workers || []) {
@@ -616,12 +618,12 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
 
     if (!nextTasks.length) {
       wave.updatedAt = Date.now();
-      await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
+      await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
       shouldSyncAfter = true;
       return;
     }
 
-    const upstreamReports = collectWaveWorkerReports({ workers: wave.completedWorkers }, { jobs: plugin.jobs, metaMap: plugin.usage?.meta, noteText, vaultPath: plugin.vaultPath });
+    const upstreamReports = collectWaveWorkerReports({ workers: wave.completedWorkers }, { jobs: resolveKernelContext(plugin).delegation.jobs, metaMap: resolveKernelContext(plugin).tracking.usage?.meta, noteText, vaultPath: resolveKernelContext(plugin).host.vaultPath });
     const siblingModel = {
       title: wave.parentTitle || t("协作项目"),
       columns: [{
@@ -652,10 +654,10 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
     wave.stage = nextStage.stage;
     wave.workers = workers;
     wave.updatedAt = Date.now();
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    plugin.refreshUI();
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    resolveKernelContext(plugin).ui.refreshUI();
     if (okCount) {
-      plugin.notice(t("🚀 第 {prev} 批已完成，自动派发第 {stage}/{total} 批（{n} 个子任务）", {
+      resolveKernelContext(plugin).host.notice(t("🚀 第 {prev} 批已完成，自动派发第 {stage}/{total} 批（{n} 个子任务）", {
         prev: prevStage,
         stage: nextStage.stage,
         total: wave.totalStages || nextStage.stage,
@@ -664,42 +666,42 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
     }
     if (batchReports.length) shouldSyncAfter = true;
   } finally {
-    plugin._launchingWaves.delete(waveId);
+    resolveKernelContext(plugin).delegation._launchingWaves.delete(waveId);
   }
-  if (shouldSyncAfter) await plugin.syncWorkbenchWaves();
+  if (shouldSyncAfter) await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
 }
 
 // 管家：开着看护时每 5 分钟看一眼波次，谁长时间没输出就提醒一次并写回子卡。
 // 只看「卡住」：出错由看板关键字写回、待授权由 attention 弹通知，这里再报一遍就是噪音。
 export function startStewardWatch(plugin) {
-  plugin._timers?.clear?.(plugin._stewardTimer);
-  plugin._stewardTimer = null;
-  if (plugin._unloaded || !plugin.settings.stewardWatch) return;
-  const run = () => safeRun("steward:watch", () => plugin.stewardWatchTick());
-  plugin._stewardTimer = typeof plugin._timers?.setInterval === "function" ? plugin._timers.setInterval(run, STEWARD_WATCH_MS) : setInterval(run, STEWARD_WATCH_MS);
+  resolveKernelContext(plugin).tracking._timers?.clear?.(resolveKernelContext(plugin).delegation._stewardTimer);
+  resolveKernelContext(plugin).delegation._stewardTimer = null;
+  if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).host.settings.stewardWatch) return;
+  const run = () => safeRun("steward:watch", () => resolveKernelContext(plugin).delegation.stewardWatchTick());
+  resolveKernelContext(plugin).delegation._stewardTimer = typeof resolveKernelContext(plugin).tracking._timers?.setInterval === "function" ? resolveKernelContext(plugin).tracking._timers.setInterval(run, STEWARD_WATCH_MS) : setInterval(run, STEWARD_WATCH_MS);
 }
 
 export async function stewardWatchTick(plugin) {
-  if (plugin._unloaded || !plugin.settings.stewardWatch) return { notified: 0 };
-  const waves = plugin.settings.workbenchWaves || {};
+  if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).host.settings.stewardWatch) return { notified: 0 };
+  const waves = resolveKernelContext(plugin).host.settings.workbenchWaves || {};
   let dirty = false;
   const done = [];
   for (const wave of Object.values(waves)) {
     if (!wave || !["waiting", "running"].includes(wave.state)) continue;
-    const findings = judgeWave(wave, { jobs: plugin.jobs, metaMap: plugin.usage?.meta, now: Date.now() });
+    const findings = judgeWave(wave, { jobs: resolveKernelContext(plugin).delegation.jobs, metaMap: resolveKernelContext(plugin).tracking.usage?.meta, now: Date.now() });
     const fresh = newFindings(wave, findings);
     const before = JSON.stringify(wave.watchSeen || {});
     syncSeen(wave, findings);
     if (JSON.stringify(wave.watchSeen || {}) !== before) dirty = true;
     for (const finding of fresh) {
       if (finding.kind !== "stuck") continue; // 出错 / 等授权各自有主
-      await plugin.writeStewardStuckLine(wave, finding);
+      await resolveKernelContext(plugin).delegation.writeStewardStuckLine(wave, finding);
       const title = truncate(finding.title || t("这一项"), 24);
-      plugin.notice(t("管家：{title} 已经 {minutes} 分钟没有输出，先看一眼再说", { title, minutes: String(finding.minutes) }), 8000);
+      resolveKernelContext(plugin).host.notice(t("管家：{title} 已经 {minutes} 分钟没有输出，先看一眼再说", { title, minutes: String(finding.minutes) }), 8000);
       done.push({ waveId: wave.id, jobId: finding.worker?.jobId || "", minutes: finding.minutes });
     }
   }
-  if (dirty) await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
+  if (dirty) await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
   return { notified: done.length, findings: done };
 }
 
@@ -734,31 +736,31 @@ export async function writeStewardStuckLine(plugin, wave, finding) {
 }
 
 export async function launchStewardForWave(plugin, waveId, { force = false } = {}) {
-  if (plugin._unloaded) return;
-  const wave = plugin.settings.workbenchWaves?.[waveId];
+  if (resolveKernelContext(plugin).host._unloaded) return;
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
   if (!wave || wave.state !== "waiting") return;
-  if (plugin._launchingWaves.has(waveId)) return;
-  const synced = syncWaveWithState(wave, plugin.jobs, plugin.usage?.meta);
+  if (resolveKernelContext(plugin).delegation._launchingWaves.has(waveId)) return;
+  const synced = syncWaveWithState(wave, resolveKernelContext(plugin).delegation.jobs, resolveKernelContext(plugin).tracking.usage?.meta);
   if (!force && !synced.allSettled) return;
 
-  const file = plugin.app.vault.getAbstractFileByPath(wave.path);
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(wave.path);
   if (!file) {
     await failWave(plugin, wave, t("找不到目标笔记：{path}", { path: wave.path }));
     return;
   }
 
-  plugin._launchingWaves.add(waveId);
+  resolveKernelContext(plugin).delegation._launchingWaves.add(waveId);
   wave.state = "running";
   wave.error = "";
   wave.updatedAt = Date.now();
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-  plugin.refreshUI();
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  resolveKernelContext(plugin).ui.refreshUI();
 
   try {
-    const noteText = await plugin.readNote(wave.path);
-    const reports = collectWaveWorkerReports(wave, { jobs: plugin.jobs, metaMap: plugin.usage?.meta, noteText, vaultPath: plugin.vaultPath });
+    const noteText = await resolveKernelContext(plugin).host.readNote(wave.path);
+    const reports = collectWaveWorkerReports(wave, { jobs: resolveKernelContext(plugin).delegation.jobs, metaMap: resolveKernelContext(plugin).tracking.usage?.meta, noteText, vaultPath: resolveKernelContext(plugin).host.vaultPath });
     const available = delegableAgents(plugin);
-    const limited = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
+    const limited = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
     const uninstalled = uninstalledAgentsFor(plugin, available);
     const stewardAgent = resolveRoleAgent(wave.steward?.agent, {
       availableAgents: available,
@@ -796,12 +798,12 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
       throw new Error(t("找不到父任务块，无法写入管家任务"));
     }
 
-    const freshLines = (await plugin.readNote(wave.path)).split("\n");
+    const freshLines = (await resolveKernelContext(plugin).host.readNote(wave.path)).split("\n");
     const idx = freshLines.findIndex((l) => J.blockIdOf(l) === stewardBlockId);
     const block = idx >= 0 ? blockAt(freshLines, idx) : null;
     if (!block) throw new Error(t("找不到已写入的管家任务行"));
 
-    const stewardJob = await plugin.delegator.delegate({
+    const stewardJob = await resolveKernelContext(plugin).delegation.delegator.delegate({
       ignoreMention: true,
       skipConfirmFirst: true,
       file,
@@ -817,27 +819,27 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
     wave.steward.jobId = stewardJob?.id || "";
     wave.steward.blockId = stewardBlockId;
     wave.updatedAt = Date.now();
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    plugin.refreshUI();
-    plugin.notice(t("🧭 队员已全部完成，管家 {agent} 开始汇总并继续推进", {
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    resolveKernelContext(plugin).ui.refreshUI();
+    resolveKernelContext(plugin).host.notice(t("🧭 队员已全部完成，管家 {agent} 开始汇总并继续推进", {
       agent: AGENTS[stewardAgent]?.short || stewardAgent,
     }), 8000);
 
     if (stewardJob && isTerminalWorkerState(stewardJob.state)) {
-      await plugin.finalizeStewardWave(wave, stewardJob);
+      await resolveKernelContext(plugin).delegation.finalizeStewardWave(wave, stewardJob);
     }
   } catch (e) {
     const errMsg = String(e?.message || e || t("未知错误"));
     await failWave(plugin, wave, errMsg, { noticeText: t("⚠️ 管家汇总启动失败：{err}", { err: errMsg }) });
   } finally {
-    plugin._launchingWaves.delete(waveId);
+    resolveKernelContext(plugin).delegation._launchingWaves.delete(waveId);
   }
 }
 
 export async function finalizeStewardWave(plugin, wave, stewardJob) {
-  if (!wave || wave.state !== "running" || plugin._unloaded) return;
-  if (plugin._finalizingWaves.has(wave.id)) return;
-  plugin._finalizingWaves.add(wave.id);
+  if (!wave || wave.state !== "running" || resolveKernelContext(plugin).host._unloaded) return;
+  if (resolveKernelContext(plugin).delegation._finalizingWaves.has(wave.id)) return;
+  resolveKernelContext(plugin).delegation._finalizingWaves.add(wave.id);
   try {
     if (stewardJob.state === "error") {
       const errMsg = stewardJob.error || t("管家执行失败");
@@ -858,8 +860,8 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
       }
       wave.state = "cancelled";
       wave.updatedAt = Date.now();
-      await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-      plugin.refreshUI();
+      await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+      resolveKernelContext(plugin).ui.refreshUI();
       return;
     }
 
@@ -867,7 +869,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     const raw = stewardJob.result || stewardJob.lastText || "";
     const outcome = parseStewardOutcome(raw, {
       availableAgents: available,
-      defaultAgent: wave.steward?.agent || plugin.defaultTarget?.() || "claude",
+      defaultAgent: wave.steward?.agent || resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude",
     });
     if (!outcome && (!raw.trim() || isQuotaOrProviderErrorText(raw))) {
       const errMsg = truncate(raw.trim() || t("管家未返回有效汇总内容"), 180);
@@ -933,16 +935,16 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     wave.summary = outcome?.summary || extractStewardFallbackSummary(raw);
     wave.nextTaskCount = addedNextLines.length;
     wave.updatedAt = Date.now();
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    plugin.refreshUI();
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    resolveKernelContext(plugin).ui.refreshUI();
 
     if (addedNextLines.length) {
       if (wave.steward?.autoContinue && (wave.round || 1) < MAX_STEWARD_ROUNDS) {
-        plugin.notice(t("🧭 管家已完成第 {round} 轮汇总，自动续派 {n} 条后续任务", {
+        resolveKernelContext(plugin).host.notice(t("🧭 管家已完成第 {round} 轮汇总，自动续派 {n} 条后续任务", {
           round: wave.round || 1,
           n: addedNextLines.length,
         }), 8000);
-        await plugin.dispatchWorkbenchTasks({
+        await resolveKernelContext(plugin).delegation.dispatchWorkbenchTasks({
           path: wave.path,
           subtaskLines: addedNextLines.map((item) => ({
             ...item,
@@ -965,22 +967,22 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
           skipConfirmFirst: true,
         });
       } else {
-        plugin.notice(t("🧭 管家已完成汇总，并生成 {n} 条后续 TODO（可在看板继续派发）", {
+        resolveKernelContext(plugin).host.notice(t("🧭 管家已完成汇总，并生成 {n} 条后续 TODO（可在看板继续派发）", {
           n: addedNextLines.length,
         }), 8000);
       }
     } else {
-      plugin.notice(wave.summary
+      resolveKernelContext(plugin).host.notice(wave.summary
         ? t("🧭 管家已完成汇总：{summary}", { summary: wave.summary })
         : t("🧭 管家已完成本轮汇总与推进"), 8000);
     }
   } finally {
-    plugin._finalizingWaves.delete(wave.id);
+    resolveKernelContext(plugin).delegation._finalizingWaves.delete(wave.id);
   }
 }
 
 export async function retryStewardWave(plugin, waveId, { agent = "" } = {}) {
-  const wave = plugin.settings.workbenchWaves?.[waveId];
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
   if (!wave) return;
   if (agent && delegableAgents(plugin).includes(agent)) {
     wave.steward.enabled = true;
@@ -993,39 +995,39 @@ export async function retryStewardWave(plugin, waveId, { agent = "" } = {}) {
   wave.steward.jobId = "";
   wave.steward.blockId = "";
   wave.updatedAt = Date.now();
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-  return plugin.launchStewardForWave(waveId, { force: true });
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  return resolveKernelContext(plugin).delegation.launchStewardForWave(waveId, { force: true });
 }
 
 export async function cancelWorkbenchWave(plugin, waveId) {
-  const wave = plugin.settings.workbenchWaves?.[waveId];
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
   if (!wave) return;
   if (wave.state === "running" && wave.steward?.jobId) {
-    plugin.delegator.cancel(wave.steward.jobId);
+    resolveKernelContext(plugin).delegation.delegator.cancel(wave.steward.jobId);
   }
   wave.state = "cancelled";
   wave.queuedStages = [];
   wave.updatedAt = Date.now();
-  plugin.refreshUI();
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
+  resolveKernelContext(plugin).ui.refreshUI();
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
 }
 
 export async function retryFailedWaveWorkers(plugin, waveId) {
-  const wave = plugin.settings.workbenchWaves?.[waveId];
-  if (!wave || !wave.path || plugin._unloaded) return;
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
+  if (!wave || !wave.path || resolveKernelContext(plugin).host._unloaded) return;
   const failed = (wave.workers || []).filter((w) => w && (w.state === "error" || w.state === "cancelled"));
-  if (!failed.length) return plugin.notice(t("没有需要重派的失败子任务"));
-  const file = plugin.app.vault.getAbstractFileByPath(wave.path);
-  if (!file) return plugin.notice(t("找不到目标笔记：{path}", { path: wave.path }));
+  if (!failed.length) return resolveKernelContext(plugin).host.notice(t("没有需要重派的失败子任务"));
+  const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(wave.path);
+  if (!file) return resolveKernelContext(plugin).host.notice(t("找不到目标笔记：{path}", { path: wave.path }));
 
   const available = delegableAgents(plugin);
-  const limited = limitAgentsFromSessions(plugin.liveSessions?.({ hours: 6 }) || []);
+  const limited = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
   const uninstalled = uninstalledAgentsFor(plugin, available);
   const healthy = available.filter((id) => !uninstalled.has(id) && !limited.has(id));
   const fallbackPool = healthy.length ? healthy : available.filter((id) => !uninstalled.has(id));
   const trigger = mentionTrigger(plugin);
 
-  let noteText = await plugin.readNote(wave.path);
+  let noteText = await resolveKernelContext(plugin).host.readNote(wave.path);
   let lines = noteText.split("\n");
   const dispatches = [];
   let swapCursor = 0;
@@ -1056,16 +1058,16 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
     }
     dispatches.push({ worker, nextAgent });
   }
-  if (!dispatches.length) return plugin.notice(t("找不到可重派的失败子任务行"));
+  if (!dispatches.length) return resolveKernelContext(plugin).host.notice(t("找不到可重派的失败子任务行"));
 
-  noteText = await plugin.readNote(wave.path);
+  noteText = await resolveKernelContext(plugin).host.readNote(wave.path);
   lines = noteText.split("\n");
   const resolveWorkerLine = (w) => {
     const byId = w?.blockId ? lines.findIndex((l) => J.blockIdOf(l) === w.blockId) : -1;
     return byId >= 0 ? byId : (Number.isInteger(w?.line) ? w.line : -1);
   };
   const upstreamReports = (wave.completedWorkers || []).length
-    ? collectWaveWorkerReports({ workers: wave.completedWorkers }, { jobs: plugin.jobs, metaMap: plugin.usage?.meta, noteText, vaultPath: plugin.vaultPath })
+    ? collectWaveWorkerReports({ workers: wave.completedWorkers }, { jobs: resolveKernelContext(plugin).delegation.jobs, metaMap: resolveKernelContext(plugin).tracking.usage?.meta, noteText, vaultPath: resolveKernelContext(plugin).host.vaultPath })
     : [];
   const siblingModel = {
     title: wave.parentTitle || t("协作项目"),
@@ -1091,7 +1093,7 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
       totalStages: wave.totalStages || 1,
     });
     try {
-      const job = await plugin.delegator.delegate({
+      const job = await resolveKernelContext(plugin).delegation.delegator.delegate({
         ignoreMention: true,
         newSession: true,
         ...(wave.skipConfirmFirst ? { skipConfirmFirst: true } : {}),
@@ -1126,18 +1128,18 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
       wave.steward.blockId = "";
     }
     wave.updatedAt = Date.now();
-    await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
-    plugin.refreshUI();
-    plugin.notice(t("🔄 已重新派发 {n} 个失败子任务", { n: restarted }));
-    await plugin.syncWorkbenchWaves();
+    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    resolveKernelContext(plugin).ui.refreshUI();
+    resolveKernelContext(plugin).host.notice(t("🔄 已重新派发 {n} 个失败子任务", { n: restarted }));
+    await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
   }
 }
 
 export async function dismissWorkbenchWave(plugin, waveId) {
-  const wave = plugin.settings.workbenchWaves?.[waveId];
+  const wave = resolveKernelContext(plugin).host.settings.workbenchWaves?.[waveId];
   if (!wave) return;
   wave.dismissed = true;
   wave.updatedAt = Date.now();
-  plugin.refreshUI();
-  await (typeof plugin.saveRuntimeState === "function" ? plugin.saveRuntimeState(["workbenchWaves"]) : plugin.saveSettings());
+  resolveKernelContext(plugin).ui.refreshUI();
+  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
 }

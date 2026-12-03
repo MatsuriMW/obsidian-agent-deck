@@ -10,10 +10,10 @@ import {
   cleanEnv,
   findAgentBinary,
   resolveExecutableWithFallback,
-  splitShellArgs,
 } from "./agent-binaries.js";
-import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { expandHome, splitShellArgs, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
 
@@ -305,7 +305,7 @@ export class AcpRunner extends BaseRunner {
         throw new Error(t("{agent} 未提供模型选择", { agent: this.label }));
       }
       if (!isDefault && (!opts.sessionId || opts.model) && (modelOption || hasSessionModelPicker)) {
-        const custom = this.d.plugin?.modelById?.(model);
+        const custom = resolveKernelContext(this.d.plugin).tracking?.modelById?.(model);
         const builtin = MODEL_CATALOG.find((x) => x.agent === this.agent && (x.id === model || x.value === model));
         const selected = custom?.value || (this.agent === "dsh" ? resolveDshModel(model)?.value : (builtin?.value || builtin?.cli || model));
         if (!selected) throw new Error(t("无法识别 {agent} 模型：{model}", { agent: this.label, model }));
@@ -408,7 +408,7 @@ export class AcpRunner extends BaseRunner {
         allowlist: this.d.settings?.securityAllowlist || [],
       });
       this.trace?.recordFrame("acp.permission_request", `${params.toolCall?.title || params.toolCall?.kind || "tool"} [${policy.reason}]`);
-      if (this.d.plugin?.requestAcpPermission && !policy.allowAuto) {
+      if (resolveKernelContext(this.d.plugin).delegation?.requestAcpPermission && !policy.allowAuto) {
         this.job.state = "needs-approval";
         this.job.step = policy.escalated
           ? t("高风险操作需确认：{title}", { title: params.toolCall?.title || policy.risk })
@@ -426,7 +426,7 @@ export class AcpRunner extends BaseRunner {
           this.job.state = "running"; this.job.step = stepText;
           this.d.saveJobs(); this.d.refreshUI();
         };
-        Promise.resolve().then(() => this.d.plugin.requestAcpPermission({
+        Promise.resolve().then(() => resolveKernelContext(this.d.plugin).delegation.requestAcpPermission({
           agent: this.agent,
           toolCall: params.toolCall,
           options,

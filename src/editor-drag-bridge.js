@@ -4,11 +4,11 @@ import { Decoration, WidgetType, EditorView } from "@codemirror/view";
 import { StateEffect, StateField, Prec } from "@codemirror/state";
 import * as J from "./journal.js";
 import { setLucide } from "./icons.js";
-import { AGENTS } from "./constants.js";
+import { AGENTS, SESSION_MIME, ITEM_MIME } from "./constants.js";
 import { t as tr } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export const SESSION_MIME = "application/x-agent-deck-session";
-export const ITEM_MIME = "application/x-agent-deck-item";
+export { SESSION_MIME, ITEM_MIME };
 
 const DROP_LABEL = { child: "挂为子块", bind: "绑定", fill: "新建一项", new: "新建一项", below: "在下面新建", after: "在下面新建", merge: "合并到这一项" };
 export const setDrop = StateEffect.define();
@@ -46,7 +46,7 @@ function mergeTarget(view, e, plugin) {
     if (owner >= 0 && J.kwLine(lines[owner])) n = owner;
     else return null;
   }
-  const src = plugin._dragItem;
+  const src = resolveKernelContext(plugin).ui._dragItem;
   if (src && src.line === n) return null;
   return { line: n, kind: e.altKey ? "merge" : "child" };
 }
@@ -91,8 +91,8 @@ export function dndHandlers(plugin) {
         show(view, null);
         let data = null;
         try { data = JSON.parse(e.dataTransfer.getData(SESSION_MIME)); } catch { /* bad payload */ }
-        if (data && target) plugin.bindSessionAt(view, target.line, data, { below: !!e.metaKey, direct: !!e.altKey });
-        else if (data) plugin.notice(tr("这一行放不了会话：拖到列表项、空的列表项或空行上"));
+        if (data && target) resolveKernelContext(plugin).delegation.bindSessionAt(view, target.line, data, { below: !!e.metaKey, direct: !!e.altKey });
+        else if (data) resolveKernelContext(plugin).host.notice(tr("这一行放不了会话：拖到列表项、空的列表项或空行上"));
         return true;
       }
       if (hasType(e, ITEM_MIME)) {
@@ -101,10 +101,10 @@ export function dndHandlers(plugin) {
         if (!target) return false;
         e.preventDefault();
         e.stopPropagation();
-        const item = plugin.readItemDrag(e);
+        const item = resolveKernelContext(plugin).delegation.readItemDrag(e);
         if (item && item.line !== target.line) {
-          if (target.kind === "merge") plugin.mergeTaskLines(view, item.line, target.line, item.lineText);
-          else plugin.nestTaskLines(view, item.line, target.line, item.lineText);
+          if (target.kind === "merge") resolveKernelContext(plugin).delegation.mergeTaskLines(view, item.line, target.line, item.lineText);
+          else resolveKernelContext(plugin).delegation.nestTaskLines(view, item.line, target.line, item.lineText);
         }
         return true;
       }
@@ -114,11 +114,11 @@ export function dndHandlers(plugin) {
     dragstart(e, view) {
       const sel = view.state.selection.main;
       if (sel.empty) return false;
-      const info = view.state.field(plugin.editorInfoField, false);
+      const info = view.state.field(resolveKernelContext(plugin).host.editorInfoField, false);
       const path = info && info.file && info.file.path;
       if (!path) return false;
       const n = view.state.doc.lineAt(sel.from).number - 1;
-      plugin.noteDragItem({ path, line: n, lineText: view.state.doc.line(n + 1).text });
+      resolveKernelContext(plugin).delegation.noteDragItem({ path, line: n, lineText: view.state.doc.line(n + 1).text });
       return false;
     },
   }));
@@ -140,7 +140,7 @@ export class GripWidget extends WidgetType {
     el.setAttribute("contenteditable", "false");
     el.draggable = true;
     setLucide(el, "send");
-    const main = AGENTS[this.plugin.defaultTarget()] || AGENTS.claude;
+    const main = AGENTS[resolveKernelContext(this.plugin).tracking.defaultTarget()] || AGENTS.claude;
     el.setAttribute("aria-label", tr("单击发给 {agent} · 双击或 ⌘ 单击选 Agent / 合并条目 · 拖到另一条任务上挂为子块（按住 ⌥ 合并）", { agent: main.short }));
     const item = { path: this.path, line: this.line, lineText: this.text };
     // 单击要等一下看是不是双击，免得双击时先把任务发给了主力
@@ -151,21 +151,21 @@ export class GripWidget extends WidgetType {
       e.stopPropagation();
       if (e.detail > 1) return;
       clearTimeout(clickTimer);
-      if (e.metaKey) return this.plugin.gripPick(item, e);
-      clickTimer = setTimeout(() => this.plugin.gripSend(item), 260);
+      if (e.metaKey) return resolveKernelContext(this.plugin).delegation.gripPick(item, e);
+      clickTimer = setTimeout(() => resolveKernelContext(this.plugin).delegation.gripSend(item), 260);
     });
     el.addEventListener("dblclick", (e) => {
       e.preventDefault();
       e.stopPropagation();
       clearTimeout(clickTimer);
-      this.plugin.gripPick(item, e);
+      resolveKernelContext(this.plugin).delegation.gripPick(item, e);
     });
     el.addEventListener("dragstart", (e) => {
       clearTimeout(clickTimer);
       e.dataTransfer.setData(ITEM_MIME, JSON.stringify(item));
       e.dataTransfer.setData("text/plain", this.text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
       e.dataTransfer.effectAllowed = "all";
-      this.plugin.noteDragItem(item);
+      resolveKernelContext(this.plugin).delegation.noteDragItem(item);
       e.stopPropagation();
     });
     return el;

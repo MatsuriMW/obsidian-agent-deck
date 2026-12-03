@@ -18,6 +18,7 @@ import {
   findWorkbuddyBinary,
 } from "./agent-binaries.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink };
 
@@ -49,23 +50,23 @@ export function openAgentApp(agent) {
 function focusOrResume(plugin, agent, sid, resumeCmd, cwd) {
   focusCliSession(agent, sid).then((how) => {
     if (how === "tab") return;
-    if (how === "app") return plugin.notice(t("已切到终端"));
-    openTerminal(resumeCmd, cwd, plugin.settings.cliTerminal || "auto", AGENTS[agent]?.short || "Claude");
-  }).catch(() => openTerminal(resumeCmd, cwd, plugin.settings.cliTerminal || "auto"));
+    if (how === "app") return resolveKernelContext(plugin).host.notice(t("已切到终端"));
+    openTerminal(resumeCmd, cwd, resolveKernelContext(plugin).host.settings.cliTerminal || "auto", AGENTS[agent]?.short || "Claude");
+  }).catch(() => openTerminal(resumeCmd, cwd, resolveKernelContext(plugin).host.settings.cliTerminal || "auto"));
   return true;
 }
 
-const sessionCwd = (plugin, sid, session) => (session && session.cwd) || (plugin.usage && plugin.usage.meta.get(sid) || {}).cwd || "";
+const sessionCwd = (plugin, sid, session) => (session && session.cwd) || (resolveKernelContext(plugin).tracking.usage && resolveKernelContext(plugin).tracking.usage.meta.get(sid) || {}).cwd || "";
 
 const CLI_RESUME_SPECS = {
-  hermes: (plugin, sid) => `${cliQuote(findHermesCliBinary(plugin.settings?.delegate?.hermes?.path || ""))} --resume ${cliQuote(sid)}`,
-  gemini: (plugin, sid) => `${cliQuote(findAgentBinary("gemini", plugin.settings?.delegate?.gemini?.path || ""))} --resume ${cliQuote(sid)}`,
-  qoder: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findQoderBinary(plugin.settings?.delegate?.qoder?.path || ""))} -r ${cliQuote(sid)}` : ""),
-  minimax: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findAgentBinary("minimax", plugin.settings?.delegate?.minimax?.path || ""))} --session ${cliQuote(sid)}` : ""),
+  hermes: (plugin, sid) => `${cliQuote(findHermesCliBinary(resolveKernelContext(plugin).host.settings?.delegate?.hermes?.path || ""))} --resume ${cliQuote(sid)}`,
+  gemini: (plugin, sid) => `${cliQuote(findAgentBinary("gemini", resolveKernelContext(plugin).host.settings?.delegate?.gemini?.path || ""))} --resume ${cliQuote(sid)}`,
+  qoder: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findQoderBinary(resolveKernelContext(plugin).host.settings?.delegate?.qoder?.path || ""))} -r ${cliQuote(sid)}` : ""),
+  minimax: (plugin, sid, app) => (app === "cli" ? `${cliQuote(findAgentBinary("minimax", resolveKernelContext(plugin).host.settings?.delegate?.minimax?.path || ""))} --session ${cliQuote(sid)}` : ""),
 };
 
 export function openSession(plugin, agent, sid, app = "", session = null) {
-  if (!sid) { plugin.notice(t("这个会话还没有会话号，稍等一秒再点")); return false; }
+  if (!sid) { resolveKernelContext(plugin).host.notice(t("这个会话还没有会话号，稍等一秒再点")); return false; }
 
   const cliSpec = CLI_RESUME_SPECS[agent];
   if (cliSpec) {
@@ -73,20 +74,20 @@ export function openSession(plugin, agent, sid, app = "", session = null) {
     if (cmd) return focusOrResume(plugin, agent, sid, cmd, sessionCwd(plugin, sid, session));
   }
 
-  const meta = session || (plugin.usage && plugin.usage.meta.get(sid)) || {};
+  const meta = session || (resolveKernelContext(plugin).tracking.usage && resolveKernelContext(plugin).tracking.usage.meta.get(sid)) || {};
   const cap = getAgentCapability(agent);
 
   if (agent === "cindy") {
     copyText(sid);
     openExternalAsync(sessionDeepLink("cindy", sid)).then((ok) => {
       if (ok) return;
-      return openAgentApp("cindy").then((opened) => plugin.notice(opened ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
+      return openAgentApp("cindy").then((opened) => resolveKernelContext(plugin).host.notice(opened ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
     });
     return true;
   }
 
   if (agent === "claude") {
-    if (app === "cli" && plugin.settings.cliOpen !== "desktop") {
+    if (app === "cli" && resolveKernelContext(plugin).host.settings.cliOpen !== "desktop") {
       return focusOrResume(plugin, agent, sid, `claude --resume ${cliQuote(sid)}`, sessionCwd(plugin, sid, session));
     }
     openExternal(sessionDeepLink("claude", sid));
@@ -95,14 +96,14 @@ export function openSession(plugin, agent, sid, app = "", session = null) {
 
   if (agent === "workbuddy") {
     if (app === "cli" || meta.app === "cli") {
-      return focusOrResume(plugin, agent, sid, `${cliQuote(findWorkbuddyBinary(plugin.settings?.delegate?.workbuddy?.path || ""))} -r ${cliQuote(sid)}`, meta.cwd || "");
+      return focusOrResume(plugin, agent, sid, `${cliQuote(findWorkbuddyBinary(resolveKernelContext(plugin).host.settings?.delegate?.workbuddy?.path || ""))} -r ${cliQuote(sid)}`, meta.cwd || "");
     }
     openExternal(sessionDeepLink("workbuddy", sid));
     return true;
   }
 
   if (agent === "codex") {
-    if (!isCodexDesktop(app || meta.app) && plugin.settings.cliOpen !== "desktop") {
+    if (!isCodexDesktop(app || meta.app) && resolveKernelContext(plugin).host.settings.cliOpen !== "desktop") {
       return focusOrResume(plugin, agent, sid, `codex resume ${sid}`, meta.cwd || "");
     }
     openExternal(sessionDeepLink("codex", sid));
@@ -112,24 +113,24 @@ export function openSession(plugin, agent, sid, app = "", session = null) {
 
   if (agent === "dsh") {
     openExternal("dsh://open");
-    writeClipboard(sid, { app: plugin.app });
-    plugin.notice(t("已打开 DeepSeek Harness；会话号已复制"));
+    writeClipboard(sid, { app: resolveKernelContext(plugin).host.app });
+    resolveKernelContext(plugin).host.notice(t("已打开 DeepSeek Harness；会话号已复制"));
     return true;
   }
 
   if (agent === "antigravity") {
-    if ((app === "cli" || session?.transport === "cli") && plugin.settings.cliOpen !== "desktop") {
+    if ((app === "cli" || session?.transport === "cli") && resolveKernelContext(plugin).host.settings.cliOpen !== "desktop") {
       return focusOrResume(plugin, agent, sid, `agy --resume ${sid}`, meta.cwd || "");
     }
     openAgentApp("antigravity");
     copyText(sid);
-    plugin.notice(t("已打开 Antigravity；会话号已复制"));
+    resolveKernelContext(plugin).host.notice(t("已打开 Antigravity；会话号已复制"));
     return true;
   }
 
   if (cap.desktopApp) {
     copyText(sid);
-    openAgentApp(agent).then((ok) => plugin.notice(ok ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
+    openAgentApp(agent).then((ok) => resolveKernelContext(plugin).host.notice(ok ? t("已打开 {agent}；会话号已复制，请在客户端选择会话", { agent: AGENTS[agent].name }) : t("没打开 {agent}：本机好像没装", { agent: AGENTS[agent].name })));
     return true;
   }
 

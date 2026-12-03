@@ -16,6 +16,7 @@ import { summarizeMemoryIndex } from "./memory-store.js";
 import { ancestorLines, withContext, freshTaskText, renderContextBundle, isMemoryLinkPath } from "./harness.js";
 import { canAgentReadLocalFiles } from "./agent-registry.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const BULLET_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 export const LINK_RE = J.LINK_RE;
@@ -180,13 +181,13 @@ export function resolveValidatedDispatchTarget(delegator, { agent, opts, resolve
   if (target.explicit && projectName && folderExists(target.explicit)
     && !sameFolder(target.explicit, delegator.vaultPath)
     && rememberProjectFolder(delegator.settings, projectName, target.explicit)) {
-    delegator.plugin.saveSettings?.();
+    resolveKernelContext(delegator.plugin).host.saveSettings?.();
   }
   return { target, projectName, cwd: target.folder || delegator.vaultPath, autoProject: target.auto };
 }
 
 export function renderDelegationSkillPreview(delegator, { file, block, contextLines, opts }, draft = "") {
-  return renderSkillCards(delegator.plugin.app, {
+  return renderSkillCards(resolveKernelContext(delegator.plugin).host.app, {
     sourcePath: file?.path,
     task: [...(contextLines || []), block?.text || ""].join("\n"),
     draft,
@@ -197,9 +198,9 @@ export function renderDelegationSkillPreview(delegator, { file, block, contextLi
 
 export async function buildMemoryToolHint(delegator, { projectName = "", repoRuleFiles = [], hasEntryMap = false } = {}) {
   try {
-    const configDir = delegator.plugin?.app?.vault?.configDir || "";
-    const fallbackDir = delegator.plugin?.manifest?._sourceDir ? path.join(delegator.plugin.manifest._sourceDir, "scripts") : "";
-    const script = delegator.plugin?.resolveMcpPaths?.()?.mqScript
+    const configDir = resolveKernelContext(delegator.plugin).host?.app?.vault?.configDir || "";
+    const fallbackDir = resolveKernelContext(delegator.plugin).host?.manifest?._sourceDir ? path.join(resolveKernelContext(delegator.plugin).host.manifest._sourceDir, "scripts") : "";
+    const script = resolveKernelContext(delegator.plugin).memory?.resolveMcpPaths?.()?.mqScript
       || path.join(resolvePluginScriptsDir(delegator.vaultPath, { configDir, fallbackDir }), "memory-query.mjs");
     if (!delegator.vaultPath || !fs.existsSync(script)) return "";
     const { dir, entries } = loadMemories(delegator.vaultPath, { configDir });
@@ -231,24 +232,24 @@ export async function buildMemoryToolHint(delegator, { projectName = "", repoRul
 }
 
 export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "", { useRawPrompt = false } = {}) {
-  const vault = delegator.plugin?.app?.vault;
+  const vault = resolveKernelContext(delegator.plugin).host?.app?.vault;
   if (!vault || !resolved) return resolved;
   try {
     const task = [...(resolved.contextLines || []), resolved.block?.text || ""].join("\n");
     const skillOptions = { sourcePath: resolved.file?.path, task, draft: skillRaw };
-    const skillNames = new Set(requestedSkillCards(delegator.plugin.app, skillOptions).map((card) => card.name));
+    const skillNames = new Set(requestedSkillCards(resolveKernelContext(delegator.plugin).host.app, skillOptions).map((card) => card.name));
     const notePaths = [];
     const privatePaths = resolved.bundle?.privatePaths instanceof Set ? resolved.bundle.privatePaths : new Set();
     const excludedDirs = delegator.settings?.delegate?.excludedDirs || [];
     for (const name of skillLinkTargets(task)) {
       const skillBase = name.replace(/^技能\//, "").replace(/\.md$/i, "");
       if (!name || name.startsWith("技能/") || skillNames.has(skillBase)) continue;
-      const dest = delegator.plugin.app.metadataCache?.getFirstLinkpathDest?.(name, resolved.file?.path || "");
+      const dest = resolveKernelContext(delegator.plugin).host.app.metadataCache?.getFirstLinkpathDest?.(name, resolved.file?.path || "");
       if (!dest || dest.extension !== "md" || dest.path === resolved.file?.path || dest.path.startsWith("Agent Deck/派发/")) continue;
       if (privatePaths.has(dest.path) || isPathExcluded(dest.path, excludedDirs) || isMemoryLinkPath(delegator.plugin, dest.path)) continue;
-      if (delegator.plugin?.readNote) {
+      if (resolveKernelContext(delegator.plugin).host?.readNote) {
         try {
-          const raw = await delegator.plugin.readNote(dest.path);
+          const raw = await resolveKernelContext(delegator.plugin).host.readNote(dest.path);
           if (isPrivateFrontmatter(raw)) { privatePaths.add(dest.path); continue; }
         } catch { /* unreadable note handled by harness */ }
       }
@@ -315,9 +316,9 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
   try {
     const relPath = `${draftPath}.md`;
     const bare = draftPath.replace(/\.md$/, "");
-    const file = delegator.plugin.app.vault.getAbstractFileByPath(relPath);
+    const file = resolveKernelContext(delegator.plugin).host.app.vault.getAbstractFileByPath(relPath);
     if (!file) return null;
-    const vault = delegator.plugin.app.vault;
+    const vault = resolveKernelContext(delegator.plugin).host.app.vault;
     const raw = await vault.read(file);
     if (expectedRaw !== null && raw !== expectedRaw) return null;
     const fields = draftFieldsOf(raw);
@@ -379,7 +380,7 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
 }
 
 export async function writeDelegationPayload(delegator, resolved, agent, { draft = false, model = "", effort = "", cwd = "", project = "" } = {}) {
-  if (!delegator.plugin?.app?.vault) return null;
+  if (!resolveKernelContext(delegator.plugin).host?.app?.vault) return null;
   try {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
@@ -406,8 +407,8 @@ export async function writeDelegationPayload(delegator, resolved, agent, { draft
       resolved.prompt,
       "",
     ].filter((l) => l !== "").join("\n");
-    const vault = delegator.plugin.app.vault;
-    await ensureVaultFolder(delegator.plugin.app, dir);
+    const vault = resolveKernelContext(delegator.plugin).host.app.vault;
+    await ensureVaultFolder(resolveKernelContext(delegator.plugin).host.app, dir);
     const existing = vault.getAbstractFileByPath(relPath);
     if (existing) await vault.modify(existing, head);
     else await vault.create(relPath, head);

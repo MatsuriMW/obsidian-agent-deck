@@ -23,6 +23,7 @@ export const L0_LEAF_FILES = new Set([
   "skill-cards.js",
   "ui-reactive.js",
   "update-check.js",
+  "kernel/event-bus.js",
 ]);
 
 export const FILE_SIZE_CAPS = {

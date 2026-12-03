@@ -7,6 +7,7 @@ import { inboxSorted, stillPending } from "./reply-inbox.js";
 import { suggestOptions } from "./thread-replies.js";
 import { canContinueSession } from "./agent-registry.js";
 import { isAmbientSession } from "./staged-queue.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const REPLY_INBOX_TYPE = "agent-deck-reply-inbox";
 
@@ -29,8 +30,8 @@ export class ReplyInboxView extends ItemView {
 
   // 只在"条目集合"变了才重建 DOM：用户正在输入时不能被刷新打断，更不能抢焦点。
   async render({ force = false } = {}) {
-    const isAmb = (item) => isAmbientSession(this.plugin?.settings, item, this.plugin?.jobs);
-    const items = inboxSorted(this.plugin.settings.replyInbox || [], { isAmbient: isAmb });
+    const isAmb = (item) => isAmbientSession(resolveKernelContext(this.plugin).host?.settings, item, resolveKernelContext(this.plugin).delegation?.jobs);
+    const items = inboxSorted(resolveKernelContext(this.plugin).host.settings.replyInbox || [], { isAmbient: isAmb });
     const sig = JSON.stringify(items.map((x) => [x.path, x.questionId || x.question, x.question, x.sid || "", isAmb(x) ? 1 : 0]));
     if (!force && sig === this.signature) {
       this.paintCount(items.length);
@@ -62,7 +63,7 @@ export class ReplyInboxView extends ItemView {
 
   row(parent, item) {
     const key = `${item.path}#${item.questionId || item.question}`;
-    const ambient = isAmbientSession(this.plugin?.settings, item, this.plugin?.jobs);
+    const ambient = isAmbientSession(resolveKernelContext(this.plugin).host?.settings, item, resolveKernelContext(this.plugin).delegation?.jobs);
     const card = parent.createDiv({ cls: `ad-inbox__card${ambient ? " is-ambient" : ""}` });
     const top = card.createDiv({ cls: "ad-inbox__top" });
     const agent = AGENTS[item.agent]?.name || item.agent || "";
@@ -70,7 +71,7 @@ export class ReplyInboxView extends ItemView {
     if (ambient) top.createSpan({ cls: "ad-inbox__ambient", text: t("辅助") });
     const open = top.createEl("button", { cls: "ad-inbox__link", text: t("原文") });
     open.setAttribute("type", "button");
-    open.onclick = () => this.plugin.openReplySource(item);
+    open.onclick = () => resolveKernelContext(this.plugin).delegation.openReplySource(item);
     card.createDiv({ cls: "ad-inbox__question", text: item.question });
 
     const options = suggestOptions(item.question);
@@ -88,7 +89,7 @@ export class ReplyInboxView extends ItemView {
     input.addEventListener("input", () => this.drafts.set(key, input.value));
 
     const actions = card.createDiv({ cls: "ad-inbox__actions" });
-    const canContinue = canContinueSession(item, this.plugin?.jobs);
+    const canContinue = canContinueSession(item, resolveKernelContext(this.plugin).delegation?.jobs);
     if (canContinue) {
       const send = actions.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("回答并继续") });
       send.setAttribute("type", "button");
@@ -96,7 +97,7 @@ export class ReplyInboxView extends ItemView {
         const value = input.value.trim();
         if (!value) return input.focus();
         send.disabled = true;
-        await this.plugin.submitInboxReply(item, value, { continueSession: true });
+        await resolveKernelContext(this.plugin).delegation.submitInboxReply(item, value, { continueSession: true });
         this.drafts.delete(key);
       };
     }
@@ -106,7 +107,7 @@ export class ReplyInboxView extends ItemView {
       const value = input.value.trim();
       if (!value) return input.focus();
       keep.disabled = true;
-      await this.plugin.submitInboxReply(item, value, { continueSession: false });
+      await resolveKernelContext(this.plugin).delegation.submitInboxReply(item, value, { continueSession: false });
       this.drafts.delete(key);
     };
   }
@@ -121,16 +122,16 @@ export class ReplyInboxView extends ItemView {
     if (this.verifying) return;
     this.verifying = true;
     try {
-      const items = this.plugin.settings.replyInbox || [];
+      const items = resolveKernelContext(this.plugin).host.settings.replyInbox || [];
       const alive = [];
       for (const item of items) {
         let text = "";
-        try { text = await this.plugin.readNote(item.path); } catch { text = ""; }
+        try { text = await resolveKernelContext(this.plugin).host.readNote(item.path); } catch { text = ""; }
         if (text && stillPending(text, item)) alive.push(item);
       }
       if (alive.length !== items.length) {
-        this.plugin.settings.replyInbox = alive;
-        await this.plugin.saveSettings();
+        resolveKernelContext(this.plugin).host.settings.replyInbox = alive;
+        await resolveKernelContext(this.plugin).host.saveSettings();
       }
       await this.render({ force: true });
     } finally {

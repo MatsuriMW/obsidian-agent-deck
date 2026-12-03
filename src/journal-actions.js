@@ -19,78 +19,79 @@ import {
 import { ProjectWorkbenchModal } from "./workbench-modal.js";
 import { extractTaskBoardGroups, resolveSessionProject, STANDALONE_PROJECT_ID } from "./project-workbench.js";
 import { setTaskBoardEffect, taskBoardMode } from "./fractal-board.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // Which journal the two commands act on: the note you are looking at when it
 // sits next to today's journal, otherwise today's journal.
 export function journalTarget(plugin) {
-  const current = plugin.app.workspace.getActiveFile(), today = plugin.journalSync.todayJournal();
+  const current = resolveKernelContext(plugin).host.app.workspace.getActiveFile(), today = resolveKernelContext(plugin).journal.journalSync.todayJournal();
   return current?.parent?.path === today?.parent?.path ? current : today;
 }
 
 export async function journalPlan(plugin, file, base) {
   const tracked = blockSessionMap(plugin, { filePath: file.path, excludeSkipped: true, includeUnboundBlock: true });
-  const turns = new Map(Object.entries(plugin.settings.archiveTaskTurns || {}));
-  for (const [sid, meta] of plugin.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
-  for (const job of Object.values(plugin.jobs)) if (job.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter(m => m.role === "user").length || 0));
+  const turns = new Map(Object.entries(resolveKernelContext(plugin).host.settings.archiveTaskTurns || {}));
+  for (const [sid, meta] of resolveKernelContext(plugin).tracking.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
+  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) if (job.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter(m => m.role === "user").length || 0));
   return planJournal(base, {
     tracked,
-    archived: plugin.autoLog.archived(),
+    archived: resolveKernelContext(plugin).journal.autoLog.archived(),
     turns,
-    layout: configuredJournalLayout(plugin.settings),
-    showTimeRange: resolveRecordRules(plugin.settings).showTimeRange,
-    placementPolicy: plugin.getJournalPolicy(),
+    layout: configuredJournalLayout(resolveKernelContext(plugin).host.settings),
+    showTimeRange: resolveRecordRules(resolveKernelContext(plugin).host.settings).showTimeRange,
+    placementPolicy: resolveKernelContext(plugin).journal.getJournalPolicy(),
   });
 }
 
 export async function writeJournal(plugin, file, base, next) {
-  const view = plugin.viewForPath(file.path);
+  const view = resolveKernelContext(plugin).host.viewForPath(file.path);
   if (view?.editor?.cm) {
     if (view.editor.getValue() !== base || view.editor.cm.composing) return false;
     const change = J.diffLines(base, next);
     view.editor.cm.dispatch({ changes: { from: view.editor.posToOffset(change.from), to: view.editor.posToOffset(change.to), insert: change.text }, userEvent: "agent-deck.organize" });
     return true;
   }
-  return plugin.autoLog.write(file, base, next, { cleanup: false });
+  return resolveKernelContext(plugin).journal.autoLog.write(file, base, next, { cleanup: false });
 }
 
 // 确定性无损自愈：先最小补齐标记；补不齐但可见 ## 标题与 --- 框架完整时，剥掉残余坏标记交给标题边界接管。
 export function autoHealJournalMarkers(plugin, base) {
-  return healJournalLayout(base, configuredJournalLayout(plugin.settings), {
+  return healJournalLayout(base, configuredJournalLayout(resolveKernelContext(plugin).host.settings), {
     canStripFallback: hasBoundedJournalFrame,
   })?.text || null;
 }
 
 // Rebuild only the bounded task sections; outside notes remain untouched.
-export async function organizeJournal(plugin, file = plugin.journalTarget()) {
-  if (!file) return plugin.notice(t("请先打开日记"));
-  await plugin.usage?.readCodexTitles?.({ force: true });
-  await plugin.usage?.readCodexArchived?.({ force: true });
-  const base = await plugin.readNote(file.path);
+export async function organizeJournal(plugin, file = resolveKernelContext(plugin).journal.journalTarget()) {
+  if (!file) return resolveKernelContext(plugin).host.notice(t("请先打开日记"));
+  await resolveKernelContext(plugin).tracking.usage?.readCodexTitles?.({ force: true });
+  await resolveKernelContext(plugin).tracking.usage?.readCodexArchived?.({ force: true });
+  const base = await resolveKernelContext(plugin).host.readNote(file.path);
   let plan;
   try {
-    plan = await plugin.journalPlan(file, base);
+    plan = await resolveKernelContext(plugin).journal.journalPlan(file, base);
   } catch (e) {
     if (!isJournalLayoutIncompleteError(e)) throw e;
-    const healed = plugin.autoHealJournalMarkers(base);
+    const healed = resolveKernelContext(plugin).journal.autoHealJournalMarkers(base);
     if (healed) {
-      plan = await plugin.journalPlan(file, healed);
+      plan = await resolveKernelContext(plugin).journal.journalPlan(file, healed);
     } else {
-      return plugin.repairJournalMarkers(file, base);
+      return resolveKernelContext(plugin).journal.repairJournalMarkers(file, base);
     }
   }
   const next = orderMorningSleep(plugin, renderJournal(plan));
-  if (next !== base && !await plugin.writeJournal(file, base, next)) return plugin.notice(t("日记刚有变化，请再整理一次"));
+  if (next !== base && !await resolveKernelContext(plugin).journal.writeJournal(file, base, next)) return resolveKernelContext(plugin).host.notice(t("日记刚有变化，请再整理一次"));
   let stateChanged = false;
-  const today = dayKeyToday(plugin.settings);
+  const today = dayKeyToday(resolveKernelContext(plugin).host.settings);
   for (const entry of plan.done || []) {
     if (!entry.archivedDone) continue;
     const sids = new Set(Array.isArray(entry.sid) ? entry.sid : []);
     const marked = new Set();
-    for (const daySt of Object.values(plugin.settings.autoLogState || {})) {
+    for (const daySt of Object.values(resolveKernelContext(plugin).host.settings.autoLogState || {})) {
       for (const [sid, rec] of Object.entries(daySt || {})) {
         if (!rec || rec.gone) continue;
         if (!sids.has(sid) && !(entry.blockId && rec.blockId === entry.blockId)) continue;
-        const meta = plugin.usage?.meta?.get?.(sid);
+        const meta = resolveKernelContext(plugin).tracking.usage?.meta?.get?.(sid);
         rec.status = "done";
         rec.archivedDone = true;
         if (rec.doneEndMs == null) rec.doneEndMs = meta?.lastAt || Date.now();
@@ -101,8 +102,8 @@ export async function organizeJournal(plugin, file = plugin.journalTarget()) {
     }
     for (const sid of sids) {
       if (marked.has(sid)) continue;
-      const meta = plugin.usage?.meta?.get?.(sid);
-      const st = ((plugin.settings.autoLogState ||= {})[today] ||= {});
+      const meta = resolveKernelContext(plugin).tracking.usage?.meta?.get?.(sid);
+      const st = ((resolveKernelContext(plugin).host.settings.autoLogState ||= {})[today] ||= {});
       st[sid] = {
         ...(st[sid] || {}),
         skip: true,
@@ -116,56 +117,56 @@ export async function organizeJournal(plugin, file = plugin.journalTarget()) {
       stateChanged = true;
     }
   }
-  if (stateChanged) await plugin.saveSettings();
-  plugin.refreshUI();
-  plugin.notice(plan.count.total ? t("已整理 {count} 个任务", { count: plan.count.total }) : t("已建立日志分区，区外笔记保持原样"));
+  if (stateChanged) await resolveKernelContext(plugin).host.saveSettings();
+  resolveKernelContext(plugin).ui.refreshUI();
+  resolveKernelContext(plugin).host.notice(plan.count.total ? t("已整理 {count} 个任务", { count: plan.count.total }) : t("已建立日志分区，区外笔记保持原样"));
 }
 
 // 分区标记被删掉且无法无损自愈时先问一句：点头才重建，不点头一个字都不动。
 export async function repairJournalMarkers(plugin, file, base, { retry } = {}) {
-  const fixed = healJournalLayout(base, configuredJournalLayout(plugin.settings))?.text;
+  const fixed = healJournalLayout(base, configuredJournalLayout(resolveKernelContext(plugin).host.settings))?.text;
   const mode = fixed ? "repair" : "rebuild";
-  const firstTime = !plugin.settings.journalMarkerIntroShown;
-  const go = await askJournalMarkerRepair(plugin.app, { mode, firstTime, notes: [file.path] });
-  if (firstTime) { plugin.settings.journalMarkerIntroShown = true; await plugin.saveSettings(); }
-  if (!go) return plugin.notice(t("分区标记没动；补上分区标记和 --- 分割线后再整理"));
+  const firstTime = !resolveKernelContext(plugin).host.settings.journalMarkerIntroShown;
+  const go = await askJournalMarkerRepair(resolveKernelContext(plugin).host.app, { mode, firstTime, notes: [file.path] });
+  if (firstTime) { resolveKernelContext(plugin).host.settings.journalMarkerIntroShown = true; await resolveKernelContext(plugin).host.saveSettings(); }
+  if (!go) return resolveKernelContext(plugin).host.notice(t("分区标记没动；补上分区标记和 --- 分割线后再整理"));
   const next = fixed || stripJournalLayout(base);
-  if (!await plugin.writeJournal(file, base, next)) return plugin.notice(t("日记刚有变化，请再整理一次"));
-  return retry ? retry() : plugin.organizeJournal(file);
+  if (!await resolveKernelContext(plugin).journal.writeJournal(file, base, next)) return resolveKernelContext(plugin).host.notice(t("日记刚有变化，请再整理一次"));
+  return retry ? retry() : resolveKernelContext(plugin).journal.organizeJournal(file);
 }
 
 // 「现在整理一次」遇到分区标记坏了：能无损自愈的直接修，其余列出坏掉的日记问一次，修好再重跑。
 export async function logNowWithMarkerGuard(plugin, options) {
-  const r = await plugin.autoLog.logNow(options);
+  const r = await resolveKernelContext(plugin).journal.autoLog.logNow(options);
   if (!r?.error || !(r.errorCode === JOURNAL_LAYOUT_INCOMPLETE || isJournalLayoutIncompleteError(r.error))) return r;
-  const broken = await plugin.brokenJournals();
+  const broken = await resolveKernelContext(plugin).journal.brokenJournals();
   if (!broken.length) return r;
   const needAsk = [];
   for (const item of broken) {
-    const healed = plugin.autoHealJournalMarkers(item.base);
-    if (healed) await plugin.writeJournal(item.file, item.base, healed);
+    const healed = resolveKernelContext(plugin).journal.autoHealJournalMarkers(item.base);
+    if (healed) await resolveKernelContext(plugin).journal.writeJournal(item.file, item.base, healed);
     else needAsk.push(item);
   }
-  if (!needAsk.length) return plugin.autoLog.logNow(options);
-  const firstTime = !plugin.settings.journalMarkerIntroShown;
-  const go = await askJournalMarkerRepair(plugin.app, { mode: "rebuild", firstTime, notes: needAsk.map((x) => x.file.path) });
-  if (firstTime) { plugin.settings.journalMarkerIntroShown = true; await plugin.saveSettings(); }
-  if (!go) { plugin.notice(t("分区标记没动；补上分区标记和 --- 分割线后再整理")); return r; }
+  if (!needAsk.length) return resolveKernelContext(plugin).journal.autoLog.logNow(options);
+  const firstTime = !resolveKernelContext(plugin).host.settings.journalMarkerIntroShown;
+  const go = await askJournalMarkerRepair(resolveKernelContext(plugin).host.app, { mode: "rebuild", firstTime, notes: needAsk.map((x) => x.file.path) });
+  if (firstTime) { resolveKernelContext(plugin).host.settings.journalMarkerIntroShown = true; await resolveKernelContext(plugin).host.saveSettings(); }
+  if (!go) { resolveKernelContext(plugin).host.notice(t("分区标记没动；补上分区标记和 --- 分割线后再整理")); return r; }
   for (const { file, base } of needAsk) {
-    const next = healJournalLayout(base, configuredJournalLayout(plugin.settings))?.text || stripJournalLayout(base);
-    await plugin.writeJournal(file, base, next);
+    const next = healJournalLayout(base, configuredJournalLayout(resolveKernelContext(plugin).host.settings))?.text || stripJournalLayout(base);
+    await resolveKernelContext(plugin).journal.writeJournal(file, base, next);
   }
-  return plugin.autoLog.logNow(options);
+  return resolveKernelContext(plugin).journal.autoLog.logNow(options);
 }
 
 // 最近这些天的日记里，分区标记坏掉的那几篇。
 export async function brokenJournals(plugin) {
-  const days = new Set([dayKeyToday(plugin.settings), ...Object.keys(plugin.settings.autoLogState || {})]);
+  const days = new Set([dayKeyToday(resolveKernelContext(plugin).host.settings), ...Object.keys(resolveKernelContext(plugin).host.settings.autoLogState || {})]);
   const out = [];
   for (const day of [...days].sort().slice(-14)) {
-    const file = plugin.autoLog.journalFile(day);
+    const file = resolveKernelContext(plugin).journal.autoLog.journalFile(day);
     if (!file) continue;
-    const base = await plugin.readNote(file.path);
+    const base = await resolveKernelContext(plugin).host.readNote(file.path);
     try { readJournalLayout(base); } catch { out.push({ file, base }); }
   }
   return out;
@@ -173,12 +174,12 @@ export async function brokenJournals(plugin) {
 
 // Move finished AI blocks into an archive note the user picks.
 export async function archiveCompletedJournal(plugin) {
-  const file = plugin.journalTarget();
-  if (!file) return plugin.notice(t("请先打开日记"));
-  const base = await plugin.readNote(file.path);
-  const plan = await plugin.journalPlan(file, base);
-  if (!plan.done.some((entry) => entry.ai)) return plugin.notice(t("没有可归档的 AI 任务"));
-  new ArchiveTargetModal(plugin.app, plugin, file, base, plan).open();
+  const file = resolveKernelContext(plugin).journal.journalTarget();
+  if (!file) return resolveKernelContext(plugin).host.notice(t("请先打开日记"));
+  const base = await resolveKernelContext(plugin).host.readNote(file.path);
+  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, base);
+  if (!plan.done.some((entry) => entry.ai)) return resolveKernelContext(plugin).host.notice(t("没有可归档的 AI 任务"));
+  new ArchiveTargetModal(resolveKernelContext(plugin).host.app, plugin, file, base, plan).open();
 }
 
 // ⌘⇧D: flip the block under the cursor to DONE and move it into the finished
@@ -189,57 +190,57 @@ export async function markDoneAndArchive(plugin, editor, view) {
   const base = editor.getValue();
   const lines = base.split("\n");
   const at = J.taskLineAt(lines, editor.getCursor().line);
-  if (at < 0) return plugin.notice(t("光标要放在一个列表项里"));
+  if (at < 0) return resolveKernelContext(plugin).host.notice(t("光标要放在一个列表项里"));
   const part = J.splitTask(lines[at]);
-  if (!part) return plugin.notice(t("光标要放在一个列表项里"));
+  if (!part) return resolveKernelContext(plugin).host.notice(t("光标要放在一个列表项里"));
 
   // Journals can live at the vault root, where the parent path is "/" and the
   // computed path has no folder part at all.
-  const target = journalPath(plugin.app, plugin.journalSync.cfg);
+  const target = journalPath(resolveKernelContext(plugin).host.app, resolveKernelContext(plugin).journal.journalSync.cfg);
   const folder = target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : "";
   const parent = file.parent?.path === "/" ? "" : (file.parent?.path || "");
-  if (parent !== folder) return plugin.notice(t("这个快捷键只在日记里用"));
+  if (parent !== folder) return resolveKernelContext(plugin).host.notice(t("这个快捷键只在日记里用"));
 
   const head = J.flipToDone(lines[at]);
-  if (!head) return plugin.notice(t("这一条已经是 DONE 了"));
+  if (!head) return resolveKernelContext(plugin).host.notice(t("这一条已经是 DONE 了"));
   const editedLines = [...lines.slice(0, at), head, ...lines.slice(at + 1)];
-  plugin.journalSync?.finalizeTaskClock?.(editedLines, at);
+  resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(editedLines, at);
   const edited = editedLines.join("\n");
 
-  const plan = await plugin.journalPlan(file, edited);
+  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, edited);
   // When the layout has nothing to move, the flip itself is still the edit, so
   // `next` falls back to `edited`; writeJournal diffs against the editor text,
   // not against the intermediate string.
   const next = renderJournal(plan);
   const nextText = next === edited ? edited : next;
-  if (!await plugin.writeJournal(file, base, nextText)) return plugin.notice(t("日记刚有变化，请重试"));
+  if (!await resolveKernelContext(plugin).journal.writeJournal(file, base, nextText)) return resolveKernelContext(plugin).host.notice(t("日记刚有变化，请重试"));
   const moved = nextText.split("\n").findIndex((line) => J.stripBlockId(line).trim() === J.stripBlockId(head).trim());
   if (moved >= 0) editor.setCursor({ line: moved, ch: 0 });
-  plugin.refreshUI();
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export async function archiveJournalTo(plugin, file, base, plan, target) {
   try {
-    const result = await archiveCompletedTo(plugin, file, base, plan, { path: target, order: plugin.settings.archiveOrder || "prepend" });
-    plugin.refreshUI();
-    plugin.notice(t("已归档 {count} 个 AI 任务到 {path}", { count: result.moved, path: result.target.path }));
+    const result = await archiveCompletedTo(plugin, file, base, plan, { path: target, order: resolveKernelContext(plugin).host.settings.archiveOrder || "prepend" });
+    resolveKernelContext(plugin).ui.refreshUI();
+    resolveKernelContext(plugin).host.notice(t("已归档 {count} 个 AI 任务到 {path}", { count: result.moved, path: result.target.path }));
   } catch (e) {
-    plugin.notice(e.message);
+    resolveKernelContext(plugin).host.notice(e.message);
   }
 }
 
 export async function jumpRunningProject(plugin) {
-  const file = plugin.journalSync.todayJournal();
-  if (!file) return plugin.notice(t("今天的日记还没有创建"));
-  const text = await plugin.readNote(file.path);
+  const file = resolveKernelContext(plugin).journal.journalSync.todayJournal();
+  if (!file) return resolveKernelContext(plugin).host.notice(t("今天的日记还没有创建"));
+  const text = await resolveKernelContext(plugin).host.readNote(file.path);
   const custom = readJournalLayout(text);
   const heading = custom ? custom.sections.active.start - 1 : text.split("\n").findIndex(line => [ACTIVE_HEADING, ...LEGACY_HEADINGS].includes(line.trim()));
-  const map = plugin.lineMap(file.path, text);
-  const tasks = J.runningTaskLines(text, map.sessionByParent, Object.values(plugin.jobs).filter(job => job.path === file.path));
+  const map = resolveKernelContext(plugin).delegation.lineMap(file.path, text);
+  const tasks = J.runningTaskLines(text, map.sessionByParent, Object.values(resolveKernelContext(plugin).delegation.jobs).filter(job => job.path === file.path));
   const line = heading >= 0 ? heading : tasks[0]?.line;
-  if (line === undefined) return plugin.notice(t("今天日记里还没有正在做的区域或运行中的 AI 任务"));
+  if (line === undefined) return resolveKernelContext(plugin).host.notice(t("今天日记里还没有正在做的区域或运行中的 AI 任务"));
   const target = { line };
-  const leaf = plugin.app.workspace.getLeaf(false);
+  const leaf = resolveKernelContext(plugin).host.app.workspace.getLeaf(false);
   await leaf.openFile(file, { active: true, eState: { line: target.line } });
   leaf.view.setEphemeralState?.({ line: target.line, focus: true });
   const editor = leaf.view.editor;
@@ -253,27 +254,27 @@ export async function jumpRunningProject(plugin) {
 export function openSessionForEditor(plugin, editor, view) {
   if (!view || !view.file) return;
   const filePath = view.file.path, line = editor.getCursor().line;
-  const map = plugin.lineMap(filePath, editor.cm.state.doc);
+  const map = resolveKernelContext(plugin).delegation.lineMap(filePath, editor.cm.state.doc);
   const s = map.sessionByParent.get(line);
   if (!s) {
     const text = editor.getLine(line);
-    const job = plugin.jobAtLine(filePath, line, text);
-    if (job) return plugin.openJob(job.id);
+    const job = resolveKernelContext(plugin).delegation.jobAtLine(filePath, line, text);
+    if (job) return resolveKernelContext(plugin).delegation.openJob(job.id);
   }
-  if (!s) return plugin.notice(t("这一行下面没有 🔗 绑定"));
-  return plugin.openSession(s.agent, s.sid, s.app, s);
+  if (!s) return resolveKernelContext(plugin).host.notice(t("这一行下面没有 🔗 绑定"));
+  return resolveKernelContext(plugin).delegation.openSession(s.agent, s.sid, s.app, s);
 }
 
 export function cancelJob(plugin, id) {
   if (!id) return;
-  plugin.delegator.cancel(id);
-  plugin.refreshUI();
+  resolveKernelContext(plugin).delegation.delegator.cancel(id);
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export function cancelProjectJobs(plugin, projectId, jobIds = []) {
   const ids = new Set(jobIds || []);
   if (!ids.size) {
-    for (const job of Object.values(plugin.jobs || {})) {
+    for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs || {})) {
       if (!activeJob(job)) continue;
       const proj = resolveSessionProject({ cwd: job.cwd }) || STANDALONE_PROJECT_ID;
       const root = normalizeProjectRoot(job.cwd);
@@ -282,18 +283,18 @@ export function cancelProjectJobs(plugin, projectId, jobIds = []) {
   }
   let stopped = 0;
   for (const id of ids) {
-    if (plugin.delegator.runners.has(id) || activeJob(plugin.jobs[id])) {
-      plugin.delegator.cancel(id);
+    if (resolveKernelContext(plugin).delegation.delegator.runners.has(id) || activeJob(resolveKernelContext(plugin).delegation.jobs[id])) {
+      resolveKernelContext(plugin).delegation.delegator.cancel(id);
       stopped += 1;
     }
   }
-  if (stopped) plugin.notice(t("已停止该项目的 {n} 个活跃任务", { n: stopped }));
-  else plugin.notice(t("该项目没有可停止的活跃任务"));
-  plugin.refreshUI();
+  if (stopped) resolveKernelContext(plugin).host.notice(t("已停止该项目的 {n} 个活跃任务", { n: stopped }));
+  else resolveKernelContext(plugin).host.notice(t("该项目没有可停止的活跃任务"));
+  resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export function openProjectWorkbench(plugin, opts = {}) {
-  new ProjectWorkbenchModal(plugin.app, plugin, opts).open();
+  new ProjectWorkbenchModal(resolveKernelContext(plugin).host.app, plugin, opts).open();
 }
 
 export function toggleTaskBoardAt(plugin, editor, view) {
@@ -301,14 +302,14 @@ export function toggleTaskBoardAt(plugin, editor, view) {
   const text = editor.getValue();
   const cursorLine = editor.getCursor().line;
   const groups = extractTaskBoardGroups(text, {
-    trackedIds: plugin.recordTrackedIds ? plugin.recordTrackedIds() : new Set(),
+    trackedIds: resolveKernelContext(plugin).tracking.recordTrackedIds ? resolveKernelContext(plugin).tracking.recordTrackedIds() : new Set(),
     trigger: mentionTrigger(plugin),
-    fileBoard: Boolean(plugin.settings?.taskBoardFiles?.[view.file.path]),
+    fileBoard: Boolean(resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[view.file.path]),
   });
   const hit = groups.find((g) => g.line === cursorLine)
     || groups.find((g) => cursorLine >= g.line && cursorLine <= g.endLine);
-  if (!hit) return plugin.notice(t("请把光标放在包含 2 个以上子任务的父任务上"));
-  const next = taskBoardMode(plugin.settings, hit) === "board" ? "outline" : "board";
+  if (!hit) return resolveKernelContext(plugin).host.notice(t("请把光标放在包含 2 个以上子任务的父任务上"));
+  const next = taskBoardMode(resolveKernelContext(plugin).host.settings, hit) === "board" ? "outline" : "board";
   editor.cm.dispatch({ effects: setTaskBoardEffect.of({ key: hit.key, mode: next }) });
 }
 
@@ -319,12 +320,12 @@ export function goToAncestor(plugin, cmView, top = false) {
   const headLine = doc.lineAt(cmView.state.selection.main.head).number - 1;
   const from = itemLineFor(lines, headLine);
   if (from < 0) {
-    plugin.notice(t("不在列表里"));
+    resolveKernelContext(plugin).host.notice(t("不在列表里"));
     return false;
   }
   let target = parentItem(lines, from);
   if (target < 0) {
-    plugin.notice(t("已经是顶层"));
+    resolveKernelContext(plugin).host.notice(t("已经是顶层"));
     return false;
   }
   if (top) {
@@ -345,12 +346,12 @@ export function groupRows(plugin, cmView) {
   const doc = cmView.state.doc;
   const lines = doc.toString().split("\n");
   const ranges = selectionLineRanges(doc, cmView.state.selection);
-  const useTab = plugin.app?.vault?.getConfig?.("useTab") !== false;
-  const tabSize = Number(plugin.app?.vault?.getConfig?.("tabSize")) || 4;
+  const useTab = resolveKernelContext(plugin).host.app?.vault?.getConfig?.("useTab") !== false;
+  const tabSize = Number(resolveKernelContext(plugin).host.app?.vault?.getConfig?.("tabSize")) || 4;
   const unit = useTab ? "\t" : " ".repeat(tabSize);
   const edit = groupRowsEdit(lines, ranges, unit);
   if (!edit) {
-    plugin.notice(t("不在列表里"));
+    resolveKernelContext(plugin).host.notice(t("不在列表里"));
     return false;
   }
   const from = doc.line(edit.startLine + 1).from;
@@ -370,62 +371,62 @@ export function openBatchStatusAt(plugin, editor) {
 }
 
 export async function writeVaultFile(plugin, targetPath, content) {
-  const { path: pathStr, file } = await plugin.ensureNoteFile(targetPath, content);
-  if (file && plugin.app.vault.getAbstractFileByPath(pathStr)) {
-    const cur = await plugin.app.vault.read(file).catch(() => null);
-    if (cur !== content) await plugin.app.vault.modify(file, content);
+  const { path: pathStr, file } = await resolveKernelContext(plugin).journal.ensureNoteFile(targetPath, content);
+  if (file && resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(pathStr)) {
+    const cur = await resolveKernelContext(plugin).host.app.vault.read(file).catch(() => null);
+    if (cur !== content) await resolveKernelContext(plugin).host.app.vault.modify(file, content);
   }
   return { path: pathStr, file };
 }
 
 export async function ensureNoteFile(plugin, targetPath, content = "") {
   const raw = String(targetPath || "").trim();
-  const pathStr = raw ? (/\.md$/i.test(raw) ? raw : `${raw}.md`) : journalPath(plugin.app, plugin.settings);
-  let file = plugin.app.vault.getAbstractFileByPath(pathStr);
+  const pathStr = raw ? (/\.md$/i.test(raw) ? raw : `${raw}.md`) : journalPath(resolveKernelContext(plugin).host.app, resolveKernelContext(plugin).host.settings);
+  let file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(pathStr);
   if (file) return { path: pathStr, file };
   const parts = pathStr.split("/");
   parts.pop();
   let dir = "";
   for (const part of parts) {
     dir = dir ? `${dir}/${part}` : part;
-    if (!plugin.app.vault.getAbstractFileByPath(dir)) await plugin.app.vault.createFolder(dir);
+    if (!resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(dir)) await resolveKernelContext(plugin).host.app.vault.createFolder(dir);
   }
-  file = await plugin.app.vault.create(pathStr, content);
+  file = await resolveKernelContext(plugin).host.app.vault.create(pathStr, content);
   return { path: pathStr, file };
 }
 
 export async function restoreNautilusAgentBar(plugin) {
   await setSpiralAgentBarVisible(plugin, true, { backup: false });
-  plugin.notice(t("已恢复螺旋日程右下角的 Agent 汇总"), 6000);
+  resolveKernelContext(plugin).host.notice(t("已恢复螺旋日程右下角的 Agent 汇总"), 6000);
 }
 
 export async function hideNautilusAgentBar(plugin) {
-  if (process.platform !== "darwin" || isDesktopHost(plugin.app) || plugin.settings.menuBarHideNautilus === false) return;
+  if (process.platform !== "darwin" || isDesktopHost(resolveKernelContext(plugin).host.app) || resolveKernelContext(plugin).host.settings.menuBarHideNautilus === false) return;
   const { changed } = await setSpiralAgentBarVisible(plugin, false, { backup: true });
-  if (changed && !plugin.settings.menuBarMigrated) {
-    plugin.settings.menuBarMigrated = true;
-    await plugin.saveSettings();
-    plugin.notice(t("已把右下角的 Agent 汇总移到 macOS 菜单栏；螺旋日程的 Agent 汇总也已关闭。"), 9000);
-  } else if (!plugin.settings.menuBarMigrated) {
-    plugin.settings.menuBarMigrated = true;
-    await plugin.saveSettings();
+  if (changed && !resolveKernelContext(plugin).host.settings.menuBarMigrated) {
+    resolveKernelContext(plugin).host.settings.menuBarMigrated = true;
+    await resolveKernelContext(plugin).host.saveSettings();
+    resolveKernelContext(plugin).host.notice(t("已把右下角的 Agent 汇总移到 macOS 菜单栏；螺旋日程的 Agent 汇总也已关闭。"), 9000);
+  } else if (!resolveKernelContext(plugin).host.settings.menuBarMigrated) {
+    resolveKernelContext(plugin).host.settings.menuBarMigrated = true;
+    await resolveKernelContext(plugin).host.saveSettings();
   }
 }
 
 export function getOwnJournalPolicy(plugin) {
-  return normalizeJournalPolicy(plugin.settings.journalPolicy);
+  return normalizeJournalPolicy(resolveKernelContext(plugin).host.settings.journalPolicy);
 }
 
 export function getJournalPolicy(plugin) {
-  const own = plugin.getOwnJournalPolicy();
-  const peerRaw = readSpiralJournalPolicy(plugin.app);
+  const own = resolveKernelContext(plugin).journal.getOwnJournalPolicy();
+  const peerRaw = readSpiralJournalPolicy(resolveKernelContext(plugin).host.app);
   if (!peerRaw) return own;
   const peer = normalizeJournalPolicy(peerRaw);
   const peerWins = (peer.configured && !own.configured)
     || (peer.updatedAt > own.updatedAt && (peer.configured || !own.configured));
   if (peerWins) {
-    plugin.settings.journalPolicy = { ...peer };
-    plugin.saveSettings().catch(() => {});
+    resolveKernelContext(plugin).host.settings.journalPolicy = { ...peer };
+    resolveKernelContext(plugin).host.saveSettings().catch(() => {});
     return peer;
   }
   return own;
@@ -434,7 +435,7 @@ export function getJournalPolicy(plugin) {
 export async function applySharedJournalPolicy(plugin, policy, { from = "" } = {}) {
   if (from === "agent-deck" || !policy) return;
   const incoming = normalizeJournalPolicy(policy);
-  const own = plugin.getOwnJournalPolicy();
+  const own = resolveKernelContext(plugin).journal.getOwnJournalPolicy();
   if (own.configured && incoming.updatedAt > 0 && own.updatedAt > incoming.updatedAt) return;
   const same = own.configured === incoming.configured
     && own.mode === incoming.mode
@@ -445,15 +446,15 @@ export async function applySharedJournalPolicy(plugin, policy, { from = "" } = {
     && own.aiAnchorHeading === incoming.aiAnchorHeading
     && own.updatedAt === incoming.updatedAt;
   if (same) return;
-  plugin.settings.journalPolicy = { ...incoming };
-  await plugin.saveSettings();
-  if (plugin.settingTab && plugin.app.setting?.activeTab === plugin.settingTab && plugin.settingTab.containerEl?.isConnected) {
-    plugin.settingTab.display();
+  resolveKernelContext(plugin).host.settings.journalPolicy = { ...incoming };
+  await resolveKernelContext(plugin).host.saveSettings();
+  if (resolveKernelContext(plugin).ui.settingTab && resolveKernelContext(plugin).host.app.setting?.activeTab === resolveKernelContext(plugin).ui.settingTab && resolveKernelContext(plugin).ui.settingTab.containerEl?.isConnected) {
+    resolveKernelContext(plugin).ui.settingTab.display();
   }
 }
 
 export async function updateJournalPolicy(plugin, patch = {}) {
-  const cur = plugin.getJournalPolicy();
+  const cur = resolveKernelContext(plugin).journal.getJournalPolicy();
   const next = normalizeJournalPolicy({
     ...DEFAULT_JOURNAL_POLICY,
     ...cur,
@@ -461,18 +462,18 @@ export async function updateJournalPolicy(plugin, patch = {}) {
     configured: patch.configured ?? true,
     updatedAt: Number(patch.updatedAt) || Date.now(),
   });
-  plugin.settings.journalPolicy = { ...next };
-  await plugin.saveSettings();
-  await pushSpiralJournalPolicy(plugin.app, next, { from: "agent-deck" });
-  try { plugin.app?.workspace?.trigger?.("shared:journal-policy-changed", { from: "agent-deck", policy: next }); } catch { /* ignore */ }
+  resolveKernelContext(plugin).host.settings.journalPolicy = { ...next };
+  await resolveKernelContext(plugin).host.saveSettings();
+  await pushSpiralJournalPolicy(resolveKernelContext(plugin).host.app, next, { from: "agent-deck" });
+  try { resolveKernelContext(plugin).host.app?.workspace?.trigger?.("shared:journal-policy-changed", { from: "agent-deck", policy: next }); } catch { /* ignore */ }
   return next;
 }
 
 export async function promptJournalPolicyIfNeeded(plugin, { day = "", targetPath = "", caller = "agent-deck", manualTrigger = false } = {}) {
-  const policy = plugin.getJournalPolicy();
+  const policy = resolveKernelContext(plugin).journal.getJournalPolicy();
   if (policy.configured && !manualTrigger) return { saved: true, policy };
-  const dayStr = day || dayKeyToday(plugin.settings);
-  const pathStr = targetPath || journalPath(plugin.app, plugin.settings, dayStr);
+  const dayStr = day || dayKeyToday(resolveKernelContext(plugin).host.settings);
+  const pathStr = targetPath || journalPath(resolveKernelContext(plugin).host.app, resolveKernelContext(plugin).host.settings, dayStr);
   return openSharedJournalSetupModal(plugin, {
     day: dayStr,
     targetPath: pathStr,

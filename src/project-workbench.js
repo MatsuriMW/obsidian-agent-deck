@@ -8,6 +8,7 @@ import * as J from "./journal.js";
 import { resolveRoleAgent } from "./session-groups.js";
 import { extractScopeTokens } from "./fractal-board-model.js";
 import { extractJsonObject } from "./workbench-wave-model.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export * from "./session-groups.js";
 export * from "./fractal-board-model.js";
@@ -67,7 +68,7 @@ const DEFAULT_TEAM_PRESETS = [
 ];
 
 export function delegableAgents(plugin) {
-  return AGENT_ORDER.filter((id) => (plugin?.agentEnabled ? plugin.agentEnabled(id) : true) && hasAgentCapability(id, "delegate"));
+  return AGENT_ORDER.filter((id) => (resolveKernelContext(plugin).tracking?.agentEnabled ? resolveKernelContext(plugin).tracking.agentEnabled(id) : true) && hasAgentCapability(id, "delegate"));
 }
 
 export function limitAgentsFromSessions(sessions = []) {

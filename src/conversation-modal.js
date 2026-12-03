@@ -6,6 +6,7 @@ import { readConversation, archiveConversation, conversationTitle } from "./conv
 import { AGENTS } from "./constants.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function sessionSubtitle(session = {}) {
   const parts = [];
@@ -66,7 +67,7 @@ export class ConversationModal extends Modal {
 
     if (canOpenClient(this.session)) {
       const openBtn = actionButton(actions, t("在客户端打开"), "external-link", "ad-btn ad-btn--soft");
-      openBtn.onclick = () => this.plugin.openClientSession(this.session);
+      openBtn.onclick = () => resolveKernelContext(this.plugin).delegation.openClientSession(this.session);
     }
     const refresh = actionButton(actions, t("刷新正文"), "refresh-cw", "ad-btn ad-btn--ghost ad-conv-refresh");
     refresh.onclick = () => this.load();
@@ -84,7 +85,7 @@ export class ConversationModal extends Modal {
     const footIco = foot.createSpan({ cls: "ad-conv-foot__ico", attr: { "aria-hidden": "true" } });
     setLucide(footIco, "info");
     foot.createSpan({
-      text: canContinueSession(this.session, this.plugin?.jobs)
+      text: canContinueSession(this.session, resolveKernelContext(this.plugin).delegation?.jobs)
         ? t("可通过任务右键菜单「继续对话（追问）」在当前会话中追问。")
         : t("此 Agent 的续聊请在原客户端完成。"),
     });
@@ -105,8 +106,8 @@ export class ConversationModal extends Modal {
           if (better) this.titleEl.textContent = better;
         }
       }
-      const job = Object.values(this.plugin.jobs).find((j) => j.agent === this.session.agent && j.sessionId === (this.session.sid || this.session.sessionId));
-      const liveTail = job?.state === "running" && job.lastText ? (this.plugin.delegator.runners.get(job.id)?.assistantText || job.lastText) : "";
+      const job = Object.values(resolveKernelContext(this.plugin).delegation.jobs).find((j) => j.agent === this.session.agent && j.sessionId === (this.session.sid || this.session.sessionId));
+      const liveTail = job?.state === "running" && job.lastText ? (resolveKernelContext(this.plugin).delegation.delegator.runners.get(job.id)?.assistantText || job.lastText) : "";
       const jobSig = `${job?.state || ""}|${job?.error || ""}`;
       if (!liveTail && messages === this._lastMsgsRef && jobSig === this._lastJobSig && !this._lastHadLiveTail) return;
       if (liveTail) messages.push({ role: "assistant", text: liveTail });

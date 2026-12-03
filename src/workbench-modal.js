@@ -5,8 +5,9 @@ import { Modal, Notice } from "obsidian";
 import { AGENTS, journalPath, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { agentIcon, setLucide } from "./icons.js";
-import { blockAt, blockTitle, ancestorLines } from "./delegation.js";
-import { uninstalledAgentsFor } from "./delegation-runners.js";
+import { blockAt, blockTitle } from "./delegation-payload.js";
+import { ancestorLines } from "./outline.js";
+import { uninstalledAgentsFor } from "./agent-binaries.js";
 import { collectFolderOptions, resolveTaskProjectState } from "./project-folder-picker.js";
 import { renderModalHead } from "./ui-primitives.js";
 import { patchText, reconcileKeyed } from "./ui-reactive.js";
@@ -32,6 +33,7 @@ import {
   staggerConflictingStages,
   isQuotaOrProviderErrorText,
 } from "./project-workbench.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function extractGoalFromBlock(block, trigger) {
   if (!block) return "";
@@ -66,8 +68,8 @@ export class ProjectWorkbenchModal extends Modal {
     this.stewardEnabled = true;
     this.stewardAgent = "";
     this.stewardAutoContinue = false;
-    this.skipConfirmFirst = plugin?.settings?.projectTeams?.skipConfirmFirst !== false;
-    this.plannerProvider = plugin?.settings?.projectTeams?.plannerProvider || "auto-cfg";
+    this.skipConfirmFirst = resolveKernelContext(plugin).host?.settings?.projectTeams?.skipConfirmFirst !== false;
+    this.plannerProvider = resolveKernelContext(plugin).host?.settings?.projectTeams?.plannerProvider || "auto-cfg";
     this.plannerOptions = [{ id: "auto-cfg", label: t("跟随整理模型") }];
     this.uninstalledAgents = new Set();
     this.orderedAgents = [];
@@ -122,10 +124,10 @@ export class ProjectWorkbenchModal extends Modal {
   }
 
   syncStewardFromSettings() {
-    const defaultAgent = this.orderedAgents.includes(this.plugin.defaultTarget?.())
-      ? this.plugin.defaultTarget()
+    const defaultAgent = this.orderedAgents.includes(resolveKernelContext(this.plugin).tracking.defaultTarget?.())
+      ? resolveKernelContext(this.plugin).tracking.defaultTarget()
       : (this.orderedAgents[0] || this.availableAgents[0] || "claude");
-    const cfg = resolveStewardConfig(this.plugin.settings, {
+    const cfg = resolveStewardConfig(resolveKernelContext(this.plugin).host.settings, {
       presetId: this.presetId,
       projectName: this.projectName,
       availableAgents: this.orderedAgents.length ? this.orderedAgents : this.availableAgents,
@@ -199,7 +201,7 @@ export class ProjectWorkbenchModal extends Modal {
   }
 
   currentPreset() {
-    const presets = resolveTeamPresets(this.plugin.settings);
+    const presets = resolveTeamPresets(resolveKernelContext(this.plugin).host.settings);
     return presets.find((x) => x.id === this.presetId) || presets[0];
   }
 
@@ -251,8 +253,8 @@ export class ProjectWorkbenchModal extends Modal {
   applyFallbackPlan() {
     const roles = this.resolvedRoles();
     const pool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
-    const defaultAgent = pool.includes(this.plugin.defaultTarget?.()) && !this.uninstalledAgents.has(this.plugin.defaultTarget?.())
-      ? this.plugin.defaultTarget()
+    const defaultAgent = pool.includes(resolveKernelContext(this.plugin).tracking.defaultTarget?.()) && !this.uninstalledAgents.has(resolveKernelContext(this.plugin).tracking.defaultTarget?.())
+      ? resolveKernelContext(this.plugin).tracking.defaultTarget()
       : (pool[0] || "claude");
     const plan = fallbackCopilotPlan({ goal: this.goal, roles, defaultAgent });
     this.planSource = "template";
@@ -277,7 +279,7 @@ export class ProjectWorkbenchModal extends Modal {
     const plannerPool = readyPool.length ? readyPool : pool;
     const defaultAgent = roles[0]?.agent || plannerPool[0] || "claude";
 
-    const baseCfg = this.plugin.settings || {};
+    const baseCfg = resolveKernelContext(this.plugin).host.settings || {};
     const minTimeout = Math.max(Number(baseCfg.autoLogTimeout) || 0, 120);
     const planCfg = this.plannerProvider && this.plannerProvider !== "auto-cfg"
       ? {
@@ -297,9 +299,9 @@ export class ProjectWorkbenchModal extends Modal {
     try {
       let memoryBrief = "";
       try {
-        if (typeof this.plugin?.dreaming?.pickContext === "function") {
-          const isCodeProject = Boolean(this.cwd && (!this.plugin.vaultPath || this.cwd.replace(/\/+$/, "") !== this.plugin.vaultPath.replace(/\/+$/, "")));
-          const memCtx = await this.plugin.dreaming.pickContext(this.goal, {
+        if (typeof resolveKernelContext(this.plugin).memory?.dreaming?.pickContext === "function") {
+          const isCodeProject = Boolean(this.cwd && (!resolveKernelContext(this.plugin).host.vaultPath || this.cwd.replace(/\/+$/, "") !== resolveKernelContext(this.plugin).host.vaultPath.replace(/\/+$/, "")));
+          const memCtx = await resolveKernelContext(this.plugin).memory.dreaming.pickContext(this.goal, {
             projectName: this.projectName,
             isCodeProject,
             limit: 6,
@@ -448,7 +450,7 @@ export class ProjectWorkbenchModal extends Modal {
     try {
       this.saveTeamPreference();
       const parentTitle = this.goal.split(/\r?\n/)[0]?.trim() || this.projectName || t("项目协同任务");
-      const saved = await this.plugin.writeWorkbenchTasks({
+      const saved = await resolveKernelContext(this.plugin).delegation.writeWorkbenchTasks({
         path: this.targetPath,
         line: this.targetLine,
         parentTitle,
@@ -456,7 +458,7 @@ export class ProjectWorkbenchModal extends Modal {
         enableBoard: this.targetLine >= 0 || active.length >= 2,
       });
       if (dispatch) {
-        await this.plugin.dispatchWorkbenchTasks({
+        await resolveKernelContext(this.plugin).delegation.dispatchWorkbenchTasks({
           path: saved.path,
           lines: saved.lines,
           subtaskLines: saved.subtaskLines,
@@ -512,7 +514,7 @@ export class ProjectWorkbenchModal extends Modal {
   render() {
     const { contentEl } = this;
     const shell = this._ensureShell(contentEl);
-    const presets = resolveTeamPresets(this.plugin.settings);
+    const presets = resolveTeamPresets(resolveKernelContext(this.plugin).host.settings);
     const roles = this.resolvedRoles();
     const agentPool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
 
@@ -541,7 +543,7 @@ export class ProjectWorkbenchModal extends Modal {
       });
       const glossaryBtn = projField.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("打开项目术语表"), attr: { type: "button" } });
       glossaryBtn.onclick = async () => {
-        const gPath = this.plugin.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
+        const gPath = resolveKernelContext(this.plugin).memory.dreaming?.projectGlossary?.(this.projectName)?.path || defaultProjectGlossaryPath(this.projectName);
         if (!gPath) return;
         try {
           if (!this.app.vault.getAbstractFileByPath(gPath)) await p.writeVaultFile(gPath, "# 项目术语表\n\n<!-- 每个二级标题是一条术语，可写「别名」「定义」「来源」三个列表项。 -->\n");

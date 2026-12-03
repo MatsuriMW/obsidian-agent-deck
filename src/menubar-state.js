@@ -3,8 +3,8 @@
 import {
   AGENTS, AGENT_ORDER, dayKey, dayKeyToday, fmtMin, fmtTok, timeAgo, truncate, visibleMenuAgents,
 } from "./constants.js";
-import { projectName } from "./readers.js";
-import { sessionDeepLink, isCliSession, isCodexDesktop } from "./delegation.js";
+import { projectName } from "./session-paths.js";
+import { sessionDeepLink, isCliSession, isCodexDesktop } from "./session-launcher.js";
 import { getAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { t } from "./i18n.js";
 import * as J from "./journal.js";
@@ -13,6 +13,7 @@ import {
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "./project-workbench.js";
 import { isAmbientSession } from "./staged-queue.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function menuStateLabel(state) {
   return t(({ run: "在跑", wait: "等你", quiet: "安静", "needs-approval": "等你允许", queued: "排队续跑", error: "出错", limit: "限额", recent: "最近", done: "完成", idle: "空闲" })[state] || "空闲");
@@ -58,8 +59,8 @@ export function parseLinkLine(line) {
 }
 
 export function menuBarSessionTitle(plugin, s) {
-  const native = s?.clientTitle ? s.title : (plugin.usage?.hasClientTitle?.(s?.sid) ? (plugin.usage.titles.get(s.sid) || s.title) : "");
-  const fallbackModel = plugin.sessionTitles?.cachedTitle(s?.sid) || plugin.settings?.menuBarAutoTitles?.[s?.sid]?.title || "";
+  const native = s?.clientTitle ? s.title : (resolveKernelContext(plugin).tracking.usage?.hasClientTitle?.(s?.sid) ? (resolveKernelContext(plugin).tracking.usage.titles.get(s.sid) || s.title) : "");
+  const fallbackModel = resolveKernelContext(plugin).tracking.sessionTitles?.cachedTitle(s?.sid) || resolveKernelContext(plugin).host.settings?.menuBarAutoTitles?.[s?.sid]?.title || "";
   const raw = native || fallbackModel || s?.title || (s?.text || "").split(" / ")[0] || s?.step || s?.sid || "";
   return (s?.parentSid ? "↳ " : "") + truncate(String(raw).replace(/\s+/g, " ").trim(), 84);
 }
@@ -67,31 +68,31 @@ export function menuBarSessionTitle(plugin, s) {
 export function setMenuBarSessionPinned(plugin, sid, pinned = null) {
   const id = String(sid || "").trim();
   if (!id) return false;
-  const list = Array.isArray(plugin.settings.menuBarPinnedSids) ? [...plugin.settings.menuBarPinnedSids] : [];
+  const list = Array.isArray(resolveKernelContext(plugin).host.settings.menuBarPinnedSids) ? [...resolveKernelContext(plugin).host.settings.menuBarPinnedSids] : [];
   const idx = list.indexOf(id);
   const want = pinned === null ? idx < 0 : Boolean(pinned);
   if (want && idx >= 0) return false;
   if (!want && idx < 0) return false;
   if (want) list.unshift(id);
   else list.splice(idx, 1);
-  plugin.settings.menuBarPinnedSids = list.slice(0, 24);
-  plugin.saveSettings().catch(() => {});
+  resolveKernelContext(plugin).host.settings.menuBarPinnedSids = list.slice(0, 24);
+  resolveKernelContext(plugin).host.saveSettings().catch(() => {});
   return true;
 }
 
 export function buildMenuBarState(plugin, opts = {}) {
-  const cfg = plugin.settings || {};
+  const cfg = resolveKernelContext(plugin).host.settings || {};
   const now = Date.now();
   const hours = Number(opts?.hours) || 6;
   const todayKey = dayKeyToday(cfg);
-  const today = plugin.store?.get?.(todayKey);
-  const live = plugin.isLocalTrackingEnabled?.() !== false ? plugin.liveSessions({ hours }) : [];
-  const primaries = plugin.primaryAgents();
+  const today = resolveKernelContext(plugin).tracking.store?.get?.(todayKey);
+  const live = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false ? resolveKernelContext(plugin).tracking.liveSessions({ hours }) : [];
+  const primaries = resolveKernelContext(plugin).tracking.primaryAgents();
   const nowHidden = cfg.nowHidden || {};
   const nowGroupBy = ["project", "status", "flat"].includes(cfg.ui?.nowGroupBy) ? cfg.ui.nowGroupBy : "project";
   const pinnedList = Array.isArray(cfg.menuBarPinnedSids) ? cfg.menuBarPinnedSids : [];
   const pinnedIndex = new Map(pinnedList.map((sid, idx) => [sid, idx]));
-  const agentEnabledFn = (id) => plugin.agentEnabled(id);
+  const agentEnabledFn = (id) => resolveKernelContext(plugin).tracking.agentEnabled(id);
   const titleCandidates = [];
   const seenTitle = new Set();
 
@@ -123,7 +124,7 @@ export function buildMenuBarState(plugin, opts = {}) {
       : (cap.copySidOnOpen || a.trackingOnly)
         ? s.sid
         : (typeof cap.copyResumeCmd === "function" ? cap.copyResumeCmd(s.sid, s.app) : "");
-    const prog = plugin.sessionProgressText(s, s.job);
+    const prog = resolveKernelContext(plugin).delegation.sessionProgressText(s, s.job);
     const stepStr = [prog, s.step ? truncate(s.step, 30) : ""].filter(Boolean).join(" · ");
     const pinIdx = pinnedIndex.has(s.sid) ? pinnedIndex.get(s.sid) : -1;
     const isPinned = pinIdx >= 0;
@@ -132,14 +133,14 @@ export function buildMenuBarState(plugin, opts = {}) {
       seenTitle.add(s.sid);
       titleCandidates.push({
         sid: s.sid,
-        clientTitle: Boolean(s.clientTitle || plugin.usage?.hasClientTitle?.(s.sid)),
+        clientTitle: Boolean(s.clientTitle || resolveKernelContext(plugin).tracking.usage?.hasClientTitle?.(s.sid)),
         text: s.text || "",
         lastText: s.lastText || "",
         rounds: s.rounds || [],
         project: projectName(s.cwd),
       });
     }
-    const resolvedTitle = plugin.menuBarSessionTitle ? plugin.menuBarSessionTitle(s) : menuBarSessionTitle(plugin, s);
+    const resolvedTitle = resolveKernelContext(plugin).ui.menuBarSessionTitle ? resolveKernelContext(plugin).ui.menuBarSessionTitle(s) : menuBarSessionTitle(plugin, s);
     return {
       id: `${agent}:${s.sid}`,
       sid: s.sid,
@@ -163,14 +164,14 @@ export function buildMenuBarState(plugin, opts = {}) {
   };
 
   const activeLive = orderNowSessions(live.filter((x) => isActiveNowSession(x, now)), cfg);
-  const mergedNow = mergeSessionsWithJobs(activeLive, plugin.jobs || {}, agentEnabledFn).filter((s) => !nowHidden[s.sid]);
+  const mergedNow = mergeSessionsWithJobs(activeLive, resolveKernelContext(plugin).delegation.jobs || {}, agentEnabledFn).filter((s) => !nowHidden[s.sid]);
   const pinnedBackfill = [];
   if (pinnedList.length) {
     const present = new Set(mergedNow.map((s) => s.sid));
-    const rec = typeof plugin.recentSessions === "function" ? plugin.recentSessions({ days: 7, limit: 300 }) : [];
+    const rec = typeof resolveKernelContext(plugin).tracking.recentSessions === "function" ? resolveKernelContext(plugin).tracking.recentSessions({ days: 7, limit: 300 }) : [];
     const recBySid = new Map(rec.map((s) => [s.sid, s]));
     for (const sid of pinnedList) {
-      if (present.has(sid) || nowHidden[sid] || plugin.usage?.hidden?.(sid)) continue;
+      if (present.has(sid) || nowHidden[sid] || resolveKernelContext(plugin).tracking.usage?.hidden?.(sid)) continue;
       const hit = recBySid.get(sid);
       if (hit && agentEnabledFn(hit.agent)) {
         pinnedBackfill.push(hit);
@@ -180,7 +181,7 @@ export function buildMenuBarState(plugin, opts = {}) {
   }
 
   const projectGroups = buildProjectGroups(activeLive, {
-    jobs: plugin.jobs || {},
+    jobs: resolveKernelContext(plugin).delegation.jobs || {},
     agentEnabled: agentEnabledFn,
     now,
   })
@@ -199,7 +200,7 @@ export function buildMenuBarState(plugin, opts = {}) {
     }));
 
   const statusGroups = buildNowStatusGroups(activeLive, {
-    jobs: plugin.jobs || {},
+    jobs: resolveKernelContext(plugin).delegation.jobs || {},
     agentEnabled: agentEnabledFn,
     now,
   })
@@ -222,15 +223,15 @@ export function buildMenuBarState(plugin, opts = {}) {
     const pb = pinnedIndex.has(b.sid) ? pinnedIndex.get(b.sid) : -1;
     if ((pb >= 0 ? 1 : 0) !== (pa >= 0 ? 1 : 0)) return (pb >= 0 ? 1 : 0) - (pa >= 0 ? 1 : 0);
     if (pa >= 0 && pb >= 0 && pa !== pb) return pa - pb;
-    const aa = isAmbientSession(cfg, a, plugin.jobs) ? 1 : 0;
-    const ab = isAmbientSession(cfg, b, plugin.jobs) ? 1 : 0;
+    const aa = isAmbientSession(cfg, a, resolveKernelContext(plugin).delegation.jobs) ? 1 : 0;
+    const ab = isAmbientSession(cfg, b, resolveKernelContext(plugin).delegation.jobs) ? 1 : 0;
     if (aa !== ab) return aa - ab;
     return menuRank(a.state) - menuRank(b.state) || (b.lastAt || 0) - (a.lastAt || 0);
   }).map((s) => toMenuSession(s));
 
   const running = mergedNow.filter((x) => ["run", "starting", "running", "busy"].includes(x.state)).length;
   const waiting = mergedNow.filter((x) => isWaitingSession(x, now)).length;
-  plugin.sessionTitles?.maybeQueue?.(titleCandidates);
+  resolveKernelContext(plugin).tracking.sessionTitles?.maybeQueue?.(titleCandidates);
   const short = running && waiting
     ? t("{run} 跑 · {wait} 等", { run: running, wait: waiting })
     : running ? t("{n} 在跑", { n: running }) : waiting ? t("{n} 等你", { n: waiting }) : t("空闲");
@@ -246,13 +247,13 @@ export function buildMenuBarState(plugin, opts = {}) {
   if (today) {
     stats.push({ label: t("协作"), value: fmtMin(today.wall) }, { label: t("产出"), value: `${fmtTok(today.out)} tok` }, { label: t("会话数"), value: String(today.sessions || 0) });
     const prev = [];
-    for (let i = 1; i <= 7; i++) { const d = plugin.store.get(dayKey(Date.now() - i * 864e5, cfg)); if (d && d.wall) prev.push(d.wall); }
+    for (let i = 1; i <= 7; i++) { const d = resolveKernelContext(plugin).tracking.store.get(dayKey(Date.now() - i * 864e5, cfg)); if (d && d.wall) prev.push(d.wall); }
     if (prev.length >= 3) {
       const pct = Math.round((today.wall / (prev.reduce((a, b) => a + b, 0) / prev.length) - 1) * 100);
       stats.push({ label: t("较 7 日均"), value: `${pct >= 0 ? "+" : ""}${pct}%` });
     }
   }
-  const agents = AGENT_ORDER.filter((x) => plugin.agentEnabled(x)).map((x) => {
+  const agents = AGENT_ORDER.filter((x) => resolveKernelContext(plugin).tracking.agentEnabled(x)).map((x) => {
     const rows = live.filter((s) => s.agent === x);
     const mine = today && today.by && today.by[x];
     return {

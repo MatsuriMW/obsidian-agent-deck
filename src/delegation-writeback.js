@@ -11,10 +11,11 @@ import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds } from "./background-output.js";
 import { blockAt, blockTitle, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function recordDeliveredJobMemories(delegator, job) {
   if (!job.contextStats?.memoryIds?.length || job.contextStats.memoryDelivered) return;
-  delegator.plugin.dreaming?.recordHits(job.contextStats.memoryIds);
+  resolveKernelContext(delegator.plugin).memory.dreaming?.recordHits(job.contextStats.memoryIds);
   job.contextStats.memoryDelivered = true;
   delegator.saveJobs();
 }
@@ -36,8 +37,8 @@ export function handleDelegatorSession(delegator, job, sid) {
     delegator.saveJobs();
   }
   job.state = job.handoff ? "bound" : "running";
-  delegator.plugin.markBound?.(sid);
-  delegator.plugin.flyFromAgent?.(job);
+  resolveKernelContext(delegator.plugin).delegation.markBound?.(sid);
+  resolveKernelContext(delegator.plugin).delegation.flyFromAgent?.(job);
   delegator.saveJobs();
   if (!job.openedDestination && !job.handoff && job.destination === "desktop") {
     job.openedDestination = true;
@@ -53,8 +54,8 @@ export async function writeDelegationLink(delegator, job, sid) {
   if (!delegator.C.writeLink) return;
   const notePath = job.path;
   const existing = job.blockId || J.blockIdOf(job.lineText);
-  const blockId = existing || (delegator.plugin.taskBlockId
-    ? await delegator.plugin.taskBlockId(sid, job.agent, job.name)
+  const blockId = existing || (resolveKernelContext(delegator.plugin).delegation.taskBlockId
+    ? await resolveKernelContext(delegator.plugin).delegation.taskBlockId(sid, job.agent, job.name)
     : J.makeBlockId(sid, job.agent, job.name));
   await updateNote(delegator.plugin, notePath, text => {
     const lines = text.split("\n");
@@ -88,7 +89,7 @@ export async function handleDelegatorDone(delegator, job) {
   try { if (job._linkPromise) await job._linkPromise; } catch { /* link failed */ }
   delegator.refreshUI();
   const agent = AGENTS[job.agent];
-  delegator.plugin.notice(t("✅ {agent} 做完了一轮：{name}", { agent: agent ? agent.name : job.agent, name: job.name }), 8000);
+  resolveKernelContext(delegator.plugin).host.notice(t("✅ {agent} 做完了一轮：{name}", { agent: agent ? agent.name : job.agent, name: job.name }), 8000);
   if ((job.destination === "desktop" || (!job.destination && delegator.C[job.agent]?.openDesktop === true)) && hasAgentCapability(job.agent, "autoOpenDesktopOnDone") && job.sessionId) {
     openSession(delegator.plugin, job.agent, job.sessionId, job.app);
   }
@@ -96,7 +97,7 @@ export async function handleDelegatorDone(delegator, job) {
     try { await delegator.writeResult(job); } catch (e) { console.error("[agent-deck] writeResult", e); }
   }
   await delegator.harness.run("afterResult", { job });
-  delegator.plugin.refreshUI();
+  resolveKernelContext(delegator.plugin).ui.refreshUI();
 }
 
 export function handleDelegatorError(delegator, job) {
@@ -104,11 +105,11 @@ export function handleDelegatorError(delegator, job) {
   delegator.harness.run("onError", { job }).catch(() => {});
   const err = String(job.error || "");
   if (job.agent === "claude" && /not trusted/i.test(err)) {
-    delegator.plugin.notice(t("Claude Code 不信任这个工作目录：{cwd} 在终端里 cd 到那儿运行一次 claude，接受信任提示；或者在「委派」设置里把工作目录换成一个已经信任的目录。（这次没有真正跑起来，已经把 🔗 和 DELEGATED 撤回）", { cwd: job.cwd }), 16000);
+    resolveKernelContext(delegator.plugin).host.notice(t("Claude Code 不信任这个工作目录：{cwd} 在终端里 cd 到那儿运行一次 claude，接受信任提示；或者在「委派」设置里把工作目录换成一个已经信任的目录。（这次没有真正跑起来，已经把 🔗 和 DELEGATED 撤回）", { cwd: job.cwd }), 16000);
   } else if (job.agent === "claude" && /unknown option|invalid option|unrecognized/i.test(err)) {
-    delegator.plugin.notice(t("Claude Code 不认识传过去的参数：{error} 把「委派 → 额外参数」清空，或检查 claude --help。", { error: err.slice(0, 300) }), 12000);
+    resolveKernelContext(delegator.plugin).host.notice(t("Claude Code 不认识传过去的参数：{error} 把「委派 → 额外参数」清空，或检查 claude --help。", { error: err.slice(0, 300) }), 12000);
   } else {
-    delegator.plugin.notice(t("⚠️ {agent} 没跑完：{name} {error}", { agent: AGENTS[job.agent]?.name || job.agent, name: job.name, error: err || t("详情见控制台") }), 10000);
+    resolveKernelContext(delegator.plugin).host.notice(t("⚠️ {agent} 没跑完：{name} {error}", { agent: AGENTS[job.agent]?.name || job.agent, name: job.name, error: err || t("详情见控制台") }), 10000);
   }
   if (job.linkWritten && Date.now() - (job.startedAt || 0) < 12000 && /not trusted|unknown option|invalid option|unrecognized|ENOENT/i.test(err)) {
     delegator.removeLink(job).catch(() => {});
@@ -139,7 +140,7 @@ export async function removeDelegationLink(delegator, job) {
 }
 
 export async function writeDelegationBackgroundResult(delegator, job, rounds) {
-  const note = await delegator.plugin.readNote(job.path);
+  const note = await resolveKernelContext(delegator.plugin).host.readNote(job.path);
   const pending = rounds.filter(round => round.said && !J.hasRecordedTurn(note, job.sessionId, round.n || 1));
   if (!pending.length) {
     job.resultWritten = true;
@@ -156,7 +157,7 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
     const complete = original?.said ? { ...round, ask: original.ask, said: original.said } : round;
     prepared.push({ ...complete, replyText: await saveBackgroundAnswer(delegator.plugin, job, complete) });
   }
-  if (delegator.plugin._unloaded) return;
+  if (resolveKernelContext(delegator.plugin).host._unloaded) return;
   let synced;
   await updateNote(delegator.plugin, job.path, text => {
     if (delegator.settings.journalAutoWrite === false) return text;
@@ -174,8 +175,8 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
 }
 
 export async function writeDelegationResult(delegator, job, { rounds: scannedRounds } = {}) {
-  if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false || delegator.plugin._unloaded || !job.path) return;
-  const meta = delegator.plugin.usage?.meta.get(job.sessionId);
+  if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false || resolveKernelContext(delegator.plugin).host._unloaded || !job.path) return;
+  const meta = resolveKernelContext(delegator.plugin).tracking.usage?.meta.get(job.sessionId);
   const raw = job.result || meta?.rounds?.at(-1)?.said || meta?.lastText || job.lastText || "";
   if (!raw && !scannedRounds?.length) return;
   const offset = Number(job.roundOffset) || 0;
@@ -238,23 +239,23 @@ export async function captureDelegationQuestion(delegator, job, text) {
     job.awaitingReply = true;
     job.awaitingReplyRounds = Math.max(
       1,
-      delegator.plugin.usage?.meta?.get?.(job.sessionId)?.rounds?.length
+      resolveKernelContext(delegator.plugin).tracking.usage?.meta?.get?.(job.sessionId)?.rounds?.length
         || (job.conversation || []).filter((m) => m?.role === "assistant" && m.text).length
         || 1,
     );
     delegator.saveJobs();
     const blockId = job.blockId || "";
     const questionId = makeQuestionId(`${job.path}|${blockId}|${question}`);
-    const inbox = delegator.plugin.settings.replyInbox || [];
-    delegator.plugin.settings.replyInbox = inboxAdd(inbox, {
+    const inbox = resolveKernelContext(delegator.plugin).host.settings.replyInbox || [];
+    resolveKernelContext(delegator.plugin).host.settings.replyInbox = inboxAdd(inbox, {
       path: job.path, blockId, questionId, question,
       agent: job.agent || "", sid: job.sessionId || "", title: job.name || "",
       ...(job.transport ? { transport: job.transport } : {}),
     });
-    await delegator.plugin.saveSettings();
-    delegator.plugin.openReplyInbox?.({ focus: false }).catch?.(() => {});
-    delegator.plugin.refreshReplyInbox?.();
-    delegator.plugin.notice(t("Agent 在等你回答：{text}（侧栏「回复信箱」里回也行）", { text: truncate(question, 46) }), 9000);
+    await resolveKernelContext(delegator.plugin).host.saveSettings();
+    resolveKernelContext(delegator.plugin).delegation.openReplyInbox?.({ focus: false }).catch?.(() => {});
+    resolveKernelContext(delegator.plugin).delegation.refreshReplyInbox?.();
+    resolveKernelContext(delegator.plugin).host.notice(t("Agent 在等你回答：{text}（侧栏「回复信箱」里回也行）", { text: truncate(question, 46) }), 9000);
   }
   return wrote;
 }

@@ -6,6 +6,7 @@ import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLi
 import { matchConceptLinks, suggestConceptPromotions } from "./memory-graph.js";
 import { memorySimilarity } from "./memory-query-core.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 /** Locate a quoted source line by block id first (when given) or verbatim substring match. */
 function locateSourceQuote(lines, rawQuote, blockId = "", { allowLoose = false } = {}) {
@@ -36,9 +37,9 @@ export async function runBackfillOkfMetadata(dream, { dryRun = false, renameShor
   if (!dryRun) dream._suppressWatch = true;
   try {
     for (const p of await dream.listEntryPaths()) {
-      const file = dream.plugin.app.vault.getAbstractFileByPath(p);
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(p);
       if (!file) continue;
-      const raw = await dream.plugin.app.vault.read(file);
+      const raw = await resolveKernelContext(dream.plugin).host.app.vault.read(file);
       const cur = parseMemoryFile(raw);
       if (!cur) continue;
       checked++;
@@ -110,7 +111,7 @@ export async function runBackfillOkfMetadata(dream, { dryRun = false, renameShor
         if (out !== raw) {
           updated++;
           changedItems.push(`${cur.id}: ${cur.text.slice(0, 48)}`);
-          if (!dryRun) await dream.plugin.app.vault.modify(file, out);
+          if (!dryRun) await resolveKernelContext(dream.plugin).host.app.vault.modify(file, out);
         }
       }
 
@@ -144,7 +145,7 @@ export async function runBackfillOkfMetadata(dream, { dryRun = false, renameShor
 
 export async function runPolishShortTitles(dream, { limit = 25, dryRun = false, manual = true } = {}) {
   if (!dream.storeMode) throw new Error(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
-  if (dream.busy) { if (manual) dream.plugin.notice(t("Dreaming 正在整理")); return null; }
+  if (dream.busy) { if (manual) resolveKernelContext(dream.plugin).host.notice(t("Dreaming 正在整理")); return null; }
   dream.busy = true;
   dream.progress = { phase: "collect", message: t("正在筛选待润色短命题文件名…"), startedAt: Date.now(), endedAt: 0 };
   try {
@@ -165,11 +166,11 @@ export async function runPolishShortTitles(dream, { limit = 25, dryRun = false, 
     }).slice(0, Math.max(1, Number(limit) || 25));
     if (!candidates.length) {
       dream.setProgress("done", t("短命题命名已足够精炼，无需润色"));
-      if (manual) dream.plugin.notice(t("短命题命名已足够精炼，无需润色"));
+      if (manual) resolveKernelContext(dream.plugin).host.notice(t("短命题命名已足够精炼，无需润色"));
       return { checked: entries.length, renamed: 0, changes: [], dryRun };
     }
     dream.setProgress("model", t("正在为 {count} 条记忆生成自然短命题文件名…", { count: candidates.length }));
-    const modelCfg = dreamModelConfig(dream.plugin.settings);
+    const modelCfg = dreamModelConfig(resolveKernelContext(dream.plugin).host.settings);
     const prompt = `为以下长期记忆生成更自然精炼的 Obsidian 关系图谱短命题文件名（8–18 个汉字或等宽短词，不含日期、不截断引号、不要括号后缀，保留核心主体与动作）。只输出 JSON {"titles":[{"id":"m-...","short_title":"短命题"}]}。\n\n条目：\n${JSON.stringify(candidates.map((e) => ({ id: e.id, current: e.path.split("/").pop().replace(/\.md$/, ""), text: e.text })))}`;
     const data = await callJsonModelWithRetry(dream.model, prompt, modelCfg, {
       automatic: !manual,
@@ -198,7 +199,7 @@ export async function runPolishShortTitles(dream, { limit = 25, dryRun = false, 
         if (nextBase === curBase) continue;
         const nextPath = `${dream.dir}/${nextBase}.md`;
         if (!dryRun) {
-          const file = dream.plugin.app.vault.getAbstractFileByPath(entry.path);
+          const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(entry.path);
           if (!file) continue;
           await dream.moveVaultFile(file, nextPath);
         }
@@ -217,11 +218,11 @@ export async function runPolishShortTitles(dream, { limit = 25, dryRun = false, 
       if (!dryRun) dream._suppressWatch = false;
     }
     dream.setProgress("done", t("短命题润色完成：重命名 {renamed} 条", { renamed: changes.length }));
-    if (manual) dream.plugin.notice(t("短命题润色完成：重命名 {renamed} 条", { renamed: changes.length }), 7000);
+    if (manual) resolveKernelContext(dream.plugin).host.notice(t("短命题润色完成：重命名 {renamed} 条", { renamed: changes.length }), 7000);
     return { checked: candidates.length, renamed: changes.length, changes, dryRun };
   } catch (e) {
     dream.setProgress("error", t("短命题润色失败：{error}", { error: e.message }));
-    if (manual) dream.plugin.notice(t("短命题润色未完成：{error}", { error: e.message }), 8000);
+    if (manual) resolveKernelContext(dream.plugin).host.notice(t("短命题润色未完成：{error}", { error: e.message }), 8000);
     throw e;
   } finally {
     dream.busy = false;
@@ -259,7 +260,7 @@ export async function runAudit(dream) {
   }
   const byKind = { fact: 0, preference: 0, pattern: 0, lesson: 0 };
   for (const e of active) if (Object.hasOwn(byKind, e.kind)) byKind[e.kind]++;
-  const cache = dream.plugin?.app?.metadataCache;
+  const cache = resolveKernelContext(dream.plugin).host?.app?.metadataCache;
   const existsInVault = typeof cache?.getFirstLinkpathDest === "function"
     ? (target) => Boolean(cache.getFirstLinkpathDest(target, ""))
     : null;
@@ -273,7 +274,7 @@ export async function runAudit(dream) {
   const conflicting = active.filter((e) => (e.conflictsWith || []).length > 0);
   const archivedPaths = await dream.listArchivedPaths();
   const archivable = (await dream.archiveDeprecated({ dryRun: true })).archived;
-  const mdFiles = dream.plugin?.app?.vault?.getMarkdownFiles?.() || [];
+  const mdFiles = resolveKernelContext(dream.plugin).host?.app?.vault?.getMarkdownFiles?.() || [];
   const memPrefix = `${dream.dir}/`.toLowerCase();
   const existingNotes = mdFiles
     .map((f) => String(f?.path || ""))
@@ -328,14 +329,14 @@ export async function runHealthReport(dream) {
 }
 
 export async function rewriteDreamSources(dream, path, sources) {
-  const file = dream.plugin.app.vault.getAbstractFileByPath(path);
+  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return false;
-  const lines = String(await dream.plugin.app.vault.read(file)).split("\n");
+  const lines = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n");
   const start = lines.indexOf("sources:");
   if (start < 0) return false;
   let end = start + 1;
   while (end < lines.length && /^\s+- /.test(lines[end])) end++;
-  await dream.plugin.app.vault.modify(file, [...lines.slice(0, start), "sources:", ...sources.map((x) => `  - ${yamlStr(unYamlStr(x))}`), ...lines.slice(end)].join("\n"));
+  await resolveKernelContext(dream.plugin).host.app.vault.modify(file, [...lines.slice(0, start), "sources:", ...sources.map((x) => `  - ${yamlStr(unYamlStr(x))}`), ...lines.slice(end)].join("\n"));
   return true;
 }
 
@@ -349,9 +350,9 @@ export async function runVerifySources(dream, { write = false } = {}) {
     for (const raw of entry.sources) {
       const ref = parseSourceLine(raw);
       if (!ref.quoted || !ref.quote) { fixed.push(raw); continue; }
-      const file = dream.plugin.app.vault.getAbstractFileByPath(`${ref.target}.md`);
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(`${ref.target}.md`);
       if (!file) { missing.push({ entry, raw }); fixed.push(raw); continue; }
-      const lines = String(await dream.plugin.app.vault.read(file)).split("\n");
+      const lines = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n");
       const { index: idx, looseIndex } = locateSourceQuote(lines, ref.quote, "", { allowLoose: true });
       if (idx < 0) {
         // 原文被编辑过：能定位到大致位置就只报告，不按新行号改，也不改原话。
@@ -387,9 +388,9 @@ export async function runEnsureSourceAnchors(dream, { write = false } = {}) {
       if (ref.blockId) { report.anchored++; next.push(raw); continue; }
       const target = `${ref.target}.md`;
       if (target.startsWith(`${dream.dir}/`)) { next.push(raw); continue; }
-      const file = dream.plugin.app.vault.getAbstractFileByPath(target);
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(target);
       if (!file) { report.failed.push({ entry, raw, why: "文件不存在" }); next.push(raw); continue; }
-      if (!files.has(target)) files.set(target, { file, lines: String(await dream.plugin.app.vault.read(file)).split("\n") });
+      if (!files.has(target)) files.set(target, { file, lines: String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n") });
       const rec = files.get(target);
       const { index: idx } = locateSourceQuote(rec.lines, ref.quote);
       if (idx < 0) { report.failed.push({ entry, raw, why: "原文找不到" }); next.push(raw); continue; }
@@ -404,7 +405,7 @@ export async function runEnsureSourceAnchors(dream, { write = false } = {}) {
     if (changed) plans.push({ entry, sources: next });
   }
   if (!write) return report;
-  for (const { file, lines } of files.values()) await dream.plugin.app.vault.modify(file, lines.join("\n"));
+  for (const { file, lines } of files.values()) await resolveKernelContext(dream.plugin).host.app.vault.modify(file, lines.join("\n"));
   for (const plan of plans) if (await rewriteDreamSources(dream, plan.entry.path, plan.sources)) report.rewritten++;
   return report;
 }
@@ -419,9 +420,9 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
   // 以前加过回链的文件也要读一遍：记忆被删掉后，它的来源文件不会再出现在当前来源里，
   // 只靠"当前来源"去清理会留下孤儿回链。
   for (const path of Array.isArray(dream.cfg.backlinked) ? dream.cfg.backlinked : []) {
-    const file = dream.plugin.app.vault.getAbstractFileByPath(path);
+    const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
     if (!file) continue;
-    const rawText = String(await dream.plugin.app.vault.read(file));
+    const rawText = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
     files.set(path, { file, original: rawText, lines: rawText.split("\n").filter((l) => !ours.test(l)), inserts: [] });
   }
   for (const entry of entries) {
@@ -432,11 +433,11 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
       report.checked++;
       const target = `${ref.target}.md`;
       if (target.startsWith(`${dream.dir}/`)) continue;
-      const file = dream.plugin.app.vault.getAbstractFileByPath(target);
+      const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(target);
       if (!file) { report.failed.push({ entry, raw, why: "文件不存在" }); continue; }
       if (!files.has(target)) {
         // 每次先清掉自己以前加的回链，保证重复运行结果一致、也不会越加越多。
-        const rawText = String(await dream.plugin.app.vault.read(file));
+        const rawText = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
         files.set(target, { file, original: rawText, lines: rawText.split("\n").filter((l) => !ours.test(l)), inserts: [] });
       }
       const rec = files.get(target);
@@ -464,10 +465,10 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
     rec.inserts.sort((a, b) => b.at - a.at);
     for (const ins of rec.inserts) rec.lines.splice(ins.at, 0, ins.line);
     const next = rec.lines.join("\n");
-    if (next !== rec.original) await dream.plugin.app.vault.modify(rec.file, next);
+    if (next !== rec.original) await resolveKernelContext(dream.plugin).host.app.vault.modify(rec.file, next);
     report.linked += rec.inserts.length;
   }
   dream.cfg.backlinked = [...files.entries()].filter(([, rec]) => rec.inserts.length).map(([path]) => path);
-  await dream.plugin.saveSettings();
+  await resolveKernelContext(dream.plugin).host.saveSettings();
   return report;
 }

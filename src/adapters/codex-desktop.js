@@ -4,7 +4,7 @@ import path from "path";
 import { createHash } from "crypto";
 import { createInterface } from "readline";
 import { t } from "../i18n.js";
-import { isScratchCwd } from "../readers.js";
+import { isScratchCwd } from "../session-paths.js";
 import { projectNameForFolder, sameFolder } from "../project-folders.js";
 import { sandboxFor } from "../constants.js";
 import { redactSecrets, spawnCli, killChildProcess } from "../security.js";

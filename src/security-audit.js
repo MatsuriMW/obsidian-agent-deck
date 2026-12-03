@@ -7,9 +7,10 @@ import fs from "fs";
 import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
-import { desktopQuery, desktopTime, hermesTime } from "./desktop-sessions.js";
+import { desktopQuery, desktopTime, hermesTime } from "./adapters/sqlite-session-helpers.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const parseJson = (value, fallback = null) => {
@@ -605,10 +606,10 @@ function fmtTime(ms) {
 export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTempNoise = true, now = Date.now(), maxFindings = 200, allowlist = null } = {}) {
   const cutoff = days > 0 ? now - days * 86400000 : 0;
   const onlyAgent = String(agent || "").trim();
-  const vaultPath = plugin?.app?.vault?.adapter?.basePath || plugin?.vaultPath || "";
-  const activeAllowlist = Array.isArray(allowlist) ? allowlist : (plugin?.settings?.securityAllowlist || []);
-  const files = [...(plugin?.usage?.files?.values?.() || [])];
-  const metaMap = plugin?.usage?.meta || new Map();
+  const vaultPath = resolveKernelContext(plugin).host?.app?.vault?.adapter?.basePath || resolveKernelContext(plugin).host?.vaultPath || "";
+  const activeAllowlist = Array.isArray(allowlist) ? allowlist : (resolveKernelContext(plugin).host?.settings?.securityAllowlist || []);
+  const files = [...(resolveKernelContext(plugin).tracking?.usage?.files?.values?.() || [])];
+  const metaMap = resolveKernelContext(plugin).tracking?.usage?.meta || new Map();
 
   let scannedSessions = 0;
   let totalToolCalls = 0;
@@ -623,7 +624,7 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
     if (!fc || !fc.path || !fc.agent || fc.sub) continue;
     if (onlyAgent && fc.agent !== onlyAgent) continue;
     const meta = metaMap.get(fc.sid) || {};
-    if (isDelegatedSession(plugin?.usage, fc.sid, fc.agent)) continue;
+    if (isDelegatedSession(resolveKernelContext(plugin).tracking?.usage, fc.sid, fc.agent)) continue;
     const lastAt = meta.lastAt || fc.mtime || 0;
     if (cutoff && lastAt && lastAt < cutoff) continue;
 

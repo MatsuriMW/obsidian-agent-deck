@@ -4,7 +4,7 @@
 import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { resolveSecret } from "./security.js";
-import { splitShellArgs } from "./agent-binaries.js";
+import { splitShellArgs } from "./platform.js";
 
 export { BUILTIN_AGENT_IDS };
 const BUILTIN_SET = new Set(BUILTIN_AGENT_IDS);

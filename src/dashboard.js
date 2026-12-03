@@ -7,6 +7,7 @@ import { ManagedTimers } from "./runtime-guard.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { createMemoSelector, patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
 
@@ -27,7 +28,7 @@ class ProjectPicker extends FuzzySuggestModal {
 export class DashboardView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf); this.plugin = plugin; this.loader = new DashboardData(plugin);
-    this.to = isoDay(dayKeyToday(plugin.settings)); this.from = shiftDay(this.to, -364);
+    this.to = isoDay(dayKeyToday(resolveKernelContext(plugin).host.settings)); this.from = shiftDay(this.to, -364);
     this.selectedDay = ""; this.project = null; this.agent = null; this.model = null;
     this.query = ""; this.recordFilter = "all"; this.sortBy = "day";
     this.projectSortBy = "tokens"; this.projectSortDir = "desc";
@@ -53,9 +54,9 @@ export class DashboardView extends ItemView {
   getIcon() { return "chart-no-axes-combined"; }
 
   async onOpen() {
-    if (this.plugin.settings.experimentalDashboard === false) { this.leaf.detach(); return; }
+    if (resolveKernelContext(this.plugin).host.settings.experimentalDashboard === false) { this.leaf.detach(); return; }
     this.contentEl.addClass("ad-review");
-    this.plugin.views.add(this);
+    resolveKernelContext(this.plugin).ui.views.add(this);
     const refresh = () => { if (this._pendingRender) this.render(); };
     this.registerEvent(this.app.workspace.on("layout-change", refresh));
     this.registerEvent(this.app.workspace.on("active-leaf-change", refresh));
@@ -65,12 +66,12 @@ export class DashboardView extends ItemView {
     this.register(() => this._timers?.dispose());
     await this.render();
   }
-  async onClose() { this._closed = true; this._shell = null; this.plugin.views.delete(this); this._timers?.dispose(); this._sourceTimer = null; }
+  async onClose() { this._closed = true; this._shell = null; resolveKernelContext(this.plugin).ui.views.delete(this); this._timers?.dispose(); this._sourceTimer = null; }
   onResize() { if (this._pendingRender) this.render(); }
   scheduleRender() { this._timers.clear(this._sourceTimer); this._sourceTimer = this._timers.setTimeout(() => this.render(), 800); }
 
   async render() {
-    if (this._closed || this.plugin.settings.experimentalDashboard === false) return;
+    if (this._closed || resolveKernelContext(this.plugin).host.settings.experimentalDashboard === false) return;
     if (this.containerEl.isShown && !this.containerEl.isShown()) { this._pendingRender = true; return; }
     if (this._loading) { this._pendingRender = true; return; }
     // A scan must not replace a focused date control or a composing input.
@@ -110,8 +111,8 @@ export class DashboardView extends ItemView {
     title.createEl("h1", { text: t("AI 协作回顾") });
     title.createEl("p", { text: t("从每天的投入，回到做过的事。") });
     const actions = head.createDiv({ cls: "ad-review__actions" });
-    this.button(actions, t("会话面板"), () => this.plugin.activateView());
-    this.button(actions, t("刷新数据"), async () => { await this.plugin.scanNow(); await this.render(); });
+    this.button(actions, t("会话面板"), () => resolveKernelContext(this.plugin).ui.activateView());
+    this.button(actions, t("刷新数据"), async () => { await resolveKernelContext(this.plugin).tracking.scanNow(); await this.render(); });
     this.button(actions, t("复制简报"), () => {
       if (this._copyCtx) this.copySummary(this._copyCtx.data, this._copyCtx.from, this._copyCtx.to, this._copyCtx.projectScope);
     });
@@ -121,7 +122,7 @@ export class DashboardView extends ItemView {
     const presetButtons = [];
     for (const n of [7, 30, 90, 365]) {
       const button = this.button(presets, n === 365 ? t("最近一年") : t("{n} 天", { n }), () => {
-        const end = isoDay(dayKeyToday(this.plugin.settings)), start = shiftDay(end, 1 - n);
+        const end = isoDay(dayKeyToday(resolveKernelContext(this.plugin).host.settings)), start = shiftDay(end, 1 - n);
         this.from = start; this.to = end; this.selectedDay = ""; this.update();
       });
       presetButtons.push([n, button]);
@@ -135,7 +136,7 @@ export class DashboardView extends ItemView {
       input.onchange = () => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(input.value)) return;
         const from = key === "from" ? input.value : this.from, to = key === "to" ? input.value : this.to;
-        if (from > to || shiftDay(from, 366 * 5) < to) { input.value = this[key]; this.plugin.notice(t("请选择起止有序、五年以内的日期范围")); return; }
+        if (from > to || shiftDay(from, 366 * 5) < to) { input.value = this[key]; resolveKernelContext(this.plugin).host.notice(t("请选择起止有序、五年以内的日期范围")); return; }
         this[key] = input.value; this.selectedDay = ""; this.update();
       };
       input.onblur = () => { if (this._pendingRender) this.scheduleRender(); };
@@ -170,7 +171,7 @@ export class DashboardView extends ItemView {
     const opened = new Set([...root.querySelectorAll(".ad-review__record[open]")].map(el => el.dataset.record));
     const { shell, remounted } = this._ensureShell(root);
 
-    const todayEnd = isoDay(dayKeyToday(this.plugin.settings));
+    const todayEnd = isoDay(dayKeyToday(resolveKernelContext(this.plugin).host.settings));
     for (const [n, btn] of shell.presetButtons) {
       const start = shiftDay(todayEnd, 1 - n);
       patchAttr(btn, "aria-pressed", String(this.from === start && this.to === todayEnd));
@@ -181,7 +182,7 @@ export class DashboardView extends ItemView {
       if (activeEl !== input && input.value !== this[key]) input.value = this[key];
     }
 
-    const dayCutoff = this.plugin.settings.dayCutoff ?? 0;
+    const dayCutoff = resolveKernelContext(this.plugin).host.settings.dayCutoff ?? 0;
     const overview = this._aggMemo(this.data.rows, this.from, this.to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
     const heatSig = `${this.from}|${this.to}|${this.selectedDay}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${overview.tokens}|${overview.activeDays}|${overview.rows.length}`;
     if (shell.heatmapSlot._adSig !== heatSig) {
@@ -251,7 +252,7 @@ export class DashboardView extends ItemView {
 
     this.records(shell.recordsSlot, from, to, data, opened);
 
-    const auditSig = `${this.data?.securityAudit?.generatedAt || ""}|${this.data?.securityAudit?.totalToolCalls || 0}|${this.plugin.settings?.securityAllowlist?.length || 0}`;
+    const auditSig = `${this.data?.securityAudit?.generatedAt || ""}|${this.data?.securityAudit?.totalToolCalls || 0}|${resolveKernelContext(this.plugin).host.settings?.securityAllowlist?.length || 0}`;
     if (shell.auditSlot._adSig !== auditSig) {
       shell.auditSlot._adSig = auditSig;
       shell.auditSlot.empty();
@@ -312,8 +313,8 @@ export class DashboardView extends ItemView {
       fmtMinFn: fmtMin,
       agentLabelFn: (id) => AGENTS[id]?.name || AGENTS[id]?.short || id,
     });
-    const copied = writeClipboard(md, { app: this.plugin.app });
-    this.plugin.notice?.(copied ? t("已复制回顾简报到剪贴板") : t("写入剪贴板失败"));
+    const copied = writeClipboard(md, { app: resolveKernelContext(this.plugin).host.app });
+    resolveKernelContext(this.plugin).host.notice?.(copied ? t("已复制回顾简报到剪贴板") : t("写入剪贴板失败"));
   }
 
   rhythm(parent, data) {
@@ -659,7 +660,7 @@ export class DashboardView extends ItemView {
           const actions = content.createDiv({ cls: "ad-review__actions" });
           if (!row.legacy) {
             this.button(actions, t("更正项目"), () => new ProjectPicker(this, row).open());
-            this.button(actions, t("打开会话"), () => this.plugin.openSession(row.agent, row.sid, row.app || "", row));
+            this.button(actions, t("打开会话"), () => resolveKernelContext(this.plugin).delegation.openSession(row.agent, row.sid, row.app || "", row));
           }
           const unique = new Set();
           for (const source of row.sources) {
@@ -675,7 +676,7 @@ export class DashboardView extends ItemView {
             project: this.project,
             agent: this.agent,
             model: this.model,
-            dayCutoff: this.plugin.settings.dayCutoff ?? 0,
+            dayCutoff: resolveKernelContext(this.plugin).host.settings.dayCutoff ?? 0,
             onlyJournaled: this.recordFilter === "journal",
             onlyUnclassified: this.recordFilter === "unclassified",
             query: this.query,
@@ -794,19 +795,19 @@ export class DashboardView extends ItemView {
 
   securityAuditSection(parent) {
     const audit = this.data?.securityAudit;
-    const allowCount = audit ? audit.allowlistCount : (this.plugin.settings?.securityAllowlist?.length || 0);
+    const allowCount = audit ? audit.allowlistCount : (resolveKernelContext(this.plugin).host.settings?.securityAllowlist?.length || 0);
     const section = parent.createEl("section", { cls: "ad-review__security" });
     const head = section.createDiv({ cls: "ad-review__sectionhead" });
     head.createEl("h2", { text: t("安全回放与护栏") });
     const actions = head.createDiv({ cls: "ad-review__actions" });
-    if (typeof this.plugin.runSecurityAuditReport === "function") {
+    if (typeof resolveKernelContext(this.plugin).ui.runSecurityAuditReport === "function") {
       const runReplay = async (days) => {
         if (this._runningAudit) return;
         this._runningAudit = true;
         b7.disabled = true;
         b30.disabled = true;
         try {
-          await this.plugin.runSecurityAuditReport({ days, overrideDays: true });
+          await resolveKernelContext(this.plugin).ui.runSecurityAuditReport({ days, overrideDays: true });
           await this.render();
         } finally {
           this._runningAudit = false;

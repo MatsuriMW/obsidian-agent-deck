@@ -4,6 +4,7 @@
 import { Modal } from "obsidian";
 import { MEMORY_KINDS, expandImportedDocs, parseMarkdownToMemories, readDroppedBrowserFiles, unzipTextEntries } from "./memory-store.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { readDroppedBrowserFiles, unzipTextEntries };
 
@@ -11,7 +12,7 @@ const KINDS = Object.entries(MEMORY_KINDS).map(([id, label]) => ({ id, label }))
 
 export class MemoryImportModal extends Modal {
   constructor(plugin, initialDocs = [], { onImported } = {}) {
-    super(plugin.app);
+    super(resolveKernelContext(plugin).host.app);
     this.plugin = plugin;
     this.docs = expandImportedDocs(initialDocs);
     this.mode = "direct"; // "direct" (模式 A) | "extract" (模式 B)
@@ -34,7 +35,7 @@ export class MemoryImportModal extends Modal {
   }
 
   async recomputeDirect() {
-    const existing = await this.plugin.dreaming.loadEntries();
+    const existing = await resolveKernelContext(this.plugin).memory.dreaming.loadEntries();
     const known = new Set(existing.map((e) => e.id));
     const parsed = parseMarkdownToMemories(this.docs);
     let skipped = 0;
@@ -52,7 +53,7 @@ export class MemoryImportModal extends Modal {
     this.extractStatus = t("正在调用模型提炼记忆…");
     this.render();
     try {
-      const items = await this.plugin.dreaming.extractFromDocs(this.docs, {
+      const items = await resolveKernelContext(this.plugin).memory.dreaming.extractFromDocs(this.docs, {
         onProgress: ({ done, total }) => {
           this.extractStatus = t("正在提炼文档块 {done}/{total}…", { done, total });
           if (!this._closed) this.render();
@@ -73,8 +74,8 @@ export class MemoryImportModal extends Modal {
 
   async addActiveNote() {
     const file = this.app.workspace.getActiveFile();
-    if (!file || !file.path.endsWith(".md")) return this.plugin.notice(t("当前没有打开的 Markdown 笔记"));
-    if (file.path.startsWith(`${this.plugin.dreaming.dir}/`)) return this.plugin.notice(t("该文件已在记忆库中"));
+    if (!file || !file.path.endsWith(".md")) return resolveKernelContext(this.plugin).host.notice(t("当前没有打开的 Markdown 笔记"));
+    if (file.path.startsWith(`${resolveKernelContext(this.plugin).memory.dreaming.dir}/`)) return resolveKernelContext(this.plugin).host.notice(t("该文件已在记忆库中"));
     const content = await this.app.vault.read(file);
     const date = file.stat?.mtime ? new Date(file.stat.mtime).toISOString().slice(0, 10) : "";
     this.docs = expandImportedDocs([...this.docs, { name: file.name, path: file.path, content, date }]);
@@ -84,7 +85,7 @@ export class MemoryImportModal extends Modal {
 
   async handleFiles(fileList) {
     const added = await readDroppedBrowserFiles(fileList);
-    if (!added.length) return this.plugin.notice(t("未读到可导入的 .md / .json / .zip 文件"));
+    if (!added.length) return resolveKernelContext(this.plugin).host.notice(t("未读到可导入的 .md / .json / .zip 文件"));
     this.docs = [...this.docs, ...added];
     if (this.mode === "direct") await this.recomputeDirect();
     this.render();
@@ -238,8 +239,8 @@ export class MemoryImportModal extends Modal {
     const picked = this.candidates.filter((c) => c.checked);
     if (!picked.length) return;
     try {
-      const res = await this.plugin.dreaming.importEntries(picked);
-      this.plugin.notice(
+      const res = await resolveKernelContext(this.plugin).memory.dreaming.importEntries(picked);
+      resolveKernelContext(this.plugin).host.notice(
         t("已导入 {added} 条记忆到 {dir}（跳过重复 {skipped} 条）", {
           added: res.added,
           dir: res.dir,
@@ -249,16 +250,16 @@ export class MemoryImportModal extends Modal {
       );
       await this.onImported?.(res);
       this.close();
-      await this.plugin.openMemoryBase();
+      await resolveKernelContext(this.plugin).memory.openMemoryBase();
     } catch (e) {
-      this.plugin.notice(t("导入失败：{error}", { error: e.message || String(e) }), 8000);
+      resolveKernelContext(this.plugin).host.notice(t("导入失败：{error}", { error: e.message || String(e) }), 8000);
     }
   }
 }
 
 export class MemoryCreateModal extends Modal {
   constructor(plugin, { onCreated } = {}) {
-    super(plugin.app);
+    super(resolveKernelContext(plugin).host.app);
     this.plugin = plugin;
     this.kind = "fact";
     this.verified = false;
@@ -270,7 +271,7 @@ export class MemoryCreateModal extends Modal {
     contentEl.empty();
     contentEl.addClass("ad-modal", "ad-mem-create");
     contentEl.createDiv({ cls: "ad-modalhead__title", text: t("新建一条记忆") });
-    contentEl.createDiv({ cls: "ad-modalhead__sub", text: t("写入 {dir} 并同步到记忆.base 与长期记忆", { dir: this.plugin.dreaming.dir }) });
+    contentEl.createDiv({ cls: "ad-modalhead__sub", text: t("写入 {dir} 并同步到记忆.base 与长期记忆", { dir: resolveKernelContext(this.plugin).memory.dreaming.dir }) });
 
     const row = contentEl.createDiv({ cls: "ad-mem-create__row" });
     row.createSpan({ text: t("类型") });
@@ -299,17 +300,17 @@ export class MemoryCreateModal extends Modal {
     const submit = foot.createEl("button", { cls: "ad-btn ad-btn--cta mod-cta", text: t("保存记忆"), attr: { type: "button" } });
     const save = async () => {
       const text = input.value.trim();
-      if (!text) return this.plugin.notice(t("记忆内容不能为空"));
+      if (!text) return resolveKernelContext(this.plugin).host.notice(t("记忆内容不能为空"));
       submit.disabled = true;
       try {
-        const res = await this.plugin.dreaming.createEntry({ text, kind: this.kind });
-        if (this.verified) await this.plugin.dreaming.setEntryState(res.path, "有效");
-        this.plugin.notice(t("已新建记忆：{path}", { path: res.path }));
+        const res = await resolveKernelContext(this.plugin).memory.dreaming.createEntry({ text, kind: this.kind });
+        if (this.verified) await resolveKernelContext(this.plugin).memory.dreaming.setEntryState(res.path, "有效");
+        resolveKernelContext(this.plugin).host.notice(t("已新建记忆：{path}", { path: res.path }));
         await this.onCreated?.(res);
         this.close();
       } catch (e) {
         submit.disabled = false;
-        this.plugin.notice(t("新建失败：{error}", { error: e.message || String(e) }));
+        resolveKernelContext(this.plugin).host.notice(t("新建失败：{error}", { error: e.message || String(e) }));
       }
     };
     submit.addEventListener("click", save);

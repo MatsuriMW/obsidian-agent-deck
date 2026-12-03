@@ -1,10 +1,9 @@
 // Card and collapsible group renderers/patchers for AgentDeckView.
 
 import { Menu } from "obsidian";
-import { AGENTS, AGENT_ORDER, fmtMin, fmtTok, timeAgo, truncate } from "./constants.js";
+import { AGENTS, AGENT_ORDER, SESSION_MIME, fmtMin, fmtTok, timeAgo, truncate } from "./constants.js";
 import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
-import { SESSION_MIME } from "./editor.js";
 import { t } from "./i18n.js";
 import { agentDropMeta, workspaceLabel } from "./workflow.js";
 import { isAmbientSession } from "./staged-queue.js";

@@ -9,6 +9,12 @@
 
 ## 近期交付基线
 
+### 1.16.0-refactor · 微内核、21 家垂直驱动、键值 DOM 与原生 Socket IPC（2026-12-04）
+- **核心改动**：
+  - **Phase 3（微内核 + 全量垂直驱动）**：新增 `src/kernel/`（`TypedEventBus` + 5 个 Bounded Context + `bindContextFacade`）消除 `src/main.js` ~220 个手工转发壳（`630` → `334` 行），跨文件 `plugin.<prop>` 由 `281` 压至 `< 20`，DAG 深度由 `25` 压平至 `17`；完成全量 21 家内置 Agent 到 `src/drivers/` 垂直迁移并收口 `harness-detect` / `desktop-sessions` / `conversation` 硬编码分支。
+  - **Phase 4（响应式 UI + 模块化 Swift + 5k 对抗评测）**：`dashboard.js` 与 `workbench-modal.js` 切换 `ui-reactive` 键值协调；`src/menubar.swift` 拆分为 `src/menubar/*.swift` 并切 Unix Socket NDJSON IPC；`eval-context.mjs` 新增 5,000 篇对抗语料（`p95 < 30ms` 与零泄露门禁）。
+- **门禁覆盖**：macOS `npm run lint`、`npm test`（`136` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck`、`swiftlint`、`git diff --check` 全通。
+
 ### 1.16.0 · 自定义追踪源与 Windows GUI PATH 修复（2026-12-03）
 - **核心改动**：
   - **自定义追踪源（Custom Tracking Sources）**：支持通用 JSONL 事件流、Claude/WorkBuddy/Codex JSONL 与 OpenCode/千问办公 SQLite 五类格式；提供一键「扫描发现」、选目录自动嗅探格式、「复制接入 Prompt 给 AI」与卡片实时诊断（`USAGE_CACHE_VERSION = 34`），并同步双语 README 与 Wiki。
@@ -20,10 +26,6 @@
   - 按数据结构/持久化、业务逻辑、UI/样式三层完成模块化拆分（含 `fractal-board.css`、`conversation.css`、`workbench.css`、`reply-inbox.css` 拆分及 `settings-dream.css` 并入 `settings.css`），消除设置页 `.parentElement` 搬迁补丁，将 `scripts/lint-arch.mjs` 超长白名单收敛至仅 4 个文件。
   - 新增 [`test/e2e-refactor-flows.test.mjs`](../test/e2e-refactor-flows.test.mjs) 覆盖 7 条端到端业务流，全量测试 `129` 套全通。
 - **门禁覆盖**：macOS `npm run lint`（`eslint` + `lint-arch` / `lint-design`，`224` 个 `src/` 文件 · `0` 循环依赖）、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 通过。
-
-### 1.15.1 · 修复 Windows hook 管道阻塞、午夜 `valid_from` 时区偏移与双语 Wiki（2026-12-03）
-- **核心改动**：`hook` 命令传入 `--cwd`/`--session`/`--prompt` 时跳过同步读 `fd 0`，消除 Windows 管道阻塞（`MEMORY_QUERY_ASSET_VERSION` 升至当前版本）；`isMemoryCurrent()` 对 `YYYY-MM-DD` 的 `valid_from` 按本地日历零点解析；同步更新 [`docs/wiki/`](wiki/Home.md) 中英文 6 篇页面。
-- **实机验证**：GitHub Actions 三端 CI（`ubuntu`/`macos`/`windows-latest`）与 macOS `马自立` 主库实机热重载均通过。
 
 ## 当前未测空白（待后续实机验证）
 

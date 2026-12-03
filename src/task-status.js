@@ -2,6 +2,7 @@ import { Menu, Notice } from "obsidian";
 import * as J from "./journal.js";
 import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit } from "./outline.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
 
@@ -84,13 +85,13 @@ export function suggestedStatus(settings, usage, text, n) {
 }
 
 export async function applyStatusChoice(plugin, target, keyword) {
-  const settings=plugin.settings;
+  const settings=resolveKernelContext(plugin).host.settings;
   let id=J.blockIdOf(target.raw);
-  if (!id && plugin.taskBlockId && !J.DONE_KWS.includes(keyword)) {
-    const text=await plugin.readNote(target.path), n=locateStatusTask(text,target);
+  if (!id && resolveKernelContext(plugin).delegation.taskBlockId && !J.DONE_KWS.includes(keyword)) {
+    const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
     if(n<0)throw new Error(t('任务已变化，请重新点击状态关键词'));
     const link=J.linkUnder(text.split('\n'),n), task=J.kwLine(target.raw);
-    if(link || task?.body.startsWith('🤖'))id=await plugin.taskBlockId(link?.sid || "",link?.agent || "",task.body.replace(/^🤖\s*/,""));
+    if(link || task?.body.startsWith('🤖'))id=await resolveKernelContext(plugin).delegation.taskBlockId(link?.sid || "",link?.agent || "",task.body.replace(/^🤖\s*/,""));
   }
   let previous, changed=false;
   const transform=text=>{
@@ -99,34 +100,34 @@ export async function applyStatusChoice(plugin, target, keyword) {
     const lines=text.split('\n');
     const link=J.linkUnder(lines,n);
     id ||= J.makeBlockId(link?.sid || "", link?.agent);
-    const next=keyword || suggestedStatus(settings,plugin.usage,text,n);
+    const next=keyword || suggestedStatus(settings,resolveKernelContext(plugin).tracking.usage,text,n);
     if(!next)throw new Error(t('没有可跟随的会话状态'));
-    const raw=replaceTaskStatus(lines[n],next,{knownKeywords:knownTaskKeywords(plugin.app)});
+    const raw=replaceTaskStatus(lines[n],next,{knownKeywords:knownTaskKeywords(resolveKernelContext(plugin).host.app)});
     if(!raw)throw new Error(t('任务已变化，请重新点击状态关键词'));
     previous=settings.manualTaskStates?.[id];
     const locks=settings.manualTaskStates ||= {};
     if(keyword)locks[id]=next;else delete locks[id];
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
-    if (J.DONE_KWS.includes(next)) plugin.journalSync?.finalizeTaskClock?.(lines, n);
+    if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
     return J.cleanCompletedIdentifiers(lines.join('\n'));
   };
   try {
-    const view=plugin.sourceViewForPath ? plugin.sourceViewForPath(target.path) : plugin.viewForPath(target.path);
+    const view=resolveKernelContext(plugin).host.sourceViewForPath ? resolveKernelContext(plugin).host.sourceViewForPath(target.path) : resolveKernelContext(plugin).host.viewForPath(target.path);
     if(view){const before=view.editor.getValue();const after=transform(before);const diff=J.diffLines(before,after);if(diff)view.editor.transaction({changes:[diff]});}
-    else {const file=plugin.app.vault.getAbstractFileByPath(target.path);if(!file)throw new Error(t('任务已变化，请重新点击状态关键词'));await plugin.app.vault.process(file,transform);}
+    else {const file=resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(target.path);if(!file)throw new Error(t('任务已变化，请重新点击状态关键词'));await resolveKernelContext(plugin).host.app.vault.process(file,transform);}
   } catch(error) {
     if(changed){if(previous===undefined)delete settings.manualTaskStates[id];else settings.manualTaskStates[id]=previous;}
     throw error;
   }
-  await plugin.saveSettings();plugin.refreshUI();
+  await resolveKernelContext(plugin).host.saveSettings();resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keyword) {
   const unique = [...new Set((lineNumbers || []).filter((n) => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
   if (!unique.length || !editor) return 0;
-  const settings = plugin.settings || {};
-  const known = knownTaskKeywords(plugin.app);
+  const settings = resolveKernelContext(plugin).host.settings || {};
+  const known = knownTaskKeywords(resolveKernelContext(plugin).host.app);
   const before = editor.getValue();
   const lines = before.split("\n");
   const rollbacks = [];
@@ -135,7 +136,7 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
   for (const n of unique) {
     if (n >= lines.length || !J.LIST_RE.test(lines[n] || "")) continue;
     const rawLine = lines[n];
-    const nextKw = keyword === null ? suggestedStatus(settings, plugin.usage, before, n) : keyword;
+    const nextKw = keyword === null ? suggestedStatus(settings, resolveKernelContext(plugin).tracking.usage, before, n) : keyword;
     if (keyword === null && !nextKw) continue;
     const replaced = setTaskLineStatus(rawLine, nextKw, { knownKeywords: known });
     if (!replaced || replaced === rawLine) continue;
@@ -176,8 +177,8 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
     }
     throw error;
   }
-  await plugin.saveSettings?.();
-  plugin.refreshUI?.();
+  await resolveKernelContext(plugin).host.saveSettings?.();
+  resolveKernelContext(plugin).ui.refreshUI?.();
   return updatedCount;
 }
 
@@ -242,7 +243,7 @@ function appendStatusChoices(menu, plugin, { currentKeyword = "", suggested = ""
 
 export function populateBatchStatusMenu(menu, plugin, editor, lineNumbers, position = { x: 0, y: 0 }) {
   const before = editor.getValue();
-  const hasSuggested = lineNumbers.some((n) => Boolean(suggestedStatus(plugin.settings || {}, plugin.usage || { meta: new Map() }, before, n)));
+  const hasSuggested = lineNumbers.some((n) => Boolean(suggestedStatus(resolveKernelContext(plugin).host.settings || {}, resolveKernelContext(plugin).tracking.usage || { meta: new Map() }, before, n)));
   appendStatusChoices(menu, plugin, {
     hasSuggested,
     allowClear: true,
@@ -277,17 +278,17 @@ export function openBatchStatusMenu(plugin, editor, position = null) {
 }
 
 async function statusMenu(plugin,target,position) {
-  const text=await plugin.readNote(target.path), n=locateStatusTask(text,target);
+  const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
   if(n<0)return new Notice(t('任务已变化，请重新点击状态关键词'));
-  const view=plugin.viewForPath?.(target.path);
+  const view=resolveKernelContext(plugin).host.viewForPath?.(target.path);
   const cm=view?.editor?.cm;
   const selected=cm ? selectedTaskLines(cm.state.doc, cm.state.selection) : [];
   if (view?.editor && selected.length >= 2 && selected.includes(n)) {
     return openBatchStatusMenu(plugin, view.editor, position);
   }
-  const suggested=suggestedStatus(plugin.settings,plugin.usage,text,n), menu=enableStyledMenu(new Menu());
+  const suggested=suggestedStatus(resolveKernelContext(plugin).host.settings,resolveKernelContext(plugin).tracking.usage,text,n), menu=enableStyledMenu(new Menu());
   const choose=keyword=>applyStatusChoice(plugin,target,keyword).catch(error=>new Notice(error.message));
-  menu.addItem(item=>item.setTitle(J.isManualTask(plugin.settings,text.split('\n')[n])?t('人工管理：AI 不覆盖此任务状态'):(suggested?t('状态由会话自动同步'):t('选择一个任务状态'))).setDisabled(true));
+  menu.addItem(item=>item.setTitle(J.isManualTask(resolveKernelContext(plugin).host.settings,text.split('\n')[n])?t('人工管理：AI 不覆盖此任务状态'):(suggested?t('状态由会话自动同步'):t('选择一个任务状态'))).setDisabled(true));
   menu.addSeparator();
   appendStatusChoices(menu, plugin, { currentKeyword: target.keyword, suggested, position, onChoose: choose });
   menu.showAtPosition(position);
@@ -295,7 +296,7 @@ async function statusMenu(plugin,target,position) {
 
 export function registerTaskStatusMenu(plugin) {
   // Source positions in reading view are attached only when list structures match exactly.
-  plugin.registerMarkdownPostProcessor((el,ctx)=>{
+  resolveKernelContext(plugin).host.registerMarkdownPostProcessor((el,ctx)=>{
     const section=ctx.getSectionInfo(el);if(!section)return;
     const lines=section.text.split('\n'),fenced=J.fencedLines(lines),source=[];
     for(let n=section.lineStart;n<=section.lineEnd;n++)if(!fenced.has(n)&&J.LIST_RE.test(lines[n]||''))source.push(n);
@@ -305,7 +306,7 @@ export function registerTaskStatusMenu(plugin) {
   const locate=element=>{
     const keyword=element?.closest?.('[data-task-keyword]');if(!keyword)return null;
     let target=null;
-    plugin.app.workspace.iterateAllLeaves(leaf=>{
+    resolveKernelContext(plugin).host.app.workspace.iterateAllLeaves(leaf=>{
       const view=leaf.view,cm=view.editor?.cm;
       if(!cm||!view.file||!cm.dom.contains(keyword))return;
       const line=cm.state.doc.lineAt(cm.posAtDOM(keyword));
@@ -316,7 +317,7 @@ export function registerTaskStatusMenu(plugin) {
     const matched = target && J.extractTaskStatusToken(target.raw);
     return matched && matched.toUpperCase() === String(target.keyword || "").toUpperCase() ? target : null;
   };
-  if (typeof document !== "undefined") for(const type of ['mousedown','click','keydown'])plugin.registerDomEvent(document,type,event=>{
+  if (typeof document !== "undefined") for(const type of ['mousedown','click','keydown'])resolveKernelContext(plugin).host.registerDomEvent(document,type,event=>{
     if(type==='keydown'&&!['Enter',' '].includes(event.key))return;
     if(type!=='keydown'&&event.button!==0)return;
     const target=locate(event.target);if(!target)return;

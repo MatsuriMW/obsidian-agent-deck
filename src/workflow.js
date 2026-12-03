@@ -2,6 +2,7 @@
 import { AGENTS } from "./constants.js";
 import { canDelegateDrop, getAgentCapability, hasAgentCapability, listAgentsByCapability } from "./agent-registry.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const activeJob = (job) => ["starting", "running", "needs-approval"].includes(job?.state);
 
@@ -45,9 +46,9 @@ export function destinations(agent) {
 export function defaultDestination(plugin, agent) {
   if (listAgentsByCapability("backgroundDefault").includes(agent)) return "background";
   if (agent === "dsh") return "desktop";
-  if (agent === "opencode") return plugin.settings?.delegate?.opencode?.openDesktop ? "desktop" : "background";
-  if (agent === "codex") return plugin.settings?.delegate?.codex?.transport === "terminal" ? "terminal" : "desktop";
-  if (agent === "claude") return plugin.settings?.delegate?.claude?.openDesktop ? "desktop" : "background";
+  if (agent === "opencode") return resolveKernelContext(plugin).host.settings?.delegate?.opencode?.openDesktop ? "desktop" : "background";
+  if (agent === "codex") return resolveKernelContext(plugin).host.settings?.delegate?.codex?.transport === "terminal" ? "terminal" : "desktop";
+  if (agent === "claude") return resolveKernelContext(plugin).host.settings?.delegate?.claude?.openDesktop ? "desktop" : "background";
   if (hasAgentCapability(agent, "delegate")) return "background";
   return "desktop";
 }
@@ -58,7 +59,7 @@ export function agentDropMeta(plugin, id, metaKey = false) {
   const cap = getAgentCapability(id);
   const handoff = id === "codex" || (!cap.delegate && Boolean(cap.desktopHandoffOnly));
   // 设置里「默认在终端里委派」开着时反过来：不按 ⌘ 在终端里开，按住 ⌘ 走原来的后台 / 客户端
-  const cli = Boolean(cap.terminalHandoff) && (Boolean(metaKey) !== Boolean(plugin?.settings?.delegateInTerminal));
+  const cli = Boolean(cap.terminalHandoff) && (Boolean(metaKey) !== Boolean(resolveKernelContext(plugin).host?.settings?.delegateInTerminal));
   const hint = cli
     ? t("在终端里开 {name}", { name: a.short })
     : (handoff ? t("交给 {name}", { name: a.short }) : t("委派给 {name}", { name: a.short }));

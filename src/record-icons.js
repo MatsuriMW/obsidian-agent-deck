@@ -20,6 +20,7 @@ import {
   kwLine,
   workKey,
 } from "./journal.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -143,10 +144,10 @@ export function matchMemAnchor(line) {
 }
 
 function agentFromAutoLogState(plugin, blockId, taskLine) {
-  const all = plugin?.settings?.autoLogState;
+  const all = resolveKernelContext(plugin).host?.settings?.autoLogState;
   if (!all || typeof all !== "object") return "";
   const key = workKey(kwLine(taskLine)?.body || "");
-  const usageMeta = plugin?.usage?.meta;
+  const usageMeta = resolveKernelContext(plugin).tracking?.usage?.meta;
   for (const dayState of Object.values(all)) {
     if (!dayState || typeof dayState !== "object") continue;
     for (const [sid, rec] of Object.entries(dayState)) {
@@ -181,7 +182,7 @@ export function resolveLineAgent(lines, lineIndex, { plugin = null, path = "", d
 
   if (plugin && path && doc) {
     try {
-      const mapped = plugin.lineMap?.(path, doc)?.sessionByParent?.get(lineIndex);
+      const mapped = resolveKernelContext(plugin).delegation.lineMap?.(path, doc)?.sessionByParent?.get(lineIndex);
       if (mapped?.agent) return mapped.agent;
     } catch { /* ignore */ }
   }
@@ -376,7 +377,7 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
         const out = new RangeSetBuilder();
         const doc = view.state.doc;
         const sel = view.state.selection;
-        const info = plugin?.editorInfoField ? view.state.field(plugin.editorInfoField, false) : null;
+        const info = resolveKernelContext(plugin).host?.editorInfoField ? view.state.field(resolveKernelContext(plugin).host.editorInfoField, false) : null;
         const path = info?.file?.path || "";
         let linesCache = null;
         const getLines = () => (linesCache ||= doc.toString().split("\n"));
