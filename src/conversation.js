@@ -1,6 +1,7 @@
 import { updateNote, serializeNote } from "./note-updates.js";
 // Read conversation text on demand; usage summaries intentionally truncate prompts.
 import fs from "fs";
+import { AGENTS } from "./constants.js";
 import { desktopMessages } from "./desktop-sessions.js";
 import { buildCursorConversation, readCursorTranscript } from "./adapters/cursor-sessions.js";
 import { buildTraeConversation } from "./adapters/trae-sessions.js";
@@ -9,6 +10,7 @@ import { buildMuseConversation } from "./adapters/muse-sessions.js";
 import { buildKimiCodeConversation } from "./adapters/kimicode-sessions.js";
 import { buildDoubaoWorkConversation } from "./adapters/doubaowork-sessions.js";
 import { buildGeminiCliConversation } from "./adapters/gemini-cli-sessions.js";
+import { buildGenericJsonlConversation } from "./adapters/generic-jsonl-sessions.js";
 import * as J from "./journal.js";
 import { decompress } from "fzstd";
 import { createHash } from "crypto";
@@ -26,27 +28,33 @@ export function conversationMessages(agent, source, transcriptText = "") {
   if (agent === "kimicode") return buildKimiCodeConversation(source);
   if (agent === "doubaowork") return buildDoubaoWorkConversation(source);
   if (agent === "gemini") return buildGeminiCliConversation(source);
+  const fmt = AGENTS[agent]?.customTrackingFormat || "";
+  if (fmt === "generic-jsonl") return buildGenericJsonlConversation(source);
+  const effAgent = fmt === "claude-jsonl" ? "claude"
+    : fmt === "workbuddy-jsonl" ? "workbuddy"
+    : fmt === "codex-jsonl" ? "codex"
+    : agent;
   const messages = [];
   const seen = new Map();
   for (const line of source.split("\n")) {
     if (!line) continue;
-    if (agent === "dsh" && !line.includes("user/message") && !line.includes("assistant/message")) continue;
-    if ((agent === "claude" || agent === "qoder" || agent === "qwenwork") && !line.includes('"user"') && !line.includes('"assistant"')) continue;
-    if (agent === "codex" && !line.includes("response_item")) continue;
-    if (agent === "workbuddy" && !line.includes('"message"')) continue;
+    if (effAgent === "dsh" && !line.includes("user/message") && !line.includes("assistant/message")) continue;
+    if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && !line.includes('"user"') && !line.includes('"assistant"')) continue;
+    if (effAgent === "codex" && !line.includes("response_item")) continue;
+    if (effAgent === "workbuddy" && !line.includes('"message"')) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
     let role, text, id;
-    if (agent === "dsh" && ["user/message", "assistant/message"].includes(d.type)) {
+    if (effAgent === "dsh" && ["user/message", "assistant/message"].includes(d.type)) {
       if (d.type === "user/message" && d.data?.source?.kind && d.data.source.kind !== "user") continue;
       role = d.type === "user/message" ? "user" : "assistant";
       text = textOf(d.data?.message?.content ?? d.data?.content);
       id = d.data?.message?.id || d.data?.id;
-    } else if ((agent === "claude" || agent === "qoder" || agent === "qwenwork") && ["user", "assistant"].includes(d.type) && !d.isSidechain) {
+    } else if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && ["user", "assistant"].includes(d.type) && !d.isSidechain) {
       role = d.type; text = textOf(d.message?.content); id = d.uuid;
-    } else if (agent === "codex" && d.type === "response_item" && d.payload?.type === "message") {
+    } else if (effAgent === "codex" && d.type === "response_item" && d.payload?.type === "message") {
       role = d.payload.role; text = textOf(d.payload.content); id = d.payload.id;
-    } else if (agent === "workbuddy" && d.type === "message") {
+    } else if (effAgent === "workbuddy" && d.type === "message") {
       role = d.role; text = textOf(d.content); id = d.id;
     }
     if (!["user", "assistant"].includes(role) || !text?.trim()) continue;
@@ -65,7 +73,8 @@ export async function readConversation(plugin, session, cache = new Map()) {
   const files = [...(plugin.usage.files?.values() || [])].filter((f) => f.sid === sid && f.agent === session.agent && !f.sub);
   const messages = [];
   for (const file of files) {
-    if (["opencode", "qoder", "hermes", "qwenwork", "minimax", "t3code", "cindy", "orca", "teleagent"].includes(session.agent) && file.path.includes("#")) {
+    const isCustomSqlite = AGENTS[session.agent]?.customTrackingFormat === "opencode-sqlite";
+    if ((isCustomSqlite || ["opencode", "qoder", "hermes", "qwenwork", "minimax", "t3code", "cindy", "orca", "teleagent"].includes(session.agent)) && file.path.includes("#")) {
       const db = file.path.slice(0, file.path.lastIndexOf("#"));
       const rows = await desktopMessages(db, session.agent, sid);
       messages.push(...rows.filter((m) => m.text.trim()).map(({ role, text, at }) => ({ role, text, at })));

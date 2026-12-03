@@ -987,6 +987,48 @@
     gap: 6px;
   }
 
+  & .ad-custom-track__diag {
+    margin-top: 3px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--ad-muted);
+
+    &.is-ok {
+      color: var(--ad-good);
+    }
+
+    &.is-warn {
+      color: var(--ad-warn);
+    }
+
+    &.is-missing {
+      color: var(--ad-bad);
+    }
+  }
+
+  & .ad-custom-track__head-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  & .ad-custom-track__scan {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px dashed var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+  }
+
+  & .ad-custom-track__empty {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
   /* ---- 委派 → 项目文件夹紧凑列表 ---- */
   & .ad-proj-list {
     margin-top: 10px;

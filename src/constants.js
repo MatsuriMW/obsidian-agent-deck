@@ -296,6 +296,7 @@ export const AGENTS = {
 };
 
 export const AGENT_ORDER = ["claude", "codex", "workbuddy", "dsh", "antigravity", "opencode", "qoder", "hermes", "minimax", "qwenwork", "teleagent", "cursor", "trae", "grokbot", "t3code", "cindy", "orca", "muse", "kimicode", "doubaowork", "gemini"];
+export const BUILTIN_AGENT_IDS = Object.freeze([...AGENT_ORDER]);
 
 export const AGENT_SHORT = (id) => (AGENTS[id] ? AGENTS[id].short : id || "Agent");
 export const agentBlockPrefix = (id) => (AGENTS[id]?.blockPrefix || id || "ad");
@@ -562,6 +563,7 @@ export const DEFAULTS = {
   // Which agents are read. Primary agents are always on.
   agents: Object.fromEntries(AGENT_ORDER.map((id) => [id, true])),
   customAcpAgents: [],
+  customTrackingAgents: [],
   primaryAgents: ["claude", "dsh"],
   // 0 = midnight (00:00); otherwise the hour at which a new journal day begins.
   dayCutoff: 0,

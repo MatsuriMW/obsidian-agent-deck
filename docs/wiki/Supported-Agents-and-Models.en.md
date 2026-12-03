@@ -139,3 +139,14 @@ Because standalone `hermes-acp` ignores `hermes profile use` and does not accept
    - Save, then mention `@hermes-work` on any task line to delegate directly to that profile.
 2. **Switch the built-in Hermes card to one Profile**: Under the built-in `Hermes Agent → More settings`, set **Command path** to `hermes` and **Extra ACP args** to `-p <profile>` (runs `hermes acp -p <profile>`).
 3. **Terminal-only default switch**: Run `hermes profile use <profile>` in your shell (applies to terminal `hermes chat` and `hermes acp`, not standalone `hermes-acp`).
+
+## 7. Adding Internal / Forked Clients (Custom Tracking Sources)
+
+If you use an enterprise-modified or custom local AI client and only need **session tracking and auto-journaling** (without background delegation):
+
+1. Open Settings → Recording → Sources & scanning → **Custom Tracking Sources** and click **Scan & Discover**:
+   - Automatically checks home dot-directories (e.g. `~/.corp-claude`), OS application data directories (`Application Support` / `AppData`), and `~/.agent-deck/custom-events/`, fingerprinting **Claude JSONL / OpenCode·QwenWork SQLite / WorkBuddy JSONL / Codex JSONL / Generic JSONL** (safely skipping encrypted DBs and built-in agent folders) so you can click **Add** in one step.
+2. Or click **+ Add custom tracking source** to configure manually:
+   - **Browse & auto-detect**: Click **Browse** next to the path field to pick a folder and automatically detect the log format, ID, and display name.
+   - **Bespoke / heavily modified / Hook-based clients**: Pick `Generic JSONL stream` (defaults to `~/.agent-deck/custom-events/<id>/*.jsonl`) and click **Copy AI integration prompt** to paste a ready-to-use spec to your client AI or coding assistant.
+3. Supports minimal records (`{"sid":"...","role":"user"|"assistant","text":"...","at":1770000000000}`) as well as direct passthrough of `SessionStart` / `UserPromptSubmit` / `PreToolUse` / `Stop` hook stdin JSON. Each card shows live file/session diagnostics so misconfigurations never fail silently.

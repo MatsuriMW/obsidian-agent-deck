@@ -75,6 +75,7 @@ export default class AgentDeckPlugin extends Plugin {
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
     this.syncCustomAcpAgents();
+    this.syncCustomTrackingAgents();
     this.settings.primaryAgents = (Array.isArray(this.settings.primaryAgents) ? this.settings.primaryAgents : []).filter((x) => AGENTS[x]).slice(0, 3);
     this.jobs = this.settings.jobs;
     this._standaloneDayCutoff = this.settings.dayCutoff;
@@ -351,6 +352,7 @@ export default class AgentDeckPlugin extends Plugin {
   readNote(notePath) { return pluginDiag.readNote(this, notePath); }
   writeNote(notePath, text) { return pluginDiag.writeNote(this, notePath, text); }
   syncCustomAcpAgents() { return pluginDiag.syncCustomAcpAgents(this); }
+  syncCustomTrackingAgents() { return pluginDiag.syncCustomTrackingAgents(this); }
   checkBinary(kind) { return pluginDiag.checkBinary(this, kind); }
   openTerminalAt(cwd, cmd) { return pluginDiag.openTerminalAt(this, cwd, cmd); }
   openPluginDir() { return pluginDiag.openPluginDir(this); }

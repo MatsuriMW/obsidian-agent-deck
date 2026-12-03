@@ -69,7 +69,7 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 
 ### 1. 多 Agent 会话追踪面板
 
-- **统一收拢 21 类内置 Agent + 自定义 ACP Agent**：Claude Code、Codex、WorkBuddy、DeepSeek Harness、Antigravity、OpenCode、Qoder、Hermes Agent、MiniMax Code、千问办公（QwenWork）、TeleAgent（星辰超级智能体）、Cursor、Trae、Grok Bot、T3 Code、Cindy、Orca、Muse、Kimi Code、豆包工作、Gemini CLI，以及在设置里自行添加的任意兼容 ACP 协议的 CLI（如 Kiro、Mistral Vibe 等）。
+- **统一收拢 21 类内置 Agent + 自定义 ACP 与自定义追踪源**：Claude Code、Codex、WorkBuddy、DeepSeek Harness、Antigravity、OpenCode、Qoder、Hermes Agent、MiniMax Code、千问办公（QwenWork）、TeleAgent（星辰超级智能体）、Cursor、Trae、Grok Bot、T3 Code、Cindy、Orca、Muse、Kimi Code、豆包工作、Gemini CLI；委派侧支持任意兼容 ACP 协议的 CLI（如 Kiro、Mistral Vibe 等），追踪侧支持 **「自定义追踪源」**（支持一键 **「扫描发现」** 自动识别魔改版 Claude / 千问办公 / WorkBuddy / Codex 目录，或接入通用 JSONL 事件流与 Hook 透传）。
 - **按项目看现在**：侧栏「现在」默认按工作区项目收拢活跃会话，也可以按状态（等你 / 待认领 / 在跑 / 异常）或直接平铺成列表；「最近的会话」支持 7 / 30 / 120 天切换，并按 Agent 或项目叠放。
 - **状态一眼可见**：区分运行中、等待回复、需要确认、到达限额、暂停、出错与已完成；子代理会话缩进跟在母会话下面，点卡片即可切回对应客户端或终端标签。
 - **原生会话名称同步与零依赖读取**：跨客户端统一优先同步本地原生会话标题与重命名（如 Codex、Claude、Cursor 等），不被首句摘要或泛化占位词覆写；基于 Obsidian 内置 `node:sqlite` 只读解析本地库，Windows 与 macOS 均无需额外安装 `sqlite3`。
@@ -149,7 +149,7 @@ AI 自动写回日记的记录都是普通 Markdown 块，你可以像整理自�
 
 ## 支持的 Agent、依赖与边界
 
-Agent Deck 内置支持 **21 家本地 Agent + 任意自定义 ACP CLI**，覆盖 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 及本地 Ollama 等主流模型，并特别针对中文 Agent 客户端生态（DeepSeek Harness、MiniMax Code、千问办公 QwenWork、Qoder、WorkBuddy、Kimi Code、豆包工作、TeleAgent、Trae）与多 Agent 聚合客户端（T3 Code、Cindy、Orca）做了追踪与防重复收录适配。
+Agent Deck 内置支持 **21 家本地 Agent + 任意自定义 ACP CLI + 自定义追踪源**，覆盖 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 及本地 Ollama 等主流模型，并特别针对中文 Agent 客户端生态（DeepSeek Harness、MiniMax Code、千问办公 QwenWork、Qoder、WorkBuddy、Kimi Code、豆包工作、TeleAgent、Trae）、多 Agent 聚合客户端（T3 Code、Cindy、Orca）以及企业内部魔改版客户端（支持一键扫描发现与通用 JSONL 接入）做了追踪适配。
 
 想深入了解各 Agent 的支持矩阵、按需安装依赖及已知边界，请直接查阅 Wiki：👉 [**支持的 Agent 与主流模型（Wiki）**](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models)
 

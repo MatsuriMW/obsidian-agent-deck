@@ -21,6 +21,8 @@ import { discoverKimiCodeSessions, parseKimiCodeSession } from "./adapters/kimic
 import { discoverDoubaoWorkConversations } from "./adapters/doubaowork-sessions.js";
 import { discoverGeminiCliSessions, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
+import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
+import { hasSqliteMagicHeader, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
 
 export {
   t3CodeDataDir,
@@ -187,7 +189,50 @@ function commitParsedSession(usage, fc, { previous, key, sid, clientTitle = fals
   }
 }
 
-export function desktopDatabases() {
+const CUSTOM_SQLITE_SKIP_DIRS = new Set([
+  ".git", "node_modules", "Cache", "GPUCache", "Code Cache", "Crashpad",
+  "IndexedDB", "Local Storage", "Session Storage", "Service Worker",
+  "blob_storage", "WebStorage", "DawnCache", "DawnGraphiteCache",
+  "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "Extensions",
+  "Partitions", "Dictionaries", "Network", "Shared Dictionary",
+]);
+
+export function discoverCustomSqliteDbs(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
+  const clean = String(targetPath || "").trim();
+  if (!clean) return [];
+  const isDbFile = (name) => {
+    const base = path.basename(name).toLowerCase();
+    return /\.(?:db|sqlite|sqlite3)$/i.test(base)
+      && !/(?:-wal|-shm|-journal)$/i.test(base)
+      && !SKIP_SQLITE_NAMES.has(base);
+  };
+  try {
+    const st = fs.statSync(clean);
+    if (st.isFile()) return (isDbFile(clean) && hasSqliteMagicHeader(clean)) ? [clean] : [];
+    if (!st.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  const out = [];
+  const walk = (dir, depth) => {
+    if (out.length >= maxFiles) return;
+    let ents;
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of ents) {
+      if (out.length >= maxFiles) return;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!CUSTOM_SQLITE_SKIP_DIRS.has(ent.name) && depth > 0) walk(abs, depth - 1);
+      } else if (ent.isFile() && isDbFile(ent.name) && hasSqliteMagicHeader(abs)) {
+        out.push(abs);
+      }
+    }
+  };
+  walk(clean, maxDepth);
+  return out;
+}
+
+export function desktopDatabases(settings = null) {
   const hHome = process.env.HERMES_HOME ? norm(process.env.HERMES_HOME) : path.join(home(), ".hermes");
   const t3Dir = t3CodeDataDir();
   const t3V2 = path.join(t3Dir, "statev2.sqlite");
@@ -216,6 +261,11 @@ export function desktopDatabases() {
   for (const db of teleAgentDatabases()) dbs.push([db, "teleagent"]);
   for (const db of cindyDatabases()) dbs.push([db, "cindy"]);
   for (const db of orcaDatabases()) dbs.push([db, "orca"]);
+  for (const entry of listCustomTrackingAgents(settings)) {
+    if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
+    const target = resolveCustomTrackingPath(entry);
+    for (const db of discoverCustomSqliteDbs(target)) dbs.push([db, entry.id]);
+  }
   return dbs;
 }
 

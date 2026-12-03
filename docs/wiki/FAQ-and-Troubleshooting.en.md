@@ -56,7 +56,13 @@ Agent Deck ships a soft **Focus slot limit** (default `3`) to prevent context-sw
 - Check **Dispatch as secondary concurrency (quiet alerts)** (or right-click a sidebar card → **Move to secondary**) for low-priority tasks so they don't occupy focus slots or interrupt with non-permission alerts.
 - Adjust or disable the cap anytime under **Settings → Delegation → Multitasking & terminals → Focus slot limit**.
 
-## 8. How to file a useful bug report
+## 8. How do I track internal / enterprise-forked AI clients?
+
+Open **Settings → Recording → Sources & scanning → Custom Tracking Sources**:
+1. Click **Scan & Discover** first — Agent Deck checks common hidden home folders, OS application data directories, and `~/.agent-deck/custom-events/` for compatible logs (forked Claude, QwenWork/OpenCode, WorkBuddy, Codex, or Generic JSONL) so you can add them in one click.
+2. If your client uses a bespoke schema or encrypted storage, click **+ Add custom tracking source**, pick **Generic JSONL stream**, and click **Copy AI integration prompt** to give your client AI or coding assistant the exact target path and minimal JSONL / Hook format. See [[Supported Agents & Models\|Supported-Agents-and-Models.en]].
+
+## 9. How to file a useful bug report
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.

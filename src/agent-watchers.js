@@ -1,12 +1,14 @@
 // Agent Deck — filesystem watchers and IDE Hook installation/prompt lifecycle.
 
 import fs from "fs";
+import path from "path";
 import { Notice } from "obsidian";
 import {
   cursorEventsDir, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper,
   traeEventsDir, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper,
   grokBotPersistenceDir, museCacheDir,
 } from "./readers.js";
+import { listCustomTrackingAgents, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { t } from "./i18n.js";
 
 const HOOK_AGENT_SPECS = {
@@ -122,6 +124,62 @@ export function closeMuseWatcher(plugin) {
   closeAgentWatcher(plugin, "muse");
 }
 
+export function closeCustomTrackingWatchers(plugin) {
+  if (plugin._customTrackingTimers instanceof Map) {
+    for (const timer of plugin._customTrackingTimers.values()) clearTimeout(timer);
+    plugin._customTrackingTimers.clear();
+  }
+  if (plugin._customTrackingWatchers instanceof Map) {
+    for (const w of plugin._customTrackingWatchers.values()) {
+      try { w?.close(); } catch { /* already closed */ }
+    }
+    plugin._customTrackingWatchers.clear();
+  }
+}
+
+export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = false } = {}) {
+  if (!onlyAgent && !onlyMissing) closeCustomTrackingWatchers(plugin);
+  if (plugin._unloaded || plugin.isLocalTrackingEnabled?.() === false) return;
+  const watchers = (plugin._customTrackingWatchers ||= new Map());
+  const timers = (plugin._customTrackingTimers ||= new Map());
+  for (const entry of listCustomTrackingAgents(plugin.settings)) {
+    if (onlyAgent && entry.id !== onlyAgent) continue;
+    if (onlyAgent) {
+      clearTimeout(timers.get(entry.id));
+      timers.delete(entry.id);
+      try { watchers.get(entry.id)?.close(); } catch { /* already closed */ }
+      watchers.delete(entry.id);
+    }
+    if (entry.enabled === false || !plugin.agentEnabled?.(entry.id)) continue;
+    if (onlyMissing && watchers.has(entry.id)) continue;
+    const target = resolveCustomTrackingPath(entry);
+    if (!target || !fs.existsSync(target)) continue;
+    let watchDir = target;
+    try {
+      if (fs.statSync(target).isFile()) watchDir = path.dirname(target);
+    } catch { continue; }
+    const schedule = () => {
+      if (plugin._unloaded) return;
+      clearTimeout(timers.get(entry.id));
+      timers.set(entry.id, setTimeout(() => {
+        if (plugin._unloaded) return;
+        if (plugin._scanning) return schedule();
+        Promise.resolve(plugin.scanNow(false, { agent: entry.id })).catch(() => {});
+      }, 350));
+    };
+    const watchOpts = (process.platform === "darwin" || process.platform === "win32")
+      ? { persistent: false, recursive: true }
+      : { persistent: false };
+    try {
+      watchers.set(entry.id, fs.watch(watchDir, watchOpts, schedule));
+    } catch {
+      if (watchOpts.recursive) {
+        try { watchers.set(entry.id, fs.watch(watchDir, { persistent: false }, schedule)); } catch { /* ignore */ }
+      }
+    }
+  }
+}
+
 const WATCHED_AGENTS = [
   { agent: "cursor", watcherKey: "_cursorWatcher", watch: (p) => p.watchCursorEvents?.(), close: (p) => p.closeCursorWatcher?.() },
   { agent: "trae", watcherKey: "_traeWatcher", watch: (p) => p.watchTraeEvents?.(), close: (p) => p.closeTraeWatcher?.() },
@@ -136,10 +194,19 @@ export function refreshAgentWatchers(plugin, { agent = "", onlyMissing = false, 
     if (onlyMissing && (plugin[entry.watcherKey] || !plugin.agentEnabled?.(entry.agent))) continue;
     entry.watch(plugin);
   }
+  const customIds = new Set(listCustomTrackingAgents(plugin.settings).map((e) => e.id));
+  if (!allow) {
+    watchCustomTrackingDirs(plugin, { onlyMissing });
+  } else {
+    for (const id of allow) {
+      if (customIds.has(id)) watchCustomTrackingDirs(plugin, { onlyAgent: id, onlyMissing });
+    }
+  }
 }
 
 export function closeAllAgentWatchers(plugin) {
   for (const entry of WATCHED_AGENTS) entry.close(plugin);
+  closeCustomTrackingWatchers(plugin);
 }
 
 function dismissHookPromptNotice(plugin, spec) {

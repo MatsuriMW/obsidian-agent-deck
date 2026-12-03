@@ -1,4 +1,5 @@
 // Desktop SQLite databases are read in a read-only transaction; no daemon, model call or database write.
+import { AGENTS } from "./constants.js";
 import { stripQwenWorkContext, stripTeleAgentContext } from "./prompt-text.js";
 import {
   TOOL_LOOP_IDLE_MIN,
@@ -50,6 +51,7 @@ export async function delegatedSidsFor(agent, db) {
 
 async function openCodeTables(db) {
   const tables = await desktopQuery(db, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_v2','session')");
+  if (!tables.length) return null;
   const v2 = tables.some((t) => t.name === "session_v2");
   return v2 ? ["session_v2", "session_message", "session_part"] : ["session", "message", "part"];
 }
@@ -107,7 +109,9 @@ export async function desktopSessions(db, agent, since, { trackedSids = null } =
       };
     });
   }
-  const [table, message, part] = await openCodeTables(db);
+  const tables = await openCodeTables(db);
+  if (!tables) return [];
+  const [table, message, part] = tables;
   const ocCols = await tableColumns(db, table);
   const hasTimeArch = ocCols.has("time_archived");
   const actExpr = hasTimeArch
@@ -152,7 +156,9 @@ export async function desktopMessages(db, agent, sid) {
   if (agent === "qoder") {
     rows = await desktopQuery(db, `SELECT message_id AS id,payload_json AS data,status,created_at AS created,updated_at AS updated FROM chat_session_messages WHERE session_id=${quote(sid)} ORDER BY sequence`);
   } else {
-    const [, message, part] = await openCodeTables(db);
+    const tables = await openCodeTables(db);
+    if (!tables) return [];
+    const [, message, part] = tables;
     const v2 = message === "session_message";
     rows = await desktopQuery(db, `SELECT m.id,m.data,${v2 ? "m.type" : "''"} AS role,m.time_created AS created,m.time_updated AS updated,
       (SELECT json_group_array(json(p.data)) FROM (SELECT data FROM ${part} WHERE message_id=m.id ORDER BY ${v2 ? "ordinal" : "id"}) p) AS parts,
@@ -165,7 +171,11 @@ export async function desktopMessages(db, agent, sid) {
     const parts = json(row.parts, []);
     const content = parts.length ? parts : d.content || [];
     const rawText = typeof d.text === "string" ? d.text : (Array.isArray(content) ? content : []).filter((p) => p.type === "text" && !p.synthetic && !p.ignored).map((p) => p.text || "").join("\n");
-    const strip = role === "user" ? (agent === "qwenwork" ? stripQwenWorkContext : agent === "teleagent" ? stripTeleAgentContext : null) : null;
+    const strip = role === "user"
+      ? (agent === "qwenwork" || AGENTS[agent]?.customTrackingFormat === "opencode-sqlite"
+        ? stripQwenWorkContext
+        : agent === "teleagent" ? stripTeleAgentContext : null)
+      : null;
     const text = strip ? strip(rawText) : rawText;
     const tool = [...(Array.isArray(content) ? content : []), ...(d.tools || [])].filter((p) => p.type === "tool" || p.name).at(-1);
     const tokens = d.tokens;

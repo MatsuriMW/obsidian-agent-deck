@@ -69,7 +69,7 @@ Watch every agent in the sidebar, delegate from your notes, and flip one AI reco
 
 ### 1. Multi-agent session tracking
 
-- **21 built-in local agents + Custom ACP Agents**: Claude Code, Codex, WorkBuddy, DeepSeek Harness, Antigravity, OpenCode, Qoder, Hermes Agent, MiniMax Code, QwenWork (千问办公), TeleAgent (星辰超级智能体), Cursor, Trae, Grok Bot, T3 Code, Cindy, Orca, Muse, Kimi Code, Doubao Work (豆包工作), Gemini CLI, plus any ACP-compatible CLI you configure in Settings (such as Kiro, Mistral Vibe, etc.).
+- **21 built-in local agents + Custom ACP & Custom Tracking Sources**: Claude Code, Codex, WorkBuddy, DeepSeek Harness, Antigravity, OpenCode, Qoder, Hermes Agent, MiniMax Code, QwenWork (千问办公), TeleAgent (星辰超级智能体), Cursor, Trae, Grok Bot, T3 Code, Cindy, Orca, Muse, Kimi Code, Doubao Work (豆包工作), Gemini CLI, plus any ACP-compatible CLI for delegation (such as Kiro, Mistral Vibe, etc.) and **Custom Tracking Sources** (1-click **Scan & Discover** or folder auto-detection for enterprise/forked Claude, QwenWork/OpenCode, WorkBuddy, Codex, Hook passthrough, and generic JSONL event streams).
 - **See Now by project**: the sidebar groups active sessions by workspace project; switch to a status view (waiting / unclaimed / running / error) or a flat list. Recent sessions can be filtered to 7 / 30 / 120 days and stacked by agent or project.
 - **States at a glance**: running, waiting for a reply, needs confirmation, limit reached, paused, error and done; subagent sessions are indented under their parent, and clicking a card switches back to that client or terminal tab.
 - **Native session titles & zero-dependency SQLite reads**: syncs native client titles and local renames cleanly across clients (never overwritten by prompt snippets or placeholder strings), and reads local SQLite stores via Obsidian's built-in `node:sqlite` with no separate `sqlite3` install needed on macOS or Windows.
@@ -149,7 +149,7 @@ Every AI auto-logged journal entry is plain Markdown, so you can organize, highl
 
 ## Agent support, requirements & limits
 
-Agent Deck supports **21 built-in local agents + any Custom ACP CLI**, covering mainstream model families (**Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok**, plus local Ollama) with dedicated tracking for Chinese agent clients (**DeepSeek Harness, MiniMax Code, QwenWork, Qoder, WorkBuddy, Kimi Code, Doubao Work, TeleAgent, Trae**) as well as multi-agent desktop aggregators (**T3 Code, Cindy, Orca**).
+Agent Deck supports **21 built-in local agents + Custom ACP CLIs + Custom Tracking Sources**, covering mainstream model families (**Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok**, plus local Ollama) with dedicated tracking for Chinese agent clients (**DeepSeek Harness, MiniMax Code, QwenWork, Qoder, WorkBuddy, Kimi Code, Doubao Work, TeleAgent, Trae**), multi-agent desktop aggregators (**T3 Code, Cindy, Orca**), and **1-click local discovery** for enterprise/internal client forks.
 
 For the full compatibility matrix, per-client requirements, and known limits, see the Wiki: 👉 [**Supported Agents & Models (Wiki)**](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models.en)
 

@@ -1,12 +1,12 @@
 // Custom ACP Agent registry helpers: normalize user-configured ACP CLI entries,
 // resolve secret/env references in environment variables, and sync runtime registries.
 
-import { AGENTS, AGENT_ORDER } from "./constants.js";
+import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { resolveSecret } from "./security.js";
 import { splitShellArgs } from "./agent-binaries.js";
 
-export const BUILTIN_AGENT_IDS = Object.freeze([...AGENT_ORDER]);
+export { BUILTIN_AGENT_IDS };
 const BUILTIN_SET = new Set(BUILTIN_AGENT_IDS);
 const REGISTERED_CUSTOM_IDS = new Set();
 
@@ -17,6 +17,7 @@ export function normalizeCustomAcpId(raw) {
   const id = String(raw || "").trim().toLowerCase();
   if (!CUSTOM_ID_RE.test(id)) return "";
   if (BUILTIN_SET.has(id)) return "";
+  if (AGENTS[id]?.customTracking) return "";
   return id;
 }
 

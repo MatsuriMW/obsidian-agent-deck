@@ -397,7 +397,7 @@ export function detectInstalledHarnesses(options = {}) {
   const missing = [];
 
   for (const id of AGENT_ORDER) {
-    if (AGENTS[id]?.customAcp) continue;
+    if (AGENTS[id]?.customAcp || AGENTS[id]?.customTracking) continue;
     const spec = specs[id] || { binNames: [], binPaths: [], apps: [], dataPaths: [] };
     const via = [];
 
@@ -462,7 +462,7 @@ export function applyHarnessDetection(settings, { mode = "initial", detection = 
 
   if (mode === "migrate") {
     for (const id of AGENT_ORDER) {
-      if (AGENTS[id]?.customAcp) continue;
+      if (AGENTS[id]?.customAcp || AGENTS[id]?.customTracking) continue;
       if (!detected[id]) {
         agents[id] = false;
         autoLogAgents[id] = false;
@@ -472,7 +472,7 @@ export function applyHarnessDetection(settings, { mode = "initial", detection = 
     }
   } else {
     for (const id of AGENT_ORDER) {
-      if (AGENTS[id]?.customAcp) continue;
+      if (AGENTS[id]?.customAcp || AGENTS[id]?.customTracking) continue;
       agents[id] = Boolean(detected[id]);
       autoLogAgents[id] = Boolean(detected[id]);
     }

@@ -139,3 +139,14 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - 保存后即可在任务行里直接 `@hermes-work` 精准委派到该 Profile。
 2. **复用内置 Hermes 卡片切换为单个 Profile**：在内置 `Hermes Agent → 更多设置` 里，把「命令行路径」改成 `hermes`、「额外 ACP 参数」填 `-p <profile名>`（插件会拼成 `hermes acp -p <profile名>`）。
 3. **仅终端默认切换**：在终端运行 `hermes profile use <profile名>`（仅对终端 `hermes chat` 与 `hermes acp` 生效，对独立 `hermes-acp` 不生效）。
+
+## 七、如何接入企业魔改 / 自研客户端（自定义追踪源）
+
+如果公司内部的魔改客户端（如换了目录的 Claude Code、魔改千问办公、WorkBuddy 分支或完全自研的本地助手）只需要**会话追踪与自动记日记**，无需委派派活：
+
+1. 打开「设置 → 记录 → 来源与扫描 → **自定义追踪源**」，优先点击右上角 **「扫描发现」**：
+   - 会自动扫描本机家目录隐藏文件夹（如 `~/.corp-claude`）、系统应用数据目录（`Application Support` / `AppData`）以及 `~/.agent-deck/custom-events/`，自动识别 **Claude JSONL / OpenCode·千问办公 SQLite / WorkBuddy JSONL / Codex JSONL / 通用 JSONL** 五类格式（自动跳过加密库与内置客户端目录），扫到后直接 **「一键添加」** 即可。
+2. 也可以点击 **「+ 添加自定义追踪源」** 手动配置：
+   - **选目录自动识别**：点击路径旁的「选择目录」，选完会自动嗅探日志文件指纹并填充格式、ID 与名称。
+   - **深度魔改 / 完全自研 / Hook 透传（推荐兜底）**：格式选 `通用 JSONL 事件流`（默认监听 `~/.agent-deck/custom-events/<id>/*.jsonl`），点击 **「复制接入 Prompt 给 AI」**，把生成好的路径、极简格式示例与 Hook 规则直接发给你的客户端 AI 或开发助手即可一次接通。
+3. 支持最小字段 `{"sid":"...","role":"user"|"assistant","text":"...","at":1770000000000}`，也直接兼容 `SessionStart` / `UserPromptSubmit` / `PreToolUse` / `Stop` Hook 的 stdin JSON 透传；设置页卡片会实时显示文件与会话识别诊断状态，不再静默失败。

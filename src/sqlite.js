@@ -146,17 +146,18 @@ function execSqliteCliArgs(bin, args, { timeout, maxBuffer }) {
 async function queryViaSqliteCli(dbPath, sql, { timeout, maxBuffer, sqliteBin, transaction }) {
   const bin = sqliteBin || resolveSqliteBinary();
   const stmt = transaction ? `BEGIN; ${sql}; COMMIT;` : sql;
+  const busyMs = Math.max(50, Math.min(Number(timeout) || 2000, 2000));
   const walActive = hasNonEmptyWal(dbPath);
   if (!walActive) {
     try {
-      return await execSqliteCliArgs(bin, ["-readonly", "-json", "-cmd", ".timeout 2000", toSqliteUriPath(dbPath), stmt], { timeout, maxBuffer });
+      return await execSqliteCliArgs(bin, ["-readonly", "-json", "-cmd", `.timeout ${busyMs}`, toSqliteUriPath(dbPath), stmt], { timeout, maxBuffer });
     } catch { /* fall through to standard read-only open */ }
   }
   try {
-    return await execSqliteCliArgs(bin, ["-readonly", "-json", "-cmd", ".timeout 2000", dbPath, stmt], { timeout, maxBuffer });
+    return await execSqliteCliArgs(bin, ["-readonly", "-json", "-cmd", `.timeout ${busyMs}`, dbPath, stmt], { timeout, maxBuffer });
   } catch (err) {
     if (!walActive) throw err;
-    return execSqliteCliArgs(bin, ["-json", "-cmd", ".timeout 2000", "-cmd", "PRAGMA query_only = ON;", dbPath, stmt], { timeout, maxBuffer });
+    return execSqliteCliArgs(bin, ["-json", "-cmd", `.timeout ${busyMs}`, "-cmd", "PRAGMA query_only = ON;", dbPath, stmt], { timeout, maxBuffer });
   }
 }
 

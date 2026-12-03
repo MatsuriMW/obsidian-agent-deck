@@ -29,7 +29,7 @@ import {
   hasCorruptedWinHookPath,
 } from "../src/platform.js";
 import { execCli } from "../src/security.js";
-import { expandedPathEntries, findInPathDirs } from "../src/cli-env.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "../src/cli-env.js";
 import {
   findNodeBinary,
   cursorEventsDir,
@@ -770,4 +770,71 @@ test("execCli, isTestRuntime, uniqResolved, and win32 CLI PATH discovery behave 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("cleanEnv and normalizeEnvPath handle Windows Path/PATH case variants without dropping system PATH", () => {
+  const fakeHome = "C:\\Users\\demo";
+  const sysDir = "C:\\Windows\\System32";
+  const psDir = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\";
+  const appData = "C:\\Users\\demo\\AppData\\Roaming";
+
+  // 1. Windows GUI baseEnv with only mixed-case Path + APPDATA
+  const guiRes = cleanEnv({}, {
+    baseEnv: { Path: `${sysDir};${psDir}`, APPDATA: appData },
+    platform: "win32",
+    homeDir: fakeHome,
+  });
+  assert.deepEqual(Object.keys(guiRes).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  const guiParts = guiRes.PATH.split(";");
+  assert.ok(guiParts.includes(sysDir));
+  assert.ok(guiParts.includes(psDir));
+  assert.ok(guiParts.includes(path.join(appData, "npm")));
+  assert.ok(guiParts.includes(path.join(fakeHome, "scoop", "shims")));
+
+  // 2. extra.PATH must override baseEnv even when baseEnv has ["PATH", "Path"]
+  const overrideUpper = cleanEnv(
+    { PATH: "C:\\Custom" },
+    { baseEnv: { PATH: "C:\\Old1", Path: "C:\\Old2" }, platform: "win32", homeDir: fakeHome },
+  );
+  assert.deepEqual(Object.keys(overrideUpper).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  assert.ok(overrideUpper.PATH.startsWith("C:\\Custom"));
+  assert.equal(overrideUpper.PATH.includes("C:\\Old1"), false);
+  assert.equal(overrideUpper.PATH.includes("C:\\Old2"), false);
+
+  // 3. extra.Path (mixed case) overrides baseEnv.Path
+  const overrideMixed = cleanEnv(
+    { Path: "C:\\ExtraLower" },
+    { baseEnv: { Path: "C:\\Sys" }, platform: "win32", homeDir: fakeHome },
+  );
+  assert.deepEqual(Object.keys(overrideMixed).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  assert.ok(overrideMixed.PATH.startsWith("C:\\ExtraLower"));
+  assert.equal(overrideMixed.PATH.includes("C:\\Sys"), false);
+
+  // 4. Explicit empty extra.PATH clears baseEnv.Path
+  const overrideEmpty = cleanEnv(
+    { PATH: "" },
+    { baseEnv: { Path: "C:\\Sys" }, platform: "win32", homeDir: fakeHome },
+  );
+  assert.deepEqual(Object.keys(overrideEmpty).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  assert.equal(overrideEmpty.PATH.includes("C:\\Sys"), false);
+
+  // 5. normalizeEnvPath + readPathEnv directly on plain Windows env object
+  const plainWinEnv = { Path: sysDir };
+  const normWin = normalizeEnvPath(plainWinEnv, readPathEnv(plainWinEnv, "win32"), {
+    platform: "win32",
+    homeDir: fakeHome,
+  });
+  assert.deepEqual(Object.keys(normWin).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  const normParts = normWin.PATH.split(";");
+  assert.ok(normParts.includes(sysDir));
+  assert.ok(normParts.includes(path.join(fakeHome, "scoop", "shims")));
+
+  // 6. Non-Windows preserves Path untouched and uses PATH
+  const macRes = cleanEnv({}, {
+    baseEnv: { Path: "/unrelated", PATH: "/custom/bin" },
+    platform: "darwin",
+    homeDir: "/Users/demo",
+  });
+  assert.equal(macRes.Path, "/unrelated");
+  assert.ok(macRes.PATH.split(":").includes("/custom/bin"));
 });

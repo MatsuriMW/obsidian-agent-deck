@@ -5498,6 +5498,41 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   flex: none;
   gap: 6px;
 }
+.ad-settings .ad-custom-track__diag {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+}
+.ad-settings .ad-custom-track__diag.is-ok {
+  color: var(--ad-good);
+}
+.ad-settings .ad-custom-track__diag.is-warn {
+  color: var(--ad-warn);
+}
+.ad-settings .ad-custom-track__diag.is-missing {
+  color: var(--ad-bad);
+}
+.ad-settings .ad-custom-track__head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ad-settings .ad-custom-track__scan {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--ad-line);
+  border-radius: var(--ad-radius-sm);
+  background: var(--ad-surface);
+}
+.ad-settings .ad-custom-track__empty {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
 .ad-settings .ad-proj-list {
   margin-top: 10px;
   border: 1px solid var(--ad-line);
@@ -6180,6 +6215,14 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-size: 11px;
   max-height: 220px;
   overflow: auto;
+}
+.ad-modal .ad-custom-track__path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ad-modal .ad-custom-track__path-row .ad-input {
+  flex: 1;
 }
 .modal.ad-cardmanager-dialog {
   width: min(600px, 94vw);

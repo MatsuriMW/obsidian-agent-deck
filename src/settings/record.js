@@ -17,8 +17,15 @@ import { detectObsidianDailyTemplate } from "../journal-policy.js";
 import { VaultMarkdownPickerModal } from "../journal-setup-modal.js";
 import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js";
 import { discoverMuseConversations } from "../adapters/muse-sessions.js";
-import { isDesktopHost } from "../host-bridge.js";
+import { isDesktopHost, writeClipboard } from "../host-bridge.js";
 import { isSpiralInstalled } from "../spiral-compat.js";
+import { CustomTrackingAgentModal } from "./modals.js";
+import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../custom-tracking.js";
+import {
+  diagnoseCustomTrackingSource,
+  buildCustomTrackingPrompt,
+  discoverCustomTrackingCandidates,
+} from "../adapters/generic-jsonl-sessions.js";
 
 const HOTKEY_MOD_SYMBOL = { control: "⌃", option: "⌥", shift: "⇧", command: "⌘", ctrl: "⌃", alt: "⌥", cmd: "⌘" };
 
@@ -235,6 +242,190 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
   }
 }
 
+const TRACKING_FORMAT_SHORT = {
+  "generic-jsonl": () => t("通用 JSONL"),
+  "claude-jsonl": () => "Claude JSONL",
+  "opencode-sqlite": () => "OpenCode SQLite",
+  "workbuddy-jsonl": () => "WorkBuddy JSONL",
+  "codex-jsonl": () => "Codex JSONL",
+};
+
+export function renderCustomTrackingSection(tab, parent) {
+  const p = tab.plugin;
+  const s = p.settings;
+  const list = (s.customTrackingAgents ||= []);
+  const box = parent.createDiv({ cls: "ad-custom-acp" });
+  const head = box.createDiv({ cls: "ad-custom-acp__head" });
+  const titleWrap = head.createDiv({ cls: "ad-custom-acp__titlewrap" });
+  titleWrap.createDiv({ cls: "ad-custom-acp__title", text: t("自定义追踪源") });
+  titleWrap.createDiv({
+    cls: "ad-custom-acp__sub",
+    text: t("接入公司魔改版或自研客户端的本地对话日志（仅追踪与自动记日记）；可直接复用预设格式，或输出通用 JSONL 事件流"),
+  });
+  const persist = async () => {
+    p.syncCustomTrackingAgents?.();
+    await p.saveSettings?.();
+    p.refreshAgentWatchers?.();
+    await p.scanNow?.(false);
+    p.refreshUI?.();
+    tab.display();
+  };
+  const headActions = head.createDiv({ cls: "ad-custom-track__head-actions" });
+  const scanBtn = tab.bigButton(headActions, t("扫描发现"), async () => {
+    scanBtn.disabled = true;
+    scanBtn.textContent = t("扫描中…");
+    try {
+      const builtinPaths = [
+        ...(p.usage?.roots?.() || []).map(([d]) => d),
+        ...(p.usage?.desktopDatabases?.() || []).map(([d]) => d),
+      ];
+      const candidates = await discoverCustomTrackingCandidates({
+        existingEntries: list,
+        customAcpList: s.customAcpAgents || [],
+        builtinPaths,
+      });
+      tab._customTrackingScan = { ran: true, candidates };
+      new Notice(
+        candidates.length
+          ? t("扫描发现 {n} 个可接入的本地追踪源", { n: candidates.length })
+          : t("未在常见目录发现未接入的本地日志"),
+      );
+      tab.display();
+    } catch (e) {
+      new Notice(t("扫描失败：{error}", { error: e?.message || String(e) }));
+      scanBtn.disabled = false;
+      scanBtn.textContent = t("扫描发现");
+    }
+  }, "ad-btn--soft ad-btn--compact");
+  tab.bigButton(headActions, t("+ 添加自定义追踪源"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
+    list.push(entry);
+    persist();
+  }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--soft ad-btn--compact");
+
+  const scanState = tab._customTrackingScan;
+  if (scanState?.ran) {
+    const existingIds = new Set(list.map((x) => x.id));
+    const existingPaths = new Set(list.map((x) => resolveCustomTrackingPath(x)).filter(Boolean));
+    const pending = (scanState.candidates || []).filter(
+      (c) => !existingIds.has(c.id) && !existingPaths.has(c.path),
+    );
+    const scanBox = box.createDiv({ cls: "ad-custom-track__scan" });
+    const scanHead = scanBox.createDiv({ cls: "ad-custom-acp__head" });
+    scanHead.createSpan({
+      cls: "ad-custom-acp__name",
+      text: pending.length
+        ? t("发现 {n} 个可接入的本地追踪源", { n: pending.length })
+        : t("未发现新的可接入本地日志"),
+    });
+    const scanHeadBtns = scanHead.createDiv({ cls: "ad-custom-track__head-actions" });
+    const acpSet = new Set((s.customAcpAgents || []).map((x) => x.id));
+    const addCandidate = (cand) => {
+      const entry = normalizeCustomTrackingEntry(cand, { reservedIds: acpSet });
+      if (!entry || list.some((x) => x.id === entry.id)) return false;
+      list.push(entry);
+      return true;
+    };
+    if (pending.length > 1) {
+      tab.bigButton(scanHeadBtns, t("全部一键添加"), () => {
+        let added = 0;
+        for (const cand of pending) if (addCandidate(cand)) added++;
+        if (added) persist();
+      }, "ad-btn--cta ad-btn--compact");
+    }
+    tab.bigButton(scanHeadBtns, t("收起"), () => {
+      tab._customTrackingScan = null;
+      tab.display();
+    }, "ad-btn--ghost ad-btn--compact");
+
+    if (pending.length) {
+      const candList = scanBox.createDiv({ cls: "ad-custom-acp__list" });
+      for (const cand of pending) {
+        const row = candList.createDiv({ cls: "ad-custom-acp__item" });
+        const info = row.createDiv({ cls: "ad-custom-acp__info" });
+        const top = info.createDiv({ cls: "ad-custom-acp__top" });
+        top.createSpan({ cls: "ad-custom-acp__name", text: cand.name });
+        top.createSpan({ cls: "ad-delegate-pill", text: cand.id });
+        const fmtLabel = TRACKING_FORMAT_SHORT[cand.format] ? TRACKING_FORMAT_SHORT[cand.format]() : cand.format;
+        top.createSpan({ cls: "ad-delegate-pill", text: fmtLabel });
+        top.createSpan({ cls: "ad-muted", text: t("发现 {n} 个文件", { n: cand.fileCount }) });
+        info.createDiv({ cls: "ad-custom-acp__cmd", text: cand.path });
+        const acts = row.createDiv({ cls: "ad-custom-acp__actions" });
+        tab.bigButton(acts, t("一键添加"), () => {
+          if (addCandidate(cand)) persist();
+        }, "ad-btn--cta ad-btn--compact");
+        tab.bigButton(acts, t("编辑后添加"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
+          list.push(entry);
+          persist();
+        }, { customAcpList: s.customAcpAgents || [], prefill: cand }).open(), "ad-btn--ghost ad-btn--compact");
+      }
+    } else {
+      const emptyWrap = scanBox.createDiv({ cls: "ad-custom-track__empty" });
+      emptyWrap.createDiv({
+        cls: "ad-hint",
+        text: t("未在常见目录发现未接入的魔改客户端日志。可点「+ 添加自定义追踪源」手动选目录自动识别，或复制通用接入 Prompt 发给你的客户端 AI。"),
+      });
+      tab.bigButton(emptyWrap, t("复制通用接入 Prompt"), () => {
+        const prompt = buildCustomTrackingPrompt({ id: "corp-agent", name: "公司 AI 助手", format: "generic-jsonl" });
+        if (writeClipboard(prompt, { app: p.app })) {
+          new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
+        } else {
+          new Notice(t("无法写入剪贴板"));
+        }
+      }, "ad-btn--soft ad-btn--compact");
+    }
+  }
+
+  if (!list.length) {
+    box.createDiv({ cls: "ad-hint", text: t("尚未添加自定义追踪源（可先点右上角「扫描发现」自动识别，或手动添加）") });
+    return;
+  }
+  const floor = p.usage?.sinceMs?.() || 0;
+  const listEl = box.createDiv({ cls: "ad-custom-acp__list" });
+  for (const entry of list) {
+    const item = listEl.createDiv({ cls: "ad-custom-acp__item" });
+    const info = item.createDiv({ cls: "ad-custom-acp__info" });
+    const top = info.createDiv({ cls: "ad-custom-acp__top" });
+    top.createSpan({ cls: "ad-custom-acp__name", text: entry.name || entry.id });
+    top.createSpan({ cls: "ad-delegate-pill", text: entry.id });
+    const fmtLabel = TRACKING_FORMAT_SHORT[entry.format] ? TRACKING_FORMAT_SHORT[entry.format]() : entry.format;
+    top.createSpan({ cls: "ad-delegate-pill", text: fmtLabel });
+    const resolved = resolveCustomTrackingPath(entry) || entry.path || "";
+    info.createDiv({ cls: "ad-custom-acp__cmd", text: resolved });
+    const diag = diagnoseCustomTrackingSource(entry, p.usage, {
+      floor,
+      isPrimary: p.isPrimary?.(entry.id),
+    });
+    const diagCls = diag.status === "ok" ? " is-ok" : diag.status === "warn" ? " is-warn" : diag.status === "missing" ? " is-missing" : "";
+    info.createDiv({ cls: `ad-custom-track__diag${diagCls}`, text: diag.message });
+    const actions = item.createDiv({ cls: "ad-custom-acp__actions" });
+    tab.toggle(actions, entry.enabled !== false, (v) => {
+      entry.enabled = v;
+      if (!v && Array.isArray(s.primaryAgents)) s.primaryAgents = s.primaryAgents.filter((x) => x !== entry.id);
+      persist();
+    });
+    tab.bigButton(actions, t("复制接入说明"), () => {
+      const prompt = buildCustomTrackingPrompt(entry);
+      if (writeClipboard(prompt, { app: p.app })) {
+        new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
+      } else {
+        new Notice(t("无法写入剪贴板"));
+      }
+    }, "ad-btn--compact ad-btn--ghost");
+    tab.bigButton(actions, t("编辑"), () => new CustomTrackingAgentModal(tab.app, entry, list, (next) => {
+      Object.assign(entry, next);
+      persist();
+    }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--compact ad-btn--ghost");
+    tab.bigButton(actions, t("删除"), () => {
+      const idx = list.indexOf(entry);
+      if (idx >= 0) list.splice(idx, 1);
+      if (s.agents) delete s.agents[entry.id];
+      if (s.autoLogAgents) delete s.autoLogAgents[entry.id];
+      if (Array.isArray(s.primaryAgents)) s.primaryAgents = s.primaryAgents.filter((x) => x !== entry.id);
+      persist();
+    }, "ad-btn--compact ad-btn--ghost");
+  }
+}
+
 function renderSourceScanCard(tab, body, s, p) {
   const detection = typeof p.detectedHarnesses === "function"
     ? p.detectedHarnesses()
@@ -278,6 +469,7 @@ function renderSourceScanCard(tab, body, s, p) {
   const scanBar = sourceCard.createDiv({ cls: "ad-btnrow" });
   tab.bigButton(scanBar, t("立即扫描"), () => p.scanNow(), "mod-cta");
   tab.bigButton(scanBar, t("重新检测 Harness"), () => p.redetectHarnesses?.());
+  renderCustomTrackingSection(tab, sourceCard);
 
   const sourceMore = tab.subDetails(sourceCard, "source-more", t("更多设置"));
   const spiralCutoff = p.spiralJournalCutoff?.();

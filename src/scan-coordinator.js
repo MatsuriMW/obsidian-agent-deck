@@ -510,6 +510,11 @@ export async function setAgentEnabled(plugin, agent, on) {
   if (plugin.isPrimary(agent) && !on) { new Notice(t("主力 Agent 不能关掉；先把主力换掉")); return; }
   const wasOn = plugin.agentEnabled(agent);
   (plugin.settings.agents ||= {})[agent] = !!on;
+  if (Array.isArray(plugin.settings.customTrackingAgents)) {
+    for (const entry of plugin.settings.customTrackingAgents) {
+      if (entry?.id === agent) entry.enabled = !!on;
+    }
+  }
   if (!on) {
     const order = settingsAgentOrder(plugin.settings, "tracking", (id) => plugin.agentEnabled(id));
     ((plugin.settings.ui ||= {}).agentOrders ||= {}).tracking = order.filter((id) => id !== agent).concat(agent);

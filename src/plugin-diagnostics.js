@@ -22,6 +22,7 @@ import { MEMORY_BOARD_TYPE } from "./memory-board.js";
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate } from "./i18n.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { syncCustomAcpRegistry, parseCustomAcpEnv } from "./custom-acp.js";
+import { syncCustomTrackingRegistry, defaultCustomTrackingDir } from "./custom-tracking.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./update-check.js";
 import { REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
 import { SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
@@ -452,6 +453,24 @@ export function syncCustomAcpAgents(plugin) {
     cfg.autoApprove = Boolean(entry.autoApprove);
     if (cfg.cwd === undefined) cfg.cwd = "";
     if (cfg.extraArgs === undefined) cfg.extraArgs = "";
+  }
+  return list;
+}
+
+export function syncCustomTrackingAgents(plugin) {
+  const list = syncCustomTrackingRegistry(plugin.settings?.customTrackingAgents || []) || [];
+  const agents = (plugin.settings.agents ||= {});
+  for (const entry of list) {
+    agents[entry.id] = entry.enabled !== false;
+    if (entry.enabled !== false && entry.format === "generic-jsonl" && !entry.path) {
+      const dir = defaultCustomTrackingDir(entry.id);
+      if (dir) {
+        try { fs.mkdirSync(dir, { recursive: true }); } catch { /* best-effort drop dir */ }
+      }
+    }
+  }
+  if (plugin.agentShortNames) {
+    plugin.agentShortNames = Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.short || a.name || id]));
   }
   return list;
 }

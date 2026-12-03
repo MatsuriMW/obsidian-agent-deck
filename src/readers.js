@@ -38,6 +38,11 @@ import {
   uninstallTraeHooks,
   isTraeRunning,
 } from "./adapters/trae-sessions.js";
+import {
+  listCustomTrackingAgents,
+  isCustomTrackingFormatJsonl,
+  resolveCustomTrackingPath,
+} from "./custom-tracking.js";
 import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museCacheDir } from "./adapters/muse-sessions.js";
 import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
@@ -341,6 +346,11 @@ export class AgentUsage {
     add(path.join(qwenWorkHome(), "projects"), "qwenwork");
     add(cursorEventsDir(h), "cursor");
     add(traeEventsDir(h), "trae");
+    for (const entry of listCustomTrackingAgents(this.settings)) {
+      if (entry.enabled === false || !isCustomTrackingFormatJsonl(entry.format)) continue;
+      const dir = resolveCustomTrackingPath(entry, { homeDir: h });
+      if (dir) add(dir, entry.id);
+    }
     const seen = new Set();
     return out.filter(([d]) => !seen.has(d) && seen.add(d));
   }
@@ -419,13 +429,16 @@ export class AgentUsage {
     this.claudeLogActivity = activity;
   }
 
-  desktopDatabases() { return listDesktopDatabases(); }
+  desktopDatabases() { return listDesktopDatabases(this.settings); }
   readDesktopDatabases(opts) { return readDesktopDbLogs(this, opts); }
 
   async walk(dir, depth, agent = "") {
     const out = [];
     let ents;
-    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (e) {
+      if (e?.code === "ENOTDIR" && (dir.endsWith(".jsonl") || dir.endsWith(".jsonl.zstd") || dir.endsWith(".jsonl.zst"))) out.push(dir);
+      return out;
+    }
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
@@ -618,9 +631,30 @@ export class AgentUsage {
       await fh.read(buf, 0, buf.length, fc.offset);
       fc.size = st.size;
       const end = buf.lastIndexOf(10);
-      if (end < 0) return;
-      fc.offset += end + 1;
-      const lines = buf.toString("utf8", 0, end).split("\n");
+      const isGeneric = AGENTS[agent]?.customTrackingFormat === "generic-jsonl";
+      let chunk = "";
+      if (end >= 0) {
+        fc.offset += end + 1;
+        chunk = buf.toString("utf8", 0, end);
+      }
+      if (isGeneric) {
+        const tailStart = end >= 0 ? end + 1 : 0;
+        const tail = buf.subarray(tailStart);
+        if (tail.length > 0 && tail.length <= 262144) {
+          const tailText = tail.toString("utf8").trim();
+          if (tailText) {
+            try {
+              JSON.parse(tailText);
+              chunk = chunk ? `${chunk}\n${tailText}` : tailText;
+              fc.offset = st.size;
+            } catch { /* partial line still being written; keep offset before tail */ }
+          } else if (end < 0) {
+            fc.offset = st.size;
+          }
+        }
+      }
+      if (!chunk) return;
+      const lines = chunk.split("\n");
       this.dirty = true;
       for (let i = 0; i < lines.length; i++) {
         this.ingestJsonl(lines[i], fc, touched);
@@ -677,7 +711,7 @@ export class AgentUsage {
   }
 
   subLine(fc, line) {
-    if (line.indexOf('"isSidechain":true') < 0) return;
+    if (!/"isSidechain"\s*:\s*true/.test(line)) return;
     let d;
     try { d = JSON.parse(line); } catch { return; }
     const ms = Date.parse(d.timestamp);

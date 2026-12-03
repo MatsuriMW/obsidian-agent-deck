@@ -12,7 +12,7 @@ import https from "https";
 import { t } from "./i18n.js";
 import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
-import { cleanEnv, expandedPathEntries, findInPathDirs } from "./cli-env.js";
+import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "./cli-env.js";
 import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
 import { expandHome, rmTempDirSync, stripWinLongPrefix } from "./platform.js";
 
@@ -27,7 +27,7 @@ function workDir() {
 
 function buildEnv(env = process.env) {
   if (env === process.env) return cleanEnv();
-  return { ...env, PATH: expandedPathEntries(env?.PATH || "").join(path.delimiter) };
+  return normalizeEnvPath(env, readPathEnv(env));
 }
 
 function resolveBin(name, configured = "", homeDir = home(), env = process.env) {
@@ -36,7 +36,7 @@ function resolveBin(name, configured = "", homeDir = home(), env = process.env) 
   const dirs = [
     path.join(homeDir, ".local", "bin"),
     path.join(homeDir, ".qoder", "bin", "qodercli"),
-    ...expandedPathEntries(env?.PATH || "", homeDir, { env }),
+    ...expandedPathEntries(readPathEnv(env), homeDir, { env }),
   ];
   return findInPathDirs(name, dirs, { env });
 }

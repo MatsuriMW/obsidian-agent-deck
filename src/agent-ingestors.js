@@ -4,10 +4,16 @@
 // file-state (`fc`) and `AgentUsage` instance (`ctx.usage`). New JSONL/stream
 // agents can be registered without modifying `src/readers.js`.
 
+import { AGENTS } from "./constants.js";
 import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
 import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
 import { ingestTraeEvent } from "./adapters/trae-sessions.js";
+import { ingestGenericJsonlLine } from "./adapters/generic-jsonl-sessions.js";
 import { t } from "./i18n.js";
+
+const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|last-prompt)"/;
+const CLAUDE_USER_TYPE_RE = /"type"\s*:\s*"user"/;
+const SIDECHAIN_TRUE_RE = /"isSidechain"\s*:\s*true/;
 
 export function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
   if (!title || !sid) return;
@@ -185,29 +191,30 @@ export function finishRound(fc, ms, said, isWait = false) {
 export function ingestClaudeLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
   // 父会话正忙时，subagent 的结束通知先进排队（queue-operation），再作为附件塞进下一轮，不是 user 行
-  if (line.indexOf("<task-notification>") >= 0 && line.indexOf('"type":"user"') < 0 && line.indexOf('"isSidechain":true') < 0) {
+  if (line.indexOf("<task-notification>") >= 0 && !CLAUDE_USER_TYPE_RE.test(line) && !SIDECHAIN_TRUE_RE.test(line)) {
     let q;
     try { q = JSON.parse(line); } catch { return; }
     const text = q.type === "queue-operation" && q.operation === "enqueue" ? q.content
       : q.attachment && q.attachment.type === "queued_command" ? q.attachment.prompt : "";
-    if (typeof text === "string" && text.startsWith("<task-notification>") && q.sessionId) usage.subNotice(q.sessionId, text, Date.parse(q.timestamp) || 0);
+    const qSid = q.sessionId || q.session_id;
+    if (typeof text === "string" && text.startsWith("<task-notification>") && qSid) usage.subNotice(qSid, text, Date.parse(q.timestamp) || 0);
     return;
   }
-  if (line.indexOf('"type":"assistant"') < 0 && line.indexOf('"type":"user"') < 0 && line.indexOf('"type":"custom-title"') < 0 && line.indexOf('"type":"ai-title"') < 0 && line.indexOf('"type":"last-prompt"') < 0) return;
+  if (!CLAUDE_FAST_RE.test(line)) return;
   let d;
   try { d = JSON.parse(line); } catch { return; }
   if (d.type === "custom-title" || d.type === "ai-title") {
     const title = d.type === "custom-title" ? d.customTitle : d.aiTitle;
-    const sid = d.sessionId || fc.sid;
+    const sid = d.sessionId || d.session_id || fc.sid;
     applyClientTitle(usage, fc, sid, title, { custom: d.type === "custom-title" });
     fc.sid = sid;
     return;
   }
-  if (d.type === "last-prompt") { fc.sid = d.sessionId || fc.sid; return; }
+  if (d.type === "last-prompt") { fc.sid = d.sessionId || d.session_id || fc.sid; return; }
   if (d.type !== "assistant" && d.type !== "user") return;
   const ms = Date.parse(d.timestamp);
   if (!ms || usage.stale(fc.agent, ms)) return;
-  fc.sid = d.sessionId || fc.sid;
+  fc.sid = d.sessionId || d.session_id || fc.sid;
   fc.cwd = d.cwd || fc.cwd;
   fc.app = d.entrypoint || fc.app || (fc.agent === "qoder" ? "cli" : "");
   const sid = fc.sid;
@@ -310,7 +317,7 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   const isDialogue = d.type === "response_item"
     ? (p.type === "message" || p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call")
     : (d.type === "event_msg" && ["task_started", "user_message", "agent_message", "task_complete", "turn_aborted", "error"].includes(p.type));
-  if (usage.stale("codex", ms)) {
+  if (usage.stale(fc.agent, ms)) {
     if (tokUsage) fc.tot = { out: tokUsage.output_tokens || 0, fresh: Math.max(0, (tokUsage.input_tokens || 0) - (tokUsage.cached_input_tokens || 0)), cached: tokUsage.cached_input_tokens || 0 };
     return;
   }
@@ -390,13 +397,13 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
   }
   if (!["message", "reasoning", "function_call", "function_call_result"].includes(d.type) || !+d.timestamp) return;
   const ms = +d.timestamp;
-  if (usage.stale("workbuddy", ms)) return;
+  if (usage.stale(fc.agent, ms)) return;
   if (/(?:^|[\\/])agent-deck-autolog(?:[\\/]|$)/.test(String(d.cwd || fc.cwd || fc.path || ""))) return;
   const wbDb = usage.wbMeta.get(fc.sid);
   const rawCwd = d.cwd || fc.cwd || (wbDb && wbDb.cwd) || "";
   const effCwd = (wbDb && wbDb.groupTitle && (!rawCwd || /\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(rawCwd))) ? wbDb.groupTitle : rawCwd;
   fc.cwd = effCwd || fc.cwd;
-  const wbApp = /(?:^|[\\/])\.codebuddy(?:[\\/]|$)/.test(String(fc.path || "")) ? "cli" : "workbuddy";
+  const wbApp = /(?:^|[\\/])\.codebuddy(?:[\\/]|$)/.test(String(fc.path || "")) ? "cli" : (fc.agent === "workbuddy" ? "workbuddy" : "custom");
   const { key, day, s } = usage.touchSess(fc, touched, ms, fc.sid, fc.cwd, wbApp);
   const v = usage.liveOf(fc, fc.sid, ms);
   v.title = usage.titles.get(fc.sid) || fc.titles.get(fc.sid) || (wbDb && wbDb.title) || v.title;
@@ -740,8 +747,18 @@ export function registerAgentIngestor(agent, ingestFn) {
   return () => CUSTOM_INGESTORS.delete(id);
 }
 
+const CUSTOM_TRACKING_INGESTORS = {
+  "generic-jsonl": ingestGenericJsonlLine,
+  "claude-jsonl": ingestClaudeLine,
+  "workbuddy-jsonl": ingestWorkbuddyLine,
+  "codex-jsonl": ingestCodexLine,
+};
+
 export function getAgentIngestor(agent) {
-  return CUSTOM_INGESTORS.get(agent) || BUILTIN_AGENT_INGESTORS[agent] || null;
+  const custom = CUSTOM_INGESTORS.get(agent) || BUILTIN_AGENT_INGESTORS[agent];
+  if (custom) return custom;
+  const fmt = AGENTS[agent]?.customTrackingFormat;
+  return fmt ? (CUSTOM_TRACKING_INGESTORS[fmt] || null) : null;
 }
 
 export function ingestAgentLine(agent, ctx, line, fc, touched) {

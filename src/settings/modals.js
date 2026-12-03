@@ -1,9 +1,22 @@
-// Agent Deck — settings modals (custom model & custom ACP agent).
+// Agent Deck — settings modals (custom model, custom ACP agent & custom tracking agent).
 
+import path from "node:path";
 import { Notice, Modal } from "obsidian";
 import { AGENTS } from "../constants.js";
 import { modelCatalogAgents } from "../agent-registry.js";
 import { normalizeCustomAcpId, normalizeCustomAcpEntry } from "../custom-acp.js";
+import {
+  CUSTOM_TRACKING_FORMATS,
+  defaultCustomTrackingDir,
+  normalizeCustomTrackingId,
+  normalizeCustomTrackingEntry,
+} from "../custom-tracking.js";
+import {
+  buildCustomTrackingPrompt,
+  detectCustomTrackingFormat,
+  suggestCustomTrackingId,
+} from "../adapters/generic-jsonl-sessions.js";
+import { canPickNativeFolder, pickNativeFolder, writeClipboard } from "../host-bridge.js";
 import { t } from "../i18n.js";
 
 export class AddModelModal extends Modal {
@@ -148,6 +161,173 @@ export class CustomAcpAgentModal extends Modal {
         enabled: this.existing ? this.existing.enabled !== false : true,
       });
       if (!entry) return new Notice(t("自定义 ACP Agent 配置无效"));
+      this.onSave(entry);
+      this.close();
+    };
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
+
+const TRACKING_FORMAT_LABELS = {
+  "generic-jsonl": () => t("通用 JSONL 事件流（推荐自研/魔改/Hook）"),
+  "claude-jsonl": () => t("Claude Code 兼容（JSONL 目录）"),
+  "opencode-sqlite": () => t("千问办公 / OpenCode 兼容（SQLite 文件或目录）"),
+  "workbuddy-jsonl": () => t("WorkBuddy 兼容（JSONL 目录）"),
+  "codex-jsonl": () => t("Codex 兼容（JSONL 目录）"),
+};
+
+const TRACKING_PATH_PLACEHOLDERS = {
+  "generic-jsonl": (id) => t("留空默认 {dir}", { dir: defaultCustomTrackingDir(id || "<id>") }),
+  "claude-jsonl": () => t("例如 ~/.corp-claude/projects"),
+  "opencode-sqlite": () => t("例如 ~/Library/Application Support/CorpWork 或 .../qwenwork.db"),
+  "workbuddy-jsonl": () => t("例如 ~/.corp-workbuddy/projects"),
+  "codex-jsonl": () => t("例如 ~/.corp-codex/sessions"),
+};
+
+export class CustomTrackingAgentModal extends Modal {
+  constructor(app, existing, list, onSave, { customAcpList = [], prefill = null } = {}) {
+    super(app);
+    this.existing = existing || null;
+    this.list = Array.isArray(list) ? list : [];
+    this.customAcpList = Array.isArray(customAcpList) ? customAcpList : [];
+    this.onSave = onSave;
+    const init = existing || prefill || {};
+    this.id = init.id || "";
+    this.name = init.name || "";
+    this.format = init.format || "generic-jsonl";
+    this.path = init.path || "";
+    this.color = init.color || "#6b7280";
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass("ad-modal");
+    contentEl.createEl("h3", { text: this.existing ? t("编辑自定义追踪源") : t("添加自定义追踪源") });
+    contentEl.createDiv({
+      cls: "ad-muted",
+      text: t("仅本地只读追踪会话与自动记日记，不参与后台委派；魔改版可直接指目录，完全自研可用通用 JSONL 事件流"),
+    });
+    const form = contentEl.createDiv({ cls: "ad-form" });
+    const field = (label, el) => { const f = form.createDiv({ cls: "ad-field" }); f.createDiv({ cls: "ad-field__label", text: label }); return el(f); };
+
+    let idInput = null;
+    let nameInput = null;
+    let formatSelect = null;
+    let pathInput = null;
+    const syncPathPlaceholder = () => {
+      if (!pathInput) return;
+      const phFn = TRACKING_PATH_PLACEHOLDERS[this.format] || TRACKING_PATH_PLACEHOLDERS["generic-jsonl"];
+      pathInput.placeholder = phFn(this.id.trim().toLowerCase() || "<id>");
+    };
+
+    field(t("追踪源 ID（小写字母/数字/-/_）"), (f) => {
+      idInput = f.createEl("input", { cls: "ad-input", attr: { value: this.id, placeholder: t("例如 corp-claude、corp-qwen") } });
+      idInput.disabled = Boolean(this.existing);
+      idInput.oninput = () => { this.id = idInput.value; syncPathPlaceholder(); };
+    });
+    field(t("显示名"), (f) => {
+      nameInput = f.createEl("input", { cls: "ad-input", attr: { value: this.name, placeholder: t("例如 公司 Claude") } });
+      nameInput.oninput = () => { this.name = nameInput.value; };
+    });
+    field(t("日志格式预设"), (f) => {
+      formatSelect = f.createEl("select", { cls: "ad-select" });
+      for (const fmt of CUSTOM_TRACKING_FORMATS) {
+        const label = TRACKING_FORMAT_LABELS[fmt] ? TRACKING_FORMAT_LABELS[fmt]() : fmt;
+        const opt = formatSelect.createEl("option", { text: label, attr: { value: fmt } });
+        if (fmt === this.format) opt.selected = true;
+      }
+      formatSelect.onchange = () => {
+        this.format = formatSelect.value;
+        syncPathPlaceholder();
+      };
+    });
+    field(t("日志目录或文件路径"), (f) => {
+      const row = f.createDiv({ cls: "ad-custom-track__path-row" });
+      pathInput = row.createEl("input", { cls: "ad-input", attr: { value: this.path } });
+      syncPathPlaceholder();
+      pathInput.oninput = () => { this.path = pathInput.value; };
+      if (canPickNativeFolder({ app: this.app })) {
+        const pickBtn = row.createEl("button", { cls: "ad-btn ad-btn--soft ad-btn--compact", text: t("选择目录") });
+        pickBtn.onclick = async () => {
+          const picked = await pickNativeFolder(this.path.trim(), { app: this.app });
+          if (!picked) return;
+          this.path = picked;
+          pathInput.value = picked;
+          const hit = await detectCustomTrackingFormat(picked);
+          if (hit?.format) {
+            this.format = hit.format;
+            if (formatSelect) formatSelect.value = hit.format;
+            syncPathPlaceholder();
+            const leaf = path.basename(picked);
+            const rawLabel = ["projects", "sessions", "chats", "logs"].includes(leaf.toLowerCase())
+              ? (path.basename(path.dirname(picked)) || leaf)
+              : leaf;
+            if (!this.existing && !this.id.trim()) {
+              const reserved = new Set([
+                ...this.list.map((x) => x.id),
+                ...this.customAcpList.map((x) => x.id),
+              ]);
+              this.id = suggestCustomTrackingId(rawLabel, { reservedIds: reserved });
+              if (idInput) idInput.value = this.id;
+              syncPathPlaceholder();
+            }
+            if (!this.name.trim()) {
+              this.name = rawLabel.replace(/^\.+/, "") || this.id;
+              if (nameInput) nameInput.value = this.name;
+            }
+            new Notice(t("已自动识别格式：{format}（{files} 个文件）", { format: hit.format, files: hit.fileCount }));
+          } else {
+            new Notice(t("未在该目录识别到已知格式日志文件，请手动选择格式或改用通用 JSONL 事件流"));
+          }
+        };
+      }
+    });
+    field(t("标识颜色（Hex）"), (f) => {
+      const row = f.createDiv({ cls: "ad-btnrow" });
+      const picker = row.createEl("input", { attr: { type: "color", value: /^#[0-9a-fA-F]{6}$/.test(this.color) ? this.color : "#6b7280" } });
+      const hex = row.createEl("input", { cls: "ad-input", attr: { value: this.color, placeholder: "#6b7280" } });
+      picker.oninput = () => { this.color = picker.value; hex.value = picker.value; };
+      hex.oninput = () => {
+        this.color = hex.value;
+        if (/^#[0-9a-fA-F]{6}$/.test(hex.value.trim())) picker.value = hex.value.trim();
+      };
+    });
+
+    const bar = contentEl.createDiv({ cls: "ad-btnrow ad-btnrow--end" });
+    const copyPrompt = bar.createEl("button", { cls: "ad-btn ad-btn--soft", text: t("复制接入 Prompt 给 AI") });
+    copyPrompt.onclick = () => {
+      const draftId = (this.existing ? this.existing.id : this.id).trim().toLowerCase() || "corp-agent";
+      const prompt = buildCustomTrackingPrompt({
+        id: draftId,
+        name: this.name.trim() || draftId,
+        format: this.format,
+        path: this.path.trim(),
+      });
+      if (writeClipboard(prompt, { app: this.app })) {
+        new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
+      } else {
+        new Notice(t("无法写入剪贴板"));
+      }
+    };
+    const cancel = bar.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消") });
+    cancel.onclick = () => this.close();
+    const save = bar.createEl("button", { cls: "ad-btn ad-btn--cta", text: this.existing ? t("保存") : t("添加") });
+    save.onclick = () => {
+      const acpSet = new Set(this.customAcpList.map((x) => x.id));
+      const id = this.existing ? this.existing.id : normalizeCustomTrackingId(this.id, { reservedIds: acpSet });
+      if (!id) return new Notice(t("追踪源 ID 需以小写字母开头（2–32 位字母/数字/-/_），且不能与现有 Agent 重名"));
+      if (!this.existing && this.list.some((x) => x.id === id)) return new Notice(t("已存在同 ID 的自定义追踪源"));
+      if (this.format !== "generic-jsonl" && !this.path.trim()) return new Notice(t("该格式预设需要填写本地日志目录或 SQLite 文件路径"));
+      const entry = normalizeCustomTrackingEntry({
+        id,
+        name: this.name.trim() || id,
+        format: this.format,
+        path: this.path.trim(),
+        color: this.color.trim(),
+        enabled: this.existing ? this.existing.enabled !== false : true,
+      }, { reservedIds: acpSet });
+      if (!entry) return new Notice(t("自定义追踪源配置无效"));
       this.onSave(entry);
       this.close();
     };

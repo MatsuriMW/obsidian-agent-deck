@@ -27,6 +27,7 @@
 - **Windows / Linux 桌面实机 GUI**：近期改动尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收（仅过三端 CI 自动化门禁）。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
+- **自定义追踪源（Custom Tracking Sources）**：已完成 macOS 自动化回归与本机真实目录扫描验证，尚未在 Obsidian GUI 手动点选及 Windows / Linux 真机实测。
 
 ## 常用验证与安装命令
 

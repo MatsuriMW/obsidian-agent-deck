@@ -560,7 +560,7 @@ export function parseLink(line) {
   if (tracked) {
     const agent = tracked[2];
     let title = tracked[1].replace(TRACKED_LABEL_PREFIX_RE, "");
-    const customName = AGENTS[agent]?.customAcp ? AGENTS[agent]?.name : "";
+    const customName = (AGENTS[agent]?.customAcp || AGENTS[agent]?.customTracking) ? AGENTS[agent]?.name : "";
     if (customName && title.startsWith(`${customName}：`)) title = title.slice(customName.length + 1);
     return { agent, sid: safeDecodeUri(tracked[3]), title };
   }
@@ -581,7 +581,7 @@ export function linkLine(indent, agent, title, sid) {
   if (OBSIDIAN_LINK_LABELS[agent]) {
     return `${indent}- 🔗 [${OBSIDIAN_LINK_LABELS[agent]}：${safe}](${deckSessionUrl(agent, sid)})`;
   }
-  if (AGENTS[agent]?.customAcp) {
+  if (AGENTS[agent]?.customAcp || AGENTS[agent]?.customTracking) {
     return `${indent}- 🔗 [${AGENTS[agent].name}：${safe}](${deckSessionUrl(agent, sid)})`;
   }
   if (agent === "claude") return `${indent}- 🔗 [Claude：${safe}](claude://resume?session=${sid})`;

@@ -97,6 +97,16 @@
       overflow: auto;
     }
   }
+
+  & .ad-custom-track__path-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    & .ad-input {
+      flex: 1;
+    }
+  }
 }
 
 /* ---------- 2. 侧栏 Agent 卡片管理弹窗 ---------- */

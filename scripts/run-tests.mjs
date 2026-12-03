@@ -76,6 +76,7 @@ export const nodeTestBatches = [
     "harness-context.test.mjs",
     "acp-hermes-qwenwork.test.mjs",
     "custom-acp-agents.test.mjs",
+    "custom-tracking-agents.test.mjs",
     "update-check.test.mjs",
     "minimax-sessions.test.mjs",
     "t3code-muse-sessions.test.mjs",

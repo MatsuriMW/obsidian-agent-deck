@@ -222,13 +222,62 @@ function readWindowsSystemProxyEnv() {
   return cachedSystemProxy;
 }
 
-export function cleanEnv(extra = {}) {
+function findPathEntry(obj, platform = process.platform) {
+  if (!obj || typeof obj !== "object") return { found: false, value: "" };
+  if (platform !== "win32") {
+    if (Object.prototype.hasOwnProperty.call(obj, "PATH") && obj.PATH !== undefined) {
+      return { found: true, value: String(obj.PATH || "") };
+    }
+    return { found: false, value: "" };
+  }
+  let found = false;
+  let value = "";
+  for (const key of Object.keys(obj)) {
+    if (key.toLowerCase() === "path" && obj[key] !== undefined) {
+      found = true;
+      value = String(obj[key] || "");
+    }
+  }
+  return { found, value };
+}
+
+export function readPathEnv(env, platform = process.platform) {
+  if (!env || typeof env !== "object") return "";
+  if (platform !== "win32") return String(env.PATH || "");
+  let value = "";
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === "path" && env[key]) {
+      value = String(env[key]);
+    }
+  }
+  return value || String(env.PATH || "");
+}
+
+export function normalizeEnvPath(env, basePath, { platform = process.platform, homeDir = home() } = {}) {
+  const out = { ...(env || {}) };
+  const sep = platform === "win32" ? ";" : ":";
+  if (platform === "win32") {
+    for (const key of Object.keys(out)) {
+      if (key.toLowerCase() === "path") delete out[key];
+    }
+  }
+  out.PATH = expandedPathEntries(basePath, homeDir, { platform, env: out }).join(sep);
+  return out;
+}
+
+export function cleanEnv(extra = {}, { baseEnv = process.env, platform = process.platform, homeDir = home() } = {}) {
   const proxyKeys = ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"];
-  const hasExplicitProxy = proxyKeys.some((k) => Boolean(process.env[k]) || (extra != null && Object.prototype.hasOwnProperty.call(extra, k)));
-  const sysProxy = hasExplicitProxy ? {} : (process.platform === "win32" ? readWindowsSystemProxyEnv() : readMacSystemProxyEnv());
-  const env = { ...sysProxy, ...process.env, ...extra };
-  const sep = process.platform === "win32" ? ";" : ":";
-  const base = cachedLoginShellPath ? `${env.PATH || ""}${sep}${cachedLoginShellPath}` : (env.PATH || "");
-  env.PATH = expandedPathEntries(base).join(sep);
-  return env;
+  const hasExplicitProxy = proxyKeys.some(
+    (k) => Boolean(baseEnv?.[k]) || (extra != null && Object.prototype.hasOwnProperty.call(extra, k)),
+  );
+  const sysProxy = hasExplicitProxy
+    ? {}
+    : (platform === "win32" ? readWindowsSystemProxyEnv() : platform === "darwin" ? readMacSystemProxyEnv() : {});
+  const env = { ...sysProxy, ...baseEnv, ...extra };
+  const extraPath = findPathEntry(extra, platform);
+  const rawPath = extraPath.found ? extraPath.value : readPathEnv(baseEnv, platform);
+  const sep = platform === "win32" ? ";" : ":";
+  const loginShellPath = platform === "win32" ? "" : cachedLoginShellPath;
+  const base = loginShellPath ? `${rawPath}${sep}${loginShellPath}` : rawPath;
+  return normalizeEnvPath(env, base, { platform, homeDir });
 }
