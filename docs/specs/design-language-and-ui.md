@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.15.2**（2026-12-03）｜ 管辖模块：`src/styles/`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/editor.js`、`src/dashboard*.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
+> 基线：**v1.16.0**（2026-12-04）｜ 管辖模块：`src/styles/`、`src/ui-reactive.js`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/dashboard*.js`、`src/workbench-modal.js`、`src/editor.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 
@@ -23,6 +23,7 @@
 ## 3. 布局与交互约束
 
 - **默认左对齐**：正文、标题、表单控件、选项卡片与设置按钮默认 `text-align: left`（仅统计列、空占位与微图标胶囊例外）；共用统一键盘 `:focus-visible` 焦点环。
+- **键值 DOM 增量协调（`src/ui-reactive.js`）**：`dashboard.js` 与 `workbench-modal.js` 走 `keyedDom` / `ui-reactive` 增量复用与属性补丁，禁止 `root.empty()` 全量重建破坏拖拽、滚动位置与 IME 组字。
 - **侧栏密度与「现在」分组**：
   - `1–3` 个可见 Agent 显横条，`4+` 个切紧凑卡片；拖拽时不支持委派的卡片（`.is-no-drop`，含 `trackingOnly`）在 `body.ad-dragging-item` 期间灰显并阻断落放（`.is-drop-blocked`）。
   - 「现在」支持「按项目 / 按状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。

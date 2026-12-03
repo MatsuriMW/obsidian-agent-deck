@@ -11,7 +11,7 @@
 - **数据、契约与版本门禁**：
   - [ ] 保护手写内容、已改 AI 标题、代码块与已有链接；模型等待在按文件写入锁外执行
   - [ ] 上层视图与公共层无按 Agent/模型/客户端特判，无下游数据二次清洗或用魔法 `setTimeout` 掩盖竞态；缺失用量与活跃耗时绝不估算
-  - [ ] 改动持久化/解析/索引/外围脚本协议已递增对应版本（`STORE_VERSION` / `USAGE_CACHE_VERSION` / `SUMMARY_VERSION` / `HARNESS_DETECTION_VERSION` / `INDEX_VERSION` / `FTS_SCHEMA_VERSION` / `MEMORY_QUERY_ASSET_VERSION` / `MEMORY_MCP_ASSET_VERSION`）
+  - [ ] 改动持久化/解析/索引/外围脚本协议已递增对应版本（`STORE_VERSION` / `LOCAL_STATE_DB_VERSION` / `USAGE_CACHE_VERSION` / `SUMMARY_VERSION` / `HARNESS_DETECTION_VERSION` / `INDEX_VERSION` / `FTS_SCHEMA_VERSION` / `MEMORY_QUERY_ASSET_VERSION` / `MEMORY_MCP_ASSET_VERSION`）
 - **UI、部署与验证**：
   - [ ] 符合 `--ad-*`、默认左对齐、5 页设置唯一入口、三语 `t()` / 菜单栏 `labels`、中英/深浅色/360px+ 无溢出
   - [ ] `main.js <= 3.8 MB`、`styles.css <= 512 KB`（`npm run check:deploy`）且新增测试不引入 `node:vm` 或源码切片

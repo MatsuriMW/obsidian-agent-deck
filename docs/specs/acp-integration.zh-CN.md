@@ -1,12 +1,12 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.15.2**（2026-12-03）｜ 管辖模块：`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
+> 基线：**v1.16.0**（2026-12-04）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
 > 21 家内置 Agent 的逐家读取来源与交接边界见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5，此处仅约束协议接入原则与运行边界（不重复铺表）。
 
-## 新 Agent 接入三原则
+## 新 Agent 接入三原则与垂直驱动
 1. **必须打通终端交互**：无 CLI 的客户端不纳入委派；可委派与终端交接 Agent（`delegate || terminalHandoff`）自动由 `routableAgents()` 动态覆盖。
 2. **优先打通桌面跳转**：尽量支持会话级协议链接（Obsidian 回链统一经 `J.deckSessionUrl()` 构造）。
-3. **插件内只读与归档**：对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）由 `agent-registry.js` capability 表驱动，兼容 `configOptions` 与 `SessionModelState`（`session/set_model`），经 `src/cli-env.js` 探测 PATH 与系统代理（macOS `scutil` / Win 注册表），由 `allModels()` 聚合 `availableModels`；设置页由 [`src/settings/delegate.js`](../../src/settings/delegate.js) `renderAcpCard` 渲染，二进制探测 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
+3. **垂直驱动契约 + 插件内只读归档**：全量 21 家内置 Agent 收口于 [`src/drivers/`](../../src/drivers/index.js)（遵循 `driver-contract.js` 并由 `test/driver-contract.test.mjs` 验收）；对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）由 `agent-registry.js` 能力表驱动，兼容 `configOptions` 与 `SessionModelState`（`session/set_model`），经 `src/cli-env.js` 探测 PATH 与系统代理（macOS `scutil` / Win 注册表），由 `allModels()` 聚合 `availableModels`；设置页由 [`src/settings/delegate.js`](../../src/settings/delegate.js) `renderAcpCard` 渲染，二进制探测 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
 
 ## 协议与运行时关键边界
 
@@ -16,4 +16,4 @@
 | **标准 ACP 接入** | DeepSeek Harness（`dsh acp`）、OpenCode（`opencode-cli acp`）、Hermes Agent（`hermes-acp`，权限兼容 `allow*`/`reject*`/`deny*`）、MiniMax Code（`mcode acp`）、Cursor（`agent acp`，`continueRequiresAcp: true`）、Trae（`traecli acp serve`，`continueRequiresAcp: true`）、Kimi Code（`kimi acp`，`EFFORTS.kimicode`，`continueRequiresAcp: true`）、Gemini CLI（`gemini --acp`）。 |
 | **编排型 CLI / 自定义 ACP** | T3 Code（`t3 thread start/send`，未登记项目自动 `t3 project add`）；自定义 ACP（`settings.customAcpAgents`，经 `syncCustomAcpRegistry` 动态注入能力表与 `secret:`/`env:` 环境变量，免受 `harness-detect` 自动关闭）。 |
 | **仅追踪 / 桌面填入** | 千问办公、Grok Bot、Cindy、Orca、Muse、豆包工作、TeleAgent（Windows UIA / Linux `xdotool` 填入不自动提交）均 `trackingOnly: true`，不参与后台 ACP/CLI 委派；详情见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5。 |
-| **整理模型与菜单栏** | 整理 / Dreaming / 总结走「记录」页所选已登录 CLI 或 OpenAI 兼容 API（支持备用源与计费确认弹窗，只读追踪不调 CLI）；`src/menubar.swift` 仅 `darwin` 启用，Windows 自动跳过。 |
+| **整理模型与菜单栏** | 整理 / Dreaming / 总结走「记录」页所选已登录 CLI 或 OpenAI 兼容 API（支持备用源与计费确认弹窗，只读追踪不调 CLI）；macOS 菜单栏正本位于 `src/menubar/*.swift`（合成 `src/menubar.swift`，仅 `darwin` 启用，Windows 自动跳过）。 |

@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.15.2**（2026-12-03）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.16.0**（2026-12-04）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 ## 1. 日记任务行与 AI 记录
 
@@ -68,7 +68,7 @@
   - 当 `node:sqlite` 可用时，高频易变运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`）与会话增量解析缓存统一落入 `~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，自动一次性迁移旧 `data.json` / `.json.gz`），Vault `data.json` 仅保留声明式配置（降低 iCloud/Sync 冲突）；旧运行时无损回退 `data.json` + `.json.gz`。
   - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`（3 天清理，静默非授权通知；`todo4AI`/`todo4ai`/未绑定 `📝 派发草稿` 作为待派发队列，不改原文）、`menuBarAutoTitles`、`dream.*` 及 `ui.nowGroupBy`/`ui.recentGroupBy`；切换多视图不改写 Markdown 原文或块号。
 - **缓存与版本门禁**：修改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；变更日汇总结构或项目标签口径须递增 `SUMMARY_VERSION`；变更本地状态库或统一 Vault/FTS 索引表结构须递增 `LOCAL_STATE_DB_VERSION` / `FTS_SCHEMA_VERSION`（所有持久化与脚本资产版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
-- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar-state.js`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；标题层（`noteClientTitle` / `isPlaceholderClientTitle` / `resetTitles`）优先采用客户端真实标题、拒绝镜像/占位标题（`summary()` 仅采纳 `clientTitles`），无原生标题时仅在无需未授权计费 API 时后台生成简短标题，失败静默退回首句。
+- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；标题层（`noteClientTitle` / `isPlaceholderClientTitle` / `resetTitles`）优先采用客户端真实标题、拒绝镜像/占位标题（`summary()` 仅采纳 `clientTitles`），无原生标题时仅在无需未授权计费 API 时后台生成简短标题，失败静默退回首句。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
 - **项目归属与「等你」口径**：以 `normalizeProjectRoot`（剥离 `/.claude/worktrees/...`）为唯一项目键，同名冲突才加最短父目录区分；临时目录（`/Codex/YYYY-MM-DD/...`、`/Cindy/owners/...`、`default-workspace` 等）不单独建项，子代理沿 `parentSid`/`parentCwd` 继承母会话项目；等待计数仅纳入 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。
 - **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失绝不估算，不改写日记或调外部模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目（已在 macOS 实测；Windows 端未测）。
@@ -80,12 +80,12 @@
 - **记忆文件系统、`记忆.base` 与 OKF v0.2 + 图谱字段**：
   - `memoryBase` 排除 `索引.md`、`log.md`、`提取规则.md` 与 `archive/`，保留已有自定义视图；`watchMemoryFolder` 对增改删重命名自动补全 `id`/`kind`/`type`/`state`/`status`/`date`、`verified` 元数据及 `title`/正文同步；新文件采用无日期短命题命名（`≤24` 字符，`polishShortTitles` 收敛至 20 字）。
   - frontmatter 必填 `id / title / kind / type / state / status（active|proposed|deprecated|rejected）/ date / sources[]`（外部 MCP `memory_propose` 统一落 `status: proposed` + `log.md` `MCP-Propose` 审计，人工确认后升 `active`）。
-  - 可选 OKF 键含 `always_inject`、`event_date`、`status_at`、`description`、`project`、`applies_to`、`domain`、`tags[]`、`provenance`、`generated_by`、`verified*`、`verdict`、`valid_from`、`valid_until`、`stale_after`、`private`，以及 `"[[...]]"` 图谱边 `concepts[]`、`extends[]`、`project_link`、`source_notes[]`、`conflicts_with[]`、`supersedes[]`、`superseded_by`（列表项须加 YAML 引号）。
+  - 可选 OKF 键含 `always_inject`、`event_date`、`status_at`、`description`、`project`、`applies_to`、`domain`、`tags[]`、`provenance`、`generated_by`、`verified*`（兼容标量与 `verified: [{ by, at }]`）、`verdict`、`valid_from`、`valid_until`、`stale_after`、`private`，以及 `"[[...]]"` 图谱边 `concepts[]`、`extends[]`、`project_link`、`source_notes[]`、`conflicts_with[]`、`supersedes[]`、`superseded_by`（列表项须加 YAML 引号）与可选脚注引文 `[^id]: [[X#^anchor]] "quote"`。
   - `<dir>/提取规则.md` 注入 Dreaming 提炼约束；`Dreaming.consolidate` 负责去重合并、双向清理旧 `conflicts_with` 与超期归档至 `<dir>/archive/`；`applyMemoryGraphPreset` 非破坏合入 `<vaultConfigDir>/graph.json`。
 - **块号与注入降噪**：`^ad-*` 与语义任务号注入前剥除，`^mem-*` 与 6 位号永不剥除；`agentText` 遮蔽代码后去除 `**`、`%%…%%`、HTML 注释与零宽字符（不动 `__`）。
 - **记忆检索、注入口径与纯 Node Context Core**：
   - 仅注入 `state=有效`（`status=active`、`verdict!=refuted`、未过期）且非私密条目，由「静态常驻画像（`always_inject && verified` → `ContextBundle.prefix.profileSection`）+ 动态任务检索（≤5 条 / ≤1200 字，超预算整条跳过不截断）」组成，并记录 `hitStats` 供体检与衰减/晋升提示；图谱扩散零词面仅放行 1 跳 / 显式 `refs` / 2 跳 `father` / 1 跳 `extends`/`extendedBy`，工作台副驾注入 `<400` 字四槽位简报。
-  - `memory-query-core.js` 为信任等级、时效、别名扩展（`expandQueryWithAliases`）、词法评分（过滤英文虚词、规则单复数别名、同源折扣、`description`/`tags`/`concepts` `0.85×` 口语召回与当前项目名回声剔除）与常驻筛选的单一真源。
+  - `memory-query-core.js` 为信任等级（`human-reviewed` > `machine-confirmed` > `user-authored` > `ai-derived`，仅 `human-reviewed` 入静态画像）、时效、别名扩展（`expandQueryWithAliases`）、词法评分与常驻筛选的单一真源；`memory-store.js` / `vault-ops.js` 提供 `matchVerbatimQuote` 与 L0–L2 引文核验。
   - 外部纯 Node 内核 [src/context-core/](../../src/context-core/index.js) 同源打包为独立 CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`），完整工具协议、`note-hygiene.js` 净化边界、FTS5/`cjk_bigrams`、9 家外部客户端接入与仅对 DSH 开放的 Direct Recall Hook 见 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) 与 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)。
 - **派发草稿、载荷与反向回链**：草稿取子树末份 `📝`（`draft` → `dispatched`）；载荷按块号命名 `Agent Deck/派发/YYYY-MM-DD-^块号-<slug>.md` 并以「载荷绝对路径 + 冲突以文件为准」突破 12000 字限制；`- ⤴ [[记忆/…]]` 仅挂顶层块一次且自归一化；任务显式进度（`1%–99%`）原样保留并注入续作提示，`resolveMirrorLine`/`updateMirrorBlock` 供螺旋日程共享。
 - **技能卡（`技能/<name>.md`）与被引用笔记**：技能卡保留 `body_hash` 防覆盖手改，每次最多 4 张、每张正文最多 650 字，草稿 `skill:` 优先且可读取本机文件的目的地收到真实 `SKILL.md` 路径；任务行内普通 `[[笔记]]` 解析为绝对路径供 Agent 读全文。

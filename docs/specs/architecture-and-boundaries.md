@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.16.0**（2026-12-03）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
+> 基线：**v1.16.0**（2026-12-04）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`test/architecture-refactor.test.mjs`](../../test/architecture-refactor.test.mjs) 与 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) 自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -15,13 +15,15 @@
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── adapters/                  # 独立客户端会话解析与通用事件流适配器（16 文件）
-│   ├── drivers/                   # 垂直 AgentDriver 插件契约与试点驱动（5 文件：kimicode / hermes / cursor）
-│   ├── settings/                  # 设置页 5 Tab 分拆与排序/弹窗辅助（7 文件）
-│   ├── context-core/              # 零 Obsidian / Electron / CM6 / i18n 依赖纯 Node Context 内核（10 文件）
+│   ├── drivers/                   # 全量 21 家内置 Agent 垂直驱动、契约与 JSONL 辅助（24 文件）
+│   ├── kernel/                    # 微内核 TypedEventBus 与 5 个 Bounded Contexts（8 文件）
+│   ├── settings/                  # 设置页 5 Tab 分拆与控件/弹窗辅助（8 文件）
+│   ├── context-core/              # 零 Obsidian / Electron / CM6 / i18n 依赖纯 Node Context 内核（14 文件）
 │   ├── locales/                   # i18n 英文与繁中词表分片（en.js、en/*.js、zh-TW.js）
+│   ├── menubar/                   # macOS Swift 菜单栏助手模块源码（5 文件，经 sync-menubar-swift.mjs 合并）
 │   ├── styles/                    # index.css → base/*.css → views/*.css → base/motion.css
 │   ├── native/                    # treeland-activate.c 等可选 Linux treeland helper
-│   └── *.js, menubar.swift        # 领域模块、设置主骨架 settings.js 与 Swift 菜单栏助手
+│   └── *.js, menubar.swift        # 领域模块、设置主骨架 settings.js 与合成输出的 Swift 菜单栏助手
 ├── scripts/
 │   ├── build-native.mjs           # 按需编译 Linux treeland helper
 │   ├── check-deploy.mjs           # 版本对齐、main.js ≤ 3.8 MiB / styles.css ≤ 512 KiB 与脚本版本门禁（npm run check:deploy）
@@ -31,6 +33,7 @@
 │   ├── lint-arch.mjs              # AST 架构门禁：0 循环依赖、分层边界、宿主/协议契约、测试注册、版本同步与 assets 孤岛/体积校验（npm run lint:arch）
 │   ├── lint-design.mjs            # 去 AI 味视觉/样式门禁：禁硬编码字体、边缘高光/发光、全大写、毛玻璃、装饰渐变、裸色值与无作用域设置规则（npm run lint:design，并入 lint:arch）
 │   ├── run-tests.mjs              # 统一单测调度入口（npm test；与 test/*.test.mjs 100% 校验对齐）
+│   ├── sync-menubar-swift.mjs     # 合并 src/menubar/*.swift 生成 src/menubar.swift（esbuild 构建前自动执行）
 │   ├── memory-query.mjs           # 构建产物：纯 Node CLI（MEMORY_QUERY_ASSET_VERSION = 21）
 │   └── memory-mcp.mjs             # 构建产物：纯 Node stdio MCP Server（MEMORY_MCP_ASSET_VERSION = 20）
 ├── test/                          # Node 原生单测、lint 对抗测试（lint-rules.test.mjs）与协议金标准锁（protocol-golden.test.mjs）
@@ -52,7 +55,7 @@
 
 - **L0 零内部依赖叶子**：`src/platform.js`、`src/outline.js`、`src/memory-query-core.js`、`src/memory-graph.js`、`src/runtime-guard.js`、`src/prompt-text.js`、`src/sqlite.js`、`src/attention.js`、`src/fold-actions.js`、`src/lattice.js`、`src/log-detail.js`、`src/session-tree.js`、`src/skill-cards.js`、`src/ui-reactive.js`、`src/update-check.js`、`src/kernel/event-bus.js`
 - **L1 跨宿主底座、词表与声明式配置**：`src/i18n.js`（仅引 `src/locales/*`）、`src/constants.js`、`src/host-bridge.js`、`src/cli-env.js`、`src/security.js`、`src/agent-registry.js`、`src/model-groups.js`、`src/kernel/resolve-context.js`
-- **L2 纯 Node Context Core（零 Obsidian / Electron / `@codemirror/*` / `i18n.js`，严禁出现 `app.*`）**：`src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-clients,recall-hook,project-glossary,cli,mcp,index}.js`（`note-hygiene.js` 仅单向引 `src/outline.js`；`fts-index.js` 共用白名单内的 `src/sqlite.js` `loadNodeSqlite`；`index.js` 不重导出 `vault-ops.js`）
+- **L2 纯 Node Context Core（零 Obsidian / Electron / `@codemirror/*` / `i18n.js`，严禁出现 `app.*`）**：`src/context-core/{config,note-hygiene,vault-index,fts-index,memory-ops,vault-ops,mcp-formats,mcp-handshake,mcp-clients,recall-hook,project-glossary,cli,mcp,index}.js`（`note-hygiene.js` 仅单向引 `src/outline.js`；`fts-index.js` 共用白名单内的 `src/sqlite.js` `loadNodeSqlite`；`index.js` 不重导出 `vault-ops.js`）
 - **L3 领域核心、日记/结论、诊断与 21 家适配器**：会话/用量（`src/readers.js`、`src/session-paths.js`、`src/local-state-db.js`、`src/scan-worker.js`、`src/usage-*.js`、`src/adapters/*`、`src/drivers/*`）、Harness/派发/LLM/Trace（`src/harness.js`、`src/delegation*.js`、`src/staged-queue.js`、`src/terminals.js`、`src/llm.js`、`src/trace.js`）、日记/写入/结论（`src/journal*.js`、`src/journal-core.js`、`src/journal-text.js`、`src/journal-tree.js`、`src/note-updates.js`、`src/task-id.js`、`src/autolog.js`、`src/sync.js`、`src/conclusion.js`）、Dream/图谱（`src/dream*.js`、`src/memory-*.js`）
 - **L4 视图、5 页设置、Bounded Contexts 与功能控制器**：`src/kernel/ctx-*.js`、`src/kernel/context.js`、`src/settings.js` + `src/settings/*`（5 Tab 唯一入口）、`src/view.js`、`src/view-cards.js`、`src/staged-queue-ui.js`、`src/editor.js`、`src/editor-refresh.js`、`src/dashboard*.js`、`src/dialog.js`、`src/menubar*.js`、`src/scan-coordinator.js`、`src/scan-worker-payload.js`、`src/scan-worker-client.js`、`src/agent-watchers.js`、`src/spiral-compat.js`、`src/note-delegation.js`、`src/note-sessions.js`、`src/reply-actions.js`、`src/journal-actions.js`、`src/memory-commands.js`、`src/memory-script-payload.js`、`src/workbench-waves.js`、`src/plugin-commands.js`、`src/plugin-diagnostics.js`、`src/client-bridge.js`
 - **L5 薄装配入口**：`src/main.js`（仅负责 `onload` / `onunload`、装配 `this.kernel` / `this.bus` / `this.api` 与 `bindContextFacade` 原型绑定）

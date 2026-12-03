@@ -19,5 +19,5 @@
 - **工作台副驾与多波次协同**：`ProjectWorkbenchModal` 调 `runJournalModel` 须传 `{ polish: false }`、切供应商清空 `autoLogModel`、超时 `>= 120s`；回填 `job.blockId` 同步写回 `wave.workers[i].blockId`，同块重派用 `isQuotaOrProviderErrorText` 识别假 `exit 0` 配额文本，`JournalSync.keywords()` 按活跃/非归档/最新时间选主 `🔗`。
 - **UI 响应、并发重载与 CSS/CM6 陷阱**：
   - iCloud 库 `saveSettings()` 耗时较长，纯内存切换先 `refreshUI()` 再落盘；供伴生插件读取的桥接方法与 `liveSessions()` 须判空 `this._unloaded || !this.settings` 与 `this.usage?.liveSessions`。
-  - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-round-badge__num` 需 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果。
+  - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-round-badge__num` 需 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果；`src/menubar.swift` 为 `src/menubar/*.swift` 合成产物，改动必须落入分片源文件。
 - **启动顺序与跨层导入红线**：`onload()` 恢复 `this.jobs` 前防空 `jobs` 覆盖写盘；`applySharedJournalPolicy` 对 `settingTab`/`activeTab` 判空；`constants.js` 禁反向导入 `journal-policy.js`（防 L1→L3 循环依赖）；共用 `loadNodeSqlite`、`inCode` 与 `agent-watchers.js`。
