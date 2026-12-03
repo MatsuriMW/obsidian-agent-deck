@@ -56,7 +56,8 @@ function connectNdjson(sockPath) {
 
 test("MenuBarIpcServer achieves p95 < 15ms RTT on NDJSON ping/cmd, pushes live state/show frames, and resists malformed input", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-mb-ipc-"));
-  const sockPath = path.join(dir, "menubar.sock");
+  const useNamedPipe = process.platform === "win32";
+  const sockPath = useNamedPipe ? `\\\\.\\pipe\\ad-mb-ipc-${process.pid}-${Date.now()}` : path.join(dir, "menubar.sock");
   const pinned = new Set();
   const plugin = {
     settings: { ui: { nowGroupBy: "project" }, menuBarPinnedSids: [] },
@@ -80,7 +81,7 @@ test("MenuBarIpcServer achieves p95 < 15ms RTT on NDJSON ping/cmd, pushes live s
 
   const started = await server.start();
   assert.equal(started, true);
-  assert.equal(fs.existsSync(sockPath), true);
+  if (!useNamedPipe) assert.equal(fs.existsSync(sockPath), true);
 
   const client = await connectNdjson(sockPath);
   try {
@@ -125,7 +126,7 @@ test("MenuBarIpcServer achieves p95 < 15ms RTT on NDJSON ping/cmd, pushes live s
   } finally {
     client.close();
     server.stop();
-    assert.equal(fs.existsSync(sockPath), false, "stop() unlinks socket file");
+    if (!useNamedPipe) assert.equal(fs.existsSync(sockPath), false, "stop() unlinks socket file");
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

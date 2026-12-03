@@ -6,6 +6,7 @@ import net from "node:net";
 import path from "node:path";
 
 const MAX_BUFFER_BYTES = 1024 * 1024;
+const isNamedPipe = (p) => /^\\\\\.\\pipe\\/i.test(String(p || ""));
 
 export class MenuBarIpcServer {
   constructor({ sockPath = "", onCommand = null, getState = null, forceEnable = false } = {}) {
@@ -24,8 +25,11 @@ export class MenuBarIpcServer {
   async start() {
     if (!this.enabled) return false;
     if (this.server) return true;
-    await fs.promises.mkdir(path.dirname(this.sockPath), { recursive: true });
-    try { await fs.promises.unlink(this.sockPath); } catch { /* not present */ }
+    const namedPipe = isNamedPipe(this.sockPath);
+    if (!namedPipe) {
+      await fs.promises.mkdir(path.dirname(this.sockPath), { recursive: true });
+      try { await fs.promises.unlink(this.sockPath); } catch { /* not present */ }
+    }
 
     const server = net.createServer((socket) => this._attachClient(socket));
     await new Promise((resolve, reject) => {
@@ -43,7 +47,9 @@ export class MenuBarIpcServer {
     });
     server.on("error", () => { /* keep plugin alive on transient socket errors */ });
     server.unref();
-    try { fs.chmodSync(this.sockPath, 0o600); } catch { /* ignore */ }
+    if (!namedPipe) {
+      try { fs.chmodSync(this.sockPath, 0o600); } catch { /* ignore */ }
+    }
     this.server = server;
     return true;
   }
@@ -126,7 +132,7 @@ export class MenuBarIpcServer {
       try { this.server.close(); } catch { /* gone */ }
       this.server = null;
     }
-    if (this.sockPath) {
+    if (this.sockPath && !isNamedPipe(this.sockPath)) {
       try { fs.unlinkSync(this.sockPath); } catch { /* gone */ }
     }
   }
