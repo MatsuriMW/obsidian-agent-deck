@@ -54,12 +54,19 @@ test("AgentDriver contract factories validate required fields and freeze descrip
   assert.ok(Object.isFrozen(enhanced.capabilities));
 });
 
-test("Pilot drivers are registered by id & kind and obey universal metadata/detection/resilience invariants", async () => {
+test("All 21 built-in drivers are registered in AGENT_ORDER and obey universal metadata/detection/resilience invariants", async () => {
   const drivers = listDrivers();
-  assert.deepEqual(drivers.map((d) => d.id), ["kimicode", "hermes", "cursor"]);
-  assert.deepEqual(listDriversByKind("jsonl").map((d) => d.id), ["kimicode"]);
-  assert.deepEqual(listDriversByKind("sqlite").map((d) => d.id), ["hermes"]);
-  assert.deepEqual(listDriversByKind("hook").map((d) => d.id), ["cursor"]);
+  assert.equal(drivers.length, 21, "all 21 built-in agents must be registered in src/drivers/index.js");
+  assert.deepEqual(drivers.map((d) => d.id), AGENT_ORDER);
+  assert.deepEqual(
+    listDriversByKind("jsonl").map((d) => d.id),
+    ["claude", "codex", "workbuddy", "dsh", "antigravity", "qwenwork", "grokbot", "muse", "kimicode", "doubaowork", "gemini"],
+  );
+  assert.deepEqual(
+    listDriversByKind("sqlite").map((d) => d.id),
+    ["opencode", "qoder", "hermes", "minimax", "teleagent", "t3code", "cindy", "orca"],
+  );
+  assert.deepEqual(listDriversByKind("hook").map((d) => d.id), ["cursor", "trae"]);
   assert.equal(hasDriver("kimicode"), true);
   assert.equal(hasDriver("missing-agent"), false);
   assert.equal(getDriver("missing-agent"), null);
@@ -82,9 +89,9 @@ test("Pilot drivers are registered by id & kind and obey universal metadata/dete
         for (const p of [...spec.binPaths, ...spec.dataPaths]) {
           assert.equal(PERSONAL_USER_RE.test(String(p)), false, `${driver.id} must not hardcode personal path`);
         }
-        if (driver.id === "cursor") {
+        if (driver.kind === "hook") {
           for (const p of spec.dataPaths) {
-            assert.equal(/cursor-events|hooks\.json/i.test(String(p)), false, "cursor detection excludes plugin-owned files");
+            assert.equal(/(?:cursor-events|trae-events)|hooks\.json/i.test(String(p)), false, `${driver.id} detection excludes plugin-owned files`);
           }
         }
       }
@@ -103,6 +110,9 @@ test("Pilot drivers are registered by id & kind and obey universal metadata/dete
         assert.equal(st.installed, false);
         const fc = { path: path.join(emptyHome, "empty.jsonl"), agent: driver.id, sid: "s-empty", days: new Map(), msgs: new Map(), titles: new Map(), rounds: { seen: new Set(), list: [] } };
         driver.hooks.ingestEvent({ usage: { noteMeta() {} }, startRound() {}, finishRound() {}, stepText: () => "", dayKey: () => "2026-12-04" }, null, fc, new Set());
+      } else if (driver.kind === "sqlite") {
+        assert.equal(typeof driver.sqlite.sessions, "function", `${driver.id} sqlite.sessions required`);
+        assert.equal(typeof driver.sqlite.messages, "function", `${driver.id} sqlite.messages required`);
       }
     }
   } finally {
@@ -232,4 +242,17 @@ test("Hook pilot driver (cursor) & harness detection integration parity", () => 
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("Hardcoded per-agent tables in harness-detect / desktop-sessions / conversation delegate to vertical drivers", () => {
+  const detectSrc = fs.readFileSync(path.resolve("src/harness-detect.js"), "utf8");
+  assert.ok(detectSrc.includes("listDrivers()"), "harness-detect iterates registered drivers");
+  assert.equal(/qwenWorkHome|grokBotPersistenceDir|doubaoWorkIndexedDbDir/.test(detectSrc), false, "harness-detect has no per-agent adapter imports");
+
+  const desktopSrc = fs.readFileSync(path.resolve("src/desktop-sessions.js"), "utf8");
+  assert.ok(desktopSrc.includes("getDriver(") && desktopSrc.includes("listDrivers()"), "desktop-sessions dispatches via driver registry");
+  assert.equal(/SELECT\s+session_id\s+AS\s+sid.*chat_sessions/.test(desktopSrc), false, "qoder SQL moved out of desktop-sessions facade");
+
+  const convSrc = fs.readFileSync(path.resolve("src/conversation.js"), "utf8");
+  assert.equal(/buildTraeConversation|buildGrokBotConversation|buildMuseConversation/.test(convSrc), false, "conversation dispatches via driver conversation hooks");
 });

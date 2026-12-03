@@ -40,6 +40,7 @@ export const kimicodeDriver = createAcpDriver(
       parseSession: (rawText, meta, fallback) => parseKimiCodeSession(rawText, meta, fallback),
     },
     conversation: {
+      takesFilePath: true,
       fromSource: (source) => buildKimiCodeConversation(source),
     },
   }),

@@ -105,3 +105,101 @@ export function accumulateTurnUsage(byKey, key, { out = 0, fresh = 0, cached = 0
   if (completedAt > cur.completedAt) cur.completedAt = completedAt;
   byKey.set(key, cur);
 }
+
+async function openCodeTables(db) {
+  const tables = await desktopQuery(db, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_v2','session')");
+  if (!tables.length) return null;
+  const v2 = tables.some((t) => t.name === "session_v2");
+  return v2 ? ["session_v2", "session_message", "session_part"] : ["session", "message", "part"];
+}
+
+export async function openCodeSqliteSessions(db, since = 0, trackedSids = null) {
+  const tracked = trackedSids instanceof Set ? trackedSids : normalizeTrackedSet(trackedSids);
+  const tables = await openCodeTables(db);
+  if (!tables) return [];
+  const [table, message, part] = tables;
+  const cols = await tableColumns(db, table);
+  const hasTimeArch = cols.has("time_archived");
+  const floor = Math.max(0, Math.floor(since || 0));
+  const actExpr = hasTimeArch
+    ? `max(time_updated, coalesce(time_archived, 0), coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))`
+    : `max(time_updated, coalesce((SELECT max(time_updated) FROM ${message} m WHERE m.session_id=${table}.id),0), coalesce((SELECT max(time_updated) FROM ${part} p WHERE p.session_id=${table}.id),0))`;
+  const revExpr = hasTimeArch ? `(${actExpr} + CASE WHEN coalesce(time_archived, 0) > 0 THEN 1000000 ELSE 0 END)` : actExpr;
+  const rows = await desktopQuery(db, `SELECT *, ${revExpr} AS revision FROM ${table} WHERE (${actExpr} >= ${floor}${trackedSqlClause(`${table}.id`, tracked)})`);
+  return rows.map((s) => ({
+    sid: s.id,
+    title: s.title || "",
+    cwd: s.directory,
+    parentSid: s.parent_id || "",
+    model: modelName(s.model),
+    startedAt: s.time_created,
+    updatedAt: s.time_updated,
+    revision: s.revision,
+    archived: !!s.time_archived,
+    state: s.time_busy > (s.time_idle || 0) ? "run" : s.idle_outcome === "error" ? "error" : "",
+  }));
+}
+
+export function normalizeDesktopRows(rows, { stripUserText = null } = {}) {
+  return rows.flatMap((row) => {
+    const d = json(row.data);
+    const role = row.role || d.role || d.type;
+    if (!["user", "assistant"].includes(role)) return [];
+    const parts = json(row.parts, []);
+    const content = parts.length ? parts : d.content || [];
+    const rawText = typeof d.text === "string"
+      ? d.text
+      : (Array.isArray(content) ? content : [])
+          .filter((p) => p.type === "text" && !p.synthetic && !p.ignored)
+          .map((p) => p.text || "")
+          .join("\n");
+    const text = role === "user" && typeof stripUserText === "function" ? stripUserText(rawText) : rawText;
+    const tool = [...(Array.isArray(content) ? content : []), ...(d.tools || [])].filter((p) => p.type === "tool" || p.name).at(-1);
+    const tokens = d.tokens;
+    const completed = desktopTime(d.completedAt || d.time?.completed);
+    // TeleAgent writes `tool_calls` while older OpenCode writes `tool-calls`; check finish before completed.
+    const finish = String(d.finish || "").replace(/_/g, "-");
+    const lastActivity = Math.max(desktopTime(row.updated), Number(row.partUpdated) || 0, completed || 0);
+    const active = Date.now() - lastActivity <= TOOL_LOOP_IDLE_MIN * 60000;
+    const state = role === "user"
+      ? "run"
+      : row.status === "failed" || d.error
+        ? "error"
+        : row.status === "interrupted"
+          ? "wait"
+          : finish === "tool-calls"
+            ? (active ? "run" : "wait")
+            : completed || finish
+              ? "wait"
+              : active
+                ? "run"
+                : "wait";
+    return [{
+      id: row.id,
+      role,
+      text,
+      at: desktopTime(d.timestamp || d.time?.created || row.created),
+      end: completed,
+      updated: row.updated,
+      state,
+      step: state === "run" ? tool?.name || tool?.tool || "" : "",
+      error: d.error ? JSON.stringify(d.error).slice(0, 200) : "",
+      model: modelName(d.model || d.modelID),
+      out: Number(tokens?.output) || 0,
+      fresh: (Number(tokens?.input) || 0) + (Number(tokens?.cache?.write) || 0),
+      cached: Number(tokens?.cache?.read) || 0,
+    }];
+  });
+}
+
+export async function openCodeSqliteMessages(db, sid, { stripUserText = null } = {}) {
+  const tables = await openCodeTables(db);
+  if (!tables) return [];
+  const [, message, part] = tables;
+  const v2 = message === "session_message";
+  const rows = await desktopQuery(db, `SELECT m.id,m.data,${v2 ? "m.type" : "''"} AS role,m.time_created AS created,m.time_updated AS updated,
+    (SELECT json_group_array(json(p.data)) FROM (SELECT data FROM ${part} WHERE message_id=m.id ORDER BY ${v2 ? "ordinal" : "id"}) p) AS parts,
+    (SELECT MAX(time_updated) FROM ${part} WHERE message_id=m.id) AS partUpdated
+    FROM ${message} m WHERE m.session_id=${quote(sid)} ORDER BY ${v2 ? "m.seq" : "m.time_created,m.id"}`);
+  return normalizeDesktopRows(rows, { stripUserText });
+}

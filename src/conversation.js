@@ -4,11 +4,7 @@ import fs from "fs";
 import { AGENTS } from "./constants.js";
 import { desktopMessages } from "./desktop-sessions.js";
 import { getDriver } from "./drivers/index.js";
-import { buildTraeConversation } from "./adapters/trae-sessions.js";
-import { buildGrokBotConversation } from "./adapters/grok-bot-sessions.js";
-import { buildMuseConversation } from "./adapters/muse-sessions.js";
-import { buildDoubaoWorkConversation } from "./adapters/doubaowork-sessions.js";
-import { buildGeminiCliConversation } from "./adapters/gemini-cli-sessions.js";
+import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js";
 import { buildGenericJsonlConversation } from "./adapters/generic-jsonl-sessions.js";
 import * as J from "./journal.js";
 import { decompress } from "fzstd";
@@ -16,53 +12,13 @@ import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 
-const textOf = (content) => typeof content === "string" ? content : (Array.isArray(content) ? content : [])
-  .filter((b) => ["text", "input_text", "output_text"].includes(b?.type)).map((b) => b.text || "").join("\n");
-
 export function conversationMessages(agent, source, transcriptText = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;
   if (convFromSource) return convFromSource(source, transcriptText);
-  if (agent === "trae") return buildTraeConversation(source);
-  if (agent === "grokbot") return buildGrokBotConversation(source);
-  if (agent === "muse") return buildMuseConversation(source);
-  if (agent === "doubaowork") return buildDoubaoWorkConversation(source);
-  if (agent === "gemini") return buildGeminiCliConversation(source);
   const fmt = AGENTS[agent]?.customTrackingFormat || "";
   if (fmt === "generic-jsonl") return buildGenericJsonlConversation(source);
-  const effAgent = fmt === "claude-jsonl" ? "claude"
-    : fmt === "workbuddy-jsonl" ? "workbuddy"
-    : fmt === "codex-jsonl" ? "codex"
-    : agent;
-  const messages = [];
-  const seen = new Map();
-  for (const line of source.split("\n")) {
-    if (!line) continue;
-    if (effAgent === "dsh" && !line.includes("user/message") && !line.includes("assistant/message")) continue;
-    if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && !line.includes('"user"') && !line.includes('"assistant"')) continue;
-    if (effAgent === "codex" && !line.includes("response_item")) continue;
-    if (effAgent === "workbuddy" && !line.includes('"message"')) continue;
-    let d;
-    try { d = JSON.parse(line); } catch { continue; }
-    let role, text, id;
-    if (effAgent === "dsh" && ["user/message", "assistant/message"].includes(d.type)) {
-      if (d.type === "user/message" && d.data?.source?.kind && d.data.source.kind !== "user") continue;
-      role = d.type === "user/message" ? "user" : "assistant";
-      text = textOf(d.data?.message?.content ?? d.data?.content);
-      id = d.data?.message?.id || d.data?.id;
-    } else if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && ["user", "assistant"].includes(d.type) && !d.isSidechain) {
-      role = d.type; text = textOf(d.message?.content); id = d.uuid;
-    } else if (effAgent === "codex" && d.type === "response_item" && d.payload?.type === "message") {
-      role = d.payload.role; text = textOf(d.payload.content); id = d.payload.id;
-    } else if (effAgent === "workbuddy" && d.type === "message") {
-      role = d.role; text = textOf(d.content); id = d.id;
-    }
-    if (!["user", "assistant"].includes(role) || !text?.trim()) continue;
-    const message = { role, text, at: d.time || Date.parse(d.timestamp) || 0 };
-    const key = id && `${role}:${id}`;
-    if (key && seen.has(key)) messages[seen.get(key)] = message;
-    else { if (key) seen.set(key, messages.length); messages.push(message); }
-  }
-  return messages;
+  if (fmt) return parseStandardJsonlConversation(fmt, source);
+  return [];
 }
 
 export async function readConversation(plugin, session, cache = new Map()) {
@@ -71,34 +27,25 @@ export async function readConversation(plugin, session, cache = new Map()) {
   if (session.agent === "antigravity" && owned?.transport === "acp") return [...(owned.conversation || [])];
   const files = [...(plugin.usage.files?.values() || [])].filter((f) => f.sid === sid && f.agent === session.agent && !f.sub);
   const messages = [];
+  const driver = getDriver(session.agent);
+  const usesSqlite = Boolean(driver?.sqlite) || AGENTS[session.agent]?.customTrackingFormat === "opencode-sqlite";
   for (const file of files) {
-    const isCustomSqlite = AGENTS[session.agent]?.customTrackingFormat === "opencode-sqlite";
-    if ((isCustomSqlite || ["opencode", "qoder", "hermes", "qwenwork", "minimax", "t3code", "cindy", "orca", "teleagent"].includes(session.agent)) && file.path.includes("#")) {
+    if (usesSqlite && file.path.includes("#")) {
       const db = file.path.slice(0, file.path.lastIndexOf("#"));
       const rows = await desktopMessages(db, session.agent, sid);
       messages.push(...rows.filter((m) => m.text.trim()).map(({ role, text, at }) => ({ role, text, at })));
       continue;
     }
-    const kimicodeConv = getDriver("kimicode")?.conversation?.fromSource;
-    if (session.agent === "kimicode" && kimicodeConv) {
-      messages.push(...kimicodeConv(file.path));
-      continue;
-    }
-    if (session.agent === "doubaowork") {
-      messages.push(...buildDoubaoWorkConversation(file.path));
-      continue;
-    }
-    if (session.agent === "gemini") {
-      messages.push(...buildGeminiCliConversation(file.path));
+    if (driver?.conversation?.takesFilePath) {
+      messages.push(...driver.conversation.fromSource(file.path));
       continue;
     }
     const realPath = file.path.includes("#") ? file.path.slice(0, file.path.lastIndexOf("#")) : file.path;
     const stat = await fs.promises.stat(realPath);
     let entry = cache.get(file.path);
-    if (session.agent === "cursor") {
+    if (driver?.conversation?.readTranscript) {
       const rawText = await fs.promises.readFile(realPath, "utf8");
-      const readTranscript = getDriver("cursor")?.conversation?.readTranscript;
-      const tr = readTranscript ? await readTranscript(rawText, file.cursor?.transcript || "") : { path: "", mtime: 0, size: 0, text: "" };
+      const tr = await driver.conversation.readTranscript(rawText, file.cursor?.transcript || "");
       if (!entry || entry.mtime !== stat.mtimeMs || entry.size !== stat.size || entry.tp !== tr.path || entry.tMtime !== tr.mtime || entry.tSize !== tr.size) {
         entry = {
           mtime: stat.mtimeMs,
@@ -106,7 +53,7 @@ export async function readConversation(plugin, session, cache = new Map()) {
           tp: tr.path,
           tMtime: tr.mtime,
           tSize: tr.size,
-          messages: conversationMessages("cursor", rawText, tr.text),
+          messages: conversationMessages(session.agent, rawText, tr.text),
         };
         cache.set(file.path, entry);
       }

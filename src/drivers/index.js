@@ -1,11 +1,51 @@
-// Registered vertical agent drivers (Strangler Fig entry point).
+// Registered vertical agent drivers (all 21 built-in agents in AGENT_ORDER).
 
 import { driverRegistryMap, registerDriver } from "./driver-contract.js";
-import { kimicodeDriver } from "./kimicode.js";
+import { claudeDriver } from "./claude.js";
+import { codexDriver } from "./codex.js";
+import { workbuddyDriver } from "./workbuddy.js";
+import { dshDriver } from "./dsh.js";
+import { antigravityDriver } from "./antigravity.js";
+import { opencodeDriver } from "./opencode.js";
+import { qoderDriver } from "./qoder.js";
 import { hermesDriver } from "./hermes.js";
+import { minimaxDriver } from "./minimax.js";
+import { qwenworkDriver } from "./qwenwork.js";
+import { teleagentDriver } from "./teleagent.js";
 import { cursorDriver } from "./cursor.js";
+import { traeDriver } from "./trae.js";
+import { grokbotDriver } from "./grokbot.js";
+import { t3codeDriver } from "./t3code.js";
+import { cindyDriver } from "./cindy.js";
+import { orcaDriver } from "./orca.js";
+import { museDriver } from "./muse.js";
+import { kimicodeDriver } from "./kimicode.js";
+import { doubaoworkDriver } from "./doubaowork.js";
+import { geminiDriver } from "./gemini.js";
 
-for (const driver of [kimicodeDriver, hermesDriver, cursorDriver]) {
+for (const driver of [
+  claudeDriver,
+  codexDriver,
+  workbuddyDriver,
+  dshDriver,
+  antigravityDriver,
+  opencodeDriver,
+  qoderDriver,
+  hermesDriver,
+  minimaxDriver,
+  qwenworkDriver,
+  teleagentDriver,
+  cursorDriver,
+  traeDriver,
+  grokbotDriver,
+  t3codeDriver,
+  cindyDriver,
+  orcaDriver,
+  museDriver,
+  kimicodeDriver,
+  doubaoworkDriver,
+  geminiDriver,
+]) {
   registerDriver(driver);
 }
 
