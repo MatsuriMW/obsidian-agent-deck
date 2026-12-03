@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.16.0**（2026-12-04）｜ 管辖模块：`src/styles/`、`src/ui-reactive.js`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/dashboard*.js`、`src/workbench-modal.js`、`src/editor.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
+> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/styles/`、`src/ui-reactive.js`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/dashboard*.js`、`src/workbench-modal.js`、`src/editor.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 

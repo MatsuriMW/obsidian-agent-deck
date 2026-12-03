@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0
+
+- **微内核与全量 21 家垂直驱动**：新增 `src/kernel/`（`TypedEventBus` + 5 个 Bounded Context 与 `bindContextFacade`），消除 `src/main.js` 手工转发壳（`630` → `334` 行），跨文件 `plugin.<prop>` 从 281 降至 `< 20`，DAG 深度由 25 降至 17；全量 21 家内置 Agent 迁入 `src/drivers/` 并接入 `test/driver-contract.test.mjs` 统一契约测试。
+- **本地 SQLite 状态库与 Worker 离主线程扫描**：引入 `~/.agent-deck/state.sqlite`（`src/local-state-db.js`，`LOCAL_STATE_DB_VERSION = 1`）承接 `jobs` / `autoLogState` / `autoLogSeen` / `workbenchWaves` / `lastScan` 与增量扫描缓存，Vault `data.json` 仅保留配置；新增 `src/scan-worker.js` 离线扫描与 `FTS_SCHEMA_VERSION = 4` 统一索引，同步压缩构建内嵌资源体积（`main.js` ~2.9MB）。
+- **键值 DOM 协调与原生菜单栏 Socket IPC**：`src/ui-reactive.js` 替换 `dashboard.js` 与 `workbench-modal.js` 全量重绘以保护拖拽与 IME 输入；macOS 菜单栏拆分为 `src/menubar/*.swift`（`scripts/sync-menubar-swift.mjs` 自动合成）并切换 `src/menubar-ipc.js` Unix Domain Socket NDJSON IPC（`p95 < 15ms`）。
+- **AI 上下文质量与反饱和对抗评测**：落地 L0/L1/L2 `matchVerbatimQuote()` 与 `verifyMemoryCitations()` 逐字引文核验（零迁移兼容旧版 `原文：` 与原生 `[^id]` 脚注，CLI v21 / MCP v20）；补齐 `verified[]` 四维正交字段与 `machine-confirmed` 可信度分级；[`scripts/eval-context.mjs`](scripts/eval-context.mjs) 扩至 5,000 篇对抗语料 `p95 < 30ms` 门禁及 `evidence`、`orthogonal` 双重反饱和校验（总计 136 套测试全通）。
+
 ## 1.16.0
 
 - **自定义追踪源（Custom Tracking Sources）**: 设置页「记录 → 来源与扫描」新增自定义追踪源，支持一键 **「扫描发现」** 自动识别本机家目录隐藏目录、系统应用数据目录及 `~/.agent-deck/custom-events/` 中的 **Claude JSONL / OpenCode·千问办公 SQLite / WorkBuddy JSONL / Codex JSONL / 通用 JSONL 事件流** 五类格式（自动跳过加密库与内置目录）；支持选目录自动嗅探格式与 **「复制接入 Prompt 给 AI」**（兼容极简 JSONL 与 Hook stdin JSON 透传），并在卡片实时展示文件/会话诊断状态（`USAGE_CACHE_VERSION = 34`）。

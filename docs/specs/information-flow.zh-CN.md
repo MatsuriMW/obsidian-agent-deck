@@ -1,6 +1,6 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 基线：**v1.16.0**（2026-12-04）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 基线：**v1.17.0**（2026-12-04）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/reply-*.js`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。

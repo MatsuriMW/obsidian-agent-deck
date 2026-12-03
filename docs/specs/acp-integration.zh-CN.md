@@ -1,6 +1,6 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.16.0**（2026-12-04）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
+> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
 > 21 家内置 Agent 的逐家读取来源与交接边界见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5，此处仅约束协议接入原则与运行边界（不重复铺表）。
 
 ## 新 Agent 接入三原则与垂直驱动
