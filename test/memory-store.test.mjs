@@ -891,3 +891,62 @@ test("常驻画像投影：isReservedMemoryFile、memoryBase、候选推荐与�
   assert.ok(!md1.includes("AI 临时记录"));
   assert.ok(!md1.includes("私密条目"));
 });
+
+test("四维正交 verified[] 往返、machine-confirmed 推导、脚注引文解析与 matchVerbatimQuote", async () => {
+  const { matchVerbatimQuote } = await import("../src/memory-store.js");
+  const serializedMachine = serializeMemoryFile({
+    id: "m-machine-1",
+    kind: "lesson",
+    text: "脚本包升级后必须递增 ASSET_VERSION",
+    status: "proposed",
+    verifiedRecords: [{ by: "machine:eval-suite", at: "2026-12-04" }],
+    date: "2026-12-04",
+  });
+  assert.match(serializedMachine, /^status: proposed$/m);
+  assert.match(serializedMachine, /^verified:\n {2}- by: "machine:eval-suite"\n {4}at: 2026-12-04$/m);
+  const parsedMachine = parseMemoryFile(serializedMachine);
+  assert.equal(parsedMachine.verified, false);
+  assert.equal(parsedMachine.verifiedBy, "machine:eval-suite");
+  assert.equal(parsedMachine.verifiedAt, "2026-12-04");
+  assert.deepEqual(parsedMachine.verifiedRecords, [{ by: "machine:eval-suite", at: "2026-12-04" }]);
+  assert.equal(parsedMachine.trust, "machine-confirmed");
+
+  const fnNote = [
+    "---",
+    "id: m-fn-1",
+    'title: "合并记忆时保留脚注溯源引文"',
+    "kind: preference",
+    "state: 有效",
+    "verified:",
+    "  - by: machine:precheck",
+    "    at: 2026-12-03",
+    "  - by: human:chenchen",
+    "    at: 2026-12-04",
+    "date: 2026-12-04",
+    "---",
+    "",
+    "合并记忆时保留脚注溯源引文 [^src1]",
+    "",
+    '[^src1]: [[日记/2026_12_04#^mem-fn01]] "合并记忆时务必保留脚注溯源！"',
+  ].join("\n");
+  const parsedFn = parseMemoryFile(fnNote);
+  assert.equal(parsedFn.verified, true);
+  assert.equal(parsedFn.trust, "human-reviewed");
+  assert.equal(parsedFn.verifiedBy, "human:chenchen");
+  assert.equal(parsedFn.verifiedRecords.length, 2);
+  assert.equal(parsedFn.footnotes.length, 1);
+  assert.deepEqual(parsedFn.footnotes[0], {
+    id: "src1",
+    raw: '[[日记/2026_12_04#^mem-fn01]] "合并记忆时务必保留脚注溯源！"',
+    ref: "日记/2026_12_04#^mem-fn01",
+    target: "日记/2026_12_04",
+    blockId: "mem-fn01",
+    quote: "合并记忆时务必保留脚注溯源！",
+  });
+
+  assert.equal(matchVerbatimQuote("合并记忆时务必保留脚注溯源！", "- **约定**：[[Obsidian|合并记忆]]时务必保留`脚注溯源`, 禁止丢弃 ^mem-fn01"), true);
+  assert.equal(matchVerbatimQuote("verified_by 字段不要丢失", "- 检查 `verified_by` 字段不要丢失"), true);
+  assert.equal(matchVerbatimQuote("字", "单字匹配应当拒绝"), false);
+  assert.equal(matchVerbatimQuote("排序", "- 信息流块排序"), true);
+  assert.equal(matchVerbatimQuote("不要保留脚注溯源", "- 合并记忆时务必保留脚注溯源"), false);
+});

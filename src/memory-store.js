@@ -200,6 +200,7 @@ export function serializeMemoryFile({
   verified = false,
   verifiedBy = "",
   verifiedAt = "",
+  verifiedRecords = [],
   alwaysInject = false,
   scopePending = false,
   verdict = "",
@@ -208,15 +209,25 @@ export function serializeMemoryFile({
   staleAfter = "",
   private: isPrivate = false,
 }) {
+  const rawRecords = Array.isArray(verifiedRecords) && verifiedRecords.length
+    ? verifiedRecords
+    : (Array.isArray(verified) ? verified : []);
+  const cleanVerifiedRecords = rawRecords
+    .map((rec) => (typeof rec === "string" ? { by: oneLine(rec), at: "" } : { by: oneLine(rec?.by), at: oneLine(rec?.at) }))
+    .filter((rec) => rec.by);
+  const isHumanVerified = cleanVerifiedRecords.length
+    ? cleanVerifiedRecords.some((rec) => rec.by.toLowerCase().startsWith("human:"))
+    : (verified === true && !/^(?:machine|ai|tool):/i.test(oneLine(verifiedBy)));
+  const hasAnyVerified = cleanVerifiedRecords.length > 0 || verified === true;
   const rawStatus = oneLine(status).toLowerCase();
   const cleanState = MEMORY_STATES.includes(state) ? state : (STATUS_TO_STATE[rawStatus] || "有效");
-  const cleanStatus = (cleanState === "有效" && verified !== true && rawStatus === "proposed")
+  const cleanStatus = (cleanState === "有效" && !isHumanVerified && rawStatus === "proposed")
     ? "proposed"
     : (STATE_TO_STATUS[cleanState] || "active");
   const cleanProv = deriveProvenance(sources, provenance);
   const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase())
     ? oneLine(verdict).toLowerCase()
-    : (kind === "pattern" ? (verified ? "confirmed" : "pending") : "");
+    : (kind === "pattern" ? (hasAnyVerified ? "confirmed" : "pending") : "");
   const cleanConcepts = (Array.isArray(concepts) ? concepts : []).map(oneLine).filter(Boolean);
   const cleanExtends = (Array.isArray(extendsLinks) ? extendsLinks : []).map(oneLine).filter(Boolean);
   const cleanConflicts = (Array.isArray(conflictsWith) ? conflictsWith : []).map(oneLine).filter(Boolean);
@@ -249,7 +260,13 @@ export function serializeMemoryFile({
   if (cleanTags.length) lines.push("tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`));
   if (cleanProv) lines.push(`provenance: ${cleanProv}`);
   if (oneLine(generatedBy)) lines.push(`generated_by: ${yamlScalar(generatedBy)}`);
-  if (verified === true) {
+  if (cleanVerifiedRecords.length) {
+    lines.push("verified:");
+    for (const rec of cleanVerifiedRecords) {
+      lines.push(`  - by: ${yamlScalar(rec.by)}`);
+      if (rec.at) lines.push(`    at: ${yamlScalar(rec.at)}`);
+    }
+  } else if (verified === true) {
     lines.push("verified: true");
     if (oneLine(verifiedBy)) lines.push(`verified_by: ${yamlScalar(verifiedBy)}`);
     if (oneLine(verifiedAt)) lines.push(`verified_at: ${yamlScalar(verifiedAt)}`);
@@ -279,6 +296,124 @@ function parseInlineObject(raw) {
     if (m) out[m[1]] = unYamlStr(m[2]);
   }
   return out;
+}
+
+function parseInlineArrayObjects(raw) {
+  const s = oneLine(raw);
+  if (!s.startsWith("[") || !s.endsWith("]")) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return [];
+  const items = [];
+  for (const part of inner.match(/\{[^}]*\}|[^,]+/g) || []) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const obj = parseInlineObject(trimmed);
+    if (obj?.by) items.push({ by: oneLine(obj.by), at: oneLine(obj.at) });
+    else if (!trimmed.startsWith("{")) items.push({ by: unYamlStr(trimmed), at: "" });
+  }
+  return items;
+}
+
+function parseVerifiedRecords(meta, verifiedRawList = []) {
+  const out = [];
+  const seen = new Set();
+  const push = (by, at = "") => {
+    const cleanBy = oneLine(by);
+    const cleanAt = oneLine(at);
+    if (!cleanBy || cleanBy === "true" || cleanBy === "false") return;
+    const k = `${cleanBy.toLowerCase()}|${cleanAt}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ by: cleanBy, at: cleanAt });
+  };
+  if (typeof meta.verified === "string") {
+    const arr = parseInlineArrayObjects(meta.verified);
+    if (arr) for (const r of arr) push(r.by, r.at);
+    const obj = parseInlineObject(meta.verified);
+    if (obj?.by) push(obj.by, obj.at);
+    if (/^(?:human|machine|ai|tool):/i.test(meta.verified.trim())) push(meta.verified, meta.verified_at);
+  }
+  for (const row of verifiedRawList) {
+    const raw = oneLine(row?.raw);
+    const obj = parseInlineObject(raw);
+    if (obj?.by) { push(obj.by, obj.at || row?.sub?.at); continue; }
+    const byMatch = /^by:\s*(.+)$/.exec(raw);
+    if (byMatch) { push(unYamlStr(byMatch[1]), row?.sub?.at || ""); continue; }
+    if (row?.sub?.by) { push(row.sub.by, row.sub.at || ""); continue; }
+    if (raw && !raw.includes(": ")) push(unYamlStr(raw), row?.sub?.at || "");
+    else if (/^(?:human|machine|ai|tool):/i.test(raw)) push(raw, row?.sub?.at || "");
+  }
+  if (!out.length && (meta.verified_by || meta.verified_by_child)) {
+    push(meta.verified_by || meta.verified_by_child, meta.verified_at || meta.verified_at_child);
+  }
+  return out;
+}
+
+function parseFootnotes(bodyLines = []) {
+  const out = [];
+  let inFence = false;
+  for (const line of bodyLines || []) {
+    const trimmed = String(line || "").trim();
+    if (/^(?:`{3,}|~{3,})/.test(trimmed)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const m = /^\[\^([A-Za-z0-9_-]+)\]:\s*(.+)$/.exec(trimmed);
+    if (!m) continue;
+    const raw = m[2].trim();
+    const linkMatch = /^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/.exec(raw);
+    const ref = linkMatch ? linkMatch[1].trim() : "";
+    const hashIdx = ref.indexOf("#");
+    const target = (hashIdx >= 0 ? ref.slice(0, hashIdx) : ref).trim();
+    const blockId = /#\^([A-Za-z0-9-]+)$/.exec(ref)?.[1] || "";
+    let rest = linkMatch ? raw.slice(linkMatch[0].length).trim() : raw;
+    let quote = "";
+    const legacyQuote = /(?:^|[；;])原文：([\s\S]+)$/.exec(rest);
+    if (legacyQuote) {
+      quote = legacyQuote[1].trim();
+    } else {
+      rest = rest.replace(/^（[^）]*）\s*/, "").replace(/^[\s—–\-:：,，;；]+/, "").trim();
+      const qm = /^["'“「『]([\s\S]*?)["'”」』]$/.exec(rest);
+      quote = qm ? qm[1].trim() : rest;
+    }
+    out.push({ id: m[1], raw, ref, target, blockId, quote });
+  }
+  return out;
+}
+
+function normalizeQuoteText(text, { compact = false } = {}) {
+  const s = String(text || "").normalize("NFKC")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/%%[\s\S]*?%%/g, " ")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, " ")
+    .replace(/\s+\^[A-Za-z0-9-]+(?=\r?\n|$)/g, "")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*~]|__(?=\S)|(?<=\S)__|(?<![a-z0-9])_|_(?![a-z0-9])/gi, "")
+    .replace(/[“”「」『』]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[，,]/g, ",")
+    .replace(/[。．.]/g, ".")
+    .replace(/[：:]/g, ":")
+    .replace(/[；;]/g, ";")
+    .replace(/[！!]/g, "!")
+    .replace(/[？?]/g, "?")
+    .replace(/[（(]/g, "(")
+    .replace(/[）)]/g, ")")
+    .replace(/^[….\s"'`]+|[….\s"'`]+$/g, "")
+    .toLowerCase();
+  if (compact) return s.replace(/[\s\p{P}\p{S}]+/gu, "");
+  return s.replace(/\s+/g, " ").trim();
+}
+
+export function matchVerbatimQuote(quote, sourceText) {
+  const compactQuote = normalizeQuoteText(quote, { compact: true });
+  if (compactQuote.length < 2) return false;
+  const normQuote = normalizeQuoteText(quote);
+  const normSource = normalizeQuoteText(sourceText);
+  if (!normQuote || !normSource) return false;
+  if (normSource.includes(normQuote)) return true;
+  if (compactQuote.length < 4) return false;
+  return normalizeQuoteText(sourceText, { compact: true }).includes(compactQuote);
 }
 
 function parseTagsValue(raw) {
@@ -318,20 +453,30 @@ export function parseMemoryFile(content) {
   const { fmLines, bodyLines } = sliceFrontmatter(content);
   if (!fmLines) return null;
   const meta = {};
+  const verifiedRawList = [];
   let list = "";
   for (const line of fmLines) {
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) { const key = m[1]; list = m[2] ? "" : key; meta[key] = m[2] ? unYamlStr(m[2]) : []; continue; }
     const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr(item[1]));
+    if (item && Array.isArray(meta[list])) {
+      const val = unYamlStr(item[1]);
+      meta[list].push(val);
+      if (list === "verified") verifiedRawList.push({ raw: val, sub: {} });
+      continue;
+    }
     const sub = /^\s+([A-Za-z_][\w-]*):\s*(.+)$/.exec(line);
-    if (sub && Array.isArray(meta[list]) && !meta[list].length) {
-      meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
+    if (sub && Array.isArray(meta[list])) {
+      if (list === "verified" && verifiedRawList.length) {
+        verifiedRawList[verifiedRawList.length - 1].sub[sub[1]] = unYamlStr(sub[2]);
+      } else if (!meta[list].length) {
+        meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
+      }
     }
   }
   const str = (v) => (typeof v === "string" ? v.trim() : "");
   const body = bodyLines;
-  const bodyText = body.find((l) => l.trim() && l.trim() !== "## 证据")?.trim() || "";
+  const bodyText = body.find((l) => l.trim() && l.trim() !== "## 证据" && !/^\[\^[^\]]+\]:/.test(l.trim()))?.trim() || "";
   const title = str(meta.title);
   const typeRaw = str(meta.type);
   const kindRaw = str(meta.kind);
@@ -345,17 +490,21 @@ export function parseMemoryFile(content) {
   if (!kind || !text) return null;
 
   const genObj = parseInlineObject(meta.generated);
+  const verifiedRecords = parseVerifiedRecords(meta, verifiedRawList);
+  const humanRecord = verifiedRecords.find((r) => r.by.toLowerCase().startsWith("human:")) || null;
+  const firstRecord = verifiedRecords[0] || null;
   const verObj = parseInlineObject(meta.verified);
   const verFirst = Array.isArray(meta.verified) ? String(meta.verified[0] || "") : "";
-  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
-  const verifiedAt = str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
-  const verified = str(meta.verified).toLowerCase() === "true" || Boolean(verifiedBy) || Boolean(verObj?.by);
+  const verifiedBy = humanRecord?.by || firstRecord?.by || str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
+  const verifiedAt = humanRecord?.at || firstRecord?.at || str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
+  const verified = Boolean(humanRecord) || (str(meta.verified).toLowerCase() === "true" && verifiedRecords.length === 0);
   const state = MEMORY_STATES.includes(stateRaw) ? stateRaw : (STATUS_TO_STATE[statusRaw] || "有效");
   const status = statusRaw || STATE_TO_STATUS[state] || "active";
   const sources = Array.isArray(meta.sources) ? meta.sources.filter(Boolean) : [];
   const provenance = deriveProvenance(sources, str(meta.provenance));
   const verdictRaw = str(meta.verdict).toLowerCase();
-  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : (kind === "pattern" ? (verified ? "confirmed" : "pending") : "");
+  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : (kind === "pattern" ? (verified || verifiedRecords.length > 0 ? "confirmed" : "pending") : "");
+  const footnotes = parseFootnotes(body);
   const entry = {
     id: idRaw || memoryIdOf(text),
     kind,
@@ -374,6 +523,7 @@ export function parseMemoryFile(content) {
     verified,
     verifiedBy,
     verifiedAt,
+    verifiedRecords,
     alwaysInject: str(meta.always_inject).toLowerCase() === "true",
     provenance,
     generatedBy: str(meta.generated_by) || str(genObj?.by) || str(meta.generated_by_child),
@@ -397,6 +547,7 @@ export function parseMemoryFile(content) {
     supersedes: Array.isArray(meta.supersedes) ? meta.supersedes.filter(Boolean) : [],
     supersededBy: str(meta.superseded_by),
     extends: Array.isArray(meta.extends) ? meta.extends.filter(Boolean) : [],
+    footnotes,
     evidence: [],
   };
   const ev = body.findIndex((l) => l.trim() === "## 证据");
@@ -436,7 +587,7 @@ export function reconcileMemoryFile(content, { today = "" } = {}) {
   }
 
   const title = oneLine(meta.title);
-  const firstBodyIdx = bodyLines.findIndex((l) => l.trim() && l.trim() !== "## 证据");
+  const firstBodyIdx = bodyLines.findIndex((l) => l.trim() && l.trim() !== "## 证据" && !/^\[\^[^\]]+\]:/.test(l.trim()));
   const bodyText = firstBodyIdx >= 0 ? oneLine(bodyLines[firstBodyIdx]) : "";
   const idNow = oneLine(meta.id);
   let text = bodyText || title;
@@ -649,7 +800,7 @@ export function renderMemoryIndex(entries = [], at = "") {
       const proj = e.project ? `[${e.project}] ` : "";
       const trust = deriveTrustLevel(e);
       const stale = isMemoryStale(e);
-      const mark = stale ? "⚠过期 " : trust === "human-reviewed" ? (e.alwaysInject ? "✓★ " : "✓ ") : trust === "ai-derived" ? "[AI未确认] " : "";
+      const mark = stale ? "⚠过期 " : trust === "human-reviewed" ? (e.alwaysInject ? "✓★ " : "✓ ") : trust === "machine-confirmed" ? "[机器核验] " : trust === "ai-derived" ? "[AI未确认] " : "";
       const conceptLabels = (Array.isArray(e.concepts) ? e.concepts : [])
         .map((c) => String(c || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim())
         .filter(Boolean);

@@ -753,3 +753,85 @@ test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJ
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("context-core L0/L1/L2 CLI read + MCP memory_read/memory_search(--trust machine / with_source) 集成核验", async () => {
+  const { clearMemoryCache } = await import("../src/context-core/memory-ops.js");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-l012-"));
+  const vault = path.join(tmp, "vault");
+  const memDir = path.join(vault, "Agent Deck", "记忆");
+  fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "日记"), { recursive: true });
+  fs.mkdirSync(memDir, { recursive: true });
+  try {
+    fs.writeFileSync(
+      path.join(vault, "日记", "2026_12_04.md"),
+      "- **架构红线**：纯 Node 内核严禁引入 [[obsidian|Obsidian]] 运行时 ^mem-cc01\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "2026-12-04-fn.md"),
+      [
+        "---",
+        "id: m-cc01",
+        'title: "纯 Node 内核必须保持零 Obsidian 依赖"',
+        "kind: lesson",
+        "state: 有效",
+        "status: active",
+        "verified:",
+        "  - by: machine:ci-check",
+        "    at: 2026-12-04",
+        "date: 2026-12-04",
+        "---",
+        "",
+        "纯 Node 内核必须保持零 Obsidian 依赖 [^1]",
+        "",
+        '[^1]: [[日记/2026_12_04#^mem-cc01]] "纯 Node 内核严禁引入 Obsidian 运行时"',
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "2026-12-04-bad.md"),
+      [
+        "---",
+        "id: m-ba01",
+        'title: "篡改引文的核验失败样例"',
+        "kind: fact",
+        "state: 有效",
+        "date: 2026-12-04",
+        "sources:",
+        '  - "[[日记/2026_12_04#^mem-cc01]]（用户日志，第 1—1 行）；原文：允许直接引入 Obsidian"',
+        "---",
+        "",
+        "篡改引文的核验失败样例",
+      ].join("\n"),
+      "utf8",
+    );
+
+    clearMemoryCache();
+    const cliOut = execFileSync(process.execPath, [CLI_SCRIPT, "read", "m-cc01", "--vault", vault], { encoding: "utf8" });
+    assert.match(cliOut, /可信度：machine-confirmed/);
+    assert.match(cliOut, /证据核验：L2（逐字核验通过 1\/1）/);
+
+    const mcp = createMcpServer({ vault });
+    const searchRes = mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "Node 内核 Obsidian", trust: "machine", with_source: true } },
+    });
+    const searchText = searchRes.result.content[0].text;
+    assert.match(searchText, /\[机器核验\]/);
+    assert.match(searchText, /原文摘录：\[\[日记\/2026_12_04#\^mem-cc01\]\]/);
+
+    const badRead = mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "memory_read", arguments: { ref: "m-ba01" } },
+    });
+    assert.match(badRead.result.content[0].text, /证据核验：无法核实（1\/1：引文不匹配）/);
+  } finally {
+    clearMemoryCache();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

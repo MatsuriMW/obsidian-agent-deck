@@ -59,6 +59,8 @@ import {
   formatVaultRelated,
   loadVaultAliasMap,
   resolveMemorySourceExcerpt,
+  verifyMemoryCitations,
+  formatCitationVerification,
 } from "./vault-ops.js";
 import {
   DSH_RECALL_HOOK_ID,
@@ -137,10 +139,10 @@ const usage = () =>
     '  node memory-query.mjs index [--kind K] [--project P] [--k 30] [--vault /库根]',
     '  node memory-query.mjs glossary [关键词] --project P [--history] [--vault /库根]',
     '  node memory-query.mjs profile [--project P] [--code] [--vault /库根]',
-    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|user|ai] [--with-source] [--include-stale] [--all] [--vault /库根]',
+    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|machine|user|ai] [--with-source] [--include-stale] [--all] [--vault /库根]',
     "  node memory-query.mjs graph <记忆文件名/ID/概念名> [--depth 2] [--vault /库根]",
     "  node memory-query.mjs read <记忆文件名或ID> [--vault /库根]",
-    "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|user|ai] [--vault /库根]",
+    "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|machine|user|ai] [--vault /库根]",
     "  node memory-query.mjs stats [--vault /库根]",
     '  node memory-query.mjs vault-find "关键词" [--k 8] [--domain D] [--type T] [--tag TG] [--no-fulltext] [--vault /库根]',
     "  node memory-query.mjs vault-outline <笔记名/路径> [--vault /库根]",
@@ -520,7 +522,8 @@ export function run(argv, { start } = {}) {
       extendedBy: readIndexes.extendedBy?.get(hit.id) || readIndexes.extendedBy?.get(hit.name) || [],
       neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed }),
     };
-    return { code: 0, out: [formatRead(hit), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
+    const verification = formatCitationVerification(verifyMemoryCitations(vault, hit, { indexOpts }));
+    return { code: 0, out: [formatRead(hit, { verification }), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
   }
 
   return { code: 2, out: `不认识的动词：${verb}\n${usage()}` };

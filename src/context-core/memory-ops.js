@@ -83,6 +83,8 @@ const LABEL_BY_KIND = MEMORY_KINDS;
 const TRUST_ALIASES = {
   human: "human-reviewed",
   "human-reviewed": "human-reviewed",
+  machine: "machine-confirmed",
+  "machine-confirmed": "machine-confirmed",
   user: "user-authored",
   "user-authored": "user-authored",
   ai: "ai-derived",
@@ -620,7 +622,7 @@ export const formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const staleBadge = isMemoryStale(entry) ? " [已过复核期]" : "";
   const archBadge = entry.archived ? " [已归档]" : "";
-  const verifiedBadge = tLevel === "human-reviewed" ? (entry.alwaysInject ? " ✓ [常驻]" : " ✓") : tLevel === "ai-derived" ? " [AI提炼·未确认]" : "";
+  const verifiedBadge = tLevel === "human-reviewed" ? (entry.alwaysInject ? " ✓ [常驻]" : " ✓") : tLevel === "machine-confirmed" ? " [机器核验]" : tLevel === "ai-derived" ? " [AI提炼·未确认]" : "";
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "无日期"}${entry.eventDate && entry.eventDate !== entry.date ? `（发生 ${entry.eventDate}）` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
@@ -654,12 +656,12 @@ export const formatEntry = (entry, why = [], extra = {}) => {
   return rows.join("\n");
 };
 
-export function formatRead(entry) {
+export function formatRead(entry, { verification = "" } = {}) {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const rows = [
     `记忆：${entry.text}`,
     `文件：${entry.path}`,
-    `类型：${entry.type || entry.kind}　状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）　可信度：${tLevel}　日期：${entry.date || "无"}${entry.eventDate ? `　发生日期：${entry.eventDate}` : ""}${entry.project ? `　项目：${entry.project}` : ""}${entry.verified ? "　已验证" : ""}${entry.alwaysInject ? "　常驻画像" : ""}`,
+    `类型：${entry.type || entry.kind}　状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）　可信度：${tLevel}　日期：${entry.date || "无"}${entry.eventDate ? `　发生日期：${entry.eventDate}` : ""}${entry.project ? `　项目：${entry.project}` : ""}${entry.verified ? "　已验证" : tLevel === "machine-confirmed" ? "　机器核验" : ""}${entry.alwaysInject ? "　常驻画像" : ""}`,
   ];
   if (entry.description) rows.push(`描述：${entry.description}`);
   if (entry.tags?.length) rows.push(`标签：${entry.tags.join("、")}`);
@@ -670,8 +672,10 @@ export function formatRead(entry) {
   if (entry.conflictsWith?.length) rows.push(`冲突：${entry.conflictsWith.join("、")}`);
   const links = entry.sources.map(sourceLink).filter(Boolean);
   if (links.length) rows.push("来源：", ...links.map((l) => `- ${l}`));
+  if (entry.footnotes?.length) rows.push("脚注：", ...entry.footnotes.map((fn) => `- [^${fn.id}]: ${fn.raw}`));
   rows.push("正文：", entry.text);
   if (entry.evidence.length) rows.push("证据：", ...entry.evidence.map((e) => `- ${e}`));
+  if (verification) rows.push(`证据核验：${verification}`);
   return rows.join("\n");
 }
 
@@ -727,7 +731,7 @@ export function formatIndex(entries = [], { kind = "", project = "", limit = 30 
   const sorted = [...filtered].sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || String(b.date).localeCompare(String(a.date)));
   const rows = sorted.slice(0, Math.max(1, limit)).map((e) => {
     const tLevel = e.trust || deriveTrustLevel(e);
-    const mark = isMemoryStale(e) ? "⚠ " : tLevel === "human-reviewed" ? "✓ " : tLevel === "ai-derived" ? "[AI] " : "";
+    const mark = isMemoryStale(e) ? "⚠ " : tLevel === "human-reviewed" ? "✓ " : tLevel === "machine-confirmed" ? "[机] " : tLevel === "ai-derived" ? "[AI] " : "";
     const proj = e.project ? `[${e.project}] ` : "";
     return `- ${e.date || "—"} [${e.type || e.kind}] ${mark}${proj}${e.text} (${e.name})`;
   });

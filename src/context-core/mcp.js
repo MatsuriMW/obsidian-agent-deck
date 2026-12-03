@@ -39,6 +39,8 @@ import {
   formatVaultRelated,
   loadVaultAliasMap,
   resolveMemorySourceExcerpt,
+  verifyMemoryCitations,
+  formatCitationVerification,
 } from "./vault-ops.js";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -95,7 +97,7 @@ const MEMORY_TOOLS = [
         since: { type: "string", description: "起始日期 YYYY-MM-DD" },
         until: { type: "string", description: "结束日期 YYYY-MM-DD" },
         verified_only: { type: "boolean", description: "只看已人工确认的记忆" },
-        trust: { type: "string", enum: ["human", "user", "ai"], description: "按可信度过滤（human=已人工确认 / user=用户日志 / ai=AI提炼）" },
+        trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: "按可信度过滤（human=已人工确认 / machine=机器核验 / user=用户日志 / ai=AI提炼）" },
         with_source: { type: "boolean", description: "命中后按来源 ^mem-* 块号附带原笔记对应块摘录（Hybrid 模式）" },
         include_stale: { type: "boolean", description: "包含已过复核截止期的记忆" },
         include_proposed: { type: "boolean", description: "包含外部 AI 写入但尚未人工审阅的待审提案（默认不混入）" },
@@ -128,7 +130,7 @@ const MEMORY_TOOLS = [
         since: { type: "string" },
         until: { type: "string" },
         verified_only: { type: "boolean" },
-        trust: { type: "string", enum: ["human", "user", "ai"], description: "按可信度过滤（human=已人工确认 / user=用户日志 / ai=AI提炼）" },
+        trust: { type: "string", enum: ["human", "machine", "user", "ai"], description: "按可信度过滤（human=已人工确认 / machine=机器核验 / user=用户日志 / ai=AI提炼）" },
         include_stale: { type: "boolean", description: "包含已过复核截止期的有效记忆（默认包含）" },
         include_proposed: { type: "boolean", description: "包含外部 AI 写入但尚未人工审阅的待审提案（默认不混入）" },
         include_inactive: { type: "boolean", description: "包含已被替代/已归档的历史条目" },
@@ -388,7 +390,8 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         extendedBy: readActiveIdx.extendedBy?.get(hit.id) || readActiveIdx.extendedBy?.get(hit.name) || [],
         neighbors: neighborsOf(active, hit, { vault: root, limit: 2, indexes: readActiveIdx, includeProposed }),
       };
-      const out = [formatRead(hit), formatEntry(hit, [], extras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n");
+      const verification = formatCitationVerification(verifyMemoryCitations(root, hit, { indexOpts }));
+      const out = [formatRead(hit, { verification }), formatEntry(hit, [], extras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n");
       return { content: [{ type: "text", text: out }] };
     }
 

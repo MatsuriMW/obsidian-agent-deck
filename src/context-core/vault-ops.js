@@ -5,7 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../outline.js";
 import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, terms } from "../memory-query-core.js";
-import { parseSourceLine } from "../memory-store.js";
+import { matchVerbatimQuote, parseSourceLine } from "../memory-store.js";
 import { buildConceptAliasMap, normalizeLinkName } from "../memory-graph.js";
 import { mcpSettingsOf, memoryDirOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
@@ -841,28 +841,150 @@ export function loadVaultAliasMap(vault, indexOpts = {}) {
   });
 }
 
-// Hybrid 原文块联动：按记忆 sources 的 [[笔记#^mem-*]] 锚点读取原笔记片段，受隐私闸门约束。
+function collectCitationClaims(entry) {
+  const claims = [];
+  const seen = new Set();
+  const push = (claim) => {
+    if (!claim?.ref) return;
+    const key = `${claim.ref}|${claim.quote || ""}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    claims.push(claim);
+  };
+  for (const fn of Array.isArray(entry?.footnotes) ? entry.footnotes : []) {
+    if (!fn?.ref) continue;
+    push({
+      id: `[^${fn.id}]`,
+      ref: fn.ref,
+      target: fn.target || fn.ref.split("#")[0].trim(),
+      blockId: fn.blockId || "",
+      sourceKind: "",
+      from: 0,
+      to: 0,
+      quote: String(fn.quote || "").trim(),
+      quoted: Boolean(String(fn.quote || "").trim()),
+      anchored: fn.ref.includes("#^"),
+    });
+  }
+  for (const raw of Array.isArray(entry?.sources) ? entry.sources : []) {
+    const parsed = parseSourceLine(raw);
+    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim() || "";
+    if (!ref) continue;
+    push({
+      id: parsed.blockId ? `^${parsed.blockId}` : ref,
+      ref,
+      target: parsed.target || ref.split("#")[0].trim(),
+      blockId: parsed.blockId || "",
+      sourceKind: parsed.kind || "",
+      from: Number(parsed.from) || 0,
+      to: Number(parsed.to) || 0,
+      quote: String(parsed.quote || "").trim(),
+      quoted: Boolean(parsed.quoted && String(parsed.quote || "").trim()),
+      anchored: ref.includes("#^"),
+    });
+  }
+  return claims;
+}
+
+const VERIFY_REASON_LABELS = {
+  "anchor-drifted": "锚点漂移",
+  "quote-mismatch": "引文不匹配",
+  "private-blocked": "私密受限",
+  "source-missing": "来源缺失",
+};
+
+// L0/L1/L2 证据链核验：复用 vaultRead 隐私闸门与 matchVerbatimQuote 逐字比对。
+export function verifyMemoryCitations(vault, entry, { indexOpts = {}, maxLines = 120, maxChars = 6000 } = {}) {
+  if (!vault || !entry || entry.private) {
+    return { level: "L0", unverifiable: false, verifiedCount: 0, anchoredCount: 0, unverifiableCount: 0, items: [] };
+  }
+  const claims = collectCitationClaims(entry).slice(0, 6);
+  if (!claims.length) {
+    return { level: "L0", unverifiable: false, verifiedCount: 0, anchoredCount: 0, unverifiableCount: 0, items: [] };
+  }
+  const items = [];
+  let verifiedCount = 0;
+  let anchoredCount = 0;
+  let unverifiableCount = 0;
+  for (const claim of claims) {
+    const readOpts = {
+      maxLines,
+      maxChars,
+      indexOpts,
+      ...(/#\^mem-/i.test(claim.ref) || (claim.quoted && claim.sourceKind === "AI 记录") ? { includeAiLogs: true } : {}),
+    };
+    const res = !claim.anchored && claim.from > 0 && claim.to >= claim.from
+      ? vaultRead(vault, `[[${claim.target}]]`, { ...readOpts, startLine: claim.from, endLine: claim.to })
+      : vaultRead(vault, `[[${claim.ref}]]`, readOpts);
+    if (!res?.ok) {
+      unverifiableCount++;
+      const reason = res?.blockedPrivate
+        ? "private-blocked"
+        : (claim.blockId && String(res?.error || "").includes("锚点") ? "anchor-drifted" : "source-missing");
+      items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "unverifiable", level: "unverifiable", reason });
+      continue;
+    }
+    if (claim.quote) {
+      if (matchVerbatimQuote(claim.quote, res.content)) {
+        verifiedCount++;
+        items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "verified", level: "L2", reason: "ok" });
+      } else {
+        unverifiableCount++;
+        items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "unverifiable", level: "unverifiable", reason: "quote-mismatch" });
+      }
+      continue;
+    }
+    anchoredCount++;
+    items.push({ id: claim.id, ref: claim.ref, quote: "", status: "anchored", level: "L1", reason: "anchored-only" });
+  }
+  const level = verifiedCount > 0 ? "L2" : anchoredCount > 0 ? "L1" : "L0";
+  return {
+    level,
+    unverifiable: unverifiableCount > 0,
+    verifiedCount,
+    anchoredCount,
+    unverifiableCount,
+    items,
+  };
+}
+
+export function formatCitationVerification(report) {
+  const items = Array.isArray(report?.items) ? report.items : [];
+  if (!items.length) return "L0（无库内来源）";
+  const verifiedCount = Number(report.verifiedCount) || 0;
+  const anchoredCount = Number(report.anchoredCount) || 0;
+  const unverifiableCount = Number(report.unverifiableCount) || 0;
+  if (unverifiableCount === 0) {
+    if (verifiedCount > 0) return `L2（逐字核验通过 ${verifiedCount}/${items.length}）`;
+    if (anchoredCount > 0) return `L1（来源锚点可达 ${anchoredCount}/${items.length}，无逐字引文）`;
+    return "L0（无库内来源）";
+  }
+  const reasons = [...new Set(items.filter((it) => it.status === "unverifiable").map((it) => VERIFY_REASON_LABELS[it.reason] || it.reason))];
+  const reasonText = reasons.join("、") || "无法核实";
+  const passed = verifiedCount + anchoredCount;
+  return passed > 0
+    ? `${report.level}（通过 ${passed}/${items.length}，另有 ${unverifiableCount} 条无法核实：${reasonText}）`
+    : `无法核实（${unverifiableCount}/${items.length}：${reasonText}）`;
+}
+
+// Hybrid 原文块联动：按记忆 sources / 脚注 的 [[笔记#^mem-*]] 锚点读取原笔记片段，受隐私闸门约束。
 export function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420, indexOpts = {} } = {}) {
   if (!vault || !entry || entry.private) return "";
-  const sources = Array.isArray(entry?.sources) ? entry.sources : [];
-  if (!sources.length) return "";
-  const candidates = sources.map((raw) => {
-    const parsed = parseSourceLine(raw);
-    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim();
-    return { ...parsed, ref, anchored: Boolean(ref?.includes("#^")) };
-  }).filter((source) => source.ref && (source.anchored || (source.quoted && source.from > 0 && source.to >= source.from)));
+  const candidates = collectCitationClaims(entry)
+    .filter((source) => source.ref && (source.anchored || (source.quoted && source.from > 0 && source.to >= source.from)));
+  if (!candidates.length) return "";
   candidates.sort((a, b) => Number(b.anchored) - Number(a.anchored));
   const compact = (text) => String(text || "").replace(/\s+/g, " ").trim();
-  for (const source of candidates.slice(0, 2)) {
+  for (const source of candidates.slice(0, 3)) {
     const opts = {
       maxLines, maxChars, indexOpts,
-      ...(/#\^mem-/i.test(source.ref) || (source.quoted && source.kind === "AI 记录") ? { includeAiLogs: true } : {}),
+      ...(/#\^mem-/i.test(source.ref) || (source.quoted && source.sourceKind === "AI 记录") ? { includeAiLogs: true } : {}),
     };
     const quote = compact(source.quote);
     const format = (res, link) => {
       if (!res?.ok || !res.content) return "";
       const excerpt = compact(res.content);
-      if (!excerpt || (quote && !excerpt.includes(quote))) return "";
+      if (!excerpt || (quote && !matchVerbatimQuote(quote, res.content))) return "";
       const clipped = excerpt.length > maxChars ? `${excerpt.slice(0, maxChars - 1)}…` : excerpt;
       return `[[${link}]] — ${clipped}`;
     };

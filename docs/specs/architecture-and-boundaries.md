@@ -31,8 +31,8 @@
 │   ├── lint-arch.mjs              # AST 架构门禁：0 循环依赖、分层边界、宿主/协议契约、测试注册、版本同步与 assets 孤岛/体积校验（npm run lint:arch）
 │   ├── lint-design.mjs            # 去 AI 味视觉/样式门禁：禁硬编码字体、边缘高光/发光、全大写、毛玻璃、装饰渐变、裸色值与无作用域设置规则（npm run lint:design，并入 lint:arch）
 │   ├── run-tests.mjs              # 统一单测调度入口（npm test；与 test/*.test.mjs 100% 校验对齐）
-│   ├── memory-query.mjs           # 构建产物：纯 Node CLI（MEMORY_QUERY_ASSET_VERSION = 20）
-│   └── memory-mcp.mjs             # 构建产物：纯 Node stdio MCP Server（MEMORY_MCP_ASSET_VERSION = 19）
+│   ├── memory-query.mjs           # 构建产物：纯 Node CLI（MEMORY_QUERY_ASSET_VERSION = 21）
+│   └── memory-mcp.mjs             # 构建产物：纯 Node stdio MCP Server（MEMORY_MCP_ASSET_VERSION = 20）
 ├── test/                          # Node 原生单测、lint 对抗测试（lint-rules.test.mjs）与协议金标准锁（protocol-golden.test.mjs）
 ├── .github/workflows/ci.yml       # Linux / macOS / Windows 三端 lint、测试、评测与构建 CI 矩阵
 ├── assets/                        # Agent 图标（agents/*.png）、架构图与演示图（零孤岛、禁视频、单图 ≤ 800 KB；大演示视频托管至 GitHub Releases）
@@ -43,8 +43,8 @@
 | --- | --- | --- | --- |
 | `main.js` | `src/main.js` | `<= 3.8 MiB` | CJS 插件包，内嵌压缩的两份独立记忆脚本。启用插件时原子安装到插件目录。 |
 | `styles.css` | `src/styles/index.css` | `<= 512 KiB` | Chrome 108 目标；严格遵循 `base → views → motion` 级联 |
-| `scripts/memory-query.mjs` | `src/context-core/cli.js` | `ASSET_VERSION = 20` | ESM 纯 Node CLI，包含 7 项 `memory` + 4 项 `vault-*` + `mcp-*` + DeepSeek Harness 专用 Direct Recall Hook（`hook*` 与 Cordis `apply`） |
-| `scripts/memory-mcp.mjs` | `src/context-core/mcp.js` | `ASSET_VERSION = 19` | ESM 纯 Node stdio MCP Server（默认只读 11 工具含 `memory_profile` / `memory_glossary` + `memory://index`/`memory://profile`；`--allow-write` 开 `memory_propose` 含 `extends`/`event_date`） |
+| `scripts/memory-query.mjs` | `src/context-core/cli.js` | `ASSET_VERSION = 21` | ESM 纯 Node CLI，包含 7 项 `memory` + 4 项 `vault-*` + `mcp-*` + DeepSeek Harness 专用 Direct Recall Hook（`hook*` 与 Cordis `apply`） |
+| `scripts/memory-mcp.mjs` | `src/context-core/mcp.js` | `ASSET_VERSION = 20` | ESM 纯 Node stdio MCP Server（默认只读 11 工具含 `memory_profile` / `memory_glossary` + `memory://index`/`memory://profile`；`--allow-write` 开 `memory_propose` 含 `extends`/`event_date`） |
 
 ## 2. 分层依赖规则（严格 DAG，0 循环依赖）
 

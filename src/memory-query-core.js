@@ -187,7 +187,19 @@ export function effectiveMemoryDate(entry) {
 
 export function deriveTrustLevel(entry) {
   if (!entry) return "unverified";
-  if (entry.verified === true || String(entry.verifiedBy || "").trim().toLowerCase().startsWith("human:")) return "human-reviewed";
+  const verifiers = [];
+  if (Array.isArray(entry.verifiedRecords)) {
+    for (const rec of entry.verifiedRecords) {
+      const by = typeof rec === "string" ? rec : rec?.by;
+      const clean = String(by || "").trim().toLowerCase();
+      if (clean) verifiers.push(clean);
+    }
+  }
+  const bySingle = String(entry.verifiedBy || "").trim().toLowerCase();
+  if (bySingle) verifiers.push(bySingle);
+  if (verifiers.some((v) => v.startsWith("human:"))) return "human-reviewed";
+  if (verifiers.length) return "machine-confirmed";
+  if (entry.verified === true) return "human-reviewed";
   const prov = String(entry.provenance || "").trim().toLowerCase();
   const gen = String(entry.generatedBy || "").trim().toLowerCase();
   if (prov === "ai-log" || gen === "mcp") return "ai-derived";
@@ -336,7 +348,7 @@ export function isMemoryCurrent(entry, { includeInactive = false, includePropose
   if (!isMemoryVisible(entry, { includeProposed })) return false;
   const status = String(entry.status || "").trim().toLowerCase();
   if (entry.state === "已拒绝" || status === "rejected") return false;
-  if (!includeInactive && ((entry.state && entry.state !== "有效") || status === "deprecated" || entry.verdict === "refuted")) return false;
+  if (!includeInactive && ((entry.state && entry.state !== "有效") || status === "deprecated" || status === "superseded" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
   if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
     const fromMs = new Date(`${from}T00:00:00`).getTime();
@@ -371,7 +383,7 @@ export function selectMemoryProfile(entries = [], {
 
   const hitCountOf = (id) => Number(hitStats?.[id]?.count || 0);
   const staticPool = eligible
-    .filter(({ entry }) => entry.verified === true && entry.alwaysInject === true)
+    .filter(({ entry }) => deriveTrustLevel(entry) === "human-reviewed" && entry.alwaysInject === true)
     .sort((a, b) =>
       Number(b.projectMatch) - Number(a.projectMatch)
       || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry))
@@ -537,6 +549,7 @@ export function scoreMemoryEntry(entry, wanted, {
 
   const trust = entry.trust || deriveTrustLevel(entry);
   if (trust === "human-reviewed") score *= 1.35;
+  else if (trust === "machine-confirmed") score *= 1.12;
   else if (trust === "ai-derived") score *= 0.72;
   if ((entry.kind === "pattern" || entry.type === "待验证规律") && verdict !== "confirmed") score *= 0.85;
   if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;

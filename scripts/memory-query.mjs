@@ -423,7 +423,19 @@ function effectiveMemoryDate(entry) {
 }
 function deriveTrustLevel(entry) {
   if (!entry) return "unverified";
-  if (entry.verified === true || String(entry.verifiedBy || "").trim().toLowerCase().startsWith("human:")) return "human-reviewed";
+  const verifiers = [];
+  if (Array.isArray(entry.verifiedRecords)) {
+    for (const rec of entry.verifiedRecords) {
+      const by = typeof rec === "string" ? rec : rec?.by;
+      const clean = String(by || "").trim().toLowerCase();
+      if (clean) verifiers.push(clean);
+    }
+  }
+  const bySingle = String(entry.verifiedBy || "").trim().toLowerCase();
+  if (bySingle) verifiers.push(bySingle);
+  if (verifiers.some((v) => v.startsWith("human:"))) return "human-reviewed";
+  if (verifiers.length) return "machine-confirmed";
+  if (entry.verified === true) return "human-reviewed";
   const prov = String(entry.provenance || "").trim().toLowerCase();
   const gen = String(entry.generatedBy || "").trim().toLowerCase();
   if (prov === "ai-log" || gen === "mcp") return "ai-derived";
@@ -553,7 +565,7 @@ function isMemoryCurrent(entry, { includeInactive = false, includeProposed = fal
   if (!isMemoryVisible(entry, { includeProposed })) return false;
   const status = String(entry.status || "").trim().toLowerCase();
   if (entry.state === "\u5DF2\u62D2\u7EDD" || status === "rejected") return false;
-  if (!includeInactive && (entry.state && entry.state !== "\u6709\u6548" || status === "deprecated" || entry.verdict === "refuted")) return false;
+  if (!includeInactive && (entry.state && entry.state !== "\u6709\u6548" || status === "deprecated" || status === "superseded" || entry.verdict === "refuted")) return false;
   const from = String(entry.validFrom || "").trim();
   if (!includeInactive && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
     const fromMs = (/* @__PURE__ */ new Date(`${from}T00:00:00`)).getTime();
@@ -584,7 +596,7 @@ function selectMemoryProfile(entries = [], {
     return { staticEntries: [], dynamicEntries: [], allEntries: [], staticIds: [], dynamicIds: [] };
   }
   const hitCountOf = (id) => Number(hitStats?.[id]?.count || 0);
-  const staticPool = eligible.filter(({ entry }) => entry.verified === true && entry.alwaysInject === true).sort((a, b) => Number(b.projectMatch) - Number(a.projectMatch) || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry)) || String(a.entry.id || "").localeCompare(String(b.entry.id || "")));
+  const staticPool = eligible.filter(({ entry }) => deriveTrustLevel(entry) === "human-reviewed" && entry.alwaysInject === true).sort((a, b) => Number(b.projectMatch) - Number(a.projectMatch) || effectiveMemoryDate(b.entry).localeCompare(effectiveMemoryDate(a.entry)) || String(a.entry.id || "").localeCompare(String(b.entry.id || "")));
   const staticLimitChars = maxDynamic > 0 ? Math.floor(maxChars * 0.65) : maxChars;
   const staticEntries = [];
   const staticIds = /* @__PURE__ */ new Set();
@@ -707,6 +719,7 @@ function scoreMemoryEntry(entry, wanted, {
   if (hasGraph) score += textHits.length ? graphHit.bonus * 0.6 : graphHit.bonus;
   const trust = entry.trust || deriveTrustLevel(entry);
   if (trust === "human-reviewed") score *= 1.35;
+  else if (trust === "machine-confirmed") score *= 1.12;
   else if (trust === "ai-derived") score *= 0.72;
   if ((entry.kind === "pattern" || entry.type === "\u5F85\u9A8C\u8BC1\u89C4\u5F8B") && verdict !== "confirmed") score *= 0.85;
   if (!entry.verified && PROPOSAL_ONLY_RE.test(String(entry.text || ""))) score *= 0.42;
@@ -1480,6 +1493,7 @@ function serializeMemoryFile({
   verified = false,
   verifiedBy = "",
   verifiedAt = "",
+  verifiedRecords = [],
   alwaysInject = false,
   scopePending = false,
   verdict = "",
@@ -1488,11 +1502,15 @@ function serializeMemoryFile({
   staleAfter = "",
   private: isPrivate = false
 }) {
+  const rawRecords = Array.isArray(verifiedRecords) && verifiedRecords.length ? verifiedRecords : Array.isArray(verified) ? verified : [];
+  const cleanVerifiedRecords = rawRecords.map((rec) => typeof rec === "string" ? { by: oneLine(rec), at: "" } : { by: oneLine(rec?.by), at: oneLine(rec?.at) }).filter((rec) => rec.by);
+  const isHumanVerified = cleanVerifiedRecords.length ? cleanVerifiedRecords.some((rec) => rec.by.toLowerCase().startsWith("human:")) : verified === true && !/^(?:machine|ai|tool):/i.test(oneLine(verifiedBy));
+  const hasAnyVerified = cleanVerifiedRecords.length > 0 || verified === true;
   const rawStatus = oneLine(status).toLowerCase();
   const cleanState = MEMORY_STATES.includes(state) ? state : STATUS_TO_STATE[rawStatus] || "\u6709\u6548";
-  const cleanStatus = cleanState === "\u6709\u6548" && verified !== true && rawStatus === "proposed" ? "proposed" : STATE_TO_STATUS[cleanState] || "active";
+  const cleanStatus = cleanState === "\u6709\u6548" && !isHumanVerified && rawStatus === "proposed" ? "proposed" : STATE_TO_STATUS[cleanState] || "active";
   const cleanProv = deriveProvenance(sources, provenance);
-  const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase()) ? oneLine(verdict).toLowerCase() : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
+  const cleanVerdict = VALID_VERDICTS.has(oneLine(verdict).toLowerCase()) ? oneLine(verdict).toLowerCase() : kind === "pattern" ? hasAnyVerified ? "confirmed" : "pending" : "";
   const cleanConcepts = (Array.isArray(concepts) ? concepts : []).map(oneLine).filter(Boolean);
   const cleanExtends = (Array.isArray(extendsLinks) ? extendsLinks : []).map(oneLine).filter(Boolean);
   const cleanConflicts = (Array.isArray(conflictsWith) ? conflictsWith : []).map(oneLine).filter(Boolean);
@@ -1528,7 +1546,13 @@ function serializeMemoryFile({
   if (cleanTags.length) lines.push("tags:", ...cleanTags.map((tg) => `  - ${yamlStr(tg)}`));
   if (cleanProv) lines.push(`provenance: ${cleanProv}`);
   if (oneLine(generatedBy)) lines.push(`generated_by: ${yamlScalar(generatedBy)}`);
-  if (verified === true) {
+  if (cleanVerifiedRecords.length) {
+    lines.push("verified:");
+    for (const rec of cleanVerifiedRecords) {
+      lines.push(`  - by: ${yamlScalar(rec.by)}`);
+      if (rec.at) lines.push(`    at: ${yamlScalar(rec.at)}`);
+    }
+  } else if (verified === true) {
     lines.push("verified: true");
     if (oneLine(verifiedBy)) lines.push(`verified_by: ${yamlScalar(verifiedBy)}`);
     if (oneLine(verifiedAt)) lines.push(`verified_at: ${yamlScalar(verifiedAt)}`);
@@ -1557,6 +1581,111 @@ function parseInlineObject(raw) {
     if (m) out[m[1]] = unYamlStr(m[2]);
   }
   return out;
+}
+function parseInlineArrayObjects(raw) {
+  const s = oneLine(raw);
+  if (!s.startsWith("[") || !s.endsWith("]")) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return [];
+  const items = [];
+  for (const part of inner.match(/\{[^}]*\}|[^,]+/g) || []) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const obj = parseInlineObject(trimmed);
+    if (obj?.by) items.push({ by: oneLine(obj.by), at: oneLine(obj.at) });
+    else if (!trimmed.startsWith("{")) items.push({ by: unYamlStr(trimmed), at: "" });
+  }
+  return items;
+}
+function parseVerifiedRecords(meta, verifiedRawList = []) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (by, at = "") => {
+    const cleanBy = oneLine(by);
+    const cleanAt = oneLine(at);
+    if (!cleanBy || cleanBy === "true" || cleanBy === "false") return;
+    const k = `${cleanBy.toLowerCase()}|${cleanAt}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ by: cleanBy, at: cleanAt });
+  };
+  if (typeof meta.verified === "string") {
+    const arr = parseInlineArrayObjects(meta.verified);
+    if (arr) for (const r of arr) push(r.by, r.at);
+    const obj = parseInlineObject(meta.verified);
+    if (obj?.by) push(obj.by, obj.at);
+    if (/^(?:human|machine|ai|tool):/i.test(meta.verified.trim())) push(meta.verified, meta.verified_at);
+  }
+  for (const row of verifiedRawList) {
+    const raw = oneLine(row?.raw);
+    const obj = parseInlineObject(raw);
+    if (obj?.by) {
+      push(obj.by, obj.at || row?.sub?.at);
+      continue;
+    }
+    const byMatch = /^by:\s*(.+)$/.exec(raw);
+    if (byMatch) {
+      push(unYamlStr(byMatch[1]), row?.sub?.at || "");
+      continue;
+    }
+    if (row?.sub?.by) {
+      push(row.sub.by, row.sub.at || "");
+      continue;
+    }
+    if (raw && !raw.includes(": ")) push(unYamlStr(raw), row?.sub?.at || "");
+    else if (/^(?:human|machine|ai|tool):/i.test(raw)) push(raw, row?.sub?.at || "");
+  }
+  if (!out.length && (meta.verified_by || meta.verified_by_child)) {
+    push(meta.verified_by || meta.verified_by_child, meta.verified_at || meta.verified_at_child);
+  }
+  return out;
+}
+function parseFootnotes(bodyLines = []) {
+  const out = [];
+  let inFence = false;
+  for (const line of bodyLines || []) {
+    const trimmed = String(line || "").trim();
+    if (/^(?:`{3,}|~{3,})/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = /^\[\^([A-Za-z0-9_-]+)\]:\s*(.+)$/.exec(trimmed);
+    if (!m) continue;
+    const raw = m[2].trim();
+    const linkMatch = /^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/.exec(raw);
+    const ref = linkMatch ? linkMatch[1].trim() : "";
+    const hashIdx = ref.indexOf("#");
+    const target = (hashIdx >= 0 ? ref.slice(0, hashIdx) : ref).trim();
+    const blockId = /#\^([A-Za-z0-9-]+)$/.exec(ref)?.[1] || "";
+    let rest = linkMatch ? raw.slice(linkMatch[0].length).trim() : raw;
+    let quote = "";
+    const legacyQuote = /(?:^|[；;])原文：([\s\S]+)$/.exec(rest);
+    if (legacyQuote) {
+      quote = legacyQuote[1].trim();
+    } else {
+      rest = rest.replace(/^（[^）]*）\s*/, "").replace(/^[\s—–\-:：,，;；]+/, "").trim();
+      const qm = /^["'“「『]([\s\S]*?)["'”」』]$/.exec(rest);
+      quote = qm ? qm[1].trim() : rest;
+    }
+    out.push({ id: m[1], raw, ref, target, blockId, quote });
+  }
+  return out;
+}
+function normalizeQuoteText(text, { compact = false } = {}) {
+  const s = String(text || "").normalize("NFKC").replace(/<!--[\s\S]*?-->/g, " ").replace(/%%[\s\S]*?%%/g, " ").replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, " ").replace(/\s+\^[A-Za-z0-9-]+(?=\r?\n|$)/g, "").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*~]|__(?=\S)|(?<=\S)__|(?<![a-z0-9])_|_(?![a-z0-9])/gi, "").replace(/[“”「」『』]/g, '"').replace(/[‘’]/g, "'").replace(/[，,]/g, ",").replace(/[。．.]/g, ".").replace(/[：:]/g, ":").replace(/[；;]/g, ";").replace(/[！!]/g, "!").replace(/[？?]/g, "?").replace(/[（(]/g, "(").replace(/[）)]/g, ")").replace(/^[….\s"'`]+|[….\s"'`]+$/g, "").toLowerCase();
+  if (compact) return s.replace(/[\s\p{P}\p{S}]+/gu, "");
+  return s.replace(/\s+/g, " ").trim();
+}
+function matchVerbatimQuote(quote, sourceText) {
+  const compactQuote = normalizeQuoteText(quote, { compact: true });
+  if (compactQuote.length < 2) return false;
+  const normQuote = normalizeQuoteText(quote);
+  const normSource = normalizeQuoteText(sourceText);
+  if (!normQuote || !normSource) return false;
+  if (normSource.includes(normQuote)) return true;
+  if (compactQuote.length < 4) return false;
+  return normalizeQuoteText(sourceText, { compact: true }).includes(compactQuote);
 }
 function parseTagsValue(raw) {
   if (Array.isArray(raw)) return raw.map(oneLine).filter(Boolean);
@@ -1608,6 +1737,7 @@ function parseMemoryFile(content) {
   const { fmLines, bodyLines } = sliceFrontmatter(content);
   if (!fmLines) return null;
   const meta = {};
+  const verifiedRawList = [];
   let list = "";
   for (const line of fmLines) {
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
@@ -1618,15 +1748,24 @@ function parseMemoryFile(content) {
       continue;
     }
     const item = /^\s+-\s*(.*)$/.exec(line);
-    if (item && Array.isArray(meta[list])) meta[list].push(unYamlStr(item[1]));
+    if (item && Array.isArray(meta[list])) {
+      const val = unYamlStr(item[1]);
+      meta[list].push(val);
+      if (list === "verified") verifiedRawList.push({ raw: val, sub: {} });
+      continue;
+    }
     const sub = /^\s+([A-Za-z_][\w-]*):\s*(.+)$/.exec(line);
-    if (sub && Array.isArray(meta[list]) && !meta[list].length) {
-      meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
+    if (sub && Array.isArray(meta[list])) {
+      if (list === "verified" && verifiedRawList.length) {
+        verifiedRawList[verifiedRawList.length - 1].sub[sub[1]] = unYamlStr(sub[2]);
+      } else if (!meta[list].length) {
+        meta[`${list}_${sub[1]}`] = unYamlStr(sub[2]);
+      }
     }
   }
   const str = (v) => typeof v === "string" ? v.trim() : "";
   const body = bodyLines;
-  const bodyText = body.find((l) => l.trim() && l.trim() !== "## \u8BC1\u636E")?.trim() || "";
+  const bodyText = body.find((l) => l.trim() && l.trim() !== "## \u8BC1\u636E" && !/^\[\^[^\]]+\]:/.test(l.trim()))?.trim() || "";
   const title = str(meta.title);
   const typeRaw = str(meta.type);
   const kindRaw = str(meta.kind);
@@ -1637,17 +1776,21 @@ function parseMemoryFile(content) {
   const kind = MEMORY_KINDS[kindRaw] ? kindRaw : KIND_BY_LABEL[typeRaw] || (text && (stateRaw || statusRaw || idRaw) ? inferMemoryKind(text) : "");
   if (!kind || !text) return null;
   const genObj = parseInlineObject(meta.generated);
+  const verifiedRecords = parseVerifiedRecords(meta, verifiedRawList);
+  const humanRecord = verifiedRecords.find((r) => r.by.toLowerCase().startsWith("human:")) || null;
+  const firstRecord = verifiedRecords[0] || null;
   const verObj = parseInlineObject(meta.verified);
   const verFirst = Array.isArray(meta.verified) ? String(meta.verified[0] || "") : "";
-  const verifiedBy = str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
-  const verifiedAt = str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
-  const verified = str(meta.verified).toLowerCase() === "true" || Boolean(verifiedBy) || Boolean(verObj?.by);
+  const verifiedBy = humanRecord?.by || firstRecord?.by || str(meta.verified_by) || str(verObj?.by) || str(meta.verified_by_child) || (/^by:\s*(.+)$/.exec(verFirst)?.[1] ? unYamlStr(/^by:\s*(.+)$/.exec(verFirst)[1]) : "");
+  const verifiedAt = humanRecord?.at || firstRecord?.at || str(meta.verified_at) || str(verObj?.at) || str(meta.verified_at_child);
+  const verified = Boolean(humanRecord) || str(meta.verified).toLowerCase() === "true" && verifiedRecords.length === 0;
   const state = MEMORY_STATES.includes(stateRaw) ? stateRaw : STATUS_TO_STATE[statusRaw] || "\u6709\u6548";
   const status = statusRaw || STATE_TO_STATUS[state] || "active";
   const sources = Array.isArray(meta.sources) ? meta.sources.filter(Boolean) : [];
   const provenance = deriveProvenance(sources, str(meta.provenance));
   const verdictRaw = str(meta.verdict).toLowerCase();
-  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : kind === "pattern" ? verified ? "confirmed" : "pending" : "";
+  const verdict = VALID_VERDICTS.has(verdictRaw) ? verdictRaw : kind === "pattern" ? verified || verifiedRecords.length > 0 ? "confirmed" : "pending" : "";
+  const footnotes = parseFootnotes(body);
   const entry = {
     id: idRaw || memoryIdOf(text),
     kind,
@@ -1666,6 +1809,7 @@ function parseMemoryFile(content) {
     verified,
     verifiedBy,
     verifiedAt,
+    verifiedRecords,
     alwaysInject: str(meta.always_inject).toLowerCase() === "true",
     provenance,
     generatedBy: str(meta.generated_by) || str(genObj?.by) || str(meta.generated_by_child),
@@ -1689,6 +1833,7 @@ function parseMemoryFile(content) {
     supersedes: Array.isArray(meta.supersedes) ? meta.supersedes.filter(Boolean) : [],
     supersededBy: str(meta.superseded_by),
     extends: Array.isArray(meta.extends) ? meta.extends.filter(Boolean) : [],
+    footnotes,
     evidence: []
   };
   const ev = body.findIndex((l) => l.trim() === "## \u8BC1\u636E");
@@ -2343,6 +2488,8 @@ var LABEL_BY_KIND = MEMORY_KINDS;
 var TRUST_ALIASES = {
   human: "human-reviewed",
   "human-reviewed": "human-reviewed",
+  machine: "machine-confirmed",
+  "machine-confirmed": "machine-confirmed",
   user: "user-authored",
   "user-authored": "user-authored",
   ai: "ai-derived",
@@ -2843,7 +2990,7 @@ var formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const staleBadge = isMemoryStale(entry) ? " [\u5DF2\u8FC7\u590D\u6838\u671F]" : "";
   const archBadge = entry.archived ? " [\u5DF2\u5F52\u6863]" : "";
-  const verifiedBadge = tLevel === "human-reviewed" ? entry.alwaysInject ? " \u2713 [\u5E38\u9A7B]" : " \u2713" : tLevel === "ai-derived" ? " [AI\u63D0\u70BC\xB7\u672A\u786E\u8BA4]" : "";
+  const verifiedBadge = tLevel === "human-reviewed" ? entry.alwaysInject ? " \u2713 [\u5E38\u9A7B]" : " \u2713" : tLevel === "machine-confirmed" ? " [\u673A\u5668\u6838\u9A8C]" : tLevel === "ai-derived" ? " [AI\u63D0\u70BC\xB7\u672A\u786E\u8BA4]" : "";
   const projBadge = entry.project ? ` [${entry.project}]` : "";
   const rows = [
     `${entry.date || "\u65E0\u65E5\u671F"}${entry.eventDate && entry.eventDate !== entry.date ? `\uFF08\u53D1\u751F ${entry.eventDate}\uFF09` : ""} [${entry.type || entry.kind}]${projBadge}${verifiedBadge}${staleBadge}${archBadge} ${entry.text}`,
@@ -2876,12 +3023,12 @@ var formatEntry = (entry, why = [], extra = {}) => {
   if (extra.sourceExcerpt) rows.push(`   \u539F\u6587\u6458\u5F55\uFF1A${extra.sourceExcerpt}`);
   return rows.join("\n");
 };
-function formatRead(entry) {
+function formatRead(entry, { verification = "" } = {}) {
   const tLevel = entry.trust || deriveTrustLevel(entry);
   const rows = [
     `\u8BB0\u5FC6\uFF1A${entry.text}`,
     `\u6587\u4EF6\uFF1A${entry.path}`,
-    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}\u3000\u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09\u3000\u53EF\u4FE1\u5EA6\uFF1A${tLevel}\u3000\u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.eventDate ? `\u3000\u53D1\u751F\u65E5\u671F\uFF1A${entry.eventDate}` : ""}${entry.project ? `\u3000\u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "\u3000\u5DF2\u9A8C\u8BC1" : ""}${entry.alwaysInject ? "\u3000\u5E38\u9A7B\u753B\u50CF" : ""}`
+    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}\u3000\u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09\u3000\u53EF\u4FE1\u5EA6\uFF1A${tLevel}\u3000\u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.eventDate ? `\u3000\u53D1\u751F\u65E5\u671F\uFF1A${entry.eventDate}` : ""}${entry.project ? `\u3000\u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "\u3000\u5DF2\u9A8C\u8BC1" : tLevel === "machine-confirmed" ? "\u3000\u673A\u5668\u6838\u9A8C" : ""}${entry.alwaysInject ? "\u3000\u5E38\u9A7B\u753B\u50CF" : ""}`
   ];
   if (entry.description) rows.push(`\u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.tags?.length) rows.push(`\u6807\u7B7E\uFF1A${entry.tags.join("\u3001")}`);
@@ -2892,8 +3039,10 @@ function formatRead(entry) {
   if (entry.conflictsWith?.length) rows.push(`\u51B2\u7A81\uFF1A${entry.conflictsWith.join("\u3001")}`);
   const links = entry.sources.map(sourceLink).filter(Boolean);
   if (links.length) rows.push("\u6765\u6E90\uFF1A", ...links.map((l) => `- ${l}`));
+  if (entry.footnotes?.length) rows.push("\u811A\u6CE8\uFF1A", ...entry.footnotes.map((fn) => `- [^${fn.id}]: ${fn.raw}`));
   rows.push("\u6B63\u6587\uFF1A", entry.text);
   if (entry.evidence.length) rows.push("\u8BC1\u636E\uFF1A", ...entry.evidence.map((e) => `- ${e}`));
+  if (verification) rows.push(`\u8BC1\u636E\u6838\u9A8C\uFF1A${verification}`);
   return rows.join("\n");
 }
 function withBudget(blocks, maxOutput = MAX_OUTPUT) {
@@ -2947,7 +3096,7 @@ function formatIndex(entries = [], { kind = "", project = "", limit = 30 } = {})
   const sorted = [...filtered].sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || String(b.date).localeCompare(String(a.date)));
   const rows = sorted.slice(0, Math.max(1, limit)).map((e) => {
     const tLevel = e.trust || deriveTrustLevel(e);
-    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "ai-derived" ? "[AI] " : "";
+    const mark = isMemoryStale(e) ? "\u26A0 " : tLevel === "human-reviewed" ? "\u2713 " : tLevel === "machine-confirmed" ? "[\u673A] " : tLevel === "ai-derived" ? "[AI] " : "";
     const proj = e.project ? `[${e.project}] ` : "";
     return `- ${e.date || "\u2014"} [${e.type || e.kind}] ${mark}${proj}${e.text} (${e.name})`;
   });
@@ -4783,29 +4932,139 @@ function loadVaultAliasMap(vault, indexOpts = {}) {
     memoryDir: relMemDir || "Agent Deck/\u8BB0\u5FC6"
   });
 }
+function collectCitationClaims(entry) {
+  const claims = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (claim) => {
+    if (!claim?.ref) return;
+    const key = `${claim.ref}|${claim.quote || ""}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    claims.push(claim);
+  };
+  for (const fn of Array.isArray(entry?.footnotes) ? entry.footnotes : []) {
+    if (!fn?.ref) continue;
+    push({
+      id: `[^${fn.id}]`,
+      ref: fn.ref,
+      target: fn.target || fn.ref.split("#")[0].trim(),
+      blockId: fn.blockId || "",
+      sourceKind: "",
+      from: 0,
+      to: 0,
+      quote: String(fn.quote || "").trim(),
+      quoted: Boolean(String(fn.quote || "").trim()),
+      anchored: fn.ref.includes("#^")
+    });
+  }
+  for (const raw of Array.isArray(entry?.sources) ? entry.sources : []) {
+    const parsed = parseSourceLine(raw);
+    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim() || "";
+    if (!ref) continue;
+    push({
+      id: parsed.blockId ? `^${parsed.blockId}` : ref,
+      ref,
+      target: parsed.target || ref.split("#")[0].trim(),
+      blockId: parsed.blockId || "",
+      sourceKind: parsed.kind || "",
+      from: Number(parsed.from) || 0,
+      to: Number(parsed.to) || 0,
+      quote: String(parsed.quote || "").trim(),
+      quoted: Boolean(parsed.quoted && String(parsed.quote || "").trim()),
+      anchored: ref.includes("#^")
+    });
+  }
+  return claims;
+}
+var VERIFY_REASON_LABELS = {
+  "anchor-drifted": "\u951A\u70B9\u6F02\u79FB",
+  "quote-mismatch": "\u5F15\u6587\u4E0D\u5339\u914D",
+  "private-blocked": "\u79C1\u5BC6\u53D7\u9650",
+  "source-missing": "\u6765\u6E90\u7F3A\u5931"
+};
+function verifyMemoryCitations(vault, entry, { indexOpts = {}, maxLines = 120, maxChars = 6e3 } = {}) {
+  if (!vault || !entry || entry.private) {
+    return { level: "L0", unverifiable: false, verifiedCount: 0, anchoredCount: 0, unverifiableCount: 0, items: [] };
+  }
+  const claims = collectCitationClaims(entry).slice(0, 6);
+  if (!claims.length) {
+    return { level: "L0", unverifiable: false, verifiedCount: 0, anchoredCount: 0, unverifiableCount: 0, items: [] };
+  }
+  const items = [];
+  let verifiedCount = 0;
+  let anchoredCount = 0;
+  let unverifiableCount = 0;
+  for (const claim of claims) {
+    const readOpts = {
+      maxLines,
+      maxChars,
+      indexOpts,
+      .../#\^mem-/i.test(claim.ref) || claim.quoted && claim.sourceKind === "AI \u8BB0\u5F55" ? { includeAiLogs: true } : {}
+    };
+    const res = !claim.anchored && claim.from > 0 && claim.to >= claim.from ? vaultRead(vault, `[[${claim.target}]]`, { ...readOpts, startLine: claim.from, endLine: claim.to }) : vaultRead(vault, `[[${claim.ref}]]`, readOpts);
+    if (!res?.ok) {
+      unverifiableCount++;
+      const reason = res?.blockedPrivate ? "private-blocked" : claim.blockId && String(res?.error || "").includes("\u951A\u70B9") ? "anchor-drifted" : "source-missing";
+      items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "unverifiable", level: "unverifiable", reason });
+      continue;
+    }
+    if (claim.quote) {
+      if (matchVerbatimQuote(claim.quote, res.content)) {
+        verifiedCount++;
+        items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "verified", level: "L2", reason: "ok" });
+      } else {
+        unverifiableCount++;
+        items.push({ id: claim.id, ref: claim.ref, quote: claim.quote, status: "unverifiable", level: "unverifiable", reason: "quote-mismatch" });
+      }
+      continue;
+    }
+    anchoredCount++;
+    items.push({ id: claim.id, ref: claim.ref, quote: "", status: "anchored", level: "L1", reason: "anchored-only" });
+  }
+  const level = verifiedCount > 0 ? "L2" : anchoredCount > 0 ? "L1" : "L0";
+  return {
+    level,
+    unverifiable: unverifiableCount > 0,
+    verifiedCount,
+    anchoredCount,
+    unverifiableCount,
+    items
+  };
+}
+function formatCitationVerification(report) {
+  const items = Array.isArray(report?.items) ? report.items : [];
+  if (!items.length) return "L0\uFF08\u65E0\u5E93\u5185\u6765\u6E90\uFF09";
+  const verifiedCount = Number(report.verifiedCount) || 0;
+  const anchoredCount = Number(report.anchoredCount) || 0;
+  const unverifiableCount = Number(report.unverifiableCount) || 0;
+  if (unverifiableCount === 0) {
+    if (verifiedCount > 0) return `L2\uFF08\u9010\u5B57\u6838\u9A8C\u901A\u8FC7 ${verifiedCount}/${items.length}\uFF09`;
+    if (anchoredCount > 0) return `L1\uFF08\u6765\u6E90\u951A\u70B9\u53EF\u8FBE ${anchoredCount}/${items.length}\uFF0C\u65E0\u9010\u5B57\u5F15\u6587\uFF09`;
+    return "L0\uFF08\u65E0\u5E93\u5185\u6765\u6E90\uFF09";
+  }
+  const reasons = [...new Set(items.filter((it) => it.status === "unverifiable").map((it) => VERIFY_REASON_LABELS[it.reason] || it.reason))];
+  const reasonText = reasons.join("\u3001") || "\u65E0\u6CD5\u6838\u5B9E";
+  const passed = verifiedCount + anchoredCount;
+  return passed > 0 ? `${report.level}\uFF08\u901A\u8FC7 ${passed}/${items.length}\uFF0C\u53E6\u6709 ${unverifiableCount} \u6761\u65E0\u6CD5\u6838\u5B9E\uFF1A${reasonText}\uFF09` : `\u65E0\u6CD5\u6838\u5B9E\uFF08${unverifiableCount}/${items.length}\uFF1A${reasonText}\uFF09`;
+}
 function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420, indexOpts = {} } = {}) {
   if (!vault || !entry || entry.private) return "";
-  const sources = Array.isArray(entry?.sources) ? entry.sources : [];
-  if (!sources.length) return "";
-  const candidates = sources.map((raw) => {
-    const parsed = parseSourceLine(raw);
-    const ref = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim())?.[1]?.split("|")[0]?.trim();
-    return { ...parsed, ref, anchored: Boolean(ref?.includes("#^")) };
-  }).filter((source) => source.ref && (source.anchored || source.quoted && source.from > 0 && source.to >= source.from));
+  const candidates = collectCitationClaims(entry).filter((source) => source.ref && (source.anchored || source.quoted && source.from > 0 && source.to >= source.from));
+  if (!candidates.length) return "";
   candidates.sort((a, b) => Number(b.anchored) - Number(a.anchored));
   const compact = (text) => String(text || "").replace(/\s+/g, " ").trim();
-  for (const source of candidates.slice(0, 2)) {
+  for (const source of candidates.slice(0, 3)) {
     const opts = {
       maxLines,
       maxChars,
       indexOpts,
-      .../#\^mem-/i.test(source.ref) || source.quoted && source.kind === "AI \u8BB0\u5F55" ? { includeAiLogs: true } : {}
+      .../#\^mem-/i.test(source.ref) || source.quoted && source.sourceKind === "AI \u8BB0\u5F55" ? { includeAiLogs: true } : {}
     };
     const quote = compact(source.quote);
     const format = (res, link) => {
       if (!res?.ok || !res.content) return "";
       const excerpt = compact(res.content);
-      if (!excerpt || quote && !excerpt.includes(quote)) return "";
+      if (!excerpt || quote && !matchVerbatimQuote(quote, res.content)) return "";
       const clipped = excerpt.length > maxChars ? `${excerpt.slice(0, maxChars - 1)}\u2026` : excerpt;
       return `[[${link}]] \u2014 ${clipped}`;
     };
@@ -6304,10 +6563,10 @@ var usage = () => [
   "  node memory-query.mjs index [--kind K] [--project P] [--k 30] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs glossary [\u5173\u952E\u8BCD] --project P [--history] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs profile [--project P] [--code] [--vault /\u5E93\u6839]",
-  '  node memory-query.mjs search "\u5173\u952E\u8BCD" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|user|ai] [--with-source] [--include-stale] [--all] [--vault /\u5E93\u6839]',
+  '  node memory-query.mjs search "\u5173\u952E\u8BCD" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|machine|user|ai] [--with-source] [--include-stale] [--all] [--vault /\u5E93\u6839]',
   "  node memory-query.mjs graph <\u8BB0\u5FC6\u6587\u4EF6\u540D/ID/\u6982\u5FF5\u540D> [--depth 2] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs read <\u8BB0\u5FC6\u6587\u4EF6\u540D\u6216ID> [--vault /\u5E93\u6839]",
-  "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|user|ai] [--vault /\u5E93\u6839]",
+  "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|machine|user|ai] [--vault /\u5E93\u6839]",
   "  node memory-query.mjs stats [--vault /\u5E93\u6839]",
   '  node memory-query.mjs vault-find "\u5173\u952E\u8BCD" [--k 8] [--domain D] [--type T] [--tag TG] [--no-fulltext] [--vault /\u5E93\u6839]',
   "  node memory-query.mjs vault-outline <\u7B14\u8BB0\u540D/\u8DEF\u5F84> [--vault /\u5E93\u6839]",
@@ -6658,7 +6917,8 @@ ${rangeNote}` : "") };
       extendedBy: readIndexes.extendedBy?.get(hit.id) || readIndexes.extendedBy?.get(hit.name) || [],
       neighbors: neighborsOf(pool, hit, { vault, limit: 2, indexes: readIndexes, includeProposed: flags.includeProposed })
     };
-    return { code: 0, out: [formatRead(hit), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
+    const verification = formatCitationVerification(verifyMemoryCitations(vault, hit, { indexOpts }));
+    return { code: 0, out: [formatRead(hit, { verification }), formatEntry(hit, [], readExtras).split("\n").slice(2).join("\n")].filter(Boolean).join("\n") };
   }
   return { code: 2, out: `\u4E0D\u8BA4\u8BC6\u7684\u52A8\u8BCD\uFF1A${verb}
 ${usage()}` };
@@ -6721,4 +6981,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 20;
+export const ASSET_VERSION = 21;

@@ -12,8 +12,8 @@
 ### 1.16.0-refactor · 微内核、21 家垂直驱动、键值 DOM 与原生 Socket IPC（2026-12-04）
 - **核心改动**：
   - **Phase 3（微内核 + 全量垂直驱动）**：新增 `src/kernel/`（`TypedEventBus` + 5 个 Bounded Context + `bindContextFacade`）消除 `src/main.js` ~220 个手工转发壳（`630` → `334` 行），跨文件 `plugin.<prop>` 由 `281` 压至 `< 20`，DAG 深度由 `25` 压平至 `17`；完成全量 21 家内置 Agent 到 `src/drivers/` 垂直迁移并收口 `harness-detect` / `desktop-sessions` / `conversation` 硬编码分支。
-  - **Phase 4（响应式 UI + 模块化 Swift + 5k 对抗评测）**：`dashboard.js` 与 `workbench-modal.js` 切换 `ui-reactive` 键值协调；`src/menubar.swift` 拆分为 `src/menubar/*.swift` 并切 Unix Socket NDJSON IPC；`eval-context.mjs` 新增 5,000 篇对抗语料（`p95 < 30ms` 与零泄露门禁）。
-- **门禁覆盖**：macOS `npm run lint`、`npm test`（`136` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck`、`swiftlint`、`git diff --check` 全通。
+  - **Phase 4 & 4.3（响应式 UI + 模块化 Swift + 5k 对抗与证据核验评测）**：`dashboard.js` 与 `workbench-modal.js` 切换 `ui-reactive` 键值协调；`src/menubar.swift` 拆分为 `src/menubar/*.swift` 并切 Unix Socket NDJSON IPC；落地 L0/L1/L2 `matchVerbatimQuote` / `verifyMemoryCitations`（兼容旧 `原文：` 与 `[^id]` 脚注）、`verified[]` 四维正交信任推导（`machine-confirmed` / `human-reviewed`，`MEMORY_QUERY_ASSET_VERSION = 21` / `MEMORY_MCP_ASSET_VERSION = 20`）；`eval-context.mjs` 扩至 5,000 篇对抗语料（`p95 < 30ms`）+ 证据核验与四维正交反饱和门禁。
+- **门禁覆盖**：macOS `npm run lint`、`npm test`（`136` 套）、`npm run eval`、`npm run check:dead`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck`、`swiftlint`、`git diff --check` 全通；Windows / Linux 与 Obsidian GUI 尚未真机实测。
 
 ### 1.16.0 · 自定义追踪源与 Windows GUI PATH 修复（2026-12-03）
 - **核心改动**：

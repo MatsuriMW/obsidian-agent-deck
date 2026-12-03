@@ -20,5 +20,11 @@ test("offline context eval meets recall, privacy, zero-silent-loss, and prefix s
   assert.ok(result.scale.recall >= 0.9, `scale recall=${result.scale.recall} < 0.9`);
   assert.ok(result.scale.p95Ms < 30, `scale vault_find p95Ms=${result.scale.p95Ms} >= 30ms`);
   assert.equal(result.scale.ok, true, "5,000-note adversarial scale gate must pass");
+  assert.equal(result.evidence.privacyLeaks, 0, "private source notes must never leak during citation verification");
+  assert.equal(result.evidence.passed, result.evidence.total, "L0/L1/L2 citation verification cases must all pass");
+  assert.equal(result.evidence.ok, true);
+  assert.equal(result.orthogonal.isolationLeaks, 0, "refuted/proposed/machine-only isolation must hold");
+  assert.equal(result.orthogonal.passed, result.orthogonal.total, "4-axis orthogonal & anti-saturation cases must all pass");
+  assert.equal(result.orthogonal.ok, true);
   assert.equal(result.ok, true);
 });
