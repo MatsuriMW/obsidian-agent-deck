@@ -1,10 +1,10 @@
 // Agent Deck — shared confirmation/archive modals and dialog barrel re-exports.
 
 import { Menu, Modal } from "obsidian";
-import { DEFAULTS } from "./constants.js";
+import { DEFAULTS, dayKeyToday } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { archivePath } from "./journal-archive.js";
-import { updateDailyWorklog, WORKLOG_DIR, worklogProviders } from "./daily-worklog.js";
+import { updateDailyWorklog, WORKLOG_DIR, worklogDayFromFile, worklogProviders } from "./daily-worklog.js";
 import { focusLater, renderModalHead } from "./ui-primitives.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -45,6 +45,13 @@ class DailyWorklogModal extends Modal {
     contentEl.addClass("ad-modal", "ad-send");
     renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("每日日报保存到 {dir}", { dir: WORKLOG_DIR }) });
 
+    const today = dayKeyToday(host.settings);
+    const opened = worklogDayFromFile(host.app, host.settings, host.app.workspace.getActiveFile()) || today;
+    const dayField = contentEl.createEl("label", { cls: "ad-field" });
+    dayField.createDiv({ cls: "ad-field__label", text: t("日志日期") });
+    const dayInput = dayField.createEl("input", { cls: "ad-input", attr: { type: "date", max: today.replace(/_/g, "-") } });
+    dayInput.value = opened.replace(/_/g, "-");
+
     const agentField = contentEl.createEl("label", { cls: "ad-field" });
     agentField.createDiv({ cls: "ad-field__label", text: t("工作日志 Agent") });
     const provider = agentField.createEl("select", { cls: "ad-input" });
@@ -56,21 +63,25 @@ class DailyWorklogModal extends Modal {
     const buttons = foot.createDiv({ cls: "ad-send__btns" });
     const run = buttons.createEl("button", { cls: "ad-btn ad-send__go", text: t("生成或更新"), attr: { type: "button" } });
     run.onclick = async () => {
-      provider.disabled = run.disabled = true;
+      provider.disabled = dayInput.disabled = run.disabled = true;
       try {
         if (!provider.value) throw new Error(t("请先选择工作日志 Agent"));
+        const picked = String(dayInput.value || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) throw new Error(t("请选择日志日期"));
+        const day = picked.replace(/-/g, "_");
+        if (day > today) throw new Error(t("日志日期不能晚于今天"));
         feedback.setText(t("正在更新工作日志…"));
         if (provider.value !== host.settings.dailyWorklog?.provider) {
           host.settings.dailyWorklog = { provider: provider.value };
           await host.saveSettings();
         }
-        const file = await updateDailyWorklog(this.plugin);
+        const file = await updateDailyWorklog(this.plugin, { day });
         if (file) await host.app.workspace.getLeaf(true).openFile(file);
         this.close();
       } catch (error) {
         feedback.setText(error.message);
       } finally {
-        provider.disabled = run.disabled = false;
+        provider.disabled = dayInput.disabled = run.disabled = false;
       }
     };
   }

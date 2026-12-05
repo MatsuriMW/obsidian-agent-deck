@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   runCodex, runJournalModel, detectJournalProviders, resolveJournalProvider, normalizeApiUrl, runOpenAiApi,
+  JOURNAL_SYSTEM_PREFIX,
   journalProviderChain, resetJournalFailoverState, setJournalApiConsent,
 } from '../src/llm.js';
 import { writeMockNodeBin } from './helpers/mock-cli.mjs';
@@ -141,7 +142,7 @@ try {
     const dsBin = writeMockNodeBin(dir, 'deepseek-ds', `console.log(JSON.stringify({args: process.argv.slice(2)}).slice(0));\n`);
     const out = await runJournalModel('整理一下', { autoLogProvider: 'deepseek', autoLogPath: dsBin, autoLogModel: 'deepseek-chat' });
     const parsed = JSON.parse(out);
-    assert.deepEqual(parsed.args.slice(0, 6), ['-p', '整理一下', '--output-format', 'text', '--skip-trust', '-m']);
+    assert.deepEqual(parsed.args.slice(0, 6), ['-p', `${JOURNAL_SYSTEM_PREFIX}\n\n整理一下`, '--output-format', 'text', '--skip-trust', '-m']);
     assert.equal(parsed.args[6], 'deepseek-chat');
     assert.ok(detectJournalProviders({ cfg: { autoLogProvider: 'deepseek' } }).providers.some((p) => p.id === 'deepseek'));
   });

@@ -19,6 +19,10 @@ import { expandHome, rmTempDirSync, stripWinLongPrefix } from "./platform.js";
 const home = () => os.homedir();
 const rmTempDir = (dir) => rmTempDirSync(dir);
 
+// 整理类调用共用同一段 system 前缀。过去每家 CLI 的包装层各写一句
+// （有的漏掉、有的措辞不同），同一份工作日志提示词在不同客户端会收到不同约束。
+export const JOURNAL_SYSTEM_PREFIX = "仅整理下列文字，直接输出要求的结果，不调用任何工具。";
+
 function workDir() {
   const dir = path.join(os.tmpdir(), "agent-deck-autolog");
   try { fs.mkdirSync(dir, { recursive: true }); } catch { /* temp unavailable */ }
@@ -174,7 +178,7 @@ async function runProcess(bin, args, { label, timeout = 120, stdin = null, env =
 // 一问一答：-p 打完就退，不写会话记录（否则它自己也会被追踪成一个会话），
 // 保留 user 设置源以读取 ~/.claude/settings.json 的 env 认证，同时屏蔽 MCP 与工具调用
 async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 120, system = "" } = {}) {
-  const args = ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user,project", "--tools", "", "--system-prompt", system || "你是一个只输出 JSON 的整理助手。"];
+  const args = ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user,project", "--tools", "", "--system-prompt", system || JOURNAL_SYSTEM_PREFIX];
   if (model) args.push("--model", model);
   const { code, out, err } = await runProcess(bin, args, { label: "claude", timeout, stdin: prompt });
   let d;
@@ -184,7 +188,7 @@ async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 12
 }
 
 // Codex 只做一次整理，不落会话日志，避免把整理本身再次记进日记。
-export async function runCodex(prompt, { bin = "codex", model = "", effort = "low", timeout = 120 } = {}) {
+export async function runCodex(prompt, { bin = "codex", model = "", effort = "low", timeout = 120, system = "" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-codex-"));
   const output = path.join(dir, "answer.txt");
   try {
@@ -207,7 +211,7 @@ export async function runCodex(prompt, { bin = "codex", model = "", effort = "lo
           resolve(answer);
         } catch (e) { reject(e); }
       });
-      child.stdin.end("仅整理下列文字，直接输出要求的结果，不调用工具。\n\n" + prompt);
+      child.stdin.end(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`);
     });
   } finally { rmTempDir(dir); }
 }
@@ -220,7 +224,7 @@ function flattenForCmd(text, bin) {
 }
 
 async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "" } = {}) {
-  const fullPrompt = flattenForCmd(`${system || "仅整理下列文字，直接输出要求的结果，不调用任何工具。"}\n\n${prompt}`, bin);
+  const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["--output-format", "json", "--disable-slash-commands"];
   if (model) args.push("--model", model);
   args.push(`--print=${fullPrompt}`);
@@ -232,7 +236,7 @@ async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", tim
 }
 
 async function runQoderCli(prompt, { bin = "qodercli", model = "", timeout = 120, system = "" } = {}) {
-  const fullPrompt = flattenForCmd(`${system || "仅整理下列文字，直接输出要求的结果，不调用任何工具。"}\n\n${prompt}`, bin);
+  const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["-p", fullPrompt, "-o", "json", "--no-session-persistence", "--tools", ""];
   if (model) args.push("-m", model);
   const { code, out, err } = await runProcess(bin, args, { label: "qodercli", timeout });
@@ -243,7 +247,7 @@ async function runQoderCli(prompt, { bin = "qodercli", model = "", timeout = 120
 }
 
 async function runCodeBuddy(prompt, { bin = "codebuddy", model = "", timeout = 120, system = "" } = {}) {
-  const fullPrompt = flattenForCmd(`${system || "仅整理下列文字，直接输出要求的结果，不调用任何工具。"}\n\n${prompt}`, bin);
+  const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["-p", "--output-format", "json", "--tools", ""];
   if (model) args.push("--model", model);
   args.push(fullPrompt);
@@ -287,7 +291,7 @@ export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", 
   if (!endpoint) throw new Error(t("请先填写 API Base URL"));
   if (!String(model || "").trim()) throw new Error(t("请先填写整理用的模型名称"));
   const messages = [
-    { role: "system", content: system || "仅整理下列文字，直接输出要求的结果，不调用工具。" },
+    { role: "system", content: system || JOURNAL_SYSTEM_PREFIX },
     { role: "user", content: prompt },
   ];
   const headers = { "Content-Type": "application/json" };
@@ -396,17 +400,18 @@ function runWithProvider(provider, prompt, cfg = {}, { polish = false, env = pro
   }
   const configured = (primary ? cfg.autoLogPath : "") || (spec ? cfg.delegate?.[spec.delegateKey]?.path : "") || "";
   const bin = resolveBin(spec?.binName || provider, configured, home(), env) || spec?.binName || provider;
-  if (provider === "codex") return runCodex(prompt, { bin, model: picked, effort: cfg.autoLogEffort || "low", timeout });
+  if (provider === "codex") return runCodex(prompt, { bin, model: picked, effort: cfg.autoLogEffort || "low", timeout, system });
   if (provider === "agy") return runAgy(prompt, { bin, model: picked || "gemini-3.8-flash-low", timeout, system });
   if (provider === "qodercli") return runQoderCli(prompt, { bin, model: picked, timeout, system });
   if (provider === "codebuddy") return runCodeBuddy(prompt, { bin, model: picked, timeout, system });
-  if (provider === "deepseek") return runDeepseekCli(prompt, { bin, model: picked || "deepseek-chat", timeout });
+  if (provider === "deepseek") return runDeepseekCli(prompt, { bin, model: picked || "deepseek-chat", timeout, system });
   return runClaude(prompt, { bin, model: picked || "haiku", timeout, system });
 }
 
 // DeepSeek CLI：-p 一问一答，--output-format text 只要正文；包装脚本已把 key 和 HOME 准备好。
-async function runDeepseekCli(prompt, { bin = "deepseek-ds", model = "deepseek-chat", timeout = 120 } = {}) {
-  const args = ["-p", prompt, "--output-format", "text", "--skip-trust"];
+async function runDeepseekCli(prompt, { bin = "deepseek-ds", model = "deepseek-chat", timeout = 120, system = "" } = {}) {
+  const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
+  const args = ["-p", fullPrompt, "--output-format", "text", "--skip-trust"];
   if (model) args.push("-m", model);
   const { code, out, err } = await runProcess(bin, args, { label: "deepseek", timeout });
   const text = String(out || "").trim();

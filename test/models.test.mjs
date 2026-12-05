@@ -504,7 +504,7 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
 {
   const expectedTocByTab = {
     delegate: ['默认委派到', 'Agent 配置', '路由与发送规则', '多任务与终端'],
-    record: ['来源与扫描', '日记与归档', '任务结论与总结模型', '展示与维护'],
+    record: ['来源与扫描', '日记与归档', '任务结论与总结模型', '工作日志', '展示与维护'],
     dream: ['记忆库工作区', 'Dreaming · 长期记忆', '与其他 Agent 共享记忆'],
     experimental: ['工具与隔离', '本地全文索引', '外部 Agent 提示词', '本机客户端接入', '手动复制配置'],
     about: ['版本与支持', 'Agent Deck', '界面语言', '核心结构与信息流转', '常用操作'],

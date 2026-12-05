@@ -14,6 +14,7 @@ import { detectInstalledHarnesses } from "../harness-detect.js";
 import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, API_PRESETS, testJournalModel } from "../llm.js";
 import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "../conclusion.js";
 import { detectObsidianDailyTemplate } from "../journal-policy.js";
+import { worklogInstruction } from "../daily-worklog.js";
 import { VaultMarkdownPickerModal } from "../journal-setup-modal.js";
 import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js";
 import { discoverMuseConversations } from "../adapters/muse-sessions.js";
@@ -983,6 +984,19 @@ function renderSummaryModelCard(tab, body, s, p) {
   tab.rowNumber(modelMore, t("每批会话数"), "", s.autoLogBatch || 8, 1, 20, (v) => { s.autoLogBatch = v; p.saveSettings(); });
 }
 
+function renderWorklogCard(tab, body, s, p) {
+  const card = tab.card(body, t("工作日志"), t("生成日报的整理指令；留空使用内置提示词（跟随界面语言）"));
+  const field = card.createDiv({ cls: "ad-field" });
+  field.createDiv({ cls: "ad-field__label", text: t("工作日志提示词") });
+  field.createDiv({ cls: "ad-field__desc", text: t("整段替换默认指令；工作记录由程序自动追加，修改后立即用于下一次生成") });
+  const area = field.createEl("textarea", { cls: "ad-textarea", attr: { rows: "5", placeholder: worklogInstruction({}) } });
+  area.value = s.worklogPrompt || "";
+  area.onchange = () => { s.worklogPrompt = area.value.trim(); p.saveSettings(); };
+  const row = card.createDiv({ cls: "ad-btnrow" });
+  const reset = row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("重置为内置提示词") });
+  reset.onclick = () => { s.worklogPrompt = ""; p.saveSettings(); tab.display(); };
+}
+
 function renderDisplayMaintCard(tab, body, s, p) {
   const ui = tab.card(body, t("展示与维护"), t("会话打开方式、面板、编辑器与菜单栏显示、缓存维护"));
   tab.rowSegmented(ui, t("终端会话打开方式"), "", [{ id: "terminal", label: t("终端") }, { id: "desktop", label: t("桌面版") }], s.cliOpen === "desktop" ? "desktop" : "terminal", (v) => { s.cliOpen = v; p.saveSettings(); tab.display(); });
@@ -1083,5 +1097,6 @@ export function renderRecordTab(tab, body) {
   renderSourceScanCard(tab, body, s, p);
   renderJournalArchiveCard(tab, body, s, p, d);
   renderSummaryModelCard(tab, body, s, p);
+  renderWorklogCard(tab, body, s, p);
   renderDisplayMaintCard(tab, body, s, p);
 }

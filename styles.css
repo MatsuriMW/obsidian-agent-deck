@@ -1,4 +1,4 @@
-/* Agent Deck 1.18.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.18.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -6410,13 +6410,13 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   margin-right: auto;
 }
 .ad-send .ad-btn.ad-send__go {
-  background: var(--ad-agent);
+  background: var(--ad-agent, var(--ad-accent));
   color: #fff;
   border-color: transparent;
 }
 .ad-send .ad-btn.ad-send__go:hover {
   filter: brightness(1.06);
-  background: var(--ad-agent);
+  background: var(--ad-agent, var(--ad-accent));
 }
 .ad-send .ad-btn.ad-send__go:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-agent, var(--ad-ink)) 25%, transparent);

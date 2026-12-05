@@ -1440,7 +1440,7 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
       tab.display();
       assert.ok(tab.containerEl.querySelector(".ad-set-body").children.length > 0, `settings tab ${tabId} renders body`);
       if (tabId === "record") {
-        assert.equal(tab.containerEl.querySelectorAll(".ad-set-body > .ad-card").length, 4, "record tab renders all 4 cards cleanly");
+        assert.equal(tab.containerEl.querySelectorAll(".ad-set-body > .ad-card").length, 5, "record tab renders all 5 cards cleanly");
       }
       if (tabId === "experimental") {
         const tocLabels = [...tab.containerEl.querySelectorAll(".ad-set-toc__item")].map((b) => b.textContent);

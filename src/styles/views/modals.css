@@ -321,14 +321,16 @@
     margin-right: auto;
   }
 
+  /* 工作日志这类非 Agent 专属弹窗没有 --ad-agent；缺省回落到强调色，
+     否则按钮会变成白字透明底、在弹窗里完全看不见。 */
   & .ad-btn.ad-send__go {
-    background: var(--ad-agent);
+    background: var(--ad-agent, var(--ad-accent));
     color: #fff;
     border-color: transparent;
 
     &:hover {
       filter: brightness(1.06);
-      background: var(--ad-agent);
+      background: var(--ad-agent, var(--ad-accent));
     }
 
     &:focus-visible {
