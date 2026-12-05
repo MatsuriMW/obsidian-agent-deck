@@ -918,6 +918,8 @@ export default {
   "项目目录自动路由、@ 候选菜单、附加要求与提示词前后缀": "Project-folder auto-routing, @ mention menu, extra instructions, and prompt affixes.",
   "项目文件夹（{n}）": "Project folders ({n})",
   "多任务与终端": "Multi-tasking & terminal",
+  "日记任务定时派发": "Schedule journal tasks",
+  "开启后，在日记写 - TODO 09:00 @codex核对数据。Obsidian 须在预约分钟运行，错过后可手动派发。": "Write - TODO 09:00 @codex Verify the data in a daily note. Obsidian must be running during the scheduled minute. Missed tasks can be sent manually.",
   "看板多任务波次汇总与交互式终端委派": "Board multi-task wave summary and interactive terminal delegation.",
   "看板一次派发多条任务时自动汇总进度；选「关闭」就不起管家会话，避免占错配额": "Automatically summarizes progress when dispatching multiple tasks from a board; select \"Off\" to skip the steward session and save quota.",
   "会话计时方式": "Session timing scheme",

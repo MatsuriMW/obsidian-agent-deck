@@ -123,6 +123,7 @@ export class Delegator {
     return {
       id: `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       agent, name, destination: opts.destination, newSession: !!opts.newSession,
+      ...(opts.scheduledAt ? { scheduledAt: opts.scheduledAt } : {}),
       blockId: J.blockIdOf(lines[block.start]), path: opts.file.path, line: block.start, lineText: lines[block.start],
       question, blockText: block.text.slice(0, 6000), prompt: prompt.slice(0, 12000), originalLine: lines[block.start],
       startedAt: Date.now(), state: "starting", sessionId: "", linkWritten: false, resultWritten: false, ...extra,
@@ -146,6 +147,7 @@ export class Delegator {
     const wantsDesktopHandoff = opts.destination === "desktop" && (opts.agent === "qoder" || hasAgentCapability(opts.agent, "handoffFallback"));
     if (!hasAgentCapability(opts.agent, "delegate") || wantsDesktopHandoff) return this._performHandoff(opts);
     if (hasAgentCapability(opts.agent, "handoffFallback") && !resolveInstalledAgentBinary(opts.agent, this.C[opts.agent]?.path || "")) {
+      if (opts.scheduledAt) throw new Error(t("预约派发需要可用的后台 Agent"));
       return this._performHandoff(opts);
     }
     const agent = opts.agent;

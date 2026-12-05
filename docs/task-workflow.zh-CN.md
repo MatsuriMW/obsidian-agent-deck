@@ -6,8 +6,16 @@
 ## 当前集成约定
 
 - **Outline Journal 宿主集成**：从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令与关于页控件由宿主接管；Obsidian 保留插件自身检查。实现边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
+- **Obsidian Tasks**：日记支持挂载会话到已有的自定义复选框条目。手动完成沿用 Tasks 的完成标记，保留标题、日期、重复规则和用户块号。已在 macOS Obsidian 与 Tasks 8.6.0 的临时库实测拖放、写入与 Tasks 重读。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
+- **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows、Linux 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
+
+- **手动工作日志**。「更多 → 工作日志」可选择 Agent 并手动生成或增量更新独立日报。时间和状态来自当日日记，手写内容保留。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
 ## 近期交付基线
+
+### 1.18.0 · Obsidian Tasks、日记任务预约与手动工作日志（2026-12-06）
+
+- macOS Obsidian 临时库覆盖 Tasks 兼容和 Codex 定时派发，分别验证自定义状态、结果回写、错过标记与内部块号隐藏。 在同一宿主用测试 CLI 验证手动生成、增量更新、手写保留和投递及日报去除块号。
 
 ### 1.17.0 · 微内核、21 家垂直驱动、SQLite/Worker、原生 Socket IPC 与证据核验（2026-12-04）
 - **核心改动**：
@@ -20,12 +28,6 @@
   - **自定义追踪源（Custom Tracking Sources）**：支持通用 JSONL 事件流、Claude/WorkBuddy/Codex JSONL 与 OpenCode/千问办公 SQLite 五类格式；提供一键「扫描发现」、选目录自动嗅探格式、「复制接入 Prompt 给 AI」与卡片实时诊断（`USAGE_CACHE_VERSION = 34`），并同步双语 README 与 Wiki。
   - **Windows GUI `PATH` 修复（[#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21)）**：修复 `cleanEnv()` 及 `llm.js` `buildEnv()`/`resolveBin()` 在 Windows GUI 进程 `Path`/`PATH` 大小写共存时丢失系统 `PATH` 的问题，新增跨平台回归单测。
 - **门禁覆盖**：macOS `npm run lint`（`eslint` + `lint-arch` / `lint-design`，`226` 个 `src/` 文件 · `0` 循环依赖）、`npm test`（`130` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 通过。
-
-### 1.15.2 · 三层架构解耦拆分与全链路 E2E 回归（2026-12-03）
-- **核心改动**：
-  - 按数据结构/持久化、业务逻辑、UI/样式三层完成模块化拆分（含 `fractal-board.css`、`conversation.css`、`workbench.css`、`reply-inbox.css` 拆分及 `settings-dream.css` 并入 `settings.css`），消除设置页 `.parentElement` 搬迁补丁，将 `scripts/lint-arch.mjs` 超长白名单收敛至仅 4 个文件。
-  - 新增 [`test/e2e-refactor-flows.test.mjs`](../test/e2e-refactor-flows.test.mjs) 覆盖 7 条端到端业务流，全量测试 `129` 套全通。
-- **门禁覆盖**：macOS `npm run lint`（`eslint` + `lint-arch` / `lint-design`，`224` 个 `src/` 文件 · `0` 循环依赖）、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 通过。
 
 ## 当前未测空白（待后续实机验证）
 

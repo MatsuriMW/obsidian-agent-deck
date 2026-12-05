@@ -6,6 +6,15 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
 const sid = "11111111-2222-3333-4444-555555555555";
 const S = (o = {}) => ({ sid, agent: "claude", title: "卡片搬迁", state: "run", since: "20:10", ...o });
 
+for (const symbol of ["i", "n"]) {
+  const task = `- [${symbol}] 写周报 📅 2026-12-10 ^abcdef`;
+  for (const direct of [false, true]) {
+    const result = J.bindInto(`${task}\n`, 0, S(), { direct });
+    check(`Tasks [${symbol}] preserved on ${direct ? "direct" : "child"} bind`,
+      result.kind === (direct ? "bind" : "child") && result.text.split("\n")[0] === task && result.text.includes(sid), result.text);
+  }
+}
+
 { // 有序列表里的条目（按住 ⌥ 直接绑定）：原文保留，加 DOING 和 🔗 子块（默认不在母块写对话时间段）
   const t = "- 今天\n\t1. 做完卡片搬迁的功能\n\t2. 别的\n";
   const r = J.bindInto(t, 1, S(), { direct: true });

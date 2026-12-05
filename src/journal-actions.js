@@ -5,7 +5,7 @@ import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY } from "./journal-policy
 import { openSharedJournalSetupModal } from "./journal-setup-modal.js";
 import { activeJob } from "./workflow.js";
 import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
-import { isDesktopHost } from "./host-bridge.js";
+import { isDesktopHost, readObsidianTasksStatuses } from "./host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
 import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
 import { normalizeProjectRoot } from "./readers.js";
@@ -28,7 +28,8 @@ export function journalTarget(plugin) {
   return current?.parent?.path === today?.parent?.path ? current : today;
 }
 
-export async function journalPlan(plugin, file, base) {
+export async function journalPlan(plugin, file, base, taskStatuses = null) {
+  taskStatuses ??= await readObsidianTasksStatuses(resolveKernelContext(plugin).host.app);
   const tracked = blockSessionMap(plugin, { filePath: file.path, excludeSkipped: true, includeUnboundBlock: true });
   const turns = new Map(Object.entries(resolveKernelContext(plugin).host.settings.archiveTaskTurns || {}));
   for (const [sid, meta] of resolveKernelContext(plugin).tracking.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
@@ -40,6 +41,7 @@ export async function journalPlan(plugin, file, base) {
     layout: configuredJournalLayout(resolveKernelContext(plugin).host.settings),
     showTimeRange: resolveRecordRules(resolveKernelContext(plugin).host.settings).showTimeRange,
     placementPolicy: resolveKernelContext(plugin).journal.getJournalPolicy(),
+    taskStatuses,
   });
 }
 
@@ -201,13 +203,15 @@ export async function markDoneAndArchive(plugin, editor, view) {
   const parent = file.parent?.path === "/" ? "" : (file.parent?.path || "");
   if (parent !== folder) return resolveKernelContext(plugin).host.notice(t("这个快捷键只在日记里用"));
 
-  const head = J.flipToDone(lines[at]);
-  if (!head) return resolveKernelContext(plugin).host.notice(t("这一条已经是 DONE 了"));
+  const taskStatuses = part.cb ? await readObsidianTasksStatuses(resolveKernelContext(plugin).host.app) : undefined;
+  if (J.isDoneLine(lines[at], taskStatuses)) return resolveKernelContext(plugin).host.notice(t("这一条已经是 DONE 了"));
+  const head = J.flipToDone(lines[at], taskStatuses);
+  if (!head) return resolveKernelContext(plugin).host.notice(t("Tasks 中没有可用的完成状态"));
   const editedLines = [...lines.slice(0, at), head, ...lines.slice(at + 1)];
   resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(editedLines, at);
   const edited = editedLines.join("\n");
 
-  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, edited);
+  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, edited, taskStatuses);
   // When the layout has nothing to move, the flip itself is still the edit, so
   // `next` falls back to `edited`; writeJournal diffs against the editor text,
   // not against the intermediate string.

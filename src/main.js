@@ -268,6 +268,9 @@ export default class AgentDeckPlugin extends Plugin {
       this.registerInterval(window.setInterval(() => safeRun("autoLog:tick", () => { if (this.isLocalTrackingEnabled()) return this.autoLog.tick(); }, { breaker: this._faultBreakers?.autoLog }), 60 * 1000));
       this.registerInterval(window.setInterval(() => safeRun("dream:tick", () => this.dreaming.tick(), { breaker: this._faultBreakers?.dreaming }), 60 * 1000));
       this.registerInterval(window.setInterval(() => safeRun("externalState:poll", () => this.pollExternalState(), { breaker: this._faultBreakers?.externalState }), 10 * 1000));
+      const checkScheduledTasks = () => safeRun("scheduled-delegation:tick", () => this.kernel.delegation.tickScheduledDelegation());
+      this.registerInterval(window.setInterval(checkScheduledTasks, 5000));
+      checkScheduledTasks();
       this.defer(() => this.scanNow(false), 1200);
       if (this.isLocalTrackingEnabled() && this.settings.importNautilus !== false && !this.store.imported?.nautilus) {
         this.defer(() => this.importNautilus(false).catch(() => {}), 3500);

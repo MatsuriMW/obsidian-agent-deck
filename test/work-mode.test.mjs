@@ -4,9 +4,9 @@ import { register } from "node:module";
 import { sandboxFor, codexCliArgs } from "../src/delegation-runners.js";
 import { CLAUDE_PERMISSIONS, CODEX_SANDBOXES } from "../src/constants.js";
 
-// dialog.js 依赖 obsidian 的 Modal/Notice，测试里用 data: 模块顶掉。
+// 使用与插件测试一致的 Obsidian 替身加载委派弹窗。
 register("data:text/javascript," + encodeURIComponent(`
-  export async function resolve(s,c,n){ if(s==='obsidian') return {url:'data:text/javascript,export class Modal{};export class Notice{};export function setIcon(){};export function setLucide(){}',shortCircuit:true}; return n(s,c) }
+  export async function resolve(s,c,n){ if(s==='obsidian') return {url:'data:text/javascript,export class Menu{};export class Modal{};export class Notice{};export function setIcon(){};export function setLucide(){}',shortCircuit:true}; return n(s,c) }
   export async function load(u,c,n){ if(/\.png$/.test(u)) return {format:'module', shortCircuit:true, source:'export default "icon.png"'}; return n(u,c) }
 `));
 const { workModeOptions, defaultWorkMode } = await import("../src/dialog.js");

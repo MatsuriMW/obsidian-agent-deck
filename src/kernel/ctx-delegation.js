@@ -4,6 +4,7 @@ import * as noteSessions from "../note-sessions.js";
 import * as noteDelegation from "../note-delegation.js";
 import * as replyActions from "../reply-actions.js";
 import * as waveCmds from "../workbench-waves.js";
+import { tickScheduledDelegation } from "../scheduled-delegation.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
 export function createDelegationContext(plugin) {
@@ -98,6 +99,7 @@ export function createDelegationContext(plugin) {
     getStagedQueueItems: () => noteDelegation.getStagedQueueItems(plugin),
     refreshStagedQueue: (opts) => noteDelegation.refreshStagedQueue(plugin, opts),
     scheduleStagedQueueRefresh: (file) => noteDelegation.scheduleStagedQueueRefresh(plugin, file),
+    tickScheduledDelegation: () => tickScheduledDelegation(plugin),
     markTaskAsTodo4Ai: (notePath, line) => noteDelegation.markTaskAsTodo4Ai(plugin, notePath, line),
     stageActiveEditorTask: () => noteDelegation.stageActiveEditorTask(plugin),
     dispatchStagedItem: (item, opts) => noteDelegation.dispatchStagedItem(plugin, item, opts),

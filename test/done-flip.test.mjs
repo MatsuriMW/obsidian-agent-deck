@@ -2,7 +2,8 @@
 // live editor, so the pure part lives in journal.js and is checked here.
 
 import assert from 'node:assert/strict';
-import { flipToDone, kwLine, splitTask } from '../src/journal.js';
+import { flipToDone, kwLine, rewriteTaskLineStatus, splitTask } from '../src/journal.js';
+import { planJournal } from '../src/organize-journal.js';
 
 // Indentation and bullet survive: the old command ran the whole line through a
 // "collapse double spaces" pass, which turned "    - " into " - ".
@@ -49,5 +50,31 @@ assert.equal(splitTask('- doing 09:00 x')?.kw, 'DOING');
 assert.equal(splitTask('- Now check logs')?.kw, null);
 assert.equal(splitTask('- nowhere to go')?.kw, null);
 assert.equal(splitTask('- todolist 事项')?.kw, null);
+
+const statuses = new Map([
+  ['i', { type: 'IN_PROGRESS', nextStatusSymbol: 'v' }],
+  ['n', { type: 'NON_TASK', nextStatusSymbol: 'n' }],
+  ['v', { type: 'DONE' }],
+]);
+const tasksLine = '  - [i]  TODO 资料 [[链接]] 📅 2026-12-10 🔁 every week ^abcdef';
+assert.equal(splitTask(tasksLine)?.cb, 'i');
+assert.equal(splitTask(tasksLine)?.title, 'TODO 资料 [[链接]] 📅 2026-12-10 🔁 every week');
+assert.equal(kwLine(tasksLine, statuses)?.kw, 'DOING');
+assert.equal(kwLine('- [n] 备忘', statuses)?.kw, '');
+assert.equal(kwLine('- [v] 资料', statuses)?.kw, 'DONE');
+assert.equal(kwLine('- [I] 资料', statuses)?.kw, '');
+assert.equal(kwLine('- [i](网址)', statuses)?.body, '[i](网址)');
+assert.equal(flipToDone(tasksLine, statuses), tasksLine.replace('[i]', '[v]'));
+assert.equal(flipToDone('- [n] 备忘', statuses), '- [x] 备忘');
+assert.equal(flipToDone('- [v] 资料', statuses), null);
+assert.equal(flipToDone('- [i] TODO 资料'), '- [x] TODO 资料');
+assert.equal(flipToDone('- [x] TODO 资料'), null);
+assert.equal(rewriteTaskLineStatus(tasksLine, 'DONE', { taskStatuses: statuses }), tasksLine.replace('[i]', '[v]'));
+assert.equal(rewriteTaskLineStatus(tasksLine, 'DOING'), null);
+const doNotArchive = planJournal('- [i] 资料 ^ad-tasks', { tracked: new Map([['ad-tasks', ['session']]]), archived: new Set(['session']), taskStatuses: statuses });
+assert.equal(doNotArchive.active[0]?.text, '- [i] 资料 ^ad-tasks');
+assert.equal(doNotArchive.done.length, 0);
+assert.equal(planJournal('- [v] 资料 ^ad-tasks', { taskStatuses: statuses }).done[0]?.text, '- [v] 资料 ^ad-tasks');
+assert.equal(planJournal('- [n] 备忘 ^ad-note', { taskStatuses: statuses }).rest, '- [n] 备忘 ^ad-note');
 
 console.log('PASS done flip: indentation, checkbox, timestamp and body survive, finished lines are untouched');

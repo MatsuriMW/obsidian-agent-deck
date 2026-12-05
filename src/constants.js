@@ -6,7 +6,7 @@ import { t } from "./i18n.js";
 export const CONFIRM_FIRST = "先阅读任务及相关上下文。只有影响需求、范围或验收的问题尚不明确时，才集中向我提问；已明确或已确认的信息不要重复询问。信息充分时，简要说明执行计划并继续完成任务，运行必要检查后汇报结果。超出已授权范围的操作，先征求确认。";
 export const DIRECT_EXECUTE = "直接执行并完成交付，不要停下来向我反问确认；除非遇到不可逆的高危歧义，其余非核心边界细节请按合理常规自行决定并直接实现，完成后在汇报中简述处理方式与验证结果。";
 
-export const STORE_VERSION = 1;
+export const STORE_VERSION = 2;
 export const MEMORY_QUERY_ASSET_VERSION = 21;
 export const MEMORY_MCP_ASSET_VERSION = 20;
 export const VIEW_TYPE = "agent-deck-view";
@@ -703,6 +703,8 @@ export const DEFAULTS = {
   showRibbonIcon: true,
   openDashboardOnStartup: false,
   autoWriteResult: true,
+  scheduleEnabledAt: 0,
+  dailyWorklog: { provider: "codex" },
   resultMax: 350,
   importNautilus: true,
   dream: { enabled: false, inject: true, store: "text", dir: "Agent Deck/记忆", backlinked: [], scope: "ai-records", path: "Agent Deck/长期记忆.md", provider: "", model: "", effort: "", apiUrl: "", apiKey: "", syncProfile: false, autoAnchor: true, graphPreset: "kind", autoArchive: true, archiveAfterDays: 30, mcp: { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" }, lastRun: 0, lastAttempt: 0, lastConsolidate: null, states: {}, coverage: null, lastError: "", share: { enabled: false, path: "", intervalHours: 24, gitPush: false, lastAttempt: 0, lastSuccess: 0, lastError: "" } },
@@ -873,7 +875,9 @@ export function syncDelegationSettings(settings, raw = null) {
 export function normalizeLoadedSettings(rawData = null) {
   const raw = rawData && typeof rawData === "object" ? rawData : {};
   const settings = syncDelegationSettings(deepMerge(DEFAULTS, raw), raw);
-  let needsSave = Boolean(rawData && !rawData.dshDefaultSeeded);
+  const upgradeVersion = !Number.isFinite(settings.version) || settings.version < STORE_VERSION;
+  if (upgradeVersion) settings.version = STORE_VERSION;
+  let needsSave = Boolean(rawData && (!rawData.dshDefaultSeeded || upgradeVersion));
   // 日记目录改成留空自动检测：以前存下的默认值「日记」当作没设过（只迁一次）
   if (!settings.journalFolderAuto) {
     if (settings.journalFolder === "日记") settings.journalFolder = "";

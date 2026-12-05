@@ -18,7 +18,7 @@ export function taskMention(line, trigger = "@") {
   const markers = [...new Set([trigger, "@"])].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
   const agents = [...routableAgents()].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
   if (!agents) return null;
-  const token = new RegExp(`(?:^|\\s)(${markers})(${agents})(?:/([^\\s\`]+))?(?=\\s|$)`, "g");
+  const token = new RegExp(`(?:^|\\s)(${markers})(${agents})(?:/([^\\s\`]+))?(?=\\s|$|\\p{Script=Han})`, "gu");
   // Inline code and links (including email addresses) are ordinary task content.
   const masked = line.replace(/`[^`]*`|!?\[[^\]]*\]\([^)]*\)/g, (s) => "x".repeat(s.length));
   const found = [...masked.matchAll(token)];

@@ -81,7 +81,7 @@ function renderArchive({ title, sections }) {
 // Merge finished blocks into the dated section of an archive note.
 // `prepend` decides where a brand-new date section goes; an existing date
 // section keeps its place so repeated runs never reorder the file.
-export function mergeArchive(text, { date, blocks = [], turns = new Map(), prepend = true } = {}) {
+export function mergeArchive(text, { date, blocks = [], turns = new Map(), prepend = true, taskStatuses } = {}) {
   const src = String(text || '');
   const crlf = /\r\n/.test(src);
   const archive = parseArchive(src.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
@@ -98,7 +98,7 @@ export function mergeArchive(text, { date, blocks = [], turns = new Map(), prepe
   const clean = block => {
     const key = archiveIdentity(block.text);
     turns.set(key, Math.max(turns.get(key) || 0, turns.get(block.blockId) || 0, roundsIn(block.text)));
-    return { ...block, text: J.cleanCompletedIdentifiers(block.text), key };
+    return { ...block, text: J.cleanCompletedIdentifiers(block.text, undefined, null, taskStatuses), key };
   };
   section.blocks = section.blocks.map(clean);
   for (const block of incoming) {
@@ -140,7 +140,7 @@ export async function archiveCompletedTo(plugin, file, base, plan, { path, order
 
   const existing = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(targetPath);
   const before = existing ? await resolveKernelContext(plugin).host.readNote(targetPath) : '';
-  const after = mergeArchive(before, { date, blocks: blocks.map((b) => b.text), turns, prepend: order !== 'append' });
+  const after = mergeArchive(before, { date, blocks: blocks.map((b) => b.text), turns, prepend: order !== 'append', taskStatuses: plan.taskStatuses });
 
   let target = existing;
   if (target) {

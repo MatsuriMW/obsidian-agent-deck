@@ -180,7 +180,7 @@ function planBoundedJournal(text, options, custom) {
     tail = pos.tail;
   }
   return {
-    head, tail, crlf, layout, bounded: true,
+    head, tail, crlf, layout, bounded: true, taskStatuses: options.taskStatuses,
     done, active, todo, sectionRest,
     rest: sectionRest.todo,
     insertAt: region?.sections.active?.end ?? null,
@@ -189,12 +189,12 @@ function planBoundedJournal(text, options, custom) {
 }
 
 // Classify the whole note into the three bands without touching the text.
-export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null } = {}) {
+export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null, taskStatuses } = {}) {
   const custom = readJournalLayout(text);
-  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy }, custom);
+  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy, taskStatuses }, custom);
   if (custom) {
     const canonical = [custom.head, `---\n${DONE_HEADING}\n${custom.sections.done.text}\n\n---\n${ACTIVE_HEADING}\n${custom.sections.active.text}\n\n---\n`].filter(Boolean).join('\n\n');
-    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange });
+    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange, taskStatuses });
     return { ...plan, rest: [plan.rest, custom.sections.notes.text].filter(Boolean).join('\n\n'), crlf: /\r\n/.test(text), layout: layout === undefined ? custom.layout : layout, tail: custom.tail, insertAt: custom.sections.active.end };
   }
   // Work in LF; renderJournal puts the note's own line endings back.
@@ -281,7 +281,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     const out = [];
     for (let n = i + 1; n < end; n++) {
       if (owner[n] !== i) continue;
-      const ck = J.kwLine(lines[n]);
+      const ck = J.kwLine(lines[n], taskStatuses);
       if (ck && ck.kw) out.push(ck.kw);
     }
     return out;
@@ -338,8 +338,8 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     return chunkLines;
   };
   const inspectEntry = (row, limit) => {
-    const k = J.kwLine(lines[row]);
-    if (!k) return null;
+    const k = J.kwLine(lines[row], taskStatuses);
+    if (!k || (k.customCheckbox && !k.kw)) return null;
     const indent = J.width(lines[row]);
     let end = row + 1;
     while (end < limit && (!lines[end].trim() || J.width(lines[end]) > indent)) end++;
@@ -361,6 +361,8 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     }
     return false;
   };
+  const allSessionsArchived = (k, sids, row, end) => !k.customCheckbox && sids.size > 0
+    && [...sids].every((sid) => archived.has(sid)) && !hasOpenNestedAiChild(row, end);
   let cursor = headEnd;
   for (let i = headEnd; i < regionEnd; i++) {
     if (i < cursor || fence.has(i) || drop.has(i) || !J.LIST_RE.test(lines[i])) continue;
@@ -373,7 +375,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     // Only AI entries are organized; items already inside the generated done
     // band remain there so identifier cleanup stays idempotent on rescans.
     if (!ai && !(inBand(i, true) && !boundedBody && doneKw)) continue;
-    const archivedOut = sids.size > 0 && [...sids].every((sid) => archived.has(sid)) && !hasOpenNestedAiChild(i, end);
+    const archivedOut = allSessionsArchived(k, sids, i, end);
     // journal-tidy 的分组容器：没有状态关键词、只标 🤖 的行。里面的记录全是 DONE 就整块算完成，
     // 还有没做完的就整块留在进行中；子块不拆散。
     const container = !k.kw && body.startsWith('🤖');
@@ -417,7 +419,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
       const { k, end, sids, body, ai } = entry;
       if (!ai) continue;
       const doneKw = J.DONE_KWS.includes(k.kw);
-      const archivedOut = sids.size > 0 && [...sids].every((sid) => archived.has(sid)) && !hasOpenNestedAiChild(i, end);
+      const archivedOut = allSessionsArchived(k, sids, i, end);
       const container = !k.kw && body.startsWith('🤖');
       const kids = container ? childKeywords(i, end) : [];
       const allKidsDone = kids.length > 0 && kids.every((kw) => J.DONE_KWS.includes(kw));
@@ -499,6 +501,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     head,
     layout,
     crlf,
+    taskStatuses,
     done,
     active,
     rest: kept.join('\n'),
@@ -536,9 +539,10 @@ export function ensureTopRule(text) {
 // Render a plan back into note text. `done`/`active` can be turned off, and
 // `skip` drops specific finished blocks (used after archiving them away).
 export function renderJournal(plan, { done = true, active = true, skip = null, layout = plan.layout } = {}) {
+  const clean = (entry, trackedIds) => J.cleanCompletedIdentifiers(entry.text, trackedIds, null, plan.taskStatuses);
   // `skip` is what archiving just moved out. Matching on the block id first
   // keeps two identical-looking blocks from being dropped together.
-  const finished = done ? plan.done.filter((entry) => !(skip && (entry.blockId ? skip.has(entry.blockId) : skip.has(entry.text)))).map(entry => ({ ...entry, text: entry.ai ? J.cleanCompletedIdentifiers(entry.text, new Set([entry.blockId])) : entry.text })) : [];
+  const finished = done ? plan.done.filter((entry) => !(skip && (entry.blockId ? skip.has(entry.blockId) : skip.has(entry.text)))).map(entry => ({ ...entry, text: entry.ai ? clean(entry, new Set([entry.blockId])) : entry.text })) : [];
   if (plan.bounded) {
     const joinSection = (aiText, restText) => [aiText, restText].filter(Boolean).join('\n\n');
     const rest = plan.sectionRest || { active: '', todo: plan.rest || '', done: '' };
@@ -546,8 +550,8 @@ export function renderJournal(plan, { done = true, active = true, skip = null, l
       head: plan.head,
       tail: plan.tail,
       done: joinSection(finished.map(entry => entry.text).join('\n'), rest.done),
-      active: joinSection(active ? plan.active.map(entry => J.cleanCompletedIdentifiers(entry.text)).join('\n') : '', rest.active),
-      todo: joinSection(active ? plan.todo.map(entry => J.cleanCompletedIdentifiers(entry.text)).join('\n') : '', rest.todo),
+      active: joinSection(active ? plan.active.map(entry => clean(entry)).join('\n') : '', rest.active),
+      todo: joinSection(active ? plan.todo.map(entry => clean(entry)).join('\n') : '', rest.todo),
     }, layout);
     return plan.crlf ? out.replace(/\n/g, '\r\n') : out;
   }
@@ -559,7 +563,7 @@ export function renderJournal(plan, { done = true, active = true, skip = null, l
     let previous = '';
     for (const entry of plan.active) {
       if (entry.keyword !== previous) { activeBody.push(`### ${entry.keyword}`); previous = entry.keyword; }
-      activeBody.push(J.cleanCompletedIdentifiers(entry.text));
+      activeBody.push(clean(entry));
     }
     bands.push([ACTIVE_HEADING, ...activeBody].join('\n'));
   }

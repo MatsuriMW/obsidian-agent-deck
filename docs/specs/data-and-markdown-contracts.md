@@ -15,6 +15,9 @@
   - 按住 `⌥`（Alt/Option）拖拽保留 1 对 1 直接绑定（`direct: true`）或合并（`mergeTasks`），按住 `⌘` 拖拽在目标块下方同级新建。
 - **用户标题保护**：已写出的父项标题与用户改过的 AI 标题按原文保留（`preserveTitle`），跳过空格压缩、时间前缀剥离与重复加粗，不因状态切换或整理覆盖。
 - **关键词**：`DOING` / `NOW` / `IN-PROGRESS`、`TOREVIEW`、`NEEDOK`、`ERRORED` / `FAILED`、`HITLIMIT`、`QUEUED`、`DELEGATED`、`TODO` / `LATER`、`PAUSED` / `SUSPENDED`、`WAITING` / `WAIT`、`DONE`、`CANCELED` / `CANCELLED`、`TODOFORAI` / `TODO4AI` / `TODO2AI` / `TODOTOAI` 及 `[ ]`/`[/]`/`[x]`/`[-]`。块首同时识别全大写与全小写（不匹配首字母大写的普通英文词），内部归一化为大写；人工改写关键词锁定自动状态同步（内容继续记录）。
+- **Obsidian Tasks**：日记可识别 `- [i]`、`- [n]` 等单字符复选框。挂载与同步会话保留自定义复选框的母块原文。整理日记读取已启用的 Tasks 状态配置，将 `IN_PROGRESS` 和 `ON_HOLD` 分别映射为 `DOING` 和 `WAITING`，`NON_TASK` 保留在原区。手动完成优先使用该标记指向的 `DONE` 状态，其次使用 `[x]` 或配置中的其他 `DONE` 标记，仅替换复选框字符。
+- **日记定时派发**：显式开启后，`TODO [A/B/C] HH:mm @agent` 按日记文件日期和本机时区执行（优先级可省略，也可写 `[#A]`）。任务正文可接在 Agent 名后，也可写在缩进子项。只在预约分钟启动后台执行，先持久化 `QUEUED` 和任务块号再启动。错过则写入 `PAUSED` 和 ⏰ 子项，供手动派发。结果依原任务块号回写。私密日记、排除路径、属性、注释、代码围栏和已绑定任务不参与预约。
+- **手动工作日志**在「更多」生成 `Agent Deck/工作日志/YYYY-MM-DD.md`。时序和状态取原日记，Agent 只整理摘要。投递和生成条目剥离块号。隐藏注释识别条目，增量更新并保留手写内容。跳过私密和排除笔记。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。

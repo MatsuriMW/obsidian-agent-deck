@@ -1,6 +1,7 @@
 // Journal bounded context: daily notes, auto-log, marker self-healing, archives, and shared journal policy.
 
 import * as journalActions from "../journal-actions.js";
+import { openJournalMore } from "../dialog.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
 export function createJournalContext(plugin) {
@@ -13,7 +14,8 @@ export function createJournalContext(plugin) {
     set journalOrganizer(v) { plugin.journalOrganizer = v; },
   }, {
     journalTarget: () => journalActions.journalTarget(plugin),
-    journalPlan: (file, base) => journalActions.journalPlan(plugin, file, base),
+    openJournalMore: (event) => openJournalMore(plugin, event),
+    journalPlan: (file, base, taskStatuses) => journalActions.journalPlan(plugin, file, base, taskStatuses),
     writeJournal: (file, base, next) => journalActions.writeJournal(plugin, file, base, next),
     autoHealJournalMarkers: (base) => journalActions.autoHealJournalMarkers(plugin, base),
     organizeJournal: (file) => journalActions.organizeJournal(plugin, file),

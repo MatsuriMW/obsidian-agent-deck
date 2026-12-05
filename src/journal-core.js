@@ -27,7 +27,26 @@ import {
 
 export { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, TASK_KWS };
 const STAMP_RE = /^\*\*(\d{1,2})[:：](\d{2})\*\*\s*/;
-const CHECKBOX_RE = /^\[([ xX/-])\]\s*/;
+const CHECKBOX_RE = /^\[([^\r\n])\](?=[ \t]|$)[ \t]*/u;
+const CHECKBOX_KEYWORDS = new Map([
+  [" ", "TODO"], ["/", "DOING"], ["x", "DONE"], ["X", "DONE"], ["-", "CANCELLED"],
+]);
+const TASKS_TYPE_KEYWORDS = new Map([
+  ["TODO", "TODO"], ["IN_PROGRESS", "DOING"], ["ON_HOLD", "WAITING"],
+  ["DONE", "DONE"], ["CANCELLED", "CANCELLED"], ["NON_TASK", ""],
+]);
+
+function checkboxKeyword(symbol, taskStatuses) {
+  return TASKS_TYPE_KEYWORDS.get(taskStatuses?.get(symbol)?.type) ?? CHECKBOX_KEYWORDS.get(symbol) ?? "";
+}
+
+function completedCheckboxSymbol(symbol, taskStatuses) {
+  const next = taskStatuses?.get(symbol)?.nextStatusSymbol;
+  if (checkboxKeyword(next, taskStatuses) === "DONE") return next;
+  if (checkboxKeyword("x", taskStatuses) === "DONE") return "x";
+  for (const [mark, status] of taskStatuses) if (status.type === "DONE") return mark;
+  return "";
+}
 // 任务关键词，长的在前（TODOFORAI 在 TODO 前、WAITING 在 WAIT 前），并要求词边界且只匹配全大写或全小写
 export const TASK_KWS_RE_SRC = `${TASK_KWS}|${TASK_KWS.toLowerCase()}|todo4AI`;
 const KEYWORD_RE = new RegExp(`^(${TASK_KWS_RE_SRC})(?=\\s|$)\\s*`);
@@ -106,13 +125,13 @@ export function makeBlockId(seed = "", agent = "", slug = "") {
 
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
-export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null) {
+export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses) {
   const crlf = /\r\n/.test(text);
   const lines = text.replace(/\r\n/g, "\n").split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
   const record = raw => RECORD_LINE_RE.test(raw) || /^\s*[-*+]\s+⏳\s/.test(raw);
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
-    const k = LIST_RE.test(lines[i]) && kwLine(lines[i]);
+    const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
     if (k && (k.body.startsWith("🤖") || isDeckBlockId(k.blockId) || trackedIds.has(k.blockId))) ai.add(i);
     if ((parseLink(lines[i]) || (record(lines[i]) && RECORD_PROVENANCE_TEST_RE.test(lines[i]))) && owners[i] >= 0) ai.add(owners[i]);
   }
@@ -120,10 +139,10 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i) || !lines[i].trim()) continue;
     while (stack.length && width(lines[stack.at(-1)]) >= width(lines[i])) stack.pop();
-    const k = LIST_RE.test(lines[i]) && kwLine(lines[i]);
+    const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
     if (k && (k.kw || ai.has(i)) && !record(lines[i])) stack.push(i);
     const parent = stack.at(-1);
-    if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent])) continue;
+    if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent], taskStatuses)) continue;
     if (i !== parent && !record(lines[i])) continue;
     const id = blockIdOf(lines[i]);
     if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
@@ -349,6 +368,7 @@ export function sessionRecordSpan({ segs = [], meta = {}, saved = null, clockSpa
 }
 
 export function formatSessionTaskLine(task, { kw, start, end, showTimeRange }) {
+  if (task.rawCustomCheckboxLine) return task.rawCustomCheckboxLine;
   if (task.auto && !task.cb) {
     return formatAutoTaskLine({
       prefix: task.prefix, kw, start, end, title: task.title, preserveTitle: true,
@@ -375,7 +395,8 @@ export function splitTask(raw) {
   if (st) { prefix += st[0]; rest = rest.slice(st[0].length); }
   const cb = CHECKBOX_RE.exec(rest);
   if (cb) rest = rest.slice(cb[0].length);
-  const kw = KEYWORD_RE.exec(rest);
+  const customCheckbox = cb && !CHECKBOX_KEYWORDS.has(cb[1]);
+  const kw = !customCheckbox && KEYWORD_RE.exec(rest);
   if (kw) rest = rest.slice(kw[0].length);
   const pr = kw && /^\[#[ABC]\]\s*/.exec(rest);
   if (pr) rest = rest.slice(pr[0].length);
@@ -391,7 +412,7 @@ export function splitTask(raw) {
     if (t) { since = `${pad(+t[1])}:${t[2]}`; rest = rest.slice(t[0].length); }
   }
   const autoMatch = /^🤖\s*/.exec(rest);
-  const auto = Boolean(autoMatch) && !(!kw && /^🤖\s*(?:子代理|side chat)/.test(rest));
+  const auto = !customCheckbox && Boolean(autoMatch) && !(!kw && /^🤖\s*(?:子代理|side chat)/.test(rest));
   let title = "";
   if (auto) {
     let afterRobot = rest.slice(autoMatch[0].length);
@@ -412,16 +433,21 @@ export function splitTask(raw) {
   const body = stripBlockId(rest);
   if (!auto) title = body;
   const span = since ? `${since}-${until || since}` : null;
-  return { prefix, rest, body, title, auto, blockId, since, until, span, kw: kw ? kw[1].toUpperCase() : null, cb: cb ? cb[1] : null };
+  const task = { prefix, rest, body, title, auto, blockId, since, until, span, kw: kw ? kw[1].toUpperCase() : null, cb: cb ? cb[1] : null };
+  if (customCheckbox) task.rawCustomCheckboxLine = raw;
+  return task;
 }
 
 // ⌘⇧D：把一行任务改成做完的样子。缩进、短横 -、复选框和时间戳都留着，
 // 只换状态；checkbox 任务改成 [x]，其它任务换成 DONE。已经做完的返回 null。
-export function flipToDone(raw) {
+export function flipToDone(raw, taskStatuses) {
   const part = splitTask(raw);
   if (!part) return null;
-  const kw = kwLine(raw)?.kw || '';
-  if (DONE_KWS.includes(kw)) return null;
+  if (isDoneLine(raw, taskStatuses)) return null;
+  if (part.rawCustomCheckboxLine || taskStatuses?.has(part.cb)) {
+    const symbol = completedCheckboxSymbol(part.cb, taskStatuses);
+    return symbol ? `${part.prefix}[${symbol}]${raw.slice(part.prefix.length + part.cb.length + 2)}` : null;
+  }
   if (part.auto && !part.cb) {
     return formatAutoTaskLine({
       prefix: part.prefix,
@@ -441,7 +467,7 @@ export function flipToDone(raw) {
 }
 
 // 一行任务是不是已经做完：关键词（DONE / CANCELLED / FAILED）或复选框 [x] 都算。
-export const isDoneLine = (raw) => DONE_KWS.includes(kwLine(raw)?.kw || '');
+export const isDoneLine = (raw, taskStatuses) => DONE_KWS.includes(kwLine(raw, taskStatuses)?.kw || '');
 
 const STATUS_REWRITE_TOKEN_RE = /^(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)(\s+)?/;
 const BUILTIN_TASK_KW_SET = new Set(TASK_KWS.split("|"));
@@ -462,6 +488,7 @@ export function extractTaskStatusToken(raw) {
   const st1 = STAMP_RE.exec(rest);
   if (st1) rest = rest.slice(st1[0].length);
   const cb = CHECKBOX_RE.exec(rest);
+  if (cb && !CHECKBOX_KEYWORDS.has(cb[1])) return "";
   if (cb) rest = rest.slice(cb[0].length);
   if (!st1) {
     const st2 = STAMP_RE.exec(rest);
@@ -475,7 +502,7 @@ export function extractTaskStatusToken(raw) {
 export function rewriteTaskLineStatus(
   raw,
   keyword,
-  { keepCheckboxOnly = false, requireExistingKeyword = false, knownKeywords = null, onlyIfKeywords = null } = {},
+  { keepCheckboxOnly = false, requireExistingKeyword = false, knownKeywords = null, onlyIfKeywords = null, taskStatuses } = {},
 ) {
   const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(String(raw || ""));
   if (!m) return null;
@@ -485,6 +512,12 @@ export function rewriteTaskLineStatus(
   if (st1) { lead += st1[0]; rest = rest.slice(st1[0].length); }
   const cb = CHECKBOX_RE.exec(rest);
   if (cb) {
+    if (!CHECKBOX_KEYWORDS.has(cb[1]) && keyword !== "DONE") return null;
+    if (keyword === "DONE" && (!CHECKBOX_KEYWORDS.has(cb[1]) || taskStatuses?.has(cb[1]))) {
+      const current = checkboxKeyword(cb[1], taskStatuses);
+      if (onlyIfKeywords?.length && !onlyIfKeywords.some((k) => String(k).toUpperCase() === current)) return null;
+      return flipToDone(raw, taskStatuses);
+    }
     lead += `[${checkboxMarkForKeyword(keyword)}] `;
     rest = rest.slice(cb[0].length);
   }
@@ -519,13 +552,17 @@ export function rewriteTaskLineStatus(
 }
 
 // 日记里的任务正文和状态（跳过 🔗 / ⏱ / 💬 / ❓ / 📋 / 🤖 记号行）
-export function kwLine(raw) {
+export function kwLine(raw, taskStatuses) {
   let s = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\s+/, "").replace(STAMP_RE, "");
   let kw = "";
   const cb = CHECKBOX_RE.exec(s);
-  if (cb) { kw = cb[1] === " " ? "TODO" : cb[1] === "/" ? "DOING" : cb[1] === "-" ? "CANCELLED" : "DONE"; s = s.slice(cb[0].length); }
-  const m = KW_WORD_RE.exec(s);
-  if (m) { kw = m[1].toUpperCase(); s = s.slice(m[0].length); }
+  const customCheckbox = Boolean(cb && !CHECKBOX_KEYWORDS.has(cb[1]));
+  if (cb) { kw = checkboxKeyword(cb[1], taskStatuses); s = s.slice(cb[0].length); }
+  const m = !customCheckbox && !taskStatuses?.has(cb?.[1]) && KW_WORD_RE.exec(s);
+  if (m) {
+    const explicit = m[1].toUpperCase();
+    if (kw !== "DONE" || DONE_KWS.includes(explicit)) { kw = explicit; s = s.slice(m[0].length); }
+  }
   const blockId = blockIdOf(s);
   s = stripBlockId(s)
     .replace(/^\[#[ABC]\]\s*/, "")
@@ -534,7 +571,7 @@ export function kwLine(raw) {
     .replace(/^🤖\s*\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s*/, "🤖 ")
     .trim();
   if (!s || s.startsWith("⏱") || s.startsWith("🔗") || ((!kw && !blockId) && /^(?:💬|❓|📋|(?:第\d+轮|Round\s+\d+)[：:])/.test(s)) || (!kw && /^🤖\s*(?:子代理|side chat)/.test(s))) return null;
-  return { kw, body: s, blockId };
+  return customCheckbox ? { kw, body: s, blockId, customCheckbox } : { kw, body: s, blockId };
 }
 
 const TRACKED_LABEL_NAMES = [...new Set(
@@ -674,13 +711,20 @@ function sortRecordedRounds(lines, parent) {
   for (let i = slots.length - 1; i >= 0; i--) lines.splice(slots[i][0], slots[i][1] - slots[i][0], ...records[i].lines);
 }
 
-export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160 } = {}) {
+export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false } = {}) {
   const lines = text.split("\n");
   let n = -1, linkAt = -1;
-  if (blockId) n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
+  if (strictBlockId) {
+    n = uniqueTaskLine(lines, blockId);
+    if (n < 0) return { text, line: -1, blockId };
+  } else if (blockId) n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
   if (sid && text.includes(sid)) {
     linkAt = lines.findIndex((l) => { const k = parseLink(l); return k && k.sid === sid; });
-    if (linkAt >= 0) n = markOwner(lines, linkAt);
+    if (linkAt >= 0) {
+      const owner = markOwner(lines, linkAt);
+      if (!strictBlockId) n = owner;
+      else if (owner !== n) linkAt = -1;
+    }
   }
   if (n < 0 && key) {
     const found = findTask(text, key);
@@ -845,6 +889,18 @@ export function taskItems(text) {
 export function findTaskByBlockId(text, blockId) {
   if (!blockId) return null;
   return taskItems(text).find((i) => i.blockId === blockId) || null;
+}
+
+export function uniqueTaskLine(lines, blockId) {
+  if (!blockId) return -1;
+  const fenced = fencedLines(lines);
+  let found = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i) || !LIST_RE.test(lines[i]) || blockIdOf(lines[i]) !== blockId) continue;
+    if (found >= 0) return -1;
+    found = i;
+  }
+  return found;
 }
 
 // 这一块是不是这个会话的：🔗 链接，或者子行里留下的 ad-turn / ad-summary 注释（DSH 没有深链）。

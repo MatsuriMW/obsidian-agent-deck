@@ -284,6 +284,8 @@ export class AgentDeckView extends ItemView {
       button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (e) { p.notice(e.message); } finally { button.disabled = false; } };
     }
     journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("跳到正在做"), attr: { type: "button" } }).onclick = () => p.jumpRunningProject();
+    journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("更多"), attr: { type: "button", "aria-haspopup": "menu" } })
+      .onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
 
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {

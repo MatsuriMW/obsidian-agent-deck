@@ -443,6 +443,10 @@ export function renderDelegateTab(tab, body) {
   const stewardAgentVal = stewardNow.enabled === false || !stewardNow.agent || !p.agentEnabled(stewardNow.agent) ? "off" : stewardNow.agent;
   const showTerminal = cliHandoffAgents().some((id) => p.agentEnabled(id));
   const opsCard = tab.card(body, t("多任务与终端"), t("看板多任务波次汇总与交互式终端委派"));
+  tab.rowToggle(opsCard, t("日记任务定时派发"), t("开启后，在日记写 - TODO 09:00 @codex核对数据。Obsidian 须在预约分钟运行，错过后可手动派发。"), s.scheduleEnabledAt > 0, (enabled) => {
+    s.scheduleEnabledAt = enabled ? Date.now() : 0;
+    p.saveSettings();
+  });
   tab.rowSelect(
     opsCard,
     t("主线槽位上限"),

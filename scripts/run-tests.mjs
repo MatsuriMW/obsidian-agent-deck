@@ -44,6 +44,8 @@ export const nodeTestBatches = [
     "thread-replies.test.mjs",
     "reply-inbox.test.mjs",
     "staged-queue.test.mjs",
+    "scheduled-delegation.test.mjs",
+    "daily-worklog.test.mjs",
     "work-mode.test.mjs",
   ],
   ["reactivated-archived-sessions.test.mjs"],

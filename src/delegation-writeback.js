@@ -10,6 +10,7 @@ import { inboxAdd } from "./reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds } from "./background-output.js";
 import { blockAt, blockTitle, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
+import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -51,17 +52,18 @@ export function handleDelegatorSession(delegator, job, sid) {
 }
 
 export async function writeDelegationLink(delegator, job, sid) {
-  if (!delegator.C.writeLink) return;
+  if (!job.scheduledAt && !delegator.C.writeLink) return;
   const notePath = job.path;
   const existing = job.blockId || J.blockIdOf(job.lineText);
   const blockId = existing || (resolveKernelContext(delegator.plugin).delegation.taskBlockId
     ? await resolveKernelContext(delegator.plugin).delegation.taskBlockId(sid, job.agent, job.name)
     : J.makeBlockId(sid, job.agent, job.name));
   await updateNote(delegator.plugin, notePath, text => {
-    const lines = text.split("\n");
-    let at = job.blockId ? lines.findIndex((l) => J.blockIdOf(l) === job.blockId) : -1;
-    if (at < 0) at = lines.findIndex((l) => l === job.lineText);
-    if (at < 0) at = lines.findIndex((l) => blockTitle({ text: l }) && l.includes(truncate(job.name, 20)));
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const lines = text.split(eol);
+    let at = job.scheduledAt ? J.uniqueTaskLine(lines, job.blockId) : (job.blockId ? lines.findIndex((l) => J.blockIdOf(l) === job.blockId) : -1);
+    if (at < 0 && !job.scheduledAt) at = lines.findIndex((l) => l === job.lineText);
+    if (at < 0 && !job.scheduledAt) at = lines.findIndex((l) => blockTitle({ text: l }) && l.includes(truncate(job.name, 20)));
     if (at < 0) return text;
     const block = blockAt(lines, at);
     if (!block) return text;
@@ -72,14 +74,14 @@ export async function writeDelegationLink(delegator, job, sid) {
       link = link.replace(/\]\([^)]+\)/, `](${J.deckSessionUrl(job.agent, sid)})`);
     }
     lines.splice(block.start + 1, 0, link);
-    if (delegator.C.markStatus) lines[block.start] = markDelegated(lines[block.start]);
+    if (job.scheduledAt || delegator.C.markStatus) lines[block.start] = markDelegated(lines[block.start]);
     const ensured = J.ensureBlockId(lines[block.start], blockId);
     lines[block.start] = ensured.line;
     job.blockId = ensured.blockId;
     job.line = block.start;
     job.lineText = lines[block.start];
     job.linkLineText = link;
-    return lines.join("\n");
+    return lines.join(eol);
   });
   delegator.saveJobs();
 }
@@ -93,7 +95,7 @@ export async function handleDelegatorDone(delegator, job) {
   if ((job.destination === "desktop" || (!job.destination && delegator.C[job.agent]?.openDesktop === true)) && hasAgentCapability(job.agent, "autoOpenDesktopOnDone") && job.sessionId) {
     openSession(delegator.plugin, job.agent, job.sessionId, job.app);
   }
-  if (delegator.settings.autoWriteResult && job.linkWritten && job.path) {
+  if ((job.scheduledAt || delegator.settings.autoWriteResult) && job.linkWritten && job.path) {
     try { await delegator.writeResult(job); } catch (e) { console.error("[agent-deck] writeResult", e); }
   }
   await delegator.harness.run("afterResult", { job });
@@ -111,7 +113,9 @@ export function handleDelegatorError(delegator, job) {
   } else {
     resolveKernelContext(delegator.plugin).host.notice(t("⚠️ {agent} 没跑完：{name} {error}", { agent: AGENTS[job.agent]?.name || job.agent, name: job.name, error: err || t("详情见控制台") }), 10000);
   }
-  if (job.linkWritten && Date.now() - (job.startedAt || 0) < 12000 && /not trusted|unknown option|invalid option|unrecognized|ENOENT/i.test(err)) {
+  if (job.scheduledAt) {
+    Promise.resolve(job._linkPromise).then(() => markScheduledDispatchFailed(delegator.plugin, job.path, job.blockId)).catch((error) => console.error("[agent-deck] scheduled task writeback", error));
+  } else if (job.linkWritten && Date.now() - (job.startedAt || 0) < 12000 && /not trusted|unknown option|invalid option|unrecognized|ENOENT/i.test(err)) {
     delegator.removeLink(job).catch(() => {});
   }
   console.error("[agent-deck] delegate failed", job.id, job.error);
@@ -160,11 +164,13 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
   if (resolveKernelContext(delegator.plugin).host._unloaded) return;
   let synced;
   await updateNote(delegator.plugin, job.path, text => {
-    if (delegator.settings.journalAutoWrite === false) return text;
+    if (!job.scheduledAt && delegator.settings.journalAutoWrite === false) return text;
+    const crlf = /\r\n/.test(text);
+    if (crlf) text = text.replace(/\r\n/g, "\n");
     for (const round of prepared) text = clearBackgroundPending(text, job, round.n || 1);
     synced = J.syncSessionEntry(text, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
-      key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true });
-    return synced.text;
+      key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt });
+    return crlf ? synced.text.replace(/\n/g, "\r\n") : synced.text;
   });
   if (synced?.line >= 0) {
     if (synced.blockId) job.blockId = synced.blockId;
@@ -175,7 +181,7 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
 }
 
 export async function writeDelegationResult(delegator, job, { rounds: scannedRounds } = {}) {
-  if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false || resolveKernelContext(delegator.plugin).host._unloaded || !job.path) return;
+  if ((job.resultWritten && !scannedRounds) || (!job.scheduledAt && delegator.settings.journalAutoWrite === false) || resolveKernelContext(delegator.plugin).host._unloaded || !job.path) return;
   const meta = resolveKernelContext(delegator.plugin).tracking.usage?.meta.get(job.sessionId);
   const raw = job.result || meta?.rounds?.at(-1)?.said || meta?.lastText || job.lastText || "";
   if (!raw && !scannedRounds?.length) return;

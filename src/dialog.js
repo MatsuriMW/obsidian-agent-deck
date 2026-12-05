@@ -1,11 +1,13 @@
 // Agent Deck — shared confirmation/archive modals and dialog barrel re-exports.
 
-import { Modal } from "obsidian";
+import { Menu, Modal } from "obsidian";
 import { DEFAULTS } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { archivePath } from "./journal-archive.js";
+import { updateDailyWorklog, WORKLOG_DIR, worklogProviders } from "./daily-worklog.js";
 import { focusLater, renderModalHead } from "./ui-primitives.js";
 import { t } from "./i18n.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export {
   collectFolderOptions,
@@ -22,7 +24,59 @@ export {
   workModeOptions,
   defaultWorkMode,
 } from "./delegate-modals.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
+export function openJournalMore(plugin, event) {
+  event.stopPropagation();
+  const menu = new Menu();
+  menu.setUseNativeMenu?.(false);
+  menu.addItem(item => item.setTitle(t("工作日志")).setIcon("file-text").onClick(() => {
+    new DailyWorklogModal(resolveKernelContext(plugin).host.app, plugin).open();
+  }));
+  const rect = event.currentTarget.getBoundingClientRect();
+  menu.showAtPosition({ x: rect.left, y: rect.bottom });
+}
+
+class DailyWorklogModal extends Modal {
+  constructor(app, plugin) { super(app); this.plugin = plugin; }
+
+  onOpen() {
+    const { host } = resolveKernelContext(this.plugin);
+    const { contentEl, modalEl } = this;
+    modalEl.addClass("ad-send-modal");
+    contentEl.addClass("ad-modal", "ad-send");
+    renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("每日日报保存到 {dir}", { dir: WORKLOG_DIR }) });
+
+    const agentField = contentEl.createEl("label", { cls: "ad-field" });
+    agentField.createDiv({ cls: "ad-field__label", text: t("工作日志 Agent") });
+    const provider = agentField.createEl("select", { cls: "ad-input" });
+    for (const item of worklogProviders()) provider.createEl("option", { value: item.id, text: item.label });
+    provider.value = host.settings.dailyWorklog?.provider || "codex";
+
+    const feedback = contentEl.createDiv({ cls: "ad-hint", attr: { role: "status" } });
+    const foot = contentEl.createDiv({ cls: "ad-send__foot" });
+    const buttons = foot.createDiv({ cls: "ad-send__btns" });
+    const run = buttons.createEl("button", { cls: "ad-btn ad-send__go", text: t("生成或更新"), attr: { type: "button" } });
+    run.onclick = async () => {
+      provider.disabled = run.disabled = true;
+      try {
+        if (!provider.value) throw new Error(t("请先选择工作日志 Agent"));
+        feedback.setText(t("正在更新工作日志…"));
+        if (provider.value !== host.settings.dailyWorklog?.provider) {
+          host.settings.dailyWorklog = { provider: provider.value };
+          await host.saveSettings();
+        }
+        const file = await updateDailyWorklog(this.plugin);
+        if (file) await host.app.workspace.getLeaf(true).openFile(file);
+        this.close();
+      } catch (error) {
+        feedback.setText(error.message);
+      } finally {
+        provider.disabled = run.disabled = false;
+      }
+    };
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
 
 // Pick where finished AI blocks go. The order (prepend/append) lives in the
 // settings; this sheet only chooses the file, defaulting to the last used one.

@@ -2,6 +2,7 @@ import { Menu, Notice } from "obsidian";
 import * as J from "./journal.js";
 import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit } from "./outline.js";
 import { t } from "./i18n.js";
+import { readObsidianTasksStatuses } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
@@ -23,19 +24,21 @@ function knownTaskKeywords(app = null) {
   return words;
 }
 
-export function replaceTaskStatus(raw, keyword, { knownKeywords = null } = {}) {
+export function replaceTaskStatus(raw, keyword, { knownKeywords = null, taskStatuses } = {}) {
   if (!isValidStatusKeyword(keyword)) return null;
   return J.rewriteTaskLineStatus(raw, keyword, {
     requireExistingKeyword: true,
     knownKeywords: knownKeywords || knownTaskKeywords(),
+    taskStatuses,
   });
 }
 
 /** Set, replace, or clear ("") a task status keyword on any list item line. */
-export function setTaskLineStatus(raw, keyword, { knownKeywords = null } = {}) {
+export function setTaskLineStatus(raw, keyword, { knownKeywords = null, taskStatuses } = {}) {
   if (keyword !== "" && !isValidStatusKeyword(keyword)) return null;
   return J.rewriteTaskLineStatus(raw, keyword, {
     knownKeywords: knownKeywords || knownTaskKeywords(),
+    taskStatuses,
   });
 }
 
@@ -86,6 +89,8 @@ export function suggestedStatus(settings, usage, text, n) {
 
 export async function applyStatusChoice(plugin, target, keyword) {
   const settings=resolveKernelContext(plugin).host.settings;
+  const app=resolveKernelContext(plugin).host.app;
+  const taskStatuses=keyword === "DONE" ? await readObsidianTasksStatuses(app) : undefined;
   let id=J.blockIdOf(target.raw);
   if (!id && resolveKernelContext(plugin).delegation.taskBlockId && !J.DONE_KWS.includes(keyword)) {
     const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
@@ -102,7 +107,7 @@ export async function applyStatusChoice(plugin, target, keyword) {
     id ||= J.makeBlockId(link?.sid || "", link?.agent);
     const next=keyword || suggestedStatus(settings,resolveKernelContext(plugin).tracking.usage,text,n);
     if(!next)throw new Error(t('没有可跟随的会话状态'));
-    const raw=replaceTaskStatus(lines[n],next,{knownKeywords:knownTaskKeywords(resolveKernelContext(plugin).host.app)});
+    const raw=replaceTaskStatus(lines[n],next,{knownKeywords:knownTaskKeywords(app),taskStatuses});
     if(!raw)throw new Error(t('任务已变化，请重新点击状态关键词'));
     previous=settings.manualTaskStates?.[id];
     const locks=settings.manualTaskStates ||= {};
@@ -110,7 +115,7 @@ export async function applyStatusChoice(plugin, target, keyword) {
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
     if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
-    return J.cleanCompletedIdentifiers(lines.join('\n'));
+    return J.cleanCompletedIdentifiers(lines.join('\n'), undefined, null, taskStatuses);
   };
   try {
     const view=resolveKernelContext(plugin).host.sourceViewForPath ? resolveKernelContext(plugin).host.sourceViewForPath(target.path) : resolveKernelContext(plugin).host.viewForPath(target.path);
@@ -127,8 +132,11 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
   const unique = [...new Set((lineNumbers || []).filter((n) => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
   if (!unique.length || !editor) return 0;
   const settings = resolveKernelContext(plugin).host.settings || {};
-  const known = knownTaskKeywords(resolveKernelContext(plugin).host.app);
+  const app = resolveKernelContext(plugin).host.app;
+  const known = knownTaskKeywords(app);
   const before = editor.getValue();
+  const taskStatuses = keyword === "DONE" ? await readObsidianTasksStatuses(app) : undefined;
+  if (editor.getValue() !== before) throw new Error(t('任务已变化，请重新点击状态关键词'));
   const lines = before.split("\n");
   const rollbacks = [];
   let updatedCount = 0;
@@ -138,7 +146,7 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
     const rawLine = lines[n];
     const nextKw = keyword === null ? suggestedStatus(settings, resolveKernelContext(plugin).tracking.usage, before, n) : keyword;
     if (keyword === null && !nextKw) continue;
-    const replaced = setTaskLineStatus(rawLine, nextKw, { knownKeywords: known });
+    const replaced = setTaskLineStatus(rawLine, nextKw, { knownKeywords: known, taskStatuses });
     if (!replaced || replaced === rawLine) continue;
 
     let id = J.blockIdOf(rawLine);
@@ -163,7 +171,7 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
     return 0;
   }
 
-  const after = J.cleanCompletedIdentifiers(lines.join("\n"));
+  const after = J.cleanCompletedIdentifiers(lines.join("\n"), undefined, null, taskStatuses);
   try {
     const diff = J.diffLines(before, after);
     if (diff) {

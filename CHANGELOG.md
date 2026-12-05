@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0
+
+- **手动工作日志**。在日记操作区新增「更多 → 工作日志」。选定 Agent 后手动生成当日 Markdown 日报，沿用原始时间和状态，再次生成时增量更新并保留手写内容。摘要材料和生成条目均去除 `^id` 块号。
+- **日记任务定时派发**。支持 `- TODO 09:00 @codex 核对数据`，也支持优先级与缩进任务正文。Obsidian 在预约分钟内派发并把结果写回原任务。错过后标记为待手动处理。
+- **Obsidian Tasks 兼容**。读取 Tasks 配置里的自定义状态，可在已有任务下添加会话日志并手动完成，保留日期、重复规则和用户块号。
+
 ## 1.17.0
 
 - **微内核与全量 21 家垂直驱动**：新增 `src/kernel/`（`TypedEventBus` + 5 个 Bounded Context 与 `bindContextFacade`），消除 `src/main.js` 手工转发壳（`630` → `334` 行），跨文件 `plugin.<prop>` 从 281 降至 `< 20`，DAG 深度由 25 降至 17；全量 21 家内置 Agent 迁入 `src/drivers/` 并接入 `test/driver-contract.test.mjs` 统一契约测试。

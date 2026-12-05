@@ -102,6 +102,27 @@ export function vaultConfigDir(app) {
   return String(app?.vault?.configDir || "").replace(/^\/+|\/+$/g, "") || ".obsidian";
 }
 
+// Tasks keeps its status registry private. Read the enabled plugin's saved
+// configuration on demand so edits there apply without restarting Agent Deck.
+export async function readObsidianTasksStatuses(app) {
+  const plugin = app?.plugins?.plugins?.["obsidian-tasks-plugin"];
+  if (typeof plugin?.loadData !== "function") return undefined;
+  try {
+    const settings = (await plugin.loadData())?.statusSettings;
+    const statuses = new Map();
+    for (const group of [settings?.coreStatuses, settings?.customStatuses]) {
+      if (!Array.isArray(group)) continue;
+      for (const status of group) {
+        if (!status || typeof status.symbol !== "string" || !/^[^\r\n]$/u.test(status.symbol) || statuses.has(status.symbol)) continue;
+        statuses.set(status.symbol, status);
+      }
+    }
+    return statuses.size ? statuses : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Resolve the local filesystem root path of the active Vault.
  */
