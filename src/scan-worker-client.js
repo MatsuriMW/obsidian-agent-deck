@@ -161,7 +161,6 @@ export class ScanWorkerClient {
         if (this._worker === worker) this._worker = null;
         reject(new Error(`Scan worker ${type} timed out after ${this.timeoutMs}ms`));
       }, this.timeoutMs);
-      timer.unref?.();
       this._pending.set(id, { resolve, reject, timer });
       try {
         worker.postMessage({ id, type, payload });
