@@ -214,7 +214,7 @@ test("host-bridge delegates to app.hostBridge overrides and resolves vault confi
   }
 
   assert.deepEqual(calls, [
-    ["openPath", "/tmp/project"],
+    ["openPath", process.platform === "win32" ? "\\tmp\\project" : "/tmp/project"],
     ["clipboard", "hello"],
     ["pickFolder", tmpDir],
     ["saveDialog", "Save Test"],
