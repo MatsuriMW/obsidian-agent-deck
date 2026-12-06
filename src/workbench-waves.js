@@ -218,7 +218,7 @@ export async function dispatchWorkbenchTasks(plugin, {
 } = {}) {
   const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) throw new Error(t("找不到目标笔记：{path}", { path }));
-  const freshLines = lines || (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+  const freshLines = lines || (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   const tasks = subtaskLines
     .map((item) => {
       const idx = item.blockId ? freshLines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
@@ -718,7 +718,7 @@ export async function writeStewardStuckLine(plugin, wave, finding) {
   const name = finding.job?.name || finding.title || "";
   let wrote = false;
   await updateNote(plugin, wave.path, (raw) => {
-    const lines = raw.split("\n");
+    const lines = raw.split(/\r?\n/);
     const byId = blockId ? lines.findIndex((l) => J.blockIdOf(l) === blockId) : -1;
     const idx = byId >= 0 ? byId : lines.findIndex((l) => {
       const kw = J.kwLine(l);
@@ -798,7 +798,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
       throw new Error(t("找不到父任务块，无法写入管家任务"));
     }
 
-    const freshLines = (await resolveKernelContext(plugin).host.readNote(wave.path)).split("\n");
+    const freshLines = (await resolveKernelContext(plugin).host.readNote(wave.path)).split(/\r?\n/);
     const idx = freshLines.findIndex((l) => J.blockIdOf(l) === stewardBlockId);
     const block = idx >= 0 ? blockAt(freshLines, idx) : null;
     if (!block) throw new Error(t("找不到已写入的管家任务行"));

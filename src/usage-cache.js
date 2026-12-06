@@ -14,7 +14,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 37;
+export const USAGE_CACHE_VERSION = 38;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };

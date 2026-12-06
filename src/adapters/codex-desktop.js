@@ -9,15 +9,21 @@ import { projectNameForFolder, sameFolder } from "../project-folders.js";
 import { sandboxFor } from "../constants.js";
 import { redactSecrets, spawnCli, killChildProcess } from "../security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs } from "../cli-env.js";
+import { osLocalAppDataDir, stripWinLongPrefix } from "../platform.js";
 
 const taskHash = (text) => createHash("sha1").update(String(text)).digest("hex");
 
-export function codexDesktopBinary(configured) {
-  if (configured) return configured;
-  const bundled = ["/Applications/Codex.app/Contents/Resources/codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"];
-  const hit = bundled.find(p => fs.existsSync(p));
+export function codexDesktopBinary(configured, { platform = process.platform, env = process.env } = {}) {
+  if (configured) return stripWinLongPrefix(configured);
+  const bundled = platform === "win32"
+    ? [
+        path.join(osLocalAppDataDir({ platform: "win32", env }), "Programs", "Codex", "resources", "codex.exe"),
+        path.join(osLocalAppDataDir({ platform: "win32", env }), "Programs", "OpenAI Codex", "resources", "codex.exe"),
+      ]
+    : ["/Applications/Codex.app/Contents/Resources/codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"];
+  const hit = bundled.find((p) => fs.existsSync(p));
   if (hit) return hit;
-  return findInPathDirs("codex", expandedPathEntries()) || "codex";
+  return findInPathDirs("codex", expandedPathEntries(), { platform, env }) || (platform === "win32" ? "codex.exe" : "codex");
 }
 
 export class CodexDesktopRunner {

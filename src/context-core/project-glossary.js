@@ -4,6 +4,7 @@ import { fencedLines, frontmatterEnd } from "../outline.js";
 import { isPathExcluded, isPrivateFrontmatter, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "../memory-query-core.js";
 import { isInternalTaskBlockId, parseFrontmatter } from "./note-hygiene.js";
 import { excludedDirsOf, readPluginConfig, readVaultFileStrict } from "./config.js";
+import { guardWinReservedFilename, stripControlChars } from "../platform.js";
 
 const ALIAS_LINE = /^- (?:别名|別名|Aliases?)[：:]\s*(.+)$/i;
 const DEFINITION_LINE = /^- (?:定义|定義|Definition)[：:]\s*(.+)$/i;
@@ -35,8 +36,9 @@ export function parseProjectGlossary(raw) {
 }
 
 export function defaultProjectGlossaryPath(project) {
-  const name = String(project || "").trim();
-  return name && name !== "." && name !== ".." && !/[\\/:*?"<>|#[\]\r\n]/.test(name) ? `Projects/${name}/术语表.md` : "";
+  const name = stripControlChars(String(project || "").trim(), "").replace(/\.+$/, "");
+  if (!name || name === "." || name === ".." || /[\\/:*?"<>|#[\]\r\n]/.test(name)) return "";
+  return `Projects/${guardWinReservedFilename(name)}/术语表.md`;
 }
 
 function projectReader(vault, project, opts) {
@@ -49,8 +51,9 @@ function projectReader(vault, project, opts) {
   if (!vault || !fallback) return null;
   const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
   const read = (rel) => {
-    if (!rel || /^Agent Deck[\\/]/i.test(rel) || isPathExcluded(rel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
-    try { return readVaultFileStrict(vault, rel); } catch { return null; }
+    const cleanRel = String(rel || "").replace(/\\/g, "/");
+    if (!cleanRel || /^Agent Deck\//i.test(cleanRel) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    try { return readVaultFileStrict(vault, cleanRel); } catch { return null; }
   };
   return { project, fallback, read };
 }
@@ -87,7 +90,8 @@ export function loadProjectGlossary(vault, name, opts = {}) {
   const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines))
     .map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
   if (link === null) return null;
-  const path = link ? (link.endsWith(".md") ? link : `${link}.md`) : fallback;
+  const cleanLink = link ? String(link).replace(/\\/g, "/") : "";
+  const path = cleanLink ? (/\.md$/i.test(cleanLink) ? cleanLink : `${cleanLink}.md`) : fallback;
   const raw = read(path);
   if (raw == null || isPrivateFrontmatter(raw)) return null;
   return { path, project, entries: parseProjectGlossary(raw) };

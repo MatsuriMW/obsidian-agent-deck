@@ -21,7 +21,7 @@ export function notePath(value) {
 }
 
 export function memoryEntries(text) {
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   const entries = [];
   for (let i = 0; i < lines.length; i++) {
     const m = /^- \*\*(事实|偏好|待验证规律|项目经验)\*\*：(.+?)(?: \^(dream-[a-f0-9]+))?$/.exec(lines[i]);

@@ -1,10 +1,12 @@
 // Guards the English UI table: no untranslated entries, no duplicate keys
 // across fragments, and every t("…") call site has an English string.
 
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+test("i18n", async () => {
 const root = path.join(import.meta.dirname, '..');
 const srcDir = path.join(root, 'src');
 const en = (await import('../src/locales/en.js')).default;
@@ -120,3 +122,4 @@ try {
   if (prevLang !== undefined) process.env.AGENT_DECK_LANG = prevLang;
 }
 console.log(`PASS i18n runtime: built-in zh-TW (${Object.keys(zhTW).length} strings), custom locale packs, fallbacks, and template export`);
+});

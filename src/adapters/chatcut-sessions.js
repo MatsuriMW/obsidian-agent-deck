@@ -7,7 +7,13 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, pathKey, stripWinPrefix, toEpochMs } from "../platform.js";
+import {
+  diffCodexTokenUsage,
+  extractAntigravityStepUsage,
+  extractClaudeMessageUsage,
+  extractCodexTokenSnapshot,
+} from "./transcript-usage-core.js";
 
 const fsp = fs.promises;
 const UUID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -133,9 +139,11 @@ function discoverProjectRoots(dataDir) {
   const projects = [];
   const seen = new Set();
   const add = (projectId, projectDir, name = "") => {
-    const normDir = path.resolve(projectDir);
-    if (seen.has(normDir)) return;
-    seen.add(normDir);
+    const cleaned = stripWinPrefix(projectDir);
+    const key = pathKey(cleaned);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const normDir = /^(?:[a-z]:[\\/]|\/\/)/i.test(cleaned) ? cleaned : path.resolve(cleaned);
     projects.push({ projectId: String(projectId || ""), projectDir: normDir, name: String(name || "") });
   };
 
@@ -373,25 +381,16 @@ function readCodexTranscriptUsages(tr, out) {
       curModel = String(d.payload.model).trim();
       continue;
     }
-    const tot = d.type === "event_msg" && d.payload?.type === "token_count" && d.payload.info?.total_token_usage;
-    if (!tot) continue;
-    const cur = {
-      out: Number(tot.output_tokens) || 0,
-      fresh: Math.max(0, (Number(tot.input_tokens) || 0) - (Number(tot.cached_input_tokens) || 0)),
-      cached: Number(tot.cached_input_tokens) || 0,
-    };
-    const dOut = Math.max(0, cur.out - prev.out);
-    const dFresh = Math.max(0, cur.fresh - prev.fresh);
-    const dCached = Math.max(0, cur.cached - prev.cached);
+    const cur = extractCodexTokenSnapshot(d);
+    if (!cur) continue;
+    const delta = diffCodexTokenUsage(prev, cur);
     prev = cur;
-    if (!dOut && !dFresh && !dCached) continue;
+    if (!delta) continue;
     out.push({
       id: `codex:${tr.sid}:${idx++}`,
       at: toEpochMs(d.timestamp),
       model: curModel,
-      out: dOut,
-      fresh: dFresh,
-      cached: dCached,
+      ...delta,
     });
   }
   return curModel;
@@ -406,23 +405,18 @@ function readClaudeTranscriptUsages(tr, out) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
-    if (d.type !== "assistant" || d.isSidechain || !d.message?.usage || !d.message?.id) continue;
-    const u = d.message.usage;
-    const m = String(d.message.model || "").trim();
-    const msgModel = m && m !== "unknown" && m !== "<synthetic>" ? m : "";
-    if (msgModel) lastModel = msgModel;
-    const dOut = Number(u.output_tokens) || 0;
-    const dFresh = (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
-    const dCached = Number(u.cache_read_input_tokens) || 0;
-    if (!dOut && !dFresh && !dCached) continue;
-    const key = `claude:${tr.sid}:${d.message.id}:${d.requestId || ""}`;
+    const u = extractClaudeMessageUsage(d);
+    if (!u) continue;
+    if (u.model) lastModel = u.model;
+    if (!u.out && !u.fresh && !u.cached) continue;
+    const key = `claude:${tr.sid}:${u.id}`;
     dedup.set(key, {
       id: key,
-      at: toEpochMs(d.timestamp),
-      model: msgModel,
-      out: dOut,
-      fresh: dFresh,
-      cached: dCached,
+      at: u.at,
+      model: u.model,
+      out: u.out,
+      fresh: u.fresh,
+      cached: u.cached,
     });
   }
   for (const item of dedup.values()) out.push(item);
@@ -438,19 +432,16 @@ function readAntigravityTranscriptUsages(tr, out) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
-    const model = typeof d.model === "string" ? d.model.trim() : "";
-    if (model) lastModel = model;
-    const dOut = Number(d.output_tokens) || 0;
-    const dFresh = Number(d.input_tokens) || 0;
-    const dCached = Number(d.cache_read_tokens) || 0;
-    if (!dOut && !dFresh && !dCached) continue;
+    const u = extractAntigravityStepUsage(d);
+    if (!u) continue;
+    if (u.model) lastModel = u.model;
     out.push({
       id: `agy:${tr.sid}:${d.step_index ?? idx++}`,
-      at: toEpochMs(d.created_at),
-      model,
-      out: dOut,
-      fresh: dFresh,
-      cached: dCached,
+      at: u.at,
+      model: u.model,
+      out: u.out,
+      fresh: u.fresh,
+      cached: u.cached,
     });
   }
   return lastModel;
@@ -551,7 +542,9 @@ export async function parseChatCutChatAsync(sess) {
 }
 
 export function buildChatCutConversation(source) {
-  const chatDir = String(source || "").split("#")[0];
+  const s = String(source || "");
+  const hashIdx = s.lastIndexOf("#");
+  const chatDir = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
   if (!chatDir) return [];
   let msgFiles;
   try {

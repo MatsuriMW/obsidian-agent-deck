@@ -252,3 +252,24 @@ test("wikifyJournalProjects backfills selected past journals and skips private n
   assert.equal(files.get("Journal/2026_12_06.md"), "- DOING 🤖 **[[agent-deck]] -> 今日任务**");
   assert.match(files.get("Journal/2026_12_04.md"), /\*\*secret -> 跳过\*\*/);
 });
+
+test("worklogLabel sanitizes Windows-illegal filename characters from Periodic Notes patterns", () => {
+  const app = {
+    plugins: {
+      plugins: {
+        "periodic-notes": {
+          settings: {
+            weekly: { enabled: true, format: "gggg:[W]WW*" },
+            monthly: { enabled: true, format: "YYYY:MM?" },
+          },
+        },
+      },
+    },
+  };
+  const weekly = worklogLabel(app, { journalFormat: "YYYY_MM_DD" }, { kind: "weekly", day: "2026_12_06" });
+  const monthly = worklogLabel(app, { journalFormat: "YYYY_MM_DD" }, { kind: "monthly", day: "2026_12_06" });
+  assert.equal(/[<>:"/\\|?*]/.test(weekly), false);
+  assert.equal(/[<>:"/\\|?*]/.test(monthly), false);
+  assert.equal(weekly, "2026-W49-");
+  assert.equal(monthly, "2026-12-");
+});

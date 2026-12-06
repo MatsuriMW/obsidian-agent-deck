@@ -1,5 +1,6 @@
 // Dashboard calculations use saved day buckets, never lifetime session totals.
 import { unionSegs } from "./constants.js";
+import { matchesHostFilter } from "./remote-ssh-config.js";
 import * as J from "./journal.js";
 import { LIST_RE, fencedLines, ownersOf, subtreeEnd, parseMirrorRef } from "./outline.js";
 
@@ -27,7 +28,7 @@ export function heatLevel(tokens, max) {
 }
 
 export function journalSources(text, path, { autoState = null } = {}) {
-  const lines = text.split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines, fenced), out = [];
+  const lines = String(text || "").split(/\r?\n/), fenced = fencedLines(lines), owners = ownersOf(lines, fenced), out = [];
   const seen = new Set();
   const collectBlock = (owner) => {
     const parents = [];
@@ -293,7 +294,7 @@ export function aggregateDashboard(rows, from, to, projectOrOpts = null) {
     if (opts.project !== null && row.project !== opts.project) continue;
     if (opts.agent !== null && (row.agent || "") !== opts.agent) continue;
     if (opts.model !== null && (row.model || "") !== opts.model) continue;
-    if (opts.host !== null && (row.remoteHost || "") !== opts.host) continue;
+    if (!matchesHostFilter(row, opts.host)) continue;
     if (opts.onlyJournaled && !(row.sources && row.sources.length)) continue;
     if (opts.onlyUnclassified && (row.legacy || row.project)) continue;
     if (!rowMatchesQuery(row, opts.query)) continue;

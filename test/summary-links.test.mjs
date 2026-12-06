@@ -26,3 +26,11 @@ test('long numeric URL targets and a machine path followed by a colon remain int
  const out=J.summaryText('任务位置 '+path+': 完成修复',80);
  assert.ok(out.includes(`[🔗](file://${path}):`),out);
 });
+test('Windows long paths, UNC shares, and percent signs become valid file URIs',()=>{
+ const winLong='\\\\?\\C:\\Users\\Alice\\Project Alpha\\100%done.md';
+ const outWin=J.oneSentenceConclusion('已完成 `'+winLong+'`，可以交付。',90);
+ assert.ok(outWin.includes('[🔗](file:///C:/Users/Alice/Project%20Alpha/100%25done.md)'),outWin);
+ const unc='\\\\srv\\share\\team\\report 100%.md';
+ const outUnc=J.oneSentenceConclusion('查看 `'+unc+'`，等待确认。',90);
+ assert.ok(outUnc.includes('[🔗](file://srv/share/team/report%20100%25.md)'),outUnc);
+});

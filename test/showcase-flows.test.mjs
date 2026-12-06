@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import esbuild from "esbuild";
-import { pathToFileURL } from "node:url";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -84,22 +83,16 @@ export const editorInfoField = {};
 export function setIcon() {}
 `;
 
-const cmViewStub = `
+const cmStub = `
 export class Decoration { static widget(s) { return s; } static line(s) { return s; } static mark(s) { return s; } static replace(s) { return s; } }
 export class WidgetType {}
 export class ViewPlugin { static fromClass(c) { return c; } }
 export class EditorView { static domEventHandlers() { return {}; } static decorations = { from() { return {}; } }; }
-`;
-
-const cmStateStub = `
 export class RangeSetBuilder { add() {} finish() { return {}; } }
 export class StateEffect { static define() { return { of(v) { return { is: () => true, value: v }; } }; } }
 export class StateField { static define() { return {}; } }
 export class EditorState {}
 export const Prec = { highest(x) { return x; }, high(x) { return x; } };
-`;
-
-const cmLangStub = `
 export function foldedRanges() { return { iter() {} }; }
 export const foldEffect = { of() { return {}; } };
 export const unfoldEffect = { of() { return {}; } };
@@ -110,52 +103,26 @@ globalThis.__showcaseObs = { Element };
 globalThis.document = { activeElement: null, createElement: (t) => new Element(t), body: new Element("body") };
 globalThis.window = { setTimeout, clearTimeout, innerWidth: 1000, innerHeight: 800 };
 
-const bundle = await esbuild.build({
-  stdin: {
-    contents: `
-      export { default as AgentDeckPlugin } from "./src/main.js";
-      export { Delegator, findDraftLink } from "./src/delegation.js";
-      export { registerRunnerClass } from "./src/delegation-runners.js";
-      export { buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS } from "./src/welcome-demo.js";
-      export { aiRecordGroups } from "./src/ai-records.js";
-      export { splitTask } from "./src/journal.js";
-      export { parseThread } from "./src/thread-replies.js";
-      export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
-      export { pickMemories } from "./src/dream.js";
-      export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
-      export { Dreaming } from "./src/dream.js";
-      export { MemoryBoardView } from "./src/memory-board.js";
-      export { stageGlossaryCorrection } from "./src/memory-commands.js";
-      export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
-      export { parseScheduledTask } from "./src/scheduled-delegation.js";
-      export { DEFAULTS, deepMerge } from "./src/constants.js";
-    `,
-    resolveDir: root,
-  },
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  loader: { ".swift": "text" },
-  write: false,
-  plugins: [{
-    name: "showcase-stubs",
-    setup(b) {
-      b.onResolve({ filter: /^obsidian$|^@codemirror\/|\.png$/ }, (args) => ({ path: args.path, namespace: "stub" }));
-      b.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
-        if (args.path === "obsidian") return { contents: obsidianStub, loader: "js" };
-        if (args.path === "@codemirror/view") return { contents: cmViewStub, loader: "js" };
-        if (args.path === "@codemirror/state") return { contents: cmStateStub, loader: "js" };
-        if (args.path === "@codemirror/language") return { contents: cmLangStub, loader: "js" };
-        return { contents: 'export default "icon.png";', loader: "js" };
-      });
-    },
-  }],
-});
-
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-showcase-"));
-const modFile = path.join(tmpDir, "bundle.mjs");
-fs.writeFileSync(modFile, bundle.outputFiles[0].text);
-const M = await import(pathToFileURL(modFile));
+const M = await loadPluginBundle(`
+  export { default as AgentDeckPlugin } from "./src/main.js";
+  export { Delegator, findDraftLink } from "./src/delegation.js";
+  export { registerRunnerClass } from "./src/delegation-runners.js";
+  export { buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults } from "./src/welcome-demo.js";
+  export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/project-workbench.js";
+  export { parseMirrorRef } from "./src/outline.js";
+  export { aiRecordGroups } from "./src/ai-records.js";
+  export { splitTask } from "./src/journal.js";
+  export { parseThread } from "./src/thread-replies.js";
+  export { buildDelegationPayload, extractWikilinkRefs } from "./src/harness.js";
+  export { pickMemories } from "./src/dream.js";
+  export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
+  export { Dreaming } from "./src/dream.js";
+  export { MemoryBoardView } from "./src/memory-board.js";
+  export { stageGlossaryCorrection } from "./src/memory-commands.js";
+  export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
+  export { parseScheduledTask } from "./src/scheduled-delegation.js";
+  export { DEFAULTS, deepMerge } from "./src/constants.js";
+`, { obsidianStub, cmStub });
 
 function makeVaultEnv(initialNotes = {}) {
   const vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-showcase-vault-"));
@@ -277,21 +244,38 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
       assert.ok(fs.existsSync(path.join(root, rel)), `${lang} image asset exists in repo: ${rel}`);
     }
 
-    assert.match(md, /22/, `${lang} showcase reflects 22 built-in assistants`);
-    assert.match(md, /ChatCut/, `${lang} showcase mentions ChatCut`);
-    assert.ok(!/21 AI Assistants|21 家 AI 助手/.test(md), `${lang} showcase has no stale 21-assistant heading`);
+    assert.ok(!md.includes("🔗"), `${lang} showcase must not bind fake 🔗 session links`);
   }
-  assert.match(M.buildShowcaseMarkdown("en"), /Work log[\s\S]*Weekly[\s\S]*Monthly/i);
-  assert.match(M.buildShowcaseMarkdown("zh-TW"), /週報[\s\S]*月報[\s\S]*自動記錄專案加雙鏈/);
-  assert.match(M.buildShowcaseMarkdown("zh"), /周报[\s\S]*月报[\s\S]*自动记录项目加双链/);
-  assert.match(M.buildShowcaseMarkdown("en"), /Custom Tracking Sources[\s\S]*Scan & Discover[\s\S]*Pi/);
-  assert.match(M.buildShowcaseMarkdown("zh-TW"), /自訂追蹤源[\s\S]*掃描發現[\s\S]*Pi/);
-  assert.match(M.buildShowcaseMarkdown("zh"), /自定义追踪源[\s\S]*扫描发现[\s\S]*Pi/);
-  assert.match(M.buildShowcaseMarkdown("en"), /SSH Remote Servers[\s\S]*Antigravity[\s\S]*Hermes/);
-  assert.match(M.buildShowcaseMarkdown("zh-TW"), /SSH 遠端伺服器[\s\S]*Antigravity[\s\S]*Hermes/);
-  assert.match(M.buildShowcaseMarkdown("zh"), /SSH 远端服务器[\s\S]*Antigravity[\s\S]*Hermes/);
-  assert.match(M.buildShowcaseMarkdown("zh-TW"), /開啟 1\.10\.0 新功能示例筆記/);
   assert.ok(!/[\u4e00-\u9fff]/.test(M.buildShowcaseMarkdown("en")), "en showcase must not contain CJK text");
+
+  assert.equal(M.showcasePath("zh"), `Agent Deck/功能示例-${M.SHOWCASE_VERSION}.md`);
+  assert.equal(M.showcasePath("en"), `Agent Deck/Welcome-${M.SHOWCASE_VERSION}.md`);
+  for (const lang of ["zh", "en"]) {
+    const md = M.buildShowcaseMarkdown(lang);
+    const boardGroups = M.extractTaskBoardGroups(md);
+    const rootBoard = boardGroups.find((g) => g.key === M.SHOWCASE_BOARD_KEY);
+    assert.ok(rootBoard, `${lang} root fractal board parsed`);
+    const model = M.buildTaskBoardModel(rootBoard, null, { groupBy: "children" });
+    assert.ok(model.columns.length >= 2, `${lang} board renders child group columns`);
+    const mirrorCards = model.columns.flatMap((c) => c.cards).filter((c) => c.isMirror && c.mirror);
+    assert.equal(mirrorCards.length, 1, `${lang} board includes one mirror card`);
+    assert.equal(mirrorCards[0].mirror.blockId, M.SHOWCASE_MIRROR_SOURCE_KEY);
+    assert.ok(md.includes(`^${M.SHOWCASE_MIRROR_SOURCE_KEY}`), `${lang} showcase defines mirror source block`);
+    assert.ok(M.parseMirrorRef(`- ${mirrorCards[0].mirror.raw}`), "mirror line matches parseMirrorRef");
+  }
+  const showcaseSettings = {};
+  assert.equal(M.applyShowcaseDefaults(showcaseSettings), true);
+  assert.deepEqual(showcaseSettings.taskBoardViews[M.SHOWCASE_BOARD_KEY], { mode: "board", groupBy: "children", zoomStack: [] });
+  assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.table], "table");
+  assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.cards], "cards");
+  assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.timeline], "timeline");
+  assert.equal(showcaseSettings.aiRecordExpanded[M.SHOWCASE_RECORD_KEYS.outline], true);
+  assert.equal(M.applyShowcaseDefaults(showcaseSettings), false);
+  showcaseSettings.taskBoardViews[M.SHOWCASE_BOARD_KEY] = "outline";
+  assert.equal(M.applyShowcaseDefaults(showcaseSettings, { force: false }), false);
+  assert.equal(showcaseSettings.taskBoardViews[M.SHOWCASE_BOARD_KEY], "outline");
+  assert.equal(M.applyShowcaseDefaults(showcaseSettings, { force: true }), true);
+  assert.deepEqual(showcaseSettings.taskBoardViews[M.SHOWCASE_BOARD_KEY], { mode: "board", groupBy: "children", zoomStack: [] });
 
   for (const lang of ["zh", "zh-TW", "en"]) {
     const md = M.buildShowcaseMarkdown(lang);
@@ -305,10 +289,82 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
       ["9:00@codex", "9:30@claude", "14:00@codex"],
       `${lang} scheduled task examples parse cleanly`,
     );
+    const sec2 = md.indexOf("## 2.");
     const sec6 = md.indexOf("## 6.");
     const sec7 = md.indexOf("## 7.");
-    assert.ok(sec6 > 0 && sec7 > sec6, `${lang} Workbench moved after Section 6 as Section 7`);
-    assert.ok(!md.slice(0, sec6).includes("![Project Workbench") && !md.slice(0, sec6).includes("![项目工作台") && !md.slice(0, sec6).includes("![專案工作台"), `${lang} Workbench image no longer in Section 1`);
+    assert.ok(sec2 > 0 && sec6 > sec2 && sec7 > sec6, `${lang} Workbench sits at Section 6 before Section 7 Community`);
+    assert.ok(!md.slice(0, sec6).includes("![Project Workbench") && !md.slice(0, sec6).includes("![项目工作台") && !md.slice(0, sec6).includes("![專案工作台"), `${lang} Workbench image no longer before Section 6`);
+
+    const whatsNewSlice = md.slice(md.indexOf("## 1."), sec2);
+    assert.match(whatsNewSlice, /Obsidian Tasks/, `${lang} What's New documents Obsidian Tasks compatibility`);
+    assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
+    assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
+
+    const communitySlice = md.slice(sec7);
+    assert.ok(communitySlice.includes("https://discord.gg/hVPpAnChv7"), `${lang} Community includes Discord invite`);
+    assert.ok(communitySlice.includes("https://v.douyin.com/group/730667959339"), `${lang} Community includes Douyin group link`);
+    if (lang === "en") {
+      assert.ok(communitySlice.includes("obsidian-agent-deck#community"), "en Community links Xiaohongshu guide without CJK");
+    } else {
+      assert.ok(communitySlice.includes("CZ3798"), `${lang} Community includes Xiaohongshu group invite code`);
+    }
+  }
+});
+
+test("Showcase top TOC callouts split expanded What's New, collapsed Sandbox (2-6), and expanded Community across all three locales", () => {
+  const headers = {
+    zh: {
+      whatsNew: "> [!summary]+ 目录 · 本期新功能",
+      sandbox: "> [!summary]- 目录 · 互动练习区（2–6）",
+      community: "> [!summary]+ 目录 · 用户群",
+    },
+    "zh-TW": {
+      whatsNew: "> [!summary]+ 目錄 · 本期新功能",
+      sandbox: "> [!summary]- 目錄 · 互動練習區（2–6）",
+      community: "> [!summary]+ 目錄 · 用戶群",
+    },
+    en: {
+      whatsNew: "> [!summary]+ Table of Contents · What's New",
+      sandbox: "> [!summary]- Table of Contents · Interactive Sandbox (2–6)",
+      community: "> [!summary]+ Table of Contents · Community",
+    },
+  };
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    const md = M.buildShowcaseMarkdown(lang);
+    const lines = md.split("\n");
+    const infoIdx = lines.findIndex((l) => l.startsWith("> [!info]"));
+    const toc1Idx = lines.indexOf(headers[lang].whatsNew);
+    const toc2Idx = lines.indexOf(headers[lang].sandbox);
+    const toc3Idx = lines.indexOf(headers[lang].community);
+    const h2Idx = lines.findIndex((l) => l.startsWith("## 1."));
+    assert.ok(
+      infoIdx >= 0 && toc1Idx > infoIdx && toc2Idx > toc1Idx && toc3Idx > toc2Idx && h2Idx > toc3Idx,
+      `${lang} 3 TOC callouts ordered after [!info] and before ## 1.`,
+    );
+
+    const toc1Lines = lines.slice(toc1Idx + 1, toc2Idx).filter((l) => l.startsWith("> "));
+    const toc2Lines = lines.slice(toc2Idx + 1, toc3Idx).filter((l) => l.startsWith("> "));
+    const toc3Lines = lines.slice(toc3Idx + 1, h2Idx).filter((l) => l.startsWith("> "));
+    assert.equal(toc1Lines.length, 8, `${lang} What's New TOC has ## 1. + 7 subsections`);
+    assert.equal(toc2Lines.length, 5, `${lang} Sandbox TOC covers ## 2. through ## 6.`);
+    assert.equal(toc3Lines.length, 1, `${lang} Community TOC covers ## 7.`);
+
+    const allTocLines = [...toc1Lines, ...toc2Lines, ...toc3Lines];
+    const headings = [];
+    let inFence = false;
+    for (const line of lines) {
+      if (/^\s*(?:```|~~~)/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const m = line.match(/^(#{2,3})\s+(.+?)\s*$/);
+      if (m) headings.push({ level: m[1].length, text: m[2] });
+    }
+    assert.equal(allTocLines.length, headings.length, `${lang} combined TOC entries match all ##/### headings`);
+    headings.forEach(({ level, text }, i) => {
+      const target = text.replace(/[#|^[\]]+/g, " ").replace(/\s+/g, " ").trim();
+      const display = text.replace(/\|/g, "\\|");
+      assert.equal(allTocLines[i], `> ${level === 2 ? "" : "  "}- [[#${target}|${display}]]`, `${lang} TOC entry ${i} matches heading`);
+    });
+    assert.deepEqual(M.extractWikilinkRefs(allTocLines), [], `${lang} in-note #Heading TOC links are not treated as external note refs`);
   }
 });
 
@@ -484,8 +540,4 @@ test("Main fixes: writeVaultFile creates missing folders, writeWorkbenchTasks ha
   } finally {
     env.cleanup();
   }
-});
-
-test.after(() => {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

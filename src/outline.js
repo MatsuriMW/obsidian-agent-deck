@@ -1,7 +1,7 @@
 // Shared read-only Markdown outline & wikilink primitives.
 // Pure functions only: zero dependency on Obsidian, DOM, or note writers.
 
-export const LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+export const LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
 export const TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 // 与 WIKILINK_RE 相同，但包含 `![[...]]` 嵌入引用；上下文解析用，统计/归档仍按 WIKILINK_RE 排除镜像。
@@ -30,7 +30,7 @@ export function fencedLines(lines) {
   let fence = "";
   let size = 0;
   for (let n = 0; n < lines.length; n++) {
-    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[n]);
+    const m = /^\s*(`{3,}|~{3,})([^\r]*)\r?$/.exec(lines[n]);
     if (fence || m) out.add(n);
     if (m && !fence) {
       fence = m[1][0];
@@ -40,6 +40,24 @@ export function fencedLines(lines) {
     }
   }
   return out;
+}
+
+/** Collect line indices inside fenced code blocks or `<!-- -->` / `%% %%` comments. */
+export function ignoredMarkdownLines(lines, bodyStart = 0) {
+  const ignored = fencedLines(lines);
+  let close = "";
+  for (let at = bodyStart; at < lines.length; at++) {
+    if (ignored.has(at)) continue;
+    if (close) ignored.add(at);
+    for (const [token] of String(lines[at] || "").matchAll(/<!--|-->|%%/g)) {
+      if (close) {
+        if (token === close) close = "";
+      } else if (token === "<!--" || token === "%%") {
+        close = token === "<!--" ? "-->" : "%%";
+      }
+    }
+  }
+  return ignored;
 }
 
 export function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
@@ -93,7 +111,8 @@ export function parseFrontmatterBlock(lines = []) {
   }
   const meta = {};
   let activeKey = "";
-  for (const line of lines.slice(1, fmEnd - 1)) {
+  for (const rawLine of lines.slice(1, fmEnd - 1)) {
+    const line = String(rawLine || "").replace(/\r$/, "");
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) {
       const key = m[1].toLowerCase();
@@ -179,7 +198,7 @@ export function extractWikilinkRefs(lines = [], { embeds = false } = {}) {
   const seen = new Set();
   const re = embeds ? EMBED_WIKILINK_RE : WIKILINK_RE;
   // 多行块文本按行展开；代码块内的示例链接不算上下文引用。
-  const flat = lines.flatMap((line) => String(line ?? "").split("\n"));
+  const flat = lines.flatMap((line) => String(line ?? "").split(/\r?\n/));
   const fenced = fencedLines(flat);
   for (let i = 0; i < flat.length; i++) {
     if (fenced.has(i)) continue;

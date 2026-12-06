@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.2
+
+- **Windows 全栈路径 / CRLF / BOM / 编码 / SQLite 与子进程兼容加固（`USAGE_CACHE_VERSION = 38`、CLI v22、MCP v21）**：在 L0 `src/platform.js` 统一收口 `stripBom` / `detectEol` / `normalizeEol` / `splitLines` / `restoreEol` / `transformPreservingEol` / `unquoteWinPath` / `splitEnvPath` / `normalizeFsPath` / `toWinNativePath` / `stripControlChars` / `sanitizeWinPathSegment` 并由上层模块复用；修复 Windows CRLF 笔记往返、`C:` 大小写与保留文件名（`CON`/`PRN`/`AUX`/`NUL`/`COM*`/`LPT*`）、`file://` 与 `\\?\` 长路径前缀、归档哈希一致性、`sqlite3.exe` 发现与 BOM 处理、`runAgy` 短 prompt `.cmd` 包装器误切 `stream-json`、PowerShell/TeleAgent BOM 与回退及 Windows OpenSSH 提示文案。
+- **Windows 魔改客户端（自定义追踪源 / 自定义 ACP）检测与追踪加固**：`resolveCustomTrackingPath` 与 `normalizeCustomAcpEntry` 支持去除资源管理器「复制文件地址」双引号、展开 `%APPDATA%`/`%LOCALAPPDATA%`/`%USERPROFILE%` 与归一化 `file://`/`\\?\` 路径；`discoverCustomTrackingCandidates` 与 SQLite/JSONL 扫描忽略大小写跳过 `EBWebView` / `Cache_Data` / `GraphiteDawnCache` / `cache` / Windows 遗留目录 junction，并安全支持 NTFS junction（`mklink /J`）且防循环递归；`isOpenCodeSqliteDb` 放宽 Windows `sqlite3.exe` 回退超时（`1500ms`），`readHeadLines` 默认嗅探窗扩至 `64KB`；修复 `buildGenericJsonlConversation` 首行 UTF-8 BOM 丢轮次、`ensureFile` 大写 `.JSONL` 未剥离、`readConversation` 误截断 `C#` 含 `#` 目录、`record.js` 候选去重大小写/斜杠敏感、`modals.js` 目录选择器未展开路径及接入 Prompt 硬编码 POSIX 路径。
+- **模块拆分、功能示例目录与测试体系统一**：抽离 `src/remote-ssh-config.js` 与 `src/adapters/transcript-usage-core.js`；三语功能示例笔记（`src/welcome-demo.js`）新增自动生成可折叠目录 Callout；将独立测试统一迁入 `node:test` 批次，修复 Windows CI 符号链接与 `.cmd` 断言，并新增 `test/windows-compat.test.mjs` 与 `test/custom-tracking-agents.test.mjs` Windows 回归覆盖（共 141 套测试）。
+
 ## 1.20.1
 
 - **自动暂停会话续聊实时恢复 `DOING`**：修复 `JournalSync.autoKeywords`（`src/sync.js`）未放行 `autoPaused` 标记的 `PAUSED` 条目，导致所有 Agent 客户端在空闲超时被 `AutoLog` 自动暂停后，用户回来续聊时日记状态无法在 8 秒实时同步周期内翻回 `DOING`（需干等下一次 20 分钟 `AutoLog` 定时）的问题；恢复时同步清理 `autoPaused` / `autoKw` / `parkedAt` 并标脏持久化，同时继续保护空闲 `wait` 状态与手动暂停条目，并补充回归单测（`test/autolog.test.mjs`）。

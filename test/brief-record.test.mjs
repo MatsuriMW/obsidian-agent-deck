@@ -1,5 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { syncSessionEntry } from '../src/journal.js';
+
+test("brief record", async () => {
 const base = '- DOING 修复缓存 ^ad-brief';
 const args = { blockId: 'ad-brief', sid: 'brief-session', detail: 'brief', granularity: 'round', rounds: [{n:1,ask:'修复缓存；保留旧数据',said:'已修复缓存；旧数据保留；发布待验证'}] };
 const note = syncSessionEntry(base,args).text;
@@ -81,3 +84,4 @@ try {
   assert.ok(syncStd._lastPolishErr.includes('simulated cli error'), `expected recorded polish error, got: ${syncStd._lastPolishErr}`);
   console.log('PASS standard polishing keeps custom QA cap, samples head+tail, and records errors');
 } finally { clearTimeout(timer); fs.rmSync(dir,{recursive:true,force:true}); }
+});

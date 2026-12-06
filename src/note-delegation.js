@@ -344,7 +344,7 @@ export async function delegateTarget(plugin, item, { newSession = false } = {}) 
   const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(item.path);
   if (!file) return { error: t("找不到这篇笔记") };
   const view = resolveKernelContext(plugin).host.viewForPath(item.path);
-  const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await resolveKernelContext(plugin).host.app.vault.read(file)).split("\n");
+  const lines = (view && (!view.getMode || view.getMode() === "source") ? view.editor.getValue() : await resolveKernelContext(plugin).host.app.vault.read(file)).split(/\r?\n/);
   const line = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
   if (line < 0) return { error: t("这一行刚改过，重新来一次") };
   // 自动记录也可以作为任务；只有这一块自己的绑定才阻止重复发送。
@@ -454,7 +454,7 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
 export async function gripSend(plugin, item) {
   const file = item?.path ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(item.path) : null;
   if (file) {
-    const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split("\n");
+    const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split(/\r?\n/);
     const line = lines[item.line] === item.lineText ? item.line : (item.lineText ? lines.indexOf(item.lineText) : item.line);
     if (line >= 0 && resolveKernelContext(plugin).delegation.sessionsAtTask(item.path, line, lines).length) return resolveKernelContext(plugin).delegation.taskActions(item.path, line);
   }
@@ -668,7 +668,7 @@ export function openRecordLink(plugin, href, sourcePath = "") {
 // 把手双击：在把手旁边列出开着的 Agent，选哪个就发给哪个，和拖到那张卡片上一样；同时提供「合并到已有条目」
 export async function gripPick(plugin, item, e) {
   if (item?.path) {
-    const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split("\n");
+    const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split(/\r?\n/);
     const line = lines[item.line] === item.lineText ? item.line : (item.lineText ? lines.indexOf(item.lineText) : item.line);
     if (line >= 0 && resolveKernelContext(plugin).delegation.sessionsAtTask(item.path, line, lines).length) return resolveKernelContext(plugin).delegation.taskActions(item.path, line, e);
   }
@@ -731,7 +731,7 @@ export function openAgentApp(plugin, agent) {
 export async function delegateAtLine(plugin, path, line, extraOpts = {}) {
   const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return resolveKernelContext(plugin).host.notice(t("找不到这篇笔记"));
-  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   const agent = extraOpts.agent || resolveKernelContext(plugin).tracking.defaultTarget();
   return resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line, lineText: lines[line] }, null, extraOpts);
 }

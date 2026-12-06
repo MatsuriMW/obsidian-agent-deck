@@ -1,15 +1,14 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import esbuild from 'esbuild';
-const stub=`export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
-const bundle=await esbuild.build({stdin:{contents:"export * from './src/record-display.js'; export {foldEffect,unfoldEffect} from '@codemirror/language';",resolveDir:path.resolve(import.meta.dirname,'..')},bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'cm-surface',setup(b){b.onResolve({filter:/^@codemirror\//},a=>({path:a.path,namespace:'cm'}));b.onLoad({filter:/.*/,namespace:'cm'},()=>({contents:stub}))}}]});
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-refresh-'));
-try{
- const file=path.join(dir,'display.mjs');fs.writeFileSync(file,bundle.outputFiles[0].text);
- const {aiRecordDisplayExtension,setRecordsOpenEffect,foldEffect,unfoldEffect}=await import(pathToFileURL(file));
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
+
+test("record refresh", async () => {
+const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
+const { aiRecordDisplayExtension, setRecordsOpenEffect, foldEffect } = await loadPluginBundle(
+  "export * from './src/record-display.js'; export {foldEffect,unfoldEffect} from '@codemirror/language';",
+  { cmStub },
+);
+{
  const plugin={settings:{},saveSettings(){},refreshUI(){}};
  const [field,guardHiddenTail,UnfoldPlugin]=aiRecordDisplayExtension(plugin,{});
  const state={doc:{toString:()=>'',line:()=>({from:0,to:0})}};
@@ -77,4 +76,5 @@ try{
  up.run(mockView);
  assert.equal(dispatched.length,1,'folds starting inside the AI record range are still unfolded');
  console.log('PASS selection-only transactions reuse AI record decorations and native fold interop');
-}finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+});

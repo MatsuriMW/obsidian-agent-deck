@@ -4,7 +4,7 @@ import { isAllowPermissionOption, pickPermissionOption } from "./delegation-runn
 import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
 import { readConversation, archiveConversation, conversationTitle } from "./conversation.js";
 import { AGENTS } from "./constants.js";
-import { remoteHostLabel } from "./remote-ssh-sync.js";
+import { remoteHostLabel } from "./remote-ssh-config.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

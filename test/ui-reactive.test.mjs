@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-import esbuild from "esbuild";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
 import {
   createMemoSelector,
@@ -144,52 +140,18 @@ function createRealDomMock(tag = "div", opts = {}, doc = null) {
   return node;
 }
 
-const viewStubs = {
-  obsidian: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
-  "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-  "./src/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-  "./lattice.js": "export function lattice(){};",
-  "./src/lattice.js": "export function lattice(){};",
-  "./editor.js": 'export const SESSION_MIME="test";',
-  "./src/editor.js": 'export const SESSION_MIME="test";',
-};
-const srcDir = path.resolve(import.meta.dirname, "../src");
-const viewBuilt = await esbuild.build({
-  stdin: {
-    contents: `
-      export { AgentDeckView } from "./src/view.js";
-      export { DashboardView } from "./src/dashboard.js";
-      export { ProjectWorkbenchModal } from "./src/workbench-modal.js";
-    `,
-    resolveDir: path.resolve(import.meta.dirname, ".."),
-    loader: "js",
+const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await loadPluginBundle(`
+  export { AgentDeckView } from "./src/view.js";
+  export { DashboardView } from "./src/dashboard.js";
+  export { ProjectWorkbenchModal } from "./src/workbench-modal.js";
+`, {
+  obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
+  extraStubs: {
+    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "./lattice.js": "export function lattice(){};",
+    "./editor.js": 'export const SESSION_MIME="test";',
   },
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  write: false,
-  plugins: [
-    {
-      name: "ui-reactive-test-stubs",
-      setup(b) {
-        b.onResolve({ filter: /.*/ }, (a) => {
-          if (a.path === "obsidian") return { path: a.path, namespace: "ui" };
-          if (a.resolveDir === srcDir && viewStubs[a.path]) return { path: a.path, namespace: "ui" };
-          if (a.path.endsWith(".png")) return { path: "png", namespace: "ui" };
-          return undefined;
-        });
-        b.onLoad({ filter: /.*/, namespace: "ui" }, (a) => ({
-          contents: a.path === "png" ? 'export default "";' : viewStubs[a.path],
-        }));
-      },
-    },
-  ],
 });
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ui-reactive-"));
-const viewBundlePath = path.join(tmpDir, "view.mjs");
-fs.writeFileSync(viewBundlePath, viewBuilt.outputFiles[0].text);
-test.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
-const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await import(pathToFileURL(viewBundlePath));
 
 test("createMemoSelector caches by scalar and array keys and supports invalidation", () => {
   let runs = 0;

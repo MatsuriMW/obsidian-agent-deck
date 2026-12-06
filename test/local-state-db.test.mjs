@@ -32,6 +32,7 @@ import {
   applyScanDelta,
   materializeWorkerScript,
 } from "../src/scan-worker-client.js";
+import { computeScanDelta } from "../src/scan-worker.js";
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-state-db-"));
@@ -353,4 +354,112 @@ test("ScanWorkerClient materializes script, executes off-main-thread scan, and f
       await client.dispose();
     }
   });
+});
+
+test("ScanWorkerClient handles missing script, crash, timeout, dispose, remoteHostStatus delta sync, and scanNow fallback", async () => {
+  await withTempDir(async (dir) => {
+    // 1. Missing workerScriptPath degrades to unavailable/null
+    const missingClient = new ScanWorkerClient({ workerScriptPath: path.join(dir, "missing.cjs") });
+    assert.equal(await missingClient.scan({}), null);
+    assert.equal(missingClient._unavailable, true);
+
+    // 2. Worker crash rejects pending request and clears _worker
+    const crashScript = path.join(dir, "crash-worker.cjs");
+    fs.writeFileSync(crashScript, 'const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => process.exit(1));');
+    const crashClient = new ScanWorkerClient({ workerScriptPath: crashScript, timeoutMs: 5000 });
+    await assert.rejects(() => crashClient.scan({}), /exited/i);
+    assert.equal(crashClient._worker, null);
+    await crashClient.dispose();
+
+    // 3. Worker timeout terminates hung thread and clears _worker
+    const hangScript = path.join(dir, "hang-worker.cjs");
+    fs.writeFileSync(hangScript, 'const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => {});');
+    const hangClient = new ScanWorkerClient({ workerScriptPath: hangScript, timeoutMs: 100 });
+    await assert.rejects(() => hangClient.scan({}), /timed out after 100ms/);
+    assert.equal(hangClient._worker, null);
+    await hangClient.dispose();
+
+    // 4. dispose() rejects in-flight pending calls promptly
+    const waitClient = new ScanWorkerClient({ workerScriptPath: hangScript, timeoutMs: 5000 });
+    await waitClient._ensureWorker();
+    const pending = waitClient.scan({});
+    await new Promise((r) => setTimeout(r, 10));
+    const assertion = assert.rejects(pending, /disposed/i);
+    await waitClient.dispose();
+    await assertion;
+
+    // 5. computeScanDelta + applyScanDelta round-trip & clear remoteHostStatus
+    const wUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
+    wUsage.remoteHostStatus.set("gpu-01", { status: "ok", lastSyncAt: 1000 });
+    wUsage.remoteHostStatus.set("gpu-02", { status: "offline", lastError: "timeout" });
+    const sentF = new Map();
+    const sentM = new Map();
+    const d1 = computeScanDelta(wUsage, sentF, sentM);
+    const mainUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
+    applyScanDelta(mainUsage, d1);
+    assert.equal(mainUsage.remoteHostStatus.get("gpu-01")?.status, "ok");
+    assert.equal(mainUsage.remoteHostStatus.get("gpu-02")?.status, "offline");
+
+    wUsage.remoteHostStatus.delete("gpu-02");
+    const d2 = computeScanDelta(wUsage, sentF, sentM);
+    applyScanDelta(mainUsage, d2);
+    assert.equal(mainUsage.remoteHostStatus.has("gpu-02"), false);
+
+    // 6. scanNow falls back to in-process AgentUsage.prototype.scan when scanWorker rejects
+    const { scanNow, AgentUsage: BundledAgentUsage } = await loadPluginBundle(
+      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js';",
+    );
+    const agentsOff = Object.fromEntries(AGENT_ORDER.map((id) => [id, false]));
+    const settings = deepMerge(DEFAULTS, {
+      agents: agentsOff,
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+    });
+    const usage = new BundledAgentUsage({ cfg: settings, settings });
+    const fakePlugin = {
+      app: { vault: { on: () => {} } },
+      settings,
+      usage,
+      usageCacheFile: "",
+      _enableScanWorker: true,
+      scanWorker: { scan: async () => { throw new Error("worker boom"); } },
+      localStateDb: null,
+      _timers: null,
+      _unloaded: false,
+      store: { cfg: settings, merge() {}, prune() {} },
+      delegator: { resolveHandoffs() {}, retryBackgroundResults() {} },
+      journalSync: { run: async () => {} },
+      notice() {},
+      agentEnabled: () => false,
+      isLocalTrackingEnabled: () => true,
+      syncJournalCutoff() {},
+      refreshUI() {},
+      updateExtState: async () => {},
+      sync() {},
+      saveUsageSoon() {},
+      applyAutoLog: async () => {},
+      applyStagedQueue: async () => {},
+      applyScheduledDelegations: async () => {},
+    };
+    const origWarn = console.warn;
+    const warnings = [];
+    console.warn = (...a) => warnings.push(a.join(" "));
+    try {
+      await scanNow(fakePlugin, false);
+    } finally {
+      console.warn = origWarn;
+    }
+    assert.ok(warnings.some((w) => w.includes("worker boom")));
+    assert.ok(usage.lastScan > 0, "in-process fallback scan ran after worker rejection");
+  });
+});
+
+test("vaultStateKey normalizes Windows \\\\?\\ prefix, trailing slashes, and case variants to one key", () => {
+  const k1 = vaultStateKey("C:\\Users\\Alice\\Vault", "win32");
+  const k2 = vaultStateKey("C:\\Users\\Alice\\Vault\\", "win32");
+  const k3 = vaultStateKey("c:\\users\\alice\\vault", "win32");
+  const k4 = vaultStateKey("\\\\?\\C:\\Users\\Alice\\Vault", "win32");
+  assert.equal(k2, k1);
+  assert.equal(k3, k1);
+  assert.equal(k4, k1);
 });

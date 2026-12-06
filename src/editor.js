@@ -21,6 +21,7 @@ import { aiRecordDisplayExtension } from "./record-display.js";
 import { taskBoardExtension } from "./fractal-board.js";
 import { executionStatus, agentDropMeta } from "./workflow.js";
 import { AGENTS, fmtDur, fmtTok, truncate } from "./constants.js";
+import { isPrimaryMod } from "./host-bridge.js";
 import { formatTaskMetricsTooltip } from "./task-metrics.js";
 import { t as tr } from "./i18n.js";
 import { RESULT_LINE_RE, SUB_LINE_RE, TOK_BLOCK_MAX } from "./external-state.js";
@@ -626,7 +627,7 @@ export function installListDragBridge(plugin, {
           doc.body?.classList?.add?.("ad-dragging-item");
         }
       }
-      if (active) updateHover(e.clientX, e.clientY, Boolean(e.metaKey));
+      if (active) updateHover(e.clientX, e.clientY, isPrimaryMod(e));
       return;
     }
     if (active?.mode === "bullet") clearActive();
@@ -648,7 +649,7 @@ export function installListDragBridge(plugin, {
         }
       }
     }
-    if (active) updateHover(e.clientX, e.clientY, Boolean(e.metaKey));
+    if (active) updateHover(e.clientX, e.clientY, isPrimaryMod(e));
   };
 
   const onMouseUp = (e) => {
@@ -677,7 +678,7 @@ export function installListDragBridge(plugin, {
     }
     if (card.classList?.contains?.("ad-agentcard")) {
       const id = card.dataset?.agent || "";
-      const meta = dropMetaFor(card, Boolean(e.metaKey));
+      const meta = dropMetaFor(card, isPrimaryMod(e));
       if (mode === "vanilla") clearVanillaSelection(item);
       if (!meta.delegable) return;
       const dropItem = { path: item.path, line: item.line, lineText: item.lineText };
@@ -704,12 +705,13 @@ export function installListDragBridge(plugin, {
   };
 
   const onDragStart = () => { candidate = null; clearActive(); };
+  const isDirectMod = (key) => (process.platform === "darwin" ? key === "Meta" : key === "Control" || key === "Meta");
   const onKeyDown = (e) => {
     if (e.key === "Escape") { candidate = null; clearActive(); return; }
-    if (active && e.key === "Meta" && lastPoint) updateHover(lastPoint.x, lastPoint.y, true);
+    if (active && isDirectMod(e.key) && lastPoint) updateHover(lastPoint.x, lastPoint.y, true);
   };
   const onKeyUp = (e) => {
-    if (active && e.key === "Meta" && lastPoint) updateHover(lastPoint.x, lastPoint.y, false);
+    if (active && isDirectMod(e.key) && lastPoint) updateHover(lastPoint.x, lastPoint.y, false);
   };
   const onBlur = () => { candidate = null; clearActive(); };
 

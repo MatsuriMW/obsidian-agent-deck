@@ -2,11 +2,12 @@
 
 import { Menu } from "obsidian";
 import { AGENTS, AGENT_ORDER, SESSION_MIME, fmtMin, fmtTok, timeAgo, truncate } from "./constants.js";
+import { isPrimaryMod } from "./host-bridge.js";
 import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { t } from "./i18n.js";
 import { agentDropMeta, workspaceLabel } from "./workflow.js";
-import { remoteHostLabel } from "./remote-ssh-sync.js";
+import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { isAmbientSession } from "./staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "./ui-reactive.js";
 
@@ -46,10 +47,11 @@ export function createAgentCard(view, parent, id, today, mode = "grid") {
       if (view._dragAgent || !p.acceptsItemDrag(e)) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-      const nextMeta = e.metaKey ? "1" : "0";
+      const mod = isPrimaryMod(e);
+      const nextMeta = mod ? "1" : "0";
       if (card.dataset.adHoverMeta !== nextMeta) {
         card.dataset.adHoverMeta = nextMeta;
-        const m = agentDropMeta(p, id, Boolean(e.metaKey));
+        const m = agentDropMeta(p, id, mod);
         card.addClass("is-drop");
         card.toggleClass("is-cli", m.cli);
         patchAttr(card, "data-drop-hint", m.hint);
@@ -70,7 +72,7 @@ export function createAgentCard(view, parent, id, today, mode = "grid") {
       card.removeClass("is-drop");
       card.removeClass("is-cli");
       patchAttr(card, "data-drop-hint", card.dataset.dropHintDefault || "");
-      const m = agentDropMeta(p, id, e.metaKey);
+      const m = agentDropMeta(p, id, isPrimaryMod(e));
       p.delegateDrop(id, p.readItemDrag(e), card, { cli: m.cli, explicitAgent: true });
     });
   }
@@ -86,12 +88,7 @@ export function updateAgentCard(view, card, id, today, mode = "grid") {
   const pinned = view.agentLayout().pinned.includes(id);
   const by = (today && today.by && today.by[id]) || null;
   const hostFilter = view.hostFilter || "all";
-  const live = p.liveSessions({ hours: 24 }).filter((x) => {
-    if (x.agent !== id) return false;
-    if (hostFilter === "local") return !x.remoteHost;
-    if (hostFilter !== "all") return x.remoteHost === hostFilter;
-    return true;
-  });
+  const live = p.liveSessions({ hours: 24 }).filter((x) => x.agent === id && matchesHostFilter(x, hostFilter));
   const running = live.filter((x) => ["run", "starting", "running", "busy"].includes(x.state)).length;
   const current = mode === "list"
     ? live.find((session) => ["run", "starting", "running", "busy", "wait", "needs-approval"].includes(session.state))
@@ -353,7 +350,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
 
 function projectGroupDisplayName(g, settings) {
   return g?.remoteHost && g?.rawBaseName
-    ? `${remoteHostLabel(g.remoteHost, settings)}:${g.rawBaseName}`
+    ? formatHostProjectLabel(g.remoteHost, g.rawBaseName, settings)
     : g?.name || "";
 }
 

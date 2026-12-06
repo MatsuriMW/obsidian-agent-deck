@@ -1,7 +1,9 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal } from '../src/organize-journal.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
 
+test("journal organizer", async () => {
 class Element {
   constructor(options = {}) { this.text = options.text; this.children = []; }
   createEl(tag, options) { const el = new Element(options); el.tag = tag; this.children.push(el); return el; }
@@ -65,3 +67,4 @@ const target = current.path; current = { path: '其他笔记.md' };
 await notices.at(-1).fragment.all().find(el => el.text === '整理日志').onclick(); assert.deepEqual(writes, [target], 'confirmation organizes the captured journal after a tab switch');
 cleanup(); assert.ok(notices.at(-1).hidden); assert.ok(saves >= 5);
 console.log('PASS organization nudges: 4 first / 4 new, global daily cap 2, cross-day progress, task identity, organized/custom sections, persistence and explicit confirmation');
+});

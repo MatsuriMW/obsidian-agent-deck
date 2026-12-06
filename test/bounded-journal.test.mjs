@@ -1,7 +1,9 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal } from '../src/organize-journal.js';
 import { builtinJournalLayout, readJournalLayout } from '../src/journal-layout.js';
 
+test("bounded journal", async () => {
 const options = { layout: builtinJournalLayout('zh') };
 const organize = text => renderJournal(planJournal(text, options));
 const above = '\n---\ndate: 2026-11-15\n---\n\n个人笔记  \n\n\n- DONE 区外完成 ^ad-outside\n';
@@ -77,3 +79,4 @@ assert.equal(organize(groupedBody), groupedBody, 'manually grouped AI logs insid
 assert.equal(readJournalLayout(organize(groupedBody)).sections.active.text, groupedTree);
 
 console.log('PASS bounded journal: active/todo/done, exact outside preservation, empty initialization, legacy migration, fences, CRLF and idempotence');
+});

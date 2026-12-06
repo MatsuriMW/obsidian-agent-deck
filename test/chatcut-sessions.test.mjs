@@ -10,6 +10,12 @@ import {
   parseChatCutChat,
   parseChatCutRaw,
 } from "../src/adapters/chatcut-sessions.js";
+import {
+  diffCodexTokenUsage,
+  extractAntigravityStepUsage,
+  extractClaudeMessageUsage,
+  extractCodexTokenSnapshot,
+} from "../src/adapters/transcript-usage-core.js";
 import { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
 import { HARNESS_DETECTION_VERSION } from "../src/harness-detect.js";
 import { AgentUsage, USAGE_CACHE_VERSION } from "../src/readers.js";
@@ -352,4 +358,115 @@ test("End-to-end AgentUsage.scan() integrates ChatCut sessions, incremental cach
     else process.env.CHATCUT_DATA_DIR = prevEnv;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("discoverChatCutSessions deduplicates Windows long-prefix / case-variant project paths and reads Claude/Antigravity ACP tokens", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-chatcut-win-"));
+  try {
+    const dataDir = path.join(tmp, "ChatCut");
+    const pid = "44444444-4444-4444-8444-444444444444";
+    const cid = "55555555-5555-4555-8555-555555555555";
+    const agSid = "66666666-6666-4666-8666-666666666666";
+    const clSid = "77777777-7777-4777-8777-777777777777";
+    const bundleDir = path.join(dataDir, "projects", pid, "project.chatcutproject");
+    const chatDir = path.join(bundleDir, "chats", cid);
+    const now = Date.now() - 20_000;
+
+    writeJson(path.join(bundleDir, "project.json"), { projectId: pid, name: "WinProj" });
+    writeJson(path.join(dataDir, "project-locations.json"), {
+      projects: { [pid]: { path: `\\\\?\\${bundleDir}`, name: "WinProj" } },
+    });
+    writeJson(path.join(chatDir, "conversation.json"), { chatId: cid, title: "Dual ACP" });
+    writeJson(path.join(chatDir, "0000000001.json"), {
+      requestId: "r1",
+      createdAt: now,
+      prompt: { text: "Check ACP" },
+      reply: { model: "claude-opus-4-6", status: "completed", blocks: [{ type: "text", text: "OK" }] },
+    });
+    writeJson(path.join(chatDir, "session", "acp", "claude.json"), { sessionId: clSid });
+    writeJson(path.join(chatDir, "session", "acp", "agy.json"), { sessionId: agSid });
+    writeJsonl(
+      path.join(dataDir, "acp-agents", "provider-config", "claude-acp", "projects", "p", `${clSid}.jsonl`),
+      [{
+        type: "assistant",
+        timestamp: new Date(now + 1000).toISOString(),
+        requestId: "req-cl-1",
+        message: { id: "msg-1", model: "claude-opus-4-6", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 20, output_tokens: 40 } },
+      }],
+    );
+    writeJsonl(
+      path.join(dataDir, "acp-agents", "provider-config", "antigravity-acp", "brain", agSid, ".system_generated", "logs", "transcript.jsonl"),
+      [{ step_index: 1, created_at: new Date(now + 2000).toISOString(), model: "gemini-3-pro", input_tokens: 30, cache_read_tokens: 10, output_tokens: 15 }],
+    );
+
+    const { sessions } = discoverChatCutSessions({ dataDir });
+    assert.equal(sessions.length, 1, "long-prefix path from project-locations.json must deduplicate with projects/ dir");
+    const parsed = parseChatCutChat(sessions[0]);
+    const totalOut = parsed.usages.reduce((k, u) => k + u.out, 0);
+    const totalFresh = parsed.usages.reduce((k, u) => k + u.fresh, 0);
+    const totalCached = parsed.usages.reduce((k, u) => k + u.cached, 0);
+    assert.equal(totalOut, 55);
+    assert.equal(totalFresh, 180);
+    assert.equal(totalCached, 30);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("transcript-usage-core handles Claude sidechain/synthetic filtering, Codex negative-reset guard, and Antigravity zero-token skip", () => {
+  // Claude extractor
+  assert.equal(extractClaudeMessageUsage(null), null);
+  assert.equal(extractClaudeMessageUsage({ type: "user", message: { id: "m1", usage: {} } }), null);
+  assert.equal(extractClaudeMessageUsage({ type: "assistant", isSidechain: true, message: { id: "m1", usage: { input_tokens: 10 } } }), null);
+  assert.equal(extractClaudeMessageUsage({ type: "assistant", message: { usage: { input_tokens: 10 } } }), null);
+  assert.deepEqual(
+    extractClaudeMessageUsage({
+      type: "assistant",
+      timestamp: "2026-12-06T01:02:03.000Z",
+      requestId: "req-9",
+      message: { id: "msg-9", model: "<synthetic>", usage: { input_tokens: 12, cache_creation_input_tokens: 8, cache_read_input_tokens: 5, output_tokens: 3 } },
+    }),
+    {
+      id: "msg-9:req-9",
+      at: Date.parse("2026-12-06T01:02:03.000Z"),
+      model: "",
+      out: 3,
+      fresh: 20,
+      cached: 5,
+    },
+  );
+  assert.equal(
+    extractClaudeMessageUsage({
+      type: "assistant",
+      message: { id: "msg-u", model: "unknown", usage: { output_tokens: 1 } },
+    })?.model,
+    "",
+  );
+
+  // Codex cumulative snapshot + diff
+  assert.equal(extractCodexTokenSnapshot({ type: "turn_context" }), null);
+  const clamped = extractCodexTokenSnapshot({
+    type: "event_msg",
+    payload: { type: "token_count", info: { total_token_usage: { input_tokens: 100, cached_input_tokens: 150, output_tokens: 40 } } },
+  });
+  assert.deepEqual(clamped, { out: 40, fresh: 0, cached: 150 }, "fresh never goes negative when cached exceeds input");
+  const s1 = { out: 40, fresh: 50, cached: 150 };
+  assert.deepEqual(diffCodexTokenUsage(null, s1), { out: 40, fresh: 50, cached: 150 });
+  assert.equal(diffCodexTokenUsage(s1, s1), null, "unchanged snapshot yields null delta");
+  const resetLower = { out: 10, fresh: 5, cached: 20 };
+  assert.equal(diffCodexTokenUsage(s1, resetLower), null, "downward counter reset never produces negative token delta");
+
+  // Antigravity extractor
+  assert.equal(extractAntigravityStepUsage(null), null);
+  assert.equal(extractAntigravityStepUsage({ model: "gemini-3", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 }), null);
+  assert.deepEqual(
+    extractAntigravityStepUsage({ model: " gemini-3-pro ", input_tokens: 40, output_tokens: 12, cache_read_tokens: 8, created_at: "2026-12-06T02:00:00.000Z" }),
+    {
+      at: Date.parse("2026-12-06T02:00:00.000Z"),
+      model: "gemini-3-pro",
+      out: 12,
+      fresh: 40,
+      cached: 8,
+    },
+  );
 });

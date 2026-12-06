@@ -3,6 +3,7 @@
 import { createHash } from "crypto";
 import { inflateRawSync } from "zlib";
 import { sliceFrontmatter, unYamlStr } from "./outline.js";
+import { guardWinReservedFilename, stripControlChars } from "./platform.js";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
 import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./memory-query-core.js";
 
@@ -134,19 +135,21 @@ export const memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase()
 // File names are for humans; identity is the `id` in frontmatter, so renaming never breaks anything.
 export function memorySlug(text, max = 40) {
   // 不按标点硬切（会把"在RAG系统中，设置拒答门槛"砍成"在RAG系统中"），只截长度、保留单词间单空格并清掉结尾悬挂标点。
-  const clean = String(text || "").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  const clean = stripControlChars(text, " ").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
   const cut = [...clean].slice(0, max).join("").replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "");
-  return cut || "记忆";
+  return guardWinReservedFilename(cut) || "记忆";
 }
 
 export function memoryFileName({ date, text, shortTitle = "", preferShort = false, taken = new Set() }) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : new Date().toISOString().slice(0, 10);
-  const base = (shortTitle || preferShort)
+  const rawBase = (shortTitle || preferShort)
     ? (shortTitle ? memorySlug(shortTitle, 24) : deriveShortMemoryTitle(text, 22))
     : `${day}-${memorySlug(text)}`;
+  const base = guardWinReservedFilename(rawBase) || "记忆";
+  const takenLower = new Set(Array.from(taken || [], (x) => String(x || "").toLowerCase()));
   for (let n = 1; n < 100; n++) {
     const name = n === 1 ? base : `${base}-${n}`;
-    if (!taken.has(name)) return name;
+    if (!takenLower.has(name.toLowerCase())) return name;
   }
   return `${base}-${Date.now()}`;
 }
@@ -754,10 +757,12 @@ export function memoryAnchorId(target, text) {
 
 // 审阅队列的起点：优先用户光标所在的记忆（或光标所在行里的记忆回链），否则从第一条开始。
 export function orderForReview(entries = [], { path = "", line = "", dir = "" } = {}) {
-  const prefix = dir ? `${String(dir).replace(/\/+$/, "")}/` : "";
+  const normPath = String(path || "").replace(/\\/g, "/");
+  const normDir = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const prefix = normDir ? `${normDir}/` : "";
   let start = -1;
-  if (path && prefix && path.startsWith(prefix)) start = entries.findIndex((e) => e.path === path);
-  if (start < 0 && line) start = entries.findIndex((e) => line.includes(`[[${e.path.replace(/\.md$/, "")}`));
+  if (normPath && prefix && normPath.startsWith(prefix)) start = entries.findIndex((e) => String(e.path || "").replace(/\\/g, "/") === normPath);
+  if (start < 0 && line) start = entries.findIndex((e) => line.includes(`[[${String(e.path || "").replace(/\\/g, "/").replace(/\.md$/i, "")}`));
   if (start <= 0) return entries.slice();
   return [...entries.slice(start), ...entries.slice(0, start)];
 }
@@ -950,10 +955,11 @@ export function unzipTextEntries(bytes) {
     const extraLen = buf.readUInt16LE(offset + 28);
     const dataStart = offset + 30 + nameLen + extraLen;
     if ((flags & 0x08) !== 0 || dataStart + compSize > buf.length) break;
-    const name = buf.subarray(offset + 30, offset + 30 + nameLen).toString("utf8");
+    const rawName = buf.subarray(offset + 30, offset + 30 + nameLen).toString("utf8");
+    const name = rawName.replace(/\\/g, "/");
     const raw = buf.subarray(dataStart, dataStart + compSize);
     offset = dataStart + compSize;
-    if (name.endsWith("/") || !/\.(?:md|markdown|txt|json)$/i.test(name)) continue;
+    if (!name || name.endsWith("/") || !/\.(?:md|markdown|txt|json)$/i.test(name)) continue;
     try {
       const content = (method === 0 ? raw : method === 8 ? inflateRawSync(raw) : null)?.toString("utf8");
       if (content && content.trim()) out.push({ name, path: name, content });
@@ -1022,7 +1028,7 @@ export function parseMarkdownToMemories(docs = [], { defaultDate = "" } = {}) {
         if (m) { fmDate = m[1]; break; }
       }
     }
-    const label = String(doc.path || doc.name || "外部导入").replace(/\.md$/i, "");
+    const label = String(doc.path || doc.name || "外部导入").replace(/\\/g, "/").replace(/\.md$/i, "");
     const srcRef = label.includes("/") && !label.startsWith("http") ? `[[${label}]]` : label;
     let inFence = false, extractedFromDoc = 0;
 

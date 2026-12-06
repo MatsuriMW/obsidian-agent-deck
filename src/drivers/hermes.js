@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome } from "../platform.js";
+import { expandHome, osLocalAppDataDir } from "../platform.js";
 import {
   desktopQuery,
   hermesTime,
@@ -117,11 +117,19 @@ export const hermesDriver = createAcpDriver(
     meta: AGENTS.hermes,
     capabilities: caps,
     detection: {
-      spec: ({ homeDir = os.homedir(), env = process.env } = {}) => ({
+      spec: ({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) => ({
         binNames: ["hermes-acp", "hermes"],
         binPaths: [
           path.join(homeDir, ".local", "bin", "hermes-acp"),
           path.join(homeDir, ".local", "bin", "hermes"),
+          ...(platform === "win32"
+            ? [
+                path.join(osLocalAppDataDir({ homeDir, platform, env }), "uv", "tools", "hermes-agent", "Scripts", "hermes-acp.exe"),
+                path.join(osLocalAppDataDir({ homeDir, platform, env }), "uv", "tools", "hermes-agent", "Scripts", "hermes.exe"),
+                path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "Scripts", "hermes-acp.exe"),
+                path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "Scripts", "hermes.exe"),
+              ]
+            : []),
           path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "bin", "hermes-acp"),
           path.join(homeDir, ".local", "share", "uv", "tools", "hermes-agent", "bin", "hermes"),
         ],

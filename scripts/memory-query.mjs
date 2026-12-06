@@ -6,7 +6,7 @@ import fs3 from "node:fs";
 import path3 from "node:path";
 
 // src/outline.js
-var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
 var TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 var MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 function width(line) {
@@ -19,7 +19,7 @@ function fencedLines(lines) {
   let fence = "";
   let size = 0;
   for (let n = 0; n < lines.length; n++) {
-    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[n]);
+    const m = /^\s*(`{3,}|~{3,})([^\r]*)\r?$/.exec(lines[n]);
     if (fence || m) out.add(n);
     if (m && !fence) {
       fence = m[1][0];
@@ -73,7 +73,8 @@ function parseFrontmatterBlock(lines = []) {
   }
   const meta = {};
   let activeKey = "";
-  for (const line of lines.slice(1, fmEnd - 1)) {
+  for (const rawLine of lines.slice(1, fmEnd - 1)) {
+    const line = String(rawLine || "").replace(/\r$/, "");
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) {
       const key = m[1].toLowerCase();
@@ -342,7 +343,7 @@ function normalizeExcludedDirs(dirs = []) {
   const list = Array.isArray(dirs) ? dirs : String(dirs || "").split(/[\n,;]+/);
   return list.map((d) => String(d || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
 }
-function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = false } = {}) {
+function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
   const rawNorm = String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!rawNorm) return false;
   const norm = caseInsensitive ? rawNorm.toLowerCase() : rawNorm;
@@ -360,7 +361,7 @@ function stripLinkWrap(raw) {
 }
 function memoryDomainName(value) {
   if (typeof value !== "string") return "";
-  return stripLinkWrap(value.trim()).split("/").pop().replace(/\.md$/i, "").replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
+  return stripLinkWrap(value.trim()).replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
 }
 function memoryDomainKey(value) {
   return normalizeProjectKey(memoryDomainName(value));
@@ -1023,6 +1024,223 @@ import { fileURLToPath } from "node:url";
 // src/memory-store.js
 import { createHash } from "crypto";
 
+// src/platform.js
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
+  let s = String(raw || "");
+  if (trim) s = s.trim();
+  if (!s) return "";
+  if (/^\\\\\?\\UNC\\/i.test(s)) {
+    const prefix = uncStyle === "posix" ? "//" : "\\\\";
+    return prefix + s.slice(8);
+  }
+  if (/^\/\/\?\/UNC\//i.test(s)) {
+    const prefix = uncStyle === "native" ? "\\\\" : "//";
+    return prefix + s.slice(8);
+  }
+  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
+}
+function unquoteWinPath(raw, platform = process.platform) {
+  const s = String(raw ?? "").trim();
+  return platform === "win32" ? s.replace(/^"(.*)"$/, "$1") : s;
+}
+function splitEnvPath(rawPath, platform = process.platform) {
+  const sep = platform === "win32" ? ";" : ":";
+  return String(rawPath || "").split(sep).map((entry) => platform === "win32" ? unquoteWinPath(entry, platform) : entry.trim()).filter(Boolean);
+}
+function stripWinPrefix(raw) {
+  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
+}
+function normPath(p) {
+  return String(p || "").replace(/\\/g, "/");
+}
+function expandHome(raw, homeDir = os.homedir()) {
+  const s = String(raw || "");
+  if (!s || !homeDir) return s;
+  return s.replace(/^~(?=[\\/]|$)/, homeDir);
+}
+function realPathSafe(p) {
+  const clean = stripWinPrefix(p);
+  try {
+    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
+  } catch {
+    return path.resolve(clean);
+  }
+}
+function osUserDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
+  if (platform === "win32") return String(env?.APPDATA || "").trim() || join(homeDir, "AppData", "Roaming");
+  return String(env?.XDG_CONFIG_HOME || "").trim() || join(homeDir, ".config");
+}
+function osLocalAppDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
+  if (platform === "win32") return String(env?.LOCALAPPDATA || "").trim() || join(homeDir, "AppData", "Local");
+  return String(env?.XDG_DATA_HOME || "").trim() || join(homeDir, ".local", "share");
+}
+function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
+  const explicitHome = String(homeDir || "").trim();
+  if (explicitHome) return path.join(explicitHome, ".agent-deck");
+  const override = String(env?.AGENT_DECK_HOME || "").trim();
+  if (override) return path.resolve(expandHome(override, os.homedir()));
+  return path.join(os.homedir(), ".agent-deck");
+}
+var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function defaultSleepSync(ms) {
+  if (!(ms > 0)) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    return;
+  } catch {
+  }
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+  }
+}
+function retryWinSync(fn, { maxRetries = 8, delayMs = 25, sleepSync = null } = {}) {
+  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      lastErr = err;
+      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
+      sleep(delayMs * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+function renameWithRetrySync(src, dst, {
+  maxRetries = 8,
+  delayMs = 25,
+  renameSync = fs.renameSync,
+  sleepSync = null
+} = {}) {
+  return retryWinSync(() => renameSync(src, dst), { maxRetries, delayMs, sleepSync });
+}
+function stripControlChars(raw, replacement = " ") {
+  const rep = String(replacement ?? "");
+  return Array.from(String(raw ?? ""), (ch) => ch.charCodeAt(0) < 32 ? rep : ch).join("");
+}
+function guardWinReservedFilename(stem = "") {
+  const s = String(stem || "").replace(/[. ]+$/g, "").trim();
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s) ? `${s}_` : s;
+}
+function pathKey(p, platform = process.platform) {
+  const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
+  if (!clean) return "";
+  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
+  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean) ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
+  let s = normPath(resolved);
+  if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
+  else if (s !== "/") s = s.replace(/\/+$/, "");
+  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
+}
+function writeAtomicSync(filePath, data, modeOrOpts) {
+  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
+  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (Buffer.isBuffer(data)) {
+      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
+    } else {
+      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
+    }
+    if (mode && process.platform !== "win32") {
+      try {
+        fs.chmodSync(tmp, mode);
+      } catch {
+      }
+    }
+    renameWithRetrySync(tmp, filePath);
+  } finally {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+    }
+  }
+}
+function isTestRuntime() {
+  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
+}
+function isNodeBinaryFile(filePath, platform = process.platform) {
+  if (!filePath) return false;
+  const base = path.basename(filePath).toLowerCase();
+  if (base !== "node" && base !== "node.exe") return false;
+  try {
+    if (!fs.statSync(filePath).isFile()) return false;
+    if (platform !== "win32") fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parseSemverTuple(name2) {
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(name2 || ""));
+  return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
+}
+function readEnvPath(env = process.env, platform = process.platform) {
+  if (!env || typeof env !== "object") return "";
+  if (platform !== "win32") return String(env.PATH || "");
+  let value = "";
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === "path" && env[key]) value = String(env[key]);
+  }
+  return value || String(env.PATH || "");
+}
+function resolveNodeBinary({
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath
+} = {}) {
+  if (isNodeBinaryFile(execPath, platform)) return execPath;
+  const exe = platform === "win32" ? "node.exe" : "node";
+  for (const dir of splitEnvPath(readEnvPath(env, platform), platform)) {
+    const cand = path.join(dir, exe);
+    if (isNodeBinaryFile(cand, platform)) return cand;
+  }
+  const home = homeDir ? path.resolve(homeDir) : os.homedir();
+  const candidates = [];
+  const pushUnique = (cand) => {
+    if (cand && !candidates.includes(cand)) candidates.push(cand);
+  };
+  if (platform === "win32") {
+    const localAppData = osLocalAppDataDir({ homeDir: home, platform: "win32", env });
+    if (env?.NVM_SYMLINK) pushUnique(path.join(env.NVM_SYMLINK, exe));
+    if (env?.ProgramFiles) pushUnique(path.join(env.ProgramFiles, "nodejs", exe));
+    if (env?.LOCALAPPDATA) pushUnique(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
+    pushUnique(path.join(localAppData, "Programs", "nodejs", exe));
+    pushUnique(path.join(localAppData, "Volta", "bin", exe));
+    pushUnique(path.join(home, "scoop", "shims", exe));
+  } else {
+    const nvmRoot = path.join(home, ".nvm", "versions", "node");
+    try {
+      const vers = fs.readdirSync(nvmRoot).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
+      for (const v of vers) pushUnique(path.join(nvmRoot, v.name, "bin", exe));
+    } catch {
+    }
+    for (const dir of [
+      path.join(home, ".volta", "bin"),
+      path.join(home, ".fnm", "current", "bin"),
+      path.join(home, ".asdf", "shims"),
+      path.join(home, ".nodenv", "shims"),
+      path.join("/opt", "homebrew", "bin"),
+      path.join("/usr", "local", "bin"),
+      path.join("/usr", "bin")
+    ]) {
+      pushUnique(path.join(dir, exe));
+    }
+  }
+  for (const cand of candidates) {
+    if (isNodeBinaryFile(cand, platform)) return cand;
+  }
+  return "";
+}
+
 // src/memory-graph.js
 var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
   "ai",
@@ -1163,12 +1381,17 @@ function deriveShortMemoryTitle(text = "", max = 22) {
   for (let pass = 0; pass < 2; pass++) {
     for (const re of prefixes) s = s.replace(re, "").trim();
   }
-  s = s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  s = Array.from(s, (ch) => ch.charCodeAt(0) < 32 ? " " : ch).join("").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return "\u8BB0\u5FC6";
   const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
+  const finalizeTitle = (rawTitle) => {
+    const clean = String(rawTitle || "").replace(trailingRe, "").replace(/\.+$/, "").trim();
+    if (!clean) return "\u8BB0\u5FC6";
+    return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(clean) ? `${clean}_` : clean;
+  };
   const chars = [...s];
   if (chars.length <= max) {
-    return s.replace(trailingRe, "") || "\u8BB0\u5FC6";
+    return finalizeTitle(s);
   }
   const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
   const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
@@ -1192,8 +1415,8 @@ function deriveShortMemoryTitle(text = "", max = 22) {
     }
   }
   if (clauseCut >= 9) {
-    const picked = chars.slice(0, clauseCut).join("").replace(trailingRe, "").trim();
-    if (picked) return picked;
+    const picked = finalizeTitle(chars.slice(0, clauseCut).join(""));
+    if (picked && picked !== "\u8BB0\u5FC6") return picked;
   }
   let cut = chars.slice(0, max).join("");
   if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
@@ -1211,7 +1434,7 @@ function deriveShortMemoryTitle(text = "", max = 22) {
   }
   const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
   if ([...strippedDangling].length >= 6) cut = strippedDangling;
-  return cut.replace(trailingRe, "").trim() || "\u8BB0\u5FC6";
+  return finalizeTitle(cut);
 }
 function normKey(value) {
   return String(value || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
@@ -1342,7 +1565,7 @@ function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Ma
     if (added >= limit) break;
     const entry = byId.get(id);
     if (!entry) continue;
-    const selfLabel = String(entry.path || "").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    const selfLabel = String(entry.path || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
     const pk = entry.id || entryRefKeys(entry)[0];
     for (const child of extendedBy.get(pk) || []) {
       if (added >= limit) break;
@@ -1898,186 +2121,6 @@ function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
   };
 }
 
-// src/platform.js
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
-function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
-  let s = String(raw || "");
-  if (trim) s = s.trim();
-  if (!s) return "";
-  if (/^\\\\\?\\UNC\\/i.test(s)) {
-    const prefix = uncStyle === "posix" ? "//" : "\\\\";
-    return prefix + s.slice(8);
-  }
-  if (/^\/\/\?\/UNC\//i.test(s)) {
-    const prefix = uncStyle === "native" ? "\\\\" : "//";
-    return prefix + s.slice(8);
-  }
-  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
-function stripWinPrefix(raw) {
-  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
-}
-function expandHome(raw, homeDir = os.homedir()) {
-  const s = String(raw || "");
-  if (!s || !homeDir) return s;
-  return s.replace(/^~(?=[\\/]|$)/, homeDir);
-}
-function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
-  try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
-  } catch {
-    return path.resolve(clean);
-  }
-}
-function osUserDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
-  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
-  if (platform === "win32") return String(env?.APPDATA || "").trim() || join(homeDir, "AppData", "Roaming");
-  return String(env?.XDG_CONFIG_HOME || "").trim() || join(homeDir, ".config");
-}
-function osLocalAppDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
-  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
-  if (platform === "win32") return String(env?.LOCALAPPDATA || "").trim() || join(homeDir, "AppData", "Local");
-  return String(env?.XDG_DATA_HOME || "").trim() || join(homeDir, ".local", "share");
-}
-function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
-  const explicitHome = String(homeDir || "").trim();
-  if (explicitHome) return path.join(explicitHome, ".agent-deck");
-  const override = String(env?.AGENT_DECK_HOME || "").trim();
-  if (override) return path.resolve(expandHome(override, os.homedir()));
-  return path.join(os.homedir(), ".agent-deck");
-}
-var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
-function defaultSleepSync(ms) {
-  if (!(ms > 0)) return;
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-    return;
-  } catch {
-  }
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-  }
-}
-function renameWithRetrySync(src, dst, {
-  maxRetries = 8,
-  delayMs = 25,
-  renameSync = fs.renameSync,
-  sleepSync = null
-} = {}) {
-  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
-  let lastErr = null;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      renameSync(src, dst);
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
-      sleep(delayMs * (attempt + 1));
-    }
-  }
-  throw lastErr;
-}
-function writeAtomicSync(filePath, data, modeOrOpts) {
-  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
-  const tmp = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    if (Buffer.isBuffer(data)) {
-      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
-    } else {
-      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
-    }
-    if (mode && process.platform !== "win32") {
-      try {
-        fs.chmodSync(tmp, mode);
-      } catch {
-      }
-    }
-    renameWithRetrySync(tmp, filePath);
-  } finally {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-    }
-  }
-}
-function isTestRuntime() {
-  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
-}
-function isNodeBinaryFile(filePath, platform = process.platform) {
-  if (!filePath) return false;
-  const base = path.basename(filePath).toLowerCase();
-  if (base !== "node" && base !== "node.exe") return false;
-  try {
-    if (!fs.statSync(filePath).isFile()) return false;
-    if (platform !== "win32") fs.accessSync(filePath, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function parseSemverTuple(name2) {
-  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(name2 || ""));
-  return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
-}
-function resolveNodeBinary({
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  execPath = process.execPath
-} = {}) {
-  if (isNodeBinaryFile(execPath, platform)) return execPath;
-  const exe = platform === "win32" ? "node.exe" : "node";
-  const delim = platform === "win32" ? ";" : ":";
-  for (const rawDir of String(env?.PATH || "").split(delim)) {
-    const dir = platform === "win32" ? rawDir.trim().replace(/^"(.*)"$/, "$1") : rawDir.trim();
-    if (!dir) continue;
-    const cand = path.join(dir, exe);
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  const home = homeDir ? path.resolve(homeDir) : os.homedir();
-  const candidates = [];
-  const pushUnique = (cand) => {
-    if (cand && !candidates.includes(cand)) candidates.push(cand);
-  };
-  if (platform === "win32") {
-    const localAppData = osLocalAppDataDir({ homeDir: home, platform: "win32", env });
-    if (env?.NVM_SYMLINK) pushUnique(path.join(env.NVM_SYMLINK, exe));
-    if (env?.ProgramFiles) pushUnique(path.join(env.ProgramFiles, "nodejs", exe));
-    if (env?.LOCALAPPDATA) pushUnique(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
-    pushUnique(path.join(localAppData, "Programs", "nodejs", exe));
-    pushUnique(path.join(localAppData, "Volta", "bin", exe));
-    pushUnique(path.join(home, "scoop", "shims", exe));
-  } else {
-    const nvmRoot = path.join(home, ".nvm", "versions", "node");
-    try {
-      const vers = fs.readdirSync(nvmRoot).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
-      for (const v of vers) pushUnique(path.join(nvmRoot, v.name, "bin", exe));
-    } catch {
-    }
-    for (const dir of [
-      path.join(home, ".volta", "bin"),
-      path.join(home, ".fnm", "current", "bin"),
-      path.join(home, ".asdf", "shims"),
-      path.join(home, ".nodenv", "shims"),
-      path.join("/opt", "homebrew", "bin"),
-      path.join("/usr", "local", "bin"),
-      path.join("/usr", "bin")
-    ]) {
-      pushUnique(path.join(dir, exe));
-    }
-  }
-  for (const cand of candidates) {
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  return "";
-}
-
 // src/context-core/config.js
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
@@ -2136,7 +2179,7 @@ function isCaseInsensitiveFs(dirPath) {
 }
 function readVaultFileStrict(vaultRoot, relPath, { realVault = "" } = {}) {
   const rootReal = realVault || realPathSafe(vaultRoot);
-  const parts = String(relPath || "").split("/").filter(Boolean);
+  const parts = String(relPath || "").replace(/\\/g, "/").split("/").filter(Boolean);
   let cur = rootReal;
   for (const seg of parts) {
     if (seg === "." || seg === "..") throw new Error(`\u975E\u6CD5\u8DEF\u5F84\u6BB5\uFF1A${relPath}`);
@@ -2324,8 +2367,9 @@ function parseProjectGlossary(raw) {
   return entries.filter(({ definition }) => definition);
 }
 function defaultProjectGlossaryPath(project) {
-  const name2 = String(project || "").trim();
-  return name2 && name2 !== "." && name2 !== ".." && !/[\\/:*?"<>|#[\]\r\n]/.test(name2) ? `Projects/${name2}/\u672F\u8BED\u8868.md` : "";
+  const name2 = stripControlChars(String(project || "").trim(), "").replace(/\.+$/, "");
+  if (!name2 || name2 === "." || name2 === ".." || /[\\/:*?"<>|#[\]\r\n]/.test(name2)) return "";
+  return `Projects/${guardWinReservedFilename(name2)}/\u672F\u8BED\u8868.md`;
 }
 function projectReader(vault, project, opts) {
   if (!vault || !project) return null;
@@ -2337,9 +2381,10 @@ function projectReader(vault, project, opts) {
   if (!vault || !fallback) return null;
   const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
   const read = (rel) => {
-    if (!rel || /^Agent Deck[\\/]/i.test(rel) || isPathExcluded(rel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    const cleanRel = String(rel || "").replace(/\\/g, "/");
+    if (!cleanRel || /^Agent Deck\//i.test(cleanRel) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
     try {
-      return readVaultFileStrict(vault, rel);
+      return readVaultFileStrict(vault, cleanRel);
     } catch {
       return null;
     }
@@ -2375,7 +2420,8 @@ function loadProjectGlossary(vault, name2, opts = {}) {
   const { project, fallback, read } = reader;
   const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines)).map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
   if (link === null) return null;
-  const path14 = link ? link.endsWith(".md") ? link : `${link}.md` : fallback;
+  const cleanLink = link ? String(link).replace(/\\/g, "/") : "";
+  const path14 = cleanLink ? /\.md$/i.test(cleanLink) ? cleanLink : `${cleanLink}.md` : fallback;
   const raw = read(path14);
   if (raw == null || isPrivateFrontmatter(raw)) return null;
   return { path: path14, project, entries: parseProjectGlossary(raw) };
@@ -2733,7 +2779,7 @@ function buildIndexes(entries = []) {
     const clean = stripLink(raw);
     if (!clean) return null;
     if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
-    const base = clean.split("/").pop();
+    const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
   for (const e of entries) {
@@ -2984,7 +3030,7 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   const exact = entries.find((e) => samePath(path4.resolve(e.path), abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => e.name === path4.basename(relWant)) || null;
+  return entries.find((e) => samePath(e.name, path4.basename(relWant))) || null;
 }
 var formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
@@ -3372,7 +3418,7 @@ function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}
   if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
@@ -3405,7 +3451,7 @@ function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries
   if (!fs5.existsSync(ftsFile)) return true;
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
@@ -3447,7 +3493,7 @@ function syncFtsIndex(ftsFile, {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
   fs5.mkdirSync(path6.dirname(ftsFile), { recursive: true });
-  const db = new sqlite.DatabaseSync(ftsFile);
+  const db = new sqlite.DatabaseSync(ftsFile, { timeout: 5e3 });
   let syncedCount = 0;
   let skippedUnreadable = 0;
   try {
@@ -3610,9 +3656,19 @@ function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null } = {}) 
   const ftsTerms = all.filter((t) => t.text.length >= 3);
   const shortTerms = all.filter((t) => t.text.length > 0 && t.text.length < 3);
   const pathAllowed = typeof filterPath === "function" ? filterPath : null;
-  const db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
-  db.exec("PRAGMA busy_timeout = 3000;");
+  let db = null;
   try {
+    try {
+      db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000;");
+    } catch {
+      try {
+        db?.close();
+      } catch {
+      }
+      db = new sqlite.DatabaseSync(ftsFile, { timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
+    }
     if (ftsTerms.length) {
       const sql = `
         SELECT path,
@@ -3709,7 +3765,10 @@ ${r.body || ""}`.toLowerCase();
   } catch {
     return [];
   } finally {
-    db.close();
+    try {
+      db?.close();
+    } catch {
+    }
   }
 }
 
@@ -3809,7 +3868,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       }
     }
   }
-  const baseName = path7.posix.basename(relPath, ".md");
+  const baseName = relPath.replace(/^.*\//, "").replace(/\.md$/i, "");
   return {
     path: relPath,
     name: baseName,
@@ -4037,7 +4096,7 @@ function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path7.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(rel.replace(/^.*\//, "").replace(/\.md$/i, "").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {
@@ -5921,11 +5980,12 @@ var RECALL_HOOK_CLIENT_ID_SET = new Set(RECALL_HOOK_CLIENT_IDS);
 function defaultHome(homeDir) {
   return homeDir ? path11.resolve(homeDir) : os2.homedir();
 }
-function normPath(p) {
+function normPath2(p, platform = process.platform) {
   const s = String(p || "").trim();
   if (!s) return "";
+  if (platform === "win32" || /^[a-z]:[\\/]|^\/\/\?\//i.test(s) || /^\\\\/.test(s)) return pathKey(s, platform);
   const clean = path11.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? clean.toLowerCase() : clean;
+  return clean;
 }
 function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
   const home = defaultHome(homeDir);
@@ -6034,8 +6094,8 @@ function listRecallHookClients({
   configOverrides = null
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides }).filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
-  const wantScript = normPath(queryScript);
-  const wantVault = normPath(vaultPath);
+  const wantScript = normPath2(queryScript, platform);
+  const wantVault = normPath2(vaultPath, platform);
   const wantCfg = normHookCfgDir(configDir);
   return specs.map((spec) => {
     const detected = fs9.existsSync(spec.detectPath) || fs9.existsSync(spec.configPath);
@@ -6047,7 +6107,7 @@ function listRecallHookClients({
         parsed = { exists: true, found: false, name: "", vaultPath: "", configDir: "", error: e?.message || String(e) };
       }
     }
-    const matches = parsed.found && (!wantScript || normPath(parsed.name) === wantScript) && (!wantVault || normPath(parsed.vaultPath) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
+    const matches = parsed.found && (!wantScript || normPath2(parsed.name, platform) === wantScript) && (!wantVault || normPath2(parsed.vaultPath, platform) === wantVault) && normHookCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
     else if (parsed.found) status = matches ? "connected" : "outdated";
@@ -6132,8 +6192,8 @@ function listMcpClients({
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
   const home = defaultHome(homeDir);
-  const wantScript = mcpScript ? normPath(mcpScript) : "";
-  const wantVault = vaultPath ? normPath(vaultPath) : "";
+  const wantScript = mcpScript ? normPath2(mcpScript, platform) : "";
+  const wantVault = vaultPath ? normPath2(vaultPath, platform) : "";
   const wantCfgDir = customConfigDirFlag(configDir);
   return specs.map((spec) => {
     const detected = fs9.existsSync(spec.configPath) || fs9.existsSync(spec.detectPath) || Array.isArray(spec.altDetectPaths) && spec.altDetectPaths.some((p) => fs9.existsSync(p));
@@ -6142,8 +6202,8 @@ function listMcpClients({
     let status = "not-installed";
     if (cur.error) status = "error";
     else if (cur.found) {
-      const sameScript = !wantScript || normPath(parsed.script) === wantScript;
-      const sameVault = !wantVault || normPath(parsed.vault) === wantVault;
+      const sameScript = !wantScript || normPath2(parsed.script, platform) === wantScript;
+      const sameVault = !wantVault || normPath2(parsed.vault, platform) === wantVault;
       const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
       const baseCmd = path11.basename(cur.command || "").toLowerCase();
@@ -6981,4 +7041,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 21;
+export const ASSET_VERSION = 22;

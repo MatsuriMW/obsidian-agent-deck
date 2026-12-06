@@ -9,6 +9,13 @@ import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
 import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
 import { ingestTraeEvent } from "./adapters/trae-sessions.js";
 import { ingestGenericJsonlLine } from "./adapters/generic-jsonl-sessions.js";
+import {
+  diffCodexTokenUsage,
+  extractAntigravityStepUsage,
+  extractClaudeMessageUsage,
+  extractCodexTokenSnapshot,
+} from "./adapters/transcript-usage-core.js";
+import { pathBase } from "./platform.js";
 import { t } from "./i18n.js";
 
 const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|last-prompt)"/;
@@ -101,7 +108,7 @@ function unquoteArgs(args) {
 export function stepText(name, input) {
   const i = input || {};
   const n = String(name || "");
-  const base = (x) => String(x || "").split("/").pop();
+  const base = (x) => pathBase(x);
   const cut = (x) => { x = String(x || "").replace(/\s+/g, " ").trim(); return x.length > 34 ? x.slice(0, 33) + "…" : x; };
   if (/^(bash|shell|local_shell_call|exec_command|shell_command|run_command)$/i.test(n)) return cut(i.description || i.toolSummary || (Array.isArray(i.command) ? i.command[i.command.length - 1] : i.command || i.cmd || i.CommandLine) || t("跑命令"));
   if (/^(edit|multiedit|notebookedit|apply_patch|str_replace_editor|edit_file|replace_file_content|multi_replace_file_content)$/i.test(n)) return cut(t("改 {file}", { file: base(i.file_path || i.notebook_path || i.path || i.Path || i.TargetFile) || t("文件") }));
@@ -276,19 +283,17 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       v.rounds = roundsListFor(fc, sid);
       v.turns = v.rounds.length;
     }
-    const u = d.message.usage;
     if (!d.isSidechain) {
-      const hasUsage = Boolean(u && d.message.id);
-      const cached = hasUsage ? (u.cache_read_input_tokens || 0) : 0;
-      const msgModel = (d.message.model && d.message.model !== "unknown" ? d.message.model : "") || v.model || "";
+      const msgUsage = extractClaudeMessageUsage(d);
+      const msgModel = (msgUsage?.model || (d.message.model && d.message.model !== "unknown" ? d.message.model : "")) || v.model || "";
       recordMsgUsage(usage, fc, sid, {
-        id: hasUsage ? `${d.message.id}:${d.requestId || ""}` : "",
+        id: msgUsage ? msgUsage.id : "",
         key,
         proj: s.proj,
         msgModel,
-        out: hasUsage ? (u.output_tokens || 0) : 0,
-        fresh: hasUsage ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0,
-        cached,
+        out: msgUsage ? msgUsage.out : 0,
+        fresh: msgUsage ? msgUsage.fresh : 0,
+        cached: msgUsage ? msgUsage.cached : 0,
         ms,
         s,
         v,
@@ -344,23 +349,20 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   const ms = Date.parse(d.timestamp);
   if (!ms || (d.type !== "event_msg" && d.type !== "response_item")) return;
   const sid = fc.sid;
-  const tokUsage = d.type === "event_msg" && p.type === "token_count" && p.info && p.info.total_token_usage;
+  const tokUsage = extractCodexTokenSnapshot(d);
   const isDialogue = d.type === "response_item"
     ? (p.type === "message" || p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call")
     : (d.type === "event_msg" && ["task_started", "user_message", "agent_message", "task_complete", "turn_aborted", "error"].includes(p.type));
   if (usage.stale(fc.agent, ms)) {
-    if (tokUsage) fc.tot = { out: tokUsage.output_tokens || 0, fresh: Math.max(0, (tokUsage.input_tokens || 0) - (tokUsage.cached_input_tokens || 0)), cached: tokUsage.cached_input_tokens || 0 };
+    if (tokUsage) fc.tot = tokUsage;
     return;
   }
   if (!isDialogue && !tokUsage) return;
   let tokMsg = null;
   if (tokUsage) {
-    const prev = fc.tot || { out: 0, fresh: 0, cached: 0 };
-    const cur = { out: tokUsage.output_tokens || 0, fresh: Math.max(0, (tokUsage.input_tokens || 0) - (tokUsage.cached_input_tokens || 0)), cached: tokUsage.cached_input_tokens || 0 };
-    const out = Math.max(0, cur.out - prev.out), fresh = Math.max(0, cur.fresh - prev.fresh), cached = Math.max(0, cur.cached - prev.cached);
-    fc.tot = cur;
-    if (!out && !fresh && !cached) return;
-    tokMsg = { out, fresh, cached };
+    tokMsg = diffCodexTokenUsage(fc.tot, tokUsage);
+    fc.tot = tokUsage;
+    if (!tokMsg) return;
   }
   const { key, day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd, fc.app);
   const v = usage.liveOf(fc, sid, ms);
@@ -432,7 +434,7 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
   if (/(?:^|[\\/])agent-deck-autolog(?:[\\/]|$)/.test(String(d.cwd || fc.cwd || fc.path || ""))) return;
   const wbDb = usage.wbMeta.get(fc.sid);
   const rawCwd = d.cwd || fc.cwd || (wbDb && wbDb.cwd) || "";
-  const effCwd = (wbDb && wbDb.groupTitle && (!rawCwd || /\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(rawCwd))) ? wbDb.groupTitle : rawCwd;
+  const effCwd = (wbDb && wbDb.groupTitle && (!rawCwd || /[\\/]WorkBuddy[\\/]\d{4}-\d\d-\d\d/i.test(rawCwd))) ? wbDb.groupTitle : rawCwd;
   fc.cwd = effCwd || fc.cwd;
   const wbApp = /(?:^|[\\/])\.codebuddy(?:[\\/]|$)/.test(String(fc.path || "")) ? "cli" : (fc.agent === "workbuddy" ? "workbuddy" : "custom");
   const { key, day, s } = usage.touchSess(fc, touched, ms, fc.sid, fc.cwd, wbApp);
@@ -595,7 +597,7 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
           && (p0.startsWith("/") || /^[A-Za-z]:(?:\\|\/(?!\/))/.test(p0))
           && !AGY_URI_SCHEME_RE.test(p0)
           && (!fc.cwd || fc.cwd === "~" || fc.cwdFromPrompt)
-          && !p0.replace(/\\/g, "/").includes("/.gemini/")
+          && !/\/\.gemini\//i.test(p0.replace(/\\/g, "/"))
         ) {
           const inferred = ctx.inferWorkspaceRoot(p0);
           if (inferred) {
@@ -619,16 +621,15 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     v.err = String(d.content || "").replace(/\s+/g, " ").slice(0, 120);
   }
   v.cwd = fc.cwd || "~"; v.app = "antigravity";
-  const out = d.output_tokens || 0, fresh = d.input_tokens || 0, cached = d.cache_read_tokens || 0;
-  const hasUsage = Boolean(out || fresh || cached);
+  const stepUsage = extractAntigravityStepUsage(d);
   recordMsgUsage(usage, fc, sid, {
-    id: hasUsage ? `ag:${sid}:${d.step_index ?? fc.msgs.size}` : "",
+    id: stepUsage ? `ag:${sid}:${d.step_index ?? fc.msgs.size}` : "",
     key,
     proj: s.proj,
     msgModel: v.model || "antigravity",
-    out,
-    fresh,
-    cached,
+    out: stepUsage?.out || 0,
+    fresh: stepUsage?.fresh || 0,
+    cached: stepUsage?.cached || 0,
     ms,
     s,
     v,

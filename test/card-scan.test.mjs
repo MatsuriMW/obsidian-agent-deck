@@ -1,9 +1,11 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { register } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
+test("card scan", async () => {
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class App{};export class PluginSettingTab{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c);}`));
 
 const {AgentUsage} = await import('../src/readers.js');
@@ -86,3 +88,4 @@ try {
   for (const [key,value] of Object.entries(original)) AgentUsage.prototype[key]=value;
   fs.rmSync(dir,{recursive:true,force:true});
 }
+});

@@ -2,12 +2,14 @@
 // machine-generated workspace (Codex per-task folder, DSH default workspace)
 // is labelled with the session title so the ranking reads as tasks.
 
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, normalizeProjectRoot, projectName, sessionProjectName, SUMMARY_VERSION, USAGE_CACHE_VERSION } from '../src/readers.js';
 
+test("project label", async () => {
 // --- which directories are machine workspaces -------------------------------
 for (const cwd of [
   '/Users/x/Documents/Codex/2026-11-13/zhe',
@@ -129,3 +131,4 @@ function usage(sessions, titles) {
 }
 
 console.log('PASS project labels: scratch workspaces use the session title, real folders keep their name');
+});

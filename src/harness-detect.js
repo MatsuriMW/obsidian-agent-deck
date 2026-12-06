@@ -6,7 +6,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { delegateAgents } from "./agent-registry.js";
 import { expandedPathEntries } from "./delegation-runners.js";
 import { listDrivers } from "./drivers/index.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath } from "./platform.js";
 
 // 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae。
 // 启动时只要 data.harnessesDetected.version 落后，就自动按新规则重跑一次，
@@ -33,7 +33,6 @@ function defaultAppDirs(homeDir, platform, env) {
 
 function defaultPathEntries(homeDir, platform, env) {
   if (homeDir !== os.homedir() || env !== process.env || platform !== process.platform) {
-    const sep = platform === "win32" ? ";" : ":";
     const localAppData = osLocalAppDataDir({ homeDir, platform, env });
     const appData = osUserDataDir({ homeDir, platform, env });
     const extra = platform === "win32"
@@ -48,7 +47,7 @@ function defaultPathEntries(homeDir, platform, env) {
           path.join(homeDir, ".local", "share", "pnpm"),
         ];
     return [...new Set([
-      ...String(env.PATH || "").split(sep).filter(Boolean),
+      ...splitEnvPath(readEnvPath(env, platform), platform),
       path.join(homeDir, ".local", "bin"),
       path.join(homeDir, ".bun", "bin"),
       ...extra,
@@ -78,8 +77,9 @@ function buildSpecs(ctx) {
 function findBinHit(spec, configuredPath, { pathEntries, platform, homeDir, isFile }) {
   const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
   const checkFile = (p) => {
+    if (platform === "win32" && /\.(?:exe|cmd|bat|com)$/i.test(p)) return isFile(p) ? p : "";
     for (const ext of exts) {
-      const candidate = ext && !p.endsWith(ext) ? `${p}${ext}` : p;
+      const candidate = ext && !p.toLowerCase().endsWith(ext) ? `${p}${ext}` : p;
       if (isFile(candidate)) return candidate;
     }
     return "";

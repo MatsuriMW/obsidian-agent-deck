@@ -1,5 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import {syncSessionEntry} from '../src/journal.js';
+
+test("log detail", async () => {
 const base='- DOING task ^ad-detail-new';
 const round={n:1,at:100,ask:'请调整入口。保留旧数据。',said:'入口已经调整。旧数据完整保留。验证全部通过。'};
 const write=(text,detail,rounds=[round],extra={})=>syncSessionEntry(text,{blockId:'ad-detail-new',detail,granularity:'round',rounds,...extra}).text;
@@ -63,3 +66,4 @@ assert.ok(adBlockIdRanges(marked).some(r=>marked.slice(r.from,r.to).includes('ad
   assert.ok(more.includes('第四轮回答。'));
 }
 console.log('PASS latest-progress transitions preserve all saved records and use new detail for new rounds');
+});

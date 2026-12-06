@@ -1,21 +1,17 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import esbuild from 'esbuild';
-import {pathToFileURL} from 'node:url';
-const root=path.resolve(import.meta.dirname,'..');
-const stubs={
- obsidian:'export class ItemView{constructor(leaf){Object.assign(this,leaf)}registerEvent(){}};export class Menu{};export class Modal{};',
- './icons.js':'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
- './lattice.js':'export function lattice(){};',
- './editor.js':'export const SESSION_MIME="test";'
-};
-const bundle=await esbuild.build({entryPoints:[path.join(root,'src/view.js')],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'view-surfaces',setup(b){b.onResolve({filter:/.*/},a=>stubs[a.path]?{path:a.path,namespace:'ui'}:undefined);b.onLoad({filter:/.*/,namespace:'ui'},a=>({contents:stubs[a.path]}))}}]});
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-view-'));
-try{
- const file=path.join(dir,'view.mjs');fs.writeFileSync(file,bundle.outputFiles[0].text);
- const {AgentDeckView}=await import(pathToFileURL(file));
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
+
+test("view refresh", async () => {
+try {
+ const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+  obsidianStub: 'export class ItemView{constructor(leaf){Object.assign(this,leaf)}registerEvent(){}};export class Menu{};export class Modal{};',
+  extraStubs: {
+   './icons.js': 'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
+   './lattice.js': 'export function lattice(){};',
+   './editor.js': 'export const SESSION_MIME="test";',
+  },
+ });
  globalThis.document={activeElement:null};
  let visible=false;const events={};
  const leaf={app:{workspace:{on(name,fn){events[name]=fn;return {}}}},containerEl:{isShown:()=>visible},contentEl:{addClass(){},empty(){throw new Error('hidden view rebuilt DOM')}}};
@@ -112,4 +108,5 @@ try{
  hostManagedPanel.search='fixture';hostManagedPanel.secHead=()=>null;hostManagedPanel.renderSearch=()=>{};
  hostManagedPanel.render();
  assert.equal(hostManagedRoot.all().find(el=>el.classList.contains('ad-update-banner')),undefined,'sidebar hides update banner when host manages plugin updates');
-}finally{delete globalThis.document;fs.rmSync(dir,{recursive:true,force:true})}
+}finally{delete globalThis.document;}
+});

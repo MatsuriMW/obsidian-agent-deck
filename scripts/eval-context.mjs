@@ -879,7 +879,7 @@ function evalOrthogonalAndAntiSaturation() {
   return { ok: passed === total && isolationLeaks === 0, passed, total, isolationLeaks };
 }
 
-export async function runContextEval() {
+export async function runContextEval({ includeScale = true } = {}) {
   const memory = evalMemoryRetrieval();
   const harness = await evalHarnessIntegrity();
   const cache = evalPrefixCacheStability();
@@ -889,7 +889,7 @@ export async function runContextEval() {
   const p0 = evalP0ProfileAndAlias();
   const p1 = evalP1ExtendsAndEventDate();
   const longRange = evalLongRangeBenchmark();
-  const scale = evalScaleAdversarialBenchmark();
+  const scale = includeScale ? evalScaleAdversarialBenchmark() : { ok: true, skipped: true };
   const evidence = evalEvidenceVerification();
   const orthogonal = evalOrthogonalAndAntiSaturation();
 

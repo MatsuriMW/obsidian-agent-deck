@@ -2,6 +2,7 @@
 
 import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js";
 import { t } from "./i18n.js";
+import { detectEol, normalizeEol } from "./platform.js";
 import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./outline.js";
 import { blockIdOf, resultText, summarizeAutoTitle } from "./journal-text.js";
 import {
@@ -98,9 +99,11 @@ function recordBlock(lines, n) {
 // ⏱ 行统一排在本任务记录的最后：先 ❓、再 💬，最后 ⏱。
 // 只挪 ⏱，其他记录行（包括多轮 ❓/💬 的配对）保持原顺序。
 export function clocksLast(text) {
-  const lines = text.split("\n");
+  const eol = detectEol(text);
+  const norm = normalizeEol(text);
+  const lines = norm.split("\n");
   const fenced = fencedLines(lines);
-  for (const task of taskItems(text).reverse()) {
+  for (const task of taskItems(norm).reverse()) {
     const n = task.line;
     if (fenced.has(n) || !lines[n]?.trim()) continue;   // 围栏里的示例不算任务
     const records = recordBlock(lines, n).filter((i) => !fenced.has(i) && !blockIdOf(lines[i]) && !hasDescendants(lines, i));
@@ -114,7 +117,7 @@ export function clocksLast(text) {
     const at = last - clocks.filter((i) => i < last).length;
     lines.splice(at + 1, 0, ...moved);
   }
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 function blockSpan(lines, start) {
@@ -125,7 +128,8 @@ function blockSpan(lines, start) {
 // s = { sid, agent, title, state, since, until, dropKey, blockId, ensureBlockId, segs, tok }
 // 返回 { text, line, kind, blockId, parentLine? } 或 { text, error }
 export function bindInto(text, at, s, { below = false, direct = false, ensureBlockId: ensureIdOpt = false, rules = null } = {}) {
-  const lines = text.split("\n");
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n");
   const target = dropKind(lines, at, below, direct);
   if (!target) return { text, error: t("这一行放不了会话：拖到列表项、空的列表项或空行上") };
   let n = target.line;
@@ -250,7 +254,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
         rebasedBody.push(clockLine(grandInd, s.segs, who, s.tok || 0, true));
       }
       lines.splice(insertAt, 0, eb.line, ...rebasedBody);
-      return { text: lines.join("\n"), line: insertAt, parentLine: n, kind: "child", blockId: eb.blockId };
+      return { text: lines.join(eol), line: insertAt, parentLine: n, kind: "child", blockId: eb.blockId };
     }
     const eb = maybeAddBlockId(formatAutoTaskLine({
       prefix: `${ind}- `,
@@ -266,7 +270,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
       children.push(clockLine(grandInd, s.segs, who, s.tok || 0, true));
     }
     lines.splice(insertAt, 0, eb.line, ...children);
-    return { text: lines.join("\n"), line: insertAt, parentLine: n, kind: "child", blockId: eb.blockId };
+    return { text: lines.join(eol), line: insertAt, parentLine: n, kind: "child", blockId: eb.blockId };
   }
 
   if (target.kind === "bind") {
@@ -288,7 +292,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
       if (!hasOwnClock) toInsert.push(clockLine(ind, s.segs, who, s.tok || 0, true));
     }
     lines.splice(n + 1, 0, ...toInsert);
-    return { text: lines.join("\n"), line: n, kind: "bind", blockId: eb.blockId };
+    return { text: lines.join(eol), line: n, kind: "bind", blockId: eb.blockId };
   }
 
   let prefix;
@@ -303,7 +307,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
     const ind = lead + (lead && !lead.includes("\t") ? "    " : "\t");
     const extraClock = !r.showTimeRange && s.segs?.length ? [clockLine(ind, s.segs, who, s.tok || 0, true)] : [];
     lines.splice(end + 1, 0, item, linkLine(ind, s.agent, title, s.sid), ...rescuedChildren.map((rc) => `${ind}${rc}`), ...extraClock);
-    return { text: lines.join("\n"), line: end + 1, kind: "after", blockId: eb.blockId };
+    return { text: lines.join(eol), line: end + 1, kind: "after", blockId: eb.blockId };
   }
   if (target.kind === "fill") prefix = EMPTY_ITEM_RE.exec(lines[n])[1] + " ";
   else {
@@ -323,12 +327,13 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
   const ind = lead + (lead && !lead.includes("\t") ? "    " : "\t");
   const extraClock = !r.showTimeRange && s.segs?.length ? [clockLine(ind, s.segs, who, s.tok || 0, true)] : [];
   lines.splice(n + 1, 0, linkLine(ind, s.agent, title, s.sid), ...rescuedChildren.map((rc) => `${ind}${rc}`), ...extraClock);
-  return { text: lines.join("\n"), line: n, kind: target.kind, blockId: eb.blockId };
+  return { text: lines.join(eol), line: n, kind: target.kind, blockId: eb.blockId };
 }
 
 // 把笔记里的第 srcLine 条任务整块挂为第 dstLine 条任务的子块：双方原文与块号均不改写。
 export function nestTask(text, srcLine, dstLine) {
-  const lines = text.split("\n");
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n");
   if (srcLine === dstLine || srcLine < 0 || dstLine < 0 || srcLine >= lines.length || dstLine >= lines.length) {
     return { text, error: t("请选择两条不同的任务行") };
   }
@@ -368,7 +373,7 @@ export function nestTask(text, srcLine, dstLine) {
   const ks = kwLine(rebased[0]);
   const kd = kwLine(lines[newDstLine]);
   return {
-    text: lines.join("\n"),
+    text: lines.join(eol),
     line: insertAt,
     parentLine: newDstLine,
     blockId: blockIdOf(rebased[0]),
@@ -383,7 +388,8 @@ export function nestTask(text, srcLine, dstLine) {
 //   · 继承活跃状态词（DOING / TOREVIEW 等）与最早的开始时间
 //   · 合并两条下面的所有子项（🔗、⏱、💬、❓、📋、子待办），去重并保留/补齐 ^xxxxx 块 ID
 export function mergeTasks(text, srcLine, dstLine, { preferId = "", showTimeRange = DEFAULT_RECORD_RULES.showTimeRange } = {}) {
-  const lines = text.split("\n");
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n");
   if (srcLine === dstLine || srcLine < 0 || dstLine < 0 || srcLine >= lines.length || dstLine >= lines.length) {
     return { text, error: t("请选择两条不同的任务行") };
   }
@@ -470,7 +476,7 @@ export function mergeTasks(text, srcLine, dstLine, { preferId = "", showTimeRang
   }
 
   return {
-    text: lines.join("\n"),
+    text: lines.join(eol),
     line: newDstLine,
     blockId,
     key: workKey(keptBody),

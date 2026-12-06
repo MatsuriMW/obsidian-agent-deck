@@ -1,4 +1,6 @@
 // node test/autolog.test.mjs —— 自动记日记（非日记发起的会话）的配置项与触发门槛
+import test from "node:test";
+import assert from "node:assert/strict";
 import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(spec, ctx, next) {
@@ -12,6 +14,7 @@ const { resolveCliModel, codexCliArgs } = await import("../src/delegation.js");
 const { JournalSync } = await import("../src/sync.js");
 const J = await import("../src/journal.js");
 
+test("AutoLog journal rules, layout sections, thresholds, and cross-day continuity", async () => {
 let fail = 0;
 const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) { fail++; console.log(out); } };
 
@@ -1310,5 +1313,5 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
     && files[`日记/${today}.md`].includes(`[[${yesterday}#^${permSettled}|已结算原任务]]`),
     { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
-if (fail) { console.log(`${fail} failed`); process.exit(1); }
-console.log("all passed");
+assert.equal(fail, 0, `${fail} AutoLog check(s) failed`);
+});

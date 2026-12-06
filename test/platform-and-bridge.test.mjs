@@ -1,11 +1,10 @@
-import { execFileSync } from "node:child_process";
-import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import esbuild from "esbuild";
+import test from "node:test";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 import {
   stripWinLongPrefix,
@@ -25,10 +24,17 @@ import {
   isTestRuntime,
   uniqResolved,
   resolveNodeBinary,
+  readEnvPath,
+  splitShellArgs,
   quoteHookArg,
   hasCorruptedWinHookPath,
+  pathKey,
+  isPathInsideDir,
+  appendFileWithRetrySync,
+  guardWinReservedFilename,
+  sanitizeFilename,
 } from "../src/platform.js";
-import { execCli } from "../src/security.js";
+import { execCli, quoteWinCmdArg } from "../src/security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "../src/cli-env.js";
 import {
   findNodeBinary,
@@ -49,14 +55,20 @@ import {
 import {
   hostManagesPluginUpdates,
   isDesktopHost,
+  isPrimaryMod,
+  readObsidianTasksStatuses,
   vaultConfigDir,
   vaultBasePath,
+  openExternal,
+  openExternalAsync,
   openLocalPath,
+  winOpenExternalSpec,
   writeClipboard,
   canPickNativeFolder,
   pickNativeFolder,
   showSaveDialog,
 } from "../src/host-bridge.js";
+import { collectWorklog } from "../src/daily-worklog.js";
 import {
   CLIENT_BRIDGE_SCHEMA_VERSION,
   PLUGIN_API_VERSION,
@@ -65,7 +77,11 @@ import {
   buildClientSessions,
   createClientBridge,
 } from "../src/client-bridge.js";
-import { qoderDesktopDbPaths } from "../src/readers.js";
+import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/readers.js";
+import { stepText } from "../src/agent-ingestors.js";
+import { buildProjectGroups } from "../src/session-groups.js";
+import { recentProjectFolders } from "../src/project-folders.js";
+import { resetSqliteBinaryCache, resolveSqliteBinary, toSqliteUriPath } from "../src/sqlite.js";
 
 test("platform.js normalizes Windows long/UNC paths, tilde expansion, file URLs, and OS directories", () => {
   assert.equal(stripWinLongPrefix("  \\\\?\\C:\\Users\\alice\\repo  "), "C:\\Users\\alice\\repo");
@@ -206,52 +222,33 @@ test("host-bridge delegates to app.hostBridge overrides and resolves vault confi
 });
 
 test("MenuBarBridge yields when app.isDesktopHost is true or local tracking is disabled on darwin", async () => {
-  const built = await esbuild.build({
-    entryPoints: [path.resolve(import.meta.dirname, "../src/menubar.js")],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    write: false,
-    define: { "process.platform": "\"darwin\"" },
-    plugins: [{
-      name: "helper-source",
-      setup(build) {
-        build.onResolve({ filter: /menubar\.swift$|agent-assets\.js$/ }, (args) => ({ path: args.path, namespace: "stub" }));
-        build.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
-          contents: args.path.endsWith(".swift") ? "export default \"swift\";" : "export function agentImageBuffer(){ return null; }",
-        }));
-      },
-    }],
+  const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", {
+    define: { "process.platform": '"darwin"' },
+    extraStubs: {
+      "./menubar.swift": 'export default "swift";',
+      "./agent-assets.js": "export function agentImageBuffer(){ return null; }",
+    },
   });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-mb-host-"));
-  try {
-    const modPath = path.join(tmpDir, "menubar.mjs");
-    fs.writeFileSync(modPath, built.outputFiles[0].text);
-    const { MenuBarBridge } = await import(pathToFileURL(modPath));
+  const desktopHostBridge = new MenuBarBridge({
+    app: { isDesktopHost: true },
+    settings: { showMenuBar: true },
+    isLocalTrackingEnabled: () => true,
+  });
+  assert.equal(desktopHostBridge.enabled, false);
 
-    const desktopHostBridge = new MenuBarBridge({
-      app: { isDesktopHost: true },
-      settings: { showMenuBar: true },
-      isLocalTrackingEnabled: () => true,
-    });
-    assert.equal(desktopHostBridge.enabled, false);
+  const disabledTrackingBridge = new MenuBarBridge({
+    app: { isDesktopHost: false },
+    settings: { showMenuBar: true },
+    isLocalTrackingEnabled: () => false,
+  });
+  assert.equal(disabledTrackingBridge.enabled, false);
 
-    const disabledTrackingBridge = new MenuBarBridge({
-      app: { isDesktopHost: false },
-      settings: { showMenuBar: true },
-      isLocalTrackingEnabled: () => false,
-    });
-    assert.equal(disabledTrackingBridge.enabled, false);
-
-    const normalBridge = new MenuBarBridge({
-      app: { isDesktopHost: false },
-      settings: { showMenuBar: true },
-      isLocalTrackingEnabled: () => true,
-    });
-    assert.equal(normalBridge.enabled, true);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  const normalBridge = new MenuBarBridge({
+    app: { isDesktopHost: false },
+    settings: { showMenuBar: true },
+    isLocalTrackingEnabled: () => true,
+  });
+  assert.equal(normalBridge.enabled, true);
 });
 
 test("client-bridge snapshot dedupe, atomic write, command inbox, subscribe, and job filtering", () => {
@@ -837,4 +834,305 @@ test("cleanEnv and normalizeEnvPath handle Windows Path/PATH case variants witho
   });
   assert.equal(macRes.Path, "/unrelated");
   assert.ok(macRes.PATH.split(":").includes("/custom/bin"));
+});
+
+test("pathKey, isPathInsideDir, and appendFileWithRetrySync handle Windows prefixes, case folding, traversal, and EBUSY retries", () => {
+  assert.equal(
+    pathKey("\\\\?\\C:\\Users\\Alice\\Work\\..\\Docs\\", "win32"),
+    "c:/users/alice/docs",
+  );
+  assert.equal(
+    pathKey("c:/Users/Alice/Docs/", "win32"),
+    "c:/users/alice/docs",
+  );
+  assert.equal(
+    isPathInsideDir("\\\\?\\C:\\Cache\\Host\\file.db", "c:\\cache", { platform: "win32" }),
+    true,
+  );
+  assert.equal(
+    isPathInsideDir("C:\\Cache\\..\\Secret\\file.db", "C:\\Cache", { platform: "win32" }),
+    false,
+  );
+  assert.equal(isPathInsideDir("C:\\Cache", "C:\\Cache", { platform: "win32" }), false);
+  assert.equal(isPathInsideDir("C:\\Cache", "C:\\Cache", { allowSame: true, platform: "win32" }), true);
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-inside-"));
+  try {
+    assert.equal(isPathInsideDir(path.join(tmpRoot, "nested", "new-file.jsonl"), tmpRoot), true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  let attempts = 0;
+  let written = "";
+  appendFileWithRetrySync("/tmp/ignored.jsonl", "line\n", {
+    maxRetries: 4,
+    delayMs: 1,
+    sleepSync: () => {},
+    appendFileSync: (_p, data) => {
+      attempts += 1;
+      if (attempts < 3) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      written += data;
+    },
+  });
+  assert.equal(attempts, 3);
+  assert.equal(written, "line\n");
+});
+
+test("readObsidianTasksStatuses integrates custom status symbols across applyStatusChoice and collectWorklog with safe fallback", async () => {
+  assert.equal(await readObsidianTasksStatuses(null), undefined);
+  assert.equal(await readObsidianTasksStatuses({ plugins: { plugins: {} } }), undefined);
+  assert.equal(
+    await readObsidianTasksStatuses({ plugins: { plugins: { "obsidian-tasks-plugin": { loadData: async () => { throw new Error("corrupt"); } } } } }),
+    undefined,
+  );
+
+  const mockApp = {
+    plugins: {
+      plugins: {
+        "obsidian-tasks-plugin": {
+          loadData: async () => ({
+            statusSettings: {
+              coreStatuses: [
+                { symbol: " ", type: "TODO", nextStatusSymbol: "x" },
+                { symbol: "x", type: "DONE", nextStatusSymbol: " " },
+              ],
+              customStatuses: [
+                { symbol: "i", type: "IN_PROGRESS", nextStatusSymbol: "v" },
+                { symbol: "n", type: "NON_TASK", nextStatusSymbol: "n" },
+                { symbol: "v", type: "DONE", nextStatusSymbol: " " },
+                { symbol: "bad\n", type: "DONE" },
+                { symbol: "i", type: "DONE" }, // duplicate symbol skipped: first wins
+              ],
+            },
+          }),
+        },
+      },
+    },
+  };
+
+  const statuses = await readObsidianTasksStatuses(mockApp);
+  assert.equal(statuses?.get("i")?.type, "IN_PROGRESS");
+  assert.equal(statuses?.get("i")?.nextStatusSymbol, "v");
+  assert.equal(statuses?.get("n")?.type, "NON_TASK");
+  assert.equal(statuses?.has("bad\n"), false);
+
+  // collectWorklog uses fetched statuses: [n] is skipped, [v] counted done, [i] counted open
+  const diaryMd = [
+    "- [i] 进行中的 Tasks 自定义任务 📅 2026-12-10 🔁 every week ^t-inprog",
+    "- [v] 完成的 Tasks 自定义任务",
+    "- [n] 非任务备忘",
+  ].join("\n");
+  const rows = collectWorklog(diaryMd, { taskStatuses: statuses });
+  assert.equal(rows.some((r) => /非任务备忘/.test(r.title)), false, "NON_TASK [n] excluded from worklog");
+  assert.equal(rows.find((r) => /进行中的 Tasks/.test(r.title))?.status, "DOING");
+  assert.equal(rows.find((r) => /完成的 Tasks/.test(r.title))?.status, "DONE");
+
+  // applyStatusChoice + applyBatchStatusChoice read custom Obsidian Tasks statuses on DONE transition
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { applyStatusChoice, applyBatchStatusChoice } = await loadPluginBundle(
+    "export { applyStatusChoice, applyBatchStatusChoice } from './src/task-status.js';",
+  );
+  let noteText = "- [i] 跟进回归 📅 2026-12-10 🔁 every week ^ad-tasks-1\n";
+  const plugin = {
+    settings: { manualTaskStates: {} },
+    usage: { meta: new Map(), archived: new Set(), archivedClaude: new Set(), summary: () => null },
+    viewForPath: () => null,
+    readNote: async () => noteText,
+    saveSettings: async () => {},
+    refreshUI() {},
+    app: {
+      ...mockApp,
+      vault: {
+        getAbstractFileByPath: () => ({ path: "daily.md" }),
+        async process(_f, fn) { noteText = fn(noteText); },
+      },
+    },
+  };
+  await applyStatusChoice(plugin, { path: "daily.md", raw: noteText.trimEnd() }, "DONE");
+  assert.equal(noteText.trimEnd(), "- [v] 跟进回归 📅 2026-12-10 🔁 every week");
+
+  // When Tasks loadData fails, batch DONE falls back cleanly to standard [x] without throwing
+  let fallbackText = "- [ ] 普通复选框任务\n- [i] 失败回退任务\n";
+  const makeDoc = (src) => {
+    const arr = src.split("\n");
+    const starts = [];
+    let off = 0;
+    for (const l of arr) { starts.push(off); off += l.length + 1; }
+    return {
+      length: src.length,
+      toString: () => src,
+      lines: arr.length,
+      line(n) { const from = starts[n - 1]; return { number: n, from, to: from + arr[n - 1].length, text: arr[n - 1] }; },
+    };
+  };
+  let doc = makeDoc(fallbackText);
+  const fakeEditor = {
+    getValue: () => fallbackText,
+    transaction({ changes }) {
+      for (const c of changes) {
+        const ls = fallbackText.split("\n");
+        const fromOff = ls.slice(0, c.from.line).reduce((s, l) => s + l.length + 1, 0) + c.from.ch;
+        const toOff = ls.slice(0, c.to.line).reduce((s, l) => s + l.length + 1, 0) + c.to.ch;
+        fallbackText = fallbackText.slice(0, fromOff) + c.text + fallbackText.slice(toOff);
+        doc = makeDoc(fallbackText);
+      }
+    },
+    cm: { state: { get doc() { return doc; } } },
+  };
+  const fallbackPlugin = {
+    settings: { manualTaskStates: {} },
+    usage: plugin.usage,
+    saveSettings: async () => {},
+    refreshUI() {},
+    app: {
+      plugins: { plugins: { "obsidian-tasks-plugin": { loadData: async () => { throw new Error("read err"); } } } },
+    },
+  };
+  const nChanged = await applyBatchStatusChoice(fallbackPlugin, fakeEditor, [0, 1], "DONE");
+  assert.equal(nChanged, 2);
+  assert.equal(fallbackText, "- [x] DONE 普通复选框任务\n- [x] 失败回退任务\n");
+});
+
+test("Windows Obsidian hardening: isPrimaryMod, winOpenExternalSpec, sanitizeFilename, quoteWinCmdArg, and fs.watch error guard", async () => {
+  // 1. Cross-platform modifier detection (Cmd on darwin, Ctrl/Meta on win32/linux)
+  assert.equal(isPrimaryMod({ metaKey: true, ctrlKey: false }, "darwin"), true);
+  assert.equal(isPrimaryMod({ metaKey: false, ctrlKey: true }, "darwin"), false);
+  assert.equal(isPrimaryMod({ metaKey: false, ctrlKey: true }, "win32"), true);
+  assert.equal(isPrimaryMod({ metaKey: false, ctrlKey: true }, "linux"), true);
+  assert.equal(isPrimaryMod({ metaKey: true, ctrlKey: false }, "win32"), true);
+  assert.equal(isPrimaryMod(null, "win32"), false);
+
+  // 2. Windows openExternal / openExternalAsync avoid cmd.exe '&' URL splitting
+  const urlWithAmp = "claude://resume?session=abc&cwd=C:\\My Work";
+  const spec = winOpenExternalSpec(urlWithAmp, { PATH: "C:\\Windows" });
+  assert.equal(spec.file, "powershell.exe");
+  assert.equal(spec.options.env.AD_OPEN_URL, urlWithAmp);
+  assert.equal(spec.options.windowsHide, true);
+  const calls = [];
+  const fakeExec = (file, args, opts, cb) => {
+    calls.push({ file, args, opts });
+    if (typeof opts === "function") opts(null);
+    else cb?.(null);
+  };
+  assert.equal(openExternal(urlWithAmp, { platform: "win32", execFileFn: fakeExec }), true);
+  assert.equal(await openExternalAsync(urlWithAmp, { platform: "win32", execFileFn: fakeExec }), true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].file, "powershell.exe");
+  assert.equal(calls[0].opts.env.AD_OPEN_URL, urlWithAmp);
+
+  // 3. Windows NTFS reserved names, trailing dots/spaces, and control chars
+  assert.equal(guardWinReservedFilename("CON"), "CON_");
+  assert.equal(guardWinReservedFilename("nul. "), "nul_");
+  assert.equal(guardWinReservedFilename("COM1"), "COM1_");
+  assert.equal(sanitizeFilename("LPT9.. "), "LPT9_");
+  assert.equal(sanitizeFilename("bad\x01:name?. ", { fallback: "x" }), "bad -name-");
+
+  // 4. Windows .cmd/.bat argv quoting preserves trailing backslashes and flattens newlines
+  assert.equal(quoteWinCmdArg("C:\\Users\\Alice\\proj\\"), "C:\\Users\\Alice\\proj\\");
+  assert.equal(quoteWinCmdArg("C:\\Users\\Alice Smith\\proj\\"), '"C:\\Users\\Alice Smith\\proj\\\\"');
+  assert.equal(quoteWinCmdArg('say "hi"'), '"say \\"hi\\""');
+  assert.equal(quoteWinCmdArg("line1\r\nline2"), '"line1 line2"');
+  assert.equal(quoteWinCmdArg(""), '""');
+
+  // 5. fs.watch async error events on deleted Windows folders never crash the plugin
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { watchAgentDir } = await loadPluginBundle("export { watchAgentDir } from './src/agent-watchers.js';");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-watch-err-"));
+  try {
+    let errHandler = null;
+    let closed = false;
+    const fakeWatcher = {
+      on(ev, fn) { if (ev === "error") errHandler = fn; return this; },
+      close() { closed = true; },
+    };
+    const fakePlugin = { _unloaded: false, settings: {}, app: {} };
+    watchAgentDir(fakePlugin, "cursor", tmpDir, "cursor", { watch: () => fakeWatcher });
+    assert.equal(typeof errHandler, "function", "attaches async error listener to FSWatcher");
+    errHandler(Object.assign(new Error("EPERM"), { code: "EPERM" }));
+    assert.equal(closed, true);
+    assert.equal(fakePlugin._cursorWatcher, null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Windows path hardening across CLI args, env Path, stepText, project grouping, workspace inference, and SQLite URIs", () => {
+  // #2 splitShellArgs keeps Windows backslashes inside double quotes while still unescaping \"
+  assert.deepEqual(
+    splitShellArgs('--config "C:\\Users\\Alice\\my config.json" --unc "\\\\server\\share\\dir" --msg "say \\"hi\\""'),
+    ["--config", "C:\\Users\\Alice\\my config.json", "--unc", "\\\\server\\share\\dir", "--msg", 'say "hi"'],
+  );
+
+  // #11 readEnvPath + resolveNodeBinary / resolveSqliteBinary respect Windows `Path` key
+  assert.equal(readEnvPath({ Path: "C:\\Tools;C:\\Node" }, "win32"), "C:\\Tools;C:\\Node");
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-envpath-"));
+  try {
+    const fakeNode = path.join(binDir, "node.exe");
+    const fakeSqlite = path.join(binDir, "sqlite3.exe");
+    fs.writeFileSync(fakeNode, "");
+    fs.writeFileSync(fakeSqlite, "");
+    assert.equal(
+      resolveNodeBinary({ homeDir: binDir, platform: "win32", env: { Path: binDir }, execPath: "" }),
+      fakeNode,
+    );
+    resetSqliteBinaryCache();
+    assert.equal(
+      resolveSqliteBinary({ homeDir: binDir, platform: "win32", env: { Path: binDir } }),
+      fakeSqlite,
+    );
+  } finally {
+    resetSqliteBinaryCache();
+    fs.rmSync(binDir, { recursive: true, force: true });
+  }
+
+  // #1 stepText extracts Windows basename instead of truncating full backslash path
+  assert.equal(stepText("edit_file", { TargetFile: "C:\\Users\\Alice\\proj\\src\\app.js" }), "改 app.js");
+  assert.equal(stepText("read_file", { AbsolutePath: "D:\\Docs\\notes.md" }), "读 notes.md");
+
+  // #4 buildProjectGroups + recentProjectFolders merge Windows case variants of the same folder
+  const groups = buildProjectGroups([
+    { sid: "s1", agent: "claude", state: "run", cwd: "C:\\Users\\Alice\\MyApp", lastAt: 1000 },
+    { sid: "s2", agent: "codex", state: "idle", cwd: "c:\\users\\alice\\myapp", lastAt: 2000 },
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].sessions.length, 2);
+
+  const tmpRecent = fs.mkdtempSync(path.join(os.tmpdir(), "ad-recent-case-"));
+  try {
+    const folderA = path.join(tmpRecent, "App");
+    fs.mkdirSync(folderA, { recursive: true });
+    const recent = recentProjectFolders(new Map([
+      ["s1", { cwd: folderA, lastAt: 100 }],
+      ["s2", { cwd: `${folderA}/`, lastAt: 200 }],
+    ]));
+    assert.equal(recent.length, 1);
+    assert.equal(recent[0].lastAt, 200);
+    assert.equal(pathKey("C:\\Users\\Alice\\MyApp"), pathKey("c:\\users\\alice\\myapp"));
+  } finally {
+    fs.rmSync(tmpRecent, { recursive: true, force: true });
+  }
+
+  // #5 inferWorkspaceRoot stops at homeDir even when separators/case differ on Windows paths
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-infer-home-"));
+  try {
+    fs.mkdirSync(path.join(rootDir, ".git"));
+    const fakeHome = path.join(rootDir, "Users", "Alice");
+    const childFile = path.join(fakeHome, "notes", "todo.md");
+    fs.mkdirSync(path.dirname(childFile), { recursive: true });
+    fs.writeFileSync(childFile, "");
+    assert.equal(inferWorkspaceRoot(childFile, { homeDir: `${fakeHome}/` }), path.join(fakeHome, "notes"));
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+  assert.equal(inferWorkspaceRoot("C:/Users/Alice/sub/a.js", { homeDir: "C:\\Users\\Alice" }), "C:/Users/Alice/sub");
+
+  // #6 toSqliteUriPath strips \\?\ and UNC prefixes cleanly
+  assert.equal(
+    toSqliteUriPath("\\\\?\\C:\\Users\\Alice\\a #1%2.sqlite"),
+    "file:///C:/Users/Alice/a%20%231%252.sqlite?immutable=1",
+  );
+  assert.equal(
+    toSqliteUriPath("\\\\?\\UNC\\srv\\share\\dir\\a #1.sqlite"),
+    "file://srv/share/dir/a%20%231.sqlite?immutable=1",
+  );
 });

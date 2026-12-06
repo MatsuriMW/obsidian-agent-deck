@@ -7,6 +7,7 @@ import fs from "fs";
 import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
+import { stripWinLongPrefix } from "./platform.js";
 import { desktopQuery, desktopTime, hermesTime } from "./adapters/sqlite-session-helpers.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";
 import { t } from "./i18n.js";
@@ -675,22 +676,41 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
   }
 
   // Suggest top recurring outside_workspace directory prefixes as copy-ready allowlist rules.
+  const normAllowPathRule = (rule) => {
+    const raw = String(rule || "").trim();
+    if (!/^path:/i.test(raw)) return "";
+    const prefix = stripWinLongPrefix(raw.slice(5).trim(), { uncStyle: "posix" }).replace(/\\/g, "/");
+    if (!prefix) return "";
+    const withDrive = /^[a-z]:\//i.test(prefix) ? prefix[0].toUpperCase() + prefix.slice(1) : prefix;
+    const canon = `path:${withDrive.replace(/\/+$/, "")}/`;
+    return (/^[a-z]:\//i.test(withDrive) || withDrive.startsWith("//") || process.platform === "win32")
+      ? canon.toLowerCase()
+      : canon;
+  };
+  const allowPathKeys = new Set(activeAllowlist.map(normAllowPathRule).filter(Boolean));
   const dirCounts = new Map();
   for (const f of findings) {
     if (f.risk !== "outside_workspace") continue;
     const p = String(f.preview || "").trim();
-    if (!p.startsWith("/")) continue;
-    const dir = path.dirname(p);
-    if (!dir || dir === "/") continue;
-    const key = `path:${dir}/`;
-    if (activeAllowlist.includes(key)) continue;
-    dirCounts.set(key, (dirCounts.get(key) || 0) + 1);
+    const clean = stripWinLongPrefix(p, { uncStyle: "posix" }).replace(/\\/g, "/");
+    const isWinDrive = /^[a-z]:\//i.test(clean);
+    const isUnc = /^\/\/[^/]+\/[^/]+/.test(clean);
+    if (!clean.startsWith("/") && !isWinDrive) continue;
+    const dir = path.posix.dirname(clean);
+    if (!dir || dir === "." || dir === "/" || dir === "//" || /^[a-z]:\/?$/i.test(dir)) continue;
+    if (isUnc && !/^\/\/[^/]+\/[^/]+/.test(dir)) continue;
+    const normDir = isWinDrive ? dir[0].toUpperCase() + dir.slice(1) : dir;
+    const rule = `path:${normDir.replace(/\/+$/, "")}/`;
+    const canon = (isWinDrive || isUnc || process.platform === "win32") ? rule.toLowerCase() : rule;
+    if (allowPathKeys.has(canon)) continue;
+    const prev = dirCounts.get(canon);
+    if (prev) prev.count += 1;
+    else dirCounts.set(canon, { rule, count: 1 });
   }
-  const suggestedAllowlist = [...dirCounts.entries()]
-    .filter(([, n]) => n >= 3)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([rule, count]) => ({ rule, count }));
+  const suggestedAllowlist = [...dirCounts.values()]
+    .filter(({ count }) => count >= 3)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
 
   // Sort by severity descending first so high-risk hits are never crowded out by outside_workspace noise.
   findings.sort((a, b) => ((b.severity || 0) - (a.severity || 0)) || ((b.at || 0) - (a.at || 0)));

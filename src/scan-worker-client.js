@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import embeddedPayload from "./scan-worker-payload.js";
-import { agentDeckHomeDir, writeAtomicSync } from "./platform.js";
+import { agentDeckHomeDir, rmWithRetrySync, writeAtomicSync } from "./platform.js";
 import { unpackFile } from "./usage-cache.js";
 
 /** Apply an incremental worker scan delta onto an in-memory `AgentUsage` instance. */
@@ -70,7 +70,7 @@ export function materializeWorkerScript({
       try {
         for (const name of fs.readdirSync(dir)) {
           if (/^scan-worker\.[a-f0-9]+\.cjs$/.test(name) && name !== fileName) {
-            try { fs.unlinkSync(path.join(dir, name)); } catch { /* ignore */ }
+            try { rmWithRetrySync(path.join(dir, name), { recursive: false, force: true }); } catch { /* ignore */ }
           }
         }
       } catch { /* ignore */ }

@@ -367,3 +367,35 @@ test("secret_exposure previews show readable file path + line or unescaped Comma
   assert.ok(byTool.run_command.includes("Authorization: Bearer [REDACTED]"));
   assert.ok(!byTool.run_command.includes('\\"'), "run_command preview should not contain escaped JSON quotes");
 });
+
+test("runSecurityAudit suggests normalized path rules for recurring Windows outside_workspace findings", async () => {
+  await withTempDir(async (dir) => {
+    const now = Date.parse("2026-11-22T12:00:00.000Z");
+    const logFile = path.join(dir, "claude.jsonl");
+    const calls = [0, 1, 2].map((i) => JSON.stringify({
+      type: "assistant",
+      timestamp: "2026-11-22T11:50:00.000Z",
+      message: {
+        content: [{ type: "tool_use", name: "Write", input: { file_path: `C:\\Users\\Alice\\other\\f${i}.txt` } }],
+      },
+    }));
+    fs.writeFileSync(logFile, calls.join("\n"));
+
+    const plugin = {
+      vaultPath: "C:\\Users\\Alice\\vault",
+      usage: {
+        files: new Map([[logFile, { path: logFile, agent: "claude", sid: "s-win", cwd: "C:\\Users\\Alice\\repo", mtime: now }]]),
+        meta: new Map([["s-win", { title: "Win audit", cwd: "C:\\Users\\Alice\\repo", lastAt: now }]]),
+      },
+    };
+    const res = await runSecurityAudit(plugin, { days: 7, now });
+    assert.deepEqual(res.suggestedAllowlist, [{ rule: "path:C:/Users/Alice/other/", count: 3 }]);
+
+    const suppressed = await runSecurityAudit(plugin, {
+      days: 7,
+      now,
+      allowlist: ["path:c:\\users\\alice\\other\\"],
+    });
+    assert.deepEqual(suppressed.suggestedAllowlist, []);
+  });
+});

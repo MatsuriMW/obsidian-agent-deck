@@ -8,7 +8,7 @@ import { dayKeyToday } from "./constants.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { collectLearningProposals } from "./dream-entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
-import { writeAtomicSync } from "./platform.js";
+import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./platform.js";
 import { isPathContainedIn } from "./context-core/config.js";
 import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
@@ -98,10 +98,10 @@ export async function applyMemoryGraphPreset(plugin, preset) {
     const mode = preset === "trust" || preset === "kind" ? preset : (resolveKernelContext(plugin).host.settings.dream?.graphPreset === "trust" ? "trust" : "kind");
     const graphPath = path.join(resolveKernelContext(plugin).host.vaultPath, vaultConfigDir(resolveKernelContext(plugin).host.app), "graph.json");
     let current = {};
-    try { current = JSON.parse(fs.readFileSync(graphPath, "utf8")); } catch { /* empty */ }
+    try { current = JSON.parse(stripBom(fs.readFileSync(graphPath, "utf8"))); } catch { /* empty */ }
     const next = recommendedGraphSettings(current, { memoryDir: resolveKernelContext(plugin).memory.dreaming.dir, preset: mode });
     fs.mkdirSync(path.dirname(graphPath), { recursive: true });
-    fs.writeFileSync(graphPath, JSON.stringify(next, null, 2) + "\n", "utf8");
+    writeAtomicSync(graphPath, JSON.stringify(next, null, 2) + "\n");
     resolveKernelContext(plugin).host.settings.dream.graphPreset = mode;
     await resolveKernelContext(plugin).host.saveSettings();
     const modeLabel = mode === "trust" ? t("OKF 信任热力") : t("类型与核验");
@@ -158,10 +158,10 @@ export async function polishMemoryShortTitles(plugin) {
 
 export function installRuntimeMemoryScripts(plugin, payload = runtimeScriptPayload) {
   if (!payload || !resolveKernelContext(plugin).host.vaultPath || !resolveKernelContext(plugin).host.pluginDir || !fs.existsSync(resolveKernelContext(plugin).host.pluginDir)) return;
-  const vault = fs.realpathSync(resolveKernelContext(plugin).host.vaultPath);
-  const pluginDir = fs.realpathSync(resolveKernelContext(plugin).host.pluginDir);
+  const vault = realPathSafe(resolveKernelContext(plugin).host.vaultPath);
+  const pluginDir = realPathSafe(resolveKernelContext(plugin).host.pluginDir);
   const scriptsDir = path.join(pluginDir, "scripts");
-  if (!isPathContainedIn(vault, pluginDir) || fs.lstatSync(scriptsDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+  if (!isPathContainedIn(vault, pluginDir, { caseInsensitive: process.platform === "win32" }) || fs.lstatSync(scriptsDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error("Agent Deck runtime scripts directory must be inside the vault");
   }
   const scripts = JSON.parse(gunzipSync(Buffer.from(payload, "base64")).toString("utf8"));
@@ -188,13 +188,14 @@ export async function copyMcpConfig(plugin, format = "json", { allowWrite = fals
   const { mcpScript, mqScript } = resolveKernelContext(plugin).memory.resolveMcpPaths();
   const nodeCmd = resolveNodeBinary() || "node";
   const cfgDir = resolveKernelContext(plugin).host.app?.vault?.configDir || "";
-  const args = buildMcpArgs(mcpScript, resolveKernelContext(plugin).host.vaultPath, Boolean(allowWrite), cfgDir);
-  const extraCfg = args.includes("--config-dir") ? ` --config-dir "${args[args.indexOf("--config-dir") + 1]}"` : "";
+  const vaultPath = resolveKernelContext(plugin).host.vaultPath;
+  const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), cfgDir);
+  const extraCfg = args.includes("--config-dir") ? ` --config-dir ${quoteHookArg(args[args.indexOf("--config-dir") + 1])}` : "";
   let text = "";
   if (format === "claude") {
-    text = `claude mcp add agent-deck-memory -- node "${mcpScript}" --vault "${resolveKernelContext(plugin).host.vaultPath}"${extraCfg}${allowWrite ? " --allow-write" : ""}`;
+    text = `claude mcp add agent-deck-memory -- ${quoteHookArg(nodeCmd)} ${quoteHookArg(mcpScript)} --vault ${quoteHookArg(vaultPath)}${extraCfg}${allowWrite ? " --allow-write" : ""}`;
   } else if (format === "cli") {
-    text = `node "${mqScript}" search "关键词" --vault "${resolveKernelContext(plugin).host.vaultPath}"${extraCfg}`;
+    text = `${quoteHookArg(nodeCmd)} ${quoteHookArg(mqScript)} search "关键词" --vault ${quoteHookArg(vaultPath)}${extraCfg}`;
   } else {
     text = JSON.stringify({
       mcpServers: {

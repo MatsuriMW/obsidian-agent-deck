@@ -119,7 +119,7 @@ export function detectObsidianDailyTemplate(app) {
 }
 
 export function resolveVaultTemplateFile(app, tplPath) {
-  const p = String(tplPath || "").trim();
+  const p = String(tplPath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!p || !app?.vault) return null;
   const cand = app.vault.getAbstractFileByPath?.(p)
     || (/\.md$/i.test(p) ? null : app.vault.getAbstractFileByPath?.(`${p}.md`))
@@ -133,7 +133,7 @@ export async function resolveJournalInitialContent(app, policy, { path = "", now
 
   let format = {};
   try { format = app?.internalPlugins?.getPluginById?.("templates")?.instance?.options || {}; } catch { /* ignore */ }
-  const cleanPath = String(path || "");
+  const cleanPath = String(path || "").replace(/\\/g, "/");
   const title = cleanPath.slice(cleanPath.lastIndexOf("/") + 1).replace(/\.md$/i, "");
   const expandOpts = {
     title,

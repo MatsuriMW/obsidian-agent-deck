@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DreamSharing, sharedMemory, externalMemoryPath } from '../src/dream-sharing.js';
+import { DreamSharing, sharedMemory, externalMemoryPath, resolveGitWorktreeRelative } from '../src/dream-sharing.js';
 import { Dreaming, companionInstalled } from '../src/dream.js';
 import { DEFAULTS, deepMerge, journalPath, dayKeyToday } from '../src/constants.js';
 
@@ -117,4 +117,20 @@ test('并发共享只读写一轮，关闭自动共享时定时器不写文件',
     assert.equal(calls, 1); release(); await Promise.all([first, second]);
     assert.equal(share.busy, false); assert.equal(p.settings.dream.share.lastError, '');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+test('resolveGitWorktreeRelative 规范化 Windows 反斜杠与 \\\\?\\ 前缀并拒绝越界路径', () => {
+  assert.equal(
+    resolveGitWorktreeRelative('\\\\?\\C:\\repo', '\\\\?\\C:\\repo\\notes', 'shared.md', path.win32),
+    'notes/shared.md',
+  );
+  for (const badParent of ['C:\\', 'C:\\outside', 'C:\\repo\\.git']) {
+    assert.throws(
+      () => resolveGitWorktreeRelative('C:\\repo', badParent, badParent === 'C:\\' ? '..' : 'shared.md', path.win32),
+      /Git 仓库工作区/,
+    );
+  }
+  assert.throws(
+    () => resolveGitWorktreeRelative('C:\\repo\\sub', 'C:\\repo', 'sub', path.win32),
+    /Git 仓库工作区/,
+  );
 });

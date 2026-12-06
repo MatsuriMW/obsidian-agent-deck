@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isNodeBinaryFile, osUserDataDir, resolveNodeBinary } from "../platform.js";
+import { isNodeBinaryFile, osUserDataDir, pathKey, resolveNodeBinary } from "../platform.js";
 import { CONFIG_DIRS } from "./config.js";
 import {
   DSH_RECALL_HOOK_ID,
@@ -50,11 +50,12 @@ function defaultHome(homeDir) {
   return homeDir ? path.resolve(homeDir) : os.homedir();
 }
 
-function normPath(p) {
+function normPath(p, platform = process.platform) {
   const s = String(p || "").trim();
   if (!s) return "";
+  if (platform === "win32" || /^[a-z]:[\\/]|^\/\/\?\//i.test(s) || /^\\\\/.test(s)) return pathKey(s, platform);
   const clean = path.resolve(s).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? clean.toLowerCase() : clean;
+  return clean;
 }
 
 function clientSpecs({ homeDir = "", platform = process.platform, env = process.env, configOverrides = null } = {}) {
@@ -172,8 +173,8 @@ export function listRecallHookClients({
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides })
     .filter((s) => RECALL_HOOK_CLIENT_ID_SET.has(s.id));
-  const wantScript = normPath(queryScript);
-  const wantVault = normPath(vaultPath);
+  const wantScript = normPath(queryScript, platform);
+  const wantVault = normPath(vaultPath, platform);
   const wantCfg = normHookCfgDir(configDir);
   return specs.map((spec) => {
     const detected = fs.existsSync(spec.detectPath) || fs.existsSync(spec.configPath);
@@ -186,8 +187,8 @@ export function listRecallHookClients({
       }
     }
     const matches = parsed.found
-      && (!wantScript || normPath(parsed.name) === wantScript)
-      && (!wantVault || normPath(parsed.vaultPath) === wantVault)
+      && (!wantScript || normPath(parsed.name, platform) === wantScript)
+      && (!wantVault || normPath(parsed.vaultPath, platform) === wantVault)
       && normHookCfgDir(parsed.configDir) === wantCfg;
     let status = "not-installed";
     if (parsed.error) status = "error";
@@ -277,8 +278,8 @@ export function listMcpClients({
 } = {}) {
   const specs = clientSpecs({ homeDir, platform, env, configOverrides });
   const home = defaultHome(homeDir);
-  const wantScript = mcpScript ? normPath(mcpScript) : "";
-  const wantVault = vaultPath ? normPath(vaultPath) : "";
+  const wantScript = mcpScript ? normPath(mcpScript, platform) : "";
+  const wantVault = vaultPath ? normPath(vaultPath, platform) : "";
   const wantCfgDir = customConfigDirFlag(configDir);
 
   return specs.map((spec) => {
@@ -290,8 +291,8 @@ export function listMcpClients({
     let status = "not-installed";
     if (cur.error) status = "error";
     else if (cur.found) {
-      const sameScript = !wantScript || normPath(parsed.script) === wantScript;
-      const sameVault = !wantVault || normPath(parsed.vault) === wantVault;
+      const sameScript = !wantScript || normPath(parsed.script, platform) === wantScript;
+      const sameVault = !wantVault || normPath(parsed.vault, platform) === wantVault;
       const sameCfg = customConfigDirFlag(parsed.configDir) === wantCfgDir;
       const sameMode = parsed.allowWrite === Boolean(allowWrite);
       const baseCmd = path.basename(cur.command || "").toLowerCase();

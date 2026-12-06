@@ -6,6 +6,7 @@ import { STATE_TO_STATUS, classifyAnchorStatus, deriveTrustLevel, formatSourceLi
 import { matchConceptLinks, suggestConceptPromotions } from "./memory-graph.js";
 import { memorySimilarity } from "./memory-query-core.js";
 import { t } from "./i18n.js";
+import { detectEol, normalizeEol, splitLines } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 /** Locate a quoted source line by block id first (when given) or verbatim substring match. */
@@ -43,7 +44,7 @@ export async function runBackfillOkfMetadata(dream, { dryRun = false, renameShor
       const cur = parseMemoryFile(raw);
       if (!cur) continue;
       checked++;
-      const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+      const lines = normalizeEol(raw).split("\n");
       const afterFm = frontmatterEnd(lines, { requireClosed: true });
       if (!afterFm) continue;
       const origFm = lines.slice(1, afterFm - 1);
@@ -331,12 +332,14 @@ export async function runHealthReport(dream) {
 export async function rewriteDreamSources(dream, path, sources) {
   const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return false;
-  const lines = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n");
+  const raw = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   const start = lines.indexOf("sources:");
   if (start < 0) return false;
   let end = start + 1;
   while (end < lines.length && /^\s+- /.test(lines[end])) end++;
-  await resolveKernelContext(dream.plugin).host.app.vault.modify(file, [...lines.slice(0, start), "sources:", ...sources.map((x) => `  - ${yamlStr(unYamlStr(x))}`), ...lines.slice(end)].join("\n"));
+  await resolveKernelContext(dream.plugin).host.app.vault.modify(file, [...lines.slice(0, start), "sources:", ...sources.map((x) => `  - ${yamlStr(unYamlStr(x))}`), ...lines.slice(end)].join(eol));
   return true;
 }
 
@@ -352,7 +355,7 @@ export async function runVerifySources(dream, { write = false } = {}) {
       if (!ref.quoted || !ref.quote) { fixed.push(raw); continue; }
       const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(`${ref.target}.md`);
       if (!file) { missing.push({ entry, raw }); fixed.push(raw); continue; }
-      const lines = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n");
+      const lines = splitLines(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
       const { index: idx, looseIndex } = locateSourceQuote(lines, ref.quote, "", { allowLoose: true });
       if (idx < 0) {
         // 原文被编辑过：能定位到大致位置就只报告，不按新行号改，也不改原话。
@@ -390,7 +393,11 @@ export async function runEnsureSourceAnchors(dream, { write = false } = {}) {
       if (target.startsWith(`${dream.dir}/`)) { next.push(raw); continue; }
       const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(target);
       if (!file) { report.failed.push({ entry, raw, why: "文件不存在" }); next.push(raw); continue; }
-      if (!files.has(target)) files.set(target, { file, lines: String(await resolveKernelContext(dream.plugin).host.app.vault.read(file)).split("\n") });
+      if (!files.has(target)) {
+        const raw = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
+        const eol = detectEol(raw);
+        files.set(target, { file, eol, lines: normalizeEol(raw).split("\n") });
+      }
       const rec = files.get(target);
       const { index: idx } = locateSourceQuote(rec.lines, ref.quote);
       if (idx < 0) { report.failed.push({ entry, raw, why: "原文找不到" }); next.push(raw); continue; }
@@ -405,7 +412,7 @@ export async function runEnsureSourceAnchors(dream, { write = false } = {}) {
     if (changed) plans.push({ entry, sources: next });
   }
   if (!write) return report;
-  for (const { file, lines } of files.values()) await resolveKernelContext(dream.plugin).host.app.vault.modify(file, lines.join("\n"));
+  for (const { file, eol, lines } of files.values()) await resolveKernelContext(dream.plugin).host.app.vault.modify(file, lines.join(eol));
   for (const plan of plans) if (await rewriteDreamSources(dream, plan.entry.path, plan.sources)) report.rewritten++;
   return report;
 }
@@ -423,7 +430,8 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
     const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(path);
     if (!file) continue;
     const rawText = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
-    files.set(path, { file, original: rawText, lines: rawText.split("\n").filter((l) => !ours.test(l)), inserts: [] });
+    const eol = detectEol(rawText);
+    files.set(path, { file, eol, original: rawText, lines: normalizeEol(rawText).split("\n").filter((l) => !ours.test(l)), inserts: [] });
   }
   for (const entry of entries) {
     const link = `[[${entry.path.replace(/\.md$/, "")}]]`;
@@ -438,7 +446,8 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
       if (!files.has(target)) {
         // 每次先清掉自己以前加的回链，保证重复运行结果一致、也不会越加越多。
         const rawText = String(await resolveKernelContext(dream.plugin).host.app.vault.read(file));
-        files.set(target, { file, original: rawText, lines: rawText.split("\n").filter((l) => !ours.test(l)), inserts: [] });
+        const eol = detectEol(rawText);
+        files.set(target, { file, eol, original: rawText, lines: normalizeEol(rawText).split("\n").filter((l) => !ours.test(l)), inserts: [] });
       }
       const rec = files.get(target);
       const { index: idx } = locateSourceQuote(rec.lines, ref.quote, ref.blockId);
@@ -464,7 +473,7 @@ export async function runEnsureReverseLinks(dream, { write = false } = {}) {
   for (const rec of files.values()) {
     rec.inserts.sort((a, b) => b.at - a.at);
     for (const ins of rec.inserts) rec.lines.splice(ins.at, 0, ins.line);
-    const next = rec.lines.join("\n");
+    const next = rec.lines.join(rec.eol || "\n");
     if (next !== rec.original) await resolveKernelContext(dream.plugin).host.app.vault.modify(rec.file, next);
     report.linked += rec.inserts.length;
   }

@@ -3,10 +3,10 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { osUserDataDir } from "./platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 import { querySqliteRows } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
-import { remoteCodexDirs } from "./remote-ssh-sync.js";
+import { remoteCodexDirs } from "./remote-ssh-config.js";
 import {
   codexStateFiles,
   normCodexTitle,
@@ -190,7 +190,7 @@ async function readAntigravityAnnotations(usage, { force = false } = {}) {
 }
 
 export async function readCodexTitles(usage, { force = false } = {}) {
-  const codex = process.env.CODEX_HOME || path.join(home(), ".codex");
+  const codex = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, home()) : path.join(home(), ".codex");
   const globalPath = path.join(codex, ".codex-global-state.json");
   try {
     const st = await fsp.stat(globalPath);
@@ -288,7 +288,7 @@ export function applyCodexTitles(usage) {
 
 export async function readCodexArchived(usage, { force = false } = {}) {
   const dirArchived = new Set();
-  const codex = process.env.CODEX_HOME || path.join(home(), ".codex");
+  const codex = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, home()) : path.join(home(), ".codex");
   for (const dir of [codex, ...remoteCodexDirs(usage.settings)]) {
     try {
       for (const f of await fsp.readdir(path.join(dir, "archived_sessions"))) {
@@ -397,7 +397,7 @@ export async function readCodexArchived(usage, { force = false } = {}) {
       const m = usage.meta.get(id);
       if (m) {
         if (!m.model && model && model !== "auto") m.model = model;
-        if (groupTitle && (!m.cwd || /\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(m.cwd))) m.cwd = groupTitle;
+        if (groupTitle && (!m.cwd || /[\\/]WorkBuddy[\\/]\d{4}-\d\d-\d\d/i.test(m.cwd))) m.cwd = groupTitle;
       }
     }
     for (const id of (ws && ws.global && ws.global.archivedSessionIds) || []) db.add(String(id));
@@ -422,8 +422,19 @@ export async function readCodexArchived(usage, { force = false } = {}) {
   }
 }
 
-export function deskRoots() {
-  return [path.join(osUserDataDir(), "Claude", "claude-code-sessions")];
+export function deskRoots({ homeDir = home(), platform = process.platform, env = process.env } = {}) {
+  const roots = [path.join(osUserDataDir({ homeDir, platform, env }), "Claude", "claude-code-sessions")];
+  if (platform === "win32") {
+    const pkgsDir = path.join(osLocalAppDataDir({ homeDir, platform, env }), "Packages");
+    try {
+      for (const ent of fs.readdirSync(pkgsDir, { withFileTypes: true })) {
+        if ((ent.isDirectory() || ent.isSymbolicLink()) && /^Claude_/i.test(ent.name)) {
+          roots.push(path.join(pkgsDir, ent.name, "LocalCache", "Roaming", "Claude", "claude-code-sessions"));
+        }
+      }
+    } catch { /* no MSIX package dir */ }
+  }
+  return roots;
 }
 
 export async function readClaudeDesktop(usage) {

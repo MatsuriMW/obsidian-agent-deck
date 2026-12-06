@@ -1,46 +1,28 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import esbuild from 'esbuild';
-import {AGENT_ORDER, DEFAULTS, deepMerge} from '../src/constants.js';
+import { AGENT_ORDER, DEFAULTS, deepMerge } from '../src/constants.js';
+import { createFakeElement, loadPluginBundle } from './helpers/load-plugin.mjs';
 
-class Element {
-  constructor(tag = 'div', options = {}) {
-    this.tag = tag; this.options = options; this.children = []; this.dataset = {}; this.events = {};
-    this.style = {setProperty(){}}; this.classList = {contains: value => (this.options.cls || '').split(' ').includes(value)};
-  }
-  createEl(tag, options) { const el = new Element(tag, options); el.parent = this; this.children.push(el); return el; }
-  createDiv(options) { return this.createEl('div', options); }
-  createSpan(options) { return this.createEl('span', options); }
-  addClass() {} removeClass() {} toggleClass() {} setAttr() {} empty() { this.children = []; }
-  addEventListener(name, fn) { this.events[name] = fn; }
-  all() { return [this, ...this.children.flatMap(el => el.all())]; }
-  querySelector(selector) { return this.all().find(el => selector.startsWith('.') && el.classList.contains(selector.slice(1))); }
-  closest(selector) { return this.classList.contains(selector.slice(1)) ? this : this.parent?.closest(selector); }
-  contains(el) { return this.all().includes(el); }
-  getBoundingClientRect() { return {left:0, width:100}; }
-  focus() { this.focused = true; }
-}
-globalThis.__CardElement = Element;
-const stubs = {
-  obsidian: `export class ItemView { constructor(leaf) {Object.assign(this,leaf)} };
-    export class Modal { constructor(){this.contentEl = new globalThis.__CardElement();this.modalEl=new globalThis.__CardElement()} open(){this.onOpen()} close(){this.onClose()} };
-    export class Menu { constructor(){globalThis.__cardMenu=this;this.items=[]} addItem(fn){const item={setTitle(v){this.title=v;return this},setIcon(){return this},setDisabled(value){this.disabled=value;return this},onClick(fn){this.run=fn;return this}};fn(item);this.items.push(item)} showAtMouseEvent(){} };`,
-  './icons.js': 'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
-  './lattice.js': 'export function lattice(){};', './editor.js': 'export const SESSION_MIME="test";'
-};
-const built = await esbuild.build({entryPoints:['src/view.js'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'ui',setup(b){b.onResolve({filter:/.*/},a=>stubs[a.path]?{path:a.path,namespace:'ui'}:undefined);b.onLoad({filter:/.*/,namespace:'ui'},a=>({contents:stubs[a.path]}))}}]});
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-cards-'));
+test("agent cards", async () => {
+globalThis.__CardElement = createFakeElement;
+const { AgentDeckView, AgentCardsModal } = await loadPluginBundle("export * from './src/view.js';", {
+  obsidianStub: `
+    export class ItemView { constructor(leaf) { Object.assign(this, leaf); } }
+    export class Modal { constructor() { this.contentEl = globalThis.__CardElement(); this.modalEl = globalThis.__CardElement(); } open() { this.onOpen(); } close() { this.onClose(); } }
+    export class Menu { constructor() { globalThis.__cardMenu = this; this.items = []; } addItem(fn) { const item = { setTitle(v) { this.title = v; return this; }, setIcon() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(fn2) { this.run = fn2; return this; } }; fn(item); this.items.push(item); } showAtMouseEvent() {} }
+  `,
+  extraStubs: {
+    './icons.js': 'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
+    './lattice.js': 'export function lattice(){};',
+    './editor.js': 'export const SESSION_MIME="test";',
+  },
+});
 try {
-  const file=path.join(dir,'view.mjs');fs.writeFileSync(file,built.outputFiles[0].text);
-  const {AgentDeckView,AgentCardsModal}=await import(pathToFileURL(file));
   let persisted, scans=[], delegates=0, renders=0,live=[];
   const plugin={settings:deepMerge(DEFAULTS,{}),views:new Set(),saveSettings:async()=>{persisted=JSON.stringify(plugin.settings)},
     agentEnabled:id=>plugin.settings.primaryAgents.includes(id)||plugin.settings.agents[id]!==false,isPrimary:()=>false,usage:{liveSessions:()=>live},liveSessions:()=>live,jobs:{},
     acceptsItemDrag:e=>e.note===true,delegateDrop:()=>delegates++,readItemDrag:()=>({text:'task'}),scanNow:(...args)=>scans.push(args)};
-  const view=new AgentDeckView({app:{},contentEl:new Element()},plugin);
+  const view=new AgentDeckView({app:{},contentEl:createFakeElement()},plugin);
   view.render=()=>renders++; view.sparkline=()=>{}; plugin.views.add(view);
   assert.deepEqual(view.visibleAgentIds(),AGENT_ORDER,'existing installs retain all cards in the old order');
   plugin.settings.agents.workbuddy=false;
@@ -49,7 +31,7 @@ try {
   assert.ok(view.visibleAgentIds().includes('workbuddy'),'turning an Agent back on restores its card');
   for (const count of [1,3,4,5]) {
     plugin.settings.ui.agentCards.hidden=AGENT_ORDER.slice(count);
-    const grid=view.agentSection(new Element(),null);
+    const grid=view.agentSection(createFakeElement(),null);
     assert.equal(grid.dataset.layout,count<=3?'list':'grid');
     assert.equal(grid.children.length,count);
     assert.ok(grid.children.every(card=>!!card.querySelector('.ad-agentcard__detail')===(count<=3)),'list contains detail, small cards stay compact');
@@ -78,7 +60,7 @@ try {
   assert.deepEqual(view.visibleAgentIds(),AGENT_ORDER,'unpin restores manual order');
   await button(row('codex'),'上移').onclick();
   assert.deepEqual(view.visibleAgentIds().slice(0,2),['codex','claude']);
-  const grid=new Element(); view.agentCard(grid,'claude',null); view.agentCard(grid,'codex',null); view.agentReorder(grid);
+  const grid=createFakeElement(); view.agentCard(grid,'claude',null); view.agentCard(grid,'codex',null); view.agentReorder(grid);
   const card=grid.children[0],other=grid.children[1];
   const grip=card.querySelector('.ad-agentcard__grip');
   const event={target:other,clientX:10,dataTransfer:{setData(){},setDragImage(){}},preventDefault(){this.prevented=true},stopPropagation(){}};
@@ -110,4 +92,5 @@ try {
   assert.deepEqual(view.visibleAgentIds(),['codex',...AGENT_ORDER.filter(id=>id!=='codex')],'new Agents are added and stale IDs ignored');
   assert.ok(renders>0);
   console.log('PASS Agent cards: manage, drag, keyboard, pin/unpin, remove/add, empty state, persistence, scan scope and note delegation');
-} finally { delete globalThis.__CardElement;delete globalThis.__cardMenu;fs.rmSync(dir,{recursive:true,force:true}); }
+} finally { delete globalThis.__CardElement;delete globalThis.__cardMenu; }
+});

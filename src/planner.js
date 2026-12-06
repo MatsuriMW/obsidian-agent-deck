@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { guardWinReservedFilename, stripControlChars } from "./platform.js";
 
 // Planner: 把目标拆成 task.md。产出的结构要能被现有分形看板直接接住
 // （一个母项 = 整份计划，直接子项 = 步骤，子项下有验收标准）。
@@ -44,8 +45,8 @@ export function parsePlan(answer) {
 }
 
 export function planSlug(text, max = 24) {
-  const clean = String(text || "").replace(/[\\/:*?"<>|#^[\]\s]/g, "").trim();
-  return [...clean].slice(0, max).join("") || "任务";
+  const clean = stripControlChars(text, "").replace(/[\\/:*?"<>|#^[\]\s]/g, "").trim().replace(/\.+$/, "");
+  return guardWinReservedFilename([...clean].slice(0, max).join("").replace(/\.+$/, "")) || "任务";
 }
 
 // 母项用「任务：…」，步骤行用 TODO 关键词，验收标准缩进成子项——现有的 extractTaskBoardGroups 直接认这种结构。

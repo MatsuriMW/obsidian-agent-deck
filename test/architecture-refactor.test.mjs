@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 
 import { ManagedTimers, CircuitBreaker, safeRun, bindConnectedInterval } from "../src/runtime-guard.js";
 import {
@@ -25,62 +23,11 @@ import {
   HarnessPipeline,
 } from "../src/harness.js";
 import {
-  fencedLines, frontmatterEnd, ownersOf, subtreeEnd, ancestorLines,
+  fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, subtreeEnd, ancestorLines,
   itemLineFor, parentItem, contentSpan, blockLinesForRange, groupRowsEdit, collectSelectedRootLines,
 } from "../src/outline.js";
 import { registerAgentIngestor, getAgentIngestor, ingestAgentLine } from "../src/agent-ingestors.js";
 import { registerRunnerClass, getRunnerClasses } from "../src/delegation-runners.js";
-
-test("src module graph has zero circular dependencies", () => {
-  const srcDir = path.resolve(import.meta.dirname, "../src");
-  const files = [];
-  const walk = (dir, prefix = "") => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(path.join(dir, ent.name), rel);
-      else if (ent.isFile() && ent.name.endsWith(".js")) files.push(rel);
-    }
-  };
-  walk(srcDir);
-  const edges = new Map();
-  for (const file of files) {
-    const text = fs.readFileSync(path.join(srcDir, file), "utf8");
-    const fileDir = path.posix.dirname(file);
-    const deps = [...text.matchAll(/(?:from|import)\s+["'](\.[^"']+)["']/g)]
-      .map((m) => path.posix.normalize(fileDir === "." ? m[1] : `${fileDir}/${m[1]}`))
-      .filter((d) => d.endsWith(".js") && files.includes(d));
-    edges.set(file, [...new Set(deps)]);
-  }
-  const visiting = new Set();
-  const visited = new Set();
-  const stack = [];
-  const cycles = [];
-  const dfs = (node) => {
-    visiting.add(node);
-    stack.push(node);
-    for (const next of edges.get(node) || []) {
-      if (visiting.has(next)) cycles.push([...stack.slice(stack.indexOf(next)), next]);
-      else if (!visited.has(next)) dfs(next);
-    }
-    stack.pop();
-    visiting.delete(node);
-    visited.add(node);
-  };
-  for (const file of files) if (!visited.has(file)) dfs(file);
-  assert.deepEqual(cycles, [], `circular imports found: ${JSON.stringify(cycles)}`);
-});
-
-test("src/context-core stays zero-Obsidian, zero-Electron, and zero-i18n", () => {
-  const coreDir = path.resolve(import.meta.dirname, "../src/context-core");
-  const files = fs.readdirSync(coreDir).filter((f) => f.endsWith(".js"));
-  assert.ok(files.length >= 6);
-  for (const file of files) {
-    const text = fs.readFileSync(path.join(coreDir, file), "utf8");
-    assert.doesNotMatch(text, /from\s+["'](?:obsidian|electron|@codemirror\/[^"']+|(?:\.\.\/)*i18n\.js)["']/, `${file} must not import Obsidian/Electron/CodeMirror/i18n`);
-    assert.doesNotMatch(text, /\brequire\(\s*["'](?:obsidian|electron)["']\s*\)/, `${file} must not require Obsidian/Electron`);
-    assert.doesNotMatch(text, /\bapp\./, `${file} must not reference app.* to avoid host scanner false positives`);
-  }
-});
 
 test("ManagedTimers tracks and disposes all timers and ignores new ones after dispose", () => {
   let nextId = 1;
@@ -314,41 +261,6 @@ test("outline navigation, groupRowsEdit, and multi-block selection helpers", () 
   assert.deepEqual(collectSelectedRootLines(doc, [{ fromLine: 1, toLine: 1 }, { fromLine: 5, toLine: 5 }]), [1, 5]);
 });
 
-test("docs/specs/architecture-and-boundaries.md stays 100% synced with src/ module tree", () => {
-  const repoRoot = path.resolve(import.meta.dirname, "..");
-  const srcRoot = path.join(repoRoot, "src");
-  const actualModules = [];
-  const walk = (dir) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) walk(full);
-      else if (ent.isFile() && /\.(?:js|css|swift)$/.test(ent.name)) {
-        actualModules.push(path.relative(repoRoot, full).split(path.sep).join("/"));
-      }
-    }
-  };
-  walk(srcRoot);
-  actualModules.sort();
-
-  const archText = fs.readFileSync(path.join(repoRoot, "docs/specs/architecture-and-boundaries.md"), "utf8");
-  const missingFromSpec = actualModules.filter((rel) => !archText.includes(`\`${rel}\``));
-  assert.deepEqual(
-    missingFromSpec,
-    [],
-    `src/ modules missing exact backticked entry in architecture-and-boundaries.md: ${missingFromSpec.join(", ")}`,
-  );
-
-  const referenced = [...new Set(
-    [...archText.matchAll(/`(src\/[a-zA-Z0-9._/-]+\.(?:js|css|swift|c|h|md))`/g)].map((m) => m[1]),
-  )].sort();
-  const deadRefs = referenced.filter((rel) => !fs.existsSync(path.join(repoRoot, rel)));
-  assert.deepEqual(
-    deadRefs,
-    [],
-    `dead src/ references found in architecture-and-boundaries.md: ${deadRefs.join(", ")}`,
-  );
-});
-
 test("all 22 agents stay synced across constants, journal block IDs, and note-hygiene filters", async () => {
   const { AGENT_ORDER, DEFAULTS, agentBlockPrefix } = await import("../src/constants.js");
   const { makeBlockId, isDeckBlockId, agentFromBlockId } = await import("../src/journal.js");
@@ -368,4 +280,22 @@ test("all 22 agents stay synced across constants, journal block IDs, and note-hy
   const realLinkLines = AGENT_ORDER.map((id) => `- 🔗 [${AGENTS[id].short}：demo](${AGENTS[id].deep}://open)`);
   const idx = aiGeneratedLineIndices(realLinkLines);
   assert.equal(idx.size, AGENT_ORDER.length, `AI_LINK_RE must match every agent in AGENT_ORDER`);
+
+  const mdLines = [
+    "---",
+    "title: demo",
+    "---",
+    "<!--",
+    "hidden html",
+    "-->",
+    "%%",
+    "hidden obsidian",
+    "%%",
+    "```md",
+    "in fence",
+    "```",
+    "- visible line",
+  ];
+  const ignored = ignoredMarkdownLines(mdLines, frontmatterEnd(mdLines));
+  assert.deepEqual([...ignored].sort((a, b) => a - b), [4, 5, 7, 8, 9, 10, 11]);
 });

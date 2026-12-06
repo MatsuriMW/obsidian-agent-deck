@@ -1,6 +1,8 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 
+test("editor drop", async () => {
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(specifier, context, next) {
   if (specifier === "@codemirror/view") {
@@ -167,3 +169,4 @@ assert.equal(cleared.specs.length, 0);
 }
 
 console.log("PASS editor-drop tests");
+});

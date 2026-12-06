@@ -1,6 +1,7 @@
 // The on-disk parse cache: packing, restoring, and refusing to trust a cache it
 // did not write. The point is that a reload does not re-parse every log again.
 
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,6 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { AgentUsage, USAGE_CACHE_VERSION } from '../src/readers.js';
 
+test("usage cache", async () => {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-cache-'));
 const cache = path.join(dir, 'usage-cache.json.gz');
 
@@ -109,3 +111,4 @@ assert.equal(fourth.maybeSaveCache(path.join(dir, 'throttled.json.gz'), 0), fals
 while (fourth.saving) await new Promise((r) => setTimeout(r, 5));
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('PASS usage cache: gzip round trip, meta and timeline restore, unchanged files skipped, corrupt and stale caches ignored, saves throttled');
+});

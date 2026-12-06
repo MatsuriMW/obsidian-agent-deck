@@ -16,6 +16,7 @@ import { t } from "./i18n.js";
 import { teleAgentDatabases } from "./adapters/teleagent.js";
 import { querySqliteRowsSync } from "./sqlite.js";
 import { rmTempDirSync } from "./platform.js";
+import { expandedPathEntries, findInPathDirs } from "./cli-env.js";
 
 // 失败时回报的阶段名，前端/日志按它定位卡点，不要只说“失败了”。
 export const DISPATCH_STAGES = [
@@ -89,6 +90,7 @@ export function buildDispatchArgs(scriptPath, payload) {
 export const POWERSHELL_SCRIPT = `param([Parameter(Mandatory=$true)][string]$PayloadB64)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 function Send-Result($o) { ($o | ConvertTo-Json -Compress -Depth 6) }
 
@@ -431,9 +433,17 @@ export function parseDispatchOutput(stdout) {
   return null;
 }
 
-function resolveShell(deps) {
+export function resolveShell(deps = {}) {
   if (deps.exe) return deps.exe;
-  return process.platform === "win32" ? "pwsh.exe" : "pwsh";
+  const platform = deps.platform || process.platform;
+  const env = deps.env || process.env;
+  const exists = deps.existsSync || fs.existsSync;
+  const findInPath = deps.findInPath || findInPathDirs;
+  if (platform !== "win32") return "pwsh";
+  const hit = findInPath("pwsh.exe", expandedPathEntries(undefined, undefined, { platform, env }), { platform: "win32" });
+  if (hit) return hit;
+  const pf = path.win32.join(env.ProgramFiles || "C:\\Program Files", "PowerShell", "7", "pwsh.exe");
+  return exists(pf) ? pf : "powershell.exe";
 }
 
 // 提交成功后再回读数据库确认落地；刚写完可能还没落盘，所以带三次短重试。
@@ -473,7 +483,7 @@ export async function dispatchTeleagentTask(payload, deps = {}) {
   try {
     dir = fsMod.mkdtempSync(pathMod.join(tmpBase, "ad-teleagent-dispatch-"));
     const scriptPath = pathMod.join(dir, "dispatch.ps1");
-    fsMod.writeFileSync(scriptPath, POWERSHELL_SCRIPT, "utf8");
+    fsMod.writeFileSync(scriptPath, "\uFEFF" + POWERSHELL_SCRIPT, "utf8");
     const args = buildDispatchArgs(scriptPath, normalized.payload);
 
     const result = await new Promise((resolve) => {

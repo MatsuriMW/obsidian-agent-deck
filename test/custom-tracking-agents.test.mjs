@@ -17,9 +17,10 @@ import {
   resolveCustomTrackingPath,
   syncCustomTrackingRegistry,
 } from "../src/custom-tracking.js";
-import { syncCustomAcpRegistry, normalizeCustomAcpId } from "../src/custom-acp.js";
+import { syncCustomAcpRegistry, normalizeCustomAcpId, normalizeCustomAcpEntry } from "../src/custom-acp.js";
 import {
   buildCustomTrackingPrompt,
+  buildGenericJsonlConversation,
   detectCustomTrackingFormat,
   diagnoseCustomTrackingSource,
   discoverCustomTrackingCandidates,
@@ -1183,6 +1184,185 @@ test("Pi-family nested message JSONL, autolog exclusion, and header-first JSONL 
     const hdrDiag = diagnoseCustomTrackingSource(hdrEntry, null, { isPrimary: true });
     assert.equal(hdrDiag.status, "warn");
     assert.equal(hdrDiag.message.includes("不匹配"), false);
+  } finally {
+    syncCustomTrackingRegistry([]);
+    rmDirSafe(root);
+  }
+});
+
+test("Windows discoverCustomTrackingCandidates skips AppData OS noise dirs and detects .jsonl.zst sources", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-custom-win-"));
+  const homeDir = path.join(root, "home");
+  const appData = path.join(homeDir, "AppData", "Roaming");
+  const localAppData = path.join(homeDir, "AppData", "Local");
+  const now = Date.now() - 5000;
+  try {
+    // High-noise Windows directories that must be skipped even if they contain .jsonl files
+    for (const noise of ["Packages", "Programs", "NVIDIA", "CrashDumps", "OneDrive"]) {
+      const dir = path.join(localAppData, noise, "sub");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "noise.jsonl"), JSON.stringify({ role: "user", text: "os noise", at: now }) + "\n");
+    }
+    // Real zstd-compressed custom AI source inside LocalAppData
+    const realDir = path.join(localAppData, "CorpZstAgent", "sessions");
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(realDir, "s1.jsonl.zst"),
+      zlib.zstdCompressSync(Buffer.from([
+        JSON.stringify({ sid: "win-zst-1", role: "user", text: "Windows zstd prompt", at: now }),
+        JSON.stringify({ sid: "win-zst-1", role: "assistant", text: "Windows zstd reply", at: now + 1000 }),
+      ].join("\n") + "\n")),
+    );
+
+    const det = await detectCustomTrackingFormat(realDir);
+    assert.equal(det?.format, "generic-jsonl");
+
+    const cands = await discoverCustomTrackingCandidates({
+      homeDir,
+      platform: "win32",
+      env: { APPDATA: appData, LOCALAPPDATA: localAppData },
+    });
+    assert.equal(cands.some((c) => /packages|programs|nvidia|crashdumps|onedrive/i.test(c.path)), false);
+    const hit = cands.find((c) => c.path.includes("CorpZstAgent"));
+    assert.ok(hit, "should discover zstd-compressed custom client on Windows");
+    assert.equal(hit.format, "generic-jsonl");
+  } finally {
+    rmDirSafe(root);
+  }
+});
+
+test("Windows custom tracking handles quoted/%VAR%/file:/// paths, EBWebView & cyclic junctions, C# '#' dirs, BOM+CRLF & uppercase .JSONL", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-custom-win2-"));
+  const homeDir = path.join(root, "Users", "Dev");
+  const appData = path.join(homeDir, "AppData", "Roaming");
+  const localAppData = path.join(homeDir, "AppData", "Local");
+  const now = Date.now() - 4000;
+  try {
+    const winEnv = {
+      USERPROFILE: homeDir,
+      APPDATA: appData,
+      LOCALAPPDATA: localAppData,
+      AGENT_DECK_HOME: path.join(root, "CustomDeckHome"),
+    };
+
+    const normalizedQuoted = normalizeCustomTrackingEntry(
+      { id: "win-q", format: "claude-jsonl", path: ' "C:\\Corp\\ClaudeLogs" ' },
+      { platform: "win32" },
+    );
+    assert.equal(normalizedQuoted.path, "C:\\Corp\\ClaudeLogs");
+
+    assert.equal(
+      resolveCustomTrackingPath(
+        { id: "win-env", format: "claude-jsonl", path: '"%APPDATA%\\CorpClaude\\projects"' },
+        { homeDir, platform: "win32", env: winEnv },
+      ),
+      `${appData}\\CorpClaude\\projects`,
+    );
+    assert.equal(
+      resolveCustomTrackingPath(
+        { id: "win-uri", format: "generic-jsonl", path: "file:///C:/Users/Dev/logs" },
+        { homeDir, platform: "win32", env: winEnv },
+      ),
+      "C:/Users/Dev/logs",
+    );
+    assert.equal(
+      resolveCustomTrackingPath(
+        { id: "win-long", format: "generic-jsonl", path: "\\\\?\\C:\\Long\\Path" },
+        { homeDir, platform: "win32", env: winEnv },
+      ),
+      "C:\\Long\\Path",
+    );
+    assert.equal(
+      resolveCustomTrackingPath({ id: "win-def", format: "generic-jsonl", path: "" }, { platform: "win32", env: winEnv }),
+      path.join(winEnv.AGENT_DECK_HOME, "custom-events", "win-def"),
+    );
+    assert.equal(
+      resolveCustomTrackingPath({ id: "win-def", format: "generic-jsonl", path: "" }, { homeDir, platform: "win32", env: winEnv }),
+      path.join(homeDir, ".agent-deck", "custom-events", "win-def"),
+    );
+
+    const acpQuoted = normalizeCustomAcpEntry(
+      { id: "win-acp", command: ' "C:\\Program Files\\Corp\\corp-acp.exe" ', args: "acp" },
+      { platform: "win32" },
+    );
+    assert.equal(acpQuoted.command, "C:\\Program Files\\Corp\\corp-acp.exe");
+
+    const bomConv = buildGenericJsonlConversation([
+      `\uFEFF${JSON.stringify({ role: "user", text: "第一句带 BOM 和 CRLF", at: now })}`,
+      JSON.stringify({ role: "assistant", text: "第二句回复", at: now + 1000 }),
+    ].join("\r\n"));
+    assert.equal(bomConv.length, 2);
+    assert.equal(bomConv[0].text, "第一句带 BOM 和 CRLF");
+
+    // Populate EBWebView with >125 subdirs so maxDirs=120 would fail if EBWebView weren't skipped
+    const clientDir = path.join(localAppData, "CorpForkClient");
+    const webviewDir = path.join(clientDir, "EBWebView");
+    fs.mkdirSync(webviewDir, { recursive: true });
+    for (let i = 0; i < 130; i++) {
+      fs.mkdirSync(path.join(webviewDir, `Profile_${i}`), { recursive: true });
+    }
+    const lowerCacheDir = path.join(clientDir, "cache");
+    fs.mkdirSync(lowerCacheDir, { recursive: true });
+    fs.writeFileSync(path.join(lowerCacheDir, "ignored.jsonl"), JSON.stringify({ role: "user", text: "noise", at: now }) + "\n");
+
+    const sessionsDir = path.join(clientDir, "sessions");
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(sessionsDir, "fork-1.jsonl"),
+      JSON.stringify({ sid: "fork-win-1", role: "user", text: "发现魔改目录", at: now }) + "\n",
+    );
+
+    // Junction/symlink pointing to a forked client outside AppData + a cyclic junction inside it
+    const externalClient = path.join(root, "PortableCorpAI");
+    const externalSessDir = path.join(externalClient, "sessions");
+    fs.mkdirSync(externalSessDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(externalSessDir, "ext-1.jsonl"),
+      JSON.stringify({ sid: "ext-win-1", role: "user", text: "portable junction", at: now }) + "\n",
+    );
+    fs.symlinkSync(externalClient, path.join(localAppData, "LinkedPortableAI"), process.platform === "win32" ? "junction" : "dir");
+    fs.symlinkSync(externalClient, path.join(externalClient, "Application Data"), process.platform === "win32" ? "junction" : "dir");
+
+    const cands = await discoverCustomTrackingCandidates({
+      homeDir,
+      platform: "win32",
+      env: { APPDATA: appData, LOCALAPPDATA: localAppData },
+    });
+    assert.ok(cands.some((c) => c.path.includes("CorpForkClient")), "must skip EBWebView & cache and still find CorpForkClient");
+    assert.ok(cands.some((c) => c.path.includes("LinkedPortableAI")), "must traverse directory symlink/junction without looping");
+
+    // '#' in C# project directory + uppercase .JSONL + AgentUsage.walk/readJsonl + readConversation
+    const sharpRoot = path.join(root, "C#Projects", "MyCorpClient", "logs");
+    fs.mkdirSync(sharpRoot, { recursive: true });
+    const upperJsonl = path.join(sharpRoot, "WIN-SESS.JSONL");
+    fs.writeFileSync(upperJsonl, [
+      `\uFEFF${JSON.stringify({ role: "user", text: "C# 目录测试", at: now })}`,
+      JSON.stringify({ role: "assistant", text: "C# 目录回复", at: now + 500 }),
+    ].join("\r\n"), "utf8");
+
+    const sharpEntry = normalizeCustomTrackingEntry({ id: "csharp-bot", name: "CSharp Bot", format: "generic-jsonl", path: sharpRoot });
+    syncCustomTrackingRegistry([sharpEntry]);
+    const usage = makeUsage({ customTrackingAgents: [sharpEntry], agents: { "csharp-bot": true }, fullHistoryDays: 14 });
+    await usage.scan({ onlyAgent: "csharp-bot", strictSince: false, skipRemoteSync: true });
+    const fc = usage.files.get(upperJsonl);
+    assert.ok(fc, "AgentUsage.scan should index uppercase .JSONL inside C# folder");
+    assert.equal(fc.sid, "WIN-SESS");
+
+    const plugin = {
+      settings: { customTrackingAgents: [sharpEntry], agents: { "csharp-bot": true } },
+      usage,
+      jobs: {},
+    };
+    const msgs = await readConversation(plugin, { agent: "csharp-bot", sid: "WIN-SESS" });
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[1].text, "C# 目录回复");
+
+    const promptText = buildCustomTrackingPrompt(
+      { id: "fork-claude", name: "Fork Claude", format: "claude-jsonl", path: "C:\\Fork\\projects" },
+      { homeDir },
+    );
+    assert.ok(promptText.includes(defaultCustomTrackingDir("fork-claude", { homeDir })));
+    assert.equal(promptText.includes("~/.agent-deck/custom-events/"), false);
   } finally {
     syncCustomTrackingRegistry([]);
     rmDirSafe(root);

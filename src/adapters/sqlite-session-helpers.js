@@ -1,8 +1,177 @@
-// Shared read-only SQLite query & record helpers for desktop session adapters.
-import { toEpochMs } from "../platform.js";
+// Shared read-only SQLite query, discovery & record helpers for desktop session adapters.
+import fs from "node:fs";
+import path from "node:path";
+import { pathKey, toEpochMs } from "../platform.js";
 import { querySqliteRowsStrict, toSqliteUriPath } from "../sqlite.js";
 
+const fsp = fs.promises;
+
 export { toSqliteUriPath };
+
+export const CUSTOM_SKIP_DIRS = new Set([
+  ".git", "node_modules", "agent-deck-autolog", "Cache", "GPUCache", "Code Cache", "Crashpad",
+  "IndexedDB", "Local Storage", "Session Storage", "Service Worker",
+  "blob_storage", "WebStorage", "DawnCache", "DawnGraphiteCache",
+  "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "Extensions",
+  "Partitions", "Dictionaries", "Network", "Shared Dictionary",
+  "EBWebView", "Cache_Data", "GraphiteDawnCache", "VideoDecodeStats", "sentry",
+]);
+
+const CUSTOM_SKIP_DIRS_LOWER = new Set([...CUSTOM_SKIP_DIRS].map((d) => d.toLowerCase()));
+
+export function isSkippedCustomDir(name) {
+  return CUSTOM_SKIP_DIRS_LOWER.has(String(name || "").toLowerCase());
+}
+
+function seedVisitedRealSync(rootPath, platform = process.platform) {
+  const visitedReal = new Set();
+  try { visitedReal.add(pathKey(fs.realpathSync(rootPath), platform)); } catch { visitedReal.add(pathKey(rootPath, platform)); }
+  return visitedReal;
+}
+
+async function seedVisitedRealAsync(rootPath, platform = process.platform) {
+  const visitedReal = new Set();
+  try { visitedReal.add(pathKey(await fsp.realpath(rootPath), platform)); } catch { visitedReal.add(pathKey(rootPath, platform)); }
+  return visitedReal;
+}
+
+export function resolveDirEntrySync(abs, ent, visitedReal = null, platform = process.platform) {
+  if (!ent || (!ent.isDirectory() && !ent.isSymbolicLink())) return false;
+  if (ent.isSymbolicLink()) {
+    try { if (!fs.statSync(abs).isDirectory()) return false; } catch { return false; }
+  }
+  if (visitedReal) {
+    let real = abs;
+    try { real = fs.realpathSync(abs); } catch { /* fallback to abs */ }
+    const key = pathKey(real, platform);
+    if (!key || visitedReal.has(key)) return false;
+    visitedReal.add(key);
+  }
+  return true;
+}
+
+export async function resolveDirEntryAsync(abs, ent, visitedReal = null, platform = process.platform) {
+  if (!ent || (!ent.isDirectory() && !ent.isSymbolicLink())) return false;
+  if (ent.isSymbolicLink()) {
+    try { if (!(await fsp.stat(abs)).isDirectory()) return false; } catch { return false; }
+  }
+  if (visitedReal) {
+    let real = abs;
+    try { real = await fsp.realpath(abs); } catch { /* fallback to abs */ }
+    const key = pathKey(real, platform);
+    if (!key || visitedReal.has(key)) return false;
+    visitedReal.add(key);
+  }
+  return true;
+}
+
+export const SKIP_SQLITE_NAMES = new Set([
+  "declarative_performance_observer.db",
+  "quota_manager.db",
+  "dips.db",
+  "cookies.db",
+  "webdata.db",
+  "favicons.db",
+  "history.db",
+  "shortcuts.db",
+]);
+
+export function isCandidateSqliteFile(name) {
+  const base = path.basename(String(name || "")).toLowerCase();
+  return /\.(?:db|sqlite|sqlite3)$/i.test(base)
+    && !/(?:-wal|-shm|-journal)$/i.test(base)
+    && !SKIP_SQLITE_NAMES.has(base);
+}
+
+export function hasSqliteMagicHeader(dbPath) {
+  let fd;
+  try {
+    fd = fs.openSync(dbPath, "r");
+    const buf = Buffer.alloc(16);
+    const n = fs.readSync(fd, buf, 0, 16, 0);
+    return n === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+export async function hasSqliteMagicHeaderAsync(dbPath) {
+  let fh;
+  try {
+    fh = await fsp.open(dbPath, "r");
+    const buf = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(buf, 0, 16, 0);
+    return bytesRead === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+  } catch {
+    return false;
+  } finally {
+    await fh?.close().catch(() => {});
+  }
+}
+
+export function discoverCustomSqliteDbs(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
+  const clean = String(targetPath || "").trim();
+  if (!clean) return [];
+  try {
+    const st = fs.statSync(clean);
+    if (st.isFile()) return (isCandidateSqliteFile(clean) && hasSqliteMagicHeader(clean)) ? [clean] : [];
+    if (!st.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  const out = [];
+  const visitedReal = seedVisitedRealSync(clean);
+  const walk = (dir, depth) => {
+    if (out.length >= maxFiles) return;
+    let ents;
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of ents) {
+      if (out.length >= maxFiles) return;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory() || ent.isSymbolicLink()) {
+        if (!isSkippedCustomDir(ent.name) && depth > 0 && resolveDirEntrySync(abs, ent, visitedReal)) walk(abs, depth - 1);
+      } else if (ent.isFile() && isCandidateSqliteFile(ent.name) && hasSqliteMagicHeader(abs)) {
+        out.push(abs);
+      }
+    }
+  };
+  walk(clean, maxDepth);
+  return out;
+}
+
+export async function discoverCustomSqliteDbsAsync(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
+  const clean = String(targetPath || "").trim();
+  if (!clean) return [];
+  try {
+    const st = await fsp.stat(clean);
+    if (st.isFile()) return (isCandidateSqliteFile(clean) && await hasSqliteMagicHeaderAsync(clean)) ? [clean] : [];
+    if (!st.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  const out = [];
+  const visitedReal = await seedVisitedRealAsync(clean);
+  const walk = async (dir, depth) => {
+    if (out.length >= maxFiles) return;
+    let ents;
+    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of ents) {
+      if (out.length >= maxFiles) return;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory() || ent.isSymbolicLink()) {
+        if (!isSkippedCustomDir(ent.name) && depth > 0 && await resolveDirEntryAsync(abs, ent, visitedReal)) await walk(abs, depth - 1);
+      } else if (ent.isFile() && isCandidateSqliteFile(ent.name) && await hasSqliteMagicHeaderAsync(abs)) {
+        out.push(abs);
+      }
+    }
+  };
+  await walk(clean, maxDepth);
+  return out;
+}
 
 export const TOOL_LOOP_IDLE_MIN = 10;
 

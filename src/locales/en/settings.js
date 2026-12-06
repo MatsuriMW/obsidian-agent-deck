@@ -1142,4 +1142,5 @@ export default {
   "测试": "Test",
   "{host} 连接成功（{ms}ms）· {summary}": "{host} connected ({ms}ms) · {summary}",
   "{host} 连接失败：{error}": "{host} connection failed: {error}",
+  "（Windows 提示：请确认已安装 OpenSSH 客户端，且 ssh-agent 服务已启动并执行过 ssh-add）": " (Windows tip: ensure OpenSSH Client is installed, the ssh-agent service is running, and your key is added via ssh-add)",
 };

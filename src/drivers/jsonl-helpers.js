@@ -2,6 +2,7 @@
 
 import fs from "fs";
 import path from "path";
+import { splitLines, stripBom } from "../platform.js";
 
 const fsp = fs.promises;
 
@@ -90,7 +91,7 @@ export function makeJsonlParser(agent, ingestFn) {
       finishRound() {},
       dayKey: () => "",
     };
-    for (const line of String(rawText || "").split("\n")) {
+    for (const line of splitLines(stripBom(rawText))) {
       if (line.trim()) ingestFn(ctx, line, fc, new Set());
     }
     return {
@@ -115,7 +116,7 @@ export function parseStandardJsonlConversation(dialect, source, { sid = "" } = {
         : dialect;
   const messages = [];
   const seen = new Map();
-  for (const line of String(source || "").split("\n")) {
+  for (const line of splitLines(stripBom(source))) {
     if (!line) continue;
     if (effAgent === "dsh" && !line.includes("user/message") && !line.includes("assistant/message")) continue;
     if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && !line.includes('"user"') && !line.includes('"assistant"')) continue;

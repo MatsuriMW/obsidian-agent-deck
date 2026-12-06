@@ -9,9 +9,14 @@ import { execFileSync } from "node:child_process";
 import {
   buildRemoteSyncScript,
   buildSshArgs,
+  collectHostChoices,
+  defaultSshTransport,
+  formatHostProjectLabel,
   listRemoteHosts,
+  matchesHostFilter,
   normalizeRemoteHostEntry,
   normalizeRemoteHostId,
+  packRemoteShellStdin,
   parseRemoteSyncStream,
   parseSshConfigHosts,
   purgeRemoteHostCache,
@@ -22,6 +27,7 @@ import {
   remoteHostLabel,
   remoteHostRoots,
   resolveRemoteHostForPath,
+  resolveSshBinary,
   suggestRemoteHostId,
   syncRemoteHost,
   testRemoteHostConnection,
@@ -901,3 +907,281 @@ if (process.platform !== "win32") {
     }
   });
 }
+
+test("Windows SSH hardening: BOM + glob Include parsing, stdin script transport, resolveSshBinary, and unified host filters", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-win-"));
+  try {
+    const confDir = path.join(tmp, "conf.d");
+    fs.mkdirSync(confDir, { recursive: true });
+    fs.writeFileSync(path.join(confDir, "01-gpu.conf"), "Host win-gpu-01\n  Hostname 10.1.0.2\n");
+    fs.writeFileSync(path.join(confDir, "ignored.txt"), "Host ignored-txt\n");
+    const cfg = path.join(tmp, "config");
+    fs.writeFileSync(cfg, "\uFEFFInclude conf.d/*.conf\nHost win-main\n  User dev\n");
+    assert.deepEqual(parseSshConfigHosts(cfg), ["win-gpu-01", "win-main"]);
+
+    const customSshDir = path.join(tmp, "bin");
+    fs.mkdirSync(customSshDir, { recursive: true });
+    const fakeWinSsh = path.join(customSshDir, "ssh.exe");
+    fs.writeFileSync(fakeWinSsh, "");
+    assert.equal(resolveSshBinary({ platform: "win32", env: { PATH: customSshDir } }), fakeWinSsh);
+    assert.equal(
+      resolveSshBinary({
+        platform: "win32",
+        env: { PATH: "", SystemRoot: "C:\\Windows" },
+        isFile: (p) => p.replace(/\\/g, "/") === "C:/Windows/System32/OpenSSH/ssh.exe",
+      }).replace(/\\/g, "/"),
+      "C:/Windows/System32/OpenSSH/ssh.exe",
+    );
+
+    // syncRemoteHost and testRemoteHostConnection pass single-line `sh -s` in argv and stream script via stdin
+    const entry = normalizeRemoteHostEntry({ host: "win-gpu-01", label: "Win GPU" });
+    let capturedSyncArgs = null;
+    let capturedSyncStdin = "";
+    await syncRemoteHost(entry, {
+      homeDir: tmp,
+      force: true,
+      transport: async ({ args, stdin }) => {
+        capturedSyncArgs = args;
+        capturedSyncStdin = stdin;
+        return { ok: true, code: 0, stdout: Buffer.from("DONE\n"), stderr: "" };
+      },
+    });
+    assert.equal(capturedSyncArgs.at(-1), "sh -s");
+    assert.ok(!capturedSyncArgs.some((a) => a.includes("\n")));
+    assert.ok(capturedSyncStdin.includes("emit_jsonl_dir") && capturedSyncStdin.includes("<<'__AD_MANIFEST_"));
+    assert.ok(packRemoteShellStdin(buildRemoteSyncScript(), "J\tclaude\ta.jsonl\t42\n").includes("J\tclaude\ta.jsonl\t42\n"));
+
+    let capturedProbeArgs = null;
+    let capturedProbeStdin = "";
+    await testRemoteHostConnection(entry, {
+      transport: async ({ args, stdin }) => {
+        capturedProbeArgs = args;
+        capturedProbeStdin = stdin;
+        return { ok: true, code: 0, stdout: Buffer.from("OK\t1\t0\t0\t1\n"), stderr: "" };
+      },
+    });
+    assert.equal(capturedProbeArgs.at(-1), "sh -s");
+    assert.ok(capturedProbeStdin.includes("expand_tilde()"));
+
+    // Unified host filter & choice helpers accept both sidebar ("all"/"local") and dashboard (null/"") conventions
+    const settings = { remoteHosts: [entry] };
+    const rows = [{ sid: "l1", remoteHost: "" }, { sid: "r1", remoteHost: "win-gpu-01" }];
+    assert.deepEqual(rows.filter((r) => matchesHostFilter(r, null)).length, 2);
+    assert.deepEqual(rows.filter((r) => matchesHostFilter(r, "all")).length, 2);
+    assert.deepEqual(rows.filter((r) => matchesHostFilter(r, "")).map((r) => r.sid), ["l1"]);
+    assert.deepEqual(rows.filter((r) => matchesHostFilter(r, "local")).map((r) => r.sid), ["l1"]);
+    assert.deepEqual(rows.filter((r) => matchesHostFilter(r, "win-gpu-01")).map((r) => r.sid), ["r1"]);
+    assert.deepEqual(collectHostChoices(settings, [...rows, { sid: "r2", remoteHost: "extra-box" }]), ["win-gpu-01", "extra-box"]);
+    assert.equal(formatHostProjectLabel("win-gpu-01", "repo", settings), "Win GPU:repo");
+    assert.equal(formatHostProjectLabel("", "repo", settings), "repo");
+  } finally {
+    rmDirSafe(tmp);
+  }
+});
+
+test("defaultSshTransport handles exit 0 stdin echo, non-zero stderr, timeout ETIMEDOUT, maxBuffer overflow, and ENOENT", async () => {
+  const ok = await defaultSshTransport({
+    bin: process.execPath,
+    args: ["-e", "let s=''; process.stdin.on('data', d => s += d); process.stdin.on('end', () => process.stdout.write(s));"],
+    stdin: "hello-ssh-stdin",
+    timeoutMs: 5000,
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.code, 0);
+  assert.equal(ok.stdout.toString("utf8"), "hello-ssh-stdin");
+  assert.equal(ok.timedOut, false);
+
+  const denied = await defaultSshTransport({
+    bin: process.execPath,
+    args: ["-e", "process.stderr.write('Permission denied (publickey)'); process.exit(255);"],
+    timeoutMs: 5000,
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, 255);
+  assert.match(denied.stderr, /Permission denied \(publickey\)/);
+  assert.equal(denied.timedOut, false);
+
+  const timedOut = await defaultSshTransport({
+    bin: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 10000);"],
+    timeoutMs: 120,
+  });
+  assert.equal(timedOut.ok, false);
+  assert.equal(timedOut.timedOut, true);
+  assert.equal(timedOut.error?.code, "ETIMEDOUT");
+
+  const overflow = await defaultSshTransport({
+    bin: process.execPath,
+    args: ["-e", "process.stdout.write('x'.repeat(512));"],
+    maxBuffer: 64,
+    timeoutMs: 5000,
+  });
+  assert.equal(overflow.ok, false);
+  assert.match(overflow.error?.message || "", /exceeded 64 bytes/);
+
+  const missing = await defaultSshTransport({
+    bin: path.join(os.tmpdir(), "nonexistent-ssh-binary-agent-deck-test"),
+    args: ["-V"],
+    timeoutMs: 2000,
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error?.code, "ENOENT");
+});
+
+test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Windows SSH hints, and deletes cache + status", async () => {
+  const { createFakeElement } = await import("./helpers/load-plugin.mjs");
+  globalThis.__rhCreateEl = createFakeElement;
+  globalThis.__rhNotices = [];
+  globalThis.__rhProbeMock = async () => ({ ok: true, latencyMs: 42, counts: { claude: 2, opencode: 1 } });
+
+  const {
+    RemoteHostModal,
+    formatProbeSummary,
+    renderRemoteHostsSection,
+    winSshHintFor,
+  } = await loadPluginBundle("export * from './src/settings/remote-hosts.js';", {
+    obsidianStub: `
+      export class Notice { constructor(msg) { (globalThis.__rhNotices ||= []).push(String(msg)); } }
+      export class Modal {
+        constructor(app) {
+          this.app = app;
+          this.contentEl = globalThis.__rhCreateEl("div");
+          this.closed = false;
+        }
+        open() { this.onOpen?.(); }
+        close() { this.closed = true; this.onClose?.(); }
+      }
+    `,
+    extraStubs: {
+      "../remote-ssh-sync.js": `
+        export async function testRemoteHostConnection(entry) {
+          return globalThis.__rhProbeMock(entry);
+        }
+      `,
+    },
+  });
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-rh-ui-"));
+  const prevHome = process.env.AGENT_DECK_HOME;
+  const prevHomeEnv = process.env.HOME;
+  process.env.AGENT_DECK_HOME = path.join(tmp, ".agent-deck");
+  process.env.HOME = tmp;
+  try {
+    assert.match(formatProbeSummary({ counts: { claude: 3, codex: 2, opencode: 1, hermes: 1 } }), /3.*2/);
+    assert.match(formatProbeSummary({ counts: {} }), /暂未发现已有日志|No existing logs/);
+
+    assert.ok(winSshHintFor("Permission denied (publickey)", "win32").length > 0);
+    assert.ok(winSshHintFor("spawn ssh.exe ENOENT", "win32").length > 0);
+    assert.equal(winSshHintFor("Permission denied (publickey)", "darwin"), "");
+    assert.equal(winSshHintFor("Connection refused", "win32"), "");
+
+    // Validation & live probe test inside RemoteHostModal
+    const savedEntries = [];
+    const existingList = [{ id: "gpu-dup", host: "gpu-dup" }];
+    const modal = new RemoteHostModal({}, null, existingList, (entry) => savedEntries.push(entry));
+    modal.open();
+    const btns = modal.contentEl.all().filter((el) => el.tag === "button");
+    const testBtn = btns.find((b) => /测试连接|Test Connection/.test(b.options.text || ""));
+    const saveBtn = btns.find((b) => /添加|Add/.test(b.options.text || ""));
+    const hostInput = modal.contentEl.all().find((el) => el.tag === "input" && /gpu-01/.test(el.placeholder || ""));
+
+    // Invalid host blocked with Notice
+    modal.host = "-oProxyCommand=bad";
+    saveBtn.onclick();
+    assert.equal(savedEntries.length, 0);
+    assert.ok(globalThis.__rhNotices.length >= 1);
+
+    // Duplicate ID blocked with Notice
+    modal.host = "gpu-dup";
+    saveBtn.onclick();
+    assert.equal(savedEntries.length, 0);
+
+    // Deselecting all agents blocked with Notice
+    const agentBtns = btns.filter((b) => (b.options.cls || "").includes("ad-seg__btn"));
+    for (const ab of agentBtns) ab.onclick();
+    modal.host = "gpu-02";
+    saveBtn.onclick();
+    assert.equal(savedEntries.length, 0);
+    agentBtns[0].onclick(); // re-enable 1 agent
+
+    // Probe success then probe failure updates diagnostic line
+    globalThis.__rhProbeMock = async () => ({ ok: true, latencyMs: 37, counts: { claude: 2 } });
+    await testBtn.onclick();
+    const diagEl = modal.contentEl.querySelector(".ad-custom-track__diag");
+    assert.ok(diagEl.classList.contains("is-ok"));
+    assert.match(diagEl.textContent, /37ms/);
+
+    globalThis.__rhProbeMock = async () => ({ ok: false, error: "Permission denied (publickey)" });
+    await testBtn.onclick();
+    assert.ok(diagEl.classList.contains("is-missing"));
+    assert.match(diagEl.textContent, /Permission denied/);
+
+    // Valid submit normalizes and closes modal
+    if (hostInput) {
+      hostInput.value = "gpu-02";
+      hostInput.oninput();
+    }
+    saveBtn.onclick();
+    assert.equal(savedEntries.length, 1);
+    assert.equal(savedEntries[0].id, "gpu-02");
+    assert.equal(modal.closed, true);
+
+    // renderRemoteHostsSection empty & populated + delete purges cache & status map
+    const parent = createFakeElement("div");
+    let saves = 0;
+    let scans = 0;
+    let displays = 0;
+    const hostEntry = normalizeRemoteHostEntry({ id: "gpu-del", host: "gpu-del", label: "GPU Del" });
+    const cacheDir = remoteHostCacheDir("gpu-del");
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, ".sync-manifest.json"), "{}");
+
+    const fakeTab = {
+      app: {},
+      containerEl: { isConnected: false },
+      plugin: {
+        settings: { remoteHosts: [hostEntry] },
+        usage: { remoteHostStatus: new Map([["gpu-del", { status: "ok", lastSyncAt: Date.now() - 5000 }]]) },
+        saveSettings: async () => { saves += 1; },
+        scanNow: async () => { scans += 1; },
+        refreshUI: () => {},
+      },
+      display: () => { displays += 1; },
+      bigButton: (el, label, cb, cls = "") => {
+        const b = el.createEl("button", { text: label, cls });
+        b.onclick = cb;
+        return b;
+      },
+      toggle: (el, val, cb) => {
+        const tgl = el.createEl("input", { type: "checkbox" });
+        tgl.checked = val;
+        tgl.onchange = () => cb(tgl.checked);
+        return tgl;
+      },
+    };
+    renderRemoteHostsSection(fakeTab, parent);
+    assert.ok(parent.querySelector(".ad-custom-track__diag")?.classList.contains("is-ok"));
+
+    const delBtn = parent.all().find((el) => el.tag === "button" && /^(删除|Delete)$/.test(el.options.text || ""));
+    await delBtn.onclick();
+    assert.equal(fakeTab.plugin.settings.remoteHosts.length, 0);
+    assert.equal(fs.existsSync(cacheDir), false, "delete button purges remote host local cache");
+    assert.equal(fakeTab.plugin.usage.remoteHostStatus.has("gpu-del"), false, "delete button clears remoteHostStatus");
+    assert.equal(saves, 1);
+    assert.equal(scans, 1);
+    assert.ok(displays >= 1);
+
+    const emptyParent = createFakeElement("div");
+    renderRemoteHostsSection(fakeTab, emptyParent);
+    assert.ok(emptyParent.querySelector(".ad-hint"), "empty remoteHosts renders onboarding hint");
+  } finally {
+    delete globalThis.__rhCreateEl;
+    delete globalThis.__rhNotices;
+    delete globalThis.__rhProbeMock;
+    if (prevHome === undefined) delete process.env.AGENT_DECK_HOME;
+    else process.env.AGENT_DECK_HOME = prevHome;
+    if (prevHomeEnv === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHomeEnv;
+    rmDirSafe(tmp);
+  }
+});

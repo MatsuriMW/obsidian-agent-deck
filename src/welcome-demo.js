@@ -2,8 +2,8 @@
 // Pure module: zero dependency on Obsidian, DOM, or session scanners.
 //
 // Layout invariant: ALWAYS place "What's New" (latest release highlights + visuals + "Try it now")
-// at the very top right after the 2-line Quick Start, written in plain, user-friendly language
-// (zero internal code jargon), followed by the interactive sandbox sections.
+// right after the 2-line Quick Start callout and the auto-generated foldable TOC callout, written
+// in plain, user-friendly language (zero internal code jargon), followed by the interactive sandbox sections.
 
 import { currentLanguage } from "./i18n.js";
 
@@ -104,10 +104,62 @@ export function applyShowcaseDefaults(settings, { force = false } = {}) {
   return changed;
 }
 
+function withShowcaseToc(lines, lang) {
+  const sections = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = line.match(/^(#{2,3})\s+(.+?)\s*$/);
+    if (!m) continue;
+    if (m[1].length === 2) sections.push({ h2: m[2], children: [] });
+    else if (sections.length) sections.at(-1).children.push(m[2]);
+  }
+  const firstH2 = lines.findIndex((l) => /^##\s+/.test(l));
+  if (!sections.length || firstH2 < 0) return lines;
+
+  const formatEntry = (level, text) => {
+    const target = text.replace(/[#|^[\]]+/g, " ").replace(/\s+/g, " ").trim();
+    const display = text.replace(/\|/g, "\\|");
+    return `> ${level === 2 ? "" : "  "}- [[#${target}|${display}]]`;
+  };
+  const sectionEntries = (sec) => [formatEntry(2, sec.h2), ...sec.children.map((c) => formatEntry(3, c))];
+
+  const whatsNew = sections[0];
+  const community = sections.length >= 2 ? sections.at(-1) : null;
+  const sandbox = sections.slice(1, community ? -1 : undefined);
+  const label = (en, tw, zh) => (lang === "en" ? en : lang === "zh-TW" ? tw : zh);
+
+  const blocks = [
+    [
+      `> [!summary]+ ${label("Table of Contents · What's New", "目錄 · 本期新功能", "目录 · 本期新功能")}`,
+      ...sectionEntries(whatsNew),
+    ],
+  ];
+  if (sandbox.length) {
+    const endNum = 1 + sandbox.length;
+    blocks.push([
+      `> [!summary]- ${label(`Table of Contents · Interactive Sandbox (2–${endNum})`, `目錄 · 互動練習區（2–${endNum}）`, `目录 · 互动练习区（2–${endNum}）`)}`,
+      ...sandbox.flatMap(sectionEntries),
+    ]);
+  }
+  if (community) {
+    blocks.push([
+      `> [!summary]+ ${label("Table of Contents · Community", "目錄 · 用戶群", "目录 · 用户群")}`,
+      ...sectionEntries(community),
+    ]);
+  }
+  const tocLines = blocks.flatMap((blk) => [...blk, ""]);
+  return [...lines.slice(0, firstH2), ...tocLines, ...lines.slice(firstH2)];
+}
+
 export function buildShowcaseMarkdown(lang = currentLanguage()) {
   const noteLink = showcasePath(lang).replace(/\.md$/i, "");
   if (lang === "en") {
-    return [
+    return withShowcaseToc([
       "# Agent Deck — What's New & Interactive Guide",
       "",
       "> [!info] How to use Agent Deck?",
@@ -130,6 +182,28 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "Your work summaries now adapt to how you review progress: under **More → Work log** in the journal bar, switch cleanly between **Daily**, **Weekly**, and **Monthly** reports. Agent Deck gathers all recorded rounds for each task and turns them into a flowing, readable short article without hidden markers, saved in the work-log folder under `Agent Deck` and named to match your daily note style (such as `2026_12_06.md`, `2026_W49.md`, or `2026_12.md`, or your enabled Periodic Notes weekly/monthly format). You can backfill past dates, weeks, or months, keep your handwritten notes section at the bottom intact across regenerations, and customize the summary instruction anytime in **Settings → Recording → Work log**. Want project names in auto-logged titles to become clickable links? Turn on **Wrap project prefix in `[[Wiki]]` link** in **Settings → Recording → Record formatting rules** (or inside **More → Wrap auto-log projects in `[[Wiki]]`**) so new entries write as `` `[[Project]] -> Task name` `` — and use the same modal to backfill today's note, the latest 7/30 notes, all past journals, or hand-picked notes (skipping private/excluded notes and names with unsupported link characters). Hiding or disabling an assistant in the sidebar **Agents** panel also removes it from the 14-day chart legend while keeping its recorded hours intact, with unified spacing below the top journal bar.",
       "",
       "- **Try it now**: Open **More → Work log** in the journal bar to generate a daily, weekly, or monthly report, or click **More → Wrap auto-log projects in [[Wiki]]** to toggle links and backfill past journals.",
+      "",
+      "### Task Priorities, Lowercase Keywords, Obsidian Tasks Compatibility, Staged Queue & Scheduled Tasks",
+      "Compatible with the **Obsidian Tasks** plugin: Agent Deck reads custom status symbols directly from your Obsidian Tasks settings (such as `[/]` or `[i]`), lets you attach AI session logs under existing Tasks items, and marks them complete cleanly while preserving due/scheduled dates (`📅`), recurrence rules (`🔁`), and your block IDs.",
+      "",
+      "Mark task importance with `[#A]` / `[#B]` / `[#C]` (or shorthand `A` / `B` / `C`), write inline progress (`50%`) or lowercase keywords (`todo` / `doing` / `done`), drag checkbox or numbered items onto sidebar AI cards, or select rows with `⌘⌥↓` / `Ctrl+Alt+↓` to group them cleanly:",
+      "",
+      "- TODO [#A] High priority: review release blockers before noon",
+      "- DOING [#B] Medium priority: polish changelog highlights 50%",
+      "- TODO [#C] Low priority: tidy optional reference links",
+      "- todo Practice lowercase keyword: verify reading view highlight",
+      "- [ ] Practice checkbox item (drag onto a sidebar AI card to delegate)",
+      "- [ ] Practice Obsidian Tasks syntax: keeps custom statuses, dates & recurrence 📅 2026-12-10 🔁 every week",
+      "1. Practice numbered item A (select lines 1 and 2, then press `⌘⌥↓` / `Ctrl+Alt+↓` to group)",
+      "2. Practice numbered item B (nested safely under a new parent bullet)",
+      "- todo4AI Practice staged task: check the sidebar Staged strip above without sending",
+      "",
+      "Turn on **Settings → Delegation → Multi-tasking & terminal → Schedule journal tasks** to run tasks automatically at a set time. Because scheduled dispatch only scans daily notes, the live example lines below are safe to inspect and copy into a target daily note (missed minutes flip to `PAUSED` with an `⏰` note):",
+      "",
+      "- TODO 09:00 @codex Verify yesterday's metrics",
+      "- TODO [#A] 09:30 @claude Summarize morning standup priorities",
+      "- TODO A 14:00 @codex",
+      "  - Check the latest notes in `[[Project Architecture]]` and list open risks",
       "",
       "### Personal Memory Reimagined: Visual Knowledge Graph, Easy Review & On-Demand AI Lookup",
       "Your saved preferences, project lessons, and recurring workflows now turn into concise, readable cards connected cleanly in Obsidian's **Graph View** across topics, projects, and source notes — with one-click graph color presets, conflict spotting, table browsing, and automatic archiving for outdated entries. In the **Memory Board**, filter by status or batch-confirm personal journal logs, or run item-by-item review to confirm, reject, and resolve conflicts in place; delegating also matches multi-keyword lessons more accurately and external AI assistants can look up relevant memories on demand or propose new learnings for review. (If you are still on single-file mode, click **Migrate to one-file-per-memory store (recommended)** first.)",
@@ -237,29 +311,9 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "  - ✍️ Answer: Yes — lead with visuals and plain language, and save details for later.",
       "  - 💬 Round 1: Updated the intro to be short, visual, and easy to scan.",
       "",
-      "## 6. Task Priorities, Lowercase Keywords, Staged Queue & Scheduled Tasks",
-      "",
-      "Mark task importance with `[#A]` / `[#B]` / `[#C]` (or shorthand `A` / `B` / `C` in scheduled lines), write inline progress (`50%`) or lowercase keywords (`todo` / `doing` / `done`), drag checkbox or numbered items onto sidebar AI cards, or select rows with `⌘⌥↓` / `Ctrl+Alt+↓` to group them cleanly:",
-      "",
-      "- TODO [#A] High priority: review release blockers before noon",
-      "- DOING [#B] Medium priority: polish changelog highlights 50%",
-      "- TODO [#C] Low priority: tidy optional reference links",
-      "- todo Practice lowercase keyword: verify reading view highlight",
-      "- [ ] Practice checkbox item (drag onto a sidebar AI card to delegate)",
-      "1. Practice numbered item A (select lines 1 and 2, then press `⌘⌥↓` / `Ctrl+Alt+↓` to group)",
-      "2. Practice numbered item B (nested safely under a new parent bullet)",
-      "- todo4AI Practice staged task: check the sidebar Staged strip above without sending",
-      "",
-      "Turn on **Settings → Delegation → Multi-tasking & terminal → Schedule journal tasks** to run tasks automatically at a set time. Because scheduled dispatch only scans daily notes, the live example lines below are safe to inspect and copy into a target daily note (missed minutes flip to `PAUSED` with an `⏰` note):",
-      "",
-      "- TODO 09:00 @codex Verify yesterday's metrics",
-      "- TODO [#A] 09:30 @claude Summarize morning standup priorities",
-      "- TODO A 14:00 @codex",
-      "  - Check the latest notes in `[[Project Architecture]]` and list open risks",
-      "",
       "---",
       "",
-      "## 7. Advanced: Staged Multi-AI Workbench (Auto Breakdown, Batch Handoff & Recovery)",
+      "## 6. Advanced: Staged Multi-AI Workbench (Auto Breakdown, Batch Handoff & Recovery)",
       "",
       "Turn large goals into staged batches (**Batch 1 / 2 / 3**) across multiple AI assistants. When one batch wraps up, its findings pass straight into the next batch and end with a steward summary. The workbench flags overlapping file edits with one-click staggering, skips unavailable or rate-limited tools automatically, and keeps queued batches intact if a step pauses with a question or fails so you can answer, swap assistants, retry failed items, or skip ahead without starting over.",
       "",
@@ -269,11 +323,20 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "",
       "- **Try it now**: Click the **Project Workbench** icon at the top of the Agent Deck sidebar, right-click the practice line above and pick **Plan & assign team in Project Workbench**, or run `Open Project Workbench: team setup & concurrent dispatch` from the Command Palette.",
       "",
-    ].join("\n");
+      "---",
+      "",
+      "## 7. Community & User Groups (Discord · Douyin · Xiaohongshu)",
+      "",
+      "- **Discord** (permanent invite; never expires, unlimited uses): https://discord.gg/hVPpAnChv7",
+      "- **Douyin group** (Chinese-speaking community): https://v.douyin.com/group/730667959339",
+      "- **Xiaohongshu group** (Chinese-speaking community): copy the invite block from [README · Community](https://github.com/MatsuriMW/obsidian-agent-deck#community) and open the Xiaohongshu app (valid until December 17).",
+      "- **GitHub**: ask questions or report issues in [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) and [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues).",
+      "",
+    ], lang).join("\n");
   }
 
   if (lang === "zh-TW") {
-    return [
+    return withShowcaseToc([
       "# Agent Deck · 新功能速覽與互動指南",
       "",
       "> [!info] 如何使用 Agent Deck？",
@@ -296,6 +359,28 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "在日記控制區的「**更多 → 工作日誌**」裡，現在可以直接切換產生 **日誌 / 週報 / 月報**：Agent Deck 會把所選時段的任務記錄（包含同一任務的多輪結論）整理成一篇連貫短文、不含任何隱藏註釋，存到 `` `Agent Deck/工作日志/` ``，並沿用你目前的日記命名格式自動取名與預覽（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若啟用 Periodic Notes 則跟隨週報/月報格式）。支援補寫往期，重生成時保留 `` `## 手写补充` `` 之後的手寫內容，也可在「設定 → 記錄 → 工作日誌」替換自訂提示詞。想讓自動記錄標題直接連向專案筆記？打開「**更多 → 自動記錄專案加雙鏈**」（或「設定 → 記錄 → 記錄規則細則」）開啟「**專案字首加雙鏈（`[[專案]]`）**」，新紀錄就會寫成 `` `[[專案]] -> 任務名` ``，同一彈窗也能按「僅目前日記 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自選往期」一鍵補齊舊日記，自動略過私密/排除筆記與含非法連結字元的名稱。在側欄 Agents 面板移出或停用的助手也會同步從 14 天統計圖圖例隱藏（柱體已記錄用時完整保留），頂部日記操作列上下間距也已統一對齊。",
       "",
       "- **立即試試**：點日記控制區的「更多 → 工作日誌」體驗日誌 / 週報 / 月報，或點「更多 → 自動記錄專案加雙鏈」開啟開關並補齊往期日記。",
+      "",
+      "### 任務優先順序、全小寫關鍵詞、Obsidian Tasks 語法相容、待派發佇列與定時任務",
+      "相容 **Obsidian Tasks** 外掛語法：直接讀取你在 Tasks 設定的自訂狀態符號（如 `[/]`、`[i]` 等），可在既有任務下掛載 AI 工作階段記錄並手動完成，同時完整保留到期/排程日期（`📅`）、重複規則（`🔁`）與手寫塊號。",
+      "",
+      "可用 `[#A]` / `[#B]` / `[#C]`（也支援簡寫 `A` / `B` / `C`）標記優先順序，搭配行內進度（`50%`）、全小寫關鍵詞（`todo` / `doing` / `done`）、複選框或編號列表拖曳派活，以及 `⌘⌥↓` / `Ctrl+Alt+↓` 快速成組：",
+      "",
+      "- TODO [#A] 高優先順序：中午前覆核發版阻塞項",
+      "- DOING [#B] 中優先順序：潤飾更新亮點說明 50%",
+      "- TODO [#C] 低優先順序：整理補充參考連結",
+      "- todo 練習全小寫關鍵詞：檢查閱讀檢視著色與圖示",
+      "- [ ] 練習複選框待辦（可直接拖曳到右側欄任意 AI 卡片派活）",
+      "- [ ] 練習 Obsidian Tasks 語法相容：保留自訂狀態、日期與重複規則 📅 2026-12-10 🔁 every week",
+      "1. 練習編號列表 A（框選 1 與 2 後按 `⌘⌥↓` / `Ctrl+Alt+↓` 一鍵縮排成組）",
+      "2. 練習編號列表 B（自動收進新建母項下層，不會打斷序號語義）",
+      "- todo4AI 練習待派發項目：停留在目前筆記時可直接在側欄頂部預覽待派發佇列（不必送出）",
+      "",
+      "開啟「**設定 → 委派 → 多任務與終端 → 日記任務定時派發**」後，定時排程只會掃描日記，因此下面三行放在本練習頁不會誤觸發，可放心查看語法或複製到目標日期日記中試用（錯過預約分鐘會翻為 `PAUSED` 並附帶 `⏰` 提示）：",
+      "",
+      "- TODO 09:00 @codex 核對昨日數據",
+      "- TODO [#A] 09:30 @claude 整理今日晨會重點",
+      "- TODO A 14:00 @codex",
+      "  - 結合 `[[雙鏈上下文協議]]` 檢查待處理風險並列出清單",
       "",
       "### 個人長期記憶全面升級：看得見的知識網路、輕鬆審閱與外部 AI 隨用隨查",
       "沉澱下來的偏好、專案經驗與常用規則會自動整理成簡短好讀的記憶卡片，在 Obsidian **關聯圖譜**裡連向對應主題、專案與原始日記；支援一鍵圖譜分組配色、衝突發現、表格瀏覽與過期自動歸檔恢復。在「記憶看板」裡可依狀態篩選或批次確認本人日誌記憶，點「逐條審閱」也能就地確認、拒絕與裁決衝突；派活時更精準挑出相關經驗，並支援外部 AI 按需查詢或提議補充記憶供你把關（仍為單檔模式時可先點「遷移到一文一條記憶庫（推薦）」啟用完整體驗）。",
@@ -403,29 +488,9 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "  - ✍️ 答：簡短直觀、多配圖，把複雜細節藏在後面就好。",
       "  - 💬 第1輪：已把開頭改成通俗直觀的說法，並補上重點配圖。",
       "",
-      "## 6. 任務優先順序、全小寫關鍵詞、待派發佇列與定時任務",
-      "",
-      "可用 `[#A]` / `[#B]` / `[#C]`（定時任務也支援簡寫 `A` / `B` / `C`）標記優先順序，搭配行內進度（`50%`）、全小寫關鍵詞（`todo` / `doing` / `done`）、複選框或編號列表拖曳派活，以及 `⌘⌥↓` / `Ctrl+Alt+↓` 快速成組：",
-      "",
-      "- TODO [#A] 高優先順序：中午前覆核發版阻塞項",
-      "- DOING [#B] 中優先順序：潤飾更新亮點說明 50%",
-      "- TODO [#C] 低優先順序：整理補充參考連結",
-      "- todo 練習全小寫關鍵詞：檢查閱讀檢視著色與圖示",
-      "- [ ] 練習複選框待辦（可直接拖曳到右側欄任意 AI 卡片派活）",
-      "1. 練習編號列表 A（框選 1 與 2 後按 `⌘⌥↓` / `Ctrl+Alt+↓` 一鍵縮排成組）",
-      "2. 練習編號列表 B（自動收進新建母項下層，不會打斷序號語義）",
-      "- todo4AI 練習待派發項目：停留在目前筆記時可直接在側欄頂部預覽待派發佇列（不必送出）",
-      "",
-      "開啟「**設定 → 委派 → 多任務與終端 → 日記任務定時派發**」後，定時排程只會掃描日記，因此下面三行放在本練習頁不會誤觸發，可放心查看語法或複製到目標日期日記中試用（錯過預約分鐘會翻為 `PAUSED` 並附帶 `⏰` 提示）：",
-      "",
-      "- TODO 09:00 @codex 核對昨日數據",
-      "- TODO [#A] 09:30 @claude 整理今日晨會重點",
-      "- TODO A 14:00 @codex",
-      "  - 結合 `[[雙鏈上下文協議]]` 檢查待處理風險並列出清單",
-      "",
       "---",
       "",
-      "## 7. 進階：多 AI 分批協作工作台（自動拆解、排批接力與失敗一鍵重派）",
+      "## 6. 進階：多 AI 分批協作工作台（自動拆解、排批接力與失敗一鍵重派）",
       "",
       "複雜任務可以直接在工作台拆成「第 1 / 2 / 3 批」交給不同 AI 助手分工合作，前一批完成後自動帶著摘要接力下一批並由管家總結驗收。支援偵測同批修改衝突並一鍵錯峰、自動避開未安裝或額度受限的助手；中途有人反問或失敗時會保留後續批次佇列，回答問題、換助手或點「重派失敗項」就能無縫接著往下跑。",
       "",
@@ -435,10 +500,22 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "",
       "- **立即試試**：點 Agent Deck 側欄頂部的「專案工作台」圖示、右鍵上方練習列點「在專案工作臺拆解並分配小隊」，或在指令面板執行 `開啟專案協作工作臺：小隊編排與拆解派發`。",
       "",
-    ].join("\n");
+      "---",
+      "",
+      "## 7. 用戶群與回饋（Discord · 抖音 · 小紅書）",
+      "",
+      "- **Discord**（永久邀請，不過期、不限次數）：https://discord.gg/hVPpAnChv7",
+      "- **抖音用戶群**：https://v.douyin.com/group/730667959339",
+      "- **小紅書「agent deck 螺旋日程用户群」**：複製下面整段，打開小紅書 App 就能加入（12 月 17 日截止）：",
+      "```",
+      "0【全部复制—打开🍠APP】 12月17日截止，\"agent deck螺旋日程用户群\"欢迎有缘人 CZ3798 :/#s🐂🥭😊😘😏🥒🥭🍟🍟😗🐱🍌",
+      "```",
+      "- 也可以繼續在 [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) 和 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提問與回饋。",
+      "",
+    ], lang).join("\n");
   }
 
-  return [
+  return withShowcaseToc([
     "# Agent Deck · 新功能速览与交互指南",
     "",
     "> [!info] 如何使用 Agent Deck？",
@@ -461,6 +538,28 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
     "在日记控制区的「**更多 → 工作日志**」里，现在可以直接切换生成 **日志 / 周报 / 月报**：Agent Deck 会把所选周期的任务记录（包含同一任务的多轮结论）整理成一篇连贯短文、不含任何隐藏注释，保存到 `` `Agent Deck/工作日志/` ``，并按当前日记命名格式自动取名与预览（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若启用 Periodic Notes 则跟随其周报/月报格式）。支持补写往期，再次生成时保留 `` `## 手写补充` `` 之后的手写内容，也可在「设置 → 记录 → 工作日志」替换自定义提示词。想让自动记录标题直接连向项目笔记？打开「**更多 → 自动记录项目加双链**」（或「设置 → 记录 → 记录规则细则」）开启「**项目前缀加双链（`[[项目]]`）**」，新记录就会写成 `` `[[项目]] -> 任务名` ``，同一弹窗还能按「仅当前日记 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自选往期」一键补齐已有日记，自动跳过私密/排除笔记与含非法链接字符的名称。在侧栏 Agents 面板移出或禁用的助手也会同步从 14 天统计图图例隐藏（柱体已记录用时完整保留），顶部日记操作栏上下间距也已统一对齐。",
     "",
     "- **立即试试**：点日记操作区的「更多 → 工作日志」体验日志 / 周报 / 月报，或点「更多 → 自动记录项目加双链」开启开关并补齐往期日记。",
+    "",
+    "### 任务优先级、全小写关键词、Obsidian Tasks 语法兼容、待派发队列与定时任务",
+    "兼容 **Obsidian Tasks** 插件语法：直接读取你在 Tasks 里配置的自定义状态符号（如 `[/]`、`[i]` 等），可在已有任务下追加 AI 会话记录并手动完成，同时完整保留到期/排程日期（`📅`）、重复规则（`🔁`）和手写块号。",
+    "",
+    "可用 `[#A]` / `[#B]` / `[#C]`（也支持简写 `A` / `B` / `C`）标记优先级，搭配行内进度（`50%`）、全小写关键词（`todo` / `doing` / `done`）、复选框或编号列表拖拽派活，以及 `⌘⌥↓` / `Ctrl+Alt+↓` 快速成组：",
+    "",
+    "- TODO [#A] 高优先级：中午前复核发版阻塞项",
+    "- DOING [#B] 中优先级：润色更新亮点说明 50%",
+    "- TODO [#C] 低优先级：整理补充参考链接",
+    "- todo 练习全小写关键词：检查阅读视图着色与图标",
+    "- [ ] 练习复选框待办（可直接拖拽到右侧栏任意 AI 卡片派活）",
+    "- [ ] 练习 Obsidian Tasks 语法兼容：保留自定义状态、日期与重复规则 📅 2026-12-10 🔁 every week",
+    "1. 练习编号列表 A（框选 1 与 2 后按 `⌘⌥↓` / `Ctrl+Alt+↓` 一键缩排成组）",
+    "2. 练习编号列表 B（自动收进新建母项下层，不会打断序号语义）",
+    "- todo4AI 练习待派发项目：停留在当前笔记时可直接在侧栏顶部预览待派发队列（不必发送）",
+    "",
+    "开启「**设置 → 委派 → 多任务与终端 → 日记任务定时派发**」后，定时调度只会扫描日记，因此下面三行放在本练习页不会误触发，可放心查看语法或复制到目标日期日记中试用（错过预约分钟会翻为 `PAUSED` 并附带 `⏰` 提示）：",
+    "",
+    "- TODO 09:00 @codex 核对昨日数据",
+    "- TODO [#A] 09:30 @claude 整理今日晨会要点",
+    "- TODO A 14:00 @codex",
+    "  - 结合 `[[双链上下文协议]]` 检查待处理风险并列出清单",
     "",
     "### 个人长期记忆全面升级：看得见的知识网络、轻松审阅与外部 AI 随用随查",
     "沉淀下来的偏好、项目经验与常用规则会自动整理成简短好读的记忆卡片，在 Obsidian **关系图谱**里连向对应主题、项目与原始日记；支持一键图谱分组配色、冲突发现、表格浏览与过期自动归档恢复。在「记忆看板」里可按状态筛选或批量确认本人日志记忆，点「逐条审阅」也能就地确认、拒绝与裁决冲突；派活时更精准挑出相关经验，并支持外部 AI 按需查询或提议补充记忆供你把关（仍为单文件模式时可先点「迁移到一文一条记忆库（推荐）」启用完整体验）。",
@@ -568,29 +667,9 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
     "  - ✍️ 答：简短直观、多配图，把复杂细节藏在后面就好。",
     "  - 💬 第1轮：已把开头改成通俗直观的说法，并补上重点配图。",
     "",
-    "## 6. 任务优先级、全小写关键词、待派发队列与定时任务",
-    "",
-    "可用 `[#A]` / `[#B]` / `[#C]`（定时任务也支持简写 `A` / `B` / `C`）标记优先级，搭配行内进度（`50%`）、全小写关键词（`todo` / `doing` / `done`）、复选框或编号列表拖拽派活，以及 `⌘⌥↓` / `Ctrl+Alt+↓` 快速成组：",
-    "",
-    "- TODO [#A] 高优先级：中午前复核发版阻塞项",
-    "- DOING [#B] 中优先级：润色更新亮点说明 50%",
-    "- TODO [#C] 低优先级：整理补充参考链接",
-    "- todo 练习全小写关键词：检查阅读视图着色与图标",
-    "- [ ] 练习复选框待办（可直接拖拽到右侧栏任意 AI 卡片派活）",
-    "1. 练习编号列表 A（框选 1 与 2 后按 `⌘⌥↓` / `Ctrl+Alt+↓` 一键缩排成组）",
-    "2. 练习编号列表 B（自动收进新建母项下层，不会打断序号语义）",
-    "- todo4AI 练习待派发项目：停留在当前笔记时可直接在侧栏顶部预览待派发队列（不必发送）",
-    "",
-    "开启「**设置 → 委派 → 多任务与终端 → 日记任务定时派发**」后，定时调度只会扫描日记，因此下面三行放在本练习页不会误触发，可放心查看语法或复制到目标日期日记中试用（错过预约分钟会翻为 `PAUSED` 并附带 `⏰` 提示）：",
-    "",
-    "- TODO 09:00 @codex 核对昨日数据",
-    "- TODO [#A] 09:30 @claude 整理今日晨会要点",
-    "- TODO A 14:00 @codex",
-    "  - 结合 `[[双链上下文协议]]` 检查待处理风险并列出清单",
-    "",
     "---",
     "",
-    "## 7. 进阶：多 AI 分批协作工作台（自动拆解、排批接力与失败一键重派）",
+    "## 6. 进阶：多 AI 分批协作工作台（自动拆解、排批接力与失败一键重派）",
     "",
     "复杂任务可以直接在工作台拆成「第 1 / 2 / 3 批」交给不同 AI 助手分工合作，前一批完成后自动带着摘要接力下一批并由管家总结验收。支持检测同批修改冲突并一键错峰、自动避开未安装或额度受限的助手；中途有人反问或失败时会保留后续批次队列，回答问题、换助手或点「重派失败项」就能无缝接着往下跑。",
     "",
@@ -600,5 +679,17 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
     "",
     "- **立即试试**：点 Agent Deck 侧栏顶部的「项目工作台」图标、右键上方练习行点「在项目工作台拆解并分配小队」，或在命令面板运行 `打开项目协作工作台：小队编排与拆解派发`。",
     "",
-  ].join("\n");
+    "---",
+    "",
+    "## 7. 用户群与反馈（Discord · 抖音 · 小红书）",
+    "",
+    "- **Discord**（永久邀请，不过期、不限次数）：https://discord.gg/hVPpAnChv7",
+    "- **抖音用户群**：https://v.douyin.com/group/730667959339",
+    "- **小红书「agent deck 螺旋日程用户群」**：复制下面整段，打开小红书 App 就能加入（12 月 17 日截止）：",
+    "```",
+    "0【全部复制—打开🍠APP】 12月17日截止，\"agent deck螺旋日程用户群\"欢迎有缘人 CZ3798 :/#s🐂🥭😊😘😏🥒🥭🍟🍟😗🐱🍌",
+    "```",
+    "- 也可以继续在 [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) 和 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提问和反馈。",
+    "",
+  ], lang).join("\n");
 }

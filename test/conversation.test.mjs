@@ -55,6 +55,11 @@ test('conversation: DSH runtime context and skill catalogs are not user messages
  assert.deepEqual(conversationMessages('dsh',lines(records)).map(m=>m.text),['真实问题','真实回答']);
 });
 
+test('conversation: Windows reserved titles and trailing dots never produce unsafe archive paths',()=>{
+ const conPath=conversationPath({agent:'codex',sid:'win-con-1',title:'CON. '});
+ assert.ok(conPath.startsWith('Agent Deck/Conversations/CON_-codex-'),conPath);
+});
+
 test('conversation: archive refresh appends later turns and preserves notes outside generated region',async()=>{
  const files=new Map();const session={agent:'dsh',sid:'update-test',title:'Test'};
  const conversation=[{role:'user',text:'first'},{role:'assistant',text:'one'}];

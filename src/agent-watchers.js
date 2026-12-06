@@ -55,7 +55,7 @@ export function closeAgentWatcher(plugin, key) {
   plugin[watcherKey] = null;
 }
 
-export function watchAgentDir(plugin, key, dir, agent) {
+export function watchAgentDir(plugin, key, dir, agent, { watch = fs.watch } = {}) {
   if (!dir || !fs.existsSync(dir)) return;
   const timerKey = `_${key}WatchTimer`;
   const watcherKey = `_${key}Watcher`;
@@ -69,7 +69,12 @@ export function watchAgentDir(plugin, key, dir, agent) {
     }, 350);
   };
   try {
-    plugin[watcherKey] = fs.watch(dir, { persistent: false }, schedule);
+    const watcher = watch(dir, { persistent: false }, schedule);
+    watcher?.on?.("error", () => {
+      if (plugin[watcherKey] === watcher) closeAgentWatcher(plugin, key);
+      else { try { watcher.close?.(); } catch { /* ignore */ } }
+    });
+    plugin[watcherKey] = watcher;
   } catch { /* ignore unsupported fs.watch */ }
 }
 
@@ -171,11 +176,18 @@ export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = 
     const watchOpts = (process.platform === "darwin" || process.platform === "win32")
       ? { persistent: false, recursive: true }
       : { persistent: false };
+    const attachWatcher = (w) => {
+      watchers.set(entry.id, w);
+      w?.on?.("error", () => {
+        try { w.close?.(); } catch { /* ignore */ }
+        if (watchers.get(entry.id) === w) watchers.delete(entry.id);
+      });
+    };
     try {
-      watchers.set(entry.id, fs.watch(watchDir, watchOpts, schedule));
+      attachWatcher(fs.watch(watchDir, watchOpts, schedule));
     } catch {
       if (watchOpts.recursive) {
-        try { watchers.set(entry.id, fs.watch(watchDir, { persistent: false }, schedule)); } catch { /* ignore */ }
+        try { attachWatcher(fs.watch(watchDir, { persistent: false }, schedule)); } catch { /* ignore */ }
       }
     }
   }

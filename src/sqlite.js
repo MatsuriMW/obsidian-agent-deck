@@ -64,12 +64,34 @@ export function hasNonEmptyWal(dbPath) {
   return false;
 }
 
+function stripWinLongPrefixPosix(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^(?:\\\\\?\\UNC\\|\/\/\?\/UNC\/)/i.test(s)) return "//" + s.slice(8);
+  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
+}
+
+function readSqliteEnvPath(env = process.env, platform = process.platform) {
+  if (!env || typeof env !== "object") return "";
+  if (platform !== "win32") return String(env.PATH || "");
+  let value = "";
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === "path" && env[key]) value = String(env[key]);
+  }
+  return value || String(env.PATH || "");
+}
+
 export function toSqliteUriPath(dbPath) {
-  let real = dbPath;
-  try { real = fs.realpathSync(dbPath); } catch { real = path.resolve(dbPath); }
-  const normalized = real.replace(/\\/g, "/");
-  const prefixed = normalized.startsWith("/") ? normalized : `/${normalized}`;
-  const encoded = prefixed
+  const raw = String(dbPath || "").trim();
+  const isWinLiteral = /^(?:\\\\\?\\|\/\/\?\/|[a-z]:[\\/]|\\\\)/i.test(raw);
+  let real = raw;
+  try { real = fs.realpathSync(raw); } catch { real = isWinLiteral ? raw : path.resolve(raw); }
+  const normalized = stripWinLongPrefixPosix(real).replace(/\\/g, "/");
+  const isUnc = normalized.startsWith("//");
+  const uriTarget = isUnc
+    ? normalized.slice(2)
+    : (normalized.startsWith("/") ? normalized : `/${normalized}`);
+  const encoded = uriTarget
     .replace(/%/g, "%25")
     .replace(/\?/g, "%3F")
     .replace(/#/g, "%23")
@@ -77,13 +99,19 @@ export function toSqliteUriPath(dbPath) {
   return `file://${encoded}?immutable=1`;
 }
 
+const quoteWinCmdArg = (arg) => {
+  const s = String(arg ?? "");
+  return /[\s"&|<>^()%!]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
 export function resolveSqliteBinary({ env = process.env, platform = process.platform, homeDir = os.homedir() } = {}) {
   if (cachedBin && fs.existsSync(cachedBin)) return cachedBin;
   const names = platform === "win32" ? ["sqlite3.exe", "sqlite3.cmd", "sqlite3"] : ["sqlite3"];
   const dirs = [];
   if (platform !== "win32") dirs.push("/usr/bin", "/opt/homebrew/bin", "/usr/local/bin");
-  for (const entry of String(env.PATH || "").split(path.delimiter).filter(Boolean)) {
-    dirs.push(entry);
+  const delim = platform === "win32" ? ";" : ":";
+  for (const entry of readSqliteEnvPath(env, platform).split(delim).filter(Boolean)) {
+    dirs.push(platform === "win32" ? entry.trim().replace(/^"(.*)"$/, "$1") : entry);
   }
   if (platform === "win32") {
     dirs.push(
@@ -93,8 +121,8 @@ export function resolveSqliteBinary({ env = process.env, platform = process.plat
       path.join(env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local"), "Microsoft", "WinGet", "Links"),
     );
   }
-  for (const dir of dirs) {
-    for (const name of names) {
+  for (const name of names) {
+    for (const dir of dirs) {
       const candidate = path.join(dir, name);
       try {
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -130,11 +158,14 @@ function openNodeSqliteReadOnly(DatabaseSync, dbPath, busyTimeout) {
 }
 
 function execSqliteCliArgs(bin, args, { timeout, maxBuffer }) {
+  const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(String(bin || ""));
+  const cmdBin = isWinCmd ? quoteWinCmdArg(bin) : bin;
+  const cmdArgs = isWinCmd ? args.map(quoteWinCmdArg) : args;
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout, maxBuffer, windowsHide: true }, (err, out) => {
+    execFile(cmdBin, cmdArgs, { timeout, maxBuffer, shell: isWinCmd, windowsHide: true }, (err, out) => {
       if (err) return reject(err);
       try {
-        const parsed = JSON.parse(String(out || "").trim() || "[]");
+        const parsed = JSON.parse(String(out || "").replace(/^\uFEFF/, "").trim() || "[]");
         resolve(Array.isArray(parsed) ? parsed : []);
       } catch (e) {
         reject(e);
@@ -212,12 +243,15 @@ export function querySqliteRowsSync(dbPath, sql, { timeout = 5000, useNodeSqlite
     }
   }
   try {
+    const bin = sqliteBin || resolveSqliteBinary();
+    const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(String(bin || ""));
+    const args = ["-json", "-cmd", ".timeout 2000", dbPath, `PRAGMA query_only = ON; ${sql}`];
     const out = execFileSync(
-      sqliteBin || resolveSqliteBinary(),
-      ["-json", "-cmd", ".timeout 2000", dbPath, `PRAGMA query_only = ON; ${sql}`],
-      { encoding: "utf8", timeout, windowsHide: true },
+      isWinCmd ? quoteWinCmdArg(bin) : bin,
+      isWinCmd ? args.map(quoteWinCmdArg) : args,
+      { encoding: "utf8", timeout, shell: isWinCmd, windowsHide: true },
     );
-    const parsed = JSON.parse(String(out || "").trim() || "[]");
+    const parsed = JSON.parse(String(out || "").replace(/^\uFEFF/, "").trim() || "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch (err) {
     if (throwOnError) throw err;

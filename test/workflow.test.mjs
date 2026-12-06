@@ -1,5 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { destinations, defaultDestination, activeJob, canOpenClient, executionStatus, workspaceLabel } from '../src/workflow.js';
+
+test("workflow", async () => {
 assert.deepEqual(destinations('antigravity').map(x=>x.id),['background','terminal']);
 assert.deepEqual(destinations('opencode').map(x=>x.id),['desktop','background','terminal']);
 assert.deepEqual(destinations('qoder').map(x=>x.id),['desktop','background','terminal']);
@@ -19,3 +22,4 @@ console.log('PASS destinations expose real capabilities and honest lifecycle sta
 
 assert.equal(workspaceLabel('/Users/me/claude/agent-deck'),'agent-deck');
 assert.equal(workspaceLabel('/Documents/Codex/1-5031567a-cc11-4b71-a9ec-8a290ee39dc9'),'会话工作区');
+});

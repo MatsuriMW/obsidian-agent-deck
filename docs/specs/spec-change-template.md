@@ -5,7 +5,7 @@
 - **范围与路由**：对应 Linear `MAT-xxx` / 涉及 Spec / 明确边界外不做的事项（路由表见 [`../../AGENTS.md`](../../AGENTS.md)）
 - **架构与模块边界**：
   - [ ] 补丁位于根因所属模块，已在根因层补回归测试并从正常入口验证；改动共享行为时，已验证受影响的调用入口；临时兼容分支收口在适配器/桥接层并注明触发与移除条件。
-  - [ ] 增删或重命名 `src/` 模块已同步 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)（通过 `test/architecture-refactor.test.mjs` 100% 校验）
+  - [ ] 增删或重命名 `src/` 模块已同步 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)（通过 `scripts/lint-arch.mjs` 100% 校验）
   - [ ] `src/` 全图保持 **0 循环依赖**；`src/context-core/` 保持零 Obsidian / Electron / `@codemirror/*` / `i18n.js` 边界
   - [ ] 跨平台路径/原子写走 [`src/platform.js`](../../src/platform.js)，剪贴板/外链/配置目录走 [`src/host-bridge.js`](../../src/host-bridge.js)，子进程走 [`src/security.js`](../../src/security.js)
 - **数据、契约与版本门禁**：

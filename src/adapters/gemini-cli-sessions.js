@@ -317,11 +317,13 @@ export function parseGeminiCliSession(rawText, fallback = {}) {
 }
 
 export function buildGeminiCliConversation(source) {
-  const filePath = String(source || "").split("#")[0];
+  const s = String(source || "");
+  const hashIdx = s.lastIndexOf("#");
+  const filePath = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
   if (!filePath) return [];
   let rawText = "";
   try { rawText = fs.readFileSync(filePath, "utf8"); } catch { return []; }
-  const parsed = parseGeminiCliSession(rawText, { filePath, isJsonl: filePath.endsWith(".jsonl") });
+  const parsed = parseGeminiCliSession(rawText, { filePath, isJsonl: filePath.toLowerCase().endsWith(".jsonl") });
   if (!parsed) return [];
   const out = [];
   for (const e of parsed.entries) {

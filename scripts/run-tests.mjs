@@ -109,50 +109,56 @@ export const nodeTestBatches = [
   ["e2e-refactor-flows.test.mjs"],
   ["driver-contract.test.mjs"],
   ["kernel-context.test.mjs"],
+  [
+    "journal-archive.test.mjs",
+    "organize-journal.test.mjs",
+    "region-frame.test.mjs",
+    "journal-layout.test.mjs",
+    "bounded-journal.test.mjs",
+    "journal-organizer.test.mjs",
+    "autolog.test.mjs",
+    "done-flip.test.mjs",
+    "bind.test.mjs",
+    "brief-record.test.mjs",
+    "conclusion-record.test.mjs",
+    "task-status.test.mjs",
+    "block-ids.test.mjs",
+  ],
+  [
+    "attention.test.mjs",
+    "workflow.test.mjs",
+    "workflow-delegation.test.mjs",
+    "project-dispatch.test.mjs",
+    "delegation-context.test.mjs",
+    "dsh-rounds.test.mjs",
+    "models.test.mjs",
+    "terminals.test.mjs",
+    "project-folders.test.mjs",
+    "project-label.test.mjs",
+    "confirm-send.test.mjs",
+    "startup.test.mjs",
+    "usage-cache.test.mjs",
+  ],
+  [
+    "ai-records.test.mjs",
+    "log-detail.test.mjs",
+    "menubar-agents.test.mjs",
+    "fold-actions.test.mjs",
+    "i18n.test.mjs",
+    "errors-i18n.test.mjs",
+    "record-refresh.test.mjs",
+    "record-views.test.mjs",
+    "view-refresh.test.mjs",
+    "agent-cards.test.mjs",
+    "card-scan.test.mjs",
+    "keyword-style.test.mjs",
+    "record-icons.test.mjs",
+    "editor-drop.test.mjs",
+    "windows-compat.test.mjs",
+  ],
 ];
 
-export const standaloneTests = [
-  "journal-archive.test.mjs",
-  "organize-journal.test.mjs",
-  "region-frame.test.mjs",
-  "attention.test.mjs",
-  "workflow.test.mjs",
-  "workflow-delegation.test.mjs",
-  "project-dispatch.test.mjs",
-  "delegation-context.test.mjs",
-  "brief-record.test.mjs",
-  "conclusion-record.test.mjs",
-  "bind.test.mjs",
-  "dsh-rounds.test.mjs",
-  "autolog.test.mjs",
-  "models.test.mjs",
-  "terminals.test.mjs",
-  "ai-records.test.mjs",
-  "log-detail.test.mjs",
-  "task-status.test.mjs",
-  "block-ids.test.mjs",
-  "menubar-agents.test.mjs",
-  "fold-actions.test.mjs",
-  "project-folders.test.mjs",
-  "i18n.test.mjs",
-  "errors-i18n.test.mjs",
-  "done-flip.test.mjs",
-  "usage-cache.test.mjs",
-  "startup.test.mjs",
-  "record-refresh.test.mjs",
-  "record-views.test.mjs",
-  "view-refresh.test.mjs",
-  "project-label.test.mjs",
-  "confirm-send.test.mjs",
-  "agent-cards.test.mjs",
-  "card-scan.test.mjs",
-  "journal-layout.test.mjs",
-  "bounded-journal.test.mjs",
-  "journal-organizer.test.mjs",
-  "keyword-style.test.mjs",
-  "record-icons.test.mjs",
-  "editor-drop.test.mjs",
-];
+export const standaloneTests = [];
 
 function run(args) {
   // Tests that initialize their own Git repositories must not inherit a hook's worktree or index.
@@ -160,7 +166,11 @@ function run(args) {
   execFileSync(process.execPath, args, { stdio: ["ignore", "inherit", "inherit"], cwd: ROOT, env });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+const sameEntryFile = (a, b) => (process.platform === "win32"
+  ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+  : path.resolve(a) === path.resolve(b));
+
+if (process.argv[1] && sameEntryFile(process.argv[1], fileURLToPath(import.meta.url))) {
   for (const batch of nodeTestBatches) {
     run(["--test", ...batch.map((f) => path.join("test", f))]);
   }

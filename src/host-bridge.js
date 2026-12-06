@@ -2,7 +2,7 @@
 // Isolates Electron `remote` / `shell` / `clipboard` and Obsidian host metadata (`isDesktopHost`, `configDir`).
 
 import { execFile } from "node:child_process";
-import { toFileUrl } from "./platform.js";
+import { toFileUrl, toWinNativePath } from "./platform.js";
 
 /**
  * Safely resolve Electron renderer/main module when running inside Obsidian or an Electron host.
@@ -31,6 +31,12 @@ export function getElectronRemote() {
  */
 export function isDesktopHost(app) {
   return Boolean(app?.isDesktopHost);
+}
+
+/** Whether the primary platform modifier key is held (`Cmd` on macOS, `Ctrl`/`Meta` on Windows & Linux). */
+export function isPrimaryMod(event, platform = process.platform) {
+  if (!event) return false;
+  return platform === "darwin" ? Boolean(event.metaKey) : Boolean(event.ctrlKey || event.metaKey);
 }
 
 export function hostManagesPluginUpdates(app) {
@@ -131,9 +137,29 @@ export function vaultBasePath(app) {
 }
 
 /**
- * Open an external URL or custom protocol deep link via host capability, Electron shell, or OS launcher.
+ * Build safe non-quoting PowerShell invocation args/env for opening external URLs on Windows.
  */
-export function openExternal(url, { app = null, platform = process.platform } = {}) {
+export function winOpenExternalSpec(target, baseEnv = process.env) {
+  return {
+    file: "powershell.exe",
+    args: ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", "Start-Process -FilePath $env:AD_OPEN_URL"],
+    options: { windowsHide: true, env: { ...baseEnv, AD_OPEN_URL: String(target || "") } },
+  };
+}
+
+function dispatchOsOpen(target, platform, execFileFn, cb) {
+  if (platform === "win32") {
+    const spec = winOpenExternalSpec(target);
+    return execFileFn(spec.file, spec.args, spec.options, cb);
+  }
+  if (platform === "darwin") return execFileFn("/usr/bin/open", [target], cb);
+  return execFileFn("xdg-open", [target], cb);
+}
+
+/**
+ * Open an external URL or custom protocol deep link via host capability, Electron `shell`, or OS launcher.
+ */
+export function openExternal(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
   if (!target) return false;
   try {
@@ -150,9 +176,7 @@ export function openExternal(url, { app = null, platform = process.platform } = 
     }
   } catch { /* not electron */ }
   try {
-    if (platform === "win32") execFile("cmd.exe", ["/c", "start", "", target], { windowsHide: true }, () => {});
-    else if (platform === "darwin") execFile("/usr/bin/open", [target], () => {});
-    else execFile("xdg-open", [target], () => {});
+    dispatchOsOpen(target, platform, execFileFn, () => {});
     return true;
   } catch {
     return false;
@@ -162,7 +186,7 @@ export function openExternal(url, { app = null, platform = process.platform } = 
 /**
  * Open an external URL or custom protocol deep link and resolve whether dispatch succeeded.
  */
-export function openExternalAsync(url, { app = null, platform = process.platform } = {}) {
+export function openExternalAsync(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
   if (!target) return Promise.resolve(false);
   try {
@@ -177,22 +201,16 @@ export function openExternalAsync(url, { app = null, platform = process.platform
     }
   } catch { /* not electron */ }
   return new Promise((resolve) => {
-    try {
-      const done = (err) => resolve(!err);
-      if (platform === "win32") execFile("cmd.exe", ["/c", "start", "", target], { windowsHide: true }, done);
-      else if (platform === "darwin") execFile("/usr/bin/open", [target], done);
-      else execFile("xdg-open", [target], done);
-    } catch {
-      resolve(false);
-    }
+    try { dispatchOsOpen(target, platform, execFileFn, (err) => resolve(!err)); }
+    catch { resolve(false); }
   });
 }
 
 /**
  * Reveal or open a local file/directory path via host bridge, Electron `shell.openPath`, or `file://` URL.
  */
-export function openLocalPath(targetPath, { app = null } = {}) {
-  const target = String(targetPath || "").trim();
+export function openLocalPath(targetPath, { app = null, platform = process.platform } = {}) {
+  const target = toWinNativePath(String(targetPath || "").trim(), platform);
   if (!target) return false;
   try {
     if (typeof app?.hostBridge?.openPath === "function") {
@@ -248,11 +266,11 @@ export function canPickNativeFolder({ app = null } = {}) {
 /**
  * Open a native directory picker dialog and return the normalized selected folder path (or `""`).
  */
-export async function pickNativeFolder(defaultPath = "", { app = null, normalize = null, exists = null } = {}) {
+export async function pickNativeFolder(defaultPath = "", { app = null, normalize = null, exists = null, platform = process.platform } = {}) {
   const normFn = typeof normalize === "function" ? normalize : (p) => String(p || "").trim();
   const existsFn = typeof exists === "function" ? exists : () => true;
   const normDefault = normFn(defaultPath);
-  const effectiveDefault = normDefault && existsFn(normDefault) ? normDefault : "";
+  const effectiveDefault = normDefault && existsFn(normDefault) ? toWinNativePath(normDefault, platform) : "";
 
   try {
     if (typeof app?.hostBridge?.pickFolder === "function") {

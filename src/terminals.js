@@ -6,7 +6,7 @@ import os from "os";
 import { randomBytes } from "crypto";
 import { spawn, execFile } from "child_process";
 import { appleScriptString, safeWarpConfigName } from "./security.js";
-import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir } from "./platform.js";
+import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, toWinNativePath } from "./platform.js";
 import { openExternalAsync } from "./host-bridge.js";
 import { t } from "./i18n.js";
 
@@ -250,10 +250,9 @@ export function createTerminalController(overrides = {}) {
           `/usr/bin/${name}`,
         );
       }
-      const pathDirs = String(env.PATH || "").split(pathImpl.delimiter).filter(Boolean);
-      for (const d of pathDirs) {
-        const dir = platform === "win32" ? d.replace(/^"(.*)"$/, "$1") : d;
-        if (dir) candidates.push(pathImpl.join(dir, name));
+      const pathDirs = splitEnvPath(readEnvPath(env, platform), platform);
+      for (const dir of pathDirs) {
+        candidates.push(pathImpl.join(dir, name));
       }
     }
     return candidates.find((p) => existsSync(p)) || "";
@@ -377,8 +376,8 @@ export function createTerminalController(overrides = {}) {
 
   function openWindowsHost(dir, args) {
     const wt = findWinBin("wt.exe");
-    return !!((wt && execDetached(wt, ["-d", dir, ...args], { cwd: dir }))
-      || execDetached("cmd.exe", ["/d", "/c", "start", "", ...args], { cwd: dir }));
+    return !!((wt && execDetached(wt, ["-d", dir, ...args], { cwd: dir, windowsHide: true }))
+      || execDetached("cmd.exe", ["/d", "/c", "start", "", ...args], { cwd: dir, windowsHide: true }));
   }
 
   async function openWslTmux(bin, dir, title, args, background) {
@@ -490,7 +489,7 @@ export function createTerminalController(overrides = {}) {
     const dir = cwd && existsSync(cwd) ? cwd : home();
     const cleanTitle = sanitizeTitle(title, "Claude");
     if (platform === "win32") {
-      return openWindowsTerminal(command, String(dir).replace(/\//g, "\\"), which, cleanTitle, background);
+      return openWindowsTerminal(command, toWinNativePath(dir, "win32"), which, cleanTitle, background);
     }
 
     const term = await pickTerminal(which);

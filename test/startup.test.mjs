@@ -1,4 +1,5 @@
 // Exercise the real plugin lifecycle and lineMap, with only Obsidian/UI surfaces stubbed.
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +9,8 @@ import { ingestClaudeLine, ingestWorkbuddyLine, ingestAntigravityLine, extractAn
 import { inferWorkspaceRoot, projectName } from '../src/readers.js';
 import { SessionTitleManager, parseSessionTitleReply } from '../src/session-titles.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
+
+test("startup", async () => {
 const {default: AgentDeckPlugin, AgentUsage, UsageStore, installRuntimeMemoryScripts} = await loadPluginBundle(
   "export {default} from './src/main.js'; export {AgentUsage, UsageStore} from './src/readers.js'; export {installRuntimeMemoryScripts} from './src/memory-commands.js';",
 );
@@ -412,3 +415,4 @@ console.log('PASS startup barrier, unload during restore, shared live snapshot, 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+});

@@ -4,7 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawn, execFile } from "node:child_process";
-import { agentDeckHomeDir, expandHome, stripWinLongPrefix } from "./platform.js";
+import { agentDeckHomeDir, expandHome, isPathInsideDir, stripBom, stripWinLongPrefix, writeAtomicSync } from "./platform.js";
 
 export const DEFAULT_SECRETS_FILE = () => path.join(agentDeckHomeDir(), "secrets.json");
 
@@ -29,7 +29,7 @@ export function redactSecrets(value) {
 
 function readSecretsMap(secretsFile = DEFAULT_SECRETS_FILE()) {
   try {
-    const raw = fs.readFileSync(secretsFile, "utf8");
+    const raw = stripBom(fs.readFileSync(secretsFile, "utf8"));
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   } catch {
@@ -67,7 +67,7 @@ export function saveExternalSecret(name, value, { secretsFile = DEFAULT_SECRETS_
   const nextVal = String(value || "").trim();
   if (nextVal) map[key] = nextVal;
   else delete map[key];
-  fs.writeFileSync(secretsFile, JSON.stringify(map, null, 2) + "\n", { mode: 0o600 });
+  writeAtomicSync(secretsFile, JSON.stringify(map, null, 2) + "\n", 0o600);
   try { fs.chmodSync(secretsFile, 0o600); } catch { /* Windows ignores POSIX mode */ }
   return secretsFile;
 }
@@ -83,34 +83,20 @@ const HIGH_RISK_SHELL_RE = [
 
 const SENSITIVE_PATH_RE = /(?:^|[\\/])(?:\.ssh|\.aws|\.gnupg|\.kube|secrets\.json|\.env(?:\.[^\\/\s]+)?)(?:$|[\\/])|^\/etc\/(?:passwd|shadow|sudoers)$/i;
 
-function realResolved(p) {
-  const cleaned = stripWinLongPrefix(p, { uncStyle: "posix" });
-  const winDrive = /^[a-z]:[\\/]/i.test(cleaned) || cleaned.startsWith("//");
-  const abs = (process.platform === "win32" || !winDrive) ? path.resolve(cleaned) : cleaned;
-  let real = abs;
-  try {
-    const fn = fs.realpathSync?.native || fs.realpathSync;
-    real = stripWinLongPrefix(fn(abs), { uncStyle: "posix" });
-  } catch { /* non-existent target uses cleaned/resolved path */ }
-  const slash = real.replace(/\\/g, "/");
-  return /^[a-z]:\//i.test(slash) ? slash[0].toUpperCase() + slash.slice(1) : slash;
-}
-
 function normalizeRoot(dir) {
-  const s = String(dir || "").trim();
-  return s ? realResolved(s) : "";
+  return stripWinLongPrefix(String(dir || "").trim(), { uncStyle: "posix" });
 }
 
 function isInsideRoot(targetPath, root) {
   if (!targetPath || !root) return false;
-  const real = realResolved(targetPath);
-  const isWinPair = process.platform === "win32" || (/^(?:[a-z]:\/|\/\/)/i.test(real) && /^(?:[a-z]:\/|\/\/)/i.test(root));
-  if (isWinPair) {
-    const rel = path.posix.relative(root.toLowerCase(), real.toLowerCase());
-    return rel === "" || (!rel.startsWith("..") && !path.posix.isAbsolute(rel));
-  }
-  const rel = path.relative(root, real);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  const cleanTarget = stripWinLongPrefix(targetPath, { uncStyle: "posix" });
+  const cleanRoot = stripWinLongPrefix(root, { uncStyle: "posix" });
+  const isWinPair = process.platform === "win32"
+    || (/^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(cleanTarget) && /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(cleanRoot));
+  return isPathInsideDir(cleanTarget, cleanRoot, {
+    allowSame: true,
+    platform: isWinPair ? "win32" : process.platform,
+  });
 }
 
 function extractToolPaths(toolCall) {
@@ -239,15 +225,20 @@ export function safeWarpConfigName(seed = "") {
   return slug ? `agent-deck-${slug}-${stamp}` : `agent-deck-${stamp}`;
 }
 
+/** Quote an argument safely for Windows `cmd.exe` (`.cmd`/`.bat` shims), preserving trailing backslashes. */
+export function quoteWinCmdArg(value) {
+  const str = String(value ?? "").replace(/[\r\n\0]+/g, " ");
+  if (str === "" || /[\s"&|<>^()%!;,=]/.test(str)) {
+    return `"${str.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+  }
+  return str;
+}
+
 /** Spawn a CLI binary safely, quoting arguments for Windows .cmd/.bat shims. */
 export function spawnCli(bin, args = [], opts = {}) {
   const b = String(bin || "");
   if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(b)) {
-    const q = (s) => {
-      const str = String(s ?? "");
-      return /[\s"&|<>^()%]/.test(str) || str === "" ? `"${str.replace(/"/g, '\\"')}"` : str;
-    };
-    return spawn(q(b), args.map(q), { ...opts, shell: true, windowsHide: true });
+    return spawn(quoteWinCmdArg(b), args.map(quoteWinCmdArg), { ...opts, shell: true, windowsHide: true });
   }
   if (process.platform === "win32") {
     return spawn(b, args, { windowsHide: true, ...opts });

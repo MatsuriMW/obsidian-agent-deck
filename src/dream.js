@@ -246,9 +246,9 @@ export class Dreaming {
   writeEntry(memory, evidence = [], state = "有效") { return writeDreamEntry(this, memory, evidence, state); }
 
   isEntryPath(path) {
-    const p = String(path || "");
+    const p = String(path || "").replace(/\\/g, "/");
     const prefix = `${this.dir}/`;
-    return p.startsWith(prefix) && p.endsWith(".md") && !isReservedMemoryFile(p) && !p.slice(prefix.length).includes("/");
+    return p.startsWith(prefix) && /\.md$/i.test(p) && !isReservedMemoryFile(p) && !p.slice(prefix.length).includes("/");
   }
 
   async readExtractionRules() {
@@ -665,7 +665,7 @@ export class Dreaming {
         };
         const merge = (current) => {
           const { existing, fresh, replaced } = plan(current);
-          const lines = current.split("\n");
+          const lines = current.split(/\r?\n/);
           for (const e of [...existing].reverse()) if (e.state === "有效" && replaced.has(e.id)) {
             const updated = e.body.replace(/\n {2}- 状态：有效/, "");
             lines.splice(e.line, e.end - e.line, ...updated.split("\n"), "  - 状态：已被替代");

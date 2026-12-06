@@ -1,7 +1,9 @@
 // 多步轮次：上一轮最后那句话不能漏进下一轮的结论；没有文字的轮次结论为空。
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { startRound, finishRound, ingestDshLine } from '../src/agent-ingestors.js';
 
+test("dsh rounds", async () => {
 // 1) startRound 换轮时把 live 上的上轮文本清掉
 {
   const fc = {};
@@ -98,3 +100,4 @@ import { startRound, finishRound, ingestDshLine } from '../src/agent-ingestors.j
   assert.equal(findSessionTask(note, '99999999-0000-0000-0000-000000000000'), null);
 }
 console.log('PASS dsh rounds + session ownership');
+});

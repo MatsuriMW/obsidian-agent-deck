@@ -1,3 +1,4 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,8 @@ import { Delegator, freshTaskText, blockAt, ancestorLines, delegationText } from
 import { DEFAULTS, deepMerge } from '../src/constants.js';
 import { archiveConversation } from '../src/conversation.js';
 import { writeMockNodeBin, cleanupDelegatorDir } from './helpers/mock-cli.mjs';
+
+test("workflow delegation", async () => {
 const req=createRequire(import.meta.url),opened=[];
 globalThis.require=s=>s==='electron'?{shell:{openExternal:u=>opened.push(u)}}:req(s);
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-workflow-'));
@@ -77,3 +80,4 @@ rl.on('line',s=>{const m=JSON.parse(s);if(m.id==null)return;let result={};if(m.m
  assert.ok(archive.text.includes('问题'));assert.ok(archive.text.includes('答案'));
  console.log('PASS per-dispatch destinations, real subprocess, preserved multi-session links, concurrent binding, new prompt and archive backlink');
 }finally{cleanupDelegatorDir(d,dir)}
+});

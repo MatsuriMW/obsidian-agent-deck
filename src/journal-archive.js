@@ -7,7 +7,7 @@ const ARCHIVE_TITLE = '# 已完成的 AI 任务';
 
 export function archivePath(value) {
   const path = String(value || '').trim().replace(/\\/g, '/');
-  if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').some(x => !x || x === '.' || x === '..') || !path.endsWith('.md')) throw new Error(t('归档位置必须是库内的 .md 文件路径'));
+  if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').some(x => !x || x === '.' || x === '..') || !/\.md$/i.test(path)) throw new Error(t('归档位置必须是库内的 .md 文件路径'));
   return path;
 }
 
@@ -21,7 +21,7 @@ export function archiveDate(file) {
 // Split a section body back into task blocks so they can be de-duplicated,
 // re-sorted and merged. Text that is not a list task is kept as its own chunk.
 function splitArchiveBlocks(body) {
-  const lines = String(body || '').split('\n');
+  const lines = String(body || '').replace(/\r\n/g, '\n').split('\n');
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].trim()) continue;
@@ -43,12 +43,13 @@ const H2_RE = /^#{1,2}\s/;
 // The session link survives cleanup. Old blocks without links fall back to
 // their readable heading so a retry still detects changed archive content.
 function archiveIdentity(text) {
-  const sessions = text.split('\n').map(J.parseLink).filter(Boolean).map(link => `${link.agent}:${link.sid}`).sort();
-  return sessions.length ? sessions.join(',') : J.stripBlockId(text.split('\n')[0]);
+  const clean = String(text || '').replace(/\r\n/g, '\n');
+  const sessions = clean.split('\n').map(J.parseLink).filter(Boolean).map(link => `${link.agent}:${link.sid}`).sort();
+  return sessions.length ? sessions.join(',') : J.stripBlockId(clean.split('\n')[0]);
 }
 
 function parseArchive(text) {
-  const lines = String(text || '').split('\n');
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
   const fence = J.fencedLines(lines);
   const heads = [];
   // A "## 2026-01-01" inside a code sample is content, not a section.
@@ -86,7 +87,7 @@ export function mergeArchive(text, { date, blocks = [], turns = new Map(), prepe
   const crlf = /\r\n/.test(src);
   const archive = parseArchive(src.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
   const incoming = blocks.map((raw) => {
-    const body = String(raw).replace(/\s+$/, '');
+    const body = String(raw).replace(/\r\n/g, '\n').replace(/\s+$/, '');
     return { text: body, blockId: J.blockIdOf(body.split('\n')[0]) };
   });
   let section = archive.sections.find((s) => !s.raw && s.name === date);

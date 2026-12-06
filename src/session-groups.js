@@ -2,6 +2,7 @@
 
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
+import { pathKey } from "./platform.js";
 import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
 import { activeJob } from "./workflow.js";
 
@@ -182,7 +183,8 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
     const { name: rawBase, root } = resolveProjectIdentity(s, bySid);
     const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
     const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
-    const key = root ? `root:${hostPrefix}${root}` : (baseName ? `name:${hostPrefix}${baseName}` : (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID));
+    const rootKey = root ? (s.remoteHost ? root : pathKey(root)) : "";
+    const key = rootKey ? `root:${hostPrefix}${rootKey}` : (baseName ? `name:${hostPrefix}${baseName}` : (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID));
     let g = byProj.get(key);
     if (!g) {
       g = {

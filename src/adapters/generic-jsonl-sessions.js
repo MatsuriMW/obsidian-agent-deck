@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../platform.js";
+import { decompress } from "fzstd";
+import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../platform.js";
 import { querySqliteRows } from "../sqlite.js";
 import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
 import { t } from "../i18n.js";
@@ -13,26 +14,29 @@ import {
   normalizeCustomTrackingId,
   resolveCustomTrackingPath,
 } from "../custom-tracking.js";
+import {
+  CUSTOM_SKIP_DIRS as SKIP_DIRS,
+  SKIP_SQLITE_NAMES,
+  hasSqliteMagicHeader,
+  hasSqliteMagicHeaderAsync,
+  isCandidateSqliteFile,
+  isSkippedCustomDir,
+  resolveDirEntryAsync,
+  resolveDirEntrySync,
+} from "./sqlite-session-helpers.js";
+
+export {
+  SKIP_DIRS,
+  SKIP_SQLITE_NAMES,
+  hasSqliteMagicHeader,
+  hasSqliteMagicHeaderAsync,
+  isSkippedCustomDir,
+  resolveDirEntryAsync,
+  resolveDirEntrySync,
+};
 
 const VALID_STATES = new Set(["run", "wait", "error", "done", "cancelled", "limit"]);
-const AUTOLOG_PATH_RE = /(?:^|[\\/])agent-deck-autolog(?:[\\/]|$)/;
-export const SKIP_DIRS = new Set([
-  ".git", "node_modules", "agent-deck-autolog", "Cache", "GPUCache", "Code Cache", "Crashpad",
-  "IndexedDB", "Local Storage", "Session Storage", "Service Worker",
-  "blob_storage", "WebStorage", "DawnCache", "DawnGraphiteCache",
-  "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "Extensions",
-  "Partitions", "Dictionaries", "Network", "Shared Dictionary",
-]);
-export const SKIP_SQLITE_NAMES = new Set([
-  "declarative_performance_observer.db",
-  "quota_manager.db",
-  "dips.db",
-  "cookies.db",
-  "webdata.db",
-  "favicons.db",
-  "history.db",
-  "shortcuts.db",
-]);
+const AUTOLOG_PATH_RE = /(?:^|[\\/])agent-deck-autolog(?:[\\/]|$)/i;
 
 function extractTextContent(val) {
   if (typeof val === "string") return val;
@@ -338,7 +342,7 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
 export function buildGenericJsonlConversation(source, { sid = "" } = {}) {
   const messages = [];
   const seen = new Map();
-  for (const rawLine of String(source || "").split("\n")) {
+  for (const rawLine of splitLines(stripBom(source))) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
     let d;
@@ -361,6 +365,8 @@ export function buildGenericJsonlConversation(source, { sid = "" } = {}) {
 function walkBoundedFiles(targetPath, { maxDepth = 5, maxFiles = 50, exts }) {
   const out = [];
   let truncated = false;
+  const visitedReal = new Set();
+  try { visitedReal.add(pathKey(fs.realpathSync(targetPath))); } catch { visitedReal.add(pathKey(targetPath)); }
   const walk = (dir, depth) => {
     if (truncated) return;
     let ents;
@@ -368,9 +374,9 @@ function walkBoundedFiles(targetPath, { maxDepth = 5, maxFiles = 50, exts }) {
     for (const ent of ents) {
       if (truncated) return;
       const abs = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (SKIP_DIRS.has(ent.name)) continue;
-        if (depth > 0) walk(abs, depth - 1);
+      if (ent.isDirectory() || ent.isSymbolicLink()) {
+        if (isSkippedCustomDir(ent.name)) continue;
+        if (depth > 0 && resolveDirEntrySync(abs, ent, visitedReal)) walk(abs, depth - 1);
       } else if (ent.isFile()) {
         const lower = ent.name.toLowerCase();
         if (exts.some((ext) => lower.endsWith(ext))) {
@@ -412,9 +418,9 @@ function hasRecognizedFieldsForFormat(obj, format) {
   return Boolean(normalizeGenericRecord(obj));
 }
 
-export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimary = false, homeDir = "" } = {}) {
+export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimary = false, homeDir = "", platform = process.platform, env = process.env } = {}) {
   const sessionCount = [...(usage?.meta?.values?.() || [])].filter((m) => m.agent === entry.id).length;
-  const resolved = resolveCustomTrackingPath(entry, { homeDir });
+  const resolved = resolveCustomTrackingPath(entry, { homeDir, platform, env });
   if (!resolved) {
     return { status: "missing", fileCount: 0, sessionCount, message: t("路径未配置") };
   }
@@ -446,7 +452,9 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
   }
 
   if (isSqlite) {
-    const err = (usage?.errors || []).find((e) => e?.path && (e.path === resolved || files.includes(e.path)));
+    const resolvedKey = pathKey(resolved, platform);
+    const fileKeys = new Set(files.map((f) => pathKey(f, platform)));
+    const err = (usage?.errors || []).find((e) => e?.path && (pathKey(e.path, platform) === resolvedKey || fileKeys.has(pathKey(e.path, platform))));
     if (err) {
       return { status: "warn", fileCount, sessionCount: 0, message: t("读取数据库失败：{error}", { error: err.message }) };
     }
@@ -475,8 +483,8 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
     };
   }
 
-  if (newestFile && !newestFile.endsWith(".zst") && !newestFile.endsWith(".zstd")) {
-    const headLines = readHeadLines(newestFile, 16384, 20);
+  if (newestFile && !newestFile.toLowerCase().endsWith(".zst") && !newestFile.toLowerCase().endsWith(".zstd")) {
+    const headLines = readHeadLines(newestFile, 65536, 20);
     if (!headLines.length) {
       return { status: "warn", fileCount, sessionCount: 0, message: t("发现 {files} 个文件，但最新文件为空", { files: fileLabel }) };
     }
@@ -547,7 +555,7 @@ export function buildCustomTrackingPrompt(entry = {}, { homeDir = "" } = {}) {
     "请检查：",
     "1. 该客户端本机真实的对话日志目录或 SQLite 文件路径是什么？是否需要调整上面的配置路径？",
     "2. 如果是 SQLite 数据库，表名是否为 OpenCode 的 `session` / `message` / `part`（或 `session_v2` / `session_message` / `session_part`）？",
-    "3. 如果魔改客户端改了字段结构或启用了加密，请在 Agent Deck 把格式切为 `generic-jsonl`，再写一个轻量 Hook 或同步脚本把明文对话逐行输出到 `~/.agent-deck/custom-events/" + id + "/<session_id>.jsonl`。",
+    `3. 如果魔改客户端改了字段结构或启用了加密，请在 Agent Deck 把格式切为 \`generic-jsonl\`，再写一个轻量 Hook 或同步脚本把明文对话逐行输出到 \`${path.join(defaultCustomTrackingDir(id, { homeDir }), "<session_id>.jsonl")}\`。`,
   ].join("\n");
 }
 
@@ -580,15 +588,16 @@ const SKIP_APP_DIRS = new Set([
   "alacritty", "wezterm", "ghostty", "iterm2", "warp", "zed", "helix", "pip",
   "yarn", "pnpm", "npm", "configstore", "systemd", "fontconfig", "gtk-3.0",
   "gtk-4.0", "pulse", "dconf", "keyrings", "applications", "icons",
+  // Windows AppData high-noise OS, driver, and runtime folders
+  "packages", "programs", "nvidia", "nvidia corporation", "intel", "amd",
+  "crashdumps", "d3dscache", "squirreltemp", "elevateddiagnostics", "comms",
+  "connecteddevicesplatform", "onedrive", "windows", "windowsapps",
+  "microsoftedge", "npm-cache", "uv", "squirrel",
+  "application data", "temporary internet files", "history", "cookies", "local settings",
 ]);
 
-function normScanKey(p, platform = process.platform) {
-  const clean = path.resolve(String(p || "")).replace(/\\/g, "/").replace(/\/+$/, "");
-  return platform === "win32" ? clean.toLowerCase() : clean;
-}
-
 function isUnderExcludedPath(candidatePath, excludedKeys, platform = process.platform) {
-  const key = normScanKey(candidatePath, platform);
+  const key = pathKey(candidatePath, platform);
   if (!key) return true;
   for (const ex of excludedKeys) {
     if (!ex) continue;
@@ -625,14 +634,31 @@ export function suggestCustomTrackingId(rawLabel, { reservedIds = null } = {}) {
   return `custom-src-${Date.now().toString(36).slice(-4)}`;
 }
 
-function readHeadLines(filePath, maxBytes = 16384, maxLines = 30) {
+function readHeadLines(filePath, maxBytes = 65536, maxLines = 30) {
+  const lower = String(filePath || "").toLowerCase();
+  if (lower.endsWith(".zst") || lower.endsWith(".zstd")) {
+    try {
+      const raw = fs.readFileSync(filePath);
+      const bytes = decompress(raw.length > 512 * 1024 ? raw.subarray(0, 512 * 1024) : raw);
+      const lines = [];
+      for (const line of splitLines(stripBom(Buffer.from(bytes).toString("utf8")))) {
+        const s = line.trim();
+        if (!s) continue;
+        lines.push(s);
+        if (lines.length >= maxLines) break;
+      }
+      return lines;
+    } catch {
+      return [];
+    }
+  }
   let fd;
   try {
     fd = fs.openSync(filePath, "r");
     const buf = Buffer.alloc(maxBytes);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const lines = [];
-    for (const line of buf.toString("utf8", 0, n).split("\n")) {
+    for (const line of splitLines(stripBom(buf.toString("utf8", 0, n)))) {
       const s = line.trim();
       if (!s) continue;
       lines.push(s);
@@ -650,7 +676,7 @@ function readHeadLines(filePath, maxBytes = 16384, maxLines = 30) {
 
 function detectJsonlFormat(filePath) {
   const lower = String(filePath || "").toLowerCase();
-  if (!lower.endsWith(".jsonl")) return "";
+  if (!/\.jsonl(?:\.zstd|\.zst)?$/.test(lower)) return "";
   const lines = readHeadLines(filePath);
   for (const line of lines) {
     let d;
@@ -679,42 +705,12 @@ function detectJsonlFormat(filePath) {
   return "";
 }
 
-export function hasSqliteMagicHeader(dbPath) {
-  let fd;
-  try {
-    fd = fs.openSync(dbPath, "r");
-    const buf = Buffer.alloc(16);
-    const n = fs.readSync(fd, buf, 0, 16, 0);
-    return n === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) {
-      try { fs.closeSync(fd); } catch { /* ignore */ }
-    }
-  }
-}
-
-export async function hasSqliteMagicHeaderAsync(dbPath) {
-  let fh;
-  try {
-    fh = await fs.promises.open(dbPath, "r");
-    const buf = Buffer.alloc(16);
-    const { bytesRead } = await fh.read(buf, 0, 16, 0);
-    return bytesRead === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
-  } catch {
-    return false;
-  } finally {
-    await fh?.close().catch(() => {});
-  }
-}
-
 export async function isOpenCodeSqliteDb(dbPath) {
   if (!dbPath || !hasSqliteMagicHeader(dbPath)) return false;
   const rows = await querySqliteRows(
     dbPath,
     "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session','message','part','session_v2','session_message','session_part')",
-    { timeout: 250 },
+    { timeout: process.platform === "win32" ? 1500 : 500 },
   );
   const names = new Set((rows || []).map((r) => String(r?.name || "").trim()));
   return (names.has("session") && names.has("message") && names.has("part"))
@@ -728,17 +724,12 @@ function statMtime(p) {
 function walkDetectionFiles(targetPath, { maxDepth = 4, maxFilesPerType = 30, maxDirs = 120 } = {}) {
   const jsonlFiles = [];
   const dbFiles = [];
-  const isDb = (name) => {
-    const base = path.basename(name).toLowerCase();
-    return /\.(?:db|sqlite|sqlite3)$/i.test(base)
-      && !/(?:-wal|-shm|-journal)$/i.test(base)
-      && !SKIP_SQLITE_NAMES.has(base);
-  };
+  const isJsonl = (name) => /\.jsonl(?:\.zstd|\.zst)?$/i.test(String(name || ""));
   try {
     const st = fs.statSync(targetPath);
     if (st.isFile()) {
-      if (targetPath.toLowerCase().endsWith(".jsonl")) jsonlFiles.push(targetPath);
-      else if (isDb(targetPath)) dbFiles.push(targetPath);
+      if (isJsonl(targetPath)) jsonlFiles.push(targetPath);
+      else if (isCandidateSqliteFile(targetPath)) dbFiles.push(targetPath);
       return { jsonlFiles, dbFiles };
     }
     if (!st.isDirectory()) return { jsonlFiles, dbFiles };
@@ -747,6 +738,8 @@ function walkDetectionFiles(targetPath, { maxDepth = 4, maxFilesPerType = 30, ma
   }
 
   let visitedDirs = 0;
+  const visitedReal = new Set();
+  try { visitedReal.add(pathKey(fs.realpathSync(targetPath))); } catch { visitedReal.add(pathKey(targetPath)); }
   const walk = (dir, depth) => {
     if (visitedDirs >= maxDirs || (jsonlFiles.length >= maxFilesPerType && dbFiles.length >= maxFilesPerType)) return;
     visitedDirs++;
@@ -755,12 +748,11 @@ function walkDetectionFiles(targetPath, { maxDepth = 4, maxFilesPerType = 30, ma
     for (const ent of ents) {
       if (jsonlFiles.length >= maxFilesPerType && dbFiles.length >= maxFilesPerType) return;
       const abs = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (!SKIP_DIRS.has(ent.name) && depth > 0) walk(abs, depth - 1);
+      if (ent.isDirectory() || ent.isSymbolicLink()) {
+        if (!isSkippedCustomDir(ent.name) && depth > 0 && resolveDirEntrySync(abs, ent, visitedReal)) walk(abs, depth - 1);
       } else if (ent.isFile()) {
-        const lower = ent.name.toLowerCase();
-        if (lower.endsWith(".jsonl") && jsonlFiles.length < maxFilesPerType) jsonlFiles.push(abs);
-        else if (isDb(lower) && dbFiles.length < maxFilesPerType) dbFiles.push(abs);
+        if (isJsonl(ent.name) && jsonlFiles.length < maxFilesPerType) jsonlFiles.push(abs);
+        else if (isCandidateSqliteFile(ent.name) && dbFiles.length < maxFilesPerType) dbFiles.push(abs);
       }
     }
   };
@@ -833,11 +825,11 @@ export async function discoverCustomTrackingCandidates({
 } = {}) {
   const excludedKeys = new Set();
   for (const p of builtinPaths || []) {
-    if (p) excludedKeys.add(normScanKey(p, platform));
+    if (p) excludedKeys.add(pathKey(p, platform));
   }
   for (const e of existingEntries || []) {
-    const resolved = resolveCustomTrackingPath(e, { homeDir });
-    if (resolved) excludedKeys.add(normScanKey(resolved, platform));
+    const resolved = resolveCustomTrackingPath(e, { homeDir, platform, env });
+    if (resolved) excludedKeys.add(pathKey(resolved, platform));
   }
 
   const reservedIds = new Set([
@@ -846,9 +838,10 @@ export async function discoverCustomTrackingCandidates({
   ]);
   const candidates = [];
   const seenPaths = new Set();
+  const visitedRoots = new Set();
 
   const pushCandidate = (label, format, targetPath, fileCount) => {
-    const key = normScanKey(targetPath, platform);
+    const key = pathKey(targetPath, platform);
     if (!key || seenPaths.has(key) || isUnderExcludedPath(targetPath, excludedKeys, platform)) return;
     seenPaths.add(key);
     const id = suggestCustomTrackingId(label, { reservedIds });
@@ -867,8 +860,8 @@ export async function discoverCustomTrackingCandidates({
   const customEventsRoot = path.join(agentDeckHomeDir({ homeDir, env }), "custom-events");
   try {
     for (const ent of fs.readdirSync(customEventsRoot, { withFileTypes: true })) {
-      if (!ent.isDirectory()) continue;
       const subDir = path.join(customEventsRoot, ent.name);
+      if (!resolveDirEntrySync(subDir, ent, visitedRoots, platform)) continue;
       if (isUnderExcludedPath(subDir, excludedKeys, platform)) continue;
       const { jsonlFiles } = walkDetectionFiles(subDir, { maxDepth: 2, maxFilesPerType: 20 });
       if (jsonlFiles.length > 0) pushCandidate(ent.name, "generic-jsonl", subDir, jsonlFiles.length);
@@ -881,11 +874,12 @@ export async function discoverCustomTrackingCandidates({
   let dotScanned = 0;
   for (const ent of homeEnts) {
     if (dotScanned >= 300) break;
-    if (!ent.isDirectory() || !ent.name.startsWith(".")) continue;
+    if (!ent.name.startsWith(".")) continue;
     const lower = ent.name.toLowerCase();
     if (BUILTIN_HOME_DOTDIRS.has(lower) || SYSTEM_HOME_DOTDIRS.has(lower)) continue;
-    dotScanned++;
     const dotDir = path.join(homeDir, ent.name);
+    if (!resolveDirEntrySync(dotDir, ent, visitedRoots, platform)) continue;
+    dotScanned++;
     if (isUnderExcludedPath(dotDir, excludedKeys, platform)) continue;
 
     const hit = await detectContainerHit(dotDir, ["projects", "sessions", "chats", "logs"]);
@@ -893,23 +887,32 @@ export async function discoverCustomTrackingCandidates({
   }
 
   // 3. OS User Data / Local App Data + cross-platform XDG (~/.config, ~/.local/share)
-  const appRoots = [...new Set([
+  const rawAppRoots = [
     osUserDataDir({ homeDir, platform, env }),
     osLocalAppDataDir({ homeDir, platform, env }),
     path.join(homeDir, ".config"),
     path.join(homeDir, ".local", "share"),
-  ].filter(Boolean))];
+  ].filter(Boolean);
+  const appRoots = [];
+  const seenAppRootKeys = new Set();
+  for (const r of rawAppRoots) {
+    const rk = pathKey(r, platform);
+    if (!rk || seenAppRootKeys.has(rk)) continue;
+    seenAppRootKeys.add(rk);
+    appRoots.push(r);
+  }
   for (const root of appRoots) {
     let appScanned = 0;
     let ents = [];
     try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { ents = []; }
     for (const ent of ents) {
       if (appScanned >= 400) break;
-      if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+      if (ent.name.startsWith(".")) continue;
       const lower = ent.name.toLowerCase();
       if (SKIP_APP_DIRS.has(lower) || lower.startsWith("com.apple.")) continue;
-      appScanned++;
       const appDir = path.join(root, ent.name);
+      if (!resolveDirEntrySync(appDir, ent, visitedRoots, platform)) continue;
+      appScanned++;
       if (isUnderExcludedPath(appDir, excludedKeys, platform)) continue;
 
       const hit = await detectContainerHit(appDir, ["projects", "sessions", "chats"]);

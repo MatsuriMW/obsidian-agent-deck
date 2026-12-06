@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { agentDeckHomeDir, isTestRuntime, writeAtomicSync } from "../platform.js";
+import { agentDeckHomeDir, isTestRuntime, rmWithRetrySync, writeAtomicSync } from "../platform.js";
 import { fencedLines, LIST_RE, subtreeEnd } from "../outline.js";
 import { isPathExcluded, isPrivateFrontmatter } from "../memory-query-core.js";
 import { normalizeLinkName } from "../memory-graph.js";
@@ -156,7 +156,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
     }
   }
 
-  const baseName = path.posix.basename(relPath, ".md");
+  const baseName = relPath.replace(/^.*\//, "").replace(/\.md$/i, "");
 
   return {
     path: relPath,
@@ -225,7 +225,7 @@ export function clearVaultIndexCache(vault, { indexDir = "" } = {}) {
   MEM_CACHE.delete(`${realVault}|${file}`);
   for (const p of [file, ftsFile, `${ftsFile}-wal`, `${ftsFile}-shm`]) {
     try {
-      if (p && fs.existsSync(p)) fs.rmSync(p, { force: true });
+      if (p && fs.existsSync(p)) rmWithRetrySync(p, { recursive: false, force: true });
     } catch { /* ignore */ }
   }
 }
@@ -422,7 +422,7 @@ export function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(rel.replace(/^.*\//, "").replace(/\.md$/i, "").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {

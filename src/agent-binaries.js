@@ -34,6 +34,16 @@ const home = () => os.homedir();
 const norm = (p) => expandHome(stripWinLongPrefix(p), home());
 
 function hermesBinLocations(name) {
+  if (process.platform === "win32") {
+    const localAppData = osLocalAppDataDir({ homeDir: home(), platform: "win32" });
+    return [
+      path.join(home(), ".local", "bin", `${name}.exe`),
+      path.join(home(), ".local", "bin", `${name}.cmd`),
+      path.join(localAppData, "uv", "tools", "hermes-agent", "Scripts", `${name}.exe`),
+      path.join(home(), ".local", "share", "uv", "tools", "hermes-agent", "Scripts", `${name}.exe`),
+      path.join(home(), ".local", "share", "uv", "tools", "hermes-agent", "bin", name),
+    ];
+  }
   return [
     path.join(home(), `.local/bin/${name}`),
     path.join(home(), `.local/share/uv/tools/hermes-agent/bin/${name}`),
@@ -320,13 +330,16 @@ export function findAgentBinary(agent, configured = "") {
   return findBinary(configured, spec.candidates(), spec.fallback, spec.altFallbacks || []);
 }
 
-export function findHermesCliBinary(configured = "") {
+export function findHermesCliBinary(configured = "", { platform = process.platform } = {}) {
   const custom = configured && String(configured).trim();
   if (custom) {
     const normalized = norm(custom);
-    if (path.basename(normalized) === "hermes-acp") {
-      const sibling = path.join(path.dirname(normalized), "hermes");
-      try { if (fs.existsSync(sibling)) return sibling; } catch { /* fallback below */ }
+    if (path.basename(normalized).replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase() === "hermes-acp") {
+      const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+      for (const ext of exts) {
+        const sibling = path.join(path.dirname(normalized), `hermes${ext}`);
+        try { if (fs.existsSync(sibling)) return sibling; } catch { /* fallback below */ }
+      }
     } else return normalized;
   }
   return findBinary("", hermesBinLocations("hermes"), "hermes");
@@ -368,7 +381,7 @@ function pickTrusted(list, vaultPath) {
       ? b.toLowerCase().startsWith(a.toLowerCase() + "/")
       : b.startsWith(a + "/");
   };
-  const trusted = (list || []).filter((p) => isDir(p) && !isTempPath(p));
+  const trusted = (list || []).map((p) => stripWinLongPrefix(p)).filter((p) => isDir(p) && !isTempPath(p));
   const notAncestor = trusted.filter((p) => !sameFolder(p, vaultPath) && !isAncestor(p, vaultPath));
   notAncestor.sort((a, b) => a.length - b.length);
   if (notAncestor.length) return notAncestor[0];
@@ -396,7 +409,8 @@ export function parseCodexTrustedDirs(tomlText = "") {
 
 export async function findCodexTrustedDir(vaultPath) {
   try {
-    const toml = await fsp.readFile(path.join(process.env.CODEX_HOME || path.join(home(), ".codex"), "config.toml"), "utf8");
+    const codexHome = process.env.CODEX_HOME ? norm(process.env.CODEX_HOME) : path.join(home(), ".codex");
+    const toml = await fsp.readFile(path.join(codexHome, "config.toml"), "utf8");
     return pickTrusted(parseCodexTrustedDirs(toml), vaultPath);
   } catch { return vaultPath; }
 }

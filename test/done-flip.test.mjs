@@ -1,10 +1,12 @@
 // ⌘⇧D flips one task line to its finished form. The command itself needs a
 // live editor, so the pure part lives in journal.js and is checked here.
 
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { flipToDone, kwLine, rewriteTaskLineStatus, splitTask } from '../src/journal.js';
 import { planJournal } from '../src/organize-journal.js';
 
+test("done flip", async () => {
 // Indentation and bullet survive: the old command ran the whole line through a
 // "collapse double spaces" pass, which turned "    - " into " - ".
 assert.equal(flipToDone('    - TODO x'), '    - DONE x');
@@ -78,3 +80,4 @@ assert.equal(planJournal('- [v] 资料 ^ad-tasks', { taskStatuses: statuses }).d
 assert.equal(planJournal('- [n] 备忘 ^ad-note', { taskStatuses: statuses }).rest, '- [n] 备忘 ^ad-note');
 
 console.log('PASS done flip: indentation, checkbox, timestamp and body survive, finished lines are untouched');
+});

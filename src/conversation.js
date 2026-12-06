@@ -11,6 +11,7 @@ import { decompress } from "fzstd";
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { cleanUserPrompt } from "./prompt-text.js";
+import { normalizeEol, sanitizeFilename } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function conversationMessages(agent, source, transcriptText = "", sid = "") {
@@ -47,7 +48,11 @@ export async function readConversation(plugin, session, cache = new Map()) {
       messages.push(...driver.conversation.fromSource(file.path));
       continue;
     }
-    const realPath = file.path.includes("#") ? file.path.slice(0, file.path.lastIndexOf("#")) : file.path;
+    let realPath = file.path;
+    if (file.path.includes("#")) {
+      const existsAsIs = await fs.promises.access(file.path).then(() => true, () => false);
+      if (!existsAsIs) realPath = file.path.slice(0, file.path.lastIndexOf("#"));
+    }
     const isMulti = Boolean((file.lives?.size || 0) > 1 || (file.sid && file.sid !== sid));
     const cacheKey = isMulti ? `${file.path}#${sid}` : file.path;
     const stat = await fs.promises.stat(realPath);
@@ -208,13 +213,8 @@ export function conversationMarkdown(session, messages) {
 
 export function conversationPath(session, messages = []) {
   const title = conversationTitle(session, messages);
-  const safeTitle = title
-    .replace(/\.\.+/g, "-")
-    .replace(/[\\/:*?"<>|[\]#^]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 50)
-    || "对话";
+  const preCleaned = title.replace(/\.\.+/g, "-").replace(/[\\/:*?"<>|[\]#^]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  const safeTitle = sanitizeFilename(preCleaned, { fallback: "对话", maxLen: 50 }).replace(/-+$/g, "") || "对话";
   const sid = String(session?.sid || session?.sessionId || "unknown");
   const agent = String(session?.agent || "unknown").replace(/[^a-zA-Z0-9_-]/g, "_");
   const hash = createHash("sha256").update(`${agent}:${sid}`).digest("hex").slice(0, 8);
@@ -235,14 +235,14 @@ export async function archiveConversation(plugin, session, { messages: suppliedM
     });
   }
   const body = conversationMarkdown(session, messages);
-  const hash = (text) => createHash("sha256").update(text).digest("hex");
+  const hash = (text) => createHash("sha256").update(normalizeEol(text)).digest("hex");
   const content = `<!-- agent-deck-conversation sha256:${hash(body)} -->\n${body}\n<!-- /agent-deck-conversation -->`;
 
   const file = await serializeNote(plugin, notePath, async () =>
     vault.getAbstractFileByPath(notePath) || await vault.create(notePath, content));
   await updateNote(plugin, notePath, prior => {
     if (prior === content) return prior;
-    const region = /<!-- agent-deck-conversation sha256:([a-f0-9]{64}) -->\n([\s\S]*?)\n<!-- \/agent-deck-conversation -->/.exec(prior);
+    const region = /<!-- agent-deck-conversation sha256:([a-f0-9]{64}) -->\r?\n([\s\S]*?)\r?\n<!-- \/agent-deck-conversation -->/.exec(prior);
     if (!region || hash(region[2]) !== region[1]) throw new Error(t("该会话已有归档，且正文经过手工修改。请先保留或移动旧归档后再导出"));
     return prior.slice(0, region.index) + content + prior.slice(region.index + region[0].length);
   });
@@ -262,7 +262,7 @@ async function linkArchive(plugin, session, archivePath, title = "") {
     if (text.includes(`[[${archivePath}|`)) return text;
     const task = J.findTask(text, target.key || J.workKey(target.name || ""), target.blockId, sid);
     if (!task) return text;
-    const lines = text.split("\n"), indent = (lines[task.line].match(/^[ \t]*/)?.[0] || "") + "\t";
+    const lines = text.split(/\r?\n/), indent = (lines[task.line].match(/^[ \t]*/)?.[0] || "") + "\t";
     lines.splice(task.line + 1, 0, `${indent}- 📄 [[${archivePath}|${alias}]]`);
     return lines.join("\n");
   });

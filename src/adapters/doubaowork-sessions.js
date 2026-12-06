@@ -437,7 +437,10 @@ export async function discoverDoubaoWorkConversationsAsync(opts = {}) {
 }
 
 export function buildDoubaoWorkConversation(source) {
-  const [dirOrFile, sid] = String(source || "").split("#");
+  const s = String(source || "");
+  const hashIdx = s.lastIndexOf("#");
+  const dirOrFile = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
+  const sid = hashIdx >= 0 ? s.slice(hashIdx + 1) : "";
   if (!dirOrFile || !sid) return [];
   const indexedDbDir = fs.existsSync(dirOrFile) && fs.statSync(dirOrFile).isDirectory()
     ? dirOrFile

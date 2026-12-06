@@ -16,11 +16,12 @@ import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journa
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
-import { remoteHostLabel } from "./remote-ssh-sync.js";
+import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
+import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { condenseUserPrompt } from "./prompt-text.js";
 import {
   resolveConclusionConfig, prepareReplyForSummary, prepareTaskForSummary,
@@ -70,15 +71,14 @@ export class AutoLog {
     if (!this.rules().projectPrefix) return "";
     const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
     const remoteHost = x?.remoteHost || meta?.remoteHost || "";
-    const hostPrefix = remoteHost ? remoteHostLabel(remoteHost, this.cfg) : "";
     const cwd = x?.cwd || meta?.cwd || "";
     const proj = sessionProjectName(cwd);
-    if (proj) return hostPrefix ? `${hostPrefix}:${proj}` : proj;
+    if (proj) return formatHostProjectLabel(remoteHost, proj, this.cfg);
     if (getAgentCapability(x?.agent).allowTitleFallbackOnNoProject) {
       const title = String(meta?.title || x?.title || "").trim();
-      return title ? (hostPrefix ? `${hostPrefix}:${title}` : title) : hostPrefix;
+      return formatHostProjectLabel(remoteHost, title, this.cfg);
     }
-    return hostPrefix;
+    return formatHostProjectLabel(remoteHost, "", this.cfg);
   }
 
   dayKey() { return dayKeyToday(this.cfg); }
@@ -150,11 +150,10 @@ export class AutoLog {
       custom = readJournalLayout(text);
       if (!custom) throw new Error(t("请先关闭笔记中的代码块，再建立日志分区"));
     }
-    const crlf = /\r\n/.test(text);
-    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
     lines.splice(custom.sections.active.end, 0, block);
-    const next = lines.join("\n");
-    return crlf ? next.replace(/\n/g, "\r\n") : next;
+    return restoreEol(lines.join("\n"), eol);
   }
 
   state(day) {
@@ -213,7 +212,7 @@ export class AutoLog {
 
   linkedSessionsArchived(text, ownerLine, arch) {
     if (ownerLine == null || !text.includes("🔗")) return true;
-    const lines = text.split("\n");
+    const lines = text.split(/\r?\n/);
     const end = J.subtreeEnd(lines, ownerLine);
     for (let i = ownerLine + 1; i < end; i++) {
       const link = J.parseLink(lines[i]);
@@ -225,17 +224,19 @@ export class AutoLog {
   autoParked(rec, cur) { return cur === "paused" && !!rec && !!rec.autoPaused; }
 
   hasChildren(text, line) {
-    return J.hasDescendants(text.split("\n"), line);
+    return J.hasDescendants(text.split(/\r?\n/), line);
   }
 
   // 这一行现在改写成什么状态（通过 ^blockId + sid + key 追踪，保留/补齐 ^xxxxx 块 ID）
   autoLine(text, rec, x, status) {
+    const eol = detectEol(text);
+    const norm = normalizeEol(text);
     const sid = (x && x.sid) || "";
-    const found = J.findTask(text, rec.key, rec.blockId || "", sid);
-    if (found && J.isManualTask(this.cfg, text.split("\n")[found.line])) return { text };
+    const found = J.findTask(norm, rec.key, rec.blockId || "", sid);
+    if (found && J.isManualTask(this.cfg, norm.split("\n")[found.line])) return { text };
     const preferId = (found && found.blockId) || rec.blockId || J.makeBlockId(sid || rec.key, x?.agent || rec.agent, rec.slug);
     const kw = status === "doing" ? "DOING" : status === "done" ? "DONE" : status === "paused" ? "PAUSED" : J.AGENT_KWS.includes(status) ? status : "PAUSED";
-    const lines = found ? text.split("\n") : [];
+    const lines = found ? norm.split("\n") : [];
     const raw = found ? lines[found.line] : "";
     const p = found ? J.splitTask(raw) : null;
     const rules = this.rules();
@@ -275,18 +276,21 @@ export class AutoLog {
     rec.key = J.workKey(p.auto ? rec.label : p.body);
     if (eb.line === raw) return { text };
     lines[found.line] = eb.line;
-    return { text: lines.join("\n") };
+    return { text: lines.join(eol) };
   }
 
   // 实际时段写在那一行下面第一个 ⏱ 子项里；绑着的会话不用再留 🔗 行，会话号写进 ⏱ 末尾
   autoClock(text, key, segs, who, tok = 0, sid = "", blockId = "") {
-    const found = J.findTask(text, key, blockId, sid);
+    const eol = detectEol(text);
+    const norm = normalizeEol(text);
+    const found = J.findTask(norm, key, blockId, sid);
     if (!found || !segs.length) return text;
-    const lines = text.split("\n");
+    const lines = norm.split("\n");
     const at = found.line;
     if (sid && !J.isDoneLine(lines[at])) { const l = J.linkUnder(lines, at); if (l && l.sid === sid && J.markOwner(lines, l.line) === at && !J.blockIdOf(lines[l.line]) && !J.hasDescendants(lines, l.line)) lines.splice(l.line, 1); }
     J.upsertClockLine(lines, at, segs, who, tok, true);
-    return J.cleanCompletedIdentifiers(lines.join("\n"));
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"));
+    return restoreEol(cleaned, eol);
   }
 
   // 让本机的小模型看一眼这几个会话：起名字、对上日记里哪一行、提炼一句话结论
@@ -868,11 +872,11 @@ export class AutoLog {
           : J.findSessionTask(curText, sid);
         if (!curFound) return;
         if (curFound.blockId) { blockId = curFound.blockId; return; }
-        const crlf = /\r\n/.test(curText);
-        const lines = curText.replace(/\r\n/g, "\n").split("\n");
+        const eol = detectEol(curText);
+        const lines = normalizeEol(curText).split("\n");
         const perm = J.permanentBlockId(sid, curText);
         lines[curFound.line] = `${lines[curFound.line].trimEnd()} ^${perm}`;
-        const nextOrigin = lines.join(crlf ? "\r\n" : "\n");
+        const nextOrigin = lines.join(eol);
         if (await this.write(originFile, curText, nextOrigin, { cleanup: false })) {
           blockId = perm;
           originText = nextOrigin;
@@ -884,7 +888,7 @@ export class AutoLog {
       originRec.blockId = blockId;
       originRec.crossDayLinked = true;
     }
-    const originLines = originText.replace(/\r\n/g, "\n").split("\n");
+    const originLines = normalizeEol(originText).split("\n");
     const originTitle = J.splitTask(originLines[found.line] || "")?.title || originRec?.label || "";
     const originBase = originFile.basename || originFile.path.replace(/\\/g, "/").replace(/\.md$/i, "").split("/").pop();
     return { blockId, title: originTitle, originBase };

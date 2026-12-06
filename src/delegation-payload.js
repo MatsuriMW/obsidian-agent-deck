@@ -16,14 +16,15 @@ import { summarizeMemoryIndex } from "./memory-store.js";
 import { ancestorLines, withContext, freshTaskText, renderContextBundle, isMemoryLinkPath } from "./harness.js";
 import { canAgentReadLocalFiles } from "./agent-registry.js";
 import { t } from "./i18n.js";
+import { detectEol, guardWinReservedFilename, normalizeEol, stripControlChars } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export const BULLET_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+export const BULLET_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)\r?$/;
 export const LINK_RE = J.LINK_RE;
 export const RESULT_RE = J.RESULT_RE;
 export const STATUS_RE = new RegExp(`^(\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[ xX/\\-]\\]\\s+)?(?:\\*\\*\\d{1,2}[:：]\\d{2}\\*\\*\\s*)?)(${J.TASK_KWS})(?=\\s|$)`, "i");
 const TITLE_KW_RE = new RegExp(`^(${J.TASK_KWS})\\s+`, "i");
-const DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)$/;
+const DELEGATED_PREFIX_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?)(.*)\r?$/;
 
 export function blockAt(lines, at) {
   if (at < 0 || at >= lines.length) return null;
@@ -161,8 +162,12 @@ function findProjectQuickstartEntry(vaultPath, projectName) {
 }
 
 export function payloadName({ date, time, name, anchor = "" }) {
-  const slug = J.normalizeTaskSlug(name) || String(name || "").replace(/[\\/:*?"<>|#^[\]\s]/g, "").slice(0, 24) || "task";
-  return anchor ? `${date}-${anchor}-${slug}.md` : `${date}-${time}-${slug}.md`;
+  const slug = J.normalizeTaskSlug(name)
+    || stripControlChars(name, "")
+      .replace(/[\\/:*?"<>|#^[\]\s]/g, "").slice(0, 24).replace(/\.+$/, "")
+    || "task";
+  const rawName = anchor ? `${date}-${anchor}-${slug}` : `${date}-${time}-${slug}`;
+  return `${guardWinReservedFilename(rawName) || "task"}.md`;
 }
 
 export function resolveValidatedDispatchTarget(delegator, { agent, opts, resolved, validExplicitCwd = "" }) {
@@ -351,10 +356,11 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
       });
       if (!written) return null;
     } else await vault.modify(file, next);
-    const hash = createHash("sha256").update(next).digest("hex").slice(0, 16);
+    const hash = createHash("sha256").update(normalizeEol(next)).digest("hex").slice(0, 16);
     if (resolved?.file?.path) {
       await updateNote(delegator.plugin, resolved.file.path, (text) => {
-        const lines = text.split("\n");
+        const eol = detectEol(text);
+        const lines = normalizeEol(text).split("\n");
         let changed = false;
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
@@ -363,7 +369,7 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
           const updated = `${indent}- 📄 [[${relPath}|${t("已派发载荷")}]]`;
           if (updated !== line) { lines[i] = updated; changed = true; }
         }
-        return changed ? lines.join("\n") : text;
+        return changed ? lines.join(eol) : text;
       });
     }
     return {
@@ -413,7 +419,8 @@ export async function writeDelegationPayload(delegator, resolved, agent, { draft
     if (existing) await vault.modify(existing, head);
     else await vault.create(relPath, head);
     await updateNote(delegator.plugin, resolved.file.path, (text) => {
-      const lines = text.split("\n");
+      const eol = detectEol(text);
+      const lines = normalizeEol(text).split("\n");
       const at = anchor ? lines.findIndex((l) => J.blockIdOf(l) === anchor) : resolved.block.start;
       if (at < 0) return text;
       const linkIdx = lines.findIndex((l) => l.includes(`[[${relPath}`) || l.includes(`[[${bare}|`) || l.includes(`[[${bare}]]`));
@@ -422,11 +429,11 @@ export async function writeDelegationPayload(delegator, resolved, agent, { draft
         const nextLine = draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`;
         if (lines[linkIdx] === nextLine) return text;
         lines[linkIdx] = nextLine;
-        return lines.join("\n");
+        return lines.join(eol);
       }
       const indent = (/^[ \t]*/.exec(lines[at]) || [""])[0] + "\t";
       lines.splice(at + 1, 0, draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`);
-      return lines.join("\n");
+      return lines.join(eol);
     });
     return { path: relPath, abs: delegator.vaultPath ? path.join(delegator.vaultPath, relPath) : relPath, hash: createHash("sha256").update(head).digest("hex").slice(0, 16) };
   } catch (e) { console.error("[agent-deck] 写入派发载荷失败", e); return null; }

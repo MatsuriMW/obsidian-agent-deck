@@ -93,7 +93,7 @@ export function normalizeExcludedDirs(dirs = []) {
     .filter(Boolean);
 }
 
-export function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = false } = {}) {
+export function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
   const rawNorm = String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!rawNorm) return false;
   const norm = caseInsensitive ? rawNorm.toLowerCase() : rawNorm;
@@ -114,7 +114,7 @@ function stripLinkWrap(raw) {
 
 export function memoryDomainName(value) {
   if (typeof value !== "string") return "";
-  return stripLinkWrap(value.trim()).split("/").pop().replace(/\.md$/i, "")
+  return stripLinkWrap(value.trim()).replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "")
     .replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
 }
 

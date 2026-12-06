@@ -109,7 +109,7 @@ export function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true
   if (!sqlite || !ftsFile || !fs.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3000 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
@@ -139,7 +139,7 @@ export function peekFtsIndexStatus(ftsFile) {
   if (!sqlite || !ftsFile || !fs.existsSync(ftsFile)) return null;
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3000 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return null;
@@ -176,7 +176,7 @@ export function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, 
   if (!fs.existsSync(ftsFile)) return true;
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3000 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
@@ -222,7 +222,7 @@ export function syncFtsIndex(ftsFile, {
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
 
   fs.mkdirSync(path.dirname(ftsFile), { recursive: true });
-  const db = new sqlite.DatabaseSync(ftsFile);
+  const db = new sqlite.DatabaseSync(ftsFile, { timeout: 5000 });
   let syncedCount = 0;
   let skippedUnreadable = 0;
 
@@ -392,9 +392,16 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
   const shortTerms = all.filter((t) => t.text.length > 0 && t.text.length < 3);
   const pathAllowed = typeof filterPath === "function" ? filterPath : null;
 
-  const db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
-  db.exec("PRAGMA busy_timeout = 3000;");
+  let db = null;
   try {
+    try {
+      db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3000 });
+      db.exec("PRAGMA busy_timeout = 3000;");
+    } catch {
+      try { db?.close(); } catch { /* ignore */ }
+      db = new sqlite.DatabaseSync(ftsFile, { timeout: 3000 });
+      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
+    }
     if (ftsTerms.length) {
       const sql = `
         SELECT path,
@@ -493,6 +500,6 @@ export function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null }
   } catch {
     return [];
   } finally {
-    db.close();
+    try { db?.close(); } catch { /* ignore */ }
   }
 }

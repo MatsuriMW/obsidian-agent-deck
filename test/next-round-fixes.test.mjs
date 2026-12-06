@@ -3,13 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import esbuild from "esbuild";
-import { pathToFileURL } from "node:url";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { normalizeProjectFolder } from "../src/project-folders.js";
 import { AGENT_ORDER, dayKey } from "../src/constants.js";
 import * as J from "../src/journal.js";
-
-const root = path.resolve(import.meta.dirname, "..");
 
 class Element {
   constructor(tag = "div", options = {}) {
@@ -116,22 +113,16 @@ export const editorInfoField = {};
 export function setIcon() {}
 `;
 
-const cmViewStub = `
+const cmStub = `
 export class Decoration { static widget(s) { return s; } static line(s) { return s; } static mark(s) { return s; } static replace(s) { return s; } }
 export class WidgetType {}
 export class ViewPlugin { static fromClass(c) { return c; } }
 export class EditorView { static domEventHandlers() { return {}; } static decorations = { from() { return {}; } }; }
-`;
-
-const cmStateStub = `
 export class RangeSetBuilder { add() {} finish() { return {}; } }
 export class StateEffect { static define() { return { of(v) { return { is: () => true, value: v }; } }; } }
 export class StateField { static define() { return {}; } }
 export class EditorState {}
 export const Prec = { highest(x) { return x; }, high(x) { return x; } };
-`;
-
-const cmLangStub = `
 export function foldedRanges() { return { iter() {} }; }
 export const foldEffect = { of() { return {}; } };
 export const unfoldEffect = { of() { return {}; } };
@@ -142,47 +133,19 @@ globalThis.__testObsidian = { Element, openedModals, shownMenus, notices };
 globalThis.document = { activeElement: null, createElement: (t) => new Element(t), body: new Element("body") };
 globalThis.window = { setTimeout, clearTimeout, innerWidth: 1000, innerHeight: 800 };
 
-const bundle = await esbuild.build({
-  stdin: {
-    contents: `
-      export { default as AgentDeckPlugin } from "./src/main.js";
-      export { AgentDeckSettingsTab } from "./src/settings.js";
-      export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, renderProjectFolderPicker } from "./src/dialog.js";
-      export { MemoryReviewModal } from "./src/memory-review.js";
-      export { ConversationModal, AcpPermissionModal } from "./src/conversation-modal.js";
-      export { ReplyInboxView } from "./src/reply-inbox-view.js";
-      export { ReplyModal } from "./src/reply-modal.js";
-      export { canContinueSession } from "./src/agent-registry.js";
-      export { Delegator, findDraftLink } from "./src/delegation.js";
-      export { applyStatusChoice } from "./src/task-status.js";
-      export { DEFAULTS, deepMerge } from "./src/constants.js";
-    `,
-    resolveDir: root,
-  },
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  loader: { ".swift": "text" },
-  write: false,
-  plugins: [{
-    name: "test-stubs",
-    setup(b) {
-      b.onResolve({ filter: /^obsidian$|^@codemirror\/|\.png$/ }, (args) => ({ path: args.path, namespace: "stub" }));
-      b.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
-        if (args.path === "obsidian") return { contents: obsidianStub, loader: "js" };
-        if (args.path === "@codemirror/view") return { contents: cmViewStub, loader: "js" };
-        if (args.path === "@codemirror/state") return { contents: cmStateStub, loader: "js" };
-        if (args.path === "@codemirror/language") return { contents: cmLangStub, loader: "js" };
-        return { contents: 'export default "icon.png";', loader: "js" };
-      });
-    },
-  }],
-});
-
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-next-fixes-"));
-const modFile = path.join(tmpDir, "bundle.mjs");
-fs.writeFileSync(modFile, bundle.outputFiles[0].text);
-const M = await import(pathToFileURL(modFile));
+const M = await loadPluginBundle(`
+  export { default as AgentDeckPlugin } from "./src/main.js";
+  export { AgentDeckSettingsTab } from "./src/settings.js";
+  export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, renderProjectFolderPicker } from "./src/dialog.js";
+  export { MemoryReviewModal } from "./src/memory-review.js";
+  export { ConversationModal, AcpPermissionModal } from "./src/conversation-modal.js";
+  export { ReplyInboxView } from "./src/reply-inbox-view.js";
+  export { ReplyModal } from "./src/reply-modal.js";
+  export { canContinueSession } from "./src/agent-registry.js";
+  export { Delegator, findDraftLink } from "./src/delegation.js";
+  export { applyStatusChoice } from "./src/task-status.js";
+  export { DEFAULTS, deepMerge } from "./src/constants.js";
+`, { obsidianStub, cmStub });
 
 function makeVaultEnv(initialNotes = {}) {
   const vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-vault-"));
@@ -857,8 +820,4 @@ test("extractTaskProgress, progress survival across journal transforms, and Agen
   } finally {
     env.cleanup();
   }
-});
-
-test.after(() => {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

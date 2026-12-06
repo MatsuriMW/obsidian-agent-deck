@@ -1,5 +1,8 @@
+import test from "node:test";
 import { register } from 'node:module';
 import assert from 'node:assert/strict';
+
+test("models", async () => {
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin}};export class Notice{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c)}`));
 const {AgentDeckSettingsTab, TABS} = await import('../src/settings.js');
 const {aboutArchitectureMermaid} = await import('../src/settings/about.js');
@@ -626,3 +629,4 @@ console.log('PASS about architecture mermaid reflects current 22 agents and Cont
   aboutTab.hide();
   console.log('PASS About tab update banner, skip flow, and #wishlist Roadmap link');
 }
+});

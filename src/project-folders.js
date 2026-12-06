@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
-import { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix } from "./platform.js";
+import { isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
 import { normalizeProjectKey } from "./memory-query-core.js";
@@ -187,8 +187,9 @@ export function recentProjectFolders(meta, { limit = 12 } = {}) {
     const name = sessionProjectName(root);
     if (!name) continue;
     const lastAt = Number(item?.lastAt) || 0;
-    const prev = byRoot.get(root);
-    if (!prev || lastAt > prev.lastAt) byRoot.set(root, { name, path: root, lastAt });
+    const rootKey = pathKey(root);
+    const prev = rootKey ? byRoot.get(rootKey) : null;
+    if (!prev || lastAt > prev.lastAt) byRoot.set(rootKey || root, { name, path: root, lastAt });
   }
   return [...byRoot.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, Math.max(1, limit));
 }

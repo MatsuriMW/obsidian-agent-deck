@@ -111,3 +111,14 @@ test("examples in YAML, Markdown comments and code fences cannot dispatch", asyn
   assert.equal(sent[0].block.text, "- 只运行这一行");
   assert.ok(notes.get(path).startsWith(note.replace(/- TODO 09:00 @codex 只运行这一行$/, "")));
 });
+
+test("mixed CRLF and LF lines in the same note parse and dispatch accurately", async () => {
+  const path = "Journal/2026-12-06.md";
+  const mixed = "---\r\ntitle: mixed\n---\r\n- TODO 09:00 @codex 检查CRLF\n  - 子行\r\n- TODO 10:00 @claude 尚未到点\r\n";
+  const notes = new Map([[path, mixed]]);
+  const { plugin, sent } = fixture(notes);
+  await tickScheduledDelegation(plugin, time(6, 9, 0, 5));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].block.text.replace(/\r\n/g, "\n"), "- 检查CRLF\n  - 子行");
+  assert.match(notes.get(path), /- QUEUED 09:00 @codex 检查CRLF \^/);
+});

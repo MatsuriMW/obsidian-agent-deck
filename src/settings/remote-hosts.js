@@ -3,39 +3,39 @@
 import { Notice, Modal } from "obsidian";
 import { timeAgo } from "../constants.js";
 import {
+  REMOTE_AGENT_SPECS,
   REMOTE_TRACKING_AGENTS,
   normalizeRemoteHostEntry,
   parseSshConfigHosts,
   purgeRemoteHostCache,
+  remoteAgentLabel,
   suggestRemoteHostId,
-  testRemoteHostConnection,
   validateSshHost,
-} from "../remote-ssh-sync.js";
+} from "../remote-ssh-config.js";
+import { testRemoteHostConnection } from "../remote-ssh-sync.js";
 import { t } from "../i18n.js";
 
-const AGENT_LABELS = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-  gemini: "Gemini CLI",
-  hermes: "Hermes",
-  kimicode: "Kimi CLI",
-  dsh: "DSH",
-};
-
-function formatProbeSummary(res) {
+export function formatProbeSummary(res) {
   const counts = res?.counts || {};
   const parts = [];
-  if (res?.claudeCount) parts.push(`Claude ${res.claudeCount}`);
-  if (res?.codexCount) parts.push(`Codex ${res.codexCount}`);
-  if (res?.opencodeExists) parts.push(`OpenCode ${t("已找到")}`);
-  if (counts.antigravity) parts.push(`Antigravity ${counts.antigravity}`);
-  if (counts.gemini) parts.push(`Gemini ${counts.gemini}`);
-  if (counts.hermes) parts.push(`Hermes ${counts.hermes}`);
-  if (counts.kimicode) parts.push(`Kimi ${counts.kimicode}`);
-  if (counts.dsh) parts.push(`DSH ${counts.dsh}`);
+  for (const spec of REMOTE_AGENT_SPECS) {
+    const val = spec.id === "claude"
+      ? (counts.claude ?? res?.claudeCount ?? 0)
+      : spec.id === "codex"
+        ? (counts.codex ?? res?.codexCount ?? 0)
+        : spec.id === "opencode"
+          ? ((counts.opencode || res?.opencodeExists) ? 1 : 0)
+          : (counts[spec.id] || 0);
+    if (!val) continue;
+    parts.push(spec.id === "opencode" ? `${spec.shortLabel} ${t("已找到")}` : `${spec.shortLabel} ${val}`);
+  }
   return parts.length ? parts.join(" · ") : t("暂未发现已有日志");
+}
+
+export function winSshHintFor(err, platform = process.platform) {
+  if (platform !== "win32") return "";
+  if (!/permission denied|publickey|enoent|spawn ssh|not found/i.test(String(err || ""))) return "";
+  return t("（Windows 提示：请确认已安装 OpenSSH 客户端，且 ssh-agent 服务已启动并执行过 ssh-add）");
 }
 
 export class RemoteHostModal extends Modal {
@@ -137,7 +137,7 @@ export class RemoteHostModal extends Modal {
         const on = this.agents.includes(id);
         const btn = seg.createEl("button", {
           cls: `ad-seg__btn${on ? " is-on" : ""}`,
-          text: AGENT_LABELS[id] || id,
+          text: remoteAgentLabel(id),
           attr: { type: "button", "aria-pressed": String(on) },
         });
         btn.onclick = () => {
@@ -189,7 +189,7 @@ export class RemoteHostModal extends Modal {
           });
         } else {
           probeLine.className = "ad-custom-track__diag is-missing";
-          probeLine.textContent = t("连接失败：{error}", { error: res.error || t("未知错误") });
+          probeLine.textContent = t("连接失败：{error}", { error: res.error || t("未知错误") }) + winSshHintFor(res.error);
         }
       } finally {
         testBtn.disabled = false;
@@ -273,7 +273,7 @@ export function renderRemoteHostsSection(tab, parent) {
     top.createSpan({ cls: "ad-custom-acp__name", text: entry.label || entry.host });
     top.createSpan({ cls: "ad-delegate-pill", text: entry.host });
     for (const ag of entry.agents || REMOTE_TRACKING_AGENTS) {
-      top.createSpan({ cls: "ad-delegate-pill", text: AGENT_LABELS[ag] || ag });
+      top.createSpan({ cls: "ad-delegate-pill", text: remoteAgentLabel(ag) });
     }
 
     const st = p.usage?.remoteHostStatus?.get?.(entry.id);
@@ -303,7 +303,7 @@ export function renderRemoteHostsSection(tab, parent) {
             ms: res.latencyMs || 0,
             summary: formatProbeSummary(res),
           })
-          : t("{host} 连接失败：{error}", { host: entry.label || entry.host, error: res.error || t("未知错误") }));
+          : t("{host} 连接失败：{error}", { host: entry.label || entry.host, error: res.error || t("未知错误") }) + winSshHintFor(res.error));
       } finally {
         testBtn.disabled = false;
       }

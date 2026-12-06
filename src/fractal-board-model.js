@@ -66,7 +66,7 @@ export function cleanBoardCardTitleMarkdown(rawBody = "", trigger = "@") {
  */
 export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger = "@", fileBoard = false } = {}) {
   if (!text) return [];
-  const lines = String(text).split("\n");
+  const lines = String(text).split(/\r?\n/);
   const fenced = J.fencedLines(lines);
   const titleCounts = new Map();
   const out = [];
@@ -444,7 +444,7 @@ export function buildTaskBoardModel(
 export function insertTaskBoardCard(text, parentLine, { title = "", column = "todo", agent = "" } = {}) {
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) return text;
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   if (parentLine < 0 || parentLine >= lines.length) return text;
   const col = BOARD_COLUMNS.find((c) => c.id === column) || BOARD_COLUMNS[0];
   const indent = J.childIndent(lines, parentLine);
@@ -458,7 +458,7 @@ export function insertTaskBoardCard(text, parentLine, { title = "", column = "to
  * Set or clear the @agent mention on a board card line without touching block IDs or status.
  */
 export function setTaskBoardCardAgent(text, cardLine, agent = "", trigger = "@") {
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   if (cardLine < 0 || cardLine >= lines.length) return text;
   const raw = lines[cardLine];
   const blockId = J.blockIdOf(raw);
@@ -480,7 +480,7 @@ export function moveTaskBoardCardSubtree(text, cardLine, { targetColumn = "", be
   }
   if (beforeLine < 0 && targetParentLine < 0) return working;
 
-  const lines = working.split("\n");
+  const lines = working.split(/\r?\n/);
   if (cardLine < 0 || cardLine >= lines.length) return working;
   const srcEnd = J.subtreeLastLine(lines, cardLine) + 1;
 
@@ -516,7 +516,7 @@ export function moveTaskBoardCardSubtree(text, cardLine, { targetColumn = "", be
  * or nested selections can never shift later deletions onto unrelated lines.
  */
 export function deleteTaskBoardCards(text, cardLines = []) {
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   const unique = [...new Set((cardLines || []).filter((n) => Number.isInteger(n) && n >= 0))];
   const ranges = [];
   for (const line of unique) {
@@ -593,7 +593,7 @@ export function buildBoardSiblingContext(model, activeCardLine = -1, { upstreamR
 export function moveTaskBoardCardStatus(text, cardLine, targetColumn) {
   const col = BOARD_COLUMNS.find((c) => c.id === targetColumn);
   if (!col) return text;
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   if (cardLine < 0 || cardLine >= lines.length) return text;
   const next = J.rewriteTaskLineStatus(lines[cardLine], col.targetKw, { keepCheckboxOnly: true });
   if (next === null) return text;

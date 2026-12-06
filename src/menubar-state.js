@@ -13,7 +13,7 @@ import {
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "./project-workbench.js";
 import { isAmbientSession } from "./staged-queue.js";
-import { remoteHostLabel } from "./remote-ssh-sync.js";
+import { remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function menuStateLabel(state) {

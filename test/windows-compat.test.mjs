@@ -1,0 +1,557 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  LIST_RE,
+  fencedLines,
+  parseFrontmatterBlock,
+  extractWikilinkRefs,
+} from "../src/outline.js";
+import {
+  splitTask,
+  kwLine,
+  resultInto,
+  syncSessionEntry,
+  taskItems,
+  diffLines,
+} from "../src/journal-core.js";
+import {
+  clocksLast,
+  bindInto,
+  nestTask,
+  mergeTasks,
+} from "../src/journal-tree.js";
+import {
+  QUESTION_RE,
+  ensureQuestionId,
+  fillAnswer,
+  appendQuestionText,
+  lastQuestionLine,
+} from "../src/thread-replies.js";
+import { JournalSync } from "../src/sync.js";
+import { commitNoteIfUnchanged, ensureVaultFolder, updateNote } from "../src/note-updates.js";
+import { conclusionKind, summarizeAutoTitle } from "../src/journal-text.js";
+import {
+  isScratchCwd,
+  projectName,
+  normalizeProjectRoot,
+  disambiguateProjectLabels,
+} from "../src/session-paths.js";
+import {
+  guardWinReservedFilename,
+  uniqResolved,
+  stripBom,
+  detectEol,
+  normalizeEol,
+  splitLines,
+  restoreEol,
+  transformPreservingEol,
+  unquoteWinPath,
+  splitEnvPath,
+  normalizeFsPath,
+  toWinNativePath,
+  stripControlChars,
+  sanitizeWinPathSegment,
+} from "../src/platform.js";
+import { openLocalPath, pickNativeFolder } from "../src/host-bridge.js";
+import { deskRoots } from "../src/aux-session-meta.js";
+import { claudeDriver } from "../src/drivers/claude.js";
+import { antigravityDriver } from "../src/drivers/antigravity.js";
+import { parseStandardJsonlConversation, makeJsonlParser } from "../src/drivers/jsonl-helpers.js";
+import { AgentUsage } from "../src/readers.js";
+import { resolveSshBinary, winSafeRelParts } from "../src/remote-ssh-sync.js";
+import { detectInstalledHarnesses } from "../src/harness-detect.js";
+import { findHermesCliBinary } from "../src/agent-binaries.js";
+import { resolveSecret, saveExternalSecret } from "../src/security.js";
+import { archiveConversation } from "../src/conversation.js";
+import { saveBackgroundAnswer } from "../src/background-output.js";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
+import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory-graph.js";
+import { memoryFileName, orderForReview, parseMarkdownToMemories } from "../src/memory-store.js";
+import { isPathExcluded } from "../src/memory-query-core.js";
+import { payloadName } from "../src/delegation-payload.js";
+import { planSlug } from "../src/planner.js";
+import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
+import { clearVaultIndexCache, loadVaultIndex } from "../src/context-core/vault-index.js";
+import { findMemory } from "../src/context-core/memory-ops.js";
+import { resetSqliteBinaryCache, resolveSqliteBinary } from "../src/sqlite.js";
+import { acpSpawnArgs } from "../src/acp-runner.js";
+import { normalizeHookFsPath, readHooksJson } from "../src/adapters/hook-session-core.js";
+import { buildChatCutConversation } from "../src/adapters/chatcut-sessions.js";
+import { buildDoubaoWorkConversation } from "../src/adapters/doubaowork-sessions.js";
+import { buildGeminiCliConversation } from "../src/adapters/gemini-cli-sessions.js";
+import { buildKimiCodeConversation } from "../src/adapters/kimicode-sessions.js";
+import { parseSshConfigHosts } from "../src/remote-ssh-config.js";
+import { POWERSHELL_SCRIPT, dispatchTeleagentTask, resolveShell } from "../src/teleagent-dispatch.js";
+
+test("CRLF round-trips preserve Windows line endings and parse accurately", () => {
+  assert.equal(LIST_RE.test("- TODO check CRLF\r"), true);
+
+  const fenced = fencedLines(["```js\r", "- TODO ignored\r", "```\r", "- TODO real\r"]);
+  assert.equal(fenced.has(1), true);
+  assert.equal(fenced.has(3), false);
+
+  const fm = parseFrontmatterBlock(["---\r", "tags:\r", "  - work\r", "---\r", "body\r"]);
+  assert.deepEqual(fm.meta.tags, ["work"]);
+
+  const links = extractWikilinkRefs(["See [[Projects/App|App]] and [[Second]].\r"]);
+  assert.deepEqual(links.map((l) => l.target), ["Projects/App", "Second"]);
+
+  assert.equal(splitTask("- DOING **09:00** 任务 ^ad-abc123\r")?.blockId, "ad-abc123");
+  assert.equal(kwLine("- TODO 写文档\r")?.body, "写文档");
+
+  const items = taskItems("- TODO 第一项\r\n- DONE 第二项\r\n");
+  assert.equal(items.length, 2);
+  assert.equal(items[0].body, "第一项");
+
+  const resText = resultInto("- DOING 任务 ^ad-1\r\n  - 🔗 [Claude](obsidian://agent-deck?do=open&agent=claude&sid=s1)\r\n", "s1", "完成了");
+  assert.ok(resText.includes("\r\n"));
+  assert.ok(!resText.replace(/\r\n/g, "").includes("\n"));
+
+  const synced = syncSessionEntry("- DOING 任务 ^ad-1\r\n  - 🔗 [Claude](obsidian://agent-deck?do=open&agent=claude&sid=s1)\r\n", {
+    sid: "s1",
+    agent: "claude",
+    said: "全部完成",
+    rounds: [{ n: 1, said: "全部完成" }],
+  });
+  assert.ok(synced.text.includes("\r\n"));
+  assert.ok(!synced.text.replace(/\r\n/g, "").includes("\n"));
+
+  assert.ok(diffLines("a\r\nb\r\n", "a\r\nc\r\n") !== null);
+  assert.equal(diffLines("a\r\nb\r\n", "a\nb\n"), null);
+
+  const clocked = clocksLast("- DOING 任务\r\n  - ⏱ 09:00–09:05 · 共 5 分钟\r\n  - 💬 总结\r\n");
+  assert.ok(clocked.includes("\r\n"));
+  assert.ok(clocked.indexOf("💬") < clocked.indexOf("⏱"));
+
+  const bound = bindInto("- TODO 任务\r\n", 0, { sid: "sid-bind", agent: "claude", title: "测试", state: "run" });
+  assert.ok(bound.text.includes("\r\n"));
+
+  const nested = nestTask("- TODO 子任务\r\n- DOING 母任务\r\n", 0, 1);
+  assert.ok(nested.text.includes("\r\n"));
+
+  const merged = mergeTasks("- TODO 🤖 A\r\n- DOING B\r\n", 0, 1);
+  assert.ok(merged.text.includes("\r\n"));
+
+  assert.ok(QUESTION_RE.test("- ❓ 第1轮：继续吗？ ^ad-q-123\r"));
+  const qWithId = ensureQuestionId("- DOING 任务\r\n  - ❓ 第1轮：选哪个？\r\n", { questionText: "选哪个？", seed: "s" });
+  assert.ok(qWithId.includes("\r\n"));
+  const answered = fillAnswer(qWithId, { questionText: "选哪个？", answer: "用方案A" });
+  assert.ok(answered.includes("\r\n"));
+  const appendedQ = appendQuestionText("- DOING 任务 ^ad-1\r\n", { blockId: "ad-1", question: "是否发布？" });
+  assert.ok(appendedQ.includes("\r\n"));
+  assert.equal(lastQuestionLine("先看说明。\r\n是否继续？\r\n"), "是否继续？");
+
+  const fakeSync = new JournalSync({
+    settings: {},
+    usage: { meta: new Map(), subs: new Map(), sideChats: new Map(), isSubagentSession: () => false },
+  });
+  assert.equal(fakeSync.results("- TODO 任务\r\n"), "- TODO 任务\r\n");
+});
+
+test("note-updates handles CRLF notes and Windows backslash folder paths", async () => {
+  const createdFolders = [];
+  const written = [];
+  let diskContent = "- TODO 初始\r\n";
+  const fakeVault = {
+    getAbstractFileByPath: (p) => (createdFolders.includes(p) ? { path: p } : null),
+    createFolder: async (p) => { createdFolders.push(p); },
+  };
+  await ensureVaultFolder({ vault: fakeVault }, "Agent Deck\\派发");
+  assert.deepEqual(createdFolders, ["Agent Deck", "Agent Deck/派发"]);
+
+  const fakePlugin = {
+    app: { workspace: { getLeavesOfType: () => [] } },
+    readNote: async () => diskContent,
+    writeNote: async (_p, next) => {
+      diskContent = next;
+      written.push(next);
+    },
+  };
+  const ok = await commitNoteIfUnchanged(fakePlugin, "2026-12-07.md", "- TODO 初始\n", "- DONE 初始\n");
+  assert.equal(ok, true);
+  assert.equal(diskContent, "- DONE 初始\r\n");
+
+  await updateNote(fakePlugin, "2026-12-07.md", (txt) => txt.replace("初始", "更新"));
+  assert.equal(diskContent, "- DONE 更新\r\n");
+  assert.equal(written.length, 2);
+});
+
+test("Windows path normalization, casing, and reserved filename guards", () => {
+  assert.equal(projectName("file:///c%3A/Users/alice/Projects/MyApp"), "MyApp");
+  assert.equal(normalizeProjectRoot("/c:/Users/alice/Projects/MyApp/"), "C:/Users/alice/Projects/MyApp");
+  assert.equal(normalizeProjectRoot("D:\\WORK\\WorkBuddy\\2026-12-07\\tmp"), "");
+  assert.equal(isScratchCwd("file:///C:/Users/alice/Projects"), false);
+
+  const labels = disambiguateProjectLabels([
+    { key: "k1", baseName: "app", root: "C:\\Work\\app" },
+    { key: "k2", baseName: "app", root: "D:\\work\\app" },
+  ]);
+  assert.equal(labels.get("k1"), "app (C:/Work)");
+  assert.equal(labels.get("k2"), "app (D:/work)");
+
+  assert.equal(guardWinReservedFilename("CON"), "CON_");
+  assert.deepEqual(uniqResolved(["./src", "./src"]), [path.resolve("./src")]);
+
+  assert.equal(deriveShortMemoryTitle("CON"), "CON_");
+  assert.equal(deriveShortMemoryTitle("hello\u0007world"), "hello world");
+
+  const extHits = expandExtendsMemories([
+    { id: "m-1", path: "Agent Deck\\Memories\\母记忆.md", state: "有效", extends: [] },
+    { id: "m-2", path: "Agent Deck\\Memories\\子记忆.md", state: "有效", extends: ["母记忆"] },
+  ], new Map(), { seedEntryIds: ["m-1"] });
+  assert.equal(extHits.get("m-2")?.via, "补充细则:母记忆");
+
+  assert.equal(
+    memoryFileName({ date: "2026-12-07", shortTitle: "NoteA", taken: new Set(["notea"]) }),
+    "NoteA-2",
+  );
+  assert.equal(
+    orderForReview([{ path: "Agent Deck\\Memories\\a.md" }, { path: "Agent Deck\\Memories\\b.md" }], {
+      path: "Agent Deck/Memories/b.md",
+      dir: "Agent Deck\\Memories",
+    })[0].path,
+    "Agent Deck\\Memories\\b.md",
+  );
+  const imported = parseMarkdownToMemories([{ path: "Folder\\Sub\\Note.md", content: "- **事实**：Windows 导入路径统一保留双链引用关系。" }]);
+  assert.equal(imported[0].sources[0].startsWith("[[Folder/Sub/Note]]"), true);
+
+  assert.equal(isPathExcluded("Private\\Secret\\Note.md", ["private/secret"], { caseInsensitive: true }), true);
+  assert.equal(payloadName({ date: "2026-12-07", time: "100000", name: "CON\u0001" }).includes("CON"), true);
+  assert.equal(planSlug("PRN"), "PRN_");
+  assert.equal(defaultProjectGlossaryPath("AUX"), "Projects/AUX_/术语表.md");
+  assert.equal(defaultProjectGlossaryPath("bad\u0007name"), "Projects/badname/术语表.md");
+  assert.equal(defaultProjectGlossaryPath("bad:name"), "");
+
+  assert.equal(summarizeAutoTitle("C:\\Users\\dev\\my-repo"), "整理 my-repo");
+  assert.equal(summarizeAutoTitle("继续检查一下 C:\\Users\\dev\\my-repo 仓库"), "检查仓库");
+  assert.equal(conclusionKind("查看日志", "已修改 C:\\proj\\src\\index.js 完毕"), "code");
+
+  const memFound = findMemory([{ id: "m-abc123", name: "MyMemory", path: "/vault/Agent Deck/Memories/MyMemory.md", state: "有效" }], "/vault/Agent Deck/Memories", "MyMemory");
+  assert.equal(memFound?.id, "m-abc123");
+});
+
+test("vault-index strips uppercase .MD extension on entry names", () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-vi-"));
+  const indexDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-vi-idx-"));
+  try {
+    fs.writeFileSync(path.join(vault, "UpperExt.MD"), "# Hello\n\nContent.\n");
+    const idx = loadVaultIndex(vault, { indexDir });
+    assert.ok(idx.byPath.has("UpperExt.MD"));
+    assert.equal(idx.byPath.get("UpperExt.MD").name, "UpperExt");
+    clearVaultIndexCache(vault, { indexDir });
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});
+
+test("sqlite, acp-runner, adapters, SSH Include, and TeleAgent handle Windows edge cases", async () => {
+  const dirCmd = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sql-cmd-"));
+  const dirExe = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sql-exe-"));
+  try {
+    const cmdBin = path.join(dirCmd, "sqlite3.cmd");
+    const exeBin = path.join(dirExe, "sqlite3.exe");
+    fs.writeFileSync(cmdBin, "@echo off\n");
+    fs.writeFileSync(exeBin, "MZ");
+    resetSqliteBinaryCache();
+    const resolved = resolveSqliteBinary({
+      platform: "win32",
+      env: { PATH: `${dirCmd};${dirExe}` },
+      homeDir: dirCmd,
+    });
+    assert.equal(resolved, exeBin);
+    resetSqliteBinaryCache();
+  } finally {
+    fs.rmSync(dirCmd, { recursive: true, force: true });
+    fs.rmSync(dirExe, { recursive: true, force: true });
+  }
+
+  assert.deepEqual(acpSpawnArgs("hermes", "C:\\Tools\\HERMES.EXE"), ["acp"]);
+  assert.deepEqual(acpSpawnArgs("custom", "C:\\Tools\\MY-ACP.EXE", "", { acpArgs: ["acp"] }), []);
+
+  assert.equal(normalizeHookFsPath("file:///c%3A/Users/me/proj%201"), "c:/Users/me/proj 1");
+  assert.equal(normalizeHookFsPath("/D:/Repo"), "D:/Repo");
+  assert.equal(normalizeHookFsPath("\\\\?\\UNC\\srv\\share\\dir"), "\\\\srv\\share\\dir");
+
+  const hookTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-hook-bom-"));
+  try {
+    const hookFile = path.join(hookTmp, "hooks.json");
+    fs.writeFileSync(hookFile, "\uFEFF{\"version\":1,\"hooks\":{}}", "utf8");
+    assert.equal(readHooksJson(hookFile).version, 1);
+  } finally {
+    fs.rmSync(hookTmp, { recursive: true, force: true });
+  }
+
+  const hashDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-hash-dir-"));
+  try {
+    const projDir = path.join(hashDir, "C#Projects", "sess");
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.writeFileSync(path.join(projDir, "0000000001.json"), JSON.stringify({
+      requestId: "req-1",
+      createdAt: 1796416793000,
+      prompt: { text: "hello chatcut" },
+      reply: { status: "completed", blocks: [{ type: "text", text: "done" }] },
+    }));
+    assert.equal(buildChatCutConversation(`${projDir}#chat1`).length, 2);
+
+    const gemFile = path.join(projDir, "gem.JSONL");
+    fs.writeFileSync(gemFile, JSON.stringify({ id: "m1", type: "user", timestamp: "2026-12-07T00:00:00Z", content: "gem hi" }) + "\n");
+    assert.equal(buildGeminiCliConversation(`${gemFile}#g1`).length, 1);
+
+    const dbDir = path.join(projDir, "db");
+    fs.mkdirSync(dbDir, { recursive: true });
+    assert.deepEqual(buildDoubaoWorkConversation(`${dbDir}#sid1`), []);
+
+    const wireFile = path.join(projDir, "wire.jsonl");
+    fs.writeFileSync(wireFile, JSON.stringify({ timestamp: 1700000000, message: { type: "TurnBegin", payload: { user_input: "kimi hi" } } }) + "\n");
+    assert.equal(buildKimiCodeConversation(`${wireFile}#k1`).length, 1);
+  } finally {
+    fs.rmSync(hashDir, { recursive: true, force: true });
+  }
+
+  const sshTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-inc-"));
+  try {
+    const confDir = path.join(sshTmp, "conf dir");
+    fs.mkdirSync(confDir, { recursive: true });
+    fs.writeFileSync(path.join(confDir, "work.conf"), "\uFEFFHost prod-box\r\n  HostName 10.0.0.1\r\n");
+    const mainCfg = path.join(sshTmp, "config");
+    fs.writeFileSync(mainCfg, "\uFEFFInclude \"conf dir/*.conf\"\r\n");
+    assert.deepEqual(parseSshConfigHosts(mainCfg, { homeDir: sshTmp }), ["prod-box"]);
+  } finally {
+    fs.rmSync(sshTmp, { recursive: true, force: true });
+  }
+
+  assert.ok(POWERSHELL_SCRIPT.includes("OutputEncoding"));
+  let writtenScript = "";
+  const mockSpawn = () => {
+    const handlers = {};
+    const mkStream = () => ({ on: () => {} });
+    setTimeout(() => {
+      handlers.close?.(0);
+    }, 5);
+    return {
+      stdout: mkStream(),
+      stderr: mkStream(),
+      on: (ev, fn) => { handlers[ev] = fn; },
+      kill: () => {},
+    };
+  };
+  const taTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ta-bom-"));
+  try {
+    await dispatchTeleagentTask({ project: "proj", text: "task", stepTimeoutMs: 200 }, {
+      platform: "win32",
+      exe: "powershell.exe",
+      verify: false,
+      spawn: mockSpawn,
+      fs: {
+        mkdtempSync: () => taTmp,
+        writeFileSync: (p, data) => { writtenScript = data; fs.writeFileSync(p, data, "utf8"); },
+        rmSync: (p, opts) => fs.rmSync(p, opts),
+      },
+    });
+    assert.equal(writtenScript.startsWith("\uFEFF"), true);
+  } finally {
+    fs.rmSync(taTmp, { recursive: true, force: true });
+  }
+});
+
+test("consolidated platform.js Windows/EOL/BOM primitives behave consistently", () => {
+  assert.equal(stripBom("\uFEFF{\"a\":1}"), "{\"a\":1}");
+  assert.equal(detectEol("a\r\nb\r\n"), "\r\n");
+  assert.equal(detectEol("a\nb\n"), "\n");
+  assert.equal(normalizeEol("a\r\nb\nc"), "a\nb\nc");
+  assert.deepEqual(splitLines("a\r\nb\nc"), ["a", "b", "c"]);
+  assert.equal(restoreEol("a\nb\r\nc", "\r\n"), "a\r\nb\r\nc");
+  assert.equal(transformPreservingEol("a\r\nb\r\n", (s) => s.replace("b", "c")), "a\r\nc\r\n");
+  assert.equal(transformPreservingEol("a\r\nb\r\n", (s) => s), "a\r\nb\r\n");
+
+  assert.equal(unquoteWinPath(' "C:\\Program Files\\Git\\bin" ', "win32"), "C:\\Program Files\\Git\\bin");
+  assert.equal(unquoteWinPath('"/usr/bin"', "darwin"), '"/usr/bin"');
+  assert.deepEqual(splitEnvPath('"C:\\Tools"; ;"D:\\Bin"', "win32"), ["C:\\Tools", "D:\\Bin"]);
+
+  assert.equal(normalizeFsPath("file:///C%3A/Users/me/proj"), "C:/Users/me/proj");
+  assert.equal(normalizeFsPath("\\\\?\\UNC\\srv\\share\\dir", { uncStyle: "native" }), "\\\\srv\\share\\dir");
+  assert.equal(normalizeFsPath("//?/UNC/srv/share/dir", { uncStyle: "posix" }), "//srv/share/dir");
+  assert.equal(toWinNativePath("\\\\?\\C:\\Users/dev/app", "win32"), "C:\\Users\\dev\\app");
+  assert.equal(toWinNativePath("https://example.com/a/b", "win32"), "https://example.com/a/b");
+
+  assert.equal(stripControlChars("ab\u0007c\nd", " "), "ab c d");
+  assert.equal(sanitizeWinPathSegment("CON"), "CON_");
+  assert.equal(sanitizeWinPathSegment("a:b*?.txt..."), "a_b__.txt");
+
+  const dedupedWin = uniqResolved([path.join("Src", "Sub"), path.join("src", "sub")], "win32");
+  assert.equal(dedupedWin.length, 1);
+});
+
+test("Windows platform hooks work cross-platform (host-bridge, MSIX, SSH, TeleAgent, harnesses, hermes)", async () => {
+  const opened = [];
+  let pickedOpts = null;
+  const fakeApp = {
+    hostBridge: {
+      openPath: (p) => { opened.push(p); },
+      pickFolder: async (opts) => { pickedOpts = opts; return "D:\\Out"; },
+    },
+  };
+  assert.equal(openLocalPath("\\\\?\\C:\\Work/proj", { app: fakeApp, platform: "win32" }), true);
+  assert.deepEqual(opened, ["C:\\Work\\proj"]);
+  assert.equal(await pickNativeFolder("\\\\?\\UNC\\nas\\share\\work", { app: fakeApp, platform: "win32" }), "D:\\Out");
+  assert.equal(pickedOpts?.defaultPath, "\\\\nas\\share\\work");
+
+  const fakeWinHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-hooks-"));
+  try {
+    const localAppData = path.join(fakeWinHome, "AppData", "Local");
+    const appData = path.join(fakeWinHome, "AppData", "Roaming");
+    const msixSessions = path.join(localAppData, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude-code-sessions");
+    fs.mkdirSync(msixSessions, { recursive: true });
+    const winEnv = { LOCALAPPDATA: localAppData, APPDATA: appData };
+
+    const roots = deskRoots({ homeDir: fakeWinHome, platform: "win32", env: winEnv });
+    assert.ok(roots.includes(msixSessions));
+    const claudeSpec = claudeDriver.detection.spec({ homeDir: fakeWinHome, platform: "win32", env: winEnv });
+    assert.ok(claudeSpec.dataPaths.includes(msixSessions));
+
+    const quotedDir = path.join(fakeWinHome, "OpenSSH Bin");
+    const sshExe = path.join(quotedDir, "ssh.exe");
+    fs.mkdirSync(quotedDir, { recursive: true });
+    fs.writeFileSync(sshExe, "MZ");
+    assert.equal(resolveSshBinary({ platform: "win32", env: { Path: `"${quotedDir}"` } }), sshExe);
+    assert.deepEqual(winSafeRelParts("CON/bad:name.txt", "win32"), ["CON_", "bad_name.txt"]);
+
+    const sshDir = path.join(fakeWinHome, "ssh-case");
+    fs.mkdirSync(path.join(sshDir, "conf.d"), { recursive: true });
+    fs.writeFileSync(path.join(sshDir, "conf.d", "work.CONF"), "Host CaseHost\r\n");
+    const cfgFile = path.join(sshDir, "config");
+    fs.writeFileSync(cfgFile, 'Include "conf.d/*.conf"\r\n');
+    assert.deepEqual(parseSshConfigHosts(cfgFile, { homeDir: fakeWinHome, platform: "win32" }), ["CaseHost"]);
+
+    assert.equal(resolveShell({
+      platform: "win32",
+      env: { PATH: "", ProgramFiles: path.join(fakeWinHome, "PF") },
+      existsSync: () => false,
+    }), "powershell.exe");
+
+    const cliDir = path.join(fakeWinHome, "CLI Tools");
+    fs.mkdirSync(cliDir, { recursive: true });
+    fs.writeFileSync(path.join(cliDir, "CODEX.EXE"), "MZ");
+    const har = detectInstalledHarnesses({
+      homeDir: fakeWinHome,
+      platform: "win32",
+      env: { Path: `"${cliDir}"`, LOCALAPPDATA: localAppData, APPDATA: appData },
+      appDirs: [],
+    });
+    assert.equal(har.detected.codex, true);
+
+    const hermesDir = path.join(fakeWinHome, "HermesWin");
+    fs.mkdirSync(hermesDir, { recursive: true });
+    const hermesAcpExe = path.join(hermesDir, "hermes-acp.exe");
+    const hermesCliExe = path.join(hermesDir, "hermes.exe");
+    fs.writeFileSync(hermesAcpExe, "MZ");
+    fs.writeFileSync(hermesCliExe, "MZ");
+    assert.equal(findHermesCliBinary(hermesAcpExe, { platform: "win32" }), hermesCliExe);
+  } finally {
+    fs.rmSync(fakeWinHome, { recursive: true, force: true });
+  }
+});
+
+test("readers, adapters, security, conversation, background-output, and memory-commands handle BOM and CRLF", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-bom-crlf-"));
+  try {
+    const jsonlPath = path.join(dir, "session.JSONL");
+    const line1 = JSON.stringify({
+      type: "user",
+      sessionId: "sid-bom-1",
+      timestamp: "2026-12-07T01:00:00.000Z",
+      message: { content: "你好 Windows" },
+    });
+    const line2 = JSON.stringify({
+      type: "assistant",
+      sessionId: "sid-bom-1",
+      timestamp: "2026-12-07T01:00:05.000Z",
+      message: { content: [{ type: "text", text: "收到 BOM+CRLF" }] },
+    });
+    fs.writeFileSync(jsonlPath, `\uFEFF${line1}\r\n${line2}\r\n`, "utf8");
+
+    const usage = new AgentUsage({});
+    const walked = await usage.walk(jsonlPath, 2, "claude");
+    assert.deepEqual(walked, [jsonlPath]);
+
+    const touched = new Set();
+    await usage.readJsonl(jsonlPath, "claude", fs.statSync(jsonlPath), touched);
+    assert.equal(usage.meta.get("sid-bom-1")?.lastText, "收到 BOM+CRLF");
+
+    const parsedStd = parseStandardJsonlConversation("claude", `\uFEFF${line1}\r\n${line2}\r\n`, { sid: "sid-bom-1" });
+    assert.equal(parsedStd.length, 2);
+
+    const agyLine1 = JSON.stringify({ type: "USER_INPUT", content: "hi agy", created_at: "2026-12-07T02:00:00Z" });
+    const agyLine2 = JSON.stringify({ type: "PLANNER_RESPONSE", content: "ok agy", created_at: "2026-12-07T02:00:05Z" });
+    assert.equal(antigravityDriver.conversation.fromSource(`\uFEFF${agyLine1}\r\n${agyLine2}\r\n`).length, 2);
+    assert.equal(antigravityDriver.conversation.fromSource(`\uFEFF${agyLine1}\r\n${agyLine2}\r\n`).length, 2);
+    const parsedLines = [];
+    const mkParser = makeJsonlParser("claude", (_ctx, line) => parsedLines.push(JSON.parse(line)));
+    assert.deepEqual(mkParser(`\uFEFF{"k":1}\r\n{"k":2}\r\n`), { entries: [], usages: [] });
+    assert.deepEqual(parsedLines, [{ k: 1 }, { k: 2 }]);
+
+    const secretsFile = path.join(dir, "secrets.json");
+    fs.writeFileSync(secretsFile, "\uFEFF{\"API_KEY\":\"secret-123\"}\r\n", "utf8");
+    assert.equal(resolveSecret("secret:API_KEY", { env: {}, secretsFile }), "secret-123");
+    saveExternalSecret("OTHER_KEY", "val-456", { secretsFile });
+    assert.equal(resolveSecret("secret:OTHER_KEY", { env: {}, secretsFile }), "val-456");
+
+    const vaultFiles = new Map();
+    const mkFile = (p) => ({ path: p, basename: path.basename(p, ".md") });
+    const fakePlugin = {
+      vaultPath: dir,
+      settings: { dream: {} },
+      manifest: { _sourceDir: dir },
+      jobs: {},
+      app: {
+        vault: {
+          configDir: ".obsidian",
+          getAbstractFileByPath: (p) => (vaultFiles.has(p) ? mkFile(p) : null),
+          createFolder: async () => {},
+          create: async (p, content) => { vaultFiles.set(p, content); return mkFile(p); },
+        },
+      },
+      readNote: async (p) => vaultFiles.get(p) ?? "",
+      writeNote: async (p, next) => { vaultFiles.set(p, next); },
+      notice: () => {},
+      saveSettings: async () => {},
+    };
+
+    const longAnswer = "A".repeat(600);
+    const job = { id: "job-1", sessionId: "sid-bg-1", name: "测试背景问答" };
+    const link1 = await saveBackgroundAnswer(fakePlugin, job, { n: 1, ask: "什么问题", said: longAnswer });
+    assert.ok(link1.includes("Agent Deck/Answers/"));
+    const bgPath = job.backgroundFiles[1].path;
+    vaultFiles.set(bgPath, vaultFiles.get(bgPath).replace(/\n/g, "\r\n"));
+    await assert.doesNotReject(() => saveBackgroundAnswer(fakePlugin, job, { n: 1, ask: "什么问题", said: longAnswer }));
+
+    const session = { agent: "claude", sid: "sid-conv-1" };
+    const convMsgs = [
+      { role: "user", text: "你好", at: 1700000000000 },
+      { role: "assistant", text: "世界", at: 1700000005000 },
+    ];
+    const convFile = await archiveConversation(fakePlugin, session, { messages: convMsgs });
+    vaultFiles.set(convFile.path, vaultFiles.get(convFile.path).replace(/\n/g, "\r\n"));
+    await assert.doesNotReject(() => archiveConversation(fakePlugin, session, { messages: convMsgs }));
+
+    const { copyMcpConfig, applyMemoryGraphPreset, resolveMcpPaths } = await loadPluginBundle(
+      'export { copyMcpConfig, applyMemoryGraphPreset, resolveMcpPaths } from "./src/memory-commands.js";',
+    );
+    fakePlugin.resolveMcpPaths = () => resolveMcpPaths(fakePlugin);
+    fakePlugin.dreaming = { dir: "Agent Deck/Memories" };
+    const cfgJson = JSON.parse(await copyMcpConfig(fakePlugin, "json"));
+    assert.ok(Array.isArray(cfgJson?.mcpServers?.["agent-deck-memory"]?.args));
+    const graphPath = path.join(dir, ".obsidian", "graph.json");
+    fs.mkdirSync(path.dirname(graphPath), { recursive: true });
+    fs.writeFileSync(graphPath, "\uFEFF{\"colorGroups\":[]}\r\n", "utf8");
+    const preset = await applyMemoryGraphPreset(fakePlugin, "kind");
+    assert.ok(Array.isArray(preset?.colorGroups));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

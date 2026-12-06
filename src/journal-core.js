@@ -5,6 +5,7 @@ import { AGENTS, AGENT_ORDER, agentBlockPrefix, pad, fmtTok, fmtClock, unionSegs
 import { t } from "./i18n.js";
 import { detailForRound } from "./log-detail.js";
 import { condenseUserPrompt } from "./prompt-text.js";
+import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { LIST_RE, TASK_KWS, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef } from "./outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
@@ -126,8 +127,8 @@ export function makeBlockId(seed = "", agent = "", slug = "") {
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
 export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses) {
-  const crlf = /\r\n/.test(text);
-  const lines = text.replace(/\r\n/g, "\n").split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
   const record = raw => RECORD_LINE_RE.test(raw) || /^\s*[-*+]\s+⏳\s/.test(raw);
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
@@ -148,7 +149,7 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
     if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
     if (record(lines[i])) lines[i] = lines[i].replace(RECORD_PROVENANCE_RE, "");
   }
-  return lines.join(crlf ? "\r\n" : "\n");
+  return lines.join(eol);
 }
 
 export function permanentBlockId(seed = "", text = "") {
@@ -225,8 +226,8 @@ export function crossDayRefLine({ sid, originBase, blockId = "", title = "", seg
 
 // 在当天日记里幂等插入或原地更新跨天续聊引用；若用户手动改过或加了子项/块号，保持原样不覆盖。
 export function upsertCrossDayRef(text, sid, line, placeFn) {
-  const crlf = /\r\n/.test(String(text || ""));
-  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n");
   const fenced = fencedLines(lines);
   const short = shortSessionId(sid);
   const re = new RegExp(`^(.*?) <!-- ad-cont:${short}:([a-f0-9]+) -->\\s*$`);
@@ -239,8 +240,7 @@ export function upsertCrossDayRef(text, sid, line, placeFn) {
       return { text, changed: false, inserted: false };
     }
     lines[i] = line;
-    const next = lines.join("\n");
-    return { text: crlf ? next.replace(/\n/g, "\r\n") : next, changed: true, inserted: false };
+    return { text: lines.join(eol), changed: true, inserted: false };
   }
   const next = typeof placeFn === "function" ? placeFn(text, [line]) : `${String(text || "").replace(/\n*$/, "")}\n${line}\n`;
   return { text: next, changed: next !== text, inserted: next !== text };
@@ -388,7 +388,8 @@ export function formatSessionTaskLine(task, { kw, start, end, showTimeRange }) {
 
 // 这一行是什么任务：{ prefix, rest, since, until, span, auto, title, kw, cb, blockId, body }；不是列表项返回 null
 export function splitTask(raw) {
-  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(raw);
+  const cleanRaw = String(raw ?? "").replace(/\r+$/, "");
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(cleanRaw);
   if (!m) return null;
   let [, prefix, rest] = m;
   const st = STAMP_RE.exec(rest);
@@ -434,19 +435,20 @@ export function splitTask(raw) {
   if (!auto) title = body;
   const span = since ? `${since}-${until || since}` : null;
   const task = { prefix, rest, body, title, auto, blockId, since, until, span, kw: kw ? kw[1].toUpperCase() : null, cb: cb ? cb[1] : null };
-  if (customCheckbox) task.rawCustomCheckboxLine = raw;
+  if (customCheckbox) task.rawCustomCheckboxLine = cleanRaw;
   return task;
 }
 
 // ⌘⇧D：把一行任务改成做完的样子。缩进、短横 -、复选框和时间戳都留着，
 // 只换状态；checkbox 任务改成 [x]，其它任务换成 DONE。已经做完的返回 null。
 export function flipToDone(raw, taskStatuses) {
-  const part = splitTask(raw);
+  const cleanRaw = String(raw ?? "").replace(/\r+$/, "");
+  const part = splitTask(cleanRaw);
   if (!part) return null;
-  if (isDoneLine(raw, taskStatuses)) return null;
+  if (isDoneLine(cleanRaw, taskStatuses)) return null;
   if (part.rawCustomCheckboxLine || taskStatuses?.has(part.cb)) {
     const symbol = completedCheckboxSymbol(part.cb, taskStatuses);
-    return symbol ? `${part.prefix}[${symbol}]${raw.slice(part.prefix.length + part.cb.length + 2)}` : null;
+    return symbol ? `${part.prefix}[${symbol}]${cleanRaw.slice(part.prefix.length + part.cb.length + 2)}` : null;
   }
   if (part.auto && !part.cb) {
     return formatAutoTaskLine({
@@ -482,7 +484,7 @@ function checkboxMarkForKeyword(keyword) {
 
 /** Extract the leading status keyword token from a task line (supporting stamp-before-checkbox and checkbox-before-stamp). */
 export function extractTaskStatusToken(raw) {
-  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(String(raw || ""));
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(String(raw || "").replace(/\r+$/, ""));
   if (!m) return "";
   let rest = m[2];
   const st1 = STAMP_RE.exec(rest);
@@ -504,7 +506,8 @@ export function rewriteTaskLineStatus(
   keyword,
   { keepCheckboxOnly = false, requireExistingKeyword = false, knownKeywords = null, onlyIfKeywords = null, taskStatuses } = {},
 ) {
-  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(String(raw || ""));
+  const cleanRaw = String(raw || "").replace(/\r+$/, "");
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(cleanRaw);
   if (!m) return null;
   let lead = m[1];
   let rest = m[2];
@@ -553,7 +556,7 @@ export function rewriteTaskLineStatus(
 
 // 日记里的任务正文和状态（跳过 🔗 / ⏱ / 💬 / ❓ / 📋 / 🤖 记号行）
 export function kwLine(raw, taskStatuses) {
-  let s = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\s+/, "").replace(STAMP_RE, "");
+  let s = String(raw || "").replace(/\r+$/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\s+/, "").replace(STAMP_RE, "");
   let kw = "";
   const cb = CHECKBOX_RE.exec(s);
   const customCheckbox = Boolean(cb && !CHECKBOX_KEYWORDS.has(cb[1]));
@@ -665,9 +668,12 @@ export function childIndent(lines, n) {
 // 把会话最后说的话写到它绑着的那件任务下面；已有 💬 就换掉，没有就接在 🔗 后面（支持通过 ^blockId 或 sid 定位）
 export function resultInto(text, sid, said, { blockId = "", key = "", ensureId = false } = {}) {
   if (!said) return text;
-  const lines = text.split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const norm = normalizeEol(raw);
+  const lines = norm.split("\n");
   let at = -1, n = -1;
-  if (sid && text.includes(sid)) {
+  if (sid && norm.includes(sid)) {
     at = lines.findIndex((l) => { const k = parseLink(l); return k && k.sid === sid; });
     if (at >= 0) n = markOwner(lines, at);
   }
@@ -675,7 +681,7 @@ export function resultInto(text, sid, said, { blockId = "", key = "", ensureId =
     n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
   }
   if (n < 0 && key) {
-    const found = findTask(text, key);
+    const found = findTask(norm, key);
     if (found) n = found.line;
   }
   if (n < 0) return text;
@@ -686,9 +692,9 @@ export function resultInto(text, sid, said, { blockId = "", key = "", ensureId =
   const indent = at >= 0 ? (/^\s*/.exec(lines[at])[0]) : childIndent(lines, n);
   const line = `${indent}- 💬 ${said}`;
   const had = resultUnder(lines, n);
-  if (had) { if (lines[had.line] === line) return lines.join("\n"); lines[had.line] = line; }
+  if (had) { if (lines[had.line] === line) return lines.join(eol); lines[had.line] = line; }
   else lines.splice((at >= 0 ? at : n) + 1, 0, line);
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 // 把同一个窗口会话（session）里的多轮问答、每轮一句话结论、待拍板问题和 TaskCreate 进度都挂在同一个 ^xxxxx 任务条目下
@@ -712,13 +718,16 @@ function sortRecordedRounds(lines, parent) {
 }
 
 export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false } = {}) {
-  const lines = text.split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const norm = normalizeEol(raw);
+  const lines = norm.split("\n");
   let n = -1, linkAt = -1;
   if (strictBlockId) {
     n = uniqueTaskLine(lines, blockId);
     if (n < 0) return { text, line: -1, blockId };
   } else if (blockId) n = lines.findIndex((l) => blockIdOf(l) === blockId && LIST_RE.test(l));
-  if (sid && text.includes(sid)) {
+  if (sid && norm.includes(sid)) {
     linkAt = lines.findIndex((l) => { const k = parseLink(l); return k && k.sid === sid; });
     if (linkAt >= 0) {
       const owner = markOwner(lines, linkAt);
@@ -727,7 +736,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     }
   }
   if (n < 0 && key) {
-    const found = findTask(text, key);
+    const found = findTask(norm, key);
     if (found) n = found.line;
   }
   if (n < 0) return { text, line: -1, blockId: blockId || "" };
@@ -735,7 +744,8 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   // A cleaned completed record is final. Re-scans cannot reconstruct per-session
   // ownership after provenance is removed, so keep its saved results intact.
   if (isDoneLine(lines[n]) && !activeBlockId && resultUnder(lines, n)) {
-    return { text: cleanCompletedIdentifiers(text), line: n, blockId: "" };
+    const cleaned = cleanCompletedIdentifiers(norm);
+    return { text: restoreEol(cleaned, eol), line: n, blockId: "" };
   }
   if (ensureId || blockId) {
     const eb = ensureBlockId(lines[n], activeBlockId || blockId || makeBlockId(sid, agent || (linkAt >= 0 && parseLink(lines[linkAt])?.agent)));
@@ -819,7 +829,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     // Always include the round prefix (including round 1) so the circle-number badge renders cleanly without 💬.
     const prefix = `第${rn}轮：`;
     if (r.replyText !== undefined) {
-      const [first, ...rest] = message.split("\n");
+      const [first, ...rest] = String(message || "").split(/\r?\n/);
       append([`${ind}- ${prefix}${first}${provenance(rn)}`, ...rest.map(line => `${ind}  ${line}`)].join("\n"));
     } else append(`${ind}- ${prefix}${message}${provenance(rn)}`);
     if (level === "detailed" && r === validRounds.at(-1) && taskTodo?.total > 0) {
@@ -838,12 +848,13 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   }
 
   sortRecordedRounds(lines, n);
-  return { text: cleanCompletedIdentifiers(lines.join("\n")), line: n, blockId: activeBlockId };
+  const cleaned = cleanCompletedIdentifiers(lines.join("\n"));
+  return { text: restoreEol(cleaned, eol), line: n, blockId: activeBlockId };
 }
 
 // 前后两份文字不一样的那一段，换成一次按行改动
 export function diffLines(before, after) {
-  const a = before.split("\n"), b = after.split("\n");
+  const a = normalizeEol(before ?? "").split("\n"), b = normalizeEol(after ?? "").split("\n");
   let s = 0;
   while (s < a.length && s < b.length && a[s] === b[s]) s++;
   let ea = a.length, eb = b.length;
@@ -873,7 +884,7 @@ export function taskLineAt(lines, at) {
 
 export function taskItems(text) {
   const out = [];
-  const lines = text.split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     if (!LIST_RE.test(lines[i])) continue;
     const k = kwLine(lines[i]);
@@ -919,7 +930,7 @@ export const ownedBySession = (lines, sid) => {
 // 只按会话认领，不猜标题：已经建过这一项的会话（哪怕标题被改、块号被清）也认得回来。
 export function findSessionTask(text, sid = "") {
   if (!sid) return null;
-  const owner = ownedBySession(text.split("\n"), sid);
+  const owner = ownedBySession(String(text || "").split(/\r?\n/), sid);
   return owner >= 0 ? taskItems(text).find((i) => i.line === owner) || null : null;
 }
 
@@ -927,7 +938,7 @@ export function findSessionTask(text, sid = "") {
 export function findTask(text, key, blockId = "", sid = "") {
   const items = taskItems(text);
   if (sid && (text.includes(sid) || text.includes("<!-- ad-"))) {
-    const owner = ownedBySession(text.split("\n"), sid);
+    const owner = ownedBySession(String(text || "").split(/\r?\n/), sid);
     const hit = owner >= 0 ? items.find((i) => i.line === owner) : null;
     if (hit) return hit;
   }
@@ -954,7 +965,7 @@ export function openTasks(text) {
 // 一段文字里所有 🔗 绑着的会话：Map(sid → 任务名)
 export function linkMap(text) {
   const out = new Map();
-  const lines = text.split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const l = parseLink(lines[i]);
     if (!l) continue;
@@ -995,7 +1006,7 @@ export function kwForState(state) {
 
 // 找出今天日记里实际在运行的任务，等待回复的会话不算正在运行。
 export function runningTaskLines(text, sessionByParent, jobs = []) {
-  const lines = text.split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   return taskItems(text).filter((task) => {
     if (task.state === "done") return false;
     if (sessionByParent.get(task.line)?.state === "run") return true;

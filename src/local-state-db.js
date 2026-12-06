@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./platform.js";
 import { loadNodeSqlite } from "./sqlite.js";
 
 export const LOCAL_STATE_DB_VERSION = 1;
@@ -17,12 +18,15 @@ export const RUNTIME_STATE_KEYS = Object.freeze([
 ]);
 
 /** Derive a deterministic 16-hex vault partition key (case-insensitive on Windows). */
-export function vaultStateKey(vaultPath = "") {
+export function vaultStateKey(vaultPath = "", platform = process.platform) {
   const raw = String(vaultPath || "").trim();
   if (!raw) return "default";
-  const resolved = path.resolve(raw);
-  const norm = process.platform === "win32" ? resolved.toLowerCase() : resolved;
-  return createHash("sha256").update(norm).digest("hex").slice(0, 16);
+  const clean = stripWinPrefix(raw).trim();
+  if (!clean) return "default";
+  const resolved = platform === "win32"
+    ? path.win32.resolve(clean).toLowerCase()
+    : path.resolve(clean);
+  return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
 }
 
 function createSchema(db) {
@@ -96,10 +100,10 @@ function quarantineCorruptDb(dbPath) {
     const file = `${dbPath}${suffix}`;
     try {
       if (!fs.existsSync(file)) continue;
-      if (suffix) fs.unlinkSync(file);
-      else fs.renameSync(file, `${file}.corrupt-${stamp}`);
+      if (suffix) rmWithRetrySync(file, { recursive: false, force: true });
+      else renameWithRetrySync(file, `${file}.corrupt-${stamp}`);
     } catch {
-      try { fs.unlinkSync(file); } catch { /* ignore */ }
+      try { rmWithRetrySync(file, { recursive: false, force: true }); } catch { /* ignore */ }
     }
   }
 }

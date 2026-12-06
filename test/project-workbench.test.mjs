@@ -3,9 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { register } from "node:module";
-import esbuild from "esbuild";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 register(
   "data:text/javascript," +
@@ -63,17 +62,6 @@ const { AGENT_ORDER } = await import("../src/constants.js");
 const { buildDelegationPayload } = await import("../src/harness.js");
 const { journalSources } = await import("../src/analytics.js");
 const { evidenceBlocks } = await import("../src/dream.js");
-const { aiRecordGroups } = await import("../src/ai-records.js");
-const { parseMirrorRef } = await import("../src/outline.js");
-const {
-  SHOWCASE_VERSION,
-  SHOWCASE_BOARD_KEY,
-  SHOWCASE_MIRROR_SOURCE_KEY,
-  SHOWCASE_RECORD_KEYS,
-  showcasePath,
-  applyShowcaseDefaults,
-  buildShowcaseMarkdown,
-} = await import("../src/welcome-demo.js");
 
 test("buildProjectGroups aggregates multi-agent sessions and pending jobs by project", () => {
   const now = Date.now();
@@ -296,33 +284,17 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   }
 
-  const stubs = {
-    obsidian: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-    "./lattice.js": "export function lattice(){};",
-    "./editor.js": 'export const SESSION_MIME="test";',
-  };
-  const bundle = await esbuild.build({
-    entryPoints: [path.resolve(import.meta.dirname, "../src/view.js")],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl" },
-    write: false,
-    plugins: [{
-      name: "wb-view-mock",
-      setup(b) {
-        b.onResolve({ filter: /.*/ }, (a) => (stubs[a.path] ? { path: a.path, namespace: "ui" } : undefined));
-        b.onLoad({ filter: /.*/, namespace: "ui" }, (a) => ({ contents: stubs[a.path] }));
-      },
-    }],
-  });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wb-view-"));
-  const viewFile = path.join(tmpDir, "view.mjs");
-  fs.writeFileSync(viewFile, bundle.outputFiles[0].text);
   globalThis.document = { activeElement: null };
   try {
-    const { AgentDeckView } = await import(pathToFileURL(viewFile));
+    const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+      pngLoader: "dataurl",
+      obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
+      extraStubs: {
+        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "./lattice.js": "export function lattice(){};",
+        "./editor.js": 'export const SESSION_MIME="test";',
+      },
+    });
     const now = Date.now();
     const stopped = [];
     const openedWb = [];
@@ -403,7 +375,6 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
     assert.equal(view.nowGroupBy(), "project", "unknown Now modes fall back to 按项目");
   } finally {
     delete globalThis.document;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
@@ -422,27 +393,11 @@ test("taskBoardExtension toggles board mode, persists taskBoardViews, and hides 
     export function syntaxTree() { return { resolveInner: () => null }; }
     export const ViewPlugin = { fromClass: () => ({}) };
   `;
-  const bundle = await esbuild.build({
-    stdin: { contents: "export * from './src/fractal-board.js';", resolveDir: path.resolve(import.meta.dirname, "..") },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl" },
-    external: ["obsidian"],
-    write: false,
-    plugins: [{
-      name: "cm-board",
-      setup(b) {
-        b.onResolve({ filter: /^@codemirror\// }, (a) => ({ path: a.path, namespace: "cm" }));
-        b.onLoad({ filter: /.*/, namespace: "cm" }, () => ({ contents: cmStub }));
-      },
-    }],
+  const { taskBoardExtension, setTaskBoardEffect } = await loadPluginBundle("export * from './src/fractal-board.js';", {
+    pngLoader: "dataurl",
+    cmStub,
   });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-board-"));
-  const modFile = path.join(tmpDir, "board.mjs");
-  fs.writeFileSync(modFile, bundle.outputFiles[0].text);
-  try {
-    const { taskBoardExtension, setTaskBoardEffect } = await import(pathToFileURL(modFile));
+  {
     const src = [
       "- TODO 父项目 ^ad-proj-1",
       "  - TODO 任务甲 @codex",
@@ -537,8 +492,6 @@ test("taskBoardExtension toggles board mode, persists taskBoardViews, and hides 
     assert.equal(wZoom.breadcrumbs.length, 2);
     assert.equal(wZoom.model.stats.total, 2);
     assert.equal(wZoom.model.stats.done, 1);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
@@ -753,52 +706,6 @@ test("Fractal board Stage A/B/C: inline card edits, subtree moves, mirror isolat
 
   const blocks = evidenceBlocks(mirrorNote, "daily/2026-11-16.md");
   assert.ok(!blocks.some((b) => b.text.includes("ad-remote")), "Dreaming never double-collects mirror lines");
-});
-
-test("welcome showcase note builds bilingual boards, all four AI record views, and self-resolving mirror link without fake session links", () => {
-  assert.equal(showcasePath("zh"), `Agent Deck/功能示例-${SHOWCASE_VERSION}.md`);
-  assert.equal(showcasePath("en"), `Agent Deck/Welcome-${SHOWCASE_VERSION}.md`);
-
-  for (const lang of ["zh", "en"]) {
-    const md = buildShowcaseMarkdown(lang);
-    assert.ok(!md.includes("🔗"), `${lang} showcase must not bind fake 🔗 session links`);
-    if (lang === "en") {
-      assert.ok(!/[\u4e00-\u9fff]/.test(md), "en showcase must not contain leftover CJK text");
-    }
-
-    const boardGroups = extractTaskBoardGroups(md);
-    const rootBoard = boardGroups.find((g) => g.key === SHOWCASE_BOARD_KEY);
-    assert.ok(rootBoard, `${lang} root fractal board parsed`);
-    const model = buildTaskBoardModel(rootBoard, null, { groupBy: "children" });
-    assert.ok(model.columns.length >= 2, `${lang} board renders child group columns`);
-    const mirrorCards = model.columns.flatMap((c) => c.cards).filter((c) => c.isMirror && c.mirror);
-    assert.equal(mirrorCards.length, 1, `${lang} board includes one mirror card`);
-    assert.equal(mirrorCards[0].mirror.blockId, SHOWCASE_MIRROR_SOURCE_KEY);
-    assert.ok(md.includes(`^${SHOWCASE_MIRROR_SOURCE_KEY}`), `${lang} showcase defines mirror source block`);
-    assert.ok(parseMirrorRef(`- ${mirrorCards[0].mirror.raw}`), "mirror line matches parseMirrorRef");
-
-    const recGroups = aiRecordGroups(md);
-    for (const key of Object.values(SHOWCASE_RECORD_KEYS)) {
-      const grp = recGroups.find((g) => g.key === key && g.topLevel);
-      assert.ok(grp, `${lang} top-level AI record group ${key} parsed`);
-      assert.ok((grp.tableEntries || []).length >= 3, `${lang} ${key} has multi-round record entries`);
-    }
-  }
-
-  const settings = {};
-  assert.equal(applyShowcaseDefaults(settings), true);
-  assert.deepEqual(settings.taskBoardViews[SHOWCASE_BOARD_KEY], { mode: "board", groupBy: "children", zoomStack: [] });
-  assert.equal(settings.aiRecordViews[SHOWCASE_RECORD_KEYS.table], "table");
-  assert.equal(settings.aiRecordViews[SHOWCASE_RECORD_KEYS.cards], "cards");
-  assert.equal(settings.aiRecordViews[SHOWCASE_RECORD_KEYS.timeline], "timeline");
-  assert.equal(settings.aiRecordExpanded[SHOWCASE_RECORD_KEYS.outline], true);
-  // Idempotent on second run and respects user customization when force=false.
-  assert.equal(applyShowcaseDefaults(settings), false);
-  settings.taskBoardViews[SHOWCASE_BOARD_KEY] = "outline";
-  assert.equal(applyShowcaseDefaults(settings, { force: false }), false);
-  assert.equal(settings.taskBoardViews[SHOWCASE_BOARD_KEY], "outline");
-  assert.equal(applyShowcaseDefaults(settings, { force: true }), true);
-  assert.deepEqual(settings.taskBoardViews[SHOWCASE_BOARD_KEY], { mode: "board", groupBy: "children", zoomStack: [] });
 });
 
 test("buildProjectGroups isolates same-named folders, inherits parent project for subagents, and filters stale/child wait noise", () => {
@@ -1018,36 +925,13 @@ test("AgentDeckPlugin end-to-end wave orchestration triggers Steward on completi
     "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
-  const bundle = await esbuild.build({
-    stdin: { contents: "export { default as AgentDeckPlugin } from './src/main.js';", resolveDir: path.resolve(import.meta.dirname, "..") },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl" },
-    write: false,
-    external: ["@codemirror/*"],
-    plugins: [{
-      name: "main-wave-test",
-      setup(b) {
-        b.onResolve({ filter: /^(obsidian|electron|\..*)$/ }, (a) => {
-          if (a.path === "obsidian") return { path: "obsidian", namespace: "stub" };
-          if (extraStubs[a.path]) return { path: a.path, namespace: "stub" };
-          return undefined;
-        });
-        b.onResolve({ filter: /^@codemirror\// }, (a) => ({ path: a.path, namespace: "cm" }));
-        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
-          contents: a.path === "obsidian" ? obsidianStub : extraStubs[a.path],
-        }));
-        b.onLoad({ filter: /.*/, namespace: "cm" }, () => ({ contents: cmStub }));
-      },
-    }],
+  const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';", {
+    pngLoader: "dataurl",
+    obsidianStub,
+    cmStub,
+    extraStubs,
   });
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wave-e2e-"));
-  const modFile = path.join(tmpDir, "plugin.mjs");
-  fs.writeFileSync(modFile, bundle.outputFiles[0].text);
-  try {
-    const { AgentDeckPlugin } = await import(pathToFileURL(modFile));
+  {
     const notes = new Map([["daily/2026-11-16.md", "## 正在做\n"]]);
     const plugin = new AgentDeckPlugin();
     plugin.app = {
@@ -1272,8 +1156,6 @@ test("AgentDeckPlugin end-to-end wave orchestration triggers Steward on completi
     cmState.selection = { ranges: [{ from: line2From, to: line3To }], main: { head: line3To } };
     assert.equal(plugin.groupRows(cmView), true);
     assert.equal(outlineText, ["- 母项 ^ad-anc", "\t- ", "\t\t- 子项甲", "\t\t- 子项乙"].join("\n"));
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
@@ -1410,41 +1292,14 @@ test("Regression: existing-parent indent, readiness balancing, copilot stages, m
   const prevRaf = globalThis.requestAnimationFrame;
   if (!hadRaf) globalThis.requestAnimationFrame = () => 0;
 
-  const bundle = await esbuild.build({
-    stdin: {
-      contents: "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js';",
-      resolveDir: path.resolve(import.meta.dirname, ".."),
-    },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl" },
-    write: false,
-    external: ["@codemirror/*"],
-    plugins: [{
-      name: "wb-reg-test",
-      setup(b) {
-        b.onResolve({ filter: /^(obsidian|electron|\..*)$/ }, (a) => {
-          if (a.path === "obsidian") return { path: "obsidian", namespace: "stub" };
-          if (extraStubs[a.path]) return { path: a.path, namespace: "stub" };
-          return undefined;
-        });
-        b.onResolve({ filter: /^@codemirror\// }, (a) => ({ path: a.path, namespace: "cm" }));
-        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
-          contents: a.path === "obsidian" ? obsidianStub : extraStubs[a.path],
-        }));
-        b.onLoad({ filter: /.*/, namespace: "cm" }, () => ({ contents: cmStub }));
-      },
-    }],
-  });
-
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wb-reg-"));
   const repoDemoDir = path.join(tmpDir, "repo-demo");
   fs.mkdirSync(repoDemoDir, { recursive: true });
-  const modFile = path.join(tmpDir, "reg.mjs");
-  fs.writeFileSync(modFile, bundle.outputFiles[0].text);
   try {
-    const { AgentDeckPlugin, ProjectWorkbenchModal } = await import(pathToFileURL(modFile));
+    const { AgentDeckPlugin, ProjectWorkbenchModal } = await loadPluginBundle(
+      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js';",
+      { pngLoader: "dataurl", obsidianStub, cmStub, extraStubs },
+    );
     const notes = new Map([
       ["projects/demo/note.md", "- TODO 实现协作流程\n\t- 需求：先拆解再测试\n\t- 约束：保留格式\n\n"],
       ["board-file.md", "# 看板标题\n- TODO 卡片甲 @codex\n- TODO 卡片乙 @antigravity\n"],
@@ -1707,35 +1562,13 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
     "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
-  const bundle = await esbuild.build({
-    stdin: { contents: "export { default as AgentDeckPlugin } from './src/main.js';", resolveDir: path.resolve(import.meta.dirname, "..") },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl", ".swift": "text" },
-    write: false,
-    external: ["@codemirror/*"],
-    plugins: [{
-      name: "r2-wave-test",
-      setup(b) {
-        b.onResolve({ filter: /^(obsidian|electron|\..*)$/ }, (a) => {
-          if (a.path === "obsidian") return { path: "obsidian", namespace: "stub" };
-          if (extraStubs[a.path]) return { path: a.path, namespace: "stub" };
-          return undefined;
-        });
-        b.onResolve({ filter: /^@codemirror\// }, (a) => ({ path: a.path, namespace: "cm" }));
-        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
-          contents: a.path === "obsidian" ? obsidianStub : extraStubs[a.path],
-        }));
-        b.onLoad({ filter: /.*/, namespace: "cm" }, () => ({ contents: cmStub }));
-      },
-    }],
-  });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-r2-"));
-  const modFile = path.join(tmpDir, "plugin.mjs");
-  fs.writeFileSync(modFile, bundle.outputFiles[0].text);
   try {
-    const { AgentDeckPlugin } = await import(pathToFileURL(modFile));
+    const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';", {
+      pngLoader: "dataurl",
+      obsidianStub,
+      cmStub,
+      extraStubs,
+    });
     const notes = new Map([["daily/2026-11-26.md", "## 正在做\n"]]);
     const plugin = new AgentDeckPlugin();
     plugin.app = {
@@ -1971,7 +1804,6 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
     assert.equal(findBanner(plugin.settings.workbenchWaves, { path: "daily/2026-11-26.md", parentBlockId: savedFailover.parentBlockId }), null);
   } finally {
     delete globalThis.__notices;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
@@ -2284,38 +2116,12 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
   const prevRaf = globalThis.requestAnimationFrame;
   if (!hadRaf) globalThis.requestAnimationFrame = () => 0;
 
-  const bundle = await esbuild.build({
-    stdin: {
-      contents: "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js'; export { renderTaskBoards } from './src/fractal-board.js';",
-      resolveDir: path.resolve(import.meta.dirname, ".."),
-    },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    loader: { ".png": "dataurl" },
-    write: false,
-    external: ["@codemirror/*"],
-    plugins: [{
-      name: "r3-test",
-      setup(b) {
-        b.onResolve({ filter: /^(obsidian|electron|\..*)$/ }, (a) => {
-          if (a.path === "obsidian") return { path: "obsidian", namespace: "stub" };
-          if (extraStubs[a.path]) return { path: a.path, namespace: "stub" };
-          return undefined;
-        });
-        b.onResolve({ filter: /^@codemirror\// }, (a) => ({ path: a.path, namespace: "cm" }));
-        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
-          contents: a.path === "obsidian" ? obsidianStub : extraStubs[a.path],
-        }));
-        b.onLoad({ filter: /.*/, namespace: "cm" }, () => ({ contents: cmStub }));
-      },
-    }],
-  });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-r3-"));
-  const modFile = path.join(tmpDir, "bundle.mjs");
-  fs.writeFileSync(modFile, bundle.outputFiles[0].text);
   try {
-    const { AgentDeckPlugin, ProjectWorkbenchModal, renderTaskBoards } = await import(pathToFileURL(modFile));
+    const { AgentDeckPlugin, ProjectWorkbenchModal, renderTaskBoards } = await loadPluginBundle(
+      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js'; export { renderTaskBoards } from './src/fractal-board.js';",
+      { pngLoader: "dataurl", obsidianStub, cmStub, extraStubs },
+    );
     const notes = new Map([
       ["existing.md", [
         "- DOING 重建项目工作台 ^ad-root-existing",

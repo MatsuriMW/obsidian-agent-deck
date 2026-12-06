@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { register } from "node:module";
-import { pathToFileURL } from "node:url";
-import esbuild from "esbuild";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 register(
   "data:text/javascript," +
@@ -19,39 +16,19 @@ const J = await import("../src/journal.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { AGENT_ORDER } = await import("../src/constants.js");
 
-const viewStubs = {
-  obsidian: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
-  "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-  "./lattice.js": "export function lattice(){};",
-  "./editor.js": 'export const SESSION_MIME="test";',
-};
-const viewBundle = await esbuild.build({
-  entryPoints: [path.resolve(import.meta.dirname, "../src/view.js")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  write: false,
-  plugins: [
-    {
-      name: "view-mock",
-      setup(b) {
-        b.onResolve({ filter: /.*/ }, (a) => (viewStubs[a.path] ? { path: a.path, namespace: "ui" } : undefined));
-        b.onLoad({ filter: /.*/, namespace: "ui" }, (a) => ({ contents: viewStubs[a.path] }));
-      },
-    },
-  ],
-});
-const viewTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-recent-view-"));
-const viewFile = path.join(viewTmpDir, "view.mjs");
-fs.writeFileSync(viewFile, viewBundle.outputFiles[0].text);
-test.after(() => fs.rmSync(viewTmpDir, { recursive: true, force: true }));
 const {
   AgentDeckView,
   filterRecentRows,
   planRecentDisplay,
   MAX_RECENT_CARDS,
   RECENT_DAY_OPTIONS,
-} = await import(pathToFileURL(viewFile));
+} = await loadPluginBundle("export * from './src/view.js';", {
+  extraStubs: {
+    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "./lattice.js": "export function lattice(){};",
+    "./editor.js": 'export const SESSION_MIME="test";',
+  },
+});
 
 test("sessionProjectName distinguishes concrete workspace folders from standalone/scratch sessions", () => {
   assert.equal(sessionProjectName(""), "");

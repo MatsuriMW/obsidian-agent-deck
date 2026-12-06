@@ -40,7 +40,7 @@ function blockRange(lines, blockId) {
 
 // 渲染前核对：笔记里这一问是不是还没答（删了 / 改了 / 已答 → 返回 false）。
 export function stillPending(noteText = "", item = {}) {
-  const lines = String(noteText || "").split("\n");
+  const lines = String(noteText || "").split(/\r?\n/);
   let range = item.blockId ? blockRange(lines, item.blockId) : null;
   if (!range) range = { start: 0, end: lines.length - 1 };
   const open = pendingQuestion(parseThread(lines, range));

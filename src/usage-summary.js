@@ -1,7 +1,8 @@
 // Agent Deck — per-day summary aggregation and live/recent session views.
 
 import { unionSegs } from "./constants.js";
-import { remoteHostLabel } from "./remote-ssh-sync.js";
+import { pathKey } from "./platform.js";
+import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import {
   disambiguateProjectLabels,
   isPlaceholderClientTitle,
@@ -94,14 +95,14 @@ export function summarizeDay(usage, key) {
     s._effRoot = effRoot;
     const remoteHost = s.remoteHost || meta?.remoteHost || "";
     s.remoteHost = remoteHost;
-    const hostPrefix = remoteHost ? remoteHostLabel(remoteHost, usage.settings) : "";
     const baseLabel = effRoot ? projectName(effRoot) : s.proj;
-    s.label = hostPrefix ? `${hostPrefix}:${baseLabel}` : baseLabel;
+    s.label = formatHostProjectLabel(remoteHost, baseLabel, usage.settings);
     if (!effRoot && isScratchCwd(s.cwd)) {
       const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
-      if (title) s.label = hostPrefix ? `${hostPrefix}:${title.slice(0, 24)}` : title.slice(0, 24);
+      if (title) s.label = formatHostProjectLabel(remoteHost, title.slice(0, 24), usage.settings);
     }
-    const disambigKey = effRoot ? (remoteHost ? `${remoteHost}:${effRoot}` : effRoot) : "";
+    const rootKey = effRoot ? pathKey(effRoot) : "";
+    const disambigKey = rootKey ? (remoteHost ? `${remoteHost}:${rootKey}` : rootKey) : "";
     s._disambigKey = disambigKey;
     if (disambigKey && !projEntries.has(disambigKey)) {
       projEntries.set(disambigKey, { key: disambigKey, baseName: s.label, root: effRoot });

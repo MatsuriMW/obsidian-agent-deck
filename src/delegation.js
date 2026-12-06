@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, truncate, journalPath, defaultModelFor, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { setAmbientSession } from "./staged-queue.js";
+import { payloadName as buildPayloadName } from "./delegation-payload.js";
 import { destinations } from "./workflow.js";
 import { folderExists, normalizeProjectFolder, projectFolderForName, resolveDispatchFolder, sameFolder, suggestProjectForTask } from "./project-folders.js";
 import { TERMINAL_REGISTRY, TERMINAL_NAME, getTerminalOptions, pickTerminal, openTerminal, cliProcess, focusCliSession } from "./terminals.js";
@@ -79,7 +80,7 @@ export class Delegator {
   async resolveBlockContext(opts, missingBlockMsg) {
     const file = opts.file;
     if (!file) throw new Error(t("没有当前笔记"));
-    const lines = opts.lines || (await resolveKernelContext(this.plugin).host.readNote(file.path)).split("\n");
+    const lines = opts.lines || (await resolveKernelContext(this.plugin).host.readNote(file.path)).split(/\r?\n/);
     const block = opts.block || blockAt(lines, opts.line);
     if (!block) throw new Error(missingBlockMsg);
     if (!opts.newSession && hasLink(lines, block) >= 0) throw new Error(t("这一块下面已经有 🔗 了；要重发先删掉那一行"));
@@ -116,7 +117,7 @@ export class Delegator {
     return draft || await this.writeTaskPayload(resolved, agent, meta);
   }
   readDraft(draftPath, resolved, opts) { return readDelegationDraft(this, draftPath, resolved, opts); }
-  payloadName(opts) { return `${opts.anchor ? `${opts.date}-${opts.anchor}` : `${opts.date}-${opts.time}`}-${J.normalizeTaskSlug(opts.name) || String(opts.name || "").replace(/[\\/:*?"<>|#^[\]\s]/g, "").slice(0, 24) || "task"}.md`; }
+  payloadName(opts) { return buildPayloadName(opts); }
   writeTaskPayload(resolved, agent, opts) { return writeDelegationPayload(this, resolved, agent, opts); }
 
   buildJobBase({ agent, name, opts, lines, block, question, prompt, ...extra }) {
@@ -310,7 +311,7 @@ export class Delegator {
       let blockText = job.blockText || "";
       if (!byKnownProj && job.path && resolveKernelContext(this.plugin).host?.readNote) {
         try {
-          const noteLines = (await resolveKernelContext(this.plugin).host.readNote(job.path)).split("\n");
+          const noteLines = (await resolveKernelContext(this.plugin).host.readNote(job.path)).split(/\r?\n/);
           const at = job.blockId ? noteLines.findIndex((l) => J.blockIdOf(l) === job.blockId) : -1;
           if (at >= 0) { ctxLines = ancestorLines(noteLines, at); blockText = blockText || (blockAt(noteLines, at)?.text || noteLines[at]); }
           else if (noteLines.length) ctxLines = noteLines.slice(0, 40);

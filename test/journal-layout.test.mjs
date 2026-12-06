@@ -1,8 +1,10 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, ensureTopRule, hasBoundedJournalFrame } from '../src/organize-journal.js';
 import { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout, healJournalLayout } from '../src/journal-layout.js';
 import * as J from '../src/journal.js';
 
+test("journal layout", async () => {
 const source = '# 随笔\n\n保留上面的文字\n\n---\n## 已完成\n- DONE 完成任务 ^ad-done\n  - ❓ 第1轮：问题\n  - 💬 第1轮：结论\n\n---\n## 进行中\n### DOING\n- DOING 正在做 ^ad-active\n  - 手写子项\n\n---\n\n## 手写原题\n\n\n- DONE 手写完成\n```md\n## 已完成\n\n\n- DONE 示例 ^ad-code\n```\n';
 const orders = [['done','active','notes'],['active','done','notes'],['notes','done','active'],['notes','active','done'],['done','notes','active'],['active','notes','done']];
 for (const order of orders) {
@@ -225,3 +227,4 @@ console.log('PASS built-in templates: language detection, Chinese/English overri
   assert.ok(!merged.error && merged.text.includes('手写任务') && merged.text.includes('子笔记') && merged.text.includes('🔗 [Claude]'), merged);
 }
 console.log('PASS marker recovery: English error code, inline glued markers, deleted sections, and heading-frame fallback');
+});

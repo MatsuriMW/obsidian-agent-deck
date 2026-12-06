@@ -4,7 +4,7 @@
 import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { resolveSecret } from "./security.js";
-import { splitShellArgs } from "./platform.js";
+import { splitShellArgs, unquoteWinPath } from "./platform.js";
 
 export { BUILTIN_AGENT_IDS };
 const BUILTIN_SET = new Set(BUILTIN_AGENT_IDS);
@@ -50,10 +50,10 @@ export function parseCustomAcpEnv(raw, { resolve = resolveSecret } = {}) {
   return out;
 }
 
-export function normalizeCustomAcpEntry(raw) {
+export function normalizeCustomAcpEntry(raw, { platform = process.platform } = {}) {
   if (!raw || typeof raw !== "object") return null;
   const id = normalizeCustomAcpId(raw.id);
-  const command = String(raw.command || "").trim();
+  const command = unquoteWinPath(String(raw.command || ""), platform);
   if (!id || !command) return null;
   const name = String(raw.name || "").trim() || id;
   const args = Array.isArray(raw.args) ? raw.args.join(" ") : String(raw.args ?? "acp").trim();

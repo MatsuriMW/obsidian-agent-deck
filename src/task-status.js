@@ -64,15 +64,16 @@ export function selectedTaskLines(doc, selection) {
 }
 
 export function locateStatusTask(text, target) {
-  const lines = text.split('\n'), fenced = J.fencedLines(lines);
-  const id = J.blockIdOf(target.raw);
-  const hits = lines.flatMap((raw,n) => !fenced.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === target.raw) ? [n] : []);
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n'), fenced = J.fencedLines(lines);
+  const wantRaw = String(target?.raw || '').replace(/\r$/, '');
+  const id = J.blockIdOf(wantRaw);
+  const hits = lines.flatMap((raw,n) => !fenced.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === wantRaw) ? [n] : []);
   if (hits.length !== 1) return -1;
   return hits[0];
 }
 
 export function suggestedStatus(settings, usage, text, n) {
-  const lines=text.split('\n'), owners=J.ownersOf(lines), ids=new Set();
+  const lines=String(text || '').replace(/\r\n/g, '\n').split('\n'), owners=J.ownersOf(lines), ids=new Set();
   for (let i=n+1;i<lines.length;i++) {
     if (lines[i].trim() && J.width(lines[i])<=J.width(lines[n])) break;
     const link=owners[i]===n && J.parseLink(lines[i]);if(link)ids.add(link.sid);
@@ -95,14 +96,15 @@ export async function applyStatusChoice(plugin, target, keyword) {
   if (!id && resolveKernelContext(plugin).delegation.taskBlockId && !J.DONE_KWS.includes(keyword)) {
     const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
     if(n<0)throw new Error(t('任务已变化，请重新点击状态关键词'));
-    const link=J.linkUnder(text.split('\n'),n), task=J.kwLine(target.raw);
+    const link=J.linkUnder(String(text || '').replace(/\r\n/g, '\n').split('\n'),n), task=J.kwLine(target.raw);
     if(link || task?.body.startsWith('🤖'))id=await resolveKernelContext(plugin).delegation.taskBlockId(link?.sid || "",link?.agent || "",task.body.replace(/^🤖\s*/,""));
   }
   let previous, changed=false;
   const transform=text=>{
+    const crlf=/\r\n/.test(text);
     const n=locateStatusTask(text,target);
     if(n<0)throw new Error(t('任务已变化，请重新点击状态关键词'));
-    const lines=text.split('\n');
+    const lines=String(text || '').replace(/\r\n/g, '\n').split('\n');
     const link=J.linkUnder(lines,n);
     id ||= J.makeBlockId(link?.sid || "", link?.agent);
     const next=keyword || suggestedStatus(settings,resolveKernelContext(plugin).tracking.usage,text,n);
@@ -115,7 +117,8 @@ export async function applyStatusChoice(plugin, target, keyword) {
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
     if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
-    return J.cleanCompletedIdentifiers(lines.join('\n'), undefined, null, taskStatuses);
+    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, null, taskStatuses);
+    return crlf ? cleaned.replace(/\n/g, '\r\n') : cleaned;
   };
   try {
     const view=resolveKernelContext(plugin).host.sourceViewForPath ? resolveKernelContext(plugin).host.sourceViewForPath(target.path) : resolveKernelContext(plugin).host.viewForPath(target.path);
@@ -306,7 +309,7 @@ export function registerTaskStatusMenu(plugin) {
   // Source positions in reading view are attached only when list structures match exactly.
   resolveKernelContext(plugin).host.registerMarkdownPostProcessor((el,ctx)=>{
     const section=ctx.getSectionInfo(el);if(!section)return;
-    const lines=section.text.split('\n'),fenced=J.fencedLines(lines),source=[];
+    const lines=section.text.replace(/\r\n/g,'\n').split('\n'),fenced=J.fencedLines(lines),source=[];
     for(let n=section.lineStart;n<=section.lineEnd;n++)if(!fenced.has(n)&&J.LIST_RE.test(lines[n]||''))source.push(n);
     const items=[...el.querySelectorAll('li')];if(items.length!==source.length)return;
     items.forEach((li,i)=>{li.dataset.adStatusPath=ctx.sourcePath;li.dataset.adStatusRaw=lines[source[i]];});

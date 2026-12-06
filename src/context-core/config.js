@@ -74,7 +74,7 @@ export function isCaseInsensitiveFs(dirPath) {
 
 export function readVaultFileStrict(vaultRoot, relPath, { realVault = "" } = {}) {
   const rootReal = realVault || realPathSafe(vaultRoot);
-  const parts = String(relPath || "").split("/").filter(Boolean);
+  const parts = String(relPath || "").replace(/\\/g, "/").split("/").filter(Boolean);
   let cur = rootReal;
   for (const seg of parts) {
     if (seg === "." || seg === "..") throw new Error(`非法路径段：${relPath}`);

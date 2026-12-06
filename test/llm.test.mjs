@@ -142,7 +142,7 @@ try {
     const dsBin = writeMockNodeBin(dir, 'deepseek-ds', `console.log(JSON.stringify({args: process.argv.slice(2)}).slice(0));\n`);
     const out = await runJournalModel('整理一下', { autoLogProvider: 'deepseek', autoLogPath: dsBin, autoLogModel: 'deepseek-chat' });
     const parsed = JSON.parse(out);
-    assert.deepEqual(parsed.args.slice(0, 6), ['-p', `${JOURNAL_SYSTEM_PREFIX}\n\n整理一下`, '--output-format', 'text', '--skip-trust', '-m']);
+    assert.deepEqual(parsed.args.slice(0, 6), ['-p', process.platform === 'win32' ? `${JOURNAL_SYSTEM_PREFIX}  整理一下` : `${JOURNAL_SYSTEM_PREFIX}\n\n整理一下`, '--output-format', 'text', '--skip-trust', '-m']);
     assert.equal(parsed.args[6], 'deepseek-chat');
     assert.ok(detectJournalProviders({ cfg: { autoLogProvider: 'deepseek' } }).providers.some((p) => p.id === 'deepseek'));
   });

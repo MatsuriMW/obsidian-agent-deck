@@ -1,5 +1,5 @@
 import os from "os";
-import { expandHome } from "./platform.js";
+import { expandHome, stripWinLongPrefix } from "./platform.js";
 
 // Hide addresses before shortening the visible summary, then restore complete
 // Markdown links. Truncation must never cut a target in half.
@@ -9,11 +9,14 @@ export function formatSummaryLinks(raw, format = text => text) {
   const encode = c => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c);
   const target = address => {
     if (/^(?:https?|file):/i.test(address)) return address.replace(/[()\s]/g, encode);
-    const path = expandHome(address, os.homedir()).replace(/\\/g, "/");
-    return (path.startsWith("/") ? "file://" : "file:///") + path.replace(/[()\s?#]/g, encode);
+    const cleaned = stripWinLongPrefix(address, { uncStyle: "posix" });
+    const path = expandHome(cleaned, os.homedir()).replace(/\\/g, "/");
+    const isUnc = path.startsWith("//");
+    const uriPath = isUnc ? path.slice(2) : (path.startsWith("/") ? path : `/${path}`);
+    return `file://${uriPath.replace(/[()%\s?#]/g, encode)}`;
   };
-  const address = value => /^(?:https?:\/\/|file:\/\/|[a-z]:[\\/]|~?\/)/i.test(value);
-  const longPath = value => value.length >= 40 || /^(?:[a-z]:[\\/]|~\/|\/(?:Users|home|tmp|var|workspace|mnt|Volumes)\/)/i.test(value);
+  const address = value => /^(?:https?:\/\/|file:\/\/|\\\\\?\\|\/\/\?\/|\\\\[^\\]+\\[^\\]+|[a-z]:[\\/]|~?\/)/i.test(value);
+  const longPath = value => value.length >= 40 || /^(?:\\\\\?\\|\/\/\?\/|\\\\[^\\]+\\[^\\]+|[a-z]:[\\/]|~\/|\/(?:Users|home|tmp|var|workspace|mnt|Volumes)\/)/i.test(value);
   let text = String(raw || "").replace(/\[([^\]\n]+)\]\((<[^>\n]+>|(?:[^()\n]|\([^()\n]*\))*)\)/g, (whole, label, href) => {
     const value = href.replace(/^<|>$/g, "");
     if (!address(value) || /\s+["']/.test(value)) return keep(whole);
@@ -27,7 +30,7 @@ export function formatSummaryLinks(raw, format = text => text) {
     }
     return keep(`[🔗](${target(value)})`) + suffix;
   });
-  text = text.replace(/(^|[\s（(：:])((?:[a-z]:[\\/]|~\/|\/)[^\s<>`"，。；！？）),;:]+)/gi,
+  text = text.replace(/(^|[\s（(：:])((?:\\\\\?\\|\/\/\?\/|\\\\[^\\]+\\[^\\]+|[a-z]:[\\/]|~\/|\/)[^\s<>`"，。；！？）),;:]+)/gi,
     (whole, prefix, value) => longPath(value) ? prefix + keep(`[🔗](${target(value)})`) : whole);
   return format(text).replace(/[\ue000-\uf8ff]/g, marker => links[marker.charCodeAt(0) - 0xe000] ?? marker);
 }

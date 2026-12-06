@@ -1,5 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import {register} from 'node:module';
+
+test("task status", async () => {
 register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class Menu{constructor(){(globalThis.__statusMenus ||= []).push(this);this.items=[];this.entries=[];this.useNativeMenu=true;const classes=new Set();this.dom={classes,classList:{add(c){classes.add(c)}}}}setUseNativeMenu(v){this.useNativeMenu=v;return this}addItem(fn){const attrs={};const i={dom:{attrs,setAttribute(k,v){attrs[k]=v}},setTitle(v){this.title=v;return this},setChecked(){return this},setDisabled(){return this},onClick(fn){this.click=fn;return this}};fn(i);this.items.push(i);this.entries.push(i);return this}addSeparator(){this.entries.push({separator:true});return this}showAtPosition(){}};export class MarkdownView{};',shortCircuit:true};return n(s,c)}`));
 const {replaceTaskStatus,locateStatusTask,suggestedStatus,applyStatusChoice}=await import('../src/task-status.js');
 const {JournalSync}=await import('../src/sync.js');
@@ -245,5 +248,24 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   const sessions = new Map([[0, { state: 'run' }], [1, { state: 'wait' }], [2, { state: 'run' }]]);
   assert.deepEqual(J.runningTaskLines(text, sessions, [{ blockId: 'ad-job', state: 'starting' }]).map(t => t.line), [0, 3]);
   assert.deepEqual(J.runningTaskLines(text, new Map()), []);
+
+  // CRLF Windows vaults preserve CRLF endings and locate status tasks accurately
+  let crlfNote = `- DOING Windows 任务 ^ad-win-crlf\r\n  - 🔗 [Codex](codex://threads/${sid})\r\n  - 💬 结果 <!-- ad-turn:s1:1 -->\r\n`;
+  const crlfTarget = { path: 'win.md', raw: '- DOING Windows 任务 ^ad-win-crlf' };
+  assert.equal(locateStatusTask(crlfNote, crlfTarget), 0);
+  const crlfPlugin = {
+    settings: { manualTaskStates: {} },
+    usage,
+    viewForPath: () => null,
+    app: { vault: { getAbstractFileByPath: () => ({}), async process(_f, fn) { crlfNote = fn(crlfNote); } } },
+    saveSettings: async () => {},
+    refreshUI() {},
+  };
+  await applyStatusChoice(crlfPlugin, crlfTarget, 'DONE');
+  assert.ok(crlfNote.includes('\r\n'), 'CRLF line endings are preserved on DONE transition');
+  assert.equal(/[^\r]\n/.test(crlfNote), false, 'no bare LF introduced into CRLF note');
+  assert.ok(crlfNote.startsWith('- DONE Windows 任务\r\n'), crlfNote);
+
   console.log('PASS jump targets include running/beginning projects and exclude waiting, finished and unbound manual tasks');
 }
+});

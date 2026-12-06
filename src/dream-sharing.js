@@ -6,7 +6,7 @@ import { randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { memoryEntries } from "./dream-entries.js";
-import { expandHome, renameWithRetrySync } from "./platform.js";
+import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -18,10 +18,22 @@ export function externalMemoryPath(value) {
 }
 
 export function sharedMemory(text) {
-  const lines = text.split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   for (const e of memoryEntries(text).reverse()) if (e.state !== "有效") lines.splice(e.line, e.end - e.line);
   return "<!-- Agent Deck shared memory: generated snapshot -->\n" +
     "> 由 Agent Deck 长期记忆生成。仅供参考，用户本次明确表达优先；待验证规律不是事实。来源链接指向原 Obsidian 库。请在原长期记忆笔记中修改，再同步到此文件。\n\n" + lines.join("\n").trim() + "\n";
+}
+
+/** Compute a normalized POSIX-slash path inside a git worktree root, rejecting escapes or `.git` targets. */
+export function resolveGitWorktreeRelative(root, targetParent, targetBase, pathMod = path) {
+  const realRoot = stripWinLongPrefix(root, { uncStyle: "native" });
+  const realParent = stripWinLongPrefix(targetParent, { uncStyle: "native" });
+  const rawRel = pathMod.relative(realRoot, pathMod.join(realParent, targetBase));
+  const relative = rawRel.replace(/\\/g, "/");
+  if (!relative || relative === ".." || relative.startsWith("../") || pathMod.isAbsolute(rawRel) || /^[a-z]:/i.test(relative) || relative.split("/").includes(".git")) {
+    throw new Error(t("共享文件必须位于 Git 仓库工作区内"));
+  }
+  return relative;
 }
 
 export class DreamSharing {
@@ -53,15 +65,14 @@ export class DreamSharing {
         const source = path.resolve(resolveKernelContext(this.plugin).host.vaultPath, resolveKernelContext(this.plugin).host.settings.dream.path);
         const realTarget = await fs.realpath(target).catch(e => { if (e.code !== "ENOENT") throw e; return target; });
         const realSource = await fs.realpath(source).catch(e => { if (e.code !== "ENOENT") throw e; return source; });
-        if (realTarget === realSource) throw new Error(t("共享目标不能覆盖原长期记忆笔记"));
+        if (pathKey(realTarget) === pathKey(realSource)) throw new Error(t("共享目标不能覆盖原长期记忆笔记"));
       }
       const git = async (args, cwd = path.dirname(target)) => (await exec("git", ["--literal-pathspecs", ...args], { cwd, timeout: 60000, maxBuffer: 1024 * 1024, windowsHide: true })).stdout.trim();
       let root, relative, branch;
       if (gitPush) {
         // Validate the repository before writing. Never stage or commit unrelated files.
         root = await git(["rev-parse", "--show-toplevel"]);
-        relative = path.relative(await fs.realpath(root), path.join(await fs.realpath(path.dirname(target)), path.basename(target)));
-        if (relative.startsWith(".." + path.sep) || path.isAbsolute(relative) || relative.split(path.sep).includes(".git")) throw new Error(t("共享文件必须位于 Git 仓库工作区内"));
+        relative = resolveGitWorktreeRelative(await fs.realpath(root), await fs.realpath(path.dirname(target)), path.basename(target));
         branch = await git(["symbolic-ref", "--short", "HEAD"], root);
         await git(["remote", "get-url", "origin"], root);
       }

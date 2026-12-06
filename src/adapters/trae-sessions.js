@@ -76,8 +76,8 @@ const event = String(p.hook_event_name || eventArg || "");
 const sid = String(p.session_id || p.conversation_id || p.external_session_id || "");
 
 if (event && sid) {
-  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x) : [];
-  const cwd = String(p.cwd || p.repo_working_dir || roots[0] || "");
+  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x).map((x) => normHookFsPath(x)) : [];
+  const cwd = normHookFsPath(String(p.cwd || p.repo_working_dir || roots[0] || ""));
   const rec = {
     v: ${TRAE_HOOK_VERSION},
     at: Date.now(),

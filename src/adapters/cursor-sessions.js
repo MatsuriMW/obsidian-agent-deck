@@ -16,6 +16,7 @@ import {
   findNodeBinary,
   hookScriptPersistSrc,
   ingestHookEvent,
+  normalizeHookFsPath,
   packHookState,
   readHooksJson,
   unpackHookState,
@@ -101,8 +102,8 @@ const event = String(p.hook_event_name || eventArg || "");
 const sid = String(p.parent_conversation_id || p.conversation_id || p.session_id || "");
 
 if (event && sid && supported(p.cursor_version)) {
-  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x) : [];
-  const cwd = String(p.cwd || roots[0] || "");
+  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x).map((x) => normHookFsPath(x)) : [];
+  const cwd = normHookFsPath(String(p.cwd || roots[0] || ""));
   const rec = {
     v: ${CURSOR_HOOK_VERSION},
     at: Date.now(),
@@ -112,7 +113,7 @@ if (event && sid && supported(p.cursor_version)) {
     cwd,
     model: String(p.model || p.model_id || ""),
     version: String(p.cursor_version || ""),
-    transcript: p.transcript_path ? String(p.transcript_path) : "",
+    transcript: p.transcript_path ? normHookFsPath(String(p.transcript_path)) : "",
   };
   const parentSid = String(p.parent_conversation_id || p.root_conversation_id || "");
   if (parentSid && parentSid !== sid) rec.parentSid = parentSid;
@@ -321,7 +322,7 @@ export async function readCursorDbMeta(sids, { homeDir = os.homedir() } = {}) {
     const title = String(d.name || "").replace(/\s+/g, " ").trim();
     if (title) entry.title = title.slice(0, 120);
     entry.archived = d.isArchived === true;
-    const fsPath = d.workspaceIdentifier?.uri?.fsPath || "";
+    const fsPath = normalizeHookFsPath(d.workspaceIdentifier?.uri?.fsPath || d.workspaceIdentifier?.uri?.path || d.workspaceIdentifier?.uri || "");
     if (fsPath) entry.cwd = fsPath;
     const modelName = d.modelConfig?.modelName || "";
     if (modelName && !entry.model) entry.model = modelName;
@@ -448,7 +449,7 @@ export function ingestCursorEvent(ctx, d, fc, touched) {
 function parseTranscriptTurns(transcriptText) {
   const turns = [];
   let cur = null;
-  for (const line of String(transcriptText || "").split("\n")) {
+  for (const line of String(transcriptText || "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
@@ -536,12 +537,12 @@ export function buildCursorConversation(eventsText, transcriptText = "") {
 }
 
 export async function readCursorTranscript(eventsText, fallbackPath = "") {
-  let transcriptPath = fallbackPath || "";
-  for (const line of String(eventsText || "").split("\n")) {
+  let transcriptPath = normalizeHookFsPath(fallbackPath || "");
+  for (const line of String(eventsText || "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const d = JSON.parse(line);
-      if (d.transcript) transcriptPath = d.transcript;
+      if (d.transcript) transcriptPath = normalizeHookFsPath(d.transcript);
     } catch { /* ignore */ }
   }
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return { path: "", mtime: 0, size: 0, text: "" };

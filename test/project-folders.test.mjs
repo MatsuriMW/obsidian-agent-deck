@@ -1,3 +1,4 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import {
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
 } from '../src/project-folders.js';
 
+test("project folders", async () => {
 const home = os.homedir();
 assert.equal(normalizeProjectFolder('~/claude/agent-deck/'), path.join(home, 'claude/agent-deck').replace(/\\/g, '/'));
 assert.equal(normalizeProjectFolder('~'), '');
@@ -208,3 +210,4 @@ try {
   fs.rmSync(dirA, { recursive: true, force: true });
   fs.rmSync(dirB, { recursive: true, force: true });
 }
+});

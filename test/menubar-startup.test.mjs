@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL, fileURLToPath } from 'node:url';
-import esbuild from 'esbuild';
-const built = await esbuild.build({ entryPoints: [fileURLToPath(new URL('../src/menubar.js', import.meta.url))], bundle: true, platform: 'node', format: 'esm', write: false,
-  define: { 'process.platform': '"darwin"' }, plugins: [{ name: 'helper-source', setup(build) {
-    build.onResolve({ filter: /menubar\.swift$|agent-assets\.js$/ }, args => ({ path: args.path, namespace: 'stub' }));
-    build.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: args.path.endsWith('.swift') ? 'export default "test Swift source";' : 'export function agentImageBuffer(){return null}' }));
-  } }] });
+import { test } from 'node:test';
+import { loadPluginBundle } from './helpers/load-plugin.mjs';
+
+const menubarStubs = {
+  define: { 'process.platform': '"darwin"' },
+  extraStubs: {
+    './menubar.swift': 'export default "test Swift source";',
+    './agent-assets.js': 'export function agentImageBuffer(){return null}',
+  },
+};
+const { MenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", menubarStubs);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-menubar-test-'));
-const mod = path.join(root, 'bridge.mjs'); fs.writeFileSync(mod, built.outputFiles[0].text);
-const { MenuBarBridge } = await import(pathToFileURL(mod));
 function fixture(settings = {}) {
   const calls = { saved: 0, launched: 0, switched: [] };
   const p = { settings, settingTab: { mbSwitch: { setOn: value => calls.switched.push(value) } }, saveSettings: async () => calls.saved++, notice() {} };
@@ -74,18 +75,10 @@ test('MenuBarBridge drains setNowGroupBy commands and ignores invalid modes', ()
 });
 
 test('MenuBarBridge is a silent no-op on Windows (start/update/show/stop touch nothing)', async () => {
-  const winBuilt = await esbuild.build({
-    entryPoints: [fileURLToPath(new URL('../src/menubar.js', import.meta.url))],
-    bundle: true, platform: 'node', format: 'esm', write: false,
+  const { MenuBarBridge: WinMenuBarBridge } = await loadPluginBundle("export * from './src/menubar.js';", {
+    ...menubarStubs,
     define: { 'process.platform': '"win32"' },
-    plugins: [{ name: 'helper-source', setup(build) {
-      build.onResolve({ filter: /menubar\.swift$|agent-assets\.js$/ }, args => ({ path: args.path, namespace: 'stub' }));
-      build.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: args.path.endsWith('.swift') ? 'export default "test Swift source";' : 'export function agentImageBuffer(){return null}' }));
-    } }],
   });
-  const winMod = path.join(root, 'bridge-win32.mjs');
-  fs.writeFileSync(winMod, winBuilt.outputFiles[0].text);
-  const { MenuBarBridge: WinMenuBarBridge } = await import(pathToFileURL(winMod));
   const winDir = path.join(root, 'win-menubar-noop');
   const bridge = new WinMenuBarBridge({ settings: { showMenuBar: true }, notice() { assert.fail('must not notify on Windows'); } });
   bridge.dir = winDir;

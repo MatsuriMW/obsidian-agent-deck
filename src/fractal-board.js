@@ -672,7 +672,7 @@ export function renderTaskBoards(el, plugin, ctx) {
   const boardGroups = groups.filter((g) => g.topLevel && taskBoardPref(resolveKernelContext(plugin).host.settings, g).mode === "board");
   if (!boardGroups.length) return () => {};
 
-  const srcLines = section.text.split("\n");
+  const srcLines = section.text.replace(/\r\n/g, "\n").split("\n");
   const mirrorCache = resolveKernelContext(plugin).ui._mirrorBoardCache || null;
   const resolveMirror = mirrorCache ? (ref) => mirrorCache.get(`${ref.target}#${ref.blockId}`) || null : null;
   if (resolveKernelContext(plugin).delegation?.primeMirrorCache && sourcePath) {

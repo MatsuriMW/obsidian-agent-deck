@@ -1,4 +1,5 @@
 // Project-folder dispatch: the resolved folder must reach the runner, not just the job record.
+import test from "node:test";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import { parseCodexTrustedDirs, resetLoginShellPathCache, resolveWindowsTerminal
 import { DEFAULTS, deepMerge } from '../src/constants.js';
 import { writeMockNodeBin } from './helpers/mock-cli.mjs';
 
+test("project dispatch", async () => {
 const req = createRequire(import.meta.url);
 globalThis.require = (s) => s === 'electron' ? { shell: { openExternal() {} } } : req(s);
 
@@ -405,3 +407,4 @@ rl.on('line', (line) => {
   clearTimeout(d._saveT);
   fs.rmSync(root, { recursive: true, force: true });
 }
+});

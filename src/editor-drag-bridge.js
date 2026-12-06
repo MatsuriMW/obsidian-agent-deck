@@ -5,6 +5,7 @@ import { StateEffect, StateField, Prec } from "@codemirror/state";
 import * as J from "./journal.js";
 import { setLucide } from "./icons.js";
 import { AGENTS, SESSION_MIME, ITEM_MIME } from "./constants.js";
+import { isPrimaryMod } from "./host-bridge.js";
 import { t as tr } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -33,7 +34,7 @@ function dropTarget(view, e) {
   const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
   if (pos == null) return null;
   const n = view.state.doc.lineAt(pos).number - 1;
-  return J.dropKind(view.state.doc.toString().split("\n"), n, !!e.metaKey, !!e.altKey);   // ⌘：在下面新建一项；⌥：直接绑到这一项
+  return J.dropKind(view.state.doc.toString().split("\n"), n, isPrimaryMod(e), !!e.altKey);   // Cmd/Ctrl: new below; Alt: direct bind
 }
 
 function mergeTarget(view, e, plugin) {
@@ -91,7 +92,7 @@ export function dndHandlers(plugin) {
         show(view, null);
         let data = null;
         try { data = JSON.parse(e.dataTransfer.getData(SESSION_MIME)); } catch { /* bad payload */ }
-        if (data && target) resolveKernelContext(plugin).delegation.bindSessionAt(view, target.line, data, { below: !!e.metaKey, direct: !!e.altKey });
+        if (data && target) resolveKernelContext(plugin).delegation.bindSessionAt(view, target.line, data, { below: isPrimaryMod(e), direct: !!e.altKey });
         else if (data) resolveKernelContext(plugin).host.notice(tr("这一行放不了会话：拖到列表项、空的列表项或空行上"));
         return true;
       }
@@ -151,7 +152,7 @@ export class GripWidget extends WidgetType {
       e.stopPropagation();
       if (e.detail > 1) return;
       clearTimeout(clickTimer);
-      if (e.metaKey) return resolveKernelContext(this.plugin).delegation.gripPick(item, e);
+      if (isPrimaryMod(e)) return resolveKernelContext(this.plugin).delegation.gripPick(item, e);
       clickTimer = setTimeout(() => resolveKernelContext(this.plugin).delegation.gripSend(item), 260);
     });
     el.addEventListener("dblclick", (e) => {

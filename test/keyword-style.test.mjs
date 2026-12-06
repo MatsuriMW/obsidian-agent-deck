@@ -1,4 +1,5 @@
 // node test/keyword-style.test.mjs —— 关键词配色/图标渲染：关键词识别、完成态、AI 记录豁免与让位
+import test from "node:test";
 import { register } from "node:module";
 import assert from "node:assert/strict";
 
@@ -31,6 +32,7 @@ export async function resolve(spec, ctx, next) {
 const { keywordOf, isAiRecordLine, isDoneKeyword, todoSeqFormatsKeywords, todoSeqRendersIcons, keywordMarksExtension, keywordIconsExtension, applyKeywordStyle } =
   await import("../src/keyword-style.js");
 
+test("keyword-style keyword recognition, completion states, and icon rendering", async () => {
 let fail = 0;
 const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) { fail++; console.log(out); } };
 
@@ -314,5 +316,5 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
     keywordCss.slice(0, 200));
 }
 
-if (fail) { console.log(`\n${fail} FAILED`); process.exit(1); }
-console.log("all passed");
+assert.equal(fail, 0, `${fail} keyword-style check(s) failed`);
+});

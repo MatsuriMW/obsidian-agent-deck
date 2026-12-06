@@ -349,7 +349,7 @@ export function buildIndexes(entries = []) {
     const clean = stripLink(raw);
     if (!clean) return null;
     if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
-    const base = clean.split("/").pop();
+    const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
   for (const e of entries) {
@@ -615,7 +615,7 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   const exact = entries.find((e) => samePath(path.resolve(e.path), abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => e.name === path.basename(relWant)) || null;
+  return entries.find((e) => samePath(e.name, path.basename(relWant))) || null;
 }
 
 export const formatEntry = (entry, why = [], extra = {}) => {

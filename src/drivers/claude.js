@@ -1,10 +1,11 @@
 // Claude Code vertical driver (JSONL + Desktop sessions).
 
+import fs from "fs";
 import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome, osUserDataDir } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "../platform.js";
 import { ingestClaudeLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {
@@ -30,6 +31,18 @@ function claudeSessionDirs({ homeDir = os.homedir(), env = process.env } = {}) {
   ];
 }
 
+function winClaudeMsixSessionDirs({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
+  if (platform !== "win32") return [];
+  const pkgsDir = path.join(osLocalAppDataDir({ homeDir, platform, env }), "Packages");
+  try {
+    return fs.readdirSync(pkgsDir, { withFileTypes: true })
+      .filter((ent) => (ent.isDirectory() || ent.isSymbolicLink()) && /^Claude_/i.test(ent.name))
+      .map((ent) => path.join(pkgsDir, ent.name, "LocalCache", "Roaming", "Claude", "claude-code-sessions"));
+  } catch {
+    return [];
+  }
+}
+
 export const claudeDriver = createJsonlDriver({
   id: "claude",
   meta: AGENTS.claude,
@@ -51,6 +64,7 @@ export const claudeDriver = createJsonlDriver({
         path.join(homeDir, ".config", "claude", "projects"),
         ...claudeEnvProjectDirs(homeDir, env).flatMap((d) => [path.join(d, "projects"), d]),
         path.join(osUserDataDir({ homeDir, platform, env }), "Claude", "claude-code-sessions"),
+        ...winClaudeMsixSessionDirs({ homeDir, platform, env }),
       ],
     }),
   },

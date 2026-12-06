@@ -1,10 +1,10 @@
 import { AGENTS, dayKey, journalPath } from "./constants.js";
 import { blockAt, hasLink } from "./delegation-payload.js";
 import { isVaultFile } from "./host-bridge.js";
-import { LIST_RE, blockIdOf, fencedLines, ensureBlockId, kwLine, makeBlockId, stripBlockId, uniqueTaskLine } from "./journal.js";
+import { LIST_RE, blockIdOf, ensureBlockId, kwLine, makeBlockId, stripBlockId, uniqueTaskLine } from "./journal.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { commitNoteIfUnchanged, serializeNote, updateNote } from "./note-updates.js";
-import { frontmatterEnd } from "./outline.js";
+import { frontmatterEnd, ignoredMarkdownLines } from "./outline.js";
 import { activeJob, destinations } from "./workflow.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -41,21 +41,6 @@ function canSchedule(ctx, agent) {
   return ctx.tracking.agentEnabled(agent) && destinations(agent).some((option) => option.id === "background");
 }
 
-function ignoreCommentLines(lines, bodyStart, ignored) {
-  let close = "";
-  for (let at = bodyStart; at < lines.length; at++) {
-    if (ignored.has(at)) continue;
-    if (close) ignored.add(at);
-    for (const [token] of lines[at].matchAll(/<!--|-->|%%/g)) {
-      if (close) {
-        if (token === close) close = "";
-      } else if (token === "<!--" || token === "%%") {
-        close = token === "<!--" ? "-->" : "%%";
-      }
-    }
-  }
-}
-
 async function claimAppointments(plugin, file, day, now, enabledAt) {
   const ctx = resolveKernelContext(plugin);
   if (isPathExcluded(file.path, ctx.host.settings.delegate?.excludedDirs)) return [];
@@ -63,10 +48,9 @@ async function claimAppointments(plugin, file, day, now, enabledAt) {
     const before = await ctx.host.readNote(file.path);
     if (!before || isPrivateFrontmatter(before) || ctx.host.settings.scheduleEnabledAt !== enabledAt) return [];
     const eol = before.includes("\r\n") ? "\r\n" : "\n";
-    const lines = before.split(eol);
+    const lines = before.split(/\r?\n/);
     const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
-    const ignored = fencedLines(lines);
-    ignoreCommentLines(lines, bodyStart, ignored);
+    const ignored = ignoredMarkdownLines(lines, bodyStart);
     const claimed = [];
     let changed = false;
     for (let at = lines.length - 1; at >= bodyStart; at--) {
@@ -111,7 +95,7 @@ async function claimAppointments(plugin, file, day, now, enabledAt) {
 export async function markScheduledDispatchFailed(plugin, path, blockId) {
   await updateNote(plugin, path, (text) => {
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    const lines = text.split(eol);
+    const lines = text.split(/\r?\n/);
     const at = uniqueTaskLine(lines, blockId);
     if (at < 0 || !["QUEUED", "DELEGATED"].includes(kwLine(lines[at])?.kw)) return text;
     lines[at] = withStatus(lines[at], "ERRORED");
@@ -130,8 +114,7 @@ async function dispatchClaim(plugin, file, claim) {
     const at = uniqueTaskLine(lines, claim.blockId);
     if (lines[at] !== claim.line) return;
     const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
-    const ignored = fencedLines(lines);
-    ignoreCommentLines(lines, bodyStart, ignored);
+    const ignored = ignoredMarkdownLines(lines, bodyStart);
     if (at < bodyStart || ignored.has(at)) return;
     const task = parseScheduledTask(lines[at]);
     const block = blockAt(lines, at);

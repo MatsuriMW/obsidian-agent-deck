@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osUserDataDir, stripWinLongPrefix, toEpochMs } from "./platform.js";
+import { expandHome, normalizeFsPath, osUserDataDir, pathKey, toEpochMs } from "./platform.js";
 
 const home = () => os.homedir();
 const norm = (p) => expandHome(p, home());
@@ -26,7 +26,7 @@ const PLACEHOLDER_CLIENT_TITLES = new Set([
 const PLACEHOLDER_CLIENT_TITLE_RE = /^new (?:session|chat|thread)\s*[-–—]\s*\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/i;
 
 function cleanCwdPrefix(cwd) {
-  return stripWinLongPrefix(cwd, { trim: true, uncStyle: "posix" });
+  return normalizeFsPath(cwd, { uncStyle: "posix" });
 }
 
 export function isScratchCwd(cwd) {
@@ -52,12 +52,12 @@ export function projectName(cwd) {
   if (!cwd) return "?";
   const normCwd = cleanCwdPrefix(cwd).replace(/\\/g, "/");
   if (URI_SCHEME_RE.test(normCwd)) return "?";
-  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(normCwd)) return "WorkBuddy";
-  if (/\/\.dsh\/sessions\//.test(normCwd)) return "DSH";
+  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/i.test(normCwd)) return "WorkBuddy";
+  if (/\/\.dsh\/sessions\//i.test(normCwd)) return "DSH";
   if (GEMINI_INTERNAL_RE.test(normCwd)) return "Antigravity";
-  if (/\/\.qwenworkcn\/workspace\//.test(normCwd)) return "QwenWork";
+  if (/\/\.qwenworkcn\/workspace\//i.test(normCwd)) return "QwenWork";
   if (CINDY_DIALOGUE_RE.test(normCwd)) return "Cindy";
-  const p = normCwd.split("/.claude/worktrees/")[0].replace(/\/+$/, "");
+  const p = normCwd.split(/\/\.claude\/worktrees\//i)[0].replace(/\/+$/, "");
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
   const isHome = process.platform === "win32" || /^[a-z]:\//i.test(p)
     ? p.toLowerCase() === homeNorm.toLowerCase()
@@ -66,7 +66,7 @@ export function projectName(cwd) {
 }
 
 /** Walk upward from a touched path to find the enclosing repository/workspace root. */
-export function inferWorkspaceRoot(target) {
+export function inferWorkspaceRoot(target, { homeDir: homeOverride = home() } = {}) {
   const clean = cleanCwdPrefix(target).replace(/[\\/]+$/, "");
   if (!clean || URI_SCHEME_RE.test(clean) || GEMINI_INTERNAL_RE.test(clean.replace(/\\/g, "/"))) return "";
   let dir = clean;
@@ -74,9 +74,10 @@ export function inferWorkspaceRoot(target) {
     if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) dir = path.dirname(clean);
     else if (!fs.existsSync(clean) && /\.[a-z0-9]{1,8}$/i.test(path.basename(clean))) dir = path.dirname(clean);
   } catch { /* keep dir */ }
-  const homeDir = home().replace(/[\\/]+$/, "");
+  const homeDir = String(homeOverride || "").replace(/[\\/]+$/, "");
+  const homeKey = homeDir ? pathKey(homeDir) : "";
   let cur = dir;
-  for (let depth = 0; depth < 8 && cur && cur !== path.dirname(cur) && cur !== homeDir; depth++) {
+  for (let depth = 0; depth < 8 && cur && cur !== path.dirname(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
     try {
       if (WORKSPACE_MARKERS.some((m) => fs.existsSync(path.join(cur, m)))) return cur;
     } catch { /* unreadable */ }
@@ -92,8 +93,8 @@ export function normalizeProjectRoot(cwd) {
   if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:\/?$/.test(raw)) return "";
   if (URI_SCHEME_RE.test(raw)) return "";
   if (isScratchCwd(raw)) return "";
-  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/.test(raw) || /\/\.dsh\/sessions\//.test(raw) || GEMINI_INTERNAL_RE.test(raw) || /\/\.qwenworkcn\/workspace\//.test(raw)) return "";
-  let stripped = raw.split("/.claude/worktrees/")[0];
+  if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/i.test(raw) || /\/\.dsh\/sessions\//i.test(raw) || GEMINI_INTERNAL_RE.test(raw) || /\/\.qwenworkcn\/workspace\//i.test(raw)) return "";
+  let stripped = raw.split(/\/\.claude\/worktrees\//i)[0];
   stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
   if (/^[a-z]:\//i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
@@ -131,6 +132,7 @@ export function disambiguateProjectLabels(entries = []) {
       const segs = String(e.root || "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
       return segs.slice(0, -1);
     });
+    const isWinList = list.some((e) => process.platform === "win32" || /^[a-z]:[\\/]/i.test(String(e.root || "")) || /^\\\\/.test(String(e.root || "")));
     const maxDepth = Math.max(1, ...parentsOf.map((p) => p.length));
     const resolved = new Array(list.length).fill("");
     for (let depth = 1; depth <= maxDepth; depth++) {
@@ -139,12 +141,14 @@ export function disambiguateProjectLabels(entries = []) {
         if (resolved[idx]) return "";
         const segs = parentsOf[idx];
         const ctx = segs.length ? segs.slice(-depth).join("/") : "";
-        if (ctx) counts.set(ctx, (counts.get(ctx) || 0) + 1);
+        const key = isWinList ? ctx.toLowerCase() : ctx;
+        if (ctx) counts.set(key, (counts.get(key) || 0) + 1);
         return ctx;
       });
       for (let idx = 0; idx < list.length; idx++) {
         if (resolved[idx] || !candidates[idx]) continue;
-        if (counts.get(candidates[idx]) === 1 || depth === maxDepth) resolved[idx] = candidates[idx];
+        const key = isWinList ? candidates[idx].toLowerCase() : candidates[idx];
+        if (counts.get(key) === 1 || depth === maxDepth) resolved[idx] = candidates[idx];
       }
       if (resolved.every(Boolean)) break;
     }

@@ -16,6 +16,7 @@ import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, 
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { ensureTopRule } from "./organize-journal.js";
+import { detectEol, normalizeEol, restoreEol, splitLines } from "./platform.js";
 
 // Non-journal notes have no layout markers; ensureTopRule is journal-specific
 // and may throw on a broken layout. Never let that abort the live sync loop.
@@ -304,7 +305,7 @@ export class JournalSync {
   async prepareTaskIds(text) {
     const ids = new Map();
     if (!this.p.taskBlockId) return ids;
-    for (const raw of text.split("\n")) {
+    for (const raw of String(text || "").split(/\r?\n/)) {
       const link = J.parseLink(raw);
       if (!link || ids.has(link.sid)) continue;
       const task = J.findTask(text, "", "", link.sid);
@@ -316,7 +317,7 @@ export class JournalSync {
 
   results(text, taskIds = new Map()) {
     const targets = new Map(); // sid -> { blockId, key }
-    for (const line of text.split("\n")) {
+    for (const line of String(text || "").split(/\r?\n/)) {
       const k = J.parseLink(line);
       if (k && !targets.has(k.sid)) targets.set(k.sid, { blockId: "", key: "" });
     }
@@ -397,10 +398,12 @@ export class JournalSync {
 
   // 关键词跟着会话走：只在 DOING 和中间态之间切，你改成别的就不碰
   keywords(text) {
+    const eol = detectEol(text);
+    const norm = normalizeEol(text);
     // Split once: this used to split the whole note for every line, so a long
     // journal was quadratic in characters. The pass still runs bottom-up so the
     // line numbers above stay valid when a row is rewritten.
-    let ls = text.split("\n");
+    let ls = norm.split("\n");
     const owner = J.ownersOf(ls);
     const activeJobStates = new Set(["starting", "running", "needs-approval", "bound"]);
     const jobBySid = new Map();
@@ -469,7 +472,7 @@ export class JournalSync {
           const t = this.usage.meta.get(link.sid)?.lastAt || 0;
           if (t > bestTime) { bestTime = t; latestSid = link.sid; latestAt = i; }
         }
-        autoByLine ||= this.autoEntriesByLine(text, text.split("\n"));
+        autoByLine ||= this.autoEntriesByLine(norm, norm.split("\n"));
         const autoEntries = autoByLine.get(n) || [];
         if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
           ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries).split("\n");
@@ -508,7 +511,8 @@ export class JournalSync {
     }
     let out = ls.join("\n");
     if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor);
-    return J.cleanCompletedIdentifiers(out);
+    const cleaned = J.cleanCompletedIdentifiers(out);
+    return restoreEol(cleaned, eol);
   }
 
   autoEntriesByLine(text, ls) {
@@ -559,8 +563,10 @@ export class JournalSync {
   }
 
   autoKeywords(text, spanFor) {
-    const ls = text.split("\n");
-    const byLine = this.autoEntriesByLine(text, ls);
+    const eol = detectEol(text);
+    const norm = normalizeEol(text);
+    const ls = norm.split("\n");
+    const byLine = this.autoEntriesByLine(norm, ls);
     if (!byLine.size) return text;
 
     const owners = J.ownersOf(ls);
@@ -634,12 +640,13 @@ export class JournalSync {
         }
       }
     }
-    return changed ? ls.join("\n") : text;
+    return changed ? ls.join(eol) : text;
   }
 
   // 所有关联会话归档后，写入 DONE 与已知时段，保留会话链接。
   finish(text, sid, linkAt, allSids = null, autoEntries = []) {
-    const lines = text.split("\n");
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
     if (at < 0) return text;
     const n = J.markOwner(lines, at);
@@ -663,7 +670,8 @@ export class JournalSync {
         doneRounds: Array.isArray(meta?.rounds) ? meta.rounds.length : 0,
       });
     }
-    return J.cleanCompletedIdentifiers(lines.join("\n"));
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"));
+    return restoreEol(cleaned, eol);
   }
 
   // 一篇笔记里所有绑着的 Claude 会话开出来的子会话都挂上；新挂上的继续往下挂
@@ -671,7 +679,7 @@ export class JournalSync {
     const desk = this.usage.deskBySid;
     if (!desk || !desk.size || !text.includes("🔗")) return text;
     const q = [], seen = new Set();
-    const scan = (t) => { for (const line of t.split("\n")) { const k = J.parseLink(line); if (k && !seen.has(k.sid)) { seen.add(k.sid); q.push(k.sid); } } };
+    const scan = (t) => { for (const line of splitLines(t)) { const k = J.parseLink(line); if (k && !seen.has(k.sid)) { seen.add(k.sid); q.push(k.sid); } } };
     scan(text);
     for (let i = 0; i < q.length && i < 200; i++) {
       const next = this.spawnInto(text, q[i]);
@@ -706,7 +714,8 @@ export class JournalSync {
       .filter((d) => d.parentSid === sid && (dayKey(d.created, this.cfg) === today || dayKey(d.active, this.cfg) === today))
       .sort((a, b) => a.created - b.created);
     if (!spawned.length) return text;
-    const lines = text.split("\n");
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
     const step = () => {
       const todo = spawned.filter((d) => !lines.some((l) => { const k = J.parseLink(l); return k && k.sid === d.sid; }));
       if (!todo.length) return false;
@@ -743,7 +752,7 @@ export class JournalSync {
     };
     let changed = false;
     for (let i = 0; i < 40 && step(); i++) changed = true;
-    return changed ? lines.join("\n") : text;
+    return changed ? lines.join(eol) : text;
   }
 
   kidTodos(lines, n) {
@@ -755,7 +764,7 @@ export class JournalSync {
   subsIntoAll(text) {
     if (!this.usage.subs || !this.usage.subs.size || !text.includes("🔗")) return text;
     const sids = [];
-    for (const line of text.split("\n")) {
+    for (const line of text.split(/\r?\n/)) {
       const k = J.parseLink(line);
       if (k && this.usage.subs.has(k.sid)) sids.push(k.sid);
     }
@@ -791,7 +800,8 @@ export class JournalSync {
     const today = dayKeyToday(this.cfg);
     const subs = this.usage.subsOf(sid).filter((r) => (r.desc || r.type) && dayKey(r.start, this.cfg) === today);
     if (!subs.length) return text;
-    const lines = text.split("\n");
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
     const step = () => {
       const scope = this.scanLinkOwnerKids(lines, sid);
       if (!scope) return false;
@@ -855,20 +865,21 @@ export class JournalSync {
     };
     let changed = false;
     for (let i = 0; i < 40 && step(); i++) changed = true;
-    return changed ? lines.join("\n") : text;
+    return changed ? lines.join(eol) : text;
   }
 
   // side chat：开着的写成子块，进程没了记成 DONE + ⏱
   sides(text) {
     if (!this.usage.sideChats) return text;
     const sids = new Set(this.usage.sideChats.keys());
-    for (const line of text.split("\n")) { const k = J.parseLink(line); if (k) sids.add(k.sid); }
+    for (const line of splitLines(text)) { const k = J.parseLink(line); if (k) sids.add(k.sid); }
     for (const sid of sids) if (text.includes(sid)) text = this.sideInto(text, sid);
     return text;
   }
 
   sideInto(text, sid) {
-    const lines = text.split("\n");
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
     const scope = this.scanLinkOwnerKids(lines, sid);
     if (!scope) return text;
     let { end } = scope;
@@ -911,6 +922,6 @@ export class JournalSync {
       lines[c.mark] = `${kidInd}${unit}- ⏱ ${startStr}–${endStr} · 共 ${J.durTag(mins)} · side chat \`pid ${c.id}\``;
       changed = true;
     }
-    return changed ? lines.join("\n") : text;
+    return changed ? lines.join(eol) : text;
   }
 }

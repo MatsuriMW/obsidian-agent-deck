@@ -122,7 +122,7 @@ function cleanStagedTitle(line, trigger = "@") {
 }
 
 export function extractStagedTasks(text, { path = "", jobs = {}, trigger = "@", defaultAgent = "claude" } = {}) {
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   if (!lines.length) return [];
   const fenced = J.fencedLines(lines);
   const activeBlockIds = new Set();

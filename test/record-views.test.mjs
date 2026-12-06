@@ -1,10 +1,6 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
-import { pathToFileURL } from 'node:url';
-import esbuild from 'esbuild';
 import * as J from '../src/journal.js';
 import {
   RECORD_VIEWS,
@@ -16,6 +12,7 @@ import {
   recordBadgeLabel,
 } from '../src/ai-records.js';
 
+test("record views", async () => {
 // 1. View preference defaults and top-level / nested detection.
 {
   assert.deepEqual([...RECORD_VIEWS], ['outline', 'table', 'cards', 'timeline']);
@@ -152,21 +149,12 @@ import {
 }
 
 // 3. StateField view switching, per-parent persistence, table decorations, and the generic delegate arrow.
-const stub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
-const bundle = await esbuild.build({
-  stdin: { contents: "export * from './src/record-display.js';", resolveDir: path.resolve(import.meta.dirname, '..') },
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  write: false,
-  plugins: [{ name: 'cm-surface', setup(b) { b.onResolve({ filter: /^@codemirror\// }, a => ({ path: a.path, namespace: 'cm' })); b.onLoad({ filter: /.*/, namespace: 'cm' }, () => ({ contents: stub })); } }],
-});
-
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-views-'));
-try {
-  const file = path.join(dir, 'display.mjs');
-  fs.writeFileSync(file, bundle.outputFiles[0].text);
-  const { aiRecordDisplayExtension, setRecordViewEffect, setRecordsOpenEffect, renderAIRecords } = await import(pathToFileURL(file));
+const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
+{
+  const { aiRecordDisplayExtension, setRecordViewEffect, setRecordsOpenEffect, renderAIRecords } = await loadPluginBundle(
+    "export * from './src/record-display.js';",
+    { cmStub },
+  );
 
   const makeDoc = (src) => {
     const arr = src.split('\n');
@@ -593,6 +581,5 @@ try {
   assert.equal(subInnerUl.dataset.adRecords, undefined, 'cleanup removes adRecords marker from nested subagent list');
 
   console.log('\nPASS record view switcher, table rendering, per-block persistence, DONE/shift persistence, live updates and generic delegate arrow');
-} finally {
-  fs.rmSync(dir, { recursive: true, force: true });
 }
+});

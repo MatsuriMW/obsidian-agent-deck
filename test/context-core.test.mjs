@@ -517,7 +517,7 @@ test("security & precision: private注释隔离、YAML换行消毒、越界符�
     const outMem = path.join(tmp, "out-mem");
     fs.mkdirSync(outMem, { recursive: true });
     fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
-    fs.symlinkSync(outMem, path.join(vault, "sym-mem"));
+    fs.symlinkSync(outMem, path.join(vault, "sym-mem"), process.platform === "win32" ? "junction" : "dir");
     fs.writeFileSync(path.join(vault, ".obsidian", "plugins", "agent-deck", "data.json"), JSON.stringify({ dream: { dir: "sym-mem" } }));
     assert.throws(() => memoryDirOf(vault, { configDir: ".obsidian" }), /越界/);
     fs.unlinkSync(path.join(vault, "sym-mem"));
@@ -562,10 +562,18 @@ test("security & precision: private注释隔离、YAML换行消毒、越界符�
     fs.writeFileSync(symAbs, "临时正常内容\n");
     loadVaultIndex(vault, { ...indexOpts, forceRebuild: true });
     fs.unlinkSync(symAbs);
-    fs.symlinkSync(outside, symAbs);
-    const rdSym = vaultRead(vault, symRel, { indexOpts: { indexDir, persist: true, cacheTtlMs: 60000 } });
-    assert.equal(rdSym.ok, false);
-    assert.match(rdSym.error, /越界|失败/);
+    let symCreated = true;
+    try {
+      fs.symlinkSync(outside, symAbs);
+    } catch (err) {
+      if (process.platform === "win32" && err?.code === "EPERM") symCreated = false;
+      else throw err;
+    }
+    if (symCreated) {
+      const rdSym = vaultRead(vault, symRel, { indexOpts: { indexDir, persist: true, cacheTtlMs: 60000 } });
+      assert.equal(rdSym.ok, false);
+      assert.match(rdSym.error, /越界|失败/);
+    }
 
     // 6. YAML newline injection sanitized in proposeMemory
     const prop = proposeMemory(vault, {
@@ -735,10 +743,16 @@ test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJ
     const memDir = path.join(vault, "Agent Deck", "记忆");
     fs.writeFileSync(path.join(memDir, "dup.md"), "---\nid: m-main-dup\ntitle: \"主目录同名条目\"\nkind: fact\nstate: 有效\ndate: 2026-11-28\n---\n\n主目录同名条目\n");
     fs.writeFileSync(path.join(memDir, "archive", "only-arch.md"), "---\nid: m-arch-only\ntitle: \"仅归档条目\"\nkind: lesson\nstate: 已被替代\nstatus: deprecated\ndate: 2025-11-28\n---\n\n仅归档条目\n");
-    fs.symlinkSync(outsideFile, path.join(memDir, "sym-escape.md"));
+    let symEscapeCreated = true;
+    try {
+      fs.symlinkSync(outsideFile, path.join(memDir, "sym-escape.md"));
+    } catch (err) {
+      if (process.platform === "win32" && err?.code === "EPERM") symEscapeCreated = false;
+      else throw err;
+    }
     clearMemoryCache();
     const loaded = loadMemories(vault, { includeArchived: true });
-    assert.ok(!loaded.entries.some((e) => e.id === "m-out"), "loadMemories 必须拦截越界符号链接");
+    if (symEscapeCreated) assert.ok(!loaded.entries.some((e) => e.id === "m-out"), "loadMemories 必须拦截越界符号链接");
     assert.equal(findMemory(loaded.entries, memDir, "archive/dup"), null, "archive/ 前缀不存在时不得错退回主目录同名条目");
     assert.equal(findMemory(loaded.entries, memDir, "archive/only-arch")?.id, "m-arch-only");
     assert.equal(typeof neighborsOf, "function");

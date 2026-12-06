@@ -7,6 +7,42 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
+/** Strip a leading UTF-8 BOM if present. */
+export function stripBom(text) {
+  return String(text ?? "").replace(/^\uFEFF/, "");
+}
+
+/** Detect the dominant line ending (`\r\n` or `\n`) in text. */
+export function detectEol(text) {
+  return String(text ?? "").includes("\r\n") ? "\r\n" : "\n";
+}
+
+/** Normalize CRLF line endings to LF without altering standalone CR or content. */
+export function normalizeEol(text) {
+  return String(text ?? "").replace(/\r\n/g, "\n");
+}
+
+/** Split text into lines across CRLF and LF endings. */
+export function splitLines(text) {
+  return normalizeEol(text).split("\n");
+}
+
+/** Restore EOL style (`\r\n` vs `\n`) from an explicit EOL string or original template text without doubling `\r`. */
+export function restoreEol(normText, eolOrTemplate = "\n") {
+  const s = String(normText ?? "");
+  return (eolOrTemplate === "\r\n" || String(eolOrTemplate ?? "").includes("\r\n"))
+    ? s.replace(/\r?\n/g, "\r\n")
+    : s;
+}
+
+/** Transform text with LF line endings while preserving original EOL on output. */
+export function transformPreservingEol(raw, fn) {
+  const text = String(raw ?? "");
+  const norm = normalizeEol(text);
+  const out = fn(norm);
+  return out === norm ? raw : restoreEol(out, text);
+}
+
 /**
  * Strip Windows extended-length path prefixes (`\\?\`, `\\?\UNC\`, `//?/`, `//?/UNC/`).
  */
@@ -23,6 +59,46 @@ export function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } =
     return prefix + s.slice(8);
   }
   return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
+}
+
+/** Strip surrounding double quotes on a Windows path/env entry after trimming. */
+export function unquoteWinPath(raw, platform = process.platform) {
+  const s = String(raw ?? "").trim();
+  return platform === "win32" ? s.replace(/^"(.*)"$/, "$1") : s;
+}
+
+/** Split an environment `PATH` string cleanly across POSIX and quoted Windows entries. */
+export function splitEnvPath(rawPath, platform = process.platform) {
+  const sep = platform === "win32" ? ";" : ":";
+  return String(rawPath || "")
+    .split(sep)
+    .map((entry) => (platform === "win32" ? unquoteWinPath(entry, platform) : entry.trim()))
+    .filter(Boolean);
+}
+
+/** Normalize `file://` URIs, `/C:/...` slash prefixes, and `\\?\` long prefixes into a clean filesystem path. */
+export function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^file:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      s = u.hostname && u.hostname.toLowerCase() !== "localhost"
+        ? `//${u.hostname}${decodeURIComponent(u.pathname || "")}`
+        : decodeURIComponent(u.pathname || "");
+    } catch {
+      s = s.replace(/^file:\/\//i, "");
+    }
+  }
+  if (/^\/[A-Za-z]:(?:[\\/]|$)/.test(s)) s = s.slice(1);
+  return stripWinLongPrefix(s, { trim: true, uncStyle });
+}
+
+/** Convert an OS path to native Windows backslash form when running on `win32` (no-op for URLs). */
+export function toWinNativePath(raw, platform = process.platform) {
+  const s = String(raw || "").trim();
+  if (!s || platform !== "win32" || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  return stripWinLongPrefix(s, { trim: true, uncStyle: "native" }).replace(/\//g, "\\");
 }
 
 /**
@@ -140,6 +216,21 @@ function defaultSleepSync(ms) {
   while (Date.now() < until) { /* bounded fallback spin */ }
 }
 
+function retryWinSync(fn, { maxRetries = 8, delayMs = 25, sleepSync = null } = {}) {
+  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      lastErr = err;
+      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
+      sleep(delayMs * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+
 /**
  * Rename `src` to `dst` synchronously with short backoff retries for Windows file-lock contention (`EPERM`/`EBUSY`).
  * Throws if all retries fail so the previously committed destination file is preserved untouched.
@@ -150,19 +241,113 @@ export function renameWithRetrySync(src, dst, {
   renameSync = fs.renameSync,
   sleepSync = null,
 } = {}) {
-  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
-  let lastErr = null;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  return retryWinSync(() => renameSync(src, dst), { maxRetries, delayMs, sleepSync });
+}
+
+/**
+ * Append `data` to `filePath` synchronously with short backoff retries for Windows file-lock contention (`EPERM`/`EBUSY`).
+ */
+export function appendFileWithRetrySync(filePath, data, {
+  maxRetries = 6,
+  delayMs = 25,
+  appendFileSync = fs.appendFileSync,
+  sleepSync = null,
+} = {}) {
+  return retryWinSync(() => appendFileSync(filePath, data), { maxRetries, delayMs, sleepSync });
+}
+
+/**
+ * Remove a file or directory tree synchronously using Node's built-in Windows retry backoff.
+ */
+export function rmWithRetrySync(targetPath, {
+  recursive = true,
+  force = true,
+  maxRetries = 6,
+  retryDelay = 50,
+} = {}) {
+  fs.rmSync(targetPath, { recursive, force, maxRetries, retryDelay });
+}
+
+/** Replace ASCII control characters (< 0x20) without triggering ESLint `no-control-regex`. */
+export function stripControlChars(raw, replacement = " ") {
+  const rep = String(replacement ?? "");
+  return Array.from(String(raw ?? ""), (ch) => (ch.charCodeAt(0) < 32 ? rep : ch)).join("");
+}
+
+/**
+ * Neutralize Windows reserved device filenames (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`)
+ * and strip trailing dots/spaces.
+ */
+export function guardWinReservedFilename(stem = "") {
+  const s = String(stem || "").replace(/[. ]+$/g, "").trim();
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s) ? `${s}_` : s;
+}
+
+/** Sanitize an arbitrary remote/log path segment for safe storage on Windows NTFS/exFAT. */
+export function sanitizeWinPathSegment(seg, { fallback = "_", replacement = "_" } = {}) {
+  const rep = String(replacement ?? "_");
+  const clean = stripControlChars(seg, rep).replace(/[<>:"|?*]/g, rep).replace(/[. ]+$/g, "").trim();
+  return guardWinReservedFilename(clean) || fallback;
+}
+
+/**
+ * Sanitize an arbitrary title into a Windows/macOS/Linux-safe filename stem (no `.md`).
+ */
+export function sanitizeFilename(name, { fallback = "untitled", maxLen = 80, replacement = "-" } = {}) {
+  const cleanCtrl = stripControlChars(name, " ");
+  const rep = String(replacement ?? "-");
+  const stripped = cleanCtrl.replace(/[\\/:*?"<>|[\]#^]+/g, rep).replace(/\s+/g, " ").replace(/[. ]+$/g, "").trim();
+  const sliced = [...stripped].slice(0, maxLen).join("").replace(/[. ]+$/g, "").trim();
+  const guarded = guardWinReservedFilename(sliced);
+  return guarded || fallback;
+}
+
+/**
+ * Normalize a filesystem path into a deduplication/comparison key, stripping Windows long prefixes and folding case on `win32`.
+ */
+export function pathKey(p, platform = process.platform) {
+  const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
+  if (!clean) return "";
+  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
+  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean)
+    ? path.win32.resolve(clean)
+    : winLike
+      ? path.win32.normalize(clean)
+      : path.resolve(clean);
+  let s = normPath(resolved);
+  if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
+  else if (s !== "/") s = s.replace(/\/+$/, "");
+  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
+}
+
+function resolveWithExistingAncestor(p) {
+  const clean = path.resolve(stripWinPrefix(p));
+  const tail = [];
+  let cur = clean;
+  while (true) {
     try {
-      renameSync(src, dst);
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
-      sleep(delayMs * (attempt + 1));
+      const real = stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(cur));
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return clean;
+      tail.push(path.basename(cur));
+      cur = parent;
     }
   }
-  throw lastErr;
+}
+
+/**
+ * Verify that `targetPath` resolves inside `rootDir`, normalizing symlinks and Windows case/long prefixes.
+ */
+export function isPathInsideDir(targetPath, rootDir, { allowSame = false, platform = process.platform } = {}) {
+  if (!targetPath || !rootDir) return false;
+  const resolveNorm = (p) => pathKey(platform === process.platform ? resolveWithExistingAncestor(p) : p, platform);
+  const targetNorm = resolveNorm(targetPath);
+  const rootNorm = resolveNorm(rootDir);
+  if (!targetNorm || !rootNorm) return false;
+  const rel = path.posix.relative(rootNorm, targetNorm);
+  return rel === "" ? Boolean(allowSame) : (!rel.startsWith("..") && !path.posix.isAbsolute(rel));
 }
 
 /**
@@ -197,15 +382,18 @@ export function isTestRuntime() {
 /**
  * Resolve and deduplicate non-empty directory paths while preserving first-seen order.
  */
-export function uniqResolved(dirs) {
+export function uniqResolved(dirs, platform = process.platform) {
   const seen = new Set();
   const out = [];
   for (const dir of dirs || []) {
     const trimmed = String(dir || "").trim();
     if (!trimmed) continue;
-    const resolved = path.resolve(trimmed);
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
+    const resolved = platform === "win32" && process.platform !== "win32" && /^(?:[a-z]:[\\/]|\\\\)/i.test(trimmed)
+      ? path.win32.normalize(stripWinPrefix(trimmed))
+      : path.resolve(trimmed);
+    const key = pathKey(resolved, platform);
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(resolved);
   }
   return out;
@@ -230,6 +418,19 @@ function parseSemverTuple(name) {
 }
 
 /**
+ * Read `PATH` from an environment object, matching Windows case-insensitively (`Path`/`PATH`).
+ */
+export function readEnvPath(env = process.env, platform = process.platform) {
+  if (!env || typeof env !== "object") return "";
+  if (platform !== "win32") return String(env.PATH || "");
+  let value = "";
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === "path" && env[key]) value = String(env[key]);
+  }
+  return value || String(env.PATH || "");
+}
+
+/**
  * Locate an executable `node` / `node.exe` binary across PATH and platform-specific Node managers.
  */
 export function resolveNodeBinary({
@@ -240,10 +441,7 @@ export function resolveNodeBinary({
 } = {}) {
   if (isNodeBinaryFile(execPath, platform)) return execPath;
   const exe = platform === "win32" ? "node.exe" : "node";
-  const delim = platform === "win32" ? ";" : ":";
-  for (const rawDir of String(env?.PATH || "").split(delim)) {
-    const dir = platform === "win32" ? rawDir.trim().replace(/^"(.*)"$/, "$1") : rawDir.trim();
-    if (!dir) continue;
+  for (const dir of splitEnvPath(readEnvPath(env, platform), platform)) {
     const cand = path.join(dir, exe);
     if (isNodeBinaryFile(cand, platform)) return cand;
   }
@@ -346,7 +544,7 @@ export function splitShellArgs(raw) {
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
-      if (ch === "\\" && quote === '"' && i + 1 < text.length) cur += text[++i];
+      if (ch === "\\" && quote === '"' && text[i + 1] === '"') cur += text[++i];
       else if (ch === quote) quote = "";
       else cur += ch;
     } else if (ch === '"' || ch === "'") {

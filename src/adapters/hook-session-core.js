@@ -4,7 +4,7 @@
 import fs from "fs";
 import os from "os";
 import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
-import { resolveNodeBinary } from "../platform.js";
+import { normalizeFsPath, resolveNodeBinary, stripBom } from "../platform.js";
 
 export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
   return resolveNodeBinary({ homeDir, ...opts }) || "node";
@@ -12,16 +12,36 @@ export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
 
 export function readHooksJson(file) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const raw = stripBom(fs.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { version: 1, hooks: {} };
   } catch {
     return { version: 1, hooks: {} };
   }
 }
 
+export function normalizeHookFsPath(raw) {
+  return normalizeFsPath(raw, { uncStyle: "native" });
+}
+
 export const HOOK_SCRIPT_HELPERS_SRC = `const MAX_OUTPUT = 65536;
 const MAX_INPUT = 16384;
 
+function normHookFsPath(raw) {
+  let s = String(raw || "").trim();
+  if (/^file:\\/\\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      s = u.hostname && u.hostname.toLowerCase() !== "localhost"
+        ? "//" + u.hostname + decodeURIComponent(u.pathname || "")
+        : decodeURIComponent(u.pathname || "");
+    } catch { s = s.replace(/^file:\\/\\//i, ""); }
+  }
+  if (/^\\/[A-Za-z]:(?:[\\\\/]|$)/.test(s)) s = s.slice(1);
+  if (/^(?:\\/\\/\\?\\/UNC\\/|\\\\\\\\\\?\\\\UNC\\\\)/i.test(s)) return "\\\\\\\\" + s.slice(8).replace(/\\//g, "\\\\\\\\");
+  if (/^(?:\\/\\/\\?\\/|\\\\\\\\\\?\\\\)/.test(s)) s = s.slice(4);
+  return s;
+}
 function capString(val, max) {
   const s = typeof val === "string" ? val : val == null ? "" : JSON.stringify(val);
   if (s.length <= max) return { text: s, truncated: false, length: s.length };
@@ -48,7 +68,18 @@ export function hookScriptPersistSrc({ dirEnvVar, eventsSubdir }) {
     const dir = process.env.${dirEnvVar} || path.join(adHome, "${eventsSubdir}");
     fs.mkdirSync(dir, { recursive: true });
     const safeSid = sid.replace(/[^a-zA-Z0-9._-]/g, "_");
-    fs.appendFileSync(path.join(dir, safeSid + ".jsonl"), JSON.stringify(rec) + "\\n");
+    const targetFile = path.join(dir, safeSid + ".jsonl");
+    const line = JSON.stringify(rec) + "\\n";
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.appendFileSync(targetFile, line);
+        break;
+      } catch (e) {
+        const code = e && e.code;
+        if (attempt >= 4 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
+        try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1)); } catch {}
+      }
+    }
   } catch {}`;
 }
 
@@ -263,7 +294,7 @@ export function ingestHookEvent(ctx, d, fc, touched, spec) {
 
 export function buildHookConversation(eventsText, opts) {
   const events = [];
-  for (const line of String(eventsText || "").split("\n")) {
+  for (const line of String(eventsText || "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }

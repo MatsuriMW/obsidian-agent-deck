@@ -3,9 +3,11 @@
 // look like layout, code samples, and task lines the answer would otherwise
 // hoist into the generated bands.
 
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, ensureTopRule } from '../src/organize-journal.js';
 
+test("region frame", async () => {
 const above = [
   '# 我的随笔',
   '',
@@ -112,3 +114,4 @@ for (const doc of [framed, '## 已完成\n- DONE a\n', '---\ndate: x\n---\n\n## 
 }
 
 console.log('PASS region frame: notes above and below the two rules survive organize untouched');
+});

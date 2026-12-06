@@ -701,7 +701,9 @@ export function parseKimiCodeSession(wireText, meta = {}, fallback = {}) {
 }
 
 export function buildKimiCodeConversation(source) {
-  const filePath = String(source || "").split("#")[0];
+  const s = String(source || "");
+  const hashIdx = s.lastIndexOf("#");
+  const filePath = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
   if (!filePath) return [];
   let wireText = "";
   try { wireText = fs.readFileSync(filePath, "utf8"); } catch { return []; }

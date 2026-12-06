@@ -89,8 +89,9 @@ const normalizeStableTaskKey = (k) => String(k || "")
 
 export function aiRecordGroups(text, trackedIds = new Set()) {
   if (!text || (!text.includes("💬") && !text.includes("❓") && !text.includes("📋") && !text.includes("⏱") && !text.includes("🔗") && !text.includes("🤖") && !text.includes("^") && !/(?:第\d+轮|Round\s+\d+)[：:]/.test(text))) return [];
-  const lines = text.split("\n"), out = [], fenced = J.fencedLines(lines), titleCounts = new Map(), absorbedTaskLines = new Set();
-  for (const task of J.taskItems(text)) {
+  const norm = String(text).replace(/\r\n/g, "\n");
+  const lines = norm.split("\n"), out = [], fenced = J.fencedLines(lines), titleCounts = new Map(), absorbedTaskLines = new Set();
+  for (const task of J.taskItems(norm)) {
     if (fenced.has(task.line) || AI_RECORD_RE.test(lines[task.line]) || absorbedTaskLines.has(task.line)) continue;
     const indent = J.width(J.childIndent(lines, task.line));
     const parentIsContainer = !task.kw && task.body.startsWith("🤖");

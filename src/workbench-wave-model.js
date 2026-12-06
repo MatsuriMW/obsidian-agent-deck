@@ -3,6 +3,7 @@
 import { AGENTS, truncate } from "./constants.js";
 import * as J from "./journal.js";
 import { QUOTA_ERROR_RE } from "./llm.js";
+import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { resolveRoleAgent } from "./session-groups.js";
 import { classifyTaskStatusColumn, cleanBoardCardTitle, moveTaskBoardCardStatus } from "./fractal-board-model.js";
 
@@ -288,9 +289,10 @@ export function collectWaveWorkerReports(wave, { jobs = {}, metaMap = null, note
       ? extractBlockResultText(noteText, { blockId: worker.blockId, title: worker.title, sessionId: synced.sessionId })
       : { summary: "", answerLink: "" };
     const answerLink = noteInfo.answerLink || "";
-    const isAbs = /^(?:\/|[A-Za-z]:[\\/])/.test(answerLink);
-    const answerAbsPath = answerLink && cleanVault && !isAbs
-      ? `${cleanVault}/${answerLink.replace(/^\/+/, "")}`
+    const cleanLink = String(answerLink || "").replace(/\\/g, "/");
+    const isAbs = /^(?:\/|[A-Za-z]:\/)/.test(cleanLink);
+    const answerAbsPath = cleanLink && cleanVault && !isAbs
+      ? `${cleanVault.replace(/\\/g, "/")}/${cleanLink.replace(/^\/+/, "")}`
       : "";
     const rawOutput = String(synced.result || noteInfo.summary || "").trim();
     return {
@@ -409,7 +411,10 @@ export function parseStewardOutcome(raw = "", { availableAgents = ["claude"], de
 
 export function updateTaskBlockStatusById(text = "", { blockId = "", title = "", targetColumn = "", onlyFromColumns = [] } = {}) {
   if (!targetColumn) return text;
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const norm = normalizeEol(raw);
+  const lines = norm.split("\n");
   const idx = findParentBlockLine(lines, { parentBlockId: blockId, parentTitle: title });
   if (idx < 0) return text;
   if (Array.isArray(onlyFromColumns) && onlyFromColumns.length) {
@@ -417,18 +422,21 @@ export function updateTaskBlockStatusById(text = "", { blockId = "", title = "",
     const curCol = classifyTaskStatusColumn(curKw);
     if (!onlyFromColumns.includes(curCol)) return text;
   }
-  return moveTaskBoardCardStatus(lines.join("\n"), idx, targetColumn);
+  const moved = moveTaskBoardCardStatus(lines.join("\n"), idx, targetColumn);
+  return moved === norm ? text : restoreEol(moved, eol);
 }
 
 export function setTaskBlockKeywordById(text = "", { blockId = "", title = "", keyword = "", onlyIfKeywords = [] } = {}) {
   if (!keyword) return text;
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   const idx = findParentBlockLine(lines, { parentBlockId: blockId, parentTitle: title });
   if (idx < 0) return text;
   const next = J.rewriteTaskLineStatus(lines[idx], keyword, { onlyIfKeywords });
   if (next === null) return text;
   lines[idx] = next;
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 export function appendSubtasksToParentBlock(
@@ -436,7 +444,9 @@ export function appendSubtasksToParentBlock(
   { parentBlockId = "", parentTitle = "", subtasks = [], assignBlockIds = true, keyword = "TODO" } = {},
 ) {
   const active = (subtasks || []).filter((s) => s && s.checked !== false && String(s.title || "").trim());
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   const parentLine = findParentBlockLine(lines, { parentBlockId, parentTitle });
   if (parentLine < 0 || !active.length) return { text, parentLine, addedLines: [] };
   const childIndent = J.childIndent(lines, parentLine);
@@ -467,7 +477,7 @@ export function appendSubtasksToParentBlock(
     }
   }
   lines.splice(insertAt, 0, ...inserted);
-  return { text: lines.join("\n"), parentLine, addedLines };
+  return { text: lines.join(eol), parentLine, addedLines };
 }
 
 export function findActiveWaveForBoard(waves = {}, { path = "", parentBlockId = "", parentTitle = "" } = {}) {

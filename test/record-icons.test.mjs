@@ -1,7 +1,9 @@
 // node test/record-icons.test.mjs —— AI 日志圆圈轮次 icon、Agent 桌面小图标与新旧格式兼容测试
+import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 
+test("record icons", async () => {
 // Stub CodeMirror / Obsidian / PNG asset imports for headless Node testing.
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(specifier, context, next) {
@@ -371,3 +373,4 @@ const { recordCopyText } = await import("../src/record-menu.js");
 }
 
 console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");
+});

@@ -1,4 +1,4 @@
-// Read-only SSH incremental log sync for remote CLI agents (Claude Code, Codex, OpenCode).
+// Read-only SSH incremental log sync for remote CLI agents.
 // Reuses user's ~/.ssh/config & ssh-agent without storing credentials or deploying remote daemons.
 
 import crypto from "node:crypto";
@@ -7,314 +7,101 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { agentDeckHomeDir, expandHome, normPath, writeAtomicSync } from "./platform.js";
+import { cleanEnv, findInPathDirs } from "./cli-env.js";
+import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, sanitizeWinPathSegment, splitEnvPath, writeAtomicSync } from "./platform.js";
 import { killChildProcess } from "./security.js";
+import {
+  REMOTE_AGENT_SET,
+  REMOTE_SQLITE_AGENTS,
+  REMOTE_TRACKING_AGENTS,
+  cleanRemoteOverridePath,
+  isSafeRelPath,
+  listRemoteHosts,
+  normalizeRemoteHostEntry,
+  remoteHostCacheDir,
+  validateSshHost,
+} from "./remote-ssh-config.js";
 
-export const REMOTE_TRACKING_AGENTS = Object.freeze([
-  "claude",
-  "codex",
-  "opencode",
-  "antigravity",
-  "gemini",
-  "hermes",
-  "kimicode",
-  "dsh",
-]);
+export {
+  REMOTE_AGENT_SPECS,
+  REMOTE_TRACKING_AGENTS,
+  collectHostChoices,
+  formatHostProjectLabel,
+  listRemoteHosts,
+  matchesHostFilter,
+  normalizeRemoteHostEntry,
+  normalizeRemoteHostId,
+  parseSshConfigHosts,
+  purgeRemoteHostCache,
+  remoteAgentLabel,
+  remoteCacheRoot,
+  remoteCodexDirs,
+  remoteGeminiDirs,
+  remoteHostCacheDir,
+  remoteHostDatabases,
+  remoteHostLabel,
+  remoteHostRoots,
+  remoteKimiCodeDirGroups,
+  resolveRemoteHostForPath,
+  suggestRemoteHostId,
+  validateSshHost,
+} from "./remote-ssh-config.js";
 
-const REMOTE_AGENT_SET = new Set(REMOTE_TRACKING_AGENTS);
-const REMOTE_SQLITE_AGENTS = new Set(["opencode", "hermes"]);
-const REMOTE_HOST_ID_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
-const UNSAFE_SSH_HOST_RE = /[\s;&|`$'"\\<>(){}[\]*?!~]/;
 const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024;
 const BACKOFF_STEPS_MS = [30_000, 60_000, 120_000, 300_000];
 
-function hasControlChar(str) {
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function cleanRemoteOverridePath(raw) {
-  const s = String(raw || "").trim();
-  if (!s || hasControlChar(s)) return "";
-  return s;
-}
-
-function isSafeRelPath(relPath) {
-  const s = String(relPath || "");
-  if (!s || s.length > 512) return false;
-  if (hasControlChar(s) || s.includes("\\")) return false;
-  if (s.startsWith("/") || /^[a-zA-Z]:/.test(s)) return false;
-  const parts = s.split("/");
-  return parts.every((seg) => seg && seg !== "." && seg !== "..");
-}
-
-function isPathInsideDir(targetPath, rootDir) {
-  const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath));
-  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
-}
-
-/** Validate a remote host ID used as a local cache directory name. */
-export function normalizeRemoteHostId(raw) {
-  const id = String(raw || "").trim().toLowerCase();
-  if (!id || id === "all" || id === "local" || id.includes("..")) return "";
-  return REMOTE_HOST_ID_RE.test(id) ? id : "";
-}
-
-/** Suggest a valid remote host ID from a free-form host alias or label. */
-export function suggestRemoteHostId(raw) {
-  const clean = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/\.{2,}/g, ".")
-    .replace(/^[._-]+|[._-]+$/g, "")
-    .slice(0, 32);
-  return normalizeRemoteHostId(clean);
-}
-
-/** Validate an SSH host alias / target while blocking SSH option injection and shell metacharacters. */
-export function validateSshHost(raw) {
-  const host = String(raw || "").trim();
-  if (!host || host.length > 128) return "";
-  if (host.startsWith("-")) return "";
-  if (hasControlChar(host) || UNSAFE_SSH_HOST_RE.test(host)) return "";
-  return host;
-}
-
-/** Normalize a remote SSH host configuration entry; returns null when invalid. */
-export function normalizeRemoteHostEntry(raw, { reservedIds = null } = {}) {
-  if (!raw || typeof raw !== "object") return null;
-  const host = validateSshHost(raw.host);
-  if (!host) return null;
-  const id = normalizeRemoteHostId(raw.id) || suggestRemoteHostId(host);
-  if (!id) return null;
-  if (reservedIds && reservedIds.has(id)) return null;
-  const label = String(raw.label || "").trim() || host;
-  const rawAgents = Array.isArray(raw.agents) ? raw.agents : REMOTE_TRACKING_AGENTS;
-  const agents = [];
-  const seenAgents = new Set();
-  for (const a of rawAgents) {
-    const clean = String(a || "").trim().toLowerCase();
-    if (REMOTE_AGENT_SET.has(clean) && !seenAgents.has(clean)) {
-      seenAgents.add(clean);
-      agents.push(clean);
-    }
-  }
-  const intervalRaw = Number(raw.syncIntervalSec);
-  const syncIntervalSec = Number.isFinite(intervalRaw) && intervalRaw > 0
-    ? Math.max(15, Math.min(3600, Math.round(intervalRaw)))
-    : 60;
-  return {
-    id,
-    host,
-    label,
-    enabled: raw.enabled !== false,
-    agents,
-    claudeDir: cleanRemoteOverridePath(raw.claudeDir),
-    codexHome: cleanRemoteOverridePath(raw.codexHome),
-    opencodeDb: cleanRemoteOverridePath(raw.opencodeDb),
-    hermesHome: cleanRemoteOverridePath(raw.hermesHome),
-    geminiHome: cleanRemoteOverridePath(raw.geminiHome),
-    kimiHome: cleanRemoteOverridePath(raw.kimiHome),
-    syncIntervalSec,
-  };
-}
-
-/** Return deduplicated, normalized remote host entries from settings. */
-export function listRemoteHosts(settings) {
-  const raw = Array.isArray(settings?.remoteHosts) ? settings.remoteHosts : [];
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    const norm = normalizeRemoteHostEntry(item);
-    if (!norm || seen.has(norm.id)) continue;
-    seen.add(norm.id);
-    out.push(norm);
-  }
-  return out;
-}
-
-/** Parse concrete Host aliases from ~/.ssh/config and Include files (ignoring wildcards and negations). */
-export function parseSshConfigHosts(configPath = path.join(os.homedir(), ".ssh", "config"), { homeDir = os.homedir() } = {}) {
-  const hosts = new Set();
-  const visited = new Set();
-  const visit = (filePath, depth = 0) => {
-    if (depth > 2 || !filePath) return;
-    const resolved = path.resolve(expandHome(filePath, homeDir));
-    if (visited.has(resolved)) return;
-    visited.add(resolved);
-    let raw = "";
-    try {
-      raw = fs.readFileSync(resolved, "utf8");
-    } catch {
-      return;
-    }
-    const baseDir = path.dirname(resolved);
-    for (const line of raw.split(/\r?\n/)) {
-      const noComment = line.replace(/#.*$/, "").trim();
-      if (!noComment) continue;
-      const inc = /^Include\s+(.+)$/i.exec(noComment);
-      if (inc) {
-        for (const token of inc[1].trim().split(/\s+/)) {
-          if (!token || token.includes("*") || token.includes("?")) continue;
-          const expanded = expandHome(token.replace(/^["']|["']$/g, ""), homeDir);
-          const nextPath = path.isAbsolute(expanded) ? expanded : path.resolve(baseDir, expanded);
-          visit(nextPath, depth + 1);
-        }
-        continue;
-      }
-      const match = /^Host\s+(.+)$/i.exec(noComment);
-      if (!match) continue;
-      for (const token of match[1].trim().split(/\s+/)) {
-        if (!token || token.startsWith("!") || token.includes("*") || token.includes("?")) continue;
-        const valid = validateSshHost(token);
-        if (valid) hosts.add(valid);
-      }
-    }
-  };
-  visit(configPath, 0);
-  return [...hosts].sort((a, b) => a.localeCompare(b));
-}
-
-/** Return the local cache root directory for remote SSH agent mirrors. */
-export function remoteCacheRoot(opts = {}) {
-  return path.join(agentDeckHomeDir(opts), "remote-cache");
-}
-
-/** Return the local cache directory for a specific remote host ID. */
-export function remoteHostCacheDir(hostId, opts = {}) {
-  const cleanId = normalizeRemoteHostId(hostId);
-  if (!cleanId) return "";
-  return path.join(remoteCacheRoot(opts), cleanId);
-}
-
-/** Return JSONL mirror roots (`[dir, agent, entry]`) for enabled remote hosts. */
-export function remoteHostRoots(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (!base) continue;
-    if (entry.agents.includes("claude")) {
-      out.push([path.join(base, "claude"), "claude", entry]);
-    }
-    if (entry.agents.includes("codex")) {
-      out.push([path.join(base, "codex", "sessions"), "codex", entry]);
-      out.push([path.join(base, "codex", "archived_sessions"), "codex", entry]);
-    }
-    if (entry.agents.includes("antigravity")) {
-      out.push([path.join(base, "antigravity", "ide", "brain"), "antigravity", entry]);
-      out.push([path.join(base, "antigravity", "cli", "brain"), "antigravity", entry]);
-    }
-    if (entry.agents.includes("dsh")) {
-      out.push([path.join(base, "dsh", "sessions"), "dsh", entry]);
-    }
-  }
-  return out;
-}
-
-/** Return cached remote Codex directories (`~/.agent-deck/remote-cache/<host>/codex`) for enabled hosts. */
-export function remoteCodexDirs(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("codex")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base) out.push(path.join(base, "codex"));
-  }
-  return out;
-}
-
-/** Remove a remote host's local mirror cache directory safely. */
-export function purgeRemoteHostCache(hostId, opts = {}) {
-  const target = remoteHostCacheDir(hostId, opts);
-  const root = remoteCacheRoot(opts);
-  if (!target || !isPathInsideDir(target, root)) return false;
-  try {
-    fs.rmSync(target, { recursive: true, force: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Return SQLite mirror DB paths (`[dbPath, agent, entry]`) for enabled remote hosts. */
-export function remoteHostDatabases(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (!base) continue;
-    if (entry.agents.includes("opencode")) {
-      out.push([path.join(base, "opencode", "opencode.db"), "opencode", entry]);
-    }
-    if (entry.agents.includes("hermes")) {
-      out.push([path.join(base, "hermes", "state.db"), "hermes", entry]);
-      const profDir = path.join(base, "hermes", "profiles");
-      try {
-        for (const ent of fs.readdirSync(profDir, { withFileTypes: true })) {
-          if (ent.isDirectory()) out.push([path.join(profDir, ent.name, "state.db"), "hermes", entry]);
-        }
-      } catch { /* no remote hermes profiles dir */ }
-    }
-  }
-  return out;
-}
-
-/** Return cached remote Gemini CLI base directories for enabled hosts. */
-export function remoteGeminiDirs(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("gemini")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base) out.push(path.join(base, "gemini"));
-  }
-  return out;
-}
-
-/** Return cached remote Kimi dir pairs (`[codeDir, cliDir]`) per enabled host. */
-export function remoteKimiCodeDirGroups(settings, opts = {}) {
-  const out = [];
-  for (const entry of listRemoteHosts(settings)) {
-    if (!entry.enabled || !entry.agents.includes("kimicode")) continue;
-    const base = remoteHostCacheDir(entry.id, opts);
-    if (base) out.push([path.join(base, "kimicode", "code"), path.join(base, "kimicode", "cli")]);
-  }
-  return out;
-}
-
-/** Resolve the remote host ID if `filePath` resides inside the remote cache root, else `""`. */
-export function resolveRemoteHostForPath(filePath, settings = null, opts = {}) {
-  const raw = String(filePath || "").trim();
-  if (!raw) return "";
-  const root = normPath(remoteCacheRoot(opts)).replace(/\/+$/, "") + "/";
-  const flat = normPath(raw);
-  const caseFold = process.platform === "win32";
-  const prefixMatches = caseFold
-    ? flat.toLowerCase().startsWith(root.toLowerCase())
-    : flat.startsWith(root);
-  if (!prefixMatches) return "";
-  const rest = flat.slice(root.length);
-  const seg = rest.split("/")[0] || "";
-  const cleanId = normalizeRemoteHostId(seg);
-  if (!cleanId) return "";
-  const configured = listRemoteHosts(settings).find((h) => h.id === cleanId);
-  return configured ? configured.id : cleanId;
-}
-
-/** Resolve human-readable display label for a remote host ID. */
-export function remoteHostLabel(hostId, settings = null) {
-  const clean = normalizeRemoteHostId(hostId);
-  if (!clean) return "";
-  const hit = listRemoteHosts(settings).find((h) => h.id === clean);
-  return hit?.label || hit?.host || clean;
-}
-
 function shSingleQuote(val) {
   return `'${String(val ?? "").replace(/'/g, `'\\''`)}'`;
+}
+
+/** Locate the `ssh` binary across PATH and standard Windows OpenSSH / Git for Windows locations. */
+export function resolveSshBinary({
+  platform = process.platform,
+  env = process.env,
+  isFile = (p) => {
+    try { return fs.statSync(p).isFile(); } catch { return false; }
+  },
+} = {}) {
+  const dirs = splitEnvPath(readEnvPath(env, platform), platform);
+  if (platform !== "win32") dirs.push("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin");
+  for (const dir of dirs) {
+    if (isFile(path.join(dir, platform === "win32" ? "ssh.exe" : "ssh"))) {
+      return path.join(dir, platform === "win32" ? "ssh.exe" : "ssh");
+    }
+  }
+  const fromPath = findInPathDirs("ssh", dirs, { platform, env });
+  if (fromPath) return fromPath;
+  if (platform === "win32") {
+    const candidates = [
+      path.join(env?.SystemRoot || "C:\\Windows", "System32", "OpenSSH", "ssh.exe"),
+      path.join(env?.ProgramFiles || "C:\\Program Files", "Git", "usr", "bin", "ssh.exe"),
+      path.join(env?.["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Git", "usr", "bin", "ssh.exe"),
+    ];
+    for (const cand of candidates) {
+      if (isFile(cand)) return cand;
+    }
+    return "ssh.exe";
+  }
+  return "ssh";
+}
+
+/**
+ * Pack a POSIX `sh` sync script together with its manifest into a single `stdin` payload
+ * for `sh -s`, avoiding Windows `CreateProcess` argv length, newline, and quote-escaping pitfalls.
+ */
+export function packRemoteShellStdin(script, manifestStdin = "") {
+  const cleanManifest = String(manifestStdin || "").replace(/\r\n/g, "\n");
+  let marker = "";
+  do {
+    marker = `__AD_MANIFEST_${crypto.randomBytes(6).toString("hex")}__`;
+  } while (cleanManifest.includes(marker) || script.includes(marker));
+  const body = cleanManifest
+    ? (cleanManifest.endsWith("\n") ? cleanManifest : `${cleanManifest}\n`)
+    : "";
+  const heredoc = `cat <<'${marker}' > "$TMPD/manifest"\n${body}${marker}`;
+  const packed = script.replace('cat > "$TMPD/manifest"', heredoc);
+  return packed.endsWith("\n") ? packed : `${packed}\n`;
 }
 
 /**
@@ -631,8 +418,15 @@ export function buildSshArgs(entry, remoteCommand, {
   return args;
 }
 
-/** Execute `ssh` in non-interactive BatchMode with timeout and output caps. */
-export function defaultSshTransport({ args, stdin = "", timeoutMs = 20_000, maxBuffer = MAX_STDOUT_BYTES } = {}) {
+/** Execute `ssh` in non-interactive BatchMode with timeout, `cleanEnv()`, and output caps. */
+export function defaultSshTransport({
+  args,
+  stdin = "",
+  timeoutMs = 20_000,
+  maxBuffer = MAX_STDOUT_BYTES,
+  bin = "",
+  env = null,
+} = {}) {
   return new Promise((resolve) => {
     let settled = false;
     let timedOut = false;
@@ -646,11 +440,12 @@ export function defaultSshTransport({ args, stdin = "", timeoutMs = 20_000, maxB
 
     let child;
     try {
-      child = spawn("ssh", args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(bin || resolveSshBinary(), args, { windowsHide: true, env: env || cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
     } catch (err) {
       resolve({ ok: false, code: null, stdout: Buffer.alloc(0), stderr: String(err?.message || err), error: err, timedOut: false });
       return;
     }
+    child.stdin?.on?.("error", () => {});
 
     const finish = (code, err = null) => {
       if (settled) return;
@@ -787,49 +582,79 @@ function serializeManifestInput(manifest) {
   return lines.join("\n") + (lines.length ? "\n" : "");
 }
 
-function applyParsedSyncFrames(hostDir, manifest, parsed) {
+export function winSafeRelParts(relPath, platform = process.platform) {
+  const parts = String(relPath || "").split("/");
+  if (platform !== "win32") return parts;
+  return parts.map((seg) => sanitizeWinPathSegment(seg));
+}
+
+function applyParsedSyncFrames(hostDir, manifest, parsed, platform = process.platform) {
   let updatedFiles = 0;
   let updatedDbs = 0;
   for (const f of parsed.files) {
-    const target = path.join(hostDir, f.agent, ...f.relPath.split("/"));
-    if (!isPathInsideDir(target, hostDir)) continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    let curSize = 0;
     try {
-      curSize = fs.statSync(target).size;
-    } catch { /* new file */ }
-    if (f.offset === 0 || curSize !== f.offset) {
-      writeAtomicSync(target, f.data);
-    } else if (f.data.length > 0) {
-      fs.appendFileSync(target, f.data);
-    }
-    let nextSize = f.offset + f.data.length;
-    try {
-      nextSize = fs.statSync(target).size;
-    } catch { /* fallback */ }
-    manifest.files[`${f.agent}:${f.relPath}`] = nextSize;
-    updatedFiles += 1;
+      const target = path.join(hostDir, f.agent, ...winSafeRelParts(f.relPath, platform));
+      if (!isPathInsideDir(target, hostDir)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      let curSize = 0;
+      try {
+        curSize = fs.statSync(target).size;
+      } catch { /* new file */ }
+      if (f.offset === 0 || curSize !== f.offset) {
+        writeAtomicSync(target, f.data);
+      } else if (f.data.length > 0) {
+        appendFileWithRetrySync(target, f.data);
+      }
+      let nextSize = f.offset + f.data.length;
+      try {
+        nextSize = fs.statSync(target).size;
+      } catch { /* fallback */ }
+      manifest.files[`${f.agent}:${f.relPath}`] = nextSize;
+      updatedFiles += 1;
+    } catch { /* skip locked or invalid frame */ }
   }
 
   for (const w of parsed.wholes || []) {
-    const target = path.join(hostDir, w.agent, ...w.relPath.split("/"));
-    if (!isPathInsideDir(target, hostDir)) continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    writeAtomicSync(target, w.data);
-    if (w.stamp) manifest.stamps[`${w.agent}:${w.relPath}`] = w.stamp;
-    updatedFiles += 1;
+    try {
+      const target = path.join(hostDir, w.agent, ...winSafeRelParts(w.relPath, platform));
+      if (!isPathInsideDir(target, hostDir)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      writeAtomicSync(target, w.data);
+      if (w.stamp) manifest.stamps[`${w.agent}:${w.relPath}`] = w.stamp;
+      updatedFiles += 1;
+    } catch { /* skip locked or invalid frame */ }
   }
 
   for (const b of parsed.binaries) {
     if (!REMOTE_SQLITE_AGENTS.has(b.agent) || !isSafeRelPath(b.relPath)) continue;
-    const target = path.join(hostDir, b.agent, ...b.relPath.split("/"));
-    if (!isPathInsideDir(target, hostDir)) continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    writeAtomicSync(target, gunzipSync(b.gzipData));
-    if (b.stamp) manifest.sqlite[`${b.agent}:${b.relPath}`] = b.stamp;
-    updatedDbs += 1;
+    try {
+      const target = path.join(hostDir, b.agent, ...winSafeRelParts(b.relPath, platform));
+      if (!isPathInsideDir(target, hostDir)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      writeAtomicSync(target, gunzipSync(b.gzipData));
+      if (b.stamp) manifest.sqlite[`${b.agent}:${b.relPath}`] = b.stamp;
+      updatedDbs += 1;
+    } catch { /* skip locked or invalid frame */ }
   }
   return { updatedFiles, updatedDbs };
+}
+
+function buildOfflineState(entry, prev, now, errMsg) {
+  const consecutiveErrors = (prev?.consecutiveErrors || 0) + 1;
+  const backoff = BACKOFF_STEPS_MS[Math.min(consecutiveErrors - 1, BACKOFF_STEPS_MS.length - 1)];
+  return {
+    id: entry.id,
+    host: entry.host,
+    label: entry.label,
+    status: "offline",
+    lastSyncAt: prev?.lastSyncAt || 0,
+    lastAttemptAt: now,
+    nextRetryAt: now + backoff,
+    consecutiveErrors,
+    lastError: errMsg,
+    updatedFiles: prev?.updatedFiles || 0,
+    updatedDbs: prev?.updatedDbs || 0,
+  };
 }
 
 /** Incrementally sync a single configured SSH host into its local mirror cache. */
@@ -877,54 +702,26 @@ export async function syncRemoteHost(rawEntry, {
     geminiHome: entry.geminiHome,
     kimiHome: entry.kimiHome,
   });
-  const args = buildSshArgs(entry, `sh -c ${shSingleQuote(script)}`);
-  const manifestStdin = serializeManifestInput(manifest);
+  const args = buildSshArgs(entry, "sh -s");
+  const stdin = packRemoteShellStdin(script, serializeManifestInput(manifest));
 
   let res;
   try {
-    res = await transport({ entry, args, stdin: manifestStdin, timeoutMs });
+    res = await transport({ entry, args, stdin, timeoutMs });
   } catch (err) {
     res = { ok: false, code: null, stdout: Buffer.alloc(0), stderr: String(err?.message || err), error: err };
   }
 
   if (!res?.ok) {
-    const consecutiveErrors = (prev?.consecutiveErrors || 0) + 1;
-    const backoff = BACKOFF_STEPS_MS[Math.min(consecutiveErrors - 1, BACKOFF_STEPS_MS.length - 1)];
     const errMsg = String(res?.stderr || res?.error?.message || `SSH exited ${res?.code ?? "unknown"}`).trim().slice(0, 240);
-    const nextState = {
-      id: entry.id,
-      host: entry.host,
-      label: entry.label,
-      status: "offline",
-      lastSyncAt: prev?.lastSyncAt || 0,
-      lastAttemptAt: now,
-      nextRetryAt: now + backoff,
-      consecutiveErrors,
-      lastError: errMsg,
-      updatedFiles: prev?.updatedFiles || 0,
-      updatedDbs: prev?.updatedDbs || 0,
-    };
+    const nextState = buildOfflineState(entry, prev, now, errMsg);
     stateMap?.set?.(entry.id, nextState);
     return nextState;
   }
 
   const parsed = parseRemoteSyncStream(res.stdout);
   if (!parsed.completed && parsed.errors.length && !parsed.files.length && !(parsed.wholes?.length) && !parsed.binaries.length) {
-    const consecutiveErrors = (prev?.consecutiveErrors || 0) + 1;
-    const backoff = BACKOFF_STEPS_MS[Math.min(consecutiveErrors - 1, BACKOFF_STEPS_MS.length - 1)];
-    const nextState = {
-      id: entry.id,
-      host: entry.host,
-      label: entry.label,
-      status: "offline",
-      lastSyncAt: prev?.lastSyncAt || 0,
-      lastAttemptAt: now,
-      nextRetryAt: now + backoff,
-      consecutiveErrors,
-      lastError: parsed.errors[0],
-      updatedFiles: prev?.updatedFiles || 0,
-      updatedDbs: prev?.updatedDbs || 0,
-    };
+    const nextState = buildOfflineState(entry, prev, now, parsed.errors[0]);
     stateMap?.set?.(entry.id, nextState);
     return nextState;
   }
@@ -1007,8 +804,8 @@ export async function testRemoteHostConnection(rawEntry, {
   ].join("\n");
 
   const start = Date.now();
-  const args = buildSshArgs(entry, `sh -c ${shSingleQuote(probe)}`, { timeoutSec: Math.ceil(timeoutMs / 1000) });
-  const res = await transport({ entry, args, stdin: "", timeoutMs });
+  const args = buildSshArgs(entry, "sh -s", { timeoutSec: Math.ceil(timeoutMs / 1000) });
+  const res = await transport({ entry, args, stdin: `${probe}\n`, timeoutMs });
   const latencyMs = Date.now() - start;
   if (!res?.ok) {
     return {

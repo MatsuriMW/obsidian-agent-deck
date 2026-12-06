@@ -1,5 +1,6 @@
 // Agent Deck — settings modals (custom model, custom ACP agent & custom tracking agent).
 
+import fs from "node:fs";
 import path from "node:path";
 import { Notice, Modal } from "obsidian";
 import { AGENTS } from "../constants.js";
@@ -10,6 +11,7 @@ import {
   defaultCustomTrackingDir,
   normalizeCustomTrackingId,
   normalizeCustomTrackingEntry,
+  resolveCustomTrackingPath,
 } from "../custom-tracking.js";
 import {
   buildCustomTrackingPrompt,
@@ -250,7 +252,8 @@ export class CustomTrackingAgentModal extends Modal {
       if (canPickNativeFolder({ app: this.app })) {
         const pickBtn = row.createEl("button", { cls: "ad-btn ad-btn--soft ad-btn--compact", text: t("选择目录") });
         pickBtn.onclick = async () => {
-          const picked = await pickNativeFolder(this.path.trim(), { app: this.app });
+          const startDir = resolveCustomTrackingPath({ id: this.id, format: this.format, path: this.path });
+          const picked = await pickNativeFolder(startDir, { app: this.app, exists: (p) => fs.existsSync(p) });
           if (!picked) return;
           this.path = picked;
           pathInput.value = picked;

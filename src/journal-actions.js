@@ -384,19 +384,21 @@ export async function writeVaultFile(plugin, targetPath, content) {
 }
 
 export async function ensureNoteFile(plugin, targetPath, content = "") {
-  const raw = String(targetPath || "").trim();
+  const raw = String(targetPath || "").trim().replace(/\\/g, "/");
   const pathStr = raw ? (/\.md$/i.test(raw) ? raw : `${raw}.md`) : journalPath(resolveKernelContext(plugin).host.app, resolveKernelContext(plugin).host.settings);
   let file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(pathStr);
   if (file) return { path: pathStr, file };
-  const parts = pathStr.split("/");
+  const rel = String(pathStr || "").replace(/\\/g, "/");
+  const parts = rel.split("/");
   parts.pop();
   let dir = "";
   for (const part of parts) {
+    if (!part) continue;
     dir = dir ? `${dir}/${part}` : part;
     if (!resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(dir)) await resolveKernelContext(plugin).host.app.vault.createFolder(dir);
   }
-  file = await resolveKernelContext(plugin).host.app.vault.create(pathStr, content);
-  return { path: pathStr, file };
+  file = await resolveKernelContext(plugin).host.app.vault.create(rel, content);
+  return { path: rel, file };
 }
 
 export async function restoreNautilusAgentBar(plugin) {

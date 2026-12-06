@@ -13,9 +13,10 @@
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { blockIdOf, fencedLines, RESULT_RE } from "./journal.js";
+import { detectEol, normalizeEol } from "./platform.js";
 
-export const QUESTION_RE = /^(\s*)[-*+]\s+❓\s*(?:(?:第\s*(\d+)\s*轮|Round\s+(\d+)(?:\s*\([^)]*\))?)\s*[：:]?\s*)?(.*)$/i;
-const ANSWER_RE = /^(\s*)[-*+]\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)$/i;
+export const QUESTION_RE = /^(\s*)[-*+]\s+❓\s*(?:(?:第\s*(\d+)\s*轮|Round\s+(\d+)(?:\s*\([^)]*\))?)\s*[：:]?\s*)?(.*)\r?$/i;
+const ANSWER_RE = /^(\s*)[-*+]\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)\r?$/i;
 const TURN_MARKER_RE = /\s*<!--\s*ad-turn:[^>]*-->\s*/g;
 // 行尾块号：注入给 Agent 的问答文本里不该出现（它们只是笔记里的锚点）。
 const BLOCK_ID_TAIL_RE = /\s*\^[a-z0-9][a-z0-9-]*\s*$/i;
@@ -115,13 +116,15 @@ export function locateQuestion(lines = [], { blockId = "", questionId = "", ques
 
 // 给 ❓ 补块号（幂等）。有了它，回答行、双链、外部引用都不再依赖正文。
 export function ensureQuestionId(text = "", { blockId = "", questionId = "", questionText = "", seed = "" } = {}) {
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   const at = locateQuestion(lines, { blockId, questionId, questionText });
   if (at < 0) return text;
   if (blockIdOf(lines[at])) return text;
   const id = questionId || makeQuestionId(seed || questionText);
   lines[at] = `${lines[at].replace(/\s+$/, "")} ^${id}`;
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 // 把答案写进去（幂等：同一句话不重复写；已有 ✍️ 行就原地改，不新开一行）。
@@ -129,7 +132,9 @@ export function ensureQuestionId(text = "", { blockId = "", questionId = "", que
 export function fillAnswer(text = "", { questionText = "", answer = "", blockId = "", questionId = "", seed = "" } = {}) {
   const value = clean(answer);
   if (!value) return text;
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   const at = locateQuestion(lines, { blockId, questionId, questionText });
   if (at < 0) return text;
 
@@ -149,10 +154,10 @@ export function fillAnswer(text = "", { questionText = "", answer = "", blockId 
     const next = `${indent}- ✍️ 答：${value} ^${keep}`;
     if (next === lines[answerAt]) return text;
     lines[answerAt] = next;
-    return lines.join("\n");
+    return lines.join(eol);
   }
   lines.splice(at + 1, 0, `${indent}- ✍️ 答：${value} ^${aid}`);
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 function resolveBlockRange(lines, { blockId = "", atLine = -1 } = {}) {
@@ -173,7 +178,7 @@ function resolveBlockRange(lines, { blockId = "", atLine = -1 } = {}) {
 // 老数据兼容：已经写好的 ❓ / ✍️ 没有块号时，一次性补上（可重复执行，幂等）。
 export function anchorThreadText(text = "", { blockId = "", atLine = -1, seedPrefix = "" } = {}) {
   let out = String(text || "");
-  const lines = out.split("\n");
+  const lines = out.split(/\r?\n/);
   if (blockId && lines.findIndex((l) => blockIdOf(l) === blockId) < 0) return out;
   const range = resolveBlockRange(lines, { blockId, atLine });
   if (!range) return out;
@@ -207,7 +212,7 @@ export function replyPromptText(parsed, { limit = 3 } = {}) {
 // 只看最后几行：常见写法是"先抛问题、再补一句'问完就停'"，
 // 死盯最后一行会漏掉；但翻太远又会把解释里的反问当提问，所以窗口限 3 行。
 export function lastQuestionLine(text = "", { window = 12 } = {}) {
-  const raw = String(text || "").split("\n");
+  const raw = String(text || "").split(/\r?\n/);
   const fenced = fencedLines(raw);
   const lines = raw.filter((_, i) => !fenced.has(i)).map((l) => l.trim()).filter(Boolean);
   // 窗口给到 12 行：真实提问常常是"先抛问题 → 列 A/B/C → 补一句'你选完我就照办'"，
@@ -231,7 +236,9 @@ export const looksLikeQuestion = (text = "") => Boolean(lastQuestionLine(text));
 export function appendQuestionText(text = "", { blockId = "", atLine = -1, question = "", round = 0, seed = "" } = {}) {
   const value = clean(question);
   if (!value) return text;
-  const lines = String(text || "").split("\n");
+  const raw = String(text || "");
+  const eol = detectEol(raw);
+  const lines = normalizeEol(raw).split("\n");
   if (blockId && lines.findIndex((l) => blockIdOf(l) === blockId) < 0) return text;
   const range = resolveBlockRange(lines, { blockId, atLine });
   if (!range) return text;
@@ -242,7 +249,7 @@ export function appendQuestionText(text = "", { blockId = "", atLine = -1, quest
   const indent = ((/^[ \t]*/.exec(lines[start] || "") || [""])[0]) + "\t";
   const id = makeQuestionId(seed || `${blockId}|${value}`);
   lines.splice(end + 1, 0, `${indent}- ❓ 第${roundNo}轮：${value} ^${id}`);
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 // 从问句里猜可点的选项：A 还是 B / X 或 Y / 是否。

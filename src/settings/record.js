@@ -23,6 +23,7 @@ import { isSpiralInstalled } from "../spiral-compat.js";
 import { CustomTrackingAgentModal } from "./modals.js";
 import { renderRemoteHostsSection } from "./remote-hosts.js";
 import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../custom-tracking.js";
+import { pathKey } from "../platform.js";
 import {
   diagnoseCustomTrackingSource,
   buildCustomTrackingPrompt,
@@ -307,9 +308,9 @@ function renderCustomTrackingSection(tab, parent) {
   const scanState = tab._customTrackingScan;
   if (scanState?.ran) {
     const existingIds = new Set(list.map((x) => x.id));
-    const existingPaths = new Set(list.map((x) => resolveCustomTrackingPath(x)).filter(Boolean));
+    const existingPaths = new Set(list.map((x) => pathKey(resolveCustomTrackingPath(x))).filter(Boolean));
     const pending = (scanState.candidates || []).filter(
-      (c) => !existingIds.has(c.id) && !existingPaths.has(c.path),
+      (c) => !existingIds.has(c.id) && !existingPaths.has(pathKey(c.path)),
     );
     const scanBox = box.createDiv({ cls: "ad-custom-track__scan" });
     const scanHead = scanBox.createDiv({ cls: "ad-custom-acp__head" });

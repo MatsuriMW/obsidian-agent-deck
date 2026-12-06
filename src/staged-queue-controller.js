@@ -73,7 +73,7 @@ export async function markTaskAsTodo4Ai(plugin, filePath, lineIndex) {
   if (!filePath || !Number.isInteger(lineIndex) || lineIndex < 0) return false;
   let updated = false;
   await updateNote(plugin, filePath, (text) => {
-    const lines = text.split("\n");
+    const lines = text.split(/\r?\n/);
     if (lineIndex >= lines.length) return text;
     const next = setTaskLineStatus(lines[lineIndex], "todo4AI");
     if (!next || next === lines[lineIndex]) {
@@ -97,7 +97,7 @@ export async function stageActiveEditorTask(plugin) {
   const file = resolveKernelContext(plugin).host.app?.workspace?.getActiveFile?.();
   const view = file ? resolveKernelContext(plugin).host.sourceViewForPath?.(file.path) : null;
   if (!file || !view?.editor) return resolveKernelContext(plugin).host.notice(t("请先打开笔记，把光标放在要派发的那一条上"));
-  const lines = view.editor.getValue().split("\n");
+  const lines = view.editor.getValue().split(/\r?\n/);
   const cursor = view.editor.getCursor().line;
   const block = blockAt(lines, cursor);
   if (!block) return resolveKernelContext(plugin).host.notice(t("光标要放在一个列表项里"));
@@ -126,7 +126,7 @@ export async function openBatchStagedModal(plugin, providedItems = null) {
   const byPath = new Map();
   for (const item of items) {
     if (!item?.path || byPath.has(item.path)) continue;
-    try { byPath.set(item.path, (await resolveKernelContext(plugin).host.readNote(item.path)).split("\n")); } catch { byPath.set(item.path, []); }
+    try { byPath.set(item.path, (await resolveKernelContext(plugin).host.readNote(item.path)).split(/\r?\n/)); } catch { byPath.set(item.path, []); }
   }
   const entries = [];
   for (const item of items) {
@@ -156,7 +156,7 @@ export async function openBatchStagedModal(plugin, providedItems = null) {
       const p = entry.item.path;
       const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(p);
       if (!file) throw new Error(t("找不到这篇笔记"));
-      if (!freshByPath.has(p)) freshByPath.set(p, (await resolveKernelContext(plugin).host.readNote(p)).split("\n"));
+      if (!freshByPath.has(p)) freshByPath.set(p, (await resolveKernelContext(plugin).host.readNote(p)).split(/\r?\n/));
       const lines = freshByPath.get(p);
       const lineIdx = lines[entry.item.line] === entry.item.lineText ? entry.item.line : lines.indexOf(entry.item.lineText);
       const block = lineIdx >= 0 ? (blockAt(lines, lineIdx) || paragraphBlock(lines, lineIdx)) : null;

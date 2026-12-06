@@ -1,6 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { DEFAULT_OBSIDIAN_STUB, loadPluginBundle } from './helpers/load-plugin.mjs';
 
+test("confirm send", async () => {
 const domObsidianStub = DEFAULT_OBSIDIAN_STUB.replace(
   /export class Modal \{[\s\S]*?\}\n/,
   `class TestElement {
@@ -85,3 +87,4 @@ assert.ok(third.closed);
 assert.equal(staged, 1, 'stage button calls onStage');
 assert.equal(sends, 1, 'stage button does not delegate');
 console.log('PASS confirm send: one action pair, cancel and send behavior, keyboard focus');
+});

@@ -60,12 +60,20 @@ export function deriveShortMemoryTitle(text = "", max = 22) {
   for (let pass = 0; pass < 2; pass++) {
     for (const re of prefixes) s = s.replace(re, "").trim();
   }
-  s = s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  s = Array.from(s, (ch) => (ch.charCodeAt(0) < 32 ? " " : ch)).join("")
+    .replace(/[\\/:*?"<>|#^[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!s) return "记忆";
   const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
+  const finalizeTitle = (rawTitle) => {
+    const clean = String(rawTitle || "").replace(trailingRe, "").replace(/\.+$/, "").trim();
+    if (!clean) return "记忆";
+    return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(clean) ? `${clean}_` : clean;
+  };
   const chars = [...s];
   if (chars.length <= max) {
-    return s.replace(trailingRe, "") || "记忆";
+    return finalizeTitle(s);
   }
   const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
   const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
@@ -89,8 +97,8 @@ export function deriveShortMemoryTitle(text = "", max = 22) {
     }
   }
   if (clauseCut >= 9) {
-    const picked = chars.slice(0, clauseCut).join("").replace(trailingRe, "").trim();
-    if (picked) return picked;
+    const picked = finalizeTitle(chars.slice(0, clauseCut).join(""));
+    if (picked && picked !== "记忆") return picked;
   }
   let cut = chars.slice(0, max).join("");
   if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
@@ -108,7 +116,7 @@ export function deriveShortMemoryTitle(text = "", max = 22) {
   }
   const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
   if ([...strippedDangling].length >= 6) cut = strippedDangling;
-  return cut.replace(trailingRe, "").trim() || "记忆";
+  return finalizeTitle(cut);
 }
 
 function normKey(value) {
@@ -347,7 +355,7 @@ export function expandExtendsMemories(activeEntries = [], hits = new Map(), { se
     if (added >= limit) break;
     const entry = byId.get(id);
     if (!entry) continue;
-    const selfLabel = String(entry.path || "").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    const selfLabel = String(entry.path || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
     // 子条目补充细则：命中的母记忆 → 拉入扩展它的细则记忆
     const pk = entry.id || entryRefKeys(entry)[0];
     for (const child of extendedBy.get(pk) || []) {

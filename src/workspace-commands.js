@@ -14,6 +14,7 @@ import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "./sk
 import { extractTaskBoardGroups } from "./project-workbench.js";
 import { runJournalModel } from "./llm.js";
 import { t } from "./i18n.js";
+import { normalizeEol } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // 把光标所在那一条当作目标，拆成一份能被分形看板直接接住的 task.md。
@@ -126,7 +127,7 @@ export async function listEditedPayloads(plugin) {
     const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(job.payloadPath);
     if (!file) continue;
     const raw = await resolveKernelContext(plugin).host.app.vault.read(file);
-    const hash = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
+    const hash = crypto.createHash("sha256").update(normalizeEol(raw)).digest("hex").slice(0, 16);
     if (hash !== job.payloadHash) edited.push(job.payloadPath);
   }
   if (!edited.length) return resolveKernelContext(plugin).host.notice(t("还没有被改过的载荷"));

@@ -195,7 +195,9 @@ export function discoverGrokBotStorage(opts = {}) {
 }
 
 function unescapeGrokPathContent(text) {
-  return String(text || "").replace(/\\([ \\~])/g, "$1").trim();
+  const raw = String(text || "");
+  if (/^(?:[A-Za-z]:\\|\\\\)/.test(raw.trim())) return raw.trim();
+  return raw.replace(/\\([ \\~])/g, "$1").trim();
 }
 
 function normalizeGrokBotEntry(entry) {

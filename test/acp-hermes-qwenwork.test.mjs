@@ -17,6 +17,7 @@ import {
   cliHandoffAgents,
   usesDeckSessionLink,
 } from "../src/agent-registry.js";
+import { BaseRunner } from "../src/acp-runner.js";
 import {
   expandedPathEntries,
   acpModels,
@@ -549,4 +550,185 @@ test("Menu bar snapshot matches Sidebar Now classification (project / status / f
   assert.equal(snap.projectGroups[0].sessions.length, 3);
   assert.deepEqual(snap.statusGroups.map((g) => g.id), ["waiting", "pending", "running"]);
   assert.equal(snap.sessions.length, 3);
+});
+
+test("AcpRunner & BaseRunner protocol edges: _drainLines, BOM stripping, empty fallback, early exit 0 failure, permission options, and cancel idempotency", async () => {
+  // 1. pickPermissionOption variants (Chinese & precedence) & BaseRunner._drainLines
+  assert.equal(pickPermissionOption([{ optionId: "x", name: "允许" }], true)?.optionId, "x");
+  assert.equal(pickPermissionOption([{ optionId: "y", name: "取消" }], false)?.optionId, "y");
+  assert.equal(pickPermissionOption([], true), undefined);
+
+  const drained = [];
+  const base = new BaseRunner({ saveJobs() {}, onDone() {}, onError() {} }, { state: "running" });
+  const rest1 = base._drainLines("{\"a\":1}\n{\"b\":", (l) => drained.push(l), false);
+  assert.deepEqual(drained, ['{"a":1}']);
+  assert.equal(rest1, '{"b":');
+  const rest2 = base._drainLines(`${rest1}2}`, (l) => drained.push(l), true);
+  assert.deepEqual(drained, ['{"a":1}', '{"b":2}']);
+  assert.equal(rest2, "");
+
+  // 2. Helper to run AcpRunner against a configurable mock ACP binary
+  const waitUntil = async (pred, ms = 3000) => {
+    const start = Date.now();
+    while (!pred() && Date.now() - start < ms) await new Promise((r) => setTimeout(r, 15));
+  };
+
+  registerAgentCapability("fake-edge-acp", {
+    delegate: true,
+    runnerKind: "acp",
+    acp: true,
+    acpArgs: [],
+    acpAutoApprove: true,
+    acpModelOptional: true,
+    acpEffortOptional: true,
+  });
+
+  // Case A: BOM frame, thought/tool/usage updates, no-trailing-newline close tail flush, plus _finish idempotency
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-edge-a-"));
+  try {
+    writeMockNodeBin(dirA, "fake-edge-acp", `
+const rl = require("readline").createInterface({ input: process.stdin });
+const send = (m, nl = true) => process.stdout.write(JSON.stringify(m) + (nl ? "\\n" : ""));
+let pId;
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "initialize") return send({ id: m.id, result: { agentCapabilities: {} } });
+  if (m.method === "session/new") return send({ id: m.id, result: { sessionId: "edge-s1" } });
+  if (m.method === "session/prompt") {
+    pId = m.id;
+    process.stdout.write("\\uFEFF" + JSON.stringify({
+      method: "session/update",
+      params: { update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "planning" } } },
+    }) + "\\n");
+    send({ method: "session/update", params: { update: { sessionUpdate: "tool_call", title: "Read file" } } });
+    send({ method: "session/update", params: { update: { sessionUpdate: "usage_update", used: 1200, size: 128000 } } });
+    send({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: [{ type: "text", text: "BOM_AND_STREAM_OK" }] } } });
+    send({ id: pId, result: { stopReason: "end_turn" } }, false);
+    setTimeout(() => process.exit(0), 20);
+  }
+});`);
+    let doneCount = 0;
+    let errCount = 0;
+    const jobA = { id: "j-a", agent: "fake-edge-acp", name: "Edge A", state: "starting" };
+    const delA = {
+      settings: { delegate: { "fake-edge-acp": { autoApprove: true } } },
+      vaultPath: dirA,
+      saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onSession() {}, notify() {},
+      onDone() { doneCount += 1; },
+      onError() { errCount += 1; },
+    };
+    const rA = new AcpRunner(delA, jobA);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${dirA}${path.delimiter}${prevPath}`;
+    try {
+      await rA.start({ cwd: dirA, prompt: "test A" });
+      await waitUntil(() => rA.finished);
+    } finally {
+      process.env.PATH = prevPath;
+    }
+    assert.equal(errCount, 0, `unexpected error: ${jobA.error}`);
+    assert.equal(doneCount, 1);
+    assert.equal(jobA.state, "done");
+    assert.equal(jobA.result, "BOM_AND_STREAM_OK");
+    assert.equal(jobA.contextUsed, 1200);
+    assert.equal(jobA.contextSize, 128000);
+    // Cancel after already done is idempotent
+    rA.cancel();
+    assert.equal(jobA.state, "done");
+  } finally {
+    rmDirSafe(dirA);
+  }
+
+  // Case B: Fallback text response + autoApprove:true on safe read_file permission
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-edge-b-"));
+  try {
+    const logB = path.join(dirB, "rpc.jsonl");
+    writeMockNodeBin(dirB, "fake-edge-acp", `
+const fs = require("fs");
+const rl = require("readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+let pId;
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  fs.appendFileSync(${JSON.stringify(logB)}, JSON.stringify(m) + "\\n");
+  if (m.method === "initialize") return send({ id: m.id, result: { agentCapabilities: {} } });
+  if (m.method === "session/new") return send({ id: m.id, result: { sessionId: "edge-s2" } });
+  if (m.method === "session/prompt") {
+    pId = m.id;
+    return send({
+      id: 88,
+      method: "session/request_permission",
+      params: {
+        sessionId: "edge-s2",
+        toolCall: { title: "Read package.json", kind: "read" },
+        options: [{ optionId: "allow_once", kind: "allow_once" }, { optionId: "reject_once", kind: "reject_once" }],
+      },
+    });
+  }
+  if (m.id === 88) {
+    send({ id: pId, result: { stopReason: "end_turn", text: "fallback reply" } });
+  }
+});
+rl.on("close", () => process.exit(0));`);
+    const jobB = { id: "j-b", agent: "fake-edge-acp", name: "Edge B", state: "starting" };
+    const delB = {
+      settings: { delegate: { "fake-edge-acp": { autoApprove: true } } },
+      vaultPath: dirB,
+      saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onSession() {}, notify() {},
+      onDone() {},
+      onError(j) { throw new Error(j.error); },
+    };
+    const rB = new AcpRunner(delB, jobB);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${dirB}${path.delimiter}${prevPath}`;
+    try {
+      await rB.start({ cwd: dirB, prompt: "test B" });
+      await waitUntil(() => rB.finished);
+    } finally {
+      process.env.PATH = prevPath;
+    }
+    assert.equal(jobB.state, "done");
+    assert.equal(jobB.result, "fallback reply");
+    const rpcB = fs.readFileSync(logB, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(rpcB.find((x) => x.id === 88)?.result?.outcome, { outcome: "selected", optionId: "allow_once" });
+  } finally {
+    rmDirSafe(dirB);
+  }
+
+  // Case C: Early exit with code 0 before session/prompt resolves marks job as failed ("error"), not "done"
+  const dirC = fs.mkdtempSync(path.join(os.tmpdir(), "ad-acp-edge-c-"));
+  try {
+    writeMockNodeBin(dirC, "fake-edge-acp", `
+const rl = require("readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "initialize") return send({ id: m.id, result: { agentCapabilities: {} } });
+  if (m.method === "session/new") return send({ id: m.id, result: { sessionId: "edge-s3" } });
+  if (m.method === "session/prompt") process.exit(0);
+});`);
+    const jobC = { id: "j-c", agent: "fake-edge-acp", name: "Edge C", state: "starting" };
+    let errorCalled = 0;
+    const delC = {
+      settings: { delegate: {} },
+      vaultPath: dirC,
+      saveJobs() {}, saveJobsSoon() {}, refreshUI() {}, onSession() {}, notify() {},
+      onDone() { throw new Error("early exit 0 must not mark job done"); },
+      onError() { errorCalled += 1; },
+    };
+    const rC = new AcpRunner(delC, jobC);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${dirC}${path.delimiter}${prevPath}`;
+    try {
+      await rC.start({ cwd: dirC, prompt: "test C" });
+      await waitUntil(() => rC.finished);
+    } finally {
+      process.env.PATH = prevPath;
+    }
+    assert.equal(errorCalled, 1);
+    assert.equal(jobC.state, "error");
+    assert.match(jobC.error, /提前退出|exited/i);
+  } finally {
+    rmDirSafe(dirC);
+  }
 });

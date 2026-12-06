@@ -68,6 +68,31 @@ test("security: evaluatePermissionPolicy blocks autoApprove on destructive comma
   assert.equal(outsideWrite.allowAuto, false);
   assert.equal(outsideWrite.escalated, true);
   assert.equal(outsideWrite.risk, "outside_workspace");
+
+  // Windows drive/case mismatch & non-existent child inside symlinked root (#8)
+  assert.equal(
+    evaluatePermissionPolicy(
+      { title: "write file", kind: "edit", rawInput: { path: "c:/Users/Demo/Repo/src/new-file.js" } },
+      { cwd: "C:\\Users\\Demo\\Repo", vaultPath: "C:\\Users\\Demo\\Vault", autoApprove: true },
+    ).allowAuto,
+    true,
+  );
+  const symDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sec-sym-"));
+  try {
+    const realRepo = path.join(symDir, "real-repo");
+    const linkRepo = path.join(symDir, "link-repo");
+    fs.mkdirSync(realRepo, { recursive: true });
+    fs.symlinkSync(realRepo, linkRepo, process.platform === "win32" ? "junction" : "dir");
+    assert.equal(
+      evaluatePermissionPolicy(
+        { title: "write file", kind: "edit", rawInput: { path: path.join(linkRepo, "not-yet-created", "a.js") } },
+        { cwd: realRepo, vaultPath: path.join(symDir, "vault"), autoApprove: true },
+      ).allowAuto,
+      true,
+    );
+  } finally {
+    fs.rmSync(symDir, { recursive: true, force: true });
+  }
 });
 
 test("security: appleScriptString and safeWarpConfigName sanitize control characters and avoid static race", () => {

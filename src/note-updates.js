@@ -1,5 +1,6 @@
 import * as J from "./journal.js";
 import { isMarkdownView } from "./host-bridge.js";
+import { normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const queues = new WeakMap();
@@ -24,7 +25,9 @@ function resolveOpenSourceView(plugin, notePath) {
  */
 export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { view: explicitView = null } = {}) {
   if (resolveKernelContext(plugin).host?._unloaded) return false;
-  if (base === next) return true;
+  const normBase = normalizeEol(base);
+  const normNext = normalizeEol(next);
+  if (normBase === normNext) return true;
   const isFileObj = Boolean(fileOrPath && typeof fileOrPath === "object");
   const notePath = typeof fileOrPath === "string" ? fileOrPath : (fileOrPath?.path || "");
   if (!isFileObj && notePath) {
@@ -36,8 +39,10 @@ export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { vi
 
   const view = explicitView || resolveOpenSourceView(plugin, notePath);
   if (view && (!view.getMode || view.getMode() === "source")) {
-    if (view.editor?.cm?.composing || view.editor?.getValue?.() !== base) return false;
-    const change = J.diffLines(base, next);
+    const viewRaw = view.editor?.getValue?.();
+    const viewNorm = normalizeEol(viewRaw);
+    if (view.editor?.cm?.composing || viewRaw == null || viewNorm !== normBase) return false;
+    const change = J.diffLines(viewNorm, normNext);
     if (change) view.editor.transaction({ changes: [change] });
     return true;
   }
@@ -48,15 +53,15 @@ export async function commitNoteIfUnchanged(plugin, fileOrPath, base, next, { vi
   if (file && resolveKernelContext(plugin).host.app?.vault?.process) {
     let ok = false;
     await resolveKernelContext(plugin).host.app.vault.process(file, (cur) => {
-      ok = cur === base;
-      return ok ? next : cur;
+      ok = normalizeEol(cur) === normBase;
+      return ok ? restoreEol(normNext, cur) : cur;
     });
     return ok;
   }
   if (notePath && resolveKernelContext(plugin).host.readNote && resolveKernelContext(plugin).host.writeNote) {
     const cur = await resolveKernelContext(plugin).host.readNote(notePath);
-    if (cur !== base) return false;
-    await resolveKernelContext(plugin).host.writeNote(notePath, next);
+    if (normalizeEol(cur) !== normBase) return false;
+    await resolveKernelContext(plugin).host.writeNote(notePath, restoreEol(normNext, cur));
     return true;
   }
   if (file && resolveKernelContext(plugin).host.app?.vault?.read && resolveKernelContext(plugin).host.app?.vault?.modify) {
@@ -81,7 +86,7 @@ export async function ensureVaultFolder(app, folderPath) {
   const vault = app?.vault;
   if (!vault) return;
   let cur = "";
-  for (const part of String(folderPath || "").split("/").filter(Boolean)) {
+  for (const part of String(folderPath || "").replace(/\\/g, "/").split("/").filter(Boolean)) {
     cur = cur ? `${cur}/${part}` : part;
     if (!vault.getAbstractFileByPath(cur)) await vault.createFolder(cur);
   }
@@ -108,11 +113,11 @@ export function updateNote(plugin, path, transform) {
     }
     const file = resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath(path);
     if (file && resolveKernelContext(plugin).host.app.vault.process) {
-      await resolveKernelContext(plugin).host.app.vault.process(file, transform);
+      await resolveKernelContext(plugin).host.app.vault.process(file, (raw) => transformPreservingEol(raw, transform));
       return;
     }
     const before = resolveKernelContext(plugin).host.readNote ? await resolveKernelContext(plugin).host.readNote(path) : await resolveKernelContext(plugin).host.app.vault.read(file);
-    const next = transform(before);
+    const next = transformPreservingEol(before, transform);
     if (next !== before) {
       if (resolveKernelContext(plugin).host.writeNote) await resolveKernelContext(plugin).host.writeNote(path, next);
       else await resolveKernelContext(plugin).host.app.vault.modify(file, next);

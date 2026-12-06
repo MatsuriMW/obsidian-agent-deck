@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile, execFileSync } from "child_process";
-import { osLocalAppDataDir, osUserDataDir } from "./platform.js";
+import { osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, unquoteWinPath } from "./platform.js";
 
 const home = () => os.homedir();
 
@@ -18,12 +18,11 @@ function scanGlobBins(baseDir, sub = "bin", reverse = false) {
 }
 
 export function expandedPathEntries(
-  basePath = process.env.PATH || "",
+  basePath = readPathEnv(process.env, process.platform),
   homeDir = home(),
   { platform = process.platform, env = process.env } = {},
 ) {
-  const sep = platform === "win32" ? ";" : ":";
-  const parts = new Set(String(basePath || "").split(sep).filter(Boolean));
+  const parts = new Set(splitEnvPath(basePath, platform));
   const staticDirs = platform === "win32"
     ? [
         path.join(homeDir, ".local", "bin"),
@@ -31,7 +30,7 @@ export function expandedPathEntries(
         path.join(osUserDataDir({ homeDir, platform: "win32", env }), "npm"),
         path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "pnpm"),
         path.join(osLocalAppDataDir({ homeDir, platform: "win32", env }), "Volta", "bin"),
-        env?.NVM_SYMLINK ? String(env.NVM_SYMLINK).trim() : "",
+        env?.NVM_SYMLINK ? unquoteWinPath(env.NVM_SYMLINK, platform) : "",
         path.join(homeDir, ".cargo", "bin"),
         path.join(homeDir, "scoop", "shims"),
       ].filter(Boolean)
@@ -74,7 +73,7 @@ export function findInPathDirs(name, dirs, { platform = process.platform, env = 
     ? (path.extname(name) ? ["", ...pathext] : [...pathext, ""])
     : [""];
   for (const rawDir of dirs) {
-    const dir = platform === "win32" ? String(rawDir || "").trim().replace(/^"(.*)"$/, "$1") : rawDir;
+    const dir = unquoteWinPath(rawDir, platform);
     if (!dir) continue;
     for (const ext of exts) {
       const candidate = path.join(dir, name + ext);
@@ -242,15 +241,7 @@ function findPathEntry(obj, platform = process.platform) {
 }
 
 export function readPathEnv(env, platform = process.platform) {
-  if (!env || typeof env !== "object") return "";
-  if (platform !== "win32") return String(env.PATH || "");
-  let value = "";
-  for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === "path" && env[key]) {
-      value = String(env[key]);
-    }
-  }
-  return value || String(env.PATH || "");
+  return readEnvPath(env, platform);
 }
 
 export function normalizeEnvPath(env, basePath, { platform = process.platform, homeDir = home() } = {}) {

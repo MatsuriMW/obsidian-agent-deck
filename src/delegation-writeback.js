@@ -12,6 +12,7 @@ import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds } from "
 import { blockAt, blockTitle, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
 import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
+import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function recordDeliveredJobMemories(delegator, job) {
@@ -124,7 +125,8 @@ export function handleDelegatorError(delegator, job) {
 export async function removeDelegationLink(delegator, job) {
   try {
     await updateNote(delegator.plugin, job.path, text => {
-      const lines = text.split("\n");
+      const eol = detectEol(text);
+      const lines = normalizeEol(text).split("\n");
       const sid = job.sessionId || "";
       let li = sid ? lines.findIndex((l) => l.includes(sid)) : -1;
       if (li < 0 && job.linkLineText) li = lines.indexOf(job.linkLineText);
@@ -135,7 +137,7 @@ export async function removeDelegationLink(delegator, job) {
         const block = blockAt(lines, at);
         if (!block || hasLink(lines, block) < 0) lines[at] = job.originalLine;
       }
-      return lines.join("\n");
+      return lines.join(eol);
     });
     job.linkWritten = false;
     job.resultWritten = true;
@@ -165,12 +167,13 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
   let synced;
   await updateNote(delegator.plugin, job.path, text => {
     if (!job.scheduledAt && delegator.settings.journalAutoWrite === false) return text;
-    const crlf = /\r\n/.test(text);
-    if (crlf) text = text.replace(/\r\n/g, "\n");
-    for (const round of prepared) text = clearBackgroundPending(text, job, round.n || 1);
-    synced = J.syncSessionEntry(text, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
-      key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt });
-    return crlf ? synced.text.replace(/\n/g, "\r\n") : synced.text;
+    return transformPreservingEol(text, (norm) => {
+      let cur = norm;
+      for (const round of prepared) cur = clearBackgroundPending(cur, job, round.n || 1);
+      synced = J.syncSessionEntry(cur, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
+        key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt });
+      return synced.text;
+    });
   });
   if (synced?.line >= 0) {
     if (synced.blockId) job.blockId = synced.blockId;
@@ -203,17 +206,19 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
   let synced;
   await updateNote(delegator.plugin, job.path, text => {
     if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false) return text;
-    synced = J.syncSessionEntry(text, {
-      granularity: delegator.settings.autoLogGranularity,
-      compact: delegator.settings.autoLogSummaries?.[job.path.split("/").pop().replace(/\.md$/, "")]?.[job.sessionId],
-      detail: delegator.settings.autoLogDetail,
-      detailHistory: delegator.settings.autoLogDetailHistory,
-      sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "", key: J.workKey(job.name || ""),
-      said: J.oneSentenceConclusion(raw, clamp(Number(delegator.settings.resultMax) || 120, 40, 2000)),
-      rounds,
-      taskTodo: job.agent === "claude" && meta ? meta.todo : null, ensureId: true,
+    return transformPreservingEol(text, (norm) => {
+      synced = J.syncSessionEntry(norm, {
+        granularity: delegator.settings.autoLogGranularity,
+        compact: delegator.settings.autoLogSummaries?.[job.path.split("/").pop().replace(/\.md$/, "")]?.[job.sessionId],
+        detail: delegator.settings.autoLogDetail,
+        detailHistory: delegator.settings.autoLogDetailHistory,
+        sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "", key: J.workKey(job.name || ""),
+        said: J.oneSentenceConclusion(raw, clamp(Number(delegator.settings.resultMax) || 120, 40, 2000)),
+        rounds,
+        taskTodo: job.agent === "claude" && meta ? meta.todo : null, ensureId: true,
+      });
+      return synced.text;
     });
-    return synced.text;
   });
   if (synced?.line >= 0) {
     if (synced.blockId) job.blockId = synced.blockId;
@@ -229,13 +234,15 @@ export async function captureDelegationQuestion(delegator, job, text) {
   let wrote = false;
   try {
     await updateNote(delegator.plugin, job.path, (note) => {
-      const lines = note.split("\n");
+      const eol = detectEol(note);
+      const norm = normalizeEol(note);
+      const lines = norm.split("\n");
       const blockId = job.blockId || "";
       const start = blockId ? lines.findIndex((l) => J.blockIdOf(l) === blockId) : (Number.isInteger(job.line) ? job.line : -1);
       if (start < 0 || start >= lines.length) return note;
       if (!blockAt(lines, start)) return note;
-      const next = appendQuestionText(note, { blockId, atLine: start, question, seed: `${job.path}|${blockId}|${question}` });
-      if (next !== note) { wrote = true; return next; }
+      const next = appendQuestionText(norm, { blockId, atLine: start, question, seed: `${job.path}|${blockId}|${question}` });
+      if (next !== norm) { wrote = true; return restoreEol(next, eol); }
       return note;
     });
   } catch (e) {

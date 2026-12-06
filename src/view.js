@@ -30,18 +30,14 @@ import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStag
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
-import { listRemoteHosts, remoteHostLabel } from "./remote-ssh-sync.js";
+import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { VIEW_TYPE };
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
 export const MAX_RECENT_CARDS = 30;
 
-export function matchesHostFilter(item, hostFilter = "all") {
-  if (!hostFilter || hostFilter === "all") return true;
-  const rh = item?.remoteHost || "";
-  return hostFilter === "local" ? !rh : rh === hostFilter;
-}
+export { matchesHostFilter };
 
 export function filterRecentRows(rows, filter = "all", now = Date.now(), hostFilter = "all") {
   const scoped = hostFilter && hostFilter !== "all" ? rows.filter((x) => matchesHostFilter(x, hostFilter)) : rows;
@@ -379,9 +375,7 @@ export class AgentDeckView extends ItemView {
 
   _syncHostBar(shell, allLive = [], recent = []) {
     const p = this.plugin;
-    const configuredHosts = listRemoteHosts(p.settings);
-    const hostIdsInData = new Set([...allLive, ...recent].map((x) => x?.remoteHost).filter(Boolean));
-    const hostChoices = [...new Set([...configuredHosts.map((h) => h.id), ...hostIdsInData])];
+    const hostChoices = collectHostChoices(p.settings, [...allLive, ...recent]);
     if (this.hostFilter !== "all" && this.hostFilter !== "local" && !hostChoices.includes(this.hostFilter)) {
       this.hostFilter = "all";
     }

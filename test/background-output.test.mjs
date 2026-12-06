@@ -8,7 +8,7 @@ import { writeMockNodeBin, cleanupDelegatorDir } from './helpers/mock-cli.mjs';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(spec,ctx,next){if(spec==='obsidian')return {url:'data:text/javascript,export class MarkdownView{}',shortCircuit:true};return next(spec,ctx);}`));
 const J = await import('../src/journal.js');
 const { Delegator, isCliSession } = await import('../src/delegation.js');
-const { cleanBackgroundText, backgroundQuestion, backgroundRounds } = await import('../src/background-output.js');
+const { cleanBackgroundText, clearBackgroundPending, backgroundQuestion, backgroundRounds } = await import('../src/background-output.js');
 const { JournalSync } = await import('../src/sync.js');
 const { DEFAULTS, deepMerge } = await import('../src/constants.js');
 const longReply = '# 原文\n\n' + '中文内容🙂 保留全部空格与代码。\n'.repeat(400) + '\n```js\nconst text = "末尾 END";\n```\n';
@@ -206,4 +206,17 @@ test('full conversation rounds pair all assistant parts with their question', ()
   const rounds = backgroundRounds([{ role: 'user', text: '第一问' }, { role: 'assistant', text: '第一部分' },
     { role: 'assistant', text: '第二部分' }, { role: 'user', text: '下一问' }, { role: 'assistant', text: '下一答' }]);
   assert.deepEqual(rounds, [{ n: 1, ask: '第一问', said: '第一部分\n\n第二部分' }, { n: 2, ask: '下一问', said: '下一答' }]);
+});
+
+test('Windows CRLF pending lines clear cleanly and reserved filenames like CON are neutralized', async () => {
+  const pendingLine = `  - ⏳ 第1轮：总结暂未生成 <!-- ad-summary-pending:win-sid:1 -->`;
+  const crlf = `- DOING 任务\r\n${pendingLine}\r\n  - 💬 正文\r\n`;
+  const cleared = clearBackgroundPending(crlf, { sessionId: 'win-sid' }, 1);
+  assert.equal(cleared, '- DOING 任务\r\n  - 💬 正文\r\n');
+
+  const p = fixture('- DOING CON\n');
+  const job = { id: 'win-res', agent: 'claude', name: 'CON.', blockId: 'ad-con', path: 'journal.md', sessionId: 'win-res-sid', destination: 'background', state: 'done', result: longReply };
+  p.jobs['win-res'] = job;
+  await new Delegator(p).writeResult(job);
+  assert.ok(job.backgroundFiles[1].path.startsWith('Agent Deck/Answers/CON_-'), job.backgroundFiles[1].path);
 });

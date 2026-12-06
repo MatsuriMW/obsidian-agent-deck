@@ -909,3 +909,55 @@ test("parseLink fast-exits plain lines, decodes malformed URI safely, and instal
   assert.equal(claudeCard.classList.contains("is-cli"), true);
   cleanup();
 });
+
+test("Windows drag modifier uses Ctrl (ctrlKey) on simulated win32 instead of requiring the Windows key", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { installListDragBridge } = await loadPluginBundle("export { installListDragBridge } from './src/editor.js';", {
+    define: { "process.platform": '"win32"' },
+    extraStubs: {
+      "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+      "./lattice.js": "export function lattice(){};",
+    },
+  });
+  const root = makeDomElement("div");
+  const body = root.createDiv({ cls: "" });
+  const editorWrap = body.createDiv({ cls: "markdown-source-view mod-cm6" });
+  const contentEl = editorWrap.createDiv({ cls: "cm-content" });
+  const cmEditor = contentEl.createDiv({ cls: "cm-editor" });
+  cmEditor.createDiv({ cls: "cm-line bullet-plugin-dragging-source-line" });
+  const sidebar = body.createDiv({ cls: "ad-view" });
+  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
+  const fakeDoc = {
+    body,
+    addEventListener: body.addEventListener.bind(body),
+    removeEventListener: body.removeEventListener.bind(body),
+    elementFromPoint: () => claudeCard,
+    querySelector: (sel) => root.querySelector(sel),
+    querySelectorAll: (sel) => root.querySelectorAll(sel),
+  };
+  let delegatedCli = null;
+  const fakeView = {
+    state: {
+      field: () => ({ file: { path: "note.md" } }),
+      doc: { lineAt: () => ({ number: 1, text: "- TODO Win drag task", from: 0 }) },
+      selection: { main: { empty: true, from: 0, to: 0 } },
+    },
+    posAtDOM: () => 0,
+  };
+  const cleanup = installListDragBridge({
+    settings: {},
+    delegateDrop: (_id, _item, _card, opts) => { delegatedCli = opts.cli; },
+  }, {
+    doc: fakeDoc,
+    win: { addEventListener() {}, removeEventListener() {} },
+    findView: () => fakeView,
+    resolveDropMeta: (id, modKey) => agentDropMeta({ settings: {} }, id, modKey),
+  });
+  body.classList.add("bullet-plugin-dnd", "bullet-plugin-dragging");
+  body.dispatchEvent("mousemove", { clientX: 100, clientY: 20, ctrlKey: true, metaKey: false });
+  assert.equal(claudeCard.classList.contains("is-cli"), true, "Ctrl toggles CLI terminal drop preview on win32");
+  body.dispatchEvent("mouseup", { clientX: 100, clientY: 20, ctrlKey: true, metaKey: false });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(delegatedCli, true, "Ctrl drop passes cli: true on win32");
+  cleanup();
+});

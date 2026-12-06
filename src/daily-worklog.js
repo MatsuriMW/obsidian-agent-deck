@@ -1,12 +1,13 @@
 import { dayKey, dayKeyToday, detectJournalFormat, formatDate, fmtClock, journalPath, pad } from "./constants.js";
 import { resolveCliModel } from "./delegation-runners.js";
 import { isVaultFile, readObsidianTasksStatuses } from "./host-bridge.js";
+import { guardWinReservedFilename, stripControlChars } from "./platform.js";
 import { agentText } from "./harness.js";
 import * as J from "./journal.js";
 import { JOURNAL_PROVIDERS, runJournalModel } from "./llm.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { ensureVaultFolder, updateNote } from "./note-updates.js";
-import { frontmatterEnd } from "./outline.js";
+import { frontmatterEnd, ignoredMarkdownLines } from "./outline.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -74,13 +75,21 @@ function formatWeeklyWithPattern(pattern, { year, week }) {
   });
 }
 
+function sanitizeWorklogFilename(name) {
+  const clean = stripControlChars(name, "-")
+    .replace(/[<>:"/\\|?*]+/g, "-")
+    .replace(/[. ]+$/, "")
+    .trim();
+  return guardWinReservedFilename(clean);
+}
+
 // 按用户自己的日记命名格式生成对应的日报 / 周报 / 月报文件名（不含 .md）。
 export function worklogLabel(app, cfg = {}, { kind = "daily", day = "", year = 0, month = 0 } = {}) {
   const baseFmt = userJournalBaseFormat(app, cfg);
   if (kind === "weekly") {
     const info = isoWeekInfo(day || dayKeyToday(cfg));
     const pFmt = periodicFormat(app, "weekly");
-    if (pFmt) return formatWeeklyWithPattern(pFmt, info);
+    if (pFmt) return sanitizeWorklogFilename(formatWeeklyWithPattern(pFmt, info));
     if (baseFmt.includes("年")) return `${info.year}年第${pad(info.week)}周`;
     if (baseFmt.includes("_")) return `${info.year}_W${pad(info.week)}`;
     if (baseFmt.includes(".")) return `${info.year}.W${pad(info.week)}`;
@@ -92,7 +101,7 @@ export function worklogLabel(app, cfg = {}, { kind = "daily", day = "", year = 0
     const y = Number(year) || dy;
     const m = Number(month) || dm;
     const pFmt = periodicFormat(app, "monthly");
-    if (pFmt) return formatDate(new Date(y, m - 1, 1), pFmt);
+    if (pFmt) return sanitizeWorklogFilename(formatDate(new Date(y, m - 1, 1), pFmt));
     if (baseFmt.includes("年")) return `${y}年${pad(m)}月`;
     if (baseFmt.includes("_")) return `${y}_${pad(m)}`;
     if (baseFmt.includes(".")) return `${y}.${pad(m)}`;
@@ -100,7 +109,7 @@ export function worklogLabel(app, cfg = {}, { kind = "daily", day = "", year = 0
     return `${y}${pad(m)}`;
   }
   const [y, m, d] = parseDayParts(day || dayKeyToday(cfg));
-  return formatDate(new Date(y, m - 1, d), baseFmt);
+  return sanitizeWorklogFilename(formatDate(new Date(y, m - 1, d), baseFmt));
 }
 
 function stripWorklogIds(text) {
@@ -179,23 +188,15 @@ export async function wikifyJournalProjects(plugin, { days = [] } = {}) {
 
 export function collectWorklog(text, { taskStatuses, jobs = [], trigger = "@", dayStartHour = 0 } = {}) {
   const lines = text.split(/\r?\n/);
-  const fenced = J.fencedLines(lines);
   const owners = J.ownersOf(lines);
   const byBlock = new Map(jobs.filter((job) => job.blockId && Number(job.startedAt) > 0).map(job => [job.blockId, job]));
   const details = new Map();
   const rows = [];
   const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
-  let closing = "";
+  const ignored = ignoredMarkdownLines(lines, bodyStart);
   for (let at = bodyStart; at < lines.length; at++) {
-    if (fenced.has(at)) continue;
+    if (ignored.has(at)) continue;
     const line = lines[at];
-    const hidden = closing;
-    for (const [marker] of line.matchAll(/<!--|-->|%%/g)) {
-      if (closing) {
-        if (marker === closing) closing = "";
-      } else if (marker === "<!--" || marker === "%%") closing = marker === "<!--" ? "-->" : "%%";
-    }
-    if (hidden) continue;
     const parent = owners[at];
     const conclusion = J.extractConclusionBody(line);
     if (conclusion && parent >= 0) {

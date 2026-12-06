@@ -557,7 +557,7 @@ export function applyRecordIcons(root, { plugin = null, ctx = null, images = AGE
   if (!root || typeof root.querySelectorAll !== "function") return;
   const doc = root.ownerDocument;
   const section = ctx?.getSectionInfo?.(root) || null;
-  const srcLines = section?.text ? section.text.split("\n") : null;
+  const srcLines = section?.text ? section.text.replace(/\r\n/g, "\n").split("\n") : null;
   const lineStart = section?.lineStart || 0;
 
   for (const li of root.querySelectorAll("li")) {

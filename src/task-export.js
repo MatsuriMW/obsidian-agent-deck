@@ -15,6 +15,7 @@ import {
   formatTimelineAt, formatTimelineFull,
 } from "./ai-records.js";
 import { allowedHrefSchemes } from "./agent-registry.js";
+import { guardWinReservedFilename, pathKey, stripControlChars } from "./platform.js";
 import { TASK_EXPORT_STYLE } from "./task-export-style.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -45,15 +46,16 @@ function cleanExportLine(raw, inFence) {
 }
 
 function sanitizeFilePart(raw, fallback = "task", max = 60) {
-  const s = String(raw || "")
+  const s = stripControlChars(raw, " ")
     .replace(/\.\.+/g, "-")
     .replace(/[\\/:*?"<>|[\]#^]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^[-.\s]+|[-.\s]+$/g, "")
     .slice(0, max)
-    .trim();
-  return s || fallback;
+    .trim()
+    .replace(/\.+$/, "");
+  return guardWinReservedFilename(s) || fallback;
 }
 
 function deriveTitle(rawHead) {
@@ -686,7 +688,7 @@ async function prepareExportTarget(plugin, path, line, {
   if (!picked || picked.canceled || !picked.filePath) return null;
   const targetFile = ensureExt(picked.filePath, ext);
   const vaultBase = vaultBasePath(resolveKernelContext(plugin).host?.app);
-  if (ext === ".md" && vaultBase && pathMod.resolve(pathMod.join(vaultBase, path)) === pathMod.resolve(targetFile)) {
+  if (ext === ".md" && vaultBase && pathKey(pathMod.resolve(pathMod.join(vaultBase, path))) === pathKey(pathMod.resolve(targetFile))) {
     resolveKernelContext(plugin).host.notice(t("不能覆盖当前所在笔记"));
     return null;
   }

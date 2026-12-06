@@ -51,7 +51,11 @@ export class Menu {
   showAtMouseEvent() {}
   showAtPosition() {}
 }
-export class ItemView { constructor(leaf) { Object.assign(this, leaf); } }
+export class ItemView {
+  constructor(leaf) { Object.assign(this, leaf); }
+  registerEvent() {}
+  registerDomEvent(el, type, fn, opts) { el?.addEventListener?.(type, fn, opts); }
+}
 export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; } }
 export class Modal { constructor(app) { this.app = app; } open() {} close() {} }
 export class Setting {}
@@ -89,18 +93,130 @@ export const unfoldEffect = { of() { return {}; } };
 export function syntaxTree() { return { iterate() {}, resolveInner: () => null }; }
 `;
 
-export async function loadPluginBundle(entryContents, { obsidianStub = DEFAULT_OBSIDIAN_STUB, cmStub = DEFAULT_CM_STUB } = {}) {
+export function createFakeElement(tag = "div", opts = {}) {
+  const classes = new Set(String(opts.cls || "").split(/\s+/).filter(Boolean));
+  const attrs = new Map(Object.entries(opts.attr || {}));
+  let isConnected = opts.isConnected !== false;
+  const el = {
+    tagName: String(tag || "div").toUpperCase(),
+    tag: String(tag || "div"),
+    options: opts,
+    value: opts.attr?.value ?? opts.value ?? "",
+    placeholder: opts.attr?.placeholder ?? "",
+    type: opts.type ?? opts.attr?.type ?? "",
+    title: "",
+    src: "",
+    alt: "",
+    disabled: false,
+    draggable: false,
+    parent: null,
+    children: [],
+    dataset: {},
+    events: {},
+    listeners: new Map(),
+    style: { setProperty() {} },
+    ownerDocument: { createElement: (t) => createFakeElement(t) },
+    get className() {
+      return [...classes].join(" ");
+    },
+    set className(val) {
+      classes.clear();
+      for (const k of String(val || "").split(/\s+/).filter(Boolean)) classes.add(k);
+    },
+    get textContent() {
+      return this._text ?? "";
+    },
+    set textContent(val) {
+      this._text = String(val ?? "");
+    },
+    get isConnected() {
+      return isConnected;
+    },
+    set isConnected(v) {
+      isConnected = Boolean(v);
+    },
+    classList: {
+      contains: (c) => classes.has(c),
+      has: (c) => classes.has(c),
+      add: (...cs) => { for (const c of cs) if (c) classes.add(c); },
+      remove: (...cs) => { for (const c of cs) classes.delete(c); },
+      toggle: (c, force) => {
+        const next = force !== undefined ? Boolean(force) : !classes.has(c);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+    },
+    _text: String(opts.text ?? ""),
+    createEl(t, o = {}) {
+      const child = createFakeElement(t, o);
+      child.parent = this;
+      this.children.push(child);
+      return child;
+    },
+    createDiv(o = {}) { return this.createEl("div", o); },
+    createSpan(o = {}) { return this.createEl("span", o); },
+    addClass(c) { for (const k of String(c || "").split(/\s+/).filter(Boolean)) classes.add(k); },
+    removeClass(c) { for (const k of String(c || "").split(/\s+/).filter(Boolean)) classes.delete(k); },
+    toggleClass(c, force) { classes.toggle ? classes.toggle(c, force) : (force ? classes.add(c) : classes.delete(c)); },
+    setText(t) { this._text = String(t ?? ""); },
+    setAttr(k, v) { attrs.set(k, String(v)); },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.get(k); },
+    appendChild(child) { child.parent = this; this.children.push(child); return child; },
+    empty() { this.children.length = 0; this._text = ""; },
+    addEventListener(ev, fn) { this.events[ev] = fn; this.listeners.set(ev, fn); },
+    all() { return [this, ...this.children.flatMap((c) => c.all())]; },
+    findAll(pred) { return this.all().slice(1).filter(pred); },
+    querySelector(sel) {
+      if (sel.startsWith(".")) return this.all().find((x) => x.classList.contains(sel.slice(1))) || null;
+      return null;
+    },
+    closest(sel) {
+      if (sel.startsWith(".") && this.classList.contains(sel.slice(1))) return this;
+      return this.parent?.closest?.(sel) || null;
+    },
+    contains(target) { return this.all().includes(target); },
+    getBoundingClientRect() { return { left: 0, width: 100 }; },
+    focus() { this.focused = true; },
+  };
+  return el;
+}
+
+export async function loadPluginBundle(entryContents, {
+  obsidianStub = DEFAULT_OBSIDIAN_STUB,
+  cmStub = DEFAULT_CM_STUB,
+  extraStubs = {},
+  pngLoader = "stub",
+  define = null,
+} = {}) {
+  const loader = { ".swift": "text", ".css": "text" };
+  if (pngLoader === "dataurl") loader[".png"] = "dataurl";
+  const filterRe = pngLoader === "dataurl" ? /^obsidian$|^@codemirror\// : /^obsidian$|^@codemirror\/|\.png$/;
   const built = await esbuild.build({
     stdin: { contents: entryContents, resolveDir: ROOT },
     bundle: true,
     format: "esm",
     platform: "node",
     write: false,
-    loader: { ".swift": "text", ".css": "text" },
+    loader,
+    ...(define ? { define } : {}),
     plugins: [{
       name: "test-external-stubs",
       setup(b) {
-        b.onResolve({ filter: /^obsidian$|^@codemirror\/|\.png$/ }, (args) => ({ path: args.path, namespace: "stub" }));
+        if (extraStubs && Object.keys(extraStubs).length) {
+          b.onResolve({ filter: /.*/ }, (args) => {
+            if (Object.hasOwn(extraStubs, args.path)) {
+              return { path: args.path, namespace: "extra-stub" };
+            }
+            return undefined;
+          });
+          b.onLoad({ filter: /.*/, namespace: "extra-stub" }, (args) => ({
+            contents: extraStubs[args.path],
+            loader: "js",
+          }));
+        }
+        b.onResolve({ filter: filterRe }, (args) => ({ path: args.path, namespace: "stub" }));
         b.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
           if (args.path === "obsidian") return { contents: obsidianStub, loader: "js" };
           if (args.path.startsWith("@codemirror/")) return { contents: cmStub, loader: "js" };

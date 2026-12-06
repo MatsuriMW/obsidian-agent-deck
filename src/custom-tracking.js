@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
-import { agentDeckHomeDir, expandHome } from "./platform.js";
+import { agentDeckHomeDir, expandHome, normalizeFsPath, unquoteWinPath } from "./platform.js";
 
 export const CUSTOM_TRACKING_FORMATS = Object.freeze([
   "generic-jsonl",
@@ -39,18 +39,32 @@ export function normalizeCustomTrackingId(raw, { reservedIds = null } = {}) {
   return id;
 }
 
-export function defaultCustomTrackingDir(id, { homeDir = "" } = {}) {
-  const cleanId = String(id || "").trim().toLowerCase();
-  if (!cleanId) return "";
-  return path.join(agentDeckHomeDir({ homeDir }), "custom-events", cleanId);
+function expandWinEnvVars(raw, env = process.env, platform = process.platform) {
+  const s = String(raw ?? "");
+  if (platform !== "win32" || !s.includes("%") || !env || typeof env !== "object") return s;
+  const byLower = new Map();
+  for (const [k, v] of Object.entries(env)) {
+    if (v != null && v !== "") byLower.set(k.toLowerCase(), String(v));
+  }
+  return s.replace(/%([A-Za-z_][A-Za-z0-9_()]*)%/g, (full, name) => byLower.get(name.toLowerCase()) ?? full);
 }
 
-export function resolveCustomTrackingPath(entry, { homeDir = "" } = {}) {
+export function defaultCustomTrackingDir(id, { homeDir = "", env = process.env } = {}) {
+  const cleanId = String(id || "").trim().toLowerCase();
+  if (!cleanId) return "";
+  return path.join(agentDeckHomeDir({ homeDir, env }), "custom-events", cleanId);
+}
+
+export function resolveCustomTrackingPath(entry, { homeDir = "", platform = process.platform, env = process.env } = {}) {
   if (!entry || typeof entry !== "object") return "";
-  const rawPath = String(entry.path || "").trim();
-  if (rawPath) return expandHome(rawPath, homeDir || os.homedir());
+  const rawPath = unquoteWinPath(String(entry.path || ""), platform);
+  if (rawPath) {
+    const expandedEnv = expandWinEnvVars(rawPath, env, platform);
+    const cleaned = normalizeFsPath(expandedEnv, { uncStyle: platform === "win32" ? "native" : "preserve" });
+    return expandHome(cleaned, homeDir || os.homedir());
+  }
   if (entry.format === "generic-jsonl" && entry.id) {
-    return defaultCustomTrackingDir(entry.id, { homeDir });
+    return defaultCustomTrackingDir(entry.id, { homeDir, env });
   }
   return "";
 }
@@ -62,7 +76,7 @@ export function normalizeCustomTrackingEntry(raw, opts = {}) {
   const rawFormat = String(raw.format ?? "generic-jsonl").trim().toLowerCase();
   const format = rawFormat || "generic-jsonl";
   if (!FORMAT_SET.has(format)) return null;
-  const rawPath = String(raw.path ?? "").trim();
+  const rawPath = unquoteWinPath(String(raw.path ?? ""), opts.platform ?? process.platform);
   if (format !== "generic-jsonl" && !rawPath) return null;
   const name = String(raw.name || "").trim() || id;
   const rawColor = String(raw.color || "").trim();

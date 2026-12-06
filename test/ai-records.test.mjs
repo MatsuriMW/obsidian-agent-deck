@@ -1,8 +1,11 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import {aiRecordGroups, recordRuns, visibleRecords, visibleTableEntries, adBlockIdRanges, recordIsOpen, recordStartsOpen, parseAiRecordRow} from '../src/ai-records.js';
 import {DEFAULTS} from '../src/constants.js';
 import {syncSessionEntry, isDoneLine, clocksLast, togglePinMarker, hasPinMarker, cleanCompletedIdentifiers} from '../src/journal.js';
 import {stripInternalIdentifiers} from '../src/harness.js';
+
+test("ai records", async () => {
 // 默认组合必须留存每轮，并在收起时只显示最新 AI 结论。
 assert.equal(DEFAULTS.autoLogGranularity, 'round');
 assert.equal(DEFAULTS.aiRecordDisplay, 'latest1');
@@ -284,4 +287,15 @@ console.log('PASS AI folding groups exclude manual notes and nested tasks; lates
  const pinnedGroup = aiRecordGroups(pinnedSubNote)[0];
  assert.deepEqual(visibleRecords(pinnedGroup, pinnedLines, 'latest1'), [1, 2], 'pinned child keeps completed subagent visible in latest1');
  assert.deepEqual(visibleRecords(pinnedGroup, pinnedLines, 'collapsed'), [2], 'pinned child keeps completed subagent visible in collapsed');
+
+ // CRLF (\r\n) Windows notes parse record groups, provenance comments, and block IDs without splitting failures
+ const crlfNote = [
+  '- DOING Windows CRLF 任务 ^ad-crlf-rec',
+  '  - 💬 第1轮：已完成同步 <!-- ad-turn:s-crlf:1 -->',
+ ].join('\r\n');
+ const crlfGroups = aiRecordGroups(crlfNote);
+ assert.equal(crlfGroups.length, 1);
+ assert.equal(crlfGroups[0].key, 'ad-crlf-rec');
+ assert.deepEqual(crlfGroups[0].records, [1]);
 }
+});

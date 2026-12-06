@@ -106,7 +106,7 @@ export function inferDreamProjectName(dream, text = "", evidence = []) {
 }
 
 export async function writeDreamEntry(dream, memory, evidence = [], state = "有效") {
-  const taken = new Set((await listDreamEntryPaths(dream)).map((p) => p.split("/").pop().replace(/\.md$/, "")));
+  const taken = new Set((await listDreamEntryPaths(dream)).map((p) => p.split("/").pop().replace(/\.md$/i, "").toLowerCase()));
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(memory.date || "")) ? memory.date : new Date().toISOString().slice(0, 10);
   const name = memoryFileName({
     date,
@@ -443,7 +443,7 @@ export async function archiveDeprecatedDreamEntries(dream, { days, dryRun = fals
   if (!candidates.length || dryRun) {
     return { checked: entries.length, archived: candidates.length, paths: candidates.map((e) => e.path), dryRun };
   }
-  const taken = new Set((await listDreamArchivedPaths(dream)).map((p) => p.split("/").pop().replace(/\.md$/, "")));
+  const taken = new Set((await listDreamArchivedPaths(dream)).map((p) => p.split("/").pop().replace(/\.md$/i, "").toLowerCase()));
   const moved = [];
   const logItems = [];
   dream._suppressWatch = true;
@@ -453,10 +453,10 @@ export async function archiveDeprecatedDreamEntries(dream, { days, dryRun = fals
       const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(entry.path);
       if (!file) continue;
       await clearDreamConflictEdges(dream, entry.path);
-      const base = entry.path.split("/").pop().replace(/\.md$/, "");
+      const base = entry.path.split("/").pop().replace(/\.md$/i, "");
       let targetBase = base;
-      for (let n = 2; taken.has(targetBase); n++) targetBase = `${base}-${n}`;
-      taken.add(targetBase);
+      for (let n = 2; taken.has(targetBase.toLowerCase()); n++) targetBase = `${base}-${n}`;
+      taken.add(targetBase.toLowerCase());
       const nextPath = `${dream.archiveDir}/${targetBase}.md`;
       await moveDreamVaultFile(dream, file, nextPath);
       moved.push({ from: entry.path, to: nextPath, id: entry.id, text: entry.text });
@@ -484,10 +484,10 @@ export async function restoreArchivedDreamEntry(dream, archivePath, { reactivate
   if (!p.startsWith(`${dream.archiveDir}/`)) throw new Error(t("只能恢复归档目录中的记忆文件"));
   const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(p);
   if (!file) throw new Error(t("找不到要恢复的归档记忆"));
-  const taken = new Set((await listDreamEntryPaths(dream)).map((x) => x.split("/").pop().replace(/\.md$/, "")));
-  const base = p.split("/").pop().replace(/\.md$/, "");
+  const taken = new Set((await listDreamEntryPaths(dream)).map((x) => x.split("/").pop().replace(/\.md$/i, "").toLowerCase()));
+  const base = p.split("/").pop().replace(/\.md$/i, "");
   let targetBase = base;
-  for (let n = 2; taken.has(targetBase); n++) targetBase = `${base}-${n}`;
+  for (let n = 2; taken.has(targetBase.toLowerCase()); n++) targetBase = `${base}-${n}`;
   const nextPath = `${dream.dir}/${targetBase}.md`;
   dream._suppressWatch = true;
   try {
@@ -518,9 +518,11 @@ export async function migrateDreamToStore(dream) {
     await writeDreamEntry(dream, { id: e.id, kind: e.kind, text: e.text }, sources, e.state);
     added++;
   }
-  const first = legacy.length ? Math.min(...legacy.map((e) => e.line)) : text.split("\n").length;
+  const norm = String(text || "").replace(/\r\n/g, "\n");
+  const lines = norm.split("\n");
+  const first = legacy.length ? Math.min(...legacy.map((e) => e.line)) : lines.length;
   // 前言只留人工内容：顺手清掉条目搬走后变成孤儿的日期小标题。
-  const preamble = text.split("\n").slice(0, first).filter((l) => !/^## \d{4}-\d{2}-\d{2}T/.test(l)).join("\n").trimEnd();
+  const preamble = lines.slice(0, first).filter((l) => !/^## \d{4}-\d{2}-\d{2}T/.test(l)).join("\n").trimEnd();
   const rest = preamble || "# Agent Deck 长期记忆";
   dream.cfg.store = "files";
   await resolveKernelContext(dream.plugin).host.saveSettings();

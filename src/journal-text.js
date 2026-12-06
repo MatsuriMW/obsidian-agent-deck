@@ -30,7 +30,7 @@ export function togglePinMarker(line) {
 }
 
 export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
-export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*$/;
+export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*\r?$/;
 export const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
 
 const TASK_KW_LEAD_RE = new RegExp(`^\\s*(?:${TASK_KWS})\\s+`, "i");
@@ -74,11 +74,11 @@ export function summarizeAutoTitle(raw, max = 22) {
     .replace(/https?:\/\/[^\s，,。；;）)]+/gi, " ")
     .trim();
 
-  const pathMatch = /(?:\/Users\/|~\/)(?:[^\s/\\]|\\ )+\/([A-Za-z0-9._\u4e00-\u9fa5-]+)\/?/.exec(s);
+  const pathMatch = /(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:(?:[^\s/\\]|\\ )+[\\/])*([A-Za-z0-9._\u4e00-\u9fa5-]+)[\\/]?/.exec(s);
   const pathBase = pathMatch ? pathMatch[1] : "";
   s = s
-    .replace(/(?:仓库|项目|目录|路径|位置|文件)[：:]\s*(?:\/Users\/|~\/)(?:[^\s，,。；;）)]|\\ )+/g, " ")
-    .replace(/(?:\/Users\/|~\/)(?:[^\s，,。；;）)]|\\ )+/g, " ")
+    .replace(/(?:仓库|项目|目录|路径|位置|文件)[：:]\s*(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
+    .replace(/(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
     .replace(/[（(][^）)]{14,}[）)]/g, " ")
     .replace(/[，,。；;]\s*(?:位置在|路径在|目录在|地址在|文件在|它位于|位于|顺着|有问题问我).*$/i, "")
     .replace(/^(?:你好|哈喽|嗨|请问|麻烦|请帮我|帮我|请你|我想让你|我想|我要|咱们|我们|现在|再|先|顺便|另外|还有)(?:先|再)?(?:把|给|对)?\s*/i, "")
@@ -306,7 +306,7 @@ const usableTail = (sentence) => {
 const DIRECTIVE_RE = /(?:^|[，。；:：])\s*(?:请|帮我|麻烦|你|先|能|可以|可否)?\s*[^，。；:：]{0,10}?(?:发|改|修|加|删|做|写|跑|装|实现|部署|查|检查|优化|补|拉|提交|生成|换成)/;
 const ASK_QUESTION_RE = /[？?]\s*$|吗\s*$|(?:为什么|为何|是什么|什么是|怎么|如何|区别|原理|本质|机制|是否|有没有|能不能|可不可以)/;
 // 回复里只有这些才是「真的动手」的证据；中文动词（改完、修好）在问答里也常见，不能当证据。
-const CODE_EVIDENCE_RE = /```|(?:^|\s)(?:npm|pnpm|yarn|git|node|obsidian)\s|\bsrc\/|\.(?:js|mjs|ts|tsx|json|css)\b|\/Users\/|~\/|(?:测试通过|构建通过|已提交)/;
+const CODE_EVIDENCE_RE = /```|(?:^|\s)(?:npm|pnpm|yarn|git|node|obsidian)\s|\bsrc[\\/]|\.(?:js|mjs|ts|tsx|json|css)\b|\/Users\/|~\/|[A-Za-z]:[\\/]|(?:测试通过|构建通过|已提交)/;
 
 export function conclusionKind(ask = "", said = "") {
   const question = String(ask || "").trim();

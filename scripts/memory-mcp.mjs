@@ -10,7 +10,7 @@ import fs3 from "node:fs";
 import path3 from "node:path";
 
 // src/outline.js
-var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
+var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
 var TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 var MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 function width(line) {
@@ -23,7 +23,7 @@ function fencedLines(lines) {
   let fence = "";
   let size = 0;
   for (let n = 0; n < lines.length; n++) {
-    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(lines[n]);
+    const m = /^\s*(`{3,}|~{3,})([^\r]*)\r?$/.exec(lines[n]);
     if (fence || m) out.add(n);
     if (m && !fence) {
       fence = m[1][0];
@@ -77,7 +77,8 @@ function parseFrontmatterBlock(lines = []) {
   }
   const meta = {};
   let activeKey = "";
-  for (const line of lines.slice(1, fmEnd - 1)) {
+  for (const rawLine of lines.slice(1, fmEnd - 1)) {
+    const line = String(rawLine || "").replace(/\r$/, "");
     const m = /^([A-Za-z_][\w-]*):(?:\s*(.*))?$/.exec(line);
     if (m) {
       const key = m[1].toLowerCase();
@@ -346,7 +347,7 @@ function normalizeExcludedDirs(dirs = []) {
   const list = Array.isArray(dirs) ? dirs : String(dirs || "").split(/[\n,;]+/);
   return list.map((d) => String(d || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
 }
-function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = false } = {}) {
+function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
   const rawNorm = String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!rawNorm) return false;
   const norm = caseInsensitive ? rawNorm.toLowerCase() : rawNorm;
@@ -364,7 +365,7 @@ function stripLinkWrap(raw) {
 }
 function memoryDomainName(value) {
   if (typeof value !== "string") return "";
-  return stripLinkWrap(value.trim()).split("/").pop().replace(/\.md$/i, "").replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
+  return stripLinkWrap(value.trim()).replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").replace(/[<>\r\n]+/g, " ").trim().slice(0, 40);
 }
 function memoryDomainKey(value) {
   return normalizeProjectKey(memoryDomainName(value));
@@ -1027,6 +1028,118 @@ import { fileURLToPath } from "node:url";
 // src/memory-store.js
 import { createHash } from "crypto";
 
+// src/platform.js
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
+  let s = String(raw || "");
+  if (trim) s = s.trim();
+  if (!s) return "";
+  if (/^\\\\\?\\UNC\\/i.test(s)) {
+    const prefix = uncStyle === "posix" ? "//" : "\\\\";
+    return prefix + s.slice(8);
+  }
+  if (/^\/\/\?\/UNC\//i.test(s)) {
+    const prefix = uncStyle === "native" ? "\\\\" : "//";
+    return prefix + s.slice(8);
+  }
+  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
+}
+function stripWinPrefix(raw) {
+  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
+}
+function expandHome(raw, homeDir = os.homedir()) {
+  const s = String(raw || "");
+  if (!s || !homeDir) return s;
+  return s.replace(/^~(?=[\\/]|$)/, homeDir);
+}
+function realPathSafe(p) {
+  const clean = stripWinPrefix(p);
+  try {
+    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
+  } catch {
+    return path.resolve(clean);
+  }
+}
+function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
+  const explicitHome = String(homeDir || "").trim();
+  if (explicitHome) return path.join(explicitHome, ".agent-deck");
+  const override = String(env?.AGENT_DECK_HOME || "").trim();
+  if (override) return path.resolve(expandHome(override, os.homedir()));
+  return path.join(os.homedir(), ".agent-deck");
+}
+var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function defaultSleepSync(ms) {
+  if (!(ms > 0)) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    return;
+  } catch {
+  }
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+  }
+}
+function retryWinSync(fn, { maxRetries = 8, delayMs = 25, sleepSync = null } = {}) {
+  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      lastErr = err;
+      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
+      sleep(delayMs * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+function renameWithRetrySync(src, dst, {
+  maxRetries = 8,
+  delayMs = 25,
+  renameSync = fs.renameSync,
+  sleepSync = null
+} = {}) {
+  return retryWinSync(() => renameSync(src, dst), { maxRetries, delayMs, sleepSync });
+}
+function stripControlChars(raw, replacement = " ") {
+  const rep = String(replacement ?? "");
+  return Array.from(String(raw ?? ""), (ch) => ch.charCodeAt(0) < 32 ? rep : ch).join("");
+}
+function guardWinReservedFilename(stem = "") {
+  const s = String(stem || "").replace(/[. ]+$/g, "").trim();
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s) ? `${s}_` : s;
+}
+function writeAtomicSync(filePath, data, modeOrOpts) {
+  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
+  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (Buffer.isBuffer(data)) {
+      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
+    } else {
+      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
+    }
+    if (mode && process.platform !== "win32") {
+      try {
+        fs.chmodSync(tmp, mode);
+      } catch {
+      }
+    }
+    renameWithRetrySync(tmp, filePath);
+  } finally {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+    }
+  }
+}
+function isTestRuntime() {
+  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
+}
+
 // src/memory-graph.js
 var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
   "ai",
@@ -1167,12 +1280,17 @@ function deriveShortMemoryTitle(text = "", max = 22) {
   for (let pass = 0; pass < 2; pass++) {
     for (const re of prefixes) s = s.replace(re, "").trim();
   }
-  s = s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  s = Array.from(s, (ch) => ch.charCodeAt(0) < 32 ? " " : ch).join("").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return "\u8BB0\u5FC6";
   const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
+  const finalizeTitle = (rawTitle) => {
+    const clean = String(rawTitle || "").replace(trailingRe, "").replace(/\.+$/, "").trim();
+    if (!clean) return "\u8BB0\u5FC6";
+    return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(clean) ? `${clean}_` : clean;
+  };
   const chars = [...s];
   if (chars.length <= max) {
-    return s.replace(trailingRe, "") || "\u8BB0\u5FC6";
+    return finalizeTitle(s);
   }
   const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
   const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
@@ -1196,8 +1314,8 @@ function deriveShortMemoryTitle(text = "", max = 22) {
     }
   }
   if (clauseCut >= 9) {
-    const picked = chars.slice(0, clauseCut).join("").replace(trailingRe, "").trim();
-    if (picked) return picked;
+    const picked = finalizeTitle(chars.slice(0, clauseCut).join(""));
+    if (picked && picked !== "\u8BB0\u5FC6") return picked;
   }
   let cut = chars.slice(0, max).join("");
   if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
@@ -1215,7 +1333,7 @@ function deriveShortMemoryTitle(text = "", max = 22) {
   }
   const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
   if ([...strippedDangling].length >= 6) cut = strippedDangling;
-  return cut.replace(trailingRe, "").trim() || "\u8BB0\u5FC6";
+  return finalizeTitle(cut);
 }
 function normKey(value) {
   return String(value || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
@@ -1346,7 +1464,7 @@ function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Ma
     if (added >= limit) break;
     const entry = byId.get(id);
     if (!entry) continue;
-    const selfLabel = String(entry.path || "").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    const selfLabel = String(entry.path || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
     const pk = entry.id || entryRefKeys(entry)[0];
     for (const child of extendedBy.get(pk) || []) {
       if (added >= limit) break;
@@ -1902,108 +2020,6 @@ function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
   };
 }
 
-// src/platform.js
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
-function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
-  let s = String(raw || "");
-  if (trim) s = s.trim();
-  if (!s) return "";
-  if (/^\\\\\?\\UNC\\/i.test(s)) {
-    const prefix = uncStyle === "posix" ? "//" : "\\\\";
-    return prefix + s.slice(8);
-  }
-  if (/^\/\/\?\/UNC\//i.test(s)) {
-    const prefix = uncStyle === "native" ? "\\\\" : "//";
-    return prefix + s.slice(8);
-  }
-  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
-function stripWinPrefix(raw) {
-  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
-}
-function expandHome(raw, homeDir = os.homedir()) {
-  const s = String(raw || "");
-  if (!s || !homeDir) return s;
-  return s.replace(/^~(?=[\\/]|$)/, homeDir);
-}
-function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
-  try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
-  } catch {
-    return path.resolve(clean);
-  }
-}
-function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
-  const explicitHome = String(homeDir || "").trim();
-  if (explicitHome) return path.join(explicitHome, ".agent-deck");
-  const override = String(env?.AGENT_DECK_HOME || "").trim();
-  if (override) return path.resolve(expandHome(override, os.homedir()));
-  return path.join(os.homedir(), ".agent-deck");
-}
-var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
-function defaultSleepSync(ms) {
-  if (!(ms > 0)) return;
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-    return;
-  } catch {
-  }
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-  }
-}
-function renameWithRetrySync(src, dst, {
-  maxRetries = 8,
-  delayMs = 25,
-  renameSync = fs.renameSync,
-  sleepSync = null
-} = {}) {
-  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
-  let lastErr = null;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      renameSync(src, dst);
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
-      sleep(delayMs * (attempt + 1));
-    }
-  }
-  throw lastErr;
-}
-function writeAtomicSync(filePath, data, modeOrOpts) {
-  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
-  const tmp = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    if (Buffer.isBuffer(data)) {
-      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
-    } else {
-      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
-    }
-    if (mode && process.platform !== "win32") {
-      try {
-        fs.chmodSync(tmp, mode);
-      } catch {
-      }
-    }
-    renameWithRetrySync(tmp, filePath);
-  } finally {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-    }
-  }
-}
-function isTestRuntime() {
-  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
-}
-
 // src/context-core/config.js
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
@@ -2062,7 +2078,7 @@ function isCaseInsensitiveFs(dirPath) {
 }
 function readVaultFileStrict(vaultRoot, relPath, { realVault = "" } = {}) {
   const rootReal = realVault || realPathSafe(vaultRoot);
-  const parts = String(relPath || "").split("/").filter(Boolean);
+  const parts = String(relPath || "").replace(/\\/g, "/").split("/").filter(Boolean);
   let cur = rootReal;
   for (const seg of parts) {
     if (seg === "." || seg === "..") throw new Error(`\u975E\u6CD5\u8DEF\u5F84\u6BB5\uFF1A${relPath}`);
@@ -2226,8 +2242,9 @@ function parseProjectGlossary(raw) {
   return entries.filter(({ definition }) => definition);
 }
 function defaultProjectGlossaryPath(project) {
-  const name = String(project || "").trim();
-  return name && name !== "." && name !== ".." && !/[\\/:*?"<>|#[\]\r\n]/.test(name) ? `Projects/${name}/\u672F\u8BED\u8868.md` : "";
+  const name = stripControlChars(String(project || "").trim(), "").replace(/\.+$/, "");
+  if (!name || name === "." || name === ".." || /[\\/:*?"<>|#[\]\r\n]/.test(name)) return "";
+  return `Projects/${guardWinReservedFilename(name)}/\u672F\u8BED\u8868.md`;
 }
 function projectReader(vault, project, opts) {
   if (!vault || !project) return null;
@@ -2239,9 +2256,10 @@ function projectReader(vault, project, opts) {
   if (!vault || !fallback) return null;
   const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
   const read = (rel) => {
-    if (!rel || /^Agent Deck[\\/]/i.test(rel) || isPathExcluded(rel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    const cleanRel = String(rel || "").replace(/\\/g, "/");
+    if (!cleanRel || /^Agent Deck\//i.test(cleanRel) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
     try {
-      return readVaultFileStrict(vault, rel);
+      return readVaultFileStrict(vault, cleanRel);
     } catch {
       return null;
     }
@@ -2277,7 +2295,8 @@ function loadProjectGlossary(vault, name, opts = {}) {
   const { project, fallback, read } = reader;
   const link = projectProperty(vault, project, read, (lines) => lines.slice(1, frontmatterEnd(lines)).map((line) => /^glossary:\s*["']?\[\[([^\]#|]+)\]\]["']?\s*$/.exec(line)?.[1]).find(Boolean));
   if (link === null) return null;
-  const path10 = link ? link.endsWith(".md") ? link : `${link}.md` : fallback;
+  const cleanLink = link ? String(link).replace(/\\/g, "/") : "";
+  const path10 = cleanLink ? /\.md$/i.test(cleanLink) ? cleanLink : `${cleanLink}.md` : fallback;
   const raw = read(path10);
   if (raw == null || isPrivateFrontmatter(raw)) return null;
   return { path: path10, project, entries: parseProjectGlossary(raw) };
@@ -2623,7 +2642,7 @@ function buildIndexes(entries = []) {
     const clean = stripLink(raw);
     if (!clean) return null;
     if (/^m-[a-f0-9]+$/i.test(clean) && byId.has(clean)) return byId.get(clean);
-    const base = clean.split("/").pop();
+    const base = clean.split(/[\\/]/).pop();
     return byId.get(clean) || byName.get(base) || null;
   };
   for (const e of entries) {
@@ -2874,7 +2893,7 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   const exact = entries.find((e) => samePath(path4.resolve(e.path), abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => e.name === path4.basename(relWant)) || null;
+  return entries.find((e) => samePath(e.name, path4.basename(relWant))) || null;
 }
 var formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
@@ -3262,7 +3281,7 @@ function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}
   if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
@@ -3295,7 +3314,7 @@ function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries
   if (!fs5.existsSync(ftsFile)) return true;
   let db = null;
   try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
     db.exec("PRAGMA busy_timeout = 3000;");
     const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
     if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
@@ -3337,7 +3356,7 @@ function syncFtsIndex(ftsFile, {
   const sqlite = loadNodeSqlite();
   if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
   fs5.mkdirSync(path6.dirname(ftsFile), { recursive: true });
-  const db = new sqlite.DatabaseSync(ftsFile);
+  const db = new sqlite.DatabaseSync(ftsFile, { timeout: 5e3 });
   let syncedCount = 0;
   let skippedUnreadable = 0;
   try {
@@ -3500,9 +3519,19 @@ function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null } = {}) 
   const ftsTerms = all.filter((t) => t.text.length >= 3);
   const shortTerms = all.filter((t) => t.text.length > 0 && t.text.length < 3);
   const pathAllowed = typeof filterPath === "function" ? filterPath : null;
-  const db = new sqlite.DatabaseSync(ftsFile, { readOnly: true });
-  db.exec("PRAGMA busy_timeout = 3000;");
+  let db = null;
   try {
+    try {
+      db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000;");
+    } catch {
+      try {
+        db?.close();
+      } catch {
+      }
+      db = new sqlite.DatabaseSync(ftsFile, { timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
+    }
     if (ftsTerms.length) {
       const sql = `
         SELECT path,
@@ -3599,7 +3628,10 @@ ${r.body || ""}`.toLowerCase();
   } catch {
     return [];
   } finally {
-    db.close();
+    try {
+      db?.close();
+    } catch {
+    }
   }
 }
 
@@ -3699,7 +3731,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
       }
     }
   }
-  const baseName = path7.posix.basename(relPath, ".md");
+  const baseName = relPath.replace(/^.*\//, "").replace(/\.md$/i, "");
   return {
     path: relPath,
     name: baseName,
@@ -3927,7 +3959,7 @@ function loadVaultIndex(vault, {
       privateCount++;
       privatePaths.add(rel);
       privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(path7.posix.basename(rel, ".md").toLowerCase());
+      privateLowerNames.add(rel.replace(/^.*\//, "").replace(/\.md$/i, "").toLowerCase());
       continue;
     }
     if (entry.isGenerated) {
@@ -5545,4 +5577,4 @@ export {
   startStdioLoop
 };
 
-export const ASSET_VERSION = 20;
+export const ASSET_VERSION = 21;

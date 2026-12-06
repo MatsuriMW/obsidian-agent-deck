@@ -417,3 +417,36 @@ test("mcp-clients B9: readTomlServer 遇到含方括号 ] 的 TOML 字符串路�
     "D:\\Vaults\\[main]",
   ]);
 });
+
+test("mcp-clients Windows drive-letter case & backslash variants stay connected on win32 simulation", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-mcp-win-case-"));
+  try {
+    const home = path.join(tmp, "home");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude.json"), JSON.stringify({
+      mcpServers: {
+        [MCP_SERVER_NAME]: {
+          command: "node.exe",
+          args: [
+            "C:\\tools\\agent-deck\\memory-mcp.mjs",
+            "--vault",
+            "D:\\Vaults\\MyNotes\\",
+            "--config-dir",
+            ".obsidian",
+          ],
+        },
+      },
+    }));
+    const list = listMcpClients({
+      vaultPath: "d:/vaults/mynotes",
+      mcpScript: "c:/tools/agent-deck/memory-mcp.mjs",
+      configDir: ".obsidian",
+      homeDir: home,
+      platform: "win32",
+    });
+    const cc = list.find((c) => c.id === "claude-code");
+    assert.equal(cc.status, "connected");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

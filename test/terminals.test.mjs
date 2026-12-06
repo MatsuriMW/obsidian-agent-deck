@@ -1,3 +1,4 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -6,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { TERMINAL_REGISTRY, TERMINAL_NAME, getTerminalOptions, createTerminalController } from '../src/terminals.js';
 
+test("terminals", async () => {
 function decodeWindowsCommand(encoded) {
   const script = Buffer.from(encoded, 'base64').toString('utf16le');
   assert.ok(script.includes("'/d /s /k \"' + $command + '\"'"));
@@ -456,3 +458,15 @@ if (process.platform === 'win32') {
   assert.ok(calls.some(([b, a]) => b === '/usr/bin/open' && a.includes('com.github.wez.wezterm')));
   console.log('PASS focusCliSession tmux and wezterm');
 }
+
+// Windows `Path` casing in plain env objects (#11)
+{
+  const ctrl = createTerminalController({
+    platform: 'win32',
+    home: () => 'C:\\Users\\Alice',
+    env: { Path: 'C:\\Tools;C:\\Windows\\System32' },
+    existsSync: (p) => p === 'C:\\Tools\\wt.exe',
+  });
+  assert.equal(ctrl.findBin('wt.exe'), 'C:\\Tools\\wt.exe');
+}
+});

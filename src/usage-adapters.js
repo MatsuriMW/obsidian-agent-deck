@@ -24,8 +24,10 @@ import { discoverChatCutSessionsAsync, parseChatCutChatAsync } from "./adapters/
 import { hermesDbPaths, hermesDbPathsAsync } from "./drivers/hermes.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
-import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-sync.js";
-import { hasSqliteMagicHeader, hasSqliteMagicHeaderAsync, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
+import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
+import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";
+
+export { discoverCustomSqliteDbs };
 
 export {
   t3CodeDataDir,
@@ -193,49 +195,6 @@ function commitParsedSession(usage, fc, { previous, key, sid, clientTitle = fals
   }
 }
 
-const CUSTOM_SQLITE_SKIP_DIRS = new Set([
-  ".git", "node_modules", "Cache", "GPUCache", "Code Cache", "Crashpad",
-  "IndexedDB", "Local Storage", "Session Storage", "Service Worker",
-  "blob_storage", "WebStorage", "DawnCache", "DawnGraphiteCache",
-  "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "Extensions",
-  "Partitions", "Dictionaries", "Network", "Shared Dictionary",
-]);
-
-export function discoverCustomSqliteDbs(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
-  const clean = String(targetPath || "").trim();
-  if (!clean) return [];
-  const isDbFile = (name) => {
-    const base = path.basename(name).toLowerCase();
-    return /\.(?:db|sqlite|sqlite3)$/i.test(base)
-      && !/(?:-wal|-shm|-journal)$/i.test(base)
-      && !SKIP_SQLITE_NAMES.has(base);
-  };
-  try {
-    const st = fs.statSync(clean);
-    if (st.isFile()) return (isDbFile(clean) && hasSqliteMagicHeader(clean)) ? [clean] : [];
-    if (!st.isDirectory()) return [];
-  } catch {
-    return [];
-  }
-  const out = [];
-  const walk = (dir, depth) => {
-    if (out.length >= maxFiles) return;
-    let ents;
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const ent of ents) {
-      if (out.length >= maxFiles) return;
-      const abs = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (!CUSTOM_SQLITE_SKIP_DIRS.has(ent.name) && depth > 0) walk(abs, depth - 1);
-      } else if (ent.isFile() && isDbFile(ent.name) && hasSqliteMagicHeader(abs)) {
-        out.push(abs);
-      }
-    }
-  };
-  walk(clean, maxDepth);
-  return out;
-}
-
 export function desktopDatabases(settings = null) {
   const t3Dir = t3CodeDataDir();
   const t3V2 = path.join(t3Dir, "statev2.sqlite");
@@ -267,41 +226,6 @@ export function desktopDatabases(settings = null) {
     if (fs.existsSync(db)) dbs.push([db, agent]);
   }
   return dbs;
-}
-
-async function discoverCustomSqliteDbsAsync(targetPath, { maxDepth = 4, maxFiles = 20 } = {}) {
-  const clean = String(targetPath || "").trim();
-  if (!clean) return [];
-  const isDbFile = (name) => {
-    const base = path.basename(name).toLowerCase();
-    return /\.(?:db|sqlite|sqlite3)$/i.test(base)
-      && !/(?:-wal|-shm|-journal)$/i.test(base)
-      && !SKIP_SQLITE_NAMES.has(base);
-  };
-  try {
-    const st = await fsp.stat(clean);
-    if (st.isFile()) return (isDbFile(clean) && await hasSqliteMagicHeaderAsync(clean)) ? [clean] : [];
-    if (!st.isDirectory()) return [];
-  } catch {
-    return [];
-  }
-  const out = [];
-  const walk = async (dir, depth) => {
-    if (out.length >= maxFiles) return;
-    let ents;
-    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const ent of ents) {
-      if (out.length >= maxFiles) return;
-      const abs = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (!CUSTOM_SQLITE_SKIP_DIRS.has(ent.name) && depth > 0) await walk(abs, depth - 1);
-      } else if (ent.isFile() && isDbFile(ent.name) && await hasSqliteMagicHeaderAsync(abs)) {
-        out.push(abs);
-      }
-    }
-  };
-  await walk(clean, maxDepth);
-  return out;
 }
 
 export async function desktopDatabasesAsync(settings = null) {

@@ -1,7 +1,9 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } from '../src/organize-journal.js';
 import { taskLineAt } from '../src/journal.js';
 
+test("organize journal", async () => {
 const sid = '11111111-2222-3333-4444-555555555555';
 
 {
@@ -297,3 +299,4 @@ assert.equal(taskLineAt(['', '- TODO 孤立'], 0), -1, 'a blank line has no bloc
 }
 
 console.log('PASS journal layout: finished band on top, rule, grouped AI log, rule, user notes; front matter, fences, nesting and idempotence preserved');
+});

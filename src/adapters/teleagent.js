@@ -7,8 +7,9 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { osLocalAppDataDir, stripWinLongPrefix } from "../platform.js";
 
-const slashes = (value) => String(value || "").replace(/\\/g, "/").replace(/\/+$/, "");
+const slashes = (value) => stripWinLongPrefix(value, { trim: true }).replace(/\\/g, "/").replace(/\/+$/, "");
 
 // 数据根目录。顺序：SUPER_AGENT_APP_DATA_DIR → <LOCALAPPDATA>/TeleAgent（仅当里面有 users/）→ ~/.local/share/TeleAgent
 export function teleAgentHome(env = process.env, platform = process.platform, homeDir = os.homedir()) {
@@ -17,7 +18,7 @@ export function teleAgentHome(env = process.env, platform = process.platform, ho
   const fallback = slashes(path.join(homeDir, ".local", "share", "TeleAgent"));
   const candidates = [];
   if (platform === "win32") {
-    const localAppData = slashes(env.LOCALAPPDATA || "");
+    const localAppData = slashes(osLocalAppDataDir({ homeDir, platform, env }));
     if (localAppData) candidates.push(`${localAppData}/TeleAgent`);
   }
   candidates.push(fallback);

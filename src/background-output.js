@@ -4,13 +4,14 @@ import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 import { t } from "./i18n.js";
+import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const BACKGROUND_INLINE_LIMIT = 500;
 
 // Remove note locators and plugin bookkeeping, preserving code and working links.
 export function cleanBackgroundText(raw, job = {}) {
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const lines = normalizeEol(raw).split("\n");
   const fenced = J.fencedLines(lines);
   return lines.flatMap((line, i) => {
     if (fenced.has(i)) return [line];
@@ -53,10 +54,10 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   const reply = cleanBackgroundText(round.said, job);
   if ([...reply].length <= BACKGROUND_INLINE_LIMIT) return reply;
   const question = backgroundQuestion(job, round);
-  const title = cleanBackgroundText(job.name || "问答", job).split("\n")[0].replace(/^#+\s*/, "");
-  const name = title.replace(/[\\/:*?"<>|[\]#^]/g, "-").slice(0, 70) || "问答";
+  const title = cleanBackgroundText(job.name || "问答", job).split(/\r?\n/)[0].replace(/^#+\s*/, "");
+  const name = sanitizeFilename(title, { fallback: "问答", maxLen: 70 });
   const n = round.n || 1, files = (job.backgroundFiles ||= {}), prior = files[n];
-  const hash = text => createHash("sha256").update(text).digest("hex");
+  const hash = text => createHash("sha256").update(normalizeEol(text)).digest("hex");
   const suffix = hash(job.sessionId || job.id).slice(0, 10);
   const path = prior?.path || `Agent Deck/Answers/${name}-${suffix}-${n}.md`;
   const body = `# ${title}\n\n## 问题\n\n${question}\n\n## 回答\n\n${reply}\n`;
@@ -75,6 +76,9 @@ export async function saveBackgroundAnswer(plugin, job, round) {
 }
 
 export function clearBackgroundPending(text, job, round) {
+  const src = String(text || "");
+  const eol = detectEol(src);
   const markers = [J.sessionMarker('summary-pending', job.sessionId, round), `<!-- ad-summary-pending:${job.sessionId}:${round} -->`];
-  return text.split('\n').filter((line, i, lines) => !(markers.some(marker => line.endsWith(marker)) && /^\s*[-*+] ⏳ 第\d+轮：总结暂未生成 /.test(line) && !J.hasDescendants(lines, i))).join('\n');
+  const out = normalizeEol(src).split('\n').filter((line, i, lines) => !(markers.some(marker => line.endsWith(marker)) && /^\s*[-*+] ⏳ 第\d+轮：总结暂未生成 /.test(line) && !J.hasDescendants(lines, i))).join('\n');
+  return restoreEol(out, eol);
 }

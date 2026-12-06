@@ -751,7 +751,7 @@ export function renderAIRecords(el, plugin, ctx) {
     cleanups.push(() => code.classList.remove("ad-block-id-hidden"));
   }
   const section = ctx?.getSectionInfo?.(el);
-  const srcLines = section?.text ? section.text.split("\n") : [];
+  const srcLines = section?.text ? section.text.replace(/\r\n/g, "\n").split("\n") : [];
   const srcGroups = section?.text ? aiRecordGroups(section.text, ids) : [];
   const agentNames = resolveKernelContext(plugin).tracking.agentShortNames || null;
   let sidsByBlock = null;

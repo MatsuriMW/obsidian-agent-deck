@@ -26,7 +26,7 @@ export function threadAt(lines, line) {
 
 // 手写优先：直接补一行空的 `✍️ 答：`，把光标放进去，不弹任何东西。
 export function insertReplySlot(plugin, editor) {
-  const lines = editor.getValue().split("\n");
+  const lines = editor.getValue().split(/\r?\n/);
   const info = resolveKernelContext(plugin).delegation.threadAt(lines, editor.getCursor().line);
   if (!info?.question) return resolveKernelContext(plugin).host.notice(t("这一块里还没有 ❓ 提问"));
   const slot = answerSlot(lines, info.question.line);
@@ -47,10 +47,10 @@ export async function replyToQuestion(plugin, path, editor, { line } = {}) {
     const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
     const ed = sourceView?.editor || editor;
     if (!ed) return resolveKernelContext(plugin).host.notice(t("请先打开这篇笔记"));
-    lines = ed.getValue().split("\n");
+    lines = ed.getValue().split(/\r?\n/);
     atLine = ed.getCursor().line;
   } else {
-    lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+    lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   }
   const info = resolveKernelContext(plugin).delegation.threadAt(lines, atLine);
   if (!info) return resolveKernelContext(plugin).host.notice(t("把光标放在要回复的那一条任务里"));
@@ -72,7 +72,7 @@ export async function replyToQuestion(plugin, path, editor, { line } = {}) {
 
 // 老数据兼容：把已经写好的 ❓ / ✍️ 补上块号（幂等，可对有历史问答的笔记跑一遍）。
 export async function anchorThread(plugin, path, editor) {
-  const lines = editor.getValue().split("\n");
+  const lines = editor.getValue().split(/\r?\n/);
   const block = blockAt(lines, editor.getCursor().line);
   if (!block) return resolveKernelContext(plugin).host.notice(t("把光标放在要补块号的那一条任务里"));
   const blockId = J.blockIdOf(lines[block.start]);
@@ -116,7 +116,7 @@ export async function openReplySource(plugin, item) {
   const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(item.path);
   if (!file) return resolveKernelContext(plugin).host.notice(t("这篇笔记不在了"));
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(item.path, "", false);
-  const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split("\n");
+  const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split(/\r?\n/);
   const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
   if (at < 0) return;
   const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(item.path);
@@ -130,7 +130,7 @@ export async function openReplySource(plugin, item) {
 
 // 信箱里提交回答：和笔记里写 ✍️ 答 走同一条路。
 export async function submitInboxReply(plugin, item, answer, { continueSession = false } = {}) {
-  const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split("\n");
+  const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split(/\r?\n/);
   const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
   if (at < 0) {
     resolveKernelContext(plugin).host.settings.replyInbox = inboxRemove(resolveKernelContext(plugin).host.settings.replyInbox || [], item);
@@ -146,7 +146,7 @@ export async function submitInboxReply(plugin, item, answer, { continueSession =
 
 // 复制 `[[笔记#^ad-q-…]]`：别的笔记、会话、Linear 里都能直接指到这一问。
 export async function copyQuestionRef(plugin, path, thread) {
-  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   const blockId = J.blockIdOf(lines[thread.block.start] || "");
   const seed = `${path}|${blockId}|${thread.question.text}`;
   const id = thread.question.id || makeQuestionId(seed);
@@ -160,7 +160,7 @@ export async function copyQuestionRef(plugin, path, thread) {
 export async function applyReply(plugin, path, atLine, { questionText = "", answer = "", continueSession = false } = {}) {
   if (!String(answer || "").trim()) return false;
   const before = await resolveKernelContext(plugin).host.readNote(path);
-  const lines = before.split("\n");
+  const lines = before.split(/\r?\n/);
   const block = blockAt(lines, atLine);
   const blockId = block ? J.blockIdOf(lines[block.start]) : "";
   const seed = `${path}|${blockId}|${questionText}`;
@@ -193,7 +193,7 @@ export async function applyReply(plugin, path, atLine, { questionText = "", answ
 
 // 续聊：回答当成下一轮的追问发给原来那个会话，不新开。
 export async function continueAfterReply(plugin, path, atLine, answer) {
-  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   const block = blockAt(lines, atLine);
   const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask(path, atLine, lines);
   const session = [...sessions].reverse().find((s) => resolveKernelContext(plugin).delegation.canContinueSession(s)) || sessions.at(-1);
@@ -220,10 +220,10 @@ export async function submitWrittenReply(plugin, path, editor, { line } = {}) {
     const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
     const ed = sourceView?.editor || editor;
     if (!ed) return resolveKernelContext(plugin).host.notice(t("请先打开这篇笔记"));
-    lines = ed.getValue().split("\n");
+    lines = ed.getValue().split(/\r?\n/);
     atLine = ed.getCursor().line;
   } else {
-    lines = (await resolveKernelContext(plugin).host.readNote(path)).split("\n");
+    lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
   }
   const block = blockAt(lines, atLine);
   if (!block) return resolveKernelContext(plugin).host.notice(t("把光标放在要续聊的那一条任务里"));

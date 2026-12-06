@@ -6,6 +6,7 @@ import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestAntigravityLine } from "../agent-ingestors.js";
 import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
+import { splitLines, stripBom } from "../platform.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,
@@ -15,7 +16,7 @@ import {
 
 function parseAntigravityConversation(source) {
   const messages = [];
-  for (const line of String(source || "").split("\n")) {
+  for (const line of splitLines(stripBom(source))) {
     if (!line || (!line.includes("USER_INPUT") && !line.includes("PLANNER_RESPONSE"))) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }

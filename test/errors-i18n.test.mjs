@@ -5,10 +5,12 @@
 // Chinese to an English UI. This walks those call shapes and requires the
 // literal to be wrapped in t().
 
+import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
+test("errors i18n", async () => {
 const root = path.join(import.meta.dirname, "..");
 const srcDir = path.join(root, "src");
 const CJK = /[\u4e00-\u9fff]/;
@@ -66,3 +68,4 @@ assert.equal(
 );
 
 console.log("PASS user-facing strings: every notice, thrown error and status message goes through t()");
+});

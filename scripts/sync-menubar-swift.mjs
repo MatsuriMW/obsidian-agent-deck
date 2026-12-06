@@ -44,6 +44,10 @@ export function syncMenuBarSwift(root = ROOT) {
   return prev !== next;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+const sameEntryFile = (a, b) => (process.platform === "win32"
+  ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+  : path.resolve(a) === path.resolve(b));
+
+if (process.argv[1] && sameEntryFile(process.argv[1], fileURLToPath(import.meta.url))) {
   syncMenuBarSwift();
 }

@@ -43,13 +43,9 @@ import {
   isCustomTrackingFormatJsonl,
   resolveCustomTrackingPath,
 } from "./custom-tracking.js";
-import {
-  listRemoteHosts,
-  remoteHostRoots,
-  resolveRemoteHostForPath,
-  syncRemoteHosts,
-} from "./remote-ssh-sync.js";
-import { SKIP_DIRS as CUSTOM_TRACKING_SKIP_DIRS } from "./adapters/generic-jsonl-sessions.js";
+import { listRemoteHosts, remoteHostRoots, resolveRemoteHostForPath } from "./remote-ssh-config.js";
+import { syncRemoteHosts } from "./remote-ssh-sync.js";
+import { isSkippedCustomDir, resolveDirEntryAsync } from "./adapters/generic-jsonl-sessions.js";
 import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museCacheDir } from "./adapters/muse-sessions.js";
 import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
@@ -85,6 +81,7 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
+import { expandHome, pathKey, splitLines, stripBom } from "./platform.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
   applyCodexTitles as applyCodexTitlesState,
@@ -344,9 +341,13 @@ export class AgentUsage {
     const add = (dir, agent) => { if (this.enabled(agent)) out.push([norm(dir), agent]); };
     add(path.join(h, ".claude/projects"), "claude");
     add(path.join(h, ".config/claude/projects"), "claude");
-    for (const d of String(process.env.CLAUDE_CONFIG_DIR || "").split(",").filter(Boolean)) add(path.join(d, "projects"), "claude");
-    add(process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, "sessions") : path.join(h, ".codex/sessions"), "codex");
-    add(process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, "archived_sessions") : path.join(h, ".codex/archived_sessions"), "codex");
+    for (const rawDir of String(process.env.CLAUDE_CONFIG_DIR || "").split(",")) {
+      const d = rawDir.trim();
+      if (d) add(path.join(expandHome(d, h), "projects"), "claude");
+    }
+    const codexHome = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, h) : path.join(h, ".codex");
+    add(path.join(codexHome, "sessions"), "codex");
+    add(path.join(codexHome, "archived_sessions"), "codex");
     add(path.join(h, ".workbuddy/projects"), "workbuddy");
     add(path.join(h, ".codebuddy/projects"), "workbuddy");
     add(path.join(h, ".dsh/sessions"), "dsh");
@@ -365,7 +366,12 @@ export class AgentUsage {
       add(dir, agent);
     }
     const seen = new Set();
-    return out.filter(([d]) => !seen.has(d) && seen.add(d));
+    return out.filter(([d]) => {
+      const k = pathKey(d);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   sinceMs() {
@@ -414,7 +420,7 @@ export class AgentUsage {
           if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
         }
         if (agent === "qoder") {
-          const base = path.basename(p).replace(/\.jsonl(\.zstd|\.zst)?$/, "");
+          const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
           const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
           if ([...this.files.keys()].some((k) => k.endsWith(`#${baseSid}`))) continue;
         }
@@ -426,7 +432,7 @@ export class AgentUsage {
         if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
         if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
         try {
-          if (agent === "dsh" || p.endsWith(".jsonl.zst") || p.endsWith(".jsonl.zstd")) await this.readZstdJsonl(p, agent, st, touched);
+          if (agent === "dsh" || /\.(?:zstd|zst)$/i.test(p)) await this.readZstdJsonl(p, agent, st, touched);
           else await this.readJsonl(p, agent, st, touched);
         } catch (e) {
           this.errors.push({ path: p, message: String((e && e.message) || e) });
@@ -475,25 +481,41 @@ export class AgentUsage {
   desktopDatabasesAsync() { return listDesktopDatabasesAsync(this.settings); }
   readDesktopDatabases(opts) { return readDesktopDbLogs(this, opts); }
 
-  async walk(dir, depth, agent = "") {
+  async walk(dir, depth, agent = "", visitedReal = null) {
     const out = [];
+    const isJsonl = (name) => /\.jsonl(?:\.zstd|\.zst)?$/i.test(String(name || ""));
+    const isCustom = Boolean(AGENTS[agent]?.customTracking);
+    let seenDirs = visitedReal;
+    if (isCustom && !seenDirs) {
+      seenDirs = new Set();
+      try { seenDirs.add(pathKey(await fsp.realpath(dir))); } catch { seenDirs.add(pathKey(dir)); }
+    }
     let ents;
     try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (e) {
-      if (e?.code === "ENOTDIR" && (dir.endsWith(".jsonl") || dir.endsWith(".jsonl.zstd") || dir.endsWith(".jsonl.zst"))) out.push(dir);
+      if (e?.code === "ENOTDIR" || e?.code === "ENOENT") {
+        try {
+          if (isJsonl(dir) && (await fsp.stat(dir)).isFile()) out.push(dir);
+        } catch { /* missing */ }
+      }
       return out;
     }
     for (const e of ents) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
+      if (isCustom && (e.isDirectory() || e.isSymbolicLink())) {
+        if (isSkippedCustomDir(e.name)) continue;
+        if (depth > 0 && await resolveDirEntryAsync(p, e, seenDirs)) {
+          out.push(...await this.walk(p, depth - 1, agent, seenDirs));
+        }
+      } else if (e.isDirectory()) {
         if (agent === "antigravity" && (e.name === "steps" || e.name === "chunks" || e.name === "browser_sandbox" || e.name === "scratch")) continue;
-        if (AGENTS[agent]?.customTracking && CUSTOM_TRACKING_SKIP_DIRS.has(e.name)) continue;
         if (depth > 0) out.push(...await this.walk(p, depth - 1, agent));
       } else if (e.isFile()) {
+        const lower = e.name.toLowerCase();
         if (agent === "antigravity") {
-          if (e.name === "transcript.jsonl") out.push(p);
-        } else if (agent === "codex" && e.name === "session_index.jsonl") {
+          if (lower === "transcript.jsonl") out.push(p);
+        } else if (agent === "codex" && lower === "session_index.jsonl") {
           continue;
-        } else if (e.name.endsWith(".jsonl") || e.name.endsWith(".jsonl.zstd") || e.name.endsWith(".jsonl.zst")) {
+        } else if (isJsonl(lower)) {
           out.push(p);
         }
       }
@@ -556,16 +578,16 @@ export class AgentUsage {
   ensureFile(p, agent) {
     let fc = this.files.get(p);
     if (!fc) {
-      const base = path.basename(p).replace(/\.jsonl(\.zstd|\.zst)?$/, "");
+      const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
       const flat = p.replace(/\\/g, "/");
-      const sm = /([0-9a-f]{8}-[0-9a-f-]{27})\/subagents\/agent-([^/]+)\.jsonl$/.exec(flat);
-      const agm = agent === "antigravity" ? /\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/.exec(flat) : null;
+      const sm = /([0-9a-f]{8}-[0-9a-f-]{27})\/subagents\/agent-([^/]+)\.jsonl$/i.exec(flat);
+      const agm = agent === "antigravity" ? /\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/i.exec(flat) : null;
       const sid = sm ? sm[1] : agm ? agm[1] : base.startsWith("session-") ? base : (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
       fc = {
         path: p, agent, size: 0, offset: 0, mtime: 0,
         sid, id: sid, cwd: "", app: base.startsWith("session-") ? "dsh" : agent === "antigravity" ? ((flat.includes("/.gemini/antigravity-cli/") || flat.includes("/antigravity/cli/brain/")) ? "cli" : "antigravity") : "",
         model: "", days: new Map(), msgs: new Map(), titles: new Map(),
-        live: null, zstd: p.endsWith(".zstd") || p.endsWith(".zst"),
+        live: null, zstd: /\.(?:zstd|zst)$/i.test(p),
         sub: sm ? sm[2] : "", parentSid: sm ? sm[1] : "",
         remoteHost: resolveRemoteHostForPath(p, this.settings),
         metaRead: false,
@@ -698,9 +720,10 @@ export class AgentUsage {
     if (st.size === fc.offset) { fc.size = st.size; return; }
     const fh = await fsp.open(p, "r");
     try {
-      const len = st.size - fc.offset;
+      const readStart = fc.offset;
+      const len = st.size - readStart;
       const buf = Buffer.alloc(len);
-      await fh.read(buf, 0, buf.length, fc.offset);
+      await fh.read(buf, 0, buf.length, readStart);
       fc.size = st.size;
       const end = buf.lastIndexOf(10);
       const isGeneric = AGENTS[agent]?.customTrackingFormat === "generic-jsonl";
@@ -708,12 +731,14 @@ export class AgentUsage {
       if (end >= 0) {
         fc.offset += end + 1;
         chunk = buf.toString("utf8", 0, end);
+        if (readStart === 0) chunk = stripBom(chunk);
       }
       if (isGeneric) {
         const tailStart = end >= 0 ? end + 1 : 0;
         const tail = buf.subarray(tailStart);
         if (tail.length > 0 && tail.length <= 262144) {
-          const tailText = tail.toString("utf8").trim();
+          let tailText = tail.toString("utf8").trim();
+          if (readStart === 0 && tailStart === 0) tailText = stripBom(tailText);
           if (tailText) {
             try {
               JSON.parse(tailText);
@@ -726,7 +751,7 @@ export class AgentUsage {
         }
       }
       if (!chunk) return;
-      const lines = chunk.split("\n");
+      const lines = splitLines(chunk);
       this.dirty = true;
       for (let i = 0; i < lines.length; i++) {
         this.ingestJsonl(lines[i], fc, touched);
@@ -850,10 +875,12 @@ export class AgentUsage {
       fc.size = from + used;
       fc.zOff = from + used;
       fc.zHead = headHex;
-      const text = (fc.zCarry || "") + Buffer.from(bytes).toString("utf8");
+      let decoded = Buffer.from(bytes).toString("utf8");
+      if (from === 0 && !fc.zCarry) decoded = stripBom(decoded);
+      const text = (fc.zCarry || "") + decoded;
       const cut = text.lastIndexOf("\n");
       fc.zCarry = cut < 0 ? text : text.slice(cut + 1);
-      const lines = cut < 0 ? [] : text.slice(0, cut).split("\n");
+      const lines = cut < 0 ? [] : splitLines(text.slice(0, cut));
       if (AGENTS[agent]?.customTrackingFormat === "generic-jsonl" && used === raw.length && fc.zCarry.trim()) {
         try {
           JSON.parse(fc.zCarry.trim());

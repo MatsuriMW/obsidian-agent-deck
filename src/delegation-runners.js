@@ -166,15 +166,17 @@ export class ClaudeRunner extends BaseRunner {
 
   startHeadless({ cwd, common, prompt, bin }) {
     const sid = randomUUID();
-    const useStdin = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(String(bin || ""));
+    const rawPrompt = String(prompt ?? "");
+    const useStdin = (process.platform === "win32" && (/\.(?:cmd|bat)$/i.test(String(bin || "")) || rawPrompt.length > 6000)) || rawPrompt.length > 60000;
     const args2 = useStdin
       ? ["-p", "--session-id", sid, ...common]
-      : ["-p", "--session-id", sid, ...common, "--", prompt];
+      : ["-p", "--session-id", sid, ...common, "--", rawPrompt];
     this.job.command = redactSecrets(`${bin} ${(useStdin ? args2 : args2.slice(0, -2)).join(" ")} …`);
     this.trace?.recordFrame("claude.headless_spawn", `${path.basename(bin)} -p`);
     const child = spawnCli(bin, args2, { cwd, env: cleanEnv(), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
     if (useStdin && child.stdin) {
-      try { child.stdin.write(String(prompt ?? "")); child.stdin.end(); } catch { /* closed */ }
+      child.stdin.on("error", () => {});
+      try { child.stdin.write(rawPrompt); child.stdin.end(); } catch { /* closed */ }
     }
     this.child = child;
     this.fallbackStarted = true;
@@ -374,6 +376,7 @@ export class T3CodeRunner extends CliProcessRunner {
       });
       child.on("error", (e) => resolve({ code: -1, out, err: String(e && e.message || e), spawnError: true, errCode: e?.code || "" }));
       child.on("close", (code) => resolve({ code: code ?? 1, out, err: getErr(), spawnError: false }));
+      child.stdin?.on?.("error", () => {});
       try {
         child.stdin.write(prompt);
         child.stdin.end();

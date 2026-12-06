@@ -1,7 +1,9 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { archivePath, archiveDate, mergeArchive, archiveCompletedTo } from '../src/journal-archive.js';
 import { planJournal } from '../src/organize-journal.js';
 
+test("journal archive", async () => {
 // --- path rules -------------------------------------------------------------
 assert.equal(archivePath('Custom/done.md'), 'Custom/done.md');
 for (const value of ['../x.md', '/tmp/x.md', 'x.txt', 'a//x.md', '']) assert.throws(() => archivePath(value));
@@ -138,3 +140,4 @@ function fixture() {
 }
 
 console.log('PASS archive: path rules, prepend/append, dated sections, dedupe, conflict, source preservation and single-copy retries');
+});

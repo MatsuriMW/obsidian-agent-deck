@@ -1,5 +1,8 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
 import { attentionReason, AttentionTracker } from '../src/attention.js';
+
+test("attention", async () => {
 assert.equal(attentionReason({state:'needs-approval'}),'需要授权');
 assert.equal(attentionReason({state:'wait',lastText:'已完成，请查收。'}),'');
 assert.equal(attentionReason({state:'wait',lastText:'请确认是否继续删除这些文件？'}),'需要确认');
@@ -14,3 +17,4 @@ assert.equal(tracker.update([job]).length,1);
 tracker.update([]);
 assert.equal(tracker.update([job]).length,1);
 console.log('PASS permission/confirmation detection, duplicate sessions, resolution and repeated requests');
+});

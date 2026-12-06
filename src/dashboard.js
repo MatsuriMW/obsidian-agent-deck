@@ -7,7 +7,7 @@ import { ManagedTimers } from "./runtime-guard.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { createMemoSelector, patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
-import { listRemoteHosts, remoteHostLabel } from "./remote-ssh-sync.js";
+import { collectHostChoices, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
@@ -188,9 +188,7 @@ export class DashboardView extends ItemView {
 
     const settings = resolveKernelContext(this.plugin).host.settings;
     const dayCutoff = settings.dayCutoff ?? 0;
-    const configuredHosts = listRemoteHosts(settings);
-    const dataHosts = new Set((this.data.rows || []).map((r) => r?.remoteHost).filter(Boolean));
-    const hostChoices = [...new Set([...configuredHosts.map((h) => h.id), ...dataHosts])];
+    const hostChoices = collectHostChoices(settings, this.data.rows);
     if (!hostChoices.length && this.host !== null) this.host = null;
     else if (this.host !== null && this.host !== "" && !hostChoices.includes(this.host)) this.host = null;
     const hostSelVal = this.host === null ? "__ALL__" : (this.host === "" ? "__LOCAL__" : this.host);

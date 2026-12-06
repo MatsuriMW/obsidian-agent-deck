@@ -39,7 +39,7 @@ function resolveBin(name, configured = "", homeDir = home(), env = process.env) 
   if (custom) return expandHome(stripWinLongPrefix(custom), homeDir);
   const dirs = [
     path.join(homeDir, ".local", "bin"),
-    path.join(homeDir, ".qoder", "bin", "qodercli"),
+    path.join(homeDir, ".qoder", "bin"),
     ...expandedPathEntries(readPathEnv(env), homeDir, { env }),
   ];
   return findInPathDirs(name, dirs, { env });
@@ -224,7 +224,35 @@ function flattenForCmd(text, bin) {
 }
 
 async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "" } = {}) {
-  const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
+  const rawPrompt = `${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`;
+  const useStdin = process.platform === "win32" && rawPrompt.length > 6000;
+  if (useStdin) {
+    const args = ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands"];
+    if (model) args.push("--model", model);
+    const stdinPayload = JSON.stringify({ event: "user", message: { content: rawPrompt } }) + "\n";
+    const { code, out, err } = await runProcess(bin, args, { label: "agy", timeout, stdin: stdinPayload });
+    let result = null;
+    let assistantText = "";
+    for (const rawLine of String(out || "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("{")) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { continue; }
+      if (msg?.event === "step_update" && msg.step_update?.step_type === "agent_response") {
+        const delta = msg.step_update.text_delta ?? msg.step_update.text ?? msg.step_update.content;
+        if (typeof delta === "string") assistantText += delta;
+      } else if (msg?.event === "result" && msg.result) {
+        result = msg.result;
+      }
+    }
+    if (result?.status && result.status !== "SUCCESS") {
+      throw new Error(String(result.error || err || t("agy 返回错误")).slice(0, 300));
+    }
+    if (result?.status === "SUCCESS") return String(result.response ?? assistantText).trim();
+    if (code === 0 && assistantText.trim()) return assistantText.trim();
+    throw new Error((err || out || t("agy 退出码 {code}", { code })).trim().slice(0, 300));
+  }
+  const fullPrompt = flattenForCmd(rawPrompt, bin);
   const args = ["--output-format", "json", "--disable-slash-commands"];
   if (model) args.push("--model", model);
   args.push(`--print=${fullPrompt}`);

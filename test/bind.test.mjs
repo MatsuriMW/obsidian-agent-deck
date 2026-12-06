@@ -1,6 +1,10 @@
 // node test/bind.test.mjs —— 拖拽绑定、^xxxxx 块追踪、多轮合并与步骤追踪测试
+import test from "node:test";
+import assert from "node:assert/strict";
 import * as J from "../src/journal.js";
 import { cleanUserPrompt, applyTaskTool, AgentUsage } from "../src/readers.js";
+
+test("bindInto, ^ad-* block tracking, multi-round merging, and step tracking", async () => {
 let fail = 0;
 const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) { fail++; console.log(out); } };
 const sid = "11111111-2222-3333-4444-555555555555";
@@ -272,4 +276,5 @@ for (const symbol of ["i", "n"]) {
   check("tsToActiveSegs matches AI_IDLE=5 segmentation", JSON.stringify(segs5) === JSON.stringify([[600, 608], [620, 621]]), segs5);
 }
 
-process.exit(fail ? 1 : 0);
+assert.equal(fail, 0, `${fail} bind check(s) failed`);
+});

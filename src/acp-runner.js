@@ -84,7 +84,7 @@ export function pickPermissionOption(options = [], allow = true) {
 }
 
 export function acpSpawnArgs(agent, bin, extraArgs = "", cap = getAgentCapability(agent)) {
-  const baseName = path.basename(String(bin || "")).replace(/\.(exe|cmd|bat)$/i, "");
+  const baseName = String(bin || "").replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "").toLowerCase();
   let sub = Array.isArray(cap?.acpArgs) ? [...cap.acpArgs] : ["acp"];
   if (!cap?.customAcp) {
     if (agent === "hermes" && baseName === "hermes") sub = ["acp"];
@@ -251,6 +251,7 @@ export class AcpRunner extends BaseRunner {
     this.job.command = redactSecrets([bin, ...spawnArgs].join(" "));
     this.trace?.recordFrame("acp.spawn", `${path.basename(bin)} ${spawnArgs.join(" ")}`);
     const child = spawnCli(bin, spawnArgs, { cwd, env: cleanEnv(customEnv), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    child.stdin?.on?.("error", () => {});
     this.child = child;
     this.job.state = "running";
     this.job.startedAt = Date.now();
@@ -266,10 +267,16 @@ export class AcpRunner extends BaseRunner {
       }
     });
     child.on("close", (code) => {
-      if (this.buf.trim()) this.onData("\n");
-      if (this.finished) return;
-      const detail = redactSecrets(getErr().trim()).slice(-400);
-      this.fail(detail || t("{agent} ACP 提前退出（{code}）", { agent: this.label, code }));
+      const flushed = Boolean(this.buf.trim());
+      if (flushed) this.onData("\n");
+      const failIfUnfinished = () => {
+        if (this.finished) return;
+        const detail = redactSecrets(getErr().trim()).slice(-400);
+        this.fail(detail || t("{agent} ACP 提前退出（{code}）", { agent: this.label, code }));
+      };
+      // Wait one microtask when close flushed a buffered frame so resolved RPC handlers can call done().
+      if (flushed) Promise.resolve().then(failIfUnfinished);
+      else failIfUnfinished();
     });
     try {
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} }, 30000);

@@ -516,7 +516,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
 // organize. Idempotent: a framed note comes back unchanged.
 export function ensureTopRule(text) {
   if (readJournalLayout(text)) return text;
-  const lines = String(text || '').split('\n');
+  const lines = String(text || '').split(/\r?\n/);
   const fence = J.fencedLines(lines);
   const { start } = splitFrontMatter(lines);
   for (let i = start; i < lines.length; i++) {
