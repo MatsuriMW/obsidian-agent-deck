@@ -18,11 +18,12 @@ function scanGlobBins(baseDir, sub = "bin", reverse = false) {
 }
 
 export function expandedPathEntries(
-  basePath = readPathEnv(process.env, process.platform),
+  basePath,
   homeDir = home(),
   { platform = process.platform, env = process.env } = {},
 ) {
-  const parts = new Set(splitEnvPath(basePath, platform));
+  const rawBase = basePath === undefined ? readPathEnv(env, platform) : basePath;
+  const parts = new Set(splitEnvPath(rawBase, platform));
   const staticDirs = platform === "win32"
     ? [
         path.join(homeDir, ".local", "bin"),
@@ -245,6 +246,7 @@ export function readPathEnv(env, platform = process.platform) {
 }
 
 export function normalizeEnvPath(env, basePath, { platform = process.platform, homeDir = home() } = {}) {
+  const resolvedBase = basePath === undefined ? readPathEnv(env || process.env, platform) : basePath;
   const out = { ...(env || {}) };
   const sep = platform === "win32" ? ";" : ":";
   if (platform === "win32") {
@@ -252,7 +254,7 @@ export function normalizeEnvPath(env, basePath, { platform = process.platform, h
       if (key.toLowerCase() === "path") delete out[key];
     }
   }
-  out.PATH = expandedPathEntries(basePath, homeDir, { platform, env: out }).join(sep);
+  out.PATH = expandedPathEntries(resolvedBase, homeDir, { platform, env: out }).join(sep);
   return out;
 }
 

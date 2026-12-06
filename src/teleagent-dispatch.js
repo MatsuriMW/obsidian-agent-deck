@@ -440,7 +440,7 @@ export function resolveShell(deps = {}) {
   const exists = deps.existsSync || fs.existsSync;
   const findInPath = deps.findInPath || findInPathDirs;
   if (platform !== "win32") return "pwsh";
-  const hit = findInPath("pwsh.exe", expandedPathEntries(undefined, undefined, { platform, env }), { platform: "win32" });
+  const hit = findInPath("pwsh.exe", expandedPathEntries(undefined, deps.homeDir, { platform, env }), { platform: "win32", env });
   if (hit) return hit;
   const pf = path.win32.join(env.ProgramFiles || "C:\\Program Files", "PowerShell", "7", "pwsh.exe");
   return exists(pf) ? pf : "powershell.exe";

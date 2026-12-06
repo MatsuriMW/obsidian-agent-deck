@@ -430,7 +430,8 @@ test("Windows platform hooks work cross-platform (host-bridge, MSIX, SSH, TeleAg
 
     assert.equal(resolveShell({
       platform: "win32",
-      env: { PATH: "", ProgramFiles: path.join(fakeWinHome, "PF") },
+      homeDir: fakeWinHome,
+      env: { PATH: "", LOCALAPPDATA: localAppData, APPDATA: appData, ProgramFiles: path.join(fakeWinHome, "PF") },
       existsSync: () => false,
     }), "powershell.exe");
 
