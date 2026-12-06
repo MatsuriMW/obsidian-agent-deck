@@ -127,6 +127,7 @@ const bundle = await esbuild.build({
       export { MemoryBoardView } from "./src/memory-board.js";
       export { stageGlossaryCorrection } from "./src/memory-commands.js";
       export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
+      export { parseScheduledTask } from "./src/scheduled-delegation.js";
       export { DEFAULTS, deepMerge } from "./src/constants.js";
     `,
     resolveDir: root,
@@ -291,6 +292,24 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
   assert.match(M.buildShowcaseMarkdown("zh"), /SSH 远端服务器[\s\S]*Antigravity[\s\S]*Hermes/);
   assert.match(M.buildShowcaseMarkdown("zh-TW"), /開啟 1\.10\.0 新功能示例筆記/);
   assert.ok(!/[\u4e00-\u9fff]/.test(M.buildShowcaseMarkdown("en")), "en showcase must not contain CJK text");
+
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    const md = M.buildShowcaseMarkdown(lang);
+    assert.ok(md.includes("[#A]") && md.includes("[#B]") && md.includes("[#C]"), `${lang} showcase includes priority examples`);
+    assert.ok(md.includes("- todo ") && md.includes("- [ ] ") && md.includes("1. ") && md.includes("- todo4AI "), `${lang} showcase includes live lowercase/checkbox/numbered/todo4AI practice items`);
+    const lines = md.split("\n");
+    const scheduled = lines.map((l) => M.parseScheduledTask(l)).filter(Boolean);
+    assert.equal(scheduled.length, 3, `${lang} showcase includes 3 live scheduled task examples`);
+    assert.deepEqual(
+      scheduled.map((s) => `${s.hour}:${String(s.minute).padStart(2, "0")}@${s.agent}`),
+      ["9:00@codex", "9:30@claude", "14:00@codex"],
+      `${lang} scheduled task examples parse cleanly`,
+    );
+    const sec6 = md.indexOf("## 6.");
+    const sec7 = md.indexOf("## 7.");
+    assert.ok(sec6 > 0 && sec7 > sec6, `${lang} Workbench moved after Section 6 as Section 7`);
+    assert.ok(!md.slice(0, sec6).includes("![Project Workbench") && !md.slice(0, sec6).includes("![项目工作台") && !md.slice(0, sec6).includes("![專案工作台"), `${lang} Workbench image no longer in Section 1`);
+  }
 });
 
 test("Showcase §4 draft flow: Delegator.delegate actually sends user-edited draft and preserves skill/note enrichments", async () => {

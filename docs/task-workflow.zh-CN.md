@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.20.1 · 自动暂停续聊实时恢复 DOING 与三语功能示例笔记更新（2026-12-06）
+
+- **核心改动**：在 `src/sync.js` `JournalSync.autoKeywords` 新增 `canResumePaused` 恢复分支（`found.kw === "PAUSED" && rec.autoPaused && meta.state === "run"`），续聊恢复运行后 8 秒实时同步周期内立即翻回 `DOING` 并同步清理 `autoPaused`/`autoKw`/`parkedAt`/`fresh`/`doneHint` 且标脏持久化（保留空闲 `wait` 与手动暂停保护，覆写全 22 家 Agent）；同步更新中/繁/英三语示例笔记（`src/welcome-demo.js`），补全优先级、小写关键词、行内进度、待派发队列与定时任务实操区块，并新增 `test/autolog.test.mjs` 与 `test/showcase-flows.test.mjs` 回归断言。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`140` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check` 全通；主库 Obsidian `马自立` 完成热重载、`openWelcomeShowcase({ force: true })` 刷新及正在运行的 Antigravity 会话 `PAUSED -> DOING` 实时翻回实机验证（Windows / Linux 仍待实机）。
+
 ### 1.20.0 · SSH 远端 8 家 CLI 只读追踪、按主机筛选与 Antigravity 回放修复（2026-12-06）
 
 - **核心改动**：新增 SSH 远端服务器只读追踪（`src/remote-ssh-sync.js`、`src/settings/remote-hosts.js`、`USAGE_CACHE_VERSION = 37`），复用 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 8 家 CLI（Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DSH，OpenCode / Hermes 采用 `sqlite3 .backup` WAL 安全快照），缓存至 `~/.agent-deck/remote-cache/<hostId>/` 并支持离线退避与删主机即清缓存；侧栏（现在 / 最近）与 Dashboard 支持按主机筛选、`<主机名>:<项目名>` 隔离与只读对话弹窗；在 `src/drivers/antigravity.js` 补齐 `parseAntigravityConversation` 修复本机与远端 `transcript.jsonl` 回放归档空白；修复 `.ad-seg.ad-seg--many` 弹窗换行与对比度样式；同步双语 README / Wiki、三语示例笔记及全套单测。
@@ -22,11 +27,6 @@
 
 - **核心改动**：补齐自定义追踪/ACP 默认 `glyph` 与菜单栏编码回退、`persist()` 强制 `scanNow(true)`、`openSession` 改走只读 `ConversationModal` 并隐藏无效「在客户端打开」按钮、后建目录自动补挂监听、OpenCode SQLite 校验 3 核心表及诊断 `50+` 展示；`generic-jsonl` 新增 Pi/OpenClaw 嵌套 `message` JSONL 与首行会话头 JSONL，过滤 `agent-deck-autolog` 与 `chatcut`，放宽扫描配额（300/400），支持 8 层深度、跳过影子 `audit.jsonl`、单文件多 `sid` 隔离与 `.jsonl.zst`（`USAGE_CACHE_VERSION = 36`）；同步双语 README/Wiki/示例笔记并修复 `t3code` 单测过期日期。
 - **门禁覆盖**：macOS `npm run lint`、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通，并在真实 Obsidian 热重载 UI 完成 8 源扫描发现、一键添加、`hanako`/`pi`/`workbuddy-ai`/`claude-3p` 主力扫描、弹窗回放、`menubar.json`、删除清零及 `pi -p` 活体追踪验证；本机直发 Release 并同步 Wiki（缺 CI 构建来源证明；Windows / Linux、Outline Journal 待测）。
-
-### 1.19.0 · ChatCut 追踪、周月工作日志、项目双链与侧栏优化（2026-12-06）
-
-- **核心改动**：新增第 22 家内置 Agent `chatcut`（`trackingOnly: true`，读取明文对话与隔离 ACP 真实 token/模型，修复 `primaryScope` 增量缓存键）；「更多 → 工作日志」支持日志/周报/月报切换与当前日记格式对齐；新增 `recordRules.projectWikiLink` 与「更多 → 自动记录项目加双链」往期补齐弹窗；统一侧栏顶部操作栏 `12px` 间距并联动 14 天图例与 Agents 面板可见项。
-- **门禁覆盖**：macOS `swiftc -typecheck`、`swiftlint`、`npm run lint`、`npm test`（`139` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通，并在主库运行态 Obsidian 实机验证弹窗交互、图标加载、12px 间距、图例联动及打包后的 `AgentUsage` 扫描；因 GitHub CI 无额度于本机直发 Release（缺构建来源证明；Windows / Linux、Outline Journal 与英文界面实机待测）。
 
 ## 当前未测空白（待后续实机验证）
 

@@ -590,20 +590,21 @@ export class JournalSync {
         continue;
       }
 
-      // 分支 B：未归档会话的实时状态同步，及取消归档后自动重开
+      // 分支 B：未归档会话的实时状态同步，及取消归档 / 自动暂停后恢复重开
       let winner = null;
       for (const e of entries) {
         if (e.archived || !e.meta) continue;
         const { sid, rec, found, meta } = e;
         if (J.isManualTaskState(this.cfg, ls[n], rec.blockId)) continue;
         const canReopen = Boolean(found.kw === "DONE" && rec.archivedDone && !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId]));
-        if (!(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen)) continue;
+        const canResumePaused = Boolean(found.kw === "PAUSED" && rec.autoPaused && meta.state === "run");
+        if (!(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen || canResumePaused)) continue;
         const kw = meta.state === "run" ? "DOING" : (STATE_KW[meta.state] || (canReopen ? "PAUSED" : ""));
         if (!kw) continue;
-        if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, rec, agent: meta.agent };
+        if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, canResumePaused, rec, agent: meta.agent };
       }
       if (!winner) continue;
-      const { kw, sid, canReopen, rec, agent } = winner;
+      const { kw, sid, canReopen, canResumePaused, rec, agent } = winner;
       const span = resolveSpan(sid, p, ls, n, kw);
       let nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw, showTimeRange });
       if (canReopen) {
@@ -612,6 +613,14 @@ export class JournalSync {
         rec.blockId = restored.blockId;
         J.reopenArchivedRecord(rec, kw);
         this._reopenedInPass = true;
+        this._stateDirtyInPass = true;
+      } else if (canResumePaused) {
+        rec.status = "doing";
+        delete rec.parkedAt;
+        delete rec.fresh;
+        delete rec.autoPaused;
+        delete rec.autoKw;
+        delete rec.doneHint;
         this._stateDirtyInPass = true;
       }
       if (nextLine !== ls[n]) {

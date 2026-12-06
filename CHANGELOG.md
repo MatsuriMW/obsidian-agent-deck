@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.1
+
+- **自动暂停会话续聊实时恢复 `DOING`**：修复 `JournalSync.autoKeywords`（`src/sync.js`）未放行 `autoPaused` 标记的 `PAUSED` 条目，导致所有 Agent 客户端在空闲超时被 `AutoLog` 自动暂停后，用户回来续聊时日记状态无法在 8 秒实时同步周期内翻回 `DOING`（需干等下一次 20 分钟 `AutoLog` 定时）的问题；恢复时同步清理 `autoPaused` / `autoKw` / `parkedAt` 并标脏持久化，同时继续保护空闲 `wait` 状态与手动暂停条目，并补充回归单测（`test/autolog.test.mjs`）。
+- **三语功能示例笔记升级**：更新中/繁/英三语功能示例笔记（`src/welcome-demo.js`），新增任务优先级（`[#A]`/`[#B]`/`[#C]`）、小写关键词、行内进度、待派发队列与 3 条可解析定时任务实操区块，将项目工作台章节移至第 7 节并精简第 1 节展示结构，同步补充 `test/showcase-flows.test.mjs` 回归断言。
+
 ## 1.20.0
 
 - **SSH 远端服务器只读追踪（`USAGE_CACHE_VERSION = 37`）**：支持复用本机 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 **8 个 CLI**（Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes Agent、Kimi CLI、DeepSeek Harness），OpenCode / Hermes 采用远端 `sqlite3 .backup` WAL 安全快照；缓存落盘至 `~/.agent-deck/remote-cache/<hostId>/`，支持离线指数退避与删主机即清缓存；侧栏（现在 / 最近）与协作回顾 Dashboard 新增「按主机筛选」，自动日志与项目分组采用 `<主机名>:<项目名>` 与本机隔离，对话弹窗展示主机徽章并保持只读边界。

@@ -912,6 +912,51 @@ const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m
   check("JournalSync skips instant archive DONE when autoLogArchiveDone is false",
     !/- DONE .*进行中归档/m.test(untouched), untouched);
 }
+{ // autoPaused 的 PAUSED 条目在会话重新进入 run 时应立即恢复为 DOING 并清理 autoPaused；空闲 wait 及手动 PAUSED 保持不动
+  const day = dayKeyToday(DEFAULTS);
+  const sidResume = "77f52b28-6deb-4aa9-9f0f-1350b63a0d01";
+  const sidIdle = "77f52b28-6deb-4aa9-9f0f-1350b63a0d02";
+  const sidManual = "77f52b28-6deb-4aa9-9f0f-1350b63a0d03";
+  const idResume = J.makeBlockId(sidResume, "antigravity", "resume");
+  const idIdle = J.makeBlockId(sidIdle, "claude", "idle");
+  const idManual = J.makeBlockId(sidManual, "codex", "manual");
+  const titleResume = "🤖 **自动暂停恢复任务**";
+  const titleIdle = "🤖 **仍空闲自动暂停任务**";
+  const titleManual = "🤖 **手动暂停任务**";
+  const note = [
+    `- PAUSED ${titleResume} ^${idResume}`,
+    `- PAUSED ${titleIdle} ^${idIdle}`,
+    `- PAUSED ${titleManual} ^${idManual}`,
+  ].join("\n");
+  const p = fakePlugin(note, [], {
+    [sidResume]: { agent: "antigravity", state: "run", lastAt: Date.now() },
+    [sidIdle]: { agent: "claude", state: "wait", lastAt: Date.now() },
+    [sidManual]: { agent: "codex", state: "run", lastAt: Date.now() },
+  }, {
+    autoLogState: {
+      [day]: {
+        [sidResume]: { key: titleResume, blockId: idResume, status: "paused", autoPaused: true, autoKw: "PAUSED", parkedAt: 1000, agent: "antigravity" },
+        [sidIdle]: { key: titleIdle, blockId: idIdle, status: "paused", autoPaused: true, autoKw: "PAUSED", parkedAt: 1000, agent: "claude" },
+        [sidManual]: { key: titleManual, blockId: idManual, status: "paused", agent: "codex" },
+      },
+    },
+  });
+  const sync = new JournalSync(p);
+  const res = sync.transformNoteText(note);
+  const recResume = p.settings.autoLogState[day][sidResume];
+  check("JournalSync flips autoPaused PAUSED entry back to DOING immediately on run",
+    new RegExp(`^- DOING .*\\*\\*自动暂停恢复任务\\*\\* \\^${idResume}$`, "m").test(res.next),
+    res.next);
+  check("JournalSync clears autoPaused/parkedAt and marks stateDirty when resuming PAUSED",
+    res.stateDirty === true && recResume.status === "doing" && recResume.autoPaused === undefined && recResume.autoKw === undefined && recResume.parkedAt === undefined,
+    JSON.stringify(recResume));
+  check("JournalSync keeps autoPaused PAUSED entry as PAUSED while still wait",
+    new RegExp(`^- PAUSED .*\\*\\*仍空闲自动暂停任务\\*\\* \\^${idIdle}$`, "m").test(res.next),
+    res.next);
+  check("JournalSync respects manual PAUSED entry even when session is run",
+    new RegExp(`^- PAUSED .*\\*\\*手动暂停任务\\*\\* \\^${idManual}$`, "m").test(res.next),
+    res.next);
+}
 { // 混合自动记录与显式链接，两条会话都归档后才完成。
   const auto = "67f52b28-6deb-4aa9-9f0f-1350b63a0c01";
   const linked = "67f52b28-6deb-4aa9-9f0f-1350b63a0c02";
