@@ -436,7 +436,7 @@ test("Windows platform hooks work cross-platform (host-bridge, MSIX, SSH, TeleAg
 
     const cliDir = path.join(fakeWinHome, "CLI Tools");
     fs.mkdirSync(cliDir, { recursive: true });
-    fs.writeFileSync(path.join(cliDir, "CODEX.EXE"), "MZ");
+    fs.writeFileSync(path.join(cliDir, process.platform === "win32" ? "CODEX.EXE" : "codex.exe"), "MZ");
     const har = detectInstalledHarnesses({
       homeDir: fakeWinHome,
       platform: "win32",

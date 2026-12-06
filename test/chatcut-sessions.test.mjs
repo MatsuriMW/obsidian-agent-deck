@@ -39,7 +39,7 @@ test("chatCutDataDir resolves darwin, win32, linux, and CHATCUT_DATA_DIR overrid
     );
     assert.equal(
       chatCutDataDir("/Users/demo", "darwin", {}),
-      "/Users/demo/Library/Application Support/ChatCut",
+      path.join("/Users/demo", "Library", "Application Support", "ChatCut"),
     );
     assert.equal(
       chatCutDataDir("C:\\Users\\demo", "win32", { APPDATA: "C:\\Users\\demo\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\demo\\AppData\\Local" }),
@@ -47,7 +47,7 @@ test("chatCutDataDir resolves darwin, win32, linux, and CHATCUT_DATA_DIR overrid
     );
     assert.equal(
       chatCutDataDir("/home/demo", "linux", { XDG_CONFIG_HOME: "/home/demo/.config" }),
-      "/home/demo/.config/ChatCut",
+      path.join("/home/demo/.config", "ChatCut"),
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

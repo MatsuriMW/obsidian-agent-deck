@@ -673,7 +673,11 @@ if (process.platform !== "win32") {
           return r;
         },
       });
-      assert.ok(secondStdoutLen > 0 && secondStdoutLen < fs.statSync(claudeFile).size + 128, "second sync only sends incremental delta");
+      const claudeSize = fs.statSync(claudeFile).size;
+      assert.ok(
+        secondStdoutLen > 0 && secondStdoutLen < claudeSize + 128,
+        `second sync only sends incremental delta (got ${secondStdoutLen}, total=${claudeSize}, delta=${Buffer.byteLength(appendLine)})`,
+      );
       assert.equal(usage.meta.get(claudeSid)?.lastText, "Second turn delta");
 
       // Purge cache
