@@ -275,7 +275,14 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
       const rel = m[1].slice(RAW_PREFIX.length).split("?")[0];
       assert.ok(fs.existsSync(path.join(root, rel)), `${lang} image asset exists in repo: ${rel}`);
     }
+
+    assert.match(md, /22/, `${lang} showcase reflects 22 built-in assistants`);
+    assert.match(md, /ChatCut/, `${lang} showcase mentions ChatCut`);
+    assert.ok(!/21 AI Assistants|21 家 AI 助手/.test(md), `${lang} showcase has no stale 21-assistant heading`);
   }
+  assert.match(M.buildShowcaseMarkdown("en"), /Work log[\s\S]*Weekly[\s\S]*Monthly/i);
+  assert.match(M.buildShowcaseMarkdown("zh-TW"), /週報[\s\S]*月報[\s\S]*自動記錄專案加雙鏈/);
+  assert.match(M.buildShowcaseMarkdown("zh"), /周报[\s\S]*月报[\s\S]*自动记录项目加双链/);
   assert.match(M.buildShowcaseMarkdown("zh-TW"), /開啟 1\.10\.0 新功能示例筆記/);
   assert.ok(!/[\u4e00-\u9fff]/.test(M.buildShowcaseMarkdown("en")), "en showcase must not contain CJK text");
 });

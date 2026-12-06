@@ -20,6 +20,7 @@ On first launch, Agent Deck automatically detects installed clients on your mach
 3. Whenever today's journal or your active note contains `- todo4AI ...` tasks, a compact **Staged (N)** strip appears at the top of the panel with one-click **Send next** and **Batch send** actions.
 4. Click any session card to inspect its read-only conversation, jump back to the desktop client or terminal, or drag it onto a journal task line to bind it.
 5. Open the **Collaboration Review Dashboard** to inspect your daily token heatmap, 24-hour rhythm & concurrency, agent/model breakdown, and project effort — 100% local, zero network calls, zero extra LLM calls.
+6. Click **Manage** on the sidebar **Agents** panel to hide or disable unused clients; the 14-day chart legend automatically hides removed/disabled items while preserving all recorded bar time.
 
 > **Tip**: Mark your 1–2 most-used clients as **Primary Agents** in Settings (primary agents scan full history; all others scan today only for speed).
 
@@ -28,6 +29,7 @@ On first launch, Agent Deck automatically detects installed clients on your mach
 1. In Settings → Recording → Journal and archives, verify your daily note path template (matches Obsidian Daily Notes or Nautilus Spiral). If no journal policy is configured yet and today's daily note is missing, a one-time setup modal (synced bidirectionally with Nautilus Spiral) lets you choose template auto-creation (including `{{ai}}` placement) or manual creation. **Auto-journal** is enabled by default; adjust tracked clients inside the collapsible **Which agents to record** drawer, configure summary style/lengths or a dedicated summarizer under **Task conclusions & summary model**, and keep the default **Child `- ⏱` block** timing scheme if you track upfront parent estimates.
 2. New sessions throughout the day automatically match or create task lines in your daily note, syncing status (`DOING` / `TOREVIEW` / `DONE`), active time ranges, and per-round summaries, and flipping open entries to `DONE` within 30s when archived in the client. Resuming a previous day's session keeps the start-day entry intact and adds a lightweight `- 📎 Continued [[<start-day>#^blockId|Task title]] · ...` reference line in today's AI section (auto-seeding a permanent 6-char anchor if the origin block lost its ID). Long responses are saved to linked notes.
 3. Hand-edited titles, explicit inline progress markers, and manual prose are never overwritten.
+4. From the journal bar's **More** menu, open **Wrap auto-log projects in [[Wiki]]** to format project prefixes as `[[Project]] -> Task name` and backfill past notes, or open **Work log** to generate Daily, Weekly, or Monthly narrative summaries.
 
 ## 4. Delegate Straight from Notes
 

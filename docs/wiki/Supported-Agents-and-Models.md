@@ -30,9 +30,9 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **TeleAgent（星辰超级智能体）** | `~/.local/share/TeleAgent/users/*/teleagent.db`（Windows 另含 `%LOCALAPPDATA%\TeleAgent`） | 追踪 + 复制任务并唤起桌面端 + 派发后回读客户端库确认 | 只有桌面客户端、没有 CLI；会话库是 OpenCode 老版 `session`/`message`/`part` 结构，Windows 用 UIA 自动填入任务、Linux 用 `xdotool` + 剪贴板 |
 | **Trae（Trae CN / 国际版）** | `~/.agent-deck/trae-events/*.jsonl`（由 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json` Hooks 采集） | 追踪 + 后台委派（`traecli acp serve`） + 未装 CLI 时复制交接并唤起桌面端 | 本地 `database.db` 为加密库不解密；需先在设置安装 Trae Hooks，并在 Trae 设置里开启「全局 Hooks」且建议使用「本地自动运行」 |
 
-> **使用前提醒**：**部分客户端（主要是一些国内客户端，如千问办公、豆包工作、WorkBuddy、TeleAgent、Cindy、Orca 等）暂不支持委派或无 CLI；部分客户端（如 Trae、Cursor）使用追踪前需要在设置与客户端里完成前置开关或 CLI 安装步骤**，请务必对照下文「三、能力矩阵」与「四、前置要求」检查。更多中文 Agent 客户端正在持续规划与接入中，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈你使用的客户端。
+> **使用前提醒**：**部分客户端（主要是一些国内客户端，如千问办公、豆包工作、WorkBuddy、TeleAgent、Cindy、Orca、ChatCut 等）暂不支持委派或无 CLI；部分客户端（如 Trae、Cursor）使用追踪前需要在设置与客户端里完成前置开关或 CLI 安装步骤**，请务必对照下文「三、能力矩阵」与「四、前置要求」检查。更多中文 Agent 客户端正在持续规划与接入中，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈你使用的客户端。
 
-## 三、全部 21 家内置 Agent + 自定义 ACP 能力矩阵
+## 三、全部 22 家内置 Agent + 自定义 ACP 能力矩阵
 
 | Agent | 会话追踪 | 后台委派 | 桌面端交接 | 终端交互 |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **豆包工作** | 支持（会话列表元数据） | 不支持 | 仅唤起客户端（仅追踪） | — |
 | **Gemini CLI** | 支持 | 支持（`gemini --acp`） | 不支持（无桌面界面） | 支持（`gemini --resume`） |
 | **TeleAgent（星辰超级智能体）** | 支持 | 不支持 | 仅复制任务并唤起 | — |
+| **ChatCut** | 支持（明文对话 + 隔离 ACP token） | 不支持 | 仅唤起客户端（仅追踪） | — |
 | **自定义 ACP Agent** | 委派会话追踪 | 支持（任意 ACP CLI） | — | — |
 
 ## 四、需要准备什么（按需依赖）
@@ -86,6 +87,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **豆包工作** | 豆包工作桌面端（仅追踪会话列表元数据） |
 | **Gemini CLI** | `@google/gemini-cli`（`gemini` 命令行，支持追踪、`gemini --acp` 后台委派与终端 `--resume` 续聊） |
 | **TeleAgent（星辰超级智能体）** | TeleAgent 桌面端（追踪、任务复制交接与客户端填入式派发，无 CLI） |
+| **ChatCut** | ChatCut 桌面端（仅追踪；在侧栏点 `☆` 设为主力 Agent 即可包含往日会话） |
 | **自定义 ACP Agent** | 任一兼容 ACP 协议的本地 CLI，在「设置 → 委派 → 自定义 ACP Agent」中填写命令与参数 |
 | **自动记日记 / 总结 / Dreaming** | 任一已登录的本地 CLI，或一个 OpenAI 兼容 API（支持 DeepSeek、OpenAI、OpenRouter、百炼 Qwen、本地 Ollama 等） |
 | **macOS 菜单栏助手** | Xcode Command Line Tools（未装时运行 `xcode-select --install`） |
@@ -116,6 +118,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **Kimi Code**：支持追踪 v1.5 / v2 会话（`wire.jsonl` 及 `agents/main/wire.jsonl`，精确统计 token）及通过 `kimi acp` 进行后台委派与应用内续聊（未装 CLI 时可唤起桌面端）。
    - **豆包工作**：只读追踪本地 IndexedDB 中的会话列表元数据（标题与活跃时间），完整正文存于本地加密数据库 `sdk_storage`，插件不解密，token 显示「用量未提供」。
    - **Gemini CLI**：只读追踪 `~/.gemini/tmp/*/chats/session-*.jsonl`（及旧版 `.json`），自动剥离 `<session_context>` / `<hook_context>` 注入块并统计 token；支持 `gemini --acp` 后台委派、应用内追问与终端 `gemini --resume` 续聊（无桌面 GUI）。
+   - **ChatCut**：只读追踪 ChatCut 桌面端明文项目对话（macOS 位于 `~/Library/Application Support/ChatCut/{project-locations.json,projects/*/project.chatcutproject/chats/*}`，Windows 位于 `%APPDATA%\ChatCut` / `%LOCALAPPDATA%\ChatCut`，可通过环境变量 `CHATCUT_DATA_DIR` 覆盖，兼容新旧两代会话格式与 `pending-replies/` 运行态），并从其独立隔离目录 `acp-agents/provider-config/{codex,claude,antigravity}-acp` 读取真实模型与 token 用量（与本机独立 `~/.codex` / `~/.claude` / `~/.gemini` 互不重叠；绝不读取凭证与登录文件，缺日志时不估算，显示 `0`）。仅追踪、不支持委派与归档检测，支持 `chatcut://` 唤起客户端；非主力 Agent 默认只扫当天，在侧栏点 `☆` 设为主力即可追踪历史会话。
    - **跨端原生标题与 30 秒增量同步**：Codex、Claude Desktop、Cursor、OpenCode、QwenWork、Qoder、Hermes、MiniMax、TeleAgent、T3 Code、Cindy、Orca 等客户端均已接入统一标题过滤（忽略通用占位标题）与 30 秒增量轮询中的改名 / 归档 / 取消归档同步。
 5. **终端交互的实测范围**：表驱动终端注册表已适配 11 家终端（系统终端、iTerm2、Warp、Ghostty、cmux、tmux、WezTerm、Kitty、Alacritty、Tern、Herdr）及 Windows `wt.exe`/`cmd.exe` 回退，但真实交互目视目前仅在 macOS 的 **Tern** 和 **Herdr** 上实测通过；其余终端与 Windows 真机尚待实操验证。
 6. **正在做的方向**：派发前可视化上下文、防引用漂移、Dream 记忆按条共享、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。

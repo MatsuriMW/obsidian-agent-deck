@@ -49,7 +49,7 @@ Windows 上**暂不支持**（会安全降级、不报错）：
 
 ## 5. 为什么某些会话的 Token 显示为 0 或「未提供」？
 
-Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志或云端沙箱没有提供逐条实际 Token（例如 **Trae Hooks** 未下发 token/模型字段、**Orca** `turn.contextUsage.used.kind = "estimate"` 仅为上下文窗口估算、以及 **Grok Bot**、**Muse**、**豆包工作**、**Qoder** 桌面端部分记录、旧版千问办公 JSONL 等），插件会如实显示 0 或「未提供」，绝不通过字数估算伪造计费数据。
+Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志或云端沙箱没有提供逐条实际 Token（例如 **Trae Hooks** 未下发 token/模型字段、**Orca** `turn.contextUsage.used.kind = "estimate"` 仅为上下文窗口估算、以及 **Grok Bot**、**Muse**、**豆包工作**、**Qoder** 桌面端部分记录、旧版千问办公 JSONL 等；**ChatCut** 仅在命中其隔离 ACP 日志时记入真实 token，未命中时不估算），插件会如实显示 0 或「未提供」，绝不通过字数估算伪造计费数据。
 
 ## 6. 担心抢在 Templater 之前新建空日记，或跨天续聊怎么记？
 
@@ -69,7 +69,20 @@ Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志�
 1. 先点右上角 **「扫描发现」**，会自动在本机隐藏目录、应用数据目录和 `~/.agent-deck/custom-events/` 中识别兼容日志（魔改 Claude、千问办公 / OpenCode、WorkBuddy、Codex 或通用 JSONL），找到后直接 **「一键添加」** 即可。
 2. 如果你的客户端使用了完全自研格式或加密库，点 **「+ 添加自定义追踪源」** 选 **「通用 JSONL 事件流」**，用弹窗里的 **「复制接入 Prompt 给 AI」** 发给客户端内置 AI 或开发助手，让它把对话或 Hook 事件按极简 JSONL 追加写入 `~/.agent-deck/custom-events/<id>/` 即可。详情见 [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]。
 
-## 9. 遇到 Bug 如何提交有效反馈？
+## 9. 为什么 ChatCut（或其他非主力 Agent）只显示今天的会话，不显示历史记录？
+
+出于扫描性能考虑，只有点亮 `☆` 设为 **主力 Agent** 的客户端才会扫描历史会话，其余非主力 Agent 默认只读取当天新建或活跃的会话。
+- 在侧栏 **Agents** 面板点亮 ChatCut 卡片上的 `☆`（或在「设置 → 委派 / 记录」里加入主力）即可展示往日项目会话。
+- 若你的 ChatCut 数据存放在自定义位置，可设置环境变量 `CHATCUT_DATA_DIR` 指向该目录后重新扫描。
+
+## 10. 日记里的 `^ad-*` 块号和 `<!-- ad-turn/... -->` 隐藏注释什么时候会自动清除？
+
+这些跟踪锚点按 **任务完成/归档状态** 清理，而 **不会仅仅因为过了午夜零点** 就被清除：
+- 当任务进入完成状态（`DONE` / `CANCELED` / `CANCELLED` / `FAILED`）或被归档整理时，插件会自动清除该任务下生成的 `^ad-*`（及各 Agent 块号）和 `<!-- ad-turn/clock/summary/cont:... -->` 注释。
+- 仍处于 `TODO` / `DOING` / `PAUSED` / `TOREVIEW` 等未完成状态的条目，在过零点后仍会保留块号与注释以便继续同步更新。
+- 若某条旧任务曾被其他日期日记的 `- 📎 续聊 [[起始日#^blockId|...]]` 引用，其起始源条目的块号即使标为 `DONE` 也会被保留，确保跨天跳转链接不失效。
+
+## 11. 遇到 Bug 如何提交有效反馈？
 
 1. 在 Obsidian 命令面板运行 **「导出脱敏诊断报告」**（会自动对路径、密钥与敏感信息脱敏）。
 2. 前往 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提交问题，附上你的操作系统、Obsidian 版本、涉及的客户端名称及诊断摘要。

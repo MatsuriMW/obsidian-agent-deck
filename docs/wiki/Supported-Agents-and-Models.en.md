@@ -30,9 +30,9 @@ Alongside global tools, Agent Deck ships dedicated local parsers and adapters fo
 | **TeleAgent (星辰超级智能体)** | `~/.local/share/TeleAgent/users/*/teleagent.db` (plus `%LOCALAPPDATA%\TeleAgent` on Windows) | Tracking + copies the task and focuses the desktop app + reads the client database back to confirm a dispatch | Desktop client only, no CLI; the session store uses the legacy OpenCode `session`/`message`/`part` schema. Windows fills the task through UI Automation, Linux pastes through `xdotool` + clipboard |
 | **Trae (Trae CN / Global)** | `~/.agent-deck/trae-events/*.jsonl` (collected via `~/.trae-cn/hooks.json` / `~/.trae/hooks.json`) | Tracking + Background (`traecli acp serve`) + Desktop copy handoff when CLI absent | Local `database.db` is SQLCipher-encrypted and never decrypted; requires installing Hooks from Settings and enabling "Global Hooks" + local execution mode in Trae |
 
-> **Before you start**: **Some clients (especially Chinese desktop clients such as QwenWork, Doubao Work, WorkBuddy, TeleAgent, Cindy, and Orca) do not support delegation or have no CLI, and some clients (such as Trae and Cursor) require upfront configuration toggles or CLI installs.** Check Sections 3 and 4 below before setting up a client. Want another client supported? Open a [New Agent Support Request](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml).
+> **Before you start**: **Some clients (especially Chinese desktop clients such as QwenWork, Doubao Work, WorkBuddy, TeleAgent, Cindy, Orca, and ChatCut) do not support delegation or have no CLI, and some clients (such as Trae and Cursor) require upfront configuration toggles or CLI installs.** Check Sections 3 and 4 below before setting up a client. Want another client supported? Open a [New Agent Support Request](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml).
 
-## 3. Full 21 Built-in Agents + Custom ACP Matrix
+## 3. Full 22 Built-in Agents + Custom ACP Matrix
 
 | Agent | Session tracking | Background delegation | Desktop handoff | Terminal |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ Alongside global tools, Agent Deck ships dedicated local parsers and adapters fo
 | **Doubao Work (豆包工作)** | Yes (session metadata) | No | Focuses the client only (tracking only) | — |
 | **Gemini CLI** | Yes | Yes (`gemini --acp`) | No (no desktop UI) | Yes (`gemini --resume`) |
 | **TeleAgent (星辰超级智能体)** | Yes | No | Copies task and opens app | — |
+| **ChatCut** | Yes (plaintext chats + isolated ACP tokens) | No | Focuses the client only (tracking only) | — |
 | **Custom ACP Agents** | Delegated sessions | Yes (any ACP CLI) | — | — |
 
 ## 4. Requirements
@@ -86,6 +87,7 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
 | **Doubao Work (豆包工作)** | Doubao Work desktop app (session metadata tracking only) |
 | **Gemini CLI** | `@google/gemini-cli` (`gemini` CLI — supports tracking, `gemini --acp` background delegation & `gemini --resume`) |
 | **TeleAgent (星辰超级智能体)** | TeleAgent desktop app (tracking, task copy/handoff and in-app dispatch; no CLI) |
+| **ChatCut** | ChatCut desktop app (tracking only; click `☆` on its sidebar card to mark as Primary if you want prior-day sessions) |
 | **Custom ACP Agents** | Any local ACP-compatible CLI configured under Settings → Delegation → Custom ACP Agents |
 | **Auto-journal / summaries / Dreaming** | Any signed-in local CLI, or an OpenAI-compatible API (DeepSeek, OpenAI, OpenRouter, Qwen, local Ollama, …) |
 | **macOS menu bar** | Xcode Command Line Tools (`xcode-select --install`) |
@@ -116,6 +118,7 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
    - **Kimi Code**: Tracks both v1.5 & v2 `wire.jsonl` (`agents/main/wire.jsonl`) sessions with exact token usage, and supports `kimi acp` background delegation & in-app follow-up (or focuses desktop app on fallback).
    - **Doubao Work**: Read-only IndexedDB session list metadata (titles & timestamps); full message bodies remain encrypted in `sdk_storage` and are never decrypted.
    - **Gemini CLI**: Tracks `~/.gemini/tmp/*/chats/session-*.jsonl` (and legacy `.json`), strips `<session_context>` / `<hook_context>`, and supports `gemini --acp` delegation & `gemini --resume` terminal handoff (no desktop GUI).
+   - **ChatCut**: Read-only tracking of ChatCut's plaintext project chats (`~/Library/Application Support/ChatCut/{project-locations.json,projects/*/project.chatcutproject/chats/*}` on macOS, `%APPDATA%\ChatCut` / `%LOCALAPPDATA%\ChatCut` on Windows, overridable via `CHATCUT_DATA_DIR`, supporting both v1 and v2 chat schemas plus `pending-replies/` running state) and real model/token usage from its isolated `acp-agents/provider-config/{codex,claude,antigravity}-acp` transcripts (completely separate from standalone `~/.codex`, `~/.claude`, or `~/.gemini`; never accesses credential/auth files and never estimates missing tokens — displays `0` when absent). Focuses the app via `chatcut://`; tracking only with no delegation or archive detection; non-primary agents scan today only, so click `☆` in the sidebar to see prior-day sessions.
    - **Unified native titles & 30s incremental sync**: Codex, Claude Desktop, Cursor, OpenCode, QwenWork, Qoder, Hermes, MiniMax, TeleAgent, T3 Code, Cindy, and Orca all share generic placeholder-title filtering and 30s incremental detection for renames, archiving, and unarchiving.
 5. **Terminal interaction**: The table-driven terminal registry covers 11 terminals (System Terminal, iTerm2, Warp, Ghostty, cmux, tmux, WezTerm, Kitty, Alacritty, Tern, Herdr) plus Windows `wt.exe`/`cmd.exe` fallbacks, though live visual interaction is verified on macOS with **Tern** and **Herdr** only; other terminals and real Windows UI testing remain unverified.
 6. **Roadmap**: Visual pre-dispatch context preview, drift-proof references, per-memory Dream sharing, real Windows UI verification & terminal support — see the [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist).

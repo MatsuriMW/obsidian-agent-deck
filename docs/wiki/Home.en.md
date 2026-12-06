@@ -9,7 +9,7 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 ## Core Positioning
 
 - **Markdown, outlines & journals as the single source of truth**: Every tracked session record, task status, dispatch draft/snapshot, skill card, and long-term memory lives as plain Markdown in your Obsidian vault — no opaque proprietary database. Hand-edited titles and prose are never overwritten.
-- **Multi-client control deck**: Unifies **21 built-in local agents + any Custom ACP CLI + Custom Tracking Sources**, covering mainstream model families (**Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok**, plus local Ollama) with dedicated local tracking for Chinese agent clients (**DeepSeek Harness, MiniMax Code, QwenWork, Qoder, WorkBuddy, Kimi Code, Doubao Work, TeleAgent, Trae**), multi-agent aggregators (**T3 Code / Cindy / Orca** with automatic underlying-session deduplication), and 1-click discovery for internal/forked clients.
+- **Multi-client control deck**: Unifies **22 built-in local agents + any Custom ACP CLI + Custom Tracking Sources**, covering mainstream model families (**Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok**, plus local Ollama) with dedicated local tracking for Chinese agent clients & creative suites (**DeepSeek Harness, MiniMax Code, QwenWork, Qoder, WorkBuddy, Kimi Code, Doubao Work, TeleAgent, Trae, ChatCut**), multi-agent aggregators (**T3 Code / Cindy / Orca** with automatic underlying-session deduplication), and 1-click discovery for internal/forked clients.
 - **Closed-loop long-term memory**: Daily work is automatically logged to your journal, distilled by **Dreaming** into editable, source-linked memories, and automatically injected by relevance into future delegations.
 
 ## Documentation Map
@@ -17,8 +17,8 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 | Page | Best for |
 | --- | --- |
 | [[Quick Start\|Quick-Start.en]] | Installing Agent Deck and running your first tracking → journaling → delegation loop in 3 minutes |
-| [[Supported Agents & Models\|Supported-Agents-and-Models.en]] | Full 21-agent matrix (including Chinese clients & upfront setup prerequisites), mainstream models, limits, Custom ACP & Custom Tracking Sources |
-| [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]] | Managing AI auto-logged records (drag-nest / group rows / Pin / tidy layout), notes as context, `todo4AI` staged queue & WIP guardrails, secondary concurrency dimming, Quick Capture, cross-day continuation refs, 4 record views, in-place fractal boards & skill card preview |
+| [[Supported Agents & Models\|Supported-Agents-and-Models.en]] | Full 22-agent matrix (including Chinese clients, ChatCut & upfront setup prerequisites), mainstream models, limits, Custom ACP & Custom Tracking Sources |
+| [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]] | Managing AI auto-logged records (drag-nest / group rows / Pin / tidy layout / `[[Project]]` wikilinks), daily/weekly/monthly work logs, notes as context, `todo4AI` staged queue & WIP guardrails, secondary concurrency dimming, Quick Capture, cross-day continuation refs, 4 record views, in-place fractal boards & skill card preview |
 | [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]] | One-note-per-memory library, Base table (project/domain views) & memory board, per-project Glossary & quick correction, Memory Graph (project-focused / 1-hop / relation edges), `status: proposed` review isolation, precision recall, SQLite FTS5 search, 9-client MCP / CLI & privacy boundaries |
 | [[FAQ & Troubleshooting\|FAQ-and-Troubleshooting.en]] | macOS PATH, Trae & Cursor Hooks prerequisites, Windows status, `env:`/`secret:` keys & redacted diagnostics |
 

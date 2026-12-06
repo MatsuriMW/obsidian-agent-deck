@@ -42,7 +42,7 @@ Never store plaintext API keys inside a synced Obsidian vault. Use:
 
 ## 5. Why do some sessions show `0` tokens or "Unavailable"?
 
-Agent Deck enforces **honest accounting**: when a client's local logs or cloud sandbox do not expose per-message billed token counts (for example, **Trae Hooks** omit token/model fields, **Orca** only records window occupancy/estimates in `contextUsage`, plus **Grok Bot**, **Muse**, **Doubao Work**, some **Qoder** desktop records, and older **QwenWork** JSONL), the plugin displays `0` or "Unavailable" rather than guessing from character counts.
+Agent Deck enforces **honest accounting**: when a client's local logs or cloud sandbox do not expose per-message billed token counts (for example, **Trae Hooks** omit token/model fields, **Orca** only records window occupancy/estimates in `contextUsage`, plus **Grok Bot**, **Muse**, **Doubao Work**, some **Qoder** desktop records, and older **QwenWork** JSONL; **ChatCut** records real tokens from its isolated ACP transcripts when present and shows `0` otherwise), the plugin displays `0` or "Unavailable" rather than guessing from character counts.
 
 ## 6. Preventing Premature Empty Journals (Templater) & Cross-Day Continuation Refs
 
@@ -62,7 +62,20 @@ Open **Settings → Recording → Sources & scanning → Custom Tracking Sources
 1. Click **Scan & Discover** first — Agent Deck checks common hidden home folders, OS application data directories, and `~/.agent-deck/custom-events/` for compatible logs (forked Claude, QwenWork/OpenCode, WorkBuddy, Codex, or Generic JSONL) so you can add them in one click.
 2. If your client uses a bespoke schema or encrypted storage, click **+ Add custom tracking source**, pick **Generic JSONL stream**, and click **Copy AI integration prompt** to give your client AI or coding assistant the exact target path and minimal JSONL / Hook format. See [[Supported Agents & Models\|Supported-Agents-and-Models.en]].
 
-## 9. How to file a useful bug report
+## 9. Why do ChatCut (or other non-primary agents) show today's sessions only and not older history?
+
+To keep scanning fast, only agents starred (`☆`) as **Primary Agents** scan prior-day history; all other built-in clients scan sessions active today only.
+- Click the `☆` star on the **ChatCut** card in the sidebar **Agents** panel (or mark it as Primary in Settings) to surface earlier sessions.
+- If ChatCut stores data in a custom directory, set the `CHATCUT_DATA_DIR` environment variable and re-scan.
+
+## 10. When are `^ad-*` block IDs and `<!-- ad-turn/... -->` comments cleaned up from daily notes?
+
+Tracking anchors are cleaned based on **task completion or archival**, **not** merely when midnight passes:
+- Once a task enters a completed state (`DONE` / `CANCELED` / `CANCELLED` / `FAILED`) or is archived, Agent Deck automatically strips generated `^ad-*` (and agent-prefixed) block IDs plus `<!-- ad-turn/clock/summary/cont:... -->` comments from that task.
+- Entries that remain `TODO` / `DOING` / `PAUSED` / `TOREVIEW` keep their anchors across days so ongoing tracking stays attached.
+- If an older entry is referenced by a cross-day `- 📎 Continued [[<start-day>#^blockId|...]]` line in another daily note, its origin anchor is preserved even after turning `DONE`.
+
+## 11. How to file a useful bug report
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.
