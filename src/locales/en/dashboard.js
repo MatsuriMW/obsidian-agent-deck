@@ -120,5 +120,7 @@ export default {
   "按名称": "Name",
   "倒序": "Desc",
   "顺序": "Asc",
-  "切换排序方向": "Toggle sort direction"
+  "切换排序方向": "Toggle sort direction",
+  "清除主机筛选": "Clear host filter",
+  "主机筛选": "Host filter"
 };

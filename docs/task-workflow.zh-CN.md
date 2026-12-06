@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.20.0 · SSH 远端 8 家 CLI 只读追踪、按主机筛选与 Antigravity 回放修复（2026-12-06）
+
+- **核心改动**：新增 SSH 远端服务器只读追踪（`src/remote-ssh-sync.js`、`src/settings/remote-hosts.js`、`USAGE_CACHE_VERSION = 37`），复用 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 8 家 CLI（Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DSH，OpenCode / Hermes 采用 `sqlite3 .backup` WAL 安全快照），缓存至 `~/.agent-deck/remote-cache/<hostId>/` 并支持离线退避与删主机即清缓存；侧栏（现在 / 最近）与 Dashboard 支持按主机筛选、`<主机名>:<项目名>` 隔离与只读对话弹窗；在 `src/drivers/antigravity.js` 补齐 `parseAntigravityConversation` 修复本机与远端 `transcript.jsonl` 回放归档空白；修复 `.ad-seg.ad-seg--many` 弹窗换行与对比度样式；同步双语 README / Wiki、三语示例笔记及全套单测。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`140` 套，含 `test/remote-ssh-tracking.test.mjs` 7/7）、`npm run eval`、`npm run check:deploy`、`git diff --check` 全通；OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）+ Obsidian `demo-vault` 完成 8 家远端 CLI 探测、增量追加、WAL 同步、只读回放、弹窗排版与删主机清缓存实机回归；本机直发 Release 并同步 Wiki（缺 CI 构建来源证明；Windows / Linux SSH GUI 待测）。
+
 ### 1.19.1 · 自定义追踪源全链路加固与 Pi 嵌套 JSONL 兼容（2026-12-06）
 
 - **核心改动**：补齐自定义追踪/ACP 默认 `glyph` 与菜单栏编码回退、`persist()` 强制 `scanNow(true)`、`openSession` 改走只读 `ConversationModal` 并隐藏无效「在客户端打开」按钮、后建目录自动补挂监听、OpenCode SQLite 校验 3 核心表及诊断 `50+` 展示；`generic-jsonl` 新增 Pi/OpenClaw 嵌套 `message` JSONL 与首行会话头 JSONL，过滤 `agent-deck-autolog` 与 `chatcut`，放宽扫描配额（300/400），支持 8 层深度、跳过影子 `audit.jsonl`、单文件多 `sid` 隔离与 `.jsonl.zst`（`USAGE_CACHE_VERSION = 36`）；同步双语 README/Wiki/示例笔记并修复 `t3code` 单测过期日期。
@@ -23,12 +28,9 @@
 - **核心改动**：新增第 22 家内置 Agent `chatcut`（`trackingOnly: true`，读取明文对话与隔离 ACP 真实 token/模型，修复 `primaryScope` 增量缓存键）；「更多 → 工作日志」支持日志/周报/月报切换与当前日记格式对齐；新增 `recordRules.projectWikiLink` 与「更多 → 自动记录项目加双链」往期补齐弹窗；统一侧栏顶部操作栏 `12px` 间距并联动 14 天图例与 Agents 面板可见项。
 - **门禁覆盖**：macOS `swiftc -typecheck`、`swiftlint`、`npm run lint`、`npm test`（`139` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通，并在主库运行态 Obsidian 实机验证弹窗交互、图标加载、12px 间距、图例联动及打包后的 `AgentUsage` 扫描；因 GitHub CI 无额度于本机直发 Release（缺构建来源证明；Windows / Linux、Outline Journal 与英文界面实机待测）。
 
-### 1.18.1 · 工作日志短文、日期绑定与提示词统一（2026-12-06）
-
-- **核心改动**：工作日志正文改为按时序组织的连贯短文，按当天记录多少分成 1–4 段，不再写入 `<!-- ad-worklog:… -->`；`## 手写补充` 之后原样保留，其余每次整篇重写。生成日期跟随当前打开的日记，弹窗可改到往期，未来日期拒绝。六家 CLI 与 API 共用同一段 system 前缀与整理指令，设置页「记录 → 工作日志」可整段替换提示词，默认跟随界面语言。一条任务的多轮结论按轮次全部送模，不再只取最后一轮。修复「生成或更新」按钮白字透明底导致不可见。
-- **门禁覆盖**：macOS `npm run lint`、`npm test`（`138` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通；Windows / Linux 与英文界面实机未测。
-
 ## 当前未测空白（待后续实机验证）
+
+- **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows / Linux 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 
 - **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复，macOS 上已过 `win32` 模拟单测）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。

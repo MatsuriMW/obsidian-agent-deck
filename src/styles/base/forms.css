@@ -205,6 +205,34 @@ select.ad-input {
     }
   }
 
+  /* 多选项可折行变体（用于模态框或宽选项组，避免横排裁切） */
+  &.ad-seg--many {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    min-width: 0;
+    max-width: 100%;
+
+    & .ad-seg__btn,
+    & button.ad-seg__btn {
+      border: 1px solid var(--ad-line);
+      background: var(--background-primary);
+      color: var(--ad-ink);
+      padding: 5px 10px;
+      border-radius: 7px;
+
+      &.is-on {
+        background: color-mix(in srgb, var(--ad-ink) 84%, var(--background-primary));
+        color: var(--background-primary);
+        border-color: transparent;
+        box-shadow: none;
+      }
+    }
+  }
+
   /* 紧凑工具栏变体（与 .ad-select--xs 严格对齐 24px 高度） */
   &.ad-seg--sm {
     height: 24px;

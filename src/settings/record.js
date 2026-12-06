@@ -21,6 +21,7 @@ import { discoverMuseConversations } from "../adapters/muse-sessions.js";
 import { isDesktopHost, writeClipboard } from "../host-bridge.js";
 import { isSpiralInstalled } from "../spiral-compat.js";
 import { CustomTrackingAgentModal } from "./modals.js";
+import { renderRemoteHostsSection } from "./remote-hosts.js";
 import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../custom-tracking.js";
 import {
   diagnoseCustomTrackingSource,
@@ -471,6 +472,7 @@ function renderSourceScanCard(tab, body, s, p) {
   tab.bigButton(scanBar, t("立即扫描"), () => p.scanNow(), "mod-cta");
   tab.bigButton(scanBar, t("重新检测 Harness"), () => p.redetectHarnesses?.());
   renderCustomTrackingSection(tab, sourceCard);
+  renderRemoteHostsSection(tab, sourceCard);
 
   const sourceMore = tab.subDetails(sourceCard, "source-more", t("更多设置"));
   const spiralCutoff = p.spiralJournalCutoff?.();

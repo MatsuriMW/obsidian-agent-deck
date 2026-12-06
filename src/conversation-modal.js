@@ -4,6 +4,7 @@ import { isAllowPermissionOption, pickPermissionOption } from "./delegation-runn
 import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
 import { readConversation, archiveConversation, conversationTitle } from "./conversation.js";
 import { AGENTS } from "./constants.js";
+import { remoteHostLabel } from "./remote-ssh-sync.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -45,6 +46,11 @@ export class ConversationModal extends Modal {
     const mark = agentPill.createSpan({ cls: "ad-conv-agent__mark", attr: { "aria-hidden": "true" } });
     agentIcon(mark, this.session.agent);
     agentPill.createSpan({ text: agent.name });
+    if (this.session.remoteHost) {
+      const hostPill = meta.createSpan({ cls: "ad-conv-sub" });
+      setLucide(hostPill.createSpan({ cls: "ad-btn__ico", attr: { "aria-hidden": "true" } }), "server");
+      hostPill.createSpan({ text: remoteHostLabel(this.session.remoteHost, resolveKernelContext(this.plugin).host?.settings) });
+    }
     const subText = sessionSubtitle(this.session);
     if (subText) meta.createSpan({ cls: "ad-conv-sub", text: subText });
 
@@ -85,9 +91,11 @@ export class ConversationModal extends Modal {
     const footIco = foot.createSpan({ cls: "ad-conv-foot__ico", attr: { "aria-hidden": "true" } });
     setLucide(footIco, "info");
     foot.createSpan({
-      text: canContinueSession(this.session, resolveKernelContext(this.plugin).delegation?.jobs)
-        ? t("可通过任务右键菜单「继续对话（追问）」在当前会话中追问。")
-        : t("此 Agent 的续聊请在原客户端完成。"),
+      text: this.session.remoteHost
+        ? t("远端 SSH 只读会话（暂不支持从本地直接续聊）。")
+        : canContinueSession(this.session, resolveKernelContext(this.plugin).delegation?.jobs)
+          ? t("可通过任务右键菜单「继续对话（追问）」在当前会话中追问。")
+          : t("此 Agent 的续聊请在原客户端完成。"),
     });
 
     this.load();

@@ -14,7 +14,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 36;
+export const USAGE_CACHE_VERSION = 37;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -31,6 +31,7 @@ export function packFile(f) {
     d: [...f.days].map(([key, day]) => [key, packDay(day)]), tm: [...f.titles], ms: [...f.msgs], live: f.live,
     z: f.zstd ? 1 : 0, sub: f.sub, ps: f.parentSid, mr: f.metaRead ? 1 : 0,
   };
+  if (f.remoteHost) out.rh = f.remoteHost;
   if (f.isSubagent) out.isSub = 1;
   if (f.zOff) { out.zo = f.zOff; out.zh = f.zHead; out.zc = f.zCarry || ""; }
   if (f.tot) out.tot = f.tot;
@@ -52,6 +53,7 @@ export function unpackFile(o) {
     days: new Map((o.d || []).map(([key, day]) => [key, unpackDay(day)])), msgs: new Map(o.ms || []), titles: new Map(o.tm || []),
     live: o.live || null, lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls) : null,
     zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
+    remoteHost: o.rh || "",
     metaRead: !!o.mr, zOff: o.zo || 0, zHead: o.zh || "", zCarry: o.zc || "",
     tot: o.tot || null,
     tasks: o.tasks ? { seq: o.tasks.seq || 0, seen: new Set(o.tasks.seen || []), map: new Map(o.tasks.map || []) } : null,

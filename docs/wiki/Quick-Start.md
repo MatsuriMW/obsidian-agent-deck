@@ -49,4 +49,5 @@
 - **原地分形看板**：任意包含多个子任务的块，行尾会出现「看板 N」，一键在当前笔记里展开看板。
 - **macOS 菜单栏助手**：在设置中启用后，可用全局快捷键 `⌃⌥⌘D` 随时查看今日用量与待回复会话，并支持 Pin 置顶浮窗（需已安装 Xcode Command Line Tools）。
 - **Dreaming 长期记忆与记忆图谱**：在设置中按需开启，或通过命令「打开记忆图谱」以「编辑室 / 星图」双视角浏览全库记忆关联，详见 [[长期记忆闭环（Dreaming）\|Long-Term-Memory-Dreaming]]。
+- **SSH 远端服务器追踪（只读）**：在「设置 → 记录 → 来源与扫描 → SSH 远端服务器」添加 `~/.ssh/config` 主机并选择要追踪的远端 CLI（覆盖 Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DSH 共 8 款），即可免密增量同步至 `~/.agent-deck/remote-cache/`，并在侧栏和 Dashboard 按主机筛选，详见 [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]。
 - **外部 Agent 接入（MCP / CLI）**：在「设置 → 实验功能 → 外部 Agent 接入（MCP / CLI）」一键配置 Claude Code、Codex、Cursor、Antigravity、OpenCode、DeepSeek Harness 等 9 家客户端按需检索笔记与记忆。

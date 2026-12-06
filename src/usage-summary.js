@@ -1,6 +1,7 @@
 // Agent Deck — per-day summary aggregation and live/recent session views.
 
 import { unionSegs } from "./constants.js";
+import { remoteHostLabel } from "./remote-ssh-sync.js";
 import {
   disambiguateProjectLabels,
   isPlaceholderClientTitle,
@@ -68,8 +69,10 @@ export function summarizeDay(usage, key) {
       if (cur) {
         cur.ts.push(...s.ts);
         if (cur.text.length < 300 && s.text) cur.text += (cur.text ? " / " : "") + s.text;
+        if (!cur.remoteHost && (s.remoteHost || fc.remoteHost)) cur.remoteHost = s.remoteHost || fc.remoteHost;
       } else {
-        sessions.set(sid, { sid, proj: s.proj, cwd: s.cwd, app: s.app, agent: s.agent, ts: [...s.ts], text: s.text, min: 0, out: 0, fresh: 0, cached: 0, segs: [] });
+        const rh = s.remoteHost || fc.remoteHost || "";
+        sessions.set(sid, { sid, proj: s.proj, cwd: s.cwd, app: s.app, agent: s.agent, ...(rh ? { remoteHost: rh } : {}), ts: [...s.ts], text: s.text, min: 0, out: 0, fresh: 0, cached: 0, segs: [] });
       }
     }
     if (fileHasVisible) {
@@ -89,24 +92,30 @@ export function summarizeDay(usage, key) {
     const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
     s._effCwd = effCwd;
     s._effRoot = effRoot;
-    s.label = effRoot ? projectName(effRoot) : s.proj;
+    const remoteHost = s.remoteHost || meta?.remoteHost || "";
+    s.remoteHost = remoteHost;
+    const hostPrefix = remoteHost ? remoteHostLabel(remoteHost, usage.settings) : "";
+    const baseLabel = effRoot ? projectName(effRoot) : s.proj;
+    s.label = hostPrefix ? `${hostPrefix}:${baseLabel}` : baseLabel;
     if (!effRoot && isScratchCwd(s.cwd)) {
       const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
-      if (title) s.label = title.slice(0, 24);
+      if (title) s.label = hostPrefix ? `${hostPrefix}:${title.slice(0, 24)}` : title.slice(0, 24);
     }
-    if (effRoot && !projEntries.has(effRoot)) {
-      projEntries.set(effRoot, { key: effRoot, baseName: s.label, root: effRoot });
+    const disambigKey = effRoot ? (remoteHost ? `${remoteHost}:${effRoot}` : effRoot) : "";
+    s._disambigKey = disambigKey;
+    if (disambigKey && !projEntries.has(disambigKey)) {
+      projEntries.set(disambigKey, { key: disambigKey, baseName: s.label, root: effRoot });
     }
   }
   const disambiguated = disambiguateProjectLabels([...projEntries.values()]);
   for (const s of sessions.values()) {
-    if (s._effRoot && disambiguated.has(s._effRoot)) s.label = disambiguated.get(s._effRoot);
+    if (s._disambigKey && disambiguated.has(s._disambigKey)) s.label = disambiguated.get(s._disambigKey);
     s.ts.sort((a, b) => a - b);
     let a = s.ts[0], b = a + 1;
     const g = (res.by[s.agent] ||= { wall: 0, agent: 0, out: 0, fresh: 0, cached: 0, segs: [], calls: 0, prompts: asked[s.agent] || 0, models: {} });
     const push = () => {
       spans.push([a, b]); s.segs.push([a, b]); s.min += b - a; res.agent += b - a; g.agent += b - a; g.segs.push([a, b]);
-      const pj = (res.proj[s.label] ||= { min: 0, out: 0, cwd: s._effCwd || s.cwd, agents: {} });
+      const pj = (res.proj[s.label] ||= { min: 0, out: 0, cwd: s._effCwd || s.cwd, ...(s.remoteHost ? { remoteHost: s.remoteHost } : {}), agents: {} });
       pj.min += b - a; pj.agents[s.agent] = (pj.agents[s.agent] || 0) + b - a;
     };
     for (const tm of s.ts.slice(1)) {
@@ -145,6 +154,7 @@ export function summarizeDay(usage, key) {
     const m = usage.meta.get(s.sid) || {};
     res.list.push({
       sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
+      ...(s.remoteHost ? { remoteHost: s.remoteHost } : {}),
       title: usage.titles.get(s.sid) || m.title || "", text: s.text.slice(0, 300),
       min: Math.round(s.min), out: s.out, fresh: s.fresh, cached: s.cached,
       turns: m.turns || 0, todo: m.todo || null,
@@ -188,11 +198,13 @@ export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
         if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
         if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
       }
+      const remoteHost = meta.remoteHost || fc.remoteHost || "";
       out.push({
         ...meta,
         ...live,
         sid,
         agent: fc.agent,
+        ...(remoteHost ? { remoteHost } : {}),
         cwd: v.cwd || (fc.lives?.size ? "" : fc.cwd),
         app: v.app || fc.app,
         title: usage.titles.get(sid) || v.title || meta.title || "",

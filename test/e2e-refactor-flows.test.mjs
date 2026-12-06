@@ -12,6 +12,7 @@ import { BUILTIN_AGENT_IDS, dayKeyToday } from "../src/constants.js";
 import { syncCustomTrackingRegistry } from "../src/custom-tracking.js";
 import { linkLine, parseLink } from "../src/journal-core.js";
 import { resolveSqliteBinary } from "../src/sqlite.js";
+import { USAGE_CACHE_VERSION } from "../src/usage-cache.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1844,14 +1845,14 @@ print("SWIFT_DECODE_OK")
       assert.equal(out, "SWIFT_DECODE_OK");
     }
 
-    // Verify state.sqlite stores USAGE_CACHE_VERSION = 36 & cold restart hydrates cleanly
+    // Verify state.sqlite stores USAGE_CACHE_VERSION & cold restart hydrates cleanly
     await cleanupPlugin(plugin1);
     plugin1 = null;
 
     const db = new DatabaseSync(path.join(agentDeckHome, "state.sqlite"), { readOnly: true });
     try {
       const row = db.prepare("SELECT value_json FROM usage_kv WHERE k = 'v' LIMIT 1").get();
-      assert.equal(JSON.parse(row.value_json), 36);
+      assert.equal(JSON.parse(row.value_json), USAGE_CACHE_VERSION);
     } finally {
       db.close();
     }

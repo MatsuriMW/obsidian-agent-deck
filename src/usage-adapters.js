@@ -24,6 +24,7 @@ import { discoverChatCutSessionsAsync, parseChatCutChatAsync } from "./adapters/
 import { hermesDbPaths, hermesDbPathsAsync } from "./drivers/hermes.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
+import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-sync.js";
 import { hasSqliteMagicHeader, hasSqliteMagicHeaderAsync, SKIP_SQLITE_NAMES } from "./adapters/generic-jsonl-sessions.js";
 
 export {
@@ -72,7 +73,7 @@ function pruneAgentSessions(usage, agent, keep, touched) {
 
 const primaryScope = (usage, agent) => (usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replace(/\D+/g, "")));
 
-function createAdapterFc({ key, agent, sid, cwd = "", app = "desktop", model = "", size, scope, mtime, metaRead, title = "", previous, touched }) {
+function createAdapterFc({ key, agent, sid, cwd = "", app = "desktop", model = "", size, scope, mtime, metaRead, title = "", remoteHost = "", previous, touched }) {
   for (const day of previous?.days?.keys() || []) touched.add(day);
   const fc = {
     path: key,
@@ -90,6 +91,7 @@ function createAdapterFc({ key, agent, sid, cwd = "", app = "desktop", model = "
     titles: (title && !isPlaceholderClientTitle(title)) ? new Map([[sid, title]]) : new Map(),
     live: null,
   };
+  if (remoteHost) fc.remoteHost = remoteHost;
   if (metaRead !== undefined) fc.metaRead = metaRead;
   return fc;
 }
@@ -261,6 +263,9 @@ export function desktopDatabases(settings = null) {
     const target = resolveCustomTrackingPath(entry);
     for (const db of discoverCustomSqliteDbs(target)) dbs.push([db, entry.id]);
   }
+  for (const [db, agent] of remoteHostDatabases(settings)) {
+    if (fs.existsSync(db)) dbs.push([db, agent]);
+  }
   return dbs;
 }
 
@@ -327,6 +332,9 @@ export async function desktopDatabasesAsync(settings = null) {
     const target = resolveCustomTrackingPath(entry);
     for (const db of await discoverCustomSqliteDbsAsync(target)) dbs.push([db, entry.id]);
   }
+  for (const [db, agent] of remoteHostDatabases(settings)) {
+    if (await fsp.access(db).then(() => true, () => false)) dbs.push([db, agent]);
+  }
   return dbs;
 }
 
@@ -364,6 +372,7 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
       for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
       for (const fc of usage.files.values()) if (fc?.agent === agent && fc.sid) trackedSids.add(fc.sid);
       const sessions = await desktopSessions(db, agent, dbFloor, { trackedSids });
+      const remoteHost = resolveRemoteHostForPath(db, usage.settings);
       const scope = primaryScope(usage, agent);
       for (const row of sessions) {
         const key = `${db}#${row.sid}`;
@@ -391,6 +400,7 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
           size: row.revision,
           scope,
           mtime: row.updatedAt,
+          remoteHost,
           previous,
           touched,
         });
@@ -436,7 +446,7 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
           clientTitle: hasRealRowTitle,
           title: row.title,
           alwaysSave: true,
-          meta: fc.live ? { ...fc.live, title: finalTitle, text: firstText, clientTitle: hasRealRowTitle, cwd: fc.cwd, app: fc.app, model: fc.live.model || row.model || "", lastAt: fc.live.at, startedAt: row.startedAt, parentSid: row.parentSid || "", out, fresh, cached, calls, archived: !!row.archived } : null,
+          meta: fc.live ? { ...fc.live, title: finalTitle, text: firstText, clientTitle: hasRealRowTitle, cwd: fc.cwd, app: fc.app, model: fc.live.model || row.model || "", lastAt: fc.live.at, startedAt: row.startedAt, parentSid: row.parentSid || "", ...(remoteHost ? { remoteHost } : {}), out, fresh, cached, calls, archived: !!row.archived } : null,
         });
       }
     } catch (e) {
@@ -656,7 +666,11 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
     return;
   }
 
-  const { sessions } = await discoverKimiCodeSessionsAsync({ homeDir: home() });
+  const { sessions: localSessions } = await discoverKimiCodeSessionsAsync({ homeDir: home() });
+  const remoteGroups = await Promise.all(
+    remoteKimiCodeDirGroups(usage.settings).map((baseDirs) => discoverKimiCodeSessionsAsync({ baseDirs })),
+  );
+  const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
   const activeIds = new Set();
   const scope = primaryScope(usage, "kimicode");
 
@@ -669,6 +683,7 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
     const prevMeta = usage.meta.get(sid);
     if (prevMeta) prevMeta.archived = isArchived;
     const key = `${sess.wirePath || sess.metaPath}#${sid}`;
+    const remoteHost = resolveRemoteHostForPath(sess.wirePath || sess.metaPath, usage.settings);
     const previous = usage.files.get(key);
     if (
       previous &&
@@ -697,6 +712,7 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
       scope,
       mtime: sess.mtimeMs,
       title: parsed.hasClientTitle ? parsed.title : "",
+      remoteHost,
       previous,
       touched,
     });
@@ -739,6 +755,7 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
         cached,
         calls,
         archived: parsed.archived,
+        ...(remoteHost ? { remoteHost } : {}),
       } : null,
     });
   }
@@ -836,7 +853,11 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
     return;
   }
 
-  const { sessions } = await discoverGeminiCliSessionsAsync({ homeDir: home() });
+  const { sessions: localSessions } = await discoverGeminiCliSessionsAsync({ homeDir: home() });
+  const remoteGroups = await Promise.all(
+    remoteGeminiDirs(usage.settings).map((baseDir) => discoverGeminiCliSessionsAsync({ baseDir })),
+  );
+  const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
   const activeIds = new Set();
   const scope = primaryScope(usage, "gemini");
 
@@ -862,6 +883,7 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
     const sid = parsed.id;
     activeIds.add(sid);
     const key = `${sess.filePath}#${sid}`;
+    const remoteHost = resolveRemoteHostForPath(sess.filePath, usage.settings);
     const previous = usage.files.get(key);
 
     const fc = createAdapterFc({
@@ -875,6 +897,7 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
       scope,
       mtime: sess.mtimeMs,
       title: parsed.hasClientTitle ? parsed.title : "",
+      remoteHost,
       previous,
       touched,
     });
@@ -916,6 +939,7 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
         cached,
         calls,
         archived: false,
+        ...(remoteHost ? { remoteHost } : {}),
       } : null,
     });
   }

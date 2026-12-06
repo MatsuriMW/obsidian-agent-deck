@@ -7,6 +7,7 @@ import { ManagedTimers } from "./runtime-guard.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { createMemoSelector, patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
+import { listRemoteHosts, remoteHostLabel } from "./remote-ssh-sync.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
@@ -29,7 +30,7 @@ export class DashboardView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf); this.plugin = plugin; this.loader = new DashboardData(plugin);
     this.to = isoDay(dayKeyToday(resolveKernelContext(plugin).host.settings)); this.from = shiftDay(this.to, -364);
-    this.selectedDay = ""; this.project = null; this.agent = null; this.model = null;
+    this.selectedDay = ""; this.project = null; this.agent = null; this.model = null; this.host = null;
     this.query = ""; this.recordFilter = "all"; this.sortBy = "day";
     this.projectSortBy = "tokens"; this.projectSortDir = "desc";
     this.limit = 40;
@@ -43,6 +44,7 @@ export class DashboardView extends ItemView {
         opts.project ?? "__ALL__",
         opts.agent ?? "__ALL__",
         opts.model ?? "__ALL__",
+        opts.host ?? "__ALL__",
         opts.dayCutoff ?? 0,
         opts.projectSortBy || "",
         opts.projectSortDir || "",
@@ -142,12 +144,14 @@ export class DashboardView extends ItemView {
       input.onblur = () => { if (this._pendingRender) this.scheduleRender(); };
       dateInputs[key] = input;
     }
+    const hostFilterWrap = controls.createDiv({ cls: "ad-review__hostfilter" });
 
     this._shell = {
       root,
       page,
       presetButtons,
       dateInputs,
+      hostFilterWrap,
       heatmapSlot: page.createDiv({ cls: "ad-slot" }),
       selectionSlot: page.createDiv({ cls: "ad-slot" }),
       statsSlot: page.createDiv({ cls: "ad-slot" }),
@@ -182,9 +186,43 @@ export class DashboardView extends ItemView {
       if (activeEl !== input && input.value !== this[key]) input.value = this[key];
     }
 
-    const dayCutoff = resolveKernelContext(this.plugin).host.settings.dayCutoff ?? 0;
-    const overview = this._aggMemo(this.data.rows, this.from, this.to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
-    const heatSig = `${this.from}|${this.to}|${this.selectedDay}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${overview.tokens}|${overview.activeDays}|${overview.rows.length}`;
+    const settings = resolveKernelContext(this.plugin).host.settings;
+    const dayCutoff = settings.dayCutoff ?? 0;
+    const configuredHosts = listRemoteHosts(settings);
+    const dataHosts = new Set((this.data.rows || []).map((r) => r?.remoteHost).filter(Boolean));
+    const hostChoices = [...new Set([...configuredHosts.map((h) => h.id), ...dataHosts])];
+    if (!hostChoices.length && this.host !== null) this.host = null;
+    else if (this.host !== null && this.host !== "" && !hostChoices.includes(this.host)) this.host = null;
+    const hostSelVal = this.host === null ? "__ALL__" : (this.host === "" ? "__LOCAL__" : this.host);
+    const hostSig = hostChoices.length
+      ? `${hostSelVal}|${hostChoices.map((id) => `${id}:${remoteHostLabel(id, settings)}`).join(",")}`
+      : "";
+    if (shell.hostFilterWrap._adSig !== hostSig) {
+      shell.hostFilterWrap._adSig = hostSig;
+      shell.hostFilterWrap.empty();
+      shell.hostFilterWrap.style.display = hostChoices.length ? "" : "none";
+      if (hostChoices.length) {
+        const sel = shell.hostFilterWrap.createEl("select", {
+          cls: "ad-select ad-select--xs" + (this.host !== null ? " is-active" : ""),
+          attr: { "aria-label": t("按主机筛选") },
+        });
+        sel.createEl("option", { value: "__ALL__", text: t("全部主机") });
+        sel.createEl("option", { value: "__LOCAL__", text: t("本机") });
+        for (const id of hostChoices) {
+          const opt = sel.createEl("option", { value: id, text: remoteHostLabel(id, settings) });
+          if (hostSelVal === id) opt.selected = true;
+        }
+        sel.value = hostSelVal;
+        sel.onchange = () => {
+          const v = sel.value;
+          this.host = v === "__ALL__" ? null : (v === "__LOCAL__" ? "" : v);
+          this.update();
+        };
+      }
+    }
+
+    const overview = this._aggMemo(this.data.rows, this.from, this.to, { project: this.project, agent: this.agent, model: this.model, host: this.host, dayCutoff });
+    const heatSig = `${this.from}|${this.to}|${this.selectedDay}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${this.host ?? "__ALL__"}|${overview.tokens}|${overview.activeDays}|${overview.rows.length}`;
     if (shell.heatmapSlot._adSig !== heatSig) {
       shell.heatmapSlot._adSig = heatSig;
       shell.heatmapSlot.empty();
@@ -195,13 +233,14 @@ export class DashboardView extends ItemView {
     const projectScope = this._aggMemo(this.data.rows, from, to, {
       agent: this.agent,
       model: this.model,
+      host: this.host,
       dayCutoff,
       projectSortBy: this.projectSortBy,
       projectSortDir: this.projectSortDir,
     });
-    const agentScope = this._aggMemo(this.data.rows, from, to, { project: this.project, model: this.model, dayCutoff });
-    const modelScope = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, dayCutoff });
-    const data = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, model: this.model, dayCutoff });
+    const agentScope = this._aggMemo(this.data.rows, from, to, { project: this.project, model: this.model, host: this.host, dayCutoff });
+    const modelScope = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, host: this.host, dayCutoff });
+    const data = this._aggMemo(this.data.rows, from, to, { project: this.project, agent: this.agent, model: this.model, host: this.host, dayCutoff });
     this._copyCtx = { data, from, to, projectScope };
 
     shell.selectionSlot.empty();
@@ -211,8 +250,9 @@ export class DashboardView extends ItemView {
     if (this.project !== null) this.button(selection, t("清除项目筛选"), () => { this.project = null; this.update(); });
     if (this.agent !== null) this.button(selection, t("清除 Agent 筛选"), () => { this.agent = null; this.update(); });
     if (this.model !== null) this.button(selection, t("清除模型筛选"), () => { this.model = null; this.update(); });
+    if (this.host !== null) this.button(selection, t("清除主机筛选"), () => { this.host = null; this.update(); });
 
-    const dataSig = `${from}|${to}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${this.recordFilter}|${data.tokens}|${data.wall}|${data.sessions}|${data.activeDays}|${data.rows.length}|${this.data.unreadable}`;
+    const dataSig = `${from}|${to}|${this.project ?? ""}|${this.agent ?? ""}|${this.model ?? ""}|${this.host ?? "__ALL__"}|${this.recordFilter}|${data.tokens}|${data.wall}|${data.sessions}|${data.activeDays}|${data.rows.length}|${this.data.unreadable}`;
     if (shell.statsSlot._adSig !== dataSig) {
       shell.statsSlot._adSig = dataSig;
       shell.statsSlot.empty();
@@ -280,17 +320,20 @@ export class DashboardView extends ItemView {
     const selectedProj = this.project === null ? "" : (projectScope.projects.find(p => p.path === this.project)?.name || t("未归类"));
     const selectedAgent = this.agent ? (AGENTS[this.agent]?.name || this.agent) : "";
     const selectedModel = this.model === null ? "" : (this.model || t("未记录模型"));
+    const selectedHost = this.host === null ? "" : (this.host === "" ? t("本机") : remoteHostLabel(this.host, resolveKernelContext(this.plugin).host.settings));
     const md = formatDashboardSummaryMarkdown(data, {
       rangeLabel: from === to ? from : `${from} — ${to}`,
       projectName: selectedProj,
       agentName: selectedAgent,
       modelName: selectedModel,
+      hostName: selectedHost,
       labels: {
         title: t("AI 协作回顾简报"),
         range: t("统计范围"),
         project: t("项目筛选"),
         agent: t("Agent 筛选"),
         model: t("模型筛选"),
+        host: t("主机筛选"),
         overview: t("核心投入"),
         tokens: t("总 token"),
         wall: t("活跃耗时"),
@@ -639,7 +682,7 @@ export class DashboardView extends ItemView {
           const key = `${row.agent}:${row.sid}:${row.day}`;
           details.dataset.record = key;
           if (openedSet.has(key)) details.open = true;
-          const sig = `${key}|${row.title || ""}|${row.tokens || 0}|${row.min || 0}|${row.projectName || ""}|${row.reason || ""}|${row.model || ""}|${row.turns || 0}|${(row.sources || []).map((s) => `${s.path}:${s.line}:${s.blockId || ""}`).join(",")}`;
+          const sig = `${key}|${row.remoteHost || ""}|${row.title || ""}|${row.tokens || 0}|${row.min || 0}|${row.projectName || ""}|${row.reason || ""}|${row.model || ""}|${row.turns || 0}|${(row.sources || []).map((s) => `${s.path}:${s.line}:${s.blockId || ""}`).join(",")}`;
           if (details._adSig === sig && details.children?.length) return;
           details._adSig = sig;
           const wasOpen = Boolean(details.open);
@@ -650,6 +693,7 @@ export class DashboardView extends ItemView {
           const metaEl = summary.createSpan({ cls: "ad-review__record-meta" });
           if (row.agent) this.renderAgentBadges(metaEl, [row.agent]);
           const metaParts = [row.day, AGENTS[row.agent]?.short || row.agent || "—"];
+          if (row.remoteHost) metaParts.push(remoteHostLabel(row.remoteHost, resolveKernelContext(this.plugin).host.settings));
           if (row.model) metaParts.push(row.model);
           if (row.turns) metaParts.push(t("{n} 次问答", { n: row.turns }));
           metaParts.push(row.tokens ? fmtTok(row.tokens) + " tok" : t("用量未提供"), fmtMin(row.min));
@@ -676,6 +720,7 @@ export class DashboardView extends ItemView {
             project: this.project,
             agent: this.agent,
             model: this.model,
+            host: this.host,
             dayCutoff: resolveKernelContext(this.plugin).host.settings.dayCutoff ?? 0,
             onlyJournaled: this.recordFilter === "journal",
             onlyUnclassified: this.recordFilter === "unclassified",

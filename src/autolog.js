@@ -16,6 +16,7 @@ import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journa
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
+import { remoteHostLabel } from "./remote-ssh-sync.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
@@ -67,14 +68,17 @@ export class AutoLog {
   }
   projectOf(x) {
     if (!this.rules().projectPrefix) return "";
-    const cwd = x?.cwd || this.usage?.meta?.get(x?.sid)?.cwd || "";
+    const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
+    const remoteHost = x?.remoteHost || meta?.remoteHost || "";
+    const hostPrefix = remoteHost ? remoteHostLabel(remoteHost, this.cfg) : "";
+    const cwd = x?.cwd || meta?.cwd || "";
     const proj = sessionProjectName(cwd);
-    if (proj) return proj;
+    if (proj) return hostPrefix ? `${hostPrefix}:${proj}` : proj;
     if (getAgentCapability(x?.agent).allowTitleFallbackOnNoProject) {
-      const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
-      return String(meta?.title || x?.title || "").trim();
+      const title = String(meta?.title || x?.title || "").trim();
+      return title ? (hostPrefix ? `${hostPrefix}:${title}` : title) : hostPrefix;
     }
-    return "";
+    return hostPrefix;
   }
 
   dayKey() { return dayKeyToday(this.cfg); }

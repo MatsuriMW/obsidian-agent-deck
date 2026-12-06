@@ -13,6 +13,7 @@ import {
   buildProjectGroups, buildNowStatusGroups, mergeSessionsWithJobs, orderNowSessions,
 } from "./project-workbench.js";
 import { isAmbientSession } from "./staged-queue.js";
+import { remoteHostLabel } from "./remote-ssh-sync.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function menuStateLabel(state) {
@@ -113,17 +114,24 @@ export function buildMenuBarState(plugin, opts = {}) {
       antigravity: acp ? t("后台执行") : s.app === "cli" ? "CLI" : "IDE",
       dsh: "Harness",
     };
-    const where = s.isPendingJob ? t("待认领") : (whereByAgent[agent] || t("桌面版"));
-    const openUrl = s.isPendingJob
-      ? (s.job?.path ? `obsidian://open?file=${encodeURIComponent(s.job.path)}` : "obsidian://agent-deck")
-      : (acp || usesDeckSessionLink(agent) || (isCliSession(agent, s.app) && cfg.cliOpen !== "desktop"))
-        ? J.deckSessionUrl(agent, s.sid)
-        : sessionDeepLink(agent, s.sid);
-    const copy = s.isPendingJob
-      ? ""
-      : (cap.copySidOnOpen || a.trackingOnly)
-        ? s.sid
-        : (typeof cap.copyResumeCmd === "function" ? cap.copyResumeCmd(s.sid, s.app) : "");
+    const remoteHost = String(s.remoteHost || "").trim();
+    const where = remoteHost
+      ? remoteHostLabel(remoteHost, cfg)
+      : s.isPendingJob ? t("待认领") : (whereByAgent[agent] || t("桌面版"));
+    const openUrl = remoteHost
+      ? J.deckSessionUrl(agent, s.sid)
+      : s.isPendingJob
+        ? (s.job?.path ? `obsidian://open?file=${encodeURIComponent(s.job.path)}` : "obsidian://agent-deck")
+        : (acp || usesDeckSessionLink(agent) || (isCliSession(agent, s.app) && cfg.cliOpen !== "desktop"))
+          ? J.deckSessionUrl(agent, s.sid)
+          : sessionDeepLink(agent, s.sid);
+    const copy = remoteHost
+      ? s.sid
+      : s.isPendingJob
+        ? ""
+        : (cap.copySidOnOpen || a.trackingOnly)
+          ? s.sid
+          : (typeof cap.copyResumeCmd === "function" ? cap.copyResumeCmd(s.sid, s.app) : "");
     const prog = resolveKernelContext(plugin).delegation.sessionProgressText(s, s.job);
     const stepStr = [prog, s.step ? truncate(s.step, 30) : ""].filter(Boolean).join(" · ");
     const pinIdx = pinnedIndex.has(s.sid) ? pinnedIndex.get(s.sid) : -1;

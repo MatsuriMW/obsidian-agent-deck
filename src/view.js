@@ -30,17 +30,25 @@ import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStag
 import { treePlan, treeOrder } from "./session-tree.js";
 import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
+import { listRemoteHosts, remoteHostLabel } from "./remote-ssh-sync.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { VIEW_TYPE };
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
 export const MAX_RECENT_CARDS = 30;
 
-export function filterRecentRows(rows, filter = "all", now = Date.now()) {
-  if (filter === "live") return rows.filter((x) => ["run", "starting", "running", "busy"].includes(x.state));
-  if (filter === "wait") return rows.filter((x) => isWaitingSession(x, now));
-  if (AGENTS[filter]) return rows.filter((x) => x.agent === filter);
-  return rows;
+export function matchesHostFilter(item, hostFilter = "all") {
+  if (!hostFilter || hostFilter === "all") return true;
+  const rh = item?.remoteHost || "";
+  return hostFilter === "local" ? !rh : rh === hostFilter;
+}
+
+export function filterRecentRows(rows, filter = "all", now = Date.now(), hostFilter = "all") {
+  const scoped = hostFilter && hostFilter !== "all" ? rows.filter((x) => matchesHostFilter(x, hostFilter)) : rows;
+  if (filter === "live") return scoped.filter((x) => ["run", "starting", "running", "busy"].includes(x.state));
+  if (filter === "wait") return scoped.filter((x) => isWaitingSession(x, now));
+  if (AGENTS[filter]) return scoped.filter((x) => x.agent === filter);
+  return scoped;
 }
 
 export function planRecentDisplay(rows, { filter = "all", expanded = new Set(), maxCards = MAX_RECENT_CARDS } = {}) {
@@ -103,6 +111,7 @@ export class AgentDeckView extends ItemView {
     super(leaf);
     this.plugin = plugin;
     this.filter = "all";
+    this.hostFilter = "all";
     this.search = "";
     this.expandedAgents = new Set();
     this.expandedProjects = new Set();
@@ -115,8 +124,8 @@ export class AgentDeckView extends ItemView {
     this._renderEpoch = 0;
     this._liveFrame = null;
     this._filterRecentMemo = createMemoSelector(
-      (rows, filter) => filterRecentRows(rows, filter),
-      (rows, filter, epoch) => [epoch, filter, rows.length],
+      (rows, filter, _epoch, hostFilter) => filterRecentRows(rows, filter, Date.now(), hostFilter),
+      (rows, filter, epoch, hostFilter) => [epoch, filter, hostFilter, rows.length],
     );
   }
 
@@ -223,12 +232,14 @@ export class AgentDeckView extends ItemView {
     };
 
     const bannerSlot = dash.createDiv({ cls: "ad-slot ad-slot--banner" });
+    const hostBarSlot = dash.createDiv({ cls: "ad-slot ad-slot--hostbar" });
     const bodySlot = dash.createDiv({ cls: "ad-dash__body" });
     this._shell = {
       root,
       dash,
       input,
       bannerSlot,
+      hostBarSlot,
       bodySlot,
       mode: "",
       updateKey: null,
@@ -366,6 +377,44 @@ export class AgentDeckView extends ItemView {
     return shell.dashSlots;
   }
 
+  _syncHostBar(shell, allLive = [], recent = []) {
+    const p = this.plugin;
+    const configuredHosts = listRemoteHosts(p.settings);
+    const hostIdsInData = new Set([...allLive, ...recent].map((x) => x?.remoteHost).filter(Boolean));
+    const hostChoices = [...new Set([...configuredHosts.map((h) => h.id), ...hostIdsInData])];
+    if (this.hostFilter !== "all" && this.hostFilter !== "local" && !hostChoices.includes(this.hostFilter)) {
+      this.hostFilter = "all";
+    }
+    const hostStatusMap = p.usage?.remoteHostStatus;
+    const hostBarSig = hostChoices.length
+      ? `${this.hostFilter}|${hostChoices.map((id) => `${id}:${remoteHostLabel(id, p.settings)}:${hostStatusMap?.get?.(id)?.status || ""}`).join(",")}`
+      : "";
+    if (shell.hostBarSlot._adSig === hostBarSig) return;
+    shell.hostBarSlot._adSig = hostBarSig;
+    shell.hostBarSlot.empty();
+    if (!hostChoices.length) return;
+    const bar = shell.hostBarSlot.createDiv({ cls: "ad-toolbar" });
+    const sel = bar.createEl("select", {
+      cls: "ad-select ad-select--xs" + (this.hostFilter !== "all" ? " is-active" : ""),
+      attr: { "aria-label": t("按主机筛选") },
+    });
+    sel.createEl("option", { value: "all", text: t("全部主机") });
+    sel.createEl("option", { value: "local", text: t("本机") });
+    for (const id of hostChoices) {
+      const st = hostStatusMap?.get?.(id);
+      const label = remoteHostLabel(id, p.settings);
+      const suffix = st?.status === "offline" ? ` (${t("离线")})` : "";
+      const opt = sel.createEl("option", { value: id, text: `${label}${suffix}` });
+      if (this.hostFilter === id) opt.selected = true;
+    }
+    sel.value = this.hostFilter;
+    sel.onchange = () => {
+      this._bottomSlack = 0;
+      this.hostFilter = sel.value || "all";
+      this.render();
+    };
+  }
+
   render() {
     if (this.containerEl.isShown && !this.containerEl.isShown()) { this._pendingRender = true; return; }
     // 正在拖「现在」里的卡片排序或编辑器条目：等松手再画
@@ -385,8 +434,11 @@ export class AgentDeckView extends ItemView {
 
     const p = this.plugin;
     const now = Date.now();
-    const live = p.liveSessions({ hours: 6 });
-    this._liveFrame = live;
+    const days = this.recentDays();
+    const allLive = p.liveSessions({ hours: 6 });
+    const recent = p.recentSessions({ days, limit: 1000 });
+    this._liveFrame = allLive;
+    this._syncHostBar(shell, allLive, recent);
     try {
       const mode = this.search.trim() ? "search" : "dash";
       const modeChanged = shell.mode !== mode;
@@ -418,10 +470,9 @@ export class AgentDeckView extends ItemView {
       const slots = this._ensureDashSlots(shell);
       const todayKey = dayKeyToday(p.settings);
       const today = p.store.get(todayKey);
+      const live = this.hostFilter === "all" ? allLive : allLive.filter((x) => matchesHostFilter(x, this.hostFilter));
       const running = live.filter((x) => ["run", "starting", "running"].includes(x.state) || (x.agent && x.state === "busy"));
       const waiting = live.filter((x) => isWaitingSession(x, now));
-      const days = this.recentDays();
-      const recent = p.recentSessions({ days, limit: 1000 });
 
       const vsWeek = this.vsWeek(today);
       const heroSig = today
@@ -519,7 +570,7 @@ export class AgentDeckView extends ItemView {
       if (AGENTS[this.filter] && !isEnabled(this.filter) && !recentAgents.has(this.filter)) {
         this.filter = "all";
       }
-      const filteredRecent = this._filterRecentMemo(recent, this.filter, this._renderEpoch);
+      const filteredRecent = this._filterRecentMemo(recent, this.filter, this._renderEpoch, this.hostFilter);
       patchText(slots.recHead._sub, t("{n} 个 · 最近 {days} 天", { n: filteredRecent.length, days }));
       patchSegActive(slots.recSeg, slots.recRangeItems, days);
 
@@ -769,7 +820,7 @@ export class AgentDeckView extends ItemView {
     if (!list) return;
     const p = this.plugin;
     const days = this.recentDays();
-    const rows = sec._rows || filterRecentRows(p.recentSessions({ days, limit: 1000 }), this.filter);
+    const rows = sec._rows || filterRecentRows(p.recentSessions({ days, limit: 1000 }), this.filter, Date.now(), this.hostFilter);
     sec._rows = rows;
     if (!rows.length) {
       reconcileKeyed(list, [], { keyOf: () => "" });
@@ -903,7 +954,9 @@ export class AgentDeckView extends ItemView {
     const list = sec._list;
     const words = this.search.toLowerCase().split(/\s+/).filter(Boolean);
     const rows = resolveKernelContext(this.plugin).tracking.recentSessions({ days: 3650, limit: 5000 }).filter((x) => {
-      const hay = [x.title, x.text, x.cwd, x.step, x.lastText, x.model, x.parentTitle, AGENTS[x.agent]?.name, x.agent, x.sid].filter(Boolean).join(" ").toLowerCase();
+      if (!matchesHostFilter(x, this.hostFilter)) return false;
+      const hostText = x.remoteHost ? remoteHostLabel(x.remoteHost, this.plugin.settings) : "";
+      const hay = [x.title, x.text, x.cwd, x.step, x.lastText, x.model, x.parentTitle, x.remoteHost, hostText, AGENTS[x.agent]?.name, x.agent, x.sid].filter(Boolean).join(" ").toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     const sub = sec._head?.querySelector?.(".ad-sechead__sub") || sec._head?._sub;

@@ -5,12 +5,30 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestAntigravityLine } from "../agent-ingestors.js";
+import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,
   discoverJsonlFilesAsync,
   makeJsonlParser,
 } from "./jsonl-helpers.js";
+
+function parseAntigravityConversation(source) {
+  const messages = [];
+  for (const line of String(source || "").split("\n")) {
+    if (!line || (!line.includes("USER_INPUT") && !line.includes("PLANNER_RESPONSE"))) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; }
+    const at = Date.parse(d.created_at) || 0;
+    if (d.type === "USER_INPUT") {
+      const text = cleanUserPrompt(String(d.content || ""));
+      if (text && isPromptText(text)) messages.push({ role: "user", text, at });
+    } else if (d.type === "PLANNER_RESPONSE" && typeof d.content === "string" && d.content.trim()) {
+      messages.push({ role: "assistant", text: d.content.trim(), at });
+    }
+  }
+  return messages;
+}
 
 function antigravitySessionDirs({ homeDir = os.homedir() } = {}) {
   return [
@@ -45,5 +63,8 @@ export const antigravityDriver = createJsonlDriver({
   },
   parser: {
     parseSession: makeJsonlParser("antigravity", ingestAntigravityLine),
+  },
+  conversation: {
+    fromSource: (source) => parseAntigravityConversation(source),
   },
 });

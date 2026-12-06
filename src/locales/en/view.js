@@ -224,4 +224,8 @@ export default {
   "快速记录 / 添加待派发任务": "Quick capture / add staged task",
   "快速记录到今日日记，或添加 todo4AI 待派发任务": "Capture to today's journal or add a todo4AI staged task",
   "主线空出 {free} 个槽位 · 还有 {n} 条待派发任务": "{free} focus slot(s) freed · {n} staged task(s) waiting",
+  "按主机筛选": "Filter by host",
+  "全部主机": "All hosts",
+  "本机": "Local",
+  "离线": "Offline",
 };

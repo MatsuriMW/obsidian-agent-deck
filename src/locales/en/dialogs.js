@@ -450,4 +450,5 @@ export default {
   "输入想法或任务；换行自动存为缩进子项，可写 @agent…": "Type a thought or task; line breaks become indented sub-items (@agent supported)…",
   "加入待派发 (todo4AI)": "Add to staged (todo4AI)",
   "记入今日日记": "Save to journal",
+  "远端 SSH 只读会话（暂不支持从本地直接续聊）。": "Read-only remote SSH session (direct local follow-up is not supported yet).",
 };

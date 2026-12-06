@@ -35,6 +35,7 @@ function serializeMetaMaps(usage) {
       ]),
     ]),
     claudeLogActivity: [...(usage.claudeLogActivity || new Map())],
+    remoteHostStatus: [...(usage.remoteHostStatus || new Map())],
   };
 }
 

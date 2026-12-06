@@ -179,16 +179,20 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
   const bySid = new Map(merged.map((s) => [s.sid, s]));
   const byProj = new Map();
   for (const s of merged) {
-    const { name: baseName, root } = resolveProjectIdentity(s, bySid);
-    const key = root ? `root:${root}` : (baseName ? `name:${baseName}` : STANDALONE_PROJECT_ID);
+    const { name: rawBase, root } = resolveProjectIdentity(s, bySid);
+    const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
+    const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
+    const key = root ? `root:${hostPrefix}${root}` : (baseName ? `name:${hostPrefix}${baseName}` : (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID));
     let g = byProj.get(key);
     if (!g) {
       g = {
         id: baseName || STANDALONE_PROJECT_ID,
         name: baseName || t("独立会话"),
         baseName,
+        rawBaseName: rawBase,
         root,
         key,
+        remoteHost: s.remoteHost || "",
         isStandalone: !baseName,
         cwds: [],
         agents: [],

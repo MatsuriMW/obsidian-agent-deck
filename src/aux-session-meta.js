@@ -6,6 +6,7 @@ import { execFile } from "child_process";
 import { osUserDataDir } from "./platform.js";
 import { querySqliteRows } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
+import { remoteCodexDirs } from "./remote-ssh-sync.js";
 import {
   codexStateFiles,
   normCodexTitle,
@@ -216,29 +217,44 @@ export async function readCodexTitles(usage, { force = false } = {}) {
     }
   }
 
-  const indexPath = path.join(codex, "session_index.jsonl");
-  try {
-    const st = await fsp.stat(indexPath);
-    const stamp = `${st.mtimeMs}:${st.size}`;
-    if (force || stamp !== usage.codexIndexStamp) {
-      usage.codexIndexStamp = stamp;
-      const text = (await fsp.readFile(indexPath, "utf8")).replace(/^\uFEFF/, "");
+  const indexPaths = [
+    path.join(codex, "session_index.jsonl"),
+    ...remoteCodexDirs(usage.settings).map((d) => path.join(d, "session_index.jsonl")),
+  ];
+  const indexEntries = [];
+  for (const ip of indexPaths) {
+    try {
+      const st = await fsp.stat(ip);
+      indexEntries.push({ path: ip, stamp: `${ip}:${st.mtimeMs}:${st.size}` });
+    } catch { /* missing */ }
+  }
+  const combinedStamp = indexEntries.map((e) => e.stamp).join("|");
+  if (combinedStamp) {
+    if (force || combinedStamp !== usage.codexIndexStamp) {
+      usage.codexIndexStamp = combinedStamp;
       const next = new Map();
-      for (const line of text.split(/\r?\n/)) {
-        if (!line.trim()) continue;
+      for (const { path: ip } of indexEntries) {
         try {
-          const d = JSON.parse(line);
-          const title = normCodexTitle(d?.thread_name);
-          if (d?.id && title) next.set(String(d.id), { title, at: parseCodexTimestampMs(d.updated_at) });
-        } catch { /* partial line */ }
+          const text = (await fsp.readFile(ip, "utf8")).replace(/^\uFEFF/, "");
+          for (const line of text.split(/\r?\n/)) {
+            if (!line.trim()) continue;
+            try {
+              const d = JSON.parse(line);
+              const title = normCodexTitle(d?.thread_name);
+              const at = parseCodexTimestampMs(d.updated_at);
+              if (!d?.id || !title) continue;
+              const sid = String(d.id);
+              const prev = next.get(sid);
+              if (!prev || at >= prev.at) next.set(sid, { title, at });
+            } catch { /* partial line */ }
+          }
+        } catch { /* unreadable */ }
       }
       usage._codexIndexTitles = next;
     }
-  } catch {
-    if (usage.codexIndexStamp) {
-      usage.codexIndexStamp = "";
-      usage._codexIndexTitles.clear();
-    }
+  } else if (usage.codexIndexStamp) {
+    usage.codexIndexStamp = "";
+    usage._codexIndexTitles.clear();
   }
   usage.applyCodexTitles();
 }
@@ -273,12 +289,14 @@ export function applyCodexTitles(usage) {
 export async function readCodexArchived(usage, { force = false } = {}) {
   const dirArchived = new Set();
   const codex = process.env.CODEX_HOME || path.join(home(), ".codex");
-  try {
-    for (const f of await fsp.readdir(path.join(codex, "archived_sessions"))) {
-      const m = /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(f);
-      if (m) dirArchived.add(m[1]);
-    }
-  } catch { /* none */ }
+  for (const dir of [codex, ...remoteCodexDirs(usage.settings)]) {
+    try {
+      for (const f of await fsp.readdir(path.join(dir, "archived_sessions"))) {
+        const m = /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(f);
+        if (m) dirArchived.add(m[1]);
+      }
+    } catch { /* none */ }
+  }
   if (force || Date.now() - (usage._dbAt || 0) > 15000 || !usage._dbArchived) {
     usage._dbAt = Date.now();
     const db = new Set();

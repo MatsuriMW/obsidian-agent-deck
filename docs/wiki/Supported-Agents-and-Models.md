@@ -104,7 +104,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **Trae（Trae CN / 国际版）**：本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密库，插件绝不解密；完全通过 Trae 原生 `hooks.json` 采集新会话。必须由用户在 Trae 设置里打开「全局 Hooks」（建议设为「本地自动运行」）后新会话才会写入 `~/.agent-deck/trae-events/`；因 Trae Hook stdin 不携带 token 与模型名，Token 统计如实显示为 `0`。装有 `traecli` 时支持 `traecli acp serve` 后台委派，未装 CLI 时自动复制任务并唤起 `Trae CN` / `Trae` 桌面端。
    - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通。
    - **Qoder**：命令行与桌面端不互通，桌面端没给 token 时显示「未提供」。
-   - **Antigravity**：同时追踪 IDE（`~/.gemini/antigravity/brain`）与独立 `agy` CLI（`~/.gemini/antigravity-cli/brain`）的本地会话日志，并同步 `annotations/*.pbtxt` 中的原生标题与归档状态（归档自动翻 `DONE`、取消归档自动重开），支持 `invoke_subagent` / `swarm` 子代理父子归档级联传递；自动过滤消息中的 URL（如 `https://...`）与内部 `.gemini` 状态路径以免误认成项目目录名；通过官方 `agy --input-format stream-json --output-format stream-json`（stdin 传 NDJSON，支持多行/超长提示词）实现后台委派、应用内 `--resume` 续聊与终端 `agy -i` 交接；IDE 与 CLI 会话彼此独立、不支持桌面 IDE 交接，导出正文不含工具结果与内部推理。
+   - **Antigravity**：同时追踪 IDE（`~/.gemini/antigravity/brain`）与独立 `agy` CLI（`~/.gemini/antigravity-cli/brain`）的本地及 SSH 远端会话日志，完整支持从 `transcript.jsonl` 在插件内回放与归档对话正文，并同步 `annotations/*.pbtxt` 中的原生标题与归档状态（归档自动翻 `DONE`、取消归档自动重开），支持 `invoke_subagent` / `swarm` 子代理父子归档级联传递；自动过滤消息中的 URL（如 `https://...`）与内部 `.gemini` 状态路径以免误认成项目目录名；通过官方 `agy --input-format stream-json --output-format stream-json`（stdin 传 NDJSON，支持多行/超长提示词）实现后台委派、应用内 `--resume` 续聊与终端 `agy -i` 交接；IDE 与 CLI 会话彼此独立、不支持桌面 IDE 交接，导出正文不含工具结果与内部推理。
    - **DeepSeek Harness**：客户端仍在迭代，委派会话在客户端里可能落到「未分组」，通常需刷新客户端才出现。
    - **OpenCode**：后台与桌面共用会话，但打开桌面端后仍需手动选一次。
    - **Hermes Agent**：没有桌面界面，只能在插件里看，或在终端恢复。后台委派直接拉起单个 `hermes-acp` 实例执行，**不会**转交 Default Agent 或 Hermes `kanban` 编排器二次分配；且独立 `hermes-acp` 只读环境变量 `HERMES_HOME`（默认 `~/.hermes` 即 `default` profile），不解析 `-p/--profile`，也不跟随 `hermes profile use`。终端委派（`hermes chat`）则会跟随 `hermes profile use`。追踪侧同时只读扫描 `$HERMES_HOME/state.db` 与 `$HERMES_HOME/profiles/*/state.db`。
@@ -157,4 +157,28 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 3. **支持格式与交互边界**：
    - 除了最小字段 `{"sid":"...","role":"user"|"assistant","text":"...","at":1770000000000}` 与 `SessionStart` / `UserPromptSubmit` / `PreToolUse` / `Stop` Hook stdin JSON 透传外，现已原生兼容 **Pi Agent / OpenClaw 嵌套 `message` JSONL**（覆盖 Pi、Multica、AutoClaw、Hanako 等）、**首行会话头 JSONL**（如 DeepSeek CLI / Gemini CLI 分支）、**单文件多 `sid` JSONL**（按会话隔离状态、轮次与回放）以及 `.jsonl.zst` / `.jsonl.zstd` 压缩日志。
    - 增删改配置后自动触发强制全量重扫，后建日志目录会自动补挂文件监听；设置页卡片实时展示文件、历史窗口与会话诊断状态（早于默认 14 天窗口的日志可点亮 `☆` 设为主力读取全部历史）。
-   - **能力边界**：自定义追踪源支持只读追踪、自动记日记、macOS 菜单栏展示与插件内只读弹窗回放（自动隐藏「在客户端打开」按钮），不支持后台委派；私有 SQLite 或非对话 trace 仍需通过 Hook/脚本导出到 `generic-jsonl`；加密本地库不支持；远程服务器上的 Agent 目前需先通过 `rsync` 等方式同步日志到本地目录再接入。
+   - **能力边界**：自定义追踪源支持只读追踪、自动记日记、macOS 菜单栏展示与插件内只读弹窗回放（自动隐藏「在客户端打开」按钮），不支持后台委派；私有 SQLite 或非对话 trace 仍需通过 Hook/脚本导出到 `generic-jsonl`；加密本地库不支持；内置的 8 款远端 CLI 请直接使用下方 **第八节「SSH 远端服务器追踪」**，其余自定义或企业魔改远端端可通过 `rsync` 等方式同步日志到本地后接入自定义追踪源。
+
+## 八、SSH 远端服务器追踪（只读）
+
+如果你想把云端开发机、Linux GPU 服务器或容器环境里跑的 AI 会话集中收拢到 Obsidian，只需只读追踪，无需手动写 `rsync` 脚本：
+
+1. **配置入口与鉴权安全**：
+   - 打开「设置 → 记录 → 来源与扫描 → **SSH 远端服务器**」，点 **「+ 添加 SSH 服务器」**，可从 `~/.ssh/config` 下拉选择已有主机别名，或手填别名 / `user@host`。
+   - 底层直接复用本机 `~/.ssh/config` 与 `ssh-agent` 免密连接（固定 `BatchMode=yes` 与超时保护），**绝不在 Obsidian 笔记库或设置中保存密码或私钥**。
+   - 弹窗内点 **「测试连接」** 即可实时探测远端各 CLI 会话数，并检查 `sqlite3` / `python3` 快照工具是否就绪。
+2. **同步机制与缓存隔离**：
+   - 按主机独立调度增量同步（支持在「高级选项」调整同步间隔），仅传输最近扫描窗口内有变化的文件：文本日志（JSONL / JSON / `.jsonl.zstd`）基于远端 `mtime` 与本地字节偏移做**增量续传 / 截断重拉**；SQLite 数据库则通过远端 `sqlite3 .backup`（回退 `python3`）导出 **WAL 安全快照**。
+   - 同步结果镜像缓存于本机 `~/.agent-deck/remote-cache/<hostId>/`；主机离线或认证失败时自动触发指数退避并在卡片展示错误摘要；删除服务器配置时自动清空对应缓存目录。
+3. **支持追踪的 8 款远端 CLI 与路径覆盖**（高级选项留空即按默认路径自动探测）：
+   - **Claude Code**：`~/.claude/projects`、`~/.config/claude/projects`（支持覆盖 Claude 目录）
+   - **Codex**：`${CODEX_HOME:-$HOME/.codex}`（支持覆盖 `CODEX_HOME`）
+   - **OpenCode**：`~/.local/share/opencode/opencode.db`（WAL 安全快照；支持覆盖 DB 路径）
+   - **Antigravity**：`~/.gemini/antigravity/brain` 与 `~/.gemini/antigravity-cli/brain`（`transcript.jsonl`、`task.md`、`annotations/*.pbtxt`）
+   - **Gemini CLI**：`${GEMINI_CLI_HOME:-$HOME/.gemini}/tmp/*/chats/session-*.{json,jsonl}`（支持覆盖 Gemini 目录）
+   - **Hermes Agent**：`${HERMES_HOME:-$HOME/.hermes}/{state.db,profiles/*/state.db}`（WAL 安全快照；支持覆盖 `HERMES_HOME`）
+   - **Kimi CLI**：`${KIMI_CODE_HOME:-$HOME/.kimi-code}/sessions` 与 `${KIMI_HOME:-$HOME/.kimi}/sessions`（支持覆盖 Kimi 目录）
+   - **DeepSeek Harness（DSH）**：`~/.dsh/sessions/*.jsonl{.zstd,.zst}`
+4. **界面展现与只读边界**：
+   - **按主机筛选与项目隔离**：当配置了远端服务器时，侧栏（「现在 / 最近」）与协作回顾 Dashboard 自动出现 **主机筛选器**（全部主机 / 本机 / 各远端主机）；远端项目分组与自动日记标题统一带有 `<主机名>:<项目名>` 前缀，与本机同名仓库严格隔离。
+   - **只读与归档**：远端会话卡片与对话弹窗展示所属服务器徽章，支持完整回放与「保存对话到笔记」，**禁用本地客户端跳转、终端续聊与后台委派**（提示「远端 SSH 只读会话」）。

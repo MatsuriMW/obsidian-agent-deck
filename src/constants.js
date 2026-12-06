@@ -582,6 +582,7 @@ export const DEFAULTS = {
   agents: Object.fromEntries(AGENT_ORDER.map((id) => [id, true])),
   customAcpAgents: [],
   customTrackingAgents: [],
+  remoteHosts: [],
   primaryAgents: ["claude", "dsh"],
   // 0 = midnight (00:00); otherwise the hour at which a new journal day begins.
   dayCutoff: 0,

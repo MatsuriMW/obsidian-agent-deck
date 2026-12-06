@@ -82,7 +82,14 @@ Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志�
 - 仍处于 `TODO` / `DOING` / `PAUSED` / `TOREVIEW` 等未完成状态的条目，在过零点后仍会保留块号与注释以便继续同步更新。
 - 若某条旧任务曾被其他日期日记的 `- 📎 续聊 [[起始日#^blockId|...]]` 引用，其起始源条目的块号即使标为 `DONE` 也会被保留，确保跨天跳转链接不失效。
 
-## 11. 遇到 Bug 如何提交有效反馈？
+## 11. 如何追踪远程 SSH 服务器上的 Agent 会话？连接测试失败怎么排查？
+
+在 **「设置 → 记录 → 来源与扫描 → SSH 远端服务器」** 添加主机即可免密增量追踪 **Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DSH** 共 8 款远端 CLI：
+- **认证与免密前提**：插件始终以非交互模式（`BatchMode=yes`）调用本机 `ssh`，不会弹窗输密码，也不在 Vault 保存密钥。请先在本机终端确认 `ssh -o BatchMode=yes <Host别名或user@ip> true` 可直接返回 0（使用私钥时请提前加入 `~/.ssh/config` 或 `ssh-add` 加载进 `ssh-agent`）。
+- **OpenCode / Hermes 数据库快照**：这两类客户端使用 SQLite（含 WAL），建议确保远端机器已安装 `sqlite3`（或具备 `python3` 内置 `sqlite3` 模块）以执行安全的在线快照；否则测试连接可能正常但对应数据库无法拉取。
+- **自定义数据目录**：若远端修改了 `CODEX_HOME`、`HERMES_HOME`、`GEMINI_CLI_HOME`、`KIMI_HOME` 或 Claude/OpenCode 路径，可在添加弹窗展开 **「高级选项（远端路径覆盖与同步间隔）」** 填写自定义路径（支持 `~`）。更多说明见 [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]。
+
+## 12. 遇到 Bug 如何提交有效反馈？
 
 1. 在 Obsidian 命令面板运行 **「导出脱敏诊断报告」**（会自动对路径、密钥与敏感信息脱敏）。
 2. 前往 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提交问题，附上你的操作系统、Obsidian 版本、涉及的客户端名称及诊断摘要。

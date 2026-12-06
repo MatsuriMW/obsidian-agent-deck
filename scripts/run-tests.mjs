@@ -80,6 +80,7 @@ export const nodeTestBatches = [
     "acp-hermes-qwenwork.test.mjs",
     "custom-acp-agents.test.mjs",
     "custom-tracking-agents.test.mjs",
+    "remote-ssh-tracking.test.mjs",
     "update-check.test.mjs",
     "minimax-sessions.test.mjs",
     "t3code-muse-sessions.test.mjs",

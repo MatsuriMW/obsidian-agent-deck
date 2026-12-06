@@ -1,4 +1,4 @@
-/* Agent Deck 1.19.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.20.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -408,6 +408,30 @@ select.ad-input {
   background: var(--background-primary);
   color: var(--ad-ink);
   box-shadow: var(--ad-seg-on-shadow, 0 1px 2px rgba(0, 0, 0, .08));
+}
+.ad-seg.ad-seg--many {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+  max-width: 100%;
+}
+.ad-seg.ad-seg--many .ad-seg__btn,
+.ad-seg.ad-seg--many button.ad-seg__btn {
+  border: 1px solid var(--ad-line);
+  background: var(--background-primary);
+  color: var(--ad-ink);
+  padding: 5px 10px;
+  border-radius: 7px;
+}
+:is(.ad-seg.ad-seg--many .ad-seg__btn, .ad-seg.ad-seg--many button.ad-seg__btn).is-on {
+  background: color-mix(in srgb, var(--ad-ink) 84%, var(--background-primary));
+  color: var(--background-primary);
+  border-color: transparent;
+  box-shadow: none;
 }
 .ad-seg.ad-seg--sm {
   height: 24px;

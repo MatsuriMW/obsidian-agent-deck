@@ -75,7 +75,14 @@ Tracking anchors are cleaned based on **task completion or archival**, **not** m
 - Entries that remain `TODO` / `DOING` / `PAUSED` / `TOREVIEW` keep their anchors across days so ongoing tracking stays attached.
 - If an older entry is referenced by a cross-day `- 📎 Continued [[<start-day>#^blockId|...]]` line in another daily note, its origin anchor is preserved even after turning `DONE`.
 
-## 11. How to file a useful bug report
+## 11. How do I track AI agent sessions on remote SSH servers (and troubleshoot connection issues)?
+
+Open **Settings → Recording → Sources & scanning → SSH Remote Servers** to track **8 CLIs** (**Claude Code, Codex, OpenCode, Antigravity, Gemini CLI, Hermes, Kimi CLI, and DSH**) incrementally over SSH:
+- **Passwordless SSH requirement**: Agent Deck runs `ssh` non-interactively with `BatchMode=yes` and never stores passwords or private keys in your vault. First confirm in a local terminal that `ssh -o BatchMode=yes <host-or-alias> true` exits cleanly with status 0 (configure keys in `~/.ssh/config` or load them via `ssh-add` into `ssh-agent`).
+- **OpenCode / Hermes SQLite snapshots**: Because OpenCode and Hermes store state in WAL-mode SQLite databases, make sure `sqlite3` (or `python3` with the standard `sqlite3` module) is installed on the remote server so safe online snapshots succeed.
+- **Custom remote paths**: If your server overrides `CODEX_HOME`, `HERMES_HOME`, `GEMINI_CLI_HOME`, `KIMI_HOME`, or Claude/OpenCode paths, expand **Advanced options (remote path overrides & sync interval)** in the add-server modal (`~` paths are supported). See [[Supported Agents & Models\|Supported-Agents-and-Models.en]] for details.
+
+## 12. How to file a useful bug report
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.

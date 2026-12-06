@@ -60,6 +60,7 @@ export class DashboardData {
         rows.push({
           ...session,
           day: isoDay(day),
+          remoteHost: session.remoteHost || meta?.remoteHost || "",
           title: session.title || meta?.title || "",
           model: session.model || meta?.model || singleDayModel,
           sources: sources.get(session.sid) || [],

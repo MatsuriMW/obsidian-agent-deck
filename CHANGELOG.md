@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.0
+
+- **SSH 远端服务器只读追踪（`USAGE_CACHE_VERSION = 37`）**：支持复用本机 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 **8 个 CLI**（Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes Agent、Kimi CLI、DeepSeek Harness），OpenCode / Hermes 采用远端 `sqlite3 .backup` WAL 安全快照；缓存落盘至 `~/.agent-deck/remote-cache/<hostId>/`，支持离线指数退避与删主机即清缓存；侧栏（现在 / 最近）与协作回顾 Dashboard 新增「按主机筛选」，自动日志与项目分组采用 `<主机名>:<项目名>` 与本机隔离，对话弹窗展示主机徽章并保持只读边界。
+- **Antigravity 对话弹窗回放与归档修复**：在 `src/drivers/antigravity.js` 补齐 `parseAntigravityConversation` 并接入 `conversation.fromSource`，修复本机与远端 Antigravity IDE / `agy` CLI 会话（`transcript.jsonl`）打开对话弹窗为空及无法归档正文的存量问题；同步修复远端镜像路径 `/antigravity/cli/brain/` 的应用分类识别。
+- **UI 修复、实机验证与文档同步**：修复 `.ad-seg.ad-seg--many` 在弹窗（`.ad-modal`）内缺少自动换行与 `.is-on` 对比度样式导致第 8 项按钮裁切的问题；在 OrbStack Ubuntu 虚拟机 + Obsidian `demo-vault` 完成 8 个远端 CLI 的连通探测、增量追加、WAL 同步、弹窗回放与删主机清缓存实机回归，并同步双语 README、双语 Wiki、三语功能示例笔记及全套单测。
+
 ## 1.19.1
 
 - **自定义追踪源全链路加固（`USAGE_CACHE_VERSION = 36`）**：为自定义追踪与自定义 ACP 注册补充默认 `glyph: "•"` 及菜单栏编码回退，修复 macOS `AgentDeckMenuBar` `JSONDecoder` 缺字段崩溃；增删改自定义追踪源改为强制全量重扫 `scanNow(true)`，避免跳过早先日志或缓存残留；`openSession` 改走插件内只读 `ConversationModal` 回放并隐藏无效「在客户端打开」按钮；支持后建日志目录在定时刷新时自动补挂监听、OpenCode SQLite 校验 3 张核心表齐全，以及设置页诊断卡片 8 层深度 / 前 20 行嗅探与 `50+` 截断显示。

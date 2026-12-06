@@ -68,13 +68,19 @@ const CLI_RESUME_SPECS = {
 export function openSession(plugin, agent, sid, app = "", session = null) {
   if (!sid) { resolveKernelContext(plugin).host.notice(t("这个会话还没有会话号，稍等一秒再点")); return false; }
 
+  const ctx = resolveKernelContext(plugin);
+  const meta = session || (ctx.tracking.usage && ctx.tracking.usage.meta.get(sid)) || {};
+  if (session?.remoteHost || meta?.remoteHost) {
+    ctx.delegation.openConversation?.({ ...meta, ...session, agent: session?.agent || meta.agent || agent, sid });
+    return true;
+  }
+
   const cliSpec = CLI_RESUME_SPECS[agent];
   if (cliSpec) {
     const cmd = cliSpec(plugin, sid, app);
     if (cmd) return focusOrResume(plugin, agent, sid, cmd, sessionCwd(plugin, sid, session));
   }
 
-  const meta = session || (resolveKernelContext(plugin).tracking.usage && resolveKernelContext(plugin).tracking.usage.meta.get(sid)) || {};
   const cap = getAgentCapability(agent);
 
   if (agent === "cindy") {

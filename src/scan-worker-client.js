@@ -30,6 +30,7 @@ export function applyScanDelta(usage, delta) {
   usage.cursorParents = new Map(delta.cursorParents || []);
   usage.titles = new Map(delta.titles || []);
   usage.claudeLogActivity = new Map(delta.claudeLogActivity || []);
+  usage.remoteHostStatus = new Map(delta.remoteHostStatus || []);
   usage.delegatedOwners = new Map(
     (delta.delegatedOwners || []).map(([sid, entries]) => [sid, new Map(entries || [])]),
   );

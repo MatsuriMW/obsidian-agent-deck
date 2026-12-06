@@ -41,6 +41,7 @@ export function setLocalTrackingEnabled(plugin, enabled) {
       resolveKernelContext(plugin).tracking.usage.files?.clear?.();
       resolveKernelContext(plugin).tracking.usage.meta?.clear?.();
       resolveKernelContext(plugin).tracking.usage.titles?.clear?.();
+      resolveKernelContext(plugin).tracking.usage.remoteHostStatus?.clear?.();
       resolveKernelContext(plugin).tracking.usage.dirty = false;
     }
     resolveKernelContext(plugin).tracking.extState = { perm: new Map(), queue: new Map(), sig: "" };

@@ -6,6 +6,7 @@ import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { t } from "./i18n.js";
 import { agentDropMeta, workspaceLabel } from "./workflow.js";
+import { remoteHostLabel } from "./remote-ssh-sync.js";
 import { isAmbientSession } from "./staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "./ui-reactive.js";
 
@@ -84,7 +85,13 @@ export function updateAgentCard(view, card, id, today, mode = "grid") {
   const primary = p.isPrimary(id);
   const pinned = view.agentLayout().pinned.includes(id);
   const by = (today && today.by && today.by[id]) || null;
-  const live = p.liveSessions({ hours: 24 }).filter((x) => x.agent === id);
+  const hostFilter = view.hostFilter || "all";
+  const live = p.liveSessions({ hours: 24 }).filter((x) => {
+    if (x.agent !== id) return false;
+    if (hostFilter === "local") return !x.remoteHost;
+    if (hostFilter !== "all") return x.remoteHost === hostFilter;
+    return true;
+  });
   const running = live.filter((x) => ["run", "starting", "running", "busy"].includes(x.state)).length;
   const current = mode === "list"
     ? live.find((session) => ["run", "starting", "running", "busy", "wait", "needs-approval"].includes(session.state))
@@ -104,7 +111,7 @@ export function updateAgentCard(view, card, id, today, mode = "grid") {
   card.dataset.dropHintDefault = initDrop.hint;
   if (!card.dataset.adHoverMeta) patchAttr(card, "data-drop-hint", initDrop.hint);
 
-  const sig = `${mode}|${enabled ? 1 : 0}|${primary ? 1 : 0}|${pinned ? 1 : 0}|${running}|${by?.wall || 0}|${by?.out || 0}|${by?.sessions || 0}|${current?.title || ""}|${current?.step || ""}|${current?.cwd || ""}|${showSpark ? 1 : 0}|${handoffJobs.map((j) => `${j.id}:${j.name}:${j.cli ? 1 : 0}`).join(",")}`;
+  const sig = `${mode}|${hostFilter}|${enabled ? 1 : 0}|${primary ? 1 : 0}|${pinned ? 1 : 0}|${running}|${by?.wall || 0}|${by?.out || 0}|${by?.sessions || 0}|${current?.title || ""}|${current?.step || ""}|${current?.cwd || ""}|${showSpark ? 1 : 0}|${handoffJobs.map((j) => `${j.id}:${j.name}:${j.cli ? 1 : 0}`).join(",")}`;
   if (card._adSig === sig && card.children?.length) return;
   card._adSig = sig;
   card.empty();
@@ -279,7 +286,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   patchStyleVar(card, "--ad-agent-soft", a.soft);
   if (depth > 0) patchStyleVar(card, "--ad-tree-depth", String(depth));
 
-  const sig = `${compact ? 1 : 0}|${depth}|${isPending ? 1 : 0}|${s.agent}|${s.state || ""}|${title}|${s.cwd || ""}|${prog}|${s.step || ""}|${ago}|${s.tokens || 0}|${s.parentSid || ""}|${s.parentTitle || ""}|${s.deskTitle || ""}|${subs.length}:${subs.map((r) => r.desc || r.type).join(",")}|${s.sideChats || 0}:${s.sideSince || 0}`;
+  const sig = `${compact ? 1 : 0}|${depth}|${isPending ? 1 : 0}|${s.agent}|${s.remoteHost || ""}|${s.state || ""}|${title}|${s.cwd || ""}|${prog}|${s.step || ""}|${ago}|${s.tokens || 0}|${s.parentSid || ""}|${s.parentTitle || ""}|${s.deskTitle || ""}|${subs.length}:${subs.map((r) => r.desc || r.type).join(",")}|${s.sideChats || 0}:${s.sideSince || 0}`;
   if (card._adSig === sig && card.children?.length) return;
   card._adSig = sig;
   card.empty();
@@ -289,6 +296,11 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   const body = card.createDiv({ cls: "ad-sess__body" });
   const titleRow = body.createDiv({ cls: "ad-sess__title" });
   titleRow.createSpan({ cls: "ad-sess__name", text: title });
+  if (s.remoteHost) {
+    const hb = titleRow.createSpan({ cls: "ad-side" });
+    setLucide(hb.createSpan({ cls: "ad-side__icon" }), "server");
+    hb.createSpan({ text: remoteHostLabel(s.remoteHost, p.settings) });
+  }
   const st = stateChip(s);
   if (st) {
     const chip = titleRow.createSpan({ cls: `ad-state ${st.cls}` });
@@ -339,6 +351,12 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   go.onclick = (e) => { e.stopPropagation(); card._adOpen(); };
 }
 
+function projectGroupDisplayName(g, settings) {
+  return g?.remoteHost && g?.rawBaseName
+    ? `${remoteHostLabel(g.remoteHost, settings)}:${g.rawBaseName}`
+    : g?.name || "";
+}
+
 export function fillNowProjectGroup(view, card, g, collapsed) {
   const p = view.plugin;
   patchClass(card, "is-collapsed", collapsed);
@@ -347,9 +365,10 @@ export function fillNowProjectGroup(view, card, g, collapsed) {
   card.dataset.project = g.id;
   const head = card._head || (card._head = card.createDiv({ cls: "ad-projgroup__head" }));
   head.empty();
-  const toggle = head.createEl("button", { cls: "ad-projgroup__toggle", attr: { type: "button", title: g.cwds[0] || g.name } });
+  const displayName = projectGroupDisplayName(g, p.settings);
+  const toggle = head.createEl("button", { cls: "ad-projgroup__toggle", attr: { type: "button", title: g.cwds[0] || displayName } });
   toggle.createSpan({ cls: "ad-projgroup__chev", text: collapsed ? "▸" : "▾" });
-  toggle.createSpan({ cls: "ad-projgroup__name", text: g.name });
+  toggle.createSpan({ cls: "ad-projgroup__name", text: displayName });
   const glyphs = toggle.createSpan({ cls: "ad-projgroup__agents" });
   for (const id of g.agents.slice(0, 4)) agentIcon(glyphs.createSpan({ cls: "ad-glyph" }), id);
   const badges = toggle.createSpan({ cls: "ad-projgroup__badges" });
@@ -362,12 +381,12 @@ export function fillNowProjectGroup(view, card, g, collapsed) {
     view.render();
   };
   const actions = head.createDiv({ cls: "ad-projgroup__actions" });
-  if (!g.isStandalone && g.cwds[0] && p.openProjectFolder) {
+  if (!g.isStandalone && !g.remoteHost && g.cwds[0] && p.openProjectFolder) {
     const dirBtn = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", "aria-label": t("打开项目目录：{cwd}", { cwd: g.cwds[0] }), title: t("打开项目目录：{cwd}", { cwd: g.cwds[0] }) } });
     setLucide(dirBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-open");
     dirBtn.onclick = (e) => { e.stopPropagation(); p.openProjectFolder(g.cwds[0]); };
   }
-  if (p.openProjectWorkbench) {
+  if (!g.remoteHost && p.openProjectWorkbench) {
     const wb = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", "aria-label": t("在项目工作台编排小队"), title: t("在项目工作台编排小队") } });
     setLucide(wb.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");
     wb.onclick = (e) => { e.stopPropagation(); p.openProjectWorkbench({ projectName: g.isStandalone ? "" : g.name, cwd: g.cwds[0] || p.vaultPath }); };
@@ -432,8 +451,9 @@ export function fillStackGroup(view, stack, sec, g, kind, ordered, depthOf, maxC
   patchStyleVar(stack, "--ad-agent", lead.color);
   patchStyleVar(stack, "--ad-agent-soft", lead.soft);
 
+  const projLabel = isProj ? projectGroupDisplayName(g, view.plugin.settings) : "";
   const items = ordered(g.visibleItems);
-  const sig = `${kind}|${g.stacked ? 1 : 0}|${g.items.length}|${g.unshownCount}|${items.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || ""}:${depthOf(s)}`).join("|")}`;
+  const sig = `${kind}|${projLabel}|${g.stacked ? 1 : 0}|${g.items.length}|${g.unshownCount}|${items.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || ""}:${depthOf(s)}`).join("|")}`;
   if (stack._adSig === sig && stack.children?.length) return;
   stack._adSig = sig;
   stack.empty();
@@ -445,7 +465,7 @@ export function fillStackGroup(view, stack, sec, g, kind, ordered, depthOf, maxC
     if (topCard) topCard.onclick = expand;
     const bar = stack.createEl("button", { cls: "ad-stack__bar", attr: { type: "button" } });
     const labelText = isProj
-      ? t("{project} · 共 {total} 条对话 · 点击展开 +{more}", { project: g.name, total: g.items.length, more: g.items.length - 1 })
+      ? t("{project} · 共 {total} 条对话 · 点击展开 +{more}", { project: projLabel, total: g.items.length, more: g.items.length - 1 })
       : t("共 {total} 条 {agent} 对话 · 点击展开 +{more}", { total: g.items.length, agent: lead.short, more: g.items.length - 1 });
     bar.createSpan({ cls: "ad-stack__label", text: labelText });
     bar.createSpan({ cls: "ad-stack__chev", text: "▾" });
@@ -456,7 +476,7 @@ export function fillStackGroup(view, stack, sec, g, kind, ordered, depthOf, maxC
   const headLeft = head.createSpan({ cls: "ad-stack__title" });
   if (isProj) {
     for (const aid of g.agents.slice(0, 3)) agentIcon(headLeft.createSpan({ cls: "ad-glyph" }), aid);
-    headLeft.createSpan({ text: t("{project} · 共 {total} 条对话", { project: g.name, total: g.items.length }) });
+    headLeft.createSpan({ text: t("{project} · 共 {total} 条对话", { project: projLabel, total: g.items.length }) });
   } else {
     agentIcon(headLeft.createSpan({ cls: "ad-glyph" }), g.agent);
     headLeft.createSpan({ text: t("{agent} · 共 {total} 条对话", { agent: lead.short, total: g.items.length }) });

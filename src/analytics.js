@@ -138,6 +138,7 @@ function parseAggregateOptions(projectOrOpts) {
       project: projectOrOpts.project ?? null,
       agent: projectOrOpts.agent ?? null,
       model: projectOrOpts.model ?? null,
+      host: projectOrOpts.host ?? null,
       dayCutoff: Number.isFinite(Number(projectOrOpts.dayCutoff)) ? Number(projectOrOpts.dayCutoff) : 0,
       onlyJournaled: Boolean(projectOrOpts.onlyJournaled),
       onlyUnclassified: Boolean(projectOrOpts.onlyUnclassified),
@@ -151,6 +152,7 @@ function parseAggregateOptions(projectOrOpts) {
     project: projectOrOpts ?? null,
     agent: null,
     model: null,
+    host: null,
     dayCutoff: 0,
     onlyJournaled: false,
     onlyUnclassified: false,
@@ -249,6 +251,7 @@ function rowMatchesQuery(row, query) {
   if (String(row.projectName || "").toLowerCase().includes(query)) return true;
   if (String(row.agent || "").toLowerCase().includes(query)) return true;
   if (String(row.model || "").toLowerCase().includes(query)) return true;
+  if (String(row.remoteHost || "").toLowerCase().includes(query)) return true;
   return (row.sources || []).some(s => String(s.text || "").toLowerCase().includes(query) || String(s.path || "").toLowerCase().includes(query));
 }
 
@@ -280,15 +283,17 @@ export function aggregateDashboard(rows, from, to, projectOrOpts = null) {
     projects: [],
     agents: [],
     models: [],
+    hosts: [],
     rows: [],
   };
-  const seen = new Set(), projects = new Map(), agents = new Map(), models = new Map(), sessions = new Set();
+  const seen = new Set(), projects = new Map(), agents = new Map(), models = new Map(), hosts = new Map(), sessions = new Set();
   const dayHourEvents = new Map();
   for (const row of rows) {
     if (row.day < from || row.day > to) continue;
     if (opts.project !== null && row.project !== opts.project) continue;
     if (opts.agent !== null && (row.agent || "") !== opts.agent) continue;
     if (opts.model !== null && (row.model || "") !== opts.model) continue;
+    if (opts.host !== null && (row.remoteHost || "") !== opts.host) continue;
     if (opts.onlyJournaled && !(row.sources && row.sources.length)) continue;
     if (opts.onlyUnclassified && (row.legacy || row.project)) continue;
     if (!rowMatchesQuery(row, opts.query)) continue;
@@ -339,6 +344,12 @@ export function aggregateDashboard(rows, from, to, projectOrOpts = null) {
       if (row.agent) md.agents.add(row.agent);
       (md.days[row.day] ||= []).push(...segs);
     }
+    const hKey = String(row.remoteHost || "");
+    if (!hosts.has(hKey)) hosts.set(hKey, { host: hKey, tokens: 0, wall: 0, sessions: new Set(), days: {} });
+    const hb = hosts.get(hKey);
+    hb.tokens += tokens;
+    if (!row.legacy) hb.sessions.add(`${row.agent}:${row.sid}`);
+    (hb.days[row.day] ||= []).push(...segs);
     result.tokens += tokens; result.out += number(row.out); result.fresh += number(row.fresh); result.cached += number(row.cached);
     result.turns += turns;
     if (hasSources) result.journalLinked++;
@@ -401,6 +412,12 @@ export function aggregateDashboard(rows, from, to, projectOrOpts = null) {
     share: result.tokens > 0 ? g.tokens / result.tokens : 0,
     wall: Object.values(g.days).reduce((n, segs) => n + minutes(segs), 0),
   })).sort((a, b) => Boolean(a.model === "") - Boolean(b.model === "") || b.tokens - a.tokens || b.wall - a.wall);
+  result.hosts = [...hosts.values()].map(g => ({
+    host: g.host,
+    tokens: g.tokens,
+    sessions: g.sessions.size,
+    wall: Object.values(g.days).reduce((n, segs) => n + minutes(segs), 0),
+  })).sort((a, b) => b.tokens - a.tokens || b.wall - a.wall);
   result.rows.sort((a, b) => {
     if (opts.sortBy === "tokens") return b.tokens - a.tokens || b.day.localeCompare(a.day) || b.min - a.min;
     if (opts.sortBy === "wall") return b.min - a.min || b.tokens - a.tokens || b.day.localeCompare(a.day);
@@ -414,6 +431,7 @@ export function formatDashboardSummaryMarkdown(data, {
   projectName = "",
   agentName = "",
   modelName = "",
+  hostName = "",
   labels = {},
   fmtTokFn = (n) => String(Math.round(Number(n) || 0)),
   fmtMinFn = (n) => `${Math.round(Number(n) || 0)}m`,
@@ -425,6 +443,7 @@ export function formatDashboardSummaryMarkdown(data, {
     project: labels.project || "项目筛选",
     agent: labels.agent || "Agent 筛选",
     model: labels.model || "模型筛选",
+    host: labels.host || "主机筛选",
     overview: labels.overview || "核心投入",
     tokens: labels.tokens || "总 token",
     wall: labels.wall || "活跃耗时",
@@ -448,6 +467,7 @@ export function formatDashboardSummaryMarkdown(data, {
   if (projectName) lines.push(`- **${L.project}**：${projectName}`);
   if (agentName) lines.push(`- **${L.agent}**：${agentName}`);
   if (modelName) lines.push(`- **${L.model}**：${modelName}`);
+  if (hostName) lines.push(`- **${L.host}**：${hostName}`);
   lines.push(
     "",
     `## ${L.overview}`,

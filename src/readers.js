@@ -43,6 +43,12 @@ import {
   isCustomTrackingFormatJsonl,
   resolveCustomTrackingPath,
 } from "./custom-tracking.js";
+import {
+  listRemoteHosts,
+  remoteHostRoots,
+  resolveRemoteHostForPath,
+  syncRemoteHosts,
+} from "./remote-ssh-sync.js";
 import { SKIP_DIRS as CUSTOM_TRACKING_SKIP_DIRS } from "./adapters/generic-jsonl-sessions.js";
 import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museCacheDir } from "./adapters/muse-sessions.js";
@@ -170,6 +176,7 @@ export class AgentUsage {
     this.wbMeta = new Map();         // WorkBuddy db session metadata
     this.delegatedOwners = new Map(); // underlying provider sid -> Map<ownerAgent, ownerSid>
     this.sideAt = 0;
+    this.remoteHostStatus = new Map();
     this.errors = [];
     this.lastScan = 0;
   }
@@ -354,6 +361,9 @@ export class AgentUsage {
       const dir = resolveCustomTrackingPath(entry, { homeDir: h });
       if (dir) add(dir, entry.id);
     }
+    for (const [dir, agent] of remoteHostRoots(this.settings)) {
+      add(dir, agent);
+    }
     const seen = new Set();
     return out.filter(([d]) => !seen.has(d) && seen.add(d));
   }
@@ -364,9 +374,23 @@ export class AgentUsage {
   }
 
   // ----- scanning -----
-  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, onProgress } = {}) {
+  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, onProgress } = {}) {
     const touched = new Set();
     const floor = since || this.sinceMs();
+    if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
+      try {
+        await syncRemoteHosts(this.settings, {
+          force,
+          onlyAgent,
+          sinceDays: clamp(Number(this.settings.fullHistoryDays) || 14, 1, 365),
+          stateMap: this.remoteHostStatus,
+          ...(remoteTransport ? { transport: remoteTransport } : {}),
+        });
+      } catch (e) {
+        this.errors.push({ path: "ssh:remote", message: String((e && e.message) || e) });
+        if (this.errors.length > 20) this.errors.shift();
+      }
+    }
     const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
     await this.readCodexTitles({ force });
     await this.readCodexArchived({ force });
@@ -467,6 +491,8 @@ export class AgentUsage {
       } else if (e.isFile()) {
         if (agent === "antigravity") {
           if (e.name === "transcript.jsonl") out.push(p);
+        } else if (agent === "codex" && e.name === "session_index.jsonl") {
+          continue;
         } else if (e.name.endsWith(".jsonl") || e.name.endsWith(".jsonl.zstd") || e.name.endsWith(".jsonl.zst")) {
           out.push(p);
         }
@@ -537,12 +563,16 @@ export class AgentUsage {
       const sid = sm ? sm[1] : agm ? agm[1] : base.startsWith("session-") ? base : (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
       fc = {
         path: p, agent, size: 0, offset: 0, mtime: 0,
-        sid, id: sid, cwd: "", app: base.startsWith("session-") ? "dsh" : agent === "antigravity" ? (flat.includes("/.gemini/antigravity-cli/") ? "cli" : "antigravity") : "",
+        sid, id: sid, cwd: "", app: base.startsWith("session-") ? "dsh" : agent === "antigravity" ? ((flat.includes("/.gemini/antigravity-cli/") || flat.includes("/antigravity/cli/brain/")) ? "cli" : "antigravity") : "",
         model: "", days: new Map(), msgs: new Map(), titles: new Map(),
         live: null, zstd: p.endsWith(".zstd") || p.endsWith(".zst"),
-        sub: sm ? sm[2] : "", parentSid: sm ? sm[1] : "", metaRead: false,
+        sub: sm ? sm[2] : "", parentSid: sm ? sm[1] : "",
+        remoteHost: resolveRemoteHostForPath(p, this.settings),
+        metaRead: false,
       };
       this.files.set(p, fc);
+    } else if (fc.remoteHost === undefined) {
+      fc.remoteHost = resolveRemoteHostForPath(p, this.settings);
     }
     return fc;
   }
@@ -558,24 +588,28 @@ export class AgentUsage {
     touched.add(key);
     const day = this.dayFor(fc, key);
     let s = day.sess.get(sid);
-    if (!s) day.sess.set(sid, s = { proj: projectName(cwd), cwd: cwd || "", app: app || "", agent: fc.agent, ts: [], text: "" });
+    if (!s) day.sess.set(sid, s = { proj: projectName(cwd), cwd: cwd || "", app: app || "", agent: fc.agent, ...(fc.remoteHost ? { remoteHost: fc.remoteHost } : {}), ts: [], text: "" });
+    else if (fc.remoteHost && !s.remoteHost) s.remoteHost = fc.remoteHost;
     if (s.ts.length < MAX_TS) s.ts.push(dayMinute(ms, this.cfg));
     return { key, day, s };
   }
 
   liveOf(fc, sid, ms) {
+    const rh = fc.remoteHost || "";
     if (!fc.live) {
-      fc.live = { sid, agent: fc.agent, at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" };
+      fc.live = { sid, agent: fc.agent, ...(rh ? { remoteHost: rh } : {}), at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" };
       if (ms >= fc.live.at) fc.live.at = ms;
       return fc.live;
     }
     if (!fc.lives && fc.live.sid === sid) {
+      if (rh && !fc.live.remoteHost) fc.live.remoteHost = rh;
       if (ms >= fc.live.at) fc.live.at = ms;
       return fc.live;
     }
     if (!fc.lives) fc.lives = new Map([[fc.live.sid, fc.live]]);
     let v = fc.lives.get(sid);
-    if (!v) fc.lives.set(sid, v = { sid, agent: fc.agent, at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" });
+    if (!v) fc.lives.set(sid, v = { sid, agent: fc.agent, ...(rh ? { remoteHost: rh } : {}), at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" });
+    else if (rh && !v.remoteHost) v.remoteHost = rh;
     if (ms >= v.at) v.at = ms;
     fc.live = v;
     return v;
@@ -626,6 +660,8 @@ export class AgentUsage {
     let m = this.meta.get(sid);
     if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: this.archived.has(sid) || this.archivedClaude.has(sid) });
     Object.assign(m, patch);
+    const rh = patch?.remoteHost || fc?.remoteHost || m.remoteHost || "";
+    if (rh) m.remoteHost = rh;
     if (!fc?.sub && fc?.parentSid && fc.parentSid !== sid && !m.parentSid) m.parentSid = fc.parentSid;
     if ((!fc?.sub && fc?.isSubagent) || patch?.isSubagent) m.isSubagent = true;
     this.markSubagent(sid, m.parentSid, Boolean(m.isSubagent));

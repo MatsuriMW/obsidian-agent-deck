@@ -286,6 +286,9 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
   assert.match(M.buildShowcaseMarkdown("en"), /Custom Tracking Sources[\s\S]*Scan & Discover[\s\S]*Pi/);
   assert.match(M.buildShowcaseMarkdown("zh-TW"), /自訂追蹤源[\s\S]*掃描發現[\s\S]*Pi/);
   assert.match(M.buildShowcaseMarkdown("zh"), /自定义追踪源[\s\S]*扫描发现[\s\S]*Pi/);
+  assert.match(M.buildShowcaseMarkdown("en"), /SSH Remote Servers[\s\S]*Antigravity[\s\S]*Hermes/);
+  assert.match(M.buildShowcaseMarkdown("zh-TW"), /SSH 遠端伺服器[\s\S]*Antigravity[\s\S]*Hermes/);
+  assert.match(M.buildShowcaseMarkdown("zh"), /SSH 远端服务器[\s\S]*Antigravity[\s\S]*Hermes/);
   assert.match(M.buildShowcaseMarkdown("zh-TW"), /開啟 1\.10\.0 新功能示例筆記/);
   assert.ok(!/[\u4e00-\u9fff]/.test(M.buildShowcaseMarkdown("en")), "en showcase must not contain CJK text");
 });
