@@ -86,6 +86,7 @@ export const nodeTestBatches = [
     "kimicode-sessions.test.mjs",
     "doubaowork-sessions.test.mjs",
     "gemini-cli-sessions.test.mjs",
+    "chatcut-sessions.test.mjs",
     "ui-reactive.test.mjs",
     "context-eval.test.mjs",
     "security-trace.test.mjs",

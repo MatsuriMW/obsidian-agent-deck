@@ -215,7 +215,7 @@ test("canDelegateDrop and destinations cover all built-in agents and Custom ACP 
     "opencode", "qoder", "hermes", "minimax", "cursor", "trae", "t3code", "kimicode", "gemini",
   ]);
   const expectedBlocked = new Set([
-    "qwenwork", "grokbot", "cindy", "orca", "muse", "doubaowork",
+    "qwenwork", "grokbot", "cindy", "orca", "muse", "doubaowork", "chatcut",
   ]);
 
   assert.equal(AGENT_ORDER.length, expectedDelegable.size + expectedBlocked.size);

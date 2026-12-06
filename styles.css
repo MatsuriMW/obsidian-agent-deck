@@ -1,4 +1,4 @@
-/* Agent Deck 1.18.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.19.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -1519,7 +1519,7 @@ button.ad-chip {
   display: flex;
   flex-wrap: nowrap;
   gap: 6px;
-  margin-top: 8px;
+  margin: 0 0 8px;
 }
 .ad-view .ad-dash .ad-journal-acts .ad-btn {
   flex: 1 1 auto;

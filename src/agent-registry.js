@@ -433,6 +433,20 @@ const CAPABILITIES = new Map([
     cliSessionMode: "app",
     supportsTaskTodo: true,
   }],
+  ["chatcut", {
+    delegate: false,
+    runnerKind: "handoff",
+    acp: false,
+    desktopHandoffOnly: true,
+    desktopUsesHandoff: true,
+    terminalHandoff: false,
+    continueInApp: false,
+    permissionControl: false,
+    archiveDetection: false,
+    modelCatalog: false,
+    sessionLinkScheme: "chatcut",
+    desktopApp: { bundle: "io.chatcut.desktop", url: "chatcut://" },
+  }],
 ]);
 
 export function registerAgentCapability(id, capability = {}) {

@@ -7,7 +7,7 @@
 - **晚睡预设的凌晨睡眠**：手动整理与自动归类共用 `orderMorningSleep()`。启用的螺旋日程通过 `plugin.api.parseJournal()` 提供 `morningSleep: true` 时，将整块睡眠及其子项前移到同篇日记同组固定事件之前，保留标题、块号和子项；标题、分隔线和代码围栏划分列表范围；自动匹配会话排除这些睡眠块。
 - **标题格式与记录规则层（`recordRules`）**：
   - 默认生成 `任务状态 + 🤖 + **总结标题**`；在「设置 → 记录 → 日记与归档 → 会话计时方式」按 `showTimeRange` 切换：**① 子块 `⏱`（默认，`showTimeRange: false`）**保留母块原文与人工预估/预约，实际起止时段实时落入子块 `- ⏱ HH:MM–HH:MM · 共 Xm · Xk tok · Agent`；**② 行首 `HH:MM-HH:MM`（传统，`showTimeRange: true`）**在自动与直绑母块行首写起止时间段。
-  - 自动记录剥离原始路径、URL 与口语前缀，工作区项目与 Grok Bot 会话带 `项目名 -> ` / `Bot名 -> ` 前缀，整段标题默认加粗且不双重包裹；「记录规则细则」含 `boldTitle`（子块不套用母块加粗）、`projectPrefix`、`titleMax`（默认 `22`）及 `autoLogGrokBotDoneMinutes`（默认 `120`）。
+  - 自动记录剥离原始路径、URL 与口语前缀，工作区项目与 Grok Bot 带 `项目名 -> ` 前缀（开 `projectWikiLink` 或经「更多」补齐写 `[[项目]] -> 任务名`，跳过非法链接字符），默认加粗不双重包裹；「记录规则细则」含 `boldTitle`、`projectPrefix`、`projectWikiLink`、`titleMax`（`22`）及 `autoLogGrokBotDoneMinutes`（`120`）。
   - `upsertClockLine` / `isAgentClockLine` 仅原地更新带 `<!-- ad-clock:... -->` 签名或同 Agent 尾缀的 Agent Deck 时段行，绝不覆盖或阻塞螺旋日程番茄钟等外部 `- ⏱` 子行。
   - 状态关键词映射：进行中 `DOING`，正常停顿 `PAUSED`，模型判断整件事做完的停顿态 `TOREVIEW`，阻塞/异常态对应 `NEEDOK` / `ERRORED` / `HITLIMIT` / `QUEUED`，归档或长闲置记 `DONE`。
 - **拖拽绑定默认挂为非侵入子块（`bindInto` / `nestTask`）**：
@@ -17,7 +17,7 @@
 - **关键词**：`DOING` / `NOW` / `IN-PROGRESS`、`TOREVIEW`、`NEEDOK`、`ERRORED` / `FAILED`、`HITLIMIT`、`QUEUED`、`DELEGATED`、`TODO` / `LATER`、`PAUSED` / `SUSPENDED`、`WAITING` / `WAIT`、`DONE`、`CANCELED` / `CANCELLED`、`TODOFORAI` / `TODO4AI` / `TODO2AI` / `TODOTOAI` 及 `[ ]`/`[/]`/`[x]`/`[-]`。块首同时识别全大写与全小写（不匹配首字母大写的普通英文词），内部归一化为大写；人工改写关键词锁定自动状态同步（内容继续记录）。
 - **Obsidian Tasks**：日记可识别 `- [i]`、`- [n]` 等单字符复选框。挂载与同步会话保留自定义复选框的母块原文。整理日记读取已启用的 Tasks 状态配置，将 `IN_PROGRESS` 和 `ON_HOLD` 分别映射为 `DOING` 和 `WAITING`，`NON_TASK` 保留在原区。手动完成优先使用该标记指向的 `DONE` 状态，其次使用 `[x]` 或配置中的其他 `DONE` 标记，仅替换复选框字符。
 - **日记定时派发**：显式开启后，`TODO [A/B/C] HH:mm @agent` 按日记文件日期和本机时区执行（优先级可省略，也可写 `[#A]`）。任务正文可接在 Agent 名后，也可写在缩进子项。只在预约分钟启动后台执行，先持久化 `QUEUED` 和任务块号再启动。错过则写入 `PAUSED` 和 ⏰ 子项，供手动派发。结果依原任务块号回写。私密日记、排除路径、属性、注释、代码围栏和已绑定任务不参与预约。
-- **手动工作日志**在「更多」生成 `Agent Deck/工作日志/YYYY-MM-DD.md`，日期跟随打开的日记。正文是连贯短文，无隐藏标记；`## 手写补充` 之后保留，其余整篇重写。时间与状态取自日记，块号送模前剥离，跳过私密与排除。
+- **手动工作日志**在「更多」切换「日志 / 周报 / 月报」，写入 `Agent Deck/工作日志/`，按日记格式命名（`YYYY_MM_DD` / `YYYY_Www` / `YYYY_MM`），周期跟随打开日记；正文为连贯短文且无注释，`## 手写补充` 后保留、其余重写；剥离块号，跳过私密与排除。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
@@ -27,7 +27,7 @@
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
 - **AI 结论行格式与图标渲染（`src/record-icons.js`）**：
   - 新写入每轮结论行统一为 `- 第N轮：**任务**：…；**结论**：…`（不带 `💬`；`❓` 与 `💬 累计总结：` 保持原样）。
-  - Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num` 使用 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中，悬浮文本走 `t("第 {n} 轮", { n: round })`），并将 `🤖` 按推断 Agent 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知保留 `🤖`）；`parseLink()` 剥离所有内置 `obsidian://agent-deck` 短链标题前缀。
+  - Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num` 光学居中，悬浮文案走 `t("第 {n} 轮", { n: round })`），并将 `🤖` 按推断 Agent 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知保留 `🤖`）；`parseLink()` 剥离内置 `obsidian://agent-deck` 短链前缀。
 - **轮次文本不跨轮泄漏（`startRound`）**：`src/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
 - **记录粒度**：简略 / 标准 / 详细（上限 `1000` / `3000` 字），变更仅作用于新开始轮次。
 - **分区标记坏了分级无损自愈（`src/journal-layout.js` `healJournalLayout`）**：

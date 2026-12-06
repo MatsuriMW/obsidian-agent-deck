@@ -250,7 +250,7 @@ export class AutoLog {
             kw,
             start,
             end,
-            title: J.formatProjectAutoTitle(rec.label, rec.proj || this.projectOf(x), rules.titleMax),
+            title: J.formatProjectAutoTitle(rec.label, rec.proj || this.projectOf(x), rules.titleMax, { wikiLink: rules.projectWikiLink }),
             blockId: preferId,
             boldTitle: rules.boldTitle,
             showTimeRange: rules.showTimeRange,
@@ -323,7 +323,8 @@ export class AutoLog {
         const proj = this.projectOf(x);
         const promptText = condenseUserPrompt((x.text || "").split(" / ")[0]);
         const rawLabel = (getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj) ? (promptText || x.title) : (x.title || promptText);
-        const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, this.rules().titleMax) : "";
+        const rules = this.rules();
+        const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
         const { kind, result: summary } = fallbackConclusion({ ask: x.text || promptText || "", said: meta.lastText || "", cfg: this.cfg });
         if (label) out.set(x.sid, { label, proj, summary, kind, matchKey: null, done: false, todos: [], skip: false });
       }
@@ -344,7 +345,8 @@ export class AutoLog {
         if (!sid) continue;
         const meta = this.usage.meta.get(sid) || {};
         const proj = this.projectOf(item.x);
-        const label = String(a.label || "").trim() ? J.formatProjectAutoTitle(a.label, proj, this.rules().titleMax) : "";
+        const rules = this.rules();
+        const label = String(a.label || "").trim() ? J.formatProjectAutoTitle(a.label, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
         const kind = a.kind === "qa" ? "qa" : "code";
         const limit = kind === "qa" ? qaMax : codeMax;
         const given = String(a.summary || "").trim();

@@ -74,7 +74,14 @@ export function renderSparkline(plugin, parent, agent) {
   parent.appendChild(svg);
 }
 
-export function renderUsageBars(plugin, parent) {
+export function usageLegendAgentIds(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  const hidden = new Set(Array.isArray(ctx.host.settings?.ui?.agentCards?.hidden) ? ctx.host.settings.ui.agentCards.hidden : []);
+  const isEnabled = (id) => (typeof ctx.tracking?.agentEnabled === "function" ? ctx.tracking.agentEnabled(id) : true);
+  return AGENT_ORDER.filter((id) => !hidden.has(id) && isEnabled(id));
+}
+
+export function renderUsageBars(plugin, parent, { legendIds } = {}) {
   const days = resolveKernelContext(plugin).tracking.store.range(14, resolveKernelContext(plugin).host.settings);
   const max = Math.max(1, ...days.map((d) => d.wall || 0));
   const box = parent.createDiv({ cls: "ad-bars" });
@@ -96,8 +103,10 @@ export function renderUsageBars(plugin, parent) {
     }
     col.createDiv({ cls: "ad-bar__label", text: d.key.slice(5).replace("_", "/") });
   }
+  const ids = (Array.isArray(legendIds) ? legendIds : usageLegendAgentIds(plugin)).filter((id) => AGENTS[id]);
+  if (!ids.length) return;
   const legend = parent.createDiv({ cls: "ad-legend" });
-  for (const id of AGENT_ORDER) {
+  for (const id of ids) {
     const a = AGENTS[id];
     const item = legend.createSpan({ cls: "ad-legend__item" });
     item.createSpan({ cls: "ad-legend__dot" }).style.background = a.color;

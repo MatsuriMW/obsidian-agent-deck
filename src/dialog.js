@@ -1,10 +1,19 @@
 // Agent Deck — shared confirmation/archive modals and dialog barrel re-exports.
 
 import { Menu, Modal } from "obsidian";
-import { DEFAULTS, dayKeyToday } from "./constants.js";
+import { DEFAULTS, dayKeyToday, resolveRecordRules } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { archivePath } from "./journal-archive.js";
-import { updateDailyWorklog, WORKLOG_DIR, worklogDayFromFile, worklogProviders } from "./daily-worklog.js";
+import {
+  WORKLOG_DIR,
+  isoWeekInfo,
+  listJournalDays,
+  updateWorklog,
+  wikifyJournalProjects,
+  worklogDayFromFile,
+  worklogLabel,
+  worklogProviders,
+} from "./daily-worklog.js";
 import { focusLater, renderModalHead } from "./ui-primitives.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -31,6 +40,9 @@ export function openJournalMore(plugin, event) {
   menu.addItem(item => item.setTitle(t("工作日志")).setIcon("file-text").onClick(() => {
     new DailyWorklogModal(resolveKernelContext(plugin).host.app, plugin).open();
   }));
+  menu.addItem(item => item.setTitle(t("自动记录项目加双链")).setIcon("link").onClick(() => {
+    new ProjectWikiModal(resolveKernelContext(plugin).host.app, plugin).open();
+  }));
   const rect = event.currentTarget.getBoundingClientRect();
   menu.showAtPosition({ x: rect.left, y: rect.bottom });
 }
@@ -43,14 +55,84 @@ class DailyWorklogModal extends Modal {
     const { contentEl, modalEl } = this;
     modalEl.addClass("ad-send-modal");
     contentEl.addClass("ad-modal", "ad-send");
-    renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("每日日报保存到 {dir}", { dir: WORKLOG_DIR }) });
+    renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("保存到 {dir}（按当前日记格式命名）", { dir: WORKLOG_DIR }) });
 
     const today = dayKeyToday(host.settings);
+    const todayIso = today.replace(/_/g, "-");
+    const todayMonth = todayIso.slice(0, 7);
     const opened = worklogDayFromFile(host.app, host.settings, host.app.workspace.getActiveFile()) || today;
-    const dayField = contentEl.createEl("label", { cls: "ad-field" });
-    dayField.createDiv({ cls: "ad-field__label", text: t("日志日期") });
-    const dayInput = dayField.createEl("input", { cls: "ad-input", attr: { type: "date", max: today.replace(/_/g, "-") } });
-    dayInput.value = opened.replace(/_/g, "-");
+    const openedIso = opened.replace(/_/g, "-");
+
+    let kind = ["daily", "weekly", "monthly"].includes(host.settings.dailyWorklog?.kind)
+      ? host.settings.dailyWorklog.kind
+      : "daily";
+
+    const kindField = contentEl.createDiv({ cls: "ad-field" });
+    kindField.createDiv({ cls: "ad-field__label", text: t("报告类型") });
+    const kindSeg = kindField.createDiv({ cls: "ad-seg" });
+    const kindButtons = [];
+    for (const opt of [
+      { id: "daily", label: t("日志") },
+      { id: "weekly", label: t("周报") },
+      { id: "monthly", label: t("月报") },
+    ]) {
+      const btn = kindSeg.createEl("button", {
+        cls: "ad-seg__btn" + (kind === opt.id ? " is-on" : ""),
+        text: opt.label,
+        attr: { type: "button" },
+      });
+      btn.onclick = () => {
+        kind = opt.id;
+        syncKindUI();
+      };
+      kindButtons.push({ id: opt.id, btn });
+    }
+
+    const periodField = contentEl.createEl("label", { cls: "ad-field" });
+    const periodLabel = periodField.createDiv({ cls: "ad-field__label" });
+    const dayInput = periodField.createEl("input", { cls: "ad-input", attr: { type: "date", max: todayIso } });
+    dayInput.value = openedIso;
+    const monthInput = periodField.createEl("input", { cls: "ad-input", attr: { type: "month", max: todayMonth } });
+    monthInput.value = openedIso.slice(0, 7);
+    const preview = periodField.createDiv({ cls: "ad-hint" });
+
+    const updatePreview = () => {
+      if (kind === "monthly") {
+        const mv = String(monthInput.value || "").trim();
+        const mMatch = /^(\d{4})-(\d{2})$/.exec(mv);
+        if (!mMatch) { preview.setText(""); return; }
+        const label = worklogLabel(host.app, host.settings, { kind: "monthly", year: Number(mMatch[1]), month: Number(mMatch[2]) });
+        preview.setText(t("将写入 {file}", { file: `${label}.md` }));
+        return;
+      }
+      const dv = String(dayInput.value || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dv)) { preview.setText(""); return; }
+      const dk = dv.replace(/-/g, "_");
+      if (kind === "weekly") {
+        const info = isoWeekInfo(dk);
+        const label = worklogLabel(host.app, host.settings, { kind: "weekly", day: dk });
+        preview.setText(t("将写入 {file}（{from} ~ {to}）", {
+          file: `${label}.md`,
+          from: info.monday.replace(/_/g, "-"),
+          to: info.sunday.replace(/_/g, "-"),
+        }));
+        return;
+      }
+      const label = worklogLabel(host.app, host.settings, { kind: "daily", day: dk });
+      preview.setText(t("将写入 {file}", { file: `${label}.md` }));
+    };
+
+    const syncKindUI = () => {
+      for (const item of kindButtons) item.btn.toggleClass("is-on", item.id === kind);
+      const isMonthly = kind === "monthly";
+      dayInput.hidden = isMonthly;
+      monthInput.hidden = !isMonthly;
+      periodLabel.setText(kind === "weekly" ? t("所在周（任选该周一天）") : isMonthly ? t("月份") : t("日志日期"));
+      updatePreview();
+    };
+    dayInput.addEventListener("input", updatePreview);
+    monthInput.addEventListener("input", updatePreview);
+    syncKindUI();
 
     const agentField = contentEl.createEl("label", { cls: "ad-field" });
     agentField.createDiv({ cls: "ad-field__label", text: t("工作日志 Agent") });
@@ -63,25 +145,144 @@ class DailyWorklogModal extends Modal {
     const buttons = foot.createDiv({ cls: "ad-send__btns" });
     const run = buttons.createEl("button", { cls: "ad-btn ad-send__go", text: t("生成或更新"), attr: { type: "button" } });
     run.onclick = async () => {
-      provider.disabled = dayInput.disabled = run.disabled = true;
+      provider.disabled = dayInput.disabled = monthInput.disabled = run.disabled = true;
+      for (const item of kindButtons) item.btn.disabled = true;
       try {
         if (!provider.value) throw new Error(t("请先选择工作日志 Agent"));
-        const picked = String(dayInput.value || "").trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) throw new Error(t("请选择日志日期"));
-        const day = picked.replace(/-/g, "_");
-        if (day > today) throw new Error(t("日志日期不能晚于今天"));
-        feedback.setText(t("正在更新工作日志…"));
-        if (provider.value !== host.settings.dailyWorklog?.provider) {
-          host.settings.dailyWorklog = { provider: provider.value };
+        let day = "";
+        let month = "";
+        if (kind === "monthly") {
+          month = String(monthInput.value || "").trim();
+          if (!/^\d{4}-\d{2}$/.test(month)) throw new Error(t("请选择月份"));
+          if (month > todayMonth) throw new Error(t("月份不能晚于本月"));
+        } else {
+          const picked = String(dayInput.value || "").trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) throw new Error(t("请选择日志日期"));
+          day = picked.replace(/-/g, "_");
+          if (day > today) throw new Error(t("日志日期不能晚于今天"));
+        }
+        feedback.setText(kind === "weekly" ? t("正在更新工作周报…") : kind === "monthly" ? t("正在更新工作月报…") : t("正在更新工作日志…"));
+        if (provider.value !== host.settings.dailyWorklog?.provider || kind !== host.settings.dailyWorklog?.kind) {
+          host.settings.dailyWorklog = { ...(host.settings.dailyWorklog || {}), provider: provider.value, kind };
           await host.saveSettings();
         }
-        const file = await updateDailyWorklog(this.plugin, { day });
+        const file = await updateWorklog(this.plugin, { kind, day, month });
         if (file) await host.app.workspace.getLeaf(true).openFile(file);
         this.close();
       } catch (error) {
         feedback.setText(error.message);
       } finally {
-        provider.disabled = dayInput.disabled = run.disabled = false;
+        provider.disabled = dayInput.disabled = monthInput.disabled = run.disabled = false;
+        for (const item of kindButtons) item.btn.disabled = false;
+      }
+    };
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
+
+class ProjectWikiModal extends Modal {
+  constructor(app, plugin) { super(app); this.plugin = plugin; }
+
+  onOpen() {
+    const { host } = resolveKernelContext(this.plugin);
+    const { contentEl, modalEl } = this;
+    modalEl.addClass("ad-send-modal");
+    contentEl.addClass("ad-modal", "ad-send");
+    renderModalHead(contentEl, {
+      title: t("自动记录项目加双链"),
+      subtitle: t("把自动记录中的项目前缀统一写成 [[项目]] -> 任务名"),
+    });
+
+    const rules = resolveRecordRules(host.settings);
+    let enabled = rules.projectWikiLink === true;
+
+    const toggleField = contentEl.createDiv({ cls: "ad-field" });
+    toggleField.createDiv({ cls: "ad-field__label", text: t("新自动记录自动加双链") });
+    const toggleSeg = toggleField.createDiv({ cls: "ad-seg" });
+    const offBtn = toggleSeg.createEl("button", { cls: "ad-seg__btn" + (!enabled ? " is-on" : ""), text: t("关闭"), attr: { type: "button" } });
+    const onBtn = toggleSeg.createEl("button", { cls: "ad-seg__btn" + (enabled ? " is-on" : ""), text: t("开启"), attr: { type: "button" } });
+    toggleField.createDiv({ cls: "ad-hint", text: t("开启后，后续新写入的自动记录自动用 [[项目]] 包裹项目前缀（也可在 设置 → 记录 → 记录规则细则 中切换）") });
+
+    const setWikiEnabled = async (next) => {
+      enabled = next;
+      offBtn.toggleClass("is-on", !enabled);
+      onBtn.toggleClass("is-on", enabled);
+      host.settings.recordRules = { ...resolveRecordRules(host.settings), projectWikiLink: enabled };
+      await host.saveSettings();
+    };
+    offBtn.onclick = () => { setWikiEnabled(false); };
+    onBtn.onclick = () => { setWikiEnabled(true); };
+
+    const today = dayKeyToday(host.settings);
+    const opened = worklogDayFromFile(host.app, host.settings, host.app.workspace.getActiveFile()) || today;
+    const allJournals = listJournalDays(host.app, host.settings);
+    const currentLabel = worklogLabel(host.app, host.settings, { kind: "daily", day: opened });
+
+    const scopeField = contentEl.createEl("label", { cls: "ad-field" });
+    scopeField.createDiv({ cls: "ad-field__label", text: t("补齐已有日记") });
+    const scopeSelect = scopeField.createEl("select", { cls: "ad-input" });
+    scopeSelect.createEl("option", { value: "current", text: t("仅当前日记（{label}）", { label: currentLabel }) });
+    scopeSelect.createEl("option", { value: "recent7", text: t("最近 7 篇日记") });
+    scopeSelect.createEl("option", { value: "recent30", text: t("最近 30 篇日记") });
+    scopeSelect.createEl("option", { value: "all", text: t("全部往期日记（共 {n} 篇）", { n: allJournals.length }) });
+    scopeSelect.createEl("option", { value: "pick", text: t("自选往期日记…") });
+
+    const pickWrap = contentEl.createDiv({ cls: "ad-send__memories" });
+    pickWrap.hidden = true;
+    const pickBar = pickWrap.createDiv({ cls: "ad-btnrow" });
+    const selAll = pickBar.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("全选"), attr: { type: "button" } });
+    const selNone = pickBar.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--ghost", text: t("清空"), attr: { type: "button" } });
+    const pickList = pickWrap.createDiv({ cls: "ad-send__memlist" });
+    const checkboxes = [];
+    if (!allJournals.length) {
+      pickList.createDiv({ cls: "ad-hint", text: t("未找到符合当前格式的日记文件") });
+    } else {
+      for (const entry of allJournals) {
+        const row = pickList.createEl("label", { cls: "ad-send__memrow" });
+        const cb = row.createEl("input", { attr: { type: "checkbox" } });
+        cb.checked = entry.day === opened;
+        row.createSpan({ cls: "ad-send__memtext", text: entry.path });
+        checkboxes.push({ day: entry.day, cb });
+      }
+    }
+    selAll.onclick = () => { for (const x of checkboxes) x.cb.checked = true; };
+    selNone.onclick = () => { for (const x of checkboxes) x.cb.checked = false; };
+
+    scopeSelect.onchange = () => {
+      pickWrap.hidden = scopeSelect.value !== "pick";
+    };
+
+    const feedback = contentEl.createDiv({ cls: "ad-hint", attr: { role: "status" } });
+    const foot = contentEl.createDiv({ cls: "ad-send__foot" });
+    const buttons = foot.createDiv({ cls: "ad-send__btns" });
+    buttons.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("关闭"), attr: { type: "button" } }).onclick = () => this.close();
+    const run = buttons.createEl("button", { cls: "ad-btn ad-send__go", text: t("一键补齐"), attr: { type: "button" } });
+    run.onclick = async () => {
+      let targetDays = [];
+      if (scopeSelect.value === "current") targetDays = [opened];
+      else if (scopeSelect.value === "recent7") targetDays = allJournals.slice(0, 7).map((x) => x.day);
+      else if (scopeSelect.value === "recent30") targetDays = allJournals.slice(0, 30).map((x) => x.day);
+      else if (scopeSelect.value === "all") targetDays = allJournals.map((x) => x.day);
+      else targetDays = checkboxes.filter((x) => x.cb.checked).map((x) => x.day);
+
+      if (!targetDays.length) {
+        feedback.setText(t("请至少选择一篇日记"));
+        return;
+      }
+      scopeSelect.disabled = run.disabled = true;
+      try {
+        feedback.setText(t("正在补齐项目双链…"));
+        const res = await wikifyJournalProjects(this.plugin, { days: targetDays });
+        if (res.updatedLines > 0) {
+          feedback.setText(t("已补齐 {files} 篇日记，共 {lines} 条自动记录", { files: res.updatedFiles, lines: res.updatedLines }));
+        } else {
+          feedback.setText(t("已扫描 {files} 篇日记，无需修改", { files: res.scanned }));
+        }
+      } catch (error) {
+        feedback.setText(error.message);
+      } finally {
+        scopeSelect.disabled = run.disabled = false;
       }
     };
   }

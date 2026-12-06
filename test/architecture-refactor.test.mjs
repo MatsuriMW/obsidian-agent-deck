@@ -349,7 +349,7 @@ test("docs/specs/architecture-and-boundaries.md stays 100% synced with src/ modu
   );
 });
 
-test("all 21 agents stay synced across constants, journal block IDs, and note-hygiene filters", async () => {
+test("all 22 agents stay synced across constants, journal block IDs, and note-hygiene filters", async () => {
   const { AGENT_ORDER, DEFAULTS, agentBlockPrefix } = await import("../src/constants.js");
   const { makeBlockId, isDeckBlockId, agentFromBlockId } = await import("../src/journal.js");
   const { INTERNAL_BLOCK_ID_RE, isInternalTaskBlockId, aiGeneratedLineIndices } = await import("../src/context-core/note-hygiene.js");

@@ -24,7 +24,7 @@ export function aboutArchitectureMermaid(lang) {
       '    Ctx["Entry Map & Privacy Gate\\nAncestors · Wikilink TOC · Skills · Excluded"]',
       '    Snap["Draft · Payload Snapshot & Guardrails\\nStable-First Prefix · Progress · Allowlist"]',
       "  end",
-      '  subgraph AGENTS["21 Built-in + Custom ACP Agents"]',
+      '  subgraph AGENTS["22 Built-in + Custom ACP Agents"]',
       "    direction TB",
       '    Run["Runners & Terminals\\nagy · ACP · CLI · Desktop · 11 Terminals"]',
       '    Logs["Local Logs & Hooks (Read-Only)\\nJSONL · node:sqlite · LevelDB"]',
@@ -69,7 +69,7 @@ export function aboutArchitectureMermaid(lang) {
       '    Ctx["入口地圖與隱私閘門\\n母項鏈 · 雙鏈 TOC · 技能卡 · 排除目錄"]',
       '    Snap["派發草稿 · 載荷快照與策略\\n前穩後動 · 進度承接 · 權限白名單"]',
       "  end",
-      '  subgraph AGENTS["21 家內建 + 自訂 ACP Agent"]',
+      '  subgraph AGENTS["22 家內建 + 自訂 ACP Agent"]',
       "    direction TB",
       '    Run["執行端與終端矩陣\\nagy CLI · ACP · 桌面版 · 11 家終端"]',
       '    Logs["本機唯讀日誌與 Hooks\\nJSONL · node:sqlite · LevelDB"]',
@@ -113,7 +113,7 @@ export function aboutArchitectureMermaid(lang) {
     '    Ctx["入口地图与隐私闸门\\n母项链 · 双链 TOC · 技能卡 · 排除目录"]',
     '    Snap["派发草稿 · 载荷快照与策略\\n前稳后动 · 进度承接 · 权限白名单"]',
     "  end",
-    '  subgraph AGENTS["21 家内置 + 自定义 ACP Agent"]',
+    '  subgraph AGENTS["22 家内置 + 自定义 ACP Agent"]',
     "    direction TB",
     '    Run["执行端与终端矩阵\\nagy CLI · ACP · 桌面版 · 11 家终端"]',
     '    Logs["本机只读日志与 Hooks\\nJSONL · node:sqlite · LevelDB"]',
@@ -274,7 +274,7 @@ export function renderAboutTab(tab, body) {
   const flowCard = tab.card(
     body,
     t("核心结构与信息流转"),
-    t("Markdown 为正本：提取上下文委派给 21 家内置或自定义 Agent，只读采集日志回写状态与结论，再沉淀为回顾、长期记忆与外部 MCP / CLI 上下文服务。"),
+    t("Markdown 为正本：提取上下文委派给 22 家内置或自定义 Agent，只读采集日志回写状态与结论，再沉淀为回顾、长期记忆与外部 MCP / CLI 上下文服务。"),
   );
   const diagramEl = flowCard.createDiv({ cls: "ad-about-diagram" });
   tab.renderAboutDiagram(diagramEl);

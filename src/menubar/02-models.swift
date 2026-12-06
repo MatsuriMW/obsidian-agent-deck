@@ -82,6 +82,7 @@ struct MenuSession: Decodable, Identifiable {
         case "kimicode": return "Kimi Code"
         case "doubaowork": return "豆包工作"
         case "gemini": return "Gemini CLI"
+        case "chatcut": return "ChatCut"
         case "teleagent": return "TeleAgent"
         default: return agentName
         }

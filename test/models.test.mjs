@@ -190,7 +190,7 @@ const passiveSection = delBody.all().find(el => el.classList.contains('ad-delega
 assert.equal(passiveSection.tag, 'details', 'passive agents section is collapsible');
 assert.equal(passiveSection.dataset.section, 'passive-agents', 'passive agents section sets disclosure key');
 assert.equal(passiveSection.open, false, 'passive agents section is collapsed by default');
-assert.equal(passiveSection.all().find(el => el.classList.contains('ad-delegate-passive__count'))?.options.text, '8', 'passive agents summary shows count badge');
+assert.equal(passiveSection.all().find(el => el.classList.contains('ad-delegate-passive__count'))?.options.text, '9', 'passive agents summary shows count badge');
 passiveSection.isConnected = true;
 passiveSection.open = true;
 passiveSection.ontoggle();
@@ -198,7 +198,7 @@ const reopenedDelBody = new Element();
 tab.renderDelegate(reopenedDelBody);
 assert.equal(reopenedDelBody.all().find(el => el.classList.contains('ad-delegate-passive'))?.open, true, 'passive agents disclosure remembers expanded state');
 tab.subOpen['passive-agents'] = false;
-assert.deepEqual(passiveSection.all().filter(el => el.dataset.agent).map(el => el.dataset.agent), ['workbuddy', 'qwenwork', 'teleagent', 'grokbot', 'cindy', 'orca', 'muse', 'doubaowork'], 'all enabled non-configurable Agents appear dynamically in passive row');
+assert.deepEqual(passiveSection.all().filter(el => el.dataset.agent).map(el => el.dataset.agent), ['workbuddy', 'qwenwork', 'teleagent', 'grokbot', 'cindy', 'orca', 'muse', 'doubaowork', 'chatcut'], 'all enabled non-configurable Agents appear dynamically in passive row');
 const dshCardEl = delBody.all().find(el => el.classList.contains('ad-delegate-agent') && el.dataset.agent === 'dsh');
 const dshModelsHead = dshCardEl.all().find(el => el.classList.contains('ad-modelgroup__head'));
 const dshMoreDetails = dshCardEl.all().find(el => el.tag === 'details' && el.dataset.section === 'dsh-more');
@@ -555,11 +555,11 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
 
 for (const lang of ['zh', 'zh-TW', 'en']) {
   const diagram = aboutArchitectureMermaid(lang);
-  assert.ok(diagram.includes('21'), `${lang} about architecture diagram reflects 21 built-in agents`);
+  assert.ok(diagram.includes('22'), `${lang} about architecture diagram reflects 22 built-in agents`);
   assert.ok(diagram.includes('Context Core') && diagram.includes('FTS5'), `${lang} about architecture diagram includes Context Core & FTS5`);
   assert.ok(!diagram.includes('14 Built-in') && !diagram.includes('14 家内置'), `${lang} about architecture diagram has no stale 14-agent count`);
 }
-console.log('PASS about architecture mermaid reflects current 21 agents and Context Core across zh/zh-TW/en');
+console.log('PASS about architecture mermaid reflects current 22 agents and Context Core across zh/zh-TW/en');
 
 // Verify About tab renders persistent update banner & correct #wishlist Roadmap anchor.
 {

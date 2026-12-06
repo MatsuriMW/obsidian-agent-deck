@@ -155,6 +155,7 @@ struct MenuSession: Decodable, Identifiable {
         case "kimicode": return "Kimi Code"
         case "doubaowork": return "豆包工作"
         case "gemini": return "Gemini CLI"
+        case "chatcut": return "ChatCut"
         case "teleagent": return "TeleAgent"
         default: return agentName
         }
@@ -1097,6 +1098,13 @@ enum DeckAgents {
                 color: .solid("#4285F4", "#7AA8FF"),
                 tint: .solid("#EBF2FE", "#1B2942"),
                 glyph: "✦", short: "Gemini CLI"
+            )
+        case "chatcut":
+            return AgentStyle(
+                id: "chatcut",
+                color: .solid("#0D9488", "#2DD4BF"),
+                tint: .solid("#E6F7F5", "#15302E"),
+                glyph: "✂", short: "ChatCut"
             )
         case "teleagent":
             return AgentStyle(

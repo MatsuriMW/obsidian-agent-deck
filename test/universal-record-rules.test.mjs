@@ -26,9 +26,9 @@ for(const agent of agents)test(`${agent}: shared journal rules preserve semantic
 });
 
 test('recordRules layer: defaults, clamping, boldAutoTitle idempotency, mergeTasks, bindInto & AutoLog toggles', async () => {
- assert.deepEqual(DEFAULT_RECORD_RULES, { boldTitle: true, projectPrefix: true, showTimeRange: false, titleMax: 22 });
+ assert.deepEqual(DEFAULT_RECORD_RULES, { boldTitle: true, projectPrefix: true, projectWikiLink: false, showTimeRange: false, titleMax: 22 });
  assert.deepEqual(resolveRecordRules({}), DEFAULT_RECORD_RULES);
- assert.deepEqual(resolveRecordRules({ recordRules: { boldTitle: false, projectPrefix: false, showTimeRange: true, titleMax: 99 } }), { boldTitle: false, projectPrefix: false, showTimeRange: true, titleMax: 60 });
+ assert.deepEqual(resolveRecordRules({ recordRules: { boldTitle: false, projectPrefix: false, projectWikiLink: true, showTimeRange: true, titleMax: 99 } }), { boldTitle: false, projectPrefix: false, projectWikiLink: true, showTimeRange: true, titleMax: 60 });
  assert.equal(resolveRecordRules({ recordRules: { titleMax: 3 } }).titleMax, 22);
  assert.equal(J.boldAutoTitle('修复缓存'), '**修复缓存**');
  assert.equal(J.boldAutoTitle('**修复缓存**'), '**修复缓存**', 'boldAutoTitle must not double-wrap ****');

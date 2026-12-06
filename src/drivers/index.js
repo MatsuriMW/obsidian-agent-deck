@@ -22,6 +22,7 @@ import { museDriver } from "./muse.js";
 import { kimicodeDriver } from "./kimicode.js";
 import { doubaoworkDriver } from "./doubaowork.js";
 import { geminiDriver } from "./gemini.js";
+import { chatcutDriver } from "./chatcut.js";
 
 for (const driver of [
   claudeDriver,
@@ -45,6 +46,7 @@ for (const driver of [
   kimicodeDriver,
   doubaoworkDriver,
   geminiDriver,
+  chatcutDriver,
 ]) {
   registerDriver(driver);
 }

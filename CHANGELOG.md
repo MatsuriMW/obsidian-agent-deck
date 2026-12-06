@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0
+
+- **ChatCut 桌面版只读追踪（第 22 家内置 Agent）**：读取 ChatCut 明文项目会话（`project-locations.json`、`projects/*/project.chatcutproject/chats/*`，兼容新旧两代消息格式与 `pending-replies/` 状态）及隔离目录 `acp-agents/provider-config/` 下的真实模型与 token 用量（`USAGE_CACHE_VERSION = 35`、`HARNESS_DETECTION_VERSION = 6`），绝不访问凭证库；同步修复 `usage-adapters.js` `primaryScope` 在下划线日期格式下的增量跳过缓存失效问题。
+- **工作日志支持「日志 / 周报 / 月报」**：在「更多 → 工作日志」弹窗内切换生成日志、周报或月报，统一保存到 `Agent Deck/工作日志/`，按当前日记命名格式生成对应文件名与预览，并按周期使用对应中英整理提示词。
+- **自动记录项目前缀加双链（`[[项目]] -> 任务名`）**：在「设置 → 记录 → 记录规则细则」与「更多 → 自动记录项目加双链」新增 `recordRules.projectWikiLink` 开关，并支持按当前日记、最近 7/30 篇、全部或自选往期日记一键补齐项目双链；兼容 `🤖` 前置时段旧格式，跳过非法链接字符及私密/排除笔记。
+- **侧栏面板 UI 优化**：统一顶部日记操作栏（`.ad-journal-acts`）与上下模块的 `12px` 垂直间距；14 天统计图图例（`.ad-legend`）同步隐藏已移出 Agents 面板或禁用的 Agent，同时完整保留柱体已记录用时数据。
+
 ## 1.18.1
 
 - **工作日志改为连贯短文**。「更多 → 工作日志」生成的不再是带隐藏标记的条目行，而是一篇按时序组织的短文，按当天记录多少分成 1–4 段；正文不含任何 `<!-- ad-worklog:… -->`。`## 手写补充` 之后的内容原样保留，其余每次整篇重写。

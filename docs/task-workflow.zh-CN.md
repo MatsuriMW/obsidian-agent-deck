@@ -9,9 +9,14 @@
 - **Obsidian Tasks**：日记支持挂载会话到已有的自定义复选框条目。手动完成沿用 Tasks 的完成标记，保留标题、日期、重复规则和用户块号。已在 macOS Obsidian 与 Tasks 8.6.0 的临时库实测拖放、写入与 Tasks 重读。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 - **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows、Linux 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
-- **手动工作日志**。「更多 → 工作日志」可选择 Agent 与日期，生成或整篇重写独立日报；正文为连贯短文，`## 手写补充` 小节保留。时间与状态来自当日日记。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
+- **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
 ## 近期交付基线
+
+### 1.19.0 · ChatCut 追踪、周月工作日志、项目双链与侧栏优化（2026-12-06）
+
+- **核心改动**：新增第 22 家内置 Agent `chatcut`（`trackingOnly: true`，读取明文对话与隔离 ACP 真实 token/模型，修复 `primaryScope` 增量缓存键）；「更多 → 工作日志」支持日志/周报/月报切换与当前日记格式对齐；新增 `recordRules.projectWikiLink` 与「更多 → 自动记录项目加双链」往期补齐弹窗；统一侧栏顶部操作栏 `12px` 间距并联动 14 天图例与 Agents 面板可见项。
+- **门禁覆盖**：macOS `swiftc -typecheck`、`swiftlint`、`npm run lint`、`npm test`（`139` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通，并在主库运行态 Obsidian 实机验证弹窗交互、图标加载、12px 间距、图例联动及打包后的 `AgentUsage` 扫描；因 GitHub CI 无额度于本机直发 Release（缺构建来源证明；Windows / Linux、Outline Journal 与英文界面实机待测）。
 
 ### 1.18.1 · 工作日志短文、日期绑定与提示词统一（2026-12-06）
 
@@ -21,12 +26,6 @@
 ### 1.18.0 · Obsidian Tasks、日记任务预约与手动工作日志（2026-12-06）
 
 - macOS Obsidian 临时库覆盖 Tasks 兼容和 Codex 定时派发，分别验证自定义状态、结果回写、错过标记与内部块号隐藏。 在同一宿主用测试 CLI 验证手动生成、增量更新、手写保留和投递及日报去除块号。
-
-### 1.17.0 · 微内核、21 家垂直驱动、SQLite/Worker、原生 Socket IPC 与证据核验（2026-12-04）
-- **核心改动**：
-  - **Phase 3（微内核 + 全量垂直驱动）**：新增 `src/kernel/`（`TypedEventBus` + 5 个 Bounded Context + `bindContextFacade`）消除 `src/main.js` ~220 个手工转发壳（`630` → `334` 行），跨文件 `plugin.<prop>` 由 `281` 压至 `< 20`，DAG 深度由 `25` 压平至 `17`；完成全量 21 家内置 Agent 到 `src/drivers/` 垂直迁移并收口 `harness-detect` / `desktop-sessions` / `conversation` 硬编码分支。
-  - **Phase 4 & 4.3（响应式 UI + 模块化 Swift + 5k 对抗与证据核验评测）**：`dashboard.js` 与 `workbench-modal.js` 切换 `ui-reactive` 键值协调；`src/menubar.swift` 拆分为 `src/menubar/*.swift` 并切 Unix Socket NDJSON IPC；落地 L0/L1/L2 `matchVerbatimQuote` / `verifyMemoryCitations`（兼容旧 `原文：` 与 `[^id]` 脚注）、`verified[]` 四维正交信任推导（`machine-confirmed` / `human-reviewed`，`MEMORY_QUERY_ASSET_VERSION = 21` / `MEMORY_MCP_ASSET_VERSION = 20`）；`eval-context.mjs` 扩至 5,000 篇对抗语料（`p95 < 30ms`）+ 证据核验与四维正交反饱和门禁。
-- **门禁覆盖**：macOS `npm run lint`、`npm test`（`136` 套）、`npm run eval`、`npm run check:dead`、`npm run build`、`npm run check:deploy`、`swiftc -typecheck`、`swiftlint`、`git diff --check` 全通；Windows / Linux 与 Obsidian GUI 尚未真机实测。
 
 ## 当前未测空白（待后续实机验证）
 

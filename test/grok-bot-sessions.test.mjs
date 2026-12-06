@@ -340,7 +340,7 @@ test("Settings Recording page renders multi-select Grok Bot filter and updates g
   assert.ok(rulesSection, "record-rules subsection renders inside Recording settings");
   const ruleToggles = rulesSection.all().filter((el) => el.classList.contains("ad-switch"));
   const ruleInputs = rulesSection.all().filter((el) => el.tag === "input");
-  assert.equal(ruleToggles.length, 2, "boldTitle and projectPrefix toggles exist in record-rules");
+  assert.equal(ruleToggles.length, 3, "boldTitle, projectPrefix and projectWikiLink toggles exist in record-rules");
   assert.equal(settings.recordRules.showTimeRange, false, "default timing scheme is Spiral child mode");
   const legacyTimingBtn = body.all().find((el) => el.tag === "button" && el.textContent === "行首 HH:MM-HH:MM（传统）");
   const childTimingBtn = body.all().find((el) => el.tag === "button" && el.textContent === "子块 ⏱（默认 · 与螺旋日程一致）");

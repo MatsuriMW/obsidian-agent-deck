@@ -54,13 +54,13 @@ test("AgentDriver contract factories validate required fields and freeze descrip
   assert.ok(Object.isFrozen(enhanced.capabilities));
 });
 
-test("All 21 built-in drivers are registered in AGENT_ORDER and obey universal metadata/detection/resilience invariants", async () => {
+test("All 22 built-in drivers are registered in AGENT_ORDER and obey universal metadata/detection/resilience invariants", async () => {
   const drivers = listDrivers();
-  assert.equal(drivers.length, 21, "all 21 built-in agents must be registered in src/drivers/index.js");
+  assert.equal(drivers.length, 22, "all 22 built-in agents must be registered in src/drivers/index.js");
   assert.deepEqual(drivers.map((d) => d.id), AGENT_ORDER);
   assert.deepEqual(
     listDriversByKind("jsonl").map((d) => d.id),
-    ["claude", "codex", "workbuddy", "dsh", "antigravity", "qwenwork", "grokbot", "muse", "kimicode", "doubaowork", "gemini"],
+    ["claude", "codex", "workbuddy", "dsh", "antigravity", "qwenwork", "grokbot", "muse", "kimicode", "doubaowork", "gemini", "chatcut"],
   );
   assert.deepEqual(
     listDriversByKind("sqlite").map((d) => d.id),

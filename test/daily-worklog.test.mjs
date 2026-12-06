@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collectWorklog, composeWorklog, updateDailyWorklog, worklogDayFromFile, worklogInstruction } from "../src/daily-worklog.js";
+import {
+  collectWorklog,
+  composeWorklog,
+  listJournalDays,
+  updateDailyWorklog,
+  updateWorklog,
+  wikifyJournalProjects,
+  worklogDayFromFile,
+  worklogInstruction,
+  worklogLabel,
+} from "../src/daily-worklog.js";
+import { formatProjectAutoTitle, wikifyAutoLogProjects } from "../src/journal-text.js";
 import { resetLanguage } from "../src/i18n.js";
 
 const diary = [
@@ -112,8 +123,132 @@ test("worklog instruction follows the UI language and a user override", () => {
   resetLanguage();
   try {
     assert.match(worklogInstruction({}), /coherent short article/);
+    assert.match(worklogInstruction({}, "weekly"), /weekly summary/);
+    assert.match(worklogInstruction({}, "monthly"), /monthly summary/);
   } finally {
     delete process.env.AGENT_DECK_LANG;
     resetLanguage();
   }
+  assert.match(worklogInstruction({}, "weekly"), /周报短文/);
+  assert.match(worklogInstruction({}, "monthly"), /月报短文/);
+});
+
+test("worklogLabel matches the user's journal format across daily, weekly and monthly reports", () => {
+  const app = { vault: { getMarkdownFiles: () => [] } };
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY_MM_DD" }, { kind: "daily", day: "2026_12_06" }), "2026_12_06");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY_MM_DD" }, { kind: "weekly", day: "2026_12_06" }), "2026_W49");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY_MM_DD" }, { kind: "monthly", year: 2026, month: 12 }), "2026_12");
+
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY-MM-DD" }, { kind: "daily", day: "2026_12_06" }), "2026-12-06");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY-MM-DD" }, { kind: "weekly", day: "2026_12_06" }), "2026-W49");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY-MM-DD" }, { kind: "monthly", year: 2026, month: 12 }), "2026-12");
+
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY.MM.DD" }, { kind: "weekly", day: "2026_12_06" }), "2026.W49");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY年MM月DD日" }, { kind: "daily", day: "2026_12_06" }), "2026年12月06日");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY年MM月DD日" }, { kind: "weekly", day: "2026_12_06" }), "2026年第49周");
+  assert.equal(worklogLabel(app, { journalFormat: "YYYY年MM月DD日" }, { kind: "monthly", year: 2026, month: 12 }), "2026年12月");
+});
+
+test("updateWorklog generates weekly and monthly reports using the user's journal format", async () => {
+  const now = new Date(2026, 11, 6, 18, 0).getTime();
+  const vault = fakeVault(new Map([
+    ["Journal/2026_12_01.md", "- DONE 10:00 完成架构设计"],
+    ["Journal/2026_12_03.md", "---\nprivate: true\n---\n- DONE 11:00 私密任务"],
+    ["Journal/2026_12_05.md", "- DONE 15:00 实现双链补齐"],
+  ]));
+  const plugin = fakePlugin(vault, { journalFormat: "YYYY_MM_DD" });
+  const prompts = [];
+  const runModel = async (prompt) => {
+    prompts.push(prompt);
+    return "本周期完成了架构设计与双链补齐。";
+  };
+
+  const weekly = await updateWorklog(plugin, { kind: "weekly", now, day: "2026_12_06", runModel });
+  assert.equal(weekly.path, "Agent Deck/工作日志/2026_W49.md");
+  const weeklyText = vault.files.get(weekly.path);
+  assert.match(weeklyText, /# 工作周报 2026_W49/);
+  assert.match(weeklyText, /\[\[Journal\/2026_12_01\]\] · \[\[Journal\/2026_12_05\]\]/);
+  assert.doesNotMatch(weeklyText, /2026_12_03/);
+  assert.match(prompts[0], /周报短文/);
+  assert.match(prompts[0], /"date":"2026_12_01"/);
+  assert.match(prompts[0], /"date":"2026_12_05"/);
+  assert.doesNotMatch(prompts[0], /私密任务/);
+
+  const monthly = await updateWorklog(plugin, { kind: "monthly", now, month: "2026-12", runModel });
+  assert.equal(monthly.path, "Agent Deck/工作日志/2026_12.md");
+  const monthlyText = vault.files.get(monthly.path);
+  assert.match(monthlyText, /# 工作月报 2026_12/);
+  assert.match(prompts[1], /月报短文/);
+});
+
+test("formatProjectAutoTitle and wikifyAutoLogProjects wrap project prefixes in [[Wiki]] cleanly", () => {
+  assert.equal(
+    formatProjectAutoTitle("修复缓存问题", "agent-deck", 22, { wikiLink: true }),
+    "[[agent-deck]] -> 修复缓存问题",
+  );
+  assert.equal(
+    formatProjectAutoTitle("**[[agent-deck]] -> 修复缓存问题**", "agent-deck", 22, { wikiLink: true }),
+    "[[agent-deck]] -> 修复缓存问题",
+  );
+  assert.equal(
+    formatProjectAutoTitle("转写视频", "index.html?id=1", 22, { wikiLink: true }),
+    "index.html?id=1 -> 转写视频",
+  );
+
+  const sample = [
+    "---",
+    "tags: [daily]",
+    "---",
+    "- DOING 🤖 **agent-deck -> 修复双链格式** ^ad-abc123",
+    "- DONE 🤖 09:00-09:30 my-app -> 发布新版本",
+    "- DONE 01:15 🤖 23:11-00:15 **agent-deck -> 分形看板长度限制**",
+    "- DONE 22:17-22:17 🤖 15:18-17:11 agent-deck -> 提交本地改动",
+    "- DONE **02:00** 🤖 **agent-deck -> 自动切换语言**",
+    "- DONE 🤖 **[[already-linked]] -> 不重复包裹**",
+    "- DONE 🤖 13:33-13:54 **index.html?id=123 -> 非法文件名链接跳过**",
+    "- DONE 🤖 16:14-22:18 **#advice -> 井号前缀跳过**",
+    "- TODO 手写行 -> 不应被改写",
+    "```md",
+    "- DOING 🤖 **code-block -> 不应被改写**",
+    "```",
+  ].join("\n");
+
+  const res = wikifyAutoLogProjects(sample);
+  assert.equal(res.changed, true);
+  assert.equal(res.count, 5);
+  assert.match(res.text, /- DOING 🤖 \*\*\[\[agent-deck\]\] -> 修复双链格式\*\* \^ad-abc123/);
+  assert.match(res.text, /- DONE 🤖 09:00-09:30 \[\[my-app\]\] -> 发布新版本/);
+  assert.match(res.text, /- DONE 01:15 🤖 23:11-00:15 \*\*\[\[agent-deck\]\] -> 分形看板长度限制\*\*/);
+  assert.match(res.text, /- DONE 22:17-22:17 🤖 15:18-17:11 \[\[agent-deck\]\] -> 提交本地改动/);
+  assert.match(res.text, /- DONE \*\*02:00\*\* 🤖 \*\*\[\[agent-deck\]\] -> 自动切换语言\*\*/);
+  assert.match(res.text, /- DONE 🤖 \*\*\[\[already-linked\]\] -> 不重复包裹\*\*/);
+  assert.match(res.text, /- DONE 🤖 13:33-13:54 \*\*index\.html\?id=123 -> 非法文件名链接跳过\*\*/);
+  assert.match(res.text, /- DONE 🤖 16:14-22:18 \*\*#advice -> 井号前缀跳过\*\*/);
+  assert.match(res.text, /- TODO 手写行 -> 不应被改写/);
+  assert.match(res.text, /- DOING 🤖 \*\*code-block -> 不应被改写\*\*/);
+  assert.equal(wikifyAutoLogProjects(res.text).changed, false);
+});
+
+test("wikifyJournalProjects backfills selected past journals and skips private notes", async () => {
+  const files = new Map([
+    ["Journal/2026_12_05.md", "- DONE 🤖 **agent-deck -> 历史任务一**"],
+    ["Journal/2026_12_06.md", "- DOING 🤖 **agent-deck -> 今日任务**"],
+    ["Journal/2026_12_04.md", "---\nprivate: true\n---\n- DONE 🤖 **secret -> 跳过**"],
+  ]);
+  const vault = fakeVault(files);
+  vault.getMarkdownFiles = () => [...files.keys()].map((path) => ({
+    path,
+    basename: path.split("/").pop().replace(/\.md$/, ""),
+    extension: "md",
+  }));
+  const plugin = fakePlugin(vault, { journalFormat: "YYYY_MM_DD" });
+
+  const listed = listJournalDays(plugin.app, plugin.settings);
+  assert.deepEqual(listed.map((x) => x.day), ["2026_12_06", "2026_12_05", "2026_12_04"]);
+
+  const res = await wikifyJournalProjects(plugin, { days: ["2026_12_06", "2026_12_05", "2026_12_04"] });
+  assert.deepEqual(res, { scanned: 2, updatedFiles: 2, updatedLines: 2, skippedPrivate: 1 });
+  assert.equal(files.get("Journal/2026_12_05.md"), "- DONE 🤖 **[[agent-deck]] -> 历史任务一**");
+  assert.equal(files.get("Journal/2026_12_06.md"), "- DOING 🤖 **[[agent-deck]] -> 今日任务**");
+  assert.match(files.get("Journal/2026_12_04.md"), /\*\*secret -> 跳过\*\*/);
 });

@@ -755,6 +755,7 @@ function renderJournalArchiveCard(tab, body, s, p, d) {
   const rulesBox = tab.subDetails(jrMore, "record-rules", t("记录规则细则"));
   tab.rowToggle(rulesBox, t("母块标题自动加粗"), t("生成 AI 自动记录时用 **标题** 突出显示"), rules.boldTitle !== false, (v) => { rules.boldTitle = v; p.saveSettings(); });
   tab.rowToggle(rulesBox, t("标题自动带项目 / Bot 前缀"), t("工作区项目或 Grok Bot 自动加上「名称 -> 」"), rules.projectPrefix !== false, (v) => { rules.projectPrefix = v; p.saveSettings(); });
+  tab.rowToggle(rulesBox, t("项目前缀加双链（[[项目]]）"), t("自动记录标题里的项目前缀写成 [[项目]] -> 任务名"), rules.projectWikiLink === true, (v) => { rules.projectWikiLink = v; p.saveSettings(); });
   tab.rowNumber(rulesBox, t("生成标题最大字数"), t("10–60 字，默认 22"), rules.titleMax || DEFAULT_RECORD_RULES.titleMax, 10, 60, (v) => { rules.titleMax = Math.max(10, Math.min(60, Math.round(v))); p.saveSettings(); });
   tab.rowNumber(rulesBox, t("Grok Bot 无新对话自动 DONE（分钟）"), t("0 表示不自动标为 DONE；默认 120 分钟"), s.autoLogGrokBotDoneMinutes ?? DEFAULTS.autoLogGrokBotDoneMinutes, 0, 1440, (v) => { s.autoLogGrokBotDoneMinutes = Math.max(0, Math.round(v)); p.saveSettings(); });
 
@@ -985,7 +986,7 @@ function renderSummaryModelCard(tab, body, s, p) {
 }
 
 function renderWorklogCard(tab, body, s, p) {
-  const card = tab.card(body, t("工作日志"), t("生成日报的整理指令；留空使用内置提示词（跟随界面语言）"));
+  const card = tab.card(body, t("工作日志"), t("生成日报 / 周报 / 月报的整理指令；留空使用内置提示词（跟随界面语言）"));
   const field = card.createDiv({ cls: "ad-field" });
   field.createDiv({ cls: "ad-field__label", text: t("工作日志提示词") });
   field.createDiv({ cls: "ad-field__desc", text: t("整段替换默认指令；工作记录由程序自动追加，修改后立即用于下一次生成") });

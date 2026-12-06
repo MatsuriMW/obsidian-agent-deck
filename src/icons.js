@@ -22,6 +22,7 @@ export const AGENT_ICONS = {
   doubaowork: "briefcase",
   gemini: "sparkles",
   orca: "layers",
+  chatcut: "film",
 };
 
 export const STATE_ICONS = {

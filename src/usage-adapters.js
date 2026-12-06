@@ -20,6 +20,7 @@ import { discoverMuseConversations, parseMuseConversation } from "./adapters/mus
 import { discoverKimiCodeSessionsAsync, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
 import { discoverDoubaoWorkConversationsAsync } from "./adapters/doubaowork-sessions.js";
 import { discoverGeminiCliSessionsAsync, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
+import { discoverChatCutSessionsAsync, parseChatCutChatAsync } from "./adapters/chatcut-sessions.js";
 import { hermesDbPaths, hermesDbPathsAsync } from "./drivers/hermes.js";
 import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
@@ -69,7 +70,7 @@ function pruneAgentSessions(usage, agent, keep, touched) {
   }
 }
 
-const primaryScope = (usage, agent) => (usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replaceAll("-", "")));
+const primaryScope = (usage, agent) => (usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replace(/\D+/g, "")));
 
 function createAdapterFc({ key, agent, sid, cwd = "", app = "desktop", model = "", size, scope, mtime, metaRead, title = "", previous, touched }) {
   for (const day of previous?.days?.keys() || []) touched.add(day);
@@ -920,4 +921,94 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
   }
 
   pruneAgentSessions(usage, "gemini", activeIds, touched);
+}
+
+export async function readChatCutSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
+  if (onlyAgent && onlyAgent !== "chatcut") return;
+  if (!usage.enabled("chatcut")) {
+    pruneAgentSessions(usage, "chatcut", new Set(), touched);
+    return;
+  }
+
+  const { sessions } = await discoverChatCutSessionsAsync({ homeDir: home() });
+  const activeIds = new Set();
+  const scope = primaryScope(usage, "chatcut");
+
+  for (const sess of sessions) {
+    const key = `${sess.chatDir}#${sess.id}`;
+    const previous = usage.files.get(key);
+    const quickStale = usage.stale("chatcut", sess.mtimeMs);
+    if (quickStale && !previous) continue;
+    if (
+      previous &&
+      previous.size === sess.size &&
+      previous.mtime === sess.mtimeMs &&
+      previous.offset === scope
+    ) {
+      activeIds.add(sess.id);
+      continue;
+    }
+
+    const parsed = await parseChatCutChatAsync(sess);
+    if (!parsed || !parsed.lastAt) continue;
+
+    const sid = parsed.id;
+    activeIds.add(sid);
+    const fc = createAdapterFc({
+      key,
+      agent: "chatcut",
+      sid,
+      cwd: "",
+      app: "desktop",
+      model: parsed.model || "",
+      size: sess.size,
+      scope,
+      mtime: sess.mtimeMs,
+      title: parsed.hasClientTitle ? parsed.title : "",
+      previous,
+      touched,
+    });
+    const { out, fresh, cached, calls, firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
+      previous,
+      touched,
+      floor,
+      strictSince,
+      defaultAt: parsed.lastAt,
+      entries: parsed.entries,
+      usages: parsed.usages,
+      title: parsed.title,
+      fallbackModel: parsed.model || "",
+      isAssistantFinished: (e) => !e.streaming,
+    });
+    if (fc.live) {
+      fc.live.state = parsed.state;
+      fc.live.err = parsed.err || "";
+      fc.live.step = parsed.lastStep || "";
+    }
+    commitParsedSession(usage, fc, {
+      previous,
+      key,
+      sid,
+      clientTitle: parsed.hasClientTitle,
+      title: parsed.title,
+      meta: fc.live ? {
+        ...fc.live,
+        title: parsed.title || firstText,
+        clientTitle: parsed.hasClientTitle,
+        text: firstText || "",
+        cwd: "",
+        app: "desktop",
+        model: parsed.model || "",
+        lastAt: fc.live.at,
+        startedAt: firstEntryAt || parsed.startedAt || fc.live.at,
+        out,
+        fresh,
+        cached,
+        calls,
+        archived: false,
+      } : null,
+    });
+  }
+
+  pruneAgentSessions(usage, "chatcut", activeIds, touched);
 }

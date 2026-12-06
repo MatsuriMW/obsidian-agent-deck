@@ -3,7 +3,7 @@
 import { ItemView } from "obsidian";
 import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
 import { setLucide } from "./icons.js";
-import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars } from "./view-charts.js";
+import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
 import { t } from "./i18n.js";
 import {
@@ -500,7 +500,8 @@ export class AgentDeckView extends ItemView {
       const showUsage = p.settings.ui.showUsageBars !== false;
       slots.usageSec.style.display = showUsage ? "" : "none";
       if (showUsage) {
-        let usageSig = todayKey;
+        const legendIds = usageLegendAgentIds(p);
+        let usageSig = `${todayKey}|${legendIds.join(",")}`;
         for (let i = 0; i < 14; i++) {
           const d = p.store.get(dayKey(now - i * 864e5, p.settings));
           usageSig += `|${d ? `${d.wall}:${d.out}:${Object.keys(d.by || {}).length}` : ""}`;
@@ -508,7 +509,7 @@ export class AgentDeckView extends ItemView {
         if (slots.usageSlot._adSig !== usageSig) {
           slots.usageSlot._adSig = usageSig;
           slots.usageSlot.empty();
-          this.usageBars(slots.usageSlot);
+          this.usageBars(slots.usageSlot, legendIds);
         }
       }
 
@@ -949,7 +950,7 @@ export class AgentDeckView extends ItemView {
   dayTimeline(parent, today) { renderDayTimeline(this.plugin, parent, today); }
   topProjects(parent, today) { renderTopProjects(parent, today); }
   sparkline(parent, agent) { renderSparkline(this.plugin, parent, agent); }
-  usageBars(parent) { renderUsageBars(this.plugin, parent); }
+  usageBars(parent, legendIds) { renderUsageBars(this.plugin, parent, { legendIds }); }
 
   agentCard(parent, id, today, mode = "grid") { return createAgentCard(this, parent, id, today, mode); }
   _updateAgentCard(card, id, today, mode = "grid") { return updateAgentCard(this, card, id, today, mode); }

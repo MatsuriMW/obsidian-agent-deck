@@ -274,7 +274,7 @@ test("canAgentReadLocalFiles 与 resolveBlockContext 按 Agent 能力自动启�
   }
   assert.equal(canAgentReadLocalFiles("workbuddy", "terminal"), true);
   assert.equal(canAgentReadLocalFiles("workbuddy", "desktop"), false);
-  for (const id of ["teleagent", "qwenwork", "grokbot", "cindy", "orca", "muse", "doubaowork"]) {
+  for (const id of ["teleagent", "qwenwork", "grokbot", "cindy", "orca", "muse", "doubaowork", "chatcut"]) {
     assert.equal(canAgentReadLocalFiles(id), false, `${id} 桌面交接应保留摘要内联`);
   }
   for (const id of ["qoder", "cursor", "trae", "kimicode"]) {

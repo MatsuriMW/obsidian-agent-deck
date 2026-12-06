@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
-import { AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
+import { AGENTS, AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
 import {
   createMemoSelector,
   patchAttr,
@@ -446,6 +446,86 @@ test("DashboardView & ProjectWorkbenchModal preserve inputs, open records, and s
     assert.equal(wbRoot.querySelector(".ad-textarea"), goalArea, "workbench goal textarea survives render");
     assert.equal(wbRoot.querySelectorAll(".ad-wb-task__title")[0], firstTaskTitle, "workbench subtask 0 input reuses DOM node");
     assert.equal(wbRoot.querySelectorAll(".ad-wb-task__title")[1], secondTaskTitle, "workbench subtask 1 input reuses DOM node");
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("AgentDeckView filters 14-day usage legend by visible/enabled panel agents while preserving bar data", async () => {
+  const doc = { activeElement: null, body: createRealDomMock("body") };
+  globalThis.document = doc;
+  try {
+    const hidden = ["claude", "grokbot"];
+    const disabled = new Set(["cursor"]);
+    const dayRecord = {
+      key: "2026_12_06",
+      wall: 30,
+      out: 500,
+      calls: 3,
+      sessions: 2,
+      prompts: 2,
+      proj: {},
+      by: {
+        claude: { wall: 10 },
+        codex: { wall: 20 },
+      },
+    };
+    const settings = deepMerge(DEFAULTS, {
+      ui: { nowGroupBy: "flat", recentDays: 7, agentCards: { order: [...AGENT_ORDER], hidden: [...hidden], pinned: [] } },
+    });
+    const plugin = {
+      manifest: { version: "1.18.1" },
+      views: new Set(),
+      settings,
+      jobs: {},
+      usage: { subsOf: () => [] },
+      store: {
+        get: () => dayRecord,
+        range: () => [dayRecord],
+      },
+      agentEnabled: (id) => !disabled.has(id),
+      isPrimary: () => false,
+      liveSessions: () => [],
+      recentSessions: () => [],
+      acceptsItemDrag: () => false,
+      saveSettings: async () => {},
+      openSession: () => {},
+      openConversation: () => {},
+    };
+
+    const contentEl = createRealDomMock("ROOT", {}, doc);
+    doc.body.appendChild(contentEl);
+    const leaf = {
+      containerEl: { isShown: () => true },
+      contentEl,
+      app: { workspace: { on: () => ({}) } },
+    };
+    const view = new AgentDeckView(leaf, plugin);
+    view.app = leaf.app;
+    await view.onOpen();
+
+    const legendTexts = () => (contentEl.querySelector(".ad-legend")?.querySelectorAll(".ad-legend__item") || [])
+      .map((el) => el.childNodes[1]?.textContent);
+    const expected1 = AGENT_ORDER.filter((id) => !hidden.includes(id) && !disabled.has(id)).map((id) => AGENTS[id].short);
+    assert.deepEqual(legendTexts(), expected1);
+    assert.ok(!expected1.includes(AGENTS.claude.short));
+    assert.ok(!expected1.includes(AGENTS.grokbot.short));
+    assert.ok(!expected1.includes(AGENTS.cursor.short));
+    assert.equal(contentEl.querySelectorAll(".ad-bar__seg").length, 2, "hidden agent bar segment is preserved");
+
+    // Mutate agentCards.hidden and re-render: usageSig invalidates and updates legend immediately.
+    settings.ui.agentCards.hidden = [...hidden, "codex"];
+    view.render();
+    const expected2 = AGENT_ORDER.filter((id) => !settings.ui.agentCards.hidden.includes(id) && !disabled.has(id))
+      .map((id) => AGENTS[id].short);
+    assert.deepEqual(legendTexts(), expected2);
+    assert.ok(!expected2.includes(AGENTS.codex.short));
+    assert.equal(contentEl.querySelectorAll(".ad-bar__seg").length, 2, "bar segments stay intact");
+
+    // Hide every agent: omit empty .ad-legend.
+    settings.ui.agentCards.hidden = [...AGENT_ORDER];
+    view.render();
+    assert.equal(contentEl.querySelector(".ad-legend"), null, "omits empty .ad-legend when all agents are hidden");
   } finally {
     delete globalThis.document;
   }

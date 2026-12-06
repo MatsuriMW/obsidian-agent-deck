@@ -99,13 +99,22 @@ export function summarizeAutoTitle(raw, max = 22) {
   return chars.length > max ? chars.slice(0, max).join("").replace(/[，,。；;：:、\s]+$/, "").trim() : s;
 }
 
-function prefixAutoTitle(title, project = "") {
+const INVALID_WIKI_CHARS_RE = /[[\]|#^\\/:*?"<>\r\n]/;
+
+function unwrapWikiProject(project = "") {
+  const raw = String(project || "").replace(/\s+/g, " ").trim();
+  const m = /^\[\[([^[\]|#\n]+?)(?:\|[^[\]\n]+)?\]\]$/.exec(raw);
+  return (m ? m[1] : raw).trim();
+}
+
+function prefixAutoTitle(title, project = "", { wikiLink = false } = {}) {
   const body = String(title || "").trim();
-  const proj = String(project || "").replace(/\s+/g, " ").trim();
+  const proj = unwrapWikiProject(project);
   if (!body || !proj) return body;
   const esc = proj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const stripped = body.replace(new RegExp(`^${esc}\\s*->\\s*`), "").trim();
-  return `${proj} -> ${stripped || body}`;
+  const stripped = body.replace(new RegExp(`^(?:\\[\\[)?${esc}(?:\\]\\])?\\s*->\\s*`), "").trim();
+  const head = wikiLink && !INVALID_WIKI_CHARS_RE.test(proj) ? `[[${proj}]]` : proj;
+  return `${head} -> ${stripped || body}`;
 }
 
 export function boldAutoTitle(title) {
@@ -116,8 +125,8 @@ export function boldAutoTitle(title) {
   return `**${s}**`;
 }
 
-export function formatProjectAutoTitle(raw, project = "", max = 22) {
-  const proj = String(project || "").replace(/\s+/g, " ").trim();
+export function formatProjectAutoTitle(raw, project = "", max = 22, { wikiLink = false } = {}) {
+  const proj = unwrapWikiProject(project);
   let s = stripBlockId(String(raw || ""))
     .replace(/^🤖\s*/, "")
     .replace(TIME_SPAN_PREFIX_RE, "")
@@ -126,10 +135,68 @@ export function formatProjectAutoTitle(raw, project = "", max = 22) {
     .trim();
   if (proj) {
     const esc = proj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    s = s.replace(new RegExp(`^${esc}\\s*->\\s*`), "").trim();
+    s = s.replace(new RegExp(`^(?:\\[\\[)?${esc}(?:\\]\\])?\\s*->\\s*`), "").trim();
   }
   const body = summarizeAutoTitle(s, max);
-  return proj ? prefixAutoTitle(body, proj) : body;
+  return proj ? prefixAutoTitle(body, proj, { wikiLink }) : body;
+}
+
+const AUTO_LOG_LINE_RE = /^(\s*[-*+]\s+(?:(?:[A-Z]{2,12}|\[[^\]]\])\s+)?(?:(?:\*\*\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\*\*|\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?)\s+)?🤖\s*(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s+)?)(.+?)((?:\s+\^[A-Za-z0-9-]+)?\s*)$/;
+const AUTO_PROJ_SPLIT_RE = /^([^[\]|#^\\/:*?"<>\r\n]+?)\s*->\s*(.+)$/;
+
+// 给日记中已有的 AI 自动记录（含 🤖）统一把「项目 -> 任务名」补成「[[项目]] -> 任务名」，
+// 保留粗体 **...**、时段与 ^blockId；跳过 frontmatter、代码块、注释与普通手写行。
+export function wikifyAutoLogProjects(text) {
+  const raw = String(text || "");
+  if (!raw.includes("🤖") || !raw.includes("->")) return { text: raw, changed: false, count: 0 };
+  const crlf = /\r\n/.test(raw);
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  let start = 0;
+  if (lines[0]?.trim() === "---") {
+    for (let i = 1; i < lines.length; i++) {
+      if (/^(?:---|\.\.\.)\s*$/.test(lines[i])) { start = i + 1; break; }
+    }
+  }
+  let fence = "";
+  let commentClose = "";
+  let count = 0;
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i];
+    const fm = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fm) {
+      if (!fence) fence = fm[1][0];
+      else if (fm[1][0] === fence) fence = "";
+      continue;
+    }
+    if (fence) continue;
+    const hidden = commentClose;
+    for (const [m] of line.matchAll(/<!--|-->|%%/g)) {
+      if (commentClose) {
+        if (m === commentClose) commentClose = "";
+      } else if (m === "<!--" || m === "%%") commentClose = m === "<!--" ? "-->" : "%%";
+    }
+    if (hidden || !line.includes("🤖") || !line.includes("->")) continue;
+    const m = AUTO_LOG_LINE_RE.exec(line);
+    if (!m) continue;
+    const [, lead, rest, tail] = m;
+    const bold = rest.startsWith("**") && rest.endsWith("**") && rest.length > 4 && !rest.slice(2, -2).includes("**");
+    const inner = bold ? rest.slice(2, -2).trim() : rest.trim();
+    const pm = AUTO_PROJ_SPLIT_RE.exec(inner);
+    if (!pm) continue;
+    const proj = pm[1].trim();
+    const task = pm[2].trim();
+    if (!proj || !task) continue;
+    const nextInner = `[[${proj}]] -> ${task}`;
+    const nextRest = bold ? `**${nextInner}**` : nextInner;
+    const nextLine = `${lead}${nextRest}${tail}`;
+    if (nextLine !== line) {
+      lines[i] = nextLine;
+      count++;
+    }
+  }
+  if (!count) return { text: raw, changed: false, count: 0 };
+  const joined = lines.join("\n");
+  return { text: crlf ? joined.replace(/\n/g, "\r\n") : joined, changed: true, count };
 }
 
 // 会话的一条回复压成一行能放进日记的字：代码块、标题、列表符号去掉；会在库里生出东西的写法转义掉；太长在句子结尾截断

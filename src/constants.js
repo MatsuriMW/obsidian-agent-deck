@@ -16,6 +16,7 @@ export const ITEM_MIME = "application/x-agent-deck-item";
 export const DEFAULT_RECORD_RULES = {
   boldTitle: true,        // 自动记录母块标题自动加粗 **...**
   projectPrefix: true,    // 自动记录标题带 项目名 / Bot名 -> 前缀
+  projectWikiLink: false, // 自动记录项目前缀用 [[项目]] 双链包裹（[[项目]] -> 任务名）
   showTimeRange: false,   // false（默认）：与螺旋日程一致，在子块 - ⏱ 记实际用时、母块保留原文/预估；true：传统方式，在任务行首写入 HH:MM-HH:MM
   titleMax: 22,           // 自动记录生成标题最大字数
 };
@@ -26,6 +27,7 @@ export function resolveRecordRules(cfg = {}) {
   return {
     boldTitle: raw.boldTitle !== false,
     projectPrefix: raw.projectPrefix !== false,
+    projectWikiLink: raw.projectWikiLink === true,
     showTimeRange: typeof raw.showTimeRange === "boolean" ? raw.showTimeRange : DEFAULT_RECORD_RULES.showTimeRange,
     titleMax: Number.isFinite(max) && max >= 10 ? Math.min(60, Math.round(max)) : DEFAULT_RECORD_RULES.titleMax,
   };
@@ -296,9 +298,22 @@ export const AGENTS = {
     desktopOnly: true,
     trackingOnly: true,
   },
+  chatcut: {
+    id: "chatcut",
+    name: "ChatCut",
+    short: "ChatCut",
+    glyph: "✂",
+    color: "#0d9488",
+    soft: "rgba(13,148,136,.13)",
+    kind: "chatcut",
+    where: ["~/Library/Application Support/ChatCut/projects", t("ChatCut 桌面版（仅追踪）")],
+    deep: "chatcut",
+    desktopOnly: true,
+    trackingOnly: true,
+  },
 };
 
-export const AGENT_ORDER = ["claude", "codex", "workbuddy", "dsh", "antigravity", "opencode", "qoder", "hermes", "minimax", "qwenwork", "teleagent", "cursor", "trae", "grokbot", "t3code", "cindy", "orca", "muse", "kimicode", "doubaowork", "gemini"];
+export const AGENT_ORDER = ["claude", "codex", "workbuddy", "dsh", "antigravity", "opencode", "qoder", "hermes", "minimax", "qwenwork", "teleagent", "cursor", "trae", "grokbot", "t3code", "cindy", "orca", "muse", "kimicode", "doubaowork", "gemini", "chatcut"];
 export const BUILTIN_AGENT_IDS = Object.freeze([...AGENT_ORDER]);
 
 export const AGENT_SHORT = (id) => (AGENTS[id] ? AGENTS[id].short : id || "Agent");

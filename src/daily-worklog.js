@@ -1,4 +1,4 @@
-import { dayKey, fmtClock, journalPath, pad } from "./constants.js";
+import { dayKey, dayKeyToday, detectJournalFormat, formatDate, fmtClock, journalPath, pad } from "./constants.js";
 import { resolveCliModel } from "./delegation-runners.js";
 import { isVaultFile, readObsidianTasksStatuses } from "./host-bridge.js";
 import { agentText } from "./harness.js";
@@ -12,12 +12,96 @@ import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const WORKLOG_DIR = "Agent Deck/工作日志";
+export const WORKLOG_KINDS = ["daily", "weekly", "monthly"];
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const CLOCK_PREFIX = /^(?:[ABC][ \t]+)?(\d{1,2}):([0-5]\d)(?:\s*[-–—~～]\s*(\d{1,2}):([0-5]\d))?\s+/;
 const CONCLUSION_ROUND = /^\s*[-*+]\s+(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]/;
 const running = new WeakMap();
 
-const isoDay = (day) => day.split(/\D+/).join("-");
+const parseDayParts = (day) => String(day || "").split(/\D+/).map(Number);
+const makeDayKey = (y, m, d) => `${y}_${pad(m)}_${pad(d)}`;
+
+function userJournalBaseFormat(app, cfg = {}) {
+  const raw = (cfg.journalFormat || "").trim() || detectJournalFormat(app, cfg).format || "YYYY_MM_DD";
+  const parts = raw.split("/").filter(Boolean);
+  return parts[parts.length - 1] || "YYYY_MM_DD";
+}
+
+function periodicFormat(app, kind) {
+  try {
+    const conf = app?.plugins?.plugins?.["periodic-notes"]?.settings?.[kind];
+    if (!conf?.enabled || !conf?.format) return "";
+    const parts = String(conf.format).trim().split("/").filter(Boolean);
+    return parts[parts.length - 1] || "";
+  } catch {
+    return "";
+  }
+}
+
+export function isoWeekInfo(day) {
+  const [y, m, d] = parseDayParts(day);
+  const date = new Date(y, m - 1, d);
+  const dow = (date.getDay() + 6) % 7; // Mon=0 .. Sun=6
+  const monday = new Date(y, m - 1, d - dow);
+  const thursday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3);
+  const isoYear = thursday.getFullYear();
+  const jan4 = new Date(isoYear, 0, 4);
+  const jan4Dow = (jan4.getDay() + 6) % 7;
+  const week1Mon = new Date(isoYear, 0, 4 - jan4Dow);
+  const week = Math.floor(Math.round((monday - week1Mon) / 86400000) / 7) + 1;
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const cur = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    days.push(makeDayKey(cur.getFullYear(), cur.getMonth() + 1, cur.getDate()));
+  }
+  return { year: isoYear, week, days, monday: days[0], sunday: days[6] };
+}
+
+export function monthDays(year, month) {
+  const count = new Date(year, month, 0).getDate();
+  const days = [];
+  for (let d = 1; d <= count; d++) days.push(makeDayKey(year, month, d));
+  return days;
+}
+
+function formatWeeklyWithPattern(pattern, { year, week }) {
+  return pattern.replace(/\[[^\]]*\]|gggg|YYYY|gg|YY|WW|ww|W|w/g, (tok) => {
+    if (tok[0] === "[") return tok.slice(1, -1);
+    if (tok === "gggg" || tok === "YYYY") return String(year);
+    if (tok === "gg" || tok === "YY") return String(year).slice(2);
+    if (tok === "WW" || tok === "ww") return pad(week);
+    return String(week);
+  });
+}
+
+// 按用户自己的日记命名格式生成对应的日报 / 周报 / 月报文件名（不含 .md）。
+export function worklogLabel(app, cfg = {}, { kind = "daily", day = "", year = 0, month = 0 } = {}) {
+  const baseFmt = userJournalBaseFormat(app, cfg);
+  if (kind === "weekly") {
+    const info = isoWeekInfo(day || dayKeyToday(cfg));
+    const pFmt = periodicFormat(app, "weekly");
+    if (pFmt) return formatWeeklyWithPattern(pFmt, info);
+    if (baseFmt.includes("年")) return `${info.year}年第${pad(info.week)}周`;
+    if (baseFmt.includes("_")) return `${info.year}_W${pad(info.week)}`;
+    if (baseFmt.includes(".")) return `${info.year}.W${pad(info.week)}`;
+    if (baseFmt.includes("-")) return `${info.year}-W${pad(info.week)}`;
+    return `${info.year}W${pad(info.week)}`;
+  }
+  if (kind === "monthly") {
+    const [dy, dm] = parseDayParts(day || dayKeyToday(cfg));
+    const y = Number(year) || dy;
+    const m = Number(month) || dm;
+    const pFmt = periodicFormat(app, "monthly");
+    if (pFmt) return formatDate(new Date(y, m - 1, 1), pFmt);
+    if (baseFmt.includes("年")) return `${y}年${pad(m)}月`;
+    if (baseFmt.includes("_")) return `${y}_${pad(m)}`;
+    if (baseFmt.includes(".")) return `${y}.${pad(m)}`;
+    if (baseFmt.includes("-")) return `${y}-${pad(m)}`;
+    return `${y}${pad(m)}`;
+  }
+  const [y, m, d] = parseDayParts(day || dayKeyToday(cfg));
+  return formatDate(new Date(y, m - 1, d), baseFmt);
+}
 
 function stripWorklogIds(text) {
   return text.replace(/\[\[#\\?\^[a-z0-9-]+(?:\|([^\]\n]+))?\]\]/gi, "$1")
@@ -36,10 +120,61 @@ export function worklogProviders() {
 // 普通笔记不会被误当成日记。
 export function worklogDayFromFile(app, cfg, file) {
   if (!file) return "";
-  const match = /(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(String(file.basename || file.name || ""));
+  const base = String(file.basename || file.name || "");
+  const match = /(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(base) || /(?:^|\D)(\d{4})(\d{2})(\d{2})(?:\D|$)/.exec(base);
   if (!match) return "";
   const day = `${match[1]}_${pad(Number(match[2]))}_${pad(Number(match[3]))}`;
   return journalPath(app, cfg, day) === file.path ? day : "";
+}
+
+// 列出日记目录下全部符合当前日记命名格式的往期日记，按日期倒序。
+export function listJournalDays(app, cfg = {}) {
+  let files = [];
+  try { files = app?.vault?.getMarkdownFiles?.() || []; } catch { return []; }
+  const seen = new Set();
+  const out = [];
+  for (const file of files) {
+    const day = worklogDayFromFile(app, cfg, file);
+    if (!day || seen.has(day)) continue;
+    seen.add(day);
+    out.push({ day, file, path: file.path });
+  }
+  return out.sort((a, b) => b.day.localeCompare(a.day));
+}
+
+// 批量把指定日记中 AI 自动记录（含 🤖）的「项目 -> 任务名」补齐为「[[项目]] -> 任务名」。
+export async function wikifyJournalProjects(plugin, { days = [] } = {}) {
+  const { host } = resolveKernelContext(plugin);
+  const cfg = host.settings || {};
+  const vault = host.app.vault;
+  const targets = [...new Set((days || []).filter(Boolean))];
+  let scanned = 0;
+  let updatedFiles = 0;
+  let updatedLines = 0;
+  let skippedPrivate = 0;
+  for (const day of targets) {
+    const path = journalPath(host.app, cfg, day);
+    const file = vault.getAbstractFileByPath(path);
+    if (!isVaultFile(file)) continue;
+    if (isPathExcluded(path, cfg.delegate?.excludedDirs)) { skippedPrivate++; continue; }
+    const raw = await host.readNote(path);
+    if (isPrivateFrontmatter(raw)) { skippedPrivate++; continue; }
+    scanned++;
+    const preview = J.wikifyAutoLogProjects(raw);
+    if (!preview.changed) continue;
+    let delta = 0;
+    await updateNote(plugin, path, (current) => {
+      if (isPrivateFrontmatter(current)) return current;
+      const res = J.wikifyAutoLogProjects(current);
+      delta = res.count;
+      return res.text;
+    });
+    if (delta > 0) {
+      updatedFiles++;
+      updatedLines += delta;
+    }
+  }
+  return { scanned, updatedFiles, updatedLines, skippedPrivate };
 }
 
 export function collectWorklog(text, { taskStatuses, jobs = [], trigger = "@", dayStartHour = 0 } = {}) {
@@ -119,30 +254,78 @@ export function composeWorklog(existing, head, article) {
   return `${head}${body}${hand ? "\n\n" + hand : ""}\n`;
 }
 
-// 工作日志的整理指令：默认按界面语言选中英两版，用户可在设置里整段替换。
+// 工作日志的整理指令：按「日志 / 周报 / 月报」和界面语言选内置版本，用户可在设置里整段替换。
 // 工作记录 JSON 由程序在末尾追加，用户不必也不该拼数据。
-const WORKLOG_ARTICLE_ZH = [
-  "把下面的工作记录写成一篇连贯的中文短文：按时间先后讲清今天做了什么、结果如何。",
-  "只用记录里的事实，不要补时间、状态、结果或评价；只记了任务名称的就只写做了什么。",
-  "按当天记录的多少分段：内容少写成一段，内容多就按时间阶段分成 2–4 个自然段，段落间空一行，每段 3–5 句。",
-  "用连续的句子成文，不要列表、小标题、加粗、链接或任何注释标记，直接给正文。",
-];
-const WORKLOG_ARTICLE_EN = [
-  "Write the given work records as one coherent short article in English: what was done today and how it turned out, in time order.",
-  "Use only the recorded facts; do not invent times, statuses, outcomes or opinions. When only a task name is recorded, describe just the task.",
-  "Split by the volume of the day: one paragraph when there is little, 2–4 paragraphs grouped by time phase when there is more, separated by a blank line, 3–5 sentences each.",
-  "Write flowing sentences: no lists, headings, bold, links or comment markers. Return the body only.",
-];
+const WORKLOG_ARTICLE_ZH = {
+  daily: [
+    "把下面的工作记录写成一篇连贯的中文短文：按时间先后讲清今天做了什么、结果如何。",
+    "只用记录里的事实，不要补时间、状态、结果或评价；只记了任务名称的就只写做了什么。",
+    "按当天记录的多少分段：内容少写成一段，内容多就按时间阶段分成 2–4 个自然段，段落间空一行，每段 3–5 句。",
+    "用连续的句子成文，不要列表、小标题、加粗、链接或任何注释标记，直接给正文。",
+  ],
+  weekly: [
+    "把下面这一周的工作记录写成一篇连贯的中文周报短文：按工作主题或时间脉络讲清本周主要推进了什么、达成了什么结果。",
+    "只用记录里的事实，不要补时间、状态、结果或评价；只记了任务名称的就只写做了什么。",
+    "按本周内容多少分成 2–5 个自然段，段落间空一行，每段 3–5 句。",
+    "用连续的句子成文，不要列表、小标题、加粗、链接或任何注释标记，直接给正文。",
+  ],
+  monthly: [
+    "把下面这一月的工作记录写成一篇连贯的中文月报短文：按项目或阶段提炼本月主要成果、关键推进与结果。",
+    "只用记录里的事实，不要补时间、状态、结果或评价；只记了任务名称的就只写做了什么。",
+    "按本月内容多少分成 3–5 个自然段，段落间空一行，每段 3–5 句。",
+    "用连续的句子成文，不要列表、小标题、加粗、链接或任何注释标记，直接给正文。",
+  ],
+};
+const WORKLOG_ARTICLE_EN = {
+  daily: [
+    "Write the given work records as one coherent short article in English: what was done today and how it turned out, in time order.",
+    "Use only the recorded facts; do not invent times, statuses, outcomes or opinions. When only a task name is recorded, describe just the task.",
+    "Split by the volume of the day: one paragraph when there is little, 2–4 paragraphs grouped by time phase when there is more, separated by a blank line, 3–5 sentences each.",
+    "Write flowing sentences: no lists, headings, bold, links or comment markers. Return the body only.",
+  ],
+  weekly: [
+    "Write the given week's work records as one coherent weekly summary in English: what was progressed this week and how it turned out, grouped by theme or timeline.",
+    "Use only the recorded facts; do not invent times, statuses, outcomes or opinions. When only a task name is recorded, describe just the task.",
+    "Organize into 2–5 paragraphs separated by a blank line, 3–5 sentences each.",
+    "Write flowing sentences: no lists, headings, bold, links or comment markers. Return the body only.",
+  ],
+  monthly: [
+    "Write the given month's work records as one coherent monthly summary in English: distill the key outcomes and progress across projects or phases.",
+    "Use only the recorded facts; do not invent times, statuses, outcomes or opinions. When only a task name is recorded, describe just the task.",
+    "Organize into 3–5 paragraphs separated by a blank line, 3–5 sentences each.",
+    "Write flowing sentences: no lists, headings, bold, links or comment markers. Return the body only.",
+  ],
+};
 
-export function worklogInstruction(cfg = {}) {
-  const custom = String(cfg.worklogPrompt || "").trim();
-  if (custom) return custom;
-  return (currentLanguage() === "en" ? WORKLOG_ARTICLE_EN : WORKLOG_ARTICLE_ZH).join("\n");
+function normalizeKind(kind) {
+  return WORKLOG_KINDS.includes(kind) ? kind : "daily";
 }
 
-async function writeArticle(plugin, rows, provider, cfg, runModel) {
-  const entries = rows.map(({ title, time, status, outcome }) => ({ task: title, time, status, outcome }));
-  const prompt = [worklogInstruction(cfg), JSON.stringify(entries)].join("\n");
+export function worklogInstruction(cfg = {}, kind = "daily") {
+  const custom = String(cfg.worklogPrompt || "").trim();
+  if (custom) return custom;
+  const k = normalizeKind(kind);
+  const pack = currentLanguage() === "en" ? WORKLOG_ARTICLE_EN : WORKLOG_ARTICLE_ZH;
+  return (pack[k] || pack.daily).join("\n");
+}
+
+function headingFor(kind, label) {
+  if (kind === "weekly") return `# ${t("工作周报")} ${label}`;
+  if (kind === "monthly") return `# ${t("工作月报")} ${label}`;
+  return `# ${t("工作日志")} ${label}`;
+}
+
+function emptyBodyFor(kind) {
+  if (kind === "weekly") return t("本周没有可整理的任务记录");
+  if (kind === "monthly") return t("本月没有可整理的任务记录");
+  return t("今天没有可整理的任务记录");
+}
+
+async function writeArticle(plugin, rows, provider, cfg, runModel, kind = "daily") {
+  const entries = rows.map(({ date, title, time, status, outcome }) => (
+    date ? { date, task: title, time, status, outcome } : { task: title, time, status, outcome }
+  ));
+  const prompt = [worklogInstruction(cfg, kind), JSON.stringify(entries)].join("\n");
   const model = resolveCliModel(plugin, provider.delegateKey, cfg.delegate?.[provider.delegateKey]?.model);
   const modelCfg = { ...cfg, autoLogProvider: provider.id, autoLogFailover: false, autoLogPath: "",
     autoLogModel: model };
@@ -156,27 +339,73 @@ async function writeArticle(plugin, rows, provider, cfg, runModel) {
   return body;
 }
 
-async function generateWorklog(plugin, day, path, runModel) {
+function resolveWorklogRange(app, cfg, { kind = "daily", now = Date.now(), day = "", month = "" } = {}) {
+  const k = normalizeKind(kind);
+  const today = dayKey(now, cfg);
+  if (k === "weekly") {
+    const anchor = day || today;
+    const info = isoWeekInfo(anchor);
+    const days = info.days.filter((d) => d <= today);
+    const label = worklogLabel(app, cfg, { kind: "weekly", day: anchor });
+    return { kind: k, label, days };
+  }
+  if (k === "monthly") {
+    const mMatch = /^(\d{4})\D(\d{1,2})$/.exec(String(month || "").trim());
+    const [ay, am] = mMatch ? [Number(mMatch[1]), Number(mMatch[2])] : parseDayParts(day || today);
+    const days = monthDays(ay, am).filter((d) => d <= today);
+    const label = worklogLabel(app, cfg, { kind: "monthly", year: ay, month: am });
+    return { kind: k, label, days };
+  }
+  const target = day || today;
+  const label = worklogLabel(app, cfg, { kind: "daily", day: target });
+  return { kind: k, label, days: [target] };
+}
+
+async function generateWorklog(plugin, range, path, runModel) {
   const { host, delegation } = resolveKernelContext(plugin);
   const cfg = host.settings;
   const vault = host.app.vault;
-  const source = journalPath(host.app, cfg, day);
+  const { kind, label, days } = range;
   const report = vault.getAbstractFileByPath(path);
-  if (!isVaultFile(vault.getAbstractFileByPath(source))) throw new Error(t("找不到该日日记，无法生成工作日志"));
-  const raw = await host.readNote(source);
   const existing = isVaultFile(report) ? await host.readNote(path) : "";
-  if (isPathExcluded(source, cfg.delegate?.excludedDirs) || isPrivateFrontmatter(raw) || isPrivateFrontmatter(existing)) {
-    throw new Error(t("工作日志跳过私密或已排除的笔记"));
+  if (isPrivateFrontmatter(existing)) throw new Error(t("工作日志跳过私密或已排除的笔记"));
+
+  const sources = [];
+  let skippedPrivate = 0;
+  for (const d of days) {
+    const source = journalPath(host.app, cfg, d);
+    if (!isVaultFile(vault.getAbstractFileByPath(source))) continue;
+    const raw = await host.readNote(source);
+    if (isPathExcluded(source, cfg.delegate?.excludedDirs) || isPrivateFrontmatter(raw)) {
+      skippedPrivate++;
+      continue;
+    }
+    sources.push({ day: d, source, raw });
   }
+  if (!sources.length) {
+    if (skippedPrivate > 0) throw new Error(t("工作日志跳过私密或已排除的笔记"));
+    if (kind === "weekly") throw new Error(t("该周没有可用的日记，无法生成周报"));
+    if (kind === "monthly") throw new Error(t("该月没有可用的日记，无法生成月报"));
+    throw new Error(t("找不到该日日记，无法生成工作日志"));
+  }
+
   const provider = worklogProviders().find(item => item.id === cfg.dailyWorklog?.provider);
   if (!provider) throw new Error(t("请先选择工作日志 Agent"));
-  const date = isoDay(day);
-  const jobs = Object.values(delegation.jobs || {}).filter(job => job.path === source && job.startedAt && dayKey(job.startedAt, cfg) === day);
+
   const taskStatuses = await readObsidianTasksStatuses(host.app);
-  const rows = collectWorklog(raw, { taskStatuses, jobs, trigger: cfg.delegate?.mentionTrigger, dayStartHour: cfg.dayCutoff });
-  const article = rows.length ? await writeArticle(plugin, rows, provider, cfg, runModel) : t("今天没有可整理的任务记录");
+  const allJobs = Object.values(delegation.jobs || {});
+  const rows = [];
+  for (const { day: d, source, raw } of sources) {
+    const jobs = allJobs.filter(job => job.path === source && job.startedAt && dayKey(job.startedAt, cfg) === d);
+    const dayRows = collectWorklog(raw, { taskStatuses, jobs, trigger: cfg.delegate?.mentionTrigger, dayStartHour: cfg.dayCutoff });
+    const dayLabel = kind === "daily" ? "" : worklogLabel(host.app, cfg, { kind: "daily", day: d });
+    for (const row of dayRows) rows.push(dayLabel ? { date: dayLabel, ...row } : row);
+  }
+
+  const article = rows.length ? await writeArticle(plugin, rows, provider, cfg, runModel, kind) : emptyBodyFor(kind);
   if (host._unloaded) return null;
-  const head = "---\ngenerated_by: agent-deck\n---\n\n# " + t("工作日志") + " " + date + "\n\n[[" + source.replace(/\.md$/, "") + "]]\n\n";
+  const links = sources.map(({ source }) => `[[${source.replace(/\.md$/, "")}]]`).join(" · ");
+  const head = `---\ngenerated_by: agent-deck\n---\n\n${headingFor(kind, label)}\n\n${links}\n\n`;
   const apply = (current) => isPrivateFrontmatter(current) ? current : composeWorklog(current, head, article);
   if (!isVaultFile(vault.getAbstractFileByPath(path))) {
     await ensureVaultFolder(host.app, WORKLOG_DIR);
@@ -189,15 +418,20 @@ async function generateWorklog(plugin, day, path, runModel) {
   return vault.getAbstractFileByPath(path);
 }
 
-export function updateDailyWorklog(plugin, { now = Date.now(), day = "", runModel = runJournalModel } = {}) {
+export function updateWorklog(plugin, { kind = "daily", now = Date.now(), day = "", month = "", runModel = runJournalModel } = {}) {
   const { host } = resolveKernelContext(plugin);
-  const target = day || dayKey(now, host.settings);
-  const path = WORKLOG_DIR + "/" + isoDay(target) + ".md";
+  const range = resolveWorklogRange(host.app, host.settings, { kind, now, day, month });
+  const path = `${WORKLOG_DIR}/${range.label}.md`;
+  const lockKey = `${range.kind}:${range.label}`;
   let pending = running.get(plugin);
   if (!pending) running.set(plugin, pending = new Map());
-  if (!pending.has(target)) {
-    const run = generateWorklog(plugin, target, path, runModel).finally(() => pending.delete(target));
-    pending.set(target, run);
+  if (!pending.has(lockKey)) {
+    const run = generateWorklog(plugin, range, path, runModel).finally(() => pending.delete(lockKey));
+    pending.set(lockKey, run);
   }
-  return pending.get(target);
+  return pending.get(lockKey);
+}
+
+export function updateDailyWorklog(plugin, opts = {}) {
+  return updateWorklog(plugin, { ...opts, kind: opts.kind || "daily" });
 }

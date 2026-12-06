@@ -93,6 +93,7 @@ import {
   readDesktopDatabases as readDesktopDbLogs,
   readDoubaoWorkSessions as readDoubaoWorkLogs,
   readGeminiCliSessions as readGeminiCliLogs,
+  readChatCutSessions as readChatCutLogs,
   readGrokBotSessions as readGrokBotLogs,
   readKimiCodeSessions as readKimiCodeLogs,
   readMuseSessions as readMuseLogs,
@@ -406,6 +407,7 @@ export class AgentUsage {
     await this.readKimiCodeSessions({ floor, onlyAgent, strictSince, touched });
     await this.readDoubaoWorkSessions({ floor, onlyAgent, strictSince, touched });
     await this.readGeminiCliSessions({ floor, onlyAgent, strictSince, touched });
+    await this.readChatCutSessions({ floor, onlyAgent, strictSince, touched });
     if (!onlyAgent && !strictSince) this.lastScan = Date.now();
     return touched;
   }
@@ -470,6 +472,7 @@ export class AgentUsage {
   readKimiCodeSessions(opts) { return readKimiCodeLogs(this, opts); }
   readDoubaoWorkSessions(opts) { return readDoubaoWorkLogs(this, opts); }
   readGeminiCliSessions(opts) { return readGeminiCliLogs(this, opts); }
+  readChatCutSessions(opts) { return readChatCutLogs(this, opts); }
 
   _isDirectlyArchived(sid) {
     if (!sid) return false;
