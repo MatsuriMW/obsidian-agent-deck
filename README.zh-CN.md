@@ -25,7 +25,7 @@
 Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Markdown、大纲和日记成为唯一正本**：
 - **多客户端总控台**：集中看住本机正在跑、等你回复或已完成的 AI 会话；直接从日记或笔记的任务行派活，进度、用时、Token 与结论自动写回原处，并原地切换大纲 / 表格 / 卡片 / 时间线 / 分形看板。
 - **主流模型全覆盖**：通过本地客户端、自定义 ACP CLI 及 OpenAI 兼容接口，全面支持 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 等主流模型及本地 Ollama，汇总跨客户端用量与项目投入。
-- **深度适配中文 Agent 客户端**：除国际主流工具外，特别为中文开发者和办公场景常见的一系列 Agent 客户端实现了本地追踪（及部分委派/续聊），涵盖 **DeepSeek Harness、MiniMax Code（`mcode`）、千问办公（QwenWork）、Qoder、WorkBuddy（中国版）、Kimi Code、豆包工作、TeleAgent（星辰超级智能体）、Trae（Trae CN / 国际版）**，并持续扩展中。
+- **深度适配中文 Agent 客户端**：除国际主流工具外，特别为中文开发者和办公场景常见的一系列 Agent 客户端与创作工具实现了本地追踪（及部分委派/续聊），涵盖 **DeepSeek Harness、MiniMax Code（`mcode`）、千问办公（QwenWork）、Qoder、WorkBuddy（中国版）、Kimi Code、豆包工作、TeleAgent（星辰超级智能体）、Trae（Trae CN / 国际版）、ChatCut（视频剪辑代理）**，并持续扩展中。
 - **长期记忆闭环**：AI 产出的记录、派发快照、技能卡与 **Dreaming 长期记忆**全部以普通 Markdown 落回笔记库，可编辑、可审阅、可溯源，下次派活自动按相关度注入，形成「干活 → 记日记 → 提炼记忆 → 反哺下次派发」的闭环。
 
 > **第一阶段目标（Milestone 1）**：成为一个有效的 **AI 上下文提供者**——把你的笔记、日记、项目任务与提炼后的长期记忆，按相关度低噪、可审阅、可溯源地持续供给所有接入的 AI Agent。
@@ -69,11 +69,11 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 
 ### 1. 多 Agent 会话追踪面板
 
-- **统一收拢 21 类内置 Agent + 自定义 ACP 与自定义追踪源**：Claude Code、Codex、WorkBuddy、DeepSeek Harness、Antigravity、OpenCode、Qoder、Hermes Agent、MiniMax Code、千问办公（QwenWork）、TeleAgent（星辰超级智能体）、Cursor、Trae、Grok Bot、T3 Code、Cindy、Orca、Muse、Kimi Code、豆包工作、Gemini CLI；委派侧支持任意兼容 ACP 协议的 CLI（如 Kiro、Mistral Vibe 等），追踪侧支持 **「自定义追踪源」**（支持一键 **「扫描发现」** 自动识别魔改版 Claude / 千问办公 / WorkBuddy / Codex 目录，或接入通用 JSONL 事件流与 Hook 透传）。
+- **统一收拢 22 类内置 Agent + 自定义 ACP 与自定义追踪源**：Claude Code、Codex、WorkBuddy、DeepSeek Harness、Antigravity、OpenCode、Qoder、Hermes Agent、MiniMax Code、千问办公（QwenWork）、TeleAgent（星辰超级智能体）、Cursor、Trae、Grok Bot、T3 Code、Cindy、Orca、Muse、Kimi Code、豆包工作、Gemini CLI、ChatCut；委派侧支持任意兼容 ACP 协议的 CLI（如 Kiro、Mistral Vibe 等），追踪侧支持 **「自定义追踪源」**（支持一键 **「扫描发现」** 深入家目录/`~/.config`/应用目录，识别魔改版 Claude/`Claude-3p`、WorkBuddy AI、千问办公 / OpenCode、Codex、**Pi / OpenClaw 嵌套 JSONL**（如 Pi、Multica、AutoClaw、Hanako）、DeepSeek CLI、单文件多会话、`.jsonl.zst` 压缩日志与 Hook 透传，并支持插件内只读回放）。
 - **按项目看现在**：侧栏「现在」默认按工作区项目收拢活跃会话，也可以按状态（等你 / 待认领 / 在跑 / 异常）或直接平铺成列表；「最近的会话」支持 7 / 30 / 120 天切换，并按 Agent 或项目叠放。
 - **状态一眼可见**：区分运行中、等待回复、需要确认、到达限额、暂停、出错与已完成；子代理会话缩进跟在母会话下面，点卡片即可切回对应客户端或终端标签。
 - **原生会话名称同步与零依赖读取**：跨客户端统一优先同步本地原生会话标题与重命名（如 Codex、Claude、Cursor 等），不被首句摘要或泛化占位词覆写；基于 Obsidian 内置 `node:sqlite` 只读解析本地库，Windows 与 macOS 均无需额外安装 `sqlite3`。
-- **主力与搜索**：最多设两个主力 Agent（读全部历史，其余只读当天），也可以按标题、项目、模型或正文搜索所有本地会话。
+- **主力与搜索**：最多设三个主力 Agent（读全部历史，其余只读当天），也可以按标题、项目、模型或正文搜索所有本地会话。
 
 ### 2. 从笔记委派任务
 
@@ -92,11 +92,11 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 
 ### 4. 人机共写日记、整理与归档
 
-- **自动记日记**：定时扫描当天会话，自动匹配或新建日记任务行，同步状态、活动时段和每轮记录；默认采用**子块 `- ⏱` 计时模式**（母块原文与预估时长/排程不受干扰，方便与螺旋日程对照「预计 vs 实际」，亦可在设置中切回行首 `HH:MM-HH:MM` 传统模式）；简略、标准、详细三档可选，长篇回答会保存成独立文件并留下链接。
+- **自动记日记与项目双链**：定时扫描当天会话，自动匹配或新建日记任务行，同步状态、活动时段和每轮记录；默认采用**子块 `- ⏱` 计时模式**（母块原文与预估时长/排程不受干扰，方便与螺旋日程对照「预计 vs 实际」，亦可在设置中切回行首 `HH:MM-HH:MM` 传统模式）；支持开启项目前缀加双链（`[[项目]] -> 任务名`）及往期补齐，简略、标准、详细三档可选，长篇回答会保存成独立文件并留下链接。
 - **关键词配色**：`DOING` / `PAUSED` / `TOREVIEW` / `DONE` 等任务关键词在编辑器和阅读视图里按 Logseq 风格上色带图标，与 Logseq Style Tasks 一致。
 - **标题、进度与折叠**：你手改过的 AI 标题不会被覆盖；行内显式进度（如 `25%`、`1/3`、`一半`）会在写回与派发时保留并提示 Agent 接续；历史轮次默认收起，只留最新结论。
 - **四种视图与多会话指标**：同一条记录可在大纲、表格、卡片、时间线之间切换（实时预览下交互、阅读视图下可只读预览），并能按当前视图导出 PDF、HTML、Markdown、JSON 或 CSV。多个 AI 协作同一任务时，行尾自动汇总合计时长、总 Token 与会话数（悬停看各家占比）。表格／卡片／时间线／阅读视图里右键某一轮，可以把它 Pin 成关键记录，也可以原地把这一轮再派给默认 Agent 或指定模型；编辑器里光标所在那一段右键同样有委派与选模型两项。
-- **整理与归档**：一键把当天日记整理成「正在做 / 还要做 / 已完成」，或把已完成的 AI 任务按日期归档到指定笔记。
+- **整理、工作日志与归档**：一键把当天日记整理成「正在做 / 还要做 / 已完成」，支持一键生成**日志 / 周报 / 月报**工作总结短文（存至 `Agent Deck/工作日志/` 并保留手写补充），或把已完成的 AI 任务按日期归档到指定笔记。
 - **与螺旋日程共存**：可搭配 [螺旋日程 Nautilus Spiral](https://github.com/MatsuriMW/nautilus-spiral) 使用，由 Agent Deck 接管 AI 写入，螺旋保留排程与进度展示。
 
 ### 在agent deck里你可以如何去对于 AI 自动记录的内容进行操作
@@ -149,7 +149,7 @@ AI 自动写回日记的记录都是普通 Markdown 块，你可以像整理自�
 
 ## 支持的 Agent、依赖与边界
 
-Agent Deck 内置支持 **21 家本地 Agent + 任意自定义 ACP CLI + 自定义追踪源**，覆盖 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 及本地 Ollama 等主流模型，并特别针对中文 Agent 客户端生态（DeepSeek Harness、MiniMax Code、千问办公 QwenWork、Qoder、WorkBuddy、Kimi Code、豆包工作、TeleAgent、Trae）、多 Agent 聚合客户端（T3 Code、Cindy、Orca）以及企业内部魔改版客户端（支持一键扫描发现与通用 JSONL 接入）做了追踪适配。
+Agent Deck 内置支持 **22 家本地 Agent + 任意自定义 ACP CLI + 自定义追踪源**，覆盖 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 及本地 Ollama 等主流模型，并特别针对中文 Agent 客户端生态（DeepSeek Harness、MiniMax Code、千问办公 QwenWork、Qoder、WorkBuddy、Kimi Code、豆包工作、TeleAgent、Trae、ChatCut）、多 Agent 聚合客户端（T3 Code、Cindy、Orca）以及企业内部魔改版与 **Pi / OpenClaw 生态**客户端（支持一键扫描发现、只读回放与通用 JSONL 接入）做了追踪适配。
 
 想深入了解各 Agent 的支持矩阵、按需安装依赖及已知边界，请直接查阅 Wiki：👉 [**支持的 Agent 与主流模型（Wiki）**](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models)
 

@@ -14,7 +14,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 35;
+export const USAGE_CACHE_VERSION = 36;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -36,6 +36,11 @@ export function packFile(f) {
   if (f.tot) out.tot = f.tot;
   if (f.tasks) out.tasks = { seq: f.tasks.seq, seen: [...f.tasks.seen], map: [...f.tasks.map] };
   if (f.rounds) out.rounds = { seen: [...f.rounds.seen], list: f.rounds.list };
+  if (f.roundsSid) out.rs = f.roundsSid;
+  if (f.roundsBySid?.size) {
+    out.rbs = [...f.roundsBySid.entries()].map(([k, r]) => [k, { seen: [...r.seen], list: r.list }]);
+  }
+  if (f.lives?.size) out.ls = [...f.lives.entries()];
   if (f.hook) out.hk = packHookState(f.hook);
   return out;
 }
@@ -45,11 +50,16 @@ export function unpackFile(o) {
     path: o.p, agent: o.a, size: o.s, offset: o.o, mtime: o.m,
     id: o.i, sid: o.sid, cwd: o.cwd || "", app: o.app || "", model: o.model || "",
     days: new Map((o.d || []).map(([key, day]) => [key, unpackDay(day)])), msgs: new Map(o.ms || []), titles: new Map(o.tm || []),
-    live: o.live || null, zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
+    live: o.live || null, lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls) : null,
+    zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
     metaRead: !!o.mr, zOff: o.zo || 0, zHead: o.zh || "", zCarry: o.zc || "",
     tot: o.tot || null,
     tasks: o.tasks ? { seq: o.tasks.seq || 0, seen: new Set(o.tasks.seen || []), map: new Map(o.tasks.map || []) } : null,
     rounds: o.rounds ? { seen: new Set(o.rounds.seen || []), list: o.rounds.list || [] } : null,
+    roundsSid: o.rs || "",
+    roundsBySid: Array.isArray(o.rbs) && o.rbs.length
+      ? new Map(o.rbs.map(([k, r]) => [k, { seen: new Set(r?.seen || []), list: r?.list || [] }]))
+      : null,
     hook: unpackHookState(o.hk),
   };
 }

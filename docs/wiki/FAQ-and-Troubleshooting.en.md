@@ -59,8 +59,8 @@ Agent Deck ships a soft **Focus slot limit** (default `3`) to prevent context-sw
 ## 8. How do I track internal / enterprise-forked AI clients?
 
 Open **Settings → Recording → Sources & scanning → Custom Tracking Sources**:
-1. Click **Scan & Discover** first — Agent Deck checks common hidden home folders, OS application data directories, and `~/.agent-deck/custom-events/` for compatible logs (forked Claude, QwenWork/OpenCode, WorkBuddy, Codex, or Generic JSONL) so you can add them in one click.
-2. If your client uses a bespoke schema or encrypted storage, click **+ Add custom tracking source**, pick **Generic JSONL stream**, and click **Copy AI integration prompt** to give your client AI or coding assistant the exact target path and minimal JSONL / Hook format. See [[Supported Agents & Models\|Supported-Agents-and-Models.en]].
+1. Click **Scan & Discover** first — Agent Deck checks hidden home directories, `Application Support` / `AppData`, `~/.config` / `~/.local/share`, and `~/.agent-deck/custom-events/` for compatible logs (forked Claude such as `Claude-3p`, QwenWork/OpenCode, **WorkBuddy AI**, Codex, **Pi / OpenClaw nested JSONL** such as Pi / Multica / AutoClaw / Hanako, DeepSeek CLI, multi-`sid` single files, and `.jsonl.zst` logs) while ignoring `agent-deck-autolog` export noise, so you can add them in one click. Clicking a session opens read-only in-app replay; if logs are older than 14 days, star the card (`☆`) as Primary or raise history days.
+2. If your client uses a proprietary schema or encrypted storage, click **+ Add custom tracking source**, pick **Generic JSONL stream**, and click **Copy AI integration prompt** to give your client AI or coding assistant the exact target path and minimal JSONL / Hook format. See [[Supported Agents & Models\|Supported-Agents-and-Models.en]].
 
 ## 9. Why do ChatCut (or other non-primary agents) show today's sessions only and not older history?
 

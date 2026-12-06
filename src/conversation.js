@@ -13,12 +13,12 @@ import { t } from "./i18n.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export function conversationMessages(agent, source, transcriptText = "") {
+export function conversationMessages(agent, source, transcriptText = "", sid = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;
   if (convFromSource) return convFromSource(source, transcriptText);
   const fmt = AGENTS[agent]?.customTrackingFormat || "";
-  if (fmt === "generic-jsonl") return buildGenericJsonlConversation(source);
-  if (fmt) return parseStandardJsonlConversation(fmt, source);
+  if (fmt === "generic-jsonl") return buildGenericJsonlConversation(source, { sid });
+  if (fmt) return parseStandardJsonlConversation(fmt, source, { sid });
   return [];
 }
 
@@ -26,7 +26,13 @@ export async function readConversation(plugin, session, cache = new Map()) {
   const sid = session.sid || session.sessionId;
   const owned = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.sessionId === sid && j.agent === session.agent);
   if (session.agent === "antigravity" && owned?.transport === "acp") return [...(owned.conversation || [])];
-  const files = [...(resolveKernelContext(plugin).tracking.usage.files?.values() || [])].filter((f) => f.sid === sid && f.agent === session.agent && !f.sub);
+  const files = [...(resolveKernelContext(plugin).tracking.usage.files?.values() || [])].filter(
+    (f) => f.agent === session.agent && !f.sub && (
+      f.sid === sid
+      || Boolean(f.lives?.has?.(sid))
+      || [...(f.days?.values?.() || [])].some((d) => d?.sess?.has?.(sid))
+    ),
+  );
   const messages = [];
   const driver = getDriver(session.agent);
   const usesSqlite = Boolean(driver?.sqlite) || AGENTS[session.agent]?.customTrackingFormat === "opencode-sqlite";
@@ -42,8 +48,10 @@ export async function readConversation(plugin, session, cache = new Map()) {
       continue;
     }
     const realPath = file.path.includes("#") ? file.path.slice(0, file.path.lastIndexOf("#")) : file.path;
+    const isMulti = Boolean((file.lives?.size || 0) > 1 || (file.sid && file.sid !== sid));
+    const cacheKey = isMulti ? `${file.path}#${sid}` : file.path;
     const stat = await fs.promises.stat(realPath);
-    let entry = cache.get(file.path);
+    let entry = cache.get(cacheKey);
     if (driver?.conversation?.readTranscript) {
       const rawText = await fs.promises.readFile(realPath, "utf8");
       const tr = await driver.conversation.readTranscript(rawText, file.cursor?.transcript || "");
@@ -56,7 +64,7 @@ export async function readConversation(plugin, session, cache = new Map()) {
           tSize: tr.size,
           messages: conversationMessages(session.agent, rawText, tr.text),
         };
-        cache.set(file.path, entry);
+        cache.set(cacheKey, entry);
       }
       messages.push(...entry.messages);
       continue;
@@ -71,8 +79,8 @@ export async function readConversation(plugin, session, cache = new Map()) {
           bytes = decompress(raw.subarray(0, file.zOff));
         }
       }
-      entry = { mtime: stat.mtimeMs, size: stat.size, messages: conversationMessages(session.agent, Buffer.from(bytes).toString("utf8")) };
-      cache.set(file.path, entry);
+      entry = { mtime: stat.mtimeMs, size: stat.size, messages: conversationMessages(session.agent, Buffer.from(bytes).toString("utf8"), "", isMulti ? sid : "") };
+      cache.set(cacheKey, entry);
     }
     messages.push(...entry.messages);
   }

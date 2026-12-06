@@ -267,7 +267,7 @@ function renderCustomTrackingSection(tab, parent) {
     p.syncCustomTrackingAgents?.();
     await p.saveSettings?.();
     p.refreshAgentWatchers?.();
-    await p.scanNow?.(false);
+    await p.scanNow?.(true);
     p.refreshUI?.();
     tab.display();
   };

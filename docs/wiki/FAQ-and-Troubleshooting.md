@@ -66,8 +66,8 @@ Agent Deck 坚持 **口径诚实原则**：如果某个客户端的本地日志�
 ## 8. 公司内部的魔改版或自研客户端怎么接入追踪与自动记日记？
 
 无需手写改插件代码，打开 **「设置 → 记录 → 来源与扫描 → 自定义追踪源」**：
-1. 先点右上角 **「扫描发现」**，会自动在本机隐藏目录、应用数据目录和 `~/.agent-deck/custom-events/` 中识别兼容日志（魔改 Claude、千问办公 / OpenCode、WorkBuddy、Codex 或通用 JSONL），找到后直接 **「一键添加」** 即可。
-2. 如果你的客户端使用了完全自研格式或加密库，点 **「+ 添加自定义追踪源」** 选 **「通用 JSONL 事件流」**，用弹窗里的 **「复制接入 Prompt 给 AI」** 发给客户端内置 AI 或开发助手，让它把对话或 Hook 事件按极简 JSONL 追加写入 `~/.agent-deck/custom-events/<id>/` 即可。详情见 [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]。
+1. 先点右上角 **「扫描发现」**，会自动在本机隐藏目录、`Application Support` / `AppData`、`~/.config` / `~/.local/share` 和 `~/.agent-deck/custom-events/` 中识别兼容日志（魔改 Claude / `Claude-3p`、千问办公 / OpenCode、**WorkBuddy AI**、Codex、**Pi / OpenClaw 嵌套 JSONL**（如 Pi、Multica、AutoClaw、Hanako）、DeepSeek CLI、单文件多会话及 `.jsonl.zst` 压缩日志），自动忽略内置目录与 `agent-deck-autolog` 导出噪声，找到后直接 **「一键添加」** 即可。点击会话卡片或日记链接会直接在插件内弹出只读对话回放；若最近修改早于默认 14 天窗口，点亮卡片 `☆` 设为主力或调大历史天数即可读取。
+2. 如果你的客户端使用了私有格式或加密库，点 **「+ 添加自定义追踪源」** 选 **「通用 JSONL 事件流」**，用弹窗里的 **「复制接入 Prompt 给 AI」** 发给客户端内置 AI 或开发助手，让它把对话或 Hook 事件按极简 JSONL 追加写入 `~/.agent-deck/custom-events/<id>/` 即可。详情见 [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]。
 
 ## 9. 为什么 ChatCut（或其他非主力 Agent）只显示今天的会话，不显示历史记录？
 

@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.19.1 · 自定义追踪源全链路加固与 Pi 嵌套 JSONL 兼容（2026-12-06）
+
+- **核心改动**：补齐自定义追踪/ACP 默认 `glyph` 与菜单栏编码回退、`persist()` 强制 `scanNow(true)`、`openSession` 改走只读 `ConversationModal` 并隐藏无效「在客户端打开」按钮、后建目录自动补挂监听、OpenCode SQLite 校验 3 核心表及诊断 `50+` 展示；`generic-jsonl` 新增 Pi/OpenClaw 嵌套 `message` JSONL 与首行会话头 JSONL，过滤 `agent-deck-autolog` 与 `chatcut`，放宽扫描配额（300/400），支持 8 层深度、跳过影子 `audit.jsonl`、单文件多 `sid` 隔离与 `.jsonl.zst`（`USAGE_CACHE_VERSION = 36`）；同步双语 README/Wiki/示例笔记并修复 `t3code` 单测过期日期。
+- **门禁覆盖**：macOS `npm run lint`、`npm test`、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通，并在真实 Obsidian 热重载 UI 完成 8 源扫描发现、一键添加、`hanako`/`pi`/`workbuddy-ai`/`claude-3p` 主力扫描、弹窗回放、`menubar.json`、删除清零及 `pi -p` 活体追踪验证；本机直发 Release 并同步 Wiki（缺 CI 构建来源证明；Windows / Linux、Outline Journal 待测）。
+
 ### 1.19.0 · ChatCut 追踪、周月工作日志、项目双链与侧栏优化（2026-12-06）
 
 - **核心改动**：新增第 22 家内置 Agent `chatcut`（`trackingOnly: true`，读取明文对话与隔离 ACP 真实 token/模型，修复 `primaryScope` 增量缓存键）；「更多 → 工作日志」支持日志/周报/月报切换与当前日记格式对齐；新增 `recordRules.projectWikiLink` 与「更多 → 自动记录项目加双链」往期补齐弹窗；统一侧栏顶部操作栏 `12px` 间距并联动 14 天图例与 Agents 面板可见项。
@@ -23,16 +28,12 @@
 - **核心改动**：工作日志正文改为按时序组织的连贯短文，按当天记录多少分成 1–4 段，不再写入 `<!-- ad-worklog:… -->`；`## 手写补充` 之后原样保留，其余每次整篇重写。生成日期跟随当前打开的日记，弹窗可改到往期，未来日期拒绝。六家 CLI 与 API 共用同一段 system 前缀与整理指令，设置页「记录 → 工作日志」可整段替换提示词，默认跟随界面语言。一条任务的多轮结论按轮次全部送模，不再只取最后一轮。修复「生成或更新」按钮白字透明底导致不可见。
 - **门禁覆盖**：macOS `npm run lint`、`npm test`（`138` 套）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check` 全通；Windows / Linux 与英文界面实机未测。
 
-### 1.18.0 · Obsidian Tasks、日记任务预约与手动工作日志（2026-12-06）
-
-- macOS Obsidian 临时库覆盖 Tasks 兼容和 Codex 定时派发，分别验证自定义状态、结果回写、错过标记与内部块号隐藏。 在同一宿主用测试 CLI 验证手动生成、增量更新、手写保留和投递及日报去除块号。
-
 ## 当前未测空白（待后续实机验证）
 
 - **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复，macOS 上已过 `win32` 模拟单测）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
-- **自定义追踪源（Custom Tracking Sources）**：已完成 macOS 自动化回归与本机真实目录扫描验证，尚未在 Obsidian GUI 手动点选及 Windows / Linux 真机实测。
+- **自定义追踪源（Custom Tracking Sources）**：已完成 macOS Obsidian 真实热重载 GUI 试用（扫描发现 8 源、一键添加、诊断提示、主力全量扫描含 `hanako`、`ConversationModal` 回放、删除清零及 `pi -p` 活体追踪），Windows / Linux 真机 GUI 仍待实测。
 
 ## 常用验证与安装命令
 

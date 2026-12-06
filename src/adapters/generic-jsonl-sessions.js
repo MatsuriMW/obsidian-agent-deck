@@ -15,8 +15,9 @@ import {
 } from "../custom-tracking.js";
 
 const VALID_STATES = new Set(["run", "wait", "error", "done", "cancelled", "limit"]);
-const SKIP_DIRS = new Set([
-  ".git", "node_modules", "Cache", "GPUCache", "Code Cache", "Crashpad",
+const AUTOLOG_PATH_RE = /(?:^|[\\/])agent-deck-autolog(?:[\\/]|$)/;
+export const SKIP_DIRS = new Set([
+  ".git", "node_modules", "agent-deck-autolog", "Cache", "GPUCache", "Code Cache", "Crashpad",
   "IndexedDB", "Local Storage", "Session Storage", "Service Worker",
   "blob_storage", "WebStorage", "DawnCache", "DawnGraphiteCache",
   "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "Extensions",
@@ -55,9 +56,21 @@ function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return null;
 
   const ev = String(d.event || d.hook_event_name || d.type || "").trim();
-  const rawRole = String(d.role || "").trim().toLowerCase();
-  const sid = String(d.sid || d.sessionId || d.session_id || d.conversation_id || fallbackSid || "").trim();
-  const ms = toEpochMs(d.at ?? d.timestamp ?? d.time ?? d.created_at ?? d.createdAt) || Number(fallbackMs) || 0;
+  const msg = d.message && typeof d.message === "object" && !Array.isArray(d.message) ? d.message : null;
+  const rawRole = String(d.role || msg?.role || "").trim().toLowerCase();
+  if (rawRole === "system" || rawRole === "developer") return null;
+  const sid = String(
+    d.sid
+      || d.sessionId
+      || d.session_id
+      || d.conversation_id
+      || (ev === "session" && typeof d.id === "string" ? d.id : "")
+      || fallbackSid
+      || "",
+  ).trim();
+  const ms = toEpochMs(
+    d.at ?? d.timestamp ?? d.time ?? d.created_at ?? d.createdAt ?? msg?.timestamp ?? d.startTime ?? d.lastUpdated,
+  ) || Number(fallbackMs) || 0;
   const cwd = String(
     d.cwd
       || d.working_directory
@@ -69,16 +82,20 @@ function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
   const parentSid = String(d.parentSid || d.parent_session_id || d.parent_conversation_id || "").trim();
   const isSubagent = Boolean(d.isSubagent || d.is_subagent);
   const archived = typeof d.archived === "boolean" ? d.archived : null;
-  const model = firstNonEmpty(d.model, d.model_id, d.message?.model);
-  const id = String(d.id || d.uuid || d.msgId || d.message?.id || "").trim();
+  const model = firstNonEmpty(d.model, d.model_id, d.modelId, msg?.model);
+  const id = String(d.id || d.uuid || d.msgId || msg?.id || "").trim();
 
-  const toolName = firstNonEmpty(d.tool, d.tool_name, d.name);
-  const toolInput = d.input ?? d.tool_input ?? d.arguments ?? null;
+  const contentBlocks = Array.isArray(msg?.content) ? msg.content : (Array.isArray(d.content) ? d.content : []);
+  const lastToolBlock = contentBlocks
+    .filter((b) => b && typeof b === "object" && (b.type === "toolCall" || b.type === "tool_use"))
+    .at(-1) || null;
+  const toolName = firstNonEmpty(d.tool, d.tool_name, d.name, lastToolBlock?.name);
+  const toolInput = d.input ?? d.tool_input ?? d.arguments ?? lastToolBlock?.arguments ?? lastToolBlock?.input ?? null;
   const rawText = firstNonEmpty(
     extractTextContent(d.text),
     extractTextContent(d.content),
-    extractTextContent(d.message?.content),
-    extractTextContent(d.message?.parts),
+    extractTextContent(msg?.content),
+    extractTextContent(msg?.parts),
     typeof d.prompt === "string" ? d.prompt : "",
     typeof d.last_assistant_message === "string" ? d.last_assistant_message : "",
   );
@@ -88,34 +105,46 @@ function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
     kind = "user";
   } else if (rawRole === "assistant" || rawRole === "model" || /^(?:assistant|assistant_message|model|gemini|stop|afteragentresponse)$/i.test(ev) || (!rawRole && !ev && typeof d.last_assistant_message === "string" && d.last_assistant_message.trim())) {
     kind = "assistant";
-  } else if (rawRole === "tool" || /^(?:tool|tool_use|pretooluse|posttooluse|posttoolusefailure)$/i.test(ev) || (!rawRole && Boolean(d.tool || d.tool_name))) {
+  } else if (rawRole === "tool" || rawRole === "toolresult" || rawRole === "tool_result" || /^(?:tool|tool_use|pretooluse|posttooluse|posttoolusefailure)$/i.test(ev) || (!rawRole && Boolean(d.tool || d.tool_name))) {
     kind = "tool";
   } else if (/^(?:sessionend|session_end)$/i.test(ev)) {
     kind = "end";
-  } else if (/^(?:session|session_meta|sessionstart|title|session_title)$/i.test(ev) || title || cwd || archived !== null) {
+  } else if (
+    /^(?:session|session_meta|sessionstart|title|session_title)$/i.test(ev)
+    || (ev === "model_change" && model)
+    || (!rawRole && !ev && Boolean(d.sid || d.sessionId || d.session_id || d.conversation_id) && Boolean(d.startTime || d.lastUpdated || d.projectHash || d.kind))
+    || title
+    || cwd
+    || archived !== null
+  ) {
     kind = "meta";
   } else {
     return null;
   }
 
-  const u = d.usage && typeof d.usage === "object" ? d.usage : {};
+  const u = (d.usage && typeof d.usage === "object")
+    ? d.usage
+    : ((msg?.usage && typeof msg.usage === "object") ? msg.usage : {});
   const tok = d.tokens && typeof d.tokens === "object" ? d.tokens : {};
-  const out = Number(d.outTok ?? d.output_tokens ?? u.output_tokens ?? u.outputTokens ?? tok.output) || 0;
-  const inRaw = Number(d.inTok ?? d.input_tokens ?? u.input_tokens ?? u.inputTokens ?? tok.input) || 0;
+  const out = Number(d.outTok ?? d.output_tokens ?? u.output_tokens ?? u.outputTokens ?? u.output ?? tok.output) || 0;
+  const inRaw = Number(d.inTok ?? d.input_tokens ?? u.input_tokens ?? u.inputTokens ?? u.input ?? tok.input) || 0;
   const cacheWrite = Number(
-    d.cacheWrite ?? d.cache_write_tokens ?? d.cache_creation_input_tokens ?? u.cache_creation_input_tokens ?? u.cache_write_tokens,
+    d.cacheWrite ?? d.cache_write_tokens ?? d.cache_creation_input_tokens ?? u.cache_creation_input_tokens ?? u.cache_write_tokens ?? u.cacheWrite,
   ) || 0;
   const cached = Number(
-    d.cacheRead ?? d.cache_read_tokens ?? d.cache_read_input_tokens ?? u.cache_read_input_tokens ?? u.cache_read_tokens ?? tok.cached,
+    d.cacheRead ?? d.cache_read_tokens ?? d.cache_read_input_tokens ?? u.cache_read_input_tokens ?? u.cache_read_tokens ?? u.cacheRead ?? tok.cached,
   ) || 0;
   const fresh = inRaw + cacheWrite;
 
   const rawState = String(d.state || "").trim().toLowerCase();
-  const explicitState = VALID_STATES.has(rawState) ? rawState : "";
-  const status = String(d.status || d.stopReason || d.stop_reason || "").trim().toLowerCase();
-  const errorText = firstNonEmpty(d.error, d.error_message);
-  const isFailure = /^(?:posttoolusefailure)$/i.test(ev) || /error|failed/i.test(status) || Boolean(errorText);
-  const isToolEnd = /^(?:posttooluse)$/i.test(ev);
+  let explicitState = VALID_STATES.has(rawState) ? rawState : "";
+  const status = String(d.status || d.stopReason || d.stop_reason || msg?.stopReason || msg?.stop_reason || "").trim().toLowerCase();
+  const errorText = firstNonEmpty(d.error, d.error_message, msg?.errorMessage, msg?.error);
+  const isFailure = /^(?:posttoolusefailure)$/i.test(ev) || /error|failed/i.test(status) || Boolean(errorText) || Boolean(msg?.isError || d.isError);
+  const isToolEnd = /^(?:posttooluse)$/i.test(ev) || rawRole === "toolresult" || rawRole === "tool_result";
+  if (kind === "assistant" && !explicitState && /^(?:tooluse|tool_use|tool-calls|tool_calls)$/.test(status)) {
+    explicitState = "run";
+  }
 
   return {
     ev,
@@ -158,9 +187,16 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   const { usage, startRound, finishRound, stepText } = ctx;
   const sid = rec.sid || fc.sid;
   if (!sid) return;
+  if (rec.cwd && AUTOLOG_PATH_RE.test(rec.cwd)) return;
+  const isMulti = Boolean(fc.lives?.size || (fc.live && fc.live.sid && fc.live.sid !== sid));
+  const prevLive = isMulti ? fc.lives?.get(sid) : fc.live;
+  const effCwd = rec.cwd || prevLive?.cwd || (isMulti ? "" : fc.cwd) || "";
+  if (AUTOLOG_PATH_RE.test(String(effCwd || fc.path || ""))) return;
   fc.sid = sid;
-  if (rec.cwd) fc.cwd = rec.cwd;
-  if (rec.model) fc.model = rec.model;
+  if (!isMulti) {
+    if (rec.cwd) fc.cwd = rec.cwd;
+    if (rec.model) fc.model = rec.model;
+  }
   fc.app = fc.app || "custom";
 
   if (rec.parentSid && rec.parentSid !== sid) {
@@ -192,11 +228,12 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
 
   if (rec.kind === "meta") {
     const existing = usage.meta.get(sid);
+    if (rec.ms && usage.stale(fc.agent, rec.ms) && !existing) return;
     usage.noteMeta(fc, sid, {
       ...(rec.title || existing?.title ? { title: rec.title || existing?.title || "" } : {}),
-      cwd: fc.cwd || existing?.cwd || "",
+      cwd: effCwd || existing?.cwd || "",
       app: fc.app,
-      model: fc.model || existing?.model || "",
+      model: rec.model || prevLive?.model || (isMulti ? "" : fc.model) || existing?.model || "",
       lastAt: Math.max(rec.ms || 0, existing?.lastAt || 0),
       ...(rec.archived !== null ? { archived: rec.archived } : {}),
     });
@@ -205,20 +242,24 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
 
   if (!rec.ms || usage.stale(fc.agent, rec.ms)) return;
 
-  const { key, day, s } = usage.touchSess(fc, touched, rec.ms, sid, fc.cwd, fc.app);
+  const { key, day, s } = usage.touchSess(fc, touched, rec.ms, sid, effCwd, fc.app);
   const v = usage.liveOf(fc, sid, rec.ms);
-  v.cwd = fc.cwd || v.cwd;
+  v.cwd = effCwd || v.cwd;
   v.app = fc.app;
   v.title = usage.titles?.get(sid) || fc.titles.get(sid) || v.title;
   if (rec.model) v.model = rec.model;
+
+  const roundsForSid = () => (fc.roundsBySid
+    ? (fc.roundsBySid.get(sid)?.list || [])
+    : (fc.rounds && (!fc.roundsSid || fc.roundsSid === sid) ? fc.rounds.list : []));
 
   if (rec.kind === "user") {
     const ask = cleanUserPrompt(rec.text);
     if (isPromptText(ask)) {
       day.prompts++;
-      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v);
-      v.turns = fc.rounds ? fc.rounds.list.length : 0;
-      v.rounds = fc.rounds ? fc.rounds.list : [];
+      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v, sid);
+      v.rounds = roundsForSid();
+      v.turns = v.rounds.length;
       const oneLine = ask.replace(/\s+/g, " ").trim();
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + oneLine.slice(0, 300 - s.text.length);
     }
@@ -247,16 +288,16 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
       v.state = rec.explicitState || "wait";
       v.err = rec.explicitState === "error" ? String(rec.errorText || "").slice(0, 120) : "";
     }
-    v.step = v.state === "run" ? (rec.step || v.step) : "";
-    finishRound(fc, rec.ms, v.lastText, v.state === "wait" || v.state === "done");
-    v.turns = fc.rounds ? fc.rounds.list.length : 0;
-    v.rounds = fc.rounds ? fc.rounds.list : [];
+    v.step = v.state === "run" ? (rec.step || (rec.toolName ? stepText(rec.toolName, rec.toolInput || {}) : v.step)) : "";
+    finishRound(fc, rec.ms, v.lastText, v.state === "wait" || v.state === "done", sid);
+    v.rounds = roundsForSid();
+    v.turns = v.rounds.length;
   } else if (rec.kind === "end") {
     v.state = rec.explicitState || "wait";
     v.step = "";
-    finishRound(fc, rec.ms, v.lastText, v.state === "wait" || v.state === "done");
-    v.turns = fc.rounds ? fc.rounds.list.length : 0;
-    v.rounds = fc.rounds ? fc.rounds.list : [];
+    finishRound(fc, rec.ms, v.lastText, v.state === "wait" || v.state === "done", sid);
+    v.rounds = roundsForSid();
+    v.turns = v.rounds.length;
   }
 
   const meta = usage.meta.get(sid) || {};
@@ -294,7 +335,7 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   }
 }
 
-export function buildGenericJsonlConversation(source) {
+export function buildGenericJsonlConversation(source, { sid = "" } = {}) {
   const messages = [];
   const seen = new Map();
   for (const rawLine of String(source || "").split("\n")) {
@@ -304,6 +345,7 @@ export function buildGenericJsonlConversation(source) {
     try { d = JSON.parse(trimmed); } catch { continue; }
     const rec = normalizeGenericRecord(d);
     if (!rec || (rec.kind !== "user" && rec.kind !== "assistant") || !rec.text) continue;
+    if (sid && rec.sid && rec.sid !== sid) continue;
     const msg = { role: rec.kind, text: rec.text, at: rec.ms || 0 };
     const key = rec.id ? `${rec.kind}:${rec.id}` : "";
     if (key && seen.has(key)) {
@@ -318,19 +360,23 @@ export function buildGenericJsonlConversation(source) {
 
 function walkBoundedFiles(targetPath, { maxDepth = 5, maxFiles = 50, exts }) {
   const out = [];
+  let truncated = false;
   const walk = (dir, depth) => {
-    if (out.length >= maxFiles) return;
+    if (truncated) return;
     let ents;
     try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const ent of ents) {
-      if (out.length >= maxFiles) return;
+      if (truncated) return;
       const abs = path.join(dir, ent.name);
       if (ent.isDirectory()) {
         if (SKIP_DIRS.has(ent.name)) continue;
         if (depth > 0) walk(abs, depth - 1);
       } else if (ent.isFile()) {
         const lower = ent.name.toLowerCase();
-        if (exts.some((ext) => lower.endsWith(ext))) out.push(abs);
+        if (exts.some((ext) => lower.endsWith(ext))) {
+          if (out.length >= maxFiles) { truncated = true; return; }
+          out.push(abs);
+        }
       }
     }
   };
@@ -340,35 +386,16 @@ function walkBoundedFiles(targetPath, { maxDepth = 5, maxFiles = 50, exts }) {
     if (st.isFile()) {
       const lower = targetPath.toLowerCase();
       if (exts.some((ext) => lower.endsWith(ext))) out.push(targetPath);
-      return { exists: true, files: out };
+      return { exists: true, files: out, truncated };
     }
     if (st.isDirectory()) {
       walk(targetPath, maxDepth);
-      return { exists: true, files: out };
+      return { exists: true, files: out, truncated };
     }
   } catch {
-    return { exists: false, files: out };
+    return { exists: false, files: out, truncated };
   }
-  return { exists: false, files: out };
-}
-
-function readFirstNonEmptyLine(filePath) {
-  let fd;
-  try {
-    fd = fs.openSync(filePath, "r");
-    const buf = Buffer.alloc(8192);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    const text = buf.toString("utf8", 0, n);
-    for (const line of text.split("\n")) {
-      const s = line.trim();
-      if (s) return s;
-    }
-  } catch { /* unreadable */ } finally {
-    if (fd !== undefined) {
-      try { fs.closeSync(fd); } catch { /* ignore */ }
-    }
-  }
-  return "";
+  return { exists: false, files: out, truncated };
 }
 
 function hasRecognizedFieldsForFormat(obj, format) {
@@ -394,18 +421,19 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
 
   const isSqlite = entry.format === "opencode-sqlite";
   const exts = isSqlite ? [".db", ".sqlite", ".sqlite3"] : [".jsonl", ".jsonl.zst", ".jsonl.zstd"];
-  const { exists, files } = walkBoundedFiles(resolved, { maxDepth: isSqlite ? 4 : 5, maxFiles: 50, exts });
+  const { exists, files, truncated } = walkBoundedFiles(resolved, { maxDepth: isSqlite ? 4 : 8, maxFiles: 50, exts });
   if (!exists) {
     return { status: "missing", fileCount: 0, sessionCount, message: t("路径不存在：{path}", { path: resolved }) };
   }
 
   const fileCount = files.length;
+  const fileLabel = truncated ? `${fileCount}+` : fileCount;
   if (sessionCount > 0) {
     return {
       status: "ok",
       fileCount,
       sessionCount,
-      message: t("发现 {files} 个文件 · 已识别 {sessions} 个会话", { files: fileCount, sessions: sessionCount }),
+      message: t("发现 {files} 个文件 · 已识别 {sessions} 个会话", { files: fileLabel, sessions: sessionCount }),
     };
   }
   if (fileCount === 0) {
@@ -426,7 +454,7 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
       status: "warn",
       fileCount,
       sessionCount: 0,
-      message: t("发现 {files} 个数据库，但未识别到近期 OpenCode/千问办公会话（或表结构不匹配）", { files: fileCount }),
+      message: t("发现 {files} 个数据库，但未识别到近期 OpenCode/千问办公会话（或表结构不匹配）", { files: fileLabel }),
     };
   }
 
@@ -443,26 +471,31 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
       status: "warn",
       fileCount,
       sessionCount: 0,
-      message: t("发现 {files} 个文件，但最新修改早于历史窗口（设为「主力」或调大天数后可读取）", { files: fileCount }),
+      message: t("发现 {files} 个文件，但最新修改早于历史窗口（设为「主力」或调大天数后可读取）", { files: fileLabel }),
     };
   }
 
   if (newestFile && !newestFile.endsWith(".zst") && !newestFile.endsWith(".zstd")) {
-    const firstLine = readFirstNonEmptyLine(newestFile);
-    if (!firstLine) {
-      return { status: "warn", fileCount, sessionCount: 0, message: t("发现 {files} 个文件，但最新文件为空", { files: fileCount }) };
+    const headLines = readHeadLines(newestFile, 16384, 20);
+    if (!headLines.length) {
+      return { status: "warn", fileCount, sessionCount: 0, message: t("发现 {files} 个文件，但最新文件为空", { files: fileLabel }) };
     }
-    let parsed = null;
-    try { parsed = JSON.parse(firstLine); } catch { parsed = null; }
-    if (!parsed) {
-      return { status: "warn", fileCount, sessionCount: 0, message: t("发现 {files} 个文件，但第 1 行不是合法 JSON", { files: fileCount }) };
+    const parsedLines = [];
+    for (const line of headLines) {
+      try {
+        const obj = JSON.parse(line);
+        if (obj && typeof obj === "object") parsedLines.push(obj);
+      } catch { /* ignore non-JSON line */ }
     }
-    if (!hasRecognizedFieldsForFormat(parsed, entry.format)) {
+    if (!parsedLines.length) {
+      return { status: "warn", fileCount, sessionCount: 0, message: t("发现 {files} 个文件，但第 1 行不是合法 JSON", { files: fileLabel }) };
+    }
+    if (!parsedLines.some((obj) => hasRecognizedFieldsForFormat(obj, entry.format))) {
       return {
         status: "warn",
         fileCount,
         sessionCount: 0,
-        message: t("发现 {files} 个文件，但字段与所选格式「{format}」不匹配", { files: fileCount, format: entry.format }),
+        message: t("发现 {files} 个文件，但字段与所选格式「{format}」不匹配", { files: fileLabel, format: entry.format }),
       };
     }
   }
@@ -471,7 +504,7 @@ export function diagnoseCustomTrackingSource(entry, usage, { floor = 0, isPrimar
     status: "warn",
     fileCount,
     sessionCount: 0,
-    message: t("发现 {files} 个文件，但未识别到今天或近期的有效对话轮次", { files: fileCount }),
+    message: t("发现 {files} 个文件，但未识别到今天或近期的有效对话轮次", { files: fileLabel }),
   };
 }
 
@@ -538,7 +571,7 @@ const SKIP_APP_DIRS = new Set([
   "claude", "codex", "workbuddy", "deepseek", "qoder", "com.qoder.app.stable",
   "qwenwork", "teleagent", "cursor", "trae", "trae cn", "grok bot", "t3 code",
   "t3code", "cindy", "cindyglobal", "xdt-maker", "orca", "conversationcache",
-  "doubaowork", "opencode", "hermes", "minimax", "agent deck", "google", "apple",
+  "doubaowork", "opencode", "hermes", "minimax", "chatcut", "agent deck", "google", "apple",
   "microsoft", "obsidian", "slack", "discord", "wechat", "微信", "lark", "feishu",
   "飞书", "dingtalk", "钉钉", "code", "jetbrains", "adobe", "spotify", "zoom",
   "telegram desktop", "mozilla", "firefox", "bravesoftware", "arc", "docker",
@@ -634,6 +667,9 @@ function detectJsonlFormat(filePath) {
       || d.type === "function_call"
     ) {
       return "workbuddy-jsonl";
+    }
+    if (d.type === "session" && typeof d.version === "number" && typeof d.id === "string" && d.timestamp) {
+      return "generic-jsonl";
     }
     const rec = normalizeGenericRecord(d);
     if ((rec && (rec.kind === "user" || rec.kind === "assistant") && rec.text) || d.hook_event_name) {
@@ -844,7 +880,7 @@ export async function discoverCustomTrackingCandidates({
   try { homeEnts = fs.readdirSync(homeDir, { withFileTypes: true }); } catch { homeEnts = []; }
   let dotScanned = 0;
   for (const ent of homeEnts) {
-    if (dotScanned >= 60) break;
+    if (dotScanned >= 300) break;
     if (!ent.isDirectory() || !ent.name.startsWith(".")) continue;
     const lower = ent.name.toLowerCase();
     if (BUILTIN_HOME_DOTDIRS.has(lower) || SYSTEM_HOME_DOTDIRS.has(lower)) continue;
@@ -863,12 +899,12 @@ export async function discoverCustomTrackingCandidates({
     path.join(homeDir, ".config"),
     path.join(homeDir, ".local", "share"),
   ].filter(Boolean))];
-  let appScanned = 0;
   for (const root of appRoots) {
+    let appScanned = 0;
     let ents = [];
     try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { ents = []; }
     for (const ent of ents) {
-      if (appScanned >= 100) break;
+      if (appScanned >= 400) break;
       if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
       const lower = ent.name.toLowerCase();
       if (SKIP_APP_DIRS.has(lower) || lower.startsWith("com.apple.")) continue;

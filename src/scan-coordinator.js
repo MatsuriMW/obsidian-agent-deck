@@ -204,7 +204,8 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (manual || touched.size || externalChanged || cutoffChanged) resolveKernelContext(plugin).tracking.notifySpiral?.();
     if (!manual) resolveKernelContext(plugin).journal.journalSync.run().catch((e) => console.error("[agent-deck] journal sync", e));
     if (!scoped) {
-      refreshAgentWatchers(plugin, { agents: ["cursor", "trae"], onlyMissing: true });
+      const customIds = (resolveKernelContext(plugin).host.settings?.customTrackingAgents || []).map((x) => x?.id).filter(Boolean);
+      refreshAgentWatchers(plugin, { agents: ["cursor", "trae", ...customIds], onlyMissing: true });
       resolveKernelContext(plugin).tracking.maybePromptCursorHooks?.().catch(() => {});
       resolveKernelContext(plugin).tracking.maybePromptTraeHooks?.().catch(() => {});
     }

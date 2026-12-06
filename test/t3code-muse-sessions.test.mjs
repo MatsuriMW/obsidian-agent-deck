@@ -326,7 +326,7 @@ test("T3 Code V2 SQLite reader parses threads, worktree cwd, subagent lineage, p
           primaryAgents: ["t3code"],
         },
       });
-      await reader.scan({ agent: "t3code" });
+      await reader.scan({ agent: "t3code", since: Date.parse("2026-11-01T00:00:00.000Z") });
 
       const meta = reader.meta.get("thread:proj-1:main");
       assert.ok(meta);
@@ -783,7 +783,7 @@ test("T3 Code deduplicates delegated provider sessions in AutoLog so work is rec
       const reader = new AgentUsage({
         settings: { agents: { t3code: true, codex: true }, primaryAgents: ["t3code", "codex"] },
       });
-      await reader.scan({ agent: "t3code" });
+      await reader.scan({ agent: "t3code", since: Date.parse("2026-11-01T00:00:00.000Z") });
       assert.equal(reader.t3OwnerOf("codex-native-uuid-123"), "thread:proj-1:main");
       assert.equal(reader.t3OwnerOf("unrelated-codex-sid"), "");
 

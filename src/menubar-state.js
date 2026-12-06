@@ -145,7 +145,7 @@ export function buildMenuBarState(plugin, opts = {}) {
       id: `${agent}:${s.sid}`,
       sid: s.sid,
       pinned: isPinned,
-      agent, agentName: a.name, agentShort: a.short, color: a.color, glyph: a.glyph,
+      agent, agentName: a.name, agentShort: a.short, color: a.color, glyph: a.glyph || "•",
       title: s.isPendingJob ? truncate(String(s.title || a.name).replace(/\s+/g, " ").trim(), 84) : resolvedTitle,
       detail: `${a.short} ${where} · ${projLabel}${stepStr ? " · " + stepStr : ""}${s.sideChats ? " · side chat ×" + s.sideChats : ""} · ${timeAgo(s.lastAt)}`,
       project: projLabel,
@@ -257,7 +257,7 @@ export function buildMenuBarState(plugin, opts = {}) {
     const rows = live.filter((s) => s.agent === x);
     const mine = today && today.by && today.by[x];
     return {
-      id: x, short: AGENTS[x].short, name: AGENTS[x].name, color: AGENTS[x].color, glyph: AGENTS[x].glyph,
+      id: x, short: AGENTS[x].short, name: AGENTS[x].name, color: AGENTS[x].color, glyph: AGENTS[x].glyph || "•",
       running: rows.filter((s) => s.state === "run").length,
       waiting: rows.filter((s) => isWaitingSession(s, now)).length,
       primary: primaries.includes(x),

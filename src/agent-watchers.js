@@ -144,14 +144,15 @@ export function watchCustomTrackingDirs(plugin, { onlyAgent = "", onlyMissing = 
   const timers = (resolveKernelContext(plugin).tracking._customTrackingTimers ||= new Map());
   for (const entry of listCustomTrackingAgents(resolveKernelContext(plugin).host.settings)) {
     if (onlyAgent && entry.id !== onlyAgent) continue;
+    const enabled = entry.enabled !== false && resolveKernelContext(plugin).tracking.agentEnabled?.(entry.id);
+    if (onlyMissing && enabled && watchers.has(entry.id)) continue;
     if (onlyAgent) {
       clearTimeout(timers.get(entry.id));
       timers.delete(entry.id);
       try { watchers.get(entry.id)?.close(); } catch { /* already closed */ }
       watchers.delete(entry.id);
     }
-    if (entry.enabled === false || !resolveKernelContext(plugin).tracking.agentEnabled?.(entry.id)) continue;
-    if (onlyMissing && watchers.has(entry.id)) continue;
+    if (!enabled) continue;
     const target = resolveCustomTrackingPath(entry);
     if (!target || !fs.existsSync(target)) continue;
     let watchDir = target;

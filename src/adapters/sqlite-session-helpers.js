@@ -107,10 +107,15 @@ export function accumulateTurnUsage(byKey, key, { out = 0, fresh = 0, cached = 0
 }
 
 async function openCodeTables(db) {
-  const tables = await desktopQuery(db, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_v2','session')");
-  if (!tables.length) return null;
-  const v2 = tables.some((t) => t.name === "session_v2");
-  return v2 ? ["session_v2", "session_message", "session_part"] : ["session", "message", "part"];
+  const tables = await desktopQuery(db, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_v2','session_message','session_part','session','message','part')");
+  const names = new Set((tables || []).map((t) => t.name));
+  if (names.has("session_v2") && names.has("session_message") && names.has("session_part")) {
+    return ["session_v2", "session_message", "session_part"];
+  }
+  if (names.has("session") && names.has("message") && names.has("part")) {
+    return ["session", "message", "part"];
+  }
+  return null;
 }
 
 export async function openCodeSqliteSessions(db, since = 0, trackedSids = null) {

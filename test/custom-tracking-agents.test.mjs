@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 
 import { AGENTS, AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
@@ -25,6 +26,8 @@ import {
   isOpenCodeSqliteDb,
 } from "../src/adapters/generic-jsonl-sessions.js";
 import { AgentUsage } from "../src/readers.js";
+import { buildLiveSessions } from "../src/usage-summary.js";
+import { packFile, unpackFile, USAGE_CACHE_VERSION } from "../src/usage-cache.js";
 import { discoverCustomSqliteDbs } from "../src/usage-adapters.js";
 import { ingestClaudeLine } from "../src/agent-ingestors.js";
 import { linkLine, parseLink } from "../src/journal-core.js";
@@ -667,6 +670,519 @@ test("QA regressions: journal link round-trip, AutoLog.agentOn, snake_case sessi
     ]);
     assert.equal(await detectCustomTrackingFormat(telemetryDir), null);
     assert.deepEqual(discoverCustomSqliteDbs(telemetryDir), []);
+  } finally {
+    syncCustomTrackingRegistry([]);
+    rmDirSafe(root);
+  }
+});
+
+test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan, discovery caps & 50+ count", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-custom-fix1-"));
+  const now = Date.now();
+  const tenMinAgo = now - 10 * 60 * 1000;
+
+  try {
+    // 1. Custom tracking & custom ACP AGENTS[id].glyph + MenuBar state non-empty glyph
+    const trackEntry = normalizeCustomTrackingEntry({ id: "corp-glyph", name: "Corp Glyph", format: "generic-jsonl", path: root });
+    syncCustomTrackingRegistry([trackEntry]);
+    assert.ok(typeof AGENTS["corp-glyph"]?.glyph === "string" && AGENTS["corp-glyph"].glyph.length > 0);
+    syncCustomAcpRegistry([{ id: "corp-acp-g", name: "Corp ACP", command: "corp-acp", args: "acp" }]);
+    assert.ok(typeof AGENTS["corp-acp-g"]?.glyph === "string" && AGENTS["corp-acp-g"].glyph.length > 0);
+    syncCustomAcpRegistry([]);
+    syncCustomTrackingRegistry([]);
+
+    const bundle = await loadPluginBundle(`
+      export { openSession } from "./src/note-sessions.js";
+      export { canOpenClient } from "./src/workflow.js";
+      export { buildMenuBarState } from "./src/menubar-state.js";
+      export { scanNow } from "./src/scan-coordinator.js";
+      export { closeCustomTrackingWatchers } from "./src/agent-watchers.js";
+      export { AgentUsage } from "./src/readers.js";
+      export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/custom-tracking.js";
+      export { AGENTS, DEFAULTS, deepMerge } from "./src/constants.js";
+    `);
+
+    const bEntry = bundle.normalizeCustomTrackingEntry({ id: "corp-ui", name: "Corp UI", format: "generic-jsonl", path: root });
+    bundle.syncCustomTrackingRegistry([bEntry]);
+    const bAllOff = Object.fromEntries(Object.keys(bundle.AGENTS).map((k) => [k, false]));
+    const bs = bundle.deepMerge(bundle.DEFAULTS, {
+      customTrackingAgents: [bEntry],
+      agents: { ...bAllOff, "corp-ui": true },
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+      menuBarAgentScope: "all",
+    });
+    const openedConvs = [];
+    const notices = [];
+    const fakePlugin = {
+      _unloaded: false,
+      settings: bs,
+      jobs: {},
+      usage: {
+        meta: new Map([["s-ui", { sid: "s-ui", agent: "corp-ui", title: "UI Title", cwd: "/repo/ui", lastAt: now - 1000, state: "wait" }]]),
+        titles: new Map(),
+        hasClientTitle: () => false,
+        hidden: () => false,
+      },
+      store: { get: () => null, cfg: bs, merge: () => {}, prune: () => {} },
+      agentEnabled: (id) => bs.agents[id] !== false,
+      isLocalTrackingEnabled: () => true,
+      primaryAgents: () => [],
+      liveSessions: () => [{ sid: "s-ui", agent: "corp-ui", state: "wait", lastAt: now - 1000, title: "UI Title", cwd: "/repo/ui", app: "custom" }],
+      sessionProgressText: () => "",
+      notice: (msg) => notices.push(msg),
+      openConversation: (sess) => { openedConvs.push(sess); return true; },
+    };
+
+    // MenuBar emits non-empty glyph on both sessions and agents
+    const mb = bundle.buildMenuBarState(fakePlugin);
+    assert.ok(mb.sessions.length === 1 && typeof mb.sessions[0].glyph === "string" && mb.sessions[0].glyph.length > 0);
+    assert.ok(mb.agents.some((a) => a.id === "corp-ui" && typeof a.glyph === "string" && a.glyph.length > 0));
+
+    // 2. openSession opens ConversationModal with merged meta; canOpenClient hides desktop button; empty sid notifies
+    assert.equal(bundle.canOpenClient({ agent: "corp-ui", sid: "s-ui" }), false);
+    assert.equal(bundle.openSession(fakePlugin, "corp-ui", "s-ui", "custom", { sid: "s-ui", agent: "corp-ui" }), true);
+    assert.equal(openedConvs.length, 1);
+    assert.equal(openedConvs[0].title, "UI Title");
+    assert.equal(openedConvs[0].cwd, "/repo/ui");
+    assert.equal(bundle.openSession(fakePlugin, "corp-ui", "", "custom", {}), false);
+    assert.equal(notices.length, 1);
+
+    // 3. scanNow(true) discovers newly added source modified 10 min ago, re-parses after format change, and purges on delete
+    const srcDir = path.join(root, "rescan-src");
+    fs.mkdirSync(srcDir, { recursive: true });
+    const srcFile = path.join(srcDir, "s-10m.jsonl");
+    fs.writeFileSync(srcFile, [
+      JSON.stringify({ role: "user", text: "十分钟前的提问", at: tenMinAgo }),
+      JSON.stringify({ role: "assistant", text: "十分钟前的回复", at: tenMinAgo + 2000, outTok: 12 }),
+    ].join("\n") + "\n");
+    fs.utimesSync(srcFile, tenMinAgo / 1000, tenMinAgo / 1000);
+
+    const eClaudeFmt = bundle.normalizeCustomTrackingEntry({ id: "corp-rs", name: "RS", format: "claude-jsonl", path: srcDir });
+    bundle.syncCustomTrackingRegistry([eClaudeFmt]);
+    const rsAllOff = Object.fromEntries(Object.keys(bundle.AGENTS).map((k) => [k, false]));
+    const rsSettings = bundle.deepMerge(bundle.DEFAULTS, {
+      customTrackingAgents: [eClaudeFmt],
+      agents: { ...rsAllOff, "corp-rs": true },
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+    });
+    const rsUsage = new bundle.AgentUsage({ cfg: rsSettings, settings: rsSettings });
+    for (const k of ["readCodexTitles", "readCodexArchived", "readClaudeDesktop", "readClaudeSideChats", "applyClaudeDesktop", "readCursorMeta", "readGrokBotSessions", "readMuseSessions", "readKimiCodeSessions", "readDoubaoWorkSessions", "readGeminiCliSessions", "readChatCutSessions"]) {
+      rsUsage[k] = async () => {};
+    }
+    rsUsage.desktopDatabases = () => [];
+    rsUsage.maybeSaveCache = () => false;
+    rsUsage.lastScan = now - 5000;
+    const rsPlugin = {
+      _unloaded: false,
+      _usageReady: Promise.resolve(),
+      settings: rsSettings,
+      jobs: {},
+      usage: rsUsage,
+      store: { cfg: rsSettings, merge: () => {}, prune: () => {} },
+      delegator: { resolveHandoffs: () => {}, retryBackgroundResults: () => {} },
+      journalSync: { run: async () => {} },
+      syncJournalCutoff: () => {},
+      refreshUI: () => {},
+      refreshExternalState: async () => false,
+      scanNow: async () => {},
+      agentEnabled: (id) => rsSettings.agents[id] !== false,
+      isPrimary: () => false,
+      isLocalTrackingEnabled: () => true,
+      notice: () => {},
+    };
+    await bundle.scanNow(rsPlugin, true);
+    assert.equal(rsUsage.files.has(srcFile), true);
+    assert.equal(rsUsage.meta.has("s-10m"), false); // mismatched claude-jsonl format
+
+    const eGenericFmt = bundle.normalizeCustomTrackingEntry({ id: "corp-rs", name: "RS", format: "generic-jsonl", path: srcDir });
+    bundle.syncCustomTrackingRegistry([eGenericFmt]);
+    rsSettings.customTrackingAgents = [eGenericFmt];
+    await bundle.scanNow(rsPlugin, true);
+    assert.equal(rsUsage.meta.get("s-10m")?.lastText, "十分钟前的回复");
+
+    bundle.syncCustomTrackingRegistry([]);
+    rsSettings.customTrackingAgents = [];
+    delete rsSettings.agents["corp-rs"];
+    await bundle.scanNow(rsPlugin, true);
+    assert.equal(rsUsage.files.has(srcFile), false);
+    assert.equal(rsUsage.meta.has("s-10m"), false);
+    bundle.closeCustomTrackingWatchers(rsPlugin);
+    rsPlugin._unloaded = true;
+
+    // 4. discoverCustomTrackingCandidates finds dot-dir > 60 and XDG ~/.config even with > 100 osUserDataDir folders
+    const discHome = path.join(root, "disc-home");
+    const appData = path.join(root, "app-data");
+    const xdgCfg = path.join(discHome, ".config", "xdg-corp-bot", "projects");
+    const lateDot = path.join(discHome, ".zzz-late-corp", "projects");
+    fs.mkdirSync(discHome, { recursive: true });
+    fs.mkdirSync(appData, { recursive: true });
+    fs.mkdirSync(xdgCfg, { recursive: true });
+    fs.mkdirSync(lateDot, { recursive: true });
+    for (let i = 0; i < 65; i++) {
+      fs.mkdirSync(path.join(discHome, `.aaa-noise-${String(i).padStart(3, "0")}`), { recursive: true });
+    }
+    for (let i = 0; i < 105; i++) {
+      fs.mkdirSync(path.join(appData, `AAA-NoiseApp-${String(i).padStart(3, "0")}`), { recursive: true });
+    }
+    fs.writeFileSync(path.join(lateDot, "d1.jsonl"), JSON.stringify({ role: "user", text: "late dot", at: now }) + "\n");
+    fs.writeFileSync(path.join(xdgCfg, "x1.jsonl"), JSON.stringify({ role: "user", text: "xdg bot", at: now }) + "\n");
+
+    const cands = await discoverCustomTrackingCandidates({
+      homeDir: discHome,
+      platform: "linux",
+      env: { XDG_CONFIG_HOME: appData, XDG_DATA_HOME: path.join(root, "xdg-data-empty") },
+    });
+    assert.equal(cands.some((c) => c.path === lateDot), true);
+    assert.equal(cands.some((c) => c.path === xdgCfg), true);
+
+    // 5. diagnoseCustomTrackingSource keeps numeric fileCount === 50 while displaying "50+"
+    const manyDir = path.join(root, "many-files");
+    fs.mkdirSync(manyDir, { recursive: true });
+    for (let i = 0; i < 52; i++) {
+      fs.writeFileSync(path.join(manyDir, `f-${i}.jsonl`), JSON.stringify({ role: "user", text: `hi ${i}`, at: now }) + "\n");
+    }
+    const manyEntry = normalizeCustomTrackingEntry({ id: "corp-many", format: "generic-jsonl", path: manyDir });
+    const manyDiag = diagnoseCustomTrackingSource(manyEntry, null, { isPrimary: true });
+    assert.equal(manyDiag.fileCount, 50);
+    assert.ok(manyDiag.message.includes("50+"));
+  } finally {
+    syncCustomTrackingRegistry([]);
+    rmDirSafe(root);
+  }
+});
+
+test("custom tracking bugfixes: multi-session JSONL, depth-7 Claude-3p vs audit.jsonl, .jsonl.zst, partial SQLite, and watchers", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-custom-fix2-"));
+  const now = Date.now() - 5000;
+  const iso1 = new Date(now).toISOString();
+  const iso2 = new Date(now + 2000).toISOString();
+  const sqliteBin = resolveSqliteBinary();
+
+  try {
+    // 6. Multi-session single generic-jsonl & claude-jsonl + cache round-trip
+    const multiGenDir = path.join(root, "multi-gen");
+    const multiCcDir = path.join(root, "multi-cc");
+    fs.mkdirSync(multiGenDir, { recursive: true });
+    fs.mkdirSync(multiCcDir, { recursive: true });
+
+    const multiGenFile = path.join(multiGenDir, "events.jsonl");
+    fs.writeFileSync(multiGenFile, [
+      JSON.stringify({ sid: "gen-A", role: "user", text: "问A", at: now, cwd: "/repo/A" }),
+      JSON.stringify({ sid: "gen-A", role: "assistant", text: "答A", at: now + 500, outTok: 10 }),
+      JSON.stringify({ sid: "gen-B", role: "user", text: "问B", at: now + 1000, cwd: "/repo/B" }),
+      JSON.stringify({ sid: "gen-B", role: "assistant", text: "答B", at: now + 1500, outTok: 20 }),
+    ].join("\n") + "\n");
+
+    fs.writeFileSync(path.join(multiCcDir, "shared.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "cu1", session_id: "cc-A", cwd: "/repo/ccA", timestamp: iso1, message: { content: "CC问A" } }),
+      JSON.stringify({ type: "assistant", uuid: "ca1", session_id: "cc-A", timestamp: iso1, message: { id: "mA", model: "claude-a", stop_reason: "end_turn", content: [{ type: "text", text: "CC答A" }], usage: { input_tokens: 10, output_tokens: 5 } } }),
+      JSON.stringify({ type: "user", uuid: "cu2", session_id: "cc-B", cwd: "/repo/ccB", timestamp: iso2, message: { content: "CC问B" } }),
+      JSON.stringify({ type: "assistant", uuid: "ca2", session_id: "cc-B", timestamp: iso2, message: { id: "mB", model: "claude-b", stop_reason: "end_turn", content: [{ type: "text", text: "CC答B" }], usage: { input_tokens: 20, output_tokens: 8 } } }),
+    ].join("\n") + "\n");
+
+    const eMultiGen = normalizeCustomTrackingEntry({ id: "corp-mg", name: "MG", format: "generic-jsonl", path: multiGenDir });
+    const eMultiCc = normalizeCustomTrackingEntry({ id: "corp-mc", name: "MC", format: "claude-jsonl", path: multiCcDir });
+
+    // 7. Depth-7 Claude-3p canonical transcript vs sibling audit.jsonl, plus standalone audit.jsonl fallback
+    const c3pRoot = path.join(root, "Claude-3p");
+    const sessDir = path.join(c3pRoot, "local-agent-mode-sessions", "org1", "u1", "wrap-id");
+    const deepProj = path.join(sessDir, ".claude", "projects", "session");
+    fs.mkdirSync(deepProj, { recursive: true });
+    // Sibling audit.jsonl with incomplete status / zero tokens must be skipped when deep .claude/projects/*.jsonl exists
+    fs.writeFileSync(path.join(sessDir, "audit.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "au1", session_id: "real-deep-sid", timestamp: iso1, message: { content: "wrapper ask" } }),
+      JSON.stringify({ type: "assistant", uuid: "aa1", session_id: "real-deep-sid", timestamp: iso1, message: { id: "am1", model: "hy4", stop_reason: null, content: [{ type: "text", text: "partial" }], usage: { input_tokens: 0, output_tokens: 0 } } }),
+    ].join("\n") + "\n");
+    fs.writeFileSync(path.join(deepProj, "real-deep-sid.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "du1", session_id: "real-deep-sid", cwd: "/repo/c3p", timestamp: iso1, message: { content: "深层对话" } }),
+      JSON.stringify({ type: "assistant", uuid: "da1", session_id: "real-deep-sid", timestamp: iso2, message: { id: "dm1", model: "hy4-preview", stop_reason: "end_turn", content: [{ type: "text", text: "深层完整回复" }], usage: { input_tokens: 100, cache_read_input_tokens: 300, output_tokens: 77 } } }),
+    ].join("\n") + "\n");
+
+    const standaloneAuditDir = path.join(root, "audit-only");
+    fs.mkdirSync(standaloneAuditDir, { recursive: true });
+    fs.writeFileSync(path.join(standaloneAuditDir, "audit.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "su1", session_id: "solo-audit-sid", timestamp: iso1, message: { content: "独立 audit 提问" } }),
+      JSON.stringify({ type: "assistant", uuid: "sa1", session_id: "solo-audit-sid", timestamp: iso2, message: { id: "sm1", model: "hy4", stop_reason: "end_turn", content: [{ type: "text", text: "独立 audit 回复" }], usage: { input_tokens: 10, output_tokens: 5 } } }),
+    ].join("\n") + "\n");
+
+    const eC3p = normalizeCustomTrackingEntry({ id: "corp-c3p", name: "C3P", format: "claude-jsonl", path: c3pRoot });
+    const eSolo = normalizeCustomTrackingEntry({ id: "corp-solo", name: "Solo", format: "claude-jsonl", path: standaloneAuditDir });
+
+    // 8. Custom tracking .jsonl.zst support
+    const zstDir = path.join(root, "zst-custom");
+    fs.mkdirSync(zstDir, { recursive: true });
+    const zstFile = path.join(zstDir, "z1.jsonl.zst");
+    fs.writeFileSync(zstFile, zlib.zstdCompressSync(Buffer.from([
+      JSON.stringify({ sid: "z-sess-1", role: "user", text: "压缩日志提问", at: now }),
+      JSON.stringify({ sid: "z-sess-1", role: "assistant", text: "压缩日志回复", at: now + 1000, outTok: 33 }),
+    ].join("\n") + "\n")));
+    const eZst = normalizeCustomTrackingEntry({ id: "corp-zst", name: "Zst", format: "generic-jsonl", path: zstDir });
+
+    // 9. Partial SQLite DB (only `session` table, missing `message`/`part`) under opencode-sqlite
+    const partialSqlDir = path.join(root, "partial-sql-dir");
+    fs.mkdirSync(partialSqlDir, { recursive: true });
+    execFileSync(sqliteBin, [path.join(partialSqlDir, "auth.db"), "CREATE TABLE session(id TEXT, token TEXT);"]);
+    const eSql = normalizeCustomTrackingEntry({ id: "corp-sqlp", name: "SqlP", format: "opencode-sqlite", path: partialSqlDir });
+
+    const allEntries = [eMultiGen, eMultiCc, eC3p, eSolo, eZst, eSql];
+    syncCustomTrackingRegistry(allEntries);
+    const settings = deepMerge(DEFAULTS, {
+      customTrackingAgents: allEntries,
+      agents: Object.fromEntries(allEntries.map((x) => [x.id, true])),
+      primaryAgents: ["corp-mg", "corp-mc", "corp-c3p"],
+    });
+    const usage = makeUsage(settings);
+    await usage.scan();
+
+    assert.equal(usage.errors.length, 0);
+
+    // Multi-session generic-jsonl assertions
+    assert.equal(usage.meta.get("gen-A")?.turns, 1);
+    assert.equal(usage.meta.get("gen-A")?.cwd, "/repo/A");
+    assert.equal(usage.meta.get("gen-B")?.turns, 1);
+    assert.equal(usage.meta.get("gen-B")?.cwd, "/repo/B");
+    assert.deepEqual(usage.meta.get("gen-A")?.rounds?.map((r) => r.ask), ["问A"]);
+    assert.deepEqual(usage.meta.get("gen-B")?.rounds?.map((r) => r.ask), ["问B"]);
+
+    const liveIds = new Set(buildLiveSessions(usage, { since: now - 3600000 }).map((s) => s.sid));
+    assert.equal(liveIds.has("gen-A"), true);
+    assert.equal(liveIds.has("gen-B"), true);
+    assert.equal(liveIds.has("cc-A"), true);
+    assert.equal(liveIds.has("cc-B"), true);
+
+    const convCache = new Map();
+    const convGenA = await readConversation({ jobs: {}, usage }, { agent: "corp-mg", sid: "gen-A" }, convCache);
+    const convGenB = await readConversation({ jobs: {}, usage }, { agent: "corp-mg", sid: "gen-B" }, convCache);
+    assert.deepEqual(convGenA.map((m) => m.text), ["问A", "答A"]);
+    assert.deepEqual(convGenB.map((m) => m.text), ["问B", "答B"]);
+
+    const convCcA = await readConversation({ jobs: {}, usage }, { agent: "corp-mc", sid: "cc-A" }, convCache);
+    const convCcB = await readConversation({ jobs: {}, usage }, { agent: "corp-mc", sid: "cc-B" }, convCache);
+    assert.deepEqual(convCcA.map((m) => m.text), ["CC问A", "CC答A"]);
+    assert.deepEqual(convCcB.map((m) => m.text), ["CC问B", "CC答B"]);
+
+    // packFile / unpackFile round-trip preserves lives & roundsBySid
+    assert.ok(USAGE_CACHE_VERSION >= 36);
+    const unpacked = unpackFile(packFile(usage.files.get(multiGenFile)));
+    assert.ok(unpacked.lives instanceof Map && unpacked.lives.has("gen-A") && unpacked.lives.has("gen-B"));
+    assert.ok(unpacked.roundsBySid instanceof Map && unpacked.roundsBySid.get("gen-A")?.seen instanceof Set);
+    assert.deepEqual(unpacked.roundsBySid.get("gen-A")?.list.map((r) => r.ask), ["问A"]);
+
+    // Depth-7 Claude-3p vs audit.jsonl & standalone audit.jsonl
+    assert.equal(usage.meta.get("real-deep-sid")?.state, "wait");
+    assert.equal(usage.meta.get("real-deep-sid")?.out, 77);
+    assert.equal(usage.meta.get("real-deep-sid")?.cached, 300);
+    assert.equal(usage.meta.get("real-deep-sid")?.lastText, "深层完整回复");
+    assert.equal(usage.files.has(path.join(sessDir, "audit.jsonl")), false);
+    assert.equal(usage.meta.get("solo-audit-sid")?.lastText, "独立 audit 回复");
+
+    // .jsonl.zst
+    assert.equal(usage.meta.get("z-sess-1")?.out, 33);
+    assert.equal(usage.meta.get("z-sess-1")?.lastText, "压缩日志回复");
+    const convZst = await readConversation({ jobs: {}, usage }, { agent: "corp-zst", sid: "z-sess-1" });
+    assert.deepEqual(convZst.map((m) => m.text), ["压缩日志提问", "压缩日志回复"]);
+
+    // 10. onlyMissing preserves active watchers & attaches newly created directories
+    const wBundle = await loadPluginBundle(`
+      export { watchCustomTrackingDirs, closeCustomTrackingWatchers } from "./src/agent-watchers.js";
+      export { normalizeCustomTrackingEntry } from "./src/custom-tracking.js";
+      export { DEFAULTS, deepMerge } from "./src/constants.js";
+    `);
+    const lateDir = path.join(root, "late-watch");
+    const wExistingDir = path.join(root, "existing-watch");
+    fs.mkdirSync(wExistingDir, { recursive: true });
+    const w1 = wBundle.normalizeCustomTrackingEntry({ id: "corp-w1", format: "generic-jsonl", path: wExistingDir });
+    const w2 = wBundle.normalizeCustomTrackingEntry({ id: "corp-w2", format: "generic-jsonl", path: lateDir });
+    const wSettings = wBundle.deepMerge(wBundle.DEFAULTS, {
+      customTrackingAgents: [w1, w2],
+      agents: { "corp-w1": true, "corp-w2": true },
+    });
+    const wPlugin = {
+      _unloaded: false,
+      settings: wSettings,
+      agentEnabled: (id) => wSettings.agents[id] !== false,
+      isLocalTrackingEnabled: () => true,
+      scanNow: async () => {},
+    };
+    wBundle.watchCustomTrackingDirs(wPlugin);
+    const firstWatcher = wPlugin._customTrackingWatchers?.get("corp-w1");
+    assert.ok(firstWatcher);
+    assert.equal(wPlugin._customTrackingWatchers?.has("corp-w2"), false);
+
+    // onlyMissing: true must NOT close & recreate firstWatcher
+    wBundle.watchCustomTrackingDirs(wPlugin, { onlyAgent: "corp-w1", onlyMissing: true });
+    assert.equal(wPlugin._customTrackingWatchers?.get("corp-w1"), firstWatcher);
+
+    // Once lateDir exists, onlyMissing: true attaches corp-w2 without disturbing corp-w1
+    fs.mkdirSync(lateDir, { recursive: true });
+    wBundle.watchCustomTrackingDirs(wPlugin, { onlyAgent: "corp-w2", onlyMissing: true });
+    assert.equal(wPlugin._customTrackingWatchers?.has("corp-w2"), true);
+    wBundle.closeCustomTrackingWatchers(wPlugin);
+  } finally {
+    syncCustomTrackingRegistry([]);
+    rmDirSafe(root);
+  }
+});
+
+test("Pi-family nested message JSONL, autolog exclusion, and header-first JSONL diagnostics", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-custom-pi-"));
+  const now = Date.now() - 5000;
+  const iso0 = new Date(now).toISOString();
+  const yesterdayIso = new Date(now - 2 * 86400000).toISOString();
+
+  try {
+    // 1. Pi-agent nested JSONL with >18KB system prompt, toolUse, toolResult, and final stop usage
+    const piDir = path.join(root, "home", ".pi", "agent", "sessions", "--repo--");
+    fs.mkdirSync(piDir, { recursive: true });
+    const piActive = path.join(piDir, "pi-active.jsonl");
+    const piToolUse = path.join(piDir, "pi-tooluse.jsonl");
+    const piStale = path.join(piDir, "pi-stale.jsonl");
+    const hugeSystem = "S".repeat(18500);
+
+    fs.writeFileSync(piActive, [
+      JSON.stringify({ type: "session", version: 3, id: "pi-sess-1", timestamp: iso0, cwd: "/repo/pi-proj" }),
+      JSON.stringify({ type: "model_change", id: "mc1", timestamp: iso0, provider: "deepseek", modelId: "deepseek-flash" }),
+      JSON.stringify({ type: "message", id: "sys1", timestamp: iso0, message: { role: "system", content: hugeSystem, timestamp: now } }),
+      JSON.stringify({ type: "message", id: "u1", timestamp: iso0, message: { role: "user", content: [{ type: "text", text: "检查 Pi 格式" }], timestamp: now + 100 } }),
+      JSON.stringify({
+        type: "message",
+        id: "a1",
+        timestamp: iso0,
+        message: {
+          role: "assistant",
+          model: "deepseek-flash",
+          stopReason: "toolUse",
+          content: [{ type: "thinking", thinking: "..." }, { type: "toolCall", id: "tc1", name: "read", arguments: { path: "src/app.js" } }],
+          usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 50 },
+          timestamp: now + 200,
+        },
+      }),
+      JSON.stringify({ type: "message", id: "tr1", timestamp: iso0, message: { role: "toolResult", content: [{ type: "text", text: "file body" }], timestamp: now + 300 } }),
+      JSON.stringify({
+        type: "message",
+        id: "a2",
+        timestamp: iso0,
+        message: {
+          role: "assistant",
+          model: "deepseek-flash",
+          stopReason: "stop",
+          content: [{ type: "text", text: "Pi 检查完成" }],
+          usage: { input: 200, output: 40, cacheRead: 400, cacheWrite: 0 },
+          timestamp: now + 400,
+        },
+      }),
+    ].join("\n") + "\n");
+
+    // In-progress toolUse turn must remain state === "run"
+    fs.writeFileSync(piToolUse, [
+      JSON.stringify({ type: "session", version: 3, id: "pi-sess-run", timestamp: iso0, cwd: "/repo/pi-run" }),
+      JSON.stringify({ type: "message", id: "ru1", timestamp: iso0, message: { role: "user", content: [{ type: "text", text: "跑个命令" }], timestamp: now + 500 } }),
+      JSON.stringify({
+        type: "message",
+        id: "ra1",
+        timestamp: iso0,
+        message: {
+          role: "assistant",
+          model: "deepseek-flash",
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id: "tc2", name: "bash", arguments: { command: "npm test" } }],
+          timestamp: now + 600,
+        },
+      }),
+    ].join("\n") + "\n");
+
+    // Stale Pi file from 2 days ago (non-primary must NOT leave ghost meta)
+    fs.writeFileSync(piStale, [
+      JSON.stringify({ type: "session", version: 3, id: "pi-sess-stale", timestamp: yesterdayIso, cwd: "/repo/old" }),
+      JSON.stringify({ type: "message", id: "su1", timestamp: yesterdayIso, message: { role: "user", content: [{ type: "text", text: "旧消息" }] } }),
+    ].join("\n") + "\n");
+    const staleSec = (now - 2 * 86400000) / 1000;
+    fs.utimesSync(piStale, staleSec, staleSec);
+
+    const piRoot = path.join(root, "home", ".pi");
+    const detPi = await detectCustomTrackingFormat(piRoot);
+    assert.equal(detPi?.format, "generic-jsonl");
+
+    const discCands = await discoverCustomTrackingCandidates({
+      homeDir: path.join(root, "home"),
+      platform: "linux",
+      env: {},
+    });
+    assert.equal(discCands.some((c) => c.path === piRoot && c.format === "generic-jsonl"), true);
+
+    // 2. agent-deck-autolog filtering (by path AND by cwd) + header-first DeepSeek/Gemini diagnostic
+    const dsDir = path.join(root, "ds-cli");
+    const dsAutolog = path.join(dsDir, ".gemini", "tmp", "agent-deck-autolog", "chats");
+    const dsReal = path.join(dsDir, ".gemini", "tmp", "proj", "chats");
+    fs.mkdirSync(dsAutolog, { recursive: true });
+    fs.mkdirSync(dsReal, { recursive: true });
+
+    fs.writeFileSync(path.join(dsAutolog, "auto-1.jsonl"), JSON.stringify({ sid: "auto-path-1", role: "user", text: "autolog noise", at: now }) + "\n");
+    fs.writeFileSync(path.join(dsReal, "cwd-auto.jsonl"), JSON.stringify({ sid: "auto-cwd-1", role: "user", text: "cwd noise", cwd: "/tmp/agent-deck-autolog", at: now }) + "\n");
+    // Header-first JSONL (like DeepSeek/Gemini): line 1 sessionId/startTime, line 2 $set, line 3 type=user
+    const dsHeaderOnlyDiag = path.join(root, "ds-diag-only");
+    fs.mkdirSync(dsHeaderOnlyDiag, { recursive: true });
+    fs.writeFileSync(path.join(dsHeaderOnlyDiag, "session-hdr.jsonl"), [
+      JSON.stringify({ sessionId: "hdr-1", startTime: iso0 }),
+      JSON.stringify({ $set: { lastUpdated: iso0 } }),
+      JSON.stringify({ id: "u-hdr", timestamp: new Date(now - 3 * 86400000).toISOString(), type: "user", content: "历史问题" }),
+    ].join("\n") + "\n");
+
+    fs.writeFileSync(path.join(dsReal, "real-ds.jsonl"), [
+      JSON.stringify({ sessionId: "real-ds-1", startTime: iso0 }),
+      JSON.stringify({ $set: { lastUpdated: iso0 } }),
+      JSON.stringify({ id: "u-real", timestamp: iso0, type: "user", content: "真实问题" }),
+      JSON.stringify({ id: "a-real", timestamp: new Date(now + 1000).toISOString(), type: "gemini", model: "deepseek-chat", content: "真实回答", tokens: { input: 50, output: 15, cached: 20 } }),
+    ].join("\n") + "\n");
+
+    const piEntry = normalizeCustomTrackingEntry({ id: "corp-pi", name: "Pi", format: "generic-jsonl", path: piRoot });
+    const dsEntry = normalizeCustomTrackingEntry({ id: "corp-ds", name: "DS", format: "generic-jsonl", path: dsDir });
+    const hdrEntry = normalizeCustomTrackingEntry({ id: "corp-hdr", name: "HDR", format: "generic-jsonl", path: dsHeaderOnlyDiag });
+    syncCustomTrackingRegistry([piEntry, dsEntry, hdrEntry]);
+
+    const settings = deepMerge(DEFAULTS, {
+      customTrackingAgents: [piEntry, dsEntry, hdrEntry],
+      agents: { "corp-pi": true, "corp-ds": true, "corp-hdr": true },
+      primaryAgents: [], // keep non-primary to test stale Pi header ghost avoidance
+    });
+    const usage = makeUsage(settings);
+    usage.desktopDatabases = () => [];
+    await usage.scan();
+
+    // Pi assertions
+    const mPi = usage.meta.get("pi-sess-1");
+    assert.ok(mPi);
+    assert.equal(mPi.state, "wait");
+    assert.equal(mPi.cwd, "/repo/pi-proj");
+    assert.equal(mPi.model, "deepseek-flash");
+    assert.equal(mPi.out, 60);
+    assert.equal(mPi.fresh, 350);
+    assert.equal(mPi.cached, 700);
+    assert.equal(mPi.lastText, "Pi 检查完成");
+    assert.equal(usage.meta.get("pi-sess-run")?.state, "run");
+    assert.equal(usage.meta.has("pi-sess-stale"), false);
+
+    const piConv = await readConversation({ jobs: {}, usage }, { agent: "corp-pi", sid: "pi-sess-1" });
+    assert.deepEqual(piConv.map((m) => [m.role, m.text]), [
+      ["user", "检查 Pi 格式"],
+      ["assistant", "Pi 检查完成"],
+    ]);
+
+    // Autolog exclusion assertions
+    assert.equal(usage.meta.has("auto-path-1"), false);
+    assert.equal(usage.meta.has("auto-cwd-1"), false);
+    assert.equal(usage.meta.get("real-ds-1")?.lastText, "真实回答");
+    const dsDiag = diagnoseCustomTrackingSource(dsEntry, usage);
+    assert.equal(dsDiag.status, "ok");
+    assert.equal(dsDiag.fileCount, 2); // auto-1.jsonl skipped by SKIP_DIRS; real-ds.jsonl + cwd-auto.jsonl remain
+    assert.equal(dsDiag.sessionCount, 1);
+
+    // Header-first JSONL should NOT emit format mismatch warning
+    const hdrDiag = diagnoseCustomTrackingSource(hdrEntry, null, { isPrimary: true });
+    assert.equal(hdrDiag.status, "warn");
+    assert.equal(hdrDiag.message.includes("不匹配"), false);
   } finally {
     syncCustomTrackingRegistry([]);
     rmDirSafe(root);

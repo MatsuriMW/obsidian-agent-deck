@@ -110,6 +110,7 @@ export function syncCustomAcpRegistry(entries = []) {
       id: entry.id,
       name: entry.name,
       short: entry.name.slice(0, 6),
+      glyph: "•",
       color: entry.color,
       soft: `color-mix(in srgb, ${entry.color} 13%, transparent)`,
       deep: "obsidian",

@@ -43,6 +43,7 @@ import {
   isCustomTrackingFormatJsonl,
   resolveCustomTrackingPath,
 } from "./custom-tracking.js";
+import { SKIP_DIRS as CUSTOM_TRACKING_SKIP_DIRS } from "./adapters/generic-jsonl-sessions.js";
 import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museCacheDir } from "./adapters/muse-sessions.js";
 import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
@@ -372,8 +373,22 @@ export class AgentUsage {
     await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
     for (const [root, agent] of this.roots()) {
       if (onlyAgent && agent !== onlyAgent) continue;
-      const files = await this.walk(root, agent === "dsh" || agent === "antigravity" ? 4 : 5, agent);
+      const depth = AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
+      const files = await this.walk(root, depth, agent);
+      let claudeProjectDirs = null;
+      if (AGENTS[agent]?.customTrackingFormat === "claude-jsonl") {
+        const normDir = (d) => (process.platform === "win32" ? d.toLowerCase() : d);
+        claudeProjectDirs = new Set();
+        for (const p of files) {
+          const m = /^(.*)\/\.claude\/projects\/.+\.jsonl(?:\.zstd|\.zst)?$/i.exec(p.replace(/\\/g, "/"));
+          if (m) claudeProjectDirs.add(normDir(m[1]));
+        }
+      }
       for (const p of files) {
+        if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
+          const dirKey = path.dirname(p).replace(/\\/g, "/");
+          if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
+        }
         if (agent === "qoder") {
           const base = path.basename(p).replace(/\.jsonl(\.zstd|\.zst)?$/, "");
           const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
@@ -387,7 +402,7 @@ export class AgentUsage {
         if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
         if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
         try {
-          if (agent === "dsh") await this.readDsh(p, st, touched);
+          if (agent === "dsh" || p.endsWith(".jsonl.zst") || p.endsWith(".jsonl.zstd")) await this.readZstdJsonl(p, agent, st, touched);
           else await this.readJsonl(p, agent, st, touched);
         } catch (e) {
           this.errors.push({ path: p, message: String((e && e.message) || e) });
@@ -447,6 +462,7 @@ export class AgentUsage {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (agent === "antigravity" && (e.name === "steps" || e.name === "chunks" || e.name === "browser_sandbox" || e.name === "scratch")) continue;
+        if (AGENTS[agent]?.customTracking && CUSTOM_TRACKING_SKIP_DIRS.has(e.name)) continue;
         if (depth > 0) out.push(...await this.walk(p, depth - 1, agent));
       } else if (e.isFile()) {
         if (agent === "antigravity") {
@@ -548,9 +564,20 @@ export class AgentUsage {
   }
 
   liveOf(fc, sid, ms) {
-    if (!fc.live) fc.live = { sid, agent: fc.agent, at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" };
-    const v = fc.live;
+    if (!fc.live) {
+      fc.live = { sid, agent: fc.agent, at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" };
+      if (ms >= fc.live.at) fc.live.at = ms;
+      return fc.live;
+    }
+    if (!fc.lives && fc.live.sid === sid) {
+      if (ms >= fc.live.at) fc.live.at = ms;
+      return fc.live;
+    }
+    if (!fc.lives) fc.lives = new Map([[fc.live.sid, fc.live]]);
+    let v = fc.lives.get(sid);
+    if (!v) fc.lives.set(sid, v = { sid, agent: fc.agent, at: 0, state: "run", step: "", todo: null, err: "", lastText: "", model: "", title: "" });
     if (ms >= v.at) v.at = ms;
+    fc.live = v;
     return v;
   }
 
@@ -565,7 +592,9 @@ export class AgentUsage {
     this.clientTitles.add(sid);
     if (fc) {
       fc.titles?.set(sid, clean);
-      if (fc.live && fc.sid === sid) fc.live.title = clean;
+      if (fc.live && fc.live.sid === sid) fc.live.title = clean;
+      const lv = fc.lives?.get(sid);
+      if (lv) lv.title = clean;
     }
     const m = this.meta.get(sid);
     if (m) {
@@ -575,8 +604,10 @@ export class AgentUsage {
       if (prev !== clean) this.dirty = true;
     }
     for (const f of this.files.values()) {
-      if (f?.sid === sid) f.titles?.set(sid, clean);
+      if (f?.sid === sid || f?.lives?.has?.(sid)) f.titles?.set(sid, clean);
       if (f?.live && f.live.sid === sid) f.live.title = clean;
+      const lv = f?.lives?.get(sid);
+      if (lv) lv.title = clean;
     }
   }
 
@@ -625,7 +656,7 @@ export class AgentUsage {
       this.readSubMeta(p, fc).catch(() => {});
     }
     if (st.size < fc.size) {
-      fc.size = 0; fc.offset = 0; fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.tasks = null; fc.rounds = null; fc.hook = null;
+      fc.size = 0; fc.offset = 0; fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
     }
     fc.mtime = st.mtimeMs;
     if (st.size === fc.offset) { fc.size = st.size; return; }
@@ -754,9 +785,11 @@ export class AgentUsage {
     r.state = st === "completed" ? "done" : "fail";
   }
 
-  // ----- DeepSeek Harness (zstd JSONL) -----
-  async readDsh(p, st, touched) {
-    const fc = this.ensureFile(p, "dsh");
+  // ----- zstd JSONL (DeepSeek Harness & custom .jsonl.zst) -----
+  readDsh(p, st, touched) { return this.readZstdJsonl(p, "dsh", st, touched); }
+
+  async readZstdJsonl(p, agent, st, touched) {
+    const fc = this.ensureFile(p, agent);
     if (fc.mtime === st.mtimeMs && fc.size === st.size) return;
     const fd = await fsp.open(p, "r");
     try {
@@ -776,7 +809,7 @@ export class AgentUsage {
         }
         if (!bytes) return;
       }
-      if (!grown) { fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.zCarry = ""; }
+      if (!grown) { fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.zCarry = ""; }
       fc.mtime = used === raw.length ? st.mtimeMs : 0;
       fc.size = from + used;
       fc.zOff = from + used;
@@ -785,9 +818,16 @@ export class AgentUsage {
       const cut = text.lastIndexOf("\n");
       fc.zCarry = cut < 0 ? text : text.slice(cut + 1);
       const lines = cut < 0 ? [] : text.slice(0, cut).split("\n");
+      if (AGENTS[agent]?.customTrackingFormat === "generic-jsonl" && used === raw.length && fc.zCarry.trim()) {
+        try {
+          JSON.parse(fc.zCarry.trim());
+          lines.push(fc.zCarry.trim());
+          fc.zCarry = "";
+        } catch { /* partial trailing line */ }
+      }
       this.dirty = true;
       for (let i = 0; i < lines.length; i++) {
-        this.ingestDsh(lines[i], fc, touched);
+        this.ingestJsonl(lines[i], fc, touched);
         if (i % 500 === 499) await new Promise((r) => setImmediate(r));
       }
     } finally { await fd.close(); }

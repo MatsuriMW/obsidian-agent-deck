@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.1
+
+- **自定义追踪源全链路加固（`USAGE_CACHE_VERSION = 36`）**：为自定义追踪与自定义 ACP 注册补充默认 `glyph: "•"` 及菜单栏编码回退，修复 macOS `AgentDeckMenuBar` `JSONDecoder` 缺字段崩溃；增删改自定义追踪源改为强制全量重扫 `scanNow(true)`，避免跳过早先日志或缓存残留；`openSession` 改走插件内只读 `ConversationModal` 回放并隐藏无效「在客户端打开」按钮；支持后建日志目录在定时刷新时自动补挂监听、OpenCode SQLite 校验 3 张核心表齐全，以及设置页诊断卡片 8 层深度 / 前 20 行嗅探与 `50+` 截断显示。
+- **Pi / OpenClaw 嵌套格式与更多魔改日志形态兼容**：`generic-jsonl` 新增 **Pi Agent 嵌套 `message` JSONL**（覆盖 Pi、Multica、AutoClaw / OpenClaw、Hanako 等）与**首行会话头 JSONL**（如 DeepSeek CLI / Gemini CLI 分支）解析，自动过滤 `agent-deck-autolog` 归档噪声与 `chatcut` 内置目录；放宽扫描发现配额（家目录点目录 `60 → 300`，各应用数据根目录独立 `400` 防挤占 `~/.config` / `~/.local/share`）；支持 8 层嵌套目录、同级存在 `.claude/projects/` 时跳过影子 `audit.jsonl`、单文件多 `sid` 状态/轮次/回放隔离与 `.jsonl.zst` / `.jsonl.zstd` 压缩日志。
+- **回归测试与文档同步**：新增自定义追踪源回归单测与 `E2E Flow 8` 全链路测试，修复 `test/t3code-muse-sessions.test.mjs` 固定日期越过默认 14 天窗口的问题；同步更新双语 README、双语 Wiki 与三语功能示例笔记（含补齐 `1.19.0` 的 22 家 Agent / ChatCut / 周月工作日志与项目双链说明）。
+
 ## 1.19.0
 
 - **ChatCut 桌面版只读追踪（第 22 家内置 Agent）**：读取 ChatCut 明文项目会话（`project-locations.json`、`projects/*/project.chatcutproject/chats/*`，兼容新旧两代消息格式与 `pending-replies/` 状态）及隔离目录 `acp-agents/provider-config/` 下的真实模型与 token 用量（`USAGE_CACHE_VERSION = 35`、`HARNESS_DETECTION_VERSION = 6`），绝不访问凭证库；同步修复 `usage-adapters.js` `primaryScope` 在下划线日期格式下的增量跳过缓存失效问题。

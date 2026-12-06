@@ -108,7 +108,7 @@ const textOf = (content) => (typeof content === "string"
       .join("\n"));
 
 /** Parses user/assistant conversation turns from DSH, Claude/Qoder/QwenWork, Codex, or WorkBuddy JSONL logs. */
-export function parseStandardJsonlConversation(dialect, source) {
+export function parseStandardJsonlConversation(dialect, source, { sid = "" } = {}) {
   const effAgent = dialect === "claude-jsonl" ? "claude"
     : dialect === "workbuddy-jsonl" ? "workbuddy"
       : dialect === "codex-jsonl" ? "codex"
@@ -132,6 +132,8 @@ export function parseStandardJsonlConversation(dialect, source) {
       text = textOf(d.data?.message?.content ?? d.data?.content);
       id = d.data?.message?.id || d.data?.id;
     } else if ((effAgent === "claude" || effAgent === "qoder" || effAgent === "qwenwork") && ["user", "assistant"].includes(d.type) && !d.isSidechain) {
+      const lineSid = String(d.sessionId || d.session_id || "").trim();
+      if (sid && lineSid && lineSid !== sid) continue;
       role = d.type;
       text = textOf(d.message?.content);
       id = d.uuid;

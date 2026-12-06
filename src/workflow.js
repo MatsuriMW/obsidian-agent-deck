@@ -69,6 +69,7 @@ export function agentDropMeta(plugin, id, metaKey = false) {
 export function canOpenClient(session) {
   if (!session?.agent) return false;
   const cap = getAgentCapability(session.agent);
+  if (cap.customTracking || AGENTS[session.agent]?.customTracking) return false;
   if (Array.isArray(cap.nonResumableTransports) && cap.nonResumableTransports.includes(session.transport)) return false;
   if (Array.isArray(cap.requiredClientApps) && !cap.requiredClientApps.includes(session.app)) return false;
   return true;

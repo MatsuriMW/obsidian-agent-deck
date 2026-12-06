@@ -145,11 +145,16 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 
 ## 七、如何接入企业魔改 / 自研客户端（自定义追踪源）
 
-如果公司内部的魔改客户端（如换了目录的 Claude Code、魔改千问办公、WorkBuddy 分支或完全自研的本地助手）只需要**会话追踪与自动记日记**，无需委派派活：
+如果公司内部或社区衍生的客户端（如换了目录的 Claude Code、魔改千问办公、WorkBuddy AI、Pi / OpenClaw 生态或完全自研的本地助手）只需要**会话追踪与自动记日记**，无需委派派活：
 
 1. 打开「设置 → 记录 → 来源与扫描 → **自定义追踪源**」，优先点击右上角 **「扫描发现」**：
-   - 会自动扫描本机家目录隐藏文件夹（如 `~/.corp-claude`）、系统应用数据目录（`Application Support` / `AppData`）以及 `~/.agent-deck/custom-events/`，自动识别 **Claude JSONL / OpenCode·千问办公 SQLite / WorkBuddy JSONL / Codex JSONL / 通用 JSONL** 五类格式（自动跳过加密库与内置客户端目录），扫到后直接 **「一键添加」** 即可。
+   - 自动扫描本机家目录隐藏目录（上限 `300` 个，覆盖 `~/.pi`、`~/.multica`、`~/.openclaw-autoclaw`、`~/.hanako`、`~/.deepseek-cli`、`~/.workbuddy-ai/projects` 等）、系统应用数据目录（`Application Support` / `AppData` / `~/.config` / `~/.local/share`，每个根目录独立 `400` 配额互不挤占）以及 `~/.agent-deck/custom-events/`。
+   - 自动识别 **Claude JSONL / OpenCode·千问办公 SQLite / WorkBuddy JSONL / Codex JSONL / 通用 JSONL** 五类格式（自动跳过加密库、内置目录含 `ChatCut` 与 `agent-deck-autolog` 归档噪声）；OpenCode SQLite 会严格校验 3 张核心表齐全，忽略半成品或无关库，扫到后直接 **「一键添加」** 即可。
+   - 对 **Claude Desktop / Cowork 3P 魔改端**（如 `Claude-3p`）支持深至 8 层的目录递归；若同级已存在 `.claude/projects/` 对话日志，会自动跳过影子 `audit.jsonl`。
 2. 也可以点击 **「+ 添加自定义追踪源」** 手动配置：
-   - **选目录自动识别**：点击路径旁的「选择目录」，选完会自动嗅探日志文件指纹并填充格式、ID 与名称。
+   - **选目录自动识别**：点击路径旁的「选择目录」，选完会按最深 8 层与前 20 行日志自动嗅探指纹，并在文件截断时显示 `50+`。
    - **深度魔改 / 完全自研 / Hook 透传（推荐兜底）**：格式选 `通用 JSONL 事件流`（默认监听 `~/.agent-deck/custom-events/<id>/*.jsonl`），点击 **「复制接入 Prompt 给 AI」**，把生成好的路径、极简格式示例与 Hook 规则直接发给你的客户端 AI 或开发助手即可一次接通。
-3. 支持最小字段 `{"sid":"...","role":"user"|"assistant","text":"...","at":1770000000000}`，也直接兼容 `SessionStart` / `UserPromptSubmit` / `PreToolUse` / `Stop` Hook 的 stdin JSON 透传；设置页卡片会实时显示文件与会话识别诊断状态，不再静默失败。
+3. **支持格式与交互边界**：
+   - 除了最小字段 `{"sid":"...","role":"user"|"assistant","text":"...","at":1770000000000}` 与 `SessionStart` / `UserPromptSubmit` / `PreToolUse` / `Stop` Hook stdin JSON 透传外，现已原生兼容 **Pi Agent / OpenClaw 嵌套 `message` JSONL**（覆盖 Pi、Multica、AutoClaw、Hanako 等）、**首行会话头 JSONL**（如 DeepSeek CLI / Gemini CLI 分支）、**单文件多 `sid` JSONL**（按会话隔离状态、轮次与回放）以及 `.jsonl.zst` / `.jsonl.zstd` 压缩日志。
+   - 增删改配置后自动触发强制全量重扫，后建日志目录会自动补挂文件监听；设置页卡片实时展示文件、历史窗口与会话诊断状态（早于默认 14 天窗口的日志可点亮 `☆` 设为主力读取全部历史）。
+   - **能力边界**：自定义追踪源支持只读追踪、自动记日记、macOS 菜单栏展示与插件内只读弹窗回放（自动隐藏「在客户端打开」按钮），不支持后台委派；私有 SQLite 或非对话 trace 仍需通过 Hook/脚本导出到 `generic-jsonl`；加密本地库不支持；远程服务器上的 Agent 目前需先通过 `rsync` 等方式同步日志到本地目录再接入。

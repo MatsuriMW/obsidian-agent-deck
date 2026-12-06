@@ -93,6 +93,15 @@ export function requestAcpPermission(plugin, info, runner, { PermissionModal = A
 }
 
 export function openSession(plugin, agent, sid, app, session) {
+  if (AGENTS[agent]?.customTracking || hasAgentCapability(agent, "customTracking")) {
+    if (!sid) {
+      resolveKernelContext(plugin).host.notice(t("这个会话还没有会话号，稍等一秒再点"));
+      return false;
+    }
+    const meta = resolveKernelContext(plugin).tracking.usage?.meta?.get(sid) || {};
+    resolveKernelContext(plugin).delegation.openConversation({ ...meta, ...session, agent, sid });
+    return true;
+  }
   const job = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.agent === agent && j.sessionId === sid);
   if (usesDeckSessionLink(agent, { transport: job?.transport }) && hasAgentCapability(agent, "continueInApp") && job?.transport) {
     return resolveKernelContext(plugin).delegation.openConversation({ ...job, sid });

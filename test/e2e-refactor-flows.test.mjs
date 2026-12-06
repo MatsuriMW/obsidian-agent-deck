@@ -4,9 +4,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import Module, { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { BUILTIN_AGENT_IDS, dayKeyToday } from "../src/constants.js";
+import { syncCustomTrackingRegistry } from "../src/custom-tracking.js";
+import { linkLine, parseLink } from "../src/journal-core.js";
+import { resolveSqliteBinary } from "../src/sqlite.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1455,5 +1460,437 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
     tab.hide();
   } finally {
     fs.rmSync(vaultDir, { recursive: true, force: true });
+  }
+});
+
+// ==================== FLOW 8: Built main.js Custom Tracking E2E ====================
+test("E2E Flow 8: built main.js custom tracking end-to-end (embedded worker, Settings persist, multi-sid, depth-7, zstd, SQLite, watcher, modal, menubar Swift decode & restart)", async () => {
+  const vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-e2e-custom-"));
+  const pluginDir = path.join(vaultRoot, ".obsidian", "plugins", "agent-deck");
+  const fakeHome = path.join(vaultRoot, "fake-home");
+  const agentDeckHome = path.join(fakeHome, ".agent-deck");
+  fs.mkdirSync(pluginDir, { recursive: true });
+  fs.mkdirSync(agentDeckHome, { recursive: true });
+
+  const prevAgentDeckHome = process.env.AGENT_DECK_HOME;
+  process.env.AGENT_DECK_HOME = agentDeckHome;
+  const origLoad = Module._load;
+
+  const waitFor = async (pred, { timeoutMs = 4000, stepMs = 40 } = {}) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const val = await pred();
+      if (val) return val;
+      if (Date.now() >= deadline) return false;
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+  };
+
+  const cleanupPlugin = async (p) => {
+    if (!p) return;
+    try { p.onunload?.(); } catch { /* ignore */ }
+    for (const fn of p.cleanups || []) {
+      try { fn(); } catch { /* ignore */ }
+    }
+    try { await p.scanWorker?.dispose?.(); } catch { /* ignore */ }
+  };
+
+  let plugin1 = null;
+  let plugin2 = null;
+
+  try {
+    const now = Date.now();
+    const startOfDay = new Date(now);
+    startOfDay.setHours(0, 0, 0, 0);
+    const tenMinAgo = Math.max(startOfDay.getTime() + 1000, now - 10 * 60 * 1000);
+    const iso1 = new Date(tenMinAgo).toISOString();
+    const iso2 = new Date(tenMinAgo + 2000).toISOString();
+
+    // Fixtures for 6 custom tracking sources
+    const genDir = path.join(fakeHome, "corp-gen");
+    fs.mkdirSync(genDir, { recursive: true });
+    const multiGenFile = path.join(genDir, "events.jsonl");
+    fs.writeFileSync(multiGenFile, [
+      JSON.stringify({ sid: "sess-A", role: "user", text: "问Alpha", at: tenMinAgo, cwd: "/repo/alpha" }),
+      JSON.stringify({ sid: "sess-A", role: "assistant", text: "答Alpha", at: tenMinAgo + 1000, inTok: 40, outTok: 15 }),
+      JSON.stringify({ sid: "sess-B", role: "user", text: "问Beta", at: tenMinAgo + 2000, cwd: "/repo/beta" }),
+      JSON.stringify({ sid: "sess-B", role: "assistant", text: "答Beta", at: tenMinAgo + 3000, inTok: 60, outTok: 25 }),
+    ].join("\n") + "\n");
+    fs.utimesSync(multiGenFile, tenMinAgo / 1000, tenMinAgo / 1000);
+
+    const ccRoot = path.join(fakeHome, "corp-cc");
+    const ccSessDir = path.join(ccRoot, "local-agent-mode-sessions", "org1", "u1", "wrap-1");
+    const ccProjDir = path.join(ccSessDir, ".claude", "projects", "session");
+    const ccCacheDir = path.join(ccRoot, "Cache");
+    fs.mkdirSync(ccProjDir, { recursive: true });
+    fs.mkdirSync(ccCacheDir, { recursive: true });
+    fs.writeFileSync(path.join(ccSessDir, "audit.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "au1", session_id: "deep-cc-1", timestamp: iso1, message: { content: "wrapper" } }),
+      JSON.stringify({ type: "assistant", uuid: "aa1", session_id: "deep-cc-1", timestamp: iso1, message: { id: "am1", model: "hy4", stop_reason: null, content: [{ type: "text", text: "partial" }], usage: { input_tokens: 0, output_tokens: 0 } } }),
+    ].join("\n") + "\n");
+    fs.writeFileSync(path.join(ccProjDir, "deep-cc-1.jsonl"), [
+      JSON.stringify({ type: "user", uuid: "du1", session_id: "deep-cc-1", cwd: "/repo/c3p", timestamp: iso1, message: { content: "深层问题" } }),
+      JSON.stringify({ type: "assistant", uuid: "da1", session_id: "deep-cc-1", timestamp: iso2, message: { id: "dm1", model: "hy4-preview", stop_reason: "end_turn", content: [{ type: "text", text: "深层回答" }], usage: { input_tokens: 20, cache_read_input_tokens: 456, output_tokens: 123 } } }),
+    ].join("\n") + "\n");
+    fs.writeFileSync(path.join(ccCacheDir, "noise.jsonl"), JSON.stringify({ type: "user", uuid: "nu1", session_id: "noise-1", timestamp: iso1, message: { content: "noise" } }) + "\n");
+
+    const zstDir = path.join(fakeHome, "corp-zst");
+    fs.mkdirSync(zstDir, { recursive: true });
+    fs.writeFileSync(path.join(zstDir, "compressed.jsonl.zst"), zlib.zstdCompressSync(Buffer.from([
+      JSON.stringify({ sid: "zst-1", role: "user", text: "压缩提问", at: tenMinAgo, cwd: "/repo/zst" }),
+      JSON.stringify({ sid: "zst-1", role: "assistant", text: "压缩回答", at: tenMinAgo + 1500, outTok: 44 }),
+    ].join("\n") + "\n")));
+
+    const qwDir = path.join(fakeHome, "corp-qw");
+    fs.mkdirSync(qwDir, { recursive: true });
+    const sqliteBin = resolveSqliteBinary();
+    const quoteSql = (x) => "'" + String(typeof x === "object" ? JSON.stringify(x) : x).replaceAll("'", "''") + "'";
+    execFileSync(sqliteBin, [
+      path.join(qwDir, "qwenwork.db"),
+      `CREATE TABLE session_v2(id,title,directory,parent_id,model,time_created,time_updated,time_archived,time_busy,time_idle,idle_outcome);
+       CREATE TABLE session_message(id,session_id,type,seq,time_created,time_updated,data);
+       CREATE TABLE session_part(message_id,session_id,ordinal,type,time_created,time_updated,data);
+       INSERT INTO session_v2 VALUES('qw-e2e-1','千问测试','/repo/qw',NULL,NULL,${tenMinAgo},${tenMinAgo + 2000},NULL,${tenMinAgo},${tenMinAgo + 2000},'completed');
+       INSERT INTO session_message VALUES('u1','qw-e2e-1','user',1,${tenMinAgo},${tenMinAgo},${quoteSql({ text: "库提问", time: { created: tenMinAgo } })});
+       INSERT INTO session_message VALUES('a1','qw-e2e-1','assistant',2,${tenMinAgo + 1000},${tenMinAgo + 2000},${quoteSql({ content: [], model: { modelID: "qwen-max" }, tokens: { input: 30, output: 55 }, time: { created: tenMinAgo + 1000, completed: tenMinAgo + 2000 }, finish: "stop" })});
+       INSERT INTO session_part VALUES('a1','qw-e2e-1',0,'text',${tenMinAgo + 1000},${tenMinAgo + 2000},${quoteSql({ type: "text", text: "库回答" })});`,
+    ]);
+    execFileSync(sqliteBin, [path.join(qwDir, "auth.db"), "CREATE TABLE session(id TEXT, token TEXT);"]);
+
+    const manyDir = path.join(fakeHome, "corp-many");
+    fs.mkdirSync(manyDir, { recursive: true });
+    for (let i = 0; i < 52; i++) {
+      fs.writeFileSync(path.join(manyDir, `m-${i}.jsonl`), JSON.stringify({ sid: `many-${i}`, role: "user", text: `many ${i}`, at: tenMinAgo }) + "\n");
+    }
+
+    const lateDir = path.join(fakeHome, "late-drop"); // intentionally not created yet
+
+    const openedModals = [];
+    const notices = [];
+    const makeObsRuntime = () => ({
+      App: class {},
+      Plugin: class {
+        constructor(a, m) {
+          this.app = a;
+          this.manifest = m;
+          this.cleanups = [];
+          this._commands = [];
+          this._views = {};
+          this._extensions = [];
+          this._protocolHandlers = {};
+        }
+        register(fn) { this.cleanups.push(fn); }
+        registerEvent(ref) { if (typeof ref === "function") this.register(ref); }
+        registerDomEvent() {}
+        registerEditorSuggest() {}
+        registerView(id, fn) { this._views[id] = fn; }
+        addRibbonIcon() {}
+        addSettingTab(tab) { this._settingTab = tab; }
+        registerEditorExtension(ext) { this._extensions.push(ext); }
+        registerMarkdownPostProcessor() {}
+        addCommand(cmd) { this._commands.push(cmd); }
+        registerObsidianProtocolHandler(action, fn) { this._protocolHandlers[action] = fn; }
+        registerInterval(id) { this.register(() => clearInterval(id)); }
+      },
+      Notice: class { constructor(m) { this.message = m; notices.push(String(m)); } hide() {} },
+      MarkdownView: class {},
+      MarkdownRenderChild: class { constructor(e) { this.el = e; } },
+      Menu: class { addSeparator() { return this; } addItem() { return this; } showAtMouseEvent() {} showAtPosition() {} },
+      ItemView: class { constructor(l) { Object.assign(this, l); this.contentEl = new FakeElement("div", {}, envDom.doc); } },
+      PluginSettingTab: class { constructor(a, p) { this.app = a; this.plugin = p; this.containerEl = new FakeElement("div", {}, envDom.doc); } },
+      Modal: class {
+        constructor(a) {
+          this.app = a;
+          this.contentEl = new FakeElement("div", {}, envDom.doc);
+          this.modalEl = new FakeElement("div", {}, envDom.doc);
+          this.scope = { register() {} };
+        }
+        open() { openedModals.push(this); this.onOpen?.(); }
+        close() { this.onClose?.(); }
+      },
+      Setting: class {},
+      FuzzySuggestModal: class {},
+      EditorSuggest: class {},
+      Component: class { load() { return this; } unload() {} },
+      MarkdownRenderer: { async render(_app, md, el) { el.textContent = String(md || ""); } },
+      editorInfoField: {},
+      setIcon(el) { if (el) el.dataset.icon = "1"; },
+      requestUrl: async () => { throw new Error("stub"); },
+    });
+    const makeCmRuntime = () => ({
+      Decoration: { widget: (s) => s, line: (s) => s, mark: (s) => s, replace: (s) => s, set: (s) => s || [], none: [] },
+      WidgetType: class {},
+      ViewPlugin: { fromClass: (c) => c },
+      EditorView: { domEventHandlers: (h) => h, decorations: { from: (f) => f }, atomicRanges: { of: (f) => f } },
+      RangeSetBuilder: class { add() {} finish() { return []; } },
+      StateEffect: { define: () => ({ of: (v) => ({ is: () => false, value: v }) }) },
+      StateField: { define: (s) => s },
+      EditorState: { transactionFilter: { of: (f) => f } },
+      Prec: { low: (x) => x, high: (x) => x, highest: (x) => x },
+      foldedRanges: () => ({ iter() {}, between() {} }),
+      foldEffect: { of: (v) => ({ is: () => false, value: v }) },
+      unfoldEffect: { of: (v) => ({ is: () => false, value: v }) },
+      syntaxTree: () => ({ iterate() {}, resolveInner: () => null }),
+    });
+
+    Module._load = function (request) {
+      if (request === "obsidian") return makeObsRuntime();
+      if (request.startsWith("@codemirror/")) return makeCmRuntime();
+      return origLoad.apply(this, arguments);
+    };
+
+    const req = createRequire(import.meta.url);
+    const tempMainCjs = path.join(vaultRoot, "main.cjs");
+    fs.copyFileSync(path.join(ROOT, "main.js"), tempMainCjs);
+    const mod = req(tempMainCjs);
+    const AgentDeckPlugin = mod.default || mod;
+
+    const customEntries = [
+      { id: "corp-gen", name: "Corp Gen", format: "claude-jsonl", path: genDir, color: "#5b7cfa", enabled: true }, // intentional format mismatch first
+      { id: "corp-cc", name: "Corp CC", format: "claude-jsonl", path: ccRoot, color: "#0d9488", enabled: true },
+      { id: "corp-zst", name: "Corp Zst", format: "generic-jsonl", path: zstDir, color: "#d97706", enabled: true },
+      { id: "corp-qw", name: "Corp QW", format: "opencode-sqlite", path: qwDir, color: "#7c3aed", enabled: true },
+      { id: "corp-many", name: "Corp Many", format: "generic-jsonl", path: manyDir, color: "#db2777", enabled: true },
+      { id: "corp-late", name: "Corp Late", format: "generic-jsonl", path: lateDir, color: "#0284c7", enabled: true },
+    ];
+    const builtinOff = Object.fromEntries(BUILTIN_AGENT_IDS.map((id) => [id, false]));
+    const customOn = Object.fromEntries(customEntries.map((e) => [e.id, true]));
+    const initialData = {
+      showMenuBar: false,
+      importNautilus: false,
+      updateCheck: false,
+      harnessesDetected: { version: 99, detected: {} },
+      primaryAgentsInitialized: true,
+      primaryAgents: [],
+      menuBarAgentScope: "all",
+      agents: { ...builtinOff, ...customOn },
+      customTrackingAgents: customEntries,
+    };
+    const dataFile = path.join(pluginDir, "data.json");
+    fs.writeFileSync(dataFile, JSON.stringify(initialData), "utf8");
+
+    const bootPlugin = async () => {
+      const app = createDiskVaultApp(vaultRoot);
+      app.commands = { commands: {} };
+      const manifest = { id: "agent-deck", version: "1.19.0", dir: ".obsidian/plugins/agent-deck" };
+      const p = new AgentDeckPlugin(app, manifest);
+      p.loadData = async () => JSON.parse(fs.readFileSync(dataFile, "utf8"));
+      p.saveData = async (data) => { fs.writeFileSync(dataFile, JSON.stringify(data), "utf8"); };
+      p._enableScanWorker = true;
+      p._stateDbPath = path.join(agentDeckHome, "state.sqlite");
+      await p.onload();
+      for (const fn of app._layoutCbs.splice(0)) fn();
+      await p._usageReady;
+      await new Promise((r) => setTimeout(r, 20));
+      return p;
+    };
+
+    plugin1 = await bootPlugin();
+    plugin1.usage.lastScan = Date.now() - 5000;
+    await plugin1.scanNow(true);
+
+    // Embedded worker materialized + state.sqlite created + 0 errors
+    assert.ok(fs.readdirSync(agentDeckHome).some((f) => /^scan-worker\.[a-f0-9]+\.cjs$/.test(f)));
+    assert.ok(fs.existsSync(path.join(agentDeckHome, "state.sqlite")));
+    assert.equal(plugin1.usage.errors.length, 0);
+
+    // Depth-7 Claude-3p (audit.jsonl & Cache/noise.jsonl skipped), .jsonl.zst, and SQLite (auth.db ignored)
+    assert.equal(plugin1.usage.meta.get("deep-cc-1")?.state, "wait");
+    assert.equal(plugin1.usage.meta.get("deep-cc-1")?.out, 123);
+    assert.equal(plugin1.usage.meta.get("deep-cc-1")?.cached, 456);
+    assert.equal(plugin1.usage.files.has(path.join(ccSessDir, "audit.jsonl")), false);
+    assert.equal(plugin1.usage.files.has(path.join(ccCacheDir, "noise.jsonl")), false);
+    assert.equal(plugin1.usage.meta.get("zst-1")?.out, 44);
+    assert.equal(plugin1.usage.meta.get("qw-e2e-1")?.out, 55);
+    assert.equal(plugin1.usage.meta.has("sess-A"), false);
+    assert.equal(plugin1.usage.meta.has("sess-B"), false);
+
+    // Settings Record Tab DOM: 50+ diagnostic & Edit -> persist() calls scanNow(true)
+    const tab1 = plugin1._settingTab;
+    tab1.tab = "record";
+    tab1.display();
+    const diagTexts = [...tab1.containerEl.querySelectorAll(".ad-custom-track__diag")].map((el) => el.textContent);
+    assert.ok(diagTexts.some((txt) => txt.includes("50+")), "Settings DOM displays 50+ for >50 files");
+
+    const scanStarted1 = [];
+    const scanCompleted1 = [];
+    plugin1.bus.on("scan:started", (ev) => scanStarted1.push(ev));
+    plugin1.bus.on("scan:completed", (ev) => scanCompleted1.push(ev));
+
+    const corpGenRow = [...tab1.containerEl.querySelectorAll(".ad-custom-acp__item")]
+      .find((el) => el.querySelector(".ad-delegate-pill")?.textContent === "corp-gen");
+    assert.ok(corpGenRow, "corp-gen row rendered in Settings");
+    const editBtn = [...corpGenRow.querySelectorAll("button")].find((b) => b.textContent === "编辑");
+    assert.ok(editBtn);
+    openedModals.length = 0;
+    editBtn.click();
+    const editModal = openedModals.at(-1);
+    assert.ok(editModal, "CustomTrackingAgentModal opened");
+    const fmtSelect = editModal.contentEl.querySelector("select.ad-select");
+    assert.ok(fmtSelect);
+    fmtSelect.value = "generic-jsonl";
+    fmtSelect.dispatchEvent({ type: "change" });
+    const saveBtn = [...editModal.contentEl.querySelectorAll("button")].find((b) => b.textContent === "保存");
+    assert.ok(saveBtn);
+    saveBtn.click();
+
+    assert.ok(await waitFor(() => scanStarted1.some((e) => e.force === true)), "persist() triggered scanNow(true)");
+    assert.ok(await waitFor(() => scanCompleted1.length >= scanStarted1.length), "persist() scanNow(true) completed");
+
+    assert.equal(plugin1.usage.meta.get("sess-A")?.cwd, "/repo/alpha");
+    assert.equal(plugin1.usage.meta.get("sess-A")?.turns, 1);
+    assert.equal(plugin1.usage.meta.get("sess-B")?.cwd, "/repo/beta");
+    assert.equal(plugin1.usage.meta.get("sess-B")?.turns, 1);
+    const liveIds = new Set(plugin1.usage.liveSessions({ hours: 24 }).map((s) => s.sid));
+    assert.ok(liveIds.has("sess-A") && liveIds.has("sess-B"));
+
+    const today = plugin1.store.get(dayKeyToday(plugin1.settings));
+    assert.equal(today?.by?.["corp-gen"]?.out, 40);
+    assert.equal(today?.by?.["corp-cc"]?.out, 123);
+    assert.equal(today?.by?.["corp-zst"]?.out, 44);
+    assert.equal(today?.by?.["corp-qw"]?.out, 55);
+
+    // Late-created directory watcher attach + live fs.watch detection
+    const genWatcherBefore = plugin1._customTrackingWatchers?.get("corp-gen");
+    assert.ok(genWatcherBefore, "corp-gen watcher active");
+    assert.equal(plugin1._customTrackingWatchers?.has("corp-late"), false);
+    fs.mkdirSync(lateDir, { recursive: true });
+    await plugin1.scanNow(false);
+    assert.equal(plugin1._customTrackingWatchers?.get("corp-gen"), genWatcherBefore, "existing watcher not churned");
+    assert.equal(plugin1._customTrackingWatchers?.has("corp-late"), true, "late-created dir gets watcher");
+
+    fs.writeFileSync(path.join(lateDir, "live-1.jsonl"), [
+      JSON.stringify({ sid: "live-watch-1", role: "user", text: "实时监听测试", at: Date.now() }),
+      JSON.stringify({ sid: "live-watch-1", role: "assistant", text: "实时监听收到", at: Date.now() + 50, outTok: 7 }),
+    ].join("\n") + "\n");
+    assert.ok(await waitFor(() => plugin1.usage.meta.has("live-watch-1"), { timeoutMs: 4000 }), "fs.watch + worker picked up live-watch-1");
+
+    // Protocol handler + openSession + ConversationModal DOM (no "在客户端打开")
+    const assertConvModal = async (expectedTexts, forbiddenTexts = []) => {
+      const modal = plugin1.conversationModal;
+      assert.ok(modal, "ConversationModal opened");
+      const ok = await waitFor(() => {
+        const txt = modal.contentEl.querySelector(".ad-conversation__messages")?.textContent || "";
+        return expectedTexts.every((t) => txt.includes(t));
+      });
+      assert.ok(ok, `ConversationModal rendered ${expectedTexts.join(", ")}`);
+      const msgTxt = modal.contentEl.querySelector(".ad-conversation__messages")?.textContent || "";
+      for (const bad of forbiddenTexts) assert.equal(msgTxt.includes(bad), false, `ConversationModal must not leak ${bad}`);
+      const btnTexts = [...modal.contentEl.querySelectorAll("button")].map((b) => b.textContent);
+      assert.equal(btnTexts.some((t) => t.includes("在客户端打开")), false, "custom tracking hides 在客户端打开");
+    };
+
+    syncCustomTrackingRegistry([{ id: "corp-gen", name: "Corp Gen", format: "generic-jsonl", path: genDir }]);
+    const jLine = linkLine("  ", "corp-gen", "Alpha", "sess-A");
+    const parsedLink = parseLink(jLine);
+    syncCustomTrackingRegistry([]);
+    assert.deepEqual(parsedLink, { agent: "corp-gen", sid: "sess-A", title: "Alpha" });
+    await plugin1._protocolHandlers["agent-deck"]({ do: "open", agent: parsedLink.agent, sid: parsedLink.sid });
+    await assertConvModal(["问Alpha", "答Alpha"], ["问Beta"]);
+
+    assert.equal(plugin1.openSession("corp-gen", "sess-B", "custom"), true);
+    await assertConvModal(["问Beta", "答Beta"], ["问Alpha"]);
+    assert.equal(plugin1.openSession("corp-cc", "deep-cc-1", "custom"), true);
+    await assertConvModal(["深层回答"]);
+    assert.equal(plugin1.openSession("corp-zst", "zst-1", "custom"), true);
+    await assertConvModal(["压缩回答"]);
+    assert.equal(plugin1.openSession("corp-qw", "qw-e2e-1", "custom"), true);
+    await assertConvModal(["库回答"]);
+
+    // MenuBar snapshot + full Swift JSONDecoder check
+    const mb = plugin1.buildMenuBarState();
+    for (const id of ["corp-gen", "corp-cc", "corp-zst", "corp-qw"]) {
+      const ag = mb.agents.find((a) => a.id === id);
+      assert.ok(ag && typeof ag.glyph === "string" && ag.glyph.length > 0, `menubar agent ${id} has glyph`);
+    }
+    const mbSessA = mb.sessions.find((s) => s.sid === "sess-A");
+    const mbSessB = mb.sessions.find((s) => s.sid === "sess-B");
+    assert.ok(mbSessA && mbSessA.glyph && mbSessA.url.includes("obsidian://agent-deck?do=open&agent=corp-gen&sid=sess-A"));
+    assert.ok(mbSessB && mbSessB.glyph && mbSessB.url.includes("obsidian://agent-deck?do=open&agent=corp-gen&sid=sess-B"));
+
+    if (process.platform === "darwin" && fs.existsSync("/usr/bin/swift")) {
+      const mbFile = path.join(vaultRoot, "menubar.json");
+      const swiftFile = path.join(vaultRoot, "decode.swift");
+      fs.writeFileSync(mbFile, JSON.stringify(mb), "utf8");
+      fs.writeFileSync(swiftFile, `
+import Foundation
+struct MenuSession: Decodable {
+  let id: String; let sid: String?; let pinned: Bool?; let agent: String; let agentName: String
+  let agentShort: String?; let color: String; let glyph: String; let title: String; let detail: String
+  let state: String; let stateLabel: String; let primary: Bool; let url: String?; let copy: String?
+  let keyword: String?; let keywordLabel: String?; let project: String?; let step: String?; let ago: String?
+}
+struct MenuGroup: Decodable {
+  let id: String; let name: String; let tone: String?; let attention: Bool?
+  let running: Int?; let waiting: Int?; let issue: Int?; let agents: [String]?; let sessions: [MenuSession]
+}
+struct MenuAgent: Decodable {
+  let id: String; let short: String; let name: String; let color: String; let glyph: String
+  let running: Int; let waiting: Int; let primary: Bool; let today: String?
+}
+struct MenuStat: Decodable { let label: String; let value: String }
+struct MenuState: Decodable {
+  let updatedAt: Double; let short: String; let summary: String; let usage: String?; let hotkey: String?
+  let running: Int; let waiting: Int; let nowGroupBy: String?; let projectGroups: [MenuGroup]?
+  let statusGroups: [MenuGroup]?; let sessions: [MenuSession]; let agents: [MenuAgent]?
+  let stats: [MenuStat]?; let labels: [String: String]?
+}
+let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let state = try JSONDecoder().decode(MenuState.self, from: data)
+assert(state.sessions.contains(where: { $0.sid == "sess-A" }) && state.sessions.contains(where: { $0.sid == "sess-B" }))
+print("SWIFT_DECODE_OK")
+`, "utf8");
+      const out = execFileSync("/usr/bin/swift", [swiftFile, mbFile], { encoding: "utf8" }).trim();
+      assert.equal(out, "SWIFT_DECODE_OK");
+    }
+
+    // Verify state.sqlite stores USAGE_CACHE_VERSION = 36 & cold restart hydrates cleanly
+    await cleanupPlugin(plugin1);
+    plugin1 = null;
+
+    const db = new DatabaseSync(path.join(agentDeckHome, "state.sqlite"), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT value_json FROM usage_kv WHERE k = 'v' LIMIT 1").get();
+      assert.equal(JSON.parse(row.value_json), 36);
+    } finally {
+      db.close();
+    }
+
+    plugin2 = await bootPlugin();
+    for (const sid of ["sess-A", "sess-B", "deep-cc-1", "zst-1", "qw-e2e-1", "live-watch-1"]) {
+      assert.equal(plugin2.usage.meta.has(sid), true, `cold restart hydrated ${sid}`);
+    }
+    assert.ok(plugin2.usage.files.get(multiGenFile)?.lives instanceof Map);
+
+    // Delete corp-gen via Settings Record Tab DOM -> persist() purges sessions & files
+    const scanStarted2 = [];
+    const scanCompleted2 = [];
+    plugin2.bus.on("scan:started", (ev) => scanStarted2.push(ev));
+    plugin2.bus.on("scan:completed", (ev) => scanCompleted2.push(ev));
+    const tab2 = plugin2._settingTab;
+    tab2.tab = "record";
+    tab2.display();
+    const row2 = [...tab2.containerEl.querySelectorAll(".ad-custom-acp__item")]
+      .find((el) => el.querySelector(".ad-delegate-pill")?.textContent === "corp-gen");
+    assert.ok(row2);
+    const delBtn = [...row2.querySelectorAll("button")].find((b) => b.textContent === "删除");
+    assert.ok(delBtn);
+    delBtn.click();
+
+    assert.ok(await waitFor(() => scanStarted2.some((e) => e.force === true)), "delete persist() triggered scanNow(true)");
+    assert.ok(await waitFor(() => scanCompleted2.length >= scanStarted2.length), "delete persist() scanNow(true) completed");
+
+    assert.equal(plugin2.usage.meta.has("sess-A"), false);
+    assert.equal(plugin2.usage.meta.has("sess-B"), false);
+    assert.equal(plugin2.usage.files.has(multiGenFile), false);
+    assert.equal(plugin2.usage.meta.has("deep-cc-1"), true);
+  } finally {
+    syncCustomTrackingRegistry([]);
+    await cleanupPlugin(plugin1);
+    await cleanupPlugin(plugin2);
+    Module._load = origLoad;
+    if (prevAgentDeckHome === undefined) delete process.env.AGENT_DECK_HOME;
+    else process.env.AGENT_DECK_HOME = prevAgentDeckHome;
+    fs.rmSync(vaultRoot, { recursive: true, force: true });
   }
 });

@@ -162,27 +162,51 @@ export function applyTaskTool(fc, name, input, callId = "") {
   return buildTaskTodo(tk);
 }
 
-export function startRound(fc, ms, rawAsk, key = "", live = null) {
-  if (!fc.rounds) fc.rounds = { seen: new Set(), list: [] };
-  if (key && fc.rounds.seen.has(key)) return fc.rounds.list.length;
-  if (key) fc.rounds.seen.add(key);
-  const ask = cleanUserPrompt(rawAsk).replace(/\s+/g, " ").trim().slice(0, 1000);
-  if (!ask) return fc.rounds.list.length;
-  const last = fc.rounds.list[fc.rounds.list.length - 1];
-  if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return fc.rounds.list.length;
-  fc.rounds.list.push({ n: fc.rounds.list.length + 1, at: ms, doneAt: 0, ask, said: "" });
-  // 新的一轮从空白开始：上一轮最后那句话不能漏进这一轮的结论里。
-  if (live) live.lastText = "";
-  return fc.rounds.list.length;
+function roundsBucketFor(fc, sid = "") {
+  const cleanSid = String(sid || "").trim();
+  if (!cleanSid || (!fc.roundsBySid && (!fc.roundsSid || fc.roundsSid === cleanSid))) {
+    if (cleanSid && !fc.roundsSid) fc.roundsSid = cleanSid;
+    return (fc.rounds ||= { seen: new Set(), list: [] });
+  }
+  if (!fc.roundsBySid) {
+    fc.roundsBySid = new Map();
+    if (fc.roundsSid && fc.rounds) fc.roundsBySid.set(fc.roundsSid, fc.rounds);
+  }
+  let bucket = fc.roundsBySid.get(cleanSid);
+  if (!bucket) fc.roundsBySid.set(cleanSid, bucket = { seen: new Set(), list: [] });
+  return bucket;
 }
 
-export function finishRound(fc, ms, said, isWait = false) {
-  if (!fc.rounds || !fc.rounds.list.length) {
+export function roundsListFor(fc, sid = "") {
+  const cleanSid = String(sid || "").trim();
+  if (fc?.roundsBySid) return cleanSid ? (fc.roundsBySid.get(cleanSid)?.list || []) : [];
+  if (!fc?.rounds) return [];
+  if (cleanSid && fc.roundsSid && fc.roundsSid !== cleanSid) return [];
+  return fc.rounds.list || [];
+}
+
+export function startRound(fc, ms, rawAsk, key = "", live = null, sid = live?.sid || "") {
+  const bucket = roundsBucketFor(fc, sid);
+  if (key && bucket.seen.has(key)) return bucket.list.length;
+  if (key) bucket.seen.add(key);
+  const ask = cleanUserPrompt(rawAsk).replace(/\s+/g, " ").trim().slice(0, 1000);
+  if (!ask) return bucket.list.length;
+  const last = bucket.list[bucket.list.length - 1];
+  if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return bucket.list.length;
+  bucket.list.push({ n: bucket.list.length + 1, at: ms, doneAt: 0, ask, said: "" });
+  // 新的一轮从空白开始：上一轮最后那句话不能漏进这一轮的结论里。
+  if (live) live.lastText = "";
+  return bucket.list.length;
+}
+
+export function finishRound(fc, ms, said, isWait = false, sid = "") {
+  const bucket = roundsBucketFor(fc, sid);
+  if (!bucket.list.length) {
     if (!said || !String(said).trim()) return;
-    fc.rounds = { seen: new Set(), list: [{ n: 1, at: ms, doneAt: isWait ? ms : 0, ask: "", said: String(said).trim() }] };
+    bucket.list.push({ n: 1, at: ms, doneAt: isWait ? ms : 0, ask: "", said: String(said).trim() });
     return;
   }
-  const cur = fc.rounds.list[fc.rounds.list.length - 1];
+  const cur = bucket.list[bucket.list.length - 1];
   if (said && String(said).trim()) cur.said = String(said).trim();
   if (isWait && ms >= cur.at) cur.doneAt = ms;
 }
@@ -214,14 +238,21 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   if (d.type !== "assistant" && d.type !== "user") return;
   const ms = Date.parse(d.timestamp);
   if (!ms || usage.stale(fc.agent, ms)) return;
-  fc.sid = d.sessionId || d.session_id || fc.sid;
-  fc.cwd = d.cwd || fc.cwd;
-  fc.app = d.entrypoint || fc.app || (fc.agent === "qoder" ? "cli" : "");
-  const sid = fc.sid;
-  const { key, day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd, fc.app);
+  const sid = d.sessionId || d.session_id || fc.sid;
+  if (!sid) return;
+  const isMulti = Boolean(fc.lives?.size || (fc.live && fc.live.sid && fc.live.sid !== sid));
+  const prevLive = isMulti ? fc.lives?.get(sid) : fc.live;
+  const effCwd = d.cwd || prevLive?.cwd || (isMulti ? "" : fc.cwd) || "";
+  const effApp = d.entrypoint || prevLive?.app || (isMulti ? "" : fc.app) || (fc.agent === "qoder" ? "cli" : "");
+  fc.sid = sid;
+  if (!isMulti) {
+    fc.cwd = effCwd;
+    fc.app = effApp;
+  }
+  const { key, day, s } = usage.touchSess(fc, touched, ms, sid, effCwd, effApp);
   const v = usage.liveOf(fc, sid, ms);
   v.title = usage.titles.get(sid) || fc.titles.get(sid) || v.title;
-  v.cwd = fc.cwd; v.app = fc.app;
+  v.cwd = effCwd; v.app = effApp;
   if (d.type === "assistant" && d.message) {
     const model = d.message.model && d.message.model !== "unknown" ? d.message.model : "";
     if (model) v.model = model;
@@ -241,9 +272,9 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     v.state = stop === "end_turn" || stop === "stop_sequence" ? "wait" : "run";
     if (v.state === "wait") v.step = "";
     if (!d.isSidechain) {
-      finishRound(fc, ms, v.lastText, v.state === "wait");
-      v.turns = fc.rounds ? fc.rounds.list.length : 0;
-      v.rounds = fc.rounds ? fc.rounds.list : [];
+      finishRound(fc, ms, v.lastText, v.state === "wait", sid);
+      v.rounds = roundsListFor(fc, sid);
+      v.turns = v.rounds.length;
     }
     const u = d.message.usage;
     if (!d.isSidechain) {
@@ -261,7 +292,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
         ms,
         s,
         v,
-        app: fc.app,
+        app: effApp,
       });
     }
   } else if (d.type === "user" && !d.isSidechain) {
@@ -275,12 +306,12 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     }
     if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && isPromptText(text)) {
       day.prompts++;
-      startRound(fc, ms, text, d.uuid || String(ms), v);
-      v.turns = fc.rounds ? fc.rounds.list.length : 0;
-      v.rounds = fc.rounds ? fc.rounds.list : [];
+      startRound(fc, ms, text, d.uuid || String(ms), v, sid);
+      v.rounds = roundsListFor(fc, sid);
+      v.turns = v.rounds.length;
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
       v.state = "run";
-      usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: fc.app, lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: v.state, todo: v.todo, turns: v.turns, rounds: v.rounds });
+      usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: effCwd, app: effApp, lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: v.state, todo: v.todo, turns: v.turns, rounds: v.rounds });
     }
   }
 }

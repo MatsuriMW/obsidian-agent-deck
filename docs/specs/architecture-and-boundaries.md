@@ -96,7 +96,7 @@
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()`（均带重载窗口空防护；`spiralUsageSnapshot()` 统一将内部基于 `dayCutoff` 偏移的 `segs` 还原为以自然日零点为原点的分钟坐标并跳过 `imported === "nautilus"` 历史天）。
 - **Markdown 产物与持久化版本**：
   - 库内 Markdown 产物：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
-  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 2`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 6`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 3`）、回退 `~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 35`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 4`，统一 `doc_meta` + FTS5）。详情见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
+  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 2`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 6`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 3`）、回退 `~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 36`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 4`，统一 `doc_meta` + FTS5）。详情见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
 
 ## 5. 二十二家内置 Agent 能力边界
 

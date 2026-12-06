@@ -52,7 +52,7 @@ export function summarizeDay(usage, key) {
   const asked = {};
   let prompts = 0;
   for (const fc of usage.files.values()) {
-    if (fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) continue;
+    if (!fc.lives?.size && fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) continue;
     for (const [sid, title] of fc.titles) {
       if (usage.clientTitles.has(sid) && !usage.titles.has(sid) && !usage.customTitles.has(sid) && title && !isPlaceholderClientTitle(title)) {
         usage.titles.set(sid, title);
@@ -119,7 +119,7 @@ export function summarizeDay(usage, key) {
   res.wall = Math.round(res.segs.reduce((n, [a, b]) => n + b - a, 0));
   const seen = new Set();
   for (const fc of usage.files.values()) {
-    if ((fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) || !fc.days.has(key)) continue;
+    if ((!fc.lives?.size && fc.sid && usage.delegatedOwnerOf(fc.sid, fc.agent)) || !fc.days.has(key)) continue;
     for (const [id, m] of fc.msgs) {
       if (m.key !== key || seen.has(id) || usage.delegatedOwnerOf(m.sid, fc.agent)) continue;
       seen.add(id);
@@ -164,42 +164,44 @@ export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
   const seen = new Set();
   const now = Date.now();
   for (const fc of usage.files.values()) {
-    const v = fc.live;
-    if (!v || !v.at || v.at < since) continue;
-    const sid = fc.sid;
-    if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
-    const claude = fc.agent === "claude";
-    if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
-    const meta = usage.meta.get(sid) || {};
-    const live = { ...v };
-    if (claude) {
-      live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
-      live.quiet = live.state === "quiet";
-      if (live.state !== v.state) live.step = "";
-    } else {
-      cleanLive(live, now);
-      if (live.quiet && live.state === "run") live.state = "quiet";
-      if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
+    const liveList = fc.lives?.size ? [...fc.lives.values()] : (fc.live ? [fc.live] : []);
+    for (const v of liveList) {
+      if (!v || !v.at || v.at < since) continue;
+      const sid = v.sid || fc.sid;
+      if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
+      const claude = fc.agent === "claude";
+      if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
+      const meta = usage.meta.get(sid) || {};
+      const live = { ...v };
+      if (claude) {
+        live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
+        live.quiet = live.state === "quiet";
+        if (live.state !== v.state) live.step = "";
+      } else {
+        cleanLive(live, now);
+        if (live.quiet && live.state === "run") live.state = "quiet";
+        if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
+      }
+      seen.add(sid);
+      if (meta.parentSid) {
+        const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
+        if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
+        if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
+      }
+      out.push({
+        ...meta,
+        ...live,
+        sid,
+        agent: fc.agent,
+        cwd: v.cwd || (fc.lives?.size ? "" : fc.cwd),
+        app: v.app || fc.app,
+        title: usage.titles.get(sid) || v.title || meta.title || "",
+        clientTitle: usage.hasClientTitle(sid),
+        model: v.model || meta.model || "",
+        tokens: (meta.out || 0) + (meta.fresh || 0),
+        lastAt: v.at,
+      });
     }
-    seen.add(sid);
-    if (meta.parentSid) {
-      const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
-      if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
-      if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
-    }
-    out.push({
-      ...meta,
-      ...live,
-      sid,
-      agent: fc.agent,
-      cwd: v.cwd || fc.cwd,
-      app: v.app || fc.app,
-      title: usage.titles.get(sid) || v.title || meta.title || "",
-      clientTitle: usage.hasClientTitle(sid),
-      model: v.model || meta.model || "",
-      tokens: (meta.out || 0) + (meta.fresh || 0),
-      lastAt: v.at,
-    });
   }
   return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
 }
