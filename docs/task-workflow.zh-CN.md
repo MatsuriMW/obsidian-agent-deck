@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.20.3 · 三语功能示例图片切换 jsDelivr WebP 加速（2026-12-07）
+
+- **核心改动**：将 `src/welcome-demo.js` 中/繁/英三语示例的 10 张配图从 `raw.githubusercontent.com` 统一迁至 `https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/*.webp`（超 `1600px` 等比缩放、`cwebp -q 84` 压缩，`3710 KB → 860 KB`、单张 `≤ 171.5 KB`）；保留 `assets/` 原图并在 `scripts/lint-arch.mjs` 新增 `LEGACY_SHOWCASE_ASSETS` 兼容旧版示例笔记，更新 `test/showcase-flows.test.mjs` 与 `test/lint-rules.test.mjs`。
+- **门禁覆盖**：macOS `npm run lint`、`npm test`（`141` 套全通）、`npm run eval`、`npm run build`、`npm run check:deploy` 与主库热重载 / 示例刷新实测通过，将经 GitHub Actions（含 `windows-latest`）跑通后发版。
+
 ### 1.20.2 · Windows 全栈兼容与魔改客户端检测追踪加固（2026-12-07）
 
 - **核心改动**：在 L0 `src/platform.js` 统一收口 EOL/BOM/`PATH`/FS/保留文件名原语并由上层复用，加固全链路 Windows CRLF、驱动器大小写、`file://`、`\\?\`、`sqlite3.exe`、`.cmd` 包装器、PowerShell UTF-8 BOM 及自定义追踪源与自定义 ACP（引号/环境变量展开、`EBWebView`/遗留 junction 过滤与防循环遍历、`C#` `#` 目录、大写 `.JSONL`、BOM+CRLF 对话）；同步抽离 `src/remote-ssh-config.js` 与 `src/adapters/transcript-usage-core.js`，示例笔记新增可折叠目录 Callout，并迁移独立测试与补充 `test/windows-compat.test.mjs`（`USAGE_CACHE_VERSION = 38`、CLI v22、MCP v21）。
@@ -22,11 +27,6 @@
 
 - **核心改动**：在 `src/sync.js` `JournalSync.autoKeywords` 新增 `canResumePaused` 恢复分支（`found.kw === "PAUSED" && rec.autoPaused && meta.state === "run"`），续聊恢复运行后 8 秒实时同步周期内立即翻回 `DOING` 并同步清理 `autoPaused`/`autoKw`/`parkedAt`/`fresh`/`doneHint` 且标脏持久化（保留空闲 `wait` 与手动暂停保护，覆写全 22 家 Agent）；同步更新中/繁/英三语示例笔记（`src/welcome-demo.js`），补全优先级、小写关键词、行内进度、待派发队列与定时任务实操区块，并新增 `test/autolog.test.mjs` 与 `test/showcase-flows.test.mjs` 回归断言。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`140` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check` 全通；主库 Obsidian `马自立` 完成热重载、`openWelcomeShowcase({ force: true })` 刷新及正在运行的 Antigravity 会话 `PAUSED -> DOING` 实时翻回实机验证（Windows / Linux 仍待实机）。
-
-### 1.20.0 · SSH 远端 8 家 CLI 只读追踪、按主机筛选与 Antigravity 回放修复（2026-12-06）
-
-- **核心改动**：新增 SSH 远端服务器只读追踪（`src/remote-ssh-sync.js`、`src/settings/remote-hosts.js`、`USAGE_CACHE_VERSION = 37`），复用 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 8 家 CLI（Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DSH，OpenCode / Hermes 采用 `sqlite3 .backup` WAL 安全快照），缓存至 `~/.agent-deck/remote-cache/<hostId>/` 并支持离线退避与删主机即清缓存；侧栏（现在 / 最近）与 Dashboard 支持按主机筛选、`<主机名>:<项目名>` 隔离与只读对话弹窗；在 `src/drivers/antigravity.js` 补齐 `parseAntigravityConversation` 修复本机与远端 `transcript.jsonl` 回放归档空白；修复 `.ad-seg.ad-seg--many` 弹窗换行与对比度样式；同步双语 README / Wiki、三语示例笔记及全套单测。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`140` 套，含 `test/remote-ssh-tracking.test.mjs` 7/7）、`npm run eval`、`npm run check:deploy`、`git diff --check` 全通；OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）+ Obsidian `demo-vault` 完成 8 家远端 CLI 探测、增量追加、WAL 同步、只读回放、弹窗排版与删主机清缓存实机回归；本机直发 Release 并同步 Wiki（缺 CI 构建来源证明；Windows / Linux SSH GUI 待测）。
 
 ## 当前未测空白（待后续实机验证）
 

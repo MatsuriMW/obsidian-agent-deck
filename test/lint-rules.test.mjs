@@ -247,8 +247,9 @@ test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversize
     fs.mkdirSync(path.join(tmpDir, "assets", "agents"), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, "src"), { recursive: true });
 
-    // Valid small referenced assets + allowlisted legacy GIF
+    // Valid small referenced assets + allowlisted legacy GIF + legacy showcase asset
     fs.writeFileSync(path.join(tmpDir, "assets", "hero.png"), Buffer.alloc(1024, 1));
+    fs.writeFileSync(path.join(tmpDir, "assets", "agents.png"), Buffer.alloc(512, 2));
     fs.writeFileSync(path.join(tmpDir, "assets", "agents", "claude.png"), Buffer.alloc(512, 2));
     fs.writeFileSync(path.join(tmpDir, "assets", "demo.gif"), Buffer.alloc(arch.ASSET_MAX_BYTES + 128, 3));
     fs.writeFileSync(

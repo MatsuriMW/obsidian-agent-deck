@@ -453,6 +453,11 @@ export const LEGACY_LARGE_ASSETS = new Set([
   "assets/demo.gif",
   "assets/ai-record-operations-demo.gif",
 ]);
+// Preserved on main so already-generated showcase notes from Agent Deck <= 1.20.2 keep loading raw GitHub URLs.
+export const LEGACY_SHOWCASE_ASSETS = new Set([
+  "assets/agents.png",
+  "assets/project-workbench.en.png",
+]);
 const FORBIDDEN_ASSET_VIDEO_RE = /\.(?:mp4|mov|mkv|webm|m4v|avi)$/i;
 const ASSET_REF_RE = /(?<![a-zA-Z0-9_-])assets\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g;
 
@@ -496,14 +501,6 @@ export function checkAssetHygiene(root = DEFAULT_ROOT) {
     for (const abs of walkJsFiles(srcDir)) {
       const code = fs.readFileSync(abs, "utf8");
       addRefsFromText(code);
-      if (path.basename(abs) === "welcome-demo.js") {
-        for (const m of code.matchAll(/\$\{RAW_BASE\}\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g)) {
-          referenced.add(`assets/${m[1]}`);
-        }
-        for (const m of code.matchAll(/\$\{IMG_BASE\}\/([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g)) {
-          referenced.add(`assets/shadow/${m[1]}`);
-        }
-      }
     }
   }
 
@@ -528,7 +525,7 @@ export function checkAssetHygiene(root = DEFAULT_ROOT) {
         `Asset size guardrail: ${rel} is ${(size / 1024).toFixed(1)}KB (limit ${(ASSET_MAX_BYTES / 1024).toFixed(0)}KB); compress to WebP or host on GitHub Releases.`,
       );
     }
-    if (!referenced.has(rel)) {
+    if (!referenced.has(rel) && !LEGACY_SHOWCASE_ASSETS.has(rel)) {
       errors.push(
         `Orphan asset: ${rel} is not referenced by src/, README, Wiki, or CHANGELOG; remove unused assets with trash to prevent repo bloat.`,
       );

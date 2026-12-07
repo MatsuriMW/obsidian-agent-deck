@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.3
+
+- **三语功能示例笔记图片统一 WebP 压缩与 jsDelivr CDN 加速（`src/welcome-demo.js`）**：将中/繁/英三语功能示例中的 10 张配图（每语种 8 处引用）从 `raw.githubusercontent.com` 迁移至 `https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/*.webp`（超 `1600px` 等比缩放、`cwebp -q 84 -alpha_q 90 -m 6 -sharp_yuv` 压缩，总大小 `3710 KB → 860 KB`，单张 `≤ 171.5 KB`），改善无代理环境下的加载速度；仓库 `assets/` 原图保持不动，并在 `scripts/lint-arch.mjs` 新增 `LEGACY_SHOWCASE_ASSETS` 兼容旧版（`<= 1.20.2`）已生成示例笔记，同步更新 `test/showcase-flows.test.mjs` 与 `test/lint-rules.test.mjs`。
+
 ## 1.20.2
 
 - **Windows 全栈路径 / CRLF / BOM / 编码 / SQLite 与子进程兼容加固（`USAGE_CACHE_VERSION = 38`、CLI v22、MCP v21）**：在 L0 `src/platform.js` 统一收口 `stripBom` / `detectEol` / `normalizeEol` / `splitLines` / `restoreEol` / `transformPreservingEol` / `unquoteWinPath` / `splitEnvPath` / `normalizeFsPath` / `toWinNativePath` / `stripControlChars` / `sanitizeWinPathSegment` 并由上层模块复用；修复 Windows CRLF 笔记往返、`C:` 大小写与保留文件名（`CON`/`PRN`/`AUX`/`NUL`/`COM*`/`LPT*`）、`file://` 与 `\\?\` 长路径前缀、归档哈希一致性、`sqlite3.exe` 发现与 BOM 处理、`runAgy` 短 prompt `.cmd` 包装器误切 `stream-json`、PowerShell/TeleAgent BOM 与回退及 Windows OpenSSH 提示文案。

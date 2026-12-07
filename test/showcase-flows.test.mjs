@@ -220,7 +220,19 @@ test("Showcase §4 bilingual Q&A parses cleanly and backticked example links are
 });
 
 test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real assets, and locale UI accuracy", () => {
-  const RAW_PREFIX = "https://raw.githubusercontent.com/MatsuriMW/obsidian-agent-deck/main/";
+  const CDN_PREFIX = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/";
+  const ASSET_SOURCE_MAP = {
+    "memory-graph-overview.webp": "assets/memory-graph-overview.png",
+    "memory-graph-detail.webp": "assets/memory-graph-detail.png",
+    "agents.webp": "assets/agents.png",
+    "project-workbench.webp": "assets/project-workbench.png",
+    "project-workbench.en.webp": "assets/project-workbench.en.png",
+    "fractal-board-views.webp": "assets/shadow/fractal-board-views.png",
+    "fractal-board-and-sidebar.en.webp": "assets/shadow/fractal-board-and-sidebar.en.png",
+    "ai-record-views.webp": "assets/shadow/ai-record-views.webp",
+    "ai-record-views.en.webp": "assets/shadow/ai-record-views.en.webp",
+    "memory-base.webp": "assets/shadow/memory-base.png",
+  };
   for (const lang of ["zh", "zh-TW", "en"]) {
     const md = M.buildShowcaseMarkdown(lang);
     const lines = md.split("\n");
@@ -236,12 +248,14 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
       assert.ok((grp.records || []).length >= 3, `${lang} AI record group ${key} has records`);
     }
 
+    assert.equal(md.includes("raw.githubusercontent.com"), false, `${lang} showcase must not use raw.githubusercontent.com`);
     const imgMatches = [...md.matchAll(/!\[[^\]]*\]\((https:\/\/[^)]+)\)/g)];
     assert.ok(imgMatches.length >= 6, `${lang} showcase contains expected visual assets`);
     for (const m of imgMatches) {
-      assert.ok(m[1].startsWith(RAW_PREFIX), `${lang} image URL uses repo raw base: ${m[1]}`);
-      const rel = m[1].slice(RAW_PREFIX.length).split("?")[0];
-      assert.ok(fs.existsSync(path.join(root, rel)), `${lang} image asset exists in repo: ${rel}`);
+      assert.ok(m[1].startsWith(CDN_PREFIX) && m[1].endsWith(".webp"), `${lang} image URL uses jsDelivr WebP CDN: ${m[1]}`);
+      const name = m[1].slice(CDN_PREFIX.length).split("?")[0];
+      const rel = ASSET_SOURCE_MAP[name];
+      assert.ok(rel && fs.existsSync(path.join(root, rel)), `${lang} image source asset exists in repo: ${name} -> ${rel}`);
     }
 
     assert.ok(!md.includes("🔗"), `${lang} showcase must not bind fake 🔗 session links`);
