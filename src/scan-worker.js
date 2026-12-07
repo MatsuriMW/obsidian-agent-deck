@@ -3,7 +3,7 @@
 // parse caches directly into `~/.agent-deck/state.sqlite`, returning only compact diffs.
 
 import { parentPort } from "node:worker_threads";
-import { AgentUsage } from "./readers.js";
+import { AgentUsage, collectRemoteHostDays } from "./readers.js";
 import { syncCustomAcpRegistry } from "./custom-acp.js";
 import { syncCustomTrackingRegistry } from "./custom-tracking.js";
 import { openLocalStateDb } from "./local-state-db.js";
@@ -82,6 +82,18 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson) {
   };
 }
 
+export function mergeRetainedRemoteDays(...sources) {
+  const merged = Object.create(null);
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const [hid, list] of Object.entries(src)) {
+      if (!Array.isArray(list) || !list.length) continue;
+      merged[hid] = [...new Set([...(merged[hid] || []), ...list])];
+    }
+  }
+  return merged;
+}
+
 if (parentPort) {
   let usage = null;
   const sentFileStamps = new Map();
@@ -117,7 +129,9 @@ if (parentPort) {
       const forceReset = Boolean(scanOpts?.force || cutoffChanged);
       syncCustomAcpRegistry(settings?.customAcpAgents || []);
       syncCustomTrackingRegistry(settings?.customTrackingAgents || []);
+      let prevWorkerRemoteDays = null;
       if (!usage || forceReset) {
+        if (forceReset && usage?.files?.size) prevWorkerRemoteDays = collectRemoteHostDays(usage.files);
         usage = new AgentUsage({ cfg, settings, historyAgents });
         sentFileStamps.clear();
         sentMetaJson.clear();
@@ -130,7 +144,13 @@ if (parentPort) {
         usage.historyAgents = historyAgents;
       }
 
-      const touched = await usage.scan(scanOpts);
+      let effectiveScanOpts = scanOpts;
+      if (forceReset && (prevWorkerRemoteDays || scanOpts?.retainedRemoteDays)) {
+        const merged = mergeRetainedRemoteDays(prevWorkerRemoteDays, scanOpts?.retainedRemoteDays);
+        if (Object.keys(merged).length) effectiveScanOpts = { ...scanOpts, retainedRemoteDays: merged };
+      }
+
+      const touched = await usage.scan(effectiveScanOpts);
       let persistedInWorker = false;
       if (stateDb?.isOpen?.() && usage.dirty) {
         persistedInWorker = saveUsageCacheSqlite(usage, stateDb);

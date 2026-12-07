@@ -8,10 +8,10 @@ import {
 } from "./constants.js";
 import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
-import { maybeSaveUsageCacheSqlite } from "./usage-cache.js";
+import { maybeSaveUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
-import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
+import { AgentUsage, collectRemoteHostDays, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
 import { syncModelGroups } from "./model-groups.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
@@ -115,6 +115,8 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
   if (resolveKernelContext(plugin).tracking._scanning || (resolveKernelContext(plugin).tracking._manualRescan && !manual)) return;
   resolveKernelContext(plugin).tracking._scanning = true;
   const _scanCtx = resolveKernelContext(plugin);
+  const trackingUsage = _scanCtx.tracking.usage;
+  let deferredInFlightDays = null;
   _scanCtx.bus?.emit(KERNEL_EVENTS.SCAN_STARTED, { agent: agent || "", force: Boolean(force), manual: Boolean(manual) });
   try {
     const fullScan = !agent && !days;
@@ -125,7 +127,9 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     // First scan after a load: paint what the last session stored before
     // walking the logs, so the panel is not blank for the whole scan.
     if (!resolveKernelContext(plugin).ui._painted) { resolveKernelContext(plugin).ui._painted = true; resolveKernelContext(plugin).ui.refreshUI(); }
+    let retainedRemoteDays = null;
     if (fullScan && (force || cutoffChanged)) {
+      retainedRemoteDays = collectRemoteHostDays(resolveKernelContext(plugin).tracking.usage.files);
       resolveKernelContext(plugin).tracking._rescanMeta = new Map(resolveKernelContext(plugin).tracking.usage.meta);
       resolveKernelContext(plugin).tracking.usage.files.clear();
       resolveKernelContext(plugin).tracking.usage.meta.clear();
@@ -138,12 +142,12 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     // A card scan must also recover non-primary history already skipped by
     // incremental parsing. Read it separately, then replace only those files.
     const scoped = !!(agent && days);
-    const trackingUsage = resolveKernelContext(plugin).tracking.usage;
     const usage = scoped ? new AgentUsage({ cfg: resolveKernelContext(plugin).host.settings, settings: { ...resolveKernelContext(plugin).host.settings, primaryAgents: [agent] } }) : trackingUsage;
     let touched = null;
     let clearedDays = new Set();
     let mainInvalidated = new Set();
     let persistedInWorker = false;
+    let forceFullSqliteSave = false;
     const canUseWorker = !scoped
       && Boolean(resolveKernelContext(plugin).tracking.scanWorker)
       && (!isTestRuntime() || Boolean(resolveKernelContext(plugin).tracking._enableScanWorker))
@@ -162,7 +166,13 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           cfg: cleanSettings,
           settings: cleanSettings,
           historyAgents: Array.isArray(usage.historyAgents) ? usage.historyAgents : [],
-          scanOpts: { since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) },
+          scanOpts: {
+            since,
+            agent,
+            strictSince: !!days,
+            force: Boolean(force || cutoffChanged),
+            ...(retainedRemoteDays && Object.keys(retainedRemoteDays).length ? { retainedRemoteDays } : {}),
+          },
           dbPath: resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.() ? resolveKernelContext(plugin).tracking.localStateDb.dbPath : "",
           cutoffChanged,
         });
@@ -185,6 +195,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
               upsertedMeta: (delta.upsertedMeta || []).filter(([, m]) => !staleHostIds.has(m?.remoteHost)),
               remoteHostStatus: (delta.remoteHostStatus || []).filter(([hid]) => !staleHostIds.has(hid)),
             };
+            if (workerRes.persistedInWorker) forceFullSqliteSave = true;
             workerPersisted = false;
             usage.dirty = true;
           }
@@ -204,8 +215,16 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       }
     }
     if (!touched) {
-      touched = await usage.scan({ since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) });
+      touched = await usage.scan({
+        since,
+        agent,
+        strictSince: !!days,
+        force: Boolean(force || cutoffChanged),
+        deferClearInvalidated: !scoped,
+        ...(retainedRemoteDays && Object.keys(retainedRemoteDays).length ? { retainedRemoteDays } : {}),
+      });
       clearedDays = new Set(usage.lastClearedDays || []);
+      if (!scoped && clearedDays.size) deferredInFlightDays = clearedDays;
     }
     for (const day of initialDays || []) touched.add(day);
     for (const day of clearedDays) touched.add(day);
@@ -231,12 +250,23 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (!scoped && mainInvalidated.size) {
       for (const day of mainInvalidated) trackingUsage._invalidatedDays?.delete?.(day);
     }
+    if (deferredInFlightDays?.size) {
+      for (const day of deferredInFlightDays) trackingUsage._inFlightInvalidatedDays?.delete?.(day);
+      deferredInFlightDays = null;
+    }
     resolveKernelContext(plugin).tracking.store.prune();
     resolveKernelContext(plugin).delegation.delegator.resolveHandoffs(resolveKernelContext(plugin).tracking.usage);
     resolveKernelContext(plugin).delegation.delegator.retryBackgroundResults?.();
     resolveKernelContext(plugin).delegation.syncWorkbenchWaves?.().catch((e) => console.error("[agent-deck] wave sync", e));
     if (resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.()) {
-      if (!persistedInWorker) maybeSaveUsageCacheSqlite(resolveKernelContext(plugin).tracking.usage, resolveKernelContext(plugin).tracking.localStateDb);
+      if (forceFullSqliteSave) {
+        trackingUsage._sqliteCacheKey = "";
+        trackingUsage._sqliteFileStamps = null;
+        trackingUsage._sqliteMetaJson = null;
+        saveUsageCacheSqlite(trackingUsage, resolveKernelContext(plugin).tracking.localStateDb);
+      } else if (!persistedInWorker) {
+        maybeSaveUsageCacheSqlite(trackingUsage, resolveKernelContext(plugin).tracking.localStateDb);
+      }
     } else {
       resolveKernelContext(plugin).tracking.usage.maybeSaveCache(resolveKernelContext(plugin).tracking.usageCacheFile);
     }
@@ -259,6 +289,13 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     console.error("[agent-deck] scan", e);
     resolveKernelContext(plugin).host.notice(t("扫描会话失败：{error}", { error: e && e.message || e }), 8000);
   } finally {
+    if (deferredInFlightDays?.size) {
+      for (const day of deferredInFlightDays) {
+        trackingUsage._inFlightInvalidatedDays?.delete?.(day);
+        trackingUsage._invalidatedDays?.add?.(day);
+      }
+      deferredInFlightDays = null;
+    }
     resolveKernelContext(plugin).tracking._rescanMeta = null;
     resolveKernelContext(plugin).tracking._scanning = false;
   }

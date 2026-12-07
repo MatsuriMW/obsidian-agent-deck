@@ -242,7 +242,7 @@ export default class AgentDeckPlugin extends Plugin {
           }
         }
         if (this._unloaded) return;
-        if (this.usage.dirty && !this.usage._invalidatedDays?.size && this.localStateDb?.isOpen?.()) {
+        if (this.usage.dirty && !(this.usage.hasPendingInvalidatedDays ? this.usage.hasPendingInvalidatedDays() : this.usage._invalidatedDays?.size) && this.localStateDb?.isOpen?.()) {
           if (saveUsageCacheSqlite(this.usage, this.localStateDb)) this.usage.dirty = false;
         }
         if (this.store.summary !== SUMMARY_VERSION) this.store.rebuild(this.usage);
@@ -308,7 +308,7 @@ export default class AgentDeckPlugin extends Plugin {
     if (this.journalSync) this.journalSync._stopped = true;
     if (this.isLocalTrackingEnabled() && this.store) { clearTimeout(this.store.saveTimer); if (this.store.dirty || this.store.saving) this.store.saveSync(); }
     else if (this.store) clearTimeout(this.store.saveTimer);
-    if (this.isLocalTrackingEnabled() && this.usage && !this.usage._invalidatedDays?.size && (this.usage.dirty || this.usage.saving)) {
+    if (this.isLocalTrackingEnabled() && this.usage && !(this.usage.hasPendingInvalidatedDays ? this.usage.hasPendingInvalidatedDays() : this.usage._invalidatedDays?.size) && (this.usage.dirty || this.usage.saving)) {
       if (this.localStateDb?.isOpen?.()) saveUsageCacheSqlite(this.usage, this.localStateDb);
       else this.usage.saveCacheSync(this.usageCacheFile);
     }

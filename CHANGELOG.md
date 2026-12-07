@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.5
+
+- **扫描失效可见性、强制重扫日期保留与 SQLite 缓存一致性**：`src/readers.js` 新增 `_inFlightInvalidatedDays` 与 `hasPendingInvalidatedDays()`，避免扫描等待期间卸载插件时提前落盘裁剪缓存，异常或提前卸载时自动回滚至 `_invalidatedDays`；`collectRemoteHostDays` 在强制全量扫描清空 `files` 前按主机保留远端日期键，仅对实际触发源重置的主机清理过期历史日（`src/scan-worker.js` 采用无原型 `Object.create(null)` 累加器避免 `constructor` 等合法主机 ID 冲突）；`src/scan-coordinator.js` 在 Worker 并发切源过滤后跳过 30 秒节流并清空 `_sqliteCacheKey`，立即强制全量 `reset: true` 重写 SQLite 缓存。
+- **SSH 远端追踪边界与设置页加固**：`src/remote-ssh-config.js` 支持两阶段迁移旧版回退到 `suggestRemoteHostId(host)` 的主机 ID（新配置保持严格校验，路径穿越 ID 保持跳过）；512 字符路径大小写冲突消歧时按同层余量安全截断 stem 且严格保留扩展名（无法同时容纳后缀与扩展名时返回未解冲突，避免剥离 `.jsonl` 漏扫）；`inspectDirPresence` 区分目录不存在、空目录与 `EACCES`/`EPERM` 不可读状态，不可读时拒绝当作空目录并上报 `verifyError`；`resolveRemoteHostSyncOutcome` 在单 Agent 同步（`onlyAgent`）时保留范围外已启用 Agent 的失败状态与 `manifest.rejected` 诊断；`src/remote-ssh-sync.js` 按实测帧头、正文、分隔换行、错误帧（`emit_err`）与 5 字节 `DONE`/`MORE` 终止符计入批次预算；`src/settings/remote-hosts.js` 弹窗重名校验改为比较规范化 ID（忽略大小写差异）。
+
 ## 1.20.4
 
 - **SSH 远端追踪协议与缓存安全加固（`REMOTE_MANIFEST_VERSION = 2`、`REMOTE_SSH_PROTOCOL_VERSION = 2`）**：OpenCode / Hermes 远端 SQLite 快照改为严格只读模式（`sqlite3 -readonly` / `python3` `mode=ro` URI）并显式上报超限与压缩失败；`ControlPath` 绑定主机 ID 与 Host 地址并按 UTF-8 字节长度校验 `%C` 上限与安全目录回退；新增 POSIX 分批预算（`48 MiB` / 最多 `8` 批）、远端/本地游标分离、`gunzipSync` `128 MiB` 解压上限、`manifest.rejected` 指数退避续传与队列公平调度；补齐旧版保留名/尾点主机 ID 自动迁移与缓存搬迁、未签名或非空无 manifest 镜像校验、大小写不敏感与 APFS NFD 路径冲突消歧、并发切源防护、`partial` 部分失败状态展示（同步三语文案）及切源清缓存失败阻断保护。

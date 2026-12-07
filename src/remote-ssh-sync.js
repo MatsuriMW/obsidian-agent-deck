@@ -22,7 +22,6 @@ import {
   isCaseInsensitiveDir,
   isSafeRelPath,
   listRemoteHosts,
-  markPendingRejectedAgents,
   normalizeFileCursor,
   normalizeRemoteHostEntry,
   prioritizeDeferredHosts,
@@ -32,6 +31,7 @@ import {
   remoteHostCacheDir,
   remoteHostSourceSignature,
   resolveMirrorRelPath,
+  resolveRemoteHostSyncOutcome,
   selectDueRejectedKey,
   serializeManifestForDisk,
   serializeManifestInput,
@@ -168,7 +168,7 @@ export function buildRemoteSyncScript({
     "  [ -f \"$TMPD/more\" ] && return 1",
     "  _cur=$(cat \"$TMPD/sent\" 2>/dev/null || echo 0)",
     "  case \"$_cur\" in ''|*[!0-9]*) _cur=0 ;; esac",
-    `  if [ "$_cur" -gt 0 ] && [ $((_cur + _need)) -gt ${cleanBatchBytes} ]; then`,
+    `  if [ "$_cur" -gt 0 ] && [ $((_cur + _need + 5)) -gt ${cleanBatchBytes} ]; then`,
     "    : > \"$TMPD/more\"",
     "    return 1",
     "  fi",
@@ -178,6 +178,13 @@ export function buildRemoteSyncScript({
     "  _cur=$(cat \"$TMPD/sent\" 2>/dev/null || echo 0)",
     "  case \"$_cur\" in ''|*[!0-9]*) _cur=0 ;; esac",
     "  echo $((_cur + $1)) > \"$TMPD/sent\"",
+    "}",
+    "emit_err() {",
+    "  _fmt=\"$1\"; shift",
+    "  printf \"E\\t${_fmt}\\n\" \"$@\" > \"$TMPD/hdr\"",
+    "  _elen=$(wc -c < \"$TMPD/hdr\" | tr -d ' ')",
+    "  can_fit_budget \"$_elen\" || return 0",
+    "  cat \"$TMPD/hdr\"; add_budget \"$_elen\"",
     "}",
     "expand_tilde() { case \"$1\" in '~') printf '%s' \"$HOME\" ;; '~/'*) printf '%s/%s' \"$HOME\" \"${1#~/}\" ;; *) printf '%s' \"$1\" ;; esac; }",
     "file_mtime() { date -r \"$1\" +%s 2>/dev/null || stat -c %Y \"$1\" 2>/dev/null || stat -f %m \"$1\" 2>/dev/null || echo 0; }",
@@ -193,14 +200,16 @@ export function buildRemoteSyncScript({
     "  _start=$_off",
     "  [ \"$_sz\" -lt \"$_off\" ] && _start=0",
     `  if [ $((_sz - _start)) -gt ${MAX_FRAME_BYTES} ]; then _start=$((_sz - ${MAX_FRAME_BYTES})); fi`,
-    "  can_fit_budget $((_sz - _start + 256)) || return 0",
+    "  _est=$((_sz - _start))",
+    "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_start\" \"$_est\" > \"$TMPD/hdr\"",
+    "  _hlen=$(wc -c < \"$TMPD/hdr\" | tr -d ' ')",
+    "  can_fit_budget $((_hlen + _est + 1)) || return 0",
     "  tail -c +$((_start + 1)) \"$_f\" > \"$TMPD/chunk\" 2>/dev/null || return 0",
     "  _len=$(wc -c < \"$TMPD/chunk\" | tr -d ' ')",
-    "  can_fit_budget $((_len + 256)) || return 0",
-    "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_start\" \"$_len\"",
-    "  cat \"$TMPD/chunk\"",
-    "  printf '\\n'",
-    "  add_budget $((_len + 256))",
+    "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_start\" \"$_len\" > \"$TMPD/hdr\"",
+    "  _hlen=$(wc -c < \"$TMPD/hdr\" | tr -d ' '); _tot=$((_hlen + _len + 1))",
+    "  can_fit_budget \"$_tot\" || return 0",
+    "  cat \"$TMPD/hdr\" \"$TMPD/chunk\"; printf '\\n'; add_budget \"$_tot\"",
     "}",
     "emit_whole_file() {",
     "  _ag=\"$1\"; _rel=\"$2\"; _f=\"$3\"",
@@ -213,14 +222,13 @@ export function buildRemoteSyncScript({
     "  _prev=$(awk -F '\t' -v a=\"$_ag\" -v r=\"$_rel\" '$1==\"W\" && $2==a && $3==r { print $4; exit }' \"$TMPD/manifest\")",
     "  [ \"$_st\" = \"$_prev\" ] && return 0",
     `  if [ "$_sz" -gt ${MAX_FRAME_BYTES} ]; then`,
-    "    printf 'E\\tMirror metadata exceeded frame limit for %s:%s\\n' \"$_ag\" \"$_rel\"",
+    "    emit_err 'Mirror metadata exceeded frame limit for %s:%s' \"$_ag\" \"$_rel\"",
     "    return 0",
     "  fi",
-    "  can_fit_budget $((_sz + 256)) || return 0",
-    "  printf 'W\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_st\" \"$_sz\"",
-    "  cat \"$_f\"",
-    "  printf '\\n'",
-    "  add_budget $((_sz + 256))",
+    "  printf 'W\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_st\" \"$_sz\" > \"$TMPD/hdr\"",
+    "  _hlen=$(wc -c < \"$TMPD/hdr\" | tr -d ' '); _tot=$((_hlen + _sz + 1))",
+    "  can_fit_budget \"$_tot\" || return 0",
+    "  cat \"$TMPD/hdr\" \"$_f\"; printf '\\n'; add_budget \"$_tot\"",
     "}",
     "emit_jsonl_dir() {",
     "  _ag=\"$1\"; _tag=\"$2\"; _dir=\"$3\"",
@@ -261,23 +269,22 @@ export function buildRemoteSyncScript({
     "      rm -f \"$_bk\"",
     "    fi",
     "  fi",
-    "  if [ \"$_ok\" -eq 0 ] || [ ! -f \"$_bk\" ]; then",
-    "    printf 'E\\tSQLite read-only snapshot failed for %s:%s\\n' \"$_ag\" \"$_rel\"",
+  "  if [ \"$_ok\" -eq 0 ] || [ ! -f \"$_bk\" ]; then",
+    "    emit_err 'SQLite read-only snapshot failed for %s:%s' \"$_ag\" \"$_rel\"",
     "    return 0",
     "  fi",
     "  if gzip -c \"$_bk\" > \"$TMPD/bk.db.gz\" 2>/dev/null; then",
     "    _gzlen=$(wc -c < \"$TMPD/bk.db.gz\" | tr -d ' ')",
     `    if [ "$_gzlen" -le ${MAX_FRAME_BYTES} ]; then`,
-    "      can_fit_budget $((_gzlen + 256)) || return 0",
-    "      printf 'B\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_stamp\" \"$_gzlen\"",
-    "      cat \"$TMPD/bk.db.gz\"",
-    "      printf '\\n'",
-    "      add_budget $((_gzlen + 256))",
+    "      printf 'B\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_stamp\" \"$_gzlen\" > \"$TMPD/hdr\"",
+    "      _hlen=$(wc -c < \"$TMPD/hdr\" | tr -d ' '); _tot=$((_hlen + _gzlen + 1))",
+    "      can_fit_budget \"$_tot\" || return 0",
+    "      cat \"$TMPD/hdr\" \"$TMPD/bk.db.gz\"; printf '\\n'; add_budget \"$_tot\"",
     "    else",
-    "      printf 'E\\tSQLite compressed snapshot exceeded frame limit for %s:%s\\n' \"$_ag\" \"$_rel\"",
+    "      emit_err 'SQLite compressed snapshot exceeded frame limit for %s:%s' \"$_ag\" \"$_rel\"",
     "    fi",
     "  else",
-    "    printf 'E\\tSQLite snapshot compression failed for %s:%s\\n' \"$_ag\" \"$_rel\"",
+    "    emit_err 'SQLite snapshot compression failed for %s:%s' \"$_ag\" \"$_rel\"",
     "  fi",
     "}",
   ];
@@ -861,12 +868,17 @@ export async function syncRemoteHost(rawEntry, rawOpts = {}) {
   const prevState = sameSource ? prev : null;
   const foldCase = typeof caseInsensitive === "boolean" ? caseInsensitive : isCaseInsensitiveDir(hostDir, platform);
   const normUnicode = typeof unicodeNormalize === "boolean" ? unicodeNormalize : platform === "darwin";
-  let { manifest, sourceChanged } = readSyncManifest(manifestFile, hostDir, {
+  let { manifest, sourceChanged, verifyError } = readSyncManifest(manifestFile, hostDir, {
     platform,
     expectedSource: sourceSig,
     caseInsensitive: foldCase,
     unicodeNormalize: normUnicode,
   });
+  if (verifyError) {
+    const nextState = buildOfflineState(entry, prevState, now, verifyError, { source: sourceSig });
+    stateMap?.set?.(entry.id, nextState);
+    return nextState;
+  }
   if (sourceChanged) {
     const purged = purgeCache(entry.id, { homeDir });
     onSourceReset?.(entry.id, hostDir);
@@ -1076,51 +1088,36 @@ export async function syncRemoteHost(rawEntry, rawOpts = {}) {
     return nextState;
   }
 
-  markPendingRejectedAgents(manifest, activeAgentSet, failedAgents, allErrors);
-
-  if (hasUnattributedError) {
-    for (const ag of agents) failedAgents.add(ag);
-  }
-  const succeededAgents = agents.filter((ag) => !failedAgents.has(ag));
-  const failedList = agents.filter((ag) => failedAgents.has(ag));
-  const nextAgentSyncAt = { ...(prevState?.agentSyncAt || {}) };
-  for (const ag of succeededAgents) nextAgentSyncAt[ag] = now;
-  for (const ag of failedList) delete nextAgentSyncAt[ag];
-
-  if (failedList.length > 0 && succeededAgents.length === 0) {
+  const outcome = resolveRemoteHostSyncOutcome({
+    entry, agents, onlyAgent, prevState, sourceChanged, manifest, failedAgents, hasUnattributedError, allErrors, now,
+  });
+  if (outcome.offline) {
     const nextState = buildOfflineState(
       entry,
-      { ...(prevState || {}), agentSyncAt: nextAgentSyncAt },
+      { ...(prevState || {}), agentSyncAt: outcome.nextAgentSyncAt },
       endNow,
-      allErrors[0] || "Remote sync failed",
-      {
-        source: sourceSig,
-        updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0),
-        updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0),
-      },
+      outcome.lastError || "Remote sync failed",
+      { source: sourceSig, updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0), updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0) },
     );
-    nextState.failedAgents = failedList;
+    nextState.failedAgents = outcome.failedList;
     stateMap?.set?.(entry.id, nextState);
     return nextState;
   }
-
-  const isPartial = failedList.length > 0;
-  const nextFullSyncAt = !onlyAgent && !isPartial ? now : (prevState?.lastFullSyncAt || 0);
-
+  const isPartial = outcome.failedList.length > 0;
   const nextState = {
     id: entry.id,
     host: entry.host,
     label: entry.label,
     source: sourceSig,
     status: isPartial ? "partial" : "ok",
-    ...(isPartial ? { failedAgents: failedList } : {}),
+    ...(isPartial ? { failedAgents: outcome.failedList } : {}),
     lastSyncAt: now,
-    lastFullSyncAt: nextFullSyncAt,
-    agentSyncAt: nextAgentSyncAt,
+    lastFullSyncAt: outcome.nextFullSyncAt,
+    agentSyncAt: outcome.nextAgentSyncAt,
     lastAttemptAt: now,
     nextRetryAt: 0,
     consecutiveErrors: 0,
-    lastError: allErrors[0] || "",
+    lastError: outcome.lastError,
     updatedFiles: totalUpdatedFiles,
     updatedDbs: totalUpdatedDbs,
   };

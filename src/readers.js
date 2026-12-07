@@ -162,6 +162,21 @@ async function hasZstdMagic(filePath) {
   }
 }
 
+export function collectRemoteHostDays(files) {
+  const byHost = Object.create(null);
+  if (!(files instanceof Map)) return byHost;
+  for (const fc of files.values()) {
+    const hostId = typeof fc?.remoteHost === "string" ? fc.remoteHost : "";
+    if (!hostId || !(fc?.days instanceof Map) || !fc.days.size) continue;
+    let set = byHost[hostId];
+    if (!set) { set = new Set(); byHost[hostId] = set; }
+    for (const d of fc.days.keys()) set.add(d);
+  }
+  const out = {};
+  for (const [hostId, set] of Object.entries(byHost)) out[hostId] = [...set];
+  return out;
+}
+
 export class AgentUsage {
   constructor(opts = {}) {
     this.cfg = opts.cfg || {};
@@ -195,9 +210,15 @@ export class AgentUsage {
     this.sideAt = 0;
     this.remoteHostStatus = new Map();
     this._invalidatedDays = new Set();
+    this._inFlightInvalidatedDays = new Set();
+    this._retainedRemoteHostDays = new Map();
     this.lastClearedDays = new Set();
     this.errors = [];
     this.lastScan = 0;
+  }
+
+  hasPendingInvalidatedDays() {
+    return Boolean(this._invalidatedDays?.size || this._inFlightInvalidatedDays?.size);
   }
 
   resetTitles() {
@@ -402,15 +423,24 @@ export class AgentUsage {
   }
 
   // ----- scanning -----
-  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, onProgress } = {}) {
+  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, onProgress } = {}) {
     const touched = new Set();
-    const clearedDays = new Set(this._invalidatedDays);
-    this._invalidatedDays.clear();
+    const clearedDays = new Set();
     const drainInvalidatedDays = () => {
-      for (const d of this._invalidatedDays) clearedDays.add(d);
+      for (const d of this._invalidatedDays) {
+        clearedDays.add(d);
+        this._inFlightInvalidatedDays.add(d);
+      }
       this._invalidatedDays.clear();
       for (const d of clearedDays) touched.add(d);
     };
+    drainInvalidatedDays();
+    if (retainedRemoteDays && typeof retainedRemoteDays === "object") {
+      for (const [hid, dayList] of Object.entries(retainedRemoteDays)) {
+        if (!hid || !Array.isArray(dayList) || !dayList.length) continue;
+        this._retainedRemoteHostDays.set(hid, new Set(dayList));
+      }
+    }
     const floor = since || this.sinceMs();
     try {
       if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
@@ -492,11 +522,19 @@ export class AgentUsage {
       await this.readChatCutSessions({ floor, onlyAgent, strictSince, touched });
       drainInvalidatedDays();
       this.lastClearedDays = clearedDays;
+      if (!deferClearInvalidated) {
+        for (const d of clearedDays) this._inFlightInvalidatedDays.delete(d);
+      }
       if (!onlyAgent && !strictSince) this.lastScan = Date.now();
       return touched;
     } catch (err) {
-      for (const d of clearedDays) this._invalidatedDays.add(d);
+      for (const d of clearedDays) {
+        this._inFlightInvalidatedDays.delete(d);
+        this._invalidatedDays.add(d);
+      }
       throw err;
+    } finally {
+      this._retainedRemoteHostDays.clear();
     }
   }
 
@@ -1007,6 +1045,13 @@ export class AgentUsage {
         }
       }
     }
+    if (hostId && this._retainedRemoteHostDays?.has(hostId)) {
+      for (const d of this._retainedRemoteHostDays.get(hostId)) {
+        days.add(d);
+        this._invalidatedDays.add(d);
+      }
+      this._retainedRemoteHostDays.delete(hostId);
+    }
     if (removedSids.size > 0) {
       const survivingTitles = new Set();
       const survivingClientTitles = new Set();
@@ -1036,7 +1081,7 @@ export class AgentUsage {
         if (!survivingCustomTitles.has(sid)) this.customTitles?.delete?.(sid);
       }
     }
-    if (removed > 0) this.dirty = true;
+    if (removed > 0 || days.size > 0) this.dirty = true;
     return { removed, days: [...days].sort() };
   }
 

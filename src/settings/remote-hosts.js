@@ -212,7 +212,8 @@ export class RemoteHostModal extends Modal {
       }
       const entry = this._draftEntry();
       if (!entry) return new Notice(t("SSH 服务器配置无效"));
-      if (this.list.some((x) => x !== this.existing && x.id === entry.id)) {
+      const canonicalId = (x) => normalizeRemoteHostId(x?.id) || normalizeRemoteHostEntry(x)?.id || String(x?.id || "").trim().toLowerCase();
+      if (this.list.some((x) => x !== this.existing && canonicalId(x) === entry.id)) {
         return new Notice(t("已存在同 ID 的 SSH 服务器"));
       }
       if (this.onSave(entry) === false) return;

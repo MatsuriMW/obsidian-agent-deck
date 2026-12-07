@@ -24,6 +24,7 @@ import {
 
 const REMOTE_HOST_ID_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const UNSAFE_SSH_HOST_RE = /[\s;&|`$'"\\<>(){}[\]*?!~]/;
+const MAX_SAFE_REL_LEN = 512;
 
 export const REMOTE_MANIFEST_VERSION = 2;
 export const REMOTE_SSH_PROTOCOL_VERSION = 2;
@@ -154,7 +155,7 @@ export function cleanRemoteOverridePath(raw) {
 
 export function isSafeRelPath(relPath) {
   const s = String(relPath || "");
-  if (!s || s.length > 512) return false;
+  if (!s || s.length > MAX_SAFE_REL_LEN) return false;
   if (hasControlChar(s) || s.includes("\\")) return false;
   if (s.startsWith("/") || /^[a-zA-Z]:/.test(s)) return false;
   const parts = s.split("/");
@@ -250,14 +251,32 @@ export function listRemoteHosts(settings) {
   return out;
 }
 
-function isLegacyMigratableHostId(rawId) {
+function isLegacyCacheDirId(rawId) {
   const id = String(rawId || "").trim().toLowerCase();
   if (!id || id === "all" || id === "local" || id.includes("..")) return false;
   if (!REMOTE_HOST_ID_RE.test(id)) return false;
   return id.endsWith(".") || isWinReservedFilename(id);
 }
 
-/** Migrate legacy saved host IDs (e.g. Windows reserved names or trailing dots) to safe unique IDs and relocate/purge POSIX caches. */
+function isLegacyHostFallbackId(rawId) {
+  const id = String(rawId || "").trim().toLowerCase();
+  if (!id || id === "all" || id === "local" || normalizeRemoteHostId(id) || isLegacyCacheDirId(id)) return false;
+  return !id.includes("..") && !id.includes("/") && !id.includes("\\") && !hasControlChar(id);
+}
+
+function allocateMigratedHostId(base, usedIds) {
+  let nextId = !usedIds.has(base) && normalizeRemoteHostId(base) ? base : "";
+  for (let n = 2; !nextId; n += 1) {
+    const suffix = `_${n}`;
+    const stem = base.slice(0, 32 - suffix.length).replace(/\.+$/, "") || "h";
+    const cand = normalizeRemoteHostId(`${stem}${suffix}`);
+    if (cand && !usedIds.has(cand)) nextId = cand;
+  }
+  usedIds.add(nextId);
+  return nextId;
+}
+
+/** Migrate legacy saved host IDs (host-fallback IDs, Windows reserved names, or trailing dots) to safe unique IDs. */
 export function migrateLegacyRemoteHostIds(settings, { homeDir = "", fsOps = fs, platform = process.platform } = {}) {
   const rawList = settings?.remoteHosts;
   if (!Array.isArray(rawList) || !rawList.length) return { changed: false, migrations: [] };
@@ -273,53 +292,48 @@ export function migrateLegacyRemoteHostIds(settings, { homeDir = "", fsOps = fs,
 
   const migrations = [];
   const cacheRoot = remoteCacheRoot(homeDir ? { homeDir } : {});
-  for (const item of rawList) {
-    if (!item || typeof item !== "object") continue;
-    const host = validateSshHost(item.host);
-    if (!host) continue;
-    const rawId = String(item.id || "").trim().toLowerCase();
-    if (!rawId || normalizeRemoteHostId(rawId) || !isLegacyMigratableHostId(rawId)) continue;
+  for (const pass of ["fallback", "cachedir"]) {
+    for (const item of rawList) {
+      if (!item || typeof item !== "object") continue;
+      const host = validateSshHost(item.host);
+      if (!host) continue;
+      const rawId = String(item.id || "").trim().toLowerCase();
+      if (!rawId || normalizeRemoteHostId(rawId)) continue;
+      if (pass === "fallback" ? !isLegacyHostFallbackId(rawId) : !isLegacyCacheDirId(rawId)) continue;
 
-    const base = suggestRemoteHostId(rawId) || suggestRemoteHostId(host) || "host";
-    let nextId = !usedIds.has(base) && normalizeRemoteHostId(base) ? base : "";
-    for (let n = 2; !nextId; n += 1) {
-      const suffix = `_${n}`;
-      const stem = base.slice(0, 32 - suffix.length).replace(/\.+$/, "") || "h";
-      const cand = normalizeRemoteHostId(`${stem}${suffix}`);
-      if (cand && !usedIds.has(cand)) nextId = cand;
-    }
+      const base = pass === "fallback"
+        ? suggestRemoteHostId(host)
+        : (suggestRemoteHostId(rawId) || suggestRemoteHostId(host) || "host");
+      if (!base) continue;
+      const nextId = allocateMigratedHostId(base, usedIds);
+      item.id = nextId;
 
-    usedIds.add(nextId);
-    item.id = nextId;
-
-    let cache = "none";
-    if (platform !== "win32") {
-      const oldDir = path.join(cacheRoot, rawId);
-      const newDir = path.join(cacheRoot, nextId);
-      if (isPathInsideDir(oldDir, cacheRoot) && isPathInsideDir(newDir, cacheRoot)) {
-        let st = null;
-        try { st = fsOps.lstatSync(oldDir); } catch { st = null; }
-        if (st && st.isDirectory()) {
-          if (!fsOps.existsSync(newDir)) {
-            try {
-              fsOps.renameSync(oldDir, newDir);
-              cache = "moved";
-            } catch { /* fall through to purge */ }
-          }
-          if (cache !== "moved") {
-            try {
-              if (fsOps !== fs && typeof fsOps.rmSync === "function") {
-                fsOps.rmSync(oldDir, { recursive: true, force: true });
-              } else {
-                rmWithRetrySync(oldDir, { recursive: true, force: true });
-              }
-            } catch { /* ignore */ }
-            cache = fsOps.existsSync(oldDir) ? "failed" : "purged";
+      let cache = "none";
+      if (pass === "cachedir" && platform !== "win32") {
+        const oldDir = path.join(cacheRoot, rawId);
+        const newDir = path.join(cacheRoot, nextId);
+        if (isPathInsideDir(oldDir, cacheRoot) && isPathInsideDir(newDir, cacheRoot)) {
+          let st = null;
+          try { st = fsOps.lstatSync(oldDir); } catch { st = null; }
+          if (st && st.isDirectory()) {
+            if (!fsOps.existsSync(newDir)) {
+              try {
+                fsOps.renameSync(oldDir, newDir);
+                cache = "moved";
+              } catch { /* fall through to purge */ }
+            }
+            if (cache !== "moved") {
+              try {
+                if (fsOps !== fs && typeof fsOps.rmSync === "function") fsOps.rmSync(oldDir, { recursive: true, force: true });
+                else rmWithRetrySync(oldDir, { recursive: true, force: true });
+              } catch { /* ignore */ }
+              cache = fsOps.existsSync(oldDir) ? "failed" : "purged";
+            }
           }
         }
       }
+      migrations.push({ from: rawId, to: nextId, cache });
     }
-    migrations.push({ from: rawId, to: nextId, cache });
   }
   return { changed: migrations.length > 0, migrations };
 }
@@ -546,8 +560,14 @@ export function formatHostProjectLabel(hostId, projectName, settings = null) {
   return prefix && base ? `${prefix}:${base}` : (prefix || base);
 }
 
-function hasNonEmptyDirEntries(dir) {
-  try { return fs.readdirSync(dir).length > 0; } catch { return false; }
+function inspectDirPresence(dir) {
+  try {
+    return fs.readdirSync(dir).length > 0 ? { state: "non-empty", code: "" } : { state: "empty", code: "" };
+  } catch (err) {
+    return err?.code === "ENOENT"
+      ? { state: "missing", code: "ENOENT" }
+      : { state: "unreadable", code: String(err?.code || "ERR") };
+  }
 }
 
 /** Return false when `baseDir/.sync-manifest.json` records a different SSH source signature than `entry`. */
@@ -557,8 +577,10 @@ export function isRemoteCacheSourceMatched(entry, baseDir) {
   let raw = "";
   try {
     raw = fs.readFileSync(manifestFile, "utf8");
-  } catch {
-    return !hasNonEmptyDirEntries(baseDir);
+  } catch (err) {
+    if (err?.code !== "ENOENT") return false;
+    const { state } = inspectDirPresence(baseDir);
+    return state === "missing" || state === "empty";
   }
   try {
     const parsed = JSON.parse(raw);
@@ -828,12 +850,57 @@ export function prioritizeDeferredHosts(hosts, stateMap) {
     .map((x) => x.h);
 }
 
-function disambiguateSegment(seg, seed, isFilename, attempt) {
+export function resolveRemoteHostSyncOutcome({
+  entry, agents, onlyAgent, prevState, sourceChanged, manifest, failedAgents, hasUnattributedError, allErrors, now,
+}) {
+  const enabledAgents = Array.isArray(entry?.agents) ? entry.agents : agents;
+  const activeSet = new Set(agents);
+  const basePrev = sourceChanged ? null : prevState;
+  const runFailed = new Set(failedAgents);
+  const runErrors = [...allErrors];
+  markPendingRejectedAgents(manifest, activeSet, runFailed, runErrors);
+  if (hasUnattributedError) for (const ag of agents) runFailed.add(ag);
+  const outsideSet = new Set(enabledAgents.filter((ag) => !activeSet.has(ag)));
+  const carryFailed = new Set((Array.isArray(basePrev?.failedAgents) ? basePrev.failedAgents : []).filter((ag) => outsideSet.has(ag)));
+  const carryErrors = [];
+  if (outsideSet.size) markPendingRejectedAgents(manifest, outsideSet, carryFailed, carryErrors);
+  const allFailed = new Set([...runFailed, ...carryFailed]);
+  const failedList = enabledAgents.filter((ag) => allFailed.has(ag));
+  const runFailedList = agents.filter((ag) => runFailed.has(ag));
+  const runSucceeded = agents.filter((ag) => !runFailed.has(ag));
+  const nextAgentSyncAt = { ...(basePrev?.agentSyncAt || {}) };
+  for (const ag of runSucceeded) nextAgentSyncAt[ag] = now;
+  for (const ag of failedList) delete nextAgentSyncAt[ag];
+  return {
+    offline: runFailedList.length > 0 && runSucceeded.length === 0,
+    failedList,
+    nextAgentSyncAt,
+    lastError: runErrors[0] || (carryFailed.size ? (carryErrors[0] || basePrev?.lastError || `Pending remote sync failure for ${[...carryFailed].join(", ")}`) : ""),
+    nextFullSyncAt: !onlyAgent && failedList.length === 0 ? now : (basePrev?.lastFullSyncAt || 0),
+  };
+}
+
+function sliceSafeUtf16(str, maxLen) {
+  if (maxLen <= 0) return "";
+  if (str.length <= maxLen) return str;
+  const code = str.charCodeAt(maxLen - 1);
+  return code >= 0xd800 && code <= 0xdbff ? str.slice(0, maxLen - 1) : str.slice(0, maxLen);
+}
+
+function disambiguateSegment(seg, seed, isFilename, attempt, maxSegLen = Infinity) {
   const hash = crypto.createHash("sha256").update(seed).digest("hex").slice(0, 8);
   const tag = attempt > 0 ? `__${hash}_${attempt}` : `__${hash}`;
-  if (!isFilename) return `${seg}${tag}`;
-  const m = /^(.*?)(\.jsonl(?:\.zstd|\.zst)?|\.[^./]+)$/i.exec(seg);
-  return m ? `${m[1] || "file"}${tag}${m[2]}` : `${seg}${tag}`;
+  if (maxSegLen < tag.length) return "";
+  if (isFilename) {
+    const m = /^(.*?)(\.jsonl(?:\.zstd|\.zst)?|\.[^./]+)$/i.exec(seg);
+    if (m) {
+      const stem = m[1] || "file";
+      const ext = m[2];
+      if (stem.length + tag.length + ext.length <= maxSegLen) return `${stem}${tag}${ext}`;
+      return tag.length + ext.length <= maxSegLen ? `${sliceSafeUtf16(stem, maxSegLen - tag.length - ext.length)}${tag}${ext}` : "";
+    }
+  }
+  return seg.length + tag.length <= maxSegLen ? `${seg}${tag}` : `${sliceSafeUtf16(seg, maxSegLen - tag.length)}${tag}`;
 }
 
 function registerUsedTarget(usedTargets, agent, localRel, key, relPath, caseInsensitive, unicodeNormalize = false) {
@@ -940,10 +1007,12 @@ export function resolveMirrorRelPath(
     const isFilename = diffIdx === curParts.length - 1;
     const seed = isFilename ? key : `${agent}:${rawParts.slice(0, diffIdx + 1).join("/")}`;
     const origSeg = curParts[diffIdx];
+    const otherLen = curParts.reduce((sum, p, i) => sum + (i === diffIdx ? 0 : p.length), 0) + (curParts.length - 1);
+    const maxSegLen = MAX_SAFE_REL_LEN - otherLen;
     let resolvedSeg = "";
     for (let attempt = 0; attempt < 16; attempt++) {
       const nextParts = [...curParts];
-      nextParts[diffIdx] = disambiguateSegment(origSeg, seed, isFilename, attempt);
+      nextParts[diffIdx] = disambiguateSegment(origSeg, seed, isFilename, attempt, maxSegLen);
       const nextRel = nextParts.join("/");
       if (!isSafeRelPath(nextRel)) continue;
       const nextConflict = findTargetConflict(usedTargets, agent, nextParts, rawParts, key, caseInsensitive, unicodeNormalize);
@@ -969,8 +1038,13 @@ export function readSyncManifest(manifestFile, hostDir = "", { platform = proces
   let raw = null;
   try {
     raw = fs.readFileSync(manifestFile, "utf8");
-  } catch {
-    return { manifest, sourceChanged: Boolean(expectedSource && hostDir && hasNonEmptyDirEntries(hostDir)) };
+  } catch (err) {
+    if (err?.code === "EISDIR") return { manifest, sourceChanged: Boolean(expectedSource), verifyError: "" };
+    if (err?.code !== "ENOENT") return { manifest, sourceChanged: false, verifyError: `Cannot verify remote sync manifest (${err?.code || "ERR"})` };
+    if (!expectedSource || !hostDir) return { manifest, sourceChanged: false, verifyError: "" };
+    const { state, code } = inspectDirPresence(hostDir);
+    if (state === "unreadable") return { manifest, sourceChanged: false, verifyError: `Cannot verify remote mirror cache directory (${code})` };
+    return { manifest, sourceChanged: state === "non-empty", verifyError: "" };
   }
   try {
     const parsed = JSON.parse(raw);
@@ -989,6 +1063,7 @@ export function readSyncManifest(manifestFile, hostDir = "", { platform = proces
           rejected: emptyRejected(),
         },
         sourceChanged: false,
+        verifyError: "",
       };
     }
     const rawSqlite = parsed?.sqlite && typeof parsed.sqlite === "object" ? { ...parsed.sqlite } : {};
@@ -1010,9 +1085,9 @@ export function readSyncManifest(manifestFile, hostDir = "", { platform = proces
       rejected: normalizeRejectedMap(parsed?.rejected),
     };
   } catch {
-    return { manifest, sourceChanged: Boolean(expectedSource) };
+    return { manifest, sourceChanged: Boolean(expectedSource), verifyError: "" };
   }
-  if (!hostDir) return { manifest, sourceChanged: false };
+  if (!hostDir) return { manifest, sourceChanged: false, verifyError: "" };
 
   const fold = typeof caseInsensitive === "boolean" ? caseInsensitive : isCaseInsensitiveDir(hostDir, platform);
   const normUnicode = typeof unicodeNormalize === "boolean" ? unicodeNormalize : platform === "darwin";
@@ -1131,7 +1206,7 @@ export function readSyncManifest(manifestFile, hostDir = "", { platform = proces
       }
     }
   }
-  return { manifest, sourceChanged: false };
+  return { manifest, sourceChanged: false, verifyError: "" };
 }
 
 export function serializeManifestInput(manifest) {

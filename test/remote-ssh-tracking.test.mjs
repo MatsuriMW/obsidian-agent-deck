@@ -42,11 +42,12 @@ import {
   testRemoteHostConnection,
   validateSshHost,
 } from "../src/remote-ssh-sync.js";
-import { readSyncManifest } from "../src/remote-ssh-config.js";
+import { buildUsedTargetMap, isSafeRelPath, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh-config.js";
 import { DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { AgentUsage } from "../src/readers.js";
 import { UsageStore } from "../src/usage-store.js";
-import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSION } from "../src/usage-cache.js";
+import { mergeRetainedRemoteDays } from "../src/scan-worker.js";
+import { loadUsageCache, packFile, saveUsageCache, unpackFile, USAGE_CACHE_VERSION, usageCacheKey } from "../src/usage-cache.js";
 import { readConversation } from "../src/conversation.js";
 import { canOpenClient } from "../src/workflow.js";
 import { aggregateDashboard, formatDashboardSummaryMarkdown } from "../src/analytics.js";
@@ -1156,6 +1157,20 @@ test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Win
     selfEditModal.contentEl.all().find((el) => el.tag === "button" && /^(保存|Save)$/.test(el.options.text || "")).onclick();
     assert.equal(editSaved.length, 1, "editing own entry keeping its valid ID succeeds");
     assert.equal(editSaved[0].id, "gpu-self");
+
+    // Round-7 #8: duplicate check catches non-canonical case stored IDs while allowing editing self
+    const upperSaved = [];
+    const upperExisting = { id: "GPU", host: "gpu-a.example", agents: ["claude"] };
+    const upperAddModal = new RemoteHostModal({}, null, [upperExisting], (entry) => upperSaved.push(entry));
+    upperAddModal.open();
+    upperAddModal.host = "gpu";
+    upperAddModal.contentEl.all().find((el) => el.tag === "button" && /^(添加|Add)$/.test(el.options.text || "")).onclick();
+    assert.equal(upperSaved.length, 0, "adding normalized ID 'gpu' colliding with stored 'GPU' is blocked");
+    const upperEditModal = new RemoteHostModal({}, upperExisting, [upperExisting], (entry) => upperSaved.push(entry));
+    upperEditModal.open();
+    upperEditModal.host = "gpu";
+    upperEditModal.contentEl.all().find((el) => el.tag === "button" && /^(保存|Save)$/.test(el.options.text || "")).onclick();
+    assert.equal(upperSaved.length, 1, "editing own stored non-canonical entry is allowed");
 
     // renderRemoteHostsSection empty & populated + delete purges cache & status map
     const parent = createFakeElement("div");
@@ -3112,6 +3127,351 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
   } finally {
     if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
     else process.env.AGENT_DECK_HOME = prevAdHome;
+    rmDirSafe(tmp);
+  }
+});
+
+test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retained days, fallback ID migration, 512-char collision, onlyAgent status, EACCES cache check, frame budget & SQLite reset", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-r7-"));
+  const prevAdHome = process.env.AGENT_DECK_HOME;
+  const prevHome = process.env.HOME;
+  process.env.AGENT_DECK_HOME = tmp;
+  process.env.HOME = tmp;
+  try {
+    // 1. #1 In-flight invalidations stay visible via hasPendingInvalidatedDays during async scan and unload
+    const { scanNow, AgentUsage: BundledUsage, UsageStore: BundledStore } = await loadPluginBundle(
+      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js'; export { UsageStore } from './src/usage-store.js';",
+    );
+    const r7Settings = deepMerge(DEFAULTS, {
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+      remoteHosts: [{ id: "r7-inflight", host: "r7.example", agents: ["claude"], enabled: true }],
+    });
+    const infUsage = new BundledUsage({ cfg: r7Settings, settings: r7Settings });
+    const infFc = infUsage.ensureFile(path.join(tmp, "inf.jsonl"), "claude");
+    infFc.remoteHost = "r7-inflight";
+    infFc.days.set("2026_12_01", { sess: new Map(), prompts: 1 });
+    infUsage.invalidateRemoteHostCache("r7-inflight");
+    assert.equal(infUsage.hasPendingInvalidatedDays(), true);
+
+    let pendingDuringAwait = false;
+    const origReadDb = infUsage.readDesktopDatabases.bind(infUsage);
+    infUsage.readDesktopDatabases = async () => {
+      pendingDuringAwait = infUsage.hasPendingInvalidatedDays() && infUsage._invalidatedDays.size === 0;
+      throw new Error("read abort");
+    };
+    await assert.rejects(async () => {
+      await infUsage.scan({ onlyAgent: "claude", strictSince: true, skipRemoteSync: true });
+    }, /read abort/);
+    infUsage.readDesktopDatabases = origReadDb;
+    assert.equal(pendingDuringAwait, true, "hasPendingInvalidatedDays remains true while scan awaits reads");
+    assert.equal(infUsage._invalidatedDays.has("2026_12_01"), true, "failed scan restores drained day to _invalidatedDays");
+
+    await infUsage.scan({ skipRemoteSync: true, onlyAgent: "claude", strictSince: true });
+    assert.equal(infUsage.hasPendingInvalidatedDays(), false, "completed standalone scan clears _inFlightInvalidatedDays");
+
+    // Coordinator unload before store.merge restores deferred in-flight invalidated days
+    const unlUsage = new BundledUsage({ cfg: r7Settings, settings: r7Settings });
+    const unlFc = unlUsage.ensureFile(path.join(tmp, "unl.jsonl"), "claude");
+    unlFc.remoteHost = "r7-inflight";
+    unlFc.days.set("2026_12_02", { sess: new Map(), prompts: 1 });
+    unlUsage.invalidateRemoteHostCache("r7-inflight");
+    let unlPendingMidScan = false;
+    const unlPlugin = {
+      app: { vault: { on: () => {} } },
+      settings: r7Settings,
+      usage: unlUsage,
+      usageCacheFile: "",
+      _unloaded: false,
+      store: { cfg: r7Settings, merge() {}, prune() {} },
+      delegator: { resolveHandoffs() {}, retryBackgroundResults() {} },
+      journalSync: { run: async () => {} },
+      notice() {},
+      agentEnabled: () => false,
+      isLocalTrackingEnabled: () => true,
+      syncJournalCutoff() {},
+      refreshUI() {},
+      updateExtState: async () => {},
+      sync() {},
+      saveUsageSoon() {},
+      applyAutoLog: async () => {},
+      applyStagedQueue: async () => {},
+      applyScheduledDelegations: async () => {},
+    };
+    const origScan = unlUsage.scan.bind(unlUsage);
+    unlUsage.scan = async (opts) => {
+      unlPlugin._unloaded = true;
+      const res = await origScan({ ...opts, skipRemoteSync: true });
+      unlPendingMidScan = unlUsage.hasPendingInvalidatedDays();
+      return res;
+    };
+    await scanNow(unlPlugin, false);
+    assert.equal(unlPendingMidScan, true, "deferred scan preserves in-flight marker until merge");
+    assert.equal(unlUsage._invalidatedDays.has("2026_12_02"), true, "early unload restores deferred day to _invalidatedDays");
+
+    // 2. #2 Forced scan retains affected day keys ONLY for hosts whose source resets
+    const pastTsReset = Date.now() - 3 * 86400_000;
+    const pastTsKeep = Date.now() - 4 * 86400_000;
+    const retDayA = dayKey(pastTsReset, r7Settings);
+    const retDayB = dayKey(pastTsKeep, r7Settings);
+    const fsSettings = deepMerge(DEFAULTS, {
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+      remoteHosts: [{ id: "h-keep", host: "keep.example", agents: ["claude"], enabled: true }],
+    });
+    const fsUsage = new BundledUsage({ cfg: fsSettings, settings: fsSettings });
+    const resetFc = fsUsage.ensureFile(path.join(tmp, "remote-cache", "h-reset", "claude", "a.jsonl"), "claude");
+    resetFc.remoteHost = "h-reset";
+    resetFc.days.set(retDayA, { sess: new Map(), prompts: 2 });
+    const keepDayFc = fsUsage.ensureFile(path.join(tmp, "remote-cache", "h-keep", "claude", "b.jsonl"), "claude");
+    keepDayFc.remoteHost = "h-keep";
+    keepDayFc.days.set(retDayB, { sess: new Map(), prompts: 3 });
+
+    // Trigger unsigned non-empty cache reset on h-reset, keep h-keep clean
+    fsSettings.remoteHosts = [
+      { id: "h-reset", host: "new-src.example", agents: ["claude"], enabled: true },
+      { id: "h-keep", host: "keep.example", agents: ["claude"], enabled: true },
+    ];
+    const hResetDir = remoteHostCacheDir("h-reset");
+    fs.mkdirSync(path.join(hResetDir, "claude", "default"), { recursive: true });
+    fs.writeFileSync(path.join(hResetDir, "claude", "default", "stale.jsonl"), '{"stale":1}\n');
+    const hKeepDir = remoteHostCacheDir("h-keep");
+    fs.mkdirSync(hKeepDir, { recursive: true });
+    fs.writeFileSync(path.join(hKeepDir, ".sync-manifest.json"), JSON.stringify({
+      version: REMOTE_MANIFEST_VERSION,
+      source: remoteHostSourceSignature(fsSettings.remoteHosts[1]),
+      files: {},
+      stamps: {},
+      sqlite: {},
+    }));
+    const retStore = new BundledStore(null, fsSettings);
+    retStore.days[retDayA] = { calls: 2, out: 100 };
+    retStore.days[retDayB] = { calls: 3, out: 150 };
+    const origFsScan = fsUsage.scan.bind(fsUsage);
+    fsUsage.scan = (opts) => origFsScan({
+      ...opts,
+      remoteTransport: async () => ({ ok: true, code: 0, stderr: "", stdout: Buffer.from("DONE\n") }),
+    });
+    await scanNow({
+      app: { vault: { on: () => {} } },
+      settings: fsSettings,
+      usage: fsUsage,
+      usageCacheFile: path.join(tmp, "ret-usage-cache.json.gz"),
+      store: retStore,
+      delegator: { resolveHandoffs() {}, retryBackgroundResults() {} },
+      journalSync: { run: async () => {} },
+      notice() {},
+      agentEnabled: () => false,
+      isLocalTrackingEnabled: () => true,
+      syncJournalCutoff() {},
+      refreshUI() {},
+      updateExtState: async () => {},
+      sync() {},
+      saveUsageSoon() {},
+      applyAutoLog: async () => {},
+      applyStagedQueue: async () => {},
+      applyScheduledDelegations: async () => {},
+    }, true);
+    assert.equal(retStore.days[retDayA], undefined, "forced scan prunes past day owned only by reset host");
+    assert.deepEqual(retStore.days[retDayB], { calls: 3, out: 150 }, "forced scan keeps past day for non-reset host");
+
+    // 3. #3 Migrate saved IDs that previously fell back to suggestRemoteHostId(host)
+    assert.equal(normalizeRemoteHostEntry({ id: "build host", host: "gpu" }), null, "new entries stay strict");
+    const fbSettings = {
+      remoteHosts: [
+        { id: "build host", host: "gpu" },
+        { id: "second host", host: "gpu" },
+        { id: "../bad", host: "b5" },
+      ],
+    };
+    const fbMig = migrateLegacyRemoteHostIds(fbSettings, { homeDir: tmp });
+    assert.equal(fbMig.changed, true);
+    assert.equal(fbSettings.remoteHosts[0].id, "gpu");
+    assert.equal(fbSettings.remoteHosts[1].id, "gpu_2");
+    assert.equal(fbSettings.remoteHosts[2].id, "../bad", "traversal ID stays unmigrated");
+    assert.equal(listRemoteHosts(fbSettings).map((h) => h.id).join(","), "gpu,gpu_2");
+
+    // 4. #4 Leave room for hash suffix + extension when 512-char paths collide in case
+    const dirPart = "d".repeat(20);
+    const stemLen = 512 - dirPart.length - 1 - ".jsonl".length;
+    const longPathA = `${dirPart}/${"a".repeat(stemLen)}.jsonl`;
+    const longPathB = `${dirPart}/${"A".repeat(stemLen)}.jsonl`;
+    assert.equal(longPathA.length, 512);
+    assert.equal(longPathB.length, 512);
+    const longManifest = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
+    const longTargets = buildUsedTargetMap(longManifest, "win32", true, false);
+    const resLongA = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathA, "win32", true, false);
+    const resLongB = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathB, "win32", true, false);
+    assert.equal(resLongA, longPathA);
+    assert.ok(resLongB && resLongB !== resLongA && resLongB.toLowerCase() !== resLongA.toLowerCase(), "colliding 512-char paths disambiguated");
+    assert.ok(resLongB.length <= 512 && isSafeRelPath(resLongB), `shortened collision stays <= 512 (${resLongB.length})`);
+    assert.ok(resLongB.endsWith(".jsonl"), "extension preserved on shortened filename");
+
+    // 5. #5 onlyAgent sync preserves failures for enabled agents outside requested scope
+    const scopeEntry = normalizeRemoteHostEntry({ id: "scope-host", host: "scope.example", agents: ["claude", "codex"] });
+    const scopeState = new Map();
+    await syncRemoteHost(scopeEntry, {
+      homeDir: tmp,
+      force: true,
+      onlyAgent: "codex",
+      now: 10_000,
+      stateMap: scopeState,
+      transport: async () => ({
+        ok: true,
+        code: 0,
+        stderr: "",
+        stdout: Buffer.from("E\tSQLite read-only snapshot failed for codex:db\nDONE\n"),
+      }),
+    });
+    assert.equal(scopeState.get("scope-host")?.status, "offline");
+    const claudeOnlyState = await syncRemoteHost(scopeEntry, {
+      homeDir: tmp,
+      force: true,
+      onlyAgent: "claude",
+      now: 20_000,
+      stateMap: scopeState,
+      transport: async () => ({
+        ok: true,
+        code: 0,
+        stderr: "",
+        stdout: Buffer.concat([frameFile("claude", "default/ok.jsonl", 0, '{"ok":1}\n'), Buffer.from("DONE\n")]),
+      }),
+    });
+    assert.equal(claudeOnlyState.status, "partial", "claude-only success does not overwrite codex failure");
+    assert.deepEqual(claudeOnlyState.failedAgents, ["codex"]);
+    assert.match(claudeOnlyState.lastError, /codex:db/);
+    const codexRecovered = await syncRemoteHost(scopeEntry, {
+      homeDir: tmp,
+      force: true,
+      onlyAgent: "codex",
+      now: 30_000,
+      stateMap: scopeState,
+      transport: async () => ({ ok: true, code: 0, stderr: "", stdout: Buffer.from("DONE\n") }),
+    });
+    assert.equal(codexRecovered.status, "ok");
+    assert.equal(codexRecovered.failedAgents, undefined);
+
+    // 6. #6 Unreadable cache dir (chmod 0111, missing manifest) is not treated as empty
+    if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
+      const eaccEntry = normalizeRemoteHostEntry({ id: "eacces-box", host: "eacces.example", agents: ["claude"] });
+      const eaccDir = remoteHostCacheDir("eacces-box", { homeDir: tmp });
+      fs.mkdirSync(eaccDir, { recursive: true });
+      fs.chmodSync(eaccDir, 0o111);
+      try {
+        assert.equal(isRemoteCacheSourceMatched(eaccEntry, eaccDir), false, "unreadable dir rejected by cache source check");
+        const manCheck = readSyncManifest(path.join(eaccDir, ".sync-manifest.json"), eaccDir, { expectedSource: remoteHostSourceSignature(eaccEntry) });
+        assert.equal(manCheck.sourceChanged, false);
+        assert.match(manCheck.verifyError, /EACCES|Cannot verify/);
+        let ranEaccTransport = false;
+        const eaccRes = await syncRemoteHost(eaccEntry, {
+          homeDir: tmp,
+          transport: async () => { ranEaccTransport = true; return { ok: true, code: 0, stdout: Buffer.from("DONE\n"), stderr: "" }; },
+        });
+        assert.equal(ranEaccTransport, false, "unverified dir withholds remote transport");
+        assert.equal(eaccRes.status, "offline");
+        assert.match(eaccRes.lastError, /EACCES|Cannot verify/);
+      } finally {
+        fs.chmodSync(eaccDir, 0o700);
+      }
+    }
+
+    // 7. #7 Exact frame header + delimiter + 5-byte marker accounting prevents second frame overflowing maxBatchBytes
+    const exactHome = path.join(tmp, "exact-home");
+    const longSubDir = `${"x".repeat(130)}/${"y".repeat(130)}`;
+    const exactClaudeDir = path.join(exactHome, ".claude", "projects", longSubDir);
+    fs.mkdirSync(exactClaudeDir, { recursive: true });
+    fs.writeFileSync(path.join(exactClaudeDir, "f1.jsonl"), '{"n":1}\n');
+    fs.writeFileSync(path.join(exactClaudeDir, "f2.jsonl"), '{"n":2}\n');
+    const rel1 = `default/${longSubDir}/f1.jsonl`;
+    const frame1Bytes = Buffer.byteLength(`F\tclaude\t${rel1}\t0\t8\n`, "utf8") + 8 + 1;
+    // Tight limit: frame1 + marker fits, frame1 + frame2 + marker fits old +256 estimate only if frame1+256+frame2+256 <= budget;
+    // pick budget = 2 * (8 + 256) + 5 + 10 = 543, while true 2 frames + marker = 2 * frame1Bytes + 5 (> 580)!
+    const exactEntry = normalizeRemoteHostEntry({ id: "exact-b", host: "exact-b", agents: ["claude"] });
+    const batchSizes = [];
+    const exactRes = await syncRemoteHost(exactEntry, {
+      homeDir: tmp,
+      force: true,
+      maxBatchBytes: frame1Bytes + 8 + 256 + 10,
+      transport: async ({ args, stdin }) => {
+        const stdout = execFileSync("/bin/sh", ["-c", args[args.length - 1]], {
+          env: { ...process.env, HOME: exactHome },
+          input: stdin || "",
+        });
+        batchSizes.push(stdout.length);
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    });
+    assert.equal(exactRes.status, "ok");
+    assert.equal(exactRes.updatedFiles, 2);
+    assert.ok(batchSizes.length >= 2, `long-header frames split cleanly (${batchSizes.join(",")})`);
+    for (const sz of batchSizes) assert.ok(sz <= frame1Bytes + 8 + 256 + 10, `batch stdout ${sz} stayed within tight budget`);
+
+    // 9. #9 Mid-flight source change forces immediate full SQLite cache reset even inside save throttle window
+    const sqSettings = deepMerge(DEFAULTS, {
+      primaryAgents: [],
+      primaryAgentsInitialized: true,
+      remoteHosts: [{ id: "sq-mid", host: "sq-a.example", agents: ["claude"], enabled: true }],
+    });
+    const sqUsage = new BundledUsage({ cfg: sqSettings, settings: sqSettings });
+    sqUsage.savedAt = Date.now();
+    sqUsage._sqliteCacheKey = usageCacheKey(sqUsage);
+    const sqSyncs = [];
+    await scanNow({
+      app: { vault: { on: () => {} } },
+      settings: sqSettings,
+      usage: sqUsage,
+      usageCacheFile: "",
+      _enableScanWorker: true,
+      scanWorker: {
+        scan: async () => {
+          sqSettings.remoteHosts[0].host = "sq-b.example";
+          return {
+            ok: true,
+            touched: [],
+            clearedDays: [],
+            lastScan: Date.now(),
+            errors: [],
+            persistedInWorker: true,
+            delta: { upsertedFiles: [], deletedFiles: [], upsertedMeta: [], deletedMeta: [], remoteHostStatus: [] },
+          };
+        },
+      },
+      localStateDb: { isOpen: () => true, dbPath: "", syncUsageCache: (_k, payload) => sqSyncs.push(payload) },
+      store: { cfg: sqSettings, merge() {}, prune() {} },
+      delegator: { resolveHandoffs() {}, retryBackgroundResults() {} },
+      journalSync: { run: async () => {} },
+      notice() {},
+      agentEnabled: () => false,
+      isLocalTrackingEnabled: () => true,
+      syncJournalCutoff() {},
+      refreshUI() {},
+      updateExtState: async () => {},
+      sync() {},
+      saveUsageSoon() {},
+      applyAutoLog: async () => {},
+      applyStagedQueue: async () => {},
+      applyScheduledDelegations: async () => {},
+    }, false);
+    assert.equal(sqSyncs.length, 1, "throttle bypassed for forced SQLite cache reset after mid-flight replacement");
+    assert.equal(sqSyncs[0].reset, true, "forced save resets SQLite rows written by worker for replaced host");
+
+    // Incremental CodeRabbit minor #1: mergeRetainedRemoteDays handles prototype-colliding host IDs like "constructor"
+    const protoMerged = mergeRetainedRemoteDays({ constructor: ["2026_12_01"] }, { constructor: ["2026_12_02"], toString: ["2026_12_03"] });
+    assert.equal(Object.getPrototypeOf(protoMerged), null);
+    assert.deepEqual(protoMerged.constructor, ["2026_12_01", "2026_12_02"]);
+    assert.deepEqual(protoMerged.toString, ["2026_12_03"]);
+
+    // Incremental CodeRabbit minor #2: return unresolved collision instead of dropping .jsonl when tag + ext exceed remaining budget
+    const tightDir = `${"d".repeat(248)}/${"e".repeat(248)}`;
+    const tightMan = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
+    const tightTargets = buildUsedTargetMap(tightMan, "win32", true, false);
+    assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/foo.jsonl`, "win32", true, false), `${tightDir}/foo.jsonl`);
+    assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/Foo.jsonl`, "win32", true, false), "");
+  } finally {
+    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
+    else process.env.AGENT_DECK_HOME = prevAdHome;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
     rmDirSafe(tmp);
   }
 });
