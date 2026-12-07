@@ -1125,9 +1125,14 @@ function stripControlChars(raw, replacement = " ") {
   const rep = String(replacement ?? "");
   return Array.from(String(raw ?? ""), (ch) => ch.charCodeAt(0) < 32 ? rep : ch).join("");
 }
+var WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
 function guardWinReservedFilename(stem = "") {
   const s = String(stem || "").replace(/[. ]+$/g, "").trim();
-  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s) ? `${s}_` : s;
+  if (!s) return "";
+  const dot = s.indexOf(".");
+  const base = (dot >= 0 ? s.slice(0, dot) : s).replace(/ +$/g, "");
+  if (!WIN_RESERVED_DEVICE_RE.test(base)) return s;
+  return dot >= 0 ? `${base}_${s.slice(dot)}` : `${base}_`;
 }
 function pathKey(p, platform = process.platform) {
   const clean = stripWinLongPrefix(p, { uncStyle: "posix" });

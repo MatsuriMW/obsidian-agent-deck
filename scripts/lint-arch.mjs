@@ -614,7 +614,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkDocBloat(root));
   errors.push(...runDesignLint(root).errors);
 
-  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod, localStateDbMod] = await Promise.all([
+  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod, localStateDbMod, remoteSshConfigMod] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
     import(pathToFileURL(path.join(srcDir, "host-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
@@ -624,6 +624,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     import(pathToFileURL(path.join(srcDir, "context-core/vault-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "local-state-db.js")).href),
+    import(pathToFileURL(path.join(srcDir, "remote-ssh-config.js")).href),
   ]);
 
   errors.push(...checkHostAndProtocolContracts({
@@ -655,6 +656,8 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     FTS_SCHEMA_VERSION: ftsMod.FTS_SCHEMA_VERSION,
     PLUGIN_API_VERSION: clientBridgeMod.PLUGIN_API_VERSION,
     CLIENT_BRIDGE_SCHEMA_VERSION: clientBridgeMod.CLIENT_BRIDGE_SCHEMA_VERSION,
+    REMOTE_MANIFEST_VERSION: remoteSshConfigMod.REMOTE_MANIFEST_VERSION,
+    REMOTE_SSH_PROTOCOL_VERSION: remoteSshConfigMod.REMOTE_SSH_PROTOCOL_VERSION,
   }));
 
   return {

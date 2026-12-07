@@ -809,7 +809,7 @@ export function delegateViewRow(plugin, path, line, agent = "", model = "") {
   const file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path);
   if (!file) return resolveKernelContext(plugin).host.notice(t("找不到这篇笔记"));
   return resolveKernelContext(plugin).host.readNote(path).then((text) => {
-    const lines = text.split("\n");
+    const lines = text.split(/\r?\n/);
     if (!(line >= 0 && line < lines.length)) return undefined;
     return resolveKernelContext(plugin).delegation.delegateDrop(agent || resolveKernelContext(plugin).tracking.defaultTarget(), { path, line, lineText: lines[line] }, null, { model });
   });

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.4
+
+- **SSH 远端追踪协议与缓存安全加固（`REMOTE_MANIFEST_VERSION = 2`、`REMOTE_SSH_PROTOCOL_VERSION = 2`）**：OpenCode / Hermes 远端 SQLite 快照改为严格只读模式（`sqlite3 -readonly` / `python3` `mode=ro` URI）并显式上报超限与压缩失败；`ControlPath` 绑定主机 ID 与 Host 地址并按 UTF-8 字节长度校验 `%C` 上限与安全目录回退；新增 POSIX 分批预算（`48 MiB` / 最多 `8` 批）、远端/本地游标分离、`gunzipSync` `128 MiB` 解压上限、`manifest.rejected` 指数退避续传与队列公平调度；补齐旧版保留名/尾点主机 ID 自动迁移与缓存搬迁、未签名或非空无 manifest 镜像校验、大小写不敏感与 APFS NFD 路径冲突消歧、并发切源防护、`partial` 部分失败状态展示（同步三语文案）及切源清缓存失败阻断保护。
+- **扫描、用量缓存与 Worker 协调一致性修复**：`src/readers.js` 新增 zstd 标准/可跳过帧 magic 校验、格式切换或截断重解析前扣减已累计消息用量防重复计费、异步读取/让出后失效守卫，以及按来源精细清理孤立标题；`src/adapters/generic-jsonl-sessions.js` 区分文件名回退 ID 与显式流 `sid`，防止 `tool`/`end` 事件劫持会话；`src/usage-cache.js` 全路径加载时清理非法旧 `remoteHost` 记录并在 `src/main.js` 延迟落盘直至首次合并；`src/usage-store.js` 修复导入日保护判定（改为检查 `day.imported`）并按 `pruneDays` 清理已失效历史日；`src/scan-coordinator.js` 与 `src/scan-worker.js` 过滤扫描中途切源主机的过期增量与状态。
+- **跨平台兼容、Markdown 解析与回归测试**：`src/platform.js` 导出 `isWinReservedFilename` 并加固含扩展名（如 `CON.txt`、`aux.tar.gz`）及 `COM`/`LPT` 上标数字（`¹`/`²`/`³`）保留名防护；`src/outline.js` 改为单趟同步追踪代码围栏与 `<!-- -->` / `%% %%` 注释；`src/note-delegation.js` 兼容 `CRLF` 换行；`src/session-groups.js` 为远端独立会话分组附加主机后缀；同步 `docs/specs/architecture-and-boundaries.md`、`scripts/lint-arch.mjs` 版本常量校验及 4 套回归单测（`test/remote-ssh-tracking.test.mjs`、`test/custom-tracking-agents.test.mjs`、`test/windows-compat.test.mjs`、`test/architecture-refactor.test.mjs`）。
+
 ## 1.20.3
 
 - **三语功能示例笔记图片统一 WebP 压缩与 jsDelivr CDN 加速（`src/welcome-demo.js`）**：将中/繁/英三语功能示例中的 10 张配图（每语种 8 处引用）从 `raw.githubusercontent.com` 迁移至 `https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/*.webp`（超 `1600px` 等比缩放、`cwebp -q 84 -alpha_q 90 -m 6 -sharp_yuv` 压缩，总大小 `3710 KB → 860 KB`，单张 `≤ 171.5 KB`），改善无代理环境下的加载速度；仓库 `assets/` 原图保持不动，并在 `scripts/lint-arch.mjs` 新增 `LEGACY_SHOWCASE_ASSETS` 兼容旧版（`<= 1.20.2`）已生成示例笔记，同步更新 `test/showcase-flows.test.mjs` 与 `test/lint-rules.test.mjs`。

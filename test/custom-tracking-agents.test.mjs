@@ -24,6 +24,7 @@ import {
   detectCustomTrackingFormat,
   diagnoseCustomTrackingSource,
   discoverCustomTrackingCandidates,
+  ingestGenericJsonlLine,
   isOpenCodeSqliteDb,
 } from "../src/adapters/generic-jsonl-sessions.js";
 import { AgentUsage } from "../src/readers.js";
@@ -1367,4 +1368,63 @@ test("Windows custom tracking handles quoted/%VAR%/file:/// paths, EBWebView & c
     syncCustomTrackingRegistry([]);
     rmDirSafe(root);
   }
+});
+
+test("buildGenericJsonlConversation carries session-header identity across untagged messages", () => {
+  const now = Date.now() - 10_000;
+  const multiStream = [
+    JSON.stringify({ type: "session", id: "sess-A", timestamp: now }),
+    JSON.stringify({ role: "user", text: "Prompt for A", timestamp: now + 100 }),
+    JSON.stringify({ role: "assistant", text: "Answer for A", timestamp: now + 200 }),
+    JSON.stringify({ type: "session", id: "sess-B", timestamp: now + 300 }),
+    JSON.stringify({ role: "user", text: "Prompt for B", timestamp: now + 400 }),
+    JSON.stringify({ role: "assistant", text: "Answer for B", timestamp: now + 500 }),
+  ].join("\n");
+
+  const msgsA = buildGenericJsonlConversation(multiStream, { sid: "sess-A" });
+  assert.deepEqual(msgsA.map((m) => m.text), ["Prompt for A", "Answer for A"]);
+
+  const msgsB = buildGenericJsonlConversation(multiStream, { sid: "sess-B" });
+  assert.deepEqual(msgsB.map((m) => m.text), ["Prompt for B", "Answer for B"]);
+
+  const headerless = [
+    JSON.stringify({ role: "user", text: "Standalone Q", timestamp: now }),
+    JSON.stringify({ role: "assistant", text: "Standalone A", timestamp: now + 100 }),
+  ].join("\n");
+  assert.deepEqual(
+    buildGenericJsonlConversation(headerless, { sid: "file-sid" }).map((m) => m.text),
+    ["Standalone Q", "Standalone A"],
+  );
+
+  const toolSidStream = [
+    JSON.stringify({ type: "session", id: "sess-A", timestamp: now }),
+    JSON.stringify({ type: "tool_result", sid: "sess-B", content: "tool output", timestamp: now + 50 }),
+    JSON.stringify({ role: "assistant", text: "Still A", timestamp: now + 100 }),
+    JSON.stringify({ role: "user", sid: "sess-B", text: "User B", timestamp: now + 150 }),
+    JSON.stringify({ role: "assistant", text: "Assistant B", timestamp: now + 200 }),
+  ].join("\n");
+  assert.deepEqual(buildGenericJsonlConversation(toolSidStream, { sid: "sess-A" }).map((m) => m.text), ["Still A"]);
+  assert.deepEqual(buildGenericJsonlConversation(toolSidStream, { sid: "sess-B" }).map((m) => m.text), ["User B", "Assistant B"]);
+
+  // Round-5 #1: tool record carrying sid=B leaves fc.sid=A untouched for trailing sid-less assistant message
+  const gUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
+  const gFc = gUsage.ensureFile("/tmp/generic-tool-sid.jsonl", "generic-test");
+  const gCtx = gUsage._ingestCtx();
+  const gTouched = new Set();
+  for (const l of toolSidStream.split("\n")) ingestGenericJsonlLine(gCtx, l, gFc, gTouched);
+  assert.equal(gUsage.meta.get("sess-A")?.lastText, "Still A");
+  assert.equal(gUsage.meta.get("sess-B")?.lastText, "Assistant B");
+
+  // Round-6 #1: first explicit SID on a tool record replaces filename fallback fc.sid (e.g. audit.jsonl)
+  const auditUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
+  const auditFc = auditUsage.ensureFile("/tmp/audit.jsonl", "generic-test");
+  const auditCtx = auditUsage._ingestCtx();
+  const auditStream = [
+    JSON.stringify({ type: "tool", sid: "sess-first-tool", tool: "bash", text: "init tool", timestamp: now + 10 }),
+    JSON.stringify({ role: "assistant", text: "Under B", timestamp: now + 20 }),
+  ].join("\n");
+  for (const l of auditStream.split("\n")) ingestGenericJsonlLine(auditCtx, l, auditFc, new Set());
+  assert.equal(auditFc.sid, "sess-first-tool");
+  assert.equal(auditUsage.meta.get("sess-first-tool")?.lastText, "Under B");
+  assert.equal(auditUsage.meta.get("audit"), undefined);
 });

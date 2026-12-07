@@ -8,27 +8,49 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
 import { cleanEnv, findInPathDirs } from "./cli-env.js";
-import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, sanitizeWinPathSegment, splitEnvPath, writeAtomicSync } from "./platform.js";
+import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "./platform.js";
 import { killChildProcess } from "./security.js";
 import {
   REMOTE_AGENT_SET,
   REMOTE_SQLITE_AGENTS,
   REMOTE_TRACKING_AGENTS,
+  buildUsedTargetMap,
+  buildWireManifestWithRejected,
+  bumpRejectedBackoff,
   cleanRemoteOverridePath,
+  emptyRejected,
+  isCaseInsensitiveDir,
   isSafeRelPath,
   listRemoteHosts,
+  markPendingRejectedAgents,
+  normalizeFileCursor,
   normalizeRemoteHostEntry,
+  prioritizeDeferredHosts,
+  purgeRemoteHostCache,
+  readSyncManifest,
+  recordRejectedUpdates,
   remoteHostCacheDir,
+  remoteHostSourceSignature,
+  resolveMirrorRelPath,
+  selectDueRejectedKey,
+  serializeManifestForDisk,
+  serializeManifestInput,
   validateSshHost,
 } from "./remote-ssh-config.js";
 
 export {
   REMOTE_AGENT_SPECS,
+  REMOTE_MANIFEST_VERSION,
+  REMOTE_SSH_PROTOCOL_VERSION,
   REMOTE_TRACKING_AGENTS,
   collectHostChoices,
+  ensureRemoteHostCachePurged,
   formatHostProjectLabel,
+  isCaseInsensitiveDir,
+  isRemoteCacheSourceMatched,
   listRemoteHosts,
   matchesHostFilter,
+  migrateLegacyRemoteHostIds,
   normalizeRemoteHostEntry,
   normalizeRemoteHostId,
   parseSshConfigHosts,
@@ -41,14 +63,20 @@ export {
   remoteHostDatabases,
   remoteHostLabel,
   remoteHostRoots,
+  remoteHostSourceSignature,
   remoteKimiCodeDirGroups,
   resolveRemoteHostForPath,
   suggestRemoteHostId,
   validateSshHost,
+  winSafeRelParts,
 } from "./remote-ssh-config.js";
 
 const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_BATCH_BUDGET_BYTES = 48 * 1024 * 1024;
+const DEFAULT_MAX_BATCHES = 8;
+const DEFAULT_SYNC_BUDGET_MS = 55_000;
+const MAX_SQLITE_UNZIP_BYTES = 128 * 1024 * 1024;
 const BACKOFF_STEPS_MS = [30_000, 60_000, 120_000, 300_000];
 
 function shSingleQuote(val) {
@@ -111,6 +139,7 @@ export function packRemoteShellStdin(script, manifestStdin = "") {
 export function buildRemoteSyncScript({
   agents = REMOTE_TRACKING_AGENTS,
   days = 14,
+  maxBatchBytes = DEFAULT_BATCH_BUDGET_BYTES,
   claudeDir = "",
   codexHome = "",
   opencodeDb = "",
@@ -120,6 +149,7 @@ export function buildRemoteSyncScript({
 } = {}) {
   const active = new Set((Array.isArray(agents) ? agents : REMOTE_TRACKING_AGENTS).filter((a) => REMOTE_AGENT_SET.has(a)));
   const cleanDays = Math.max(1, Math.min(365, Math.round(Number(days) || 14)));
+  const cleanBatchBytes = Math.max(1, Math.min(MAX_STDOUT_BYTES, Math.round(Number(maxBatchBytes) || DEFAULT_BATCH_BUDGET_BYTES)));
   const claudeOverride = cleanRemoteOverridePath(claudeDir);
   const codexOverride = cleanRemoteOverridePath(codexHome);
   const opencodeOverride = cleanRemoteOverridePath(opencodeDb);
@@ -132,10 +162,28 @@ export function buildRemoteSyncScript({
     "TMPD=$(mktemp -d 2>/dev/null || mktemp -d -t adsync)",
     "trap 'rm -rf \"$TMPD\"' EXIT INT TERM",
     "cat > \"$TMPD/manifest\"",
+    "echo 0 > \"$TMPD/sent\"",
+    "can_fit_budget() {",
+    "  _need=\"$1\"",
+    "  [ -f \"$TMPD/more\" ] && return 1",
+    "  _cur=$(cat \"$TMPD/sent\" 2>/dev/null || echo 0)",
+    "  case \"$_cur\" in ''|*[!0-9]*) _cur=0 ;; esac",
+    `  if [ "$_cur" -gt 0 ] && [ $((_cur + _need)) -gt ${cleanBatchBytes} ]; then`,
+    "    : > \"$TMPD/more\"",
+    "    return 1",
+    "  fi",
+    "  return 0",
+    "}",
+    "add_budget() {",
+    "  _cur=$(cat \"$TMPD/sent\" 2>/dev/null || echo 0)",
+    "  case \"$_cur\" in ''|*[!0-9]*) _cur=0 ;; esac",
+    "  echo $((_cur + $1)) > \"$TMPD/sent\"",
+    "}",
     "expand_tilde() { case \"$1\" in '~') printf '%s' \"$HOME\" ;; '~/'*) printf '%s/%s' \"$HOME\" \"${1#~/}\" ;; *) printf '%s' \"$1\" ;; esac; }",
     "file_mtime() { date -r \"$1\" +%s 2>/dev/null || stat -c %Y \"$1\" 2>/dev/null || stat -f %m \"$1\" 2>/dev/null || echo 0; }",
     "emit_one_file() {",
     "  _ag=\"$1\"; _rel=\"$2\"; _f=\"$3\"",
+    "  [ -f \"$TMPD/more\" ] && return 0",
     "  [ -f \"$_f\" ] || return 0",
     "  _sz=$(wc -c < \"$_f\" 2>/dev/null | tr -d ' ')",
     "  case \"$_sz\" in ''|*[!0-9]*) return 0 ;; esac",
@@ -145,37 +193,49 @@ export function buildRemoteSyncScript({
     "  _start=$_off",
     "  [ \"$_sz\" -lt \"$_off\" ] && _start=0",
     `  if [ $((_sz - _start)) -gt ${MAX_FRAME_BYTES} ]; then _start=$((_sz - ${MAX_FRAME_BYTES})); fi`,
+    "  can_fit_budget $((_sz - _start + 256)) || return 0",
     "  tail -c +$((_start + 1)) \"$_f\" > \"$TMPD/chunk\" 2>/dev/null || return 0",
     "  _len=$(wc -c < \"$TMPD/chunk\" | tr -d ' ')",
+    "  can_fit_budget $((_len + 256)) || return 0",
     "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_start\" \"$_len\"",
     "  cat \"$TMPD/chunk\"",
     "  printf '\\n'",
+    "  add_budget $((_len + 256))",
     "}",
     "emit_whole_file() {",
     "  _ag=\"$1\"; _rel=\"$2\"; _f=\"$3\"",
+    "  [ -f \"$TMPD/more\" ] && return 0",
     "  [ -f \"$_f\" ] || return 0",
     "  _sz=$(wc -c < \"$_f\" 2>/dev/null | tr -d ' ')",
     "  case \"$_sz\" in ''|*[!0-9]*) return 0 ;; esac",
-    `  [ "$_sz" -le ${MAX_FRAME_BYTES} ] || return 0`,
     "  _mt=$(file_mtime \"$_f\")",
     "  _st=\"${_sz}:${_mt}\"",
     "  _prev=$(awk -F '\t' -v a=\"$_ag\" -v r=\"$_rel\" '$1==\"W\" && $2==a && $3==r { print $4; exit }' \"$TMPD/manifest\")",
     "  [ \"$_st\" = \"$_prev\" ] && return 0",
+    `  if [ "$_sz" -gt ${MAX_FRAME_BYTES} ]; then`,
+    "    printf 'E\\tMirror metadata exceeded frame limit for %s:%s\\n' \"$_ag\" \"$_rel\"",
+    "    return 0",
+    "  fi",
+    "  can_fit_budget $((_sz + 256)) || return 0",
     "  printf 'W\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_st\" \"$_sz\"",
     "  cat \"$_f\"",
     "  printf '\\n'",
+    "  add_budget $((_sz + 256))",
     "}",
     "emit_jsonl_dir() {",
     "  _ag=\"$1\"; _tag=\"$2\"; _dir=\"$3\"",
+    "  [ -f \"$TMPD/more\" ] && return 0",
     "  [ -d \"$_dir\" ] || return 0",
     "  _dir=${_dir%/}",
     `  find "$_dir" -maxdepth 5 -type f -name '*.jsonl' -mtime -${cleanDays} 2>/dev/null | while IFS= read -r _f; do`,
+    "    [ -f \"$TMPD/more\" ] && break",
     "    _sub=${_f#\"$_dir\"/}",
     "    emit_one_file \"$_ag\" \"$_tag/$_sub\" \"$_f\"",
     "  done",
     "}",
     "emit_sqlite_db() {",
     "  _ag=\"$1\"; _rel=\"$2\"; _db=\"$3\"",
+    "  [ -f \"$TMPD/more\" ] && return 0",
     "  [ -f \"$_db\" ] || return 0",
     "  _s1=$(wc -c < \"$_db\" 2>/dev/null | tr -d ' ')",
     "  _s2=0; [ -f \"${_db}-wal\" ] && _s2=$(wc -c < \"${_db}-wal\" 2>/dev/null | tr -d ' ')",
@@ -186,20 +246,38 @@ export function buildRemoteSyncScript({
     "  _prev=$(awk -F '\t' -v a=\"$_ag\" -v r=\"$_rel\" '$1==\"S\" && $2==a && $3==r { print $4; exit }' \"$TMPD/manifest\")",
     "  [ \"$_stamp\" = \"$_prev\" ] && return 0",
     "  _bk=\"$TMPD/bk.db\"; rm -f \"$_bk\" \"$TMPD/bk.db.gz\"",
+    "  _ok=0",
     "  if command -v sqlite3 >/dev/null 2>&1; then",
-    "    sqlite3 -readonly \"$_db\" \".timeout 2000\" \".backup '$_bk'\" 2>/dev/null || { rm -f \"$_bk\"; sqlite3 \"$_db\" \".timeout 2000\" \".backup '$_bk'\" 2>/dev/null; } || cp \"$_db\" \"$_bk\"",
-    "  elif command -v python3 >/dev/null 2>&1; then",
-    "    python3 -c \"import sqlite3,sys; s=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=2); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()\" \"$_db\" \"$_bk\" 2>/dev/null || cp \"$_db\" \"$_bk\"",
-    "  else",
-    "    cp \"$_db\" \"$_bk\"",
+    "    if sqlite3 -readonly \"$_db\" \".timeout 2000\" \".backup '$_bk'\" 2>/dev/null; then",
+    "      _ok=1",
+    "    else",
+    "      rm -f \"$_bk\"",
+    "    fi",
     "  fi",
-    "  if [ -f \"$_bk\" ] && gzip -c \"$_bk\" > \"$TMPD/bk.db.gz\" 2>/dev/null; then",
+    "  if [ \"$_ok\" -eq 0 ] && command -v python3 >/dev/null 2>&1; then",
+    "    if python3 -c \"import sqlite3,sys,urllib.request; s=sqlite3.connect('file:'+urllib.request.pathname2url(sys.argv[1])+'?mode=ro',uri=True,timeout=2); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()\" \"$_db\" \"$_bk\" 2>/dev/null; then",
+    "      _ok=1",
+    "    else",
+    "      rm -f \"$_bk\"",
+    "    fi",
+    "  fi",
+    "  if [ \"$_ok\" -eq 0 ] || [ ! -f \"$_bk\" ]; then",
+    "    printf 'E\\tSQLite read-only snapshot failed for %s:%s\\n' \"$_ag\" \"$_rel\"",
+    "    return 0",
+    "  fi",
+    "  if gzip -c \"$_bk\" > \"$TMPD/bk.db.gz\" 2>/dev/null; then",
     "    _gzlen=$(wc -c < \"$TMPD/bk.db.gz\" | tr -d ' ')",
     `    if [ "$_gzlen" -le ${MAX_FRAME_BYTES} ]; then`,
+    "      can_fit_budget $((_gzlen + 256)) || return 0",
     "      printf 'B\\t%s\\t%s\\t%s\\t%s\\n' \"$_ag\" \"$_rel\" \"$_stamp\" \"$_gzlen\"",
     "      cat \"$TMPD/bk.db.gz\"",
     "      printf '\\n'",
+    "      add_budget $((_gzlen + 256))",
+    "    else",
+    "      printf 'E\\tSQLite compressed snapshot exceeded frame limit for %s:%s\\n' \"$_ag\" \"$_rel\"",
     "    fi",
+    "  else",
+    "    printf 'E\\tSQLite snapshot compression failed for %s:%s\\n' \"$_ag\" \"$_rel\"",
     "  fi",
     "}",
   ];
@@ -314,7 +392,7 @@ export function buildRemoteSyncScript({
     );
   }
 
-  lines.push('printf "DONE\\n"');
+  lines.push('if [ -f "$TMPD/more" ]; then printf "MORE\\n"; else printf "DONE\\n"; fi');
   return lines.join("\n");
 }
 
@@ -326,6 +404,7 @@ export function parseRemoteSyncStream(rawInput) {
   const binaries = [];
   const errors = [];
   let completed = false;
+  let hasMore = false;
   let pos = 0;
 
   while (pos < buf.length) {
@@ -336,6 +415,10 @@ export function parseRemoteSyncStream(rawInput) {
     if (!line) continue;
     if (line === "DONE") {
       completed = true;
+      break;
+    }
+    if (line === "MORE") {
+      hasMore = true;
       break;
     }
     if (line.startsWith("E\t")) {
@@ -381,13 +464,26 @@ export function parseRemoteSyncStream(rawInput) {
     }
   }
 
-  return { files, wholes, binaries, errors, completed };
+  return { files, wholes, binaries, errors, completed, hasMore };
+}
+
+function isSafeSocketDir(dir, uid) {
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory() || st.isSymbolicLink()) return false;
+    if (typeof uid === "number" && st.uid !== uid) return false;
+    if ((st.mode & 0o077) !== 0) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Build safe argv for `ssh` without shell interpolation or option injection. */
 export function buildSshArgs(entry, remoteCommand, {
   platform = process.platform,
   tmpDir = os.tmpdir(),
+  fallbackRoot = "/tmp",
   timeoutSec = 8,
 } = {}) {
   const host = validateSshHost(entry?.host);
@@ -399,21 +495,34 @@ export function buildSshArgs(entry, remoteCommand, {
     "-o", "ServerAliveCountMax=2",
   ];
   if (platform !== "win32") {
-    const tag = crypto.createHash("sha256").update(String(entry?.id || host)).digest("hex").slice(0, 8);
-    const sockName = `ad-${tag}`;
-    // Keep ControlPath <= 84 bytes so OpenSSH's +17-byte temp suffix fits macOS's 104-byte sun_path limit.
+    const tag = crypto
+      .createHash("sha256")
+      .update(`${String(entry?.id || "")}\0${host}`)
+      .digest("hex")
+      .slice(0, 8);
+    const sockName = `ad-${tag}-%C`;
+    // Keep expanded ControlPath (%C = 40 hex chars, +38 over "%C") <= 84 bytes
+    // so OpenSSH's +17-byte temp suffix fits macOS's 104-byte sun_path limit.
     let ctrlPath = path.join(tmpDir, sockName);
-    if (ctrlPath.length > 84) {
+    let canMultiplex = true;
+    if (Buffer.byteLength(ctrlPath, "utf8") + 38 > 84) {
       const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-      const shortDir = `/tmp/ad-${uid}`;
-      try { fs.mkdirSync(shortDir, { recursive: true, mode: 0o700 }); } catch {}
-      ctrlPath = path.join(shortDir, sockName);
+      const shortDir = path.join(fallbackRoot, `ad-${uid}`);
+      try { fs.mkdirSync(shortDir, { recursive: false, mode: 0o700 }); } catch { /* exists or denied */ }
+      const shortCtrl = path.join(shortDir, sockName);
+      if (isSafeSocketDir(shortDir, uid) && Buffer.byteLength(shortCtrl, "utf8") + 38 <= 84) {
+        ctrlPath = shortCtrl;
+      } else {
+        canMultiplex = false;
+      }
     }
-    args.push(
-      "-o", "ControlMaster=auto",
-      "-o", "ControlPersist=120",
-      "-o", `ControlPath=${ctrlPath}`,
-    );
+    if (canMultiplex) {
+      args.push(
+        "-o", "ControlMaster=auto",
+        "-o", "ControlPersist=120",
+        "-o", `ControlPath=${ctrlPath}`,
+      );
+    }
   }
   args.push("--", host, remoteCommand);
   return args;
@@ -511,191 +620,309 @@ export function defaultSshTransport({
   });
 }
 
-function splitManifestKey(key, validAgents = REMOTE_AGENT_SET) {
-  const sep = key.indexOf(":");
-  if (sep <= 0) return null;
-  const agent = key.slice(0, sep);
-  const relPath = key.slice(sep + 1);
-  if (!validAgents.has(agent) || !isSafeRelPath(relPath)) return null;
-  return { agent, relPath };
+function extractErrorAgent(msg) {
+  const m = /(?:for|metadata:)\s+([a-z0-9_-]+):/i.exec(String(msg || ""));
+  const ag = m ? m[1].toLowerCase() : "";
+  return REMOTE_AGENT_SET.has(ag) ? ag : "";
 }
 
-function readSyncManifest(manifestFile, hostDir = "") {
-  let manifest = { files: {}, stamps: {}, sqlite: {} };
-  try {
-    const parsed = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
-    const rawSqlite = parsed?.sqlite && typeof parsed.sqlite === "object" ? { ...parsed.sqlite } : {};
-    if (typeof rawSqlite.opencode === "string") {
-      rawSqlite["opencode:opencode.db"] = rawSqlite.opencode;
-      delete rawSqlite.opencode;
-    }
-    manifest = {
-      files: parsed?.files && typeof parsed.files === "object" ? { ...parsed.files } : {},
-      stamps: parsed?.stamps && typeof parsed.stamps === "object" ? { ...parsed.stamps } : {},
-      sqlite: rawSqlite,
-    };
-  } catch {
-    return manifest;
-  }
-  if (!hostDir) return manifest;
-  for (const [key, offset] of Object.entries(manifest.files)) {
-    const parts = splitManifestKey(key);
-    if (!parts) { delete manifest.files[key]; continue; }
-    const target = path.join(hostDir, parts.agent, ...parts.relPath.split("/"));
-    if (!isPathInsideDir(target, hostDir)) { delete manifest.files[key]; continue; }
-    try {
-      if (fs.statSync(target).size !== offset) delete manifest.files[key];
-    } catch {
-      delete manifest.files[key];
-    }
-  }
-  for (const bucketName of ["stamps", "sqlite"]) {
-    const valid = bucketName === "sqlite" ? REMOTE_SQLITE_AGENTS : REMOTE_AGENT_SET;
-    const bucket = manifest[bucketName];
-    for (const key of Object.keys(bucket)) {
-      const parts = splitManifestKey(key, valid);
-      if (!parts) { delete bucket[key]; continue; }
-      const target = path.join(hostDir, parts.agent, ...parts.relPath.split("/"));
-      if (!isPathInsideDir(target, hostDir) || !fs.existsSync(target)) delete bucket[key];
-    }
-  }
-  return manifest;
-}
-
-function serializeManifestInput(manifest) {
-  const lines = [];
-  for (const [key, offset] of Object.entries(manifest.files || {})) {
-    const parts = splitManifestKey(key);
-    if (!parts) continue;
-    const cleanOff = Number.isInteger(offset) && offset >= 0 ? offset : 0;
-    lines.push(`J\t${parts.agent}\t${parts.relPath}\t${cleanOff}`);
-  }
-  for (const [key, stamp] of Object.entries(manifest.stamps || {})) {
-    const parts = splitManifestKey(key);
-    if (!parts || !stamp) continue;
-    lines.push(`W\t${parts.agent}\t${parts.relPath}\t${String(stamp).replace(/[\t\r\n]/g, "")}`);
-  }
-  for (const [key, stamp] of Object.entries(manifest.sqlite || {})) {
-    const parts = splitManifestKey(key, REMOTE_SQLITE_AGENTS);
-    if (!parts || !stamp) continue;
-    lines.push(`S\t${parts.agent}\t${parts.relPath}\t${String(stamp).replace(/[\t\r\n]/g, "")}`);
-  }
-  return lines.join("\n") + (lines.length ? "\n" : "");
-}
-
-export function winSafeRelParts(relPath, platform = process.platform) {
-  const parts = String(relPath || "").split("/");
-  if (platform !== "win32") return parts;
-  return parts.map((seg) => sanitizeWinPathSegment(seg));
-}
-
-function applyParsedSyncFrames(hostDir, manifest, parsed, platform = process.platform) {
+function applyParsedSyncFrames(hostDir, manifest, parsed, {
+  platform = process.platform,
+  caseInsensitive = platform === "win32",
+  unicodeNormalize = platform === "darwin",
+  maxSqliteUnzipBytes = MAX_SQLITE_UNZIP_BYTES,
+  skippedFiles = null,
+} = {}) {
+  manifest.localPaths ||= {};
+  manifest.rejected ||= emptyRejected();
+  const usedTargets = buildUsedTargetMap(manifest, platform, caseInsensitive, unicodeNormalize);
+  const frameErrors = [];
+  const failedAgents = new Set();
+  const rejected = { files: {}, stamps: {}, sqlite: {} };
+  const succeeded = { files: [], stamps: [], sqlite: [] };
   let updatedFiles = 0;
   let updatedDbs = 0;
+  let clearedRejected = 0;
+
   for (const f of parsed.files) {
+    const key = `${f.agent}:${f.relPath}`;
     try {
-      const target = path.join(hostDir, f.agent, ...winSafeRelParts(f.relPath, platform));
+      const localRel = resolveMirrorRelPath(manifest, usedTargets, f.agent, f.relPath, platform, caseInsensitive, unicodeNormalize);
+      if (!localRel) {
+        const msg = `Mirror path collision for ${key}`;
+        failedAgents.add(f.agent);
+        rejected.files[key] = { value: f.offset + f.data.length, error: msg };
+        frameErrors.push(msg);
+        continue;
+      }
+      const target = path.join(hostDir, f.agent, ...localRel.split("/"));
       if (!isPathInsideDir(target, hostDir)) continue;
-      fs.mkdirSync(path.dirname(target), { recursive: true });
       let curSize = 0;
       try {
         curSize = fs.statSync(target).size;
       } catch { /* new file */ }
-      if (f.offset === 0 || curSize !== f.offset) {
+      const prevCursor = normalizeFileCursor(manifest.files[key]);
+      const expectedRemoteOffset = prevCursor && prevCursor.localSize === curSize ? prevCursor.remoteOffset : curSize;
+      const skippedOff = skippedFiles?.get?.(key);
+      if (f.offset > 0 && skippedOff !== undefined && f.offset === skippedOff && f.offset !== expectedRemoteOffset) {
+        const msg = `Deferred gapped append for ${key} until rejected segment retries`;
+        failedAgents.add(f.agent);
+        rejected.files[key] = { value: f.offset + f.data.length, error: msg, keepBackoff: true };
+        frameErrors.push(msg);
+        continue;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const canAppend = f.offset > 0 && curSize > 0 && f.offset === expectedRemoteOffset;
+      if (!canAppend) {
         writeAtomicSync(target, f.data);
       } else if (f.data.length > 0) {
         appendFileWithRetrySync(target, f.data);
       }
-      let nextSize = f.offset + f.data.length;
+      const nextRemoteOffset = f.offset + f.data.length;
+      let nextLocalSize = canAppend ? curSize + f.data.length : f.data.length;
       try {
-        nextSize = fs.statSync(target).size;
+        nextLocalSize = fs.statSync(target).size;
       } catch { /* fallback */ }
-      manifest.files[`${f.agent}:${f.relPath}`] = nextSize;
+      manifest.files[key] = nextRemoteOffset === nextLocalSize
+        ? nextRemoteOffset
+        : { remoteOffset: nextRemoteOffset, localSize: nextLocalSize };
+      if (manifest.rejected.files?.[key]) {
+        delete manifest.rejected.files[key];
+        clearedRejected += 1;
+      }
+      succeeded.files.push(key);
       updatedFiles += 1;
-    } catch { /* skip locked or invalid frame */ }
+    } catch {
+      const msg = `Failed to write mirror file for ${f.agent}:${f.relPath}`;
+      failedAgents.add(f.agent);
+      rejected.files[key] = { value: f.offset + f.data.length, error: msg };
+      frameErrors.push(msg);
+    }
   }
 
   for (const w of parsed.wholes || []) {
+    const key = `${w.agent}:${w.relPath}`;
     try {
-      const target = path.join(hostDir, w.agent, ...winSafeRelParts(w.relPath, platform));
+      const localRel = resolveMirrorRelPath(manifest, usedTargets, w.agent, w.relPath, platform, caseInsensitive, unicodeNormalize);
+      if (!localRel) {
+        const msg = `Mirror path collision for ${key}`;
+        failedAgents.add(w.agent);
+        if (w.stamp) rejected.stamps[key] = { value: w.stamp, error: msg };
+        frameErrors.push(msg);
+        continue;
+      }
+      const target = path.join(hostDir, w.agent, ...localRel.split("/"));
       if (!isPathInsideDir(target, hostDir)) continue;
       fs.mkdirSync(path.dirname(target), { recursive: true });
       writeAtomicSync(target, w.data);
-      if (w.stamp) manifest.stamps[`${w.agent}:${w.relPath}`] = w.stamp;
+      if (w.stamp) manifest.stamps[key] = w.stamp;
+      if (manifest.rejected.stamps?.[key]) {
+        delete manifest.rejected.stamps[key];
+        clearedRejected += 1;
+      }
+      succeeded.stamps.push(key);
       updatedFiles += 1;
-    } catch { /* skip locked or invalid frame */ }
+    } catch {
+      const msg = `Failed to write mirror metadata for ${w.agent}:${w.relPath}`;
+      failedAgents.add(w.agent);
+      if (w.stamp) rejected.stamps[key] = { value: w.stamp, error: msg };
+      frameErrors.push(msg);
+    }
   }
 
   for (const b of parsed.binaries) {
     if (!REMOTE_SQLITE_AGENTS.has(b.agent) || !isSafeRelPath(b.relPath)) continue;
+    const key = `${b.agent}:${b.relPath}`;
+    let unpacked = false;
     try {
-      const target = path.join(hostDir, b.agent, ...winSafeRelParts(b.relPath, platform));
+      const localRel = resolveMirrorRelPath(manifest, usedTargets, b.agent, b.relPath, platform, caseInsensitive, unicodeNormalize);
+      if (!localRel) {
+        const msg = `Mirror path collision for ${key}`;
+        failedAgents.add(b.agent);
+        if (b.stamp) rejected.sqlite[key] = { value: b.stamp, error: msg };
+        frameErrors.push(msg);
+        continue;
+      }
+      const target = path.join(hostDir, b.agent, ...localRel.split("/"));
       if (!isPathInsideDir(target, hostDir)) continue;
+      const rawDb = gunzipSync(b.gzipData, { maxOutputLength: maxSqliteUnzipBytes });
+      unpacked = true;
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      writeAtomicSync(target, gunzipSync(b.gzipData));
-      if (b.stamp) manifest.sqlite[`${b.agent}:${b.relPath}`] = b.stamp;
+      writeAtomicSync(target, rawDb);
+      if (b.stamp) manifest.sqlite[key] = b.stamp;
+      if (manifest.rejected.sqlite?.[key]) {
+        delete manifest.rejected.sqlite[key];
+        clearedRejected += 1;
+      }
+      succeeded.sqlite.push(key);
       updatedDbs += 1;
-    } catch { /* skip locked or invalid frame */ }
+    } catch (err) {
+      failedAgents.add(b.agent);
+      const msg = String(err?.message || err || "SQLite snapshot decompression failed");
+      const errText = unpacked
+        ? `Failed to write SQLite snapshot for ${b.agent}:${b.relPath}`
+        : (err?.code === "ERR_BUFFER_TOO_LARGE" || err instanceof RangeError || /buffer|output length/i.test(msg)
+          ? `SQLite snapshot exceeded decompressed size limit (${maxSqliteUnzipBytes} bytes) for ${b.agent}:${b.relPath}`
+          : `Failed to unpack SQLite snapshot for ${b.agent}:${b.relPath}`);
+      if (b.stamp) rejected.sqlite[key] = { value: b.stamp, error: errText };
+      frameErrors.push(errText);
+    }
   }
-  return { updatedFiles, updatedDbs };
+  return { updatedFiles, updatedDbs, clearedRejected, errors: frameErrors, failedAgents: [...failedAgents], rejected, succeeded };
 }
 
-function buildOfflineState(entry, prev, now, errMsg) {
+function buildOfflineState(entry, prev, now, errMsg, { source = "", updatedFiles, updatedDbs, nextRetryAt, resumePending = false } = {}) {
   const consecutiveErrors = (prev?.consecutiveErrors || 0) + 1;
   const backoff = BACKOFF_STEPS_MS[Math.min(consecutiveErrors - 1, BACKOFF_STEPS_MS.length - 1)];
   return {
     id: entry.id,
     host: entry.host,
     label: entry.label,
+    ...(source ? { source } : prev?.source ? { source: prev.source } : {}),
     status: "offline",
     lastSyncAt: prev?.lastSyncAt || 0,
+    ...(prev?.lastFullSyncAt ? { lastFullSyncAt: prev.lastFullSyncAt } : {}),
+    ...(prev?.agentSyncAt ? { agentSyncAt: { ...prev.agentSyncAt } } : {}),
     lastAttemptAt: now,
-    nextRetryAt: now + backoff,
+    nextRetryAt: nextRetryAt ?? (now + backoff),
+    ...(resumePending ? { resumePending: true } : {}),
     consecutiveErrors,
     lastError: errMsg,
-    updatedFiles: prev?.updatedFiles || 0,
-    updatedDbs: prev?.updatedDbs || 0,
+    updatedFiles: updatedFiles ?? (prev?.updatedFiles || 0),
+    updatedDbs: updatedDbs ?? (prev?.updatedDbs || 0),
   };
 }
 
 /** Incrementally sync a single configured SSH host into its local mirror cache. */
-export async function syncRemoteHost(rawEntry, {
-  homeDir = "",
-  force = false,
-  onlyAgent = "",
-  sinceDays = 14,
-  transport = defaultSshTransport,
-  now = Date.now(),
-  stateMap = null,
-  timeoutMs = 20_000,
-} = {}) {
+export async function syncRemoteHost(rawEntry, rawOpts = {}) {
+  const {
+    homeDir = "",
+    force = false,
+    onlyAgent = "",
+    sinceDays = 14,
+    transport = defaultSshTransport,
+    purgeCache = purgeRemoteHostCache,
+    writeManifest = writeAtomicSync,
+    now = Date.now(),
+    stateMap = null,
+    timeoutMs = 20_000,
+    platform = process.platform,
+    caseInsensitive = undefined,
+    unicodeNormalize = undefined,
+    maxBatchBytes = DEFAULT_BATCH_BUDGET_BYTES,
+    maxBatches = DEFAULT_MAX_BATCHES,
+    maxDurationMs = DEFAULT_SYNC_BUDGET_MS,
+    deadlineAt = 0,
+    clock = () => Date.now(),
+    onSourceReset = null,
+    isSourceCurrent = null,
+    maxSqliteUnzipBytes = MAX_SQLITE_UNZIP_BYTES,
+  } = rawOpts;
+  const hasFixedNow = rawOpts?.now !== undefined && rawOpts?.clock === undefined;
+  const startedClock = clock();
+  const currentNow = () => (hasFixedNow ? now : now + Math.max(0, clock() - startedClock));
   const entry = normalizeRemoteHostEntry(rawEntry);
   if (!entry || !entry.enabled) return null;
-
-  const prev = stateMap?.get?.(entry.id) || null;
-  if (!force && prev) {
-    if (prev.nextRetryAt && now < prev.nextRetryAt) return prev;
-    if (prev.status === "ok" && prev.lastSyncAt && (now - prev.lastSyncAt) < entry.syncIntervalSec * 1000) {
-      return prev;
-    }
-  }
 
   const agents = onlyAgent
     ? entry.agents.filter((a) => a === onlyAgent)
     : entry.agents;
+  const prev = stateMap?.get?.(entry.id) || null;
   if (!agents.length) {
     const skipped = { ...(prev || {}), id: entry.id, host: entry.host, label: entry.label, status: prev?.status || "idle" };
     stateMap?.set?.(entry.id, skipped);
     return skipped;
   }
 
+  const sourceSig = remoteHostSourceSignature(entry);
+  const sameSource = Boolean(prev && (!prev.source || prev.source === sourceSig));
+  if (!force && prev && sameSource) {
+    if (prev.nextRetryAt && now < prev.nextRetryAt) return prev;
+    const intervalMs = entry.syncIntervalSec * 1000;
+    const isFresh = (prev.status === "ok" || prev.status === "partial") && agents.every((ag) => {
+      const ts = prev.agentSyncAt
+        ? (prev.agentSyncAt[ag] || 0)
+        : (prev.lastFullSyncAt || prev.lastSyncAt || 0);
+      return ts > 0 && (now - ts) < intervalMs;
+    });
+    if (isFresh) {
+      if (prev.deferredAt) {
+        const cleaned = { ...prev };
+        delete cleaned.deferredAt;
+        stateMap?.set?.(entry.id, cleaned);
+        return cleaned;
+      }
+      return prev;
+    }
+  }
+
   const hostDir = remoteHostCacheDir(entry.id, { homeDir });
-  fs.mkdirSync(hostDir, { recursive: true });
   const manifestFile = path.join(hostDir, ".sync-manifest.json");
-  const manifest = readSyncManifest(manifestFile, hostDir);
+  const prevState = sameSource ? prev : null;
+  const foldCase = typeof caseInsensitive === "boolean" ? caseInsensitive : isCaseInsensitiveDir(hostDir, platform);
+  const normUnicode = typeof unicodeNormalize === "boolean" ? unicodeNormalize : platform === "darwin";
+  let { manifest, sourceChanged } = readSyncManifest(manifestFile, hostDir, {
+    platform,
+    expectedSource: sourceSig,
+    caseInsensitive: foldCase,
+    unicodeNormalize: normUnicode,
+  });
+  if (sourceChanged) {
+    const purged = purgeCache(entry.id, { homeDir });
+    onSourceReset?.(entry.id, hostDir);
+    if (!purged || fs.existsSync(hostDir)) {
+      const nextState = buildOfflineState(
+        entry,
+        prevState,
+        now,
+        "Failed to purge stale remote mirror cache before source switch",
+        { source: sourceSig },
+      );
+      stateMap?.set?.(entry.id, nextState);
+      return nextState;
+    }
+  }
+  let totalUpdatedFiles = 0;
+  let totalUpdatedDbs = 0;
+  const commitManifest = (label, failNow = currentNow()) => {
+    try {
+      writeManifest(manifestFile, serializeManifestForDisk(manifest));
+      return null;
+    } catch (err) {
+      const detail = String(err?.message || err || "").trim();
+      const msg = detail ? `${label}: ${detail}` : label;
+      const nextState = buildOfflineState(entry, prevState, failNow, msg.slice(0, 240), {
+        source: sourceSig,
+        updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0),
+        updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0),
+      });
+      stateMap?.set?.(entry.id, nextState);
+      return nextState;
+    }
+  };
+  try {
+    fs.mkdirSync(hostDir, { recursive: true });
+  } catch (err) {
+    const detail = String(err?.message || err || "").trim();
+    const msg = detail ? `Failed to create remote mirror cache: ${detail}` : "Failed to create remote mirror cache";
+    const nextState = buildOfflineState(entry, prevState, now, msg.slice(0, 240), {
+      source: sourceSig,
+      updatedFiles: prevState?.updatedFiles || 0,
+      updatedDbs: prevState?.updatedDbs || 0,
+    });
+    stateMap?.set?.(entry.id, nextState);
+    return nextState;
+  }
+  if (sourceChanged) {
+    manifest = { source: sourceSig, files: {}, stamps: {}, sqlite: {}, localPaths: {}, rejected: emptyRejected() };
+    const initErr = commitManifest("Failed to initialize remote sync manifest");
+    if (initErr) return initErr;
+  }
+
   const script = buildRemoteSyncScript({
     agents,
     days: sinceDays,
+    maxBatchBytes,
     claudeDir: entry.claudeDir,
     codexHome: entry.codexHome,
     opencodeDb: entry.opencodeDb,
@@ -703,45 +930,199 @@ export async function syncRemoteHost(rawEntry, {
     geminiHome: entry.geminiHome,
     kimiHome: entry.kimiHome,
   });
-  const args = buildSshArgs(entry, "sh -s");
-  const stdin = packRemoteShellStdin(script, serializeManifestInput(manifest));
+  const args = buildSshArgs(entry, "sh -s", { platform });
+  const batchLimit = Math.max(1, Math.min(64, Math.round(Number(maxBatches) || DEFAULT_MAX_BATCHES)));
+  const effectiveDeadline = deadlineAt > 0 ? deadlineAt : (maxDurationMs > 0 ? clock() + maxDurationMs : 0);
 
-  let res;
-  try {
-    res = await transport({ entry, args, stdin, timeoutMs });
-  } catch (err) {
-    res = { ok: false, code: null, stdout: Buffer.alloc(0), stderr: String(err?.message || err), error: err };
+  const allErrors = [];
+  const failedAgents = new Set();
+  manifest.rejected ||= emptyRejected();
+  const activeAgentSet = new Set(agents);
+  const dueRetry = selectDueRejectedKey(manifest.rejected, activeAgentSet, now, {
+    skipRetry: Boolean(prevState?.resumePending),
+  });
+  const receivedKeys = new Set();
+  const sessionSkip = { files: {}, stamps: {}, sqlite: {} };
+  let rejectedDirty = false;
+  let hasUnattributedError = false;
+  let completed = false;
+  let stoppedOnMore = false;
+  let deadlinePaused = false;
+  let incompleteReason = "";
+
+  for (let batch = 0; batch < batchLimit; batch++) {
+    let batchTimeoutMs = timeoutMs;
+    if (effectiveDeadline > 0) {
+      const remainingMs = effectiveDeadline - clock();
+      if (remainingMs < 2_000) {
+        if (batch === 0 && totalUpdatedFiles === 0 && totalUpdatedDbs === 0) {
+          const deferredAt = prevState?.deferredAt || now;
+          const deferred = prevState && prevState.status === "ok"
+            ? { ...prevState, deferredAt }
+            : {
+              ...buildOfflineState(entry, prevState, now, "Deferred SSH sync before scan deadline", { source: sourceSig, nextRetryAt: 0 }),
+              deferredAt,
+            };
+          stateMap?.set?.(entry.id, deferred);
+          return deferred;
+        }
+        stoppedOnMore = true;
+        deadlinePaused = true;
+        incompleteReason = "";
+        break;
+      }
+      batchTimeoutMs = Math.min(timeoutMs, remainingMs);
+    }
+
+    const { wireManifest, skippedFiles } = buildWireManifestWithRejected(manifest, sessionSkip, dueRetry);
+    const stdin = packRemoteShellStdin(script, serializeManifestInput(wireManifest));
+    let res;
+    try {
+      res = await transport({ entry, args, stdin, timeoutMs: batchTimeoutMs });
+    } catch (err) {
+      res = { ok: false, code: null, stdout: Buffer.alloc(0), stderr: String(err?.message || err), error: err };
+    }
+
+    if (isSourceCurrent && !isSourceCurrent()) return null;
+    const attemptNow = currentNow();
+    if (!res?.ok) {
+      const errMsg = String(res?.stderr || res?.error?.message || `SSH exited ${res?.code ?? "unknown"}`).trim().slice(0, 240);
+      const nextState = buildOfflineState(entry, prevState, attemptNow, errMsg, {
+        source: sourceSig,
+        updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0),
+        updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0),
+      });
+      stateMap?.set?.(entry.id, nextState);
+      return nextState;
+    }
+
+    const parsed = parseRemoteSyncStream(res.stdout);
+    for (const f of parsed.files) receivedKeys.add(`files:${f.agent}:${f.relPath}`);
+    for (const w of parsed.wholes || []) receivedKeys.add(`stamps:${w.agent}:${w.relPath}`);
+    for (const b of parsed.binaries) receivedKeys.add(`sqlite:${b.agent}:${b.relPath}`);
+
+    const applied = applyParsedSyncFrames(hostDir, manifest, parsed, {
+      platform,
+      caseInsensitive: foldCase,
+      unicodeNormalize: normUnicode,
+      maxSqliteUnzipBytes,
+      skippedFiles,
+    });
+    for (const bucketName of ["files", "stamps", "sqlite"]) {
+      for (const k of applied.succeeded?.[bucketName] || []) delete sessionSkip[bucketName][k];
+    }
+    totalUpdatedFiles += applied.updatedFiles;
+    totalUpdatedDbs += applied.updatedDbs;
+    allErrors.push(...parsed.errors, ...applied.errors);
+    for (const ag of applied.failedAgents) failedAgents.add(ag);
+    for (const msg of parsed.errors) {
+      const ag = extractErrorAgent(msg);
+      if (ag) failedAgents.add(ag);
+      else hasUnattributedError = true;
+    }
+    const { newlyRejected, dirty: rejChanged } = recordRejectedUpdates(manifest, sessionSkip, applied.rejected, attemptNow);
+    if (rejChanged) rejectedDirty = true;
+
+    if (parsed.completed && dueRetry && !receivedKeys.has(`${dueRetry.bucket}:${dueRetry.key}`)) {
+      if (!failedAgents.has(dueRetry.agent) && !hasUnattributedError) {
+        delete manifest.rejected[dueRetry.bucket][dueRetry.key];
+        rejectedDirty = true;
+      } else if (bumpRejectedBackoff(manifest, dueRetry, attemptNow)) {
+        rejectedDirty = true;
+      }
+    }
+
+    if (applied.updatedFiles > 0 || applied.updatedDbs > 0 || applied.clearedRejected > 0 || rejectedDirty || parsed.completed || sourceChanged) {
+      const commitErr = commitManifest("Failed to save remote sync manifest", attemptNow);
+      if (commitErr) return commitErr;
+      rejectedDirty = false;
+    }
+
+    if (parsed.completed) {
+      completed = true;
+      break;
+    }
+    if (parsed.hasMore) {
+      if (applied.updatedFiles === 0 && applied.updatedDbs === 0 && newlyRejected === 0) {
+        incompleteReason = allErrors[0] || "Incomplete SSH sync batch (no progress before MORE)";
+        break;
+      }
+      stoppedOnMore = true;
+      continue;
+    }
+    incompleteReason = allErrors[0] || "Incomplete SSH sync response (missing DONE)";
+    break;
   }
 
-  if (!res?.ok) {
-    const errMsg = String(res?.stderr || res?.error?.message || `SSH exited ${res?.code ?? "unknown"}`).trim().slice(0, 240);
-    const nextState = buildOfflineState(entry, prev, now, errMsg);
+  const endNow = currentNow();
+  if (!completed) {
+    const errText = deadlinePaused
+      ? "Paused SSH sync batch before scan deadline (will resume)"
+      : (incompleteReason || allErrors[0] || "Incomplete SSH sync batch (more data pending)");
+    const canResumeSoon = (stoppedOnMore && !incompleteReason) || deadlinePaused;
+    const nextState = buildOfflineState(
+      entry,
+      prevState,
+      endNow,
+      errText,
+      {
+        source: sourceSig,
+        updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0),
+        updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0),
+        ...(canResumeSoon ? { nextRetryAt: 0, resumePending: true } : {}),
+      },
+    );
     stateMap?.set?.(entry.id, nextState);
     return nextState;
   }
 
-  const parsed = parseRemoteSyncStream(res.stdout);
-  if (!parsed.completed && parsed.errors.length && !parsed.files.length && !(parsed.wholes?.length) && !parsed.binaries.length) {
-    const nextState = buildOfflineState(entry, prev, now, parsed.errors[0]);
+  markPendingRejectedAgents(manifest, activeAgentSet, failedAgents, allErrors);
+
+  if (hasUnattributedError) {
+    for (const ag of agents) failedAgents.add(ag);
+  }
+  const succeededAgents = agents.filter((ag) => !failedAgents.has(ag));
+  const failedList = agents.filter((ag) => failedAgents.has(ag));
+  const nextAgentSyncAt = { ...(prevState?.agentSyncAt || {}) };
+  for (const ag of succeededAgents) nextAgentSyncAt[ag] = now;
+  for (const ag of failedList) delete nextAgentSyncAt[ag];
+
+  if (failedList.length > 0 && succeededAgents.length === 0) {
+    const nextState = buildOfflineState(
+      entry,
+      { ...(prevState || {}), agentSyncAt: nextAgentSyncAt },
+      endNow,
+      allErrors[0] || "Remote sync failed",
+      {
+        source: sourceSig,
+        updatedFiles: totalUpdatedFiles || (prevState?.updatedFiles || 0),
+        updatedDbs: totalUpdatedDbs || (prevState?.updatedDbs || 0),
+      },
+    );
+    nextState.failedAgents = failedList;
     stateMap?.set?.(entry.id, nextState);
     return nextState;
   }
 
-  const { updatedFiles, updatedDbs } = applyParsedSyncFrames(hostDir, manifest, parsed);
-  writeAtomicSync(manifestFile, JSON.stringify(manifest));
+  const isPartial = failedList.length > 0;
+  const nextFullSyncAt = !onlyAgent && !isPartial ? now : (prevState?.lastFullSyncAt || 0);
 
   const nextState = {
     id: entry.id,
     host: entry.host,
     label: entry.label,
-    status: "ok",
+    source: sourceSig,
+    status: isPartial ? "partial" : "ok",
+    ...(isPartial ? { failedAgents: failedList } : {}),
     lastSyncAt: now,
+    lastFullSyncAt: nextFullSyncAt,
+    agentSyncAt: nextAgentSyncAt,
     lastAttemptAt: now,
     nextRetryAt: 0,
     consecutiveErrors: 0,
-    lastError: parsed.errors[0] || "",
-    updatedFiles,
-    updatedDbs,
+    lastError: allErrors[0] || "",
+    updatedFiles: totalUpdatedFiles,
+    updatedDbs: totalUpdatedDbs,
   };
   stateMap?.set?.(entry.id, nextState);
   return nextState;
@@ -753,15 +1134,31 @@ export async function syncRemoteHosts(settings, opts = {}) {
   const stateMap = opts.stateMap instanceof Map ? opts.stateMap : new Map();
   if (!hosts.length) return stateMap;
 
+  const clock = typeof opts.clock === "function" ? opts.clock : () => Date.now();
+  const maxDurationMs = opts.maxDurationMs ?? DEFAULT_SYNC_BUDGET_MS;
+  const deadlineAt = opts.deadlineAt > 0
+    ? opts.deadlineAt
+    : (maxDurationMs > 0 ? clock() + maxDurationMs : 0);
+
+  const orderedHosts = prioritizeDeferredHosts(hosts, stateMap);
+
   const limit = Math.max(1, Math.min(4, Number(opts.concurrency) || 3));
   let idx = 0;
   const runNext = async () => {
-    while (idx < hosts.length) {
-      const entry = hosts[idx++];
-      await syncRemoteHost(entry, { ...opts, stateMap });
+    while (idx < orderedHosts.length) {
+      const entry = orderedHosts[idx++];
+      const entrySig = remoteHostSourceSignature(entry);
+      const checkCurrent = typeof opts.isSourceCurrent === "function"
+        ? () => opts.isSourceCurrent(entry, entrySig)
+        : () => {
+          const live = listRemoteHosts(settings).find((h) => h.id === entry.id && h.enabled);
+          return Boolean(live && remoteHostSourceSignature(live) === entrySig);
+        };
+      if (!checkCurrent()) continue;
+      await syncRemoteHost(entry, { ...opts, stateMap, deadlineAt, clock, isSourceCurrent: checkCurrent });
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, hosts.length) }, () => runNext()));
+  await Promise.all(Array.from({ length: Math.min(limit, orderedHosts.length) }, () => runNext()));
   return stateMap;
 }
 

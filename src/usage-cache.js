@@ -7,6 +7,7 @@ import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { renameWithRetrySync, writeAtomicSync } from "./platform.js";
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
+import { normalizeRemoteHostId } from "./remote-ssh-config.js";
 
 const fsp = fs.promises;
 const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
@@ -71,16 +72,41 @@ function hydrateUsageFromParsed(usage, data) {
   if (!data || data.v !== USAGE_CACHE_VERSION || !Array.isArray(data.files)) return false;
   if (data.cutoff !== undefined && data.cutoff !== curCutoff) return false;
   usage.files = new Map();
+  usage.meta = new Map();
   usage.subagentSids = new Set();
+  let prunedLegacy = false;
+  const droppedSids = new Set();
   for (const entry of data.files) {
     if (!entry || !entry.p) continue;
     const fc = unpackFile(entry);
+    if (fc.remoteHost && !normalizeRemoteHostId(fc.remoteHost)) {
+      if (usage._invalidatedDays instanceof Set && fc.days instanceof Map) {
+        for (const d of fc.days.keys()) usage._invalidatedDays.add(d);
+      }
+      if (fc.sid) droppedSids.add(fc.sid);
+      if (fc.titles instanceof Map) for (const k of fc.titles.keys()) droppedSids.add(k);
+      if (fc.live?.sid) droppedSids.add(fc.live.sid);
+      if (fc.lives instanceof Map) for (const k of fc.lives.keys()) droppedSids.add(k);
+      prunedLegacy = true;
+      continue;
+    }
     usage.files.set(fc.path, fc);
     if (!fc.sub && fc.sid && (fc.isSubagent || (fc.parentSid && fc.parentSid !== fc.sid))) {
       usage.subagentSids.add(fc.sid);
     }
   }
-  if (Array.isArray(data.meta)) usage.meta = new Map(data.meta);
+  if (Array.isArray(data.meta)) {
+    for (const pair of data.meta) {
+      if (!Array.isArray(pair) || !pair[0]) continue;
+      const [sid, m] = pair;
+      if (m?.remoteHost && !normalizeRemoteHostId(m.remoteHost)) {
+        droppedSids.add(sid);
+        prunedLegacy = true;
+        continue;
+      }
+      usage.meta.set(sid, m);
+    }
+  }
   usage.cursorParents = new Map(Array.isArray(data.cursorParents) ? data.cursorParents : []);
   for (const [childSid, parentSid] of usage.cursorParents) {
     if (childSid && parentSid && parentSid !== childSid) usage.subagentSids.add(childSid);
@@ -106,6 +132,36 @@ function hydrateUsageFromParsed(usage, data) {
       if (m.customTitle) usage.customTitles.add(m.sid);
     }
   }
+  if (droppedSids.size > 0) {
+    const survivingTitles = new Set();
+    const survivingClientTitles = new Set();
+    const survivingCustomTitles = new Set();
+    for (const [sid, m] of usage.meta) {
+      if (m?.title) survivingTitles.add(sid);
+      if (m?.clientTitle) survivingClientTitles.add(sid);
+      if (m?.customTitle) survivingCustomTitles.add(sid);
+    }
+    for (const fc of usage.files.values()) {
+      if (fc?.titles instanceof Map) {
+        for (const sid of fc.titles.keys()) {
+          survivingTitles.add(sid);
+          survivingClientTitles.add(sid);
+        }
+      }
+      if (fc?.live?.sid && fc.live.title) survivingTitles.add(fc.live.sid);
+      if (fc?.lives instanceof Map) {
+        for (const [sid, lv] of fc.lives) {
+          if (lv?.title) survivingTitles.add(sid);
+        }
+      }
+    }
+    for (const sid of droppedSids) {
+      if (!survivingTitles.has(sid)) usage.titles?.delete?.(sid);
+      if (!survivingClientTitles.has(sid)) usage.clientTitles.delete(sid);
+      if (!survivingCustomTitles.has(sid)) usage.customTitles.delete(sid);
+    }
+  }
+  if (prunedLegacy) usage.dirty = true;
   usage.lastScan = usage.files.size > 0 ? (Number(data.lastScan) || 0) : 0;
   return usage.files.size > 0;
 }

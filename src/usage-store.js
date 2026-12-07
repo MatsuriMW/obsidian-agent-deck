@@ -33,13 +33,18 @@ export class UsageStore {
     } catch { this.days = {}; }
   }
 
-  merge(touched, usage) {
+  merge(touched, usage, { pruneDays = null } = {}) {
     let changed = false;
+    const clearSet = pruneDays || usage?.lastClearedDays || null;
     for (const key of touched) {
       const s = usage.summary(key);
       if (s) {
         if (JSON.stringify(s) !== JSON.stringify(this.days[key])) { this.days[key] = s; changed = true; }
-      } else if (this.days[key] && key >= dayKeyToday(this.cfg)) {
+      } else if (
+        this.days[key]
+        // Clear stale totals when explicitly invalidated by a remote cache reset (preserving non-reset history & imports).
+        && (key >= dayKeyToday(this.cfg) || (clearSet?.has?.(key) && !this.days[key]?.imported))
+      ) {
         delete this.days[key]; changed = true;
       }
     }

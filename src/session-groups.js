@@ -188,7 +188,7 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
     let g = byProj.get(key);
     if (!g) {
       g = {
-        id: baseName || STANDALONE_PROJECT_ID,
+        id: baseName || (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID),
         name: baseName || t("独立会话"),
         baseName,
         rawBaseName: rawBase,

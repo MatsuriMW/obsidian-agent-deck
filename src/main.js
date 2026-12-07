@@ -45,6 +45,7 @@ import { ManagedTimers, CircuitBreaker, safeRun } from "./runtime-guard.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
 import { renderTaskBoards } from "./fractal-board.js";
 import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
+import { migrateLegacyRemoteHostIds } from "./remote-ssh-config.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
 import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";
@@ -61,6 +62,7 @@ export default class AgentDeckPlugin extends Plugin {
     const data = await this.loadData();
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
+    if (migrateLegacyRemoteHostIds(this.settings).changed) needsSave = true;
     this.vaultPath = vaultBasePath(this.app);
     this.kernel.tracking.initLocalStateDb(data);
     this.syncCustomAcpAgents();
@@ -240,6 +242,9 @@ export default class AgentDeckPlugin extends Plugin {
           }
         }
         if (this._unloaded) return;
+        if (this.usage.dirty && !this.usage._invalidatedDays?.size && this.localStateDb?.isOpen?.()) {
+          if (saveUsageCacheSqlite(this.usage, this.localStateDb)) this.usage.dirty = false;
+        }
         if (this.store.summary !== SUMMARY_VERSION) this.store.rebuild(this.usage);
       }
       this.refreshUI();
@@ -303,7 +308,7 @@ export default class AgentDeckPlugin extends Plugin {
     if (this.journalSync) this.journalSync._stopped = true;
     if (this.isLocalTrackingEnabled() && this.store) { clearTimeout(this.store.saveTimer); if (this.store.dirty || this.store.saving) this.store.saveSync(); }
     else if (this.store) clearTimeout(this.store.saveTimer);
-    if (this.isLocalTrackingEnabled() && this.usage && (this.usage.dirty || this.usage.saving)) {
+    if (this.isLocalTrackingEnabled() && this.usage && !this.usage._invalidatedDays?.size && (this.usage.dirty || this.usage.saving)) {
       if (this.localStateDb?.isOpen?.()) saveUsageCacheSqlite(this.usage, this.localStateDb);
       else this.usage.saveCacheSync(this.usageCacheFile);
     }

@@ -42,6 +42,7 @@ import {
 } from "../src/session-paths.js";
 import {
   guardWinReservedFilename,
+  isWinReservedFilename,
   uniqResolved,
   stripBom,
   detectEol,
@@ -555,4 +556,53 @@ test("readers, adapters, security, conversation, background-output, and memory-c
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Windows reserved device filenames handle extensions and superscripts, and delegateViewRow handles closed CRLF notes", async () => {
+  assert.equal(isWinReservedFilename("CON"), true);
+  assert.equal(isWinReservedFilename("CON.txt"), true);
+  assert.equal(isWinReservedFilename("CON .txt"), true);
+  assert.equal(isWinReservedFilename("aux.tar.gz"), true);
+  assert.equal(isWinReservedFilename("COM\u00b9"), true);
+  assert.equal(isWinReservedFilename("LPT\u00b2.log"), true);
+  assert.equal(isWinReservedFilename("com\u00b3.json"), true);
+  assert.equal(isWinReservedFilename("report.txt"), false);
+  assert.equal(isWinReservedFilename(".con"), false);
+  assert.equal(isWinReservedFilename("COM0"), false);
+
+  assert.equal(guardWinReservedFilename("CON.txt"), "CON_.txt");
+  assert.equal(guardWinReservedFilename("CON .txt"), "CON_.txt");
+  assert.equal(guardWinReservedFilename("aux.tar.gz"), "aux_.tar.gz");
+  assert.equal(guardWinReservedFilename("COM\u00b9"), "COM\u00b9_");
+  assert.equal(guardWinReservedFilename("LPT\u00b2.log"), "LPT\u00b2_.log");
+  assert.equal(guardWinReservedFilename("com\u00b3.json"), "com\u00b3_.json");
+  assert.equal(guardWinReservedFilename("report.txt"), "report.txt");
+  assert.equal(guardWinReservedFilename(".con"), ".con");
+  assert.equal(planSlug("CON.txt"), "CON_.txt");
+  assert.equal(sanitizeWinPathSegment("CON.jsonl"), "CON_.jsonl");
+
+  const { delegateViewRow, delegateTarget } = await loadPluginBundle(
+    "export { delegateViewRow, delegateTarget } from './src/note-delegation.js';",
+  );
+  const crlfNote = "- TODO 第一项\r\n- TODO 第二项\r\n";
+  let delegatedItem = null;
+  const mockPlugin = {
+    app: {
+      vault: {
+        getAbstractFileByPath: (p) => (p === "2026-12-07.md" ? { path: p } : null),
+        read: async () => crlfNote,
+      },
+    },
+    viewForPath: () => null,
+    readNote: async () => crlfNote,
+    defaultTarget: () => "claude",
+    delegateDrop: async (_agent, item) => {
+      delegatedItem = item;
+      return delegateTarget(mockPlugin, item);
+    },
+  };
+  const res = await delegateViewRow(mockPlugin, "2026-12-07.md", 0);
+  assert.equal(delegatedItem?.lineText, "- TODO 第一项");
+  assert.equal(res?.error, undefined);
+  assert.equal(res?.line, 0);
 });

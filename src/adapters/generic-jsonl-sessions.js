@@ -176,6 +176,10 @@ function normalizeGenericRecord(d, { fallbackSid = "", fallbackMs = 0 } = {}) {
   };
 }
 
+function shouldUpdateFallbackSid(currentSid, rec) {
+  return Boolean(rec?.sid && (!currentSid || rec.kind === "meta" || rec.kind === "user" || rec.kind === "assistant"));
+}
+
 export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   const trimmed = String(line || "").trim();
   if (!trimmed) return;
@@ -183,7 +187,7 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   try { d = JSON.parse(trimmed); } catch { return; }
 
   const rec = normalizeGenericRecord(d, {
-    fallbackSid: fc.sid,
+    fallbackSid: "",
     fallbackMs: fc.mtime || Date.now(),
   });
   if (!rec) return;
@@ -196,7 +200,13 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
   const prevLive = isMulti ? fc.lives?.get(sid) : fc.live;
   const effCwd = rec.cwd || prevLive?.cwd || (isMulti ? "" : fc.cwd) || "";
   if (AUTOLOG_PATH_RE.test(String(effCwd || fc.path || ""))) return;
-  fc.sid = sid;
+  const hasStreamSid = Boolean(fc._streamSidSet || (fc.sid && fc.id && fc.sid !== fc.id));
+  if (rec.sid && shouldUpdateFallbackSid(hasStreamSid ? fc.sid : "", rec)) {
+    fc.sid = sid;
+    fc._streamSidSet = true;
+  } else if (!fc.sid) {
+    fc.sid = sid;
+  }
   if (!isMulti) {
     if (rec.cwd) fc.cwd = rec.cwd;
     if (rec.model) fc.model = rec.model;
@@ -342,13 +352,18 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
 export function buildGenericJsonlConversation(source, { sid = "" } = {}) {
   const messages = [];
   const seen = new Map();
+  let activeSid = "";
   for (const rawLine of splitLines(stripBom(source))) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
     let d;
     try { d = JSON.parse(trimmed); } catch { continue; }
-    const rec = normalizeGenericRecord(d);
-    if (!rec || (rec.kind !== "user" && rec.kind !== "assistant") || !rec.text) continue;
+    const rec = normalizeGenericRecord(d, { fallbackSid: activeSid });
+    if (!rec) continue;
+    if (shouldUpdateFallbackSid(activeSid, rec)) {
+      activeSid = rec.sid;
+    }
+    if ((rec.kind !== "user" && rec.kind !== "assistant") || !rec.text) continue;
     if (sid && rec.sid && rec.sid !== sid) continue;
     const msg = { role: rec.kind, text: rec.text, at: rec.ms || 0 };
     const key = rec.id ? `${rec.kind}:${rec.id}` : "";

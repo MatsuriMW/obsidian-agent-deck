@@ -298,4 +298,20 @@ test("all 22 agents stay synced across constants, journal block IDs, and note-hy
   ];
   const ignored = ignoredMarkdownLines(mdLines, frontmatterEnd(mdLines));
   assert.deepEqual([...ignored].sort((a, b) => a - b), [4, 5, 7, 8, 9, 10, 11]);
+
+  assert.deepEqual(
+    [...ignoredMarkdownLines(["<!--", "```", "-->", "- TODO visible"])].sort((a, b) => a - b),
+    [1, 2],
+    "backticks inside HTML comment never swallow comment closer or following tasks",
+  );
+  assert.deepEqual(
+    [...ignoredMarkdownLines(["%%", "```js", "%%", "- TODO visible"])].sort((a, b) => a - b),
+    [1, 2],
+    "backticks inside Obsidian comment never swallow comment closer or following tasks",
+  );
+  assert.deepEqual(
+    [...ignoredMarkdownLines(["```md", "<!--", "```", "- TODO visible"])].sort((a, b) => a - b),
+    [0, 1, 2],
+    "comment opener inside fenced code block stays ignored inside fence",
+  );
 });

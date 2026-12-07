@@ -44,12 +44,27 @@ export function fencedLines(lines) {
 
 /** Collect line indices inside fenced code blocks or `<!-- -->` / `%% %%` comments. */
 export function ignoredMarkdownLines(lines, bodyStart = 0) {
-  const ignored = fencedLines(lines);
+  const ignored = new Set();
+  let fence = "";
+  let size = 0;
   let close = "";
-  for (let at = bodyStart; at < lines.length; at++) {
-    if (ignored.has(at)) continue;
+  for (let at = Math.max(0, bodyStart); at < lines.length; at++) {
+    const line = String(lines[at] || "");
+    if (!close) {
+      const m = /^\s*(`{3,}|~{3,})([^\r]*)\r?$/.exec(line);
+      if (fence || m) {
+        ignored.add(at);
+        if (m && !fence) {
+          fence = m[1][0];
+          size = m[1].length;
+        } else if (m && m[1][0] === fence && m[1].length >= size && !m[2].trim()) {
+          fence = "";
+        }
+        continue;
+      }
+    }
     if (close) ignored.add(at);
-    for (const [token] of String(lines[at] || "").matchAll(/<!--|-->|%%/g)) {
+    for (const [token] of line.matchAll(/<!--|-->|%%/g)) {
       if (close) {
         if (token === close) close = "";
       } else if (token === "<!--" || token === "%%") {

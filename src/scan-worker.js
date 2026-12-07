@@ -143,6 +143,7 @@ if (parentPort) {
         id,
         ok: true,
         touched: [...(touched || [])],
+        clearedDays: [...(usage.lastClearedDays || [])],
         lastScan: usage.lastScan || 0,
         errors: Array.isArray(usage.errors) ? usage.errors : [],
         persistedInWorker,

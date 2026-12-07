@@ -1127,6 +1127,7 @@ export default {
   "请至少选择一个要追踪的远端 CLI": "Select at least one remote CLI to track",
   "SSH 服务器配置无效": "Invalid SSH host configuration",
   "已存在同 ID 的 SSH 服务器": "An SSH host with this ID already exists",
+  "清除旧远端缓存失败，请重试或手动清理后再保存": "Failed to clear old remote cache; please retry or remove it manually before saving",
   "SSH 远端服务器": "SSH Remote Hosts",
   "通过本机 ~/.ssh/config 免密增量同步远端 Claude、Codex、OpenCode、Antigravity、Gemini、Hermes、Kimi、DSH 日志（只读追踪）": "Incrementally sync remote Claude, Codex, OpenCode, Antigravity, Gemini, Hermes, Kimi, and DSH logs over ~/.ssh/config without passwords (read-only tracking).",
   "立即同步": "Sync now",

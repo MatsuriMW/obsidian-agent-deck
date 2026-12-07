@@ -5,10 +5,13 @@ import { timeAgo } from "../constants.js";
 import {
   REMOTE_AGENT_SPECS,
   REMOTE_TRACKING_AGENTS,
+  ensureRemoteHostCachePurged,
   normalizeRemoteHostEntry,
+  normalizeRemoteHostId,
   parseSshConfigHosts,
   purgeRemoteHostCache,
   remoteAgentLabel,
+  remoteHostSourceSignature,
   suggestRemoteHostId,
   validateSshHost,
 } from "../remote-ssh-config.js";
@@ -59,7 +62,7 @@ export class RemoteHostModal extends Modal {
   }
 
   _draftEntry() {
-    const id = this.existing?.id || suggestRemoteHostId(this.host);
+    const id = normalizeRemoteHostId(this.existing?.id) || suggestRemoteHostId(this.host);
     return normalizeRemoteHostEntry({
       id,
       host: this.host,
@@ -209,10 +212,10 @@ export class RemoteHostModal extends Modal {
       }
       const entry = this._draftEntry();
       if (!entry) return new Notice(t("SSH 服务器配置无效"));
-      if (!this.existing && this.list.some((x) => x.id === entry.id)) {
+      if (this.list.some((x) => x !== this.existing && x.id === entry.id)) {
         return new Notice(t("已存在同 ID 的 SSH 服务器"));
       }
-      this.onSave(entry);
+      if (this.onSave(entry) === false) return;
       this.close();
     };
   }
@@ -220,7 +223,7 @@ export class RemoteHostModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
-export function renderRemoteHostsSection(tab, parent) {
+export function renderRemoteHostsSection(tab, parent, { purgeHostCache = ensureRemoteHostCachePurged } = {}) {
   const p = tab.plugin;
   const s = p.settings;
   const list = (s.remoteHosts ||= []);
@@ -282,6 +285,10 @@ export function renderRemoteHostsSection(tab, parent) {
     if (entry.enabled !== false && st?.status === "ok") {
       diagCls = " is-ok";
       statusText = st.lastSyncAt ? t("已同步 · {ago}", { ago: timeAgo(st.lastSyncAt) }) : t("已同步");
+    } else if (entry.enabled !== false && st?.status === "partial") {
+      diagCls = " is-missing";
+      const syncLabel = st.lastSyncAt ? t("已同步 · {ago}", { ago: timeAgo(st.lastSyncAt) }) : t("已同步");
+      statusText = st.lastError ? `${syncLabel} · ${st.lastError}` : syncLabel;
     } else if (entry.enabled !== false && st?.status === "offline") {
       diagCls = " is-missing";
       statusText = t("离线 · {error}", { error: st.lastError || t("连接失败") });
@@ -309,13 +316,30 @@ export function renderRemoteHostsSection(tab, parent) {
       }
     }, "ad-btn--compact ad-btn--ghost");
     tab.bigButton(actions, t("编辑"), () => new RemoteHostModal(tab.app, entry, list, (next) => {
+      const prevId = entry.id;
+      const sourceChanged = remoteHostSourceSignature(entry) !== remoteHostSourceSignature(next) || prevId !== next.id;
+      if (sourceChanged) {
+        const idsToPurge = (next.id !== prevId ? [next.id, prevId] : [prevId]).filter((id) => Boolean(normalizeRemoteHostId(id)));
+        for (const id of idsToPurge) {
+          if (!purgeHostCache(id)) {
+            new Notice(t("清除旧远端缓存失败，请重试或手动清理后再保存"));
+            return false;
+          }
+        }
+        p.usage?.invalidateRemoteHostCache?.(prevId);
+        if (next.id !== prevId) p.usage?.invalidateRemoteHostCache?.(next.id);
+        p.usage?.remoteHostStatus?.delete?.(prevId);
+        p.usage?.remoteHostStatus?.delete?.(next.id);
+      }
       Object.assign(entry, next);
       persist();
+      return true;
     }).open(), "ad-btn--compact ad-btn--ghost");
     tab.bigButton(actions, t("删除"), () => {
       const idx = list.indexOf(entry);
       if (idx >= 0) list.splice(idx, 1);
       purgeRemoteHostCache(entry.id);
+      p.usage?.invalidateRemoteHostCache?.(entry.id);
       p.usage?.remoteHostStatus?.delete?.(entry.id);
       persist();
     }, "ad-btn--compact ad-btn--ghost");

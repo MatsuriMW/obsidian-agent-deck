@@ -274,13 +274,28 @@ export function stripControlChars(raw, replacement = " ") {
   return Array.from(String(raw ?? ""), (ch) => (ch.charCodeAt(0) < 32 ? rep : ch)).join("");
 }
 
+const WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
+
+/** Return true if `name` (before its first dot) is a Windows reserved DOS device name. */
+export function isWinReservedFilename(name = "") {
+  const s = String(name || "").replace(/[. ]+$/g, "").trim();
+  if (!s) return false;
+  const dot = s.indexOf(".");
+  const base = (dot >= 0 ? s.slice(0, dot) : s).replace(/ +$/g, "");
+  return WIN_RESERVED_DEVICE_RE.test(base);
+}
+
 /**
- * Neutralize Windows reserved device filenames (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`)
- * and strip trailing dots/spaces.
+ * Neutralize Windows reserved device filenames (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`,
+ * including superscript `¹`/`²`/`³` and names with extensions like `CON.txt`) and strip trailing dots/spaces.
  */
 export function guardWinReservedFilename(stem = "") {
   const s = String(stem || "").replace(/[. ]+$/g, "").trim();
-  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s) ? `${s}_` : s;
+  if (!s) return "";
+  const dot = s.indexOf(".");
+  const base = (dot >= 0 ? s.slice(0, dot) : s).replace(/ +$/g, "");
+  if (!WIN_RESERVED_DEVICE_RE.test(base)) return s;
+  return dot >= 0 ? `${base}_${s.slice(dot)}` : `${base}_`;
 }
 
 /** Sanitize an arbitrary remote/log path segment for safe storage on Windows NTFS/exFAT. */

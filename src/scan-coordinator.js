@@ -10,6 +10,7 @@ import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
 import { maybeSaveUsageCacheSqlite } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
+import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
 import { AgentUsage, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
 import { syncModelGroups } from "./model-groups.js";
@@ -137,14 +138,23 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     // A card scan must also recover non-primary history already skipped by
     // incremental parsing. Read it separately, then replace only those files.
     const scoped = !!(agent && days);
-    const usage = scoped ? new AgentUsage({ cfg: resolveKernelContext(plugin).host.settings, settings: { ...resolveKernelContext(plugin).host.settings, primaryAgents: [agent] } }) : resolveKernelContext(plugin).tracking.usage;
+    const trackingUsage = resolveKernelContext(plugin).tracking.usage;
+    const usage = scoped ? new AgentUsage({ cfg: resolveKernelContext(plugin).host.settings, settings: { ...resolveKernelContext(plugin).host.settings, primaryAgents: [agent] } }) : trackingUsage;
     let touched = null;
+    let clearedDays = new Set();
+    let mainInvalidated = new Set();
     let persistedInWorker = false;
     const canUseWorker = !scoped
       && Boolean(resolveKernelContext(plugin).tracking.scanWorker)
       && (!isTestRuntime() || Boolean(resolveKernelContext(plugin).tracking._enableScanWorker))
       && usage.scan === AgentUsage.prototype.scan;
     if (canUseWorker) {
+      const pendingCleared = new Set(trackingUsage._invalidatedDays || []);
+      const startRemoteSigs = new Map(
+        listRemoteHosts(resolveKernelContext(plugin).host.settings)
+          .filter((h) => h.enabled)
+          .map((h) => [h.id, remoteHostSourceSignature(h)]),
+      );
       try {
         const cleanSettings = JSON.parse(JSON.stringify(resolveKernelContext(plugin).host.settings || {}));
         for (const k of RUNTIME_STATE_KEYS) delete cleanSettings[k];
@@ -157,11 +167,36 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           cutoffChanged,
         });
         if (workerRes?.ok) {
-          applyScanDelta(usage, workerRes.delta);
+          const liveRemoteSigs = new Map(
+            listRemoteHosts(resolveKernelContext(plugin).host.settings)
+              .filter((h) => h.enabled)
+              .map((h) => [h.id, remoteHostSourceSignature(h)]),
+          );
+          const staleHostIds = new Set();
+          for (const [hid, sig] of startRemoteSigs) {
+            if (liveRemoteSigs.get(hid) !== sig) staleHostIds.add(hid);
+          }
+          let delta = workerRes.delta;
+          let workerPersisted = Boolean(workerRes.persistedInWorker);
+          if (staleHostIds.size && delta) {
+            delta = {
+              ...delta,
+              upsertedFiles: (delta.upsertedFiles || []).filter((f) => !staleHostIds.has(f?.rh)),
+              upsertedMeta: (delta.upsertedMeta || []).filter(([, m]) => !staleHostIds.has(m?.remoteHost)),
+              remoteHostStatus: (delta.remoteHostStatus || []).filter(([hid]) => !staleHostIds.has(hid)),
+            };
+            workerPersisted = false;
+            usage.dirty = true;
+          }
+          applyScanDelta(usage, delta);
           usage.lastScan = workerRes.lastScan || usage.lastScan;
           usage.errors = Array.isArray(workerRes.errors) ? workerRes.errors : [];
           touched = new Set(workerRes.touched || []);
-          persistedInWorker = Boolean(workerRes.persistedInWorker);
+          const postWaitCleared = new Set(trackingUsage._invalidatedDays || []);
+          mainInvalidated = new Set([...pendingCleared, ...postWaitCleared]);
+          clearedDays = new Set([...mainInvalidated, ...(workerRes.clearedDays || [])]);
+          trackingUsage.lastClearedDays = clearedDays;
+          persistedInWorker = workerPersisted;
           if (persistedInWorker) usage.dirty = false;
         }
       } catch (workerErr) {
@@ -170,8 +205,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     }
     if (!touched) {
       touched = await usage.scan({ since, agent, strictSince: !!days, force: Boolean(force || cutoffChanged) });
+      clearedDays = new Set(usage.lastClearedDays || []);
     }
     for (const day of initialDays || []) touched.add(day);
+    for (const day of clearedDays) touched.add(day);
     if (resolveKernelContext(plugin).host._unloaded) return;
     if (fullScan) resolveKernelContext(plugin).tracking._scannedDayCutoff = dayCutoff;
     if (scoped) {
@@ -190,7 +227,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       resolveKernelContext(plugin).tracking.usage.dirty = true;
     }
     resolveKernelContext(plugin).tracking.store.cfg = resolveKernelContext(plugin).host.settings;
-    resolveKernelContext(plugin).tracking.store.merge(touched, resolveKernelContext(plugin).tracking.usage);
+    resolveKernelContext(plugin).tracking.store.merge(touched, resolveKernelContext(plugin).tracking.usage, { pruneDays: clearedDays });
+    if (!scoped && mainInvalidated.size) {
+      for (const day of mainInvalidated) trackingUsage._invalidatedDays?.delete?.(day);
+    }
     resolveKernelContext(plugin).tracking.store.prune();
     resolveKernelContext(plugin).delegation.delegator.resolveHandoffs(resolveKernelContext(plugin).tracking.usage);
     resolveKernelContext(plugin).delegation.delegator.retryBackgroundResults?.();

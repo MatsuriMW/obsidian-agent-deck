@@ -81,7 +81,7 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
-import { expandHome, pathKey, splitLines, stripBom } from "./platform.js";
+import { expandHome, isPathInsideDir, pathKey, splitLines, stripBom } from "./platform.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
   applyCodexTitles as applyCodexTitlesState,
@@ -142,6 +142,26 @@ const fsp = fs.promises;
 const MAX_TS = 20000;
 const home = () => os.homedir();
 
+function isZstdMagicBytes(buf) {
+  if (!buf || buf.length < 4) return false;
+  const u32 = buf.readUInt32LE(0);
+  return u32 === 0xfd2fb528 || (u32 >= 0x184d2a50 && u32 <= 0x184d2a5f);
+}
+
+async function hasZstdMagic(filePath) {
+  let fd = null;
+  try {
+    fd = await fsp.open(filePath, "r");
+    const magic = Buffer.alloc(4);
+    const { bytesRead } = await fd.read(magic, 0, 4, 0);
+    return bytesRead === 4 && isZstdMagicBytes(magic);
+  } catch {
+    return false;
+  } finally {
+    if (fd) await fd.close().catch(() => {});
+  }
+}
+
 export class AgentUsage {
   constructor(opts = {}) {
     this.cfg = opts.cfg || {};
@@ -174,6 +194,8 @@ export class AgentUsage {
     this.delegatedOwners = new Map(); // underlying provider sid -> Map<ownerAgent, ownerSid>
     this.sideAt = 0;
     this.remoteHostStatus = new Map();
+    this._invalidatedDays = new Set();
+    this.lastClearedDays = new Set();
     this.errors = [];
     this.lastScan = 0;
   }
@@ -382,79 +404,100 @@ export class AgentUsage {
   // ----- scanning -----
   async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, onProgress } = {}) {
     const touched = new Set();
+    const clearedDays = new Set(this._invalidatedDays);
+    this._invalidatedDays.clear();
+    const drainInvalidatedDays = () => {
+      for (const d of this._invalidatedDays) clearedDays.add(d);
+      this._invalidatedDays.clear();
+      for (const d of clearedDays) touched.add(d);
+    };
     const floor = since || this.sinceMs();
-    if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
-      try {
-        await syncRemoteHosts(this.settings, {
-          force,
-          onlyAgent,
-          sinceDays: clamp(Number(this.settings.fullHistoryDays) || 14, 1, 365),
-          stateMap: this.remoteHostStatus,
-          ...(remoteTransport ? { transport: remoteTransport } : {}),
-        });
-      } catch (e) {
-        this.errors.push({ path: "ssh:remote", message: String((e && e.message) || e) });
-        if (this.errors.length > 20) this.errors.shift();
-      }
-    }
-    const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
-    await this.readCodexTitles({ force });
-    await this.readCodexArchived({ force });
-    await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
-    for (const [root, agent] of this.roots()) {
-      if (onlyAgent && agent !== onlyAgent) continue;
-      const depth = AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
-      const files = await this.walk(root, depth, agent);
-      let claudeProjectDirs = null;
-      if (AGENTS[agent]?.customTrackingFormat === "claude-jsonl") {
-        const normDir = (d) => (process.platform === "win32" ? d.toLowerCase() : d);
-        claudeProjectDirs = new Set();
-        for (const p of files) {
-          const m = /^(.*)\/\.claude\/projects\/.+\.jsonl(?:\.zstd|\.zst)?$/i.exec(p.replace(/\\/g, "/"));
-          if (m) claudeProjectDirs.add(normDir(m[1]));
-        }
-      }
-      for (const p of files) {
-        if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
-          const dirKey = path.dirname(p).replace(/\\/g, "/");
-          if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
-        }
-        if (agent === "qoder") {
-          const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
-          const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
-          if ([...this.files.keys()].some((k) => k.endsWith(`#${baseSid}`))) continue;
-        }
-        let st;
-        try { st = await fsp.stat(p); } catch { continue; }
-        if (agent === "claude") claudePaths?.add(p);
-        const fc = this.files.get(p);
-        if (strictSince && st.mtimeMs < floor) continue;
-        if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
-        if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
+    try {
+      if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
         try {
-          if (agent === "dsh" || /\.(?:zstd|zst)$/i.test(p)) await this.readZstdJsonl(p, agent, st, touched);
-          else await this.readJsonl(p, agent, st, touched);
+          await syncRemoteHosts(this.settings, {
+            force,
+            onlyAgent,
+            sinceDays: clamp(Number(this.settings.fullHistoryDays) || 14, 1, 365),
+            stateMap: this.remoteHostStatus,
+            onSourceReset: (hostId, hostDir) => this.invalidateRemoteHostCache(hostId, hostDir),
+            ...(remoteTransport ? { transport: remoteTransport } : {}),
+          });
         } catch (e) {
-          this.errors.push({ path: p, message: String((e && e.message) || e) });
+          this.errors.push({ path: "ssh:remote", message: String((e && e.message) || e) });
           if (this.errors.length > 20) this.errors.shift();
         }
-        if (onProgress) onProgress(p);
-        await new Promise((r) => setImmediate(r));
       }
+      drainInvalidatedDays();
+      const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
+      await this.readCodexTitles({ force });
+      await this.readCodexArchived({ force });
+      await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
+      for (const [root, agent] of this.roots()) {
+        if (onlyAgent && agent !== onlyAgent) continue;
+        const depth = AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
+        const files = await this.walk(root, depth, agent);
+        let claudeProjectDirs = null;
+        if (AGENTS[agent]?.customTrackingFormat === "claude-jsonl") {
+          const normDir = (d) => (process.platform === "win32" ? d.toLowerCase() : d);
+          claudeProjectDirs = new Set();
+          for (const p of files) {
+            const m = /^(.*)\/\.claude\/projects\/.+\.jsonl(?:\.zstd|\.zst)?$/i.exec(p.replace(/\\/g, "/"));
+            if (m) claudeProjectDirs.add(normDir(m[1]));
+          }
+        }
+        for (const p of files) {
+          if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
+            const dirKey = path.dirname(p).replace(/\\/g, "/");
+            if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
+          }
+          if (agent === "qoder") {
+            const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
+            const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
+            if ([...this.files.keys()].some((k) => k.endsWith(`#${baseSid}`))) continue;
+          }
+          let st;
+          try { st = await fsp.stat(p); } catch { continue; }
+          if (agent === "claude") claudePaths?.add(p);
+          const fc = this.files.get(p);
+          if (strictSince && st.mtimeMs < floor) continue;
+          if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
+          if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
+          try {
+            const isZstd = /\.(?:zstd|zst)$/i.test(p) || (agent === "dsh" && await hasZstdMagic(p));
+            if (isZstd) {
+              this.ensureFile(p, agent).zstd = true;
+              await this.readZstdJsonl(p, agent, st, touched);
+            } else {
+              await this.readJsonl(p, agent, st, touched);
+            }
+          } catch (e) {
+            this.errors.push({ path: p, message: String((e && e.message) || e) });
+            if (this.errors.length > 20) this.errors.shift();
+          }
+          if (onProgress) onProgress(p);
+          await new Promise((r) => setImmediate(r));
+        }
+      }
+      if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
+      await this.readClaudeDesktop();
+      await this.readClaudeSideChats();
+      this.applyClaudeDesktop();
+      await this.readCursorMeta({ onlyAgent });
+      await this.readGrokBotSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readMuseSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readKimiCodeSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readDoubaoWorkSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readGeminiCliSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readChatCutSessions({ floor, onlyAgent, strictSince, touched });
+      drainInvalidatedDays();
+      this.lastClearedDays = clearedDays;
+      if (!onlyAgent && !strictSince) this.lastScan = Date.now();
+      return touched;
+    } catch (err) {
+      for (const d of clearedDays) this._invalidatedDays.add(d);
+      throw err;
     }
-    if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
-    await this.readClaudeDesktop();
-    await this.readClaudeSideChats();
-    this.applyClaudeDesktop();
-    await this.readCursorMeta({ onlyAgent });
-    await this.readGrokBotSessions({ floor, onlyAgent, strictSince, touched });
-    await this.readMuseSessions({ floor, onlyAgent, strictSince, touched });
-    await this.readKimiCodeSessions({ floor, onlyAgent, strictSince, touched });
-    await this.readDoubaoWorkSessions({ floor, onlyAgent, strictSince, touched });
-    await this.readGeminiCliSessions({ floor, onlyAgent, strictSince, touched });
-    await this.readChatCutSessions({ floor, onlyAgent, strictSince, touched });
-    if (!onlyAgent && !strictSince) this.lastScan = Date.now();
-    return touched;
   }
 
   async refreshClaudeLogActivity(scannedPaths) {
@@ -706,6 +749,19 @@ export class AgentUsage {
     return Boolean(cp && cp !== sid);
   }
 
+  _subtractFileMsgMeta(fc) {
+    if (!(fc?.msgs instanceof Map) || !fc.msgs.size) return;
+    for (const m of fc.msgs.values()) {
+      if (!m?.sid) continue;
+      const meta = this.meta.get(m.sid);
+      if (!meta) continue;
+      meta.out = Math.max(0, (meta.out || 0) - (m.out || 0));
+      meta.fresh = Math.max(0, (meta.fresh || 0) - (m.fresh || 0));
+      meta.cached = Math.max(0, (meta.cached || 0) - (m.cached || 0));
+      meta.calls = Math.max(0, (meta.calls || 0) - 1);
+    }
+  }
+
   // ----- JSONL agents -----
   async readJsonl(p, agent, st, touched) {
     const fc = this.ensureFile(p, agent);
@@ -713,8 +769,15 @@ export class AgentUsage {
       fc.metaRead = true;
       this.readSubMeta(p, fc).catch(() => {});
     }
-    if (st.size < fc.size) {
-      fc.size = 0; fc.offset = 0; fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
+    const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
+    if (st.size < fc.size || wasCompressed) {
+      if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
+      this._subtractFileMsgMeta(fc);
+      fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false;
+      fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
+      fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
+      fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
+      if (wasCompressed) this.dirty = true;
     }
     fc.mtime = st.mtimeMs;
     if (st.size === fc.offset) { fc.size = st.size; return; }
@@ -724,6 +787,7 @@ export class AgentUsage {
       const len = st.size - readStart;
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, buf.length, readStart);
+      if (this.files.get(p) !== fc) return;
       fc.size = st.size;
       const end = buf.lastIndexOf(10);
       const isGeneric = AGENTS[agent]?.customTrackingFormat === "generic-jsonl";
@@ -754,6 +818,7 @@ export class AgentUsage {
       const lines = splitLines(chunk);
       this.dirty = true;
       for (let i = 0; i < lines.length; i++) {
+        if (this.files.get(p) !== fc) return;
         this.ingestJsonl(lines[i], fc, touched);
         if (i % 500 === 499) await new Promise((r) => setImmediate(r));
       }
@@ -847,7 +912,13 @@ export class AgentUsage {
   }
 
   // ----- zstd JSONL (DeepSeek Harness & custom .jsonl.zst) -----
-  readDsh(p, st, touched) { return this.readZstdJsonl(p, "dsh", st, touched); }
+  async readDsh(p, st, touched) {
+    if (/\.(?:zstd|zst)$/i.test(p) || await hasZstdMagic(p)) {
+      this.ensureFile(p, "dsh").zstd = true;
+      return this.readZstdJsonl(p, "dsh", st, touched);
+    }
+    return this.readJsonl(p, "dsh", st, touched);
+  }
 
   async readZstdJsonl(p, agent, st, touched) {
     const fc = this.ensureFile(p, agent);
@@ -870,7 +941,13 @@ export class AgentUsage {
         }
         if (!bytes) return;
       }
-      if (!grown) { fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.zCarry = ""; }
+      if (!grown) {
+        if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
+        this._subtractFileMsgMeta(fc);
+        fc.offset = 0; fc.zstd = true; fc._streamSidSet = false;
+        fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
+      }
+      if (this.files.get(p) !== fc) return;
       fc.mtime = used === raw.length ? st.mtimeMs : 0;
       fc.size = from + used;
       fc.zOff = from + used;
@@ -890,6 +967,7 @@ export class AgentUsage {
       }
       this.dirty = true;
       for (let i = 0; i < lines.length; i++) {
+        if (this.files.get(p) !== fc) return;
         this.ingestJsonl(lines[i], fc, touched);
         if (i % 500 === 499) await new Promise((r) => setImmediate(r));
       }
@@ -897,6 +975,70 @@ export class AgentUsage {
   }
 
   ingestDsh(line, fc, touched) { return ingestDshLine(this._ingestCtx(), line, fc, touched); }
+
+  invalidateRemoteHostCache(hostId, hostDir = "") {
+    if (!hostId && !hostDir) return { removed: 0, days: [] };
+    let removed = 0;
+    const days = new Set();
+    const removedSids = new Set();
+    for (const [p, fc] of this.files) {
+      const inDir = Boolean(hostDir && isPathInsideDir(p, hostDir));
+      if ((hostId && fc?.remoteHost === hostId) || inDir) {
+        if (fc?.days instanceof Map) {
+          for (const d of fc.days.keys()) {
+            days.add(d);
+            this._invalidatedDays.add(d);
+          }
+        }
+        if (fc?.sid) removedSids.add(fc.sid);
+        if (fc?.titles instanceof Map) for (const k of fc.titles.keys()) removedSids.add(k);
+        if (fc?.live?.sid) removedSids.add(fc.live.sid);
+        if (fc?.lives instanceof Map) for (const k of fc.lives.keys()) removedSids.add(k);
+        this.files.delete(p);
+        removed += 1;
+      }
+    }
+    if (hostId) {
+      for (const [sid, m] of this.meta) {
+        if (m?.remoteHost === hostId) {
+          removedSids.add(sid);
+          this.meta.delete(sid);
+          removed += 1;
+        }
+      }
+    }
+    if (removedSids.size > 0) {
+      const survivingTitles = new Set();
+      const survivingClientTitles = new Set();
+      const survivingCustomTitles = new Set();
+      for (const [sid, m] of this.meta) {
+        if (m?.title) survivingTitles.add(sid);
+        if (m?.clientTitle) survivingClientTitles.add(sid);
+        if (m?.customTitle) survivingCustomTitles.add(sid);
+      }
+      for (const fc of this.files.values()) {
+        if (fc?.titles instanceof Map) {
+          for (const sid of fc.titles.keys()) {
+            survivingTitles.add(sid);
+            survivingClientTitles.add(sid);
+          }
+        }
+        if (fc?.live?.sid && fc.live.title) survivingTitles.add(fc.live.sid);
+        if (fc?.lives instanceof Map) {
+          for (const [sid, lv] of fc.lives) {
+            if (lv?.title) survivingTitles.add(sid);
+          }
+        }
+      }
+      for (const sid of removedSids) {
+        if (!survivingTitles.has(sid) && this.titles?.delete?.(sid)) removed += 1;
+        if (!survivingClientTitles.has(sid)) this.clientTitles?.delete?.(sid);
+        if (!survivingCustomTitles.has(sid)) this.customTitles?.delete?.(sid);
+      }
+    }
+    if (removed > 0) this.dirty = true;
+    return { removed, days: [...days].sort() };
+  }
 
   _resolveParentInfo(meta) { return resolveParentInfo(this, meta); }
   summary(key) { return summarizeDay(this, key); }
