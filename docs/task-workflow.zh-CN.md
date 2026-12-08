@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.21.1 · 按条共享记忆设置降噪、按项目批量共享与自动重发布（2026-12-08）
+
+- **核心改动**：将按条共享发布按钮统一收纳进 **设置 → Dreaming → 与其他 Agent 共享记忆 → 更多设置** 折叠区，移除低频 `发布筛选受众`/`附带导出的规范笔记` 文本框与 2 条重复命令（CLI `--audience`/`--note` 仍保留）；新增 **`记忆：按项目批量共享 / 撤销共享…`**（`filterProjectShareCandidates` / `setProjectMemoryScope` / `ProjectShareBatchModal`，含 `private: true` 二次核验）与 `autoPublish` 开关（关闭时 Notice 直接提供「立即发布」「预览」一键按钮）；修复 `publishSharedMemories` 缺 `vaultPath` 返回值与三语示例/双语 Wiki 看板勾选表述误差。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`143` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check` 与 Obsidian `demo-vault` `cua-driver` + 磁盘/CLI 实机端到端全通；沿用 `[skip ci]` 本机直发 Release，Windows / Linux 桌面待测。
+
 ### 1.21.0 · 跨 Agent 任务接力、通用交接包与按条共享记忆发布（2026-12-08）
 
 - **核心改动**：落地任务交接闭环（`src/context-core/task-handoff.js`，`🔁 交接`、`📂 工作目录`/`📌 版本`/`📦 产物`/`✅ 已完成`/`🧪 验证`/`⏭️ 待办`、`isGitWorktreeDir`/`inspectGitWorktree`、看板「换 Agent 重派」与 `prevCwd` 透传、`vault_read(include_handoff=true)`、`handoff_propose`、任务/看板「插入交接记录（自动预填）」与「复制交接包（粘贴到任意客户端）」并修复 `J.kwLine()?.kw` 菜单判空）；落地 M3.2 共享记忆发布层（`src/context-core/shared-memory.js`、`scope: shared`/`audience` 开关与发布预览、三档可移植链接重写与私密脱敏、`_published.md` 差集撤销、`--scope shared` CLI/MCP `MEMORY_QUERY_ASSET_VERSION = 23`/`MEMORY_MCP_ASSET_VERSION = 22`）；升级三语示例笔记与 `task-handoff-relay.webp` CDN 配图。
@@ -22,11 +27,6 @@
 
 - **核心改动**：适配 Cursor 改名 Grok Build（保留内部 ID `"cursor"` 兼容旧笔记与配置，更新 UI/三语/菜单栏/MCP 展示名、Hook v3 支持 `cursor_version`/`grok_build_version`、`composerHeaders` 与 `Grok Build` 状态库优先读取、`Grok Build.app`/`grok-build` 探测 `HARNESS_DETECTION_VERSION = 7` 及内置 `anysphere.cursor-agent-worker` `cursor-agent` 兜底）；完成 Tier 1 死代码/CSS/孤立翻译键清理与 Tier 2 结构去重（`hook-session-core.js`、`agent-registry.js`、`usage-adapters.js`、sync/async 适配器、设置列表及同作用域 CSS 选择器，保留老版本迁移分支）；拆分 `src/remote-ssh-manifest.js` / `src/remote-ssh-wire.js` 并修复 `test/windows-compat.test.mjs` 跨日脆弱断言。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm test`（`141` 套全通）、`npm run eval`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`swiftlint` 与隔离 Grok Build E2E 冒烟全通；沿用 `[skip ci]` 本机直发 Release（缺 CI 构建来源证明与自动 Discord 通知；Windows / Linux CI 与实机待测）。
-
-### 1.20.5 · Round 7 审查收尾：失效持久化、强制重扫保留日与 SSH 帧预算加固（2026-12-07）
-
-- **核心改动**：补齐 CodeRabbit Round 7 全部 9 项（`3 major`、`6 minor`）及增量复扫发现的 2 项 `minor`：进行中失效日期保护（`hasPendingInvalidatedDays`）、强制全量扫描按主机保留远端日期（无原型累加器）、旧版 Host 回退 ID 迁移、512 字符冲突截断且保留扩展名、`onlyAgent` 保留范围外失败状态、`EACCES` 不可读缓存拦截、实测帧头/错误帧/5 字节终止符预算、弹窗规范化重名校验及并发切源强制 `reset: true` 刷写 SQLite。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`141` 套全通）、`npm run eval`、`npm run check:deploy` 与 `swiftc -typecheck src/menubar.swift` 全通；沿用 `[skip ci]` 本机直发 Release（缺 CI 构建来源证明与自动 Discord 通知；Windows / Linux CI 与实机待测）。
 
 ## 当前未测空白（待后续实机验证）
 

@@ -35,7 +35,14 @@ const { run: runCli } = await import("../src/context-core/cli.js");
 const { createMcpServer } = await import("../src/context-core/mcp.js");
 const { buildMcpArgs, parseServerArgs } = await import("../src/context-core/mcp-formats.js");
 const { DreamSharing } = await import("../src/dream-sharing.js");
-const { copyMcpConfig, publishSharedMemories } = await import("../src/memory-commands.js");
+const {
+  copyMcpConfig,
+  filterProjectShareCandidates,
+  publishSharedMemories,
+  setCurrentMemoryScope,
+  setProjectMemoryScope,
+  summarizeProjectShareStats,
+} = await import("../src/memory-commands.js");
 
 function makeVault() {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-share-pub-"));
@@ -494,6 +501,171 @@ test("buildMcpArgs / parseServerArgs support --scope shared, copyMcpConfig honor
     assert.equal(fs.existsSync(path.join(sharedDir, "claude-only.md")), false);
     assert.equal(fs.existsSync(path.join(sharedDir, "notes", "Projects", "Demo", "Norms.md")), true);
     assert.ok(notices.length >= 4);
+  } finally {
+    clearMemoryCache();
+    clearVaultIndexCache();
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});
+
+test("filterProjectShareCandidates & summarizeProjectShareStats normalize projects and exclude unsafe/unverified items", () => {
+  const entries = [
+    { id: "m1", path: "Agent Deck/记忆/m1.md", project: "[[Demo]]", state: "有效", verified: true, scope: "" },
+    { id: "m2", path: "Agent Deck/记忆/m2.md", project: "demo|Alias", state: "有效", verified: true, scope: "shared" },
+    { id: "m3", path: "Agent Deck/记忆/m3.md", project: "Demo", state: "有效", verified: false, scope: "" },
+    { id: "m4", path: "Agent Deck/记忆/m4.md", project: "Demo", state: "有效", verified: true, private: true, scope: "" },
+    { id: "m5", path: "Agent Deck/记忆/m5.md", project: "Demo", state: "有效", verified: true, status: "proposed", scope: "" },
+    { id: "m6", path: "Agent Deck/记忆/m6.md", project: "Demo", state: "已拒绝", verified: true, scope: "shared" },
+    { id: "m7", path: "Agent Deck/记忆/m7.md", project: "Demo", state: "有效", verified: true, scopePending: true, scope: "" },
+    { id: "m8", path: "Agent Deck/记忆/m8.md", project: "Demo", state: "有效", verified: true, validUntil: "2020-01-01", scope: "" },
+    { id: "m9", path: "Agent Deck/记忆/m9.md", project: "", state: "有效", verified: true, scope: "" },
+  ];
+
+  const shareable = filterProjectShareCandidates(entries, "Demo", "shared", { nowMs: Date.parse("2026-12-08T00:00:00Z") });
+  assert.deepEqual(shareable.map((e) => e.id), ["m1"]);
+
+  // Revoke allows revoking previously-shared items even if they later became inactive.
+  const revocable = filterProjectShareCandidates(entries, "[[Demo]]", "private", { nowMs: Date.parse("2026-12-08T00:00:00Z") });
+  assert.deepEqual(revocable.map((e) => e.id), ["m2", "m6"]);
+
+  const stats = summarizeProjectShareStats(entries, { nowMs: Date.parse("2026-12-08T00:00:00Z") });
+  assert.deepEqual(stats, [{ project: "Demo", shareable: 1, shared: 2, total: 8 }]);
+});
+
+test("setProjectMemoryScope and setCurrentMemoryScope support batch project sharing, private double-check, and autoPublish", async () => {
+  const { vault, indexDir } = makeVault();
+  try {
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    const files = new Map();
+    const writeMem = (name, opts) => {
+      const rel = `Agent Deck/记忆/${name}`;
+      const raw = serializeMemoryFile(opts);
+      fs.writeFileSync(path.join(memDir, name), raw, "utf8");
+      files.set(rel, { path: rel });
+    };
+
+    writeMem("p1.md", {
+      id: "m-p1",
+      kind: "lesson",
+      text: "项目 Alpha 规范 1",
+      date: "2026-12-08",
+      state: "有效",
+      verified: true,
+      project: "Alpha",
+    });
+    writeMem("p2-stale-private.md", {
+      id: "m-p2",
+      kind: "lesson",
+      text: "已变成私密的新文件内容",
+      date: "2026-12-08",
+      state: "有效",
+      verified: true,
+      private: true,
+      project: "Alpha",
+    });
+    writeMem("p3-unverified.md", {
+      id: "m-p3",
+      kind: "lesson",
+      text: "未核验条目",
+      date: "2026-12-08",
+      state: "有效",
+      verified: false,
+      project: "Alpha",
+    });
+
+    const loadEntriesFromDisk = () => {
+      const out = [];
+      for (const name of fs.readdirSync(memDir).sort()) {
+        const rel = `Agent Deck/记忆/${name}`;
+        const raw = fs.readFileSync(path.join(vault, rel), "utf8");
+        const parsed = parseMemoryFile(raw);
+        if (!parsed) continue;
+        // Simulate stale cached private=false for p2-stale-private.md to test raw re-check.
+        out.push({
+          ...parsed,
+          path: rel,
+          private: name === "p2-stale-private.md" ? false : parsed.private,
+        });
+      }
+      return out;
+    };
+
+    const notices = [];
+    let activeFile = files.get("Agent Deck/记忆/p1.md");
+    const fakePlugin = {
+      vaultPath: vault,
+      settings: { dream: { store: "files", dir: "Agent Deck/记忆", share: { autoPublish: true } } },
+      app: {
+        vault: {
+          configDir: ".obsidian",
+          adapter: { basePath: vault },
+          getAbstractFileByPath: (p) => files.get(p) || null,
+          read: async (f) => fs.readFileSync(path.join(vault, f.path), "utf8"),
+        },
+        workspace: {
+          getActiveFile: () => activeFile,
+        },
+      },
+      notice: (msg) => notices.push(msg),
+      saveSettings: async () => {},
+      manifest: { version: "1.21.0" },
+      resolveMemoryMcpPaths: () => ({
+        mcpScript: path.join(vault, ".obsidian", "plugins", "agent-deck", "scripts", "memory-mcp.mjs"),
+        mqScript: path.join(vault, ".obsidian", "plugins", "agent-deck", "scripts", "memory-query.mjs"),
+      }),
+      dreaming: {
+        storeMode: true,
+        dir: "Agent Deck/记忆",
+        loadEntries: async () => loadEntriesFromDisk(),
+        updateEntry: async (rel, patch) => {
+          const abs = path.join(vault, rel);
+          const raw = fs.readFileSync(abs, "utf8");
+          const cur = parseMemoryFile(raw);
+          if (!cur) return false;
+          const out = serializeMemoryFile({
+            ...cur,
+            scope: patch.scope !== undefined ? patch.scope : cur.scope,
+          });
+          if (out === raw) return false;
+          fs.writeFileSync(abs, out, "utf8");
+          return true;
+        },
+        syncOverview: async () => {},
+        sharing: { sync: async () => {} },
+      },
+      refreshMemoryBoards: async () => {},
+    };
+
+    // 1. Batch share for Alpha with autoPublish=true publishes p1.md immediately and skips p2 (private) & p3 (unverified).
+    const shareRes = await setProjectMemoryScope(fakePlugin, "Alpha", "shared");
+    assert.equal(shareRes.updated, 1);
+    assert.equal(shareRes.skippedPrivate, 1);
+    assert.equal(shareRes.published, true);
+    const sharedDir = path.join(vault, "Agent Deck", "共享记忆");
+    assert.equal(fs.existsSync(path.join(sharedDir, "p1.md")), true);
+    assert.equal(fs.existsSync(path.join(sharedDir, "p2-stale-private.md")), false);
+
+    // 2. Auto-republish on single-item revoke removes p1.md by ID diff.
+    activeFile = files.get("Agent Deck/记忆/p1.md");
+    await setCurrentMemoryScope(fakePlugin, "private");
+    assert.equal(fs.existsSync(path.join(sharedDir, "p1.md")), false);
+
+    // 3. When autoPublish=false, setCurrentMemoryScope does NOT publish automatically and falls back cleanly in headless Node.
+    fakePlugin.settings.dream.share.autoPublish = false;
+    await setCurrentMemoryScope(fakePlugin, "shared");
+    assert.equal(fs.existsSync(path.join(sharedDir, "p1.md")), false);
+    assert.equal(parseMemoryFile(fs.readFileSync(path.join(memDir, "p1.md"), "utf8")).scope, "shared");
+    assert.ok(notices.length >= 1);
+
+    // 4. Batch revoke with autoPublish=true after prior publish cleans published file.
+    fakePlugin.settings.dream.share.autoPublish = true;
+    await publishSharedMemories(fakePlugin);
+    assert.equal(fs.existsSync(path.join(sharedDir, "p1.md")), true);
+    const revokeRes = await setProjectMemoryScope(fakePlugin, "Alpha", "private");
+    assert.equal(revokeRes.updated, 1);
+    assert.equal(revokeRes.published, true);
+    assert.equal(fs.existsSync(path.join(sharedDir, "p1.md")), false);
   } finally {
     clearMemoryCache();
     clearVaultIndexCache();

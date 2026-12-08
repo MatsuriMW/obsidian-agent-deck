@@ -3,9 +3,9 @@
 import fs from "fs";
 import path from "path";
 import { gunzipSync } from "node:zlib";
-import { MarkdownView, Modal } from "obsidian";
+import { MarkdownView, Modal, Notice } from "obsidian";
 import { dayKeyToday } from "./constants.js";
-import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
+import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { collectLearningProposals } from "./dream-entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
 import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./platform.js";
@@ -534,6 +534,7 @@ export async function reviewMemories(plugin, { path = "", proposalsOnly = false 
     return entries.find((e) => e.path.replace(/\.md$/i, "") === clean || e.path.replace(/\.md$/i, "").split("/").pop() === short);
   };
   resolveKernelContext(plugin).memory._memoryReviewModal?.close();
+  let shareScopeChanged = 0;
   const modal = new MemoryReviewModal(
     resolveKernelContext(plugin).host.app,
     queue,
@@ -549,11 +550,25 @@ export async function reviewMemories(plugin, { path = "", proposalsOnly = false 
       if (resolveKernelContext(plugin).memory._memoryReviewModal === modal) resolveKernelContext(plugin).memory._memoryReviewModal = null;
       try { await resolveKernelContext(plugin).memory.dreaming.syncOverview(); } catch (e) { console.error("[agent-deck] 重建记忆概览失败", e); }
       await resolveKernelContext(plugin).memory.refreshMemoryBoards();
+      if (shareScopeChanged > 0) {
+        await notifyOrRepublishAfterScopeChange(
+          plugin,
+          t("已更新 {n} 条记忆的共享状态，发布后同步到共享目录", { n: shareScopeChanged }),
+        );
+      }
     },
     {
       allEntries: entries,
       closeOnSave: Boolean(path),
-      onUpdate: (entry, patch) => resolveKernelContext(plugin).memory.dreaming.updateEntry(entry.path, { ...patch, expected: entry }),
+      onUpdate: async (entry, patch) => {
+        const prevScope = entry.scope === "shared" ? "shared" : "private";
+        const saved = await resolveKernelContext(plugin).memory.dreaming.updateEntry(entry.path, { ...patch, expected: entry });
+        if (saved && patch?.scope !== undefined) {
+          const nextScope = patch.scope === "shared" ? "shared" : "private";
+          if (nextScope !== prevScope) shareScopeChanged++;
+        }
+        return saved;
+      },
       onOpenSource: (target) => resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false),
       onOpenLocalGraph: (entry) => resolveKernelContext(plugin).memory.openMemoryGraph({ path: entry.path }),
       onResolveConflict: async (entry, peerTarget, action) => {
@@ -600,7 +615,7 @@ class SharedMemoryPublishPreviewModal extends Modal {
     contentEl.createEl("h3", { text: t("共享记忆发布预览") });
     contentEl.createDiv({
       cls: "ad-hint",
-      text: t("仅发布已确认、有效且标有 scope: shared 的条目；audience 仅作发布筛选，不是访问控制。"),
+      text: t("仅发布已确认、有效且标有 scope: shared 的条目。"),
     });
     contentEl.createEl("pre", { cls: "ad-send__draft", text: formatPublishPreview(this.plan) });
     const btns = contentEl.createDiv({ cls: "ad-send__btns" });
@@ -609,6 +624,120 @@ class SharedMemoryPublishPreviewModal extends Modal {
       this.close();
       await this.onConfirm();
     };
+  }
+}
+
+export function normalizeMemoryProjectName(raw) {
+  const s = String(raw || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+  return s;
+}
+
+export function filterProjectShareCandidates(entries, project, scope = "shared", { nowMs = Date.now() } = {}) {
+  const want = normalizeMemoryProjectName(project).toLowerCase();
+  if (!want) return [];
+  const nextScope = scope === "shared" ? "shared" : "private";
+  return (entries || []).filter((e) => {
+    if (!e || normalizeMemoryProjectName(e.project).toLowerCase() !== want) return false;
+    if (nextScope === "private") return e.scope === "shared";
+    if (e.private || e.scopePending || e.scope === "shared") return false;
+    if (e.state !== "有效" || e.verified !== true) return false;
+    if (e.status === "proposed" || e.status === "deprecated" || e.status === "rejected") return false;
+    return isMemoryCurrent(e, { includeStale: false, includeProposed: false, nowMs });
+  });
+}
+
+export function summarizeProjectShareStats(entries, { nowMs = Date.now() } = {}) {
+  const byKey = new Map();
+  for (const e of entries || []) {
+    const label = normalizeMemoryProjectName(e?.project);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    let bucket = byKey.get(key);
+    if (!bucket) {
+      bucket = { project: label, items: [] };
+      byKey.set(key, bucket);
+    }
+    bucket.items.push(e);
+  }
+  const rows = [];
+  for (const { project, items } of byKey.values()) {
+    const shareable = filterProjectShareCandidates(items, project, "shared", { nowMs }).length;
+    const shared = filterProjectShareCandidates(items, project, "private", { nowMs }).length;
+    rows.push({ project, shareable, shared, total: items.length });
+  }
+  return rows.sort((a, b) => a.project.localeCompare(b.project));
+}
+
+async function notifyOrRepublishAfterScopeChange(plugin, message) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host.settings?.dream?.share?.autoPublish && ctx.host.vaultPath) {
+    return { republished: Boolean(await publishSharedMemories(plugin)) };
+  }
+  if (typeof document !== "undefined" && typeof document.createDocumentFragment === "function") {
+    const frag = document.createDocumentFragment();
+    if (typeof frag.createEl === "function") {
+      frag.createEl("div", { text: message });
+      const pubBtn = frag.createEl("button", { text: t("立即发布") });
+      const prevBtn = frag.createEl("button", { text: t("预览") });
+      const notice = new Notice(frag, 8000);
+      pubBtn.onclick = () => { notice.hide?.(); publishSharedMemories(plugin); };
+      prevBtn.onclick = () => { notice.hide?.(); previewPublishSharedMemory(plugin); };
+      return { republished: false };
+    }
+  }
+  ctx.host.notice(message, 7000);
+  return { republished: false };
+}
+
+class ProjectShareBatchModal extends Modal {
+  constructor(app, plugin, stats) {
+    super(app);
+    this.plugin = plugin;
+    this.stats = stats;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("ad-modal");
+    contentEl.createEl("h3", { text: t("按项目批量共享记忆") });
+    contentEl.createDiv({
+      cls: "ad-hint",
+      text: t("仅将该项目下有效、已确认且非私密的记忆设为 scope: shared；private: true、待审与未确认条目会自动跳过。"),
+    });
+    const field = contentEl.createEl("label", { cls: "ad-field" });
+    field.createSpan({ text: t("选择项目") });
+    const sel = field.createEl("select", { cls: "ad-select" });
+    this.stats.forEach((s, idx) => {
+      sel.createEl("option", {
+        value: String(idx),
+        text: `${s.project} (${t("可共享 {shareable} · 已共享 {shared}", { shareable: s.shareable, shared: s.shared })})`,
+      });
+    });
+    const btns = contentEl.createDiv({ cls: "ad-modalfoot" });
+    const cancelBtn = btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } });
+    const revokeBtn = btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("撤销该项目共享"), attr: { type: "button" } });
+    const shareBtn = btns.createEl("button", { cls: "ad-btn ad-btn--cta mod-cta", text: t("设为共享并发布"), attr: { type: "button" } });
+
+    const syncButtons = () => {
+      const cur = this.stats[Number(sel.value)] || this.stats[0];
+      if (!cur) return;
+      revokeBtn.disabled = cur.shared === 0;
+      shareBtn.disabled = cur.shareable === 0;
+    };
+    sel.onchange = syncButtons;
+    syncButtons();
+
+    const runAction = async (scope) => {
+      const cur = this.stats[Number(sel.value)] || this.stats[0];
+      if (!cur) return;
+      this.close();
+      const autoPublish = Boolean(resolveKernelContext(this.plugin).host.settings?.dream?.share?.autoPublish);
+      await setProjectMemoryScope(this.plugin, cur.project, scope, { publishMode: autoPublish ? "publish" : "preview" });
+    };
+    cancelBtn.onclick = () => this.close();
+    revokeBtn.onclick = () => runAction("private");
+    shareBtn.onclick = () => runAction("shared");
   }
 }
 
@@ -625,13 +754,83 @@ export async function setCurrentMemoryScope(plugin, scope = "shared") {
   const nextScope = scope === "shared" ? "shared" : "private";
   const ok = await ctx.memory.dreaming.updateEntry(file.path, { scope: nextScope });
   if (!ok) return ctx.host.notice(t("这条记忆的共享状态未变化"));
-  ctx.host.notice(
+  await ctx.memory.refreshMemoryBoards?.();
+  await notifyOrRepublishAfterScopeChange(
+    plugin,
     nextScope === "shared"
       ? t("已将当前记忆设为可共享（scope: shared）；运行「发布共享记忆」后生效")
       : t("已撤销当前记忆的共享（改回 private）；运行「发布共享记忆」以清理副本"),
-    7000,
   );
   return true;
+}
+
+export async function setProjectMemoryScope(plugin, project, scope = "shared", { publishMode = "auto" } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.memory.dreaming.storeMode) {
+    ctx.host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+    return { updated: 0, skippedPrivate: 0, skippedChanged: 0, published: false };
+  }
+  const cleanProject = normalizeMemoryProjectName(project);
+  if (!cleanProject) return { updated: 0, skippedPrivate: 0, skippedChanged: 0, published: false };
+  const nextScope = scope === "shared" ? "shared" : "private";
+  const entries = await ctx.memory.dreaming.loadEntries();
+  const candidates = filterProjectShareCandidates(entries, cleanProject, nextScope);
+  if (!candidates.length) {
+    ctx.host.notice(
+      nextScope === "shared"
+        ? t("项目「{project}」没有可新增共享的已确认记忆", { project: cleanProject })
+        : t("项目「{project}」当前没有已共享记忆", { project: cleanProject }),
+    );
+    return { updated: 0, skippedPrivate: 0, skippedChanged: 0, published: false };
+  }
+  let updated = 0;
+  let skippedPrivate = 0;
+  let skippedChanged = 0;
+  for (const entry of candidates) {
+    if (nextScope === "shared") {
+      const file = ctx.host.app?.vault?.getAbstractFileByPath?.(entry.path);
+      if (file) {
+        const raw = await ctx.host.app.vault.read(file);
+        if (isPrivateFrontmatter(raw)) {
+          skippedPrivate++;
+          continue;
+        }
+      }
+    }
+    const ok = await ctx.memory.dreaming.updateEntry(entry.path, { scope: nextScope, expected: entry });
+    if (ok) updated++;
+    else skippedChanged++;
+  }
+  let published = false;
+  if (updated > 0) {
+    try { await ctx.memory.dreaming.syncOverview?.(); } catch (e) { console.error("[agent-deck] 重建记忆概览失败", e); }
+    await ctx.memory.refreshMemoryBoards?.();
+    const msg = nextScope === "shared"
+      ? t("已将项目「{project}」的 {n} 条已确认记忆设为可共享", { project: cleanProject, n: updated })
+      : t("已撤销项目「{project}」的 {n} 条共享记忆", { project: cleanProject, n: updated });
+    const autoPublish = Boolean(ctx.host.settings?.dream?.share?.autoPublish);
+    if (publishMode === "publish" || (publishMode === "auto" && autoPublish)) {
+      published = Boolean(await publishSharedMemories(plugin));
+    } else if (publishMode === "preview") {
+      ctx.host.notice(msg, 5000);
+      await previewPublishSharedMemory(plugin);
+    } else {
+      await notifyOrRepublishAfterScopeChange(plugin, msg);
+    }
+  } else {
+    ctx.host.notice(t("没有可更新的记忆（可能包含私密条目或文件已变化）"));
+  }
+  return { updated, skippedPrivate, skippedChanged, published };
+}
+
+export async function openProjectShareModal(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.memory.dreaming.storeMode) return ctx.host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+  const entries = await ctx.memory.dreaming.loadEntries();
+  const stats = summarizeProjectShareStats(entries);
+  if (!stats.length) return ctx.host.notice(t("记忆库里还没有带项目归属的条目"));
+  new ProjectShareBatchModal(ctx.host.app, plugin, stats).open();
+  return stats;
 }
 
 function parseExtraNotesSetting(raw) {
@@ -650,7 +849,10 @@ function mergeSharePublishOpts(ctx, opts = {}) {
 
 export async function publishSharedMemories(plugin, opts = {}) {
   const ctx = resolveKernelContext(plugin);
-  if (!ctx.host.vaultPath) return ctx.host.notice(t("未检测到 Vault 路径"));
+  if (!ctx.host.vaultPath) {
+    ctx.host.notice(t("未检测到 Vault 路径"));
+    return null;
+  }
   try {
     const configDir = ctx.host.app?.vault?.configDir || "";
     const merged = mergeSharePublishOpts(ctx, opts);

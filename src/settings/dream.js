@@ -240,14 +240,20 @@ export function renderDreamTab(tab, body) {
     try { await task; } finally { update(); }
   });
   const memCtx = resolveKernelContext(p).memory;
-  const pubRow = shared.createDiv({ cls: "ad-btnrow" });
-  tab.bigButton(pubRow, t("预览并发布共享记忆"), () => memCtx.previewPublishSharedMemory?.(), "ad-btn--compact");
-  tab.bigButton(pubRow, t("导出可移植目录…"), () => memCtx.exportSharedMemoryDirectory?.(), "ad-btn--compact");
-  tab.bigButton(pubRow, t("复制只读共享 MCP 配置"), () => memCtx.copyMcpConfig?.("json", { allowWrite: false, scope: "shared" }), "ad-btn--compact");
   const sharedStatus = shared.createDiv({ cls: "ad-muted", attr: { role: "status", "aria-live": "polite" } });
   const shareMore = tab.subDetails(shared, "share-more", t("更多设置"));
-  tab.rowText(shareMore, t("发布筛选受众（可选）"), t("仅作发布筛选，不是访问控制；留空发布全部已共享条目"), c.audience || "", "codex", (v) => { c.audience = v.trim(); p.saveSettings(); }, "ad-input--wide");
-  tab.rowText(shareMore, t("附带导出的规范笔记（可选）"), t("库内相对路径，逗号分隔；导出时一起改写为可移植链接"), c.extraNotes || "", "Projects/Demo/规范.md", (v) => { c.extraNotes = v.trim(); p.saveSettings(); }, "ad-input--wide");
+  tab.rowToggle(
+    shareMore,
+    t("修改共享状态后自动重发布"),
+    t("切换单条或按项目共享状态后，自动更新 Agent Deck/共享记忆/（关闭时通知栏提供一键发布按钮）"),
+    Boolean(c.autoPublish),
+    (v) => { c.autoPublish = v; p.saveSettings(); },
+  );
+  const pubRow = shareMore.createDiv({ cls: "ad-btnrow" });
+  tab.bigButton(pubRow, t("预览并发布共享记忆"), () => memCtx.previewPublishSharedMemory?.(), "ad-btn--compact");
+  tab.bigButton(pubRow, t("按项目批量共享…"), () => memCtx.openProjectShareModal?.(), "ad-btn--compact");
+  tab.bigButton(pubRow, t("导出可移植目录…"), () => memCtx.exportSharedMemoryDirectory?.(), "ad-btn--compact");
+  tab.bigButton(pubRow, t("复制只读共享 MCP 配置"), () => memCtx.copyMcpConfig?.("json", { allowWrite: false, scope: "shared" }), "ad-btn--compact");
   tab.rowNumber(shareMore, t("定期同步间隔（小时）"), t("1–168 小时"), c.intervalHours, 1, 168, (v) => { c.intervalHours = v; p.saveSettings(); });
   tab.rowToggle(shareMore, t("同步后提交并推送 Git"), t("共享文件需位于 Git 仓库中；推送到 origin 当前分支"), c.gitPush, (v) => { c.gitPush = v; p.saveSettings(); });
   const update = () => {

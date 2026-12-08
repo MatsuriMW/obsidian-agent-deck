@@ -51,6 +51,8 @@ export function createMemoryContext(plugin) {
     openGlossaryCorrection: (project) => memCmds.openGlossaryCorrection(plugin, project),
     markMemory: (state) => memCmds.markMemory(plugin, state),
     setCurrentMemoryScope: (scope) => memCmds.setCurrentMemoryScope(plugin, scope),
+    setProjectMemoryScope: (project, scope, opts) => memCmds.setProjectMemoryScope(plugin, project, scope, opts),
+    openProjectShareModal: () => memCmds.openProjectShareModal(plugin),
     previewPublishSharedMemory: (opts) => memCmds.previewPublishSharedMemory(plugin, opts),
     publishSharedMemories: (opts) => memCmds.publishSharedMemories(plugin, opts),
     exportSharedMemoryDirectory: () => memCmds.exportSharedMemoryDirectory(plugin),

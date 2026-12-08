@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.1
+
+- **按条共享记忆设置页降噪与低频项精简（`src/settings/dream.js`、`src/plugin-commands.js`）**：将「预览并发布共享记忆」「按项目批量共享…」「导出可移植目录…」「复制只读共享 MCP 配置」统一收进「**与其他 Agent 共享记忆 → 更多设置**」折叠区，主面板默认只保留单文件同步入口；移除设置页低频 `发布筛选受众（可选）` / `附带导出的规范笔记（可选）` 输入框（CLI `share-preview` / `share-publish --audience --note` 与已有 `data.json` 保持向后兼容），并精简重复的 `memory-share-publish` / `memory-share-export-dir` 命令与模态框冗余提示语。
+- **按项目批量共享与改后一键 / 自动重发布闭环（`src/memory-commands.js`、`DEFAULTS.dream.share.autoPublish`）**：新增 `filterProjectShareCandidates`、`summarizeProjectShareStats`、`setProjectMemoryScope` 与 `ProjectShareBatchModal`（命令 **`记忆：按项目批量共享 / 撤销共享…`**），按大小写与 `[[项目]]` 归一化匹配，严格跳过 `private: true`、`scopePending`、待审与未核验条目并用 `vault.read` 二次核验；折叠区内新增 `修改共享状态后自动重发布` 开关（默认关闭：单条/批量切换共享状态后通知栏直接提供「立即发布」「预览」一键按钮；开启后自动重发布/删盘），并修复 `publishSharedMemories` 在缺少 `vaultPath` 时误返回 `notice()` 返回值的问题。
+- **文案勘误、三语同步与实机测试验证**：修正 `src/welcome-demo.js` 与双语 Wiki（`docs/wiki/Long-Term-Memory-Dreaming*.md`）中关于「在记忆看板勾选」的不实表述（改为审阅弹窗/命令/按项目批量操作，看板卡片仅展示「已共享」徽章）；同步更新 `src/locales/en/main.js`、`src/locales/zh-TW-memory.js`、`docs/roadmaps/dream-shared-memory.md`、`docs/task-workflow.zh-CN.md` 及 `test/shared-memory-publish.test.mjs`，并通过全套单测与 Obsidian `demo-vault` 实机端到端回归。
+
 ## 1.21.0
 
 - **跨 Agent 任务接力与 Linked Git Worktree 延续（`src/context-core/task-handoff.js`）**：支持在原任务块下通过结构化交接子树（`🔁 交接` / `📂 工作目录` / `📌 版本` / `📦 产物` / `✅ 已完成` / `🧪 验证` / `⏭️ 待办`）记录版本、实物产物校验与未提交改动感知；`resolveTaskProjectState` 与 `resolveValidatedDispatchTarget` 支持 `preferredCwd` / linked git worktree 精确延续并保护 `settings.projectFolders` 不被覆盖；分形看板新增「换 Agent 重派」+ `cwd`/`handoffMeta` 透传；外部与 MCP 客户端可通过 `vault_read(include_handoff=true)` 读入交接记录并用 `handoff_propose`（仅落 `Agent Deck/交接/` `status: proposed`）提交只增建议；新增任务右键与看板卡片菜单「插入交接记录（自动预填）」及「复制交接包（粘贴到任意客户端）」，可剥除内部块号后生成通用 Markdown 交接包（供 Orca、网页端等封闭客户端无障碍接手）。

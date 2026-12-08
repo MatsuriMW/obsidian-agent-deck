@@ -1,6 +1,6 @@
 # Dream 记忆共享（方向草案）
 
-> 状态：基础整份快照共享位于 [`src/dream-sharing.js`](../../src/dream-sharing.js)；M3.2 按条 `scope`/`audience` 发布预览、可移植链接转换、`_published.md` 差集撤销与 CLI/MCP `--scope shared` 已在 [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js) 落地。
+> 状态：基础整份快照共享位于 [`src/dream-sharing.js`](../../src/dream-sharing.js)；M3.2 按条 `scope`/`audience` 发布预览、可移植链接转换、`_published.md` 差集撤销、按项目批量共享与改后一键/自动重发布（UI 收纳于设置页「更多设置」折叠区）及 CLI/MCP `--scope shared` 已在 [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js) 与 [`src/memory-commands.js`](../../src/memory-commands.js) 落地。
 
 ## 1. 现在卡在哪
 

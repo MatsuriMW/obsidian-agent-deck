@@ -235,9 +235,8 @@ export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "memory-reject", name: t("记忆：拒绝当前这条记忆"), callback: () => resolveKernelContext(plugin).memory.markMemory("已拒绝") });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-share-mark", name: t("记忆：将当前记忆设为可共享（scope: shared）"), callback: () => resolveKernelContext(plugin).memory.setCurrentMemoryScope("shared") });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-share-revoke", name: t("记忆：撤销当前记忆的共享（改回 private）"), callback: () => resolveKernelContext(plugin).memory.setCurrentMemoryScope("private") });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-project", name: t("记忆：按项目批量共享 / 撤销共享…"), callback: () => resolveKernelContext(plugin).memory.openProjectShareModal() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-share-preview", name: t("记忆：发布共享记忆（预览）"), callback: () => resolveKernelContext(plugin).memory.previewPublishSharedMemory() });
-  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-publish", name: t("记忆：发布共享记忆到共享目录"), callback: () => resolveKernelContext(plugin).memory.publishSharedMemories() });
-  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-export-dir", name: t("记忆：导出可移植共享目录（外部文件夹）"), callback: () => resolveKernelContext(plugin).memory.exportSharedMemoryDirectory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-audit", name: t("记忆：体检（来源 / 待审 / 重复）"), callback: () => resolveKernelContext(plugin).memory.auditMemory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-reanchor", name: t("记忆：按原文重新锚定来源（修正行号 / 升级块号）"), callback: () => resolveKernelContext(plugin).memory.reanchorMemory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-anchor-source", name: t("记忆：给被提炼的原文加块号（可从原笔记跳回记忆）"), callback: () => resolveKernelContext(plugin).memory.anchorSourceLines() });

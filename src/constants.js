@@ -724,7 +724,7 @@ export const DEFAULTS = {
   worklogPrompt: "",      // 空 = 跟随界面语言的内置整理指令；填了则整段替换（JSON 输入仍由程序追加）
   resultMax: 350,
   importNautilus: true,
-  dream: { enabled: false, inject: true, store: "text", dir: "Agent Deck/记忆", backlinked: [], scope: "ai-records", path: "Agent Deck/长期记忆.md", provider: "", model: "", effort: "", apiUrl: "", apiKey: "", syncProfile: false, autoAnchor: true, graphPreset: "kind", autoArchive: true, archiveAfterDays: 30, mcp: { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" }, lastRun: 0, lastAttempt: 0, lastConsolidate: null, states: {}, coverage: null, lastError: "", share: { enabled: false, path: "", audience: "", extraNotes: "", intervalHours: 24, gitPush: false, lastAttempt: 0, lastSuccess: 0, lastError: "" } },
+  dream: { enabled: false, inject: true, store: "text", dir: "Agent Deck/记忆", backlinked: [], scope: "ai-records", path: "Agent Deck/长期记忆.md", provider: "", model: "", effort: "", apiUrl: "", apiKey: "", syncProfile: false, autoAnchor: true, graphPreset: "kind", autoArchive: true, archiveAfterDays: 30, mcp: { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" }, lastRun: 0, lastAttempt: 0, lastConsolidate: null, states: {}, coverage: null, lastError: "", share: { enabled: false, path: "", audience: "", extraNotes: "", autoPublish: false, intervalHours: 24, gitPush: false, lastAttempt: 0, lastSuccess: 0, lastError: "" } },
   // Delegation
   delegate: {
     target: "claude",
