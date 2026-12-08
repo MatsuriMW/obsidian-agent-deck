@@ -17,6 +17,7 @@ import {
 } from "../remote-ssh-config.js";
 import { testRemoteHostConnection } from "../remote-ssh-sync.js";
 import { t } from "../i18n.js";
+import { createSubDetails } from "./controls.js";
 
 export function formatProbeSummary(res) {
   const counts = res?.counts || {};
@@ -228,15 +229,6 @@ export function renderRemoteHostsSection(tab, parent, { purgeHostCache = ensureR
   const p = tab.plugin;
   const s = p.settings;
   const list = (s.remoteHosts ||= []);
-  const box = parent.createDiv({ cls: "ad-custom-acp" });
-  const head = box.createDiv({ cls: "ad-custom-acp__head" });
-  const titleWrap = head.createDiv({ cls: "ad-custom-acp__titlewrap" });
-  titleWrap.createDiv({ cls: "ad-custom-acp__title", text: t("SSH 远端服务器") });
-  titleWrap.createDiv({
-    cls: "ad-custom-acp__sub",
-    text: t("通过本机 ~/.ssh/config 免密增量同步远端 Claude、Codex、OpenCode、Antigravity、Gemini、Hermes、Kimi、DSH 日志（只读追踪）"),
-  });
-
   const persist = async () => {
     await p.saveSettings?.();
     tab.display();
@@ -244,25 +236,34 @@ export function renderRemoteHostsSection(tab, parent, { purgeHostCache = ensureR
     p.refreshUI?.();
     if (tab.containerEl?.isConnected) tab.display();
   };
-
-  const headActions = head.createDiv({ cls: "ad-custom-track__head-actions" });
-  if (list.length) {
-    const syncBtn = tab.bigButton(headActions, t("立即同步"), async () => {
-      syncBtn.disabled = true;
-      syncBtn.textContent = t("同步中…");
-      try {
-        await p.scanNow?.(true);
-        p.refreshUI?.();
-        tab.display();
-      } finally {
-        syncBtn.disabled = false;
+  const opts = {
+    cls: "ad-custom-acp",
+    count: list.length,
+    sub: t("通过本机 ~/.ssh/config 免密增量同步远端 Claude、Codex、OpenCode、Antigravity、Gemini、Hermes、Kimi、DSH 日志（只读追踪）"),
+    renderRight: (headActions) => {
+      if (list.length) {
+        const syncBtn = tab.bigButton(headActions, t("立即同步"), async () => {
+          syncBtn.disabled = true;
+          syncBtn.textContent = t("同步中…");
+          try {
+            await p.scanNow?.(true);
+            p.refreshUI?.();
+            tab.display();
+          } finally {
+            syncBtn.disabled = false;
+          }
+        }, "ad-btn--soft ad-btn--compact");
       }
-    }, "ad-btn--soft ad-btn--compact");
-  }
-  tab.bigButton(headActions, t("+ 添加 SSH 服务器"), () => new RemoteHostModal(tab.app, null, list, (entry) => {
-    list.push(entry);
-    persist();
-  }).open(), "ad-btn--soft ad-btn--compact");
+      tab.bigButton(headActions, t("+ 添加 SSH 服务器"), () => new RemoteHostModal(tab.app, null, list, (entry) => {
+        list.push(entry);
+        if (tab.subOpen) tab.subOpen["remote-hosts"] = true;
+        persist();
+      }).open(), "ad-btn--soft ad-btn--compact");
+    },
+  };
+  const box = typeof tab.subDetails === "function"
+    ? tab.subDetails(parent, "remote-hosts", t("SSH 远端服务器"), false, "", opts)
+    : createSubDetails(parent, (tab.subOpen ||= {}), "remote-hosts", t("SSH 远端服务器"), false, null, opts);
 
   if (!list.length) {
     box.createDiv({ cls: "ad-hint", text: t("尚未添加 SSH 远端服务器；配置后将在后台增量同步远端 CLI 会话日志") });

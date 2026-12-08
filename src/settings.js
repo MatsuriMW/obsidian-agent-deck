@@ -64,6 +64,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   openTab(tab) {
     if (tab === "models") {
       this.tab = "delegate";
+      this.subOpen["agent-config"] = true;
       this._scrollToModels = true;
     } else {
       this.tab = this.normalizeTab(tab);
@@ -82,7 +83,10 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   display() {
     this.hide();
     this._timers = new ManagedTimers();
-    if (this.tab === "models") this._scrollToModels = true;
+    if (this.tab === "models") {
+      this.subOpen["agent-config"] = true;
+      this._scrollToModels = true;
+    }
     this.tab = this.normalizeTab(this.tab);
     syncDelegationSettings(resolveKernelContext(this.plugin).host.settings);
     const { containerEl } = this;
@@ -130,6 +134,12 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
         ? `.ad-modelgroup[data-agent="${this._scrollToModels}"]`
         : ".ad-models-card";
       const mc = containerEl.querySelector?.(targetSel) || containerEl.querySelector?.(".ad-models-card");
+      const outerDetails = mc?.closest?.("details.ad-card--collapsible")
+        || (mc?.tagName === "DETAILS" ? mc : null);
+      if (outerDetails) {
+        outerDetails.open = true;
+        if (outerDetails.dataset?.section) this.subOpen[outerDetails.dataset.section] = true;
+      }
       if (mc?.scrollIntoView) mc.scrollIntoView({ block: "start", behavior: "smooth" });
       if (this._scrollToModels === true && !focusSearch) {
         containerEl.querySelector?.(".ad-models-card .ad-search__input")?.focus?.();
@@ -178,7 +188,10 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
       });
       btn.onclick = () => {
         const target = item.el;
-        if (target.tagName === "DETAILS" || typeof target.open === "boolean") target.open = true;
+        if (target.tagName === "DETAILS" || typeof target.open === "boolean") {
+          target.open = true;
+          if (target.dataset?.section) this.subOpen[target.dataset.section] = true;
+        }
         const offset = headerOffset();
         if (target.style) target.style.scrollMarginTop = `${Math.ceil(offset)}px`;
         lockedIdx = idx;
@@ -230,12 +243,15 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   card(parent, title, sub, renderRight = null, opts = null) {
+    const resolvedOpts = opts?.collapsible && typeof opts.collapsible === "object"
+      ? { ...opts, collapsible: { subOpen: this.subOpen, ...opts.collapsible } }
+      : opts;
     return createSettingsCard(
       parent,
       title,
       sub,
       renderRight,
-      opts,
+      resolvedOpts,
       parent === this._tabBody ? (el, label) => this.registerToc(el, label) : null,
     );
   }
@@ -361,7 +377,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     this.display();
   }
 
-  subDetails(parent, key, title, defaultOpen = false, tocLabel = "") {
+  subDetails(parent, key, title, defaultOpen = false, tocLabel = "", opts = null) {
     return createSubDetails(
       parent,
       this.subOpen,
@@ -369,6 +385,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
       title,
       defaultOpen,
       tocLabel ? (el) => this.registerToc(el, tocLabel) : null,
+      opts,
     );
   }
 
@@ -421,7 +438,10 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   renderClientWikiHint(parent) {
-    return renderClientWikiHint(parent);
+    return renderClientWikiHint(
+      parent,
+      typeof this.plugin?.openExternal === "function" ? (url) => this.plugin.openExternal(url) : null,
+    );
   }
 
   toggle(parent, value, onChange, disabled = false) { return createToggle(parent, value, onChange, disabled); }

@@ -19,6 +19,7 @@ export default {
   "等你": "Waiting",
   "本轮结束": "Turn finished",
   "继续对话或重新委派": "Continue the conversation, or delegate again",
+  "发送并继续": "Send & continue",
   "出错": "Error",
   "重新委派（新会话）": "Delegate again (new session)",
   "会话": "Session",

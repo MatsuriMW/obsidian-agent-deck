@@ -4,6 +4,8 @@
 
 Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：**本地文件只读追踪 + 协议化后台委派**，不绑定单一厂商生态。
 
+> 快速跳转：[三、能力矩阵](#三全部-22-家内置-agent--自定义-acp-能力矩阵) ｜ [四、前置安装与开关](#四需要准备什么按需依赖) ｜ [五、受限与边界](#五当前受限与各客户端边界) ｜ [六、自定义 ACP](#六如何接入自定义-acp-agent) ｜ [七、自定义追踪源](#七如何接入企业魔改--自研客户端自定义追踪源) ｜ [八、SSH 远端追踪](#八ssh-远端服务器追踪只读)
+
 ## 一、主流模型支持
 
 无论你通过本地客户端、自定义 ACP CLI 还是 OpenAI 兼容 API（用于日记总结、整理与 Dreaming）使用模型，Agent Deck 均已完整适配：
@@ -30,9 +32,11 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **TeleAgent（星辰超级智能体）** | `~/.local/share/TeleAgent/users/*/teleagent.db`（Windows 另含 `%LOCALAPPDATA%\TeleAgent`） | 追踪 + 复制任务并唤起桌面端 + 派发后回读客户端库确认 | 只有桌面客户端、没有 CLI；会话库是 OpenCode 老版 `session`/`message`/`part` 结构，Windows 用 UIA 自动填入任务、Linux 用 `xdotool` + 剪贴板 |
 | **Trae（Trae CN / 国际版）** | `~/.agent-deck/trae-events/*.jsonl`（由 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json` Hooks 采集） | 追踪 + 后台委派（`traecli acp serve`） + 未装 CLI 时复制交接并唤起桌面端 | 本地 `database.db` 为加密库不解密；需先在设置安装 Trae Hooks，并在 Trae 设置里开启「全局 Hooks」且建议使用「本地自动运行」 |
 
-> **使用前提醒**：**部分客户端（主要是一些国内客户端，如千问办公、豆包工作、WorkBuddy、TeleAgent、Cindy、Orca、ChatCut 等）暂不支持委派或无 CLI；部分客户端（如 Trae、Cursor）使用追踪前需要在设置与客户端里完成前置开关或 CLI 安装步骤**，请务必对照下文「三、能力矩阵」与「四、前置要求」检查。更多中文 Agent 客户端正在持续规划与接入中，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈你使用的客户端。
+> **使用前提醒**：**以下 9 家客户端不支持后台委派**：**千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut** 仅支持会话追踪；**WorkBuddy、TeleAgent** 仅支持桌面端复制/填入交接（无后台 CLI）。另外 **Grok Build（原 Cursor）** 与 **Trae（Trae CN / 国际版）** 使用追踪前需先在插件设置与客户端中安装并开启 Hooks（详见下文 [三、能力矩阵](#三全部-22-家内置-agent--自定义-acp-能力矩阵) 与 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)）。更多客户端正在持续适配，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈。
 
 ## 三、全部 22 家内置 Agent + 自定义 ACP 能力矩阵
+
+> **快查提示**：不支持后台委派的客户端共 9 家——**仅追踪（7 家）**：千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut；**仅桌面端交接（2 家）**：WorkBuddy、TeleAgent。需要前置配置/安装步骤的客户端请直接对照 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)。
 
 | Agent | 会话追踪 | 后台委派 | 桌面端交接 | 终端交互 |
 | --- | --- | --- | --- | --- |
@@ -46,7 +50,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **MiniMax Code** | 支持 | 支持（`mcode acp`） | 首轮后自动打开 | 支持（`mcode`） |
 | **千问办公（QwenWork）** | 支持 | 不支持 | 不支持（仅追踪） | — |
 | **WorkBuddy** | 支持 | 不支持 | 仅复制任务并唤起 | 支持 |
-| **Cursor** | 支持（需开启 Hooks `v2`） | 支持（`agent acp`） | 未装 CLI 时复制并唤起客户端 | — |
+| **Grok Build（原 Cursor）** | 支持（需开启 Hooks `v3`） | 支持（`agent acp`） | 未装 CLI 时复制并唤起客户端 | — |
 | **Trae** | 支持（需开启 Hooks `v2`） | 支持（`traecli acp serve`） | 未装 CLI 时复制并唤起客户端 | — |
 | **Grok Bot** | 支持（按 Bot 多选） | 不支持 | 不支持（仅追踪） | — |
 | **T3 Code** | 支持（自动去重底层会话） | 支持（`t3 thread`） | 仅唤起客户端 | — |
@@ -76,8 +80,8 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **MiniMax Code** | MiniMax Code 桌面端；后台委派或终端续聊另需 `mcode` 命令行 |
 | **千问办公（QwenWork）** | 千问办公桌面端（仅追踪） |
 | **WorkBuddy** | 中国版 WorkBuddy 桌面端；终端交互另需 `codebuddy` |
-| **Cursor** | Cursor 桌面端 3.30.14+（插件设置「记录 → 更多设置」安装 Cursor Hooks 并重启/开新会话）；后台委派另需 Cursor CLI（`agent` / `cursor-agent`） |
-| **Trae（Trae CN / 国际版）** | ① 装好 Trae CN / Trae 桌面端；② 在插件「设置 → 记录 → 更多设置 → Trae Hooks」点击**安装 Hooks**（写入 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json`，工具事件正则 `matcher: ".*"`）；③ 在 **Trae → 设置 → Hooks** 开启 **「全局 Hooks」**（默认关闭），并建议将运行方式切为 **「本地自动运行」**，避免沙箱拦住对 `~/.agent-deck/trae-events/` 的写入；④ 重启 Trae 或新开对话后生效。如需后台委派与同会话续聊，需另装 `traecli` CLI |
+| **Grok Build（原 Cursor）** | Grok Build（或 Cursor 3.30.14+）桌面端：在插件「设置 → 记录 → 来源与扫描 → 更多设置 → Grok Build Hooks」点击安装 Hooks 并重启或新开会话；后台委派另需 Grok Build / Cursor CLI（`agent` / `cursor-agent`） |
+| **Trae（Trae CN / 国际版）** | ① 装好 Trae CN / Trae 桌面端；② 在插件「设置 → 记录 → 来源与扫描 → 更多设置 → Trae Hooks」点击**安装 Hooks**（写入 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json`，工具事件正则 `matcher: ".*"`）；③ 在 **Trae → 设置 → Hooks** 开启 **「全局 Hooks」**（默认关闭），并建议将运行方式切为 **「本地自动运行」**，避免沙箱拦住对 `~/.agent-deck/trae-events/` 的写入；④ 重启 Trae 或新开对话后生效。如需后台委派与同会话续聊，需另装 `traecli` CLI |
 | **Grok Bot** | Grok Bot 桌面端，并在设置里勾选要追踪的 Bot |
 | **T3 Code** | T3 Code 桌面端；后台委派另需 `t3` 命令行 |
 | **Cindy** | Cindy 桌面端（仅追踪，自动去重其拉起的底层 Agent 会话） |
@@ -88,7 +92,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **Gemini CLI** | `@google/gemini-cli`（`gemini` 命令行，支持追踪、`gemini --acp` 后台委派与终端 `--resume` 续聊） |
 | **TeleAgent（星辰超级智能体）** | TeleAgent 桌面端（追踪、任务复制交接与客户端填入式派发，无 CLI） |
 | **ChatCut** | ChatCut 桌面端（仅追踪；在侧栏点 `☆` 设为主力 Agent 即可包含往日会话） |
-| **自定义 ACP Agent** | 任一兼容 ACP 协议的本地 CLI，在「设置 → 委派 → 自定义 ACP Agent」中填写命令与参数 |
+| **自定义 ACP Agent** | 任一兼容 ACP 协议的本地 CLI，在「设置 → 委派 → Agent 配置 → 自定义 ACP Agent」中填写命令与参数 |
 | **自动记日记 / 总结 / Dreaming** | 任一已登录的本地 CLI，或一个 OpenAI 兼容 API（支持 DeepSeek、OpenAI、OpenRouter、百炼 Qwen、本地 Ollama 等） |
 | **macOS 菜单栏助手** | Xcode Command Line Tools（未装时运行 `xcode-select --install`） |
 
@@ -100,7 +104,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 2. **委派依赖本机客户端**：自动委派要本机 CLI 或桌面应用来执行，暂不支持用远程 API 直接跑任务，插件也不会替你安装或登录客户端。
 3. **对话窗口只读**：Obsidian 内的对话查看用于看正文、停止当前轮和保存归档，不设自由输入框；支持的会话可从任务菜单轻量追问或「回答并继续」，其余需回客户端继续。
 4. **各客户端的边界**：
-   - **Cursor**：Hooks（`v2`）追踪新会话并自动记录子代理归属；装有 Cursor CLI（`agent` / `cursor-agent`）时支持 `agent acp` 后台委派与应用内同会话续聊，未装 CLI 或选「桌面客户端」时自动回退复制交接并唤起客户端（暂不支持终端交互）。
+   - **Grok Build（原 Cursor）**：Hooks（`v3`，兼容 `Grok Build 3.30.14+` 与旧版 Cursor `composerHeaders` / `cursorDiskKV` 元数据）追踪新会话并自动记录子代理归属；装有 Grok Build / Cursor CLI（`agent` / `cursor-agent` / 桌面端内置 `anysphere.cursor-agent-worker`）时支持 `agent acp` 后台委派与应用内同会话续聊，未装 CLI 或选「桌面客户端」时自动回退复制交接并唤起客户端（暂不支持终端交互）。
    - **Trae（Trae CN / 国际版）**：本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密库，插件绝不解密；完全通过 Trae 原生 `hooks.json` 采集新会话。必须由用户在 Trae 设置里打开「全局 Hooks」（建议设为「本地自动运行」）后新会话才会写入 `~/.agent-deck/trae-events/`；因 Trae Hook stdin 不携带 token 与模型名，Token 统计如实显示为 `0`。装有 `traecli` 时支持 `traecli acp serve` 后台委派，未装 CLI 时自动复制任务并唤起 `Trae CN` / `Trae` 桌面端。
    - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通。
    - **Qoder**：命令行与桌面端不互通，桌面端没给 token 时显示「未提供」。
@@ -119,13 +123,13 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **豆包工作**：只读追踪本地 IndexedDB 中的会话列表元数据（标题与活跃时间），完整正文存于本地加密数据库 `sdk_storage`，插件不解密，token 显示「用量未提供」。
    - **Gemini CLI**：只读追踪 `~/.gemini/tmp/*/chats/session-*.jsonl`（及旧版 `.json`），自动剥离 `<session_context>` / `<hook_context>` 注入块并统计 token；支持 `gemini --acp` 后台委派、应用内追问与终端 `gemini --resume` 续聊（无桌面 GUI）。
    - **ChatCut**：只读追踪 ChatCut 桌面端明文项目对话（macOS 位于 `~/Library/Application Support/ChatCut/{project-locations.json,projects/*/project.chatcutproject/chats/*}`，Windows 位于 `%APPDATA%\ChatCut` / `%LOCALAPPDATA%\ChatCut`，可通过环境变量 `CHATCUT_DATA_DIR` 覆盖，兼容新旧两代会话格式与 `pending-replies/` 运行态），并从其独立隔离目录 `acp-agents/provider-config/{codex,claude,antigravity}-acp` 读取真实模型与 token 用量（与本机独立 `~/.codex` / `~/.claude` / `~/.gemini` 互不重叠；绝不读取凭证与登录文件，缺日志时不估算，显示 `0`）。仅追踪、不支持委派与归档检测，支持 `chatcut://` 唤起客户端；非主力 Agent 默认只扫当天，在侧栏点 `☆` 设为主力即可追踪历史会话。
-   - **跨端原生标题与 30 秒增量同步**：Codex、Claude Desktop、Cursor、OpenCode、QwenWork、Qoder、Hermes、MiniMax、TeleAgent、T3 Code、Cindy、Orca 等客户端均已接入统一标题过滤（忽略通用占位标题）与 30 秒增量轮询中的改名 / 归档 / 取消归档同步。
+   - **跨端原生标题与 30 秒增量同步**：Codex、Claude Desktop、Grok Build（原 Cursor）、OpenCode、QwenWork、Qoder、Hermes、MiniMax、TeleAgent、T3 Code、Cindy、Orca 等客户端均已接入统一标题过滤（忽略通用占位标题）与 30 秒增量轮询中的改名 / 归档 / 取消归档同步。
 5. **终端交互的实测范围**：表驱动终端注册表已适配 11 家终端（系统终端、iTerm2、Warp、Ghostty、cmux、tmux、WezTerm、Kitty、Alacritty、Tern、Herdr）及 Windows `wt.exe`/`cmd.exe` 回退，但真实交互目视目前仅在 macOS 的 **Tern** 和 **Herdr** 上实测通过；其余终端与 Windows 真机尚待实操验证。
-6. **正在做的方向**：派发前可视化上下文、防引用漂移、Dream 记忆按条共享、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。
+6. **正在做的方向**：派发前可视化上下文、防引用漂移、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。
 
 ## 六、如何接入自定义 ACP Agent
 
-如果你使用 **Gemini CLI、Kiro、Mistral Vibe** 或其他支持 ACP（Agent Client Protocol）协议的本地命令行工具：
+如果你使用 **Kiro、Mistral Vibe** 或其他支持 ACP（Agent Client Protocol）协议的本地命令行工具：
 
 1. 打开「设置 → 委派 → Agent 配置 → 自定义 ACP Agent」。
 2. 填写名称、可执行文件完整路径与启动参数。
@@ -168,7 +172,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - 底层直接复用本机 `~/.ssh/config` 与 `ssh-agent` 免密连接（固定 `BatchMode=yes` 与超时保护），**绝不在 Obsidian 笔记库或设置中保存密码或私钥**。
    - 弹窗内点 **「测试连接」** 即可实时探测远端各 CLI 会话数，并检查 `sqlite3` / `python3` 快照工具是否就绪。
 2. **同步机制与缓存隔离**：
-   - 按主机独立调度增量同步（支持在「高级选项」调整同步间隔），仅传输最近扫描窗口内有变化的文件：文本日志（JSONL / JSON / `.jsonl.zstd`）基于远端 `mtime` 与本地字节偏移做**增量续传 / 截断重拉**；SQLite 数据库则通过远端 `sqlite3 .backup`（回退 `python3`）导出 **WAL 安全快照**。
+   - 按主机独立调度增量同步（支持在「高级选项」调整同步间隔），仅传输最近扫描窗口内有变化的文件：文本日志（JSONL / JSON / `.jsonl.zstd`）基于远端 `mtime` 与本地字节偏移做**增量续传 / 截断重拉**；SQLite 数据库则通过只读模式（`sqlite3 -readonly` / `python3` `mode=ro`）导出 **WAL 安全快照**。
    - 同步结果镜像缓存于本机 `~/.agent-deck/remote-cache/<hostId>/`；主机离线或认证失败时自动触发指数退避并在卡片展示错误摘要；删除服务器配置时自动清空对应缓存目录。
 3. **支持追踪的 8 款远端 CLI 与路径覆盖**（高级选项留空即按默认路径自动探测）：
    - **Claude Code**：`~/.claude/projects`、`~/.config/claude/projects`（支持覆盖 Claude 目录）

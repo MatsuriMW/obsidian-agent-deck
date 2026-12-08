@@ -40,13 +40,17 @@ export class ReplyModal extends Modal {
     this.input = field.createEl("textarea", { cls: "ad-reply-modal__input", attr: { rows: "3" } });
     this.input.value = this.value || "";
     this.input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.submit({ continue: false }); }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.submit({ continue: this.canContinue }); }
     });
 
     const row = contentEl.createDiv({ cls: "ad-modalfoot" });
     row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => this.close());
-    if (this.canContinue) row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("回答并继续"), attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: true }));
-    row.createEl("button", { text: t("记下回答"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: false }));
+    if (this.canContinue) {
+      row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("先记下回答"), attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: false }));
+      row.createEl("button", { cls: "ad-btn ad-btn--cta mod-cta", text: t("回答并继续"), attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: true }));
+    } else {
+      row.createEl("button", { text: t("记下回答"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } }).addEventListener("click", () => this.submit({ continue: false }));
+    }
     window.setTimeout(() => this.input?.focus(), 0);
   }
 

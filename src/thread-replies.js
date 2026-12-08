@@ -16,7 +16,7 @@ import { blockIdOf, fencedLines, RESULT_RE } from "./journal.js";
 import { detectEol, normalizeEol } from "./platform.js";
 
 export const QUESTION_RE = /^(\s*)[-*+]\s+❓\s*(?:(?:第\s*(\d+)\s*轮|Round\s+(\d+)(?:\s*\([^)]*\))?)\s*[：:]?\s*)?(.*)\r?$/i;
-const ANSWER_RE = /^(\s*)[-*+]\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)\r?$/i;
+export const ANSWER_RE = /^(\s*)[-*+]\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)\r?$/i;
 const TURN_MARKER_RE = /\s*<!--\s*ad-turn:[^>]*-->\s*/g;
 // 行尾块号：注入给 Agent 的问答文本里不该出现（它们只是笔记里的锚点）。
 const BLOCK_ID_TAIL_RE = /\s*\^[a-z0-9][a-z0-9-]*\s*$/i;

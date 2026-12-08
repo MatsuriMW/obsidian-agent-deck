@@ -6,7 +6,8 @@ import * as J from "./journal.js";
 import { splitCard } from "./skill-cards.js";
 import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLinkTargets } from "./skill-card-context.js";
 import { updateNote, ensureVaultFolder } from "./note-updates.js";
-import { replyPromptText, parseThread } from "./thread-replies.js";
+import { replyPromptText, parseThread, QUESTION_RE, ANSWER_RE } from "./thread-replies.js";
+import { parentTimelineLine } from "./record-menu.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { folderExists, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
@@ -40,6 +41,48 @@ export function blockAt(lines, at) {
     end = i;
   }
   return { start: at, end, indent, text: lines.slice(at, end + 1).join("\n") };
+}
+
+export function resolveThreadBlockLine(lines, line) {
+  let cur = Number(line);
+  if (!Array.isArray(lines) || cur < 0 || cur >= lines.length) return cur;
+  while (cur >= 0 && (QUESTION_RE.test(lines[cur] || "") || ANSWER_RE.test(lines[cur] || ""))) {
+    const parent = parentTimelineLine(lines, cur);
+    if (parent < 0) break;
+    cur = parent;
+  }
+  return cur;
+}
+
+export function owningSessionTask(plugin, path, lines, line, { includeRecords = false } = {}) {
+  if (!Array.isArray(lines) || !Number.isInteger(line) || line < 0 || line >= lines.length) return null;
+  const delegation = resolveKernelContext(plugin).delegation;
+  if (typeof delegation?.sessionsAtTask !== "function") return null;
+  const directBlock = blockAt(lines, line);
+  if (directBlock) {
+    const directSessions = delegation.sessionsAtTask(path, directBlock.start, lines);
+    if (directSessions.length) return { line: directBlock.start, block: directBlock, sessions: directSessions };
+  }
+  const raw = lines[line] || "";
+  const isThreadChild = Boolean(
+    J.parseLink(raw)
+    || QUESTION_RE.test(raw)
+    || ANSWER_RE.test(raw)
+    || (includeRecords && J.CONTEXT_RECORD_RE.test(raw)),
+  );
+  if (!isThreadChild) return null;
+  let cur = line;
+  while (cur >= 0) {
+    const parent = parentTimelineLine(lines, cur);
+    if (parent < 0) break;
+    const block = blockAt(lines, parent);
+    if (block) {
+      const sessions = delegation.sessionsAtTask(path, block.start, lines);
+      if (sessions.length) return { line: block.start, block, sessions };
+    }
+    cur = parent;
+  }
+  return null;
 }
 
 export function paragraphBlock(lines, at) {

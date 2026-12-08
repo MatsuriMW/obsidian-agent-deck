@@ -16,6 +16,7 @@ import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project
 import { parseLinkLine } from "./menubar-state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+export { resolveThreadBlockLine, owningSessionTask } from "./delegation-payload.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
 const NAUTILUS_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED)(?=\s|$))/;

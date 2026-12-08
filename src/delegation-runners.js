@@ -119,6 +119,7 @@ export class ClaudeRunner extends BaseRunner {
     const d = this.d;
     const cfg = d.settings.delegate.claude;
     const bin = findClaudeBinary(cfg.path || "");
+    const isFollowUp = Boolean(opts.sessionId);
     const name = opts.name || "Agent Deck task";
     let cwd = norm(opts.cwd || cfg.cwd || d.vaultPath);
     if (cfg.autoTrustedCwd !== false && !opts.cwd && !cfg.cwd) {
@@ -132,16 +133,21 @@ export class ClaudeRunner extends BaseRunner {
         }
       }
     }
-    const rawModel = opts.model !== undefined ? opts.model : (cfg.model !== undefined ? cfg.model : "claude-opus-5-5");
-    const modelCli = resolveCliModel(d.plugin, "claude", rawModel);
-    const effort = opts.effort || cfg.effort || "high";
-    const permission = opts.permission || cfg.permission || "auto";
+    const rawModel = opts.model !== undefined ? opts.model : (isFollowUp ? "" : (cfg.model !== undefined ? cfg.model : "claude-opus-5-5"));
+    const modelCli = rawModel ? resolveCliModel(d.plugin, "claude", rawModel) : "";
+    const effort = opts.effort || (isFollowUp ? "" : (cfg.effort || "high"));
+    const permission = opts.permission || this.job.permission || cfg.permission || "auto";
     const addVault = cfg.addVault !== false && d.vaultPath && !sameFolder(d.vaultPath, cwd);
-    const common = [...(modelCli ? ["--model", modelCli] : []), "--effort", effort, "--permission-mode", permission, "-n", name];
+    const common = [
+      ...(modelCli ? ["--model", modelCli] : []),
+      ...(effort ? ["--effort", effort] : []),
+      "--permission-mode", permission,
+      ...(!isFollowUp ? ["-n", name] : []),
+    ];
     if (addVault) common.push("--add-dir", d.vaultPath);
     if (cfg.extraArgs && cfg.extraArgs.trim()) common.push(...splitShellArgs(cfg.extraArgs));
     const prompt = opts.prompt;
-    if (cfg.useBackground === true && this.job.destination !== "background") {
+    if (!isFollowUp && cfg.useBackground === true && this.job.destination !== "background") {
       const args = ["--bg", ...common, "--", prompt];
       this.job.command = redactSecrets(`${bin} ${args.slice(0, -2).join(" ")} …`);
       this.trace?.recordFrame("claude.bg_spawn", `${path.basename(bin)} --bg`);
@@ -161,18 +167,20 @@ export class ClaudeRunner extends BaseRunner {
         }
       }
     }
-    return this.startHeadless({ cwd, common, prompt, bin });
+    return this.startHeadless({ cwd, common, prompt, bin, sessionId: opts.sessionId || "" });
   }
 
-  startHeadless({ cwd, common, prompt, bin }) {
-    const sid = randomUUID();
+  startHeadless({ cwd, common, prompt, bin, sessionId = "" }) {
+    const isFollowUp = Boolean(sessionId);
+    const sid = isFollowUp ? sessionId : randomUUID();
     const rawPrompt = String(prompt ?? "");
     const useStdin = (process.platform === "win32" && (/\.(?:cmd|bat)$/i.test(String(bin || "")) || rawPrompt.length > 6000)) || rawPrompt.length > 60000;
+    const sessionArgs = isFollowUp ? ["--resume", sid] : ["--session-id", sid];
     const args2 = useStdin
-      ? ["-p", "--session-id", sid, ...common]
-      : ["-p", "--session-id", sid, ...common, "--", rawPrompt];
+      ? ["-p", ...sessionArgs, ...common]
+      : ["-p", ...sessionArgs, ...common, "--", rawPrompt];
     this.job.command = redactSecrets(`${bin} ${(useStdin ? args2 : args2.slice(0, -2)).join(" ")} …`);
-    this.trace?.recordFrame("claude.headless_spawn", `${path.basename(bin)} -p`);
+    this.trace?.recordFrame("claude.headless_spawn", `${path.basename(bin)} -p${isFollowUp ? " --resume" : ""}`);
     const child = spawnCli(bin, args2, { cwd, env: cleanEnv(), stdio: [useStdin ? "pipe" : "ignore", "pipe", "pipe"] });
     if (useStdin && child.stdin) {
       child.stdin.on("error", () => {});
@@ -184,10 +192,16 @@ export class ClaudeRunner extends BaseRunner {
     this.job.state = "running";
     this.job.startedAt = Date.now();
     this.job.short = "";
+    this.job.step = isFollowUp ? t("续聊发送中…") : "";
     this.job.agentState = "headless";
     const getErr = this._attachStderr(child);
     const output = [];
-    this.job.conversation = [{ role: "user", text: prompt, at: Date.now() }];
+    if (isFollowUp) {
+      this.job.conversation ||= [];
+      this.job.conversation.push({ role: "user", text: prompt, at: Date.now() });
+    } else {
+      this.job.conversation = [{ role: "user", text: prompt, at: Date.now() }];
+    }
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (s) => { output.push(s); this.job.lastText = ((this.job.lastText || "") + s).slice(-2000); });
     child.on("error", (e) => this.fail(String(e && e.message || e)));
@@ -202,8 +216,8 @@ export class ClaudeRunner extends BaseRunner {
       }
     });
     this.d.saveJobs();
-    this.d.onSession(this.job, sid);
-    if (this.d.C.claude.useBackground === true) this.d.notice?.(t("Claude 后台服务没起来，已改用无头会话（答完可以点任务行打开）"));
+    if (!isFollowUp || !this.job.linkWritten) this.d.onSession(this.job, sid);
+    if (!isFollowUp && this.d.C.claude.useBackground === true) this.d.notice?.(t("Claude 后台服务没起来，已改用无头会话（答完可以点任务行打开）"));
     return true;
   }
 

@@ -257,14 +257,6 @@ function renderCustomTrackingSection(tab, parent) {
   const p = tab.plugin;
   const s = p.settings;
   const list = (s.customTrackingAgents ||= []);
-  const box = parent.createDiv({ cls: "ad-custom-acp" });
-  const head = box.createDiv({ cls: "ad-custom-acp__head" });
-  const titleWrap = head.createDiv({ cls: "ad-custom-acp__titlewrap" });
-  titleWrap.createDiv({ cls: "ad-custom-acp__title", text: t("自定义追踪源") });
-  titleWrap.createDiv({
-    cls: "ad-custom-acp__sub",
-    text: t("接入公司魔改版或自研客户端的本地对话日志（仅追踪与自动记日记）；可直接复用预设格式，或输出通用 JSONL 事件流"),
-  });
   const persist = async () => {
     p.syncCustomTrackingAgents?.();
     await p.saveSettings?.();
@@ -273,39 +265,47 @@ function renderCustomTrackingSection(tab, parent) {
     p.refreshUI?.();
     tab.display();
   };
-  const headActions = head.createDiv({ cls: "ad-custom-track__head-actions" });
-  const scanBtn = tab.bigButton(headActions, t("扫描发现"), async () => {
-    scanBtn.disabled = true;
-    scanBtn.textContent = t("扫描中…");
-    try {
-      const builtinPaths = [
-        ...(p.usage?.roots?.() || []).map(([d]) => d),
-        ...(p.usage?.desktopDatabases?.() || []).map(([d]) => d),
-      ];
-      const candidates = await discoverCustomTrackingCandidates({
-        existingEntries: list,
-        customAcpList: s.customAcpAgents || [],
-        builtinPaths,
-      });
-      tab._customTrackingScan = { ran: true, candidates };
-      new Notice(
-        candidates.length
-          ? t("扫描发现 {n} 个可接入的本地追踪源", { n: candidates.length })
-          : t("未在常见目录发现未接入的本地日志"),
-      );
-      tab.display();
-    } catch (e) {
-      new Notice(t("扫描失败：{error}", { error: e?.message || String(e) }));
-      scanBtn.disabled = false;
-      scanBtn.textContent = t("扫描发现");
-    }
-  }, "ad-btn--soft ad-btn--compact");
-  tab.bigButton(headActions, t("+ 添加自定义追踪源"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
-    list.push(entry);
-    persist();
-  }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--soft ad-btn--compact");
-
   const scanState = tab._customTrackingScan;
+  const box = tab.subDetails(parent, "custom-tracking", t("自定义追踪源"), false, "", {
+    cls: "ad-custom-acp",
+    count: list.length,
+    forceOpen: Boolean(scanState?.ran),
+    sub: t("接入公司魔改版或自研客户端的本地对话日志（仅追踪与自动记日记）；可直接复用预设格式，或输出通用 JSONL 事件流"),
+    renderRight: (headActions) => {
+      const scanBtn = tab.bigButton(headActions, t("扫描发现"), async () => {
+        scanBtn.disabled = true;
+        scanBtn.textContent = t("扫描中…");
+        try {
+          const builtinPaths = [
+            ...(p.usage?.roots?.() || []).map(([d]) => d),
+            ...(p.usage?.desktopDatabases?.() || []).map(([d]) => d),
+          ];
+          const candidates = await discoverCustomTrackingCandidates({
+            existingEntries: list,
+            customAcpList: s.customAcpAgents || [],
+            builtinPaths,
+          });
+          tab._customTrackingScan = { ran: true, candidates };
+          new Notice(
+            candidates.length
+              ? t("扫描发现 {n} 个可接入的本地追踪源", { n: candidates.length })
+              : t("未在常见目录发现未接入的本地日志"),
+          );
+          tab.display();
+        } catch (e) {
+          new Notice(t("扫描失败：{error}", { error: e?.message || String(e) }));
+          scanBtn.disabled = false;
+          scanBtn.textContent = t("扫描发现");
+        }
+      }, "ad-btn--soft ad-btn--compact");
+      tab.bigButton(headActions, t("+ 添加自定义追踪源"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
+        list.push(entry);
+        tab.subOpen["custom-tracking"] = true;
+        persist();
+      }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--soft ad-btn--compact");
+    },
+  });
+
   if (scanState?.ran) {
     const existingIds = new Set(list.map((x) => x.id));
     const existingPaths = new Set(list.map((x) => pathKey(resolveCustomTrackingPath(x))).filter(Boolean));
@@ -439,18 +439,25 @@ function renderSourceScanCard(tab, body, s, p) {
   const disabledIds = orderedIds.filter((id) => !p.agentEnabled(id));
 
   const sourceCard = tab.card(body, t("来源与扫描"), t("默认只开启本机已安装的 Harness；最多三位主力读取全部历史"));
-  const grid = sourceCard.createDiv({ cls: "ad-set-agents" });
-  for (const id of enabledIds) {
-    tab.renderTrackingAgentCard(grid, id, {
-      enabled: true,
-      primary: p.isPrimary(id),
-      detected: !!detectedMap[id],
-    });
-  }
-  if (!enabledIds.length) {
+  if (enabledIds.length) {
+    const enabledBody = tab.subDetails(
+      sourceCard,
+      "enabled-agents",
+      t("已启用的 Harness（{n}）", { n: enabledIds.length }),
+    );
+    const grid = enabledBody.createDiv({ cls: "ad-set-agents" });
+    for (const id of enabledIds) {
+      tab.renderTrackingAgentCard(grid, id, {
+        enabled: true,
+        primary: p.isPrimary(id),
+        detected: !!detectedMap[id],
+      });
+    }
+    tab.agentReorder(grid, "tracking", ".ad-set-agent");
+  } else {
+    const grid = sourceCard.createDiv({ cls: "ad-set-agents" });
     grid.createDiv({ cls: "ad-hint", text: t("当前没有已启用的 Harness，点击下方「重新检测 Harness」自动识别本机工具，或展开下方列表手动开启。") });
   }
-  tab.agentReorder(grid, "tracking", ".ad-set-agent");
 
   if (disabledIds.length) {
     const disabledBody = tab.subDetails(

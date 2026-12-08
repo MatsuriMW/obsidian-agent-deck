@@ -1,4 +1,4 @@
-/* Agent Deck 1.21.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.21.2 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -491,20 +491,22 @@ select.ad-input {
   flex-direction: column;
   gap: 2px;
 }
-:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, .ad-delegate-agent > summary) {
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle, .ad-delegate-agent > summary) {
   cursor: pointer;
   list-style: none;
 }
-:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, .ad-delegate-agent > summary)::-webkit-details-marker {
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle, .ad-delegate-agent > summary)::-webkit-details-marker {
   display: none;
 }
-:is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle)::before {
   content: "\203a";
   display: inline-block;
+  flex: none;
   font-size: 16px;
+  line-height: 1;
   transition: transform .12s ease;
 }
-details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle)::before {
   transform: rotate(90deg);
 }
 
@@ -739,7 +741,6 @@ button.ad-chip {
 }
 .ad-tabicon {
   --ad-ico: 14px;
-  margin-right: 5px;
   flex: none;
 }
 .ad-btn__icon {
@@ -2836,6 +2837,50 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-grip:active {
   cursor: grabbing;
 }
+.ad-answer-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 8px;
+  vertical-align: -3px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    color .15s ease,
+    border-color .15s ease,
+    background .15s ease;
+}
+.ad-answer-send .ad-answer-send__ico {
+  display: inline-flex;
+  align-items: center;
+}
+.ad-answer-send .ad-answer-send__ico svg {
+  width: 11px;
+  height: 11px;
+}
+.ad-answer-send:hover {
+  color: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+.ad-answer-send:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.ad-answer-send.is-busy {
+  opacity: .6;
+  cursor: progress;
+  pointer-events: none;
+}
 .menu-item-icon.ad-glyph--img {
   width: 16px;
   height: 16px;
@@ -4671,7 +4716,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   gap: 16px;
   overflow-x: auto;
   overflow-y: hidden;
-  border-bottom: 1px solid var(--ad-line);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--ad-line);
 }
 .ad-settings .ad-set-toc {
   display: flex;
@@ -4722,11 +4768,13 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 20%, transparent);
   transition: box-shadow .2s ease, border-color .2s ease;
 }
-.ad-settings .ad-set-tab {
+.ad-settings .ad-set-tab,
+.ad-settings button.ad-set-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: none;
-  gap: 6px;
+  gap: 5px;
   appearance: none;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -4734,28 +4782,35 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   background: transparent;
   box-shadow: none;
   color: var(--ad-muted);
-  padding: 10px 0 12px;
+  margin: 0;
+  min-width: 0;
+  padding: 8px 2px 9px;
   height: auto;
   font-size: 13px;
+  line-height: 1.3;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
-.ad-settings .ad-set-tab:hover {
+:is(.ad-settings .ad-set-tab, .ad-settings button.ad-set-tab):hover {
   color: var(--ad-ink);
   background: transparent;
 }
-.ad-settings .ad-set-tab.is-on {
+:is(.ad-settings .ad-set-tab, .ad-settings button.ad-set-tab).is-on {
   color: var(--ad-ink);
   border-bottom-color: var(--interactive-accent);
 }
-.ad-settings .ad-set-tab.is-dirty::after {
+:is(.ad-settings .ad-set-tab, .ad-settings button.ad-set-tab).is-dirty::after {
   content: " \2022";
   color: var(--ad-warn);
 }
-.ad-settings .ad-set-tab .ad-tabicon {
+:is(.ad-settings .ad-set-tab, .ad-settings button.ad-set-tab) .ad-tabicon {
   display: inline-flex;
-  width: 15px;
-  height: 15px;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
 }
 .ad-settings .ad-set-body {
   display: flex;
@@ -4784,6 +4839,22 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   flex-wrap: wrap;
   gap: 10px 16px;
 }
+.ad-settings .ad-card__head.ad-card__head--toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 0;
+}
+.ad-settings .ad-card__head.ad-card__head--toggle::before {
+  margin-top: 3px;
+  color: var(--ad-muted);
+}
+.ad-settings .ad-card__head.ad-card__head--toggle .ad-card__head-actions {
+  margin-left: auto;
+}
+.ad-settings .ad-card--collapsible[open] > .ad-card__head--toggle {
+  margin-bottom: 12px;
+}
 .ad-settings .ad-card__head-text {
   min-width: 0;
   flex: 1 1 240px;
@@ -4795,6 +4866,9 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   flex: none;
 }
 .ad-settings .ad-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 15px;
   font-weight: 650;
   line-height: 1.5;
@@ -5046,6 +5120,51 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-weight: 650;
   color: var(--ad-ink);
   padding: 10px 0 4px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__head.ad-subdetails__head--bar {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__head.ad-subdetails__head--stack {
+  align-items: flex-start;
+}
+.ad-settings .ad-subdetails .ad-subdetails__head.ad-subdetails__head--stack::before {
+  margin-top: 2px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__titlewrap {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__titleline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ad-ink);
+}
+.ad-settings .ad-subdetails .ad-subdetails__sub {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--ad-muted);
+  margin-top: 3px;
+}
+.ad-settings .ad-subdetails .ad-subdetails__count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ad-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ad-settings .ad-subdetails .ad-subdetails__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
 }
 .ad-settings .ad-subdetails .ad-subdetails__body {
   padding-top: 2px;
@@ -5326,8 +5445,11 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-settings .ad-custom-acp {
   margin-top: 14px;
-  padding-top: 14px;
+  padding-top: 4px;
   border-top: 1px solid var(--ad-line);
+}
+.ad-settings .ad-custom-acp > .ad-subdetails__body {
+  padding-top: 8px;
 }
 .ad-settings .ad-custom-acp__head {
   display: flex;
@@ -5335,21 +5457,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 16px;
-}
-.ad-settings .ad-custom-acp__titlewrap {
-  min-width: 0;
-  flex: 1 1 240px;
-}
-.ad-settings .ad-custom-acp__title {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--ad-ink);
-}
-.ad-settings .ad-custom-acp__sub {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--ad-muted);
-  margin-top: 3px;
 }
 .ad-settings .ad-custom-acp__list,
 .ad-settings .ad-proj-list,
@@ -5382,7 +5489,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   gap: 6px;
 }
 .ad-settings .ad-custom-acp__name,
-.ad-settings .ad-mcp-clients__title,
 .ad-settings .ad-mcp-client__name {
   font-size: 13px;
   font-weight: 600;
@@ -5495,10 +5601,10 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ad-settings .ad-models-card > .ad-picker-tools {
+.ad-settings .ad-models-card .ad-card__body > .ad-picker-tools {
   margin-top: 0;
 }
-.ad-settings .ad-models-card > .ad-filters--models {
+.ad-settings .ad-models-card .ad-card__body > .ad-filters--models {
   margin-top: 8px;
   margin-bottom: 12px;
 }
@@ -5654,7 +5760,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 18px;
-  margin-top: 16px;
+  margin-top: 10px;
 }
 .ad-settings .ad-about-agent {
   display: flex;
@@ -5794,18 +5900,11 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-settings .ad-mcp-clients {
   margin-top: 16px;
-  padding-top: 14px;
+  padding-top: 4px;
   border-top: 1px solid var(--ad-line);
 }
-.ad-settings .ad-mcp-clients__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ad-settings .ad-mcp-clients__tools {
-  margin-top: 0;
+.ad-settings .ad-mcp-clients > .ad-subdetails__body {
+  padding-top: 8px;
 }
 .ad-settings .ad-mcp-client {
   display: flex;

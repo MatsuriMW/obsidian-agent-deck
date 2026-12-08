@@ -1,11 +1,11 @@
 import { AGENTS, truncate } from "./constants.js";
-import { blockAt } from "./delegation-payload.js";
+import { blockAt, owningSessionTask, resolveThreadBlockLine } from "./delegation-payload.js";
 import { sameFolder } from "./platform.js";
 import { FollowUpModal } from "./dialog.js";
 import { updateNote } from "./note-updates.js";
 import * as J from "./journal.js";
 import {
-  parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
+  QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
   anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer,
 } from "./thread-replies.js";
 import { ReplyModal } from "./reply-modal.js";
@@ -27,7 +27,8 @@ export function threadAt(lines, line) {
 // 手写优先：直接补一行空的 `✍️ 答：`，把光标放进去，不弹任何东西。
 export function insertReplySlot(plugin, editor) {
   const lines = editor.getValue().split(/\r?\n/);
-  const info = resolveKernelContext(plugin).delegation.threadAt(lines, editor.getCursor().line);
+  const targetLine = resolveThreadBlockLine(lines, editor.getCursor().line);
+  const info = resolveKernelContext(plugin).delegation.threadAt(lines, targetLine);
   if (!info?.question) return resolveKernelContext(plugin).host.notice(t("这一块里还没有 ❓ 提问"));
   const slot = answerSlot(lines, info.question.line);
   if (!slot) return resolveKernelContext(plugin).host.notice(t("没找到提问那一行"));
@@ -41,32 +42,41 @@ export function insertReplySlot(plugin, editor) {
 }
 
 export async function replyToQuestion(plugin, path, editor, { line } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const sourceView = ctx.host.sourceViewForPath(path);
+  const ed = sourceView?.editor || null;
   let lines;
   let atLine = Number.isInteger(line) ? line : -1;
   if (atLine < 0) {
-    const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
-    const ed = sourceView?.editor || editor;
-    if (!ed) return resolveKernelContext(plugin).host.notice(t("请先打开这篇笔记"));
-    lines = ed.getValue().split(/\r?\n/);
-    atLine = ed.getCursor().line;
+    const activeEd = ed || editor;
+    if (!activeEd) return ctx.host.notice(t("请先打开这篇笔记"));
+    lines = activeEd.getValue().split(/\r?\n/);
+    atLine = activeEd.getCursor().line;
   } else {
-    lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
+    const text = ed ? ed.getValue() : await ctx.host.readNote(path);
+    lines = text.split(/\r?\n/);
   }
-  const info = resolveKernelContext(plugin).delegation.threadAt(lines, atLine);
-  if (!info) return resolveKernelContext(plugin).host.notice(t("把光标放在要回复的那一条任务里"));
-  const { block, question } = info;
-  if (!question) return resolveKernelContext(plugin).host.notice(t("这一块里还没有 ❓ 提问"));
-  const sessionsAtBlock = resolveKernelContext(plugin).delegation.sessionsAtTask(path, block.start, lines);
-  const activeSession = [...sessionsAtBlock].reverse().find((s) => resolveKernelContext(plugin).delegation.canContinueSession(s)) || sessionsAtBlock.at(-1);
-  const workspace = resolveKernelContext(plugin).delegation.workspaceLabelFor(activeSession);
-  new ReplyModal(resolveKernelContext(plugin).host.app, {
+  const owned = owningSessionTask(plugin, path, lines, atLine, { includeRecords: true });
+  const targetLine = owned ? owned.line : resolveThreadBlockLine(lines, atLine);
+  const info = ctx.delegation.threadAt(lines, targetLine);
+  if (!info) return ctx.host.notice(t("把光标放在要回复的那一条任务里"));
+  const { block } = info;
+  const question = (QUESTION_RE.test(lines[atLine] || "") && info.parsed.questions.find((q) => q.line === atLine)) || info.question;
+  if (!question) return ctx.host.notice(t("这一块里还没有 ❓ 提问"));
+  const sessionsAtBlock = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, block.start, lines);
+  const activeSession = [...sessionsAtBlock].reverse().find((s) => ctx.delegation.canContinueSession(s)) || sessionsAtBlock.at(-1);
+  const workspace = ctx.delegation.workspaceLabelFor(activeSession);
+  const canContinue = sessionsAtBlock.some((s) => ctx.delegation.canContinueSession(s));
+  new ReplyModal(ctx.host.app, {
     question: question.text,
     options: suggestOptions(question.text),
     value: question.answer || "",
     workspace,
-    hint: t("只写进笔记里那行「✍️ 答：」，不新开会话"),
-    onSubmit: (answer, { continue: keepGoing } = {}) => resolveKernelContext(plugin).delegation.applyReply(path, block.start, { questionText: question.text, answer, continueSession: keepGoing }),
-    canContinue: sessionsAtBlock.some((s) => resolveKernelContext(plugin).delegation.canContinueSession(s)),
+    hint: canContinue
+      ? t("写进笔记「✍️ 答：」并可直接发回原会话继续（⌘Enter / Ctrl+Enter 发送）")
+      : t("只写进笔记里那行「✍️ 答：」，不新开会话"),
+    onSubmit: (answer, { continue: keepGoing } = {}) => ctx.delegation.applyReply(path, block.start, { questionText: question.text, answer, continueSession: keepGoing }),
+    canContinue,
   }).open();
 }
 
@@ -161,7 +171,8 @@ export async function applyReply(plugin, path, atLine, { questionText = "", answ
   if (!String(answer || "").trim()) return false;
   const before = await resolveKernelContext(plugin).host.readNote(path);
   const lines = before.split(/\r?\n/);
-  const block = blockAt(lines, atLine);
+  const taskLine = resolveThreadBlockLine(lines, atLine);
+  const block = blockAt(lines, taskLine);
   const blockId = block ? J.blockIdOf(lines[block.start]) : "";
   const seed = `${path}|${blockId}|${questionText}`;
   const questionId = makeQuestionId(seed);
@@ -187,70 +198,82 @@ export async function applyReply(plugin, path, atLine, { questionText = "", answ
     }
   }
   resolveKernelContext(plugin).host.notice(changed ? t("已写回回答：{answer}", { answer: truncate(answer, 40) }) : t("回答已经是这样了，没有改动"), changed ? 6000 : 5000);
-  if (continueSession) await resolveKernelContext(plugin).delegation.continueAfterReply(path, atLine, answer);
+  if (continueSession) await resolveKernelContext(plugin).delegation.continueAfterReply(path, block ? block.start : taskLine, answer);
   return changed;
 }
 
 // 续聊：回答当成下一轮的追问发给原来那个会话，不新开。
-export async function continueAfterReply(plugin, path, atLine, answer) {
-  const lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
-  const block = blockAt(lines, atLine);
-  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask(path, atLine, lines);
-  const session = [...sessions].reverse().find((s) => resolveKernelContext(plugin).delegation.canContinueSession(s)) || sessions.at(-1);
-  if (!session) return resolveKernelContext(plugin).host.notice(t("这一块还没绑定会话；回答已写进笔记"), 6000);
+export async function continueAfterReply(plugin, path, atLine, answer, { hasQuestion = true } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const sourceView = ctx.host.sourceViewForPath(path);
+  const text = sourceView?.editor ? sourceView.editor.getValue() : await ctx.host.readNote(path);
+  const lines = text.split(/\r?\n/);
+  const owned = owningSessionTask(plugin, path, lines, atLine, { includeRecords: true });
+  const targetLine = owned ? owned.line : resolveThreadBlockLine(lines, atLine);
+  const block = owned?.block || blockAt(lines, targetLine);
+  const sessions = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, targetLine, lines);
+  const session = [...sessions].reverse().find((s) => ctx.delegation.canContinueSession(s)) || sessions.at(-1);
+  if (!session) return ctx.host.notice(t("这一块还没绑定会话；回答已写进笔记"), 6000);
   const blockId = block ? J.blockIdOf(lines[block.start]) : "";
   try {
-    const prompt = `${t("我对上一问的回答：{answer}", { answer })}\n${t("请按这个继续，不用再问同一件事。")}`;
-    await resolveKernelContext(plugin).delegation.delegator.continueSession({
+    const prompt = hasQuestion
+      ? `${t("我对上一问的回答：{answer}", { answer })}\n${t("请按这个继续，不用再问同一件事。")}`
+      : String(answer || "").trim();
+    await ctx.delegation.delegator.continueSession({
       ...session,
       path,
       ...(blockId ? { blockId } : {}),
       ...(session.destination ? {} : { destination: "background" }),
     }, prompt);
   } catch (e) {
-    resolveKernelContext(plugin).host.notice(t("续聊没发出去：{error}（回答已写进笔记，可以重试）", { error: String(e.message || e) }), 8000);
+    ctx.host.notice(t("续聊没发出去：{error}（回答已写进笔记，可以重试）", { error: String(e.message || e) }), 8000);
   }
 }
 
 // 原地手写完 `✍️ 答` 之后直接发给会话继续，不用重开 ReplyModal。
 export async function submitWrittenReply(plugin, path, editor, { line } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const sourceView = ctx.host.sourceViewForPath(path);
+  const ed = sourceView?.editor || null;
   let lines;
   let atLine = Number.isInteger(line) ? line : -1;
   if (atLine < 0) {
-    const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
-    const ed = sourceView?.editor || editor;
-    if (!ed) return resolveKernelContext(plugin).host.notice(t("请先打开这篇笔记"));
-    lines = ed.getValue().split(/\r?\n/);
-    atLine = ed.getCursor().line;
+    const activeEd = ed || editor;
+    if (!activeEd) return ctx.host.notice(t("请先打开这篇笔记"));
+    lines = activeEd.getValue().split(/\r?\n/);
+    atLine = activeEd.getCursor().line;
   } else {
-    lines = (await resolveKernelContext(plugin).host.readNote(path)).split(/\r?\n/);
+    const text = ed ? ed.getValue() : await ctx.host.readNote(path);
+    lines = text.split(/\r?\n/);
   }
-  const block = blockAt(lines, atLine);
-  if (!block) return resolveKernelContext(plugin).host.notice(t("把光标放在要续聊的那一条任务里"));
+  const owned = owningSessionTask(plugin, path, lines, atLine, { includeRecords: true });
+  const targetLine = owned ? owned.line : resolveThreadBlockLine(lines, atLine);
+  const block = owned?.block || blockAt(lines, targetLine);
+  if (!block) return ctx.host.notice(t("把光标放在要续聊的那一条任务里"));
   const written = latestWrittenAnswer(lines, block);
-  if (!written) return resolveKernelContext(plugin).host.notice(t("这一块里还没有写好的「✍️ 答」"));
-  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask(path, block.start, lines);
-  if (!sessions.length) return resolveKernelContext(plugin).host.notice(t("这一块还没绑定会话"));
-  if (!sessions.some((s) => resolveKernelContext(plugin).delegation.canContinueSession(s))) {
-    return resolveKernelContext(plugin).host.notice(t("当前绑定的会话不支持在 Obsidian 内续聊，请在原客户端继续"));
+  if (!written) return ctx.host.notice(t("这一块里还没有写好的「✍️ 答」"));
+  const sessions = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, block.start, lines);
+  if (!sessions.length) return ctx.host.notice(t("这一块还没绑定会话"));
+  if (!sessions.some((s) => ctx.delegation.canContinueSession(s))) {
+    return ctx.host.notice(t("当前绑定的会话不支持在 Obsidian 内续聊，请在原客户端继续"));
   }
   const blockId = J.blockIdOf(lines[block.start]);
   if (written.question?.id || blockId) {
-    const before = (resolveKernelContext(plugin).host.settings.replyInbox || []).length;
+    const before = (ctx.host.settings.replyInbox || []).length;
     const qid = written.question?.id || "";
     const qtext = written.question?.text || "";
-    resolveKernelContext(plugin).host.settings.replyInbox = inboxRemove(resolveKernelContext(plugin).host.settings.replyInbox || [], {
+    ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], {
       path,
       blockId,
       questionId: qid,
       question: qtext,
     }).filter((x) => !(x.path === path && blockId && x.blockId === blockId && qtext && x.question === qtext));
-    if (resolveKernelContext(plugin).host.settings.replyInbox.length !== before) {
-      await resolveKernelContext(plugin).host.saveSettings();
-      resolveKernelContext(plugin).delegation.refreshReplyInbox();
+    if (ctx.host.settings.replyInbox.length !== before) {
+      await ctx.host.saveSettings();
+      ctx.delegation.refreshReplyInbox();
     }
   }
-  await resolveKernelContext(plugin).delegation.continueAfterReply(path, block.start, written.answer);
+  await ctx.delegation.continueAfterReply(path, block.start, written.answer, { hasQuestion: Boolean(written.question) });
 }
 
 export function workspaceLabelFor(plugin, session) {

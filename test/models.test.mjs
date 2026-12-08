@@ -242,6 +242,7 @@ assert.equal(recBody.all().filter(el => el.classList.contains('ad-set-agent__con
 for (const page of [delBody, recBody]) {
   const wikiLink = page.all().find(el => el.tag === 'a' && String(el.attrs?.href || '').includes('github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models'));
   assert.ok(wikiLink, 'settings page displays a clickable GitHub Wiki prerequisites link');
+  assert.ok(String(wikiLink.attrs?.href || '').includes('#%E4%B8%89'), 'settings Wiki link jumps directly to the capability matrix anchor');
 }
 
 console.log('PASS Delegation and Recording pages enforce a single editable home for every setting across all seven Agents');
@@ -409,6 +410,7 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   t2.jumpToAgentModels('dsh');
   assert.equal(s.ui.delegateGroups.dsh.open, true);
   assert.equal(s.ui.modelGroups.dsh.open, true);
+  assert.equal(t2.subOpen['agent-config'], true);
   assert.equal(t2.subOpen['models-dsh'], true);
   assert.equal(t2._scrollToModels, 'dsh');
   console.log('PASS closing models auto-saves immediately, never snaps back, seeds dsh-default once on upgrade, and jumpToAgentModels expands target group');
@@ -556,13 +558,25 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   console.log('PASS all 5 Settings tabs render top TOC with jump behavior');
 }
 
+const expectedDiagramKeywords = {
+  zh: ['远端', '接力', '工作日志', '共享'],
+  'zh-TW': ['遠端', '接力', '工作日誌', '共享'],
+  en: ['Remote', 'Relay', 'Work Logs', 'Shared Memory'],
+};
+const forbiddenDiagramInternals = ['JSONL', 'node:sqlite', 'LevelDB', 'FTS5', 'stdio MCP', 'clientBridge', 'plugin.api', 'Stable-First'];
 for (const lang of ['zh', 'zh-TW', 'en']) {
   const diagram = aboutArchitectureMermaid(lang);
   assert.ok(diagram.includes('22'), `${lang} about architecture diagram reflects 22 built-in agents`);
-  assert.ok(diagram.includes('Context Core') && diagram.includes('FTS5'), `${lang} about architecture diagram includes Context Core & FTS5`);
+  assert.ok(diagram.includes('Dreaming'), `${lang} about architecture diagram includes Dreaming`);
+  for (const kw of expectedDiagramKeywords[lang]) {
+    assert.ok(diagram.includes(kw), `${lang} about architecture diagram includes ${kw}`);
+  }
+  for (const tech of forbiddenDiagramInternals) {
+    assert.ok(!diagram.includes(tech), `${lang} about architecture diagram omits technical detail ${tech}`);
+  }
   assert.ok(!diagram.includes('14 Built-in') && !diagram.includes('14 家内置'), `${lang} about architecture diagram has no stale 14-agent count`);
 }
-console.log('PASS about architecture mermaid reflects current 22 agents and Context Core across zh/zh-TW/en');
+console.log('PASS about architecture mermaid reflects current capabilities cleanly across zh/zh-TW/en');
 
 // Verify About tab renders persistent update banner & correct #wishlist Roadmap anchor.
 {
@@ -602,6 +616,11 @@ console.log('PASS about architecture mermaid reflects current 22 agents and Cont
   roadmapBtn.onclick();
   assert.equal(openedUrls[1], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
 
+  const visionBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '我们的愿景');
+  assert.ok(visionBtn, 'About tab exposes Our Vision button in Version and Support card');
+  visionBtn.onclick();
+  assert.equal(openedUrls[2], 'https://matsuri.site/portfolio/journal-workflow/#vision');
+
   const skipBtn = banner.all().find(el => el.tag === 'button' && el.options.text === '跳过此版');
   assert.ok(skipBtn, 'About update banner exposes Skip button when not yet skipped');
   skipBtn.onclick();
@@ -626,7 +645,120 @@ console.log('PASS about architecture mermaid reflects current 22 agents and Cont
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '打开 GitHub 仓库'), 'About keeps GitHub repository button');
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '反馈 Issue'), 'About keeps Issue button');
   assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap'), 'About keeps Roadmap button');
+  assert.ok(aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '我们的愿景'), 'About keeps Our Vision button');
   aboutTab.hide();
   console.log('PASS About tab update banner, skip flow, and #wishlist Roadmap link');
+}
+
+// Verify unified collapsible client lists (defaults, forceOpen during search/scan, TOC expansion, and Wiki anchor/openExternal).
+{
+  const { setLanguage } = await import('../src/i18n.js');
+  const openedExternal = [];
+  const pCol = {
+    ...plugin,
+    agentEnabled: (id) => id !== 'muse',
+    vaultPath: '/tmp/ad-collapse-test',
+    manifest: { version: '1.21.1' },
+    usage: { files: new Map(), meta: new Map(), errors: [] },
+    app: {},
+    openExternal(url) { openedExternal.push(url); },
+    dreaming: {
+      storeMode: false,
+      dir: 'Agent Deck/记忆',
+      busy: false,
+      progress: { phase: 'idle', message: '' },
+      sharing: { busy: false, status: '' },
+    },
+    contextCore: {
+      listMcpClients: () => [
+        { id: 'claude', label: 'Claude Code', configPath: '/tmp/.claude.json', status: 'connected', currentAllowWrite: false, installed: true, detected: true },
+        { id: 'codex', label: 'Codex', configPath: '/tmp/.codex/config.toml', status: 'missing', installed: false, detected: false },
+      ],
+      installMcpClient: () => ({ label: 'Codex', restartHint: '' }),
+      uninstallMcpClient: () => {},
+      listRecallHookClients: () => [],
+      installRecallHook: () => ({ label: 'DSH', restartHint: '' }),
+      uninstallRecallHook: () => {},
+      peekVaultIndexStatus: () => ({ exists: false, ftsEngine: 'sqlite-fts5' }),
+    },
+  };
+  const colTab = new AgentDeckSettingsTab({}, pCol);
+  colTab.modelRow = tab.modelRow;
+
+  // 1. Delegation: default-target open by default, agent-config & custom-acp collapsed by default; search auto-opens without mutating subOpen.
+  colTab.tab = 'delegate';
+  colTab.containerEl = new Element();
+  colTab.containerEl.ownerDocument = { activeElement: null };
+  colTab.display();
+  const findSection = (el, key) => el.all().find(n => n.tag === 'details' && n.dataset?.section === key);
+  assert.equal(findSection(colTab.containerEl, 'default-target')?.open, true, 'default-target card starts expanded');
+  assert.equal(findSection(colTab.containerEl, 'agent-config')?.open, false, 'agent-config card starts collapsed');
+  assert.equal(findSection(colTab.containerEl, 'custom-acp')?.open, false, 'custom-acp section starts collapsed');
+
+  colTab.search = 'GPT-6.1 Sol';
+  colTab.display();
+  assert.equal(findSection(colTab.containerEl, 'agent-config')?.open, true, 'agent-config expands automatically while searching models');
+  assert.equal(colTab.subOpen['agent-config'], undefined, 'search forceOpen does not mutate persisted subOpen');
+  colTab.search = '';
+  colTab.display();
+  assert.equal(findSection(colTab.containerEl, 'agent-config')?.open, false, 'clearing model search restores collapsed agent-config card');
+
+  colTab.openTab('models');
+  assert.equal(colTab.subOpen['agent-config'], true, 'openTab(models) expands agent-config');
+
+  // 2. Recording: enabled-agents, disabled-agents, custom-tracking, remote-hosts start collapsed; scan discovery auto-opens custom-tracking cleanly.
+  colTab.tab = 'record';
+  colTab.containerEl = new Element();
+  colTab.containerEl.ownerDocument = { activeElement: null };
+  colTab.display();
+  for (const key of ['enabled-agents', 'disabled-agents', 'custom-tracking', 'remote-hosts']) {
+    assert.equal(findSection(colTab.containerEl, key)?.open, false, `Recording ${key} starts collapsed`);
+  }
+  colTab._customTrackingScan = { ran: true, candidates: [] };
+  colTab.display();
+  assert.equal(findSection(colTab.containerEl, 'custom-tracking')?.open, true, 'custom-tracking expands while scan discovery results are shown');
+  assert.equal(colTab.subOpen['custom-tracking'], undefined, 'scan discovery forceOpen does not mutate persisted subOpen');
+  colTab._customTrackingScan = null;
+
+  // Wiki link routes click through plugin.openExternal and switches to English anchor in en locale.
+  const zhWiki = colTab.containerEl.all().find(el => el.tag === 'a' && String(el.attrs?.href || '').includes('Supported-Agents-and-Models'));
+  assert.ok(zhWiki);
+  zhWiki.onclick({ preventDefault() {} });
+  assert.ok(openedExternal[0].endsWith('#%E4%B8%89%E5%85%A8%E9%83%A8-22-%E5%AE%B6%E5%86%85%E7%BD%AE-agent--%E8%87%AA%E5%AE%9A%E4%B9%89-acp-%E8%83%BD%E5%8A%9B%E7%9F%A9%E9%98%B5'));
+  try {
+    setLanguage('en');
+    colTab.display();
+    const enWiki = colTab.containerEl.all().find(el => el.tag === 'a' && String(el.attrs?.href || '').includes('Supported-Agents-and-Models'));
+    assert.equal(enWiki?.attrs?.href, 'https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models.en#3-full-22-built-in-agents--custom-acp-matrix');
+  } finally {
+    setLanguage('zh');
+  }
+
+  // 3. Experimental: mcp-clients starts collapsed with connected count, and TOC jump opens it + persists subOpen.
+  colTab.tab = 'experimental';
+  colTab.containerEl = new Element();
+  colTab.containerEl.ownerDocument = { activeElement: null };
+  colTab.display();
+  const mcpDetails = findSection(colTab.containerEl, 'mcp-clients');
+  assert.equal(mcpDetails?.open, false, 'mcp-clients starts collapsed');
+  const mcpCountEl = mcpDetails?.all().find(el => el.classList.contains('ad-subdetails__count'));
+  assert.equal(mcpCountEl?.textContent ?? mcpCountEl?.options?.text, '已接入 1 / 2');
+  const mcpTocBtn = colTab.containerEl.all().find(el => el.classList.contains('ad-set-toc__item') && el.options.text === '本机客户端接入');
+  assert.ok(mcpTocBtn, 'Experimental TOC includes 本机客户端接入');
+  mcpTocBtn.onclick();
+  assert.equal(mcpDetails.open, true, 'clicking 本机客户端接入 TOC item opens mcp-clients');
+  assert.equal(colTab.subOpen['mcp-clients'], true, 'TOC jump persists mcp-clients open state');
+
+  // 4. About: about-agents starts collapsed with built-in agent count.
+  colTab.tab = 'about';
+  colTab.containerEl = new Element();
+  colTab.containerEl.ownerDocument = { activeElement: null };
+  colTab.display();
+  const aboutAgentsDetails = findSection(colTab.containerEl, 'about-agents');
+  assert.equal(aboutAgentsDetails?.open, false, 'About built-in agent list starts collapsed');
+  assert.equal(aboutAgentsDetails?.all().find(el => el.classList.contains('ad-subdetails__count'))?.options?.text, String(AGENT_ORDER.length));
+
+  colTab.hide();
+  console.log('PASS collapsible client lists, forceOpen behavior, TOC persistence, and direct Wiki anchor routing');
 }
 });

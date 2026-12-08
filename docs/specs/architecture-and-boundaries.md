@@ -105,8 +105,8 @@
 
 | Agent | 读取来源 | 工作位置 | 桌面交接与续聊边界 |
 | --- | --- | --- | --- |
-| Claude Code | `~/.claude/projects` + Claude Desktop | 桌面、后台、终端 | 首轮后 `claude://resume` 打开桌面同一会话 |
-| Codex | `~/.codex/sessions` / `state_*.sqlite` / `session_index.jsonl` / `.codex-global-state.{json,sqlite}` | 桌面、后台、终端 | 桌面走 `codex app-server`；按最新 `state_<N>.sqlite` 读 `threads.name` 并过滤 `first_user_message` 伪标题；`thread/start` 复用/创建 `projectId`；首轮后打开 `codex://threads/<id>` |
+| Claude Code | `~/.claude/projects` + Claude Desktop | 桌面、后台、终端 | 首轮后 `claude://resume` 打开桌面同一会话；插件内续聊走 `claude -p --resume` |
+| Codex | `~/.codex/sessions` / `state_*.sqlite` / `session_index.jsonl` / `.codex-global-state.{json,sqlite}` | 桌面、后台、终端 | 桌面走 `codex app-server`；按最新 `state_<N>.sqlite` 读 `threads.name` 并过滤 `first_user_message` 伪标题；`thread/start` 复用/创建 `projectId`；首轮后打开 `codex://threads/<id>`；插件内续聊走 `thread/resume`（审批交回桌面端） |
 | DeepSeek Harness | `~/.dsh/sessions`（zstd） | 桌面、后台 | `dsh acp` 后台委派；`dsh://open` 唤起客户端并复制会话号（ACP 会话归「未分组」） |
 | Antigravity | `~/.gemini/antigravity/brain` + `~/.gemini/antigravity-cli/brain` | 后台、终端 | 走官方 `agy --output-format stream-json`（Windows/长提示词切 `--input-format stream-json` `stdin`）、`--resume`、`agy -i`；**严禁 `agy acp`**；IDE 会话唤起桌面并复制会话号 |
 | OpenCode | `~/.local/share/opencode/opencode.db` | 桌面、后台、终端 | `opencode-cli acp` 共用 `opencode.db`；打开桌面后手动选会话 |

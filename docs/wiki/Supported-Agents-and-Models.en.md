@@ -4,6 +4,8 @@
 
 Agent Deck is a local-first, vendor-neutral control deck: **read-only local session tracking + protocol-based background delegation**.
 
+> Quick jump: [3. Capability Matrix](#3-full-22-built-in-agents--custom-acp-matrix) ｜ [4. Requirements & Setup](#4-requirements) ｜ [5. Known Limits](#5-known-limits--client-boundaries) ｜ [6. Custom ACP](#6-adding-custom-acp-agents) ｜ [7. Custom Tracking](#7-adding-internal--forked-clients-custom-tracking-sources) ｜ [8. SSH Remote Tracking](#8-ssh-remote-server-tracking-read-only)
+
 ## 1. Mainstream Model Coverage
 
 Whether through local clients, custom ACP CLIs, or OpenAI-compatible APIs (used for summaries, tidying, and Dreaming), Agent Deck covers:
@@ -30,9 +32,11 @@ Alongside global tools, Agent Deck ships dedicated local parsers and adapters fo
 | **TeleAgent (星辰超级智能体)** | `~/.local/share/TeleAgent/users/*/teleagent.db` (plus `%LOCALAPPDATA%\TeleAgent` on Windows) | Tracking + copies the task and focuses the desktop app + reads the client database back to confirm a dispatch | Desktop client only, no CLI; the session store uses the legacy OpenCode `session`/`message`/`part` schema. Windows fills the task through UI Automation, Linux pastes through `xdotool` + clipboard |
 | **Trae (Trae CN / Global)** | `~/.agent-deck/trae-events/*.jsonl` (collected via `~/.trae-cn/hooks.json` / `~/.trae/hooks.json`) | Tracking + Background (`traecli acp serve`) + Desktop copy handoff when CLI absent | Local `database.db` is SQLCipher-encrypted and never decrypted; requires installing Hooks from Settings and enabling "Global Hooks" + local execution mode in Trae |
 
-> **Before you start**: **Some clients (especially Chinese desktop clients such as QwenWork, Doubao Work, WorkBuddy, TeleAgent, Cindy, Orca, and ChatCut) do not support delegation or have no CLI, and some clients (such as Trae and Cursor) require upfront configuration toggles or CLI installs.** Check Sections 3 and 4 below before setting up a client. Want another client supported? Open a [New Agent Support Request](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml).
+> **Before you start**: **9 built-in clients do not support background delegation**: **QwenWork, Doubao Work, Grok Bot, Cindy, Orca, Muse, and ChatCut** are tracking-only, while **WorkBuddy and TeleAgent** support desktop copy/fill handoff only (no background CLI). In addition, **Grok Build (formerly Cursor)** and **Trae (Trae CN / Global)** require installing and enabling Hooks in Settings and the client app before tracking works. Check [Section 3](#3-full-22-built-in-agents--custom-acp-matrix) and [Section 4](#4-requirements) below. Want another client supported? Open a [New Agent Support Request](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml).
 
 ## 3. Full 22 Built-in Agents + Custom ACP Matrix
+
+> **At a glance**: 9 clients have no background delegation — **Tracking only (7)**: QwenWork, Doubao Work, Grok Bot, Cindy, Orca, Muse, ChatCut; **Desktop handoff only (2)**: WorkBuddy, TeleAgent. For clients requiring upfront Hooks or CLI installation, jump to [4. Requirements](#4-requirements).
 
 | Agent | Session tracking | Background delegation | Desktop handoff | Terminal |
 | --- | --- | --- | --- | --- |
@@ -46,7 +50,7 @@ Alongside global tools, Agent Deck ships dedicated local parsers and adapters fo
 | **MiniMax Code** | Yes | Yes (`mcode acp`) | Opens after first round | Yes (`mcode`) |
 | **QwenWork (千问办公)** | Yes | No | No (tracking only) | — |
 | **WorkBuddy** | Yes | No | Copies task and opens app | Yes |
-| **Cursor** | Yes (Hooks `v2` required) | Yes (`agent acp`) | Copies & focuses app when CLI absent | — |
+| **Grok Build (formerly Cursor)** | Yes (Hooks `v3` required) | Yes (`agent acp`) | Copies & focuses app when CLI absent | — |
 | **Trae** | Yes (Hooks `v2` required) | Yes (`traecli acp serve`) | Copies & focuses app when CLI absent | — |
 | **Grok Bot** | Yes (per-Bot selection) | No | No (tracking only) | — |
 | **T3 Code** | Yes (deduplicates delegated sessions) | Yes (`t3 thread`) | Focuses the client only | — |
@@ -76,8 +80,8 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
 | **MiniMax Code** | MiniMax Code desktop app; `mcode` CLI for background delegation or terminal resume |
 | **QwenWork (千问办公)** | QwenWork desktop app (tracking only) |
 | **WorkBuddy** | China edition of WorkBuddy; `codebuddy` for terminal use |
-| **Cursor** | Cursor 3.30.14+ with Cursor Hooks installed in Settings; Cursor CLI (`agent` / `cursor-agent`) for background ACP delegation |
-| **Trae (Trae CN / Global)** | (1) Install Trae CN / Trae desktop app; (2) Click **Install Hooks** under Settings → Recording → More settings → Trae Hooks (writes `~/.trae-cn/hooks.json` / `~/.trae/hooks.json` with regex `matcher: ".*"`); (3) In **Trae → Settings → Hooks**, turn on **Global Hooks** (off by default) and set Hooks execution mode to **Run Automatically Locally** so the sandbox does not block writing `~/.agent-deck/trae-events/`; (4) Restart Trae or open a new session. Optional `traecli` CLI enables `traecli acp serve` background delegation |
+| **Grok Build (formerly Cursor)** | Grok Build (or Cursor 3.30.14+) desktop app with Hooks installed under Settings → Recording → Sources & scanning → More settings → Grok Build Hooks; Grok Build / Cursor CLI (`agent` / `cursor-agent`) for background ACP delegation |
+| **Trae (Trae CN / Global)** | (1) Install Trae CN / Trae desktop app; (2) Click **Install Hooks** under Settings → Recording → Sources & scanning → More settings → Trae Hooks (writes `~/.trae-cn/hooks.json` / `~/.trae/hooks.json` with regex `matcher: ".*"`); (3) In **Trae → Settings → Hooks**, turn on **Global Hooks** (off by default) and set Hooks execution mode to **Run Automatically Locally** so the sandbox does not block writing `~/.agent-deck/trae-events/`; (4) Restart Trae or open a new session. Optional `traecli` CLI enables `traecli acp serve` background delegation |
 | **Grok Bot** | Grok Bot desktop app, with desired Bots selected in settings |
 | **T3 Code** | T3 Code desktop app; `t3` CLI for background delegation |
 | **Cindy** | Cindy desktop app (tracking only; automatically deduplicates delegated underlying agent sessions) |
@@ -88,7 +92,7 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
 | **Gemini CLI** | `@google/gemini-cli` (`gemini` CLI — supports tracking, `gemini --acp` background delegation & `gemini --resume`) |
 | **TeleAgent (星辰超级智能体)** | TeleAgent desktop app (tracking, task copy/handoff and in-app dispatch; no CLI) |
 | **ChatCut** | ChatCut desktop app (tracking only; click `☆` on its sidebar card to mark as Primary if you want prior-day sessions) |
-| **Custom ACP Agents** | Any local ACP-compatible CLI configured under Settings → Delegation → Custom ACP Agents |
+| **Custom ACP Agents** | Any local ACP-compatible CLI configured under Settings → Delegation → Agent configuration → Custom ACP Agents |
 | **Auto-journal / summaries / Dreaming** | Any signed-in local CLI, or an OpenAI-compatible API (DeepSeek, OpenAI, OpenRouter, Qwen, local Ollama, …) |
 | **macOS menu bar** | Xcode Command Line Tools (`xcode-select --install`) |
 
@@ -100,7 +104,7 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
 2. **Delegation needs local clients**: Tasks run through your local CLI or desktop app; remote API keys cannot replace them, and the plugin never installs or signs in for you.
 3. **Read-only conversation viewer**: The in-Obsidian modal is for reading, stopping an active turn, and saving archives. Supported sessions allow follow-ups via the task menu or Reply inbox; others continue in their native client.
 4. **Per-client boundaries**:
-   - **Cursor**: Tracks new sessions and subagent ownership via Hooks (`v2`); when Cursor CLI (`agent` / `cursor-agent`) is installed, supports `agent acp` background delegation and in-app ACP follow-ups, otherwise falls back to desktop copy-and-focus handoff (no terminal handoff).
+   - **Grok Build (formerly Cursor)**: Tracks new sessions and subagent ownership via Hooks (`v3`, supporting Grok Build 3.30.14+ and legacy Cursor `composerHeaders` / `cursorDiskKV` metadata); when Grok Build / Cursor CLI (`agent` / `cursor-agent` / bundled `anysphere.cursor-agent-worker`) is installed, supports `agent acp` background delegation and in-app ACP follow-ups, otherwise falls back to desktop copy-and-focus handoff (no terminal handoff).
    - **Trae (Trae CN / Global)**: Local `ModularData/ai-agent/database.db` is SQLCipher-encrypted and never decrypted; tracking is purely Hook-driven. Users must enable "Global Hooks" (and preferably local execution mode) in Trae Settings → Hooks before new turns write to `~/.agent-deck/trae-events/`. Because Trae's hook stdin omits token and model fields, billed token usage honestly reads as `0`. Uses `traecli acp serve` when `traecli` is installed, or desktop copy-and-focus handoff otherwise.
    - **WorkBuddy**: China edition only; standalone `codebuddy` CLI does not share desktop sessions.
    - **Qoder**: CLI and desktop databases are separate; missing desktop tokens show "Unavailable".
@@ -119,9 +123,9 @@ Tracking, task binding, and the Dashboard require **no extra dependencies** and 
    - **Doubao Work**: Read-only IndexedDB session list metadata (titles & timestamps); full message bodies remain encrypted in `sdk_storage` and are never decrypted.
    - **Gemini CLI**: Tracks `~/.gemini/tmp/*/chats/session-*.jsonl` (and legacy `.json`), strips `<session_context>` / `<hook_context>`, and supports `gemini --acp` delegation & `gemini --resume` terminal handoff (no desktop GUI).
    - **ChatCut**: Read-only tracking of ChatCut's plaintext project chats (`~/Library/Application Support/ChatCut/{project-locations.json,projects/*/project.chatcutproject/chats/*}` on macOS, `%APPDATA%\ChatCut` / `%LOCALAPPDATA%\ChatCut` on Windows, overridable via `CHATCUT_DATA_DIR`, supporting both v1 and v2 chat schemas plus `pending-replies/` running state) and real model/token usage from its isolated `acp-agents/provider-config/{codex,claude,antigravity}-acp` transcripts (completely separate from standalone `~/.codex`, `~/.claude`, or `~/.gemini`; never accesses credential/auth files and never estimates missing tokens — displays `0` when absent). Focuses the app via `chatcut://`; tracking only with no delegation or archive detection; non-primary agents scan today only, so click `☆` in the sidebar to see prior-day sessions.
-   - **Unified native titles & 30s incremental sync**: Codex, Claude Desktop, Cursor, OpenCode, QwenWork, Qoder, Hermes, MiniMax, TeleAgent, T3 Code, Cindy, and Orca all share generic placeholder-title filtering and 30s incremental detection for renames, archiving, and unarchiving.
+   - **Unified native titles & 30s incremental sync**: Codex, Claude Desktop, Grok Build (formerly Cursor), OpenCode, QwenWork, Qoder, Hermes, MiniMax, TeleAgent, T3 Code, Cindy, and Orca all share generic placeholder-title filtering and 30s incremental detection for renames, archiving, and unarchiving.
 5. **Terminal interaction**: The table-driven terminal registry covers 11 terminals (System Terminal, iTerm2, Warp, Ghostty, cmux, tmux, WezTerm, Kitty, Alacritty, Tern, Herdr) plus Windows `wt.exe`/`cmd.exe` fallbacks, though live visual interaction is verified on macOS with **Tern** and **Herdr** only; other terminals and real Windows UI testing remain unverified.
-6. **Roadmap**: Visual pre-dispatch context preview, drift-proof references, per-memory Dream sharing, real Windows UI verification & terminal support — see the [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist).
+6. **Roadmap**: Visual pre-dispatch context preview, drift-proof references, real Windows UI verification & terminal support — see the [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist).
 
 ## 6. Adding Custom ACP Agents
 
@@ -168,7 +172,7 @@ If you run AI coding CLIs on cloud devboxes, remote Linux GPU servers, or contai
    - Connections reuse your local `~/.ssh/config` and `ssh-agent` (`BatchMode=yes` with connect/alive timeouts); **passwords and private keys are never stored in your vault**.
    - Click **Test connection** in the modal to probe session counts across supported CLIs and verify whether `sqlite3` / `python3` is available remotely.
 2. **Incremental sync & isolated cache**:
-   - Sync runs per host on a configurable schedule (`Advanced options`), fetching only files changed within the active history window: text logs (JSONL / JSON / `.jsonl.zstd`) use **byte-offset incremental appends** (re-syncing cleanly on truncation), while SQLite databases use remote `sqlite3 .backup` (with `python3` fallback) for **WAL-safe snapshots**.
+   - Sync runs per host on a configurable schedule (`Advanced options`), fetching only files changed within the active history window: text logs (JSONL / JSON / `.jsonl.zstd`) use **byte-offset incremental appends** (re-syncing cleanly on truncation), while SQLite databases run in strict read-only mode (`sqlite3 -readonly` / `python3` `mode=ro`) for **WAL-safe snapshots**.
    - Mirrored files live under `~/.agent-deck/remote-cache/<hostId>/`. Offline hosts trigger exponential backoff with error badges in Settings, and deleting a host automatically purges its cache folder.
 3. **Supported remote CLIs (8 total) & path overrides** (leave Advanced options blank to use defaults):
    - **Claude Code**: `~/.claude/projects`, `~/.config/claude/projects` (overridable Claude directory)

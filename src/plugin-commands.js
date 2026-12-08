@@ -43,15 +43,17 @@ export function registerPluginMenus(plugin) {
       );
     }
     const activePath = resolveKernelContext(plugin).host.app.workspace.getActiveFile()?.path || "";
-    if (canDelegateCursor && activePath) resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, activePath, cursorLine, addRecordItem);
+    const needsLines = Boolean(activePath && (canDelegateCursor || isRecord));
+    const lines = needsLines ? editor.getValue().split("\n") : null;
+    const parentLine = isRecord && lines ? resolveKernelContext(plugin).delegation.parentTimelineLine(lines, cursorLine) : -1;
+    const session = isRecord && lines && parentLine >= 0 ? resolveKernelContext(plugin).delegation.recordSessionAt(lines, parentLine) : null;
+    const skipViewSids = session?.sid ? new Set([session.sid]) : null;
+    if (canDelegateCursor && activePath) resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, activePath, cursorLine, addRecordItem, { lines, editor, skipViewSids });
     if (activePath && (J.LIST_RE.test(cursorRaw) || Boolean(J.kwLine(cursorRaw)?.kw))) {
       addRecordItem((item) => item.setTitle(t("复制交接包（粘贴到任意客户端）")).setIcon("clipboard-copy").onClick(() => resolveKernelContext(plugin).delegation.copyTaskHandoffPack(activePath, cursorLine, { editor })));
       addRecordItem((item) => item.setTitle(t("插入交接记录（自动预填）")).setIcon("repeat").onClick(() => resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(activePath, cursorLine, { editor })));
     }
     if (isRecord) {
-      const lines = editor.getValue().split("\n");
-      const parentLine = resolveKernelContext(plugin).delegation.parentTimelineLine(lines, cursorLine);
-      const session = parentLine >= 0 ? resolveKernelContext(plugin).delegation.recordSessionAt(lines, parentLine) : null;
       addRecordItem((item) => {
         item.setTitle(t("复制这一轮"));
         if (typeof item.setSubmenu === "function") {
@@ -187,7 +189,7 @@ export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "apply-task-handoff-proposals", name: t("当前任务：导入待审交接提案（Agent Deck/交接）"), editorCallback: (editor, view) => { if (view.file) resolveKernelContext(plugin).delegation.applyTaskHandoffProposals(view.file.path, editor.getCursor().line); } });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-question", name: t("回复当前任务的提问（写回 ✍️ 答）"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "R" }], editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.replyToQuestion(view.file.path, editor); } });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-question-line", name: t("在提问下补一行「✍️ 答」（直接手写）"), editorCallback: (editor) => resolveKernelContext(plugin).delegation.insertReplySlot(editor) });
-  resolveKernelContext(plugin).host.addCommand({ id: "send-handwritten-reply", name: t("把已写好的「✍️ 答」发给会话继续"), editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.submitWrittenReply(view.file.path, editor); } });
+  resolveKernelContext(plugin).host.addCommand({ id: "send-handwritten-reply", name: t("发送当前任务已写的回答并继续"), editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.submitWrittenReply(view.file.path, editor); } });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-inbox-open", name: t("打开回复信箱（非模态，不抢焦点）"), callback: () => resolveKernelContext(plugin).delegation.openReplyInbox({ focus: true }) });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-anchor-thread", name: t("给这一块的问答补块号（老数据，可被双链引用）"), editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.anchorThread(view.file.path, editor); } });
   resolveKernelContext(plugin).host.addCommand({ id: "next-attention", name: t("处理下一条需要授权或确认的会话"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "N" }], callback: () => {

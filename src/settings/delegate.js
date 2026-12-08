@@ -69,6 +69,7 @@ export function renderDelegateTab(tab, body) {
   if (syncModelGroups(s, (id) => p.agentEnabled(id))) p.saveSettings();
 
   // 1. 委派 → 默认目标
+  const targetAgents = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id)).filter((id) => p.agentEnabled(id) && !AGENTS[id].trackingOnly);
   const destinations = tab.card(
     body,
     t("默认委派到"),
@@ -76,6 +77,7 @@ export function renderDelegateTab(tab, body) {
     (actions) => {
       tab.bigButton(actions, t("重新检测 Harness"), () => p.redetectHarnesses?.(), "ad-btn--compact ad-btn--ghost");
     },
+    { collapsible: { key: "default-target", defaultOpen: true, count: targetAgents.length } },
   );
   const targetRow = destinations.createDiv({ cls: "ad-targetpick" });
   const targetHints = {
@@ -95,7 +97,6 @@ export function renderDelegateTab(tab, body) {
     trae: t("ACP / 桌面交接"),
     kimicode: t("ACP / 桌面交接"),
   };
-  const targetAgents = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id)).filter((id) => p.agentEnabled(id) && !AGENTS[id].trackingOnly);
   for (const id of targetAgents) {
     const a = AGENTS[id];
     const available = id !== "workbuddy" && id !== "teleagent" && !a.trackingOnly;
@@ -140,46 +141,6 @@ export function renderDelegateTab(tab, body) {
   }
   const modelCtx = { draft: dModels, enabledSet, rowsByAgent, filterActive };
 
-  const agentConfigCard = tab.card(
-    body,
-    t("Agent 配置"),
-    t("展开调整单个 Agent 的参数与可用模型；顺序与上方保持一致"),
-    (actions) => {
-      tab.bigButton(actions, "＋ " + t("添加模型"), () => new AddModelModal(tab.app, p, (m) => {
-        tab.subOpen[`models-${m.agent}`] = true;
-        if (s.ui?.delegateGroups?.[m.agent]) s.ui.delegateGroups[m.agent].open = true;
-        tab.persistModelsChange((store) => {
-          store.custom.push(m);
-          if (!store.enabled.includes(m.id)) store.enabled.push(m.id);
-          if (!store.order.includes(m.id)) store.order.push(m.id);
-        });
-      }).open(), "ad-btn--soft ad-btn--compact");
-    },
-  );
-  agentConfigCard.classList.add("ad-models-card");
-
-  const tools = agentConfigCard.createDiv({ cls: "ad-picker-tools" });
-  const searchWrap = tools.createDiv({ cls: "ad-search" });
-  searchWrap.createSpan({ cls: "ad-search__icon", text: "⌕" });
-  const search = searchWrap.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜索模型"), value: tab.search } });
-  let composing = false;
-  search.addEventListener?.("compositionstart", () => { composing = true; });
-  search.addEventListener?.("compositionend", () => {
-    composing = false;
-    if (tab.search !== search.value) { tab.search = search.value; tab.display(); }
-  });
-  search.oninput = (e) => {
-    if (composing || e?.isComposing) return;
-    tab.search = search.value;
-    tab.display();
-  };
-  const filters = agentConfigCard.createDiv({ cls: "ad-filters ad-filters--models" });
-  for (const [id, label] of [["all", t("全部")], ["enabled", t("已启用")], ["reasoning", t("推理")], ["fast", t("快速")], ["vision", t("视觉")]]) {
-    const b = filters.createEl("button", { cls: "ad-chip" + (tab.filter === id ? " is-on" : ""), text: label, attr: { "aria-pressed": String(tab.filter === id) } });
-    b.onclick = () => { tab.filter = id; tab.display(); };
-  }
-
-  const agentList = agentConfigCard.createDiv({ cls: "ad-delegate-list" });
   const acpSpecs = {
     dsh: {
       id: "dsh",
@@ -275,6 +236,54 @@ export function renderDelegateTab(tab, body) {
       checkLabel: t("检查 gemini"),
     },
   };
+  const configuredIds = new Set(["claude", "codex", "qoder", "t3code", ...Object.keys(acpSpecs)]);
+  const delegationOrder = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id));
+  const configurableCount = delegationOrder.filter((id) => p.agentEnabled(id) && configuredIds.has(id)).length;
+
+  const agentConfigCard = tab.card(
+    body,
+    t("Agent 配置"),
+    t("展开调整单个 Agent 的参数与可用模型；顺序与上方保持一致"),
+    (actions) => {
+      tab.bigButton(actions, "＋ " + t("添加模型"), () => new AddModelModal(tab.app, p, (m) => {
+        tab.subOpen["agent-config"] = true;
+        tab.subOpen[`models-${m.agent}`] = true;
+        if (s.ui?.delegateGroups?.[m.agent]) s.ui.delegateGroups[m.agent].open = true;
+        tab.persistModelsChange((store) => {
+          store.custom.push(m);
+          if (!store.enabled.includes(m.id)) store.enabled.push(m.id);
+          if (!store.order.includes(m.id)) store.order.push(m.id);
+        });
+      }).open(), "ad-btn--soft ad-btn--compact");
+    },
+    {
+      cls: "ad-models-card",
+      collapsible: { key: "agent-config", defaultOpen: false, forceOpen: filterActive, count: configurableCount },
+    },
+  );
+
+  const tools = agentConfigCard.createDiv({ cls: "ad-picker-tools" });
+  const searchWrap = tools.createDiv({ cls: "ad-search" });
+  searchWrap.createSpan({ cls: "ad-search__icon", text: "⌕" });
+  const search = searchWrap.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜索模型"), value: tab.search } });
+  let composing = false;
+  search.addEventListener?.("compositionstart", () => { composing = true; });
+  search.addEventListener?.("compositionend", () => {
+    composing = false;
+    if (tab.search !== search.value) { tab.search = search.value; tab.display(); }
+  });
+  search.oninput = (e) => {
+    if (composing || e?.isComposing) return;
+    tab.search = search.value;
+    tab.display();
+  };
+  const filters = agentConfigCard.createDiv({ cls: "ad-filters ad-filters--models" });
+  for (const [id, label] of [["all", t("全部")], ["enabled", t("已启用")], ["reasoning", t("推理")], ["fast", t("快速")], ["vision", t("视觉")]]) {
+    const b = filters.createEl("button", { cls: "ad-chip" + (tab.filter === id ? " is-on" : ""), text: label, attr: { "aria-pressed": String(tab.filter === id) } });
+    b.onclick = () => { tab.filter = id; tab.display(); };
+  }
+
+  const agentList = agentConfigCard.createDiv({ cls: "ad-delegate-list" });
   const renderConfigurableAgent = (id) => {
     if (filterActive && !(rowsByAgent.get(id)?.length)) return false;
     if (id === "claude") {
@@ -351,7 +360,7 @@ export function renderDelegateTab(tab, body) {
   };
 
   let hasConfiguredAgents = false;
-  for (const id of settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id))) {
+  for (const id of delegationOrder) {
     if (!p.agentEnabled(id)) continue;
     if (renderConfigurableAgent(id)) hasConfiguredAgents = true;
   }
@@ -364,8 +373,7 @@ export function renderDelegateTab(tab, body) {
   }
 
   if (!filterActive) {
-    const configuredIds = new Set(["claude", "codex", "qoder", "t3code", ...Object.keys(acpSpecs)]);
-    const passiveAgents = settingsAgentOrder(s, "delegation", (id) => p.agentEnabled(id))
+    const passiveAgents = delegationOrder
       .filter((id) => p.agentEnabled(id) && !AGENTS[id]?.customAcp && !configuredIds.has(id));
     if (passiveAgents.length) {
       const passive = agentConfigCard.createEl("details", { cls: "ad-subdetails ad-delegate-passive" });
@@ -580,6 +588,7 @@ export function jumpToAgentModels(tab, agent) {
   const ui = (resolveKernelContext(tab.plugin).host.settings.ui ||= {});
   if (ui.delegateGroups?.[agent]) ui.delegateGroups[agent].open = true;
   if (ui.modelGroups?.[agent]) ui.modelGroups[agent].open = true;
+  tab.subOpen["agent-config"] = true;
   tab.subOpen[`models-${agent}`] = true;
   tab.filter = "all";
   tab.search = "";
@@ -671,14 +680,6 @@ export function renderCustomAcpSection(tab, parent) {
   const p = tab.plugin;
   const s = p.settings;
   const list = (s.customAcpAgents ||= []);
-  const box = parent.createDiv({ cls: "ad-custom-acp" });
-  const head = box.createDiv({ cls: "ad-custom-acp__head" });
-  const titleWrap = head.createDiv({ cls: "ad-custom-acp__titlewrap" });
-  titleWrap.createDiv({ cls: "ad-custom-acp__title", text: t("自定义 ACP Agent") });
-  titleWrap.createDiv({
-    cls: "ad-custom-acp__sub",
-    text: t("填写任意兼容 ACP 协议的 CLI 命令、参数与环境变量即可接入后台委派与应用内续聊，环境变量值支持 secret:KEY / env:VAR"),
-  });
   const persist = () => {
     p.syncCustomAcpAgents?.();
     syncDelegationSettings(s, s);
@@ -686,10 +687,18 @@ export function renderCustomAcpSection(tab, parent) {
     p.refreshUI?.();
     tab.display();
   };
-  tab.bigButton(head, t("+ 添加自定义 ACP Agent"), () => new CustomAcpAgentModal(tab.app, null, list, (entry) => {
-    list.push(entry);
-    persist();
-  }).open(), "ad-btn--soft ad-btn--compact");
+  const box = tab.subDetails(parent, "custom-acp", t("自定义 ACP Agent"), false, "", {
+    cls: "ad-custom-acp",
+    count: list.length,
+    sub: t("填写任意兼容 ACP 协议的 CLI 命令、参数与环境变量即可接入后台委派与应用内续聊，环境变量值支持 secret:KEY / env:VAR"),
+    renderRight: (actions) => {
+      tab.bigButton(actions, t("+ 添加自定义 ACP Agent"), () => new CustomAcpAgentModal(tab.app, null, list, (entry) => {
+        list.push(entry);
+        tab.subOpen["custom-acp"] = true;
+        persist();
+      }).open(), "ad-btn--soft ad-btn--compact");
+    },
+  });
   if (!list.length) {
     box.createDiv({ cls: "ad-hint", text: t("尚未添加自定义 ACP Agent（可接入 Kiro、Mistral Vibe、Pi 等任意 ACP 命令）") });
     return;

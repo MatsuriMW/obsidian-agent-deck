@@ -354,6 +354,54 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   }
 }
 
+/* 未发出 `✍️ 答：` 行尾的轻量补发继续按钮 */
+.ad-answer-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 8px;
+  vertical-align: -3px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+
+  & .ad-answer-send__ico {
+    display: inline-flex;
+    align-items: center;
+
+    & svg {
+      width: 11px;
+      height: 11px;
+    }
+  }
+
+  &:hover {
+    color: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+    background: var(--background-modifier-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+  }
+
+  &.is-busy {
+    opacity: .6;
+    cursor: progress;
+    pointer-events: none;
+  }
+}
+
 .menu-item-icon.ad-glyph--img {
   width: 16px;
   height: 16px;

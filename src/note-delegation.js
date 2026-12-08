@@ -5,7 +5,7 @@ import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
 import { AGENTS, AGENT_ORDER, ITEM_MIME, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
 import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./host-bridge.js";
-import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink } from "./delegation-payload.js";
+import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink, owningSessionTask } from "./delegation-payload.js";
 import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
 import { detectEol, normalizeEol, writeAtomicSync } from "./platform.js";
@@ -38,7 +38,7 @@ import {
 } from "./task-export.js";
 import { hasAgentCapability, canContinueSession as canContinueSessionHelper, canDelegateDrop } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
-import { pendingQuestion, latestWrittenAnswer } from "./thread-replies.js";
+import { QUESTION_RE, pendingQuestion, latestWrittenAnswer } from "./thread-replies.js";
 import { isActiveNowSession } from "./project-workbench.js";
 import { countFocusActive, resolveWipLimit } from "./staged-queue.js";
 import {
@@ -514,41 +514,52 @@ export async function dispatchToTeleagent(plugin, path, line, lines) {
   });
 }
 
-export async function taskActions(plugin, path, line, event) {
-  let text;
-  try { text = await resolveKernelContext(plugin).host.readNote(path); } catch { return; }
-  const lines = text.split("\n"), block = blockAt(lines, line);
-  if (!block) return;
-  const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(path);
-  const view = sourceView || resolveKernelContext(plugin).host.viewForPath(path);
-  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask(path, line, lines);
-  const menu = new Menu();
-  const thread = resolveKernelContext(plugin).delegation.threadAt(lines, line);
+function populateTaskSessionItems(plugin, add, {
+  path,
+  lines,
+  block,
+  sessions,
+  sourceView = null,
+  skipViewSids = null,
+  compactRedelegate = false,
+  menu = null,
+  questionLine = -1,
+}) {
+  const ctx = resolveKernelContext(plugin);
   const blockId = J.blockIdOf(lines[block.start]);
+  const thread = ctx.delegation.threadAt(lines, block.start);
   if (thread?.question && pendingQuestion(thread.parsed)) {
-    menu.addItem(mi => mi.setTitle(t("✍️ 回复这一问…")).onClick(() => {
-      if (sourceView?.editor) sourceView.editor.setCursor({ line: thread.question.line, ch: 0 });
-      resolveKernelContext(plugin).delegation.replyToQuestion(path, sourceView?.editor, { line: thread.question.line });
+    const exactQ = QUESTION_RE.test(lines[questionLine] || "")
+      ? thread.parsed.questions.find((q) => q.line === questionLine && q.answerLine < 0)
+      : null;
+    const targetQ = exactQ || thread.question;
+    add((mi) => mi.setTitle(t("✍️ 回复这一问…")).onClick(() => {
+      if (sourceView?.editor) sourceView.editor.setCursor({ line: targetQ.line, ch: 0 });
+      ctx.delegation.replyToQuestion(path, sourceView?.editor, { line: targetQ.line });
     }));
-    menu.addItem(mi => mi.setTitle(t("复制这一问的块引用（[[笔记#^块号]]）")).onClick(() => resolveKernelContext(plugin).delegation.copyQuestionRef(path, thread)));
-    menu.addSeparator();
+    if (!compactRedelegate) {
+      add((mi) => mi.setTitle(t("复制这一问的块引用（[[笔记#^块号]]）")).onClick(() => ctx.delegation.copyQuestionRef(path, { ...thread, question: targetQ })));
+      menu?.addSeparator?.();
+    }
   } else {
     const written = latestWrittenAnswer(lines, block);
-    if (written && !written.hasResultAfter && sessions.some((s) => resolveKernelContext(plugin).delegation.canContinueSession(s))) {
-      menu.addItem(mi => mi.setTitle(t("把已写好的 ✍️ 答 发给会话继续")).setIcon("send").onClick(() => resolveKernelContext(plugin).delegation.submitWrittenReply(path, sourceView?.editor, { line: block.start })));
-      menu.addSeparator();
+    if (written && written.question && !written.hasResultAfter && sessions.some((s) => ctx.delegation.canContinueSession(s))) {
+      add((mi) => mi.setTitle(t("发送已写回答并继续")).setIcon("send").onClick(() => ctx.delegation.submitWrittenReply(path, sourceView?.editor, { line: block.start })));
+      if (!compactRedelegate) menu?.addSeparator?.();
     }
   }
   for (const [index, session] of sessions.entries()) {
     const title = `${AGENTS[session.agent]?.name || session.agent} · ${t("会话 {n}", { n: index + 1 })}`;
-    if (resolveKernelContext(plugin).delegation.canContinueSession(session, { requireSid: false })) {
-      menu.addItem(mi => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => resolveKernelContext(plugin).delegation.openFollowUp(session, { path, line: block.start, blockId, title: session.title || session.name || "" })));
+    if (ctx.delegation.canContinueSession(session, { requireSid: false })) {
+      add((mi) => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => ctx.delegation.openFollowUp(session, { path, line: block.start, blockId, title: session.title || session.name || "" })));
     }
-    menu.addItem(mi => mi.setTitle(t("查看正文与保存对话 · {title}", { title })).setDisabled(!session.sid).onClick(() => resolveKernelContext(plugin).delegation.openConversation(session)));
-    if (canOpenClient(session)) menu.addItem(mi => mi.setTitle(t("在客户端打开 · {title}", { title })).setDisabled(!session.sid || (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(session))).onClick(() => resolveKernelContext(plugin).delegation.openClientSession(session)));
-    if (activeJob(session) && resolveKernelContext(plugin).delegation.delegator.runners.has(session.id)) menu.addItem(mi => mi.setTitle(t("停止执行 · {title}", { title })).onClick(() => resolveKernelContext(plugin).journal.cancelJob(session.id)));
-    else if (session.handoff && !session.sid && activeJob(session)) menu.addItem(mi => mi.setTitle(t("取消交接 · {title}", { title })).onClick(() => resolveKernelContext(plugin).journal.cancelJob(session.id)));
-    menu.addSeparator();
+    if (!(skipViewSids && session.sid && skipViewSids.has(session.sid))) {
+      add((mi) => mi.setTitle(t("查看正文与保存对话 · {title}", { title })).setDisabled(!session.sid).onClick(() => ctx.delegation.openConversation(session)));
+    }
+    if (canOpenClient(session)) add((mi) => mi.setTitle(t("在客户端打开 · {title}", { title })).setDisabled(!session.sid || (hasAgentCapability(session.agent, "waitDesktopUntilDone") && activeJob(session))).onClick(() => ctx.delegation.openClientSession(session)));
+    if (activeJob(session) && ctx.delegation.delegator.runners.has(session.id)) add((mi) => mi.setTitle(t("停止执行 · {title}", { title })).onClick(() => ctx.journal.cancelJob(session.id)));
+    else if (session.handoff && !session.sid && activeJob(session)) add((mi) => mi.setTitle(t("取消交接 · {title}", { title })).onClick(() => ctx.journal.cancelJob(session.id)));
+    if (!compactRedelegate) menu?.addSeparator?.();
   }
   const prevCwd = sessions.find((s) => s?.cwd && folderExists(s.cwd))?.cwd || "";
   const lastSession = sessions.at(-1);
@@ -557,7 +568,57 @@ export async function taskActions(plugin, path, line, event) {
     prevCwd,
     prevState: lastSession?.state || "",
   };
-  for (const agent of AGENT_ORDER.filter(a => resolveKernelContext(plugin).tracking.agentEnabled(a) && canDelegateDrop(a))) menu.addItem(mi => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}), handoffMeta })));
+  const enabledAgents = AGENT_ORDER.filter((a) => ctx.tracking.agentEnabled(a) && canDelegateDrop(a));
+  if (compactRedelegate) {
+    if (enabledAgents.length) {
+      add((mi) => {
+        mi.setTitle(t("重新委派（新会话）")).setIcon("refresh-cw");
+        const sub = typeof mi.setSubmenu === "function" ? mi.setSubmenu() : null;
+        if (!sub) {
+          mi.onClick(() => ctx.delegation.taskActions(path, block.start));
+          return;
+        }
+        for (const agent of enabledAgents) {
+          sub.addItem((entry) => entry
+            .setTitle(AGENTS[agent].name)
+            .onClick(() => ctx.delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}), handoffMeta })));
+        }
+      });
+    }
+  } else {
+    for (const agent of enabledAgents) {
+      add((mi) => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => ctx.delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}), handoffMeta })));
+    }
+  }
+}
+
+export async function taskActions(plugin, path, line, event) {
+  const ctx = resolveKernelContext(plugin);
+  const sourceView = ctx.host.sourceViewForPath(path);
+  let text;
+  if (sourceView?.editor) {
+    text = sourceView.editor.getValue();
+  } else {
+    try { text = await ctx.host.readNote(path); } catch { return; }
+  }
+  const lines = text.split(/\r?\n/);
+  const owned = owningSessionTask(plugin, path, lines, line, { includeRecords: true });
+  const targetLine = owned ? owned.line : line;
+  const block = owned?.block || blockAt(lines, targetLine);
+  if (!block) return;
+  const view = sourceView || ctx.host.viewForPath(path);
+  const sessions = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, block.start, lines);
+  const menu = new Menu();
+  populateTaskSessionItems(plugin, (build) => menu.addItem(build), {
+    path,
+    lines,
+    block,
+    sessions,
+    sourceView,
+    compactRedelegate: false,
+    menu,
+    questionLine: line,
+  });
   if ((process.platform === "win32" || process.platform === "linux") && resolveKernelContext(plugin).tracking.agentEnabled("teleagent")) {
     // Linux 后端目前只做到“填入 + 提示手动提交”，菜单文案不能承诺自动发送。
     const dispatchLabel = process.platform === "linux"
@@ -783,7 +844,7 @@ export async function recordRowMenu(plugin, event, { path, line } = {}) {
       .onClick(() => resolveKernelContext(plugin).delegation.toggleRecordPin(path, line)));
     menu.addSeparator();
   }
-  resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, path, line);
+  resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, path, line, null, { lines });
   menu.showAtMouseEvent(event);
   return menu;
 }
@@ -798,9 +859,28 @@ export function delegateModelLabel(plugin, id = "") {
   return model.value === "" ? t("CLI 默认") : model.name;
 }
 
-export function addDelegateMenuItems(plugin, menu, path, line, addItem = null) {
+export function addDelegateMenuItems(plugin, menu, path, line, addItem = null, opts = {}) {
+  const ctx = resolveKernelContext(plugin);
   const add = addItem || ((build) => menu.addItem(build));
-  const primary = resolveKernelContext(plugin).tracking.defaultTarget();
+  if (Array.isArray(opts?.lines)) {
+    const owned = owningSessionTask(plugin, path, opts.lines, line, { includeRecords: true });
+    if (owned) {
+      const sourceView = opts.editor ? { editor: opts.editor } : ctx.host.sourceViewForPath(path);
+      populateTaskSessionItems(plugin, add, {
+        path,
+        lines: opts.lines,
+        block: owned.block,
+        sessions: owned.sessions,
+        sourceView,
+        skipViewSids: opts.skipViewSids || null,
+        compactRedelegate: true,
+        menu,
+        questionLine: line,
+      });
+      return;
+    }
+  }
+  const primary = ctx.tracking.defaultTarget();
   const modelName = resolveKernelContext(plugin).delegation.delegateModelLabel(resolveKernelContext(plugin).tracking.defaultModel(primary));
   add((item) => item
     .setTitle(t("委派（{agent} · {model}）", { agent: AGENTS[primary]?.short || primary, model: modelName }))

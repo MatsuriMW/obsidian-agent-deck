@@ -132,7 +132,9 @@ test("agent-registry supports declarative capability queries and Open-Closed reg
   assert.deepEqual(acpAgents(), ["dsh", "opencode", "hermes", "minimax", "cursor", "trae", "kimicode", "gemini"]);
   assert.ok(cliHandoffAgents().includes("workbuddy"));
   assert.equal(canContinueInApp("dsh"), true);
-  assert.equal(canContinueInApp("codex"), false);
+  assert.equal(canContinueInApp("claude"), true);
+  assert.equal(canContinueInApp("codex"), true);
+  assert.equal(canContinueInApp("workbuddy"), false);
   assert.deepEqual(archiveCapableAgents(), ["claude", "codex", "hermes", "minimax", "t3code", "cindy", "orca", "kimicode"]);
   assert.deepEqual(permissionCapableAgents(), ["claude", "qoder"]);
 

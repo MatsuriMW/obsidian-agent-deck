@@ -6,8 +6,53 @@ import { EFFORTS } from "../constants.js";
 import { JOURNAL_PROVIDERS, fetchAgyModels } from "../llm.js";
 import { t } from "../i18n.js";
 
+function bindSummaryActionGuard(el) {
+  el.addEventListener?.("click", (event) => {
+    if (event?.target?.closest?.("button")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+}
+
 export function createSettingsCard(parent, title, sub, renderRight = null, opts = null, onToc = null) {
-  const c = parent.createDiv({ cls: "ad-card" });
+  const col = opts?.collapsible && typeof opts.collapsible === "object" ? opts.collapsible : null;
+  if (col) {
+    const d = parent.createEl("details", {
+      cls: "ad-card ad-card--collapsible" + (opts?.cls ? " " + opts.cls : ""),
+    });
+    if (col.key && d.dataset) d.dataset.section = col.key;
+    const subOpen = col.subOpen || opts?.subOpen || null;
+    const isForced = Boolean(col.forceOpen);
+    d.open = isForced ? true : (subOpen?.[col.key] ?? Boolean(col.defaultOpen));
+    d.ontoggle = () => {
+      if (!isForced && d.isConnected && subOpen && col.key) subOpen[col.key] = d.open;
+    };
+    if (onToc && title && opts?.toc !== false) {
+      onToc(d, opts?.tocLabel || title);
+    }
+    if (title) {
+      const h = d.createEl("summary", {
+        cls: "ad-card__head ad-card__head--toggle" + (renderRight ? " ad-card__head--bar" : ""),
+      });
+      const textWrap = h.createDiv({ cls: "ad-card__head-text" });
+      const titleEl = textWrap.createDiv({ cls: "ad-card__title" });
+      titleEl.createSpan({ text: title });
+      if (col.count !== undefined && col.count !== null) {
+        titleEl.createSpan({ cls: "ad-subdetails__count", text: String(col.count) });
+      }
+      if (sub) textWrap.createDiv({ cls: "ad-card__sub", text: sub });
+      if (renderRight) {
+        const actionsEl = h.createDiv({ cls: "ad-card__head-actions" });
+        bindSummaryActionGuard(actionsEl);
+        renderRight(actionsEl, h, d);
+      }
+    }
+    const body = d.createDiv({ cls: "ad-card__body" });
+    body._details = d;
+    return body;
+  }
+  const c = parent.createDiv({ cls: "ad-card" + (opts?.cls ? " " + opts.cls : "") });
   if (onToc && title && opts?.toc !== false) {
     onToc(c, opts?.tocLabel || title);
   }
@@ -21,15 +66,56 @@ export function createSettingsCard(parent, title, sub, renderRight = null, opts 
   return c;
 }
 
-export function createSubDetails(parent, subOpen, key, title, defaultOpen = false, tocCallback = null) {
-  const d = parent.createEl("details", { cls: "ad-subdetails" });
-  d.dataset.section = key;
-  d.open = subOpen[key] ?? defaultOpen;
-  d.ontoggle = () => { if (d.isConnected) subOpen[key] = d.open; };
+export function createSubDetails(parent, subOpen, key, title, defaultOpen = false, tocCallback = null, opts = null) {
+  const d = parent.createEl("details", {
+    cls: "ad-subdetails" + (opts?.cls ? " " + opts.cls : ""),
+  });
+  if (d.dataset) d.dataset.section = key;
+  const isForced = Boolean(opts?.forceOpen);
+  d.open = isForced ? true : (subOpen[key] ?? defaultOpen);
+  d.ontoggle = () => {
+    if (!isForced && d.isConnected) subOpen[key] = d.open;
+  };
   if (tocCallback) tocCallback(d);
-  const sum = d.createEl("summary", { cls: "ad-subdetails__head" });
-  sum.createSpan({ text: title });
-  return d.createDiv({ cls: "ad-subdetails__body" });
+  const hasSub = Boolean(opts?.sub);
+  const hasRight = typeof opts?.renderRight === "function";
+  const hasCount = opts?.count !== undefined && opts?.count !== null;
+  let sumCls = "ad-subdetails__head";
+  if (hasRight) sumCls += " ad-subdetails__head--bar";
+  if (hasSub) sumCls += " ad-subdetails__head--stack";
+  const sum = d.createEl("summary", { cls: sumCls });
+  let countEl = null;
+  if (hasSub) {
+    const titleWrap = sum.createDiv({ cls: "ad-subdetails__titlewrap" });
+    const titleLine = titleWrap.createDiv({ cls: "ad-subdetails__titleline" });
+    titleLine.createSpan({ cls: opts?.titleCls || "ad-subdetails__title", text: title });
+    if (hasCount) {
+      countEl = titleLine.createSpan({
+        cls: "ad-subdetails__count" + (opts?.countCls ? " " + opts.countCls : ""),
+        text: String(opts.count),
+      });
+    }
+    titleWrap.createDiv({ cls: "ad-subdetails__sub", text: opts.sub });
+  } else {
+    sum.createSpan({ ...(opts?.titleCls ? { cls: opts.titleCls } : {}), text: title });
+    if (hasCount) {
+      countEl = sum.createSpan({
+        cls: "ad-subdetails__count" + (opts?.countCls ? " " + opts.countCls : ""),
+        text: String(opts.count),
+      });
+    }
+  }
+  if (hasRight) {
+    const actionsEl = sum.createDiv({
+      cls: "ad-subdetails__actions" + (opts?.actionsCls ? " " + opts.actionsCls : ""),
+    });
+    bindSummaryActionGuard(actionsEl);
+    opts.renderRight(actionsEl, sum, d);
+  }
+  const body = d.createDiv({ cls: "ad-subdetails__body" });
+  body._details = d;
+  body._countEl = countEl;
+  return body;
 }
 
 export function createSettingRow(parent, name, desc, right) {
@@ -162,14 +248,20 @@ export function renderApiCredentialsAndEffort(tab, parent, { showApi, showEffort
   }
 }
 
-export function renderClientWikiHint(parent) {
-  const url = t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models");
+export function renderClientWikiHint(parent, onOpen = null) {
+  const url = encodeURI(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Supported-Agents-and-Models#三全部-22-家内置-agent--自定义-acp-能力矩阵"));
   const hint = parent.createDiv({ cls: "ad-hint ad-client-wiki-hint" });
   hint.createSpan({ text: t("部分客户端（主要是一些国内客户端）不支持委派，部分客户端有一些前置的安装或开关配置需求，具体可查看 ") });
-  hint.createEl("a", {
+  const link = hint.createEl("a", {
     cls: "external-link",
     text: t("GitHub Wiki（支持列表与前置要求）"),
     href: url,
     attr: { href: url, target: "_blank", rel: "noopener noreferrer" },
   });
+  if (typeof onOpen === "function") {
+    link.onclick = (event) => {
+      event?.preventDefault?.();
+      onOpen(url);
+    };
+  }
 }

@@ -42,12 +42,17 @@ export default {
   "Codex 未确认指定模型，任务未发送": "Codex did not confirm the requested model; the task was not sent",
   "Codex 请求失败": "Codex request failed",
   "Codex 首轮{status}": "Codex first turn {status}",
+  "Codex 续聊{status}": "Codex follow-up {status}",
   "未完成": "did not complete",
   "Codex 连接已结束": "Codex connection ended",
   "Agent Deck 首轮不处理交互请求，请在 Codex Desktop 继续":
     "Agent Deck handles no interactive requests during the first turn — continue in Codex Desktop",
+  "Agent Deck 续聊不处理交互请求，请在 Codex Desktop 继续":
+    "Agent Deck does not handle interactive requests during follow-up; please continue in Codex Desktop",
   "首轮需要审批或交互，请在打开的 Codex Desktop 会话中继续":
     "The first turn needs an approval or input — continue in the Codex Desktop session that just opened",
+  "这一轮需要审批或交互，请在 Codex Desktop 继续":
+    "This turn requires approval or interaction; please continue in Codex Desktop",
 
   // conversation.js — archiving the conversation body
   "请等当前这一轮结束后再归档": "Wait for the current turn to finish before archiving",

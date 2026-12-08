@@ -344,7 +344,15 @@ export class Delegator {
     }
     Object.assign(job, { state: "starting", startedAt: Date.now(), endedAt: 0, error: "", result: "", lastText: "", step: "", resultWritten: false, awaitingReply: false });
     this.saveJobs(); this.refreshUI();
-    const runner = createDelegationRunner(session.agent, this, job, getRunnerClasses());
+    const runner = createDelegationRunner(
+      session.agent,
+      this,
+      job,
+      getRunnerClasses(),
+      session.agent === "codex"
+        ? () => (job.destination === "background" ? undefined : openSession(this.plugin, "codex", job.sessionId, job.app || "vscode"))
+        : undefined,
+    );
     this.runners.set(job.id, runner);
     await runner.start({ sessionId: sid, prompt, cwd: job.cwd, ...(job.model ? { model: job.model } : {}), ...(job.effort ? { effort: job.effort } : {}) });
     return job;

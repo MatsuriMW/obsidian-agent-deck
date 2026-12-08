@@ -19,7 +19,9 @@ import { agentIcon, setLucide } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { aiRecordDisplayExtension } from "./record-display.js";
 import { taskBoardExtension } from "./fractal-board.js";
-import { executionStatus, agentDropMeta } from "./workflow.js";
+import { activeJob, executionStatus, agentDropMeta } from "./workflow.js";
+import { ANSWER_RE, latestWrittenAnswer } from "./thread-replies.js";
+import { owningSessionTask } from "./delegation-payload.js";
 import { AGENTS, fmtDur, fmtTok, truncate } from "./constants.js";
 import { isPrimaryMod } from "./host-bridge.js";
 import { formatTaskMetricsTooltip } from "./task-metrics.js";
@@ -196,6 +198,58 @@ class PillWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+class SendAnswerWidget extends WidgetType {
+  constructor(plugin, path, line) {
+    super();
+    this.plugin = plugin;
+    this.path = path;
+    this.line = line;
+  }
+  eq(other) { return other.path === this.path && other.line === this.line; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.classList.add("ad-answer-send");
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-label", tr("发送已写回答并继续"));
+    el.title = tr("发送已写回答并继续");
+    const ico = el.appendChild(document.createElement("span"));
+    ico.classList.add("ad-answer-send__ico");
+    ico.setAttribute("aria-hidden", "true");
+    setLucide(ico, "send");
+    const label = el.appendChild(document.createElement("span"));
+    label.classList.add("ad-answer-send__label");
+    label.textContent = tr("发送并继续");
+    let sending = false;
+    const sendNow = () => {
+      if (sending) return;
+      sending = true;
+      el.classList.add("is-busy");
+      label.textContent = tr("正在发送…");
+      Promise.resolve(resolveKernelContext(this.plugin).delegation.submitWrittenReply(this.path, null, { line: this.line }))
+        .finally(() => {
+          sending = false;
+          el.classList.remove("is-busy");
+          label.textContent = tr("发送并继续");
+        });
+    };
+    el.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      sendNow();
+    });
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      sendNow();
+    });
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
 const PROG_BAR_WIDTH = 20;
 
 function paintLineProgress(el, info) {
@@ -354,6 +408,7 @@ export function buildDecorations(view, plugin, {
   DecorationClass = Decoration,
   GripClass = GripWidget,
   PillClass = PillWidget,
+  AnswerSendClass = SendAnswerWidget,
 } = {}) {
   const builder = new BuilderClass();
   const info = view.state.field(resolveKernelContext(plugin).host.editorInfoField, false);
@@ -403,10 +458,32 @@ export function buildDecorations(view, plugin, {
           const widget = new PillClass(plugin, path, n, state);
           builder.add(line.to, line.to, DecorationClass.widget({ widget, side: 1, block: false }));
         }
+        let showAnswerSend = false;
+        const delegation = resolveKernelContext(plugin).delegation;
+        if (
+          Array.isArray(map?.lines)
+          && ANSWER_RE.test(text)
+          && typeof delegation?.sessionsAtTask === "function"
+          && typeof delegation?.canContinueSession === "function"
+        ) {
+          const owned = owningSessionTask(plugin, path, map.lines, n);
+          if (owned?.sessions?.length) {
+            const continuable = owned.sessions.filter((s) => delegation.canContinueSession(s));
+            if (continuable.length && continuable.every((s) => !activeJob(s))) {
+              const written = latestWrittenAnswer(map.lines, owned.block);
+              if (written && written.question && written.line === n && !written.hasResultAfter) {
+                showAnswerSend = true;
+              }
+            }
+          }
+        }
+        if (showAnswerSend) {
+          builder.add(line.to, line.to, DecorationClass.widget({ widget: new AnswerSendClass(plugin, path, n), side: 1, block: false }));
+        }
         // 光标所在的段落都出委派箭头：任务行、AI 记录行（💬 / ⏱ / 🔗 回传日志）、普通段落一视同仁，
         // 顶层的 AI 记录父行也照给。RangeSetBuilder 要求按 from/side 递增加入：行尾小图标与折叠/视图切换按钮（side 1..4）
         // 紧跟标题文字同行显示，全宽进度条或后台进度块置于最后（side: 6）单独换落下一行，避免把标题小箭头挤到下一行。
-        if (n === cursorLine && resolveKernelContext(plugin).host.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
+        if (n === cursorLine && !showAnswerSend && resolveKernelContext(plugin).host.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
           builder.add(line.to, line.to, DecorationClass.widget({ widget: new GripClass(plugin, path, n, text), side: 1, block: false }));
         }
         if (prog) {

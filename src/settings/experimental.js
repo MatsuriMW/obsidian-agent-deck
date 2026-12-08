@@ -241,14 +241,47 @@ export function renderMemoryMcpCard(tab, body) {
 
   if (p.vaultPath && core?.listMcpClients && core?.installMcpClient && core?.uninstallMcpClient) {
     const mcpScript = mcpPaths.mcpScript || "";
-    const clientsWrap = mcpCard.createDiv({ cls: "ad-mcp-clients" });
-    tab.registerToc(clientsWrap, t("本机客户端接入"));
-    const headRow = clientsWrap.createDiv({ cls: "ad-mcp-clients__head" });
-    headRow.createSpan({ cls: "ad-mcp-clients__title", text: t("本机客户端一键接入") });
-    const headBtns = headRow.createDiv({ cls: "ad-btnrow ad-mcp-clients__tools" });
-    handshakeStatus = clientsWrap.createDiv({ cls: "ad-hint ad-mcp-handshake" });
+    const clientsBody = tab.subDetails(mcpCard, "mcp-clients", t("本机客户端一键接入"), false, t("本机客户端接入"), {
+      cls: "ad-mcp-clients",
+      count: "",
+      renderRight: (headBtns, _sum, detailsEl) => {
+        tab.bigButton(headBtns, t("检测握手"), async () => {
+          if (!core.verifyMcpHandshake) return;
+          detailsEl.open = true;
+          tab.subOpen["mcp-clients"] = true;
+          const toolsMode = mcpCfg.toolsMode;
+          const allowWrite = mcpAllowWrite;
+          const pending = { toolsMode, allowWrite, result: null };
+          tab._memoryMcpHandshake = pending;
+          renderHandshake();
+          let res;
+          try {
+            await p.saveSettings();
+            if (tab._memoryMcpHandshake !== pending) return;
+            res = core.verifyMcpHandshake({ mcpScript, vaultPath: p.vaultPath, allowWrite, toolsMode, configDir: cfgDir });
+          } catch (error) {
+            res = { ok: false, error: error?.message || String(error) };
+          }
+          if (tab._memoryMcpHandshake !== pending) return;
+          pending.result = res;
+          renderHandshake();
+        }, "ad-btn--compact");
+        tab.bigButton(headBtns, t("同步已接入客户端"), () => {
+          const outdated = core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir })
+            .filter((c) => c.installed && c.status === "outdated");
+          if (!outdated.length) return new Notice(t("已接入客户端均为最新配置"));
+          let count = 0;
+          for (const c of outdated) {
+            try { core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }); count++; } catch { /* reported on row */ }
+          }
+          new Notice(t("已同步更新 {n} 个客户端 MCP 配置", { n: count }));
+          renderClients();
+        }, "ad-btn--compact");
+      },
+    });
+    handshakeStatus = clientsBody.createDiv({ cls: "ad-hint ad-mcp-handshake" });
     renderHandshake();
-    const rowsEl = clientsWrap.createDiv({ cls: "ad-mcp-clients__list" });
+    const rowsEl = clientsBody.createDiv({ cls: "ad-mcp-clients__list" });
 
     const statusTextFor = (c) => {
       if (c.status === "error") return t("配置异常");
@@ -257,68 +290,44 @@ export function renderMemoryMcpCard(tab, body) {
       return c.detected ? t("未接入") : t("未检测到");
     };
 
-    renderClients = () => renderIntegrationClientList(
-      rowsEl,
-      core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }),
-      {
-        statusText: statusTextFor,
-        installLabel: (c) => (c.installed ? t("更新配置") : t("一键接入")),
-        install: (c) => core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }),
-        installOk: (res) => t("{name} 已写入 MCP 配置（{hint}）", { name: res.label, hint: t(res.restartHint) }),
-        installErr: (error) => t("写入 MCP 配置失败：{error}", { error }),
-        uninstallLabel: t("断开"),
-        uninstall: (c) => core.uninstallMcpClient(c.id),
-        uninstallOk: (_res, c) => t("已从 {name} 移除 MCP 配置", { name: c.label }),
-        uninstallErr: (error) => t("移除 MCP 配置失败：{error}", { error }),
-        onReload: () => renderClients(),
-      },
-    );
-
-    tab.bigButton(headBtns, t("检测握手"), async () => {
-      if (!core.verifyMcpHandshake) return;
-      const toolsMode = mcpCfg.toolsMode;
-      const allowWrite = mcpAllowWrite;
-      const pending = { toolsMode, allowWrite, result: null };
-      tab._memoryMcpHandshake = pending;
-      renderHandshake();
-      let res;
-      try {
-        await p.saveSettings();
-        if (tab._memoryMcpHandshake !== pending) return;
-        res = core.verifyMcpHandshake({ mcpScript, vaultPath: p.vaultPath, allowWrite, toolsMode, configDir: cfgDir });
-      } catch (error) {
-        res = { ok: false, error: error?.message || String(error) };
+    renderClients = () => {
+      const items = core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir });
+      if (clientsBody._countEl) {
+        const connected = items.filter((c) => c.status === "connected").length;
+        clientsBody._countEl.textContent = items.length ? t("已接入 {n} / {total}", { n: connected, total: items.length }) : "0";
       }
-      if (tab._memoryMcpHandshake !== pending) return;
-      pending.result = res;
-      renderHandshake();
-    }, "ad-btn--compact");
-    tab.bigButton(headBtns, t("同步已接入客户端"), () => {
-      const outdated = core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir })
-        .filter((c) => c.installed && c.status === "outdated");
-      if (!outdated.length) return new Notice(t("已接入客户端均为最新配置"));
-      let count = 0;
-      for (const c of outdated) {
-        try { core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }); count++; } catch { /* reported on row */ }
-      }
-      new Notice(t("已同步更新 {n} 个客户端 MCP 配置", { n: count }));
-      renderClients();
-    }, "ad-btn--compact");
+      renderIntegrationClientList(
+        rowsEl,
+        items,
+        {
+          statusText: statusTextFor,
+          installLabel: (c) => (c.installed ? t("更新配置") : t("一键接入")),
+          install: (c) => core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }),
+          installOk: (res) => t("{name} 已写入 MCP 配置（{hint}）", { name: res.label, hint: t(res.restartHint) }),
+          installErr: (error) => t("写入 MCP 配置失败：{error}", { error }),
+          uninstallLabel: t("断开"),
+          uninstall: (c) => core.uninstallMcpClient(c.id),
+          uninstallOk: (_res, c) => t("已从 {name} 移除 MCP 配置", { name: c.label }),
+          uninstallErr: (error) => t("移除 MCP 配置失败：{error}", { error }),
+          onReload: () => renderClients(),
+        },
+      );
+    };
 
     renderClients();
   }
 
   if (p.vaultPath && core?.listRecallHookClients && core?.installRecallHook && core?.uninstallRecallHook) {
     const queryScript = mcpPaths.mqScript || "";
-    const hooksWrap = mcpCard.createDiv({ cls: "ad-mcp-clients ad-recall-hooks" });
-    tab.registerToc(hooksWrap, t("自动召回 Hook"));
-    const hookHead = hooksWrap.createDiv({ cls: "ad-mcp-clients__head" });
-    hookHead.createSpan({ cls: "ad-mcp-clients__title", text: t("DeepSeek Harness 自动召回 Hook（实验性）") });
-    hooksWrap.createDiv({
+    const hooksBody = tab.subDetails(mcpCard, "recall-hooks", t("DeepSeek Harness 自动召回 Hook（实验性）"), false, t("自动召回 Hook"), {
+      cls: "ad-mcp-clients ad-recall-hooks",
+      count: "",
+    });
+    hooksBody.createDiv({
       cls: "ad-field__desc",
       text: t("仅对 DeepSeek Harness（Desktop / ACP）开放实验，其他外部 Agent 已关闭。开启后在每轮开始自动注入常驻画像并静默召回 Top 3 相关记忆。"),
     });
-    const hookRowsEl = hooksWrap.createDiv({ cls: "ad-mcp-clients__list" });
+    const hookRowsEl = hooksBody.createDiv({ cls: "ad-mcp-clients__list" });
 
     const hookStatusTextFor = (c) => {
       if (c.status === "error") return t("配置异常");
@@ -327,22 +336,29 @@ export function renderMemoryMcpCard(tab, body) {
       return c.detected ? t("未开启") : t("未检测到");
     };
 
-    const renderHooks = () => renderIntegrationClientList(
-      hookRowsEl,
-      core.listRecallHookClients({ vaultPath: p.vaultPath, queryScript, configDir: cfgDir }),
-      {
-        statusText: hookStatusTextFor,
-        installLabel: (c) => (c.installed ? t("更新 Hook") : t("开启 Hook")),
-        install: (c) => core.installRecallHook(c.id, { vaultPath: p.vaultPath, queryScript, configDir: cfgDir }),
-        installOk: (res) => t("{name} 已开启自动召回 Hook（{hint}）", { name: res.label, hint: t(res.restartHint) }),
-        installErr: (error) => t("开启 Hook 失败：{error}", { error }),
-        uninstallLabel: t("关闭 Hook"),
-        uninstall: (c) => core.uninstallRecallHook(c.id),
-        uninstallOk: (_res, c) => t("已从 {name} 关闭自动召回 Hook", { name: c.label }),
-        uninstallErr: (error) => t("关闭 Hook 失败：{error}", { error }),
-        onReload: () => renderHooks(),
-      },
-    );
+    const renderHooks = () => {
+      const items = core.listRecallHookClients({ vaultPath: p.vaultPath, queryScript, configDir: cfgDir });
+      if (hooksBody._countEl) {
+        const connected = items.filter((c) => c.status === "connected").length;
+        hooksBody._countEl.textContent = items.length ? t("已开启 {n} / {total}", { n: connected, total: items.length }) : "0";
+      }
+      renderIntegrationClientList(
+        hookRowsEl,
+        items,
+        {
+          statusText: hookStatusTextFor,
+          installLabel: (c) => (c.installed ? t("更新 Hook") : t("开启 Hook")),
+          install: (c) => core.installRecallHook(c.id, { vaultPath: p.vaultPath, queryScript, configDir: cfgDir }),
+          installOk: (res) => t("{name} 已开启自动召回 Hook（{hint}）", { name: res.label, hint: t(res.restartHint) }),
+          installErr: (error) => t("开启 Hook 失败：{error}", { error }),
+          uninstallLabel: t("关闭 Hook"),
+          uninstall: (c) => core.uninstallRecallHook(c.id),
+          uninstallOk: (_res, c) => t("已从 {name} 关闭自动召回 Hook", { name: c.label }),
+          uninstallErr: (error) => t("关闭 Hook 失败：{error}", { error }),
+          onReload: () => renderHooks(),
+        },
+      );
+    };
     renderHooks();
   }
 

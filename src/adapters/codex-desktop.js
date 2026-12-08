@@ -42,12 +42,21 @@ export class CodexDesktopRunner {
       this.send({ id, method, params });
     });
   }
-  async start({ prompt }) {
+  async start({ prompt, sessionId = "", cwd = "", model = "", effort = "" }) {
     try {
-      this.job.conversation = [{ role: "user", text: prompt, at: Date.now() }];
-      const cfg = this.d.settings.delegate.codex;
+      const isFollowUp = Boolean(sessionId);
+      this.isFollowUp = isFollowUp;
+      this.messages.clear();
+      if (cwd) this.job.cwd = cwd;
+      if (isFollowUp) {
+        this.job.conversation ||= [];
+        this.job.conversation.push({ role: "user", text: prompt, at: Date.now() });
+      } else {
+        this.job.conversation = [{ role: "user", text: prompt, at: Date.now() }];
+      }
+      const cfg = this.d.settings.delegate.codex || {};
       this.child = spawnCli(codexDesktopBinary(cfg.path), ["app-server"], { cwd: this.job.cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
-      this.trace?.recordFrame("codex.spawn", "app-server");
+      this.trace?.recordFrame("codex.spawn", isFollowUp ? "app-server:resume" : "app-server");
       this.closed = new Promise(resolve => this.child.once("close", resolve));
       this.child.on("error", error => this.finish("error", error.message));
       this.child.stdin.on("error", error => { if (!this.finished) this.finish("error", error.message); });
@@ -61,24 +70,48 @@ export class CodexDesktopRunner {
       });
       await this.request("initialize", { clientInfo: { name: "agent_deck", version: "1.4.2" }, capabilities: { experimentalApi: true } });
       this.send({ method: "initialized" });
-      const projectId = await this.attachProject();
-      const hasModel = Boolean(this.job.model && this.job.model !== "codex-default");
-      const result = await this.request("thread/start", {
-        ...(hasModel ? { model: this.job.model } : {}),
-        cwd: this.job.cwd, ephemeral: false,
-        sandbox: sandboxFor(this.job.permission, cfg.sandbox || "workspace-write"), approvalPolicy: "on-request",
-        ...(projectId ? { projectId } : {}),
-        config: { model_reasoning_effort: this.job.effort },
-      });
-      if (!result.thread?.id || (hasModel && result.model !== this.job.model)) throw new Error(t("Codex 未确认指定模型，任务未发送"));
-      this.job.app = "vscode";
-      this.job.state = "running";
-      this.d.onSession(this.job, result.thread.id);
-      await this.request("thread/name/set", { threadId: result.thread.id, name: this.job.name });
+      const effectiveModel = model !== "" ? model : (this.job.model || "");
+      const hasModel = Boolean(effectiveModel && effectiveModel !== "codex-default");
+      const effectiveEffort = effort !== "" ? effort : (this.job.effort || "");
+      let threadId = sessionId;
+      if (isFollowUp) {
+        const resumed = await this.request("thread/resume", {
+          threadId: sessionId,
+          ...(this.job.cwd ? { cwd: this.job.cwd } : {}),
+          ...(hasModel ? { model: effectiveModel } : {}),
+          sandbox: sandboxFor(this.job.permission, cfg.sandbox || "workspace-write"),
+          approvalPolicy: "on-request",
+          ...(effectiveEffort ? { config: { model_reasoning_effort: effectiveEffort } } : {}),
+        });
+        threadId = resumed?.thread?.id || sessionId;
+        if (hasModel && resumed?.model && resumed.model !== effectiveModel) {
+          throw new Error(t("Codex 未确认指定模型，任务未发送"));
+        }
+        this.job.app = this.job.app || "vscode";
+        this.job.state = "running";
+        this.job.step = t("续聊发送中…");
+        if (!this.job.sessionId) this.d.onSession(this.job, threadId);
+        this.job.sessionId = threadId;
+      } else {
+        const projectId = await this.attachProject();
+        const result = await this.request("thread/start", {
+          ...(hasModel ? { model: effectiveModel } : {}),
+          cwd: this.job.cwd, ephemeral: false,
+          sandbox: sandboxFor(this.job.permission, cfg.sandbox || "workspace-write"), approvalPolicy: "on-request",
+          ...(projectId ? { projectId } : {}),
+          config: { model_reasoning_effort: effectiveEffort },
+        });
+        if (!result.thread?.id || (hasModel && result.model !== effectiveModel)) throw new Error(t("Codex 未确认指定模型，任务未发送"));
+        threadId = result.thread.id;
+        this.job.app = "vscode";
+        this.job.state = "running";
+        this.d.onSession(this.job, threadId);
+        await this.request("thread/name/set", { threadId, name: this.job.name });
+      }
       const started = await this.request("turn/start", {
-        threadId: result.thread.id,
-        ...(hasModel ? { model: this.job.model } : {}),
-        effort: this.job.effort,
+        threadId,
+        ...(hasModel ? { model: effectiveModel } : {}),
+        ...(effectiveEffort ? { effort: effectiveEffort } : {}),
         input: [{ type: "text", text: prompt }],
       });
       this.turnId = started.turn?.id;
@@ -120,8 +153,21 @@ export class CodexDesktopRunner {
     }
     if (this.finished) return;
     if (message.id != null && message.method) {
-      this.send({ id: message.id, error: { code: -32601, message: t("Agent Deck 首轮不处理交互请求，请在 Codex Desktop 继续") } });
-      this.finish("error", t("首轮需要审批或交互，请在打开的 Codex Desktop 会话中继续"));
+      this.send({
+        id: message.id,
+        error: {
+          code: -32601,
+          message: this.isFollowUp
+            ? t("Agent Deck 续聊不处理交互请求，请在 Codex Desktop 继续")
+            : t("Agent Deck 首轮不处理交互请求，请在 Codex Desktop 继续"),
+        },
+      });
+      this.finish(
+        "error",
+        this.isFollowUp
+          ? t("这一轮需要审批或交互，请在 Codex Desktop 继续")
+          : t("首轮需要审批或交互，请在打开的 Codex Desktop 会话中继续"),
+      );
       return;
     }
     const params = message.params;
@@ -134,7 +180,10 @@ export class CodexDesktopRunner {
     if (message.method === "turn/started") this.turnId = params.turn?.id;
     if (message.method === "turn/completed") {
       if (params.turn?.status === "completed") this.finish("done");
-      else this.finish("error", params.turn?.error?.message || t("Codex 首轮{status}", { status: params.turn?.status || t("未完成") }));
+      else {
+        const status = params.turn?.status || t("未完成");
+        this.finish("error", params.turn?.error?.message || (this.isFollowUp ? t("Codex 续聊{status}", { status }) : t("Codex 首轮{status}", { status })));
+      }
     }
   }
   async finish(state, error = "") {
@@ -157,7 +206,7 @@ export class CodexDesktopRunner {
       clearTimeout(kill); this.reader?.close();
     }
     // Release the session before Desktop resumes it to avoid concurrent writers.
-    if (this.job.sessionId && state !== "cancelled") {
+    if (this.job.sessionId && state !== "cancelled" && typeof this.openDesktop === "function") {
       try { await this.openDesktop(); }
       catch (error) { this.job.desktopError = error.message; this.d.saveJobs(); }
     }

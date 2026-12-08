@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
+import { writeMockNodeBin, rmDirSafe } from "./helpers/mock-cli.mjs";
 import { normalizeProjectFolder } from "../src/project-folders.js";
 import { AGENT_ORDER, dayKey } from "../src/constants.js";
 import * as J from "../src/journal.js";
@@ -61,6 +62,7 @@ const obsidianStub = `
 export class Plugin {
   constructor() { this.cleanups = []; }
   register(fn) { this.cleanups.push(fn); }
+  registerEvent(ev) { return ev; }
   registerView() {}
   addRibbonIcon() {}
   addSettingTab() {}
@@ -82,14 +84,16 @@ export class Modal {
   onClose() {}
 }
 export class Menu {
-  constructor() { this.items = []; }
+  constructor() { this.items = []; this.sections = ["action"]; }
   addItem(fn) {
     const mi = {
-      title: "", disabled: false, icon: "", handler: null,
+      title: "", disabled: false, icon: "", section: "", submenu: null, handler: null,
       setTitle(t) { this.title = t; return this; },
       setIcon(i) { this.icon = i; return this; },
       setDisabled(d) { this.disabled = !!d; return this; },
       setChecked() { return this; },
+      setSection(s) { this.section = s; return this; },
+      setSubmenu() { this.submenu = new Menu(); return this.submenu; },
       onClick(fn2) { this.handler = fn2; return this; },
     };
     fn(mi);
@@ -145,6 +149,9 @@ const M = await loadPluginBundle(`
   export { Delegator, findDraftLink } from "./src/delegation.js";
   export { applyStatusChoice } from "./src/task-status.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";
+  export { buildDecorations } from "./src/editor.js";
+  export { registerPluginMenus } from "./src/plugin-commands.js";
+  export { recordRowMenu } from "./src/note-delegation.js";
 `, { obsidianStub, cmStub });
 
 function makeVaultEnv(initialNotes = {}) {
@@ -183,6 +190,7 @@ function makePlugin(env, { leaves = [], activeFile = null } = {}) {
   p.defaultModel = (id) => p.settings.delegate?.[id]?.model || "";
   p.defaultTarget = () => p.settings.delegate?.target || "claude";
   p.usage = { meta: new Map(), liveSessions: () => [] };
+  p._workspaceEvents = {};
   p.app = {
     vault: env.vault,
     metadataCache: { getFirstLinkpathDest: () => null },
@@ -192,6 +200,7 @@ function makePlugin(env, { leaves = [], activeFile = null } = {}) {
       getLeavesOfType: () => [],
       iterateAllLeaves: (fn) => { for (const leaf of leaves) fn(leaf); },
       openLinkText: async () => {},
+      on: (name, fn) => { (p._workspaceEvents[name] ||= []).push(fn); return fn; },
     },
   };
   p.delegator = new M.Delegator(p);
@@ -271,9 +280,11 @@ test("P0 #2: toggleBoardFile passes plugin instance to dispatchRefresh without T
 });
 
 test("P0 #3 & P2 #7: canContinueSession, ReplyInboxView, replyToQuestion, taskActions, FollowUpModal, and submitWrittenReply", async () => {
-  assert.equal(M.canContinueSession({ agent: "claude", sid: "c1" }), false);
-  assert.equal(M.canContinueSession({ agent: "codex", sid: "x1" }), false);
+  assert.equal(M.canContinueSession({ agent: "claude", sid: "c1" }), true);
+  assert.equal(M.canContinueSession({ agent: "codex", sid: "x1" }), true);
+  assert.equal(M.canContinueSession({ agent: "claude", sid: "c1", remoteHost: "prod" }), false);
   assert.equal(M.canContinueSession({ agent: "qoder", sid: "q1" }), false);
+  assert.equal(M.canContinueSession({ agent: "workbuddy", sid: "wb-12345678" }), false);
   assert.equal(M.canContinueSession({ agent: "dsh", sid: "d1" }), true);
   assert.equal(M.canContinueSession({ agent: "opencode", sid: "o1" }), true);
   assert.equal(M.canContinueSession({ agent: "antigravity", sid: "a1" }), false);
@@ -289,6 +300,9 @@ test("P0 #3 & P2 #7: canContinueSession, ReplyInboxView, replyToQuestion, taskAc
     "\t- 🔗 [DeepSeek Harness：任务丙](dsh://open) `session-11111111-2222-3333-4444-555555555555`",
     "\t- ❓ 第1轮：选哪个？ ^q1",
     "\t- ✍️ 答：选方案 A",
+    "- DOING 任务丁 ^ad-d",
+    "\t- 🔗 [WorkBuddy：任务丁](workbuddy://chat/wb-12345678)",
+    "\t- ❓ 第1轮：WorkBuddy 选哪个？",
   ].join("\n");
   const env = makeVaultEnv({ "daily.md": note });
   try {
@@ -308,20 +322,31 @@ test("P0 #3 & P2 #7: canContinueSession, ReplyInboxView, replyToQuestion, taskAc
       j1: { id: "j1", agent: "antigravity", transport: "acp", sessionId: "agy-123", path: "daily.md", blockId: "ad-a", state: "done" },
     };
 
-    // 1. ReplyInboxView hides 回答并继续 for claude, keeps it for antigravity ACP
+    // 1. ReplyInboxView hides 回答并继续 for workbuddy, keeps it for claude/codex and antigravity ACP
     const inbox = new M.ReplyInboxView({ containerEl: new Element() }, p);
+    const cWb = new Element();
+    inbox.row(cWb, { path: "daily.md", agent: "workbuddy", sid: "wb-12345678", question: "Q?" });
+    assert.equal(cWb.all().some((e) => e.text === "回答并继续"), false, "workbuddy inbox item omits broken 回答并继续");
+    assert.equal(cWb.all().some((e) => e.text === "先记下回答"), true);
+
     const c1 = new Element();
     inbox.row(c1, { path: "daily.md", agent: "claude", sid: "1111", question: "Q?" });
-    assert.equal(c1.all().some((e) => e.text === "回答并继续"), false, "claude inbox item omits broken 回答并继续");
-    assert.equal(c1.all().some((e) => e.text === "先记下回答"), true);
+    assert.equal(c1.all().some((e) => e.text === "回答并继续"), true, "claude inbox item now shows 回答并继续");
+
+    const cCodex = new Element();
+    inbox.row(cCodex, { path: "daily.md", agent: "codex", sid: "2222", question: "Q?" });
+    assert.equal(cCodex.all().some((e) => e.text === "回答并继续"), true, "codex inbox item now shows 回答并继续");
 
     const c2 = new Element();
     inbox.row(c2, { path: "daily.md", agent: "antigravity", sid: "agy-123", question: "Q?" });
     assert.equal(c2.all().some((e) => e.text === "回答并继续"), true, "antigravity ACP inbox item shows 回答并继续");
 
-    // 2. replyToQuestion passes canContinue: false for Claude task
+    // 2. replyToQuestion passes canContinue: true for Claude task, false for WorkBuddy task
     openedModals.length = 0;
     await p.replyToQuestion("daily.md", editorView.editor, { line: 2 });
+    assert.equal(openedModals.at(-1).canContinue, true);
+    openedModals.length = 0;
+    await p.replyToQuestion("daily.md", editorView.editor, { line: 9 });
     assert.equal(openedModals.at(-1).canContinue, false);
 
     // 3. taskActions for Antigravity ACP (without ❓): shows 继续对话（追问） and NO 在客户端打开
@@ -332,18 +357,22 @@ test("P0 #3 & P2 #7: canContinueSession, ReplyInboxView, replyToQuestion, taskAc
     assert.ok(agyMenu.some((t) => t.startsWith("查看正文与保存对话")));
     assert.equal(agyMenu.some((t) => t.startsWith("在客户端打开")), false);
 
-    // 4. taskActions for Claude: NO duplicate 继续对话, ONLY ONE 在客户端打开
+    // 4. taskActions for Claude: shows 继续对话（追问） and ONLY ONE 在客户端打开; WorkBuddy has 0 继续对话
     shownMenus.length = 0;
     await p.taskActions("daily.md", 2);
     const claudeMenu = shownMenus.at(-1).items.filter((i) => !i.separator).map((i) => i.title);
-    assert.equal(claudeMenu.filter((t) => t.startsWith("继续对话")).length, 0);
+    assert.equal(claudeMenu.filter((t) => t.startsWith("继续对话（追问）")).length, 1);
     assert.equal(claudeMenu.filter((t) => t.startsWith("在客户端打开")).length, 1);
+    shownMenus.length = 0;
+    await p.taskActions("daily.md", 9);
+    const wbMenu = shownMenus.at(-1).items.filter((i) => !i.separator).map((i) => i.title);
+    assert.equal(wbMenu.filter((t) => t.startsWith("继续对话")).length, 0);
 
-    // 5. taskActions for DSH with hand-written ✍️ 答: shows 把已写好的 ✍️ 答 发给会话继续, and only 1 在客户端打开
+    // 5. taskActions for DSH with hand-written ✍️ 答: shows 发送已写回答并继续, and only 1 在客户端打开
     shownMenus.length = 0;
     await p.taskActions("daily.md", 5);
     const dshMenu = shownMenus.at(-1).items.filter((i) => !i.separator).map((i) => i.title);
-    assert.ok(dshMenu.includes("把已写好的 ✍️ 答 发给会话继续"));
+    assert.ok(dshMenu.includes("发送已写回答并继续"));
     assert.equal(dshMenu.filter((t) => t.startsWith("在客户端打开")).length, 1);
 
     // 6. submitWrittenReply dispatches continueSession with the hand-written answer
@@ -819,5 +848,443 @@ test("extractTaskProgress, progress survival across journal transforms, and Agen
     assert.equal(missing.changed, false);
   } finally {
     env.cleanup();
+  }
+});
+
+test("editor-menu, ReplyModal continue UX, child-line resolution, recordRowMenu, and inline SendAnswerWidget", async () => {
+  const noteLines = [
+    "- DOING Antigravity 任务 ^ad-agy",
+    "\t- 🔗 [Antigravity：任务](obsidian://agent-deck?do=open&agent=antigravity&sid=agy-1) `agy-1`",
+    "\t- TODO 独立子任务",
+    "- DOING Claude 提问任务 ^ad-claude",
+    "\t- 🔗 [Claude：提问](claude://resume?session=11111111-2222-3333-4444-555555555555)",
+    "\t- ❓ 第1轮：选 A 还是 B？ ^ad-q-c1",
+    "- DOING Codex 提问任务 ^ad-codex",
+    "\t- 🔗 [Codex：提问](codex://threads/11111111-2222-3333-4444-555555555588)",
+    "\t- ❓ 第1轮：要加日志吗？ ^ad-q-x1",
+    "- DOING WorkBuddy 提问任务 ^ad-wb",
+    "\t- 🔗 [WorkBuddy：提问](workbuddy://chat/wb-12345678)",
+    "\t- ❓ 第1轮：选 X 还是 Y？ ^ad-q-w1",
+    "- DOING DSH 提问任务 ^ad-dsh-q",
+    "\t- 🔗 [DeepSeek Harness：DSH 提问](dsh://open) `session-11111111-2222-3333-4444-555555555551`",
+    "\t- ❓ 第1轮：要继续修吗？ ^ad-q-d1",
+    "- DOING DSH 已答待发任务 ^ad-dsh-a",
+    "\t- 🔗 [DeepSeek Harness：DSH 已答](dsh://open) `session-11111111-2222-3333-4444-555555555552`",
+    "\t- 💬 第1轮：任务：初始化；结论：已完成。 <!-- ad-turn:dsh-a:1 -->",
+    "\t- ❓ 第1轮：用方案 1 吗？ ^ad-q-d2",
+    "\t- ✍️ 答：用方案 1",
+    "- DOING DSH 孤立手写任务 ^ad-dsh-orphan",
+    "\t- 🔗 [DeepSeek Harness：DSH 孤立](dsh://open) `session-11111111-2222-3333-4444-555555555553`",
+    "\t- ✍️ 答：直接补充一条说明",
+  ];
+  const env = makeVaultEnv({ "work.md": noteLines.join("\n") });
+  try {
+    let editorText = noteLines.join("\n");
+    let cursorLine = 0;
+    const cmLines = () => {
+      const arr = editorText.split("\n");
+      const out = [];
+      let off = 0;
+      for (let i = 0; i < arr.length; i++) {
+        out.push({ number: i + 1, from: off, to: off + arr[i].length, text: arr[i] });
+        off += arr[i].length + 1;
+      }
+      return out;
+    };
+    const editorObj = {
+      cm: {
+        state: {
+          doc: {
+            get lines() { return editorText.split("\n").length; },
+            line: (n) => cmLines()[n - 1],
+            lineAt: (pos) => cmLines().find((l) => pos >= l.from && pos <= l.to) || cmLines().at(-1),
+          },
+          get selection() {
+            const cur = cmLines()[cursorLine] || { from: 0, to: 0 };
+            return { main: { from: cur.from, to: cur.from }, ranges: [{ from: cur.from, to: cur.from }] };
+          },
+        },
+      },
+      getValue: () => editorText,
+      getLine: (n) => editorText.split("\n")[n] || "",
+      getCursor: () => ({ line: cursorLine, ch: 0 }),
+      setCursor(pos) { cursorLine = pos.line; },
+      scrollIntoView() {},
+      transaction({ changes = [] } = {}) {
+        for (const ch of changes) {
+          const lines = editorText.split("\n");
+          const toOffset = ({ line, ch: col }) => {
+            let off = 0;
+            for (let i = 0; i < line && i < lines.length; i++) off += lines[i].length + 1;
+            return off + col;
+          };
+          const from = toOffset(ch.from);
+          const to = toOffset(ch.to);
+          editorText = editorText.slice(0, from) + ch.text + editorText.slice(to);
+          env.files.get("work.md").text = editorText;
+        }
+      },
+    };
+    const sourceView = {
+      file: { path: "work.md" },
+      getMode: () => "source",
+      containerEl: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+      editor: editorObj,
+    };
+    const p = makePlugin(env, { leaves: [{ view: sourceView }], activeFile: { path: "work.md" } });
+    p.jobs = {
+      jAgy: { id: "jAgy", agent: "antigravity", transport: "acp", sessionId: "agy-1", path: "work.md", blockId: "ad-agy", state: "done" },
+    };
+    p.settings.taskBindings = {
+      "session-11111111-2222-3333-4444-555555555552": { blockId: "ad-dsh-a" },
+    };
+    p.usage.meta.set("session-11111111-2222-3333-4444-555555555552", {
+      sid: "session-11111111-2222-3333-4444-555555555552", agent: "dsh", lastAt: 1000,
+    });
+    M.registerPluginMenus(p);
+    const editorMenuHandlers = p._workspaceEvents["editor-menu"] || [];
+    assert.equal(editorMenuHandlers.length, 1);
+
+    class StubMenu {
+      constructor() { this.items = []; this.sections = ["action"]; }
+      addItem(fn) {
+        const mi = {
+          title: "", disabled: false, icon: "", section: "", submenu: null, handler: null,
+          setTitle(t) { this.title = t; return this; },
+          setIcon(i) { this.icon = i; return this; },
+          setDisabled(d) { this.disabled = !!d; return this; },
+          setChecked() { return this; },
+          setSection(s) { this.section = s; return this; },
+          setSubmenu() { this.submenu = new StubMenu(); return this.submenu; },
+          onClick(fn2) { this.handler = fn2; return this; },
+        };
+        fn(mi);
+        this.items.push(mi);
+        return this;
+      }
+      addSeparator() { this.items.push({ separator: true }); return this; }
+    }
+    const makeMenu = (line) => {
+      cursorLine = line;
+      const captured = new StubMenu();
+      editorMenuHandlers[0](captured, editorObj);
+      return captured;
+    };
+
+    // 1. editor-menu on bound Antigravity ACP task: shows follow-up & redelegate submenu, NO stale 委派
+    const agyEditorMenu = makeMenu(0);
+    const agyTitles = agyEditorMenu.items.map((i) => i.title);
+    assert.ok(agyTitles.some((t) => t.startsWith("继续对话（追问）· Antigravity")), "editor-menu exposes follow-up for bound ACP task");
+    assert.ok(agyTitles.some((t) => t.startsWith("查看正文与保存对话")));
+    const agyRedelegate = agyEditorMenu.items.find((i) => i.title === "重新委派（新会话）");
+    assert.ok(agyRedelegate?.submenu?.items?.length > 0, "compact redelegate uses submenu");
+    assert.equal(agyTitles.some((t) => t.startsWith("委派（") || t === "委派并选择模型"), false, "no broken delegate item on bound task");
+
+    // 2. editor-menu on unbound nested child task: keeps normal delegate items
+    const childMenu = makeMenu(2);
+    const childTitles = childMenu.items.map((i) => i.title);
+    assert.ok(childTitles.some((t) => t.startsWith("委派（")), "unbound nested child keeps delegate item");
+    assert.ok(childTitles.includes("委派并选择模型"));
+    assert.equal(childTitles.some((t) => t.startsWith("继续对话")), false, "unbound child does not inherit parent session");
+
+    // 3. editor-menu on bound Claude/Codex tasks with pending ❓: now show follow-up; WorkBuddy omits follow-up
+    const claudeEditorMenu = makeMenu(3);
+    const claudeTitles = claudeEditorMenu.items.map((i) => i.title);
+    assert.ok(claudeTitles.includes("✍️ 回复这一问…"));
+    assert.ok(claudeTitles.some((t) => t.startsWith("继续对话（追问）· Claude")));
+    assert.equal(claudeTitles.filter((t) => t.startsWith("在客户端打开")).length, 1);
+    assert.ok(claudeTitles.includes("重新委派（新会话）"));
+    assert.equal(claudeTitles.some((t) => t.startsWith("委派（")), false);
+
+    const codexEditorMenu = makeMenu(6);
+    const codexTitles = codexEditorMenu.items.map((i) => i.title);
+    assert.ok(codexTitles.includes("✍️ 回复这一问…"));
+    assert.ok(codexTitles.some((t) => t.startsWith("继续对话（追问）· Codex")));
+    assert.equal(codexTitles.filter((t) => t.startsWith("在客户端打开")).length, 1);
+
+    const wbEditorMenu = makeMenu(9);
+    const wbTitles = wbEditorMenu.items.map((i) => i.title);
+    assert.ok(wbTitles.includes("✍️ 回复这一问…"));
+    assert.equal(wbTitles.some((t) => t.startsWith("继续对话")), false);
+    assert.equal(wbTitles.some((t) => t.startsWith("委派（")), false);
+
+    // 4. Regression: taskActions on DSH task with pending ❓ clicking "✍️ 回复这一问…" opens ReplyModal with canContinue: true & CTA 回答并继续
+    shownMenus.length = 0;
+    openedModals.length = 0;
+    await p.taskActions("work.md", editorText.split("\n").findIndex((l) => l.includes("DSH 提问任务")));
+    const replyItem = shownMenus.at(-1).items.find((i) => i.title === "✍️ 回复这一问…");
+    assert.ok(replyItem);
+    await replyItem.handler();
+    const dshReplyModal = openedModals.at(-1);
+    assert.equal(dshReplyModal.canContinue, true, "replyToQuestion resolves owning task sessions when called with ❓ line");
+    const modalButtons = dshReplyModal.contentEl.all().filter((e) => e.tag === "button");
+    const ctaBtn = modalButtons.find((b) => b.classes.has("mod-cta"));
+    const secondaryBtn = modalButtons.find((b) => b.classes.has("ad-btn--ghost") && b.text !== "取消");
+    assert.equal(ctaBtn?.text, "回答并继续");
+    assert.equal(secondaryBtn?.text, "先记下回答");
+    // Cmd/Ctrl+Enter triggers continue: true when canContinue is true
+    let continued = null;
+    let resolveContinue;
+    const continueDone = new Promise((r) => { resolveContinue = r; });
+    p.delegator.continueSession = async (session, prompt) => { continued = { session, prompt }; resolveContinue?.(); };
+    dshReplyModal.input.value = "继续修";
+    dshReplyModal.input.listeners.keydown[0]({ key: "Enter", metaKey: true, preventDefault() {} });
+    await continueDone;
+    assert.equal(continued?.session?.blockId, "ad-dsh-q");
+    assert.ok(continued?.prompt.includes("继续修"));
+
+    // Claude ReplyModal now enables 回答并继续; WorkBuddy ReplyModal keeps 记下回答 as CTA and Ctrl+Enter does not continue
+    openedModals.length = 0;
+    await p.replyToQuestion("work.md", editorObj, { line: 5 });
+    assert.equal(openedModals.at(-1).canContinue, true);
+    openedModals.length = 0;
+    await p.replyToQuestion("work.md", editorObj, { line: 11 });
+    const wbModal = openedModals.at(-1);
+    assert.equal(wbModal.canContinue, false);
+    assert.equal(wbModal.contentEl.all().filter((e) => e.tag === "button" && e.classes.has("mod-cta"))[0]?.text, "记下回答");
+    let wbSubmitArg = null;
+    wbModal.onSubmit = (_v, opts) => { wbSubmitArg = opts; };
+    wbModal.input.value = "选 X";
+    await wbModal.input.listeners.keydown[0]({ key: "Enter", ctrlKey: true, preventDefault() {} });
+    assert.deepEqual(wbSubmitArg, { continue: false });
+
+    const lineIdx = (needle) => editorText.split("\n").findIndex((l) => l.includes(needle));
+
+    // 5. editor-menu on DSH ✍️ answer child line & 💬 record line
+    const answerMenu = makeMenu(lineIdx("✍️ 答：用方案 1"));
+    const answerTitles = answerMenu.items.map((i) => i.title);
+    assert.ok(answerTitles.includes("发送已写回答并继续"));
+    assert.ok(answerTitles.some((t) => t.startsWith("继续对话（追问）· DeepSeek Harness")));
+    // Unsaved editor edit on ✍️ 答 is read by submitWrittenReply in source mode
+    continued = null;
+    editorText = editorText.replace("\t- ✍️ 答：用方案 1", "\t- ✍️ 答：改用方案 2（未保存）");
+    p.settings.replyInbox = [{ path: "work.md", blockId: "ad-dsh-a", questionId: "ad-q-d2", question: "用方案 1 吗？" }];
+    await answerMenu.items.find((i) => i.title === "发送已写回答并继续").handler();
+    assert.ok(continued?.prompt.includes("改用方案 2（未保存）"), "source editor reads unsaved ✍️ answer");
+    assert.equal(continued?.session?.blockId, "ad-dsh-a");
+    assert.equal(p.settings.replyInbox.length, 0);
+
+    // 💬 record line avoids duplicating 查看正文与保存对话 when 查看这一轮的原会话 is shown
+    const recordMenu = makeMenu(lineIdx("💬 第1轮：任务：初始化"));
+    const recordTitles = recordMenu.items.map((i) => i.title);
+    assert.ok(recordTitles.some((t) => t.startsWith("继续对话（追问）")));
+    assert.ok(recordTitles.includes("查看这一轮的原会话"));
+    assert.equal(recordTitles.some((t) => t.startsWith("查看正文与保存对话")), false, "skips duplicate conversation viewer on record line");
+
+    // 6. Orphan ✍️ line: omitted from menu, and explicit command sends plain text without question prefix
+    const orphanLine = lineIdx("✍️ 答：直接补充一条说明");
+    const orphanMenu = makeMenu(orphanLine);
+    assert.equal(orphanMenu.items.some((i) => i.title === "发送已写回答并继续"), false, "orphan ✍️ is not promoted in menu");
+    continued = null;
+    await p.submitWrittenReply("work.md", editorObj, { line: orphanLine });
+    assert.equal(continued?.prompt, "直接补充一条说明");
+
+    // 7. taskActions works when cursor is on child lines (🔗 / ❓ / ✍️ / 💬)
+    for (const childLine of [
+      lineIdx("DSH 已答"),
+      lineIdx("💬 第1轮：任务：初始化"),
+      lineIdx("用方案 1 吗？"),
+      lineIdx("✍️ 答：改用方案 2（未保存）"),
+    ]) {
+      shownMenus.length = 0;
+      await p.taskActions("work.md", childLine);
+      assert.ok(shownMenus.at(-1).items.some((i) => i.title?.startsWith("继续对话（追问）")), `taskActions resolves owner from child line ${childLine}`);
+    }
+
+    // 8. recordRowMenu on bound task shows session actions instead of stale 委派
+    shownMenus.length = 0;
+    await M.recordRowMenu(p, {}, { path: "work.md", line: 0 });
+    const rowTitles = shownMenus.at(-1).items.map((i) => i.title);
+    assert.ok(rowTitles.some((t) => t.startsWith("继续对话（追问）")));
+    assert.equal(rowTitles.some((t) => t.startsWith("委派（")), false);
+
+    // 9. buildDecorations renders SendAnswerWidget only on paired pending ✍️ line with idle continuable session
+    const decoLines = [
+      "- DOING DSH 可发 ^ad-d1",
+      "\t- 🔗 [DeepSeek Harness：可发](dsh://open) `session-11111111-2222-3333-4444-555555555561`",
+      "\t- ❓ 第1轮：确认吗？",
+      "\t- ✍️ 答：确认",
+      "- DOING DSH 已回结果 ^ad-d2",
+      "\t- 🔗 [DeepSeek Harness：已回](dsh://open) `session-11111111-2222-3333-4444-555555555562`",
+      "\t- ❓ 第1轮：确认吗？",
+      "\t- ✍️ 答：确认",
+      "\t- 💬 第2轮：已按确认执行。",
+      "- DOING DSH 孤立 ^ad-d3",
+      "\t- 🔗 [DeepSeek Harness：孤立](dsh://open) `session-11111111-2222-3333-4444-555555555563`",
+      "\t- ✍️ 答：孤立补充",
+      "- DOING Claude 可续 ^ad-c1",
+      "\t- 🔗 [Claude：可续](claude://resume?session=11111111-2222-3333-4444-555555555555)",
+      "\t- ❓ 第1轮：确认吗？",
+      "\t- ✍️ 答：确认",
+      "- DOING Codex 可续 ^ad-x1",
+      "\t- 🔗 [Codex：可续](codex://threads/11111111-2222-3333-4444-555555555588)",
+      "\t- ❓ 第1轮：确认吗？",
+      "\t- ✍️ 答：确认",
+      "- DOING WorkBuddy 不可续 ^ad-wb1",
+      "\t- 🔗 [WorkBuddy：不可续](workbuddy://chat/wb-12345678)",
+      "\t- ❓ 第1轮：确认吗？",
+      "\t- ✍️ 答：确认",
+    ];
+    const decoText = decoLines.join("\n");
+    const lineObjs = [];
+    let offset = 0;
+    for (let i = 0; i < decoLines.length; i++) {
+      const len = decoLines[i].length;
+      lineObjs.push({ number: i + 1, from: offset, to: offset + len, length: len, text: decoLines[i] });
+      offset += len + 1;
+    }
+    const mockDoc = {
+      lines: decoLines.length,
+      toString: () => decoText,
+      lineAt: (pos) => lineObjs.find((l) => pos >= l.from && pos <= l.to) || lineObjs.at(-1),
+      line: (num) => lineObjs[num - 1],
+    };
+    const mockView = {
+      state: {
+        doc: mockDoc,
+        selection: { main: { empty: true, head: lineObjs[3].from + 2 } },
+        field: () => ({ file: { path: "deco.md" } }),
+      },
+      visibleRanges: [{ from: 0, to: decoText.length }],
+    };
+    class CaptureBuilder {
+      constructor() { this.items = []; }
+      add(from, to, val) { this.items.push({ from, to, val }); }
+      finish() { return this.items; }
+    }
+    const FakeDeco = { widget: (s) => ({ type: "widget", ...s }), line: (s) => ({ type: "line", ...s }) };
+    const envDeco = makeVaultEnv({ "deco.md": decoText });
+    try {
+      const pDeco = makePlugin(envDeco);
+      pDeco._lastEditor = mockView;
+      pDeco.editorInfoField = "editorInfo";
+      pDeco.lineMap = () => ({ lines: decoLines, sessionByParent: new Map() });
+      const items = M.buildDecorations(mockView, pDeco, { BuilderClass: CaptureBuilder, DecorationClass: FakeDeco });
+      const answerWidgets = items.filter((it) => it.val?.widget?.constructor?.name === "SendAnswerWidget");
+      const gripWidgets = items.filter((it) => it.val?.widget?.constructor?.name === "GripWidget");
+      assert.deepEqual(
+        answerWidgets.map((w) => w.val.widget.line),
+        [3, 15, 19],
+        "idle paired pending ✍️ lines render SendAnswerWidget for DSH, Claude, and Codex (not completed, orphan, or WorkBuddy)",
+      );
+      assert.equal(gripWidgets.length, 0, "GripWidget suppressed when SendAnswerWidget renders on cursor line");
+
+      // Busy job hides SendAnswerWidget for that running session while leaving idle sessions visible
+      pDeco.jobs = { run1: { id: "run1", agent: "dsh", sessionId: "session-11111111-2222-3333-4444-555555555561", path: "deco.md", blockId: "ad-d1", state: "running" } };
+      const busyItems = M.buildDecorations(mockView, pDeco, { BuilderClass: CaptureBuilder, DecorationClass: FakeDeco });
+      assert.deepEqual(
+        busyItems.filter((it) => it.val?.widget?.constructor?.name === "SendAnswerWidget").map((w) => w.val.widget.line),
+        [15, 19],
+        "hides SendAnswerWidget while session is running",
+      );
+
+      // SendAnswerWidget left-click triggers submitWrittenReply once and ignores double-clicks while pending
+      let resolveSubmit;
+      let submitCalls = 0;
+      pDeco.submitWrittenReply = () => {
+        submitCalls += 1;
+        return new Promise((r) => { resolveSubmit = r; });
+      };
+      const dom = answerWidgets[0].val.widget.toDOM();
+      assert.equal(dom.classList.contains("ad-answer-send"), true);
+      dom.listeners.mousedown[0]({ button: 0, preventDefault() {}, stopPropagation() {} });
+      dom.listeners.mousedown[0]({ button: 0, preventDefault() {}, stopPropagation() {} });
+      assert.equal(submitCalls, 1, "double-click prevented while request is in flight");
+      assert.equal(dom.classList.contains("is-busy"), true);
+      resolveSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(dom.classList.contains("is-busy"), false);
+    } finally {
+      envDeco.cleanup();
+    }
+
+    // 10. Reading view (preview mode) still never touches stale editor in replyToQuestion / submitWrittenReply
+    const previewEnv = makeVaultEnv({
+      "pv.md": "- DOING DSH ^ad-pv\n\t- 🔗 [DeepSeek Harness：pv](dsh://open) `session-11111111-2222-3333-4444-555555555571`\n\t- ❓ 第1轮：继续吗？\n\t- ✍️ 答：磁盘回答\n",
+    });
+    try {
+      const staleView = {
+        file: { path: "pv.md" },
+        getMode: () => "preview",
+        containerEl: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+        editor: {
+          getValue() { throw new Error("must not touch stale preview editor"); },
+          getCursor() { return { line: 0 }; },
+        },
+      };
+      const pPv = makePlugin(previewEnv, { leaves: [{ view: staleView }], activeFile: { path: "pv.md" } });
+      let pvSent = null;
+      pPv.delegator.continueSession = async (_s, prompt) => { pvSent = prompt; };
+      await pPv.submitWrittenReply("pv.md", staleView.editor, { line: 3 });
+      assert.ok(pvSent.includes("磁盘回答"));
+      openedModals.length = 0;
+      await pPv.replyToQuestion("pv.md", staleView.editor, { line: 2 });
+      assert.equal(openedModals.at(-1).canContinue, true);
+    } finally {
+      previewEnv.cleanup();
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("ClaudeRunner mock-CLI continueSession resumes with --resume, skips --session-id/-n/--bg, and appends conversation", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-claude-resume-"));
+  const argsLog = path.join(dir, "args.json");
+  const bin = writeMockNodeBin(dir, "claude", `
+    const fs = require("fs");
+    fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+    process.stdout.write("CLAUDE_RESUMED_OK");
+  `);
+  const sid = "11111111-2222-3333-4444-555555555599";
+  const env = makeVaultEnv({
+    "daily.md": `- DOING Claude 续聊 ^ad-cl-r\n\t- 🔗 [Claude：续聊](claude://resume?session=${sid})\n`,
+  });
+  try {
+    notices.length = 0;
+    const p = makePlugin(env);
+    p.settings.delegate.claude.path = bin;
+    p.settings.delegate.claude.cwd = dir;
+    p.settings.delegate.claude.autoTrustedCwd = false;
+    p.settings.delegate.claude.useBackground = true;
+    p.jobs["job-cl-1"] = {
+      id: "job-cl-1",
+      agent: "claude",
+      name: "Claude 续聊",
+      sessionId: sid,
+      cwd: dir,
+      path: "daily.md",
+      blockId: "ad-cl-r",
+      destination: "background",
+      linkWritten: true,
+      state: "done",
+      conversation: [
+        { role: "user", text: "第一轮提问", at: 1 },
+        { role: "assistant", text: "第一轮回复", at: 2 },
+      ],
+    };
+    const job = await p.delegator.continueSession({ agent: "claude", sid, path: "daily.md", blockId: "ad-cl-r" }, "第二轮追问");
+    for (let i = 0; i < 60 && job.state !== "done" && job.state !== "error"; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(job.state, "done");
+    assert.equal(job.result, "CLAUDE_RESUMED_OK");
+    const spawnedArgs = JSON.parse(fs.readFileSync(argsLog, "utf8"));
+    assert.ok(spawnedArgs.includes("-p"));
+    assert.ok(spawnedArgs.includes("--resume"));
+    assert.equal(spawnedArgs[spawnedArgs.indexOf("--resume") + 1], sid);
+    assert.equal(spawnedArgs.includes("--session-id"), false);
+    assert.equal(spawnedArgs.includes("-n"), false);
+    assert.equal(spawnedArgs.includes("--bg"), false);
+    assert.equal(notices.some((n) => n.includes("Claude 后台服务没起来")), false);
+    assert.equal(job.conversation.length, 4);
+    assert.equal(job.conversation[0].text, "第一轮提问");
+    assert.equal(job.conversation[2].text, "第二轮追问");
+    assert.equal(job.conversation[3].text, "CLAUDE_RESUMED_OK");
+    const noteAfter = env.files.get("daily.md").text;
+    assert.ok(noteAfter.includes("CLAUDE_RESUMED_OK"), "follow-up result written back to note");
+  } finally {
+    env.cleanup();
+    rmDirSafe(dir);
   }
 });

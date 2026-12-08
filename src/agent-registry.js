@@ -16,6 +16,7 @@ const CAPABILITIES = new Map([
     cliSessionMode: "app",
     desktopOpenHonorCliOpen: true,
     cliResumeCmd: (sid) => `claude --resume ${sid}`,
+    continueInApp: true,
     supportsTaskTodo: true,
     handlesInterruptMessage: true,
   }],
@@ -31,6 +32,7 @@ const CAPABILITIES = new Map([
     cliSessionMode: "codex",
     desktopOpenHonorCliOpen: true,
     copyResumeCmd: (sid) => `codex resume ${sid}`,
+    continueInApp: true,
     supportsTaskTodo: true,
   }],
   ["workbuddy", {
@@ -373,6 +375,7 @@ export const cliHandoffAgents = () => listAgentsByCapability("terminalHandoff");
 export const canContinueInApp = (id) => hasAgentCapability(id, "continueInApp");
 export function canContinueSession(session, jobs = null, { requireSid = true } = {}) {
   if (!session?.agent || !canContinueInApp(session.agent)) return false;
+  if (session.remoteHost) return false;
   const sid = session.sid || session.sessionId || "";
   if (requireSid && !sid) return false;
   const cap = getAgentCapability(session.agent);

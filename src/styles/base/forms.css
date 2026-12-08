@@ -307,8 +307,8 @@ select.ad-input {
   gap: 2px;
 }
 
-/* 可折叠 details/summary 通用三角重置与展开动画（模型分组、子设置、委派 Agent 详情共用） */
-:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, .ad-delegate-agent > summary) {
+/* 可折叠 details/summary 通用三角重置与展开动画（模型分组、子设置、卡片折叠、委派 Agent 详情共用） */
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle, .ad-delegate-agent > summary) {
   cursor: pointer;
   list-style: none;
 
@@ -317,13 +317,15 @@ select.ad-input {
   }
 }
 
-:is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+:is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle)::before {
   content: "›";
   display: inline-block;
+  flex: none;
   font-size: 16px;
+  line-height: 1;
   transition: transform .12s ease;
 }
 
-details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head)::before {
+details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle)::before {
   transform: rotate(90deg);
 }
