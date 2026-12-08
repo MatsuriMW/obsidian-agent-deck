@@ -10,9 +10,11 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 
 Agent Deck gathers conversations and work records from different agent harnesses and turns them into reusable context.
 
-- **For AI agents.** Dreaming distills memories from work records, and the LLM Wiki organizes knowledge. Relevant context informs the next task, and new results go back into the records for future work.
-- **For people.** Spaced repetition (SRS, in development) helps you revisit knowledge and lessons from work until you can use them yourself. Think of it as fine-tuning your own weights.
-- **For Nautilus Spiral.** Activity records show what you did and how long it took. Compare actual time with your plan to manage your time and review your work.
+| Used by | How it works |
+| --- | --- |
+| **AI agents** | Agent Deck tracks local conversations across agents and receives messages from ACP sessions. Dreaming distills memories from work records, and the LLM Wiki organizes the knowledge. Relevant context carries into the next task, and new results go back into the records for future work. |
+| **People** | Spaced repetition (SRS, in development) helps you revisit knowledge and lessons from work until you can use them yourself. Think of it as fine-tuning your own weights. |
+| **Nautilus Spiral** | This context becomes an activity log. See what you did and how long it took, then compare your planned and actual time to manage your time and review your work. |
 
 ### Design references
 
