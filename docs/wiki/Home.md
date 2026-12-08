@@ -18,7 +18,7 @@ Agent Deck 从不同的 Agent Harness 收集用户的会话和工作记录，把
 
 ### 实现参考
 
-- Agent Deck 用本地 Markdown 作为任务、项目知识和协作记录的正本。你可以用普通文本编辑器读写这些文件，并决定把哪些上下文交给下一个工具。参考: [file over app](https://stephango.com/file-over-app) · [Interoperable Context 公开信](https://interoperable-context.org/letter)
+- Agent Deck 用本地 Markdown 作为任务、项目知识和协作记录的正本。你可以用普通文本编辑器读写这些文件，并决定把哪些上下文交给下一个工具。参考: [file over app](https://stephango.com/file-over-app) · [Interoperable Context](https://interoperable-context.org/letter)
 - 记忆的来源、核验状态和有效期参考 OKF。Dreaming 借鉴 Supermemory 的记忆提炼和更新思路，把每条记忆保存成可审阅的 Markdown 笔记。[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) · [Supermemory](https://supermemory.ai/blog/how-ai-memory-works/)
 - ACP 接入兼容的本地 Agent 执行任务。MCP 让已配置的 Agent 按需查询同一个本地笔记库。[ACP](https://agentclientprotocol.com/) · [MCP](https://modelcontextprotocol.io/)
 
