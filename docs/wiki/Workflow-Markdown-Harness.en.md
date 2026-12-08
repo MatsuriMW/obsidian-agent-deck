@@ -8,7 +8,7 @@ Agent Deck uses your everyday Markdown outlines and journals to dispatch tasks. 
 
 We chose Markdown as the source of truth for tasks, project knowledge, and collaboration records so your context can travel with you when you switch tools. A new agent can build on the sources and work you choose to share. This is the principle behind the Interoperable Context open letter. [Read the open letter](https://interoperable-context.org/letter)
 
-For example, you can give a task to Antigravity first and then hand it to Codex. The task, project notes, and recorded conclusions stay in their original files. You can read and edit those files in a plain text editor. Once configured, Agent Deck's local MCP server lets external agents query the same vault on demand. It is read-only by default and excludes notes marked `private: true`.
+For example, you can give a task to Antigravity first and then hand it to Codex. The task, project notes, and recorded conclusions stay in their original files. You can read and edit those files in a plain text editor. Once configured, Agent Deck's local MCP server lets external agents query the same vault on demand. It is read-only by default and excludes notes marked `private: true`. Tasks can also carry a structured handoff subtree and one-click portable handoff packs so working directories, deliverables, and verification state carry across client switches (see Section 7 below).
 
 ## 1. Notes as Context: What Gets Assembled on Dispatch
 
@@ -67,7 +67,7 @@ Inspect the exact same Markdown from multiple perspectives without rewriting the
 
 - **Four AI record views**: Outline, Table, Cards, and Timeline (interactive in Live Preview, clean read-only preview in Reading View), with view-aware export to PDF, HTML, Markdown, JSON, or CSV.
 - **Pin & re-delegate**: Right-click any round in Outline, Table, Cards, Timeline, or Reading View to pin it as a key record (`<!-- ad-pin -->`, preserved when folded and prioritized by Dreaming) or re-delegate that round to your default agent or a chosen model.
-- **In-place fractal boards**: Any block with multiple direct child tasks gets a **Board N** toggle (clean non-editable read-only preview in Reading View) — split by status or by group, drag cards across columns, zoom into nested sub-boards, inspect queued-stage pills, recover failed workers (`Retry failed`) or skip partial failures to start the next batch, re-dispatch `NEEDOK` cards, dismiss finished summary strips, and use mirror cards (`![[Note#^block-id]]`) that write status changes back to the source note.
+- **In-place fractal boards**: Any block with multiple direct child tasks gets a **Board N** toggle (clean non-editable read-only preview in Reading View) — split by status or by group, drag cards across columns, zoom into nested sub-boards, inspect queued-stage pills, recover failed workers (`Retry failed`) or skip partial failures to start the next batch, re-dispatch `NEEDOK` cards (and from any card menu **re-dispatch with another agent in a new session** carrying `cwd` & handoff metadata, **Insert handoff record (auto-prefill)**, or **Copy handoff pack**), dismiss finished summary strips, and use mirror cards (`![[Note#^block-id]]`) that write status changes back to the source note.
 
 ## 5. Squads, Planning & Workbench
 
@@ -91,3 +91,26 @@ Inspect the exact same Markdown from multiple perspectives without rewriting the
 - **Secondary concurrency dimming (Ambient)**: check **Dispatch as secondary concurrency (quiet alerts)** when launching, or right-click any card in the sidebar to **Move to secondary** / **Promote to focus**:
   - Secondary sessions live in a collapsible **Secondary** group at the bottom of the sidebar.
   - They still track and auto-journal normally, but silence non-permission alerts and yield priority to focus sessions in sidebar badges, Reply inbox ordering, `Ctrl+Alt+N` jumping, and the macOS menu bar.
+
+## 7. Cross-Agent Task Relay & Portable Handoff Packs
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/task-handoff-relay.webp" width="880" alt="Agent Deck cross-agent task handoff: right-click task menu for Insert handoff record and Copy handoff pack alongside an auto-prefilled 🔁 交接 subtree">
+</p>
+
+When a task moves from one AI client to another (for example Antigravity → Codex, or from Obsidian / CLI into a desktop app or web chat), Agent Deck separates "agent replied" from "local artifact exists and passed checks", anchoring working directories, versions, and remaining work right inside the original task block:
+
+- **Structured handoff subtree under the task**: Place a `- 🔁 交接：` subtree beneath any task with child fields (both Chinese labels `📁 工作目录`, `📌 版本`, `📦 产物`, `✅ 已完成`, `🧪 验证`, `⏭️ 待办` and English labels `CWD`, `Version` / `Branch` / `Commit`, `Deliverables` / `Artifacts`, `Done`, `Checks` / `Verified`, `Next` / `Todo` are parsed):
+  - `📁 工作目录` (`CWD`): Actual workspace directory (including linked git worktrees)
+  - `📌 版本` (`Version`): Branch and short commit tag (such as `branch @sha (worktree)`)
+  - `📦 产物` (`Deliverables`): Artifact paths & version hints, checked against disk and dirty git state before dispatch
+  - `✅ 已完成` (`Done`): What the previous agent completed and verified
+  - `🧪 验证` (`Checks`): Tests or verification commands run and their results
+  - `⏭️ 待办` (`Next`): Concrete remaining work for the next agent
+- **Three entry points**:
+  - **Task right-click menu** (shown only on task list items, not plain headings): **Insert handoff record (auto-prefill)** and **Copy handoff pack (paste to any client)**.
+  - **Fractal board card menu**: re-dispatch to another agent (new session), **Insert handoff record (auto-prefill)**, and **Copy handoff pack**.
+  - **Command palette**: `Current task: insert handoff template (artifacts / checks / next)`, `Current task: copy handoff pack (paste to any client / web)`, and `Current task: import pending handoff proposals`.
+- **Linked Git worktree continuity & live deliverable checks**: Auto-prefill detects the active git branch, short SHA, linked worktree status (`branch @sha (worktree)`), dirty/uncommitted deliverable files, and the latest round summary. Re-dispatching preserves the handoff `cwd` / worktree **without overwriting** the parent repository's mapping in `settings.projectFolders`, and attaches live deliverable existence & dirty-file checks to the prompt.
+- **Universal relay for closed & web clients (e.g., Orca, browser chats)**: Copying a handoff pack strips internal plugin identifiers (`^ad-*` and agent semantic IDs) into clean standalone Markdown ready to paste into any client without ACP or MCP support.
+- **External MCP / CLI handoff proposals (append-only)**: External agents can call `vault_read(include_handoff=true)` (or CLI `vault-read --include-handoff`) to read task handoff subtrees, `Agent Deck/Answers/`, and `Agent Deck/交接/`. With `--allow-write`, MCP `handoff_propose` or CLI `handoff-propose` writes append-only `status: proposed` notes under `Agent Deck/交接/` (inspectable via CLI `handoff-list`)—never modifying user notes until imported explicitly in Obsidian.

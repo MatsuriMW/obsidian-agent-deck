@@ -34,8 +34,8 @@ Under Settings → Dreaming, choose between two mutually exclusive modes (explic
 
 Under Settings → Experiments → **External Agent Access (MCP / CLI)**, detect and configure **9 external clients** in one click (Claude Code, Codex, Cursor, Antigravity, Claude Desktop, Gemini CLI, OpenCode, DeepSeek Harness Desktop/ACP):
 
-- Backed by the zero-dependency `memory-query` CLI and stdio `memory-mcp` server exposing **11 read-only tools** (7 `memory_*` tools including `memory_profile` & `memory_glossary`, plus 4 `vault_*` tools powered by built-in SQLite FTS5 with `cjk_bigrams` CJK indexing and column-weighted BM25 ranking) alongside `memory://index` and `memory://profile` resources; toggle full tools vs. `memory_*`-only, and optionally enable `--allow-write` proposals.
-- Supports explicit `--domain` / `domain` filtering, anchor-first `with_source` verification (with line-range + quote fallback and drift warnings), and the zero-LLM DeepSeek Harness Direct Recall Hook (`dsh-desktop` / `dsh-acp` `agent/pre-step`) with session-level deduplication.
+- Backed by the zero-dependency `memory-query` CLI and stdio `memory-mcp` server exposing **11 read-only tools** (7 `memory_*` tools including `memory_profile` & `memory_glossary`, all accepting `--scope all|shared` / `scope=shared` to restrict queries to the published shared layer, plus 4 `vault_*` tools powered by built-in SQLite FTS5 with `cjk_bigrams` CJK indexing and column-weighted BM25 ranking) alongside `memory://index` and `memory://profile` resources; toggle full tools vs. `memory_*`-only, and optionally enable `--allow-write` to permit append-only `memory_propose` and `handoff_propose` proposals.
+- Supports explicit `--domain` / `domain` filtering, anchor-first `with_source` verification (with line-range + quote fallback and drift warnings), `vault_read(include_handoff=true)` / CLI `--include-handoff` for explicit handoff context (`Agent Deck/Answers/` and `Agent Deck/交接/`), and the zero-LLM DeepSeek Harness Direct Recall Hook (`dsh-desktop` / `dsh-acp` `agent/pre-step`) with session-level deduplication.
 - Vault search strictly validates paths against symlink escape, excludes AI auto-log subtrees (`excludeAiLogs`) and `Agent Deck/` generated folders by default, complementing Dreaming's default `ai-records` distillation scope (`all` optional).
 
 ## 4. Privacy & Security Guardrails
@@ -43,3 +43,18 @@ Under Settings → Experiments → **External Agent Access (MCP / CLI)**, detect
 - **Local first**: Scheduled daily Dreaming (`dream.enabled`) is off by default and only sends the last 14 days of AI auto-logged records (or full journals when switched to `all`) to your configured local CLI or OpenAI-compatible model when explicitly run, prompting before any billed API call.
 - **`private` isolation**: Notes marked `private: true` are filtered before concept catalog, alias, relation, or evidence indexing—never entering Dream model inputs, delegations, graphs, or MCP/CLI responses.
 - **Offline security replay**: Replay the last 7 or 30 days of historical tool calls from the Dashboard to produce a redacted High / Medium / Low Markdown report (`Agent Deck/安全审计.md`); allowlist rules in its frontmatter sync directly to live ACP permission guardrails.
+
+## 5. Selective Shared Memory Publishing & Portable Export
+
+When you want to share selected project norms and verified memories with other agents or external Markdown tools while keeping personal notes private in your vault:
+
+- **Strict private-by-default (`scope: private`)**: Existing memory files stay private without migration, and entries marked `private: true` cannot be shared. Toggle **Shared** per item inside single-entry review or the **Memory board**, or run commands:
+  - `Memory: mark current entry shareable (scope: shared)`
+  - `Memory: revoke current entry sharing (revert to private)`
+- **Preview, idempotent publish & diff-based revoke**: Under **Settings → Dreaming → Share memory with other agents**, click **Preview & publish shared memories** (or run `Memory: preview shared memory publish` / `Memory: publish shared memories to shared directory`, or CLI `share-preview` / `share-publish`). Agent Deck idempotently copies active, verified, non-private `scope: shared` memories as real Markdown files under `Agent Deck/共享记忆/` (never symlinks, avoiding iCloud/Git breakage) and tracks content hashes in `_published.md` so revoking an item and republishing deletes its published copy by ID diff.
+- **Optional filters & extra norm notes**: The same settings card includes `Publish filter audience (optional)` (`audience`—publish-time filtering only, **not an access control**) and `Extra norm notes to export (optional)` (comma-separated vault-relative paths exported alongside shared memories).
+- **Automatic 3-tier link rewriting & privacy redaction**: Every publish or portable export rewrites links in priority order:
+  1. Links/sources pointing to `private: true` notes or excluded directories → **redacted to a safe placeholder** (enforced even with `--no-portable`; privacy isolation strictly overrides provenance).
+  2. Links to targets inside the published/exported set (including extra norm notes, when portable mode is on—the default) → relative portable Markdown links `[display](./path.md#heading)`.
+  3. Non-private targets outside the shared set (when portable mode is on) → readable plain text so external editors never receive dead `[[wikilinks]]`.
+- **External folder export & read-only shared MCP**: Click **Export portable directory…** (command `Memory: export portable shared directory (external folder)` or CLI `share-publish --out <dir> [--note <rel.md>] [--no-portable]`) to export a clean directory any Markdown tool can open, or click **Copy read-only shared MCP config** to copy an external MCP config pinned to `--scope shared`.

@@ -34,8 +34,8 @@ Agent Deck 从不同的 Agent Harness 收集用户的会话和工作记录，把
 | --- | --- |
 | [[快速上手\|Quick-Start]] | 首次安装、3 分钟跑通会话追踪、日记自动记录与任务派发 |
 | [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]] | 22 家内置客户端（含中文 Agent 生态、ChatCut 与前置安装要求）、**SSH 远端 8 款 CLI 追踪**、自定义 ACP、自定义追踪源（含 Pi / OpenClaw 生态）与各客户端边界 |
-| [[核心工作流：Markdown 即 Harness\|Workflow-Markdown-Harness]] | AI 自动记录整理操作（拖拽挂子块 / 快捷键成组 / Pin / 整理版面 / `[[项目]]` 双链前缀）、日志/周报/月报生成、从笔记派活、`todo4AI` 待派发队列与 WIP 护栏、辅助并发降噪、快速记录弹窗、跨天续聊引用、四种记录视图、原地分形看板与技能卡预览 |
-| [[长期记忆闭环（Dreaming）\|Long-Term-Memory-Dreaming]] | 一文一条记忆库、Base 表格（按项目/领域）与记忆看板、项目术语表与快捷更正、记忆图谱（项目聚焦/一跳邻域/关系边）、`status: proposed` 待审隔离、精准召回、SQLite FTS5 全库检索、外部 9 客户端 MCP / CLI 与隐私边界 |
+| [[核心工作流：Markdown 即 Harness\|Workflow-Markdown-Harness]] | AI 自动记录整理操作（拖拽挂子块 / 快捷键成组 / Pin / 整理版面 / `[[项目]]` 双链前缀）、日志/周报/月报生成、从笔记派活、`todo4AI` 待派发队列与 WIP 护栏、辅助并发降噪、快速记录弹窗、跨天续聊引用、四种记录视图、原地分形看板、**跨 Agent 任务接力与通用交接包（含 linked git worktree 与产物校验）**与技能卡预览 |
+| [[长期记忆闭环（Dreaming）\|Long-Term-Memory-Dreaming]] | 一文一条记忆库、Base 表格（按项目/领域）与记忆看板、项目术语表与快捷更正、记忆图谱（项目聚焦/一跳邻域/关系边）、`status: proposed` 待审隔离、**按条共享记忆发布与可移植导出（`scope: shared` / `--scope shared`）**、精准召回、SQLite FTS5 全库检索、外部 9 客户端 MCP / CLI 与隐私边界 |
 | [[常见问题与排错\|FAQ-and-Troubleshooting]] | macOS PATH、Trae / Cursor Hooks 前置开启步骤、Windows 适配现状、密钥安全与脱敏诊断导出 |
 
 ## 常用链接

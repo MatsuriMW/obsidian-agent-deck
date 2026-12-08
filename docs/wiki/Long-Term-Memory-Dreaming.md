@@ -34,8 +34,8 @@ Agent Deck 不只记录「今天 AI 干了什么」，还通过 **Dreaming** 把
 
 在「设置 → 实验功能 → 外部 Agent 接入（MCP / CLI）」中，支持一键探测并写入 **9 家外部客户端**（Claude Code、Codex、Cursor、Antigravity、Claude Desktop、Gemini CLI、OpenCode、DeepSeek Harness 桌面版/ACP）：
 
-- 通过零依赖 `memory-query` CLI 与 stdio `memory-mcp` 暴露 **11 项只读工具**（7 项 `memory_*`：`memory_index / memory_profile / memory_glossary / memory_search / memory_read / memory_recent / memory_graph`，以及 4 项基于内置 SQLite FTS5 `trigram` + `cjk_bigrams` 二元中文索引的全库检索工具 `vault_*`）与 `memory://index`、`memory://profile` 资源；支持切换全部工具或仅 `memory_*`，按需开启 `--allow-write` 提案写入。
-- `memory_search` / CLI `search` 支持 `--domain` / `domain` 显式领域筛选；`with_source` 优先按块号回读，无块号时按原始行范围与原话复核，原文漂移时明确提示；仅面向 DeepSeek Harness（`dsh-desktop` / `dsh-acp`）提供零 LLM 的 `agent/pre-step` Direct Recall Hook 与会话级去重。
+- 通过零依赖 `memory-query` CLI 与 stdio `memory-mcp` 暴露 **11 项只读工具**（7 项 `memory_*`：`memory_index / memory_profile / memory_glossary / memory_search / memory_read / memory_recent / memory_graph`，均支持 `--scope all|shared` / `scope=shared` 限定读取已发布共享层；以及 4 项基于内置 SQLite FTS5 `trigram` + `cjk_bigrams` 二元中文索引的全库检索工具 `vault_*`）与 `memory://index`、`memory://profile` 资源；支持切换全部工具或仅 `memory_*`，按需开启 `--allow-write` 启用 `memory_propose` 与 `handoff_propose` 只增提案写入。
+- `memory_search` / CLI `search` 支持 `--domain` / `domain` 显式领域筛选；`with_source` 优先按块号回读，无块号时按原始行范围与原话复核，原文漂移时明确提示；`vault_read` / CLI `vault-read` 支持 `include_handoff=true` / `--include-handoff` 显式读取任务交接子树、`Agent Deck/Answers/` 与 `Agent Deck/交接/`；仅面向 DeepSeek Harness（`dsh-desktop` / `dsh-acp`）提供零 LLM 的 `agent/pre-step` Direct Recall Hook 与会话级去重。
 - 全库检索默认排除日记中的 AI 自动记录子树（`excludeAiLogs`）与 `Agent Deck/` 生成目录，且通过严格路径校验防止符号链接越界，与 Dreaming 默认从 AI 自动记录中提炼经验（`scope: ai-records`，可选 `all`）形成双向焦点隔离。
 
 ## 4. 隐私边界与安全护栏
@@ -43,3 +43,18 @@ Agent Deck 不只记录「今天 AI 干了什么」，还通过 **Dreaming** 把
 - **本地优先**：Dreaming 每日自动整理（`dream.enabled`）默认关闭，只有在你主动启用或手动触发时，才会把最近 14 天的 AI 自动记录（或切换为全部日记）发给你配置的本地 CLI 或 OpenAI 兼容模型；自动调用 API 计费前会先征求确认。
 - **`private` 隔离**：标记了 `private: true` 的笔记在建立概念目录、别名、关系索引和原始材料采集前即被硬拦截，永远不会进入 Dream 模型输入、派发、图谱或 MCP/CLI 返回结果。
 - **离线安全回放**：可在 Dashboard 中一键回放近 7 / 30 天的历史工具调用，输出按高 / 中 / 低危分组的脱敏审计报告（`Agent Deck/安全审计.md`），并在 frontmatter 中维护白名单同步给实时 ACP 权限护栏。
+
+## 5. 按条共享记忆发布与可移植导出
+
+如果你想把挑选好的项目规范与已核验经验交给其他 Agent 或外部 Markdown 工具读取，同时把个人记录与私密笔记留在库内：
+
+- **严格默认私有（`scope: private`）**：既有记忆文件默认视为私有且无需迁移；标记了 `private: true` 的笔记禁止设为可共享。你可以在**逐条审阅**、**记忆看板**中按条切换「已共享」，或运行命令：
+  - `记忆：将当前记忆设为可共享（scope: shared）`
+  - `记忆：撤销当前记忆的共享（改回 private）`
+- **发布预览、幂等发布与差集撤销**：在 **设置 → Dreaming → 与其他 Agent 共享记忆** 点击 **「预览并发布共享记忆」**（或运行命令 `记忆：发布共享记忆（预览）` / `记忆：发布共享记忆到共享目录`，或使用 CLI `share-preview` / `share-publish`）。插件会把有效、已核验且未标私密的 `scope: shared` 条目幂等复制为 `Agent Deck/共享记忆/` 下的真实 Markdown 文件（不使用软链接，避免 iCloud / Git 断链），并在 `_published.md` 记录内容 hash；当你撤回某条共享并再次发布时，按 ID 差集自动删除对应已发布副本。
+- **可选筛选与附带规范**：在同一设置页折叠区提供 `发布筛选受众（可选）`（`audience`，明确仅作发布筛选，**不是访问控制**）与 `附带导出的规范笔记（可选）`（逗号分隔的库内相对路径，可随共享记忆一并导出）。
+- **三层自动链接重写与私密脱敏**：发布与导出按以下优先级自动重写内容：
+  1. 指向 `private: true` 或排除目录的双链/来源 → **最高优先级替换为脱敏占位文本**（即使带 `--no-portable` 也会执行，私密隔离严格高于溯源）；
+  2. 指向本次同样在共享发布/导出集合内的笔记（含附带规范笔记，且开启可移植模式，默认开启）→ 自动改写为相对路径标准 Markdown 链接 `[名称](./相对路径.md#标题)`；
+  3. 指向共享集合之外的非私密笔记（可移植模式下）→ 自动降级为可读纯文本，避免在外部工具里留下失效 `[[双链]]`。
+- **外部文件夹导出与只读共享 MCP**：点击 **「导出可移植目录…」**（命令 `记忆：导出可移植共享目录（外部文件夹）` 或 CLI `share-publish --out <目录> [--note 相对路径.md] [--no-portable]`）即可导出给任意外部 Markdown 编辑器/工具直接打开；点击 **「复制只读共享 MCP 配置」** 可直接复制带 `--scope shared` 的只读 MCP 配置供外部客户端接入。
