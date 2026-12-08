@@ -8,7 +8,6 @@ export default {
   "Codex 桌面版和 codex 命令行": "The Codex desktop app and the codex CLI",
   "WorkBuddy 桌面版": "The WorkBuddy desktop app",
   "DeepSeek Harness 桌面版、CLI 和通过 ACP 委派的任务": "The DeepSeek Harness desktop app, the CLI, and tasks delegated over ACP",
-  "Antigravity 桌面版与会话日志": "The Antigravity desktop app and its session logs",
 
   // constants.js — model picker names, notes and effort hints
   "CLI 当前默认模型": "CLI current default model",
@@ -28,13 +27,11 @@ export default {
   "库根目录里已有的 {n} 篇日记": "{n} daily notes already in the vault root",
 
   // llm.js — headless model call failures
-  "启动 claude 失败：{msg}": "Failed to start claude: {msg}",
   "启动 codex 失败：{msg}": "Failed to start codex: {msg}",
   "claude 退出码 {code}": "claude exited with code {code}",
   "claude 返回错误": "claude returned an error",
   "codex 退出码 {code}": "codex exited with code {code}",
   "codex 没有返回文字": "codex returned no text",
-  "claude 等了 {n} 秒没回来": "claude did not answer within {n}s",
   "codex 等了 {n} 秒没回来": "codex did not answer within {n}s",
 
   // codex-desktop.js — handoff to the Codex desktop app

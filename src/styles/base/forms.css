@@ -146,11 +146,6 @@ select.ad-input {
   background-size: 4px 4px, 4px 4px;
   background-repeat: no-repeat;
 
-  &.ad-select--sm {
-    font-size: 11px;
-    padding: 5px 24px 5px 8px;
-  }
-
   &.ad-select--xs {
     height: 24px;
     min-height: 24px;

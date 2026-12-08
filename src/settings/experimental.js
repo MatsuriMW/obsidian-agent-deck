@@ -209,6 +209,36 @@ export function renderMemoryMcpCard(tab, body) {
     new Notice(t("已恢复默认提示词"));
   }, "ad-btn--ghost ad-btn--compact");
 
+  function renderIntegrationClientList(rowsEl, items, { statusText, installLabel, install, installOk, installErr, uninstallLabel, uninstall, uninstallOk, uninstallErr, onReload }) {
+    const run = (c, fn, okMsg, errMsg) => {
+      try {
+        const res = fn(c);
+        new Notice(okMsg(res, c));
+        onReload();
+      } catch (e) {
+        new Notice(errMsg(e?.message || e, c));
+      }
+    };
+    rowsEl.empty();
+    for (const c of items) {
+      const row = rowsEl.createDiv({ cls: "ad-mcp-client" });
+      const left = row.createDiv({ cls: "ad-mcp-client__info" });
+      const top = left.createDiv({ cls: "ad-mcp-client__top" });
+      top.createSpan({ cls: "ad-mcp-client__name", text: c.label });
+      const badgeCls = c.status === "connected" ? "is-ok" : c.status === "outdated" ? "is-warn" : c.status === "error" ? "is-err" : "";
+      top.createSpan({ cls: `ad-mcp-badge ${badgeCls}`.trim(), text: statusText(c) });
+      const shortPath = c.displayPath || c.configPath;
+      left.createDiv({ cls: "ad-mcp-client__path", text: c.error ? `${shortPath} — ${c.error}` : shortPath, attr: { title: c.configPath } });
+      const actions = row.createDiv({ cls: "ad-mcp-client__actions" });
+      if (c.status !== "connected" && c.status !== "error") {
+        tab.bigButton(actions, installLabel(c), () => run(c, install, installOk, installErr), "ad-btn--soft ad-btn--compact");
+      }
+      if (c.installed) {
+        tab.bigButton(actions, uninstallLabel, () => run(c, uninstall, uninstallOk, uninstallErr), "ad-btn--ghost ad-btn--compact");
+      }
+    }
+  }
+
   if (p.vaultPath && core?.listMcpClients && core?.installMcpClient && core?.uninstallMcpClient) {
     const mcpScript = mcpPaths.mcpScript || "";
     const clientsWrap = mcpCard.createDiv({ cls: "ad-mcp-clients" });
@@ -227,44 +257,22 @@ export function renderMemoryMcpCard(tab, body) {
       return c.detected ? t("未接入") : t("未检测到");
     };
 
-    renderClients = () => {
-      rowsEl.empty();
-      const items = core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir });
-      for (const c of items) {
-        const row = rowsEl.createDiv({ cls: "ad-mcp-client" });
-        const left = row.createDiv({ cls: "ad-mcp-client__info" });
-        const top = left.createDiv({ cls: "ad-mcp-client__top" });
-        top.createSpan({ cls: "ad-mcp-client__name", text: c.label });
-        const badgeCls = c.status === "connected" ? "is-ok" : c.status === "outdated" ? "is-warn" : c.status === "error" ? "is-err" : "";
-        top.createSpan({ cls: `ad-mcp-badge ${badgeCls}`.trim(), text: statusTextFor(c) });
-        const shortPath = c.displayPath || c.configPath;
-        left.createDiv({ cls: "ad-mcp-client__path", text: c.error ? `${shortPath} — ${c.error}` : shortPath, attr: { title: c.configPath } });
-        const actions = row.createDiv({ cls: "ad-mcp-client__actions" });
-        if (c.status !== "connected" && c.status !== "error") {
-          const actionLabel = c.installed ? t("更新配置") : t("一键接入");
-          tab.bigButton(actions, actionLabel, () => {
-            try {
-              const res = core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir });
-              new Notice(t("{name} 已写入 MCP 配置（{hint}）", { name: res.label, hint: t(res.restartHint) }));
-              renderClients();
-            } catch (e) {
-              new Notice(t("写入 MCP 配置失败：{error}", { error: e?.message || e }));
-            }
-          }, "ad-btn--soft ad-btn--compact");
-        }
-        if (c.installed) {
-          tab.bigButton(actions, t("断开"), () => {
-            try {
-              core.uninstallMcpClient(c.id);
-              new Notice(t("已从 {name} 移除 MCP 配置", { name: c.label }));
-              renderClients();
-            } catch (e) {
-              new Notice(t("移除 MCP 配置失败：{error}", { error: e?.message || e }));
-            }
-          }, "ad-btn--ghost ad-btn--compact");
-        }
-      }
-    };
+    renderClients = () => renderIntegrationClientList(
+      rowsEl,
+      core.listMcpClients({ vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }),
+      {
+        statusText: statusTextFor,
+        installLabel: (c) => (c.installed ? t("更新配置") : t("一键接入")),
+        install: (c) => core.installMcpClient(c.id, { vaultPath: p.vaultPath, mcpScript, allowWrite: mcpAllowWrite, configDir: cfgDir }),
+        installOk: (res) => t("{name} 已写入 MCP 配置（{hint}）", { name: res.label, hint: t(res.restartHint) }),
+        installErr: (error) => t("写入 MCP 配置失败：{error}", { error }),
+        uninstallLabel: t("断开"),
+        uninstall: (c) => core.uninstallMcpClient(c.id),
+        uninstallOk: (_res, c) => t("已从 {name} 移除 MCP 配置", { name: c.label }),
+        uninstallErr: (error) => t("移除 MCP 配置失败：{error}", { error }),
+        onReload: () => renderClients(),
+      },
+    );
 
     tab.bigButton(headBtns, t("检测握手"), async () => {
       if (!core.verifyMcpHandshake) return;
@@ -319,43 +327,22 @@ export function renderMemoryMcpCard(tab, body) {
       return c.detected ? t("未开启") : t("未检测到");
     };
 
-    const renderHooks = () => {
-      hookRowsEl.empty();
-      const items = core.listRecallHookClients({ vaultPath: p.vaultPath, queryScript, configDir: cfgDir });
-      for (const c of items) {
-        const row = hookRowsEl.createDiv({ cls: "ad-mcp-client" });
-        const left = row.createDiv({ cls: "ad-mcp-client__info" });
-        const top = left.createDiv({ cls: "ad-mcp-client__top" });
-        top.createSpan({ cls: "ad-mcp-client__name", text: c.label });
-        const badgeCls = c.status === "connected" ? "is-ok" : c.status === "outdated" ? "is-warn" : c.status === "error" ? "is-err" : "";
-        top.createSpan({ cls: `ad-mcp-badge ${badgeCls}`.trim(), text: hookStatusTextFor(c) });
-        left.createDiv({ cls: "ad-mcp-client__path", text: c.error ? `${c.displayPath} — ${c.error}` : c.displayPath, attr: { title: c.configPath } });
-        const actions = row.createDiv({ cls: "ad-mcp-client__actions" });
-        if (c.status !== "connected" && c.status !== "error") {
-          const actionLabel = c.installed ? t("更新 Hook") : t("开启 Hook");
-          tab.bigButton(actions, actionLabel, () => {
-            try {
-              const res = core.installRecallHook(c.id, { vaultPath: p.vaultPath, queryScript, configDir: cfgDir });
-              new Notice(t("{name} 已开启自动召回 Hook（{hint}）", { name: res.label, hint: t(res.restartHint) }));
-              renderHooks();
-            } catch (e) {
-              new Notice(t("开启 Hook 失败：{error}", { error: e?.message || e }));
-            }
-          }, "ad-btn--soft ad-btn--compact");
-        }
-        if (c.installed) {
-          tab.bigButton(actions, t("关闭 Hook"), () => {
-            try {
-              core.uninstallRecallHook(c.id);
-              new Notice(t("已从 {name} 关闭自动召回 Hook", { name: c.label }));
-              renderHooks();
-            } catch (e) {
-              new Notice(t("关闭 Hook 失败：{error}", { error: e?.message || e }));
-            }
-          }, "ad-btn--ghost ad-btn--compact");
-        }
-      }
-    };
+    const renderHooks = () => renderIntegrationClientList(
+      hookRowsEl,
+      core.listRecallHookClients({ vaultPath: p.vaultPath, queryScript, configDir: cfgDir }),
+      {
+        statusText: hookStatusTextFor,
+        installLabel: (c) => (c.installed ? t("更新 Hook") : t("开启 Hook")),
+        install: (c) => core.installRecallHook(c.id, { vaultPath: p.vaultPath, queryScript, configDir: cfgDir }),
+        installOk: (res) => t("{name} 已开启自动召回 Hook（{hint}）", { name: res.label, hint: t(res.restartHint) }),
+        installErr: (error) => t("开启 Hook 失败：{error}", { error }),
+        uninstallLabel: t("关闭 Hook"),
+        uninstall: (c) => core.uninstallRecallHook(c.id),
+        uninstallOk: (_res, c) => t("已从 {name} 关闭自动召回 Hook", { name: c.label }),
+        uninstallErr: (error) => t("关闭 Hook 失败：{error}", { error }),
+        onReload: () => renderHooks(),
+      },
+    );
     renderHooks();
   }
 

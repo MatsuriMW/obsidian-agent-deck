@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.6
+
+- **Cursor → Grok Build 追踪与委派兼容更新（`HARNESS_DETECTION_VERSION = 7`、Hook v3）**：保留内部 ID `"cursor"` 兼容旧笔记块号与配置，更新界面、三语、macOS 菜单栏及外部 MCP 一键接入展示名为 `Grok Build`；`cursor-hook.mjs` 升至 v3（同时兼容 `cursor_version >= 3.30.14` 与 `grok_build_version` / `grok_version`）；`readCursorDbMeta` 兼容 `cursorDiskKV` 与新表 `composerHeaders` 并优先读取 `Grok Build` 状态库回退 `Cursor`；`isCursorRunning` 与驱动探测覆盖 `Grok Build.app` / `grok-build` / `grokbuild`；`src/agent-binaries.js` 新增桌面端内置 `anysphere.cursor-agent-worker` `cursor-agent` 兜底候选路径。
+- **Tier 1 + Tier 2 代码精简与结构去重（保留全部老版本迁移与兼容分支）**：清理无引用导出、死 CSS 类/变量与孤立 EN / zh-TW 翻译键；抽离 `src/adapters/hook-session-core.js` 供 Cursor/Grok Build 与 Trae 共用；精简 `src/agent-registry.js` 默认能力声明、`src/usage-adapters.js` 桌面库入口与元数据提交、`src/adapters/{kimicode,gemini-cli,doubaowork}-sessions.js` / `src/drivers/hermes.js` sync/async 共享纯函数、`src/settings/experimental.js` 客户端接入列表及同作用域重复 CSS 选择器（手写 `src/` 净减约 1,600 行，无功能变更）。
+- **SSH 远端追踪模块拆分与跨日测试加固**：将 `src/remote-ssh-config.js` 与 `src/remote-ssh-sync.js` 中的 manifest 校验、路径冲突消歧与 POSIX 增量线协议拆分至 `src/remote-ssh-manifest.js`、`src/remote-ssh-wire.js`（同步 `docs/specs/architecture-and-boundaries.md` 与 `test/remote-ssh-tracking.test.mjs`）；修复 `test/windows-compat.test.mjs` 日期硬编码导致的跨日误报。
+
 ## 1.20.5
 
 - **扫描失效可见性、强制重扫日期保留与 SQLite 缓存一致性**：`src/readers.js` 新增 `_inFlightInvalidatedDays` 与 `hasPendingInvalidatedDays()`，避免扫描等待期间卸载插件时提前落盘裁剪缓存，异常或提前卸载时自动回滚至 `_invalidatedDays`；`collectRemoteHostDays` 在强制全量扫描清空 `files` 前按主机保留远端日期键，仅对实际触发源重置的主机清理过期历史日（`src/scan-worker.js` 采用无原型 `Object.create(null)` 累加器避免 `constructor` 等合法主机 ID 冲突）；`src/scan-coordinator.js` 在 Worker 并发切源过滤后跳过 30 秒节流并清空 `_sqliteCacheKey`，立即强制全量 `reset: true` 重写 SQLite 缓存。

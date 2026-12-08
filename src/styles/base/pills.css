@@ -32,7 +32,6 @@
 
   /* 中性灰胶囊基线 */
   --ad-pill-neutral-bg: color-mix(in srgb, var(--text-normal) 5%, transparent);
-  --ad-pill-neutral-bg-hover: var(--background-modifier-hover);
   --ad-pill-neutral-bd: var(--background-modifier-border);
   --ad-pill-neutral-fg: var(--text-muted);
 
@@ -62,7 +61,6 @@
 
   --ad-pill-live-fg: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-ink-mix), var(--text-muted));
   --ad-pill-live-bg: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-bg-mix), transparent);
-  --ad-pill-live-bd: color-mix(in srgb, var(--ad-pill-live) var(--ad-pill-bd-mix), var(--background-modifier-border));
 }
 
 /* ---------- 2. 筛选胶囊（Filters & Chips） ---------- */

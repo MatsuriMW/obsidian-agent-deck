@@ -8,10 +8,10 @@ import { expandedPathEntries } from "./delegation-runners.js";
 import { listDrivers } from "./drivers/index.js";
 import { expandHome, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath } from "./platform.js";
 
-// 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae。
+// 版本号跟着“探测规则本身”变：v2 补了 TeleAgent 的探测、并剔除了 cursor 里插件自建的目录；v3 新增 Cindy；v4 新增 Orca；v5 新增 Trae；v6 新增 ChatCut；v7 更新 Cursor 改名 Grok Build 探测。
 // 启动时只要 data.harnessesDetected.version 落后，就自动按新规则重跑一次，
 // 否则老用户会一直停在旧判定上（1.13.4 合并后 TeleAgent 被误关就是这么来的）。
-export const HARNESS_DETECTION_VERSION = 6;
+export const HARNESS_DETECTION_VERSION = 7;
 
 const norm = (p, homeDir) => expandHome(p, homeDir);
 

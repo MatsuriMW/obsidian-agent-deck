@@ -477,7 +477,7 @@ test("readers, adapters, security, conversation, background-output, and memory-c
     });
     fs.writeFileSync(jsonlPath, `\uFEFF${line1}\r\n${line2}\r\n`, "utf8");
 
-    const usage = new AgentUsage({});
+    const usage = new AgentUsage({ settings: { primaryAgents: ["claude"] } });
     const walked = await usage.walk(jsonlPath, 2, "claude");
     assert.deepEqual(walked, [jsonlPath]);
 

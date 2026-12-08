@@ -42,7 +42,8 @@ import {
   testRemoteHostConnection,
   validateSshHost,
 } from "../src/remote-ssh-sync.js";
-import { buildUsedTargetMap, isSafeRelPath, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh-config.js";
+import { isSafeRelPath } from "../src/remote-ssh-config.js";
+import { buildUsedTargetMap, readSyncManifest, resolveMirrorRelPath } from "../src/remote-ssh-manifest.js";
 import { DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { AgentUsage } from "../src/readers.js";
 import { UsageStore } from "../src/usage-store.js";
@@ -1319,7 +1320,36 @@ test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Win
   }
 });
 
-test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPath, mirror collisions, manifest cursors, MORE batches, DONE/gzip guards, agent freshness, source change & plain DSH", async () => {
+async function withTempAdHome(prefix, fn, { nested = false, setHome = false } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const prevAdHome = process.env.AGENT_DECK_HOME;
+  const prevHome = process.env.HOME;
+  process.env.AGENT_DECK_HOME = nested ? path.join(tmp, ".agent-deck") : tmp;
+  if (setHome) process.env.HOME = tmp;
+  try {
+    return await fn(tmp);
+  } finally {
+    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
+    else process.env.AGENT_DECK_HOME = prevAdHome;
+    if (setHome) {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+    }
+    rmDirSafe(tmp);
+  }
+}
+
+let _scanCoordinatorBundlePromise = null;
+function loadScanCoordinatorBundle() {
+  if (!_scanCoordinatorBundlePromise) {
+    _scanCoordinatorBundlePromise = loadPluginBundle(
+      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js'; export { UsageStore } from './src/usage-store.js';",
+    );
+  }
+  return _scanCoordinatorBundlePromise;
+}
+
+test("remote host IDs reject Windows reserved device names and sanitize suggestions", () => {
   // #17 Windows device names in remote host IDs
   for (const bad of ["aux", "CON", "con.prod", "com1", "lpt\u00b2", "aux."]) {
     assert.equal(normalizeRemoteHostId(bad), "", `reject reserved host id ${bad}`);
@@ -1329,7 +1359,9 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
   assert.equal(validateSshHost("aux"), "aux");
   assert.equal(normalizeRemoteHostEntry({ host: "aux" })?.id, "aux_");
   assert.equal(normalizeRemoteHostEntry({ id: "aux", host: "gpu-01" }), null);
+});
 
+test("buildProjectGroups assigns host-qualified IDs to remote standalone sessions", () => {
   // #18 Standalone groups get host-qualified public IDs
   const standaloneGroups = buildProjectGroups([
     { sid: "loc-1", agent: "claude", cwd: "", state: "wait", lastAt: Date.now() },
@@ -1340,7 +1372,9 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     standaloneGroups.map((g) => g.id).sort(),
     [STANDALONE_PROJECT_ID, `${STANDALONE_PROJECT_ID}:gpu-01`, `${STANDALONE_PROJECT_ID}:gpu-02`].sort(),
   );
+});
 
+test("buildSshArgs ControlPath includes %C, varies with host/id, and stays within sun_path limit", () => {
   // #8 ControlPath includes %C and changes with host or id
   const ctrlA = buildSshArgs({ id: "box", host: "alice@old-host" }, "sh -s", { platform: "darwin", tmpDir: "/tmp" })
     .find((a) => a.startsWith("ControlPath="));
@@ -1352,16 +1386,17 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
   assert.notEqual(ctrlA, ctrlB);
   assert.notEqual(ctrlA, ctrlC);
   assert.ok(ctrlA.slice("ControlPath=".length).length + 38 <= 84);
+});
 
+test("buildRemoteSyncScript uses read-only SQLite snapshots without raw cp fallback", () => {
   // #7 & #10 Generated script has no non-readonly sqlite3 or raw cp fallback
   const fullScript = buildRemoteSyncScript();
   assert.equal(/sqlite3\s+"\$_db"/.test(fullScript), false);
   assert.equal(fullScript.includes('cp "$_db"'), false);
+});
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-reg-"));
-  const prevAdHome = process.env.AGENT_DECK_HOME;
-  process.env.AGENT_DECK_HOME = path.join(tmp, ".agent-deck");
-  try {
+test("syncRemoteHost disambiguates colliding Windows mirror paths and preserves manifest offsets", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #5 & #6 Windows mirror path collisions + consistent manifest validation
     const winEntry = normalizeRemoteHostEntry({ id: "win-box", host: "win-box" });
     const winState = new Map();
@@ -1410,7 +1445,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     });
     assert.ok(winSecondStdin.includes("J\tclaude\tdefault/project:a/session.jsonl\t8"));
     assert.ok(winSecondStdin.includes("J\tclaude\tdefault/project_a/session.jsonl\t8"));
+  }, { nested: true });
+});
 
+test("syncRemoteHost tracks remote cursor separately from local mirror size for capped initial files", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #11 Separate remote cursor from local mirror size for capped initial file
     const capEntry = normalizeRemoteHostEntry({ id: "cap-box", host: "cap-box" });
     const capState = new Map();
@@ -1451,7 +1490,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     });
     assert.ok(capStdin.includes("J\tclaude\tdefault/big.jsonl\t91"));
     assert.equal(fs.readFileSync(capCache, "utf8"), '{"tail":1}\n{"tail":2}\n');
+  }, { nested: true });
+});
 
+test("syncRemoteHost continues across MORE batches and marks immediate retry when maxBatches is hit", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #9 MORE batching continuation + maxBatches retry behavior
     const batchEntry = normalizeRemoteHostEntry({ id: "batch-box", host: "batch-box" });
     const batchState = new Map();
@@ -1496,7 +1539,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     });
     assert.equal(cappedBatchRes.status, "offline");
     assert.equal(cappedBatchRes.nextRetryAt, 0);
+  }, { nested: true });
+});
 
+test("syncRemoteHost enforces maxSqliteUnzipBytes, preserves prior DB/stamp, and marks host partial", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #13 & partial status: gunzipSync maxOutputLength limit preserves prior mirror DB/stamp, marks partial, and does not mark opencode fresh
     const gzEntry = normalizeRemoteHostEntry({ id: "gz-box", host: "gz-box", agents: ["claude", "opencode"], syncIntervalSec: 60 });
     const gzState = new Map();
@@ -1559,7 +1606,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
       transport: async () => { gzOcCalls += 1; return { ok: true, code: 0, stderr: "", stdout: Buffer.from("DONE\n") }; },
     });
     assert.equal(gzOcCalls, 1, "failed snapshot agent is not marked fresh");
+  }, { nested: true });
+});
 
+test("syncRemoteHost requires DONE frame before marking sync ok", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #14 Require DONE frame before marking sync ok
     const doneEntry = normalizeRemoteHostEntry({ id: "done-box", host: "done-box" });
     const doneState = new Map();
@@ -1595,7 +1646,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
       transport: async () => ({ ok: true, code: 0, stderr: "", stdout: Buffer.from("DONE\n") }),
     });
     assert.equal(doneOnlyRes.status, "ok");
+  }, { nested: true });
+});
 
+test("syncRemoteHost tracks per-agent freshness so single-agent sync does not suppress others", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #16 Single-agent sync does not suppress full sync or another agent
     const freshEntry = normalizeRemoteHostEntry({ id: "fresh-box", host: "fresh-box", agents: ["claude", "codex", "opencode"], syncIntervalSec: 60 });
     const freshState = new Map();
@@ -1613,7 +1668,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     assert.equal(freshCalls, 3, "full sync throttles subsequent single-agent sync");
     await syncRemoteHost(freshEntry, { homeDir: tmp, now: 25_000, stateMap: freshState, transport: countTransport });
     assert.equal(freshCalls, 3, "consecutive full sync is throttled");
+  }, { nested: true });
+});
 
+test("syncRemoteHost purges cache on host change, aborts on purge failure, and keeps cache on label edit", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #4 Changing host or override purges old mirror & bypasses throttle; label-only preserves mirror
     const srcState = new Map();
     const srcV1 = normalizeRemoteHostEntry({ id: "src-box", host: "host-a.example", label: "Label A", agents: ["claude"] });
@@ -1695,7 +1754,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     assert.equal(retryPurgeRes.status, "ok");
     assert.equal(fs.existsSync(midFile), false);
     assert.equal(fs.existsSync(path.join(remoteHostCacheDir("src-box", { homeDir: tmp }), "claude", "default", "final.jsonl")), true);
+  }, { nested: true });
+});
 
+test("AgentUsage.scan and readConversation support plain, .zst, legacy zstd, and skippable-frame DSH logs", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // #12 Plain DSH .jsonl + .jsonl.zstd + legacy zstd-in-.jsonl in AgentUsage.scan & readConversation
     const dshDir = path.join(tmp, "dsh-mixed");
     fs.mkdirSync(dshDir, { recursive: true });
@@ -1733,76 +1796,110 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     const legacyConv = await readConversation({ jobs: {}, usage: dshUsage }, { agent: "dsh", sid: "session-legacy" });
     assert.deepEqual(legacyConv.map((m) => m.text), ["Legacy Q", "Legacy A"]);
 
-    if (process.platform !== "win32") {
-      // #7 & #10 real /bin/sh: failing sqlite3/python3 never falls back to non-readonly or cp, preserving local mirror & stamp
-      const shRegHome = path.join(tmp, "sh-reg-remote");
-      const ocDir = path.join(shRegHome, ".local", "share", "opencode");
-      fs.mkdirSync(ocDir, { recursive: true });
-      fs.writeFileSync(path.join(ocDir, "opencode.db"), createOpenCodeSqliteBuffer(tmp, { sid: "oc-ro" }));
-      const failBin = path.join(tmp, "fail-bin");
-      fs.mkdirSync(failBin, { recursive: true });
-      for (const tool of ["sqlite3", "python3"]) {
-        const p = path.join(failBin, tool);
-        fs.writeFileSync(p, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-      }
-      const roEntry = normalizeRemoteHostEntry({ id: "ro-box", host: "ro-box", agents: ["opencode"] });
-      const roHostDir = remoteHostCacheDir("ro-box", { homeDir: tmp });
-      fs.mkdirSync(path.join(roHostDir, "opencode"), { recursive: true });
-      fs.writeFileSync(path.join(roHostDir, "opencode", "opencode.db"), "existing-mirror");
-      fs.writeFileSync(path.join(roHostDir, ".sync-manifest.json"), JSON.stringify({
-        source: remoteHostSourceSignature(roEntry),
-        files: {},
-        stamps: {},
-        sqlite: { "opencode:opencode.db": "old-stamp" },
-      }));
-      const roRes = await syncRemoteHost(roEntry, {
-        homeDir: tmp,
-        force: true,
-        now: 1_000,
-        transport: async ({ args, stdin }) => {
-          const remoteCmd = args[args.length - 1];
-          const stdout = execFileSync("/bin/sh", ["-c", remoteCmd], {
-            env: { ...process.env, HOME: shRegHome, PATH: `${failBin}:${process.env.PATH}` },
-            input: stdin || "",
-          });
-          return { ok: true, code: 0, stdout, stderr: "" };
-        },
-      });
-      assert.equal(roRes.status, "offline");
-      assert.deepEqual(roRes.failedAgents, ["opencode"]);
-      assert.equal(roRes.updatedDbs, 0);
-      assert.match(roRes.lastError, /SQLite read-only snapshot failed/);
-      assert.equal(fs.readFileSync(path.join(roHostDir, "opencode", "opencode.db"), "utf8"), "existing-mirror");
-      const roManifest = JSON.parse(fs.readFileSync(path.join(roHostDir, ".sync-manifest.json"), "utf8"));
-      assert.equal(roManifest.sqlite["opencode:opencode.db"], "old-stamp");
-
-      // #9 real /bin/sh MORE batching with tiny maxBatchBytes
-      const claudeProj = path.join(shRegHome, ".claude", "projects", "batch-proj");
-      fs.mkdirSync(claudeProj, { recursive: true });
-      fs.writeFileSync(path.join(claudeProj, "s1.jsonl"), '{"msg":1}\n'.repeat(30));
-      fs.writeFileSync(path.join(claudeProj, "s2.jsonl"), '{"msg":2}\n'.repeat(30));
-      const realBatchEntry = normalizeRemoteHostEntry({ id: "sh-batch", host: "sh-batch", agents: ["claude"] });
-      let realBatchTrips = 0;
-      const realBatchRes = await syncRemoteHost(realBatchEntry, {
-        homeDir: tmp,
-        force: true,
-        now: 2_000,
-        maxBatchBytes: 400,
-        transport: async ({ args, stdin }) => {
-          realBatchTrips += 1;
-          const remoteCmd = args[args.length - 1];
-          const stdout = execFileSync("/bin/sh", ["-c", remoteCmd], {
-            env: { ...process.env, HOME: shRegHome },
-            input: stdin || "",
-          });
-          return { ok: true, code: 0, stdout, stderr: "" };
-        },
-      });
-      assert.equal(realBatchRes.status, "ok");
-      assert.ok(realBatchTrips >= 2, `expected multi-batch MORE trips, got ${realBatchTrips}`);
-      assert.equal(realBatchRes.updatedFiles, 2);
+    // Round-2 #2: DSH skippable Zstd frame in .jsonl scanned via AgentUsage.scan & replayed
+    const skipFrame = Buffer.from([0x50, 0x2a, 0x4d, 0x18, 0x04, 0x00, 0x00, 0x00, 0x61, 0x62, 0x63, 0x64]);
+    const skipZstdBody = zlib.zstdCompressSync(Buffer.from(mkDshLines("session-skip", "Skip Frame DSH", "Skip Q", "Skip A")));
+    const skipDir = path.join(tmp, "dsh-skip");
+    fs.mkdirSync(skipDir, { recursive: true });
+    fs.writeFileSync(path.join(skipDir, "session-skip.jsonl"), Buffer.concat([skipFrame, skipZstdBody]));
+    const skipUsage = new AgentUsage({ settings: dshSettings, cfg: dshSettings });
+    for (const k of [
+      "readCodexTitles", "readCodexArchived", "readClaudeDesktop", "readClaudeSideChats",
+      "applyClaudeDesktop", "readCursorMeta", "readGrokBotSessions", "readMuseSessions",
+      "readKimiCodeSessions", "readDoubaoWorkSessions", "readGeminiCliSessions", "readChatCutSessions",
+    ]) {
+      skipUsage[k] = async () => {};
     }
+    skipUsage.roots = () => [[skipDir, "dsh"]];
+    skipUsage.desktopDatabases = () => [];
+    await skipUsage.scan({ onlyAgent: "dsh", strictSince: false, skipRemoteSync: true });
+    assert.equal(skipUsage.meta.get("session-skip")?.lastText, "Skip A");
+    const skipConv = await readConversation({ jobs: {}, usage: skipUsage }, { agent: "dsh", sid: "session-skip" });
+    assert.deepEqual(skipConv.map((m) => m.text), ["Skip Q", "Skip A"]);
+  }, { nested: true });
+});
 
+test("syncRemoteHost via /bin/sh keeps mirror DB when sqlite3 and python3 read-only snapshot fail", async () => {
+  if (process.platform === "win32") return;
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
+    // #7 & #10 real /bin/sh: failing sqlite3/python3 never falls back to non-readonly or cp, preserving local mirror & stamp
+    const shRegHome = path.join(tmp, "sh-reg-remote");
+    const ocDir = path.join(shRegHome, ".local", "share", "opencode");
+    fs.mkdirSync(ocDir, { recursive: true });
+    fs.writeFileSync(path.join(ocDir, "opencode.db"), createOpenCodeSqliteBuffer(tmp, { sid: "oc-ro" }));
+    const failBin = path.join(tmp, "fail-bin");
+    fs.mkdirSync(failBin, { recursive: true });
+    for (const tool of ["sqlite3", "python3"]) {
+      const p = path.join(failBin, tool);
+      fs.writeFileSync(p, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    }
+    const roEntry = normalizeRemoteHostEntry({ id: "ro-box", host: "ro-box", agents: ["opencode"] });
+    const roHostDir = remoteHostCacheDir("ro-box", { homeDir: tmp });
+    fs.mkdirSync(path.join(roHostDir, "opencode"), { recursive: true });
+    fs.writeFileSync(path.join(roHostDir, "opencode", "opencode.db"), "existing-mirror");
+    fs.writeFileSync(path.join(roHostDir, ".sync-manifest.json"), JSON.stringify({
+      source: remoteHostSourceSignature(roEntry),
+      files: {},
+      stamps: {},
+      sqlite: { "opencode:opencode.db": "old-stamp" },
+    }));
+    const roRes = await syncRemoteHost(roEntry, {
+      homeDir: tmp,
+      force: true,
+      now: 1_000,
+      transport: async ({ args, stdin }) => {
+        const remoteCmd = args[args.length - 1];
+        const stdout = execFileSync("/bin/sh", ["-c", remoteCmd], {
+          env: { ...process.env, HOME: shRegHome, PATH: `${failBin}:${process.env.PATH}` },
+          input: stdin || "",
+        });
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    });
+    assert.equal(roRes.status, "offline");
+    assert.deepEqual(roRes.failedAgents, ["opencode"]);
+    assert.equal(roRes.updatedDbs, 0);
+    assert.match(roRes.lastError, /SQLite read-only snapshot failed/);
+    assert.equal(fs.readFileSync(path.join(roHostDir, "opencode", "opencode.db"), "utf8"), "existing-mirror");
+    const roManifest = JSON.parse(fs.readFileSync(path.join(roHostDir, ".sync-manifest.json"), "utf8"));
+    assert.equal(roManifest.sqlite["opencode:opencode.db"], "old-stamp");
+  }, { nested: true });
+});
+
+test("syncRemoteHost via /bin/sh splits files across MORE batches under small maxBatchBytes", async () => {
+  if (process.platform === "win32") return;
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
+    const shRegHome = path.join(tmp, "sh-reg-remote");
+    // #9 real /bin/sh MORE batching with tiny maxBatchBytes
+    const claudeProj = path.join(shRegHome, ".claude", "projects", "batch-proj");
+    fs.mkdirSync(claudeProj, { recursive: true });
+    fs.writeFileSync(path.join(claudeProj, "s1.jsonl"), '{"msg":1}\n'.repeat(30));
+    fs.writeFileSync(path.join(claudeProj, "s2.jsonl"), '{"msg":2}\n'.repeat(30));
+    const realBatchEntry = normalizeRemoteHostEntry({ id: "sh-batch", host: "sh-batch", agents: ["claude"] });
+    let realBatchTrips = 0;
+    const realBatchRes = await syncRemoteHost(realBatchEntry, {
+      homeDir: tmp,
+      force: true,
+      now: 2_000,
+      maxBatchBytes: 400,
+      transport: async ({ args, stdin }) => {
+        realBatchTrips += 1;
+        const remoteCmd = args[args.length - 1];
+        const stdout = execFileSync("/bin/sh", ["-c", remoteCmd], {
+          env: { ...process.env, HOME: shRegHome },
+          input: stdin || "",
+        });
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    });
+    assert.equal(realBatchRes.status, "ok");
+    assert.ok(realBatchTrips >= 2, `expected multi-batch MORE trips, got ${realBatchTrips}`);
+    assert.equal(realBatchRes.updatedFiles, 2);
+  }, { nested: true });
+});
+
+test("syncRemoteHost separates case-colliding mirror files on case-insensitive volumes and replays aliased manifests", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // Round-2 #1: case-insensitive volume equivalence & aliased replay vs case-sensitive volume
     const caseEntry = normalizeRemoteHostEntry({ id: "case-box", host: "case-box", agents: ["claude"] });
     const caseState = new Map();
@@ -1875,28 +1972,11 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     });
     const csManifest = JSON.parse(fs.readFileSync(path.join(remoteHostCacheDir("cs-box", { homeDir: tmp }), ".sync-manifest.json"), "utf8"));
     assert.equal(csManifest.localPaths, undefined, "case-sensitive volume preserves original case without localPaths remapping");
+  }, { nested: true });
+});
 
-    // Round-2 #2: DSH skippable Zstd frame in .jsonl scanned via AgentUsage.scan & replayed
-    const skipFrame = Buffer.from([0x50, 0x2a, 0x4d, 0x18, 0x04, 0x00, 0x00, 0x00, 0x61, 0x62, 0x63, 0x64]);
-    const skipZstdBody = zlib.zstdCompressSync(Buffer.from(mkDshLines("session-skip", "Skip Frame DSH", "Skip Q", "Skip A")));
-    const skipDir = path.join(tmp, "dsh-skip");
-    fs.mkdirSync(skipDir, { recursive: true });
-    fs.writeFileSync(path.join(skipDir, "session-skip.jsonl"), Buffer.concat([skipFrame, skipZstdBody]));
-    const skipUsage = new AgentUsage({ settings: dshSettings, cfg: dshSettings });
-    for (const k of [
-      "readCodexTitles", "readCodexArchived", "readClaudeDesktop", "readClaudeSideChats",
-      "applyClaudeDesktop", "readCursorMeta", "readGrokBotSessions", "readMuseSessions",
-      "readKimiCodeSessions", "readDoubaoWorkSessions", "readGeminiCliSessions", "readChatCutSessions",
-    ]) {
-      skipUsage[k] = async () => {};
-    }
-    skipUsage.roots = () => [[skipDir, "dsh"]];
-    skipUsage.desktopDatabases = () => [];
-    await skipUsage.scan({ onlyAgent: "dsh", strictSince: false, skipRemoteSync: true });
-    assert.equal(skipUsage.meta.get("session-skip")?.lastText, "Skip A");
-    const skipConv = await readConversation({ jobs: {}, usage: skipUsage }, { agent: "dsh", sid: "session-skip" });
-    assert.deepEqual(skipConv.map((m) => m.text), ["Skip Q", "Skip A"]);
-
+test("syncRemoteHost stops batching before scan deadline and schedules immediate resume", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // Round-2 #3: bound remote batching by scan deadline
     let clockMs = 10_000;
     let dlCalls = 0;
@@ -1922,7 +2002,13 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     assert.equal(dlRes.nextRetryAt, 0);
     assert.match(dlRes.lastError, /deadline/i);
     assert.equal(fs.existsSync(path.join(remoteHostCacheDir("dl-box", { homeDir: tmp }), "claude", "default", "d1.jsonl")), true);
+  }, { nested: true });
+});
 
+test("syncRemoteHost skips rejected frame via transient sessionSkip across MORE batches without committing stamp", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
+    const validDb = Buffer.from("SQLite format 3\0valid");
+    const bombBytes = Buffer.alloc(2048, 0);
     // Round-2 #4: rejected frame does not starve later agents across MORE batches and never commits rejected stamp
     const skipEntry = normalizeRemoteHostEntry({ id: "skip-box", host: "skip-box", agents: ["opencode", "dsh"], syncIntervalSec: 60 });
     const skipState = new Map();
@@ -1970,7 +2056,12 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     assert.equal(skipRes.agentSyncAt.opencode, undefined);
     const skipManifest = JSON.parse(fs.readFileSync(path.join(remoteHostCacheDir("skip-box", { homeDir: tmp }), ".sync-manifest.json"), "utf8"));
     assert.equal(skipManifest.sqlite["opencode:opencode.db"], "stamp-1", "rejected snapshot stamp is never committed");
+  }, { nested: true });
+});
 
+test("AgentUsage.scan invalidates cached remote file offsets on source switch even with identical byte size", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
+    const now = Date.now() - 5000;
     // Round-2 #5: AgentUsage.scan invalidates cached file offsets on source switch even when size matches
     const sameSizeMsg1 = JSON.stringify({
       type: "assistant",
@@ -2022,36 +2113,43 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     });
     assert.equal(swUsage.meta.get("11111111-1111-4111-8111-111111111112"), undefined, "stale meta cleared on source reset");
     assert.equal(swUsage.meta.get("22222222-2222-4222-8222-222222222223")?.lastText, "Source Bravo!");
+  }, { nested: true });
+});
 
+test("buildSshArgs disables ControlPath when fallback socket dir is a symlink or group/world accessible", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
+    if (process.platform === "win32") return;
     // Round-2 #7: validate fallback socket dir in buildSshArgs
-    if (process.platform !== "win32") {
-      const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-      const longTmp = "/var/folders/4g/zvs8chb548db6k14ws82hv5m0000gn/T";
-      const fbBase = fs.mkdtempSync("/tmp/adfb-");
-      try {
-        const fbSym = path.join(fbBase, "s");
-        fs.mkdirSync(fbSym, { recursive: true });
-        fs.symlinkSync(tmp, path.join(fbSym, `ad-${uid}`));
-        const symArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbSym });
-        assert.equal(symArgs.some((a) => a.startsWith("ControlPath=")), false, "symlink fallback socket dir disables ControlPath");
+    const uid = typeof process.getuid === "function" ? process.getuid() : 0;
+    const longTmp = "/var/folders/4g/zvs8chb548db6k14ws82hv5m0000gn/T";
+    const fbBase = fs.mkdtempSync("/tmp/adfb-");
+    try {
+      const fbSym = path.join(fbBase, "s");
+      fs.mkdirSync(fbSym, { recursive: true });
+      fs.symlinkSync(tmp, path.join(fbSym, `ad-${uid}`));
+      const symArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbSym });
+      assert.equal(symArgs.some((a) => a.startsWith("ControlPath=")), false, "symlink fallback socket dir disables ControlPath");
 
-        const fbPerm = path.join(fbBase, "p");
-        fs.mkdirSync(path.join(fbPerm, `ad-${uid}`), { recursive: true });
-        fs.chmodSync(path.join(fbPerm, `ad-${uid}`), 0o755);
-        const permArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbPerm });
-        assert.equal(permArgs.some((a) => a.startsWith("ControlPath=")), false, "group/world accessible fallback socket dir disables ControlPath");
+      const fbPerm = path.join(fbBase, "p");
+      fs.mkdirSync(path.join(fbPerm, `ad-${uid}`), { recursive: true });
+      fs.chmodSync(path.join(fbPerm, `ad-${uid}`), 0o755);
+      const permArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbPerm });
+      assert.equal(permArgs.some((a) => a.startsWith("ControlPath=")), false, "group/world accessible fallback socket dir disables ControlPath");
 
-        const fbOk = path.join(fbBase, "o");
-        fs.mkdirSync(fbOk, { recursive: true });
-        const okArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbOk });
-        const okCtrl = okArgs.find((a) => a.startsWith("ControlPath=")) || "";
-        assert.ok(okCtrl.includes("%C"));
-        assert.ok(okCtrl.slice("ControlPath=".length).length + 38 <= 84);
-      } finally {
-        rmDirSafe(fbBase);
-      }
+      const fbOk = path.join(fbBase, "o");
+      fs.mkdirSync(fbOk, { recursive: true });
+      const okArgs = buildSshArgs({ id: "s1", host: "h1" }, "sh -s", { platform: "darwin", tmpDir: longTmp, fallbackRoot: fbOk });
+      const okCtrl = okArgs.find((a) => a.startsWith("ControlPath=")) || "";
+      assert.ok(okCtrl.includes("%C"));
+      assert.ok(okCtrl.slice("ControlPath=".length).length + 38 <= 84);
+    } finally {
+      rmDirSafe(fbBase);
     }
+  }, { nested: true });
+});
 
+test("remote cache enumerators skip directories whose manifest source mismatches configured host", async () => {
+  await withTempAdHome("ad-ssh-reg-", async (tmp) => {
     // Round-2 #8: cache enumerators skip directories whose recorded manifest source mismatches edited entry
     const staleEntry = normalizeRemoteHostEntry({ id: "stale-src", host: "host-new.example" });
     const staleDir = remoteHostCacheDir("stale-src", { homeDir: tmp });
@@ -2068,36 +2166,30 @@ test("CodeRabbit SSH regressions: Windows device IDs, standalone IDs, ControlPat
     assert.deepEqual(remoteHostDatabases(staleSettings, { homeDir: tmp }), []);
     assert.deepEqual(remoteGeminiDirs(staleSettings, { homeDir: tmp }), []);
     assert.deepEqual(remoteKimiCodeDirGroups(staleSettings, { homeDir: tmp }), []);
+  }, { nested: true });
+});
+
+test("buildSshArgs measures ControlPath length in UTF-8 bytes for multibyte tmpDir", () => {
+  if (process.platform === "win32") return;
+  // 1. #1 Measure SSH ControlPath in UTF-8 bytes
+  const utf8Tmp = `/tmp/${"中".repeat(11)}`;
+  const fbBase = fs.mkdtempSync("/tmp/adfb-r3-");
+  try {
+    const mbArgs = buildSshArgs({ id: "mb1", host: "h1" }, "sh -s", {
+      platform: "darwin",
+      tmpDir: utf8Tmp,
+      fallbackRoot: fbBase,
+    });
+    const ctrl = mbArgs.find((a) => a.startsWith("ControlPath=")) || "";
+    assert.ok(ctrl.includes(fbBase), `multibyte tmpDir must fall back to short dir (got ${ctrl})`);
+    assert.ok(Buffer.byteLength(ctrl.slice("ControlPath=".length), "utf8") + 38 <= 84);
   } finally {
-    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
-    else process.env.AGENT_DECK_HOME = prevAdHome;
-    rmDirSafe(tmp);
+    rmDirSafe(fbBase);
   }
 });
 
-test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuation, dir/file collisions, legacy ID migration, reset day pruning, manifest commit & scheduler fairness, zstd->plain reset", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-r3-"));
-  const prevAdHome = process.env.AGENT_DECK_HOME;
-  process.env.AGENT_DECK_HOME = tmp;
-  try {
-    // 1. #1 Measure SSH ControlPath in UTF-8 bytes
-    if (process.platform !== "win32") {
-      const utf8Tmp = `/tmp/${"中".repeat(11)}`;
-      const fbBase = fs.mkdtempSync("/tmp/adfb-r3-");
-      try {
-        const mbArgs = buildSshArgs({ id: "mb1", host: "h1" }, "sh -s", {
-          platform: "darwin",
-          tmpDir: utf8Tmp,
-          fallbackRoot: fbBase,
-        });
-        const ctrl = mbArgs.find((a) => a.startsWith("ControlPath=")) || "";
-        assert.ok(ctrl.includes(fbBase), `multibyte tmpDir must fall back to short dir (got ${ctrl})`);
-        assert.ok(Buffer.byteLength(ctrl.slice("ControlPath=".length), "utf8") + 38 <= 84);
-      } finally {
-        rmDirSafe(fbBase);
-      }
-    }
-
+test("syncRemoteHost persists rejected frames across scans and retries one due entry at a time", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 2. #2 Persisted rejected continuation across scans, single-item due retry, and gapped append guard
     const validDb = createOpenCodeSqliteBuffer(tmp, { sid: "oc-r3-ok", cwd: "/srv/app", title: "Hermes R3" });
     const bombBytes = Buffer.alloc(2048, 0);
@@ -2187,7 +2279,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     assert.equal(mAfter3.rejected.sqlite["hermes:profiles/p1/state.db"], undefined);
     assert.equal(mAfter3.rejected.sqlite["hermes:state.db"].value, "st-bad-1");
     assert.equal(scan3.status, "partial");
+  });
+});
 
+test("syncRemoteHost guards against gapped append while advancing rejected offset without resetting backoff", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // Gapped append guard: keep local mirror prefix untouched and advance rejected offset without resetting backoff
     const gapEntry = normalizeRemoteHostEntry({ id: "gap-box", host: "gap-box", agents: ["claude"] });
     const gapDir = remoteHostCacheDir("gap-box", { homeDir: tmp });
@@ -2226,7 +2322,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     assert.equal(gapManifest.files["claude:default/gap.jsonl"], 5);
     assert.equal(gapManifest.rejected.files["claude:default/gap.jsonl"].value, 20);
     assert.equal(gapManifest.rejected.files["claude:default/gap.jsonl"].nextRetryAt, 500_000);
+  });
+});
 
+test("syncRemoteHost resolves file vs directory mirror path collisions in both arrival orders and prunes directory stamps", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 3. #3 File vs directory path collisions (both arrival orders) and readSyncManifest alias cleanup
     const colA = normalizeRemoteHostEntry({ id: "col-a", host: "col-a", agents: ["claude"] });
     const colARes = await syncRemoteHost(colA, {
@@ -2289,7 +2389,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     }));
     const { manifest: aliasMan } = readSyncManifest(aliasManPath, aliasDir, { expectedSource: "s" });
     assert.equal(aliasMan.stamps["claude:dirTarget"], undefined, "saved stamp pointing at a directory is pruned");
+  });
+});
 
+test("migrateLegacyRemoteHostIds migrates reserved and trailing-dot IDs and moves or purges cache dirs", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 4. #4 Legacy host ID migration before normalizeRemoteHostEntry rejects them
     assert.equal(normalizeRemoteHostEntry({ id: "con.txt", host: "buildbox" }), null);
     const legConDir = path.join(remoteCacheRoot({ homeDir: tmp }), "con");
@@ -2316,7 +2420,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     assert.equal(legSettings.remoteHosts[4].id, "../bad");
     assert.equal(fs.existsSync(path.join(remoteCacheRoot({ homeDir: tmp }), "con__2", "claude", "saved.jsonl")), true);
     assert.equal(fs.existsSync(legBoxDir), false, "conflicting legacy dir purged cleanly");
+  });
+});
 
+test("AgentUsage.scan source reset clears stale past day totals while preserving unrelated and imported days", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 5. #5 Source reset clears stale past day total when replacement has no transcripts for that day
     const sw2Settings = deepMerge(DEFAULTS, {
       primaryAgents: ["claude"],
@@ -2372,7 +2480,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     assert.ok(sw2Store.days[impKey], "imported historical day remains preserved");
     sw2Store.merge(new Set([impKey]), sw2Usage, { pruneDays: new Set([impKey]) });
     assert.ok(sw2Store.days[impKey], "imported day.imported stays protected even when marked in pruneDays");
+  });
+});
 
+test("readSyncManifest resets file cursors when downgrading from a newer manifest version", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 6. #6 Manifest version downgrade safety
     const futureFile = path.join(tmp, "future-manifest.json");
     fs.writeFileSync(futureFile, JSON.stringify({
@@ -2384,7 +2496,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     }));
     const { manifest: downgraded } = readSyncManifest(futureFile, tmp, { expectedSource: "sig" });
     assert.deepEqual(downgraded.files, {});
+  });
+});
 
+test("syncRemoteHosts marks host offline on manifest commit failure without blocking subsequent hosts", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 7. #7 Failed manifest commit returns offline state and does not block subsequent hosts
     const failCommitSettings = {
       remoteHosts: [
@@ -2409,7 +2525,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     assert.equal(commitStates.get("commit-fail")?.status, "offline");
     assert.match(commitStates.get("commit-fail")?.lastError || "", /manifest/i);
     assert.equal(commitStates.get("commit-ok")?.status, "ok");
+  });
+});
 
+test("syncRemoteHosts prioritizes previously deferred hosts on next run without mutating prevState", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 8. #8 Deferred hosts get priority in next syncRemoteHosts run without mutating prevState
     const schedSettings = {
       remoteHosts: [
@@ -2460,7 +2580,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     });
     assert.equal(callOrder2[0], "h3", "previously deferred host gets first slot on next scan");
     assert.equal(schedState.get("h3")?.deferredAt, undefined, "deferredAt clears after transport attempt");
+  });
+});
 
+test("readDsh resets zstd state cleanly when a larger plain JSONL replaces a compressed file at the same path", async () => {
+  await withTempAdHome("ad-ssh-r3-", async (tmp) => {
     // 9. #9 Plain JSONL replacing compressed DSH at same path (even when larger) resets zstd state cleanly
     const dshSwapDir = path.join(tmp, "dsh-swap");
     fs.mkdirSync(dshSwapDir, { recursive: true });
@@ -2514,18 +2638,11 @@ test("Round-3 CodeRabbit hardening: UTF-8 ControlPath bytes, rejected continuati
     await dshUsage.readDsh(dshSwapPath, fs.statSync(dshSwapPath), new Set());
     assert.equal(swapFc.offset, Buffer.byteLength(plainLine1 + plainLine2));
     assert.equal(swapFc.msgs.size, 1, "incremental append parses only new assistant message");
-  } finally {
-    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
-    else process.env.AGENT_DECK_HOME = prevAdHome;
-    rmDirSafe(tmp);
-  }
+  });
 });
 
-test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC/NFD aliases, inferred host ID reservation, title invalidation, cache-load pruning & concurrent worker invalidation", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-r4-"));
-  const prevAdHome = process.env.AGENT_DECK_HOME;
-  process.env.AGENT_DECK_HOME = tmp;
-  try {
+test("syncRemoteHost retains and backs off rejected SQLite retry on frame-limit error and clears on clean DONE", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 1. #1 Explicit error on oversized SQLite/whole frames + retain rejected SQLite retry when oversized on retry
     const genScript = buildRemoteSyncScript({ agents: ["opencode", "hermes"] });
     assert.match(genScript, /SQLite compressed snapshot exceeded frame limit for %s:%s/);
@@ -2579,7 +2696,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(clearRes.status, "ok");
     const clearedMan = JSON.parse(fs.readFileSync(path.join(retDir, ".sync-manifest.json"), "utf8"));
     assert.equal(clearedMan.rejected, undefined);
+  });
+});
 
+test("syncRemoteHost disambiguates Unicode NFC/NFD aliases on darwin APFS while keeping them distinct on Linux", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 2. #2 Unicode NFC/NFD aliases on case-sensitive APFS (darwin) vs distinct on Linux
     const apfsEntry = normalizeRemoteHostEntry({ id: "apfs-u", host: "apfs-u", agents: ["claude"] });
     const apfsRes = await syncRemoteHost(apfsEntry, {
@@ -2650,7 +2771,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
       unicodeNormalize: true,
     });
     assert.deepEqual(nfdVal.files, {}, "darwin manifest validation drops aliased NFC/NFD pair");
+  });
+});
 
+test("migrateLegacyRemoteHostIds reserves inferred host IDs when migrating explicit legacy IDs", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 3. #3 Reserve inferred IDs when migrating legacy explicit IDs
     const infSettings = {
       remoteHosts: [
@@ -2662,7 +2787,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(infMig.changed, true);
     assert.equal(infSettings.remoteHosts[0].id, "aux_.lab_2");
     assert.equal(listRemoteHosts(infSettings).length, 2);
+  });
+});
 
+test("invalidateRemoteHostCache removes host-only titles while preserving titles backed by other sources", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 4. #4 invalidateRemoteHostCache invalidates source-owned titles while preserving titles backed by other sources
     const titleUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
     const fcA = titleUsage.ensureFile(path.join(tmp, "remote-cache", "h-a", "claude", "a.jsonl"), "claude");
@@ -2690,7 +2819,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(titleUsage.titles.get("sid-shared"), "Shared Title");
     assert.equal(titleUsage.clientTitles.has("sid-shared"), true);
     assert.equal(titleUsage.customTitles.has("sid-shared"), true);
+  });
+});
 
+test("loadUsageCache prunes legacy invalid remoteHost entries and records invalidated days", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 5. #5 Usage cache loading prunes legacy invalid remoteHost entries across restart/toggle paths
     const legacyUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
     const legFc = legacyUsage.ensureFile(path.join(tmp, "remote-cache", "con", "claude", "a.jsonl"), "claude");
@@ -2723,11 +2856,13 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(reloaded.files.has(keepFc.path), true);
     assert.equal(reloaded.meta.has("sid-valid"), true);
     assert.equal(reloaded.titles.get("sid-valid"), "Keep Me");
+  });
+});
 
+test("scanNow drains pre-await and in-flight invalidated days during concurrent worker scan", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // 7. #7 Concurrent worker scan deletes only pre-captured pendingCleared days from _invalidatedDays
-    const { scanNow, AgentUsage: BundledUsage } = await loadPluginBundle(
-      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js';",
-    );
+    const { scanNow, AgentUsage: BundledUsage } = await loadScanCoordinatorBundle();
     const scSettings = deepMerge(DEFAULTS, { primaryAgents: [], primaryAgentsInitialized: true });
     const scUsage = new BundledUsage({ cfg: scSettings, settings: scSettings });
     const scPreFc = scUsage.ensureFile(path.join(tmp, "pre.jsonl"), "claude");
@@ -2792,7 +2927,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(mergeCalls[0].pruneDays.has("2026_12_03"), true, "in-flight invalidated day merged in same scan");
     assert.equal(scUsage._invalidatedDays.has("2026_12_02"), false, "pre-await invalidated day deleted after merge");
     assert.equal(scUsage._invalidatedDays.has("2026_12_03"), false, "in-flight invalidated day deleted after merge");
+  });
+});
 
+test("readDsh replaces instead of doubling meta tokens when plain JSONL replaces compressed log with same sid", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-5 #2: reparsing DSH on compressed -> plain swap with SAME sid does not double meta token usage or calls
     const r5DshDir = path.join(tmp, "dsh-reparse");
     fs.mkdirSync(r5DshDir, { recursive: true });
@@ -2823,7 +2962,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     await r5Usage.readDsh(r5DshPath, fs.statSync(r5DshPath), new Set());
     assert.equal(r5Usage.meta.get("dsh-same-sid")?.out, 11, "reparse must replace, not double, meta.out");
     assert.equal(r5Usage.meta.get("dsh-same-sid")?.calls, 1, "reparse must replace, not double, meta.calls");
+  });
+});
 
+test("syncRemoteHost clears transient sessionSkip override when a rejected file recovers in a later batch", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-5 #3: recovered rejected file drops sessionSkip override in subsequent batches
     const recEntry = normalizeRemoteHostEntry({ id: "rec-skip", host: "rec-skip", agents: ["claude"] });
     const recDir = remoteHostCacheDir("rec-skip", { homeDir: tmp });
@@ -2864,7 +3007,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     const recMan = JSON.parse(fs.readFileSync(path.join(recDir, ".sync-manifest.json"), "utf8"));
     assert.equal(recMan.files["claude:block/log.jsonl"], 40);
     assert.equal(recMan.rejected, undefined);
+  });
+});
 
+test("syncRemoteHosts computes multi-batch SSH failure backoff from clock() failure timestamp", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-5 #4: multi-batch SSH failure starts backoff from clock() failure timestamp
     const boEntry = normalizeRemoteHostEntry({ id: "bo-clk", host: "bo-clk", agents: ["claude"] });
     let boClock = 1_000;
@@ -2888,7 +3035,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(boState?.status, "offline");
     assert.equal(boState?.lastAttemptAt, 134_000);
     assert.equal(boState?.nextRetryAt, 164_000);
+  });
+});
 
+test("isRemoteCacheSourceMatched allows missing/empty cache dirs and rejects non-empty or unsigned manifests", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-5 #6 & Round-6 #6: empty/missing dir keeps compatibility; non-empty dir without manifest or unsigned manifest mismatches
     const unsEntry = normalizeRemoteHostEntry({ id: "uns-src", host: "uns.example", agents: ["claude"] });
     const unsDir = remoteHostCacheDir("uns-src", { homeDir: tmp });
@@ -2907,7 +3058,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     });
     assert.equal(unsRes.status, "ok");
     assert.equal(fs.existsSync(path.join(unsDir, "claude", "default", "stale.jsonl")), false, "unsigned cache purged before sync");
+  });
+});
 
+test("syncRemoteHosts discards stale SSH transport result after mid-flight host source change", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-5 #7: mid-flight source change discards stale SSH transport result and filters stale worker delta
     const midSettings = {
       remoteHosts: [{ id: "mid-src", host: "host-a.example", agents: ["claude"], enabled: true }],
@@ -2930,7 +3085,12 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     });
     assert.equal(fs.existsSync(path.join(midDir, "claude", "default", "from-a.jsonl")), false, "stale SSH frame discarded");
     assert.equal(midStates.has("mid-src"), false, "stale SSH status not committed");
+  });
+});
 
+test("scanNow filters stale remote worker delta and re-syncs SQLite cache after mid-flight source change", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
+    const { scanNow, AgentUsage: BundledUsage } = await loadScanCoordinatorBundle();
     const wSettings = deepMerge(DEFAULTS, {
       primaryAgents: [],
       primaryAgentsInitialized: true,
@@ -2994,7 +3154,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     assert.equal(syncedCache.length, 1, "local SQLite usage cache re-synced without stale worker data");
     assert.equal(syncedCache[0].upsertedFiles.length, 0);
     assert.equal(syncedCache[0].upsertedMeta.length, 0);
+  });
+});
 
+test("readJsonl stops immediately when invalidateRemoteHostCache detaches file cache mid-read", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-6 #2: detached fc after invalidateRemoteHostCache stops readJsonl across setImmediate yield
     const detDir = path.join(tmp, "detached-read");
     fs.mkdirSync(detDir, { recursive: true });
@@ -3020,7 +3184,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     await detUsage.readJsonl(detPath, "claude", fs.statSync(detPath), new Set());
     assert.equal(seenCount, 1, "detached fc stops immediately without recreating metadata");
     assert.equal(detUsage.meta.has("det-sid-1"), false);
+  });
+});
 
+test("loadUsageCache drops remote clientTitle/customTitle provenance flags for fallback-only surviving file", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-6 #4: surviving fallback-only title drops remote clientTitle/customTitle provenance flags
     const flSrc = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
     const flBad = flSrc.ensureFile(path.join(tmp, "remote-cache", "con", "claude", "f.jsonl"), "claude");
@@ -3048,7 +3216,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     await loadUsageCache(flReloaded, flCacheFile);
     assert.equal(flReloaded.clientTitles.has("shared-title-sid"), false, "fallback-only surviving file drops remote clientTitle flag");
     assert.equal(flReloaded.customTitles.has("shared-title-sid"), false, "fallback-only surviving file drops remote customTitle flag");
+  });
+});
 
+test("syncRemoteHost reports local SQLite write failure separately from snapshot unpack errors", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-6 #5: local SQLite write failure reports write error separately from unpack error
     const wrEntry = normalizeRemoteHostEntry({ id: "wr-sql", host: "wr-sql", agents: ["opencode"] });
     const wrDir = remoteHostCacheDir("wr-sql", { homeDir: tmp });
@@ -3068,7 +3240,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     });
     assert.equal(wrRes.status, "offline");
     assert.match(wrRes.lastError, /Failed to write SQLite snapshot for opencode:opencode\.db/);
+  });
+});
 
+test("syncRemoteHost keeps colliding Gemini project .project_root and chats under one disambiguated directory", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-6 #8: case-colliding directory prefix keeps .project_root and chats/ files together on case-insensitive destination
     const gemCol = normalizeRemoteHostEntry({ id: "gem-col", host: "gem-col", agents: ["gemini"] });
     const gemRes = await syncRemoteHost(gemCol, {
@@ -3094,7 +3270,11 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     const alphaChatRel = gemMan.localPaths["gemini:tmp/alpha/chats/session-2.jsonl"];
     assert.ok(alphaRootRel && alphaRootRel !== "tmp/alpha/.project_root", "colliding project directory renamed");
     assert.ok(alphaChatRel && path.dirname(path.dirname(alphaChatRel)) === path.dirname(alphaRootRel), "colliding project chats live under same disambiguated dir as .project_root");
+  });
+});
 
+test("syncRemoteHosts skips stale queued host before purging new-source mirror cache", async () => {
+  await withTempAdHome("ad-ssh-r4-", async (tmp) => {
     // Round-6 #9: stale queued host skipped BEFORE syncRemoteHost purges new-source mirror
     const qSettings = {
       remoteHosts: [
@@ -3124,24 +3304,13 @@ test("Round-4 CodeRabbit hardening: SQLite retry frame-limit retention, APFS NFC
     });
     assert.deepEqual(qTransportHosts, ["q1"], "stale queued q2 skipped before sync");
     assert.equal(fs.existsSync(path.join(q2Dir, "claude", "default", "new-vault.jsonl")), true, "new-source mirror untouched when queued host skipped");
-  } finally {
-    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
-    else process.env.AGENT_DECK_HOME = prevAdHome;
-    rmDirSafe(tmp);
-  }
+  });
 });
 
-test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retained days, fallback ID migration, 512-char collision, onlyAgent status, EACCES cache check, frame budget & SQLite reset", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-ssh-r7-"));
-  const prevAdHome = process.env.AGENT_DECK_HOME;
-  const prevHome = process.env.HOME;
-  process.env.AGENT_DECK_HOME = tmp;
-  process.env.HOME = tmp;
-  try {
+test("AgentUsage and scanNow keep in-flight invalidated days pending across await errors and early unload", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 1. #1 In-flight invalidations stay visible via hasPendingInvalidatedDays during async scan and unload
-    const { scanNow, AgentUsage: BundledUsage, UsageStore: BundledStore } = await loadPluginBundle(
-      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js'; export { UsageStore } from './src/usage-store.js';",
-    );
+    const { scanNow, AgentUsage: BundledUsage } = await loadScanCoordinatorBundle();
     const r7Settings = deepMerge(DEFAULTS, {
       primaryAgents: [],
       primaryAgentsInitialized: true,
@@ -3208,17 +3377,22 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     await scanNow(unlPlugin, false);
     assert.equal(unlPendingMidScan, true, "deferred scan preserves in-flight marker until merge");
     assert.equal(unlUsage._invalidatedDays.has("2026_12_02"), true, "early unload restores deferred day to _invalidatedDays");
+  }, { setHome: true });
+});
 
+test("scanNow forced scan prunes past days only for remote hosts whose source resets", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 2. #2 Forced scan retains affected day keys ONLY for hosts whose source resets
+    const { scanNow, AgentUsage: BundledUsage, UsageStore: BundledStore } = await loadScanCoordinatorBundle();
     const pastTsReset = Date.now() - 3 * 86400_000;
     const pastTsKeep = Date.now() - 4 * 86400_000;
-    const retDayA = dayKey(pastTsReset, r7Settings);
-    const retDayB = dayKey(pastTsKeep, r7Settings);
     const fsSettings = deepMerge(DEFAULTS, {
       primaryAgents: [],
       primaryAgentsInitialized: true,
       remoteHosts: [{ id: "h-keep", host: "keep.example", agents: ["claude"], enabled: true }],
     });
+    const retDayA = dayKey(pastTsReset, fsSettings);
+    const retDayB = dayKey(pastTsKeep, fsSettings);
     const fsUsage = new BundledUsage({ cfg: fsSettings, settings: fsSettings });
     const resetFc = fsUsage.ensureFile(path.join(tmp, "remote-cache", "h-reset", "claude", "a.jsonl"), "claude");
     resetFc.remoteHost = "h-reset";
@@ -3274,7 +3448,11 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     }, true);
     assert.equal(retStore.days[retDayA], undefined, "forced scan prunes past day owned only by reset host");
     assert.deepEqual(retStore.days[retDayB], { calls: 3, out: 150 }, "forced scan keeps past day for non-reset host");
+  }, { setHome: true });
+});
 
+test("migrateLegacyRemoteHostIds migrates legacy host-fallback IDs while leaving traversal IDs untouched", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 3. #3 Migrate saved IDs that previously fell back to suggestRemoteHostId(host)
     assert.equal(normalizeRemoteHostEntry({ id: "build host", host: "gpu" }), null, "new entries stay strict");
     const fbSettings = {
@@ -3290,23 +3468,29 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     assert.equal(fbSettings.remoteHosts[1].id, "gpu_2");
     assert.equal(fbSettings.remoteHosts[2].id, "../bad", "traversal ID stays unmigrated");
     assert.equal(listRemoteHosts(fbSettings).map((h) => h.id).join(","), "gpu,gpu_2");
+  }, { setHome: true });
+});
 
-    // 4. #4 Leave room for hash suffix + extension when 512-char paths collide in case
-    const dirPart = "d".repeat(20);
-    const stemLen = 512 - dirPart.length - 1 - ".jsonl".length;
-    const longPathA = `${dirPart}/${"a".repeat(stemLen)}.jsonl`;
-    const longPathB = `${dirPart}/${"A".repeat(stemLen)}.jsonl`;
-    assert.equal(longPathA.length, 512);
-    assert.equal(longPathB.length, 512);
-    const longManifest = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
-    const longTargets = buildUsedTargetMap(longManifest, "win32", true, false);
-    const resLongA = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathA, "win32", true, false);
-    const resLongB = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathB, "win32", true, false);
-    assert.equal(resLongA, longPathA);
-    assert.ok(resLongB && resLongB !== resLongA && resLongB.toLowerCase() !== resLongA.toLowerCase(), "colliding 512-char paths disambiguated");
-    assert.ok(resLongB.length <= 512 && isSafeRelPath(resLongB), `shortened collision stays <= 512 (${resLongB.length})`);
-    assert.ok(resLongB.endsWith(".jsonl"), "extension preserved on shortened filename");
+test("resolveMirrorRelPath shortens colliding 512-char filenames while preserving extension", () => {
+  // 4. #4 Leave room for hash suffix + extension when 512-char paths collide in case
+  const dirPart = "d".repeat(20);
+  const stemLen = 512 - dirPart.length - 1 - ".jsonl".length;
+  const longPathA = `${dirPart}/${"a".repeat(stemLen)}.jsonl`;
+  const longPathB = `${dirPart}/${"A".repeat(stemLen)}.jsonl`;
+  assert.equal(longPathA.length, 512);
+  assert.equal(longPathB.length, 512);
+  const longManifest = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
+  const longTargets = buildUsedTargetMap(longManifest, "win32", true, false);
+  const resLongA = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathA, "win32", true, false);
+  const resLongB = resolveMirrorRelPath(longManifest, longTargets, "claude", longPathB, "win32", true, false);
+  assert.equal(resLongA, longPathA);
+  assert.ok(resLongB && resLongB !== resLongA && resLongB.toLowerCase() !== resLongA.toLowerCase(), "colliding 512-char paths disambiguated");
+  assert.ok(resLongB.length <= 512 && isSafeRelPath(resLongB), `shortened collision stays <= 512 (${resLongB.length})`);
+  assert.ok(resLongB.endsWith(".jsonl"), "extension preserved on shortened filename");
+});
 
+test("syncRemoteHost onlyAgent sync preserves failedAgents outside requested scope until recovered", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 5. #5 onlyAgent sync preserves failures for enabled agents outside requested scope
     const scopeEntry = normalizeRemoteHostEntry({ id: "scope-host", host: "scope.example", agents: ["claude", "codex"] });
     const scopeState = new Map();
@@ -3350,31 +3534,38 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     });
     assert.equal(codexRecovered.status, "ok");
     assert.equal(codexRecovered.failedAgents, undefined);
+  }, { setHome: true });
+});
 
+test("readSyncManifest and syncRemoteHost refuse unreadable cache directory without treating it as empty", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
+    if (process.platform === "win32" || typeof process.getuid !== "function" || process.getuid() === 0) return;
     // 6. #6 Unreadable cache dir (chmod 0111, missing manifest) is not treated as empty
-    if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
-      const eaccEntry = normalizeRemoteHostEntry({ id: "eacces-box", host: "eacces.example", agents: ["claude"] });
-      const eaccDir = remoteHostCacheDir("eacces-box", { homeDir: tmp });
-      fs.mkdirSync(eaccDir, { recursive: true });
-      fs.chmodSync(eaccDir, 0o111);
-      try {
-        assert.equal(isRemoteCacheSourceMatched(eaccEntry, eaccDir), false, "unreadable dir rejected by cache source check");
-        const manCheck = readSyncManifest(path.join(eaccDir, ".sync-manifest.json"), eaccDir, { expectedSource: remoteHostSourceSignature(eaccEntry) });
-        assert.equal(manCheck.sourceChanged, false);
-        assert.match(manCheck.verifyError, /EACCES|Cannot verify/);
-        let ranEaccTransport = false;
-        const eaccRes = await syncRemoteHost(eaccEntry, {
-          homeDir: tmp,
-          transport: async () => { ranEaccTransport = true; return { ok: true, code: 0, stdout: Buffer.from("DONE\n"), stderr: "" }; },
-        });
-        assert.equal(ranEaccTransport, false, "unverified dir withholds remote transport");
-        assert.equal(eaccRes.status, "offline");
-        assert.match(eaccRes.lastError, /EACCES|Cannot verify/);
-      } finally {
-        fs.chmodSync(eaccDir, 0o700);
-      }
+    const eaccEntry = normalizeRemoteHostEntry({ id: "eacces-box", host: "eacces.example", agents: ["claude"] });
+    const eaccDir = remoteHostCacheDir("eacces-box", { homeDir: tmp });
+    fs.mkdirSync(eaccDir, { recursive: true });
+    fs.chmodSync(eaccDir, 0o111);
+    try {
+      assert.equal(isRemoteCacheSourceMatched(eaccEntry, eaccDir), false, "unreadable dir rejected by cache source check");
+      const manCheck = readSyncManifest(path.join(eaccDir, ".sync-manifest.json"), eaccDir, { expectedSource: remoteHostSourceSignature(eaccEntry) });
+      assert.equal(manCheck.sourceChanged, false);
+      assert.match(manCheck.verifyError, /EACCES|Cannot verify/);
+      let ranEaccTransport = false;
+      const eaccRes = await syncRemoteHost(eaccEntry, {
+        homeDir: tmp,
+        transport: async () => { ranEaccTransport = true; return { ok: true, code: 0, stdout: Buffer.from("DONE\n"), stderr: "" }; },
+      });
+      assert.equal(ranEaccTransport, false, "unverified dir withholds remote transport");
+      assert.equal(eaccRes.status, "offline");
+      assert.match(eaccRes.lastError, /EACCES|Cannot verify/);
+    } finally {
+      fs.chmodSync(eaccDir, 0o700);
     }
+  }, { setHome: true });
+});
 
+test("buildRemoteSyncScript accounts for exact frame header, delimiter, and marker bytes within maxBatchBytes", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 7. #7 Exact frame header + delimiter + 5-byte marker accounting prevents second frame overflowing maxBatchBytes
     const exactHome = path.join(tmp, "exact-home");
     const longSubDir = `${"x".repeat(130)}/${"y".repeat(130)}`;
@@ -3405,7 +3596,12 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     assert.equal(exactRes.updatedFiles, 2);
     assert.ok(batchSizes.length >= 2, `long-header frames split cleanly (${batchSizes.join(",")})`);
     for (const sz of batchSizes) assert.ok(sz <= frame1Bytes + 8 + 256 + 10, `batch stdout ${sz} stayed within tight budget`);
+  }, { setHome: true });
+});
 
+test("scanNow forces immediate SQLite cache reset after mid-flight source change even inside throttle window", async () => {
+  await withTempAdHome("ad-ssh-r7-", async (tmp) => {
+    const { scanNow, AgentUsage: BundledUsage } = await loadScanCoordinatorBundle();
     // 9. #9 Mid-flight source change forces immediate full SQLite cache reset even inside save throttle window
     const sqSettings = deepMerge(DEFAULTS, {
       primaryAgents: [],
@@ -3454,24 +3650,22 @@ test("Round-7 CodeRabbit hardening: in-flight invalidations, forced-scan retaine
     }, false);
     assert.equal(sqSyncs.length, 1, "throttle bypassed for forced SQLite cache reset after mid-flight replacement");
     assert.equal(sqSyncs[0].reset, true, "forced save resets SQLite rows written by worker for replaced host");
+  }, { setHome: true });
+});
 
-    // Incremental CodeRabbit minor #1: mergeRetainedRemoteDays handles prototype-colliding host IDs like "constructor"
-    const protoMerged = mergeRetainedRemoteDays({ constructor: ["2026_12_01"] }, { constructor: ["2026_12_02"], toString: ["2026_12_03"] });
-    assert.equal(Object.getPrototypeOf(protoMerged), null);
-    assert.deepEqual(protoMerged.constructor, ["2026_12_01", "2026_12_02"]);
-    assert.deepEqual(protoMerged.toString, ["2026_12_03"]);
+test("mergeRetainedRemoteDays handles prototype-colliding host IDs via null-prototype object", () => {
+  // Incremental CodeRabbit minor #1: mergeRetainedRemoteDays handles prototype-colliding host IDs like "constructor"
+  const protoMerged = mergeRetainedRemoteDays({ constructor: ["2026_12_01"] }, { constructor: ["2026_12_02"], toString: ["2026_12_03"] });
+  assert.equal(Object.getPrototypeOf(protoMerged), null);
+  assert.deepEqual(protoMerged.constructor, ["2026_12_01", "2026_12_02"]);
+  assert.deepEqual(protoMerged.toString, ["2026_12_03"]);
+});
 
-    // Incremental CodeRabbit minor #2: return unresolved collision instead of dropping .jsonl when tag + ext exceed remaining budget
-    const tightDir = `${"d".repeat(248)}/${"e".repeat(248)}`;
-    const tightMan = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
-    const tightTargets = buildUsedTargetMap(tightMan, "win32", true, false);
-    assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/foo.jsonl`, "win32", true, false), `${tightDir}/foo.jsonl`);
-    assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/Foo.jsonl`, "win32", true, false), "");
-  } finally {
-    if (prevAdHome === undefined) delete process.env.AGENT_DECK_HOME;
-    else process.env.AGENT_DECK_HOME = prevAdHome;
-    if (prevHome === undefined) delete process.env.HOME;
-    else process.env.HOME = prevHome;
-    rmDirSafe(tmp);
-  }
+test("resolveMirrorRelPath returns empty string instead of dropping extension when disambiguation exceeds 512 chars", () => {
+  // Incremental CodeRabbit minor #2: return unresolved collision instead of dropping .jsonl when tag + ext exceed remaining budget
+  const tightDir = `${"d".repeat(248)}/${"e".repeat(248)}`;
+  const tightMan = { files: {}, stamps: {}, sqlite: {}, localPaths: {} };
+  const tightTargets = buildUsedTargetMap(tightMan, "win32", true, false);
+  assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/foo.jsonl`, "win32", true, false), `${tightDir}/foo.jsonl`);
+  assert.equal(resolveMirrorRelPath(tightMan, tightTargets, "claude", `${tightDir}/Foo.jsonl`, "win32", true, false), "");
 });

@@ -410,9 +410,37 @@ test("isCursorRunning detects Cursor main executable across platforms without fa
     }),
     true,
   );
+  assert.equal(
+    await CS.isCursorRunning({
+      platform: "darwin",
+      exec: fakeExec("/Applications/Grok Build.app/Contents/MacOS/Cursor\n"),
+    }),
+    true,
+  );
+  assert.equal(
+    await CS.isCursorRunning({
+      platform: "darwin",
+      exec: fakeExec("/Applications/Grok Build.app/Contents/MacOS/Grok Build\n"),
+    }),
+    true,
+  );
+  assert.equal(
+    await CS.isCursorRunning({
+      platform: "darwin",
+      exec: fakeExec("/Applications/Grok Build.app/Contents/Frameworks/Grok Build Helper.app/Contents/MacOS/Grok Build Helper\n"),
+    }),
+    false,
+  );
   assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec('"Cursor.exe","1234","Console","1","120,000 K"\r\n') }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec('"Grok Build.exe","1234","Console","1","120,000 K"\r\n') }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec('"grokbuild.exe","1234","Console","1","120,000 K"\r\n') }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec('"grok-build.exe","1234","Console","1","120,000 K"\r\n') }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec('"Other.exe","1234","Console","1","120,000 K"\r\n') }), false);
   assert.equal(await CS.isCursorRunning({ platform: "win32", exec: fakeExec("INFO: No tasks are running which match the specified criteria.\r\n") }), false);
   assert.equal(await CS.isCursorRunning({ platform: "linux", exec: fakeExec("/usr/share/cursor/cursor\n") }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "linux", exec: fakeExec("/usr/bin/grokbuild\n") }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "linux", exec: fakeExec("/opt/grok-build/grok-build\n") }), true);
+  assert.equal(await CS.isCursorRunning({ platform: "linux", exec: fakeExec("/tmp/grokbuild.appimage\n") }), true);
   assert.equal(await CS.isCursorRunning({ platform: "darwin", exec: fakeExec("", new Error("ps failed")) }), false);
 });
 
@@ -466,7 +494,7 @@ test("maybePromptCursorHooks asks once when Cursor opens and installs hooks on c
   assert.equal(plugin.settings.cursorHooksPrompted, true);
   assert.equal(savedCalls, 1);
   const msgText = notices[0].content.children[0].text;
-  assert.ok(msgText.includes("追踪 Cursor 对话"));
+  assert.ok(msgText.includes("Grok Build") && msgText.includes("自动追踪对话"));
 
   // Subsequent scan while open does not nag again
   assert.equal(await plugin.maybePromptCursorHooks(), false);
@@ -604,6 +632,105 @@ test("Cursor readCursorDbMeta/readCursorMeta clears archived when isArchived key
     assert.equal(usage.isArchived(sidWs), false);
     assert.equal(usage.meta.get(sidWs)?.archived, false);
     assert.equal(usage.dirty, true);
+  } finally {
+    process.env.HOME = prevHome;
+    if (prevUp === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUp;
+    if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = prevXdg;
+  }
+});
+
+test("Grok Build hook payload (3.33.34 and grok_build_version 1.x), composerHeaders table, and Grok Build DB precedence", async () => {
+  const homeDir = path.join(tmpRoot, "grok-build-home");
+  const prevHome = process.env.HOME;
+  const prevUp = process.env.USERPROFILE;
+  const prevAppData = process.env.APPDATA;
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+  try {
+    process.env.HOME = homeDir;
+    if (process.platform === "win32") {
+      process.env.USERPROFILE = homeDir;
+      process.env.APPDATA = path.join(homeDir, "AppData", "Roaming");
+    }
+    if (process.platform === "linux") process.env.XDG_CONFIG_HOME = path.join(homeDir, ".config");
+
+    const { scriptPath } = CS.installCursorHooks({ homeDir, nodePath: process.execPath });
+    const sid33 = "cccc1111-2222-4333-8444-555555555501";
+    const sidGrok = "dddd1111-2222-4333-8444-555555555502";
+    const sidOld = "eeee1111-2222-4333-8444-555555555503";
+
+    runHook(scriptPath, "beforeSubmitPrompt", {
+      hook_event_name: "beforeSubmitPrompt",
+      conversation_id: sid33,
+      generation_id: "g33",
+      cursor_version: "3.33.34",
+      prompt: "Run Grok Build 3.33.34",
+    }, homeDir);
+    runHook(scriptPath, "stop", {
+      hook_event_name: "stop",
+      conversation_id: sid33,
+      generation_id: "g33",
+      cursor_version: "3.33.34",
+      status: "completed",
+      output_tokens: 12,
+      input_tokens: 34,
+    }, homeDir);
+
+    runHook(scriptPath, "beforeSubmitPrompt", {
+      hook_event_name: "beforeSubmitPrompt",
+      conversation_id: sidGrok,
+      generation_id: "ggb",
+      grok_build_version: "1.0.80",
+      prompt: "Run Grok Build 1.x",
+    }, homeDir);
+    runHook(scriptPath, "stop", {
+      hook_event_name: "stop",
+      conversation_id: sidGrok,
+      generation_id: "ggb",
+      grok_build_version: "1.0.80",
+      status: "completed",
+      output_tokens: 21,
+      input_tokens: 43,
+    }, homeDir);
+
+    runHook(scriptPath, "beforeSubmitPrompt", {
+      hook_event_name: "beforeSubmitPrompt",
+      conversation_id: sidOld,
+      generation_id: "gold",
+      cursor_version: "3.29.0",
+      prompt: "Legacy old cursor",
+    }, homeDir);
+
+    const grokEvents = fs.readFileSync(path.join(CS.cursorEventsDir(homeDir), `${sidGrok}.jsonl`), "utf8")
+      .trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(grokEvents[0].brand, "grok-build");
+    assert.equal(grokEvents[0].version, "1.0.80");
+    assert.equal(fs.existsSync(path.join(CS.cursorEventsDir(homeDir), `${sidOld}.jsonl`)), false);
+
+    const [grokStateDb, cursorStateDb] = CS.cursorStateDbPaths(homeDir);
+    runSql(cursorStateDb, `
+      CREATE TABLE composerHeaders (composerId TEXT PRIMARY KEY, isArchived INTEGER, value TEXT);
+      INSERT INTO composerHeaders VALUES ('${sid33}', 0, '${JSON.stringify({ name: "Old Cursor Title", workspaceIdentifier: { uri: { fsPath: "/tmp/old-ws" } } }).replace(/'/g, "''")}');
+    `);
+    runSql(grokStateDb, `
+      CREATE TABLE composerHeaders (composerId TEXT PRIMARY KEY, isArchived INTEGER, value TEXT);
+      INSERT INTO composerHeaders VALUES ('${sid33}', 0, '${JSON.stringify({ name: "Grok Build 3.33 Title", workspaceIdentifier: { uri: { fsPath: "/tmp/gb-ws" } }, modelConfig: { modelName: "grok-4.7" } }).replace(/'/g, "''")}');
+      INSERT INTO composerHeaders VALUES ('${sidGrok}', 1, '${JSON.stringify({ name: "Grok 1.0 Header", workspaceIdentifier: { uri: { fsPath: "/tmp/gb-1" } } }).replace(/'/g, "''")}');
+    `);
+
+    const usage = new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { cursor: true }, primaryAgents: ["cursor"] } });
+    await usage.scan({ force: true });
+    assert.equal(usage.meta.get(sid33)?.title, "Grok Build 3.33 Title");
+    assert.equal(usage.meta.get(sid33)?.cwd, "/tmp/gb-ws");
+    assert.equal(usage.meta.get(sid33)?.model, "grok-4.7");
+    assert.equal(usage.meta.get(sid33)?.out, 12);
+    assert.equal(usage.meta.get(sidGrok)?.title, "Grok 1.0 Header");
+    assert.equal(usage.isArchived(sidGrok), true);
+    assert.equal(usage.meta.get(sidGrok)?.out, 21);
+
+    const msgs = conversationMessages("cursor", fs.readFileSync(path.join(CS.cursorEventsDir(homeDir), `${sidGrok}.jsonl`), "utf8"));
+    assert.equal(msgs.length, 1);
+    assert.equal(msgs[0].text, "Run Grok Build 1.x");
   } finally {
     process.env.HOME = prevHome;
     if (prevUp === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUp;

@@ -35,14 +35,12 @@ export const AGENT_DECK_DESIGN_CONFIG = {
   },
   uppercaseCaps: {
     "base/pills.css": 1, // .ad-badge
-    "base/surfaces.css": 2, // .ad-kicker (text-transform + letter-spacing)
     "views/keyword.css": 1, // TODOseq uppercase keyword parity
   },
   gradientCaps: {
     "base/buttons.css": 1, // .ad-btn--cta shimmer
     "base/controls.css": 3, // effort/model selector highlights
     "base/forms.css": 2, // select chevron arrows
-    "base/surfaces.css": 1, // .ad-brand__mark
     "views/dashboard.css": 5, // ambient header backdrop & focus glow
     "views/dashboard-cards.css": 3, // agent soft tint on cards
     "views/editor.css": 2, // running progress bar sweep
@@ -51,7 +49,6 @@ export const AGENT_DECK_DESIGN_CONFIG = {
   chromaticColorCaps: {
     "base/buttons.css": 1, // star glow text-shadow
     "base/controls.css": 4, // muted sand/violet controls
-    "base/surfaces.css": 2, // .ad-brand__mark
     "views/dashboard.css": 3, // ambient header radial glow
     "views/editor.css": 1, // .ad-fly-layer soft drop shadow
     "views/memory-graph.css": 1, // canvas error ring border

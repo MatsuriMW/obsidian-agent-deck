@@ -374,7 +374,9 @@ export function checkProcessRunning({
   maxBuffer = 1 << 20,
 } = {}) {
   const cmd = platform === "win32" ? "tasklist" : platform === "darwin" ? "/bin/ps" : "ps";
-  const args = platform === "win32" ? ["/FI", winFilter, "/FO", "CSV", "/NH"] : ["-eo", "comm="];
+  const args = platform === "win32"
+    ? (winFilter ? ["/FI", winFilter, "/FO", "CSV", "/NH"] : ["/FO", "CSV", "/NH"])
+    : ["-eo", "comm="];
   return new Promise((resolve) => {
     exec(cmd, args, { timeout, maxBuffer, windowsHide: platform === "win32" }, (err, out) => {
       if (err) return resolve(false);

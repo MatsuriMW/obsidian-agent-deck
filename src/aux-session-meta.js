@@ -564,7 +564,7 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
     if (info.title) usage.noteClientTitle(sid, info.title);
     if (m) {
       if (info.cwd && (!m.cwd || m.cwd === "~")) m.cwd = info.cwd;
-      if (info.model && !m.model) m.model = info.model;
+      if (info.model && (!m.model || m.model === "cursor")) m.model = info.model;
       if (typeof info.archived === "boolean" && !!m.archived !== info.archived) {
         m.archived = info.archived;
         usage.dirty = true;
@@ -577,11 +577,11 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
     for (const fc of usage.files.values()) {
       if (fc.agent !== "cursor" || fc.sid !== sid) continue;
       if (info.cwd && (!fc.cwd || fc.cwd === "~")) fc.cwd = info.cwd;
-      if (info.model && !fc.model) fc.model = info.model;
+      if (info.model && (!fc.model || fc.model === "cursor")) fc.model = info.model;
       if (fc.live) {
         if (info.title && (!fc.live.title || !usage.customTitles.has(sid))) fc.live.title = info.title;
         if (info.cwd && (!fc.live.cwd || fc.live.cwd === "~")) fc.live.cwd = info.cwd;
-        if (info.model && !fc.live.model) fc.live.model = info.model;
+        if (info.model && (!fc.live.model || fc.live.model === "cursor")) fc.live.model = info.model;
       }
     }
   }

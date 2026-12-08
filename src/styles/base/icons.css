@@ -85,15 +85,6 @@
   animation: ad-spin 1.2s linear infinite;
 }
 
-.ad-statusbar {
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-
-  &:hover {
-    color: var(--text-normal);
-  }
-}
-
 /* ---------- 2. 3×3 点阵等待动画（配合 src/lattice.js） ---------- */
 
 .ad-lattice {

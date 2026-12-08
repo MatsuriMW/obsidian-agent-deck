@@ -1,4 +1,4 @@
-// Cursor vertical driver (Hook + SQLite metadata + ACP).
+// Grok Build (formerly Cursor) vertical driver (Hook + SQLite metadata + ACP).
 
 import path from "path";
 import os from "os";
@@ -10,7 +10,7 @@ import {
   buildCursorConversation,
   cursorEventsDir,
   cursorHooksStatus,
-  cursorStateDbPath,
+  cursorStateDbPaths,
   cursorTrackingDbPath,
   ingestCursorEvent,
   installCursorHooks,
@@ -30,14 +30,23 @@ export const cursorDriver = createAcpDriver(
     capabilities: caps,
     detection: {
       spec: ({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) => ({
-        binNames: ["cursor", "agent", "cursor-agent"],
+        binNames: ["cursor", "grok-build", "grokbuild", "agent", "cursor-agent"],
         binPaths: [],
-        apps: platform === "win32" ? ["cursor/Cursor.exe", "Cursor/Cursor.exe"] : ["Cursor.app"],
-        // Exclude plugin-managed cursor-events and hooks.json so uninstalled Cursor is not misdetected.
+        apps: platform === "win32"
+          ? [
+              "Grok Build/Grok Build.exe",
+              "grok-build/Grok Build.exe",
+              "grokbuild/Grok Build.exe",
+              "Grok Build/Cursor.exe",
+              "cursor/Cursor.exe",
+              "Cursor/Cursor.exe",
+            ]
+          : ["Grok Build.app", "Cursor.app"],
+        // Exclude plugin-managed cursor-events, hooks.json, and bare ~/.grok (which holds unrelated skills).
         dataPaths: [
           path.join(homeDir, ".cursor"),
           cursorTrackingDbPath(homeDir),
-          cursorStateDbPath(homeDir, platform, env),
+          ...cursorStateDbPaths(homeDir, platform, env),
         ],
       }),
     },

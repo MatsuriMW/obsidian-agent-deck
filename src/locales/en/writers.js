@@ -114,7 +114,6 @@ export default {
     "Recent active context (distilled in the last 14 days):",
   "常驻画像": "Pinned profile",
   "近期动态": "Recent context",
-  "（待验证推断）": " (unverified inference)",
   "长期记忆笔记的生成区块标记不完整，请先修复标记": "The generated block markers in the long-term memory note are incomplete; fix them first",
   "记忆路径必须是库内的 .md 文件路径": "The memory path must be a .md file path inside the vault",
   "陪伴档案中的 Dreaming 区段不完整，请先修复标记":
@@ -126,7 +125,6 @@ export default {
   "没有授权调用 API（会产生费用），这次先用会话标题记": "The API call was not approved (it costs money), so session titles are used this time",
   "deepseek 退出码 {code}": "deepseek exited with code {code}",
   "分区标记没动；补上分区标记和 --- 分割线后再整理": "Section markers left untouched; add the section markers and --- rules, then organize again",
-  "这份日记的分区标记缺得太多，补不齐；请按三处分区标题手动补齐": "Too many section markers are missing to repair; restore the three section headings by hand",
   "正在整理 {count} 块材料（共 {total} 块），等待模型返回…":
     "Organizing {count} blocks of material (of {total}); waiting for the model…",
   "正在校验并写入长期记忆…": "Validating and writing long-term memory…",

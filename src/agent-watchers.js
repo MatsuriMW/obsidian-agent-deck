@@ -39,10 +39,10 @@ const HOOK_AGENT_SPECS = {
     uninstallHelper: uninstallCursorHooksHelper,
     installOnPlugin: (p) => p.installCursorHooks(),
     watchFn: (p) => p.watchCursorEvents(),
-    installedMsg: (res) => t("Cursor Hooks 已安装：{path}", { path: res.hooksPath }),
-    removedMsg: () => t("已从 Cursor 配置移除 Agent Deck Hooks"),
-    outdatedPrompt: () => t("检测到已打开 Cursor：需要更新 Cursor Hooks 吗？更新后即可继续追踪 Cursor 对话。"),
-    freshPrompt: () => t("检测到已打开 Cursor：要安装 Cursor Hooks 吗？安装后即可自动追踪 Cursor 对话。"),
+    installedMsg: (res) => t("Grok Build Hooks 已安装：{path}", { path: res.hooksPath }),
+    removedMsg: () => t("已从 Grok Build（原 Cursor）配置移除 Agent Deck Hooks"),
+    outdatedPrompt: () => t("检测到已打开 Grok Build（原 Cursor）：需要更新 Grok Build Hooks 吗？更新后即可继续追踪对话。"),
+    freshPrompt: () => t("检测到已打开 Grok Build（原 Cursor）：要安装 Grok Build Hooks 吗？安装后即可自动追踪对话。"),
   },
 };
 

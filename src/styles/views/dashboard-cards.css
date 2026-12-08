@@ -986,7 +986,8 @@
     background: var(--ad-surface);
     padding: 6px 8px;
 
-    & .ad-staged__head {
+    & .ad-staged__head,
+    & .ad-staged__row {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -1055,13 +1056,6 @@
       margin-top: 6px;
       padding-top: 6px;
       border-top: 1px solid var(--ad-line);
-    }
-
-    & .ad-staged__row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
     }
 
     & .ad-staged__info {

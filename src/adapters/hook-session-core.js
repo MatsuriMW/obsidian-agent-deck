@@ -4,7 +4,7 @@
 import fs from "fs";
 import os from "os";
 import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
-import { normalizeFsPath, resolveNodeBinary, stripBom } from "../platform.js";
+import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../platform.js";
 
 export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
   return resolveNodeBinary({ homeDir, ...opts }) || "node";
@@ -18,6 +18,43 @@ export function readHooksJson(file) {
   } catch {
     return { version: 1, hooks: {} };
   }
+}
+
+export function isHookScriptUpToDate(scriptPath, marker, version) {
+  if (!fs.existsSync(scriptPath)) return { scriptExists: false, scriptUpToDate: false };
+  try {
+    const content = fs.readFileSync(scriptPath, "utf8");
+    return { scriptExists: true, scriptUpToDate: content.includes(`${marker} v${version}`) };
+  } catch {
+    return { scriptExists: true, scriptUpToDate: false };
+  }
+}
+
+export function writeHooksJson(hooksPath, mutate) {
+  const cfg = readHooksJson(hooksPath);
+  if (!Number.isFinite(cfg.version) || cfg.version < 1) cfg.version = 1;
+  const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
+  mutate(hooks, cfg);
+  cfg.hooks = hooks;
+  writeAtomicSync(hooksPath, JSON.stringify(cfg, null, 2) + "\n");
+}
+
+export function uninstallHookFiles({ scriptPath, hooksPaths, stripEventList }) {
+  const updatedPaths = [];
+  for (const hooksPath of hooksPaths) {
+    if (!fs.existsSync(hooksPath)) continue;
+    updatedPaths.push(hooksPath);
+    writeHooksJson(hooksPath, (hooks) => {
+      for (const ev of Object.keys(hooks)) {
+        if (!Array.isArray(hooks[ev])) continue;
+        const kept = stripEventList(hooks[ev]);
+        if (kept.length) hooks[ev] = kept;
+        else delete hooks[ev];
+      }
+    });
+  }
+  try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch { /* ignore */ }
+  return updatedPaths;
 }
 
 export function normalizeHookFsPath(raw) {
@@ -56,6 +93,32 @@ function capInput(input) {
   } catch { return undefined; }
 }
 function num(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }`;
+
+export function hookScriptPreludeSrc({ marker, version, extraSrc = "" }) {
+  return `// ${marker} v${version}
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+${HOOK_SCRIPT_HELPERS_SRC}
+${extraSrc ? `\n${extraSrc}\n` : ""}
+const eventArg = process.argv[2] || "";
+let raw = "";
+try { raw = fs.readFileSync(0, "utf8"); } catch {}
+let p = {};
+try { p = raw ? JSON.parse(raw) : {}; } catch { p = {}; }
+
+const event = String(p.hook_event_name || eventArg || "");`;
+}
+
+export function assignHookTokensSrc({ inExpr, outExpr, cacheReadExpr, cacheWriteExpr }) {
+  return `    const inT = num(${inExpr}), outT = num(${outExpr}), cr = num(${cacheReadExpr}), cw = num(${cacheWriteExpr});
+    if (inT) rec.inTok = inT;
+    if (outT) rec.outTok = outT;
+    if (cr) rec.cacheRead = cr;
+    if (cw) rec.cacheWrite = cw;`;
+}
 
 export function hookScriptPersistSrc({ dirEnvVar, eventsSubdir }) {
   return `  try {

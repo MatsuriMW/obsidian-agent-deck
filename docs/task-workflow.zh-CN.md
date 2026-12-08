@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.20.6 · Grok Build 追踪委派兼容、Tier 1/2 精简与 SSH 模块拆分（2026-12-08）
+
+- **核心改动**：适配 Cursor 改名 Grok Build（保留内部 ID `"cursor"` 兼容旧笔记与配置，更新 UI/三语/菜单栏/MCP 展示名、Hook v3 支持 `cursor_version`/`grok_build_version`、`composerHeaders` 与 `Grok Build` 状态库优先读取、`Grok Build.app`/`grok-build` 探测 `HARNESS_DETECTION_VERSION = 7` 及内置 `anysphere.cursor-agent-worker` `cursor-agent` 兜底）；完成 Tier 1 死代码/CSS/孤立翻译键清理与 Tier 2 结构去重（`hook-session-core.js`、`agent-registry.js`、`usage-adapters.js`、sync/async 适配器、设置列表及同作用域 CSS 选择器，保留老版本迁移分支）；拆分 `src/remote-ssh-manifest.js` / `src/remote-ssh-wire.js` 并修复 `test/windows-compat.test.mjs` 跨日脆弱断言。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm test`（`141` 套全通）、`npm run eval`、`npm run check:deploy`、`swiftc -typecheck src/menubar.swift`、`swiftlint` 与隔离 Grok Build E2E 冒烟全通；沿用 `[skip ci]` 本机直发 Release（缺 CI 构建来源证明与自动 Discord 通知；Windows / Linux CI 与实机待测）。
+
 ### 1.20.5 · Round 7 审查收尾：失效持久化、强制重扫保留日与 SSH 帧预算加固（2026-12-07）
 
 - **核心改动**：补齐 CodeRabbit Round 7 全部 9 项（`3 major`、`6 minor`）及增量复扫发现的 2 项 `minor`：进行中失效日期保护（`hasPendingInvalidatedDays`）、强制全量扫描按主机保留远端日期（无原型累加器）、旧版 Host 回退 ID 迁移、512 字符冲突截断且保留扩展名、`onlyAgent` 保留范围外失败状态、`EACCES` 不可读缓存拦截、实测帧头/错误帧/5 字节终止符预算、弹窗规范化重名校验及并发切源强制 `reset: true` 刷写 SQLite。
@@ -23,12 +28,9 @@
 - **核心改动**：基于 CodeRabbit 多轮审查累计修复 63 项问题（`37 major`、`26 minor`），覆盖 SSH 远端只读快照/分批预算/双游标/退避续传/路径冲突消歧/旧 ID 迁移（`REMOTE_MANIFEST_VERSION = 2`、`REMOTE_SSH_PROTOCOL_VERSION = 2`）、`readers`/`usage-cache`/`usage-store`/`scan-coordinator` 并发切源与重复计费修复，以及 Windows 保留文件名、`outline` 注释围栏与 `CRLF` 兼容；Round 7 剩余 9 项（`3 major`、`6 minor`）留待后续增量处理。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`141` 套全通）、`npm run eval`、`npm run check:deploy` 与 `swiftc -typecheck src/menubar.swift` 全通；因 GitHub Actions CI 额度不足，采用 `[skip ci]` 本机直发 Release（缺 CI 构建来源证明与自动 Discord 通知；Windows / Linux CI 与实机待测）。
 
-### 1.20.3 · 三语功能示例图片切换 jsDelivr WebP 加速（2026-12-07）
-
-- **核心改动**：将 `src/welcome-demo.js` 中/繁/英三语示例的 10 张配图从 `raw.githubusercontent.com` 统一迁至 `https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/*.webp`（超 `1600px` 等比缩放、`cwebp -q 84` 压缩，`3710 KB → 860 KB`、单张 `≤ 171.5 KB`）；保留 `assets/` 原图并在 `scripts/lint-arch.mjs` 新增 `LEGACY_SHOWCASE_ASSETS` 兼容旧版示例笔记，更新 `test/showcase-flows.test.mjs` 与 `test/lint-rules.test.mjs`。
-- **门禁覆盖**：macOS `npm run lint`、`npm test`（`141` 套全通）、`npm run eval`、`npm run build`、`npm run check:deploy` 与主库热重载 / 示例刷新实测通过，将经 GitHub Actions（含 `windows-latest`）跑通后发版。
-
 ## 当前未测空白（待后续实机验证）
+
+- **Grok Build `3.33.34` 桌面重启活体实测**：已完成 Hook v3、`composerHeaders`、隔离 E2E 与内置 CLI `acp` 握手验证；桌面应用重启替换 `Grok Build.app` `3.33.34` 后的真实对话事件采集与活体 `@cursor` ACP 委派待发版后实际收尾验证。
 
 - **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows / Linux 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 

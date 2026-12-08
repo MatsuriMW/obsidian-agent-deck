@@ -149,21 +149,36 @@ const AGENT_BINARY_SPECS = {
   cursor: {
     fallback: "agent",
     altFallbacks: ["cursor-agent"],
-    candidates: () => process.platform === "win32"
-      ? [
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.cmd"),
-          path.join(osLocalAppDataDir({ homeDir: home(), platform: "win32" }), "cursor-agent", "agent.exe"),
-          path.join(home(), ".local", "bin", "agent.exe"),
-          path.join(home(), ".local", "bin", "agent.cmd"),
-          path.join(home(), ".local", "bin", "cursor-agent.exe"),
-          path.join(home(), ".local", "bin", "cursor-agent.cmd"),
-        ]
-      : [
-          path.join(home(), ".local/bin/agent"),
-          path.join(home(), ".local/bin/cursor-agent"),
-          "/opt/homebrew/bin/agent",
-          "/usr/local/bin/agent",
-        ],
+    candidates: () => {
+      const h = home();
+      const workerBins = ["Grok Build", "Cursor"].map((app) => path.join(
+        osUserDataDir({ homeDir: h, platform: process.platform }),
+        app,
+        "User",
+        "globalStorage",
+        "anysphere.cursor-agent-worker",
+        "agent-cli",
+        ".local",
+        "bin",
+      ));
+      return process.platform === "win32"
+        ? [
+            path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "cursor-agent", "agent.cmd"),
+            path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "cursor-agent", "agent.exe"),
+            path.join(h, ".local", "bin", "agent.exe"),
+            path.join(h, ".local", "bin", "agent.cmd"),
+            path.join(h, ".local", "bin", "cursor-agent.exe"),
+            path.join(h, ".local", "bin", "cursor-agent.cmd"),
+            ...workerBins.flatMap((dir) => ["cursor-agent.exe", "cursor-agent.cmd", "agent.exe", "agent.cmd"].map((bin) => path.join(dir, bin))),
+          ]
+        : [
+            path.join(h, ".local/bin/agent"),
+            path.join(h, ".local/bin/cursor-agent"),
+            "/opt/homebrew/bin/agent",
+            "/usr/local/bin/agent",
+            ...workerBins.flatMap((dir) => ["cursor-agent", "agent"].map((bin) => path.join(dir, bin))),
+          ];
+    },
   },
   trae: {
     fallback: "traecli",

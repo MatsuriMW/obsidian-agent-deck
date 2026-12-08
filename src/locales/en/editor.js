@@ -27,7 +27,6 @@ export default {
   "卡片": "Cards",
   "时间线": "Timeline",
   "切换 AI 记录展示形式": "Switch AI record view",
-  "任务操作…": "Task actions…",
   "表格视图 · 已收起 {n} 条记录": "Table view · {n} records collapsed",
   "卡片视图 · 已收起 {n} 条记录": "Card view · {n} records collapsed",
   "时间线视图 · 已收起 {n} 条记录": "Timeline view · {n} records collapsed",

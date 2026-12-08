@@ -46,19 +46,78 @@ function statFileSafe(filePath) {
   }
 }
 
+const KIMI_WIRE_CANDIDATES = [["agents", "main", "wire.jsonl"], ["wire.jsonl"]];
+const KIMI_META_CANDIDATES = [["state.json"], ["session-meta", "state.json"], ["metadata.json"]];
+
+const resolveKimiBaseDirs = (opts = {}) => (opts.baseDirs
+  ? opts.baseDirs
+  : opts.baseDir
+    ? [opts.baseDir]
+    : kimiCodeDataDirs(opts.homeDir, opts.env));
+
+const sortKimiSessions = (sessions) => sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
+
+function buildWorkspaceMap(projectsData, wsData, kimiJson) {
+  const map = new Map();
+  // 1. Kimi Code Desktop v2: projects.json
+  const projects = projectsData?.projects;
+  if (projects && typeof projects === "object") {
+    for (const [id, entry] of Object.entries(projects)) {
+      if (!entry || typeof entry !== "object") continue;
+      const dir = String(entry.root || entry.path || entry.dir || entry.workdir || "").trim();
+      if (dir) map.set(id, dir);
+    }
+  }
+  // 2. Kimi Code Desktop v1: workspaces.json
+  const ws = wsData?.workspaces;
+  if (ws && typeof ws === "object") {
+    for (const [id, entry] of Object.entries(ws)) {
+      if (!entry || typeof entry !== "object") continue;
+      const dir = String(entry.path || entry.dir || entry.workdir || entry.root || "").trim();
+      if (dir) {
+        if (!map.has(id)) map.set(id, dir);
+        if (entry.hash && !map.has(String(entry.hash))) map.set(String(entry.hash), dir);
+        if (entry.id && !map.has(String(entry.id))) map.set(String(entry.id), dir);
+      }
+    }
+  }
+  // 3. Kimi CLI: kimi.json work_dirs (hashed via md5 of path)
+  if (Array.isArray(kimiJson?.work_dirs)) {
+    for (const entry of kimiJson.work_dirs) {
+      const dir = String(entry?.path || entry?.dir || "").trim();
+      if (!dir) continue;
+      const hash = createHash("md5").update(dir).digest("hex");
+      if (!map.has(hash)) map.set(hash, dir);
+    }
+  }
+  return map;
+}
+
+function makeKimiSessionEntry({ baseDir, wsHash, sessionId, sessionDir, wirePath, wireStat, metaPath, metaStat, meta, wsMap }) {
+  const cwd = String(meta?.workspaceDir || meta?.workdir || meta?.workDir || meta?.cwd || wsMap.get(wsHash) || "").trim();
+  return {
+    id: sessionId,
+    wsHash,
+    sessionDir,
+    wirePath,
+    metaPath,
+    meta,
+    cwd,
+    mtimeMs: Math.max(wireStat?.mtimeMs || 0, metaStat?.mtimeMs || 0),
+    size: (wireStat?.size || 0) + (metaStat?.size || 0),
+    app: /[\\/]\.kimi-code$/i.test(baseDir) ? "desktop" : "cli",
+  };
+}
+
 function resolveKimiWireFile(sessionDir) {
-  const candidates = [
-    path.join(sessionDir, "agents", "main", "wire.jsonl"),
-    path.join(sessionDir, "wire.jsonl"),
-  ];
-  for (const p of candidates) {
+  for (const segs of KIMI_WIRE_CANDIDATES) {
+    const p = path.join(sessionDir, ...segs);
     const st = statFileSafe(p);
     if (st) return { wirePath: p, wireStat: st };
   }
   const agentsDir = path.join(sessionDir, "agents");
   try {
-    const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
-    for (const ent of entries) {
+    for (const ent of fs.readdirSync(agentsDir, { withFileTypes: true })) {
       if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
       const p = path.join(agentsDir, ent.name, "wire.jsonl");
       const st = statFileSafe(p);
@@ -69,12 +128,8 @@ function resolveKimiWireFile(sessionDir) {
 }
 
 function resolveKimiMetaFile(sessionDir) {
-  const candidates = [
-    path.join(sessionDir, "state.json"),
-    path.join(sessionDir, "session-meta", "state.json"),
-    path.join(sessionDir, "metadata.json"),
-  ];
-  for (const p of candidates) {
+  for (const segs of KIMI_META_CANDIDATES) {
+    const p = path.join(sessionDir, ...segs);
     const st = statFileSafe(p);
     if (st) return { metaPath: p, metaStat: st };
   }
@@ -89,42 +144,11 @@ function resolveKimiSessionDirFromWire(filePath) {
 }
 
 function loadWorkspaceMap(baseDir) {
-  const map = new Map();
-  // 1. Kimi Code Desktop v2: projects.json
-  const projectsData = readJsonSafe(path.join(baseDir, "projects.json"));
-  const projects = projectsData?.projects;
-  if (projects && typeof projects === "object") {
-    for (const [id, entry] of Object.entries(projects)) {
-      if (!entry || typeof entry !== "object") continue;
-      const dir = String(entry.root || entry.path || entry.dir || entry.workdir || "").trim();
-      if (dir) map.set(id, dir);
-    }
-  }
-  // 2. Kimi Code Desktop v1: workspaces.json
-  const wsData = readJsonSafe(path.join(baseDir, "workspaces.json"));
-  const ws = wsData?.workspaces;
-  if (ws && typeof ws === "object") {
-    for (const [id, entry] of Object.entries(ws)) {
-      if (!entry || typeof entry !== "object") continue;
-      const dir = String(entry.path || entry.dir || entry.workdir || entry.root || "").trim();
-      if (dir) {
-        if (!map.has(id)) map.set(id, dir);
-        if (entry.hash && !map.has(String(entry.hash))) map.set(String(entry.hash), dir);
-        if (entry.id && !map.has(String(entry.id))) map.set(String(entry.id), dir);
-      }
-    }
-  }
-  // 3. Kimi CLI: kimi.json work_dirs (hashed via md5 of path)
-  const kimiJson = readJsonSafe(path.join(baseDir, "kimi.json"));
-  if (Array.isArray(kimiJson?.work_dirs)) {
-    for (const entry of kimiJson.work_dirs) {
-      const dir = String(entry?.path || entry?.dir || "").trim();
-      if (!dir) continue;
-      const hash = createHash("md5").update(dir).digest("hex");
-      if (!map.has(hash)) map.set(hash, dir);
-    }
-  }
-  return map;
+  return buildWorkspaceMap(
+    readJsonSafe(path.join(baseDir, "projects.json")),
+    readJsonSafe(path.join(baseDir, "workspaces.json")),
+    readJsonSafe(path.join(baseDir, "kimi.json")),
+  );
 }
 
 function extractKimiContentText(content) {
@@ -166,34 +190,21 @@ function normalizeUsage(u) {
 }
 
 export function discoverKimiCodeSessions(opts = {}) {
-  const dirs = opts.baseDirs
-    ? opts.baseDirs
-    : opts.baseDir
-      ? [opts.baseDir]
-      : kimiCodeDataDirs(opts.homeDir, opts.env);
-
+  const dirs = resolveKimiBaseDirs(opts);
   const sessions = [];
   const seen = new Set();
 
   for (const baseDir of dirs) {
     const sessionsRoot = path.join(baseDir, "sessions");
     let wsEntries;
-    try {
-      wsEntries = fs.readdirSync(sessionsRoot, { withFileTypes: true });
-    } catch {
-      continue;
-    }
+    try { wsEntries = fs.readdirSync(sessionsRoot, { withFileTypes: true }); } catch { continue; }
     const wsMap = loadWorkspaceMap(baseDir);
 
     for (const wsEnt of wsEntries) {
       if (!wsEnt.isDirectory() || wsEnt.name.startsWith(".")) continue;
       const wsDir = path.join(sessionsRoot, wsEnt.name);
       let sessEntries;
-      try {
-        sessEntries = fs.readdirSync(wsDir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
+      try { sessEntries = fs.readdirSync(wsDir, { withFileTypes: true }); } catch { continue; }
 
       for (const sEnt of sessEntries) {
         if (!sEnt.isDirectory() || sEnt.name.startsWith(".")) continue;
@@ -208,30 +219,14 @@ export function discoverKimiCodeSessions(opts = {}) {
         seen.add(key);
 
         const meta = metaStat ? readJsonSafe(metaPath) : null;
-        const cwd = String(
-          meta?.workspaceDir || meta?.workdir || meta?.workDir || meta?.cwd || wsMap.get(wsEnt.name) || "",
-        ).trim();
-        const mtimeMs = Math.max(wireStat?.mtimeMs || 0, metaStat?.mtimeMs || 0);
-        const size = (wireStat?.size || 0) + (metaStat?.size || 0);
-
-        sessions.push({
-          id: sessionId,
-          wsHash: wsEnt.name,
-          sessionDir,
-          wirePath,
-          metaPath,
-          meta,
-          cwd,
-          mtimeMs,
-          size,
-          app: /[\\/]\.kimi-code$/i.test(baseDir) ? "desktop" : "cli",
-        });
+        sessions.push(makeKimiSessionEntry({
+          baseDir, wsHash: wsEnt.name, sessionId, sessionDir, wirePath, wireStat, metaPath, metaStat, meta, wsMap,
+        }));
       }
     }
   }
 
-  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
-  return { sessions };
+  return { sessions: sortKimiSessions(sessions) };
 }
 
 async function readJsonSafeAsync(filePath) {
@@ -248,14 +243,14 @@ async function statFileSafeAsync(filePath) {
 }
 
 async function resolveKimiWireFileAsync(sessionDir) {
-  for (const p of [path.join(sessionDir, "agents", "main", "wire.jsonl"), path.join(sessionDir, "wire.jsonl")]) {
+  for (const segs of KIMI_WIRE_CANDIDATES) {
+    const p = path.join(sessionDir, ...segs);
     const st = await statFileSafeAsync(p);
     if (st) return { wirePath: p, wireStat: st };
   }
   const agentsDir = path.join(sessionDir, "agents");
   try {
-    const entries = await fs.promises.readdir(agentsDir, { withFileTypes: true });
-    for (const ent of entries) {
+    for (const ent of await fs.promises.readdir(agentsDir, { withFileTypes: true })) {
       if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
       const p = path.join(agentsDir, ent.name, "wire.jsonl");
       const st = await statFileSafeAsync(p);
@@ -266,11 +261,8 @@ async function resolveKimiWireFileAsync(sessionDir) {
 }
 
 async function resolveKimiMetaFileAsync(sessionDir) {
-  for (const p of [
-    path.join(sessionDir, "state.json"),
-    path.join(sessionDir, "session-meta", "state.json"),
-    path.join(sessionDir, "metadata.json"),
-  ]) {
+  for (const segs of KIMI_META_CANDIDATES) {
+    const p = path.join(sessionDir, ...segs);
     const st = await statFileSafeAsync(p);
     if (st) return { metaPath: p, metaStat: st };
   }
@@ -278,47 +270,17 @@ async function resolveKimiMetaFileAsync(sessionDir) {
 }
 
 async function loadWorkspaceMapAsync(baseDir) {
-  const map = new Map();
-  const projectsData = await readJsonSafeAsync(path.join(baseDir, "projects.json"));
-  if (projectsData?.projects && typeof projectsData.projects === "object") {
-    for (const [id, entry] of Object.entries(projectsData.projects)) {
-      if (!entry || typeof entry !== "object") continue;
-      const dir = String(entry.root || entry.path || entry.dir || entry.workdir || "").trim();
-      if (dir) map.set(id, dir);
-    }
-  }
-  const wsData = await readJsonSafeAsync(path.join(baseDir, "workspaces.json"));
-  if (wsData?.workspaces && typeof wsData.workspaces === "object") {
-    for (const [id, entry] of Object.entries(wsData.workspaces)) {
-      if (!entry || typeof entry !== "object") continue;
-      const dir = String(entry.path || entry.dir || entry.workdir || entry.root || "").trim();
-      if (dir) {
-        if (!map.has(id)) map.set(id, dir);
-        if (entry.hash && !map.has(String(entry.hash))) map.set(String(entry.hash), dir);
-        if (entry.id && !map.has(String(entry.id))) map.set(String(entry.id), dir);
-      }
-    }
-  }
-  const kimiJson = await readJsonSafeAsync(path.join(baseDir, "kimi.json"));
-  if (Array.isArray(kimiJson?.work_dirs)) {
-    for (const entry of kimiJson.work_dirs) {
-      const dir = String(entry?.path || entry?.dir || "").trim();
-      if (!dir) continue;
-      const hash = createHash("md5").update(dir).digest("hex");
-      if (!map.has(hash)) map.set(hash, dir);
-    }
-  }
-  return map;
+  const [projectsData, wsData, kimiJson] = await Promise.all([
+    readJsonSafeAsync(path.join(baseDir, "projects.json")),
+    readJsonSafeAsync(path.join(baseDir, "workspaces.json")),
+    readJsonSafeAsync(path.join(baseDir, "kimi.json")),
+  ]);
+  return buildWorkspaceMap(projectsData, wsData, kimiJson);
 }
 
 export async function discoverKimiCodeSessionsAsync(opts = {}) {
   const fsp = fs.promises;
-  const dirs = opts.baseDirs
-    ? opts.baseDirs
-    : opts.baseDir
-      ? [opts.baseDir]
-      : kimiCodeDataDirs(opts.homeDir, opts.env);
-
+  const dirs = resolveKimiBaseDirs(opts);
   const sessions = [];
   const seen = new Set();
 
@@ -349,30 +311,14 @@ export async function discoverKimiCodeSessionsAsync(opts = {}) {
         seen.add(key);
 
         const meta = metaStat ? await readJsonSafeAsync(metaPath) : null;
-        const cwd = String(
-          meta?.workspaceDir || meta?.workdir || meta?.workDir || meta?.cwd || wsMap.get(wsEnt.name) || "",
-        ).trim();
-        const mtimeMs = Math.max(wireStat?.mtimeMs || 0, metaStat?.mtimeMs || 0);
-        const size = (wireStat?.size || 0) + (metaStat?.size || 0);
-
-        sessions.push({
-          id: sessionId,
-          wsHash: wsEnt.name,
-          sessionDir,
-          wirePath,
-          metaPath,
-          meta,
-          cwd,
-          mtimeMs,
-          size,
-          app: /[\\/]\.kimi-code$/i.test(baseDir) ? "desktop" : "cli",
-        });
+        sessions.push(makeKimiSessionEntry({
+          baseDir, wsHash: wsEnt.name, sessionId, sessionDir, wirePath, wireStat, metaPath, metaStat, meta, wsMap,
+        }));
       }
     }
   }
 
-  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
-  return { sessions };
+  return { sessions: sortKimiSessions(sessions) };
 }
 
 export function parseKimiCodeSession(wireText, meta = {}, fallback = {}) {

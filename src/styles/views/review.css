@@ -567,11 +567,6 @@
     }
   }
 
-  & .ad-review__project-agents {
-    font-size: 11px;
-    color: var(--ad-muted);
-  }
-
   & button.ad-review__link {
     display: block;
     margin-top: 5px;

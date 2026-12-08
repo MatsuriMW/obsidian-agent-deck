@@ -489,10 +489,10 @@ function renderSourceScanCard(tab, body, s, p) {
   tab.rowToggle(sourceMore, t("识别 side chat 和母子关系"), t("Claude 桌面版子会话与母子关联"), s.claudeDesktop !== false, (v) => { s.claudeDesktop = v; p.saveSettings(); p.scanNow(true); });
   for (const [statusFn, installFn, uninstallFn, agentId, label, outdatedMsg, installedMsg, missingMsg] of [
     [
-      "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "cursor", "Cursor Hooks",
-      "Cursor Hooks 需要更新（{matched}/{total}）",
-      "已配置 Cursor 3.30.14+ Hooks（{matched}/{total}）",
-      "未安装 Cursor Hooks；仅追踪安装后的 Cursor 3.30.14+ 新会话或新对话轮次",
+      "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "cursor", "Grok Build Hooks",
+      "Grok Build Hooks 需要更新（{matched}/{total}）",
+      "已配置 Grok Build（原 Cursor）3.30.14+ Hooks（{matched}/{total}）",
+      "未安装 Grok Build Hooks；仅追踪安装后的 Grok Build（原 Cursor）3.30.14+ 新会话或新对话轮次",
     ],
     [
       "traeHooksStatus", "installTraeHooks", "uninstallTraeHooks", "trae", "Trae Hooks",

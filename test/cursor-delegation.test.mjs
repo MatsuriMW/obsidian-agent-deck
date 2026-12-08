@@ -395,3 +395,41 @@ test("ingestCursorEvent preserves parentSid and isSubagent across sessionStart a
   assert.equal(usage.meta.get("cur-child-stop")?.parentSid, "cur-parent-1");
   assert.equal(usage.meta.get("cur-child-stop")?.isSubagent, true);
 });
+
+test("resolveInstalledAgentBinary falls back to bundled worker cursor-agent and prefers Grok Build over Cursor", () => {
+  const prevHome = process.env.HOME;
+  const prevPath = process.env.PATH;
+  const prevAppData = process.env.APPDATA;
+  const prevUserProfile = process.env.USERPROFILE;
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cursor-worker-"));
+  try {
+    process.env.HOME = tmpHome;
+    process.env.USERPROFILE = tmpHome;
+    process.env.PATH = "";
+    const appBase = process.platform === "darwin"
+      ? path.join(tmpHome, "Library", "Application Support")
+      : process.platform === "win32"
+        ? (process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming"))
+        : path.join(tmpHome, ".config");
+    const binName = process.platform === "win32" ? "cursor-agent.cmd" : "cursor-agent";
+    const mkWorker = (app) => {
+      const p = path.join(appBase, app, "User", "globalStorage", "anysphere.cursor-agent-worker", "agent-cli", ".local", "bin", binName);
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, process.platform === "win32" ? "@echo off\r\n" : "#!/bin/sh\nexit 0\n");
+      if (process.platform !== "win32") fs.chmodSync(p, 0o755);
+      return p;
+    };
+    const cursorBin = mkWorker("Cursor");
+    assert.equal(resolveInstalledAgentBinary("cursor"), cursorBin);
+    const grokBin = mkWorker("Grok Build");
+    assert.equal(resolveInstalledAgentBinary("cursor"), grokBin);
+  } finally {
+    process.env.HOME = prevHome;
+    process.env.PATH = prevPath;
+    if (prevAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = prevAppData;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});

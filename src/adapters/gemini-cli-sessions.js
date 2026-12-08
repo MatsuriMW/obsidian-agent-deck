@@ -42,10 +42,10 @@ function extractGeminiText(content) {
   return parts.join("\n").trim();
 }
 
-function loadProjectMap(baseDir) {
+function parseGeminiProjectMap(rawText) {
   const map = new Map();
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(baseDir, "projects.json"), "utf8"));
+    const raw = JSON.parse(rawText);
     const projects = raw?.projects;
     if (projects && typeof projects === "object") {
       for (const [absPath, slug] of Object.entries(projects)) {
@@ -58,17 +58,25 @@ function loadProjectMap(baseDir) {
   return map;
 }
 
+const isGeminiChatFile = (name) => name.startsWith("session-") && (name.endsWith(".jsonl") || name.endsWith(".json"));
+const makeGeminiSession = (slug, cwd, filePath, name, st) => ({
+  slug,
+  cwd,
+  filePath,
+  isJsonl: name.endsWith(".jsonl"),
+  mtimeMs: st.mtimeMs || 0,
+  size: st.size || 0,
+});
+const sortGeminiSessions = (sessions) => sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.filePath.localeCompare(b.filePath));
+
 export function discoverGeminiCliSessions(opts = {}) {
   const baseDir = opts.baseDir || geminiCliHome(opts.homeDir, opts.env);
   const tmpDir = path.join(baseDir, "tmp");
   let projectDirs;
-  try {
-    projectDirs = fs.readdirSync(tmpDir, { withFileTypes: true });
-  } catch {
-    return { baseDir, sessions: [] };
-  }
+  try { projectDirs = fs.readdirSync(tmpDir, { withFileTypes: true }); } catch { return { baseDir, sessions: [] }; }
 
-  const projectMap = loadProjectMap(baseDir);
+  let projectMap = new Map();
+  try { projectMap = parseGeminiProjectMap(fs.readFileSync(path.join(baseDir, "projects.json"), "utf8")); } catch { /* optional */ }
   const sessions = [];
 
   for (const ent of projectDirs) {
@@ -77,11 +85,7 @@ export function discoverGeminiCliSessions(opts = {}) {
     const projDir = path.join(tmpDir, slug);
     const chatsDir = path.join(projDir, "chats");
     let files;
-    try {
-      files = fs.readdirSync(chatsDir);
-    } catch {
-      continue;
-    }
+    try { files = fs.readdirSync(chatsDir); } catch { continue; }
 
     let cwd = projectMap.get(slug) || "";
     if (!cwd) {
@@ -89,24 +93,15 @@ export function discoverGeminiCliSessions(opts = {}) {
     }
 
     for (const name of files) {
-      if (!name.startsWith("session-") || (!name.endsWith(".jsonl") && !name.endsWith(".json"))) continue;
+      if (!isGeminiChatFile(name)) continue;
       const filePath = path.join(chatsDir, name);
       let st;
       try { st = fs.statSync(filePath); } catch { continue; }
-      if (!st.isFile() || st.size <= 0) continue;
-      sessions.push({
-        slug,
-        cwd,
-        filePath,
-        isJsonl: name.endsWith(".jsonl"),
-        mtimeMs: st.mtimeMs || 0,
-        size: st.size || 0,
-      });
+      if (st.isFile() && st.size > 0) sessions.push(makeGeminiSession(slug, cwd, filePath, name, st));
     }
   }
 
-  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.filePath.localeCompare(b.filePath));
-  return { baseDir, sessions };
+  return { baseDir, sessions: sortGeminiSessions(sessions) };
 }
 
 export async function discoverGeminiCliSessionsAsync(opts = {}) {
@@ -114,24 +109,10 @@ export async function discoverGeminiCliSessionsAsync(opts = {}) {
   const baseDir = opts.baseDir || geminiCliHome(opts.homeDir, opts.env);
   const tmpDir = path.join(baseDir, "tmp");
   let projectDirs;
-  try {
-    projectDirs = await fsp.readdir(tmpDir, { withFileTypes: true });
-  } catch {
-    return { baseDir, sessions: [] };
-  }
+  try { projectDirs = await fsp.readdir(tmpDir, { withFileTypes: true }); } catch { return { baseDir, sessions: [] }; }
 
-  const projectMap = new Map();
-  try {
-    const raw = JSON.parse(await fsp.readFile(path.join(baseDir, "projects.json"), "utf8"));
-    const projects = raw?.projects;
-    if (projects && typeof projects === "object") {
-      for (const [absPath, slug] of Object.entries(projects)) {
-        if (typeof slug === "string" && slug.trim() && typeof absPath === "string" && absPath.trim()) {
-          projectMap.set(slug.trim(), absPath.trim());
-        }
-      }
-    }
-  } catch { /* optional */ }
+  let projectMap = new Map();
+  try { projectMap = parseGeminiProjectMap(await fsp.readFile(path.join(baseDir, "projects.json"), "utf8")); } catch { /* optional */ }
 
   const sessions = [];
   for (const ent of projectDirs) {
@@ -140,11 +121,7 @@ export async function discoverGeminiCliSessionsAsync(opts = {}) {
     const projDir = path.join(tmpDir, slug);
     const chatsDir = path.join(projDir, "chats");
     let files;
-    try {
-      files = await fsp.readdir(chatsDir);
-    } catch {
-      continue;
-    }
+    try { files = await fsp.readdir(chatsDir); } catch { continue; }
 
     let cwd = projectMap.get(slug) || "";
     if (!cwd) {
@@ -152,24 +129,15 @@ export async function discoverGeminiCliSessionsAsync(opts = {}) {
     }
 
     for (const name of files) {
-      if (!name.startsWith("session-") || (!name.endsWith(".jsonl") && !name.endsWith(".json"))) continue;
+      if (!isGeminiChatFile(name)) continue;
       const filePath = path.join(chatsDir, name);
       let st;
       try { st = await fsp.stat(filePath); } catch { continue; }
-      if (!st.isFile() || st.size <= 0) continue;
-      sessions.push({
-        slug,
-        cwd,
-        filePath,
-        isJsonl: name.endsWith(".jsonl"),
-        mtimeMs: st.mtimeMs || 0,
-        size: st.size || 0,
-      });
+      if (st.isFile() && st.size > 0) sessions.push(makeGeminiSession(slug, cwd, filePath, name, st));
     }
   }
 
-  sessions.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.filePath.localeCompare(b.filePath));
-  return { baseDir, sessions };
+  return { baseDir, sessions: sortGeminiSessions(sessions) };
 }
 
 function normalizeTokens(tok) {

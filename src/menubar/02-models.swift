@@ -72,7 +72,7 @@ struct MenuSession: Decodable, Identifiable {
         case "hermes": return "Hermes"
         case "minimax": return "MiniMax"
         case "qwenwork": return "千问办公"
-        case "cursor": return "Cursor"
+        case "cursor": return "Grok Build"
         case "trae": return "Trae"
         case "grokbot": return "Grok Bot"
         case "t3code": return "T3 Code"

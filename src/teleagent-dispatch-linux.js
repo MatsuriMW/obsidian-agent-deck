@@ -45,9 +45,6 @@ const GEOMETRY_LIMITS = Object.freeze({
   maxAspect: 2.2,
 });
 
-// 失败阶段：复用 Windows 的 DISPATCH_STAGES，并新增 Linux 专用阶段（见 teleagent-dispatch.js）。
-export const LINUX_DISPATCH_STAGES = Object.freeze(["dependency", "attach", "focus", "composer", "paste", "submit"]);
-
 function defaultRun(command, args, options = {}) {
   return new Promise((resolve) => {
     const timeout = Number(options.timeout) > 0 ? Number(options.timeout) : 8000;
@@ -209,23 +206,6 @@ export async function findTeleAgentMainWindow({ run = defaultRun, xdotool, which
   return { ok: true, window: { ...main, candidates: candidates.length } };
 }
 
-// treeland 实测：windowactivate 无效，但 windowfocus 能设置 X 输入焦点；
-// 必须用 getwindowfocus 交叉校验，失败就中止（不盲点、不盲打）。
-export async function focusTeleAgentWindow(window, { run = defaultRun, xdotool, env = process.env } = {}) {
-  const id = String(window && window.id || "").trim();
-  if (!id) return { ok: false, stage: "attach", error: t("找不到 TeleAgent 主窗口（窗口 id 为空）") };
-  const focused = await run(xdotool, ["windowfocus", id], { env });
-  if (!focused.ok) {
-    return { ok: false, stage: "focus", error: t("无法把焦点切到 TeleAgent 主窗口（当前焦点：{actual}）；请先手动切到该窗口，treeland 下不要依赖 windowactivate", { actual: String(focused.error || focused.stderr || "?").slice(0, 120) }) };
-  }
-  const check = await run(xdotool, ["getwindowfocus"], { env });
-  const actual = String(check.stdout || "").trim();
-  if (!check.ok || actual !== id) {
-    return { ok: false, stage: "focus", error: t("无法把焦点切到 TeleAgent 主窗口（当前焦点：{actual}）；请先手动切到该窗口，treeland 下不要依赖 windowactivate", { actual: actual || String(check.error || "?").slice(0, 80) }) };
-  }
-  return { ok: true, id };
-}
-
 // treeland 原生窗口激活 helper：源码在 src/native/treeland-activate.c，产物 bin/treeland-activate
 // 不入库。运行时只在 PATH / 环境变量里探测；没有就降级为「请先手动切到 TeleAgent」。
 export function resolveActivationHelper({ env = process.env, which = findExecutable, explicit = "" } = {}) {
@@ -279,19 +259,6 @@ async function focusAndPaste(window, { run = defaultRun, xdotool, env = process.
     return { ok: false, stage: "paste", error: t("单进程粘贴失败：{error}", { error: String(result.error || result.stderr || "").slice(0, 200) }) };
   }
   return { ok: true, point: pointInWindow(window.geometry, COMPOSER_POINT_RATIO) };
-}
-
-// 按窗口相对比例点输入框；坐标在运行时用 getwindowgeometry 换算，不写死绝对像素。
-export async function clickTeleAgentComposer(window, { run = defaultRun, xdotool, env = process.env } = {}) {
-  if (!geometryIsUsable(window && window.geometry)) {
-    return { ok: false, stage: "composer", error: t("窗口几何异常（{width}×{height}），已中止以免点错位置", { width: (window && window.geometry && window.geometry.width) || "?", height: (window && window.geometry && window.geometry.height) || "?" }) };
-  }
-  const point = pointInWindow(window.geometry, COMPOSER_POINT_RATIO);
-  const click = await run(xdotool, ["mousemove", "--window", String(window.id), String(point.x), String(point.y), "click", "1"], { env });
-  if (!click.ok) {
-    return { ok: false, stage: "composer", error: t("点击 TeleAgent 输入框失败：{error}", { error: String(click.error || click.stderr || "").slice(0, 200) }) };
-  }
-  return { ok: true, point };
 }
 
 // PPM(P6) 解析：只用于可选的“粘贴后是否出现文字”截图校验，不引入图像库。
@@ -422,14 +389,6 @@ export async function writeClipboard(text, { clipboard = null, run = defaultRun,
     return { ok: false, stage: "paste", error: t("剪贴板内容校验失败（写入后读回不一致）") };
   }
   return { ok: true, source: "xclip", stop };
-}
-
-export async function pasteClipboard({ run = defaultRun, xdotool, env = process.env } = {}) {
-  const pasted = await run(xdotool, ["key", "--clearmodifiers", "ctrl+v"], { env });
-  if (!pasted.ok) {
-    return { ok: false, stage: "paste", error: t("粘贴到 TeleAgent 输入框失败：{error}", { error: String(pasted.error || pasted.stderr || "").slice(0, 200) }) };
-  }
-  return { ok: true };
 }
 
 // 执行一次 Linux 派发：定位窗口 → 焦点校验 → 点输入框 → 剪贴板写入 → Ctrl+V。

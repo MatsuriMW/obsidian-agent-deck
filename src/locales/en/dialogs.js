@@ -7,7 +7,6 @@ export default {
   "日记分区标记不完整": "Journal section markers are incomplete",
   "这篇日记的 AI 分区标记被删掉或串行了一部分。插件不会猜内容该归哪一区，所以刚才没动原文。": "Some AI section markers in this journal were deleted or got stitched together. The plugin will not guess which section content belongs to, so nothing was changed.",
   "整理日志靠一组隐藏标记和 --- 分割线认「正在做 / 还要做 / 已完成」三个分区。这些标记被删掉、被复制串行或跟着正文一起挪动时，整理会停下来，不会自己猜着搬内容。": "Organizing a journal relies on hidden markers plus --- rules to recognize the In progress / To do / Completed sections. If those markers are deleted, duplicated or moved along with the text, organizing stops instead of guessing where content belongs.",
-  "这次补不齐（标记缺得太多）。可以先把三处分区标题和 --- 分隔线补回来，再点整理。": "Cannot repair this time (too many markers are missing). Restore the three section headings and --- rules, then organize again.",
   "帮我补齐分区": "Repair the sections",
   "这篇日记的 AI 分区标记已经补不回来了。要按任务关键字重新分一次区吗？正文一行不删，只重新归区。": "The AI section markers in this journal cannot be repaired. Rebuild the sections from task keywords? No text is deleted, only regrouped.",
   "帮我重建分区": "Rebuild the sections",
@@ -21,14 +20,11 @@ export default {
   "CLI / 终端": "CLI / Terminal",
   "首轮后打开桌面版": "Desktop app after the first turn",
   "读取 {agent} 可用模型": "Load the models available to {agent}",
-  "ACP 模式没有 plan/auto 这个切换；关掉自动允许时，Harness 的权限请求会在 Obsidian 中逐次确认。":
-    "ACP mode has no plan/auto switch. With auto-allow off, Harness asks you to confirm each permission request inside Obsidian.",
   "ACP 模式没有 plan/auto 这个切换；关掉自动允许时，权限请求会在 Obsidian 中逐次确认。":
     "ACP mode has no plan/auto switch. With auto-allow off, each permission request is confirmed in Obsidian.",
   "qoder 退出码 {code}": "qoder exited with code {code}",
   "📋 Qoder CLI 尚未登录，已复制任务并打开 Qoder 桌面版（也可在设置里登录 CLI）":
     "📋 Qoder CLI is not signed in; copied the task and opened Qoder Desktop (or sign in to the CLI in Settings)",
-  "通过 agy CLI 后台委派；工具请求按设置控制，完成后可查看或归档正文。": "Delegates in the background through the official agy CLI; view or export the transcript once done.",
   "通过 agy CLI 后台委派；完成后可查看或归档正文。": "Delegates in the background through the official agy CLI; view or export the transcript once done.",
   "留空 = 插件设置里的目录（默认是库根目录）。":
     "Leave empty to use the folder from plugin settings (the vault root by default).",
@@ -64,8 +60,6 @@ export default {
     "Saves your messages and the replies. The session can continue and the task state is untouched. Tool results, internal reasoning and attachments are not included.",
   "在原会话中继续追问…": "Ask a follow-up in the same session…",
   "发送到原会话": "Send to the original session",
-  "发送（⌘Enter / Ctrl+Enter）": "Send (⌘Enter / Ctrl+Enter)",
-  "停止当前一轮": "Stop the current turn",
   "此 Agent 的续聊请在原客户端完成。": "Continue this agent's conversation in its own client.",
   "暂未读到正文。可先扫描本机会话，再刷新。":
     "No transcript yet. Scan local sessions first, then refresh.",
@@ -80,9 +74,6 @@ export default {
   "查看操作详情": "Show operation details",
 
   // ----- destinations -----
-  "在 Obsidian 中聊": "Chat in Obsidian",
-  "发送后打开对话，在原会话中继续追问。":
-    "Opens the conversation after sending; keep asking in the same session.",
   "在桌面客户端中聊": "Chat in the desktop app",
   "复制任务并打开客户端，等待你粘贴发送。":
     "Copies the task and opens the client; paste it and send from there.",
@@ -91,7 +82,6 @@ export default {
     "This task has no registered project folder; register one in settings first.",
   "没有识别到项目名，已退回复制交接":
     "No project name was recognized; fell back to the copy-and-paste handoff.",
-  "已派发到 TeleAgent · {project}": "Dispatched to TeleAgent · {project}",
   "已派发并确认落库 · {project}": "Dispatched and confirmed in the local database · {project}",
   "已发送，但本地库里还没查到 · {project}": "Sent, but not found in the local database yet · {project}",
   "派发失败（{stage}）：{error}": "Dispatch failed ({stage}): {error}",
@@ -107,13 +97,9 @@ export default {
   "缺少 Linux 派发依赖：{list}": "Missing Linux dispatch dependencies: {list}",
   "找不到 TeleAgent 主窗口（请确认客户端已启动，且在 XWayland/X11 模式下运行）：{error}": "TeleAgent main window not found (make sure the client is running in XWayland/X11 mode): {error}",
   "找不到可用的 TeleAgent 主窗口（窗口几何异常或只有辅助窗）": "No usable TeleAgent main window (geometry is off, or only helper windows were found)",
-  "找不到 TeleAgent 主窗口（窗口 id 为空）": "TeleAgent main window not found (empty window id)",
   "窗口几何异常（{width}×{height}），已中止以免点错位置": "Unexpected window geometry ({width}×{height}); aborted to avoid clicking the wrong place",
-  "无法把焦点切到 TeleAgent 主窗口（当前焦点：{actual}）；请先手动切到该窗口，treeland 下不要依赖 windowactivate": "Could not focus the TeleAgent main window (current focus: {actual}); switch to it manually first — windowactivate does not work under treeland",
-  "点击 TeleAgent 输入框失败：{error}": "Failed to click the TeleAgent composer: {error}",
   "剪贴板内容校验失败（写入后读回不一致）": "Clipboard verification failed (read-back differs from what was written)",
   "写入系统剪贴板失败：{error}": "Failed to write to the system clipboard: {error}",
-  "粘贴到 TeleAgent 输入框失败：{error}": "Failed to paste into the TeleAgent composer: {error}",
   "已填入，但未能自动确认输入框内容（没有截图工具），请目视确认后再点「运行」": "Filled in, but the composer content could not be verified automatically (no screenshot tool); check it before clicking Run",
   "点击「运行」失败：{error}": "Failed to click Run: {error}",
   "提交需要显式确认（confirm:true）": "Submitting requires explicit confirmation (confirm:true)",
@@ -145,7 +131,6 @@ export default {
   "选定模型；可继续输入 / 选择强度": "Model selected; type / to choose effort",
 
   // ----- delegation runtime notices and errors -----
-  "已切到 Warp": "Switched to Warp",
   "已切到终端": "Switched to terminal",
   "这个会话还没有会话号，稍等一秒再点": "This session has no session ID yet; try again in a second",
   "已打开 DeepSeek Harness；会话号已复制": "Opened DeepSeek Harness; session ID copied",
@@ -201,10 +186,7 @@ export default {
   "这一块下面已经有 🔗 了；要重发先删掉那一行":
     "This block already has a 🔗 below it. Delete that line before sending again.",
   "请等当前这一轮结束后再发送": "Wait for the current turn to finish before sending",
-  "这是 Antigravity 桌面会话，请在客户端继续": "This is an Antigravity desktop session. Continue in its own client.",
   "这是 {agent} 桌面会话，请在客户端继续": "This is a {agent} desktop session. Continue in its own client.",
-  "这是 Qoder 桌面会话，请在客户端继续；在插件中通过 CLI 委派后可在 Obsidian 内续聊":
-    "This is a Qoder desktop session, so continue in the client. Sessions delegated via the CLI in the plugin can be continued inside Obsidian.",
   "等你在 {agent} 里发出去": "Waiting for you to send it in {agent}",
   "在终端里开 {agent}": "Opening {agent} in the terminal",
 
@@ -225,7 +207,6 @@ export default {
   "归档到哪个文件": "Archive to which file",
   "插到文件开头": "Top of the file",
   "追加到文件末尾": "End of the file",
-  "写入顺序：{order}（在 设置 → 追踪 里改）": "Write order: {order} (change it in Settings → Tracking)",
   "写入顺序：{order}（在 设置 → 记录 里改）": "Write order: {order} (change it in Settings → Recording)",
   "归档": "Archive",
 
@@ -299,7 +280,6 @@ export default {
   "例如：agent-deck": "e.g. agent-deck",
   "工作目录 (cwd)": "Working directory (cwd)",
   "写入位置：{path} 第 {line} 行下方（自动启用分形看板）": "Target: below line {line} of {path} (auto-enables fractal board)",
-  "写入位置：{path}（留空则写入今日日记）": "Target: {path} (uses today's journal if empty)",
   "今日日记": "Today's journal",
   "Agent 协作小队预设": "Agent Team Presets",
   "项目目标 / 待拆解任务": "Project Goal / Task to Plan",
@@ -365,7 +345,6 @@ export default {
   "在原会话中继续追问": "Follow up in this session",
   "发送到当前绑定的原会话（⌘Enter / Ctrl+Enter 发送），结果会继续写回这一条任务。": "Sent to the bound session (⌘Enter / Ctrl+Enter to send); results keep writing back to this task.",
   "正在发送…": "Sending…",
-  "（库内共 {n} 条长期记忆；查目录：index｜近期：recent 10）": "({n} memories in store; index: index | recent: recent 10)",
   "本次携带 {n} 条长期记忆（点击展开或取消勾选）": "Carrying {n} long-term memories (click to expand or uncheck)",
   "命中：{why}": "Matched: {why}",
   "已确认": "Verified",
@@ -390,7 +369,6 @@ export default {
   "按项目筛选：search \"关键词\" --project {project}": "Filter by project: search \"keyword\" --project {project}",
   "图谱：graph \"概念\"｜目录：index｜单条：read <id/文件名>｜近期：recent 10": "graph: graph \"concept\" | index: index | single: read <id/file> | recent: recent 10",
   "画像：profile｜图谱：graph \"概念\"｜目录：index｜单条：read <id/文件名>｜近期：recent 10": "profile: profile | graph: graph \"concept\" | index: index | single: read <id/file> | recent: recent 10",
-  "设為常驻画像": "Pinned profile",
   "设为常驻画像（始终注入稳定前缀）": "Pin to static profile (always inject in stable prefix)",
   "发生于 {date}": "Occurred {date}",
   "延伸自：{name}": "Extends: {name}",

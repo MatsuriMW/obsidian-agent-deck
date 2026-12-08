@@ -54,24 +54,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* ---- 头部品牌与吸顶标签导航 ---- */
-  & .ad-brand__mark {
-    background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
-    color: var(--interactive-accent);
-    box-shadow: none;
-  }
-
-  & .ad-brand__name {
-    font-size: 22px;
-    line-height: 1.2;
-    letter-spacing: -.02em;
-  }
-
-  & .ad-brand__sub {
-    font-size: 12px;
-    margin-top: 5px;
-  }
-
+  /* ---- 吸顶标签导航 ---- */
   & .ad-set-sticky {
     position: sticky;
     top: 0;
@@ -726,35 +709,6 @@
     & .ad-set-agent__state {
       margin-left: 0;
     }
-
-    & .ad-set-agent__config {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 16px;
-      margin: 14px 0 0 44px;
-
-      & .ad-row {
-        grid-template-columns: auto minmax(0, 1fr);
-        gap: 12px;
-        padding: 0;
-        border: 0;
-      }
-
-      & .ad-row__desc {
-        display: none;
-      }
-
-      & .ad-btn {
-        font-size: 12px;
-
-        &.is-default {
-          color: var(--interactive-accent);
-          background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
-          border-color: color-mix(in srgb, var(--interactive-accent) 40%, var(--ad-line));
-        }
-      }
-    }
   }
 
   & .ad-delegate-list {
@@ -931,7 +885,9 @@
     margin-top: 3px;
   }
 
-  & .ad-custom-acp__list {
+  & .ad-custom-acp__list,
+  & .ad-proj-list,
+  & .ad-mcp-clients__list {
     margin-top: 10px;
     border: 1px solid var(--ad-line);
     border-radius: var(--ad-radius-sm);
@@ -964,7 +920,9 @@
     gap: 6px;
   }
 
-  & .ad-custom-acp__name {
+  & .ad-custom-acp__name,
+  & .ad-mcp-clients__title,
+  & .ad-mcp-client__name {
     font-size: 13px;
     font-weight: 600;
     color: var(--ad-ink);
@@ -1006,7 +964,8 @@
     }
   }
 
-  & .ad-custom-track__head-actions {
+  & .ad-custom-track__head-actions,
+  & .ad-about-update__actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -1030,14 +989,6 @@
   }
 
   /* ---- 委派 → 项目文件夹紧凑列表 ---- */
-  & .ad-proj-list {
-    margin-top: 10px;
-    border: 1px solid var(--ad-line);
-    border-radius: var(--ad-radius-sm);
-    background: var(--background-primary);
-    overflow: hidden;
-  }
-
   & .ad-proj-item {
     display: grid;
     grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) auto;
@@ -1376,13 +1327,6 @@
     color: var(--ad-pill-neutral-fg);
   }
 
-  & .ad-about-update__actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
   & .ad-about-diagram {
     margin-top: 10px;
     border: 1px solid var(--ad-line);
@@ -1477,22 +1421,8 @@
     gap: 8px;
   }
 
-  & .ad-mcp-clients__title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ad-ink);
-  }
-
   & .ad-mcp-clients__tools {
     margin-top: 0;
-  }
-
-  & .ad-mcp-clients__list {
-    margin-top: 10px;
-    border: 1px solid var(--ad-line);
-    border-radius: var(--ad-radius-sm);
-    background: var(--background-primary);
-    overflow: hidden;
   }
 
   & .ad-mcp-client {
@@ -1523,12 +1453,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-  }
-
-  & .ad-mcp-client__name {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ad-ink);
   }
 
   & .ad-mcp-badge {
@@ -1634,19 +1558,6 @@
       justify-content: flex-start;
     }
 
-    & .ad-set-agent__config {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 10px;
-
-      & > .ad-btn {
-        justify-self: start;
-      }
-
-      & .ad-row {
-        grid-template-columns: auto minmax(0, 1fr);
-      }
-    }
-
     & .ad-about-guide {
       grid-template-columns: minmax(0, 1fr);
       gap: 5px;
@@ -1679,7 +1590,6 @@
     }
 
     & .ad-set-agent__meta,
-    & .ad-set-agent__config,
     & .ad-grokbot-picker {
       margin-left: 38px;
     }

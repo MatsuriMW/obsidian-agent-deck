@@ -384,7 +384,7 @@ enum DeckAgents {
                 id: "cursor",
                 color: .solid("#5F7D95", "#89A7BF"),
                 tint: .solid("#E7EDF2", "#1F2932"),
-                glyph: "▸", short: "Cursor"
+                glyph: "▸", short: "Grok Build"
             )
         case "trae":
             return AgentStyle(

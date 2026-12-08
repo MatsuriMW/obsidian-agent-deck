@@ -102,7 +102,8 @@
     white-space: nowrap;
   }
 
-  & .ad-board__progress {
+  & .ad-board__progress,
+  & .ad-board__actions {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -161,13 +162,6 @@
     background: var(--background-primary);
     color: var(--text-muted);
     font-size: 11px;
-  }
-
-  & .ad-board__actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
   }
 
   & .ad-board__bulk {

@@ -9,14 +9,12 @@ export default {
 
   "还没有 Agent 卡片，点「管理」添加。": "No Agent cards yet. Choose Manage to add one.",
   "已置顶": "Pinned",
-  "扫描 {name} 最近 7 天的会话": "Scan sessions updated in the last 7 days for {name}",
   "拖动排序；方向键调整位置": "Drag to reorder; use arrow keys to move",
   "管理 {name} 卡片": "Manage {name} card",
   "取消置顶": "Unpin",
   "置顶卡片": "Pin card",
   "从侧边栏移除": "Remove from sidebar",
   "管理 Agent 卡片": "Manage Agent cards",
-  "置顶卡片排在前面，同组内可拖动排序。移除只隐藏卡片，不删除会话或关闭追踪。": "Pinned cards appear first. Drag to reorder within each group. Removing a card only hides it; sessions and tracking are kept.",
   "上移": "Move up",
   "下移": "Move down",
   "添加卡片": "Add cards",
@@ -52,7 +50,6 @@ export default {
   // Usage + recent sessions
   "最近 14 天": "Last 14 days",
   "最近的会话": "Recent sessions",
-  "{n} 个 · 最近 7 天": "{n} · last 7 days",
   "{n} 个 · 最近 {days} 天": "{n} · last {days} days",
   "{days} 天": "{days}d",
   "共 {total} 条 {agent} 对话 · 点击展开 +{more}": "{total} {agent} sessions · click to expand +{more}",
@@ -75,7 +72,6 @@ export default {
   "{n} 个会话": "{n} sessions",
   "今天还没动": "Not active today",
   "取消主力": "Remove primary",
-  "设为主力（最多两个）": "Set as primary (up to two)",
   "等终端里的会话：{name}": "Waiting for the terminal session: {name}",
   "等你在 {agent} 里发出：{name}": "Waiting for you to send it in {agent}: {name}",
   "不等了": "Stop waiting",
@@ -119,8 +115,6 @@ export default {
   // Journal layout buttons
   "整理日志版面": "Tidy journal layout",
   "整理日志": "Tidy log",
-  "已完成的任务放到最上面，一条分割线，再下面是未完成的 AI 日志，最后是你自己写的内容":
-    "Finished tasks go on top, then a rule, then the unfinished AI log, then your own notes",
   "归档已完成的日志到…": "Archive finished logs to…",
   "把已完成的 AI 日志移出这篇日记，写进你选的归档文件":
     "Move the finished AI log out of this journal into an archive file you pick",

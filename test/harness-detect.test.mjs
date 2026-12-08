@@ -439,6 +439,47 @@ test("插件自建目录不能当成‘Agent 已安装’的证据（Cursor 回�
   assert.deepEqual(withCursor.details.cursor.via, ["data"]);
 });
 
+test("Grok Build 重命名检测：支持 Grok Build.app / exe / grokbuild / state.vscdb，且不被 ~/.grok/skills 误判", () => {
+  const dirs = [];
+  const makeTmp = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "ad-grok-build-"));
+    dirs.push(d);
+    return d;
+  };
+  try {
+    const onlyGrokSkills = makeTmp();
+    mkTree(onlyGrokSkills, [".grok/skills/example/SKILL.md"]);
+    const r0 = detectInstalledHarnesses({ homeDir: onlyGrokSkills, appDirs: [], pathEntries: [], env: {}, platform: "darwin" });
+    assert.equal(r0.detected.cursor, false, "~/.grok/skills 不能误判已安装 Grok Build");
+
+    const macApp = makeTmp();
+    mkTree(macApp, [], ["Apps/Grok Build.app"]);
+    const rMac = detectInstalledHarnesses({ homeDir: macApp, appDirs: [path.join(macApp, "Apps")], pathEntries: [], env: {}, platform: "darwin" });
+    assert.equal(rMac.detected.cursor, true);
+    assert.deepEqual(rMac.details.cursor.via, ["app"]);
+
+    const winApp = makeTmp();
+    mkTree(winApp, ["Apps/Grok Build/Grok Build.exe", "AppData/Roaming/Grok Build/User/globalStorage/state.vscdb"]);
+    const rWin = detectInstalledHarnesses({
+      homeDir: winApp,
+      appDirs: [path.join(winApp, "Apps")],
+      pathEntries: [],
+      env: { APPDATA: path.join(winApp, "AppData", "Roaming") },
+      platform: "win32",
+    });
+    assert.equal(rWin.detected.cursor, true);
+    assert.deepEqual(rWin.details.cursor.via, ["app", "data"]);
+
+    const linuxBin = makeTmp();
+    mkTree(linuxBin, ["bin/grokbuild"]);
+    const rLin = detectInstalledHarnesses({ homeDir: linuxBin, appDirs: [], pathEntries: [path.join(linuxBin, "bin")], env: {}, platform: "linux" });
+    assert.equal(rLin.detected.cursor, true);
+    assert.deepEqual(rLin.details.cursor.via, ["cli"]);
+  } finally {
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("探测规则升级后用 version 触发一次自动重跑（不是只在首次安装时检测）", async () => {
   const settings = deepMerge(DEFAULTS, { agents: { teleagent: false } });
   // 旧版本记录：装过但没跑过新规则

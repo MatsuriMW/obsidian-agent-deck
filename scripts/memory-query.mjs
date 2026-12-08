@@ -6021,11 +6021,11 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
     },
     {
       id: "cursor",
-      label: "Cursor",
+      label: "Grok Build",
       format: "json",
       configPath: path11.join(home, ".cursor", "mcp.json"),
       detectPath: path11.join(home, ".cursor"),
-      restartHint: "\u91CD\u542F Cursor \u6216\u5237\u65B0 MCP \u751F\u6548"
+      restartHint: "\u91CD\u542F Grok Build \u6216\u5237\u65B0 MCP \u751F\u6548"
     },
     {
       id: "antigravity",

@@ -83,13 +83,14 @@ export function isCandidateSqliteFile(name) {
     && !SKIP_SQLITE_NAMES.has(base);
 }
 
+const isSqliteMagicBuffer = (buf, n) => n === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+
 export function hasSqliteMagicHeader(dbPath) {
   let fd;
   try {
     fd = fs.openSync(dbPath, "r");
     const buf = Buffer.alloc(16);
-    const n = fs.readSync(fd, buf, 0, 16, 0);
-    return n === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+    return isSqliteMagicBuffer(buf, fs.readSync(fd, buf, 0, 16, 0));
   } catch {
     return false;
   } finally {
@@ -105,7 +106,7 @@ export async function hasSqliteMagicHeaderAsync(dbPath) {
     fh = await fsp.open(dbPath, "r");
     const buf = Buffer.alloc(16);
     const { bytesRead } = await fh.read(buf, 0, 16, 0);
-    return bytesRead === 16 && buf.toString("utf8", 0, 16) === "SQLite format 3\0";
+    return isSqliteMagicBuffer(buf, bytesRead);
   } catch {
     return false;
   } finally {

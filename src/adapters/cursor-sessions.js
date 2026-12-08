@@ -1,6 +1,6 @@
-// Cursor Desktop (3.30.14+) Hook collector and session/conversation normalizer.
+// Grok Build (formerly Cursor Desktop 3.30.14+) Hook collector and session/conversation normalizer.
 //
-// Only Hook-discovered sessions (>= 3.30.14) are tracked. Legacy pre-3.30.14
+// Only Hook-discovered sessions (>= 3.30.14 or Grok Build brand) are tracked. Legacy pre-3.30.14
 // indexes and historical transcript imports are intentionally out of scope.
 
 import fs from "fs";
@@ -11,15 +11,19 @@ import { querySqliteRows } from "../sqlite.js";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
-  HOOK_SCRIPT_HELPERS_SRC,
+  assignHookTokensSrc,
   buildHookConversation,
   findNodeBinary,
   hookScriptPersistSrc,
+  hookScriptPreludeSrc,
   ingestHookEvent,
+  isHookScriptUpToDate,
   normalizeHookFsPath,
   packHookState,
   readHooksJson,
+  uninstallHookFiles,
   unpackHookState,
+  writeHooksJson,
 } from "./hook-session-core.js";
 
 export { findNodeBinary, readHooksJson, packHookState as packCursorState, unpackHookState as unpackCursorState };
@@ -28,7 +32,7 @@ const fsp = fs.promises;
 
 export const CURSOR_MIN_VERSION = "3.30.14";
 export const CURSOR_HOOK_MARKER = "agent-deck-cursor-hook";
-export const CURSOR_HOOK_VERSION = 2;
+export const CURSOR_HOOK_VERSION = 3;
 export const CURSOR_HOOK_EVENTS = [
   "sessionStart",
   "sessionEnd",
@@ -50,8 +54,24 @@ const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir)
 export const cursorHooksJsonPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "hooks.json");
 export const cursorTrackingDbPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "ai-tracking", "ai-code-tracking.db");
 
+function cursorTrackingDbPaths(homeDir = os.homedir()) {
+  return [
+    cursorTrackingDbPath(homeDir),
+    path.join(homeDir, ".grok", "ai-tracking", "ai-code-tracking.db"),
+  ];
+}
+
+export function cursorStateDbPaths(homeDir = os.homedir(), platform = process.platform, env = process.env) {
+  const base = osUserDataDir({ homeDir, platform, env });
+  return [
+    path.join(base, "Grok Build", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "Cursor", "User", "globalStorage", "state.vscdb"),
+  ];
+}
+
 export function cursorStateDbPath(homeDir = os.homedir(), platform = process.platform, env = process.env) {
-  return path.join(osUserDataDir({ homeDir, platform, env }), "Cursor", "User", "globalStorage", "state.vscdb");
+  const candidates = cursorStateDbPaths(homeDir, platform, env);
+  return candidates.find((p) => fs.existsSync(p)) || candidates[1];
 }
 
 function parseSemver(ver) {
@@ -71,15 +91,10 @@ function isSupportedCursorVersion(ver) {
 }
 
 function cursorHookScript() {
-  return `// ${CURSOR_HOOK_MARKER} v${CURSOR_HOOK_VERSION}
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { fileURLToPath } from "node:url";
-
-${HOOK_SCRIPT_HELPERS_SRC}
-
-function parseSemver(v) {
+  return `${hookScriptPreludeSrc({
+    marker: CURSOR_HOOK_MARKER,
+    version: CURSOR_HOOK_VERSION,
+    extraSrc: `function parseSemver(v) {
   const m = /(\\d+)\\.(\\d+)\\.(\\d+)/.exec(String(v || ""));
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
@@ -90,18 +105,14 @@ function supported(v) {
   const min = [3, 30, 14];
   for (let i = 0; i < 3; i++) if (c[i] !== min[i]) return c[i] > min[i];
   return true;
-}
-
-const eventArg = process.argv[2] || "";
-let raw = "";
-try { raw = fs.readFileSync(0, "utf8"); } catch {}
-let p = {};
-try { p = raw ? JSON.parse(raw) : {}; } catch { p = {}; }
-
-const event = String(p.hook_event_name || eventArg || "");
+}`,
+  })}
 const sid = String(p.parent_conversation_id || p.conversation_id || p.session_id || "");
+const cursorVer = String(p.cursor_version || "");
+const grokVer = String(p.grok_build_version || p.grok_version || "");
+const isGrokBrand = !cursorVer && Boolean(grokVer);
 
-if (event && sid && supported(p.cursor_version)) {
+if (event && sid && (isGrokBrand || supported(cursorVer))) {
   const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x).map((x) => normHookFsPath(x)) : [];
   const cwd = normHookFsPath(String(p.cwd || roots[0] || ""));
   const rec = {
@@ -112,9 +123,10 @@ if (event && sid && supported(p.cursor_version)) {
     gen: String(p.generation_id || ""),
     cwd,
     model: String(p.model || p.model_id || ""),
-    version: String(p.cursor_version || ""),
+    version: cursorVer || grokVer,
     transcript: p.transcript_path ? normHookFsPath(String(p.transcript_path)) : "",
   };
+  if (isGrokBrand) rec.brand = "grok-build";
   const parentSid = String(p.parent_conversation_id || p.root_conversation_id || "");
   if (parentSid && parentSid !== sid) rec.parentSid = parentSid;
   if (p.is_subagent || (event !== "subagentStart" && event !== "subagentStop" && p.subagent_id)) rec.isSubagent = true;
@@ -150,21 +162,13 @@ if (event && sid && supported(p.cursor_version)) {
     if (p.parent_tool_call_id) rec.parentCallId = String(p.parent_tool_call_id);
   } else if (event === "afterAgentResponse") {
     rec.text = String(p.text || "");
-    const inT = num(p.input_tokens), outT = num(p.output_tokens), cr = num(p.cache_read_tokens), cw = num(p.cache_write_tokens);
-    if (inT) rec.inTok = inT;
-    if (outT) rec.outTok = outT;
-    if (cr) rec.cacheRead = cr;
-    if (cw) rec.cacheWrite = cw;
+${assignHookTokensSrc({ inExpr: "p.input_tokens", outExpr: "p.output_tokens", cacheReadExpr: "p.cache_read_tokens", cacheWriteExpr: "p.cache_write_tokens" })}
   } else if (event === "afterAgentThought") {
     rec.durationMs = num(p.duration_ms ?? p.duration);
   } else if (event === "stop") {
     rec.status = String(p.status || "");
     rec.loopCount = num(p.loop_count);
-    const inT = num(p.input_tokens), outT = num(p.output_tokens), cr = num(p.cache_read_tokens), cw = num(p.cache_write_tokens);
-    if (inT) rec.inTok = inT;
-    if (outT) rec.outTok = outT;
-    if (cr) rec.cacheRead = cr;
-    if (cw) rec.cacheWrite = cw;
+${assignHookTokensSrc({ inExpr: "p.input_tokens", outExpr: "p.output_tokens", cacheReadExpr: "p.cache_read_tokens", cacheWriteExpr: "p.cache_write_tokens" })}
   } else if (event === "subagentStart") {
     rec.subId = String(p.subagent_id || p.tool_call_id || "");
     rec.subType = String(p.subagent_type || "");
@@ -203,14 +207,7 @@ export function cursorHooksStatus({ homeDir = "", platform = process.platform } 
   const osHome = homeDir || os.homedir();
   const scriptPath = cursorHookScriptPath(homeDir);
   const hooksPath = cursorHooksJsonPath(osHome);
-  const scriptExists = fs.existsSync(scriptPath);
-  let scriptUpToDate = false;
-  if (scriptExists) {
-    try {
-      const content = fs.readFileSync(scriptPath, "utf8");
-      scriptUpToDate = content.includes(`${CURSOR_HOOK_MARKER} v${CURSOR_HOOK_VERSION}`);
-    } catch { scriptUpToDate = false; }
-  }
+  const { scriptExists, scriptUpToDate } = isHookScriptUpToDate(scriptPath, CURSOR_HOOK_MARKER, CURSOR_HOOK_VERSION);
   let matchedEvents = 0;
   let hasCorruptedWinPath = false;
   if (fs.existsSync(hooksPath)) {
@@ -243,36 +240,24 @@ export function installCursorHooks({
   writeAtomicSync(scriptPath, cursorHookScript(), 0o755);
 
   const node = nodePath || findNodeBinary(osHome, { platform, env, execPath });
-  const cfg = readHooksJson(hooksPath);
-  if (!Number.isFinite(cfg.version) || cfg.version < 1) cfg.version = 1;
-  const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
-
-  for (const ev of CURSOR_HOOK_EVENTS) {
-    const existing = Array.isArray(hooks[ev]) ? hooks[ev].filter((e) => !isDeckHookEntry(e)) : [];
-    existing.push({ command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` });
-    hooks[ev] = existing;
-  }
-  cfg.hooks = hooks;
-  writeAtomicSync(hooksPath, JSON.stringify(cfg, null, 2) + "\n");
+  writeHooksJson(hooksPath, (hooks) => {
+    for (const ev of CURSOR_HOOK_EVENTS) {
+      const existing = Array.isArray(hooks[ev]) ? hooks[ev].filter((e) => !isDeckHookEntry(e)) : [];
+      existing.push({ command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` });
+      hooks[ev] = existing;
+    }
+  });
   return { scriptPath, hooksPath, eventsDir };
 }
 
 export function uninstallCursorHooks({ homeDir = "" } = {}) {
   const scriptPath = cursorHookScriptPath(homeDir);
   const hooksPath = cursorHooksJsonPath(homeDir || os.homedir());
-  if (fs.existsSync(hooksPath)) {
-    const cfg = readHooksJson(hooksPath);
-    const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
-    for (const ev of Object.keys(hooks)) {
-      if (!Array.isArray(hooks[ev])) continue;
-      const kept = hooks[ev].filter((e) => !isDeckHookEntry(e));
-      if (kept.length) hooks[ev] = kept;
-      else delete hooks[ev];
-    }
-    cfg.hooks = hooks;
-    writeAtomicSync(hooksPath, JSON.stringify(cfg, null, 2) + "\n");
-  }
-  try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch { /* ignore */ }
+  uninstallHookFiles({
+    scriptPath,
+    hooksPaths: [hooksPath],
+    stripEventList: (list) => list.filter((e) => !isDeckHookEntry(e)),
+  });
   return { scriptPath, hooksPath };
 }
 
@@ -280,10 +265,10 @@ export function isCursorRunning({ platform = process.platform, exec } = {}) {
   return checkProcessRunning({
     platform,
     ...(exec ? { exec } : {}),
-    winFilter: "IMAGENAME eq Cursor.exe",
-    matchWin: (text) => /"cursor\.exe"/i.test(text),
-    matchDarwin: (line) => /(?:^|\/)Cursor\.app\/Contents\/MacOS\/Cursor$/i.test(line),
-    matchLinux: (line) => /(?:^|\/)cursor(?:\.appimage)?$/i.test(line),
+    winFilter: "",
+    matchWin: (text) => /"(?:cursor|grok[- ]?build|grokbuild)\.exe"/i.test(text),
+    matchDarwin: (line) => /(?:^|\/)(?:Cursor|Grok Build)(?: (?:Dev|Nightly|Lab))?\.app\/Contents\/MacOS\/(?:Cursor|Grok Build)$/i.test(line),
+    matchLinux: (line) => /(?:^|\/)(?:cursor|grok-?build|grokbuild)(?:-(?:dev|nightly|night|lab))?(?:\.appimage)?$/i.test(line),
   });
 }
 
@@ -291,66 +276,92 @@ export function isCursorRunning({ platform = process.platform, exec } = {}) {
 
 const sqlQuote = (s) => `'${String(s || "").replaceAll("'", "''")}'`;
 
-export async function readCursorDbMeta(sids, { homeDir = os.homedir() } = {}) {
+export async function readCursorDbMeta(sids, { homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
   const list = [...new Set((sids || []).filter(Boolean))];
   const out = new Map();
   if (!list.length) return out;
 
-  const trackDb = cursorTrackingDbPath(homeDir);
   const inClause = list.map(sqlQuote).join(",");
-  for (const row of await querySqliteRows(trackDb, `SELECT conversationId, coalesce(title,'') AS title, coalesce(model,'') AS model FROM conversation_summaries WHERE conversationId IN (${inClause})`)) {
-    const sid = String(row?.conversationId || "");
-    if (!sid) continue;
-    const entry = out.get(sid) || {};
-    const title = String(row.title || "").replace(/\s+/g, " ").trim();
-    const model = String(row.model || "").trim();
-    if (title) entry.title = title.slice(0, 120);
-    if (model) entry.model = model;
-    out.set(sid, entry);
-  }
-
-  const stateDb = cursorStateDbPath(homeDir);
-  const kvKeys = list.map((id) => sqlQuote(`composerData:${id}`)).join(",");
-  for (const row of await querySqliteRows(stateDb, `SELECT key, value FROM cursorDiskKV WHERE key IN (${kvKeys})`)) {
-    const rawKey = String(row?.key || "");
-    if (!rawKey) continue;
-    const sid = rawKey.replace(/^composerData:/, "");
-    let d;
-    try { d = typeof row.value === "string" ? JSON.parse(row.value) : row.value; } catch { continue; }
-    if (!d || typeof d !== "object") continue;
-    const entry = out.get(sid) || {};
-    const title = String(d.name || "").replace(/\s+/g, " ").trim();
-    if (title) entry.title = title.slice(0, 120);
-    entry.archived = d.isArchived === true;
-    const fsPath = normalizeHookFsPath(d.workspaceIdentifier?.uri?.fsPath || d.workspaceIdentifier?.uri?.path || d.workspaceIdentifier?.uri || "");
-    if (fsPath) entry.cwd = fsPath;
-    const modelName = d.modelConfig?.modelName || "";
-    if (modelName && !entry.model) entry.model = modelName;
-    out.set(sid, entry);
-  }
-
-  const wsRoot = path.join(path.dirname(path.dirname(stateDb)), "workspaceStorage");
-  const sidSet = new Set(list);
-  const wsDirs = await fsp.readdir(wsRoot, { withFileTypes: true }).catch(() => []);
-  for (const dir of wsDirs) {
-    if (!dir.isDirectory()) continue;
-    const wsDb = path.join(wsRoot, dir.name, "state.vscdb");
-    if (!fs.existsSync(wsDb)) continue;
-    const wsRows = await querySqliteRows(wsDb, "SELECT value FROM ItemTable WHERE key = 'composer.composerData' LIMIT 1");
-    const rawVal = wsRows[0]?.value;
-    if (!rawVal) continue;
-    let parsed;
-    try { parsed = typeof rawVal === "string" ? JSON.parse(rawVal) : rawVal; } catch { continue; }
-    const composers = Array.isArray(parsed?.allComposers) ? parsed.allComposers : [];
-    for (const c of composers) {
-      const sid = String(c?.composerId || "").trim();
-      if (!sid || !sidSet.has(sid)) continue;
+  for (const trackDb of cursorTrackingDbPaths(homeDir)) {
+    if (!fs.existsSync(trackDb)) continue;
+    for (const row of await querySqliteRows(trackDb, `SELECT conversationId, coalesce(title,'') AS title, coalesce(model,'') AS model FROM conversation_summaries WHERE conversationId IN (${inClause})`)) {
+      const sid = String(row?.conversationId || "");
+      if (!sid) continue;
       const entry = out.get(sid) || {};
-      const title = String(c.name || "").replace(/\s+/g, " ").trim();
-      if (!entry.title && title) entry.title = title.slice(0, 120);
-      if (typeof c.isArchived === "boolean") entry.archived = entry.archived === true || c.isArchived;
-      else if (entry.archived === undefined) entry.archived = false;
+      const title = String(row.title || "").replace(/\s+/g, " ").trim();
+      const model = String(row.model || "").trim();
+      if (title) entry.title = title.slice(0, 120);
+      if (model) entry.model = model;
       out.set(sid, entry);
+    }
+  }
+
+  const stateDbs = [...new Set([...cursorStateDbPaths(homeDir, platform, env)].reverse())].filter((p) => fs.existsSync(p));
+  const kvKeys = list.map((id) => sqlQuote(`composerData:${id}`)).join(",");
+  const sidSet = new Set(list);
+
+  for (const stateDb of stateDbs) {
+    const kvSeen = new Set();
+    for (const row of await querySqliteRows(stateDb, `SELECT key, value FROM cursorDiskKV WHERE key IN (${kvKeys})`)) {
+      const rawKey = String(row?.key || "");
+      if (!rawKey) continue;
+      const sid = rawKey.replace(/^composerData:/, "");
+      let d;
+      try { d = typeof row.value === "string" ? JSON.parse(row.value) : row.value; } catch { continue; }
+      if (!d || typeof d !== "object") continue;
+      kvSeen.add(sid);
+      const entry = out.get(sid) || {};
+      const title = String(d.name || "").replace(/\s+/g, " ").trim();
+      if (title) entry.title = title.slice(0, 120);
+      entry.archived = d.isArchived === true;
+      const fsPath = normalizeHookFsPath(d.workspaceIdentifier?.uri?.fsPath || d.workspaceIdentifier?.uri?.path || d.workspaceIdentifier?.uri || "");
+      if (fsPath) entry.cwd = fsPath;
+      const modelName = d.modelConfig?.modelName || "";
+      if (modelName) entry.model = modelName;
+      out.set(sid, entry);
+    }
+
+    for (const row of await querySqliteRows(stateDb, `SELECT composerId, isArchived, value FROM composerHeaders WHERE composerId IN (${inClause})`)) {
+      const sid = String(row?.composerId || "").trim();
+      if (!sid) continue;
+      let d = null;
+      try { d = typeof row.value === "string" ? JSON.parse(row.value) : row.value; } catch { d = null; }
+      const entry = out.get(sid) || {};
+      const fromKvSameDb = kvSeen.has(sid);
+      const title = String(d?.name || "").replace(/\s+/g, " ").trim();
+      if (title && (!fromKvSameDb || !entry.title)) entry.title = title.slice(0, 120);
+      if (entry.archived === undefined || !fromKvSameDb) {
+        entry.archived = row.isArchived === 1 || d?.isArchived === true;
+      }
+      const fsPath = normalizeHookFsPath(d?.workspaceIdentifier?.uri?.fsPath || d?.workspaceIdentifier?.uri?.path || d?.workspaceIdentifier?.uri || "");
+      if (fsPath && (!fromKvSameDb || !entry.cwd)) entry.cwd = fsPath;
+      const modelName = d?.modelConfig?.modelName || "";
+      if (modelName && (!fromKvSameDb || !entry.model)) entry.model = modelName;
+      out.set(sid, entry);
+    }
+
+    const wsRoot = path.join(path.dirname(path.dirname(stateDb)), "workspaceStorage");
+    const wsDirs = await fsp.readdir(wsRoot, { withFileTypes: true }).catch(() => []);
+    for (const dir of wsDirs) {
+      if (!dir.isDirectory()) continue;
+      const wsDb = path.join(wsRoot, dir.name, "state.vscdb");
+      if (!fs.existsSync(wsDb)) continue;
+      const wsRows = await querySqliteRows(wsDb, "SELECT value FROM ItemTable WHERE key = 'composer.composerData' LIMIT 1");
+      const rawVal = wsRows[0]?.value;
+      if (!rawVal) continue;
+      let parsed;
+      try { parsed = typeof rawVal === "string" ? JSON.parse(rawVal) : rawVal; } catch { continue; }
+      const composers = Array.isArray(parsed?.allComposers) ? parsed.allComposers : [];
+      for (const c of composers) {
+        const sid = String(c?.composerId || "").trim();
+        if (!sid || !sidSet.has(sid)) continue;
+        const entry = out.get(sid) || {};
+        const title = String(c.name || "").replace(/\s+/g, " ").trim();
+        if (!entry.title && title) entry.title = title.slice(0, 120);
+        if (typeof c.isArchived === "boolean") entry.archived = entry.archived === true || c.isArchived;
+        else if (entry.archived === undefined) entry.archived = false;
+        out.set(sid, entry);
+      }
     }
   }
 
@@ -390,7 +401,7 @@ const CURSOR_INGEST_SPEC = {
   stopEvent: "stop",
   includeGenInRound: true,
   includeGenInMsgId: true,
-  validateEvent: (d) => isSupportedCursorVersion(d.version),
+  validateEvent: (d) => d.brand === "grok-build" || isSupportedCursorVersion(d.version),
   resolveSid: (d) => String(d.sid || d.parent_conversation_id || d.conversation_id || d.session_id || ""),
   dedupKey: eventDedupKey,
   onParentSid: (usage, parentSid, sid) => linkCursorChild(usage, parentSid, sid),
@@ -475,7 +486,7 @@ function parseTranscriptTurns(transcriptText) {
 
 export function buildCursorConversation(eventsText, transcriptText = "") {
   return buildHookConversation(eventsText, {
-    validateEvent: (d) => isSupportedCursorVersion(d.version),
+    validateEvent: (d) => d.brand === "grok-build" || isSupportedCursorVersion(d.version),
     dedupKey: eventDedupKey,
     groupByGen: true,
     promptEvent: "beforeSubmitPrompt",

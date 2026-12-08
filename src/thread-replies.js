@@ -230,8 +230,6 @@ export function lastQuestionLine(text = "", { window = 12 } = {}) {
   return "";
 }
 
-export const looksLikeQuestion = (text = "") => Boolean(lastQuestionLine(text));
-
 // 把"它在问"写成笔记里的 `❓` 行：幂等（同一句不重复写），顺手带上块号。
 export function appendQuestionText(text = "", { blockId = "", atLine = -1, question = "", round = 0, seed = "" } = {}) {
   const value = clean(question);

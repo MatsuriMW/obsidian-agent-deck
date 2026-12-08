@@ -385,7 +385,8 @@
   }
 }
 
-.ad-mem-graph__badges {
+.ad-mem-graph__badges,
+.ad-mem-graph__chiplist {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -440,12 +441,6 @@
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ad-mg-muted);
-}
-
-.ad-mem-graph__chiplist {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
 }
 
 .ad-mem-graph .ad-mem-graph__chip {

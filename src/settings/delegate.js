@@ -239,11 +239,11 @@ export function renderDelegateTab(tab, body) {
     },
     cursor: {
       id: "cursor",
-      title: "Cursor",
-      sub: t("装有 Cursor CLI（agent）时支持 agent acp 后台委派；未装 CLI 时自动复制任务并打开桌面端交接"),
+      title: "Grok Build",
+      sub: t("装有 Grok Build / Cursor CLI（agent）时支持 agent acp 后台委派；未装 CLI 时自动复制任务并打开桌面端交接"),
       moreKey: "cursor-more",
       pathHint: t("留空自动查找 agent / cursor-agent"),
-      refreshLabel: t("读取 Cursor 可用模型"),
+      refreshLabel: t("读取 Grok Build 可用模型"),
       checkLabel: t("检查 agent"),
     },
     trae: {

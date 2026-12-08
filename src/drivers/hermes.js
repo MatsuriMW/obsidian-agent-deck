@@ -23,30 +23,21 @@ function hermesHomeDir(homeDir = os.homedir(), env = process.env) {
   return env?.HERMES_HOME ? expandHome(env.HERMES_HOME, homeDir).trim() : path.join(homeDir, ".hermes");
 }
 
+const collectProfileDbPaths = (hHome, entries) => [
+  path.join(hHome, "state.db"),
+  ...entries.filter((e) => e.isDirectory()).map((e) => path.join(hHome, "profiles", e.name, "state.db")),
+];
+
 /** Collects root state.db and optional profile state.db paths synchronously. */
 export function hermesDbPaths({ homeDir = os.homedir(), env = process.env } = {}) {
   const hHome = hermesHomeDir(homeDir, env);
-  const dbs = [path.join(hHome, "state.db")];
-  try {
-    const profilesDir = path.join(hHome, "profiles");
-    for (const e of fs.readdirSync(profilesDir, { withFileTypes: true })) {
-      if (e.isDirectory()) dbs.push(path.join(profilesDir, e.name, "state.db"));
-    }
-  } catch { /* no profiles dir */ }
-  return dbs;
+  try { return collectProfileDbPaths(hHome, fs.readdirSync(path.join(hHome, "profiles"), { withFileTypes: true })); } catch { return [path.join(hHome, "state.db")]; }
 }
 
 /** Async counterpart of hermesDbPaths for non-blocking background scans. */
 export async function hermesDbPathsAsync({ homeDir = os.homedir(), env = process.env } = {}) {
   const hHome = hermesHomeDir(homeDir, env);
-  const dbs = [path.join(hHome, "state.db")];
-  try {
-    const profilesDir = path.join(hHome, "profiles");
-    for (const e of await fsp.readdir(profilesDir, { withFileTypes: true })) {
-      if (e.isDirectory()) dbs.push(path.join(profilesDir, e.name, "state.db"));
-    }
-  } catch { /* no profiles dir */ }
-  return dbs;
+  try { return collectProfileDbPaths(hHome, await fsp.readdir(path.join(hHome, "profiles"), { withFileTypes: true })); } catch { return [path.join(hHome, "state.db")]; }
 }
 
 /** Reads Hermes sessions in read-only SQLite mode, skipping hidden rows. */

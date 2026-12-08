@@ -90,11 +90,11 @@ function clientSpecs({ homeDir = "", platform = process.platform, env = process.
     },
     {
       id: "cursor",
-      label: "Cursor",
+      label: "Grok Build",
       format: "json",
       configPath: path.join(home, ".cursor", "mcp.json"),
       detectPath: path.join(home, ".cursor"),
-      restartHint: "重启 Cursor 或刷新 MCP 生效",
+      restartHint: "重启 Grok Build 或刷新 MCP 生效",
     },
     {
       id: "antigravity",

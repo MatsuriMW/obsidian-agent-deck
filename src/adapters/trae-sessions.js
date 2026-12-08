@@ -10,14 +10,18 @@ import os from "os";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
-  HOOK_SCRIPT_HELPERS_SRC,
+  assignHookTokensSrc,
   buildHookConversation,
   findNodeBinary,
   hookScriptPersistSrc,
+  hookScriptPreludeSrc,
   ingestHookEvent,
+  isHookScriptUpToDate,
   packHookState,
   readHooksJson,
+  uninstallHookFiles,
   unpackHookState,
+  writeHooksJson,
 } from "./hook-session-core.js";
 
 export { packHookState as packTraeState, unpackHookState as unpackTraeState };
@@ -58,21 +62,7 @@ export function traeDataDirs(homeDir = os.homedir(), platform = process.platform
 }
 
 function traeHookScript() {
-  return `// ${TRAE_HOOK_MARKER} v${TRAE_HOOK_VERSION}
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { fileURLToPath } from "node:url";
-
-${HOOK_SCRIPT_HELPERS_SRC}
-
-const eventArg = process.argv[2] || "";
-let raw = "";
-try { raw = fs.readFileSync(0, "utf8"); } catch {}
-let p = {};
-try { p = raw ? JSON.parse(raw) : {}; } catch { p = {}; }
-
-const event = String(p.hook_event_name || eventArg || "");
+  return `${hookScriptPreludeSrc({ marker: TRAE_HOOK_MARKER, version: TRAE_HOOK_VERSION })}
 const sid = String(p.session_id || p.conversation_id || p.external_session_id || "");
 
 if (event && sid) {
@@ -117,14 +107,12 @@ if (event && sid) {
     rec.status = String(p.status || "");
     rec.stopReason = String(p.stop_reason || p.reason || "");
     rec.loopCount = num(p.loop_count);
-    const inT = num(p.prompt_tokens ?? p.input_tokens);
-    const outT = num(p.completion_tokens ?? p.output_tokens);
-    const cr = num(p.cache_read_input_tokens ?? p.cache_read_tokens);
-    const cw = num(p.cache_creation_input_tokens ?? p.cache_write_tokens);
-    if (inT) rec.inTok = inT;
-    if (outT) rec.outTok = outT;
-    if (cr) rec.cacheRead = cr;
-    if (cw) rec.cacheWrite = cw;
+${assignHookTokensSrc({
+  inExpr: "p.prompt_tokens ?? p.input_tokens",
+  outExpr: "p.completion_tokens ?? p.output_tokens",
+  cacheReadExpr: "p.cache_read_input_tokens ?? p.cache_read_tokens",
+  cacheWriteExpr: "p.cache_creation_input_tokens ?? p.cache_write_tokens",
+})}
   } else if (event === "Notification") {
     rec.notificationType = String(p.notification_type || "");
     rec.text = String(p.text_content || p.message || "");
@@ -181,33 +169,17 @@ export function traeHooksStatus({ homeDir = "", platform = process.platform } = 
   const osHome = homeDir || os.homedir();
   const scriptPath = traeHookScriptPath(homeDir);
   const hooksPaths = traeHooksJsonPaths(osHome);
-  const scriptExists = fs.existsSync(scriptPath);
-  let scriptUpToDate = false;
-  if (scriptExists) {
-    try {
-      const content = fs.readFileSync(scriptPath, "utf8");
-      scriptUpToDate = content.includes(`${TRAE_HOOK_MARKER} v${TRAE_HOOK_VERSION}`);
-    } catch { scriptUpToDate = false; }
-  }
+  const { scriptExists, scriptUpToDate } = isHookScriptUpToDate(scriptPath, TRAE_HOOK_MARKER, TRAE_HOOK_VERSION);
   const existingJsonPaths = hooksPaths.filter((p) => fs.existsSync(p));
   let matchedEvents = 0;
   let hasInvalidMatcher = false;
   let hasCorruptedWinPath = false;
-  if (existingJsonPaths.length === hooksPaths.length) {
+  if (existingJsonPaths.length > 0) {
     const configs = existingJsonPaths.map((p) => readHooksJson(p));
+    const requireAll = existingJsonPaths.length === hooksPaths.length;
+    const matchFn = requireAll ? "every" : "some";
     for (const ev of TRAE_HOOK_EVENTS) {
-      const allHave = configs.every((cfg) => {
-        const list = Array.isArray(cfg.hooks?.[ev]) ? cfg.hooks[ev] : [];
-        if (list.some((entry) => groupHasInvalidMatcher(ev, entry))) hasInvalidMatcher = true;
-        if (list.some((entry) => groupHasCorruptedWinPath(entry, platform))) hasCorruptedWinPath = true;
-        return list.some(groupHasDeckHook);
-      });
-      if (allHave) matchedEvents++;
-    }
-  } else if (existingJsonPaths.length > 0) {
-    const configs = existingJsonPaths.map((p) => readHooksJson(p));
-    for (const ev of TRAE_HOOK_EVENTS) {
-      if (configs.some((cfg) => {
+      if (configs[matchFn]((cfg) => {
         const list = Array.isArray(cfg.hooks?.[ev]) ? cfg.hooks[ev] : [];
         if (list.some((entry) => groupHasInvalidMatcher(ev, entry))) hasInvalidMatcher = true;
         if (list.some((entry) => groupHasCorruptedWinPath(entry, platform))) hasCorruptedWinPath = true;
@@ -239,21 +211,16 @@ export function installTraeHooks({
 
   const node = nodePath || findNodeBinary(osHome, { platform, env, execPath });
   for (const hooksPath of hooksPaths) {
-    const cfg = readHooksJson(hooksPath);
-    if (!Number.isFinite(cfg.version) || cfg.version < 1) cfg.version = 1;
-    const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
-
-    for (const ev of TRAE_HOOK_EVENTS) {
-      const cleaned = stripDeckHooksFromEvent(hooks[ev]);
-      const group = {
-        ...(TOOL_MATCHER_EVENTS.has(ev) ? { matcher: ".*" } : {}),
-        hooks: [{ type: "command", command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` }],
-      };
-      cleaned.push(group);
-      hooks[ev] = cleaned;
-    }
-    cfg.hooks = hooks;
-    writeAtomicSync(hooksPath, JSON.stringify(cfg, null, 2) + "\n");
+    writeHooksJson(hooksPath, (hooks) => {
+      for (const ev of TRAE_HOOK_EVENTS) {
+        const cleaned = stripDeckHooksFromEvent(hooks[ev]);
+        cleaned.push({
+          ...(TOOL_MATCHER_EVENTS.has(ev) ? { matcher: ".*" } : {}),
+          hooks: [{ type: "command", command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` }],
+        });
+        hooks[ev] = cleaned;
+      }
+    });
   }
   return { scriptPath, hooksPath: hooksPaths[0], hooksPaths, eventsDir };
 }
@@ -266,22 +233,7 @@ export function uninstallTraeHooks({ homeDir = "" } = {}) {
     path.join(osHome, ".trae-cn", "hooks.json"),
     path.join(osHome, ".trae", "hooks.json"),
   ])];
-  const hooksPaths = [];
-  for (const hooksPath of allTargets) {
-    if (!fs.existsSync(hooksPath)) continue;
-    hooksPaths.push(hooksPath);
-    const cfg = readHooksJson(hooksPath);
-    const hooks = cfg.hooks && typeof cfg.hooks === "object" && !Array.isArray(cfg.hooks) ? { ...cfg.hooks } : {};
-    for (const ev of Object.keys(hooks)) {
-      if (!Array.isArray(hooks[ev])) continue;
-      const kept = stripDeckHooksFromEvent(hooks[ev]);
-      if (kept.length) hooks[ev] = kept;
-      else delete hooks[ev];
-    }
-    cfg.hooks = hooks;
-    writeAtomicSync(hooksPath, JSON.stringify(cfg, null, 2) + "\n");
-  }
-  try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch { /* ignore */ }
+  const hooksPaths = uninstallHookFiles({ scriptPath, hooksPaths: allTargets, stripEventList: stripDeckHooksFromEvent });
   return { scriptPath, hooksPath: hooksPaths[0] || allTargets[0], hooksPaths };
 }
 

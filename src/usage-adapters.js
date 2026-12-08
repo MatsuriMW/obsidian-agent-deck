@@ -195,71 +195,72 @@ function commitParsedSession(usage, fc, { previous, key, sid, clientTitle = fals
   }
 }
 
-export function desktopDatabases(settings = null) {
-  const t3Dir = t3CodeDataDir();
-  const t3V2 = path.join(t3Dir, "statev2.sqlite");
-  const t3V1 = path.join(t3Dir, "state.sqlite");
+function appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs, customDbs, remoteDbs }) {
   const dbs = [
     [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
     ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
-    ...hermesDbPaths().map((db) => [db, "hermes"]),
+    ...hermesDbs.map((db) => [db, "hermes"]),
     [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
-    [fs.existsSync(t3V2) ? t3V2 : t3V1, "t3code"],
+    [t3Db, "t3code"],
+    ...qwenDbs.map((db) => [db, "qwenwork"]),
+    ...teleAgentDatabases().map((db) => [db, "teleagent"]),
+    ...cindyDatabases().map((db) => [db, "cindy"]),
+    ...orcaDatabases().map((db) => [db, "orca"]),
+    ...customDbs,
+    ...remoteDbs,
   ];
+  return dbs;
+}
+
+export function desktopDatabases(settings = null) {
+  const t3Dir = t3CodeDataDir();
+  const t3V2 = path.join(t3Dir, "statev2.sqlite");
+  const t3Db = fs.existsSync(t3V2) ? t3V2 : path.join(t3Dir, "state.sqlite");
+  const qwenDbs = [];
   const qwenHarness = path.join(qwenWorkHome(), ".harness");
   try {
     for (const e of fs.readdirSync(qwenHarness, { withFileTypes: true })) {
       if (!e.isDirectory()) continue;
       const db = path.join(qwenHarness, e.name, "qwenwork", "qwenwork.db");
-      if (fs.existsSync(db)) dbs.push([db, "qwenwork"]);
+      if (fs.existsSync(db)) qwenDbs.push(db);
     }
   } catch { /* older version has no .harness directory */ }
-  for (const db of teleAgentDatabases()) dbs.push([db, "teleagent"]);
-  for (const db of cindyDatabases()) dbs.push([db, "cindy"]);
-  for (const db of orcaDatabases()) dbs.push([db, "orca"]);
+  const customDbs = [];
   for (const entry of listCustomTrackingAgents(settings)) {
     if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
-    const target = resolveCustomTrackingPath(entry);
-    for (const db of discoverCustomSqliteDbs(target)) dbs.push([db, entry.id]);
+    for (const db of discoverCustomSqliteDbs(resolveCustomTrackingPath(entry))) customDbs.push([db, entry.id]);
   }
-  for (const [db, agent] of remoteHostDatabases(settings)) {
-    if (fs.existsSync(db)) dbs.push([db, agent]);
-  }
-  return dbs;
+  const remoteDbs = remoteHostDatabases(settings).filter(([db]) => fs.existsSync(db));
+  return appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs: hermesDbPaths(), customDbs, remoteDbs });
 }
 
 export async function desktopDatabasesAsync(settings = null) {
   const t3Dir = t3CodeDataDir();
   const t3V2 = path.join(t3Dir, "statev2.sqlite");
-  const t3V1 = path.join(t3Dir, "state.sqlite");
-  const hasT3V2 = await fsp.access(t3V2).then(() => true, () => false);
-  const dbs = [
-    [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
-    ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
-    ...(await hermesDbPathsAsync()).map((db) => [db, "hermes"]),
-    [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
-    [hasT3V2 ? t3V2 : t3V1, "t3code"],
-  ];
+  const [hasT3V2, hermesDbs] = await Promise.all([
+    fsp.access(t3V2).then(() => true, () => false),
+    hermesDbPathsAsync(),
+  ]);
+  const t3Db = hasT3V2 ? t3V2 : path.join(t3Dir, "state.sqlite");
+  const qwenDbs = [];
   const qwenHarness = path.join(qwenWorkHome(), ".harness");
   try {
     for (const e of await fsp.readdir(qwenHarness, { withFileTypes: true })) {
       if (!e.isDirectory()) continue;
       const db = path.join(qwenHarness, e.name, "qwenwork", "qwenwork.db");
-      if (await fsp.access(db).then(() => true, () => false)) dbs.push([db, "qwenwork"]);
+      if (await fsp.access(db).then(() => true, () => false)) qwenDbs.push(db);
     }
   } catch { /* older version has no .harness directory */ }
-  for (const db of teleAgentDatabases()) dbs.push([db, "teleagent"]);
-  for (const db of cindyDatabases()) dbs.push([db, "cindy"]);
-  for (const db of orcaDatabases()) dbs.push([db, "orca"]);
+  const customDbs = [];
   for (const entry of listCustomTrackingAgents(settings)) {
     if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
-    const target = resolveCustomTrackingPath(entry);
-    for (const db of await discoverCustomSqliteDbsAsync(target)) dbs.push([db, entry.id]);
+    for (const db of await discoverCustomSqliteDbsAsync(resolveCustomTrackingPath(entry))) customDbs.push([db, entry.id]);
   }
+  const remoteDbs = [];
   for (const [db, agent] of remoteHostDatabases(settings)) {
-    if (await fsp.access(db).then(() => true, () => false)) dbs.push([db, agent]);
+    if (await fsp.access(db).then(() => true, () => false)) remoteDbs.push([db, agent]);
   }
-  return dbs;
+  return appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs, customDbs, remoteDbs });
 }
 
 export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSince, touched }) {
@@ -384,18 +385,111 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
   }
 }
 
+function buildAdapterMeta(fc, {
+  title = "",
+  clientTitle = false,
+  text = "",
+  model = "",
+  startedAt = 0,
+  out = 0,
+  fresh = 0,
+  cached = 0,
+  calls = 0,
+  archived = false,
+  remoteHost = "",
+} = {}) {
+  return {
+    ...fc.live,
+    title,
+    clientTitle,
+    text,
+    cwd: fc.cwd,
+    app: fc.app,
+    model,
+    lastAt: fc.live.at,
+    startedAt: startedAt || fc.live.at,
+    out,
+    fresh,
+    cached,
+    calls,
+    archived,
+    ...(remoteHost ? { remoteHost } : {}),
+  };
+}
+
+function ingestAndCommitParsedSession(usage, {
+  key,
+  agent,
+  sid,
+  previous,
+  touched,
+  floor = 0,
+  strictSince = false,
+  size,
+  scope,
+  mtime,
+  metaRead,
+  cwd = "",
+  app = "desktop",
+  model = "",
+  fcTitle = "",
+  title = "",
+  clientTitle = false,
+  remoteHost = "",
+  defaultAt = 0,
+  entries = [],
+  usages = [],
+  fallbackModel = "",
+  isAssistantFinished,
+  onLive,
+  fallbackText = "",
+  startedAt = 0,
+  archived = false,
+} = {}) {
+  const fc = createAdapterFc({
+    key, agent, sid, cwd, app, model, size, scope, mtime, metaRead,
+    title: fcTitle, remoteHost, previous, touched,
+  });
+  const { out, fresh, cached, calls, firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
+    previous, touched, floor, strictSince, defaultAt, entries, usages, title, fallbackModel, isAssistantFinished,
+  });
+  if (fc.live && onLive) onLive(fc.live);
+  commitParsedSession(usage, fc, {
+    previous,
+    key,
+    sid,
+    clientTitle,
+    title,
+    meta: fc.live ? buildAdapterMeta(fc, {
+      title: title || firstText,
+      clientTitle,
+      text: firstText || fallbackText,
+      model: fallbackModel,
+      startedAt: firstEntryAt || startedAt,
+      out,
+      fresh,
+      cached,
+      calls,
+      archived,
+      remoteHost,
+    }) : null,
+  });
+}
+
+function isAdapterCacheHit(previous, size, mtime, scope) {
+  return Boolean(previous && previous.size === size && previous.mtime === mtime && previous.offset === scope);
+}
+
 export async function readGrokBotSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
   if (onlyAgent && onlyAgent !== "grokbot") return;
   const rawTracked = usage.enabled("grokbot") && Array.isArray(usage.settings.grokBotTrackedBotIds)
     ? usage.settings.grokBotTrackedBotIds.map((x) => String(x || "").trim()).filter(Boolean)
     : [];
   const tracked = new Set(rawTracked);
-
   if (!tracked.size) {
     pruneAgentSessions(usage, "grokbot", tracked, touched);
     return;
   }
-
   const storage = discoverGrokBotStorage(
     usage.settings.grokBotPersistenceDir
       ? { persistenceDir: usage.settings.grokBotPersistenceDir }
@@ -412,95 +506,35 @@ export async function readGrokBotSessions(usage, { floor = 0, onlyAgent = "", st
     const key = `${bot.transcriptPath}#${bot.id}`;
     const previous = usage.files.get(key);
     const awaiting = !!bot.awaitingUserResponse;
-    if (
-      previous &&
-      previous.size === st.size &&
-      previous.mtime === st.mtimeMs &&
-      previous.offset === scope &&
-      previous.metaRead === awaiting &&
-      previous.titles?.get(bot.id) === bot.name
-    ) {
-      continue;
-    }
-
+    if (isAdapterCacheHit(previous, st.size, st.mtimeMs, scope) && previous.metaRead === awaiting && previous.titles?.get(bot.id) === bot.name) continue;
     let rawText;
     try { rawText = await fsp.readFile(bot.transcriptPath, "utf8"); } catch { continue; }
     const parsed = parseGrokBotTranscript(rawText, bot);
     if (!parsed) continue;
-
-    const fc = createAdapterFc({
-      key,
-      agent: "grokbot",
-      sid: bot.id,
-      size: st.size,
-      scope,
-      mtime: st.mtimeMs,
-      metaRead: awaiting,
-      title: bot.name,
-      previous,
-      touched,
-    });
-    const { firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
-      previous,
-      touched,
-      floor,
-      strictSince,
+    ingestAndCommitParsedSession(usage, {
+      key, agent: "grokbot", sid: bot.id, previous, touched, floor, strictSince,
+      size: st.size, mtime: st.mtimeMs, scope, metaRead: awaiting,
+      fcTitle: bot.name, title: bot.name, clientTitle: Boolean(bot.name),
       entries: parsed.entries,
-      title: bot.name,
-    });
-    if (fc.live) {
-      fc.live.state = parsed.state;
-      fc.live.step = parsed.step;
-    }
-    commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid: bot.id,
-      clientTitle: Boolean(bot.name),
-      title: bot.name,
-      meta: fc.live ? {
-        ...fc.live,
-        title: bot.name || firstText,
-        clientTitle: Boolean(bot.name),
-        text: firstText || bot.description || bot.lastPreview || "",
-        cwd: "",
-        app: "desktop",
-        model: "",
-        lastAt: fc.live.at,
-        startedAt: firstEntryAt || fc.live.at,
-        out: 0,
-        fresh: 0,
-        cached: 0,
-        calls: 0,
-        archived: false,
-      } : null,
+      fallbackText: bot.description || bot.lastPreview || "",
+      onLive: (live) => { live.state = parsed.state; live.step = parsed.step; },
     });
   }
-
   pruneAgentSessions(usage, "grokbot", activeTracked, touched);
 }
 
 export async function readMuseSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
   if (onlyAgent && onlyAgent !== "muse") return;
   const maxTracked = Math.max(1, Math.min(20, Number(usage.settings.museMaxTracked) || 5));
-  const configuredIds = Array.isArray(usage.settings.museTrackedIds)
-    ? usage.settings.museTrackedIds
-    : ["hatch-main"];
-  const rawTracked = usage.enabled("muse")
-    ? [...new Set(configuredIds.map((x) => String(x || "").trim()).filter(Boolean))].slice(0, maxTracked)
-    : [];
-  const tracked = new Set(rawTracked);
-
+  const configuredIds = Array.isArray(usage.settings.museTrackedIds) ? usage.settings.museTrackedIds : ["hatch-main"];
+  const tracked = new Set(
+    usage.enabled("muse") ? [...new Set(configuredIds.map((x) => String(x || "").trim()).filter(Boolean))].slice(0, maxTracked) : [],
+  );
   if (!tracked.size) {
     pruneAgentSessions(usage, "muse", tracked, touched);
     return;
   }
-
-  const storage = discoverMuseConversations(
-    usage.settings.museCacheDir
-      ? { cacheDir: usage.settings.museCacheDir }
-      : { homeDir: home() },
-  );
+  const storage = discoverMuseConversations(usage.settings.museCacheDir ? { cacheDir: usage.settings.museCacheDir } : { homeDir: home() });
   const activeIds = new Set();
   const trackProactive = usage.settings.museTrackProactive === true;
   const baseScope = usage.isPrimary("muse") ? 0 : Number(dayKeyToday(usage.cfg).replaceAll("-", ""));
@@ -514,72 +548,26 @@ export async function readMuseSessions(usage, { floor = 0, onlyAgent = "", stric
     activeIds.add(sid);
     const key = `${conv.filePath}#${sid}`;
     const previous = usage.files.get(key);
-    if (
-      previous &&
-      previous.size === st.size &&
-      previous.mtime === st.mtimeMs &&
-      previous.offset === scope
-    ) {
-      continue;
-    }
-
+    if (isAdapterCacheHit(previous, st.size, st.mtimeMs, scope)) continue;
     let rawText;
     try { rawText = await fsp.readFile(conv.filePath, "utf8"); } catch { continue; }
     const parsed = parseMuseConversation(rawText, conv);
     if (!parsed) continue;
-
-    const fc = createAdapterFc({
-      key,
-      agent: "muse",
-      sid,
-      size: st.size,
-      scope,
-      mtime: st.mtimeMs,
-      title: parsed.title,
-      previous,
-      touched,
-    });
     const visibleEntries = trackProactive ? parsed.entries : parsed.entries.filter((e) => !e.isProactive);
-    const { firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
-      previous,
-      touched,
-      floor,
-      strictSince,
+    const lastParsed = parsed.entries[parsed.entries.length - 1];
+    ingestAndCommitParsedSession(usage, {
+      key, agent: "muse", sid, previous, touched, floor, strictSince,
+      size: st.size, mtime: st.mtimeMs, scope,
+      fcTitle: parsed.title, title: parsed.title, clientTitle: Boolean(parsed.title),
       entries: visibleEntries,
-      title: parsed.title,
-    });
-    if (fc.live) {
-      const lastParsed = parsed.entries[parsed.entries.length - 1];
-      if (trackProactive || !lastParsed?.isProactive) {
-        fc.live.state = parsed.state;
-        fc.live.step = parsed.step;
-      }
-    }
-    commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid,
-      clientTitle: Boolean(parsed.title),
-      title: parsed.title,
-      meta: fc.live ? {
-        ...fc.live,
-        title: parsed.title || firstText,
-        clientTitle: Boolean(parsed.title),
-        text: firstText || "",
-        cwd: "",
-        app: "desktop",
-        model: "",
-        lastAt: fc.live.at,
-        startedAt: firstEntryAt || fc.live.at,
-        out: 0,
-        fresh: 0,
-        cached: 0,
-        calls: 0,
-        archived: false,
-      } : null,
+      onLive: (live) => {
+        if (trackProactive || !lastParsed?.isProactive) {
+          live.state = parsed.state;
+          live.step = parsed.step;
+        }
+      },
     });
   }
-
   pruneAgentSessions(usage, "muse", activeIds, touched);
 }
 
@@ -589,7 +577,6 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
     pruneAgentSessions(usage, "kimicode", new Set(), touched);
     return;
   }
-
   const { sessions: localSessions } = await discoverKimiCodeSessionsAsync({ homeDir: home() });
   const remoteGroups = await Promise.all(
     remoteKimiCodeDirGroups(usage.settings).map((baseDirs) => discoverKimiCodeSessionsAsync({ baseDirs })),
@@ -609,81 +596,29 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
     const key = `${sess.wirePath || sess.metaPath}#${sid}`;
     const remoteHost = resolveRemoteHostForPath(sess.wirePath || sess.metaPath, usage.settings);
     const previous = usage.files.get(key);
-    if (
-      previous &&
-      previous.size === sess.size &&
-      previous.mtime === sess.mtimeMs &&
-      previous.offset === scope
-    ) {
-      continue;
-    }
-
+    if (isAdapterCacheHit(previous, sess.size, sess.mtimeMs, scope)) continue;
     let wireText = "";
     if (sess.wirePath) {
       try { wireText = await fsp.readFile(sess.wirePath, "utf8"); } catch { /* empty */ }
     }
     const parsed = parseKimiCodeSession(wireText, sess.meta || {}, sess);
     if (!parsed.lastAt) continue;
-
-    const fc = createAdapterFc({
-      key,
-      agent: "kimicode",
-      sid,
-      cwd: parsed.cwd || "",
-      app: sess.app || "desktop",
-      model: parsed.model || "",
-      size: sess.size,
-      scope,
-      mtime: sess.mtimeMs,
-      title: parsed.hasClientTitle ? parsed.title : "",
-      remoteHost,
-      previous,
-      touched,
-    });
-    const { out, fresh, cached, calls, firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
-      previous,
-      touched,
-      floor,
-      strictSince,
-      defaultAt: parsed.lastAt,
-      entries: parsed.entries,
-      usages: parsed.usages,
-      title: parsed.title,
-      fallbackModel: parsed.model || "",
-      isAssistantFinished: (e) => !e.streaming,
-    });
-    if (fc.live) {
-      fc.live.state = parsed.state;
-      fc.live.step = parsed.lastStep || "";
-      if (parsed.archived) usage.archived.add(sid);
-      else usage.archived.delete(sid);
-    }
-    commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid,
-      clientTitle: parsed.hasClientTitle,
-      title: parsed.title,
-      meta: fc.live ? {
-        ...fc.live,
-        title: parsed.title || firstText,
-        clientTitle: parsed.hasClientTitle,
-        text: firstText || "",
-        cwd: fc.cwd,
-        app: fc.app,
-        model: parsed.model || "",
-        lastAt: fc.live.at,
-        startedAt: firstEntryAt || parsed.startedAt || fc.live.at,
-        out,
-        fresh,
-        cached,
-        calls,
-        archived: parsed.archived,
-        ...(remoteHost ? { remoteHost } : {}),
-      } : null,
+    ingestAndCommitParsedSession(usage, {
+      key, agent: "kimicode", sid, previous, touched, floor, strictSince,
+      size: sess.size, mtime: sess.mtimeMs, scope,
+      cwd: parsed.cwd || "", app: sess.app || "desktop", model: parsed.model || "",
+      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
+      remoteHost, defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
+      fallbackModel: parsed.model || "", isAssistantFinished: (e) => !e.streaming,
+      startedAt: parsed.startedAt, archived: parsed.archived,
+      onLive: (live) => {
+        live.state = parsed.state;
+        live.step = parsed.lastStep || "";
+        if (parsed.archived) usage.archived.add(sid);
+        else usage.archived.delete(sid);
+      },
     });
   }
-
   pruneAgentSessions(usage, "kimicode", activeIds, touched);
 }
 
@@ -693,7 +628,6 @@ export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "",
     pruneAgentSessions(usage, "doubaowork", new Set(), touched);
     return;
   }
-
   const storage = await discoverDoubaoWorkConversationsAsync({ homeDir: home() });
   const activeIds = new Set();
   const scope = primaryScope(usage, "doubaowork");
@@ -703,37 +637,20 @@ export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "",
     const at = conv.lastAt || conv.startedAt;
     if (!at) continue;
     if (strictSince && at < floor) continue;
-
     const convDir = conv.filePath ? path.dirname(conv.filePath) : storage.indexedDbDir;
     const key = `${convDir}#${sid}`;
     const previous = usage.files.get(key);
     if (usage.stale("doubaowork", at) && !previous?.days.has(dayKey(at, usage.cfg))) continue;
-
     activeIds.add(sid);
-    if (
-      previous &&
-      previous.size === storage.size &&
-      previous.mtime === storage.mtimeMs &&
-      previous.offset === scope
-    ) {
-      continue;
-    }
+    if (isAdapterCacheHit(previous, storage.size, storage.mtimeMs, scope)) continue;
 
     const fc = createAdapterFc({
-      key,
-      agent: "doubaowork",
-      sid,
-      size: storage.size,
-      scope,
-      mtime: storage.mtimeMs,
-      title: conv.hasClientTitle ? conv.title : "",
-      previous,
-      touched,
+      key, agent: "doubaowork", sid, size: storage.size, scope, mtime: storage.mtimeMs,
+      title: conv.hasClientTitle ? conv.title : "", previous, touched,
     });
     const { s } = usage.touchSess(fc, touched, conv.startedAt || at, sid, "", "desktop");
     if (at !== conv.startedAt) usage.touchSess(fc, touched, at, sid, "", "desktop");
     s.text = conv.title;
-
     const v = usage.liveOf(fc, sid, at);
     v.cwd = "";
     v.app = "desktop";
@@ -741,32 +658,12 @@ export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "",
     v.state = "wait";
     v.step = "";
     commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid,
-      clientTitle: conv.hasClientTitle,
-      title: conv.title,
-      meta: {
-        ...v,
-        turns: 0,
-        rounds: [],
-        title: conv.title,
-        clientTitle: conv.hasClientTitle,
-        text: conv.title,
-        cwd: "",
-        app: "desktop",
-        model: "",
-        lastAt: at,
-        startedAt: conv.startedAt || at,
-        out: 0,
-        fresh: 0,
-        cached: 0,
-        calls: 0,
-        archived: false,
-      },
+      previous, key, sid, clientTitle: conv.hasClientTitle, title: conv.title,
+      meta: buildAdapterMeta(fc, {
+        title: conv.title, clientTitle: conv.hasClientTitle, text: conv.title, startedAt: conv.startedAt || at,
+      }),
     });
   }
-
   pruneAgentSessions(usage, "doubaowork", activeIds, touched);
 }
 
@@ -776,7 +673,6 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
     pruneAgentSessions(usage, "gemini", new Set(), touched);
     return;
   }
-
   const { sessions: localSessions } = await discoverGeminiCliSessionsAsync({ homeDir: home() });
   const remoteGroups = await Promise.all(
     remoteGeminiDirs(usage.settings).map((baseDir) => discoverGeminiCliSessionsAsync({ baseDir })),
@@ -789,85 +685,29 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
     const quickStale = usage.stale("gemini", sess.mtimeMs);
     const prevByPath = [...usage.files.values()].find((f) => f.agent === "gemini" && f.path.startsWith(`${sess.filePath}#`));
     if (quickStale && !prevByPath) continue;
-    if (
-      prevByPath &&
-      prevByPath.size === sess.size &&
-      prevByPath.mtime === sess.mtimeMs &&
-      prevByPath.offset === scope
-    ) {
+    if (isAdapterCacheHit(prevByPath, sess.size, sess.mtimeMs, scope)) {
       activeIds.add(prevByPath.sid);
       continue;
     }
-
     let rawText;
     try { rawText = await fsp.readFile(sess.filePath, "utf8"); } catch { continue; }
     const parsed = parseGeminiCliSession(rawText, sess);
     if (!parsed || !parsed.lastAt) continue;
-
     const sid = parsed.id;
     activeIds.add(sid);
     const key = `${sess.filePath}#${sid}`;
     const remoteHost = resolveRemoteHostForPath(sess.filePath, usage.settings);
-    const previous = usage.files.get(key);
-
-    const fc = createAdapterFc({
-      key,
-      agent: "gemini",
-      sid,
-      cwd: parsed.cwd || "",
-      app: "cli",
-      model: parsed.model || "",
-      size: sess.size,
-      scope,
-      mtime: sess.mtimeMs,
-      title: parsed.hasClientTitle ? parsed.title : "",
-      remoteHost,
-      previous,
-      touched,
-    });
-    const { out, fresh, cached, calls, firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
-      previous,
-      touched,
-      floor,
-      strictSince,
-      defaultAt: parsed.lastAt,
-      entries: parsed.entries,
-      usages: parsed.usages,
-      title: parsed.title,
-      fallbackModel: parsed.model || "",
-      isAssistantFinished: () => true,
-    });
-    if (fc.live) {
-      fc.live.state = parsed.state;
-      fc.live.err = parsed.err || "";
-      fc.live.step = parsed.lastStep || "";
-    }
-    commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid,
-      clientTitle: parsed.hasClientTitle,
-      title: parsed.title,
-      meta: fc.live ? {
-        ...fc.live,
-        title: parsed.title || firstText,
-        clientTitle: parsed.hasClientTitle,
-        text: firstText || "",
-        cwd: fc.cwd,
-        app: "cli",
-        model: parsed.model || "",
-        lastAt: fc.live.at,
-        startedAt: firstEntryAt || parsed.startedAt || fc.live.at,
-        out,
-        fresh,
-        cached,
-        calls,
-        archived: false,
-        ...(remoteHost ? { remoteHost } : {}),
-      } : null,
+    ingestAndCommitParsedSession(usage, {
+      key, agent: "gemini", sid, previous: usage.files.get(key), touched, floor, strictSince,
+      size: sess.size, mtime: sess.mtimeMs, scope,
+      cwd: parsed.cwd || "", app: "cli", model: parsed.model || "",
+      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
+      remoteHost, defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
+      fallbackModel: parsed.model || "", isAssistantFinished: () => true,
+      startedAt: parsed.startedAt,
+      onLive: (live) => { live.state = parsed.state; live.err = parsed.err || ""; live.step = parsed.lastStep || ""; },
     });
   }
-
   pruneAgentSessions(usage, "gemini", activeIds, touched);
 }
 
@@ -877,7 +717,6 @@ export async function readChatCutSessions(usage, { floor = 0, onlyAgent = "", st
     pruneAgentSessions(usage, "chatcut", new Set(), touched);
     return;
   }
-
   const { sessions } = await discoverChatCutSessionsAsync({ homeDir: home() });
   const activeIds = new Set();
   const scope = primaryScope(usage, "chatcut");
@@ -885,78 +724,25 @@ export async function readChatCutSessions(usage, { floor = 0, onlyAgent = "", st
   for (const sess of sessions) {
     const key = `${sess.chatDir}#${sess.id}`;
     const previous = usage.files.get(key);
-    const quickStale = usage.stale("chatcut", sess.mtimeMs);
-    if (quickStale && !previous) continue;
-    if (
-      previous &&
-      previous.size === sess.size &&
-      previous.mtime === sess.mtimeMs &&
-      previous.offset === scope
-    ) {
+    if (usage.stale("chatcut", sess.mtimeMs) && !previous) continue;
+    if (isAdapterCacheHit(previous, sess.size, sess.mtimeMs, scope)) {
       activeIds.add(sess.id);
       continue;
     }
-
     const parsed = await parseChatCutChatAsync(sess);
     if (!parsed || !parsed.lastAt) continue;
-
     const sid = parsed.id;
     activeIds.add(sid);
-    const fc = createAdapterFc({
-      key,
-      agent: "chatcut",
-      sid,
-      cwd: "",
-      app: "desktop",
-      model: parsed.model || "",
-      size: sess.size,
-      scope,
-      mtime: sess.mtimeMs,
-      title: parsed.hasClientTitle ? parsed.title : "",
-      previous,
-      touched,
-    });
-    const { out, fresh, cached, calls, firstText, firstEntryAt } = ingestParsedTurnsAndUsages(usage, fc, {
-      previous,
-      touched,
-      floor,
-      strictSince,
-      defaultAt: parsed.lastAt,
-      entries: parsed.entries,
-      usages: parsed.usages,
-      title: parsed.title,
-      fallbackModel: parsed.model || "",
-      isAssistantFinished: (e) => !e.streaming,
-    });
-    if (fc.live) {
-      fc.live.state = parsed.state;
-      fc.live.err = parsed.err || "";
-      fc.live.step = parsed.lastStep || "";
-    }
-    commitParsedSession(usage, fc, {
-      previous,
-      key,
-      sid,
-      clientTitle: parsed.hasClientTitle,
-      title: parsed.title,
-      meta: fc.live ? {
-        ...fc.live,
-        title: parsed.title || firstText,
-        clientTitle: parsed.hasClientTitle,
-        text: firstText || "",
-        cwd: "",
-        app: "desktop",
-        model: parsed.model || "",
-        lastAt: fc.live.at,
-        startedAt: firstEntryAt || parsed.startedAt || fc.live.at,
-        out,
-        fresh,
-        cached,
-        calls,
-        archived: false,
-      } : null,
+    ingestAndCommitParsedSession(usage, {
+      key, agent: "chatcut", sid, previous, touched, floor, strictSince,
+      size: sess.size, mtime: sess.mtimeMs, scope,
+      app: "desktop", model: parsed.model || "",
+      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
+      defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
+      fallbackModel: parsed.model || "", isAssistantFinished: (e) => !e.streaming,
+      startedAt: parsed.startedAt,
+      onLive: (live) => { live.state = parsed.state; live.err = parsed.err || ""; live.step = parsed.lastStep || ""; },
     });
   }
-
   pruneAgentSessions(usage, "chatcut", activeIds, touched);
 }

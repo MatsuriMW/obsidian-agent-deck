@@ -190,26 +190,6 @@
       transform: translateX(-100%);
     }
   }
-
-  & .ad-effort__rec {
-    position: absolute;
-    right: 0;
-    top: var(--ad-effort-rec-top);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--ad-effort-rec-size);
-    color: var(--ad-faint);
-  }
-
-  & .ad-advselect {
-    border: 0;
-    background: transparent;
-    color: var(--ad-faint);
-    font-size: var(--ad-effort-adv-size);
-    padding: 0;
-    box-shadow: none;
-  }
 }
 
 /* ---------- 3. 委派弹窗模型网格（Model Grid） ---------- */
@@ -307,10 +287,6 @@
 
   & .ad-filters--models {
     margin-top: 9px;
-  }
-
-  & .ad-modellist {
-    margin-top: 4px;
   }
 
   & .ad-modelgroup {
