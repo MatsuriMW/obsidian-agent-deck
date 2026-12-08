@@ -6,6 +6,20 @@
 
 Welcome to the **Agent Deck** user documentation. Whether you are bringing your local AI agent sessions into Obsidian for the first time or building a full loop from daily journal delegation to Dreaming long-term memory, you can jump straight to the guide you need below.
 
+## Vision
+
+Agent Deck gathers conversations and work records from different agent harnesses and turns them into reusable context.
+
+- **For AI agents.** Dreaming distills memories from work records, and the LLM Wiki organizes knowledge. Relevant context informs the next task, and new results go back into the records for future work.
+- **For people.** Spaced repetition (SRS, in development) helps you revisit knowledge and lessons from work until you can use them yourself. Think of it as fine-tuning your own weights.
+- **For Nautilus Spiral.** Activity records show what you did and how long it took. Compare actual time with your plan to manage your time and review your work.
+
+### Design references
+
+- The open letter inspired Agent Deck to use local Markdown as the source of truth for tasks, project knowledge, and collaboration records. You can read and edit those files in a plain text editor and choose which context to share with the next tool. [Interoperable Context open letter](https://interoperable-context.org/letter)
+- OKF informs how Agent Deck records memory sources, verification, and expiry. Dreaming draws on Supermemory's approach to extracting and updating memories. Each memory is stored as a Markdown note you can review. [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) · [Supermemory](https://supermemory.ai/blog/how-ai-memory-works/)
+- ACP connects compatible local agents to run tasks. MCP lets configured agents query the same local vault as needed. [ACP](https://agentclientprotocol.com/) · [MCP](https://modelcontextprotocol.io/)
+
 ## Core Positioning
 
 - **Markdown, outlines & journals as the single source of truth**: Every tracked session record, task status, dispatch draft/snapshot, skill card, and long-term memory lives as plain Markdown in your Obsidian vault — no opaque proprietary database. Hand-edited titles and prose are never overwritten.

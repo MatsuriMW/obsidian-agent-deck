@@ -2,7 +2,13 @@
 
 # Core Workflow: Markdown as Harness
 
-Agent Deck is built around one core principle: **Markdown, outlines, and journals are the harness**. Instead of locking tasks and conversations inside a proprietary plugin database, your regular Obsidian notes drive multi-agent collaboration and receive all results back in place.
+Agent Deck uses your everyday Markdown outlines and journals to dispatch tasks. Questions, answers, and conclusions go back under the original task. Tables, cards, and boards all read from the same notes.
+
+## Why Markdown is the source of truth
+
+We chose Markdown as the source of truth for tasks, project knowledge, and collaboration records so your context can travel with you when you switch tools. A new agent can build on the sources and work you choose to share. This is the principle behind the Interoperable Context open letter. [Read the open letter](https://interoperable-context.org/letter)
+
+For example, you can give a task to Antigravity first and then hand it to Codex. The task, project notes, and recorded conclusions stay in their original files. You can read and edit those files in a plain text editor. Once configured, Agent Deck's local MCP server lets external agents query the same vault on demand. It is read-only by default and excludes notes marked `private: true`.
 
 ## 1. Notes as Context: What Gets Assembled on Dispatch
 

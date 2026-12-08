@@ -6,6 +6,20 @@
 
 欢迎来到 **Agent Deck（智能体甲板）** 的用户文档。无论你是第一次把本地 AI 会话接入 Obsidian，还是想搭建「日记派活 → 多 Agent 并发 → Dreaming 长期记忆反哺」的完整闭环，都可以从这里快速查到对应指南。
 
+## 愿景
+
+Agent Deck 从不同的 Agent Harness 收集用户的会话和工作记录，把它们整理成可复用的上下文。
+
+- **给 AI**。Dreaming 从记录里提炼记忆，LLM Wiki 整理知识。相关上下文带进下一次任务，新结果再写回记录，供后续任务使用。
+- **给人**。通过 SRS（间隔重复，开发中）复习工作中的知识和经验，直到自己能用起来。就像给自己做微调，把知识写进自己的「权重」。
+- **给螺旋日程**。把上下文用作活动记录，回看做了什么、花了多久，对照计划和实际用时做时间管理和复盘。
+
+### 实现参考
+
+- 受公开信启发，Agent Deck 用本地 Markdown 作为任务、项目知识和协作记录的正本。你可以用普通文本编辑器读写这些文件，并决定把哪些上下文交给下一个工具。[Interoperable Context 公开信](https://interoperable-context.org/letter)
+- 记忆的来源、核验状态和有效期参考 OKF。Dreaming 借鉴 Supermemory 的记忆提炼和更新思路，把每条记忆保存成可审阅的 Markdown 笔记。[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) · [Supermemory](https://supermemory.ai/blog/how-ai-memory-works/)
+- ACP 接入兼容的本地 Agent 执行任务。MCP 让已配置的 Agent 按需查询同一个本地笔记库。[ACP](https://agentclientprotocol.com/) · [MCP](https://modelcontextprotocol.io/)
+
 ## 核心定位
 
 - **Markdown / 大纲 / 日记为正本**：所有 AI 追踪记录、任务状态、派发草稿/快照、技能卡与长期记忆都以普通 Markdown 存回你的 Obsidian 库，无黑盒数据库，手改即生效，手改过的标题和正文永不被覆盖。

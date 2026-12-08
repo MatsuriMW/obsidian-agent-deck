@@ -2,7 +2,13 @@
 
 # 核心工作流：Markdown 即 Harness
 
-Agent Deck 的底层设计理念是 **「Markdown / 大纲 / 日记即 Harness」**：不是把任务和对话关进插件私有数据库，而是让你的日常笔记直接驱动多 Agent 协作，再把所有产出以可读、可改的 Markdown 写回原处。
+Agent Deck 用日常的 Markdown 大纲和日记来派发任务。Agent 的问答和结论写回原任务。表格、卡片和看板都读取同一份笔记。
+
+## 为什么用 Markdown 作正本
+
+我们选择 Markdown 作为任务、项目知识和协作记录的正本，是为了让上下文能随你切换工具。换一个 Agent 后，你可以把选中的资料和已有成果交给它继续用。这是《Interoperable Context》公开信倡导的原则。[公开信原文](https://interoperable-context.org/letter)
+
+例如，你可以先把一条任务交给 Antigravity，再交给 Codex。任务、项目笔记和已写回的结论都在原来的文件里。用普通编辑器就能读写这些文件。配置了 Agent Deck 的本地 MCP 服务后，外部 Agent 也能按需查询同一个笔记库。MCP 默认只读，并排除标为 `private: true` 的笔记。
 
 ## 1. 笔记即上下文：派发时会自动带上什么？
 
