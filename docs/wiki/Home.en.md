@@ -20,7 +20,7 @@ Agent Deck gathers conversations and work records from different agent harnesses
 
 - Agent Deck uses local Markdown as the source of truth for tasks, project knowledge, and collaboration records. You can read and edit those files in a plain text editor and choose which context to share with the next tool. References: [file over app](https://stephango.com/file-over-app) · [Interoperable Context](https://interoperable-context.org/letter)
 - OKF informs how Agent Deck records memory sources, verification, and expiry. Dreaming draws on Supermemory's approach to extracting and updating memories. Each memory is stored as a Markdown note you can review. [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) · [Supermemory](https://supermemory.ai/blog/how-ai-memory-works/)
-- ACP connects compatible local agents to run tasks. MCP lets configured agents query the same local vault as needed. [ACP](https://agentclientprotocol.com/) · [MCP](https://modelcontextprotocol.io/)
+- Turn what you learn at work into flashcards and use spaced repetition (SRS, in development) to schedule reviews until you can apply what you learned. Think of it as fine-tuning your own brain by writing knowledge into its weights. [FSRS](https://github.com/open-spaced-repetition/fsrs4anki/wiki/ABC-of-FSRS) · [Anki](https://apps.ankiweb.net/) · [RemNote Universal Descriptors](https://help.remnote.com/zh-CN/articles/6030778-%E9%80%9A%E7%94%A8%E6%8F%8F%E8%BF%B0%E7%AC%A6)
 
 ## Core Positioning
 
