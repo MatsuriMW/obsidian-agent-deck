@@ -8,7 +8,7 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 
 ## Vision
 
-Agent Deck gathers conversations and work records from different agent harnesses and turns them into reusable context.
+The goal of redesigning the harness is to continuously gather users’ conversations and work records from different agent clients and turn them into reusable context to support time management, build long-term memory, and help people learn from their work.
 
 | Used by | How it works |
 | --- | --- |
