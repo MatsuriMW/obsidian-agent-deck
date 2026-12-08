@@ -8,7 +8,7 @@
 
 ## 愿景
 
-重新设计harness，是为了从不同的 Agent 客户端里持续收集用户的会话和工作记录，把它们整理成可复用的上下文，交给时间管理、沉淀记忆，反哺人类
+重新设计harness，是为了从不同的 Agent 客户端里持续收集用户的会话和工作记录，把它们整理成可复用的上下文，交给[时间管理](https://github.com/MatsuriMW/nautilus-spiral)、[沉淀记忆](https://github.com/MatsuriMW/obsidian-agent-deck)，[反哺人类](https://github.com/MatsuriMW/card-walk)
 
 | 用在哪 | 怎么用 |
 | --- | --- |

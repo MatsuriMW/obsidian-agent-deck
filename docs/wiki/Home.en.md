@@ -8,7 +8,7 @@ Welcome to the **Agent Deck** user documentation. Whether you are bringing your 
 
 ## Vision
 
-The goal of redesigning the harness is to continuously gather users’ conversations and work records from different agent clients and turn them into reusable context to support time management, build long-term memory, and help people learn from their work.
+The goal of redesigning the harness is to continuously gather users’ conversations and work records from different agent clients and turn them into reusable context to support [time management](https://github.com/MatsuriMW/nautilus-spiral), [build long-term memory](https://github.com/MatsuriMW/obsidian-agent-deck), and [help people learn from their work](https://github.com/MatsuriMW/card-walk).
 
 | Used by | How it works |
 | --- | --- |
