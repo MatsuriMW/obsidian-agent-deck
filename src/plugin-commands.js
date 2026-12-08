@@ -44,6 +44,10 @@ export function registerPluginMenus(plugin) {
     }
     const activePath = resolveKernelContext(plugin).host.app.workspace.getActiveFile()?.path || "";
     if (canDelegateCursor && activePath) resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, activePath, cursorLine, addRecordItem);
+    if (activePath && (J.LIST_RE.test(cursorRaw) || Boolean(J.kwLine(cursorRaw)?.kw))) {
+      addRecordItem((item) => item.setTitle(t("复制交接包（粘贴到任意客户端）")).setIcon("clipboard-copy").onClick(() => resolveKernelContext(plugin).delegation.copyTaskHandoffPack(activePath, cursorLine, { editor })));
+      addRecordItem((item) => item.setTitle(t("插入交接记录（自动预填）")).setIcon("repeat").onClick(() => resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(activePath, cursorLine, { editor })));
+    }
     if (isRecord) {
       const lines = editor.getValue().split("\n");
       const parentLine = resolveKernelContext(plugin).delegation.parentTimelineLine(lines, cursorLine);
@@ -178,6 +182,9 @@ export function registerPluginCommands(plugin) {
     if (view.file) resolveKernelContext(plugin).delegation.gripSend({ path: view.file.path, line: editor.getCursor().line, lineText: editor.getLine(editor.getCursor().line) });
   } });
   resolveKernelContext(plugin).host.addCommand({ id: "task-actions-line", name: t("当前任务：续聊、停止、重新委派"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "A" }], editorCallback: (editor, view) => { if (view.file) resolveKernelContext(plugin).delegation.taskActions(view.file.path, editor.getCursor().line); } });
+  resolveKernelContext(plugin).host.addCommand({ id: "insert-task-handoff", name: t("当前任务：插入交接记录模板（产物 / 验证 / 待办）"), editorCallback: (editor, view) => { if (view.file) resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(view.file.path, editor.getCursor().line, { editor }); } });
+  resolveKernelContext(plugin).host.addCommand({ id: "copy-task-handoff", name: t("当前任务：复制交接包（粘贴到任意客户端 / 网页）"), editorCallback: (editor, view) => { if (view.file) resolveKernelContext(plugin).delegation.copyTaskHandoffPack(view.file.path, editor.getCursor().line, { editor }); } });
+  resolveKernelContext(plugin).host.addCommand({ id: "apply-task-handoff-proposals", name: t("当前任务：导入待审交接提案（Agent Deck/交接）"), editorCallback: (editor, view) => { if (view.file) resolveKernelContext(plugin).delegation.applyTaskHandoffProposals(view.file.path, editor.getCursor().line); } });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-question", name: t("回复当前任务的提问（写回 ✍️ 答）"), hotkeys: [{ modifiers: ["Ctrl", "Alt"], key: "R" }], editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.replyToQuestion(view.file.path, editor); } });
   resolveKernelContext(plugin).host.addCommand({ id: "reply-question-line", name: t("在提问下补一行「✍️ 答」（直接手写）"), editorCallback: (editor) => resolveKernelContext(plugin).delegation.insertReplySlot(editor) });
   resolveKernelContext(plugin).host.addCommand({ id: "send-handwritten-reply", name: t("把已写好的「✍️ 答」发给会话继续"), editorCallback: (editor, view) => { if (view?.file) resolveKernelContext(plugin).delegation.submitWrittenReply(view.file.path, editor); } });
@@ -226,6 +233,11 @@ export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "memory-migrate", name: t("记忆：把长期记忆迁移到记忆库（每条一个文件）"), callback: () => resolveKernelContext(plugin).memory.migrateMemoryToFiles() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-confirm", name: t("记忆：确认当前这条记忆"), callback: () => resolveKernelContext(plugin).memory.markMemory("有效") });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-reject", name: t("记忆：拒绝当前这条记忆"), callback: () => resolveKernelContext(plugin).memory.markMemory("已拒绝") });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-mark", name: t("记忆：将当前记忆设为可共享（scope: shared）"), callback: () => resolveKernelContext(plugin).memory.setCurrentMemoryScope("shared") });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-revoke", name: t("记忆：撤销当前记忆的共享（改回 private）"), callback: () => resolveKernelContext(plugin).memory.setCurrentMemoryScope("private") });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-preview", name: t("记忆：发布共享记忆（预览）"), callback: () => resolveKernelContext(plugin).memory.previewPublishSharedMemory() });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-publish", name: t("记忆：发布共享记忆到共享目录"), callback: () => resolveKernelContext(plugin).memory.publishSharedMemories() });
+  resolveKernelContext(plugin).host.addCommand({ id: "memory-share-export-dir", name: t("记忆：导出可移植共享目录（外部文件夹）"), callback: () => resolveKernelContext(plugin).memory.exportSharedMemoryDirectory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-audit", name: t("记忆：体检（来源 / 待审 / 重复）"), callback: () => resolveKernelContext(plugin).memory.auditMemory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-reanchor", name: t("记忆：按原文重新锚定来源（修正行号 / 升级块号）"), callback: () => resolveKernelContext(plugin).memory.reanchorMemory() });
   resolveKernelContext(plugin).host.addCommand({ id: "memory-anchor-source", name: t("记忆：给被提炼的原文加块号（可从原笔记跳回记忆）"), callback: () => resolveKernelContext(plugin).memory.anchorSourceLines() });

@@ -8,10 +8,11 @@ import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLi
 import { updateNote, ensureVaultFolder } from "./note-updates.js";
 import { replyPromptText, parseThread } from "./thread-replies.js";
 import { stripTaskMention } from "./task-mentions.js";
-import { folderExists, normalizeProjectFolder, rememberProjectFolder, resolveDispatchFolder, sameFolder } from "./project-folders.js";
+import { folderExists, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 import { loadMemories } from "./context-core/memory-ops.js";
+import { formatHandoffSection, inspectGitWorktree, isGitWorktreeDir, parseTaskHandoff, verifyDeliverables } from "./context-core/task-handoff.js";
 import { summarizeMemoryIndex } from "./memory-store.js";
 import { ancestorLines, withContext, freshTaskText, renderContextBundle, isMemoryLinkPath } from "./harness.js";
 import { canAgentReadLocalFiles } from "./agent-registry.js";
@@ -171,20 +172,37 @@ export function payloadName({ date, time, name, anchor = "" }) {
 }
 
 export function resolveValidatedDispatchTarget(delegator, { agent, opts, resolved, validExplicitCwd = "" }) {
+  const ctxLines = ancestorLines(resolved.lines, resolved.block.start);
+  const notePath = resolved.file?.path || "";
+  const blockText = resolved.block.text;
+  let fallbackCwd = "";
+  if (!validExplicitCwd && !opts.explicitVault) {
+    const rawPref = opts.preferredCwd || parseTaskHandoff(blockText || "").cwd || "";
+    const normPref = rawPref ? normalizeProjectFolder(rawPref) : "";
+    if (normPref && folderExists(normPref) && !sameFolder(normPref, delegator.vaultPath)) {
+      fallbackCwd = normPref;
+    }
+  }
+  const effectiveExplicitCwd = validExplicitCwd || fallbackCwd;
   const target = resolveDispatchFolder({
     settings: delegator.settings,
-    explicitCwd: validExplicitCwd,
+    explicitCwd: effectiveExplicitCwd,
     explicitVault: Boolean(opts.explicitVault),
     explicitName: opts.projectName || "",
     agentCwd: delegator.C[agent]?.cwd || "",
     vaultPath: delegator.vaultPath,
-    notePath: resolved.file?.path || "",
-    contextLines: ancestorLines(resolved.lines, resolved.block.start),
-    blockText: resolved.block.text,
+    notePath,
+    contextLines: ctxLines,
+    blockText,
   });
-  const projectName = opts.projectName || target.projectName || "";
-  if (target.explicit && projectName && folderExists(target.explicit)
+  let projectName = opts.projectName || target.projectName || "";
+  if (!opts.projectName && target.explicit && !projectNameForFolder(delegator.settings, target.explicit) && isGitWorktreeDir(target.explicit)) {
+    const owner = resolveProjectForTask({ settings: delegator.settings, notePath, contextLines: ctxLines, blockText });
+    if (owner?.name) projectName = owner.name;
+  }
+  if (validExplicitCwd && target.explicit && projectName && folderExists(target.explicit)
     && !sameFolder(target.explicit, delegator.vaultPath)
+    && !isGitWorktreeDir(target.explicit)
     && rememberProjectFolder(delegator.settings, projectName, target.explicit)) {
     resolveKernelContext(delegator.plugin).host.saveSettings?.();
   }
@@ -280,6 +298,32 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
     const memoryHint = await delegator.memoryToolHint({ projectName: hintProject, repoRuleFiles, hasEntryMap });
     const replyText = replyPromptText(parseThread(resolved.lines, resolved.block));
     const skillLine = await delegator.skillCardPreview(resolved, skillRaw);
+    const parsedHandoff = parseTaskHandoff(resolved.block?.text || "");
+    const effectiveCwd = resolved.cwd || dispatchTarget.folder || "";
+    const answerRefs = (parsedHandoff.answers || []).map((rel) => {
+      const clean = rel.toLowerCase().endsWith(".md") ? rel : `${rel}.md`;
+      const abs = delegator.vaultPath ? path.join(delegator.vaultPath, ...clean.split("/")) : clean;
+      return fs.existsSync(abs) ? abs : clean;
+    });
+    const handoffMeta = resolved.opts?.newSession ? (resolved.opts?.handoffMeta || {}) : {};
+    const shouldIncludeHandoff = Boolean(parsedHandoff.hasHandoff || resolved.opts?.newSession);
+    const verifiedDeliverables = shouldIncludeHandoff
+      ? verifyDeliverables(parsedHandoff.deliverables, { cwd: effectiveCwd, vaultPath: delegator.vaultPath })
+      : null;
+    const gitState = shouldIncludeHandoff && effectiveCwd && (!delegator.vaultPath || !sameFolder(effectiveCwd, delegator.vaultPath))
+      ? inspectGitWorktree(effectiveCwd)
+      : null;
+    const handoffSection = shouldIncludeHandoff
+      ? formatHandoffSection(parsedHandoff, {
+          verified: verifiedDeliverables,
+          prevAgent: handoffMeta.prevAgent || "",
+          prevCwd: handoffMeta.prevCwd || "",
+          prevState: handoffMeta.prevState || "",
+          latestConclusion: handoffMeta.latestConclusion || "",
+          answerRefs,
+          gitState,
+        })
+      : "";
 
     if (resolved.bundle && !useRawPrompt) {
       const b = resolved.bundle;
@@ -290,11 +334,13 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
       }
       b.prefix.skillLine = skillLine;
       if (notePathsBlock && !b.entries.notePaths) b.entries.notePaths = notePathsBlock;
+      if (handoffSection) (b.entries.extraSections ||= []).push(handoffSection);
       if (replyText && !b.tail.replyText) b.tail.replyText = replyText;
       if (b.stats) {
         b.stats.notePathCount = notePaths.length;
         b.stats.hasSkill = Boolean(b.prefix.skillLine);
         b.stats.hasReply = Boolean(b.tail.replyText);
+        if (verifiedDeliverables?.items?.length) b.stats.deliveryStatus = verifiedDeliverables.deliveryStatus;
         if (repoRuleFiles.length) b.stats.repoRuleFiles = repoRuleFiles;
       }
       resolved.prompt = renderContextBundle(b);
@@ -305,6 +351,9 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
     const pre = [memoryHint, notePathsBlock]
       .filter((s) => s && !resolved.prompt.includes(s === notePathsBlock ? notesHead : s));
     if (pre.length) resolved.prompt = `${pre.join("\n\n")}\n\n${resolved.prompt}`;
+    if (handoffSection && !resolved.prompt.includes("任务交接上下文")) {
+      resolved.prompt = `${resolved.prompt}\n\n${handoffSection}`;
+    }
     if (replyText && !resolved.prompt.includes(replyText)) resolved.prompt = `${resolved.prompt}\n\n${replyText}`;
     if (resolved.bundle?.stats) {
       resolved.bundle.stats.notePathCount = notePaths.length;

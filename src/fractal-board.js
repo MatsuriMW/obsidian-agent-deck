@@ -6,6 +6,7 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { Component, MarkdownRenderer, Menu } from "obsidian";
 import { AGENTS } from "./constants.js";
 import { t } from "./i18n.js";
+import { folderExists } from "./project-folders.js";
 import { recordRuns, trackedBlockIds } from "./ai-records.js";
 import {
   extractTaskBoardGroups,
@@ -15,6 +16,7 @@ import {
   insertTaskBoardCard,
   setTaskBoardCardAgent,
   buildBoardSiblingContext,
+  canRedispatchBoardCard,
   delegableAgents,
   limitAgentsFromSessions,
   findActiveWaveForBoard,
@@ -352,12 +354,24 @@ class TaskBoardWidget extends WidgetType {
           ...(target.agent ? { agent: target.agent, explicitAgent: true } : {}),
           boardContext: buildBoardSiblingContext(this.model, target.line),
         }));
-      } else if (["ERRORED", "CANCELED", "CANCELLED", "NEEDOK"].includes(String(target.kw || "").toUpperCase()) && !target.activeJob && !target.isMirror && resolveKernelContext(this.plugin).delegation?.delegateAtLine && this.sourcePath) {
+      } else if (canRedispatchBoardCard(target) && resolveKernelContext(this.plugin).delegation?.delegateAtLine && this.sourcePath) {
         const boardContext = buildBoardSiblingContext(this.model, target.line);
+        const sessions = resolveKernelContext(this.plugin).delegation.sessionsAtTask?.(this.sourcePath, target.line) || [];
+        const prevCwd = (target.cwd && folderExists(target.cwd) ? target.cwd : "")
+          || sessions.find((s) => s?.cwd && folderExists(s.cwd))?.cwd
+          || "";
+        const handoffMeta = {
+          prevAgent: target.agent || sessions.at(-1)?.agent || "",
+          prevState: target.kw || target.liveState || sessions.at(-1)?.state || "",
+          prevCwd,
+          latestConclusion: target.latestConclusion || "",
+        };
         const dispatchOpts = {
           ...(target.agent ? { agent: target.agent, explicitAgent: true } : {}),
+          ...(prevCwd ? { preferredCwd: prevCwd } : {}),
           newSession: true,
           boardContext,
+          handoffMeta,
         };
         addSingle(t("重新派发（新会话）"), () => resolveKernelContext(this.plugin).delegation.delegateAtLine(this.sourcePath, target.line, dispatchOpts));
         const { ordered, labelOf } = readySortedAgents(this.plugin);
@@ -368,8 +382,10 @@ class TaskBoardWidget extends WidgetType {
               await resolveKernelContext(this.plugin).delegation.delegateAtLine(this.sourcePath, target.line, {
                 agent: alt,
                 explicitAgent: true,
+                ...(prevCwd ? { preferredCwd: prevCwd } : {}),
                 newSession: true,
                 boardContext,
+                handoffMeta,
               });
             } catch (error) {
               resolveKernelContext(this.plugin).host.notice?.(String(error?.message || error));
@@ -393,6 +409,10 @@ class TaskBoardWidget extends WidgetType {
             }
           });
         }
+      }
+      if (this.sourcePath) {
+        addSingle(t("复制交接包"), () => resolveKernelContext(this.plugin).delegation.copyTaskHandoffPack?.(this.sourcePath, target.line));
+        addSingle(t("插入交接记录（自动预填）"), () => resolveKernelContext(this.plugin).delegation.insertTaskHandoffTemplate?.(this.sourcePath, target.line));
       }
     }
     menu.addSeparator();

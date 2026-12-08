@@ -1,6 +1,6 @@
 # 双链上下文协议
 
-> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
+> 基线：**v1.20.6**（2026-12-08）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位
 
@@ -59,12 +59,12 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 | --- | --- | --- |
 | `vault_find` (`vault-find`) | `query`, `k=8`, `domain`, `type`, `tag`, `fulltext=true` | 命中的非私密用户笔记、OKF 摘要与高亮片段（`node:sqlite` FTS5 `trigram` + 2 字词回退；严禁返分数，排除 AI 子树/生成目录/记忆库） |
 | `vault_outline` (`vault-outline`) | §3 `ref` | 标题树、顶层列表类型、OKF 4–6 键与 `^mem-*`/6 位块锚（跳过 AI 自动记录行） |
-| `vault_read` (`vault-read`) | `ref` / `start_line` / `max_lines` / `expected_hash` / `include_ai_logs=false` | 正文、`changedSinceDispatch` 与子锚点（剥 `^ad-*`，留 `^mem-*`/6 位锚；过滤 AI 日志与生成文件；私密硬拒） |
+| `vault_read` (`vault-read`) | `ref` / `start_line` / `max_lines` / `expected_hash` / `include_ai_logs=false` / `include_handoff=false` | 正文、`changedSinceDispatch` 与子锚点（剥 `^ad-*`，留 `^mem-*`/6 位锚；默认过滤 AI 日志与生成文件；`include_handoff=true` 保留结构化交接子块并放行 `Agent Deck/Answers/` 与 `Agent Deck/交接/`；私密硬拒） |
 | `vault_related` (`vault-related`) | `ref`, `k=8` | 一跳结构邻居（`father`/`sons`/`domain`/强信号反出链）+ 关联 Dream 记忆（必带人话 `why`，不返分数） |
-| `memory_*` + `hook` | 见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) | `memory_{index,profile,glossary,search,read,recent,graph}`、`--allow-write` `memory_propose` 与 DeepSeek 专用 `hook`（CLI 与 stdio MCP 同源打包自 `src/context-core/`） |
+| `memory_*` + `hook` | 见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) | `memory_{index,profile,glossary,search,read,recent,graph}`（支持 `scope=all\|shared` 与 MCP 服务端固定 `--scope shared`）、`--allow-write` `memory_propose` / `handoff_propose`（append-only `status: proposed` 落 `Agent Deck/交接/`）与 DeepSeek 专用 `hook` |
 
 - **索引与跨宿主路径**：`src/context-core/`（`config.js` `readVaultFileStrict()` 防软链穿透，版本见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）兼容 `.obsidian/`、`.outline-journal/`、`--config-dir` 与纯目录，维护 `~/.agent-deck/index/*.json` + `*.fts.sqlite`（`cjk_bigrams` + `bm25(0.0, 4.0, 2.0, 1.0)` + WAL/`busy_timeout`）。
-- **AI 产物屏蔽与 `status: proposed` 隔离**：`note-hygiene.js` 整树屏蔽日记 AI 自动记录、`<!-- ad-* -->` 与 `Agent Deck/` 生成目录（保留手写与 `✍️ 答：`）；`memory_propose` 仅落 `status: proposed` 并隔离于默认检索/注入之外，人工确认后升格 `active`。
+- **AI 产物屏蔽与 `status: proposed` 隔离**：`note-hygiene.js` 在通用检索（`vault_find` / Dreaming）中整树屏蔽日记 AI 自动记录、`<!-- ad-* -->` 与 `Agent Deck/` 生成目录（含 `Agent Deck/共享记忆/`、`Agent Deck/交接/`，保留手写与 `✍️ 答：`）；显式交接读取（`vault_read` `include_handoff=true`）可保留结构化交接子块与 `Agent Deck/Answers/` / `Agent Deck/交接/`；`memory_propose` 与 `handoff_propose` 仅写 append-only `status: proposed`，人工确认前隔离于默认检索/注入/共享层之外。
 - **LSP 帧头与 9 家外部客户端**：`mcp.js` 兼容先 `Content-Type` 后 `Content-Length`；`mcp-clients.js` 探测真机 `node`（兼容 macOS GUI 精简 `PATH`）并一键写入 9 家外部客户端。
 - **项目术语与领域召回**：`memory_glossary` / `glossary` 按需查询 `Projects/<项目>/术语表.md`；`memory_search --domain` 支持按规范领域叠加过滤与同领域已确认记忆小幅加权；`with_source` 优先按块锚回读并附漂移提示。
 
@@ -80,4 +80,6 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 
 1. 笔记正文仅写 Obsidian 原生语法；自定义引用与 `ad-` 内部注释只活在机器侧且可被 `stripInternalIdentifiers` 剥离。
 2. 不静默丢上下文（裁剪必附省略声明）、不存黑盒相似度分数（每条关联带 `why`）、软锚点漂移明确报错、缺数据不估算、不强迫旧笔记全库合规。
-3. **已定架构**：`sonsByFather` 内存派生不落盘；纯 Node CLI 与 stdio MCP 同源双出；文件系统正本 + `~/.agent-deck/index/` 增量 JSON + SQLite FTS5 已同步至 Outline Journal 共用（待定：`def ↔ description` 双向同步与按 `type` 默认 TTL）。
+3. **隐私 0 泄露高于来源溯源**：共享发布或目录导出时按三档重写引用——同在共享集内转相对 `.md` 链接；非私密但未共享降为可读文本/日期；命中 `private: true` 或 `excludedDirs` 则连标题与原文引文一并剥离并标 `redacted (private source)`。
+4. **纯 Node 受控提案口**：`context-core` MCP/CLI 允许 append-only 写入 `status: proposed` 候选记忆（`memory_propose`）与交接提案（`handoff_propose`），禁止直接覆盖用户正文或共享发布层。
+5. **已定架构**：`sonsByFather` 内存派生不落盘；纯 Node CLI 与 stdio MCP 同源双出；文件系统正本 + `~/.agent-deck/index/` 增量 JSON + SQLite FTS5 已同步至 Outline Journal 共用（待定：`def ↔ description` 双向同步与按 `type` 默认 TTL）。

@@ -10,10 +10,12 @@ import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, se
 export { deriveTrustLevel, isMemoryStale };
 
 export const MEMORY_DIR_DEFAULT = "Agent Deck/记忆";
+export const SHARED_MEMORY_DIR_DEFAULT = "Agent Deck/共享记忆";
 export const MEMORY_INDEX_FILE = "索引.md";
 export const MEMORY_LOG_FILE = "log.md";
 export const MEMORY_RULES_FILE = "提取规则.md";
 export const MEMORY_PROFILE_FILE = "常驻画像.md";
+export const MEMORY_PUBLISHED_FILE = "_published.md";
 export const MEMORY_ARCHIVE_SUBDIR = "archive";
 export const MEMORY_RULES_TEMPLATE = [
   "# Dreaming 记忆提取规则",
@@ -33,7 +35,7 @@ export const MEMORY_RULES_TEMPLATE = [
 
 export function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
-  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE;
+  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE;
 }
 
 function locateFrontmatterKey(fmLines, key) {
@@ -211,6 +213,8 @@ export function serializeMemoryFile({
   validUntil = "",
   staleAfter = "",
   private: isPrivate = false,
+  scope = "",
+  audience = [],
 }) {
   const rawRecords = Array.isArray(verifiedRecords) && verifiedRecords.length
     ? verifiedRecords
@@ -280,6 +284,9 @@ export function serializeMemoryFile({
   if (oneLine(validUntil)) lines.push(`valid_until: ${oneLine(validUntil)}`);
   if (oneLine(staleAfter)) lines.push(`stale_after: ${oneLine(staleAfter)}`);
   if (isPrivate === true) lines.push("private: true");
+  if (oneLine(scope).toLowerCase() === "shared") lines.push("scope: shared");
+  const cleanAudience = (Array.isArray(audience) ? audience : []).map(oneLine).filter(Boolean);
+  if (cleanAudience.length) lines.push("audience:", ...cleanAudience.map((a) => `  - ${yamlStr(a)}`));
   if (supersedes.length) lines.push("supersedes:", ...supersedes.map((s) => `  - ${yamlStr(s)}`));
   if (oneLine(supersededBy)) lines.push(`superseded_by: ${yamlStr(supersededBy)}`);
   if (cleanExtends.length) lines.push("extends:", ...cleanExtends.map((x) => `  - ${yamlStr(x)}`));
@@ -535,6 +542,8 @@ export function parseMemoryFile(content) {
     validUntil: str(meta.valid_until),
     staleAfter: str(meta.stale_after),
     private: str(meta.private).toLowerCase() === "true",
+    scope: str(meta.scope).toLowerCase() === "shared" ? "shared" : "private",
+    audience: Array.isArray(meta.audience) ? meta.audience.filter(Boolean) : parseTagsValue(meta.audience),
     project: str(meta.project),
     projectLink: str(meta.project_link),
     concepts: Array.isArray(meta.concepts) ? meta.concepts.filter(Boolean) : parseTagsValue(meta.concepts),

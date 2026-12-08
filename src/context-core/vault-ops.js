@@ -18,6 +18,7 @@ import {
   findHeadingRange,
   collectRemainingHeadings,
   aiGeneratedLineIndices,
+  normalizeRelPath,
 } from "./note-hygiene.js";
 import { searchFtsIndex } from "./fts-index.js";
 import { activeMemories, loadMemories, withBudget } from "./memory-ops.js";
@@ -39,20 +40,29 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
   return true;
 }
 
-function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "读取" } = {}) {
+function isAllowedHandoffGeneratedPath(relPath) {
+  const low = normalizeRelPath(relPath).toLowerCase();
+  return low.startsWith("agent deck/answers/") || low.startsWith("agent deck/交接/");
+}
+
+function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "读取", allowHandoffGenerated = false } = {}) {
   const idx = loadVaultIndex(vault, indexOpts);
   const resolved = idx.resolveNote(ref);
   if (resolved.blockedPrivate) {
     return { ok: false, error: { ok: false, blockedPrivate: true, error: `目标笔记受隐私设置保护，禁止${privateAction}：${ref}` } };
   }
+  let relPath = resolved.path;
   if (resolved.blockedGenerated) {
-    return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
+    const genRel = normalizeRelPath(resolved.generatedPath || "");
+    if (!allowHandoffGenerated || resolved.blockedMemoryStore || !isAllowedHandoffGeneratedPath(genRel)) {
+      return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
+    }
+    relPath = genRel;
   }
-  if (!resolved.path) {
+  if (!relPath) {
     return { ok: false, error: { ok: false, blockedPrivate: false, error: `找不到笔记：${ref}` } };
   }
-  const relPath = resolved.path;
-  const meta = idx.byPath.get(relPath);
+  const meta = idx.byPath.get(relPath) || null;
   if (!readRaw) return { ok: true, idx, resolved, relPath, meta, raw: "" };
   let raw = "";
   try {
@@ -508,19 +518,21 @@ export function vaultRead(vault, ref, {
   maxChars = 6000,
   expectedHash = "",
   includeAiLogs = undefined,
+  includeHandoff = false,
   readOverride = null,
   indexOpts = {},
 } = {}) {
   const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
   const effectiveIncludeAiLogs = typeof includeAiLogs === "boolean" ? includeAiLogs : !mcpCfg.excludeAiLogs;
-  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
+  const wantHandoff = Boolean(includeHandoff);
+  const note = resolveReadableNote(vault, ref, { readOverride, indexOpts, allowHandoffGenerated: wantHandoff });
   if (!note.ok) return note.error;
   const { idx, resolved, relPath, meta, raw } = note;
 
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = effectiveIncludeAiLogs ? new Set() : aiGeneratedLineIndices(lines, { startLine: fmEnd });
+  const aiLines = effectiveIncludeAiLogs ? new Set() : aiGeneratedLineIndices(lines, { startLine: fmEnd, keepHandoff: wantHandoff });
   const subpath = resolved.subpath || "";
 
   let sliceStart = 0;
@@ -534,15 +546,29 @@ export function vaultRead(vault, ref, {
     if (hitIdx < 0) {
       return { ok: false, error: `锚点已漂移或不存在：在 ${relPath} 中找不到块 #^${wantId}（绝不回退文件开头）。` };
     }
+    const subEnd = subtreeEnd(lines, hitIdx);
     if (!effectiveIncludeAiLogs && aiLines.has(hitIdx)) {
-      return {
-        ok: false,
-        blockedAiLog: true,
-        error: `目标块属于 AI 自动生成的日志记录，默认不作为用户数据读取（已沉淀结论请查 memory_search；若确需排查原始日志，请传 include_ai_logs=true）：${relPath}#${subpath}`,
-      };
+      let hasKeptChild = false;
+      if (wantHandoff) {
+        for (let k = hitIdx + 1; k < subEnd; k++) {
+          if (!aiLines.has(k) && String(lines[k] || "").trim()) {
+            hasKeptChild = true;
+            break;
+          }
+        }
+      }
+      if (hasKeptChild) {
+        aiLines.delete(hitIdx);
+      } else {
+        return {
+          ok: false,
+          blockedAiLog: true,
+          error: `目标块属于 AI 自动生成的日志记录，默认不作为用户数据读取（已沉淀结论请查 memory_search；若需读取交接/原始记录请传 include_handoff=true 或 include_ai_logs=true）：${relPath}#${subpath}`,
+        };
+      }
     }
     sliceStart = hitIdx;
-    sliceEnd = subtreeEnd(lines, hitIdx);
+    sliceEnd = subEnd;
   } else if (subpath) {
     mode = "heading";
     const sec = findHeadingRange(lines, subpath, { fenced });

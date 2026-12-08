@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0
+
+- **跨 Agent 任务接力与 Linked Git Worktree 延续（`src/context-core/task-handoff.js`）**：支持在原任务块下通过结构化交接子树（`🔁 交接` / `📂 工作目录` / `📌 版本` / `📦 产物` / `✅ 已完成` / `🧪 验证` / `⏭️ 待办`）记录版本、实物产物校验与未提交改动感知；`resolveTaskProjectState` 与 `resolveValidatedDispatchTarget` 支持 `preferredCwd` / linked git worktree 精确延续并保护 `settings.projectFolders` 不被覆盖；分形看板新增「换 Agent 重派」+ `cwd`/`handoffMeta` 透传；外部与 MCP 客户端可通过 `vault_read(include_handoff=true)` 读入交接记录并用 `handoff_propose`（仅落 `Agent Deck/交接/` `status: proposed`）提交只增建议；新增任务右键与看板卡片菜单「插入交接记录（自动预填）」及「复制交接包（粘贴到任意客户端）」，可剥除内部块号后生成通用 Markdown 交接包（供 Orca、网页端等封闭客户端无障碍接手）。
+- **Dream 记忆按条共享发布与可移植导出（M3.2，`src/context-core/shared-memory.js`、`MEMORY_QUERY_ASSET_VERSION = 23`、`MEMORY_MCP_ASSET_VERSION = 22`）**：记忆条目支持 `scope: private|shared`（严格默认私有）与 `audience` 筛选，审阅面板（`src/memory-review.js`）、记忆看板（`src/memory-board.js`）与设置页（`src/settings/dream.js`）支持按条开关与发布预览；发布支持 `obsidian` / `relative` / `markdown`（可移植链接重写）+ `private: true` / `excludedDirs` 私密来源脱敏、`Agent Deck/共享记忆/` 幂等写入与 `_published.md` 差集一键撤销；外部 CLI / MCP 新增 `--scope shared` / `scope=shared` 只读访问与客户端一键配置支持。
+- **三语功能示例笔记升级与测试覆盖（`src/welcome-demo.js`、`assets/shadow/task-handoff-relay.webp`）**：在「本期新功能（What's New）」顶部新增跨 Agent 接力与按条共享发布三语展示与 `task-handoff-relay.webp` CDN 配图；修复 `J.kwLine(line)?.kw` 菜单判空缺陷，补齐 `test/task-handoff.test.mjs`、`test/shared-memory-publish.test.mjs`、`test/showcase-flows.test.mjs` 及三语同步与真实 worktree/GUI 端到端验证。
+
 ## 1.20.6
 
 - **Cursor → Grok Build 追踪与委派兼容更新（`HARNESS_DETECTION_VERSION = 7`、Hook v3）**：保留内部 ID `"cursor"` 兼容旧笔记块号与配置，更新界面、三语、macOS 菜单栏及外部 MCP 一键接入展示名为 `Grok Build`；`cursor-hook.mjs` 升至 v3（同时兼容 `cursor_version >= 3.30.14` 与 `grok_build_version` / `grok_version`）；`readCursorDbMeta` 兼容 `cursorDiskKV` 与新表 `composerHeaders` 并优先读取 `Grok Build` 状态库回退 `Cursor`；`isCursorRunning` 与驱动探测覆盖 `Grok Build.app` / `grok-build` / `grokbuild`；`src/agent-binaries.js` 新增桌面端内置 `anysphere.cursor-agent-worker` `cursor-agent` 兜底候选路径。

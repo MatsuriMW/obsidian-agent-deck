@@ -42,6 +42,7 @@ import {
   verifyMemoryCitations,
   formatCitationVerification,
 } from "./vault-ops.js";
+import { proposeHandoff } from "./task-handoff.js";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
@@ -57,6 +58,7 @@ const MEMORY_TOOLS = [
       properties: {
         kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"], description: "按记忆类型过滤" },
         project: { type: "string", description: "按项目名过滤" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         limit: { type: "integer", minimum: 1, maximum: 60, description: "最多返回条数，默认 30" },
       },
     },
@@ -68,6 +70,7 @@ const MEMORY_TOOLS = [
       type: "object",
       properties: {
         project: { type: "string", description: "限定或加权的项目名（可选）" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         is_code_project: { type: "boolean", description: "是否为代码项目（为 true 时过滤无关个人生活动态）" },
         max_static: { type: "integer", minimum: 1, maximum: 12, description: "常驻条目上限，默认 6" },
         max_dynamic: { type: "integer", minimum: 0, maximum: 10, description: "近期动态条目上限，默认 4" },
@@ -94,6 +97,7 @@ const MEMORY_TOOLS = [
         kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
         project: { type: "string", description: "限定项目名" },
         domain: { type: "string", description: "按领域精确筛选，可用领域名或双链" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         since: { type: "string", description: "起始日期 YYYY-MM-DD" },
         until: { type: "string", description: "结束日期 YYYY-MM-DD" },
         verified_only: { type: "boolean", description: "只看已人工确认的记忆" },
@@ -113,6 +117,7 @@ const MEMORY_TOOLS = [
       type: "object",
       properties: {
         ref: { type: "string", description: "记忆文件名（不含路径）或记忆 id（m-...）" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         include_proposed: { type: "boolean", description: "显式读取待人工审阅的提案" },
       },
       required: ["ref"],
@@ -127,6 +132,7 @@ const MEMORY_TOOLS = [
         n: { type: "integer", minimum: 1, maximum: 30, description: "返回条数，默认 10" },
         kind: { type: "string", enum: ["fact", "preference", "pattern", "lesson"] },
         project: { type: "string" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         since: { type: "string" },
         until: { type: "string" },
         verified_only: { type: "boolean" },
@@ -144,6 +150,7 @@ const MEMORY_TOOLS = [
       type: "object",
       properties: {
         ref: { type: "string", description: "记忆文件名、id（m-...）或概念/项目名" },
+        scope: { type: "string", enum: ["all", "shared"], description: "all=全部非私密记忆（默认）；shared=仅已发布的共享记忆层" },
         depth: { type: "integer", minimum: 1, maximum: 2, description: "图谱遍历深度，默认 2" },
         include_proposed: { type: "boolean", description: "包含尚未人工审阅的待审提案（默认不混入）" },
       },
@@ -192,6 +199,7 @@ const VAULT_TOOLS = [
         max_lines: { type: "integer", minimum: 10, maximum: 400, description: "单次最多返回行数，默认 120" },
         expected_hash: { type: "string", description: "派发时的 8 位锚点指纹，用于检测原文是否漂移" },
         include_ai_logs: { type: "boolean", description: "是否包含 AI 自动记录（默认 false；日常分析保持 false，仅排查原始会话记录时显式开启）" },
+        include_handoff: { type: "boolean", description: "是否保留任务下的结构化交接子块并允许读取 Agent Deck/Answers/ 与 Agent Deck/交接/（默认 false）" },
       },
       required: ["ref"],
     },
@@ -233,7 +241,29 @@ const PROPOSE_TOOL = {
   },
 };
 
-export function createMcpServer({ vault = "", allowWrite = false, indexDir = "", configDir = "" } = {}) {
+const HANDOFF_PROPOSE_TOOL = {
+  name: "handoff_propose",
+  description: "向 Agent Deck/交接/ 提交一条 append-only 的任务交接提案（status: proposed，记录产物路径、已完成事项、验证结果与待办；仅当 --allow-write 且未设为 memory-only 时可用）。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      task_ref: { type: "string", description: "关联任务引用（如 [[笔记名#^块号]] 或库内相对路径）" },
+      agent: { type: "string", description: "提交交接的 Agent 名称或 ID" },
+      cwd: { type: "string", description: "当前项目工作目录绝对路径" },
+      version: { type: "string", description: "产物版本、分支或 commit 标识" },
+      deliverables: { type: "array", items: { type: "string" }, description: "产物路径或 Markdown 链接列表" },
+      done: { type: "array", items: { type: "string" }, description: "已完成事项列表" },
+      checks: { type: "array", items: { type: "string" }, description: "已运行验证命令及真实结果" },
+      next: { type: "array", items: { type: "string" }, description: "留给下一棒的待办事项" },
+      summary: { type: "string", description: "简短交接摘要（可选）" },
+    },
+    required: ["task_ref"],
+  },
+};
+
+export function createMcpServer({ vault = "", allowWrite = false, indexDir = "", configDir = "", defaultScope = "all" } = {}) {
+  const pinnedShared = String(defaultScope || "").trim().toLowerCase() === "shared";
+  const resolveScope = (argScope) => (pinnedShared || String(argScope || "").trim().toLowerCase() === "shared" ? "shared" : "all");
   const resolveRoot = () => {
     const root = vault ? path.resolve(vault) : resolveVault();
     if (!root || !fs.existsSync(root)) throw new Error(`找不到 Vault 根目录：${vault || "(未指定)"}`);
@@ -248,8 +278,11 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
   };
   const resolveTools = () => {
     const cfg = resolveMcpCfg();
-    const base = cfg.toolsMode === "memory-only" ? MEMORY_TOOLS : [...MEMORY_TOOLS, ...VAULT_TOOLS];
-    return allowWrite ? [...base, PROPOSE_TOOL] : [...base];
+    if (cfg.toolsMode === "memory-only") {
+      return allowWrite ? [...MEMORY_TOOLS, PROPOSE_TOOL] : [...MEMORY_TOOLS];
+    }
+    const base = [...MEMORY_TOOLS, ...VAULT_TOOLS];
+    return allowWrite ? [...base, PROPOSE_TOOL, HANDOFF_PROPOSE_TOOL] : [...base];
   };
   const indexOpts = {
     ...(indexDir ? { indexDir, persist: true } : {}),
@@ -289,6 +322,31 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       }
     }
 
+    if (name === "handoff_propose") {
+      if (!allowWrite) return { isError: true, content: [{ type: "text", text: "当前 MCP 服务处于只读模式；如需提交交接提案请使用 --allow-write 启动。" }] };
+      if (resolveMcpCfg().toolsMode === "memory-only") {
+        return { isError: true, content: [{ type: "text", text: "当前 Dream 设置中已将 MCP 工具范围设为「仅长期记忆 (memory_*)」，不可提交任务交接提案。" }] };
+      }
+      try {
+        const res = proposeHandoff(root, {
+          taskRef: args.task_ref || "",
+          agent: args.agent || "",
+          cwd: args.cwd || "",
+          version: args.version || "",
+          deliverables: args.deliverables,
+          done: args.done,
+          checks: args.checks,
+          next: args.next,
+          summary: args.summary || "",
+        });
+        return {
+          content: [{ type: "text", text: `已写入交接提案（待用户导入任务块）：${res.relPath}（交付状态：${res.deliveryStatus}）` }],
+        };
+      } catch (e) {
+        return { isError: true, content: [{ type: "text", text: e.message || String(e) }] };
+      }
+    }
+
     if (name === "vault_find") {
       const query = String(args.query || "").trim();
       if (!query && !args.domain && !args.type && !args.tag) {
@@ -321,6 +379,7 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         maxLines: Number(args.max_lines) || 120,
         expectedHash: String(args.expected_hash || ""),
         ...(args.include_ai_logs !== undefined ? { includeAiLogs: Boolean(args.include_ai_logs) } : {}),
+        ...(args.include_handoff !== undefined ? { includeHandoff: Boolean(args.include_handoff) } : {}),
         indexOpts,
       });
       return { ...(res.ok ? {} : { isError: true }), content: [{ type: "text", text: formatVaultRead(res) }] };
@@ -337,25 +396,28 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       const project = String(args.project || "").trim();
       if (!project) return { isError: true, content: [{ type: "text", text: "请指定项目 project" }] };
       const glossary = loadProjectGlossary(root, project, { configDir });
+      const effectiveScope = resolveScope(args.scope);
       const text = args.history
-        ? formatGlossaryHistory(glossary, loadMemories(root, { configDir }).entries, args.query)
+        ? formatGlossaryHistory(glossary, loadMemories(root, { scope: effectiveScope, configDir }).entries, args.query)
         : formatProjectGlossary(glossary, matchGlossary(glossary, args.query), { maxChars: 6000, limit: 30 });
       return { content: [{ type: "text", text: text || "这个项目没有匹配的可读术语。" }] };
     }
 
-    const includeArchived = (name === "memory_search" || name === "memory_recent") && Boolean(args.include_inactive);
+    const effectiveScope = resolveScope(args.scope);
+    const includeArchived = effectiveScope !== "shared" && (name === "memory_search" || name === "memory_recent") && Boolean(args.include_inactive);
     const includeProposed = Boolean(args.include_proposed);
-    const { dir, entries } = loadMemories(root, { includeArchived, configDir });
+    const { dir, entries } = loadMemories(root, { includeArchived, scope: effectiveScope, configDir });
     const active = activeMemories(entries, { includeProposed });
     const indexes = buildIndexes(visibleMemories(entries, { includeProposed }));
 
     const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
 
     if (name === "memory_index") {
+      const archivedCount = effectiveScope === "shared" ? 0 : countArchivedMemories(root, { configDir });
       const text = [
         formatIndex(active, { kind: args.kind || "", project: args.project || "", limit: Number(args.limit) || 30 }),
         "",
-        formatStats(entries, { vault: root, archivedCount: countArchivedMemories(root, { configDir }) }),
+        formatStats(entries, { vault: root, archivedCount }),
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }
@@ -376,8 +438,8 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       if (!ref) return { isError: true, content: [{ type: "text", text: "缺少参数 ref" }] };
       let readEntries = entries;
       let hit = findMemory(readEntries, dir, ref, { includeProposed });
-      if (!hit) {
-        readEntries = loadMemories(root, { includeArchived: true, configDir }).entries;
+      if (!hit && effectiveScope !== "shared") {
+        readEntries = loadMemories(root, { includeArchived: true, scope: effectiveScope, configDir }).entries;
         hit = findMemory(readEntries, dir, ref, { includeProposed });
       }
       if (!hit) return { isError: true, content: [{ type: "text", text: `找不到记忆：${ref}` }] };
@@ -496,7 +558,7 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
         const uri = String(params?.uri || "");
         if (uri !== "memory://index" && uri !== "memory://profile") return err(-32602, `Unknown resource: ${uri}`);
         const root = resolveRoot();
-        const { entries } = loadMemories(root, { configDir });
+        const { entries } = loadMemories(root, { scope: pinnedShared ? "shared" : "all", configDir });
         const hitStats = readPluginConfig(root, { configDir })?.dream?.hitStats || null;
         const text = uri === "memory://profile"
           ? formatProfile(buildMemoryProfile(activeMemories(entries), { hitStats }))
@@ -517,6 +579,7 @@ function parseCliArgs(argv) {
   let allowWrite = false;
   let indexDir = "";
   let configDir = "";
+  let defaultScope = "all";
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--vault") vault = argv[++i] || "";
@@ -526,8 +589,10 @@ function parseCliArgs(argv) {
     else if (a.startsWith("--index-dir=")) indexDir = a.slice(12);
     else if (a === "--config-dir") configDir = argv[++i] || "";
     else if (a.startsWith("--config-dir=")) configDir = a.slice(13);
+    else if (a === "--scope") defaultScope = argv[++i] || "all";
+    else if (a.startsWith("--scope=")) defaultScope = a.slice(8);
   }
-  return { vault, allowWrite, indexDir, configDir };
+  return { vault, allowWrite, indexDir, configDir, defaultScope };
 }
 
 export function startStdioLoop(server, input = process.stdin, output = process.stdout, { maxFrameBytes = MAX_STDIO_FRAME_BYTES } = {}) {

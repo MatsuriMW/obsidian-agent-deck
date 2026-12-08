@@ -113,9 +113,10 @@ export class MemoryReviewModal extends Modal {
       text: `${entry.type || entry.kind} · ${entry.state || "有效"} · ${statusBadge} · ${entry.date || t("无日期")}${evHint}`,
     });
 
-    if (entry.provenance || entry.project || entry.domain || entry.scopePending || entry.tags?.length || entry.extends?.length || (entry.verified && entry.alwaysInject)) {
+    if (entry.provenance || entry.project || entry.domain || entry.scope === "shared" || entry.scopePending || entry.tags?.length || entry.extends?.length || (entry.verified && entry.alwaysInject)) {
       const chips = contentEl.createDiv({ cls: "ad-mem-review__chips" });
       if (entry.verified && entry.alwaysInject) chips.createSpan({ cls: "ad-mem-review__chip", text: t("常驻画像") });
+      if (entry.scope === "shared") chips.createSpan({ cls: "ad-mem-review__chip", text: t("已共享") });
       for (const ext of entry.extends || []) {
         const label = String(ext || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].split("/").pop();
         if (label) chips.createSpan({ cls: "ad-mem-review__chip", text: t("延伸自：{name}", { name: label }) });
@@ -279,6 +280,16 @@ export class MemoryReviewModal extends Modal {
     alwaysCb.checked = Boolean(entry.alwaysInject);
     alwaysLabel.createSpan({ text: t("设为常驻画像（始终注入稳定前缀）") });
 
+    const shareLabel = form.createEl("label", { cls: "ad-mem-create__verify" });
+    const shareMemCb = shareLabel.createEl("input", { type: "checkbox" });
+    shareMemCb.checked = entry.scope === "shared" && !entry.private;
+    shareMemCb.disabled = Boolean(entry.private);
+    shareLabel.createSpan({
+      text: entry.private
+        ? `${t("允许发布到共享记忆层（scope: shared）")}${t("（私密条目不可共享）")}`
+        : t("允许发布到共享记忆层（scope: shared）"),
+    });
+
     const foot = contentEl.createDiv({ cls: "ad-modalfoot" });
     foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => { this.editing = false; this.render(); });
     const saveBtn = foot.createEl("button", { text: t("保存修改并确认"), cls: "ad-btn ad-btn--cta mod-cta", attr: { type: "button" } });
@@ -299,9 +310,10 @@ export class MemoryReviewModal extends Modal {
         .filter(Boolean)
         .map((s) => `[[${s}]]`);
       const alwaysInject = Boolean(alwaysCb.checked);
+      const nextScope = !entry.private && shareMemCb.checked ? "shared" : "private";
       try {
         saveBtn.disabled = true;
-        const saved = await this.onUpdate?.(entry, { text, description, kind: nextKind, project, domain, tags, concepts, alwaysInject, shareAcrossProjects, state: "有效", verified: true });
+        const saved = await this.onUpdate?.(entry, { text, description, kind: nextKind, project, domain, tags, concepts, alwaysInject, scope: nextScope, shareAcrossProjects, state: "有效", verified: true });
         if (!saved) { new Notice(t("记忆或来源版本已变化，请重新打开审阅")); return; }
         entry.text = text;
         entry.description = description;
@@ -309,6 +321,7 @@ export class MemoryReviewModal extends Modal {
         entry.type = MEMORY_KINDS[nextKind] || entry.type;
         entry.project = project;
         entry.domain = domain;
+        entry.scope = nextScope;
         entry.scopePending = false;
         entry.tags = tags;
         entry.concepts = concepts;

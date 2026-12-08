@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../memory-query-core.js";
-import { MEMORY_DIR_DEFAULT } from "../memory-store.js";
+import { MEMORY_DIR_DEFAULT, SHARED_MEMORY_DIR_DEFAULT } from "../memory-store.js";
 import { normalizeRelPath } from "./note-hygiene.js";
 import { stripWinPrefix, realPathSafe } from "../platform.js";
 
@@ -180,6 +180,17 @@ export function memoryDirOf(vault, opts = {}) {
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
     throw new Error(`记忆目录越界（指向 Vault 外）：${candidate}`);
+  }
+  return candidate;
+}
+
+export function sharedMemoryDirOf(vault, opts = {}) {
+  const dir = normalizeRelPath(readPluginConfig(vault, opts)?.dream?.share?.dir || "");
+  const candidate = path.join(vault, ...(dir ? dir.split("/") : SHARED_MEMORY_DIR_DEFAULT.split("/")));
+  const realVault = realPathSafe(vault);
+  const realCand = resolveNearestRealPath(candidate);
+  if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
+    throw new Error(`共享记忆目录越界（指向 Vault 外）：${candidate}`);
   }
   return candidate;
 }

@@ -166,6 +166,8 @@ export function buildGeneratedMatchers({
     "agent deck/exports/",
     "agent deck/任务/",
     "agent deck/done/",
+    "agent deck/共享记忆/",
+    "agent deck/交接/",
     "agent deck/记忆/",
     `${memRel}/`,
   ])];
@@ -226,8 +228,28 @@ export function isGeneratedVaultFile(relPath, raw = "", matchers = buildGenerate
   return { isGenerated: false, isMemoryStore: false };
 }
 
+const HANDOFF_HEADER_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:🔁\s*)?(?:\*\*|__)?(?:🔁\s*)?(?:交接|Handoff)(?:\*\*|__)?(?:\s*[：:]|$)/i;
+const HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁|📌)\s*)?(?:\*\*|__)?(?:(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)|(?:✅\s*)?(?:已完成|Done)|(?:🧪\s*)?(?:验证|Verified|Checks?)|(?:⏭️?\s*)?(?:待办|Next|Todo)|(?:📁\s*)?(?:工作目录|CWD)|(?:📌\s*)?(?:版本|Branch|Commit|Version))(?:\*\*|__)?\s*[：:]/i;
+const ANSWER_ARCHIVE_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[Agent Deck\/Answers\//i;
+
+export function isHandoffHeaderLine(line) {
+  return HANDOFF_HEADER_RE.test(String(line || ""));
+}
+
+export function isHandoffFieldLine(line) {
+  return HANDOFF_FIELD_RE.test(String(line || ""));
+}
+
+export function isAnswerArchiveLine(line) {
+  return ANSWER_ARCHIVE_LINE_RE.test(String(line || ""));
+}
+
+export function isHandoffLine(line) {
+  return isHandoffHeaderLine(line) || isHandoffFieldLine(line);
+}
+
 /** Return 0-based line indices belonging to AI auto-generated logs/subtrees or layout comments. */
-export function aiGeneratedLineIndices(lines = [], { startLine = 0 } = {}) {
+export function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false } = {}) {
   const skipped = new Set();
   if (!Array.isArray(lines) || !lines.length) return skipped;
 
@@ -266,14 +288,16 @@ export function aiGeneratedLineIndices(lines = [], { startLine = 0 } = {}) {
       while (stack.length && stack[stack.length - 1].indent >= w) stack.pop();
       const parent = stack[stack.length - 1];
       const isUserAnswer = USER_ANSWER_RE.test(line);
+      const isHandoff = keepHandoff && (isHandoffLine(line) || isAnswerArchiveLine(line));
       const isAiQuestion = AI_QUESTION_RE.test(line) && (parent?.kind === "ai" || AI_QUESTION_SIGNAL_RE.test(line));
-      const isAiDirect =
+      const isAiDirect = !isHandoff && (
         AI_AUTO_TASK_RE.test(line)
         || AI_RECORD_RE.test(line)
         || AI_LINK_RE.test(line)
         || isAiQuestion
-        || PROVENANCE_LINE_RE.test(line);
-      const kind = isUserAnswer ? "user" : isAiDirect ? "ai" : (parent?.kind || "user");
+        || PROVENANCE_LINE_RE.test(line)
+      );
+      const kind = isUserAnswer ? "user" : isHandoff ? "handoff" : isAiDirect ? "ai" : (parent?.kind || "user");
       stack.push({ indent: w, kind });
       if (kind === "ai") skipped.add(i);
       continue;

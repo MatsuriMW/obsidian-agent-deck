@@ -7,6 +7,17 @@ import * as J from "./journal.js";
 import { frontmatterEnd, parseMirrorRef } from "./outline.js";
 import { taskMention, stripTaskMention } from "./task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
+import { parseTaskHandoff } from "./context-core/task-handoff.js";
+
+export const REDISPATCHABLE_TASK_KEYWORDS = new Set([
+  "ERRORED", "FAILED", "CANCELED", "CANCELLED", "NEEDOK",
+  "HITLIMIT", "PAUSED", "SUSPENDED", "WAITING", "WAIT", "TOREVIEW",
+]);
+
+export function canRedispatchBoardCard(card) {
+  if (!card || card.activeJob || card.isMirror) return false;
+  return REDISPATCHABLE_TASK_KEYWORDS.has(String(card.kw || "").toUpperCase());
+}
 
 const BOARD_COLUMNS = [
   { id: "todo", label: "TODO", targetKw: "TODO" },
@@ -308,6 +319,7 @@ function enrichCardWithRuntime(card, plugin, resolveMirror = null, queuedStagesB
     agent: job?.agent || base.agent,
     activeJob: job && activeJob(job) ? job : null,
     liveState: effectiveState,
+    cwd: job?.cwd || liveMeta?.cwd || base.cwd || "",
     step: job?.step || liveMeta?.step || "",
     queuedStage,
   };
@@ -580,7 +592,17 @@ export function buildBoardSiblingContext(model, activeCardLine = -1, { upstreamR
       const summary = truncate(String(r.output || r.error || "").replace(/\s+/g, " ").trim(), 600);
       const archiveRef = r.answerAbsPath || r.answerLink;
       const link = archiveRef ? `（完整归档：${archiveRef}）` : "";
-      return `- ${sanitizeBoardTitle(r.title)} (${who}, ${status})${link}${summary ? `：${summary}` : ""}`;
+      const parsedHandoff = r.blockText ? parseTaskHandoff(r.blockText) : null;
+      const delivs = r.deliverables?.length ? r.deliverables : (parsedHandoff?.deliverables || []).map((d) => d.label || d.path || d.raw);
+      const checks = r.checks?.length ? r.checks : (parsedHandoff?.checks || []);
+      const next = r.next?.length ? r.next : (parsedHandoff?.next || []);
+      const handoffBits = [
+        delivs?.length ? `产物：${delivs.slice(0, 3).join(", ")}` : "",
+        checks?.length ? `验证：${checks.slice(0, 2).join("；")}` : "",
+        next?.length ? `待办：${next.slice(0, 2).join("；")}` : "",
+      ].filter(Boolean).join("；");
+      const handoffTail = handoffBits ? ` [${truncate(handoffBits, 240)}]` : "";
+      return `- ${sanitizeBoardTitle(r.title)} (${who}, ${status})${link}${handoffTail}${summary ? `：${summary}` : ""}`;
     });
     sections.push(`${t("前序阶段已完成产出摘要（可直接衔接，勿重复造轮子）：")}\n${prevLines.join("\n")}`);
   }

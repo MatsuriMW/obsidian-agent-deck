@@ -222,6 +222,7 @@ test("Showcase §4 bilingual Q&A parses cleanly and backticked example links are
 test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real assets, and locale UI accuracy", () => {
   const CDN_PREFIX = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/";
   const ASSET_SOURCE_MAP = {
+    "task-handoff-relay.webp": "assets/shadow/task-handoff-relay.webp",
     "memory-graph-overview.webp": "assets/memory-graph-overview.png",
     "memory-graph-detail.webp": "assets/memory-graph-detail.png",
     "agents.webp": "assets/agents.png",
@@ -359,7 +360,7 @@ test("Showcase top TOC callouts split expanded What's New, collapsed Sandbox (2-
     const toc1Lines = lines.slice(toc1Idx + 1, toc2Idx).filter((l) => l.startsWith("> "));
     const toc2Lines = lines.slice(toc2Idx + 1, toc3Idx).filter((l) => l.startsWith("> "));
     const toc3Lines = lines.slice(toc3Idx + 1, h2Idx).filter((l) => l.startsWith("> "));
-    assert.equal(toc1Lines.length, 8, `${lang} What's New TOC has ## 1. + 7 subsections`);
+    assert.equal(toc1Lines.length, 9, `${lang} What's New TOC has ## 1. + 8 subsections`);
     assert.equal(toc2Lines.length, 5, `${lang} Sandbox TOC covers ## 2. through ## 6.`);
     assert.equal(toc3Lines.length, 1, `${lang} Community TOC covers ## 7.`);
 

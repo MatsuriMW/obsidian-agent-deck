@@ -1,11 +1,15 @@
 // A stable Markdown snapshot that other agents can read without Obsidian.
 import fs from "fs/promises";
+import fsSync from "fs";
 import path from "path";
 import os from "os";
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { memoryEntries } from "./dream-entries.js";
+import { MEMORY_PUBLISHED_FILE } from "./memory-store.js";
+import { sharedMemoryDirOf } from "./context-core/config.js";
+import { renderSharedSnapshotFromDir } from "./context-core/shared-memory.js";
 import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./platform.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -58,14 +62,32 @@ export class DreamSharing {
       c.lastAttempt = Date.now();
       this.status = t("正在读取长期记忆…");
       await resolveKernelContext(this.plugin).host.saveSettings();
+      const host = resolveKernelContext(this.plugin).host;
       const target = externalMemoryPath(c.path), gitPush = c.gitPush;
-      const text = await this.readMemory();
-      if (typeof text !== "string") throw new Error(t("还没有长期记忆，请先运行 Dreaming"));
-      if (resolveKernelContext(this.plugin).host.vaultPath) {
-        const source = path.resolve(resolveKernelContext(this.plugin).host.vaultPath, resolveKernelContext(this.plugin).host.settings.dream.path);
+      const vaultPath = host.vaultPath || "";
+      const configDir = host.app?.vault?.configDir || "";
+      if (vaultPath) {
+        const source = path.resolve(vaultPath, host.settings.dream.path);
         const realTarget = await fs.realpath(target).catch(e => { if (e.code !== "ENOENT") throw e; return target; });
         const realSource = await fs.realpath(source).catch(e => { if (e.code !== "ENOENT") throw e; return source; });
         if (pathKey(realTarget) === pathKey(realSource)) throw new Error(t("共享目标不能覆盖原长期记忆笔记"));
+      }
+      let snapshot = "";
+      let usedPublishedLayer = false;
+      if (vaultPath) {
+        try {
+          const sharedDir = sharedMemoryDirOf(vaultPath, { configDir });
+          const manifestLst = fsSync.lstatSync(path.join(sharedDir, MEMORY_PUBLISHED_FILE), { throwIfNoEntry: false });
+          if (manifestLst && !manifestLst.isSymbolicLink() && manifestLst.isFile()) {
+            snapshot = renderSharedSnapshotFromDir(sharedDir);
+            usedPublishedLayer = true;
+          }
+        } catch { /* fallback to legacy single-note snapshot */ }
+      }
+      if (!usedPublishedLayer) {
+        const text = await this.readMemory();
+        if (typeof text !== "string") throw new Error(t("还没有长期记忆，请先运行 Dreaming"));
+        snapshot = sharedMemory(text);
       }
       const git = async (args, cwd = path.dirname(target)) => (await exec("git", ["--literal-pathspecs", ...args], { cwd, timeout: 60000, maxBuffer: 1024 * 1024, windowsHide: true })).stdout.trim();
       let root, relative, branch;
@@ -77,7 +99,6 @@ export class DreamSharing {
         await git(["remote", "get-url", "origin"], root);
       }
       this.status = t("正在写入共享 Markdown…");
-      const snapshot = sharedMemory(text);
       const old = await fs.readFile(target, "utf8").catch(e => { if (e.code !== "ENOENT") throw e; return null; });
       if (old !== snapshot) {
         await fs.mkdir(path.dirname(target), { recursive: true });

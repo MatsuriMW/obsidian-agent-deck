@@ -1,6 +1,6 @@
 # Harness 演进路线图：按 Milestone 推进上下文引擎
 
-状态：**v4（按 Milestone 重构；M1.3 已随 `1.13.32–1.13.44` 落地，详见各节 ✅ 标注）**｜基线：`1.12.2` 起步 → 当前 `1.13.44`｜Linear：[`P-MAT-42`](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
+状态：**v5（M1–M3.2 主体已随 `1.21.0` 落地，含跨 Agent 任务交接、按条共享发布与封闭客户端通用交接包，详见各节 ✅ 标注）**｜基线：`1.12.2` 起步 → 当前 `1.21.0`｜Linear：[`P-MAT-42`](https://linear.app/matsurimywaifu/project/agent-deck-obsidian-插件-01b0285aef2b)
 
 相关：[`vision-markdown-harness.zh-CN.md`](vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](../specs/context-protocol.zh-CN.md) · [`information-flow.zh-CN.md`](../specs/information-flow.zh-CN.md) · [`dream-shared-memory.md`](dream-shared-memory.md) · [`fractal-boards-roadmap.md`](fractal-boards-roadmap.md)
 
@@ -216,10 +216,10 @@
    - 结论块可选挂机读溯源注释 `<!-- ad-attest: {...} -->`（**未通过 `stripInternalIdentifiers` 剥除单测前不得合入**）；
    - Dreaming 优先从“已核验结论 + 实际读取范围 + 派发草稿/载荷中人改过的差异 + 报错纠偏后通过的闭环”提炼新记忆；工程类 `lesson` 引导收敛为「触发条件/症状 → 规则/修法」紧凑句式（保留 `matchVerbatimQuote` 逐字核验）；接入 B9 注入审计（统计哪些记忆频繁命中且真被引用）；
    - **离线轨迹诊断与 Eval 门禁（借鉴 *Self-Improving Memory* Stage 1）**：补齐 `continueSession`、`handoff` 与 `Dreaming.run()` 接入 `RunTrace`（含 `ClaudeRunner` / `QoderRunner` 关键事件帧与 `dropped` 计数），定期基于 `RunTrace` + 会话日志 + 审阅拒绝记录抓取「重复探索同一项目 / 跨会话重复报错 / 注入未用或拒绝复发」样本，脱敏沉淀进 `scripts/eval-context.mjs` Golden 集并保留基线快照；**严禁无评测自动改写 Dreaming Prompt 或召回权重**，任何策略迭代须经 `npm run eval` 实测指标上升才合入。
-2. **M3.2 Dream 记忆按条共享发布层（[`dream-shared-memory.md`](dream-shared-memory.md) + G8）**：
+2. **M3.2 Dream 记忆按条共享发布层（[`dream-shared-memory.md`](dream-shared-memory.md) + G8，✅ 随 `1.21.0` 落地）**：
    - 私有记忆增加 `scope: private|shared`（默认严格私有，旧文件不迁移）与 `audience: []`（发布筛选，文档明示不是访问控制）；
-   - 实现 `发布预览` → 幂等复制到 `Agent Deck/共享记忆/`（不软链，防 iCloud/git 断链）→ `_published.md` hash 与按 id 差集删除（可证明撤销）→ 一键撤销共享；
-   - 为 M1.3 的 MCP/CLI 增加 `--scope shared` / `scope=shared` 参数，让外部 Agent 与其他客户端只见共享层；
+   - 实现 `发布预览` → 幂等复制到 `Agent Deck/共享记忆/`（不软链，防 iCloud/git 断链；支持 `obsidian` / `relative` / `markdown` 三档链接重写与 `private: true` / `excludedDirs` 溯源脱敏）→ `_published.md` hash 与按 id 差集删除（可证明撤销）→ 一键撤销共享；
+   - 为 M1.3 的 MCP/CLI 增加 `--scope shared` / `scope=shared` 参数与客户端配置引导，让外部 Agent 与其他客户端只见共享层；
    - 将 v1 单文件快照导出与 Telegram Companion 联动（G8 `profileWithDream`）切换为从共享层生成，实测不覆盖手写档案。
 3. **M3.3 可重放审计与独立客户端底座（D8 可重放 + D9/G10）**：
    - job 序列化完整注入清单与各自 hash，支持 1 秒内回放任意历史派发当时模型究竟看到了哪一版笔记；
@@ -238,16 +238,16 @@
 | **轨道 T1：既有追踪与核验（高优维护）** | `MAT-629` Muse 会话追踪、`MAT-630` Claude CLI 全链路复核 | 按现有 `agent-ingestors.js` / `agent-registry.js` 规范推进，不改动 `harness.js` 主干 |
 | **轨道 T2：既定分支收口与体验债（低优，M1 后再排）** | `MAT-622` Cursor Windows 实测、`MAT-623` 阅读视图评估、`MAT-624` 分形看板剩余说明整理、`MAT-625` Dashboard 任务闭环率、`MAT-631` 工具时间线/推理面板、`MAT-632` ACP 流式回写与 `allow_always`、`MAT-479` 其余重构（token 累加、设置样板、面板 HTML 性能） | 均排在 M1 之后，避免分散注意力 |
 
-### 6.2 现阶段明确冻结（M1 验收前不动）
+### 6.2 现阶段明确冻结
 
-1. **暂停 D10（全库级稳定画像提炼）**：远期三层架构保留在本文件 §7.2 备案，但在 M1 供给引擎稳固前不动手——画像一旦提取偏差会全局污染每一次派发，且全库摘要调用云端模型成本高。
-2. **暂停新增工作台 / 看板 / 编排类大特性**：Planner、文件看板、管家汇总+看护、子代理树、回复信箱刚密集落地，先在日常使用中消化并修真机 bug，不再开新战线。
-3. **暂停继续产出长篇前瞻 spec**：当前 `docs/specs/` 已有 17 份文档（活契约 / 路线图 / 历史快照已分级管理，见 [`docs/README.md`](../README.md)），后续改动模块或契约时同步更新对应活契约、`architecture-and-boundaries.md` 与 `task-workflow.zh-CN.md`。
+1. **暂停 D10（全库级稳定画像提炼）**：远期三层架构保留在本文件 §7.2 备案，但在 M3.3 可重放审计收口前不开放全库画像自动提取——避免总结偏差污染派发，且全库摘要调用云端模型成本高。
+2. **暂停新增工作台 / 看板类大特性**：Planner、文件看板、分形看板（含换 Agent 交接透传）及跨 Agent 接力 / 共享发布已落地，先在日常使用中消化并收集真机反馈，不再开新战线。
+3. **暂停继续产出长篇前瞻 spec**：当前 `docs/specs/` 按 [`docs/README.md`](../README.md) 分级管理；后续仅随模块或契约变更原地更新活契约、`architecture-and-boundaries.md` 与 `task-workflow.zh-CN.md`。
 4. **暂停技能卡双向写回**：`技能/*.md` 保持只读侧影（保留 `body_hash` 保护手改注释），不写回外部 `SKILL.md`。
 
 ### 6.3 永久红线与“明确不做”清单
 
-- **七条红线**：① 正文只写 Obsidian 原生语法，机器锚点/hash 不写进 `.md`；② 不静默丢上下文，任何裁剪/失败必须声明；③ 不存“关联分数”，只存可解释信号（`why`）；④ 锚点漂移必报，绝不拿文件开头冒充；⑤ 内部标识只占 `ad-` 命名空间且注入前剥除（`^mem-*` 与 6 位号不剥除）；⑥ 不新增必填字段，缺字段容忍降级；⑦ 缺失 token 与活跃耗时绝不估算。
+- **七条红线**：① 正文只写 Obsidian 原生语法，机器锚点/hash 不写进 `.md`（可移植/共享导出按发布设置重写为标准 Markdown 相对链接）；② 不静默丢上下文，任何裁剪/失败/未提交 worktree 警告必须声明；③ 不存“关联分数”，只存可解释信号（`why`）；④ 锚点漂移必报，绝不拿文件开头冒充；⑤ 内部标识只占 `ad-` 命名空间且注入与跨端复制前剥除（`^mem-*` 与 6 位号按需保留）；⑥ 不新增必填字段，缺字段容忍降级；⑦ 缺失 token 与活跃耗时绝不估算。
 - **五条明确不做**：① 不在插件内做全功能对话宿主（模型交给各家 Agent）；② 不把向量/embedding 检索当主路径；③ 不要求全库或日记满足 OKF 合规（日记保持 L0）；④ 不自造 Markdown / Dataview 私有语法；⑤ 不在公共层为单一 Agent 写特殊分支（差异留在 `agent-registry` 与适配器层）。
 
 ---

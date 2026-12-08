@@ -50,5 +50,9 @@ export function createMemoryContext(plugin) {
     reviewMemories: (opts) => memCmds.reviewMemories(plugin, opts),
     openGlossaryCorrection: (project) => memCmds.openGlossaryCorrection(plugin, project),
     markMemory: (state) => memCmds.markMemory(plugin, state),
+    setCurrentMemoryScope: (scope) => memCmds.setCurrentMemoryScope(plugin, scope),
+    previewPublishSharedMemory: (opts) => memCmds.previewPublishSharedMemory(plugin, opts),
+    publishSharedMemories: (opts) => memCmds.publishSharedMemories(plugin, opts),
+    exportSharedMemoryDirectory: () => memCmds.exportSharedMemoryDirectory(plugin),
   });
 }

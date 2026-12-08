@@ -2,6 +2,7 @@
 
 import { ancestorLines } from "./outline.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectCandidatesFromTask, projectFolderEntries, projectKey, rememberProjectFolder, resolveProjectForTask, sameFolder, suggestProjectForTask } from "./project-folders.js";
+import { isGitWorktreeDir } from "./context-core/task-handoff.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -43,10 +44,10 @@ export function resolveTaskProjectState(plugin, path, lines, block, { preferredC
         return !resolveKernelContext(plugin).host.app?.metadataCache?.getFirstLinkpathDest?.(name, path);
       }) || null;
   }
-  let cwd = projectConflict ? projectSuggest.path : (projectHint ? projectHint.path : "");
+  let cwd = "";
   let customCwd = false;
   let selectedName = "";
-  if (!cwd && preferredCwd) {
+  if (preferredCwd) {
     const normPref = normalizeProjectFolder(preferredCwd);
     if (normPref && folderExists(normPref) && !sameFolder(normPref, resolveKernelContext(plugin).host.vaultPath)) {
       cwd = normPref;
@@ -57,9 +58,13 @@ export function resolveTaskProjectState(plugin, path, lines, block, { preferredC
       } else {
         customCwd = true;
         const recentHit = (resolveKernelContext(plugin).delegation.projectFolderSuggestions?.(8) || []).find((r) => sameFolder(r.path, normPref));
-        selectedName = recentHit?.name || normPref.split("/").pop() || "";
+        const worktreeOwner = isGitWorktreeDir(normPref) ? (projectHint?.name || projectSuggest?.name || "") : "";
+        selectedName = worktreeOwner || recentHit?.name || normPref.split("/").pop() || "";
       }
     }
+  }
+  if (!cwd) {
+    cwd = projectConflict ? projectSuggest.path : (projectHint ? projectHint.path : "");
   }
   return { projectHint, projectSuggest, projectConflict, projectAlt, cwd, customCwd, cwdError: "", selectedName };
 }

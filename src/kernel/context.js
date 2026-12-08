@@ -41,7 +41,7 @@ const DELEGATION_FACADE_METHODS = [
   "populateRecordExportMenu", "openRecordViewMenu", "openRecordLink", "gripPick",
   "bindItemToSession", "flyFromAgent", "openAgentApp", "delegateAtLine",
   "openDelegateModal", "recordRowMenu", "delegateModelLabel", "addDelegateMenuItems",
-  "recordMenuModels", "delegateViewRow", "getStagedQueueItems", "refreshStagedQueue",
+  "recordMenuModels", "delegateViewRow", "insertTaskHandoffTemplate", "applyTaskHandoffProposals", "copyTaskHandoffPack", "getStagedQueueItems", "refreshStagedQueue",
   "markTaskAsTodo4Ai", "stageActiveEditorTask", "dispatchStagedItem", "dispatchNextStaged",
   "openBatchStagedModal", "setSessionAmbient", "openQuickCaptureModal", "captureToTodayJournal",
   "writeWorkbenchTasks", "dispatchWorkbenchTasks", "dispatchBoardGroup", "onWorkbenchJobSettled",

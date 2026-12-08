@@ -1,0 +1,503 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { register } from "node:module";
+
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      `export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class MarkdownView{};export class Notice{};export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};export class Setting{};export class FuzzySuggestModal{};export class AbstractInputSuggest{};export class Component{load(){return this}unload(){}};export const MarkdownRenderer={render:async()=>{}};export function setIcon(){}',shortCircuit:true};if(s.startsWith('@codemirror/'))return {url:'data:text/javascript,export const StateEffect={define:()=>({of:()=>{}})};export const StateField={define:()=>({})};export class RangeSetBuilder{add(){}finish(){return {}}};export const EditorState={};export const Prec={};export class Decoration{static widget(s){return s}static line(s){return s}static mark(s){return s}static replace(s){return s}};export class WidgetType{};export class ViewPlugin{static fromClass(c){return c}};export class EditorView{};export function foldedRanges(){return {iter(){}}}export const foldEffect={};export const unfoldEffect={};export function syntaxTree(){return {iterate(){}}}',shortCircuit:true};if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};return n(s,c)}`,
+    ),
+);
+
+const {
+  MEMORY_INDEX_FILE,
+  MEMORY_PUBLISHED_FILE,
+  parseMemoryFile,
+  reconcileMemoryFile,
+  serializeMemoryFile,
+} = await import("../src/memory-store.js");
+const {
+  REDACTED_LINK_TEXT,
+  REDACTED_SOURCE_LABEL,
+  formatPublishPreview,
+  parsePublishedManifest,
+  planSharedMemoryPublish,
+  publishSharedMemory,
+  renderSharedSnapshotFromDir,
+  rewritePortableLinks,
+} = await import("../src/context-core/shared-memory.js");
+const { clearMemoryCache, loadMemories } = await import("../src/context-core/memory-ops.js");
+const { clearVaultIndexCache } = await import("../src/context-core/vault-index.js");
+const { run: runCli } = await import("../src/context-core/cli.js");
+const { createMcpServer } = await import("../src/context-core/mcp.js");
+const { buildMcpArgs, parseServerArgs } = await import("../src/context-core/mcp-formats.js");
+const { DreamSharing } = await import("../src/dream-sharing.js");
+const { copyMcpConfig, publishSharedMemories } = await import("../src/memory-commands.js");
+
+function makeVault() {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-share-pub-"));
+  const indexDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-share-pub-idx-"));
+  fs.mkdirSync(path.join(vault, ".obsidian", "plugins", "agent-deck"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "Agent Deck", "记忆"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "PrivateVault"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "Projects", "Demo"), { recursive: true });
+  fs.writeFileSync(
+    path.join(vault, ".obsidian", "plugins", "agent-deck", "data.json"),
+    JSON.stringify({ delegate: { excludedDirs: ["PrivateVault"] } }),
+    "utf8",
+  );
+  return { vault, indexDir };
+}
+
+test("serializeMemoryFile, parseMemoryFile, and reconcileMemoryFile preserve scope and audience while omitting private default", () => {
+  const priv = serializeMemoryFile({
+    id: "m-priv-1",
+    kind: "lesson",
+    text: "私有经验",
+    date: "2026-12-08",
+  });
+  assert.equal(priv.includes("scope:"), false);
+  const parsedPriv = parseMemoryFile(priv);
+  assert.equal(parsedPriv.scope, "private");
+  assert.deepEqual(parsedPriv.audience, []);
+
+  const shared = serializeMemoryFile({
+    id: "m-shared-1",
+    kind: "lesson",
+    text: "构建前先同步 swift",
+    date: "2026-12-08",
+    scope: "shared",
+    audience: ["claude", "codex"],
+  });
+  assert.ok(shared.includes("scope: shared"));
+  assert.ok(shared.includes("audience:\n  - \"claude\"\n  - \"codex\""));
+  const parsedShared = parseMemoryFile(shared);
+  assert.equal(parsedShared.scope, "shared");
+  assert.deepEqual(parsedShared.audience, ["claude", "codex"]);
+
+  const reconciled = reconcileMemoryFile(shared, { today: "2026-12-08" });
+  const parsedRec = parseMemoryFile(reconciled || shared);
+  assert.equal(parsedRec.scope, "shared");
+  assert.deepEqual(parsedRec.audience, ["claude", "codex"]);
+});
+
+test("publishSharedMemory enforces scope, privacy over provenance, 3-tier portable links, idempotency, and diff revocation", () => {
+  const { vault, indexDir } = makeVault();
+  clearMemoryCache();
+  clearVaultIndexCache();
+  try {
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    fs.writeFileSync(
+      path.join(vault, "PrivateVault", "SecretPlan.md"),
+      "# SecretPlan\n- secret quote\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(vault, "SecretNote.md"),
+      "---\nprivate: true\n---\n# SecretNote\nconfidential line\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(vault, "Projects", "Demo", "Spec.md"),
+      "# Demo Spec\n- 使用 ESM 模块\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(vault, "Projects", "Demo", "Conventions.md"),
+      [
+        "# 仓内规范",
+        "- 禁止修改构建产物，请参考 [[Projects/Demo/Spec]] 和 [[SecretNote]]。",
+        "- DOING 🤖 **自动记录**：流水账 ^agy-log-1234567890",
+        "  - 💬 第1轮：应被剥离",
+      ].join("\n"),
+      "utf8",
+    );
+
+    // 1) Shared & valid memory (references shared note + unshared note + private note + code span)
+    fs.writeFileSync(
+      path.join(memDir, "共享工程规则.md"),
+      serializeMemoryFile({
+        id: "m-shared-ok",
+        kind: "lesson",
+        text: "参考 [[Projects/Demo/Conventions]] 与 [[未发布概念]]，切勿引用 [[SecretNote]]，保留 `[[SecretNote]]` 代码块示例。",
+        date: "2026-12-08",
+        scope: "shared",
+        audience: ["codex"],
+        verified: true,
+        sources: [
+          "[[SecretNote#^s1]] \"confidential line\"",
+          "[[PrivateVault/SecretPlan]] \"secret quote\"",
+          "[[2026-12-07#^mem-abc]] \"正常日记引文\"",
+        ],
+        concepts: ["[[SecretNote]]", "[[Projects/Demo/Spec]]"],
+      }),
+      "utf8",
+    );
+
+    // 2) Private memory (default scope=private) -> must never publish
+    fs.writeFileSync(
+      path.join(memDir, "默认私有条目.md"),
+      serializeMemoryFile({
+        id: "m-priv-default",
+        kind: "fact",
+        text: "个人隐私偏好",
+        date: "2026-12-08",
+      }),
+      "utf8",
+    );
+
+    // 3) Marked scope:shared but private:true / proposed / inactive / stale -> must skip
+    fs.writeFileSync(
+      path.join(memDir, "私密误标共享.md"),
+      serializeMemoryFile({
+        id: "m-priv-flag",
+        kind: "fact",
+        text: "绝密口令",
+        date: "2026-12-08",
+        scope: "shared",
+        private: true,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "待审共享.md"),
+      serializeMemoryFile({
+        id: "m-proposed-shared",
+        kind: "lesson",
+        text: "待审规则",
+        date: "2026-12-08",
+        scope: "shared",
+        status: "proposed",
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "过期共享.md"),
+      serializeMemoryFile({
+        id: "m-stale-shared",
+        kind: "fact",
+        text: "已过期规则",
+        date: "2025-01-01",
+        staleAfter: "2025-02-01",
+        scope: "shared",
+      }),
+      "utf8",
+    );
+
+    const preview = planSharedMemoryPublish(vault, {
+      extraNotePaths: ["Projects/Demo/Conventions.md", "SecretNote.md", "PrivateVault/SecretPlan.md"],
+      nowIso: "2026-12-08T10:00:00.000Z",
+    });
+    assert.equal(preview.added.length, 2);
+    assert.equal(preview.skipped.length, 3);
+    assert.equal(preview.skippedPrivate.length, 2);
+    assert.equal(preview.redactedSources, 4);
+    assert.ok(formatPublishPreview(preview).includes("+新增 2"));
+
+    const first = publishSharedMemory(vault, {
+      extraNotePaths: ["Projects/Demo/Conventions.md"],
+      nowIso: "2026-12-08T10:00:00.000Z",
+    });
+    assert.equal(first.changed, true);
+
+    const sharedDir = path.join(vault, "Agent Deck", "共享记忆");
+    const publishedMem = fs.readFileSync(path.join(sharedDir, "共享工程规则.md"), "utf8");
+    assert.ok(publishedMem.includes("[Conventions](./notes/Projects/Demo/Conventions.md)"));
+    assert.ok(publishedMem.includes("未发布概念"));
+    assert.ok(!publishedMem.includes("[[未发布概念]]"));
+    assert.ok(publishedMem.includes(REDACTED_LINK_TEXT));
+    assert.ok(publishedMem.includes("`[[SecretNote]]`"));
+    assert.ok(!publishedMem.includes("confidential line"));
+    assert.ok(!publishedMem.includes("secret quote"));
+    assert.ok(!publishedMem.includes("SecretPlan"));
+    assert.ok(publishedMem.includes(REDACTED_SOURCE_LABEL));
+    assert.ok(publishedMem.includes("2026-12-07 (^mem-abc)"));
+    assert.equal(fs.existsSync(path.join(sharedDir, "默认私有条目.md")), false);
+    assert.equal(fs.existsSync(path.join(sharedDir, "私密误标共享.md")), false);
+    assert.equal(fs.existsSync(path.join(sharedDir, "待审共享.md")), false);
+    assert.equal(fs.existsSync(path.join(sharedDir, "过期共享.md")), false);
+
+    const exportedNote = fs.readFileSync(path.join(sharedDir, "notes", "Projects", "Demo", "Conventions.md"), "utf8");
+    assert.ok(!exportedNote.includes("流水账"));
+    assert.ok(!exportedNote.includes("agy-log-1234567890"));
+    assert.ok(exportedNote.includes(REDACTED_LINK_TEXT));
+    assert.ok(exportedNote.includes("Spec"));
+
+    const indexMd = fs.readFileSync(path.join(sharedDir, MEMORY_INDEX_FILE), "utf8");
+    assert.ok(indexMd.includes("不是访问控制"));
+    assert.ok(indexMd.includes("./共享工程规则.md"));
+
+    // Verify Tier 3 redaction STILL triggers even when portable: false
+    const nonPortableCheck = rewritePortableLinks("看 [[SecretNote]] 和 [[Projects/Demo/Spec]]", {
+      isPrivateTarget: (t) => t === "SecretNote",
+      portable: false,
+    });
+    assert.equal(nonPortableCheck, `看 ${REDACTED_LINK_TEXT} 和 [[Projects/Demo/Spec]]`);
+
+    // 2nd run is strictly byte-level idempotent
+    const second = publishSharedMemory(vault, {
+      extraNotePaths: ["Projects/Demo/Conventions.md"],
+      nowIso: "2026-12-08T11:00:00.000Z",
+    });
+    assert.equal(second.changed, false);
+    assert.equal(second.written, 0);
+    assert.equal(second.deleted, 0);
+    assert.equal(fs.readFileSync(path.join(sharedDir, "共享工程规则.md"), "utf8"), publishedMem);
+
+    // Revocation: flip scope back to private and re-publish -> deleted from sharedDir & _published.md
+    fs.writeFileSync(
+      path.join(memDir, "共享工程规则.md"),
+      serializeMemoryFile({
+        id: "m-shared-ok",
+        kind: "lesson",
+        text: "撤回为私有",
+        date: "2026-12-08",
+        scope: "private",
+      }),
+      "utf8",
+    );
+    const revoked = publishSharedMemory(vault, { nowIso: "2026-12-08T12:00:00.000Z" });
+    assert.equal(revoked.removed.length, 2);
+    assert.equal(fs.existsSync(path.join(sharedDir, "共享工程规则.md")), false);
+    const manifest = parsePublishedManifest(fs.readFileSync(path.join(sharedDir, MEMORY_PUBLISHED_FILE), "utf8"));
+    assert.equal(Object.keys(manifest.records).length, 0);
+
+    // External directory export guardrails
+    assert.throws(() => planSharedMemoryPublish(vault, { externalDir: memDir }));
+    assert.throws(() => planSharedMemoryPublish(vault, { externalDir: vault }));
+  } finally {
+    clearMemoryCache();
+    clearVaultIndexCache();
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});
+
+test("CLI/MCP --scope shared, server-pinned --scope shared, and DreamSharing snapshot switchover", async () => {
+  const { vault, indexDir } = makeVault();
+  const extDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-share-ext-"));
+  clearMemoryCache();
+  clearVaultIndexCache();
+  try {
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    fs.writeFileSync(
+      path.join(memDir, "公开架构准则.md"),
+      serializeMemoryFile({
+        id: "m-pub-arch",
+        kind: "lesson",
+        text: "纯 Node 内核不得引入 obsidian",
+        date: "2026-12-08",
+        scope: "shared",
+        verified: true,
+        alwaysInject: true,
+        audience: ["codex"],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "私密日记条目.md"),
+      serializeMemoryFile({
+        id: "m-priv-only",
+        kind: "fact",
+        text: "仅个人可见的家庭安排",
+        date: "2026-12-08",
+        scope: "private",
+        verified: true,
+      }),
+      "utf8",
+    );
+
+    const cliPub = runCli(["share-publish", "--audience", "codex", "--vault", vault]);
+    assert.equal(cliPub.code, 0);
+    assert.ok(cliPub.out.includes("+新增 1"));
+
+    // Export to external standalone directory
+    const cliExt = runCli(["share-publish", "--out", extDir, "--vault", vault]);
+    assert.equal(cliExt.code, 0);
+    assert.equal(fs.existsSync(path.join(extDir, "公开架构准则.md")), true);
+    assert.equal(fs.existsSync(path.join(extDir, MEMORY_INDEX_FILE)), true);
+
+    const sharedLoaded = loadMemories(vault, { scope: "shared" });
+    assert.equal(sharedLoaded.entries.length, 1);
+    assert.equal(sharedLoaded.entries[0].id, "m-pub-arch");
+
+    const cliSearchShared = runCli(["search", "家庭安排", "--scope", "shared", "--vault", vault]);
+    assert.equal(cliSearchShared.code, 0);
+    assert.ok(cliSearchShared.out.includes("没有匹配"));
+
+    const cliBadScope = runCli(["search", "内核", "--scope", "invalid", "--vault", vault]);
+    assert.equal(cliBadScope.code, 2);
+
+    // MCP per-call scope=shared
+    const mcp = createMcpServer({ vault, indexDir });
+    const searchAll = mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "家庭安排" } },
+    });
+    assert.ok(searchAll.result.content[0].text.includes("仅个人可见的家庭安排"));
+
+    const searchShared = mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "家庭安排", scope: "shared" } },
+    });
+    assert.ok(searchShared.result.content[0].text.includes("没有匹配"));
+
+    // MCP server pinned with --scope shared: caller CANNOT escalate via scope="all"
+    const pinnedMcp = createMcpServer({ vault, indexDir, defaultScope: "shared" });
+    const escalated = pinnedMcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "memory_search", arguments: { query: "家庭安排", scope: "all" } },
+    });
+    assert.ok(escalated.result.content[0].text.includes("没有匹配"));
+
+    const pinnedReadPriv = pinnedMcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "memory_read", arguments: { ref: "m-priv-only", scope: "all" } },
+    });
+    assert.equal(pinnedReadPriv.result.isError, true);
+
+    const pinnedRes = pinnedMcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "resources/read",
+      params: { uri: "memory://index" },
+    });
+    assert.ok(pinnedRes.result.contents[0].text.includes("纯 Node 内核不得引入 obsidian"));
+    assert.ok(!pinnedRes.result.contents[0].text.includes("家庭安排"));
+
+    // DreamSharing switches to shared directory once _published.md exists
+    const snapTarget = path.join(extDir, "snapshot.md");
+    const plugin = {
+      vaultPath: vault,
+      app: { vault: { configDir: ".obsidian" } },
+      settings: {
+        dream: {
+          path: "Agent Deck/长期记忆.md",
+          share: { enabled: true, path: snapTarget, intervalHours: 24, gitPush: false },
+        },
+      },
+      saveSettings: async () => {},
+      notice: () => {},
+    };
+    const sharing = new DreamSharing(plugin, async () => "- 事实：旧快照里的私有条目\n  - 状态：有效\n");
+    await sharing.sync(false);
+    const snapText = fs.readFileSync(snapTarget, "utf8");
+    assert.ok(snapText.includes("纯 Node 内核不得引入 obsidian"));
+    assert.ok(!snapText.includes("旧快照里的私有条目"));
+
+    const fromDir = renderSharedSnapshotFromDir(path.join(vault, "Agent Deck", "共享记忆"));
+    assert.ok(fromDir.includes("纯 Node 内核不得引入 obsidian"));
+  } finally {
+    clearMemoryCache();
+    clearVaultIndexCache();
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+    fs.rmSync(extDir, { recursive: true, force: true });
+  }
+});
+
+test("buildMcpArgs / parseServerArgs support --scope shared, copyMcpConfig honors scope, and publishSharedMemories uses dream.share defaults", async () => {
+  const { vault, indexDir } = makeVault();
+  clearMemoryCache();
+  clearVaultIndexCache();
+  try {
+    const legacyArgs = buildMcpArgs("/path/to/memory-mcp.mjs", vault, false, "");
+    assert.deepEqual(legacyArgs, [path.resolve("/path/to/memory-mcp.mjs"), "--vault", path.resolve(vault)]);
+    assert.equal(parseServerArgs(legacyArgs).scope, "");
+
+    const sharedArgs = buildMcpArgs("/path/to/memory-mcp.mjs", vault, false, "", { scope: "shared" });
+    assert.deepEqual(sharedArgs, [path.resolve("/path/to/memory-mcp.mjs"), "--vault", path.resolve(vault), "--scope", "shared"]);
+    assert.equal(parseServerArgs(sharedArgs).scope, "shared");
+
+    const memDir = path.join(vault, "Agent Deck", "记忆");
+    fs.writeFileSync(
+      path.join(memDir, "codex-only.md"),
+      serializeMemoryFile({
+        id: "m-aud-codex",
+        kind: "lesson",
+        text: "Codex 受众条目",
+        date: "2026-12-08",
+        scope: "shared",
+        verified: true,
+        audience: ["codex"],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(memDir, "claude-only.md"),
+      serializeMemoryFile({
+        id: "m-aud-claude",
+        kind: "lesson",
+        text: "Claude 受众条目",
+        date: "2026-12-08",
+        scope: "shared",
+        verified: true,
+        audience: ["claude"],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(vault, "Projects", "Demo", "Norms.md"), "# Norms\n- Follow ESM\n", "utf8");
+
+    const notices = [];
+    const fakePlugin = {
+      vaultPath: vault,
+      app: { vault: { configDir: ".obsidian" } },
+      settings: {
+        dream: {
+          share: {
+            enabled: false,
+            path: "",
+            audience: "codex",
+            extraNotes: "Projects/Demo/Norms.md",
+            intervalHours: 24,
+            gitPush: false,
+          },
+        },
+      },
+      notice: (msg) => notices.push(msg),
+      resolveMcpPaths: () => ({
+        mcpScript: path.join(vault, ".obsidian", "plugins", "agent-deck", "scripts", "memory-mcp.mjs"),
+        mqScript: path.join(vault, ".obsidian", "plugins", "agent-deck", "scripts", "memory-query.mjs"),
+      }),
+      dreaming: {
+        sharing: { sync: async () => {} },
+      },
+    };
+
+    const jsonCfg = JSON.parse(await copyMcpConfig(fakePlugin, "json", { allowWrite: false, scope: "shared" }));
+    assert.ok(jsonCfg.mcpServers["agent-deck-memory"].args.includes("--scope"));
+    assert.ok(jsonCfg.mcpServers["agent-deck-memory"].args.includes("shared"));
+    assert.equal(jsonCfg.mcpServers["agent-deck-memory"].args.includes("--allow-write"), false);
+
+    const claudeCmd = await copyMcpConfig(fakePlugin, "claude", { allowWrite: false, scope: "shared" });
+    assert.ok(claudeCmd.includes("--scope shared"));
+
+    const cliCmd = await copyMcpConfig(fakePlugin, "cli", { scope: "shared" });
+    assert.ok(cliCmd.includes("--scope shared"));
+
+    const res = await publishSharedMemories(fakePlugin);
+    assert.ok(res);
+    assert.deepEqual(res.added.map((x) => x.id), ["m-aud-codex", "note:Projects/Demo/Norms.md"]);
+    const sharedDir = path.join(vault, "Agent Deck", "共享记忆");
+    assert.equal(fs.existsSync(path.join(sharedDir, "codex-only.md")), true);
+    assert.equal(fs.existsSync(path.join(sharedDir, "claude-only.md")), false);
+    assert.equal(fs.existsSync(path.join(sharedDir, "notes", "Projects", "Demo", "Norms.md")), true);
+    assert.ok(notices.length >= 4);
+  } finally {
+    clearMemoryCache();
+    clearVaultIndexCache();
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});

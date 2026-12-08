@@ -49,6 +49,7 @@ import {
   resolveVault,
   readPluginConfig,
   memoryDirOf,
+  sharedMemoryDirOf,
   excludedDirsOf,
   isCaseInsensitiveFs,
   isPathContainedIn,
@@ -74,6 +75,7 @@ export {
   resolveVault,
   readPluginConfig,
   memoryDirOf,
+  sharedMemoryDirOf,
   excludedDirsOf,
 };
 
@@ -122,8 +124,11 @@ export function clearMemoryCache() {
 
 export { isProposedMemory };
 
-export function loadMemories(vault, { includeArchived = false, configDir = "", bypassCache = false } = {}) {
-  const dir = memoryDirOf(vault, { configDir });
+export function loadMemories(vault, { includeArchived = false, scope = "all", configDir = "", bypassCache = false } = {}) {
+  const normScope = String(scope || "").trim().toLowerCase() === "shared" ? "shared" : "all";
+  const dir = normScope === "shared"
+    ? sharedMemoryDirOf(vault, { configDir })
+    : memoryDirOf(vault, { configDir });
   const realVault = realPathSafe(vault);
   const realDir = realPathSafe(dir);
   const caseInsensitive = isCaseInsensitiveFs(realVault);
@@ -134,12 +139,14 @@ export function loadMemories(vault, { includeArchived = false, configDir = "", b
 
   let names = [];
   try {
+    const dirLst = fs.lstatSync(dir);
+    if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) return { dir, entries: [] };
     names = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && !isReservedMemoryFile(n));
   } catch {
     return { dir, entries: [] };
   }
 
-  const cacheKey = `${realVault}|${realDir}|${includeArchived ? 1 : 0}`;
+  const cacheKey = `${realVault}|${realDir}|${normScope}|${normScope === "shared" ? 0 : (includeArchived ? 1 : 0)}`;
   const prevCache = !bypassCache ? MEM_CACHE.get(cacheKey)?.files : null;
   const nextFiles = new Map();
 
@@ -175,7 +182,7 @@ export function loadMemories(vault, { includeArchived = false, configDir = "", b
   };
 
   const entries = loadFolder(dir, relDir, false, names);
-  if (includeArchived) {
+  if (includeArchived && normScope !== "shared") {
     const archiveDir = path.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {

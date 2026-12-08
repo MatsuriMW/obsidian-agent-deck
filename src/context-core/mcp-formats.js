@@ -16,11 +16,12 @@ export function customConfigDirFlag(configDir) {
   return normalizeCfgDir(configDir);
 }
 
-export function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "") {
+export function buildMcpArgs(mcpScript, vaultPath, allowWrite = false, configDir = "", { scope = "" } = {}) {
   const args = [path.resolve(mcpScript), "--vault", path.resolve(vaultPath)];
   const customCfg = customConfigDirFlag(configDir);
   if (customCfg) args.push("--config-dir", customCfg);
   if (allowWrite) args.push("--allow-write");
+  if (String(scope || "").trim().toLowerCase() === "shared") args.push("--scope", "shared");
   return args;
 }
 
@@ -30,15 +31,18 @@ export function parseServerArgs(args = []) {
   let vault = "";
   let configDir = "";
   let allowWrite = false;
+  let scope = "";
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     if (a === "--vault" && list[i + 1]) { vault = list[++i]; continue; }
     if (a.startsWith("--vault=")) { vault = a.slice(8); continue; }
     if (a === "--config-dir" && list[i + 1]) { configDir = normalizeCfgDir(list[++i]); continue; }
     if (a.startsWith("--config-dir=")) { configDir = normalizeCfgDir(a.slice(13)); continue; }
+    if (a === "--scope" && list[i + 1]) { scope = String(list[++i] || "").trim().toLowerCase(); continue; }
+    if (a.startsWith("--scope=")) { scope = String(a.slice(8) || "").trim().toLowerCase(); continue; }
     if (a === "--allow-write") allowWrite = true;
   }
-  return { script, vault, configDir, allowWrite };
+  return { script, vault, configDir, allowWrite, scope };
 }
 
 export function writeAtomicWithBackup(filePath, content, { backup = true } = {}) {

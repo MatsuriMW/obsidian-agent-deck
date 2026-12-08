@@ -161,6 +161,8 @@ export async function writeDreamEntry(dream, memory, evidence = [], state = "有
     validUntil: memory.validUntil || "",
     staleAfter: memory.staleAfter || "",
     private: Boolean(memory.private),
+    scope: memory.scope || "",
+    audience: Array.isArray(memory.audience) ? memory.audience : [],
   }));
   dream.invalidateContextCache();
   return `${dream.dir}/${name}.md`;
@@ -390,6 +392,8 @@ export async function updateDreamEntry(dream, path, patch = {}) {
     validUntil: cur.validUntil,
     staleAfter: cur.staleAfter,
     private: cur.private,
+    scope: patch.scope !== undefined ? String(patch.scope || "") : (cur.scope || ""),
+    audience: patch.audience !== undefined ? (Array.isArray(patch.audience) ? patch.audience : []) : (cur.audience || []),
   });
   if (out === raw) return false;
   if (!await updateReviewedEntry(dream, file, raw, out)) return false;

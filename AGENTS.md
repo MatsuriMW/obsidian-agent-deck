@@ -12,7 +12,7 @@
 -   **不做替代客户端的内置聊天壳**：插件内对话窗口只做只读查看与归档，不提供续聊输入框；真实交互留在各 Agent 客户端 / CLI / 终端。
 -   **不自造非 Obsidian 原生笔记语法**：正文严禁写入自定义引用语法、Dataview 查询或外部插件专有语法；机器侧锚点留在插件状态或 HTML 注释中，且内部任务块号（`^ad-*` 与各 Agent 语义任务号）注入前必剥离。
 -   **不估算、不静默丢弃、不覆盖手写内容**：缺失的 token、模型与活跃耗时绝不估算，步骤数绝不换算为进度百分比；上下文裁剪或降级必须显式声明；永不覆盖手写正文、代码块、已有链接与用户修改过的 AI 标题。
--   **不以黑盒 RAG 取代结构与人工审阅**：不存储不可解释的相似度黑盒分数；AI 自动日志子树与 `Agent Deck/` 生成目录不回灌通用索引；`private: true` 硬隔离；外部 MCP `memory_propose` 仅落 `status: proposed`，未经人工确认绝不进入默认检索与自动注入。
+-   **不以黑盒 RAG 取代结构与人工审阅**：不存储不可解释的相似度黑盒分数；AI 自动日志子树与 `Agent Deck/` 生成目录不回灌通用索引（`vault_find` / Dreaming），显式任务交接读取（`include_handoff=true`）可放行结构化交接子块与 `Agent Deck/Answers/` / `Agent Deck/交接/`；`private: true` / `excludedDirs` 硬隔离**严格高于溯源**（导出/共享时私密来源须脱敏）；外部 MCP 写入口（`memory_propose`、`handoff_propose`）仅落 append-only `status: proposed`，未经确认绝不进默认检索、自动注入、共享层或覆盖用户笔记。
 -   **不破解加密本地库、不支持移动端、不引入重型栈**：`isDesktopOnly: true`；严禁解密客户端加密数据库（如 Trae `database.db` / 豆包工作 `messages.db` 等 SQLCipher 加密库）；不引入 TypeScript 编译链或重型 UI 框架（React / Vue / Tailwind）；不把视频或超限媒体提交进 Git；不把可选伴生插件或个人路径设为硬依赖。
 
 ## 技术栈（Technology Stack）
@@ -26,14 +26,16 @@
 
 -   **源码边界与开源隔离**：`src/`（含 `kernel/`、`drivers/`、`adapters/`、`settings/`、`context-core/`、`locales/`、`menubar/`、`styles/`、`native/`）为唯一正本，禁止直改 4 份构建产物、`src/menubar.swift`（合成文件）或 Vault 内已装文件；遵循 `LICENSE` / `NOTICE`，`src/` 禁个人路径/私库名；配套插件（Outline Journal、螺旋日程、TODOseq、Telegram Companion、Bullet 折叠）仅运行时可选探测；`README.md` 面向用户，版本流水账留 `CHANGELOG.md`。
 -   **架构分层与体量红线**：
+
     -   `src/` 严格 **0 循环依赖**，L0 叶子禁引内部模块，任意模块禁反引 L5 入口 `src/main.js`，遵守单文件行数上限（默认 `1250` 行，`src/main.js <= 650` 行），增删 `src/` 文件同步 `architecture-and-boundaries.md`。
     -   `src/context-core/` 严禁引入 `obsidian`/`electron`/`@codemirror/*`/`i18n.js`/`locales/*`、出现 `app.*`/DOM 全局或 `eval()`/`new Function()`，仅允许白名单 6 份内部模块；全 `src/` 禁 `vm`/`node:vm`、`context-core/index.js` 不重导出 `vault-ops.js` 以守 `main.js <= 3.8 MiB`、`styles.css <= 512 KiB`。
 -   **根因归属与反热修**：
+
     -   **按路由落层（只修根因、不扩大无关改动面，模块入口见下表）**：单个客户端的日志格式/逐行解析/伪标题/心跳噪声/去重差异收口在 `src/adapters/*`、`src/agent-ingestors.js` 或读取适配层（`src/readers.js` 仅作扫描协调与门面）；跨客户端共享语义改公共层；宿主/平台/进程/伴生兼容收口在 `src/host-bridge.js`、`src/platform.js`、`src/security.js` / `src/cli-env.js`、`src/spiral-compat.js`；样式修复归入 `src/styles/base/*.css` 或对应 `src/styles/views/*.css`。
     -   **禁止症状式热修**：`src/main.js`（L5）与视图/控制器层（`src/view.js`、`src/dashboard*.js`、`src/menubar*.js`、`src/editor.js`、`src/settings/*`）只消费 `AGENTS` 注册表与下层规范化结果，禁止在上层按客户端名写 `if` 特判、对下游数据做二次清洗、跨处复制规则、或用 `setTimeout`/裸样式覆写掩盖状态与样式根因（定时器走 `ManagedTimers`）。
     -   **兼容出口与测试落位**：确因上游客户端或宿主缺陷需留临时兼容分支时，须收口在对应适配器/桥接模块并注明触发与移除条件；修复须在根因所属层补回归测试并从正常入口验证。
 -   **跨平台、跨宿主与安全路由**：路径/原子写/Node 探测走 `src/platform.js`；剪贴板、外链、配置目录、跨 realm 守卫（`isMarkdownView`/`isVaultFile`/`isVaultFolder`）与宿主判断走 `src/host-bridge.js`；子进程走 `src/security.js`（Windows 带 `windowsHide: true`）；`src/main.js` 的 `setInterval` 走 `this.registerInterval(...)`；`darwin` 专属能力在 Windows / Linux 无错降级，单平台实测绝不外推双平台通过。
--   **数据、记忆与版本门禁**：笔记无损，模型等待必须在写锁（`src/note-updates.js`）外执行；写入格式、`delegatedOwners` 去重、内部块号（`^ad-*` 剥离、`^mem-*`/6 位号保留）、AI 日志屏蔽与 `status: proposed` 隔离遵循 `data-and-markdown-contracts.md` 与 `context-protocol.zh-CN.md`。改动持久化/缓存/索引/脚本/跨端协议须递增对应版本常量并同步 `architecture-and-boundaries.md`。
+-   **数据、记忆与版本门禁**：笔记无损，模型等待必须在写锁（`src/note-updates.js`）外执行；写入格式、`delegatedOwners` 去重、内部块号（`^ad-*` 剥离、`^mem-*`/6 位号保留）、AI 日志屏蔽与 `status: proposed` 隔离遵循 `data-and-markdown-contracts.md` 与 `context-protocol.zh-CN.md`（规则服务于真实工作流闭环，跨 Agent 任务交接与按条共享发布按协议执行）。改动持久化/缓存/索引/脚本/跨端协议须递增对应版本常量并同步 `architecture-and-boundaries.md`。
 -   **UI、视觉门禁、三语与资产**：样式仅改 `src/styles/`（复用 `--ad-*` token，默认左对齐），`index.css` 仅含 `@import`；视觉规则走 `scripts/lint-design.mjs` 与 `.swiftlint.yml`（豁免须写 `-- <reason>`）；设置页保持 5 页唯一入口；UI 文案走 `t()` 字面量 key（三语与 `src/menubar/*.swift` 同步）；`assets/` 禁孤岛/视频且新图 `<= 800 KB`。
 -   **测试规范**：禁止 `node:vm`、`source.indexOf` 源码切片或正则截断 `import`；复用 `test/helpers/load-plugin.mjs` 或直接 `import`；所有 `test/*.test.mjs` 必须在 `scripts/run-tests.mjs` 注册。
 -   **文档反膨胀纪律**：Spec 原地覆盖旧表述不追加历史流水账，只记现行契约、不变量与 WHY；版本号只在代码与 `architecture-and-boundaries.md` 单点维护；`docs/task-workflow.zh-CN.md` 只留近 3 版基线与未测空白；所有文档体积与单段长度受 `lint-arch.mjs` `checkDocBloat` 门禁约束。

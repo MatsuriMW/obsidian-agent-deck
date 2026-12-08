@@ -178,11 +178,12 @@ export class MemoryBoardView extends ItemView {
         card.draggable = true;
         card.addEventListener("dragstart", (e) => e.dataTransfer?.setData("text/plain", entry.path));
         const isProposed = String(entry.status || "").trim().toLowerCase() === "proposed";
-        if (entry.project || entry.verified || entry.domain || isProposed || entry.conflictsWith?.length) {
+        if (entry.project || entry.verified || entry.domain || entry.scope === "shared" || isProposed || entry.conflictsWith?.length) {
           const badges = card.createDiv({ cls: "ad-memory-board__badges" });
           if (entry.verified) badges.createSpan({ cls: "ad-memory-board__ok", text: t("✓ 已确认") });
           else if (isProposed) badges.createSpan({ cls: "ad-memory-board__proposed", text: t("AI提炼·未确认") });
           if (entry.verified && entry.alwaysInject) badges.createSpan({ cls: "ad-memory-board__ok", text: t("★ 常驻") });
+          if (entry.scope === "shared") badges.createSpan({ cls: "ad-memory-board__ok", text: t("已共享") });
           if (entry.conflictsWith?.length) badges.createSpan({ cls: "ad-memory-board__conflict", text: t("⚠ 冲突 {n}", { n: entry.conflictsWith.length }) });
           if (entry.project) badges.createSpan({ cls: "ad-memory-board__proj", text: entry.project });
           if (entry.domain) badges.createSpan({ cls: "ad-memory-board__proj", text: t("领域：{name}", { name: entry.domain }) });

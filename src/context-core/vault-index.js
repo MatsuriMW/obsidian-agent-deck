@@ -401,6 +401,7 @@ export function loadVaultIndex(vault, {
   const privatePaths = new Set();
   const privateLowerNames = new Set();
   const generatedPaths = new Set();
+  const generatedPathByLower = new Map();
   const generatedMemoryPaths = new Set();
   const byName = new Map();
   let privateCount = 0;
@@ -429,6 +430,7 @@ export function loadVaultIndex(vault, {
       generatedCount++;
       generatedPaths.add(rel);
       generatedPaths.add(rel.toLowerCase());
+      generatedPathByLower.set(rel.toLowerCase(), rel);
       if (entry.isMemoryStore) {
         generatedMemoryPaths.add(rel);
         generatedMemoryPaths.add(rel.toLowerCase());
@@ -466,8 +468,10 @@ export function loadVaultIndex(vault, {
       return { path: "", subpath, blockedPrivate: true, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
     }
     if (generatedPaths.has(withMd) || generatedPaths.has(withMd.toLowerCase())) {
+      const actualGenPath = generatedPathByLower.get(withMd.toLowerCase()) || withMd;
       return {
         path: "",
+        generatedPath: actualGenPath,
         subpath,
         blockedPrivate: false,
         blockedGenerated: true,

@@ -63,6 +63,15 @@ import {
   formatCitationVerification,
 } from "./vault-ops.js";
 import {
+  listHandoffProposals,
+  proposeHandoff,
+} from "./task-handoff.js";
+import {
+  formatPublishPreview,
+  planSharedMemoryPublish,
+  publishSharedMemory,
+} from "./shared-memory.js";
+import {
   DSH_RECALL_HOOK_ID,
   installMcpClient,
   installRecallHook,
@@ -136,18 +145,22 @@ export {
 const usage = () =>
   [
     "用法：",
-    '  node memory-query.mjs index [--kind K] [--project P] [--k 30] [--vault /库根]',
-    '  node memory-query.mjs glossary [关键词] --project P [--history] [--vault /库根]',
-    '  node memory-query.mjs profile [--project P] [--code] [--vault /库根]',
-    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--domain D] [--verified] [--trust human|machine|user|ai] [--with-source] [--include-stale] [--all] [--vault /库根]',
-    "  node memory-query.mjs graph <记忆文件名/ID/概念名> [--depth 2] [--vault /库根]",
-    "  node memory-query.mjs read <记忆文件名或ID> [--vault /库根]",
-    "  node memory-query.mjs recent [n] [--kind K] [--project P] [--verified] [--trust human|machine|user|ai] [--vault /库根]",
-    "  node memory-query.mjs stats [--vault /库根]",
+    '  node memory-query.mjs index [--kind K] [--project P] [--scope all|shared] [--k 30] [--vault /库根]',
+    '  node memory-query.mjs glossary [关键词] --project P [--history] [--scope all|shared] [--vault /库根]',
+    '  node memory-query.mjs profile [--project P] [--code] [--scope all|shared] [--vault /库根]',
+    '  node memory-query.mjs search "关键词" [--k 5] [--kind K] [--project P] [--domain D] [--scope all|shared] [--verified] [--trust human|machine|user|ai] [--with-source] [--include-stale] [--all] [--vault /库根]',
+    "  node memory-query.mjs graph <记忆文件名/ID/概念名> [--depth 2] [--scope all|shared] [--vault /库根]",
+    "  node memory-query.mjs read <记忆文件名或ID> [--scope all|shared] [--vault /库根]",
+    "  node memory-query.mjs recent [n] [--kind K] [--project P] [--scope all|shared] [--verified] [--trust human|machine|user|ai] [--vault /库根]",
+    "  node memory-query.mjs stats [--scope all|shared] [--vault /库根]",
+    "  node memory-query.mjs share-preview [--audience A] [--out /导出目录] [--note 相对路径.md] [--no-portable] [--vault /库根]",
+    "  node memory-query.mjs share-publish [--audience A] [--out /导出目录] [--note 相对路径.md] [--no-portable] [--vault /库根]",
     '  node memory-query.mjs vault-find "关键词" [--k 8] [--domain D] [--type T] [--tag TG] [--no-fulltext] [--vault /库根]',
     "  node memory-query.mjs vault-outline <笔记名/路径> [--vault /库根]",
-    "  node memory-query.mjs vault-read <笔记名/路径/#章节/#^块号> [--start N] [--lines 120] [--hash H] [--include-ai-logs] [--vault /库根]",
+    "  node memory-query.mjs vault-read <笔记名/路径/#章节/#^块号> [--start N] [--lines 120] [--hash H] [--include-ai-logs] [--include-handoff] [--vault /库根]",
     "  node memory-query.mjs vault-related <笔记名/路径> [--k 8] [--vault /库根]",
+    "  node memory-query.mjs handoff-propose --task <[[笔记#^块号]]> [--agent A] [--cwd DIR] [--version V] [--deliverable P] [--done S] [--check S] [--next S] [--summary S] [--vault /库根]",
+    "  node memory-query.mjs handoff-list [--task <ref>] [--all] [--vault /库根]",
     "  node memory-query.mjs mcp-clients [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-install <客户端ID|all> [--allow-write] [--vault /库根]",
     "  node memory-query.mjs mcp-uninstall <客户端ID>",
@@ -186,8 +199,22 @@ export function run(argv, { start } = {}) {
     fulltext: true,
     allowWrite: false,
     includeAiLogs: false,
+    includeHandoff: false,
+    task: "",
+    agent: "",
+    version: "",
+    deliverables: [],
+    done: [],
+    checks: [],
+    next: [],
+    summary: "",
     withSource: false,
     history: false,
+    scope: "all",
+    audience: "",
+    out: "",
+    notes: [],
+    portable: true,
     isCodeProject: null,
     cwd: "",
     session: "",
@@ -213,8 +240,26 @@ export function run(argv, { start } = {}) {
     else if (a === "--no-fulltext") flags.fulltext = false;
     else if (a === "--allow-write") flags.allowWrite = true;
     else if (a === "--include-ai-logs") flags.includeAiLogs = true;
+    else if (a === "--include-handoff") flags.includeHandoff = true;
+    else if (a === "--task") flags.task = rest[++i] || "";
+    else if (a === "--agent") flags.agent = rest[++i] || "";
+    else if (a === "--version") flags.version = rest[++i] || "";
+    else if (a === "--deliverable") flags.deliverables.push(rest[++i] || "");
+    else if (a === "--done") flags.done.push(rest[++i] || "");
+    else if (a === "--check") flags.checks.push(rest[++i] || "");
+    else if (a === "--next") flags.next.push(rest[++i] || "");
+    else if (a === "--summary") flags.summary = rest[++i] || "";
     else if (a === "--with-source") flags.withSource = true;
     else if (a === "--history") flags.history = true;
+    else if (a === "--scope") flags.scope = rest[++i] || "";
+    else if (a.startsWith("--scope=")) flags.scope = a.slice(8);
+    else if (a === "--audience") flags.audience = rest[++i] || "";
+    else if (a.startsWith("--audience=")) flags.audience = a.slice(11);
+    else if (a === "--out") flags.out = rest[++i] || "";
+    else if (a.startsWith("--out=")) flags.out = a.slice(6);
+    else if (a === "--note") flags.notes.push(rest[++i] || "");
+    else if (a.startsWith("--note=")) flags.notes.push(a.slice(7));
+    else if (a === "--no-portable") flags.portable = false;
     else if (a === "--code") flags.isCodeProject = true;
     else if (a === "--cwd") flags.cwd = rest[++i] || "";
     else if (a === "--session") flags.session = rest[++i] || "";
@@ -390,6 +435,7 @@ export function run(argv, { start } = {}) {
       maxLines: flags.lines,
       expectedHash: flags.hash,
       includeAiLogs: flags.includeAiLogs,
+      includeHandoff: flags.includeHandoff,
       indexOpts,
     });
     return { code: res.ok ? 0 : 1, out: formatVaultRead(res) };
@@ -403,12 +449,84 @@ export function run(argv, { start } = {}) {
     return { code: res.ok ? 0 : 1, out: formatVaultRelated(res) };
   }
 
+  if (verb === "handoff-propose") {
+    try {
+      const res = proposeHandoff(vault, {
+        taskRef: flags.task || args.join(" ").trim(),
+        agent: flags.agent,
+        cwd: flags.cwd,
+        version: flags.version,
+        deliverables: flags.deliverables,
+        done: flags.done,
+        checks: flags.checks,
+        next: flags.next,
+        summary: flags.summary,
+      });
+      return {
+        code: 0,
+        out: `已写入交接提案（status: proposed）：${res.relPath}（交付状态：${res.deliveryStatus}）`,
+      };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
+
+  if (verb === "handoff-list") {
+    const list = listHandoffProposals(vault, {
+      taskRef: flags.task || args.join(" ").trim(),
+      includeApplied: Boolean(flags.all),
+    });
+    if (!list.length) return { code: 0, out: "当前没有匹配的交接提案。" };
+    const lines = list.map((p, i) =>
+      `${i + 1}. [${p.status}] ${p.relPath} · 任务：${p.taskRef || "(未填)"}${p.agent ? ` · ${p.agent}` : ""}${p.deliveryStatus ? ` · 交付：${p.deliveryStatus}` : ""}`);
+    return { code: 0, out: lines.join("\n") };
+  }
+
+  const normScope = String(flags.scope || "all").trim().toLowerCase();
+  if (normScope !== "all" && normScope !== "shared") {
+    return { code: 2, out: `--scope 只支持 all 或 shared，收到的是：${flags.scope}` };
+  }
+  flags.scope = normScope;
+
+  if (verb === "share-preview") {
+    try {
+      const plan = planSharedMemoryPublish(vault, {
+        audience: flags.audience,
+        externalDir: flags.out,
+        extraNotePaths: flags.notes,
+        portable: flags.portable,
+        configDir: flags.configDir,
+      });
+      return { code: 0, out: formatPublishPreview(plan) };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
+
+  if (verb === "share-publish") {
+    try {
+      const res = publishSharedMemory(vault, {
+        audience: flags.audience,
+        externalDir: flags.out,
+        extraNotePaths: flags.notes,
+        portable: flags.portable,
+        configDir: flags.configDir,
+      });
+      const tail = res.changed
+        ? `\n已同步写入 ${res.written} 个文件，清理撤销 ${res.deleted} 个文件。`
+        : "\n内容未变化，无需更新（幂等）。";
+      return { code: 0, out: `${formatPublishPreview(res)}${tail}` };
+    } catch (e) {
+      return { code: 1, out: e?.message || String(e) };
+    }
+  }
+
   if (verb === "glossary") {
     if (!flags.project) return { code: 2, out: "请用 --project 指定项目" };
     const glossary = loadProjectGlossary(vault, flags.project, { configDir: flags.configDir });
     const query = args.join(" ");
     const out = flags.history
-      ? formatGlossaryHistory(glossary, loadMemories(vault, { configDir: flags.configDir }).entries, query)
+      ? formatGlossaryHistory(glossary, loadMemories(vault, { scope: flags.scope, configDir: flags.configDir }).entries, query)
       : formatProjectGlossary(glossary, matchGlossary(glossary, query), { maxChars: 6000, limit: 30 });
     return { code: 0, out: out || "这个项目没有匹配的可读术语。" };
   }
@@ -418,8 +536,8 @@ export function run(argv, { start } = {}) {
   }
   if (flags.since && flags.until && flags.since > flags.until) return { code: 2, out: `--since 比 --until 晚：${flags.since} > ${flags.until}` };
 
-  const includeArchived = Boolean(flags.all) && (verb === "search" || verb === "recent");
-  const { dir, entries } = loadMemories(vault, { includeArchived, configDir: flags.configDir });
+  const includeArchived = flags.scope !== "shared" && Boolean(flags.all) && (verb === "search" || verb === "recent");
+  const { dir, entries } = loadMemories(vault, { includeArchived, scope: flags.scope, configDir: flags.configDir });
   const all = flags.all
     ? entries.filter((e) => !e.private && (flags.includeProposed || String(e.status || "").trim().toLowerCase() !== "proposed"))
     : activeMemories(entries, { includeProposed: flags.includeProposed });
@@ -451,7 +569,8 @@ export function run(argv, { start } = {}) {
   }
 
   if (verb === "stats") {
-    return { code: 0, out: formatStats(entries, { vault, archivedCount: countArchivedMemories(vault, { configDir: flags.configDir }) }) };
+    const archivedCount = flags.scope === "shared" ? 0 : countArchivedMemories(vault, { configDir: flags.configDir });
+    return { code: 0, out: formatStats(entries, { vault, archivedCount }) };
   }
 
   if (verb === "graph") {
@@ -509,8 +628,8 @@ export function run(argv, { start } = {}) {
     if (!target) return { code: 2, out: usage() };
     let allEntries = entries;
     let hit = findMemory(allEntries, dir, target, flags);
-    if (!hit) {
-      allEntries = loadMemories(vault, { includeArchived: true, configDir: flags.configDir }).entries;
+    if (!hit && flags.scope !== "shared") {
+      allEntries = loadMemories(vault, { includeArchived: true, scope: flags.scope, configDir: flags.configDir }).entries;
       hit = findMemory(allEntries, dir, target, flags);
     }
     if (!hit) return { code: 1, out: `找不到记忆：${target}（目录：${dir}）。先用 search 或 recent 取文件名。` };

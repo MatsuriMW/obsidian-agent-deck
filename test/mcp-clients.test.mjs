@@ -138,8 +138,9 @@ test("mcp-clients: verifyMcpHandshake 实跑 stdio 握手并区分只读 11 工�
 
     const rw = verifyMcpHandshake({ mcpScript, vaultPath: vault, allowWrite: true, indexDir });
     assert.equal(rw.ok, true);
-    assert.equal(rw.toolsCount, 12);
+    assert.equal(rw.toolsCount, 13);
     assert.ok(rw.toolNames.includes("memory_propose"));
+    assert.ok(rw.toolNames.includes("handoff_propose"));
 
     const cfgDir = path.join(vault, ".outline-journal", "plugins", "agent-deck");
     fs.mkdirSync(cfgDir, { recursive: true });

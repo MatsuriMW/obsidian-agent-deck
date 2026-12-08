@@ -10,10 +10,11 @@ import { collectLearningProposals } from "./dream-entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
 import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./platform.js";
 import { isPathContainedIn } from "./context-core/config.js";
-import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
+import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, writeClipboard } from "./host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
+import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } from "./context-core/shared-memory.js";
 import { serializeNote } from "./note-updates.js";
-import { MEMORY_PROFILE_FILE, MEMORY_RULES_FILE, MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview } from "./memory-store.js";
+import { MEMORY_PROFILE_FILE, MEMORY_RULES_FILE, MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./memory-store.js";
 import { recommendedGraphSettings } from "./memory-graph.js";
 import { MEMORY_BOARD_TYPE } from "./memory-board.js";
 import { MEMORY_GRAPH_TYPE } from "./memory-graph-view.js";
@@ -184,18 +185,20 @@ export function resolveMcpPaths(plugin) {
   };
 }
 
-export async function copyMcpConfig(plugin, format = "json", { allowWrite = false } = {}) {
+export async function copyMcpConfig(plugin, format = "json", { allowWrite = false, scope = "" } = {}) {
   const { mcpScript, mqScript } = resolveKernelContext(plugin).memory.resolveMcpPaths();
   const nodeCmd = resolveNodeBinary() || "node";
   const cfgDir = resolveKernelContext(plugin).host.app?.vault?.configDir || "";
   const vaultPath = resolveKernelContext(plugin).host.vaultPath;
-  const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), cfgDir);
+  const cleanScope = String(scope || "").trim().toLowerCase() === "shared" ? "shared" : "";
+  const args = buildMcpArgs(mcpScript, vaultPath, Boolean(allowWrite), cfgDir, cleanScope ? { scope: cleanScope } : {});
   const extraCfg = args.includes("--config-dir") ? ` --config-dir ${quoteHookArg(args[args.indexOf("--config-dir") + 1])}` : "";
+  const scopeFlag = cleanScope ? ` --scope ${cleanScope}` : "";
   let text = "";
   if (format === "claude") {
-    text = `claude mcp add agent-deck-memory -- ${quoteHookArg(nodeCmd)} ${quoteHookArg(mcpScript)} --vault ${quoteHookArg(vaultPath)}${extraCfg}${allowWrite ? " --allow-write" : ""}`;
+    text = `claude mcp add agent-deck-memory -- ${quoteHookArg(nodeCmd)} ${quoteHookArg(mcpScript)} --vault ${quoteHookArg(vaultPath)}${extraCfg}${allowWrite ? " --allow-write" : ""}${scopeFlag}`;
   } else if (format === "cli") {
-    text = `${quoteHookArg(nodeCmd)} ${quoteHookArg(mqScript)} search "关键词" --vault ${quoteHookArg(vaultPath)}${extraCfg}`;
+    text = `${quoteHookArg(nodeCmd)} ${quoteHookArg(mqScript)} search "关键词" --vault ${quoteHookArg(vaultPath)}${extraCfg}${scopeFlag}`;
   } else {
     text = JSON.stringify({
       mcpServers: {
@@ -207,7 +210,10 @@ export async function copyMcpConfig(plugin, format = "json", { allowWrite = fals
     }, null, 2);
   }
   try { writeClipboard(text, { app: resolveKernelContext(plugin).host.app }); } catch { /* clipboard optional */ }
-  resolveKernelContext(plugin).host.notice(t("已复制外部 Agent 记忆接入配置"), 5000);
+  resolveKernelContext(plugin).host.notice(
+    cleanScope === "shared" ? t("已复制只读共享记忆 MCP 配置") : t("已复制外部 Agent 记忆接入配置"),
+    5000,
+  );
   return text;
 }
 
@@ -578,4 +584,120 @@ export async function markMemory(plugin, state) {
   if (!ok) return resolveKernelContext(plugin).host.notice(t("这条记忆没有可写的状态字段"));
   try { await resolveKernelContext(plugin).memory.dreaming.syncOverview(); } catch (e) { console.error("[agent-deck] 重建记忆概览失败", e); }
   resolveKernelContext(plugin).host.notice(state === "有效" ? t("已确认这条记忆") : t("已拒绝这条记忆"));
+}
+
+class SharedMemoryPublishPreviewModal extends Modal {
+  constructor(app, plan, onConfirm) {
+    super(app);
+    this.plan = plan;
+    this.onConfirm = onConfirm;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("ad-modal");
+    contentEl.createEl("h3", { text: t("共享记忆发布预览") });
+    contentEl.createDiv({
+      cls: "ad-hint",
+      text: t("仅发布已确认、有效且标有 scope: shared 的条目；audience 仅作发布筛选，不是访问控制。"),
+    });
+    contentEl.createEl("pre", { cls: "ad-send__draft", text: formatPublishPreview(this.plan) });
+    const btns = contentEl.createDiv({ cls: "ad-send__btns" });
+    btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消") }).onclick = () => this.close();
+    btns.createEl("button", { cls: "ad-btn ad-send__go", text: t("确认发布") }).onclick = async () => {
+      this.close();
+      await this.onConfirm();
+    };
+  }
+}
+
+export async function setCurrentMemoryScope(plugin, scope = "shared") {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.memory.dreaming.storeMode) return ctx.host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
+  const file = ctx.host.app.workspace.getActiveFile();
+  if (!file || !file.path.startsWith(`${ctx.memory.dreaming.dir}/`)) return ctx.host.notice(t("请先打开一条记忆文件"));
+  const raw = await ctx.host.app.vault.read(file);
+  const parsed = parseMemoryFile(raw);
+  if (scope === "shared" && (parsed?.private || isPrivateFrontmatter(raw))) {
+    return ctx.host.notice(t("这条记忆标有 private: true，不能设为可共享"));
+  }
+  const nextScope = scope === "shared" ? "shared" : "private";
+  const ok = await ctx.memory.dreaming.updateEntry(file.path, { scope: nextScope });
+  if (!ok) return ctx.host.notice(t("这条记忆的共享状态未变化"));
+  ctx.host.notice(
+    nextScope === "shared"
+      ? t("已将当前记忆设为可共享（scope: shared）；运行「发布共享记忆」后生效")
+      : t("已撤销当前记忆的共享（改回 private）；运行「发布共享记忆」以清理副本"),
+    7000,
+  );
+  return true;
+}
+
+function parseExtraNotesSetting(raw) {
+  return String(raw || "")
+    .split(/[,，\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function mergeSharePublishOpts(ctx, opts = {}) {
+  const shareCfg = ctx.host.settings?.dream?.share || {};
+  const audience = opts.audience !== undefined ? String(opts.audience || "").trim() : String(shareCfg.audience || "").trim();
+  const extraNotePaths = opts.extraNotePaths !== undefined ? opts.extraNotePaths : parseExtraNotesSetting(shareCfg.extraNotes);
+  return { ...opts, audience, extraNotePaths };
+}
+
+export async function publishSharedMemories(plugin, opts = {}) {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.host.vaultPath) return ctx.host.notice(t("未检测到 Vault 路径"));
+  try {
+    const configDir = ctx.host.app?.vault?.configDir || "";
+    const merged = mergeSharePublishOpts(ctx, opts);
+    const res = publishSharedMemory(ctx.host.vaultPath, { ...merged, configDir });
+    const shareCfg = ctx.host.settings?.dream?.share;
+    if (!opts.externalDir && shareCfg?.enabled && shareCfg?.path) {
+      await ctx.memory.dreaming.sharing.sync(false);
+    }
+    const base = t("已发布共享记忆（+{added} / ~{updated} / -{removed} / ={unchanged}）", {
+      added: res.added.length,
+      updated: res.updated.length,
+      removed: res.removed.length,
+      unchanged: res.unchanged.length,
+    });
+    const extra = res.redactedSources > 0
+      ? t("；已脱敏 {n} 处私密来源", { n: res.redactedSources })
+      : "";
+    ctx.host.notice(`${base}${extra}`, 7000);
+    return res;
+  } catch (e) {
+    ctx.host.notice(t("发布共享记忆失败：{error}", { error: e?.message || e }), 8000);
+    return null;
+  }
+}
+
+export async function previewPublishSharedMemory(plugin, opts = {}) {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.host.vaultPath) return ctx.host.notice(t("未检测到 Vault 路径"));
+  try {
+    const configDir = ctx.host.app?.vault?.configDir || "";
+    const merged = mergeSharePublishOpts(ctx, opts);
+    const plan = planSharedMemoryPublish(ctx.host.vaultPath, { ...merged, configDir });
+    new SharedMemoryPublishPreviewModal(ctx.host.app, plan, () => publishSharedMemories(plugin, merged)).open();
+    return plan;
+  } catch (e) {
+    ctx.host.notice(t("生成共享发布预览失败：{error}", { error: e?.message || e }), 8000);
+    return null;
+  }
+}
+
+export async function exportSharedMemoryDirectory(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (!ctx.host.vaultPath) return ctx.host.notice(t("未检测到 Vault 路径"));
+  if (!canPickNativeFolder({ app: ctx.host.app })) {
+    return ctx.host.notice(t("当前宿主不支持文件夹选择器，请改用命令行 share-publish --out <目录>"));
+  }
+  const picked = await pickNativeFolder("", { app: ctx.host.app });
+  if (!picked) return null;
+  return previewPublishSharedMemory(plugin, { externalDir: picked });
 }

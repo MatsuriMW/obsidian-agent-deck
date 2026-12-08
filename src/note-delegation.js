@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { Menu } from "obsidian";
 import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
@@ -6,6 +8,19 @@ import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./h
 import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink } from "./delegation-payload.js";
 import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
+import { detectEol, normalizeEol, writeAtomicSync } from "./platform.js";
+import {
+  extractDirtyDeliverables,
+  formatGitVersionTag,
+  formatHandoffSection,
+  formatPortableHandoffPack,
+  inspectGitWorktree,
+  listHandoffProposals,
+  parseTaskHandoff,
+  renderHandoffTemplate,
+  verifyDeliverables,
+} from "./context-core/task-handoff.js";
+import { isHandoffHeaderLine } from "./context-core/note-hygiene.js";
 import { ancestorLines } from "./outline.js";
 import { folderExists, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { projectNameForSelection, resolveTaskProjectState } from "./project-folder-picker.js";
@@ -354,7 +369,7 @@ export async function delegateTarget(plugin, item, { newSession = false } = {}) 
   return { file, lines, line, block };
 }
 
-export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, destination, permission, cwd = "", explicitVault = false, preferredCwd = "", projectName = "", fromDialog = false, newSession = false, confirmed = false, expectedText, boardContext = "", model = "", explicitAgent = false, excludeMemoryIds = null, ambient = false } = {}) {
+export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, destination, permission, cwd = "", explicitVault = false, preferredCwd = "", projectName = "", fromDialog = false, newSession = false, confirmed = false, expectedText, boardContext = "", model = "", explicitAgent = false, excludeMemoryIds = null, ambient = false, handoffMeta = null } = {}) {
   resolveKernelContext(plugin).ui._dragItem = null;
   if (!canDelegateDrop(agent)) return;
   const target = await resolveKernelContext(plugin).delegation.delegateTarget(item, { newSession });
@@ -380,7 +395,9 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       const mode = permission || defaultWorkMode(agent, resolveKernelContext(plugin).host.settings);
       const draftLink = findDraftLink(target.lines, target.block);
       const draft = draftLink && resolveKernelContext(plugin).delegation.delegator?.readDraft ? await resolveKernelContext(plugin).delegation.delegator.readDraft(draftLink, null, { consume: false }) : null;
-      const initCwd = preferredCwd || (draft?.cwd && folderExists(draft.cwd) ? draft.cwd : "");
+      const blockHandoff = parseTaskHandoff(target.block?.text || "");
+      const handoffCwd = blockHandoff.cwd && folderExists(blockHandoff.cwd) ? blockHandoff.cwd : "";
+      const initCwd = preferredCwd || handoffCwd || (draft?.cwd && folderExists(draft.cwd) ? draft.cwd : "");
       const projectState = resolveTaskProjectState(plugin, item.path, target.lines, target.block, { preferredCwd: initCwd });
       const previewModel = opts.model !== undefined && opts.model !== "" ? opts.model : resolveKernelContext(plugin).tracking.defaultModel(agent);
       const ctxLines = ancestorLines(target.lines, target.block.start);
@@ -430,6 +447,7 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
         explicitAgent,
         excludeMemoryIds: extra?.excludeMemoryIds || null,
         ambient,
+        handoffMeta,
       })).open();
       return;
     }
@@ -437,7 +455,7 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       ...opts,
       destination,
       permission: permission || opts.permission || "",
-      ...(cwd ? { cwd } : {}),
+      ...(cwd ? { cwd } : (preferredCwd ? { preferredCwd } : {})),
       ...(explicitVault ? { explicitVault: true } : {}),
       ...(projectName ? { projectName } : {}),
       ...(fromDialog ? { fromDialog: true } : {}),
@@ -445,6 +463,7 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       newSession,
       ...(boardContext ? { boardContext } : {}),
       ...(ambient ? { ambient: true } : {}),
+      ...(handoffMeta ? { handoffMeta } : {}),
     });
     if (item?.path) scheduleStagedQueueRefresh(plugin, { path: item.path });
   } catch (e) { resolveKernelContext(plugin).host.notice(String(e.message || e), 8000); }
@@ -532,7 +551,13 @@ export async function taskActions(plugin, path, line, event) {
     menu.addSeparator();
   }
   const prevCwd = sessions.find((s) => s?.cwd && folderExists(s.cwd))?.cwd || "";
-  for (const agent of AGENT_ORDER.filter(a => resolveKernelContext(plugin).tracking.agentEnabled(a) && canDelegateDrop(a))) menu.addItem(mi => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}) })));
+  const lastSession = sessions.at(-1);
+  const handoffMeta = {
+    prevAgent: lastSession?.agent || "",
+    prevCwd,
+    prevState: lastSession?.state || "",
+  };
+  for (const agent of AGENT_ORDER.filter(a => resolveKernelContext(plugin).tracking.agentEnabled(a) && canDelegateDrop(a))) menu.addItem(mi => mi.setTitle(t("重新委派（新会话）· {agent}", { agent: AGENTS[agent].name })).onClick(() => resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line: block.start, lineText: lines[block.start] }, null, { newSession: true, ...(prevCwd ? { preferredCwd: prevCwd } : {}), handoffMeta })));
   if ((process.platform === "win32" || process.platform === "linux") && resolveKernelContext(plugin).tracking.agentEnabled("teleagent")) {
     // Linux 后端目前只做到“填入 + 提示手动提交”，菜单文案不能承诺自动发送。
     const dispatchLabel = process.platform === "linux"
@@ -541,6 +566,8 @@ export async function taskActions(plugin, path, line, event) {
     menu.addItem(mi => mi.setTitle(dispatchLabel).setIcon("send").onClick(() => resolveKernelContext(plugin).delegation.dispatchToTeleagent(path, block.start, lines)));
   }
   menu.addSeparator();
+  menu.addItem(mi => mi.setTitle(t("复制交接包（粘贴到任意客户端）")).setIcon("clipboard-copy").onClick(() => resolveKernelContext(plugin).delegation.copyTaskHandoffPack(path, block.start, { editor: sourceView?.editor })));
+  menu.addItem(mi => mi.setTitle(t("插入交接记录（自动预填）")).setIcon("repeat").onClick(() => resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(path, block.start, { editor: sourceView?.editor })));
   menu.addItem(mi => mi.setTitle(t("在项目工作台拆解并分配小队")).setIcon("folder-kanban").onClick(() => resolveKernelContext(plugin).journal.openProjectWorkbench({ path, line: block.start })));
   if (sourceView?.editor) {
     menu.addItem(mi => mi.setTitle(t("绑定或合并到其他任务")).onClick(() => { sourceView.editor.setCursor({ line: block.start, ch: 0 }); resolveKernelContext(plugin).delegation.openMergeTaskForEditor(sourceView.editor, sourceView); }));
@@ -813,4 +840,217 @@ export function delegateViewRow(plugin, path, line, agent = "", model = "") {
     if (!(line >= 0 && line < lines.length)) return undefined;
     return resolveKernelContext(plugin).delegation.delegateDrop(agent || resolveKernelContext(plugin).tracking.defaultTarget(), { path, line, lineText: lines[line] }, null, { model });
   });
+}
+
+function childIndentForBlock(lines, block) {
+  const baseLead = /^(\s*)/.exec(lines[block.start] || "")?.[1] || "";
+  for (let i = block.start + 1; i <= block.end; i++) {
+    if (!String(lines[i] || "").trim()) continue;
+    const m = /^(\s*)/.exec(lines[i]);
+    if (m && m[1].length > baseLead.length) return m[1];
+  }
+  return baseLead.includes("\t") ? `${baseLead}\t` : `${baseLead}  `;
+}
+
+function resolveTargetTaskBlock(lines, line) {
+  let targetLine = Number(line);
+  if (targetLine >= 0 && targetLine < lines.length && !J.kwLine(lines[targetLine])?.kw) {
+    const owner = J.taskLineAt(lines, targetLine);
+    if (owner >= 0) targetLine = owner;
+  }
+  return blockAt(lines, targetLine) || paragraphBlock(lines, targetLine);
+}
+
+function latestConclusionForBlock(lines, block, sessions = []) {
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const s = sessions[i];
+    const cand = s?.rounds?.at(-1)?.said || s?.result || s?.lastText || "";
+    const cleaned = stripInternalIdentifiers(String(cand || "")).replace(/\s+/g, " ").trim();
+    if (cleaned) return truncate(cleaned, 160);
+  }
+  for (let i = block.end; i > block.start; i--) {
+    const rawLine = lines[i] || "";
+    let body = "";
+    const rm = /^\s*[-*+]\s+(?:💬\s+)?(?:第\d+轮|Round\s+\d+)[：:]\s*(.+)$/i.exec(rawLine);
+    if (rm) {
+      if (/^累计总结[：:]/.test(rm[1])) continue;
+      body = rm[1];
+    } else if (J.RESULT_RE.test(rawLine)) {
+      body = rawLine.replace(/^\s*[-*+]\s+💬\s*/, "");
+    }
+    if (!body) continue;
+    if (/^\s*📄\s*\[\[Agent Deck\/Answers\/[^\]]+\]\]/.test(body.trim())) continue;
+    const cleaned = stripInternalIdentifiers(body).replace(/\s+/g, " ").trim();
+    if (cleaned) return truncate(cleaned, 160);
+  }
+  return "";
+}
+
+function resolveHandoffCwd(plugin, notePath, lines, block, sessions = [], parsedHandoff = null) {
+  const host = resolveKernelContext(plugin).host;
+  let cwd = parsedHandoff?.cwd && folderExists(parsedHandoff.cwd) ? parsedHandoff.cwd : "";
+  if (!cwd) {
+    for (let i = sessions.length - 1; i >= 0; i--) {
+      if (sessions[i]?.cwd && folderExists(sessions[i].cwd)) {
+        cwd = sessions[i].cwd;
+        break;
+      }
+    }
+  }
+  if (!cwd) {
+    cwd = resolveTaskProjectState(plugin, notePath, lines, block).cwd || "";
+  }
+  if (!cwd || (host.vaultPath && sameFolder(cwd, host.vaultPath))) return "";
+  return cwd;
+}
+
+export async function insertTaskHandoffTemplate(plugin, notePath, line, { editor = null } = {}) {
+  const host = resolveKernelContext(plugin).host;
+  if (!notePath) return false;
+  const raw = editor?.getValue ? editor.getValue() : await host.readNote(notePath);
+  const lines = normalizeEol(raw).split("\n");
+  const block = resolveTargetTaskBlock(lines, line);
+  if (!block) {
+    host.notice(t("光标要放在一个任务列表项里"));
+    return false;
+  }
+  const existingIdx = lines.slice(block.start, block.end + 1).findIndex((l) => isHandoffHeaderLine(l));
+  if (existingIdx >= 0 || parseTaskHandoff(block.text).hasHandoff) {
+    if (existingIdx >= 0 && editor?.setCursor) {
+      editor.setCursor({ line: block.start + existingIdx, ch: 0 });
+    }
+    host.notice(t("这一块下面已有交接记录"));
+    return false;
+  }
+  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask?.(notePath, block.start, lines) || [];
+  const cwd = resolveHandoffCwd(plugin, notePath, lines, block, sessions);
+  const gitState = cwd ? inspectGitWorktree(cwd, { maxFiles: 12 }) : null;
+  const version = formatGitVersionTag(gitState);
+  const deliverables = extractDirtyDeliverables(gitState, { maxItems: 10 });
+  const latestDone = latestConclusionForBlock(lines, block, sessions);
+  const indent = childIndentForBlock(lines, block);
+  const templateLines = renderHandoffTemplate({
+    indent,
+    cwd,
+    version,
+    deliverables,
+    done: latestDone ? [latestDone] : [],
+    agent: sessions.at(-1)?.agent || "",
+  }).split("\n");
+  await updateNote(plugin, notePath, (text) => {
+    const eol = detectEol(text);
+    const curLines = normalizeEol(text).split("\n");
+    const curBlock = blockAt(curLines, block.start) || paragraphBlock(curLines, block.start);
+    if (!curBlock) return text;
+    if (parseTaskHandoff(curBlock.text).hasHandoff) return text;
+    let insertAt = curBlock.end + 1;
+    while (insertAt > curBlock.start + 1 && !String(curLines[insertAt - 1] || "").trim()) insertAt--;
+    curLines.splice(insertAt, 0, ...templateLines);
+    return curLines.join(eol);
+  });
+  host.notice(
+    version || deliverables.length || latestDone
+      ? t("已插入交接记录（已自动预填上下文，请核对并补充待办）")
+      : t("已插入任务交接模板（可填写产物、验证与待办）"),
+  );
+  return true;
+}
+
+export async function copyTaskHandoffPack(plugin, notePath, line, { editor = null } = {}) {
+  const host = resolveKernelContext(plugin).host;
+  if (!notePath) return "";
+  const raw = editor?.getValue ? editor.getValue() : await host.readNote(notePath);
+  const lines = normalizeEol(raw).split("\n");
+  const block = resolveTargetTaskBlock(lines, line);
+  if (!block) {
+    host.notice(t("光标要放在一个任务列表项里"));
+    return "";
+  }
+  const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask?.(notePath, block.start, lines) || [];
+  const parsed = parseTaskHandoff(block.text);
+  const cwd = resolveHandoffCwd(plugin, notePath, lines, block, sessions, parsed);
+  const gitState = cwd ? inspectGitWorktree(cwd) : null;
+  const verified = verifyDeliverables(parsed.deliverables, { cwd, vaultPath: host.vaultPath || "" });
+  const latestConclusion = latestConclusionForBlock(lines, block, sessions);
+  const answerRefs = (parsed.answers || []).map((rel) => {
+    const clean = rel.toLowerCase().endsWith(".md") ? rel : `${rel}.md`;
+    const abs = host.vaultPath ? path.join(host.vaultPath, ...clean.split("/")) : clean;
+    return fs.existsSync(abs) ? abs : clean;
+  });
+  const lastSession = sessions.at(-1);
+  const prevAgent = lastSession?.agent ? (AGENTS[lastSession.agent]?.name || lastSession.agent) : "";
+  const prevState = J.kwLine(lines[block.start])?.kw || lastSession?.state || "";
+  const handoffSection = formatHandoffSection(parsed, {
+    verified,
+    prevAgent,
+    prevCwd: cwd,
+    prevState,
+    latestConclusion,
+    answerRefs,
+    gitState,
+  });
+  const ancestors = ancestorLines(lines, block.start)
+    .map((l) => stripInternalIdentifiers(l).trim())
+    .filter(Boolean);
+  const taskBody = stripInternalIdentifiers(freshTaskText(block.text)).trim();
+  const title = J.kwLine(lines[block.start])?.body?.replace(/^🤖\s*/, "").trim()
+    || stripInternalIdentifiers(lines[block.start]).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+  const pack = stripInternalIdentifiers(formatPortableHandoffPack({
+    title,
+    notePath,
+    ancestors,
+    taskBody,
+    handoffSection,
+  }));
+  writeClipboard(pack, { app: host.app });
+  host.notice(t("已复制任务交接包（可直接粘贴到 Orca / 网页端等任意客户端）"));
+  return pack;
+}
+
+export async function applyTaskHandoffProposals(plugin, notePath, line) {
+  const host = resolveKernelContext(plugin).host;
+  if (!host.vaultPath || !notePath) return 0;
+  const raw = await host.readNote(notePath);
+  const lines = normalizeEol(raw).split("\n");
+  const block = blockAt(lines, line) || paragraphBlock(lines, line);
+  if (!block) {
+    host.notice(t("光标要放在一个任务列表项里"));
+    return 0;
+  }
+  const blockId = J.blockIdOf(lines[block.start]);
+  const noteStem = notePath.replace(/\.md$/i, "");
+  const allProposals = listHandoffProposals(host.vaultPath);
+  const matching = allProposals.filter((p) => {
+    const ref = p.taskRef;
+    if (!ref) return false;
+    if (blockId && ref.includes(`#^${blockId}`)) return true;
+    return ref === notePath || ref === noteStem || ref === `[[${noteStem}]]`;
+  });
+  if (!matching.length) {
+    host.notice(t("没有找到关联当前任务的待审交接提案"));
+    return 0;
+  }
+  const indent = childIndentForBlock(lines, block);
+  const importedBlocks = [];
+  for (const p of matching) {
+    const bodyLines = String(p.body || "").split(/\r?\n/).filter((l) => l.trim());
+    for (const bl of bodyLines) importedBlocks.push(`${indent}${bl}`);
+  }
+  if (!importedBlocks.length) return 0;
+  await updateNote(plugin, notePath, (text) => {
+    const eol = detectEol(text);
+    const curLines = normalizeEol(text).split("\n");
+    const curBlock = blockAt(curLines, block.start) || paragraphBlock(curLines, block.start);
+    if (!curBlock) return text;
+    let insertAt = curBlock.end + 1;
+    while (insertAt > curBlock.start + 1 && !String(curLines[insertAt - 1] || "").trim()) insertAt--;
+    curLines.splice(insertAt, 0, ...importedBlocks);
+    return curLines.join(eol);
+  });
+  for (const p of matching) {
+    const nextRaw = p.raw.replace(/^status:\s*proposed\s*$/m, "status: applied");
+    if (nextRaw !== p.raw) writeAtomicSync(p.absPath, nextRaw);
+  }
+  host.notice(t("已导入 {n} 条交接提案到当前任务块", { n: matching.length }));
+  return matching.length;
 }

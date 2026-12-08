@@ -1,7 +1,6 @@
 # Dream 记忆共享（方向草案）
 
-> **这不是契约，是方向草案。** 基础整份快照共享已落地于 [`src/dream-sharing.js`](../../src/dream-sharing.js)（见 [`shared-memory.md`](shared-memory.md)），`scope` / `audience` 按条共享发布层等扩展仍为远期草案（未排期）。
-> 状态：草案，未排期；实现前需要先把「未决问题」拍板。
+> 状态：基础整份快照共享位于 [`src/dream-sharing.js`](../../src/dream-sharing.js)；M3.2 按条 `scope`/`audience` 发布预览、可移植链接转换、`_published.md` 差集撤销与 CLI/MCP `--scope shared` 已在 [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js) 落地。
 
 ## 1. 现在卡在哪
 
@@ -111,6 +110,8 @@ content_hash: ab12cd34
 
 `_published.md` 是撤销与幂等的依据：下次发布按 id 差集删除不再共享的文件；内容 hash 没变就不重写（避免无意义改动与 git 噪音）。
 
+**可移植链接重写（导出时三档处理）**：正文与 `sources` / 图谱边里的 `[[双链]]` 在导出或发布到共享目录时按三档转换——① 目标也在本次共享集中 → 转为相对 `.md` Markdown 链接；② 非私密但未入选 → 降级为可读纯文本标题/日期；③ 目标为 `private: true` 或命中排除目录 → 连标题与引文一并剥离为 `[已脱敏私密来源]` / `redacted (private source)`。
+
 ## 6. 命令与流程
 
 | 命令 | 作用 |
@@ -135,7 +136,7 @@ content_hash: ab12cd34
 ## 8. 红线
 
 1. **默认私有**：没有 `scope: shared` 一律不出去；发布命令要先有"预览"。
-2. **来源锚点不可丢**：共享条目必须保留 `sources`（`[[日记/…#^mem-…]]`）。外部客户端打不开双链时，至少保留可读的"日记日期 + 行号"文本。
+2. **来源锚点不可丢，且隐私高于溯源**：非私密共享条目保留 `sources`（同集转相对 `.md` 链接，未共享降为可读的日期/标题文本）；一旦来源指向 `private: true` 或排除目录，**隐私 0 泄露高于溯源**，标题、路径与原文引文一并剥离为 `redacted (private source)`。
 3. **撤销要能证明**：发布幂等 + 按 id 差集删文件 + 外部快照全量覆盖。**禁止**做增量合并（最容易被已撤销内容残留在别处）。
 4. **不做软链、不搬文件**：共享目录是副本，真相仍在 `记忆/`。
 5. **`audience` 不是访问控制**：它只是"发布时筛给谁"，一旦文件出库（外部路径 / git / MCP），实际可见性由那个通道决定。文档里必须这么写，不许含糊。
