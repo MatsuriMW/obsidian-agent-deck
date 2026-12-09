@@ -10,13 +10,11 @@
   - 自动记录剥离原始路径、URL 与口语前缀，工作区项目与 Grok Bot 带 `项目名 -> ` 前缀（开 `projectWikiLink` 或经「更多」补齐写 `[[项目]] -> 任务名`，跳过非法链接字符），默认加粗不双重包裹；「记录规则细则」含 `boldTitle`、`projectPrefix`、`projectWikiLink`、`titleMax`（`22`）及 `autoLogGrokBotDoneMinutes`（`120`）。
   - `upsertClockLine` / `isAgentClockLine` 仅原地更新带 `<!-- ad-clock:... -->` 签名或同 Agent 尾缀的 Agent Deck 时段行，绝不覆盖或阻塞螺旋日程番茄钟等外部 `- ⏱` 子行。
   - 状态关键词映射：进行中 `DOING`，正常停顿 `PAUSED`，模型判断整件事做完的停顿态 `TOREVIEW`，阻塞/异常态对应 `NEEDOK` / `ERRORED` / `HITLIMIT` / `QUEUED`，归档或长闲置记 `DONE`。
-- **拖拽绑定默认挂为非侵入子块（`bindInto` / `nestTask`）**：
-  - 将侧栏会话卡或任务条目拖到已有日注（普通列表项、待办或固定事件）上时，默认挂为缩进 `🤖` 子块（`kind: "child"`），零侵入保留目标原文与状态且不加粗子块标题，支持同日注下挂载多会话；若该会话此前已在日记中生成过 `🤖` 自动记录块，则整块迁移降级并保留 `^blockId`、轮次记录与手写子备注。
-  - 按住 `⌥`（Alt/Option）拖拽保留 1 对 1 直接绑定（`direct: true`）或合并（`mergeTasks`），按住 `⌘` 拖拽在目标块下方同级新建。
+- **拖拽绑定默认挂为非侵入子块（`bindInto` / `nestTask`）**：拖会话卡/任务到已有日注默认挂为缩进 `🤖` 子块（`kind: "child"`），零侵入保留目标原文与状态且不加粗，支持同日注挂多会话；已有日记 `🤖` 自动块则迁移降级并保留 `^blockId`、轮次与手写子备注。按 `⌥` 保持 1 对 1 直绑（`direct: true`）或合并（`mergeTasks`），按 `⌘` 同级新建。
 - **用户标题保护**：已写出的父项标题与用户改过的 AI 标题按原文保留（`preserveTitle`），跳过空格压缩、时间前缀剥离与重复加粗，不因状态切换或整理覆盖。
 - **关键词**：`DOING` / `NOW` / `IN-PROGRESS`、`TOREVIEW`、`NEEDOK`、`ERRORED` / `FAILED`、`HITLIMIT`、`QUEUED`、`DELEGATED`、`TODO` / `LATER`、`PAUSED` / `SUSPENDED`、`WAITING` / `WAIT`、`DONE`、`CANCELED` / `CANCELLED`、`TODOFORAI` / `TODO4AI` / `TODO2AI` / `TODOTOAI` 及 `[ ]`/`[/]`/`[x]`/`[-]`。块首同时识别全大写与全小写（不匹配首字母大写的普通英文词），内部归一化为大写；人工改写关键词锁定自动状态同步（内容继续记录）。
-- **Obsidian Tasks**：日记可识别 `- [i]`、`- [n]` 等单字符复选框。挂载与同步会话保留自定义复选框的母块原文。整理日记读取已启用的 Tasks 状态配置，将 `IN_PROGRESS` 和 `ON_HOLD` 分别映射为 `DOING` 和 `WAITING`，`NON_TASK` 保留在原区。手动完成优先使用该标记指向的 `DONE` 状态，其次使用 `[x]` 或配置中的其他 `DONE` 标记，仅替换复选框字符。
-- **日记定时派发**：显式开启后，`TODO [A/B/C] HH:mm @agent` 按日记文件日期和本机时区执行（优先级可省略，也可写 `[#A]`）。任务正文可接在 Agent 名后，也可写在缩进子项。只在预约分钟启动后台执行，先持久化 `QUEUED` 和任务块号再启动。错过则写入 `PAUSED` 和 ⏰ 子项，供手动派发。结果依原任务块号回写。私密日记、排除路径、属性、注释、代码围栏和已绑定任务不参与预约。
+- **Obsidian Tasks**：识别 `- [i]`/`- [n]` 等单字符复选框并保留原文；整理读取其配置，将 `IN_PROGRESS`/`ON_HOLD` 映为 `DOING`/`WAITING`，`NON_TASK` 原位保留；手动完成优先目标 `DONE` 字符，其次 `[x]`。
+- **日记定时派发**：开启后 `TODO [A/B/C] HH:mm @agent` 按日记日期与本机时区触发后台执行（兼容 `[#A]`，正文可接后或置子项）；先落 `QUEUED` 与块号再启动，错过记 `PAUSED` + ⏰；依原块号回写；私密/排除/属性/注释/围栏/已绑任务跳过。
 - **手动工作日志**在「更多」切换「日志 / 周报 / 月报」，写入 `Agent Deck/工作日志/`，按日记格式命名（`YYYY_MM_DD` / `YYYY_Www` / `YYYY_MM`），周期跟随打开日记；正文为连贯短文且无注释，`## 手写补充` 后保留、其余重写；剥离块号，跳过私密与排除。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
@@ -25,20 +23,12 @@
   - 后台回答按清理后正文计数：`<= 500` 字直写子块；`> 500` 字写入 `Agent Deck/Answers/` 并在子块写双链（文件不写会话号或追踪注释，保留代码/命令/链接，不另调总结模型；状态存校验值，手改文件不覆盖）。普通会话结论长度默认 `350`（保留用户自定义值），与后台 `500` 字分流独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
-- **AI 结论行格式与图标渲染（`src/record-icons.js`）**：
-  - 新写入每轮结论行统一为 `- 第N轮：**任务**：…；**结论**：…`（不带 `💬`；`❓` 与 `💬 累计总结：` 保持原样）。
-  - Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num` 光学居中，悬浮文案走 `t("第 {n} 轮", { n: round })`），并将 `🤖` 按推断 Agent 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知保留 `🤖`）；`parseLink()` 剥离内置 `obsidian://agent-deck` 短链前缀。
+- **AI 结论行格式与图标渲染（`src/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（不带 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知保留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
 - **轮次文本不跨轮泄漏（`startRound`）**：`src/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
 - **记录粒度**：简略 / 标准 / 详细（上限 `1000` / `3000` 字），变更仅作用于新开始轮次。
-- **分区标记坏了分级无损自愈（`src/journal-layout.js` `healJournalLayout`）**：
-  - `readJournalLayout` 校验失败统一抛 `JOURNAL_LAYOUT_INCOMPLETE`；`organizeJournal` 与 `JournalOrganizer` 按三层处理：① `repairJournalLayout`（非代码块内联拆行、去重外框、补 `layout:start/end` 或单侧开闭、缺 1 分区按 `## 标题` 包回、`- ---` 还原 `---`）；② `stripJournalLayout` 剥除残余标记后若 `hasBoundedJournalFrame` 识别到至少 2 个 `---` + `## 标题` 分区则按标题无损重组；③ 仍无法接管才弹 `JournalMarkerModal` 确认。
-  - `settings.journalMarkerIntroShown` 仅控制是否再解释一次；「现在整理一次」扫描最近 14 天能自愈直接修、其余合并问一次。
-- **💬 结论分类与句法抽取（`src/journal.js` / `src/conclusion.js`）**：
-  - `conclusionKind()` 区分 `code`（做了什么/当前状态，上限 `conclusionMaxCode` 默认 `90`）与 `qa`（本轮判断，上限 `conclusionMaxQA` 默认 `200`；多轮合并上限 `conclusionMaxMerge` 默认 `180`；润色超时 `roundPolishTimeout` 默认 `60s`；支持 4 档 `conclusionStyle`）。
-  - `conclusionSentence()` 按四级取「最后的落点」：① 显式结论段（去掉 `结论：` 等字段名）；② 单自然段且不超预算时整段保留；③ 从末段往前最多 6 段跳过收尾客套与下一步疑问句取第一句实质句；④ 全是客套则退回末段。润色成功优先模型 `summary`；`❓` 提问仍走 `oneSentenceConclusion()` 取开头。
-- **API 消费确认与备用链**：
-  - `autoLogApiConfirm`（默认开）：`runJournalModel()` 在自动调用（`automatic: true`）且实际走 `api` 时先经 `setJournalApiConsent()` 确认（macOS 用 `osascript display dialog`，其余走 `ApiConsentModal`；同意或拒绝均只作用于当前进程内 30 分钟；手动操作与 `autoLogApiConfirm: false` 不问；无人可问一律按不花钱退回本地规则，Dreaming 报错停下）。
-  - `autoLogFailover` / `autoLogBackupProvider` / `autoLogCooldownMin`：默认关；仅限额/429/超时/起不来/非零退出切备用（缺配置直接报错）；命中限额进入进程内冷却（默认 `30` 分钟），不落 `data.json`；`testJournalModel()` 仅测主来源。
+- **分区标记坏了分级无损自愈（`src/journal-layout.js` `healJournalLayout`）**：校验失败抛 `JOURNAL_LAYOUT_INCOMPLETE`，`organizeJournal`/`JournalOrganizer` 三层处理：① `repairJournalLayout`（非围栏拆行/去重框/补开闭/缺 1 分区按 `## 标题` 包回/`- ---` 还原 `---`）；② `stripJournalLayout` 后若 `hasBoundedJournalFrame` 识别到 `≥2` 个 `---`+`## 标题` 分区则无损重组；③ 仍失败才弹 `JournalMarkerModal`。`settings.journalMarkerIntroShown` 仅控首次说明，「现在整理一次」扫近 14 天可愈直修、余合并询问。
+- **💬 结论分类与句法抽取（`src/journal.js` / `src/conclusion.js`）**：`conclusionKind()` 区分 `code`（上限 `conclusionMaxCode` 默认 `90`）与 `qa`（上限 `conclusionMaxQA` 默认 `200`；多轮合并 `conclusionMaxMerge` 默认 `180`；润色超时 `roundPolishTimeout` 默认 `60s`；4 档 `conclusionStyle`）。`conclusionSentence()` 按四级取「最后落点」：① 显式结论段；② 不超预算的单自然段；③ 末 6 段逆序跳过客套与下一步问句的首句实质句；④ 退回末段。润色成功优先模型 `summary`；`❓` 走 `oneSentenceConclusion()` 取开头。
+- **API 消费确认与备用链**：`autoLogApiConfirm`（默认开）在自动调 `api` 时先弹 `setJournalApiConsent()`（macOS 用 `osascript`，其余走 `ApiConsentModal`，结果仅进程内 30m 有效；手动/关闭不问；无人可问回退本地，Dreaming 报错停）。`autoLogFailover`/`autoLogBackupProvider`/`autoLogCooldownMin` 默认关，仅限额/429/超时/启动失败/非零退出切备用并进 30m 进程冷却，`testJournalModel()` 只测主来源。
 - **轮次窗口（`autoLogFirstRounds` / `autoLogSeen`）**：首次接入仅补最近 `autoLogFirstRounds` 轮（默认 `10`），之后仅补当天（按 `dayCutoff`）产生轮次；`trackedRounds()` 供 `autolog.js` 与 `sync.js` 共用，无时间戳轮次不受过滤，已有历史记录不裁剪；`autoLogSeen` 180 天懒清理、封顶 2000 条。
 - **缺日记、共享建档与默认值**：`DEFAULTS.autoLog = true`、`pollSeconds = 30`、`autoLogMinMinutes = 1`；缺失当天日记统一由 `journalPolicy`（`getJournalPolicy()` / `promptJournalPolicyIfNeeded()` / `applySharedJournalPolicy()`）控制；允许自动新建且确有会话要写时，`AutoLog.createJournal` 按核心日记或配置模板（替换 `{{title}}`/`{{date}}`/`{{time}}` 及带格式变量）建文件，无会话不建笔记。
 - **全 Agent 子代理屏蔽与沿父链归档继承**：
@@ -54,7 +44,8 @@
 ## 2. 内部定位标识与清理
 
 - 行尾 `^mem-*` 渲染为小徽标（保留原文与双链）；新任务块号采用「Agent 前缀 + 1–2 个英文关键词 + 10 位短尾码」（改标题或模型不换号，兼容历史 `^ad-…` 与 UUID）。
-- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`、归档与整理自动清理内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容与代码块；`stripInternalIdentifiers`（`src/harness.js`）在非代码块区域剥离内部 `^ad-*` 与 `<!-- ad-* -->` / `<!-- ad-pin -->`。
+- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`/归档/整理清内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
+- **大纲折叠**：多行后台回复（`tableEntries`）在大纲编辑/阅读视图折叠续行（`.ad-record-multiline-clamped`）并在展开后完整显示；已闭环 `❓ ^ad-q-*` + `✍️ ^ad-a-*`（后有 `J.RESULT_RE` 结论）随记录组折叠，待答提问与未发送回答始终可见。
 - **关键对话记录 Pin（`<!-- ad-pin -->`）**：只从右键菜单或命令切换，插在行尾 `^blockId` 前；折叠模式下始终保留，`Dreaming` 在 `48000` 字符批预算内优先装入 `pinned: true` 块并提高权重。
 
 ## 3. 并发写入、整理与归档
@@ -62,6 +53,9 @@
 - **写入队列**：按文件 FIFO 排队；`source` 编辑模式走编辑器事务，`preview` 及未打开笔记走 `Vault` 读写与 `Vault.process()`；模型等待在锁外完成，写回前校验笔记是否变更。
 - **整理日志**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目原位保留）；重复整理不叠加分割线与分区，缺末框安全恢复。
 - **写入职责与日界协同**：AI 自动建项、状态同步、归档记 `DONE` 与结论回写由 Agent Deck 独占；与螺旋日程共存时经 `src/spiral-compat.js` 与 `src/scan-coordinator.js`（`effectiveDayCutoff`）沿用螺旋日程日界。
+- **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
+  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（经 `_closedNoteSig` 跳过无变化文件），后台外部续聊未入 `job.conversation` 时回退 `readConversation()` 读磁盘全文再分流 `Agent Deck/Answers/*.md`。
+  - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已存在当天日记 `## 正在做` 幂等插入 `- ![[笔记#^blockId]]`（兼容螺旋日程 `resolveMirrorLine`）；`AutoLog` 捕获 `projectFolders` 外部会话且 `projectNoteAutoLink !== false` 时向非私密项目笔记 `## AI 会话` 追加 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 放行非日记派发（含后台）直写日记且不再挂镜像。
 - **日记路径与归档**：目录/格式留空时跟随核心「日记」→ Periodic Notes → 已有日记命名 → 库根/`YYYY-MM-DD`；已完成 AI 块归档（默认 `Agent Deck/done/已完成任务.md`）先写归档、成功再删源，冲突时保留源内容。
 
 ## 4. 持久化与口径

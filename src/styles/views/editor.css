@@ -214,6 +214,30 @@
     color: color-mix(in srgb, var(--ad-agent, var(--text-muted)) var(--ad-pill-ink-mix), var(--text-muted));
   }
 
+  & .ad-pill__reply {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 6px;
+    margin-right: 2px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--interactive-accent);
+    background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--interactive-accent);
+      outline-offset: 1px;
+    }
+  }
+
   /* CM6 编辑区内的行内 pill 去边框化，减少书写干扰 */
   .markdown-source-view.mod-cm6 & {
     height: 20px;

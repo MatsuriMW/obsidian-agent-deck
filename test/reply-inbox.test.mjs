@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inboxAdd, inboxRemove, inboxKey, inboxSorted, stillPending } from "../src/reply-inbox.js";
+import { inboxAdd, inboxRemove, inboxKey, inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } from "../src/reply-inbox.js";
+import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const item = (path, question, extra = {}) => ({ path, question, blockId: "ad-x", questionId: "ad-q-11111111", ...extra });
 
@@ -38,4 +39,107 @@ test("核对：问答还在就留，答过 / 删了就清", () => {
   assert.equal(stillPending(other, item("a.md", "用 npm 还是 pnpm？")), false, "问题号对不上");
 
   assert.equal(stillPending("", item("a.md", "x")), false, "空笔记");
+});
+
+test("提交信箱回答：任务行块号被剥掉时可按 questionId 回退定位，Cmd/Ctrl+Enter 触发主发送按钮", async () => {
+  const { submitInboxReply } = await loadPluginBundle("export * from './src/reply-actions.js';");
+  const notePath = "Projects/QFallback.md";
+  const files = new Map([
+    [notePath, {
+      path: notePath,
+      extension: "md",
+      text: [
+        "- TOREVIEW 确认授权边界",
+        "  - 🔗 [Codex](codex://threads/11111111-2222-4333-8444-555555555509)",
+        "  - ❓ 第2轮：本阶段授权边界到哪一步？ ^ad-q-deadbeef",
+      ].join("\n"),
+    }],
+  ]);
+  const calls = [];
+  const plugin = {
+    settings: {
+      replyInbox: [
+        { path: notePath, blockId: "ad-gone", questionId: "ad-q-deadbeef", question: "本阶段授权边界到哪一步？", agent: "codex", sid: "11111111-2222-4333-8444-555555555509" },
+      ],
+    },
+    app: {
+      vault: {
+        getAbstractFileByPath: (p) => files.get(p) || null,
+        process: async (f, fn) => { f.text = fn(f.text); },
+      },
+      workspace: { iterateAllLeaves: () => {} },
+    },
+    readNote: async (p) => files.get(p)?.text || "",
+    saveSettings: async () => {},
+    applyReply: async (path, atLine, opts) => { calls.push({ path, atLine, opts }); return true; },
+    refreshReplyInbox: () => {},
+    notice: () => {},
+  };
+  await submitInboxReply(plugin, plugin.settings.replyInbox[0], "只开放只读授权", { continueSession: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].atLine, 0);
+  assert.equal(calls[0].opts.questionId, "ad-q-deadbeef");
+  assert.equal(calls[0].opts.continueSession, true);
+  assert.equal(plugin.settings.replyInbox.length, 0);
+});
+
+test("信箱领域助手：标题清洗、inboxAdd 自动净化、按 blockId 反查会话、openReplySource 无块号回退", async () => {
+  assert.equal(
+    cleanInboxTitle("第1轮：任务：本次任务的完整载荷（含上下文与来源）：`/tmp/payload.md`\nFiles mentioned by the user:\n## a.png\n\n梳理授权边界\n第二行"),
+    "梳理授权边界",
+  );
+  const added = inboxAdd([], {
+    path: "Projects/Demo.md",
+    blockId: "ad-b1",
+    questionId: "ad-q-1",
+    question: "授权到哪一步？",
+    title: "Round 2: Run this task from the approved draft:\n确认发布策略",
+    at: 100,
+  });
+  assert.equal(added[0].title, "确认发布策略");
+
+  const resolvedFromJob = resolveInboxSession(
+    { path: "Projects/Demo.md", blockId: "ad-b1", agent: "codex" },
+    { jobs: { j1: { path: "Projects/Demo.md", blockId: "ad-b1", agent: "codex", sessionId: "sid-job-1", transport: "app-server" } } },
+  );
+  assert.equal(resolvedFromJob.sid, "sid-job-1");
+  assert.equal(resolvedFromJob.transport, "app-server");
+
+  const resolvedFromBinding = resolveInboxSession(
+    { path: "Projects/Demo.md", blockId: "ad-b2", agent: "claude" },
+    { taskBindings: { k1: { path: "Projects/Demo.md", blockId: "ad-b2", sid: "sid-bind-2" } } },
+  );
+  assert.equal(resolvedFromBinding.sid, "sid-bind-2");
+
+  const removed = inboxRemove(
+    [{ path: "a.md", blockId: "ad-x", questionId: "ad-q-old", question: "同题不同号？" }],
+    { path: "a.md", blockId: "ad-x", questionId: "ad-q-new", question: "同题不同号？" },
+  );
+  assert.equal(removed.length, 0);
+
+  const { openReplySource } = await loadPluginBundle("export * from './src/reply-actions.js';");
+  let cursorLine = -1;
+  const notePath = "Projects/NoBlock.md";
+  const noteText = [
+    "# NoBlock",
+    "- TOREVIEW 梳理方案",
+    "  - ❓ 第1轮：本阶段授权边界到哪一步？ ^ad-q-open99",
+  ].join("\n");
+  const plugin = {
+    app: {
+      vault: { getAbstractFileByPath: (p) => (p === notePath ? { path: notePath, extension: "md" } : null) },
+      workspace: { openLinkText: async () => {} },
+    },
+    readNote: async () => noteText,
+    sourceViewForPath: () => ({
+      editor: {
+        getLine: (n) => noteText.split("\n")[n] || "",
+        setCursor: ({ line }) => { cursorLine = line; },
+        scrollIntoView: () => {},
+      },
+    }),
+    notice: () => {},
+  };
+  await openReplySource(plugin, { path: notePath, blockId: "ad-missing", questionId: "ad-q-open99", question: "本阶段授权边界到哪一步？" });
+  assert.equal(cursorLine, 2);
 });

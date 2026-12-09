@@ -211,6 +211,11 @@ export function replyPromptText(parsed, { limit = 3 } = {}) {
 // Agent 的回答里带问号 → 它在等你回答。
 // 只看最后几行：常见写法是"先抛问题、再补一句'问完就停'"，
 // 死盯最后一行会漏掉；但翻太远又会把解释里的反问当提问，所以窗口限 3 行。
+const stripNonProseQuestions = (s) => String(s || "")
+  .replace(/`[^`]*`/g, " ")
+  .replace(/\[([^\]]+)\]\((?:https?|file|obsidian|codex|claude):\/\/[^)\s]+\)/gi, "$1")
+  .replace(/(?:https?|file|obsidian|codex|claude):\/\/\S+/gi, " ");
+
 export function lastQuestionLine(text = "", { window = 12 } = {}) {
   const raw = String(text || "").split(/\r?\n/);
   const fenced = fencedLines(raw);
@@ -219,7 +224,7 @@ export function lastQuestionLine(text = "", { window = 12 } = {}) {
   // 只盯最后三行会整段漏掉（真机踩过）。取窗口里**最后一个问句**，收尾的陈述句不影响。
   for (const line of lines.slice(-window).reverse()) {
     // 按句切：问题常常夹在一句解释中间（"用 npm 还是 pnpm？请告诉我，我先停在这"）。
-    const sentences = clean(line).split(/(?<=[。！？!?])/).map((x) => x.trim()).filter(Boolean);
+    const sentences = clean(stripNonProseQuestions(line)).split(/(?<=[。！？!?])/).map((x) => x.trim()).filter(Boolean);
     for (const sentence of sentences.reverse()) {
       // 下限 4：中文短问句（"你选哪个？""要不要跑？"）也得算，太长的不当提问。
       if (sentence.length < 4 || sentence.length > 280) continue;
@@ -285,4 +290,22 @@ export function latestWrittenAnswer(lines = [], block = null) {
     if (!fenced.has(i) && RESULT_RE.test(lines[i] || "")) { hasResultAfter = true; break; }
   }
   return { ...entry, hasResultAfter };
+}
+
+// 判断指定行是否是这一块中"尚未回答、也未被后续轮次结论覆盖"的最新 ❓ 提问。
+export function openQuestionAtLine(lines = [], block = null, line = -1) {
+  if (!block || !Array.isArray(lines) || line < 0) return null;
+  const parsed = parseThread(lines, block);
+  const q = parsed.questions.find((item) => item.line === line);
+  const pending = pendingQuestion(parsed);
+  if (!q || q.answerLine >= 0 || pending?.line !== line) return null;
+  const fenced = fencedLines(lines);
+  const end = Number.isInteger(block.end) ? block.end : lines.length - 1;
+  for (let k = line + 1; k <= end && k < lines.length; k++) {
+    if (fenced.has(k) || !RESULT_RE.test(lines[k] || "")) continue;
+    const rm = /(?:第\s*(\d+)\s*轮|Round\s+(\d+))[：:]/i.exec(lines[k]) || /<!--\s*ad-turn:[^:]+:(\d+)\s*-->/.exec(lines[k]);
+    const rn = rm ? Number(rm[1] || rm[2]) : 0;
+    if (!rm || rn >= q.round) return null;
+  }
+  return q;
 }

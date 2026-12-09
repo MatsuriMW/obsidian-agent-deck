@@ -11,6 +11,59 @@ export function normalizeMultiline(raw, maxLen = 0) {
   return maxLen > 0 && out.length > maxLen ? `${out.slice(0, maxLen - 3)}...` : out;
 }
 
+export const PAYLOAD_WRAPPER_LINE_RE = /^\s*(?:本次任务的完整载荷（含上下文与来源）：|本次任务按这份已确认的草稿执行：|下面是被截断的摘要；两者冲突时以文件为准。|Full payload for this task \(context and sources included\):|Run this task from the approved draft:|The summary below may be truncated; where they disagree, the file wins\.)/;
+const CONTEXT_SUMMARY_HEAD_RE = /^\s*\[(?:上下文摘要|Context Summary)\](?:\r?\n|$)/;
+const CODEX_FILES_MENTIONED_RE = /^\s*Files mentioned by the user:\s*(?:##\s*\S+\s*)*/i;
+const CODEX_FILES_MENTIONED_HEAD_RE = /^\s*##\s*\S+\s*$/;
+
+export function isPayloadWrapperPrompt(raw = "") {
+  const s = String(raw || "").trim();
+  return !s || PAYLOAD_WRAPPER_LINE_RE.test(s) || CONTEXT_SUMMARY_HEAD_RE.test(s);
+}
+
+function stripEnginePromptLines(text) {
+  const lines = String(text || "").split("\n");
+  let fence = "";
+  let size = 0;
+  let afterFilesMentioned = false;
+  const out = [];
+  for (const line of lines) {
+    const m = /^\s*(`{3,}|~{3,})([^\r]*)$/.exec(line);
+    if (m) {
+      afterFilesMentioned = false;
+      if (!fence) { fence = m[1][0]; size = m[1].length; }
+      else if (m[1][0] === fence && m[1].length >= size && !m[2].trim()) fence = "";
+      out.push(line);
+      continue;
+    }
+    if (fence) { out.push(line); continue; }
+    if (PAYLOAD_WRAPPER_LINE_RE.test(line)) {
+      afterFilesMentioned = false;
+      continue;
+    }
+    if (CODEX_FILES_MENTIONED_RE.test(line)) {
+      const rest = line.replace(CODEX_FILES_MENTIONED_RE, "");
+      if (rest.trim()) {
+        afterFilesMentioned = false;
+        out.push(rest);
+      } else {
+        afterFilesMentioned = true;
+      }
+      continue;
+    }
+    if (afterFilesMentioned) {
+      if (CODEX_FILES_MENTIONED_HEAD_RE.test(line)) continue;
+      if (!line.trim()) {
+        afterFilesMentioned = false;
+        continue;
+      }
+      afterFilesMentioned = false;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 export function cleanUserPrompt(raw) {
   const s = String(raw || "");
   if (!s) return "";
@@ -27,12 +80,12 @@ export function cleanUserPrompt(raw) {
   }
   const m = s.match(/<(?:user_message|user_query|USER_REQUEST)>\s*([\s\S]*?)\s*<\/(?:user_message|user_query|USER_REQUEST)>/i);
   const body = m && m[1].trim() ? m[1] : s;
-  return body
+  const stripped = body
     .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/gi, "")
     .replace(/<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)\b[^>]*>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|CONTEXT_SUMMARY|environment_context|user_instructions)>/gi, "")
     .replace(/<image_local_path>[\s\S]*?<\/image_local_path>/gi, "")
-    .replace(/^(?:Time sampled while preparing|Elapsed since the preceding|Browser time zone for this request)[^\n]*\n?/gim, "")
-    .trim();
+    .replace(/^(?:Time sampled while preparing|Elapsed since the preceding|Browser time zone for this request)[^\n]*\n?/gim, "");
+  return stripEnginePromptLines(stripped).trim();
 }
 
 

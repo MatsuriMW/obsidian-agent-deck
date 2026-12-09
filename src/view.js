@@ -18,13 +18,14 @@ import {
   createSessionCard,
   fillNowProjectGroup,
   fillNowStatusGroup,
+  fillProjectFolderCard,
   fillStackGroup,
   updateAgentCard,
   updateSessionCard,
 } from "./view-cards.js";
 
 export { AgentCardsModal };
-import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
+import { buildProjectGroups, buildProjectFolderTree, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "./staged-queue.js";
 import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "./session-tree.js";
@@ -32,6 +33,7 @@ import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
 import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { resolveProjectNote } from "./project-folders.js";
 
 export { VIEW_TYPE };
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
@@ -113,6 +115,8 @@ export class AgentDeckView extends ItemView {
     this.expandedProjects = new Set();
     this.collapsedNowProjects = new Set();
     this.collapsedNowStatus = new Set();
+    this.collapsedProjectFolders = new Set();
+    this.projectFolderLimits = new Map();
     this.stagedExpanded = false;
     this.ambientExpanded = false;
     this._scroll = 0;
@@ -137,6 +141,10 @@ export class AgentDeckView extends ItemView {
 
   recentGroupBy() {
     return resolveKernelContext(this.plugin).host.settings?.ui?.recentGroupBy === "project" ? "project" : "agent";
+  }
+
+  sidebarMode() {
+    return resolveKernelContext(this.plugin).host.settings?.ui?.sidebarMode === "projects" ? "projects" : "overview";
   }
 
   getViewType() { return VIEW_TYPE; }
@@ -227,6 +235,23 @@ export class AgentDeckView extends ItemView {
       }
     };
 
+    const modeItems = [["overview", t("总览")], ["projects", t("项目")]];
+    const modeWrap = dash.createDiv({ cls: "ad-modebar" });
+    const modeBar = renderSegControl(modeWrap, "ad-modebar__seg", "ad-modebar__btn",
+      modeItems,
+      this.sidebarMode(),
+      (id) => {
+        if (this.search.trim()) {
+          this.search = "";
+          input.value = "";
+        }
+        if (this.sidebarMode() === id) { this.render(); return; }
+        (p.settings.ui ||= {}).sidebarMode = id;
+        p.saveSettings();
+        this.render();
+      },
+    );
+
     const bannerSlot = dash.createDiv({ cls: "ad-slot ad-slot--banner" });
     const hostBarSlot = dash.createDiv({ cls: "ad-slot ad-slot--hostbar" });
     const bodySlot = dash.createDiv({ cls: "ad-dash__body" });
@@ -234,12 +259,15 @@ export class AgentDeckView extends ItemView {
       root,
       dash,
       input,
+      modeBar,
+      modeItems,
       bannerSlot,
       hostBarSlot,
       bodySlot,
       mode: "",
       updateKey: null,
       dashSlots: null,
+      projectsSlots: null,
       searchSec: null,
     };
     return { shell: this._shell, remounted: true };
@@ -434,11 +462,13 @@ export class AgentDeckView extends ItemView {
     this._liveFrame = allLive;
     this._syncHostBar(shell, allLive, recent);
     try {
-      const mode = this.search.trim() ? "search" : "dash";
+      const mode = this.search.trim() ? "search" : (this.sidebarMode() === "projects" ? "projects" : "dash");
+      patchSegActive(shell.modeBar, shell.modeItems, this.sidebarMode());
       const modeChanged = shell.mode !== mode;
       if (modeChanged) {
         shell.bodySlot.empty();
         shell.dashSlots = null;
+        shell.projectsSlots = null;
         shell.searchSec = null;
         this._resultSec = null;
         shell.mode = mode;
@@ -457,6 +487,15 @@ export class AgentDeckView extends ItemView {
         this._resultSec = shell.searchSec;
         this.renderSearch(shell.searchSec);
         root.scrollTop = 0;
+        return;
+      }
+
+      if (mode === "projects") {
+        this._bottomSlack = 0;
+        patchStyleVar(dash, "--ad-slack", "0px");
+        const slots = this._ensureProjectsSlots(shell);
+        this.renderProjectFolders(slots, allLive, recent, days, now);
+        if (remounted || modeChanged) root.scrollTop = this._scroll;
         return;
       }
 
@@ -1045,6 +1084,84 @@ export class AgentDeckView extends ItemView {
       };
       anim.onfinish = done;
       anim.oncancel = done;
+    });
+  }
+
+  _ensureProjectsSlots(shell) {
+    if (shell.projectsSlots) return shell.projectsSlots;
+    const p = this.plugin;
+    const body = shell.bodySlot;
+    const sec = body.createDiv({ cls: "ad-sec ad-sec--projects" });
+    const head = this.secHead(sec, t("项目文件夹"), " ");
+    const rangeItems = RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]);
+    const rangeSeg = renderSegControl(head, "ad-range", "ad-range__btn",
+      rangeItems,
+      this.recentDays(),
+      (d) => {
+        if (this.recentDays() === d) return;
+        (p.settings.ui ||= {}).recentDays = d;
+        p.saveSettings();
+        this.render();
+      },
+    );
+    const list = sec.createDiv({ cls: "ad-projlist" });
+    shell.projectsSlots = { sec, head, rangeItems, rangeSeg, list };
+    return shell.projectsSlots;
+  }
+
+  renderProjectFolders(slots, allLive = [], recent = [], days = 7, now = Date.now()) {
+    const p = this.plugin;
+    const filterHost = (rows) => (this.hostFilter === "all" ? rows : rows.filter((x) => matchesHostFilter(x, this.hostFilter)));
+    const folders = buildProjectFolderTree(filterHost(allLive), filterHost(recent), {
+      jobs: p.jobs || {},
+      projectFolders: p.settings?.projectFolders || {},
+      agentEnabled: (id) => p.agentEnabled(id),
+      now,
+      defaultLimit: 8,
+    });
+    patchText(slots.head._sub, t("{n} 个项目 · 最近 {days} 天", { n: folders.length, days }));
+    patchSegActive(slots.rangeSeg, slots.rangeItems, days);
+    reconcileKeyed(slots.list, folders, {
+      keyOf: (f) => `folder:${f.id}`,
+      create: (f) => {
+        const card = slots.list.createDiv({ cls: "ad-projgroup ad-projfolder" });
+        this._patchProjectFolderCard(card, f, days);
+        return card;
+      },
+      update: (card, f) => this._patchProjectFolderCard(card, f, days),
+    });
+    this._syncEmpty(slots.list, !folders.length, t("还没有项目会话或已登记文件夹"));
+  }
+
+  _patchProjectFolderCard(card, folder, days) {
+    const p = this.plugin;
+    const collapsed = this.collapsedProjectFolders.has(folder.id);
+    const limit = this.projectFolderLimits.get(folder.id) || folder.defaultLimit || 8;
+    const lookupName = folder.rawBaseName || folder.name;
+    const dest = !folder.isStandalone
+      ? resolveProjectNote(p.app, p.settings, { cwd: folder.cwd, project: lookupName })
+      : null;
+    const projectNotePath = dest ? dest.path : "";
+    fillProjectFolderCard(this, card, folder, {
+      collapsed,
+      limit,
+      days,
+      projectNotePath,
+      onToggle: () => {
+        if (this.collapsedProjectFolders.has(folder.id)) this.collapsedProjectFolders.delete(folder.id);
+        else this.collapsedProjectFolders.add(folder.id);
+        this.render();
+      },
+      onShowMore: () => {
+        this.projectFolderLimits.set(folder.id, limit + 12);
+        this.render();
+      },
+      onSyncMirrors: projectNotePath
+        ? async () => {
+            const added = await p.autoLog?.syncProjectNoteMirrorsFor?.(lookupName, folder.cwd);
+            p.notice?.(added ? t("已把今日 {n} 条会话挂到项目笔记", { n: added }) : t("今日该项目的会话已经都挂上了"), 5000);
+          }
+        : null,
     });
   }
 

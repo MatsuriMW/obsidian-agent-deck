@@ -21,6 +21,16 @@ import { SessionTitleManager } from "../src/session-titles.js";
 import { isReservedMemoryFile } from "../src/memory-store.js";
 import { applyScanDelta } from "../src/scan-worker-client.js";
 import { buildRecentQuestions, buildSessionBtwList, syncBtwFeedToVault } from "../src/recent-questions.js";
+import {
+  BTW_RE,
+  RECORD_LINE_RE,
+  btwMarker,
+  cleanCompletedIdentifiers,
+  kwLine,
+  syncSessionEntry,
+} from "../src/journal.js";
+import { aiRecordGroups, buildTableModel, parseAiRecordRow, recordBadgeLabel } from "../src/ai-records.js";
+import { aiGeneratedLineIndices, cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
 
 function makeCtx(usage) {
   return {
@@ -582,4 +592,175 @@ test("preserve newlines, recover Claude /btw answers (sidechain/stdout/subLine),
   }
   assert.equal(typeof recordSideBtw, "function");
   assert.equal(typeof finishSideBtw, "function");
+});
+
+test("syncSessionEntry writes inline/side /btw concisely under parent, upgrades answers in-place, and preserves user ideas", () => {
+  const sid = "sess-parent-btw-1";
+  const base = [
+    "- DOING 🤖 优化记账脚本 ^ad-btw-parent1",
+    "\t- ⏱ 10:00–10:15 · 共 15m · 1.2k tok · Claude",
+  ].join("\n");
+
+  const rounds = [
+    { n: 1, at: 1000, ask: "帮我优化脚本", said: "已完成基础重构。" },
+    { n: 2, at: 2000, isBtw: true, btwOrigin: "slash-btw", ask: "/btw 什么是幂等性？", said: "幂等性指多次执行与一次执行结果一致。" },
+    { n: 3, at: 3000, ask: "补充边界测试", said: "全部测试已通过。" },
+  ];
+  const sideBtw = [
+    { sid: "side-sub-1", at: 2500, ask: "Zero-copy 是什么？", said: "避免内核态与用户态之间的冗余内存拷贝。" },
+    { sid: "hist-only-1", at: 2600, ask: "先记下这个问题稍后看", said: "" },
+  ];
+
+  const firstPass = syncSessionEntry(base, {
+    sid,
+    agent: "claude",
+    blockId: "ad-btw-parent1",
+    rounds,
+    sideBtw,
+    granularity: "round",
+    detail: "brief",
+    ensureId: false,
+  }).text;
+
+  // Inline /btw must NOT occupy 第N轮, while main round numbers (1 & 3) stay preserved
+  assert.ok(firstPass.includes("第1轮："));
+  assert.equal(/第2轮[：:]/.test(firstPass), false);
+  assert.ok(firstPass.includes("第3轮："));
+  assert.ok(firstPass.includes(`- 💡 旁问：什么是幂等性？ → 幂等性指多次执行与一次执行结果一致。 ${btwMarker(sid, "什么是幂等性？")}`));
+  assert.ok(firstPass.includes("- 💡 旁问：Zero-copy 是什么？ → 避免内核态与用户态之间的冗余内存拷贝。"));
+  assert.ok(firstPass.includes("- 💡 旁问：先记下这个问题稍后看 <!-- ad-btw:"));
+  assert.ok(firstPass.indexOf("- 💡 旁问：") < firstPass.indexOf("- ⏱ "), "⏱ stays last after btw records");
+
+  // Repeat sync is strictly idempotent
+  assert.equal(syncSessionEntry(firstPass, {
+    sid,
+    agent: "claude",
+    blockId: "ad-btw-parent1",
+    rounds,
+    sideBtw,
+    granularity: "round",
+    detail: "brief",
+    ensureId: false,
+  }).text, firstPass);
+
+  // Answer arriving later upgrades question-only line in place without duplicating; pinned lines are untouched
+  const pinLine = "\t- 💡 旁问：保持手动置顶 <!-- ad-pin -->";
+  const withPin = firstPass.replace("\t- ⏱ ", `${pinLine}\n\t- ⏱ `);
+  const upgraded = syncSessionEntry(withPin, {
+    sid,
+    agent: "claude",
+    blockId: "ad-btw-parent1",
+    rounds,
+    sideBtw: [
+      ...sideBtw.slice(0, 1),
+      { sid: "hist-only-1", at: 2600, ask: "先记下这个问题稍后看", said: "就是先记录后补充。" },
+      { sid: "pin-1", at: 2700, ask: "保持手动置顶", said: "不应覆盖已 Pin 行。" },
+    ],
+    granularity: "round",
+    detail: "brief",
+    ensureId: false,
+  }).text;
+  assert.ok(upgraded.includes("- 💡 旁问：先记下这个问题稍后看 → 就是先记录后补充。"));
+  assert.equal(upgraded.match(/先记下这个问题稍后看/g).length, 1);
+  assert.ok(upgraded.includes(pinLine));
+  assert.equal(upgraded.includes("不应覆盖已 Pin 行"), false);
+
+  // cleanCompletedIdentifiers strips ad-btw markers on DONE tasks, and repeat sync with blockId still dedupes visibly
+  const doneText = upgraded.replace("- DOING 🤖", "- DONE 🤖");
+  const cleanedDone = cleanCompletedIdentifiers(doneText);
+  assert.equal(cleanedDone.includes("<!-- ad-btw:"), false);
+  const reAddedDone = cleanedDone.replace("- DONE 🤖 优化记账脚本", "- DOING 🤖 优化记账脚本 ^ad-btw-parent1");
+  const reSynced = syncSessionEntry(reAddedDone, {
+    sid,
+    agent: "claude",
+    blockId: "ad-btw-parent1",
+    rounds,
+    sideBtw: [{ sid: "hist-only-1", at: 2600, ask: "先记下这个问题稍后看", said: "就是先记录后补充。" }],
+    granularity: "round",
+    detail: "brief",
+    ensureId: false,
+  }).text;
+  assert.equal(reSynced.match(/什么是幂等性？/g).length, 1);
+  assert.equal(reSynced.match(/先记下这个问题稍后看/g).length, 1);
+});
+
+test("btw journal records integrate with ai-records/note-hygiene while leaving user 💡 bullets untouched, and settledOnly filters pending btw", () => {
+  const userIdea = "- 💡 今天的灵感：要不要做个独立插件";
+  assert.equal(BTW_RE.test(userIdea), false);
+  assert.equal(RECORD_LINE_RE.test(userIdea), false);
+  assert.ok(kwLine(userIdea), "user 💡 line remains a normal list item");
+
+  const btwQa = "\t- 💡 旁问：什么是幂等性？ → 多次执行与一次执行结果一致 <!-- ad-btw:abc1234567:deadbeef -->";
+  const btwQOnly = "\t- 💡 旁问：待查问题 <!-- ad-btw:abc1234567:1234abcd -->";
+  assert.equal(BTW_RE.test(btwQa), true);
+  assert.equal(RECORD_LINE_RE.test(btwQa), true);
+  assert.equal(kwLine(btwQa), null);
+
+  assert.equal(cleanUserNoteLine(btwQa), "\t- 💡 旁问：什么是幂等性？ → 多次执行与一次执行结果一致");
+  const lines = [
+    "- DOING 🤖 优化记账脚本 ^ad-1",
+    btwQa,
+    btwQOnly,
+    userIdea,
+  ];
+  const aiLines = aiGeneratedLineIndices(lines);
+  assert.equal(aiLines.has(1), true);
+  assert.equal(aiLines.has(2), true);
+  assert.equal(aiLines.has(3), false, "top-level user 💡 idea must not be flagged as AI generated");
+
+  const doc = [
+    "- DONE 🤖 优化记账脚本",
+    btwQa,
+    btwQOnly,
+  ].join("\n");
+  const groups = aiRecordGroups(doc);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].records.length, 2);
+
+  const parsedQa = parseAiRecordRow(btwQa);
+  assert.equal(parsedQa.kind, "btw");
+  assert.equal(parsedQa.task, "什么是幂等性？");
+  assert.equal(parsedQa.conclusion, "多次执行与一次执行结果一致");
+  const parsedQOnly = parseAiRecordRow(btwQOnly);
+  assert.equal(parsedQOnly.kind, "btw");
+  assert.equal(parsedQOnly.conclusion, "");
+
+  const table = buildTableModel([
+    { ...parsedQa, line: 1, sig: "1" },
+    { ...parsedQOnly, line: 2, sig: "2" },
+  ]);
+  assert.equal(table.rows[0].type, "round");
+  assert.equal(table.rows[0].badgeKind, "btw");
+  assert.equal(table.rows[0].prompt, "什么是幂等性？");
+  assert.equal(table.rows[0].conclusion, "多次执行与一次执行结果一致");
+  assert.equal(table.rows[1].type, "span");
+  assert.equal(table.rows[1].badgeKind, "btw");
+  assert.equal(recordBadgeLabel("btw"), "旁问");
+
+  // settledOnly + sinceMs filtering in buildSessionBtwList
+  const usage = new AgentUsage({ settings: { agents: {}, primaryAgents: ["claude", "antigravity"] } });
+  const now = 1_700_000_000_000;
+  usage.meta.set("parent-x", {
+    sid: "parent-x",
+    agent: "claude",
+    state: "run",
+    lastAt: now,
+    rounds: [
+      { n: 1, at: now - 5000, isBtw: true, ask: "/btw 旧问题", said: "旧回答" },
+      { n: 2, at: now - 1000, isBtw: true, ask: "/btw 刚刚发出的未完成问题", said: "" },
+      { n: 3, at: now - 500, isBtw: true, ask: "/btw 已回答的新问题", said: "已有回答" },
+    ],
+  });
+  usage.files.set("/tmp/parent-x.jsonl", {
+    ...makeFc("claude", "parent-x"),
+    sideBtw: [
+      { sid: "parent-x", at: now - 1000, ask: "刚记录还没回复", said: "" },
+      { sid: "parent-x", at: now - 40_000, ask: "超时的纯旁问", said: "" },
+    ],
+  });
+  const plugin = { usage };
+  const all = buildSessionBtwList(plugin, "parent-x");
+  assert.equal(all.length, 5);
+  const settled = buildSessionBtwList(plugin, "parent-x", { settledOnly: true, sinceMs: now - 3000, now });
+  assert.deepEqual(settled.map((x) => x.ask), ["/btw 已回答的新问题"]);
 });

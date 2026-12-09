@@ -20,7 +20,7 @@ import { lattice } from "./lattice.js";
 import { aiRecordDisplayExtension } from "./record-display.js";
 import { taskBoardExtension } from "./fractal-board.js";
 import { activeJob, executionStatus, agentDropMeta } from "./workflow.js";
-import { ANSWER_RE, latestWrittenAnswer } from "./thread-replies.js";
+import { ANSWER_RE, QUESTION_RE, latestWrittenAnswer, openQuestionAtLine } from "./thread-replies.js";
 import { owningSessionTask } from "./delegation-payload.js";
 import { AGENTS, fmtDur, fmtTok, truncate } from "./constants.js";
 import { isPrimaryMod } from "./host-bridge.js";
@@ -45,6 +45,27 @@ function sigFor(x) {
   const s = x.session;
   const td = s && s.todo;
   return [x.kind, x.job && x.job.id, x.job && x.job.state, s && s.sid, s && s.state, s && s.step, s && s.turns, s && s.tokens, td && `${td.done}/${td.total}:${td.cur || ""}`, x.todo && `${x.todo.done}/${x.todo.total}`].join("|");
+}
+
+function appendPillFollowUp(right, p, { session, job, path, line }) {
+  const targetSession = session || (job?.sessionId ? { ...job, sid: job.sessionId } : null);
+  const delegation = resolveKernelContext(p).delegation;
+  if (!targetSession || typeof delegation?.canContinueSession !== "function" || !delegation.canContinueSession(targetSession)) return;
+  const replyBtn = document.createElement("span");
+  replyBtn.className = "ad-pill__reply";
+  replyBtn.setAttribute("role", "button");
+  replyBtn.setAttribute("tabindex", "0");
+  replyBtn.textContent = tr("继续追问");
+  replyBtn.title = tr("继续对话（追问）");
+  const trigger = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (delegation.openFollowUp) delegation.openFollowUp(targetSession, { path, line, title: job?.name || session?.title || "" });
+    else p.taskActions?.(path, line, e);
+  };
+  replyBtn.addEventListener("mousedown", (e) => { if (e.button === 0) trigger(e); });
+  replyBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") trigger(e); });
+  right.appendChild(replyBtn);
 }
 
 class PillWidget extends WidgetType {
@@ -141,11 +162,13 @@ class PillWidget extends WidgetType {
       label.textContent = info.kind === "needs-approval" ? tr("等你允许") : tr("等你");
       if (progText) meta.textContent = progText;
       el.classList.add("is-pulse");
+      if (info.kind === "waiting") appendPillFollowUp(right, p, { session, job, path: this.path, line: this.line });
     } else if (info.kind === "done") {
       label.textContent = tr("本轮结束");
       const resText = job && job.result ? truncate(job.result, 28) : (session && session.lastText ? truncate(J.oneSentenceConclusion(session.lastText, 28), 28) : "");
       const elapsed = job?.endedAt && job?.startedAt ? fmtDur(Math.max(0, job.endedAt - job.startedAt)) : "";
       meta.textContent = [elapsed, progText, resText].filter(Boolean).join(" · ");
+      appendPillFollowUp(right, p, { session, job, path: this.path, line: this.line });
       const open = document.createElement("span");
       open.className = "ad-pill__open";
       setLucide(open, "arrow-up-right");
@@ -184,7 +207,7 @@ class PillWidget extends WidgetType {
     }
 
     el.addEventListener("mousedown", (e) => {
-      if (e.target.closest(".ad-pill__cancel, .ad-pill__chev, .ad-pill__open")) return;
+      if (e.target.closest(".ad-pill__cancel, .ad-pill__chev, .ad-pill__open, .ad-pill__reply")) return;
       e.preventDefault();
       e.stopPropagation();
       if (info.kind === "idle") p.delegateAtLine(this.path, this.line).catch((err) => p.notice(String(err.message || err)));
@@ -244,6 +267,92 @@ class SendAnswerWidget extends WidgetType {
       ev.preventDefault();
       ev.stopPropagation();
       sendNow();
+    });
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
+class ReplyQuestionWidget extends WidgetType {
+  constructor(plugin, path, line) {
+    super();
+    this.plugin = plugin;
+    this.path = path;
+    this.line = line;
+  }
+  eq(other) { return other.path === this.path && other.line === this.line; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.classList.add("ad-answer-send", "ad-question-reply");
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.title = tr("回复这一问并继续下一轮");
+    const ico = el.appendChild(document.createElement("span"));
+    ico.classList.add("ad-answer-send__ico");
+    ico.setAttribute("aria-hidden", "true");
+    setLucide(ico, "reply");
+    const label = el.appendChild(document.createElement("span"));
+    label.classList.add("ad-answer-send__label");
+    label.textContent = tr("回复");
+    const trigger = () => {
+      Promise.resolve(resolveKernelContext(this.plugin).delegation.replyToQuestion?.(this.path, null, { line: this.line })).catch(() => {});
+    };
+    el.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      trigger();
+    });
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      trigger();
+    });
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
+class FollowUpWidget extends WidgetType {
+  constructor(plugin, path, line, session, title = "") {
+    super();
+    this.plugin = plugin;
+    this.path = path;
+    this.line = line;
+    this.session = session;
+    this.title = title;
+  }
+  eq(other) { return other.path === this.path && other.line === this.line && other.session?.sid === this.session?.sid; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.classList.add("ad-answer-send", "ad-followup-btn");
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.title = tr("发送下一轮追问");
+    const ico = el.appendChild(document.createElement("span"));
+    ico.classList.add("ad-answer-send__ico");
+    ico.setAttribute("aria-hidden", "true");
+    setLucide(ico, "corner-down-right");
+    const label = el.appendChild(document.createElement("span"));
+    label.classList.add("ad-answer-send__label");
+    label.textContent = tr("继续追问");
+    const trigger = (ev) => {
+      const delegation = resolveKernelContext(this.plugin).delegation;
+      if (delegation.openFollowUp) delegation.openFollowUp(this.session, { path: this.path, line: this.line, title: this.title });
+      else delegation.taskActions?.(this.path, this.line, ev);
+    };
+    el.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      trigger(ev);
+    });
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      trigger(ev);
     });
     return el;
   }
@@ -409,6 +518,8 @@ export function buildDecorations(view, plugin, {
   GripClass = GripWidget,
   PillClass = PillWidget,
   AnswerSendClass = SendAnswerWidget,
+  QuestionReplyClass = ReplyQuestionWidget,
+  FollowUpClass = FollowUpWidget,
 } = {}) {
   const builder = new BuilderClass();
   const info = view.state.field(resolveKernelContext(plugin).host.editorInfoField, false);
@@ -448,7 +559,8 @@ export function buildDecorations(view, plugin, {
         }
         // A finished task keeps no status pill: 「正在执行」「等你」 under a line
         // that is already marked DONE is only noise.
-        if (job?.destination === "background" && state?.kind === "done") state = null;
+        const isBgDone = Boolean(job?.destination === "background" && state?.kind === "done");
+        if (isBgDone) state = null;
         const prog = line.length < 2000 && resolveKernelContext(plugin).tracking.lineProgressInfo ? resolveKernelContext(plugin).tracking.lineProgressInfo(text, map.lines, n, session, job) : null;
         if (!prog && typeof DecorationClass.line === "function" && (RESULT_LINE_RE.test(text) || SUB_LINE_RE.test(text))) {
           builder.add(line.from, line.from, DecorationClass.line({ class: "ad-said" }));
@@ -480,10 +592,44 @@ export function buildDecorations(view, plugin, {
         if (showAnswerSend) {
           builder.add(line.to, line.to, DecorationClass.widget({ widget: new AnswerSendClass(plugin, path, n), side: 1, block: false }));
         }
+        let showQuestionReply = false;
+        if (
+          !showAnswerSend
+          && Array.isArray(map?.lines)
+          && QUESTION_RE.test(text)
+          && typeof delegation?.sessionsAtTask === "function"
+        ) {
+          const ownedQ = owningSessionTask(plugin, path, map.lines, n, { includeRecords: true });
+          if (ownedQ?.sessions?.length && !J.isDoneLine(map.lines[ownedQ.block.start]) && openQuestionAtLine(map.lines, ownedQ.block, n)) {
+            showQuestionReply = true;
+          }
+        }
+        if (showQuestionReply) {
+          builder.add(line.to, line.to, DecorationClass.widget({ widget: new QuestionReplyClass(plugin, path, n), side: 1, block: false }));
+        }
+        let showFollowUp = false;
+        const followTarget = session || (job?.sessionId ? { ...job, sid: job.sessionId } : null);
+        if (
+          n === cursorLine
+          && !showAnswerSend
+          && !showQuestionReply
+          && isBgDone
+          && !J.isDoneLine(text)
+          && followTarget
+          && typeof delegation?.canContinueSession === "function"
+          && delegation.canContinueSession(followTarget)
+        ) {
+          showFollowUp = true;
+          builder.add(line.to, line.to, DecorationClass.widget({
+            widget: new FollowUpClass(plugin, path, n, followTarget, job?.name || session?.title || ""),
+            side: 1,
+            block: false,
+          }));
+        }
         // 光标所在的段落都出委派箭头：任务行、AI 记录行（💬 / ⏱ / 🔗 回传日志）、普通段落一视同仁，
         // 顶层的 AI 记录父行也照给。RangeSetBuilder 要求按 from/side 递增加入：行尾小图标与折叠/视图切换按钮（side 1..4）
         // 紧跟标题文字同行显示，全宽进度条或后台进度块置于最后（side: 6）单独换落下一行，避免把标题小箭头挤到下一行。
-        if (n === cursorLine && !showAnswerSend && resolveKernelContext(plugin).host.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
+        if (n === cursorLine && !showAnswerSend && !showQuestionReply && !showFollowUp && resolveKernelContext(plugin).host.settings.dragGrip !== false && text.trim() && !/^\s*<!--/.test(text) && !CONT_REF_LINE_RE.test(text)) {
           builder.add(line.to, line.to, DecorationClass.widget({ widget: new GripClass(plugin, path, n, text), side: 1, block: false }));
         }
         if (prog) {

@@ -335,8 +335,19 @@ test("P0 #3 & P2 #7: canContinueSession, ReplyInboxView, replyToQuestion, taskAc
 
     const cCodex = new Element();
     inbox.row(cCodex, { path: "daily.md", agent: "codex", sid: "2222", question: "Q?" });
-    assert.equal(cCodex.all().some((e) => e.text === "回答并继续"), true, "codex inbox item now shows 回答并继续");
+    const codexBtns = cCodex.all().filter((e) => e.tag === "button").map((b) => b.text);
+    assert.equal(codexBtns.at(-1), "回答并继续", "codex inbox item places 回答并继续 at the rightmost position");
+    assert.ok(codexBtns.includes("先记下回答"), "codex inbox keeps 先记下回答 before 回答并继续");
 
+    // 1b. Missing sid recovers from jobs/taskBindings & cleans dirty wrapper titles
+    const cNoSid = new Element();
+    p.jobs.jCodexNoSid = { id: "jCodexNoSid", agent: "codex", sessionId: "2222", path: "daily.md", blockId: "ad-codex-tmp", state: "done" };
+    inbox.row(cNoSid, { path: "daily.md", agent: "codex", blockId: "ad-codex-tmp", title: "第1轮：任务：本次任务的完整载荷（含上下文与来源）：`/tmp/a.md`\n下面是被截断的摘要；两者冲突时以文件为准。\n\n整理接口", question: "用哪个？" });
+    delete p.jobs.jCodexNoSid;
+    assert.equal(cNoSid.all().filter((e) => e.tag === "button").at(-1)?.text, "回答并继续", "missing item.sid still resolves from matching job and renders 回答并继续");
+    assert.ok(cNoSid.all().some((e) => e.cls.includes("ad-inbox__meta") && e.text === "Codex · 整理接口"), "dirty round/payload wrapper prefix is cleaned from inbox title");
+
+    // 1c. submitInboxReply falls back to questionId when blockId was stripped
     const c2 = new Element();
     inbox.row(c2, { path: "daily.md", agent: "antigravity", sid: "agy-123", question: "Q?" });
     assert.equal(c2.all().some((e) => e.text === "回答并继续"), true, "antigravity ACP inbox item shows 回答并继续");

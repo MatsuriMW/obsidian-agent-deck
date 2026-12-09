@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.23.0 · 多轮追问折叠与回复信箱、项目双向镜像、项目侧栏及 Codex 幽灵会话修复（2026-12-09）
+
+- **核心改动**：升级 `USAGE_CACHE_VERSION = 41`，统一清洗 Codex 文件引用头/载荷包装与 URL `?` 误抓提问；大纲/阅读视图折叠多行后台记录与已结算问答，并补齐未答 `❓`「回复」、后台行/Pill「继续追问」、看板「派发第 N 轮」内联入口；打通项目 ↔ 日记双向镜像（兼容螺旋日程且 `DONE` 保留 `keepIds`）、未打开项目笔记 Codex/后台多轮写回、`总览 | 项目` 文件夹侧栏及 Magpie 默认模型续聊；修复回复信箱 CTA 白底白字不可见、`resolveInboxSession`/`openReplySource` 无块号回退与 `CodexDesktopRunner` 在 `turn/start` 失败时误传幽灵会话触发「聊天在这台电脑上不可用」的问题。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`145` 套全通含 `test/project-feedback-e2e.test.mjs`）、`npm run eval`、`npm run check:deploy`、`git diff --check`、真实 `codex-cli 0.164.0` 2 轮 `app-server` 续聊与 Obsidian `demo-vault` 实机 DOM/镜像/螺旋日程 E2E 全通；Windows / Linux 桌面待测。
+
 ### 1.22.0 · /btw 旁问识别隔离、回答恢复、父会话关联与跨端同步（2026-12-09）
 
 - **核心改动**：在 `prompt-text.js` / `agent-ingestors.js` / `aux-session-meta.js` 识别 3 类 `/btw` 与 Antigravity 分叉旁问，将其从任务列表/日记/同步/标题队列隔离并保留 token 与耗时；`USAGE_CACHE_VERSION` 升至 `40` 并保留 `ask`/`said` 换行，补齐 Worker `sideQuestionSids` 同步；从 Claude sidechain、`<local-command-stdout>` 与 `subLine` 恢复回答且不污染主会话 `v.lastText`；暴露 `api.getRecentQuestions`（含 `parentTitle` 与名额防饥饿），在 `ConversationModal` 增加折叠旁问抽屉，并幂等写入 `private: true` 的 `<dream.dir>/_btw-feed.md` 供移动端召回。
@@ -22,11 +27,6 @@
 
 - **核心改动**：为 Claude Code（`claude -p --resume`）与 Codex（`codex app-server` `thread/resume`）开启 `continueInApp: true` 并拦截 `remoteHost` 远端只读会话；统一已绑定任务及其 `🔗`/`❓`/`✍️`/`💬` 子行右键菜单（「继续对话（追问）」「✍️ 回复这一问…」「重新委派（新会话）」子菜单），配对未发 `✍️ 答：` 行尾新增 `SendAnswerWidget`（`.ad-answer-send`「发送并继续」+ `.is-busy` 防双击），对齐 `ReplyModal` 默认「回答并继续」；抽离 `owningSessionTask`/`resolveThreadBlockLine` 至 `src/delegation-payload.js` 并修复子行归属与编辑态实时草稿读取；同步打包设置页 `createSettingsCard({ collapsible })`/`createSubDetails` 默认折叠降噪、三语关于页架构图简化与双语 `Supported-Agents-and-Models` 快查锚点。
 - **门禁覆盖**：macOS `npm run lint`、`npm run lint:design`、`npm test`（`143` 套全通）、`npm run eval`、`npm run build`、`npm run check:deploy`、`git diff --check`、Codex `codex-cli 0.164.0` 真实 2 轮 `thread/start` → `thread/resume` 冒烟，以及 Obsidian `demo-vault` `cua-driver` 右键菜单/弹窗/行内按钮实机回归全通；Claude Code `-p --resume` 仅过 mock-CLI 单测（见未测空白）；沿用 `[skip ci]` 本机直发 Release，Windows / Linux 桌面待测。
-
-### 1.21.1 · 按条共享记忆设置降噪、按项目批量共享与自动重发布（2026-12-08）
-
-- **核心改动**：将按条共享发布按钮统一收纳进 **设置 → Dreaming → 与其他 Agent 共享记忆 → 更多设置** 折叠区，移除低频 `发布筛选受众`/`附带导出的规范笔记` 文本框与 2 条重复命令（CLI `--audience`/`--note` 仍保留）；新增 **`记忆：按项目批量共享 / 撤销共享…`**（`filterProjectShareCandidates` / `setProjectMemoryScope` / `ProjectShareBatchModal`，含 `private: true` 二次核验）与 `autoPublish` 开关（关闭时 Notice 直接提供「立即发布」「预览」一键按钮）；修复 `publishSharedMemories` 缺 `vaultPath` 返回值与三语示例/双语 Wiki 看板勾选表述误差。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`143` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check` 与 Obsidian `demo-vault` `cua-driver` + 磁盘/CLI 实机端到端全通；沿用 `[skip ci]` 本机直发 Release，Windows / Linux 桌面待测。
 
 ## 当前未测空白（待后续实机验证）
 

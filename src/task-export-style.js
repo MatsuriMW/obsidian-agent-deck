@@ -137,6 +137,7 @@ export const TASK_EXPORT_STYLE = `
   .ad-rt-badge--result { color: #746d94; border-color: #cbc6db; }
   .ad-rt-badge--summary { color: #4d725d; border-color: #bcd3c5; }
   .ad-rt-badge--question { color: #8c663f; border-color: #dec8b0; }
+  .ad-rt-badge--btw { color: #8c663f; border-color: #dec8b0; }
   .ad-rt-badge--todo { color: #965553; border-color: #dfc0be; }
   .ad-rt-prompt { width: 34%; color: #4b5563; }
   .ad-rt-sub-list {

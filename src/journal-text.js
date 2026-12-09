@@ -29,9 +29,9 @@ export function togglePinMarker(line) {
   return m ? `${s.slice(0, m.index).trimEnd()} ${PIN_MARKER} ${m[1]}` : `${s.trimEnd()} ${PIN_MARKER}`;
 }
 
-export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
-export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*\r?$/;
-export const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
+export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
+export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*\r?$/;
+export const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
 
 const TASK_KW_LEAD_RE = new RegExp(`^\\s*(?:${TASK_KWS})\\s+`, "i");
 const TASK_KW_BULLET_LEAD_RE = new RegExp(`^\\s*(?:[-*+]\\s+)?(?:${TASK_KWS})\\s+`, "i");

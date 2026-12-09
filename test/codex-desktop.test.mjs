@@ -25,9 +25,9 @@ if(m.method==='project/list'){
   result={data:mode()==='create'?[]:[{id:'proj-existing',name:'桌面测试',roots:[{path:${JSON.stringify(dir)}}]}],nextCursor:null};
 }
 if(m.method==='project/create')result={project:{id:'proj-new',name:m.params.name,roots:m.params.roots}};
-if(m.method==='thread/start'){if(m.params.model==='bad-model'){process.stdout.write(JSON.stringify({id:m.id,error:{message:'model unavailable'}})+'\\n');return}result={thread:{id:'desktop-session',projectId:m.params.projectId},model:m.params.model}}
-if(m.method==='thread/resume'){result={thread:{id:m.params.threadId},model:m.params.model}}
-if(m.method==='turn/start')result={turn:{id:'turn-1'}};
+if(m.method==='thread/start'){if(m.params.model==='bad-model'){process.stdout.write(JSON.stringify({id:m.id,error:{message:'model unavailable'}})+'\\n');return}result={thread:{id:'desktop-session',projectId:m.params.projectId},model:m.params.model||'gpt-6.2-sol'}}
+if(m.method==='thread/resume'){result={thread:{id:m.params.threadId},model:m.params.model||'gpt-6.2-sol'}}
+if(m.method==='turn/start'){if(m.params.input[0].text==='turn-fail'){process.stdout.write(JSON.stringify({id:m.id,error:{message:'turn rejected'}})+'\\n');return}result={turn:{id:'turn-1'}}}
 process.stdout.write(JSON.stringify({id:m.id,result})+'\\n');
 if(m.method==='turn/start' && m.params.input[0].text==='wait')return;
 if(m.method==='turn/start' && m.params.input[0].text==='approval'){process.stdout.write(JSON.stringify({id:999,method:'item/commandExecution/requestApproval',params:{threadId:m.params.threadId}})+'\\n');return;}
@@ -97,6 +97,15 @@ try{
  const cancel=fixture();await cancel.runner.start({prompt:'wait'});await cancel.runner.cancel();assert.equal(cancel.job.state,'cancelled');assert.equal(cancel.opened(),0);
  const missing=fixture();missing.runner.d.settings.delegate.codex.path=path.join(dir,'missing');await missing.runner.start({prompt:'x'});await missing.ended;assert.equal(missing.job.state,'error');assert.match(missing.job.error,/ENOENT/);
 
+ // Failing turn/start after thread/start must not persist sessionId or open Desktop on an unmaterialized ghost thread.
+ const turnFail=fixture();
+ await turnFail.runner.start({prompt:'turn-fail'});
+ await turnFail.ended;
+ assert.equal(turnFail.job.state,'error');
+ assert.match(turnFail.job.error,/turn rejected/);
+ assert.equal(turnFail.job.sessionId,undefined);
+ assert.equal(turnFail.opened(),0);
+
  // Follow-up resume uses thread/resume without thread/start, project/list, or thread/name/set, and preserves conversation.
  const startBefore=count('thread/start'), resumeListBefore=count('project/list'), nameBefore=count('thread/name/set');
  const follow=fixture();
@@ -122,6 +131,26 @@ try{
  assert.match(followErrJob.error,/审批/);
  assert.ok(!followErrJob.error.includes('首轮'),`follow-up approval error should not say 首轮: ${followErrJob.error}`);
  assert.equal(followErrJob.desktopError,undefined);
+
+ // Explicit empty model/effort (Magpie / follow native default) clears stale job.model and omits config on empty effort.
+ const magpieResume = fixture({ model: 'gpt-6.1-sol' });
+ magpieResume.job.effort = '';
+ await magpieResume.runner.start({ sessionId: 'existing-thread', prompt: '按 Magpie 默认模型继续', model: '', effort: '' });
+ await magpieResume.ended;
+ assert.equal(magpieResume.job.state, 'done');
+ const magpieResumeReq = all().filter((x) => x.method === 'thread/resume').pop();
+ assert.equal('model' in magpieResumeReq.params, false, 'thread/resume omits model when model:"" overrides stale job.model');
+ const magpieFollowTurn = all().filter((x) => x.method === 'turn/start').pop();
+ assert.equal('model' in magpieFollowTurn.params, false, 'turn/start omits model when model:"" is passed');
+
+ const magpieStart = fixture({ model: 'gpt-6.1-sol' });
+ magpieStart.job.effort = '';
+ await magpieStart.runner.start({ prompt: '按本机默认启动', model: '', effort: '' });
+ await magpieStart.ended;
+ assert.equal(magpieStart.job.state, 'done');
+ const magpieStartReq = all().filter((x) => x.method === 'thread/start').pop();
+ assert.equal('model' in magpieStartReq.params, false, 'thread/start omits model when model:""');
+ assert.equal('config' in magpieStartReq.params, false, 'thread/start omits config when effort:""');
 
  console.log('PASS Codex Desktop: persisted session, model/effort, response, desktop handoff, project group attach/reuse/create/skip, follow-up thread/resume, no fallback on model/connection failure');
 }finally{rmDirSafe(dir)}

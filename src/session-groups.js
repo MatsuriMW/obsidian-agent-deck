@@ -286,6 +286,95 @@ export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxC
   };
 }
 
+/**
+ * Build a Codex-Desktop-style project folder tree merging live, recent, active jobs,
+ * and registered `projectFolders` (including 0-session and 1-session folders).
+ */
+export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
+  jobs = {},
+  projectFolders = {},
+  agentEnabled = () => true,
+  now = Date.now(),
+  defaultLimit = 8,
+} = {}) {
+  const byKey = new Map();
+  const addRow = (s) => {
+    if (!s || !s.sid) return;
+    const key = `${s.agent || ""}:${s.sid}`;
+    const prev = byKey.get(key);
+    byKey.set(key, prev ? { ...prev, ...s } : s);
+  };
+  for (const s of recentSessions || []) addRow(s);
+  for (const s of liveSessions || []) addRow(s);
+
+  const groups = buildProjectGroups([...byKey.values()], { jobs, agentEnabled, now });
+  const byPathKey = new Map();
+  const byNameLower = new Map();
+  for (const g of groups) {
+    if (g.isStandalone) continue;
+    for (const c of g.cwds || []) {
+      const root = normalizeProjectRoot(c) || c;
+      const pk = root ? pathKey(root) : "";
+      if (pk && !byPathKey.has(pk)) byPathKey.set(pk, g);
+    }
+    const nm = String(g.rawBaseName || g.name || "").trim().toLowerCase();
+    if (nm && !g.remoteHost && !byNameLower.has(nm)) byNameLower.set(nm, g);
+  }
+
+  for (const [rawName, rawFolder] of Object.entries(projectFolders || {})) {
+    const name = String(rawName || "").trim();
+    const folder = String(rawFolder || "").trim();
+    if (!name || !folder) continue;
+    const normRoot = normalizeProjectRoot(folder) || folder;
+    const pk = normRoot ? pathKey(normRoot) : "";
+    const hit = (pk && byPathKey.get(pk)) || byNameLower.get(name.toLowerCase()) || null;
+    if (hit) {
+      hit.registered = true;
+      if (pk && !hit.cwds.some((c) => pathKey(normalizeProjectRoot(c) || c) === pk)) {
+        hit.cwds.unshift(folder);
+      }
+      hit.cwd = hit.cwds[0] || folder;
+    } else {
+      groups.push({
+        id: name,
+        name,
+        rawBaseName: name,
+        remoteHost: "",
+        isStandalone: false,
+        cwd: folder,
+        cwds: [folder],
+        agents: [],
+        sessions: [],
+        activeJobIds: [],
+        latestAt: 0,
+        registered: true,
+        counts: { running: 0, waiting: 0, attention: 0, error: 0, limit: 0, queued: 0, total: 0 },
+      });
+    }
+  }
+
+  for (const g of groups) {
+    g.cwd = g.cwd || g.cwds[0] || "";
+    g.totalCount = g.sessions.length;
+    g.defaultLimit = defaultLimit;
+    g.registered = Boolean(g.registered);
+  }
+
+  groups.sort((a, b) => {
+    if (a.isStandalone !== b.isStandalone) return a.isStandalone ? 1 : -1;
+    const att = (b.counts.attention > 0 ? 1 : 0) - (a.counts.attention > 0 ? 1 : 0);
+    if (att) return att;
+    const run = (b.counts.running > 0 ? 1 : 0) - (a.counts.running > 0 ? 1 : 0);
+    if (run) return run;
+    const wait = (b.counts.waiting > 0 ? 1 : 0) - (a.counts.waiting > 0 ? 1 : 0);
+    if (wait) return wait;
+    const has = (b.sessions.length > 0 ? 1 : 0) - (a.sessions.length > 0 ? 1 : 0);
+    if (has) return has;
+    return (b.latestAt || 0) - (a.latestAt || 0) || a.name.localeCompare(b.name, "zh");
+  });
+  return groups;
+}
+
 export function resolveRoleAgent(
   preferredAgent,
   { availableAgents = [], limitAgents = new Set(), uninstalledAgents = new Set(), usageCounts = null, fallbackAgent = "" } = {},

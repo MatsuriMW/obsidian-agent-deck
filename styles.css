@@ -1,10 +1,12 @@
-/* Agent Deck 1.22.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.23.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
 .ad-settings,
 .ad-modal,
 .ad-review,
+.ad-inbox,
+.ad-memory-board,
 .ad-mem-graph {
   --ad-radius: 14px;
   --ad-radius-sm: 10px;
@@ -39,13 +41,15 @@
 .ad-view,
 .ad-settings,
 .ad-modal,
+.ad-inbox,
+.ad-memory-board,
 .ad-mem-graph {
   text-align: left;
 }
-:is(.ad-view, .ad-modal) :is(input, select, textarea) {
+:is(.ad-view, .ad-modal, .ad-inbox, .ad-memory-board) :is(input, select, textarea) {
   text-align: left;
 }
-:is(.ad-settings, .ad-review) :is(button, input, select, textarea, summary):focus-visible {
+:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 3px;
 }
@@ -154,16 +158,16 @@ button.ad-btn {
 }
 :is(.ad-btn, button.ad-btn).ad-btn--cta,
 :is(.ad-btn, button.ad-btn).mod-cta {
-  background: var(--ad-accent);
-  color: var(--text-on-accent);
+  background: var(--ad-accent, var(--interactive-accent, #746d94));
+  color: var(--text-on-accent, #fff);
   border-color: transparent;
 }
 :is(.ad-btn, button.ad-btn).ad-btn--cta:hover {
   filter: brightness(1.05);
-  background: var(--ad-accent);
+  background: var(--ad-accent, var(--interactive-accent, #746d94));
 }
 :is(.ad-btn, button.ad-btn).mod-cta:hover {
-  background: color-mix(in srgb, var(--ad-accent) 88%, #000);
+  background: color-mix(in srgb, var(--ad-accent, var(--interactive-accent, #746d94)) 88%, #000);
 }
 :is(.ad-btn, button.ad-btn).ad-btn--delegate {
   position: relative;
@@ -511,7 +515,7 @@ details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head, su
 }
 
 /* src/styles/base/pills.css */
-:is(.ad-view, .ad-settings, .ad-modal, .ad-review, .ad-mem-graph, .ad-memory-board, .ad-pill, .ad-cont-badge, .ad-round-badge, .ad-mem-anchor, .ad-record-table-wrap, .ad-board-wrap) {
+:is(.ad-view, .ad-settings, .ad-modal, .ad-review, .ad-inbox, .ad-mem-graph, .ad-memory-board, .ad-pill, .ad-cont-badge, .ad-round-badge, .ad-mem-anchor, .ad-record-table-wrap, .ad-board-wrap) {
   --ad-pill-radius: 999px;
   --ad-pill-ink-mix: 52%;
   --ad-pill-bg-mix: 6%;
@@ -2407,6 +2411,66 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
   flex-direction: column;
   gap: 6px;
 }
+.ad-view .ad-modebar {
+  display: flex;
+  align-items: center;
+  padding: 0 2px 6px;
+}
+.ad-view .ad-modebar .ad-modebar__seg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.ad-view .ad-modebar .ad-modebar__btn {
+  justify-content: center;
+  text-align: center;
+}
+.ad-view .ad-projlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ad-view .ad-projfolder .ad-projgroup__toggle {
+  gap: 4px;
+}
+.ad-view .ad-projfolder .ad-projgroup__name {
+  flex: 1 1 auto;
+  min-width: 48px;
+}
+.ad-view .ad-projfolder .ad-projgroup__agents {
+  display: none;
+}
+.ad-view .ad-projfolder .ad-projgroup__actions {
+  gap: 2px;
+}
+.ad-view .ad-projfolder .ad-projfolder__ico {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ad-muted);
+}
+.ad-view .ad-projfolder .ad-projfolder__ico svg {
+  width: 13px;
+  height: 13px;
+}
+.ad-view .ad-projfolder .ad-projfolder__count {
+  font-size: 10px;
+  color: var(--ad-faint);
+  font-variant-numeric: tabular-nums;
+  padding: 0 3px;
+}
+.ad-view .ad-projfolder .ad-projfolder__empty {
+  font-size: 11px;
+  color: var(--ad-muted);
+  padding: 4px 2px;
+  text-align: left;
+}
+.ad-view .ad-projfolder .ad-projfolder__more {
+  align-self: flex-start;
+  font-size: 11px;
+  color: var(--ad-accent);
+  padding: 2px 4px;
+}
 .ad-view .ad-ambient-group {
   opacity: 0.88;
 }
@@ -2718,6 +2782,27 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
 .ad-pill .ad-pill__open {
   font-size: 11px;
   color: color-mix(in srgb, var(--ad-agent, var(--text-muted)) var(--ad-pill-ink-mix), var(--text-muted));
+}
+.ad-pill .ad-pill__reply {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  margin-right: 2px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ad-pill .ad-pill__reply:hover {
+  background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+}
+.ad-pill .ad-pill__reply:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
 }
 .markdown-source-view.mod-cm6 .ad-pill {
   height: 20px;
@@ -3647,6 +3732,14 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
+.markdown-rendered .ad-record-multiline-clamped > :not(:first-child) {
+  display: none;
+}
+.markdown-rendered .ad-record-multiline-clamped > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ad-record-hidden,
 .ad-block-id-hidden {
   display: none !important;
@@ -3842,6 +3935,10 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-record-table-wrap .ad-rt-tl-item--subagent {
   --ad-rt-tone: var(--ad-good, #6f8f7c);
 }
+.ad-record-table-wrap .ad-rt-badge--btw,
+.ad-record-table-wrap .ad-rt-tl-item--btw {
+  --ad-rt-tone: var(--ad-warn, #a9845f);
+}
 .ad-record-table-wrap .ad-rt-row,
 .ad-record-table-wrap .ad-rt-footer-item,
 .ad-record-table-wrap .ad-rt-tl-item {
@@ -3925,7 +4022,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-family: var(--font-interface);
   font-size: 10.5px;
 }
-.ad-record-table-wrap .ad-rt-badge:is(.ad-rt-badge--result, .ad-rt-badge--summary, .ad-rt-badge--question, .ad-rt-badge--todo, .ad-rt-badge--subagent) {
+.ad-record-table-wrap .ad-rt-badge:is(.ad-rt-badge--result, .ad-rt-badge--summary, .ad-rt-badge--question, .ad-rt-badge--todo, .ad-rt-badge--subagent, .ad-rt-badge--btw) {
   color: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-ink-mix), var(--text-muted));
   border-color: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-bd-mix), var(--background-modifier-border));
   background: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-bg-mix), var(--background-primary));
@@ -7448,6 +7545,13 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-inbox .ad-inbox__input {
   width: 100%;
   min-height: 48px;
+  padding: 6px 8px;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-ctrl-radius, 8px);
+  background: var(--background-primary);
+  color: var(--ad-ink);
+  font-size: 12px;
+  line-height: 1.5;
   resize: vertical;
 }
 .ad-inbox .ad-inbox__actions {

@@ -129,18 +129,18 @@ button.ad-btn {
   /* Obsidian 默认 .mod-cta 过于鲜艳，统一收束为插件柔和强调色 */
   &.ad-btn--cta,
   &.mod-cta {
-    background: var(--ad-accent);
-    color: var(--text-on-accent);
+    background: var(--ad-accent, var(--interactive-accent, #746d94));
+    color: var(--text-on-accent, #fff);
     border-color: transparent;
   }
 
   &.ad-btn--cta:hover {
     filter: brightness(1.05);
-    background: var(--ad-accent);
+    background: var(--ad-accent, var(--interactive-accent, #746d94));
   }
 
   &.mod-cta:hover {
-    background: color-mix(in srgb, var(--ad-accent) 88%, #000);
+    background: color-mix(in srgb, var(--ad-accent, var(--interactive-accent, #746d94)) 88%, #000);
   }
 
   /* 委派发送按钮：点击进入 .is-busy 时触发左侧填充扫光 */

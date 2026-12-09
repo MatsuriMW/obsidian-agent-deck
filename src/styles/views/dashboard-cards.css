@@ -975,6 +975,83 @@
     }
   }
 
+  /* ---------- 4c. 侧栏模式切换与 Codex 风格项目文件夹视图 ---------- */
+
+  & .ad-modebar {
+    display: flex;
+    align-items: center;
+    padding: 0 2px 6px;
+
+    & .ad-modebar__seg {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    & .ad-modebar__btn {
+      justify-content: center;
+      text-align: center;
+    }
+  }
+
+  & .ad-projlist {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  & .ad-projfolder {
+    & .ad-projgroup__toggle {
+      gap: 4px;
+    }
+
+    & .ad-projgroup__name {
+      flex: 1 1 auto;
+      min-width: 48px;
+    }
+
+    & .ad-projgroup__agents {
+      display: none;
+    }
+
+    & .ad-projgroup__actions {
+      gap: 2px;
+    }
+
+    & .ad-projfolder__ico {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      color: var(--ad-muted);
+
+      & svg {
+        width: 13px;
+        height: 13px;
+      }
+    }
+
+    & .ad-projfolder__count {
+      font-size: 10px;
+      color: var(--ad-faint);
+      font-variant-numeric: tabular-nums;
+      padding: 0 3px;
+    }
+
+    & .ad-projfolder__empty {
+      font-size: 11px;
+      color: var(--ad-muted);
+      padding: 4px 2px;
+      text-align: left;
+    }
+
+    & .ad-projfolder__more {
+      align-self: flex-start;
+      font-size: 11px;
+      color: var(--ad-accent);
+      padding: 2px 4px;
+    }
+  }
+
   & .ad-ambient-group {
     opacity: 0.88;
   }

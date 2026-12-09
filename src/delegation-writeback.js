@@ -1,6 +1,7 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
 import * as J from "./journal.js";
-import { AGENTS, clamp, truncate } from "./constants.js";
+import { AGENTS, clamp, journalPath, truncate } from "./constants.js";
+import { readJournalLayout } from "./journal-layout.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { openSession } from "./session-launcher.js";
 import { readConversation } from "./conversation.js";
@@ -8,12 +9,14 @@ import { updateNote } from "./note-updates.js";
 import { lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-replies.js";
 import { inboxAdd } from "./reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
-import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds } from "./background-output.js";
+import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds, backgroundQuestion } from "./background-output.js";
+import { cleanUserPrompt, isPayloadWrapperPrompt } from "./prompt-text.js";
 import { blockAt, blockTitle, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
 import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { buildSessionBtwList } from "./recent-questions.js";
 
 export function recordDeliveredJobMemories(delegator, job) {
   if (!job.contextStats?.memoryIds?.length || job.contextStats.memoryDelivered) return;
@@ -39,7 +42,12 @@ export function handleDelegatorSession(delegator, job, sid) {
     delegator.saveJobs();
   }
   job.state = job.handoff ? "bound" : "running";
-  resolveKernelContext(delegator.plugin).delegation.markBound?.(sid);
+  resolveKernelContext(delegator.plugin).delegation.markBound?.(
+    sid,
+    job.blockId || "",
+    job.name ? J.workKey(job.name) : "",
+    job.noteDispatch && !job.handoff ? { noteDispatch: true } : null,
+  );
   resolveKernelContext(delegator.plugin).delegation.flyFromAgent?.(job);
   delegator.saveJobs();
   if (!job.openedDestination && !job.handoff && job.destination === "desktop") {
@@ -50,6 +58,33 @@ export function handleDelegatorSession(delegator, job, sid) {
   job.linkWritten = true;
   job._linkPromise = delegator.writeLink(job, sid).catch((e) => console.error("[agent-deck] writeLink", e));
   delegator.refreshUI();
+}
+
+export async function ensureJournalMirrorForJob(delegator, job) {
+  if (!job?.noteDispatch || job.handoff || !job.path || !job.blockId) return false;
+  if (delegator.settings?.noteDispatchMirror === false || delegator.settings?.noteDispatchJournal === true) return false;
+  if (!job.scheduledAt && delegator.settings?.journalAutoWrite === false) return false;
+  const ctx = resolveKernelContext(delegator.plugin);
+  const app = ctx.host?.app;
+  if (!app?.vault) return false;
+  let todayPath = "";
+  try { todayPath = journalPath(app, delegator.settings); } catch { todayPath = ""; }
+  if (!todayPath || todayPath === job.path) return false;
+  const todayFile = app.vault.getAbstractFileByPath(todayPath);
+  if (!todayFile || todayFile.extension !== "md") return false;
+  let mirrored = false;
+  await updateNote(delegator.plugin, todayPath, (text) => {
+    let insertAt = -1;
+    try { insertAt = readJournalLayout(text)?.sections?.active?.end ?? -1; } catch { insertAt = -1; }
+    const res = J.insertMirrorLine(text, { target: job.path, blockId: job.blockId, insertAt });
+    if (res.line >= 0) mirrored = true;
+    return res.text;
+  });
+  if (mirrored && !job.mirrored) {
+    job.mirrored = true;
+    delegator.saveJobs();
+  }
+  return mirrored;
 }
 
 export async function writeDelegationLink(delegator, job, sid) {
@@ -85,6 +120,7 @@ export async function writeDelegationLink(delegator, job, sid) {
     return lines.join(eol);
   });
   delegator.saveJobs();
+  await ensureJournalMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror journal skipped", e?.message || e));
 }
 
 export async function handleDelegatorDone(delegator, job) {
@@ -154,12 +190,19 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
     await delegator.captureQuestion(job, rounds.at(-1)?.said || job.result || "");
     return;
   }
-  const messages = job.conversation?.length ? job.conversation : await readConversation(delegator.plugin, job);
   const offset = Number(job.roundOffset) || 0;
-  const full = backgroundRounds(messages).map((r) => (offset ? { ...r, n: r.n + offset } : r));
+  const localFull = job.conversation?.length
+    ? backgroundRounds(job.conversation).map((r) => (offset ? { ...r, n: r.n + offset } : r))
+    : [];
+  const needsDisk = pending.some((round) => !localFull.some((item) => item.n === (round.n || 1) && item.said));
+  const diskFull = needsDisk
+    ? backgroundRounds((await readConversation(delegator.plugin, job)) || [])
+    : [];
   const prepared = [];
   for (const round of pending) {
-    const original = full.find(item => item.n === (round.n || 1));
+    const rn = round.n || 1;
+    const original = localFull.find((item) => item.n === rn && item.said)
+      || diskFull.find((item) => item.n === rn && item.said);
     const complete = original?.said ? { ...round, ask: original.ask, said: original.said } : round;
     prepared.push({ ...complete, replyText: await saveBackgroundAnswer(delegator.plugin, job, complete) });
   }
@@ -171,7 +214,8 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
       let cur = norm;
       for (const round of prepared) cur = clearBackgroundPending(cur, job, round.n || 1);
       synced = J.syncSessionEntry(cur, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
-        key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt });
+        key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt,
+        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null });
       return synced.text;
     });
   });
@@ -202,7 +246,20 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
     );
     return delegator.writeBackgroundResult(job, rounds);
   }
-  const rounds = scannedRounds || (convRounds.length > (meta?.rounds?.length || 0) ? convRounds : meta?.rounds?.length ? meta.rounds : [{ n: 1 + offset, at: job.startedAt, ask: "", said: raw }]);
+  const rawRounds = scannedRounds || (convRounds.length > (meta?.rounds?.length || 0) ? convRounds : meta?.rounds?.length ? meta.rounds : [{ n: 1 + offset, at: job.startedAt, ask: "", said: raw }]);
+  const promptHead = String(job.prompt || "").trim().slice(0, 60);
+  const cleanPromptHead = cleanUserPrompt(job.prompt || "").trim().slice(0, 60);
+  const rounds = rawRounds.map((r, idx) => {
+    const rn = r?.n || idx + 1;
+    if (!r || rn !== 1 || !job.question) return r;
+    const askTrim = String(r.ask || "").trim();
+    const isWrapper = isPayloadWrapperPrompt(askTrim)
+      || (promptHead.length >= 20 && askTrim.startsWith(promptHead))
+      || (cleanPromptHead.length >= 6 && askTrim.startsWith(cleanPromptHead));
+    if (!isWrapper) return r;
+    const cleanAsk = backgroundQuestion(job, r);
+    return cleanAsk ? { ...r, ask: cleanAsk } : r;
+  });
   let synced;
   await updateNote(delegator.plugin, job.path, text => {
     if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false) return text;
@@ -215,7 +272,12 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
         sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "", key: J.workKey(job.name || ""),
         said: J.oneSentenceConclusion(raw, clamp(Number(delegator.settings.resultMax) || 120, 40, 2000)),
         rounds,
-        taskTodo: job.agent === "claude" && meta ? meta.todo : null, ensureId: true,
+        sideBtw: job.sessionId ? buildSessionBtwList(delegator.plugin, job.sessionId, { settledOnly: true }) : [],
+        taskTodo: job.agent === "claude" && meta ? meta.todo : null,
+        codeMax: Number(delegator.settings.conclusionMaxCode) || 90,
+        qaMax: Number(delegator.settings.conclusionMaxQA) || 200,
+        ensureId: true,
+        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
       });
       return synced.text;
     });

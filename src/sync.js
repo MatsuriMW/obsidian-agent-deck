@@ -15,6 +15,7 @@ import { isMarkdownView } from "./host-bridge.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
+import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
 import { detectEol, normalizeEol, restoreEol, splitLines } from "./platform.js";
 
@@ -38,6 +39,8 @@ export class JournalSync {
     this._mergeAt = new Map();
     this._lastPolishErr = "";
     this._lastPolishErrAt = 0;
+    this._closedNoteSig = new Map();
+    this._pendingBgWrites = null;
   }
 
   get usage() { return this.p.usage; }
@@ -185,6 +188,55 @@ export class JournalSync {
     return false;
   }
 
+  mirroredBlockIds(todayText = "") {
+    const ids = new Set();
+    for (const job of Object.values(this.p?.jobs || {})) {
+      if (job?.mirrored && job.blockId) ids.add(job.blockId);
+    }
+    for (const daySt of Object.values(this.cfg?.autoLogState || {})) {
+      for (const rec of Object.values(daySt || {})) {
+        if ((rec?.crossDayLinked || rec?.projectMirrored) && rec.blockId) ids.add(rec.blockId);
+      }
+    }
+    if (todayText) {
+      const lines = normalizeEol(todayText).split("\n");
+      const fenced = J.fencedLines(lines);
+      for (let i = 0; i < lines.length; i++) {
+        if (fenced.has(i)) continue;
+        const ref = J.parseMirrorRef(lines[i]);
+        if (ref?.blockId) ids.add(ref.blockId);
+      }
+    }
+    return ids;
+  }
+
+  trackedClosedNoteEntries(visitedPaths = new Set()) {
+    const byPath = new Map();
+    const add = (notePath, sid) => {
+      if (!notePath || !sid || visitedPaths.has(notePath)) return;
+      let set = byPath.get(notePath);
+      if (!set) byPath.set(notePath, set = new Set());
+      set.add(sid);
+    };
+    for (const job of Object.values(this.p?.jobs || {})) {
+      if (job?.path && job.sessionId && job.linkWritten !== false) add(job.path, job.sessionId);
+    }
+    for (const binding of Object.values(this.cfg?.taskBindings || {})) {
+      if (binding?.path && binding.sid) add(binding.path, binding.sid);
+    }
+    return byPath;
+  }
+
+  closedNoteSignature(sids, bgBySid) {
+    return [...sids].sort().map((sid) => {
+      const m = this.usage?.meta?.get?.(sid);
+      const bg = bgBySid.get(sid);
+      if (!m && !bg) return "";
+      const roundsLen = Array.isArray(m?.rounds) ? m.rounds.length : 0;
+      return `${sid}:${m?.state || ""}:${roundsLen}:${m?.lastAt || 0}:${this.archived(sid) ? 1 : 0}:${bg?.state || ""}:${bg?.resultWritten ? 1 : 0}`;
+    }).filter(Boolean).join("|");
+  }
+
   async run({ force = false } = {}) {
     if (this._stopped) return;
     if (this._running) {
@@ -195,55 +247,100 @@ export class JournalSync {
     if (!force && Date.now() - this._at < 8000) return;
     this._at = Date.now();
     if (this.cfg.journalSync === false || this.cfg.journalAutoWrite === false) return;
-    this._running = this.syncNotes();
+    this._running = this.syncNotes({ force });
     try { return await this._running; }
     finally { this._running = null; }
   }
 
-  transformNoteText(text, taskIds = new Map()) {
+  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null } = {}) {
     let next = text;
     this._reopenedInPass = false;
     this._stateDirtyInPass = false;
-    if (this.cfg.resultBack !== false) next = this.results(next, taskIds);
-    if (this.cfg.agentKw !== false) next = this.keywords(next);
+    if (this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds);
+    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds);
     const stateDirty = Boolean(this._reopenedInPass || this._stateDirtyInPass);
-    if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds);
+    if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds);
     if (this.cfg.kidBlocks !== false) {
       next = this.spawnAll(next);
       next = this.subsIntoAll(next);
       next = this.sides(next);
     }
     next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
-    next = safeTopRule(J.cleanCompletedIdentifiers(next));
+    next = J.cleanCompletedIdentifiers(next, new Set(), keepIds);
+    if (isJournal) next = safeTopRule(next);
     return { next, stateDirty };
   }
 
-  async syncNotes() {
+  async syncNotes({ force = false } = {}) {
     let updated = false;
     let stateDirty = false;
     try {
-      for (const view of this.openViews()) {
+      const open = this.openViews();
+      const todayFile = this.todayJournal();
+      const todayPath = todayFile?.path || "";
+      const openToday = todayPath ? open.find((v) => v.file.path === todayPath) : null;
+      let todayText = openToday ? openToday.editor.cm.state.doc.toString() : "";
+      if (!todayText && todayFile) {
+        try { todayText = await this.p.readNote(todayPath); } catch { todayText = ""; }
+      }
+      const keepIds = this.mirroredBlockIds(todayText);
+      const visited = new Set();
+
+      for (const view of open) {
         const cm = view.editor.cm;
         if (!cm || !cm.dom.isConnected || cm.composing) continue;
+        visited.add(view.file.path);
         const text = cm.state.doc.toString();
         const taskIds = this.cfg.resultBack !== false ? await this.prepareTaskIds(text) : new Map();
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
-        const res = this.transformNoteText(text, taskIds);
+        const res = this.transformNoteText(text, taskIds, { isJournal: view.file.path === todayPath, keepIds });
         if (res.stateDirty) stateDirty = true;
         if (res.next !== text && this.replace(view, text, res.next)) updated = true;
       }
-      const file = this.todayJournal();
-      if (file && !this.isOpen(file)) {
+      if (todayFile && !visited.has(todayPath)) {
+        visited.add(todayPath);
         // 今天的日记没开着也要跟上：客户端里归档了，这边照样记 DONE
         const taskIds = this.p.taskBlockId && this.cfg.resultBack !== false
-          ? await this.prepareTaskIds(await this.p.readNote(file.path)) : new Map();
-        await updateNote(this.p, file.path, text => {
+          ? await this.prepareTaskIds(todayText || await this.p.readNote(todayPath)) : new Map();
+        await updateNote(this.p, todayPath, text => {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-          const res = this.transformNoteText(text, taskIds);
+          const res = this.transformNoteText(text, taskIds, { isJournal: true, keepIds });
           if (res.stateDirty) stateDirty = true;
           if (res.next !== text) updated = true;
           return res.next;
         });
+      }
+      const bgBySid = new Map(Object.values(this.p.jobs || {}).filter((j) => j?.destination === "background" && j.sessionId).map((j) => [j.sessionId, j]));
+      for (const [notePath, sids] of this.trackedClosedNoteEntries(visited)) {
+        if (this.cfg.journalAutoWrite === false || this._stopped) break;
+        const file = this.p.app.vault.getAbstractFileByPath(notePath);
+        if (!file || file.extension !== "md") continue;
+        const sig = this.closedNoteSignature(sids, bgBySid);
+        if (!sig) continue;
+        if (!force && this._closedNoteSig.get(notePath) === sig) continue;
+        const raw = await this.p.readNote(notePath);
+        const taskIds = this.p.taskBlockId && this.cfg.resultBack !== false ? await this.prepareTaskIds(raw) : new Map();
+        const pendingBg = [];
+        this._pendingBgWrites = pendingBg;
+        try {
+          await updateNote(this.p, notePath, (text) => {
+            if (this.cfg.journalAutoWrite === false || this._stopped) return text;
+            const res = this.transformNoteText(text, taskIds, { isJournal: false, keepIds });
+            if (res.stateDirty) stateDirty = true;
+            if (res.next !== text) updated = true;
+            return res.next;
+          });
+          if (pendingBg.length) {
+            const results = await Promise.allSettled(pendingBg);
+            if (results.some((r) => r.status === "rejected")) {
+              this._closedNoteSig.delete(notePath);
+              continue;
+            }
+          }
+          this._closedNoteSig.set(notePath, sig);
+        } finally {
+          this._pendingBgWrites = null;
+        }
       }
       if (stateDirty) this.p.saveSettings?.().catch?.(() => {});
     } catch (e) {
@@ -315,7 +412,7 @@ export class JournalSync {
     return ids;
   }
 
-  results(text, taskIds = new Map()) {
+  results(text, taskIds = new Map(), keepIds = null) {
     const targets = new Map(); // sid -> { blockId, key }
     for (const line of String(text || "").split(/\r?\n/)) {
       const k = J.parseLink(line);
@@ -344,8 +441,11 @@ export class JournalSync {
         if (["starting", "running", "needs-approval"].includes(background.state)) continue;
         const rounds = m.rounds || [];
         const completed = ["wait", "quiet"].includes(m.state) || this.archived(sid) ? rounds : rounds.slice(0, -1);
-        if (completed.length) this.p.delegator?.writeResult(background, { rounds: completed })
-          .catch(error => console.info("[agent-deck] background result pending", error.message));
+        if (completed.length && this.p.delegator) {
+          const pWrite = this.p.delegator.writeResult(background, { rounds: completed });
+          if (this._pendingBgWrites) this._pendingBgWrites.push(pWrite);
+          pWrite.catch(error => console.info("[agent-deck] background result pending", error.message));
+        }
         continue;
       }
       const waiting = m.state === "wait" || m.state === "quiet";
@@ -355,25 +455,28 @@ export class JournalSync {
       const first = seen[sid] == null;
       // 第一次接入只补最近几轮；之后只补当天产生的轮次，之前的历史不再重复写进来
       const rounds = trackedRounds(allRounds, { first, since: todayStart, max: this.cfg.autoLogFirstRounds });
+      const mainRounds = rounds.filter((r) => !r.isBtw);
+      const sideBtw = buildSessionBtwList(this.p, sid, { settledOnly: true, sinceMs: first ? 0 : todayStart });
       if (first) seen[sid] = Date.now();
-      if (allRounds.length && !rounds.length) continue;
+      if (allRounds.length && !mainRounds.length && !sideBtw.length) continue;
       const said = String(m.lastText || "").trim();
+      const effectiveSaid = rounds.at(-1)?.isBtw ? (mainRounds.at(-1)?.said || "") : said;
       let summary = "";
       if (waiting || isDone) {
-        if (rounds.length) {
-          const lastRound = rounds[rounds.length - 1];
-          if (lastRound && (lastRound.said || said)) {
-            this.queueRefineTurn(sid, lastRound, lastRound.said || said);
-            summary = lastRound.summary || J.oneSentenceConclusion(lastRound.said || said, this.cfg.resultMax || 90);
+        if (mainRounds.length) {
+          const lastRound = mainRounds[mainRounds.length - 1];
+          if (lastRound && (lastRound.said || effectiveSaid)) {
+            this.queueRefineTurn(sid, lastRound, lastRound.said || effectiveSaid);
+            summary = lastRound.summary || J.oneSentenceConclusion(lastRound.said || effectiveSaid, this.cfg.resultMax || 90);
           }
-        } else if (said) {
-          summary = J.oneSentenceConclusion(said, this.cfg.resultMax || 90);
+        } else if (effectiveSaid) {
+          summary = J.oneSentenceConclusion(effectiveSaid, this.cfg.resultMax || 90);
         }
       }
-      const completed = ((waiting || isDone) ? rounds : rounds.slice(0, -1)).filter(r => !this._polishing.has(r));
-      if (rounds.at(-1) && this._polishing.has(rounds.at(-1))) summary = "";
-      const taskTodo = m.agent === "claude" && (waiting || isDone) && completed.at(-1) === rounds.at(-1) ? (m.todo || null) : null;
-      if (!summary && !taskTodo && !completed.length) continue;
+      const completed = ((waiting || isDone) ? mainRounds : mainRounds.slice(0, -1)).filter(r => !this._polishing.has(r));
+      if (mainRounds.at(-1) && this._polishing.has(mainRounds.at(-1))) summary = "";
+      const taskTodo = m.agent === "claude" && (waiting || isDone) && completed.at(-1) === mainRounds.at(-1) ? (m.todo || null) : null;
+      if (!summary && !taskTodo && !completed.length && !sideBtw.length) continue;
       this.queueMerge(sid, completed);
       const synced = J.syncSessionEntry(out, {
         granularity: this.cfg.autoLogGranularity,
@@ -385,10 +488,12 @@ export class JournalSync {
         key: info.key || (daySt[sid] && daySt[sid].key) || "",
         said: summary,
         rounds: completed,
+        sideBtw,
         taskTodo,
         codeMax: Number(this.cfg.conclusionMaxCode) || 90,
         qaMax: Number(this.cfg.conclusionMaxQA) || 200,
         ensureId: true,
+        keepIds,
       });
       out = synced.text;
       if (synced.blockId && daySt[sid]) daySt[sid].blockId = synced.blockId;
@@ -397,7 +502,7 @@ export class JournalSync {
   }
 
   // 关键词跟着会话走：只在 DOING 和中间态之间切，你改成别的就不碰
-  keywords(text) {
+  keywords(text, keepIds = null) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     // Split once: this used to split the whole note for every line, so a long
@@ -475,7 +580,7 @@ export class JournalSync {
         autoByLine ||= this.autoEntriesByLine(norm, norm.split("\n"));
         const autoEntries = autoByLine.get(n) || [];
         if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
-          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries).split("\n");
+          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds).split("\n");
         }
         continue;
       }
@@ -511,7 +616,7 @@ export class JournalSync {
     }
     let out = ls.join("\n");
     if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor);
-    const cleaned = J.cleanCompletedIdentifiers(out);
+    const cleaned = J.cleanCompletedIdentifiers(out, new Set(), keepIds);
     return restoreEol(cleaned, eol);
   }
 
@@ -644,7 +749,7 @@ export class JournalSync {
   }
 
   // 所有关联会话归档后，写入 DONE 与已知时段，保留会话链接。
-  finish(text, sid, linkAt, allSids = null, autoEntries = []) {
+  finish(text, sid, linkAt, allSids = null, autoEntries = [], keepIds = null) {
     const eol = detectEol(text);
     const lines = normalizeEol(text).split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
@@ -670,7 +775,7 @@ export class JournalSync {
         doneRounds: Array.isArray(meta?.rounds) ? meta.rounds.length : 0,
       });
     }
-    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"));
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
     return restoreEol(cleaned, eol);
   }
 

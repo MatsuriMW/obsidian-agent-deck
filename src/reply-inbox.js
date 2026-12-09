@@ -1,7 +1,43 @@
 // 回复信箱的纯逻辑：谁还没答、怎么去重、怎么排序、怎么核对。
 // 存的是"注册表"（settings.replyInbox），渲染前回笔记核对一遍，旧条目不会永久赖着。
+import { truncate } from "./constants.js";
 import { blockIdOf } from "./journal.js";
+import { cleanUserPrompt } from "./prompt-text.js";
 import { parseThread, pendingQuestion } from "./thread-replies.js";
+
+const ROUND_PREFIX_RE = /^(?:第\s*\d+\s*轮|Round\s+\d+)[：:]\s*/i;
+const TASK_PREFIX_RE = /^任务[：:]\s*/;
+
+export function cleanInboxTitle(raw = "", maxLen = 60) {
+  const pre = String(raw || "").replace(ROUND_PREFIX_RE, "").replace(TASK_PREFIX_RE, "");
+  const cleaned = cleanUserPrompt(pre)
+    .replace(ROUND_PREFIX_RE, "")
+    .replace(TASK_PREFIX_RE, "")
+    .split(/\r?\n/)[0]
+    .trim();
+  return maxLen > 0 ? truncate(cleaned, maxLen) : cleaned;
+}
+
+export function resolveInboxSession(item, { jobs = {}, taskBindings = {} } = {}) {
+  if (!item || item.sid) return item;
+  const blockId = item.blockId || "";
+  if (!blockId) return item;
+  const job = Object.values(jobs || {}).find(
+    (j) => j && j.path === item.path && j.blockId === blockId && j.sessionId && (!item.agent || j.agent === item.agent),
+  );
+  if (job) {
+    return {
+      ...item,
+      sid: job.sessionId,
+      ...(job.transport && !item.transport ? { transport: job.transport } : {}),
+    };
+  }
+  const binding = Object.values(taskBindings || {}).find(
+    (b) => b && b.path === item.path && b.blockId === blockId && b.sid,
+  );
+  if (binding) return { ...item, sid: binding.sid };
+  return item;
+}
 
 export const inboxKey = (item = {}) => `${item.path || ""}#${item.questionId || item.question || ""}`;
 
@@ -9,10 +45,25 @@ export function inboxAdd(list = [], item = {}) {
   if (!item?.path || !item?.question) return list || [];
   const key = inboxKey(item);
   const rest = (list || []).filter((x) => inboxKey(x) !== key);
-  return [{ ...item, at: Number(item.at) || Date.now() }, ...rest];
+  const nextItem = {
+    ...item,
+    ...(typeof item.title === "string" ? { title: cleanInboxTitle(item.title) } : {}),
+    at: Number(item.at) || Date.now(),
+  };
+  return [nextItem, ...rest];
 }
 
-export const inboxRemove = (list = [], item = {}) => (list || []).filter((x) => inboxKey(x) !== inboxKey(item));
+export function inboxRemove(list = [], item = {}) {
+  const targetKey = inboxKey(item);
+  const matchPath = item?.path || "";
+  const matchBlock = item?.blockId || "";
+  const matchQ = item?.question || "";
+  return (list || []).filter((x) => {
+    if (inboxKey(x) === targetKey) return false;
+    if (matchPath && matchBlock && matchQ && x.path === matchPath && x.blockId === matchBlock && x.question === matchQ) return false;
+    return true;
+  });
+}
 
 // 新的在前；有主线/辅助判定时，主线永远排在辅助前面。
 export const inboxSorted = (list = [], { isAmbient = null } = {}) => [...(list || [])].sort((a, b) => {

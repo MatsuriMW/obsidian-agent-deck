@@ -116,6 +116,19 @@
   overflow: hidden;
 }
 
+/* 阅读视图中多行后台记录折叠时只显示首段首行 */
+.markdown-rendered .ad-record-multiline-clamped {
+  & > :not(:first-child) {
+    display: none;
+  }
+
+  & > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .ad-record-hidden,
 .ad-block-id-hidden {
   display: none !important;
@@ -326,6 +339,8 @@
   & .ad-rt-tl-item--todo { --ad-rt-tone: var(--ad-bad, #a86f6d); }
   & .ad-rt-badge--subagent,
   & .ad-rt-tl-item--subagent { --ad-rt-tone: var(--ad-good, #6f8f7c); }
+  & .ad-rt-badge--btw,
+  & .ad-rt-tl-item--btw { --ad-rt-tone: var(--ad-warn, #a9845f); }
 
   /* 通用可点击交互行 */
   & .ad-rt-row,
@@ -423,7 +438,7 @@
     font-family: var(--font-interface);
     font-size: 10.5px;
 
-    &:is(.ad-rt-badge--result, .ad-rt-badge--summary, .ad-rt-badge--question, .ad-rt-badge--todo, .ad-rt-badge--subagent) {
+    &:is(.ad-rt-badge--result, .ad-rt-badge--summary, .ad-rt-badge--question, .ad-rt-badge--todo, .ad-rt-badge--subagent, .ad-rt-badge--btw) {
       color: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-ink-mix), var(--text-muted));
       border-color: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-bd-mix), var(--background-modifier-border));
       background: color-mix(in srgb, var(--ad-rt-tone) var(--ad-pill-bg-mix), var(--background-primary));

@@ -2,7 +2,7 @@
 import * as J from "./journal.js";
 import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
-export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|(?:TODO|todo)\s+🤖\s)/;
+export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|✍️|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
 export const DONE_SUBAGENT_BODY_RE = /^(?:(?:DONE|FAILED|CANCELLED|CANCELED|done|failed|cancelled|canceled)\s+(?:(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?)\s+)?🤖(?:\s|$))/;
 export const RECORD_VIEWS = new Set(["outline", "table", "cards", "timeline"]);
 const RECORD_VIEW_LABELS = {
@@ -29,7 +29,7 @@ export function recordViewMode(settings, group) {
   return RECORD_VIEWS.has(mode) ? mode : "outline";
 }
 
-const NON_SUBAGENT_CHILD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬\s+)?(?:第\d+轮|Round\s+\d+)[：:]|💬\s+累计总结[：:])/;
+const NON_SUBAGENT_CHILD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬\s+)?(?:第\d+轮|Round\s+\d+)[：:]|💬\s+累计总结[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 
 function isDoneSubagentHeader(line) {
   if (!J.LIST_RE.test(line) || J.blockIdOf(line)) return false;
@@ -87,8 +87,37 @@ const normalizeStableTaskKey = (k) => String(k || "")
   .replace(/^🤖\s*/u, "")
   .trim();
 
+function findSettledQaLines(lines, start, end, indent, fenced) {
+  const settled = new Set();
+  const pairs = [];
+  for (let i = start + 1; i <= end; i++) {
+    if (fenced.has(i) || !lines[i].trim() || J.width(lines[i]) !== indent) continue;
+    const raw = lines[i];
+    if (/^\s*(?:[-*+]|\d+[.)])\s+❓\s*/.test(raw)) {
+      pairs.push({ qLine: i, aLine: -1 });
+      continue;
+    }
+    const aMatch = /^\s*(?:[-*+]|\d+[.)])\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)\r?$/i.exec(raw);
+    if (aMatch) {
+      const open = [...pairs].reverse().find((p) => p.aLine < 0);
+      const body = cleanRecordText(aMatch[1]);
+      if (open && body) open.aLine = i;
+      continue;
+    }
+    if (J.RESULT_RE.test(raw)) {
+      for (const p of pairs) {
+        if (p.aLine > 0 && p.aLine < i) {
+          settled.add(p.qLine);
+          settled.add(p.aLine);
+        }
+      }
+    }
+  }
+  return settled;
+}
+
 export function aiRecordGroups(text, trackedIds = new Set()) {
-  if (!text || (!text.includes("💬") && !text.includes("❓") && !text.includes("📋") && !text.includes("⏱") && !text.includes("🔗") && !text.includes("🤖") && !text.includes("^") && !/(?:第\d+轮|Round\s+\d+)[：:]/.test(text))) return [];
+  if (!text || (!text.includes("💬") && !text.includes("❓") && !text.includes("📋") && !text.includes("⏱") && !text.includes("🔗") && !text.includes("🤖") && !text.includes("💡") && !text.includes("^") && !/(?:第\d+轮|Round\s+\d+)[：:]/.test(text))) return [];
   const norm = String(text).replace(/\r\n/g, "\n");
   const lines = norm.split("\n"), out = [], fenced = J.fencedLines(lines), titleCounts = new Map(), absorbedTaskLines = new Set();
   for (const task of J.taskItems(norm)) {
@@ -100,6 +129,7 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
       if (lines[i].trim() && J.width(lines[i]) <= task.indent) break;
       if (lines[i].trim()) endLine = i;
     }
+    const settledQaLines = findSettledQaLines(lines, task.line, endLine, indent, fenced);
     const records = [];
     const tableEntries = [];
     const recordSubtrees = {};
@@ -107,8 +137,8 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
     for (let i = task.line + 1; i <= endLine; i++) {
       if (fenced.has(i) || !lines[i].trim()) continue;
       const w = J.width(lines[i]);
-      if (w !== indent || J.blockIdOf(lines[i])) continue;
-      if (AI_RECORD_RE.test(lines[i])) {
+      if (w !== indent || (J.blockIdOf(lines[i]) && !settledQaLines.has(i))) continue;
+      if (AI_RECORD_RE.test(lines[i]) || settledQaLines.has(i)) {
         const { subEnd, hasForeignSubtree } = collectChildSubtree(lines, i, indent, endLine, fenced);
         if (subEnd === i) {
           records.push(i);
@@ -215,7 +245,9 @@ export function visibleTableEntries(group, lines, mode = "latest1", open = false
   if (open) return entries;
   const lineNums = entries.map((e) => e.line);
   const summaries = lineNums.filter((n) => /💬\s+累计总结[：:]/.test(lines[n]));
-  const kept = new Set(selectVisibleLines(lineNums, lines, mode, summaries, null, group.recordSubtrees));
+  const subtrees = { ...(group.recordSubtrees || {}) };
+  for (const e of entries) if (e.lineNumbers?.length > 1 && !subtrees[e.line]) subtrees[e.line] = e.lineNumbers;
+  const kept = new Set(selectVisibleLines(lineNums, lines, mode, summaries, null, subtrees));
   return entries.filter((e) => kept.has(e.line));
 }
 
@@ -245,6 +277,9 @@ export function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
   } else if (/^❓\s/.test(body)) {
     kind = "question"; kindLabel = "提问";
     content = body.replace(/^❓\s+(?:(?:第\d+轮|Round\s+\d+)[：:])?\s*/, "");
+  } else if (/^✍️\s*/.test(body)) {
+    kind = "answer"; kindLabel = "回答";
+    content = body.replace(/^✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?/i, "");
   } else if (/^📋\s/.test(body)) {
     kind = "plan"; kindLabel = "步骤";
     const rest = body.replace(/^📋\s+(?:(?:第\d+轮|Round\s+\d+)[：:])?\s*/, "");
@@ -261,6 +296,17 @@ export function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
     kind = "link"; kindLabel = "会话";
     content = body.replace(/^🔗\s+/, "");
     meta = link ? ((agentNames && agentNames[link.agent]) || link.agent || "") : "";
+  } else if (/^💡\s*(?:旁问|Side Q)[：:]/.test(body)) {
+    kind = "btw"; kindLabel = "旁问";
+    const rest = body.replace(/^💡\s*(?:旁问|Side Q)[：:]\s*/, "");
+    const arrow = rest.indexOf(" → ");
+    if (arrow > 0) {
+      task = rest.slice(0, arrow).trim();
+      conclusion = rest.slice(arrow + 3).trim();
+      content = rest;
+    } else {
+      content = rest;
+    }
   } else if (/^(?:TODO|todo)\s+🤖\s/.test(body)) {
     kind = "todo"; kindLabel = "待确认";
     content = body.replace(/^(?:TODO|todo)\s+🤖\s+/, "");
@@ -319,7 +365,7 @@ export function buildTableModel(parsedRows = []) {
       i++;
       continue;
     }
-    if (r.kind === "summary" || r.kind === "todo" || r.kind === "subagent") {
+    if (r.kind === "summary" || r.kind === "todo" || r.kind === "subagent" || r.kind === "answer" || (r.kind === "btw" && !r.conclusion)) {
       rows.push({
         type: "span",
         round: r.round,
@@ -596,6 +642,7 @@ export function recordBadgeLabel(kind, fallback = "") {
   if (fallback === "待确认" || kind === "todo") return t("待确认");
   if (fallback === "子代理" || kind === "subagent") return t("子代理");
   if (fallback === "提问" || kind === "question") return t("提问");
+  if (fallback === "旁问" || kind === "btw") return t("旁问");
   if (fallback === "步骤" || kind === "plan") return t("步骤");
   return t("结论");
 }

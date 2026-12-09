@@ -10,6 +10,8 @@ import { agentDropMeta, workspaceLabel } from "./workflow.js";
 import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { isAmbientSession } from "./staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "./ui-reactive.js";
+import { isActiveNowSession } from "./session-groups.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 function stateChip(s) {
   const st = s.state || "idle";
@@ -484,5 +486,130 @@ export function fillStackGroup(view, stack, sec, g, kind, ordered, depthOf, maxC
   for (const s of items) createSessionCard(view, body, s, false, depthOf(s));
   if (g.unshownCount > 0) {
     stack.createDiv({ cls: "ad-stack__foot", text: t("已达单页 {max} 张卡片上限，另有 {n} 条较早会话未显示", { max: maxCards, n: g.unshownCount }) });
+  }
+}
+
+export function fillProjectFolderCard(view, card, folder, {
+  collapsed = false,
+  limit = 8,
+  days = 7,
+  projectNotePath = "",
+  onToggle = null,
+  onShowMore = null,
+  onSyncMirrors = null,
+} = {}) {
+  const p = view.plugin;
+  const delegation = resolveKernelContext(p).delegation;
+  patchClass(card, "is-collapsed", collapsed);
+  patchClass(card, "is-open", !collapsed);
+  patchClass(card, "has-attention", Boolean(folder.counts.attention));
+  card.dataset.project = folder.id;
+
+  const head = card._head || (card._head = card.createDiv({ cls: "ad-projgroup__head" }));
+  head.empty();
+  const displayName = projectGroupDisplayName(folder, p.settings);
+  const toggle = head.createEl("button", { cls: "ad-projgroup__toggle", attr: { type: "button", title: folder.cwd || displayName } });
+  toggle.createSpan({ cls: "ad-projgroup__chev", text: collapsed ? "▸" : "▾" });
+  const ico = toggle.createSpan({ cls: "ad-projfolder__ico" });
+  setLucide(ico, collapsed ? "folder" : "folder-open");
+  toggle.createSpan({ cls: "ad-projgroup__name", text: displayName });
+  const glyphs = toggle.createSpan({ cls: "ad-projgroup__agents" });
+  for (const id of (folder.agents || []).slice(0, 3)) agentIcon(glyphs.createSpan({ cls: "ad-glyph" }), id);
+  const badges = toggle.createSpan({ cls: "ad-projgroup__badges" });
+  if (folder.counts.running) badges.createSpan({ cls: "ad-projbadge is-live", text: t("{n} 在跑", { n: folder.counts.running }) });
+  if (folder.counts.waiting) badges.createSpan({ cls: "ad-projbadge is-wait", text: t("{n} 等你", { n: folder.counts.waiting }) });
+  if (folder.counts.error || folder.counts.limit) badges.createSpan({ cls: "ad-projbadge is-error", text: t("{n} 异常", { n: folder.counts.error + folder.counts.limit }) });
+  badges.createSpan({ cls: "ad-projfolder__count", text: String(folder.totalCount) });
+  toggle.onclick = () => onToggle?.();
+
+  const actions = head.createDiv({ cls: "ad-projgroup__actions" });
+  if (projectNotePath) {
+    const noteBtn = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", "aria-label": t("打开项目笔记"), title: t("打开项目笔记") },
+    });
+    setLucide(noteBtn.createSpan({ cls: "ad-iconbtn__icon" }), "file-text");
+    noteBtn.onclick = (e) => { e.stopPropagation(); p.app?.workspace?.openLinkText?.(projectNotePath, "", false); };
+  }
+  const canContinue = typeof delegation?.canContinueSession === "function" ? delegation.canContinueSession : p.canContinueSession;
+  const latest = (folder.sessions || []).find((s) => canContinue?.(s));
+  if (latest && delegation?.openFollowUp) {
+    const contBtn = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", "aria-label": t("继续最近会话"), title: t("继续最近会话") },
+    });
+    setLucide(contBtn.createSpan({ cls: "ad-iconbtn__icon" }), "corner-down-right");
+    contBtn.onclick = (e) => {
+      e.stopPropagation();
+      delegation.openFollowUp(latest, { title: latest.title || displayName });
+    };
+  }
+  if (!folder.remoteHost && p.openProjectWorkbench) {
+    const wb = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", "aria-label": t("在项目工作台编排小队"), title: t("在项目工作台编排小队") },
+    });
+    setLucide(wb.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");
+    wb.onclick = (e) => {
+      e.stopPropagation();
+      p.openProjectWorkbench({ projectName: folder.isStandalone ? "" : (folder.rawBaseName || folder.name), cwd: folder.cwd || p.vaultPath });
+    };
+  }
+  const hasDir = Boolean(!folder.isStandalone && !folder.remoteHost && folder.cwd && p.openProjectFolder);
+  const hasStop = Boolean(folder.activeJobIds?.length && p.cancelProjectJobs);
+  const hasSync = Boolean(projectNotePath && onSyncMirrors);
+  if (hasDir || hasStop || hasSync) {
+    const moreBtn = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", "aria-label": t("更多项目操作"), title: t("更多项目操作") },
+    });
+    setLucide(moreBtn.createSpan({ cls: "ad-iconbtn__icon" }), "ellipsis");
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      const menu = new Menu();
+      if (hasDir) {
+        menu.addItem((it) => it.setTitle(t("打开本地目录")).setIcon("folder-open").onClick(() => p.openProjectFolder(folder.cwd)));
+      }
+      if (hasSync) {
+        menu.addItem((it) => it.setTitle(t("同步今日会话镜像到项目笔记")).setIcon("link").onClick(() => onSyncMirrors()));
+      }
+      if (hasStop) {
+        menu.addItem((it) => it.setTitle(t("停止本项目的活跃任务")).setIcon("square").onClick(() => p.cancelProjectJobs(folder.id, folder.activeJobIds)));
+      }
+      menu.showAtMouseEvent(e);
+    };
+  }
+
+  if (!collapsed) {
+    if (!card._body) card._body = card.createDiv({ cls: "ad-projgroup__list" });
+    const visible = (folder.sessions || []).slice(0, limit);
+    if (!visible.length) {
+      reconcileKeyed(card._body, [], { keyOf: () => "" });
+      if (!card._empty) card._empty = card._body.createDiv({ cls: "ad-projfolder__empty", text: t("最近 {days} 天还没有会话", { days }) });
+    } else {
+      if (card._empty) { card._empty.remove?.(); card._empty = null; }
+      reconcileKeyed(card._body, visible, {
+        keyOf: (s) => `${s.agent}:${s.sid}`,
+        create: (s) => createSessionCard(view, card._body, s, isActiveNowSession(s)),
+        update: (el, s) => updateSessionCard(view, el, s, isActiveNowSession(s), 0),
+      });
+    }
+    const more = Math.max(0, folder.totalCount - visible.length);
+    if (more > 0) {
+      if (!card._moreBtn) {
+        card._moreBtn = card._body.createEl("button", { cls: "ad-linkbtn ad-projfolder__more", attr: { type: "button" } });
+      }
+      card._moreBtn.textContent = t("展开更多 (+{n})", { n: more });
+      card._moreBtn.onclick = (e) => { e.stopPropagation(); onShowMore?.(); };
+      card._body.appendChild(card._moreBtn);
+    } else if (card._moreBtn) {
+      card._moreBtn.remove?.();
+      card._moreBtn = null;
+    }
+  } else if (card._body) {
+    card._body.remove?.();
+    card._body = null;
+    card._empty = null;
+    card._moreBtn = null;
   }
 }

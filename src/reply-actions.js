@@ -6,7 +6,7 @@ import { updateNote } from "./note-updates.js";
 import * as J from "./journal.js";
 import {
   QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
-  anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer,
+  anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer, locateQuestion,
 } from "./thread-replies.js";
 import { ReplyModal } from "./reply-modal.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
@@ -127,7 +127,8 @@ export async function openReplySource(plugin, item) {
   if (!file) return resolveKernelContext(plugin).host.notice(t("这篇笔记不在了"));
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(item.path, "", false);
   const lines = (await resolveKernelContext(plugin).host.readNote(item.path)).split(/\r?\n/);
-  const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
+  let at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
+  if (at < 0) at = locateQuestion(lines, { blockId: item.blockId, questionId: item.questionId, questionText: item.question });
   if (at < 0) return;
   const sourceView = resolveKernelContext(plugin).host.sourceViewForPath(item.path);
   if (sourceView?.editor) {
@@ -140,18 +141,28 @@ export async function openReplySource(plugin, item) {
 
 // 信箱里提交回答：和笔记里写 ✍️ 答 走同一条路。
 export async function submitInboxReply(plugin, item, answer, { continueSession = false } = {}) {
-  const lines = (await resolveKernelContext(plugin).host.readNote(item.path).catch(() => "")).split(/\r?\n/);
-  const at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
+  const ctx = resolveKernelContext(plugin);
+  const lines = (await ctx.host.readNote(item.path).catch(() => "")).split(/\r?\n/);
+  let at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
   if (at < 0) {
-    resolveKernelContext(plugin).host.settings.replyInbox = inboxRemove(resolveKernelContext(plugin).host.settings.replyInbox || [], item);
-    await resolveKernelContext(plugin).host.saveSettings();
-    resolveKernelContext(plugin).delegation.refreshReplyInbox();
-    return resolveKernelContext(plugin).host.notice(t("找不到这一条任务了（可能已经答过或删了）"));
+    const qLine = locateQuestion(lines, { blockId: item.blockId, questionId: item.questionId, questionText: item.question });
+    if (qLine >= 0) at = resolveThreadBlockLine(lines, qLine);
   }
-  await resolveKernelContext(plugin).delegation.applyReply(item.path, at, { questionText: item.question, answer, continueSession });
-  resolveKernelContext(plugin).host.settings.replyInbox = inboxRemove(resolveKernelContext(plugin).host.settings.replyInbox || [], item);
-  await resolveKernelContext(plugin).host.saveSettings();
-  resolveKernelContext(plugin).delegation.refreshReplyInbox();
+  if (at < 0) {
+    ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], item);
+    await ctx.host.saveSettings();
+    ctx.delegation.refreshReplyInbox();
+    return ctx.host.notice(t("找不到这一条任务了（可能已经答过或删了）"));
+  }
+  await ctx.delegation.applyReply(item.path, at, {
+    questionText: item.question,
+    questionId: item.questionId || "",
+    answer,
+    continueSession,
+  });
+  ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], item);
+  await ctx.host.saveSettings();
+  ctx.delegation.refreshReplyInbox();
 }
 
 // 复制 `[[笔记#^ad-q-…]]`：别的笔记、会话、Linear 里都能直接指到这一问。
@@ -167,7 +178,7 @@ export async function copyQuestionRef(plugin, path, thread) {
 }
 
 // 写回答（幂等）+ 可选续聊同一会话。抽成方法，方便真机验证直接调用。
-export async function applyReply(plugin, path, atLine, { questionText = "", answer = "", continueSession = false } = {}) {
+export async function applyReply(plugin, path, atLine, { questionText = "", questionId: explicitQuestionId = "", answer = "", continueSession = false } = {}) {
   if (!String(answer || "").trim()) return false;
   const before = await resolveKernelContext(plugin).host.readNote(path);
   const lines = before.split(/\r?\n/);
@@ -175,9 +186,9 @@ export async function applyReply(plugin, path, atLine, { questionText = "", answ
   const block = blockAt(lines, taskLine);
   const blockId = block ? J.blockIdOf(lines[block.start]) : "";
   const seed = `${path}|${blockId}|${questionText}`;
-  const questionId = makeQuestionId(seed);
+  const questionId = explicitQuestionId || makeQuestionId(seed);
   // 先给 ❓ 补上 `^ad-q-…`，回答行拿到稳定的 `^ad-a-…`：双链能指过来，定位也不靠正文。
-  await updateNote(plugin, path, (text) => ensureQuestionId(text, { blockId, questionText, seed }));
+  await updateNote(plugin, path, (text) => ensureQuestionId(text, { blockId, questionId, questionText, seed }));
   let changed = false;
   await updateNote(plugin, path, (text) => {
     const next = fillAnswer(text, { questionText, answer, blockId, questionId });
@@ -191,7 +202,7 @@ export async function applyReply(plugin, path, atLine, { questionText = "", answ
       blockId,
       questionId,
       question: questionText,
-    }).filter((x) => !(x.path === path && blockId && x.blockId === blockId && questionText && x.question === questionText));
+    });
     if (resolveKernelContext(plugin).host.settings.replyInbox.length !== beforeInbox) {
       await resolveKernelContext(plugin).host.saveSettings();
       resolveKernelContext(plugin).delegation.refreshReplyInbox();
@@ -267,7 +278,7 @@ export async function submitWrittenReply(plugin, path, editor, { line } = {}) {
       blockId,
       questionId: qid,
       question: qtext,
-    }).filter((x) => !(x.path === path && blockId && x.blockId === blockId && qtext && x.question === qtext));
+    });
     if (ctx.host.settings.replyInbox.length !== before) {
       await ctx.host.saveSettings();
       ctx.delegation.refreshReplyInbox();

@@ -31,6 +31,7 @@ export class CodexDesktopRunner {
     this.d = delegator; this.job = job; this.openDesktop = openDesktop;
     this.messages = new Map();
     this.pending = new Map(); this.nextId = 0; this.finished = false;
+    this.threadId = ""; this.turnStarted = false;
   }
   send(message) { this.child.stdin.write(JSON.stringify(message) + "\n"); }
   request(method, params) {
@@ -42,10 +43,12 @@ export class CodexDesktopRunner {
       this.send({ id, method, params });
     });
   }
-  async start({ prompt, sessionId = "", cwd = "", model = "", effort = "" }) {
+  async start({ prompt, sessionId = "", cwd = "", model = undefined, effort = undefined }) {
     try {
       const isFollowUp = Boolean(sessionId);
       this.isFollowUp = isFollowUp;
+      this.threadId = sessionId || "";
+      this.turnStarted = isFollowUp;
       this.messages.clear();
       if (cwd) this.job.cwd = cwd;
       if (isFollowUp) {
@@ -70,9 +73,9 @@ export class CodexDesktopRunner {
       });
       await this.request("initialize", { clientInfo: { name: "agent_deck", version: "1.4.2" }, capabilities: { experimentalApi: true } });
       this.send({ method: "initialized" });
-      const effectiveModel = model !== "" ? model : (this.job.model || "");
+      const effectiveModel = model !== undefined ? model : (this.job.model || "");
       const hasModel = Boolean(effectiveModel && effectiveModel !== "codex-default");
-      const effectiveEffort = effort !== "" ? effort : (this.job.effort || "");
+      const effectiveEffort = effort !== undefined ? effort : (this.job.effort || "");
       let threadId = sessionId;
       if (isFollowUp) {
         const resumed = await this.request("thread/resume", {
@@ -99,14 +102,13 @@ export class CodexDesktopRunner {
           cwd: this.job.cwd, ephemeral: false,
           sandbox: sandboxFor(this.job.permission, cfg.sandbox || "workspace-write"), approvalPolicy: "on-request",
           ...(projectId ? { projectId } : {}),
-          config: { model_reasoning_effort: effectiveEffort },
+          ...(effectiveEffort ? { config: { model_reasoning_effort: effectiveEffort } } : {}),
         });
         if (!result.thread?.id || (hasModel && result.model !== effectiveModel)) throw new Error(t("Codex 未确认指定模型，任务未发送"));
         threadId = result.thread.id;
+        this.threadId = threadId;
         this.job.app = "vscode";
         this.job.state = "running";
-        this.d.onSession(this.job, threadId);
-        await this.request("thread/name/set", { threadId, name: this.job.name });
       }
       const started = await this.request("turn/start", {
         threadId,
@@ -115,6 +117,11 @@ export class CodexDesktopRunner {
         input: [{ type: "text", text: prompt }],
       });
       this.turnId = started.turn?.id;
+      this.turnStarted = true;
+      if (!isFollowUp) {
+        if (!this.job.sessionId) this.d.onSession(this.job, threadId);
+        try { await this.request("thread/name/set", { threadId, name: this.job.name }); } catch { /* non-fatal rename */ }
+      }
     } catch (error) { await this.finish("error", error.message); }
   }
   // Codex Desktop groups threads by project. Use the project that already owns
@@ -152,7 +159,10 @@ export class CodexDesktopRunner {
       return;
     }
     if (this.finished) return;
+    const activeTid = this.job.sessionId || this.threadId;
     if (message.id != null && message.method) {
+      if (!this.turnStarted) this.turnStarted = true;
+      if (!this.isFollowUp && !this.job.sessionId && this.threadId) this.d.onSession(this.job, this.threadId);
       this.send({
         id: message.id,
         error: {
@@ -171,13 +181,17 @@ export class CodexDesktopRunner {
       return;
     }
     const params = message.params;
-    if (params?.threadId !== this.job.sessionId) return;
+    if (params?.threadId !== activeTid) return;
     if (message.method === "item/completed" && params.item?.type === "agentMessage") {
       this.messages.set(params.item.id || `message-${this.messages.size}`, params.item.text || "");
       this.job.result = [...this.messages.values()].join("\n\n");
       this.job.lastText = this.job.result.slice(-2000);
     }
-    if (message.method === "turn/started") this.turnId = params.turn?.id;
+    if (message.method === "turn/started") {
+      this.turnId = params.turn?.id;
+      this.turnStarted = true;
+      if (!this.isFollowUp && !this.job.sessionId && this.threadId) this.d.onSession(this.job, this.threadId);
+    }
     if (message.method === "turn/completed") {
       if (params.turn?.status === "completed") this.finish("done");
       else {
@@ -196,9 +210,10 @@ export class CodexDesktopRunner {
     if (error) this.job.error = redactSecrets(error).slice(0, 500);
     this.d.saveJobs(); this.d.refreshUI();
     this.trace?.finalize(state, { error: this.job.error || "", transport: "app-server" });
+    const activeTid = this.job.sessionId || this.threadId;
     if (this.child) {
-      if (state !== "done" && this.job.sessionId && this.turnId) {
-        try { this.send({ id: ++this.nextId, method: "turn/interrupt", params: { threadId: this.job.sessionId, turnId: this.turnId } }); } catch { /* already closed */ }
+      if (state !== "done" && activeTid && this.turnId) {
+        try { this.send({ id: ++this.nextId, method: "turn/interrupt", params: { threadId: activeTid, turnId: this.turnId } }); } catch { /* already closed */ }
       }
       this.child.stdin.end();
       const kill = setTimeout(() => killChildProcess(this.child, "SIGTERM"), 1500);
@@ -206,7 +221,7 @@ export class CodexDesktopRunner {
       clearTimeout(kill); this.reader?.close();
     }
     // Release the session before Desktop resumes it to avoid concurrent writers.
-    if (this.job.sessionId && state !== "cancelled" && typeof this.openDesktop === "function") {
+    if (this.job.sessionId && this.turnStarted && state !== "cancelled" && typeof this.openDesktop === "function") {
       try { await this.openDesktop(); }
       catch (error) { this.job.desktopError = error.message; this.d.saveJobs(); }
     }

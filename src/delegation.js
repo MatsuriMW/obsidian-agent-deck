@@ -354,7 +354,15 @@ export class Delegator {
         : undefined,
     );
     this.runners.set(job.id, runner);
-    await runner.start({ sessionId: sid, prompt, cwd: job.cwd, ...(job.model ? { model: job.model } : {}), ...(job.effort ? { effort: job.effort } : {}) });
+    const defModel = this.defaultModel(session.agent);
+    const followDefault = !defModel || defModel === `${session.agent}-default`;
+    await runner.start({
+      sessionId: sid,
+      prompt,
+      cwd: job.cwd,
+      ...(followDefault ? { model: "" } : (job.model ? { model: job.model } : {})),
+      ...(job.effort ? { effort: job.effort } : {}),
+    });
     return job;
   }
 
@@ -483,7 +491,7 @@ export class Delegator {
       postArgs = [cwd];
     } else if (agent === "qoder") {
       const perm = qoderPermissionArgs(opts.permission || this.C.qoder?.permission || "auto");
-      preArgs = ["-w", cwd, ...addDir, ...perm, "-m", model, "--reasoning-effort", effort, "-n", name, "--"];
+      preArgs = ["-w", cwd, ...addDir, ...perm, ...(model ? ["-m", model] : []), ...(effort ? ["--reasoning-effort", effort] : []), "-n", name, "--"];
     } else if (agent === "hermes") {
       const m = model && model !== "hermes-default" ? resolveCliModel(this.plugin, "hermes", model) : "";
       preArgs = ["chat", ...(m ? ["-m", m] : []), ...(effort ? ["--reasoning", effort] : []), ...(this.C.hermes?.autoApprove ? ["--yolo"] : []), "-q"];

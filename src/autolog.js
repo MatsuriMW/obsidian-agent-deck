@@ -1,4 +1,4 @@
-import { serializeNote, commitNoteIfUnchanged } from "./note-updates.js";
+import { serializeNote, commitNoteIfUnchanged, updateNote } from "./note-updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
 // 你在日记里写任务，是预计；Agent 的会话日志是自己会写的实际记录。这一块把
@@ -16,6 +16,8 @@ import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journa
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
+import { projectNameForFolder, resolveRegisteredProjectNote } from "./project-folders.js";
+import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
@@ -23,6 +25,7 @@ import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSl
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { condenseUserPrompt } from "./prompt-text.js";
+import { buildSessionBtwList } from "./recent-questions.js";
 import {
   resolveConclusionConfig, prepareReplyForSummary, prepareTaskForSummary,
   conclusionGuidanceForAutoLog, fallbackConclusion,
@@ -280,7 +283,7 @@ export class AutoLog {
   }
 
   // 实际时段写在那一行下面第一个 ⏱ 子项里；绑着的会话不用再留 🔗 行，会话号写进 ⏱ 末尾
-  autoClock(text, key, segs, who, tok = 0, sid = "", blockId = "") {
+  autoClock(text, key, segs, who, tok = 0, sid = "", blockId = "", keepIds = null) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     const found = J.findTask(norm, key, blockId, sid);
@@ -289,7 +292,7 @@ export class AutoLog {
     const at = found.line;
     if (sid && !J.isDoneLine(lines[at])) { const l = J.linkUnder(lines, at); if (l && l.sid === sid && J.markOwner(lines, l.line) === at && !J.blockIdOf(lines[l.line]) && !J.hasDescendants(lines, l.line)) lines.splice(l.line, 1); }
     J.upsertClockLine(lines, at, segs, who, tok, true);
-    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"));
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
     return restoreEol(cleaned, eol);
   }
 
@@ -559,6 +562,9 @@ export class AutoLog {
       if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
         await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
       }
+      if (this.cfg.projectNoteAutoLink !== false && this.cfg.journalAutoWrite !== false) {
+        await this.syncProjectNoteMirrors(day, file);
+      }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
       if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState", "autoLogSeen"]);
       else await this.p.saveSettings();
@@ -598,7 +604,8 @@ export class AutoLog {
       const todo = [], live = [];
       for (const x of list) {
         if (!x.segs || !x.segs.length) continue;
-        if (!this.agentOn(x.agent) || background.has(x.sid)) continue;
+        const allowNoteDispatchBg = this.cfg.noteDispatchJournal === true && Boolean(this.cfg.noteDispatchSessions?.[x.sid]);
+        if (!this.agentOn(x.agent) || (background.has(x.sid) && !allowNoteDispatchBg)) continue;
         if (isDelegatedSession(this.usage, x.sid, x.agent)) continue; // 转发到底层 Agent 的会话统一归入协调器，不重复记录
         if ((this.isSubagent(x.sid) || this.isSideQuestion(x.sid)) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/旁问会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
         if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
@@ -608,6 +615,11 @@ export class AutoLog {
         const wasDoneRecord = Boolean(rec && (rec.status === "done" || rec.archivedDone || rec.archivedOut));
         const reactivatedRec = Boolean(rec && wasDoneRecord && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && this.isReactivated(x, rec, last, arch));
         if (rec && rec.skip) {
+          if (rec.noteDispatch && this.cfg.noteDispatchJournal === true) {
+            if (x.min < this.minMinutes && !arch.has(x.sid)) continue;
+            todo.push({ x, active, fresh: true });
+            continue;
+          }
           if (!reactivatedRec) continue;
           todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
           continue;
@@ -659,7 +671,7 @@ export class AutoLog {
             // 已经 DONE 的那条只有在「这一轮的对话都记过了」时才复用，真接着聊还按新条目记。
             let m = J.findSessionTask(text, x.sid);
             if (m) {
-              const recorded = (this.usage.meta.get(x.sid)?.rounds || []).filter((r) => r && (r.said || r.summary));
+              const recorded = (this.usage.meta.get(x.sid)?.rounds || []).filter((r) => r && !r.isBtw && (r.said || r.summary));
               const allRecorded = recorded.length > 0 && recorded.every((r) => text.includes(J.turnMarker(x.sid, r.n)));
               if (m.state === "done" && !allRecorded) m = null;
             }
@@ -785,13 +797,18 @@ export class AutoLog {
           const first = seen[x.sid] == null;
           const rounds = trackedRounds(rawRounds, { first, since: todayStart, max: this.cfg.autoLogFirstRounds })
             .filter((r) => !rec.sinceMs || !r.at || r.at > rec.sinceMs);
+          const mainRounds = rounds.filter((r) => !r.isBtw);
+          const sideBtw = buildSessionBtwList(this.p, x.sid, { settledOnly: true, sinceMs: rec.sinceMs || 0 });
           if (first) seen[x.sid] = Date.now();
-          const kind = (a && a.kind) || J.conclusionKind(x.text || meta.title || "", meta.lastText || "");
-          const rawSummary = (a && a.summary) || (meta.lastText && (meta.state === "wait" || meta.state === "quiet" || !active) ? fallbackConclusion({ ask: x.text || meta.title || "", said: meta.lastText, kind, cfg: this.cfg }).result : "");
-          if (a && a.summary && rounds.length) rounds[rounds.length - 1].summary = a.summary;
+          const lastMain = mainRounds.at(-1);
+          const effectiveLastText = (rounds.at(-1)?.isBtw ? (lastMain?.said || "") : meta.lastText) || "";
+          const lastAsk = lastMain?.ask || x.text || meta.title || "";
+          const kind = (a && a.kind) || J.conclusionKind(lastAsk, effectiveLastText);
+          const rawSummary = (a && a.summary) || (effectiveLastText && (meta.state === "wait" || meta.state === "quiet" || !active) ? fallbackConclusion({ ask: lastAsk, said: effectiveLastText, kind, cfg: this.cfg }).result : "");
+          if (a && a.summary && mainRounds.length) mainRounds[mainRounds.length - 1].summary = a.summary;
           const pendingTodos = (a && !active && Array.isArray(a.todos) && !rec.todosAdded) ? a.todos : [];
           const taskTodo = x.agent === "claude" && (!active || meta.state === "wait" || meta.state === "quiet") ? (meta.todo || null) : null;
-          if ((this.cfg.autoLogGranularity !== "paused" || !active || arch.has(x.sid)) && (rawSummary || pendingTodos.length || rounds.length > 1 || taskTodo)) {
+          if ((this.cfg.autoLogGranularity !== "paused" || !active || arch.has(x.sid)) && (rawSummary || pendingTodos.length || mainRounds.length > 1 || sideBtw.length > 0 || taskTodo)) {
             const synced = J.syncSessionEntry(text, {
               granularity: this.cfg.autoLogGranularity,
               compact: this.cfg.autoLogSummaries?.[day]?.[x.sid],
@@ -801,12 +818,14 @@ export class AutoLog {
               blockId: rec.blockId || "",
               key: rec.key,
               said: rawSummary,
-              rounds: (!active || meta.state === "wait" || meta.state === "quiet") ? rounds : rounds.slice(0, -1),
+              rounds: (!active || meta.state === "wait" || meta.state === "quiet") ? mainRounds : mainRounds.slice(0, -1),
+              sideBtw,
               todos: pendingTodos,
               taskTodo,
               codeMax: Number(this.cfg.conclusionMaxCode) || 90,
               qaMax: Number(this.cfg.conclusionMaxQA) || 200,
               ensureId: true,
+              keepIds: this.crossDayKeepIds(day),
             });
             text = synced.text;
             if (synced.blockId) rec.blockId = synced.blockId;
@@ -831,11 +850,12 @@ export class AutoLog {
         }
         const merged = new Map();
         for (const [k, segs] of byKey) merged.set(k, unionSegs([...(work[k] || []).filter((s) => s[1] != null), ...segs]));
-        for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "");
-        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), this.crossDayKeepIds(day)));
+        const keepIds = this.crossDayKeepIds(day);
+        for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
+        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds));
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
-        if (!(await this.write(file, base, text, { keepIds: this.crossDayKeepIds(day) }))) {
+        if (!(await this.write(file, base, text, { keepIds }))) {
           this.cfg.autoLogState[day] = JSON.parse(snap);
           if (day === todayDay) report.error = t("日记正在被改，这一轮没写");
           return;
@@ -854,9 +874,58 @@ export class AutoLog {
   crossDayKeepIds(day) {
     const keep = new Set();
     for (const rec of Object.values(this.cfg.autoLogState?.[day] || {})) {
-      if (rec?.crossDayLinked && rec.blockId) keep.add(rec.blockId);
+      if ((rec?.crossDayLinked || rec?.projectMirrored) && rec.blockId) keep.add(rec.blockId);
     }
     return keep.size ? keep : null;
+  }
+
+  async syncProjectNoteMirrors(day, journalFile, { filterProject = "" } = {}) {
+    if (!journalFile || (!filterProject && this.cfg.projectNoteAutoLink === false) || this.cfg.journalAutoWrite === false) return 0;
+    const st = this.cfg.autoLogState?.[day] || {};
+    let added = 0;
+    for (const [sid, rec] of Object.entries(st)) {
+      if (!rec || rec.skip || rec.gone || !rec.blockId) continue;
+      if (!filterProject && rec.projectMirrored) continue;
+      if (this.isSubagent(sid) || this.isSideQuestion(sid)) continue;
+      if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[sid]) continue;
+      const meta = this.usage?.meta?.get?.(sid) || {};
+      const dest = resolveRegisteredProjectNote(this.p.app, this.cfg, {
+        cwd: meta.cwd || "",
+        project: rec.proj || "",
+        excludePath: journalFile.path,
+      });
+      if (!dest) continue;
+      if (filterProject) {
+        const regName = projectNameForFolder(this.cfg, meta.cwd || "") || rec.proj || "";
+        if (regName.toLowerCase() !== String(filterProject).trim().toLowerCase()) continue;
+      }
+      let blocked = false;
+      let changed = false;
+      await updateNote(this.p, dest.path, (text) => {
+        if (isPrivateFrontmatter(text)) { blocked = true; return text; }
+        const res = J.insertMirrorLine(text, { target: journalFile.path, blockId: rec.blockId, sectionHeading: "## AI 会话" });
+        changed = res.changed;
+        return res.text;
+      });
+      if (!blocked) {
+        rec.projectMirrored = dest.path;
+        if (changed) added++;
+      }
+    }
+    return added;
+  }
+
+  async syncProjectNoteMirrorsFor(projectName = "", cwd = "") {
+    const day = this.dayKey();
+    const file = this.journalFile(day);
+    if (!file) return 0;
+    const targetName = String(projectName || projectNameForFolder(this.cfg, cwd) || "").trim();
+    const added = await this.syncProjectNoteMirrors(day, file, { filterProject: targetName });
+    if (added > 0) {
+      if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState"]);
+      else await this.p.saveSettings?.();
+    }
+    return added;
   }
 
   async ensureOriginAnchor(originFile, originRec, sid, originTextCache = null) {
@@ -921,7 +990,8 @@ export class AutoLog {
       if (!originFile) continue;
       for (const xToday of crossList) {
         if (!xToday?.segs?.length) continue;
-        if (!this.agentOn(xToday.agent) || background.has(xToday.sid)) continue;
+        const allowNoteDispatchBg = this.cfg.noteDispatchJournal === true && Boolean(this.cfg.noteDispatchSessions?.[xToday.sid]);
+        if (!this.agentOn(xToday.agent) || (background.has(xToday.sid) && !allowNoteDispatchBg)) continue;
         if (isDelegatedSession(this.usage, xToday.sid, xToday.agent)) continue;
         if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[xToday.sid]) continue;
         if (this.isSubagent(xToday.sid) || this.isSideQuestion(xToday.sid)) continue;

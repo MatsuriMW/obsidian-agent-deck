@@ -597,31 +597,46 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
         continue;
       }
 
-      const visible = (open ? available : visibleRecords(group, lines, mode)).filter(n => n !== duplicate);
-      if (available.length) ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, available.length, open, mode, group.summaries.length > 0), side: 2 }).range(doc.line(group.line + 1).to));
+      const outlineEntries = tableAll.length ? tableAll : available.map((n) => ({ line: n, lineNumbers: group.recordSubtrees?.[n] || [n] }));
+      const visibleEntries = open ? outlineEntries : visibleTableEntries(group, lines, mode, false, duplicate);
+      if (outlineEntries.length) {
+        const summaryCount = outlineEntries.filter((e) => /💬\s+累计总结[：:]/.test(lines[e.line])).length;
+        ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, outlineEntries.length, open, mode, summaryCount > 0), side: 2 }).range(doc.line(group.line + 1).to));
+      }
       if (isTopLevel) ranges.push(Decoration.widget({ widget: new ViewToggleWidget(plugin, group.key, group.line, viewMode), side: 3 }).range(doc.line(group.line + 1).to));
       const recordSet = new Set(group.records);
-      for (const n of group.records) {
-        const sub = group.recordSubtrees?.[n];
+      const outlineLineSet = new Set(outlineEntries.map((e) => e.line));
+      for (const entry of outlineEntries) {
+        const n = entry.line;
+        const sub = entry.lineNumbers?.length > 1 ? entry.lineNumbers : group.recordSubtrees?.[n];
         const pinned = isPinnedLine(lines[n]) || Boolean(sub?.some((k) => isPinnedLine(lines[k])));
+        const isMultiline = Boolean(sub && sub.length > 1);
         ranges.push(Decoration.line({
           class: "ad-record-line"
-            + (!open && isBriefRecord(lines[n]) ? " ad-record-brief-clamped" : "")
+            + (!open && (isBriefRecord(lines[n]) || isMultiline) ? " ad-record-brief-clamped" : "")
             + (pinned ? " ad-record-line--pinned" : ""),
         }).range(doc.line(n + 1).from));
       }
       for (const entry of tableAll) {
         const n = entry.line;
-        if (recordSet.has(n) || !CONTEXT_RECORD_RE.test(lines[n])) continue;
+        if (recordSet.has(n) || outlineLineSet.has(n) || !CONTEXT_RECORD_RE.test(lines[n])) continue;
         if (isPinnedLine(lines[n])) ranges.push(Decoration.line({ class: "ad-record-line--pinned" }).range(doc.line(n + 1).from));
       }
-      const visibleSet = new Set(visible);
-      const hidden = [];
-      for (const n of group.records) {
-        if (visibleSet.has(n)) continue;
-        const sub = group.recordSubtrees?.[n];
-        if (sub?.length) hidden.push(...sub);
-        else hidden.push(n);
+      const visibleSet = new Set(visibleEntries.map((e) => e.line));
+      const hidden = duplicate >= 0 ? [duplicate] : [];
+      for (const entry of outlineEntries) {
+        const n = entry.line;
+        const sub = entry.lineNumbers?.length > 1 ? entry.lineNumbers : group.recordSubtrees?.[n];
+        if (!visibleSet.has(n)) {
+          if (sub?.length) hidden.push(...sub);
+          else hidden.push(n);
+          continue;
+        }
+        if (!open && sub && sub.length > 1 && !DONE_SUBAGENT_BODY_RE.test(lines[n].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""))) {
+          for (const k of sub.slice(1)) {
+            if (!isPinnedLine(lines[k])) hidden.push(k);
+          }
+        }
       }
       for (const run of recordRuns(hidden)) {
         const from = Math.max(0, doc.line(run.from + 1).from - 1), to = doc.line(run.to + 1).to;
@@ -761,7 +776,7 @@ export function renderAIRecords(el, plugin, ctx) {
     .join("")
     .trim();
   const SESSION_HREF_RE = /^(?:obsidian:\/\/agent-deck|claude:\/\/|codex:\/\/|workbuddy:\/\/|dsh:\/\/|antigravity:\/\/)/i;
-  const ROUND_OR_SUMMARY_RE = /^\s*(?:(?:💬\s+)?(?:第\d+轮|Round\s+\d+)[：:]|💬\s+累计总结[：:])/;
+  const ROUND_OR_SUMMARY_RE = /^\s*(?:(?:💬\s+)?(?:第\d+轮|Round\s+\d+)[：:]|💬\s+累计总结[：:]|💡\s*(?:旁问|Side Q)[：:])/;
   const KID_MARKER_RE = /^(?:⏱.*·\s*(?:子代理|side chat)\s*|🔗\s*(?:子代理|side chat)\s*)/;
   const isCompletedSubagentLi = (li, parentIsContainer) => {
     if (!li || li.id || li.dataset?.blockId) return false;
@@ -799,18 +814,24 @@ export function renderAIRecords(el, plugin, ctx) {
     if (!parent) continue;
     const own = ownText(parent);
     const parentIsContainer = /^🤖(?:\s|$)/.test(own);
-    const records = [...list.children].filter((li) => (
-      (!li.querySelector("ul, ol") && !li.id && !li.dataset.blockId && RECORD_MARKER_BODY_RE.test(li.textContent.trim()))
-      || isCompletedSubagentLi(li, parentIsContainer)
-    ));
     const parentLine = section && parent.dataset?.line != null ? (section.lineStart || 0) + Number(parent.dataset.line) : -1;
     const first = srcLines[parentLine >= 0 ? parentLine : (section?.lineStart || 0) + (Number(parent.dataset.line) || 0)];
     const key = parent.id || parent.dataset.blockId || (first && /\s\^([A-Za-z0-9-]+)\s*$/.exec(first)?.[1]);
+    const sectionGroups = section ? srcGroups.filter((g) => g.line >= (section.lineStart || 0) && g.line <= (section.lineEnd ?? srcLines.length)) : [];
     const srcGroup = srcGroups.find((g) =>
       (key && (g.key === key || g.stableKey === key))
       || (parentLine >= 0 && g.line === parentLine)
-      || (section && g.line >= (section.lineStart || 0) && g.line <= (section.lineEnd ?? srcLines.length) && records.length > 0 && g.records.length === records.length)
-    ) || null;
+    ) || (sectionGroups.length === 1 && !key && parentLine < 0 ? sectionGroups[0] : null);
+    const tableByLine = new Map((srcGroup?.tableEntries || []).map((e) => [e.line, e]));
+    const records = [...list.children].filter((li) => {
+      if (li.nodeName !== "LI") return false;
+      const liLine = section && li.dataset?.line != null ? (section.lineStart || 0) + Number(li.dataset.line) : -1;
+      if (liLine >= 0 && tableByLine.has(liLine)) return true;
+      const body = li.textContent.trim();
+      if (srcGroup && liLine >= 0 && /^(?:❓|✍️)(?:\s|$)/.test(body)) return false;
+      return (!li.querySelector("ul, ol") && !li.id && !li.dataset.blockId && !/^(?:✍️|❓)(?:\s|$)/.test(body) && RECORD_MARKER_BODY_RE.test(body))
+        || isCompletedSubagentLi(li, parentIsContainer);
+    });
     const duplicate = srcGroup ? (resolveKernelContext(plugin).delegation.redundantSessionLink?.(srcGroup, srcLines) ?? -1) : -1;
     const tableAll = srcGroup ? (srcGroup.tableEntries || []).filter((e) => e.line !== duplicate) : [];
     const isTopLevel = Boolean(srcGroup?.topLevel) && tableAll.length > 0;
@@ -894,10 +915,13 @@ export function renderAIRecords(el, plugin, ctx) {
     const done = /^(?:DONE|CANCELED|CANCELLED|FAILED)\b/i.test(parent.textContent.trim());
     // Map rendered list items back to raw Markdown lines so Reading View preserves <!-- ad-pin -->.
     const pinnedSet = new Set();
+    const subtreeMap = {};
     const recordLineNums = records.map((li, i) => {
       const explicit = li.dataset?.line != null ? (section?.lineStart || 0) + Number(li.dataset.line) : -1;
       const lineNum = explicit >= 0 && explicit < srcLines.length ? explicit : (srcGroup?.records?.[i] ?? -1);
-      const subLines = lineNum >= 0 ? srcGroup?.recordSubtrees?.[lineNum] : null;
+      const entry = lineNum >= 0 ? tableByLine.get(lineNum) : null;
+      const subLines = lineNum >= 0 ? (entry?.lineNumbers?.length > 1 ? entry.lineNumbers : srcGroup?.recordSubtrees?.[lineNum]) : null;
+      if (subLines?.length > 1) subtreeMap[i] = subLines;
       if (lineNum >= 0 && (hasPinMarker(srcLines[lineNum]) || subLines?.some((k) => hasPinMarker(srcLines[k])))) pinnedSet.add(i);
       return lineNum;
     });
@@ -911,10 +935,12 @@ export function renderAIRecords(el, plugin, ctx) {
       const kept = open ? group.records : visibleRecords(group, texts, mode, pinnedSet);
       for (const [i, li] of records.entries()) {
         const pinned = pinnedSet.has(i);
+        const multi = Boolean(subtreeMap[i]?.length > 1 || li.querySelectorAll("p, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, br").length > 1);
         li.classList.add("ad-record-item");
         li.classList.toggle("ad-record-pinned", pinned);
         li.classList.toggle("ad-record-hidden", !kept.includes(i));
         li.classList.toggle("ad-record-brief-clamped", !open && isBriefRecord(texts[i]));
+        li.classList.toggle("ad-record-multiline-clamped", !open && kept.includes(i) && multi);
       }
       button.querySelector("span:nth-child(2)").textContent = buttonLabel(open, mode, summaries.length > 0);
       button.dataset.open = String(open);
@@ -938,7 +964,7 @@ export function renderAIRecords(el, plugin, ctx) {
     const paragraph = parent.querySelector(":scope > p");
     if (paragraph) paragraph.appendChild(button); else list.parentNode.insertBefore(button, list);
     update();
-    cleanups.push(() => { menuAbort.abort(); for (const li of records) li.classList.remove("ad-record-hidden", "ad-record-item", "ad-record-brief-clamped", "ad-record-pinned"); for (const nested of markedNested) delete nested.dataset.adRecords; button.remove(); delete list.dataset.adRecords; });
+    cleanups.push(() => { menuAbort.abort(); for (const li of records) li.classList.remove("ad-record-hidden", "ad-record-item", "ad-record-brief-clamped", "ad-record-multiline-clamped", "ad-record-pinned"); for (const nested of markedNested) delete nested.dataset.adRecords; button.remove(); delete list.dataset.adRecords; });
   }
   return () => cleanups.forEach((cleanup) => cleanup());
 }

@@ -234,6 +234,9 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
         workers: total,
       });
     }
+    if ((wave.nextTaskCount || 0) > 0) {
+      info.textContent += t(" · 已生成 {n} 条下一轮 TODO", { n: wave.nextTaskCount });
+    }
   }
 
   const barBtns = bar.appendChild(doc.createElement("div"));
@@ -329,7 +332,21 @@ export function renderBoardWaveBanner(doc, wrap, { widget, readySortedAgents }) 
     }
   }
   if (wave.state === "done") {
-    const stewardJob = wave.steward?.jobId ? resolveKernelContext(widget.plugin).delegation?.jobs?.[wave.steward.jobId] : null;
+    const nextCount = Number(wave.nextTaskCount) || 0;
+    const delegation = resolveKernelContext(widget.plugin).delegation;
+    if (nextCount > 0 && delegation?.dispatchBoardGroup && wave.path) {
+      const nextBtn = barBtns.appendChild(doc.createElement("button"));
+      nextBtn.type = "button";
+      nextBtn.className = "ad-board__btn is-primary";
+      nextBtn.textContent = t("派发第 {round} 轮 ({n})", { round: (wave.round || 1) + 1, n: nextCount });
+      nextBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const line = widget.activeGroup?.line ?? widget.rootGroup?.line ?? -1;
+        if (line >= 0) delegation.dispatchBoardGroup(wave.path, line, { model: widget.model });
+      });
+    }
+    const stewardJob = wave.steward?.jobId ? delegation?.jobs?.[wave.steward.jobId] : null;
     if (stewardJob?.sessionId && resolveKernelContext(widget.plugin).delegation?.openConversation) {
       const viewBtn = barBtns.appendChild(doc.createElement("button"));
       viewBtn.type = "button";

@@ -3,7 +3,7 @@
 import { ItemView } from "obsidian";
 import { t } from "./i18n.js";
 import { AGENTS } from "./constants.js";
-import { inboxSorted, stillPending } from "./reply-inbox.js";
+import { inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } from "./reply-inbox.js";
 import { suggestOptions } from "./thread-replies.js";
 import { canContinueSession } from "./agent-registry.js";
 import { isAmbientSession } from "./staged-queue.js";
@@ -63,15 +63,17 @@ export class ReplyInboxView extends ItemView {
 
   row(parent, item) {
     const key = `${item.path}#${item.questionId || item.question}`;
-    const ambient = isAmbientSession(resolveKernelContext(this.plugin).host?.settings, item, resolveKernelContext(this.plugin).delegation?.jobs);
+    const ctx = resolveKernelContext(this.plugin);
+    const ambient = isAmbientSession(ctx.host?.settings, item, ctx.delegation?.jobs);
     const card = parent.createDiv({ cls: `ad-inbox__card${ambient ? " is-ambient" : ""}` });
     const top = card.createDiv({ cls: "ad-inbox__top" });
     const agent = AGENTS[item.agent]?.name || item.agent || "";
-    top.createSpan({ cls: "ad-inbox__meta", text: [agent, item.title || shortPath(item.path)].filter(Boolean).join(" · ") });
+    const title = cleanInboxTitle(item.title) || shortPath(item.path);
+    top.createSpan({ cls: "ad-inbox__meta", text: [agent, title].filter(Boolean).join(" · ") });
     if (ambient) top.createSpan({ cls: "ad-inbox__ambient", text: t("辅助") });
     const open = top.createEl("button", { cls: "ad-inbox__link", text: t("原文") });
     open.setAttribute("type", "button");
-    open.onclick = () => resolveKernelContext(this.plugin).delegation.openReplySource(item);
+    open.onclick = () => ctx.delegation.openReplySource(item);
     card.createDiv({ cls: "ad-inbox__question", text: item.question });
 
     const options = suggestOptions(item.question);
@@ -89,27 +91,38 @@ export class ReplyInboxView extends ItemView {
     input.addEventListener("input", () => this.drafts.set(key, input.value));
 
     const actions = card.createDiv({ cls: "ad-inbox__actions" });
-    const canContinue = canContinueSession(item, resolveKernelContext(this.plugin).delegation?.jobs);
-    if (canContinue) {
-      const send = actions.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("回答并继续") });
-      send.setAttribute("type", "button");
-      send.onclick = async () => {
-        const value = input.value.trim();
-        if (!value) return input.focus();
-        send.disabled = true;
-        await resolveKernelContext(this.plugin).delegation.submitInboxReply(item, value, { continueSession: true });
-        this.drafts.delete(key);
-      };
-    }
-    const keep = actions.createEl("button", { cls: canContinue ? "ad-btn ad-btn--xs ad-btn--ghost" : "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("先记下回答") });
-    keep.setAttribute("type", "button");
-    keep.onclick = async () => {
+    const targetSession = resolveInboxSession(item, {
+      jobs: ctx.delegation?.jobs,
+      taskBindings: ctx.host?.settings?.taskBindings,
+    });
+    const canContinue = canContinueSession(targetSession, ctx.delegation?.jobs);
+    const submitTarget = targetSession === item ? item : { ...item, sid: targetSession.sid, ...(targetSession.transport ? { transport: targetSession.transport } : {}) };
+    const runSubmit = async (btn, continueSession) => {
       const value = input.value.trim();
       if (!value) return input.focus();
-      keep.disabled = true;
-      await resolveKernelContext(this.plugin).delegation.submitInboxReply(item, value, { continueSession: false });
-      this.drafts.delete(key);
+      btn.disabled = true;
+      try {
+        await ctx.delegation.submitInboxReply(submitTarget, value, { continueSession });
+        this.drafts.delete(key);
+      } finally {
+        btn.disabled = false;
+      }
     };
+    const keep = actions.createEl("button", { cls: canContinue ? "ad-btn ad-btn--xs ad-btn--ghost" : "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("先记下回答") });
+    keep.setAttribute("type", "button");
+    keep.onclick = () => runSubmit(keep, false);
+    let send = null;
+    if (canContinue) {
+      send = actions.createEl("button", { cls: "ad-btn ad-btn--xs ad-btn--cta mod-cta", text: t("回答并继续") });
+      send.setAttribute("type", "button");
+      send.onclick = () => runSubmit(send, true);
+    }
+    input.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        (send || keep).click();
+      }
+    });
   }
 
   paintCount(n) {

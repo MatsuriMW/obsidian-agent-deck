@@ -275,20 +275,24 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
 }
 
 /** Collect redacted, chronologically sorted /btw items attached to a parent session. */
-export function buildSessionBtwList(plugin, session) {
-  const targetSid = String(session?.sid || session?.sessionId || "").trim();
+export function buildSessionBtwList(plugin, session, { settledOnly = false, sinceMs = 0, now = Date.now() } = {}) {
+  const targetSid = typeof session === "string"
+    ? session.trim()
+    : String(session?.sid || session?.sessionId || "").trim();
   const usage = plugin ? resolveKernelContext(plugin).tracking?.usage : null;
   if (!targetSid || !usage) return [];
   const out = [];
   const seen = new Set();
   const add = (item) => {
+    const at = Number(item.at || 0);
+    if (sinceMs > 0 && at > 0 && at <= sinceMs) return;
     const ask = scrubAndClip(item.ask, 1200);
     const key = normKey(ask);
     if (!ask || seen.has(key)) return;
     seen.add(key);
     out.push({
       sid: String(item.sid || targetSid),
-      at: Number(item.at || 0),
+      at,
       ask,
       said: scrubAndClip(item.said || "", 1200),
       btwOrigin: String(item.btwOrigin || "slash-btw"),
@@ -306,11 +310,17 @@ export function buildSessionBtwList(plugin, session) {
     for (let i = 0; i < rounds.length; i++) {
       const r = rounds[i];
       if (!r?.ask || (!isChild && !r.isBtw)) continue;
+      const at = Number(r.at || m.lastAt || 0);
+      if (settledOnly) {
+        const hasSaid = Boolean(r.said || r.summary || r.aborted || r.quota);
+        if (!isChild && !hasSaid) continue;
+        if (isChild && !hasSaid && m.state !== "wait" && m.state !== "quiet" && !(at > 0 && now - at > 20_000)) continue;
+      }
       add({
         sid: m.sid,
-        at: Number(r.at || m.lastAt || 0),
+        at,
         ask: r.ask,
-        said: r.said || "",
+        said: r.summary || r.said || "",
         btwOrigin: r.btwOrigin || (m.agent === "antigravity" ? "fork-side" : "side-question"),
         src: `${client}:${m.sid}#R${Number(r.n) || (i + 1)}`,
       });
@@ -327,10 +337,12 @@ export function buildSessionBtwList(plugin, session) {
         || sb.sid === targetSid
         || (fileSid === targetSid && !sb.sid);
       if (!matches) continue;
+      const at = Number(sb.at || 0);
+      if (settledOnly && !sb.said && !(at > 0 && now - at > 30_000)) continue;
       const effSid = String(sb.sid || fileSid || targetSid);
       add({
         sid: effSid,
-        at: Number(sb.at || 0),
+        at,
         ask: sb.ask,
         said: sb.said || "",
         btwOrigin: sb.btwOrigin || "slash-btw",

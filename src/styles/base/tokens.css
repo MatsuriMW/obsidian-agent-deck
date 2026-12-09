@@ -13,6 +13,8 @@
 .ad-settings,
 .ad-modal,
 .ad-review,
+.ad-inbox,
+.ad-memory-board,
 .ad-mem-graph {
   /* 圆角与分割线 */
   --ad-radius: 14px;
@@ -58,16 +60,18 @@
 .ad-view,
 .ad-settings,
 .ad-modal,
+.ad-inbox,
+.ad-memory-board,
 .ad-mem-graph {
   text-align: left;
 }
 
-:is(.ad-view, .ad-modal) :is(input, select, textarea) {
+:is(.ad-view, .ad-modal, .ad-inbox, .ad-memory-board) :is(input, select, textarea) {
   text-align: left;
 }
 
 /* 设置页与回顾页共用统一的键盘聚焦外框，避免鼠标点击时出现多余虚线框 */
-:is(.ad-settings, .ad-review) :is(button, input, select, textarea, summary):focus-visible {
+:is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 3px;
 }

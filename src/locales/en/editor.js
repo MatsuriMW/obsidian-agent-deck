@@ -42,6 +42,7 @@ export default {
   "步骤": "Steps",
   "步骤 {step}": "Step {step}",
   "待确认": "To confirm",
+  "旁问": "Side Q",
   "{n} 条子项": "{n} sub-items",
   "取消 Pin（恢复常规折叠）": "Unpin record (resume normal folding)",
   "Pin 为关键记录（折叠不隐藏 · Dreaming 优先）": "Pin as key record (keep visible when folded · prioritize in Dreaming)",
@@ -65,4 +66,10 @@ export default {
   "Dream 长期记忆锚点 ({id})": "Dream long-term memory anchor ({id})",
   "跨天续聊": "Cross-day continuation",
   "续聊": "Continued",
+  "回答": "Answer",
+  "继续追问": "Follow up",
+  "继续对话（追问）": "Continue conversation (follow up)",
+  "回复": "Reply",
+  "回复这一问并继续下一轮": "Reply to this question and continue to the next round",
+  "发送下一轮追问": "Send next follow-up",
 };

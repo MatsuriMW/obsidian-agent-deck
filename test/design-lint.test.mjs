@@ -253,3 +253,12 @@ test("E2E CLI: spawns lint-design.mjs against real repo and clean/mutated temp w
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("all ItemView root classes receive scoped CSS variables in base/tokens.css & base/pills.css", () => {
+  const tokensCss = fs.readFileSync(path.join(ROOT_DIR, "src", "styles", "base", "tokens.css"), "utf8");
+  const pillsCss = fs.readFileSync(path.join(ROOT_DIR, "src", "styles", "base", "pills.css"), "utf8");
+  for (const cls of [".ad-view", ".ad-review", ".ad-mem-graph", ".ad-memory-board", ".ad-inbox"]) {
+    assert.ok(tokensCss.includes(cls), `tokens.css includes ItemView root ${cls}`);
+    assert.ok(pillsCss.includes(cls), `pills.css includes ItemView root ${cls}`);
+  }
+});

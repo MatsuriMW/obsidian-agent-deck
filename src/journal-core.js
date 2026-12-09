@@ -4,13 +4,15 @@ import { createHash } from "crypto";
 import { AGENTS, AGENT_ORDER, agentBlockPrefix, pad, fmtTok, fmtClock, unionSegs } from "./constants.js";
 import { t } from "./i18n.js";
 import { detailForRound } from "./log-detail.js";
-import { condenseUserPrompt } from "./prompt-text.js";
+import { condenseUserPrompt, parseBtwPrompt } from "./prompt-text.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { LIST_RE, TASK_KWS, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef } from "./outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
   blockIdOf,
   stripBlockId,
+  hasPinMarker,
+  stripPinMarker,
   stripInlineTitleMarkup,
   RECORD_PROVENANCE_RE,
   RECORD_PROVENANCE_TEST_RE,
@@ -70,11 +72,12 @@ export const RESULT_RE = /^\s*[-*+]\s+(?:💬|(?:第\d+轮|Round\s+\d+)[：:])/;
 export const CLOCK_RE = /^\s*[-*+]\s+⏱/;
 export const QUESTION_RE = /^\s*[-*+]\s+❓/;
 export const PLAN_RE = /^\s*[-*+]\s+📋/;
-export const CONTEXT_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋)\s|(?:第\d+轮|Round\s+\d+)[：:])/;
-export const RECORD_ICON_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:])/;
+export const BTW_RE = /^\s*[-*+]\s+💡\s*(?:旁问|Side Q)[：:]/;
+export const CONTEXT_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
+export const RECORD_ICON_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 // 本插件写下的记录行（和 ai-records.js 的 AI_RECORD_RE 一致），⏱ 也在其中
-export const RECORD_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|(?:TODO|todo)\s+🤖\s)/;
-export const MARKER_RE = /^\s*[-*+]\s+(?:🔗|⏱|💬|❓|📋|(?:第\d+轮|Round\s+\d+)[：:])/;
+export const RECORD_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
+export const MARKER_RE = /^\s*[-*+]\s+(?:🔗|⏱|💬|❓|📋|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 
 export function stripBoundSessionSuffix(line, link = parseLink(line)) {
   const s = String(line || "");
@@ -112,6 +115,7 @@ export const isLegacyBlockId = id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{1
 export const shortSessionId = seed => BigInt("0x" + createHash("sha256").update(String(seed)).digest("hex").slice(0, 12)).toString(36).padStart(10, "0");
 export const sessionMarker = (kind, sid, round) => `<!-- ad-${kind}:${shortSessionId(sid)}:${round} -->`;
 export const turnMarker = (sid, round) => sessionMarker("turn", sid, round);
+export const btwMarker = (sid, key) => `<!-- ad-btw:${shortSessionId(sid)}:${clockHash(String(key || "").replace(/\s+/g, " ").trim().toLowerCase())} -->`;
 export const hasRecordedTurn = (text, sid, round) => text.includes(turnMarker(sid, round)) || text.includes(`<!-- ad-turn:${sid}:${round} -->`);
 
 export function makeBlockId(seed = "", agent = "", slug = "") {
@@ -573,7 +577,7 @@ export function kwLine(raw, taskStatuses) {
     .replace(/^\[#[ABC]\]\s*/, "")
     .replace(/^🤖\s*\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s*/, "🤖 ")
     .trim();
-  if (!s || s.startsWith("⏱") || s.startsWith("🔗") || ((!kw && !blockId) && /^(?:💬|❓|📋|(?:第\d+轮|Round\s+\d+)[：:])/.test(s)) || (!kw && /^🤖\s*(?:子代理|side chat)/.test(s))) return null;
+  if (!s || s.startsWith("⏱") || s.startsWith("🔗") || ((!kw && !blockId) && /^(?:💬|❓|📋|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/.test(s)) || (!kw && /^🤖\s*(?:子代理|side chat)/.test(s))) return null;
   return customCheckbox ? { kw, body: s, blockId, customCheckbox } : { kw, body: s, blockId };
 }
 
@@ -717,7 +721,7 @@ function sortRecordedRounds(lines, parent) {
   for (let i = slots.length - 1; i >= 0; i--) lines.splice(slots[i][0], slots[i][1] - slots[i][0], ...records[i].lines);
 }
 
-export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false } = {}) {
+export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], sideBtw = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false, keepIds = null } = {}) {
   const raw = String(text || "");
   const eol = detectEol(raw);
   const norm = normalizeEol(raw);
@@ -744,7 +748,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   // A cleaned completed record is final. Re-scans cannot reconstruct per-session
   // ownership after provenance is removed, so keep its saved results intact.
   if (isDoneLine(lines[n]) && !activeBlockId && resultUnder(lines, n)) {
-    const cleaned = cleanCompletedIdentifiers(norm);
+    const cleaned = cleanCompletedIdentifiers(norm, new Set(), keepIds);
     return { text: restoreEol(cleaned, eol), line: n, blockId: "" };
   }
   if (ensureId || blockId) {
@@ -761,7 +765,10 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   const childSpan = () => subtreeLastLine(lines, n);
   // Completed records are append-only: changing detail never rewrites saved rounds.
   const fenced = fencedLines(lines), recorded = new Set();
-  const sourceRounds = new Map((Array.isArray(rounds) ? rounds : []).filter(Boolean).map((round, i) => [round.n || i + 1, round]));
+  const rawRounds = Array.isArray(rounds) ? rounds : [];
+  const mainRounds = rawRounds.filter(r => r && !r.isBtw);
+  const inlineBtw = rawRounds.filter(r => r && r.isBtw && (r.ask || r.said || r.summary) && (r.said || r.summary || r.aborted || r.quota));
+  const sourceRounds = new Map(mainRounds.map((round, i) => [round.n || i + 1, round]));
   const sourceTurn = raw => /<!-- ad-turn:([A-Za-z0-9_-]+):(\d+) -->/.exec(raw);
   const legacyOwner = lines.slice(n + 1, childSpan() + 1).map(parseLink).find(Boolean)?.sid || sid;
   const belongs = raw => { const marker = sourceTurn(raw); return marker ? marker[1] === sid || marker[1] === shortSessionId(sid) : legacyOwner === sid; };
@@ -783,8 +790,8 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     const match = /^\s*[-*+]\s+(?:(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]|💬\s+((?!累计总结[：:]).))/.exec(lines[i]);
     if (marker || match) recorded.add(marker ? +marker[2] : (match[1] || match[2]) ? +(match[1] || match[2]) : 1);
   }
-  let validRounds = (Array.isArray(rounds) ? rounds : []).filter(r => r && (r.said || r.summary || r.aborted || r.quota));
-  if (!validRounds.length && said && !recorded.size) validRounds = [{ n: 1, said }];
+  let validRounds = mainRounds.filter(r => r && (r.said || r.summary || r.aborted || r.quota));
+  if (!validRounds.length && !inlineBtw.length && said && !recorded.size) validRounds = [{ n: 1, said }];
   if (!roundLog) validRounds = validRounds.slice(-1);
   const fresh = validRounds.filter((r, index) => !recorded.has(r.n || index + 1));
   // Latest progress limits new additions; saved records always remain untouched.
@@ -837,6 +844,56 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     }
   }
 
+  // 2.5) 母会话下的旁问 /btw 精简记录（内联 isBtw 与独立旁问子会话/旁路汇总）
+  const btwInputs = [...inlineBtw, ...(Array.isArray(sideBtw) ? sideBtw : [])];
+  if (btwInputs.length) {
+    const normBtwKey = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const ansCap = Math.min(120, Math.max(60, Math.floor((Number(qaMax) || 160) * 0.7)));
+    const entriesByKey = new Map();
+    for (const item of btwInputs) {
+      if (!item) continue;
+      const rawAsk = parseBtwPrompt(item.ask || "").text || String(item.ask || "");
+      const askText = summaryText(condenseUserPrompt(rawAsk) || rawAsk, 60).replace(/\s*→\s*/g, " -> ").trim();
+      if (!askText) continue;
+      const rawSaid = String(item.summary || item.said || "").trim();
+      const ansText = rawSaid ? (answerConclusion(rawSaid, ansCap) || summaryText(rawSaid, ansCap)).trim() : "";
+      const btwKey = normBtwKey(askText);
+      const prev = entriesByKey.get(btwKey);
+      if (!prev || (!prev.ansText && ansText)) entriesByKey.set(btwKey, { askText, ansText, btwKey });
+    }
+    if (entriesByKey.size) {
+      const existingByMarker = new Map();
+      const existingByKey = new Map();
+      const end = childSpan();
+      for (let i = n + 1; i <= end; i++) {
+        if (fenced.has(i) || width(lines[i]) !== childWidth || !BTW_RE.test(lines[i])) continue;
+        const m = /<!-- ad-btw:[A-Za-z0-9_-]+:[a-f0-9]+ -->/.exec(lines[i]);
+        const visible = stripBlockId(stripPinMarker(lines[i].replace(RECORD_PROVENANCE_RE, "")))
+          .replace(/^\s*[-*+]\s+💡\s*(?:旁问|Side Q)[：:]\s*/, "")
+          .trim();
+        const arrow = visible.indexOf(" → ");
+        const askPart = arrow >= 0 ? visible.slice(0, arrow).trim() : visible;
+        const info = { line: i, hasAnswer: arrow >= 0 && Boolean(visible.slice(arrow + 3).trim()) };
+        if (m) existingByMarker.set(m[0], info);
+        if (askPart) existingByKey.set(normBtwKey(askPart), info);
+      }
+      for (const { askText, ansText, btwKey } of entriesByKey.values()) {
+        const markerStr = sid ? btwMarker(sid, btwKey) : "";
+        const body = ansText ? `${ind}- 💡 旁问：${askText} → ${ansText}` : `${ind}- 💡 旁问：${askText}`;
+        const fullLine = markerStr ? `${body} ${markerStr}` : body;
+        const existing = (markerStr && existingByMarker.get(markerStr)) || existingByKey.get(btwKey);
+        if (existing) {
+          if (!existing.hasAnswer && ansText && !blockIdOf(lines[existing.line]) && !hasPinMarker(lines[existing.line]) && !hasDescendants(lines, existing.line)) {
+            lines[existing.line] = fullLine;
+            existing.hasAnswer = true;
+          }
+          continue;
+        }
+        append(fullLine);
+      }
+    }
+  }
+
   // 3) 会话里需要用户拍板/确认的问题（作为子项挂在同一个任务条目下，不另起顶层条目）
   if (Array.isArray(todos) && todos.length) {
     const end = childSpan();
@@ -848,8 +905,46 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   }
 
   sortRecordedRounds(lines, n);
-  const cleaned = cleanCompletedIdentifiers(lines.join("\n"));
+  const cleaned = cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
   return { text: restoreEol(cleaned, eol), line: n, blockId: activeBlockId };
+}
+
+// 幂等写入一行镜像嵌入（`- ![[target#^blockId]]`），严格匹配螺旋日程 MIRROR_EMBED_RE（行尾不挂注释）。
+export function insertMirrorLine(text = "", { target = "", blockId = "", sectionHeading = "", insertAt = -1 } = {}) {
+  const raw = String(text || "");
+  const cleanTarget = String(target || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
+  const bid = String(blockId || "").trim();
+  if (!cleanTarget || !bid) return { text: raw, changed: false, line: -1 };
+  const eol = detectEol(raw);
+  const norm = normalizeEol(raw);
+  const lines = norm.split("\n");
+  const fenced = fencedLines(lines);
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const ref = parseMirrorRef(lines[i]);
+    if (ref?.blockId === bid) return { text: raw, changed: false, line: i };
+  }
+  const mirrorLine = `- ![[${cleanTarget}#^${bid}]]`;
+  if (sectionHeading) {
+    const headIdx = lines.findIndex((l, i) => !fenced.has(i) && /^\s*##\s+(?:AI 会话|AI Sessions)\s*$/.test(l));
+    if (headIdx >= 0) {
+      let end = headIdx + 1;
+      while (end < lines.length && (fenced.has(end) || (!/^\s*#{1,6}\s/.test(lines[end]) && !/^\s*---+\s*$/.test(lines[end])))) end++;
+      while (end > headIdx + 1 && !lines[end - 1].trim()) end--;
+      lines.splice(end, 0, mirrorLine);
+      return { text: restoreEol(lines.join("\n"), eol), changed: true, line: end };
+    }
+    const base = norm.replace(/\n+$/, "");
+    const next = base ? `${base}\n\n${sectionHeading}\n${mirrorLine}` : `${sectionHeading}\n${mirrorLine}`;
+    return { text: restoreEol(norm.endsWith("\n") || !norm ? `${next}\n` : next, eol), changed: true, line: next.split("\n").length - 1 };
+  }
+  if (Number.isInteger(insertAt) && insertAt >= 0 && insertAt <= lines.length) {
+    lines.splice(insertAt, 0, mirrorLine);
+    return { text: restoreEol(lines.join("\n"), eol), changed: true, line: insertAt };
+  }
+  const base = norm.replace(/\n+$/, "");
+  const next = base ? `${base}\n${mirrorLine}` : mirrorLine;
+  return { text: restoreEol(norm.endsWith("\n") || !norm ? `${next}\n` : next, eol), changed: true, line: next.split("\n").length - 1 };
 }
 
 // 前后两份文字不一样的那一段，换成一次按行改动
@@ -921,7 +1016,7 @@ export const ownedBySession = (lines, sid) => {
   for (let i = 0; i < lines.length; i++) {
     const link = parseLink(lines[i]);
     if (link && (link.sid === sid || link.sid === short)) return markOwner(lines, i);
-    const marker = /<!-- ad-(?:turn|summary):([A-Za-z0-9_-]+):\d+ -->/.exec(lines[i]);
+    const marker = /<!-- ad-(?:turn|summary|btw):([A-Za-z0-9_-]+):[a-z0-9]+ -->/.exec(lines[i]);
     if (marker && (marker[1] === sid || marker[1] === short)) return markOwner(lines, i);
   }
   return -1;

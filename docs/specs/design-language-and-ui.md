@@ -26,9 +26,9 @@
 - **键值 DOM 增量协调（`src/ui-reactive.js`）**：`dashboard.js` 与 `workbench-modal.js` 走 `keyedDom` / `ui-reactive` 增量复用与属性补丁，禁止 `root.empty()` 全量重建破坏拖拽、滚动位置与 IME 组字。
 - **侧栏密度与「现在」分组**：
   - `1–3` 个可见 Agent 显横条，`4+` 个切紧凑卡片；拖拽时不支持委派的卡片（`.is-no-drop`，含 `trackingOnly`）在 `body.ad-dragging-item` 期间灰显并阻断落放（`.is-drop-blocked`）。
-  - 「现在」支持「按项目 / 按状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。
+  - 「现在」支持「按项目 / 按状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。侧栏顶栏支持切换「总览 | 项目」（`ui.sidebarMode`），「项目」视图按 `buildProjectFolderTree` 展示常驻可折叠项目文件夹（含 0/1 会话已登记目录、打开项目笔记、继续最近会话与同步今日镜像）。
 - **记录折叠、四视图与进度**：
-  - 顶层 AI 记录行尾切换「大纲／表格／卡片／时间线」（仅作用于编辑视图、按块存 `aiRecordViews`，不改写 Markdown 原文）；视图「导出」菜单支持 PDF/HTML/Markdown/JSON/CSV 与剪贴板。
+  - 顶层 AI 记录行尾切换「大纲／表格／卡片／时间线」（仅作用于编辑视图、按块存 `aiRecordViews`，不改写 Markdown 原文）；视图「导出」菜单支持 PDF/HTML/Markdown/JSON/CSV 与剪贴板。待答 `❓` 行尾显「回复」，已绑定可续聊的 `waiting`/`done` 胶囊与光标所在已完成后台任务行尾显「继续追问」，分形看板已完成管家波次（`nextTaskCount > 0`）提供「派发第 N 轮」主按钮。
   - 后台执行只在母块下方显一条进度行（螺旋日程能表示同一会话时让出），完成后移除；**禁止把步骤数估算为完成百分比**。
 - **关键词视觉层与让位**：`views/keyword.css` 与 `src/keyword-style.js` 复用 TODOseq 类名与 `--tsq-*` 变量；TODOseq 开启对应层时本插件自动让位（`todoSeqFormatsKeywords()` / `todoSeqRendersIcons()`）；`🤖` 记录完成态不加删除线。
 - **微排版与去重计数**：`.ad-round-badge`（`16×16`、`top: -0.15em`）与 `.ad-agent-mark`（`16×16`、`top: -0.09em`）对齐基线，数字用 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；启用 T3 Code / Cindy / Orca 时过滤已被 `delegatedOwnerOf` 归并的统计并在卡底显示 `.ad-hint` 去重计数。

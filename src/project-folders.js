@@ -10,7 +10,7 @@ import { extractWikilinkRefs } from "./outline.js";
 import { isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
-import { normalizeProjectKey } from "./memory-query-core.js";
+import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
 
 export { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix };
 
@@ -204,6 +204,26 @@ export async function pickNativeFolder(defaultPath = "", opts = {}) {
     normalize: normalizeProjectFolder,
     exists: folderExists,
   });
+}
+
+export function resolveProjectNote(app, settings, { cwd = "", project = "", excludePath = "", registeredOnly = false } = {}) {
+  const regByCwd = cwd ? projectNameForFolder(settings, cwd) : "";
+  const entries = projectFolderEntries(settings);
+  const rawProj = String(project || "").trim();
+  const regByName = !regByCwd && rawProj
+    ? (entries.find((e) => e.name.toLowerCase() === rawProj.toLowerCase())?.name || "")
+    : "";
+  const targetName = regByCwd || regByName || (registeredOnly ? "" : rawProj);
+  if (!targetName) return null;
+  const dest = app?.metadataCache?.getFirstLinkpathDest?.(targetName, "");
+  if (!dest || dest.extension !== "md" || dest.path === excludePath) return null;
+  if (isPathExcluded(dest.path, settings?.delegate?.excludedDirs)) return null;
+  if (app?.metadataCache?.getFileCache?.(dest)?.frontmatter?.private === true) return null;
+  return dest;
+}
+
+export function resolveRegisteredProjectNote(app, settings, opts = {}) {
+  return resolveProjectNote(app, settings, { ...opts, registeredOnly: true });
 }
 
 /**

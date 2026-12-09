@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId, anchorThreadText, appendQuestionText, lastQuestionLine, makeQuestionId, answerIdOf, locateQuestion, replyPromptText, suggestOptions, latestWrittenAnswer } from "../src/thread-replies.js";
+import { parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId, anchorThreadText, appendQuestionText, lastQuestionLine, makeQuestionId, answerIdOf, locateQuestion, replyPromptText, suggestOptions, latestWrittenAnswer, openQuestionAtLine } from "../src/thread-replies.js";
 
 // 一块典型的"问了、没答"的任务
 const openLines = [
@@ -204,6 +204,12 @@ test("入站：认得出「它在问我」，并把问句写成 ❓ 行（幂等
   // 代码块里的示例问句不触发入站捕获
   const codeReply = "说明一下：\n```md\n- ❓ 这是示例里的问句？\n```\n已完成修改。";
   assert.equal(lastQuestionLine(codeReply), "", "代码块内的 ❓ 不被识别为待答提问");
+
+  // Markdown 链接 / URL 查询串中的 ? 与行内代码里的 ? 不误判为 AI 提问；真实含链接的问句仍保留
+  assert.equal(lastQuestionLine("参考 [OpenAI MCP 文档](https://learn.chatgpt.com/docs/extend/mcp?utm_source=1&tab=2)"), "", "Markdown 链接 URL query 参数里的 ? 不算提问");
+  assert.equal(lastQuestionLine("链接在此：https://example.com/path?foo=1&bar=2"), "", "裸 URL query 参数里的 ? 不算提问");
+  assert.equal(lastQuestionLine("可以用三元表达式 `const x = ok ? 1 : 2`"), "", "行内代码里的 ? 不算提问");
+  assert.equal(lastQuestionLine("请看 [OpenAI MCP 文档](https://learn.chatgpt.com/docs/extend/mcp?a=1)，要启用吗？"), "请看 OpenAI MCP 文档，要启用吗？", "带链接的真实问句仍可捕获");
 });
 
 test("空 ✍️ 答 行只是留了位置，不算已答", () => {
@@ -235,4 +241,27 @@ test("手写回答续聊判定：有已填 ✍️ 答 且没有未答 ❓ 时返
     (() => { const r = latestWrittenAnswer(orphan, { start: 0, end: 1 }); return { line: r?.line, answer: r?.answer, hasResultAfter: r?.hasResultAfter }; })(),
     { line: 1, answer: "直接补充要求", hasResultAfter: false },
   );
+});
+
+test("openQuestionAtLine：仅对未被回答且未被后续同/高轮结论覆盖的最新 ❓ 返回对象", () => {
+  const docLines = [
+    "- DOING 任务 ^ad-t1",
+    "  - ❓ 第1轮：历史问？ ^ad-q-old",
+    "  - 💬 第1轮：已给出结论 <!-- ad-turn:s1:1 -->",
+    "  - ❓ 第2轮：下一步怎么做？ ^ad-q-now",
+  ];
+  assert.equal(openQuestionAtLine(docLines, { start: 0, end: 3 }, 1), null, "被后续同轮结论覆盖的历史提问");
+  assert.equal(openQuestionAtLine(docLines, { start: 0, end: 3 }, 3)?.id, "ad-q-now", "最新未答提问");
+
+  const answeredLines = [...docLines, "  - ✍️ 答：先跑测试 ^ad-a-now"];
+  assert.equal(openQuestionAtLine(answeredLines, { start: 0, end: 4 }, 3), null, "已有回答则不再未答");
+
+  const fencedLinesDoc = [
+    "- DOING 任务 ^ad-t2",
+    "  - ❓ 第1轮：真问题？ ^ad-q-real",
+    "```md",
+    "  - 💬 第1轮：代码块示例",
+    "```",
+  ];
+  assert.equal(openQuestionAtLine(fencedLinesDoc, { start: 0, end: 4 }, 1)?.id, "ad-q-real", "代码块内的结论行不误判为已结算");
 });

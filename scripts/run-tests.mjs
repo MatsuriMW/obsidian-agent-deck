@@ -158,6 +158,7 @@ export const nodeTestBatches = [
     "record-icons.test.mjs",
     "editor-drop.test.mjs",
     "windows-compat.test.mjs",
+    "project-feedback-e2e.test.mjs",
   ],
 ];
 
