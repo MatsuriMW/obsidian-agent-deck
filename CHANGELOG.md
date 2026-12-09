@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.1
+
+- **Codex Desktop 侧栏任务标题修复（`src/adapters/codex-desktop.js`、`test/codex-desktop.test.mjs`）**：修复首轮 `turn/start` 返回时 rollout 尚未落盘导致 `thread/name/set` 因 `rollout ... is empty` 静默失败、Codex 桌面版侧栏退回显示 `本次任务的完整载荷（含上下文与来源）：...` 包装前缀的问题；在 `turn/started` / `item/completed` 时尽早命名并在 `finish()` 关流前经 `ensureThreadName()` 补写一次（仍排除 `turn/start` 失败与取消场景，不制造幽灵索引），同步补充 `name-race` 与失败/审批/取消守卫回归单测，并在 `马自立` 正库与 `ChatGPT.app` 实机验证侧栏与标题栏直显干净任务名。
+
 ## 1.23.0
 
 - **多轮追问折叠、行内入口统一与干净提示词清洗（`src/prompt-text.js`、`src/usage-cache.js`、`src/ai-records.js`、`src/record-display.js`、`src/editor.js`、`src/fractal-board-dom.js`、`src/delegation-writeback.js`）**：升级 `USAGE_CACHE_VERSION = 41`，在 L0 `cleanUserPrompt()` / `isPayloadWrapperPrompt()` 剥离代码围栏外的 Codex `Files mentioned by the user:\n## ...` 头与 Agent Deck 中英载荷包装前缀；大纲 Live Preview 与阅读视图统一折叠多行后台记录与已结算问答（`❓ ^ad-q-*` + `✍️ ^ad-a-*` 之后出现 `💬` 结论），未答 `❓` 与未发 `✍️` 始终保留可见；在未答 `❓` 行尾新增 `ReplyQuestionWidget`（「回复」）、后台已结束任务光标行新增 `FollowUpWidget`（「继续追问」）、`waiting`/`done` Pill 暴露「继续追问」按钮、看板波次横幅完成态直接展示主按钮「派发第 {round} 轮 ({n})」。

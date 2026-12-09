@@ -32,16 +32,34 @@ export class CodexDesktopRunner {
     this.messages = new Map();
     this.pending = new Map(); this.nextId = 0; this.finished = false;
     this.threadId = ""; this.turnStarted = false;
+    this.nameSet = false; this._naming = null; this.finishing = false;
   }
   send(message) { this.child.stdin.write(JSON.stringify(message) + "\n"); }
-  request(method, params) {
+  request(method, params, timeoutMs = 30000) {
     if (this.finished) return Promise.reject(new Error(t("Codex 连接已关闭")));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(t("Codex {method} 连接超时", { method }))); }, 30000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(t("Codex {method} 连接超时", { method }))); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.send({ id, method, params });
     });
+  }
+  async ensureThreadName(threadId, timeoutMs = 5000) {
+    const name = String(this.job.name || "").trim();
+    if (this.isFollowUp || this.nameSet || !threadId || !name || this.finished || !this.child) return false;
+    if (this._naming) return this._naming;
+    this._naming = (async () => {
+      try {
+        await this.request("thread/name/set", { threadId, name }, timeoutMs);
+        this.nameSet = true;
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this._naming = null;
+      }
+    })();
+    return this._naming;
   }
   async start({ prompt, sessionId = "", cwd = "", model = undefined, effort = undefined }) {
     try {
@@ -49,6 +67,9 @@ export class CodexDesktopRunner {
       this.isFollowUp = isFollowUp;
       this.threadId = sessionId || "";
       this.turnStarted = isFollowUp;
+      this.nameSet = isFollowUp;
+      this._naming = null;
+      this.finishing = false;
       this.messages.clear();
       if (cwd) this.job.cwd = cwd;
       if (isFollowUp) {
@@ -62,8 +83,8 @@ export class CodexDesktopRunner {
       this.trace?.recordFrame("codex.spawn", isFollowUp ? "app-server:resume" : "app-server");
       this.closed = new Promise(resolve => this.child.once("close", resolve));
       this.child.on("error", error => this.finish("error", error.message));
-      this.child.stdin.on("error", error => { if (!this.finished) this.finish("error", error.message); });
-      this.child.on("exit", code => { if (!this.finished) this.finish("error", t("Codex App Server 已退出（{code}）", { code })); });
+      this.child.stdin.on("error", error => { if (!this.finished && !this.finishing) this.finish("error", error.message); });
+      this.child.on("exit", code => { if (!this.finished && !this.finishing) this.finish("error", t("Codex App Server 已退出（{code}）", { code })); });
       // stderr can include diagnostics; keep it bounded and never use it as model output.
       this.child.stderr.on("data", data => { this.job.stderr = redactSecrets(((this.job.stderr || "") + data.toString()).slice(-2000)); });
       this.reader = createInterface({ input: this.child.stdout });
@@ -118,10 +139,7 @@ export class CodexDesktopRunner {
       });
       this.turnId = started.turn?.id;
       this.turnStarted = true;
-      if (!isFollowUp) {
-        if (!this.job.sessionId) this.d.onSession(this.job, threadId);
-        try { await this.request("thread/name/set", { threadId, name: this.job.name }); } catch { /* non-fatal rename */ }
-      }
+      if (!isFollowUp && !this.job.sessionId) this.d.onSession(this.job, threadId);
     } catch (error) { await this.finish("error", error.message); }
   }
   // Codex Desktop groups threads by project. Use the project that already owns
@@ -158,7 +176,7 @@ export class CodexDesktopRunner {
       else pending.resolve(message.result);
       return;
     }
-    if (this.finished) return;
+    if (this.finished || this.finishing) return;
     const activeTid = this.job.sessionId || this.threadId;
     if (message.id != null && message.method) {
       if (!this.turnStarted) this.turnStarted = true;
@@ -182,15 +200,19 @@ export class CodexDesktopRunner {
     }
     const params = message.params;
     if (params?.threadId !== activeTid) return;
-    if (message.method === "item/completed" && params.item?.type === "agentMessage") {
-      this.messages.set(params.item.id || `message-${this.messages.size}`, params.item.text || "");
-      this.job.result = [...this.messages.values()].join("\n\n");
-      this.job.lastText = this.job.result.slice(-2000);
+    if (message.method === "item/completed") {
+      if (params.item?.type === "agentMessage") {
+        this.messages.set(params.item.id || `message-${this.messages.size}`, params.item.text || "");
+        this.job.result = [...this.messages.values()].join("\n\n");
+        this.job.lastText = this.job.result.slice(-2000);
+      }
+      if (!this.nameSet) this.ensureThreadName(activeTid);
     }
     if (message.method === "turn/started") {
       this.turnId = params.turn?.id;
       this.turnStarted = true;
       if (!this.isFollowUp && !this.job.sessionId && this.threadId) this.d.onSession(this.job, this.threadId);
+      this.ensureThreadName(activeTid);
     }
     if (message.method === "turn/completed") {
       if (params.turn?.status === "completed") this.finish("done");
@@ -201,7 +223,16 @@ export class CodexDesktopRunner {
     }
   }
   async finish(state, error = "") {
-    if (this.finished) return;
+    if (this.finished || this.finishing) return;
+    this.finishing = true;
+    const activeTid = this.job.sessionId || this.threadId;
+    // Set thread name after the rollout materializes (turn/start leaves it empty).
+    if (!this.isFollowUp && !this.nameSet && this.turnStarted && state !== "cancelled" && activeTid && this.child && this.child.exitCode == null && !this.child.killed) {
+      if (this._naming) await Promise.race([this._naming, this.closed]);
+      if (!this.nameSet && this.child.exitCode == null && !this.child.killed) {
+        await Promise.race([this.ensureThreadName(activeTid, 4000), this.closed]);
+      }
+    }
     this.finished = true;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(error || t("Codex 连接已结束"))); }
     this.pending.clear();
@@ -210,7 +241,6 @@ export class CodexDesktopRunner {
     if (error) this.job.error = redactSecrets(error).slice(0, 500);
     this.d.saveJobs(); this.d.refreshUI();
     this.trace?.finalize(state, { error: this.job.error || "", transport: "app-server" });
-    const activeTid = this.job.sessionId || this.threadId;
     if (this.child) {
       if (state !== "done" && activeTid && this.turnId) {
         try { this.send({ id: ++this.nextId, method: "turn/interrupt", params: { threadId: activeTid, turnId: this.turnId } }); } catch { /* already closed */ }

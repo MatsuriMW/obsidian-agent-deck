@@ -19,6 +19,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ad-desktop-'));
 const events=path.join(dir,'events.jsonl'), modeFile=path.join(dir,'mode.txt');
 const bin=writeMockNodeBin(dir,'codex',`const fs=require('fs'),rl=require('readline').createInterface({input:process.stdin});
 const mode=()=>{try{return fs.readFileSync(${JSON.stringify(modeFile)},'utf8').trim()}catch{return 'existing'}};
+let nameCalls=0;
 rl.on('line',line=>{const m=JSON.parse(line);fs.appendFileSync(${JSON.stringify(events)},line+'\\n');if(m.id==null)return;let result={};
 if(m.method==='project/list'){
   if(mode()==='unsupported'){process.stdout.write(JSON.stringify({id:m.id,error:{code:-32601,message:'Method not found'}})+'\\n');return}
@@ -28,10 +29,17 @@ if(m.method==='project/create')result={project:{id:'proj-new',name:m.params.name
 if(m.method==='thread/start'){if(m.params.model==='bad-model'){process.stdout.write(JSON.stringify({id:m.id,error:{message:'model unavailable'}})+'\\n');return}result={thread:{id:'desktop-session',projectId:m.params.projectId},model:m.params.model||'gpt-6.2-sol'}}
 if(m.method==='thread/resume'){result={thread:{id:m.params.threadId},model:m.params.model||'gpt-6.2-sol'}}
 if(m.method==='turn/start'){if(m.params.input[0].text==='turn-fail'){process.stdout.write(JSON.stringify({id:m.id,error:{message:'turn rejected'}})+'\\n');return}result={turn:{id:'turn-1'}}}
+if(m.method==='thread/name/set'){
+  nameCalls++;
+  if(mode()==='name-race'&&nameCalls===1){process.stdout.write(JSON.stringify({id:m.id,error:{code:-32603,message:'failed to set thread name: rollout at /tmp/mock.jsonl is empty'}})+'\\n');return}
+}
 process.stdout.write(JSON.stringify({id:m.id,result})+'\\n');
-if(m.method==='turn/start' && m.params.input[0].text==='wait')return;
-if(m.method==='turn/start' && m.params.input[0].text==='approval'){process.stdout.write(JSON.stringify({id:999,method:'item/commandExecution/requestApproval',params:{threadId:m.params.threadId}})+'\\n');return;}
-if(m.method==='turn/start')setTimeout(()=>{process.stdout.write(JSON.stringify({method:'item/completed',params:{threadId:m.params.threadId,item:{type:'agentMessage',text:'DESKTOP_OK'}}})+'\\n');process.stdout.write(JSON.stringify({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:'turn-1',status:'completed'}}})+'\\n')},20);
+if(m.method==='turn/start'){
+  if(m.params.input[0].text==='wait')return;
+  if(m.params.input[0].text==='approval'){process.stdout.write(JSON.stringify({id:999,method:'item/commandExecution/requestApproval',params:{threadId:m.params.threadId}})+'\\n');return;}
+  if(mode()==='name-race')process.stdout.write(JSON.stringify({method:'turn/started',params:{threadId:m.params.threadId,turn:{id:'turn-1'}}})+'\\n');
+  setTimeout(()=>{process.stdout.write(JSON.stringify({method:'item/completed',params:{threadId:m.params.threadId,item:{type:'agentMessage',text:'DESKTOP_OK'}}})+'\\n');process.stdout.write(JSON.stringify({method:'turn/completed',params:{threadId:m.params.threadId,turn:{id:'turn-1',status:'completed'}}})+'\\n')},20);
+}
 });`);
 const all=()=>fs.existsSync(events)?fs.readFileSync(events,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 const count=(method)=>all().filter(x=>x.method===method).length;
@@ -48,6 +56,15 @@ try{
  assert.equal(f.job.state,'done');assert.equal(f.job.result,'DESKTOP_OK');assert.equal(f.opened(),1);
  const requests=all();
  assert.deepEqual(requests.find(x=>x.method==='thread/start').params,{model:'gpt-6.1-sol',cwd:dir,ephemeral:false,sandbox:'read-only',approvalPolicy:'on-request',projectId:'proj-existing',config:{model_reasoning_effort:'high'}});
+ const firstNameCall=requests.find(x=>x.method==='thread/name/set');
+ assert.deepEqual(firstNameCall?.params,{threadId:'desktop-session',name:'桌面测试'});
+
+ // Empty-rollout failure on early turn/started retry still sets clean thread name before handoff.
+ const raceNameBefore=count('thread/name/set');
+ const nameRace=fixture({mode:'name-race'});
+ await nameRace.runner.start({prompt:'只回复 DESKTOP_OK'});await nameRace.ended;
+ assert.equal(nameRace.job.state,'done');assert.equal(nameRace.opened(),1);
+ assert.equal(count('thread/name/set'),raceNameBefore+2,'retries thread/name/set after initial empty rollout error');
  // Verify CodexDesktopRunner passes expanded PATH via cleanEnv even when process PATH is minimal.
  const origPath=process.env.PATH;
  process.env.PATH='/usr/bin:/bin';
@@ -93,11 +110,16 @@ try{
  assert.equal(all().filter(x=>x.method==='thread/start').pop().params.projectId,undefined);
 
  const bad=fixture({model:'bad-model'});await bad.runner.start({prompt:'x'});await bad.ended;assert.equal(bad.job.state,'error');assert.match(bad.job.error,/model unavailable/);assert.equal(bad.opened(),0);
+ const approvalBefore=count('thread/name/set');
  const approval=fixture();await approval.runner.start({prompt:'approval'});await approval.ended;assert.equal(approval.job.state,'error');assert.match(approval.job.error,/审批/);assert.equal(approval.opened(),1);
+ assert.equal(count('thread/name/set'),approvalBefore+1,'approval handoff still names thread before Desktop opens');
+ const cancelBefore=count('thread/name/set');
  const cancel=fixture();await cancel.runner.start({prompt:'wait'});await cancel.runner.cancel();assert.equal(cancel.job.state,'cancelled');assert.equal(cancel.opened(),0);
+ assert.equal(count('thread/name/set'),cancelBefore,'cancelled run skips thread/name/set');
  const missing=fixture();missing.runner.d.settings.delegate.codex.path=path.join(dir,'missing');await missing.runner.start({prompt:'x'});await missing.ended;assert.equal(missing.job.state,'error');assert.match(missing.job.error,/ENOENT/);
 
- // Failing turn/start after thread/start must not persist sessionId or open Desktop on an unmaterialized ghost thread.
+ // Failing turn/start after thread/start must not persist sessionId, name thread, or open Desktop on an unmaterialized ghost thread.
+ const failNameBefore=count('thread/name/set');
  const turnFail=fixture();
  await turnFail.runner.start({prompt:'turn-fail'});
  await turnFail.ended;
@@ -105,6 +127,7 @@ try{
  assert.match(turnFail.job.error,/turn rejected/);
  assert.equal(turnFail.job.sessionId,undefined);
  assert.equal(turnFail.opened(),0);
+ assert.equal(count('thread/name/set'),failNameBefore);
 
  // Follow-up resume uses thread/resume without thread/start, project/list, or thread/name/set, and preserves conversation.
  const startBefore=count('thread/start'), resumeListBefore=count('project/list'), nameBefore=count('thread/name/set');
