@@ -78,7 +78,7 @@ const MEMORY_FACADE_METHODS = [
 
 const UI_FACADE_METHODS = [
   "setupRibbon", "applyUiSettings", "openPanelOnce", "maybeOpenWelcomeShowcase",
-  "openWelcomeShowcase", "activateView", "setExperimentalDashboard", "activateDashboard",
+  "openWelcomeShowcase", "activateView", "openProjectTaskBoard", "setExperimentalDashboard", "activateDashboard",
   "openSettings", "customLocaleDirs", "reloadLocales", "setUiLanguage",
   "exportLocaleTemplateFile", "refreshEditorsNow", "refreshUI", "checkAttention", "notice",
   "confirmApiCall", "systemConfirm", "openExternal", "checkForUpdates", "promptUpdate",

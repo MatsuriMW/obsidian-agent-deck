@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
+
+const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, setLanguage } = await loadPluginBundle(`
+  export * from "./src/project-task-board.js";
+  export { setLanguage } from "./src/i18n.js";
+`, {
+  extraStubs: {
+    "./project-task-index.js": `
+      export class ProjectTaskIndex {
+        constructor(plugin) { this.driver = plugin.indexDriver; this.driver.instances.push(this); }
+        projects() { return this.driver.projects; }
+        snapshot(id) { return this.driver.snapshot(id); }
+        start(onChange) { this.onChange = onChange; this.driver.starts++; }
+        dispose() { this.driver.disposals++; }
+        invalidate(path) { this.driver.invalidations.push(path); }
+        openSource(task) { return this.driver.openSource(task); }
+        setStatus(task, keyword) { return this.driver.setStatus(task, keyword); }
+      }
+    `,
+  },
+});
+setLanguage("en");
+
+// Add DOM mutation primitives to the shared helper so reconciliation exercises
+// the production keyed path, including reparenting and stable focused controls.
+function element(tag = "div", options = {}) {
+  const el = createFakeElement(tag, options);
+  el.createEl = (childTag, opts = {}) => el.appendChild(element(childTag, opts));
+  el.appendChild = (child) => el.insertBefore(child, null);
+  el.insertBefore = (child, before) => {
+    if (child === before) return child;
+    child.parent?.removeChild(child);
+    const index = before ? el.children.indexOf(before) : el.children.length;
+    assert.ok(index >= 0);
+    el.children.splice(index, 0, child);
+    child.parent = el;
+    return child;
+  };
+  el.removeChild = (child) => {
+    const index = el.children.indexOf(child);
+    assert.ok(index >= 0);
+    el.children.splice(index, 1);
+    child.parent = null;
+    return child;
+  };
+  el.empty = () => {
+    for (const child of el.children) child.parent = null;
+    el.children.length = 0;
+    el.textContent = "";
+  };
+  el.remove = () => el.parent?.removeChild(el);
+  Object.defineProperties(el, {
+    parentNode: { get: () => el.parent },
+    childNodes: { get: () => el.children },
+    firstChild: { get: () => el.children[0] || null },
+    nextSibling: { get: () => el.parent?.children[el.parent.children.indexOf(el) + 1] || null },
+  });
+  return el;
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+const projects = [
+  { id: "alpha", name: "Alpha", cwd: "/projects/alpha", notePath: "Projects/Alpha.md" },
+  { id: "beta", name: "Beta", cwd: "/projects/beta", notePath: "Projects/Beta.md" },
+];
+
+const task = (key, column = "todo", extra = {}) => ({
+  key, column, sourcePath: `Journal/${key}.md`, line: 2, raw: `- TODO ${key}`,
+  blockId: "", title: key, kw: "TODO", conflict: false, parentTitle: "", ...extra,
+});
+
+const snapshot = (id, tasks = [], extra = {}) => ({
+  project: projects.find((project) => project.id === id), projects, tasks, unreadable: 0, ...extra,
+});
+
+function setup({ activePath = "Projects/Alpha.md", snapshotFor = (id) => snapshot(id) } = {}) {
+  let nextTimer = 0;
+  const pending = new Map();
+  const timerHost = {
+    setTimeout(fn) { const id = ++nextTimer; pending.set(id, fn); return id; },
+    clearTimeout(id) { pending.delete(id); },
+  };
+  const indexDriver = {
+    projects, instances: [], starts: 0, disposals: 0, invalidations: [],
+    snapshot: snapshotFor, openSource: async () => {}, setStatus: async () => {},
+  };
+  const workspace = { getActiveFile: () => ({ path: activePath }), requestSaveLayout() {} };
+  const app = { workspace };
+  const contentEl = element();
+  contentEl.ownerDocument.defaultView = timerHost;
+  const plugin = { app, indexDriver };
+  const view = new ProjectTaskBoardView({ app, contentEl }, plugin);
+  return { view, plugin, indexDriver, pending, async flush() {
+    const callbacks = [...pending.values()];
+    pending.clear();
+    for (const callback of callbacks) await callback();
+  } };
+}
+
+test("project board reuses its tab and passes explicit or active-note selection", async () => {
+  const calls = [];
+  const leaf = { async setViewState(state) { calls.push(state); } };
+  let created = 0;
+  const plugin = { app: { workspace: {
+    getLeavesOfType(type) { assert.equal(type, PROJECT_TASK_BOARD_TYPE); return [leaf]; },
+    getLeaf() { created++; return leaf; },
+    getActiveFile: () => ({ path: "Projects/Alpha.md" }),
+    revealLeaf: async (target) => assert.equal(target, leaf),
+  } } };
+  assert.equal(await openProjectTaskBoard(plugin), leaf);
+  assert.deepEqual(calls[0].state, { project: "", cwd: "", notePath: "Projects/Alpha.md" });
+  await openProjectTaskBoard(plugin, { project: "Beta" });
+  assert.deepEqual(calls[1].state, { project: "Beta", cwd: "", notePath: "" });
+  assert.equal(created, 0);
+});
+
+test("project board infers the active project and retains cards and controls on refresh", async () => {
+  let tasks = [task("past", "done", { kw: "DONE" }), task("future")];
+  const { view, indexDriver } = setup({ snapshotFor: (id) => snapshot(id, tasks, { unreadable: 2 }) });
+  await view.onOpen();
+  assert.equal(indexDriver.starts, 1);
+  assert.equal(view.getState().project, "alpha");
+  assert.equal(view._columns.get("done").cards.children.length, 1);
+  const card = view._columns.get("todo").cards.children[0];
+  const status = card._statusEl;
+  status.focus();
+  tasks = [tasks[0], { ...tasks[1], title: "Revised task" }];
+  await view.refresh();
+  assert.equal(view._columns.get("todo").cards.children[0], card);
+  assert.equal(card._statusEl, status);
+  assert.equal(status.focused, true);
+  assert.equal(card._titleEl.textContent, "Revised task");
+  assert.match(view._warningEl.textContent, /2 notes/);
+  await view.onClose();
+  assert.equal(indexDriver.disposals, 1);
+});
+
+test("project board ignores an older project's delayed snapshot", async () => {
+  const first = deferred();
+  const { view } = setup({ snapshotFor: (id) => id === "alpha" ? first.promise : snapshot(id, [task("Beta task")]) });
+  const opening = view.onOpen();
+  await Promise.resolve();
+  await view.setState({ project: "beta" });
+  first.resolve(snapshot("alpha", [task("Stale Alpha task")]));
+  await opening;
+  assert.equal(view._projectEl.value, "beta");
+  assert.equal(view._columns.get("todo").cards.children[0]._task.title, "Beta task");
+  await view.onClose();
+});
+
+test("project board debounces change events and discards stale or post-close results", async () => {
+  const { view, indexDriver, pending, flush } = setup();
+  await view.onOpen();
+  const first = deferred();
+  indexDriver.snapshot = () => first.promise;
+  const refreshing = view.refresh();
+  await Promise.resolve();
+  indexDriver.instances[0].onChange();
+  indexDriver.instances[0].onChange();
+  assert.equal(pending.size, 1);
+  first.resolve(snapshot("alpha", [task("Outdated")]));
+  await refreshing;
+  assert.equal(view._columns.get("todo").cards.children.length, 0);
+  indexDriver.snapshot = () => snapshot("alpha", [task("Current")]);
+  await flush();
+  assert.equal(view._columns.get("todo").cards.children[0]._task.title, "Current");
+  indexDriver.snapshot = () => snapshot("alpha", [], { stale: true });
+  await view.refresh();
+  assert.equal(view._columns.get("todo").cards.children[0]._task.title, "Current");
+  assert.equal(pending.size, 1);
+  const late = deferred();
+  indexDriver.snapshot = () => late.promise;
+  const closingLoad = view.refresh();
+  await Promise.resolve();
+  await view.onClose();
+  late.resolve(snapshot("alpha", [task("After close")]));
+  await closingLoad;
+  assert.equal(view._columns.get("todo").cards.children[0]._task.title, "Current");
+  assert.equal(indexDriver.disposals, 1);
+  assert.equal(pending.size, 0);
+});
+
+test("project board leaves unmatched notes at project selection and uses registered names first", async () => {
+  let scans = 0;
+  const { view } = setup({ activePath: "Journal/Today.md", snapshotFor: (id) => { scans++; return snapshot(id); } });
+  await view.onOpen();
+  assert.equal(scans, 0);
+  assert.equal(view._columnsEl.hidden, true);
+  await view.setState({ project: "Beta", cwd: projects[0].cwd, notePath: projects[0].notePath });
+  assert.equal(view._projectEl.value, "beta");
+  assert.equal(scans, 1);
+  await view.onClose();
+});
+
+test("project board sends status and source actions to the canonical task service", async () => {
+  let current = task("canonical");
+  const { view, indexDriver } = setup({ snapshotFor: (id) => snapshot(id, [current]) });
+  await view.onOpen();
+  const card = view._columns.get("todo").cards.children[0];
+  let opened;
+  indexDriver.openSource = async (source) => { opened = source; };
+  await card._sourceEl.events.click();
+  assert.equal(opened, current);
+  indexDriver.setStatus = async (source, keyword) => {
+    assert.equal(source, current);
+    assert.equal(keyword, "DONE");
+    assert.equal(card._statusEl.disabled, true);
+    current = { ...current, column: "done", kw: keyword };
+  };
+  card._statusEl.value = "DONE";
+  await card._statusEl.events.change();
+  assert.equal(view._columns.get("todo").cards.children.length, 0);
+  const completed = view._columns.get("done").cards.children[0];
+  assert.equal(completed._statusEl.value, "DONE");
+  assert.equal(completed._statusEl.disabled, false);
+  indexDriver.setStatus = async () => { throw new Error("Source changed"); };
+  completed._statusEl.value = "TODO";
+  await completed._statusEl.events.change();
+  assert.equal(completed._statusEl.value, "DONE");
+  assert.match(completed._errorEl.textContent, /Source changed/);
+  await view.onClose();
+});

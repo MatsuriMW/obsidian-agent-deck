@@ -88,7 +88,7 @@ export function suggestedStatus(settings, usage, text, n) {
   return states.map(state=>J.STATE_KW[state]).find(Boolean)||'';
 }
 
-export async function applyStatusChoice(plugin, target, keyword) {
+export async function applyStatusChoice(plugin, target, keyword, { allowCheckboxOnly = false, validate = null, keepIds = null } = {}) {
   const settings=resolveKernelContext(plugin).host.settings;
   const app=resolveKernelContext(plugin).host.app;
   const taskStatuses=keyword === "DONE" ? await readObsidianTasksStatuses(app) : undefined;
@@ -101,6 +101,7 @@ export async function applyStatusChoice(plugin, target, keyword) {
   }
   let previous, changed=false;
   const transform=text=>{
+    validate?.(text);
     const crlf=/\r\n/.test(text);
     const n=locateStatusTask(text,target);
     if(n<0)throw new Error(t('任务已变化，请重新点击状态关键词'));
@@ -109,7 +110,8 @@ export async function applyStatusChoice(plugin, target, keyword) {
     id ||= J.makeBlockId(link?.sid || "", link?.agent);
     const next=keyword || suggestedStatus(settings,resolveKernelContext(plugin).tracking.usage,text,n);
     if(!next)throw new Error(t('没有可跟随的会话状态'));
-    const raw=replaceTaskStatus(lines[n],next,{knownKeywords:knownTaskKeywords(app),taskStatuses});
+    const rewrite = allowCheckboxOnly ? setTaskLineStatus : replaceTaskStatus;
+    const raw=rewrite(lines[n],next,{knownKeywords:knownTaskKeywords(app),taskStatuses});
     if(!raw)throw new Error(t('任务已变化，请重新点击状态关键词'));
     previous=settings.manualTaskStates?.[id];
     const locks=settings.manualTaskStates ||= {};
@@ -117,7 +119,7 @@ export async function applyStatusChoice(plugin, target, keyword) {
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
     if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
-    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, null, taskStatuses);
+    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, keepIds, taskStatuses);
     return crlf ? cleaned.replace(/\n/g, '\r\n') : cleaned;
   };
   try {

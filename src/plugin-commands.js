@@ -115,6 +115,7 @@ export function registerPluginMenus(plugin) {
 export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "quick-capture-thought", name: t("快速记录到今日日记 / 添加待派发任务（不切笔记）"), callback: () => resolveKernelContext(plugin).delegation.openQuickCaptureModal?.() });
   resolveKernelContext(plugin).host.addCommand({ id: "open-dashboard", name: t("打开 Agent Deck 面板"), callback: () => resolveKernelContext(plugin).ui.activateView() });
+  resolveKernelContext(plugin).host.addCommand({ id: "open-project-task-board", name: t("打开项目任务看板"), callback: () => resolveKernelContext(plugin).ui.openProjectTaskBoard() });
   resolveKernelContext(plugin).host.addCommand({
     id: "open-project-workbench",
     name: t("打开项目协作工作台：小队编排与拆解派发"),

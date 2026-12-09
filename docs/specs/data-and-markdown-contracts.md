@@ -57,6 +57,7 @@
   - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（经 `_closedNoteSig` 跳过无变化文件），后台外部续聊未入 `job.conversation` 时回退 `readConversation()` 读磁盘全文再分流 `Agent Deck/Answers/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已存在当天日记 `## 正在做` 幂等插入 `- ![[笔记#^blockId]]`（兼容螺旋日程 `resolveMirrorLine`）；`AutoLog` 捕获 `projectFolders` 外部会话且 `projectNoteAutoLink !== false` 时向非私密项目笔记 `## AI 会话` 追加 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 放行非日记派发（含后台）直写日记且不再挂镜像。
 - **日记路径与归档**：目录/格式留空时跟随核心「日记」→ Periodic Notes → 已有日记命名 → 库根/`YYYY-MM-DD`；已完成 AI 块归档（默认 `Agent Deck/done/已完成任务.md`）先写归档、成功再删源，冲突时保留源内容。
+- 项目任务看板见[任务约定](../task-workflow.zh-CN.md)。
 
 ## 4. 持久化与口径
 

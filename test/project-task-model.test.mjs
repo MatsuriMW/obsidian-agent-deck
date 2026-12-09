@@ -1,0 +1,201 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseProjectTaskSource, collectProjectTasks } from "../src/project-task-model.js";
+import { classifyTaskStatusColumn } from "../src/fractal-board-model.js";
+
+const projects = { Alpha: ["alpha"], Beta: ["beta"], Both: ["alpha", "beta"] };
+const parse = (text, sourcePath, options = {}) => parseProjectTaskSource(text, {
+  sourcePath,
+  resolveProject: (target) => projects[target] || [],
+  resolveReference: (target) => target ? `${target}.md` : "",
+  ...options,
+});
+
+test("combines historical, current and future daily tasks with project-note tasks", () => {
+  const sources = [
+    parse("- TODO plan ^project-plan", "Projects/Alpha.md", { defaultProjects: ["alpha"] }),
+    parse("- DONE [[Alpha]] old work ^old", "Daily/2020-01-01.md"),
+    parse("- DOING [[Alpha]] current work ^now", "Daily/2026-12-09.md"),
+    parse("- todo4AI [[Alpha]] future work ^future", "Daily/2030-01-01.md"),
+  ];
+  const rows = collectProjectTasks(sources);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map((row) => row.column), ["todo", "done", "doing", "todo"]);
+  assert.ok(rows.every((row) => row.projects.join() === "alpha"));
+  assert.equal(rows[2].raw, "- DOING [[Alpha]] current work ^now");
+  assert.equal(rows[2].sourcePath, "Daily/2026-12-09.md");
+});
+
+test("project inheritance follows headings and parent blocks, with explicit child links taking precedence", () => {
+  const text = [
+    "- TODO default task", "## [[Alpha]]", "- scope", "  - TODO parent task",
+    "    - TODO [[Beta]] explicit child", "    - TODO inherited child", "- TODO sibling",
+    "### details", "- TODO heading child", "## unrelated", "- TODO default again",
+  ].join("\n");
+  const rows = parse(text, "Daily/today.md", { defaultProjects: ["default"] }).tasks;
+  assert.deepEqual(rows.map((row) => row.projects), [
+    ["default"], ["alpha"], ["beta"], ["alpha"], ["alpha"], ["alpha"], ["default"],
+  ]);
+  assert.equal(rows[2].parentTitle, "parent task");
+  assert.equal(rows[3].parentTitle, "parent task");
+  assert.equal(rows[4].parentTitle, "");
+});
+
+test("nested real tasks remain distinct and inherit parent project links", () => {
+  const rows = parse([
+    "- [[Alpha]] release", "  - TODO build ^build", "    - DOING child ^child", "  - TODO test ^test",
+  ].join("\n"), "Daily/today.md").tasks;
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.projects), [["alpha"], ["alpha"], ["alpha"]]);
+  assert.equal(rows[1].parentTitle, "build");
+  assert.equal(rows[2].parentTitle, "");
+});
+
+test("indented headings preserve parent task ownership and end with their list scope", () => {
+  const rows = parse([
+    "## [[Beta]]", "- TODO [[Alpha]] parent ^parent", "  ### Details", "  - TODO child ^child",
+    "- TODO heading sibling ^sibling", "- project context [[Alpha]]", "  ## Nested scope",
+    "  - TODO context child", "- TODO outer heading again",
+  ].join("\n"), "Daily/today.md").tasks;
+  assert.deepEqual(rows.map((row) => row.projects), [["alpha"], ["alpha"], ["beta"], ["alpha"], ["beta"]]);
+  assert.equal(rows[1].parentTitle, "Alpha parent");
+  assert.equal(rows[2].parentTitle, "");
+});
+
+test("indented headings cannot let AI record descendants become tasks or leak project scope", () => {
+  const rows = parse([
+    "## [[Alpha]]", "- 💬 generated summary", "  ### [[Beta]] Suggested plan",
+    "  - TODO [[Alpha]] example checklist ^example", "- TODO real sibling ^real",
+    "- ❓ generated question", "  ## Suggested follow-up", "  - TODO another example",
+    "- TODO another real sibling",
+  ].join("\n"), "Daily/today.md").tasks;
+  assert.deepEqual(rows.map((row) => row.title), ["real sibling", "another real sibling"]);
+  assert.deepEqual(rows.map((row) => row.projects), [["alpha"], ["alpha"]]);
+});
+
+test("same titles and identical block ids in different notes do not collapse", () => {
+  const rows = collectProjectTasks([
+    parse("- TODO identical ^same\n- TODO identical", "one.md", { defaultProjects: ["alpha"] }),
+    parse("- TODO identical ^same", "two.md", { defaultProjects: ["alpha"] }),
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(new Set(rows.map((row) => row.key)).size, 3);
+  assert.ok(rows.every((row) => !row.conflict));
+});
+
+test("mirrors and aliases add project ownership to the original without creating duplicate tasks", () => {
+  const original = parse("- TODO original ^source", "Daily/old.md");
+  const project = parse([
+    "- ![[Daily/old#^source|first alias]]", "- [[Daily/old#^source|second alias]] ^mirror",
+  ].join("\n"), "Projects/Alpha.md", { defaultProjects: ["alpha"] });
+  assert.equal(project.tasks.length, 0);
+  assert.equal(project.references.length, 2);
+  assert.equal(project.references[1].ownBlockId, "mirror");
+  const rows = collectProjectTasks([original, project]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, "original");
+  assert.equal(rows[0].sourcePath, "Daily/old.md");
+  assert.deepEqual(rows[0].projects, ["alpha"]);
+  assert.deepEqual(original.tasks[0].projects, [], "collecting does not mutate cached parsed sources");
+});
+
+test("standalone embeds and mirror chains propagate ownership to their canonical task", () => {
+  const rows = collectProjectTasks([
+    parse("- TODO original ^source", "Daily/old.md"),
+    parse("- [[Daily/old#^source]] ^middle", "Daily/current.md"),
+    parse("![[Daily/current#^middle]] ^project-ref", "Projects/Alpha.md", { defaultProjects: ["alpha"] }),
+    parse("- TODO [[Projects/Alpha#^project-ref]]", "Projects/Beta.md", { defaultProjects: ["beta"] }),
+  ]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].projects, ["alpha", "beta"]);
+});
+
+test("a mirror to another project note inherits the displaying project's ownership", () => {
+  const rows = collectProjectTasks([
+    parse("- TODO original ^source", "Alpha.md", { defaultProjects: ["alpha"] }),
+    parse("- [[Alpha#^source]]", "Beta.md", { defaultProjects: ["beta"] }),
+  ]);
+  assert.deepEqual(rows[0].projects, ["alpha", "beta"]);
+});
+
+test("missing, unresolved and circular mirrors do not fabricate tasks or hang", () => {
+  const sources = [
+    parse("- [[two#^b]] ^a\n- [[missing#^x]]", "one.md", { defaultProjects: ["alpha"] }),
+    parse("- [[one#^a]] ^b", "two.md"),
+    parse("- [[unknown#^x]]", "project.md", { defaultProjects: ["beta"], resolveReference: () => "" }),
+  ];
+  assert.deepEqual(collectProjectTasks(sources), []);
+});
+
+test("duplicate ids within one note are conflicts and cannot be a mirror's canonical target", () => {
+  const original = parse("- TODO first ^same\n- DONE second ^same", "daily.md");
+  const project = parse("- [[daily#^same]]", "project.md", { defaultProjects: ["alpha"] });
+  const rows = collectProjectTasks([original, project]);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((row) => row.conflict));
+  assert.equal(new Set(rows.map((row) => row.key)).size, 2);
+  assert.ok(rows.every((row) => row.projects.length === 0));
+});
+
+test("an original and a mirror sharing an id in one source are ambiguous", () => {
+  const rows = collectProjectTasks([
+    parse("- TODO original ^same\n- [[other#^target]] ^same", "source.md"),
+    parse("- TODO target ^target", "other.md"),
+    parse("- [[source#^same]]", "project.md", { defaultProjects: ["alpha"] }),
+  ]);
+  assert.equal(rows[0].conflict, true);
+  assert.deepEqual(rows[1].projects, []);
+});
+
+test("frontmatter, fences, comments, blockquotes and inline code links are not task/project evidence", () => {
+  const rows = parse([
+    "---", "example:", "  - TODO metadata", "---", "```md", "- TODO fenced", "```",
+    "<!--", "- TODO html comment", "-->", "%%", "- TODO obsidian comment", "%%",
+    "> - TODO quoted", "- <!-- TODO commented -->", "- TODO visible <!-- [[Beta]] -->",
+    "- TODO `[[Beta]]` example", "- TODO [[Alpha]] actual",
+  ].join("\n"), "note.md").tasks;
+  assert.deepEqual(rows.map((row) => row.title), ["visible", "Beta example", "Alpha actual"]);
+  assert.deepEqual(rows.map((row) => row.projects), [[], [], ["alpha"]]);
+});
+
+test("AI conclusions and response subtrees are skipped, while real robot tasks and their children remain", () => {
+  const rows = parse([
+    "- DOING 🤖 **Real task** ^real", "  - 第1轮：**结论**：example checklist", "    - TODO quoted suggestion",
+    "  - ❓ question", "    - TODO question checklist", "  - ✍️ 答：response", "    - TODO response checklist",
+    "  - TODO real child ^child", "- DELEGATED 第2轮：accidentally tagged record", "  - TODO nested record",
+    "- 🤖 transcript", "  - TODO transcript checklist", "- TODO 🤖 compatibility record", "  - TODO record child",
+    "- DONE real completion",
+  ].join("\n"), "daily.md", { defaultProjects: ["alpha"] }).tasks;
+  assert.deepEqual(rows.map((row) => row.title), ["Real task", "real child", "real completion"]);
+  assert.equal(rows[1].parentTitle, "Real task");
+});
+
+test("session links bind only to their nearest actual task, not quoted links inside a record", () => {
+  const sid = "12345678-1234-1234-1234-123456789abc";
+  const rows = parse([
+    "- DOING parent ^parent", "  - TODO child ^child",
+    `    - 🔗 [Codex：child](codex://threads/${sid})`,
+    "  - 第1轮：quoted material", `    - 🔗 [Codex：quoted](codex://threads/${sid})`,
+  ].join("\n"), "daily.md").tasks;
+  assert.equal(rows[0].sid, "");
+  assert.equal(rows[1].sid, sid);
+  assert.equal(rows[1].agent, "codex");
+});
+
+test("task grammar and columns match the native shared status helpers", () => {
+  const words = ["TODO", "todo4AI", "DOING", "IN-PROGRESS", "NEEDOK", "TOREVIEW", "DONE", "PAUSED", "QUEUED", "FAILED"];
+  const rows = parse(words.map((word) => `- ${word} task`).join("\n"), "states.md").tasks;
+  assert.equal(rows.length, words.length);
+  for (let i = 0; i < words.length; i += 1) {
+    assert.equal(rows[i].kw, words[i].toUpperCase());
+    assert.equal(rows[i].column, classifyTaskStatusColumn(words[i]));
+  }
+  assert.deepEqual(parse("- [ ] pending\n- [/] running\n- [x] complete\n- [-] cancelled task", "checks.md").tasks.map((row) => row.column), ["todo", "doing", "done", "done"]);
+});
+
+test("custom checkbox status metadata is honored without treating NON_TASK as a task", () => {
+  const taskStatuses = new Map([["i", { type: "IN_PROGRESS" }], ["n", { type: "NON_TASK" }]]);
+  const rows = parse("- [i] custom progress\n- [n] ordinary note", "custom.md", { taskStatuses }).tasks;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kw, "DOING");
+});

@@ -4,6 +4,19 @@
 // once in en/editor.js, so the merged table has no duplicate keys.
 
 export default {
+  "项目任务看板": "Project task board",
+  "打开项目任务看板": "Open project task board",
+  "待办": "To do",
+  "任务状态": "Task status",
+  "正在读取项目任务…": "Loading project tasks…",
+  "本列暂无任务": "No tasks in this column",
+  "共 {n} 个任务 · 汇总全部日期": "{n} tasks · all dates",
+  "选择一个项目，查看日记与笔记中的全部关联任务。": "Choose a project to see all its linked tasks from journals and notes.",
+  "{n} 个笔记未能读取，任务列表可能不完整。": "{n} notes could not be read; the task list may be incomplete.",
+  "读取项目任务失败：{error}": "Could not load project tasks: {error}",
+  "打开任务来源失败：{error}": "Could not open task source: {error}",
+  "更新任务状态失败：{error}": "Could not update task status: {error}",
+  "此任务的来源存在歧义，请打开来源笔记核对。": "This task's source is ambiguous. Open the source note to check it.",
   "设为主力（最多三个）": "Set as primary (up to three)",
   "按正在做、还要做、已完成重排日记里的已有条目": "Rearrange existing journal entries into in-progress, to-do, and completed sections",
 

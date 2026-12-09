@@ -34,6 +34,7 @@ import * as J from "./journal.js";
 import { mentionOptions, stripTaskMention, mentionSuggestions, taskMention } from "./task-mentions.js";
 import { Dreaming } from "./dream.js";
 import { MEMORY_BOARD_TYPE, MemoryBoardView } from "./memory-board.js";
+import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView } from "./project-task-board.js";
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./memory-graph-view.js";
 import { registerContextResolver } from "./harness.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
@@ -199,6 +200,7 @@ export default class AgentDeckPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE, (leaf) => new AgentDeckView(leaf, this));
     this.registerView(MEMORY_BOARD_TYPE, (leaf) => new MemoryBoardView(leaf, this));
+    this.registerView(PROJECT_TASK_BOARD_TYPE, (leaf) => new ProjectTaskBoardView(leaf, this));
     this.registerView(MEMORY_GRAPH_TYPE, (leaf) => new MemoryGraphView(leaf, this));
     this.registerView(REPLY_INBOX_TYPE, (leaf) => new ReplyInboxView(leaf, this));
     this.addRibbonIcon("message-square-dot", t("回复信箱"), () => this.openReplyInbox({ focus: true }));

@@ -497,6 +497,7 @@ export function fillProjectFolderCard(view, card, folder, {
   onToggle = null,
   onShowMore = null,
   onSyncMirrors = null,
+  onOpenTasks = null,
 } = {}) {
   const p = view.plugin;
   const delegation = resolveKernelContext(p).delegation;
@@ -558,7 +559,8 @@ export function fillProjectFolderCard(view, card, folder, {
   const hasDir = Boolean(!folder.isStandalone && !folder.remoteHost && folder.cwd && p.openProjectFolder);
   const hasStop = Boolean(folder.activeJobIds?.length && p.cancelProjectJobs);
   const hasSync = Boolean(projectNotePath && onSyncMirrors);
-  if (hasDir || hasStop || hasSync) {
+  const hasTasks = Boolean(onOpenTasks);
+  if (hasDir || hasStop || hasSync || hasTasks) {
     const moreBtn = actions.createEl("button", {
       cls: "ad-iconbtn ad-iconbtn--xs",
       attr: { type: "button", "aria-label": t("更多项目操作"), title: t("更多项目操作") },
@@ -567,6 +569,9 @@ export function fillProjectFolderCard(view, card, folder, {
     moreBtn.onclick = (e) => {
       e.stopPropagation();
       const menu = new Menu();
+      if (hasTasks) {
+        menu.addItem((it) => it.setTitle(t("打开项目任务看板")).setIcon("kanban").onClick(() => onOpenTasks()));
+      }
       if (hasDir) {
         menu.addItem((it) => it.setTitle(t("打开本地目录")).setIcon("folder-open").onClick(() => p.openProjectFolder(folder.cwd)));
       }

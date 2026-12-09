@@ -5,6 +5,9 @@
 
 ## 当前集成约定
 
+- **跨笔记项目任务看板**：项目卡片「更多 → 打开项目任务看板」或命令面板进入，汇总项目笔记与各日期日记中的关联任务。可在日记写 `- TODO [[项目笔记]] 任务内容`，或在 `## [[项目笔记]]` 下写任务；项目笔记内任务默认归属该项目。镜像回到原文、状态写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 Linux Node 回归与构建检查；Obsidian / Outline Journal 桌面实机尚待验证。
+  - 项目双链按任务→父列表/标题→文件默认归属；`project` / `project-name` / `project-note` 或 `project-folder` / `cwd` 元数据也可提供默认值。镜像按原文路径与块号归并，同名任务保持独立。索引仅在看板打开时驻留内存，文件、项目与 Tasks 设置变化后重算，不调模型、不写汇总副本。
+  - 私密笔记、排除目录、模板与生成的派发/回答/日志、AI 记录子树不进入看板；真实计划任务和完成归档保留。读取失败会提示列表不完整；状态沿用原生四列和手动锁，通过文件队列重新定位原文，歧义时仅允许打开来源核对。
 - **Outline Journal 宿主集成**：从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令与关于页控件由宿主接管；Obsidian 保留插件自身检查。实现边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
 - **Obsidian Tasks**：日记支持挂载会话到已有的自定义复选框条目。手动完成沿用 Tasks 的完成标记，保留标题、日期、重复规则和用户块号。已在 macOS Obsidian 与 Tasks 8.6.0 的临时库实测拖放、写入与 Tasks 重读。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 - **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows、Linux 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。

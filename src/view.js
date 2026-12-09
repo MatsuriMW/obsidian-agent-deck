@@ -1147,6 +1147,9 @@ export class AgentDeckView extends ItemView {
       limit,
       days,
       projectNotePath,
+      onOpenTasks: !folder.isStandalone
+        ? () => resolveKernelContext(p).ui.openProjectTaskBoard({ project: lookupName, cwd: folder.cwd, notePath: projectNotePath })
+        : null,
       onToggle: () => {
         if (this.collapsedProjectFolders.has(folder.id)) this.collapsedProjectFolders.delete(folder.id);
         else this.collapsedProjectFolders.add(folder.id);
