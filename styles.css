@@ -1,4 +1,4 @@
-/* Agent Deck 1.24.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.24.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -4817,6 +4817,30 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   cursor: pointer;
   user-select: none;
 }
+.ad-view.ad-project-task-board .ad-project-task-board__logs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__logs-label {
+  color: var(--ad-muted);
+  font-size: 11.5px;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__logchip {
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-pill-radius);
+  background: var(--ad-surface);
+  color: var(--ad-ink);
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__logchip:hover {
+  border-color: var(--ad-accent);
+  color: var(--ad-accent);
+}
 .ad-view.ad-project-task-board .ad-project-task-board__summary,
 .ad-view.ad-project-task-board .ad-project-task-board__empty,
 .ad-view.ad-project-task-board .ad-project-task-board__parent,
@@ -4836,8 +4860,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   padding-bottom: 8px;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__column {
-  flex: 1 0 220px;
-  min-width: 220px;
+  flex: 1 0 210px;
+  min-width: 210px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4845,6 +4869,38 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   border: 1px solid var(--ad-line);
   border-radius: var(--ad-radius-sm);
   background: var(--ad-surface);
+}
+.ad-view.ad-project-task-board .ad-project-task-board__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__list-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-radius-sm);
+  background: var(--ad-surface);
+}
+.ad-view.ad-project-task-board .ad-project-task-board__list-group.is-over {
+  outline: 2px dashed var(--interactive-accent);
+  outline-offset: -2px;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__list-group .ad-project-task-board__cards {
+  overflow-y: visible;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__list-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__column.is-over {
   outline: 2px dashed var(--interactive-accent);
@@ -4946,6 +5002,37 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   color: var(--ad-ink);
   font-size: 13px;
   line-height: 1.45;
+}
+.ad-view.ad-project-task-board button.ad-project-task-board__details-btn {
+  display: inline-block;
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ad-accent);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ad-view.ad-project-task-board button.ad-project-task-board__details-btn:hover {
+  text-decoration: underline;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__records {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--ad-line);
+  border-radius: 4px;
+  background: var(--ad-surface);
+  color: var(--ad-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__record-line {
+  overflow-wrap: anywhere;
 }
 .ad-view.ad-project-task-board button.ad-project-task-board__source {
   display: block;

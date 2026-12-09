@@ -11,11 +11,15 @@ import { parseFrontmatterBlock } from "./outline.js";
 import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
 import { buildProjectFolderTree } from "./session-groups.js";
 import {
+  appendProjectLogIndexEntry,
   appendProjectTodoToText,
   buildExternalSessionCards,
+  buildProjectLogNoteTemplate,
   collectProjectTasks,
   enrichProjectBoardTasks,
+  extractDayFromNotePath,
   parseProjectTaskSource,
+  resolveProjectLogFolder,
 } from "./project-task-model.js";
 import { applyStatusChoice, locateStatusTask } from "./task-status.js";
 import { serializeNote } from "./note-updates.js";
@@ -37,6 +41,25 @@ const STATUS_CHOICES = new Set(["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK"
 const MAX_JOURNAL_SCAN = 60;
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
+const dirOfNote = (notePath = "") => {
+  const s = String(notePath || "").replace(/\\/g, "/");
+  const idx = s.lastIndexOf("/");
+  return idx > 0 ? s.slice(0, idx) : "";
+};
+const baseNoExt = (notePath = "") => String(notePath || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
+const fileInDir = (notePath = "", dir = "") => Boolean(dir && String(notePath || "").replace(/\\/g, "/").startsWith(`${dir}/`));
+function matchDirProject(notePath, projects) {
+  let bestLen = 0;
+  let owners = [];
+  for (const p of projects) {
+    for (const dir of p.projectDirs || []) {
+      if (!fileInDir(notePath, dir)) continue;
+      if (dir.length > bestLen) { bestLen = dir.length; owners = [p.id]; }
+      else if (dir.length === bestLen && !owners.includes(p.id)) owners.push(p.id);
+    }
+  }
+  return owners.length === 1 ? owners : [];
+}
 const rootKeyOf = (dir) => {
   const norm = normalizeProjectFolder(dir);
   if (!norm) return "";
@@ -171,16 +194,26 @@ export class ProjectTaskIndex {
     };
     const registered = projectFolderEntries(this.settings).flatMap((entry) => {
       const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(entry.name, "");
-      if (candidate && !noteMetadata(candidate)) return [];
+      const meta = candidate ? noteMetadata(candidate) : null;
+      if (candidate && !meta) return [];
       const notePath = candidate?.path || "";
-      return [{ id: entry.name, name: entry.name, cwd: entry.path, notePath, notePaths: notePath ? [notePath] : [] }];
+      const logFolder = typeof meta?.["log-folder"] === "string"
+        ? meta["log-folder"].trim()
+        : (typeof meta?.logFolder === "string" ? meta.logFolder.trim() : "");
+      const projectDirFlag = String(meta?.["project-dir"] || "").toLowerCase() === "true";
+      return [{ id: entry.name, name: entry.name, cwd: entry.path, notePath, notePaths: notePath ? [notePath] : [], logFolder, projectDirFlag }];
     });
     const projects = [...registered];
-    for (const file of this.app.vault.getMarkdownFiles()) {
+    const mdFiles = this.app.vault.getMarkdownFiles();
+    for (const file of mdFiles) {
       const meta = noteMetadata(file);
       if (typeof meta?.type !== "string" || meta.type.trim().toLowerCase() !== "project") continue;
       const name = typeof meta["project-name"] === "string" ? meta["project-name"].trim() : "";
       const cwd = normalizeProjectFolder(meta["project-folder"] || meta.cwd || "");
+      const logFolder = typeof meta["log-folder"] === "string"
+        ? meta["log-folder"].trim()
+        : (typeof meta.logFolder === "string" ? meta.logFolder.trim() : "");
+      const projectDirFlag = String(meta["project-dir"] || "").toLowerCase() === "true";
       const cwdRoot = rootKeyOf(cwd);
       const byNote = registered.filter((project) => projectOwnsNote(project, file.path));
       const byDirectory = cwdRoot ? registered.filter((project) => rootKeyOf(project.cwd) === cwdRoot) : [];
@@ -188,8 +221,10 @@ export class ProjectTaskIndex {
       if (existing) {
         if (!existing.notePaths.includes(file.path)) existing.notePaths.push(file.path);
         existing.notePath ||= file.path;
+        existing.logFolder ||= logFolder;
+        existing.projectDirFlag ||= projectDirFlag;
       } else {
-        projects.push({ id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path] });
+        projects.push({ id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path], logFolder, projectDirFlag });
       }
     }
 
@@ -212,16 +247,42 @@ export class ProjectTaskIndex {
           continue;
         }
         const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(gName, "");
-        if (candidate && !noteMetadata(candidate)) continue;
+        const meta = candidate ? noteMetadata(candidate) : null;
+        if (candidate && !meta) continue;
         const notePath = candidate?.path || "";
+        const logFolder = typeof meta?.["log-folder"] === "string"
+          ? meta["log-folder"].trim()
+          : (typeof meta?.logFolder === "string" ? meta.logFolder.trim() : "");
+        const projectDirFlag = String(meta?.["project-dir"] || "").toLowerCase() === "true";
         projects.push({
           id: notePath ? `note:${notePath}` : g.id,
           name: gName,
           cwd: g.cwd || "",
           notePath,
           notePaths: notePath ? [notePath] : [],
+          logFolder,
+          projectDirFlag,
         });
       }
+    }
+
+    for (const p of projects) {
+      const dir = dirOfNote(p.notePath);
+      const dirBase = dir ? dir.split("/").pop() : "";
+      const hasOtherInside = dir && projects.some((other) => other !== p && (other.notePaths || []).some((np) => dirOfNote(np) === dir || fileInDir(np, dir)));
+      const matchesDirName = dir && (
+        projectKey(dirBase) === projectKey(p.name)
+        || projectKey(dirBase) === projectKey(baseNoExt(p.notePath))
+        || p.projectDirFlag
+      );
+      p.exclusiveDir = !hasOtherInside && matchesDirName ? dir : "";
+      const logDir = resolveProjectLogFolder(p);
+      const candidateDirs = [];
+      if (p.exclusiveDir) candidateDirs.push(p.exclusiveDir);
+      if (logDir && (p.logFolder || mdFiles.some((f) => fileInDir(f.path, logDir)))) candidateDirs.push(logDir);
+      p.logFolderPath = logDir;
+      p.projectDirs = unique(candidateDirs.filter((d) => !projects.some((other) => other !== p && (other.notePaths || []).some((np) => fileInDir(np, d)))));
+      delete p.projectDirFlag;
     }
 
     return projects;
@@ -330,10 +391,14 @@ export class ProjectTaskIndex {
       }
     }
 
-    // 3. Files whose cached frontmatter declares project/cwd metadata
+    // 3. Files whose cached frontmatter declares project/cwd metadata or live inside an owned project/log dir
     for (const file of allFiles) {
       const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
       if (fm && (fm.project || fm["project-name"] || fm["project-note"] || fm["project-folder"] || fm.cwd)) {
+        candidates.add(file.path);
+        linkedSeeds.add(file.path);
+      }
+      if (project.projectDirs?.some((dir) => fileInDir(file.path, dir))) {
         candidates.add(file.path);
         linkedSeeds.add(file.path);
       }
@@ -375,6 +440,7 @@ export class ProjectTaskIndex {
       projects,
       tasks: [],
       externalSessions: [],
+      logNotes: [],
       unreadable: 0,
       stale: true,
     });
@@ -418,9 +484,13 @@ export class ProjectTaskIndex {
           };
           const meta = projectMetadata(raw);
           const own = projects.filter((p) => projectOwnsNote(p, file.path)).map((p) => p.id);
+          const dirOwners = !own.length && !meta.project && !meta["project-name"] && !meta["project-note"] && !meta["project-folder"] && !meta.cwd
+            ? matchDirProject(file.path, projects)
+            : [];
           const defaults = own.length ? own : unique([
             ...[meta.project, meta["project-name"], meta["project-note"]].flatMap((value) => (Array.isArray(value) ? value : [value]).flatMap(resolveProject)),
             ...projectForDirectory(meta["project-folder"] || meta.cwd, projects),
+            ...dirOwners,
           ]);
           const parsed = parseProjectTaskSource(raw, { sourcePath: file.path, defaultProjects: defaults, resolveProject, resolveReference: (target) => this.resolveReference(target, file.path), taskStatuses });
           entry = { stamp, editing, parsed };
@@ -455,8 +525,24 @@ export class ProjectTaskIndex {
     const externalSessions = includeExternalSessions && project
       ? buildExternalSessionCards({ project, sessions, seenSids, usageMeta })
       : [];
+    const logNotes = project
+      ? allFiles
+        .filter((f) => !projectOwnsNote(project, f.path)
+          && !privatePaths.has(f.path)
+          && this.app.metadataCache?.getFileCache?.(f)?.frontmatter?.private !== true
+          && (project.projectDirs?.some((dir) => fileInDir(f.path, dir))))
+        .map((f) => ({
+          path: f.path,
+          title: f.basename || baseNoExt(f.path),
+          day: extractDayFromNotePath(f.path),
+          mtime: Number(f.stat?.mtime) || 0,
+        }))
+        .sort((a, b) => (b.day || "").localeCompare(a.day || "") || b.mtime - a.mtime)
+        .slice(0, 12)
+        .map(({ path, title, day }) => ({ path, title, day }))
+      : [];
 
-    return { project, projects, tasks, externalSessions, unreadable, stale: false };
+    return { project, projects, tasks, externalSessions, logNotes, unreadable, stale: false };
   }
 
   async source(task) {
@@ -551,5 +637,61 @@ export class ProjectTaskIndex {
     });
     this.invalidate(todayPath);
     return true;
+  }
+
+  async createProjectLog(project, { title = "", summary = "" } = {}) {
+    if (this.disposed || !project?.notePath || !this.accepts(project.notePath)) {
+      throw new Error(t("请先为项目创建并关联顶层项目笔记"));
+    }
+    const projFile = this.app.vault.getAbstractFileByPath(project.notePath);
+    if (!projFile || this.app.metadataCache?.getFileCache?.(projFile)?.frontmatter?.private === true) {
+      throw new Error(t("请先为项目创建并关联顶层项目笔记"));
+    }
+    const projText = await this.read(projFile, { fresh: true });
+    if (isPrivateFrontmatter(projText)) throw new Error(t("私密项目笔记禁止自动写入"));
+
+    const folder = resolveProjectLogFolder(project);
+    if (!folder) throw new Error(t("无法解析项目日志目录"));
+    const day = dayKeyToday(this.settings).replace(/_/g, "-");
+    const cleanTitle = String(title || "").replace(/[/\\:*?"<>|\r\n]+/g, "-").trim() || t("梳理");
+    const fileName = `${day} ${cleanTitle}.md`;
+    const logPath = `${folder}/${fileName}`;
+    if (!this.accepts(logPath)) throw new Error(t("日志路径位于排除目录内"));
+
+    let created = false;
+    let logFile = this.app.vault.getAbstractFileByPath(logPath);
+    if (!logFile) {
+      let acc = "";
+      for (const seg of folder.split("/").filter(Boolean)) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        if (!this.app.vault.getAbstractFileByPath(acc)) {
+          try { await this.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
+        }
+      }
+      logFile = await this.app.vault.create(logPath, buildProjectLogNoteTemplate({
+        projectName: project.name,
+        day,
+        title: cleanTitle,
+      }));
+      created = true;
+    }
+
+    await updateNote(this.plugin, project.notePath, (text) => (
+      isPrivateFrontmatter(text)
+        ? text
+        : appendProjectLogIndexEntry(text, {
+          logPath,
+          label: fileName.replace(/\.md$/i, ""),
+          summary,
+        }).text
+    ));
+
+    this.invalidate(project.notePath);
+    this.invalidate(logPath);
+    const openTarget = this.app.vault.getAbstractFileByPath(logPath) || logFile;
+    if (openTarget && typeof this.app.workspace?.getLeaf === "function") {
+      await this.app.workspace.getLeaf("tab").openFile(openTarget);
+    }
+    return { path: logPath, created };
   }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.24.1
+
+- **项目任务看板第 5 列、「看板 \| 列表」切换与卡内折叠展开（`src/project-task-model.js`、`src/project-task-board.js`、`src/styles/views/project-task-board.css`）**：新增独立第 5 列「暂停 / 异常」（`PAUSED`、`SUSPENDED`、`ERRORED`、`HITLIMIT`、`FAILED`、`CANCELLED` / `[-]` 与异常/限额外部会话）；顶栏新增「看板 \| 列表」分段切换（持久化 `viewMode`）；任务卡片就地采集结论/问答/手写子项（剥离内部块号与注释，跳过子任务与会话链接，绑定/外部会话缺省从最近 3 轮对话合成预览），支持卡内一键展开/收起 `查看结论与记录`。
+- **独占项目目录自动归属与一键「新建梳理日志」（`src/project-task-index.js`、`src/locales/{en/view,zh-TW}.js`）**：位于独占项目文件夹（如 `MemoryOS/MemoryOS.md`）或显式 `log-folder` 下的子文件夹梳理日志无需逐篇手写 `project:` 或 `[[项目]]` 即可自动归入看板（共享目录严格隔离，显式双链仍优先）；看板顶栏新增「新建梳理日志」按钮并展示可点击项目日志芯片条，自动按 `YYYY-MM-DD` 在项目日志目录生成结构化模板、打开编辑并幂等回链到顶层 `## 日志索引`；同步更新三语功能示例（`src/welcome-demo.js`）。
+
 ## 1.24.0
 
 - **跨笔记项目任务看板与 Skill 式清爽顶层项目入口（感谢 [@luoyif](https://github.com/MatsuriMW) 贡献 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23)，`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-board.js`、`src/styles/views/project-task-board.css`、`src/view-cards.js`、`src/fractal-board-dom.js`）**：新增独立 4 列「项目任务看板」（待办 / 进行中 / 待确认 / 已完成），按需汇总顶层 `type: project` 项目笔记、子文件夹梳理日志与历史/当日/未来日记；接入 `metadataCache.resolvedLinks` 候选剪枝（保留 1 跳镜像链、跳过无关笔记）、排除 `Agent Deck/共享记忆` 与模板/排除目录、支持工作树 `cwd` 归一；将 Markdown 任务状态与实时 AI 会话状态胶囊（在跑 / 等你 / 待授权 / 异常 / 已结束 / `❓ 待回复`）分离展示，支持「含外部会话」去重开关（`seenSids`）、跨列拖拽改写原文、搜索与来源筛选、已完成 30 条分页、列内 `+ TODO` 及侧栏文件夹 `kanban` / 分形看板「全项目看板」入口。

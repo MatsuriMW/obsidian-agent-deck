@@ -618,3 +618,53 @@ test("setStatus keeps concurrent block IDs added while async status metadata loa
   assert.ok(finalText.includes("- DONE Finish this"));
   assert.ok(finalText.includes("- TODO Added concurrently ^race-keep"), "concurrently added block ID stays intact");
 });
+
+test("5A: exclusive project folder and explicit log-folder auto-own sub-notes while shared directories stay isolated", async () => {
+  const f = fixture({
+    "MemoryOS/MemoryOS.md": "---\ntype: project\n---\n# MemoryOS\n- TODO Top-level ^m1\n",
+    "MemoryOS/日志性文件夹/2026-12-01 梳理.md": "# 2026-12-01 梳理\n- DONE Subfolder task without wikilink ^sub1\n- TODO [[Beta]] Explicit other project ^sub2\n",
+    "Projects/Beta.md": "---\ntype: project\n---\n# Beta\n",
+    "Projects/Alpha.md": "---\ntype: project\nlog-folder: Alpha-Logs\n---\n# Alpha\n",
+    "Projects/Alpha-Logs/2026-12-02 梳理.md": "- PAUSED Shared-dir custom log task ^alog1\n",
+    "Projects/OtherShared.md": "# Unrelated shared note\n- TODO Should not leak into Alpha or Beta ^shared1\n",
+  }, { projectFolders: {} });
+  f.plugin.app.metadataCache.resolvedLinks = {
+    "MemoryOS/MemoryOS.md": {},
+    "Projects/Alpha.md": {},
+  };
+  const memSnap = await f.index.snapshot("note:MemoryOS/MemoryOS.md");
+  assert.deepEqual(titles(memSnap).sort(), ["Subfolder task without wikilink", "Top-level"]);
+  assert.equal(memSnap.logNotes.length, 1);
+  assert.equal(memSnap.logNotes[0].path, "MemoryOS/日志性文件夹/2026-12-01 梳理.md");
+
+  const alphaSnap = await f.index.snapshot("note:Projects/Alpha.md");
+  assert.deepEqual(titles(alphaSnap), ["Shared-dir custom log task"]);
+  assert.equal(alphaSnap.tasks[0].column, "paused");
+  assert.equal(alphaSnap.logNotes[0].path, "Projects/Alpha-Logs/2026-12-02 梳理.md");
+});
+
+test("5B: createProjectLog creates dated log file, updates top-level index idempotently, and blocks private notes", async () => {
+  const f = fixture({
+    "MemoryOS/MemoryOS.md": "---\ntype: project\n---\n# MemoryOS\n\n## 项目概述\n\n",
+    "Projects/Secret.md": "---\ntype: project\nprivate: true\n---\n# Secret\n",
+  }, { projectFolders: {} });
+  const foldersCreated = [];
+  f.plugin.app.vault.createFolder = async (dir) => { foldersCreated.push(dir); };
+  f.plugin.app.vault.create = async (notePath, content) => f.put(notePath, content);
+
+  const memProj = f.index.projects().find((p) => p.notePath === "MemoryOS/MemoryOS.md");
+  const r1 = await f.index.createProjectLog(memProj, { title: "现状梳理", summary: "初次建立" });
+  assert.equal(r1.created, true);
+  assert.match(r1.path, /^MemoryOS\/日志\/\d{4}-\d{2}-\d{2} 现状梳理\.md$/);
+  assert.ok(f.files.get(r1.path)?.text.includes('project: "MemoryOS"'));
+  const targetNoExt = r1.path.replace(/\.md$/, "");
+  assert.ok(f.files.get("MemoryOS/MemoryOS.md").text.includes(`## 日志索引\n- [[${targetNoExt}|`));
+  assert.equal(f.opened.at(-1)[0], r1.path);
+
+  const projTextAfter1 = f.files.get("MemoryOS/MemoryOS.md").text;
+  const r2 = await f.index.createProjectLog(memProj, { title: "现状梳理" });
+  assert.equal(r2.created, false);
+  assert.equal(f.files.get("MemoryOS/MemoryOS.md").text, projTextAfter1, "repeat call never duplicates index link");
+
+  await assert.rejects(f.index.createProjectLog({ id: "Secret", name: "Secret", notePath: "Projects/Secret.md" }));
+});

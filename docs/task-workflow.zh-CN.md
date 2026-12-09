@@ -5,8 +5,8 @@
 
 ## 当前集成约定
 
-- **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、项目卡片「更多 → 打开项目任务看板」、分形看板「全项目看板」或命令面板进入，汇总项目笔记与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页及内联 `+ TODO`；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows/Linux 尚待实机验证。
-  - 已登记项目、frontmatter 标有 `type: project` 的项目笔记与会话发现项目共用选择器；`metadataCache.resolvedLinks` 启用候选剪枝并保留 1 跳镜像链，工作树根目录自动归一，同名歧义不跨项目合并。
+- **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、项目卡片「更多 → 打开项目任务看板」、分形看板「全项目看板」或命令面板进入，按 5 列（含「暂停 / 异常」）或「看板 \| 列表」模式汇总项目笔记、子文件夹梳理日志与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，卡内可就地折叠展开结论与记录，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页、列内 `+ TODO` 与一键「新建梳理日志」（自动写入日期梳理模板并幂等追加顶层 `## 日志索引`）；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows/Linux 尚待实机验证。
+  - 已登记项目、frontmatter 标有 `type: project` 的项目笔记与会话发现项目共用选择器；独占项目目录（如 `项目名/项目名.md`）及其 `log-folder` 下的子笔记无需每篇手写 `[[项目]]` 即可自动归属（共享目录保持隔离，显式双链仍优先）；`metadataCache.resolvedLinks` 启用候选剪枝并保留 1 跳镜像链，工作树根目录自动归一，同名歧义不跨项目合并。
   - 项目双链按任务→父列表/标题→文件默认归属；`project` / `project-name` / `project-note` 或 `project-folder` / `cwd` 元数据也可提供默认值。镜像按原文路径与块号归并，同名任务保持独立。索引仅在看板打开时驻留内存，文件、项目与 Tasks 设置变化后增量重算，不调模型、不写汇总副本。
   - 私密笔记、排除目录、模板与 `Agent Deck/{派发,Answers,交接,工作日志,locales,记忆,共享记忆}` 及 AI 记录子树不进入看板；真实计划任务和完成归档保留。读取失败会提示列表不完整；状态通过文件队列重新定位原文，歧义时仅允许打开来源核对。
 - **Outline Journal 宿主集成**：从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令与关于页控件由宿主接管；Obsidian 保留插件自身检查。实现边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
@@ -17,6 +17,11 @@
 
 ## 近期交付基线
 
+### 1.24.1 · 项目任务看板第 5 列/列表切换/记录展开与独占目录/梳理日志索引（2026-12-09）
+
+- **核心改动**：在 [project-task-model.js](../src/project-task-model.js)、[project-task-index.js](../src/project-task-index.js)、[project-task-board.js](../src/project-task-board.js) 与 [project-task-board.css](../src/styles/views/project-task-board.css) 新增第 5 列「暂停 / 异常」、「看板 | 列表」分段切换、卡内结论/问答/记录折叠展开、独占项目目录与 `log-folder` 子笔记自动归属、项目日志芯片条及一键「新建梳理日志」（生成 `YYYY-MM-DD` 梳理模板并幂等回链顶层 `## 日志索引`）；同步更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例与三语词表。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 5 列布局、子文件夹无双链归属、卡内记录展开、列表模式切换与新建梳理日志回链）；Windows / Linux 与 Outline Journal 桌面界面待测。
+
 ### 1.24.0 · 跨笔记项目任务看板、Skill 式项目入口默认清爽与三语示例更新（2026-12-09）
 
 - **核心改动**：合入社区 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23) 并在 [project-task-model.js](../src/project-task-model.js) / [project-task-index.js](../src/project-task-index.js) / [project-task-board.js](../src/project-task-board.js) 融合候选剪枝（`resolvedLinks` + 1 跳镜像链）、任务状态与实时 AI 会话胶囊分离、「含外部会话」去重、跨列拖拽、搜索/来源筛选、已完成分页、`+ TODO` 与侧栏/分形看板直达入口；默认关闭 `projectNoteAutoLink` 保持顶层 `type: project` 项目页清爽并补齐可选双向镜像与未登记提示；修复 [outline.js](../src/outline.js) / [journal-core.js](../src/journal-core.js) / [task-status.js](../src/task-status.js) 行内代码注释、4 空格代码块、Tasks 复选框往返及 `keepIds` 竞态，并更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例。
@@ -26,11 +31,6 @@
 
 - **核心改动**：在 [codex-desktop.js](../src/adapters/codex-desktop.js) 中移除 `turn/start` 后因 rollout 仍为空文件而静默失败的立即命名，改为在 `turn/started` / `item/completed` 通过 `ensureThreadName()` 尽早调用 `thread/name/set` 并在 `finish()` 关流唤醒桌面端前补写兜底；保持 `turn/start` 失败与取消场景跳过命名以避免幽灵索引；在 [codex-desktop.test.mjs](../test/codex-desktop.test.mjs) 新增 `name-race` 与失败/审批/取消命名守卫单测。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`145` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及正库 `马自立` + `ChatGPT.app` 实机端到端验证（`session_index.jsonl`、`thread/read` 与桌面版侧栏/顶部标题栏均显示干净任务名）；Windows / Linux 桌面待测。
-
-### 1.23.0 · 多轮追问折叠与回复信箱、项目双向镜像、项目侧栏及 Codex 幽灵会话修复（2026-12-09）
-
-- **核心改动**：升级 `USAGE_CACHE_VERSION = 41`，统一清洗 Codex 文件引用头/载荷包装与 URL `?` 误抓提问；大纲/阅读视图折叠多行后台记录与已结算问答，并补齐未答 `❓`「回复」、后台行/Pill「继续追问」、看板「派发第 N 轮」内联入口；打通项目 ↔ 日记双向镜像（兼容螺旋日程且 `DONE` 保留 `keepIds`）、未打开项目笔记 Codex/后台多轮写回、`总览 | 项目` 文件夹侧栏及 Magpie 默认模型续聊；修复回复信箱 CTA 白底白字不可见、`resolveInboxSession`/`openReplySource` 无块号回退与 `CodexDesktopRunner` 在 `turn/start` 失败时误传幽灵会话触发「聊天在这台电脑上不可用」的问题。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`145` 套全通含 `test/project-feedback-e2e.test.mjs`）、`npm run eval`、`npm run check:deploy`、`git diff --check`、真实 `codex-cli 0.164.0` 2 轮 `app-server` 续聊与 Obsidian `demo-vault` 实机 DOM/镜像/螺旋日程 E2E 全通；Windows / Linux 桌面待测。
 
 ## 当前未测空白（待后续实机验证）
 

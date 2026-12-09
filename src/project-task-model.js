@@ -8,7 +8,7 @@ import {
 } from "./outline.js";
 import { kwLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
 import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
-import { cleanBoardCardTitle, classifyTaskStatusColumn } from "./fractal-board-model.js";
+import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { detectEol, normalizeEol, restoreEol, sameFolder } from "./platform.js";
 import { projectKey } from "./project-folders.js";
 import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
@@ -49,6 +49,16 @@ function mirrorAt(raw) {
   const line = stripBlockId(raw).trimEnd();
   // The native mirror grammar also applies to a standalone block embed in a project note.
   return parseMirrorRef(LIST_RE.test(line) ? line : `- ${line.trimStart()}`);
+}
+
+export function classifyProjectBoardColumn(kw = "", state = "") {
+  const upper = String(kw || "").toUpperCase();
+  if (["PAUSED", "SUSPENDED", "ERRORED", "HITLIMIT", "FAILED", "CANCELED", "CANCELLED"].includes(upper)
+    || state === "error" || state === "limit") return "paused";
+  if (upper === "DONE" || state === "done" || state === "cancelled") return "done";
+  if (["DOING", "NOW", "IN-PROGRESS", "DELEGATED"].includes(upper) || state === "run") return "doing";
+  if (["NEEDOK", "TOREVIEW", "WAITING", "WAIT"].includes(upper) || state === "needs-approval") return "review";
+  return "todo";
 }
 
 function nearestProjects(stack, headings, defaults) {
@@ -130,6 +140,14 @@ export function parseProjectTaskSource(text, {
     const projects = nearestProjects(stack, headings, defaults);
     const effectiveProjects = ownRecord.length ? ownRecord : projects;
 
+    if (parent && bullet && !parsed?.kw && !mirror && !parseLink(visible) && !/^\s*(?:[-*+]|\d+[.)])\s+🔗/u.test(visible)) {
+      const cleaned = stripBlockId(visible).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+      if (cleaned && parent.recordLines.length < 12) parent.recordLines.push(cleaned);
+      if (isRecord || QUESTION_RE.test(visible) || ANSWER_SUBLINE_RE.test(visible) || RESULT_RE.test(visible)) {
+        parent.hasAiRecord = true;
+      }
+    }
+
     // Session links and AI conclusions/questions describe their nearest actual task.
     if (parent && !inRecord) {
       const link = parseLink(visible);
@@ -169,9 +187,9 @@ export function parseProjectTaskSource(text, {
       task = {
         key: identity(sourcePath, blockId || `line:${line}`), sourcePath, line, raw, blockId,
         title: cleanBoardCardTitle(parsed.body) || parsed.body, kw: parsed.kw,
-        column: classifyTaskStatusColumn(parsed.kw), projects: [...effectiveProjects],
+        column: classifyProjectBoardColumn(parsed.kw), projects: [...effectiveProjects],
         parentTitle: parent?.title || "", agent: "", sid: "", sids: [],
-        excerpt: "", hasPendingQuestion: false, pendingQuestion: "",
+        excerpt: "", recordLines: [], hasAiRecord: false, hasPendingQuestion: false, pendingQuestion: "",
       };
       tasks.push(task);
     } else if (!isRecord) {
@@ -185,7 +203,12 @@ export function parseProjectTaskSource(text, {
 
 /** Merge mirror ownership into original rows; block identities are scoped to their source note. */
 export function collectProjectTasks(sources = []) {
-  const tasks = sources.flatMap((source) => source.tasks || []).map((task) => ({ ...task, projects: [...task.projects], sids: [...(task.sids || [])] }));
+  const tasks = sources.flatMap((source) => source.tasks || []).map((task) => ({
+    ...task,
+    projects: [...task.projects],
+    sids: [...(task.sids || [])],
+    recordLines: [...(task.recordLines || [])],
+  }));
   const references = sources.flatMap((source) => source.references || []);
   const anchors = sources.flatMap((source) => source.anchors || []);
   const blocks = new Map();
@@ -234,6 +257,18 @@ function runtimeStateLabel(state = "") {
   if (state === "error") return t("异常");
   if (state === "limit") return t("限额");
   return "";
+}
+
+function roundRecordFallback(meta, existing = []) {
+  if (existing?.length || !Array.isArray(meta?.rounds) || !meta.rounds.length) return existing || [];
+  const out = [];
+  for (const r of meta.rounds.filter((item) => item && !item.isBtw).slice(-3)) {
+    const ask = String(r.ask || "").replace(/\s+/g, " ").trim();
+    const said = String(r.said || "").replace(/\s+/g, " ").trim();
+    if (ask && out.length < 6) out.push(`❓ ${ask.slice(0, 120)}`);
+    if (said && out.length < 6) out.push(`💬 ${said.slice(0, 160)}`);
+  }
+  return out;
 }
 
 /** Enrich project task cards with separate runtime AI session metadata without altering Markdown status. */
@@ -298,6 +333,8 @@ export function enrichProjectBoardTasks({
     const rounds = Number(linkedSession?.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
     const tokens = Number(linkedSession?.tokens) || Number(meta?.tokens) || Number(anchorJob?.tokens) || 0;
     const agent = task.agent || linkedSession?.agent || anchorJob?.agent || "";
+    const recordLines = roundRecordFallback(meta, task.recordLines);
+    const hasAiRecord = Boolean(task.hasAiRecord || (!task.recordLines?.length && recordLines.length));
 
     return {
       ...task,
@@ -312,6 +349,8 @@ export function enrichProjectBoardTasks({
       activeJob: activeJobRef,
       runtimeState,
       runtimeLabel: runtimeState === "settled" ? t("已结束") : runtimeStateLabel(runtimeState),
+      recordLines,
+      hasAiRecord,
       rounds,
       tokens,
       sortTs,
@@ -345,11 +384,14 @@ export function buildExternalSessionCards({
     if (!matchesCwd && !matchesName) continue;
     localSeen.add(s.sid);
     const isNow = isActiveNowSession(s, now);
-    const column = !isNow ? "done" : (s.state === "needs-approval" || s.state === "error" || s.state === "limit" ? "review" : "doing");
+    const column = !isNow
+      ? "done"
+      : (s.state === "error" || s.state === "limit" ? "paused" : s.state === "needs-approval" ? "review" : "doing");
     const runtimeState = isNow ? (s.state || "") : "settled";
     const meta = usageMeta?.get?.(s.sid) || null;
     const rounds = Number(s.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
     const tokens = Number(s.tokens) || Number(meta?.tokens) || 0;
+    const recordLines = roundRecordFallback(meta, []);
     out.push({
       key: `session:${s.agent || ""}:${s.sid}`,
       kind: "session",
@@ -373,6 +415,8 @@ export function buildExternalSessionCards({
       rounds,
       tokens,
       excerpt: "",
+      recordLines,
+      hasAiRecord: recordLines.length > 0,
       hasPendingQuestion: isWaitingSession(s, now) && s.state === "needs-approval",
       pendingQuestion: "",
       sortTs: Number(s.lastAt) || 0,
@@ -381,14 +425,11 @@ export function buildExternalSessionCards({
   return out;
 }
 
-export function appendProjectTodoToText(text, title, { headingNames = ["任务看板", "Tasks", "待办", "TODO"] } = {}) {
-  const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim();
-  if (!cleanTitle) return String(text || "");
+function insertLineUnderHeadingOrEnd(text, entryLine, headingNames = [], fallbackHeading = "") {
   const eol = detectEol(text);
   const norm = normalizeEol(text || "");
   const lines = norm ? norm.split("\n") : [];
   const fenced = new Set(ignoredMarkdownLines(lines, 0));
-  const todoLine = `- TODO ${cleanTitle}`;
   const headingSet = new Set(headingNames.map((h) => h.toLowerCase()));
 
   let headIdx = -1;
@@ -407,12 +448,101 @@ export function appendProjectTodoToText(text, title, { headingNames = ["任务�
       end++;
     }
     while (end > headIdx + 1 && !lines[end - 1].trim()) end--;
-    lines.splice(end, 0, todoLine);
+    lines.splice(end, 0, entryLine);
     const out = lines.join("\n");
     return restoreEol(norm.endsWith("\n") && !out.endsWith("\n") ? `${out}\n` : out, eol);
   }
 
   const base = norm.replace(/\n+$/, "");
-  const next = base ? `${base}\n${todoLine}` : todoLine;
-  return restoreEol(norm.endsWith("\n") || !norm ? `${next}\n` : next, eol);
+  const block = fallbackHeading ? `${fallbackHeading}\n${entryLine}` : entryLine;
+  const next = base ? `${base}\n\n${block}` : block;
+  const legacy = base ? `${base}\n${entryLine}` : entryLine;
+  return restoreEol(norm.endsWith("\n") || !norm ? `${(fallbackHeading ? next : legacy)}\n` : (fallbackHeading ? next : legacy), eol);
+}
+
+export function appendProjectTodoToText(text, title, { headingNames = ["任务看板", "Tasks", "待办", "TODO"] } = {}) {
+  const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim();
+  if (!cleanTitle) return String(text || "");
+  return insertLineUnderHeadingOrEnd(text, `- TODO ${cleanTitle}`, headingNames);
+}
+
+function safeVaultRelPath(raw = "") {
+  const parts = String(raw || "").replace(/\\/g, "/").trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  if (!parts.length || parts.some((p) => p === "." || p === "..")) return "";
+  return parts.join("/");
+}
+
+/** Resolve the vault-relative subfolder used to store dated project梳理/log notes. */
+export function resolveProjectLogFolder(project, { defaultSubdir = t("日志") } = {}) {
+  if (!project) return "";
+  const notePath = String(project.notePath || "").replace(/\\/g, "/");
+  const noteDir = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
+  const rawLogFolder = String(project.logFolder || "").trim();
+  if (rawLogFolder) {
+    const clean = safeVaultRelPath(rawLogFolder);
+    if (!clean) return "";
+    return rawLogFolder.startsWith("/") || !noteDir ? clean : `${noteDir}/${clean}`;
+  }
+  const sub = safeVaultRelPath(defaultSubdir) || "logs";
+  if (project.exclusiveDir) {
+    const ex = safeVaultRelPath(project.exclusiveDir);
+    return ex ? `${ex}/${sub}` : "";
+  }
+  if (!notePath) return "";
+  const safeName = String(project.name || shortNoteName(notePath) || "Project").replace(/[/\\:*?"<>|]/g, "-").trim() || "Project";
+  const prefix = noteDir ? `${noteDir}/${safeName}` : safeName;
+  return safeVaultRelPath(`${prefix}/${sub}`);
+}
+
+/** Build native Markdown template for a dated project梳理/log note inside its log folder. */
+export function buildProjectLogNoteTemplate({ projectName = "", day = "", title = "" } = {}) {
+  const cleanProj = String(projectName || "").replace(/"/g, '\\"').trim();
+  const cleanDay = String(day || "").trim();
+  const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim() || t("梳理");
+  const heading = [cleanDay, cleanTitle].filter(Boolean).join(" ");
+  return [
+    "---",
+    ...(cleanProj ? [`project: "${cleanProj}"`] : []),
+    ...(cleanDay ? [`date: ${cleanDay}`] : []),
+    "---",
+    "",
+    `# ${heading}`,
+    "",
+    `## ${t("结论与现状")}`,
+    "",
+    "",
+    `## ${t("待办与后续")}`,
+    "",
+    "- TODO ",
+    "",
+    `## ${t("关键记录")}`,
+    "",
+    "",
+  ].join("\n");
+}
+
+/** Idempotently append a project log wikilink into the top-level project note's log index section. */
+export function appendProjectLogIndexEntry(text, {
+  logPath = "",
+  label = "",
+  summary = "",
+  headingNames = ["日志性文件索引", "日志性文件", "日志索引", "项目日志", "日誌性檔案索引", "日誌索引", "Project Logs", "Logs"],
+} = {}) {
+  const cleanTarget = String(logPath || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
+  if (!cleanTarget) return { text: String(text || ""), changed: false };
+  const norm = normalizeEol(text || "");
+  const lines = norm ? norm.split("\n") : [];
+  const fenced = new Set(ignoredMarkdownLines(lines, 0));
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const refs = extractWikilinkRefs([lines[i]], { embeds: true });
+    if (refs.some((r) => String(r.target || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim() === cleanTarget)) {
+      return { text: String(text || ""), changed: false };
+    }
+  }
+  const display = String(label || shortNoteName(cleanTarget)).trim();
+  const cleanSummary = String(summary || "").replace(/\r?\n/g, " ").trim();
+  const entryLine = cleanSummary ? `- [[${cleanTarget}|${display}]]：${cleanSummary}` : `- [[${cleanTarget}|${display}]]`;
+  const next = insertLineUnderHeadingOrEnd(text, entryLine, headingNames, `## ${t("日志索引")}`);
+  return { text: next, changed: next !== String(text || "") };
 }

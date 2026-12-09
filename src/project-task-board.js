@@ -13,7 +13,7 @@ import { patchAttr, patchClass, patchText, reconcileKeyed } from "./ui-reactive.
 export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 
 const STATUS_CHOICES = ["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "PAUSED", "DONE", "CANCELLED"];
-const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done: "DONE" };
+const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done: "DONE", paused: "PAUSED" };
 const DONE_PAGE_SIZE = 30;
 const BOARD_CARD_MIME = "application/x-agent-deck-project-task";
 
@@ -41,6 +41,7 @@ function boardColumns() {
     { id: "doing", label: t("进行中") },
     { id: "review", label: t("待确认") },
     { id: "done", label: t("已完成") },
+    { id: "paused", label: t("暂停 / 异常") },
   ];
 }
 
@@ -53,6 +54,8 @@ export class ProjectTaskBoardView extends ItemView {
     this._revision = 0;
     this._saving = new Set();
     this._taskErrors = new Map();
+    this._expanded = new Set();
+    this._viewMode = "board";
     this._query = "";
     this._sourceFilter = "all";
     this._includeExternal = true;
@@ -66,7 +69,7 @@ export class ProjectTaskBoardView extends ItemView {
   getIcon() { return "kanban"; }
 
   getState() {
-    return { ...super.getState?.(), ...this._selection };
+    return { ...super.getState?.(), ...this._selection, viewMode: this._viewMode };
   }
 
   async setState(state, result) {
@@ -75,6 +78,7 @@ export class ProjectTaskBoardView extends ItemView {
       cwd: state?.cwd || "",
       notePath: state?.notePath || "",
     };
+    this._viewMode = state?.viewMode === "list" ? "list" : "board";
     this._doneLimit = DONE_PAGE_SIZE;
     if (!this._closed) await this.refresh();
     await super.setState?.(state, result);
@@ -121,12 +125,12 @@ export class ProjectTaskBoardView extends ItemView {
       this._renderProjects(projects, project);
       if ((project?.id || "") !== this._displayedProjectId) {
         this._doneLimit = DONE_PAGE_SIZE;
-        this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], unreadable: 0 });
+        this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 });
         if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
       }
       const snapshot = project
         ? await this._index.snapshot(project.id, { includeExternalSessions: this._includeExternal })
-        : { project: null, projects, tasks: [], externalSessions: [], unreadable: 0 };
+        : { project: null, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 };
       if (this._closed || revision !== this._revision) return;
       if (snapshot.stale) {
         this.scheduleRefresh();
@@ -166,6 +170,14 @@ export class ProjectTaskBoardView extends ItemView {
       const notePath = this._lastSnapshot?.project?.notePath;
       if (notePath) this.app?.workspace?.openLinkText?.(notePath, "", false);
     });
+    this._newLogBtn = controls.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("新建梳理日志"), attr: { type: "button" } });
+    this._newLogBtn.hidden = true;
+    this._newLogBtn.addEventListener("click", () => this._createLog());
+    const seg = controls.createDiv({ cls: "ad-seg ad-seg--sm", attr: { role: "group", "aria-label": t("视图") } });
+    this._boardModeBtn = seg.createEl("button", { cls: "ad-seg__btn", text: t("看板"), attr: { type: "button" } });
+    this._listModeBtn = seg.createEl("button", { cls: "ad-seg__btn", text: t("列表"), attr: { type: "button" } });
+    this._boardModeBtn.addEventListener("click", () => this._setViewMode("board"));
+    this._listModeBtn.addEventListener("click", () => this._setViewMode("list"));
     const refresh = controls.createEl("button", { cls: "ad-btn", text: t("刷新"), attr: { type: "button" } });
     refresh.addEventListener("click", () => {
       this._index.invalidate();
@@ -207,19 +219,25 @@ export class ProjectTaskBoardView extends ItemView {
     });
     extLabel.createSpan({ text: t("含外部会话") });
 
+    this._logsEl = root.createDiv({ cls: "ad-project-task-board__logs" });
+    this._logsEl.hidden = true;
+
     this._summaryEl = root.createDiv({ cls: "ad-project-task-board__summary", text: t("正在读取项目任务…"), attr: { role: "status", "aria-live": "polite" } });
     this._warningEl = root.createDiv({ cls: "ad-project-task-board__warning", attr: { role: "status" } });
     this._warningEl.hidden = true;
     this._errorEl = root.createDiv({ cls: "ad-project-task-board__error", attr: { role: "alert" } });
     this._errorEl.hidden = true;
     this._columnsEl = root.createDiv({ cls: "ad-project-task-board__columns", attr: { "aria-label": t("项目任务看板") } });
+    this._listEl = root.createDiv({ cls: "ad-project-task-board__list", attr: { "aria-label": t("项目任务列表") } });
+    this._listEl.hidden = true;
     this._columns = new Map();
-    for (const column of boardColumns()) {
-      const el = this._columnsEl.createEl("section", { cls: "ad-project-task-board__column", attr: { "aria-label": column.label } });
-      const title = el.createEl("h3", { cls: "ad-project-task-board__column-title" });
+    this._listGroups = new Map();
+
+    const buildGroup = (host, column, sectionCls, titleCls) => {
+      const el = host.createEl("section", { cls: sectionCls, attr: { "aria-label": column.label } });
+      const title = el.createEl("h3", { cls: titleCls });
       title.createSpan({ text: column.label });
       const count = title.createSpan({ cls: "ad-project-task-board__count", text: "0" });
-
       let addInput = null;
       if (column.id === "todo" && typeof this._index?.addTodo === "function") {
         const addBox = el.createDiv({ cls: "ad-project-task-board__add" });
@@ -250,7 +268,6 @@ export class ProjectTaskBoardView extends ItemView {
           }
         });
       }
-
       el.addEventListener("dragover", (e) => {
         const card = this._draggingCard;
         if (!card?._task || card._task.kind === "session" || card._task.conflict || card._task.column === column.id) return;
@@ -267,7 +284,6 @@ export class ProjectTaskBoardView extends ItemView {
         e.preventDefault();
         await this._setStatus(card, targetKw);
       });
-
       const cards = el.createDiv({ cls: "ad-project-task-board__cards" });
       const empty = el.createEl("p", { cls: "ad-project-task-board__empty", text: t("本列暂无任务") });
       let moreBtn = null;
@@ -279,7 +295,37 @@ export class ProjectTaskBoardView extends ItemView {
           if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
         });
       }
-      this._columns.set(column.id, { count, cards, empty, addInput, moreBtn });
+      return { count, cards, empty, addInput, moreBtn };
+    };
+
+    for (const column of boardColumns()) {
+      this._columns.set(column.id, buildGroup(this._columnsEl, column, "ad-project-task-board__column", "ad-project-task-board__column-title"));
+      this._listGroups.set(column.id, buildGroup(this._listEl, column, "ad-project-task-board__list-group", "ad-project-task-board__list-title"));
+    }
+  }
+
+  _setViewMode(mode) {
+    const next = mode === "list" ? "list" : "board";
+    if (this._viewMode === next) return;
+    this._viewMode = next;
+    this.app?.workspace?.requestSaveLayout?.();
+    if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+  }
+
+  async _createLog() {
+    const proj = this._lastSnapshot?.project;
+    if (!proj || typeof this._index?.createProjectLog !== "function" || !this._newLogBtn) return;
+    this._newLogBtn.disabled = true;
+    try {
+      await this._index.createProjectLog(proj);
+      patchText(this._errorEl, "");
+      this._errorEl.hidden = true;
+      if (!this._closed) await this.refresh();
+    } catch (error) {
+      patchText(this._errorEl, error?.message || String(error));
+      this._errorEl.hidden = false;
+    } finally {
+      this._newLogBtn.disabled = false;
     }
   }
 
@@ -315,16 +361,35 @@ export class ProjectTaskBoardView extends ItemView {
 
   _renderSnapshot(snapshot) {
     this._lastSnapshot = snapshot;
-    const { project, projects, unreadable } = snapshot;
+    const { project, projects, unreadable, logNotes = [] } = snapshot;
     this._renderProjects(projects, project);
     this._displayedProjectId = project?.id || "";
     if (this._openNoteBtn) this._openNoteBtn.hidden = !project?.notePath;
+    if (this._newLogBtn) this._newLogBtn.hidden = !project?.notePath || typeof this._index?.createProjectLog !== "function";
+    patchClass(this._boardModeBtn, "is-active", this._viewMode === "board");
+    patchClass(this._listModeBtn, "is-active", this._viewMode === "list");
 
-    const todoCol = this._columns.get("todo");
-    if (todoCol?.addInput) {
-      todoCol.addInput.placeholder = project?.notePath
-        ? t("添加 TODO 到项目笔记（回车）…")
-        : t("添加 TODO 到今日日记（回车）…");
+    const addPlaceholder = project?.notePath ? t("添加 TODO 到项目笔记（回车）…") : t("添加 TODO 到今日日记（回车）…");
+    for (const grp of [this._columns.get("todo"), this._listGroups?.get("todo")]) {
+      if (grp?.addInput) grp.addInput.placeholder = addPlaceholder;
+    }
+
+    if (this._logsEl) {
+      this._logsEl.empty();
+      if (project && logNotes.length) {
+        this._logsEl.createSpan({ cls: "ad-project-task-board__logs-label", text: t("项目日志 ({n})", { n: logNotes.length }) });
+        for (const note of logNotes) {
+          const btn = this._logsEl.createEl("button", {
+            cls: "ad-project-task-board__logchip",
+            text: note.title || note.path,
+            attr: { type: "button", title: note.path },
+          });
+          btn.addEventListener("click", () => this.app?.workspace?.openLinkText?.(note.path, "", false));
+        }
+        this._logsEl.hidden = false;
+      } else {
+        this._logsEl.hidden = true;
+      }
     }
 
     const itemsAll = this._filteredItems(snapshot);
@@ -336,24 +401,29 @@ export class ProjectTaskBoardView extends ItemView {
       ? t("{n} 个笔记未能读取，任务列表可能不完整。", { n: unreadableCount })
       : "");
     this._warningEl.hidden = !unreadableCount;
-    this._columnsEl.hidden = !project;
+    const isList = this._viewMode === "list";
+    this._columnsEl.hidden = !project || isList;
+    if (this._listEl) this._listEl.hidden = !project || !isList;
 
-    for (const [id, column] of this._columns) {
+    const activeMap = isList ? this._listGroups : this._columns;
+    const inactiveMap = isList ? this._columns : this._listGroups;
+    for (const [id, activeGroup] of activeMap) {
       const colItems = itemsAll.filter((item) => item.column === id);
-      if (id === "done") {
-        colItems.sort((a, b) => (Number(b.sortTs) || 0) - (Number(a.sortTs) || 0));
-      }
+      if (id === "done") colItems.sort((a, b) => (Number(b.sortTs) || 0) - (Number(a.sortTs) || 0));
       const visible = id === "done" ? colItems.slice(0, this._doneLimit) : colItems;
-      patchText(column.count, colItems.length);
-      column.empty.hidden = visible.length > 0;
-      if (column.moreBtn) {
+      const inactiveGroup = inactiveMap?.get(id);
+      if (inactiveGroup) inactiveGroup.cards.empty();
+
+      patchText(activeGroup.count, colItems.length);
+      activeGroup.empty.hidden = visible.length > 0;
+      if (activeGroup.moreBtn) {
         const remaining = colItems.length - visible.length;
-        column.moreBtn.hidden = remaining <= 0;
-        if (remaining > 0) patchText(column.moreBtn, t("显示更多（还有 {n} 条）", { n: remaining }));
+        activeGroup.moreBtn.hidden = remaining <= 0;
+        if (remaining > 0) patchText(activeGroup.moreBtn, t("显示更多（还有 {n} 条）", { n: remaining }));
       }
-      reconcileKeyed(column.cards, visible, {
+      reconcileKeyed(activeGroup.cards, visible, {
         keyOf: (task) => task.key,
-        create: (task) => this._createCard(column.cards, task),
+        create: (task) => this._createCard(activeGroup.cards, task),
         update: (card, task) => this._updateCard(card, task),
       });
     }
@@ -365,6 +435,18 @@ export class ProjectTaskBoardView extends ItemView {
     card._titleEl = card.createEl("h4", { cls: "ad-project-task-board__task-title" });
     card._parentEl = card.createDiv({ cls: "ad-project-task-board__parent" });
     card._excerptEl = card.createDiv({ cls: "ad-project-task-board__excerpt" });
+    card._detailsBtn = card.createEl("button", { cls: "ad-project-task-board__details-btn", attr: { type: "button", "aria-expanded": "false" } });
+    card._detailsBtn.hidden = true;
+    card._detailsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const key = card._task?.key;
+      if (!key) return;
+      if (this._expanded.has(key)) this._expanded.delete(key);
+      else this._expanded.add(key);
+      this._syncCardRecords(card, card._task);
+    });
+    card._recordsEl = card.createDiv({ cls: "ad-project-task-board__records" });
+    card._recordsEl.hidden = true;
     card._sourceEl = card.createEl("button", { cls: "ad-project-task-board__source", attr: { type: "button" } });
     card._sourceEl.addEventListener("click", () => this._openSource(card));
 
@@ -448,6 +530,7 @@ export class ProjectTaskBoardView extends ItemView {
       patchText(card._excerptEl, task.excerpt ? truncate(task.excerpt, 140) : "");
       card._excerptEl.hidden = !task.excerpt;
     }
+    this._syncCardRecords(card, task);
 
     if (isSession) {
       patchText(card._sourceEl, t("查看会话记录"));
@@ -488,6 +571,26 @@ export class ProjectTaskBoardView extends ItemView {
     const error = this._taskErrors.get(task.key) || "";
     patchText(card._errorEl, error);
     card._errorEl.hidden = !error;
+  }
+
+  _syncCardRecords(card, task) {
+    if (!card?._detailsBtn || !card?._recordsEl) return;
+    const lines = task?.recordLines || [];
+    card._detailsBtn.hidden = !lines.length;
+    if (!lines.length) {
+      card._recordsEl.hidden = true;
+      card._recordsEl.empty();
+      return;
+    }
+    const isOpen = this._expanded.has(task.key);
+    const label = task.hasAiRecord ? t("查看结论与记录") : t("查看原始记录");
+    patchText(card._detailsBtn, `${isOpen ? "▾" : "▸"} ${label} (${lines.length})`);
+    patchAttr(card._detailsBtn, "aria-expanded", isOpen ? "true" : "false");
+    card._recordsEl.hidden = !isOpen;
+    card._recordsEl.empty();
+    if (isOpen) {
+      for (const line of lines) card._recordsEl.createDiv({ cls: "ad-project-task-board__record-line", text: line });
+    }
   }
 
   async _openSource(card) {

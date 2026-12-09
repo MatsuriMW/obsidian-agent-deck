@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  appendProjectLogIndexEntry,
   appendProjectTodoToText,
   buildExternalSessionCards,
+  buildProjectLogNoteTemplate,
+  classifyProjectBoardColumn,
   collectProjectTasks,
   enrichProjectBoardTasks,
   parseProjectTaskSource,
+  resolveProjectLogFolder,
 } from "../src/project-task-model.js";
-import { classifyTaskStatusColumn } from "../src/fractal-board-model.js";
 
 const projects = { Alpha: ["alpha"], Beta: ["beta"], Both: ["alpha", "beta"] };
 const parse = (text, sourcePath, options = {}) => parseProjectTaskSource(text, {
@@ -188,15 +191,20 @@ test("session links bind only to their nearest actual task, not quoted links ins
   assert.equal(rows[1].agent, "codex");
 });
 
-test("task grammar and columns match the native shared status helpers", () => {
-  const words = ["TODO", "todo4AI", "DOING", "IN-PROGRESS", "NEEDOK", "TOREVIEW", "DONE", "PAUSED", "QUEUED", "FAILED"];
+test("task grammar and columns classify 5 columns for project board (separating paused/failed/cancelled from done)", () => {
+  const words = ["TODO", "todo4AI", "DOING", "IN-PROGRESS", "NEEDOK", "TOREVIEW", "DONE", "PAUSED", "QUEUED", "FAILED", "CANCELLED"];
   const rows = parse(words.map((word) => `- ${word} task`).join("\n"), "states.md").tasks;
   assert.equal(rows.length, words.length);
   for (let i = 0; i < words.length; i += 1) {
     assert.equal(rows[i].kw, words[i].toUpperCase());
-    assert.equal(rows[i].column, classifyTaskStatusColumn(words[i]));
+    assert.equal(rows[i].column, classifyProjectBoardColumn(words[i]));
   }
-  assert.deepEqual(parse("- [ ] pending\n- [/] running\n- [x] complete\n- [-] cancelled task", "checks.md").tasks.map((row) => row.column), ["todo", "doing", "done", "done"]);
+  assert.deepEqual(
+    parse("- [ ] pending\n- [/] running\n- [x] complete\n- [-] cancelled task", "checks.md").tasks.map((row) => row.column),
+    ["todo", "doing", "done", "paused"],
+  );
+  assert.equal(classifyProjectBoardColumn("PAUSED"), "paused");
+  assert.equal(classifyProjectBoardColumn("FAILED"), "paused");
 });
 
 test("custom checkbox status metadata is honored without treating NON_TASK as a task", () => {
@@ -276,4 +284,50 @@ test("appendProjectTodoToText inserts under heading when present or appends clea
   const withoutHeading = "# Alpha\n\nSome overview.\n";
   const res2 = appendProjectTodoToText(withoutHeading, "New task");
   assert.ok(res2.endsWith("- TODO New task\n"));
+});
+
+test("recordLines captures conclusions, Q&A, and handwritten notes while excluding nested tasks and session links", () => {
+  const sid = "11111111-2222-4333-8444-555555555501";
+  const rows = parse([
+    "- DELEGATED Parent task ^p1",
+    `  - 🔗 [Codex](codex://threads/${sid})`,
+    "  - 第1轮：**任务**：核对；**结论**：Finished check <!-- ad-turn:s1:1 -->",
+    "  - ❓ 第1轮：Ready to ship? ^ad-q-1",
+    "  - Handwritten note line ^ad-note",
+    "  - TODO Child task ^c1",
+    "    - Handwritten child note",
+  ].join("\n"), "Daily/2026-12-09.md", { defaultProjects: ["alpha"] }).tasks;
+  assert.equal(rows[0].hasAiRecord, true);
+  assert.deepEqual(rows[0].recordLines, [
+    "第1轮：**任务**：核对；**结论**：Finished check",
+    "❓ 第1轮：Ready to ship?",
+    "Handwritten note line",
+  ]);
+  assert.equal(rows[1].hasAiRecord, false);
+  assert.deepEqual(rows[1].recordLines, ["Handwritten child note"]);
+
+  const sidFallback = "11111111-2222-4333-8444-555555555599";
+  const { tasks } = enrichProjectBoardTasks({
+    tasks: [parse(`- TODO Bound ^b1\n  - 🔗 [Codex](codex://threads/${sidFallback})`, "2026-12-09.md", { defaultProjects: ["alpha"] }).tasks[0]],
+    usageMeta: new Map([[sidFallback, { rounds: [{ n: 1, ask: "Check build", said: "All green" }] }]]),
+  });
+  assert.equal(tasks[0].hasAiRecord, true);
+  assert.deepEqual(tasks[0].recordLines, ["❓ Check build", "💬 All green"]);
+});
+
+test("resolveProjectLogFolder, buildProjectLogNoteTemplate, and appendProjectLogIndexEntry handle explicit/exclusive/shared paths idempotently", () => {
+  assert.equal(resolveProjectLogFolder({ name: "MemoryOS", notePath: "MemoryOS/MemoryOS.md", exclusiveDir: "MemoryOS" }), "MemoryOS/日志");
+  assert.equal(resolveProjectLogFolder({ name: "MemoryOS", notePath: "Projects/MemoryOS.md", logFolder: "logs/memoryos" }), "Projects/logs/memoryos");
+  assert.equal(resolveProjectLogFolder({ name: "Alpha", notePath: "Projects/Alpha.md" }), "Projects/Alpha/日志");
+  assert.equal(resolveProjectLogFolder({ name: "Bad", notePath: "Projects/Bad.md", logFolder: "../../etc" }), "");
+
+  const tpl = buildProjectLogNoteTemplate({ projectName: "MemoryOS", day: "2026-12-09", title: "梳理" });
+  assert.ok(tpl.includes('project: "MemoryOS"') && tpl.includes("date: 2026-12-09") && tpl.includes("# 2026-12-09 梳理"));
+
+  const note = "# MemoryOS\n\n## 日志索引\n- [[MemoryOS/日志/2026-12-08 梳理|2026-12-08 梳理]]\n";
+  const r1 = appendProjectLogIndexEntry(note, { logPath: "MemoryOS/日志/2026-12-09 梳理.md", summary: "状态同步" });
+  assert.equal(r1.changed, true);
+  assert.ok(r1.text.includes("- [[MemoryOS/日志/2026-12-09 梳理|2026-12-09 梳理]]：状态同步"));
+  const r2 = appendProjectLogIndexEntry(r1.text, { logPath: "MemoryOS/日志/2026-12-09 梳理.md" });
+  assert.equal(r2.changed, false);
 });

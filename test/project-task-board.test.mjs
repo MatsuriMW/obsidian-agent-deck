@@ -18,6 +18,7 @@ const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, set
         openSource(task) { return this.driver.openSource(task); }
         setStatus(task, keyword) { return this.driver.setStatus(task, keyword); }
         addTodo(project, title) { return this.driver.addTodo?.(project, title); }
+        createProjectLog(project, opts) { return this.driver.createProjectLog?.(project, opts); }
       }
     `,
   },
@@ -316,5 +317,67 @@ test("project board matches worktree cwd, filters/searches, paginates done colum
   await addInput.events.keydown({ key: "Enter", preventDefault() {} });
   assert.deepEqual(calls.added, [["alpha", "Inline task"]]);
   assert.equal(addInput.value, "");
+  await view.onClose();
+});
+
+test("project board renders 5th paused column, list view toggle, inline record drawer, and project log creation/strip", async () => {
+  const pausedTask = task("paused-item", "paused", {
+    kw: "PAUSED",
+    hasAiRecord: true,
+    recordLines: ["第1轮：**结论**：Hit rate limit", "❓ Retry later?"],
+  });
+  const plainTask = task("todo-note", "todo", {
+    recordLines: ["Handwritten step 1"],
+  });
+  const calls = { status: [], createdLog: [], openedLog: [] };
+  const { view, plugin, indexDriver } = setup({
+    snapshotFor: (id) => snapshot(id, [pausedTask, plainTask], {
+      logNotes: [{ path: "Projects/Alpha/日志/2026-12-09 梳理.md", title: "2026-12-09 梳理", day: "2026-12-09" }],
+    }),
+  });
+  indexDriver.setStatus = async (item, kw) => { calls.status.push([item.key, kw]); };
+  indexDriver.createProjectLog = async (proj) => { calls.createdLog.push(proj.id); return { path: "Projects/Alpha/日志/new.md", created: true }; };
+  plugin.app.workspace.openLinkText = async (p) => { calls.openedLog.push(p); };
+
+  await view.onOpen();
+  assert.equal(view._columns.get("paused").cards.children.length, 1);
+
+  // Inline record accordion toggles without re-scanning
+  const pCard = view._columns.get("paused").cards.children[0];
+  assert.equal(pCard._detailsBtn.hidden, false);
+  assert.equal(pCard._recordsEl.hidden, true);
+  assert.match(pCard._detailsBtn.textContent, /View conclusions & records \(2\)/);
+  await pCard._detailsBtn.events.click({ stopPropagation() {} });
+  assert.equal(pCard._recordsEl.hidden, false);
+  assert.equal(pCard._recordsEl.children.length, 2);
+
+  // Open-state survives refresh
+  await view.refresh();
+  assert.equal(view._columns.get("paused").cards.children[0]._recordsEl.hidden, false);
+
+  // Project log chip opens target log, New log note invokes createProjectLog
+  assert.equal(view._logsEl.hidden, false);
+  const logChip = view._logsEl.children.find((c) => c.classList.contains("ad-project-task-board__logchip"));
+  await logChip.events.click();
+  assert.deepEqual(calls.openedLog, ["Projects/Alpha/日志/2026-12-09 梳理.md"]);
+  await view._newLogBtn.events.click();
+  assert.deepEqual(calls.createdLog, ["alpha"]);
+
+  // Toggle Board <-> List view
+  assert.equal(view._listEl.hidden, true);
+  await view._listModeBtn.events.click();
+  assert.equal(view.getState().viewMode, "list");
+  assert.equal(view._columnsEl.hidden, true);
+  assert.equal(view._listEl.hidden, false);
+  assert.equal(view._listGroups.get("paused").cards.children.length, 1);
+  assert.equal(view._listGroups.get("todo").cards.children.length, 1);
+
+  // Drag card from todo onto paused column after switching back to board
+  await view._boardModeBtn.events.click();
+  assert.equal(view._columns.get("todo").cards.children.length, 1);
+  const tCard = view._columns.get("todo").cards.children[0];
+  await tCard.events.dragstart({ dataTransfer: { setData() {} } });
+  await view._columns.get("paused").cards.parent.events.drop({ preventDefault() {} });
+  assert.deepEqual(calls.status, [["todo-note", "PAUSED"]]);
   await view.onClose();
 });
