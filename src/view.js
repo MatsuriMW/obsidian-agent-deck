@@ -1142,13 +1142,14 @@ export class AgentDeckView extends ItemView {
       ? resolveProjectNote(p.app, p.settings, { cwd: folder.cwd, project: lookupName })
       : null;
     const projectNotePath = dest ? dest.path : "";
+    const openTasksFn = resolveKernelContext(p).ui?.openProjectTaskBoard;
     fillProjectFolderCard(this, card, folder, {
       collapsed,
       limit,
       days,
       projectNotePath,
-      onOpenTasks: !folder.isStandalone
-        ? () => resolveKernelContext(p).ui.openProjectTaskBoard({ project: lookupName, cwd: folder.cwd, notePath: projectNotePath })
+      onOpenTasks: !folder.isStandalone && typeof openTasksFn === "function"
+        ? () => openTasksFn({ project: lookupName, cwd: folder.cwd, notePath: projectNotePath })
         : null,
       onToggle: () => {
         if (this.collapsedProjectFolders.has(folder.id)) this.collapsedProjectFolders.delete(folder.id);
@@ -1161,6 +1162,10 @@ export class AgentDeckView extends ItemView {
       },
       onSyncMirrors: projectNotePath
         ? async () => {
+            if (!folder.registered) {
+              p.notice?.(t("请先在「设置 → 委派 → 项目文件夹」登记「{name}」，再同步会话镜像到项目笔记", { name: lookupName }), 6000);
+              return;
+            }
             const added = await p.autoLog?.syncProjectNoteMirrorsFor?.(lookupName, folder.cwd);
             p.notice?.(added ? t("已把今日 {n} 条会话挂到项目笔记", { n: added }) : t("今日该项目的会话已经都挂上了"), 5000);
           }

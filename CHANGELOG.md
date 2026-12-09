@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.0
+
+- **跨笔记项目任务看板与 Skill 式清爽顶层项目入口（感谢 [@luoyif](https://github.com/MatsuriMW) 贡献 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23)，`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-board.js`、`src/styles/views/project-task-board.css`、`src/view-cards.js`、`src/fractal-board-dom.js`）**：新增独立 4 列「项目任务看板」（待办 / 进行中 / 待确认 / 已完成），按需汇总顶层 `type: project` 项目笔记、子文件夹梳理日志与历史/当日/未来日记；接入 `metadataCache.resolvedLinks` 候选剪枝（保留 1 跳镜像链、跳过无关笔记）、排除 `Agent Deck/共享记忆` 与模板/排除目录、支持工作树 `cwd` 归一；将 Markdown 任务状态与实时 AI 会话状态胶囊（在跑 / 等你 / 待授权 / 异常 / 已结束 / `❓ 待回复`）分离展示，支持「含外部会话」去重开关（`seenSids`）、跨列拖拽改写原文、搜索与来源筛选、已完成 30 条分页、列内 `+ TODO` 及侧栏文件夹 `kanban` / 分形看板「全项目看板」入口。
+- **顶层项目页零堆肥默认、可选双向镜像完善与解析/写回加固（`src/constants.js`、`src/delegation-writeback.js`、`src/autolog.js`、`src/outline.js`、`src/journal-core.js`、`src/task-status.js`、`src/view.js`）**：将 `DEFAULTS.projectNoteAutoLink` 默认调整为 `false` 以保持顶层项目笔记清爽（AI 仍由 `entryMapMode` 入口地图按需渐进披露），开启时补全日记派发任务幂等镜像（`ensureProjectNoteMirrorForJob`）、跨日块号保留（`crossDayKeepIds`）、已绑定会话同步（`syncProjectNoteMirrors`）及未登记文件夹提示；新增 `stripInlineCodeSpans()` 与 `indentedCodeBlockLines()` 修复行内代码注释与 4 空格缩进代码块误判，补全非任务重复 `^blockId` 冲突检测、Obsidian Tasks 自定义复选框往返不污染标题与 `keepIds` 动态回调竞态修复。
+- **三语功能示例更新（`src/welcome-demo.js`、`test/showcase-flows.test.mjs`）**：中/繁/英三语示例笔记「本期新功能（What's New）」顶部新增跨笔记项目任务看板（Skill 式清爽入口、状态分离、实机互动）与 `1.22`–`1.23` 用户向亮点速览。
+
 ## 1.23.1
 
 - **Codex Desktop 侧栏任务标题修复（`src/adapters/codex-desktop.js`、`test/codex-desktop.test.mjs`）**：修复首轮 `turn/start` 返回时 rollout 尚未落盘导致 `thread/name/set` 因 `rollout ... is empty` 静默失败、Codex 桌面版侧栏退回显示 `本次任务的完整载荷（含上下文与来源）：...` 包装前缀的问题；在 `turn/started` / `item/completed` 时尽早命名并在 `finish()` 关流前经 `ensureThreadName()` 补写一次（仍排除 `turn/start` 失败与取消场景，不制造幽灵索引），同步补充 `name-race` 与失败/审批/取消守卫回归单测，并在 `马自立` 正库与 `ChatGPT.app` 实机验证侧栏与标题栏直显干净任务名。

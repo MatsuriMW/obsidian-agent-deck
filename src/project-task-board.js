@@ -1,13 +1,26 @@
 // Cross-note project task projection. Markdown remains the only task store.
 import { ItemView } from "obsidian";
+import { AGENTS, fmtTok, truncate } from "./constants.js";
 import { t } from "./i18n.js";
+import { agentIcon } from "./icons.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { normalizeProjectFolder, pathKey } from "./platform.js";
 import { ProjectTaskIndex } from "./project-task-index.js";
 import { ManagedTimers } from "./runtime-guard.js";
-import { patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
+import { normalizeProjectRoot } from "./session-paths.js";
+import { patchAttr, patchClass, patchText, reconcileKeyed } from "./ui-reactive.js";
 
 export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 
 const STATUS_CHOICES = ["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "PAUSED", "DONE", "CANCELLED"];
+const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done: "DONE" };
+const DONE_PAGE_SIZE = 30;
+const BOARD_CARD_MIME = "application/x-agent-deck-project-task";
+
+function rootPathKey(dir = "") {
+  const norm = normalizeProjectFolder(dir);
+  return norm ? pathKey(normalizeProjectRoot(norm) || norm) : "";
+}
 
 function projectSelection(projects, { project = "", cwd = "", notePath = "" } = {}) {
   const exact = projects.find((entry) => project && entry.id === project);
@@ -16,9 +29,10 @@ function projectSelection(projects, { project = "", cwd = "", notePath = "" } = 
     const matches = projects.filter(predicate);
     return matches.length === 1 ? matches[0] : null;
   };
+  const wantRoot = rootPathKey(cwd);
   return uniqueMatch((entry) => project && entry.name === project)
     || uniqueMatch((entry) => notePath && (entry.notePath === notePath || entry.notePaths?.includes(notePath)))
-    || uniqueMatch((entry) => cwd && entry.cwd === cwd);
+    || uniqueMatch((entry) => wantRoot && rootPathKey(entry.cwd) === wantRoot);
 }
 
 function boardColumns() {
@@ -39,6 +53,12 @@ export class ProjectTaskBoardView extends ItemView {
     this._revision = 0;
     this._saving = new Set();
     this._taskErrors = new Map();
+    this._query = "";
+    this._sourceFilter = "all";
+    this._includeExternal = true;
+    this._doneLimit = DONE_PAGE_SIZE;
+    this._lastSnapshot = null;
+    this._draggingCard = null;
   }
 
   getViewType() { return PROJECT_TASK_BOARD_TYPE; }
@@ -55,6 +75,7 @@ export class ProjectTaskBoardView extends ItemView {
       cwd: state?.cwd || "",
       notePath: state?.notePath || "",
     };
+    this._doneLimit = DONE_PAGE_SIZE;
     if (!this._closed) await this.refresh();
     await super.setState?.(state, result);
   }
@@ -74,6 +95,7 @@ export class ProjectTaskBoardView extends ItemView {
   async onClose() {
     this._closed = true;
     this._revision += 1;
+    this._draggingCard = null;
     this._timers?.dispose();
     this._index?.dispose();
     this._saving.clear();
@@ -98,12 +120,13 @@ export class ProjectTaskBoardView extends ItemView {
       const project = projectSelection(projects, this._selection);
       this._renderProjects(projects, project);
       if ((project?.id || "") !== this._displayedProjectId) {
-        this._renderSnapshot({ project, projects, tasks: [], unreadable: 0 });
+        this._doneLimit = DONE_PAGE_SIZE;
+        this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], unreadable: 0 });
         if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
       }
       const snapshot = project
-        ? await this._index.snapshot(project.id)
-        : { project: null, projects, tasks: [], unreadable: 0 };
+        ? await this._index.snapshot(project.id, { includeExternalSessions: this._includeExternal })
+        : { project: null, projects, tasks: [], externalSessions: [], unreadable: 0 };
       if (this._closed || revision !== this._revision) return;
       if (snapshot.stale) {
         this.scheduleRefresh();
@@ -133,14 +156,57 @@ export class ProjectTaskBoardView extends ItemView {
     this._projectEl = label.createEl("select", { cls: "ad-select", attr: { "aria-label": t("选择项目") } });
     this._projectEl.addEventListener("change", () => {
       this._selection = { project: this._projectEl.value };
+      this._doneLimit = DONE_PAGE_SIZE;
       this.app.workspace.requestSaveLayout?.();
       void this.refresh();
+    });
+    this._openNoteBtn = controls.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("打开项目笔记"), attr: { type: "button" } });
+    this._openNoteBtn.hidden = true;
+    this._openNoteBtn.addEventListener("click", () => {
+      const notePath = this._lastSnapshot?.project?.notePath;
+      if (notePath) this.app?.workspace?.openLinkText?.(notePath, "", false);
     });
     const refresh = controls.createEl("button", { cls: "ad-btn", text: t("刷新"), attr: { type: "button" } });
     refresh.addEventListener("click", () => {
       this._index.invalidate();
       void this.refresh();
     });
+
+    const filters = root.createDiv({ cls: "ad-project-task-board__filters" });
+    this._searchEl = filters.createEl("input", {
+      cls: "ad-input ad-project-task-board__search",
+      attr: { type: "search", placeholder: t("搜索任务、日期、摘要或 Agent…") },
+    });
+    this._searchEl.value = this._query;
+    this._searchEl.addEventListener("input", () => {
+      this._query = this._searchEl.value || "";
+      if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+    });
+
+    this._sourceFilterEl = filters.createEl("select", { cls: "ad-select ad-select--xs" });
+    for (const [val, text] of [
+      ["all", t("全部来源")],
+      ["project", t("仅项目笔记")],
+      ["journal", t("仅日记与关联笔记")],
+      ["session", t("仅外部会话")],
+    ]) {
+      this._sourceFilterEl.createEl("option", { text, value: val });
+    }
+    this._sourceFilterEl.value = this._sourceFilter;
+    this._sourceFilterEl.addEventListener("change", () => {
+      this._sourceFilter = this._sourceFilterEl.value || "all";
+      if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+    });
+
+    const extLabel = filters.createEl("label", { cls: "ad-project-task-board__toggle" });
+    this._extToggleEl = extLabel.createEl("input", { attr: { type: "checkbox" } });
+    this._extToggleEl.checked = this._includeExternal;
+    this._extToggleEl.addEventListener("change", () => {
+      this._includeExternal = Boolean(this._extToggleEl.checked);
+      void this.refresh();
+    });
+    extLabel.createSpan({ text: t("含外部会话") });
+
     this._summaryEl = root.createDiv({ cls: "ad-project-task-board__summary", text: t("正在读取项目任务…"), attr: { role: "status", "aria-live": "polite" } });
     this._warningEl = root.createDiv({ cls: "ad-project-task-board__warning", attr: { role: "status" } });
     this._warningEl.hidden = true;
@@ -153,9 +219,67 @@ export class ProjectTaskBoardView extends ItemView {
       const title = el.createEl("h3", { cls: "ad-project-task-board__column-title" });
       title.createSpan({ text: column.label });
       const count = title.createSpan({ cls: "ad-project-task-board__count", text: "0" });
+
+      let addInput = null;
+      if (column.id === "todo" && typeof this._index?.addTodo === "function") {
+        const addBox = el.createDiv({ cls: "ad-project-task-board__add" });
+        addInput = addBox.createEl("input", {
+          cls: "ad-input ad-project-task-board__addinput",
+          attr: { type: "text", placeholder: t("添加 TODO 到项目笔记（回车）…") },
+        });
+        addInput.addEventListener("keydown", async (e) => {
+          if (e.key !== "Enter") return;
+          const val = addInput.value.trim();
+          const curProj = this._lastSnapshot?.project;
+          if (!val || !curProj) return;
+          e.preventDefault();
+          addInput.disabled = true;
+          try {
+            const ok = await this._index.addTodo(curProj, val);
+            if (ok) {
+              addInput.value = "";
+              patchText(this._errorEl, "");
+              this._errorEl.hidden = true;
+              if (!this._closed) await this.refresh();
+            }
+          } catch (error) {
+            patchText(this._errorEl, error?.message || String(error));
+            this._errorEl.hidden = false;
+          } finally {
+            addInput.disabled = false;
+          }
+        });
+      }
+
+      el.addEventListener("dragover", (e) => {
+        const card = this._draggingCard;
+        if (!card?._task || card._task.kind === "session" || card._task.conflict || card._task.column === column.id) return;
+        e.preventDefault();
+        el.addClass("is-over");
+      });
+      el.addEventListener("dragleave", () => el.removeClass("is-over"));
+      el.addEventListener("drop", async (e) => {
+        el.removeClass("is-over");
+        const card = this._draggingCard;
+        this._draggingCard = null;
+        const targetKw = COLUMN_TARGET_KW[column.id];
+        if (!card?._task || !targetKw || card._task.kind === "session" || card._task.conflict) return;
+        e.preventDefault();
+        await this._setStatus(card, targetKw);
+      });
+
       const cards = el.createDiv({ cls: "ad-project-task-board__cards" });
       const empty = el.createEl("p", { cls: "ad-project-task-board__empty", text: t("本列暂无任务") });
-      this._columns.set(column.id, { count, cards, empty });
+      let moreBtn = null;
+      if (column.id === "done") {
+        moreBtn = el.createEl("button", { cls: "ad-btn ad-btn--xs ad-project-task-board__more", attr: { type: "button" } });
+        moreBtn.hidden = true;
+        moreBtn.addEventListener("click", () => {
+          this._doneLimit += DONE_PAGE_SIZE;
+          if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+        });
+      }
+      this._columns.set(column.id, { count, cards, empty, addInput, moreBtn });
     }
   }
 
@@ -171,11 +295,41 @@ export class ProjectTaskBoardView extends ItemView {
     }
   }
 
-  _renderSnapshot({ project, projects, tasks, unreadable }) {
+  _filteredItems(snapshot) {
+    const tasks = snapshot.tasks || [];
+    const ext = this._includeExternal ? (snapshot.externalSessions || []) : [];
+    const all = [...tasks, ...ext];
+    const q = this._query.trim().toLowerCase();
+    return all.filter((item) => {
+      if (this._sourceFilter !== "all") {
+        const src = item.kind === "session" ? "session" : (item.sourceType || "journal");
+        if (src !== this._sourceFilter) return false;
+      }
+      if (q) {
+        const hay = `${item.title || ""} ${item.excerpt || ""} ${item.sourcePath || ""} ${item.sourceLabel || ""} ${item.agent || ""} ${AGENTS[item.agent]?.name || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  _renderSnapshot(snapshot) {
+    this._lastSnapshot = snapshot;
+    const { project, projects, unreadable } = snapshot;
     this._renderProjects(projects, project);
     this._displayedProjectId = project?.id || "";
+    if (this._openNoteBtn) this._openNoteBtn.hidden = !project?.notePath;
+
+    const todoCol = this._columns.get("todo");
+    if (todoCol?.addInput) {
+      todoCol.addInput.placeholder = project?.notePath
+        ? t("添加 TODO 到项目笔记（回车）…")
+        : t("添加 TODO 到今日日记（回车）…");
+    }
+
+    const itemsAll = this._filteredItems(snapshot);
     patchText(this._summaryEl, project
-      ? t("共 {n} 个任务 · 汇总全部日期", { n: tasks.length })
+      ? t("共 {n} 个任务 · 汇总全部日期", { n: itemsAll.length })
       : t("选择一个项目，查看日记与笔记中的全部关联任务。"));
     const unreadableCount = Array.isArray(unreadable) ? unreadable.length : (Number(unreadable) || 0);
     patchText(this._warningEl, unreadableCount
@@ -183,11 +337,21 @@ export class ProjectTaskBoardView extends ItemView {
       : "");
     this._warningEl.hidden = !unreadableCount;
     this._columnsEl.hidden = !project;
+
     for (const [id, column] of this._columns) {
-      const items = tasks.filter((task) => task.column === id);
-      patchText(column.count, items.length);
-      column.empty.hidden = items.length > 0;
-      reconcileKeyed(column.cards, items, {
+      const colItems = itemsAll.filter((item) => item.column === id);
+      if (id === "done") {
+        colItems.sort((a, b) => (Number(b.sortTs) || 0) - (Number(a.sortTs) || 0));
+      }
+      const visible = id === "done" ? colItems.slice(0, this._doneLimit) : colItems;
+      patchText(column.count, colItems.length);
+      column.empty.hidden = visible.length > 0;
+      if (column.moreBtn) {
+        const remaining = colItems.length - visible.length;
+        column.moreBtn.hidden = remaining <= 0;
+        if (remaining > 0) patchText(column.moreBtn, t("显示更多（还有 {n} 条）", { n: remaining }));
+      }
+      reconcileKeyed(column.cards, visible, {
         keyOf: (task) => task.key,
         create: (task) => this._createCard(column.cards, task),
         update: (card, task) => this._updateCard(card, task),
@@ -197,35 +361,129 @@ export class ProjectTaskBoardView extends ItemView {
 
   _createCard(parent, task) {
     const card = parent.createEl("article", { cls: "ad-project-task-board__card" });
+    card._badgesEl = card.createDiv({ cls: "ad-project-task-board__badges" });
     card._titleEl = card.createEl("h4", { cls: "ad-project-task-board__task-title" });
     card._parentEl = card.createDiv({ cls: "ad-project-task-board__parent" });
+    card._excerptEl = card.createDiv({ cls: "ad-project-task-board__excerpt" });
     card._sourceEl = card.createEl("button", { cls: "ad-project-task-board__source", attr: { type: "button" } });
     card._sourceEl.addEventListener("click", () => this._openSource(card));
-    const status = card.createEl("label", { cls: "ad-project-task-board__status" });
-    status.createSpan({ text: t("任务状态") });
-    card._statusEl = status.createEl("select", { cls: "ad-select ad-select--xs", attr: { "aria-label": t("任务状态") } });
+
+    const foot = card.createDiv({ cls: "ad-project-task-board__foot" });
+    card._statusWrap = foot.createEl("label", { cls: "ad-project-task-board__status" });
+    card._statusWrap.createSpan({ text: t("任务状态") });
+    card._statusEl = card._statusWrap.createEl("select", { cls: "ad-select ad-select--xs", attr: { "aria-label": t("任务状态") } });
     card._statusEl.addEventListener("change", () => this._setStatus(card));
+
+    card._metaEl = foot.createSpan({ cls: "ad-project-task-board__meta" });
+    const acts = foot.createDiv({ cls: "ad-project-task-board__actions" });
+    card._dispatchBtn = acts.createEl("button", { cls: "ad-project-task-board__act", text: t("派发"), attr: { type: "button", title: t("委派给 Agent") } });
+    card._dispatchBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = card._task;
+      if (item?.kind !== "session") {
+        resolveKernelContext(this.plugin).delegation?.gripSend?.({ path: item.sourcePath, line: item.line, lineText: item.raw });
+      }
+    });
+    card._convBtn = acts.createEl("button", { cls: "ad-project-task-board__act", text: t("对话"), attr: { type: "button", title: t("查看会话记录") } });
+    card._convBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = card._task;
+      if (item?.session) resolveKernelContext(this.plugin).delegation?.openConversation?.(item.session);
+    });
+
     card._conflictEl = card.createDiv({ cls: "ad-project-task-board__warning", text: t("此任务的来源存在歧义，请打开来源笔记核对。") });
     card._errorEl = card.createDiv({ cls: "ad-project-task-board__error", attr: { role: "alert" } });
+
+    card.addEventListener("dragstart", (e) => {
+      const item = card._task;
+      if (!item || item.kind === "session" || item.conflict) return;
+      this._draggingCard = card;
+      e.dataTransfer?.setData?.(BOARD_CARD_MIME, item.key);
+      e.dataTransfer?.setData?.("text/plain", item.title || "");
+    });
+    card.addEventListener("dragend", () => {
+      this._draggingCard = null;
+    });
+
     this._updateCard(card, task);
     return card;
   }
 
   _updateCard(card, task) {
     card._task = task;
-    patchText(card._titleEl, task.title);
+    const isSession = task.kind === "session";
+    card.draggable = !isSession && !task.conflict;
+    patchClass(card, "is-session", isSession);
+
+    if (card._badgesEl) {
+      card._badgesEl.empty();
+      if (task.sourceLabel) {
+        card._badgesEl.createSpan({
+          cls: `ad-project-task-board__pill is-${task.sourceType || "journal"}`,
+          text: task.sourceLabel,
+        });
+      }
+      if (task.agent) {
+        const glyph = card._badgesEl.createSpan({ cls: "ad-project-task-board__agent" });
+        agentIcon(glyph, task.agent);
+        glyph.title = AGENTS[task.agent]?.name || task.agent;
+      }
+      if (task.runtimeLabel) {
+        card._badgesEl.createSpan({
+          cls: `ad-project-task-board__state is-${task.runtimeState || "settled"}`,
+          text: task.runtimeLabel,
+        });
+      }
+      if (task.hasPendingQuestion) {
+        const q = card._badgesEl.createSpan({ cls: "ad-project-task-board__q", text: t("❓ 待回复") });
+        if (task.pendingQuestion) q.title = task.pendingQuestion;
+      }
+      card._badgesEl.hidden = !card._badgesEl.children.length;
+    }
+
+    patchText(card._titleEl, truncate(task.title, 120));
     patchText(card._parentEl, task.parentTitle || "");
     card._parentEl.hidden = !task.parentTitle;
-    patchText(card._sourceEl, `${task.sourcePath}:${task.line + 1}`);
-    patchAttr(card._sourceEl, "aria-label", t("来源：{path}", { path: task.sourcePath }));
-    patchAttr(card._sourceEl, "title", task.sourcePath);
-    const keywords = STATUS_CHOICES.includes(task.kw) ? STATUS_CHOICES : [task.kw, ...STATUS_CHOICES];
-    reconcileKeyed(card._statusEl, keywords, {
-      keyOf: (keyword) => keyword,
-      create: (keyword) => card._statusEl.createEl("option", { text: keyword, value: keyword }),
-    });
-    if (!this._saving.has(task.key)) card._statusEl.value = task.kw;
-    card._statusEl.disabled = Boolean(task.conflict || this._saving.has(task.key));
+    if (card._excerptEl) {
+      patchText(card._excerptEl, task.excerpt ? truncate(task.excerpt, 140) : "");
+      card._excerptEl.hidden = !task.excerpt;
+    }
+
+    if (isSession) {
+      patchText(card._sourceEl, t("查看会话记录"));
+      patchAttr(card._sourceEl, "aria-label", t("查看会话记录"));
+      patchAttr(card._sourceEl, "title", task.title || "");
+      card._statusWrap.hidden = true;
+    } else {
+      patchText(card._sourceEl, `${task.sourcePath}:${task.line + 1}`);
+      patchAttr(card._sourceEl, "aria-label", t("来源：{path}", { path: task.sourcePath }));
+      patchAttr(card._sourceEl, "title", task.sourcePath);
+      card._statusWrap.hidden = false;
+      const keywords = STATUS_CHOICES.includes(task.kw) ? STATUS_CHOICES : [task.kw, ...STATUS_CHOICES];
+      reconcileKeyed(card._statusEl, keywords, {
+        keyOf: (keyword) => keyword,
+        create: (keyword) => card._statusEl.createEl("option", { text: keyword, value: keyword }),
+      });
+      if (!this._saving.has(task.key)) card._statusEl.value = task.kw;
+      card._statusEl.disabled = Boolean(task.conflict || this._saving.has(task.key));
+    }
+
+    if (card._metaEl) {
+      const parts = [];
+      if (task.rounds > 0) parts.push(t("{n} 轮", { n: task.rounds }));
+      if (task.tokens > 0) parts.push(fmtTok(task.tokens));
+      patchText(card._metaEl, parts.join(" · "));
+      card._metaEl.hidden = !parts.length;
+    }
+
+    const delCtx = resolveKernelContext(this.plugin).delegation;
+    if (card._dispatchBtn) {
+      card._dispatchBtn.hidden = isSession || task.column !== "todo" || Boolean(task.sid) || typeof delCtx?.gripSend !== "function";
+    }
+    if (card._convBtn) {
+      card._convBtn.hidden = !task.session || typeof delCtx?.openConversation !== "function";
+    }
+
     card._conflictEl.hidden = !task.conflict;
     const error = this._taskErrors.get(task.key) || "";
     patchText(card._errorEl, error);
@@ -234,6 +492,10 @@ export class ProjectTaskBoardView extends ItemView {
 
   async _openSource(card) {
     const task = card._task;
+    if (task?.kind === "session") {
+      if (task.session) resolveKernelContext(this.plugin).delegation?.openConversation?.(task.session);
+      return;
+    }
     try {
       await this._index.openSource(task);
       this._taskErrors.delete(task.key);
@@ -243,9 +505,10 @@ export class ProjectTaskBoardView extends ItemView {
     if (!this._closed) this._updateCard(card, card._task);
   }
 
-  async _setStatus(card) {
+  async _setStatus(card, forcedKeyword = "") {
     const task = card._task;
-    const keyword = card._statusEl.value;
+    if (!task || task.kind === "session") return;
+    const keyword = forcedKeyword || card._statusEl.value;
     if (task.conflict || this._saving.has(task.key) || keyword === task.kw) return;
     this._saving.add(task.key);
     this._taskErrors.delete(task.key);

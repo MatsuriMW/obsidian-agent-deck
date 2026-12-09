@@ -1,10 +1,22 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
-import { projectFolderEntries } from "./project-folders.js";
+import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
+import { listJournalDays } from "./daily-worklog.js";
+import { readJournalLayout } from "./journal-layout.js";
+import { projectFolderEntries, projectKey } from "./project-folders.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
-import { normalizeProjectFolder, pathKey } from "./platform.js";
+import { updateNote } from "./note-updates.js";
+import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol } from "./platform.js";
 import { parseFrontmatterBlock } from "./outline.js";
-import { parseProjectTaskSource, collectProjectTasks } from "./project-task-model.js";
+import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
+import { buildProjectFolderTree } from "./session-groups.js";
+import {
+  appendProjectTodoToText,
+  buildExternalSessionCards,
+  collectProjectTasks,
+  enrichProjectBoardTasks,
+  parseProjectTaskSource,
+} from "./project-task-model.js";
 import { applyStatusChoice, locateStatusTask } from "./task-status.js";
 import { serializeNote } from "./note-updates.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -12,10 +24,24 @@ import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { t } from "./i18n.js";
 
 // Generated copies are not task owners. Planned tasks and done/ archives remain eligible.
-const GENERATED_DIRS = ["Agent Deck/派发", "Agent Deck/Answers", "Agent Deck/交接", "Agent Deck/工作日志", "Agent Deck/locales", "Agent Deck/记忆"];
+const GENERATED_DIRS = [
+  "Agent Deck/派发",
+  "Agent Deck/Answers",
+  "Agent Deck/交接",
+  "Agent Deck/工作日志",
+  "Agent Deck/locales",
+  "Agent Deck/记忆",
+  "Agent Deck/共享记忆",
+];
 const STATUS_CHOICES = new Set(["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "DONE", "PAUSED", "CANCELLED"]);
+const MAX_JOURNAL_SCAN = 60;
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
+const rootKeyOf = (dir) => {
+  const norm = normalizeProjectFolder(dir);
+  if (!norm) return "";
+  return pathKey(normalizeProjectRoot(norm) || norm);
+};
 
 function projectMetadata(raw) {
   // The shared lightweight YAML parser handles scalars/lists; strip only unquoted comments first.
@@ -36,15 +62,15 @@ function projectMetadata(raw) {
 }
 
 function projectForDirectory(cwd, projects) {
-  const folder = normalizeProjectFolder(cwd);
-  if (!folder) return [];
-  const key = pathKey(folder);
+  const key = rootKeyOf(cwd) || pathKey(normalizeProjectFolder(cwd));
+  if (!key) return [];
   const matches = projects.filter((p) => {
-    const root = pathKey(p.cwd);
+    const root = rootKeyOf(p.cwd) || pathKey(p.cwd);
     return root && (key === root || key.startsWith(`${root}/`));
   }).sort((a, b) => b.cwd.length - a.cwd.length);
   if (!matches.length) return [];
-  const nearest = matches.filter((project) => pathKey(project.cwd) === pathKey(matches[0].cwd));
+  const topRoot = rootKeyOf(matches[0].cwd) || pathKey(matches[0].cwd);
+  const nearest = matches.filter((project) => (rootKeyOf(project.cwd) || pathKey(project.cwd)) === topRoot);
   return nearest.length === 1 ? [nearest[0].id] : [];
 }
 
@@ -75,31 +101,64 @@ export class ProjectTaskIndex {
       && !isPathExcluded(notePath, [...GENERATED_DIRS, ...this.templateFolders()]);
   }
 
-  sourceEditors(notePath) {
-    const editors = new Set();
-    const direct = this.ctx.host.sourceViewForPath?.(notePath);
-    if (direct?.editor) editors.add(direct.editor);
+  _collectOpenEditors() {
+    const map = new Map();
     this.app?.workspace?.iterateAllLeaves?.((leaf) => {
       const view = leaf?.view;
-      if (isMarkdownView(view) && view.file?.path === notePath && (!view.getMode || view.getMode() === "source") && view.editor) editors.add(view.editor);
+      if (isMarkdownView(view) && view.file?.path && (!view.getMode || view.getMode() === "source") && view.editor) {
+        if (!map.has(view.file.path)) map.set(view.file.path, new Set());
+        map.get(view.file.path).add(view.editor);
+      }
     });
+    return map;
+  }
+
+  sourceEditors(notePath, precollected = null) {
+    const editors = new Set(precollected?.get(notePath) || []);
+    const direct = this.ctx.host.sourceViewForPath?.(notePath);
+    if (direct?.editor) editors.add(direct.editor);
+    if (!precollected) {
+      this.app?.workspace?.iterateAllLeaves?.((leaf) => {
+        const view = leaf?.view;
+        if (isMarkdownView(view) && view.file?.path === notePath && (!view.getMode || view.getMode() === "source") && view.editor) editors.add(view.editor);
+      });
+    }
     return [...editors];
   }
 
-  editorText(notePath) {
-    const texts = [...new Set(this.sourceEditors(notePath).map((editor) => editor.getValue()))];
+  editorText(notePath, precollected = null) {
+    const texts = [...new Set(this.sourceEditors(notePath, precollected).map((editor) => editor.getValue()))];
     if (texts.length > 1) throw new Error(t("任务已变化，请重新点击状态关键词"));
     return texts.length ? texts[0] : undefined;
   }
 
+  _allSessions() {
+    const trk = this.ctx.tracking;
+    const hasLive = typeof trk?.liveSessions === "function" && typeof trk?.usage?.liveSessions === "function";
+    const hasRecent = typeof trk?.recentSessions === "function" && typeof trk?.usage?.sessions === "function";
+    if (!hasLive && !hasRecent) return [];
+    const live = hasLive ? trk.liveSessions({ hours: 24 }) : [];
+    const recent = hasRecent ? trk.recentSessions({ days: 120 }) : [];
+    const byKey = new Map();
+    for (const s of [...recent, ...live]) {
+      if (!s?.sid) continue;
+      if (isDelegatedSession(trk?.usage, s.sid, s.agent)) continue;
+      const key = `${s.agent || ""}:${s.sid}`;
+      const prev = byKey.get(key);
+      byKey.set(key, prev ? { ...prev, ...s } : s);
+    }
+    return [...byKey.values()];
+  }
+
   projects() {
     const metadata = new Map();
+    const openEditors = this._collectOpenEditors();
     const noteMetadata = (file) => {
       if (!file || !this.accepts(file.path)) return null;
       if (metadata.has(file.path)) return metadata.get(file.path);
       let meta = null;
       try {
-        const editing = this.editorText(file.path);
+        const editing = this.editorText(file.path, openEditors);
         const cached = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
         // Live Markdown controls project identity; privacy remains fail-closed.
         if (cached.private !== true && !isPrivateFrontmatter(editing)) {
@@ -122,8 +181,9 @@ export class ProjectTaskIndex {
       if (typeof meta?.type !== "string" || meta.type.trim().toLowerCase() !== "project") continue;
       const name = typeof meta["project-name"] === "string" ? meta["project-name"].trim() : "";
       const cwd = normalizeProjectFolder(meta["project-folder"] || meta.cwd || "");
+      const cwdRoot = rootKeyOf(cwd);
       const byNote = registered.filter((project) => projectOwnsNote(project, file.path));
-      const byDirectory = cwd ? registered.filter((project) => pathKey(project.cwd) === pathKey(cwd)) : [];
+      const byDirectory = cwdRoot ? registered.filter((project) => rootKeyOf(project.cwd) === cwdRoot) : [];
       const existing = byNote.length === 1 ? byNote[0] : (byDirectory.length === 1 ? byDirectory[0] : null);
       if (existing) {
         if (!existing.notePaths.includes(file.path)) existing.notePaths.push(file.path);
@@ -132,6 +192,38 @@ export class ProjectTaskIndex {
         projects.push({ id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path] });
       }
     }
+
+    // Merge unregistered session-backed projects (discovered from live/recent sessions) without duplicating existing ones.
+    const sessions = this._allSessions();
+    if (sessions.length) {
+      const agentEnabled = (id) => (typeof this.ctx.tracking?.agentEnabled === "function" ? this.ctx.tracking.agentEnabled(id) : true);
+      const sessionTree = buildProjectFolderTree(sessions, [], {
+        jobs: this.ctx.delegation?.jobs || {},
+        projectFolders: {},
+        agentEnabled,
+      });
+      for (const g of sessionTree) {
+        if (g.isStandalone || g.remoteHost) continue;
+        const gName = g.rawBaseName || g.name;
+        const gRoot = rootKeyOf(g.cwd || g.cwds?.[0] || "");
+        const dup = projects.find((p) => (gRoot && rootKeyOf(p.cwd) === gRoot) || projectKey(p.name) === projectKey(gName));
+        if (dup) {
+          if (!dup.cwd && g.cwd) dup.cwd = g.cwd;
+          continue;
+        }
+        const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(gName, "");
+        if (candidate && !noteMetadata(candidate)) continue;
+        const notePath = candidate?.path || "";
+        projects.push({
+          id: notePath ? `note:${notePath}` : g.id,
+          name: gName,
+          cwd: g.cwd || "",
+          notePath,
+          notePaths: notePath ? [notePath] : [],
+        });
+      }
+    }
+
     return projects;
   }
 
@@ -149,10 +241,15 @@ export class ProjectTaskIndex {
       const ref = emitter.on(event, fn);
       this.cleanups.push(() => { if (typeof ref === "function") ref(); else emitter.offref?.(ref); });
     };
-    for (const event of ["create", "delete", "rename"]) listen(this.app.vault, event, () => changed());
+    listen(this.app.vault, "create", (file) => changed(file?.path));
+    listen(this.app.vault, "delete", (file) => changed(file?.path));
+    listen(this.app.vault, "rename", (file, oldPath) => {
+      if (oldPath) this.invalidate(oldPath);
+      changed(file?.path);
+    });
     listen(this.app.vault, "modify", (file) => changed(file?.path));
     listen(this.app.metadataCache, "changed", (file) => changed(file?.path));
-    listen(this.app.metadataCache, "resolved", () => changed());
+    listen(this.app.metadataCache, "resolved", () => { this.revision++; onChange?.(); });
     listen(this.app.workspace, "editor-change", (_editor, view) => changed(view?.file?.path));
     for (const event of [KERNEL_EVENTS.SETTINGS_CHANGED, KERNEL_EVENTS.DELEGATION_UPDATED, KERNEL_EVENTS.SCAN_COMPLETED]) {
       this.cleanups.push(this.ctx.bus.on(event, () => { if (event === KERNEL_EVENTS.SETTINGS_CHANGED) this.invalidate(); onChange?.(); }));
@@ -165,9 +262,13 @@ export class ProjectTaskIndex {
     for (const cleanup of this.cleanups.splice(0)) cleanup();
   }
 
-  async read(file) {
+  async read(file, { fresh = false } = {}) {
     const text = this.editorText(file.path);
     if (text !== undefined) return text;
+    if (Object.prototype.hasOwnProperty.call(this.plugin || {}, "readNote") && typeof this.plugin.readNote === "function") {
+      return this.plugin.readNote(file.path);
+    }
+    if (!fresh && typeof this.app?.vault?.cachedRead === "function") return this.app.vault.cachedRead(file);
     return this.ctx.host.readNote ? this.ctx.host.readNote(file.path) : this.app.vault.read(file);
   }
 
@@ -176,27 +277,131 @@ export class ProjectTaskIndex {
     return dest?.extension === "md" && this.accepts(dest.path) ? dest.path : "";
   }
 
-  async snapshot(projectId) {
+  _candidateFilesFor(project, allFiles, openEditors, jobs = []) {
+    const resolvedLinks = this.app?.metadataCache?.resolvedLinks;
+    if (!resolvedLinks || typeof resolvedLinks !== "object") return allFiles;
+    if (!project) return [];
+
+    const candidates = new Set();
+    const linkedSeeds = new Set();
+    const ownSet = new Set(project.notePaths || []);
+    for (const p of ownSet) candidates.add(p);
+    for (const p of openEditors.keys()) candidates.add(p);
+
+    // 1. Incoming backlinks pointing to any of this project's notes + 2-hop outgoing mirrors from project notes
+    const out1 = new Set();
+    for (const [src, targets] of Object.entries(resolvedLinks)) {
+      if (!targets) continue;
+      if (ownSet.has(src)) {
+        for (const tPath of Object.keys(targets)) {
+          candidates.add(tPath);
+          out1.add(tPath);
+        }
+      }
+      for (const ownPath of ownSet) {
+        if (Object.prototype.hasOwnProperty.call(targets, ownPath)) {
+          candidates.add(src);
+          linkedSeeds.add(src);
+          break;
+        }
+      }
+    }
+    for (const mid of out1) {
+      const targets = resolvedLinks[mid];
+      if (!targets) continue;
+      for (const tPath of Object.keys(targets)) candidates.add(tPath);
+    }
+
+    // 2. Unresolved links mentioning the project name or note basename
+    const matchNames = new Set([projectKey(project.name)]);
+    for (const p of ownSet) matchNames.add(projectKey(p.split("/").pop().replace(/\.md$/i, "")));
+    const unresolvedLinks = this.app?.metadataCache?.unresolvedLinks;
+    if (unresolvedLinks && typeof unresolvedLinks === "object") {
+      for (const [src, targets] of Object.entries(unresolvedLinks)) {
+        if (!targets) continue;
+        for (const linkName of Object.keys(targets)) {
+          const base = String(linkName || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
+          if (base && matchNames.has(projectKey(base))) {
+            candidates.add(src);
+            linkedSeeds.add(src);
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. Files whose cached frontmatter declares project/cwd metadata
+    for (const file of allFiles) {
+      const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+      if (fm && (fm.project || fm["project-name"] || fm["project-note"] || fm["project-folder"] || fm.cwd)) {
+        candidates.add(file.path);
+        linkedSeeds.add(file.path);
+      }
+      if (file.path.startsWith("Agent Deck/done/")) candidates.add(file.path);
+    }
+
+    // Expand 1-hop outgoing links/mirrors from explicitly associated notes (excludes generic recent journals)
+    for (const seed of linkedSeeds) {
+      const targets = resolvedLinks[seed];
+      if (!targets) continue;
+      for (const tPath of Object.keys(targets)) candidates.add(tPath);
+    }
+
+    // 4. Jobs bound to this project
+    const projRoot = rootKeyOf(project.cwd);
+    for (const job of jobs) {
+      if (!job?.path) continue;
+      const jRoot = rootKeyOf(job.cwd || "");
+      const jName = job.project || sessionProjectName(normalizeProjectRoot(job.cwd || "") || "");
+      if ((projRoot && jRoot && (jRoot === projRoot || jRoot.startsWith(`${projRoot}/`)))
+        || (jName && matchNames.has(projectKey(jName)))) {
+        candidates.add(job.path);
+      }
+    }
+
+    // 5. Recent daily journals (captures Project -> prefix & bound sessions without explicit wikilinks)
+    for (const j of listJournalDays(this.app, this.settings).slice(0, MAX_JOURNAL_SCAN)) {
+      if (j?.path) candidates.add(j.path);
+    }
+
+    return allFiles.filter((file) => candidates.has(file.path));
+  }
+
+  async snapshot(projectId, { includeExternalSessions = true } = {}) {
     let projects = this.projects();
     let revision = this.revision;
-    const empty = () => ({ project: projects.find((p) => p.id === projectId) || null, projects, tasks: [], unreadable: 0, stale: true });
+    const empty = () => ({
+      project: projects.find((p) => p.id === projectId) || null,
+      projects,
+      tasks: [],
+      externalSessions: [],
+      unreadable: 0,
+      stale: true,
+    });
     if (this.disposed) return empty();
     const taskStatuses = await readObsidianTasksStatuses(this.app);
     if (this.disposed || revision !== this.revision) return empty();
     const fingerprint = JSON.stringify([projects, this.settings.delegate?.excludedDirs, this.templateFolders(), taskStatuses ? [...taskStatuses] : null]);
     if (fingerprint !== this.fingerprint) { this.invalidate(); this.fingerprint = fingerprint; }
     revision = this.revision;
-    const files = this.app.vault.getMarkdownFiles().filter((file) => this.accepts(file.path));
-    const alive = new Set(files.map((file) => file.path));
+
+    const openEditors = this._collectOpenEditors();
+    const allFiles = this.app.vault.getMarkdownFiles().filter((file) => this.accepts(file.path));
+    const alive = new Set(allFiles.map((file) => file.path));
     for (const cachedPath of this.cache.keys()) if (!alive.has(cachedPath)) this.cache.delete(cachedPath);
+
+    const initialProject = projects.find((p) => p.id === projectId) || null;
+    const jobs = Object.values(this.ctx.delegation.jobs || {});
+    const files = this._candidateFilesFor(initialProject, allFiles, openEditors, jobs);
     const sources = [], privatePaths = new Set();
     let unreadable = 0;
+
     for (const file of files) {
       if (this.disposed || revision !== this.revision) return empty();
       const metadata = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
       if (metadata.private === true) { privatePaths.add(file.path); this.cache.delete(file.path); continue; }
       try {
-        const editing = this.editorText(file.path);
+        const editing = this.editorText(file.path, openEditors);
         const stamp = `${file.stat?.mtime ?? ""}:${file.stat?.size ?? ""}`;
         let entry = this.cache.get(file.path);
         if (!entry || entry.stamp !== stamp || entry.editing !== editing) {
@@ -227,10 +432,10 @@ export class ProjectTaskIndex {
     if (this.disposed || revision !== this.revision) return empty();
     projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
     const project = projects.find((p) => p.id === projectId) || null;
-    const jobs = Object.values(this.ctx.delegation.jobs || {});
-    const tasks = collectProjectTasks(sources).map((task) => {
+    const usageMeta = this.ctx.tracking.usage?.meta || null;
+    const matchedTasks = collectProjectTasks(sources).map((task) => {
       const owned = jobs.filter((job) => job.path === task.sourcePath && (task.blockId ? job.blockId === task.blockId : job.line === task.line && job.lineText === task.raw));
-      const meta = task.sid ? this.ctx.tracking.usage?.meta?.get?.(task.sid) : null;
+      const meta = task.sid ? usageMeta?.get?.(task.sid) : null;
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.
       const inferred = task.projects.length ? task.projects : unique([
         ...owned.flatMap((job) => projectForDirectory(job.cwd, projects)),
@@ -238,14 +443,27 @@ export class ProjectTaskIndex {
       ]);
       return { ...task, projects: inferred };
     }).filter((task) => project && task.projects.includes(project.id));
-    return { project, projects, tasks, unreadable, stale: false };
+
+    const sessions = this._allSessions();
+    const { tasks, seenSids } = enrichProjectBoardTasks({
+      tasks: matchedTasks,
+      project,
+      sessions,
+      jobs: this.ctx.delegation?.jobs || {},
+      usageMeta,
+    });
+    const externalSessions = includeExternalSessions && project
+      ? buildExternalSessionCards({ project, sessions, seenSids, usageMeta })
+      : [];
+
+    return { project, projects, tasks, externalSessions, unreadable, stale: false };
   }
 
   async source(task) {
     if (this.disposed || !this.accepts(task?.sourcePath)) throw new Error(t("任务已变化，请重新点击状态关键词"));
     const file = this.app.vault.getAbstractFileByPath(task.sourcePath);
     if (!file || this.app.metadataCache?.getFileCache?.(file)?.frontmatter?.private === true) throw new Error(t("任务已变化，请重新点击状态关键词"));
-    const text = await this.read(file);
+    const text = await this.read(file, { fresh: true });
     if (isPrivateFrontmatter(text)) throw new Error(t("任务已变化，请重新点击状态关键词"));
     return { file, text };
   }
@@ -258,7 +476,7 @@ export class ProjectTaskIndex {
     const tasks = parseProjectTaskSource(text, { sourcePath: file.path, taskStatuses }).tasks;
     const current = tasks.find((item) => item.line === line);
     if (line < 0 || !current) throw new Error(t("任务已变化，请重新点击状态关键词"));
-    return { file, line, raw: current.raw, keepIds: new Set(tasks.map((item) => item.blockId).filter(Boolean)) };
+    return { file, line, raw: current.raw, taskStatuses };
   }
 
   async openSource(task) {
@@ -278,7 +496,10 @@ export class ProjectTaskIndex {
       if (this.sourceEditors(task.sourcePath).some((editor) => editor.cm?.composing)) throw new Error(t("任务已变化，请重新点击状态关键词"));
       await applyStatusChoice(this.plugin, { path: target.file.path, raw: target.raw }, keyword, {
         allowCheckboxOnly: true,
-        keepIds: target.keepIds,
+        keepIds: (currentText) => new Set(
+          parseProjectTaskSource(currentText, { sourcePath: target.file.path, taskStatuses: target.taskStatuses })
+            .tasks.map((item) => item.blockId).filter(Boolean),
+        ),
         validate: (text) => {
           if (this.disposed || !this.accepts(task.sourcePath) || isPrivateFrontmatter(text)
             || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) throw new Error(t("任务已变化，请重新点击状态关键词"));
@@ -287,5 +508,48 @@ export class ProjectTaskIndex {
       });
       this.invalidate(task.sourcePath);
     });
+  }
+
+  async addTodo(project, rawTitle) {
+    const clean = String(rawTitle || "").trim();
+    if (!clean || !project || this.disposed) return false;
+    let targetPath = project.notePath || "";
+    if (targetPath && this.accepts(targetPath)) {
+      const file = this.app.vault.getAbstractFileByPath(targetPath);
+      if (!file || this.app.metadataCache?.getFileCache?.(file)?.frontmatter?.private === true) targetPath = "";
+    } else {
+      targetPath = "";
+    }
+
+    if (targetPath) {
+      let blocked = false;
+      await updateNote(this.plugin, targetPath, (text) => {
+        if (isPrivateFrontmatter(text)) { blocked = true; return text; }
+        return appendProjectTodoToText(text, clean);
+      });
+      if (blocked) return false;
+      this.invalidate(targetPath);
+      return true;
+    }
+
+    const todayPath = journalPath(this.app, this.settings, dayKeyToday(this.settings));
+    if (this.ctx.journal?.ensureNoteFile) await this.ctx.journal.ensureNoteFile(todayPath, "");
+    const tagged = clean.includes(`[[${project.name}]]`) ? clean : `[[${project.name}]] ${clean}`;
+    await updateNote(this.plugin, todayPath, (text) => {
+      const todoEnd = (() => {
+        try { return readJournalLayout(text)?.sections?.todo?.end ?? -1; } catch { return -1; }
+      })();
+      if (todoEnd >= 0) {
+        const eol = detectEol(text);
+        const lines = normalizeEol(text).split("\n");
+        let at = todoEnd;
+        while (at > 0 && !lines[at - 1].trim()) at--;
+        lines.splice(at, 0, `- TODO ${tagged}`);
+        return restoreEol(lines.join("\n"), eol);
+      }
+      return appendProjectTodoToText(text, tagged);
+    });
+    this.invalidate(todayPath);
+    return true;
   }
 }

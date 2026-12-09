@@ -1,16 +1,41 @@
 // Read-only task projection across project notes and journals; Markdown remains the source of truth.
 
-import { LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, extractWikilinkRefs, parseMirrorRef } from "./outline.js";
-import { kwLine, parseLink, RECORD_LINE_RE } from "./journal-core.js";
-import { blockIdOf, stripBlockId, stripInlineTitleMarkup } from "./journal-text.js";
+import { AGENTS, pad } from "./constants.js";
+import { t } from "./i18n.js";
+import {
+  LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
+  stripInlineCodeSpans, extractWikilinkRefs, parseMirrorRef,
+} from "./outline.js";
+import { kwLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
+import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
 import { cleanBoardCardTitle, classifyTaskStatusColumn } from "./fractal-board-model.js";
+import { detectEol, normalizeEol, restoreEol, sameFolder } from "./platform.js";
+import { projectKey } from "./project-folders.js";
+import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
+import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
+import { activeJob } from "./workflow.js";
 
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const recordBody = /^(?:💬|❓|✍️?|📋|⏱|🔗|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/u;
+const ANSWER_SUBLINE_RE = /^\s*[-*+]\s+✍️/u;
 const identity = (sourcePath, blockId) => `${sourcePath}#${blockId}`;
 
 function visibleLine(raw) {
-  return raw.replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)/g, "");
+  const s = String(raw || "");
+  if (!s.includes("<!--") && !s.includes("%%")) return s;
+  const masked = stripInlineCodeSpans(s);
+  const ranges = [];
+  for (const m of masked.matchAll(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)/g)) {
+    ranges.push([m.index, m.index + m[0].length]);
+  }
+  if (!ranges.length) return s;
+  let out = "";
+  let pos = 0;
+  for (const [start, end] of ranges) {
+    out += s.slice(pos, start);
+    pos = end;
+  }
+  return out + s.slice(pos);
 }
 
 function linkedProjects(line, resolveProject) {
@@ -26,6 +51,35 @@ function mirrorAt(raw) {
   return parseMirrorRef(LIST_RE.test(line) ? line : `- ${line.trimStart()}`);
 }
 
+function nearestProjects(stack, headings, defaults) {
+  let best = null;
+  for (const entry of [...stack, ...headings]) {
+    if (entry.own?.length && (!best || entry.seq > best.seq)) best = entry;
+  }
+  return best ? best.own : defaults;
+}
+
+export function extractDayFromNotePath(notePath = "") {
+  const base = String(notePath || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
+  if (!base) return "";
+  const m = /(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(base) || /(?:^|\D)(\d{4})(\d{2})(\d{2})(?:\D|$)/.exec(base);
+  if (!m) return "";
+  const y = Number(m[1]);
+  const mon = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < 1970 || mon < 1 || mon > 12 || d < 1 || d > 31) return "";
+  return `${y}-${pad(mon)}-${pad(d)}`;
+}
+
+function dayToTs(day = "") {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : 0;
+}
+
+function shortNoteName(notePath = "") {
+  return String(notePath || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "");
+}
+
 /** Parse task rows without assuming project names, note folders, or host-specific metadata. */
 export function parseProjectTaskSource(text, {
   sourcePath = "", defaultProjects = [], resolveProject = () => [], resolveReference = () => "", taskStatuses,
@@ -33,12 +87,14 @@ export function parseProjectTaskSource(text, {
   const lines = String(text || "").split(/\r?\n/);
   const bodyStart = frontmatterEnd(lines);
   const ignored = ignoredMarkdownLines(lines, bodyStart);
+  const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
   const defaults = unique(defaultProjects);
-  const tasks = [], references = [], stack = [], headings = [];
+  const tasks = [], references = [], anchors = [], stack = [], headings = [];
+  let seq = 0;
 
   for (let line = bodyStart; line < lines.length; line += 1) {
     const raw = lines[line];
-    if (ignored.has(line) || /^\s*>/.test(raw)) continue;
+    if (ignored.has(line) || indented.has(line) || /^\s*>/.test(raw)) continue;
     const visible = visibleLine(raw);
     if (!visible.trim()) continue;
     const depth = width(visible);
@@ -48,36 +104,62 @@ export function parseProjectTaskSource(text, {
       // Indented headings still belong to their list ancestor (including AI records).
       while (stack.length && stack.at(-1).indent >= depth) stack.pop();
       while (headings.length && headings.at(-1).indent === depth && headings.at(-1).level >= heading[1].length) headings.pop();
+      if (stack.some((item) => item.record)) continue;
       const own = linkedProjects(heading[2], resolveProject);
-      headings.push({ level: heading[1].length, indent: depth, projects: own.length ? own : (stack.at(-1)?.projects || headings.at(-1)?.projects || defaults) });
+      headings.push({ level: heading[1].length, indent: depth, own, seq: ++seq });
       continue;
     }
 
     while (stack.length && stack.at(-1).indent >= depth) stack.pop();
     const bullet = LIST_RE.exec(visible);
     const mirror = mirrorAt(visible);
-    if (!bullet && !mirror) continue;
+    if (!bullet && !mirror) {
+      const id = blockIdOf(visible);
+      if (id) anchors.push({ sourcePath, line, blockId: id });
+      continue;
+    }
     const parent = [...stack].reverse().find((item) => item.task)?.task;
+    const inRecord = stack.some((item) => item.record);
     const parsed = bullet ? kwLine(visible, taskStatuses) : null;
     const body = parsed?.body || bullet?.[2] || "";
-    const isRecord = stack.some((item) => item.record) || RECORD_LINE_RE.test(visible)
+    const isRecord = inRecord || RECORD_LINE_RE.test(visible)
       || recordBody.test(stripInlineTitleMarkup(body)) || (!parsed?.kw && /^🤖/u.test(body));
     // A mirror's target names its source, not the project that is displaying the mirror.
     const own = isRecord || mirror ? [] : linkedProjects(visible, resolveProject);
-    const projects = own.length ? own : (stack.at(-1)?.projects || headings.at(-1)?.projects || defaults);
+    const ownRecord = isRecord || mirror ? [] : own;
+    const projects = nearestProjects(stack, headings, defaults);
+    const effectiveProjects = ownRecord.length ? ownRecord : projects;
 
-    // Session links describe their nearest task, rather than becoming tasks themselves.
-    if (parent && !stack.some((item) => item.record)) {
+    // Session links and AI conclusions/questions describe their nearest actual task.
+    if (parent && !inRecord) {
       const link = parseLink(visible);
-      if (link && !parent.sid) { parent.agent = link.agent || ""; parent.sid = link.sid || ""; }
+      if (link) {
+        if (!parent.sid) { parent.agent = link.agent || ""; parent.sid = link.sid || ""; }
+        if (link.sid && !parent.sids.includes(link.sid)) parent.sids.push(link.sid);
+      }
+      const conclusion = extractConclusionBody(visible.trim());
+      if (conclusion) parent.excerpt = conclusion;
+      if (QUESTION_RE.test(visible)) {
+        parent.hasPendingQuestion = true;
+        parent.pendingQuestion = stripBlockId(visible).replace(/^\s*[-*+]\s+❓\s*(?:第\d+轮|Round\s+\d+)?[：:]?\s*/i, "").trim();
+      } else if (ANSWER_SUBLINE_RE.test(visible)) {
+        const rest = visible.replace(/^\s*[-*+]\s+✍️\s*(?:答|Answer)?[：:]?\s*/i, "").replace(/\s+\^[A-Za-z0-9-]+\s*$/, "").trim();
+        if (rest) {
+          parent.hasPendingQuestion = false;
+          parent.pendingQuestion = "";
+        }
+      } else if (RESULT_RE.test(visible) && parent.hasPendingQuestion) {
+        parent.hasPendingQuestion = false;
+        parent.pendingQuestion = "";
+      }
     }
 
     if (mirror && !isRecord) {
       references.push({
         sourcePath, line, raw, targetPath: resolveReference(mirror.target) || "",
-        blockId: mirror.blockId, ownBlockId: blockIdOf(visible), projects: [...projects],
+        blockId: mirror.blockId, ownBlockId: blockIdOf(visible), projects: [...effectiveProjects],
       });
-      stack.push({ indent: depth, projects, record: false });
+      stack.push({ indent: depth, own: [], seq: ++seq, record: false });
       continue;
     }
 
@@ -87,20 +169,25 @@ export function parseProjectTaskSource(text, {
       task = {
         key: identity(sourcePath, blockId || `line:${line}`), sourcePath, line, raw, blockId,
         title: cleanBoardCardTitle(parsed.body) || parsed.body, kw: parsed.kw,
-        column: classifyTaskStatusColumn(parsed.kw), projects: [...projects],
-        parentTitle: parent?.title || "", agent: "", sid: "",
+        column: classifyTaskStatusColumn(parsed.kw), projects: [...effectiveProjects],
+        parentTitle: parent?.title || "", agent: "", sid: "", sids: [],
+        excerpt: "", hasPendingQuestion: false, pendingQuestion: "",
       };
       tasks.push(task);
+    } else if (!isRecord) {
+      const id = blockIdOf(visible);
+      if (id) anchors.push({ sourcePath, line, blockId: id });
     }
-    stack.push({ indent: depth, projects, task, record: isRecord });
+    stack.push({ indent: depth, own: ownRecord, seq: ++seq, task, record: isRecord });
   }
-  return { sourcePath, tasks, references };
+  return { sourcePath, tasks, references, anchors };
 }
 
 /** Merge mirror ownership into original rows; block identities are scoped to their source note. */
 export function collectProjectTasks(sources = []) {
-  const tasks = sources.flatMap((source) => source.tasks || []).map((task) => ({ ...task, projects: [...task.projects] }));
+  const tasks = sources.flatMap((source) => source.tasks || []).map((task) => ({ ...task, projects: [...task.projects], sids: [...(task.sids || [])] }));
   const references = sources.flatMap((source) => source.references || []);
+  const anchors = sources.flatMap((source) => source.anchors || []);
   const blocks = new Map();
   const add = (key, entry) => {
     if (!blocks.has(key)) blocks.set(key, []);
@@ -108,6 +195,7 @@ export function collectProjectTasks(sources = []) {
   };
   for (const task of tasks) if (task.blockId) add(identity(task.sourcePath, task.blockId), { task });
   for (const ref of references) if (ref.ownBlockId) add(identity(ref.sourcePath, ref.ownBlockId), { ref });
+  for (const anchor of anchors) if (anchor.blockId) add(identity(anchor.sourcePath, anchor.blockId), { nonTask: true });
 
   for (const entries of blocks.values()) {
     if (entries.length < 2) continue;
@@ -131,8 +219,200 @@ export function collectProjectTasks(sources = []) {
         task.projects = unique([...task.projects, ...ref.projects]);
         break;
       }
+      if (!next) break;
       current = next;
     }
   }
   return tasks;
+}
+
+function runtimeStateLabel(state = "") {
+  if (state === "needs-approval") return t("待授权");
+  if (state === "run" || state === "starting" || state === "running" || state === "busy") return t("在跑");
+  if (state === "wait" || state === "quiet") return t("等你");
+  if (state === "queued") return t("排队");
+  if (state === "error") return t("异常");
+  if (state === "limit") return t("限额");
+  return "";
+}
+
+/** Enrich project task cards with separate runtime AI session metadata without altering Markdown status. */
+export function enrichProjectBoardTasks({
+  tasks = [],
+  project = null,
+  sessions = [],
+  jobs = {},
+  usageMeta = null,
+  now = Date.now(),
+} = {}) {
+  const sessionBySid = new Map();
+  for (const s of sessions || []) {
+    if (s?.sid && !sessionBySid.has(s.sid)) sessionBySid.set(s.sid, s);
+  }
+  const jobBySid = new Map();
+  const jobByAnchor = new Map();
+  for (const job of Object.values(jobs || {})) {
+    if (!job) continue;
+    if (job.sessionId) {
+      const prev = jobBySid.get(job.sessionId);
+      if (!prev || activeJob(job)) jobBySid.set(job.sessionId, job);
+    }
+    if (job.path && job.blockId) {
+      const key = `${job.path}#${job.blockId}`;
+      const prev = jobByAnchor.get(key);
+      if (!prev || activeJob(job)) jobByAnchor.set(key, job);
+    }
+    if (job.path && Number.isInteger(job.line) && job.line >= 0) {
+      const key = `${job.path}:${job.line}`;
+      const prev = jobByAnchor.get(key);
+      if (!prev || activeJob(job)) jobByAnchor.set(key, job);
+    }
+  }
+
+  const projectNoteSet = new Set([...(project?.notePaths || []), project?.notePath].filter(Boolean));
+  const seenSids = new Set();
+  const enriched = (tasks || []).map((task) => {
+    for (const sid of task.sids || []) seenSids.add(sid);
+    if (task.sid) seenSids.add(task.sid);
+    const primarySid = task.sid || task.sids?.[0] || "";
+    const linkedSession = primarySid ? sessionBySid.get(primarySid) || null : null;
+    const anchorJob = (task.blockId && jobByAnchor.get(`${task.sourcePath}#${task.blockId}`))
+      || jobByAnchor.get(`${task.sourcePath}:${task.line}`)
+      || (primarySid && jobBySid.get(primarySid))
+      || null;
+    const activeJobRef = anchorJob && activeJob(anchorJob) ? anchorJob : null;
+    const meta = primarySid ? usageMeta?.get?.(primarySid) || null : null;
+
+    let runtimeState = "";
+    if (activeJobRef) runtimeState = normalizeJobState(activeJobRef);
+    else if (linkedSession && isActiveNowSession(linkedSession, now)) runtimeState = linkedSession.state || "";
+    else if (linkedSession || primarySid) runtimeState = "settled";
+
+    const isProjectNote = projectNoteSet.has(task.sourcePath);
+    const day = extractDayFromNotePath(task.sourcePath);
+    const sortTs = Math.max(
+      Number(linkedSession?.lastAt) || 0,
+      Number(anchorJob?.endedAt || anchorJob?.startedAt) || 0,
+      dayToTs(day),
+    );
+    const rounds = Number(linkedSession?.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
+    const tokens = Number(linkedSession?.tokens) || Number(meta?.tokens) || Number(anchorJob?.tokens) || 0;
+    const agent = task.agent || linkedSession?.agent || anchorJob?.agent || "";
+
+    return {
+      ...task,
+      kind: "task",
+      isProjectNote,
+      day,
+      sourceType: isProjectNote ? "project" : "journal",
+      sourceLabel: isProjectNote ? t("项目页") : (day || shortNoteName(task.sourcePath)),
+      agent,
+      sid: primarySid,
+      session: linkedSession || (primarySid ? { sid: primarySid, agent, cwd: meta?.cwd || anchorJob?.cwd || project?.cwd || "", title: task.title } : null),
+      activeJob: activeJobRef,
+      runtimeState,
+      runtimeLabel: runtimeState === "settled" ? t("已结束") : runtimeStateLabel(runtimeState),
+      rounds,
+      tokens,
+      sortTs,
+    };
+  });
+
+  return { tasks: enriched, seenSids };
+}
+
+/** Build deduplicated external session cards for sessions not bound to any board task. */
+export function buildExternalSessionCards({
+  project = null,
+  sessions = [],
+  seenSids = new Set(),
+  usageMeta = null,
+  now = Date.now(),
+} = {}) {
+  if (!project) return [];
+  const cwdRoot = normalizeProjectRoot(project.cwd || "");
+  const nameKey = projectKey(project.name || "");
+  const out = [];
+  const localSeen = new Set(seenSids);
+
+  for (const s of sessions || []) {
+    if (!s?.sid || localSeen.has(s.sid)) continue;
+    if (s.parentSid || s.isSubagent || s.isSideQuestion) continue;
+    const sRoot = normalizeProjectRoot(s.cwd || "");
+    const sProjKey = projectKey(s.project || sessionProjectName(sRoot));
+    const matchesCwd = Boolean(cwdRoot && sRoot && sameFolder(sRoot, cwdRoot));
+    const matchesName = Boolean(nameKey && sProjKey && sProjKey === nameKey);
+    if (!matchesCwd && !matchesName) continue;
+    localSeen.add(s.sid);
+    const isNow = isActiveNowSession(s, now);
+    const column = !isNow ? "done" : (s.state === "needs-approval" || s.state === "error" || s.state === "limit" ? "review" : "doing");
+    const runtimeState = isNow ? (s.state || "") : "settled";
+    const meta = usageMeta?.get?.(s.sid) || null;
+    const rounds = Number(s.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
+    const tokens = Number(s.tokens) || Number(meta?.tokens) || 0;
+    out.push({
+      key: `session:${s.agent || ""}:${s.sid}`,
+      kind: "session",
+      column,
+      title: s.title || s.text || AGENTS[s.agent]?.name || s.agent || t("未命名会话"),
+      sourcePath: "",
+      line: -1,
+      kw: "",
+      blockId: "",
+      parentTitle: "",
+      isProjectNote: false,
+      day: "",
+      sourceType: "session",
+      sourceLabel: t("外部会话"),
+      agent: s.agent || "",
+      sid: s.sid,
+      session: s,
+      activeJob: s.job && activeJob(s.job) ? s.job : null,
+      runtimeState,
+      runtimeLabel: runtimeState === "settled" ? t("已结束") : runtimeStateLabel(runtimeState),
+      rounds,
+      tokens,
+      excerpt: "",
+      hasPendingQuestion: isWaitingSession(s, now) && s.state === "needs-approval",
+      pendingQuestion: "",
+      sortTs: Number(s.lastAt) || 0,
+    });
+  }
+  return out;
+}
+
+export function appendProjectTodoToText(text, title, { headingNames = ["任务看板", "Tasks", "待办", "TODO"] } = {}) {
+  const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim();
+  if (!cleanTitle) return String(text || "");
+  const eol = detectEol(text);
+  const norm = normalizeEol(text || "");
+  const lines = norm ? norm.split("\n") : [];
+  const fenced = new Set(ignoredMarkdownLines(lines, 0));
+  const todoLine = `- TODO ${cleanTitle}`;
+  const headingSet = new Set(headingNames.map((h) => h.toLowerCase()));
+
+  let headIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const m = /^\s*#{1,6}\s+(.+?)\s*#*$/.exec(lines[i]);
+    if (m && headingSet.has(m[1].trim().toLowerCase())) {
+      headIdx = i;
+      break;
+    }
+  }
+
+  if (headIdx >= 0) {
+    let end = headIdx + 1;
+    while (end < lines.length && (fenced.has(end) || (!/^\s*#{1,6}\s/.test(lines[end]) && !/^\s*---+\s*$/.test(lines[end])))) {
+      end++;
+    }
+    while (end > headIdx + 1 && !lines[end - 1].trim()) end--;
+    lines.splice(end, 0, todoLine);
+    const out = lines.join("\n");
+    return restoreEol(norm.endsWith("\n") && !out.endsWith("\n") ? `${out}\n` : out, eol);
+  }
+
+  const base = norm.replace(/\n+$/, "");
+  const next = base ? `${base}\n${todoLine}` : todoLine;
+  return restoreEol(norm.endsWith("\n") || !norm ? `${next}\n` : next, eol);
 }

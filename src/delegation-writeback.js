@@ -1,7 +1,9 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
 import * as J from "./journal.js";
-import { AGENTS, clamp, journalPath, truncate } from "./constants.js";
+import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.js";
 import { readJournalLayout } from "./journal-layout.js";
+import { isPrivateFrontmatter } from "./memory-query-core.js";
+import { resolveRegisteredProjectNote } from "./project-folders.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { openSession } from "./session-launcher.js";
 import { readConversation } from "./conversation.js";
@@ -87,6 +89,44 @@ export async function ensureJournalMirrorForJob(delegator, job) {
   return mirrored;
 }
 
+export async function ensureProjectNoteMirrorForJob(delegator, job) {
+  if (delegator.settings?.projectNoteAutoLink !== true) return false;
+  if (job?.noteDispatch || job?.handoff || !job?.path || !job?.blockId) return false;
+  if (!job.scheduledAt && delegator.settings?.journalAutoWrite === false) return false;
+  const ctx = resolveKernelContext(delegator.plugin);
+  const app = ctx.host?.app;
+  if (!app?.vault) return false;
+  const dest = resolveRegisteredProjectNote(app, delegator.settings, {
+    cwd: job.cwd || "",
+    project: job.project || "",
+    excludePath: job.path,
+  });
+  if (!dest) return false;
+  let blocked = false;
+  let mirrored = false;
+  await updateNote(delegator.plugin, dest.path, (text) => {
+    if (isPrivateFrontmatter(text)) { blocked = true; return text; }
+    const res = J.insertMirrorLine(text, { target: job.path, blockId: job.blockId, sectionHeading: "## AI 会话" });
+    if (res.line >= 0) mirrored = true;
+    return res.text;
+  });
+  if (blocked || !mirrored) return false;
+  if (!job.mirrored) {
+    job.mirrored = true;
+    delegator.saveJobs();
+  }
+  if (job.sessionId) {
+    const day = dayKeyToday(delegator.settings);
+    const rec = delegator.settings?.autoLogState?.[day]?.[job.sessionId];
+    if (rec && rec.projectMirrored !== dest.path) {
+      rec.projectMirrored = dest.path;
+      if (typeof ctx.tracking?.saveRuntimeState === "function") await ctx.tracking.saveRuntimeState(["autoLogState"]);
+      else await ctx.host?.saveSettings?.();
+    }
+  }
+  return true;
+}
+
 export async function writeDelegationLink(delegator, job, sid) {
   if (!job.scheduledAt && !delegator.C.writeLink) return;
   const notePath = job.path;
@@ -121,6 +161,7 @@ export async function writeDelegationLink(delegator, job, sid) {
   });
   delegator.saveJobs();
   await ensureJournalMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror journal skipped", e?.message || e));
+  await ensureProjectNoteMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror project note skipped", e?.message || e));
 }
 
 export async function handleDelegatorDone(delegator, job) {

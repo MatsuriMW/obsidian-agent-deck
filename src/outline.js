@@ -42,6 +42,38 @@ export function fencedLines(lines) {
   return out;
 }
 
+/** Replace inline backtick code spans with spaces (preserving string length) so comment scans ignore literal tokens inside code. */
+export function stripInlineCodeSpans(line) {
+  const s = String(line || "");
+  if (!s.includes("`")) return s;
+  const out = [...s];
+  let i = 0;
+  while (i < out.length) {
+    if (out[i] !== "`") { i++; continue; }
+    let n = 1;
+    while (i + n < out.length && out[i + n] === "`") n++;
+    let close = -1;
+    let j = i + n;
+    while (j < out.length) {
+      if (out[j] === "`") {
+        let m = 1;
+        while (j + m < out.length && out[j + m] === "`") m++;
+        if (m === n) { close = j + m; break; }
+        j += m;
+      } else {
+        j++;
+      }
+    }
+    if (close > 0) {
+      for (let k = i; k < close; k++) out[k] = " ";
+      i = close;
+    } else {
+      i += n;
+    }
+  }
+  return out.join("");
+}
+
 /** Collect line indices inside fenced code blocks or `<!-- -->` / `%% %%` comments. */
 export function ignoredMarkdownLines(lines, bodyStart = 0) {
   const ignored = new Set();
@@ -64,7 +96,7 @@ export function ignoredMarkdownLines(lines, bodyStart = 0) {
       }
     }
     if (close) ignored.add(at);
-    for (const [token] of line.matchAll(/<!--|-->|%%/g)) {
+    for (const [token] of stripInlineCodeSpans(line).matchAll(/<!--|-->|%%/g)) {
       if (close) {
         if (token === close) close = "";
       } else if (token === "<!--" || token === "%%") {
@@ -73,6 +105,62 @@ export function ignoredMarkdownLines(lines, bodyStart = 0) {
     }
   }
   return ignored;
+}
+
+/** Collect 4-space/tab indented code block line indices outside list containers. */
+export function indentedCodeBlockLines(lines, bodyStart = 0, ignored = null) {
+  const out = new Set();
+  let inList = false;
+  let listBaseIndent = -1;
+  let prevBlank = true;
+  let inIndented = false;
+  for (let at = Math.max(0, bodyStart); at < lines.length; at++) {
+    if (ignored?.has(at)) {
+      prevBlank = false;
+      inIndented = false;
+      continue;
+    }
+    const line = String(lines[at] || "");
+    if (!line.trim()) {
+      prevBlank = true;
+      continue;
+    }
+    const w = width(line);
+    if (inIndented) {
+      if (w >= 4) {
+        out.add(at);
+        prevBlank = false;
+        continue;
+      }
+      inIndented = false;
+    }
+    if (LIST_RE.test(line)) {
+      if (!inList && prevBlank && w >= 4) {
+        inIndented = true;
+        out.add(at);
+        prevBlank = false;
+        continue;
+      }
+      inList = true;
+      listBaseIndent = listBaseIndent < 0 ? w : Math.min(listBaseIndent, w);
+      prevBlank = false;
+      continue;
+    }
+    if (w >= 4 && prevBlank && (!inList || w < listBaseIndent)) {
+      inIndented = true;
+      inList = false;
+      listBaseIndent = -1;
+      out.add(at);
+      prevBlank = false;
+      continue;
+    }
+    if (w < 4 && !/^\s*>/.test(line) && (prevBlank || !inList)) {
+      inList = false;
+      listBaseIndent = -1;
+    }
+    prevBlank = false;
+  }
+  return out;
 }
 
 export function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {

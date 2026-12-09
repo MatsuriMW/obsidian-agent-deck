@@ -266,6 +266,38 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.equal(/[^\r]\n/.test(crlfNote), false, 'no bare LF introduced into CRLF note');
   assert.ok(crlfNote.startsWith('- DONE Windows 任务\r\n'), crlfNote);
 
+  // locateStatusTask skips 4-space indented code blocks
+  const codeBlockDoc = "Example:\n\n    - TODO Buy milk\n\n- TODO Buy milk\n";
+  assert.equal(locateStatusTask(codeBlockDoc, { raw: "- TODO Buy milk" }), 4);
+
+  // Plain & custom Obsidian Tasks checkboxes round-trip without polluting title
+  let cbNote = "- [ ] Buy milk ^cb-milk\n- [i] Custom item ^cb-cust\n- [v] Done item ^cb-done\n";
+  const customStatuses = new Map([
+    ["i", { type: "IN_PROGRESS", nextStatusSymbol: "v" }],
+    ["v", { type: "DONE", nextStatusSymbol: " " }],
+  ]);
+  const cbPlugin = {
+    settings: { manualTaskStates: {} },
+    usage,
+    viewForPath: () => null,
+    app: {
+      plugins: { plugins: { "obsidian-tasks-plugin": { loadData: async () => ({ statusSettings: { customStatuses: [
+        { symbol: "i", type: "IN_PROGRESS", nextStatusSymbol: "v" },
+        { symbol: "v", type: "DONE", nextStatusSymbol: " " },
+      ] } }) } } },
+      vault: { getAbstractFileByPath: () => ({}), async process(_f, fn) { cbNote = fn(cbNote); } },
+    },
+    saveSettings: async () => {},
+    refreshUI() {},
+  };
+  await applyStatusChoice(cbPlugin, { path: "cb.md", raw: "- [ ] Buy milk ^cb-milk" }, "PAUSED", { allowCheckboxOnly: true, taskStatuses: customStatuses });
+  assert.ok(cbNote.includes("- [ ] PAUSED Buy milk ^cb-milk"), `expected PAUSED preserving Buy milk: ${cbNote}`);
+  await applyStatusChoice(cbPlugin, { path: "cb.md", raw: "- [i] Custom item ^cb-cust" }, "TODO", { allowCheckboxOnly: true, taskStatuses: customStatuses });
+  assert.ok(cbNote.includes("- [ ] TODO Custom item ^cb-cust"), `custom [i] -> TODO restores clean title: ${cbNote}`);
+  assert.equal(J.kwLine("- [ ] TODO Custom item ^cb-cust", customStatuses)?.body, "Custom item");
+  await applyStatusChoice(cbPlugin, { path: "cb.md", raw: "- [v] Done item ^cb-done" }, "TODO", { allowCheckboxOnly: true, taskStatuses: customStatuses });
+  assert.ok(cbNote.includes("- [ ] TODO Done item ^cb-done"), `custom [v] -> TODO reopens cleanly: ${cbNote}`);
+
   console.log('PASS jump targets include running/beginning projects and exclude waiting, finished and unbound manual tasks');
 }
 });

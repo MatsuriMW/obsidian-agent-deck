@@ -1,6 +1,6 @@
 import { Menu, Notice } from "obsidian";
 import * as J from "./journal.js";
-import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit } from "./outline.js";
+import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines } from "./outline.js";
 import { t } from "./i18n.js";
 import { readObsidianTasksStatuses } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -64,10 +64,13 @@ export function selectedTaskLines(doc, selection) {
 }
 
 export function locateStatusTask(text, target) {
-  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n'), fenced = J.fencedLines(lines);
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const bodyStart = frontmatterEnd(lines);
+  const ignored = ignoredMarkdownLines(lines, bodyStart);
+  const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
   const wantRaw = String(target?.raw || '').replace(/\r$/, '');
   const id = J.blockIdOf(wantRaw);
-  const hits = lines.flatMap((raw,n) => !fenced.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === wantRaw) ? [n] : []);
+  const hits = lines.flatMap((raw, n) => n >= bodyStart && !ignored.has(n) && !indented.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === wantRaw) ? [n] : []);
   if (hits.length !== 1) return -1;
   return hits[0];
 }
@@ -91,7 +94,7 @@ export function suggestedStatus(settings, usage, text, n) {
 export async function applyStatusChoice(plugin, target, keyword, { allowCheckboxOnly = false, validate = null, keepIds = null } = {}) {
   const settings=resolveKernelContext(plugin).host.settings;
   const app=resolveKernelContext(plugin).host.app;
-  const taskStatuses=keyword === "DONE" ? await readObsidianTasksStatuses(app) : undefined;
+  const taskStatuses = await readObsidianTasksStatuses(app);
   let id=J.blockIdOf(target.raw);
   if (!id && resolveKernelContext(plugin).delegation.taskBlockId && !J.DONE_KWS.includes(keyword)) {
     const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
@@ -119,7 +122,8 @@ export async function applyStatusChoice(plugin, target, keyword, { allowCheckbox
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
     if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
-    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, keepIds, taskStatuses);
+    const resolvedKeepIds = typeof keepIds === "function" ? keepIds(text, lines, n) : keepIds;
+    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, resolvedKeepIds, taskStatuses);
     return crlf ? cleaned.replace(/\n/g, '\r\n') : cleaned;
   };
   try {

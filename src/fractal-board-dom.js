@@ -9,6 +9,8 @@ import {
   isTerminalWorkerState,
 } from "./project-workbench.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { extractDayFromNotePath } from "./project-task-model.js";
+import { projectFolderForName, resolveProjectForTask } from "./project-folders.js";
 
 export const BOARD_CARD_MIME = "application/x-agent-deck-board-card";
 
@@ -134,6 +136,35 @@ export function renderBoardHeader(doc, wrap, { widget, onGroupBy, onOutline }) {
       e.stopPropagation();
       resolveKernelContext(widget.plugin).journal.openProjectWorkbench({ path: widget.sourcePath, line: widget.activeGroup.line });
     });
+  }
+
+  const uiCtx = resolveKernelContext(widget.plugin).ui;
+  if (typeof uiCtx?.openProjectTaskBoard === "function" && widget.sourcePath && !extractDayFromNotePath(widget.sourcePath)) {
+    const hostCtx = resolveKernelContext(widget.plugin).host;
+    const app = hostCtx?.app;
+    const settings = hostCtx?.settings;
+    const file = app?.vault?.getAbstractFileByPath?.(widget.sourcePath);
+    const fm = file ? app?.metadataCache?.getFileCache?.(file)?.frontmatter : null;
+    const base = widget.sourcePath.split("/").pop().replace(/\.md$/i, "");
+    const hasBacklink = Boolean(app?.metadataCache?.resolvedLinks && Object.entries(app.metadataCache.resolvedLinks).some(([src, targets]) => src !== widget.sourcePath && targets && Object.prototype.hasOwnProperty.call(targets, widget.sourcePath)));
+    const isProject = fm?.private !== true && (
+      String(fm?.type || "").trim().toLowerCase() === "project"
+      || Boolean(projectFolderForName(settings, base))
+      || Boolean(resolveProjectForTask({ settings, notePath: widget.sourcePath }))
+      || hasBacklink
+    );
+    if (isProject) {
+      const allProjBtn = actions.appendChild(doc.createElement("button"));
+      allProjBtn.type = "button";
+      allProjBtn.className = "ad-board__btn";
+      allProjBtn.textContent = t("全项目看板");
+      allProjBtn.title = t("打开项目任务看板");
+      allProjBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        uiCtx.openProjectTaskBoard({ notePath: widget.sourcePath });
+      });
+    }
   }
 
   if (widget.model.todoDispatchCount > 0 && resolveKernelContext(widget.plugin).delegation?.dispatchBoardGroup && widget.sourcePath) {

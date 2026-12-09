@@ -9,7 +9,7 @@
 | 层级 | 导入顺序 | 边界与职责 |
 | --- | --- | --- |
 | **基础层** | `base/tokens.css` → `base/buttons.css` → `base/forms.css` → `base/pills.css` → `base/surfaces.css` → `base/icons.css` → `base/controls.css` | `--ad-*` 变量、element-qualified 按钮与表单控件（`.ad-select--xs` / `.ad-seg`）、胶囊色板三元组（`--ad-pill-*`）、卡片/工具栏容器、图标尺寸及模型选择器 |
-| **视图层** | `views/dashboard.css` → `views/dashboard-cards.css` → `views/editor.css` → `views/keyword.css` → `views/record-views.css` → `views/fractal-board.css` → `views/settings.css` → `views/modals.css` → `views/conversation.css` → `views/workbench.css` → `views/reply-inbox.css` → `views/review.css` → `views/memory-board.css` → `views/memory-graph.css` | 侧栏与卡片、编辑器 pill/拖放、TODOseq 关键词、AI 记录四视图（`.ad-record-table-wrap`）、分形看板、5 页设置（`.ad-settings`）、弹窗、只读对话、工作台、回复信箱、回顾、记忆看板及双主题知识图谱（`.ad-mem-graph`） |
+| **视图层** | `views/dashboard.css` → `views/dashboard-cards.css` → `views/editor.css` → `views/keyword.css` → `views/record-views.css` → `views/fractal-board.css` → `views/project-task-board.css` → `views/settings.css` → `views/modals.css` → `views/conversation.css` → `views/workbench.css` → `views/reply-inbox.css` → `views/review.css` → `views/memory-board.css` → `views/memory-graph.css` | 侧栏与卡片、编辑器 pill/拖放、TODOseq 关键词、AI 记录四视图（`.ad-record-table-wrap`）、分形看板、跨笔记项目任务看板（`.ad-project-task-board`）、5 页设置（`.ad-settings`）、弹窗、只读对话、工作台、回复信箱、回顾、记忆看板及双主题知识图谱（`.ad-mem-graph`） |
 | **动效层** | `base/motion.css` | `@keyframes`、失焦暂停呼吸（`body:not(.is-focused)`）与 `prefers-reduced-motion: reduce` 降级 |
 
 - **去 AI 味样式与内联门禁**：由 [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs)（并入 `npm run lint:arch`）与 [`.swiftlint.yml`](../../.swiftlint.yml) 强制校验 CSS、JS 内联样式与 SwiftUI 菜单栏（规则细则与测试见 [`test/design-lint.test.mjs`](../../test/design-lint.test.mjs)）；显式豁免必须写 `/* design-lint-disable-next-line <rule-id> -- <reason> */`。
@@ -39,6 +39,7 @@
   - **Dreaming（`src/settings/dream.js`）**：记忆工作区、Dreaming 核心与共享记忆（`MemoryBoardView` 对 `status: proposed` 显示琥珀色 `.ad-memory-board__proposed`）。
   - **实验功能（`src/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试）。
   - **关于（`src/settings/about.js`）**：桌面专属按钮经 `src/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
+- **跨笔记项目任务看板（`src/project-task-board.js`）**：按 4 列（待办 / 进行中 / 待确认 / 已完成）汇总项目关联任务与 `含外部会话`（`seenSids` 去重），分离显示 Markdown 任务状态与实时 AI 会话胶囊（复用 `pills.css`），支持跨列拖拽改状态、搜索与来源筛选、已完成 30 条分页及内联 `+ TODO`；由侧栏项目标题栏 `kanban`、分形看板「全项目看板」或命令进入。
 - **图谱溯源**：来源节点与详情通过 Obsidian 元数据解析真实笔记与块锚点，缺失时不生成空白文件。
 
 ## 4. 验收矩阵

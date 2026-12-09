@@ -5,10 +5,10 @@
 
 ## 当前集成约定
 
-- **跨笔记项目任务看板**：项目卡片「更多 → 打开项目任务看板」或命令面板进入，汇总项目笔记与各日期日记中的关联任务。可在日记写 `- TODO [[项目笔记]] 任务内容`，或在 `## [[项目笔记]]` 下写任务；项目笔记内任务默认归属该项目。镜像回到原文、状态写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 Linux Node 回归与构建检查；Obsidian / Outline Journal 桌面实机尚待验证。
-  - 已登记项目与 frontmatter 标有 `type: project` 的项目笔记使用同一规则。项目模板只需保留该标记，复制到正常笔记目录后即可出现在看板选择器；无需逐项目开启，也无需先设置工作目录。可用 `project-name` 设置显示名，在项目笔记执行看板命令可直接打开。模板原件、私密与排除目录保持隔离。
-  - 项目双链按任务→父列表/标题→文件默认归属；`project` / `project-name` / `project-note` 或 `project-folder` / `cwd` 元数据也可提供默认值。镜像按原文路径与块号归并，同名任务保持独立。索引仅在看板打开时驻留内存，文件、项目与 Tasks 设置变化后重算，不调模型、不写汇总副本。
-  - 私密笔记、排除目录、模板与生成的派发/回答/日志、AI 记录子树不进入看板；真实计划任务和完成归档保留。读取失败会提示列表不完整；状态沿用原生四列和手动锁，通过文件队列重新定位原文，歧义时仅允许打开来源核对。
+- **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、项目卡片「更多 → 打开项目任务看板」、分形看板「全项目看板」或命令面板进入，汇总项目笔记与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页及内联 `+ TODO`；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows/Linux 尚待实机验证。
+  - 已登记项目、frontmatter 标有 `type: project` 的项目笔记与会话发现项目共用选择器；`metadataCache.resolvedLinks` 启用候选剪枝并保留 1 跳镜像链，工作树根目录自动归一，同名歧义不跨项目合并。
+  - 项目双链按任务→父列表/标题→文件默认归属；`project` / `project-name` / `project-note` 或 `project-folder` / `cwd` 元数据也可提供默认值。镜像按原文路径与块号归并，同名任务保持独立。索引仅在看板打开时驻留内存，文件、项目与 Tasks 设置变化后增量重算，不调模型、不写汇总副本。
+  - 私密笔记、排除目录、模板与 `Agent Deck/{派发,Answers,交接,工作日志,locales,记忆,共享记忆}` 及 AI 记录子树不进入看板；真实计划任务和完成归档保留。读取失败会提示列表不完整；状态通过文件队列重新定位原文，歧义时仅允许打开来源核对。
 - **Outline Journal 宿主集成**：从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令与关于页控件由宿主接管；Obsidian 保留插件自身检查。实现边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
 - **Obsidian Tasks**：日记支持挂载会话到已有的自定义复选框条目。手动完成沿用 Tasks 的完成标记，保留标题、日期、重复规则和用户块号。已在 macOS Obsidian 与 Tasks 8.6.0 的临时库实测拖放、写入与 Tasks 重读。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 - **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows、Linux 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
@@ -16,6 +16,11 @@
 - **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
 ## 近期交付基线
+
+### 1.24.0 · 跨笔记项目任务看板、Skill 式项目入口默认清爽与三语示例更新（2026-12-09）
+
+- **核心改动**：合入社区 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23) 并在 [project-task-model.js](../src/project-task-model.js) / [project-task-index.js](../src/project-task-index.js) / [project-task-board.js](../src/project-task-board.js) 融合候选剪枝（`resolvedLinks` + 1 跳镜像链）、任务状态与实时 AI 会话胶囊分离、「含外部会话」去重、跨列拖拽、搜索/来源筛选、已完成分页、`+ TODO` 与侧栏/分形看板直达入口；默认关闭 `projectNoteAutoLink` 保持顶层 `type: project` 项目页清爽并补齐可选双向镜像与未登记提示；修复 [outline.js](../src/outline.js) / [journal-core.js](../src/journal-core.js) / [task-status.js](../src/task-status.js) 行内代码注释、4 空格代码块、Tasks 复选框往返及 `keepIds` 竞态，并更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 `entryMapMode` 入口地图 + AI 日志过滤、`projectNoteAutoLink: false` 零写入、跨项目/子日志文件夹/日记看板 DOM 聚合与状态分离、`resolvedLinks` 剪枝、模板隔离、未保存缓冲、CM6 IME 守卫、镜像原文完成写回及 Tasks 复选框无损转换）；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ### 1.23.1 · Codex Desktop 侧栏会话标题显示干净任务名修复（2026-12-09）
 
@@ -26,11 +31,6 @@
 
 - **核心改动**：升级 `USAGE_CACHE_VERSION = 41`，统一清洗 Codex 文件引用头/载荷包装与 URL `?` 误抓提问；大纲/阅读视图折叠多行后台记录与已结算问答，并补齐未答 `❓`「回复」、后台行/Pill「继续追问」、看板「派发第 N 轮」内联入口；打通项目 ↔ 日记双向镜像（兼容螺旋日程且 `DONE` 保留 `keepIds`）、未打开项目笔记 Codex/后台多轮写回、`总览 | 项目` 文件夹侧栏及 Magpie 默认模型续聊；修复回复信箱 CTA 白底白字不可见、`resolveInboxSession`/`openReplySource` 无块号回退与 `CodexDesktopRunner` 在 `turn/start` 失败时误传幽灵会话触发「聊天在这台电脑上不可用」的问题。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`145` 套全通含 `test/project-feedback-e2e.test.mjs`）、`npm run eval`、`npm run check:deploy`、`git diff --check`、真实 `codex-cli 0.164.0` 2 轮 `app-server` 续聊与 Obsidian `demo-vault` 实机 DOM/镜像/螺旋日程 E2E 全通；Windows / Linux 桌面待测。
-
-### 1.22.0 · /btw 旁问识别隔离、回答恢复、父会话关联与跨端同步（2026-12-09）
-
-- **核心改动**：在 `prompt-text.js` / `agent-ingestors.js` / `aux-session-meta.js` 识别 3 类 `/btw` 与 Antigravity 分叉旁问，将其从任务列表/日记/同步/标题队列隔离并保留 token 与耗时；`USAGE_CACHE_VERSION` 升至 `40` 并保留 `ask`/`said` 换行，补齐 Worker `sideQuestionSids` 同步；从 Claude sidechain、`<local-command-stdout>` 与 `subLine` 恢复回答且不污染主会话 `v.lastText`；暴露 `api.getRecentQuestions`（含 `parentTitle` 与名额防饥饿），在 `ConversationModal` 增加折叠旁问抽屉，并幂等写入 `private: true` 的 `<dream.dir>/_btw-feed.md` 供移动端召回。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`144` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `马自立` 主库热重载、全量重扫与 Card Walk 联调全通（`leakedInSessions: []`、`5` 条 `/btw` 带真实 `parentTitle`）；Windows / Linux 桌面待测。
 
 ## 当前未测空白（待后续实机验证）
 

@@ -556,3 +556,65 @@ test("disposing a view drops a late scan and unregisters its event listeners", a
   assert.equal(notifications, before);
   assert.equal(f.vaultEvents.size + f.metadataEvents.size + f.workspaceEvents.size, 0);
 });
+
+test("resolvedLinks candidate pruning skips unrelated notes while reading 1-hop mirrors and excluding 共享记忆", async () => {
+  const f = fixture({
+    "Projects/Alpha.md": "# Alpha\n- TODO Core ^a1\n",
+    "Daily/2021-01-01.md": "## [[Alpha]]\n- ![[Backlog/Feature#^f1]]\n",
+    "Backlog/Feature.md": "- TODO Mirrored from old daily ^f1\n",
+    "Misc/Tagged.md": "---\nproject: Alpha\n---\n- TODO Tagged task ^tag1\n",
+    "Notes/Unrelated.md": "# Random note\n- TODO Should not be scanned ^u1\n",
+    "Agent Deck/共享记忆/m1.md": "- TODO [[Alpha]] shared memory leaked task\n",
+  });
+  f.plugin.app.metadataCache.resolvedLinks = {
+    "Daily/2021-01-01.md": { "Projects/Alpha.md": 1, "Backlog/Feature.md": 1 },
+  };
+  assert.equal(f.index.accepts("Agent Deck/共享记忆/m1.md"), false);
+  const res = await f.index.snapshot("Alpha", { includeExternalSessions: false });
+  assert.equal(f.reads.get("Notes/Unrelated.md"), undefined, "unrelated note was pruned and never read");
+  assert.ok(titles(res).includes("Core"));
+  assert.ok(titles(res).includes("Mirrored from old daily"), "1-hop mirror from backlinking journal is included");
+  assert.ok(titles(res).includes("Tagged task"));
+  assert.equal(titles(res).some((x) => x.includes("shared memory")), false);
+});
+
+test("addTodo writes to project note when present or falls back to today's journal", async () => {
+  const { journalPath, dayKeyToday } = await loadPluginBundle('export { journalPath, dayKeyToday } from "./src/constants.js";');
+  const f = fixture({
+    "Projects/Alpha.md": "# Alpha\n\n## 任务看板\n- TODO Existing ^ex\n",
+  }, { projectFolders: { Alpha: "/work/alpha", Gamma: "/work/gamma" } });
+  const okAlpha = await f.index.addTodo({ id: "Alpha", name: "Alpha", notePath: "Projects/Alpha.md" }, "New card");
+  assert.equal(okAlpha, true);
+  assert.ok(f.files.get("Projects/Alpha.md").text.includes("- TODO New card"));
+
+  const todayFile = journalPath(f.plugin.app, f.plugin.settings, dayKeyToday(f.plugin.settings));
+  f.put(todayFile, `## 今日要做的事\n\n`);
+  const okGamma = await f.index.addTodo({ id: "Gamma", name: "Gamma", notePath: "" }, "Gamma item");
+  assert.equal(okGamma, true);
+  assert.ok(f.files.get(todayFile).text.includes("- TODO [[Gamma]] Gamma item"));
+});
+
+test("setStatus keeps concurrent block IDs added while async status metadata loads", async () => {
+  const original = "# Alpha\n- DOING Finish this ^finish-me\n";
+  const f = fixture({ "Projects/Alpha.md": original });
+  const task = (await f.index.snapshot("Alpha")).tasks[0];
+  let started;
+  let release;
+  let calls = 0;
+  const entered = new Promise((r) => { started = r; });
+  const held = new Promise((r) => { release = r; });
+  f.plugin.app.plugins.plugins["obsidian-tasks-plugin"] = {
+    loadData: async () => {
+      if (++calls === 2) { started(); await held; }
+      return {};
+    },
+  };
+  const pending = f.index.setStatus(task, "DONE");
+  await entered;
+  f.put("Projects/Alpha.md", "# Alpha\n- DOING Finish this ^finish-me\n- TODO Added concurrently ^race-keep\n");
+  release();
+  await pending;
+  const finalText = f.files.get("Projects/Alpha.md").text;
+  assert.ok(finalText.includes("- DONE Finish this"));
+  assert.ok(finalText.includes("- TODO Added concurrently ^race-keep"), "concurrently added block ID stays intact");
+});

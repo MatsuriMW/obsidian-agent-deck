@@ -17,6 +17,7 @@ const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, set
         invalidate(path) { this.driver.invalidations.push(path); }
         openSource(task) { return this.driver.openSource(task); }
         setStatus(task, keyword) { return this.driver.setStatus(task, keyword); }
+        addTodo(project, title) { return this.driver.addTodo?.(project, title); }
       }
     `,
   },
@@ -245,5 +246,75 @@ test("project board matches merged note paths without guessing between duplicate
   assert.equal(view._projectEl.value, "note:Two/Twin.md");
   await view.setState({ project: "alpha", notePath: "Two/Twin.md" });
   assert.equal(view._projectEl.value, "alpha");
+  await view.onClose();
+});
+
+test("project board matches worktree cwd, filters/searches, paginates done column, drags cards, adds TODOs, and shows external sessions", async () => {
+  const doneTasks = Array.from({ length: 35 }, (_, i) => task(`done-${i}`, "done", { kw: "DONE", sortTs: 1000 + i, sourceType: "journal" }));
+  const extSession = {
+    key: "ext:s1", kind: "session", sid: "s1", agent: "codex", column: "review",
+    title: "External Session", excerpt: "Last summary", runtimeState: "wait", runtimeLabel: "等你",
+    sourceLabel: "外部会话", session: { sid: "s1", agent: "codex" },
+  };
+  const items = [
+    task("alpha-note", "todo", { sourcePath: "Projects/Alpha.md", sourceType: "project", sourceLabel: "项目页", excerpt: "Ship feature" }),
+    task("daily-work", "doing", { kw: "DOING", sourcePath: "2026-12-09.md", sourceType: "journal", sourceLabel: "2026-12-09" }),
+    ...doneTasks,
+  ];
+  const calls = { added: [], status: [], openedConv: [] };
+  const { view, plugin, indexDriver } = setup({
+    activePath: "Unrelated.md",
+    snapshotFor: (id) => snapshot(id, items, { externalSessions: view._includeExternal ? [extSession] : [] }),
+  });
+  indexDriver.addTodo = async (proj, title) => { calls.added.push([proj.id, title]); return true; };
+  indexDriver.setStatus = async (item, kw) => { calls.status.push([item.key, kw]); };
+  plugin.openConversation = (sess) => { calls.openedConv.push(sess.sid); };
+
+  await view.onOpen();
+  await view.setState({ cwd: "/projects/alpha/.claude/worktrees/feat-x" });
+  assert.equal(view._projectEl.value, "alpha", "worktree path resolves to registered project root");
+
+  // Done pagination (35 -> 30 + Show more -> 35)
+  const doneCol = view._columns.get("done");
+  assert.equal(doneCol.cards.children.length, 30);
+  assert.equal(doneCol.moreBtn.hidden, false);
+  await doneCol.moreBtn.events.click();
+  assert.equal(doneCol.cards.children.length, 35);
+  assert.equal(doneCol.moreBtn.hidden, true);
+
+  // External session card is non-draggable and opens conversation
+  const revCard = view._columns.get("review").cards.children[0];
+  assert.equal(revCard.draggable, false);
+  assert.equal(revCard.classList.contains("is-session"), true);
+  await revCard._sourceEl.events.click();
+  assert.deepEqual(calls.openedConv, ["s1"]);
+
+  // Drag todo card onto done column
+  const todoCard = view._columns.get("todo").cards.children[0];
+  assert.equal(todoCard.draggable, true);
+  await todoCard.events.dragstart({ dataTransfer: { setData() {} } });
+  const doneSection = doneCol.cards.parent;
+  await doneSection.events.drop({ preventDefault() {} });
+  assert.deepEqual(calls.status, [["alpha-note", "DONE"]]);
+
+  // Source filter & search query
+  view._sourceFilterEl.value = "project";
+  await view._sourceFilterEl.events.change();
+  assert.equal(view._columns.get("doing").cards.children.length, 0);
+  view._sourceFilterEl.value = "all";
+  await view._sourceFilterEl.events.change();
+  view._searchEl.value = "Ship feature";
+  await view._searchEl.events.input();
+  assert.equal(view._columns.get("todo").cards.children.length, 1);
+  assert.equal(view._columns.get("doing").cards.children.length, 0);
+
+  // Inline + TODO Enter
+  view._searchEl.value = "";
+  await view._searchEl.events.input();
+  const addInput = view._columns.get("todo").addInput;
+  addInput.value = "Inline task";
+  await addInput.events.keydown({ key: "Enter", preventDefault() {} });
+  assert.deepEqual(calls.added, [["alpha", "Inline task"]]);
+  assert.equal(addInput.value, "");
   await view.onClose();
 });

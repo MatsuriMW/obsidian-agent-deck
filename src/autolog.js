@@ -562,7 +562,7 @@ export class AutoLog {
       if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
         await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
       }
-      if (this.cfg.projectNoteAutoLink !== false && this.cfg.journalAutoWrite !== false) {
+      if (this.cfg.projectNoteAutoLink === true && this.cfg.journalAutoWrite !== false) {
         await this.syncProjectNoteMirrors(day, file);
       }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
@@ -876,27 +876,38 @@ export class AutoLog {
     for (const rec of Object.values(this.cfg.autoLogState?.[day] || {})) {
       if ((rec?.crossDayLinked || rec?.projectMirrored) && rec.blockId) keep.add(rec.blockId);
     }
+    for (const job of Object.values(this.p.jobs || {})) {
+      if (job?.mirrored && job.blockId) keep.add(job.blockId);
+    }
     return keep.size ? keep : null;
   }
 
   async syncProjectNoteMirrors(day, journalFile, { filterProject = "" } = {}) {
-    if (!journalFile || (!filterProject && this.cfg.projectNoteAutoLink === false) || this.cfg.journalAutoWrite === false) return 0;
+    if (!journalFile || (!filterProject && this.cfg.projectNoteAutoLink !== true) || this.cfg.journalAutoWrite === false) return 0;
     const st = this.cfg.autoLogState?.[day] || {};
+    const jobBySid = new Map();
+    for (const job of Object.values(this.p.jobs || {})) {
+      if (job?.sessionId && !jobBySid.has(job.sessionId)) jobBySid.set(job.sessionId, job);
+    }
     let added = 0;
     for (const [sid, rec] of Object.entries(st)) {
-      if (!rec || rec.skip || rec.gone || !rec.blockId) continue;
+      const isJournalBound = Boolean(rec?.bound && !rec?.noteDispatch);
+      if (!rec || (rec.skip && !isJournalBound) || rec.gone || !rec.blockId) continue;
       if (!filterProject && rec.projectMirrored) continue;
       if (this.isSubagent(sid) || this.isSideQuestion(sid)) continue;
       if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[sid]) continue;
       const meta = this.usage?.meta?.get?.(sid) || {};
+      const job = jobBySid.get(sid);
+      const cwd = meta.cwd || job?.cwd || "";
+      const project = rec.proj || job?.project || "";
       const dest = resolveRegisteredProjectNote(this.p.app, this.cfg, {
-        cwd: meta.cwd || "",
-        project: rec.proj || "",
+        cwd,
+        project,
         excludePath: journalFile.path,
       });
       if (!dest) continue;
       if (filterProject) {
-        const regName = projectNameForFolder(this.cfg, meta.cwd || "") || rec.proj || "";
+        const regName = projectNameForFolder(this.cfg, cwd) || project || "";
         if (regName.toLowerCase() !== String(filterProject).trim().toLowerCase()) continue;
       }
       let blocked = false;

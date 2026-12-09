@@ -521,6 +521,8 @@ test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mi
   plugin.usage.meta.set(ndSid, { agent: "claude", state: "wait", cwd: "/work/Demo", lastText: "已完成后台检查。", rounds: [{ n: 1, ask: "检查", said: "已完成后台检查。" }] });
 
   // 4C. External session in registered Demo project + private Secret project
+  assert.equal(DEFAULTS.projectNoteAutoLink, false, "projectNoteAutoLink defaults to false to keep top-level project notes clean");
+  plugin.settings.projectNoteAutoLink = true;
   const extSid = "66666666-7777-4888-8999-aaaaaaaaaa03";
   const secSid = "77777777-8888-4999-8aaa-bbbbbbbbbb04";
   plugin.usage.meta.set(extSid, { agent: "codex", state: "wait", cwd: "/work/Demo", title: "外部开发任务", lastText: "修好外部接口。", rounds: [{ n: 1, ask: "修接口", said: "修好外部接口。" }] });
@@ -889,4 +891,49 @@ rl.on('line', (line) => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempotently, keeps cross-day anchors, and handles bound sync", async () => {
+  const { ensureProjectNoteMirrorForJob } = await loadPluginBundle("export * from './src/delegation-writeback.js';");
+  const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
+  const sid = "99999999-1111-4222-8333-444444444401";
+  const day = dayKeyToday(DEFAULTS);
+  const journalFile = `${day}.md`;
+  const { plugin, files } = makeVaultFixture({
+    "Projects/Alpha.md": "# Alpha\n\n## AI 会话\n\n",
+    [journalFile]: `- DOING 🤖 [[Alpha]] 执行核心测试 ^ad-j1\n\t- 🔗 [Codex](codex://threads/${sid})\n`,
+  }, { today: journalFile });
+  plugin.settings.projectFolders = { Alpha: "/work/Alpha" };
+  plugin.settings.projectNoteAutoLink = true;
+  plugin.usage.meta.set(sid, { agent: "codex", state: "done", cwd: "/work/Alpha", lastAt: Date.now() });
+  const job = {
+    id: "job-1", agent: "codex", sessionId: sid, path: journalFile,
+    blockId: "ad-j1", cwd: "/work/Alpha", project: "Alpha", state: "done",
+  };
+  plugin.jobs["job-1"] = job;
+
+  const mirrored1 = await ensureProjectNoteMirrorForJob({ plugin, settings: plugin.settings, saveJobs() {} }, job);
+  assert.equal(mirrored1, true);
+  assert.equal(job.mirrored, true);
+  const journalTarget = journalFile.replace(/\.md$/, "");
+  assert.ok(files.get("Projects/Alpha.md").text.includes(`![[${journalTarget}#^ad-j1]]`));
+
+  // Repeat call & syncProjectNoteMirrors are idempotent (never duplicate mirror line)
+  const textAfterFirst = files.get("Projects/Alpha.md").text;
+  const autolog = new AutoLog(plugin);
+  const keepIds = autolog.crossDayKeepIds(day);
+  assert.equal(keepIds.has("ad-j1"), true, "mirrored journal job keeps its blockId across days");
+  const added = await autolog.syncProjectNoteMirrors(day, files.get(journalFile));
+  assert.equal(added, 0, "existing mirror is not duplicated on sync");
+  assert.equal(files.get("Projects/Alpha.md").text, textAfterFirst);
+
+  // Sync also works when autoLogState marks a bound journal job (skip: true, bound: true, !noteDispatch)
+  const sid2 = "99999999-1111-4222-8333-444444444402";
+  files.get(journalFile).text += `- DOING 🤖 [[Alpha]] 另一条任务 ^ad-j2\n\t- 🔗 [Codex](codex://threads/${sid2})\n`;
+  plugin.usage.meta.set(sid2, { agent: "codex", state: "wait", cwd: "/work/Alpha", lastAt: Date.now() });
+  plugin.jobs["job-2"] = { id: "job-2", agent: "codex", sessionId: sid2, path: journalFile, blockId: "ad-j2", cwd: "/work/Alpha", state: "waiting" };
+  plugin.settings.autoLogState = { [day]: { [sid2]: { blockId: "ad-j2", bound: true, skip: true } } };
+  const added2 = await autolog.syncProjectNoteMirrors(day, files.get(journalFile));
+  assert.equal(added2, 1, "bound non-noteDispatch job mirrors into project note");
+  assert.ok(files.get("Projects/Alpha.md").text.includes(`![[${journalTarget}#^ad-j2]]`));
 });

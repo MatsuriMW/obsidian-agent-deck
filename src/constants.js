@@ -669,7 +669,7 @@ export const DEFAULTS = {
   autoLogSeen: {},         // 会话号 → 第一次记进日记的时间；按 180 天懒清理，用来区分「第一次接入」
   noteDispatchJournal: false, // 非日记笔记里的派发也写当天日记；默认只写回原笔记
   noteDispatchMirror: true,   // 非日记笔记派发时在当天日记挂载轻量镜像（- ![[笔记#^块号]]）
-  projectNoteAutoLink: true,  // 自动记日记捕获到已登记项目文件夹的外部会话时，回挂镜像到同名项目笔记
+  projectNoteAutoLink: false, // 可选：自动记日记捕获到已登记项目文件夹的外部/日记会话时，回挂镜像到同名项目笔记（默认关以防堆砌顶层项目笔记）
   stewardWatch: false, // 管家中途干预：波次里有会话长时间没输出就提醒一次；默认关
   securityAllowlist: [], // 安全护栏白名单（与 Agent Deck/安全审计.md frontmatter allowlist 双向同步）
   replyInbox: [], // 回复信箱：还没回答的 ❓（渲染前会回笔记核对一遍）

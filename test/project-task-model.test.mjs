@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseProjectTaskSource, collectProjectTasks } from "../src/project-task-model.js";
+import {
+  appendProjectTodoToText,
+  buildExternalSessionCards,
+  collectProjectTasks,
+  enrichProjectBoardTasks,
+  parseProjectTaskSource,
+} from "../src/project-task-model.js";
 import { classifyTaskStatusColumn } from "../src/fractal-board-model.js";
 
 const projects = { Alpha: ["alpha"], Beta: ["beta"], Both: ["alpha", "beta"] };
@@ -198,4 +204,76 @@ test("custom checkbox status metadata is honored without treating NON_TASK as a 
   const rows = parse("- [i] custom progress\n- [n] ordinary note", "custom.md", { taskStatuses }).tasks;
   assert.equal(rows.length, 1);
   assert.equal(rows[0].kw, "DOING");
+});
+
+test("inline code-span comments, 4-space indented code blocks, empty scope headings, and non-task duplicate block IDs behave safely", () => {
+  const codeAndIndent = [
+    "- note with `<!-- literal` comment",
+    "- TODO Visible after inline code ^vis1",
+    "",
+    "Paragraph ending list scope.",
+    "",
+    "    - TODO indented code block task",
+    "",
+    "- scope",
+    "  ### [[Beta]]",
+    "  - DOING under beta",
+    "- TODO After scope",
+  ].join("\n");
+  const rows = parse(codeAndIndent, "Daily/2026-12-09.md").tasks;
+  assert.deepEqual(rows.map((r) => [r.title, r.projects]), [
+    ["Visible after inline code", []],
+    ["under beta", ["beta"]],
+    ["After scope", []],
+  ]);
+
+  const nonTaskDup = [
+    "- Plain bullet ^dup-id",
+    "- TODO Task sharing ID ^dup-id",
+  ].join("\n");
+  const dupRows = collectProjectTasks([parse(nonTaskDup, "Daily/2026-12-09.md", { defaultProjects: ["alpha"] })]);
+  assert.equal(dupRows.length, 1);
+  assert.equal(dupRows[0].conflict, true);
+});
+
+test("enrichProjectBoardTasks separates live session state, deduplicates seenSids, and buildExternalSessionCards excludes bound sessions", () => {
+  const sidBound = "aaaaaaaa-1111-4222-8333-444444444401";
+  const sidExt = "bbbbbbbb-1111-4222-8333-444444444402";
+  const sidOther = "cccccccc-1111-4222-8333-444444444403";
+  const now = Date.now();
+  const project = { id: "alpha", name: "Alpha", cwd: "/work/alpha", notePath: "Projects/Alpha.md" };
+  const parsed = parse([
+    `- TODO Run task ^t1`,
+    `  - 🔗 [Codex](codex://threads/${sidBound})`,
+    `  - ❓ 第1轮：Need confirm?`,
+    `- DONE [[Alpha]] Finished work ^t2`,
+  ].join("\n"), "2026-12-09.md", { defaultProjects: ["alpha"] });
+  const sessions = [
+    { sid: sidBound, agent: "codex", state: "run", cwd: "/work/alpha", title: "Bound", lastAt: now, tokens: 1200, rounds: [{ n: 1 }] },
+    { sid: sidExt, agent: "claude", state: "needs-approval", cwd: "/work/alpha", title: "External", lastAt: now - 1000, tokens: 500, rounds: [{ n: 1 }, { n: 2 }] },
+    { sid: sidOther, agent: "codex", state: "run", cwd: "/work/beta", title: "Other Proj", lastAt: now },
+  ];
+  const { tasks, seenSids } = enrichProjectBoardTasks({ tasks: parsed.tasks, project, sessions, now });
+  assert.equal(tasks[0].column, "todo");
+  assert.equal(tasks[0].runtimeState, "run");
+  assert.equal(tasks[0].hasPendingQuestion, true);
+  assert.equal(tasks[0].tokens, 1200);
+  assert.equal(tasks[1].sourceLabel, "2026-12-09");
+  assert.ok(seenSids.has(sidBound));
+
+  const ext = buildExternalSessionCards({ project, sessions, seenSids, now });
+  assert.equal(ext.length, 1);
+  assert.equal(ext[0].sid, sidExt);
+  assert.equal(ext[0].kind, "session");
+  assert.equal(ext[0].column, "review");
+});
+
+test("appendProjectTodoToText inserts under heading when present or appends cleanly", () => {
+  const withHeading = "# Alpha\n\n## 任务看板\n- TODO Existing\n\n## 备忘\n- note\n";
+  const res1 = appendProjectTodoToText(withHeading, "New task");
+  assert.ok(res1.includes("- TODO Existing\n- TODO New task\n\n## 备忘"));
+
+  const withoutHeading = "# Alpha\n\nSome overview.\n";
+  const res2 = appendProjectTodoToText(withoutHeading, "New task");
+  assert.ok(res2.endsWith("- TODO New task\n"));
 });

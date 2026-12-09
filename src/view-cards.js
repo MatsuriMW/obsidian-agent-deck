@@ -524,6 +524,14 @@ export function fillProjectFolderCard(view, card, folder, {
   toggle.onclick = () => onToggle?.();
 
   const actions = head.createDiv({ cls: "ad-projgroup__actions" });
+  if (onOpenTasks) {
+    const tasksBtn = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", "aria-label": t("打开项目任务看板"), title: t("打开项目任务看板") },
+    });
+    setLucide(tasksBtn.createSpan({ cls: "ad-iconbtn__icon" }), "kanban");
+    tasksBtn.onclick = (e) => { e.stopPropagation(); onOpenTasks(); };
+  }
   if (projectNotePath) {
     const noteBtn = actions.createEl("button", {
       cls: "ad-iconbtn ad-iconbtn--xs",

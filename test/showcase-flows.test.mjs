@@ -312,6 +312,9 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
 
     const whatsNewSlice = md.slice(md.indexOf("## 1."), sec2);
     assert.match(whatsNewSlice, /Obsidian Tasks/, `${lang} What's New documents Obsidian Tasks compatibility`);
+    assert.ok(whatsNewSlice.includes("type: project"), `${lang} What's New documents type: project top-level project discovery`);
+    const boardHeading = lang === "en" ? "Project Task Board" : lang === "zh-TW" ? "專案任務看板" : "项目任务看板";
+    assert.ok(whatsNewSlice.includes(boardHeading), `${lang} What's New documents ${boardHeading}`);
     assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
     assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
 
@@ -360,7 +363,7 @@ test("Showcase top TOC callouts split expanded What's New, collapsed Sandbox (2-
     const toc1Lines = lines.slice(toc1Idx + 1, toc2Idx).filter((l) => l.startsWith("> "));
     const toc2Lines = lines.slice(toc2Idx + 1, toc3Idx).filter((l) => l.startsWith("> "));
     const toc3Lines = lines.slice(toc3Idx + 1, h2Idx).filter((l) => l.startsWith("> "));
-    assert.equal(toc1Lines.length, 9, `${lang} What's New TOC has ## 1. + 8 subsections`);
+    assert.equal(toc1Lines.length, 11, `${lang} What's New TOC has ## 1. + 10 subsections`);
     assert.equal(toc2Lines.length, 5, `${lang} Sandbox TOC covers ## 2. through ## 6.`);
     assert.equal(toc3Lines.length, 1, `${lang} Community TOC covers ## 7.`);
 

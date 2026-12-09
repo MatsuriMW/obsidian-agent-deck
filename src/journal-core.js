@@ -486,6 +486,35 @@ function checkboxMarkForKeyword(keyword) {
   return " ";
 }
 
+function tasksTypeForKeyword(keyword) {
+  const upper = String(keyword || "").toUpperCase();
+  if (!upper) return "";
+  if (upper.startsWith("CANCEL")) return "CANCELLED";
+  if (DONE_KWS.includes(upper)) return "DONE";
+  if (["DOING", "NOW", "IN-PROGRESS", "DELEGATED"].includes(upper)) return "IN_PROGRESS";
+  if (["PAUSED", "SUSPENDED", "WAITING", "WAIT"].includes(upper)) return "ON_HOLD";
+  if (OPEN_KWS.includes(upper)) return "TODO";
+  return "";
+}
+
+function checkboxSymbolForKeyword(keyword, taskStatuses, currentSymbol = "") {
+  const std = checkboxMarkForKeyword(keyword);
+  const desiredType = tasksTypeForKeyword(keyword);
+  if (!taskStatuses || !desiredType) return { symbol: std, exactType: false };
+  if (desiredType === "DONE") {
+    const doneSym = completedCheckboxSymbol(currentSymbol, taskStatuses);
+    if (doneSym) return { symbol: doneSym, exactType: true };
+  }
+  if (taskStatuses.get(std)?.type === desiredType) return { symbol: std, exactType: true };
+  if (currentSymbol && taskStatuses.get(currentSymbol)?.type === desiredType) {
+    return { symbol: currentSymbol, exactType: true };
+  }
+  for (const [mark, status] of taskStatuses) {
+    if (status?.type === desiredType) return { symbol: mark, exactType: true };
+  }
+  return { symbol: std, exactType: false };
+}
+
 /** Extract the leading status keyword token from a task line (supporting stamp-before-checkbox and checkbox-before-stamp). */
 export function extractTaskStatusToken(raw) {
   const m = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(String(raw || "").replace(/\r+$/, ""));
@@ -518,14 +547,20 @@ export function rewriteTaskLineStatus(
   const st1 = STAMP_RE.exec(rest);
   if (st1) { lead += st1[0]; rest = rest.slice(st1[0].length); }
   const cb = CHECKBOX_RE.exec(rest);
+  let cbConfiguredExact = false;
   if (cb) {
-    if (!CHECKBOX_KEYWORDS.has(cb[1]) && keyword !== "DONE") return null;
-    if (keyword === "DONE" && (!CHECKBOX_KEYWORDS.has(cb[1]) || taskStatuses?.has(cb[1]))) {
+    const isCustom = !CHECKBOX_KEYWORDS.has(cb[1]);
+    if (isCustom && (!taskStatuses?.has(cb[1]) || taskStatuses.get(cb[1])?.type === "NON_TASK") && keyword !== "DONE") {
+      return null;
+    }
+    if (keyword === "DONE" && (isCustom || taskStatuses?.has(cb[1]))) {
       const current = checkboxKeyword(cb[1], taskStatuses);
       if (onlyIfKeywords?.length && !onlyIfKeywords.some((k) => String(k).toUpperCase() === current)) return null;
       return flipToDone(raw, taskStatuses);
     }
-    lead += `[${checkboxMarkForKeyword(keyword)}] `;
+    const targetCb = checkboxSymbolForKeyword(keyword, taskStatuses, cb[1]);
+    cbConfiguredExact = Boolean(taskStatuses?.has(cb[1]) && targetCb.exactType);
+    lead += `[${targetCb.symbol}] `;
     rest = rest.slice(cb[0].length);
   }
   if (!st1) {
@@ -551,10 +586,11 @@ export function rewriteTaskLineStatus(
   const hasKnown = Boolean(tokenWord && known.has(tokenUpper));
   if (hasKnown) {
     const tail = rest.slice(tok[0].length);
+    if (cbConfiguredExact) return `${lead}${tail}`.trimEnd();
     return (keyword ? `${lead}${keyword}${tail ? " " + tail : ""}` : `${lead}${tail}`).trimEnd();
   }
   if (!keyword) return null;
-  if (keepCheckboxOnly && cb) return `${lead}${rest}`.trimEnd();
+  if ((keepCheckboxOnly || cbConfiguredExact) && cb) return `${lead}${rest}`.trimEnd();
   return `${lead}${keyword}${rest ? " " + rest : ""}`.trimEnd();
 }
 
@@ -565,7 +601,7 @@ export function kwLine(raw, taskStatuses) {
   const cb = CHECKBOX_RE.exec(s);
   const customCheckbox = Boolean(cb && !CHECKBOX_KEYWORDS.has(cb[1]));
   if (cb) { kw = checkboxKeyword(cb[1], taskStatuses); s = s.slice(cb[0].length); }
-  const m = !customCheckbox && !taskStatuses?.has(cb?.[1]) && KW_WORD_RE.exec(s);
+  const m = !customCheckbox && KW_WORD_RE.exec(s);
   if (m) {
     const explicit = m[1].toUpperCase();
     if (kw !== "DONE" || DONE_KWS.includes(explicit)) { kw = explicit; s = s.slice(m[0].length); }

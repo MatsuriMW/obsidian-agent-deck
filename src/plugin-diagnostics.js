@@ -19,6 +19,7 @@ import { dispatchRefresh } from "./editor-refresh.js";
 import { detectJournalProviders } from "./llm.js";
 import * as J from "./journal.js";
 import { MEMORY_BOARD_TYPE } from "./memory-board.js";
+import { PROJECT_TASK_BOARD_TYPE } from "./project-task-board.js";
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate } from "./i18n.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { syncCustomAcpRegistry, parseCustomAcpEnv } from "./custom-acp.js";
@@ -192,7 +193,7 @@ export async function setUiLanguage(plugin, lang) {
   resolveKernelContext(plugin).ui.reloadLocales();
   resolveKernelContext(plugin).ui.refreshUI();
   resolveKernelContext(plugin).ui.menubar?.update?.(true);
-  for (const type of [DASHBOARD_TYPE, MEMORY_BOARD_TYPE, REPLY_INBOX_TYPE]) {
+  for (const type of [DASHBOARD_TYPE, MEMORY_BOARD_TYPE, PROJECT_TASK_BOARD_TYPE, REPLY_INBOX_TYPE]) {
     for (const leaf of resolveKernelContext(plugin).host.app.workspace?.getLeavesOfType?.(type) || []) {
       try { leaf.view?.render?.(); } catch { /* ignore */ }
     }
