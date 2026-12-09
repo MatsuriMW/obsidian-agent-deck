@@ -30,6 +30,10 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 
 > **第一阶段目标（Milestone 1）**：成为一个有效的 **AI 上下文提供者**——把你的笔记、日记、项目任务与提炼后的长期记忆，按相关度低噪、可审阅、可溯源地持续供给所有接入的 AI Agent。
 
+## 愿景
+
+重新设计harness，是为了从不同的 Agent 客户端里持续收集用户的会话和工作记录，把它们整理成可复用的上下文，交给[时间管理](https://github.com/MatsuriMW/nautilus-spiral)、[沉淀记忆](https://github.com/MatsuriMW/obsidian-agent-deck)，[反哺人类](https://github.com/MatsuriMW/card-walk)。这些上下文也会作为 context layer 持续起效。
+
 ## 目录
 
 - [0. 一眼看懂](#0-一眼看懂)

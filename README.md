@@ -30,6 +30,10 @@ Agent Deck brings AI sessions scattered across local clients into Obsidian, keep
 
 > **Stage 1 Goal (Milestone 1)**: Become an effective **AI context provider** — turning your notes, daily journals, project tasks, and distilled long-term memories into relevant, low-noise, reviewable, and traceable context for every connected AI agent.
 
+## Vision
+
+The goal of redesigning the harness is to continuously gather users’ conversations and work records from different agent clients and turn them into reusable context to support [time management](https://github.com/MatsuriMW/nautilus-spiral), [build long-term memory](https://github.com/MatsuriMW/obsidian-agent-deck), and [help people learn from their work](https://github.com/MatsuriMW/card-walk). The resulting context layer keeps supporting future work.
+
 ## Contents
 
 - [0. At a glance](#0-at-a-glance)
