@@ -10,10 +10,15 @@ export const PROJECT_TASK_BOARD_TYPE = "agent-deck-project-task-board";
 const STATUS_CHOICES = ["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "PAUSED", "DONE", "CANCELLED"];
 
 function projectSelection(projects, { project = "", cwd = "", notePath = "" } = {}) {
-  return projects.find((entry) => project && (entry.id === project || entry.name === project))
-    || projects.find((entry) => cwd && entry.cwd === cwd)
-    || projects.find((entry) => notePath && entry.notePath === notePath)
-    || null;
+  const exact = projects.find((entry) => project && entry.id === project);
+  if (exact) return exact;
+  const uniqueMatch = (predicate) => {
+    const matches = projects.filter(predicate);
+    return matches.length === 1 ? matches[0] : null;
+  };
+  return uniqueMatch((entry) => project && entry.name === project)
+    || uniqueMatch((entry) => notePath && (entry.notePath === notePath || entry.notePaths?.includes(notePath)))
+    || uniqueMatch((entry) => cwd && entry.cwd === cwd);
 }
 
 function boardColumns() {

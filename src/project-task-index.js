@@ -1,5 +1,5 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
-import { projectFolderEntries, resolveProjectNote } from "./project-folders.js";
+import { projectFolderEntries } from "./project-folders.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
 import { normalizeProjectFolder, pathKey } from "./platform.js";
@@ -15,6 +15,7 @@ import { t } from "./i18n.js";
 const GENERATED_DIRS = ["Agent Deck/派发", "Agent Deck/Answers", "Agent Deck/交接", "Agent Deck/工作日志", "Agent Deck/locales", "Agent Deck/记忆"];
 const STATUS_CHOICES = new Set(["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "DONE", "PAUSED", "CANCELLED"]);
 const unique = (items) => [...new Set(items.filter(Boolean))];
+const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
 
 function projectMetadata(raw) {
   // The shared lightweight YAML parser handles scalars/lists; strip only unquoted comments first.
@@ -42,7 +43,9 @@ function projectForDirectory(cwd, projects) {
     const root = pathKey(p.cwd);
     return root && (key === root || key.startsWith(`${root}/`));
   }).sort((a, b) => b.cwd.length - a.cwd.length);
-  return matches.length ? [matches[0].id] : [];
+  if (!matches.length) return [];
+  const nearest = matches.filter((project) => pathKey(project.cwd) === pathKey(matches[0].cwd));
+  return nearest.length === 1 ? [nearest[0].id] : [];
 }
 
 export class ProjectTaskIndex {
@@ -90,16 +93,46 @@ export class ProjectTaskIndex {
   }
 
   projects() {
-    return projectFolderEntries(this.settings).flatMap((entry) => {
+    const metadata = new Map();
+    const noteMetadata = (file) => {
+      if (!file || !this.accepts(file.path)) return null;
+      if (metadata.has(file.path)) return metadata.get(file.path);
+      let meta = null;
+      try {
+        const editing = this.editorText(file.path);
+        const cached = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
+        // Live Markdown controls project identity; privacy remains fail-closed.
+        if (cached.private !== true && !isPrivateFrontmatter(editing)) {
+          meta = editing === undefined ? cached : projectMetadata(editing);
+          if (String(meta.private || "").toLowerCase() === "true") meta = null;
+        }
+      } catch { /* Conflicting editor buffers cannot identify a project safely. */ }
+      metadata.set(file.path, meta);
+      return meta;
+    };
+    const registered = projectFolderEntries(this.settings).flatMap((entry) => {
       const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(entry.name, "");
-      if (candidate) {
-        if (!this.accepts(candidate.path) || this.app.metadataCache.getFileCache?.(candidate)?.frontmatter?.private === true) return [];
-        try { if (isPrivateFrontmatter(this.editorText(candidate.path))) return []; }
-        catch { return []; }
-      }
-      const note = resolveProjectNote(this.app, this.settings, { project: entry.name, registeredOnly: true });
-      return [{ id: entry.name, name: entry.name, cwd: entry.path, notePath: note?.path || "" }];
+      if (candidate && !noteMetadata(candidate)) return [];
+      const notePath = candidate?.path || "";
+      return [{ id: entry.name, name: entry.name, cwd: entry.path, notePath, notePaths: notePath ? [notePath] : [] }];
     });
+    const projects = [...registered];
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const meta = noteMetadata(file);
+      if (typeof meta?.type !== "string" || meta.type.trim().toLowerCase() !== "project") continue;
+      const name = typeof meta["project-name"] === "string" ? meta["project-name"].trim() : "";
+      const cwd = normalizeProjectFolder(meta["project-folder"] || meta.cwd || "");
+      const byNote = registered.filter((project) => projectOwnsNote(project, file.path));
+      const byDirectory = cwd ? registered.filter((project) => pathKey(project.cwd) === pathKey(cwd)) : [];
+      const existing = byNote.length === 1 ? byNote[0] : (byDirectory.length === 1 ? byDirectory[0] : null);
+      if (existing) {
+        if (!existing.notePaths.includes(file.path)) existing.notePaths.push(file.path);
+        existing.notePath ||= file.path;
+      } else {
+        projects.push({ id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path] });
+      }
+    }
+    return projects;
   }
 
   invalidate(notePath) {
@@ -173,12 +206,13 @@ export class ProjectTaskIndex {
           const resolveProject = (target) => {
             const name = String(target || "").replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].trim();
             const dest = this.resolveReference(name, file.path);
-            if (dest) return projects.filter((p) => p.notePath === dest).map((p) => p.id);
-            // Exact registered names also work before a project note has been created.
-            return projects.filter((p) => !p.notePath && p.name.toLowerCase() === name.toLowerCase()).map((p) => p.id);
+            if (dest) return projects.filter((p) => projectOwnsNote(p, dest)).map((p) => p.id);
+            // Display names can differ from filenames; ambiguous names never merge projects.
+            const matches = projects.filter((p) => p.name.toLowerCase() === name.toLowerCase());
+            return matches.length === 1 ? [matches[0].id] : [];
           };
           const meta = projectMetadata(raw);
-          const own = projects.filter((p) => p.notePath === file.path).map((p) => p.id);
+          const own = projects.filter((p) => projectOwnsNote(p, file.path)).map((p) => p.id);
           const defaults = own.length ? own : unique([
             ...[meta.project, meta["project-name"], meta["project-note"]].flatMap((value) => (Array.isArray(value) ? value : [value]).flatMap(resolveProject)),
             ...projectForDirectory(meta["project-folder"] || meta.cwd, projects),
@@ -191,7 +225,7 @@ export class ProjectTaskIndex {
       } catch { unreadable++; this.cache.delete(file.path); }
     }
     if (this.disposed || revision !== this.revision) return empty();
-    projects = projects.filter((project) => !privatePaths.has(project.notePath));
+    projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
     const project = projects.find((p) => p.id === projectId) || null;
     const jobs = Object.values(this.ctx.delegation.jobs || {});
     const tasks = collectProjectTasks(sources).map((task) => {

@@ -227,3 +227,23 @@ test("project board sends status and source actions to the canonical task servic
   assert.match(completed._errorEl.textContent, /Source changed/);
   await view.onClose();
 });
+
+test("project board matches merged note paths without guessing between duplicate project names", async () => {
+  const choices = [
+    { ...projects[0], notePaths: [projects[0].notePath, "Projects/Alternate-home.md"] },
+    { id: "note:One/Twin.md", name: "Twin", cwd: "", notePath: "One/Twin.md" },
+    { id: "note:Two/Twin.md", name: "Twin", cwd: "", notePath: "Two/Twin.md" },
+  ];
+  const { view, indexDriver } = setup({ activePath: "Projects/Alternate-home.md" });
+  indexDriver.projects = choices;
+  indexDriver.snapshot = (id) => ({ project: choices.find((entry) => entry.id === id), projects: choices, tasks: [], unreadable: 0 });
+  await view.onOpen();
+  assert.equal(view._projectEl.value, "alpha");
+  await view.setState({ project: "Twin" });
+  assert.equal(view._projectEl.value, "");
+  await view.setState({ project: "Twin", notePath: "Two/Twin.md" });
+  assert.equal(view._projectEl.value, "note:Two/Twin.md");
+  await view.setState({ project: "alpha", notePath: "Two/Twin.md" });
+  assert.equal(view._projectEl.value, "alpha");
+  await view.onClose();
+});

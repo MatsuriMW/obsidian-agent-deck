@@ -17,7 +17,7 @@ function eventSource() {
   };
 }
 
-function fixture(notes = {}) {
+function fixture(notes = {}, { projectFolders = { Alpha: "/work/alpha", Beta: "/work/beta" } } = {}) {
   let clock = 1;
   const files = new Map();
   const editors = new Map();
@@ -56,7 +56,7 @@ function fixture(notes = {}) {
     return { frontmatter: { ...meta, ...(meta.private === "true" ? { private: true } : {}) } };
   };
   const plugin = {
-    settings: { projectFolders: { Alpha: "/work/alpha", Beta: "/work/beta" }, delegate: { excludedDirs: [] }, manualTaskStates: {} },
+    settings: { projectFolders: { ...projectFolders }, delegate: { excludedDirs: [] }, manualTaskStates: {} },
     jobs: {},
     usage: { meta: new Map() },
     bus: new TypedEventBus(),
@@ -123,6 +123,7 @@ function fixture(notes = {}) {
 }
 
 const titles = (snapshot) => snapshot.tasks.map((task) => task.title);
+const taskIds = (snapshot) => snapshot.tasks.map((task) => task.blockId).sort();
 
 test("project board includes project notes, old and future journals, and canonical mirrored tasks without writes", async () => {
   const f = fixture({
@@ -143,6 +144,123 @@ test("project board includes project notes, old and future journals, and canonic
   assert.deepEqual(f.writes, []);
   assert.equal(result.unreadable, 0);
   assert.equal(f.index.projects().find((project) => project.id === "Alpha").notePath, "Projects/Alpha.md", "historical projects remain available when their working directory is offline");
+});
+
+test("registered and discovered existing projects each aggregate their own notes and journals", async () => {
+  const f = fixture({
+    "Projects/Alpha.md": "---\ntype: project\nproject-name: Alpha display\n---\n- TODO Alpha plan ^alpha-plan\n",
+    "Projects/Beta.md": "# Beta\n- TODO Beta plan ^beta-plan\n",
+    "Projects/roadmap.md": "---\ntype: project\nproject-name: Gamma\n---\n- TODO Gamma plan ^gamma-plan\n",
+    "Daily/history.md": "- TODO [[Projects/Alpha]] Alpha journal ^alpha-daily\n- DOING [[Projects/Beta]] Beta journal ^beta-daily\n- DONE [[Projects/roadmap|Gamma display]] Gamma journal ^gamma-daily\n",
+  });
+  const projects = f.index.projects();
+  assert.deepEqual(projects.map((project) => project.id).sort(), ["Alpha", "Beta", "note:Projects/roadmap.md"]);
+  const gamma = projects.find((project) => project.id === "note:Projects/roadmap.md");
+  assert.equal(gamma.name, "Gamma");
+  assert.equal(gamma.cwd, "");
+  assert.equal(gamma.notePath, "Projects/roadmap.md");
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), ["alpha-daily", "alpha-plan"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("Beta")), ["beta-daily", "beta-plan"]);
+  assert.deepEqual(taskIds(await f.index.snapshot(gamma.id)), ["gamma-daily", "gamma-plan"]);
+  assert.deepEqual(f.writes, []);
+});
+
+test("projects with the same name follow resolved note paths without guessing an ambiguous name", async () => {
+  const f = fixture({
+    "One/Twin.md": "---\ntype: project\n---\n- TODO First project plan ^one-plan\n",
+    "Two/Twin.md": "---\ntype: project\n---\n- TODO Second project plan ^two-plan\n",
+    "Daily/today.md": "- TODO [[One/Twin]] First journal task ^one-daily\n- TODO [[Two/Twin]] Second journal task ^two-daily\n- TODO [[Twin]] Ambiguous task ^ambiguous\n",
+  }, { projectFolders: {} });
+  assert.equal(f.index.projects().length, 2);
+  assert.deepEqual(taskIds(await f.index.snapshot("note:One/Twin.md")), ["one-daily", "one-plan"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("note:Two/Twin.md")), ["two-daily", "two-plan"]);
+  assert.deepEqual(f.writes, []);
+});
+
+test("a copied project template is discovered live and later registration merges it by its working folder", async () => {
+  const template = "---\ntype: project\nproject-name: Launch\nproject-folder: /work/launch\n---\n- TODO Launch plan ^launch-plan\n";
+  const notePath = "Projects/2026-launch-plan.md";
+  const f = fixture({
+    "Templates/Project.md": template,
+    "Daily/today.md": `- TODO [[${notePath.replace(/\.md$/, "")}|Launch]] Journal action ^launch-daily\n`,
+  }, { projectFolders: {} });
+  assert.deepEqual(f.index.projects(), []);
+  let notifications = 0;
+  f.index.start(() => { notifications++; });
+  const created = f.put(notePath, template);
+  f.vaultEvents.emit("create", created);
+  const discovered = f.index.projects();
+  assert.equal(discovered.length, 1);
+  assert.equal(discovered[0].id, `note:${notePath}`);
+  assert.equal(discovered[0].name, "Launch");
+  assert.deepEqual(taskIds(await f.index.snapshot(discovered[0].id)), ["launch-daily", "launch-plan"]);
+  f.plugin.settings.projectFolders = { "Launch workspace": "/work/launch" };
+  f.plugin.bus.emit("settings:changed", {});
+  const registered = f.index.projects();
+  assert.equal(registered.length, 1, "registration must not duplicate the discovered project");
+  assert.equal(registered[0].id, "Launch workspace");
+  assert.equal(registered[0].notePath, notePath);
+  assert.deepEqual(taskIds(await f.index.snapshot("Launch workspace")), ["launch-daily", "launch-plan"]);
+  assert.ok(notifications >= 2);
+  assert.deepEqual(f.writes, []);
+  f.index.dispose();
+});
+
+test("adding a registration makes an existing project available without recreating its index", async () => {
+  const f = fixture({
+    "Projects/Delta.md": "# Delta\n- TODO Local plan ^delta-plan\n",
+    "Daily/today.md": "- TODO [[Projects/Delta]] Journal action ^delta-daily\n",
+  }, { projectFolders: {} });
+  assert.deepEqual(f.index.projects(), []);
+  assert.deepEqual((await f.index.snapshot("Delta")).tasks, []);
+  let notifications = 0;
+  f.index.start(() => { notifications++; });
+  f.plugin.settings.projectFolders.Delta = "/work/delta";
+  f.plugin.bus.emit("settings:changed", {});
+  assert.deepEqual(f.index.projects().map((project) => project.id), ["Delta"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("Delta")), ["delta-daily", "delta-plan"]);
+  assert.ok(notifications > 0);
+  assert.deepEqual(f.writes, []);
+  f.index.dispose();
+});
+
+test("unsaved project frontmatter overrides cached discovery metadata", async () => {
+  const notePath = "Projects/draft.md";
+  const original = "---\ntype: project\nproject-name: Old name\nproject-folder: /work/old\n---\n- TODO Saved plan ^plan\n";
+  const f = fixture({ [notePath]: original }, { projectFolders: {} });
+  const projectId = `note:${notePath}`;
+  assert.equal(f.index.projects()[0].name, "Old name");
+  await f.index.snapshot(projectId);
+  f.edit(notePath, "---\ntype: project\nproject-name: New name\nproject-folder: /work/new\n---\n- DOING Unsaved plan ^plan\n");
+  const edited = f.index.projects();
+  assert.equal(edited.length, 1);
+  assert.equal(edited[0].id, projectId);
+  assert.equal(edited[0].name, "New name");
+  assert.equal(edited[0].cwd, "/work/new");
+  assert.deepEqual(titles(await f.index.snapshot(projectId)), ["Unsaved plan"]);
+  f.edit(notePath, "---\ntype: note\nproject: Other project\n---\n- TODO Ordinary note ^plan\n");
+  assert.deepEqual(f.index.projects(), [], "cached type: project must not survive its removal in the editor");
+  assert.deepEqual((await f.index.snapshot(projectId)).tasks, []);
+  assert.equal(f.files.get(notePath).text, original);
+  assert.deepEqual(f.writes, []);
+});
+
+test("project discovery excludes private and filtered notes and requires an explicit project type", async () => {
+  const project = "---\ntype: project\n---\n- TODO Project task ^project-task\n";
+  const f = fixture({
+    "Projects/Visible.md": project,
+    "Templates/Project.md": project,
+    "Excluded/Project.md": project,
+    "Private.md": "---\ntype: project\nprivate: true\n---\n- TODO Private plan ^secret\n",
+    "Notes/linked.md": "---\nproject: '[[Projects/Visible]]'\nproject-folder: /work/associated\n---\n- TODO Related task ^related\n",
+  }, { projectFolders: {} });
+  f.plugin.settings.delegate.excludedDirs = ["Excluded"];
+  const projects = f.index.projects();
+  assert.equal(projects.length, 1);
+  assert.equal(projects[0].id, "note:Projects/Visible.md");
+  assert.equal(projects[0].name, "Visible");
+  assert.deepEqual(taskIds(await f.index.snapshot(projects[0].id)), ["project-task", "related"]);
+  assert.deepEqual(f.writes, []);
 });
 
 test("unsaved source editor content replaces cached disk text and is never saved by a board read", async () => {
