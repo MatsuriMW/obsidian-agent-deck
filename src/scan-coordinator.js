@@ -10,6 +10,7 @@ import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
 import { maybeSaveUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
+import { syncBtwFeedToVault } from "./recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
 import { AgentUsage, collectRemoteHostDays, SUMMARY_VERSION } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
@@ -235,6 +236,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       for (const sid of usage.clientTitles || []) resolveKernelContext(plugin).tracking.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) resolveKernelContext(plugin).tracking.usage.customTitles.add(sid);
       for (const sid of usage.subagentSids || []) resolveKernelContext(plugin).tracking.usage.subagentSids?.add(sid);
+      for (const sid of usage.sideQuestionSids || []) resolveKernelContext(plugin).tracking.usage.sideQuestionSids?.add(sid);
       for (const m of usage.meta.values()) {
         if (m?.agent !== agent || !m.sid) continue;
         const directArch = typeof usage._isDirectlyArchived === "function" ? usage._isDirectlyArchived(m.sid) : usage.isArchived(m.sid);
@@ -274,6 +276,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     resolveKernelContext(plugin).ui.refreshUI();
     if (manual || touched.size || externalChanged || cutoffChanged) resolveKernelContext(plugin).tracking.notifySpiral?.();
     if (!manual) resolveKernelContext(plugin).journal.journalSync.run().catch((e) => console.error("[agent-deck] journal sync", e));
+    if (!scoped || touched.size > 0) syncBtwFeedToVault(plugin, { force: Boolean(manual) }).catch((e) => console.warn("[agent-deck] btw feed sync:", e?.message || e));
     if (!scoped) {
       const customIds = (resolveKernelContext(plugin).host.settings?.customTrackingAgents || []).map((x) => x?.id).filter(Boolean);
       refreshAgentWatchers(plugin, { agents: ["cursor", "trae", ...customIds], onlyMissing: true });

@@ -35,7 +35,7 @@ function cleanLive(v, now = Date.now()) {
 export function resolveParentInfo(usage, meta) {
   let parentTitle = meta?.parentTitle || "";
   let parentCwd = "";
-  let curSid = meta?.parentSid || "";
+  let curSid = meta?.parentSid || meta?.sideParentSid || "";
   const seen = new Set(meta?.sid ? [meta.sid] : []);
   for (let depth = 0; depth < 4 && curSid && !seen.has(curSid); depth++) {
     seen.add(curSid);
@@ -44,7 +44,7 @@ export function resolveParentInfo(usage, meta) {
     if (!parentTitle) parentTitle = pm.title || usage.titles.get(pm.sid) || "";
     if (!parentCwd && normalizeProjectRoot(pm.cwd)) parentCwd = pm.cwd;
     if (parentTitle && parentCwd) break;
-    curSid = pm.parentSid || "";
+    curSid = pm.parentSid || pm.sideParentSid || "";
   }
   return { parentTitle, parentCwd };
 }
@@ -152,6 +152,7 @@ export function summarizeDay(usage, key) {
     g.agent = Math.round(g.agent);
   }
   for (const s of sessions.values()) {
+    if (usage.isSideQuestionSession?.(s.sid)) continue;
     const m = usage.meta.get(s.sid) || {};
     res.list.push({
       sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
@@ -162,6 +163,7 @@ export function summarizeDay(usage, key) {
       segs: s.segs.map(([a, b]) => [Math.round(a), Math.round(b)]),
     });
   }
+  res.sessions = res.list.length;
   for (const x of res.list) if (res.by[x.agent]) res.by[x.agent].sessions = (res.by[x.agent].sessions || 0) + 1;
   res.wall = Math.round(res.wall); res.agent = Math.round(res.agent);
   res.segs = res.segs.map(([a, b]) => [Math.round(a), Math.round(b)]);
@@ -170,7 +172,7 @@ export function summarizeDay(usage, key) {
   return res;
 }
 
-export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
+export function buildLiveSessions(usage, { since = 0, limit = 50, includeSideQuestions = false } = {}) {
   const out = [];
   const seen = new Set();
   const now = Date.now();
@@ -180,6 +182,7 @@ export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
       if (!v || !v.at || v.at < since) continue;
       const sid = v.sid || fc.sid;
       if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
+      if (!includeSideQuestions && usage.isSideQuestionSession?.(sid)) continue;
       const claude = fc.agent === "claude";
       if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
       const meta = usage.meta.get(sid) || {};
@@ -219,13 +222,14 @@ export function buildLiveSessions(usage, { since = 0, limit = 50 } = {}) {
   return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
 }
 
-export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "" } = {}) {
+export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "", includeSideQuestions = false } = {}) {
   const out = [];
   const now = Date.now();
   for (const m of usage.meta.values()) {
     if (!m.lastAt || m.lastAt < since) continue;
     if (agent && m.agent !== agent) continue;
     if (usage.delegatedOwnerOf(m.sid, m.agent)) continue;
+    if (!includeSideQuestions && usage.isSideQuestionSession?.(m.sid)) continue;
     const claude = m.agent === "claude";
     if (usage.hidden(m.sid) && (claude || !["run", "running", "starting"].includes(m.state))) continue;
     const state = claude ? claudeSessionState(usage, m.sid, m.state, m.lastAt, now) : m.state;

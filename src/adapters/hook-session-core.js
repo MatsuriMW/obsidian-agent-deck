@@ -3,7 +3,7 @@
 
 import fs from "fs";
 import os from "os";
-import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
+import { cleanUserPrompt, isPromptText, parseBtwPrompt } from "../prompt-text.js";
 import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../platform.js";
 
 export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
@@ -282,11 +282,13 @@ export function ingestHookEvent(ctx, d, fc, touched, spec) {
 
   if (ev === spec.promptEvent) {
     hs.openTools.clear();
-    const ask = cleanUserPrompt(d.prompt || "");
-    if (isPromptText(ask)) {
+    const rawPrompt = d.prompt || "";
+    const btw = parseBtwPrompt(rawPrompt);
+    const ask = btw.text;
+    if (isPromptText(rawPrompt)) {
       day.prompts++;
       const roundId = spec.includeGenInRound && d.gen ? `gen:${d.gen}` : String(ms);
-      startRound(fc, ms, d.prompt || "", roundId);
+      startRound(fc, ms, rawPrompt, roundId, null, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       const line = ask.replace(/\s+/g, " ").trim();
@@ -296,6 +298,7 @@ export function ingestHookEvent(ctx, d, fc, touched, spec) {
     v.err = "";
     v.step = "";
   } else if (ev === spec.toolStartEvent) {
+    fc.hasToolCalls = true;
     const callId = String(d.callId || `t:${ms}:${d.tool || ""}`);
     if (!hs.closedTools.has(callId)) {
       const step = stepText(d.tool, d.input);

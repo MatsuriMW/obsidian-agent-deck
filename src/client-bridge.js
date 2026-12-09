@@ -7,6 +7,7 @@ import path from "node:path";
 import { agentDeckHomeDir, writeAtomicSync } from "./platform.js";
 import { vaultConfigDir, vaultBasePath } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { buildRecentQuestions } from "./recent-questions.js";
 
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 export const PLUGIN_API_VERSION = 1;
@@ -35,6 +36,7 @@ export const PLUGIN_API_METHODS = Object.freeze([
   "readableSlug",
   "delegate",
   "getSessions",
+  "getRecentQuestions",
   "getSnapshot",
   "applyCommand",
   "subscribe",
@@ -302,6 +304,7 @@ export function createClientBridge(plugin, { homeDir = "" } = {}) {
     snapshotPath: () => defaultSnapshotPath(),
     inboxDir: () => defaultInboxDir(),
     getSessions: (opts = {}) => buildClientSessions(plugin, opts),
+    getRecentQuestions: (opts = {}) => buildRecentQuestions(plugin, opts),
     snapshot: ({ includeLive = true, hours = 6 } = {}) => buildClientSnapshot(plugin, { includeLive, hours }),
     applyCommand: (cmd) => applyClientCommand(plugin, cmd),
     drainCommands: ({ cmdDir = defaultInboxDir() } = {}) => drainCommandDir(cmdDir, plugin),

@@ -5,7 +5,7 @@
 // agents can be registered without modifying `src/readers.js`.
 
 import { AGENTS } from "./constants.js";
-import { cleanUserPrompt, isPromptText } from "./prompt-text.js";
+import { cleanUserPrompt, isPromptText, normalizeMultiline, parseBtwPrompt } from "./prompt-text.js";
 import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
 import { ingestTraeEvent } from "./adapters/trae-sessions.js";
 import { ingestGenericJsonlLine } from "./adapters/generic-jsonl-sessions.js";
@@ -21,6 +21,8 @@ import { t } from "./i18n.js";
 const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|last-prompt)"/;
 const CLAUDE_USER_TYPE_RE = /"type"\s*:\s*"user"/;
 const SIDECHAIN_TRUE_RE = /"isSidechain"\s*:\s*true/;
+const CLAUDE_CMD_HINT_RE = /(?:<command-name>\s*\\?\/?btw\s*<\/command-name>|<local-command-stdout>)/i;
+const LOCAL_CMD_STDOUT_RE = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i;
 
 function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
   if (!title || !sid) return;
@@ -192,18 +194,92 @@ export function roundsListFor(fc, sid = "") {
   return fc.rounds.list || [];
 }
 
-export function startRound(fc, ms, rawAsk, key = "", live = null, sid = live?.sid || "") {
+export function startRound(fc, ms, rawAsk, key = "", live = null, sid = live?.sid || "", opts = {}) {
   const bucket = roundsBucketFor(fc, sid);
   if (key && bucket.seen.has(key)) return bucket.list.length;
   if (key) bucket.seen.add(key);
-  const ask = cleanUserPrompt(rawAsk).replace(/\s+/g, " ").trim().slice(0, 1000);
+  const btw = parseBtwPrompt(rawAsk);
+  const isBtw = Boolean(opts.isBtw || btw.isBtw);
+  const btwOrigin = String(opts.btwOrigin || btw.origin || "");
+  const ask = normalizeMultiline(btw.isBtw ? btw.text : cleanUserPrompt(rawAsk)).slice(0, 1000);
   if (!ask) return bucket.list.length;
   const last = bucket.list[bucket.list.length - 1];
   if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return bucket.list.length;
-  bucket.list.push({ n: bucket.list.length + 1, at: ms, doneAt: 0, ask, said: "" });
+  bucket.list.push({
+    n: bucket.list.length + 1,
+    at: ms,
+    doneAt: 0,
+    ask,
+    said: "",
+    ...(isBtw ? { isBtw: true } : {}),
+    ...(btwOrigin ? { btwOrigin } : {}),
+  });
   // 新的一轮从空白开始：上一轮最后那句话不能漏进这一轮的结论里。
   if (live) live.lastText = "";
   return bucket.list.length;
+}
+
+export function recordSideBtw(fc, ms, rawText, key = "", btwOrigin = "slash-btw", extra = {}) {
+  const btw = parseBtwPrompt(rawText);
+  if (!btw.isBtw) return;
+  const ask = normalizeMultiline(btw.text).slice(0, 1000);
+  if (!ask) return;
+  const list = (fc.sideBtw ||= []);
+  if (key && list.some((x) => x.key === key)) return;
+  const last = list[list.length - 1];
+  if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return;
+  const item = { at: ms, ask, said: "", isBtw: true, btwOrigin: btw.origin || btwOrigin, ...(key ? { key } : {}) };
+  if (extra?.sid) item.sid = String(extra.sid);
+  if (extra?.parentSid) item.parentSid = String(extra.parentSid);
+  list.push(item);
+  if (list.length > 50) list.splice(0, list.length - 50);
+}
+
+export function finishSideBtw(fc, ms, rawReply, parentUuid = "", replyKey = "", sid = "") {
+  const said = normalizeMultiline(rawReply).slice(0, 1200);
+  const list = fc?.sideBtw;
+  if (!said || !Array.isArray(list) || !list.length) return false;
+  let target = null;
+  if (parentUuid) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].key === parentUuid || list[i].replyKey === parentUuid) { target = list[i]; break; }
+    }
+  }
+  if (!target) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const x = list[i];
+      if ((!sid || !x.sid || x.sid === sid) && !x.said && ms >= x.at - 1000 && ms - x.at <= 5 * 60 * 1000) {
+        target = x;
+        break;
+      }
+    }
+  }
+  if (!target) return false;
+  target.said = said;
+  if (replyKey) target.replyKey = replyKey;
+  return true;
+}
+
+function syncSideQuestionState(fc, sid, usage) {
+  if (!sid || !usage || fc.sub) return;
+  const isMulti = Boolean(fc.lives?.size || (fc.sid && fc.sid !== sid));
+  if (isMulti) return;
+  const rounds = roundsListFor(fc, sid);
+  const isAgyForkSide = fc.agent === "antigravity"
+    && typeof fc.firstStepIndex === "number"
+    && fc.firstStepIndex > 0
+    && !fc.hasToolCalls
+    && !fc.isSubagent
+    && rounds.length > 0
+    && rounds.length <= 3;
+  const isPureBtw = rounds.length > 0
+    && rounds.every((r) => r.isBtw)
+    && !fc.hasToolCalls;
+  const next = Boolean(isAgyForkSide || isPureBtw);
+  fc.isSideQuestion = next;
+  usage.markSideQuestion?.(sid, next);
+  const m = usage.meta?.get?.(sid);
+  if (m) m.isSideQuestion = next;
 }
 
 export function finishRound(fc, ms, said, isWait = false, sid = "") {
@@ -231,9 +307,21 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     if (typeof text === "string" && text.startsWith("<task-notification>") && qSid) usage.subNotice(qSid, text, Date.parse(q.timestamp) || 0);
     return;
   }
-  if (!CLAUDE_FAST_RE.test(line)) return;
+  const hasBtwCmd = CLAUDE_CMD_HINT_RE.test(line);
+  if (!CLAUDE_FAST_RE.test(line) && !hasBtwCmd) return;
   let d;
   try { d = JSON.parse(line); } catch { return; }
+  if (d.type === "system" && d.subtype === "local_command") {
+    const ms = Date.parse(d.timestamp);
+    const sid = d.sessionId || d.session_id || fc.sid;
+    if (ms && sid && !usage.stale(fc.agent, ms)) {
+      if (!fc.sid) fc.sid = sid;
+      recordSideBtw(fc, ms, d.content, d.uuid || String(ms), "slash-btw", { sid });
+      const outM = LOCAL_CMD_STDOUT_RE.exec(String(d.content || ""));
+      if (outM?.[1]?.trim()) finishSideBtw(fc, ms, outM[1], d.parentUuid || d.uuid || "", d.uuid || "", sid);
+    }
+    return;
+  }
   if (d.type === "custom-title" || d.type === "ai-title") {
     const title = d.type === "custom-title" ? d.customTitle : d.aiTitle;
     const sid = d.sessionId || d.session_id || fc.sid;
@@ -261,11 +349,18 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   v.title = usage.titles.get(sid) || fc.titles.get(sid) || v.title;
   v.cwd = effCwd; v.app = effApp;
   if (d.type === "assistant" && d.message) {
+    const c = d.message.content;
+    const texts = [];
+    if (d.isSidechain) {
+      for (const b of Array.isArray(c) ? c : []) if (b.type === "text" && b.text) texts.push(b.text);
+      if (texts.length) finishSideBtw(fc, ms, texts.join("\n\n"), d.parentUuid || "", d.uuid || "", sid);
+      return;
+    }
     const model = d.message.model && d.message.model !== "unknown" ? d.message.model : "";
     if (model) v.model = model;
-    const c = d.message.content;
     for (const b of Array.isArray(c) ? c : []) {
       if (b.type === "tool_use") {
+        fc.hasToolCalls = true;
         if (b.name === "TodoWrite" && Array.isArray(b.input && b.input.todos)) v.todo = todoOf(b.input.todos.map((t) => [t.status, t.activeForm || t.content]));
         else if (b.name === "TaskCreate" || b.name === "TaskUpdate") {
           const td = applyTaskTool(fc, b.name, b.input, b.id);
@@ -278,45 +373,53 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
     const stop = d.message.stop_reason;
     v.state = stop === "end_turn" || stop === "stop_sequence" ? "wait" : "run";
     if (v.state === "wait") v.step = "";
-    if (!d.isSidechain) {
-      finishRound(fc, ms, v.lastText, v.state === "wait", sid);
-      v.rounds = roundsListFor(fc, sid);
-      v.turns = v.rounds.length;
-    }
-    if (!d.isSidechain) {
-      const msgUsage = extractClaudeMessageUsage(d);
-      const msgModel = (msgUsage?.model || (d.message.model && d.message.model !== "unknown" ? d.message.model : "")) || v.model || "";
-      recordMsgUsage(usage, fc, sid, {
-        id: msgUsage ? msgUsage.id : "",
-        key,
-        proj: s.proj,
-        msgModel,
-        out: msgUsage ? msgUsage.out : 0,
-        fresh: msgUsage ? msgUsage.fresh : 0,
-        cached: msgUsage ? msgUsage.cached : 0,
-        ms,
-        s,
-        v,
-        app: effApp,
-      });
-    }
-  } else if (d.type === "user" && !d.isSidechain) {
+    finishRound(fc, ms, v.lastText, v.state === "wait", sid);
+    v.rounds = roundsListFor(fc, sid);
+    v.turns = v.rounds.length;
+    syncSideQuestionState(fc, sid, usage);
+    const msgUsage = extractClaudeMessageUsage(d);
+    const msgModel = (msgUsage?.model || (d.message.model && d.message.model !== "unknown" ? d.message.model : "")) || v.model || "";
+    recordMsgUsage(usage, fc, sid, {
+      id: msgUsage ? msgUsage.id : "",
+      key,
+      proj: s.proj,
+      msgModel,
+      out: msgUsage ? msgUsage.out : 0,
+      fresh: msgUsage ? msgUsage.fresh : 0,
+      cached: msgUsage ? msgUsage.cached : 0,
+      ms,
+      s,
+      v,
+      app: effApp,
+    });
+  } else if (d.type === "user") {
     const c = d.message && d.message.content;
-    const text = cleanUserPrompt(typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b.type === "text").map((b) => b.text).join("") : "");
+    const rawText = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b.type === "text").map((b) => b.text).join("") : "";
+    const outM = LOCAL_CMD_STDOUT_RE.exec(rawText);
+    if (outM?.[1]?.trim()) finishSideBtw(fc, ms, outM[1], d.parentUuid || "", d.uuid || "", sid);
+    const btw = parseBtwPrompt(rawText);
+    const text = btw.text;
+    if (d.isSidechain) {
+      if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && btw.isBtw && text) {
+        recordSideBtw(fc, ms, rawText, d.uuid || String(ms), btw.origin || "slash-btw", { sid });
+      }
+      return;
+    }
     if (fc.agent === "claude" && /^\[Request interrupted/.test(text)) {
       const meta = usage.meta.get(sid);
       if (ms >= v.at) { v.state = "wait"; v.step = ""; }
       if (meta && ms >= meta.lastAt) usage.noteMeta(fc, sid, { lastAt: ms, state: "wait", step: "" });
       return;
     }
-    if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && isPromptText(text)) {
+    if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && isPromptText(rawText)) {
       day.prompts++;
-      startRound(fc, ms, text, d.uuid || String(ms), v, sid);
+      startRound(fc, ms, rawText, d.uuid || String(ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.rounds = roundsListFor(fc, sid);
       v.turns = v.rounds.length;
       if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
       v.state = "run";
       usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: effCwd, app: effApp, lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: v.state, todo: v.todo, turns: v.turns, rounds: v.rounds });
+      syncSideQuestionState(fc, sid, usage);
     }
   }
 }
@@ -376,10 +479,12 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   }
   if (d.type === "response_item") {
     if (p.type === "message" && p.role === "user") {
-      const text = cleanUserPrompt((Array.isArray(p.content) ? p.content : []).filter((b) => b && b.type === "input_text").map((b) => b.text || "").join(""));
-      if (text && isPromptText(text)) {
+      const rawText = (Array.isArray(p.content) ? p.content : []).filter((b) => b && b.type === "input_text").map((b) => b.text || "").join("");
+      const btw = parseBtwPrompt(rawText);
+      const text = btw.text;
+      if (text && isPromptText(rawText)) {
         day.prompts++;
-        startRound(fc, ms, text, String(ms), v);
+        startRound(fc, ms, rawText, String(ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
         v.turns = fc.rounds ? fc.rounds.list.length : 0;
         v.rounds = fc.rounds ? fc.rounds.list : [];
         if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
@@ -390,6 +495,7 @@ export function ingestCodexLine(ctx, line, fc, touched) {
       if (text) v.lastText = text;
     }
     if (p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call") {
+      fc.hasToolCalls = true;
       let a = {};
       try { a = typeof p.arguments === "string" ? JSON.parse(p.arguments) : p.arguments || p.action || {}; } catch { /* not JSON */ }
       v.step = stepText(p.name || p.type, a);
@@ -416,6 +522,7 @@ export function ingestCodexLine(ctx, line, fc, touched) {
       app: fc.app,
       includeErr: !tokMsg,
     });
+    syncSideQuestionState(fc, sid, usage);
   }
 }
 
@@ -452,10 +559,11 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
     }
     if (d.role === "user") {
       const raw = (Array.isArray(d.content) ? d.content : []).filter((b) => b && (b.type === "input_text" || b.type === "text")).map((b) => b.text || "").join("\n");
-      const text = cleanUserPrompt(raw);
-      if (isPromptText(text)) {
+      const btw = parseBtwPrompt(raw);
+      const text = btw.text;
+      if (isPromptText(raw)) {
         day.prompts++;
-        startRound(fc, ms, text, d.id || String(ms), v);
+        startRound(fc, ms, raw, d.id || String(ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
         if (!v.title) {
           const t0 = text.replace(/\s+/g, " ").trim().slice(0, 80);
           if (t0) v.title = t0;
@@ -469,6 +577,7 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
     v.state = "run";
     if (!v.step) v.step = t("思考中…");
   } else if (d.type === "function_call") {
+    fc.hasToolCalls = true;
     v.state = "run";
     let a = {};
     try { a = typeof d.arguments === "string" ? JSON.parse(d.arguments) : d.arguments || {}; } catch { /* not JSON */ }
@@ -494,6 +603,7 @@ export function ingestWorkbuddyLine(ctx, line, fc, touched) {
     v,
     app: wbApp,
   });
+  syncSideQuestionState(fc, fc.sid, usage);
 }
 
 // ---- Antigravity ----
@@ -529,6 +639,7 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   let d;
   try { d = JSON.parse(line); } catch { return; }
   const sid = fc.sid;
+  if (fc.firstStepIndex == null && typeof d.step_index === "number") fc.firstStepIndex = d.step_index;
   if (d.type === "SYSTEM_MESSAGE") {
     if (d.step_index === 0 || (d.step_index == null && !fc.seenUserInput)) {
       const mSender = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(String(d.content || ""));
@@ -545,6 +656,11 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     }
     return;
   }
+  if (d.type === "GENERIC") {
+    fc.hasToolCalls = true;
+    syncSideQuestionState(fc, sid, usage);
+    return;
+  }
   const ms = Date.parse(d.created_at);
   if (!ms || usage.stale("antigravity", ms)) return;
   if (d.type === "USER_INPUT") {
@@ -552,7 +668,8 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     const raw = String(d.content || "");
     const mMod = /Model Selection` from `[^`]*` to `([^`]+)`/.exec(raw);
     if (mMod) fc.model = mMod[1];
-    const text = cleanUserPrompt(raw);
+    const btw = parseBtwPrompt(raw);
+    const text = btw.text;
     if (!fc.cwd || fc.cwd === "~") {
       const promptPath = extractAntigravityPromptPath(text);
       const inferred = promptPath ? ctx.inferWorkspaceRoot(promptPath) : "";
@@ -564,9 +681,9 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     const { day, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd || "~", "antigravity");
     const v = usage.liveOf(fc, sid, ms);
     v.cwd = fc.cwd || "~"; v.app = "antigravity";
-    if (text && isPromptText(text)) {
+    if (text && isPromptText(raw)) {
       day.prompts++;
-      startRound(fc, ms, text, String(d.step_index ?? ms), v);
+      startRound(fc, ms, raw, String(d.step_index ?? ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
       if (!v.title) {
@@ -578,6 +695,7 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     v.title = usage.titles.get(sid) || v.title;
     v.state = "run"; v.step = "";
     usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: v.cwd, app: "antigravity", model: fc.model || v.model || "antigravity", lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: v.state, step: v.step, todo: v.todo, turns: v.turns, rounds: v.rounds });
+    syncSideQuestionState(fc, sid, usage);
     return;
   }
   if (d.type !== "PLANNER_RESPONSE" && d.status !== "ERROR") return;
@@ -588,6 +706,7 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   if (d.type === "PLANNER_RESPONSE") {
     const tools = Array.isArray(d.tool_calls) ? d.tool_calls : [];
     if (tools.length) {
+      fc.hasToolCalls = true;
       v.state = "run";
       for (const tc of tools) {
         const inp = unquoteArgs(tc.args);
@@ -637,6 +756,7 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     fallbackModel: "antigravity",
     includeErr: true,
   });
+  syncSideQuestionState(fc, sid, usage);
 }
 
 // ---- DeepSeek Harness ----
@@ -676,31 +796,38 @@ export function ingestDshLine(ctx, line, fc, touched) {
     // DSH writes its own bookkeeping as user-role messages (time context, skill
     // catalogue, …). Only what the person typed is a prompt.
     const kind = data.source && data.source.kind;
+    const btw = parseBtwPrompt(text);
     if (isPromptText(text) && (!kind || kind === "user")) {
       day.prompts++;
-      startRound(fc, ms, text, String(d.seq ?? ms), v);
+      startRound(fc, ms, text, String(d.seq ?? ms), v, "", { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.turns = fc.rounds ? fc.rounds.list.length : 0;
       v.rounds = fc.rounds ? fc.rounds.list : [];
-      if (s.text.length < 300) s.text += (s.text ? " / " : "") + text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
+      if (s.text.length < 300) s.text += (s.text ? " / " : "") + btw.text.replace(/\s+/g, " ").slice(0, 300 - s.text.length);
       v.state = "run";
       usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: "dsh", lastAt: Math.max(ms, usage.meta.get(sid)?.lastAt || 0), state: "run", turns: v.turns, rounds: v.rounds });
+      syncSideQuestionState(fc, sid, usage);
     }
   } else if (typ === "turn/start") {
     v.state = "run"; v.err = "";
   } else if (typ === "step/start") {
     v.state = "run";
   } else if (typ === "tool/call") {
+    fc.hasToolCalls = true;
     v.state = "run";
     let a = {};
     try { a = typeof data.arguments === "string" ? JSON.parse(data.arguments) : data.arguments || {}; } catch { /* not JSON */ }
     v.step = stepText(data.name, a);
+    syncSideQuestionState(fc, sid, usage);
   } else if (typ === "assistant/message") {
     v.state = "run";
     const msg = data.message || {};
     const content = msg.content || [];
     for (const b of Array.isArray(content) ? content : []) {
       if (b.type === "text" && b.text) v.lastText = b.text;
-      if (b.type === "tool-call" || b.type === "tool_use") v.step = stepText(b.name, b.arguments || b.input);
+      if (b.type === "tool-call" || b.type === "tool_use") {
+        fc.hasToolCalls = true;
+        v.step = stepText(b.name, b.arguments || b.input);
+      }
     }
     finishRound(fc, ms, v.lastText, false);
     v.turns = fc.rounds ? fc.rounds.list.length : 0;
@@ -722,6 +849,7 @@ export function ingestDshLine(ctx, line, fc, touched) {
       v,
       app: "dsh",
     });
+    syncSideQuestionState(fc, sid, usage);
   } else if (typ === "turn/end") {
     const reason = data.reason || {};
     const isChild = !!(fc.parentSid || fc.isSubagent);
@@ -743,6 +871,7 @@ export function ingestDshLine(ctx, line, fc, touched) {
     v.rounds = fc.rounds ? fc.rounds.list : [];
     const meta = usage.meta.get(sid) || {};
     usage.noteMeta(fc, sid, { title: v.title, text: s.text, cwd: fc.cwd, app: "dsh", model: v.model || meta.model, state: v.state, step: "", err: v.err, turns: v.turns, rounds: v.rounds, lastAt: Math.max(ms, meta.lastAt || 0) });
+    syncSideQuestionState(fc, sid, usage);
   }
 }
 

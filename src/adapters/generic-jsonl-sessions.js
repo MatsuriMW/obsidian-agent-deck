@@ -7,7 +7,7 @@ import path from "node:path";
 import { decompress } from "fzstd";
 import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../platform.js";
 import { querySqliteRows } from "../sqlite.js";
-import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
 import { t } from "../i18n.js";
 import {
   defaultCustomTrackingDir,
@@ -268,10 +268,11 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
     : (fc.rounds && (!fc.roundsSid || fc.roundsSid === sid) ? fc.rounds.list : []));
 
   if (rec.kind === "user") {
-    const ask = cleanUserPrompt(rec.text);
-    if (isPromptText(ask)) {
+    const btw = parseBtwPrompt(rec.text);
+    const ask = btw.text;
+    if (isPromptText(rec.text)) {
       day.prompts++;
-      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v, sid);
+      startRound(fc, rec.ms, rec.text, rec.id || String(rec.ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.rounds = roundsForSid();
       v.turns = v.rounds.length;
       const oneLine = ask.replace(/\s+/g, " ").trim();
@@ -281,6 +282,7 @@ export function ingestGenericJsonlLine(ctx, line, fc, touched) {
     v.err = "";
     v.step = rec.step || "";
   } else if (rec.kind === "tool") {
+    fc.hasToolCalls = true;
     if (rec.isFailure) {
       v.state = rec.explicitState || "error";
       v.err = String(rec.errorText || "tool error").slice(0, 120);

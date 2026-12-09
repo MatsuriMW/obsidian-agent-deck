@@ -1,4 +1,4 @@
-/* Agent Deck 1.21.2 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.22.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -6904,6 +6904,49 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--ad-muted);
+}
+.ad-conversation .ad-conv-btw-slot:empty {
+  display: none;
+}
+.ad-conversation .ad-conv-btw {
+  margin-top: 10px;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-radius-sm);
+  background: var(--ad-surface);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.ad-conversation .ad-conv-btw > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-normal);
+  user-select: none;
+}
+.ad-conversation .ad-conv-btw__list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: text;
+}
+.ad-conversation .ad-conv-btw__item {
+  border-top: 1px solid var(--ad-line);
+  padding-top: 6px;
+}
+.ad-conversation .ad-conv-btw__q {
+  font-weight: 500;
+  color: var(--text-normal);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ad-conversation .ad-conv-btw__a,
+.ad-conversation .ad-conv-btw__empty {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .ad-conversation .ad-conversation__messages {
   max-height: 52vh;

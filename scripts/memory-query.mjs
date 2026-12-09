@@ -1620,6 +1620,7 @@ var MEMORY_LOG_FILE = "log.md";
 var MEMORY_RULES_FILE = "\u63D0\u53D6\u89C4\u5219.md";
 var MEMORY_PROFILE_FILE = "\u5E38\u9A7B\u753B\u50CF.md";
 var MEMORY_PUBLISHED_FILE = "_published.md";
+var MEMORY_BTW_FEED_FILE = "_btw-feed.md";
 var MEMORY_ARCHIVE_SUBDIR = "archive";
 var MEMORY_RULES_TEMPLATE = [
   "# Dreaming \u8BB0\u5FC6\u63D0\u53D6\u89C4\u5219",
@@ -1638,7 +1639,7 @@ var MEMORY_RULES_TEMPLATE = [
 ].join("\n");
 function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
-  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE;
+  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE || base === MEMORY_BTW_FEED_FILE;
 }
 var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
 var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };

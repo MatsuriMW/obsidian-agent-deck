@@ -75,7 +75,7 @@ export class SessionTitleManager {
     if (!canRunSilently(cfg, this.detect)) return;
 
     for (const s of sessions) {
-      if (!s?.sid || s.clientTitle || this.cachedTitle(s.sid) || this.queued.has(s.sid)) continue;
+      if (!s?.sid || s.clientTitle || s.isSideQuestion || s.isSubagent || this.cachedTitle(s.sid) || this.queued.has(s.sid)) continue;
       if ((this.attempted.get(s.sid) || 0) > now) continue;
       const ask = cleanUserPrompt(s.rounds?.[0]?.ask || s.text || "").trim();
       if (ask.length < 8 && !String(s.lastText || "").trim()) continue;

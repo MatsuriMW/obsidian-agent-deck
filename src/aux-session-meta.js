@@ -286,6 +286,59 @@ export function applyCodexTitles(usage) {
   }
 }
 
+export function parseAntigravityParentRefHex(hex, selfSid = "", knownSids = null) {
+  const clean = String(hex || "").trim();
+  if (!clean) return "";
+  let buf;
+  try { buf = Buffer.from(clean, "hex"); } catch { return ""; }
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  for (let i = 0; i + 38 <= buf.length; i++) {
+    if (buf[i] === 0x32 && buf[i + 1] === 0x24) {
+      const cand = buf.subarray(i + 2, i + 38).toString("utf8");
+      if (uuidRe.test(cand) && cand !== selfSid) return cand;
+    }
+  }
+  const all = buf.toString("utf8").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) || [];
+  const filtered = all.filter((id) => id && id !== selfSid);
+  if (!filtered.length) return "";
+  if (knownSids?.size) {
+    const known = filtered.find((id) => knownSids.has(id));
+    if (known) return known;
+  }
+  return filtered[filtered.length - 1];
+}
+
+async function readAntigravitySideParents(usage) {
+  const sideSids = usage.sideQuestionSids;
+  if (!sideSids?.size) return;
+  const cache = (usage._agySideParentCache ||= new Map());
+  const convDirs = [
+    path.join(home(), ".gemini", "antigravity", "conversations"),
+    path.join(home(), ".gemini", "antigravity-cli", "conversations"),
+  ];
+  for (const sid of sideSids) {
+    const m = usage.meta.get(sid);
+    if (!m || m.agent !== "antigravity" || m.sideParentSid) continue;
+    if (cache.has(sid)) {
+      const cached = cache.get(sid);
+      if (cached) m.sideParentSid = cached;
+      continue;
+    }
+    let parentSid = "";
+    for (const dir of convDirs) {
+      const dbPath = path.join(dir, `${sid}.db`);
+      try {
+        await fsp.access(dbPath);
+        const rows = await querySqliteRows(dbPath, "SELECT hex(data) AS h FROM parent_references LIMIT 1");
+        const found = parseAntigravityParentRefHex(rows?.[0]?.h, sid, usage.meta);
+        if (found) { parentSid = found; break; }
+      } catch { /* missing db or table */ }
+    }
+    cache.set(sid, parentSid);
+    if (parentSid) m.sideParentSid = parentSid;
+  }
+}
+
 export async function readCodexArchived(usage, { force = false } = {}) {
   const dirArchived = new Set();
   const codex = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, home()) : path.join(home(), ".codex");
@@ -374,7 +427,8 @@ export async function readCodexArchived(usage, { force = false } = {}) {
     const wbRowsTask = querySqliteRows(wbDb, "SELECT id, coalesce(nullif(custom_title,''), title, '') AS title, coalesce(cwd,'') AS cwd, coalesce(model,'') AS model, coalesce(group_title,'') AS groupTitle, coalesce(status,'') AS status, case when coalesce(custom_title,'') != '' then 1 else 0 end AS isCustom FROM sessions");
     const dshTask = fsp.readFile(path.join(home(), ".dsh/storages/workspace.json"), "utf8").then((s) => JSON.parse(s)).catch(() => null);
     const agyTask = readAntigravityAnnotations(usage, { force });
-    const [codexRes, wbArch, wbRows, ws, agyRes] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask, agyTask]);
+    const agyParentTask = readAntigravitySideParents(usage);
+    const [codexRes, wbArch, wbRows, ws, agyRes] = await Promise.all([codexTask, wbArchTask, wbRowsTask, dshTask, agyTask, agyParentTask]);
     for (const id of codexRes.archived) db.add(id);
     usage._codexDbTitles = new Map();
     for (const entry of codexRes.titles) {

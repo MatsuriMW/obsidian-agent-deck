@@ -10,6 +10,7 @@
       "aiRecordGroups",
       "applyCommand",
       "delegate",
+      "getRecentQuestions",
       "getSessions",
       "getSnapshot",
       "isLocalTrackingEnabled",

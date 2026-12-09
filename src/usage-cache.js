@@ -15,7 +15,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 38;
+export const USAGE_CACHE_VERSION = 40;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -34,6 +34,10 @@ export function packFile(f) {
   };
   if (f.remoteHost) out.rh = f.remoteHost;
   if (f.isSubagent) out.isSub = 1;
+  if (typeof f.firstStepIndex === "number") out.fsi = f.firstStepIndex;
+  if (f.hasToolCalls) out.htc = 1;
+  if (f.isSideQuestion) out.isSq = 1;
+  if (Array.isArray(f.sideBtw) && f.sideBtw.length) out.sb = f.sideBtw;
   if (f.zOff) { out.zo = f.zOff; out.zh = f.zHead; out.zc = f.zCarry || ""; }
   if (f.tot) out.tot = f.tot;
   if (f.tasks) out.tasks = { seq: f.tasks.seq, seen: [...f.tasks.seen], map: [...f.tasks.map] };
@@ -54,6 +58,10 @@ export function unpackFile(o) {
     days: new Map((o.d || []).map(([key, day]) => [key, unpackDay(day)])), msgs: new Map(o.ms || []), titles: new Map(o.tm || []),
     live: o.live || null, lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls) : null,
     zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
+    firstStepIndex: typeof o.fsi === "number" ? o.fsi : null,
+    hasToolCalls: !!o.htc,
+    isSideQuestion: !!o.isSq,
+    sideBtw: Array.isArray(o.sb) ? o.sb : null,
     remoteHost: o.rh || "",
     metaRead: !!o.mr, zOff: o.zo || 0, zHead: o.zh || "", zCarry: o.zc || "",
     tot: o.tot || null,
@@ -74,6 +82,7 @@ function hydrateUsageFromParsed(usage, data) {
   usage.files = new Map();
   usage.meta = new Map();
   usage.subagentSids = new Set();
+  usage.sideQuestionSids = new Set();
   let prunedLegacy = false;
   const droppedSids = new Set();
   for (const entry of data.files) {
@@ -93,6 +102,9 @@ function hydrateUsageFromParsed(usage, data) {
     usage.files.set(fc.path, fc);
     if (!fc.sub && fc.sid && (fc.isSubagent || (fc.parentSid && fc.parentSid !== fc.sid))) {
       usage.subagentSids.add(fc.sid);
+    }
+    if (!fc.sub && fc.sid && fc.isSideQuestion) {
+      usage.sideQuestionSids.add(fc.sid);
     }
   }
   if (Array.isArray(data.meta)) {
@@ -125,6 +137,9 @@ function hydrateUsageFromParsed(usage, data) {
   for (const m of usage.meta.values()) {
     if (m?.sid && (m.isSubagent || (m.parentSid && m.parentSid !== m.sid))) {
       usage.subagentSids.add(m.sid);
+    }
+    if (m?.sid && m.isSideQuestion) {
+      usage.sideQuestionSids.add(m.sid);
     }
     if (m?.clientTitle && m.sid) {
       usage.clientTitles.add(m.sid);

@@ -21,6 +21,7 @@ function serializeMetaMaps(usage) {
     archived: [...(usage.archived || [])],
     archivedClaude: [...(usage.archivedClaude || [])],
     subagentSids: [...(usage.subagentSids || [])],
+    sideQuestionSids: [...(usage.sideQuestionSids || [])],
     cursorParents: [...(usage.cursorParents || [])],
     delegatedOwners: [...(usage.delegatedOwners || new Map()).entries()].map(([sid, owners]) => [
       sid,

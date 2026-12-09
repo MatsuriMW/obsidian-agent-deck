@@ -3,6 +3,7 @@ import { canContinueSession } from "./agent-registry.js";
 import { isAllowPermissionOption, pickPermissionOption } from "./delegation-runners.js";
 import { Modal, Notice, MarkdownRenderer, Component } from "obsidian";
 import { readConversation, archiveConversation, conversationTitle } from "./conversation.js";
+import { buildSessionBtwList } from "./recent-questions.js";
 import { AGENTS } from "./constants.js";
 import { remoteHostLabel } from "./remote-ssh-config.js";
 import { agentIcon, setLucide } from "./icons.js";
@@ -85,6 +86,7 @@ export class ConversationModal extends Modal {
         : t("保存用户消息与回复正文；会话可继续，任务状态不受影响。工具结果、内部推理和附件不包含在内。"),
     });
 
+    this.btwEl = el.createDiv({ cls: "ad-conv-btw-slot" });
     this.messagesEl = el.createDiv({ cls: "ad-conversation__messages" });
 
     const foot = el.createDiv({ cls: "ad-conv-foot" });
@@ -106,6 +108,7 @@ export class ConversationModal extends Modal {
     this.loading = true;
     try {
       const messages = await readConversation(this.plugin, this.session, this.cache);
+      const btwList = buildSessionBtwList(this.plugin, this.session);
       if (this.titleEl && messages.length) {
         const cur = this.titleEl.textContent || "";
         const generic = `${String(this.session.agent || "Agent").trim()} 对话`;
@@ -117,14 +120,17 @@ export class ConversationModal extends Modal {
       const job = Object.values(resolveKernelContext(this.plugin).delegation.jobs).find((j) => j.agent === this.session.agent && j.sessionId === (this.session.sid || this.session.sessionId));
       const liveTail = job?.state === "running" && job.lastText ? (resolveKernelContext(this.plugin).delegation.delegator.runners.get(job.id)?.assistantText || job.lastText) : "";
       const jobSig = `${job?.state || ""}|${job?.error || ""}`;
-      if (!liveTail && messages === this._lastMsgsRef && jobSig === this._lastJobSig && !this._lastHadLiveTail) return;
+      const btwSig = JSON.stringify(btwList);
+      if (!liveTail && messages === this._lastMsgsRef && jobSig === this._lastJobSig && btwSig === this._lastBtwSig && !this._lastHadLiveTail) return;
       if (liveTail) messages.push({ role: "assistant", text: liveTail });
       this._lastMsgsRef = messages;
       this._lastJobSig = jobSig;
+      this._lastBtwSig = btwSig;
       this._lastHadLiveTail = !!liveTail;
-      const signature = JSON.stringify([messages, job?.state, job?.error]);
+      const signature = JSON.stringify([messages, job?.state, job?.error, btwList]);
       if (this.closed || signature === this.signature) return;
       this.signature = signature;
+      this.renderBtwList(btwList);
       this.renderComponent?.unload();
       this.renderComponent = new Component(); this.renderComponent.load();
       this.messagesEl.empty();
@@ -162,6 +168,22 @@ export class ConversationModal extends Modal {
       }
     } catch (e) { if (!this.closed) this.messagesEl.empty(), this.messagesEl.createDiv({ cls: "ad-conv-status is-error", text: t("读取失败：{error}", { error: e.message }) }); }
     finally { this.loading = false; }
+  }
+  renderBtwList(btwList) {
+    if (!this.btwEl) return;
+    const wasOpen = Boolean(this.btwEl.querySelector("details")?.open);
+    this.btwEl.empty();
+    if (!Array.isArray(btwList) || !btwList.length) return;
+    const det = this.btwEl.createEl("details", { cls: "ad-conv-btw" });
+    if (wasOpen) det.open = true;
+    det.createEl("summary", { text: t("本会话旁问 /btw（{count}）", { count: btwList.length }) });
+    const list = det.createDiv({ cls: "ad-conv-btw__list" });
+    for (const item of btwList) {
+      const row = list.createDiv({ cls: "ad-conv-btw__item" });
+      row.createDiv({ cls: "ad-conv-btw__q", text: item.ask });
+      if (item.said) row.createDiv({ cls: "ad-conv-btw__a", text: item.said });
+      else row.createDiv({ cls: "ad-conv-btw__empty", text: t("（客户端未记录回答）") });
+    }
   }
   renderTools(parent, tools) {
     const wrap = parent.createDiv({ cls: "ad-tool-timeline" });

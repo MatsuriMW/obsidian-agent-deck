@@ -323,7 +323,7 @@ export class JournalSync {
     }
     const daySt = (this.cfg.autoLogState && this.cfg.autoLogState[dayKeyToday(this.cfg)]) || {};
     for (const [sid, rec] of Object.entries(daySt)) {
-      if (!rec || rec.skip || rec.gone || this.usage?.isSubagentSession?.(sid)) continue;
+      if (!rec || rec.skip || rec.gone || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
       const selfAgent = rec.agent || this.usage?.meta?.get?.(sid)?.agent || "";
       if (isDelegatedSession(this.usage, sid, selfAgent)) continue;
       if ((rec.blockId && text.includes(`^${rec.blockId}`)) || (rec.key && J.findTask(text, rec.key, rec.blockId, sid))) {
@@ -523,7 +523,7 @@ export class JournalSync {
     const inspectBucket = (dayBucket, isToday) => {
       if (!dayBucket || typeof dayBucket !== "object") return;
       for (const [sid, rec] of Object.entries(dayBucket)) {
-        if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid)) continue;
+        if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
         const m = this.usage.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";

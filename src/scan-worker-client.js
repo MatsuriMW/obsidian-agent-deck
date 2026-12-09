@@ -27,6 +27,7 @@ export function applyScanDelta(usage, delta) {
   usage.archived = new Set(delta.archived || []);
   usage.archivedClaude = new Set(delta.archivedClaude || []);
   usage.subagentSids = new Set(delta.subagentSids || []);
+  usage.sideQuestionSids = new Set(delta.sideQuestionSids || []);
   usage.cursorParents = new Map(delta.cursorParents || []);
   usage.titles = new Map(delta.titles || []);
   usage.claudeLogActivity = new Map(delta.claudeLogActivity || []);

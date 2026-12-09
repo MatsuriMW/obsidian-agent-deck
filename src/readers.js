@@ -16,6 +16,8 @@ import {
   applyTaskTool,
   startRound,
   finishRound,
+  recordSideBtw,
+  finishSideBtw,
   ingestAgentLine,
   ingestClaudeLine,
   ingestCodexLine,
@@ -24,6 +26,7 @@ import {
   ingestDshLine,
   ingestCursorLine,
 } from "./agent-ingestors.js";
+import { parseBtwPrompt } from "./prompt-text.js";
 import {
   cursorEventsDir,
   cursorHooksStatus,
@@ -205,6 +208,7 @@ export class AgentUsage {
     this.subs = new Map();           // sid -> Map(agentId -> subagent record)
     this.cursorParents = new Map();  // childSid -> parentSid (Cursor hooks)
     this.subagentSids = new Set();   // sids known to be subagents/child sessions
+    this.sideQuestionSids = new Set(); // sids known to be standalone /btw side-Q&A sessions
     this.wbMeta = new Map();         // WorkBuddy db session metadata
     this.delegatedOwners = new Map(); // underlying provider sid -> Map<ownerAgent, ownerSid>
     this.sideAt = 0;
@@ -759,6 +763,19 @@ export class AgentUsage {
     }
   }
 
+  markSideQuestion(sid, isSide = true) {
+    if (!sid) return;
+    const set = (this.sideQuestionSids ||= new Set());
+    if (isSide) set.add(sid);
+    else set.delete(sid);
+  }
+
+  isSideQuestionSession(sid) {
+    if (!sid) return false;
+    if (this.sideQuestionSids?.has(sid)) return true;
+    return Boolean(this.meta.get(sid)?.isSideQuestion);
+  }
+
   noteMeta(fc, sid, patch) {
     let m = this.meta.get(sid);
     if (!m) this.meta.set(sid, m = { sid, agent: fc.agent, title: "", text: "", cwd: fc.cwd || "", app: fc.app || "", model: "", lastAt: 0, out: 0, fresh: 0, cached: 0, calls: 0, segs: [], state: "idle", step: "", todo: null, err: "", lastText: "", archived: this.archived.has(sid) || this.archivedClaude.has(sid) });
@@ -768,6 +785,12 @@ export class AgentUsage {
     if (!fc?.sub && fc?.parentSid && fc.parentSid !== sid && !m.parentSid) m.parentSid = fc.parentSid;
     if ((!fc?.sub && fc?.isSubagent) || patch?.isSubagent) m.isSubagent = true;
     this.markSubagent(sid, m.parentSid, Boolean(m.isSubagent));
+    if (patch && "isSideQuestion" in patch) {
+      m.isSideQuestion = Boolean(patch.isSideQuestion);
+    } else if (!fc?.sub && typeof fc?.isSideQuestion === "boolean" && !fc?.lives?.size) {
+      m.isSideQuestion = fc.isSideQuestion;
+    }
+    if ("isSideQuestion" in m) this.markSideQuestion(sid, Boolean(m.isSideQuestion));
     if (this.titles.has(sid) && (this.customTitles.has(sid) || !m.customTitle)) {
       m.title = this.titles.get(sid);
       m.clientTitle = this.clientTitles.has(sid) || Boolean(m.clientTitle);
@@ -815,6 +838,7 @@ export class AgentUsage {
       fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
       fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
       fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
+      fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
       if (wasCompressed) this.dirty = true;
     }
     fc.mtime = st.mtimeMs;
@@ -922,7 +946,14 @@ export class AgentUsage {
     r.at = ms;
     if (r.end && ms > r.endAt) r.end = "";
     const c = d.message && d.message.content;
-    if (d.type === "user") { if (!r.end && !r.handed) r.state = "run"; return; }
+    if (d.type === "user") {
+      if (!r.end && !r.handed) r.state = "run";
+      const rawText = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b && b.type === "text").map((b) => b.text || "").join("") : "";
+      if (rawText && !(Array.isArray(c) && c.some((b) => b && b.type === "tool_result")) && parseBtwPrompt(rawText).isBtw) {
+        recordSideBtw(fc, ms, rawText, d.uuid || String(ms), "sidechain", { sid: fc.sub || fc.sid || "", parentSid: fc.parentSid || "" });
+      }
+      return;
+    }
     const stop = d.message && d.message.stop_reason;
     const tools = (Array.isArray(c) ? c : []).filter((b) => b && b.type === "tool_use");
     if (tools.length) r.handed = tools.some((b) => b.name === "SubagentHandback");
@@ -932,6 +963,7 @@ export class AgentUsage {
     const said = (Array.isArray(c) ? c : []).filter((b) => b && b.type === "text").map((b) => b.text || "").join("\n").trim();
     if (hb && hb.input) r.last = String(hb.input.message || hb.input.report || hb.input.result || "");
     else if (said && !r.handed) r.last = said;
+    if (said && fc.sideBtw?.length) finishSideBtw(fc, ms, said, d.parentUuid || "", d.uuid || "", fc.sub || fc.sid || "");
     const u = d.message && d.message.usage;
     if (u && d.message.id) r.tok.set(d.message.id, (u.output_tokens || 0) + (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0));
   }
@@ -984,6 +1016,7 @@ export class AgentUsage {
         this._subtractFileMsgMeta(fc);
         fc.offset = 0; fc.zstd = true; fc._streamSidSet = false;
         fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
+        fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
       }
       if (this.files.get(p) !== fc) return;
       fc.mtime = used === raw.length ? st.mtimeMs : 0;

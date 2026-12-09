@@ -65,6 +65,8 @@ export default {
     "No transcript yet. Scan local sessions first, then refresh.",
   "用户": "User",
   "本轮失败：{error}": "This turn failed: {error}",
+  "本会话旁问 /btw（{count}）": "Session /btw side questions ({count})",
+  "（客户端未记录回答）": "(Client did not record an answer)",
   "等待工具权限确认…": "Waiting for tool permission…",
   "正在回复…": "Replying…",
   "读取失败：{error}": "Could not read: {error}",

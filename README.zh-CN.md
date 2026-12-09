@@ -77,6 +77,7 @@ Agent Deck 把散落在各个客户端的 AI 会话收拢到 Obsidian，让 **Ma
 - **SSH 远端服务器追踪（只读）**：复用本机 `~/.ssh/config` 与 `ssh-agent` 免密增量同步远端 **Claude Code、Codex、OpenCode、Antigravity、Gemini CLI、Hermes、Kimi CLI、DeepSeek Harness（DSH）** 8 款 CLI 日志（OpenCode / Hermes 采用远端 `sqlite3 .backup` WAL 安全快照），缓存至本机 `~/.agent-deck/remote-cache/`；侧栏支持按主机筛选并以 `<主机名>:<项目名>` 自动区分同目录项目，支持插件内只读对话回放与归档。
 - **按项目看现在**：侧栏「现在」默认按工作区项目收拢活跃会话，也可以按状态（等你 / 待认领 / 在跑 / 异常）或直接平铺成列表；「最近的会话」支持 7 / 30 / 120 天切换，并按 Agent 或项目叠放。
 - **状态一眼可见**：区分运行中、等待回复、需要确认、到达限额、暂停、出错与已完成；子代理会话缩进跟在母会话下面，点卡片即可切回对应客户端或终端标签。
+- **`/btw` 旁问识别隔离与原文抽屉**：自动识别字面 `/btw`、Claude XML / sidechain / `<local-command-stdout>` / 子代理回答、DSH 旁问与 Antigravity 分叉旁问（经 `parent_references` 关联母会话）；纯旁问不再污染任务列表、自动日记、同步与 LLM 标题队列（Token 与活跃时长照常计入），并在主会话原文弹窗内以可折叠抽屉就近展示。
 - **原生会话名称同步与零依赖读取**：跨客户端统一优先同步本地原生会话标题与重命名（如 Codex、Claude、Cursor 等），不被首句摘要或泛化占位词覆写；基于 Obsidian 内置 `node:sqlite` 只读解析本地库，Windows 与 macOS 均无需额外安装 `sqlite3`。
 - **主力与搜索**：最多设三个主力 Agent（读全部历史，其余只读当天），也可以按标题、项目、模型或正文搜索所有本地会话。
 
@@ -138,6 +139,7 @@ AI 自动写回日记的记录都是普通 Markdown 块，你可以像整理自�
 </p>
 
 - **记忆会用、也能溯源**：派发时按相关度注入最多 5 条记忆，每条附回原日记的链接，Agent 可以回原文核对；被提炼的那一行会得到反向回链；命令 `记忆：体检` 会汇总无来源、待确认与重复条目。
+- **近期提问接口与 `/btw` 跨端同步**：通过 `api.getRecentQuestions()` 向伴生插件（如 [Card Walk](https://github.com/MatsuriMW/card-walk)）提供脱敏后的近期提问与 `/btw` 旁问（保留多行文本、`parentTitle` 主任务关联与 `/btw` 名额预留）；桌面端扫描同时幂等生成带 `private: true` 标记的 `<dream.dir>/_btw-feed.md`（不进 Dream 索引），供手机端离线兜底召回。
 - **外部 Agent 接入（MCP / CLI + 本地全文索引）**：在「设置 → 实验功能 → 外部 Agent 接入（MCP / CLI）」支持一键配置 **9 家外部客户端**（Claude Code、Codex、Cursor、Antigravity、Claude Desktop、Gemini CLI、OpenCode、DeepSeek Harness 桌面版/ACP），通过零依赖 `memory-query` CLI 与 stdio `memory-mcp` 配合内置 SQLite FTS5 全文检索安全查阅笔记与记忆，严格屏蔽 `private` 笔记与 AI 自动记录子树（默认仅从 AI 记录提炼长期记忆，让手写笔记与记忆库专注于供给上下文）。
 - **派发草稿与完整上下文**：命令 `委派：先生成草稿（不发送）` 会把这一趟要发的内容完整写出来并挂回任务行，你改完再发；真正派发时另存一份快照，事后可核对。派发时优先读编辑器里未保存的最新内容，并自动拼入上层大纲、问答、记忆与关联笔记（能直接读本地文件的 CLI/ACP 自动采用低噪「入口地图 + 标题目录」，桌面复制交接保留摘要内联）；关联笔记太多时只保留路径供按需阅读，读取失败会明确提示。标了 `private` 的笔记不会随派发外发。
 - **目标 → task.md → 看板**：命令 `规划：把当前这一条拆成 task.md` 把一行目标拆成带验收标准的步骤，产出文件自动成为看板文件；任何有清单的笔记也都能一键设为看板。

@@ -1,5 +1,16 @@
 // User text shared by session readers and journal writeback.
 
+export function normalizeMultiline(raw, maxLen = 0) {
+  const out = String(raw || "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return maxLen > 0 && out.length > maxLen ? `${out.slice(0, maxLen - 3)}...` : out;
+}
+
 export function cleanUserPrompt(raw) {
   const s = String(raw || "");
   if (!s) return "";
@@ -84,8 +95,33 @@ export function stripQwenWorkContext(raw) {
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+const DSH_BTW_ZH_RE = /^你是专注解答旁问的独立专家。[\s\S]*?不要在回答中重复无关的主会话内容。\s*([\s\S]*)$/;
+const DSH_BTW_EN_RE = /^You are a focused side-question expert\.[\s\S]*?Do not include unrelated main-session content\.\s*([\s\S]*)$/;
+const CLAUDE_CMD_BTW_RE = /<command-name>\s*\/?btw\s*<\/command-name>/i;
+const CLAUDE_CMD_ARGS_RE = /<command-args>([\s\S]*?)<\/command-args>/i;
+const LITERAL_BTW_RE = /^\s*\/btw(?=$|[\s:：])(?:[:：\s]+([\s\S]*))?$/i;
+
+export function parseBtwPrompt(raw) {
+  const s = String(raw || "");
+  if (CLAUDE_CMD_BTW_RE.test(s)) {
+    const argsM = CLAUDE_CMD_ARGS_RE.exec(s);
+    const body = argsM
+      ? argsM[1]
+      : s.replace(/<command-(?:name|message|args)>[\s\S]*?<\/command-(?:name|message|args)>/gi, "");
+    return { isBtw: true, text: cleanUserPrompt(body), origin: "slash-btw" };
+  }
+  const cleaned = cleanUserPrompt(s);
+  const dshM = DSH_BTW_ZH_RE.exec(cleaned) || DSH_BTW_EN_RE.exec(cleaned);
+  if (dshM) return { isBtw: true, text: dshM[1].trim(), origin: "dsh-btw" };
+  const litM = LITERAL_BTW_RE.exec(cleaned);
+  if (litM) return { isBtw: true, text: String(litM[1] || "").trim(), origin: "slash-btw" };
+  return { isBtw: false, text: cleaned, origin: "" };
+}
+
 export function isPromptText(text) {
-  const s = cleanUserPrompt(text).trim();
+  const btw = parseBtwPrompt(text);
+  if (btw.isBtw) return btw.text.length > 0;
+  const s = btw.text.trim();
   if (!s) return false;
   if (/^<(command-|local-command|system-reminder|task-notification|ci-monitor|environment_context)/.test(s)) return false;
   if (/^\[Request interrupted/.test(s)) return false;

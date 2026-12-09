@@ -394,6 +394,12 @@ export class AutoLog {
     return Boolean(m?.isSubagent || (m?.parentSid && m.parentSid !== sid));
   }
 
+  isSideQuestion(sid) {
+    if (!sid) return false;
+    if (typeof this.usage?.isSideQuestionSession === "function") return this.usage.isSideQuestionSession(sid);
+    return Boolean(this.usage?.meta?.get(sid)?.isSideQuestion);
+  }
+
   // 跨日期会话留在原起始日日记，过了零点的新会话再记到今天。
   originDayOf(x, today) {
     const sid = x?.sid;
@@ -485,7 +491,7 @@ export class AutoLog {
         return sinceMs;
       };
       for (const x of data.list) {
-        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch)) continue;
+        if ((this.isSubagent(x.sid) || this.isSideQuestion(x.sid)) && !this.hasOpenRecordToArchive(x.sid, arch)) continue;
         const origin = this.originDayOf(x, day);
         if (origin !== day) {
           (crossByOrigin.get(origin) || crossByOrigin.set(origin, []).get(origin)).push(x);
@@ -594,7 +600,7 @@ export class AutoLog {
         if (!x.segs || !x.segs.length) continue;
         if (!this.agentOn(x.agent) || background.has(x.sid)) continue;
         if (isDelegatedSession(this.usage, x.sid, x.agent)) continue; // 转发到底层 Agent 的会话统一归入协调器，不重复记录
-        if (this.isSubagent(x.sid) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/子会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
+        if ((this.isSubagent(x.sid) || this.isSideQuestion(x.sid)) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/旁问会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
         if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
         const last = x.segs[x.segs.length - 1][1];
         const active = now - last <= idle;
@@ -918,7 +924,7 @@ export class AutoLog {
         if (!this.agentOn(xToday.agent) || background.has(xToday.sid)) continue;
         if (isDelegatedSession(this.usage, xToday.sid, xToday.agent)) continue;
         if (this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[xToday.sid]) continue;
-        if (this.isSubagent(xToday.sid)) continue;
+        if (this.isSubagent(xToday.sid) || this.isSideQuestion(xToday.sid)) continue;
         const originRec = this.cfg.autoLogState?.[originDay]?.[xToday.sid];
         if (originRec?.skip || originRec?.gone) continue;
         const ensured = await this.ensureOriginAnchor(originFile, originRec, xToday.sid, originTextCache);

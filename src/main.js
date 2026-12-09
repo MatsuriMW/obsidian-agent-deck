@@ -174,6 +174,7 @@ export default class AgentDeckPlugin extends Plugin {
       readableSlug: J.readableSlug,
       delegate: (opts) => this.delegator.delegate(opts),
       getSessions: (opts) => this.clientBridge.getSessions(opts),
+      getRecentQuestions: (opts) => this.clientBridge.getRecentQuestions(opts),
       getSnapshot: (opts) => this.clientBridge.snapshot(opts),
       applyCommand: (cmd) => this.clientBridge.applyCommand(cmd),
       subscribe: (fn) => this.clientBridge.subscribe(fn),

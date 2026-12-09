@@ -16,6 +16,7 @@ export const MEMORY_LOG_FILE = "log.md";
 export const MEMORY_RULES_FILE = "提取规则.md";
 export const MEMORY_PROFILE_FILE = "常驻画像.md";
 export const MEMORY_PUBLISHED_FILE = "_published.md";
+export const MEMORY_BTW_FEED_FILE = "_btw-feed.md";
 export const MEMORY_ARCHIVE_SUBDIR = "archive";
 export const MEMORY_RULES_TEMPLATE = [
   "# Dreaming 记忆提取规则",
@@ -35,7 +36,7 @@ export const MEMORY_RULES_TEMPLATE = [
 
 export function isReservedMemoryFile(nameOrPath = "") {
   const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
-  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE;
+  return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE || base === MEMORY_BTW_FEED_FILE;
 }
 
 function locateFrontmatterKey(fmLines, key) {

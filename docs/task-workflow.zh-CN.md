@@ -13,6 +13,11 @@
 
 ## 近期交付基线
 
+### 1.22.0 · /btw 旁问识别隔离、回答恢复、父会话关联与跨端同步（2026-12-09）
+
+- **核心改动**：在 `prompt-text.js` / `agent-ingestors.js` / `aux-session-meta.js` 识别 3 类 `/btw` 与 Antigravity 分叉旁问，将其从任务列表/日记/同步/标题队列隔离并保留 token 与耗时；`USAGE_CACHE_VERSION` 升至 `40` 并保留 `ask`/`said` 换行，补齐 Worker `sideQuestionSids` 同步；从 Claude sidechain、`<local-command-stdout>` 与 `subLine` 恢复回答且不污染主会话 `v.lastText`；暴露 `api.getRecentQuestions`（含 `parentTitle` 与名额防饥饿），在 `ConversationModal` 增加折叠旁问抽屉，并幂等写入 `private: true` 的 `<dream.dir>/_btw-feed.md` 供移动端召回。
+- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`144` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `马自立` 主库热重载、全量重扫与 Card Walk 联调全通（`leakedInSessions: []`、`5` 条 `/btw` 带真实 `parentTitle`）；Windows / Linux 桌面待测。
+
 ### 1.21.2 · Claude/Codex 插件内续聊、右键菜单与行内补发及设置页折叠降噪（2026-12-09）
 
 - **核心改动**：为 Claude Code（`claude -p --resume`）与 Codex（`codex app-server` `thread/resume`）开启 `continueInApp: true` 并拦截 `remoteHost` 远端只读会话；统一已绑定任务及其 `🔗`/`❓`/`✍️`/`💬` 子行右键菜单（「继续对话（追问）」「✍️ 回复这一问…」「重新委派（新会话）」子菜单），配对未发 `✍️ 答：` 行尾新增 `SendAnswerWidget`（`.ad-answer-send`「发送并继续」+ `.is-busy` 防双击），对齐 `ReplyModal` 默认「回答并继续」；抽离 `owningSessionTask`/`resolveThreadBlockLine` 至 `src/delegation-payload.js` 并修复子行归属与编辑态实时草稿读取；同步打包设置页 `createSettingsCard({ collapsible })`/`createSubDetails` 默认折叠降噪、三语关于页架构图简化与双语 `Supported-Agents-and-Models` 快查锚点。
@@ -23,12 +28,9 @@
 - **核心改动**：将按条共享发布按钮统一收纳进 **设置 → Dreaming → 与其他 Agent 共享记忆 → 更多设置** 折叠区，移除低频 `发布筛选受众`/`附带导出的规范笔记` 文本框与 2 条重复命令（CLI `--audience`/`--note` 仍保留）；新增 **`记忆：按项目批量共享 / 撤销共享…`**（`filterProjectShareCandidates` / `setProjectMemoryScope` / `ProjectShareBatchModal`，含 `private: true` 二次核验）与 `autoPublish` 开关（关闭时 Notice 直接提供「立即发布」「预览」一键按钮）；修复 `publishSharedMemories` 缺 `vaultPath` 返回值与三语示例/双语 Wiki 看板勾选表述误差。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`143` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check` 与 Obsidian `demo-vault` `cua-driver` + 磁盘/CLI 实机端到端全通；沿用 `[skip ci]` 本机直发 Release，Windows / Linux 桌面待测。
 
-### 1.21.0 · 跨 Agent 任务接力、通用交接包与按条共享记忆发布（2026-12-08）
-
-- **核心改动**：落地任务交接闭环（`src/context-core/task-handoff.js`，`🔁 交接`、`📂 工作目录`/`📌 版本`/`📦 产物`/`✅ 已完成`/`🧪 验证`/`⏭️ 待办`、`isGitWorktreeDir`/`inspectGitWorktree`、看板「换 Agent 重派」与 `prevCwd` 透传、`vault_read(include_handoff=true)`、`handoff_propose`、任务/看板「插入交接记录（自动预填）」与「复制交接包（粘贴到任意客户端）」并修复 `J.kwLine()?.kw` 菜单判空）；落地 M3.2 共享记忆发布层（`src/context-core/shared-memory.js`、`scope: shared`/`audience` 开关与发布预览、三档可移植链接重写与私密脱敏、`_published.md` 差集撤销、`--scope shared` CLI/MCP `MEMORY_QUERY_ASSET_VERSION = 23`/`MEMORY_MCP_ASSET_VERSION = 22`）；升级三语示例笔记与 `task-handoff-relay.webp` CDN 配图。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`143` 套全通）、`npm run eval`、`npm run check:deploy`、隔离 worktree `Antigravity/DSH/Orca -> Codex/DSH` 实测，以及 `cua-driver` 在 Obsidian `demo-vault` 菜单/预填/交接包/Dream 按钮实机验收全通；`Qoder -> OpenCode` 因真实额度耗尽停止，Windows / Linux 桌面与 Orca 实际粘贴回写待后续验证。
-
 ## 当前未测空白（待后续实机验证）
+
+- **Claude Code 纯 `history.jsonl` 瞬时 `/btw` 回答**：当 Claude Code 仅向 `~/.claude/history.jsonl` 写入 `/btw` 提问且未生成 sidechain / `<local-command-stdout>` 记录时，上游磁盘无回答文本；插件会正常展示提问并提示未落盘回答。
 
 - **Grok Build `3.33.34` 桌面重启活体实测**：已完成 Hook v3、`composerHeaders`、隔离 E2E 与内置 CLI `acp` 握手验证；桌面应用重启替换 `Grok Build.app` `3.33.34` 后的真实对话事件采集与活体 `@cursor` ACP 委派待发版后实际收尾验证。
 

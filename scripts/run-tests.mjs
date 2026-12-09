@@ -133,6 +133,7 @@ export const nodeTestBatches = [
     "project-dispatch.test.mjs",
     "delegation-context.test.mjs",
     "dsh-rounds.test.mjs",
+    "btw-side-questions.test.mjs",
     "models.test.mjs",
     "terminals.test.mjs",
     "project-folders.test.mjs",
