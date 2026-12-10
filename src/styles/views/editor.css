@@ -579,3 +579,17 @@ body.ad-dragging-session .markdown-source-view .cm-content {
     }
   }
 }
+
+
+.ad-journal-sort-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 6px 12px;
+}
+
+.ad-journal-sort-controls .ad-btn[aria-pressed="true"] {
+  color: var(--text-accent);
+  border-color: var(--interactive-accent);
+}

@@ -1009,6 +1009,18 @@ export function journalPath(app, cfg = {}, day = dayKeyToday(cfg)) {
   return folder ? `${folder}/${name}.md` : `${name}.md`;
 }
 
+export function isDailyJournalPath(app, cfg, path) {
+  if (!path?.endsWith(".md")) return false;
+  const { folder, format } = detectJournalFormat(app, cfg);
+  const prefix = folder ? folder + "/" : "";
+  if (!path.startsWith(prefix)) return false;
+  const name = path.slice(prefix.length, -3);
+  const pattern = cfg?.journalFormat?.trim() || format;
+  return typeof globalThis.moment === "function"
+    ? globalThis.moment(name, pattern, true).isValid()
+    : formatRegex(pattern).test(name);
+}
+
 export function dayKey(ms, cfg = {}) {
   const cutoff = Number.isFinite(cfg.dayCutoff) ? cfg.dayCutoff : 0;
   return fmtKey(new Date(ms - cutoff * 3600e3), cfg);

@@ -1,3 +1,4 @@
+import { journalSortExtension, renderJournalSortControls } from "./journal-sort-controls.js";
 // Agent Deck — Obsidian plugin entry.
 //
 // Extracted from Nautilus Spiral's human–agent tracking, then extended with a
@@ -208,7 +209,7 @@ export default class AgentDeckPlugin extends Plugin {
     this.registerView(DASHBOARD_TYPE, (leaf) => new DashboardView(leaf, this));
     this.settingTab = new AgentDeckSettingsTab(this.app, this);
     this.addSettingTab(this.settingTab);
-    this.registerEditorExtension([...(createEditorExtension(this) || []), keywordMarksExtension(this), keywordIconsExtension(this), recordIconsExtension(this)]);
+    this.registerEditorExtension([...(createEditorExtension(this) || []), keywordMarksExtension(this), keywordIconsExtension(this), recordIconsExtension(this), journalSortExtension(this)]);
     registerTaskAgentSuggest(this);
     registerTaskStatusMenu(this);
     registerPluginMenus(this);
@@ -216,9 +217,11 @@ export default class AgentDeckPlugin extends Plugin {
       const child = new MarkdownRenderChild(el);
       const cleanupRecords = renderAIRecords(el, this, ctx);
       const cleanupBoards = renderTaskBoards(el, this, ctx);
+      const cleanupSort = renderJournalSortControls(el, this, ctx);
       child.onunload = () => {
         cleanupRecords?.();
         cleanupBoards?.();
+        cleanupSort?.();
       };
       ctx.addChild(child);
     });

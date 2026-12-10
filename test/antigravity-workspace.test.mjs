@@ -247,3 +247,19 @@ test("journal reconciliation keeps the child block address and manual notes, and
   assert.equal(recordStartsOpen("expanded", group), false);
   assert.equal(layoutMarkerRanges(text).filter(({ from, to }) => text.slice(from, to).includes("ad-child")).length, 3);
 });
+
+test("legacy child detail timestamps are migrated to clock records without touching fixed events or examples", async () => {
+  const { reconcileChildExecutions } = await import("../src/journal-child-executions.js");
+  const marker = `<!-- ad-child-detail:${SID_SUB} -->`;
+  const input = [
+    "- 08:00–08:15 Meeting",
+    `\t\t\t- 11:57–12:06 · 95k tok ${marker}`,
+    "\x60\x60\x60md",
+    `- 14:00–14:15 · 17k tok ${marker}`,
+    "\x60\x60\x60",
+  ].join("\n");
+  const args = { rows: [], meta: new Map(), state: {}, projectFor: () => ({}) };
+  const { text } = reconcileChildExecutions(input, args);
+  assert.equal(text, input.replace("- 11:57", "- ⏱ 11:57"));
+  assert.equal(reconcileChildExecutions(text, args).text, text);
+});

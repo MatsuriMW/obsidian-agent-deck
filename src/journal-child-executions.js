@@ -33,12 +33,20 @@ function detailLine(indent, row, meta) {
   const label = [status, spans, tokens && `${fmtTok(tokens)} tok`].filter(Boolean).join(" · ");
   const marker = `<!-- ad-child-detail:${row.sid} -->`;
   if (!label) return "";
-  return `${indent}- ${label} ${marker}`;
+  return `${indent}- ⏱ ${label} ${marker}`;
 }
 
 export function reconcileChildExecutions(text, { rows, meta, state, projectFor }) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);
+  const fenced = J.fencedLines(lines);
+  for (let index = 0; index < lines.length; index++) {
+    if (fenced.has(index)) continue;
+    const line = lines[index];
+    if (/<!-- ad-child-detail:[a-z0-9-]+ -->\s*$/i.test(line)) {
+      lines[index] = line.replace(/^(\s*- )(?!⏱\s)/, "$1⏱ ");
+    }
+  }
   const groups = new Map(), renamed = [], moved = [];
   const anchorOf = (sid) => {
     const block = state[sid]?.blockId;

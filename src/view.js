@@ -1,3 +1,4 @@
+import { mountJournalSortControls } from "./journal-sort-controls.js";
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
@@ -168,6 +169,7 @@ export class AgentDeckView extends ItemView {
   }
 
   async onClose() {
+    this._shell?.cleanupJournalSort?.();
     this._shell = null;
     this._resultSec = null;
     resolveKernelContext(this.plugin).ui.views.delete(this);
@@ -184,6 +186,7 @@ export class AgentDeckView extends ItemView {
       && this._shell.dash.isConnected !== false
       && (!Array.isArray(root.children) || root.children.includes(this._shell.dash));
     if (attached) return { shell: this._shell, remounted: false };
+    this._shell?.cleanupJournalSort?.();
 
     const p = this.plugin;
     root.empty();
@@ -330,31 +333,7 @@ export class AgentDeckView extends ItemView {
       .onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
 
     const layoutActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
-    const order = layoutActions.createEl("select", {
-      cls: "ad-select ad-select--xs", attr: { "aria-label": t("日记排序") },
-    });
-    for (const [value, title] of [
-      ["status", t("默认排序（状态和对话轮数）")],
-      ["newest", t("时间从新到旧")],
-      ["oldest", t("时间从旧到新")],
-    ]) order.createEl("option", { value, text: title });
-    order.value = p.settings.journalTaskOrder || "status";
-    const group = layoutActions.createEl("button", {
-      cls: "ad-btn ad-btn--xs", text: t("按项目分组"),
-      attr: { type: "button", "aria-pressed": String(p.settings.journalGroupByProject === true) },
-    });
-    const apply = async () => {
-      order.disabled = group.disabled = true;
-      try { await p.saveSettings(); await organize.onclick(); }
-      catch (e) { p.notice(e.message); }
-      finally { order.disabled = group.disabled = false; }
-    };
-    order.onchange = () => { p.settings.journalTaskOrder = order.value; return apply(); };
-    group.onclick = () => {
-      p.settings.journalGroupByProject = !p.settings.journalGroupByProject;
-      group.setAttribute("aria-pressed", String(p.settings.journalGroupByProject));
-      return apply();
-    };
+    shell.cleanupJournalSort = mountJournalSortControls(layoutActions, p);
 
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {

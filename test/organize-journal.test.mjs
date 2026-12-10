@@ -328,3 +328,11 @@ test("journal can sort by activity both ways and retain undated blocks, ties and
   assert.equal(renderJournal(planJournal(output, options)), output);
   assert.doesNotMatch(renderJournal(planJournal(output)), /ad-journal-project/);
 });
+
+test("daily journal controls are scoped to the configured folder and date format", async () => {
+  const { isDailyJournalPath } = await import("../src/constants.js");
+  const cfg = { journalFolder: "Journal", journalFormat: "YYYY/MM/YYYY-MM-DD" };
+  assert.equal(isDailyJournalPath(null, cfg, "Journal/2026/12/2026-12-10.md"), true);
+  assert.equal(isDailyJournalPath(null, cfg, "Journal/project.md"), false);
+  assert.equal(isDailyJournalPath(null, cfg, "Other/2026/12/2026-12-10.md"), false);
+});
