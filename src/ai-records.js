@@ -1,6 +1,6 @@
 // AI 记录的显示范围；只管直属记录，不隐藏手写笔记与子任务。
 import * as J from "./journal.js";
-import { CHILD_GROUP } from "./journal-child-executions.js";
+import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./journal-child-executions.js";
 import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
 export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|✍️|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
@@ -203,7 +203,7 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
     const endLine = J.subtreeLastLine(lines, i);
     const records = [], recordSubtrees = {}, tableEntries = [];
     for (let k = i + 1; k <= endLine; k++) {
-      if (!lines[k].includes("<!-- ad-child:")) continue;
+      if (!isChildRecordLine(lines[k])) continue;
       const end = J.subtreeLastLine(lines, k);
       const lineNumbers = Array.from({ length: end - k + 1 }, (_, n) => k + n);
       records.push(k);
@@ -486,7 +486,7 @@ const LAYOUT_MARKER_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|section:(?:do
 
 // 分区边界注释留在 Markdown 中，但在编辑器里整行隐藏（不留多余空行，代码块内示例不动）。
 export function layoutMarkerRanges(text) {
-  if (!text || (!text.includes("<!-- agent-deck:") && !text.includes("<!-- ad-child"))) return [];
+  if (!text || (!text.includes("<!-- agent-deck:") && !hasChildAnchors(text))) return [];
   const out = [];
   const lines = text.split("\n");
   const fenced = J.fencedLines(lines);
@@ -503,7 +503,7 @@ export function layoutMarkerRanges(text) {
       out.push({ from, to });
     }
     if (!fenced.has(i)) {
-      const marker = /\s+<!-- ad-child(?:-group|-detail)?:[a-z0-9-]+ -->/i.exec(line);
+      const marker = childAnchorMatch(line);
       if (marker) out.push({ from: offset + marker.index, to: offset + marker.index + marker[0].length });
     }
     offset = lineEnd + 1;

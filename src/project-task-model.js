@@ -9,6 +9,7 @@ import {
 import { kwLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
 import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
+import { CHILD_GROUP } from "./journal-child-executions.js";
 import { detectEol, normalizeEol, restoreEol, sameFolder } from "./platform.js";
 import { projectKey } from "./project-folders.js";
 import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
@@ -131,7 +132,7 @@ export function parseProjectTaskSource(text, {
     const parent = [...stack].reverse().find((item) => item.task)?.task;
     const inRecord = stack.some((item) => item.record);
     if (stack.some((item) => item.childExecutions)) continue;
-    if (/<!-- ad-child-group:[a-z0-9]+ -->\s*$/.test(raw)) {
+    if (CHILD_GROUP.test(raw)) {
       stack.push({ indent: depth, own: [], seq: ++seq, record: true, childExecutions: true });
       continue;
     }

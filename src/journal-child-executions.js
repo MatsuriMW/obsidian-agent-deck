@@ -1,9 +1,21 @@
 // Child executions are journal records, without task keywords or separate time blocks.
+// Agents opt in through the `nestChildExecutions` capability; every reader of the
+// three HTML-comment anchors below goes through the helpers exported here.
 import * as J from "./journal.js";
-import { fmtTok } from "./constants.js";
+import { AGENTS, fmtTok } from "./constants.js";
+import { getAgentCapability } from "./agent-registry.js";
 import { t } from "./i18n.js";
 
 export const CHILD_GROUP = /<!-- ad-child-group:([a-z0-9]+) -->\s*$/;
+const CHILD_MARK = "<!-- ad-child:";
+const CHILD_ANCHOR = /\s+<!-- ad-child(?:-group|-detail)?:[a-z0-9-]+ -->/i;
+
+/** Whether a line is one child execution record (not its group or detail line). */
+export const isChildRecordLine = (line) => line.includes(CHILD_MARK);
+/** Cheap pre-check before scanning a note for child anchors. */
+export const hasChildAnchors = (text) => text.includes("<!-- ad-child");
+/** The trailing anchor comment on a line, for hiding it in the editor. */
+export const childAnchorMatch = (line) => CHILD_ANCHOR.exec(line);
 
 function rootSession(meta, sid) {
   const visited = new Set([sid]);
@@ -39,14 +51,6 @@ function detailLine(indent, row, meta) {
 export function reconcileChildExecutions(text, { rows, meta, state, projectFor }) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);
-  const fenced = J.fencedLines(lines);
-  for (let index = 0; index < lines.length; index++) {
-    if (fenced.has(index)) continue;
-    const line = lines[index];
-    if (/<!-- ad-child-detail:[a-z0-9-]+ -->\s*$/i.test(line)) {
-      lines[index] = line.replace(/^(\s*- )(?!⏱\s)/, "$1⏱ ");
-    }
-  }
   const groups = new Map(), renamed = [], moved = [];
   const anchorOf = (sid) => {
     const block = state[sid]?.blockId;
@@ -57,7 +61,7 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
   };
   for (const row of rows) {
     const m = meta.get(row.sid);
-    if (m?.agent !== "antigravity" || m.remoteHost) continue;
+    if (!getAgentCapability(m?.agent).nestChildExecutions || m.remoteHost) continue;
     const rec = state[row.sid];
     const parent = rootSession(meta, row.sid);
     if (parent) {
@@ -82,7 +86,7 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
     const marker = `<!-- ad-child-group:${J.shortSessionId(parent)} -->`;
     const additions = [];
     for (const row of items) {
-      const comment = `<!-- ad-child:${row.sid} -->`;
+      const comment = `${CHILD_MARK}${row.sid} -->`;
       const present = lines.findIndex((line) => line.includes(comment));
       if (present >= 0) {
         const end = J.subtreeLastLine(lines, present);
@@ -98,7 +102,8 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
       const parsed = J.kwLine(lines[at] || "");
       const indent = "\t\t";
       const { name, target } = projectFor(row);
-      const link = `${indent}\t- [Antigravity](${J.deckSessionUrl(row.agent || "antigravity", row.sid)})`;
+      const agent = row.agent || meta.get(row.sid)?.agent;
+      const link = `${indent}\t- [${AGENTS[agent]?.name || agent}](${J.deckSessionUrl(agent, row.sid)})`;
       if (at >= 0) {
         if (!rec.created || !parsed || J.workKey(parsed.body) !== rec.key || J.width(lines[at]) !== 0) continue;
         const end = J.subtreeLastLine(lines, at);
@@ -124,7 +129,7 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
       lines.splice(group, 0, `${outerIndent}\t- ${t("子代理")} ${marker}`);
     }
     lines.splice(J.subtreeLastLine(lines, group) + 1, 0, ...additions.map((line) => line.trim() ? outerIndent + line : line));
-    const count = lines.slice(group + 1, J.subtreeLastLine(lines, group) + 1).filter((line) => line.includes("<!-- ad-child:")).length;
+    const count = lines.slice(group + 1, J.subtreeLastLine(lines, group) + 1).filter(isChildRecordLine).length;
     lines[group] = `${outerIndent}\t- ${t("子代理")} · ${count} ${marker}`;
   }
   return { text: lines.join(eol), renamed, moved };
