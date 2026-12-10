@@ -595,7 +595,7 @@ export class AutoLog {
           target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.cwd, project: row.dir })?.path?.replace(/\.md$/i, ""),
         }),
       });
-      if (result.text === base || !(await this.write(file, base, result.text))) return false;
+      if (result.text === base || !(await this.write(file, base, result.text, { keepIds: this.crossDayKeepIds(day) }))) return false;
       for (const { rec, label, project } of result.renamed) Object.assign(rec, { label, key: J.workKey(label), proj: project });
       for (const { rec, parent } of result.moved) Object.assign(rec, { skip: true, childOf: parent });
       await this.p.saveRuntimeState?.(["autoLogState"]);

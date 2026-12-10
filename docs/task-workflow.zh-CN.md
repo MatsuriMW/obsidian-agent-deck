@@ -7,7 +7,7 @@
 
 - **日记排序**：日记标题下和 Agent Deck 总览都可调整排序。默认按状态和对话轮数；可改为按当天最近活动时间升序或降序，缺时间的条目排在末尾。同一时间保持日记原顺序。「按项目分组」可叠加在任一排序上，保留各状态分区及完整的任务子树。非默认排序时整段分区（含带关键词的手写任务）一起排序，分组标题带 `<!-- ad-journal-project -->`，关闭后整理即移除；逻辑集中在 `src/journal-ordering.js`。
 
-- **Antigravity**：使用本机客户端记录的工作区与父会话。批处理回执可补齐父子关系：父会话转录未增长且无运行中回执时不重扫，结果随用量缓存持久化（本机 326 会话 / 586 MB 步骤输出：稳态扫描 1–5 ms，首次全量约 11 s）。子执行由能力 `nestChildExecutions` 开启，在日记中按父块折叠（`ad-child-group` / `ad-child` / `ad-child-detail` 注释只由 `src/journal-child-executions.js` 读写），螺旋只投影主会话。已在 macOS Obsidian 的 AI 工作台验证；Windows / Linux 未实测。
+- **Antigravity**：使用本机客户端记录的工作区与父会话。批处理回执可补齐父子关系：父会话转录未增长且无运行中回执时不重扫，结果随用量缓存持久化（本机 326 会话 / 586 MB 步骤输出：稳态扫描 1–5 ms，首次全量约 11 s）。子执行由能力 `nestChildExecutions` 开启，在日记中按父块折叠（`ad-child-group` / `ad-child` / `ad-child-detail` 注释只由 `src/journal-child-executions.js` 读写），螺旋只投影主会话。子执行归并保留镜像和跨日引用指向的块号，原位重绑只替换自动标题并沿用已有会话链接。已在 macOS Obsidian 的 AI 工作台验证；Windows / Linux 未实测。
 
 - **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、项目卡片「更多 → 打开项目任务看板」、分形看板「全项目看板」或命令面板进入，按 5 列（含「暂停 / 异常」）或「看板 \| 列表」模式汇总项目笔记、子文件夹梳理日志与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，卡内可就地折叠展开结论与记录，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页、列内 `+ TODO` 与一键「新建梳理日志」（自动写入日期梳理模板并幂等追加顶层 `## 日志索引`）；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows/Linux 尚待实机验证。
   - 已登记项目、frontmatter 标有 `type: project` 的项目笔记与会话发现项目共用选择器；独占项目目录（如 `项目名/项目名.md`）及其 `log-folder` 下的子笔记无需每篇手写 `[[项目]]` 即可自动归属（共享目录保持隔离，显式双链仍优先）；`metadataCache.resolvedLinks` 启用候选剪枝并保留 1 跳镜像链，工作树根目录自动归一，同名歧义不跨项目合并。

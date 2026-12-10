@@ -4,7 +4,7 @@ import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol } from "./platform.js";
 import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./outline.js";
-import { blockIdOf, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./journal-text.js";
+import { blockIdOf, boldAutoTitle, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./journal-text.js";
 import {
   AGENT_KW_RE,
   AUTO_MARK,
@@ -153,6 +153,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
   const target = dropKind(lines, at, below, direct);
   if (!target) return { text, error: t("这一行放不了会话：拖到列表项、空的列表项或空行上") };
   let n = target.line;
+  let retainedLink = -1;
   if (target.kind === "child") {
     const [n0, n1] = blockSpan(lines, n);
     const short = shortSessionId(s.sid);
@@ -166,6 +167,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
     const had = linkUnder(lines, n);
     if (had && had.sid === s.sid && !s.retitleAuto) return { text, error: t("这一项已经绑着这个会话了") };
     if (had && had.sid !== s.sid) return { text, error: t("这一项已经绑着另一个会话；先删掉它下面的 🔗 行") };
+    if (had && s.retitleAuto) retainedLink = had.line;
   }
   const r = resolveRecordRules(rules ? { recordRules: rules } : {});
   const want = kwForState(s.state);
@@ -199,7 +201,7 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
   // 把这个会话在别处残留的 🔗 摘掉，并按原逻辑收掉单纯的自动记录项
   for (let i = lines.length - 1; i >= 0; i--) {
     const k = parseLink(lines[i]);
-    if (k && k.sid === s.sid) drop(i);
+    if (k && k.sid === s.sid && i !== retainedLink) drop(i);
   }
   if (!migratedBody && (s.dropKey || s.blockId)) {
     const items = taskItems(lines.join("\n"));
@@ -233,7 +235,10 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
     const existing = blockIdOf(lineStr);
     if (existing) return { line: lineStr, blockId: existing };
     if (s.ensureBlockId || ensureIdOpt || rescuedBlockId) {
-      return ensureBlockId(lineStr, rescuedBlockId || makeBlockId(s.sid, s.agent));
+      const slotFree = (id) => id && !lines.some((line) => blockIdOf(line) === id);
+      const sessionId = makeBlockId(s.sid, s.agent);
+      const id = [rescuedBlockId, sessionId].find(slotFree);
+      return ensureBlockId(lineStr, id);
     }
     return { line: lineStr, blockId: "" };
   };
@@ -296,21 +301,14 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
   if (target.kind === "bind") {
     const p = splitTask(lines[n]);
     const nextKw = s.preserveKeyword && p?.kw ? p.kw : want;
-    if (p && !p.cb && (!p.kw || OPEN_KWS.includes(p.kw) || p.kw === "DOING" || AGENT_KW_RE.test(p.kw))) {
+    if (p?.auto && p.title && s.retitleAuto && s.autoTitle) {
+      const raw = lines[n];
+      const limit = p.blockId ? raw.lastIndexOf(`^${p.blockId}`) - p.title.length : raw.length;
+      const at = raw.lastIndexOf(p.title, limit);
+      const nextTitle = r.boldTitle ? boldAutoTitle(s.autoTitle) : s.autoTitle;
+      if (at >= 0) lines[n] = raw.slice(0, at) + nextTitle + raw.slice(at + p.title.length);
+    } else if (p && !p.cb && (!p.kw || OPEN_KWS.includes(p.kw) || p.kw === "DOING" || AGENT_KW_RE.test(p.kw))) {
       lines[n] = formatSessionTaskLine(p, { kw: nextKw, start: p.since || since, end: p.until || until || p.since || since, showTimeRange: r.showTimeRange });
-    }
-    if (p?.auto && s.retitleAuto && s.autoTitle) {
-      const prefix = (/^\s*(?:[-*+]|\d+[.)])\s+/.exec(lines[n]) || ["- "])[0];
-      lines[n] = formatAutoTaskLine({
-        prefix,
-        kw: nextKw,
-        start: p.since || since,
-        end: p.until || until || p.since || since,
-        title: s.autoTitle,
-        blockId: p.blockId,
-        boldTitle: r.boldTitle,
-        showTimeRange: r.showTimeRange,
-      });
     }
     const eb = maybeAddBlockId(lines[n]);
     lines[n] = eb.line;
