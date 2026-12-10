@@ -1,4 +1,5 @@
 import test from "node:test";
+import path from "node:path";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } from '../src/organize-journal.js';
 import { taskLineAt } from '../src/journal.js';
@@ -344,9 +345,10 @@ test("journal ordering only reads tracked sessions when a custom order is on", a
   const status = buildJournalOrdering({ app: null, settings: { journalTaskOrder: "bogus" }, meta, filePath: "x.md" });
   assert.equal(status.order, "status");
   assert.equal(status.sessions.size, 0);
+  const projectRoot = path.resolve("/w/alpha");
   const grouped = buildJournalOrdering({
-    app: null, settings: { journalGroupByProject: true, projectFolders: { Alpha: "/w/alpha" } },
-    meta: new Map([["11111111-2222-3333-4444-555555555555", { cwd: "/w/alpha/src", remoteHost: "" }]]), filePath: "x.md",
+    app: null, settings: { journalGroupByProject: true, projectFolders: { Alpha: projectRoot } },
+    meta: new Map([["11111111-2222-3333-4444-555555555555", { cwd: path.join(projectRoot, "src"), remoteHost: "" }]]), filePath: "x.md",
   });
   assert.equal(grouped.sessions.get("11111111-2222-3333-4444-555555555555").project, "alpha");
   assert.equal(grouped.projectFromLink("Projects/Alpha"), "alpha");
