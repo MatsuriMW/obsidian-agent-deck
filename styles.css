@@ -5543,6 +5543,21 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-size: 11px;
   line-height: 1.5;
 }
+.ad-settings .ad-targetpick .ad-target__reason {
+  grid-column: 3;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ad-muted);
+}
+.ad-settings .ad-targetpick .ad-target.is-disabled {
+  cursor: not-allowed;
+  color: var(--ad-muted);
+  background: var(--background-secondary);
+}
+.ad-settings .ad-targetpick .ad-target.is-disabled:hover {
+  border-color: var(--ad-line);
+}
 .ad-settings .ad-effort {
   --ad-effort-w: 100%;
   --ad-effort-lab-size: 10px;
