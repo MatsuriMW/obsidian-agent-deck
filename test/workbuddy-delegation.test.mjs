@@ -155,3 +155,32 @@ test("WorkBuddy without the CLI keeps today's copy + open handoff; scheduled run
     cleanupDelegatorDir(d, dir);
   }
 });
+
+test("the delegate dialog preselects desktop when a handoffFallback CLI is missing, background when present", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wb-dest-"));
+  try {
+    const bin = path.join(dir, "codebuddy");
+    fs.writeFileSync(bin, "#!/bin/sh\n");
+    const plugin = (p) => ({ settings: deepMerge(DEFAULTS, { delegate: { workbuddy: { path: p } } }) });
+    assert.equal(defaultDestination(plugin(path.join(dir, "missing-codebuddy")), "workbuddy"), "desktop");
+    assert.equal(defaultDestination(plugin(bin), "workbuddy"), "background");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("WorkBuddy continues ACP sessions in Obsidian; desktop-app sessions stay in the app", async () => {
+  const { canContinueInApp } = await import("../src/agent-registry.js");
+  assert.equal(canContinueInApp("workbuddy"), true);
+  assert.equal(hasAgentCapability("workbuddy", "continueRequiresAcp"), true);
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wb-cont-"));
+  try {
+    const { d } = makeDelegation(vault);
+    await assert.rejects(
+      d.continueSession({ agent: "workbuddy", sid: "wb-desktop-1", transport: "" }, "继续"),
+      /WorkBuddy/,
+    );
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+  }
+});

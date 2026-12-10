@@ -48,6 +48,9 @@ const CAPABILITIES = new Map([
     handoffFallback: true,
     terminalHandoff: true,
     modelCatalog: true,
+    // Only sessions started over ACP can be resumed (session/load); desktop-app sessions stay in the app.
+    continueInApp: true,
+    continueRequiresAcp: true,
     desktopApp: { bundle: "com.tencent.workbuddy.mac", url: "workbuddy://home" },
     deepLink: (sid) => `workbuddy://chat/${encodeURIComponent(sid)}`,
     cliSessionMode: "app",

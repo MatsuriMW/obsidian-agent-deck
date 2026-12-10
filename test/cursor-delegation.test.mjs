@@ -292,12 +292,13 @@ test("Claude Code parent session with subagents/agent-*.jsonl in usage.files is 
 
 test("Cursor & Gemini destinations/defaultDestination work and explicit desktop destination triggers handoff even with CLI installed", async () => {
   assert.deepEqual(destinations("cursor").map((d) => d.id), ["background", "desktop"]);
-  assert.equal(defaultDestination({}, "cursor"), "background");
   assert.deepEqual(destinations("gemini").map((d) => d.id), ["background", "terminal"]);
   assert.equal(defaultDestination({}, "gemini"), "background");
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cursor-desk-"));
   const mockCli = writeMockNodeBin(dir, "agent", "process.exit(0);\n");
+  assert.equal(defaultDestination({ settings: { delegate: { cursor: { path: mockCli } } } }, "cursor"), "background");
+  assert.equal(defaultDestination({ settings: { delegate: { cursor: { path: path.join(dir, "missing-agent") } } } }, "cursor"), "desktop");
   try {
     const { d, file } = makeDelegation(dir, { path: mockCli });
     let copied = "";

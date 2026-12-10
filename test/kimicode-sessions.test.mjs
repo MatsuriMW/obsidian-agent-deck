@@ -295,7 +295,8 @@ test("Kimi Code delegates via `kimi acp`, supports follow-up, and falls back to 
     assert.equal(hasAgentCapability("kimicode", "delegate"), true);
     assert.equal(hasAgentCapability("kimicode", "acp"), true);
     assert.deepEqual(destinations("kimicode").map((x) => x.id), ["background", "desktop"]);
-    assert.equal(defaultDestination({}, "kimicode"), "background");
+    assert.equal(defaultDestination({ settings: { delegate: { kimicode: { path: mockKimi } } } }, "kimicode"), "background");
+    assert.equal(defaultDestination({ settings: { delegate: { kimicode: { path: mockKimi + "-missing" } } } }, "kimicode"), "desktop", "without the CLI the dialog preselects the handoff it will do");
     assert.equal(resolveInstalledAgentBinary("kimicode", mockKimi), mockKimi);
 
     const { d, file } = makeDelegator(mockKimi);

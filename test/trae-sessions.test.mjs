@@ -56,7 +56,7 @@ test("trae constants, capabilities, cache version, and harness detection version
   assert.equal(hasAgentCapability("trae", "handoffFallback"), true);
   assert.equal(canDelegateDrop("trae"), true);
   assert.deepEqual(destinations("trae").map((d) => d.id), ["background", "desktop"]);
-  assert.equal(defaultDestination({}, "trae"), "background");
+  assert.equal(defaultDestination({ settings: { delegate: { trae: { path: "/nonexistent/trae-cli" } } } }, "trae"), "desktop", "no CLI: preselect the desktop handoff");
   assert.ok(USAGE_CACHE_VERSION >= 25);
   assert.ok(HARNESS_DETECTION_VERSION >= 5);
 });
