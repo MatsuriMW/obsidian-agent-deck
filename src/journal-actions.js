@@ -4,13 +4,12 @@ import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJou
 import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY } from "./journal-policy.js";
 import { openSharedJournalSetupModal } from "./journal-setup-modal.js";
 import { activeJob } from "./workflow.js";
-import { dayKey, dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
+import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
 import { isDesktopHost, readObsidianTasksStatuses } from "./host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
 import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
 import { normalizeProjectRoot } from "./readers.js";
-import { registeredProjectRoot } from "./project-folders.js";
-import { sessionProjectName } from "./session-paths.js";
+import { buildJournalOrdering } from "./journal-ordering.js";
 import { ArchiveTargetModal, askJournalMarkerRepair } from "./dialog.js";
 import * as J from "./journal.js";
 import { mentionTrigger } from "./task-mentions.js";
@@ -37,36 +36,12 @@ export async function journalPlan(plugin, file, base, taskStatuses = null) {
   for (const [sid, meta] of resolveKernelContext(plugin).tracking.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
   for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) if (job.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter(m => m.role === "user").length || 0));
   const ctx = resolveKernelContext(plugin);
-  const cfg = ctx.host.settings;
-  const cutoffMin = Math.round((Number(cfg.dayCutoff) || 0) * 60);
-  const order = cfg.journalTaskOrder;
-  const groupByProject = cfg.journalGroupByProject === true;
-  const sessions = new Map();
-  if (groupByProject || order === "newest" || order === "oldest") {
-    const paths = new Map();
-    for (const [sid, meta] of ctx.tracking.usage.meta) {
-      const cwd = meta.cwd || meta.parentCwd;
-      const root = !meta.remoteHost && registeredProjectRoot(cfg, cwd);
-      const project = sessionProjectName(root || cwd);
-      const lastDay = meta.lastAt && dayKey(meta.lastAt, cfg);
-      if (lastDay && !paths.has(lastDay)) paths.set(lastDay, journalPath(ctx.host.app, cfg, lastDay));
-      const stamp = paths.get(lastDay) === file.path ? new Date(meta.lastAt) : null;
-      const minute = stamp ? (stamp.getHours() * 60 + stamp.getMinutes() - cutoffMin + 1440) % 1440 : null;
-      const entry = { project: project && meta.remoteHost ? `${meta.remoteHost}:${project}` : project, minute };
-      sessions.set(sid, entry);
-      sessions.set(J.shortSessionId(sid), entry);
-    }
-  }
   return planJournal(base, {
     tracked,
-    ordering: {
-      order, groupByProject, cutoffMin, sessions, ungroupedLabel: t("未归项目"),
-      projectFromLink: (target) => {
-        if (!target) return "";
-        const name = target.split("/").at(-1);
-        return sessionProjectName(cfg.projectFolders?.[name]) || "";
-      },
-    },
+    ordering: buildJournalOrdering({
+      app: ctx.host.app, settings: ctx.host.settings, meta: ctx.tracking.usage.meta,
+      filePath: file.path, ungroupedLabel: t("未归项目"),
+    }),
     archived: resolveKernelContext(plugin).journal.autoLog.archived(),
     turns,
     layout: configuredJournalLayout(resolveKernelContext(plugin).host.settings),

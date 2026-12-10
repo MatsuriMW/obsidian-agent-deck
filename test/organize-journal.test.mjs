@@ -323,7 +323,8 @@ test("journal can sort by activity both ways and retain undated blocks, ties and
   const options = { ordering: { order: "newest", groupByProject: true, ungroupedLabel: "No project" } };
   const output = renderJournal(planJournal(input, options));
   assert.match(output, /### Beta <!-- ad-journal-project -->\n- PAUSED [\s\S]*?Child record \^agy-child/);
-  assert.match(output, /\^ad-done/);
+  // Custom ordering keeps the same identifier cleanup as the default order.
+  assert.match(output, /- DONE 🤖 .*\*\*\[\[Alpha\]\] -> Completed\*\*$/m);
   assert.match(output, /### No project <!-- ad-journal-project -->/);
   assert.equal(renderJournal(planJournal(output, options)), output);
   assert.doesNotMatch(renderJournal(planJournal(output)), /ad-journal-project/);
@@ -335,4 +336,18 @@ test("daily journal controls are scoped to the configured folder and date format
   assert.equal(isDailyJournalPath(null, cfg, "Journal/2026/12/2026-12-10.md"), true);
   assert.equal(isDailyJournalPath(null, cfg, "Journal/project.md"), false);
   assert.equal(isDailyJournalPath(null, cfg, "Other/2026/12/2026-12-10.md"), false);
+});
+
+test("journal ordering only reads tracked sessions when a custom order is on", async () => {
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const meta = { [Symbol.iterator]() { throw new Error("status order must not walk sessions"); } };
+  const status = buildJournalOrdering({ app: null, settings: { journalTaskOrder: "bogus" }, meta, filePath: "x.md" });
+  assert.equal(status.order, "status");
+  assert.equal(status.sessions.size, 0);
+  const grouped = buildJournalOrdering({
+    app: null, settings: { journalGroupByProject: true, projectFolders: { Alpha: "/w/alpha" } },
+    meta: new Map([["11111111-2222-3333-4444-555555555555", { cwd: "/w/alpha/src", remoteHost: "" }]]), filePath: "x.md",
+  });
+  assert.equal(grouped.sessions.get("11111111-2222-3333-4444-555555555555").project, "alpha");
+  assert.equal(grouped.projectFromLink("Projects/Alpha"), "alpha");
 });

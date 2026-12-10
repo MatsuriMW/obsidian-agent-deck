@@ -2,6 +2,7 @@ import * as J from './journal.js';
 import { readJournalLayout, renderJournalLayout, builtinJournalLayout } from './journal-layout.js';
 import { splitFrontMatterLines, findAiInsertPosition } from './journal-policy.js';
 import { parseSpiralFixedEvents } from './spiral-compat.js';
+import { CONTINUATION_RE, PROJECT_HEADING_RE, entryOrderData, isCustomOrdering, isTimeOrdering, projectHeadingLine } from './journal-ordering.js';
 
 // Journal layout
 //
@@ -27,9 +28,6 @@ const H2_RE = /^#{1,2}\s/;
 const SUBHEAD_RE = /^###\s+[A-Z][A-Z-]*\s*$/;
 const ORDER = ["DOING", "NOW", "IN-PROGRESS", "DELEGATED", "NEEDOK", "TOREVIEW", "PAUSED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "HITLIMIT", "ERRORED", "TODO", "LATER"];
 
-const PROJECT_HEADING = /^### .+ <!-- ad-journal-project -->$/;
-const CONTINUATION = /<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/;
-
 function orderEntries(entries, { order = "status", groupByProject = false } = {}, finished = false, sectionOrder = {}) {
   const stable = (a, b) => (sectionOrder[a._sec] || 0) - (sectionOrder[b._sec] || 0) || a.at - b.at;
   const builtIn = (a, b) => (finished ? 0 : rank(a.keyword) - rank(b.keyword)) || b.turns - a.turns || stable(a, b);
@@ -39,30 +37,8 @@ function orderEntries(entries, { order = "status", groupByProject = false } = {}
   };
   return entries.sort((a, b) => {
     const byProject = groupByProject ? (Number(!a.project) - Number(!b.project) || a.project.localeCompare(b.project)) : 0;
-    return byProject || (order === "newest" || order === "oldest" ? byTime(a, b) : builtIn(a, b));
+    return byProject || (isTimeOrdering({ order }) ? byTime(a, b) : builtIn(a, b));
   });
-}
-
-function entryOrderData(block, sids, ordering, continuation = "") {
-  const [header, ...children] = block.split("\n");
-  const entries = [...sids].map((sid) => ordering?.sessions?.get(sid));
-  if (continuation) entries.push(ordering?.sessions?.get(continuation));
-  const parsed = J.splitTask(header);
-  const stamp = J.clockSpanFromLines([header, ...children], 0)?.end || parsed?.until || parsed?.since;
-  const continuationClock = continuation ? header.split(" · ").slice(1).join(" · ").match(/\b\d{1,2}:\d{2}\b/g)?.at(-1) : "";
-  const stored = entries.map((entry) => entry?.minute).filter(Number.isFinite);
-  const time = stamp || continuationClock;
-  const [hours, minutes] = String(time || "").split(":").map(Number);
-  const cutoff = Number(ordering?.cutoffMin) || 0;
-  const inline = time && Number.isFinite(hours + minutes) ? (hours * 60 + minutes - cutoff + 1440) % 1440 : null;
-  const raw = (continuation ? header.slice(header.indexOf("[[")) : String(parsed?.title || ""))
-    .replace(/^\*\*|\*\*$/g, "").trim();
-  const link = /^\[\[([^|\]]+)(?:\|([^\]]+))?\]\]/.exec(raw);
-  const prefix = continuation ? link?.[2]?.split(/\s+->\s+/)[0]
-    : /^(.*?)\s+->\s+/.exec(raw)?.[1];
-  const prefixed = prefix ? (link && !continuation ? link[2] || link[1].split("/").at(-1) : prefix.trim()) : "";
-  const project = entries.find((entry) => entry?.project)?.project || ordering?.projectFromLink?.(link?.[1]) || prefixed || "";
-  return { minute: stored.length ? Math.max(...stored) : inline, project };
 }
 
 const rank = (kw) => (ORDER.includes(kw) ? ORDER.indexOf(kw) : ORDER.length);
@@ -185,7 +161,7 @@ function planBoundedJournal(text, options, custom) {
   const sectionPlans = Object.fromEntries(['active', 'todo', 'done'].map(key => {
     const body = region?.sections[key]?.text || '';
     const lines = body.split('\n'), fence = J.fencedLines(lines);
-    const cleaned = lines.filter((line, i) => fence.has(i) || (!PROJECT_HEADING.test(line) && (!SUBHEAD_RE.test(line) || !kwWords.includes(line.replace(/^###\s+/, '').trim())))).join('\n');
+    const cleaned = lines.filter((line, i) => fence.has(i) || (!PROJECT_HEADING_RE.test(line) && (!SUBHEAD_RE.test(line) || !kwWords.includes(line.replace(/^###\s+/, '').trim())))).join('\n');
     return [key, planJournal(cleaned, { ...options, layout: undefined, boundedBody: true })];
   }));
   const secOrder = { active: 0, todo: 1, done: 2 };
@@ -296,7 +272,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     if (n < lines.length && isRule(lines[n])) drop.add(n);
   }
   const done = [], active = [];
-  for (let i = headEnd; i < regionEnd; i++) if (!fence.has(i) && PROJECT_HEADING.test(lines[i])) drop.add(i);
+  for (let i = headEnd; i < regionEnd; i++) if (!fence.has(i) && PROJECT_HEADING_RE.test(lines[i])) drop.add(i);
   const moved = [];
   // One pass instead of J.markOwner per child line (that made a long journal
   // quadratic — see ownersOf in journal.js).
@@ -408,7 +384,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     const entry = inspectEntry(i, regionEnd);
     if (!entry) continue;
     const { k, end, sids, body, ai } = entry;
-    const continuation = (ordering?.groupByProject || (ordering?.order && ordering.order !== "status")) ? CONTINUATION.exec(lines[i])?.[1] : "";
+    const continuation = isCustomOrdering(ordering) ? CONTINUATION_RE.exec(lines[i])?.[1] : "";
     if (continuation) {
       const block = blockText(lines, i, end);
       active.push({ text: block, keyword: "CONTINUATION", turns: 0, blockId: "", at: i, ...entryOrderData(block, sids, ordering, continuation) });
@@ -419,7 +395,8 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     const doneKw = J.DONE_KWS.includes(k.kw);
     // Only AI entries are organized; items already inside the generated done
     // band remain there so identifier cleanup stays idempotent on rescans.
-    const manualInFrame = boundedBody && k.kw && (ordering?.groupByProject || ordering?.order === "newest" || ordering?.order === "oldest");
+    // With a custom order the whole bounded section is ordered, handwritten keyword tasks included.
+    const manualInFrame = boundedBody && k.kw && isCustomOrdering(ordering);
     if (!ai && !manualInFrame && !(inBand(i, true) && !boundedBody && doneKw)) continue;
     const archivedOut = allSessionsArchived(k, sids, i, end);
     // journal-tidy 的分组容器：没有状态关键词、只标 🤖 的行。里面的记录全是 DONE 就整块算完成，
@@ -586,8 +563,7 @@ export function ensureTopRule(text) {
 // Render a plan back into note text. `done`/`active` can be turned off, and
 // `skip` drops specific finished blocks (used after archiving them away).
 export function renderJournal(plan, { done = true, active = true, skip = null, layout = plan.layout } = {}) {
-  const sorting = plan.ordering?.groupByProject || plan.ordering?.order === "newest" || plan.ordering?.order === "oldest";
-  const clean = (entry, trackedIds) => sorting ? entry.text : J.cleanCompletedIdentifiers(entry.text, trackedIds, null, plan.taskStatuses);
+  const clean = (entry, trackedIds) => J.cleanCompletedIdentifiers(entry.text, trackedIds, null, plan.taskStatuses);
   // `skip` is what archiving just moved out. Matching on the block id first
   // keeps two identical-looking blocks from being dropped together.
   const finished = done ? plan.done.filter((entry) => !(skip && (entry.blockId ? skip.has(entry.blockId) : skip.has(entry.text)))).map(entry => ({ ...entry, text: entry.ai ? clean(entry, new Set([entry.blockId])) : entry.text })) : [];
@@ -596,10 +572,9 @@ export function renderJournal(plan, { done = true, active = true, skip = null, l
     let previous;
     for (const entry of entries) {
       if (plan.ordering?.groupByProject && entry.project !== previous) {
-        const label = (entry.project || plan.ordering.ungroupedLabel || "未归项目").replace(/[\r\n<>]/g, " ").trim();
-        result.push(`### ${label} <!-- ad-journal-project -->`);
+        result.push(projectHeadingLine(entry.project, plan.ordering.ungroupedLabel || "未归项目"));
         previous = entry.project;
-      } else if (!plan.ordering?.groupByProject && statusHeadings && (!plan.ordering?.order || plan.ordering.order === "status") && entry.keyword !== previous) {
+      } else if (statusHeadings && !isCustomOrdering(plan.ordering) && entry.keyword !== previous) {
         result.push(`### ${entry.keyword}`);
         previous = entry.keyword;
       }
