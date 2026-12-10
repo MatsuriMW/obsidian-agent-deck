@@ -170,3 +170,19 @@ assert.equal(cleared.specs.length, 0);
 
 console.log("PASS editor-drop tests");
 });
+
+test("dropping a session back onto its own task rebinds in place", async () => {
+  const { resolveSessionDrop } = await import("../src/journal-tree.js");
+  const { shortSessionId } = await import("../src/journal-core.js");
+  const sid = "0123abcd-1111-2222-3333-444455556666";
+  const own = `ad-fix-${shortSessionId(sid)}`;
+  const lines = [`- DOING 🤖 **Fix login** ^${own}`, "- TODO 手写任务"];
+  const same = resolveSessionDrop(lines, 0, { sid, plainTitle: "Fix login", project: "app" });
+  assert.equal(same.sameSession, true);
+  assert.equal(same.direct, true);
+  assert.equal(same.blockId, own);
+  const other = resolveSessionDrop(lines, 1, { sid, trackedId: own });
+  assert.equal(other.sameSession, false);
+  assert.equal(other.line, 1);
+  assert.equal(other.blockId, own, "the tracked block keeps its id when nesting elsewhere");
+});

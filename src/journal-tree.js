@@ -4,7 +4,7 @@ import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol } from "./platform.js";
 import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./outline.js";
-import { blockIdOf, resultText, summarizeAutoTitle } from "./journal-text.js";
+import { blockIdOf, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./journal-text.js";
 import {
   AGENT_KW_RE,
   AUTO_MARK,
@@ -20,6 +20,7 @@ import {
   formatSessionTaskLine,
   hasDescendants,
   isAgentClockLine,
+  isDeckBlockId,
   kwForState,
   kwLine,
   linkLine,
@@ -30,6 +31,7 @@ import {
   shortSessionId,
   splitTask,
   taskItems,
+  uniqueTaskLine,
   workKey,
 } from "./journal-core.js";
 
@@ -59,6 +61,24 @@ function rebaseSubtreeLines(bodyLines, { srcBase, targetIndent, unit = "\t", flo
 //   fill  空的列表项（「- 」「1. 」）→ 就在这一项写上会话
 //   new   空行 → 在这儿新建一项
 //   below 不是列表的一段文字 → 在它下面新建一项
+// 把会话拖回已经记录它的那一项上：原位重绑（保留关键词与块号），不再新建子块；
+// 若那一项还是没带项目前缀的自动标题，顺手换成带前缀的 autoTitle。
+export function resolveSessionDrop(lines, at, { sid, below = false, direct = false, trackedId = "", plainTitle = "", project = "" }) {
+  const drop = dropKind(lines, at, below, true);
+  const target = drop?.kind === "bind" ? drop.line : -1;
+  const targetBlock = blockIdOf(lines[target] || "");
+  const ownsId = (id) => Boolean(id && (id === trackedId || (isDeckBlockId(id) && id.endsWith(`-${shortSessionId(sid)}`))));
+  const sameSession = target >= 0 && (ownsId(targetBlock)
+    || linkUnder(lines, target)?.sid === sid || ownedBySession(lines, sid) === target);
+  const line = sameSession ? target : at;
+  const task = splitTask(lines[target] || "");
+  const retitleAuto = sameSession && Boolean(task?.auto && project) && stripInlineTitleMarkup(task.title) === plainTitle;
+  const existingId = trackedId && uniqueTaskLine(lines, trackedId) >= 0 ? trackedId : "";
+  const bindDirect = direct || sameSession;
+  const blockId = (sameSession && targetBlock) || existingId || (bindDirect && !below && blockIdOf(lines[line])) || "";
+  return { line, sameSession, retitleAuto, direct: bindDirect, blockId };
+}
+
 export function dropKind(lines, at, below = false, direct = false) {
   if (at < 0 || at >= lines.length) return null;
   const raw = lines[at];

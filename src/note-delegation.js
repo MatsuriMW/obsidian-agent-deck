@@ -175,22 +175,12 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   const todayPath = resolveKernelContext(plugin).journal.autoLog?.journalPath?.(day);
   const trackedId = bound?.path === notePath ? bound.blockId
     : (rec?.path || todayPath) === notePath ? rec?.blockId : "";
-  const drop = J.dropKind(lines, line, below, true);
-  const targetLine = drop?.kind === "bind" ? drop.line : -1;
-  const targetBlock = J.blockIdOf(lines[targetLine] || "");
-  const hasSessionId = (id) => Boolean(id && (id === trackedId
-    || (J.isDeckBlockId(id) && id.endsWith(`-${J.shortSessionId(sid)}`))));
-  const sameSessionDrop = targetLine >= 0 && (hasSessionId(targetBlock)
-    || J.linkUnder(lines, targetLine)?.sid === sid || J.ownedBySession(lines, sid) === targetLine);
-  if (sameSessionDrop) line = targetLine;
+  const drop = J.resolveSessionDrop(lines, line, {
+    sid, below, direct, trackedId, project, plainTitle: J.formatProjectAutoTitle(title, "", rules.titleMax),
+  });
+  line = drop.line;
   const anchor = lines[line];
-  const targetTitle = J.splitTask(lines[targetLine] || "");
-  const unprefixed = J.formatProjectAutoTitle(title, "", rules.titleMax);
-  const retitleAuto = sameSessionDrop && targetTitle?.auto && Boolean(project)
-    && J.stripInlineTitleMarkup(targetTitle.title) === unprefixed;
-  const existingId = trackedId && J.uniqueTaskLine(lines, trackedId) >= 0 ? trackedId : "";
-  const bindDirect = direct || sameSessionDrop;
-  let blockId = (sameSessionDrop && targetBlock) || existingId || (bindDirect && !below && J.blockIdOf(anchor));
+  let blockId = drop.blockId;
   if (!blockId && resolveKernelContext(plugin).delegation.taskBlockId) {
     blockId = await resolveKernelContext(plugin).delegation.taskBlockId(sid, agent, title);
     if (resolveKernelContext(plugin).host._unloaded || view.file?.path !== notePath || view.editor.cm !== cm) return;
@@ -207,8 +197,8 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
     state: (live && live.state) || meta.state || "idle", since, until,
     segs: daySess?.segs, tok: (daySess?.out || 0) + (daySess?.fresh || 0),
     dropKey: null,
-    blockId: blockId || "", preserveKeyword: sameSessionDrop, retitleAuto,
-  }, { below, direct: bindDirect, ensureBlockId: true, rules: resolveKernelContext(plugin).host.settings.recordRules });
+    blockId: blockId || "", preserveKeyword: drop.sameSession, retitleAuto: drop.retitleAuto,
+  }, { below, direct: drop.direct, ensureBlockId: true, rules: resolveKernelContext(plugin).host.settings.recordRules });
   if (res.error) return resolveKernelContext(plugin).host.notice(res.error, 6000);
   const change = J.diffLines(text, res.text);
   if (change) view.editor.transaction({ changes: [change] });
