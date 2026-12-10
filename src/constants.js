@@ -844,7 +844,9 @@ export function syncDelegationSettings(settings, raw = null) {
     }),
     ...customAcpIds,
   ])];
-  if (!delegateAgents.includes(d.target)) d.target = "claude";
+  // 只能复制交接的内置 Agent（如 TeleAgent）没有 delegate 配置块，也允许当默认目标；能力校验交给 pickDefaultDelegateTarget。
+  const handoffTarget = Object.hasOwn(AGENTS, d.target) && !AGENTS[d.target].trackingOnly;
+  if (!delegateAgents.includes(d.target) && !handoffTarget) d.target = "claude";
   for (const agent of delegateAgents) {
     const cfg = (d[agent] ||= {});
     const rawDelModel = raw?.delegate?.[agent]?.model;

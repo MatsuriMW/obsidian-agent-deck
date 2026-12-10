@@ -931,4 +931,7 @@ export default {
   "读取 CodeBuddy 可用模型": "Read CodeBuddy models",
   "检查 codebuddy": "Check codebuddy",
   "CodeBuddy CLI / 客户端交接": "CodeBuddy CLI / client handoff",
+  "只追踪会话，没有委派入口": "Tracking only; there is no delegation entry point",
+  "没检测到命令行，暂不能后台执行：点把手会复制任务并唤起客户端": "CLI not detected, so no background runs yet: clicking the grip copies the task and opens the client",
+  "桌面版没有后台接口：点把手会复制任务并唤起客户端": "The desktop app has no background interface: clicking the grip copies the task and opens the client",
 };

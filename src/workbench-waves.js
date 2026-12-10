@@ -4,6 +4,7 @@ import { AGENTS, truncate } from "./constants.js";
 import { blockAt, findLink } from "./delegation-payload.js";
 import { ancestorLines } from "./outline.js";
 import { uninstalledAgentsFor } from "./agent-binaries.js";
+import { pickBackgroundDelegateTarget } from "./harness-detect.js";
 import { folderExists, resolveProjectForTask } from "./project-folders.js";
 import { dispatchRefresh } from "./editor-refresh.js";
 import { mentionTrigger } from "./task-mentions.js";
@@ -401,7 +402,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const available = delegableAgents(plugin);
   const limitAgents = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
   const uninstalledAgents = uninstalledAgentsFor(plugin, available);
-  const preferredDefault = resolveKernelContext(plugin).tracking.defaultTarget?.() || "";
+  const preferredDefault = pickBackgroundDelegateTarget(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).tracking.defaultTarget?.() || "");
   const healthyFallback = resolveRoleAgent(preferredDefault, {
     availableAgents: available,
     limitAgents,
@@ -436,7 +437,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
         availableAgents: available,
         limitAgents,
         uninstalledAgents,
-        defaultAgent: resolveKernelContext(plugin).tracking.defaultTarget?.(),
+        defaultAgent: preferredDefault,
       });
   const skipConfirmFirst = resolveKernelContext(plugin).host.settings?.projectTeams?.skipConfirmFirst !== false;
   await resolveKernelContext(plugin).delegation.dispatchWorkbenchTasks({
@@ -869,7 +870,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     const raw = stewardJob.result || stewardJob.lastText || "";
     const outcome = parseStewardOutcome(raw, {
       availableAgents: available,
-      defaultAgent: wave.steward?.agent || resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude",
+      defaultAgent: wave.steward?.agent || pickBackgroundDelegateTarget(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).tracking.defaultTarget?.() || ""),
     });
     if (!outcome && (!raw.trim() || isQuotaOrProviderErrorText(raw))) {
       const errMsg = truncate(raw.trim() || t("管家未返回有效汇总内容"), 180);

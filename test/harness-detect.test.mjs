@@ -250,6 +250,7 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
       missing: AGENT_ORDER.filter((id) => id !== "dsh" && id !== "workbuddy"),
     };
     applyHarnessDetection(settings, { mode: "initial", detection: fakeDetect });
+    settings.delegate.workbuddy.path = path.join(os.tmpdir(), "agent-deck-missing-codebuddy");
 
     let redetects = 0;
     const plugin = {
@@ -290,6 +291,17 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
     tab.renderDelegate(delBody);
     const targetBtns = delBody.all().filter((el) => el.classList.contains("ad-settings-target"));
     assert.deepEqual(targetBtns.map((el) => el.dataset.agent), ["workbuddy", "dsh"]);
+    // WorkBuddy without the CodeBuddy CLI is still selectable (grip click = copy + open) and says why it cannot run in the background
+    const wbTile = targetBtns[0].all().find((el) => el.classList.contains("ad-target"));
+    assert.equal(wbTile.tag, "button");
+    assert.equal(wbTile.classList.contains("is-disabled"), false);
+    const wbReason = "没检测到命令行，暂不能后台执行：点把手会复制任务并唤起客户端";
+    assert.equal(wbTile.attrs?.title ?? wbTile.getAttribute?.("title"), wbReason);
+    assert.ok(wbTile.all().some((el) => el.classList.contains("ad-target__reason") && String(el.text || el.options?.text || "") === wbReason));
+    await wbTile.onclick();
+    assert.equal(settings.delegate.target, "workbuddy");
+    assert.equal(plugin.defaultTarget(), "workbuddy", "handoff-capable choice survives pickDefaultDelegateTarget");
+    settings.delegate.target = "dsh";
     const delCards = delBody.all().filter((el) => el.classList.contains("ad-delegate-agent"));
     assert.deepEqual(delCards.map((el) => el.dataset.agent), ["workbuddy", "dsh"]);
     const cardText = (el) => el.all().map((x) => String(x.text || x.options?.text || "")).join("\n");

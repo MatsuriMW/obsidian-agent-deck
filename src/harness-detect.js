@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { AGENTS, AGENT_ORDER } from "./constants.js";
-import { delegateAgents } from "./agent-registry.js";
+import { canDelegateDrop, delegateAgents } from "./agent-registry.js";
 import { canRunInBackground } from "./agent-binaries.js";
 import { expandedPathEntries } from "./delegation-runners.js";
 import { listDrivers } from "./drivers/index.js";
@@ -159,20 +159,36 @@ export function detectInstalledHarnesses(options = {}) {
   return { detected, details, installed, missing };
 }
 
-/**
- * Pick a valid default delegation target from enabled delegable agents.
- * 自动挑选时只挑能后台执行的 Agent（没装 CLI 的 handoffFallback Agent 不算）。
- */
-export function pickDefaultDelegateTarget(settings, currentTarget = "") {
+function firstBackgroundTarget(settings, fallback = "") {
   const agentsMap = settings?.agents || {};
   const enabled = (id) => (settings?.primaryAgents || []).includes(id) || agentsMap[id] !== false;
   const delegable = delegateAgents();
-  if (currentTarget && delegable.includes(currentTarget) && enabled(currentTarget)) return currentTarget;
   const background = delegable.filter((id) => canRunInBackground(id, settings?.delegate?.[id]?.path || ""));
   const primaryMatch = (settings?.primaryAgents || []).find((id) => background.includes(id) && enabled(id));
   if (primaryMatch) return primaryMatch;
   const firstEnabled = background.find((id) => enabled(id));
-  return firstEnabled || (delegable.includes(currentTarget) ? currentTarget : "claude");
+  return firstEnabled || (delegable.includes(fallback) ? fallback : "claude");
+}
+
+/**
+ * Pick a valid default delegation target.
+ * 用户选定的目标只要能接任务就保留（含只能复制交接的 Agent，如 TeleAgent / 没装 CLI 的 WorkBuddy）；
+ * 自动挑选时只挑能后台执行的 Agent。
+ */
+export function pickDefaultDelegateTarget(settings, currentTarget = "") {
+  const agentsMap = settings?.agents || {};
+  const enabled = (id) => (settings?.primaryAgents || []).includes(id) || agentsMap[id] !== false;
+  if (currentTarget && canDelegateDrop(currentTarget) && enabled(currentTarget)) return currentTarget;
+  return firstBackgroundTarget(settings, currentTarget);
+}
+
+/**
+ * 无人值守的消费者（批量派发、看板波次 / 管家）读默认目标都走这里：默认目标能后台执行就用它，
+ * 只能复制交接（或没装 CLI）时退回第一个能后台执行的已启用 Agent，不会一次复制交接多条。
+ */
+export function pickBackgroundDelegateTarget(settings, preferred = "") {
+  if (preferred && canRunInBackground(preferred, settings?.delegate?.[preferred]?.path || "")) return preferred;
+  return firstBackgroundTarget(settings);
 }
 
 /**

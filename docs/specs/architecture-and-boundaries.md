@@ -104,6 +104,8 @@
 
 插件内对话窗口只读查看与归档，不设续聊输入框；写入格式、短链、标题保护、块号清理与 token 让渡统一走公共规则。
 
+默认委派目标可选任何 `canDelegateDrop` Agent（含只能复制交接的 TeleAgent / 未装 CLI 的 WorkBuddy，把手单击即复制并唤起）；批量派发、看板波次与管家等无人值守入口统一经 `pickBackgroundDelegateTarget()` 退回首个 `canRunInBackground()` 的已启用 Agent。
+
 | Agent | 读取来源 | 工作位置 | 桌面交接与续聊边界 |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/projects` + Claude Desktop | 桌面、后台、终端 | 首轮后 `claude://resume` 打开桌面同一会话；插件内续聊走 `claude -p --resume` |

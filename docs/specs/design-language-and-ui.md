@@ -34,7 +34,7 @@
 - **微排版与去重计数**：`.ad-round-badge`（`16×16`、`top: -0.15em`）与 `.ad-agent-mark`（`16×16`、`top: -0.09em`）对齐基线，数字用 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；启用 T3 Code / Cindy / Orca 时过滤已被 `delegatedOwnerOf` 归并的统计并在卡底显示 `.ad-hint` 去重计数。
 - **设置页统一组件与 5 页唯一入口**：
   - 所有表单与状态跳转行统一走 `this.row(...)`（`.ad-row`），可折叠卡片与多客户端清单统一走 `src/settings/controls.js` 的 `createSettingsCard({ collapsible })` 与 `createSubDetails(..., opts)`（低频长列表默认折叠，避免一次展开数十项客户端）；`.ad-settings .ad-btn` 显式声明底色防 Obsidian 按钮规则染灰；低频参数收折于「更多设置」，折叠不改配置值；每项设置仅保留唯一编辑入口，关闭 `AI 协作回顾` 时隐藏入口。
-  - **委派（`src/settings/delegate.js`）**：4 张卡片——「默认委派到」（可折叠，默认展开）「Agent 配置」（默认折叠，搜索或直跳可用模型时自动展开；`.ad-models-card` + `.ad-delegate-list` 手风琴、跨 Agent 搜索、12 家目录型 Agent 可用模型抽屉、`T3 Code` 设置及折叠的 `passive-agents` / `custom-acp`）「路由与发送规则」（`.ad-proj-chip` 用 `display: inline-block` 防 flex 省略号失效）「多任务与终端」（`cliTerminal` 按平台显示，`win32` 标 WSL tmux）。
+  - **委派（`src/settings/delegate.js`）**：4 张卡片——「默认委派到」（可折叠，默认展开；目标可选态只看能力表与本机 CLI，只能复制交接的目标带 `.ad-target__reason` 说明，不可选的加 `.is-disabled` + `aria-disabled`）「Agent 配置」（默认折叠，搜索或直跳可用模型时自动展开；`.ad-models-card` + `.ad-delegate-list` 手风琴、跨 Agent 搜索、13 家目录型 Agent 可用模型抽屉、`T3 Code` 设置及折叠的 `passive-agents` / `custom-acp`）「路由与发送规则」（`.ad-proj-chip` 用 `display: inline-block` 防 flex 省略号失效）「多任务与终端」（`cliTerminal` 按平台显示，`win32` 标 WSL tmux）。
   - **记录（`src/settings/record.js`）**：`enabled-agents`、`disabled-agents`、`custom-tracking`、`remote-hosts` 与 `auto-log-agents` 默认折叠（扫描发现候选时 `custom-tracking` 自动展开）与「展示与维护」。
   - **Dreaming（`src/settings/dream.js`）**：记忆工作区、Dreaming 核心与共享记忆（`MemoryBoardView` 对 `status: proposed` 显示琥珀色 `.ad-memory-board__proposed`）。
   - **实验功能（`src/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试）。
