@@ -20,6 +20,8 @@ import {
   boldAutoTitle,
   resultText,
   summaryText,
+  isReplyMetadataLine,
+  stripReplyMetadata,
   conclusionKind,
   conclusionSentence,
   answerConclusion,
@@ -822,12 +824,26 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
         const task = condenseUserPrompt(round?.taskSummary || round?.ask);
         if (task) lines[i] = lines[i].replace(brokenTask, (_, label) => `${label}：${summaryText(task, 45)}`);
       }
+      const result = /^(\s*[-*+]\s+(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]\s*)/.exec(lines[i]);
+      const payload = result ? stripPinMarker(lines[i].slice(result[1].length, marker.index)).trim() : "";
+      if (result && +(result[2] || result[3]) === +marker[2] && isReplyMetadataLine(payload)) {
+        const round = sourceRounds.get(+marker[2]);
+        if (round) {
+          const kind = round.kind || conclusionKind(round.ask, round.said);
+          const clean = kind === "qa" ? answerConclusion(round.said, qaMax) : conclusionSentence(round.said, codeMax);
+          if (clean) lines[i] = lines[i].replace(payload, () => clean);
+        }
+      }
     }
     const match = /^\s*[-*+]\s+(?:(?:💬\s+)?(?:第(\d+)轮|Round\s+(\d+))[：:]|💬\s+((?!累计总结[：:]).))/.exec(lines[i]);
     if (marker || match) recorded.add(marker ? +marker[2] : (match[1] || match[2]) ? +(match[1] || match[2]) : 1);
   }
-  let validRounds = mainRounds.filter(r => r && (r.said || r.summary || r.aborted || r.quota));
-  if (!validRounds.length && !inlineBtw.length && said && !recorded.size) validRounds = [{ n: 1, said }];
+  let validRounds = mainRounds.filter(r => r.replyText !== undefined || r.aborted || r.quota
+    || [r.said, r.summary, r.journalSummary].some(value => stripReplyMetadata(value).trim()));
+  if (!validRounds.length && !inlineBtw.length && !recorded.size) {
+    const reply = stripReplyMetadata(said).trim();
+    if (reply) validRounds = [{ n: 1, said: reply }];
+  }
   if (!roundLog) validRounds = validRounds.slice(-1);
   const fresh = validRounds.filter((r, index) => !recorded.has(r.n || index + 1));
   // Latest progress limits new additions; saved records always remain untouched.
@@ -858,17 +874,18 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
     const kind = r.kind === "qa" || r.kind === "code" ? r.kind : conclusionKind(r.ask, r.said);
     const conclusion = kind === "qa" ? answerConclusion(r.said, qaMax) : conclusionSentence(r.said, codeMax);
     // 整轮被中断 / 额度断掉：没有正文也要在日记里留一句为什么。
-    const missing = !String(r.said || "").trim() && !String(r.summary || "").trim();
+    const missing = !stripReplyMetadata(r.said).trim() && !stripReplyMetadata(r.summary).trim();
     const fallbackLine = missing ? (r.quota ? "额度不足，本轮未完成。" : r.aborted ? "本轮被中断，没有结论。" : "") : "";
     const stdCap = kind === "qa" ? Math.max(40, Number(qaMax) || 160) : Math.max(20, Number(codeMax) || 65);
     // 模型偶尔把 kind 当结论写回来（"qa" 这种），当它没给，用本地规则。
-    const givenSummary = String(r.summary || "").trim();
+    const givenSummary = stripReplyMetadata(r.summary).trim();
     const polished = [...givenSummary].length >= 4 && !/^(?:code|qa|json)$/i.test(givenSummary);
     const message = fallbackLine
       ? (level === "brief" ? `**任务**：${summaryText(task, 45)}；**结论**：${fallbackLine}` : fallbackLine)
-      : r.replyText !== undefined ? r.replyText : r.journalSummary ? summaryText(r.journalSummary, [...r.journalSummary].length) : level === "detailed" ? detailExcerpt(raw, 3000) : level === "brief"
+      : r.replyText !== undefined ? stripReplyMetadata(r.replyText) : r.journalSummary ? summaryText(r.journalSummary, [...r.journalSummary].length) : level === "detailed" ? detailExcerpt(raw, 3000) : level === "brief"
       ? `**任务**：${summaryText(task, 45)}；**结论**：${polished ? summaryText(givenSummary, kind === "qa" ? qaMax : codeMax) : conclusion}`
       : polished ? summaryText(givenSummary, stdCap) : tailSentence(kind === "qa" ? answerConclusion(r.said, stdCap) : conclusionSentence(r.said, stdCap), stdCap);
+    if (!String(message || "").trim()) continue;
     // Always include the round prefix (including round 1) so the circle-number badge renders cleanly without 💬.
     const prefix = `第${rn}轮：`;
     if (r.replyText !== undefined) {

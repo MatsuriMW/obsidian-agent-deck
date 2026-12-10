@@ -1,7 +1,7 @@
 // Pure text extraction, title summarization, conclusion heuristics, and progress parsing for journals.
 // Depends only on outline.js and summary-links.js.
 
-import { TASK_KWS } from "./outline.js";
+import { TASK_KWS, fencedLines } from "./outline.js";
 import { formatSummaryLinks } from "./summary-links.js";
 
 const TIME_SPAN_PREFIX_RE = /^(\d{1,2})[:：](\d{2})(?:\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2}))?\s*/;
@@ -218,14 +218,47 @@ export function resultText(raw, max = 200) {
   return t.replace(/\[\[/g, "\\[\\[").replace(/(^|[^\w&\\])#(?=[^\s#])/g, "$1\\#").replace(/==/g, "\\=\\=").replace(/%%/g, "\\%\\%").replace(/\$/g, "\\$").replace(/</g, "\\<").replace(/\s\^(?=[A-Za-z0-9-]+$)/, " \\^");
 }
 
+const MEMORY_CITATION_OPEN = "<oai-mem-citation>";
+const MEMORY_CITATION_CLOSE = "</oai-mem-citation>";
+
+// Client metadata is meaningful in the original transcript, but is not a
+// reply or a conclusion. Limit cleanup to known standalone markers.
+export function isReplyMetadataLine(raw) {
+  const line = String(raw || "").trim().replace(/^\\+(?=<)/, "");
+  return line === MEMORY_CITATION_OPEN || line === MEMORY_CITATION_CLOSE
+    || /^::browser-complete\{title="[^"\r\n]*"\}$/.test(line);
+}
+
+export function stripReplyMetadata(raw) {
+  const text = String(raw || "");
+  if (!text.includes("oai-mem-citation>") && !text.includes("::browser-complete{")) return text;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const kept = [];
+  let citationEnd = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!fenced.has(i) && line === MEMORY_CITATION_CLOSE) citationEnd = i;
+    if (!fenced.has(i) && line === MEMORY_CITATION_OPEN && citationEnd > i
+      && lines.slice(i + 1, citationEnd).find((value) => value.trim())?.trim() === "<citation_entries>") {
+      while (kept.length && kept.at(-1).index < citationEnd) kept.pop();
+      citationEnd = -1;
+      continue;
+    }
+    if (fenced.has(i) || !isReplyMetadataLine(line)) kept.push({ index: i, text: lines[i] });
+  }
+  return kept.reverse().map(line => line.text).join(eol);
+}
+
 // 摘要截短时保留完整链接目标。
 export function summaryText(raw, max = 200) {
-  return formatSummaryLinks(raw, text => resultText(text, max));
+  return formatSummaryLinks(stripReplyMetadata(raw), text => resultText(text, max));
 }
 
 // 喂给总结模型的回复采样：过长时保留开头结论段与末尾验证落点，避免只切尾巴漏掉开头判断。
 export function sampleReplyForSummary(raw, { head = 700, tail = 1000 } = {}) {
-  const text = String(raw || "")
+  const text = stripReplyMetadata(raw)
     .replace(/\d{12,}/g, "…")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -256,7 +289,7 @@ const firstSentence = (pick, max) => {
 
 // 提取一轮回复的一句话结论：优先取明确总结句或首句。
 export function oneSentenceConclusion(raw, max = 90) {
-  return formatSummaryLinks(raw, source => {
+  return formatSummaryLinks(stripReplyMetadata(raw), source => {
     const cleaned = cleanReply(source);
     if (!cleaned) return "";
     const lines = cleaned.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -323,7 +356,7 @@ export const sentences = (text) => String(text || "").split(/(?<=[。！？；!?
 
 // 结论取「最后的落点」而不是开头：显式结论段 → 短回复原样 → 从结尾往前找第一句不像收尾客套的话。
 export function conclusionSentence(raw, max = 90) {
-  return formatSummaryLinks(raw, source => {
+  return formatSummaryLinks(stripReplyMetadata(raw), source => {
     const cleaned = cleanReply(source);
     if (!cleaned) return "";
     const lines = cleaned.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -345,7 +378,7 @@ export function conclusionSentence(raw, max = 90) {
 
 // 知识问答的结论可以长一点：取最后一段说得清楚的判断；段落太短就把上一段带上。
 export function answerConclusion(raw, max = 160) {
-  return formatSummaryLinks(raw, source => {
+  return formatSummaryLinks(stripReplyMetadata(raw), source => {
     const cleaned = cleanReply(source);
     if (!cleaned) return "";
     const paras = cleaned.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -378,12 +411,13 @@ export function answerConclusion(raw, max = 160) {
 }
 
 // Preserve code contents in detailed excerpts while keeping a single foldable list record.
-export const detailExcerpt = (raw, max) => resultText(String(raw || "").replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, ""), max);
+export const detailExcerpt = (raw, max) => resultText(stripReplyMetadata(raw).replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, ""), max);
 
 // 标准记录只要一句话：取收尾那句，避免把整段塞进一行。
 export const tailSentence = (raw, max) => {
-  const parts = sentences(raw);
-  return resultText(parts[parts.length - 1] || String(raw || ""), max);
+  const text = stripReplyMetadata(raw);
+  const parts = sentences(text);
+  return resultText(parts[parts.length - 1] || text, max);
 };
 
 // Journal detail uses one sentence even when Chinese punctuation has no following space.
