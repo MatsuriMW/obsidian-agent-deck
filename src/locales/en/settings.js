@@ -40,7 +40,6 @@ export default {
   "可用模型": "Available models",
   "追踪主力与默认委派分别设置": "Primary tracking and default delegation are set separately.",
   "公共终端与其余 Agent": "Shared terminal and other Agents",
-  "客户端交接 · 在客户端选择模型": "Client handoff · choose models in the client",
   "发送规则": "Sending rules",
   "管理模型": "Manage models",
   "来源与扫描": "Sources and scanning",
@@ -926,4 +925,10 @@ export default {
   "{host} 连接成功（{ms}ms）· {summary}": "{host} connected ({ms}ms) · {summary}",
   "{host} 连接失败：{error}": "{host} connection failed: {error}",
   "（Windows 提示：请确认已安装 OpenSSH 客户端，且 ssh-agent 服务已启动并执行过 ssh-add）": " (Windows tip: ensure OpenSSH Client is installed, the ssh-agent service is running, and your key is added via ssh-add)",
+  "使用 CodeBuddy CLI 当前配置的默认模型；未装 CLI 时自动回退桌面端交接。": "Use CodeBuddy CLI's current default model; falls back to desktop handoff if the CLI is not installed.",
+  "装有 CodeBuddy CLI（codebuddy）时支持 codebuddy --acp 后台委派：这是 CLI 会话，记在 WorkBuddy 名下（~/.codebuddy/projects），不会出现在 WorkBuddy 桌面版里；未装 CLI 时自动复制任务并打开桌面端交接": "With CodeBuddy CLI (codebuddy) installed, delegates in the background via codebuddy --acp: these are CLI sessions, tracked under WorkBuddy (~/.codebuddy/projects), and they do not appear in the WorkBuddy desktop app; without the CLI, copies the task and opens the desktop app for handoff",
+  "留空自动查找 codebuddy": "Leave empty to auto-detect codebuddy",
+  "读取 CodeBuddy 可用模型": "Read CodeBuddy models",
+  "检查 codebuddy": "Check codebuddy",
+  "CodeBuddy CLI / 客户端交接": "CodeBuddy CLI / client handoff",
 };

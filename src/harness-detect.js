@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { delegateAgents } from "./agent-registry.js";
+import { canRunInBackground } from "./agent-binaries.js";
 import { expandedPathEntries } from "./delegation-runners.js";
 import { listDrivers } from "./drivers/index.js";
 import { expandHome, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath } from "./platform.js";
@@ -160,15 +161,17 @@ export function detectInstalledHarnesses(options = {}) {
 
 /**
  * Pick a valid default delegation target from enabled delegable agents.
+ * 自动挑选时只挑能后台执行的 Agent（没装 CLI 的 handoffFallback Agent 不算）。
  */
 export function pickDefaultDelegateTarget(settings, currentTarget = "") {
   const agentsMap = settings?.agents || {};
   const enabled = (id) => (settings?.primaryAgents || []).includes(id) || agentsMap[id] !== false;
   const delegable = delegateAgents();
   if (currentTarget && delegable.includes(currentTarget) && enabled(currentTarget)) return currentTarget;
-  const primaryMatch = (settings?.primaryAgents || []).find((id) => delegable.includes(id) && enabled(id));
+  const background = delegable.filter((id) => canRunInBackground(id, settings?.delegate?.[id]?.path || ""));
+  const primaryMatch = (settings?.primaryAgents || []).find((id) => background.includes(id) && enabled(id));
   if (primaryMatch) return primaryMatch;
-  const firstEnabled = delegable.find((id) => enabled(id));
+  const firstEnabled = background.find((id) => enabled(id));
   return firstEnabled || (delegable.includes(currentTarget) ? currentTarget : "claude");
 }
 

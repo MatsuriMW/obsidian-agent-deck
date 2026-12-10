@@ -84,7 +84,7 @@ export function renderDelegateTab(tab, body) {
     claude: t("桌面版 / 后台"),
     codex: t("桌面版 / 终端"),
     qoder: t("桌面版 / CLI"),
-    workbuddy: t("客户端交接"),
+    workbuddy: t("CodeBuddy CLI / 客户端交接"),
     teleagent: t("客户端交接"),
     antigravity: t("agy CLI / 终端"),
     t3code: t("t3 CLI / 桌面版"),
@@ -225,6 +225,15 @@ export function renderDelegateTab(tab, body) {
       pathHint: t("留空自动查找 kimi / kimi-code"),
       refreshLabel: t("读取 Kimi Code 可用模型"),
       checkLabel: t("检查 kimi"),
+    },
+    workbuddy: {
+      id: "workbuddy",
+      title: "WorkBuddy",
+      sub: t("装有 CodeBuddy CLI（codebuddy）时支持 codebuddy --acp 后台委派：这是 CLI 会话，记在 WorkBuddy 名下（~/.codebuddy/projects），不会出现在 WorkBuddy 桌面版里；未装 CLI 时自动复制任务并打开桌面端交接"),
+      moreKey: "workbuddy-more",
+      pathHint: t("留空自动查找 codebuddy"),
+      refreshLabel: t("读取 CodeBuddy 可用模型"),
+      checkLabel: t("检查 codebuddy"),
     },
     gemini: {
       id: "gemini",
@@ -385,11 +394,9 @@ export function renderDelegateTab(tab, body) {
       sum.createSpan({ cls: "ad-delegate-passive__count", text: String(passiveAgents.length) });
       const passiveBody = passive.createDiv({ cls: "ad-subdetails__body" });
       for (const id of passiveAgents) {
-        const desc = id === "workbuddy"
-          ? t("客户端交接 · 在客户端选择模型")
-          : (id === "teleagent"
-            ? t("客户端复制 / 填入交接 · 暂不支持后台委派")
-            : t("会话追踪与记录（暂不支持后台委派）"));
+        const desc = id === "teleagent"
+          ? t("客户端复制 / 填入交接 · 暂不支持后台委派")
+          : t("会话追踪与记录（暂不支持后台委派）");
         const r = tab.row(passiveBody, AGENTS[id].name, "", desc);
         r.dataset.agent = id;
       }

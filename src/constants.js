@@ -340,6 +340,7 @@ export const MODEL_CATALOG = [
   { id: "cursor-default", agent: "cursor", name: t("CLI 当前默认模型"), value: "", provider: "Grok Build", context: "—", tags: [], note: t("使用 Grok Build / Cursor CLI 当前配置的默认模型；未装 CLI 时自动回退桌面端交接。") },
   { id: "trae-default", agent: "trae", name: t("CLI 当前默认模型"), value: "", provider: "Trae", context: "—", tags: [], note: t("使用 Trae CLI（traecli）当前配置的默认模型；未装 CLI 时自动回退桌面端交接。") },
   { id: "kimicode-default", agent: "kimicode", name: t("CLI 当前默认模型"), value: "", provider: "Kimi Code", context: "—", tags: [], note: t("使用 Kimi Code CLI 当前配置的默认模型；未装 CLI 时自动回退桌面端交接。") },
+  { id: "workbuddy-default", agent: "workbuddy", name: t("CLI 当前默认模型"), value: "", provider: "CodeBuddy CLI", context: "—", tags: [], note: t("使用 CodeBuddy CLI 当前配置的默认模型；未装 CLI 时自动回退桌面端交接。") },
   {
     id: "qoder-ultimate",
     agent: "qoder",
@@ -751,6 +752,7 @@ export const DEFAULTS = {
     cursor: { model: "cursor-default", effort: "", path: "", cwd: "", autoApprove: false, extraArgs: "" },
     trae: { model: "trae-default", effort: "", path: "", cwd: "", autoApprove: false, extraArgs: "" },
     kimicode: { model: "kimicode-default", effort: "", path: "", cwd: "", autoApprove: false, extraArgs: "" },
+    workbuddy: { model: "workbuddy-default", effort: "", path: "", cwd: "", autoApprove: false, extraArgs: "" },
     t3code: { path: "", cwd: "", openDesktop: false, extraArgs: "" },
     qoder: { model: "qoder-ultimate", effort: "high", permission: "auto", path: "", cwd: "", addVault: true, openDesktop: false, extraArgs: "" },
     dsh: {

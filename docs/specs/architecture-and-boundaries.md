@@ -116,7 +116,7 @@
 | 千问办公（QwenWork） | `~/.qwenworkcn/.harness/*/qwenwork/qwenwork.db` + `~/.qwenworkcn/projects/*/*.jsonl` | 桌面（仅追踪） | 无非交互委派接口（`trackingOnly: true`）；旧 JSONL 缺 usage 不估算；适配器剥除引擎注入前缀；唤起 `qwenwork-cn://` |
 | Qoder | `~/.qoder/projects` / 桌面 `main.sqlite` | 桌面、后台、终端 | CLI 与桌面 SQLite 不互通；后台走 `qodercli`（`-r` 续聊），桌面复制交接 |
 | TeleAgent | `SUPER_AGENT_APP_DATA_DIR` / `%LOCALAPPDATA%\TeleAgent` / `~/.local/share/TeleAgent` `users/*/teleagent.db` | 桌面（填入/复制） | `trackingOnly: true`；支持 Windows UIA / Linux `xdotool` 填入（不自动提交，回读确认）；剥除附件绝对路径；唤起 `teleai-cowork://` |
-| WorkBuddy | `~/.workbuddy/projects` / `workbuddy.db` | 桌面、终端 | 仅支持中国版；桌面复制等待粘贴，终端 `codebuddy` 与桌面不互通；无后台执行 |
+| WorkBuddy | `~/.workbuddy/projects` / `workbuddy.db` + `~/.codebuddy/projects` | 桌面、后台、终端 | 仅支持中国版；桌面复制等待粘贴；装有 CodeBuddy CLI 时后台走 `codebuddy --acp`（`handoffFallback`，未装回退复制交接），终端 `codebuddy`；CLI 会话归在 WorkBuddy 名下，不进桌面版 |
 | Cursor | `~/.agent-deck/cursor-events/*.jsonl`（Hooks `v2`）+ SQLite 元数据 | 桌面、后台 | 安装 `~/.cursor/hooks.json` 后生效（早退前绑定 `parentSid`）；有 `agent` CLI 走 `agent acp` 与同 `sid` 续聊，否则回退复制并唤起 `cursor://` |
 | Trae（CN / 国际） | `~/.agent-deck/trae-events/*.jsonl`（Hooks `version: 1`） | 桌面、后台 | **绝不解密** `database.db`；有 `traecli` 走 `traecli acp serve`（`continueRequiresAcp: true`），否则回退 `cn.trae.app` / `trae-cn://` |
 | Grok Bot | `~/Library/Application Support/Grok Bot/sand-client-persistence/*.blob` | 桌面（仅追踪） | 按 `grokBotTrackedBotIds` 过滤；无本地 token 记 `0`/未提供；打开 `grokbot://` |

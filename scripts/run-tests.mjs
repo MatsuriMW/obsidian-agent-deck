@@ -71,6 +71,7 @@ export const nodeTestBatches = [
   [
     "cursor-sessions.test.mjs",
     "cursor-delegation.test.mjs",
+    "workbuddy-delegation.test.mjs",
     "trae-sessions.test.mjs",
     "grok-bot-sessions.test.mjs",
     "recent-panel-and-prefix.test.mjs",

@@ -611,7 +611,6 @@ export default {
   "默认模型": "預設模型",
   "追踪主力与默认委派分别设置": "追蹤主力與預設委派分別設定",
   "公共终端与其余 Agent": "公共終端與其餘 Agent",
-  "客户端交接 · 在客户端选择模型": "客戶端交接 · 在客戶端選擇模型",
   "发送规则": "傳送規則",
   "来源与扫描": "來源與掃描",
   "Claude 桌面版子会话与母子关联": "Claude 桌面版子會話與母子關聯",
@@ -2221,4 +2220,10 @@ export default {
   "项目日志 ({n})": "專案日誌 ({n})",
   "查看结论与记录": "檢視結論與記錄",
   "查看原始记录": "檢視原始記錄",
+  "使用 CodeBuddy CLI 当前配置的默认模型；未装 CLI 时自动回退桌面端交接。": "使用 CodeBuddy CLI 目前設定的預設模型；未安裝 CLI 時自動退回桌面端交接。",
+  "装有 CodeBuddy CLI（codebuddy）时支持 codebuddy --acp 后台委派：这是 CLI 会话，记在 WorkBuddy 名下（~/.codebuddy/projects），不会出现在 WorkBuddy 桌面版里；未装 CLI 时自动复制任务并打开桌面端交接": "安裝 CodeBuddy CLI（codebuddy）時支援 codebuddy --acp 後臺委派：這是 CLI 會話，記在 WorkBuddy 名下（~/.codebuddy/projects），不會出現在 WorkBuddy 桌面版裡；未安裝 CLI 時自動複製任務並開啟桌面端交接",
+  "留空自动查找 codebuddy": "留空自動尋找 codebuddy",
+  "读取 CodeBuddy 可用模型": "讀取 CodeBuddy 可用模型",
+  "检查 codebuddy": "檢查 codebuddy",
+  "CodeBuddy CLI / 客户端交接": "CodeBuddy CLI / 客戶端交接",
 };

@@ -160,9 +160,10 @@ test("applyHarnessDetection handles initial install, legacy migration, and re-de
     missing: AGENT_ORDER.filter((id) => id !== "dsh" && id !== "workbuddy"),
   };
 
-  // 1. Fresh install
+  // 1. Fresh install (WorkBuddy desktop only: no CodeBuddy CLI, so it must not be auto-picked as background target)
   const fresh = deepMerge(DEFAULTS, {});
   fresh.primaryAgents = [];
+  fresh.delegate.workbuddy.path = path.join(os.tmpdir(), "agent-deck-missing-codebuddy");
   applyHarnessDetection(fresh, { mode: "initial", detection, now: 1000 });
   assert.equal(fresh.agents.claude, false);
   assert.equal(fresh.agents.codex, false);
@@ -173,6 +174,9 @@ test("applyHarnessDetection handles initial install, legacy migration, and re-de
   assert.equal(fresh.delegate.target, "dsh");
   assert.equal(fresh.harnessesDetected.version, HARNESS_DETECTION_VERSION);
   assert.deepEqual(fresh.harnessesDetected.installed, ["workbuddy", "dsh"]);
+  const fakeCli = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-codebuddy-")), "codebuddy");
+  fs.writeFileSync(fakeCli, "");
+  assert.equal(pickDefaultDelegateTarget({ ...fresh, delegate: { ...fresh.delegate, workbuddy: { path: fakeCli } } }, ""), "workbuddy", "with CodeBuddy CLI WorkBuddy runs in the background and can be auto-picked");
 
   // 2. Legacy upgrade: preserves manual off on an installed agent (e.g. cursor), turns off uninstalled CC/Codex
   const legacy = deepMerge(DEFAULTS, {
@@ -186,6 +190,7 @@ test("applyHarnessDetection handles initial install, legacy migration, and re-de
     missing: detection.missing.filter((id) => id !== "cursor"),
   };
   legacy.agents.cursor = false;
+  legacy.delegate.workbuddy.path = fresh.delegate.workbuddy.path;
   applyHarnessDetection(legacy, { mode: "migrate", detection: withCursor, now: 2000 });
   assert.equal(legacy.agents.claude, false);
   assert.equal(legacy.agents.codex, false);
@@ -280,17 +285,18 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
     const tab = new AgentDeckSettingsTab(plugin.app, plugin);
     tab.display = () => {};
 
-    // 1. Delegation page: only DSH + WorkBuddy in target picker, only DSH delegation card + embedded model group, WorkBuddy in passive row
+    // 1. Delegation page: only DSH + WorkBuddy in target picker; WorkBuddy gets a CodeBuddy CLI ACP card (no passive row left)
     const delBody = new Element();
     tab.renderDelegate(delBody);
     const targetBtns = delBody.all().filter((el) => el.classList.contains("ad-settings-target"));
     assert.deepEqual(targetBtns.map((el) => el.dataset.agent), ["workbuddy", "dsh"]);
     const delCards = delBody.all().filter((el) => el.classList.contains("ad-delegate-agent"));
-    assert.deepEqual(delCards.map((el) => el.dataset.agent), ["dsh"]);
+    assert.deepEqual(delCards.map((el) => el.dataset.agent), ["workbuddy", "dsh"]);
+    const cardText = (el) => el.all().map((x) => String(x.text || x.options?.text || "")).join("\n");
+    assert.ok(cardText(delCards[0]).includes("不会出现在 WorkBuddy 桌面版里"), "WorkBuddy card states background runs are CodeBuddy CLI sessions, not desktop sessions");
     const modelGroups = delBody.all().filter((el) => el.classList.contains("ad-modelgroup"));
-    assert.deepEqual(modelGroups.map((el) => el.dataset.agent), ["dsh"]);
-    const passiveRow = delBody.all().find((el) => el.classList.contains("ad-delegate-passive"));
-    assert.ok(passiveRow?.all().some((el) => el.dataset.agent === "workbuddy"), "WorkBuddy appears in client handoff row without duplicate model group");
+    assert.deepEqual(modelGroups.map((el) => el.dataset.agent), ["workbuddy", "dsh"]);
+    assert.equal(delBody.all().find((el) => el.classList.contains("ad-delegate-passive")), undefined, "no handoff-only Agent left for the passive row");
     const redetectDel = delBody.all().find((el) => el.tag === "button" && el.text === "重新检测 Harness");
     assert.ok(redetectDel, "Delegation page exposes Re-detect Harnesses button");
     redetectDel.onclick();
@@ -331,12 +337,13 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
     const addRows = cardModal.contentEl.all().filter((el) => el.classList.contains("ad-cardmanager__row"));
     assert.ok(!addRows.some((r) => r.attrs["data-agent"] === "claude"), "disabled agents do not clutter card manager");
 
-    // 4. DelegateOptionsModal: only shows enabled delegable target (DSH)
+    // 4. DelegateOptionsModal: only shows enabled delegable targets (WorkBuddy via CodeBuddy CLI ACP + DSH)
     const dm = new DelegateOptionsModal(plugin.app, plugin, "note.md", 0);
     await dm.onOpen();
     const dmTargets = dm.contentEl.all().filter((el) => el.classList.contains("ad-target"));
-    assert.equal(dmTargets.length, 1);
-    assert.ok(dmTargets[0].all().some((c) => c.text === "DSH"));
+    assert.equal(dmTargets.length, 2);
+    assert.ok(dmTargets[0].all().some((c) => c.text === "WorkBuddy"));
+    assert.ok(dmTargets[1].all().some((c) => c.text === "DSH"));
   } finally {
     delete globalThis.__TestEl;
     if (prevDoc === undefined) delete globalThis.document;
