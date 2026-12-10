@@ -7,6 +7,7 @@ import { refreshEffect } from "./editor-refresh.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { t } from "./i18n.js";
+import { patchAttr } from "./ui-reactive.js";
 
 export function mountJournalSortControls(host, plugin, file = undefined) {
   const ctx = resolveKernelContext(plugin);
@@ -24,7 +25,7 @@ export function mountJournalSortControls(host, plugin, file = undefined) {
   });
   const sync = () => {
     order.value = settings().journalTaskOrder || "status";
-    group.setAttribute("aria-pressed", String(settings().journalGroupByProject === true));
+    patchAttr(group, "aria-pressed", String(settings().journalGroupByProject === true));
   };
   sync();
   const off = ctx.bus?.on(KERNEL_EVENTS.SETTINGS_CHANGED, sync);
