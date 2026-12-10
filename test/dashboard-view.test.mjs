@@ -178,6 +178,37 @@ try {
   assert.deepEqual(failSettings.dashboardCollapsed, { rhythm: true });
   assert.equal(notices, 1);
 
+  // 长表：项目默认前 10 行、模型前 5 行，「展开全部」只切类名且跨排序重建保持
+  assert.equal(projHost.findAll(n => hasCls(n, 'ad-review__more')).length, 0, '短表不显示展开按钮');
+  const manyProjects = Array.from({ length: 12 }, (_, i) => ({ path: `p${i}.md`, name: `P${i}`, tokens: 120 - i, share: 0.05, wall: i, sessions: 1, agents: [] }));
+  const projData = { tokens: 1000, projectsMaxTokens: 120, projects: manyProjects };
+  const bodyRows = host => host.findAll(n => n.tagName === 'TR' && n.parent.tagName === 'TBODY');
+  const topHost = makeEl();
+  foldView.projects(topHost, projData);
+  assert.equal(bodyRows(topHost).length, 12);
+  assert.equal(bodyRows(topHost).filter(r => !hasCls(r, 'ad-review__row-extra')).length, 10);
+  const moreOf = host => host.findAll(n => hasCls(n, 'ad-review__more'))[0];
+  const scrollOf = host => host.findAll(n => hasCls(n, 'ad-review__table-scroll'))[0];
+  assert.equal(moreOf(topHost).textContent, '展开全部 12 个');
+  assert.equal(moreOf(topHost).getAttribute('aria-expanded'), 'false');
+  moreOf(topHost).onclick();
+  assert.ok(hasCls(scrollOf(topHost), 'is-expanded'));
+  assert.equal(moreOf(topHost).textContent, '收起');
+  foldView.update = () => {};
+  foldView.setProjectSort('name');
+  const resorted = makeEl();
+  foldView.projects(resorted, projData);
+  assert.ok(hasCls(scrollOf(resorted), 'is-expanded'), '排序重建后保持展开');
+  assert.equal(resorted.findAll(n => hasCls(n, 'ad-review__th-sort') && hasCls(n, 'is-active'))[0].textContent, '项目 ↑');
+  moreOf(resorted).onclick();
+  assert.ok(!hasCls(scrollOf(resorted), 'is-expanded'));
+  assert.equal(moreOf(resorted).textContent, '展开全部 12 个');
+
+  const modelHost = makeEl();
+  foldView.modelBreakdown(modelHost, { tokens: 70, models: Array.from({ length: 7 }, (_, i) => ({ model: `m${i}`, tokens: 10, share: 1 / 7, turns: 0, cacheHitRate: null, wall: 1, sessions: 1, agents: [] })) });
+  assert.equal(bodyRows(modelHost).filter(r => !hasCls(r, 'ad-review__row-extra')).length, 5);
+  assert.equal(moreOf(modelHost).textContent, '展开全部 7 个');
+
   console.log('PASS review lifecycle, agent icons, project sort, multi-session tasks & security audit');
-  console.log('PASS review section folding (defaults, exceptions-only persistence, rollback, rebuild)');
+  console.log('PASS review section folding (defaults, exceptions-only persistence, rollback, rebuild) & top-N tables');
 } finally { delete globalThis.document; }

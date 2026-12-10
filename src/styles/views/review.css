@@ -557,6 +557,17 @@
     margin-top: 14px;
   }
 
+  /* 长表默认只显示前 N 行，「展开全部」只切换 .is-expanded */
+  & .ad-review__table-scroll:not(.is-expanded) .ad-review__row-extra {
+    display: none;
+  }
+
+  & button.ad-review__more {
+    margin-top: 10px;
+    font-size: 11.5px;
+    background: transparent;
+  }
+
   /* 表格排序、区块折叠与跳转无框文字按钮共用样式重置 */
   & :is(button.ad-review__th-sort, button.ad-review__fold, button.ad-review__project-name, button.ad-review__link, button.ad-review__source) {
     height: auto;

@@ -125,5 +125,6 @@ export default {
   "主机筛选": "Host filter",
   "展开 {section}": "Expand {section}",
   "折叠 {section}": "Collapse {section}",
-  "折叠状态保存失败：{error}": "Could not save section state: {error}"
+  "折叠状态保存失败：{error}": "Could not save section state: {error}",
+  "展开全部 {count} 个": "Show all {count}"
 };

@@ -13,6 +13,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
 // Foldable sections that start folded; dashboardCollapsed only stores deviations from this.
 const COLLAPSED_BY_DEFAULT = new Set(["tasks", "security"]);
+const PROJECTS_TOP = 10, MODELS_TOP = 5;
 let viewSeq = 0;
 
 class ProjectPicker extends FuzzySuggestModal {
@@ -37,6 +38,7 @@ export class DashboardView extends ItemView {
     this.query = ""; this.recordFilter = "all"; this.sortBy = "day";
     this.projectSortBy = "tokens"; this.projectSortDir = "desc";
     this.limit = 40;
+    this.expandedTables = new Set();
     this._uid = ++viewSeq;
     this._timers = new ManagedTimers();
     this._aggMemo = createMemoSelector(
@@ -140,6 +142,22 @@ export class DashboardView extends ItemView {
     this.applyFold(section);
     try { await host.saveSettings(); }
     catch (e) { host.settings.dashboardCollapsed = previous; this.applyFold(section); host.notice?.(t("折叠状态保存失败：{error}", { error: e.message })); }
+  }
+
+  // Long tables render every row; rows past `top` hide via CSS so sorting and expanding never rebuild.
+  tableExpander(parent, scroll, id, count, top) {
+    if (count <= top) return;
+    const btn = this.button(parent, "", () => {
+      if (!this.expandedTables.delete(id)) this.expandedTables.add(id);
+      apply();
+    }, "ad-review__more");
+    const apply = () => {
+      const open = this.expandedTables.has(id);
+      patchClass(scroll, "is-expanded", open);
+      patchAttr(btn, "aria-expanded", String(open));
+      patchText(btn, open ? t("收起") : t("展开全部 {count} 个", { count }));
+    };
+    apply();
   }
 
   _ensureShell(root) {
@@ -526,8 +544,8 @@ export class DashboardView extends ItemView {
       header.createEl("th", { text: label, attr: { scope: "col" } });
     }
     const body = table.createEl("tbody"), max = Math.max(1, ...data.models.map(m => m.tokens));
-    for (const item of data.models.slice(0, 12)) {
-      const tr = body.createEl("tr");
+    data.models.forEach((item, i) => {
+      const tr = body.createEl("tr", i >= MODELS_TOP ? { cls: "ad-review__row-extra" } : {});
       if (this.model === item.model) tr.addClass("is-selected");
       const nameTd = tr.createEl("td");
       const btn = this.button(nameTd, item.model || t("未记录模型"), () => {
@@ -551,7 +569,8 @@ export class DashboardView extends ItemView {
       tr.createEl("td", { text: item.cacheHitRate !== null ? `${Math.round(item.cacheHitRate * 100)}%` : "—" });
       tr.createEl("td", { text: fmtMin(item.wall) });
       tr.createEl("td", { text: String(item.sessions) });
-    }
+    });
+    this.tableExpander(sectionBody, scroll, "models", data.models.length, MODELS_TOP);
   }
 
   heatmap(parent, data) {
@@ -652,8 +671,8 @@ export class DashboardView extends ItemView {
       sortBtn.setAttribute("aria-pressed", String(active));
     }
     const body = table.createEl("tbody"), max = Math.max(1, data.projectsMaxTokens || data.projects.reduce((m, p) => Math.max(m, p.tokens), 0));
-    for (const project of data.projects) {
-      const tr = body.createEl("tr");
+    data.projects.forEach((project, i) => {
+      const tr = body.createEl("tr", i >= PROJECTS_TOP ? { cls: "ad-review__row-extra" } : {});
       if (project.path === this.project) tr.addClass("is-selected");
       const name = tr.createEl("td");
       this.button(name, project.name || t("未归类"), () => { this.project = this.project === project.path ? null : project.path; this.update(); }, "ad-review__project-name").setAttribute("aria-pressed", String(project.path === this.project));
@@ -665,7 +684,8 @@ export class DashboardView extends ItemView {
       token.createSpan({ text: fmtTok(project.tokens) + share });
       const bar = token.createDiv({ cls: "ad-review__bar" }); bar.createSpan().style.width = `${100 * project.tokens / max}%`;
       tr.createEl("td", { text: fmtMin(project.wall) }); tr.createEl("td", { text: String(project.sessions) });
-    }
+    });
+    this.tableExpander(sectionBody, scroll, "projects", data.projects.length, PROJECTS_TOP);
   }
 
   records(parent, from, to, baseData, initialOpened = new Set()) {
