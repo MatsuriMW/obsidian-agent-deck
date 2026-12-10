@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { pathKey } from "./platform.js";
 import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { registeredProjectRoot } from "./project-folders.js";
+import { sessionProjectRoot } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -181,8 +181,8 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
   const bySid = new Map(merged.map((s) => [s.sid, s]));
   const byProj = new Map();
   for (const s of merged) {
-    const registered = !s.remoteHost && registeredProjectRoot({ projectFolders }, s.cwd);
-    const { name: rawBase, root } = resolveProjectIdentity(registered ? { ...s, cwd: registered } : s, bySid);
+    const folder = sessionProjectRoot({ projectFolders }, s);
+    const { name: rawBase, root } = resolveProjectIdentity(folder !== s.cwd ? { ...s, cwd: folder } : s, bySid);
     const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
     const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
     const rootKey = root ? (s.remoteHost ? root : pathKey(root)) : "";
@@ -208,7 +208,6 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
       byProj.set(key, g);
     }
     g.sessions.push(s);
-    const folder = registered || s.cwd;
     if (folder && !g.cwds.includes(folder)) g.cwds.push(folder);
     if (s.agent && !g.agents.includes(s.agent)) g.agents.push(s.agent);
     if (s.job && activeJob(s.job) && !g.activeJobIds.includes(s.job.id)) g.activeJobIds.push(s.job.id);

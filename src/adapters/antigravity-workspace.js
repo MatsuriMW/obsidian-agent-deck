@@ -17,7 +17,7 @@ import os from "os";
 import { normalizeFsPath } from "../platform.js";
 import { querySqliteRows } from "../sqlite.js";
 import { projectName } from "../session-paths.js";
-import { registeredProjectRoot } from "../project-folders.js";
+import { sessionProjectRoot } from "../project-folders.js";
 
 const OUTSIDE_OF_PROJECT = "outside-of-project";
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -172,7 +172,7 @@ export function applyAntigravityWorkspaces(usage, workspaces, touched = new Set(
   for (const fc of usage.files.values()) {
     if (fc.agent !== "antigravity" || fc.remoteHost || !workspaces.has(fc.sid)) continue;
     const raw = workspaces.get(fc.sid);
-    const folder = registeredProjectRoot(usage.settings, raw) || raw;
+    const folder = sessionProjectRoot(usage.settings, { cwd: raw });
     if (fc.cwd !== folder) { changed++; fc.cwd = folder; }
     fc.cwdFromPrompt = false;
     const project = projectName(folder);

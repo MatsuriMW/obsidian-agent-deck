@@ -16,10 +16,8 @@ import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
-import { sessionProjectName } from "./readers.js";
-import { projectNameForFolder, registeredProjectRoot, resolveRegisteredProjectNote } from "./project-folders.js";
+import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
-import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
@@ -74,15 +72,10 @@ export class AutoLog {
   projectOf(x) {
     if (!this.rules().projectPrefix) return "";
     const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
-    const remoteHost = x?.remoteHost || meta?.remoteHost || "";
-    const cwd = x?.cwd || meta?.cwd || "";
-    const proj = sessionProjectName((!remoteHost && registeredProjectRoot(this.cfg, cwd)) || cwd);
-    if (proj) return formatHostProjectLabel(remoteHost, proj, this.cfg);
-    if (getAgentCapability(x?.agent).allowTitleFallbackOnNoProject) {
-      const title = String(meta?.title || x?.title || "").trim();
-      return formatHostProjectLabel(remoteHost, title, this.cfg);
-    }
-    return formatHostProjectLabel(remoteHost, "", this.cfg);
+    return sessionProjectLabel(this.cfg, {
+      cwd: x?.cwd || meta?.cwd, remoteHost: x?.remoteHost || meta?.remoteHost,
+      agent: x?.agent, title: meta?.title || x?.title,
+    });
   }
 
   dayKey() { return dayKeyToday(this.cfg); }

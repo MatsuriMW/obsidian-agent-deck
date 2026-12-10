@@ -4,7 +4,6 @@ import { Menu } from "obsidian";
 import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
 import { AGENTS, AGENT_ORDER, ITEM_MIME, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
-import { getAgentCapability } from "./agent-registry.js";
 import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./host-bridge.js";
 import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink, owningSessionTask } from "./delegation-payload.js";
 import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
@@ -56,9 +55,7 @@ import {
   setSessionAmbient,
 } from "./staged-queue-controller.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { sessionProjectName } from "./session-paths.js";
-import { registeredProjectRoot } from "./project-folders.js";
-import { formatHostProjectLabel } from "./remote-ssh-config.js";
+import { sessionProjectLabel } from "./project-folders.js";
 export {
   getStagedQueueItems,
   refreshStagedQueue,
@@ -150,20 +147,6 @@ export function taskBlockId(plugin, seed, agent, title) {
   return semanticTaskId(plugin, seed, agent, title);
 }
 
-function sessionProjectLabel(plugin, { agent, title, meta, live }) {
-  const rules = resolveRecordRules(plugin.settings);
-  if (!rules.projectPrefix) return "";
-  const cwd = live?.cwd || meta.cwd || "";
-  const remoteHost = live?.remoteHost || meta.remoteHost || "";
-  const project = sessionProjectName((!remoteHost && registeredProjectRoot(plugin.settings, cwd)) || cwd);
-  if (project) return formatHostProjectLabel(remoteHost, project, plugin.settings);
-  const agentId = agent || meta.agent || live?.agent || "claude";
-  if (getAgentCapability(agentId).allowTitleFallbackOnNoProject) {
-    return formatHostProjectLabel(remoteHost, String(meta.title || live?.title || title || "").trim(), plugin.settings);
-  }
-  return formatHostProjectLabel(remoteHost, "", plugin.settings);
-}
-
 // 面板里的会话卡片拖到了笔记第 line 行上（默认挂为子块；按住 ⌥ 直接绑定这一项）
 export async function bindSessionAt(plugin, cm, line, data, { below = false, direct = false } = {}) {
   let view = null;
@@ -183,7 +166,10 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   const agent = data.agent || meta.agent || "claude";
   const title = data.title || meta.title || (meta.text || "").split(" / ")[0] || sid.slice(0, 8);
   const rules = resolveRecordRules(plugin.settings);
-  const project = sessionProjectLabel(plugin, { agent, title, meta, live });
+  const project = rules.projectPrefix ? sessionProjectLabel(plugin.settings, {
+    cwd: live?.cwd || meta.cwd, remoteHost: live?.remoteHost || meta.remoteHost,
+    agent, title: meta.title || live?.title || title,
+  }) : "";
   const autoTitle = J.formatProjectAutoTitle(title, project, rules.titleMax, { wikiLink: rules.projectWikiLink });
   const bound = plugin.settings.taskBindings?.[sid];
   const todayPath = resolveKernelContext(plugin).journal.autoLog?.journalPath?.(day);
