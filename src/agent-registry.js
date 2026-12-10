@@ -103,6 +103,9 @@ const CAPABILITIES = new Map([
     cliSessionMode: "app",
     desktopOpenHonorCliOpen: true,
     copySidOnOpen: true,
+    // Child conversations nest under their parent's journal block instead of
+    // standing alone in summaries, Now/Recent lists and the spiral.
+    nestChildExecutions: true,
   }],
   ["opencode", {
     delegate: true,

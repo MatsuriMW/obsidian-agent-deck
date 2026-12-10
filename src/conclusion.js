@@ -89,7 +89,7 @@ function foldLongTables(text) {
 
 /** 压缩过长代码块与大表格，再按头尾采样，避免中间关键结论与末尾验证状态互相挤占。 */
 export function prepareReplyForSummary(raw, { head = 900, tail = 1300 } = {}) {
-  const source = String(raw || "");
+  const source = J.stripReplyMetadata(raw);
   if (!source.trim()) return "";
   const codeFolded = source.replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, (block) => {
     const chars = [...block];

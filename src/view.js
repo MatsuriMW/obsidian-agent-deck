@@ -1,6 +1,7 @@
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
+import { mountJournalSortControls } from "./journal-sort-controls.js";
 import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
@@ -167,6 +168,7 @@ export class AgentDeckView extends ItemView {
   }
 
   async onClose() {
+    this._shell?.cleanupJournalSort?.();
     this._shell = null;
     this._resultSec = null;
     resolveKernelContext(this.plugin).ui.views.delete(this);
@@ -183,6 +185,7 @@ export class AgentDeckView extends ItemView {
       && this._shell.dash.isConnected !== false
       && (!Array.isArray(root.children) || root.children.includes(this._shell.dash));
     if (attached) return { shell: this._shell, remounted: false };
+    this._shell?.cleanupJournalSort?.();
 
     const p = this.plugin;
     root.empty();
@@ -309,17 +312,27 @@ export class AgentDeckView extends ItemView {
     const body = shell.bodySlot;
 
     const journalActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
-    for (const action of [
-      { label: t("整理日志版面"), hint: t("按正在做、还要做、已完成重排日记里的已有条目"), run: () => p.organizeJournal() },
-      { label: t("归档已完成的日志到…"), hint: t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件"), run: () => p.archiveCompletedJournal() },
-    ]) {
-      const button = journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: action.label, attr: { type: "button" } });
-      button.title = action.hint;
-      button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (e) { p.notice(e.message); } finally { button.disabled = false; } };
-    }
+    const organize = journalActions.createEl("button", {
+      cls: "ad-btn ad-btn--xs", text: t("整理日志版面"), attr: { type: "button" },
+    });
+    organize.onclick = async () => {
+      organize.disabled = true;
+      try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
+    };
+    const archive = journalActions.createEl("button", {
+      cls: "ad-btn ad-btn--xs", text: t("归档已完成的日志到…"), attr: { type: "button" },
+    });
+    archive.title = t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件");
+    archive.onclick = async () => {
+      archive.disabled = true;
+      try { await p.archiveCompletedJournal(); } catch (e) { p.notice(e.message); } finally { archive.disabled = false; }
+    };
     journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("跳到正在做"), attr: { type: "button" } }).onclick = () => p.jumpRunningProject();
     journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("更多"), attr: { type: "button", "aria-haspopup": "menu" } })
       .onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
+
+    const layoutActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
+    shell.cleanupJournalSort = mountJournalSortControls(layoutActions, p);
 
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {

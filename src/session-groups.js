@@ -4,6 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { pathKey } from "./platform.js";
 import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
+import { sessionProjectRoot } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -175,12 +176,13 @@ export function orderNowSessions(items = [], settings = {}) {
 }
 
 /** Group live/recent sessions and active jobs by workspace project for P0 process management. */
-export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = () => true, now = Date.now() } = {}) {
+export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = () => true, now = Date.now(), projectFolders = {} } = {}) {
   const merged = mergeSessionsWithJobs(sessions, jobs, agentEnabled);
   const bySid = new Map(merged.map((s) => [s.sid, s]));
   const byProj = new Map();
   for (const s of merged) {
-    const { name: rawBase, root } = resolveProjectIdentity(s, bySid);
+    const folder = sessionProjectRoot({ projectFolders }, s);
+    const { name: rawBase, root } = resolveProjectIdentity(folder !== s.cwd ? { ...s, cwd: folder } : s, bySid);
     const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
     const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
     const rootKey = root ? (s.remoteHost ? root : pathKey(root)) : "";
@@ -206,7 +208,7 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
       byProj.set(key, g);
     }
     g.sessions.push(s);
-    if (s.cwd && !g.cwds.includes(s.cwd)) g.cwds.push(s.cwd);
+    if (folder && !g.cwds.includes(folder)) g.cwds.push(folder);
     if (s.agent && !g.agents.includes(s.agent)) g.agents.push(s.agent);
     if (s.job && activeJob(s.job) && !g.activeJobIds.includes(s.job.id)) g.activeJobIds.push(s.job.id);
     if ((s.lastAt || 0) > g.latestAt) g.latestAt = s.lastAt || 0;
@@ -307,7 +309,7 @@ export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
   for (const s of recentSessions || []) addRow(s);
   for (const s of liveSessions || []) addRow(s);
 
-  const groups = buildProjectGroups([...byKey.values()], { jobs, agentEnabled, now });
+  const groups = buildProjectGroups([...byKey.values()], { jobs, agentEnabled, now, projectFolders });
   const byPathKey = new Map();
   const byNameLower = new Map();
   for (const g of groups) {

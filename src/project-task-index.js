@@ -503,7 +503,20 @@ export class ProjectTaskIndex {
     projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
     const project = projects.find((p) => p.id === projectId) || null;
     const usageMeta = this.ctx.tracking.usage?.meta || null;
-    const matchedTasks = collectProjectTasks(sources).map((task) => {
+    const journalSessions = new Map();
+    for (const [day, entries] of Object.entries(this.settings.autoLogState || {})) {
+      const journalPath = this.ctx.journal?.autoLog?.journalPath?.(day);
+      if (!journalPath) continue;
+      for (const [sid, rec] of Object.entries(entries || {})) {
+        if (!rec?.blockId || rec.skip || rec.gone || this.ctx.tracking.usage?.isSubagentSession?.(sid)) continue;
+        const key = `${journalPath}#${rec.blockId}`;
+        const first = journalSessions.has(key);
+        journalSessions.set(key, first ? null : { sid, agent: rec.agent || usageMeta?.get(sid)?.agent || "" });
+      }
+    }
+    const matchedTasks = collectProjectTasks(sources).map((row) => {
+      const ref = !row.sid && row.blockId ? journalSessions.get(`${row.sourcePath}#${row.blockId}`) : null;
+      const task = ref?.agent ? { ...row, ...ref, sids: [ref.sid] } : row;
       const owned = jobs.filter((job) => job.path === task.sourcePath && (task.blockId ? job.blockId === task.blockId : job.line === task.line && job.lineText === task.raw));
       const meta = task.sid ? usageMeta?.get?.(task.sid) : null;
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.

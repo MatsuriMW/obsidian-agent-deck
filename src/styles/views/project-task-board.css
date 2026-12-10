@@ -12,6 +12,17 @@
     display: none;
   }
 
+  & .ad-project-task-board__columns[hidden],
+  & .ad-project-task-board__list[hidden],
+  & .ad-project-task-board__logs[hidden],
+  & .ad-project-task-board__picker[hidden],
+  & .ad-project-task-board__badges[hidden],
+  & .ad-project-task-board__status[hidden],
+  & .ad-project-task-board__records[hidden],
+  & button.ad-project-task-board__details-btn[hidden] {
+    display: none;
+  }
+
   & .ad-project-task-board__head,
   & .ad-project-task-board__controls,
   & .ad-project-task-board__filters {
@@ -405,4 +416,14 @@
     outline: 2px solid var(--interactive-accent);
     outline-offset: 3px;
   }
+}
+
+.ad-view.ad-project-task-board.is-embedded {
+  height: auto;
+  min-height: 360px;
+  padding: 0;
+}
+
+.ad-view.ad-project-task-board.is-embedded .ad-project-task-board__columns {
+  min-height: 320px;
 }

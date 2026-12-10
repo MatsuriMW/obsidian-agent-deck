@@ -1467,7 +1467,8 @@ button.ad-chip {
   gap: 6px;
   margin: 0 0 8px;
 }
-.ad-view .ad-dash .ad-journal-acts .ad-btn {
+.ad-view .ad-dash .ad-journal-acts .ad-btn,
+.ad-view .ad-dash .ad-journal-acts .ad-select {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -3166,6 +3167,17 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   stroke: var(--background-primary);
   stroke-width: 1.6;
 }
+.ad-journal-sort-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 6px 12px;
+}
+.ad-journal-sort-controls .ad-btn[aria-pressed=true] {
+  color: var(--text-accent);
+  border-color: var(--interactive-accent);
+}
 
 /* src/styles/views/keyword.css */
 .todoseq-keyword-formatted {
@@ -4815,6 +4827,16 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-view.ad-project-task-board [hidden] {
   display: none;
 }
+.ad-view.ad-project-task-board .ad-project-task-board__columns[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__list[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__logs[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__picker[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__badges[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__status[hidden],
+.ad-view.ad-project-task-board .ad-project-task-board__records[hidden],
+.ad-view.ad-project-task-board button.ad-project-task-board__details-btn[hidden] {
+  display: none;
+}
 .ad-view.ad-project-task-board .ad-project-task-board__head,
 .ad-view.ad-project-task-board .ad-project-task-board__controls,
 .ad-view.ad-project-task-board .ad-project-task-board__filters {
@@ -5154,6 +5176,14 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-view.ad-project-task-board :is(button, select, input):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 3px;
+}
+.ad-view.ad-project-task-board.is-embedded {
+  height: auto;
+  min-height: 360px;
+  padding: 0;
+}
+.ad-view.ad-project-task-board.is-embedded .ad-project-task-board__columns {
+  min-height: 320px;
 }
 
 /* src/styles/views/settings.css */

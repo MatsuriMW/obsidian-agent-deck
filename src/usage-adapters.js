@@ -35,6 +35,7 @@ export {
 };
 export {
   parseAntigravityAnnotation,
+  readAntigravityWorkspaceRoots,
   readCodexTitles,
   applyCodexTitles,
   readCodexArchived,

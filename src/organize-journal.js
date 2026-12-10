@@ -2,6 +2,7 @@ import * as J from './journal.js';
 import { readJournalLayout, renderJournalLayout, builtinJournalLayout } from './journal-layout.js';
 import { splitFrontMatterLines, findAiInsertPosition } from './journal-policy.js';
 import { parseSpiralFixedEvents } from './spiral-compat.js';
+import { CONTINUATION_RE, PROJECT_HEADING_RE, entryOrderData, isCustomOrdering, isTimeOrdering, projectHeadingLine } from './journal-ordering.js';
 
 // Journal layout
 //
@@ -26,6 +27,19 @@ export const LEGACY_HEADINGS = ['## AI · 已完成', '## AI · 进行中'];
 const H2_RE = /^#{1,2}\s/;
 const SUBHEAD_RE = /^###\s+[A-Z][A-Z-]*\s*$/;
 const ORDER = ["DOING", "NOW", "IN-PROGRESS", "DELEGATED", "NEEDOK", "TOREVIEW", "PAUSED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "HITLIMIT", "ERRORED", "TODO", "LATER"];
+
+function orderEntries(entries, { order = "status", groupByProject = false } = {}, finished = false, sectionOrder = {}) {
+  const stable = (a, b) => (sectionOrder[a._sec] || 0) - (sectionOrder[b._sec] || 0) || a.at - b.at;
+  const builtIn = (a, b) => (finished ? 0 : rank(a.keyword) - rank(b.keyword)) || b.turns - a.turns || stable(a, b);
+  const byTime = (a, b) => {
+    if (a.minute == null || b.minute == null) return a.minute == null ? (b.minute == null ? stable(a, b) : 1) : -1;
+    return (order === "newest" ? b.minute - a.minute : a.minute - b.minute) || stable(a, b);
+  };
+  return entries.sort((a, b) => {
+    const byProject = groupByProject ? (Number(!a.project) - Number(!b.project) || a.project.localeCompare(b.project)) : 0;
+    return byProject || (isTimeOrdering({ order }) ? byTime(a, b) : builtIn(a, b));
+  });
+}
 
 const rank = (kw) => (ORDER.includes(kw) ? ORDER.indexOf(kw) : ORDER.length);
 const isRule = (line) => /^\s*---+\s*$/.test(line);
@@ -147,17 +161,15 @@ function planBoundedJournal(text, options, custom) {
   const sectionPlans = Object.fromEntries(['active', 'todo', 'done'].map(key => {
     const body = region?.sections[key]?.text || '';
     const lines = body.split('\n'), fence = J.fencedLines(lines);
-    const cleaned = lines.filter((line, i) => fence.has(i) || !SUBHEAD_RE.test(line) || !kwWords.includes(line.replace(/^###\s+/, '').trim())).join('\n');
+    const cleaned = lines.filter((line, i) => fence.has(i) || (!PROJECT_HEADING_RE.test(line) && (!SUBHEAD_RE.test(line) || !kwWords.includes(line.replace(/^###\s+/, '').trim())))).join('\n');
     return [key, planJournal(cleaned, { ...options, layout: undefined, boundedBody: true })];
   }));
   const secOrder = { active: 0, todo: 1, done: 2 };
-  const done = ['active', 'todo', 'done']
-    .flatMap(key => sectionPlans[key].done.map(entry => ({ ...entry, _sec: key })))
-    .sort((a, b) => b.turns - a.turns || secOrder[a._sec] - secOrder[b._sec] || a.at - b.at);
-  const combinedActive = ['active', 'todo', 'done'].flatMap(key => sectionPlans[key].active.map(entry => ({ ...entry, _sec: key })));
-  const byActiveOrder = (a, b) => rank(a.keyword) - rank(b.keyword) || b.turns - a.turns || secOrder[a._sec] - secOrder[b._sec] || a.at - b.at;
-  const todo = combinedActive.filter(entry => pending.has(entry.keyword)).sort(byActiveOrder);
-  const active = combinedActive.filter(entry => !pending.has(entry.keyword)).sort(byActiveOrder);
+  const flatten = (name) => ['active', 'todo', 'done'].flatMap(key => sectionPlans[key][name].map(entry => ({ ...entry, _sec: key })));
+  const done = orderEntries(flatten('done'), options.ordering, true, secOrder);
+  const combinedActive = flatten('active');
+  const todo = orderEntries(combinedActive.filter(entry => pending.has(entry.keyword)), options.ordering, false, secOrder);
+  const active = orderEntries(combinedActive.filter(entry => !pending.has(entry.keyword)), options.ordering, false, secOrder);
   const organized = (entry, key) => !!region?.sections[key]?.text.includes(entry.text);
   for (const entry of active) entry.organized = organized(entry, 'active');
   for (const entry of todo) entry.organized = organized(entry, 'todo');
@@ -180,7 +192,7 @@ function planBoundedJournal(text, options, custom) {
     tail = pos.tail;
   }
   return {
-    head, tail, crlf, layout, bounded: true, taskStatuses: options.taskStatuses,
+    head, tail, crlf, layout, bounded: true, taskStatuses: options.taskStatuses, ordering: options.ordering,
     done, active, todo, sectionRest,
     rest: sectionRest.todo,
     insertAt: region?.sections.active?.end ?? null,
@@ -189,12 +201,12 @@ function planBoundedJournal(text, options, custom) {
 }
 
 // Classify the whole note into the three bands without touching the text.
-export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null, taskStatuses } = {}) {
+export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null, taskStatuses, ordering } = {}) {
   const custom = readJournalLayout(text);
-  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy, taskStatuses }, custom);
+  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy, taskStatuses, ordering }, custom);
   if (custom) {
     const canonical = [custom.head, `---\n${DONE_HEADING}\n${custom.sections.done.text}\n\n---\n${ACTIVE_HEADING}\n${custom.sections.active.text}\n\n---\n`].filter(Boolean).join('\n\n');
-    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange, taskStatuses });
+    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange, taskStatuses, ordering });
     return { ...plan, rest: [plan.rest, custom.sections.notes.text].filter(Boolean).join('\n\n'), crlf: /\r\n/.test(text), layout: layout === undefined ? custom.layout : layout, tail: custom.tail, insertAt: custom.sections.active.end };
   }
   // Work in LF; renderJournal puts the note's own line endings back.
@@ -260,6 +272,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     if (n < lines.length && isRule(lines[n])) drop.add(n);
   }
   const done = [], active = [];
+  for (let i = headEnd; i < regionEnd; i++) if (!fence.has(i) && PROJECT_HEADING_RE.test(lines[i])) drop.add(i);
   const moved = [];
   // One pass instead of J.markOwner per child line (that made a long journal
   // quadratic — see ownersOf in journal.js).
@@ -371,10 +384,20 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     const entry = inspectEntry(i, regionEnd);
     if (!entry) continue;
     const { k, end, sids, body, ai } = entry;
+    const continuation = isCustomOrdering(ordering) ? CONTINUATION_RE.exec(lines[i])?.[1] : "";
+    if (continuation) {
+      const block = blockText(lines, i, end);
+      active.push({ text: block, keyword: "CONTINUATION", turns: 0, blockId: "", at: i, ...entryOrderData(block, sids, ordering, continuation) });
+      moved.push([i, end]);
+      cursor = end;
+      continue;
+    }
     const doneKw = J.DONE_KWS.includes(k.kw);
     // Only AI entries are organized; items already inside the generated done
     // band remain there so identifier cleanup stays idempotent on rescans.
-    if (!ai && !(inBand(i, true) && !boundedBody && doneKw)) continue;
+    // With a custom order the whole bounded section is ordered, handwritten keyword tasks included.
+    const manualInFrame = boundedBody && k.kw && isCustomOrdering(ordering);
+    if (!ai && !manualInFrame && !(inBand(i, true) && !boundedBody && doneKw)) continue;
     const archivedOut = allSessionsArchived(k, sids, i, end);
     // journal-tidy 的分组容器：没有状态关键词、只标 🤖 的行。里面的记录全是 DONE 就整块算完成，
     // 还有没做完的就整块留在进行中；子块不拆散。
@@ -387,7 +410,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
       const chunk = normalizeChunkHeader(lines.slice(i, end), archivedOut && !doneKw, container);
       const block = blockText(chunk, 0, chunk.length);
       const count = Math.max(turns.get(k.blockId) || 0, [...sids].reduce((n, sid) => n + (turns.get(sid) || 0), 0), roundsIn(block));
-      done.push({ text: block, blockId: k.blockId || '', turns: count, ai, sid: [...sids], at: i, organized: inBand(i, true), archivedDone: Boolean(archivedOut && !doneKw) });
+      done.push({ text: block, blockId: k.blockId || '', turns: count, ai, sid: [...sids], at: i, ...entryOrderData(block, sids, ordering), organized: inBand(i, true), archivedDone: Boolean(archivedOut && !doneKw) });
       // A block that leaves the active band must not leave its heading behind.
       dropSubheadAbove(i);
       moved.push([i, end]);
@@ -398,7 +421,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     const activeChunk = normalizeChunkHeader(lines.slice(i, end), false, container);
     const block = blockText(activeChunk, 0, activeChunk.length);
     const count = Math.max(turns.get(k.blockId) || 0, [...sids].reduce((n, sid) => n + (turns.get(sid) || 0), 0), roundsIn(block));
-    active.push({ text: block, keyword: k.kw || 'TODO', turns: count, blockId: k.blockId || '', at: i, organized: inBand(i, false) });
+    active.push({ text: block, keyword: k.kw || 'TODO', turns: count, blockId: k.blockId || '', at: i, ...entryOrderData(block, sids, ordering), organized: inBand(i, false) });
     dropSubheadAbove(i);
     moved.push([i, end]);
     cursor = end;
@@ -426,8 +449,8 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
       const chunk = normalizeChunkHeader(lines.slice(i, end), archivedOut && !doneKw, container);
       const block = blockText(chunk, 0, chunk.length);
       const count = Math.max(turns.get(k.blockId) || 0, [...sids].reduce((n, sid) => n + (turns.get(sid) || 0), 0), roundsIn(block));
-      if (doneKw || archivedOut || allKidsDone) done.push({ text: block, blockId: k.blockId || '', turns: count, ai, sid: [...sids], at: i, organized: false, archivedDone: Boolean(archivedOut && !doneKw) });
-      else active.push({ text: block, keyword: k.kw || 'TODO', turns: count, blockId: k.blockId || '', at: i, organized: false });
+      if (doneKw || archivedOut || allKidsDone) done.push({ text: block, blockId: k.blockId || '', turns: count, ai, sid: [...sids], at: i, ...entryOrderData(block, sids, ordering), organized: false, archivedDone: Boolean(archivedOut && !doneKw) });
+      else active.push({ text: block, keyword: k.kw || 'TODO', turns: count, blockId: k.blockId || '', at: i, ...entryOrderData(block, sids, ordering), organized: false });
       adopted.push([i, end]);
       i = end - 1;
     }
@@ -470,8 +493,8 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
   }
 
   // 已完成区按对话轮数从多到少；同轮数保持原文里的先后。
-  done.sort((a, b) => b.turns - a.turns || a.at - b.at);
-  active.sort((a, b) => rank(a.keyword) - rank(b.keyword) || b.turns - a.turns || a.at - b.at);
+  orderEntries(done, ordering, true);
+  orderEntries(active, ordering);
 
   const rest = [];
   let removed = false;
@@ -502,6 +525,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     layout,
     crlf,
     taskStatuses,
+    ordering,
     done,
     active,
     rest: kept.join('\n'),
@@ -543,32 +567,40 @@ export function renderJournal(plan, { done = true, active = true, skip = null, l
   // `skip` is what archiving just moved out. Matching on the block id first
   // keeps two identical-looking blocks from being dropped together.
   const finished = done ? plan.done.filter((entry) => !(skip && (entry.blockId ? skip.has(entry.blockId) : skip.has(entry.text)))).map(entry => ({ ...entry, text: entry.ai ? clean(entry, new Set([entry.blockId])) : entry.text })) : [];
+  const renderEntries = (entries, render, statusHeadings = false) => {
+    const result = [];
+    let previous;
+    for (const entry of entries) {
+      if (plan.ordering?.groupByProject && entry.project !== previous) {
+        result.push(projectHeadingLine(entry.project, plan.ordering.ungroupedLabel || "未归项目"));
+        previous = entry.project;
+      } else if (statusHeadings && !isCustomOrdering(plan.ordering) && entry.keyword !== previous) {
+        result.push(`### ${entry.keyword}`);
+        previous = entry.keyword;
+      }
+      result.push(render(entry));
+    }
+    return result.join('\n');
+  };
   if (plan.bounded) {
     const joinSection = (aiText, restText) => [aiText, restText].filter(Boolean).join('\n\n');
     const rest = plan.sectionRest || { active: '', todo: plan.rest || '', done: '' };
     const out = renderJournalLayout({
       head: plan.head,
       tail: plan.tail,
-      done: joinSection(finished.map(entry => entry.text).join('\n'), rest.done),
-      active: joinSection(active ? plan.active.map(entry => clean(entry)).join('\n') : '', rest.active),
-      todo: joinSection(active ? plan.todo.map(entry => clean(entry)).join('\n') : '', rest.todo),
+      done: joinSection(renderEntries(finished, entry => entry.text), rest.done),
+      active: joinSection(active ? renderEntries(plan.active, entry => clean(entry)) : '', rest.active),
+      todo: joinSection(active ? renderEntries(plan.todo, entry => clean(entry)) : '', rest.todo),
     }, layout);
     return plan.crlf ? out.replace(/\n/g, '\r\n') : out;
   }
   const bands = [];
-  const activeBody = [];
-
-  if (finished.length) bands.push([DONE_HEADING, ...finished.map((entry) => entry.text)].join('\n'));
-  if (active && plan.active.length) {
-    let previous = '';
-    for (const entry of plan.active) {
-      if (entry.keyword !== previous) { activeBody.push(`### ${entry.keyword}`); previous = entry.keyword; }
-      activeBody.push(clean(entry));
-    }
-    bands.push([ACTIVE_HEADING, ...activeBody].join('\n'));
-  }
+  const doneBody = renderEntries(finished, entry => entry.text);
+  const activeBody = active ? renderEntries(plan.active, entry => clean(entry), true) : '';
+  if (doneBody) bands.push([DONE_HEADING, doneBody].join('\n'));
+  if (activeBody) bands.push([ACTIVE_HEADING, activeBody].join('\n'));
   if (layout) {
-    const out = renderJournalLayout({ head: plan.head, done: finished.map(entry => entry.text).join('\n'), active: activeBody.join('\n'), notes: plan.rest, tail: plan.tail }, layout);
+    const out = renderJournalLayout({ head: plan.head, done: doneBody, active: activeBody, notes: plan.rest, tail: plan.tail }, layout);
     return plan.crlf ? out.replace(/\n/g, '\r\n') : out;
   }
 

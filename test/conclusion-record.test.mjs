@@ -155,3 +155,52 @@ test('standard mode respects custom qaMax and codeMax instead of hardcoded caps'
   const structLine = noteStructured.split('\n').find((l) => l.includes('第1轮：') && !l.includes('❓'));
   assert.ok(structLine && structLine.includes(multiClause), noteStructured);
 });
+
+const engineFooter = [
+  "<oai-mem-citation>",
+  "<citation_entries>",
+  "MEMORY.md:1-2|note=[example]",
+  "</citation_entries>",
+  "<rollout_ids></rollout_ids>",
+  "</oai-mem-citation>",
+].join("\n");
+
+test("reply metadata is removed before extracting, sampling, or writing a round", () => {
+  const said = `已核对独立部署。\n\n两套后端已经完成本地验证。\n\n${engineFooter}`;
+  assert.equal(conclusionSentence(said), "两套后端已经完成本地验证。");
+  assert.match(answerConclusion(said), /两套后端已经完成本地验证/);
+  assert.doesNotMatch(sampleReplyForSummary(said), /oai-mem-citation|MEMORY\.md/);
+
+  for (const detail of ["brief", "standard", "detailed"]) {
+    const output = syncSessionEntry("- DOING 🤖 **核对服务** ^codex-check\n", {
+      sid: "test-session", blockId: "codex-check", detail, granularity: "round",
+      rounds: [{ n: 1, ask: "请核对服务", said, summary: "</oai-mem-citation>" }],
+    }).text;
+    assert.match(output, /两套后端已经完成本地验证/);
+    assert.doesNotMatch(output, /oai-mem-citation|MEMORY\.md/);
+  }
+});
+
+test("keeps markup shown inside a fenced example", async () => {
+  const { stripReplyMetadata } = await import("../src/journal.js");
+  const example = ["示例", "```xml", engineFooter, "```"].join("\n");
+  assert.equal(stripReplyMetadata(example + '\n::browser-complete{title="Checked the view"}'), example);
+});
+
+test("repairs only a matching generated round with a metadata-only result", async () => {
+  const { turnMarker } = await import("../src/journal.js");
+  const sid = "test-session";
+  const own = turnMarker(sid, 2);
+  const foreign = turnMarker("other-session", 3);
+  const original = [
+    "- DOING 🤖 **核对服务** ^codex-check",
+    `\t- 第4轮：保留手写结论。 ${turnMarker(sid, 4)}`,
+    `\t- 第3轮：\\</oai-mem-citation> ${foreign}`,
+    `\t- 第2轮：\\</oai-mem-citation> ${own}`,
+  ].join("\n");
+  const args = { sid, blockId: "codex-check", granularity: "round",
+    rounds: [{ n: 2, said: `已经完成验收。\n\n${engineFooter}` }, { n: 4, said: "不应覆盖手写内容。" }] };
+  const text = syncSessionEntry(original, args).text;
+  assert.equal(text, original.replace(`第2轮：\\</oai-mem-citation> ${own}`, `第2轮：已经完成验收。 ${own}`));
+  assert.equal(syncSessionEntry(text, args).text, text);
+});

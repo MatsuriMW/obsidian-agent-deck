@@ -634,6 +634,8 @@ export const DEFAULTS = {
   updateLatestVersion: "",
   updateLatestUrl: "",
   organizeJournalSuggest: true,
+  journalTaskOrder: "status",
+  journalGroupByProject: false,
   journalOrganizePrompt: { day: "", count: 0, notes: {} },
   resultBack: true,
   agentKw: true,
@@ -1013,6 +1015,18 @@ export function journalPath(app, cfg = {}, day = dayKeyToday(cfg)) {
   const rawName = formatDate(new Date(y, m - 1, d), (cfg.journalFormat || "").trim() || format);
   const name = String(rawName || "").replace(/\\/g, "/").replace(/^\/+/, "");
   return folder ? `${folder}/${name}.md` : `${name}.md`;
+}
+
+export function isDailyJournalPath(app, cfg, path) {
+  if (!path?.endsWith(".md")) return false;
+  const { folder, format } = detectJournalFormat(app, cfg);
+  const prefix = folder ? folder + "/" : "";
+  if (!path.startsWith(prefix)) return false;
+  const name = path.slice(prefix.length, -3);
+  const pattern = cfg?.journalFormat?.trim() || format;
+  return typeof globalThis.moment === "function"
+    ? globalThis.moment(name, pattern, true).isValid()
+    : formatRegex(pattern).test(name);
 }
 
 export function dayKey(ms, cfg = {}) {

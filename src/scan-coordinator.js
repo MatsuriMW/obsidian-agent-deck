@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
 import {
-  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor, isDelegatedSession,
+  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor, isDelegatedSession, unionSegs,
 } from "./constants.js";
 import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
@@ -593,6 +593,17 @@ function shiftSegs(segs, offsetMin) {
   ));
 }
 
+export function projectSpiralActivity(day) {
+  if (!day?.list?.some((row) => row.childExecution)) return day;
+  const list = day.list.filter((row) => !row.childExecution);
+  const by = Object.fromEntries(Object.entries(day.by || {}).map(([agent, row]) => [
+    agent,
+    { ...row, segs: unionSegs(list.filter((item) => item.agent === agent).flatMap((item) => item.segs || [])),
+      sessions: list.filter((item) => item.agent === agent).length },
+  ]));
+  return { ...day, list, by, sessions: list.length, segs: unionSegs(list.flatMap((row) => row.segs || [])) };
+}
+
 function shiftDayForSpiral(day, offsetMin) {
   if (!day || !offsetMin || day.imported === "nautilus") return day;
   const by = day.by && typeof day.by === "object"
@@ -623,11 +634,11 @@ export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
   const offsetMin = Math.round(effectiveCutoff * 60);
   const days = {};
   for (const [k, raw] of Object.entries(resolveKernelContext(plugin).tracking.store?.days || {})) {
-    if (raw) days[mapKey(k)] = shiftDayForSpiral(raw, offsetMin);
+    if (raw) days[mapKey(k)] = shiftDayForSpiral(projectSpiralActivity(raw), offsetMin);
   }
   const today = dayKey(Date.now(), { ...resolveKernelContext(plugin).host.settings, dayCutoff: effectiveCutoff });
   const liveToday = resolveKernelContext(plugin).tracking.usage?.summary?.(today);
-  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(liveToday, offsetMin);
+  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(projectSpiralActivity(liveToday), offsetMin);
   return {
     source: "agent-deck",
     agents: agentCatalog(),

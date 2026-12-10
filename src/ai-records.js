@@ -1,5 +1,6 @@
 // AI 记录的显示范围；只管直属记录，不隐藏手写笔记与子任务。
 import * as J from "./journal.js";
+import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./journal-child-executions.js";
 import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
 export const RECORD_MARKER_BODY_RE = /^(?:(?:💬|❓|✍️|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
@@ -195,6 +196,23 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
       });
     }
   }
+  for (let i = 0; i < lines.length; i++) {
+    const marker = CHILD_GROUP.exec(lines[i]);
+    if (!marker || fenced.has(i)) continue;
+    const indent = J.width(lines[i]);
+    const endLine = J.subtreeLastLine(lines, i);
+    const records = [], recordSubtrees = {}, tableEntries = [];
+    for (let k = i + 1; k <= endLine; k++) {
+      if (!isChildRecordLine(lines[k])) continue;
+      const end = J.subtreeLastLine(lines, k);
+      const lineNumbers = Array.from({ length: end - k + 1 }, (_, n) => k + n);
+      records.push(k);
+      recordSubtrees[k] = lineNumbers;
+      tableEntries.push({ line: k, endLine: end, lineNumbers, children: lines.slice(k + 1, end + 1) });
+    }
+    if (records.length) out.push({ key: `child:${marker[1]}`, line: i, indent, endLine,
+      records, recordSubtrees, recordEndLine: endLine, summaries: [], tableEntries, childExecutions: true });
+  }
   for (const g of out) {
     g.topLevel = !out.some((outer) => outer !== g && outer.line < g.line && g.line <= outer.endLine);
   }
@@ -202,8 +220,8 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
 }
 
 // The display setting determines the initial state, including merged summaries.
-export function recordStartsOpen(mode, _group) {
-  return mode === "expanded";
+export function recordStartsOpen(mode, group) {
+  return !group?.childExecutions && mode === "expanded";
 }
 
 // What the user last chose wins over the mode default. Both sets are sparse:
@@ -468,7 +486,7 @@ const LAYOUT_MARKER_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|section:(?:do
 
 // 分区边界注释留在 Markdown 中，但在编辑器里整行隐藏（不留多余空行，代码块内示例不动）。
 export function layoutMarkerRanges(text) {
-  if (!text || !text.includes("<!-- agent-deck:")) return [];
+  if (!text || (!text.includes("<!-- agent-deck:") && !hasChildAnchors(text))) return [];
   const out = [];
   const lines = text.split("\n");
   const fenced = J.fencedLines(lines);
@@ -483,6 +501,10 @@ export function layoutMarkerRanges(text) {
         to = lineEnd + 1;
       }
       out.push({ from, to });
+    }
+    if (!fenced.has(i)) {
+      const marker = childAnchorMatch(line);
+      if (marker) out.push({ from: offset + marker.index, to: offset + marker.index + marker[0].length });
     }
     offset = lineEnd + 1;
   }

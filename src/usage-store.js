@@ -11,7 +11,7 @@ const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
 // Bump when the shape of summary() changes (labels, buckets, fields). The stored
 // day summaries are then recomputed from the parse cache instead of staying on
 // the old shape until each day happens to be touched again.
-export const SUMMARY_VERSION = 3;
+export const SUMMARY_VERSION = 4;
 
 export class UsageStore {
   constructor(plugin, cfg = {}) {
