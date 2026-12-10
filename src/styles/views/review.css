@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------
    包含：页面容器与热力图色阶、顶部控件与日历热力图、选中汇总与 KPI 指标、
          洞察/筛选胶囊、24 小时作息节律图、Agent 分布、模型/项目排行表、
-         记录明细与容器查询断点。
+         记录明细、区块折叠与容器查询断点。
    模块边界：全部子选择器统一收敛在 .ad-review 根块内部，不向顶层泄漏；
              焦点外框已交由 base/tokens.css 统一提供。
    ========================================================================== */
@@ -130,6 +130,41 @@
     & > span {
       font-size: 12px;
       color: var(--ad-muted);
+    }
+  }
+
+  /* 区块标题折叠：复用 .ad-records-chevron 旋转箭头（减弱动效已由 base/motion.css 覆盖） */
+  & button.ad-review__fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: inherit;
+    color: inherit;
+
+    & .ad-records-chevron {
+      display: inline-flex;
+      justify-content: center;
+      width: 10px;
+      color: var(--ad-muted);
+      transition: transform .12s ease;
+    }
+
+    &:hover .ad-records-chevron {
+      color: var(--ad-ink);
+    }
+
+    &[aria-expanded="true"] .ad-records-chevron {
+      transform: rotate(90deg);
+    }
+  }
+
+  & section.is-collapsed {
+    & > .ad-review__sectionhead {
+      margin-bottom: 0;
+    }
+
+    & > .ad-review__sectionbody {
+      display: none;
     }
   }
 
@@ -522,8 +557,19 @@
     margin-top: 14px;
   }
 
-  /* 表格排序与跳转无框文字按钮共用样式重置 */
-  & :is(button.ad-review__th-sort, button.ad-review__project-name, button.ad-review__link, button.ad-review__source) {
+  /* 长表默认只显示前 N 行，「展开全部」只切换 .is-expanded */
+  & .ad-review__table-scroll:not(.is-expanded) .ad-review__row-extra {
+    display: none;
+  }
+
+  & button.ad-review__more {
+    margin-top: 10px;
+    font-size: 11.5px;
+    background: transparent;
+  }
+
+  /* 表格排序、区块折叠与跳转无框文字按钮共用样式重置 */
+  & :is(button.ad-review__th-sort, button.ad-review__fold, button.ad-review__project-name, button.ad-review__link, button.ad-review__source) {
     height: auto;
     padding: 0;
     border: 0;

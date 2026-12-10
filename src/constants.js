@@ -588,6 +588,7 @@ export const DEFAULTS = {
   dayCutoff: 0,
   experimentalDashboard: true,
   dashboardProjects: {},    // 会话 → 项目页面路径；缺省自动识别，空字符串手动未归类
+  dashboardCollapsed: {},   // 回顾区块 → 是否折叠；只存与默认不同的项
   projectFolders: {},       // 项目名 → 工作目录；派活时按项目选目录，派发后按项目名记住
   autoProjectFolder: true,  // 派活时从笔记的双链 / 路径 / 标题前缀认出项目，自动换成项目文件夹
   pollSeconds: 30,
