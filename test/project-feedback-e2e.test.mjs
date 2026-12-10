@@ -11,6 +11,8 @@ import { buildProjectFolderTree } from "../src/session-groups.js";
 import { resolveProjectNote, resolveRegisteredProjectNote } from "../src/project-folders.js";
 import { DEFAULTS, deepMerge, AGENT_ORDER, journalPath, dayKeyToday } from "../src/constants.js";
 
+const workRoot = path.resolve("/work").split(path.sep).join("/");
+
 function makeDoc(src) {
   const arr = src.split("\n");
   const starts = [];
@@ -477,7 +479,7 @@ test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mi
     "Projects/Demo.md": "- TODO 梳理项目架构\n",
     "Projects/Secret.md": "---\nprivate: true\n---\n# Secret\n",
   }, { today });
-  plugin.settings.projectFolders = { Demo: "/work/Demo", Secret: "/work/Secret" };
+  plugin.settings.projectFolders = { Demo: `${workRoot}/Demo`, Secret: `${workRoot}/Secret` };
   plugin.markBound = (sid, bid, key, extra) => markBound(plugin, sid, bid, key, extra);
   const delegator = new Delegator(plugin);
   const sid1 = "44444444-5555-4666-8777-888888888801";
@@ -518,21 +520,21 @@ test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mi
   plugin.settings.noteDispatchSessions[ndSid] = Date.now();
   plugin.jobs.ndBg = { id: "ndBg", agent: "claude", sessionId: ndSid, destination: "background", state: "done" };
   plugin.markBound(ndSid, "ad-ndbg", "项目后台任务", { noteDispatch: true });
-  plugin.usage.meta.set(ndSid, { agent: "claude", state: "wait", cwd: "/work/Demo", lastText: "已完成后台检查。", rounds: [{ n: 1, ask: "检查", said: "已完成后台检查。" }] });
+  plugin.usage.meta.set(ndSid, { agent: "claude", state: "wait", cwd: `${workRoot}/Demo`, lastText: "已完成后台检查。", rounds: [{ n: 1, ask: "检查", said: "已完成后台检查。" }] });
 
   // 4C. External session in registered Demo project + private Secret project
   assert.equal(DEFAULTS.projectNoteAutoLink, false, "projectNoteAutoLink defaults to false to keep top-level project notes clean");
   plugin.settings.projectNoteAutoLink = true;
   const extSid = "66666666-7777-4888-8999-aaaaaaaaaa03";
   const secSid = "77777777-8888-4999-8aaa-bbbbbbbbbb04";
-  plugin.usage.meta.set(extSid, { agent: "codex", state: "wait", cwd: "/work/Demo", title: "外部开发任务", lastText: "修好外部接口。", rounds: [{ n: 1, ask: "修接口", said: "修好外部接口。" }] });
-  plugin.usage.meta.set(secSid, { agent: "codex", state: "wait", cwd: "/work/Secret", title: "私密任务", lastText: "完成。", rounds: [{ n: 1, ask: "私密", said: "完成。" }] });
+  plugin.usage.meta.set(extSid, { agent: "codex", state: "wait", cwd: `${workRoot}/Demo`, title: "外部开发任务", lastText: "修好外部接口。", rounds: [{ n: 1, ask: "修接口", said: "修好外部接口。" }] });
+  plugin.usage.meta.set(secSid, { agent: "codex", state: "wait", cwd: `${workRoot}/Secret`, title: "私密任务", lastText: "完成。", rounds: [{ n: 1, ask: "私密", said: "完成。" }] });
   const dayMeta = day;
   plugin.usage.summary = () => ({
     list: [
-      { sid: ndSid, agent: "claude", min: 5, segs: [[60, 65]], cwd: "/work/Demo", title: "项目后台任务", text: "项目后台任务", out: 100, fresh: 200 },
-      { sid: extSid, agent: "codex", min: 8, segs: [[70, 78]], cwd: "/work/Demo", title: "外部开发任务", text: "外部开发任务", out: 120, fresh: 240 },
-      { sid: secSid, agent: "codex", min: 6, segs: [[80, 86]], cwd: "/work/Secret", title: "私密任务", text: "私密任务", out: 80, fresh: 160 },
+      { sid: ndSid, agent: "claude", min: 5, segs: [[60, 65]], cwd: `${workRoot}/Demo`, title: "项目后台任务", text: "项目后台任务", out: 100, fresh: 200 },
+      { sid: extSid, agent: "codex", min: 8, segs: [[70, 78]], cwd: `${workRoot}/Demo`, title: "外部开发任务", text: "外部开发任务", out: 120, fresh: 240 },
+      { sid: secSid, agent: "codex", min: 6, segs: [[80, 86]], cwd: `${workRoot}/Secret`, title: "私密任务", text: "私密任务", out: 80, fresh: 160 },
     ],
   });
   const autoLog = new AutoLog(plugin);
@@ -555,8 +557,8 @@ test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mi
   assert.equal(files.get(today).text.includes(`^${extRec.blockId}`), true, "DONE cleanup preserves mirrored journal ^blockId");
 
   // Shared resolveProjectNote / resolveRegisteredProjectNote guards private, excludedDirs & registeredOnly
-  assert.equal(resolveRegisteredProjectNote(plugin.app, plugin.settings, { cwd: "/work/Demo" })?.path, "Projects/Demo.md");
-  assert.equal(resolveRegisteredProjectNote(plugin.app, plugin.settings, { cwd: "/work/Secret" }), null, "private: true note blocked");
+  assert.equal(resolveRegisteredProjectNote(plugin.app, plugin.settings, { cwd: `${workRoot}/Demo` })?.path, "Projects/Demo.md");
+  assert.equal(resolveRegisteredProjectNote(plugin.app, plugin.settings, { cwd: `${workRoot}/Secret` }), null, "private: true note blocked");
   const { plugin: exclP } = makeVaultFixture({ "Private/Alpha.md": "# Alpha", "Projects/Unreg.md": "# Unreg" });
   exclP.settings.delegate = { ...exclP.settings.delegate, excludedDirs: ["Private"] };
   assert.equal(resolveProjectNote(exclP.app, exclP.settings, { project: "Alpha" }), null, "excludedDirs blocked");
@@ -713,13 +715,13 @@ test("Flow 5: inline Reply on unanswered ❓, FollowUp on finished background & 
 test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects mode", async () => {
   const now = Date.now();
   const tree = buildProjectFolderTree(
-    [{ sid: "s-live", agent: "codex", state: "run", cwd: "/work/Alpha", lastAt: now, title: "Live Alpha" }],
+    [{ sid: "s-live", agent: "codex", state: "run", cwd: `${workRoot}/Alpha`, lastAt: now, title: "Live Alpha" }],
     [
-      { sid: "s-live", agent: "codex", state: "wait", cwd: "/work/Alpha", lastAt: now - 500, title: "Old Alpha" },
-      { sid: "s-beta", agent: "claude", state: "wait", cwd: "/work/Beta", lastAt: now - 1000, title: "Single Beta" },
+      { sid: "s-live", agent: "codex", state: "wait", cwd: `${workRoot}/Alpha`, lastAt: now - 500, title: "Old Alpha" },
+      { sid: "s-beta", agent: "claude", state: "wait", cwd: `${workRoot}/Beta`, lastAt: now - 1000, title: "Single Beta" },
     ],
     {
-      projectFolders: { Alpha: "/work/Alpha", EmptyProj: "/work/EmptyProj" },
+      projectFolders: { Alpha: `${workRoot}/Alpha`, EmptyProj: `${workRoot}/EmptyProj` },
       now,
       defaultLimit: 8,
     },
@@ -833,7 +835,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     const plugin = {
       views: new Set(),
       settings: {
-        projectFolders: { Alpha: "/work/Alpha", EmptyProj: "/work/EmptyProj" },
+        projectFolders: { Alpha: `${workRoot}/Alpha`, EmptyProj: `${workRoot}/EmptyProj` },
         ui: { sidebarMode: "overview", recentDays: 7, agentCards: { order: [...AGENT_ORDER], hidden: [], pinned: [] } },
       },
       jobs: {},
@@ -849,8 +851,8 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       },
       agentEnabled: () => true,
       isPrimary: () => false,
-      liveSessions: () => [{ sid: "s-live", agent: "codex", state: "run", cwd: "/work/Alpha", lastAt: now, title: "Live Alpha" }],
-      recentSessions: () => [{ sid: "s-beta", agent: "claude", state: "error", cwd: "/work/Beta", lastAt: now - 86400000, title: "Old error in Beta" }],
+      liveSessions: () => [{ sid: "s-live", agent: "codex", state: "run", cwd: `${workRoot}/Alpha`, lastAt: now, title: "Live Alpha" }],
+      recentSessions: () => [{ sid: "s-beta", agent: "claude", state: "error", cwd: `${workRoot}/Beta`, lastAt: now - 86400000, title: "Old error in Beta" }],
       saveSettings: () => { saved = JSON.stringify(plugin.settings); },
       acceptsItemDrag: () => false,
       openSession: () => {},
@@ -918,7 +920,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     addModal.querySelector("input").value = addedFolder;
     addModal.querySelectorAll("button").find((btn) => btn.textContent === "添加").onclick();
     assert.ok(findCard(path.basename(addedFolder)));
-    assert.deepEqual(plugin.settings.projectFolders, { Alpha: "/work/Alpha", EmptyProj: "/work/EmptyProj" });
+    assert.deepEqual(plugin.settings.projectFolders, { Alpha: `${workRoot}/Alpha`, EmptyProj: `${workRoot}/EmptyProj` });
     assert.equal(JSON.parse(saved).ui.sidebarProjects.version, 1);
 
     plugin.settings = JSON.parse(saved);
@@ -1040,12 +1042,12 @@ test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempot
     "Projects/Alpha.md": "# Alpha\n\n## AI 会话\n\n",
     [journalFile]: `- DOING 🤖 [[Alpha]] 执行核心测试 ^ad-j1\n\t- 🔗 [Codex](codex://threads/${sid})\n`,
   }, { today: journalFile });
-  plugin.settings.projectFolders = { Alpha: "/work/Alpha" };
+  plugin.settings.projectFolders = { Alpha: `${workRoot}/Alpha` };
   plugin.settings.projectNoteAutoLink = true;
-  plugin.usage.meta.set(sid, { agent: "codex", state: "done", cwd: "/work/Alpha", lastAt: Date.now() });
+  plugin.usage.meta.set(sid, { agent: "codex", state: "done", cwd: `${workRoot}/Alpha`, lastAt: Date.now() });
   const job = {
     id: "job-1", agent: "codex", sessionId: sid, path: journalFile,
-    blockId: "ad-j1", cwd: "/work/Alpha", project: "Alpha", state: "done",
+    blockId: "ad-j1", cwd: `${workRoot}/Alpha`, project: "Alpha", state: "done",
   };
   plugin.jobs["job-1"] = job;
 
@@ -1067,8 +1069,8 @@ test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempot
   // Sync also works when autoLogState marks a bound journal job (skip: true, bound: true, !noteDispatch)
   const sid2 = "99999999-1111-4222-8333-444444444402";
   files.get(journalFile).text += `- DOING 🤖 [[Alpha]] 另一条任务 ^ad-j2\n\t- 🔗 [Codex](codex://threads/${sid2})\n`;
-  plugin.usage.meta.set(sid2, { agent: "codex", state: "wait", cwd: "/work/Alpha", lastAt: Date.now() });
-  plugin.jobs["job-2"] = { id: "job-2", agent: "codex", sessionId: sid2, path: journalFile, blockId: "ad-j2", cwd: "/work/Alpha", state: "waiting" };
+  plugin.usage.meta.set(sid2, { agent: "codex", state: "wait", cwd: `${workRoot}/Alpha`, lastAt: Date.now() });
+  plugin.jobs["job-2"] = { id: "job-2", agent: "codex", sessionId: sid2, path: journalFile, blockId: "ad-j2", cwd: `${workRoot}/Alpha`, state: "waiting" };
   plugin.settings.autoLogState = { [day]: { [sid2]: { blockId: "ad-j2", bound: true, skip: true } } };
   const added2 = await autolog.syncProjectNoteMirrors(day, files.get(journalFile));
   assert.equal(added2, 1, "bound non-noteDispatch job mirrors into project note");

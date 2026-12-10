@@ -7,6 +7,8 @@ import { TypedEventBus } from "../src/kernel/event-bus.js";
 
 const { ProjectTaskIndex } = await loadPluginBundle('export { ProjectTaskIndex } from "./src/project-task-index.js";');
 
+const workRoot = path.resolve("/work").split(path.sep).join("/");
+
 function eventSource() {
   const refs = new Set();
   return {
@@ -17,7 +19,7 @@ function eventSource() {
   };
 }
 
-function fixture(notes = {}, { projectFolders = { Alpha: "/work/alpha", Beta: "/work/beta" } } = {}) {
+function fixture(notes = {}, { projectFolders = { Alpha: `${workRoot}/alpha`, Beta: `${workRoot}/beta` } } = {}) {
   let clock = 1;
   const files = new Map();
   const editors = new Map();
@@ -178,7 +180,7 @@ test("projects with the same name follow resolved note paths without guessing an
 });
 
 test("a copied project template is discovered live and later registration merges it by its working folder", async () => {
-  const template = "---\ntype: project\nproject-name: Launch\nproject-folder: /work/launch\n---\n- TODO Launch plan ^launch-plan\n";
+  const template = `---\ntype: project\nproject-name: Launch\nproject-folder: ${workRoot}/launch\n---\n- TODO Launch plan ^launch-plan\n`;
   const notePath = "Projects/2026-launch-plan.md";
   const f = fixture({
     "Templates/Project.md": template,
@@ -194,7 +196,7 @@ test("a copied project template is discovered live and later registration merges
   assert.equal(discovered[0].id, `note:${notePath}`);
   assert.equal(discovered[0].name, "Launch");
   assert.deepEqual(taskIds(await f.index.snapshot(discovered[0].id)), ["launch-daily", "launch-plan"]);
-  f.plugin.settings.projectFolders = { "Launch workspace": "/work/launch" };
+  f.plugin.settings.projectFolders = { "Launch workspace": `${workRoot}/launch` };
   f.plugin.bus.emit("settings:changed", {});
   const registered = f.index.projects();
   assert.equal(registered.length, 1, "registration must not duplicate the discovered project");
@@ -215,7 +217,7 @@ test("adding a registration makes an existing project available without recreati
   assert.deepEqual((await f.index.snapshot("Delta")).tasks, []);
   let notifications = 0;
   f.index.start(() => { notifications++; });
-  f.plugin.settings.projectFolders.Delta = "/work/delta";
+  f.plugin.settings.projectFolders.Delta = `${workRoot}/delta`;
   f.plugin.bus.emit("settings:changed", {});
   assert.deepEqual(f.index.projects().map((project) => project.id), ["Delta"]);
   assert.deepEqual(taskIds(await f.index.snapshot("Delta")), ["delta-daily", "delta-plan"]);
@@ -226,17 +228,17 @@ test("adding a registration makes an existing project available without recreati
 
 test("unsaved project frontmatter overrides cached discovery metadata", async () => {
   const notePath = "Projects/draft.md";
-  const original = "---\ntype: project\nproject-name: Old name\nproject-folder: /work/old\n---\n- TODO Saved plan ^plan\n";
+  const original = `---\ntype: project\nproject-name: Old name\nproject-folder: ${workRoot}/old\n---\n- TODO Saved plan ^plan\n`;
   const f = fixture({ [notePath]: original }, { projectFolders: {} });
   const projectId = `note:${notePath}`;
   assert.equal(f.index.projects()[0].name, "Old name");
   await f.index.snapshot(projectId);
-  f.edit(notePath, "---\ntype: project\nproject-name: New name\nproject-folder: /work/new\n---\n- DOING Unsaved plan ^plan\n");
+  f.edit(notePath, `---\ntype: project\nproject-name: New name\nproject-folder: ${workRoot}/new\n---\n- DOING Unsaved plan ^plan\n`);
   const edited = f.index.projects();
   assert.equal(edited.length, 1);
   assert.equal(edited[0].id, projectId);
   assert.equal(edited[0].name, "New name");
-  assert.equal(edited[0].cwd, "/work/new");
+  assert.equal(edited[0].cwd, `${workRoot}/new`);
   assert.deepEqual(titles(await f.index.snapshot(projectId)), ["Unsaved plan"]);
   f.edit(notePath, "---\ntype: note\nproject: Other project\n---\n- TODO Ordinary note ^plan\n");
   assert.deepEqual(f.index.projects(), [], "cached type: project must not survive its removal in the editor");
@@ -252,7 +254,7 @@ test("project discovery excludes private and filtered notes and requires an expl
     "Templates/Project.md": project,
     "Excluded/Project.md": project,
     "Private.md": "---\ntype: project\nprivate: true\n---\n- TODO Private plan ^secret\n",
-    "Notes/linked.md": "---\nproject: '[[Projects/Visible]]'\nproject-folder: /work/associated\n---\n- TODO Related task ^related\n",
+    "Notes/linked.md": `---\nproject: '[[Projects/Visible]]'\nproject-folder: ${workRoot}/associated\n---\n- TODO Related task ^related\n`,
   }, { projectFolders: {} });
   f.plugin.settings.delegate.excludedDirs = ["Excluded"];
   const projects = f.index.projects();
@@ -318,9 +320,9 @@ test("changing excluded directories or project registration does not reuse previ
   const f = fixture({
     "Notes/work.md": "- TODO [[Alpha]] Alpha work\n- TODO [[Beta]] Beta work\n",
   });
-  f.plugin.settings.projectFolders = { Alpha: "/work/alpha" };
+  f.plugin.settings.projectFolders = { Alpha: `${workRoot}/alpha` };
   assert.equal((await f.index.snapshot("Alpha")).tasks.length, 1);
-  f.plugin.settings.projectFolders = { Beta: "/work/beta" };
+  f.plugin.settings.projectFolders = { Beta: `${workRoot}/beta` };
   const beta = await f.index.snapshot("Beta");
   assert.equal(beta.tasks.length, 1);
   assert.match(beta.tasks[0].title, /Beta work/);
@@ -330,7 +332,7 @@ test("changing excluded directories or project registration does not reuse previ
 
 for (const { field, diskValue, bufferValue, diskMetadata } of [
   { field: "project", diskValue: '"[[Alpha]]"', bufferValue: '"[[Beta]]"', diskMetadata: "[[Alpha]]" },
-  { field: "project-folder", diskValue: "/work/alpha", bufferValue: "/work/beta", diskMetadata: "/work/alpha" },
+  { field: "project-folder", diskValue: `${workRoot}/alpha`, bufferValue: `${workRoot}/beta`, diskMetadata: `${workRoot}/alpha` },
 ]) {
   test(`commented ${field} metadata associates tasks and an unsaved buffer overrides disk metadata`, async () => {
     const notePath = "Notes/planning.md";
@@ -582,7 +584,7 @@ test("addTodo writes to project note when present or falls back to today's journ
   const { journalPath, dayKeyToday } = await loadPluginBundle('export { journalPath, dayKeyToday } from "./src/constants.js";');
   const f = fixture({
     "Projects/Alpha.md": "# Alpha\n\n## 任务看板\n- TODO Existing ^ex\n",
-  }, { projectFolders: { Alpha: "/work/alpha", Gamma: "/work/gamma" } });
+  }, { projectFolders: { Alpha: `${workRoot}/alpha`, Gamma: `${workRoot}/gamma` } });
   const okAlpha = await f.index.addTodo({ id: "Alpha", name: "Alpha", notePath: "Projects/Alpha.md" }, "New card");
   assert.equal(okAlpha, true);
   assert.ok(f.files.get("Projects/Alpha.md").text.includes("- TODO New card"));
