@@ -54,7 +54,7 @@ function makeVault() {
 }
 
 test("parseTaskHandoff parses CN/EN/bold/emoji fields, file:// links, wikilinks, and ignores code fences", () => {
-  const mdPath = "/tmp/demo-project/dist/report v1.pdf";
+  const mdPath = path.resolve("/tmp/demo-project/dist/report v1.pdf");
   const block = [
     "- HITLIMIT 🤖 **重构鉴权模块** ^claude-auth-1a2b3c4d5e",
     "  - 🔁 交接：",

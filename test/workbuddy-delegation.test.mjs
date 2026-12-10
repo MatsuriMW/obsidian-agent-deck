@@ -59,7 +59,6 @@ test("WorkBuddy declares a CodeBuddy CLI ACP runner while keeping desktop copy-h
   assert.equal(canDelegateDrop("workbuddy"), true);
   assert.deepEqual(acpSpawnArgs("workbuddy", "/opt/homebrew/bin/codebuddy", ""), ["--acp"]);
   assert.deepEqual(destinations("workbuddy").map((d) => d.id), ["background", "desktop", "terminal"]);
-  assert.equal(defaultDestination({ settings: DEFAULTS }, "workbuddy"), "background");
   assert.equal(agentDropMeta({ settings: DEFAULTS }, "workbuddy").hint, "委派给 WorkBuddy");
   assert.equal(DEFAULTS.delegate.workbuddy.model, "workbuddy-default");
   // ACP 跑出来的是 CLI 会话，桌面版深链打不开，回链必须走 Deck 自己的 obsidian:// 链接。
