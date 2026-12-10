@@ -755,9 +755,24 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       this.appendChild(n);
       return n;
     }
-    appendChild(n) { n.parentNode = this; this.children.push(n); return n; }
-    insertBefore(n, ref) { n.parentNode = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, n); else this.children.push(n); return n; }
-    remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); }
+    appendChild(n) { return this.insertBefore(n, null); }
+    insertBefore(n, ref) {
+      if (n === ref) return n;
+      n.remove();
+      n.parentNode = this;
+      const i = this.children.indexOf(ref);
+      this.children.splice(i < 0 ? this.children.length : i, 0, n);
+      return n;
+    }
+    removeChild(n) { n.remove(); }
+    remove() {
+      if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
+      this.parentNode = null;
+    }
+    focus() {}
+    get nextSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] || null; }
+    get firstChild() { return this.children[0] || null; }
+    getBoundingClientRect() { return { top: 0, height: 100 }; }
     empty() { this.children = []; this._text = ""; }
     addEventListener() {}
     setAttribute(k, v) { this.attrs[k] = String(v); }
@@ -770,17 +785,45 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     }
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   }
+  const addedFolder = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sidebar-project-"));
   globalThis.document = { activeElement: null };
+  globalThis.projectPageUI = { MiniNode };
   try {
     const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
       pngLoader: "dataurl",
-      obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{constructor(){this.items=[]}addItem(fn){const it={setTitle(){return it},setIcon(){return it},onClick(){return it}};fn(it);return it}showAtMouseEvent(){}};export class Modal{};",
+      obsidianStub: `
+        export class ItemView { constructor(leaf) { Object.assign(this, leaf); } registerEvent() {} }
+        export class Menu {
+          items = [];
+          addItem(build) {
+            const item = {
+              setTitle(title) { this.title = title; return this; },
+              setIcon() { return this; },
+              onClick(run) { this.run = run; return this; },
+              setSubmenu() { return this.submenu = new Menu(); },
+            };
+            build(item);
+            this.items.push(item);
+          }
+          showAtMouseEvent() { globalThis.projectPageUI.menu = this; }
+        }
+        export class Modal {
+          constructor(app) { this.app = app; this.contentEl = new globalThis.projectPageUI.MiniNode(); }
+          open() { globalThis.projectPageUI.modal = this; this.onOpen?.(); }
+          close() { this.onClose?.(); }
+        }
+        export class FuzzySuggestModal extends Modal { setPlaceholder() {} }
+      `,
       extraStubs: {
         "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
         "./lattice.js": "export function lattice(){};",
         "./editor.js": 'export const SESSION_MIME="test";',
       },
     });
+    const preferred = { basename: "Alpha brief", path: "Projects/Alpha brief.md", extension: "md" };
+    const other = { basename: "Aardvark", path: "Aardvark.md", extension: "md" };
+    const opened = [];
+    let saved;
     const plugin = {
       views: new Set(),
       settings: {
@@ -790,12 +833,19 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       jobs: {},
       usage: { subsOf: () => [] },
       store: { get: () => null, range: () => [] },
-      app: { metadataCache: { getFirstLinkpathDest: () => null } },
+      app: {
+        vault: {
+          getMarkdownFiles: () => [other, preferred],
+          getAbstractFileByPath: (filePath) => [other, preferred].find((file) => file.path === filePath),
+        },
+        workspace: { openLinkText: (filePath) => opened.push(filePath) },
+        metadataCache: { getFirstLinkpathDest: () => preferred },
+      },
       agentEnabled: () => true,
       isPrimary: () => false,
       liveSessions: () => [{ sid: "s-live", agent: "codex", state: "run", cwd: "/work/Alpha", lastAt: now, title: "Live Alpha" }],
-      recentSessions: () => [{ sid: "s-beta", agent: "claude", state: "wait", cwd: "/work/Beta", lastAt: now - 1000, title: "Single Beta" }],
-      saveSettings: async () => {},
+      recentSessions: () => [{ sid: "s-beta", agent: "claude", state: "error", cwd: "/work/Beta", lastAt: now - 86400000, title: "Old error in Beta" }],
+      saveSettings: () => { saved = JSON.stringify(plugin.settings); },
       acceptsItemDrag: () => false,
       openSession: () => {},
       openConversation: () => {},
@@ -803,7 +853,8 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       openProjectWorkbench: () => {},
     };
     const contentEl = new MiniNode("div");
-    const view = new AgentDeckView({ containerEl: { isShown: () => true }, contentEl }, plugin);
+    const makeView = (el) => new AgentDeckView({ containerEl: { isShown: () => true }, contentEl: el }, plugin);
+    const view = makeView(contentEl);
     view.render();
     const modeBtns = contentEl.querySelectorAll(".ad-modebar__btn");
     assert.equal(modeBtns.length, 2, "sidebar top mode bar renders 总览 & 项目");
@@ -811,8 +862,88 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     assert.equal(plugin.settings.ui.sidebarMode, "projects");
     const folders = contentEl.querySelectorAll(".ad-projfolder");
     assert.equal(folders.length, 3, "projects mode renders all 3 folder cards including 0-session & 1-session");
+    assert.equal(folders[0].dataset.project, "Alpha", "old project errors do not outrank recent project activity");
     assert.equal(folders[2].querySelector(".ad-projfolder__empty").textContent, "最近 7 天还没有会话");
+    const order = () => contentEl.querySelectorAll(".ad-projfolder").map((card) => card.dataset.project);
+    const findCard = (name) => contentEl.querySelectorAll(".ad-projfolder").find((card) => card.dataset.project === name);
+    const button = (parent, label) => parent.querySelectorAll("button").find((btn) => btn.attrs["aria-label"] === label);
+    const click = { stopPropagation() {} };
+    const menu = (project) => {
+      button(findCard(project), "更多项目操作").onclick(click);
+      return globalThis.projectPageUI.menu.items;
+    };
+    const choose = (project, label) => menu(project).find((item) => item.title === label).run();
+
+    const drag = { ...click, clientY: 0, preventDefault() {}, dataTransfer: { setData() {} } };
+    findCard("Beta").querySelector(".ad-projfolder__grip").ondragstart(drag);
+    findCard("Alpha").ondragover(drag);
+    assert.ok(findCard("Alpha").hasClass("is-drop-before"));
+    findCard("Alpha").ondrop(drag);
+    assert.deepEqual(order(), ["Beta", "Alpha", "EmptyProj"]);
+    choose("Beta", "恢复最近活动排序");
+    assert.deepEqual(order(), ["Alpha", "Beta", "EmptyProj"]);
+
+    menu("Beta").find((item) => item.title === "设置优先级").submenu.items
+      .find((item) => item.title === "优先级 A").run();
+    assert.deepEqual(order(), ["Beta", "Alpha", "EmptyProj"]);
+    choose("Alpha", "置顶项目");
+    assert.deepEqual(order(), ["Alpha", "Beta", "EmptyProj"]);
+
+    button(findCard("Alpha"), "绑定项目笔记").onclick(click);
+    assert.deepEqual(opened, [], "no inferred note opens before the user picks");
+    const picker = globalThis.projectPageUI.modal;
+    assert.equal(picker.getItems()[0], preferred, "a similar name is offered above unrelated notes");
+    picker.onChooseItem(preferred);
+    const noteButton = button(findCard("Alpha"), "打开项目笔记");
+    noteButton.onclick(click);
+    assert.deepEqual(opened, [preferred.path, preferred.path]);
+
+    choose("Alpha", "添加备注");
+    const remarkModal = globalThis.projectPageUI.modal.contentEl;
+    remarkModal.querySelector("textarea").value = "上线前复核";
+    remarkModal.querySelectorAll("button").find((btn) => btn.textContent === "保存").onclick();
+    assert.equal(findCard("Alpha").querySelector(".ad-projfolder__remark").textContent, "上线前复核");
+    assert.ok(menu("Alpha").some((item) => item.title === "编辑备注"));
+    assert.ok(menu("Alpha").some((item) => item.title === "更换绑定笔记"));
+    assert.ok(!menu("Alpha").some((item) => item.title === "打开项目任务看板"));
+
+    button(contentEl, "添加项目文件夹").onclick();
+    const addModal = globalThis.projectPageUI.modal.contentEl;
+    addModal.querySelector("input").value = addedFolder;
+    addModal.querySelectorAll("button").find((btn) => btn.textContent === "添加").onclick();
+    assert.ok(findCard(path.basename(addedFolder)));
+    assert.deepEqual(plugin.settings.projectFolders, { Alpha: "/work/Alpha", EmptyProj: "/work/EmptyProj" });
+    assert.equal(JSON.parse(saved).ui.sidebarProjects.version, 1);
+
+    plugin.settings = JSON.parse(saved);
+    const reopened = new MiniNode();
+    makeView(reopened).render();
+    const rows = reopened.querySelectorAll(".ad-projfolder");
+    assert.equal(rows[0].dataset.project, "Alpha");
+    assert.equal(rows[1].querySelector(".ad-projfolder__priority").textContent, "A");
+    assert.equal(rows[0].querySelector(".ad-projfolder__remark").textContent, "上线前复核");
+    assert.ok(button(rows[0], "打开项目笔记"));
+
+    choose("Beta", "从项目页移除");
+    choose(path.basename(addedFolder), "从项目页移除");
+    assert.deepEqual(order(), ["Alpha", "EmptyProj"]);
+    assert.ok(fs.statSync(addedFolder).isDirectory(), "removing a project leaves its local directory intact");
+    plugin.settings = JSON.parse(saved);
+    const afterRemoval = new MiniNode();
+    makeView(afterRemoval).render();
+    assert.deepEqual(afterRemoval.querySelectorAll(".ad-projfolder").map((card) => card.dataset.project), ["Alpha", "EmptyProj"]);
+
+    const restore = button(contentEl, "恢复已移除的项目");
+    restore.onclick(click);
+    globalThis.projectPageUI.menu.items.find((item) => item.title === "Beta").run();
+    restore.onclick(click);
+    globalThis.projectPageUI.menu.items.find((item) => item.title === path.basename(addedFolder)).run();
+    assert.ok(restore.hasClass("is-hidden"));
+    assert.ok(findCard("Beta"));
+    assert.ok(findCard(path.basename(addedFolder)));
   } finally {
+    fs.rmSync(addedFolder, { recursive: true, force: true });
+    delete globalThis.projectPageUI;
     delete globalThis.document;
   }
 });
