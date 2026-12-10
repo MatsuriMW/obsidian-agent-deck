@@ -155,7 +155,7 @@ export class DelegateOptionsModal extends Modal {
           ? (p.settings.delegate.codex.transport === "terminal" ? t("CLI / 终端") : t("首轮后打开桌面版"))
           : id === "qoder" || id === "t3code"
             ? t("桌面版 / CLI")
-            : (cap.acp && cap.terminalHandoff ? "ACP / CLI" : "ACP");
+            : !cap.delegate ? t("客户端交接") : (cap.acp && cap.terminalHandoff ? "ACP / CLI" : "ACP");
       b.createSpan({ cls: "ad-target__hint", text: hintText });
       b.onclick = () => { this.agent = id; this.model = p.defaultModel(id); this.effort = p.settings.delegate[id]?.effort || "high"; this.permission = p.settings.delegate[id]?.permission || p.settings.delegate.claude.permission || "auto"; this.destination = defaultDestination(p, id); this.render(); };
     }

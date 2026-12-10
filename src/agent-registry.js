@@ -35,15 +35,24 @@ const CAPABILITIES = new Map([
     continueInApp: true,
     supportsTaskTodo: true,
   }],
+  // WorkBuddy 桌面版没有后台接口：装了 CodeBuddy CLI 时用 `codebuddy --acp` 后台执行（CLI 会话落在
+  // ~/.codebuddy/projects，归在 WorkBuddy 名下，不会出现在桌面版里）；没装 CLI 时退回复制交接。
   ["workbuddy", {
-    desktopHandoffOnly: true,
+    delegate: true,
+    runnerKind: "acp",
+    acp: true,
+    acpArgs: ["--acp"],
+    acpAutoApprove: true,
+    acpDefaultModel: "workbuddy-default",
     desktopUsesHandoff: true,
+    handoffFallback: true,
     terminalHandoff: true,
+    modelCatalog: true,
     desktopApp: { bundle: "com.tencent.workbuddy.mac", url: "workbuddy://home" },
     deepLink: (sid) => `workbuddy://chat/${encodeURIComponent(sid)}`,
     cliSessionMode: "app",
     desktopHintKind: "paste",
-    deckLinkTransports: ["cli"],
+    deckLinkTransports: ["cli", "acp"],
     supportsTaskTodo: true,
   }],
   // TeleAgent 没有 CLI / ACP：拖任务过去只做「复制 + 唤起客户端」，会话靠文本前缀认领。

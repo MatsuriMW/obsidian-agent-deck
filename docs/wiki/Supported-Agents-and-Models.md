@@ -26,17 +26,17 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **MiniMax Code** | `$MINIMAX_DATA_DIR/v2/sqlite/runtime-state.sqlite` | 追踪 + 后台委派（`mcode acp`） + 桌面交接 + 终端续聊（`mcode`） | 桌面端与 `mcode` 共用会话库；只装桌面端时可纯追踪 |
 | **千问办公（QwenWork）** | 2.x `~/.qwenworkcn/.harness/*/qwenwork/qwenwork.db`；旧版 JSONL | 桌面会话追踪 | 仅追踪、不支持委派；2.x 带逐轮 token 与模型名，旧日志无 token 显示 0 |
 | **Qoder** | `~/.qoder/projects` / 桌面 `main.sqlite` | 追踪 + 后台委派（`qodercli`） + 桌面复制交接 + 终端 | CLI 与桌面库不互通；桌面未提供 token 时显示「未提供」 |
-| **WorkBuddy（中国版）** | `~/.workbuddy/projects` / `workbuddy.db` | 追踪 + 桌面复制交接 + 终端（`codebuddy`） | 仅支持中国版；独立 `codebuddy` 与桌面不互通；无后台执行 |
+| **WorkBuddy（中国版）** | `~/.workbuddy/projects` / `workbuddy.db` + `~/.codebuddy/projects` | 追踪 + 桌面复制交接 + 后台（`codebuddy --acp`）+ 终端（`codebuddy`） | 仅支持中国版；后台委派需装 CodeBuddy CLI，跑出来的是 CLI 会话（记在 WorkBuddy 名下），**不会出现在桌面版里**；未装 CLI 时退回复制交接 |
 | **Kimi Code** | `~/.kimi-code/sessions`（`wire.jsonl` / v2 `agents/main/wire.jsonl` + `projects.json` / `state.json`）及 `~/.kimi/sessions` | 追踪 + 后台委派（`kimi acp`） + 唤起桌面端 | 兼容 v1.5 与 v2 `wire.jsonl` 逐轮对话、工具调用与精确 token 统计；支持 `kimi acp` 后台委派与应用内续聊 |
 | **豆包工作（Doubao Work）** | `~/Library/Application Support/DoubaoWork/Default/IndexedDB/chrome_doubaowork-chat_0.indexeddb.leveldb` | 桌面会话列表元数据追踪 + 唤起桌面端 | 仅追踪标题与活跃时间；完整正文存在本地加密库 `sdk_storage`，插件保持只读不解密，token 显示「用量未提供」 |
 | **TeleAgent（星辰超级智能体）** | `~/.local/share/TeleAgent/users/*/teleagent.db`（Windows 另含 `%LOCALAPPDATA%\TeleAgent`） | 追踪 + 复制任务并唤起桌面端 + 派发后回读客户端库确认 | 只有桌面客户端、没有 CLI；会话库是 OpenCode 老版 `session`/`message`/`part` 结构，Windows 用 UIA 自动填入任务、Linux 用 `xdotool` + 剪贴板 |
 | **Trae（Trae CN / 国际版）** | `~/.agent-deck/trae-events/*.jsonl`（由 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json` Hooks 采集） | 追踪 + 后台委派（`traecli acp serve`） + 未装 CLI 时复制交接并唤起桌面端 | 本地 `database.db` 为加密库不解密；需先在设置安装 Trae Hooks，并在 Trae 设置里开启「全局 Hooks」且建议使用「本地自动运行」 |
 
-> **使用前提醒**：**以下 9 家客户端不支持后台委派**：**千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut** 仅支持会话追踪；**WorkBuddy、TeleAgent** 仅支持桌面端复制/填入交接（无后台 CLI）。另外 **Grok Build（原 Cursor）** 与 **Trae（Trae CN / 国际版）** 使用追踪前需先在插件设置与客户端中安装并开启 Hooks（详见下文 [三、能力矩阵](#三全部-22-家内置-agent--自定义-acp-能力矩阵) 与 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)）。更多客户端正在持续适配，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈。
+> **使用前提醒**：**以下 8 家客户端不支持后台委派**：**千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut** 仅支持会话追踪；**TeleAgent** 仅支持桌面端复制/填入交接（无后台 CLI）。**WorkBuddy** 桌面版本身没有后台接口，装了 CodeBuddy CLI 才能后台委派（会话不进桌面版）。另外 **Grok Build（原 Cursor）** 与 **Trae（Trae CN / 国际版）** 使用追踪前需先在插件设置与客户端中安装并开启 Hooks（详见下文 [三、能力矩阵](#三全部-22-家内置-agent--自定义-acp-能力矩阵) 与 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)）。更多客户端正在持续适配，欢迎通过 [新 Agent 适配模板](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=agent_support.yml) 反馈。
 
 ## 三、全部 22 家内置 Agent + 自定义 ACP 能力矩阵
 
-> **快查提示**：不支持后台委派的客户端共 9 家——**仅追踪（7 家）**：千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut；**仅桌面端交接（2 家）**：WorkBuddy、TeleAgent。需要前置配置/安装步骤的客户端请直接对照 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)。
+> **快查提示**：不支持后台委派的客户端共 8 家——**仅追踪（7 家）**：千问办公、豆包工作、Grok Bot、Cindy、Orca、Muse、ChatCut；**仅桌面端交接（1 家）**：TeleAgent（WorkBuddy 未装 CodeBuddy CLI 时同样只能交接）。需要前置配置/安装步骤的客户端请直接对照 [四、需要准备什么（按需依赖）](#四需要准备什么按需依赖)。
 
 | Agent | 会话追踪 | 后台委派 | 桌面端交接 | 终端交互 |
 | --- | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **Hermes Agent** | 支持 | 支持 | 不支持（无桌面界面） | 支持 |
 | **MiniMax Code** | 支持 | 支持（`mcode acp`） | 首轮后自动打开 | 支持（`mcode`） |
 | **千问办公（QwenWork）** | 支持 | 不支持 | 不支持（仅追踪） | — |
-| **WorkBuddy** | 支持 | 不支持 | 仅复制任务并唤起 | 支持 |
+| **WorkBuddy** | 支持 | 支持（`codebuddy --acp`，CLI 会话不进桌面版） | 仅复制任务并唤起；未装 CLI 时也走这里 | 支持 |
 | **Grok Build（原 Cursor）** | 支持（需开启 Hooks `v3`） | 支持（`agent acp`） | 未装 CLI 时复制并唤起客户端 | — |
 | **Trae** | 支持（需开启 Hooks `v2`） | 支持（`traecli acp serve`） | 未装 CLI 时复制并唤起客户端 | — |
 | **Grok Bot** | 支持（按 Bot 多选） | 不支持 | 不支持（仅追踪） | — |
@@ -79,7 +79,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 | **Hermes Agent** | Hermes 命令行；不用委派时无需额外安装 |
 | **MiniMax Code** | MiniMax Code 桌面端；后台委派或终端续聊另需 `mcode` 命令行 |
 | **千问办公（QwenWork）** | 千问办公桌面端（仅追踪） |
-| **WorkBuddy** | 中国版 WorkBuddy 桌面端；终端交互另需 `codebuddy` |
+| **WorkBuddy** | 中国版 WorkBuddy 桌面端；后台委派与终端交互另需 CodeBuddy CLI（`codebuddy`） |
 | **Grok Build（原 Cursor）** | Grok Build（或 Cursor 3.30.14+）桌面端：在插件「设置 → 记录 → 来源与扫描 → 更多设置 → Grok Build Hooks」点击安装 Hooks 并重启或新开会话；后台委派另需 Grok Build / Cursor CLI（`agent` / `cursor-agent`） |
 | **Trae（Trae CN / 国际版）** | ① 装好 Trae CN / Trae 桌面端；② 在插件「设置 → 记录 → 来源与扫描 → 更多设置 → Trae Hooks」点击**安装 Hooks**（写入 `~/.trae-cn/hooks.json` / `~/.trae/hooks.json`，工具事件正则 `matcher: ".*"`）；③ 在 **Trae → 设置 → Hooks** 开启 **「全局 Hooks」**（默认关闭），并建议将运行方式切为 **「本地自动运行」**，避免沙箱拦住对 `~/.agent-deck/trae-events/` 的写入；④ 重启 Trae 或新开对话后生效。如需后台委派与同会话续聊，需另装 `traecli` CLI |
 | **Grok Bot** | Grok Bot 桌面端，并在设置里勾选要追踪的 Bot |
@@ -106,7 +106,7 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 4. **各客户端的边界**：
    - **Grok Build（原 Cursor）**：Hooks（`v3`，兼容 `Grok Build 3.30.14+` 与旧版 Cursor `composerHeaders` / `cursorDiskKV` 元数据）追踪新会话并自动记录子代理归属；装有 Grok Build / Cursor CLI（`agent` / `cursor-agent` / 桌面端内置 `anysphere.cursor-agent-worker`）时支持 `agent acp` 后台委派与应用内同会话续聊，未装 CLI 或选「桌面客户端」时自动回退复制交接并唤起客户端（暂不支持终端交互）。
    - **Trae（Trae CN / 国际版）**：本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密库，插件绝不解密；完全通过 Trae 原生 `hooks.json` 采集新会话。必须由用户在 Trae 设置里打开「全局 Hooks」（建议设为「本地自动运行」）后新会话才会写入 `~/.agent-deck/trae-events/`；因 Trae Hook stdin 不携带 token 与模型名，Token 统计如实显示为 `0`。装有 `traecli` 时支持 `traecli acp serve` 后台委派，未装 CLI 时自动复制任务并唤起 `Trae CN` / `Trae` 桌面端。
-   - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通。
+   - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通：后台委派（`codebuddy --acp`）与终端跑出的会话只在 Agent Deck 里归到 WorkBuddy，桌面版里看不到。
    - **Qoder**：命令行与桌面端不互通，桌面端没给 token 时显示「未提供」。
    - **Antigravity**：同时追踪 IDE（`~/.gemini/antigravity/brain`）与独立 `agy` CLI（`~/.gemini/antigravity-cli/brain`）的本地及 SSH 远端会话日志，完整支持从 `transcript.jsonl` 在插件内回放与归档对话正文，并同步 `annotations/*.pbtxt` 中的原生标题与归档状态（归档自动翻 `DONE`、取消归档自动重开），支持 `invoke_subagent` / `swarm` 子代理父子归档级联传递；自动过滤消息中的 URL（如 `https://...`）与内部 `.gemini` 状态路径以免误认成项目目录名；通过官方 `agy --input-format stream-json --output-format stream-json`（stdin 传 NDJSON，支持多行/超长提示词）实现后台委派、应用内 `--resume` 续聊与终端 `agy -i` 交接；IDE 与 CLI 会话彼此独立、不支持桌面 IDE 交接，导出正文不含工具结果与内部推理。
    - **DeepSeek Harness**：客户端仍在迭代，委派会话在客户端里可能落到「未分组」，通常需刷新客户端才出现。

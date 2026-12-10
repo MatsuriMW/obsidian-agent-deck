@@ -1,11 +1,11 @@
-// WorkBuddy / CodeBuddy vertical driver (JSONL).
+// WorkBuddy / CodeBuddy vertical driver (JSONL + CodeBuddy CLI ACP).
 
 import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestWorkbuddyLine } from "../agent-ingestors.js";
-import { createJsonlDriver } from "./driver-contract.js";
+import { createAcpDriver, createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,
   discoverJsonlFilesAsync,
@@ -20,10 +20,12 @@ function workbuddySessionDirs({ homeDir = os.homedir() } = {}) {
   ];
 }
 
-export const workbuddyDriver = createJsonlDriver({
+const caps = getAgentCapability("workbuddy");
+
+export const workbuddyDriver = createAcpDriver(createJsonlDriver({
   id: "workbuddy",
   meta: AGENTS.workbuddy,
-  capabilities: getAgentCapability("workbuddy"),
+  capabilities: caps,
   detection: {
     spec: ({ homeDir = os.homedir(), platform = process.platform } = {}) => ({
       binNames: ["codebuddy"],
@@ -48,4 +50,9 @@ export const workbuddyDriver = createJsonlDriver({
   conversation: {
     fromSource: (source) => parseStandardJsonlConversation("workbuddy", source),
   },
+}), {
+  args: caps.acpArgs,
+  defaultModel: caps.acpDefaultModel,
+  autoApprove: caps.acpAutoApprove !== false,
+  continueInApp: Boolean(caps.continueInApp),
 });

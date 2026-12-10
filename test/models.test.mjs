@@ -187,13 +187,13 @@ tab.renderRecord(recBody);
 
 assert.equal(delBody.children.filter(el => el.classList.contains('ad-card')).length, 4, 'Delegation tab consolidates into 4 cards');
 assert.equal(delBody.all().filter(el => el.classList.contains('ad-models-card')).length, 1, 'Agent configuration serves as the single models card');
-assert.equal(delBody.all().filter(el => el.classList.contains('ad-modelgroup')).length, 12, '12 model-catalog Agents embed their own Available models sub-accordion');
+assert.equal(delBody.all().filter(el => el.classList.contains('ad-modelgroup')).length, 13, '13 model-catalog Agents embed their own Available models sub-accordion');
 assert.equal(delBody.all().filter(el => el.tag === 'button' && el.options.text === '管理模型').length, 0, 'modelSelect no longer renders redundant Manage models jump buttons');
 const passiveSection = delBody.all().find(el => el.classList.contains('ad-delegate-passive'));
 assert.equal(passiveSection.tag, 'details', 'passive agents section is collapsible');
 assert.equal(passiveSection.dataset.section, 'passive-agents', 'passive agents section sets disclosure key');
 assert.equal(passiveSection.open, false, 'passive agents section is collapsed by default');
-assert.equal(passiveSection.all().find(el => el.classList.contains('ad-delegate-passive__count'))?.options.text, '9', 'passive agents summary shows count badge');
+assert.equal(passiveSection.all().find(el => el.classList.contains('ad-delegate-passive__count'))?.options.text, '8', 'passive agents summary shows count badge');
 passiveSection.isConnected = true;
 passiveSection.open = true;
 passiveSection.ontoggle();
@@ -201,7 +201,7 @@ const reopenedDelBody = new Element();
 tab.renderDelegate(reopenedDelBody);
 assert.equal(reopenedDelBody.all().find(el => el.classList.contains('ad-delegate-passive'))?.open, true, 'passive agents disclosure remembers expanded state');
 tab.subOpen['passive-agents'] = false;
-assert.deepEqual(passiveSection.all().filter(el => el.dataset.agent).map(el => el.dataset.agent), ['workbuddy', 'qwenwork', 'teleagent', 'grokbot', 'cindy', 'orca', 'muse', 'doubaowork', 'chatcut'], 'all enabled non-configurable Agents appear dynamically in passive row');
+assert.deepEqual(passiveSection.all().filter(el => el.dataset.agent).map(el => el.dataset.agent), ['qwenwork', 'teleagent', 'grokbot', 'cindy', 'orca', 'muse', 'doubaowork', 'chatcut'], 'all enabled non-configurable Agents appear dynamically in passive row');
 const dshCardEl = delBody.all().find(el => el.classList.contains('ad-delegate-agent') && el.dataset.agent === 'dsh');
 const dshModelsHead = dshCardEl.all().find(el => el.classList.contains('ad-modelgroup__head'));
 const dshMoreDetails = dshCardEl.all().find(el => el.tag === 'details' && el.dataset.section === 'dsh-more');
@@ -224,7 +224,7 @@ assert.ok(t3CardEl.all().some(el => el.options.text === '完成后自动在桌�
 assert.ok(t3CardEl.all().some(el => el.options.text === 't3 程序路径'), 'T3 Code exposes binary path inside More settings');
 assert.ok(t3CardEl.all().some(el => el.options.text === '检查 t3'), 'T3 Code exposes Check t3 button');
 const stewardSelect = delBody.all().find(el => el.tag === 'select' && el.children.some(o => o.attrs.value === 'off'));
-assert.ok(!stewardSelect.children.some(o => o.attrs.value === 'workbuddy'), 'Steward Agent selector excludes handoff-only WorkBuddy');
+assert.ok(!stewardSelect.children.some(o => o.attrs.value === 'teleagent'), 'Steward Agent selector excludes handoff-only TeleAgent');
 const termToggleDesc = delBody.all().find(el => el.classList.contains('ad-row__desc') && String(el.options.text || '').startsWith('适用于 '));
 assert.ok(termToggleDesc?.options.text.includes('Antigravity') && termToggleDesc?.options.text.includes('Gemini CLI'), 'terminal delegation description dynamically includes all enabled terminal-capable Agents');
 const minimalRowWrap = new Element();
@@ -234,9 +234,9 @@ assert.equal(minimalRowWrap.all().find(el => el.classList.contains('ad-modelrow_
 const targetPickers = [...delBody.all(), ...recBody.all()].filter(el => el.classList.contains('ad-targetpick'));
 assert.equal(targetPickers.length, 1, 'default delegation target picker appears exactly once across all pages');
 assert.equal(targetPickers[0].children.length, AGENT_ORDER.filter(id => !AGENTS[id]?.trackingOnly).length, 'default target picker shows enabled delegable/handoff Agents');
-assert.equal(delBody.all().filter(el => el.tag === 'select').length, 15, 'twelve default-model selects + primary terminal select + steward agent select + wipLimit select');
+assert.equal(delBody.all().filter(el => el.tag === 'select').length, 16, 'thirteen default-model selects + primary terminal select + steward agent select + wipLimit select');
 assert.equal(delBody.all().filter(el => el.classList.contains('ad-codex-picker')).length, 0, 'Codex uses the standard select menu');
-assert.equal(delBody.all().filter(el => el.classList.contains('ad-effort')).length, 12, 'exactly one default effort control per configurable Agent on Delegation page');
+assert.equal(delBody.all().filter(el => el.classList.contains('ad-effort')).length, 13, 'exactly one default effort control per configurable Agent on Delegation page');
 assert.equal(recBody.all().filter(el => el.classList.contains('ad-set-agent')).length, AGENT_ORDER.length, 'Recording page lists all tracked Agents');
 assert.equal(recBody.all().filter(el => el.classList.contains('ad-set-agent__config')).length, 0, 'Recording agent cards have no duplicate model or default-target controls');
 for (const page of [delBody, recBody]) {
@@ -276,7 +276,7 @@ assert.equal(syncDelegationSettings(deepMerge(DEFAULTS, { resultMax: 240, result
 console.log('PASS More settings: collapsed detail controls, visible common actions and one-time result-length migration');
 
 const delegateGroups = delBody.all().filter(el => el.classList.contains('ad-delegate-agent'));
-assert.equal(delegateGroups.length, 13);
+assert.equal(delegateGroups.length, 14);
 for (const card of delegateGroups) assert.equal(card.open, plugin.isPrimary(card.dataset.agent), 'delegation cards default to primary-only expansion');
 const codexCard = delegateGroups.find(el => el.dataset.agent === 'codex');
 const codexSelect = codexCard.all().find(el => el.tag === 'select');

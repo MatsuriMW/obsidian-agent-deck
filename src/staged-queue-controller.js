@@ -6,6 +6,7 @@ import { defaultDestination } from "./workflow.js";
 import { projectNameForSelection, resolveTaskProjectState } from "./project-folder-picker.js";
 import { mentionTrigger } from "./task-mentions.js";
 import { canDelegateDrop } from "./agent-registry.js";
+import { pickBackgroundDelegateTarget } from "./harness-detect.js";
 import { updateNote } from "./note-updates.js";
 import { setTaskLineStatus } from "./task-status.js";
 import { appendCaptureToJournal, extractStagedTasks, setAmbientSession, stagedQueueSignature } from "./staged-queue.js";
@@ -133,7 +134,10 @@ export async function openBatchStagedModal(plugin, providedItems = null) {
     const lines = byPath.get(item.path) || [];
     const lineIdx = lines[item.line] === item.lineText ? item.line : lines.indexOf(item.lineText);
     const block = lineIdx >= 0 ? (blockAt(lines, lineIdx) || paragraphBlock(lines, lineIdx)) : null;
-    const agent = item.agent || resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude";
+    // 批量派发不逐条确认：没点名 Agent 的条目按「能后台执行」规则选目标，避免一次复制交接多条。
+    const agent = item.hasExplicitAgent
+      ? item.agent
+      : pickBackgroundDelegateTarget(resolveKernelContext(plugin).host.settings, item.agent || resolveKernelContext(plugin).tracking.defaultTarget?.() || "");
     const destination = defaultDestination(plugin, agent);
     const ps = block ? resolveTaskProjectState(plugin, item.path, lines, block) : null;
     const cwd = ps?.cwd || "";

@@ -7,7 +7,7 @@ assert.deepEqual(destinations('antigravity').map(x=>x.id),['background','termina
 assert.deepEqual(destinations('opencode').map(x=>x.id),['desktop','background','terminal']);
 assert.deepEqual(destinations('qoder').map(x=>x.id),['desktop','background','terminal']);
 assert.equal(destinations('qoder').find(x=>x.id==='desktop').hint,'复制任务并打开客户端，等待你粘贴发送。');
-assert.deepEqual(destinations('workbuddy').map(x=>x.id),['desktop','terminal']);
+assert.deepEqual(destinations('workbuddy').map(x=>x.id),['background','desktop','terminal']);
 assert.deepEqual(destinations('dsh').map(x=>x.id),['desktop','background']);
 assert.ok(!destinations('claude').some(x=>x.id==='obsidian'));
 assert.equal(canOpenClient({agent:'antigravity',transport:'acp'}),false);

@@ -20,7 +20,7 @@ const DESTINATION_IDS = {
   kimicode: ["background", "desktop"],
   gemini: ["background", "terminal"],
   t3code: ["desktop", "background"],
-  workbuddy: ["desktop", "terminal"],
+  workbuddy: ["background", "desktop", "terminal"],
   teleagent: ["desktop"],
 };
 
