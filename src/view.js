@@ -1,7 +1,7 @@
-import { mountJournalSortControls } from "./journal-sort-controls.js";
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
+import { mountJournalSortControls } from "./journal-sort-controls.js";
 import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
 import { setLucide } from "./icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";

@@ -1,4 +1,3 @@
-import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { serializeNote, commitNoteIfUnchanged, updateNote } from "./note-updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
@@ -15,6 +14,7 @@ import { isMarkdownView } from "./host-bridge.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
+import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
@@ -474,6 +474,8 @@ export class AutoLog {
           }
         }
       }
+      // Two passes: before processDay so already-nested children are marked and not
+      // re-added at the top level, and after it for children recorded in this run.
       if (!dry && await this.reconcileExecutions(day, file, data.list)) report.updated = true;
       const arch = this.archived();
       const todayList = [], crossByOrigin = new Map();
@@ -557,7 +559,7 @@ export class AutoLog {
       if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
         await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
       }
-      if (await this.reconcileExecutions(day, file, data.list)) report.updated = true;
+      if (!dry && await this.reconcileExecutions(day, file, data.list)) report.updated = true;
       if (this.cfg.projectNoteAutoLink === true && this.cfg.journalAutoWrite !== false) {
         await this.syncProjectNoteMirrors(day, file);
       }

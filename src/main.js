@@ -1,4 +1,3 @@
-import { journalSortExtension, renderJournalSortControls } from "./journal-sort-controls.js";
 // Agent Deck — Obsidian plugin entry.
 //
 // Extracted from Nautilus Spiral's human–agent tracking, then extended with a
@@ -36,6 +35,7 @@ import { mentionOptions, stripTaskMention, mentionSuggestions, taskMention } fro
 import { Dreaming } from "./dream.js";
 import { MEMORY_BOARD_TYPE, MemoryBoardView } from "./memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView, mountProjectTaskBoard } from "./project-task-board.js";
+import { journalSortExtension, renderJournalSortControls } from "./journal-sort-controls.js";
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./memory-graph-view.js";
 import { registerContextResolver } from "./harness.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
