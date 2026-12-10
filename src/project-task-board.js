@@ -45,24 +45,30 @@ function boardColumns() {
   ];
 }
 
+// Board state shared by the workspace view and the embedded panel, so the two
+// entry points cannot drift apart when a field is added.
+function initBoardState(board, plugin, { selection = {}, viewMode = "board", embedded = false } = {}) {
+  board.plugin = plugin;
+  board._selection = selection;
+  board._closed = true;
+  board._revision = 0;
+  board._saving = new Set();
+  board._taskErrors = new Map();
+  board._expanded = new Set();
+  board._viewMode = viewMode === "list" ? "list" : "board";
+  board._query = "";
+  board._sourceFilter = "all";
+  board._includeExternal = true;
+  board._doneLimit = DONE_PAGE_SIZE;
+  board._lastSnapshot = null;
+  board._draggingCard = null;
+  board._embedded = embedded;
+}
+
 export class ProjectTaskBoardView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
-    this.plugin = plugin;
-    this._selection = {};
-    this._closed = true;
-    this._revision = 0;
-    this._saving = new Set();
-    this._taskErrors = new Map();
-    this._expanded = new Set();
-    this._viewMode = "board";
-    this._query = "";
-    this._sourceFilter = "all";
-    this._includeExternal = true;
-    this._doneLimit = DONE_PAGE_SIZE;
-    this._lastSnapshot = null;
-    this._draggingCard = null;
-    this._embedded = false;
+    initBoardState(this, plugin);
   }
 
   getViewType() { return PROJECT_TASK_BOARD_TYPE; }
@@ -652,24 +658,12 @@ export async function openProjectTaskBoard(plugin, { project = "", cwd = "", not
  * host markdown block unloads or is re-rendered.
  */
 export function mountProjectTaskBoard(plugin, containerEl, { project = "", cwd = "", notePath = "", viewMode = "board" } = {}) {
+  // The board only needs `app` and `contentEl` from ItemView (no leaf, no Component
+  // registrations), so the embedded panel reuses the view's methods without a leaf.
   const panel = Object.create(ProjectTaskBoardView.prototype);
-  panel.plugin = plugin;
   panel.app = plugin.app;
   panel.contentEl = containerEl;
-  panel._selection = { project, cwd, notePath };
-  panel._embedded = true;
-  panel._closed = true;
-  panel._revision = 0;
-  panel._saving = new Set();
-  panel._taskErrors = new Map();
-  panel._expanded = new Set();
-  panel._viewMode = viewMode === "list" ? "list" : "board";
-  panel._query = "";
-  panel._sourceFilter = "all";
-  panel._includeExternal = true;
-  panel._doneLimit = DONE_PAGE_SIZE;
-  panel._lastSnapshot = null;
-  panel._draggingCard = null;
+  initBoardState(panel, plugin, { selection: { project, cwd, notePath }, viewMode, embedded: true });
   const ready = panel.onOpen();
   return {
     element: containerEl,
