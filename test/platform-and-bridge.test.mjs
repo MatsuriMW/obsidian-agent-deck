@@ -377,7 +377,7 @@ test("client-bridge snapshot dedupe, atomic write, command inbox, subscribe, and
   }
 });
 
-test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTracking control", async () => {
+test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTracking control", { timeout: 15000 }, async () => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';");
 
@@ -385,10 +385,11 @@ test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTrack
   const hadWindow = Object.hasOwn(globalThis, "window");
   const prevWindow = globalThis.window;
   globalThis.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  let loaded = false;
+  const plugin = new AgentDeckPlugin();
   try {
     let trackingListener = null;
     const layouts = [];
-    const plugin = new AgentDeckPlugin();
     plugin.app = {
       isDesktopHost: true,
       localTracking: {
@@ -413,6 +414,7 @@ test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTrack
     plugin.refreshUI = () => {};
 
     await plugin.onload();
+    loaded = true;
     plugin.delegator = { delegate: async () => ({ ok: true }) };
     layouts[0]?.();
     await plugin._usageReady;
@@ -457,9 +459,16 @@ test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTrack
 
     let cacheLoadCalls = 0;
     plugin.usage.loadCache = async () => { cacheLoadCalls += 1; return false; };
-    plugin.scanNow = async () => ({ files: 1, days: 1 });
-    trackingListener(true);
-    await new Promise((r) => setTimeout(r, 30));
+    const restoreTracking = async () => {
+      const ready = Promise.withResolvers();
+      plugin.scanNow = async () => {
+        ready.resolve();
+        return { files: 1, days: 1 };
+      };
+      trackingListener(true);
+      await ready.promise;
+    };
+    await restoreTracking();
     assert.equal(plugin.isLocalTrackingEnabled(), true);
     assert.equal(cacheLoadCalls, 1);
     assert.deepEqual(plugin.store.days["2026_11_01"], { wall: 42 });
@@ -467,22 +476,26 @@ test("AgentDeckPlugin exposes plugin.api v1, clientBridge, and native localTrack
     // Queue a pending save, then immediately disable tracking: cleared days must NOT overwrite usage.json
     plugin.store.dirty = true;
     plugin.store.queueSave();
-    plugin.setLocalTrackingEnabled(false);
+    await plugin.setLocalTrackingEnabled(false);
     assert.equal(plugin.isLocalTrackingEnabled(), false);
     plugin.store.saveSync();
-    await new Promise((r) => setTimeout(r, 30));
+    await plugin.store.save();
     const persistedAfterDisable = JSON.parse(fs.readFileSync(usageFile, "utf8"));
     assert.deepEqual(persistedAfterDisable.days["2026_11_01"], { wall: 42 });
 
     // Re-enabling restores persisted days before scanning
-    trackingListener(true);
-    await new Promise((r) => setTimeout(r, 30));
+    await restoreTracking();
     assert.deepEqual(plugin.store.days["2026_11_01"], { wall: 42 });
 
     plugin.onunload();
+    loaded = false;
     for (const fn of plugin.cleanups) fn();
     assert.equal(trackingListener, null);
   } finally {
+    if (loaded) {
+      plugin.onunload();
+      for (const fn of plugin.cleanups) fn();
+    }
     if (hadWindow) globalThis.window = prevWindow;
     else delete globalThis.window;
     fs.rmSync(tmpDir, { recursive: true, force: true });

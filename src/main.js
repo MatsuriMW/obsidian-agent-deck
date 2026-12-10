@@ -34,7 +34,8 @@ import * as J from "./journal.js";
 import { mentionOptions, stripTaskMention, mentionSuggestions, taskMention } from "./task-mentions.js";
 import { Dreaming } from "./dream.js";
 import { MEMORY_BOARD_TYPE, MemoryBoardView } from "./memory-board.js";
-import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView } from "./project-task-board.js";
+import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView, mountProjectTaskBoard } from "./project-task-board.js";
+import { journalSortExtension, renderJournalSortControls } from "./journal-sort-controls.js";
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./memory-graph-view.js";
 import { registerContextResolver } from "./harness.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
@@ -177,6 +178,7 @@ export default class AgentDeckPlugin extends Plugin {
       getSessions: (opts) => this.clientBridge.getSessions(opts),
       getRecentQuestions: (opts) => this.clientBridge.getRecentQuestions(opts),
       getSnapshot: (opts) => this.clientBridge.snapshot(opts),
+      mountProjectTaskBoard: (el, opts) => mountProjectTaskBoard(this, el, opts),
       applyCommand: (cmd) => this.clientBridge.applyCommand(cmd),
       subscribe: (fn) => this.clientBridge.subscribe(fn),
       setPinned: (sid, pinned) => this.setMenuBarSessionPinned(sid, pinned),
@@ -207,7 +209,7 @@ export default class AgentDeckPlugin extends Plugin {
     this.registerView(DASHBOARD_TYPE, (leaf) => new DashboardView(leaf, this));
     this.settingTab = new AgentDeckSettingsTab(this.app, this);
     this.addSettingTab(this.settingTab);
-    this.registerEditorExtension([...(createEditorExtension(this) || []), keywordMarksExtension(this), keywordIconsExtension(this), recordIconsExtension(this)]);
+    this.registerEditorExtension([...(createEditorExtension(this) || []), keywordMarksExtension(this), keywordIconsExtension(this), recordIconsExtension(this), journalSortExtension(this)]);
     registerTaskAgentSuggest(this);
     registerTaskStatusMenu(this);
     registerPluginMenus(this);
@@ -215,9 +217,11 @@ export default class AgentDeckPlugin extends Plugin {
       const child = new MarkdownRenderChild(el);
       const cleanupRecords = renderAIRecords(el, this, ctx);
       const cleanupBoards = renderTaskBoards(el, this, ctx);
+      const cleanupSort = renderJournalSortControls(el, this, ctx);
       child.onunload = () => {
         cleanupRecords?.();
         cleanupBoards?.();
+        cleanupSort?.();
       };
       ctx.addChild(child);
     });

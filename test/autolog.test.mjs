@@ -58,6 +58,25 @@ function fakePlugin(journal, list, meta = {}, cfg = {}, opts = {}) {
 }
 const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m - min, m]]; };
 
+{ // 归并子执行时，既有镜像仍指向完成任务的原块号
+  const sid = "child-execution";
+  const mirrored = J.makeBlockId("mirrored", "antigravity");
+  const p = fakePlugin(`- DOING 🤖 **Parent** ^agy-parent
+- DONE 🤖 **Mirrored** ^${mirrored}
+`, [{ sid, agent: "antigravity", title: "Child", segs: nowSegs(2) }], {
+    [sid]: { agent: "antigravity", parentSid: "parent" },
+  });
+  p.settings.autoLogState = { [p.day]: {
+    parent: { blockId: "agy-parent" },
+    mirrored: { blockId: mirrored, projectMirrored: true },
+  } };
+  const al = new AutoLog(p);
+  const file = p.files.values().next().value;
+  assert.equal(await al.reconcileExecutions(p.day, file), true);
+  assert.ok(p.journal.includes(`<!-- ad-child:${sid} -->`));
+  assert.ok(p.journal.includes(`**Mirrored** ^${mirrored}`));
+}
+
 { // 核心日记设置优先于旧文件名，修改后下一次写入就使用新路径
   const p = fakePlugin("", []);
   const dailyNotes = { enabled: true, instance: { options: {} } };

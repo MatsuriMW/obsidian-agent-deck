@@ -1023,7 +1023,7 @@ test("AutoLog, JournalSync (🔗 & Claude subs), and organizeJournal settle suba
   p.usage.archivedSids = realProto.archivedSids.bind(p.usage);
   p.usage.isSubagentSession = realProto.isSubagentSession.bind(p.usage);
 
-  // Archive today's parent -> AutoLog closes today's already-tracked child (without creating childTodayNew) AND archivePast closes yesterday's child
+  // Archive today's parent -> AutoLog closes the existing child, nests the new child, and closes yesterday's child
   p.usage.meta.get(parentToday).archived = true;
   const al = new AutoLog(p);
   al.nowMin = () => 620;
@@ -1032,7 +1032,8 @@ test("AutoLog, JournalSync (🔗 & Claude subs), and organizeJournal settle suba
 
   assert.match(p._store[todayPath], /- DONE 🤖 \*\*主任务\*\*/);
   assert.match(p._store[todayPath], /- DONE 🤖 \*\*已追踪子任务\*\*/);
-  assert.ok(!p._store[todayPath].includes("未建项子代理"), "untracked subagent still must not create standalone journal item");
+  assert.match(p._store[todayPath], /^\t\t- 未建项子代理/m, "the new subagent is nested under its parent");
+  assert.doesNotMatch(p._store[todayPath], /^- .*未建项子代理/m);
   assert.match(p._store[yesterdayPath], /- DONE 🤖 \*\*昨日子任务\*\*/, "archivePast marks past-day subagent DONE when parent is archived");
 
   // JournalSync.keywords() flips 🔗-bound subagent to DONE when parent is archived, and reopens on parent unarchive

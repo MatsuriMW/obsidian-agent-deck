@@ -7,10 +7,12 @@
 import fs from "fs";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
-import { isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
+import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
+import { getAgentCapability } from "./agent-registry.js";
+import { formatHostProjectLabel } from "./remote-ssh-config.js";
 
 export { isTempPath, normalizeProjectFolder, sameFolder, stripWinLongPrefix };
 
@@ -38,6 +40,29 @@ export function projectFolderEntries(settings) {
 // "Agent Deck" and "agent-deck" name the same project; keep punctuation out of
 // the loose match so the two spellings still resolve.
 export const projectKey = normalizeProjectKey;
+
+export function registeredProjectRoot(settings, folder) {
+  if (!normalizeProjectRoot(folder)) return "";
+  const matches = projectFolderEntries(settings).filter((entry) => isPathInsideDir(folder, entry.path, { allowSame: true }));
+  return matches.sort((a, b) => b.path.length - a.path.length)[0]?.path || "";
+}
+
+/** A local session working inside a registered project folder belongs to that folder. */
+export function sessionProjectRoot(settings, { cwd = "", remoteHost = "" } = {}) {
+  return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
+}
+
+/**
+ * Project label shown before an auto title (`[[Project]] -> title`): the registered
+ * root's folder name, host-prefixed for remote sessions; agents without a project
+ * concept may fall back to their title.
+ */
+export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "" } = {}) {
+  const project = sessionProjectName(sessionProjectRoot(settings, { cwd, remoteHost }));
+  if (project) return formatHostProjectLabel(remoteHost, project, settings);
+  const fallback = getAgentCapability(agent).allowTitleFallbackOnNoProject ? String(title || "").trim() : "";
+  return formatHostProjectLabel(remoteHost, fallback, settings);
+}
 
 export function projectNameForFolder(settings, folder) {
   const hit = projectFolderEntries(settings).find((e) => sameFolder(e.path, folder));

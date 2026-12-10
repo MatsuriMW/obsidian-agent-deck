@@ -9,6 +9,7 @@ import { isDesktopHost, readObsidianTasksStatuses } from "./host-bridge.js";
 import { blockSessionMap } from "./ai-records.js";
 import { readSpiralJournalPolicy, pushSpiralJournalPolicy, setSpiralAgentBarVisible } from "./spiral-compat.js";
 import { normalizeProjectRoot } from "./readers.js";
+import { buildJournalOrdering } from "./journal-ordering.js";
 import { ArchiveTargetModal, askJournalMarkerRepair } from "./dialog.js";
 import * as J from "./journal.js";
 import { mentionTrigger } from "./task-mentions.js";
@@ -34,8 +35,13 @@ export async function journalPlan(plugin, file, base, taskStatuses = null) {
   const turns = new Map(Object.entries(resolveKernelContext(plugin).host.settings.archiveTaskTurns || {}));
   for (const [sid, meta] of resolveKernelContext(plugin).tracking.usage.meta) turns.set(sid, Math.max(meta.turns || 0, meta.rounds?.length || 0));
   for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) if (job.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter(m => m.role === "user").length || 0));
+  const ctx = resolveKernelContext(plugin);
   return planJournal(base, {
     tracked,
+    ordering: buildJournalOrdering({
+      app: ctx.host.app, settings: ctx.host.settings, meta: ctx.tracking.usage.meta,
+      filePath: file.path, ungroupedLabel: t("未归项目"),
+    }),
     archived: resolveKernelContext(plugin).journal.autoLog.archived(),
     turns,
     layout: configuredJournalLayout(resolveKernelContext(plugin).host.settings),

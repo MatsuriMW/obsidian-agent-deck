@@ -15,7 +15,7 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 41;
+export const USAGE_CACHE_VERSION = 43;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -48,6 +48,7 @@ export function packFile(f) {
   }
   if (f.lives?.size) out.ls = [...f.lives.entries()];
   if (f.hook) out.hk = packHookState(f.hook);
+  if (f.childReceipts) out.cr = f.childReceipts;
   return out;
 }
 
@@ -72,6 +73,7 @@ export function unpackFile(o) {
       ? new Map(o.rbs.map(([k, r]) => [k, { seen: new Set(r?.seen || []), list: r?.list || [] }]))
       : null,
     hook: unpackHookState(o.hk),
+    childReceipts: Array.isArray(o.cr?.steps) && Array.isArray(o.cr?.tasks) ? o.cr : null,
   };
 }
 

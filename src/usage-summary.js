@@ -1,6 +1,7 @@
 // Agent Deck — per-day summary aggregation and live/recent session views.
 
 import { unionSegs } from "./constants.js";
+import { getAgentCapability } from "./agent-registry.js";
 import { pathKey } from "./platform.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import {
@@ -48,6 +49,10 @@ export function resolveParentInfo(usage, meta) {
   }
   return { parentTitle, parentCwd };
 }
+
+// Child executions of agents that nest them are shown under their parent only.
+const isNestedChild = (usage, agent, sid) =>
+  Boolean(getAgentCapability(agent).nestChildExecutions && usage.isSubagentSession?.(sid));
 
 export function summarizeDay(usage, key) {
   const sessions = new Map();
@@ -155,6 +160,7 @@ export function summarizeDay(usage, key) {
     if (usage.isSideQuestionSession?.(s.sid)) continue;
     const m = usage.meta.get(s.sid) || {};
     res.list.push({
+      ...(m.isSubagent && getAgentCapability(s.agent).nestChildExecutions ? { childExecution: true } : {}),
       sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
       ...(s.remoteHost ? { remoteHost: s.remoteHost } : {}),
       title: usage.titles.get(s.sid) || m.title || "", text: s.text.slice(0, 300),
@@ -183,6 +189,7 @@ export function buildLiveSessions(usage, { since = 0, limit = 50, includeSideQue
       const sid = v.sid || fc.sid;
       if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
       if (!includeSideQuestions && usage.isSideQuestionSession?.(sid)) continue;
+      if (isNestedChild(usage, fc.agent, sid)) continue;
       const claude = fc.agent === "claude";
       if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
       const meta = usage.meta.get(sid) || {};
@@ -230,6 +237,7 @@ export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "",
     if (agent && m.agent !== agent) continue;
     if (usage.delegatedOwnerOf(m.sid, m.agent)) continue;
     if (!includeSideQuestions && usage.isSideQuestionSession?.(m.sid)) continue;
+    if (isNestedChild(usage, m.agent, m.sid)) continue;
     const claude = m.agent === "claude";
     if (usage.hidden(m.sid) && (claude || !["run", "running", "starting"].includes(m.state))) continue;
     const state = claude ? claudeSessionState(usage, m.sid, m.state, m.lastAt, now) : m.state;

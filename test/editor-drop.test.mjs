@@ -170,3 +170,47 @@ assert.equal(cleared.specs.length, 0);
 
 console.log("PASS editor-drop tests");
 });
+
+test("dropping a session back onto its own task rebinds in place", async () => {
+  const { resolveSessionDrop } = await import("../src/journal-tree.js");
+  const { shortSessionId } = await import("../src/journal-core.js");
+  const sid = "0123abcd-1111-2222-3333-444455556666";
+  const own = `ad-fix-${shortSessionId(sid)}`;
+  const lines = [`- DOING 🤖 **Fix login** ^${own}`, "- TODO 手写任务"];
+  const same = resolveSessionDrop(lines, 0, { sid, plainTitle: "Fix login", project: "app" });
+  assert.equal(same.sameSession, true);
+  assert.equal(same.direct, true);
+  assert.equal(same.blockId, own);
+  const other = resolveSessionDrop(lines, 1, { sid, trackedId: own });
+  assert.equal(other.sameSession, false);
+  assert.equal(other.line, 1);
+  assert.equal(other.blockId, own, "the tracked block keeps its id when nesting elsewhere");
+});
+
+test("same-session retitling preserves the original header fields and link subtree", async () => {
+  const { bindInto, resolveSessionDrop } = await import("../src/journal-tree.js");
+  const { linkLine } = await import("../src/journal-core.js");
+  const sid = "0123abcd-1111-2222-3333-444455556666";
+  const header = "- **09:30** [ ] TODO [#A] 🤖 **Fix login** ^user-task";
+  const link = linkLine("  ", "codex", "Fix login", sid) + " ^user-link";
+  const text = [header, link, "    - Handwritten note", ""].join("\n");
+  const drop = resolveSessionDrop(text.split("\n"), 0, { sid, plainTitle: "Fix login", project: "app" });
+  assert.equal(drop.retitleAuto, true);
+  const result = bindInto(text, drop.line, {
+    sid, agent: "codex", autoTitle: "app -> Fix login",
+    preserveKeyword: drop.sameSession, retitleAuto: drop.retitleAuto,
+  }, { direct: drop.direct, ensureBlockId: true });
+  assert.equal(result.text, text.replace("**Fix login**", "**app -> Fix login**"));
+});
+
+test("dropping a session elsewhere does not duplicate a handwritten block ID", async () => {
+  const { bindInto } = await import("../src/journal-tree.js");
+  const original = "- TODO Handwritten ^user-task\n\n";
+  const result = bindInto(original, 1, {
+    sid: "0123abcd-1111-2222-3333-444455556666",
+    agent: "codex", title: "Follow-up", blockId: "user-task",
+  }, { ensureBlockId: true });
+  assert.match(result.text, /^- TODO Handwritten \^user-task\n/);
+  assert.notEqual(result.blockId, "user-task");
+  assert.equal(result.text.match(/\^user-task/g)?.length, 1);
+});

@@ -145,6 +145,36 @@ test('manual binding persists the note path and task identity used by conversati
  assert.ok(bound);
 });
 
+test('manual drop uses the same project-prefixed auto title and never nests a duplicate session task',async()=>{
+ const { bindSessionAt, MarkdownView } = await loadPluginBundle("export { bindSessionAt } from './src/note-delegation.js'; export { MarkdownView } from 'obsidian';");
+ const sid='f1231fbc-e62b-4d35-8698-e8af2b88d4d1';
+ const plugin={settings:{recordRules:{boldTitle:true,projectPrefix:true,projectWikiLink:true,showTimeRange:false,titleMax:22}},
+   app:{workspace:{iterateAllLeaves(fn){fn({view})}}},usage:{meta:new Map([[sid,{cwd:"/work/example-project",title:'核对任务看板',agent:'codex',state:'run'}]]),summary:()=>null},liveSessions:()=>[],
+   taskBlockId:async()=> 'codex-test',markBound(){},notice(){},refreshUI(){},journalSync:{run:async()=>{}}};
+ let note='\n';const view=new MarkdownView();view.file={path:'日记/2026-12-10.md'};
+ const cm={state:{doc:{toString:()=>note}}};
+ view.editor={cm,transaction({changes:[change]}){
+   const lines=note.split('\n');const offset=p=>lines.slice(0,p.line).reduce((n,line)=>n+line.length+1,0)+p.ch;
+   note=note.slice(0,offset(change.from))+change.text+note.slice(offset(change.to));
+ }};
+ await bindSessionAt(plugin,cm,0,{agent:'codex',sid,title:'核对任务看板'});
+ assert.match(note,/^- DOING 🤖 \*\*\[\[example-project\]\] -> 核对任务看板\*\* \^codex-test/m);
+ assert.equal(note.split('\n').filter(line=>line.includes('🤖')).length,1);
+
+ note='- DOING 🤖 **核对任务看板** ^codex-test\n\t- 🔗 [Codex：核对任务看板](codex://threads/'+sid+')\n';
+ await bindSessionAt(plugin,cm,1,{agent:'codex',sid,title:'核对任务看板'});
+ assert.equal(note.split('\n').filter(line=>line.includes('🤖')).length,1,'same session should bind in place, not create a nested copy');
+ assert.match(note,/^- DOING 🤖 \*\*\[\[example-project\]\] -> 核对任务看板\*\* \^codex-test/m);
+ assert.equal(note.split(`codex://threads/${sid}`).length-1,1,'existing session link must not be duplicated');
+
+ note='- DOING 🤖 **核对任务看板** ^different-task\n';
+ plugin.taskBlockId=async()=> 'codex-new';
+ await bindSessionAt(plugin,cm,0,{agent:'codex',sid,title:'核对任务看板'});
+ assert.match(note,/^- DOING 🤖 \*\*核对任务看板\*\* \^different-task/m);
+ assert.match(note,/^\s+- DOING .*example-project.*\^codex-new/m);
+
+});
+
 function claudeFixture(t, { hideArchived = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-claude-state-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
