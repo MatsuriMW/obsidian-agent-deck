@@ -591,10 +591,13 @@ export const DEFAULTS = {
   projectFolders: {},       // 项目名 → 工作目录；派活时按项目选目录，派发后按项目名记住
   autoProjectFolder: true,  // 派活时从笔记的双链 / 路径 / 标题前缀认出项目，自动换成项目文件夹
   pollSeconds: 30,
+  // 每个 Agent 读多少历史（src/history-scope.js）：天数，0 = 从今天起，-1 = 全部；
+  // 缺省表示还没选，首次接入时弹窗询问，确认前只读今天。
+  agentHistory: {},
+  historyScopeVersion: 0,
+  // SSH 远端同步的天数；本机历史改由 agentHistory 决定。
   fullHistoryDays: 14,
-  // 桌面 SQLite 库（TeleAgent、T3 Code、Muse、Kimi Code、豆包工作 等）默认只读 fullHistoryDays 天：
-  // 几千个会话、几百 MB 的大库按「主力读全量」读一遍会把主线程卡住好几分钟。
-  // 打开这一项就回到「主力 Agent 读全部历史」的口径，代价是首次扫描明显变慢。
+  // 仅用于把旧版「主力读全量 / 桌面库只读 fullHistoryDays 天」迁移成 agentHistory。
   desktopFullHistory: false,
   // Claude desktop session list: identifies side chats (spawnedFrom) and archive state.
   claudeDesktop: true,

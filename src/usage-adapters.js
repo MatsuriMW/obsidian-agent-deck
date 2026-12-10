@@ -3,7 +3,8 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { dayKey, dayKeyToday } from "./constants.js";
+import { dayKey } from "./constants.js";
+import { historyScopeToken } from "./history-scope.js";
 import {
   desktopSessions,
   desktopMessages,
@@ -73,7 +74,9 @@ function pruneAgentSessions(usage, agent, keep, touched) {
   }
 }
 
-const primaryScope = (usage, agent) => (usage.isPrimary(agent) ? -1 : Number(dayKeyToday(usage.cfg).replace(/\D+/g, "")));
+const historyScope = (usage, agent, opts) => (typeof usage.historyToken === "function"
+  ? usage.historyToken(agent, opts)
+  : historyScopeToken(usage.settings, agent, usage.cfg, { primary: usage.isPrimary?.(agent) }));
 
 function createAdapterFc({ key, agent, sid, cwd = "", app = "desktop", model = "", size, scope, mtime, metaRead, title = "", remoteHost = "", previous, touched }) {
   for (const day of previous?.days?.keys() || []) touched.add(day);
@@ -263,7 +266,7 @@ export async function desktopDatabasesAsync(settings = null) {
   return appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs, customDbs, remoteDbs });
 }
 
-export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSince, touched }) {
+export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent, strictSince, touched }) {
   const delegatedMaps = new Map();
   const failedDelegators = new Set();
   for (const ownerAgent of DELEGATING_SQLITE_AGENTS) {
@@ -291,14 +294,16 @@ export async function readDesktopDatabases(usage, { floor, onlyAgent, strictSinc
       }
     }
     try {
-      const wantFull = usage.settings?.desktopFullHistory === true;
-      const dbFloor = !strictSince && wantFull && usage.isPrimary(agent) ? 0 : floor;
+      // Periodic scans only ask for rows changed since the last scan (older rows are
+      // dropped by stale()); a first, forced or backfill scan (since = 0) asks for
+      // the agent's whole history scope.
+      const dbFloor = strictSince ? floor : (since || usage.historyFloor(agent, { desktopDb: true }));
       const trackedSids = new Set();
       for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
       for (const fc of usage.files.values()) if (fc?.agent === agent && fc.sid) trackedSids.add(fc.sid);
       const sessions = await desktopSessions(db, agent, dbFloor, { trackedSids });
       const remoteHost = resolveRemoteHostForPath(db, usage.settings);
-      const scope = primaryScope(usage, agent);
+      const scope = historyScope(usage, agent, { desktopDb: true });
       for (const row of sessions) {
         const key = `${db}#${row.sid}`;
         const nextArch = !!(row.archived || row.deletedAt);
@@ -496,7 +501,7 @@ export async function readGrokBotSessions(usage, { floor = 0, onlyAgent = "", st
       : { homeDir: home() },
   );
   const activeTracked = new Set();
-  const scope = primaryScope(usage, "grokbot");
+  const scope = historyScope(usage, "grokbot");
 
   for (const bot of storage.bots) {
     if (!tracked.has(bot.id) || !bot.transcriptPath) continue;
@@ -537,7 +542,8 @@ export async function readMuseSessions(usage, { floor = 0, onlyAgent = "", stric
   const storage = discoverMuseConversations(usage.settings.museCacheDir ? { cacheDir: usage.settings.museCacheDir } : { homeDir: home() });
   const activeIds = new Set();
   const trackProactive = usage.settings.museTrackProactive === true;
-  const baseScope = usage.isPrimary("muse") ? 0 : Number(dayKeyToday(usage.cfg).replaceAll("-", ""));
+  const token = historyScope(usage, "muse");
+  const baseScope = token === -1 ? 0 : token;
   const scope = trackProactive ? -(baseScope + 1) : (baseScope + 1);
 
   for (const conv of storage.conversations) {
@@ -583,7 +589,7 @@ export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", s
   );
   const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
   const activeIds = new Set();
-  const scope = primaryScope(usage, "kimicode");
+  const scope = historyScope(usage, "kimicode");
 
   for (const sess of sessions) {
     const sid = sess.id;
@@ -630,7 +636,7 @@ export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "",
   }
   const storage = await discoverDoubaoWorkConversationsAsync({ homeDir: home() });
   const activeIds = new Set();
-  const scope = primaryScope(usage, "doubaowork");
+  const scope = historyScope(usage, "doubaowork");
 
   for (const conv of storage.conversations) {
     const sid = conv.id;
@@ -679,7 +685,7 @@ export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", 
   );
   const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
   const activeIds = new Set();
-  const scope = primaryScope(usage, "gemini");
+  const scope = historyScope(usage, "gemini");
 
   for (const sess of sessions) {
     const quickStale = usage.stale("gemini", sess.mtimeMs);
@@ -719,7 +725,7 @@ export async function readChatCutSessions(usage, { floor = 0, onlyAgent = "", st
   }
   const { sessions } = await discoverChatCutSessionsAsync({ homeDir: home() });
   const activeIds = new Set();
-  const scope = primaryScope(usage, "chatcut");
+  const scope = historyScope(usage, "chatcut");
 
   for (const sess of sessions) {
     const key = `${sess.chatDir}#${sess.id}`;

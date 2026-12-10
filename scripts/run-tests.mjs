@@ -49,6 +49,7 @@ export const nodeTestBatches = [
     "work-mode.test.mjs",
   ],
   ["reactivated-archived-sessions.test.mjs"],
+  ["history-scope.test.mjs"],
   ["antigravity-acp.test.mjs", "dsh-feedback.test.mjs", "conversation.test.mjs"],
   ["llm.test.mjs"],
   ["settings-agents.test.mjs", "primary-onboarding.test.mjs", "menubar-startup.test.mjs", "menubar-ipc.test.mjs"],

@@ -796,6 +796,15 @@
     & .ad-set-agent__state {
       margin-left: 0;
     }
+
+    & .ad-set-agent__history {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 0 44px;
+      color: var(--ad-muted);
+      font-size: 12px;
+    }
   }
 
   & .ad-delegate-list {

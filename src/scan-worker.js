@@ -151,6 +151,16 @@ if (parentPort) {
         if (Object.keys(merged).length) effectiveScanOpts = { ...scanOpts, retainedRemoteDays: merged };
       }
 
+      // Long backfills report progress; each report also keeps the client's timeout alive.
+      if (scanOpts?.progress) {
+        let last = 0;
+        effectiveScanOpts = { ...effectiveScanOpts, progress: undefined, onProgress: (progress) => {
+          const now = Date.now();
+          if (now - last < 150) return;
+          last = now;
+          parentPort.postMessage({ id, progress });
+        } };
+      }
       const touched = await usage.scan(effectiveScanOpts);
       let persistedInWorker = false;
       if (stateDb?.isOpen?.() && usage.dirty) {

@@ -59,9 +59,9 @@ try {
   await primary.scan({since:now-7*day,agent:'claude',strictSince:true});
   assert.ok(!primary.files.has(primaryOld),'primary status cannot bypass the seven-day file cutoff');
   assert.equal(primary.lastScan,0);
-  const firstInstall = new AgentUsage({settings:{...settings,primaryAgents:[]},cfg:settings,historyAgents:['workbuddy']});
-  await firstInstall.scan({since:now-30*day,strictSince:true});
-  assert.ok(firstInstall.meta.has('recent') && firstInstall.meta.has('old'),'first-install scan includes 30-day history for non-primary Agents');
+  const chosen = new AgentUsage({settings:{...settings,primaryAgents:[],agentHistory:{workbuddy:30}},cfg:settings});
+  await chosen.scan({agent:'workbuddy'});
+  assert.ok(chosen.meta.has('recent') && chosen.meta.has('old'),'a 30-day history choice reads 30 days for a non-primary Agent');
   const wbDesktopDir = path.join(dir, '.workbuddy', 'projects', 'p');
   const cbCliDir = path.join(dir, '.codebuddy', 'projects', 'p');
   fs.mkdirSync(wbDesktopDir, { recursive: true });

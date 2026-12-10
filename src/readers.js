@@ -8,7 +8,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { decompress } from "fzstd";
-import { AGENTS, clamp, dayKey, dayKeyToday, dayMinute, isDelegatedSession } from "./constants.js";
+import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "./constants.js";
+import { historyFloorMs, historyScopeToken } from "./history-scope.js";
 export { isDelegatedSession };
 import {
   stepText,
@@ -370,9 +371,36 @@ export class AgentUsage {
   cindyOwnerOf(sid) { return this._specificOwnerOf(sid, "cindy"); }
   orcaOwnerOf(sid) { return this._specificOwnerOf(sid, "orca"); }
 
+  // Earliest activity kept for this agent (its history scope); memoized per scan.
+  // `desktopDb` applies the legacy desktop-database window to unconfirmed primaries.
+  historyFloor(agent, { desktopDb = false } = {}) {
+    const memo = (this._historyFloors ||= new Map());
+    const key = desktopDb ? `${agent}|db` : agent;
+    if (!memo.has(key)) memo.set(key, historyFloorMs(this.settings, agent, this.cfg, Date.now(), { primary: this.isPrimary(agent), desktopDb }));
+    return memo.get(key);
+  }
+
+  historyToken(agent, { desktopDb = false } = {}) {
+    return historyScopeToken(this.settings, agent, this.cfg, { primary: this.isPrimary(agent), desktopDb });
+  }
+
   stale(agent, ms) {
-    if (this.isPrimary(agent)) return false;
-    return dayKey(ms, this.cfg) < dayKeyToday(this.cfg);
+    return ms < this.historyFloor(agent);
+  }
+
+  // Drop an agent's local parse cache so the next scan re-reads it under the
+  // current history scope; its days are recomputed through the invalidation set.
+  invalidateAgentHistory(agent) {
+    for (const [p, fc] of this.files) {
+      if (fc?.agent !== agent || fc.remoteHost) continue;
+      for (const d of fc.days?.keys?.() || []) this._invalidatedDays.add(d);
+      this.files.delete(p);
+    }
+    this.dirty = true;
+  }
+
+  walkDepth(agent) {
+    return AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
   }
 
   // ----- on-disk parse cache -----
@@ -427,7 +455,9 @@ export class AgentUsage {
   }
 
   // ----- scanning -----
-  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, onProgress } = {}) {
+  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, invalidateAgents = [], onProgress } = {}) {
+    this._historyFloors = null;
+    for (const agent of invalidateAgents || []) this.invalidateAgentHistory(agent);
     const touched = new Set();
     const clearedDays = new Set();
     const drainInvalidatedDays = () => {
@@ -466,11 +496,11 @@ export class AgentUsage {
       const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
       await this.readCodexTitles({ force });
       await this.readCodexArchived({ force });
-      await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
+      onProgress?.({ agent: onlyAgent, phase: "databases" });
+      await this.readDesktopDatabases({ floor, since, onlyAgent, strictSince, touched });
       for (const [root, agent] of this.roots()) {
         if (onlyAgent && agent !== onlyAgent) continue;
-        const depth = AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
-        const files = await this.walk(root, depth, agent);
+        const files = await this.walk(root, this.walkDepth(agent), agent);
         let claudeProjectDirs = null;
         if (AGENTS[agent]?.customTrackingFormat === "claude-jsonl") {
           const normDir = (d) => (process.platform === "win32" ? d.toLowerCase() : d);
@@ -480,7 +510,8 @@ export class AgentUsage {
             if (m) claudeProjectDirs.add(normDir(m[1]));
           }
         }
-        for (const p of files) {
+        for (const [index, p] of files.entries()) {
+          onProgress?.({ agent, phase: "files", done: index, total: files.length });
           if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
             const dirKey = path.dirname(p).replace(/\\/g, "/");
             if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
@@ -495,7 +526,7 @@ export class AgentUsage {
           if (agent === "claude") claudePaths?.add(p);
           const fc = this.files.get(p);
           if (strictSince && st.mtimeMs < floor) continue;
-          if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
+          if (!fc && st.mtimeMs < this.historyFloor(agent)) continue;
           if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
           try {
             const isZstd = /\.(?:zstd|zst)$/i.test(p) || (agent === "dsh" && await hasZstdMagic(p));
@@ -509,7 +540,6 @@ export class AgentUsage {
             this.errors.push({ path: p, message: String((e && e.message) || e) });
             if (this.errors.length > 20) this.errors.shift();
           }
-          if (onProgress) onProgress(p);
           await new Promise((r) => setImmediate(r));
         }
       }

@@ -22,6 +22,7 @@ import { isDesktopHost, writeClipboard } from "../host-bridge.js";
 import { isSpiralInstalled } from "../spiral-compat.js";
 import { CustomTrackingAgentModal } from "./modals.js";
 import { renderRemoteHostsSection } from "./remote-hosts.js";
+import { historyChoiceOptions, historyDays } from "../history-scope.js";
 import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../custom-tracking.js";
 import { pathKey } from "../platform.js";
 import {
@@ -224,11 +225,12 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
   const sessCountEl = stats.createSpan({ text: t("{n} 个会话", { n: sessions.length }) });
   stats.createSpan({ text: id === "grokbot" || id === "muse" || id === "doubaowork" ? t("用量未提供") : fmtTok(sessions.reduce((n, x) => n + (x.out || 0), 0)) + " tok" });
   const stateText = primary
-    ? t("主力（全量）")
+    ? t("主力")
     : enabled
       ? t("追踪中")
       : (detected ? t("已关闭 · 本机已安装") : t("已关闭 · 未检测到"));
   stats.createSpan({ cls: "ad-set-agent__state", text: stateText });
+  if (enabled) renderHistoryScopeSelect(card, p, id);
   if (id === "grokbot" && enabled) tab.renderGrokBotPicker(card, sessCountEl, s, p);
   if (id === "muse" && enabled) tab.renderMusePicker(card, sessCountEl, s, p);
   if (enabled && (id === "t3code" || id === "cindy" || id === "orca")) {
@@ -243,6 +245,22 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
         : t("由 {agent} 拉起的底层 Agent 会话会自动去重，统一归入 {agent} 不重复统计", { agent: a.short }),
     });
   }
+}
+
+// How far back this agent's local logs are read; widening re-reads with progress.
+function renderHistoryScopeSelect(card, p, id) {
+  const row = card.createDiv({ cls: "ad-set-agent__history" });
+  row.createSpan({ cls: "ad-set-agent__history-label", text: t("历史范围") });
+  const current = historyDays(p.settings, id);
+  const select = row.createEl("select", { cls: "dropdown ad-select--xs", attr: { "aria-label": t("{name} 的历史范围", { name: AGENTS[id].name }) } });
+  if (current === null) select.createEl("option", { text: t("未选择（先只读今天）"), value: "" });
+  for (const { value, label } of historyChoiceOptions(current)) select.createEl("option", { text: label, value: String(value) });
+  select.value = current === null ? "" : String(current);
+  select.onchange = async () => {
+    if (select.value === "") return;
+    select.disabled = true;
+    try { await p.setAgentHistoryScope?.(id, Number(select.value)); } finally { select.disabled = false; }
+  };
 }
 
 const TRACKING_FORMAT_SHORT = {
@@ -489,10 +507,7 @@ function renderSourceScanCard(tab, body, s, p) {
     spiralCutoff ?? s.dayCutoff, 0, 23.99, (v) => p.setStandaloneDayCutoff(v));
   cutoff.disabled = spiralCutoff != null;
   tab.rowNumber(sourceMore, t("扫描间隔（秒）"), "", s.pollSeconds, 5, 300, (v) => { s.pollSeconds = v; p.saveSettings(); p.scheduleScan(); });
-  tab.rowNumber(sourceMore, t("主力读多少天历史"), t("非主力读取当天会话"), s.fullHistoryDays, 1, 365, (v) => { s.fullHistoryDays = v; p.saveSettings(); p.scanNow(true); });
-  tab.rowToggle(sourceMore, t("桌面数据库也读全部历史"),
-    t("关闭时桌面库只读上面的天数：几千个会话、几百 MB 的大库（TeleAgent、T3 Code、豆包工作 等）首次扫描不会卡住；打开后主力 Agent 读全部历史，首次扫描明显变慢"),
-    s.desktopFullHistory === true, (v) => { s.desktopFullHistory = v; p.saveSettings(); p.scanNow(true); });
+  tab.rowNumber(sourceMore, t("SSH 远端同步多少天"), t("本机各 Agent 读多少历史，在上方 Agent 卡片的「历史范围」里设置"), s.fullHistoryDays, 1, 365, (v) => { s.fullHistoryDays = v; p.saveSettings(); p.scanNow(true); });
   tab.rowToggle(sourceMore, t("识别 side chat 和母子关系"), t("Claude 桌面版子会话与母子关联"), s.claudeDesktop !== false, (v) => { s.claudeDesktop = v; p.saveSettings(); p.scanNow(true); });
   for (const [statusFn, installFn, uninstallFn, agentId, label, outdatedMsg, installedMsg, missingMsg] of [
     [

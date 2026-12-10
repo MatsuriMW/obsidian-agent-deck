@@ -132,6 +132,11 @@ export class ScanWorkerClient {
     worker.on("message", (msg) => {
       const entry = this._pending.get(msg?.id);
       if (!entry) return;
+      if (msg.progress) {
+        entry.heartbeat?.();
+        entry.onProgress?.(msg.progress);
+        return;
+      }
       this._pending.delete(msg.id);
       clearTimeout(entry.timer);
       if (msg.ok) entry.resolve(msg);
@@ -151,30 +156,33 @@ export class ScanWorkerClient {
     return worker;
   }
 
-  async _request(type, payload) {
+  async _request(type, payload, { onProgress } = {}) {
     const worker = await this._ensureWorker();
     if (!worker) return null;
     const id = this._nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const expire = () => setTimeout(() => {
         this._pending.delete(id);
         try { worker.terminate?.(); } catch { /* ignore */ }
         if (this._worker === worker) this._worker = null;
         reject(new Error(`Scan worker ${type} timed out after ${this.timeoutMs}ms`));
       }, this.timeoutMs);
-      this._pending.set(id, { resolve, reject, timer });
+      const entry = { resolve, reject, timer: expire(), onProgress };
+      // Progress from a long backfill proves the worker is alive: restart the timeout.
+      entry.heartbeat = () => { clearTimeout(entry.timer); entry.timer = expire(); };
+      this._pending.set(id, entry);
       try {
         worker.postMessage({ id, type, payload });
       } catch (err) {
         this._pending.delete(id);
-        clearTimeout(timer);
+        clearTimeout(entry.timer);
         reject(err);
       }
     });
   }
 
-  async scan(payload) {
-    return this._request("scan", payload);
+  async scan(payload, { onProgress } = {}) {
+    return this._request("scan", payload, { onProgress });
   }
 
   async reset() {
