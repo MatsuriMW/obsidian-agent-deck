@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
+import { cleanupDelegatorDir, writeMockNodeBin } from "./helpers/mock-cli.mjs";
 import { cleanUserPrompt, condenseUserPrompt, isPayloadWrapperPrompt } from "../src/prompt-text.js";
 import * as J from "../src/journal.js";
 import { aiRecordGroups, visibleTableEntries } from "../src/ai-records.js";
@@ -959,12 +960,10 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
 test("Flow 7: Magpie/native-default model mode clears stale job.model on continueSession while preserving explicit model", async () => {
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-magpie-cont-"));
+  let delegator;
   try {
     const eventsPath = path.join(dir, "codex-events.jsonl");
-    const mockCodex = path.join(dir, "codex");
-    fs.writeFileSync(
-      mockCodex,
-      `#!/usr/bin/env node
+    const mockCodex = writeMockNodeBin(dir, "codex", `
 const fs = require('fs'), rl = require('readline').createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   const m = JSON.parse(line);
@@ -981,9 +980,7 @@ rl.on('line', (line) => {
     }, 15);
   }
 });
-`,
-      { mode: 0o755 },
-    );
+`);
     const { plugin } = makeVaultFixture({ "Projects/Demo.md": "- DOING ^ad-m1\n" });
     plugin.vaultPath = dir;
     plugin.settings.delegate.codex = { transport: "desktop", model: "", effort: "low", cwd: dir, path: mockCodex, sandbox: "workspace-write", project: false };
@@ -1001,7 +998,7 @@ rl.on('line', (line) => {
       destination: "desktop",
       state: "done",
     };
-    const delegator = new Delegator(plugin);
+    delegator = new Delegator(plugin);
     await delegator.continueSession({ sid, agent: "codex", cwd: dir }, "第二轮按 Magpie 默认模型继续");
     const deadline = Date.now() + 4000;
     while (["starting", "running"].includes(plugin.jobs.m1.state) && Date.now() < deadline) {
@@ -1028,7 +1025,7 @@ rl.on('line', (line) => {
     const resume2 = evs2.filter((x) => x.method === "thread/resume").pop();
     assert.equal(resume2.params.model, "gpt-6.1-sol", "explicit default model still forwards job.model on resume");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanupDelegatorDir(delegator, dir);
   }
 });
 
