@@ -51,49 +51,104 @@ export function parseWorkspaceUris(raw) {
 // Task step output is owned by the parent brain. Require a structured execution
 // receipt and a known local session, rather than matching UUIDs in prose.
 const RECEIPT = /^- \[agent:self\] [^\r\n]*?: (running|done|error) \(([0-9a-f-]{36})\)(?:[:\s]|$)/gim;
+const RECEIPT_MARK = "[agent:self]";
+const MAX_RECEIPT_FILE = 8 * 1024 * 1024;
 
-async function readExecutionParents(files) {
+const mergeState = (previous, state) =>
+  state === "done" || (state === "error" && previous === "running") ? state : previous;
+
+// Receipts found in one `.system_generated/<dir>` of a parent brain, as [[child, state]].
+// Step outputs never change once written and task logs only grow, so each file is
+// re-read only when its size or mtime moves (`memo` lives for the plugin session).
+async function scanReceiptDir(fc, dir, memo) {
+  const root = path.resolve(path.dirname(fc.path), "..");
+  if (path.basename(root) !== ".system_generated") return [];
+  const states = new Map();
+  const entries = await fs.promises.readdir(path.join(root, dir)).catch(() => []);
+  for (const name of entries) {
+    if (!(dir === "tasks" ? /^task-\d+\.log$/ : /^\d+$/).test(name)) continue;
+    const file = path.join(root, dir, name, ...(dir === "steps" ? ["output.txt"] : []));
+    const stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat?.isFile() || stat.size > MAX_RECEIPT_FILE) continue;
+    const sig = `${stat.size}:${stat.mtimeMs}`;
+    let hit = memo.get(file);
+    if (hit?.sig !== sig) {
+      const raw = await fs.promises.readFile(file, "utf8").catch(() => "");
+      const found = raw.includes(RECEIPT_MARK)
+        ? [...raw.matchAll(RECEIPT)].map(([, state, child]) => [child, state])
+        : [];
+      hit = { sig, found };
+      memo.set(file, hit);
+    }
+    for (const [child, state] of hit.found) {
+      if (child !== fc.sid) states.set(child, states.has(child) ? mergeState(states.get(child), state) : state);
+    }
+  }
+  return [...states];
+}
+
+// A receipt first appears inside the parent's own turn, so a parent whose
+// transcript has not grown has no new receipts. Only a still-running receipt can
+// later change in its task log without the transcript moving. The per-parent
+// result rides on the file cache entry (`fc.childReceipts`, persisted with the
+// usage cache), so idle parents and restarts cost no directory walk.
+async function parentReceipts(usage, fc, memo) {
+  const sig = `${fc.size}:${fc.mtime}`;
+  const cached = fc.childReceipts;
+  const fresh = cached?.sig === sig;
+  const running = fresh && [...cached.steps, ...cached.tasks].some(([, state]) => state === "running");
+  if (fresh && !running) return cached;
+  const next = {
+    sig,
+    steps: fresh ? cached.steps : await scanReceiptDir(fc, "steps", memo),
+    tasks: await scanReceiptDir(fc, "tasks", memo),
+  };
+  if (!fresh || JSON.stringify(next.tasks) !== JSON.stringify(cached.tasks)) usage.dirty = true;
+  fc.childReceipts = next;
+  return next;
+}
+
+async function readExecutionParents(usage, files) {
+  const memo = (usage._agyReceiptFiles ||= new Map());
   const edges = new Map();
   for (const [parent, fc] of files) {
-    const root = path.resolve(path.dirname(fc.path), "..");
-    if (path.basename(root) !== ".system_generated") continue;
-    for (const dir of ["tasks", "steps"]) {
-      const entries = await fs.promises.readdir(path.join(root, dir)).catch(() => []);
-      for (const name of entries) {
-        if (!(dir === "tasks" ? /^task-\d+\.log$/ : /^\d+$/).test(name)) continue;
-        const file = path.join(root, dir, name, ...(dir === "steps" ? ["output.txt"] : []));
-        const stat = await fs.promises.stat(file).catch(() => null);
-        if (!stat?.isFile() || stat.size > 8 * 1024 * 1024) continue;
-        const raw = await fs.promises.readFile(file, "utf8").catch(() => "");
-        for (const [, state, child] of raw.matchAll(RECEIPT)) {
-          if (child !== parent && files.has(child)) {
-            const previous = edges.get(child);
-            if (!edges.has(child)) edges.set(child, { parent, state });
-            else if (previous?.parent !== parent) edges.set(child, null);
-            else if (state === "done" || (state === "error" && previous.state === "running")) previous.state = state;
-          }
-        }
-      }
+    const { steps, tasks } = await parentReceipts(usage, fc, memo);
+    for (const [child, state] of [...tasks, ...steps]) {
+      if (child === parent || !files.has(child)) continue;
+      const previous = edges.get(child);
+      if (!edges.has(child)) edges.set(child, { parent, state });
+      else if (previous?.parent !== parent) edges.set(child, null);
+      else previous.state = mergeState(previous.state, state);
     }
   }
   return edges;
 }
 
-async function readSummaries(sids, homeDir) {
+async function dbSignature(dbPath) {
+  const stats = await Promise.all([dbPath, `${dbPath}-wal`].map((p) => fs.promises.stat(p).catch(() => null)));
+  return stats[0] ? stats.map((st) => (st ? `${st.size}:${st.mtimeMs}` : "-")).join("/") : "";
+}
+
+// Re-query only when the database (or its WAL) or the asked session set changes.
+async function readSummaries(sids, homeDir, cache = null) {
+  const list = [...new Set([...sids].filter((sid) => SID_RE.test(sid)))].sort();
+  if (!list.length) return new Map();
+  const dbPaths = antigravitySummaryDbPaths({ homeDir });
+  const key = [list.join(","), ...(await Promise.all(dbPaths.map(dbSignature)))].join("|");
+  if (cache?._agySummaries?.key === key) return cache._agySummaries.rows;
   const out = new Map();
-  const list = [...new Set([...sids].filter((sid) => SID_RE.test(sid)))];
-  if (!list.length) return out;
   const where = ` FROM conversation_summaries WHERE conversation_id IN (${list.map((sid) => "'" + sid + "'").join(",")})`;
   const base = "SELECT conversation_id, workspace_uris, project_id";
-  for (const dbPath of antigravitySummaryDbPaths({ homeDir })) {
+  for (const dbPath of dbPaths) {
     if (!fs.existsSync(dbPath)) continue;
     const columns = await querySqliteRows(dbPath, "PRAGMA table_info(conversation_summaries)");
     const names = new Set(columns.map((r) => r.name));
-    const extra = ["parent_conversation_id", "nesting_depth"].filter((key) => names.has(key));
-    for (const row of await querySqliteRows(dbPath, base + extra.map((key) => ", " + key).join("") + where)) {
+    const extra = ["parent_conversation_id", "nesting_depth"].filter((col) => names.has(col));
+    for (const row of await querySqliteRows(dbPath, base + extra.map((col) => ", " + col).join("") + where)) {
       if (!out.has(row.conversation_id)) out.set(row.conversation_id, row);
     }
   }
+  if (cache) cache._agySummaries = { key, rows: out };
   return out;
 }
 
@@ -144,7 +199,7 @@ export async function readAntigravitySessionContext(usage, { homeDir, touched = 
     .filter((fc) => fc.agent === "antigravity" && !fc.remoteHost && SID_RE.test(fc.sid))
     .map((fc) => [fc.sid, fc]));
   if (!files.size) return 0;
-  const [rows, receipts] = await Promise.all([readSummaries(files.keys(), homeDir), readExecutionParents(files)]);
+  const [rows, receipts] = await Promise.all([readSummaries(files.keys(), homeDir, usage), readExecutionParents(usage, files)]);
   const parents = new Map();
   const workspaces = new Map();
   for (const [sid, fc] of files) {

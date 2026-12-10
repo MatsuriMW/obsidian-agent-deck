@@ -48,6 +48,7 @@ export function packFile(f) {
   }
   if (f.lives?.size) out.ls = [...f.lives.entries()];
   if (f.hook) out.hk = packHookState(f.hook);
+  if (f.childReceipts) out.cr = f.childReceipts;
   return out;
 }
 
@@ -72,6 +73,7 @@ export function unpackFile(o) {
       ? new Map(o.rbs.map(([k, r]) => [k, { seen: new Set(r?.seen || []), list: r?.list || [] }]))
       : null,
     hook: unpackHookState(o.hk),
+    childReceipts: Array.isArray(o.cr?.steps) && Array.isArray(o.cr?.tasks) ? o.cr : null,
   };
 }
 

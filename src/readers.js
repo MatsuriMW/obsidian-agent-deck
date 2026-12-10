@@ -515,7 +515,7 @@ export class AgentUsage {
         }
       }
       if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
-      if (!onlyAgent || onlyAgent === "antigravity") await this.readAntigravityWorkspaces({ touched });
+      await this.readAntigravityWorkspaces({ touched, onlyAgent });
       await this.readClaudeDesktop();
       await this.readClaudeSideChats();
       this.applyClaudeDesktop();

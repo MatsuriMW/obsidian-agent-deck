@@ -30,6 +30,7 @@ const {
   readAntigravityWorkspaces,
 } = await import("../src/adapters/antigravity-workspace.js");
 const { readAntigravityWorkspaceRoots } = await import("../src/aux-session-meta.js");
+const { packFile, unpackFile } = await import("../src/usage-cache.js");
 
 const SID_FDE = "ee575e61-92b9-487d-a97e-10686366ceab";
 const SID_SUB = "813af4fb-1c8b-4bfd-860c-a3398538b237";
@@ -222,8 +223,48 @@ test("native child and execution receipt both resolve to their parent; unrelated
     const parent = [...usage.files.values()][0];
     fs.writeFileSync(path.resolve(path.dirname(parent.path), "../tasks/task-8.log"), `- [agent:self] shard_01: error (${SID_NONE}): retry limit
 `);
+    // A receipt is written inside the parent's turn, so the parent transcript grows with it.
+    parent.size = 1;
     await readAntigravityWorkspaceRoots(usage, { homeDir: home });
     assert.equal(usage.meta.get(SID_NONE).parentSid, SID_FDE);
+  });
+});
+
+test("execution receipts are rescanned only when the parent transcript grows or a child is still running", async () => {
+  await withTempHome(async (home) => {
+    const dir = seedSummaryDb(home, [{ sid: SID_FDE }, { sid: SID_SUB }, { sid: SID_NONE }]);
+    const usage = makeUsage();
+    for (const sid of [SID_FDE, SID_SUB, SID_NONE]) {
+      const fc = { ...makeFc(sid), size: 10, mtime: 1 };
+      fc.path = path.join(dir, "brain", sid, ".system_generated", "logs", "transcript.jsonl");
+      usage.files.set(fc.path, fc);
+    }
+    const parent = [...usage.files.values()][0];
+    const generated = path.resolve(path.dirname(parent.path), "..");
+    fs.mkdirSync(path.join(generated, "steps", "3"), { recursive: true });
+    fs.mkdirSync(path.join(generated, "tasks"), { recursive: true });
+    const taskLog = path.join(generated, "tasks", "task-1.log");
+    fs.writeFileSync(taskLog, `- [agent:self] shard_01: running (${SID_SUB})\n`);
+    await readAntigravityWorkspaceRoots(usage, { homeDir: home });
+    assert.equal(usage.meta.get(SID_SUB).parentSid, SID_FDE);
+    assert.equal(usage.meta.get(SID_SUB).executionState, "running");
+
+    // A running child may finish in its task log while the parent stays idle.
+    fs.appendFileSync(taskLog, `- [agent:self] shard_01: done (${SID_SUB})\n`);
+    await readAntigravityWorkspaceRoots(usage, { homeDir: home });
+    assert.equal(usage.meta.get(SID_SUB).executionState, "done");
+
+    // Settled and idle: step outputs are not walked again until the transcript grows.
+    fs.writeFileSync(path.join(generated, "steps", "3", "output.txt"), `- [agent:self] shard_02: done (${SID_NONE})\n`);
+    await readAntigravityWorkspaceRoots(usage, { homeDir: home });
+    assert.equal(usage.isSubagentSession(SID_NONE), false);
+    parent.size = 20;
+    await readAntigravityWorkspaceRoots(usage, { homeDir: home });
+    assert.equal(usage.meta.get(SID_NONE).parentSid, SID_FDE);
+
+    // The per-parent result survives the usage cache round trip.
+    const restored = unpackFile(JSON.parse(JSON.stringify(packFile(parent))));
+    assert.deepEqual(restored.childReceipts, parent.childReceipts);
   });
 });
 

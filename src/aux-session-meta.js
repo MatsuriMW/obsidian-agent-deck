@@ -345,7 +345,8 @@ async function readAntigravitySideParents(usage) {
  * workspace Antigravity itself recorded per conversation. Runs after the file walk
  * so cached sessions get corrected too, not only newly parsed lines.
  */
-export async function readAntigravityWorkspaceRoots(usage, { homeDir = home(), touched } = {}) {
+export async function readAntigravityWorkspaceRoots(usage, { homeDir = home(), touched, onlyAgent } = {}) {
+  if (onlyAgent && onlyAgent !== "antigravity") return 0;
   if (!usage?.enabled?.("antigravity")) return 0;
   return readAntigravitySessionContext(usage, { homeDir, touched });
 }
