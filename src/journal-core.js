@@ -192,7 +192,7 @@ export function tsToActiveSegs(tsList = [], idleMin = 5) {
 }
 
 // 合并并格式化活动时段（间隔 <= 10 分钟并成一段，供 ⏱ 行与跨天续聊引用共用）
-function formatClockSegs(segs, { max = 8, ellipsis = false } = {}) {
+export function formatClockSegs(segs, { max = 8, ellipsis = false } = {}) {
   const valid = (segs || []).filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0]);
   const merged = unionSegs(valid);
   const shown = [];

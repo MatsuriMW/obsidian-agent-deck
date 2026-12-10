@@ -300,3 +300,31 @@ assert.equal(taskLineAt(['', '- TODO 孤立'], 0), -1, 'a blank line has no bloc
 
 console.log('PASS journal layout: finished band on top, rule, grouped AI log, rule, user notes; front matter, fences, nesting and idempotence preserved');
 });
+
+test("journal can sort by activity both ways and retain undated blocks, ties and child records", () => {
+  const input = [
+    "- DOING 🤖 **[[Alpha]] -> Early** ^ad-early",
+    "  - ⏱ 08:00–08:15 · 共 15m",
+    "- PAUSED 🤖 **[[Beta]] -> Recent** ^ad-recent",
+    "  - ⏱ 12:00–13:10 · 共 70m",
+    "  - 子代理 · 1 <!-- ad-child-group:parent -->",
+    "    - Child record ^agy-child",
+    "- DOING 🤖 **Same time** ^ad-tie",
+    "  - ⏱ 13:00–13:10 · 共 10m",
+    "- DOING 🤖 **Undated** ^ad-undated",
+    "- DONE 🤖 **[[Alpha]] -> Completed** ^ad-done",
+    "  - ⏱ 10:00–10:10 · 共 10m",
+  ].join("\n");
+  const list = order => planJournal(input, { ordering: { order } }).active.map(e => e.blockId);
+  assert.deepEqual(list("newest"), ["ad-recent", "ad-tie", "ad-early", "ad-undated"]);
+  assert.deepEqual(list("oldest"), ["ad-early", "ad-recent", "ad-tie", "ad-undated"]);
+  assert.deepEqual(list("status"), ["ad-early", "ad-tie", "ad-undated", "ad-recent"]);
+
+  const options = { ordering: { order: "newest", groupByProject: true, ungroupedLabel: "No project" } };
+  const output = renderJournal(planJournal(input, options));
+  assert.match(output, /### Beta <!-- ad-journal-project -->\n- PAUSED [\s\S]*?Child record \^agy-child/);
+  assert.match(output, /\^ad-done/);
+  assert.match(output, /### No project <!-- ad-journal-project -->/);
+  assert.equal(renderJournal(planJournal(output, options)), output);
+  assert.doesNotMatch(renderJournal(planJournal(output)), /ad-journal-project/);
+});

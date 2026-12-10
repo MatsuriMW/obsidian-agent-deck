@@ -629,6 +629,8 @@ export const DEFAULTS = {
   updateLatestVersion: "",
   updateLatestUrl: "",
   organizeJournalSuggest: true,
+  journalTaskOrder: "status",
+  journalGroupByProject: false,
   journalOrganizePrompt: { day: "", count: 0, notes: {} },
   resultBack: true,
   agentKw: true,

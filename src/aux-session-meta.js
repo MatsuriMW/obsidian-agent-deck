@@ -6,6 +6,7 @@ import { execFile } from "child_process";
 import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 import { querySqliteRows } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
+import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
 import { remoteCodexDirs } from "./remote-ssh-config.js";
 import {
   codexStateFiles,
@@ -337,6 +338,16 @@ async function readAntigravitySideParents(usage) {
     cache.set(sid, parentSid);
     if (parentSid) m.sideParentSid = parentSid;
   }
+}
+
+/**
+ * Antigravity's transcript has no cwd, so project attribution has to come from the
+ * workspace Antigravity itself recorded per conversation. Runs after the file walk
+ * so cached sessions get corrected too, not only newly parsed lines.
+ */
+export async function readAntigravityWorkspaceRoots(usage, { homeDir = home(), touched } = {}) {
+  if (!usage?.enabled?.("antigravity")) return 0;
+  return readAntigravitySessionContext(usage, { homeDir, touched });
 }
 
 export async function readCodexArchived(usage, { force = false } = {}) {

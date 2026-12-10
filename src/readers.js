@@ -98,6 +98,7 @@ import {
   readCodexTitles as readCodexTitlesState,
   readCursorMeta as readCursorDbMetadata,
   readDesktopDatabases as readDesktopDbLogs,
+  readAntigravityWorkspaceRoots as readAntigravityWorkspaceRootsState,
   readDoubaoWorkSessions as readDoubaoWorkLogs,
   readGeminiCliSessions as readGeminiCliLogs,
   readChatCutSessions as readChatCutLogs,
@@ -514,6 +515,7 @@ export class AgentUsage {
         }
       }
       if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
+      if (!onlyAgent || onlyAgent === "antigravity") await this.readAntigravityWorkspaces({ touched });
       await this.readClaudeDesktop();
       await this.readClaudeSideChats();
       this.applyClaudeDesktop();
@@ -622,6 +624,7 @@ export class AgentUsage {
   readDoubaoWorkSessions(opts) { return readDoubaoWorkLogs(this, opts); }
   readGeminiCliSessions(opts) { return readGeminiCliLogs(this, opts); }
   readChatCutSessions(opts) { return readChatCutLogs(this, opts); }
+  readAntigravityWorkspaces(opts) { return readAntigravityWorkspaceRootsState(this, opts); }
 
   _isDirectlyArchived(sid) {
     if (!sid) return false;

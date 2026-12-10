@@ -126,6 +126,12 @@ export default {
     "The journal just changed. The archive copy was saved and the journal left untouched; retrying will not duplicate it.",
 
   // Journal layout buttons
+  "日记排序": "Journal sort order",
+  "默认排序（状态和对话轮数）": "Default order (status and turns)",
+  "时间从新到旧": "Time: newest first",
+  "时间从旧到新": "Time: oldest first",
+  "按项目分组": "Group by project",
+  "未归项目": "No project",
   "整理日志版面": "Tidy journal layout",
   "整理日志": "Tidy log",
   "归档已完成的日志到…": "Archive finished logs to…",

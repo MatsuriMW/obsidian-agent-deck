@@ -668,3 +668,20 @@ test("5B: createProjectLog creates dated log file, updates top-level index idemp
 
   await assert.rejects(f.index.createProjectLog({ id: "Secret", name: "Secret", notePath: "Projects/Secret.md" }));
 });
+
+test("auto-logged project tasks resolve their own conversation without exposing child executions", async () => {
+  const daily = "Daily/2026-12-10.md";
+  const f = fixture({
+    "Projects/Alpha.md": "# Alpha\n",
+    [daily]: "- PAUSED 🤖 **[[Alpha]] -> Main session** ^main-session\n\t- 子代理 · 1 <!-- ad-child-group:group1 -->\n\t\t- DOING Child detail ^child-session\n",
+    "Projects/other.md": "- TODO [[Alpha]] Other note ^main-session\n",
+  });
+  f.plugin.autoLog = { journalPath: () => daily };
+  f.plugin.settings.autoLogState = {
+    "2026_12_10": { main: { blockId: "main-session", agent: "antigravity" } },
+  };
+  const snapshot = await f.index.snapshot("Alpha");
+  assert.equal(snapshot.tasks.length, 2);
+  assert.equal(snapshot.tasks.find((task) => task.sourcePath === daily).session.sid, "main");
+  assert.equal(snapshot.tasks.find((task) => task.sourcePath !== daily).session, null);
+});

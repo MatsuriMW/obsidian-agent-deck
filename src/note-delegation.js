@@ -4,6 +4,7 @@ import { Menu } from "obsidian";
 import { semanticTaskId } from "./task-id.js";
 import { defaultDestination, activeJob, canOpenClient } from "./workflow.js";
 import { AGENTS, AGENT_ORDER, ITEM_MIME, dayKeyToday, truncate, resolveRecordRules } from "./constants.js";
+import { getAgentCapability } from "./agent-registry.js";
 import { openExternal, openLocalPath, writeClipboard, isMarkdownView } from "./host-bridge.js";
 import { blockAt, paragraphBlock, delegationText, findDraftLink, findLink, owningSessionTask } from "./delegation-payload.js";
 import { openAgentApp as openAgentAppRaw } from "./session-launcher.js";
@@ -55,6 +56,9 @@ import {
   setSessionAmbient,
 } from "./staged-queue-controller.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { sessionProjectName } from "./session-paths.js";
+import { registeredProjectRoot } from "./project-folders.js";
+import { formatHostProjectLabel } from "./remote-ssh-config.js";
 export {
   getStagedQueueItems,
   refreshStagedQueue,
@@ -146,6 +150,20 @@ export function taskBlockId(plugin, seed, agent, title) {
   return semanticTaskId(plugin, seed, agent, title);
 }
 
+function sessionProjectLabel(plugin, { agent, title, meta, live }) {
+  const rules = resolveRecordRules(plugin.settings);
+  if (!rules.projectPrefix) return "";
+  const cwd = live?.cwd || meta.cwd || "";
+  const remoteHost = live?.remoteHost || meta.remoteHost || "";
+  const project = sessionProjectName((!remoteHost && registeredProjectRoot(plugin.settings, cwd)) || cwd);
+  if (project) return formatHostProjectLabel(remoteHost, project, plugin.settings);
+  const agentId = agent || meta.agent || live?.agent || "claude";
+  if (getAgentCapability(agentId).allowTitleFallbackOnNoProject) {
+    return formatHostProjectLabel(remoteHost, String(meta.title || live?.title || title || "").trim(), plugin.settings);
+  }
+  return formatHostProjectLabel(remoteHost, "", plugin.settings);
+}
+
 // 面板里的会话卡片拖到了笔记第 line 行上（默认挂为子块；按住 ⌥ 直接绑定这一项）
 export async function bindSessionAt(plugin, cm, line, data, { below = false, direct = false } = {}) {
   let view = null;
@@ -161,10 +179,32 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
     segs: daySess?.segs, meta: live || meta, kw: J.kwForState(live?.state || meta.state),
     idleMinutes: Math.max(5, resolveKernelContext(plugin).host.settings.autoLogIdle || 10),
   });
-  const before = cm.state.doc.toString(), anchor = before.split("\n")[line], notePath = view.file.path;
+  const before = cm.state.doc.toString(), lines = before.split(/\r?\n/), notePath = view.file.path;
   const agent = data.agent || meta.agent || "claude";
   const title = data.title || meta.title || (meta.text || "").split(" / ")[0] || sid.slice(0, 8);
-  let blockId = (rec && rec.blockId) || (direct && !below && J.blockIdOf(anchor));
+  const rules = resolveRecordRules(plugin.settings);
+  const project = sessionProjectLabel(plugin, { agent, title, meta, live });
+  const autoTitle = J.formatProjectAutoTitle(title, project, rules.titleMax, { wikiLink: rules.projectWikiLink });
+  const bound = plugin.settings.taskBindings?.[sid];
+  const todayPath = resolveKernelContext(plugin).journal.autoLog?.journalPath?.(day);
+  const trackedId = bound?.path === notePath ? bound.blockId
+    : (rec?.path || todayPath) === notePath ? rec?.blockId : "";
+  const drop = J.dropKind(lines, line, below, true);
+  const targetLine = drop?.kind === "bind" ? drop.line : -1;
+  const targetBlock = J.blockIdOf(lines[targetLine] || "");
+  const hasSessionId = (id) => Boolean(id && (id === trackedId
+    || (J.isDeckBlockId(id) && id.endsWith(`-${J.shortSessionId(sid)}`))));
+  const sameSessionDrop = targetLine >= 0 && (hasSessionId(targetBlock)
+    || J.linkUnder(lines, targetLine)?.sid === sid || J.ownedBySession(lines, sid) === targetLine);
+  if (sameSessionDrop) line = targetLine;
+  const anchor = lines[line];
+  const targetTitle = J.splitTask(lines[targetLine] || "");
+  const unprefixed = J.formatProjectAutoTitle(title, "", rules.titleMax);
+  const retitleAuto = sameSessionDrop && targetTitle?.auto && Boolean(project)
+    && J.stripInlineTitleMarkup(targetTitle.title) === unprefixed;
+  const existingId = trackedId && J.uniqueTaskLine(lines, trackedId) >= 0 ? trackedId : "";
+  const bindDirect = direct || sameSessionDrop;
+  let blockId = (sameSessionDrop && targetBlock) || existingId || (bindDirect && !below && J.blockIdOf(anchor));
   if (!blockId && resolveKernelContext(plugin).delegation.taskBlockId) {
     blockId = await resolveKernelContext(plugin).delegation.taskBlockId(sid, agent, title);
     if (resolveKernelContext(plugin).host._unloaded || view.file?.path !== notePath || view.editor.cm !== cm) return;
@@ -177,12 +217,12 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   }
   const text = cm.state.doc.toString();
   const res = J.bindInto(text, line, {
-    sid, agent, title,
+    sid, agent, title, autoTitle,
     state: (live && live.state) || meta.state || "idle", since, until,
     segs: daySess?.segs, tok: (daySess?.out || 0) + (daySess?.fresh || 0),
-    dropKey: rec && rec.created && rec.key ? rec.key : null,
-    blockId: blockId || "",
-  }, { below, direct, ensureBlockId: true, rules: resolveKernelContext(plugin).host.settings.recordRules });
+    dropKey: null,
+    blockId: blockId || "", preserveKeyword: sameSessionDrop, retitleAuto,
+  }, { below, direct: bindDirect, ensureBlockId: true, rules: resolveKernelContext(plugin).host.settings.recordRules });
   if (res.error) return resolveKernelContext(plugin).host.notice(res.error, 6000);
   const change = J.diffLines(text, res.text);
   if (change) view.editor.transaction({ changes: [change] });

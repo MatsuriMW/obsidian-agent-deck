@@ -38,6 +38,7 @@ export const PLUGIN_API_METHODS = Object.freeze([
   "getSessions",
   "getRecentQuestions",
   "getSnapshot",
+  "mountProjectTaskBoard",
   "applyCommand",
   "subscribe",
   "setPinned",

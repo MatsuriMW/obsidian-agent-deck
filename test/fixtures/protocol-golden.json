@@ -17,6 +17,7 @@
       "makeBlockId",
       "mentionOptions",
       "mentionSuggestions",
+      "mountProjectTaskBoard",
       "openSession",
       "readableSlug",
       "resolveMirrorLine",

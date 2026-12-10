@@ -144,15 +144,15 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
     }
   } else if (target.kind === "bind") {
     const had = linkUnder(lines, n);
-    if (had && had.sid === s.sid) return { text, error: t("这一项已经绑着这个会话了") };
-    if (had) return { text, error: t("这一项已经绑着另一个会话；先删掉它下面的 🔗 行") };
+    if (had && had.sid === s.sid && !s.retitleAuto) return { text, error: t("这一项已经绑着这个会话了") };
+    if (had && had.sid !== s.sid) return { text, error: t("这一项已经绑着另一个会话；先删掉它下面的 🔗 行") };
   }
   const r = resolveRecordRules(rules ? { recordRules: rules } : {});
   const want = kwForState(s.state);
   const since = s.since || "";
   const until = s.until || since;
   const title = resultText(s.title || "没起名的会话", 60);
-  const autoTitle = summarizeAutoTitle(s.title || "没起名的会话", r.titleMax);
+  const autoTitle = String(s.autoTitle || "").trim() || summarizeAutoTitle(s.title || "没起名的会话", r.titleMax);
   const who = AGENTS[s.agent]?.short || s.agent;
   const rescuedChildren = [];
   let rescuedBlockId = s.blockId || "";
@@ -275,13 +275,27 @@ export function bindInto(text, at, s, { below = false, direct = false, ensureBlo
 
   if (target.kind === "bind") {
     const p = splitTask(lines[n]);
+    const nextKw = s.preserveKeyword && p?.kw ? p.kw : want;
     if (p && !p.cb && (!p.kw || OPEN_KWS.includes(p.kw) || p.kw === "DOING" || AGENT_KW_RE.test(p.kw))) {
-      lines[n] = formatSessionTaskLine(p, { kw: want, start: p.since || since, end: p.until || until || p.since || since, showTimeRange: r.showTimeRange });
+      lines[n] = formatSessionTaskLine(p, { kw: nextKw, start: p.since || since, end: p.until || until || p.since || since, showTimeRange: r.showTimeRange });
+    }
+    if (p?.auto && s.retitleAuto && s.autoTitle) {
+      const prefix = (/^\s*(?:[-*+]|\d+[.)])\s+/.exec(lines[n]) || ["- "])[0];
+      lines[n] = formatAutoTaskLine({
+        prefix,
+        kw: nextKw,
+        start: p.since || since,
+        end: p.until || until || p.since || since,
+        title: s.autoTitle,
+        blockId: p.blockId,
+        boldTitle: r.boldTitle,
+        showTimeRange: r.showTimeRange,
+      });
     }
     const eb = maybeAddBlockId(lines[n]);
     lines[n] = eb.line;
     const ind = childIndent(lines, n);
-    const toInsert = [linkLine(ind, s.agent, title, s.sid)];
+    const toInsert = linkUnder(lines, n)?.sid === s.sid ? [] : [linkLine(ind, s.agent, title, s.sid)];
     const existingChildText = lines.slice(n + 1, n + 15).join("\n");
     for (const rc of rescuedChildren) {
       if (!existingChildText.includes(rc)) toInsert.push(`${ind}${rc}`);

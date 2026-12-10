@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
-const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, setLanguage } = await loadPluginBundle(`
+const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mountProjectTaskBoard, setLanguage } = await loadPluginBundle(`
   export * from "./src/project-task-board.js";
   export { setLanguage } from "./src/i18n.js";
 `, {
@@ -106,6 +106,24 @@ function setup({ activePath = "Projects/Alpha.md", snapshotFor = (id) => snapsho
   } };
 }
 
+function setupMount({ activePath = "Projects/Alpha.md", snapshotFor = (id) => snapshot(id, [task("embedded")]) } = {}) {
+  let nextTimer = 0;
+  const pending = new Map();
+  const timerHost = {
+    setTimeout(fn) { const id = ++nextTimer; pending.set(id, fn); return id; },
+    clearTimeout(id) { pending.delete(id); },
+  };
+  const indexDriver = {
+    projects, instances: [], starts: 0, disposals: 0, invalidations: [],
+    snapshot: snapshotFor, openSource: async () => {}, setStatus: async () => {},
+  };
+  const app = { workspace: { getActiveFile: () => ({ path: activePath }), requestSaveLayout() {} } };
+  const containerEl = element();
+  containerEl.ownerDocument.defaultView = timerHost;
+  const panel = mountProjectTaskBoard({ app, indexDriver }, containerEl, { notePath: "Projects/Alpha.md" });
+  return { panel, containerEl, indexDriver };
+}
+
 test("project board reuses its tab and passes explicit or active-note selection", async () => {
   const calls = [];
   const leaf = { async setViewState(state) { calls.push(state); } };
@@ -141,6 +159,18 @@ test("project board infers the active project and retains cards and controls on 
   assert.equal(card._titleEl.textContent, "Revised task");
   assert.match(view._warningEl.textContent, /2 notes/);
   await view.onClose();
+  assert.equal(indexDriver.disposals, 1);
+});
+
+test("project board mounts the same embedded panel for workbench project pages", async () => {
+  const { panel, containerEl, indexDriver } = setupMount();
+  await panel.ready;
+  assert.equal(containerEl.classList.contains("ad-view"), true);
+  assert.equal(containerEl.classList.contains("is-embedded"), true);
+  assert.equal(containerEl.querySelector(".ad-project-task-board__title"), null);
+  assert.equal(containerEl.querySelector(".ad-project-task-board__picker").hidden, true);
+  assert.equal(containerEl.findAll((el) => el.classList.contains("ad-project-task-board__card"))[0]._task.title, "embedded");
+  panel.close();
   assert.equal(indexDriver.disposals, 1);
 });
 

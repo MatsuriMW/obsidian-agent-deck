@@ -130,6 +130,11 @@ export function parseProjectTaskSource(text, {
     }
     const parent = [...stack].reverse().find((item) => item.task)?.task;
     const inRecord = stack.some((item) => item.record);
+    if (stack.some((item) => item.childExecutions)) continue;
+    if (/<!-- ad-child-group:[a-z0-9]+ -->\s*$/.test(raw)) {
+      stack.push({ indent: depth, own: [], seq: ++seq, record: true, childExecutions: true });
+      continue;
+    }
     const parsed = bullet ? kwLine(visible, taskStatuses) : null;
     const body = parsed?.body || bullet?.[2] || "";
     const isRecord = inRecord || RECORD_LINE_RE.test(visible)

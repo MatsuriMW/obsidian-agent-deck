@@ -1,0 +1,123 @@
+// Child executions are journal records, without task keywords or separate time blocks.
+import * as J from "./journal.js";
+import { fmtTok } from "./constants.js";
+import { t } from "./i18n.js";
+
+export const CHILD_GROUP = /<!-- ad-child-group:([a-z0-9]+) -->\s*$/;
+
+function rootSession(meta, sid) {
+  const visited = new Set([sid]);
+  let parent = meta.get(sid)?.parentSid;
+  while (parent && !visited.has(parent)) {
+    visited.add(parent);
+    const next = meta.get(parent)?.parentSid;
+    if (!next) return parent;
+    parent = next;
+  }
+  return "";
+}
+
+function projectTitle(raw, project, target) {
+  const title = raw.replace(/^\[\[[^\]\r\n]+\]\]\s*->\s*/, "");
+  if (!project || /[[\]|#^\r\n]/.test(project)) return title;
+  const link = target && !/[[\]|#^\r\n]/.test(target) && target !== project ? `${target}|${project}` : project;
+  return `[[${link}]] -> ${title}`;
+}
+
+function detailLine(indent, row, meta) {
+  const state = meta?.executionState === "running" ? meta?.state : (meta?.executionState || meta?.state);
+  const active = state === "run" && Date.now() - meta.lastAt < 5 * 60_000;
+  const status = state === "done" ? t("已完成") : state === "error" ? t("出错") : active ? t("进行中") : "";
+  const spans = J.formatClockSegs(row.segs || [], { max: 4 }).text;
+  const tokens = (row.out || 0) + (row.fresh || 0);
+  const label = [status, spans, tokens && `${fmtTok(tokens)} tok`].filter(Boolean).join(" · ");
+  const marker = `<!-- ad-child-detail:${row.sid} -->`;
+  if (!label) return "";
+  return `${indent}- ${label} ${marker}`;
+}
+
+export function reconcileChildExecutions(text, { rows, meta, state, projectFor }) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const groups = new Map(), renamed = [], moved = [];
+  const anchorOf = (sid) => {
+    const block = state[sid]?.blockId;
+    const at = J.uniqueTaskLine(lines, block);
+    if (at >= 0) return at;
+    const mark = `<!-- ad-cont:${J.shortSessionId(sid)}:`;
+    return lines.findIndex((line) => line.startsWith("- ") && line.includes(mark));
+  };
+  for (const row of rows) {
+    const m = meta.get(row.sid);
+    if (m?.agent !== "antigravity" || m.remoteHost) continue;
+    const rec = state[row.sid];
+    const parent = rootSession(meta, row.sid);
+    if (parent) {
+      if (!groups.has(parent)) groups.set(parent, []);
+      groups.get(parent).push(row);
+    } else if (rec?.created && !rec.skip) {
+      const at = J.uniqueTaskLine(lines, rec.blockId);
+      const parsed = J.kwLine(lines[at] || "");
+      if (!parsed || J.workKey(parsed.body) !== rec.key) continue;
+      const { name, target } = projectFor(row);
+      const match = /^(🤖\s+\*\*)(.*)(\*\*)$/.exec(parsed.body);
+      if (!name || !match) continue;
+      const label = match[1] + projectTitle(match[2], name, target) + match[3];
+      if (label === parsed.body) continue;
+      lines[at] = lines[at].replace(parsed.body, label);
+      renamed.push({ rec, label, project: row.dir });
+    }
+  }
+
+  for (const [parent, items] of groups) {
+    if (anchorOf(parent) < 0) continue;
+    const marker = `<!-- ad-child-group:${J.shortSessionId(parent)} -->`;
+    const additions = [];
+    for (const row of items) {
+      const comment = `<!-- ad-child:${row.sid} -->`;
+      const present = lines.findIndex((line) => line.includes(comment));
+      if (present >= 0) {
+        const end = J.subtreeLastLine(lines, present);
+        const marker = `<!-- ad-child-detail:${row.sid} -->`;
+        const previous = lines.findIndex((line, index) => index > present && index <= end && line.endsWith(marker));
+        const detail = detailLine(J.childIndent(lines, present), row, meta.get(row.sid));
+        if (detail && previous >= 0) lines[previous] = detail;
+        else if (detail) lines.splice(end + 1, 0, detail);
+        continue;
+      }
+      const rec = state[row.sid];
+      const at = J.uniqueTaskLine(lines, rec?.blockId);
+      const parsed = J.kwLine(lines[at] || "");
+      const indent = "\t\t";
+      const { name, target } = projectFor(row);
+      const link = `${indent}\t- [Antigravity](${J.deckSessionUrl(row.agent || "antigravity", row.sid)})`;
+      if (at >= 0) {
+        if (!rec.created || !parsed || J.workKey(parsed.body) !== rec.key || J.width(lines[at]) !== 0) continue;
+        const end = J.subtreeLastLine(lines, at);
+        const block = lines.splice(at, end - at + 1);
+        const title = parsed.body.replace(/^🤖\s+/, "").replace(/^\*\*([\s\S]+)\*\*$/, "$1");
+        additions.push(`${indent}- ${projectTitle(title, name, target)} ${comment} ^${rec.blockId}`);
+        if (!block.some((line) => J.parseLink(line)?.sid === row.sid)) additions.push(link);
+        moved.push({ rec, parent });
+        additions.push(...block.slice(1).map((line) => line.trim() ? indent + line : line));
+      } else {
+        const title = J.summarizeAutoTitle(row.title || row.text || t("子代理"), 44);
+        additions.push(`${indent}- ${projectTitle(title, name, target)} ${comment}`, link);
+      }
+      const detail = detailLine(indent + "\t", row, meta.get(row.sid));
+      if (detail) additions.push(detail);
+    }
+    if (!additions.length) continue;
+    const anchor = anchorOf(parent);
+    const outerIndent = /^\s*/.exec(lines[anchor])[0];
+    let group = lines.findIndex((line, i) => i > anchor && i <= J.subtreeLastLine(lines, anchor) && line.endsWith(marker));
+    if (group < 0) {
+      group = J.subtreeLastLine(lines, anchor) + 1;
+      lines.splice(group, 0, `${outerIndent}\t- ${t("子代理")} ${marker}`);
+    }
+    lines.splice(J.subtreeLastLine(lines, group) + 1, 0, ...additions.map((line) => line.trim() ? outerIndent + line : line));
+    const count = lines.slice(group + 1, J.subtreeLastLine(lines, group) + 1).filter((line) => line.includes("<!-- ad-child:")).length;
+    lines[group] = `${outerIndent}\t- ${t("子代理")} · ${count} ${marker}`;
+  }
+  return { text: lines.join(eol), renamed, moved };
+}

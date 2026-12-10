@@ -310,17 +310,51 @@ export class AgentDeckView extends ItemView {
     const body = shell.bodySlot;
 
     const journalActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
-    for (const action of [
-      { label: t("整理日志版面"), hint: t("按正在做、还要做、已完成重排日记里的已有条目"), run: () => p.organizeJournal() },
-      { label: t("归档已完成的日志到…"), hint: t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件"), run: () => p.archiveCompletedJournal() },
-    ]) {
-      const button = journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: action.label, attr: { type: "button" } });
-      button.title = action.hint;
-      button.onclick = async () => { button.disabled = true; try { await action.run(); } catch (e) { p.notice(e.message); } finally { button.disabled = false; } };
-    }
+    const organize = journalActions.createEl("button", {
+      cls: "ad-btn ad-btn--xs", text: t("整理日志版面"), attr: { type: "button" },
+    });
+    organize.onclick = async () => {
+      organize.disabled = true;
+      try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
+    };
+    const archive = journalActions.createEl("button", {
+      cls: "ad-btn ad-btn--xs", text: t("归档已完成的日志到…"), attr: { type: "button" },
+    });
+    archive.title = t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件");
+    archive.onclick = async () => {
+      archive.disabled = true;
+      try { await p.archiveCompletedJournal(); } catch (e) { p.notice(e.message); } finally { archive.disabled = false; }
+    };
     journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("跳到正在做"), attr: { type: "button" } }).onclick = () => p.jumpRunningProject();
     journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("更多"), attr: { type: "button", "aria-haspopup": "menu" } })
       .onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
+
+    const layoutActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
+    const order = layoutActions.createEl("select", {
+      cls: "ad-select ad-select--xs", attr: { "aria-label": t("日记排序") },
+    });
+    for (const [value, title] of [
+      ["status", t("默认排序（状态和对话轮数）")],
+      ["newest", t("时间从新到旧")],
+      ["oldest", t("时间从旧到新")],
+    ]) order.createEl("option", { value, text: title });
+    order.value = p.settings.journalTaskOrder || "status";
+    const group = layoutActions.createEl("button", {
+      cls: "ad-btn ad-btn--xs", text: t("按项目分组"),
+      attr: { type: "button", "aria-pressed": String(p.settings.journalGroupByProject === true) },
+    });
+    const apply = async () => {
+      order.disabled = group.disabled = true;
+      try { await p.saveSettings(); await organize.onclick(); }
+      catch (e) { p.notice(e.message); }
+      finally { order.disabled = group.disabled = false; }
+    };
+    order.onchange = () => { p.settings.journalTaskOrder = order.value; return apply(); };
+    group.onclick = () => {
+      p.settings.journalGroupByProject = !p.settings.journalGroupByProject;
+      group.setAttribute("aria-pressed", String(p.settings.journalGroupByProject));
+      return apply();
+    };
 
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {

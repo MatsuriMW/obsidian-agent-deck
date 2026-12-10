@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
-import { isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
+import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
@@ -38,6 +38,12 @@ export function projectFolderEntries(settings) {
 // "Agent Deck" and "agent-deck" name the same project; keep punctuation out of
 // the loose match so the two spellings still resolve.
 export const projectKey = normalizeProjectKey;
+
+export function registeredProjectRoot(settings, folder) {
+  if (!normalizeProjectRoot(folder)) return "";
+  const matches = projectFolderEntries(settings).filter((entry) => isPathInsideDir(folder, entry.path, { allowSame: true }));
+  return matches.sort((a, b) => b.path.length - a.path.length)[0]?.path || "";
+}
 
 export function projectNameForFolder(settings, folder) {
   const hit = projectFolderEntries(settings).find((e) => sameFolder(e.path, folder));

@@ -1,3 +1,4 @@
+import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { serializeNote, commitNoteIfUnchanged, updateNote } from "./note-updates.js";
 // Agent Deck — 自动记日记（人机共写）.
 //
@@ -16,7 +17,7 @@ import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journa
 import * as J from "./journal.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { sessionProjectName } from "./readers.js";
-import { projectNameForFolder, resolveRegisteredProjectNote } from "./project-folders.js";
+import { projectNameForFolder, registeredProjectRoot, resolveRegisteredProjectNote } from "./project-folders.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
 import { runJournalModel, safeLabel } from "./llm.js";
@@ -75,7 +76,7 @@ export class AutoLog {
     const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
     const remoteHost = x?.remoteHost || meta?.remoteHost || "";
     const cwd = x?.cwd || meta?.cwd || "";
-    const proj = sessionProjectName(cwd);
+    const proj = sessionProjectName((!remoteHost && registeredProjectRoot(this.cfg, cwd)) || cwd);
     if (proj) return formatHostProjectLabel(remoteHost, proj, this.cfg);
     if (getAgentCapability(x?.agent).allowTitleFallbackOnNoProject) {
       const title = String(meta?.title || x?.title || "").trim();
@@ -480,6 +481,7 @@ export class AutoLog {
           }
         }
       }
+      if (!dry && await this.reconcileExecutions(day, file, data.list)) report.updated = true;
       const arch = this.archived();
       const todayList = [], crossByOrigin = new Map();
       const priorDoneSince = (sid) => {
@@ -562,6 +564,7 @@ export class AutoLog {
       if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
         await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
       }
+      if (await this.reconcileExecutions(day, file, data.list)) report.updated = true;
       if (this.cfg.projectNoteAutoLink === true && this.cfg.journalAutoWrite !== false) {
         await this.syncProjectNoteMirrors(day, file);
       }
@@ -584,6 +587,25 @@ export class AutoLog {
       }
       return report;
     }
+  }
+
+  async reconcileExecutions(day, file, rows = this.usage.summary(day)?.list || []) {
+    if (!file || this.cfg.kidBlocks === false || this.cfg.journalAutoWrite === false) return false;
+    return serializeNote(this.p, file.path, async () => {
+      const base = await this.read(file);
+      const result = reconcileChildExecutions(base, {
+        rows, meta: this.usage.meta, state: this.cfg.autoLogState?.[day] || {},
+        projectFor: (row) => ({
+          name: this.projectOf(row),
+          target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.cwd, project: row.dir })?.path?.replace(/\.md$/i, ""),
+        }),
+      });
+      if (result.text === base || !(await this.write(file, base, result.text))) return false;
+      for (const { rec, label, project } of result.renamed) Object.assign(rec, { label, key: J.workKey(label), proj: project });
+      for (const { rec, parent } of result.moved) Object.assign(rec, { skip: true, childOf: parent });
+      await this.p.saveRuntimeState?.(["autoLogState"]);
+      return true;
+    });
   }
 
   async processDay(day, file, list, todayDay, arch, { dry = false, fallback = false, manual = false, notify = true } = {}, report, shiftMin = 0) {

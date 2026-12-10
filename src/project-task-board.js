@@ -62,6 +62,7 @@ export class ProjectTaskBoardView extends ItemView {
     this._doneLimit = DONE_PAGE_SIZE;
     this._lastSnapshot = null;
     this._draggingCard = null;
+    this._embedded = false;
   }
 
   getViewType() { return PROJECT_TASK_BOARD_TYPE; }
@@ -152,10 +153,12 @@ export class ProjectTaskBoardView extends ItemView {
     const root = this.contentEl;
     root.empty();
     root.addClass("ad-view", "ad-project-task-board");
+    if (this._embedded) root.addClass("is-embedded");
     const head = root.createDiv({ cls: "ad-project-task-board__head" });
-    head.createEl("h2", { text: t("项目任务看板"), cls: "ad-project-task-board__title" });
+    if (!this._embedded) head.createEl("h2", { text: t("项目任务看板"), cls: "ad-project-task-board__title" });
     const controls = head.createDiv({ cls: "ad-project-task-board__controls" });
     const label = controls.createEl("label", { cls: "ad-project-task-board__picker" });
+    label.hidden = this._embedded;
     label.createSpan({ text: t("选择项目") });
     this._projectEl = label.createEl("select", { cls: "ad-select", attr: { "aria-label": t("选择项目") } });
     this._projectEl.addEventListener("change", () => {
@@ -330,6 +333,10 @@ export class ProjectTaskBoardView extends ItemView {
   }
 
   _renderProjects(projects, project) {
+    if (this._embedded) {
+      if (project) this._selection = { project: project.id, cwd: project.cwd, notePath: project.notePath };
+      return;
+    }
     reconcileKeyed(this._projectEl, [{ id: "", name: t("选择项目") }, ...projects], {
       keyOf: (entry) => entry.id,
       create: (entry) => this._projectEl.createEl("option", { text: entry.name, value: entry.id }),
@@ -364,7 +371,7 @@ export class ProjectTaskBoardView extends ItemView {
     const { project, projects, unreadable, logNotes = [] } = snapshot;
     this._renderProjects(projects, project);
     this._displayedProjectId = project?.id || "";
-    if (this._openNoteBtn) this._openNoteBtn.hidden = !project?.notePath;
+    if (this._openNoteBtn) this._openNoteBtn.hidden = this._embedded || !project?.notePath;
     if (this._newLogBtn) this._newLogBtn.hidden = !project?.notePath || typeof this._index?.createProjectLog !== "function";
     patchClass(this._boardModeBtn, "is-active", this._viewMode === "board");
     patchClass(this._listModeBtn, "is-active", this._viewMode === "list");
@@ -637,4 +644,39 @@ export async function openProjectTaskBoard(plugin, { project = "", cwd = "", not
   await leaf.setViewState({ type: PROJECT_TASK_BOARD_TYPE, active: true, state: selection });
   await workspace.revealLeaf(leaf);
   return leaf;
+}
+
+/**
+ * Mount the standalone project task board inside another Obsidian-rendered
+ * container. The returned panel owns its index/timers; call `close()` when the
+ * host markdown block unloads or is re-rendered.
+ */
+export function mountProjectTaskBoard(plugin, containerEl, { project = "", cwd = "", notePath = "", viewMode = "board" } = {}) {
+  const panel = Object.create(ProjectTaskBoardView.prototype);
+  panel.plugin = plugin;
+  panel.app = plugin.app;
+  panel.contentEl = containerEl;
+  panel._selection = { project, cwd, notePath };
+  panel._embedded = true;
+  panel._closed = true;
+  panel._revision = 0;
+  panel._saving = new Set();
+  panel._taskErrors = new Map();
+  panel._expanded = new Set();
+  panel._viewMode = viewMode === "list" ? "list" : "board";
+  panel._query = "";
+  panel._sourceFilter = "all";
+  panel._includeExternal = true;
+  panel._doneLimit = DONE_PAGE_SIZE;
+  panel._lastSnapshot = null;
+  panel._draggingCard = null;
+  const ready = panel.onOpen();
+  return {
+    element: containerEl,
+    ready,
+    refresh: () => panel.refresh(),
+    close: () => {
+      if (!panel._closed) panel.onClose();
+    },
+  };
 }
