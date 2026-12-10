@@ -25,7 +25,7 @@ import {
   copyText, openSession, shellQuote, psSingleQuote, buildWindowsPowerShellLauncher,
 } from "./session-launcher.js";
 import {
-  findAgentBinary, resolveInstalledAgentBinary, resolveWindowsTerminalCli,
+  findAgentBinary, resolveInstalledAgentBinary, resolveWindowsTerminalCli, canRunInBackground,
   findDshBinary, findAgyBinary, findOpenCodeBinary, findQoderBinary,
   findWorkbuddyBinary, findHermesCliBinary, findClaudeBinary,
   findTrustedDir, findCodexTrustedDir, findInPathDirs, resolveLoginShellPath, cleanEnv,
@@ -147,7 +147,7 @@ export class Delegator {
     if (opts.destination === "terminal" || (opts.agent === "codex" && !opts.destination && this.C.codex?.transport === "terminal")) return this.handoffCli(opts);
     const wantsDesktopHandoff = opts.destination === "desktop" && (opts.agent === "qoder" || hasAgentCapability(opts.agent, "handoffFallback"));
     if (!hasAgentCapability(opts.agent, "delegate") || wantsDesktopHandoff) return this._performHandoff(opts);
-    if (hasAgentCapability(opts.agent, "handoffFallback") && !resolveInstalledAgentBinary(opts.agent, this.C[opts.agent]?.path || "")) {
+    if (!canRunInBackground(opts.agent, this.C[opts.agent]?.path || "")) {
       if (opts.scheduledAt) throw new Error(t("预约派发需要可用的后台 Agent"));
       return this._performHandoff(opts);
     }
@@ -601,5 +601,12 @@ export class Delegator {
     this._saveT = setTimeout(() => { this._saveT = null; this.saveJobs(); }, 1500);
   }
   saveJobs() { clearTimeout(this._saveT); this._saveT = null; resolveKernelContext(this.plugin).host.saveSettings(); }
+  dispose() {
+    clearTimeout(this._saveT);
+    this._saveT = null;
+    for (const runner of this.runners.values()) {
+      try { if (runner?.cancelOnUnload) runner.cancel(); } catch { /* already gone */ }
+    }
+  }
   refreshUI() { resolveKernelContext(this.plugin).ui.refreshUI(); }
 }

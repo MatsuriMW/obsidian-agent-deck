@@ -10,6 +10,7 @@ const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 export const L0_LEAF_FILES = new Set([
   "platform.js",
   "outline.js",
+  "settings-migrations.js",
   "memory-query-core.js",
   "memory-graph.js",
   "runtime-guard.js",

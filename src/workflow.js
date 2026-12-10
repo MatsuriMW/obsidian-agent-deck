@@ -1,6 +1,7 @@
 // User-facing destinations and lifecycle, independent of transport protocols.
 import { AGENTS } from "./constants.js";
 import { canDelegateDrop, getAgentCapability, hasAgentCapability, listAgentsByCapability } from "./agent-registry.js";
+import { canRunInBackground } from "./agent-binaries.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -20,7 +21,7 @@ const DESTINATION_IDS = {
   kimicode: ["background", "desktop"],
   gemini: ["background", "terminal"],
   t3code: ["desktop", "background"],
-  workbuddy: ["desktop", "terminal"],
+  workbuddy: ["background", "desktop", "terminal"],
   teleagent: ["desktop"],
 };
 
@@ -44,6 +45,11 @@ export function destinations(agent) {
 }
 
 export function defaultDestination(plugin, agent) {
+  // A handoffFallback agent whose CLI is missing would only hand off from "background";
+  // preselect the desktop destination so the dialog says what will happen.
+  const settings = resolveKernelContext(plugin).host.settings;
+  if (hasAgentCapability(agent, "handoffFallback") && destinations(agent).some((d) => d.id === "desktop")
+    && !canRunInBackground(agent, settings?.delegate?.[agent]?.path || "")) return "desktop";
   if (listAgentsByCapability("backgroundDefault").includes(agent)) return "background";
   if (agent === "dsh") return "desktop";
   if (agent === "opencode") return resolveKernelContext(plugin).host.settings?.delegate?.opencode?.openDesktop ? "desktop" : "background";

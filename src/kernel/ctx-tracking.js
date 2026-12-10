@@ -3,6 +3,7 @@
 import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } from "../readers.js";
 import * as watchers from "../agent-watchers.js";
 import * as scanCoord from "../scan-coordinator.js";
+import * as historyOnboarding from "../history-onboarding.js";
 import { KERNEL_EVENTS } from "./event-bus.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
@@ -105,7 +106,9 @@ export function createTrackingContext(plugin, bus) {
     uninstallCursorHooks: () => watchers.uninstallCursorHooks(plugin),
     isCursorRunning: () => isCursorRunning(),
     maybePromptCursorHooks: (env) => watchers.maybePromptCursorHooks(plugin, env),
-    initializePrimaryAgents: (opts) => scanCoord.initializePrimaryAgents(plugin, opts),
+    initializePrimaryAgents: () => scanCoord.initializePrimaryAgents(plugin),
+    maybePromptHistoryScopes: (opts) => historyOnboarding.maybePromptHistoryScopes(plugin, opts),
+    setAgentHistoryScope: (agent, days) => historyOnboarding.setAgentHistoryScope(plugin, agent, days),
     scanNow: (force, opts) => scanCoord.scanNow(plugin, force, opts),
     rebuildUsage: () => scanCoord.rebuildUsage(plugin),
     rescanAndLog: () => scanCoord.rescanAndLog(plugin),

@@ -14,9 +14,8 @@ import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "./cli-env.js";
 import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
-import { expandHome, rmTempDirSync, stripWinLongPrefix } from "./platform.js";
+import { expandPath, homeDir as home, rmTempDirSync } from "./platform.js";
 
-const home = () => os.homedir();
 const rmTempDir = (dir) => rmTempDirSync(dir);
 
 // 整理类调用共用同一段 system 前缀。过去每家 CLI 的包装层各写一句
@@ -36,7 +35,7 @@ function buildEnv(env = process.env) {
 
 function resolveBin(name, configured = "", homeDir = home(), env = process.env) {
   const custom = String(configured || "").trim();
-  if (custom) return expandHome(stripWinLongPrefix(custom), homeDir);
+  if (custom) return expandPath(custom, homeDir);
   const dirs = [
     path.join(homeDir, ".local", "bin"),
     path.join(homeDir, ".qoder", "bin"),

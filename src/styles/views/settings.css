@@ -518,6 +518,25 @@
       font-size: 11px;
       line-height: 1.5;
     }
+
+    /* 默认委派目标的说明行：只能复制交接 / 不能当默认目标的原因 */
+    & .ad-target__reason {
+      grid-column: 3;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.5;
+      color: var(--ad-muted);
+    }
+
+    & .ad-target.is-disabled {
+      cursor: not-allowed;
+      color: var(--ad-muted);
+      background: var(--background-secondary);
+
+      &:hover {
+        border-color: var(--ad-line);
+      }
+    }
   }
 
   & .ad-effort {
@@ -795,6 +814,15 @@
 
     & .ad-set-agent__state {
       margin-left: 0;
+    }
+
+    & .ad-set-agent__history {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 0 44px;
+      color: var(--ad-muted);
+      font-size: 12px;
     }
   }
 

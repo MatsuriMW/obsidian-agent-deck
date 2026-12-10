@@ -293,6 +293,13 @@ export function resolveInstalledAgentBinary(agent, configured = "") {
   return resolveBinaryInEnv(configured, spec.candidates(), [spec.fallback, ...(spec.altFallbacks || [])]);
 }
 
+// 能否无人值守地后台执行：要有后台 runner；声明 handoffFallback 的 Agent 还得本机装了 CLI，否则只能复制交接。
+export function canRunInBackground(agent, configured = "") {
+  const cap = getAgentCapability(agent);
+  if (!cap.delegate) return false;
+  return !cap.handoffFallback || Boolean(resolveInstalledAgentBinary(agent, configured));
+}
+
 export function resolveWindowsTerminalCli(bin, { platform = process.platform, pathDirs = null } = {}) {
   if (!/\.(?:cmd|bat)$/i.test(bin)) return { bin, prefix: [] };
   const useWinPath = platform === "win32" && (/^[a-zA-Z]:[\\/]|^\\\\/.test(bin) || process.platform === "win32");

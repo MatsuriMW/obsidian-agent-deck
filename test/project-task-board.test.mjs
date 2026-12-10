@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
@@ -68,9 +69,10 @@ function deferred() {
   return { promise, resolve };
 }
 
+const projectRoot = path.resolve("/projects").split(path.sep).join("/");
 const projects = [
-  { id: "alpha", name: "Alpha", cwd: "/projects/alpha", notePath: "Projects/Alpha.md" },
-  { id: "beta", name: "Beta", cwd: "/projects/beta", notePath: "Projects/Beta.md" },
+  { id: "alpha", name: "Alpha", cwd: `${projectRoot}/alpha`, notePath: "Projects/Alpha.md" },
+  { id: "beta", name: "Beta", cwd: `${projectRoot}/beta`, notePath: "Projects/Beta.md" },
 ];
 
 const task = (key, column = "todo", extra = {}) => ({
@@ -302,7 +304,7 @@ test("project board matches worktree cwd, filters/searches, paginates done colum
   plugin.openConversation = (sess) => { calls.openedConv.push(sess.sid); };
 
   await view.onOpen();
-  await view.setState({ cwd: "/projects/alpha/.claude/worktrees/feat-x" });
+  await view.setState({ cwd: `${projects[0].cwd}/.claude/worktrees/feat-x` });
   assert.equal(view._projectEl.value, "alpha", "worktree path resolves to registered project root");
 
   // Done pagination (35 -> 30 + Show more -> 35)

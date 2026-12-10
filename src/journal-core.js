@@ -6,7 +6,7 @@ import { t } from "./i18n.js";
 import { detailForRound } from "./log-detail.js";
 import { condenseUserPrompt, parseBtwPrompt } from "./prompt-text.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { LIST_RE, TASK_KWS, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef } from "./outline.js";
+import { LIST_RE, TASK_KWS, width, fencedLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "./outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
   blockIdOf,
@@ -634,7 +634,6 @@ const OBSIDIAN_LINK_LABELS = Object.fromEntries(
     .filter((id) => !CUSTOM_LINK_AGENTS.has(id) && AGENTS[id]?.short)
     .map((id) => [id, AGENTS[id].short]),
 );
-const safeDecodeUri = (raw) => { try { return decodeURIComponent(raw); } catch { return raw; } };
 
 export function parseLink(line) {
   if (!line || !line.includes("🔗")) return null;

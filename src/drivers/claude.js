@@ -73,6 +73,10 @@ export const claudeDriver = createJsonlDriver({
     discover: (opts = {}) => discoverJsonlFiles(claudeSessionDirs(opts), { depth: 5 }),
     discoverAsync: (opts = {}) => discoverJsonlFilesAsync(claudeSessionDirs(opts), { depth: 5 }),
   },
+  stream: {
+    roots: claudeSessionDirs,
+    walkDepth: 5,
+  },
   parser: {
     parseSession: makeJsonlParser("claude", ingestClaudeLine),
   },

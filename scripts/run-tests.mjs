@@ -49,6 +49,7 @@ export const nodeTestBatches = [
     "work-mode.test.mjs",
   ],
   ["reactivated-archived-sessions.test.mjs"],
+  ["history-scope.test.mjs"],
   ["antigravity-acp.test.mjs", "antigravity-workspace.test.mjs", "dsh-feedback.test.mjs", "conversation.test.mjs"],
   ["llm.test.mjs"],
   ["settings-agents.test.mjs", "primary-onboarding.test.mjs", "menubar-startup.test.mjs", "menubar-ipc.test.mjs"],
@@ -71,6 +72,8 @@ export const nodeTestBatches = [
   [
     "cursor-sessions.test.mjs",
     "cursor-delegation.test.mjs",
+    "workbuddy-delegation.test.mjs",
+    "default-delegate-target.test.mjs",
     "trae-sessions.test.mjs",
     "grok-bot-sessions.test.mjs",
     "recent-panel-and-prefix.test.mjs",

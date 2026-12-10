@@ -45,6 +45,11 @@ export const codexDriver = createJsonlDriver({
     discover: (opts = {}) => discoverJsonlFiles(codexSessionDirs(opts), { depth: 5 }),
     discoverAsync: (opts = {}) => discoverJsonlFilesAsync(codexSessionDirs(opts), { depth: 5 }),
   },
+  stream: {
+    roots: codexSessionDirs,
+    walkDepth: 5,
+    ignoreFiles: ["session_index.jsonl"],
+  },
   parser: {
     parseSession: makeJsonlParser("codex", ingestCodexLine),
   },

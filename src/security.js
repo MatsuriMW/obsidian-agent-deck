@@ -4,7 +4,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawn, execFile } from "node:child_process";
-import { agentDeckHomeDir, expandHome, isPathInsideDir, stripBom, stripWinLongPrefix, writeAtomicSync } from "./platform.js";
+import { agentDeckHomeDir, expandHome, isPathInsideDir, quoteWinCmdArg, stripBom, stripWinLongPrefix, writeAtomicSync } from "./platform.js";
+
+export { quoteWinCmdArg };
 
 export const DEFAULT_SECRETS_FILE = () => path.join(agentDeckHomeDir(), "secrets.json");
 
@@ -223,15 +225,6 @@ export function safeWarpConfigName(seed = "") {
     .slice(0, 24);
   const stamp = Date.now().toString(36);
   return slug ? `agent-deck-${slug}-${stamp}` : `agent-deck-${stamp}`;
-}
-
-/** Quote an argument safely for Windows `cmd.exe` (`.cmd`/`.bat` shims), preserving trailing backslashes. */
-export function quoteWinCmdArg(value) {
-  const str = String(value ?? "").replace(/[\r\n\0]+/g, " ");
-  if (str === "" || /[\s"&|<>^()%!;,=]/.test(str)) {
-    return `"${str.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
-  }
-  return str;
 }
 
 /** Spawn a CLI binary safely, quoting arguments for Windows .cmd/.bat shims. */

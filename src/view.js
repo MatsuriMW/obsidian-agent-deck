@@ -19,14 +19,13 @@ import {
   createSessionCard,
   fillNowProjectGroup,
   fillNowStatusGroup,
-  fillProjectFolderCard,
   fillStackGroup,
   updateAgentCard,
   updateSessionCard,
 } from "./view-cards.js";
 
 export { AgentCardsModal };
-import { buildProjectGroups, buildProjectFolderTree, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
+import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "./project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "./staged-queue.js";
 import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "./session-tree.js";
@@ -34,7 +33,7 @@ import { getAvailableUpdate } from "./update-check.js";
 import { hostManagesPluginUpdates } from "./host-bridge.js";
 import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveProjectNote } from "./project-folders.js";
+import { renderProjectFolderActions, renderSidebarProjects } from "./view-projects.js";
 
 export { VIEW_TYPE };
 export const RECENT_DAY_OPTIONS = [7, 30, 120];
@@ -507,7 +506,8 @@ export class AgentDeckView extends ItemView {
         this._bottomSlack = 0;
         patchStyleVar(dash, "--ad-slack", "0px");
         const slots = this._ensureProjectsSlots(shell);
-        this.renderProjectFolders(slots, allLive, recent, days, now);
+        patchSegActive(slots.rangeSeg, slots.rangeItems, days);
+        renderSidebarProjects(this, slots, allLive, recent, days, now);
         if (remounted || modeChanged) root.scrollTop = this._scroll;
         return;
       }
@@ -1107,7 +1107,8 @@ export class AgentDeckView extends ItemView {
     const sec = body.createDiv({ cls: "ad-sec ad-sec--projects" });
     const head = this.secHead(sec, t("项目文件夹"), " ");
     const rangeItems = RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]);
-    const rangeSeg = renderSegControl(head, "ad-range", "ad-range__btn",
+    const actions = head.createDiv({ cls: "ad-projects-actions" });
+    const rangeSeg = renderSegControl(actions, "ad-range", "ad-range__btn",
       rangeItems,
       this.recentDays(),
       (d) => {
@@ -1117,73 +1118,10 @@ export class AgentDeckView extends ItemView {
         this.render();
       },
     );
+    const restoreButton = renderProjectFolderActions(this, actions);
     const list = sec.createDiv({ cls: "ad-projlist" });
-    shell.projectsSlots = { sec, head, rangeItems, rangeSeg, list };
+    shell.projectsSlots = { sec, head, rangeItems, rangeSeg, restoreButton, list };
     return shell.projectsSlots;
-  }
-
-  renderProjectFolders(slots, allLive = [], recent = [], days = 7, now = Date.now()) {
-    const p = this.plugin;
-    const filterHost = (rows) => (this.hostFilter === "all" ? rows : rows.filter((x) => matchesHostFilter(x, this.hostFilter)));
-    const folders = buildProjectFolderTree(filterHost(allLive), filterHost(recent), {
-      jobs: p.jobs || {},
-      projectFolders: p.settings?.projectFolders || {},
-      agentEnabled: (id) => p.agentEnabled(id),
-      now,
-      defaultLimit: 8,
-    });
-    patchText(slots.head._sub, t("{n} 个项目 · 最近 {days} 天", { n: folders.length, days }));
-    patchSegActive(slots.rangeSeg, slots.rangeItems, days);
-    reconcileKeyed(slots.list, folders, {
-      keyOf: (f) => `folder:${f.id}`,
-      create: (f) => {
-        const card = slots.list.createDiv({ cls: "ad-projgroup ad-projfolder" });
-        this._patchProjectFolderCard(card, f, days);
-        return card;
-      },
-      update: (card, f) => this._patchProjectFolderCard(card, f, days),
-    });
-    this._syncEmpty(slots.list, !folders.length, t("还没有项目会话或已登记文件夹"));
-  }
-
-  _patchProjectFolderCard(card, folder, days) {
-    const p = this.plugin;
-    const collapsed = this.collapsedProjectFolders.has(folder.id);
-    const limit = this.projectFolderLimits.get(folder.id) || folder.defaultLimit || 8;
-    const lookupName = folder.rawBaseName || folder.name;
-    const dest = !folder.isStandalone
-      ? resolveProjectNote(p.app, p.settings, { cwd: folder.cwd, project: lookupName })
-      : null;
-    const projectNotePath = dest ? dest.path : "";
-    const openTasksFn = resolveKernelContext(p).ui?.openProjectTaskBoard;
-    fillProjectFolderCard(this, card, folder, {
-      collapsed,
-      limit,
-      days,
-      projectNotePath,
-      onOpenTasks: !folder.isStandalone && typeof openTasksFn === "function"
-        ? () => openTasksFn({ project: lookupName, cwd: folder.cwd, notePath: projectNotePath })
-        : null,
-      onToggle: () => {
-        if (this.collapsedProjectFolders.has(folder.id)) this.collapsedProjectFolders.delete(folder.id);
-        else this.collapsedProjectFolders.add(folder.id);
-        this.render();
-      },
-      onShowMore: () => {
-        this.projectFolderLimits.set(folder.id, limit + 12);
-        this.render();
-      },
-      onSyncMirrors: projectNotePath
-        ? async () => {
-            if (!folder.registered) {
-              p.notice?.(t("请先在「设置 → 委派 → 项目文件夹」登记「{name}」，再同步会话镜像到项目笔记", { name: lookupName }), 6000);
-              return;
-            }
-            const added = await p.autoLog?.syncProjectNoteMirrorsFor?.(lookupName, folder.cwd);
-            p.notice?.(added ? t("已把今日 {n} 条会话挂到项目笔记", { n: added }) : t("今日该项目的会话已经都挂上了"), 5000);
-          }
-        : null,
-    });
   }
 
   empty(parent, title, sub) {

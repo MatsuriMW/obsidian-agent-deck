@@ -95,7 +95,11 @@ export function createHookDriver(spec) {
   const discovery = spec.discovery || {
     dataDirs: (opts = {}) => [spec.hooks.eventsDir(opts.homeDir || "")],
   };
-  return defineAgentDriver({ ...spec, kind: "hook", discovery });
+  const stream = spec.stream || {
+    roots: (opts = {}) => [spec.hooks.eventsDir(opts.homeDir || "")],
+    walkDepth: 5,
+  };
+  return defineAgentDriver({ ...spec, kind: "hook", discovery, stream });
 }
 
 /**

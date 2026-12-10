@@ -6,9 +6,10 @@ import * as J from "./journal.js";
 import { dayKey, journalPath } from "./constants.js";
 import { sessionProjectRoot } from "./project-folders.js";
 import { sessionProjectName } from "./session-paths.js";
+import { JOURNAL_PROJECT_HEADING_RE, JOURNAL_PROJECT_MARKER } from "./outline.js";
 
 export const JOURNAL_ORDERS = ["status", "newest", "oldest"];
-export const PROJECT_HEADING_RE = /^### .+ <!-- ad-journal-project -->$/;
+export const PROJECT_HEADING_RE = JOURNAL_PROJECT_HEADING_RE;
 export const CONTINUATION_RE = /<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/;
 
 export const isTimeOrdering = (ordering) => ordering?.order === "newest" || ordering?.order === "oldest";
@@ -17,7 +18,7 @@ export const isCustomOrdering = (ordering) => Boolean(ordering?.groupByProject |
 
 export function projectHeadingLine(project, fallback) {
   const label = String(project || fallback || "").replace(/[\r\n<>]/g, " ").trim();
-  return `### ${label} <!-- ad-journal-project -->`;
+  return `### ${label} ${JOURNAL_PROJECT_MARKER}`;
 }
 
 /** Time (minutes after the day cutoff) and project of one journal block. */

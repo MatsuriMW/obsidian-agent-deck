@@ -107,7 +107,7 @@ export function openSession(plugin, agent, sid, app, session) {
   if (usesDeckSessionLink(agent, { transport: job?.transport }) && hasAgentCapability(agent, "continueInApp") && job?.transport) {
     return resolveKernelContext(plugin).delegation.openConversation({ ...job, sid });
   }
-  if (job && hasAgentCapability(agent, "waitDesktopUntilDone") || (job && agent === "workbuddy")) {
+  if (job && (hasAgentCapability(agent, "waitDesktopUntilDone") || hasAgentCapability(agent, "openJobViaClientSession"))) {
     return resolveKernelContext(plugin).delegation.openClientSession({ ...job, ...session, sid, agent });
   }
   return openSessionRaw(plugin, agent, sid, app, session);
@@ -152,7 +152,7 @@ export function sessionProgressText(plugin, session, job) {
   const sid = (session && session.sid) || (job && job.sessionId) || "";
   const meta = (sid && resolveKernelContext(plugin).tracking.usage.meta.get(sid)) || session || {};
   const agent = (session && session.agent) || (job && job.agent) || meta.agent || "claude";
-  if (agent === "claude") {
+  if (hasAgentCapability(agent, "supportsTaskTodo")) {
     const todo = (session && session.todo) || meta.todo;
     if (todo && todo.total > 0) {
       return `${todo.done}/${todo.total}${todo.cur ? " · " + truncate(todo.cur, 20) : ""}`;
@@ -168,7 +168,7 @@ export function jobProgress(plugin, job, session) {
   if (!sid) return null;
   const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || session;
   const agent = (job && job.agent) || (session && session.agent) || (meta && meta.agent) || "claude";
-  if (agent !== "claude") return null;
+  if (!hasAgentCapability(agent, "supportsTaskTodo")) return null;
   const todo = meta && meta.todo;
   return todo && todo.total ? { done: todo.done, total: todo.total, cur: todo.cur || "" } : null;
 }

@@ -1,12 +1,11 @@
 // Agent-specific delegation runners facade, non-ACP headless/CLI runners, and runner factory.
 import path from "path";
-import os from "os";
 import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } from "./constants.js";
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
 import { sameFolder } from "./project-folders.js";
-import { expandHome, splitShellArgs, stripWinLongPrefix } from "./platform.js";
+import { expandPath as norm, splitShellArgs } from "./platform.js";
 import {
   expandedPathEntries,
   findInPathDirs,
@@ -89,8 +88,6 @@ export {
   sandboxFor,
   SANDBOX_ALIAS,
 };
-
-const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
 
 // 内置模型在命令行里的名字（opus / sonnet …）；不在目录里的原样传
 export function resolveCliModel(plugin, agent, model) {

@@ -35,15 +35,28 @@ const CAPABILITIES = new Map([
     continueInApp: true,
     supportsTaskTodo: true,
   }],
+  // WorkBuddy 桌面版没有后台接口：装了 CodeBuddy CLI 时用 `codebuddy --acp` 后台执行（CLI 会话落在
+  // ~/.codebuddy/projects，归在 WorkBuddy 名下，不会出现在桌面版里）；没装 CLI 时退回复制交接。
   ["workbuddy", {
-    desktopHandoffOnly: true,
+    delegate: true,
+    runnerKind: "acp",
+    acp: true,
+    acpArgs: ["--acp"],
+    acpAutoApprove: true,
+    acpDefaultModel: "workbuddy-default",
     desktopUsesHandoff: true,
+    handoffFallback: true,
     terminalHandoff: true,
+    modelCatalog: true,
+    // Only sessions started over ACP can be resumed (session/load); desktop-app sessions stay in the app.
+    continueInApp: true,
+    continueRequiresAcp: true,
     desktopApp: { bundle: "com.tencent.workbuddy.mac", url: "workbuddy://home" },
     deepLink: (sid) => `workbuddy://chat/${encodeURIComponent(sid)}`,
     cliSessionMode: "app",
     desktopHintKind: "paste",
-    deckLinkTransports: ["cli"],
+    deckLinkTransports: ["cli", "acp"],
+    openJobViaClientSession: true,
     supportsTaskTodo: true,
   }],
   // TeleAgent 没有 CLI / ACP：拖任务过去只做「复制 + 唤起客户端」，会话靠文本前缀认领。
@@ -204,6 +217,7 @@ const CAPABILITIES = new Map([
     reactivateRequiresArchivedDone: true,
     allowTitleFallbackOnNoProject: true,
     skipCrossDayOrigin: true,
+    noLocalTokenUsage: true,
   }],
   ["t3code", {
     delegate: true,
@@ -231,6 +245,7 @@ const CAPABILITIES = new Map([
   ["muse", {
     desktopUsesHandoff: true,
     desktopApp: { bundle: "com.meta.endo", url: "hatch://" },
+    noLocalTokenUsage: true,
   }],
   ["kimicode", {
     delegate: true,
@@ -252,6 +267,7 @@ const CAPABILITIES = new Map([
   ["doubaowork", {
     desktopUsesHandoff: true,
     desktopApp: { bundle: "com.work.pc.doubao", url: "doubaowork://" },
+    noLocalTokenUsage: true,
   }],
   ["gemini", {
     delegate: true,
@@ -310,6 +326,9 @@ export function getAgentCapability(id) {
     modelCatalog: false,
     autoOpenDesktopOnDone: false,
     waitDesktopUntilDone: false,
+    openJobViaClientSession: false,
+    supportsTaskTodo: false,
+    noLocalTokenUsage: false,
     sessionLinkScheme: meta.deep || id,
     ...base,
   };

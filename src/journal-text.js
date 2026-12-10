@@ -1,37 +1,37 @@
 // Pure text extraction, title summarization, conclusion heuristics, and progress parsing for journals.
 // Depends only on outline.js and summary-links.js.
 
-import { TASK_KWS, fencedLines } from "./outline.js";
+import {
+  BLOCK_ID_RE,
+  PIN_MARKER_RE,
+  RECORD_PROVENANCE_LINE_RE,
+  RECORD_PROVENANCE_RE,
+  RECORD_PROVENANCE_TEST_RE,
+  TASK_KWS,
+  blockIdOf,
+  fencedLines,
+  hasPinMarker,
+  stripBlockId,
+  stripPinMarker,
+  togglePinMarker,
+} from "./outline.js";
 import { formatSummaryLinks } from "./summary-links.js";
+
+export {
+  BLOCK_ID_RE,
+  PIN_MARKER_RE,
+  RECORD_PROVENANCE_LINE_RE,
+  RECORD_PROVENANCE_RE,
+  RECORD_PROVENANCE_TEST_RE,
+  blockIdOf,
+  hasPinMarker,
+  stripBlockId,
+  stripPinMarker,
+  togglePinMarker,
+};
 
 const TIME_SPAN_PREFIX_RE = /^(\d{1,2})[:：](\d{2})(?:\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2}))?\s*/;
 export const TIME_RANGE_PREFIX_RE = /^(\d{1,2})[:：](\d{2})\s*[-–~～到至]\s*(\d{1,2})[:：](\d{2})\s*/;
-
-const BLOCK_ID_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
-export function blockIdOf(line) {
-  const m = BLOCK_ID_RE.exec(String(line || ""));
-  return m ? m[1] : "";
-}
-export function stripBlockId(s) {
-  return String(s || "").replace(BLOCK_ID_RE, "").trimEnd();
-}
-
-const PIN_MARKER = "<!-- ad-pin -->";
-export const PIN_MARKER_RE = /(?:^|[ \t]+)<!--\s*ad-pin\s*-->/i;
-export function hasPinMarker(line) { return PIN_MARKER_RE.test(String(line || "")); }
-export function stripPinMarker(line) {
-  return String(line || "").replace(/[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi, " ").replace(/[ \t]+(\^[A-Za-z0-9-]+\s*)$/, " $1").trimEnd();
-}
-export function togglePinMarker(line) {
-  const s = String(line || "");
-  if (hasPinMarker(s)) return stripPinMarker(s);
-  const m = /\s+(\^[A-Za-z0-9-]+)\s*$/.exec(s);
-  return m ? `${s.slice(0, m.index).trimEnd()} ${PIN_MARKER} ${m[1]}` : `${s.trimEnd()} ${PIN_MARKER}`;
-}
-
-export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
-export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*\r?$/;
-export const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
 
 const TASK_KW_LEAD_RE = new RegExp(`^\\s*(?:${TASK_KWS})\\s+`, "i");
 const TASK_KW_BULLET_LEAD_RE = new RegExp(`^\\s*(?:[-*+]\\s+)?(?:${TASK_KWS})\\s+`, "i");
@@ -302,7 +302,7 @@ export function oneSentenceConclusion(raw, max = 90) {
 }
 
 // 显式写出来的结论段；「综上」「最终」这类过渡词保留，`结论：` 这类字段名去掉（调用方自己会带字段名）。
-const CONCLUSION_LABEL_RE = /^(?:结论|总结|核心结论|一句话总结|结果)[：:]\s*/;
+export const CONCLUSION_LABEL_RE = /^(?:结论|总结|核心结论|一句话总结|结果)[：:]\s*/;
 const CONCLUSION_MARK_RE = /^(?:结论|总结|核心结论|一句话总结|综上|总之|最终|结果|复盘)[：:，,\s]/;
 // 知识问答里「把判断说出来」的段落，比结尾那句更像结论。
 const CLAIM_MARK_RE = /^(?:先说结论|先说答案|简单说|说白了|直说|推荐|建议|结论|答案|总结|小结|一句话|核心|关键在于|本质上|归根结底|所以|因此|总的来说|我认为|我的判断|答案是)/;

@@ -1,4 +1,4 @@
-// Registered vertical agent drivers (all 21 built-in agents in AGENT_ORDER).
+// Registered vertical agent drivers (all 22 built-in agents in AGENT_ORDER).
 
 import { driverRegistryMap, registerDriver } from "./driver-contract.js";
 import { claudeDriver } from "./claude.js";
@@ -64,6 +64,26 @@ export function listDrivers() {
 /** Returns all registered drivers matching a given source kind ("jsonl" | "sqlite" | "hook"). */
 export function listDriversByKind(kind) {
   return listDrivers().filter((d) => d.kind === kind);
+}
+
+/** Returns all registered drivers declaring a SQLite database discovery table. */
+export function listSqliteDrivers() {
+  return listDrivers().filter((d) => typeof d.sqlite?.dbPaths === "function");
+}
+
+/** Returns all registered drivers declaring incremental JSONL / Hook stream roots. */
+export function listStreamRootDrivers() {
+  return listDrivers().filter((d) => typeof d.stream?.roots === "function");
+}
+
+/** Returns all registered drivers declaring non-streaming batch session scanners. */
+export function listSessionBatchDrivers() {
+  return listDrivers().filter((d) => typeof d.sessionBatch?.scan === "function");
+}
+
+/** Returns all registered Hook-backed IDE drivers. */
+export function listHookDrivers() {
+  return listDriversByKind("hook");
 }
 
 /** Checks whether an agent id has a registered vertical driver. */

@@ -130,5 +130,85 @@ try {
   const secStrongs = secHost.findAll(n => n.tagName === 'STRONG').map(n => n.textContent);
   assert.deepEqual(secStrongs, ['2026-11-22 20:00', '88', '3', '1']);
 
+  // 区块折叠：安全与跨会话任务默认折叠；切换只保存与默认不同的项；slot 重建后状态不丢
+  const sectionOf = host => host.findAll(n => n.tagName === 'SECTION')[0];
+  const foldOf = host => host.findAll(n => hasCls(n, 'ad-review__fold'))[0];
+  const foldSettings = {};
+  let saves = 0;
+  const foldView = new DashboardView({ containerEl: { isShown: () => true }, contentEl: makeEl() }, { settings: foldSettings, saveSettings: async () => { saves++; } });
+  foldView.data = { rows: [], securityAudit: null };
+  const secFold = makeEl();
+  foldView.securityAuditSection(secFold);
+  assert.ok(hasCls(sectionOf(secFold), 'is-collapsed'), '安全区块默认折叠');
+  assert.equal(foldOf(secFold).getAttribute('aria-expanded'), 'false');
+  const secBody = secFold.findAll(n => hasCls(n, 'ad-review__sectionbody'))[0];
+  assert.equal(foldOf(secFold).getAttribute('aria-controls'), secBody.getAttribute('id'));
+  assert.equal(secFold.findAll(n => n.tagName === 'H2')[0].children[0], foldOf(secFold), '折叠按钮在 h2 内');
+  const taskFold = makeEl();
+  foldView.multiSessionTasks(taskFold, { rows: [
+    { sid: 'a', day: 'd', tokens: 1, sources: [{ path: 'n.md', line: 1, title: 'T' }] },
+    { sid: 'b', day: 'd', tokens: 1, sources: [{ path: 'n.md', line: 1, title: 'T' }] },
+  ] });
+  assert.ok(hasCls(sectionOf(taskFold), 'is-collapsed'), '跨会话任务默认折叠');
+  const agentFold = makeEl();
+  foldView.agentBreakdown(agentFold, { tokens: 10, agents: [{ agent: 'claude', tokens: 10, share: 1, wall: 1, sessions: 1 }] });
+  assert.ok(!hasCls(sectionOf(agentFold), 'is-collapsed'), 'Agent 分布默认展开');
+  await foldOf(agentFold).onclick();
+  assert.ok(hasCls(sectionOf(agentFold), 'is-collapsed'));
+  assert.equal(foldOf(agentFold).getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(foldSettings.dashboardCollapsed, { agents: true });
+  await foldOf(secFold).onclick();
+  assert.deepEqual(foldSettings.dashboardCollapsed, { agents: true, security: false });
+  await foldOf(agentFold).onclick();
+  assert.deepEqual(foldSettings.dashboardCollapsed, { security: false }, '回到默认值即删除例外');
+  assert.equal(saves, 3);
+  secFold.empty();
+  foldView.securityAuditSection(secFold);
+  assert.ok(!hasCls(sectionOf(secFold), 'is-collapsed'), 'slot 重建后保持用户展开的安全区块');
+  assert.equal(foldOf(secFold).getAttribute('aria-expanded'), 'true');
+
+  let notices = 0;
+  const failSettings = { dashboardCollapsed: { rhythm: true } };
+  const failView = new DashboardView({ containerEl: { isShown: () => true }, contentEl: makeEl() }, { settings: failSettings, saveSettings: async () => { throw Error('disk'); }, notice: () => { notices++; } });
+  const rhythmFold = makeEl();
+  failView.rhythm(rhythmFold, { hours: [{ hour: 0, label: '00', minutes: 5, sessions: 1 }] });
+  assert.ok(hasCls(sectionOf(rhythmFold), 'is-collapsed'), '读取已保存的例外');
+  await foldOf(rhythmFold).onclick();
+  assert.ok(hasCls(sectionOf(rhythmFold), 'is-collapsed'), '保存失败时回滚');
+  assert.deepEqual(failSettings.dashboardCollapsed, { rhythm: true });
+  assert.equal(notices, 1);
+
+  // 长表：项目默认前 10 行、模型前 5 行，「展开全部」只切类名且跨排序重建保持
+  assert.equal(projHost.findAll(n => hasCls(n, 'ad-review__more')).length, 0, '短表不显示展开按钮');
+  const manyProjects = Array.from({ length: 12 }, (_, i) => ({ path: `p${i}.md`, name: `P${i}`, tokens: 120 - i, share: 0.05, wall: i, sessions: 1, agents: [] }));
+  const projData = { tokens: 1000, projectsMaxTokens: 120, projects: manyProjects };
+  const bodyRows = host => host.findAll(n => n.tagName === 'TR' && n.parent.tagName === 'TBODY');
+  const topHost = makeEl();
+  foldView.projects(topHost, projData);
+  assert.equal(bodyRows(topHost).length, 12);
+  assert.equal(bodyRows(topHost).filter(r => !hasCls(r, 'ad-review__row-extra')).length, 10);
+  const moreOf = host => host.findAll(n => hasCls(n, 'ad-review__more'))[0];
+  const scrollOf = host => host.findAll(n => hasCls(n, 'ad-review__table-scroll'))[0];
+  assert.equal(moreOf(topHost).textContent, '展开全部 12 个');
+  assert.equal(moreOf(topHost).getAttribute('aria-expanded'), 'false');
+  moreOf(topHost).onclick();
+  assert.ok(hasCls(scrollOf(topHost), 'is-expanded'));
+  assert.equal(moreOf(topHost).textContent, '收起');
+  foldView.update = () => {};
+  foldView.setProjectSort('name');
+  const resorted = makeEl();
+  foldView.projects(resorted, projData);
+  assert.ok(hasCls(scrollOf(resorted), 'is-expanded'), '排序重建后保持展开');
+  assert.equal(resorted.findAll(n => hasCls(n, 'ad-review__th-sort') && hasCls(n, 'is-active'))[0].textContent, '项目 ↑');
+  moreOf(resorted).onclick();
+  assert.ok(!hasCls(scrollOf(resorted), 'is-expanded'));
+  assert.equal(moreOf(resorted).textContent, '展开全部 12 个');
+
+  const modelHost = makeEl();
+  foldView.modelBreakdown(modelHost, { tokens: 70, models: Array.from({ length: 7 }, (_, i) => ({ model: `m${i}`, tokens: 10, share: 1 / 7, turns: 0, cacheHitRate: null, wall: 1, sessions: 1, agents: [] })) });
+  assert.equal(bodyRows(modelHost).filter(r => !hasCls(r, 'ad-review__row-extra')).length, 5);
+  assert.equal(moreOf(modelHost).textContent, '展开全部 7 个');
+
   console.log('PASS review lifecycle, agent icons, project sort, multi-session tasks & security audit');
+  console.log('PASS review section folding (defaults, exceptions-only persistence, rollback, rebuild) & top-N tables');
 } finally { delete globalThis.document; }

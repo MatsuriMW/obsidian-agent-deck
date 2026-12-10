@@ -292,12 +292,13 @@ test("Claude Code parent session with subagents/agent-*.jsonl in usage.files is 
 
 test("Cursor & Gemini destinations/defaultDestination work and explicit desktop destination triggers handoff even with CLI installed", async () => {
   assert.deepEqual(destinations("cursor").map((d) => d.id), ["background", "desktop"]);
-  assert.equal(defaultDestination({}, "cursor"), "background");
   assert.deepEqual(destinations("gemini").map((d) => d.id), ["background", "terminal"]);
   assert.equal(defaultDestination({}, "gemini"), "background");
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cursor-desk-"));
   const mockCli = writeMockNodeBin(dir, "agent", "process.exit(0);\n");
+  assert.equal(defaultDestination({ settings: { delegate: { cursor: { path: mockCli } } } }, "cursor"), "background");
+  assert.equal(defaultDestination({ settings: { delegate: { cursor: { path: path.join(dir, "missing-agent") } } } }, "cursor"), "desktop");
   try {
     const { d, file } = makeDelegation(dir, { path: mockCli });
     let copied = "";
@@ -401,6 +402,7 @@ test("resolveInstalledAgentBinary falls back to bundled worker cursor-agent and 
   const prevPath = process.env.PATH;
   const prevAppData = process.env.APPDATA;
   const prevUserProfile = process.env.USERPROFILE;
+  const prevXdgConfig = process.env.XDG_CONFIG_HOME;
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cursor-worker-"));
   try {
     process.env.HOME = tmpHome;
@@ -410,7 +412,7 @@ test("resolveInstalledAgentBinary falls back to bundled worker cursor-agent and 
       ? path.join(tmpHome, "Library", "Application Support")
       : process.platform === "win32"
         ? (process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming"))
-        : path.join(tmpHome, ".config");
+        : (process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config"));
     const binName = process.platform === "win32" ? "cursor-agent.cmd" : "cursor-agent";
     const mkWorker = (app) => {
       const p = path.join(appBase, app, "User", "globalStorage", "anysphere.cursor-agent-worker", "agent-cli", ".local", "bin", binName);
@@ -430,6 +432,8 @@ test("resolveInstalledAgentBinary falls back to bundled worker cursor-agent and 
     else process.env.APPDATA = prevAppData;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
     else process.env.USERPROFILE = prevUserProfile;
+    if (prevXdgConfig === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdgConfig;
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });

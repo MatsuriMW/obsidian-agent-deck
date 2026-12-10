@@ -8,6 +8,7 @@ import { agentIcon, setLucide } from "./icons.js";
 import { blockAt, blockTitle } from "./delegation-payload.js";
 import { ancestorLines } from "./outline.js";
 import { uninstalledAgentsFor } from "./agent-binaries.js";
+import { pickBackgroundDelegateTarget } from "./harness-detect.js";
 import { collectFolderOptions, resolveTaskProjectState } from "./project-folder-picker.js";
 import { renderModalHead } from "./ui-primitives.js";
 import { patchText, reconcileKeyed } from "./ui-reactive.js";
@@ -123,9 +124,16 @@ export class ProjectWorkbenchModal extends Modal {
     return base;
   }
 
+  // 看板一次派多条、无人值守：默认目标只能复制交接时按统一规则换成能后台执行的 Agent。
+  backgroundDefault() {
+    const ctx = resolveKernelContext(this.plugin);
+    return pickBackgroundDelegateTarget(ctx.host.settings, ctx.tracking.defaultTarget?.() || "");
+  }
+
   syncStewardFromSettings() {
-    const defaultAgent = this.orderedAgents.includes(resolveKernelContext(this.plugin).tracking.defaultTarget?.())
-      ? resolveKernelContext(this.plugin).tracking.defaultTarget()
+    const preferred = this.backgroundDefault();
+    const defaultAgent = this.orderedAgents.includes(preferred)
+      ? preferred
       : (this.orderedAgents[0] || this.availableAgents[0] || "claude");
     const cfg = resolveStewardConfig(resolveKernelContext(this.plugin).host.settings, {
       presetId: this.presetId,
@@ -253,8 +261,9 @@ export class ProjectWorkbenchModal extends Modal {
   applyFallbackPlan() {
     const roles = this.resolvedRoles();
     const pool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
-    const defaultAgent = pool.includes(resolveKernelContext(this.plugin).tracking.defaultTarget?.()) && !this.uninstalledAgents.has(resolveKernelContext(this.plugin).tracking.defaultTarget?.())
-      ? resolveKernelContext(this.plugin).tracking.defaultTarget()
+    const preferred = this.backgroundDefault();
+    const defaultAgent = pool.includes(preferred) && !this.uninstalledAgents.has(preferred)
+      ? preferred
       : (pool[0] || "claude");
     const plan = fallbackCopilotPlan({ goal: this.goal, roles, defaultAgent });
     this.planSource = "template";

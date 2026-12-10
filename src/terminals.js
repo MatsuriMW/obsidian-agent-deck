@@ -2,11 +2,10 @@
 
 import fs from "fs";
 import path from "path";
-import os from "os";
 import { randomBytes } from "crypto";
 import { spawn, execFile } from "child_process";
 import { appleScriptString, safeWarpConfigName } from "./security.js";
-import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, toWinNativePath } from "./platform.js";
+import { agentDeckHomeDir, homeDir as defaultHome, osLocalAppDataDir, osUserDataDir, readEnvPath, shellQuote, splitEnvPath, toWinNativePath } from "./platform.js";
 import { openExternalAsync } from "./host-bridge.js";
 import { t } from "./i18n.js";
 
@@ -14,12 +13,6 @@ const fsp = fs.promises;
 const HERDR_SPACE = "spagentdeck";
 const TERN_SESSION = "Agent Deck";
 const TMUX_SESSION = "agent-deck";
-
-const defaultHome = () => os.homedir();
-
-function shellQuote(s) {
-  return `'${String(s || "").replace(/'/g, "'\\''")}'`;
-}
 
 function defaultOpenExternal(url, platform) {
   return openExternalAsync(url, { platform });

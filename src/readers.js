@@ -8,7 +8,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { decompress } from "fzstd";
-import { AGENTS, clamp, dayKey, dayKeyToday, dayMinute, isDelegatedSession } from "./constants.js";
+import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "./constants.js";
+import { historyFloorMs, historyScopeToken } from "./history-scope.js";
 export { isDelegatedSession };
 import {
   stepText,
@@ -84,18 +85,19 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
-import { expandHome, isPathInsideDir, pathKey, splitLines, stripBom } from "./platform.js";
+import { isPathInsideDir, pathKey, splitLines, stripBom } from "./platform.js";
+import { getDriver, listStreamRootDrivers } from "./drivers/index.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
   applyCodexTitles as applyCodexTitlesState,
   deskRoots as claudeDeskRoots,
   desktopDatabases as listDesktopDatabases,
   desktopDatabasesAsync as listDesktopDatabasesAsync,
-  qwenWorkHome,
   readClaudeDesktop as readClaudeDesktopLogs,
   readClaudeSideChats as readClaudeSideChatProcs,
   readCodexArchived as readCodexArchivedState,
   readCodexTitles as readCodexTitlesState,
+  readBatchSessionDrivers as readBatchSessionDriverLogs,
   readCursorMeta as readCursorDbMetadata,
   readDesktopDatabases as readDesktopDbLogs,
   readAntigravityWorkspaceRoots as readAntigravityWorkspaceRootsState,
@@ -371,9 +373,37 @@ export class AgentUsage {
   cindyOwnerOf(sid) { return this._specificOwnerOf(sid, "cindy"); }
   orcaOwnerOf(sid) { return this._specificOwnerOf(sid, "orca"); }
 
+  // Earliest activity kept for this agent (its history scope); memoized per scan.
+  // `desktopDb` applies the legacy desktop-database window to unconfirmed primaries.
+  historyFloor(agent, { desktopDb = false } = {}) {
+    const memo = (this._historyFloors ||= new Map());
+    const key = desktopDb ? `${agent}|db` : agent;
+    if (!memo.has(key)) memo.set(key, historyFloorMs(this.settings, agent, this.cfg, Date.now(), { primary: this.isPrimary(agent), desktopDb }));
+    return memo.get(key);
+  }
+
+  historyToken(agent, { desktopDb = false } = {}) {
+    return historyScopeToken(this.settings, agent, this.cfg, { primary: this.isPrimary(agent), desktopDb });
+  }
+
   stale(agent, ms) {
-    if (this.isPrimary(agent)) return false;
-    return dayKey(ms, this.cfg) < dayKeyToday(this.cfg);
+    return ms < this.historyFloor(agent);
+  }
+
+  // Drop an agent's local parse cache so the next scan re-reads it under the
+  // current history scope; its days are recomputed through the invalidation set.
+  invalidateAgentHistory(agent) {
+    for (const [p, fc] of this.files) {
+      if (fc?.agent !== agent || fc.remoteHost) continue;
+      for (const d of fc.days?.keys?.() || []) this._invalidatedDays.add(d);
+      this.files.delete(p);
+    }
+    this.dirty = true;
+  }
+
+  walkDepth(agent) {
+    if (AGENTS[agent]?.customTracking) return 8;
+    return getDriver(agent)?.stream?.walkDepth ?? 5;
   }
 
   // ----- on-disk parse cache -----
@@ -385,26 +415,12 @@ export class AgentUsage {
 
   roots() {
     const h = home();
+    const ctx = { homeDir: h, platform: process.platform, env: process.env };
     const out = [];
-    const add = (dir, agent) => { if (this.enabled(agent)) out.push([norm(dir), agent]); };
-    add(path.join(h, ".claude/projects"), "claude");
-    add(path.join(h, ".config/claude/projects"), "claude");
-    for (const rawDir of String(process.env.CLAUDE_CONFIG_DIR || "").split(",")) {
-      const d = rawDir.trim();
-      if (d) add(path.join(expandHome(d, h), "projects"), "claude");
+    const add = (dir, agent) => { if (dir && this.enabled(agent)) out.push([norm(dir), agent]); };
+    for (const driver of listStreamRootDrivers()) {
+      for (const dir of driver.stream.roots(ctx) || []) add(dir, driver.id);
     }
-    const codexHome = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, h) : path.join(h, ".codex");
-    add(path.join(codexHome, "sessions"), "codex");
-    add(path.join(codexHome, "archived_sessions"), "codex");
-    add(path.join(h, ".workbuddy/projects"), "workbuddy");
-    add(path.join(h, ".codebuddy/projects"), "workbuddy");
-    add(path.join(h, ".dsh/sessions"), "dsh");
-    add(path.join(h, ".gemini/antigravity/brain"), "antigravity");
-    add(path.join(h, ".gemini/antigravity-cli/brain"), "antigravity");
-    add(path.join(h, ".qoder/projects"), "qoder");
-    add(path.join(qwenWorkHome(), "projects"), "qwenwork");
-    add(cursorEventsDir(h), "cursor");
-    add(traeEventsDir(h), "trae");
     for (const entry of listCustomTrackingAgents(this.settings)) {
       if (entry.enabled === false || !isCustomTrackingFormatJsonl(entry.format)) continue;
       const dir = resolveCustomTrackingPath(entry, { homeDir: h });
@@ -428,7 +444,9 @@ export class AgentUsage {
   }
 
   // ----- scanning -----
-  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, onProgress } = {}) {
+  async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, invalidateAgents = [], onProgress } = {}) {
+    this._historyFloors = null;
+    for (const agent of invalidateAgents || []) this.invalidateAgentHistory(agent);
     const touched = new Set();
     const clearedDays = new Set();
     const drainInvalidatedDays = () => {
@@ -467,11 +485,11 @@ export class AgentUsage {
       const claudePaths = (!onlyAgent || onlyAgent === "claude") && this.enabled("claude") ? new Set() : null;
       await this.readCodexTitles({ force });
       await this.readCodexArchived({ force });
-      await this.readDesktopDatabases({ floor, onlyAgent, strictSince, touched });
+      onProgress?.({ agent: onlyAgent, phase: "databases" });
+      await this.readDesktopDatabases({ floor, since, onlyAgent, strictSince, touched });
       for (const [root, agent] of this.roots()) {
         if (onlyAgent && agent !== onlyAgent) continue;
-        const depth = AGENTS[agent]?.customTracking ? 8 : (agent === "dsh" || agent === "antigravity" ? 4 : 5);
-        const files = await this.walk(root, depth, agent);
+        const files = await this.walk(root, this.walkDepth(agent), agent);
         let claudeProjectDirs = null;
         if (AGENTS[agent]?.customTrackingFormat === "claude-jsonl") {
           const normDir = (d) => (process.platform === "win32" ? d.toLowerCase() : d);
@@ -481,12 +499,14 @@ export class AgentUsage {
             if (m) claudeProjectDirs.add(normDir(m[1]));
           }
         }
-        for (const p of files) {
+        for (const [index, p] of files.entries()) {
+          onProgress?.({ agent, phase: "files", done: index, total: files.length });
           if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
             const dirKey = path.dirname(p).replace(/\\/g, "/");
             if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
           }
-          if (agent === "qoder") {
+          const drvStream = getDriver(agent)?.stream;
+          if (drvStream?.dedupeSqliteSid) {
             const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
             const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
             if ([...this.files.keys()].some((k) => k.endsWith(`#${baseSid}`))) continue;
@@ -496,10 +516,10 @@ export class AgentUsage {
           if (agent === "claude") claudePaths?.add(p);
           const fc = this.files.get(p);
           if (strictSince && st.mtimeMs < floor) continue;
-          if (!fc && st.mtimeMs < floor && !this.isPrimary(agent)) continue;
+          if (!fc && st.mtimeMs < this.historyFloor(agent)) continue;
           if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
           try {
-            const isZstd = /\.(?:zstd|zst)$/i.test(p) || (agent === "dsh" && await hasZstdMagic(p));
+            const isZstd = /\.(?:zstd|zst)$/i.test(p) || (Boolean(drvStream?.detectZstdMagic) && await hasZstdMagic(p));
             if (isZstd) {
               this.ensureFile(p, agent).zstd = true;
               await this.readZstdJsonl(p, agent, st, touched);
@@ -510,7 +530,6 @@ export class AgentUsage {
             this.errors.push({ path: p, message: String((e && e.message) || e) });
             if (this.errors.length > 20) this.errors.shift();
           }
-          if (onProgress) onProgress(p);
           await new Promise((r) => setImmediate(r));
         }
       }
@@ -520,12 +539,7 @@ export class AgentUsage {
       await this.readClaudeSideChats();
       this.applyClaudeDesktop();
       await this.readCursorMeta({ onlyAgent });
-      await this.readGrokBotSessions({ floor, onlyAgent, strictSince, touched });
-      await this.readMuseSessions({ floor, onlyAgent, strictSince, touched });
-      await this.readKimiCodeSessions({ floor, onlyAgent, strictSince, touched });
-      await this.readDoubaoWorkSessions({ floor, onlyAgent, strictSince, touched });
-      await this.readGeminiCliSessions({ floor, onlyAgent, strictSince, touched });
-      await this.readChatCutSessions({ floor, onlyAgent, strictSince, touched });
+      await this.readBatchSessionDrivers({ floor, onlyAgent, strictSince, touched });
       drainInvalidatedDays();
       this.lastClearedDays = clearedDays;
       if (!deferClearInvalidated) {
@@ -586,6 +600,10 @@ export class AgentUsage {
       }
       return out;
     }
+    const drvStream = getDriver(agent)?.stream;
+    const skipDirs = drvStream?.skipDirs;
+    const onlyFiles = drvStream?.onlyFiles;
+    const ignoreFiles = drvStream?.ignoreFiles;
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (isCustom && (e.isDirectory() || e.isSymbolicLink())) {
@@ -594,13 +612,13 @@ export class AgentUsage {
           out.push(...await this.walk(p, depth - 1, agent, seenDirs));
         }
       } else if (e.isDirectory()) {
-        if (agent === "antigravity" && (e.name === "steps" || e.name === "chunks" || e.name === "browser_sandbox" || e.name === "scratch")) continue;
+        if (skipDirs && skipDirs.includes(e.name)) continue;
         if (depth > 0) out.push(...await this.walk(p, depth - 1, agent));
       } else if (e.isFile()) {
         const lower = e.name.toLowerCase();
-        if (agent === "antigravity") {
-          if (lower === "transcript.jsonl") out.push(p);
-        } else if (agent === "codex" && lower === "session_index.jsonl") {
+        if (onlyFiles) {
+          if (onlyFiles.includes(lower)) out.push(p);
+        } else if (ignoreFiles && ignoreFiles.includes(lower)) {
           continue;
         } else if (isJsonl(lower)) {
           out.push(p);
@@ -618,6 +636,7 @@ export class AgentUsage {
   readClaudeSideChats() { return readClaudeSideChatProcs(this); }
   applyClaudeDesktop() { return applyClaudeDesktopState(this); }
   readCursorMeta(opts) { return readCursorDbMetadata(this, opts); }
+  readBatchSessionDrivers(opts) { return readBatchSessionDriverLogs(this, opts); }
   readGrokBotSessions(opts) { return readGrokBotLogs(this, opts); }
   readMuseSessions(opts) { return readMuseLogs(this, opts); }
   readKimiCodeSessions(opts) { return readKimiCodeLogs(this, opts); }

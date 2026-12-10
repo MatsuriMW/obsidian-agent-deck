@@ -2,7 +2,8 @@
 // 模式 A（直接拆条，0 Token）：适合从其他 Agent 导出的记忆列表或已整理的条目；
 // 模式 B（模型提炼）：适合自己的长文档或杂乱笔记，经 Dreaming 提炼后再选入记忆库。
 import { Modal } from "obsidian";
-import { MEMORY_KINDS, expandImportedDocs, parseMarkdownToMemories, readDroppedBrowserFiles, unzipTextEntries } from "./memory-store.js";
+import { MEMORY_KINDS } from "./memory-store.js";
+import { expandImportedDocs, parseMarkdownToMemories, readDroppedBrowserFiles, unzipTextEntries } from "./memory-import-parser.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

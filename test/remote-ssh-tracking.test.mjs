@@ -128,13 +128,9 @@ test("remote host normalization, SSH host injection guard, and ~/.ssh/config par
   assert.equal(entry.id, "prod-gpu");
   assert.equal(entry.syncIntervalSec, 60);
 
-  const args = buildSshArgs(entry, "sh -c 'echo hi'", {
-    platform: "darwin",
-    tmpDir: "/var/folders/4g/zvs8chb548db6k14ws82hv5m0000gn/T",
-  });
+  const args = buildSshArgs(entry, "sh -c 'echo hi'", { platform: "win32" });
   assert.ok(args.includes("BatchMode=yes"));
-  const ctrlArg = args.find((a) => a.startsWith("ControlPath=")) || "";
-  assert.ok(ctrlArg.length > "ControlPath=".length && ctrlArg.slice("ControlPath=".length).length <= 84);
+  assert.equal(args.some((arg) => arg.startsWith("Control")), false);
   assert.equal(args[args.length - 3], "--");
   assert.equal(args[args.length - 2], "prod-gpu");
 
@@ -1935,7 +1931,9 @@ test("syncRemoteHost separates case-colliding mirror files on case-insensitive v
       stamps: {},
       sqlite: {},
     }));
-    fs.writeFileSync(path.join(caseHostDir, "claude", "default", "Chat.jsonl"), '{"v":1}\n');
+    for (const name of ["Chat.jsonl", "chat.jsonl"]) {
+      fs.writeFileSync(path.join(caseHostDir, "claude", "default", name), '{"v":1}\n');
+    }
     let aliasStdin = "";
     await syncRemoteHost(caseEntry, {
       homeDir: tmp,
@@ -3564,7 +3562,9 @@ test("readSyncManifest and syncRemoteHost refuse unreadable cache directory with
   }, { setHome: true });
 });
 
-test("buildRemoteSyncScript accounts for exact frame header, delimiter, and marker bytes within maxBatchBytes", async () => {
+test("buildRemoteSyncScript accounts for exact frame header, delimiter, and marker bytes within maxBatchBytes", {
+  skip: process.platform === "win32" && "requires local /bin/sh to simulate a Unix remote",
+}, async () => {
   await withTempAdHome("ad-ssh-r7-", async (tmp) => {
     // 7. #7 Exact frame header + delimiter + 5-byte marker accounting prevents second frame overflowing maxBatchBytes
     const exactHome = path.join(tmp, "exact-home");

@@ -8,7 +8,8 @@ import { agentIcon } from "../icons.js";
 import { t } from "../i18n.js";
 import { syncModelGroups } from "../model-groups.js";
 import { settingsAgentOrder } from "./agents.js";
-import { delegateAgents, cliHandoffAgents, modelCatalogAgents } from "../agent-registry.js";
+import { delegateAgents, cliHandoffAgents, modelCatalogAgents, canDelegateDrop, hasAgentCapability } from "../agent-registry.js";
+import { canRunInBackground } from "../agent-binaries.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderEntries, sameFolder } from "../project-folders.js";
 import { getTerminalOptions } from "../terminals.js";
 import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
@@ -61,6 +62,19 @@ export function renderAcpCard(tab, body, cfg, spec, modelCtx) {
   return card;
 }
 
+// 默认委派目标的可选状态与原因：只看能力表和本机 CLI，不按 Agent 名特判。
+// 只能复制交接的 Agent 也能选（点把手 = 复制并唤起客户端），无人值守的派发另走 pickBackgroundDelegateTarget。
+export function defaultTargetState(id, cfg = {}) {
+  if (!canDelegateDrop(id)) return { selectable: false, reason: t("只追踪会话，没有委派入口") };
+  if (canRunInBackground(id, cfg?.path || "")) return { selectable: true, reason: "" };
+  return {
+    selectable: true,
+    reason: hasAgentCapability(id, "delegate")
+      ? t("没检测到命令行，暂不能后台执行：点把手会复制任务并唤起客户端")
+      : t("桌面版没有后台接口：点把手会复制任务并唤起客户端"),
+  };
+}
+
 export function renderDelegateTab(tab, body) {
   const p = tab.plugin;
   const s = p.settings;
@@ -84,7 +98,7 @@ export function renderDelegateTab(tab, body) {
     claude: t("桌面版 / 后台"),
     codex: t("桌面版 / 终端"),
     qoder: t("桌面版 / CLI"),
-    workbuddy: t("客户端交接"),
+    workbuddy: t("CodeBuddy CLI / 客户端交接"),
     teleagent: t("客户端交接"),
     antigravity: t("agy CLI / 终端"),
     t3code: t("t3 CLI / 桌面版"),
@@ -99,18 +113,22 @@ export function renderDelegateTab(tab, body) {
   };
   for (const id of targetAgents) {
     const a = AGENTS[id];
-    const available = id !== "workbuddy" && id !== "teleagent" && !a.trackingOnly;
+    const { selectable, reason } = defaultTargetState(id, d[id]);
+    const on = selectable && p.defaultTarget() === id;
     const item = targetRow.createDiv({ cls: "ad-settings-target" });
     item.dataset.agent = id;
     tab.sortHandle(item, targetRow, "delegation", id);
-    const b = item.createEl(available ? "button" : "div", { cls: "ad-target" + (available && p.defaultTarget() === id ? " is-on" : ""), attr: { "data-agent": id } });
-    if (available) b.setAttribute("aria-pressed", String(p.defaultTarget() === id));
+    const b = item.createEl(selectable ? "button" : "div", { cls: "ad-target" + (on ? " is-on" : "") + (selectable ? "" : " is-disabled"), attr: { "data-agent": id } });
+    if (selectable) b.setAttribute("aria-pressed", String(on));
+    else b.setAttribute("aria-disabled", "true");
+    if (reason) b.setAttribute("title", reason);
     b.style.setProperty("--ad-agent", a.color);
     b.style.setProperty("--ad-agent-soft", a.soft);
     agentIcon(b.createSpan({ cls: "ad-glyph" }), id);
     b.createSpan({ text: a.name });
-    b.createSpan({ cls: "ad-target__hint", text: a.trackingOnly ? t("暂不支持委派") : (targetHints[id] || t("ACP / 自带账号")) });
-    if (available) b.onclick = async () => { d.target = id; await p.saveSettings(); tab.display(); };
+    b.createSpan({ cls: "ad-target__hint", text: selectable ? (targetHints[id] || t("ACP / 自带账号")) : t("暂不支持委派") });
+    if (reason) b.createSpan({ cls: "ad-target__reason", text: reason });
+    if (selectable) b.onclick = async () => { d.target = id; await p.saveSettings(); tab.display(); };
   }
   if (!targetAgents.length) {
     destinations.createDiv({ cls: "ad-hint", text: t("当前没有已启用的可委派 Harness，点击「重新检测」或前往「记录 → 来源与扫描」开启。") });
@@ -225,6 +243,15 @@ export function renderDelegateTab(tab, body) {
       pathHint: t("留空自动查找 kimi / kimi-code"),
       refreshLabel: t("读取 Kimi Code 可用模型"),
       checkLabel: t("检查 kimi"),
+    },
+    workbuddy: {
+      id: "workbuddy",
+      title: "WorkBuddy",
+      sub: t("装有 CodeBuddy CLI（codebuddy）时支持 codebuddy --acp 后台委派：这是 CLI 会话，记在 WorkBuddy 名下（~/.codebuddy/projects），不会出现在 WorkBuddy 桌面版里；未装 CLI 时自动复制任务并打开桌面端交接"),
+      moreKey: "workbuddy-more",
+      pathHint: t("留空自动查找 codebuddy"),
+      refreshLabel: t("读取 CodeBuddy 可用模型"),
+      checkLabel: t("检查 codebuddy"),
     },
     gemini: {
       id: "gemini",
@@ -385,11 +412,9 @@ export function renderDelegateTab(tab, body) {
       sum.createSpan({ cls: "ad-delegate-passive__count", text: String(passiveAgents.length) });
       const passiveBody = passive.createDiv({ cls: "ad-subdetails__body" });
       for (const id of passiveAgents) {
-        const desc = id === "workbuddy"
-          ? t("客户端交接 · 在客户端选择模型")
-          : (id === "teleagent"
-            ? t("客户端复制 / 填入交接 · 暂不支持后台委派")
-            : t("会话追踪与记录（暂不支持后台委派）"));
+        const desc = id === "teleagent"
+          ? t("客户端复制 / 填入交接 · 暂不支持后台委派")
+          : t("会话追踪与记录（暂不支持后台委派）");
         const r = tab.row(passiveBody, AGENTS[id].name, "", desc);
         r.dataset.agent = id;
       }

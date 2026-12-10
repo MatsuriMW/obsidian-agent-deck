@@ -9,6 +9,7 @@ import {
   chatCutProjectsDir,
   discoverChatCutSessions,
   discoverChatCutSessionsAsync,
+  parseChatCutChatAsync,
   parseChatCutRaw,
 } from "../adapters/chatcut-sessions.js";
 import { createJsonlDriver } from "./driver-contract.js";
@@ -41,6 +42,34 @@ export const chatcutDriver = createJsonlDriver({
   },
   parser: {
     parseSession: (rawInput) => parseChatCutRaw(rawInput),
+  },
+  sessionBatch: {
+    scan: async ({ usage, homeDir, scope, activeIds, isCacheHit, ingestSession }) => {
+      const { sessions } = await discoverChatCutSessionsAsync({ homeDir });
+      for (const sess of sessions) {
+        const key = `${sess.chatDir}#${sess.id}`;
+        const previous = usage.files.get(key);
+        if (usage.stale("chatcut", sess.mtimeMs) && !previous) continue;
+        if (isCacheHit(previous, sess.size, sess.mtimeMs, scope)) {
+          activeIds.add(sess.id);
+          continue;
+        }
+        const parsed = await parseChatCutChatAsync(sess);
+        if (!parsed || !parsed.lastAt) continue;
+        const sid = parsed.id;
+        activeIds.add(sid);
+        ingestSession({
+          key, sid, previous,
+          size: sess.size, mtime: sess.mtimeMs,
+          app: "desktop", model: parsed.model || "",
+          fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
+          defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
+          fallbackModel: parsed.model || "", isAssistantFinished: (e) => !e.streaming,
+          startedAt: parsed.startedAt,
+          onLive: (live) => { live.state = parsed.state; live.err = parsed.err || ""; live.step = parsed.lastStep || ""; },
+        });
+      }
+    },
   },
   conversation: {
     takesFilePath: true,

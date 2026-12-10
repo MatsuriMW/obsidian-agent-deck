@@ -44,7 +44,7 @@
 ## 2. 内部定位标识与清理
 
 - 行尾 `^mem-*` 渲染为小徽标（保留原文与双链）；新任务块号采用「Agent 前缀 + 1–2 个英文关键词 + 10 位短尾码」（改标题或模型不换号，兼容历史 `^ad-…` 与 UUID）。
-- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`/归档/整理清内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
+- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`/归档/跨日整理清内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
 - **大纲折叠**：多行后台回复（`tableEntries`）在大纲编辑/阅读视图折叠续行（`.ad-record-multiline-clamped`）并在展开后完整显示；已闭环 `❓ ^ad-q-*` + `✍️ ^ad-a-*`（后有 `J.RESULT_RE` 结论）随记录组折叠，待答提问与未发送回答始终可见。
 - **关键对话记录 Pin（`<!-- ad-pin -->`）**：只从右键菜单或命令切换，插在行尾 `^blockId` 前；折叠模式下始终保留，`Dreaming` 在 `48000` 字符批预算内优先装入 `pinned: true` 块并提高权重。
 

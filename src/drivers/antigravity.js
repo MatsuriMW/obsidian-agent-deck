@@ -62,6 +62,12 @@ export const antigravityDriver = createJsonlDriver({
     discover: (opts = {}) => discoverJsonlFiles(antigravitySessionDirs(opts), { depth: 4 }),
     discoverAsync: (opts = {}) => discoverJsonlFilesAsync(antigravitySessionDirs(opts), { depth: 4 }),
   },
+  stream: {
+    roots: antigravitySessionDirs,
+    walkDepth: 4,
+    skipDirs: ["steps", "chunks", "browser_sandbox", "scratch"],
+    onlyFiles: ["transcript.jsonl"],
+  },
   parser: {
     parseSession: makeJsonlParser("antigravity", ingestAntigravityLine),
   },

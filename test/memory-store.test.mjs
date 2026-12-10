@@ -320,7 +320,7 @@ test("记忆索引：一个文件列出全部标题与链接，按日期倒序",
 });
 
 test("模式 A（外部记忆直接拆条）：兼容 Claude memories.json、列表笔记与单条记忆文件", async () => {
-  const { parseMarkdownToMemories } = await import("../src/memory-store.js");
+  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
   const claudeJson = JSON.stringify({
     memory_files: [
       {
@@ -353,7 +353,7 @@ test("模式 A（外部记忆直接拆条）：兼容 Claude memories.json、列
 });
 
 test("批量导入（importEntries）与模式 B（extractFromDocs）：自动建库、去重并生成 Base 视图", async () => {
-  const { parseMarkdownToMemories } = await import("../src/memory-store.js");
+  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
   const { p, files } = makePlugin({ files: { "Agent Deck/长期记忆.md": "# Agent Deck 长期记忆\n" } });
   const dream = new Dreaming(p, async () =>
     JSON.stringify({

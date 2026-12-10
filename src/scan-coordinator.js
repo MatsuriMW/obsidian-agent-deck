@@ -25,6 +25,7 @@ import { t } from "./i18n.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
+import { ensureHistoryScopes, withHistoryAtLeast } from "./history-scope.js";
 
 const fsp = fs.promises;
 
@@ -84,37 +85,42 @@ export function scheduleScan(plugin) {
   resolveKernelContext(plugin).tracking._scanTimer = typeof resolveKernelContext(plugin).tracking._timers?.setInterval === "function" ? resolveKernelContext(plugin).tracking._timers.setInterval(run, sec * 1000) : setInterval(run, sec * 1000);
 }
 
-export async function initializePrimaryAgents(plugin, { UsageClass = AgentUsage } = {}) {
-  if (resolveKernelContext(plugin).host.settings.primaryAgentsInitialized !== false) return;
-  const usage = new UsageClass({ cfg: resolveKernelContext(plugin).host.settings, settings: resolveKernelContext(plugin).host.settings, historyAgents: AGENT_ORDER });
-  const touched = await usage.scan({ since: Date.now() - 30 * 86400000, strictSince: true });
-  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).host.settings.primaryAgentsInitialized) return;
-  const candidates = {
+function primaryCandidates(plugin, usage) {
+  return {
     files: usage.files,
     meta: new Map([...usage.meta].filter(([, meta]) => resolveKernelContext(plugin).tracking.agentEnabled(meta.agent))),
     isDelegatedAway: (sid, agent) => usage?.isDelegatedAway?.(sid, agent) ?? false,
     delegatedOwnerOf: (sid, agent) => usage?.delegatedOwnerOf?.(sid, agent) ?? null,
     t3OwnerOf: (sid) => usage?.t3OwnerOf?.(sid) ?? "",
   };
-  const primaries = recommendPrimaryAgents(candidates);
-  if (!primaries.length && usage.errors.length) return;
-  resolveKernelContext(plugin).host.settings.primaryAgents = primaries;
-  resolveKernelContext(plugin).host.settings.primaryAgentsInitialized = true;
-  for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) resolveKernelContext(plugin).tracking.usage[key].set(id, value);
-  for (const key of ["archived", "archivedClaude", "subagentSids"]) for (const sid of usage[key] || []) resolveKernelContext(plugin).tracking.usage[key]?.add(sid);
-  if (usage.delegatedOwners?.size) resolveKernelContext(plugin).tracking.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
-  resolveKernelContext(plugin).tracking.usage.dirty = true;
-  await resolveKernelContext(plugin).host.saveSettings();
-  if (resolveKernelContext(plugin).host.app.setting?.activeTab === resolveKernelContext(plugin).ui.settingTab && resolveKernelContext(plugin).ui.settingTab.containerEl?.isConnected) resolveKernelContext(plugin).ui.settingTab.display();
-  return touched;
 }
 
-export async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, NoticeClass = Notice } = {}) {
+// First install: recommend primaries from what the history prompt let Agent Deck
+// read (no separate history scan), once, unless the user already chose.
+export async function initializePrimaryAgents(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded || ctx.host.settings.primaryAgentsInitialized !== false) return null;
+  const usage = ctx.tracking.usage;
+  const primaries = recommendPrimaryAgents(primaryCandidates(plugin, usage));
+  if (!primaries.length && usage.errors?.length) return null;
+  ctx.host.settings.primaryAgents = primaries;
+  ctx.host.settings.primaryAgentsInitialized = true;
+  await ctx.host.saveSettings();
+  if (ctx.host.app.setting?.activeTab === ctx.ui.settingTab && ctx.ui.settingTab.containerEl?.isConnected) ctx.ui.settingTab.display();
+  return primaries;
+}
+
+export async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, invalidateAgents = [], onProgress = null, NoticeClass = Notice } = {}) {
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
   await resolveKernelContext(plugin).tracking._usageReady;
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
+  if (ensureHistoryScopes(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).tracking.usage, resolveKernelContext(plugin).tracking.primaryAgents?.() || [])) {
+    Promise.resolve(resolveKernelContext(plugin).host.saveSettings?.()).catch(() => {});
+  }
   if (resolveKernelContext(plugin).tracking._scanning || (resolveKernelContext(plugin).tracking._manualRescan && !manual)) return;
   resolveKernelContext(plugin).tracking._scanning = true;
+  let releaseScan;
+  resolveKernelContext(plugin).tracking._scanDone = new Promise((resolve) => { releaseScan = resolve; });
   const _scanCtx = resolveKernelContext(plugin);
   const trackingUsage = _scanCtx.tracking.usage;
   let deferredInFlightDays = null;
@@ -124,7 +130,6 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (fullScan) resolveKernelContext(plugin).tracking.syncJournalCutoff?.();
     const dayCutoff = resolveKernelContext(plugin).host.settings.dayCutoff;
     const cutoffChanged = fullScan && resolveKernelContext(plugin).tracking._scannedDayCutoff !== undefined && resolveKernelContext(plugin).tracking._scannedDayCutoff !== dayCutoff;
-    const initialDays = resolveKernelContext(plugin).host.settings.primaryAgentsInitialized === false ? await resolveKernelContext(plugin).tracking.initializePrimaryAgents() : null;
     // First scan after a load: paint what the last session stored before
     // walking the logs, so the panel is not blank for the whole scan.
     if (!resolveKernelContext(plugin).ui._painted) { resolveKernelContext(plugin).ui._painted = true; resolveKernelContext(plugin).ui.refreshUI(); }
@@ -139,11 +144,12 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       resolveKernelContext(plugin).tracking.usage.delegatedOwners?.clear?.();
       resolveKernelContext(plugin).tracking.usage.lastScan = 0;
     }
-    const since = days ? Date.now() - days * 86400000 : force || cutoffChanged ? 0 : Math.max(0, (resolveKernelContext(plugin).tracking.usage.lastScan || 0) - 60000);
+    // Re-reading an agent after its history scope changed starts from its scope floor.
+    const since = days ? Date.now() - days * 86400000 : force || cutoffChanged || invalidateAgents.length ? 0 : Math.max(0, (resolveKernelContext(plugin).tracking.usage.lastScan || 0) - 60000);
     // A card scan must also recover non-primary history already skipped by
     // incremental parsing. Read it separately, then replace only those files.
     const scoped = !!(agent && days);
-    const usage = scoped ? new AgentUsage({ cfg: resolveKernelContext(plugin).host.settings, settings: { ...resolveKernelContext(plugin).host.settings, primaryAgents: [agent] } }) : trackingUsage;
+    const usage = scoped ? new AgentUsage({ cfg: resolveKernelContext(plugin).host.settings, settings: withHistoryAtLeast(resolveKernelContext(plugin).host.settings, agent, days) }) : trackingUsage;
     let touched = null;
     let clearedDays = new Set();
     let mainInvalidated = new Set();
@@ -170,13 +176,15 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           scanOpts: {
             since,
             agent,
+            invalidateAgents,
+            progress: Boolean(onProgress),
             strictSince: !!days,
             force: Boolean(force || cutoffChanged),
             ...(retainedRemoteDays && Object.keys(retainedRemoteDays).length ? { retainedRemoteDays } : {}),
           },
           dbPath: resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.() ? resolveKernelContext(plugin).tracking.localStateDb.dbPath : "",
           cutoffChanged,
-        });
+        }, { onProgress });
         if (workerRes?.ok) {
           const liveRemoteSigs = new Map(
             listRemoteHosts(resolveKernelContext(plugin).host.settings)
@@ -219,6 +227,8 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       touched = await usage.scan({
         since,
         agent,
+        invalidateAgents,
+        onProgress,
         strictSince: !!days,
         force: Boolean(force || cutoffChanged),
         deferClearInvalidated: !scoped,
@@ -227,7 +237,6 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       clearedDays = new Set(usage.lastClearedDays || []);
       if (!scoped && clearedDays.size) deferredInFlightDays = clearedDays;
     }
-    for (const day of initialDays || []) touched.add(day);
     for (const day of clearedDays) touched.add(day);
     if (resolveKernelContext(plugin).host._unloaded) return;
     if (fullScan) resolveKernelContext(plugin).tracking._scannedDayCutoff = dayCutoff;
@@ -282,6 +291,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       refreshAgentWatchers(plugin, { agents: ["cursor", "trae", ...customIds], onlyMissing: true });
       resolveKernelContext(plugin).tracking.maybePromptCursorHooks?.().catch(() => {});
       resolveKernelContext(plugin).tracking.maybePromptTraeHooks?.().catch(() => {});
+      if (!agent) resolveKernelContext(plugin).tracking.maybePromptHistoryScopes?.().catch((e) => console.warn("[agent-deck] history prompt:", e?.message || e));
     }
     const result = { files: resolveKernelContext(plugin).tracking.usage.files.size, days: touched.size };
     _scanCtx.bus?.emit(KERNEL_EVENTS.SCAN_COMPLETED, { ...result, agent: agent || "", manual: Boolean(manual) });
@@ -301,6 +311,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     }
     resolveKernelContext(plugin).tracking._rescanMeta = null;
     resolveKernelContext(plugin).tracking._scanning = false;
+    releaseScan();
   }
 }
 
@@ -652,14 +663,7 @@ export async function redetectHarnesses(plugin, { scan = true, notify = true } =
     detection: resolveKernelContext(plugin).tracking.detectedHarnesses({ refresh: true }),
   });
   if (!resolveKernelContext(plugin).host.settings.primaryAgents.length && resolveKernelContext(plugin).tracking.usage?.meta?.size) {
-    const candidates = {
-      files: resolveKernelContext(plugin).tracking.usage.files,
-      meta: new Map([...resolveKernelContext(plugin).tracking.usage.meta].filter(([, meta]) => resolveKernelContext(plugin).tracking.agentEnabled(meta.agent))),
-      isDelegatedAway: (sid, agent) => resolveKernelContext(plugin).tracking.usage?.isDelegatedAway?.(sid, agent) ?? false,
-      delegatedOwnerOf: (sid, agent) => resolveKernelContext(plugin).tracking.usage?.delegatedOwnerOf?.(sid, agent) ?? null,
-      t3OwnerOf: (sid) => resolveKernelContext(plugin).tracking.usage?.t3OwnerOf?.(sid) ?? "",
-    };
-    const primaries = recommendPrimaryAgents(candidates);
+    const primaries = recommendPrimaryAgents(primaryCandidates(plugin, resolveKernelContext(plugin).tracking.usage));
     if (primaries.length) resolveKernelContext(plugin).host.settings.primaryAgents = primaries;
   }
   await resolveKernelContext(plugin).host.saveSettings();

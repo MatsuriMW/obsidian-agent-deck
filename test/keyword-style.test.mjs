@@ -14,7 +14,10 @@ export class Decoration {
 }
 export class RangeSetBuilder {
   constructor() { this.items = []; }
-  add(from, to, value) { this.items.push({ from, to, value }); }
+  add(from, to, value) {
+    if (from < (this.items.at(-1)?.from ?? 0)) throw new Error("Ranges must be added sorted by from position");
+    this.items.push({ from, to, value });
+  }
   finish() { return this.items; }
 }
 export function syntaxTree() { return { resolveInner: () => null }; }
@@ -141,6 +144,13 @@ const check = (name, ok, out) => { console.log((ok ? "PASS " : "FAIL ") + name);
 
   const todo = decorationFor(["- TODO 写文档"]);
   check("open task is coloured but not struck", pick(todo, "todoseq-keyword-formatted").length === 1 && pick(todo, "todoseq-completed-task-text").length === 0, todo);
+
+  const splitView = makeView(["- DONE 手写任务 ^ad-hidden", "- TODO 下一个任务"]);
+  splitView.visibleRanges = [{ from: 0, to: 10 }, { from: 15, to: splitView.state.doc.line(2).to }];
+  const SplitExt = keywordMarksExtension({ settings: { keywordStyle: true } });
+  const splitMarks = new SplitExt(splitView).decorations;
+  assert.deepEqual(pick(splitMarks, "todoseq-keyword-formatted").map((d) => d.value.spec.attributes["data-task-keyword"]), ["DONE", "TODO"]);
+  assert.equal(pick(splitMarks, "todoseq-completed-task-text").length, 1);
 
   const todoIcons = { settings: { keywordStyle: true }, app: { plugins: { plugins: { "logseq-style-tasks": { settings: { keywordIcons: true, formatTaskKeywords: false } } } } } };
   const IconExt = keywordIconsExtension(todoIcons);

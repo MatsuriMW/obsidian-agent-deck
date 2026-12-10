@@ -41,6 +41,11 @@ export const dshDriver = createAcpDriver(
       discover: (opts = {}) => discoverJsonlFiles(dshSessionDirs(opts), { depth: 4, extensions: [".jsonl", ".zstd", ".zst"] }),
       discoverAsync: (opts = {}) => discoverJsonlFilesAsync(dshSessionDirs(opts), { depth: 4, extensions: [".jsonl", ".zstd", ".zst"] }),
     },
+    stream: {
+      roots: dshSessionDirs,
+      walkDepth: 4,
+      detectZstdMagic: true,
+    },
     parser: {
       parseSession: makeJsonlParser("dsh", ingestDshLine),
     },

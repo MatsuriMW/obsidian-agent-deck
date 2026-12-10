@@ -54,7 +54,7 @@ function makeVault() {
 }
 
 test("parseTaskHandoff parses CN/EN/bold/emoji fields, file:// links, wikilinks, and ignores code fences", () => {
-  const mdPath = "/tmp/demo-project/dist/report v1.pdf";
+  const mdPath = path.resolve("/tmp/demo-project/dist/report v1.pdf");
   const block = [
     "- HITLIMIT 🤖 **重构鉴权模块** ^claude-auth-1a2b3c4d5e",
     "  - 🔁 交接：",
@@ -286,6 +286,23 @@ test("CLI handoff-propose/handoff-list and MCP handoff_propose/vault_read(includ
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(indexDir, { recursive: true, force: true });
     fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Handoff proposal frontmatter escapes control characters and preserves task references", () => {
+  const { vault, indexDir } = makeVault();
+  try {
+    const taskRef = "[[任务\t\u0001分隔\u2028笔记#^ad-handoff-123]]";
+    const version = "分支\tA\n续行";
+    const out = proposeHandoff(vault, { taskRef, version, summary: "继续检查交接" });
+    const frontmatter = fs.readFileSync(out.path, "utf8").split("\n---\n", 1)[0];
+    const refScalar = /^task_ref: (.*)$/m.exec(frontmatter)?.[1];
+    assert.ok(refScalar);
+    assert.equal(JSON.parse(refScalar), taskRef);
+    assert.equal(listHandoffProposals(vault, { taskRef })[0]?.version, version);
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
   }
 });
 

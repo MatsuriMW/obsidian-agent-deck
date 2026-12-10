@@ -3,7 +3,9 @@
 import { AGENTS, truncate } from "./constants.js";
 import { blockAt, findLink } from "./delegation-payload.js";
 import { ancestorLines } from "./outline.js";
+import { detectEol, normalizeEol } from "./platform.js";
 import { uninstalledAgentsFor } from "./agent-binaries.js";
+import { pickBackgroundDelegateTarget } from "./harness-detect.js";
 import { folderExists, resolveProjectForTask } from "./project-folders.js";
 import { dispatchRefresh } from "./editor-refresh.js";
 import { mentionTrigger } from "./task-mentions.js";
@@ -41,6 +43,13 @@ import {
 } from "./project-workbench.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+
+async function saveWavesState(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  return typeof ctx.tracking.saveRuntimeState === "function"
+    ? ctx.tracking.saveRuntimeState(["workbenchWaves"])
+    : ctx.host.saveSettings();
+}
 
 function collectWrittenSubtaskLines(subtasks, lines, startCursor) {
   const out = [];
@@ -121,7 +130,7 @@ async function failWave(plugin, wave, errMsg, { markStewardBlock = false, notice
   wave.state = "error";
   wave.error = errMsg;
   wave.updatedAt = Date.now();
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
   resolveKernelContext(plugin).ui.refreshUI();
   if (noticeText) resolveKernelContext(plugin).host.notice(noticeText, 8000);
 }
@@ -138,7 +147,8 @@ export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parent
   let finalLines = [];
 
   await updateNote(plugin, targetPath, (before) => {
-    const lines = before ? before.split("\n") : [];
+    const eol = detectEol(before || "");
+    const lines = before ? normalizeEol(before).split("\n") : [];
     const existingBlock = line >= 0 ? blockAt(lines, line) : null;
     if (existingBlock) {
       const ensuredParent = J.ensureBlockId(lines[existingBlock.start], J.makeBlockId("", "ad", J.readableSlug(parentTitle || lines[existingBlock.start] || "")));
@@ -176,7 +186,7 @@ export async function writeWorkbenchTasks(plugin, { path = "", line = -1, parent
       subtaskLines = collectWrittenSubtaskLines(activeSubtasks, lines, parentLine + 1);
     }
     finalLines = lines;
-    return lines.join("\n");
+    return lines.join(eol);
   });
 
   if (enableBoard && parentLine >= 0) {
@@ -326,7 +336,7 @@ export async function dispatchWorkbenchTasks(plugin, {
         onlyFromColumns: ["todo"],
       })).catch(() => {});
     }
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
   }
   resolveKernelContext(plugin).ui.refreshUI();
@@ -368,7 +378,8 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
       assignedCardIds.set(card.line, J.makeBlockId("", card.agent || "ad", J.readableSlug(card.title || "")));
     }
     await updateNote(plugin, path, (cur) => {
-      const curLines = cur.split("\n");
+      const eol = detectEol(cur);
+      const curLines = normalizeEol(cur).split("\n");
       if (needParentId && curLines[parentLine]) {
         const ensured = J.ensureBlockId(curLines[parentLine], parentGen);
         curLines[parentLine] = ensured.line;
@@ -380,7 +391,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
         curLines[cardLine] = ensured.line;
         assignedCardIds.set(cardLine, ensured.blockId);
       }
-      return curLines.join("\n");
+      return curLines.join(eol);
     });
     text = await resolveKernelContext(plugin).host.readNote(path);
     lines = text.split("\n");
@@ -401,7 +412,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
   const available = delegableAgents(plugin);
   const limitAgents = limitAgentsFromSessions(resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []);
   const uninstalledAgents = uninstalledAgentsFor(plugin, available);
-  const preferredDefault = resolveKernelContext(plugin).tracking.defaultTarget?.() || "";
+  const preferredDefault = pickBackgroundDelegateTarget(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).tracking.defaultTarget?.() || "");
   const healthyFallback = resolveRoleAgent(preferredDefault, {
     availableAgents: available,
     limitAgents,
@@ -436,7 +447,7 @@ export async function dispatchBoardGroup(plugin, path, parentLine, { model: prov
         availableAgents: available,
         limitAgents,
         uninstalledAgents,
-        defaultAgent: resolveKernelContext(plugin).tracking.defaultTarget?.(),
+        defaultAgent: preferredDefault,
       });
   const skipConfirmFirst = resolveKernelContext(plugin).host.settings?.projectTeams?.skipConfirmFirst !== false;
   await resolveKernelContext(plugin).delegation.dispatchWorkbenchTasks({
@@ -525,7 +536,7 @@ export async function syncWorkbenchWaves(plugin) {
     }
   }
   if (dirty) {
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     resolveKernelContext(plugin).ui.refreshUI();
   }
   for (const waveId of toAdvance) await resolveKernelContext(plugin).delegation.advanceWaveToNextStage(waveId);
@@ -554,7 +565,7 @@ export async function completeWaveWithoutSteward(plugin, wave) {
       onlyFromColumns: ["todo", "doing"],
     })).catch(() => {});
   }
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
   resolveKernelContext(plugin).ui.refreshUI();
   resolveKernelContext(plugin).host.notice(t("✅ 全部 {stages} 批协作子任务已完成", { stages: wave.totalStages || 1 }), 6000);
 }
@@ -618,7 +629,7 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
 
     if (!nextTasks.length) {
       wave.updatedAt = Date.now();
-      await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+      await saveWavesState(plugin);
       shouldSyncAfter = true;
       return;
     }
@@ -654,7 +665,7 @@ export async function advanceWaveToNextStage(plugin, waveId, { force = false } =
     wave.stage = nextStage.stage;
     wave.workers = workers;
     wave.updatedAt = Date.now();
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     resolveKernelContext(plugin).ui.refreshUI();
     if (okCount) {
       resolveKernelContext(plugin).host.notice(t("🚀 第 {prev} 批已完成，自动派发第 {stage}/{total} 批（{n} 个子任务）", {
@@ -701,7 +712,7 @@ export async function stewardWatchTick(plugin) {
       done.push({ waveId: wave.id, jobId: finding.worker?.jobId || "", minutes: finding.minutes });
     }
   }
-  if (dirty) await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  if (dirty) await saveWavesState(plugin);
   return { notified: done.length, findings: done };
 }
 
@@ -718,7 +729,8 @@ export async function writeStewardStuckLine(plugin, wave, finding) {
   const name = finding.job?.name || finding.title || "";
   let wrote = false;
   await updateNote(plugin, wave.path, (raw) => {
-    const lines = raw.split(/\r?\n/);
+    const eol = detectEol(raw);
+    const lines = normalizeEol(raw).split("\n");
     const byId = blockId ? lines.findIndex((l) => J.blockIdOf(l) === blockId) : -1;
     const idx = byId >= 0 ? byId : lines.findIndex((l) => {
       const kw = J.kwLine(l);
@@ -730,7 +742,7 @@ export async function writeStewardStuckLine(plugin, wave, finding) {
     const indent = (/^[ \t]*/.exec(lines[idx]) || [""])[0] + "\t";
     lines.splice(idx + 1, 0, `${indent}- ${text}`);
     wrote = true;
-    return lines.join("\n");
+    return lines.join(eol);
   });
   return wrote;
 }
@@ -753,7 +765,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
   wave.state = "running";
   wave.error = "";
   wave.updatedAt = Date.now();
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
   resolveKernelContext(plugin).ui.refreshUI();
 
   try {
@@ -819,7 +831,7 @@ export async function launchStewardForWave(plugin, waveId, { force = false } = {
     wave.steward.jobId = stewardJob?.id || "";
     wave.steward.blockId = stewardBlockId;
     wave.updatedAt = Date.now();
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     resolveKernelContext(plugin).ui.refreshUI();
     resolveKernelContext(plugin).host.notice(t("🧭 队员已全部完成，管家 {agent} 开始汇总并继续推进", {
       agent: AGENTS[stewardAgent]?.short || stewardAgent,
@@ -860,7 +872,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
       }
       wave.state = "cancelled";
       wave.updatedAt = Date.now();
-      await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+      await saveWavesState(plugin);
       resolveKernelContext(plugin).ui.refreshUI();
       return;
     }
@@ -869,7 +881,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     const raw = stewardJob.result || stewardJob.lastText || "";
     const outcome = parseStewardOutcome(raw, {
       availableAgents: available,
-      defaultAgent: wave.steward?.agent || resolveKernelContext(plugin).tracking.defaultTarget?.() || "claude",
+      defaultAgent: wave.steward?.agent || pickBackgroundDelegateTarget(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).tracking.defaultTarget?.() || ""),
     });
     if (!outcome && (!raw.trim() || isQuotaOrProviderErrorText(raw))) {
       const errMsg = truncate(raw.trim() || t("管家未返回有效汇总内容"), 180);
@@ -935,7 +947,7 @@ export async function finalizeStewardWave(plugin, wave, stewardJob) {
     wave.summary = outcome?.summary || extractStewardFallbackSummary(raw);
     wave.nextTaskCount = addedNextLines.length;
     wave.updatedAt = Date.now();
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     resolveKernelContext(plugin).ui.refreshUI();
 
     if (addedNextLines.length) {
@@ -995,7 +1007,7 @@ export async function retryStewardWave(plugin, waveId, { agent = "" } = {}) {
   wave.steward.jobId = "";
   wave.steward.blockId = "";
   wave.updatedAt = Date.now();
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
   return resolveKernelContext(plugin).delegation.launchStewardForWave(waveId, { force: true });
 }
 
@@ -1009,7 +1021,7 @@ export async function cancelWorkbenchWave(plugin, waveId) {
   wave.queuedStages = [];
   wave.updatedAt = Date.now();
   resolveKernelContext(plugin).ui.refreshUI();
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
 }
 
 export async function retryFailedWaveWorkers(plugin, waveId) {
@@ -1051,7 +1063,7 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
     }
     if (nextAgent && nextAgent !== worker.agent) {
       await updateNote(plugin, wave.path, (cur) => {
-        const curLines = cur.split("\n");
+        const curLines = normalizeEol(cur).split("\n");
         const curIdx = worker.blockId ? curLines.findIndex((l) => J.blockIdOf(l) === worker.blockId) : idx;
         return curIdx >= 0 ? setTaskBoardCardAgent(cur, curIdx, nextAgent, trigger) : cur;
       });
@@ -1128,7 +1140,7 @@ export async function retryFailedWaveWorkers(plugin, waveId) {
       wave.steward.blockId = "";
     }
     wave.updatedAt = Date.now();
-    await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+    await saveWavesState(plugin);
     resolveKernelContext(plugin).ui.refreshUI();
     resolveKernelContext(plugin).host.notice(t("🔄 已重新派发 {n} 个失败子任务", { n: restarted }));
     await resolveKernelContext(plugin).delegation.syncWorkbenchWaves();
@@ -1141,5 +1153,5 @@ export async function dismissWorkbenchWave(plugin, waveId) {
   wave.dismissed = true;
   wave.updatedAt = Date.now();
   resolveKernelContext(plugin).ui.refreshUI();
-  await (typeof resolveKernelContext(plugin).tracking.saveRuntimeState === "function" ? resolveKernelContext(plugin).tracking.saveRuntimeState(["workbenchWaves"]) : resolveKernelContext(plugin).host.saveSettings());
+  await saveWavesState(plugin);
 }

@@ -1,7 +1,7 @@
 /* ==========================================================================
    [视图层 6/7] 弹窗与对话框（views/modals.css）
    --------------------------------------------------------------------------
-   包含：基础委派弹窗、卡片排序管理弹窗、把手发送确认框、Dreaming 进度条、
+   包含：基础委派弹窗、卡片排序管理弹窗、把手发送确认框、Dreaming 进度条、首次接入历史范围弹窗、
          对话回放弹窗、ACP 权限确认与工具调用时间线。
    模块边界：每类弹窗以自身根类（.ad-modal / .ad-cardmanager / .ad-send /
              .ad-dream-progress / .ad-conversation）收敛全部子元素。
@@ -661,5 +661,65 @@
 
   & .ad-capture__foot {
     margin-top: 14px;
+  }
+}
+
+/* ---------- 首次接入：历史范围选择与补读进度（.ad-history-modal） ---------- */
+
+.ad-history-modal {
+  --ad-modal-w: min(600px, 94vw);
+
+  & .ad-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 12px 0 4px;
+  }
+
+  & .ad-history-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+  }
+
+  & .ad-history-row__name {
+    font-weight: 600;
+  }
+
+  & .ad-history-row__detail {
+    margin: 2px 0 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .ad-history-row__progress {
+    width: 100%;
+    height: 6px;
+    margin-top: 6px;
+  }
+
+  & .ad-history-row__progress[hidden] {
+    display: none;
+  }
+}
+
+/* ---------- 版本更新提示通知卡片（.ad-update-notice） ---------- */
+
+.ad-update-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  & .ad-update-notice__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  & .ad-update-notice__btn {
+    cursor: pointer;
   }
 }

@@ -6,11 +6,15 @@ import { agentIcon } from "./icons.js";
 import { ManagedTimers } from "./runtime-guard.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";
-import { createMemoSelector, patchAttr, patchText, reconcileKeyed } from "./ui-reactive.js";
+import { createMemoSelector, patchAttr, patchClass, patchText, reconcileKeyed } from "./ui-reactive.js";
 import { collectHostChoices, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const DASHBOARD_TYPE = "agent-deck-dashboard";
+// Foldable sections that start folded; dashboardCollapsed only stores deviations from this.
+const COLLAPSED_BY_DEFAULT = new Set(["tasks", "security"]);
+const PROJECTS_TOP = 10, MODELS_TOP = 5;
+let viewSeq = 0;
 
 class ProjectPicker extends FuzzySuggestModal {
   constructor(view, row) { super(view.app); this.view = view; this.row = row; this.setPlaceholder(t("搜索已有页面，或恢复自动识别")); }
@@ -34,6 +38,8 @@ export class DashboardView extends ItemView {
     this.query = ""; this.recordFilter = "all"; this.sortBy = "day";
     this.projectSortBy = "tokens"; this.projectSortDir = "desc";
     this.limit = 40;
+    this.expandedTables = new Set();
+    this._uid = ++viewSeq;
     this._timers = new ManagedTimers();
     this._aggMemo = createMemoSelector(
       (rows, from, to, opts) => aggregateDashboard(rows, from, to, opts),
@@ -98,6 +104,61 @@ export class DashboardView extends ItemView {
     button.onclick = action; return button;
   }
   update() { this.limit = 40; this.paint(); }
+
+  isSectionCollapsed(id) {
+    const saved = (resolveKernelContext(this.plugin).host.settings.dashboardCollapsed || {})[id];
+    return typeof saved === "boolean" ? saved : COLLAPSED_BY_DEFAULT.has(id);
+  }
+
+  // Builds a section whose body folds from its h2; the state is re-read from settings on every rebuild.
+  foldableSection(parent, id, cls, title) {
+    const section = parent.createEl("section", { cls });
+    const head = section.createDiv({ cls: "ad-review__sectionhead" });
+    const bodyId = `ad-review-${this._uid}-${id}`;
+    const fold = head.createEl("h2").createEl("button", { cls: "ad-review__fold", attr: { type: "button", "aria-controls": bodyId } });
+    fold.createSpan({ cls: "ad-records-chevron", text: "›", attr: { "aria-hidden": "true" } });
+    fold.createSpan({ text: title });
+    const body = section.createDiv({ cls: "ad-review__sectionbody", attr: { id: bodyId } });
+    section._adFold = { id, title, fold };
+    fold.onclick = () => this.toggleSection(section);
+    this.applyFold(section);
+    return { head, body };
+  }
+
+  applyFold(section) {
+    const { id, title, fold } = section._adFold, collapsed = this.isSectionCollapsed(id);
+    patchClass(section, "is-collapsed", collapsed);
+    patchAttr(fold, "aria-expanded", String(!collapsed));
+    patchAttr(fold, "title", collapsed ? t("展开 {section}", { section: title }) : t("折叠 {section}", { section: title }));
+  }
+
+  async toggleSection(section) {
+    const host = resolveKernelContext(this.plugin).host, id = section._adFold.id;
+    const previous = host.settings.dashboardCollapsed, next = { ...previous };
+    const collapsed = !this.isSectionCollapsed(id);
+    if (collapsed === COLLAPSED_BY_DEFAULT.has(id)) delete next[id];
+    else next[id] = collapsed;
+    host.settings.dashboardCollapsed = next;
+    this.applyFold(section);
+    try { await host.saveSettings(); }
+    catch (e) { host.settings.dashboardCollapsed = previous; this.applyFold(section); host.notice?.(t("折叠状态保存失败：{error}", { error: e.message })); }
+  }
+
+  // Long tables render every row; rows past `top` hide via CSS so sorting and expanding never rebuild.
+  tableExpander(parent, scroll, id, count, top) {
+    if (count <= top) return;
+    const btn = this.button(parent, "", () => {
+      if (!this.expandedTables.delete(id)) this.expandedTables.add(id);
+      apply();
+    }, "ad-review__more");
+    const apply = () => {
+      const open = this.expandedTables.has(id);
+      patchClass(scroll, "is-expanded", open);
+      patchAttr(btn, "aria-expanded", String(open));
+      patchText(btn, open ? t("收起") : t("展开全部 {count} 个", { count }));
+    };
+    apply();
+  }
 
   _ensureShell(root) {
     const attached = this._shell
@@ -360,9 +421,7 @@ export class DashboardView extends ItemView {
 
   rhythm(parent, data) {
     if (!data.hours?.some(h => h.minutes > 0)) return;
-    const section = parent.createEl("section", { cls: "ad-review__rhythm" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("24 小时作息与并发") });
+    const { head, body } = this.foldableSection(parent, "rhythm", "ad-review__rhythm", t("24 小时作息与并发"));
     const summaryParts = [];
     if (data.peakHour) {
       const range = data.peakHour.range || `${String(data.peakHour.hour).padStart(2, "0")}:00–${String((data.peakHour.hour + 1) % 24).padStart(2, "0")}:00`;
@@ -372,7 +431,7 @@ export class DashboardView extends ItemView {
       summaryParts.push(t("并行 {wall} · 最高 {n} 并发", { wall: fmtMin(data.concurrentMinutes), n: data.maxConcurrent }));
     }
     if (summaryParts.length) head.createSpan({ text: summaryParts.join(" · ") });
-    const card = section.createDiv({ cls: "ad-review__rhythm-card" });
+    const card = body.createDiv({ cls: "ad-review__rhythm-card" });
     const bars = card.createDiv({ cls: "ad-review__rhythm-bars", attr: { role: "list", "aria-label": t("每日 24 小时 AI 协作投入与并发分布") } });
     const maxMin = Math.max(1, ...data.hours.map(h => h.minutes));
     for (const h of data.hours) {
@@ -450,11 +509,9 @@ export class DashboardView extends ItemView {
 
   agentBreakdown(parent, data) {
     if (!data.agents?.length) return;
-    const section = parent.createEl("section", { cls: "ad-review__agents" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("Agent 分布") });
+    const { head, body } = this.foldableSection(parent, "agents", "ad-review__agents", t("Agent 分布"));
     head.createSpan({ text: t("点击某个 Agent 可联动筛选下方项目与记录") });
-    const list = section.createDiv({ cls: "ad-review__agent-list" });
+    const list = body.createDiv({ cls: "ad-review__agent-list" });
     const max = Math.max(1, data.agents[0]?.tokens || 0, ...data.agents.map(a => a.tokens));
     for (const ag of data.agents) {
       const meta = AGENTS[ag.agent];
@@ -479,18 +536,16 @@ export class DashboardView extends ItemView {
 
   modelBreakdown(parent, data) {
     if (!data.models?.some(m => m.model)) return;
-    const section = parent.createEl("section", { cls: "ad-review__models" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("模型分布") });
+    const { head, body: sectionBody } = this.foldableSection(parent, "models", "ad-review__models", t("模型分布"));
     head.createSpan({ text: t("点击模型可联动筛选记录与统计") });
-    const scroll = section.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
+    const scroll = sectionBody.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
     const header = table.createEl("thead").createEl("tr");
     for (const label of [t("模型"), "Token", t("问答轮次"), t("缓存命中"), t("活跃耗时"), t("会话数")]) {
       header.createEl("th", { text: label, attr: { scope: "col" } });
     }
     const body = table.createEl("tbody"), max = Math.max(1, ...data.models.map(m => m.tokens));
-    for (const item of data.models.slice(0, 12)) {
-      const tr = body.createEl("tr");
+    data.models.forEach((item, i) => {
+      const tr = body.createEl("tr", i >= MODELS_TOP ? { cls: "ad-review__row-extra" } : {});
       if (this.model === item.model) tr.addClass("is-selected");
       const nameTd = tr.createEl("td");
       const btn = this.button(nameTd, item.model || t("未记录模型"), () => {
@@ -514,7 +569,8 @@ export class DashboardView extends ItemView {
       tr.createEl("td", { text: item.cacheHitRate !== null ? `${Math.round(item.cacheHitRate * 100)}%` : "—" });
       tr.createEl("td", { text: fmtMin(item.wall) });
       tr.createEl("td", { text: String(item.sessions) });
-    }
+    });
+    this.tableExpander(sectionBody, scroll, "models", data.models.length, MODELS_TOP);
   }
 
   heatmap(parent, data) {
@@ -575,9 +631,7 @@ export class DashboardView extends ItemView {
   }
 
   projects(parent, data) {
-    const section = parent.createEl("section", { cls: "ad-review__projects" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("项目投入") });
+    const { head, body: sectionBody } = this.foldableSection(parent, "projects", "ad-review__projects", t("项目投入"));
     if (data.projects.length) {
       const sortBar = head.createDiv({ cls: "ad-review__chips" });
       for (const [id, label] of [
@@ -599,8 +653,8 @@ export class DashboardView extends ItemView {
       dirBtn.setAttribute("aria-label", t("切换排序方向"));
       dirBtn.title = t("切换排序方向");
     }
-    if (!data.projects.length) { section.createEl("p", { cls: "ad-review__note", text: t("这段时间还没有记录；可先扫描本机会话，或选择其他日期。") }); return; }
-    const scroll = section.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
+    if (!data.projects.length) { sectionBody.createEl("p", { cls: "ad-review__note", text: t("这段时间还没有记录；可先扫描本机会话，或选择其他日期。") }); return; }
+    const scroll = sectionBody.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
     const header = table.createEl("thead").createEl("tr");
     for (const [key, label] of [
       ["name", t("项目")],
@@ -617,8 +671,8 @@ export class DashboardView extends ItemView {
       sortBtn.setAttribute("aria-pressed", String(active));
     }
     const body = table.createEl("tbody"), max = Math.max(1, data.projectsMaxTokens || data.projects.reduce((m, p) => Math.max(m, p.tokens), 0));
-    for (const project of data.projects) {
-      const tr = body.createEl("tr");
+    data.projects.forEach((project, i) => {
+      const tr = body.createEl("tr", i >= PROJECTS_TOP ? { cls: "ad-review__row-extra" } : {});
       if (project.path === this.project) tr.addClass("is-selected");
       const name = tr.createEl("td");
       this.button(name, project.name || t("未归类"), () => { this.project = this.project === project.path ? null : project.path; this.update(); }, "ad-review__project-name").setAttribute("aria-pressed", String(project.path === this.project));
@@ -630,17 +684,16 @@ export class DashboardView extends ItemView {
       token.createSpan({ text: fmtTok(project.tokens) + share });
       const bar = token.createDiv({ cls: "ad-review__bar" }); bar.createSpan().style.width = `${100 * project.tokens / max}%`;
       tr.createEl("td", { text: fmtMin(project.wall) }); tr.createEl("td", { text: String(project.sessions) });
-    }
+    });
+    this.tableExpander(sectionBody, scroll, "projects", data.projects.length, PROJECTS_TOP);
   }
 
   records(parent, from, to, baseData, initialOpened = new Set()) {
     let state = parent._recordsState;
     if (!state) {
-      const section = parent.createEl("section", { cls: "ad-review__records" });
-      const head = section.createDiv({ cls: "ad-review__sectionhead" });
-      head.createEl("h2", { text: t("记录明细") });
+      const { head, body } = this.foldableSection(parent, "records", "ad-review__records", t("记录明细"));
       const countEl = head.createSpan();
-      const toolbar = section.createDiv({ cls: "ad-review__toolbar" });
+      const toolbar = body.createDiv({ cls: "ad-review__toolbar" });
       const search = toolbar.createEl("input", { type: "search", cls: "ad-review__search", value: this.query, attr: { placeholder: t("搜索标题、项目、模型或日记内容…"), "aria-label": t("搜索记录明细") } });
       const chips = toolbar.createDiv({ cls: "ad-review__chips" });
       const filterButtons = new Map();
@@ -664,12 +717,11 @@ export class DashboardView extends ItemView {
         }, "ad-review__chip");
         sortButtons.set(id, btn);
       }
-      const listEl = section.createDiv({ cls: "ad-review__records-list" });
-      const moreSlot = section.createDiv({ cls: "ad-slot" });
+      const listEl = body.createDiv({ cls: "ad-review__records-list" });
+      const moreSlot = body.createDiv({ cls: "ad-slot" });
       state = parent._recordsState = {
         from,
         to,
-        section,
         countEl,
         search,
         filterButtons,
@@ -810,12 +862,10 @@ export class DashboardView extends ItemView {
       .slice(0, 10);
     if (!items.length) return;
 
-    const section = parent.createEl("section", { cls: "ad-review__projects ad-review__tasks" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("跨会话任务投入") });
+    const { head, body: sectionBody } = this.foldableSection(parent, "tasks", "ad-review__projects ad-review__tasks", t("跨会话任务投入"));
     head.createSpan({ text: t("{n} 条多会话任务（去重耗时）", { n: items.length }) });
 
-    const scroll = section.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
+    const scroll = sectionBody.createDiv({ cls: "ad-review__table-scroll" }), table = scroll.createEl("table");
     const thead = table.createEl("thead").createEl("tr");
     for (const label of [t("任务"), "Token", t("活跃耗时"), t("会话数")]) thead.createEl("th", { text: label, attr: { scope: "col" } });
     const body = table.createEl("tbody");
@@ -839,9 +889,7 @@ export class DashboardView extends ItemView {
   securityAuditSection(parent) {
     const audit = this.data?.securityAudit;
     const allowCount = audit ? audit.allowlistCount : (resolveKernelContext(this.plugin).host.settings?.securityAllowlist?.length || 0);
-    const section = parent.createEl("section", { cls: "ad-review__security" });
-    const head = section.createDiv({ cls: "ad-review__sectionhead" });
-    head.createEl("h2", { text: t("安全回放与护栏") });
+    const { head, body } = this.foldableSection(parent, "security", "ad-review__security", t("安全回放与护栏"));
     const actions = head.createDiv({ cls: "ad-review__actions" });
     if (typeof resolveKernelContext(this.plugin).ui.runSecurityAuditReport === "function") {
       const runReplay = async (days) => {
@@ -863,7 +911,7 @@ export class DashboardView extends ItemView {
     }
     if (audit) {
       this.button(actions, t("打开审计报告"), () => this.app?.workspace?.openLinkText?.("Agent Deck/安全审计.md", "", true));
-      const stats = section.createDiv({ cls: "ad-review__stats" });
+      const stats = body.createDiv({ cls: "ad-review__stats" });
       for (const [label, value] of [
         [t("最近回放"), audit.generatedAt || t("{n} 天", { n: audit.days })],
         [t("工具调用"), String(audit.totalToolCalls)],
@@ -872,7 +920,7 @@ export class DashboardView extends ItemView {
       ]) {
         const stat = stats.createDiv(); stat.createSpan({ text: label }); stat.createEl("strong", { text: value });
       }
-      section.createEl("p", {
+      body.createEl("p", {
         cls: "ad-review__note",
         text: t("统计窗口 {days} 天 · 已扫描 {sessions} 个会话 · 白名单已放行 {allow} 条 · 已降噪临时/构建目录 {noise} 条。", {
           days: audit.days,
@@ -882,7 +930,7 @@ export class DashboardView extends ItemView {
         }),
       });
     } else {
-      section.createEl("p", {
+      body.createEl("p", {
         cls: "ad-review__note",
         text: t("尚未生成安全审计报告。点击上方按钮离线回放历史工具调用，检测高危命令、敏感路径与明文密钥（当前已配置 {n} 条 ACP 护栏白名单）。", { n: allowCount }),
       });
