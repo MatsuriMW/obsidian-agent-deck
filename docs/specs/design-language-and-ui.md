@@ -40,6 +40,7 @@
   - **实验功能（`src/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试）。
   - **关于（`src/settings/about.js`）**：桌面专属按钮经 `src/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
 - **跨笔记项目任务看板（`src/project-task-board.js`）**：按 5 列（待办 / 进行中 / 待确认 / 已完成 / 暂停与异常）展示并支持「看板 | 列表」切换，汇总项目相关任务与 `含外部会话`（`seenSids` 去重）；分离显示 Markdown 任务状态与实时 AI 会话胶囊（复用 `pills.css`），卡内可折叠展开 `查看结论与记录`，支持跨列拖拽改状态、搜索与来源筛选、已完成 30 条分页、列内 `+ TODO`、项目子日志条与「新建梳理日志」；由侧栏项目标题栏 `kanban`、分形看板「全项目看板」或命令进入。
+- **AI 协作回顾（`src/dashboard.js` · `views/review.css`）**：热力图、控件、选中条、KPI、洞察与说明常驻；作息、Agent、模型、项目、跨会话任务、记录明细、安全护栏为可折叠区块（`h2 > button.ad-review__fold` + `aria-expanded`/`aria-controls`，复用 `.ad-records-chevron` 旋转，`section.is-collapsed` 隐藏 `.ad-review__sectionbody`，标题栏筛选/操作按钮常驻）。安全与跨会话任务默认折叠，`dashboardCollapsed` 只存与默认不同的项，失败回滚；切换只补丁类名/属性，slot 重建时从设置重读。项目表默认前 10 行、模型表前 5 行，「展开全部 N 个 / 收起」仅切 `.is-expanded`（视图内存态，不持久化，跨排序保持）。
 - **图谱溯源**：来源节点与详情通过 Obsidian 元数据解析真实笔记与块锚点，缺失时不生成空白文件。
 
 ## 4. 验收矩阵
