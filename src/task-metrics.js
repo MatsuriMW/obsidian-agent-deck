@@ -6,8 +6,7 @@
 
 import { AGENTS, fmtDur, fmtTok, unionSegs } from "./constants.js";
 import { t } from "./i18n.js";
-
-const AI_IDLE = 5;
+import { AI_IDLE } from "./usage-summary.js";
 
 function tsToSegs(tsList) {
   if (!Array.isArray(tsList) || !tsList.length) return [];

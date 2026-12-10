@@ -601,5 +601,12 @@ export class Delegator {
     this._saveT = setTimeout(() => { this._saveT = null; this.saveJobs(); }, 1500);
   }
   saveJobs() { clearTimeout(this._saveT); this._saveT = null; resolveKernelContext(this.plugin).host.saveSettings(); }
+  dispose() {
+    clearTimeout(this._saveT);
+    this._saveT = null;
+    for (const runner of this.runners.values()) {
+      try { if (runner?.cancelOnUnload) runner.cancel(); } catch { /* already gone */ }
+    }
+  }
   refreshUI() { resolveKernelContext(this.plugin).ui.refreshUI(); }
 }

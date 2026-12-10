@@ -4,7 +4,8 @@ import { ensureVaultFolder } from "./note-updates.js";
 import { collectDreamEvidence, evidenceBlocks } from "./dream-evidence.js";
 import { runJournalModel } from "./llm.js";
 import { MEMORY_LABELS as LABELS, activeMemory, assignMemoryScope, buildConsolidationPrompt, buildExtractionPrompt, collectLearningProposals, dreamModelConfig, ensureMemoryBase, memoryEntries, memoryId, notePath, prepareMemoryScopes, reconcileDreamEntries as reconcile, relatedMemories } from "./dream-entries.js";
-import { MEMORY_ARCHIVE_SUBDIR, MEMORY_DIR_DEFAULT, MEMORY_RULES_FILE, deriveTrustLevel, expandImportedDocs, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "./memory-store.js";
+import { MEMORY_ARCHIVE_SUBDIR, MEMORY_DIR_DEFAULT, MEMORY_RULES_FILE, deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "./memory-store.js";
+import { expandImportedDocs } from "./memory-import-parser.js";
 import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
 import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "./memory-query-core.js";
 import { formatProjectGlossary, loadProjectDomain, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./context-core/project-glossary.js";
@@ -12,11 +13,52 @@ import { DreamSharing } from "./dream-sharing.js";
 import { PROFILE_DYNAMIC_CAVEAT, PROFILE_STATIC_CAVEAT, callJsonModelWithRetry, formatMemoryBlock, memoryLine, memorySection, parseConsolidationPlan, parseMemories, pickMemories } from "./dream-parser.js";
 import { addDreamEntryLinks, appendDreamLog, archiveDeprecatedDreamEntries, clearDreamConflictEdges, importDreamEntries, inferDreamProjectName, listDreamArchivedPaths, listDreamEntryPaths, loadDreamArchivedEntries, loadDreamEntries, migrateDreamToStore, moveDreamVaultFile, readDreamFile, reconcileDreamEntryFile, resolveDreamSourceNotes, restoreArchivedDreamEntry, setDreamEntryState, syncDreamOverview, updateDreamEntry, writeDreamEntry, writeDreamFile } from "./dream-store.js";
 import { rewriteDreamSources, runAudit, runBackfillOkfMetadata, runEnsureReverseLinks, runEnsureSourceAnchors, runHealthReport, runPolishShortTitles, runVerifySources } from "./dream-maintenance.js";
+import { registerContextResolver } from "./harness.js";
+import { resolveDispatchFolder, sameFolder } from "./project-folders.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { notePath, memoryEntries, evidenceBlocks, dreamModelConfig, activeMemory, relatedMemories };
 export { parseMemories, parseConsolidationPlan, pickMemories, memorySection };
+
+export function registerDreamContextResolver(plugin) {
+  return registerContextResolver({
+    name: "dream-memory",
+    resolve: async (context) => {
+      const host = resolveKernelContext(plugin).host;
+      const dreaming = resolveKernelContext(plugin).memory.dreaming;
+      if (!dreaming) return null;
+      const task = [context.block?.text || "", ...(context.contextLines || [])].join("\n");
+      const o = context.opts || {};
+      const dispatch = resolveDispatchFolder({
+        settings: host.settings,
+        explicitCwd: o.cwd || "",
+        explicitVault: Boolean(o.explicitVault),
+        explicitName: o.projectName || "",
+        agentCwd: host.settings?.delegate?.[o.agent]?.cwd || "",
+        vaultPath: host.vaultPath,
+        notePath: context.file?.path || "",
+        contextLines: context.contextLines || [],
+        blockText: context.block?.text || "",
+      });
+      const proj = o.memoryProjectName ?? (o.projectName || dispatch.projectName || "");
+      const isCodeProject = Boolean(
+        proj || (dispatch.folder && host.vaultPath && !sameFolder(dispatch.folder, host.vaultPath)),
+      );
+      const { section, staticSection, picked, staticPicked } = await dreaming.pickContext(task, {
+        projectName: proj,
+        isCodeProject,
+        refs: (context.refs || []).map((r) => r.target),
+        excludeIds: o.excludeMemoryIds || null,
+      });
+      const allPicked = [...(staticPicked || []), ...(picked || [])];
+      const allIds = [...new Set(allPicked.map((e) => e.id).filter(Boolean))];
+      return (staticSection || section)
+        ? { ...(staticSection ? { prefixSection: staticSection } : {}), ...(section ? { section } : {}), memoryIds: allIds }
+        : null;
+    },
+  });
+}
 
 export function companionInstalled(app) {
   const plugins = app.plugins;

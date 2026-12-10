@@ -168,7 +168,7 @@ function entryTriggerTerms(entry) {
 const TECH_DOMAINS = new Set(["engineering", "code", "dev", "build", "cross-platform", "readers", "ops", "infra", "software", "tech"]);
 const LIFE_DOMAINS = new Set(["life", "health", "personal", "lifestyle", "family", "travel", "finance", "diet", "sleep"]);
 const PERSONAL_LIFE_RE = /(睡眠|作息|座驾|汽车|轮毂|健身|体重|饮食|咖啡|买房|红利股|老登股|消费板块|旅游|家人|父母|恋爱|婚姻|星座|\br90\b)/i;
-const PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
+export const PROPOSAL_ONLY_RE = /(?:尚未实施|未实施|仍待.{0,12}验证|尚未验证|不能视为已验证|未说明是否实测|未经验证的推断|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;
 
 export function isMemoryStale(entry, nowMs = Date.now()) {
   return [entry?.staleAfter, entry?.validUntil].some((date) => {

@@ -25,7 +25,14 @@
 
 - **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
+- **统一分层底座与垂直驱动调度**：语法/块号/溯源/分区原语、跨端路径/引号/原子写及版本化配置迁移统一收口于 L0 `src/outline.js`、`src/platform.js` 与 `src/settings-migrations.js`；Agent 差异能力与后台卸载契约（`cancelOnUnload`）统一走 `src/agent-registry.js`；跨天锚点、项目镜像与归档判定统一走 `src/journal-session-state.js`；记忆外部导入解析、任务交接包、记录行操作与 UI 生命周期拆归独立模块（`memory-import-parser.js`、`note-handoff.js`、`note-record-actions.js`、`ui-lifecycle.js`）；SQLite 数据库探测、流式 JSONL/Hook 根目录、6 家非流式整文件/多文件批扫描（`driver.sessionBatch`）与 IDE Hook 生命周期全量由 `src/drivers/index.js` 驱动，架构边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
+
 ## 近期交付基线
+
+### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
+
+- **核心改动**：历史范围引导、WorkBuddy ACP 后台委派与续聊、回顾折叠和项目侧栏随本版交付。重构扫描驱动和配置迁移，并修复任务状态样式、会话胶囊、镜像锚点及交接提案序列化。
+- **验收范围**：macOS Obsidian 1.15.1 独立库覆盖热重载、旧配置、侧栏扫描、三种笔记模式、记录四视图、Pin、交接、跨日归档和 0 Token 记忆导入。六家非流式扫描用样本回归；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ### 1.24.1 · 项目任务看板第 5 列/列表切换/记录展开与独占目录/梳理日志索引（2026-12-09）
 
@@ -36,11 +43,6 @@
 
 - **核心改动**：合入社区 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23) 并在 [project-task-model.js](../src/project-task-model.js) / [project-task-index.js](../src/project-task-index.js) / [project-task-board.js](../src/project-task-board.js) 融合候选剪枝（`resolvedLinks` + 1 跳镜像链）、任务状态与实时 AI 会话胶囊分离、「含外部会话」去重、跨列拖拽、搜索/来源筛选、已完成分页、`+ TODO` 与侧栏/分形看板直达入口；默认关闭 `projectNoteAutoLink` 保持顶层 `type: project` 项目页清爽并补齐可选双向镜像与未登记提示；修复 [outline.js](../src/outline.js) / [journal-core.js](../src/journal-core.js) / [task-status.js](../src/task-status.js) 行内代码注释、4 空格代码块、Tasks 复选框往返及 `keepIds` 竞态，并更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 `entryMapMode` 入口地图 + AI 日志过滤、`projectNoteAutoLink: false` 零写入、跨项目/子日志文件夹/日记看板 DOM 聚合与状态分离、`resolvedLinks` 剪枝、模板隔离、未保存缓冲、CM6 IME 守卫、镜像原文完成写回及 Tasks 复选框无损转换）；Windows / Linux 与 Outline Journal 桌面界面待测。
-
-### 1.23.1 · Codex Desktop 侧栏会话标题显示干净任务名修复（2026-12-09）
-
-- **核心改动**：在 [codex-desktop.js](../src/adapters/codex-desktop.js) 中移除 `turn/start` 后因 rollout 仍为空文件而静默失败的立即命名，改为在 `turn/started` / `item/completed` 通过 `ensureThreadName()` 尽早调用 `thread/name/set` 并在 `finish()` 关流唤醒桌面端前补写兜底；保持 `turn/start` 失败与取消场景跳过命名以避免幽灵索引；在 [codex-desktop.test.mjs](../test/codex-desktop.test.mjs) 新增 `name-race` 与失败/审批/取消命名守卫单测。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm run lint:design`、`npm run lint:fast`、`npm test`（`145` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及正库 `马自立` + `ChatGPT.app` 实机端到端验证（`session_index.jsonl`、`thread/read` 与桌面版侧栏/顶部标题栏均显示干净任务名）；Windows / Linux 桌面待测。
 
 ## 当前未测空白（待后续实机验证）
 

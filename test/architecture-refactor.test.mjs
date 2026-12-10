@@ -317,3 +317,279 @@ test("all 22 agents stay synced across constants, journal block IDs, and note-hy
     "comment opener inside fenced code block stays ignored inside fence",
   );
 });
+
+test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative runner unload, capability-driven todo/usage, and CRLF pin toggle", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const {
+    idlePillMetaText,
+    Delegator,
+    sessionProgressText,
+    jobProgress,
+    toggleRecordPin,
+  } = await loadPluginBundle(`
+    export { idlePillMetaText } from "./src/editor.js";
+    export { Delegator } from "./src/delegation.js";
+    export { sessionProgressText, jobProgress } from "./src/note-sessions.js";
+    export { toggleRecordPin } from "./src/note-delegation.js";
+  `);
+  assert.equal(idlePillMetaText("codex", ""), "Codex");
+  assert.equal(idlePillMetaText("antigravity", ""), "Antigravity");
+  assert.equal(idlePillMetaText("dsh", ""), "DSH");
+  assert.equal(idlePillMetaText("codex", "GPT-6.1 Sol"), "GPT-6.1 Sol");
+
+  const { adBlockIdRanges, redirectHiddenTailTransaction } = await import("../src/ai-records.js");
+  const btwLine = "  - 💡 旁问：为什么慢 → 因为没走索引 <!-- ad-btw:sid12345:9a0b1c2d -->";
+  const ranges = adBlockIdRanges(btwLine);
+  assert.equal(ranges.length, 1, "ad-btw provenance comment must be hidden in editor");
+  assert.equal(btwLine.slice(0, ranges[0].from), "  - 💡 旁问：为什么慢 → 因为没走索引");
+  const redir = redirectHiddenTailTransaction(btwLine, new Set(), { nextHead: btwLine.length - 3 });
+  assert.deepEqual(redir, { head: ranges[0].from });
+
+  const { AntigravityRunner, ClaudeRunner, QoderRunner, T3CodeRunner } = await import("../src/delegation-runners.js");
+  const { AcpRunner } = await import("../src/acp-runner.js");
+  const { CodexDesktopRunner } = await import("../src/adapters/codex-desktop.js");
+  const fakePlugin = { jobs: {}, settings: { delegate: {} }, vaultPath: "/tmp", saveSettings: async () => {}, refreshUI: () => {} };
+  const delegator = new Delegator(fakePlugin);
+  assert.equal(new AntigravityRunner(delegator, { agent: "antigravity" }).cancelOnUnload, true);
+  assert.equal(new QoderRunner(delegator, { agent: "qoder" }).cancelOnUnload, true);
+  assert.equal(new T3CodeRunner(delegator, { agent: "t3code" }).cancelOnUnload, true);
+  assert.equal(new AcpRunner(delegator, { agent: "dsh" }).cancelOnUnload, true);
+  assert.equal(new CodexDesktopRunner(delegator, { agent: "codex" }).cancelOnUnload, true);
+  assert.equal(new ClaudeRunner(delegator, { agent: "claude" }).cancelOnUnload, false);
+
+  const cancelled = [];
+  delegator.runners.set("j-agy", { cancelOnUnload: true, cancel: () => cancelled.push("agy") });
+  delegator.runners.set("j-claude", { cancelOnUnload: false, cancel: () => cancelled.push("claude") });
+  delegator.dispose();
+  assert.deepEqual(cancelled, ["agy"]);
+
+  const codexMeta = new Map([["s-codex", { agent: "codex", todo: { done: 2, total: 5, cur: "跑单测" }, turns: 3 }]]);
+  const pTodo = { usage: { meta: codexMeta } };
+  assert.equal(sessionProgressText(pTodo, { sid: "s-codex", agent: "codex" }, null), "2/5 · 跑单测");
+  assert.deepEqual(jobProgress(pTodo, { sessionId: "s-codex", agent: "codex" }, null), { done: 2, total: 5, cur: "跑单测" });
+  assert.equal(hasAgentCapability("grokbot", "noLocalTokenUsage"), true);
+  assert.equal(hasAgentCapability("muse", "noLocalTokenUsage"), true);
+  assert.equal(hasAgentCapability("doubaowork", "noLocalTokenUsage"), true);
+  assert.equal(hasAgentCapability("workbuddy", "openJobViaClientSession"), true);
+
+  let savedNote = "- DOING 任务 ^ad-1\r\n  - 💬 第1轮：结论 <!-- ad-turn:sid1:1 -->\r\n";
+  const crlfPlugin = {
+    app: {
+      vault: {
+        getAbstractFileByPath: (p) => ({ path: p, extension: "md" }),
+        process: async (_f, fn) => { savedNote = fn(savedNote); return savedNote; },
+      },
+      workspace: { iterateAllLeaves: () => {} },
+    },
+    viewForPath: () => null,
+    sourceViewForPath: () => null,
+    notice: () => {},
+  };
+  const pinned = await toggleRecordPin(crlfPlugin, "daily/2026-12-10.md", 1);
+  assert.equal(pinned, true);
+  assert.equal(savedNote.includes("\r\n"), true, "toggleRecordPin must preserve CRLF line endings");
+  assert.equal(savedNote.split("\r\n")[1].endsWith("<!-- ad-pin -->"), true);
+});
+
+test("Batch 2 regressions: L0 outline/platform unified primitives and disambiguated domain helpers", async () => {
+  const O = await import("../src/outline.js");
+  const JText = await import("../src/journal-text.js");
+  const P = await import("../src/platform.js");
+  const { BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } = await import("../src/constants.js");
+  const { PROPOSAL_ONLY_RE } = await import("../src/memory-query-core.js");
+  const { findVerbatimQuoteMatch } = await import("../src/dream-parser.js");
+  const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
+
+  assert.equal(O.blockIdOf, JText.blockIdOf, "journal-text must reuse L0 outline blockIdOf");
+  assert.equal(O.togglePinMarker, JText.togglePinMarker, "journal-text must reuse L0 outline togglePinMarker");
+  assert.equal(O.yamlStr('hello "world"\nline2'), '"hello \\"world\\"\\nline2"');
+  assert.equal(O.safeDecodeUri("%E6%97%A5%E8%AE%B0"), "日记");
+  assert.equal(O.safeDecodeUri("%ZZ-malformed"), "%ZZ-malformed");
+  assert.equal(O.RECORD_PROVENANCE_TEST_RE.test("  - 💬 结论 <!-- ad-btw:sid1:abcd1234 -->"), true);
+  assert.equal(O.HIDDEN_AD_COMMENT_RE.test("  - 💬 结论 <!-- ad-pin -->"), true);
+  assert.equal(
+    [..."<!-- agent-deck:section:active:heading -->".matchAll(O.LAYOUT_MARKER_TOKEN_RE)][0]?.[1],
+    "<!-- agent-deck:section:active:heading -->",
+  );
+
+  assert.equal(P.expandPath("~/notes", "/mock/home"), P.expandHome("~/notes", "/mock/home"));
+  assert.equal(P.shellQuote("a'b"), `'a'"'"'b'`);
+  assert.equal(P.quoteWinCmdArg('hello "world"'), '"hello \\"world\\""');
+  assert.match(P.temporaryFile("/tmp/demo.json"), /^\/tmp\/demo\.json\.[0-9a-f-]+\.tmp$/);
+
+  assert.equal(BUILTIN_AGENT_SET.has("claude"), true);
+  assert.equal(CUSTOM_AGENT_ID_RE.test("custom-my-agent"), true);
+  assert.equal(PROPOSAL_ONLY_RE.test("该方案尚未实施，仍待实机验证"), true);
+  assert.equal(typeof findVerbatimQuoteMatch, "function");
+  assert.equal(typeof writeLinuxDispatchClipboard, "function");
+});
+
+test("Batch 3 regressions: split modules stay pure/cycle-free and journal-session-state unifies archive & mirror keepIds", async () => {
+  const { parseMarkdownToMemories } = await import("../src/memory-import-parser.js");
+  const {
+    isSessionArchived,
+    collectArchivedSids,
+    collectMirroredKeepIds,
+  } = await import("../src/journal-session-state.js");
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+
+  const parsedMemories = parseMarkdownToMemories([
+    { name: "架构笔记.md", content: "## 核心偏好\n- 始终保持零循环依赖与单向分层架构。\n" },
+  ]);
+  assert.equal(parsedMemories.length, 1);
+  assert.match(parsedMemories[0].text, /零循环依赖/);
+
+  const usage = {
+    archivedClaude: new Set(["s-claude"]),
+    archived: new Set(["s-codex"]),
+    meta: new Map([["s-meta", { archived: true }], ["s-live", { archived: false }]]),
+  };
+  assert.equal(isSessionArchived(usage, { autoLogArchiveDone: true }, "s-claude"), true);
+  assert.equal(isSessionArchived(usage, { autoLogArchiveDone: false }, "s-claude"), false);
+  assert.deepEqual([...collectArchivedSids(usage, { autoLogArchiveDone: true })].sort(), ["s-claude", "s-codex", "s-meta"]);
+
+  const keepIds = collectMirroredKeepIds({
+    cfg: {
+      autoLogState: {
+        "2026-12-09": { s1: { crossDayLinked: true, blockId: "cdx-cross-111111" } },
+        "2026-12-10": { s2: { projectMirrored: "Projects/Deck.md", blockId: "cld-proj-222222" } },
+      },
+    },
+    jobs: { j1: { mirrored: true, blockId: "agy-job-333333" } },
+    todayText: "- ![[2026-12-08#^dsh-ref-444444]]\n```\n- ![[2026-12-08#^ignored-555555]]\n```",
+  });
+  assert.deepEqual(
+    [...keepIds].sort(),
+    ["agy-job-333333", "cdx-cross-111111", "cld-proj-222222", "dsh-ref-444444"],
+  );
+
+  const facade = await loadPluginBundle(`
+    export { insertTaskHandoffTemplate, toggleRecordPin } from "./src/note-delegation.js";
+    export { insertTaskHandoffTemplate as directHandoff } from "./src/note-handoff.js";
+    export { toggleRecordPin as directPin } from "./src/note-record-actions.js";
+    export { refreshUI } from "./src/plugin-diagnostics.js";
+    export { refreshUI as directRefreshUI } from "./src/ui-lifecycle.js";
+  `);
+  assert.equal(facade.insertTaskHandoffTemplate, facade.directHandoff);
+  assert.equal(facade.toggleRecordPin, facade.directPin);
+  assert.equal(facade.refreshUI, facade.directRefreshUI);
+});
+
+test("Batch 4 regressions: SQLite discovery, stream roots/walkDepth, and Hook specs route through src/drivers/index.js", async () => {
+  const {
+    getDriver,
+    listSqliteDrivers,
+    listStreamRootDrivers,
+    listHookDrivers,
+  } = await import("../src/drivers/index.js");
+  const { desktopDatabases, desktopDatabasesAsync } = await import("../src/usage-adapters.js");
+  const { AgentUsage } = await import("../src/readers.js");
+
+  assert.deepEqual(
+    listSqliteDrivers().map((d) => d.id),
+    ["opencode", "qoder", "hermes", "minimax", "qwenwork", "teleagent", "t3code", "cindy", "orca"],
+  );
+  assert.deepEqual(
+    listStreamRootDrivers().map((d) => d.id),
+    ["claude", "codex", "workbuddy", "dsh", "antigravity", "qoder", "qwenwork", "cursor", "trae"],
+  );
+  assert.deepEqual(listHookDrivers().map((d) => d.id), ["cursor", "trae"]);
+
+  const syncDbs = desktopDatabases({});
+  const asyncDbs = await desktopDatabasesAsync({});
+  const syncAgents = new Set(syncDbs.map(([, agent]) => agent));
+  const asyncAgents = new Set(asyncDbs.map(([, agent]) => agent));
+  for (const mustHave of ["opencode", "minimax", "t3code"]) {
+    assert.equal(syncAgents.has(mustHave), true, `desktopDatabases missing ${mustHave}`);
+    assert.equal(asyncAgents.has(mustHave), true, `desktopDatabasesAsync missing ${mustHave}`);
+  }
+
+  const usage = new AgentUsage({ agents: {}, fullHistoryDays: 7 });
+  const rootAgents = new Set(usage.roots().map(([, agent]) => agent));
+  for (const id of listStreamRootDrivers().map((d) => d.id)) {
+    assert.equal(rootAgents.has(id), true, `AgentUsage.roots() must include stream driver ${id}`);
+  }
+  assert.equal(usage.walkDepth("dsh"), getDriver("dsh").stream.walkDepth);
+  assert.equal(usage.walkDepth("antigravity"), getDriver("antigravity").stream.walkDepth);
+  assert.equal(usage.walkDepth("claude"), getDriver("claude").stream.walkDepth);
+});
+
+test("Batch 5 regressions: 6 non-streaming sessionBatch drivers and pure L0 settings-migrations parity", async () => {
+  const { getDriver, listSessionBatchDrivers } = await import("../src/drivers/index.js");
+  const { runSessionBatchDriver } = await import("../src/usage-adapters.js");
+  const { AgentUsage } = await import("../src/readers.js");
+  const {
+    LEGACY_DSH_PRESETS,
+    deepMerge: rawDeepMerge,
+    createSettingsMigrator,
+    runSettingsMigrations,
+  } = await import("../src/settings-migrations.js");
+  const {
+    STORE_VERSION,
+    DEFAULTS,
+    AGENTS,
+    MODEL_CATALOG,
+    deepMerge: constDeepMerge,
+    normalizeLoadedSettings,
+    defaultModelFor,
+  } = await import("../src/constants.js");
+
+  assert.deepEqual(
+    listSessionBatchDrivers().map((d) => d.id),
+    ["grokbot", "muse", "kimicode", "doubaowork", "gemini", "chatcut"],
+  );
+  for (const drv of listSessionBatchDrivers()) {
+    assert.equal(typeof drv.sessionBatch.scan, "function", `${drv.id} must define sessionBatch.scan`);
+  }
+
+  // Disabled or empty-tracked sessionBatch driver cleanly prunes stale sessions via shared engine
+  const usage = new AgentUsage({ agents: { grokbot: true }, grokBotTrackedBotIds: [], fullHistoryDays: 7 });
+  usage.files.set("/mock/grok#stale-bot", { agent: "grokbot", sid: "stale-bot", days: new Map([["2026-12-10", {}]]) });
+  usage.meta.set("stale-bot", { agent: "grokbot", sid: "stale-bot" });
+  const touched = new Set();
+  await runSessionBatchDriver(usage, getDriver("grokbot"), { touched });
+  assert.equal(usage.files.has("/mock/grok#stale-bot"), false);
+  assert.equal(usage.meta.has("stale-bot"), false);
+  assert.equal(touched.has("2026-12-10"), true);
+
+  // Pure settings-migrations module matches constants.js facade 1-to-1
+  assert.equal(rawDeepMerge, constDeepMerge);
+  assert.equal(LEGACY_DSH_PRESETS.has("deepseek-v4-pro"), true);
+  const legacyRaw = {
+    version: 1,
+    resultMax: 240,
+    journalFolder: "日记",
+    journalAutoCreate: false,
+    aiPrimary: "codex",
+    models: {
+      enabled: ["claude-sonnet-4-6"],
+      defaultByAgent: { dsh: "deepseek-v4-pro", codex: "gpt-5.3-codex" },
+    },
+  };
+  const migrator = createSettingsMigrator({
+    storeVersion: STORE_VERSION,
+    defaults: DEFAULTS,
+    agents: AGENTS,
+    modelCatalog: MODEL_CATALOG,
+  });
+  const fromFacade = normalizeLoadedSettings(legacyRaw);
+  const fromEngine = migrator.normalizeLoadedSettings(legacyRaw);
+  const fromDirect = runSettingsMigrations(legacyRaw, {
+    storeVersion: STORE_VERSION,
+    defaults: DEFAULTS,
+    agents: AGENTS,
+    modelCatalog: MODEL_CATALOG,
+  });
+  assert.deepEqual(fromFacade, fromEngine);
+  assert.deepEqual(fromFacade, fromDirect);
+  assert.equal(fromFacade.needsSave, true);
+  assert.equal(fromFacade.settings.version, STORE_VERSION);
+  assert.equal(fromFacade.settings.resultMax, DEFAULTS.resultMax);
+  assert.equal(fromFacade.settings.journalFolder, "");
+  assert.equal(fromFacade.settings.journalPolicy.mode, "manual");
+  assert.deepEqual(fromFacade.settings.primaryAgents, ["codex"]);
+  assert.equal(fromFacade.settings.delegate.dsh.model, "dsh-default");
+  assert.equal(defaultModelFor(fromFacade.settings, "codex"), "gpt-5.3-codex");
+  assert.equal(fromFacade.settings.autoLog, true);
+  assert.equal(fromFacade.settings.pollSeconds, 30);
+});

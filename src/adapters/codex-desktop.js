@@ -29,6 +29,7 @@ export function codexDesktopBinary(configured, { platform = process.platform, en
 export class CodexDesktopRunner {
   constructor(delegator, job, openDesktop) {
     this.d = delegator; this.job = job; this.openDesktop = openDesktop;
+    this.cancelOnUnload = true;
     this.messages = new Map();
     this.pending = new Map(); this.nextId = 0; this.finished = false;
     this.threadId = ""; this.turnStarted = false;

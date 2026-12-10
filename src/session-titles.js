@@ -3,10 +3,9 @@
 // ask the configured journal model once if runnable and quota permits; otherwise
 // fall back silently to the first prompt / task title without errors or surprise API prompts.
 import { cleanUserPrompt } from "./prompt-text.js";
-import { detectJournalProviders, runJournalModel } from "./llm.js";
+import { QUOTA_ERROR_RE, detectJournalProviders, runJournalModel } from "./llm.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-const QUOTA_ERR_RE = /限额|额度|余额|quota|rate.?limit|too many requests|\b429\b|usage limit|insufficient|overloaded|超频/i;
 const MAX_CACHED_TITLES = 200;
 
 export function parseSessionTitleReply(raw) {
@@ -116,7 +115,7 @@ export class SessionTitleManager {
           resolveKernelContext(this.plugin).ui.menubar?.update?.(true);
         } catch (e) {
           const msg = String(e?.message || e);
-          if (QUOTA_ERR_RE.test(msg)) {
+          if (QUOTA_ERROR_RE.test(msg)) {
             const min = Math.max(1, Number(resolveKernelContext(this.plugin).host.settings?.autoLogCooldownMin) || 30);
             this.quotaBlockedUntil = Date.now() + min * 60000;
             this.queue.length = 0;

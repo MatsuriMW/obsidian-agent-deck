@@ -60,3 +60,15 @@ assert.equal(visible, '个人笔记\n\n---\n## 正在做\n- DOING 跑着\n\n---\
 const fencedLayout = '```md\n<!-- agent-deck:layout:start -->\n<!-- agent-deck:section:active:heading -->\n```\n';
 assert.deepEqual(layoutMarkerRanges(fencedLayout), [], 'fenced layout marker examples stay visible');
 });
+
+test("journal project headings keep their Markdown marker hidden and protected in the editor", () => {
+  const title = "### 示例项目";
+  const marker = " <!-- ad-journal-project -->";
+  const line = title + marker;
+  const code = `\n\n\`\`\`md\n${line}\n\`\`\`\n`;
+  const note = line + code + `\n- 手写说明${marker}`;
+  assert.deepEqual(adBlockIdRanges(note), [{ from: title.length, to: line.length }]);
+  assert.deepEqual(redirectHiddenTailTransaction(line, new Set(), {
+    change: { from: line.length, to: line.length, insert: " A" },
+  }), { change: { from: title.length, to: title.length, insert: " A" }, head: title.length + 2 });
+});

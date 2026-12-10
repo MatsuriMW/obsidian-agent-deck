@@ -1,6 +1,7 @@
 // Shared read-only SQLite query, discovery & record helpers for desktop session adapters.
 import fs from "node:fs";
 import path from "node:path";
+import { safeDecodeUri } from "../outline.js";
 import { pathKey, toEpochMs } from "../platform.js";
 import { querySqliteRowsStrict, toSqliteUriPath } from "../sqlite.js";
 
@@ -224,9 +225,7 @@ const DELEGATED_ID_KEYS = new Set([
   "codexThreadId", "claudeSessionId",
 ]);
 
-export function decodeTail(raw) {
-  try { return decodeURIComponent(raw); } catch { return raw; }
-}
+export const decodeTail = safeDecodeUri;
 
 function isDelegatedPlaceholder(value) {
   const s = String(value || "").trim();

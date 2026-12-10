@@ -22,8 +22,14 @@ function resolveT3DataDir(homeDir = os.homedir(), env = process.env) {
 function t3CodeDbPaths({ homeDir = os.homedir(), env = process.env } = {}) {
   const dir = resolveT3DataDir(homeDir, env);
   const v2 = path.join(dir, "statev2.sqlite");
-  const v1 = path.join(dir, "state.sqlite");
-  return fs.existsSync(v2) ? [v2] : fs.existsSync(v1) ? [v1] : [v2, v1];
+  return [fs.existsSync(v2) ? v2 : path.join(dir, "state.sqlite")];
+}
+
+async function t3CodeDbPathsAsync({ homeDir = os.homedir(), env = process.env } = {}) {
+  const dir = resolveT3DataDir(homeDir, env);
+  const v2 = path.join(dir, "statev2.sqlite");
+  const hasV2 = await fs.promises.access(v2).then(() => true, () => false);
+  return [hasV2 ? v2 : path.join(dir, "state.sqlite")];
 }
 
 export const t3codeDriver = createSqliteDriver({
@@ -53,6 +59,7 @@ export const t3codeDriver = createSqliteDriver({
   },
   sqlite: {
     dbPaths: t3CodeDbPaths,
+    dbPathsAsync: t3CodeDbPathsAsync,
     sessions: t3CodeSessions,
     messages: t3CodeMessages,
     delegatedSids: t3CodeDelegatedSids,

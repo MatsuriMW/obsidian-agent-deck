@@ -16,7 +16,6 @@ import { Delegator } from "./delegation.js";
 import { AgentDeckView, VIEW_TYPE } from "./view.js";
 import { DashboardView, DASHBOARD_TYPE } from "./dashboard.js";
 import { AgentDeckSettingsTab } from "./settings.js";
-import { resolveDispatchFolder, sameFolder } from "./project-folders.js";
 import { createEditorExtension } from "./editor.js";
 import { keywordMarksExtension, keywordIconsExtension, keywordPostProcessor } from "./keyword-style.js";
 import { recordIconsExtension, recordIconsPostProcessor } from "./record-icons.js";
@@ -32,12 +31,11 @@ import { JournalOrganizer } from "./journal-organizer.js";
 import { AttentionTracker } from "./attention.js";
 import * as J from "./journal.js";
 import { mentionOptions, stripTaskMention, mentionSuggestions, taskMention } from "./task-mentions.js";
-import { Dreaming } from "./dream.js";
+import { Dreaming, registerDreamContextResolver } from "./dream.js";
 import { MEMORY_BOARD_TYPE, MemoryBoardView } from "./memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE, ProjectTaskBoardView, mountProjectTaskBoard } from "./project-task-board.js";
 import { journalSortExtension, renderJournalSortControls } from "./journal-sort-controls.js";
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./memory-graph-view.js";
-import { registerContextResolver } from "./harness.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
 import { registerTaskAgentSuggest } from "./mention-suggest.js";
 import { t } from "./i18n.js";
@@ -129,39 +127,7 @@ export default class AgentDeckPlugin extends Plugin {
     setJournalApiConsent((info) => this.confirmApiCall(info));
     this.dreaming = new Dreaming(this);
     // 派发时按任务与任务域挑出相关长期记忆；开关见设置 → Dreaming →「派发时注入相关记忆」。
-    this._offMemoryContext = registerContextResolver({
-      name: "dream-memory",
-      resolve: async (context) => {
-        const task = [context.block?.text || "", ...(context.contextLines || [])].join("\n");
-        const o = context.opts || {};
-        const dispatch = resolveDispatchFolder({
-          settings: this.settings,
-          explicitCwd: o.cwd || "",
-          explicitVault: Boolean(o.explicitVault),
-          explicitName: o.projectName || "",
-          agentCwd: this.settings?.delegate?.[o.agent]?.cwd || "",
-          vaultPath: this.vaultPath,
-          notePath: context.file?.path || "",
-          contextLines: context.contextLines || [],
-          blockText: context.block?.text || "",
-        });
-        const proj = o.memoryProjectName ?? (o.projectName || dispatch.projectName || "");
-        const isCodeProject = Boolean(
-          proj || (dispatch.folder && this.vaultPath && !sameFolder(dispatch.folder, this.vaultPath)),
-        );
-        const { section, staticSection, picked, staticPicked } = await this.dreaming.pickContext(task, {
-          projectName: proj,
-          isCodeProject,
-          refs: (context.refs || []).map((r) => r.target),
-          excludeIds: o.excludeMemoryIds || null,
-        });
-        const allPicked = [...(staticPicked || []), ...(picked || [])];
-        const allIds = [...new Set(allPicked.map((e) => e.id).filter(Boolean))];
-        return (staticSection || section)
-          ? { ...(staticSection ? { prefixSection: staticSection } : {}), ...(section ? { section } : {}), memoryIds: allIds }
-          : null;
-      },
-    });
+    this._offMemoryContext = registerDreamContextResolver(this);
     this.journalSync = new JournalSync(this);
     this.journalOrganizer = new JournalOrganizer(this);
     this.clientBridge = createClientBridge(this);
@@ -332,9 +298,7 @@ export default class AgentDeckPlugin extends Plugin {
     this.scanWorker?.dispose?.();
     this.menubar?.stop();
     this.clientBridge?.dispose?.();
-    for (const runner of this.delegator?.runners?.values?.() || []) {
-      try { if (runner.constructor && ["AcpRunner", "CodexDesktopRunner", "QoderRunner", "T3CodeRunner"].includes(runner.constructor.name)) runner.cancel(); } catch { /* already gone */ }
-    }
+    this.delegator?.dispose?.();
     // 面板不在这里 detach：固定在侧栏的位置要留着，重载 / 更新插件后原地回来
     try { this.ribbonEl?.remove(); } catch { /* gone */ }
     this.bus?.clear?.();

@@ -1,6 +1,5 @@
 // Shared BaseRunner lifecycle, CliProcessRunner, and local JSON-RPC ACP runner.
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { AGENTS, MODEL_CATALOG, truncate } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
@@ -11,11 +10,9 @@ import {
   findAgentBinary,
   resolveExecutableWithFallback,
 } from "./agent-binaries.js";
-import { expandHome, splitShellArgs, stripWinLongPrefix } from "./platform.js";
+import { expandPath as norm, splitShellArgs } from "./platform.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-
-const norm = (p) => expandHome(stripWinLongPrefix(p), os.homedir());
 
 export function resolveDshModel(id) {
   const m = MODEL_CATALOG.find((x) => x.agent === "dsh" && x.id === id);
@@ -111,6 +108,7 @@ export class BaseRunner {
     this.job = job;
     this.child = null;
     this.finished = false;
+    this.cancelOnUnload = false;
     this.timer = null;
     this.sessionTimer = null;
     this.pollTimer = null;
@@ -205,6 +203,11 @@ export class BaseRunner {
 
 // Shared lifecycle overrides for one-shot/streaming CLI runners.
 export class CliProcessRunner extends BaseRunner {
+  constructor(delegator, job) {
+    super(delegator, job);
+    this.cancelOnUnload = true;
+  }
+
   onCleanup() {
     this._killChild();
   }
@@ -222,6 +225,7 @@ export class CliProcessRunner extends BaseRunner {
 export class AcpRunner extends BaseRunner {
   constructor(delegator, job) {
     super(delegator, job);
+    this.cancelOnUnload = true;
     this.agent = job.agent || "dsh";
     this.label = AGENTS[this.agent]?.name || this.agent;
     this.buf = "";

@@ -44,6 +44,10 @@ export const workbuddyDriver = createAcpDriver(createJsonlDriver({
     discover: (opts = {}) => discoverJsonlFiles(workbuddySessionDirs(opts), { depth: 5 }),
     discoverAsync: (opts = {}) => discoverJsonlFilesAsync(workbuddySessionDirs(opts), { depth: 5 }),
   },
+  stream: {
+    roots: workbuddySessionDirs,
+    walkDepth: 5,
+  },
   parser: {
     parseSession: makeJsonlParser("workbuddy", ingestWorkbuddyLine),
   },

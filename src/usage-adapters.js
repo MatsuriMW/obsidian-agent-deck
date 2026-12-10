@@ -1,7 +1,6 @@
-// Agent Deck — non-JSONL session source adapters (SQLite, LevelDB, CLI stores).
+// Agent Deck — non-JSONL session source adapters (SQLite + driver.sessionBatch engine).
 
 import fs from "fs";
-import path from "path";
 import os from "os";
 import { dayKey } from "./constants.js";
 import { historyScopeToken } from "./history-scope.js";
@@ -11,28 +10,17 @@ import {
   DELEGATING_SQLITE_AGENTS,
   delegatedSidsFor,
 } from "./desktop-sessions.js";
-import { teleAgentDatabases } from "./adapters/teleagent.js";
-import { cindyDatabases } from "./adapters/cindy-sessions.js";
-import { orcaDatabases } from "./adapters/orca-sessions.js";
 import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
-import { discoverGrokBotStorage, parseGrokBotTranscript } from "./adapters/grok-bot-sessions.js";
-import { discoverMuseConversations, parseMuseConversation } from "./adapters/muse-sessions.js";
-import { discoverKimiCodeSessionsAsync, parseKimiCodeSession } from "./adapters/kimicode-sessions.js";
-import { discoverDoubaoWorkConversationsAsync } from "./adapters/doubaowork-sessions.js";
-import { discoverGeminiCliSessionsAsync, parseGeminiCliSession } from "./adapters/gemini-cli-sessions.js";
-import { discoverChatCutSessionsAsync, parseChatCutChatAsync } from "./adapters/chatcut-sessions.js";
-import { hermesDbPaths, hermesDbPathsAsync } from "./drivers/hermes.js";
-import { isPlaceholderClientTitle, norm, qoderDesktopDbPaths } from "./session-paths.js";
+import { getDriver, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
+import { resolveMinimaxHome } from "./drivers/minimax.js";
+import { qwenHomeDir } from "./drivers/qwenwork.js";
+import { isPlaceholderClientTitle } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
 import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";
 
-export { discoverCustomSqliteDbs };
-
-export {
-  t3CodeDataDir,
-};
+export { discoverCustomSqliteDbs, t3CodeDataDir };
 export {
   parseAntigravityAnnotation,
   readAntigravityWorkspaceRoots,
@@ -49,16 +37,8 @@ export {
 const fsp = fs.promises;
 const home = () => os.homedir();
 
-export const qwenWorkHome = () => (process.env.QWENWORK_HOME ? norm(process.env.QWENWORK_HOME) : path.join(home(), ".qwenworkcn"));
-
-export const minimaxHome = () => {
-  if (process.env.MINIMAX_DATA_DIR) return norm(process.env.MINIMAX_DATA_DIR);
-  if (process.env.MAVIS_DATA_DIR) return norm(process.env.MAVIS_DATA_DIR);
-  const def = path.join(home(), ".minimax");
-  if (fs.existsSync(def)) return def;
-  const legacy = path.join(home(), ".mavis");
-  return fs.existsSync(legacy) ? legacy : def;
-};
+export const qwenWorkHome = () => qwenHomeDir(home(), process.env);
+export const minimaxHome = () => resolveMinimaxHome(home(), process.env);
 
 function pruneAgentSessions(usage, agent, keep, touched) {
   for (const [fileKey, fc] of [...usage.files]) {
@@ -199,72 +179,39 @@ function commitParsedSession(usage, fc, { previous, key, sid, clientTitle = fals
   }
 }
 
-function appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs, customDbs, remoteDbs }) {
-  const dbs = [
-    [path.join(home(), ".local/share/opencode/opencode.db"), "opencode"],
-    ...qoderDesktopDbPaths().map((db) => [db, "qoder"]),
-    ...hermesDbs.map((db) => [db, "hermes"]),
-    [path.join(minimaxHome(), "v2/sqlite/runtime-state.sqlite"), "minimax"],
-    [t3Db, "t3code"],
-    ...qwenDbs.map((db) => [db, "qwenwork"]),
-    ...teleAgentDatabases().map((db) => [db, "teleagent"]),
-    ...cindyDatabases().map((db) => [db, "cindy"]),
-    ...orcaDatabases().map((db) => [db, "orca"]),
-    ...customDbs,
-    ...remoteDbs,
-  ];
+export function desktopDatabases(settings = null) {
+  const ctx = { homeDir: home(), platform: process.platform, env: process.env };
+  const dbs = [];
+  for (const driver of listSqliteDrivers()) {
+    for (const db of driver.sqlite.dbPaths(ctx) || []) dbs.push([db, driver.id]);
+  }
+  for (const entry of listCustomTrackingAgents(settings)) {
+    if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
+    for (const db of discoverCustomSqliteDbs(resolveCustomTrackingPath(entry))) dbs.push([db, entry.id]);
+  }
+  for (const pair of remoteHostDatabases(settings)) {
+    if (fs.existsSync(pair[0])) dbs.push(pair);
+  }
   return dbs;
 }
 
-export function desktopDatabases(settings = null) {
-  const t3Dir = t3CodeDataDir();
-  const t3V2 = path.join(t3Dir, "statev2.sqlite");
-  const t3Db = fs.existsSync(t3V2) ? t3V2 : path.join(t3Dir, "state.sqlite");
-  const qwenDbs = [];
-  const qwenHarness = path.join(qwenWorkHome(), ".harness");
-  try {
-    for (const e of fs.readdirSync(qwenHarness, { withFileTypes: true })) {
-      if (!e.isDirectory()) continue;
-      const db = path.join(qwenHarness, e.name, "qwenwork", "qwenwork.db");
-      if (fs.existsSync(db)) qwenDbs.push(db);
-    }
-  } catch { /* older version has no .harness directory */ }
-  const customDbs = [];
-  for (const entry of listCustomTrackingAgents(settings)) {
-    if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
-    for (const db of discoverCustomSqliteDbs(resolveCustomTrackingPath(entry))) customDbs.push([db, entry.id]);
-  }
-  const remoteDbs = remoteHostDatabases(settings).filter(([db]) => fs.existsSync(db));
-  return appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs: hermesDbPaths(), customDbs, remoteDbs });
-}
-
 export async function desktopDatabasesAsync(settings = null) {
-  const t3Dir = t3CodeDataDir();
-  const t3V2 = path.join(t3Dir, "statev2.sqlite");
-  const [hasT3V2, hermesDbs] = await Promise.all([
-    fsp.access(t3V2).then(() => true, () => false),
-    hermesDbPathsAsync(),
-  ]);
-  const t3Db = hasT3V2 ? t3V2 : path.join(t3Dir, "state.sqlite");
-  const qwenDbs = [];
-  const qwenHarness = path.join(qwenWorkHome(), ".harness");
-  try {
-    for (const e of await fsp.readdir(qwenHarness, { withFileTypes: true })) {
-      if (!e.isDirectory()) continue;
-      const db = path.join(qwenHarness, e.name, "qwenwork", "qwenwork.db");
-      if (await fsp.access(db).then(() => true, () => false)) qwenDbs.push(db);
-    }
-  } catch { /* older version has no .harness directory */ }
-  const customDbs = [];
+  const ctx = { homeDir: home(), platform: process.platform, env: process.env };
+  const driverGroups = await Promise.all(listSqliteDrivers().map(async (driver) => {
+    const list = typeof driver.sqlite.dbPathsAsync === "function"
+      ? await driver.sqlite.dbPathsAsync(ctx)
+      : (driver.sqlite.dbPaths(ctx) || []);
+    return list.map((db) => [db, driver.id]);
+  }));
+  const dbs = driverGroups.flat();
   for (const entry of listCustomTrackingAgents(settings)) {
     if (entry.enabled === false || !isCustomTrackingFormatSqlite(entry.format)) continue;
-    for (const db of await discoverCustomSqliteDbsAsync(resolveCustomTrackingPath(entry))) customDbs.push([db, entry.id]);
+    for (const db of await discoverCustomSqliteDbsAsync(resolveCustomTrackingPath(entry))) dbs.push([db, entry.id]);
   }
-  const remoteDbs = [];
   for (const [db, agent] of remoteHostDatabases(settings)) {
-    if (await fsp.access(db).then(() => true, () => false)) remoteDbs.push([db, agent]);
+    if (await fsp.access(db).then(() => true, () => false)) dbs.push([db, agent]);
   }
-  return appendDesktopDbEntries({ t3Db, qwenDbs, hermesDbs, customDbs, remoteDbs });
+  return dbs;
 }
 
 export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent, strictSince, touched }) {
@@ -295,9 +242,6 @@ export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent,
       }
     }
     try {
-      // Periodic scans only ask for rows changed since the last scan (older rows are
-      // dropped by stale()); a first, forced or backfill scan (since = 0) asks for
-      // the agent's whole history scope.
       const dbFloor = strictSince ? floor : (since || usage.historyFloor(agent, { desktopDb: true }));
       const trackedSids = new Set();
       for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
@@ -486,270 +430,59 @@ function isAdapterCacheHit(previous, size, mtime, scope) {
   return Boolean(previous && previous.size === size && previous.mtime === mtime && previous.offset === scope);
 }
 
-export async function readGrokBotSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "grokbot") return;
-  const rawTracked = usage.enabled("grokbot") && Array.isArray(usage.settings.grokBotTrackedBotIds)
-    ? usage.settings.grokBotTrackedBotIds.map((x) => String(x || "").trim()).filter(Boolean)
-    : [];
-  const tracked = new Set(rawTracked);
-  if (!tracked.size) {
-    pruneAgentSessions(usage, "grokbot", tracked, touched);
+export async function runSessionBatchDriver(usage, driver, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
+  if (!driver?.sessionBatch?.scan) return;
+  const agent = driver.id;
+  if (onlyAgent && onlyAgent !== agent) return;
+  const settings = usage.settings || {};
+  const enabled = Boolean(usage.enabled(agent));
+  const tracked = typeof driver.sessionBatch.resolveTracked === "function"
+    ? driver.sessionBatch.resolveTracked(settings, enabled)
+    : null;
+  if (!enabled || (tracked && !tracked.size)) {
+    pruneAgentSessions(usage, agent, new Set(), touched);
     return;
   }
-  const storage = discoverGrokBotStorage(
-    usage.settings.grokBotPersistenceDir
-      ? { persistenceDir: usage.settings.grokBotPersistenceDir }
-      : { homeDir: home() },
-  );
-  const activeTracked = new Set();
-  const scope = historyScope(usage, "grokbot");
-
-  for (const bot of storage.bots) {
-    if (!tracked.has(bot.id) || !bot.transcriptPath) continue;
-    let st;
-    try { st = await fsp.stat(bot.transcriptPath); } catch { continue; }
-    activeTracked.add(bot.id);
-    const key = `${bot.transcriptPath}#${bot.id}`;
-    const previous = usage.files.get(key);
-    const awaiting = !!bot.awaitingUserResponse;
-    if (isAdapterCacheHit(previous, st.size, st.mtimeMs, scope) && previous.metaRead === awaiting && previous.titles?.get(bot.id) === bot.name) continue;
-    let rawText;
-    try { rawText = await fsp.readFile(bot.transcriptPath, "utf8"); } catch { continue; }
-    const parsed = parseGrokBotTranscript(rawText, bot);
-    if (!parsed) continue;
-    ingestAndCommitParsedSession(usage, {
-      key, agent: "grokbot", sid: bot.id, previous, touched, floor, strictSince,
-      size: st.size, mtime: st.mtimeMs, scope, metaRead: awaiting,
-      fcTitle: bot.name, title: bot.name, clientTitle: Boolean(bot.name),
-      entries: parsed.entries,
-      fallbackText: bot.description || bot.lastPreview || "",
-      onLive: (live) => { live.state = parsed.state; live.step = parsed.step; },
-    });
-  }
-  pruneAgentSessions(usage, "grokbot", activeTracked, touched);
-}
-
-export async function readMuseSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "muse") return;
-  const maxTracked = Math.max(1, Math.min(20, Number(usage.settings.museMaxTracked) || 5));
-  const configuredIds = Array.isArray(usage.settings.museTrackedIds) ? usage.settings.museTrackedIds : ["hatch-main"];
-  const tracked = new Set(
-    usage.enabled("muse") ? [...new Set(configuredIds.map((x) => String(x || "").trim()).filter(Boolean))].slice(0, maxTracked) : [],
-  );
-  if (!tracked.size) {
-    pruneAgentSessions(usage, "muse", tracked, touched);
-    return;
-  }
-  const storage = discoverMuseConversations(usage.settings.museCacheDir ? { cacheDir: usage.settings.museCacheDir } : { homeDir: home() });
+  const baseToken = historyScope(usage, agent);
+  const scope = typeof driver.sessionBatch.resolveScope === "function"
+    ? driver.sessionBatch.resolveScope(baseToken, settings)
+    : baseToken;
   const activeIds = new Set();
-  const trackProactive = usage.settings.museTrackProactive === true;
-  const token = historyScope(usage, "muse");
-  const baseScope = token === -1 ? 0 : token;
-  const scope = trackProactive ? -(baseScope + 1) : (baseScope + 1);
 
-  for (const conv of storage.conversations) {
-    if (!tracked.has(conv.id)) continue;
-    let st;
-    try { st = await fsp.stat(conv.filePath); } catch { continue; }
-    const sid = conv.id;
-    activeIds.add(sid);
-    const key = `${conv.filePath}#${sid}`;
-    const previous = usage.files.get(key);
-    if (isAdapterCacheHit(previous, st.size, st.mtimeMs, scope)) continue;
-    let rawText;
-    try { rawText = await fsp.readFile(conv.filePath, "utf8"); } catch { continue; }
-    const parsed = parseMuseConversation(rawText, conv);
-    if (!parsed) continue;
-    const visibleEntries = trackProactive ? parsed.entries : parsed.entries.filter((e) => !e.isProactive);
-    const lastParsed = parsed.entries[parsed.entries.length - 1];
-    ingestAndCommitParsedSession(usage, {
-      key, agent: "muse", sid, previous, touched, floor, strictSince,
-      size: st.size, mtime: st.mtimeMs, scope,
-      fcTitle: parsed.title, title: parsed.title, clientTitle: Boolean(parsed.title),
-      entries: visibleEntries,
-      onLive: (live) => {
-        if (trackProactive || !lastParsed?.isProactive) {
-          live.state = parsed.state;
-          live.step = parsed.step;
-        }
-      },
-    });
-  }
-  pruneAgentSessions(usage, "muse", activeIds, touched);
+  await driver.sessionBatch.scan({
+    usage,
+    settings,
+    homeDir: home(),
+    floor,
+    strictSince,
+    touched,
+    scope,
+    tracked,
+    activeIds,
+    statFile: (p) => fsp.stat(p),
+    readTextFile: (p) => fsp.readFile(p, "utf8"),
+    isCacheHit: isAdapterCacheHit,
+    ingestSession: (spec) => ingestAndCommitParsedSession(usage, { agent, touched, floor, strictSince, scope, ...spec }),
+    createFc: (spec) => createAdapterFc({ agent, scope, touched, ...spec }),
+    commitSession: (fc, spec) => commitParsedSession(usage, fc, spec),
+    buildMeta: buildAdapterMeta,
+    remoteKimiCodeDirGroups,
+    remoteGeminiDirs,
+    resolveRemoteHostForPath,
+  });
+
+  pruneAgentSessions(usage, agent, activeIds, touched);
 }
 
-export async function readKimiCodeSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "kimicode") return;
-  if (!usage.enabled("kimicode")) {
-    pruneAgentSessions(usage, "kimicode", new Set(), touched);
-    return;
+export async function readBatchSessionDrivers(usage, opts = {}) {
+  for (const driver of listSessionBatchDrivers()) {
+    await runSessionBatchDriver(usage, driver, opts);
   }
-  const { sessions: localSessions } = await discoverKimiCodeSessionsAsync({ homeDir: home() });
-  const remoteGroups = await Promise.all(
-    remoteKimiCodeDirGroups(usage.settings).map((baseDirs) => discoverKimiCodeSessionsAsync({ baseDirs })),
-  );
-  const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
-  const activeIds = new Set();
-  const scope = historyScope(usage, "kimicode");
-
-  for (const sess of sessions) {
-    const sid = sess.id;
-    activeIds.add(sid);
-    const isArchived = Boolean(sess.meta?.archived || sess.meta?.archivedAt);
-    if (isArchived) usage.archived.add(sid);
-    else usage.archived.delete(sid);
-    const prevMeta = usage.meta.get(sid);
-    if (prevMeta) prevMeta.archived = isArchived;
-    const key = `${sess.wirePath || sess.metaPath}#${sid}`;
-    const remoteHost = resolveRemoteHostForPath(sess.wirePath || sess.metaPath, usage.settings);
-    const previous = usage.files.get(key);
-    if (isAdapterCacheHit(previous, sess.size, sess.mtimeMs, scope)) continue;
-    let wireText = "";
-    if (sess.wirePath) {
-      try { wireText = await fsp.readFile(sess.wirePath, "utf8"); } catch { /* empty */ }
-    }
-    const parsed = parseKimiCodeSession(wireText, sess.meta || {}, sess);
-    if (!parsed.lastAt) continue;
-    ingestAndCommitParsedSession(usage, {
-      key, agent: "kimicode", sid, previous, touched, floor, strictSince,
-      size: sess.size, mtime: sess.mtimeMs, scope,
-      cwd: parsed.cwd || "", app: sess.app || "desktop", model: parsed.model || "",
-      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
-      remoteHost, defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
-      fallbackModel: parsed.model || "", isAssistantFinished: (e) => !e.streaming,
-      startedAt: parsed.startedAt, archived: parsed.archived,
-      onLive: (live) => {
-        live.state = parsed.state;
-        live.step = parsed.lastStep || "";
-        if (parsed.archived) usage.archived.add(sid);
-        else usage.archived.delete(sid);
-      },
-    });
-  }
-  pruneAgentSessions(usage, "kimicode", activeIds, touched);
 }
 
-export async function readDoubaoWorkSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "doubaowork") return;
-  if (!usage.enabled("doubaowork")) {
-    pruneAgentSessions(usage, "doubaowork", new Set(), touched);
-    return;
-  }
-  const storage = await discoverDoubaoWorkConversationsAsync({ homeDir: home() });
-  const activeIds = new Set();
-  const scope = historyScope(usage, "doubaowork");
-
-  for (const conv of storage.conversations) {
-    const sid = conv.id;
-    const at = conv.lastAt || conv.startedAt;
-    if (!at) continue;
-    if (strictSince && at < floor) continue;
-    const convDir = conv.filePath ? path.dirname(conv.filePath) : storage.indexedDbDir;
-    const key = `${convDir}#${sid}`;
-    const previous = usage.files.get(key);
-    if (usage.stale("doubaowork", at) && !previous?.days.has(dayKey(at, usage.cfg))) continue;
-    activeIds.add(sid);
-    if (isAdapterCacheHit(previous, storage.size, storage.mtimeMs, scope)) continue;
-
-    const fc = createAdapterFc({
-      key, agent: "doubaowork", sid, size: storage.size, scope, mtime: storage.mtimeMs,
-      title: conv.hasClientTitle ? conv.title : "", previous, touched,
-    });
-    const { s } = usage.touchSess(fc, touched, conv.startedAt || at, sid, "", "desktop");
-    if (at !== conv.startedAt) usage.touchSess(fc, touched, at, sid, "", "desktop");
-    s.text = conv.title;
-    const v = usage.liveOf(fc, sid, at);
-    v.cwd = "";
-    v.app = "desktop";
-    v.title = conv.title;
-    v.state = "wait";
-    v.step = "";
-    commitParsedSession(usage, fc, {
-      previous, key, sid, clientTitle: conv.hasClientTitle, title: conv.title,
-      meta: buildAdapterMeta(fc, {
-        title: conv.title, clientTitle: conv.hasClientTitle, text: conv.title, startedAt: conv.startedAt || at,
-      }),
-    });
-  }
-  pruneAgentSessions(usage, "doubaowork", activeIds, touched);
-}
-
-export async function readGeminiCliSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "gemini") return;
-  if (!usage.enabled("gemini")) {
-    pruneAgentSessions(usage, "gemini", new Set(), touched);
-    return;
-  }
-  const { sessions: localSessions } = await discoverGeminiCliSessionsAsync({ homeDir: home() });
-  const remoteGroups = await Promise.all(
-    remoteGeminiDirs(usage.settings).map((baseDir) => discoverGeminiCliSessionsAsync({ baseDir })),
-  );
-  const sessions = [...localSessions, ...remoteGroups.flatMap((g) => g.sessions || [])];
-  const activeIds = new Set();
-  const scope = historyScope(usage, "gemini");
-
-  for (const sess of sessions) {
-    const quickStale = usage.stale("gemini", sess.mtimeMs);
-    const prevByPath = [...usage.files.values()].find((f) => f.agent === "gemini" && f.path.startsWith(`${sess.filePath}#`));
-    if (quickStale && !prevByPath) continue;
-    if (isAdapterCacheHit(prevByPath, sess.size, sess.mtimeMs, scope)) {
-      activeIds.add(prevByPath.sid);
-      continue;
-    }
-    let rawText;
-    try { rawText = await fsp.readFile(sess.filePath, "utf8"); } catch { continue; }
-    const parsed = parseGeminiCliSession(rawText, sess);
-    if (!parsed || !parsed.lastAt) continue;
-    const sid = parsed.id;
-    activeIds.add(sid);
-    const key = `${sess.filePath}#${sid}`;
-    const remoteHost = resolveRemoteHostForPath(sess.filePath, usage.settings);
-    ingestAndCommitParsedSession(usage, {
-      key, agent: "gemini", sid, previous: usage.files.get(key), touched, floor, strictSince,
-      size: sess.size, mtime: sess.mtimeMs, scope,
-      cwd: parsed.cwd || "", app: "cli", model: parsed.model || "",
-      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
-      remoteHost, defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
-      fallbackModel: parsed.model || "", isAssistantFinished: () => true,
-      startedAt: parsed.startedAt,
-      onLive: (live) => { live.state = parsed.state; live.err = parsed.err || ""; live.step = parsed.lastStep || ""; },
-    });
-  }
-  pruneAgentSessions(usage, "gemini", activeIds, touched);
-}
-
-export async function readChatCutSessions(usage, { floor = 0, onlyAgent = "", strictSince = false, touched = new Set() } = {}) {
-  if (onlyAgent && onlyAgent !== "chatcut") return;
-  if (!usage.enabled("chatcut")) {
-    pruneAgentSessions(usage, "chatcut", new Set(), touched);
-    return;
-  }
-  const { sessions } = await discoverChatCutSessionsAsync({ homeDir: home() });
-  const activeIds = new Set();
-  const scope = historyScope(usage, "chatcut");
-
-  for (const sess of sessions) {
-    const key = `${sess.chatDir}#${sess.id}`;
-    const previous = usage.files.get(key);
-    if (usage.stale("chatcut", sess.mtimeMs) && !previous) continue;
-    if (isAdapterCacheHit(previous, sess.size, sess.mtimeMs, scope)) {
-      activeIds.add(sess.id);
-      continue;
-    }
-    const parsed = await parseChatCutChatAsync(sess);
-    if (!parsed || !parsed.lastAt) continue;
-    const sid = parsed.id;
-    activeIds.add(sid);
-    ingestAndCommitParsedSession(usage, {
-      key, agent: "chatcut", sid, previous, touched, floor, strictSince,
-      size: sess.size, mtime: sess.mtimeMs, scope,
-      app: "desktop", model: parsed.model || "",
-      fcTitle: parsed.hasClientTitle ? parsed.title : "", title: parsed.title, clientTitle: parsed.hasClientTitle,
-      defaultAt: parsed.lastAt, entries: parsed.entries, usages: parsed.usages,
-      fallbackModel: parsed.model || "", isAssistantFinished: (e) => !e.streaming,
-      startedAt: parsed.startedAt,
-      onLive: (live) => { live.state = parsed.state; live.err = parsed.err || ""; live.step = parsed.lastStep || ""; },
-    });
-  }
-  pruneAgentSessions(usage, "chatcut", activeIds, touched);
-}
+export const readGrokBotSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("grokbot"), opts);
+export const readMuseSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("muse"), opts);
+export const readKimiCodeSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("kimicode"), opts);
+export const readDoubaoWorkSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("doubaowork"), opts);
+export const readGeminiCliSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("gemini"), opts);
+export const readChatCutSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("chatcut"), opts);

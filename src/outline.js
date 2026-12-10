@@ -177,13 +177,59 @@ export function frontmatterEnd(lines, { requireClosed = false, requireKey = fals
 export function unYamlStr(value) {
   const text = String(value ?? "").trim();
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
-    return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
+    try { return JSON.parse(text); }
+    catch { return text.slice(1, -1).replace(/\\(["\\])/g, "$1"); }
   }
   if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
     return text.slice(1, -1).replace(/''/g, "'");
   }
   return text;
 }
+
+/** Quote a value as a double-quoted YAML scalar string. */
+export function yamlStr(value) {
+  return JSON.stringify(String(value ?? "")).replace(/[\u007f-\u009f\u2028\u2029\ufffe\uffff]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** Decode a URI component, returning the original string on malformed percent sequences. */
+export function safeDecodeUri(raw) {
+  try { return decodeURIComponent(raw); } catch { return raw; }
+}
+
+export const BLOCK_ID_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
+export function blockIdOf(line) {
+  const m = BLOCK_ID_RE.exec(String(line || ""));
+  return m ? m[1] : "";
+}
+export function stripBlockId(s) {
+  return String(s || "").replace(BLOCK_ID_RE, "").trimEnd();
+}
+
+export const PIN_MARKER = "<!-- ad-pin -->";
+export const PIN_MARKER_RE = /(?:^|[ \t]+)<!--\s*ad-pin\s*-->/i;
+export const PIN_MARKER_STRIP_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
+export function hasPinMarker(line) { return PIN_MARKER_RE.test(String(line || "")); }
+export function stripPinMarker(line) {
+  return String(line || "").replace(PIN_MARKER_STRIP_RE, " ").replace(/[ \t]+(\^[A-Za-z0-9-]+\s*)$/, " $1").trimEnd();
+}
+export function togglePinMarker(line) {
+  const s = String(line || "");
+  if (hasPinMarker(s)) return stripPinMarker(s);
+  const m = BLOCK_ID_RE.exec(s);
+  return m ? `${s.slice(0, m.index).trimEnd()} ${PIN_MARKER} ^${m[1]}` : `${s.trimEnd()} ${PIN_MARKER}`;
+}
+
+export const RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
+export const RECORD_PROVENANCE_LINE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->[ \t]*\r?$/;
+export const RECORD_PROVENANCE_TEST_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/;
+export const HIDDEN_AD_COMMENT_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+|pin) -->/g;
+
+export const LAYOUT_MARKER_TOKEN_RE = /(<!-- agent-deck:(?:layout:(?:start|end)|section:(?:done|active|todo|notes):(?:heading|plain|end)) -->)/g;
+export const LAYOUT_MARKER_EXACT_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|section:(?:done|active|todo|notes):(?:heading|plain|end)) -->$/;
+export const LAYOUT_MARKER_LOOSE_RE = /^\s*<!--\s*agent-deck:(?:layout|section):[^>]+-->\s*$/i;
+export const JOURNAL_PROJECT_MARKER = "<!-- ad-journal-project -->";
+export const JOURNAL_PROJECT_HEADING_RE = new RegExp(`^(### .+?) ${JOURNAL_PROJECT_MARKER}[ \\t]*$`);
 
 /** Split raw Markdown text into normalized frontmatter and body line slices without altering original content. */
 export function sliceFrontmatter(raw) {

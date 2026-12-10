@@ -8,6 +8,7 @@ import path from "path";
 import os from "os";
 import { cleanUserPrompt } from "../prompt-text.js";
 import { querySqliteRows } from "../sqlite.js";
+import { quote as sqlQuote } from "./sqlite-session-helpers.js";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
@@ -273,8 +274,6 @@ export function isCursorRunning({ platform = process.platform, exec } = {}) {
 }
 
 // ----- DB metadata enrichment for Hook-discovered sessions ONLY -----
-
-const sqlQuote = (s) => `'${String(s || "").replaceAll("'", "''")}'`;
 
 export async function readCursorDbMeta(sids, { homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
   const list = [...new Set((sids || []).filter(Boolean))];

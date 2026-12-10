@@ -60,6 +60,11 @@ export const qoderDriver = createSqliteDriver({
       ],
     }),
   },
+  stream: {
+    roots: ({ homeDir = os.homedir() } = {}) => [path.join(homeDir, ".qoder", "projects")],
+    walkDepth: 5,
+    dedupeSqliteSid: true,
+  },
   sqlite: {
     dbPaths: qoderDesktopDbPaths,
     sessions: qoderSessions,

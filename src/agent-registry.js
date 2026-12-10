@@ -56,6 +56,7 @@ const CAPABILITIES = new Map([
     cliSessionMode: "app",
     desktopHintKind: "paste",
     deckLinkTransports: ["cli", "acp"],
+    openJobViaClientSession: true,
     supportsTaskTodo: true,
   }],
   // TeleAgent 没有 CLI / ACP：拖任务过去只做「复制 + 唤起客户端」，会话靠文本前缀认领。
@@ -216,6 +217,7 @@ const CAPABILITIES = new Map([
     reactivateRequiresArchivedDone: true,
     allowTitleFallbackOnNoProject: true,
     skipCrossDayOrigin: true,
+    noLocalTokenUsage: true,
   }],
   ["t3code", {
     delegate: true,
@@ -243,6 +245,7 @@ const CAPABILITIES = new Map([
   ["muse", {
     desktopUsesHandoff: true,
     desktopApp: { bundle: "com.meta.endo", url: "hatch://" },
+    noLocalTokenUsage: true,
   }],
   ["kimicode", {
     delegate: true,
@@ -264,6 +267,7 @@ const CAPABILITIES = new Map([
   ["doubaowork", {
     desktopUsesHandoff: true,
     desktopApp: { bundle: "com.work.pc.doubao", url: "doubaowork://" },
+    noLocalTokenUsage: true,
   }],
   ["gemini", {
     delegate: true,
@@ -322,6 +326,9 @@ export function getAgentCapability(id) {
     modelCatalog: false,
     autoOpenDesktopOnDone: false,
     waitDesktopUntilDone: false,
+    openJobViaClientSession: false,
+    supportsTaskTodo: false,
+    noLocalTokenUsage: false,
     sessionLinkScheme: meta.deep || id,
     ...base,
   };

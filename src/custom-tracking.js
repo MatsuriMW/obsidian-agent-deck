@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import os from "node:os";
-import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS } from "./constants.js";
+import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { agentDeckHomeDir, expandHome, normalizeFsPath, unquoteWinPath } from "./platform.js";
 
@@ -16,10 +16,8 @@ export const CUSTOM_TRACKING_FORMATS = Object.freeze([
 ]);
 
 const FORMAT_SET = new Set(CUSTOM_TRACKING_FORMATS);
-const BUILTIN_SET = new Set(BUILTIN_AGENT_IDS);
 const REGISTERED_TRACKING_IDS = new Set();
 
-const CUSTOM_ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
 
 export function isCustomTrackingFormatJsonl(format) {
@@ -32,8 +30,8 @@ export function isCustomTrackingFormatSqlite(format) {
 
 export function normalizeCustomTrackingId(raw, { reservedIds = null } = {}) {
   const id = String(raw || "").trim().toLowerCase();
-  if (!CUSTOM_ID_RE.test(id)) return "";
-  if (BUILTIN_SET.has(id)) return "";
+  if (!CUSTOM_AGENT_ID_RE.test(id)) return "";
+  if (BUILTIN_AGENT_SET.has(id)) return "";
   if (AGENTS[id]?.customAcp) return "";
   if (reservedIds && reservedIds.has(id)) return "";
   return id;

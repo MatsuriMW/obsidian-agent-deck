@@ -1,12 +1,10 @@
 // Agent Deck — persisted daily usage store (`usage.json`).
 
 import fs from "fs";
-import { randomUUID } from "crypto";
 import { dayKey, dayKeyToday } from "./constants.js";
-import { renameWithRetrySync, writeAtomicSync } from "./platform.js";
+import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
 
 const fsp = fs.promises;
-const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
 
 // Bump when the shape of summary() changes (labels, buckets, fields). The stored
 // day summaries are then recomputed from the parse cache instead of staying on

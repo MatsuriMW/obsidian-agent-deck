@@ -1,7 +1,8 @@
 // 记忆看板：直接渲染记忆目录（一个文件一条），按 state 分列，支持筛选与一键确认/拒绝。
 // 卡片身份是文件路径 + 块号，状态变更写回该文件的 frontmatter，不经过任何中间副本。
 import { ItemView } from "obsidian";
-import { MEMORY_KINDS, readDroppedBrowserFiles } from "./memory-store.js";
+import { MEMORY_KINDS } from "./memory-store.js";
+import { readDroppedBrowserFiles } from "./memory-import-parser.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

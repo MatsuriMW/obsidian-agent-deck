@@ -1,7 +1,7 @@
 // Staged queue ("待派发任务") strip, ambient group, and batch dispatch modal.
 
 import { Modal } from "obsidian";
-import { AGENTS, AGENT_ORDER, truncate } from "./constants.js";
+import { AGENTS, AGENT_ORDER, agentShortLabel, truncate } from "./constants.js";
 import { agentIcon, setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -54,7 +54,7 @@ export function renderRecentToolbar(recSec, {
   });
   agentSel.createEl("option", { value: "all", text: t("全部 Agent") });
   for (const id of agentIds) {
-    const label = id === "qwenwork" ? t("千问办公") : id === "doubaowork" ? t("豆包工作") : (AGENTS[id]?.short || id);
+    const label = agentShortLabel(id);
     const count = agentCounts.get(id) || 0;
     const opt = agentSel.createEl("option", { value: id, text: count > 0 ? `${label} (${count})` : label });
     if (filter === id) opt.selected = true;

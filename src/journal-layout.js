@@ -1,4 +1,5 @@
 import { fencedLines } from './journal.js';
+import { LAYOUT_MARKER_EXACT_RE, LAYOUT_MARKER_TOKEN_RE } from './outline.js';
 import { t, currentLanguage } from './i18n.js';
 
 export const JOURNAL_LAYOUT_DEFAULT = { order: ['active', 'todo', 'done'], titles: { active: '正在做', todo: '还要做', done: '已完成' } };
@@ -6,8 +7,8 @@ export const JOURNAL_LAYOUT_INCOMPLETE = 'JOURNAL_LAYOUT_INCOMPLETE';
 const START = '<!-- agent-deck:layout:start -->';
 const END = '<!-- agent-deck:layout:end -->';
 const KEYS = JOURNAL_LAYOUT_DEFAULT.order;
-const MARKER_TOKEN_RE = /(<!-- agent-deck:(?:layout:(?:start|end)|section:(?:done|active|todo|notes):(?:heading|plain|end)) -->)/g;
-const MARKER_LINE_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|section:(?:done|active|todo|notes):(?:heading|plain|end)) -->$/;
+const MARKER_TOKEN_RE = LAYOUT_MARKER_TOKEN_RE;
+const MARKER_LINE_RE = LAYOUT_MARKER_EXACT_RE;
 const SECTION_OPEN_RE = /^<!-- agent-deck:section:(done|active|todo|notes):(heading|plain) -->$/;
 
 export function isJournalLayoutIncompleteError(err) {

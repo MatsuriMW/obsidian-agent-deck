@@ -4,6 +4,8 @@ import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, DEFAULT_RECORD_RULES, resolveRecordRules, fmtTok, journalPath, detectJournalFormat,
 } from "../constants.js";
+import { hasAgentCapability } from "../agent-registry.js";
+import { DELEGATING_SQLITE_AGENTS } from "../desktop-sessions.js";
 import { changeLogDetail } from "../log-detail.js";
 import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "../journal-layout.js";
 import { archivePath } from "../journal-archive.js";
@@ -223,7 +225,7 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
   const sessions = [...p.usage.meta.values()].filter((x) => x.agent === id && !p.usage.delegatedOwnerOf?.(x.sid, x.agent));
   const stats = card.createDiv({ cls: "ad-set-agent__meta" });
   const sessCountEl = stats.createSpan({ text: t("{n} 个会话", { n: sessions.length }) });
-  stats.createSpan({ text: id === "grokbot" || id === "muse" || id === "doubaowork" ? t("用量未提供") : fmtTok(sessions.reduce((n, x) => n + (x.out || 0), 0)) + " tok" });
+  stats.createSpan({ text: hasAgentCapability(id, "noLocalTokenUsage") ? t("用量未提供") : fmtTok(sessions.reduce((n, x) => n + (x.out || 0), 0)) + " tok" });
   const stateText = primary
     ? t("主力")
     : enabled
@@ -233,7 +235,7 @@ export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detec
   if (enabled) renderHistoryScopeSelect(card, p, id);
   if (id === "grokbot" && enabled) tab.renderGrokBotPicker(card, sessCountEl, s, p);
   if (id === "muse" && enabled) tab.renderMusePicker(card, sessCountEl, s, p);
-  if (enabled && (id === "t3code" || id === "cindy" || id === "orca")) {
+  if (enabled && DELEGATING_SQLITE_AGENTS.includes(id)) {
     let dedupCount = 0;
     for (const owners of p.usage?.delegatedOwners?.values?.() || []) {
       if (owners?.has?.(id)) dedupCount++;

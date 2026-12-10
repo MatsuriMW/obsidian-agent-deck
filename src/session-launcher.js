@@ -10,7 +10,7 @@ import {
 } from "./agent-registry.js";
 import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.js";
 import { openTerminal, focusCliSession } from "./terminals.js";
-import { stripWinLongPrefix } from "./project-folders.js";
+import { shellQuote, stripWinLongPrefix } from "./platform.js";
 import {
   findAgentBinary,
   findHermesCliBinary,
@@ -20,9 +20,8 @@ import {
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink };
+export { AGENT_APPS, isCliSession, isCodexDesktop, sessionDeepLink, shellQuote };
 
-export const shellQuote = (s) => "'" + String(s).replace(/'/g, "'\"'\"'") + "'";
 const cliQuote = (s) => (process.platform === "win32" ? `"${String(s ?? "").replace(/"/g, '\\"')}"` : shellQuote(s));
 export const psSingleQuote = (s) => "'" + String(s ?? "").replace(/'/g, "''") + "'";
 

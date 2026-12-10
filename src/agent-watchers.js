@@ -3,13 +3,13 @@
 import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
-import { cursorEventsDir, installCursorHooks as installCursorHooksHelper, uninstallCursorHooks as uninstallCursorHooksHelper } from "./adapters/cursor-sessions.js";
-import { traeEventsDir, installTraeHooks as installTraeHooksHelper, uninstallTraeHooks as uninstallTraeHooksHelper } from "./adapters/trae-sessions.js";
-import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
-import { museCacheDir } from "./adapters/muse-sessions.js";
+import { getDriver } from "./drivers/index.js";
 import { listCustomTrackingAgents, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+
+const driverHooks = (id) => getDriver(id)?.hooks;
+const driverDefaultDir = (id) => getDriver(id)?.discovery?.dataDirs?.()?.[0] || "";
 
 const HOOK_AGENT_SPECS = {
   trae: {
@@ -17,10 +17,10 @@ const HOOK_AGENT_SPECS = {
     promptedKey: "traeHooksPrompted",
     promptingKey: "_promptingTraeHooks",
     noticeKey: "_traePromptNotice",
-    statusFn: (p) => p.traeHooksStatus(),
-    runningFn: (p) => p.isTraeRunning(),
-    installHelper: installTraeHooksHelper,
-    uninstallHelper: uninstallTraeHooksHelper,
+    statusFn: (p) => (typeof p.traeHooksStatus === "function" ? p.traeHooksStatus() : driverHooks("trae")?.status()),
+    runningFn: (p) => (typeof p.isTraeRunning === "function" ? p.isTraeRunning() : driverHooks("trae")?.isRunning()),
+    installHelper: () => driverHooks("trae")?.install(),
+    uninstallHelper: () => driverHooks("trae")?.uninstall(),
     installOnPlugin: (p) => p.installTraeHooks(),
     watchFn: (p) => p.watchTraeEvents(),
     installedMsg: (res) => t("Trae Hooks 已安装：{path}（请在 Trae 设置 → Hooks 开启「全局 Hooks」）", { path: res.hooksPath }),
@@ -33,10 +33,10 @@ const HOOK_AGENT_SPECS = {
     promptedKey: "cursorHooksPrompted",
     promptingKey: "_promptingCursorHooks",
     noticeKey: "_cursorPromptNotice",
-    statusFn: (p) => p.cursorHooksStatus(),
-    runningFn: (p) => p.isCursorRunning(),
-    installHelper: installCursorHooksHelper,
-    uninstallHelper: uninstallCursorHooksHelper,
+    statusFn: (p) => (typeof p.cursorHooksStatus === "function" ? p.cursorHooksStatus() : driverHooks("cursor")?.status()),
+    runningFn: (p) => (typeof p.isCursorRunning === "function" ? p.isCursorRunning() : driverHooks("cursor")?.isRunning()),
+    installHelper: () => driverHooks("cursor")?.install(),
+    uninstallHelper: () => driverHooks("cursor")?.uninstall(),
     installOnPlugin: (p) => p.installCursorHooks(),
     watchFn: (p) => p.watchCursorEvents(),
     installedMsg: (res) => t("Grok Build Hooks 已安装：{path}", { path: res.hooksPath }),
@@ -78,14 +78,21 @@ export function watchAgentDir(plugin, key, dir, agent, { watch = fs.watch } = {}
   } catch { /* ignore unsupported fs.watch */ }
 }
 
-export function watchCursorEvents(plugin) {
-  closeAgentWatcher(plugin, "cursor");
-  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("cursor")) return;
+function watchHookAgentEvents(plugin, key) {
+  closeAgentWatcher(plugin, key);
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded || ctx.tracking.isLocalTrackingEnabled?.() === false || !ctx.tracking.agentEnabled(key)) return;
+  const spec = HOOK_AGENT_SPECS[key];
+  const hooks = driverHooks(key);
   try {
-    const st = resolveKernelContext(plugin).tracking.cursorHooksStatus();
-    if (st.installed && st.outdated) installCursorHooksHelper();
+    const st = spec ? spec.statusFn(ctx.tracking) : hooks?.status?.();
+    if (st?.installed && st.outdated) hooks?.install?.();
   } catch { /* ignore hook refresh errors */ }
-  watchAgentDir(plugin, "cursor", cursorEventsDir(), "cursor");
+  watchAgentDir(plugin, key, hooks?.eventsDir?.() || "", key);
+}
+
+export function watchCursorEvents(plugin) {
+  watchHookAgentEvents(plugin, "cursor");
 }
 
 export function closeCursorWatcher(plugin) {
@@ -93,13 +100,7 @@ export function closeCursorWatcher(plugin) {
 }
 
 export function watchTraeEvents(plugin) {
-  closeAgentWatcher(plugin, "trae");
-  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("trae")) return;
-  try {
-    const st = resolveKernelContext(plugin).tracking.traeHooksStatus();
-    if (st.installed && st.outdated) installTraeHooksHelper();
-  } catch { /* ignore hook refresh errors */ }
-  watchAgentDir(plugin, "trae", traeEventsDir(), "trae");
+  watchHookAgentEvents(plugin, "trae");
 }
 
 export function closeTraeWatcher(plugin) {
@@ -110,7 +111,7 @@ export function watchGrokBotPersistence(plugin) {
   closeAgentWatcher(plugin, "grok");
   const tracked = Array.isArray(resolveKernelContext(plugin).host.settings.grokBotTrackedBotIds) ? resolveKernelContext(plugin).host.settings.grokBotTrackedBotIds.filter(Boolean) : [];
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("grokbot") || !tracked.length) return;
-  watchAgentDir(plugin, "grok", resolveKernelContext(plugin).host.settings.grokBotPersistenceDir || grokBotPersistenceDir(), "grokbot");
+  watchAgentDir(plugin, "grok", resolveKernelContext(plugin).host.settings.grokBotPersistenceDir || driverDefaultDir("grokbot"), "grokbot");
 }
 
 export function closeGrokBotWatcher(plugin) {
@@ -122,7 +123,7 @@ export function watchMuseCache(plugin) {
   const configured = Array.isArray(resolveKernelContext(plugin).host.settings.museTrackedIds) ? resolveKernelContext(plugin).host.settings.museTrackedIds : ["hatch-main"];
   const tracked = configured.map((x) => String(x || "").trim()).filter(Boolean);
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false || !resolveKernelContext(plugin).tracking.agentEnabled("muse") || !tracked.length) return;
-  watchAgentDir(plugin, "muse", resolveKernelContext(plugin).host.settings.museCacheDir || museCacheDir(), "muse");
+  watchAgentDir(plugin, "muse", resolveKernelContext(plugin).host.settings.museCacheDir || driverDefaultDir("muse"), "muse");
 }
 
 export function closeMuseWatcher(plugin) {

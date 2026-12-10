@@ -222,6 +222,7 @@ test("Showcase §4 bilingual Q&A parses cleanly and backticked example links are
 test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real assets, and locale UI accuracy", () => {
   const CDN_PREFIX = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/";
   const ASSET_SOURCE_MAP = {
+    "sidebar-project-task-board.webp": "assets/shadow/sidebar-project-task-board.webp",
     "task-handoff-relay.webp": "assets/shadow/task-handoff-relay.webp",
     "memory-graph-overview.webp": "assets/memory-graph-overview.png",
     "memory-graph-detail.webp": "assets/memory-graph-detail.png",
@@ -315,6 +316,7 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     assert.ok(whatsNewSlice.includes("type: project"), `${lang} What's New documents type: project top-level project discovery`);
     const boardHeading = lang === "en" ? "Project Task Board" : lang === "zh-TW" ? "專案任務看板" : "项目任务看板";
     assert.ok(whatsNewSlice.includes(boardHeading), `${lang} What's New documents ${boardHeading}`);
+    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp"), `${lang} includes the sidebar project board screenshot`);
     assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
     assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
 

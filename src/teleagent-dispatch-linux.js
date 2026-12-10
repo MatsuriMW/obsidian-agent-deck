@@ -343,7 +343,7 @@ async function captureWindowPpm(window, { run = defaultRun, which = findExecutab
 }
 
 // 写剪贴板：优先 Obsidian 自带 Electron clipboard（无外部依赖），失败回退 xclip。
-export async function writeClipboard(text, { clipboard = null, run = defaultRun, xclip = "", env = process.env } = {}) {
+export async function writeLinuxDispatchClipboard(text, { clipboard = null, run = defaultRun, xclip = "", env = process.env } = {}) {
   const value = String(text ?? "");
   const electron = clipboard || resolveElectronClipboard();
   if (electron && typeof electron.writeText === "function") {
@@ -390,6 +390,7 @@ export async function writeClipboard(text, { clipboard = null, run = defaultRun,
   }
   return { ok: true, source: "xclip", stop };
 }
+export { writeLinuxDispatchClipboard as writeClipboard };
 
 // 执行一次 Linux 派发：定位窗口 → 焦点校验 → 点输入框 → 剪贴板写入 → Ctrl+V。
 // 到这里就停：不点「运行」、不回车、不写库；返回 manualSubmit=true 让 UI 提示用户手动提交。
@@ -443,7 +444,7 @@ export async function dispatchTeleagentLinux(payload, deps = {}) {
 
   const capture = deps.capture || null;
   const beforeShot = await captureWindowPpm(window, { run, which, env, capture, tmpdir: deps.tmpdir });
-  const written = await writeClipboard(normalized.payload.text, {
+  const written = await writeLinuxDispatchClipboard(normalized.payload.text, {
     clipboard: deps.clipboard || null,
     run,
     xclip: environment.xclip,

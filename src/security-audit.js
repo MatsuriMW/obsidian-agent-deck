@@ -8,12 +8,11 @@ import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
 import { stripWinLongPrefix } from "./platform.js";
-import { desktopQuery, desktopTime, hermesTime } from "./adapters/sqlite-session-helpers.js";
+import { desktopQuery, desktopTime, hermesTime, quote } from "./adapters/sqlite-session-helpers.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const parseJson = (value, fallback = null) => {
   if (value && typeof value === "object") return value;
   try { return JSON.parse(String(value || "")); } catch { return fallback; }

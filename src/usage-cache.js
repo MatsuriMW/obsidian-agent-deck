@@ -4,13 +4,11 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
-import { randomUUID } from "crypto";
-import { renameWithRetrySync, writeAtomicSync } from "./platform.js";
+import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
 import { normalizeRemoteHostId } from "./remote-ssh-config.js";
 
 const fsp = fs.promises;
-const temporaryFile = (file) => `${file}.${randomUUID()}.tmp`;
 const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 

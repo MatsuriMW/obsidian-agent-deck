@@ -9,7 +9,7 @@
 
 /* Task keyword formatting in editor and reading view */
 .todoseq-keyword-formatted {
-  font-weight: var(--font-bold);
+  font-weight: var(--font-bold, bold);
   color: var(--interactive-accent);
   font-size: 0.9rem; /* reduce size slightly */
   border-radius: 2px; /* Subtle rounding */
@@ -26,11 +26,10 @@
   text-transform: uppercase;
 }
 
-/* Source mode - simpler styling without bold/size */
-.markdown-source-view:not(.is-live-preview) .todoseq-keyword-formatted {
-  font-weight: normal;
+/* Preserve source-mode font size while keeping Agent Deck keywords bold. */
+.markdown-source-view:not(.is-live-preview) .todoseq-keyword-formatted.ad-task-keyword {
+  font-weight: var(--font-bold, bold);
   font-size: inherit;
-  /* Keep the color styling */
 }
 
 /* Completed task text styling */

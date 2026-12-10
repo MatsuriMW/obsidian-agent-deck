@@ -559,22 +559,29 @@ export function readClaudeSideChats(usage) {
   if (Date.now() - usage.sideAt < 10000) return Promise.resolve(usage.sideChats);
   usage.sideAt = Date.now();
   return new Promise((resolve) => {
-    execFile("ps", ["-axo", "pid=,etime=,command="], { maxBuffer: 16 << 20, windowsHide: true }, (err, text) => {
-      const out = new Map();
-      if (!err) for (const line of String(text).split("\n")) {
-        if (!line.includes("--fork-session") || !line.includes("--no-session-persistence")) continue;
-        if (line.includes("disclaimer")) continue;
-        const m = /--resume[= ]([0-9a-f]{8}-[0-9a-f-]{27})/.exec(line);
-        if (!m) continue;
-        const [pid, et] = line.trim().split(/\s+/);
-        const tm = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(et || "");
-        const age = tm ? ((+tm[1] || 0) * 86400 + (+tm[2] || 0) * 3600 + +tm[3] * 60 + +tm[4]) * 1000 : 0;
-        if (!out.has(m[1])) out.set(m[1], []);
-        out.get(m[1]).push({ pid: +pid, since: Date.now() - age });
-      }
+    const finish = (out = new Map()) => {
       usage.sideChats = out;
       resolve(out);
-    });
+    };
+    try {
+      execFile("ps", ["-axo", "pid=,etime=,command="], { maxBuffer: 16 << 20, windowsHide: true }, (err, text) => {
+        const out = new Map();
+        if (!err) for (const line of String(text).split("\n")) {
+          if (!line.includes("--fork-session") || !line.includes("--no-session-persistence")) continue;
+          if (line.includes("disclaimer")) continue;
+          const m = /--resume[= ]([0-9a-f]{8}-[0-9a-f-]{27})/.exec(line);
+          if (!m) continue;
+          const [pid, et] = line.trim().split(/\s+/);
+          const tm = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(et || "");
+          const age = tm ? ((+tm[1] || 0) * 86400 + (+tm[2] || 0) * 3600 + +tm[3] * 60 + +tm[4]) * 1000 : 0;
+          if (!out.has(m[1])) out.set(m[1], []);
+          out.get(m[1]).push({ pid: +pid, since: Date.now() - age });
+        }
+        finish(out);
+      });
+    } catch {
+      finish(new Map());
+    }
   });
 }
 

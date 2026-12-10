@@ -296,6 +296,8 @@ class Icon extends WidgetType {
 
 // ---- 编辑器：关键词配色 + 完成态文字（AI 记录不划线） ----
 
+const KEYWORD_CLASS = "todoseq-keyword-formatted ad-task-keyword";
+
 export function keywordMarksExtension(plugin) {
   return ViewPlugin.fromClass(
     class {
@@ -313,8 +315,10 @@ export function keywordMarksExtension(plugin) {
         const out = new RangeSetBuilder();
         if (!active(plugin)) return out.finish();
         const doc = view.state.doc;
+        // 行尾隐藏注释或块号会把同一行拆成多个可见范围。
+        let next = 0;
         for (const { from, to } of view.visibleRanges) {
-          let pos = from;
+          let pos = Math.max(from, next);
           while (pos <= to) {
             const line = doc.lineAt(pos);
             const hit = keywordOf(line.text);
@@ -329,7 +333,7 @@ export function keywordMarksExtension(plugin) {
                 end,
                 Decoration.mark({
                   class:
-                    "todoseq-keyword-formatted" +
+                    KEYWORD_CLASS +
                     (done && !aiRecord ? " todoseq-completed-keyword" : "") +
                     (heading ? " todoseq-heading-task-keyword" : ""),
                   attributes: { "data-task-keyword": hit.keyword },
@@ -343,7 +347,7 @@ export function keywordMarksExtension(plugin) {
                 );
               }
             }
-            pos = line.to + 1;
+            pos = next = line.to + 1;
           }
         }
         return out.finish();
@@ -512,7 +516,7 @@ export function applyKeywordStyle(root) {
     const heading = /^H[1-6]$/.test(el.tagName);
     const aiRecord = isAiRecordLine(el.textContent);
     kw.className =
-      "todoseq-keyword-formatted" +
+      KEYWORD_CLASS +
       (done && !aiRecord ? " todoseq-completed-keyword" : "") +
       (heading ? " todoseq-heading-task-keyword" : "");
     kw.setAttribute("data-task-keyword", hit.keyword);

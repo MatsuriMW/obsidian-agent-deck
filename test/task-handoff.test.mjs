@@ -289,6 +289,23 @@ test("CLI handoff-propose/handoff-list and MCP handoff_propose/vault_read(includ
   }
 });
 
+test("Handoff proposal frontmatter escapes control characters and preserves task references", () => {
+  const { vault, indexDir } = makeVault();
+  try {
+    const taskRef = "[[任务\t\u0001分隔\u2028笔记#^ad-handoff-123]]";
+    const version = "分支\tA\n续行";
+    const out = proposeHandoff(vault, { taskRef, version, summary: "继续检查交接" });
+    const frontmatter = fs.readFileSync(out.path, "utf8").split("\n---\n", 1)[0];
+    const refScalar = /^task_ref: (.*)$/m.exec(frontmatter)?.[1];
+    assert.ok(refScalar);
+    assert.equal(JSON.parse(refScalar), taskRef);
+    assert.equal(listHandoffProposals(vault, { taskRef })[0]?.version, version);
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+    fs.rmSync(indexDir, { recursive: true, force: true });
+  }
+});
+
 test("Two-agent relay: Claude stops at HITLIMIT, proposes handoff, imports into task block, and Codex inherits cwd + verified deliverables without touching prefix", async () => {
   const { vault, indexDir } = makeVault();
   const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-relay-proj-"));

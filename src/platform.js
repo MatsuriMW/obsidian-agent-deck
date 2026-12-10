@@ -132,10 +132,33 @@ export function isAbsPath(p) {
 /**
  * Expand a leading `~`, `~/`, or `~\` against `homeDir`.
  */
-export function expandHome(raw, homeDir = os.homedir()) {
+export function homeDir() {
+  return os.homedir();
+}
+
+export function expandHome(raw, home = os.homedir()) {
   const s = String(raw || "");
-  if (!s || !homeDir) return s;
-  return s.replace(/^~(?=[\\/]|$)/, homeDir);
+  if (!s || !home) return s;
+  return s.replace(/^~(?=[\\/]|$)/, home);
+}
+
+/** Strip Windows extended-length prefixes and expand leading `~` against `home`. */
+export function expandPath(raw, home = os.homedir()) {
+  return expandHome(stripWinLongPrefix(raw), home);
+}
+
+/** Quote a value safely for POSIX single-quoted shell tokens. */
+export function shellQuote(s) {
+  return "'" + String(s ?? "").replace(/'/g, "'\"'\"'") + "'";
+}
+
+/** Quote an argument safely for Windows `cmd.exe` (`.cmd`/`.bat` shims), preserving trailing backslashes. */
+export function quoteWinCmdArg(value) {
+  const str = String(value ?? "").replace(/[\r\n\0]+/g, " ");
+  if (str === "" || /[\s"&|<>^()%!;,=]/.test(str)) {
+    return `"${str.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+  }
+  return str;
 }
 
 /**
@@ -368,9 +391,14 @@ export function isPathInsideDir(targetPath, rootDir, { allowSame = false, platfo
 /**
  * Atomically write string or Buffer data via a sibling temp file and retry-safe rename.
  */
+/** Generate a unique sibling `.tmp` file path for atomic file writes. */
+export function temporaryFile(filePath) {
+  return `${filePath}.${randomUUID()}.tmp`;
+}
+
 export function writeAtomicSync(filePath, data, modeOrOpts) {
   const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
-  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  const tmp = temporaryFile(filePath);
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     if (Buffer.isBuffer(data)) {
@@ -586,7 +614,7 @@ export function isTempPath(raw) {
 
 /** Normalizes a project folder path while rejecting home, drive roots, or scratch paths. */
 export function normalizeProjectFolder(raw) {
-  let p = expandHome(stripWinLongPrefix(raw), os.homedir()).replace(/\\/g, "/");
+  let p = expandPath(raw, os.homedir()).replace(/\\/g, "/");
   if (!p) return "";
   const isUnc = p.startsWith("//");
   p = isUnc ? ("//" + p.slice(2).replace(/\/+$/, "")) : p.replace(/\/+$/, "");

@@ -1,5 +1,6 @@
 // AI 记录的显示范围；只管直属记录，不隐藏手写笔记与子任务。
 import * as J from "./journal.js";
+import { HIDDEN_AD_COMMENT_RE, JOURNAL_PROJECT_HEADING_RE, LAYOUT_MARKER_EXACT_RE } from "./outline.js";
 import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./journal-child-executions.js";
 import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;
@@ -482,7 +483,7 @@ export function hiddenBlockId(id, trackedIds = new Set()) {
   return J.isDeckBlockId(id) || J.isLegacyBlockId(id) || trackedIds.has(id);
 }
 
-const LAYOUT_MARKER_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|section:(?:done|active|todo|notes):(?:heading|plain|end)) -->$/;
+const LAYOUT_MARKER_RE = LAYOUT_MARKER_EXACT_RE;
 
 // 分区边界注释留在 Markdown 中，但在编辑器里整行隐藏（不留多余空行，代码块内示例不动）。
 export function layoutMarkerRanges(text) {
@@ -521,7 +522,9 @@ export function adBlockIdRanges(text, trackedIds = new Set()) {
       if (!fence) { fence = marker[1][0]; fenceLength = marker[1].length; }
       else if (marker[1][0] === fence && marker[1].length >= fenceLength && !marker[2].trim()) fence = "";
     } else if (!fence) {
-      for (const m of line.matchAll(/[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|cont:[A-Za-z0-9_-]+:[a-f0-9]+|pin) -->/g)) {
+      const projectHeading = JOURNAL_PROJECT_HEADING_RE.exec(line);
+      if (projectHeading) out.push({ from: offset + projectHeading[1].length, to: offset + line.length });
+      for (const m of line.matchAll(HIDDEN_AD_COMMENT_RE)) {
         out.push({ from: offset + m.index, to: offset + m.index + m[0].length });
       }
       const id = /(?:[ \t]+|^)\^([a-z0-9-]+)(?:\S*)?[ \t]*$/i.exec(line);

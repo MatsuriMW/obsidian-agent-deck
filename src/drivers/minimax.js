@@ -1,5 +1,6 @@
 // MiniMax Code vertical driver (SQLite + ACP).
 
+import fs from "fs";
 import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
@@ -10,10 +11,13 @@ import { createAcpDriver, createSqliteDriver } from "./driver-contract.js";
 
 const caps = getAgentCapability("minimax");
 
-function resolveMinimaxHome(homeDir = os.homedir(), env = process.env) {
+export function resolveMinimaxHome(homeDir = os.homedir(), env = process.env) {
   if (env.MINIMAX_DATA_DIR) return expandHome(env.MINIMAX_DATA_DIR, homeDir);
   if (env.MAVIS_DATA_DIR) return expandHome(env.MAVIS_DATA_DIR, homeDir);
-  return path.join(homeDir, ".minimax");
+  const def = path.join(homeDir, ".minimax");
+  if (fs.existsSync(def)) return def;
+  const legacy = path.join(homeDir, ".mavis");
+  return fs.existsSync(legacy) ? legacy : def;
 }
 
 function minimaxDbPaths({ homeDir = os.homedir(), env = process.env } = {}) {

@@ -81,5 +81,5 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 1. 笔记正文仅写 Obsidian 原生语法；自定义引用与 `ad-` 内部注释只活在机器侧且可被 `stripInternalIdentifiers` 剥离。
 2. 不静默丢上下文（裁剪必附省略声明）、不存黑盒相似度分数（每条关联带 `why`）、软锚点漂移明确报错、缺数据不估算、不强迫旧笔记全库合规。
 3. **隐私 0 泄露高于来源溯源**：共享发布或目录导出时按三档重写引用——同在共享集内转相对 `.md` 链接；非私密但未共享降为可读文本/日期；命中 `private: true` 或 `excludedDirs` 则连标题与原文引文一并剥离并标 `redacted (private source)`。
-4. **纯 Node 受控提案口**：`context-core` MCP/CLI 允许 append-only 写入 `status: proposed` 候选记忆（`memory_propose`）与交接提案（`handoff_propose`），禁止直接覆盖用户正文或共享发布层。
+4. **纯 Node 受控提案口**：`context-core` MCP/CLI 允许 append-only 写入 `status: proposed` 候选记忆（`memory_propose`）与交接提案（`handoff_propose`），禁止直接覆盖用户正文或共享发布层。交接提案 frontmatter 的字符串转义控制字符并在读取时还原。
 5. **已定架构**：`sonsByFather` 内存派生不落盘；纯 Node CLI 与 stdio MCP 同源双出；文件系统正本 + `~/.agent-deck/index/` 增量 JSON + SQLite FTS5 已同步至 Outline Journal 共用（待定：`def ↔ description` 双向同步与按 `type` 默认 TTL）。

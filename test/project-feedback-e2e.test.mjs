@@ -581,6 +581,8 @@ test("Flow 5: inline Reply on unanswered ❓, FollowUp on finished background & 
     "\t- 第1轮：已完成 <!-- ad-turn:s-bg:1 -->",
     "- DOING Codex 桌面结束 ^ad-cdone",
     "\t- 🔗 [Codex：桌面](codex://threads/11111111-2222-3333-4444-555555555514)",
+    "- DOING Codex 未指定模型 ^ad-cbound",
+    "\t- 🔗 [Codex：桌面](codex://threads/11111111-2222-3333-4444-555555555515)",
   ];
   const src = lines.join("\n");
   const doc = makeDoc(src);
@@ -612,6 +614,7 @@ test("Flow 5: inline Reply on unanswered ❓, FollowUp on finished background & 
         [0, { sid: "session-11111111-2222-3333-4444-555555555511", agent: "dsh", state: "wait" }],
         [7, { sid: "11111111-2222-3333-4444-555555555513", agent: "claude", state: "wait" }],
         [10, { sid: "11111111-2222-3333-4444-555555555514", agent: "codex", state: "wait" }],
+        [12, { sid: "11111111-2222-3333-4444-555555555515", agent: "codex", state: "idle", model: "" }],
       ]),
     }),
     jobAtLine: (_p, n) => (n === 7 ? plugin.jobs.bg : n === 10 ? plugin.jobs.cd : null),
@@ -660,6 +663,9 @@ test("Flow 5: inline Reply on unanswered ❓, FollowUp on finished background & 
     const replyBtns = findCls(pillDom, "ad-pill__reply");
     assert.equal(replyBtns.length, 1, "done continuable PillWidget includes inline 继续追问 button");
     assert.equal(replyBtns[0].textContent, "继续追问");
+    const boundPill = items.find((it) => it.val?.widget?.constructor?.name === "PillWidget" && it.val.widget.line === 12);
+    assert.ok(boundPill);
+    assert.equal(findCls(boundPill.val.widget.toDOM(), "ad-pill__meta")[0].textContent, "Codex");
   } finally {
     globalThis.document = prevDoc;
   }
@@ -1067,4 +1073,41 @@ test("Flow 8: opt-in projectNoteAutoLink mirrors journal-dispatched jobs idempot
   const added2 = await autolog.syncProjectNoteMirrors(day, files.get(journalFile));
   assert.equal(added2, 1, "bound non-noteDispatch job mirrors into project note");
   assert.ok(files.get("Projects/Alpha.md").text.includes(`![[${journalTarget}#^ad-j2]]`));
+});
+
+test("Cross-day continuation and historical archive keep project mirror targets", async () => {
+  const { AutoLog } = await loadPluginBundle("export * from './src/autolog.js';");
+  const today = "2026_12_11", prior = "2026_12_10";
+  const resumed = "11111111-2222-4333-8444-555555555501";
+  const archived = "11111111-2222-4333-8444-555555555502";
+  const resumedId = J.makeBlockId(resumed, "codex");
+  const archivedId = J.makeBlockId(archived, "codex");
+  const completedId = "ad-completed-task";
+  const { plugin, files } = makeVaultFixture({
+    "Journal/2026-12-11.md": `- DONE 🤖 **已归档的项目任务** ^${completedId}\n`,
+    "Journal/2026-12-10.md": `- DOING 🤖 **跨日续聊** ^${resumedId}\n- DOING 🤖 **上个日记的项目任务** ^${archivedId}\n`,
+    "Projects/Alpha.md": `- ![[Journal/2026-12-11#^${completedId}]]\n- ![[Journal/2026-12-10#^${archivedId}]]\n`,
+  }, { today: "Journal/2026-12-11.md" });
+  plugin.settings.journalFolder = "Journal";
+  const archivedRow = { sid: archived, agent: "codex", segs: [[50, 60]], out: 0, fresh: 0 };
+  plugin.usage.summary = (day) => ({ list: day === prior ? [archivedRow] : [] });
+  plugin.usage.meta.set(archived, { agent: "codex", archived: true, lastAt: Date.now() });
+  plugin.settings.autoLogState = {
+    [today]: { completed: { blockId: completedId, projectMirrored: "Projects/Alpha.md", status: "done" } },
+    [prior]: {
+      [resumed]: { key: "跨日续聊", blockId: resumedId, status: "doing" },
+      [archived]: { key: "上个日记的项目任务", label: "上个日记的项目任务", blockId: archivedId, agent: "codex", status: "doing", projectMirrored: "Projects/Alpha.md" },
+    },
+  };
+  const autolog = new AutoLog(plugin);
+
+  const todayFile = autolog.journalFile(today), priorFile = autolog.journalFile(prior);
+  assert.ok(todayFile && priorFile);
+  await autolog.syncCrossDayRefs(today, todayFile, new Map([[prior, [{ sid: resumed, agent: "codex", segs: [[15, 19]] }]]]));
+  const todayText = todayFile.text;
+  assert.ok(todayText.includes(`#^${resumedId}`));
+  assert.ok(todayText.includes(`^${completedId}`), "cross-day writes preserve completed mirror targets");
+
+  await autolog.archivePast(new Set([archived]), today);
+  assert.ok(priorFile.text.split("\n").some((line) => line.startsWith("- DONE ") && line.endsWith(`^${archivedId}`)), "archive clock updates preserve past mirror targets");
 });

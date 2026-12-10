@@ -5,26 +5,39 @@ import { updateNote } from "./note-updates.js";
 //   · 答完一轮 / 归档了 → 任务下面一行 💬（会话最后说的话）
 //   · 还在跑 → DOING；停下来等你 → TOREVIEW；等你允许 → NEEDOK；出错 → ERRORED；限额 → HITLIMIT
 //   · 桌面版里归档 → DONE + ⏱（和自动记日记同一套写法，收掉 🔗 行）
-//   · 会话在桌面版里开出来的子会话 → 缩进写成子块，各带自己的 🔗
-//   · 开着的 side chat → 一个子块；进程没了 → DONE + ⏱
+//   · 桌面版派生子会话、子代理与 side chat 子块同步委托至 sync-children.js
 //
 // 只动开着的笔记；今天的日记没开着的话直接改文件。改动按行做，
 // 不进撤销记录；正在用输入法打字的那一下不写，等下一轮。
 
 import { isMarkdownView } from "./host-bridge.js";
-import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtTok, fmtClock, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
+import { hasAgentCapability } from "./agent-registry.js";
+import { AGENTS, dayKey, dayKeyToday, dayMinute, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
-import { detectEol, normalizeEol, restoreEol, splitLines } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol } from "./platform.js";
+import { isSessionArchived, collectMirroredKeepIds } from "./journal-session-state.js";
+import {
+  formatFinishedKidLines,
+  resolveKidState,
+  scanLinkOwnerKids,
+  sumKidTokens,
+  syncSideInto,
+  syncSides,
+  syncSpawnAll,
+  syncSpawnInto,
+  syncSubsInto,
+  syncSubsIntoAll,
+} from "./sync-children.js";
+import { detailForRound } from "./log-detail.js";
 
 // Non-journal notes have no layout markers; ensureTopRule is journal-specific
 // and may throw on a broken layout. Never let that abort the live sync loop.
 function safeTopRule(text) {
   try { return ensureTopRule(text); } catch { return text; }
 }
-import { detailForRound } from "./log-detail.js";
 
 const STATE_KW = J.STATE_KW;
 
@@ -47,9 +60,7 @@ export class JournalSync {
   get cfg() { return this.p.settings; }
 
   archived(sid) {
-    if (this.cfg.autoLogArchiveDone === false) return false;
-    if (typeof this.usage?.isArchived === "function") return this.usage.isArchived(sid);
-    return Boolean(this.usage.archivedClaude?.has(sid) || this.usage.archived?.has(sid) || this.usage.meta?.get?.(sid)?.archived);
+    return isSessionArchived(this.usage, this.cfg, sid);
   }
 
   archivedDoneRec(sid) {
@@ -189,25 +200,7 @@ export class JournalSync {
   }
 
   mirroredBlockIds(todayText = "") {
-    const ids = new Set();
-    for (const job of Object.values(this.p?.jobs || {})) {
-      if (job?.mirrored && job.blockId) ids.add(job.blockId);
-    }
-    for (const daySt of Object.values(this.cfg?.autoLogState || {})) {
-      for (const rec of Object.values(daySt || {})) {
-        if ((rec?.crossDayLinked || rec?.projectMirrored) && rec.blockId) ids.add(rec.blockId);
-      }
-    }
-    if (todayText) {
-      const lines = normalizeEol(todayText).split("\n");
-      const fenced = J.fencedLines(lines);
-      for (let i = 0; i < lines.length; i++) {
-        if (fenced.has(i)) continue;
-        const ref = J.parseMirrorRef(lines[i]);
-        if (ref?.blockId) ids.add(ref.blockId);
-      }
-    }
-    return ids;
+    return collectMirroredKeepIds({ cfg: this.cfg, jobs: this.p?.jobs, todayText });
   }
 
   trackedClosedNoteEntries(visitedPaths = new Set()) {
@@ -299,7 +292,6 @@ export class JournalSync {
       }
       if (todayFile && !visited.has(todayPath)) {
         visited.add(todayPath);
-        // 今天的日记没开着也要跟上：客户端里归档了，这边照样记 DONE
         const taskIds = this.p.taskBlockId && this.cfg.resultBack !== false
           ? await this.prepareTaskIds(todayText || await this.p.readNote(todayPath)) : new Map();
         await updateNote(this.p, todayPath, text => {
@@ -428,7 +420,6 @@ export class JournalSync {
       }
     }
     const backgroundJobs = new Map(Object.values(this.p.jobs || {}).filter(job => job.destination === "background").map(job => [job.sessionId, job]));
-    // 「见过的会话」与当天起点每次回写只算一遍，别放进逐会话循环
     const seen = seenSessions(this.cfg);
     const todayStart = startOfDay(Date.now(), this.cfg);
     let out = text;
@@ -437,7 +428,6 @@ export class JournalSync {
       if (!m) continue;
       const background = backgroundJobs.get(sid);
       if (background) {
-        // A live scan may contain partial output. Let the owning runner finish first.
         if (["starting", "running", "needs-approval"].includes(background.state)) continue;
         const rounds = m.rounds || [];
         const completed = ["wait", "quiet"].includes(m.state) || this.archived(sid) ? rounds : rounds.slice(0, -1);
@@ -453,7 +443,6 @@ export class JournalSync {
       if (this.cfg.autoLogGranularity === "paused" && !isDone && daySt[sid]?.status !== "paused") continue;
       const allRounds = Array.isArray(m.rounds) ? m.rounds : [];
       const first = seen[sid] == null;
-      // 第一次接入只补最近几轮；之后只补当天产生的轮次，之前的历史不再重复写进来
       const rounds = trackedRounds(allRounds, { first, since: todayStart, max: this.cfg.autoLogFirstRounds });
       const mainRounds = rounds.filter((r) => !r.isBtw);
       const sideBtw = buildSessionBtwList(this.p, sid, { settledOnly: true, sinceMs: first ? 0 : todayStart });
@@ -475,7 +464,7 @@ export class JournalSync {
       }
       const completed = ((waiting || isDone) ? mainRounds : mainRounds.slice(0, -1)).filter(r => !this._polishing.has(r));
       if (mainRounds.at(-1) && this._polishing.has(mainRounds.at(-1))) summary = "";
-      const taskTodo = m.agent === "claude" && (waiting || isDone) && completed.at(-1) === mainRounds.at(-1) ? (m.todo || null) : null;
+      const taskTodo = hasAgentCapability(m.agent, "supportsTaskTodo") && (waiting || isDone) && completed.at(-1) === mainRounds.at(-1) ? (m.todo || null) : null;
       if (!summary && !taskTodo && !completed.length && !sideBtw.length) continue;
       this.queueMerge(sid, completed);
       const synced = J.syncSessionEntry(out, {
@@ -505,9 +494,6 @@ export class JournalSync {
   keywords(text, keepIds = null) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
-    // Split once: this used to split the whole note for every line, so a long
-    // journal was quadratic in characters. The pass still runs bottom-up so the
-    // line numbers above stay valid when a row is rewritten.
     let ls = norm.split("\n");
     const owner = J.ownersOf(ls);
     const activeJobStates = new Set(["starting", "running", "needs-approval", "bound"]);
@@ -689,7 +675,6 @@ export class JournalSync {
       if (!p || p.cb || !p.kw) continue;
       const curKw = entries[0].found.kw;
 
-      // 有显式链接的任务在 keywords 中统一检查两类会话。
       if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries)) {
         const primary = entries.reduce((latest, e) => (e.meta?.lastAt || 0) > (latest.meta?.lastAt || 0) ? e : latest);
         const info = this.segmentsForTask(entries.map((e) => e.sid));
@@ -701,7 +686,6 @@ export class JournalSync {
         continue;
       }
 
-      // 分支 B：未归档会话的实时状态同步，及取消归档 / 自动暂停后恢复重开
       let winner = null;
       for (const e of entries) {
         if (e.archived || !e.meta) continue;
@@ -765,7 +749,6 @@ export class JournalSync {
     lines[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
     if (info.segs.length) J.upsertClockLine(lines, n, info.segs, info.who, info.out + info.fresh);
     this.markAutoArchived(autoEntries);
-    // Keep the session link usable after removing the finished task's IDs.
     for (const targetSid of new Set(targetSids.filter(Boolean))) {
       const meta = this.usage?.meta?.get?.(targetSid);
       this.p.markBound?.(targetSid, p.blockId || "", J.workKey(p.body || ""), {
@@ -779,254 +762,15 @@ export class JournalSync {
     return restoreEol(cleaned, eol);
   }
 
-  // 一篇笔记里所有绑着的 Claude 会话开出来的子会话都挂上；新挂上的继续往下挂
-  spawnAll(text) {
-    const desk = this.usage.deskBySid;
-    if (!desk || !desk.size || !text.includes("🔗")) return text;
-    const q = [], seen = new Set();
-    const scan = (t) => { for (const line of splitLines(t)) { const k = J.parseLink(line); if (k && !seen.has(k.sid)) { seen.add(k.sid); q.push(k.sid); } } };
-    scan(text);
-    for (let i = 0; i < q.length && i < 200; i++) {
-      const next = this.spawnInto(text, q[i]);
-      if (next !== text) { text = next; scan(text); }
-    }
-    return text;
-  }
-
-  scanLinkOwnerKids(lines, sid) {
-    const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
-    const n = at < 0 ? -1 : J.markOwner(lines, at);
-    if (n < 0) return null;
-    const base = J.width(lines[n]);
-    const kidW = J.width(lines[at]);
-    const kidInd = (/^\s*/.exec(lines[at]) || [""])[0];
-    const unit = kidInd.includes("\t") ? "\t" : " ".repeat(Math.max(2, kidW - base));
-    const end = J.subtreeLastLine(lines, n);
-    const kids = [];
-    for (let i = n + 1; i <= end; i++) {
-      if (J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
-      if (/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) continue;
-      kids.push(i);
-    }
-    return { at, n, base, kidW, kidInd, unit, end, kids };
-  }
-
-  spawnInto(text, sid) {
-    const me = this.usage.deskBySid.get(sid);
-    if (!me || !text.includes(sid)) return text;
-    const today = dayKeyToday(this.cfg);
-    const spawned = [...this.usage.deskBySid.values()]
-      .filter((d) => d.parentSid === sid && (dayKey(d.created, this.cfg) === today || dayKey(d.active, this.cfg) === today))
-      .sort((a, b) => a.created - b.created);
-    if (!spawned.length) return text;
-    const eol = detectEol(text);
-    const lines = normalizeEol(text).split("\n");
-    const step = () => {
-      const todo = spawned.filter((d) => !lines.some((l) => { const k = J.parseLink(l); return k && k.sid === d.sid; }));
-      if (!todo.length) return false;
-      const scope = this.scanLinkOwnerKids(lines, sid);
-      if (!scope) return false;
-      const { kidInd, unit, end, kids } = scope;
-      const d = todo[0];
-      const name = String(d.title || "").trim() || "没起名的会话";
-      const mine = kids.find((i) => {
-        const kl = J.kwLine(lines[i]);
-        return kl && !J.DONE_KWS.includes(kl.kw) && !J.linkUnder(lines, i) && !J.kidUnder(lines, i) && J.kidMatch(kl.body, name);
-      });
-      if (mine != null) {
-        const c2 = J.childMark(lines, mine, () => ({}));
-        const ind = c2 ? (/^\s*/.exec(lines[c2.line]) || [""])[0] : (/^\s*/.exec(lines[mine]) || [""])[0] + unit;
-        const pt = J.splitTask(lines[mine]);
-        const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
-        if (pt && !pt.cb && (J.OPEN_KWS.includes(pt.kw || "") || (!pt.kw && this.kidTodos(lines, mine)))) lines[mine] = J.formatSessionTaskLine(pt, { kw: "DOING", showTimeRange });
-        lines.splice(mine + 1, 0, J.linkLine(ind, "claude", name, d.sid));
-        return true;
-      }
-      lines.splice(end + 1, 0,
-        J.formatAutoTaskLine({
-          prefix: `${kidInd}- `,
-          kw: "DOING",
-          start: fmtClock(d.created),
-          end: fmtClock(d.active || d.created),
-          title: J.summarizeAutoTitle(name),
-          boldTitle: false,
-          showTimeRange: resolveRecordRules(this.cfg).showTimeRange,
-        }),
-        J.linkLine(kidInd + unit, "claude", name, d.sid));
-      return true;
-    };
-    let changed = false;
-    for (let i = 0; i < 40 && step(); i++) changed = true;
-    return changed ? lines.join(eol) : text;
-  }
-
-  kidTodos(lines, n) {
-    return J.hasDescendants(lines, n);
-  }
-
-
-  // subagent：会话派出去的子代理，写成「🤖 子代理」子块；跑完换成 DONE / FAILED + ⏱ + 💬
-  subsIntoAll(text) {
-    if (!this.usage.subs || !this.usage.subs.size || !text.includes("🔗")) return text;
-    const sids = [];
-    for (const line of text.split(/\r?\n/)) {
-      const k = J.parseLink(line);
-      if (k && this.usage.subs.has(k.sid)) sids.push(k.sid);
-    }
-    for (const sid of sids) text = this.subsInto(text, sid);
-    return text;
-  }
-
-  kidState(r, parentWait, parentArchived = false) {
-    const quiet = (Date.now() - (r.at || r.start || 0)) / 60e3;
-    if (r.state === "done") return { st: "done", kw: "DONE" };
-    if (r.state === "fail" || r.state === "error") return { st: "fail", kw: r.state === "error" || r.end === "failed" ? "FAILED" : "CANCELLED" };
-    if (parentArchived) return { st: "done", kw: "DONE" };
-    if (quiet <= 5) return { st: "run", kw: "DOING" };
-    if (!r.bg && parentWait) return { st: "fail", kw: "CANCELLED" };
-    return { st: "quiet", kw: "DOING" };
-  }
-
-  kidTok(r) { return [...(r.tok || new Map()).values()].reduce((n, v) => n + v, 0); }
-
-  finishKid(indent, r) {
-    const tok = this.kidTok(r);
-    const min = Math.max(1, Math.round(((r.at || r.start) - r.start) / 60e3));
-    const out = [`${indent}- ⏱ ${fmtClock(r.start)}–${fmtClock(r.at || r.start)} · 共 ${J.durTag(min)}${tok ? ` · ${fmtTok(tok)} tok` : ""} · 子代理 \`${r.id.slice(0, 8)}\``];
-    const said = String(r.last || "").trim();
-    if (said) out.push(`${indent}- 💬 ${J.summaryText(said, this.cfg.resultMax || 200)}`);
-    return out;
-  }
-
-  subsInto(text, sid) {
-    const parent = this.usage.meta.get(sid) || {};
-    const parentWait = parent.state !== "run";
-    const parentArchived = this.archived(sid);
-    const today = dayKeyToday(this.cfg);
-    const subs = this.usage.subsOf(sid).filter((r) => (r.desc || r.type) && dayKey(r.start, this.cfg) === today);
-    if (!subs.length) return text;
-    const eol = detectEol(text);
-    const lines = normalizeEol(text).split("\n");
-    const step = () => {
-      const scope = this.scanLinkOwnerKids(lines, sid);
-      if (!scope) return false;
-      const { kidInd, unit, end, kids } = scope;
-      const known = new Map(), claimed = new Set();
-      for (const k of kids) {
-        const mark = J.childMark(lines, k, (l) => { const id = J.kidIdent(l); return id && id.kind === "sub" ? id : null; });
-        if (mark) { known.set(String(mark.id), { block: k, mark: mark.line, open: !!mark.open }); claimed.add(k); }
-      }
-      const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
-      const setKw = (k, kw, time, startTime = "") => {
-        const pt = J.splitTask(lines[k]);
-        if (!pt) return;
-        lines[k] = pt.auto
-          ? J.formatAutoTaskLine({ prefix: pt.prefix, kw, start: startTime || pt.since || time, end: time || pt.until || pt.since, title: pt.title, preserveTitle: true, showTimeRange, blockId: pt.blockId })
-          : J.formatSessionTaskLine(pt, { kw, start: startTime || pt.since || time, end: time || pt.until || pt.since, showTimeRange });
-      };
-      for (const r of subs) {
-        const id = r.id.slice(0, 8), k = this.kidState(r, parentWait, parentArchived), over = k.st === "done" || k.st === "fail";
-        const had = known.get(id);
-        if (had) {
-          if (!had.open) continue;
-          if (over) {
-            const ind = (/^\s*/.exec(lines[had.block]) || [""])[0];
-            setKw(had.block, k.kw, fmtClock(r.at || r.start), fmtClock(r.start));
-            const mark = J.parseKid(lines[had.mark]);
-            if (mark) lines[had.mark] = `${ind}\t- ⏱ ${fmtClock(r.start)}–${fmtClock(r.at || r.start)} · 共 ${J.durTag(Math.max(1, Math.round(((r.at || r.start) - r.start) / 60e3)))}${this.kidTok(r) ? ` · ${fmtTok(this.kidTok(r))} tok` : ""} · 子代理 \`${id}\``;
-            const said = String(r.last || "").trim();
-            if (said) lines.splice(had.mark + 1, 0, `${ind}\t- 💬 ${J.summaryText(said, this.cfg.resultMax || 200)}`);
-            return true;
-          }
-          continue;
-        }
-        const mine = kids.find((i) => {
-          if (claimed.has(i)) return false;
-          const kl = J.kwLine(lines[i]);
-          return kl && !J.DONE_KWS.includes(kl.kw) && !J.linkUnder(lines, i) && J.kidMatch(kl.body, r.desc || r.type);
-        });
-        if (mine != null) {
-          claimed.add(mine);
-          const ind = (/^\s*/.exec(lines[mine]) || [""])[0];
-          if (over) {
-            setKw(mine, k.kw, fmtClock(r.at || r.start), fmtClock(r.start));
-            lines.splice(mine + 1, 0, ...this.finishKid(ind, r));
-          } else {
-            const pt = J.splitTask(lines[mine]);
-            setKw(mine, "DOING", pt && pt.kw === "DOING" && pt.since ? pt.since : fmtClock(r.start), fmtClock(r.start));
-            lines.splice(mine + 1, 0, `${ind}\t- 🔗 子代理 \`${id}\``);
-          }
-          return true;
-        }
-        const name = J.summarizeAutoTitle(r.desc || r.type || "subagent");
-        if (over) {
-          lines.splice(end + 1, 0, J.formatAutoTaskLine({ prefix: `${kidInd}- `, kw: k.kw, start: fmtClock(r.start), end: fmtClock(r.at || r.start), title: name, boldTitle: false, showTimeRange }), ...this.finishKid(kidInd + unit, r));
-        } else {
-          lines.splice(end + 1, 0, J.formatAutoTaskLine({ prefix: `${kidInd}- `, kw: "DOING", start: fmtClock(r.start), end: fmtClock(r.at || r.start), title: name, boldTitle: false, showTimeRange }), `${kidInd}${unit}- 🔗 子代理 \`${id}\``);
-        }
-        return true;
-      }
-      return false;
-    };
-    let changed = false;
-    for (let i = 0; i < 40 && step(); i++) changed = true;
-    return changed ? lines.join(eol) : text;
-  }
-
-  // side chat：开着的写成子块，进程没了记成 DONE + ⏱
-  sides(text) {
-    if (!this.usage.sideChats) return text;
-    const sids = new Set(this.usage.sideChats.keys());
-    for (const line of splitLines(text)) { const k = J.parseLink(line); if (k) sids.add(k.sid); }
-    for (const sid of sids) if (text.includes(sid)) text = this.sideInto(text, sid);
-    return text;
-  }
-
-  sideInto(text, sid) {
-    const eol = detectEol(text);
-    const lines = normalizeEol(text).split("\n");
-    const scope = this.scanLinkOwnerKids(lines, sid);
-    if (!scope) return text;
-    let { end } = scope;
-    const { kidInd, unit, kids } = scope;
-    const known = new Map();
-    for (const i of kids) {
-      const mark = J.kidUnder(lines, i);
-      if (mark && mark.kind === "side") known.set(String(mark.id), { block: i, mark: mark.line, ...mark });
-    }
-    const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
-    const open = (this.usage.sideChats.get(sid) || []).map((s) => String(s.pid));
-    let changed = false;
-    for (const s of this.usage.sideChats.get(sid) || []) {
-      if (known.has(String(s.pid))) continue;
-      const min = dayMinute(s.since || Date.now(), this.cfg);
-      lines.splice(end + 1, 0,
-        J.formatAutoTaskLine({ prefix: `${kidInd}- `, kw: "DOING", start: J.clock(min), end: J.clock(min), title: "side chat", boldTitle: false, showTimeRange }),
-        `${kidInd}${unit}- 🔗 side chat \`pid ${s.pid}\``);
-      changed = true;
-      end += 2;
-    }
-    for (const c of known.values()) {
-      if (open.includes(String(c.id))) continue;
-      const cur = J.splitTask(lines[c.block]);
-      const from = cur && cur.since ? cur.since : null;
-      const nowMin = dayMinute(Date.now(), this.cfg);
-      let mins = 1;
-      if (from) {
-        const [h, m] = from.split(":").map(Number);
-        let start = h * 60 + m - J.dayOffset();
-        if (start < 0) start += 1440;
-        if (start > nowMin) start -= 1440;
-        mins = Math.max(1, nowMin - start);
-      }
-      const startStr = from || J.clock(nowMin - mins);
-      const endStr = J.clock(nowMin);
-      lines[c.block] = cur && cur.auto
-        ? J.formatAutoTaskLine({ prefix: cur.prefix, kw: "DONE", start: startStr, end: endStr, title: cur.title, preserveTitle: true, showTimeRange, blockId: cur.blockId })
-        : `${cur ? cur.prefix : ""}DONE ${showTimeRange ? endStr + " " : ""}${cur ? cur.rest : "side chat"}`.trimEnd();
-      lines[c.mark] = `${kidInd}${unit}- ⏱ ${startStr}–${endStr} · 共 ${J.durTag(mins)} · side chat \`pid ${c.id}\``;
-      changed = true;
-    }
-    return changed ? lines.join(eol) : text;
-  }
+  spawnAll(text) { return syncSpawnAll(this, text); }
+  scanLinkOwnerKids(lines, sid) { return scanLinkOwnerKids(lines, sid); }
+  spawnInto(text, sid) { return syncSpawnInto(this, text, sid); }
+  kidTodos(lines, n) { return J.hasDescendants(lines, n); }
+  subsIntoAll(text) { return syncSubsIntoAll(this, text); }
+  kidState(r, parentWait, parentArchived = false) { return resolveKidState(r, parentWait, parentArchived); }
+  kidTok(r) { return sumKidTokens(r); }
+  finishKid(indent, r) { return formatFinishedKidLines(this.cfg, indent, r); }
+  subsInto(text, sid) { return syncSubsInto(this, text, sid); }
+  sides(text) { return syncSides(this, text); }
+  sideInto(text, sid) { return syncSideInto(this, text, sid); }
 }

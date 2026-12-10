@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expandHome, guardWinReservedFilename, writeAtomicSync } from "../platform.js";
-import { fencedLines, frontmatterEnd, parseFrontmatterBlock, width } from "../outline.js";
+import { fencedLines, frontmatterEnd, parseFrontmatterBlock, safeDecodeUri, width, yamlStr } from "../outline.js";
 import { isCaseInsensitiveFs, isPathContainedIn, normalizeRelPath, readVaultFileStrict, realPathSafe } from "./config.js";
 import { cleanUserNoteLine, isAnswerArchiveLine, isHandoffHeaderLine } from "./note-hygiene.js";
 
@@ -27,10 +27,6 @@ const FIELD_PATTERNS = [
 const BULLET_CONTENT_RE = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 const ANSWER_LINK_RE = /\[\[(Agent Deck\/Answers\/[^\]|]+)(?:\|[^\]]*)?\]\]/i;
 const VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
-
-function safeDecodeUri(s) {
-  try { return decodeURIComponent(s); } catch { return s; }
-}
 
 function stripWrappingQuotesAndTicks(s) {
   return String(s || "").trim().replace(/^`([^`]+)`$/, "$1").replace(/^["'](.*)["']$/, "$1").trim();
@@ -509,10 +505,6 @@ export function renderHandoffTemplate({
     lines.push(`${childIndent}- ⏭️ 待办：`);
   }
   return lines.join("\n");
-}
-
-function yamlStr(val) {
-  return JSON.stringify(String(val ?? ""));
 }
 
 function sanitizeSlug(raw) {

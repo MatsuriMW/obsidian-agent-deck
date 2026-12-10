@@ -30,7 +30,7 @@
 - **记录折叠、四视图与进度**：
   - 顶层 AI 记录行尾切换「大纲／表格／卡片／时间线」（仅作用于编辑视图、按块存 `aiRecordViews`，不改写 Markdown 原文）；视图「导出」菜单支持 PDF/HTML/Markdown/JSON/CSV 与剪贴板。待答 `❓` 行尾显「回复」，已绑定可续聊的 `waiting`/`done` 胶囊与光标所在已完成后台任务行尾显「继续追问」，分形看板已完成管家波次（`nextTaskCount > 0`）提供「派发第 N 轮」主按钮。
   - 后台执行只在母块下方显一条进度行（螺旋日程能表示同一会话时让出），完成后移除；**禁止把步骤数估算为完成百分比**。
-- **关键词视觉层与让位**：`views/keyword.css` 与 `src/keyword-style.js` 复用 TODOseq 类名与 `--tsq-*` 变量；TODOseq 开启对应层时本插件自动让位（`todoSeqFormatsKeywords()` / `todoSeqRendersIcons()`）；`🤖` 记录完成态不加删除线。
+- **关键词视觉层与让位**：Agent Deck 渲染的任务状态词在源码模式、实时预览和阅读模式均保留粗体；编辑器的同一行即使被隐藏注释或块号分隔，也只添加一次状态词样式。TODOseq 开启对应层时本插件自动让位（`todoSeqFormatsKeywords()` / `todoSeqRendersIcons()`）；`🤖` 记录完成态不加删除线。
 - **微排版与去重计数**：`.ad-round-badge`（`16×16`、`top: -0.15em`）与 `.ad-agent-mark`（`16×16`、`top: -0.09em`）对齐基线，数字用 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；启用 T3 Code / Cindy / Orca 时过滤已被 `delegatedOwnerOf` 归并的统计并在卡底显示 `.ad-hint` 去重计数。
 - **设置页统一组件与 5 页唯一入口**：
   - 所有表单与状态跳转行统一走 `this.row(...)`（`.ad-row`），可折叠卡片与多客户端清单统一走 `src/settings/controls.js` 的 `createSettingsCard({ collapsible })` 与 `createSubDetails(..., opts)`（低频长列表默认折叠，避免一次展开数十项客户端）；`.ad-settings .ad-btn` 显式声明底色防 Obsidian 按钮规则染灰；低频参数收折于「更多设置」，折叠不改配置值；每项设置仅保留唯一编辑入口，关闭 `AI 协作回顾` 时隐藏入口。

@@ -50,7 +50,6 @@ export const DEFAULT_CUSTOM_CONCLUSION_PROMPT = [
 ].join("\n");
 
 const DEGENERATE_RESULT_RE = /^(?:code|qa|json|ok|done|已完成|已修复|已更新|搞定了?|没有|无|null|undefined)[。！!.]*$/i;
-const LEADING_LABEL_RE = /^(?:结论|总结|核心结论|一句话总结|结果)[：:]\s*/;
 
 export function resolveConclusionConfig(cfg = {}) {
   const rawStyle = String(cfg.conclusionStyle || "balanced").trim();
@@ -256,7 +255,7 @@ export function parseConclusionResponse(raw, { mode = "brief", cfg = {}, allowPl
     const plain = String(raw || "")
       .replace(/^```[\w-]*\s*|\s*```$/gm, "")
       .replace(/^["'「『]|["'」』]$/g, "")
-      .replace(LEADING_LABEL_RE, "")
+      .replace(J.CONCLUSION_LABEL_RE, "")
       .trim();
     const limit = Math.max(codeMax, qaMax);
     const cleaned = isUsableResult(plain) ? J.summaryText(plain, limit) : "";

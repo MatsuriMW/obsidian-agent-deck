@@ -40,6 +40,10 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { SESSION_MIME, ITEM_MIME, setDrop, dropField, refreshEffect, dispatchRefresh };
 
+export function idlePillMetaText(agent, modelName = "") {
+  return modelName || (AGENTS[agent]?.short || agent);
+}
+
 function sigFor(x) {
   if (!x) return "none";
   const s = x.session;
@@ -121,7 +125,7 @@ class PillWidget extends WidgetType {
     const progText = p.sessionProgressText ? p.sessionProgressText(session, job) : "";
     if (info.kind === "idle") {
       label.textContent = tr("委派");
-      meta.textContent = modelName || (agent === "dsh" ? "DeepSeek" : "Claude");
+      meta.textContent = idlePillMetaText(agent, modelName);
       const chev = document.createElement("span");
       chev.className = "ad-pill__chev";
       setLucide(chev, "chevron-down");
@@ -160,7 +164,7 @@ class PillWidget extends WidgetType {
       }
     } else if (info.kind === "waiting" || info.kind === "needs-approval") {
       label.textContent = info.kind === "needs-approval" ? tr("等你允许") : tr("等你");
-      if (progText) meta.textContent = progText;
+      meta.textContent = progText || idlePillMetaText(agent, modelName);
       el.classList.add("is-pulse");
       if (info.kind === "waiting") appendPillFollowUp(right, p, { session, job, path: this.path, line: this.line });
     } else if (info.kind === "done") {
@@ -187,7 +191,7 @@ class PillWidget extends WidgetType {
       right.appendChild(retry);
     } else {
       label.textContent = tr("会话");
-      meta.textContent = [progText, session && session.step ? truncate(session.step, 24) : ""].filter(Boolean).join(" · ");
+      meta.textContent = [idlePillMetaText(agent, modelName), progText, session && session.step ? truncate(session.step, 24) : ""].filter(Boolean).join(" · ");
     }
 
     if (session && (session.tokens || session.taskMetrics?.activeMin > 0)) {

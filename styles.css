@@ -1,4 +1,4 @@
-/* Agent Deck 1.24.1 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.25.0 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -3181,7 +3181,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 
 /* src/styles/views/keyword.css */
 .todoseq-keyword-formatted {
-  font-weight: var(--font-bold);
+  font-weight: var(--font-bold, bold);
   color: var(--interactive-accent);
   font-size: 0.9rem;
   border-radius: 2px;
@@ -3193,8 +3193,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 :is(.markdown-source-view.is-live-preview, .markdown-preview-view) .todoseq-keyword-formatted[data-task-keyword] {
   text-transform: uppercase;
 }
-.markdown-source-view:not(.is-live-preview) .todoseq-keyword-formatted {
-  font-weight: normal;
+.markdown-source-view:not(.is-live-preview) .todoseq-keyword-formatted.ad-task-keyword {
+  font-weight: var(--font-bold, bold);
   font-size: inherit;
 }
 :is(.markdown-preview-view, .cm-editor) .todoseq-completed-task-text {
@@ -4857,17 +4857,21 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-view.ad-project-task-board .ad-project-task-board__picker {
   display: flex;
   align-items: center;
-  flex: 1;
-  flex-wrap: wrap;
+  flex: 1 1 15rem;
   gap: 8px;
-  min-width: 0;
+  min-width: min(100%, 15rem);
   color: var(--ad-muted);
   font-size: 12px;
+}
+.ad-view.ad-project-task-board .ad-project-task-board__picker > span {
+  flex: none;
+  white-space: nowrap;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__picker select {
   flex: 1;
   min-width: 0;
   max-width: 100%;
+  text-overflow: ellipsis;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__search {
   flex: 1 1 200px;
@@ -7408,6 +7412,19 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-history-modal .ad-history-row__progress[hidden] {
   display: none;
+}
+.ad-update-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ad-update-notice .ad-update-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ad-update-notice .ad-update-notice__btn {
+  cursor: pointer;
 }
 
 /* src/styles/views/conversation.css */

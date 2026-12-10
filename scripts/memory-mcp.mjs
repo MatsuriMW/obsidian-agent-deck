@@ -46,13 +46,36 @@ function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {
 function unYamlStr(value) {
   const text = String(value ?? "").trim();
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
-    return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text.slice(1, -1).replace(/\\(["\\])/g, "$1");
+    }
   }
   if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
     return text.slice(1, -1).replace(/''/g, "'");
   }
   return text;
 }
+function yamlStr(value) {
+  return JSON.stringify(String(value ?? "")).replace(
+    /[\u007f-\u009f\u2028\u2029\ufffe\uffff]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+function safeDecodeUri(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+var BLOCK_ID_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
+var PIN_MARKER_STRIP_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
+var RECORD_PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
+var LAYOUT_MARKER_LOOSE_RE = /^\s*<!--\s*agent-deck:(?:layout|section):[^>]+-->\s*$/i;
+var JOURNAL_PROJECT_MARKER = "<!-- ad-journal-project -->";
+var JOURNAL_PROJECT_HEADING_RE = new RegExp(`^(### .+?) ${JOURNAL_PROJECT_MARKER}[ \\t]*$`);
 function sliceFrontmatter(raw) {
   const text = String(raw ?? "").replace(/\r\n/g, "\n");
   const lines = text.split("\n");
@@ -776,9 +799,9 @@ function normalizeRelPath(p) {
   return String(p || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
 }
 var TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
-var BLOCK_ID_SUFFIX_RE = /\s+\^([A-Za-z0-9-]+)\s*$/;
-var PROVENANCE_RE = /[ \t]+<!-- ad-(?:(?:turn|summary(?:-pending)?):[A-Za-z0-9_-]+:\d+|clock:[a-f0-9]+|(?:cont|btw):[A-Za-z0-9_-]+:[a-f0-9]+) -->/g;
-var PIN_MARKER_RE = /[ \t]*<!--\s*ad-pin\s*-->[ \t]*/gi;
+var BLOCK_ID_SUFFIX_RE = BLOCK_ID_RE;
+var PROVENANCE_RE = RECORD_PROVENANCE_RE;
+var PIN_MARKER_RE = PIN_MARKER_STRIP_RE;
 var INTERNAL_BLOCK_ID_RE = /^(?:ad-[a-z0-9-]+|(?:agy|claude|codex|dsh|wb|oc|qoder|cursor|trae|grokbot|ta|t3code|cindy|orca|muse|kimi|doubao|gemini|chatcut|hermes|minimax|qwenwork)-(?:[a-z][a-z0-9]{0,15}-){0,2}[a-z0-9]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 var AI_AUTO_TASK_RE = new RegExp(
   `^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(?:\\*{0,2}\\d{1,2}[:\uFF1A]\\d{2}(?:\\s*[-\u2013~\uFF5E\u5230\u81F3]\\s*\\d{1,2}[:\uFF1A]\\d{2})?\\*{0,2}\\s+)?\u{1F916}(?=\\s|$)`,
@@ -790,7 +813,7 @@ var AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
 var AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
 var USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
 var PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock|cont|btw):[^>]+-->/i;
-var LAYOUT_MARKER_RE = /^\s*<!--\s*agent-deck:(?:layout|section):[^>]+-->\s*$/i;
+var LAYOUT_MARKER_RE = LAYOUT_MARKER_LOOSE_RE;
 var CONVERSATION_EXPORT_RE = /^<!--\s*agent-deck-conversation\b/i;
 var GENERATED_DEMO_RE = /^agent deck\/(?:功能示例|welcome)-[^/]+\.md$/i;
 var GENERATED_FM_TYPE_RE = /^type:\s*["']?(?:派发载荷|dispatch-payload)["']?\s*$/i;
@@ -1068,10 +1091,10 @@ function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
 function stripWinPrefix(raw) {
   return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
 }
-function expandHome(raw, homeDir = os.homedir()) {
+function expandHome(raw, home = os.homedir()) {
   const s = String(raw || "");
-  if (!s || !homeDir) return s;
-  return s.replace(/^~(?=[\\/]|$)/, homeDir);
+  if (!s || !home) return s;
+  return s.replace(/^~(?=[\\/]|$)/, home);
 }
 function realPathSafe(p) {
   const clean = stripWinPrefix(p);
@@ -1135,9 +1158,12 @@ function guardWinReservedFilename(stem = "") {
   if (!WIN_RESERVED_DEVICE_RE.test(base)) return s;
   return dot >= 0 ? `${base}_${s.slice(dot)}` : `${base}_`;
 }
+function temporaryFile(filePath) {
+  return `${filePath}.${randomUUID()}.tmp`;
+}
 function writeAtomicSync(filePath, data, modeOrOpts) {
   const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
-  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  const tmp = temporaryFile(filePath);
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     if (Buffer.isBuffer(data)) {
@@ -1596,9 +1622,6 @@ ${block}
 }
 var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 var memoryIdOf = (text) => "m-" + hash(String(text || "").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, ""));
-function yamlStr(value) {
-  return `"${String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
 function oneLine(value) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
 }
@@ -5085,13 +5108,6 @@ import path9 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var HANDOFF_PROPOSALS_DIR = "Agent Deck/\u4EA4\u63A5";
 var VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
-function safeDecodeUri(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
 function parseDeliverableItem(rawText) {
   const clean = cleanUserNoteLine(String(rawText || "").trim());
   if (!clean) return null;
@@ -5283,9 +5299,6 @@ function renderHandoffTemplate({
   }
   return lines.join("\n");
 }
-function yamlStr2(val) {
-  return JSON.stringify(String(val ?? ""));
-}
 function sanitizeSlug(raw) {
   const cleaned = String(raw || "").replace(/^.*\//, "").replace(/\.md$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "task";
   return guardWinReservedFilename(cleaned);
@@ -5349,12 +5362,12 @@ function proposeHandoff(vault, {
     "type: handoff-proposal",
     "status: proposed",
     "generated_by: agent-deck",
-    `task_ref: ${yamlStr2(cleanRef)}`,
-    ...agent ? [`agent: ${yamlStr2(agent)}`] : [],
-    ...cwd ? [`cwd: ${yamlStr2(cwd)}`] : [],
-    ...version ? [`version: ${yamlStr2(version)}`] : [],
+    `task_ref: ${yamlStr(cleanRef)}`,
+    ...agent ? [`agent: ${yamlStr(agent)}`] : [],
+    ...cwd ? [`cwd: ${yamlStr(cwd)}`] : [],
+    ...version ? [`version: ${yamlStr(version)}`] : [],
     `delivery_status: ${verified.deliveryStatus}`,
-    `created_at: ${yamlStr2(createdAt)}`,
+    `created_at: ${yamlStr(createdAt)}`,
     "---"
   ];
   const body = renderHandoffTemplate({
@@ -6017,4 +6030,4 @@ export {
   startStdioLoop
 };
 
-export const ASSET_VERSION = 22;
+export const ASSET_VERSION = 23;

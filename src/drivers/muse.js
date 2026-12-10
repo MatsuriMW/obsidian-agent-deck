@@ -41,6 +41,51 @@ export const museDriver = createJsonlDriver({
       return { entries: Array.isArray(parsed?.entries) ? parsed.entries : [], usages: [] };
     },
   },
+  sessionBatch: {
+    resolveTracked: (settings, enabled) => {
+      const maxTracked = Math.max(1, Math.min(20, Number(settings.museMaxTracked) || 5));
+      const configuredIds = Array.isArray(settings.museTrackedIds) ? settings.museTrackedIds : ["hatch-main"];
+      return new Set(
+        enabled ? [...new Set(configuredIds.map((x) => String(x || "").trim()).filter(Boolean))].slice(0, maxTracked) : [],
+      );
+    },
+    resolveScope: (token, settings) => {
+      const baseScope = token === -1 ? 0 : token;
+      return settings.museTrackProactive === true ? -(baseScope + 1) : (baseScope + 1);
+    },
+    scan: async ({ usage, settings, homeDir, scope, tracked, activeIds, statFile, readTextFile, isCacheHit, ingestSession }) => {
+      const storage = discoverMuseConversations(settings.museCacheDir ? { cacheDir: settings.museCacheDir } : { homeDir });
+      const trackProactive = settings.museTrackProactive === true;
+      for (const conv of storage.conversations) {
+        if (!tracked.has(conv.id)) continue;
+        let st;
+        try { st = await statFile(conv.filePath); } catch { continue; }
+        const sid = conv.id;
+        activeIds.add(sid);
+        const key = `${conv.filePath}#${sid}`;
+        const previous = usage.files.get(key);
+        if (isCacheHit(previous, st.size, st.mtimeMs, scope)) continue;
+        let rawText;
+        try { rawText = await readTextFile(conv.filePath); } catch { continue; }
+        const parsed = parseMuseConversation(rawText, conv);
+        if (!parsed) continue;
+        const visibleEntries = trackProactive ? parsed.entries : parsed.entries.filter((e) => !e.isProactive);
+        const lastParsed = parsed.entries[parsed.entries.length - 1];
+        ingestSession({
+          key, sid, previous,
+          size: st.size, mtime: st.mtimeMs,
+          fcTitle: parsed.title, title: parsed.title, clientTitle: Boolean(parsed.title),
+          entries: visibleEntries,
+          onLive: (live) => {
+            if (trackProactive || !lastParsed?.isProactive) {
+              live.state = parsed.state;
+              live.step = parsed.step;
+            }
+          },
+        });
+      }
+    },
+  },
   conversation: {
     fromSource: (source) => buildMuseConversation(source),
   },

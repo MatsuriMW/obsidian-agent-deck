@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { t } from "./i18n.js";
 import { teleAgentDatabases } from "./adapters/teleagent.js";
+import { quote as sqlQuote } from "./adapters/sqlite-session-helpers.js";
 import { querySqliteRowsSync } from "./sqlite.js";
 import { rmTempDirSync } from "./platform.js";
 import { expandedPathEntries, findInPathDirs } from "./cli-env.js";
@@ -344,8 +345,6 @@ exit 0
 // 派发后的回读校验：界面上点了“运行”不等于任务真的落库，所以再用只读 SQL 查一次
 // 客户端的会话库，确认「同一项目目录 + 新出现的会话 + 正文包含这次文本」三者同时成立。
 // 只读 SELECT，不写库、不发网络请求；查不到就如实回报 found=false，让上层提示“还没查到”。
-const sqlQuote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
-
 function defaultRunSql(db, sql) {
   const rows = querySqliteRowsSync(db, sql, { throwOnError: true });
   return rows.map((row) => {
