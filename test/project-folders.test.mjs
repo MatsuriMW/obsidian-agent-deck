@@ -224,3 +224,30 @@ test("moved session uses assigned project while retaining its launch directory",
   assert.equal(groups.length, 2);
   assert.equal(groups.find(g => g.name === "Editorial").sessions[0].cwd, cwd);
 });
+
+test("Codex assignment refresh reattributes cached days without transcript changes", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { refreshCodexMembership } = await import("../src/aux-session-meta.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-membership-"));
+  const db = new DatabaseSync(path.join(dir, ".codex-global-state.sqlite"));
+  try {
+    db.exec("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)");
+    const put = db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?)");
+    put.run("local-projects", JSON.stringify({ p: { name: "Editorial", rootPaths: [dir] } }));
+    put.run("thread-project-assignments", JSON.stringify({ moved: { projectKind: "local", projectId: "p" } }));
+    const meta = { agent: "codex", cwd: "/original" };
+    const usage = { meta: new Map([["moved", meta]]), files: new Map([["file", { sid: "moved", agent: "codex", days: new Map([["day", {}]]) }]]) };
+    const touched = new Set();
+    await refreshCodexMembership(usage, touched, dir);
+    assert.deepEqual(meta.assignedProject, { name: "Editorial", root: dir });
+    assert.deepEqual([...touched], ["day"]);
+    assert.equal(meta.cwd, "/original");
+    put.run("thread-project-assignments", "{}");
+    usage._membershipStamp = "";
+    await refreshCodexMembership(usage, touched, dir);
+    assert.equal(meta.assignedProject, undefined);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
