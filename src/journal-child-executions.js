@@ -61,9 +61,10 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
   };
   for (const row of rows) {
     const m = meta.get(row.sid);
-    if (!getAgentCapability(m?.agent).nestChildExecutions || m.remoteHost) continue;
+    const nest = getAgentCapability(m?.agent).nestChildExecutions;
+    if ((!nest && !m?.assignedProject) || m?.remoteHost) continue;
     const rec = state[row.sid];
-    const parent = rootSession(meta, row.sid);
+    const parent = nest && rootSession(meta, row.sid);
     if (parent) {
       if (!groups.has(parent)) groups.set(parent, []);
       groups.get(parent).push(row);
@@ -77,7 +78,7 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
       const label = match[1] + projectTitle(match[2], name, target) + match[3];
       if (label === parsed.body) continue;
       lines[at] = lines[at].replace(parsed.body, label);
-      renamed.push({ rec, label, project: row.dir });
+      renamed.push({ rec, label, project: name });
     }
   }
 

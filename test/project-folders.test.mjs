@@ -211,3 +211,16 @@ try {
   fs.rmSync(dirB, { recursive: true, force: true });
 }
 });
+
+test("moved session uses assigned project while retaining its launch directory", async () => {
+  const { sessionProjectRoot, sessionProjectLabel } = await import("../src/project-folders.js");
+  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const cwd = path.join(os.tmpdir(), "old-workspace");
+  const root = path.join(os.tmpdir(), "new-workspace");
+  const session = { agent: "codex", sid: "moved", cwd, assignedProject: { root, name: "Editorial" } };
+  assert.equal(sessionProjectRoot({}, session), root);
+  assert.equal(sessionProjectLabel({}, session), "Editorial");
+  const groups = buildProjectGroups([session, { agent: "codex", sid: "stayed", cwd }]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups.find(g => g.name === "Editorial").sessions[0].cwd, cwd);
+});

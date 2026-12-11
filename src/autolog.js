@@ -80,7 +80,7 @@ export class AutoLog {
     if (!this.rules().projectPrefix) return "";
     const meta = x?.sid ? this.usage?.meta?.get(x.sid) : null;
     return sessionProjectLabel(this.cfg, {
-      cwd: x?.cwd || meta?.cwd, remoteHost: x?.remoteHost || meta?.remoteHost,
+      assignedProject: meta?.assignedProject, cwd: x?.cwd || meta?.cwd, remoteHost: x?.remoteHost || meta?.remoteHost,
       agent: x?.agent, title: meta?.title || x?.title,
     });
   }
@@ -589,7 +589,7 @@ export class AutoLog {
         rows, meta: this.usage.meta, state: this.cfg.autoLogState?.[day] || {},
         projectFor: (row) => ({
           name: this.projectOf(row),
-          target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.cwd, project: row.dir })?.path?.replace(/\.md$/i, ""),
+          target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.assignedProject?.root || row.cwd, project: row.assignedProject?.name || row.dir })?.path?.replace(/\.md$/i, ""),
         }),
       });
       if (result.text === base || !(await this.write(file, base, result.text, { keepIds: this.crossDayKeepIds(day) }))) return false;

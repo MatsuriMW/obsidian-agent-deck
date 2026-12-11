@@ -89,6 +89,7 @@ export function buildNowStatusGroups(sessions = [], { jobs = {}, agentEnabled = 
 }
 
 function resolveDirectProjectIdentity(session) {
+  if (session?.assignedProject && !session.remoteHost) return session.assignedProject;
   const root = normalizeProjectRoot(session?.cwd || "");
   if (root) return { name: sessionProjectName(root), root };
   const raw = String(session?.project || "").trim();

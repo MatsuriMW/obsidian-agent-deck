@@ -4,7 +4,7 @@ import path from "path";
 import os from "os";
 import { execFile } from "child_process";
 import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
-import { querySqliteRows } from "./sqlite.js";
+import { querySqliteRows, querySqliteRowsStrict } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
 import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
 import { remoteCodexDirs } from "./remote-ssh-config.js";
@@ -17,6 +17,43 @@ import {
 
 const fsp = fs.promises;
 const home = () => os.homedir();
+
+// Desktop project membership can move while the thread keeps its original cwd.
+export async function refreshCodexMembership(usage, touched, codex = expandHome(process.env.CODEX_HOME || "~/.codex", home())) {
+  const db = path.join(codex, ".codex-global-state.sqlite");
+  if (!fs.existsSync(db)) return;
+  try {
+    const stat = (file) => { const s = fs.statSync(file, { throwIfNoEntry: false }); return s ? s.mtimeMs + ":" + s.size : ""; };
+    const stamp = stat(db) + "/" + stat(db + "-wal");
+    if (stamp !== usage._membershipStamp) {
+      const rows = await querySqliteRowsStrict(db, "SELECT key,value FROM settings WHERE key IN ('thread-project-assignments','local-projects')");
+      const settings = Object.fromEntries(rows.map(r => [r.key, JSON.parse(r.value)]));
+      const projects = settings["local-projects"] || {};
+      const assignments = new Map();
+      for (const [sid, a] of Object.entries(settings["thread-project-assignments"] || {})) {
+        const p = a?.projectKind === "local" && projects[a.projectId];
+        if (typeof p?.name === "string" && p.name.trim() && typeof p.rootPaths?.[0] === "string")
+          assignments.set(sid, { name: p.name.trim(), root: p.rootPaths[0] });
+      }
+      usage._codexMembership = assignments;
+      usage._membershipStamp = stamp;
+    }
+    const changed = new Set();
+    for (const [sid, m] of usage.meta) {
+      if (m.agent !== "codex" || m.remoteHost) continue;
+      const next = usage._codexMembership.get(sid);
+      if (next?.name === m.assignedProject?.name && next?.root === m.assignedProject?.root) continue;
+      if (next) m.assignedProject = next;
+      else delete m.assignedProject;
+      changed.add(sid);
+    }
+    if (changed.size) {
+      usage.dirty = true;
+      for (const fc of usage.files.values()) if (fc.agent === "codex" && changed.has(fc.sid))
+        for (const day of fc.days.keys()) touched.add(day);
+    }
+  } catch { /* An unavailable desktop database must not interrupt transcript scanning. */ }
+}
 
 function decodePbtxtString(src, start) {
   const quote = src[start];

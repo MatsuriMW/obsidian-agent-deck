@@ -93,14 +93,14 @@ export function summarizeDay(usage, key) {
   for (const s of sessions.values()) {
     const meta = usage.meta.get(s.sid);
     const { parentCwd } = meta ? usage._resolveParentInfo(meta) : { parentCwd: "" };
-    const ownRoot = normalizeProjectRoot(s.cwd);
-    const effCwd = ownRoot ? s.cwd : (parentCwd || s.cwd);
+    const ownRoot = normalizeProjectRoot(meta?.assignedProject?.root || s.cwd);
+    const effCwd = ownRoot ? (meta?.assignedProject?.root || s.cwd) : (parentCwd || s.cwd);
     const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
     s._effCwd = effCwd;
     s._effRoot = effRoot;
     const remoteHost = s.remoteHost || meta?.remoteHost || "";
     s.remoteHost = remoteHost;
-    const baseLabel = effRoot ? projectName(effRoot) : s.proj;
+    const baseLabel = meta?.assignedProject?.name || (effRoot ? projectName(effRoot) : s.proj);
     s.label = formatHostProjectLabel(remoteHost, baseLabel, usage.settings);
     if (!effRoot && isScratchCwd(s.cwd)) {
       const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
@@ -161,6 +161,7 @@ export function summarizeDay(usage, key) {
     const m = usage.meta.get(s.sid) || {};
     res.list.push({
       ...(m.isSubagent && getAgentCapability(s.agent).nestChildExecutions ? { childExecution: true } : {}),
+      ...(m.assignedProject ? { assignedProject: m.assignedProject } : {}),
       sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
       ...(s.remoteHost ? { remoteHost: s.remoteHost } : {}),
       title: usage.titles.get(s.sid) || m.title || "", text: s.text.slice(0, 300),

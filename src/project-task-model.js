@@ -383,8 +383,8 @@ export function buildExternalSessionCards({
   for (const s of sessions || []) {
     if (!s?.sid || localSeen.has(s.sid)) continue;
     if (s.parentSid || s.isSubagent || s.isSideQuestion) continue;
-    const sRoot = normalizeProjectRoot(s.cwd || "");
-    const sProjKey = projectKey(s.project || sessionProjectName(sRoot));
+    const sRoot = normalizeProjectRoot(s.assignedProject?.root || s.cwd || "");
+    const sProjKey = projectKey(s.assignedProject?.name || s.project || sessionProjectName(sRoot));
     const matchesCwd = Boolean(cwdRoot && sRoot && sameFolder(sRoot, cwdRoot));
     const matchesName = Boolean(nameKey && sProjKey && sProjKey === nameKey);
     if (!matchesCwd && !matchesName) continue;
