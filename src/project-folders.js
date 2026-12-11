@@ -48,6 +48,22 @@ export function registeredProjectRoot(settings, folder) {
 }
 
 /** A local session working inside a registered project folder belongs to that folder. */
+export function unregisteredJournalFolders(settings, sessions) {
+  const sidebar = settings.ui?.sidebarProjects;
+  const known = [...projectFolderEntries(settings).map(entry => entry.path), ...(sidebar?.folders || [])];
+  const candidates = new Map();
+  for (const session of sessions || []) {
+    if (session.remoteHost || session.childExecution) continue;
+    const cwd = normalizeProjectRoot(session.assignedProject?.root || session.cwd);
+    if (!cwd) continue;
+    const key = pathKey(cwd);
+    if (candidates.has(key) || sidebar?.details?.["path:" + key]?.hidden) continue;
+    if (known.some(root => isPathInsideDir(cwd, root, { allowSame: true }))) continue;
+    candidates.set(key, { cwd, name: session.assignedProject?.name || sessionProjectName(cwd) });
+  }
+  return [...candidates.values()];
+}
+
 export function sessionProjectRoot(settings, { cwd = "", remoteHost = "" } = {}) {
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
 }

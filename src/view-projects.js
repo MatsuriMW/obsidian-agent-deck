@@ -101,18 +101,13 @@ class ProjectNotePicker extends FuzzyPicker {
   onChooseItem(file) { this.onChoose(file); }
 }
 
-export function renderProjectFolderActions(view, parent) {
-  const p = view.plugin;
-  const label = t("添加项目文件夹");
-  const button = parent.createEl("button", {
-    cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: label, "aria-label": label },
-  });
-  setLucide(button.createSpan({ cls: "ad-iconbtn__icon" }), "folder-plus");
-  button.onclick = () => new ProjectInputModal(p.app, {
-    title: label,
+export function openAddProjectFolder(p, value, refresh) {
+  new ProjectInputModal(p.app, {
+    title: t("添加项目文件夹"),
+    value,
     label: t("本地文件夹路径"),
     folder: true,
-    defaultPath: p.vaultPath,
+    defaultPath: value || p.vaultPath,
     onSave: (value) => {
       const cwd = normalizeProjectFolder(value);
       if (!cwd || !folderExists(cwd)) return t("目录不存在：{path}", { path: value });
@@ -120,13 +115,23 @@ export function renderProjectFolderActions(view, parent) {
       const state = p.settings.ui?.sidebarProjects;
       const manual = state?.folders.some((path) => sidebarKey({ cwd: path }) === key);
       if (!manual || state?.details[key]?.hidden) {
-        updateProjects(view, (current) => {
+        updateProjects({ plugin: p, render: refresh }, (current) => {
           if (!manual) current.folders.push(cwd);
           if (current.details[key]) delete current.details[key].hidden;
         });
       }
     },
   }).open();
+}
+
+export function renderProjectFolderActions(view, parent) {
+  const p = view.plugin;
+  const label = t("添加项目文件夹");
+  const button = parent.createEl("button", {
+    cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: label, "aria-label": label },
+  });
+  setLucide(button.createSpan({ cls: "ad-iconbtn__icon" }), "folder-plus");
+  button.onclick = () => openAddProjectFolder(p, "", () => view.render());
   const restoreLabel = t("恢复已移除的项目");
   const restore = parent.createEl("button", {
     cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: restoreLabel, "aria-label": restoreLabel },
