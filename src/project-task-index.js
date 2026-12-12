@@ -8,7 +8,7 @@ import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
 import { updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol } from "./platform.js";
 import { parseFrontmatterBlock } from "./outline.js";
-import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
+import { normalizeProjectRoot, sessionProjectIdentity, sessionProjectName } from "./session-paths.js";
 import { buildProjectFolderTree } from "./session-groups.js";
 import {
   appendProjectLogIndexEntry,
@@ -457,7 +457,13 @@ export class ProjectTaskIndex {
     for (const cachedPath of this.cache.keys()) if (!alive.has(cachedPath)) this.cache.delete(cachedPath);
 
     const initialProject = projects.find((p) => p.id === projectId) || null;
-    const jobs = Object.values(this.ctx.delegation.jobs || {});
+    const usageMeta = this.ctx.tracking.usage?.meta;
+    const jobs = Object.values(this.ctx.delegation.jobs || {}).map(job => {
+      const meta = usageMeta?.get(job?.sessionId);
+      if (!meta?.assignedProject) return job;
+      const { root, name, assigned } = sessionProjectIdentity(meta);
+      return assigned ? { ...job, cwd: root, project: name } : job;
+    });
     const files = this._candidateFilesFor(initialProject, allFiles, openEditors, jobs);
     const sources = [], privatePaths = new Set();
     let unreadable = 0;
@@ -502,7 +508,6 @@ export class ProjectTaskIndex {
     if (this.disposed || revision !== this.revision) return empty();
     projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
     const project = projects.find((p) => p.id === projectId) || null;
-    const usageMeta = this.ctx.tracking.usage?.meta || null;
     const journalSessions = new Map();
     for (const [day, entries] of Object.entries(this.settings.autoLogState || {})) {
       const journalPath = this.ctx.journal?.autoLog?.journalPath?.(day);
@@ -522,7 +527,7 @@ export class ProjectTaskIndex {
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.
       const inferred = task.projects.length ? task.projects : unique([
         ...owned.flatMap((job) => projectForDirectory(job.cwd, projects)),
-        ...projectForDirectory(meta?.cwd, projects),
+        ...projectForDirectory(sessionProjectIdentity(meta).root || meta?.cwd, projects),
       ]);
       return { ...task, projects: inferred };
     }).filter((task) => project && task.projects.includes(project.id));

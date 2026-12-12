@@ -2,6 +2,8 @@
 import * as obsidian from "obsidian";
 import { setLucide } from "./icons.js";
 import { t } from "./i18n.js";
+import { ConfirmDialogModal } from "./confirm-dialog.js";
+import { planProjectRoute } from "./project-route.js";
 import { pathKey } from "./platform.js";
 import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectKey, resolveProjectNote } from "./project-folders.js";
 import { matchesHostFilter } from "./remote-ssh-config.js";
@@ -208,6 +210,50 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
   view._syncEmpty(slots.list, !rows.length, t("还没有项目会话或已登记文件夹"));
 }
 
+function manageProjectRoute(p, cwd, notePath, bind = null) {
+  const report = error => p.notice?.(error.code === "EPERM"
+    ? t("请检查项目写入权限。Windows 创建软链接可能需要开启开发者模式。")
+    : error.message, 8000);
+  try {
+    const route = planProjectRoute({
+      cwd, vaultPath: p.vaultPath, notePath,
+      get excludedDirs() { return p.settings.delegate?.excludedDirs; },
+      get privateNote() {
+        const file = notePath && p.app.vault.getAbstractFileByPath(notePath);
+        return !file || p.app.metadataCache.getFileCache(file)?.frontmatter?.private === true;
+      },
+    });
+    if (bind && route.remove) {
+      p.notice?.(t("更换绑定前，请先在项目菜单中解除项目笔记软链接"));
+      return;
+    }
+    const title = bind ? t("绑定项目笔记") : route.remove ? t("解除项目笔记软链接") : t("创建项目笔记软链接");
+    new ConfirmDialogModal(p.app, {
+      title, subtitle: route.root,
+      checkedLabel: bind ? t("自动注入项目笔记（Codex / DeepSeek Harness）") : "",
+      hints: [
+        route.target,
+        route.remove
+          ? t("移除 AGENTS.local.md 和 AGENTS.md 中的读取提示，保留原笔记和其他规则。")
+          : t("开启后将在项目根目录创建 AGENTS.local.md 软链接，并向 AGENTS.md 追加提示。DeepSeek Harness 会把笔记载入规则上下文，请只选可信笔记。"),
+        !route.remove && t("通过链接编辑会改动原笔记。请勿将链接提交到 Git。笔记改为私密或更换绑定前，请先解除链接。"),
+      ],
+      cancelText: t("取消"), confirmText: title, focusAction: "cancel",
+    }, (confirmed, inject) => {
+      if (!confirmed) return;
+      bind?.();
+      if (bind && !inject) return;
+      try {
+        route.apply();
+        p.notice?.(route.remove ? t("已解除项目笔记软链接") : t("已开启项目笔记自动注入，请在项目目录新开会话"));
+      } catch (error) { report(error); }
+    }).open();
+  } catch (error) {
+    bind?.();
+    report(error);
+  }
+}
+
 function patchProjectCard(view, slots, card, row, siblings, savedOrder, days) {
   const { folder, key, group, detail, priority } = row;
   const p = view.plugin;
@@ -220,8 +266,12 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days) {
   const openNote = (path) => p.app.workspace.openLinkText(path, "", false);
   const edit = (patch) => updateProjects(view, (state) => { state.details[key] = { ...state.details[key], ...patch }; });
   const bind = () => new ProjectNotePicker(p.app, lookupName, (file) => {
-    edit({ notePath: file.path });
-    openNote(file.path);
+    const save = () => {
+      edit({ notePath: file.path });
+      openNote(file.path);
+    };
+    if (folder.cwd && !folder.remoteHost) manageProjectRoute(p, folder.cwd, file.path, save);
+    else save();
   }).open();
   const index = siblings.indexOf(row);
   const ids = siblings.map((item) => item.key);
@@ -274,6 +324,9 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days) {
     notePath: bound ? detail.notePath : "",
     onOpenNote: !folder.isStandalone ? () => (bound ? openNote(detail.notePath) : bind()) : null,
     onBindNote: bound ? bind : null,
+    onProjectRoute: !folder.isStandalone && !folder.remoteHost && folder.cwd
+      ? () => manageProjectRoute(p, folder.cwd, detail.notePath || inferred?.path)
+      : null,
     onOpenTasks: !folder.isStandalone && typeof openTasks === "function"
       ? () => openTasks({ project: lookupName, cwd: folder.cwd, notePath: inferred?.path || "" })
       : null,

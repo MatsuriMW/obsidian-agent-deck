@@ -3,7 +3,7 @@
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { pathKey } from "./platform.js";
-import { sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
+import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
 import { sessionProjectRoot } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
@@ -89,9 +89,8 @@ export function buildNowStatusGroups(sessions = [], { jobs = {}, agentEnabled = 
 }
 
 function resolveDirectProjectIdentity(session) {
-  if (session?.assignedProject && !session.remoteHost) return session.assignedProject;
-  const root = normalizeProjectRoot(session?.cwd || "");
-  if (root) return { name: sessionProjectName(root), root };
+  const identity = sessionProjectIdentity(session);
+  if (identity.root) return identity;
   const raw = String(session?.project || "").trim();
   if (raw && raw !== "?" && raw !== "~") return { name: raw, root: "" };
   return { name: "", root: "" };
@@ -183,7 +182,7 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
   const byProj = new Map();
   for (const s of merged) {
     const folder = sessionProjectRoot({ projectFolders }, s);
-    const { name: rawBase, root } = resolveProjectIdentity(folder !== s.cwd ? { ...s, cwd: folder } : s, bySid);
+    const { name: rawBase, root, assigned } = resolveProjectIdentity(folder !== s.cwd ? { ...s, cwd: folder } : s, bySid);
     const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
     const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
     const rootKey = root ? (s.remoteHost ? root : pathKey(root)) : "";
@@ -207,7 +206,7 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
         counts: { running: 0, waiting: 0, attention: 0, error: 0, limit: 0, queued: 0, total: 0 },
       };
       byProj.set(key, g);
-    } else if (s.assignedProject && !s.remoteHost) {
+    } else if (assigned && !s.remoteHost) {
       g.baseName = baseName;
       g.rawBaseName = rawBase;
     }

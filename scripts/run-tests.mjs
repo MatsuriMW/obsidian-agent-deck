@@ -140,6 +140,7 @@ export const nodeTestBatches = [
     "models.test.mjs",
     "terminals.test.mjs",
     "project-folders.test.mjs",
+    "project-route.test.mjs",
     "project-task-model.test.mjs",
     "project-task-index.test.mjs",
     "project-task-board.test.mjs",

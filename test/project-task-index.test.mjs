@@ -687,3 +687,26 @@ test("auto-logged project tasks resolve their own conversation without exposing 
   assert.equal(snapshot.tasks.find((task) => task.sourcePath === daily).session.sid, "main");
   assert.equal(snapshot.tasks.find((task) => task.sourcePath !== daily).session, null);
 });
+
+test("moved sessions use the assigned project on bound tasks unless Markdown names a project", async () => {
+  const daily = "Daily/2026-12-10.md";
+  const f = fixture({
+    [daily]: "- DOING 🤖 **Inferred** ^inferred\n- TODO [[Alpha]] Explicit ^explicit\n",
+    "Notes/other.md": "- TODO Bound job ^job-task\n",
+  });
+  const meta = { sid: "moved", agent: "codex", cwd: workRoot + "/alpha", assignedProject: { root: workRoot + "/beta", name: "Beta" } };
+  f.plugin.usage.meta.set(meta.sid, meta);
+  f.plugin.autoLog = { journalPath: () => daily };
+  f.plugin.settings.autoLogState = { "2026_12_10": {
+    moved: { blockId: "inferred", agent: "codex" },
+    pinned: { blockId: "explicit", agent: "codex" },
+  } };
+  f.plugin.usage.meta.set("pinned", { ...meta, sid: "pinned" });
+  f.plugin.jobs.job = { agent: "codex", cwd: meta.cwd, sessionId: meta.sid, path: "Notes/other.md", blockId: "job-task" };
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), ["explicit"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("Beta")), ["inferred", "job-task"]);
+  delete meta.assignedProject;
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), ["explicit", "inferred", "job-task"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("Beta")), []);
+  assert.deepEqual(f.writes, []);
+});

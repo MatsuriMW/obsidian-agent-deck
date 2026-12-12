@@ -7,9 +7,9 @@
 
 - **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows / Linux 待测。
 
-- **侧栏项目页**：项目行支持置顶、A/B/C 优先级、同组手动排序、备注、绑定库内 Markdown 笔记及从项目页移除，可从页头恢复。手动添加的本地文件夹只进入项目页，排序默认参考最近会话活动。Codex 本地会话移动或取消分配后，重新扫描刷新项目归属和用量，保留启动目录。已用 macOS Node 测试覆盖，真实桌面端移动及撤销待测。
+- **侧栏项目页**：项目行支持置顶、A/B/C 优先级、同组手动排序、备注、绑定库内 Markdown 笔记及从项目页移除，可从页头恢复。手动添加的本地文件夹只进入项目页，排序默认参考最近会话活动。Codex 本地会话移动或取消分配后，重新扫描刷新项目归属和用量，保留启动目录。已用临时 SQLite 验证移动和撤销，真实 Codex Desktop 操作待测。
 
-- **日记排序**：日记标题下和 Agent Deck 总览都可调整排序。日记还可预填并添加当天未登记的本地项目目录，已用 macOS Node 模拟视图验证侧栏同步，双宿主实机交互待测。默认按状态和对话轮数；可改为按当天最近活动时间升序或降序，缺时间的条目排在末尾。同一时间保持日记原顺序。「按项目分组」可叠加在任一排序上，保留各状态分区及完整的任务子树。非默认排序时整段分区（含带关键词的手写任务）一起排序，分组标题带 `<!-- ad-journal-project -->`，关闭后整理即移除；逻辑集中在 `src/journal-ordering.js`。
+- **日记排序**：日记标题下和 Agent Deck 总览都可调整排序。日记还可预填并添加当天未登记的本地项目目录，macOS Obsidian 临时测试插件已验证编辑器、阅读视图、弹窗和侧栏同步，Outline Journal 实机待测。默认按状态和对话轮数；可改为按当天最近活动时间升序或降序，缺时间的条目排在末尾。同一时间保持日记原顺序。「按项目分组」可叠加在任一排序上，保留各状态分区及完整的任务子树。非默认排序时整段分区（含带关键词的手写任务）一起排序，分组标题带 `<!-- ad-journal-project -->`，关闭后整理即移除；逻辑集中在 `src/journal-ordering.js`。
 
 - **Antigravity**：使用本机客户端记录的工作区与父会话。批处理回执可补齐父子关系：父会话转录未增长且无运行中回执时不重扫，结果随用量缓存持久化（本机 326 会话 / 586 MB 步骤输出：稳态扫描 1–5 ms，首次全量约 11 s）。子执行由能力 `nestChildExecutions` 开启，在日记中按父块折叠（`ad-child-group` / `ad-child` / `ad-child-detail` 注释只由 `src/journal-child-executions.js` 读写），螺旋只投影主会话。子执行归并保留镜像和跨日引用指向的块号，原位重绑只替换自动标题并沿用已有会话链接。已在 macOS Obsidian 的 AI 工作台验证；Windows / Linux 未实测。
 
@@ -29,6 +29,12 @@
 
 ## 近期交付基线
 
+### 1.25.1 · Codex 会话项目归属和日记添加文件夹（2026-12-12）
+
+- macOS Obsidian 临时插件验证绑定默认开启、取消勾选、启停和规则恢复。只读 Codex CLI 两次独立启动读取最新笔记。DeepSeek Harness headless 配本机 Qwen，首轮请求包含最新笔记，关闭后两端均不再获取。小模型曾漏答，引用原文复测成功。未测官方云模型。
+- 本地项目归属由 `session-paths.js` 统一解析，目录登记和建议由 `project-folders.js` 处理，保留会话实际启动目录。看板推断服从笔记显式归属。
+- macOS 用临时 SQLite 和 JSONL 验证移动与撤销，在 Obsidian 临时插件中用内存笔记验证日记回写、编辑器、阅读视图、弹窗和侧栏联动。真实 Codex Desktop、Outline Journal 和 Windows / Linux 桌面交互待测。
+
 ### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
 
 - **核心改动**：历史范围引导、WorkBuddy ACP 后台委派与续聊、回顾折叠和项目侧栏随本版交付。重构扫描驱动和配置迁移，并修复任务状态样式、会话胶囊、镜像锚点及交接提案序列化。
@@ -38,11 +44,6 @@
 
 - **核心改动**：在 [project-task-model.js](../src/project-task-model.js)、[project-task-index.js](../src/project-task-index.js)、[project-task-board.js](../src/project-task-board.js) 与 [project-task-board.css](../src/styles/views/project-task-board.css) 新增第 5 列「暂停 / 异常」、「看板 | 列表」分段切换、卡内结论/问答/记录折叠展开、独占项目目录与 `log-folder` 子笔记自动归属、项目日志芯片条及一键「新建梳理日志」（生成 `YYYY-MM-DD` 梳理模板并幂等回链顶层 `## 日志索引`）；同步更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例与三语词表。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 5 列布局、子文件夹无双链归属、卡内记录展开、列表模式切换与新建梳理日志回链）；Windows / Linux 与 Outline Journal 桌面界面待测。
-
-### 1.24.0 · 跨笔记项目任务看板、Skill 式项目入口默认清爽与三语示例更新（2026-12-09）
-
-- **核心改动**：合入社区 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23) 并在 [project-task-model.js](../src/project-task-model.js) / [project-task-index.js](../src/project-task-index.js) / [project-task-board.js](../src/project-task-board.js) 融合候选剪枝（`resolvedLinks` + 1 跳镜像链）、任务状态与实时 AI 会话胶囊分离、「含外部会话」去重、跨列拖拽、搜索/来源筛选、已完成分页、`+ TODO` 与侧栏/分形看板直达入口；默认关闭 `projectNoteAutoLink` 保持顶层 `type: project` 项目页清爽并补齐可选双向镜像与未登记提示；修复 [outline.js](../src/outline.js) / [journal-core.js](../src/journal-core.js) / [task-status.js](../src/task-status.js) 行内代码注释、4 空格代码块、Tasks 复选框往返及 `keepIds` 竞态，并更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 `entryMapMode` 入口地图 + AI 日志过滤、`projectNoteAutoLink: false` 零写入、跨项目/子日志文件夹/日记看板 DOM 聚合与状态分离、`resolvedLinks` 剪枝、模板隔离、未保存缓冲、CM6 IME 守卫、镜像原文完成写回及 Tasks 复选框无损转换）；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ## 当前未测空白（待后续实机验证）
 
