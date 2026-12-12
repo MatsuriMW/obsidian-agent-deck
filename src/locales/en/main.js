@@ -277,6 +277,7 @@ export default {
   "需要授权（{tool}）": "Approval needed ({tool})",
   "显示任务行进度条与 token 块": "Show inline progress bar & token blocks",
   "在 AI 任务行下方渲染 ASCII 进度条与紫色 token 方块": "Render ASCII # progress bar and purple token blocks below active AI task lines",
+  "点击打开会话": "Click to open session",
   "点击打开会话 · 右键更多操作": "Click to open session · Right-click for actions",
   "提问时间：{time}": "Asked at {time}",
 

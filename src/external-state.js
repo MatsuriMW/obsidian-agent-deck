@@ -235,12 +235,13 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
 }
 
 export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session = null, job = null, now = Date.now()) {
-  if (!AGENT_LINE_RE.test(rawLine)) return null;
-  const kid = lines ? J.kidUnder(lines, lineIndex) : null;
+  const continuation = Boolean(session?.sid && rawLine.includes("<!-- ad-cont:"));
+  if (!continuation && !AGENT_LINE_RE.test(rawLine)) return null;
+  const kid = !continuation && lines ? J.kidUnder(lines, lineIndex) : null;
   if (kid) return childSubBlockProgress(plugin, kid, now);
 
-  const manualPct = parseTaskProgress(rawLine);
-  const est = manualPct == null ? parseEstimatedDuration(rawLine, resolveKernelContext(plugin).host.settings, now) : null;
+  const manualPct = continuation ? null : parseTaskProgress(rawLine);
+  const est = !continuation && manualPct == null ? parseEstimatedDuration(rawLine, resolveKernelContext(plugin).host.settings, now) : null;
   const sid = session?.sid || job?.sessionId || "";
   const archived = !!(sid && resolveKernelContext(plugin).tracking.usage?.hidden?.(sid));
   const active = Boolean(session || job);
@@ -329,6 +330,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
 
   return {
     pct,
+    ...(continuation ? { continuation } : {}),
     mode: pct != null ? "bar" : mode,
     agent,
     sid,
