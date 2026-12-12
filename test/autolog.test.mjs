@@ -58,6 +58,30 @@ function fakePlugin(journal, list, meta = {}, cfg = {}, opts = {}) {
 }
 const nowSegs = (min) => { const m = dayMinute(Date.now(), DEFAULTS); return [[m - min, m]]; };
 
+for (const wiki of [false, true]) {
+  const prefix = name => wiki ? `[[${name}]]` : name;
+  const clock = wiki ? "10:00-10:15 " : "";
+  const line = name => `- DOING 🤖 ${clock}**${prefix(name)} -> 写稿** ^codex-move\n\t- 手写备注\n`;
+  const row = { sid: "moved", agent: "codex", cwd: "D:/workspace/old", assignedProject: { root: "D:/workspace/new", name: "Editorial" } };
+  const p = fakePlugin(line("old"), [row], { moved: row }, { recordRules: { projectWikiLink: wiki } });
+  const label = J.kwLine(p.journal.split("\n")[0]).body;
+  const rec = { blockId: "codex-move", created: true, label, key: J.workKey(label), proj: "old" };
+  p.settings.autoLogState = { [p.day]: { moved: rec } };
+  const al = new AutoLog(p);
+  const sync = () => al.reconcileExecutions(p.day, p.files.values().next().value);
+  await sync();
+  assert.equal(p.journal, line("Editorial"));
+  assert.equal(await sync(), false);
+  delete row.assignedProject;
+  await sync();
+  assert.equal(p.journal, line("old"));
+  assert.equal(rec.proj, "old");
+  row.assignedProject = { root: "D:/workspace/new", name: "Editorial" };
+  p.journal = line("old").replace("写稿", "手改标题");
+  rec.key = J.workKey(J.kwLine(p.journal.split("\n")[0]).body);
+  assert.equal(await sync(), false);
+}
+
 { // 归并子执行时，既有镜像仍指向完成任务的原块号
   const sid = "child-execution";
   const mirrored = J.makeBlockId("mirrored", "antigravity");

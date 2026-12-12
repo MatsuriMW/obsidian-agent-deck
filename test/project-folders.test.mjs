@@ -239,7 +239,7 @@ test("Codex assignment refresh reattributes cached days without transcript chang
     const usage = { meta: new Map([["moved", meta]]), files: new Map([["file", { sid: "moved", agent: "codex", days: new Map([["day", {}]]) }]]) };
     const touched = new Set();
     await refreshCodexMembership(usage, touched, dir);
-    assert.deepEqual(meta.assignedProject, { name: "Editorial", root: dir });
+    assert.deepEqual(meta.assignedProject, { name: "Editorial", root: normalizeProjectFolder(dir) });
     assert.deepEqual([...touched], ["day"]);
     assert.equal(meta.cwd, "/original");
     put.run("thread-project-assignments", "{}");
@@ -249,5 +249,24 @@ test("Codex assignment refresh reattributes cached days without transcript chang
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an explicit project wins over an inferred name in either scan order", async () => {
+  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const { summarizeDay } = await import("../src/usage-summary.js");
+  const root = normalizeProjectFolder(path.join(os.tmpdir(), "workspace"));
+  const agent = "codex";
+  const moved = { sid: "moved", agent, cwd: root + "-old", assignedProject: { name: "Editorial", root } };
+  const stayed = { sid: "stayed", agent, cwd: root };
+  for (const rows of [[stayed, moved], [moved, stayed], [{ ...moved, assignedProject: { name: "Editorial", root: root + "/a" } }]]) {
+    const sess = new Map(rows.map(s => [s.sid, { ...s, ts: [10], text: "" }]));
+    const fc = { agent, titles: [], days: new Map([["day", { sess, prompts: 1 }]]), msgs: [] };
+    const usage = { meta: sess, files: new Map([["file", fc]]), titles: new Map(), delegatedOwnerOf: () => false, _resolveParentInfo: () => ({}) };
+    const summary = summarizeDay(usage, "day");
+    assert.deepEqual(buildProjectGroups(rows).map(g => [g.name, g.id]), [["Editorial", "Editorial"]]);
+    assert.deepEqual(Object.keys(summary.proj), ["Editorial"]);
+    assert.equal(summary.proj.Editorial.cwd, sess.get("moved").assignedProject.root);
+    assert.equal(summary.list.find(s => s.sid === "moved").cwd, moved.cwd);
   }
 });

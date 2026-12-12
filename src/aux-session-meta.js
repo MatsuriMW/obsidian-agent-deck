@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
+import { expandHome, normalizeProjectFolder, osLocalAppDataDir, osUserDataDir } from "./platform.js";
 import { querySqliteRows, querySqliteRowsStrict } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
 import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
@@ -32,8 +32,9 @@ export async function refreshCodexMembership(usage, touched, codex = expandHome(
       const assignments = new Map();
       for (const [sid, a] of Object.entries(settings["thread-project-assignments"] || {})) {
         const p = a?.projectKind === "local" && projects[a.projectId];
-        if (typeof p?.name === "string" && p.name.trim() && typeof p.rootPaths?.[0] === "string")
-          assignments.set(sid, { name: p.name.trim(), root: p.rootPaths[0] });
+        const root = Array.isArray(p?.rootPaths) && normalizeProjectFolder(p.rootPaths[0]);
+        const name = typeof p?.name === "string" && p.name.replace(/[\r\n]+/g, " ").trim();
+        if (name && root) assignments.set(sid, { name, root });
       }
       usage._codexMembership = assignments;
       usage._membershipStamp = stamp;

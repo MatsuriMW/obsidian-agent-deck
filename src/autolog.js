@@ -266,8 +266,10 @@ export class AutoLog {
     const nextRaw = J.formatSessionTaskLine({ ...p, blockId: preferId }, span);
     const eb = J.ensureBlockId(nextRaw, preferId);
     rec.blockId = eb.blockId;
-    if (p.auto) rec.label = J.kwLine(eb.line)?.body || rec.label;
-    rec.key = J.workKey(p.auto ? rec.label : p.body);
+    // Keep the generated label as the baseline for detecting hand-edited titles.
+    const body = p.auto ? J.kwLine(eb.line)?.body || rec.label : p.body;
+    if (p.auto && !rec.label) rec.label = body;
+    rec.key = J.workKey(body);
     if (eb.line === raw) return { text };
     lines[found.line] = eb.line;
     return { text: lines.join(eol) };
@@ -589,11 +591,16 @@ export class AutoLog {
         rows, meta: this.usage.meta, state: this.cfg.autoLogState?.[day] || {},
         projectFor: (row) => ({
           name: this.projectOf(row),
+          wikiLink: this.rules().projectWikiLink,
           target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.assignedProject?.root || row.cwd, project: row.assignedProject?.name || row.dir })?.path?.replace(/\.md$/i, ""),
         }),
       });
       if (result.text === base || !(await this.write(file, base, result.text, { keepIds: this.crossDayKeepIds(day) }))) return false;
-      for (const { rec, label, project } of result.renamed) Object.assign(rec, { label, key: J.workKey(label), proj: project });
+      for (const { rec, label, project, assigned } of result.renamed) {
+        Object.assign(rec, { label, key: J.workKey(label), proj: project });
+        if (assigned) rec.projectAssigned = true;
+        else delete rec.projectAssigned;
+      }
       for (const { rec, parent } of result.moved) Object.assign(rec, { skip: true, childOf: parent });
       await this.p.saveRuntimeState?.(["autoLogState"]);
       return true;
@@ -703,6 +710,7 @@ export class AutoLog {
             const seed = sinceMs ? `${x.sid}:${sinceMs}` : x.sid;
             const blockId = (m && m.blockId) || J.makeBlockId(seed, x.agent, a.slug);
             rec = st[x.sid] = { key: J.workKey(label), label, blockId, created: !m, agent: x.agent, proj: m ? "" : (a.proj || this.projectOf(x)), status: m ? m.state : null, fresh: !m, ...(sinceMs ? { sinceMs } : {}) };
+            if (!m && x.assignedProject) rec.projectAssigned = true;
           }
           rec.min = x.min;
           if (a) rec.asked = !active;

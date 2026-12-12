@@ -29,9 +29,10 @@ function rootSession(meta, sid) {
   return "";
 }
 
-function projectTitle(raw, project, target) {
+function projectTitle(raw, project, target, wikiLink = true) {
   const title = raw.replace(/^\[\[[^\]\r\n]+\]\]\s*->\s*/, "");
-  if (!project || /[[\]|#^\r\n]/.test(project)) return title;
+  if (!project) return title;
+  if (!wikiLink || /[[\]|#^\r\n]/.test(project)) return `${project} -> ${title}`;
   const link = target && !/[[\]|#^\r\n]/.test(target) && target !== project ? `${target}|${project}` : project;
   return `[[${link}]] -> ${title}`;
 }
@@ -62,8 +63,8 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
   for (const row of rows) {
     const m = meta.get(row.sid);
     const nest = getAgentCapability(m?.agent).nestChildExecutions;
-    if ((!nest && !m?.assignedProject) || m?.remoteHost) continue;
     const rec = state[row.sid];
+    if (!m || m.remoteHost || (!nest && !m.assignedProject && !rec?.projectAssigned)) continue;
     const parent = nest && rootSession(meta, row.sid);
     if (parent) {
       if (!groups.has(parent)) groups.set(parent, []);
@@ -72,13 +73,21 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
       const at = J.uniqueTaskLine(lines, rec.blockId);
       const parsed = J.kwLine(lines[at] || "");
       if (!parsed || J.workKey(parsed.body) !== rec.key) continue;
-      const { name, target } = projectFor(row);
-      const match = /^(🤖\s+\*\*)(.*)(\*\*)$/.exec(parsed.body);
-      if (!name || !match) continue;
-      const label = match[1] + projectTitle(match[2], name, target) + match[3];
-      if (label === parsed.body) continue;
-      lines[at] = lines[at].replace(parsed.body, label);
-      renamed.push({ rec, label, project: name });
+      if (rec.label && J.workKey(rec.label) !== rec.key) continue;
+      const { name, target, wikiLink } = projectFor(row);
+      const task = J.splitTask(lines[at]);
+      if (!task?.auto || (!name && (nest || !rec.projectAssigned))) continue;
+      const bold = task.title.startsWith("**") && task.title.endsWith("**");
+      let body = bold ? task.title.slice(2, -2) : task.title;
+      if (rec.proj && body.startsWith(rec.proj + " -> ")) body = body.slice(rec.proj.length + 4);
+      const title = projectTitle(body, name, target, nest || wikiLink);
+      const next = bold ? J.boldAutoTitle(title) : title;
+      if (next === task.title) continue;
+      const start = lines[at].lastIndexOf(task.title, lines[at].lastIndexOf("^" + rec.blockId) - 1);
+      if (start < 0) continue;
+      lines[at] = lines[at].slice(0, start) + next + lines[at].slice(start + task.title.length);
+      const label = J.kwLine(lines[at]).body;
+      renamed.push({ rec, label, project: name, assigned: Boolean(m.assignedProject) });
     }
   }
 

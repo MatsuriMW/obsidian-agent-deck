@@ -207,6 +207,9 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
         counts: { running: 0, waiting: 0, attention: 0, error: 0, limit: 0, queued: 0, total: 0 },
       };
       byProj.set(key, g);
+    } else if (s.assignedProject && !s.remoteHost) {
+      g.baseName = baseName;
+      g.rawBaseName = rawBase;
     }
     g.sessions.push(s);
     if (folder && !g.cwds.includes(folder)) g.cwds.push(folder);

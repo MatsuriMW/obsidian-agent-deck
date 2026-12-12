@@ -76,8 +76,8 @@ export async function syncProjectNoteMirrors(autoLog, day, journalFile, { filter
     if (cfg.noteDispatchJournal !== true && cfg.noteDispatchSessions?.[sid]) continue;
     const meta = usage?.meta?.get?.(sid) || {};
     const job = jobBySid.get(sid);
-    const cwd = meta.cwd || job?.cwd || "";
-    const project = rec.proj || job?.project || "";
+    const cwd = meta.assignedProject?.root || meta.cwd || job?.cwd || "";
+    const project = meta.assignedProject?.name || rec.proj || job?.project || "";
     const dest = resolveRegisteredProjectNote(p.app, cfg, {
       cwd,
       project,

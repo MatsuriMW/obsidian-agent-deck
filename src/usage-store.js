@@ -9,7 +9,7 @@ const fsp = fs.promises;
 // Bump when the shape of summary() changes (labels, buckets, fields). The stored
 // day summaries are then recomputed from the parse cache instead of staying on
 // the old shape until each day happens to be touched again.
-export const SUMMARY_VERSION = 4;
+export const SUMMARY_VERSION = 5;
 
 export class UsageStore {
   constructor(plugin, cfg = {}) {
