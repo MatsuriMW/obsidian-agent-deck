@@ -1,4 +1,4 @@
-import { AGENTS, fmtTok, truncate } from "./constants.js";
+import { AGENTS, fmtTok, truncate, journalPath } from "./constants.js";
 import { openLocalPath, isMarkdownView } from "./host-bridge.js";
 import { computeTaskMetrics } from "./task-metrics.js";
 import { blockAt } from "./delegation-payload.js";
@@ -196,9 +196,14 @@ export function lineMap(plugin, path, doc) {
     const links = [];
     const linkByLine = new Map();
     const blockIds = new Map();
+    const refs = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (fenced.has(i)) continue;
+      if (line.includes("ad-cont:")) {
+        const ref = /^\s*[-*+]\s+📎.*?\[\[[^|\]]+#\^([\w-]+)(?:\|[^\]]*)?\]\].*?<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/u.exec(line);
+        if (ref) refs.push({ line: i, block: ref[1], key: ref[2] });
+      }
       const bid = J.blockIdOf(line);
       if (bid && !blockIds.has(bid)) blockIds.set(bid, i);
       if (!/^\s*(?:[-*+]|\d+[.)])\s+🔗/.test(line)) continue;
@@ -210,7 +215,7 @@ export function lineMap(plugin, path, doc) {
       linkByLine.set(i, entry);
       links.push(entry);
     }
-    cached = { doc, lines, links, linkByLine, blockIds };
+    cached = { doc, lines, links, linkByLine, blockIds, refs };
     resolveKernelContext(plugin).delegation._lineMaps[path] = cached;
   }
   const sessionByParent = new Map();
@@ -227,7 +232,7 @@ export function lineMap(plugin, path, doc) {
     if (!arr) linksByParent.set(link.parent, arr = []);
     arr.push(link);
   }
-  const bind = (line, sid, agent, allLinks = null) => {
+  const bind = (line, sid, agent, allLinks = null, target = sessionByParent) => {
     const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || resolveKernelContext(plugin).tracking._rescanMeta?.get(sid) || {};
     const live = liveFor(sid);
     const taskLinks = Array.isArray(allLinks) && allLinks.length ? allLinks : [{ sid, agent: agent || live?.agent || meta.agent || "claude" }];
@@ -244,23 +249,34 @@ export function lineMap(plugin, path, doc) {
       agent: agent || live?.agent || meta.agent || "claude",
       job: jobsBySid.get(sid),
     };
-    sessionByParent.set(line, resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState(rawSession) : rawSession);
+    target.set(line, resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState(rawSession) : rawSession);
   };
   for (const [parent, arr] of linksByParent) {
     const last = arr[arr.length - 1];
     bind(parent, last.sid, last.agent, arr);
   }
-  if (cached.blockIds.size) {
+  // References are read-only. Keep them out of task commands and writeback.
+  const progressByRef = new Map();
+  const { app, settings } = resolveKernelContext(plugin).host;
+  const todayRefs = cached.refs.length && path === journalPath(app, settings) ? cached.refs : [];
+  if (cached.blockIds.size || todayRefs.length) {
     const byDay = resolveKernelContext(plugin).host.settings.autoLogState || {};
     for (const day of Object.keys(byDay).sort().reverse()) {
       for (const [sid, rec] of Object.entries(byDay[day] || {})) {
         if (!rec?.blockId || rec.skip || rec.gone) continue;
+        if (rec.crossDayLinked && todayRefs.length) {
+          for (const ref of todayRefs) {
+            if (ref.block !== rec.blockId || progressByRef.has(ref.line) || J.shortSessionId(sid) !== ref.key) continue;
+            if (!resolveKernelContext(plugin).tracking.usage.meta.has(sid) && !liveFor(sid)) continue;
+            bind(ref.line, sid, rec.agent, null, progressByRef);
+          }
+        }
         const line = cached.blockIds.get(rec.blockId);
         if (line !== undefined && !sessionByParent.has(line)) bind(line, sid, rec.agent);
       }
     }
   }
-  return { doc, lines: cached.lines, sessionByParent, linkByLine: cached.linkByLine };
+  return { doc, lines: cached.lines, sessionByParent, progressByRef, linkByLine: cached.linkByLine };
 }
 
 export function jobAtLine(plugin, path, line, text) {

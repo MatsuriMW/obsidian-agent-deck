@@ -478,7 +478,7 @@ class LineProgressWidget extends WidgetType {
     el.addEventListener("contextmenu", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      resolveKernelContext(this.plugin).delegation.taskActions(this.path, this.line, ev);
+      if (!this.info?.continuation) resolveKernelContext(this.plugin).delegation.taskActions(this.path, this.line, ev);
     });
     paintLineProgress(el, this.info);
     return el;
@@ -543,6 +543,16 @@ export function buildDecorations(view, plugin, {
       if (!seen.has(n)) {
         seen.add(n);
         const text = line.text;
+        const continued = map.progressByRef?.get(n);
+        if (continued) {
+          const info = resolveKernelContext(plugin).tracking.lineProgressInfo(text, map.lines, n, continued, null);
+          if (info) builder.add(line.to, line.to, DecorationClass.widget({
+            widget: new LineProgressWidget(plugin, path, n, info), side: 6, block: false,
+          }));
+          if (line.to >= to) break;
+          pos = line.to + 1;
+          continue;
+        }
         const job = resolveKernelContext(plugin).delegation.jobAtLine(path, n, text);
         const session = map.sessionByParent.get(n) || null;
         // 螺旋日程已接管进度显示时，行尾不重复画 pill。

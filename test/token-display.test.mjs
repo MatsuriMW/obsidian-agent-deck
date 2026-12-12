@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as J from '../src/journal.js';
-import { dayKeyToday } from '../src/constants.js';
+import { dayKeyToday, journalPath } from '../src/constants.js';
 import { buildLineProgressInfo } from '../src/external-state.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
 
@@ -52,4 +52,31 @@ test('an automatic record keeps its conversation link across journal dates and c
   assert.equal(read()?.agent, 'codex');
   assert.equal(read()?.tokens, 0);
   assert.equal(buildLineProgressInfo(p, doc.toString(), [doc.toString()], 0, read())?.sid, sid, 'the fallback still renders a clickable progress row');
+});
+
+test('today continuation follows its own live session without becoming an actionable task', () => {
+  const blockId = 'codex-ref-' + J.shortSessionId(sid);
+  const settings = { journalFolder: 'Daily', autoLogState: { past: {
+    [sid]: { blockId, agent: 'codex', crossDayLinked: true },
+  } } };
+  const live = { sid, agent: 'codex', turns: 14, step: 'exec', state: 'run', lastAt: Date.now() };
+  const p = { settings, app: {}, jobs: {}, _lineMaps: {}, usage: {
+    meta: new Map([[sid, live]]), liveSessions: () => [live],
+  } };
+  const raw = J.crossDayRefLine({ sid, blockId, originBase: 'old', title: 'Example 90%', agent: 'codex' });
+  const doc = { toString: () => [raw, '```', raw, '```', raw.replace(blockId, 'different')].join('\n') };
+  const path = journalPath(p.app, settings);
+  const read = () => lineMap(p, path, doc);
+  assert.equal(read().sessionByParent.size, 0);
+  assert.equal(read().progressByRef.size, 1);
+  const info = () => buildLineProgressInfo(p, raw, read().lines, 0, read().progressByRef.get(0));
+  assert.match(info().tail, /14.*exec/);
+  assert.equal(info().pct, null);
+  live.state = 'wait';
+  live.turns = 15;
+  assert.match(info().tail, /15/);
+  assert.doesNotMatch(info().tail, /exec/);
+  assert.equal(lineMap(p, 'old.md', doc).progressByRef.size, 0);
+  settings.autoLogState.past[sid].gone = true;
+  assert.equal(read().progressByRef.size, 0);
 });
