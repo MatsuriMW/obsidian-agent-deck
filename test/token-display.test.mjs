@@ -220,4 +220,10 @@ test('continuation progress forwards attached job, survives rescan window, suppo
   const taskCtx = taskDom.dispatch('contextmenu');
   assert.equal(taskCtx.prevented, true);
   assert.deepEqual(actions, [[path, 5]], 'reused task DOM dispatches taskActions with updated line number');
+
+  // Normal task line mentioning literal `<!-- ad-cont:... -->` text is not misclassified as continuation
+  const literalTask = '- DOING 🤖 排查 `<!-- ad-cont:fake:1234 -->` 90% ^literal-task';
+  const literalInfo = buildLineProgressInfo(p, literalTask, [literalTask], 0, { sid: 'literal-sid', agent: 'codex' });
+  assert.equal(Boolean(literalInfo?.continuation), false);
+  assert.equal(literalInfo?.pct, 0.9);
 });

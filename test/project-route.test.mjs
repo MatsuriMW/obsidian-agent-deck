@@ -151,4 +151,34 @@ test("binding can opt out of injection while keeping the project note", async t 
   assert.equal(bound, true);
   assert.equal(fs.existsSync(link), false);
   assert.equal(fs.existsSync(rules), false);
+
+  buttons.length = 0;
+  const optOutDefault = new ConfirmDialogModal({}, { checkedLabel: "Auto", defaultChecked: false });
+  optOutDefault.contentEl = el;
+  optOutDefault.onOpen();
+  assert.equal(optOutDefault.checkbox.checked, false);
+});
+
+test("route removes formatted AGENTS.md block, guards edited text with ROUTE_CONFLICT, and localizes missing dirs", t => {
+  const { cwd, vaultPath, rules, link, plan } = fixture(t);
+  assert.throws(() => planProjectRoute({ cwd: path.join(cwd, "missing"), vaultPath, notePath: "项目/笔记.md" }), (err) => !/ENOENT/.test(err.message));
+
+  fs.writeFileSync(rules, "# Existing\n");
+  try { plan().apply(); } catch (e) {
+    if (process.platform === "win32" && e.code === "EPERM") return;
+    throw e;
+  }
+  const managed = fs.readFileSync(rules, "utf8");
+  // Simulate Markdown formatter collapsing all blank lines before marker and trimming trailing newline
+  const formatted = managed.replace(/\n+<!-- agent-deck-project:/, "\n<!-- agent-deck-project:").trimEnd();
+  fs.writeFileSync(rules, formatted + "\n# After");
+  plan().apply();
+  assert.equal(fs.existsSync(link), false);
+  assert.equal(fs.readFileSync(rules, "utf8"), "# Existing\n# After");
+
+  // Re-apply and verify edited prompt text throws ROUTE_CONFLICT
+  fs.writeFileSync(rules, "# Existing\n");
+  plan().apply();
+  fs.writeFileSync(rules, fs.readFileSync(rules, "utf8").replace("read-only", "tampered"));
+  assert.throws(() => plan(), (err) => err.code === "ROUTE_CONFLICT");
 });

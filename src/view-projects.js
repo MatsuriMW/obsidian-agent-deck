@@ -4,11 +4,9 @@ import { setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { ConfirmDialogModal } from "./confirm-dialog.js";
 import { planProjectRoute } from "./project-route.js";
-import { pathKey } from "./platform.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectKey, resolveProjectNote } from "./project-folders.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectKey, resolveProjectNote, sidebarProjectKey } from "./project-folders.js";
 import { matchesHostFilter } from "./remote-ssh-config.js";
 import { buildProjectFolderTree } from "./session-groups.js";
-import { normalizeProjectRoot } from "./session-paths.js";
 import { fillProjectFolderCard } from "./view-cards.js";
 import { patchText, reconcileKeyed } from "./ui-reactive.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -18,23 +16,25 @@ const FuzzyPicker = obsidian.FuzzySuggestModal || Modal;
 const PRIORITIES = ["A", "B", "C", ""];
 const PROJECT_DRAG = "application/x-agent-deck-project-folder";
 
-function sidebarKey(folder) {
-  if (folder.remoteHost) return JSON.stringify([folder.remoteHost, folder.cwd || folder.id]);
-  const cwd = normalizeProjectRoot(folder.cwd) || folder.cwd;
-  return cwd && !folder.isStandalone ? `path:${pathKey(cwd)}` : `project:${folder.id}`;
-}
-
 function emptyFolder({ id, name, cwd, remoteHost = "" }) {
   return { id, name, rawBaseName: name, cwd, remoteHost, counts: {}, totalCount: 0, latestAt: 0, sessions: [] };
 }
 
-function updateProjects(view, change) {
-  const p = view.plugin;
-  const ui = p.settings.ui ||= {};
+function mutateSidebarProjects(plugin, change, onAfter = null) {
+  const ctx = resolveKernelContext(plugin);
+  const ui = ctx.host.settings.ui ||= {};
   const state = ui.sidebarProjects ||= { version: 1, folders: [], details: {}, order: {} };
   change(state);
-  p.saveSettings();
-  view.render();
+  ctx.host.saveSettings?.();
+  for (const view of ctx.ui?.views || []) view.render?.();
+  onAfter?.();
+}
+
+function updateProjects(view, change) {
+  mutateSidebarProjects(view.plugin, change, () => {
+    const views = resolveKernelContext(view.plugin).ui?.views;
+    if (!views?.has?.(view)) view.render?.();
+  });
 }
 
 class ProjectInputModal extends Modal {
@@ -103,7 +103,7 @@ class ProjectNotePicker extends FuzzyPicker {
   onChooseItem(file) { this.onChoose(file); }
 }
 
-export function openAddProjectFolder(p, value, refresh) {
+export function openAddProjectFolder(p, value, onAdded = null) {
   new ProjectInputModal(p.app, {
     title: t("添加项目文件夹"),
     value,
@@ -113,14 +113,14 @@ export function openAddProjectFolder(p, value, refresh) {
     onSave: (value) => {
       const cwd = normalizeProjectFolder(value);
       if (!cwd || !folderExists(cwd)) return t("目录不存在：{path}", { path: value });
-      const key = sidebarKey({ cwd });
+      const key = sidebarProjectKey({ cwd });
       const state = p.settings.ui?.sidebarProjects;
-      const manual = state?.folders.some((path) => sidebarKey({ cwd: path }) === key);
+      const manual = state?.folders.some((path) => sidebarProjectKey({ cwd: path }) === key);
       if (!manual || state?.details[key]?.hidden) {
-        updateProjects({ plugin: p, render: refresh }, (current) => {
+        mutateSidebarProjects(p, (current) => {
           if (!manual) current.folders.push(cwd);
           if (current.details[key]) delete current.details[key].hidden;
-        });
+        }, onAdded);
       }
     },
   }).open();
@@ -133,7 +133,10 @@ export function renderProjectFolderActions(view, parent) {
     cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: label, "aria-label": label },
   });
   setLucide(button.createSpan({ cls: "ad-iconbtn__icon" }), "folder-plus");
-  button.onclick = () => openAddProjectFolder(p, "", () => view.render());
+  button.onclick = () => openAddProjectFolder(p, "", () => {
+    const views = resolveKernelContext(p).ui?.views;
+    if (!views?.has?.(view)) view.render?.();
+  });
   const restoreLabel = t("恢复已移除的项目");
   const restore = parent.createEl("button", {
     cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: restoreLabel, "aria-label": restoreLabel },
@@ -167,10 +170,10 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
     agentEnabled: (id) => p.agentEnabled(id),
     now,
   }).filter(matches);
-  const byKey = new Map(folders.map((folder) => [sidebarKey(folder), folder]));
+  const byKey = new Map(folders.map((folder) => [sidebarProjectKey(folder), folder]));
   if (matches({})) {
     for (const cwd of manual) {
-      const key = sidebarKey({ cwd });
+      const key = sidebarProjectKey({ cwd });
       const name = cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
       if (!byKey.has(key)) byKey.set(key, emptyFolder({ id: name, name, cwd }));
     }
@@ -249,7 +252,7 @@ function manageProjectRoute(p, cwd, notePath, bind = null) {
       } catch (error) { report(error); }
     }).open();
   } catch (error) {
-    bind?.();
+    if (error.code !== "ROUTE_CONFLICT") bind?.();
     report(error);
   }
 }

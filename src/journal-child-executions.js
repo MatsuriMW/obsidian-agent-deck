@@ -29,8 +29,14 @@ function rootSession(meta, sid) {
   return "";
 }
 
+function stripProjectPrefix(raw, prevProj = "") {
+  const clean = raw.replace(/^\[\[[^\]\r\n]+\]\]\s*->\s*/, "");
+  if (clean !== raw) return clean;
+  return prevProj && raw.startsWith(`${prevProj} -> `) ? raw.slice(prevProj.length + 4) : raw;
+}
+
 function projectTitle(raw, project, target, wikiLink = true) {
-  const title = raw.replace(/^\[\[[^\]\r\n]+\]\]\s*->\s*/, "");
+  const title = stripProjectPrefix(raw);
   if (!project) return title;
   if (!wikiLink || /[[\]|#^\r\n]/.test(project)) return `${project} -> ${title}`;
   const link = target && !/[[\]|#^\r\n]/.test(target) && target !== project ? `${target}|${project}` : project;
@@ -49,48 +55,27 @@ function detailLine(indent, row, meta) {
   return `${indent}- ⏱ ${label} ${marker}`;
 }
 
-export function reconcileChildExecutions(text, { rows, meta, state, projectFor }) {
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
-  const groups = new Map(), renamed = [], moved = [];
-  const anchorOf = (sid) => {
-    const block = state[sid]?.blockId;
-    const at = J.uniqueTaskLine(lines, block);
-    if (at >= 0) return at;
-    const mark = `<!-- ad-cont:${J.shortSessionId(sid)}:`;
-    return lines.findIndex((line) => line.startsWith("- ") && line.includes(mark));
-  };
-  for (const row of rows) {
-    const m = meta.get(row.sid);
-    const nest = getAgentCapability(m?.agent).nestChildExecutions;
-    const rec = state[row.sid];
-    if (!m || m.remoteHost || (!nest && !m.assignedProject && !rec?.projectAssigned)) continue;
-    const parent = nest && rootSession(meta, row.sid);
-    if (parent) {
-      if (!groups.has(parent)) groups.set(parent, []);
-      groups.get(parent).push(row);
-    } else if (rec?.created && !rec.skip) {
-      const at = J.uniqueTaskLine(lines, rec.blockId);
-      const parsed = J.kwLine(lines[at] || "");
-      if (!parsed || J.workKey(parsed.body) !== rec.key) continue;
-      if (rec.label && J.workKey(rec.label) !== rec.key) continue;
-      const { name, target, wikiLink } = projectFor(row);
-      const task = J.splitTask(lines[at]);
-      if (!task?.auto || (!name && (nest || !rec.projectAssigned))) continue;
-      const bold = task.title.startsWith("**") && task.title.endsWith("**");
-      let body = bold ? task.title.slice(2, -2) : task.title;
-      if (rec.proj && body.startsWith(rec.proj + " -> ")) body = body.slice(rec.proj.length + 4);
-      const title = projectTitle(body, name, target, nest || wikiLink);
-      const next = bold ? J.boldAutoTitle(title) : title;
-      if (next === task.title) continue;
-      const start = lines[at].lastIndexOf(task.title, lines[at].lastIndexOf("^" + rec.blockId) - 1);
-      if (start < 0) continue;
-      lines[at] = lines[at].slice(0, start) + next + lines[at].slice(start + task.title.length);
-      const label = J.kwLine(lines[at]).body;
-      renamed.push({ rec, label, project: name, assigned: Boolean(m.assignedProject) });
-    }
-  }
+function reconcileAutoTitleLine(lines, row, m, rec, projectFor, forceWikiLink) {
+  if (!rec?.created || rec.skip) return null;
+  const at = J.uniqueTaskLine(lines, rec.blockId);
+  const parsed = J.kwLine(lines[at] || "");
+  if (!parsed || J.workKey(parsed.body) !== rec.key) return null;
+  if (rec.label && J.workKey(rec.label) !== rec.key) return null;
+  const { name, target, wikiLink } = projectFor(row);
+  const task = J.splitTask(lines[at]);
+  if (!task?.auto || (!name && (forceWikiLink || !rec.projectAssigned))) return null;
+  const bold = task.title.startsWith("**") && task.title.endsWith("**");
+  const body = stripProjectPrefix(bold ? task.title.slice(2, -2) : task.title, rec.proj);
+  const title = projectTitle(body, name, target, forceWikiLink || wikiLink);
+  const next = bold ? J.boldAutoTitle(title) : title;
+  if (next === task.title) return null;
+  const start = lines[at].lastIndexOf(task.title, lines[at].lastIndexOf("^" + rec.blockId) - 1);
+  if (start < 0) return null;
+  lines[at] = lines[at].slice(0, start) + next + lines[at].slice(start + task.title.length);
+  return { rec, label: J.kwLine(lines[at]).body, project: name, assigned: Boolean(m.assignedProject) };
+}
 
+function foldChildExecutionGroups(lines, groups, { meta, state, projectFor, anchorOf, moved }) {
   for (const [parent, items] of groups) {
     if (anchorOf(parent) < 0) continue;
     const marker = `<!-- ad-child-group:${J.shortSessionId(parent)} -->`;
@@ -100,8 +85,8 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
       const present = lines.findIndex((line) => line.includes(comment));
       if (present >= 0) {
         const end = J.subtreeLastLine(lines, present);
-        const marker = `<!-- ad-child-detail:${row.sid} -->`;
-        const previous = lines.findIndex((line, index) => index > present && index <= end && line.endsWith(marker));
+        const detailMarker = `<!-- ad-child-detail:${row.sid} -->`;
+        const previous = lines.findIndex((line, index) => index > present && index <= end && line.endsWith(detailMarker));
         const detail = detailLine(J.childIndent(lines, present), row, meta.get(row.sid));
         if (detail && previous >= 0) lines[previous] = detail;
         else if (detail) lines.splice(end + 1, 0, detail);
@@ -141,6 +126,36 @@ export function reconcileChildExecutions(text, { rows, meta, state, projectFor }
     lines.splice(J.subtreeLastLine(lines, group) + 1, 0, ...additions.map((line) => line.trim() ? outerIndent + line : line));
     const count = lines.slice(group + 1, J.subtreeLastLine(lines, group) + 1).filter(isChildRecordLine).length;
     lines[group] = `${outerIndent}\t- ${t("子代理")} · ${count} ${marker}`;
+  }
+}
+
+export function reconcileChildExecutions(text, { rows, meta, state, projectFor, foldChildren = true }) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const groups = new Map(), renamed = [], moved = [];
+  const anchorOf = (sid) => {
+    const block = state[sid]?.blockId;
+    const at = J.uniqueTaskLine(lines, block);
+    if (at >= 0) return at;
+    const mark = `<!-- ad-cont:${J.shortSessionId(sid)}:`;
+    return lines.findIndex((line) => line.startsWith("- ") && line.includes(mark));
+  };
+  for (const row of rows) {
+    const m = meta.get(row.sid);
+    const nest = getAgentCapability(m?.agent).nestChildExecutions;
+    const rec = state[row.sid];
+    if (!m || m.remoteHost || (!nest && !m.assignedProject && !rec?.projectAssigned)) continue;
+    const parent = foldChildren && nest && rootSession(meta, row.sid);
+    if (parent) {
+      if (!groups.has(parent)) groups.set(parent, []);
+      groups.get(parent).push(row);
+    } else {
+      const update = reconcileAutoTitleLine(lines, row, m, rec, projectFor, nest);
+      if (update) renamed.push(update);
+    }
+  }
+  if (foldChildren && groups.size) {
+    foldChildExecutionGroups(lines, groups, { meta, state, projectFor, anchorOf, moved });
   }
   return { text: lines.join(eol), renamed, moved };
 }

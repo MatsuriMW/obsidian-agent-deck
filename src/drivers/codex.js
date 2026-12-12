@@ -1,10 +1,12 @@
 // Codex CLI & Desktop vertical driver (JSONL + state SQLite).
 
+import fs from "fs";
 import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome } from "../platform.js";
+import { expandHome, isPathInsideDir, normalizeProjectFolder } from "../platform.js";
+import { querySqliteRowsStrict } from "../sqlite.js";
 import { ingestCodexLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {
@@ -14,6 +16,8 @@ import {
   parseStandardJsonlConversation,
 } from "./jsonl-helpers.js";
 
+const membershipCache = new WeakMap();
+
 function codexHomeDir(homeDir = os.homedir(), env = process.env) {
   return env.CODEX_HOME ? expandHome(env.CODEX_HOME, homeDir) : path.join(homeDir, ".codex");
 }
@@ -21,6 +25,54 @@ function codexHomeDir(homeDir = os.homedir(), env = process.env) {
 function codexSessionDirs({ homeDir = os.homedir(), env = process.env } = {}) {
   const root = codexHomeDir(homeDir, env);
   return [path.join(root, "sessions"), path.join(root, "archived_sessions")];
+}
+
+// Desktop project membership can move while the thread keeps its original cwd.
+export async function refreshCodexMembership(usage, touched, codex = codexHomeDir(), { force = false } = {}) {
+  const db = path.join(codex, ".codex-global-state.sqlite");
+  if (!fs.existsSync(db)) return;
+  try {
+    const stat = (file) => { const s = fs.statSync(file, { throwIfNoEntry: false }); return s ? s.mtimeMs + ":" + s.size : ""; };
+    const stamp = stat(db) + "/" + stat(db + "-wal");
+    const cached = membershipCache.get(usage);
+    if (!force && cached && cached.codex === codex && cached.stamp === stamp && usage.meta.size === cached.metaSize && (!touched || touched.size === 0)) {
+      return;
+    }
+    let assignments = cached?.assignments;
+    if (force || !cached || cached.codex !== codex || cached.stamp !== stamp) {
+      const rows = await querySqliteRowsStrict(db, "SELECT key,value FROM settings WHERE key IN ('thread-project-assignments','local-projects')");
+      const settings = Object.fromEntries(rows.map(r => [r.key, JSON.parse(r.value)]));
+      const projects = settings["local-projects"] || {};
+      assignments = new Map();
+      for (const [sid, a] of Object.entries(settings["thread-project-assignments"] || {})) {
+        const p = a?.projectKind === "local" && projects[a.projectId];
+        const roots = Array.isArray(p?.rootPaths) ? p.rootPaths.map(normalizeProjectFolder).filter(Boolean) : [];
+        const name = typeof p?.name === "string" ? p.name.replace(/[\r\n]+/g, " ").trim() : "";
+        if (name && roots.length) assignments.set(sid, { name, roots });
+      }
+    }
+    const changed = new Set();
+    for (const [sid, m] of usage.meta) {
+      if (m.agent !== "codex" || m.remoteHost) continue;
+      const entry = assignments.get(sid);
+      const next = entry ? {
+        name: entry.name,
+        root: (entry.roots.length > 1 && m.cwd && entry.roots
+          .filter((r) => isPathInsideDir(m.cwd, r, { allowSame: true }))
+          .sort((a, b) => b.length - a.length)[0]) || entry.roots[0],
+      } : null;
+      if (next?.name === m.assignedProject?.name && next?.root === m.assignedProject?.root) continue;
+      if (next) m.assignedProject = next;
+      else delete m.assignedProject;
+      changed.add(sid);
+    }
+    membershipCache.set(usage, { stamp, codex, assignments, metaSize: usage.meta.size });
+    if (changed.size) {
+      usage.dirty = true;
+      for (const fc of usage.files?.values?.() || []) if (fc.agent === "codex" && changed.has(fc.sid))
+        for (const day of fc.days.keys()) touched?.add?.(day);
+    }
+  } catch { /* An unavailable desktop database must not interrupt transcript scanning. */ }
 }
 
 export const codexDriver = createJsonlDriver({
@@ -56,4 +108,5 @@ export const codexDriver = createJsonlDriver({
   conversation: {
     fromSource: (source) => parseStandardJsonlConversation("codex", source),
   },
+  postScan: ({ usage, touched }) => refreshCodexMembership(usage, touched),
 });

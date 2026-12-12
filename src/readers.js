@@ -86,7 +86,7 @@ import {
   summarizeDay,
 } from "./usage-summary.js";
 import { isPathInsideDir, pathKey, splitLines, stripBom } from "./platform.js";
-import { getDriver, listStreamRootDrivers } from "./drivers/index.js";
+import { getDriver, listPostScanDrivers, listStreamRootDrivers } from "./drivers/index.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
   applyCodexTitles as applyCodexTitlesState,
@@ -96,7 +96,6 @@ import {
   readClaudeDesktop as readClaudeDesktopLogs,
   readClaudeSideChats as readClaudeSideChatProcs,
   readCodexArchived as readCodexArchivedState,
-  refreshCodexMembership,
   readCodexTitles as readCodexTitlesState,
   readBatchSessionDrivers as readBatchSessionDriverLogs,
   readCursorMeta as readCursorDbMetadata,
@@ -535,7 +534,11 @@ export class AgentUsage {
         }
       }
       if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
-      if ((!onlyAgent || onlyAgent === "codex") && this.enabled("codex")) await refreshCodexMembership(this, touched);
+      for (const drv of listPostScanDrivers()) {
+        if ((!onlyAgent || onlyAgent === drv.id) && this.enabled(drv.id)) {
+          await drv.postScan({ usage: this, touched, onlyAgent });
+        }
+      }
       await this.readAntigravityWorkspaces({ touched, onlyAgent });
       await this.readClaudeDesktop();
       await this.readClaudeSideChats();

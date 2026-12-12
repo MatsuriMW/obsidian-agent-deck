@@ -3,6 +3,7 @@ import os from "os";
 import pathMod from "path";
 import { execFile } from "child_process";
 import * as J from "./journal.js";
+import { parseCrossDayRefLine } from "./outline.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -235,7 +236,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
 }
 
 export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session = null, job = null, now = Date.now()) {
-  const continuation = Boolean(session?.sid && rawLine.includes("<!-- ad-cont:"));
+  const continuation = Boolean(session?.sid && (session.continuation || parseCrossDayRefLine(rawLine)));
   if (!continuation && !AGENT_LINE_RE.test(rawLine)) return null;
   const kid = !continuation && lines ? J.kidUnder(lines, lineIndex) : null;
   if (kid) return childSubBlockProgress(plugin, kid, now);

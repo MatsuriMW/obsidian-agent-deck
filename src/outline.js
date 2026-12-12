@@ -230,6 +230,15 @@ export const LAYOUT_MARKER_EXACT_RE = /^<!-- agent-deck:(?:layout:(?:start|end)|
 export const LAYOUT_MARKER_LOOSE_RE = /^\s*<!--\s*agent-deck:(?:layout|section):[^>]+-->\s*$/i;
 export const JOURNAL_PROJECT_MARKER = "<!-- ad-journal-project -->";
 export const JOURNAL_PROJECT_HEADING_RE = new RegExp(`^(### .+?) ${JOURNAL_PROJECT_MARKER}[ \\t]*$`);
+export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;
+const CONT_REF_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📎.*?\[\[[^|\]]+#\^([\w-]+)(?:\|[^\]]*)?\]\].*?<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/u;
+export function hasCrossDayRefMarker(line) { return CONT_REF_MARKER_RE.test(String(line || "")); }
+export function parseCrossDayRefLine(line) {
+  const s = String(line || "");
+  if (!s.includes("ad-cont:")) return null;
+  const m = CONT_REF_LINE_RE.exec(s);
+  return m ? { block: m[1], key: m[2] } : null;
+}
 
 /** Split raw Markdown text into normalized frontmatter and body line slices without altering original content. */
 export function sliceFrontmatter(raw) {

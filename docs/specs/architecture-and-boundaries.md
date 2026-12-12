@@ -63,7 +63,7 @@
 
 按出错行为与职责分层落位，只修根因：单客户端日志格式、伪标题与噪声去重收口在 `src/adapters/*` 与 `src/drivers/*`；跨客户端归档、镜像块保护、文法标记与净化语义统一收口在 `src/outline.js`、`src/journal-session-state.js` 与 `src/context-core/*`；Agent 差异化开关统一走 `src/agent-registry.js` 能力声明与 `src/drivers/index.js` 驱动表，严禁在 `src/main.js` 或上层视图/控制器中按客户端名写散落特判、复制正则或用内联 `.style.*` 覆写样式。
 
-- **已落地的统一底座（防回退契约）**：L0 `src/outline.js`、`src/platform.js` 与 `src/settings-migrations.js` 分别为唯一语法原语、跨端路径/引号/原子写与历史配置迁移真源；后台 Runner 卸载统一遵循 `cancelOnUnload` 与 `Delegator.dispose()`；SQLite 探测（`listSqliteDrivers`）、流式根目录与遍历规则（`listStreamRootDrivers` / `driver.stream`）、6 家非流式整文件/多文件批扫描（`listSessionBatchDrivers` / `driver.sessionBatch`）及 IDE Hook 生命周期（`driver.hooks`）全量由 `src/drivers/index.js` 驱动。
+- **已落地的统一底座（防回退契约）**：L0 `src/outline.js`、`src/platform.js` 与 `src/settings-migrations.js` 分别为唯一语法原语、跨端路径/引号/原子写与历史配置迁移真源；后台 Runner 卸载统一遵循 `cancelOnUnload` 与 `Delegator.dispose()`；SQLite 探测（`listSqliteDrivers`）、流式根目录与遍历规则（`listStreamRootDrivers` / `driver.stream`）、6 家非流式整文件/多文件批扫描（`listSessionBatchDrivers` / `driver.sessionBatch`）、扫描后元数据同步（`listPostScanDrivers` / `driver.postScan`）及 IDE Hook 生命周期（`driver.hooks`）全量由 `src/drivers/index.js` 驱动。
 - **后续演进守则**：新增 Agent 一律注册到 `src/agent-registry.js` 与 `src/drivers/*`，新增历史配置迁移一律落入 `src/settings-migrations.js`；在后续大特性迭代中优先按子域拆分接近千行的 `src/dream.js`、`src/view.js` 与 `src/sync.js`（如子代理/side-chat 子树同步器独立成块），严守单文件 `<= 1250` 行门禁。
 
 ## 3. 全量模块目录树 × 职责 × 权威 Spec × 核心测试

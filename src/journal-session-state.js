@@ -7,6 +7,7 @@ import { serializeNote, updateNote } from "./note-updates.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, startOfDay, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
+import { CONT_REF_MARKER_RE } from "./outline.js";
 import { projectNameForFolder, resolveRegisteredProjectNote } from "./project-folders.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { t } from "./i18n.js";
@@ -201,7 +202,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
       }
     }
     const sumBySid = new Map((todaySummaryList || []).map((s) => [s.sid, s]));
-    for (const m of curTodayText.matchAll(/<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/g)) {
+    for (const m of curTodayText.matchAll(new RegExp(CONT_REF_MARKER_RE.source, "g"))) {
       const hit = byShort.get(m[1]);
       if (!hit || seenShorts.has(m[1])) continue;
       seenShorts.add(m[1]);

@@ -7,6 +7,7 @@ export class ConfirmDialogModal extends Modal {
     subtitle = "",
     hints = [],
     checkedLabel = "",
+    defaultChecked = true,
     cancelText = "",
     confirmText = "",
     cancelCls = "ad-btn ad-btn--ghost",
@@ -14,7 +15,7 @@ export class ConfirmDialogModal extends Modal {
     focusAction = "confirm",
   } = {}, resolve = () => {}) {
     super(app);
-    this._cfg = { title, subtitle, hints, checkedLabel, cancelText, confirmText, cancelCls, confirmCls, focusAction };
+    this._cfg = { title, subtitle, hints, checkedLabel, defaultChecked, cancelText, confirmText, cancelCls, confirmCls, focusAction };
     this.choice = false;
     this.resolve = resolve;
   }
@@ -29,7 +30,7 @@ export class ConfirmDialogModal extends Modal {
     if (this._cfg.checkedLabel) {
       const label = el.createEl("label", { cls: "ad-field" });
       this.checkbox = label.createEl("input", { attr: { type: "checkbox" } });
-      this.checkbox.checked = true;
+      this.checkbox.checked = Boolean(this._cfg.defaultChecked);
       label.createSpan({ text: this._cfg.checkedLabel });
     }
     const row = el.createDiv({ cls: "ad-modalfoot ad-btnrow" });

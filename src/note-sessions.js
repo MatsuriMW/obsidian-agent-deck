@@ -8,6 +8,7 @@ import { canOpenClient, activeJob } from "./workflow.js";
 import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./editor-refresh.js";
 import * as J from "./journal.js";
+import { parseCrossDayRefLine } from "./outline.js";
 import { AcpPermissionModal, ConversationModal } from "./conversation-modal.js";
 import { t } from "./i18n.js";
 import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
@@ -200,10 +201,8 @@ export function lineMap(plugin, path, doc) {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (fenced.has(i)) continue;
-      if (line.includes("ad-cont:")) {
-        const ref = /^\s*(?:[-*+]|\d+[.)])\s+📎.*?\[\[[^|\]]+#\^([\w-]+)(?:\|[^\]]*)?\]\].*?<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/u.exec(line);
-        if (ref) refs.push({ line: i, block: ref[1], key: ref[2] });
-      }
+      const ref = parseCrossDayRefLine(line);
+      if (ref) refs.push({ line: i, ...ref });
       const bid = J.blockIdOf(line);
       if (bid && !blockIds.has(bid)) blockIds.set(bid, i);
       if (!/^\s*(?:[-*+]|\d+[.)])\s+🔗/.test(line)) continue;
@@ -232,7 +231,7 @@ export function lineMap(plugin, path, doc) {
     if (!arr) linksByParent.set(link.parent, arr = []);
     arr.push(link);
   }
-  const bind = (line, sid, agent, allLinks = null, target = sessionByParent) => {
+  const bind = (line, sid, agent, allLinks = null, target = sessionByParent, extra = null) => {
     const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || resolveKernelContext(plugin).tracking._rescanMeta?.get(sid) || {};
     const live = liveFor(sid);
     const taskLinks = Array.isArray(allLinks) && allLinks.length ? allLinks : [{ sid, agent: agent || live?.agent || meta.agent || "claude" }];
@@ -248,6 +247,7 @@ export function lineMap(plugin, path, doc) {
       sid,
       agent: agent || live?.agent || meta.agent || "claude",
       job: jobsBySid.get(sid),
+      ...(extra || {}),
     };
     target.set(line, resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState(rawSession) : rawSession);
   };
@@ -259,17 +259,25 @@ export function lineMap(plugin, path, doc) {
   const progressByRef = new Map();
   const { app, settings } = resolveKernelContext(plugin).host;
   const todayRefs = cached.refs.length && path === journalPath(app, settings) ? cached.refs : [];
-  if (cached.blockIds.size || todayRefs.length) {
+  const refsByBlock = new Map();
+  for (const ref of todayRefs) {
+    let arr = refsByBlock.get(ref.block);
+    if (!arr) refsByBlock.set(ref.block, arr = []);
+    arr.push(ref);
+  }
+  if (cached.blockIds.size || refsByBlock.size) {
     const byDay = resolveKernelContext(plugin).host.settings.autoLogState || {};
     for (const day of Object.keys(byDay).sort().reverse()) {
       for (const [sid, rec] of Object.entries(byDay[day] || {})) {
         if (!rec?.blockId || rec.skip || rec.gone) continue;
-        if (rec.crossDayLinked && todayRefs.length) {
-          for (const ref of todayRefs) {
-            if (ref.block !== rec.blockId || progressByRef.has(ref.line) || J.shortSessionId(sid) !== ref.key) continue;
+        const matchingRefs = rec.crossDayLinked ? refsByBlock.get(rec.blockId) : null;
+        if (matchingRefs?.length) {
+          const short = J.shortSessionId(sid);
+          for (const ref of matchingRefs) {
+            if (progressByRef.has(ref.line) || short !== ref.key) continue;
             const tracking = resolveKernelContext(plugin).tracking;
             if (!tracking.usage.meta.has(sid) && !tracking._rescanMeta?.has(sid) && !liveFor(sid) && !jobsBySid.has(sid)) continue;
-            bind(ref.line, sid, rec.agent, null, progressByRef);
+            bind(ref.line, sid, rec.agent, null, progressByRef, { continuation: true });
           }
         }
         const line = cached.blockIds.get(rec.blockId);

@@ -480,6 +480,7 @@ test("Batch 4 regressions: SQLite discovery, stream roots/walkDepth, and Hook sp
     getDriver,
     listSqliteDrivers,
     listStreamRootDrivers,
+    listPostScanDrivers,
     listHookDrivers,
   } = await import("../src/drivers/index.js");
   const { desktopDatabases, desktopDatabasesAsync } = await import("../src/usage-adapters.js");
@@ -493,6 +494,7 @@ test("Batch 4 regressions: SQLite discovery, stream roots/walkDepth, and Hook sp
     listStreamRootDrivers().map((d) => d.id),
     ["claude", "codex", "workbuddy", "dsh", "antigravity", "qoder", "qwenwork", "cursor", "trae"],
   );
+  assert.equal(listPostScanDrivers().map((d) => d.id).includes("codex"), true);
   assert.deepEqual(listHookDrivers().map((d) => d.id), ["cursor", "trae"]);
 
   const syncDbs = desktopDatabases({});

@@ -234,25 +234,43 @@ test("moved session uses assigned project while retaining its launch directory",
 
 test("Codex assignment refresh reattributes cached days without transcript changes", async () => {
   const { DatabaseSync } = await import("node:sqlite");
-  const { refreshCodexMembership } = await import("../src/aux-session-meta.js");
+  const { refreshCodexMembership } = await import("../src/drivers/codex.js");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-membership-"));
+  const sub = path.join(dir, "packages/app");
+  fs.mkdirSync(sub, { recursive: true });
   const db = new DatabaseSync(path.join(dir, ".codex-global-state.sqlite"));
   try {
     db.exec("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)");
     const put = db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?)");
-    put.run("local-projects", JSON.stringify({ p: { name: "Editorial", rootPaths: [dir] } }));
-    put.run("thread-project-assignments", JSON.stringify({ moved: { projectKind: "local", projectId: "p" } }));
+    put.run("local-projects", JSON.stringify({ p: { name: "Editorial", rootPaths: [dir, sub] } }));
+    put.run("thread-project-assignments", JSON.stringify({
+      moved: { projectKind: "local", projectId: "p" },
+      nested: { projectKind: "local", projectId: "p" },
+    }));
     const meta = { agent: "codex", cwd: "/original" };
-    const usage = { meta: new Map([["moved", meta]]), files: new Map([["file", { sid: "moved", agent: "codex", days: new Map([["day", {}]]) }]]) };
+    const nested = { agent: "codex", cwd: path.join(sub, "src") };
+    const usage = {
+      meta: new Map([["moved", meta], ["nested", nested]]),
+      files: new Map([["file", { sid: "moved", agent: "codex", days: new Map([["day", {}]]) }]]),
+    };
     const touched = new Set();
     await refreshCodexMembership(usage, touched, dir);
     assert.deepEqual(meta.assignedProject, { name: "Editorial", root: normalizeProjectFolder(dir) });
+    assert.deepEqual(nested.assignedProject, { name: "Editorial", root: normalizeProjectFolder(sub) });
     assert.deepEqual([...touched], ["day"]);
     assert.equal(meta.cwd, "/original");
+    assert.equal("_membershipStamp" in usage, false, "cache state stays private to module WeakMap");
+
+    // Unchanged stamp + untouched meta skips O(1) without touching assignedProject
+    const emptyTouched = new Set();
+    usage.dirty = false;
+    await refreshCodexMembership(usage, emptyTouched, dir);
+    assert.equal(usage.dirty, false);
+
     put.run("thread-project-assignments", "{}");
-    usage._membershipStamp = "";
-    await refreshCodexMembership(usage, touched, dir);
+    await refreshCodexMembership(usage, touched, dir, { force: true });
     assert.equal(meta.assignedProject, undefined);
+    assert.equal(nested.assignedProject, undefined);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -279,14 +297,14 @@ test("an explicit project wins over an inferred name in either scan order", asyn
 });
 
 test("daily folder suggestions omit registered descendants, hidden, remote and duplicate sessions", async () => {
-  const { unregisteredJournalFolders } = await import("../src/project-folders.js");
+  const { unregisteredJournalFolders, sidebarProjectKey } = await import("../src/project-folders.js");
   const root = path.join(os.homedir(), "workspace");
   const fresh = path.join(root, "new");
   const known = path.join(root, "known");
   const hidden = path.join(root, "hidden");
-  const { pathKey } = await import("../src/platform.js");
+  assert.equal(sidebarProjectKey({ cwd: hidden + "/" }), sidebarProjectKey({ cwd: hidden }));
   const settings = { projectFolders: { alias: known }, ui: { sidebarProjects: {
-    folders: [path.join(root, "manual")], details: { ["path:" + pathKey(hidden)]: { hidden: "hidden" } },
+    folders: [path.join(root, "manual")], details: { [sidebarProjectKey({ cwd: hidden + "/" })]: { hidden: "hidden" } },
   } } };
   const rows = [fresh, fresh, path.join(known,"sub"), hidden, path.join(root,"manual")].map(cwd => ({cwd}));
   rows.push({ cwd: path.join(known, "..notes") }, { cwd: "relative/folder" }, { cwd: "." });

@@ -81,6 +81,11 @@ export function listSessionBatchDrivers() {
   return listDrivers().filter((d) => typeof d.sessionBatch?.scan === "function");
 }
 
+/** Returns all registered drivers declaring post-scan metadata hooks. */
+export function listPostScanDrivers() {
+  return listDrivers().filter((d) => typeof d.postScan === "function");
+}
+
 /** Returns all registered Hook-backed IDE drivers. */
 export function listHookDrivers() {
   return listDriversByKind("hook");

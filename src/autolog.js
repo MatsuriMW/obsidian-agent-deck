@@ -584,11 +584,12 @@ export class AutoLog {
   }
 
   async reconcileExecutions(day, file, rows = this.usage.summary(day)?.list || []) {
-    if (!file || this.cfg.kidBlocks === false || this.cfg.journalAutoWrite === false) return false;
+    if (!file || this.cfg.journalAutoWrite === false) return false;
     return serializeNote(this.p, file.path, async () => {
       const base = await this.read(file);
       const result = reconcileChildExecutions(base, {
         rows, meta: this.usage.meta, state: this.cfg.autoLogState?.[day] || {},
+        foldChildren: this.cfg.kidBlocks !== false,
         projectFor: (row) => ({
           name: this.projectOf(row),
           wikiLink: this.rules().projectWikiLink,

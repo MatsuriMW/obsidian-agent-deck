@@ -82,6 +82,34 @@ for (const wiki of [false, true]) {
   assert.equal(await sync(), false);
 }
 
+{ // kidBlocks: false 仅关闭子执行折叠，不影响 Codex 移动项目后的标题前缀校正
+  const line = (name) => `- DOING 🤖 **${name} -> 写稿** ^codex-move-nokid\n`;
+  const row = { sid: "moved-nokid", agent: "codex", cwd: "D:/workspace/old", assignedProject: { root: "D:/workspace/new", name: "Editorial" } };
+  const childSid = "child-nokid";
+  const p = fakePlugin(
+    `${line("old")}- DOING 🤖 **Parent** ^agy-parent-nokid\n`,
+    [row, { sid: childSid, agent: "antigravity", title: "Child", segs: nowSegs(2) }],
+    { moved: row, "moved-nokid": row, [childSid]: { agent: "antigravity", parentSid: "parent-nokid" } },
+    { kidBlocks: false, recordRules: { projectWikiLink: false } },
+  );
+  const label = J.kwLine(p.journal.split("\n")[0]).body;
+  const rec = { blockId: "codex-move-nokid", created: true, label, key: J.workKey(label), proj: "old" };
+  p.settings.autoLogState = {
+    [p.day]: {
+      "moved-nokid": rec,
+      "parent-nokid": { blockId: "agy-parent-nokid" },
+    },
+  };
+  const al = new AutoLog(p);
+  const file = p.files.values().next().value;
+  assert.equal(await al.reconcileExecutions(p.day, file), true);
+  assert.ok(p.journal.includes(line("Editorial")), "assigned project prefix updates even with kidBlocks: false");
+  assert.equal(p.journal.includes(`<!-- ad-child:${childSid} -->`), false, "child folding stays disabled when kidBlocks: false");
+  delete row.assignedProject;
+  assert.equal(await al.reconcileExecutions(p.day, file), true);
+  assert.ok(p.journal.includes(line("old")), "prefix reverts cleanly with kidBlocks: false");
+}
+
 { // 归并子执行时，既有镜像仍指向完成任务的原块号
   const sid = "child-execution";
   const mirrored = J.makeBlockId("mirrored", "antigravity");

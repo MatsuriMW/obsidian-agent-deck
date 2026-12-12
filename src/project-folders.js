@@ -47,6 +47,13 @@ export function registeredProjectRoot(settings, folder) {
   return matches.sort((a, b) => b.path.length - a.path.length)[0]?.path || "";
 }
 
+/** Stable key for a sidebar project row (local path, remote host, or standalone bucket). */
+export function sidebarProjectKey(folder = {}) {
+  if (folder.remoteHost) return JSON.stringify([folder.remoteHost, folder.cwd || folder.id]);
+  const cwd = normalizeProjectRoot(folder.cwd) || normalizeProjectFolder(folder.cwd) || folder.cwd;
+  return cwd && !folder.isStandalone ? `path:${pathKey(cwd)}` : `project:${folder.id}`;
+}
+
 /** Offer only local folders the add-folder dialog can accept. */
 export function unregisteredJournalFolders(settings, sessions) {
   const sidebar = settings.ui?.sidebarProjects;
@@ -62,7 +69,7 @@ export function unregisteredJournalFolders(settings, sessions) {
       if (assigned) candidates.get(key).name = name;
       continue;
     }
-    if (sidebar?.details?.["path:" + key]?.hidden) continue;
+    if (sidebar?.details?.[sidebarProjectKey({ cwd })]?.hidden) continue;
     if (known.some(root => isPathInsideDir(cwd, root, { allowSame: true }))) continue;
     candidates.set(key, { cwd, name });
   }
