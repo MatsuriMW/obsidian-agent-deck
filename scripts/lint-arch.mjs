@@ -27,6 +27,16 @@ export const L0_LEAF_FILES = new Set([
   "kernel/event-bus.js",
 ]);
 
+export const DRIVER_PUBLIC_ENTRYPOINTS = new Set([
+  "drivers/index.js",
+  "drivers/driver-contract.js",
+  "drivers/jsonl-helpers.js",
+]);
+
+const UI_PRESENTATION_FILE_RE = /^(?:main|view(?:-[^/]+)?|dashboard(?:-[^/]+)?|editor(?:-[^/]+)?|menubar(?:-[^/]+)?|journal-sort-controls|project-task-board|fractal-board(?:-[^/]+)?|reply-(?:inbox(?:-[^/]+)?|modal)|memory-(?:board|review|graph(?:-[^/]+)?)|workbench-(?:modal|note|waves)|conversation-modal|delegate-modals|dialog|confirm-dialog|record-(?:display|icons|menu)|staged-queue-ui|journal-setup-modal)\.js$/;
+const UI_GRAMMAR_CONSUMER_RE = /^(?:main|view(?:-[^/]+)?|dashboard(?:-[^/]+)?|editor(?:-[^/]+)?|note-sessions|external-state|journal-sort-controls|menubar(?:-[^/]+)?|project-task-board|fractal-board(?:-[^/]+)?)\.js$/;
+const RAW_GRAMMAR_MARKER_RE = /ad-cont:|ad-child(?:-group|-detail)?:|ad-journal-project|agent-deck:(?:layout|section):/;
+
 export const FILE_SIZE_CAPS = {
   defaultLimit: 1250,
   overrides: {
@@ -184,6 +194,51 @@ export function checkLayerBoundaries(graph) {
           errors.push("Bundle budget guard: src/context-core/index.js must NOT re-export vault-ops.js");
         }
       }
+      if (
+        toRel.startsWith("drivers/")
+        && !fromRel.startsWith("drivers/")
+        && !DRIVER_PUBLIC_ENTRYPOINTS.has(toRel)
+      ) {
+        errors.push(
+          `Driver boundary violation: src/${fromRel} cannot import concrete driver src/${toRel} directly; route via src/drivers/index.js`,
+        );
+      }
+      if (
+        UI_PRESENTATION_FILE_RE.test(fromRel)
+        && (toRel.startsWith("drivers/") || toRel.startsWith("adapters/"))
+      ) {
+        errors.push(
+          `Layer violation: presentation/entry module src/${fromRel} cannot import src/${toRel} directly`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+export function checkGrammarMarkerBoundary(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const norm = rel.replace(/\\/g, "/");
+    if (!UI_GRAMMAR_CONSUMER_RE.test(norm)) continue;
+    const ast = parseModuleAst(code);
+    let hit = "";
+    walkAst(ast, (node) => {
+      if (hit) return;
+      if (node.type === "Literal") {
+        const text = typeof node.value === "string"
+          ? node.value
+          : (node.regex ? node.regex.pattern : "");
+        if (text && RAW_GRAMMAR_MARKER_RE.test(text)) hit = text;
+      } else if (node.type === "TemplateElement") {
+        const text = node.value?.cooked ?? node.value?.raw ?? "";
+        if (text && RAW_GRAMMAR_MARKER_RE.test(text)) hit = text;
+      }
+    });
+    if (hit) {
+      errors.push(
+        `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/outline.js or src/journal-child-executions.js`,
+      );
     }
   }
   return errors;
@@ -607,6 +662,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     errors.push(`Circular import detected: ${cyc.map((c) => `src/${c}`).join(" -> ")}`);
   }
   errors.push(...checkLayerBoundaries(graph));
+  errors.push(...checkGrammarMarkerBoundary(filesByRel));
   errors.push(...checkFileSizes(filesByRel));
   errors.push(...checkStyleEntry(fs.readFileSync(path.join(srcDir, "styles", "index.css"), "utf8")));
   errors.push(...checkSubprocessWindowsHide(filesByRel));

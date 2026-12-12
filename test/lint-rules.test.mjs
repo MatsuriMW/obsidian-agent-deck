@@ -306,3 +306,45 @@ test("scripts/lint-arch.mjs checkDocBloat enforces byte caps and prose line leng
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter imports, and raw grammar markers", () => {
+  const driverLeakGraph = arch.buildImportGraph({
+    "readers.js": 'import { refreshCodexMembership } from "./drivers/codex.js"; export { refreshCodexMembership };',
+    "aux-session-meta.js": 'export { refreshCodexMembership } from "./drivers/codex.js";',
+    "usage-adapters.js": 'export const f = () => import("./drivers/minimax.js");',
+    "drivers/index.js": 'import { codexDriver } from "./codex.js"; export { codexDriver };',
+    "conversation.js": 'import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js"; export { parseStandardJsonlConversation };',
+  });
+  const driverErrs = arch.checkLayerBoundaries(driverLeakGraph);
+  assert.equal(driverErrs.length, 3);
+  assert.ok(driverErrs.every((e) => e.includes("Driver boundary violation")));
+
+  const okDriverGraph = arch.buildImportGraph({
+    "drivers/index.js": 'import { codexDriver } from "./codex.js"; export { codexDriver };',
+    "readers.js": 'import { getDriver } from "./drivers/index.js"; export { getDriver };',
+    "conversation.js": 'import { parseStandardJsonlConversation } from "./drivers/jsonl-helpers.js"; export { parseStandardJsonlConversation };',
+  });
+  assert.deepEqual(arch.checkLayerBoundaries(okDriverGraph), []);
+
+  const uiLeakGraph = arch.buildImportGraph({
+    "view.js": 'import { x } from "./adapters/codex-desktop.js"; export { x };',
+    "editor.js": 'import { listDrivers } from "./drivers/index.js"; export { listDrivers };',
+    "main.js": 'export const f = () => import("./adapters/cursor-sessions.js");',
+    "settings/record.js": 'import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js"; export { discoverGrokBotStorage };',
+    "readers.js": 'import { readCursor } from "./adapters/cursor-sessions.js"; export { readCursor };',
+  });
+  const uiErrs = arch.checkLayerBoundaries(uiLeakGraph);
+  assert.equal(uiErrs.length, 3);
+  assert.ok(uiErrs.every((e) => e.includes("Layer violation: presentation/entry module")));
+
+  const grammarErrs = arch.checkGrammarMarkerBoundary({
+    "external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
+    "editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
+    "note-sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
+    "view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const ok = 1;',
+    "outline.js": 'export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;',
+    "journal-core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
+  });
+  assert.equal(grammarErrs.length, 3);
+  assert.ok(grammarErrs.every((e) => e.includes("Grammar boundary violation")));
+});

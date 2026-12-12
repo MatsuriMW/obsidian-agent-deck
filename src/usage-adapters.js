@@ -13,8 +13,6 @@ import {
 import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
 import { getDriver, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
-import { resolveMinimaxHome } from "./drivers/minimax.js";
-import { qwenHomeDir } from "./drivers/qwenwork.js";
 import { isPlaceholderClientTitle } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
@@ -36,9 +34,6 @@ export {
 
 const fsp = fs.promises;
 const home = () => os.homedir();
-
-export const qwenWorkHome = () => qwenHomeDir(home(), process.env);
-export const minimaxHome = () => resolveMinimaxHome(home(), process.env);
 
 function pruneAgentSessions(usage, agent, keep, touched) {
   for (const [fileKey, fc] of [...usage.files]) {
