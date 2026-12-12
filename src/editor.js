@@ -385,8 +385,13 @@ function paintLineProgress(el, info) {
   el.dataset.job = info.jobId || "";
   if (info.agent && AGENTS[info.agent]?.color) el.style.setProperty("--ad-prog", AGENTS[info.agent].color);
   else el.style.removeProperty("--ad-prog");
+  if (info.continuation) el.dataset.continuation = "1";
+  else delete el.dataset.continuation;
   el.classList.toggle("is-linked", !!(info.sid || info.jobId));
-  el.title = info.tip + (info.sid || info.jobId ? "\n" + tr("点击打开会话 · 右键更多操作") : "");
+  const actionTip = info.sid || info.jobId
+    ? "\n" + (info.continuation ? tr("点击打开会话") : tr("点击打开会话 · 右键更多操作"))
+    : "";
+  el.title = info.tip + actionTip;
   el._tail.textContent = (info.mode === "bar" ? "  " : " ") + info.tail;
 
   const tok = info.tok || 0;
@@ -466,25 +471,31 @@ class LineProgressWidget extends WidgetType {
     const el = view.dom.ownerDocument.createElement("span");
     el.className = "ad-prog";
     el.setAttribute("aria-hidden", "true");
+    el._widget = this;
     el.addEventListener("click", (ev) => {
+      const cur = el._widget || this;
       const sid = el.dataset.sid;
       const jobId = el.dataset.job;
       if (!sid && !jobId) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (jobId && resolveKernelContext(this.plugin).delegation.jobs?.[jobId]) resolveKernelContext(this.plugin).delegation.openJob(jobId, sid);
-      else if (sid) resolveKernelContext(this.plugin).delegation.openSessionBySid(sid, el.dataset.agent || "claude");
+      if (jobId && resolveKernelContext(cur.plugin).delegation.jobs?.[jobId]) resolveKernelContext(cur.plugin).delegation.openJob(jobId, sid);
+      else if (sid) resolveKernelContext(cur.plugin).delegation.openSessionBySid(sid, el.dataset.agent || "claude");
     });
     el.addEventListener("contextmenu", (ev) => {
+      const cur = el._widget || this;
+      if (cur.info?.continuation) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (!this.info?.continuation) resolveKernelContext(this.plugin).delegation.taskActions(this.path, this.line, ev);
+      resolveKernelContext(cur.plugin).delegation.taskActions(cur.path, cur.line, ev);
     });
     paintLineProgress(el, this.info);
     return el;
   }
   updateDOM(dom) {
     if (!dom._bar) return false;
+    if (Boolean(dom._widget?.info?.continuation) !== Boolean(this.info?.continuation)) return false;
+    dom._widget = this;
     paintLineProgress(dom, this.info);
     return true;
   }
@@ -545,7 +556,9 @@ export function buildDecorations(view, plugin, {
         const text = line.text;
         const continued = map.progressByRef?.get(n);
         if (continued) {
-          const info = resolveKernelContext(plugin).tracking.lineProgressInfo(text, map.lines, n, continued, null);
+          const info = line.length < 2000 && resolveKernelContext(plugin).tracking.lineProgressInfo
+            ? resolveKernelContext(plugin).tracking.lineProgressInfo(text, map.lines, n, continued, continued.job || null)
+            : null;
           if (info) builder.add(line.to, line.to, DecorationClass.widget({
             widget: new LineProgressWidget(plugin, path, n, info), side: 6, block: false,
           }));

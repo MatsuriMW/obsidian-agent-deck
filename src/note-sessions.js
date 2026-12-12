@@ -201,7 +201,7 @@ export function lineMap(plugin, path, doc) {
       const line = lines[i];
       if (fenced.has(i)) continue;
       if (line.includes("ad-cont:")) {
-        const ref = /^\s*[-*+]\s+📎.*?\[\[[^|\]]+#\^([\w-]+)(?:\|[^\]]*)?\]\].*?<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/u.exec(line);
+        const ref = /^\s*(?:[-*+]|\d+[.)])\s+📎.*?\[\[[^|\]]+#\^([\w-]+)(?:\|[^\]]*)?\]\].*?<!-- ad-cont:([a-z0-9]+):[a-f0-9]+ -->\s*$/u.exec(line);
         if (ref) refs.push({ line: i, block: ref[1], key: ref[2] });
       }
       const bid = J.blockIdOf(line);
@@ -267,7 +267,8 @@ export function lineMap(plugin, path, doc) {
         if (rec.crossDayLinked && todayRefs.length) {
           for (const ref of todayRefs) {
             if (ref.block !== rec.blockId || progressByRef.has(ref.line) || J.shortSessionId(sid) !== ref.key) continue;
-            if (!resolveKernelContext(plugin).tracking.usage.meta.has(sid) && !liveFor(sid)) continue;
+            const tracking = resolveKernelContext(plugin).tracking;
+            if (!tracking.usage.meta.has(sid) && !tracking._rescanMeta?.has(sid) && !liveFor(sid) && !jobsBySid.has(sid)) continue;
             bind(ref.line, sid, rec.agent, null, progressByRef);
           }
         }
