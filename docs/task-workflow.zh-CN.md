@@ -31,6 +31,7 @@
 
 ### 1.25.1 · Codex 会话项目归属和日记添加文件夹（2026-12-12）
 
+- macOS Obsidian 临时插件验证绑定默认开启、取消勾选、启停和规则恢复。只读 Codex CLI 两次独立启动读取最新笔记。DeepSeek Harness headless 配本机 Qwen，首轮请求包含最新笔记，关闭后两端均不再获取。小模型曾漏答，引用原文复测成功。未测官方云模型。
 - 本地项目归属由 `session-paths.js` 统一解析，目录登记和建议由 `project-folders.js` 处理，保留会话实际启动目录。看板推断服从笔记显式归属。
 - macOS 用临时 SQLite 和 JSONL 验证移动与撤销，在 Obsidian 临时插件中用内存笔记验证日记回写、编辑器、阅读视图、弹窗和侧栏联动。真实 Codex Desktop、Outline Journal 和 Windows / Linux 桌面交互待测。
 

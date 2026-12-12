@@ -503,6 +503,7 @@ export function fillProjectFolderCard(view, card, folder, {
   onOpenTasks = null,
   onOpenNote = null,
   onBindNote = null,
+  onProjectRoute = null,
   onEditRemark = null,
   onPin = null,
   priorities = [],
@@ -617,6 +618,7 @@ export function fillProjectFolderCard(view, card, folder, {
       if (onMoveUp) menu.addItem((it) => it.setTitle(t("上移")).setIcon("arrow-up").onClick(onMoveUp));
       if (onMoveDown) menu.addItem((it) => it.setTitle(t("下移")).setIcon("arrow-down").onClick(onMoveDown));
       if (onResetOrder) menu.addItem((it) => it.setTitle(t("恢复最近活动排序")).setIcon("rotate-ccw").onClick(onResetOrder));
+      if (onProjectRoute) menu.addItem((it) => it.setTitle(t("项目笔记软链接…")).setIcon("link-2").onClick(onProjectRoute));
       if (onBindNote) menu.addItem((it) => it.setTitle(t("更换绑定笔记")).setIcon("link").onClick(onBindNote));
       if (hasDir) {
         menu.addItem((it) => it.setTitle(t("打开本地目录")).setIcon("folder-open").onClick(() => p.openProjectFolder(folder.cwd)));
