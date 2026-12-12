@@ -29,11 +29,10 @@
 
 ## 近期交付基线
 
-### 1.25.1 · Codex 会话项目归属和日记添加文件夹（2026-12-12）
+### 1.25.1 · Codex 项目归属、软路由、日记添加与今日续聊实时状态（2026-12-13）
 
-- macOS Obsidian 临时插件验证绑定默认开启、取消勾选、启停和规则恢复。只读 Codex CLI 两次独立启动读取最新笔记。DeepSeek Harness headless 配本机 Qwen，首轮请求包含最新笔记，关闭后两端均不再获取。小模型曾漏答，引用原文复测成功。未测官方云模型。
-- 本地项目归属由 `session-paths.js` 统一解析，目录登记和建议由 `project-folders.js` 处理，保留会话实际启动目录。看板推断服从笔记显式归属。
-- macOS 用临时 SQLite 和 JSONL 验证移动与撤销，在 Obsidian 临时插件中用内存笔记验证日记回写、编辑器、阅读视图、弹窗和侧栏联动。真实 Codex Desktop、Outline Journal 和 Windows / Linux 桌面交互待测。
+- **主干验收（`1.25.1` + PR #30）**：在 macOS Obsidian 1.15.1（`demo-vault`）完成项目笔记软路由 UI 启停、`AGENTS.md`（含 UTF-8 BOM）SHA-256 逐字节恢复、`codex-cli 0.177.3`（`-m gpt-6-luna`）两轮实时读取与解绑隔离、`dsh --profile headless` + 本地 Ollama 首轮请求注入与解绑零泄漏，以及重编 `main.js` 下今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测；真实 Codex Desktop、官方云模型、Outline Journal 与 Windows / Linux 桌面交互待测。
+- **核心改动**：`session-paths.js` 统一项目归属、`project-folders.js` 处理目录登记与日记建议、`project-route.js` 实现可逆软路由，`note-sessions.js` / `editor.js` / `external-state.js` 补齐今日日记跨天续聊只读实时轮次与后台任务透传；已通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。
 
 ### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
 
