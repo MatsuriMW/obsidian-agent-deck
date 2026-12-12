@@ -29,6 +29,11 @@
 
 ## 近期交付基线
 
+### 1.25.1 · Codex 会话项目归属和日记添加文件夹（2026-12-12）
+
+- 本地项目归属由 `session-paths.js` 统一解析，目录登记和建议由 `project-folders.js` 处理，保留会话实际启动目录。看板推断服从笔记显式归属。
+- macOS 用临时 SQLite 和 JSONL 验证移动与撤销，在 Obsidian 临时插件中用内存笔记验证日记回写、编辑器、阅读视图、弹窗和侧栏联动。真实 Codex Desktop、Outline Journal 和 Windows / Linux 桌面交互待测。
+
 ### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
 
 - **核心改动**：历史范围引导、WorkBuddy ACP 后台委派与续聊、回顾折叠和项目侧栏随本版交付。重构扫描驱动和配置迁移，并修复任务状态样式、会话胶囊、镜像锚点及交接提案序列化。
@@ -38,11 +43,6 @@
 
 - **核心改动**：在 [project-task-model.js](../src/project-task-model.js)、[project-task-index.js](../src/project-task-index.js)、[project-task-board.js](../src/project-task-board.js) 与 [project-task-board.css](../src/styles/views/project-task-board.css) 新增第 5 列「暂停 / 异常」、「看板 | 列表」分段切换、卡内结论/问答/记录折叠展开、独占项目目录与 `log-folder` 子笔记自动归属、项目日志芯片条及一键「新建梳理日志」（生成 `YYYY-MM-DD` 梳理模板并幂等回链顶层 `## 日志索引`）；同步更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例与三语词表。
 - **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 5 列布局、子文件夹无双链归属、卡内记录展开、列表模式切换与新建梳理日志回链）；Windows / Linux 与 Outline Journal 桌面界面待测。
-
-### 1.24.0 · 跨笔记项目任务看板、Skill 式项目入口默认清爽与三语示例更新（2026-12-09）
-
-- **核心改动**：合入社区 PR [#23](https://github.com/MatsuriMW/obsidian-agent-deck/pull/23) 并在 [project-task-model.js](../src/project-task-model.js) / [project-task-index.js](../src/project-task-index.js) / [project-task-board.js](../src/project-task-board.js) 融合候选剪枝（`resolvedLinks` + 1 跳镜像链）、任务状态与实时 AI 会话胶囊分离、「含外部会话」去重、跨列拖拽、搜索/来源筛选、已完成分页、`+ TODO` 与侧栏/分形看板直达入口；默认关闭 `projectNoteAutoLink` 保持顶层 `type: project` 项目页清爽并补齐可选双向镜像与未登记提示；修复 [outline.js](../src/outline.js) / [journal-core.js](../src/journal-core.js) / [task-status.js](../src/task-status.js) 行内代码注释、4 空格代码块、Tasks 复选框往返及 `keepIds` 竞态，并更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 `entryMapMode` 入口地图 + AI 日志过滤、`projectNoteAutoLink: false` 零写入、跨项目/子日志文件夹/日记看板 DOM 聚合与状态分离、`resolvedLinks` 剪枝、模板隔离、未保存缓冲、CM6 IME 守卫、镜像原文完成写回及 Tasks 复选框无损转换）；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ## 当前未测空白（待后续实机验证）
 
