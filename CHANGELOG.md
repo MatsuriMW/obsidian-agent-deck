@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.2
+
+- **今日日记的跨天续聊显示实时进度**。在今天的日记里，跨天续聊引用（`📎 续聊`）会实时显示当前轮次、运行/等待状态、当前步骤和 token 用量，点击直接打开会话；保持只读展示，不影响历史日记或触发任务写回。感谢 [@luoyif](https://github.com/luoyif) 贡献 [#30](https://github.com/MatsuriMW/obsidian-agent-deck/pull/30)。
+- **项目归属与软路由边界加固**。修复关闭子执行折叠（`kidBlocks: false`）时 Codex 移动项目不更新日记前缀、多根目录项目归属选取、`AGENTS.md` 经格式化后撤销软链接不匹配，以及存在规则冲突时误触发笔记绑定的问题。
+- **模块分层与架构整理**。将跨天续聊文法原语统一收口至 `src/outline.js`，侧栏项目键与状态写入收口至 `src/project-folders.js` / `src/view-projects.js`，并将 Codex 项目归属刷新迁入 `src/drivers/codex.js` `postScan` 钩子。
+
 ## 1.25.1
 
 - **在 Codex 和 DeepSeek Harness 中直接使用项目笔记**。侧栏绑定笔记时可选择自动注入，默认勾选。通过「更多项目操作 → 项目笔记软链接…」可随时移除链接和读取提示。只绑定可信笔记，请勿提交链接到 Git。

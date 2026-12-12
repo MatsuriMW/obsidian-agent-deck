@@ -29,20 +29,19 @@
 
 ## 近期交付基线
 
-### 1.25.1 · Codex 项目归属、软路由、日记添加与今日续聊实时状态（2026-12-13）
+### 1.25.2 · 跨天续聊实时进度与模块分层收口（2026-12-13）
 
-- **主干验收（`1.25.1` + PR #30）**：在 macOS Obsidian 1.15.1（`demo-vault`）完成项目笔记软路由 UI 启停、`AGENTS.md`（含 UTF-8 BOM）SHA-256 逐字节恢复、`codex-cli 0.177.3`（`-m gpt-6-luna`）两轮实时读取与解绑隔离、`dsh --profile headless` + 本地 Ollama 首轮请求注入与解绑零泄漏，以及重编 `main.js` 下今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测；真实 Codex Desktop、官方云模型、Outline Journal 与 Windows / Linux 桌面交互待测。
-- **核心改动**：`session-paths.js` 统一项目归属、`project-folders.js` 处理目录登记与日记建议、`project-route.js` 实现可逆软路由，`note-sessions.js` / `editor.js` / `external-state.js` 补齐今日日记跨天续聊只读实时轮次与后台任务透传；已通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。
+- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
+
+### 1.25.1 · Codex 项目归属、日记添加项目与软路由（2026-12-12）
+
+- **主干验收（`1.25.1`）**：在 macOS Obsidian 1.15.1（`demo-vault`）完成项目笔记软路由 UI 启停、`AGENTS.md`（含 UTF-8 BOM）SHA-256 逐字节恢复、`codex-cli 0.177.3`（`-m gpt-6-luna`）两轮实时读取与解绑隔离，以及 `dsh --profile headless` + 本地 Ollama 首轮请求注入与解绑零泄漏实测；真实 Codex Desktop、官方云模型、Outline Journal 与 Windows / Linux 桌面交互待测。
+- **核心改动**：`session-paths.js` 统一项目归属、`project-folders.js` 处理目录登记与日记建议、`project-route.js` 实现可逆软路由，并修复移动项目前缀同步与卡片/看板归属。
 
 ### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
 
 - **核心改动**：历史范围引导、WorkBuddy ACP 后台委派与续聊、回顾折叠和项目侧栏随本版交付。重构扫描驱动和配置迁移，并修复任务状态样式、会话胶囊、镜像锚点及交接提案序列化。
 - **验收范围**：macOS Obsidian 1.15.1 独立库覆盖热重载、旧配置、侧栏扫描、三种笔记模式、记录四视图、Pin、交接、跨日归档和 0 Token 记忆导入。六家非流式扫描用样本回归；Windows / Linux 与 Outline Journal 桌面界面待测。
-
-### 1.24.1 · 项目任务看板第 5 列/列表切换/记录展开与独占目录/梳理日志索引（2026-12-09）
-
-- **核心改动**：在 [project-task-model.js](../src/project-task-model.js)、[project-task-index.js](../src/project-task-index.js)、[project-task-board.js](../src/project-task-board.js) 与 [project-task-board.css](../src/styles/views/project-task-board.css) 新增第 5 列「暂停 / 异常」、「看板 | 列表」分段切换、卡内结论/问答/记录折叠展开、独占项目目录与 `log-folder` 子笔记自动归属、项目日志芯片条及一键「新建梳理日志」（生成 `YYYY-MM-DD` 梳理模板并幂等回链顶层 `## 日志索引`）；同步更新 [welcome-demo.js](../src/welcome-demo.js) 三语功能示例与三语词表。
-- **门禁覆盖**：macOS `npm run build`、`npm run lint`、`npm test`（`148` 套全通）、`npm run eval`、`npm run check:deploy`、`git diff --check`，以及 `work/demo-vault` Obsidian 桌面实机 E2E（验证 5 列布局、子文件夹无双链归属、卡内记录展开、列表模式切换与新建梳理日志回链）；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ## 当前未测空白（待后续实机验证）
 
