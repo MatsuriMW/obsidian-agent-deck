@@ -89,6 +89,7 @@ export function buildNowStatusGroups(sessions = [], { jobs = {}, agentEnabled = 
 }
 
 function resolveDirectProjectIdentity(session) {
+  if (session?.assignedProject && !session.remoteHost) return session.assignedProject;
   const root = normalizeProjectRoot(session?.cwd || "");
   if (root) return { name: sessionProjectName(root), root };
   const raw = String(session?.project || "").trim();
@@ -206,6 +207,9 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
         counts: { running: 0, waiting: 0, attention: 0, error: 0, limit: 0, queued: 0, total: 0 },
       };
       byProj.set(key, g);
+    } else if (s.assignedProject && !s.remoteHost) {
+      g.baseName = baseName;
+      g.rawBaseName = rawBase;
     }
     g.sessions.push(s);
     if (folder && !g.cwds.includes(folder)) g.cwds.push(folder);

@@ -27,6 +27,7 @@ export {
   readCodexTitles,
   applyCodexTitles,
   readCodexArchived,
+  refreshCodexMembership,
   deskRoots,
   readClaudeDesktop,
   readClaudeSideChats,

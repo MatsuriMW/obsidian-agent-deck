@@ -977,7 +977,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
   }
 });
 
-test("Flow 7: Magpie/native-default model mode clears stale job.model on continueSession while preserving explicit model", async () => {
+test("Flow 7: Magpie/native-default model mode clears stale job.model on continueSession while preserving explicit model", { timeout: 15000 }, async () => {
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-magpie-cont-"));
   let delegator;
@@ -1015,15 +1015,12 @@ rl.on('line', (line) => {
       cwd: dir,
       model: "gpt-6.1-sol",
       effort: "low",
-      destination: "desktop",
+      destination: "background",
       state: "done",
     };
     delegator = new Delegator(plugin);
     await delegator.continueSession({ sid, agent: "codex", cwd: dir }, "第二轮按 Magpie 默认模型继续");
-    const deadline = Date.now() + 4000;
-    while (["starting", "running"].includes(plugin.jobs.m1.state) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    await delegator.runners.get("m1").closed;
     assert.equal(plugin.jobs.m1.state, "done");
 
     const evs1 = fs.readFileSync(eventsPath, "utf8").trim().split("\n").map(JSON.parse);
@@ -1036,10 +1033,7 @@ rl.on('line', (line) => {
     plugin.settings.delegate.codex.model = "gpt-6.1-sol";
     plugin.jobs.m1.state = "done";
     await delegator.continueSession({ sid, agent: "codex", cwd: dir }, "第三轮显式指定模型");
-    const deadline2 = Date.now() + 4000;
-    while (["starting", "running"].includes(plugin.jobs.m1.state) && Date.now() < deadline2) {
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    await delegator.runners.get("m1").closed;
     assert.equal(plugin.jobs.m1.state, "done");
     const evs2 = fs.readFileSync(eventsPath, "utf8").trim().split("\n").map(JSON.parse);
     const resume2 = evs2.filter((x) => x.method === "thread/resume").pop();
