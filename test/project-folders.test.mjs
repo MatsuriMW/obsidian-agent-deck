@@ -223,6 +223,11 @@ test("daily folder suggestions omit registered descendants, hidden, remote and d
     folders: [path.join(root, "manual")], details: { ["path:" + pathKey(hidden)]: { hidden: "hidden" } },
   } } };
   const rows = [fresh, fresh, path.join(known,"sub"), hidden, path.join(root,"manual")].map(cwd => ({cwd}));
+  rows.push({ cwd: path.join(known, "..notes") }, { cwd: "relative/folder" }, { cwd: "." });
   rows.push({cwd: root, remoteHost:"server"}, {cwd: root, childExecution:true});
-  assert.deepEqual(unregisteredJournalFolders(settings, rows), [{cwd:normalizeProjectFolder(fresh),name:"new"}]);
+  assert.deepEqual(unregisteredJournalFolders(settings, rows), [{ cwd: normalizeProjectFolder(fresh), name: "new" }]);
+  const moved = { cwd: known, assignedProject: { root: fresh, name: "Editorial" } };
+  for (const list of [[moved, ...rows], [...rows, moved]]) {
+    assert.deepEqual(unregisteredJournalFolders(settings, list), [{ cwd: normalizeProjectFolder(fresh), name: "Editorial" }]);
+  }
 });

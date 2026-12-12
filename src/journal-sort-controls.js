@@ -42,7 +42,10 @@ export function mountJournalSortControls(host, plugin, file = undefined) {
     pending.createSpan({ cls: "ad-muted", text: t("尚未添加的项目文件夹") });
     for (const { name, cwd } of items) {
       const button = pending.createEl("button", { cls: "ad-btn ad-btn--xs", text: "+ " + name, attr: { type: "button", title: cwd } });
-      button.onclick = () => openAddProjectFolder(plugin, cwd, refresh);
+      button.onclick = () => openAddProjectFolder(plugin, cwd, () => {
+        refresh();
+        for (const view of ctx.ui.views) view.render();
+      });
     }
   };
   const sync = () => {

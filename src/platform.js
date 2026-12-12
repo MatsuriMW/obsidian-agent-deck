@@ -385,7 +385,7 @@ export function isPathInsideDir(targetPath, rootDir, { allowSame = false, platfo
   const rootNorm = resolveNorm(rootDir);
   if (!targetNorm || !rootNorm) return false;
   const rel = path.posix.relative(rootNorm, targetNorm);
-  return rel === "" ? Boolean(allowSame) : (!rel.startsWith("..") && !path.posix.isAbsolute(rel));
+  return rel === "" ? Boolean(allowSame) : (rel !== ".." && !rel.startsWith("../") && !path.posix.isAbsolute(rel));
 }
 
 /**

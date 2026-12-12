@@ -871,6 +871,8 @@ test("pathKey, isPathInsideDir, and appendFileWithRetrySync handle Windows prefi
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ad-inside-"));
   try {
     assert.equal(isPathInsideDir(path.join(tmpRoot, "nested", "new-file.jsonl"), tmpRoot), true);
+    assert.equal(isPathInsideDir(path.join(tmpRoot, "..notes"), tmpRoot), true);
+    assert.equal(isPathInsideDir(path.join(tmpRoot, "..", "outside"), tmpRoot), false);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
