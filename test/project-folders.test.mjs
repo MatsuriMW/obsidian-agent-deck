@@ -155,6 +155,13 @@ try {
   assert.equal(recent.length, 2, 'scratch, home, URLs, missing paths, and files are filtered out');
   assert.deepEqual(recent.map((r) => r.path), [dirA, dirB], 'newest first');
 
+  const moved = { cwd: dirA, assignedProject: { root: dirB, name: "Editorial" }, lastAt: 1 };
+  const local = { cwd: dirB, lastAt: 2 };
+  for (const sessions of [[local, moved], [moved, local]]) {
+    assert.deepEqual(recentProjectFolders(sessions), [{ path: dirB, name: "Editorial", lastAt: 2 }]);
+  }
+  assert.deepEqual(recentProjectFolders([{ ...moved, remoteHost: "server" }]), []);
+
   // explicitVault: true overrides note project link and per-agent default cwd.
   const forcedVault = resolveDispatchFolder({
     settings: { projectFolders: { 'ad-ui-test': dirA, other: dirB } },

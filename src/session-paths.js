@@ -106,6 +106,14 @@ export function normalizeProjectRoot(cwd) {
   return !name || name === "?" || name === "~" ? "" : stripped;
 }
 
+/** Explicit local membership overrides cwd inference without changing the launch directory. */
+export function sessionProjectIdentity(session) {
+  const assigned = !session?.remoteHost && session?.assignedProject;
+  if (assigned?.root && assigned.name) return { root: assigned.root, name: assigned.name, assigned: true };
+  const root = normalizeProjectRoot(session?.cwd);
+  return { root, name: root ? projectName(root) : "", assigned: false };
+}
+
 export function sessionProjectName(cwd) {
   const root = normalizeProjectRoot(cwd);
   if (!root) return "";

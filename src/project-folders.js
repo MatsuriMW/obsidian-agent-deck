@@ -9,7 +9,7 @@ import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
 import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
 import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
-import { isScratchCwd, normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
+import { isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
@@ -54,16 +54,17 @@ export function unregisteredJournalFolders(settings, sessions) {
   const candidates = new Map();
   for (const session of sessions || []) {
     if (session.remoteHost || session.childExecution) continue;
-    const cwd = normalizeProjectFolder(session.assignedProject?.root || normalizeProjectRoot(session.cwd));
+    const { root, name, assigned } = sessionProjectIdentity(session);
+    const cwd = normalizeProjectFolder(root);
     if (!cwd) continue;
     const key = pathKey(cwd);
     if (candidates.has(key)) {
-      if (session.assignedProject) candidates.get(key).name = session.assignedProject.name;
+      if (assigned) candidates.get(key).name = name;
       continue;
     }
     if (sidebar?.details?.["path:" + key]?.hidden) continue;
     if (known.some(root => isPathInsideDir(cwd, root, { allowSame: true }))) continue;
-    candidates.set(key, { cwd, name: session.assignedProject?.name || sessionProjectName(cwd) });
+    candidates.set(key, { cwd, name });
   }
   return [...candidates.values()];
 }
@@ -74,14 +75,18 @@ export function sessionProjectRoot(settings, { cwd = "", remoteHost = "", assign
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
 }
 
+export function sessionProjectBaseName(settings, session) {
+  const cwd = sessionProjectRoot(settings, session);
+  return sessionProjectIdentity({ cwd, remoteHost: session.remoteHost, assignedProject: session.assignedProject }).name;
+}
+
 /**
  * Project label shown before an auto title (`[[Project]] -> title`): the registered
  * root's folder name, host-prefixed for remote sessions; agents without a project
  * concept may fall back to their title.
  */
 export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "", assignedProject } = {}) {
-  if (!remoteHost && assignedProject?.name) return assignedProject.name;
-  const project = sessionProjectName(sessionProjectRoot(settings, { cwd, remoteHost }));
+  const project = sessionProjectBaseName(settings, { cwd, remoteHost, assignedProject });
   if (project) return formatHostProjectLabel(remoteHost, project, settings);
   const fallback = getAgentCapability(agent).allowTitleFallbackOnNoProject ? String(title || "").trim() : "";
   return formatHostProjectLabel(remoteHost, fallback, settings);
@@ -226,18 +231,17 @@ export function projectCandidatesFromTask({ notePath = "", contextLines = [], bl
 export function recentProjectFolders(meta, { limit = 12 } = {}) {
   const byRoot = new Map();
   for (const item of meta?.values?.() || []) {
-    const raw = String(item?.cwd || "").trim();
-    if (!raw || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) continue;
-    const normRaw = normalizeProjectFolder(raw);
-    if (!normRaw || isScratchCwd(normRaw) || !folderExists(normRaw)) continue;
-    const root = normalizeProjectRoot(normRaw);
-    if (!root || isScratchCwd(root) || !folderExists(root)) continue;
-    const name = sessionProjectName(root);
-    if (!name) continue;
-    const lastAt = Number(item?.lastAt) || 0;
-    const rootKey = pathKey(root);
-    const prev = rootKey ? byRoot.get(rootKey) : null;
-    if (!prev || lastAt > prev.lastAt) byRoot.set(rootKey || root, { name, path: root, lastAt });
+    if (item?.remoteHost) continue;
+    const { root, name, assigned } = sessionProjectIdentity(item);
+    if (!root || !folderExists(root) || (!assigned && item.cwd !== root && !folderExists(item.cwd))) continue;
+    const key = pathKey(root);
+    const lastAt = Number(item.lastAt) || 0;
+    const prev = byRoot.get(key);
+    if (!prev) byRoot.set(key, { name, path: root, lastAt });
+    else {
+      prev.lastAt = Math.max(prev.lastAt, lastAt);
+      if (assigned) prev.name = name;
+    }
   }
   return [...byRoot.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, Math.max(1, limit));
 }

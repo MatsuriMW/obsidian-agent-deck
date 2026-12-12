@@ -10,6 +10,7 @@ import {
   isScratchCwd,
   normalizeProjectRoot,
   projectName,
+  sessionProjectIdentity,
 } from "./session-paths.js";
 
 export const AI_IDLE = 5;            // minutes between two events still counted as one working span
@@ -93,15 +94,14 @@ export function summarizeDay(usage, key) {
   for (const s of sessions.values()) {
     const meta = usage.meta.get(s.sid);
     const { parentCwd } = meta ? usage._resolveParentInfo(meta) : { parentCwd: "" };
-    const assigned = !s.remoteHost && !meta?.remoteHost && meta?.assignedProject;
-    const ownRoot = assigned?.root || normalizeProjectRoot(s.cwd);
-    const effCwd = assigned?.root || (ownRoot ? s.cwd : (parentCwd || s.cwd));
+    const remoteHost = s.remoteHost || meta?.remoteHost || "";
+    const { root: ownRoot, name, assigned } = sessionProjectIdentity({ cwd: s.cwd, remoteHost, assignedProject: meta?.assignedProject });
+    const effCwd = assigned ? ownRoot : (ownRoot ? s.cwd : parentCwd || s.cwd);
     const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
     s._effCwd = effCwd;
     s._effRoot = effRoot;
-    const remoteHost = s.remoteHost || meta?.remoteHost || "";
     s.remoteHost = remoteHost;
-    const baseLabel = assigned?.name || (effRoot ? projectName(effRoot) : s.proj);
+    const baseLabel = name || (effRoot ? projectName(effRoot) : s.proj);
     s.label = formatHostProjectLabel(remoteHost, baseLabel, usage.settings);
     if (!effRoot && isScratchCwd(s.cwd)) {
       const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();

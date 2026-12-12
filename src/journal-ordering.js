@@ -4,7 +4,7 @@
 // sidebar, the note controls and the organizer agree on one definition.
 import * as J from "./journal.js";
 import { dayKey, journalPath } from "./constants.js";
-import { sessionProjectRoot } from "./project-folders.js";
+import { sessionProjectBaseName } from "./project-folders.js";
 import { sessionProjectName } from "./session-paths.js";
 import { JOURNAL_PROJECT_HEADING_RE, JOURNAL_PROJECT_MARKER } from "./outline.js";
 
@@ -62,7 +62,7 @@ export function buildJournalOrdering({ app, settings: cfg, meta, filePath, ungro
   if (!isCustomOrdering(ordering)) return ordering;
   const paths = new Map();
   for (const [sid, m] of meta || []) {
-    const project = m.assignedProject?.name || sessionProjectName(sessionProjectRoot(cfg, { cwd: m.cwd || m.parentCwd, remoteHost: m.remoteHost }));
+    const project = sessionProjectBaseName(cfg, { cwd: m.cwd || m.parentCwd, remoteHost: m.remoteHost, assignedProject: m.assignedProject });
     const lastDay = m.lastAt && dayKey(m.lastAt, cfg);
     if (lastDay && !paths.has(lastDay)) paths.set(lastDay, journalPath(app, cfg, lastDay));
     const stamp = paths.get(lastDay) === filePath ? new Date(m.lastAt) : null;

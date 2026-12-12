@@ -12,7 +12,7 @@ import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { CHILD_GROUP } from "./journal-child-executions.js";
 import { detectEol, normalizeEol, restoreEol, sameFolder } from "./platform.js";
 import { projectKey } from "./project-folders.js";
-import { normalizeProjectRoot, sessionProjectName } from "./session-paths.js";
+import { normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "./workflow.js";
 
@@ -383,9 +383,9 @@ export function buildExternalSessionCards({
   for (const s of sessions || []) {
     if (!s?.sid || localSeen.has(s.sid)) continue;
     if (s.parentSid || s.isSubagent || s.isSideQuestion) continue;
-    const sRoot = s.assignedProject?.root || normalizeProjectRoot(s.cwd || "");
-    const sProjKey = projectKey(s.assignedProject?.name || s.project || sessionProjectName(sRoot));
-    const matchesCwd = Boolean(sRoot && sameFolder(sRoot, s.assignedProject ? project.cwd : cwdRoot));
+    const { root: sRoot, name, assigned } = sessionProjectIdentity(s);
+    const sProjKey = projectKey(assigned ? name : s.project || name);
+    const matchesCwd = Boolean(sRoot && sameFolder(sRoot, assigned ? project.cwd : cwdRoot));
     const matchesName = Boolean(nameKey && sProjKey && sProjKey === nameKey);
     if (!matchesCwd && !matchesName) continue;
     localSeen.add(s.sid);
