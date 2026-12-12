@@ -126,7 +126,7 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   const title = data.title || meta.title || (meta.text || "").split(" / ")[0] || sid.slice(0, 8);
   const rules = resolveRecordRules(plugin.settings);
   const project = rules.projectPrefix ? sessionProjectLabel(plugin.settings, {
-    cwd: live?.cwd || meta.cwd, remoteHost: live?.remoteHost || meta.remoteHost,
+    assignedProject: meta.assignedProject, cwd: live?.cwd || meta.cwd, remoteHost: live?.remoteHost || meta.remoteHost,
     agent, title: meta.title || live?.title || title,
   }) : "";
   const autoTitle = J.formatProjectAutoTitle(title, project, rules.titleMax, { wikiLink: rules.projectWikiLink });

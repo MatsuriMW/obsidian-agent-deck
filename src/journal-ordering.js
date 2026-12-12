@@ -62,7 +62,7 @@ export function buildJournalOrdering({ app, settings: cfg, meta, filePath, ungro
   if (!isCustomOrdering(ordering)) return ordering;
   const paths = new Map();
   for (const [sid, m] of meta || []) {
-    const project = sessionProjectName(sessionProjectRoot(cfg, { cwd: m.cwd || m.parentCwd, remoteHost: m.remoteHost }));
+    const project = m.assignedProject?.name || sessionProjectName(sessionProjectRoot(cfg, { cwd: m.cwd || m.parentCwd, remoteHost: m.remoteHost }));
     const lastDay = m.lastAt && dayKey(m.lastAt, cfg);
     if (lastDay && !paths.has(lastDay)) paths.set(lastDay, journalPath(app, cfg, lastDay));
     const stamp = paths.get(lastDay) === filePath ? new Date(m.lastAt) : null;

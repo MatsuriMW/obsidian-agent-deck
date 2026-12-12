@@ -211,3 +211,62 @@ try {
   fs.rmSync(dirB, { recursive: true, force: true });
 }
 });
+
+test("moved session uses assigned project while retaining its launch directory", async () => {
+  const { sessionProjectRoot, sessionProjectLabel } = await import("../src/project-folders.js");
+  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const cwd = path.join(os.tmpdir(), "old-workspace");
+  const root = path.join(os.tmpdir(), "new-workspace");
+  const session = { agent: "codex", sid: "moved", cwd, assignedProject: { root, name: "Editorial" } };
+  assert.equal(sessionProjectRoot({}, session), root);
+  assert.equal(sessionProjectLabel({}, session), "Editorial");
+  const groups = buildProjectGroups([session, { agent: "codex", sid: "stayed", cwd }]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups.find(g => g.name === "Editorial").sessions[0].cwd, cwd);
+});
+
+test("Codex assignment refresh reattributes cached days without transcript changes", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { refreshCodexMembership } = await import("../src/aux-session-meta.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-membership-"));
+  const db = new DatabaseSync(path.join(dir, ".codex-global-state.sqlite"));
+  try {
+    db.exec("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)");
+    const put = db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?)");
+    put.run("local-projects", JSON.stringify({ p: { name: "Editorial", rootPaths: [dir] } }));
+    put.run("thread-project-assignments", JSON.stringify({ moved: { projectKind: "local", projectId: "p" } }));
+    const meta = { agent: "codex", cwd: "/original" };
+    const usage = { meta: new Map([["moved", meta]]), files: new Map([["file", { sid: "moved", agent: "codex", days: new Map([["day", {}]]) }]]) };
+    const touched = new Set();
+    await refreshCodexMembership(usage, touched, dir);
+    assert.deepEqual(meta.assignedProject, { name: "Editorial", root: normalizeProjectFolder(dir) });
+    assert.deepEqual([...touched], ["day"]);
+    assert.equal(meta.cwd, "/original");
+    put.run("thread-project-assignments", "{}");
+    usage._membershipStamp = "";
+    await refreshCodexMembership(usage, touched, dir);
+    assert.equal(meta.assignedProject, undefined);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an explicit project wins over an inferred name in either scan order", async () => {
+  const { buildProjectGroups } = await import("../src/session-groups.js");
+  const { summarizeDay } = await import("../src/usage-summary.js");
+  const root = normalizeProjectFolder(path.join(os.tmpdir(), "workspace"));
+  const agent = "codex";
+  const moved = { sid: "moved", agent, cwd: root + "-old", assignedProject: { name: "Editorial", root } };
+  const stayed = { sid: "stayed", agent, cwd: root };
+  for (const rows of [[stayed, moved], [moved, stayed], [{ ...moved, assignedProject: { name: "Editorial", root: root + "/a" } }]]) {
+    const sess = new Map(rows.map(s => [s.sid, { ...s, ts: [10], text: "" }]));
+    const fc = { agent, titles: [], days: new Map([["day", { sess, prompts: 1 }]]), msgs: [] };
+    const usage = { meta: sess, files: new Map([["file", fc]]), titles: new Map(), delegatedOwnerOf: () => false, _resolveParentInfo: () => ({}) };
+    const summary = summarizeDay(usage, "day");
+    assert.deepEqual(buildProjectGroups(rows).map(g => [g.name, g.id]), [["Editorial", "Editorial"]]);
+    assert.deepEqual(Object.keys(summary.proj), ["Editorial"]);
+    assert.equal(summary.proj.Editorial.cwd, sess.get("moved").assignedProject.root);
+    assert.equal(summary.list.find(s => s.sid === "moved").cwd, moved.cwd);
+  }
+});

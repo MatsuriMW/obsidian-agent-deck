@@ -87,20 +87,21 @@ export function summarizeDay(usage, key) {
     }
   }
   if (!sessions.size) return null;
-  const res = { wall: 0, agent: 0, sessions: sessions.size, prompts, calls: 0, out: 0, fresh: 0, cached: 0, segs: [], proj: {}, models: {}, list: [], by: {} };
+  const res = { wall: 0, agent: 0, sessions: sessions.size, prompts, calls: 0, out: 0, fresh: 0, cached: 0, segs: [], proj: Object.create(null), models: {}, list: [], by: {} };
   const spans = [];
   const projEntries = new Map();
   for (const s of sessions.values()) {
     const meta = usage.meta.get(s.sid);
     const { parentCwd } = meta ? usage._resolveParentInfo(meta) : { parentCwd: "" };
-    const ownRoot = normalizeProjectRoot(s.cwd);
-    const effCwd = ownRoot ? s.cwd : (parentCwd || s.cwd);
+    const assigned = !s.remoteHost && !meta?.remoteHost && meta?.assignedProject;
+    const ownRoot = assigned?.root || normalizeProjectRoot(s.cwd);
+    const effCwd = assigned?.root || (ownRoot ? s.cwd : (parentCwd || s.cwd));
     const effRoot = ownRoot || normalizeProjectRoot(parentCwd);
     s._effCwd = effCwd;
     s._effRoot = effRoot;
     const remoteHost = s.remoteHost || meta?.remoteHost || "";
     s.remoteHost = remoteHost;
-    const baseLabel = effRoot ? projectName(effRoot) : s.proj;
+    const baseLabel = assigned?.name || (effRoot ? projectName(effRoot) : s.proj);
     s.label = formatHostProjectLabel(remoteHost, baseLabel, usage.settings);
     if (!effRoot && isScratchCwd(s.cwd)) {
       const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
@@ -109,7 +110,7 @@ export function summarizeDay(usage, key) {
     const rootKey = effRoot ? pathKey(effRoot) : "";
     const disambigKey = rootKey ? (remoteHost ? `${remoteHost}:${rootKey}` : rootKey) : "";
     s._disambigKey = disambigKey;
-    if (disambigKey && !projEntries.has(disambigKey)) {
+    if (disambigKey && (assigned || !projEntries.has(disambigKey))) {
       projEntries.set(disambigKey, { key: disambigKey, baseName: s.label, root: effRoot });
     }
   }
@@ -161,6 +162,7 @@ export function summarizeDay(usage, key) {
     const m = usage.meta.get(s.sid) || {};
     res.list.push({
       ...(m.isSubagent && getAgentCapability(s.agent).nestChildExecutions ? { childExecution: true } : {}),
+      ...(!s.remoteHost && m.assignedProject ? { assignedProject: m.assignedProject } : {}),
       sid: s.sid, agent: s.agent, dir: s.proj, cwd: s.cwd || m.cwd || "", app: s.app,
       ...(s.remoteHost ? { remoteHost: s.remoteHost } : {}),
       title: usage.titles.get(s.sid) || m.title || "", text: s.text.slice(0, 300),

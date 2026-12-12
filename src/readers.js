@@ -96,6 +96,7 @@ import {
   readClaudeDesktop as readClaudeDesktopLogs,
   readClaudeSideChats as readClaudeSideChatProcs,
   readCodexArchived as readCodexArchivedState,
+  refreshCodexMembership,
   readCodexTitles as readCodexTitlesState,
   readBatchSessionDrivers as readBatchSessionDriverLogs,
   readCursorMeta as readCursorDbMetadata,
@@ -534,6 +535,7 @@ export class AgentUsage {
         }
       }
       if (claudePaths) await this.refreshClaudeLogActivity(claudePaths);
+      if ((!onlyAgent || onlyAgent === "codex") && this.enabled("codex")) await refreshCodexMembership(this, touched);
       await this.readAntigravityWorkspaces({ touched, onlyAgent });
       await this.readClaudeDesktop();
       await this.readClaudeSideChats();

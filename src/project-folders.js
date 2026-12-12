@@ -48,7 +48,8 @@ export function registeredProjectRoot(settings, folder) {
 }
 
 /** A local session working inside a registered project folder belongs to that folder. */
-export function sessionProjectRoot(settings, { cwd = "", remoteHost = "" } = {}) {
+export function sessionProjectRoot(settings, { cwd = "", remoteHost = "", assignedProject } = {}) {
+  if (!remoteHost && assignedProject?.root) return assignedProject.root;
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
 }
 
@@ -57,7 +58,8 @@ export function sessionProjectRoot(settings, { cwd = "", remoteHost = "" } = {})
  * root's folder name, host-prefixed for remote sessions; agents without a project
  * concept may fall back to their title.
  */
-export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "" } = {}) {
+export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "", assignedProject } = {}) {
+  if (!remoteHost && assignedProject?.name) return assignedProject.name;
   const project = sessionProjectName(sessionProjectRoot(settings, { cwd, remoteHost }));
   if (project) return formatHostProjectLabel(remoteHost, project, settings);
   const fallback = getAgentCapability(agent).allowTitleFallbackOnNoProject ? String(title || "").trim() : "";
