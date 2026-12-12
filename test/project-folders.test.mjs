@@ -270,3 +270,23 @@ test("an explicit project wins over an inferred name in either scan order", asyn
     assert.equal(summary.list.find(s => s.sid === "moved").cwd, moved.cwd);
   }
 });
+
+test("daily folder suggestions omit registered descendants, hidden, remote and duplicate sessions", async () => {
+  const { unregisteredJournalFolders } = await import("../src/project-folders.js");
+  const root = path.join(os.homedir(), "workspace");
+  const fresh = path.join(root, "new");
+  const known = path.join(root, "known");
+  const hidden = path.join(root, "hidden");
+  const { pathKey } = await import("../src/platform.js");
+  const settings = { projectFolders: { alias: known }, ui: { sidebarProjects: {
+    folders: [path.join(root, "manual")], details: { ["path:" + pathKey(hidden)]: { hidden: "hidden" } },
+  } } };
+  const rows = [fresh, fresh, path.join(known,"sub"), hidden, path.join(root,"manual")].map(cwd => ({cwd}));
+  rows.push({ cwd: path.join(known, "..notes") }, { cwd: "relative/folder" }, { cwd: "." });
+  rows.push({cwd: root, remoteHost:"server"}, {cwd: root, childExecution:true});
+  assert.deepEqual(unregisteredJournalFolders(settings, rows), [{ cwd: normalizeProjectFolder(fresh), name: "new" }]);
+  const moved = { cwd: known, assignedProject: { root: fresh, name: "Editorial" } };
+  for (const list of [[moved, ...rows], [...rows, moved]]) {
+    assert.deepEqual(unregisteredJournalFolders(settings, list), [{ cwd: normalizeProjectFolder(fresh), name: "Editorial" }]);
+  }
+});

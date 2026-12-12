@@ -1,7 +1,9 @@
 // Daily journal sort controls shared by the sidebar and both Markdown views.
 import { StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { isDailyJournalPath } from "./constants.js";
+import { unregisteredJournalFolders } from "./project-folders.js";
+import { openAddProjectFolder } from "./view-projects.js";
+import { journalPath, isDailyJournalPath } from "./constants.js";
 import { splitFrontMatterLines } from "./journal-policy.js";
 import { refreshEffect } from "./editor-refresh.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
@@ -23,7 +25,31 @@ export function mountJournalSortControls(host, plugin, file = undefined) {
   const group = host.createEl("button", {
     cls: "ad-btn ad-btn--xs", text: t("按项目分组"), attr: { type: "button" },
   });
+  const pending = file && host.createSpan();
+  let lastItems = "";
+  let day;
+  const refresh = () => {
+    if (!pending) return;
+    const days = ctx.tracking.store?.days || {};
+    if (!day || journalPath(ctx.host.app, settings(), day) !== file.path)
+      day = Object.keys(days).find(key => journalPath(ctx.host.app, settings(), key) === file.path);
+    const items = unregisteredJournalFolders(settings(), days[day]?.list);
+    const signature = JSON.stringify(items);
+    if (lastItems === signature) return;
+    lastItems = signature;
+    pending.empty();
+    if (!items.length) return;
+    pending.createSpan({ cls: "ad-muted", text: t("尚未添加的项目文件夹") });
+    for (const { name, cwd } of items) {
+      const button = pending.createEl("button", { cls: "ad-btn ad-btn--xs", text: "+ " + name, attr: { type: "button", title: cwd } });
+      button.onclick = () => openAddProjectFolder(plugin, cwd, () => {
+        refresh();
+        for (const view of ctx.ui.views) view.render();
+      });
+    }
+  };
   const sync = () => {
+    refresh();
     order.value = settings().journalTaskOrder || "status";
     patchAttr(group, "aria-pressed", String(settings().journalGroupByProject === true));
   };
@@ -46,7 +72,8 @@ export function mountJournalSortControls(host, plugin, file = undefined) {
     sync();
     return apply();
   };
-  return () => off?.();
+  const offScan = file && ctx.bus?.on(KERNEL_EVENTS.SCAN_COMPLETED, refresh);
+  return () => { off?.(); offScan?.(); };
 }
 
 function firstJournalLine(lines) {

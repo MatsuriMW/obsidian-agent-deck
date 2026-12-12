@@ -244,6 +244,7 @@ export default {
   " · 已生成 {n} 条下一轮 TODO": " · Generated {n} next-round TODO(s)",
   "派发第 {round} 轮 ({n})": "Dispatch round {round} ({n})",
   "打开项目笔记": "Open project note",
+  "尚未添加的项目文件夹": "Project folders not yet added",
   "添加项目文件夹": "Add project folder",
   "本地文件夹路径": "Local folder path",
   "搜索库内笔记…": "Search vault notes…",

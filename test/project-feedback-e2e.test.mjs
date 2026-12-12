@@ -798,7 +798,8 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
   globalThis.document = { activeElement: null };
   globalThis.projectPageUI = { MiniNode };
   try {
-    const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+    const { AgentDeckView, mountJournalSortControls } = await loadPluginBundle(
+      "export * from './src/view.js'; export { mountJournalSortControls } from './src/journal-sort-controls.js';", {
       pngLoader: "dataurl",
       obsidianStub: `
         export class ItemView { constructor(leaf) { Object.assign(this, leaf); } registerEvent() {} }
@@ -950,6 +951,25 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     assert.ok(restore.hasClass("is-hidden"));
     assert.ok(findCard("Beta"));
     assert.ok(findCard(path.basename(addedFolder)));
+
+    const historical = fs.mkdtempSync(path.join(os.tmpdir(), "ad-journal-project-"));
+    try {
+      plugin.views.add(view);
+      const day = "2025-02-10";
+      plugin.store.days = { [day]: { list: [{ cwd: historical }] } };
+      const host = new MiniNode();
+      const cleanup = mountJournalSortControls(host, plugin, { path: journalPath(plugin.app, plugin.settings, day) });
+      const suggestion = () => host.querySelectorAll("button").find(btn => btn.textContent.startsWith("+ "));
+      suggestion().onclick();
+      const modal = globalThis.projectPageUI.modal.contentEl;
+      assert.equal(modal.querySelector("input").value, historical.replace(/\\/g, "/"));
+      modal.querySelectorAll("button").find(btn => btn.textContent === "添加").onclick();
+      assert.ok(!suggestion());
+      assert.ok(findCard(path.basename(historical)), "the open sidebar displays the added folder immediately");
+      cleanup();
+    } finally {
+      fs.rmSync(historical, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(addedFolder, { recursive: true, force: true });
     delete globalThis.projectPageUI;
