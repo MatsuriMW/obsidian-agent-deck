@@ -29,19 +29,19 @@
 
 ## 近期交付基线
 
+### 1.26.0 · 项目任务看板工作台升级、中性视觉统一与性能收敛（2026-12-14）
+
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault` 与主库 `马自立`）完成项目任务看板 6 视图、注意力刻度尺悬停/瞬时跳转、看板「继续」按钮与右键安全三角菜单（含 Codex 2 轮 `thread/resume` 实机追问保留上下文、Antigravity 桌面会话客户端直开与 `ConversationModal` 回放）、`AGENTS.md`/`CLAUDE.md` 项目规则双向同步及中性石板灰视觉统一验证；Windows / Linux 与 Outline Journal 桌面交互待测。
+- **性能与资源收敛**：收拢 Worker/SQLite 紧凑摘要与按需开关库、SQLite 头/WAL 指纹跳过、`liveForSids` 定向视图投影、菜单栏 IPC 自适应心跳（Swift 2.5s + JS 5s/30s 空闲退避）、CM6 按需装饰与失焦暂停动画、隐藏视图休眠及延迟记忆脚本落盘；已通过 macOS Node/Swift 全量门禁。
+
 ### 1.25.2 · 跨天续聊实时进度与模块分层收口（2026-12-13）
 
-- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。后续补充中英 README/Wiki 项目管理文档、三语示例更新、`v1.25.2` Spec 同步及 `lint-arch` Wiki/测试卫生/版本同步门禁（未改版本号）。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
+- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。后续补充中英 README/Wiki 项目管理文档、三语示例更新、`v1.25.2` Spec 同步及 `lint-arch` Wiki/测试卫生/版本同步门禁。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
 
 ### 1.25.1 · Codex 项目归属、日记添加项目与软路由（2026-12-12）
 
 - **主干验收（`1.25.1`）**：在 macOS Obsidian 1.15.1（`demo-vault`）完成项目笔记软路由 UI 启停、`AGENTS.md`（含 UTF-8 BOM）SHA-256 逐字节恢复、`codex-cli 0.177.3`（`-m gpt-6-luna`）两轮实时读取与解绑隔离，以及 `dsh --profile headless` + 本地 Ollama 首轮请求注入与解绑零泄漏实测；真实 Codex Desktop、官方云模型、Outline Journal 与 Windows / Linux 桌面交互待测。
 - **核心改动**：`session-paths.js` 统一项目归属、`project-folders.js` 处理目录登记与日记建议、`project-route.js` 实现可逆软路由，并修复移动项目前缀同步与卡片/看板归属。
-
-### 1.25.0 · 会话历史范围、WorkBuddy 后台委派、回顾折叠与笔记修复（2026-12-11）
-
-- **核心改动**：历史范围引导、WorkBuddy ACP 后台委派与续聊、回顾折叠和项目侧栏随本版交付。重构扫描驱动和配置迁移，并修复任务状态样式、会话胶囊、镜像锚点及交接提案序列化。
-- **验收范围**：macOS Obsidian 1.15.1 独立库覆盖热重载、旧配置、侧栏扫描、三种笔记模式、记录四视图、Pin、交接、跨日归档和 0 Token 记忆导入。六家非流式扫描用样本回归；Windows / Linux 与 Outline Journal 桌面界面待测。
 
 ## 当前未测空白（待后续实机验证）
 
