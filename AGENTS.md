@@ -2,7 +2,7 @@
 
 ## 项目目标（Goals）
 
--   **Markdown 为唯一正本**：收拢 21 类内置本地 AI 客户端 + 自定义 ACP CLI 会话到 Obsidian / Outline Journal 笔记库，让日记、大纲、任务与长期记忆以原生 Markdown 落盘（人可直接读、改、立刻生效），视图（表格 / 卡片 / 时间线 / 分形看板 / 图谱 / Base）皆为无损投影。
+-   **Markdown 为唯一正本**：收拢 22 类内置本地 AI 客户端 + 自定义 ACP CLI 会话到 Obsidian / Outline Journal 笔记库，让日记、大纲、任务与长期记忆以原生 Markdown 落盘（人可直接读、改、立刻生效），视图（表格 / 卡片 / 时间线 / 分形看板 / 图谱 / Base）皆为无损投影。
 -   **Markdown 即 Harness（AI 上下文提供者）**：结构优先、检索兜底（大纲层级、双链、硬块号、OKF v0.2 元数据 + FTS5 兜底）；派发时按预算与入口地图低噪、可审阅、可溯源地供给上下文，并通过纯 Node Context Core（CLI / stdio MCP）向外部 Agent 开放。
 -   **完整人机协作闭环**：从笔记或 `todo4AI` 待派发队列派活 → 追踪状态与 `❓/✍️` 问答 → 无损写回结论、活跃时段与真实用量 → Dreaming 提炼经人工确认的长期记忆并反哺下次派发。
 -   **跨宿主与多平台稳健**：一套源码兼容 Obsidian 与 Outline Journal 桌面宿主，覆盖 macOS / Windows / Linux（原生能力按平台无错降级），保持 AGPL-3.0 公开开源卫生。
@@ -45,7 +45,7 @@
 | 改动领域 | 主入口模块（全量索引见 `architecture-and-boundaries.md`） | 权威 Spec |
 | --- | --- | --- |
 | 底座、宿主桥与跨端 API | `src/kernel/*`, `src/platform.js`, `src/host-bridge.js`, `src/client-bridge.js`, `src/main.js` | `architecture-and-boundaries.md` |
-| 会话扫描、用量与 21 家驱动 | `src/readers.js`, `src/local-state-db.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/agent-ingestors.js`, `src/drivers/*`, `src/adapters/*` | `architecture-and-boundaries.md` · `data-and-markdown-contracts.md` |
+| 会话扫描、用量与 22 家驱动 | `src/readers.js`, `src/local-state-db.js`, `src/usage-*.js`, `src/session-*.js`, `src/scan-coordinator.js`, `src/agent-ingestors.js`, `src/drivers/*`, `src/adapters/*` | `architecture-and-boundaries.md` · `data-and-markdown-contracts.md` |
 | 委派、Harness、终端与 ACP | `src/harness.js`, `src/delegation*.js`, `src/staged-queue*.js`, `src/note-delegation.js`, `src/agent-registry.js`, `src/terminals.js`, `src/custom-acp.js` | `context-protocol.zh-CN.md` · `acp-integration.zh-CN.md` · `information-flow.zh-CN.md` |
 | 日记、结论、块号与回复信箱 | `src/journal*.js`, `src/spiral-compat.js`, `src/autolog.js`, `src/sync.js`, `src/conclusion.js`, `src/note-updates.js`, `src/reply-*.js` | `data-and-markdown-contracts.md` |
 | Dream 记忆、图谱与纯 Node MCP/CLI | `src/context-core/`, `src/dream*.js`, `src/memory-*.js` | `context-protocol.zh-CN.md` · `data-and-markdown-contracts.md` |

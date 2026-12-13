@@ -82,7 +82,26 @@ Open **Settings → Recording → Sources & scanning → SSH Remote Servers** to
 - **OpenCode / Hermes SQLite snapshots**: Because OpenCode and Hermes store state in WAL-mode SQLite databases, make sure `sqlite3` (or `python3` with the standard `sqlite3` module) is installed on the remote server so safe online snapshots succeed.
 - **Custom remote paths**: If your server overrides `CODEX_HOME`, `HERMES_HOME`, `GEMINI_CLI_HOME`, `KIMI_HOME`, or Claude/OpenCode paths, expand **Advanced options (remote path overrides & sync interval)** in the add-server modal (`~` paths are supported). See [[Supported Agents & Models\|Supported-Agents-and-Models.en]] for details.
 
-## 12. How to file a useful bug report
+## 12. Why is my project or journal task missing from the Project Task Board?
+
+Check these four items:
+1. **How the project is recognized**: The board lists projects registered in **Settings → Delegation → Routing and sending rules → Project folders**, Vault notes with `type: project` in frontmatter, and local folders discovered from tracked sessions. If you only added an empty folder via **Add project folder** in the sidebar **Projects** tab with no sessions yet, add `type: project` to its project note or register it in Settings.
+2. **How tasks are attributed**:
+   - Tasks inside the top-level project note always belong to that project.
+   - Review/log notes inside an exclusive project folder (e.g. `MemoryOS/MemoryOS.md`) or an explicit `log-folder` belong automatically without per-file tags. If multiple project notes share one directory without `log-folder`, attribute tasks via `[[Project]]` (on the task, parent bullet, or heading) or `project:` / `project-folder:` frontmatter.
+   - Daily journals are scanned across the latest 60 daily notes plus any older historical or future dated notes linked via wikilinks or backlinks.
+3. **Privacy & exclusion filters**: Notes marked `private: true`, excluded folders, Templates / Templater folders, generated `Agent Deck/{派发,Answers,交接,工作日志,locales,记忆,共享记忆}` folders, and AI auto-log subtrees are excluded automatically.
+4. **Unbound sessions**: Ensure **Include external sessions** is checked in the board filter bar. See [[Project Management\|Project-Management.en]] for the full attribution rules.
+
+## 13. Why did enabling the Codex / DeepSeek Harness project note symlink fail or report a conflict?
+
+Before creating `AGENTS.local.md` or touching `AGENTS.md`, Agent Deck runs strict safety checks so your existing rules are never clobbered:
+- **Note eligibility**: The linked note must be a non-private (`private: true` is rejected), non-excluded Markdown file inside the Vault (remote SSH projects do not expose symlink injection).
+- **Rule file conflicts**: Agent Deck refuses to write if the project root already has `AGENTS.override.md`, `CLAUDE.local.md`, an existing `CLAUDE.md` when `AGENTS.md` is absent (so creating `AGENTS.md` will not shadow fallback instructions), an unmanaged `AGENTS.local.md`, or a hand-edited managed prompt block.
+- **Windows permissions**: Creating symlinks on Windows may require enabling **Developer Mode** in Windows Settings.
+- **Clean removal**: Always toggle it off via **More project actions → Project note symlink…** before changing the linked note, moving the file, or marking it `private: true`. Removal restores `AGENTS.md` and deletes `AGENTS.local.md` without touching your original Vault note.
+
+## 14. How to file a useful bug report
 
 1. Open the Obsidian command palette and run **Export redacted diagnostics** (automatically redacts paths, keys, and sensitive text).
 2. Submit an issue using the [Bug Report form](https://github.com/MatsuriMW/obsidian-agent-deck/issues/new?template=bug_report.yml) with your OS, Obsidian version, affected agent client, and diagnostic summary.

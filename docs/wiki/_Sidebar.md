@@ -4,6 +4,7 @@
 - [[快速上手\|Quick-Start]]
 - [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]
 - [[核心工作流：Markdown 即 Harness\|Workflow-Markdown-Harness]]
+- [[项目管理：文件夹、笔记与任务看板\|Project-Management]]
 - [[长期记忆闭环（Dreaming）\|Long-Term-Memory-Dreaming]]
 - [[常见问题与排错\|FAQ-and-Troubleshooting]]
 
@@ -13,6 +14,7 @@
 - [[Quick Start\|Quick-Start.en]]
 - [[Supported Agents & Models\|Supported-Agents-and-Models.en]]
 - [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]]
+- [[Project Management\|Project-Management.en]]
 - [[Long-Term Memory (Dreaming)\|Long-Term-Memory-Dreaming.en]]
 - [[FAQ & Troubleshooting\|FAQ-and-Troubleshooting.en]]
 

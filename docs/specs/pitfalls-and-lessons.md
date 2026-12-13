@@ -1,7 +1,7 @@
 # 关键技术坑与约束
 
 > 定位：仅保留无法由静态 Lint 拦截的跨模块运行时、SQLite、并发与 UI 光学对齐坑（版本常量以 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 为准）。
-> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，不在此重复）：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`、全图 0 循环依赖、去 AI 味视觉规则、单家驱动直引与视图层直连适配器、UI/编辑器层手写内部注释标记、文档防膨胀上限。
+> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，不在此重复）：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`、全图 0 循环依赖、去 AI 味视觉规则、单家驱动直引与视图层直连适配器、UI/编辑器层手写内部注释标记、文档防膨胀上限、Wiki 双语与链接校验。
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。

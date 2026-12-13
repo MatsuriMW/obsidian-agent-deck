@@ -1,6 +1,6 @@
 # 双链上下文协议
 
-> 基线：**v1.20.6**（2026-12-08）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
+> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位
 
@@ -41,7 +41,7 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 ## 5. 派发注入层（一次性，预算受限，前稳后动）
 
 - **核心机制（`src/harness.js` / `src/delegation.js`）**：按跨轮次稳定度「前稳后动」装配以保护 KV Cache；`estimateTokens()` 采用中英加权（中文 `1.25` / ASCII `0.28`），默认外围预算 `DEFAULT_PERIPHERAL_TOKEN_BUDGET = 950`。
-- **能力分流与仓内分工**：`canAgentReadLocalFiles()` 对可自读文件的 CLI/ACP 后台与终端自动切入 `entryMapMode`（仅给路径、OKF 摘要与标题行号 TOC），桌面剪贴板交接保留摘要内联；`detectRepoRuleFiles()` 引导仓库根 `AGENTS.md`/`CLAUDE.md` 与跨仓记忆分工不叠塞；详图见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)。
+- **能力分流与仓内分工**：`canAgentReadLocalFiles()` 对可自读文件的 CLI/ACP 后台与终端自动切入 `entryMapMode`（仅给路径、OKF 摘要与标题行号 TOC），桌面剪贴板交接保留摘要内联；`detectRepoRuleFiles()` 引导仓库根 `AGENTS.md`/`CLAUDE.md` 与跨仓记忆分工不叠塞；本地项目可逆软路由（`src/project-route.js`）经 `AGENTS.local.md` + `AGENTS.md` 受管提示向 Codex/DSH 暴露单篇可信项目笔记（绕过 MCP 过滤，拒绝私密/排除笔记与规则冲突）；详图见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)。
 
 | 顺序 | 内容 | 上限 / 裁剪规则 |
 | --- | --- | --- |

@@ -314,11 +314,16 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     const whatsNewSlice = md.slice(md.indexOf("## 1."), sec2);
     assert.match(whatsNewSlice, /Obsidian Tasks/, `${lang} What's New documents Obsidian Tasks compatibility`);
     assert.ok(whatsNewSlice.includes("type: project"), `${lang} What's New documents type: project top-level project discovery`);
+    assert.ok(whatsNewSlice.includes("AGENTS.local.md"), `${lang} What's New documents project note symlink injection`);
+    assert.ok(whatsNewSlice.includes("project-folder:"), `${lang} What's New documents Vault/journal frontmatter project tracking`);
+    const groupByProjectLabel = lang === "en" ? "Group by project" : lang === "zh-TW" ? "按專案分組" : "按项目分组";
+    assert.ok(whatsNewSlice.includes(groupByProjectLabel), `${lang} What's New documents ${groupByProjectLabel}`);
     const boardHeading = lang === "en" ? "Project Task Board" : lang === "zh-TW" ? "專案任務看板" : "项目任务看板";
     assert.ok(whatsNewSlice.includes(boardHeading), `${lang} What's New documents ${boardHeading}`);
     assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp"), `${lang} includes the sidebar project board screenshot`);
     assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
     assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
+    assert.deepEqual(M.extractWikilinkRefs(lines), [], `${lang} showcase must not leak phantom unresolved wikilinks`);
 
     const communitySlice = md.slice(sec7);
     assert.ok(communitySlice.includes("https://discord.gg/hVPpAnChv7"), `${lang} Community includes Discord invite`);

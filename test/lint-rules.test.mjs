@@ -199,12 +199,13 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
   });
   assert.equal(subErrs.length, 1);
 
-  // 6. Test registry check
+  // 6. Test registry check (unregistered, missing, and duplicate entries)
   const regErrs = arch.checkTestRegistry(
     ["a.test.mjs", "unregistered.test.mjs"],
-    'export const nodeTestBatches = [["a.test.mjs"]]; export const standaloneTests = ["ghost.test.mjs"];',
+    'export const nodeTestBatches = [["a.test.mjs", "a.test.mjs"]]; export const standaloneTests = ["ghost.test.mjs"];',
   );
-  assert.equal(regErrs.length, 2);
+  assert.equal(regErrs.length, 3);
+  assert.ok(regErrs.some((e) => e.includes("Duplicate test registration: scripts/run-tests.mjs lists test/a.test.mjs")));
 
   // 7. Contract drift checks
   const contractErrs = arch.checkHostAndProtocolContracts({
@@ -341,10 +342,57 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
     "external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
     "editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
     "note-sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
-    "view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const ok = 1;',
+    "view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
+    "view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
+    "project-route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
     "outline.js": 'export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;',
     "journal-core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
   });
-  assert.equal(grammarErrs.length, 3);
+  assert.equal(grammarErrs.length, 4);
   assert.ok(grammarErrs.every((e) => e.includes("Grammar boundary violation")));
+});
+
+test("scripts/lint-arch.mjs checkWikiHygiene enforces bilingual parity, sidebar coverage, valid links, and CDN image URLs", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-wiki-lint-"));
+  try {
+    const wikiDir = path.join(tmpDir, "docs", "wiki");
+    fs.mkdirSync(wikiDir, { recursive: true });
+    fs.writeFileSync(path.join(wikiDir, "Home.md"), "**中文** ｜ [English](Home.en)\n\n# 首页\n", "utf8");
+    fs.writeFileSync(path.join(wikiDir, "Home.en.md"), "[中文](Home) ｜ **English**\n\n# Home\n", "utf8");
+    fs.writeFileSync(path.join(wikiDir, "_Sidebar.md"), "- [[首页\\|Home]]\n- [[Home\\|Home.en]]\n", "utf8");
+    fs.writeFileSync(path.join(tmpDir, "README.zh-CN.md"), "[Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Home)\n", "utf8");
+    fs.writeFileSync(path.join(tmpDir, "README.md"), "[Wiki](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Home.en)\n", "utf8");
+    assert.deepEqual(arch.checkWikiHygiene(tmpDir), []);
+
+    // Add parity gap, sidebar drift, broken link, relative asset, broken README link, and EN->ZH mismatch.
+    fs.writeFileSync(path.join(wikiDir, "Orphan.md"), "**中文** ｜ [English](Missing-Target)\n\n[[不存在\\|No-Such-Page]]\n<img src=\"assets/x.webp\" />\n", "utf8");
+    fs.appendFileSync(path.join(tmpDir, "README.md"), "[Bad](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Ghost)\n[WrongLang](https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Home)\n");
+
+    const errs = arch.checkWikiHygiene(tmpDir);
+    assert.ok(errs.some((e) => e.includes("Wiki parity violation: docs/wiki/Orphan.md")));
+    assert.ok(errs.some((e) => e.includes("Wiki sidebar drift: docs/wiki/Orphan.md")));
+    assert.ok(errs.some((e) => e.includes("Wiki broken link: docs/wiki/Orphan.md:1 -> (Missing-Target)")));
+    assert.ok(errs.some((e) => e.includes("Wiki broken link: docs/wiki/Orphan.md:3 -> [[...|No-Such-Page]]")));
+    assert.ok(errs.some((e) => e.includes("Wiki relative asset: docs/wiki/Orphan.md:4")));
+    assert.ok(errs.some((e) => e.includes("README broken wiki link: README.md references missing docs/wiki/Ghost.md")));
+    assert.ok(errs.some((e) => e.includes("README wiki language mismatch: README.md links to Home instead of Home.en")));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("scripts/lint-arch.mjs checkTestHygiene blocks vm and node:vm imports in test files", () => {
+  const errs = arch.checkTestHygiene({
+    "bad-static.test.mjs": 'import vm from "node:vm"; export const x = vm;',
+    "bad-dynamic.test.mjs": 'export async function f() { return import("vm"); }',
+    "bad-require.test.mjs": 'const vm = require("node:vm"); export { vm };',
+    "good-comment.test.mjs": '// Never import node:vm here\nimport { loadPluginBundle } from "./helpers/load-plugin.mjs";\nexport { loadPluginBundle };',
+  });
+  assert.equal(errs.length, 3);
+  assert.ok(errs.some((e) => e.includes("test/bad-static.test.mjs")));
+  assert.ok(errs.some((e) => e.includes("test/bad-dynamic.test.mjs")));
+  assert.ok(errs.some((e) => e.includes("test/bad-require.test.mjs")));
+  assert.deepEqual(arch.checkTestHygiene({
+    "ok.test.mjs": 'import { loadPluginBundle } from "./helpers/load-plugin.mjs"; export { loadPluginBundle };',
+  }), []);
 });

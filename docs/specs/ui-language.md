@@ -1,12 +1,12 @@
 # 界面语言 / UI language
 
-> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar-ipc.js`、`src/menubar.js`、`src/menubar/*.swift`、`src/host-bridge.js`（`vaultConfigDir`）
+> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar-ipc.js`、`src/menubar.js`、`src/menubar/*.swift`、`src/host-bridge.js`（`vaultConfigDir`）
 
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 
 ## 判定与自定义语言包
 
-- **内置语系**：`auto`（跟随宿主 `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
+- **内置语系**：`auto`（跟随宿主 `localStorage["language"]`）、`zh`（简体中文）、`zh-TW`（繁體中文，内置表 `src/locales/zh-TW*.js`，由 `zh-TW.js` 合并 `zh-TW-memory.js`、`zh-TW-delegation.js`）、`en`（English）。`auto` 模式下 `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` 自动识别为 `zh-TW`，其余精确命中已加载的自定义语言包则选中，否则 `zh*` → `zh`，其余 → `en`。
 - **自定义语言包（升级不覆盖）**：启动及点击「重新扫描语言包」时扫描 `Agent Deck/locales/*.json`（优先）与 `<vaultConfigDir>/plugins/agent-deck/locales/*.json`（经 `vaultConfigDir(app)` 兼容 `.obsidian` 与 `.outline-journal`，忽略 `template.json`）。格式为 `{ "中文原文": "译文" }`（可选 `"_meta": { "name": "…" }`），支持放 `zh-TW.json` 局部覆盖，或从关于页导出 `template.json`。
 - **回退策略**：`zh-TW` 优先查用户自定义 `zh-TW` 覆盖包，再查内置 `src/locales/zh-TW.js`，最后回退中文原文；其他自定义语言包缺少某条词条时，`zh*` 回退简体中文原文，其余语系先回退英文再回退中文原文。
 
@@ -35,7 +35,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 | `main.js` | 命令面板、状态栏、通知 |
 | `view.js` | 主面板、AI 记录显示、归档与归组提示 |
 | `dashboard.js` | 实验回顾 Dashboard |
-| `settings.js` | 设置页五个标签页（`src/settings/{delegate,record,dream,experimental,about,modals,agents,controls}.js` 共用） |
+| `settings.js` | 设置页五个标签页（`src/settings/{delegate,record,remote-hosts,dream,experimental,about,modals,agents,controls}.js` 共用） |
 | `dialogs.js` | 委派对话框、对话窗口、任务操作菜单 |
 | `writers.js` | 自动记日记、Dreaming、共享记忆 |
 | `runtime.js` | 读日志、同步、模型调用、Codex 桌面版 |
@@ -56,4 +56,4 @@ Swift helper 源码分片维护在 `src/menubar/*.swift`（`npm run build` 前�
 ## 测试
 
 `test/i18n.test.mjs` 检查四件事：英文表里没有残留中文、分片之间没有重复 key、
-`src/` 里每个 `t("…")` 调用都有对应英文、占位符两边一致。加新文案后跑一次就知道漏没漏。
+递归扫描 `src/` 全量模块（含 `tr()` 别名调用，排除 `i18n.js`/`locales/`/`context-core/`）确认每个字面量 key 都有对应英文、占位符两边一致。加新文案后跑一次就知道漏没漏。

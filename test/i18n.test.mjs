@@ -29,15 +29,33 @@ for (const [name, table] of Object.entries(fragments)) {
 }
 assert.equal(dupes.length, 0, `duplicate keys across fragments: ${dupes.join(' | ')}`);
 
-// 3. every literal key used by t() in src has an English string
+// 3. every literal key used by t() (and aliased tr()) across src/ has an English string
 const callSite = /(?<![\w.$])t\(\s*(["'])((?:[^"'\\\n]|\\.)*?)\1/g;
+const aliasCallSite = /(?<![\w.$])tr\(\s*(["'])((?:[^"'\\\n]|\\.)*?)\1/g;
+const walkSrcJs = (dir, out = []) => {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (ent.name !== 'locales' && ent.name !== 'context-core') walkSrcJs(abs, out);
+    } else if (ent.name.endsWith('.js') && ent.name !== 'i18n.js') {
+      out.push(abs);
+    }
+  }
+  return out.sort();
+};
 const missing = [];
-for (const file of fs.readdirSync(srcDir).filter((f) => f.endsWith('.js'))) {
-  if (file === 'i18n.js') continue;
-  const text = fs.readFileSync(path.join(srcDir, file), 'utf8');
+for (const abs of walkSrcJs(srcDir)) {
+  const rel = path.relative(srcDir, abs).replace(/\\/g, '/');
+  const text = fs.readFileSync(abs, 'utf8');
   for (const match of text.matchAll(callSite)) {
     const key = match[2].replace(/\\(["'])/g, '$1');
-    if (!Object.hasOwn(en, key)) missing.push(`${file}: ${key}`);
+    if (!Object.hasOwn(en, key)) missing.push(`${rel}: ${key}`);
+  }
+  if (/t\s+as\s+tr\b/.test(text)) {
+    for (const match of text.matchAll(aliasCallSite)) {
+      const key = match[2].replace(/\\(["'])/g, '$1');
+      if (!Object.hasOwn(en, key)) missing.push(`${rel} (tr): ${key}`);
+    }
   }
 }
 assert.equal(missing.length, 0, `missing English strings:\n  ${missing.join('\n  ')}`);

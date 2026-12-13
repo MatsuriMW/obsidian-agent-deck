@@ -1,25 +1,24 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 ## 1. 日记任务行与 AI 记录
 
-- **晚睡预设的凌晨睡眠**：手动整理与自动归类共用 `orderMorningSleep()`。启用的螺旋日程通过 `plugin.api.parseJournal()` 提供 `morningSleep: true` 时，将整块睡眠及其子项前移到同篇日记同组固定事件之前，保留标题、块号和子项；标题、分隔线和代码围栏划分列表范围；自动匹配会话排除这些睡眠块。
+- **晚睡预设的凌晨睡眠**：手动整理与自动归类共用 `orderMorningSleep()`；螺旋日程返回 `morningSleep: true` 时前移该睡眠块及子项到同日固定事件前，自动匹配排除这些睡眠块。
 - **标题格式与记录规则层（`recordRules`）**：
-  - 默认生成 `任务状态 + 🤖 + **总结标题**`；在「设置 → 记录 → 日记与归档 → 会话计时方式」按 `showTimeRange` 切换：**① 子块 `⏱`（默认，`showTimeRange: false`）**保留母块原文与人工预估/预约，实际起止时段实时落入子块 `- ⏱ HH:MM–HH:MM · 共 Xm · Xk tok · Agent`；**② 行首 `HH:MM-HH:MM`（传统，`showTimeRange: true`）**在自动与直绑母块行首写起止时间段。
-  - 自动记录剥离原始路径、URL 与口语前缀，工作区项目与 Grok Bot 带 `项目名 -> ` 前缀（开 `projectWikiLink` 或经「更多」补齐写 `[[项目]] -> 任务名`，跳过非法链接字符），默认加粗不双重包裹；「记录规则细则」含 `boldTitle`、`projectPrefix`、`projectWikiLink`、`titleMax`（`22`）及 `autoLogGrokBotDoneMinutes`（`120`）。
-  - `upsertClockLine` / `isAgentClockLine` 仅原地更新带 `<!-- ad-clock:... -->` 签名或同 Agent 尾缀的 Agent Deck 时段行，绝不覆盖或阻塞螺旋日程番茄钟等外部 `- ⏱` 子行。
-  - 状态关键词映射：进行中 `DOING`，正常停顿 `PAUSED`，模型判断整件事做完的停顿态 `TOREVIEW`，阻塞/异常态对应 `NEEDOK` / `ERRORED` / `HITLIMIT` / `QUEUED`，归档或长闲置记 `DONE`。
-- **拖拽绑定默认挂为非侵入子块（`bindInto` / `nestTask`）**：拖会话卡/任务到已有日注默认挂为缩进 `🤖` 子块（`kind: "child"`），零侵入保留目标原文与状态且不加粗，支持同日注挂多会话；已有日记 `🤖` 自动块则迁移降级并保留 `^blockId`、轮次与手写子备注。按 `⌥` 保持 1 对 1 直绑（`direct: true`）或合并（`mergeTasks`），按 `⌘` 同级新建。
-- **用户标题保护**：已写出的父项标题与用户改过的 AI 标题按原文保留（`preserveTitle`），跳过空格压缩、时间前缀剥离与重复加粗，不因状态切换或整理覆盖。
-- **关键词**：`DOING` / `NOW` / `IN-PROGRESS`、`TOREVIEW`、`NEEDOK`、`ERRORED` / `FAILED`、`HITLIMIT`、`QUEUED`、`DELEGATED`、`TODO` / `LATER`、`PAUSED` / `SUSPENDED`、`WAITING` / `WAIT`、`DONE`、`CANCELED` / `CANCELLED`、`TODOFORAI` / `TODO4AI` / `TODO2AI` / `TODOTOAI` 及 `[ ]`/`[/]`/`[x]`/`[-]`。块首同时识别全大写与全小写（不匹配首字母大写的普通英文词），内部归一化为大写；人工改写关键词锁定自动状态同步（内容继续记录）。
-- **Obsidian Tasks**：识别 `- [i]`/`- [n]` 等单字符复选框并保留原文；整理读取其配置，将 `IN_PROGRESS`/`ON_HOLD` 映为 `DOING`/`WAITING`，`NON_TASK` 原位保留；手动完成优先目标 `DONE` 字符，其次 `[x]`。
-- **日记定时派发**：开启后 `TODO [A/B/C] HH:mm @agent` 按日记日期与本机时区触发后台执行（兼容 `[#A]`，正文可接后或置子项）；先落 `QUEUED` 与块号再启动，错过记 `PAUSED` + ⏰；依原块号回写；私密/排除/属性/注释/围栏/已绑任务跳过。
-- **手动工作日志**在「更多」切换「日志 / 周报 / 月报」，写入 `Agent Deck/工作日志/`，按日记格式命名（`YYYY_MM_DD` / `YYYY_Www` / `YYYY_MM`），周期跟随打开日记；正文为连贯短文且无注释，`## 手写补充` 后保留、其余重写；剥离块号，跳过私密与排除。
+  - 默认生成 `任务状态 + 🤖 + **总结标题**`；`showTimeRange: false`（默认子块 `⏱`）保留母块原文与预估，实际时段落 `- ⏱ HH:MM–HH:MM · 共 Xm · Xk tok · Agent`；`showTimeRange: true` 写行首 `HH:MM-HH:MM`。
+  - 剥离路径/URL/口语前缀；工作区项目与 Grok Bot 带 `项目名 -> `（开 `projectWikiLink` 写 `[[项目]] -> `，跳非法字符）；`recordRules` 含 `boldTitle`/`projectPrefix`/`projectWikiLink`/`titleMax`（`22`）/`autoLogGrokBotDoneMinutes`（`120`）。
+  - `upsertClockLine`/`isAgentClockLine` 仅更新带 `<!-- ad-clock:... -->` 或同 Agent 尾缀的行，不碰螺旋番茄钟。
+  - 状态映射：进行中 `DOING`，停顿 `PAUSED`/`TOREVIEW`，阻塞/异常 `NEEDOK`/`ERRORED`/`HITLIMIT`/`QUEUED`，归档或长闲置 `DONE`。
+- **拖拽绑定（`bindInto`/`nestTask`）**：默认挂为缩进 `🤖` 子块（`kind: "child"`）保留目标原文与状态；按 `⌥` 1:1 直绑/合并（`direct: true`/`mergeTasks`），按 `⌘` 同级新建。
+- **用户标题保护（`preserveTitle`）**：已写出父项标题与手改 AI 标题按原文保留，跳过压缩/剥时间/重加粗。
+- **关键词与 Obsidian Tasks**：支持大写/全小写状态词（含 `TODOFORAI`/`TODO4AI`）与 `- [ ]`/`[/]`/`[x]`/`[-]` 及 Tasks 单字符复选框（`IN_PROGRESS`→`DOING`、`ON_HOLD`→`WAITING`、`NON_TASK` 原位保留），手改关键词锁定自动状态同步；手改完成保留日期/重复规则与块号。
+- **日记定时派发**：`TODO [A/B/C] HH:mm @agent`（兼容 `[#A]`）按日记日期与本机时区落 `QUEUED` + 块号并执行，错过记 `PAUSED` + ⏰；依原块号回写，跳过私密/排除/围栏/已绑。
+- **手动工作日志**在「更多」切换「日志 / 周报 / 月报」，存 `Agent Deck/工作日志/`（按日记格式命名，无注释，保留 `## 手写补充` 后手写内容，跳过私密与排除）。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
-  - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留在起始日日记并合并时段，同时在当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（无块号时自动补 6 位永久块锚 `^xxxxxx`；手改不覆盖，Dreaming 与螺旋日程自动跳过）；零点后新对话写入新一天。
+  - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留起始日原条目并合并时段，当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（缺块号补 6 位永久块锚；今日渲染只读实时进度 `.ad-prog[data-continuation="1"]` 显示轮次/状态/步骤/token 且点击直达会话，不改历史日记或触发写回；手改保留，Dreaming 与螺旋跳过）；零点后新对话写入新一天。
   - 后台回答按清理后正文计数：`<= 500` 字直写子块；`> 500` 字写入 `Agent Deck/Answers/` 并在子块写双链（文件不写会话号或追踪注释，保留代码/命令/链接，不另调总结模型；状态存校验值，手改文件不覆盖）。普通会话结论长度默认 `350`（保留用户自定义值），与后台 `500` 字分流独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
@@ -45,19 +44,19 @@
 
 - 行尾 `^mem-*` 渲染为小徽标（保留原文与双链）；新任务块号采用「Agent 前缀 + 1–2 个英文关键词 + 10 位短尾码」（改标题或模型不换号，兼容历史 `^ad-…` 与 UUID）。
 - 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`/归档/跨日整理清内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
-- **大纲折叠**：多行后台回复（`tableEntries`）在大纲编辑/阅读视图折叠续行（`.ad-record-multiline-clamped`）并在展开后完整显示；已闭环 `❓ ^ad-q-*` + `✍️ ^ad-a-*`（后有 `J.RESULT_RE` 结论）随记录组折叠，待答提问与未发送回答始终可见。
-- **关键对话记录 Pin（`<!-- ad-pin -->`）**：只从右键菜单或命令切换，插在行尾 `^blockId` 前；折叠模式下始终保留，`Dreaming` 在 `48000` 字符批预算内优先装入 `pinned: true` 块并提高权重。
+- **大纲折叠**：多行后台回复在大纲编辑/阅读视图折叠续行（`.ad-record-multiline-clamped`）并在展开后完整显示；已闭环 `❓ ^ad-q-*` + `✍️ ^ad-a-*`（后有 `J.RESULT_RE` 结论）随记录组折叠，待答提问与未发送回答始终可见。
+- **关键对话记录 Pin（`<!-- ad-pin -->`）**：仅从右键菜单或命令切换，插在行尾 `^blockId` 前；折叠保留，`Dreaming` 在 `48000` 字符批预算内优先装入并提权。
 
 ## 3. 并发写入、整理与归档
 
 - **写入队列**：按文件 FIFO 排队；`source` 编辑模式走编辑器事务，`preview` 及未打开笔记走 `Vault` 读写与 `Vault.process()`；模型等待在锁外完成，写回前校验笔记是否变更。
-- **整理日志**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目原位保留）；重复整理不叠加分割线与分区，缺末框安全恢复。
-- **写入职责与日界协同**：AI 自动建项、状态同步、归档记 `DONE` 与结论回写由 Agent Deck 独占；与螺旋日程共存时经 `src/spiral-compat.js` 与 `src/scan-coordinator.js`（`effectiveDayCutoff`）沿用螺旋日程日界。
+- **整理日志与分组排序**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目保留），重复不叠加分区且缺末框安全恢复；支持 `journalTaskOrder`（`status`/`newest`/`oldest`）与 `journalGroupByProject`（各分区内插 `### <项目> <!-- ad-journal-project -->`，关闭后整理即移除）。
+- **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时经 `src/spiral-compat.js` / `src/scan-coordinator.js`（`effectiveDayCutoff`）沿用其日界。
 - **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
-  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（经 `_closedNoteSig` 跳过无变化文件），后台外部续聊未入 `job.conversation` 时回退 `readConversation()` 读磁盘全文再分流 `Agent Deck/Answers/*.md`。
-  - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已存在当天日记 `## 正在做` 幂等插入 `- ![[笔记#^blockId]]`（兼容螺旋日程 `resolveMirrorLine`）；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发任务 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 放行非日记派发直写日记且不再挂镜像。
-- **日记路径与归档**：目录/格式留空时跟随核心「日记」→ Periodic Notes → 已有日记命名 → 库根/`YYYY-MM-DD`；已完成 AI 块归档（默认 `Agent Deck/done/已完成任务.md`）先写归档、成功再删源，冲突时保留源内容。
-- 项目任务看板见[任务约定](../task-workflow.zh-CN.md)。
+  - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/Answers/*.md`。
+  - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
+- **日记路径与归档**：留空跟随核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删源，冲突留源。
+- **跨笔记项目任务看板**：统一 `projectFolders`、`type: project` 笔记与会话发现项目，支持 `project`/`project-name`/`project-note`/`project-folder`/`cwd`/`log-folder`/`project-dir: true`；独占项目目录与 `log-folder` 子日志免标自动归属（共享目录隔离，显式 `[[项目]]` 优先），合并镜像归并、5 列（含暂停/异常）+ 列表视图与 `seenSids` 去重外部会话，屏蔽私密/排除/模板/`Agent Deck/` 生成目录及 AI 子树（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
 
 ## 4. 持久化与口径
 

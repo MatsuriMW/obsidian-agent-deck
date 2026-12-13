@@ -31,7 +31,7 @@
 
 ### 1.25.2 · 跨天续聊实时进度与模块分层收口（2026-12-13）
 
-- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
+- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。后续补充中英 README/Wiki 项目管理文档、三语示例更新、`v1.25.2` Spec 同步及 `lint-arch` Wiki/测试卫生/版本同步门禁（未改版本号）。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
 
 ### 1.25.1 · Codex 项目归属、日记添加项目与软路由（2026-12-12）
 
@@ -51,7 +51,7 @@
 
 - **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows / Linux 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 
-- **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复与本轮 Windows 全栈路径/CRLF/编码/子进程与适配器兼容加固 `USAGE_CACHE_VERSION = 38`、`MEMORY_QUERY_ASSET_VERSION = 23`、`MEMORY_MCP_ASSET_VERSION = 22`，macOS 上已过 `test/windows-compat.test.mjs`）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
+- **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复与本轮 Windows 全栈路径/CRLF/编码/子进程与适配器兼容加固，macOS 上已过 `test/windows-compat.test.mjs`）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
 - **自定义追踪源（Custom Tracking Sources）**：已完成 macOS Obsidian 真实热重载 GUI 试用（扫描发现 8 源、一键添加、诊断提示、主力全量扫描含 `hanako`、`ConversationModal` 回放、删除清零及 `pi -p` 活体追踪），Windows / Linux 真机 GUI 仍待实测。

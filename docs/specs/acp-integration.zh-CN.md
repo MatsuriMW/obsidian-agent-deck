@@ -1,21 +1,21 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.17.0**（2026-12-04）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
-> 21 家内置 Agent 的逐家读取来源与交接边界见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5，此处仅约束协议接入原则与运行边界（不重复铺表）。
+> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/settings/delegate.js`、`src/plugin-diagnostics.js`
+> 22 家内置 Agent 的逐家读取来源与交接边界见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5，此处仅约束协议接入原则与运行边界（不重复铺表）。
 
 ## 新 Agent 接入三原则与垂直驱动
 1. **必须打通终端交互**：无 CLI 的客户端不纳入委派；可委派与终端交接 Agent（`delegate || terminalHandoff`）自动由 `routableAgents()` 动态覆盖。
 2. **优先打通桌面跳转**：尽量支持会话级协议链接（Obsidian 回链统一经 `J.deckSessionUrl()` 构造）。
-3. **垂直驱动契约 + 插件内只读归档**：全量 21 家内置 Agent 收口于 [`src/drivers/`](../../src/drivers/index.js)（遵循 `driver-contract.js` 并由 `test/driver-contract.test.mjs` 验收）；对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）由 `agent-registry.js` 能力表驱动，兼容 `configOptions` 与 `SessionModelState`（`session/set_model`），经 `src/cli-env.js` 探测 PATH 与系统代理（macOS `scutil` / Win 注册表），由 `allModels()` 聚合 `availableModels`；设置页由 [`src/settings/delegate.js`](../../src/settings/delegate.js) `renderAcpCard` 渲染，二进制探测 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
+3. **垂直驱动契约 + 插件内只读归档**：全量 22 家内置 Agent 收口于 [`src/drivers/`](../../src/drivers/index.js)（遵循 `driver-contract.js` 并由 `test/driver-contract.test.mjs` 验收）；对话窗口不设续聊输入框；ACP Runner（`src/delegation-runners.js`）由 `agent-registry.js` 能力表驱动，兼容 `configOptions` 与 `SessionModelState`（`session/set_model`），经 `src/cli-env.js` 探测 PATH 与系统代理（macOS `scutil` / Win 注册表），由 `allModels()` 聚合 `availableModels`；设置页由 [`src/settings/delegate.js`](../../src/settings/delegate.js) `renderAcpCard` 渲染，二进制探测 `checkBinary()` 收口于 [`src/plugin-diagnostics.js`](../../src/plugin-diagnostics.js)。
 
 ## 协议与运行时关键边界
 
 | 类别 | 接法与运行时约束 |
 | --- | --- |
 | **原生 CLI / App Server** | Claude Code（无头 `claude` + `claude://resume`，未信任库切已信任目录 + `--add-dir`）；Codex（`codex app-server` + `codex://threads/<id>`）；Qoder（`qodercli -p/-r`，与桌面 SQLite 不互通）；Antigravity（官方 `agy` `--output-format stream-json` / `--input-format stream-json` `stdin`、`--resume`、`agy -i`，**严禁 `agy acp`**）。 |
-| **标准 ACP 接入** | DeepSeek Harness（`dsh acp`）、OpenCode（`opencode-cli acp`）、Hermes Agent（`hermes-acp`，权限兼容 `allow*`/`reject*`/`deny*`）、MiniMax Code（`mcode acp`）、Cursor（`agent acp`，`continueRequiresAcp: true`）、Trae（`traecli acp serve`，`continueRequiresAcp: true`）、Kimi Code（`kimi acp`，`EFFORTS.kimicode`，`continueRequiresAcp: true`）、Gemini CLI（`gemini --acp`）、WorkBuddy（`codebuddy --acp`，`handoffFallback`：未装 CLI 退回桌面复制；跑出的是 CLI 会话，落 `~/.codebuddy/projects`，不进 WorkBuddy 桌面版）。 |
+| **标准 ACP 接入** | DeepSeek Harness（`dsh acp`）、OpenCode（`opencode-cli acp`）、Hermes Agent（`hermes-acp`，权限兼容 `allow*`/`reject*`/`deny*`）、MiniMax Code（`mcode acp`）、Cursor（Grok Build，内部 ID `cursor`，`agent acp` 兼容 `cursor-agent`，`continueRequiresAcp: true`）、Trae（`traecli acp serve`，`continueRequiresAcp: true`）、Kimi Code（`kimi acp`，`EFFORTS.kimicode`，`continueRequiresAcp: true`）、Gemini CLI（`gemini --acp`）、WorkBuddy（`codebuddy --acp`，`handoffFallback`：未装 CLI 退回桌面复制；跑出的是 CLI 会话，落 `~/.codebuddy/projects`，不进 WorkBuddy 桌面版）。 |
 | **编排型 CLI / 自定义 ACP** | T3 Code（`t3 thread start/send`，未登记项目自动 `t3 project add`）；自定义 ACP（`settings.customAcpAgents`，经 `syncCustomAcpRegistry` 动态注入能力表与 `secret:`/`env:` 环境变量，免受 `harness-detect` 自动关闭）。 |
-| **仅追踪 / 桌面填入** | 千问办公、Grok Bot、Cindy、Orca、Muse、豆包工作、TeleAgent（Windows UIA / Linux `xdotool` 填入不自动提交）均 `trackingOnly: true`，不参与后台 ACP/CLI 委派；详情见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5。 |
+| **仅追踪 / 桌面填入** | 千问办公、Grok Bot、Cindy、Orca、Muse、豆包工作、ChatCut、TeleAgent（Windows UIA / Linux `xdotool` 填入不自动提交）均 `trackingOnly: true`，不参与后台 ACP/CLI 委派；详情见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5。 |
 | **整理模型与菜单栏** | 整理 / Dreaming / 总结走「记录」页所选已登录 CLI 或 OpenAI 兼容 API（支持备用源与计费确认弹窗，只读追踪不调 CLI）；macOS 菜单栏正本位于 `src/menubar/*.swift`（合成 `src/menubar.swift`，仅 `darwin` 启用，Windows 自动跳过）。 |
 
 ## 实测握手记录

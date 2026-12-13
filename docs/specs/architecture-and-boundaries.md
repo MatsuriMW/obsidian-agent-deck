@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.18.0**（2026-12-06）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
+> 基线：**v1.25.2**（2026-12-13）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
@@ -10,7 +10,7 @@
 ├── eslint.config.mjs              # ESLint 扁平配置：context-core 隔离、跨端宿主桥、安全 DOM 与定时器门禁
 ├── knip.json / lefthook.yml / .coderabbit.yaml / sonar-project.properties
 ├── esbuild.config.mjs             # 构建插件、样式与记忆脚本
-├── manifest.json / versions.json  # 插件清单与版本映射（当前 1.18.0）
+├── manifest.json / versions.json  # 插件清单与版本映射（版本以 manifest.json 为准）
 ├── main.js / styles.css           # 构建产物（严禁直接修改）
 ├── src/
 │   ├── adapters/                  # 独立客户端会话解析与通用事件流适配器
@@ -29,7 +29,7 @@
 │   ├── check-staged-assets.mjs    # pre-commit 拦截 > 800 KB 大二进制、重复资源与视频误提交
 │   ├── eval-context.mjs           # 离线 Context 评测基准（npm run eval）
 │   ├── install.mjs                # 安装产物、外围 CLI/MCP 脚本与 README-交接.md 至 Vault
-│   ├── lint-arch.mjs              # AST 架构门禁：0 循环依赖、分层边界、宿主契约、测试与版本同步
+│   ├── lint-arch.mjs              # AST 架构门禁：0 循环依赖、分层/驱动/文法隔离、宿主契约、测试(含禁 vm)、Wiki 与版本同步
 │   ├── lint-design.mjs            # 视觉/样式门禁：禁硬编码字体、发光、毛玻璃、裸色值与无作用域规则
 │   ├── run-tests.mjs              # 统一单测调度入口（npm test；与 test/*.test.mjs 100% 对齐）
 │   ├── sync-menubar-swift.mjs     # 合并 src/menubar/*.swift 生成 src/menubar.swift
@@ -97,7 +97,7 @@
   - 关闭 `localTracking` 时取消挂起写入并阻断 `UsageStore.save`/`saveSync` 写空 `usage.json`，停用后台扫描、Watcher 与自动日记，保留磁盘历史与 `@agent` 委派能力。
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()`（均带空防护；还原自然日零点分钟坐标并跳过 `imported === "nautilus"` 历史天）。
 - **Markdown 产物与持久化版本**：
-  - 库内 Markdown 产物：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
+  - 库内 Markdown 产物：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/记忆/_btw-feed.md`、`Agent Deck/共享记忆/*.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/工作日志/*.md`、`Agent Deck/交接/*.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
   - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 2`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 7`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 5`）、回退 `~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 44`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 4`）。详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
   - SSH 远端镜像与协议：`~/.agent-deck/remote-cache/<host>/.sync-manifest.json`（`REMOTE_MANIFEST_VERSION = 2`）及分批协议（`REMOTE_SSH_PROTOCOL_VERSION = 2`）。
 
@@ -108,7 +108,7 @@
 | Agent | 读取来源 | 工作位置 | 桌面交接与续聊边界 |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/projects` + Claude Desktop | 桌面、后台、终端 | `claude://resume` 打开桌面同会话；续聊走 `claude -p --resume` |
-| Codex | `~/.codex/sessions` / `state_*.sqlite` / `session_index.jsonl` / `.codex-global-state.{json,sqlite}` | 桌面、后台、终端 | 走 `codex app-server`；读最新 `state_<N>.sqlite` `threads.name` 并过滤伪标题；打开 `codex://threads/<id>`；续聊走 `thread/resume` |
+| Codex | `~/.codex/sessions` / `state_*.sqlite` / `session_index.jsonl` / `.codex-global-state.{json,sqlite}` | 桌面、后台、终端 | 走 `codex app-server`；`postScan` 同步桌面 `thread-project-assignments`/`local-projects`；读最新 `state_<N>.sqlite` `threads.name` 并过滤伪标题；`codex://threads/<id>`；续聊走 `thread/resume` |
 | DeepSeek Harness | `~/.dsh/sessions`（zstd） | 桌面、后台 | `dsh acp` 后台委派；`dsh://open` 唤起客户端并复制会话号 |
 | Antigravity | `~/.gemini/antigravity/brain` + `~/.gemini/antigravity-cli/brain` | 后台、终端 | 走 `agy --output-format stream-json`、`--resume`、`agy -i`；**严禁 `agy acp`** |
 | OpenCode | `~/.local/share/opencode/opencode.db` | 桌面、后台、终端 | `opencode-cli acp` 共用 `opencode.db`；打开桌面后手动选会话 |
@@ -118,8 +118,8 @@
 | Qoder | `~/.qoder/projects` / 桌面 `main.sqlite` | 桌面、后台、终端 | CLI 与桌面 SQLite 不互通；后台走 `qodercli`（`-r` 续聊），桌面复制交接 |
 | TeleAgent | `SUPER_AGENT_APP_DATA_DIR` / `%LOCALAPPDATA%\TeleAgent` / `~/.local/share/TeleAgent` `users/*/teleagent.db` | 桌面（填入/复制） | `trackingOnly: true`；支持 Win UIA / Linux `xdotool` 填入（不自动提交）；唤起 `teleai-cowork://` |
 | WorkBuddy | `~/.workbuddy/projects` / `workbuddy.db` + `~/.codebuddy/projects` | 桌面、后台、终端 | 仅中国版；装有 CodeBuddy CLI 时走 `codebuddy --acp`（`handoffFallback`），未装回退复制交接 |
-| Cursor | `~/.agent-deck/cursor-events/*.jsonl`（Hooks `v2`）+ SQLite 元数据 | 桌面、后台 | 安装 `~/.cursor/hooks.json` 生效；有 `agent` CLI 走 `agent acp`，否则复制唤起 `cursor://` |
-| Trae（CN / 国际） | `~/.agent-deck/trae-events/*.jsonl`（Hooks `version: 1`） | 桌面、后台 | **绝不解密** `database.db`；有 `traecli` 走 `traecli acp serve`，否则回退 `trae-cn://` |
+| Cursor（Grok Build） | `~/.agent-deck/cursor-events/*.jsonl`（`CURSOR_HOOK_VERSION = 3`）+ SQLite 元数据（兼容 `composerHeaders`） | 桌面、后台 | 安装 `~/.cursor/hooks.json` 生效；有 `agent` CLI 走 `agent acp`，否则复制唤起 `cursor://` |
+| Trae（CN / 国际） | `~/.agent-deck/trae-events/*.jsonl`（`TRAE_HOOK_VERSION = 2`） | 桌面、后台 | **绝不解密** `database.db`；有 `traecli` 走 `traecli acp serve`，否则回退 `trae-cn://` |
 | Grok Bot | `~/Library/Application Support/Grok Bot/sand-client-persistence/*.blob` | 桌面（仅追踪） | 按 `grokBotTrackedBotIds` 过滤；`noLocalTokenUsage: true`；打开 `grokbot://` |
 | T3 Code | `$T3_DATA_DIR/statev2.sqlite`（回退 `state.sqlite`） | 桌面、后台 | 提取 `delegatedOwners` 全局去重底层会话；支持 `t3 thread start/send` 与 `t3code://` |
 | Cindy | Electron `userData`（`Cindy`/`CindyGlobal`/`xdt-maker`）`cindy-*.db` | 桌面（仅追踪） | 剥离 `New Maker` 与内部动作；接入 `delegatedOwners` 去重；`cindy://session/<id>` |

@@ -35,7 +35,7 @@ export const DRIVER_PUBLIC_ENTRYPOINTS = new Set([
 
 const UI_PRESENTATION_FILE_RE = /^(?:main|view(?:-[^/]+)?|dashboard(?:-[^/]+)?|editor(?:-[^/]+)?|menubar(?:-[^/]+)?|journal-sort-controls|project-task-board|fractal-board(?:-[^/]+)?|reply-(?:inbox(?:-[^/]+)?|modal)|memory-(?:board|review|graph(?:-[^/]+)?)|workbench-(?:modal|note|waves)|conversation-modal|delegate-modals|dialog|confirm-dialog|record-(?:display|icons|menu)|staged-queue-ui|journal-setup-modal)\.js$/;
 const UI_GRAMMAR_CONSUMER_RE = /^(?:main|view(?:-[^/]+)?|dashboard(?:-[^/]+)?|editor(?:-[^/]+)?|note-sessions|external-state|journal-sort-controls|menubar(?:-[^/]+)?|project-task-board|fractal-board(?:-[^/]+)?)\.js$/;
-const RAW_GRAMMAR_MARKER_RE = /ad-cont:|ad-child(?:-group|-detail)?:|ad-journal-project|agent-deck:(?:layout|section):/;
+const RAW_GRAMMAR_MARKER_RE = /ad-cont:|ad-child(?:-group|-detail)?:|ad-journal-project|agent-deck:(?:layout|section):|<!--\s*\/?agent-deck-project\b/;
 
 export const FILE_SIZE_CAPS = {
   defaultLimit: 1250,
@@ -427,6 +427,7 @@ export function checkTestRegistry(testFiles, runnerSource) {
   const errors = [];
   const ast = parseModuleAst(runnerSource);
   const registered = new Set();
+  const duplicates = new Set();
   walkAst(ast, (node) => {
     if (
       node.type === "VariableDeclarator"
@@ -436,6 +437,7 @@ export function checkTestRegistry(testFiles, runnerSource) {
     ) {
       walkAst(node.init, (inner) => {
         if (inner.type === "Literal" && typeof inner.value === "string" && inner.value.endsWith(".test.mjs")) {
+          if (registered.has(inner.value)) duplicates.add(inner.value);
           registered.add(inner.value);
         }
       });
@@ -450,6 +452,53 @@ export function checkTestRegistry(testFiles, runnerSource) {
   for (const f of [...registered].sort()) {
     if (!onDisk.has(f)) {
       errors.push(`Missing test file: scripts/run-tests.mjs references test/${f} which does not exist`);
+    }
+  }
+  for (const f of [...duplicates].sort()) {
+    errors.push(`Duplicate test registration: scripts/run-tests.mjs lists test/${f} multiple times`);
+  }
+  return errors;
+}
+
+function walkTestMjsFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkTestMjsFiles(abs, out);
+    else if (ent.name.endsWith(".mjs")) out.push(abs);
+  }
+  return out.sort();
+}
+
+export function checkTestHygiene(testFilesByRel) {
+  const errors = [];
+  const isVmMod = (v) => v === "vm" || v === "node:vm";
+  for (const [rel, code] of Object.entries(testFilesByRel || {})) {
+    if (!/\b(?:node:)?vm\b/.test(code)) continue;
+    const ast = parseModuleAst(code);
+    let hit = false;
+    walkAst(ast, (node) => {
+      if (hit) return;
+      if (
+        (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration"
+          || node.type === "ExportAllDeclaration" || node.type === "ImportExpression")
+        && node.source?.type === "Literal"
+        && isVmMod(node.source.value)
+      ) {
+        hit = true;
+      } else if (
+        node.type === "CallExpression"
+        && node.callee?.type === "Identifier"
+        && node.callee.name === "require"
+        && node.arguments?.[0]?.type === "Literal"
+        && isVmMod(node.arguments[0].value)
+      ) {
+        hit = true;
+      }
+    });
+    if (hit) {
+      const norm = rel.replace(/\\/g, "/");
+      errors.push(`Test hygiene violation: test/${norm} cannot import vm/node:vm; use test/helpers/load-plugin.mjs or direct imports`);
     }
   }
   return errors;
@@ -634,6 +683,100 @@ export function checkDocBloat(
   return errors;
 }
 
+const WIKI_LANG_LINK_RE = /\[(?:English|中文)\]\(([A-Za-z0-9._-]+)\)/g;
+const WIKI_REL_ASSET_RE = /(?:src=["']|!\[[^\]]*\]\()assets\//;
+const README_WIKI_URL_RE = /https:\/\/github\.com\/MatsuriMW\/obsidian-agent-deck\/wiki\/([A-Za-z0-9._-]+)(?:#[^\s)\]"'>]*)?/g;
+
+export function checkWikiHygiene(root = DEFAULT_ROOT) {
+  const wikiDir = path.join(root, "docs", "wiki");
+  if (!fs.existsSync(wikiDir)) return [];
+
+  const files = fs.readdirSync(wikiDir).filter((f) => f.endsWith(".md")).sort();
+  if (!files.length) return [];
+
+  const pages = new Set(files.map((f) => f.replace(/\.md$/, "")));
+  const contentFiles = files.filter((f) => f !== "_Sidebar.md");
+  const contentSet = new Set(contentFiles);
+  const errors = [];
+
+  for (const file of contentFiles) {
+    if (file.endsWith(".en.md")) {
+      const zhFile = `${file.slice(0, -6)}.md`;
+      if (!contentSet.has(zhFile)) {
+        errors.push(`Wiki parity violation: docs/wiki/${file} is missing Chinese counterpart docs/wiki/${zhFile}`);
+      }
+    } else {
+      const enFile = `${file.slice(0, -3)}.en.md`;
+      if (!contentSet.has(enFile)) {
+        errors.push(`Wiki parity violation: docs/wiki/${file} is missing English counterpart docs/wiki/${enFile}`);
+      }
+    }
+  }
+
+  const sidebarPath = path.join(wikiDir, "_Sidebar.md");
+  if (fs.existsSync(sidebarPath)) {
+    const sidebarText = fs.readFileSync(sidebarPath, "utf8");
+    const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const file of contentFiles) {
+      const page = file.replace(/\.md$/, "");
+      const linkRe = new RegExp(`(?:\\\\?\\||\\()${escapeRegExp(page)}(?:\\]\\]|\\))`);
+      if (!linkRe.test(sidebarText)) {
+        errors.push(`Wiki sidebar drift: docs/wiki/${file} is not linked in docs/wiki/_Sidebar.md`);
+      }
+    }
+  }
+
+  for (const file of files) {
+    const lines = fs.readFileSync(path.join(wikiDir, file), "utf8").split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const stripped = line.replace(/`[^`]*`/g, "");
+      for (const m of stripped.matchAll(/\[\[([^\]]+)\]\]/g)) {
+        const inner = m[1];
+        if (inner.includes("#^")) continue;
+        const pipeParts = inner.split(/\\?\|/);
+        if (pipeParts.length < 2) continue;
+        const target = pipeParts[1].split("#")[0].trim();
+        if (target && !target.startsWith("#") && !pages.has(target)) {
+          errors.push(`Wiki broken link: docs/wiki/${file}:${i + 1} -> [[...|${target}]] (missing docs/wiki/${target}.md)`);
+        }
+      }
+      if (i === 0) {
+        for (const m of stripped.matchAll(WIKI_LANG_LINK_RE)) {
+          if (!pages.has(m[1])) {
+            errors.push(`Wiki broken link: docs/wiki/${file}:1 -> (${m[1]}) (missing docs/wiki/${m[1]}.md)`);
+          }
+        }
+      }
+      if (WIKI_REL_ASSET_RE.test(stripped)) {
+        errors.push(`Wiki relative asset: docs/wiki/${file}:${i + 1} uses relative assets/ path (GitHub Wiki requires full CDN/raw URL)`);
+      }
+    }
+  }
+
+  for (const readmeName of ["README.md", "README.zh-CN.md"]) {
+    const readmePath = path.join(root, readmeName);
+    if (!fs.existsSync(readmePath)) continue;
+    const readmeText = fs.readFileSync(readmePath, "utf8");
+    for (const m of readmeText.matchAll(README_WIKI_URL_RE)) {
+      const slug = m[1];
+      if (!pages.has(slug)) {
+        errors.push(`README broken wiki link: ${readmeName} references missing docs/wiki/${slug}.md`);
+      } else if (readmeName === "README.md" && !slug.endsWith(".en") && pages.has(`${slug}.en`)) {
+        errors.push(`README wiki language mismatch: README.md links to ${slug} instead of ${slug}.en`);
+      }
+    }
+  }
+
+  return errors;
+}
+
 export function checkOpenSourceHygiene(filesByRel) {
   const errors = [];
   for (const [rel, code] of Object.entries(filesByRel)) {
@@ -669,9 +812,14 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkOpenSourceHygiene(filesByRel));
   errors.push(...checkAssetHygiene(root));
   errors.push(...checkDocBloat(root));
+  errors.push(...checkWikiHygiene(root));
   errors.push(...runDesignLint(root).errors);
 
-  const [constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod, harnessDetectMod, vaultIndexMod, ftsMod, localStateDbMod, remoteSshConfigMod] = await Promise.all([
+  const [
+    constMod, hostBridgeMod, clientBridgeMod, cacheMod, storeMod,
+    harnessDetectMod, vaultIndexMod, ftsMod, localStateDbMod, remoteSshConfigMod,
+    historyScopeMod, cursorSessionsMod, traeSessionsMod,
+  ] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
     import(pathToFileURL(path.join(srcDir, "host-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
@@ -682,6 +830,9 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     import(pathToFileURL(path.join(srcDir, "context-core/fts-index.js")).href),
     import(pathToFileURL(path.join(srcDir, "local-state-db.js")).href),
     import(pathToFileURL(path.join(srcDir, "remote-ssh-config.js")).href),
+    import(pathToFileURL(path.join(srcDir, "history-scope.js")).href),
+    import(pathToFileURL(path.join(srcDir, "adapters/cursor-sessions.js")).href),
+    import(pathToFileURL(path.join(srcDir, "adapters/trae-sessions.js")).href),
   ]);
 
   errors.push(...checkHostAndProtocolContracts({
@@ -700,6 +851,14 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     const testFiles = fs.readdirSync(testDir).filter((f) => f.endsWith(".test.mjs"));
     errors.push(...checkTestRegistry(testFiles, fs.readFileSync(runnerPath, "utf8")));
   }
+  if (fs.existsSync(testDir)) {
+    const testFilesByRel = {};
+    for (const abs of walkTestMjsFiles(testDir)) {
+      const rel = path.relative(testDir, abs).replace(/\\/g, "/");
+      testFilesByRel[rel] = fs.readFileSync(abs, "utf8");
+    }
+    errors.push(...checkTestHygiene(testFilesByRel));
+  }
 
   errors.push(...checkSpecAndVersionSync(root, allSrcRels, {
     STORE_VERSION: constMod.STORE_VERSION,
@@ -715,6 +874,9 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     CLIENT_BRIDGE_SCHEMA_VERSION: clientBridgeMod.CLIENT_BRIDGE_SCHEMA_VERSION,
     REMOTE_MANIFEST_VERSION: remoteSshConfigMod.REMOTE_MANIFEST_VERSION,
     REMOTE_SSH_PROTOCOL_VERSION: remoteSshConfigMod.REMOTE_SSH_PROTOCOL_VERSION,
+    HISTORY_SCOPE_VERSION: historyScopeMod.HISTORY_SCOPE_VERSION,
+    CURSOR_HOOK_VERSION: cursorSessionsMod.CURSOR_HOOK_VERSION,
+    TRAE_HOOK_VERSION: traeSessionsMod.TRAE_HOOK_VERSION,
   }));
 
   return {
@@ -733,7 +895,7 @@ if (isCli) {
         console.error(`✗ arch lint failed (${res.errors.length} issue(s)):\n- ${res.errors.join("\n- ")}`);
         process.exit(1);
       }
-      console.log(`PASS lint-arch: ${res.fileCount} src/ files (${res.jsCount} JS) · 0 cycles · layer/protocol/host/version/spec/assets/design synced`);
+      console.log(`PASS lint-arch: ${res.fileCount} src/ files (${res.jsCount} JS) · 0 cycles · layer/protocol/host/version/spec/assets/wiki/tests/design synced`);
     })
     .catch((err) => {
       console.error(err);
