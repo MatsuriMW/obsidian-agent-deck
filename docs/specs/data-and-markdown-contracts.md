@@ -56,14 +56,14 @@
   - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/Answers/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
 - **日记路径与归档**：留空跟随核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删源，冲突留源。
-- **跨笔记项目任务看板**：统一 `projectFolders`、`type: project` 笔记与会话发现项目，支持 `project`/`project-name`/`project-note`/`project-folder`/`cwd`/`log-folder`/`project-dir: true`；独占项目目录与 `log-folder` 子日志免标自动归属（共享目录隔离，显式 `[[项目]]` 优先），合并镜像归并、5 列（含暂停/异常）+ 列表视图与 `seenSids` 去重外部会话，屏蔽私密/排除/模板/`Agent Deck/` 生成目录及 AI 子树（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
+- **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话发现项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨全部非私密项目汇总，兼容 `A/B/C` 与行内 `P0–P3`/`[#A-C]` 优先级（底边红/琥珀视觉权重），扩展 `formatProjectTodoLine`（`todo4AI`/`@agent`）与 `replyToTask`（定位写回 `✍️ 答：`），合并镜像归并、5 列（含暂停/异常）+ 6 视图投影及 `seenSids` 去重外部会话（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
 
 ## 4. 持久化与口径
 
 - **`data.json` 与 `~/.agent-deck/state.sqlite` 分层持久化（版本号见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）**：
   - 启动加载经 `normalizeLoadedSettings` 迁移已退役旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写，并通过 `savePluginSettings` / `saveRuntimeState` / `savePluginJobs` 防止启动先写设置覆盖既有 `jobs`。
   - 当 `node:sqlite` 可用时，高频易变运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`）与会话增量解析缓存统一落入 `~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，一次性迁移旧 `data.json` / `.json.gz`），Vault `data.json` 仅留声明配置；旧运行时回退 `data.json` + `.json.gz`。
-  - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，静默非授权通知；`todo4AI`/`todo4ai`/未绑定 `📝 派发草稿` 作为待派发队列，不改原文）、`menuBarAutoTitles`、`dream.*` 及 `ui.nowGroupBy`/`ui.recentGroupBy`；切换多视图不改写 Markdown 原文或块号。
+  - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（6 视图页签、3 档海拔、Pin 槽≤5、手排、时间轴序）；切视图不改写原文。
 - **缓存与版本门禁**：修改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；变更日汇总结构或项目标签口径须递增 `SUMMARY_VERSION`；变更本地状态库或统一 Vault/FTS 索引表结构须递增 `LOCAL_STATE_DB_VERSION` / `FTS_SCHEMA_VERSION`（所有持久化与脚本资产版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 - **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；标题层（`noteClientTitle` / `isPlaceholderClientTitle` / `resetTitles`）优先采用客户端真实标题、拒绝镜像/占位标题（`summary()` 仅采纳 `clientTitles`），无原生标题时仅在无需未授权计费 API 时后台生成简短标题，失败静默退回首句。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。

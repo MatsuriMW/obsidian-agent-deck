@@ -73,9 +73,15 @@ export class JournalSync {
   }
 
   dayList() {
+    if (this._inSyncPass && this._passDayList !== undefined) return this._passDayList;
     const day = dayKeyToday(this.cfg);
     const data = this.usage.summary(day);
-    return (data && data.list) || [];
+    const list = (data && data.list) || [];
+    if (this._inSyncPass) {
+      this._passDayList = list;
+      this._passDayMap = new Map(list.map((s) => [s.sid, s]));
+    }
+    return list;
   }
 
   segmentsFor(sid) {
@@ -84,7 +90,13 @@ export class JournalSync {
 
   segmentsForSession(sid) {
     if (!sid) return null;
-    const x = this.dayList().find((s) => s.sid === sid);
+    let x = null;
+    if (this._inSyncPass) {
+      if (!this._passDayMap) this.dayList();
+      x = this._passDayMap?.get(sid) || null;
+    } else {
+      x = this.dayList().find((s) => s.sid === sid) || null;
+    }
     if (x) return { segs: unionSegs(x.segs || []), out: x.out || 0, fresh: x.fresh || 0, agent: x.agent };
     const meta = this.usage?.meta?.get?.(sid);
     let latestDay = "";
@@ -267,6 +279,9 @@ export class JournalSync {
   async syncNotes({ force = false } = {}) {
     let updated = false;
     let stateDirty = false;
+    this._inSyncPass = true;
+    this._passDayList = undefined;
+    this._passDayMap = null;
     try {
       const open = this.openViews();
       const todayFile = this.todayJournal();
@@ -338,6 +353,10 @@ export class JournalSync {
     } catch (e) {
       console.error("[agent-deck] 会话回写日记失败", e);
       return { updated, error: String(e?.message || e) };
+    } finally {
+      this._inSyncPass = false;
+      this._passDayList = undefined;
+      this._passDayMap = null;
     }
     return { updated };
   }

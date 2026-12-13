@@ -4,7 +4,8 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
-import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
+import { compactStringDigest, renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
+export { compactStringDigest };
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
 import { normalizeRemoteHostId } from "./remote-ssh-config.js";
 
@@ -212,8 +213,8 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage))
     const ok = hydrateUsageFromParsed(usage, data);
     if (!ok) return false;
     usage._sqliteCacheKey = cacheKey;
-    usage._sqliteFileStamps = new Map(loaded.files.map((f) => [f.path, f.payloadJson]));
-    usage._sqliteMetaJson = new Map(loaded.meta.map((m) => [m.sid, m.payloadJson]));
+    usage._sqliteFileStamps = new Map(loaded.files.map((f) => [f.path, compactStringDigest(f.payloadJson)]));
+    usage._sqliteMetaJson = new Map(loaded.meta.map((m) => [m.sid, compactStringDigest(m.payloadJson)]));
     return true;
   } catch {
     usage.files = new Map();
@@ -223,7 +224,7 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage))
   }
 }
 
-export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage)) {
+export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), { packedOut = null } = {}) {
   if (!db?.isOpen?.()) return false;
   try {
     const sameKey = usage._sqliteCacheKey === cacheKey
@@ -234,10 +235,14 @@ export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage))
 
     const nextFileStamps = new Map();
     const upsertedFiles = [];
+    const outFiles = packedOut ? new Map() : null;
     for (const [p, fc] of usage.files.entries()) {
-      const payloadJson = JSON.stringify(packFile(fc));
-      nextFileStamps.set(p, payloadJson);
-      if (!sameKey || prevFiles.get(p) !== payloadJson) {
+      const packed = packFile(fc);
+      const payloadJson = JSON.stringify(packed);
+      const digest = compactStringDigest(payloadJson);
+      nextFileStamps.set(p, digest);
+      if (outFiles) outFiles.set(p, { packed, digest });
+      if (!sameKey || prevFiles.get(p) !== digest) {
         upsertedFiles.push({
           path: p,
           agent: fc.agent || "",
@@ -257,12 +262,19 @@ export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage))
 
     const nextMetaJson = new Map();
     const upsertedMeta = [];
+    const outMeta = packedOut ? new Map() : null;
     for (const [sid, m] of usage.meta.entries()) {
       const payloadJson = JSON.stringify(m);
-      nextMetaJson.set(sid, payloadJson);
-      if (!sameKey || prevMeta.get(sid) !== payloadJson) {
+      const digest = compactStringDigest(payloadJson);
+      nextMetaJson.set(sid, digest);
+      if (outMeta) outMeta.set(sid, { meta: m, digest });
+      if (!sameKey || prevMeta.get(sid) !== digest) {
         upsertedMeta.push({ sid, payloadJson });
       }
+    }
+    if (packedOut) {
+      packedOut.files = outFiles;
+      packedOut.meta = outMeta;
     }
     const deletedMetaSids = [];
     if (sameKey) {

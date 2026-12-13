@@ -78,6 +78,9 @@ export class MenuBarBridge {
     this.hashPath = path.join(this.dir, "menubar.sha");
     this.timer = null;
     this.lastJson = "";
+    this._lastPayloadAt = 0;
+    this._lastHasActive = false;
+    this._lastCmdDrainAt = 0;
     this.disabled = false;
     this.starting = null;
     this.ipc = new MenuBarIpcServer({
@@ -169,7 +172,7 @@ export class MenuBarBridge {
     await this.update(true);
     if (compiled || !(await this.isAliveAsync())) this.launch();
     this._timers.clear(this.timer);
-    this.timer = this._timers.setInterval(() => safeRun("menubar:update", () => this.update()), 1800);
+    this.timer = this._timers.setInterval(() => safeRun("menubar:update", () => this._heartbeatTick()), 5000);
   }
 
   async compile(hash) {
@@ -244,7 +247,25 @@ export class MenuBarBridge {
     return drainCommandDir(this.cmdDir, this.plugin);
   }
 
-  async update(force = false) {
+  async _heartbeatTick() {
+    if (!this.enabled || this.disabled) return;
+    const now = Date.now();
+    const hasIpcClients = (this.ipc?.clients?.size || 0) > 0;
+    let cmdChanged = false;
+    if (!hasIpcClients || now - (this._lastCmdDrainAt || 0) >= 15000) {
+      this._lastCmdDrainAt = now;
+      cmdChanged = Boolean(await drainCommandDirAsync(this.cmdDir, this.plugin).catch(() => false));
+    }
+    if (!hasIpcClients && this.timer && !(await this.isAliveAsync()) && now - (this.lastLaunch || 0) > 10000) {
+      this.launch();
+    }
+    if (!cmdChanged && !this._lastHasActive && this._lastPayloadAt && now - this._lastPayloadAt < 30000) {
+      return;
+    }
+    return this.update(cmdChanged, { skipCmdDrain: true, skipAliveCheck: hasIpcClients });
+  }
+
+  async update(force = false, { skipCmdDrain = false, skipAliveCheck = false } = {}) {
     if (!this.enabled || this.disabled) return;
     if (this._updating) {
       if (force) this._updatePendingForce = true;
@@ -252,11 +273,19 @@ export class MenuBarBridge {
     }
     this._updating = (async () => {
       try {
-        if (await drainCommandDirAsync(this.cmdDir, this.plugin)) force = true;
-        if (this.timer && !(await this.isAliveAsync()) && Date.now() - (this.lastLaunch || 0) > 10000) this.launch();
+        const now = Date.now();
+        const hasIpcClients = (this.ipc?.clients?.size || 0) > 0;
+        const shouldDrain = !skipCmdDrain && (!hasIpcClients || now - (this._lastCmdDrainAt || 0) >= 15000);
+        if (shouldDrain) {
+          this._lastCmdDrainAt = now;
+          if (await drainCommandDirAsync(this.cmdDir, this.plugin)) force = true;
+        }
+        if (!skipAliveCheck && !hasIpcClients && this.timer && !(await this.isAliveAsync()) && now - (this.lastLaunch || 0) > 10000) this.launch();
         const built = this._buildPayload();
         if (!built) return;
         const { body, payload } = built;
+        this._lastPayloadAt = Date.now();
+        this._lastHasActive = Boolean((payload.running || 0) > 0 || (payload.waiting || 0) > 0);
         if (!force && !this._updatePendingForce && body === this.lastJson) return;
         this._updatePendingForce = false;
         this.lastJson = body;

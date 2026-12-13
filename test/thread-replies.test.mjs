@@ -265,3 +265,9 @@ test("openQuestionAtLine：仅对未被回答且未被后续同/高轮结论覆�
   ];
   assert.equal(openQuestionAtLine(fencedLinesDoc, { start: 0, end: 4 }, 1)?.id, "ad-q-real", "代码块内的结论行不误判为已结算");
 });
+
+test("suggestOptions 支持英文选项列表 A)/B) 与 or/vs", () => {
+  assert.deepEqual(suggestOptions("Merge strategy? A) Squash / B) Rebase"), ["Squash", "Rebase"]);
+  assert.deepEqual(suggestOptions("1. Keep draft / 2. Publish now"), ["Keep draft", "Publish now"]);
+  assert.deepEqual(suggestOptions("Use Squash or Rebase?"), ["Squash", "Rebase"]);
+});

@@ -1,7 +1,9 @@
 // node test/record-icons.test.mjs —— AI 日志圆圈轮次 icon、Agent 桌面小图标与新旧格式兼容测试
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { register } from "node:module";
+import path from "node:path";
 
 test("record icons", async () => {
 // Stub CodeMirror / Obsidian / PNG asset imports for headless Node testing.
@@ -370,6 +372,26 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.ok(li2.classList.contains("ad-cont-item"));
   assert.equal(li2.childNodes[0].className, "ad-cont-badge");
   assert.equal(li2.childNodes[2].className, "ad-cont-meta");
+}
+
+{
+  const rootDir = path.resolve(import.meta.dirname, "..");
+  const recordCss = fs.readFileSync(path.join(rootDir, "src/styles/views/record-views.css"), "utf8");
+  const editorCss = fs.readFileSync(path.join(rootDir, "src/styles/views/editor.css"), "utf8");
+  for (const selector of [
+    ".markdown-source-view.mod-cm6 .cm-line.ad-record-line,",
+    ".markdown-source-view.mod-cm6 .cm-line.ad-cont-line,",
+    ".ad-cont-meta {",
+  ]) {
+    const start = recordCss.indexOf(selector);
+    assert.ok(start >= 0, `Expected CSS block for ${selector}`);
+    const end = recordCss.indexOf("}", start);
+    assert.equal(recordCss.slice(start, end).includes("font-size:"), false, `${selector} must not override body font-size`);
+  }
+  const progStart = editorCss.indexOf(".ad-prog {");
+  assert.ok(progStart >= 0, "Expected .ad-prog rule in editor.css");
+  const progBlock = editorCss.slice(progStart, editorCss.indexOf("\n  &", progStart));
+  assert.equal(progBlock.includes("var(--font-text-size"), true, ".ad-prog should anchor size to --font-text-size rather than parent em");
 }
 
 console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");

@@ -17,6 +17,7 @@ import { isPlaceholderClientTitle } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
 import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";
+import { buildFilesBySid } from "./usage-summary.js";
 
 export { discoverCustomSqliteDbs, t3CodeDataDir };
 export {
@@ -209,6 +210,52 @@ export async function desktopDatabasesAsync(settings = null) {
   return dbs;
 }
 
+async function sqliteDbFingerprint(dbPath) {
+  let st;
+  try {
+    st = await fsp.stat(dbPath);
+  } catch {
+    return "";
+  }
+  let changeCounter = "";
+  let fh = null;
+  try {
+    fh = await fsp.open(dbPath, "r");
+    const buf = Buffer.alloc(4);
+    const { bytesRead } = await fh.read(buf, 0, 4, 24);
+    if (bytesRead === 4) changeCounter = buf.toString("hex");
+  } catch { /* ignore */ } finally {
+    await fh?.close().catch(() => {});
+  }
+  let walPart = "";
+  const walPath = `${dbPath}-wal`;
+  try {
+    const wst = await fsp.stat(walPath);
+    if (wst.size > 0) {
+      let wfh = null;
+      let sample = "";
+      try {
+        wfh = await fsp.open(walPath, "r");
+        const head = Buffer.alloc(Math.min(32, wst.size));
+        await wfh.read(head, 0, head.length, 0);
+        if (wst.size > 32) {
+          const tail = Buffer.alloc(32);
+          await wfh.read(tail, 0, 32, wst.size - 32);
+          sample = `${head.toString("hex")}:${tail.toString("hex")}`;
+        } else {
+          sample = head.toString("hex");
+        }
+      } catch { /* ignore */ } finally {
+        await wfh?.close().catch(() => {});
+      }
+      walPart = `|w:${wst.mtimeMs}:${wst.size}:${sample}`;
+    } else {
+      walPart = `|w:${wst.mtimeMs}:0`;
+    }
+  } catch { /* no wal */ }
+  return `${st.mtimeMs}:${st.size}:${changeCounter}${walPart}`;
+}
+
 export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent, strictSince, touched }) {
   const delegatedMaps = new Map();
   const failedDelegators = new Set();
@@ -221,12 +268,29 @@ export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent,
   const dbList = !hasCustomDbs && typeof usage.desktopDatabasesAsync === "function"
     ? await usage.desktopDatabasesAsync()
     : usage.desktopDatabases();
+  const dbStamps = (usage._sqliteDbStamps ||= new Map());
+  const canUseDbStamp = !strictSince && (usage.files?.size || 0) > 0;
   for (const [db, agent] of dbList) {
     if (!usage.enabled(agent) || (onlyAgent && agent !== onlyAgent)) continue;
-    if (!(await fsp.access(db).then(() => true, () => false))) continue;
+    const fp = await sqliteDbFingerprint(db);
+    if (!fp) continue;
+    const dbFloor = strictSince ? floor : (since || usage.historyFloor(agent, { desktopDb: true }));
+    const scope = historyScope(usage, agent, { desktopDb: true });
+    const cacheId = `${db}|${agent}`;
+    const prevStamp = canUseDbStamp ? dbStamps.get(cacheId) : null;
+    if (prevStamp && prevStamp.fp === fp && prevStamp.scope === scope && dbFloor >= prevStamp.minFloor) {
+      if (prevStamp.delegated?.size && DELEGATING_SQLITE_AGENTS.includes(agent)) {
+        const bucket = delegatedMaps.get(agent) || new Map();
+        for (const [k, v] of prevStamp.delegated) bucket.set(k, v);
+        delegatedMaps.set(agent, bucket);
+      }
+      continue;
+    }
+    let delegatedForCache = null;
     if (DELEGATING_SQLITE_AGENTS.includes(agent)) {
       try {
         const delegated = await delegatedSidsFor(agent, db);
+        delegatedForCache = delegated;
         const bucket = delegatedMaps.get(agent) || new Map();
         for (const [k, v] of delegated) bucket.set(k, v);
         delegatedMaps.set(agent, bucket);
@@ -237,13 +301,12 @@ export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent,
       }
     }
     try {
-      const dbFloor = strictSince ? floor : (since || usage.historyFloor(agent, { desktopDb: true }));
       const trackedSids = new Set();
       for (const m of usage.meta.values()) if (m?.agent === agent && m.sid) trackedSids.add(m.sid);
       for (const fc of usage.files.values()) if (fc?.agent === agent && fc.sid) trackedSids.add(fc.sid);
       const sessions = await desktopSessions(db, agent, dbFloor, { trackedSids });
       const remoteHost = resolveRemoteHostForPath(db, usage.settings);
-      const scope = historyScope(usage, agent, { desktopDb: true });
+      const filesBySid = sessions.length ? buildFilesBySid(usage.files) : null;
       for (const row of sessions) {
         const key = `${db}#${row.sid}`;
         const nextArch = !!(row.archived || row.deletedAt);
@@ -256,7 +319,7 @@ export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent,
         if (row.deletedAt) continue;
         const previous = usage.files.get(key);
         const hasRealRowTitle = Boolean(row.title && !isPlaceholderClientTitle(row.title));
-        if (hasRealRowTitle) usage.noteClientTitle(row.sid, row.title, { fc: previous || null });
+        if (hasRealRowTitle) usage.noteClientTitle(row.sid, row.title, { fc: previous || null, filesBySid });
         if (previous?.size === row.revision && previous.offset === scope) continue;
         const messages = await desktopMessages(db, agent, row.sid);
         const rowApp = row.app || "desktop";
@@ -317,6 +380,14 @@ export async function readDesktopDatabases(usage, { floor, since = 0, onlyAgent,
           title: row.title,
           alwaysSave: true,
           meta: fc.live ? { ...fc.live, title: finalTitle, text: firstText, clientTitle: hasRealRowTitle, cwd: fc.cwd, app: fc.app, model: fc.live.model || row.model || "", lastAt: fc.live.at, startedAt: row.startedAt, parentSid: row.parentSid || "", ...(remoteHost ? { remoteHost } : {}), out, fresh, cached, calls, archived: !!row.archived } : null,
+        });
+      }
+      if (!strictSince && !failedDelegators.has(agent)) {
+        dbStamps.set(cacheId, {
+          fp,
+          scope,
+          minFloor: Math.min(prevStamp?.minFloor ?? Infinity, dbFloor),
+          delegated: delegatedForCache,
         });
       }
     } catch (e) {

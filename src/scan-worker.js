@@ -4,6 +4,7 @@
 
 import { parentPort } from "node:worker_threads";
 import { AgentUsage, collectRemoteHostDays } from "./readers.js";
+import { compactStringDigest } from "./platform.js";
 import { syncCustomAcpRegistry } from "./custom-acp.js";
 import { syncCustomTrackingRegistry } from "./custom-tracking.js";
 import { openLocalStateDb } from "./local-state-db.js";
@@ -14,8 +15,8 @@ import {
   usageCacheKey,
 } from "./usage-cache.js";
 
-function serializeMetaMaps(usage) {
-  return {
+function serializeMetaMaps(usage, sentAuxStamps = null) {
+  const raw = {
     clientTitles: [...(usage.clientTitles || [])],
     customTitles: [...(usage.customTitles || [])],
     archived: [...(usage.archived || [])],
@@ -38,16 +39,27 @@ function serializeMetaMaps(usage) {
     claudeLogActivity: [...(usage.claudeLogActivity || new Map())],
     remoteHostStatus: [...(usage.remoteHostStatus || new Map())],
   };
+  if (!(sentAuxStamps instanceof Map)) return raw;
+  const changed = {};
+  for (const [field, value] of Object.entries(raw)) {
+    const digest = compactStringDigest(JSON.stringify(value));
+    if (sentAuxStamps.get(field) !== digest) {
+      sentAuxStamps.set(field, digest);
+      changed[field] = value;
+    }
+  }
+  return changed;
 }
 
-export function computeScanDelta(usage, sentFileStamps, sentMetaJson) {
+export function computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxStamps = null, prepacked = null } = {}) {
   const nextFiles = new Map();
   const upsertedFiles = [];
   for (const [filePath, fc] of usage.files.entries()) {
-    const packed = packFile(fc);
-    const json = JSON.stringify(packed);
-    nextFiles.set(filePath, json);
-    if (sentFileStamps.get(filePath) !== json) {
+    const cached = prepacked?.files?.get(filePath);
+    const packed = cached ? cached.packed : packFile(fc);
+    const digest = cached ? cached.digest : compactStringDigest(JSON.stringify(packed));
+    nextFiles.set(filePath, digest);
+    if (sentFileStamps.get(filePath) !== digest) {
       upsertedFiles.push(packed);
     }
   }
@@ -61,9 +73,10 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson) {
   const nextMeta = new Map();
   const upsertedMeta = [];
   for (const [sid, m] of usage.meta.entries()) {
-    const json = JSON.stringify(m);
-    nextMeta.set(sid, json);
-    if (sentMetaJson.get(sid) !== json) {
+    const cached = prepacked?.meta?.get(sid);
+    const digest = cached ? cached.digest : compactStringDigest(JSON.stringify(m));
+    nextMeta.set(sid, digest);
+    if (sentMetaJson.get(sid) !== digest) {
       upsertedMeta.push([sid, m]);
     }
   }
@@ -79,7 +92,7 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson) {
     deletedFiles,
     upsertedMeta,
     deletedMeta,
-    ...serializeMetaMaps(usage),
+    ...serializeMetaMaps(usage, sentAuxStamps),
   };
 }
 
@@ -99,6 +112,7 @@ if (parentPort) {
   let usage = null;
   const sentFileStamps = new Map();
   const sentMetaJson = new Map();
+  const sentAuxStamps = new Map();
 
   parentPort.on("message", async (msg) => {
     const id = msg?.id;
@@ -108,6 +122,7 @@ if (parentPort) {
         usage = null;
         sentFileStamps.clear();
         sentMetaJson.clear();
+        sentAuxStamps.clear();
         parentPort.postMessage({ id, ok: true });
         return;
       }
@@ -125,8 +140,6 @@ if (parentPort) {
         cutoffChanged = false,
       } = msg.payload || {};
 
-      if (dbPath) stateDb = openLocalStateDb(dbPath);
-
       const forceReset = Boolean(scanOpts?.force || cutoffChanged);
       syncCustomAcpRegistry(settings?.customAcpAgents || []);
       syncCustomTrackingRegistry(settings?.customTrackingAgents || []);
@@ -136,8 +149,14 @@ if (parentPort) {
         usage = new AgentUsage({ cfg, settings, historyAgents });
         sentFileStamps.clear();
         sentMetaJson.clear();
-        if (!forceReset && stateDb?.isOpen?.()) {
-          loadUsageCacheSqlite(usage, stateDb, usageCacheKey(usage));
+        sentAuxStamps.clear();
+        if (!forceReset && dbPath) {
+          stateDb = openLocalStateDb(dbPath);
+          if (stateDb?.isOpen?.()) {
+            loadUsageCacheSqlite(usage, stateDb, usageCacheKey(usage));
+          }
+          try { stateDb?.close?.(); } catch { /* ignore */ }
+          stateDb = null;
         }
       } else {
         usage.cfg = cfg;
@@ -163,13 +182,17 @@ if (parentPort) {
       }
       const touched = await usage.scan(effectiveScanOpts);
       let persistedInWorker = false;
-      if (stateDb?.isOpen?.() && usage.dirty) {
-        persistedInWorker = saveUsageCacheSqlite(usage, stateDb);
+      const packedOut = { files: null, meta: null };
+      if (dbPath && usage.dirty) {
+        stateDb = openLocalStateDb(dbPath);
+        if (stateDb?.isOpen?.()) {
+          persistedInWorker = saveUsageCacheSqlite(usage, stateDb, undefined, { packedOut });
+        }
+        try { stateDb?.close?.(); } catch { /* ignore */ }
+        stateDb = null;
       }
 
-      const delta = computeScanDelta(usage, sentFileStamps, sentMetaJson);
-      try { stateDb?.close?.(); } catch { /* ignore */ }
-      stateDb = null;
+      const delta = computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxStamps, prepacked: packedOut });
       parentPort.postMessage({
         id,
         ok: true,

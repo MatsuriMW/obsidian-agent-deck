@@ -101,8 +101,6 @@ export default class AgentDeckPlugin extends Plugin {
     this.agentShortNames = Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.short || a.name || id]));
     this.manifestDir = this.manifest.dir || `${vaultConfigDir(this.app)}/plugins/${this.manifest.id}`;
     this.pluginDir = path.join(this.vaultPath, this.manifestDir);
-    try { this.kernel.memory.installRuntimeMemoryScripts(); }
-    catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
     this.usageFile = path.join(this.pluginDir, "usage.json");
     this.contextCore = contextCore;
     this.reloadLocales();
@@ -225,6 +223,8 @@ export default class AgentDeckPlugin extends Plugin {
     this.app.workspace.onLayoutReady(async () => {
       await this._usageReady;
       if (this._unloaded) return;
+      try { this.kernel.memory.installRuntimeMemoryScripts(); }
+      catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
       integrateRecordFolding(this);
       if (this.settings.openDashboardOnStartup) this.activateView();
       else { try { this.openPanelOnce(); } catch (e) { console.error("[agent-deck] panel", e); } }

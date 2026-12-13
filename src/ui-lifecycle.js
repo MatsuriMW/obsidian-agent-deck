@@ -216,10 +216,10 @@ export function refreshEditorsNow(plugin) {
 
 export function refreshUI(plugin) {
   if (resolveKernelContext(plugin).host._unloaded) return;
-  resolveKernelContext(plugin).ui.checkAttention();
   resolveKernelContext(plugin).tracking._timers?.clear?.(resolveKernelContext(plugin).ui._refreshTimer);
   clearTimeout(resolveKernelContext(plugin).ui._refreshTimer);
   const paint = () => {
+    resolveKernelContext(plugin).ui.checkAttention();
     for (const view of resolveKernelContext(plugin).ui.views) { try { view.render(); } catch (e) { console.error("[agent-deck] view", e); } }
     try { dispatchRefresh(plugin); } catch { /* no editors */ }
     resolveKernelContext(plugin).ui.menubar?.update();
@@ -231,7 +231,9 @@ export function refreshUI(plugin) {
 
 export function checkAttention(plugin) {
   if (!resolveKernelContext(plugin).tracking.attentionTracker) return;
-  const sessions = [...Object.values(resolveKernelContext(plugin).delegation.jobs).filter(j => j.state !== "bound" && (activeJob(j) || Date.now() - (j.endedAt || j.startedAt || 0) < 86400000)), ...resolveKernelContext(plugin).tracking.liveSessions({ hours: 24 })];
+  const now = Date.now();
+  const live24 = resolveKernelContext(plugin).tracking.liveSessions({ hours: 24 }) || [];
+  const sessions = [...Object.values(resolveKernelContext(plugin).delegation.jobs).filter(j => j.state !== "bound" && (activeJob(j) || now - (j.endedAt || j.startedAt || 0) < 86400000)), ...live24];
   const fresh = resolveKernelContext(plugin).tracking.attentionTracker.update(sessions);
   for (const [key, alert] of resolveKernelContext(plugin).tracking.attentionAlerts) {
     if (!resolveKernelContext(plugin).tracking.attentionTracker.pending.has(key)) { alert.notice?.hide(); alert.system?.close(); resolveKernelContext(plugin).tracking.attentionAlerts.delete(key); }
@@ -263,7 +265,8 @@ export function checkAttention(plugin) {
     } catch (error) { console.warn("[agent-deck] 系统通知不可用", error); }
     resolveKernelContext(plugin).tracking.attentionAlerts.set(key, alert);
   }
-  const liveNow = (resolveKernelContext(plugin).tracking.liveSessions?.({ hours: 6 }) || []).filter((x) => isActiveNowSession(x));
+  const since6h = now - 6 * 3600e3;
+  const liveNow = live24.filter((x) => (x.lastAt || x.at || 0) >= since6h && isActiveNowSession(x));
   const nextFocus = countFocusActive(liveNow, resolveKernelContext(plugin).host.settings, { jobs: resolveKernelContext(plugin).delegation.jobs });
   const wipLimit = resolveWipLimit(resolveKernelContext(plugin).host.settings);
   const stagedCount = (resolveKernelContext(plugin).delegation.getStagedQueueItems?.() || []).length;

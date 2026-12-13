@@ -2,24 +2,38 @@
 import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { projectFolderEntries, projectKey } from "./project-folders.js";
+import { projectKey, sidebarProjectKey } from "./project-folders.js";
+import { ALL_PROJECTS_ID } from "./project-attention-model.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
 import { updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol } from "./platform.js";
 import { parseFrontmatterBlock } from "./outline.js";
 import { normalizeProjectRoot, sessionProjectIdentity, sessionProjectName } from "./session-paths.js";
-import { buildProjectFolderTree } from "./session-groups.js";
+import {
+  buildVisibleProjectRows,
+  isSidebarProjectHidden,
+  resolveRecentDays,
+  resolveSidebarProjectDetail,
+} from "./session-groups.js";
 import {
   appendProjectLogIndexEntry,
   appendProjectTodoToText,
   buildExternalSessionCards,
   buildProjectLogNoteTemplate,
+  buildProjectNoteTemplate,
   collectProjectTasks,
+  defaultProjectNotePath,
   enrichProjectBoardTasks,
   extractDayFromNotePath,
+  formatProjectTodoLine,
+  formatProjectTodoLines,
   parseProjectTaskSource,
   resolveProjectLogFolder,
+  rewriteTaskLineEstimate,
+  rewriteTaskLinePriority,
+  rewriteTaskLineTitle,
+  safeVaultRelPath,
 } from "./project-task-model.js";
 import { applyStatusChoice, locateStatusTask } from "./task-status.js";
 import { serializeNote } from "./note-updates.js";
@@ -37,7 +51,10 @@ const GENERATED_DIRS = [
   "Agent Deck/记忆",
   "Agent Deck/共享记忆",
 ];
-const STATUS_CHOICES = new Set(["TODO", "todo4AI", "DOING", "TOREVIEW", "NEEDOK", "DONE", "PAUSED", "CANCELLED"]);
+const STATUS_CHOICES = new Set([
+  "TODO", "LATER", "todo4AI", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DONE",
+  "CANCELLED", "CANCELED", "FAILED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "ERRORED", "HITLIMIT", "DELEGATED",
+]);
 const MAX_JOURNAL_SCAN = 60;
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
@@ -155,13 +172,13 @@ export class ProjectTaskIndex {
     return texts.length ? texts[0] : undefined;
   }
 
-  _allSessions() {
+  _allSessions({ hours = 24, days = Math.max(resolveRecentDays(this.settings), 120), limit = 1000 } = {}) {
     const trk = this.ctx.tracking;
     const hasLive = typeof trk?.liveSessions === "function" && typeof trk?.usage?.liveSessions === "function";
     const hasRecent = typeof trk?.recentSessions === "function" && typeof trk?.usage?.sessions === "function";
     if (!hasLive && !hasRecent) return [];
-    const live = hasLive ? trk.liveSessions({ hours: 24 }) : [];
-    const recent = hasRecent ? trk.recentSessions({ days: 120 }) : [];
+    const live = hasLive ? trk.liveSessions({ hours }) : [];
+    const recent = hasRecent ? trk.recentSessions({ days, limit }) : [];
     const byKey = new Map();
     for (const s of [...recent, ...live]) {
       if (!s?.sid) continue;
@@ -171,6 +188,18 @@ export class ProjectTaskIndex {
       byKey.set(key, prev ? { ...prev, ...s } : s);
     }
     return [...byKey.values()];
+  }
+
+  _sidebarSessions() {
+    const trk = this.ctx.tracking;
+    const hasLive = typeof trk?.liveSessions === "function" && typeof trk?.usage?.liveSessions === "function";
+    const hasRecent = typeof trk?.recentSessions === "function" && typeof trk?.usage?.sessions === "function";
+    if (!hasLive && !hasRecent) return { live: [], recent: [] };
+    const days = resolveRecentDays(this.settings);
+    return {
+      live: hasLive ? trk.liveSessions({ hours: 6 }) : [],
+      recent: hasRecent ? trk.recentSessions({ days, limit: 1000 }) : [],
+    };
   }
 
   projects() {
@@ -192,18 +221,54 @@ export class ProjectTaskIndex {
       metadata.set(file.path, meta);
       return meta;
     };
-    const registered = projectFolderEntries(this.settings).flatMap((entry) => {
-      const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(entry.name, "");
+    const sidebarDetails = this.settings.ui?.sidebarProjects?.details || {};
+    const resolveLinkedNote = (entry) => {
+      const spKey = sidebarProjectKey({ cwd: entry.cwd ?? entry.path ?? "", id: entry.id, name: entry.name });
+      const detail = resolveSidebarProjectDetail(spKey, entry, sidebarDetails);
+      const boundPath = String(detail?.notePath || "").replace(/\\/g, "/").trim();
+      if (boundPath && this.accepts(boundPath)) {
+        const boundFile = this.app?.vault?.getAbstractFileByPath?.(boundPath) || null;
+        if (boundFile) {
+          const boundMeta = noteMetadata(boundFile);
+          if (!boundMeta) return { blocked: true, file: null, meta: null };
+          return { blocked: false, file: boundFile, meta: boundMeta };
+        }
+      }
+      const candidate = entry.name ? (this.app?.metadataCache?.getFirstLinkpathDest?.(entry.name, "") || null) : null;
       const meta = candidate ? noteMetadata(candidate) : null;
-      if (candidate && !meta) return [];
-      const notePath = candidate?.path || "";
+      if (candidate && !meta) return { blocked: true, file: null, meta: null };
+      return { blocked: false, file: candidate, meta };
+    };
+    const agentEnabled = (id) => (typeof this.ctx.tracking?.agentEnabled === "function" ? this.ctx.tracking.agentEnabled(id) : true);
+    const { live, recent } = this._sidebarSessions();
+    const { rows: sidebarRows } = buildVisibleProjectRows(live, recent, {
+      settings: this.settings,
+      jobs: this.ctx.delegation?.jobs || {},
+      agentEnabled,
+    });
+    const projects = [];
+    for (const row of sidebarRows) {
+      const folder = row.folder;
+      if (folder.isStandalone || folder.remoteHost) continue;
+      const lookupName = folder.rawBaseName || folder.name;
+      const resolved = resolveLinkedNote({ id: folder.id, name: lookupName, cwd: folder.cwd || "" });
+      if (resolved.blocked) continue;
+      const notePath = resolved.file?.path || "";
+      const meta = resolved.meta;
       const logFolder = typeof meta?.["log-folder"] === "string"
         ? meta["log-folder"].trim()
         : (typeof meta?.logFolder === "string" ? meta.logFolder.trim() : "");
       const projectDirFlag = String(meta?.["project-dir"] || "").toLowerCase() === "true";
-      return [{ id: entry.name, name: entry.name, cwd: entry.path, notePath, notePaths: notePath ? [notePath] : [], logFolder, projectDirFlag }];
-    });
-    const projects = [...registered];
+      projects.push({
+        id: folder.registered ? lookupName : (notePath ? `note:${notePath}` : folder.id),
+        name: folder.name,
+        cwd: folder.cwd || "",
+        notePath,
+        notePaths: notePath ? [notePath] : [],
+        logFolder,
+        projectDirFlag,
+      });
+    }
     const mdFiles = this.app.vault.getMarkdownFiles();
     for (const file of mdFiles) {
       const meta = noteMetadata(file);
@@ -215,8 +280,8 @@ export class ProjectTaskIndex {
         : (typeof meta.logFolder === "string" ? meta.logFolder.trim() : "");
       const projectDirFlag = String(meta["project-dir"] || "").toLowerCase() === "true";
       const cwdRoot = rootKeyOf(cwd);
-      const byNote = registered.filter((project) => projectOwnsNote(project, file.path));
-      const byDirectory = cwdRoot ? registered.filter((project) => rootKeyOf(project.cwd) === cwdRoot) : [];
+      const byNote = projects.filter((project) => projectOwnsNote(project, file.path));
+      const byDirectory = cwdRoot ? projects.filter((project) => rootKeyOf(project.cwd) === cwdRoot) : [];
       const existing = byNote.length === 1 ? byNote[0] : (byDirectory.length === 1 ? byDirectory[0] : null);
       if (existing) {
         if (!existing.notePaths.includes(file.path)) existing.notePaths.push(file.path);
@@ -224,45 +289,8 @@ export class ProjectTaskIndex {
         existing.logFolder ||= logFolder;
         existing.projectDirFlag ||= projectDirFlag;
       } else {
-        projects.push({ id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path], logFolder, projectDirFlag });
-      }
-    }
-
-    // Merge unregistered session-backed projects (discovered from live/recent sessions) without duplicating existing ones.
-    const sessions = this._allSessions();
-    if (sessions.length) {
-      const agentEnabled = (id) => (typeof this.ctx.tracking?.agentEnabled === "function" ? this.ctx.tracking.agentEnabled(id) : true);
-      const sessionTree = buildProjectFolderTree(sessions, [], {
-        jobs: this.ctx.delegation?.jobs || {},
-        projectFolders: {},
-        agentEnabled,
-      });
-      for (const g of sessionTree) {
-        if (g.isStandalone || g.remoteHost) continue;
-        const gName = g.rawBaseName || g.name;
-        const gRoot = rootKeyOf(g.cwd || g.cwds?.[0] || "");
-        const dup = projects.find((p) => (gRoot && rootKeyOf(p.cwd) === gRoot) || projectKey(p.name) === projectKey(gName));
-        if (dup) {
-          if (!dup.cwd && g.cwd) dup.cwd = g.cwd;
-          continue;
-        }
-        const candidate = this.app?.metadataCache?.getFirstLinkpathDest?.(gName, "");
-        const meta = candidate ? noteMetadata(candidate) : null;
-        if (candidate && !meta) continue;
-        const notePath = candidate?.path || "";
-        const logFolder = typeof meta?.["log-folder"] === "string"
-          ? meta["log-folder"].trim()
-          : (typeof meta?.logFolder === "string" ? meta.logFolder.trim() : "");
-        const projectDirFlag = String(meta?.["project-dir"] || "").toLowerCase() === "true";
-        projects.push({
-          id: notePath ? `note:${notePath}` : g.id,
-          name: gName,
-          cwd: g.cwd || "",
-          notePath,
-          notePaths: notePath ? [notePath] : [],
-          logFolder,
-          projectDirFlag,
-        });
+        const noteProj = { id: `note:${file.path}`, name: name || file.basename, cwd, notePath: file.path, notePaths: [file.path], logFolder, projectDirFlag };
+        if (!isSidebarProjectHidden(noteProj, sidebarDetails)) projects.push(noteProj);
       }
     }
 
@@ -435,8 +463,10 @@ export class ProjectTaskIndex {
   async snapshot(projectId, { includeExternalSessions = true } = {}) {
     let projects = this.projects();
     let revision = this.revision;
+    const isAll = projectId === ALL_PROJECTS_ID;
+    const makeAllProject = () => ({ id: ALL_PROJECTS_ID, name: t("全部项目"), isAll: true, notePath: "", cwd: "" });
     const empty = () => ({
-      project: projects.find((p) => p.id === projectId) || null,
+      project: isAll ? makeAllProject() : (projects.find((p) => p.id === projectId) || null),
       projects,
       tasks: [],
       externalSessions: [],
@@ -464,7 +494,16 @@ export class ProjectTaskIndex {
       const { root, name, assigned } = sessionProjectIdentity(meta);
       return assigned ? { ...job, cwd: root, project: name } : job;
     });
-    const files = this._candidateFilesFor(initialProject, allFiles, openEditors, jobs);
+    let files;
+    if (isAll) {
+      const fileSet = new Set();
+      for (const p of projects) {
+        for (const f of this._candidateFilesFor(p, allFiles, openEditors, jobs)) fileSet.add(f.path);
+      }
+      files = allFiles.filter((f) => fileSet.has(f.path));
+    } else {
+      files = this._candidateFilesFor(initialProject, allFiles, openEditors, jobs);
+    }
     const sources = [], privatePaths = new Set();
     let unreadable = 0;
 
@@ -507,7 +546,10 @@ export class ProjectTaskIndex {
     }
     if (this.disposed || revision !== this.revision) return empty();
     projects = projects.filter((project) => !(project.notePaths || [project.notePath]).some((notePath) => privatePaths.has(notePath)));
-    const project = projects.find((p) => p.id === projectId) || null;
+    const project = isAll ? (projects.length ? makeAllProject() : null) : (projects.find((p) => p.id === projectId) || null);
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const details = this.settings.ui?.sidebarProjects?.details || {};
+    const priorityOf = (p) => (p ? (details[sidebarProjectKey({ cwd: p.cwd, id: p.id, name: p.name })]?.priority || "") : "");
     const journalSessions = new Map();
     for (const [day, entries] of Object.entries(this.settings.autoLogState || {})) {
       const journalPath = this.ctx.journal?.autoLog?.journalPath?.(day);
@@ -530,20 +572,66 @@ export class ProjectTaskIndex {
         ...projectForDirectory(sessionProjectIdentity(meta).root || meta?.cwd, projects),
       ]);
       return { ...task, projects: inferred };
-    }).filter((task) => project && task.projects.includes(project.id));
+    }).filter((task) => {
+      if (!project) return false;
+      if (isAll) return task.projects.some((id) => projectById.has(id));
+      return task.projects.includes(project.id);
+    });
 
     const sessions = this._allSessions();
-    const { tasks, seenSids } = enrichProjectBoardTasks({
+    const enrichProj = isAll
+      ? { notePaths: projects.flatMap((p) => p.notePaths || (p.notePath ? [p.notePath] : [])) }
+      : project;
+    const { tasks: enrichedTasks, seenSids } = enrichProjectBoardTasks({
       tasks: matchedTasks,
-      project,
+      project: enrichProj,
       sessions,
       jobs: this.ctx.delegation?.jobs || {},
       usageMeta,
     });
-    const externalSessions = includeExternalSessions && project
-      ? buildExternalSessionCards({ project, sessions, seenSids, usageMeta })
-      : [];
-    const logNotes = project
+    const tasks = enrichedTasks.map((task) => {
+      const owner = isAll
+        ? (projectById.get((task.projects || []).find((id) => projectById.has(id))) || null)
+        : project;
+      return {
+        ...task,
+        projectId: owner?.id || "",
+        projectName: owner?.name || "",
+        projectNotePath: owner?.notePath || "",
+        projectCwd: owner?.cwd || "",
+        projectPriority: priorityOf(owner),
+      };
+    });
+    let externalSessions = [];
+    if (includeExternalSessions && project) {
+      if (isAll) {
+        const allSeen = new Set(seenSids);
+        for (const p of projects) {
+          const cards = buildExternalSessionCards({ project: p, sessions, seenSids: allSeen, usageMeta });
+          for (const c of cards) {
+            if (c.sid) allSeen.add(c.sid);
+            externalSessions.push({
+              ...c,
+              projectId: p.id,
+              projectName: p.name,
+              projectNotePath: p.notePath || "",
+              projectCwd: p.cwd || "",
+              projectPriority: priorityOf(p),
+            });
+          }
+        }
+      } else {
+        externalSessions = buildExternalSessionCards({ project, sessions, seenSids, usageMeta }).map((c) => ({
+          ...c,
+          projectId: project.id,
+          projectName: project.name,
+          projectNotePath: project.notePath || "",
+          projectCwd: project.cwd || "",
+          projectPriority: priorityOf(project),
+        }));
+      }
+    }
+    const logNotes = !isAll && project
       ? allFiles
         .filter((f) => !projectOwnsNote(project, f.path)
           && !privatePaths.has(f.path)
@@ -614,10 +702,143 @@ export class ProjectTaskIndex {
     });
   }
 
-  async addTodo(project, rawTitle) {
+  async _rewriteTaskLine(task, transformLine) {
+    if (!task || task.kind === "session" || task.conflict || this.disposed) return false;
+    return serializeNote(this.plugin, task.sourcePath, async () => {
+      const target = await this.target(task);
+      if (this.sourceEditors(task.sourcePath).some((editor) => editor.cm?.composing)) throw new Error(t("任务已变化，请重新点击状态关键词"));
+      let blocked = false;
+      await updateNote(this.plugin, target.file.path, (text) => {
+        if (isPrivateFrontmatter(text) || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) {
+          blocked = true;
+          return text;
+        }
+        const eol = detectEol(text);
+        const lines = normalizeEol(text).split("\n");
+        const line = locateStatusTask(text, { raw: target.raw });
+        if (line < 0 || line >= lines.length) throw new Error(t("任务已变化，请重新点击状态关键词"));
+        lines[line] = transformLine(lines[line], lines, line);
+        return restoreEol(lines.join("\n"), eol);
+      });
+      if (blocked) return false;
+      this.invalidate(task.sourcePath);
+      return true;
+    });
+  }
+
+  setPriority(task, level) {
+    return this._rewriteTaskLine(task, (line) => rewriteTaskLinePriority(line, level));
+  }
+
+  setEstimate(task, minutes) {
+    return this._rewriteTaskLine(task, (line) => rewriteTaskLineEstimate(line, minutes));
+  }
+
+  editTitle(task, nextTitle) {
+    return this._rewriteTaskLine(task, (line) => rewriteTaskLineTitle(line, nextTitle));
+  }
+
+  async addSubtask(parentTask, rawTitle, { keyword = "TODO" } = {}) {
+    const clean = String(rawTitle || "").trim();
+    if (!clean || !parentTask || parentTask.kind === "session" || this.disposed) return false;
+    return serializeNote(this.plugin, parentTask.sourcePath, async () => {
+      const target = await this.target(parentTask);
+      let blocked = false;
+      await updateNote(this.plugin, target.file.path, (text) => {
+        if (isPrivateFrontmatter(text) || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) {
+          blocked = true;
+          return text;
+        }
+        const eol = detectEol(text);
+        const lines = normalizeEol(text).split("\n");
+        const line = locateStatusTask(text, { raw: target.raw });
+        if (line < 0 || line >= lines.length) throw new Error(t("任务已变化，请重新点击状态关键词"));
+        const baseIndent = (/^([ \t]*)/.exec(lines[line] || "") || ["", ""])[1];
+        const entry = `${baseIndent}\t${formatProjectTodoLine(clean, { keyword })}`;
+        lines.splice(line + 1, 0, entry);
+        return restoreEol(lines.join("\n"), eol);
+      });
+      if (blocked) return false;
+      this.invalidate(parentTask.sourcePath);
+      return true;
+    });
+  }
+
+  async replyToTask(task, answer, { continueSession = false } = {}) {
+    const clean = String(answer || "").trim();
+    if (!task || task.kind === "session" || !clean || this.disposed) return false;
+    const apply = this.ctx.delegation?.applyReply;
+    if (typeof apply !== "function") throw new Error(t("回复接口不可用"));
+    const target = await this.target(task);
+    await apply(target.file.path, target.line, {
+      questionText: task.pendingQuestion || "",
+      questionId: task.pendingQuestionId || "",
+      answer: clean,
+      continueSession,
+    });
+    this.invalidate(task.sourcePath);
+    return true;
+  }
+
+  async bindProjectNote(project, rawPath) {
+    if (this.disposed || !project) throw new Error(t("请先选择一个项目"));
+    const notePath = safeVaultRelPath(rawPath);
+    if (!notePath || !this.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
+    const file = this.app?.vault?.getAbstractFileByPath?.(notePath);
+    if (!file) throw new Error(t("未找到笔记：{path}", { path: notePath }));
+    const cached = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+    if (cached?.private === true) throw new Error(t("私密项目笔记禁止自动写入"));
+    const text = await this.read(file, { fresh: true });
+    if (isPrivateFrontmatter(text)) throw new Error(t("私密项目笔记禁止自动写入"));
+    const ui = this.settings.ui ||= {};
+    const sp = ui.sidebarProjects ||= { version: 1, folders: [], details: {}, order: {} };
+    sp.details ||= {};
+    const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
+    sp.details[key] = { ...(sp.details[key] || {}), notePath };
+    await this.ctx.host?.saveSettings?.();
+    for (const view of this.ctx.ui?.views || []) view.render?.();
+    this.invalidate(notePath);
+    return { path: notePath };
+  }
+
+  async createProjectNote(project, { path = "" } = {}) {
+    if (this.disposed || !project) throw new Error(t("请先选择一个项目"));
+    const rawClean = safeVaultRelPath(path);
+    const notePath = rawClean
+      ? (/\.md$/i.test(rawClean) ? rawClean : `${rawClean}.md`)
+      : defaultProjectNotePath(project, { defaultFolder: this.app?.fileManager?.getNewFileParent?.("")?.path || "" });
+    if (!notePath || !this.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
+
+    let created = false;
+    const existing = this.app?.vault?.getAbstractFileByPath?.(notePath);
+    if (existing) {
+      const cached = this.app.metadataCache?.getFileCache?.(existing)?.frontmatter;
+      if (cached?.private === true || isPrivateFrontmatter(await this.read(existing, { fresh: true }))) {
+        throw new Error(t("私密项目笔记禁止自动写入"));
+      }
+    } else {
+      const folder = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
+      if (folder) {
+        let acc = "";
+        for (const seg of folder.split("/").filter(Boolean)) {
+          acc = acc ? `${acc}/${seg}` : seg;
+          if (!this.app.vault.getAbstractFileByPath(acc)) {
+            try { await this.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
+          }
+        }
+      }
+      await this.app.vault.create(notePath, buildProjectNoteTemplate({ projectName: project.name, cwd: project.cwd || "" }));
+      created = true;
+    }
+
+    const bound = await this.bindProjectNote(project, notePath);
+    return { path: bound.path, created };
+  }
+
+  async addTodo(project, rawTitle, { keyword = "TODO", agent = "", sid = "", target = "auto" } = {}) {
     const clean = String(rawTitle || "").trim();
     if (!clean || !project || this.disposed) return false;
-    let targetPath = project.notePath || "";
+    let targetPath = target === "journal" ? "" : (project.notePath || "");
     if (targetPath && this.accepts(targetPath)) {
       const file = this.app.vault.getAbstractFileByPath(targetPath);
       if (!file || this.app.metadataCache?.getFileCache?.(file)?.frontmatter?.private === true) targetPath = "";
@@ -625,11 +846,13 @@ export class ProjectTaskIndex {
       targetPath = "";
     }
 
+    if (target === "project" && !targetPath) return false;
+
     if (targetPath) {
       let blocked = false;
       await updateNote(this.plugin, targetPath, (text) => {
         if (isPrivateFrontmatter(text)) { blocked = true; return text; }
-        return appendProjectTodoToText(text, clean);
+        return appendProjectTodoToText(text, clean, { keyword, agent, sid, linkTitle: clean });
       });
       if (blocked) return false;
       this.invalidate(targetPath);
@@ -639,6 +862,7 @@ export class ProjectTaskIndex {
     const todayPath = journalPath(this.app, this.settings, dayKeyToday(this.settings));
     if (this.ctx.journal?.ensureNoteFile) await this.ctx.journal.ensureNoteFile(todayPath, "");
     const tagged = clean.includes(`[[${project.name}]]`) ? clean : `[[${project.name}]] ${clean}`;
+    const todoLines = formatProjectTodoLines(tagged, { keyword, agent, sid, linkTitle: clean });
     await updateNote(this.plugin, todayPath, (text) => {
       const todoEnd = (() => {
         try { return readJournalLayout(text)?.sections?.todo?.end ?? -1; } catch { return -1; }
@@ -648,10 +872,10 @@ export class ProjectTaskIndex {
         const lines = normalizeEol(text).split("\n");
         let at = todoEnd;
         while (at > 0 && !lines[at - 1].trim()) at--;
-        lines.splice(at, 0, `- TODO ${tagged}`);
+        lines.splice(at, 0, ...todoLines);
         return restoreEol(lines.join("\n"), eol);
       }
-      return appendProjectTodoToText(text, tagged);
+      return appendProjectTodoToText(text, tagged, { keyword, agent, sid, linkTitle: clean });
     });
     this.invalidate(todayPath);
     return true;

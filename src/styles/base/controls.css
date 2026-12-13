@@ -389,3 +389,18 @@
     }
   }
 }
+
+/* ---------- 7. 右键子菜单安全三角护盾（Safe Triangle） ---------- */
+
+.ad-menu-safe-triangle {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-menu, 65);
+  background: transparent;
+  pointer-events: auto;
+}
+
+.ad-menu-safe-triangle[hidden] {
+  display: none;
+  pointer-events: none;
+}

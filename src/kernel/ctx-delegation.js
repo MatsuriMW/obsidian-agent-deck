@@ -90,7 +90,7 @@ export function createDelegationContext(plugin) {
     flyFromAgent: (job) => noteDelegation.flyFromAgent(plugin, job),
     openAgentApp: (agent) => noteDelegation.openAgentApp(plugin, agent),
     delegateAtLine: (notePath, line, extraOpts) => noteDelegation.delegateAtLine(plugin, notePath, line, extraOpts),
-    openDelegateModal: (notePath, line) => noteDelegation.openDelegateModal(plugin, notePath, line),
+    openDelegateModal: (notePath, line, opts) => noteDelegation.openDelegateModal(plugin, notePath, line, opts),
     recordRowMenu: (event, opts) => noteDelegation.recordRowMenu(plugin, event, opts),
     delegateModelLabel: (id) => noteDelegation.delegateModelLabel(plugin, id),
     addDelegateMenuItems: (menu, notePath, line, addItem, opts) => noteDelegation.addDelegateMenuItems(plugin, menu, notePath, line, addItem, opts),

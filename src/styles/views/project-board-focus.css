@@ -1,0 +1,414 @@
+/* Project Task Board focus review split-pane, timeline & fixed bottom-left altitude dock. */
+.ad-view.ad-project-task-board {
+  /* Focus Review Split-Pane & Timeline */
+  & .ad-ptb-focus {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  & .ad-ptb-focus__head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  & .ad-ptb-focus__proj {
+    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: var(--ad-pill-radius);
+    background: var(--ad-surface);
+    border: 1px solid var(--ad-line);
+    color: var(--ad-muted);
+  }
+
+  & .ad-ptb-focus__body {
+    display: grid;
+    grid-template-columns: minmax(260px, var(--ad-focus-left, 50%)) 6px minmax(260px, 1fr);
+    gap: 8px;
+    align-items: start;
+    min-height: 0;
+  }
+
+  & .ad-ptb-focus__left {
+    min-width: 0;
+  }
+
+  & .ad-ptb-focus__splitter {
+    align-self: stretch;
+    min-height: 180px;
+    border-radius: 3px;
+    background: var(--ad-line);
+    cursor: col-resize;
+    opacity: 0.55;
+
+    &:hover {
+      opacity: 1;
+      background: var(--ad-muted);
+    }
+  }
+
+  & .ad-ptb-focus__right {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+  }
+
+  & .ad-ptb-focus__tlbar,
+  & .ad-ptb-focus__filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  & .ad-ptb-focus__chip.is-on {
+    border-color: var(--ad-accent);
+    background: var(--ad-pill-accent-bg);
+    color: var(--ad-ink);
+    font-weight: 600;
+  }
+
+  & .ad-ptb-focus__steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  & .ad-ptb-focus__step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    height: auto;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: var(--background-primary);
+    color: var(--ad-muted);
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: normal;
+    text-align: left;
+    cursor: pointer;
+
+    &.is-selected {
+      border-color: var(--ad-line);
+      color: var(--ad-ink);
+      font-size: 13px;
+      font-weight: 550;
+    }
+
+    &[data-kind="question"] {
+      border-left: 2px solid var(--ad-warn);
+    }
+
+    &[data-kind="error"] {
+      border-left: 2px solid var(--ad-bad);
+    }
+
+    &.is-flash {
+      animation: ad-card-flash .45s ease-out 1;
+    }
+  }
+
+  & .ad-ptb-focus__step-idx {
+    font-family: var(--ad-figure);
+    font-size: 11px;
+    color: var(--ad-faint);
+    flex: none;
+  }
+
+  & .ad-ptb-focus__step-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+
+  & .ad-ptb-focus__crumbs {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--ad-muted);
+  }
+
+  & .ad-ptb-focus__crumb {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+    color: var(--ad-muted);
+    cursor: pointer;
+
+    &:hover:not(.is-current) {
+      color: var(--ad-accent);
+      text-decoration: underline;
+    }
+
+    &.is-current {
+      color: var(--ad-ink);
+      font-weight: 600;
+      cursor: default;
+    }
+  }
+
+  & .ad-ptb-focus__aiacts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  & .ad-ptb-focus__subtasks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+  }
+
+  & .ad-ptb-focus__sublist {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  & .ad-ptb-focus__subrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid var(--ad-line);
+    border-radius: 6px;
+    background: var(--background-primary);
+    text-align: left;
+    cursor: pointer;
+
+    &:hover { border-color: var(--ad-accent); }
+  }
+
+  & .ad-ptb-focus__subkw {
+    font-family: var(--ad-figure);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ad-accent);
+    flex: none;
+  }
+
+  & .ad-ptb-focus__subtitle {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--ad-ink);
+  }
+
+  & .ad-ptb-focus__subgo {
+    color: var(--ad-faint);
+    flex: none;
+  }
+
+
+  /* Fixed Bottom-Left Monochrome Density Dock & Compact Fallback */
+  & .ad-altitude-dock {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    right: auto;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 210px;
+    padding: 8px 10px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--background-primary);
+    color: var(--ad-ink);
+    box-shadow: var(--shadow-s);
+
+    &.is-collapsed {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+  }
+
+  & .ad-altitude-dock__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+    font-size: 11px;
+  }
+
+  & .ad-altitude-dock__icon,
+  & .ad-altitude-dock__pill-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--ad-ink);
+
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  & .ad-altitude-dock__scope {
+    flex: 1 1 auto;
+    color: var(--ad-muted);
+    font-size: 10.5px;
+
+    &.is-scoped {
+      flex: 0 1 auto;
+      padding: 1px 6px;
+      border-radius: var(--ad-pill-radius);
+      background: var(--ad-pill-accent-bg);
+      color: var(--ad-pill-accent-fg);
+      font-weight: 600;
+      cursor: pointer;
+    }
+  }
+
+  & .ad-altitude-dock__clear,
+  & .ad-altitude-dock__collapse {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ad-muted);
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover { color: var(--ad-ink); }
+  }
+
+  & .ad-altitude-dock__body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  & .ad-altitude-track {
+    position: relative;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ad-line);
+    overflow: hidden;
+  }
+
+  & .ad-altitude-fill {
+    display: block;
+    height: 100%;
+    background: var(--ad-ink);
+
+    &.is-alt-0 { width: 12%; }
+    &.is-alt-1 { width: 52%; }
+    &.is-alt-2 { width: 100%; }
+  }
+
+  & .ad-altitude-segs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  & .ad-altitude-seg {
+    flex: 1 1 0;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--ad-line);
+    border-radius: 5px;
+    background: var(--ad-surface);
+    color: var(--ad-muted);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+
+    &.is-on {
+      background: var(--ad-ink);
+      border-color: var(--ad-ink);
+      color: var(--background-primary);
+      font-weight: 600;
+    }
+  }
+
+  & .ad-altitude-dock__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--ad-ink);
+    border-radius: var(--ad-pill-radius);
+    background: var(--background-primary);
+    color: var(--ad-ink);
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: var(--shadow-s);
+    cursor: pointer;
+  }
+
+  & .ad-ptb-inline-alt {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  & .ad-ptb-alt-scope {
+    font-size: 10.5px;
+    color: var(--ad-muted);
+  }
+
+
+  /* Focus/dock [hidden] and collapsed states. */
+  & .ad-altitude-dock.is-collapsed .ad-altitude-dock__head,
+  & .ad-altitude-dock.is-collapsed .ad-altitude-dock__body,
+  & .ad-altitude-dock:not(.is-collapsed) .ad-altitude-dock__pill,
+  & .ad-ptb-inline-alt[hidden],
+  & .ad-altitude-dock[hidden],
+  & .ad-altitude-dock__head[hidden],
+  & .ad-altitude-dock__body[hidden],
+  & .ad-altitude-dock__pill[hidden],
+  & .ad-altitude-dock__clear[hidden],
+  & .ad-ptb-alt-scope[hidden],
+  & .ad-ptb-alt-clear[hidden] {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .ad-view.ad-project-task-board {
+    & .ad-ptb-focus__body {
+      grid-template-columns: 1fr;
+    }
+
+    & .ad-ptb-focus__splitter {
+      display: none;
+    }
+  }
+}

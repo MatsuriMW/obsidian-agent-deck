@@ -47,6 +47,10 @@ export function createUiContext(plugin) {
     set _refreshTimer(v) { plugin._refreshTimer = v; },
     get replyInboxView() { return plugin.replyInboxView; },
     set replyInboxView(v) { plugin.replyInboxView = v; },
+    get activeBoardProject() { return plugin.activeBoardProject; },
+    set activeBoardProject(v) { plugin.activeBoardProject = v; },
+    get boardVisible() { return plugin.boardVisible; },
+    set boardVisible(v) { plugin.boardVisible = v; },
   }, {
     setupRibbon: () => pluginDiag.setupRibbon(plugin),
     applyUiSettings: () => pluginDiag.applyUiSettings(plugin),

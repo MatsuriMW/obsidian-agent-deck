@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  BOARD_COLUMN_IDS,
+  ALL_PROJECTS_ID,
+  MAX_PINNED_ITEMS,
+  PRIMARY_BOARD_TABS,
+  PROJECT_BOARD_UI_VERSION,
+  cleanDisplayTaskTitle,
+  collectAgentSummaries,
+  extractConciseSummary,
+  diffEscalations,
+  formatDisplaySummary,
+  groupRulerBars,
+  isTaskUnread,
+  normalizeBoardColumnOrder,
+  normalizePriority,
+  normalizeProjectBoardSettings,
+  paginateSummaryList,
+  partitionProgressItems,
+  projectAttentionProfile,
+  reorderBoardColumns,
+  resolveSemanticColorTone,
+  sessionAttentionProfile,
+  taskAttentionProfile,
+  taskReadDigest,
+} from "../src/project-attention-model.js";
+
+test("normalizePriority maps A/B/C and P0-P3 consistently", () => {
+  assert.deepEqual(normalizePriority("A"), { code: "A", tier: "p0", rank: 3 });
+  assert.deepEqual(normalizePriority("p0"), { code: "A", tier: "p0", rank: 3 });
+  assert.deepEqual(normalizePriority("B"), { code: "B", tier: "p1", rank: 2 });
+  assert.deepEqual(normalizePriority("P1"), { code: "B", tier: "p1", rank: 2 });
+  assert.deepEqual(normalizePriority("c"), { code: "C", tier: "p2", rank: 1 });
+  assert.deepEqual(normalizePriority("P3"), { code: "", tier: "", rank: 0 });
+  assert.deepEqual(normalizePriority(""), { code: "", tier: "", rank: 0 });
+});
+
+test("taskAttentionProfile computes asymmetric tones, heights, shingle tiers, and read digests", () => {
+  const errTask = {
+    key: "k-err", title: "Build failed", kw: "ERRORED", column: "paused",
+    hasPendingQuestion: false, recordLines: ["err1", "err2", "err3"], sortTs: 20,
+    projectPriority: "A",
+  };
+  const errProf = taskAttentionProfile(errTask);
+  assert.equal(errProf.tone, "failed");
+  assert.equal(errProf.height, 100);
+  assert.equal(errProf.segment, "attention");
+  assert.equal(errProf.tier, 2);
+  assert.equal(errProf.priority.tier, "p0");
+
+  const qTask = {
+    key: "k-q", title: "Choose DB", kw: "DOING", column: "doing",
+    hasPendingQuestion: true, recordLines: ["r1"], sortTs: 30,
+  };
+  const qProf = taskAttentionProfile(qTask);
+  assert.equal(qProf.tone, "review");
+  assert.equal(qProf.height, 100);
+  assert.equal(qProf.segment, "attention");
+  assert.equal(qProf.tier, 2);
+
+  const runTask = {
+    key: "k-run", title: "Indexing", kw: "DOING", column: "doing",
+    recordLines: ["step 1"], sortTs: 15,
+  };
+  assert.equal(isTaskUnread(runTask), true);
+  assert.equal(taskAttentionProfile(runTask).height, 68);
+  const readDigests = { "k-run": taskReadDigest(runTask) };
+  assert.equal(isTaskUnread(runTask, readDigests), false);
+  const readProf = taskAttentionProfile(runTask, { readDigests });
+  assert.equal(readProf.height, 40);
+  assert.equal(readProf.tier, 0);
+
+  const doneTask = {
+    key: "k-done", title: "Shipped", kw: "DONE", column: "done",
+    recordLines: ["a", "b", "c"], sortTs: 50,
+  };
+  const doneProf = taskAttentionProfile(doneTask);
+  assert.equal(doneProf.tone, "done");
+  assert.equal(doneProf.height, 40);
+  assert.equal(doneProf.segment, "settled");
+  assert.equal(doneProf.tier, 0);
+});
+
+test("projectAttentionProfile and diffEscalations track sidebar project states", () => {
+  const f1 = projectAttentionProfile(
+    { id: "p1", name: "Alpha", latestAt: 100, agents: ["claude"], counts: { running: 1, waiting: 0, attention: 0, error: 0, limit: 0 } },
+    { priority: "B", pinned: true },
+  );
+  assert.equal(f1.tone, "doing");
+  assert.equal(f1.height, 68);
+  assert.equal(f1.tier, 1);
+  assert.equal(f1.priority.tier, "p1");
+  assert.equal(f1.activityClass, "is-attention");
+
+  const f1Escalated = { ...f1, tone: "review", height: 100, segment: "attention" };
+  const prevHeights = new Map([["p1", 68], ["p2", 100]]);
+  const { escalating, nextHeights } = diffEscalations(prevHeights, [f1Escalated, { key: "p2", height: 100 }]);
+  assert.equal(escalating.get("p1"), 68);
+  assert.equal(escalating.has("p2"), false);
+  assert.equal(nextHeights.get("p1"), 100);
+});
+
+test("groupRulerBars respects frozenOrder, manualOrder, deferred ordering, and progress split", () => {
+  const p1 = { key: "t1", segment: "attention", height: 100, tier: 1, deferred: true, priority: normalizePriority("A"), sortTs: 100 };
+  const p2 = { key: "t2", segment: "attention", height: 100, tier: 0, deferred: false, priority: normalizePriority("B"), sortTs: 50 };
+  const p3 = { key: "t3", segment: "active", height: 68, tier: 1, deferred: false, priority: normalizePriority(""), sortTs: 90 };
+  const p4 = { key: "t4", segment: "settled", height: 40, tier: 0, deferred: false, priority: normalizePriority(""), sortTs: 120 };
+
+  const groups = groupRulerBars([p1, p2, p3, p4]);
+  assert.deepEqual(groups.map((g) => g.key), ["attention", "active", "settled"]);
+  assert.deepEqual(groups[0].bars.map((b) => b.key), ["t2", "t1"], "deferred cards sort after active attention");
+
+  const reordered = groupRulerBars([p1, p2], { manualOrder: { attention: ["t1", "t2"] } });
+  assert.deepEqual(reordered[0].bars.map((b) => b.key), ["t1", "t2"]);
+
+  const frozen = groupRulerBars([p1, p2], { frozenOrder: ["t1", "t2"], manualOrder: { attention: ["t2", "t1"] } });
+  assert.deepEqual(frozen[0].bars.map((b) => b.key), ["t1", "t2"], "frozen snapshot overrides manual order until cleared");
+
+  const prog = groupRulerBars([{ ...p3, unread: true }, { ...p3, key: "t3b", unread: false }], { groupBy: "progress" });
+  assert.deepEqual(prog.map((g) => g.key), ["run_unread", "run_read"]);
+
+  assert.deepEqual(normalizeBoardColumnOrder(["paused", "done", "bogus", "done"]), ["paused", "done", "todo", "doing", "review"]);
+  assert.deepEqual(reorderBoardColumns(BOARD_COLUMN_IDS, "paused", "todo", false), ["paused", "todo", "doing", "review", "done"]);
+  assert.deepEqual(reorderBoardColumns(BOARD_COLUMN_IDS, "todo", "review", true), ["doing", "review", "todo", "done", "paused"]);
+  assert.deepEqual(reorderBoardColumns(BOARD_COLUMN_IDS, "todo", "todo", false), [...BOARD_COLUMN_IDS]);
+
+  const colGroups = groupRulerBars([
+    { ...p4, column: "done" },
+    { ...p1, column: "paused" },
+    { ...p3, column: "doing" },
+  ], { groupBy: "columns", columnOrder: ["paused", "done", "todo", "doing", "review"] });
+  assert.deepEqual(colGroups.map((g) => g.key), ["col:paused", "col:done", "col:doing"]);
+  assert.deepEqual(colGroups[0].bars.map((b) => b.key), ["t1"]);
+});
+
+test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and settings normalization", () => {
+  const items = [
+    { key: "1", agent: "codex", column: "doing", kw: "DOING", recordLines: ["a"] },
+    { key: "2", agent: "codex", column: "paused", kw: "ERRORED" },
+    { key: "3", agent: "claude", column: "doing", kw: "DOING" },
+  ];
+  const profs = new Map(items.map((it) => [it.key, taskAttentionProfile(it, { readDigests: { "3": taskReadDigest(it) } })]));
+  const summary = collectAgentSummaries(items, profs);
+  assert.equal(summary.total, 3);
+  assert.equal(summary.agents[0].id, "codex");
+  assert.equal(summary.agents[0].failed, 1);
+
+  const part = partitionProgressItems([items[0], items[2]], profs, { wipLimit: 1 });
+  assert.equal(part.unread.length, 1);
+  assert.equal(part.read.length, 1);
+  assert.equal(part.executing.length, 1);
+
+  const page = paginateSummaryList([1, 2, 3, 4, 5, 6, 7], { maxVisible: 5, expanded: false });
+  assert.equal(page.truncated, true);
+  assert.equal(page.hiddenCount, 2);
+  assert.deepEqual(page.segments.map((s) => (s.type === "more" ? `...${s.count}` : s.item)), [1, "...2", 4, 5, 6, 7]);
+
+  const settings = normalizeProjectBoardSettings({
+    altitude: 2,
+    pinnedTasks: ["a", "b", "c", "d", "e", "f"],
+    tabOrder: ["agents", "decision"],
+    bannerCollapsed: true,
+    cardMeta: { "t1": { importance: "high", estimateMinutes: 45 }, "bad": { importance: "invalid", estimateMinutes: -5 } },
+  });
+  assert.equal(ALL_PROJECTS_ID, "__all__");
+  assert.equal(PROJECT_BOARD_UI_VERSION, 2);
+  assert.deepEqual(PRIMARY_BOARD_TABS, ["decision", "progress", "publish", "agents", "board", "list"]);
+  assert.equal(settings.version, 2);
+  assert.equal(settings.altitude, 2);
+  assert.equal(settings.pinnedTasks.length, MAX_PINNED_ITEMS);
+  assert.equal(settings.tabOrder[0], "agents");
+  assert.equal(settings.tabOrder.length, 6);
+  assert.deepEqual(settings.columnOrder, ["todo", "doing", "review", "done", "paused"]);
+  assert.equal(Object.hasOwn(settings, "bannerCollapsed"), false);
+  assert.deepEqual(settings.cardMeta, { t1: { importance: "high", estimateMinutes: 45 } });
+
+  const customCols = normalizeProjectBoardSettings({ columnOrder: ["review", "doing"] });
+  assert.deepEqual(customCols.columnOrder, ["review", "doing", "todo", "done", "paused"]);
+
+  const migrated = normalizeProjectBoardSettings({
+    version: 1,
+    tabOrder: ["decision", "progress", "board", "list", "publish", "agents", "estimate"],
+  });
+  assert.deepEqual(migrated.tabOrder, ["decision", "progress", "publish", "agents", "board", "list"]);
+
+  const errSess = sessionAttentionProfile({ sid: "s1", agent: "codex", state: "error", title: "Oops", lastAt: 200 });
+  assert.equal(errSess.tone, "failed");
+  assert.equal(errSess.height, 100);
+  assert.equal(errSess.segment, "attention");
+  const runSess = sessionAttentionProfile({ sid: "s2", agent: "claude", state: "running", title: "Go", lastAt: 100 });
+  assert.equal(runSess.tone, "doing");
+  assert.equal(runSess.height, 68);
+  assert.equal(runSess.segment, "active");
+  const idleSess = sessionAttentionProfile({ sid: "s3", agent: "claude", state: "idle", title: "Done", lastAt: 50 });
+  assert.equal(idleSess.tone, "done");
+  assert.equal(idleSess.height, 40);
+  assert.equal(idleSess.segment, "settled");
+
+  assert.deepEqual(normalizeProjectBoardSettings({ altitudeDock: { x: null, y: null } }).altitudeDock, {
+    x: null,
+    y: null,
+    collapsed: false,
+  });
+  assert.deepEqual(normalizeProjectBoardSettings({ altitudeDock: { x: "", y: undefined } }).altitudeDock, {
+    x: null,
+    y: null,
+    collapsed: false,
+  });
+  assert.deepEqual(normalizeProjectBoardSettings({ altitudeDock: { x: 0, y: 120, collapsed: true } }).altitudeDock, {
+    x: 0,
+    y: 120,
+    collapsed: true,
+  });
+});
+
+test("formatDisplaySummary and cleanDisplayTaskTitle strip raw markdown and redundant prefixes", () => {
+  assert.equal(
+    formatDisplaySummary("**结论**：`python3` [🔗](file:///tmp/a.py) [Spec](file:///tmp/spec.md)"),
+    "结论：python3 Spec",
+  );
+  assert.equal(
+    cleanDisplayTaskTitle("P1 card-walk -> Fix crash", { projectName: "card-walk", hasPriorityBadge: true }),
+    "Fix crash",
+  );
+  assert.equal(
+    cleanDisplayTaskTitle("[[agent-deck]] -> Confirm PR", { projectName: "agent-deck", hasPriorityBadge: false }),
+    "Confirm PR",
+  );
+  assert.equal(cleanDisplayTaskTitle("card-walk", { projectName: "card-walk", hasPriorityBadge: false }), "card-walk");
+  assert.equal(
+    cleanDisplayTaskTitle("🤖 06:06-07:35 **[[nautilus-spiral]] -> Vercel Visualization F**", {
+      projectName: "螺旋日志",
+      stripAutoPrefix: true,
+    }),
+    "Vercel Visualization F",
+  );
+  assert.equal(
+    extractConciseSummary("任务：先实现方案；结论：已完成 `lint` 并等待验收"),
+    "已完成 lint 并等待验收",
+  );
+  assert.equal(extractConciseSummary("任务：核对最新 PR 变更"), "核对最新 PR 变更");
+});
+
+test("resolveSemanticColorTone and profile colorTone align fine-grained semantics with keyword.css", () => {
+  const cases = [
+    [{ kw: "ERRORED" }, "failed"],
+    [{ kw: "FAILED" }, "failed"],
+    [{ runtimeState: "error" }, "failed"],
+    [{ kw: "HITLIMIT" }, "hitlimit"],
+    [{ runtimeState: "limit" }, "hitlimit"],
+    [{ kw: "NEEDOK" }, "needok"],
+    [{ kw: "DOING", hasPendingQuestion: true }, "needok"],
+    [{ runtimeState: "needs-approval" }, "needok"],
+    [{ kw: "TOREVIEW" }, "toreview"],
+    [{ kw: "WAITING" }, "waiting"],
+    [{ kw: "WAIT" }, "waiting"],
+    [{ kw: "MAYBE" }, "waiting"],
+    [{ runtimeState: "wait" }, "waiting"],
+    [{ runtimeState: "quiet" }, "waiting"],
+    [{ kw: "DELEGATED" }, "delegated"],
+    [{ kw: "QUEUED" }, "queued"],
+    [{ runtimeState: "queued" }, "queued"],
+    [{ kw: "DOING" }, "doing"],
+    [{ kw: "NOW" }, "doing"],
+    [{ kw: "IN-PROGRESS" }, "doing"],
+    [{ runtimeState: "running" }, "doing"],
+    [{ kw: "PAUSED" }, "paused"],
+    [{ kw: "SUSPENDED" }, "suspended"],
+    [{ kw: "todo4AI" }, "todo4ai"],
+    [{ kw: "TODO" }, "todo"],
+    [{ kw: "LATER" }, "todo"],
+    [{ kw: "DONE" }, "done"],
+    [{ kw: "YES" }, "done"],
+    [{ runtimeState: "settled" }, "done"],
+    [{ kw: "CANCELLED" }, "cancelled"],
+    [{ kw: "CANCELED" }, "cancelled"],
+    [{ kw: "NO" }, "cancelled"],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(resolveSemanticColorTone(input), expected, JSON.stringify(input));
+  }
+
+  const waitingTask = taskAttentionProfile({ key: "k-w", title: "Wait CI", kw: "WAITING" });
+  assert.equal(waitingTask.tone, "review");
+  assert.equal(waitingTask.colorTone, "waiting");
+
+  const delegatedTask = taskAttentionProfile({ key: "k-d", title: "Run Codex", kw: "DELEGATED" });
+  assert.equal(delegatedTask.tone, "doing");
+  assert.equal(delegatedTask.colorTone, "delegated");
+
+  const cancelledTask = taskAttentionProfile({ key: "k-c", title: "Drop", kw: "CANCELLED", column: "done" });
+  assert.equal(cancelledTask.tone, "done");
+  assert.equal(cancelledTask.colorTone, "cancelled");
+
+  const t4aTask = taskAttentionProfile({ key: "k-ai", title: "Queue AI", kw: "todo4AI" });
+  assert.equal(t4aTask.tone, "todo");
+  assert.equal(t4aTask.colorTone, "todo4ai");
+
+  const projLimit = projectAttentionProfile({ id: "p-lim", name: "Lim", counts: { limit: 1 } });
+  assert.equal(projLimit.tone, "failed");
+  assert.equal(projLimit.colorTone, "hitlimit");
+
+  const projWait = projectAttentionProfile({ id: "p-wait", name: "Wait", counts: { waiting: 2 } });
+  assert.equal(projWait.tone, "review");
+  assert.equal(projWait.colorTone, "waiting");
+
+  const sessQueued = sessionAttentionProfile({ sid: "s-q", agent: "codex", state: "queued" });
+  assert.equal(sessQueued.tone, "doing");
+  assert.equal(sessQueued.colorTone, "queued");
+});

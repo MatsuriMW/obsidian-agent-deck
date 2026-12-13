@@ -141,10 +141,15 @@ export const nodeTestBatches = [
     "terminals.test.mjs",
     "project-folders.test.mjs",
     "project-route.test.mjs",
+    "project-rules.test.mjs",
+    "project-attention-model.test.mjs",
+    "project-attention-ruler.test.mjs",
+    "view-projects.test.mjs",
     "project-task-model.test.mjs",
     "project-task-index.test.mjs",
     "project-task-board.test.mjs",
     "project-label.test.mjs",
+    "menu-safe-triangle.test.mjs",
     "confirm-send.test.mjs",
     "startup.test.mjs",
     "usage-cache.test.mjs",
@@ -166,6 +171,7 @@ export const nodeTestBatches = [
     "editor-drop.test.mjs",
     "windows-compat.test.mjs",
     "project-feedback-e2e.test.mjs",
+    "perf-resource-convergence.test.mjs",
   ],
 ];
 

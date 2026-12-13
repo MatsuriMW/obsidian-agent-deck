@@ -255,14 +255,32 @@ export function appendQuestionText(text = "", { blockId = "", atLine = -1, quest
   return lines.join(eol);
 }
 
-// 从问句里猜可点的选项：A 还是 B / X 或 Y / 是否。
+// 从问句里猜可点的选项：A 还是 B / X 或 Y / A) X / B) Y / X or Y / 是否。
 export function suggestOptions(question = "") {
   const text = clean(question);
   const out = [];
-  const m = /([^\s，。？?]{1,24}?)\s*(?:还是|或者|或)\s*([^\s，。？?]{1,24})/.exec(text);
-  if (m) for (const part of [m[1], m[2]]) {
-    const value = part.replace(/^(?:用|选|按|采用)/, "").trim();
+  const pushOpt = (raw) => {
+    const value = String(raw || "")
+      .replace(/^(?:用|选|按|采用)|^(?:use|pick|choose)\s+/i, "")
+      .replace(/^[？?.,!！\s]+|[？?.,!！\s]+$/g, "")
+      .trim();
     if (value && !out.includes(value)) out.push(value);
+  };
+  const enumerated = [...text.matchAll(/(?:^|[\s/?？(（])([A-Da-d1-4])[).、:：]\s+([^/\n|；;?？]+?)(?=\s*(?:[/|；;?？]|$|\b[A-Da-d1-4][).、:：]\s))/g)];
+  if (enumerated.length >= 2) {
+    for (const item of enumerated) pushOpt(item[2]);
+  }
+  const m = /([^\s，。？?]{1,24}?)\s*(?:还是|或者|或)\s*([^\s，。？?]{1,24})/.exec(text);
+  if (!out.length && m) {
+    pushOpt(m[1]);
+    pushOpt(m[2]);
+  }
+  if (!out.length) {
+    const en = /\b([A-Za-z0-9_-]{1,20}(?:\s+[A-Za-z0-9_-]{1,20})?)\s+(?:or|vs\.?)\s+([A-Za-z0-9_-]{1,20}(?:\s+[A-Za-z0-9_-]{1,20})?)\b(?:\s*[?？]|$)/i.exec(text);
+    if (en) {
+      pushOpt(en[1]);
+      pushOpt(en[2]);
+    }
   }
   if (!out.length && /(?:是否|要不要|对不对|可以吗|行吗)/.test(text)) out.push(t("是"), t("否"));
   const yesNo = /^(?:是|好|可以|同意|确认)\s*[，,]?\s*(?:否|不|不同意|取消)?$/.exec(text);

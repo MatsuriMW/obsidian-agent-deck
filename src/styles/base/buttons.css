@@ -215,3 +215,60 @@ button.ad-arrow {
     background: var(--background-modifier-hover);
   }
 }
+
+/* ---------- 6. 顶栏幽灵工具按钮与竖向分隔线 ---------- */
+
+.ad-toolbtn,
+button.ad-toolbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ad-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+
+  &:hover {
+    background: var(--background-modifier-hover);
+    border-color: var(--ad-line);
+    color: var(--ad-ink);
+  }
+
+  & .ad-toolbtn__ico {
+    display: inline-flex;
+    align-items: center;
+    width: 13px;
+    height: 13px;
+    flex: none;
+
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.ad-toolbar-sep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--ad-line);
+
+  &[hidden] {
+    display: none;
+  }
+}

@@ -157,6 +157,65 @@ select.ad-input {
   }
 }
 
+.ad-select-shell {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 28px;
+  gap: 6px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--ad-line);
+  border-radius: var(--ad-ctrl-radius);
+  background: var(--ad-surface);
+  color: var(--ad-ink);
+  transition: border-color .12s ease, box-shadow .12s ease;
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--ad-ink) 38%, var(--ad-line));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-ink) 10%, transparent);
+  }
+
+  & .ad-select-shell__ico {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--ad-muted);
+
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  & .ad-select-shell__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    height: 26px;
+    min-height: 0;
+    padding: 0 22px 0 0;
+    border: 0;
+    background-color: transparent;
+    box-shadow: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ad-ink);
+    text-overflow: ellipsis;
+
+    &:focus {
+      border: 0;
+      box-shadow: none;
+      outline: none;
+    }
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
 /* ---------- 3. 分段切换（Segmented Control） ---------- */
 
 .ad-seg {

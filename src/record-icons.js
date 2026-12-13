@@ -161,17 +161,53 @@ function agentFromAutoLogState(plugin, blockId, taskLine) {
   return "";
 }
 
+function isDocLike(source) {
+  return Boolean(source && !Array.isArray(source) && typeof source.line === "function" && typeof source.lines === "number");
+}
+
+function lineCountOf(source) {
+  if (Array.isArray(source)) return source.length;
+  return isDocLike(source) ? source.lines : 0;
+}
+
+function lineAtIndex(source, idx) {
+  if (idx < 0) return "";
+  if (Array.isArray(source)) return idx < source.length ? String(source[idx] || "") : "";
+  if (isDocLike(source) && idx < source.lines) return String(source.line(idx + 1)?.text || "");
+  return "";
+}
+
+export function lineHasRecordIconToken(text) {
+  const s = String(text || "");
+  return s.includes("📎") || s.includes("🤖") || s.includes("💬") || s.includes("^mem-") || s.includes("轮") || s.includes("Round");
+}
+
+function selectionLineHitsToken(state) {
+  const doc = state?.doc;
+  const sel = state?.selection;
+  if (!doc || typeof doc.lineAt !== "function" || typeof doc.line !== "function" || !sel?.ranges?.length) return true;
+  for (const range of sel.ranges) {
+    const startLine = doc.lineAt(range.from).number;
+    const endLine = doc.lineAt(range.to).number;
+    for (let n = startLine; n <= endLine; n++) {
+      if (lineHasRecordIconToken(doc.line(n).text)) return true;
+    }
+  }
+  return false;
+}
+
 /** 推断任务行对应的 Agent id：blockId 前缀 → 子行 🔗 / ⏱ → lineMap → autoLogState */
-export function resolveLineAgent(lines, lineIndex, { plugin = null, path = "", doc = null } = {}) {
-  if (!Array.isArray(lines) || lineIndex < 0 || lineIndex >= lines.length) return "";
-  const raw = String(lines[lineIndex] || "");
+export function resolveLineAgent(lines, lineIndex, { plugin = null, path = "", doc = null, getLineMap = null } = {}) {
+  const count = lineCountOf(lines);
+  if (!count || lineIndex < 0 || lineIndex >= count) return "";
+  const raw = lineAtIndex(lines, lineIndex);
   const id = blockIdOf(raw);
   const byId = agentFromBlockId(id);
   if (byId) return byId;
 
   const base = width(raw);
-  for (let i = lineIndex + 1; i < lines.length; i++) {
-    const cur = lines[i];
+  for (let i = lineIndex + 1; i < count; i++) {
+    const cur = lineAtIndex(lines, i);
     if (!cur.trim()) continue;
     if (width(cur) <= base) break;
     const link = parseLink(cur);
@@ -182,7 +218,10 @@ export function resolveLineAgent(lines, lineIndex, { plugin = null, path = "", d
 
   if (plugin && path && doc) {
     try {
-      const mapped = resolveKernelContext(plugin).delegation.lineMap?.(path, doc)?.sessionByParent?.get(lineIndex);
+      const map = typeof getLineMap === "function"
+        ? getLineMap()
+        : resolveKernelContext(plugin).delegation.lineMap?.(path, doc);
+      const mapped = map?.sessionByParent?.get(lineIndex);
       if (mapped?.agent) return mapped.agent;
     } catch { /* ignore */ }
   }
@@ -368,7 +407,11 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
       }
 
       update(update) {
-        if (update.docChanged || update.viewportChanged || update.selectionSet) {
+        if (update.docChanged || update.viewportChanged) {
+          this.decorations = this.build(update.view);
+          return;
+        }
+        if (update.selectionSet && (selectionLineHitsToken(update.startState) || selectionLineHitsToken(update.state))) {
           this.decorations = this.build(update.view);
         }
       }
@@ -380,7 +423,22 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
         const info = resolveKernelContext(plugin).host?.editorInfoField ? view.state.field(resolveKernelContext(plugin).host.editorInfoField, false) : null;
         const path = info?.file?.path || "";
         let linesCache = null;
-        const getLines = () => (linesCache ||= doc.toString().split("\n"));
+        const lineSource = isDocLike(doc) ? doc : {
+          get lines() { return (linesCache ||= doc.toString().split("\n")).length; },
+          line(n) {
+            const arr = (linesCache ||= doc.toString().split("\n"));
+            return { text: arr[n - 1] ?? "" };
+          },
+        };
+        let lineMapCache;
+        let lineMapLoaded = false;
+        const getLineMap = () => {
+          if (!lineMapLoaded) {
+            lineMapLoaded = true;
+            lineMapCache = path ? resolveKernelContext(plugin).delegation.lineMap?.(path, doc) : null;
+          }
+          return lineMapCache;
+        };
         let next = 0;
 
         for (const { from, to } of view.visibleRanges) {
@@ -436,7 +494,7 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
                     const rf = line.from + robotHit.from;
                     const rt = line.from + robotHit.to;
                     if (!selectionTouches(sel, rf, rt)) {
-                      const agent = resolveLineAgent(getLines(), line.number - 1, { plugin, path, doc });
+                      const agent = resolveLineAgent(lineSource, line.number - 1, { plugin, path, doc, getLineMap });
                       if (agent && images?.[agent]) {
                         out.add(rf, rt, Decoration.replace({ widget: new AgentMarkWidget(agent, images) }));
                         lineLastTo = rt;

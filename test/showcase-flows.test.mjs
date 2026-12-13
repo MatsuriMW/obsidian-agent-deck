@@ -223,6 +223,9 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
   const CDN_PREFIX = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/";
   const ASSET_SOURCE_MAP = {
     "sidebar-project-task-board.webp": "assets/shadow/sidebar-project-task-board.webp",
+    "project-task-board-overview.webp": "assets/shadow/project-task-board-overview.webp",
+    "attention-ruler-guide.webp": "assets/shadow/attention-ruler-guide.webp",
+    "project-board-features.webp": "assets/shadow/project-board-features.webp",
     "task-handoff-relay.webp": "assets/shadow/task-handoff-relay.webp",
     "memory-graph-overview.webp": "assets/memory-graph-overview.png",
     "memory-graph-detail.webp": "assets/memory-graph-detail.png",
@@ -321,6 +324,9 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     const boardHeading = lang === "en" ? "Project Task Board" : lang === "zh-TW" ? "專案任務看板" : "项目任务看板";
     assert.ok(whatsNewSlice.includes(boardHeading), `${lang} What's New documents ${boardHeading}`);
     assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp"), `${lang} includes the sidebar project board screenshot`);
+    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-task-board-overview.webp"), `${lang} includes the overview board screenshot`);
+    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/attention-ruler-guide.webp"), `${lang} includes the attention ruler guide`);
+    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-board-features.webp"), `${lang} includes the project board features collage`);
     assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
     assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
     assert.deepEqual(M.extractWikilinkRefs(lines), [], `${lang} showcase must not leak phantom unresolved wikilinks`);

@@ -104,7 +104,6 @@
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line,
 .markdown-rendered .ad-record-item {
   color: var(--text-muted);
-  font-size: .88em;
 }
 
 /* 简短模式未激活光标行时，最多显示 3 行摘要 */
@@ -233,7 +232,6 @@
 /* 跨天续聊引用行（- 📎 续聊 [[起始日#^id|标题]] · 时段 · 轮次 · Agent） */
 .markdown-source-view.mod-cm6 .cm-line.ad-cont-line,
 .markdown-rendered li.ad-cont-item {
-  font-size: 0.9em;
   color: var(--text-muted);
 }
 
@@ -285,7 +283,6 @@
 
 .ad-cont-meta {
   color: var(--text-faint);
-  font-size: 0.9em;
   font-variant-numeric: tabular-nums;
 }
 

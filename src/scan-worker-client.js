@@ -10,9 +10,38 @@ import embeddedPayload from "./scan-worker-payload.js";
 import { agentDeckHomeDir, rmWithRetrySync, writeAtomicSync } from "./platform.js";
 import { unpackFile } from "./usage-cache.js";
 
+const AUX_DELTA_KEYS = [
+  "clientTitles",
+  "customTitles",
+  "archived",
+  "archivedClaude",
+  "subagentSids",
+  "sideQuestionSids",
+  "cursorParents",
+  "titles",
+  "claudeLogActivity",
+  "remoteHostStatus",
+  "delegatedOwners",
+  "subs",
+];
+
+/** Return true when a worker scan delta carries any file, meta, or auxiliary collection updates. */
+export function hasScanDeltaChanges(delta) {
+  if (!delta || typeof delta !== "object") return false;
+  if (
+    delta.upsertedFiles?.length
+    || delta.deletedFiles?.length
+    || delta.upsertedMeta?.length
+    || delta.deletedMeta?.length
+  ) {
+    return true;
+  }
+  return AUX_DELTA_KEYS.some((key) => Object.hasOwn(delta, key));
+}
+
 /** Apply an incremental worker scan delta onto an in-memory `AgentUsage` instance. */
 export function applyScanDelta(usage, delta) {
-  if (!usage || !delta || typeof delta !== "object") return;
+  if (!usage || !delta || typeof delta !== "object") return false;
   for (const p of delta.deletedFiles || []) usage.files.delete(p);
   for (const packed of delta.upsertedFiles || []) {
     if (!packed?.p) continue;
@@ -22,25 +51,30 @@ export function applyScanDelta(usage, delta) {
   for (const [sid, meta] of delta.upsertedMeta || []) {
     if (sid && meta) usage.meta.set(sid, meta);
   }
-  usage.clientTitles = new Set(delta.clientTitles || []);
-  usage.customTitles = new Set(delta.customTitles || []);
-  usage.archived = new Set(delta.archived || []);
-  usage.archivedClaude = new Set(delta.archivedClaude || []);
-  usage.subagentSids = new Set(delta.subagentSids || []);
-  usage.sideQuestionSids = new Set(delta.sideQuestionSids || []);
-  usage.cursorParents = new Map(delta.cursorParents || []);
-  usage.titles = new Map(delta.titles || []);
-  usage.claudeLogActivity = new Map(delta.claudeLogActivity || []);
-  usage.remoteHostStatus = new Map(delta.remoteHostStatus || []);
-  usage.delegatedOwners = new Map(
-    (delta.delegatedOwners || []).map(([sid, entries]) => [sid, new Map(entries || [])]),
-  );
-  usage.subs = new Map(
-    (delta.subs || []).map(([sid, entries]) => [
-      sid,
-      new Map((entries || []).map(([id, rec]) => [id, { ...rec, tok: new Map(rec?.tok || []) }])),
-    ]),
-  );
+  if (Object.hasOwn(delta, "clientTitles")) usage.clientTitles = new Set(delta.clientTitles || []);
+  if (Object.hasOwn(delta, "customTitles")) usage.customTitles = new Set(delta.customTitles || []);
+  if (Object.hasOwn(delta, "archived")) usage.archived = new Set(delta.archived || []);
+  if (Object.hasOwn(delta, "archivedClaude")) usage.archivedClaude = new Set(delta.archivedClaude || []);
+  if (Object.hasOwn(delta, "subagentSids")) usage.subagentSids = new Set(delta.subagentSids || []);
+  if (Object.hasOwn(delta, "sideQuestionSids")) usage.sideQuestionSids = new Set(delta.sideQuestionSids || []);
+  if (Object.hasOwn(delta, "cursorParents")) usage.cursorParents = new Map(delta.cursorParents || []);
+  if (Object.hasOwn(delta, "titles")) usage.titles = new Map(delta.titles || []);
+  if (Object.hasOwn(delta, "claudeLogActivity")) usage.claudeLogActivity = new Map(delta.claudeLogActivity || []);
+  if (Object.hasOwn(delta, "remoteHostStatus")) usage.remoteHostStatus = new Map(delta.remoteHostStatus || []);
+  if (Object.hasOwn(delta, "delegatedOwners")) {
+    usage.delegatedOwners = new Map(
+      (delta.delegatedOwners || []).map(([sid, entries]) => [sid, new Map(entries || [])]),
+    );
+  }
+  if (Object.hasOwn(delta, "subs")) {
+    usage.subs = new Map(
+      (delta.subs || []).map(([sid, entries]) => [
+        sid,
+        new Map((entries || []).map(([id, rec]) => [id, { ...rec, tok: new Map(rec?.tok || []) }])),
+      ]),
+    );
+  }
+  return hasScanDeltaChanges(delta);
 }
 
 /**

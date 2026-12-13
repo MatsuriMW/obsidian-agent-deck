@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/styles/`、`src/ui-reactive.js`、`src/settings.js`、`src/settings/`、`src/view.js`、`src/view-projects.js`、`src/project-task-board.js`、`src/journal-sort-controls.js`、`src/dashboard*.js`、`src/workbench-modal.js`、`src/editor.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
+> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/styles/`、`src/ui-reactive.js`、`src/settings.js`、`src/settings/`、`src/view*.js`、`src/project-attention-ruler.js`、`src/project-board-*.js`、`src/project-task-board.js`、`src/journal-sort-controls.js`、`src/dashboard*.js`、`src/workbench-modal.js`、`src/editor.js`、`src/memory-board.js`、`src/memory-graph-view.js`、`src/dialog.js`、`src/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 
@@ -27,7 +27,7 @@
 - **键值 DOM 增量协调（`src/ui-reactive.js`）**：`dashboard.js` 与 `workbench-modal.js` 走 `keyedDom` / `ui-reactive` 增量复用与属性补丁，禁止 `root.empty()` 全量重建破坏拖拽、滚动位置与 IME 组字。
 - **侧栏密度与「现在」分组**：
   - `1–3` 个可见 Agent 显横条，`4+` 个切紧凑卡片；拖拽时不支持委派的卡片（`.is-no-drop`，含 `trackingOnly`）在 `body.ad-dragging-item` 期间灰显并阻断落放（`.is-drop-blocked`）。
-  - 「现在」支持「按项目 / 按状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。侧栏顶栏支持切换「总览 | 项目」（`ui.sidebarMode`），「项目」页展示可折叠项目文件夹。手动添加和置顶的项目即使没有近期会话也可见。置顶优先，再按 A/B/C 和最近活动排序，同组支持拖动和恢复默认顺序。笔记按钮先选后绑，已绑定时直接打开。项目备注通过「更多」编辑并显示在标题下。「更多」可从项目页移除任一项目，页头可恢复。
+  - 「现在」支持「按项目 / 按状态 / 列表」（`.ad-seg--sm`），仅纳活跃、异常/限额/授权、排队及 30 分钟内非子代理等待；「最近的会话」用两行紧凑工具栏（`7/30/120 天` + 分组/状态/Agent 筛选，单页上限 30 张）。侧栏顶栏支持切换「总览 | 项目」（`ui.sidebarMode`），页头带 `kanban` 打开全部项目指挥台；「项目」页顶部（`7/30/120 天` + 共享注意力刻度尺）严格吸顶固定，仅下方项目卡列表滚动；当项目任务看板打开时，侧栏自动隐藏自身刻度尺以避免双刻度尺干扰判断，并在单项目看板下同步锁定仅展示该项目的会话集合，关闭后恢复全量列表与刻度尺。置顶优先，再按 A/B/C（兼容 P0–P3）和最近活动排序，同组支持拖动和恢复默认顺序。
   - 日记编辑与阅读视图顶部（`src/journal-sort-controls.js`）提供排序（`status`/`newest`/`oldest`）、**按项目分组**及当天未添加本地项目文件夹提示（不写正文，排除已登记子目录/隐藏/远端/子执行）；今日日记跨天 `- 📎 续聊` 渲染只读实时进度胶囊（`.ad-prog[data-continuation="1"]`，点击打开会话且屏蔽右键冒泡）。
 - **记录折叠、四视图与进度**：
   - 顶层 AI 记录行尾切换「大纲／表格／卡片／时间线」（仅作用于编辑视图、按块存 `aiRecordViews`，不改写 Markdown 原文）；视图「导出」菜单支持 PDF/HTML/Markdown/JSON/CSV 与剪贴板。待答 `❓` 行尾显「回复」，已绑定可续聊的 `waiting`/`done` 胶囊与光标所在已完成后台任务行尾显「继续追问」，分形看板已完成管家波次（`nextTaskCount > 0`）提供「派发第 N 轮」主按钮。
@@ -41,7 +41,7 @@
   - **Dreaming（`src/settings/dream.js`）**：记忆工作区、Dreaming 核心与共享记忆（`MemoryBoardView` 对 `status: proposed` 显示琥珀色 `.ad-memory-board__proposed`）。
   - **实验功能（`src/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试）。
   - **关于（`src/settings/about.js`）**：桌面专属按钮经 `src/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
-- **跨笔记项目任务看板（`src/project-task-board.js`）**：按 5 列（待办 / 进行中 / 待确认 / 已完成 / 暂停与异常）展示并支持「看板 | 列表」切换，汇总项目相关任务与 `含外部会话`（`seenSids` 去重）；分离显示 Markdown 任务状态与实时 AI 会话胶囊（复用 `pills.css`），卡内可折叠展开 `查看结论与记录`，支持跨列拖拽改状态、搜索与来源筛选、已完成 30 条分页、列内 `+ TODO`、项目子日志条与「新建梳理日志」；由侧栏项目标题栏 `kanban`、分形看板「全项目看板」或命令进入。
+- **跨笔记项目任务指挥台（`src/project-task-board.js` · `project-board-cards.js` · `project-board-focus.js`）**：吸顶 3 层承接历史前进/后退、全部项目（`__all__`）切换、可拖序 6 主视图 Tab（待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部，`预估时间` 收归 `…` 溢出菜单）、吸顶快速添加 TODO（回车写入项目笔记或今日日记，替代看板列内重复输入框）与来源/Agent 筛选、共享注意力刻度尺与 Pin Dock（上限 5）。单击卡片正文默认折叠/展开，多选收口到右键菜单（含二级「修改任务状态」菜单） / `⌘/Ctrl+单击` / 显式复选框；待决策卡第 1 按钮统一为分组状态调整（外部会话可一键记入项目笔记并设状态），搭配正交的继续追问/派发与查看会话，以及卡内 `❓` 快捷回复与 4 秒撤回 Toast；自适应状态胶囊、按视图焦距缩放的字阶矩阵、固定左下角放大镜黑白视图密度浮窗（0/1/2 档，嵌入式与窄屏自动降级顶栏分段）及专注批阅可调宽双栏与步骤时间轴；详细融合规范见 [`project-workbench-fusion-spec.zh-CN.md`](project-workbench-fusion-spec.zh-CN.md)。
 - **AI 协作回顾（`src/dashboard.js` · `views/review.css`）**：热力图、控件、选中条、KPI、洞察与说明常驻；作息、Agent、模型、项目、跨会话任务、记录明细、安全护栏为可折叠区块（`h2 > button.ad-review__fold` + `aria-expanded`/`aria-controls`，复用 `.ad-records-chevron` 旋转，`section.is-collapsed` 隐藏 `.ad-review__sectionbody`，标题栏筛选/操作按钮常驻）。安全与跨会话任务默认折叠，`dashboardCollapsed` 只存与默认不同的项，失败回滚；切换只补丁类名/属性，slot 重建时从设置重读。项目表默认前 10 行、模型表前 5 行，「展开全部 N 个 / 收起」仅切 `.is-expanded`（视图内存态，不持久化，跨排序保持）。
 - **图谱溯源**：来源节点与详情通过 Obsidian 元数据解析真实笔记与块锚点，缺失时不生成空白文件。
 

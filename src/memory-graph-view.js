@@ -52,8 +52,11 @@ export class MemoryGraphView extends ItemView {
     this.canvasSize = { width: 960, height: 640 };
 
     this._rafId = 0;
+    this._drawRafId = 0;
     this._simAlpha = 0;
+    this._simTicks = 0;
     this._settled = true;
+    this._closed = false;
     this._dragState = null;
     this._resizeObserver = null;
     this._canvas = null;
@@ -71,15 +74,26 @@ export class MemoryGraphView extends ItemView {
   getIcon() { return "git-fork"; }
 
   async onOpen() {
+    this._closed = false;
     this.buildShell();
     await this.refresh({ fit: true });
   }
 
+  onResize() {
+    if (!this._closed && !this._settled && !this._rafId) this.startLoop();
+  }
+
   async onClose() {
+    this._closed = true;
     if (this._rafId && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(this._rafId);
       this._rafId = 0;
     }
+    if (this._drawRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._drawRafId);
+      this._drawRafId = 0;
+    }
+    this._renderPending = false;
     this._resizeObserver?.disconnect?.();
     this._resizeObserver = null;
     this._dragState = null;
@@ -191,6 +205,7 @@ export class MemoryGraphView extends ItemView {
     const h = Math.max(260, this.canvasSize.height || 640);
     this.layoutState = seedGraphLayout(this.model, { layout: this.layoutMode, width: w, height: h });
     this._simAlpha = 1;
+    this._simTicks = 0;
     this._settled = false;
     const preWarmSteps = reducedMotionPreferred() ? 100 : 72;
     for (let i = 0; i < preWarmSteps && this.model.nodes.length; i++) {
@@ -670,14 +685,19 @@ export class MemoryGraphView extends ItemView {
   }
 
   startLoop() {
+    if (this._closed) return;
     this.requestDraw();
     if (this._settled || this._rafId || typeof requestAnimationFrame !== "function") return;
+    if (this.containerEl?.isShown && !this.containerEl.isShown()) return;
+    if (typeof document !== "undefined" && document.hidden) return;
     const tick = () => {
       this._rafId = 0;
+      if (this._closed) return;
       if (!this.model.nodes.length || this._settled) {
         this.draw();
         return;
       }
+      if ((this.containerEl?.isShown && !this.containerEl.isShown()) || (typeof document !== "undefined" && document.hidden)) return;
       const w = Math.max(360, this.canvasSize.width || 960);
       const h = Math.max(260, this.canvasSize.height || 640);
       const disp = stepGraphLayout(this.model, this.layoutState, {
@@ -686,9 +706,10 @@ export class MemoryGraphView extends ItemView {
         centerX: w * 0.5,
         centerY: h * 0.5,
       });
-      this._simAlpha = Math.max(0.08, this._simAlpha * 0.985);
+      this._simTicks = (this._simTicks || 0) + 1;
+      this._simAlpha *= 0.96;
       this.draw();
-      if (disp < 0.08 && !this._dragState) {
+      if (!this._dragState && (disp < 0.08 || this._simAlpha < 0.015 || this._simTicks >= 240)) {
         this._settled = true;
         return;
       }
@@ -698,12 +719,13 @@ export class MemoryGraphView extends ItemView {
   }
 
   requestDraw() {
-    if (this._renderPending) return;
+    if (this._closed || this._renderPending) return;
     this._renderPending = true;
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => {
+      this._drawRafId = requestAnimationFrame(() => {
+        this._drawRafId = 0;
         this._renderPending = false;
-        this.draw();
+        if (!this._closed) this.draw();
       });
     } else {
       this._renderPending = false;

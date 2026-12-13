@@ -12,6 +12,41 @@
   padding: 0;
   overflow-y: auto;
 
+  &.is-projects-mode {
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+
+    & > .ad-dash {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+      padding: 14px 10px 0;
+    }
+
+    & .ad-head,
+    & .ad-modebar,
+    & .ad-slot {
+      flex: none;
+    }
+
+    & .ad-dash__body {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    & .ad-sec--projects {
+      flex: 1 1 auto;
+      min-height: 0;
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+    }
+  }
+
   /* ---------- 1. 面板容器与页头 ---------- */
 
   & .ad-dash {

@@ -8,7 +8,12 @@ import fs from "fs";
 import path from "path";
 import { extractWikilinkRefs } from "./outline.js";
 import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
-import { canPickNativeFolder as hostCanPickNativeFolder, pickNativeFolder as hostPickNativeFolder } from "./host-bridge.js";
+import {
+  canPickNativeFile as hostCanPickNativeFile,
+  canPickNativeFolder as hostCanPickNativeFolder,
+  pickNativeFile as hostPickNativeFile,
+  pickNativeFolder as hostPickNativeFolder,
+} from "./host-bridge.js";
 import { isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
 import { getAgentCapability } from "./agent-registry.js";
@@ -20,6 +25,12 @@ export function folderExists(folder) {
   const p = normalizeProjectFolder(folder);
   if (!p) return false;
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
+}
+
+export function fileExists(filePath) {
+  const p = normalizeProjectFolder(filePath);
+  if (!p) return false;
+  try { return fs.statSync(p).isFile(); } catch { return false; }
 }
 
 export function projectFolderEntries(settings) {
@@ -259,6 +270,18 @@ export function canPickNativeFolder(opts = {}) {
 
 export async function pickNativeFolder(defaultPath = "", opts = {}) {
   return hostPickNativeFolder(defaultPath, {
+    ...opts,
+    normalize: normalizeProjectFolder,
+    exists: folderExists,
+  });
+}
+
+export function canPickNativeFile(opts = {}) {
+  return hostCanPickNativeFile(opts);
+}
+
+export async function pickNativeFile(defaultPath = "", opts = {}) {
+  return hostPickNativeFile(defaultPath, {
     ...opts,
     normalize: normalizeProjectFolder,
     exists: folderExists,

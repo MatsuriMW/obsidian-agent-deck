@@ -71,7 +71,16 @@ function initDatabase(DatabaseSync, dbPath) {
   const db = new DatabaseSync(dbPath);
   let inTx = false;
   try {
-    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+    try {
+      const curVer = db.prepare("SELECT v FROM meta WHERE k = ?").get("schema_version")?.v || "";
+      if (curVer === String(LOCAL_STATE_DB_VERSION)) {
+        const jm = String(db.prepare("PRAGMA journal_mode").get()?.journal_mode || "").toLowerCase();
+        if (jm !== "wal") db.exec("PRAGMA journal_mode = WAL;");
+        return db;
+      }
+    } catch { /* fresh or uninitialized schema; create below */ }
+    db.exec("PRAGMA journal_mode = WAL;");
     db.exec("BEGIN IMMEDIATE");
     inTx = true;
     createSchema(db);

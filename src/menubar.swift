@@ -396,9 +396,10 @@ final class MenuModel: ObservableObject {
         }
         ipcClient.connectIfNeeded(force: true)
         reload()
-        let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
             self?.tick()
         }
+        t.tolerance = 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -410,8 +411,10 @@ final class MenuModel: ObservableObject {
             return
         }
         ipcClient.connectIfNeeded()
-        reload()
-        checkShowRequest()
+        if !ipcClient.isConnected {
+            reload()
+            checkShowRequest()
+        }
     }
 
     func checkShowRequest() {

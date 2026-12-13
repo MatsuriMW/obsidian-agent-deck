@@ -35,8 +35,34 @@
   --ad-bad: #a86f6d;
   --ad-star: #b39a6a;
 
+  /* 项目任务看板中性石板灰强调色（与侧栏卡片中性色阶统一，明暗主题自适应） */
+  --ad-board-accent: #5e636c;
+  --ad-board-accent-hover: #4e535c;
+  --ad-board-accent-ink: #ffffff;
+  --ad-board-accent-soft: color-mix(in srgb, var(--ad-board-accent) 10%, transparent);
+  --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 44%, var(--ad-line));
+
   /* 进行中（在跑）专用色：与任务关键词 DOING / NOW / IN-PROGRESS 同一个红（keyword.css） */
   --ad-live: #c8635f;
+
+  /* 非对称注意力刻度尺语义色源（与 keyword.css 关键词色调一一对齐）与优先级底边条色源 */
+  --ad-ruler-failed: #93606b;
+  --ad-ruler-hitlimit: #8a5a8c;
+  --ad-ruler-review: #6fa9b8;
+  --ad-ruler-toreview: #6fa9b8;
+  --ad-ruler-needok: #bf7a45;
+  --ad-ruler-waiting: #8f7fb6;
+  --ad-ruler-doing: #c8635f;
+  --ad-ruler-delegated: #5b9690;
+  --ad-ruler-queued: #6f86a8;
+  --ad-ruler-paused: #b39a3e;
+  --ad-ruler-suspended: #a17f66;
+  --ad-ruler-todo: #5c86b4;
+  --ad-ruler-todo4ai: #6b7ec4;
+  --ad-ruler-done: #629c7f;
+  --ad-ruler-cancelled: #a4a8ac;
+  --ad-prio-a: #a34444;
+  --ad-prio-b: #946328;
 
   /* 等宽数字字体（用于耗时、Token、轮次序号对齐） */
   --ad-figure: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
@@ -52,6 +78,24 @@
   --ad-btn-radius: 9px;
   --ad-btn-font: 12px;
   --ad-btn-line: normal;
+}
+
+.ad-ptb-jumpback {
+  --ad-board-accent: #5e636c;
+  --ad-board-accent-hover: #4e535c;
+  --ad-board-accent-ink: #ffffff;
+  --ad-board-accent-soft: color-mix(in srgb, var(--ad-board-accent) 10%, transparent);
+  --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 44%, var(--background-modifier-border));
+}
+
+.theme-dark .ad-view,
+.theme-dark .ad-modal.ad-projmeta-modal,
+.theme-dark .ad-ptb-jumpback {
+  --ad-board-accent: #858b96;
+  --ad-board-accent-hover: #969ca7;
+  --ad-board-accent-ink: #111317;
+  --ad-board-accent-soft: color-mix(in srgb, var(--ad-board-accent) 16%, transparent);
+  --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 52%, var(--background-modifier-border));
 }
 
 /* ---------- 2. 全局默认左对齐与键盘焦点环 ---------- */

@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { sessionProjectRoot } from "./project-folders.js";
+import { sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -378,6 +378,122 @@ export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
     return (b.latestAt || 0) - (a.latestAt || 0) || a.name.localeCompare(b.name, "zh");
   });
   return groups;
+}
+
+export const RECENT_DAY_OPTIONS = [7, 30, 120];
+export const SIDEBAR_PRIORITIES = ["A", "B", "C", ""];
+
+/** Resolve validated day-window option (`7 | 30 | 120`) from plugin settings. */
+export function resolveRecentDays(settings) {
+  const v = Number(settings?.ui?.recentDays);
+  return RECENT_DAY_OPTIONS.includes(v) ? v : 7;
+}
+
+function emptyProjectFolder({ id, name, cwd, remoteHost = "" }) {
+  return { id, name, rawBaseName: name, cwd, remoteHost, counts: {}, totalCount: 0, latestAt: 0, sessions: [] };
+}
+
+function sidebarProjectKeyVariants(key, folder = {}) {
+  const keys = [key];
+  const rawCwd = String(folder?.cwd || "");
+  if (!rawCwd || folder?.isStandalone || folder?.remoteHost) return keys;
+  const swap = rawCwd.startsWith("/private/var/") || rawCwd.startsWith("/private/tmp/")
+    ? rawCwd.slice("/private".length)
+    : (rawCwd.startsWith("/var/") || rawCwd.startsWith("/tmp/") ? `/private${rawCwd}` : "");
+  if (swap) keys.push(sidebarProjectKey({ ...folder, cwd: swap }));
+  return [...new Set(keys)];
+}
+
+/** Look up sidebar project detail metadata, accounting for macOS `/var` ↔ `/private/var` aliases. */
+export function resolveSidebarProjectDetail(key, folder, details = {}) {
+  if (!details || typeof details !== "object") return null;
+  for (const candidate of sidebarProjectKeyVariants(key, folder)) {
+    if (Object.hasOwn(details, candidate) && details[candidate]) return details[candidate];
+  }
+  return null;
+}
+
+/** Determine whether a project is explicitly hidden in the sidebar Projects panel. */
+export function isSidebarProjectHidden(folder, details = {}) {
+  if (!folder || folder.isStandalone) return false;
+  const key = sidebarProjectKey(folder);
+  return Boolean(resolveSidebarProjectDetail(key, folder, details)?.hidden);
+}
+
+/**
+ * Shared project-catalog builder consumed by both Sidebar Projects panel and Project Task Board,
+ * merging live/recent session folders, registered `projectFolders`, user-added folders, pinned
+ * placeholders, hidden exclusions, priority/pin buckets, and manual ordering.
+ */
+export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], {
+  settings = {},
+  jobs = {},
+  agentEnabled = () => true,
+  now = Date.now(),
+  matches = () => true,
+} = {}) {
+  const sp = settings?.ui?.sidebarProjects || {};
+  const details = sp.details && typeof sp.details === "object" ? sp.details : {};
+  const order = sp.order && typeof sp.order === "object" ? sp.order : {};
+  const manual = Array.isArray(sp.folders) ? sp.folders : [];
+
+  const folders = buildProjectFolderTree(liveSessions.filter(matches), recentSessions.filter(matches), {
+    jobs,
+    projectFolders: settings?.projectFolders || {},
+    agentEnabled,
+    now,
+  }).filter(matches);
+
+  const byKey = new Map();
+  const hasVariantKey = (key, folder) => sidebarProjectKeyVariants(key, folder).some((k) => byKey.has(k));
+  for (const folder of folders) {
+    const key = sidebarProjectKey(folder);
+    if (!hasVariantKey(key, folder)) byKey.set(key, folder);
+  }
+
+  if (matches({})) {
+    const usedIds = new Set([...byKey.values()].map((f) => String(f.id || "")));
+    for (const cwd of manual) {
+      if (!cwd) continue;
+      const folder = { id: cwd, name: "", cwd };
+      const key = sidebarProjectKey(folder);
+      if (hasVariantKey(key, folder)) continue;
+      const base = cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
+      const id = usedIds.has(base) ? cwd : base;
+      usedIds.add(id);
+      byKey.set(key, emptyProjectFolder({ id, name: base, cwd }));
+    }
+  }
+
+  for (const [key, detail] of Object.entries(details)) {
+    if (detail?.pinned && detail.folder && matches(detail.folder) && !hasVariantKey(key, detail.folder)) {
+      byKey.set(key, emptyProjectFolder(detail.folder));
+    }
+  }
+
+  const groups = Array.from({ length: 9 }, () => []);
+  for (const [key, folder] of byKey) {
+    const detail = resolveSidebarProjectDetail(key, folder, details) || {};
+    if (detail.hidden) continue;
+    const priority = SIDEBAR_PRIORITIES.includes(detail.priority) ? detail.priority : "";
+    const group = folder.isStandalone ? 8 : (detail.pinned ? 0 : 4) + SIDEBAR_PRIORITIES.indexOf(priority);
+    groups[group].push({ folder, key, group, priority, detail });
+  }
+
+  for (const [group, items] of groups.entries()) {
+    const position = new Map((order[group] || []).map((k, index) => [k, index]));
+    const orderIdx = (item) => {
+      for (const k of sidebarProjectKeyVariants(item.key, item.folder)) {
+        if (position.has(k)) return position.get(k);
+      }
+      return Number.MAX_SAFE_INTEGER;
+    };
+    items.sort((a, b) => orderIdx(a) - orderIdx(b)
+      || (b.folder.latestAt || 0) - (a.folder.latestAt || 0)
+      || a.folder.name.localeCompare(b.folder.name));
+  }
+
+  return { rows: groups.flat(), groups, byKey, details, order };
 }
 
 export function resolveRoleAgent(

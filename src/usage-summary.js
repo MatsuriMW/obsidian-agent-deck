@@ -55,6 +55,30 @@ export function resolveParentInfo(usage, meta) {
 const isNestedChild = (usage, agent, sid) =>
   Boolean(getAgentCapability(agent).nestChildExecutions && usage.isSubagentSession?.(sid));
 
+/** Index `usage.files` by `sid` (covering both `fc.sid` and `fc.lives`) in a single O(N) pass. */
+export function buildFilesBySid(files) {
+  const bySid = new Map();
+  if (!(files instanceof Map)) return bySid;
+  const add = (sid, fc) => {
+    if (!sid) return;
+    let arr = bySid.get(sid);
+    if (!arr) {
+      arr = [fc];
+      bySid.set(sid, arr);
+    } else if (arr[arr.length - 1] !== fc) {
+      arr.push(fc);
+    }
+  };
+  for (const fc of files.values()) {
+    if (!fc) continue;
+    if (fc.sid) add(fc.sid, fc);
+    if (fc.lives instanceof Map) {
+      for (const sid of fc.lives.keys()) add(sid, fc);
+    }
+  }
+  return bySid;
+}
+
 export function summarizeDay(usage, key) {
   const sessions = new Map();
   const asked = {};
@@ -184,51 +208,110 @@ export function buildLiveSessions(usage, { since = 0, limit = 50, includeSideQue
   const out = [];
   const seen = new Set();
   const now = Date.now();
+  const processLive = (fc, v) => {
+    if (!v || !v.at || v.at < since) return;
+    const sid = v.sid || fc.sid;
+    if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) return;
+    if (!includeSideQuestions && usage.isSideQuestionSession?.(sid)) return;
+    if (isNestedChild(usage, fc.agent, sid)) return;
+    const claude = fc.agent === "claude";
+    if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) return;
+    const meta = usage.meta.get(sid) || {};
+    const live = { ...v };
+    if (claude) {
+      live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
+      live.quiet = live.state === "quiet";
+      if (live.state !== v.state) live.step = "";
+    } else {
+      cleanLive(live, now);
+      if (live.quiet && live.state === "run") live.state = "quiet";
+      if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) return;
+    }
+    seen.add(sid);
+    if (meta.parentSid) {
+      const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
+      if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
+      if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
+    }
+    const remoteHost = meta.remoteHost || fc.remoteHost || "";
+    out.push({
+      ...meta,
+      ...live,
+      sid,
+      agent: fc.agent,
+      ...(remoteHost ? { remoteHost } : {}),
+      cwd: v.cwd || (fc.lives?.size ? "" : fc.cwd),
+      app: v.app || fc.app,
+      title: usage.titles.get(sid) || v.title || meta.title || "",
+      clientTitle: usage.hasClientTitle(sid),
+      model: v.model || meta.model || "",
+      tokens: (meta.out || 0) + (meta.fresh || 0),
+      lastAt: v.at,
+    });
+  };
   for (const fc of usage.files.values()) {
-    const liveList = fc.lives?.size ? [...fc.lives.values()] : (fc.live ? [fc.live] : []);
-    for (const v of liveList) {
-      if (!v || !v.at || v.at < since) continue;
-      const sid = v.sid || fc.sid;
-      if (seen.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) continue;
-      if (!includeSideQuestions && usage.isSideQuestionSession?.(sid)) continue;
-      if (isNestedChild(usage, fc.agent, sid)) continue;
-      const claude = fc.agent === "claude";
-      if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) continue;
-      const meta = usage.meta.get(sid) || {};
-      const live = { ...v };
-      if (claude) {
-        live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
-        live.quiet = live.state === "quiet";
-        if (live.state !== v.state) live.step = "";
-      } else {
-        cleanLive(live, now);
-        if (live.quiet && live.state === "run") live.state = "quiet";
-        if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) continue;
-      }
-      seen.add(sid);
-      if (meta.parentSid) {
-        const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
-        if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
-        if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
-      }
-      const remoteHost = meta.remoteHost || fc.remoteHost || "";
-      out.push({
-        ...meta,
-        ...live,
-        sid,
-        agent: fc.agent,
-        ...(remoteHost ? { remoteHost } : {}),
-        cwd: v.cwd || (fc.lives?.size ? "" : fc.cwd),
-        app: v.app || fc.app,
-        title: usage.titles.get(sid) || v.title || meta.title || "",
-        clientTitle: usage.hasClientTitle(sid),
-        model: v.model || meta.model || "",
-        tokens: (meta.out || 0) + (meta.fresh || 0),
-        lastAt: v.at,
-      });
+    if (fc.lives?.size) {
+      for (const v of fc.lives.values()) processLive(fc, v);
+    } else if (fc.live) {
+      processLive(fc, fc.live);
     }
   }
   return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
+}
+
+/** Resolve live session snapshots only for a targeted set of `sids`, avoiding full-history allocation. */
+export function buildLiveForSids(usage, sids, { since = 0, includeSideQuestions = false } = {}) {
+  const bySid = new Map();
+  if (!(sids instanceof Set) || !sids.size) return bySid;
+  const now = Date.now();
+  const visit = (fc, v) => {
+    if (!v || !v.at || v.at < since) return;
+    const sid = v.sid || fc.sid;
+    if (!sids.has(sid) || bySid.has(sid) || usage.delegatedOwnerOf(sid, fc.agent)) return;
+    if (!includeSideQuestions && usage.isSideQuestionSession?.(sid)) return;
+    if (isNestedChild(usage, fc.agent, sid)) return;
+    const claude = fc.agent === "claude";
+    if (claude && (usage.hidden(sid) || usage.claudeLogActivity?.get(sid) === null)) return;
+    const meta = usage.meta.get(sid) || {};
+    const live = { ...v };
+    if (claude) {
+      live.state = claudeSessionState(usage, sid, v.state, v.at, now, LIVE_STALE);
+      live.quiet = live.state === "quiet";
+      if (live.state !== v.state) live.step = "";
+    } else {
+      cleanLive(live, now);
+      if (live.quiet && live.state === "run") live.state = "quiet";
+      if (usage.hidden(sid) && !["run", "running", "starting"].includes(live.state)) return;
+    }
+    if (meta.parentSid) {
+      const { parentTitle, parentCwd } = usage._resolveParentInfo(meta);
+      if (parentTitle && !meta.parentTitle) meta.parentTitle = parentTitle;
+      if (parentCwd && !meta.parentCwd) meta.parentCwd = parentCwd;
+    }
+    const remoteHost = meta.remoteHost || fc.remoteHost || "";
+    bySid.set(sid, {
+      ...meta,
+      ...live,
+      sid,
+      agent: fc.agent,
+      ...(remoteHost ? { remoteHost } : {}),
+      cwd: v.cwd || (fc.lives?.size ? "" : fc.cwd),
+      app: v.app || fc.app,
+      title: usage.titles.get(sid) || v.title || meta.title || "",
+      clientTitle: usage.hasClientTitle(sid),
+      model: v.model || meta.model || "",
+      tokens: (meta.out || 0) + (meta.fresh || 0),
+      lastAt: v.at,
+    });
+  };
+  for (const fc of usage.files.values()) {
+    if (fc.lives?.size) {
+      for (const v of fc.lives.values()) visit(fc, v);
+    } else if (fc.live) {
+      visit(fc, fc.live);
+    }
+  }
+  return bySid;
 }
 
 export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "", includeSideQuestions = false } = {}) {

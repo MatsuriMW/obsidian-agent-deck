@@ -155,6 +155,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     let mainInvalidated = new Set();
     let persistedInWorker = false;
     let forceFullSqliteSave = false;
+    let deltaChanged = false;
     const canUseWorker = !scoped
       && Boolean(resolveKernelContext(plugin).tracking.scanWorker)
       && (!isTestRuntime() || Boolean(resolveKernelContext(plugin).tracking._enableScanWorker))
@@ -167,8 +168,9 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           .map((h) => [h.id, remoteHostSourceSignature(h)]),
       );
       try {
-        const cleanSettings = JSON.parse(JSON.stringify(resolveKernelContext(plugin).host.settings || {}));
-        for (const k of RUNTIME_STATE_KEYS) delete cleanSettings[k];
+        const trimmedSettings = { ...(resolveKernelContext(plugin).host.settings || {}) };
+        for (const k of RUNTIME_STATE_KEYS) delete trimmedSettings[k];
+        const cleanSettings = JSON.parse(JSON.stringify(trimmedSettings));
         const workerRes = await resolveKernelContext(plugin).tracking.scanWorker.scan({
           cfg: cleanSettings,
           settings: cleanSettings,
@@ -208,7 +210,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
             workerPersisted = false;
             usage.dirty = true;
           }
-          applyScanDelta(usage, delta);
+          deltaChanged = applyScanDelta(usage, delta);
           usage.lastScan = workerRes.lastScan || usage.lastScan;
           usage.errors = Array.isArray(workerRes.errors) ? workerRes.errors : [];
           touched = new Set(workerRes.touched || []);
@@ -236,6 +238,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       });
       clearedDays = new Set(usage.lastClearedDays || []);
       if (!scoped && clearedDays.size) deferredInFlightDays = clearedDays;
+      deltaChanged = Boolean(touched.size || clearedDays.size || force || cutoffChanged);
     }
     for (const day of clearedDays) touched.add(day);
     if (resolveKernelContext(plugin).host._unloaded) return;
@@ -282,7 +285,40 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       resolveKernelContext(plugin).tracking.usage.maybeSaveCache(resolveKernelContext(plugin).tracking.usageCacheFile);
     }
     const externalChanged = await resolveKernelContext(plugin).tracking.refreshExternalState?.().catch(() => {});
-    resolveKernelContext(plugin).ui.refreshUI();
+    const nowMs = Date.now();
+    let hasRunningSessionOrJob = false;
+    for (const job of Object.values(resolveKernelContext(plugin).delegation?.jobs || {})) {
+      if (job && ["starting", "running", "needs-approval"].includes(job.state)) {
+        hasRunningSessionOrJob = true;
+        break;
+      }
+    }
+    if (!hasRunningSessionOrJob && trackingUsage?.meta instanceof Map) {
+      const runCutoff = nowMs - 20 * 60000;
+      for (const m of trackingUsage.meta.values()) {
+        if (m && ["run", "running", "starting", "busy"].includes(m.state) && (m.lastAt || 0) >= runCutoff) {
+          hasRunningSessionOrJob = true;
+          break;
+        }
+      }
+    }
+    const ui = resolveKernelContext(plugin).ui;
+    const prevHadRunning = Boolean(ui._hadRunningSessionOrJob);
+    ui._hadRunningSessionOrJob = hasRunningSessionOrJob;
+    if (
+      manual
+      || force
+      || cutoffChanged
+      || touched.size > 0
+      || externalChanged
+      || deltaChanged
+      || hasRunningSessionOrJob
+      || prevHadRunning
+      || !ui._painted
+    ) {
+      ui._painted = true;
+      ui.refreshUI();
+    }
     if (manual || touched.size || externalChanged || cutoffChanged) resolveKernelContext(plugin).tracking.notifySpiral?.();
     if (!manual) resolveKernelContext(plugin).journal.journalSync.run().catch((e) => console.error("[agent-deck] journal sync", e));
     if (!scoped || touched.size > 0) syncBtwFeedToVault(plugin, { force: Boolean(manual) }).catch((e) => console.warn("[agent-deck] btw feed sync:", e?.message || e));

@@ -27,7 +27,7 @@ function stateChip(s) {
   return null;
 }
 
-export function createAgentCard(view, parent, id, today, mode = "grid") {
+export function createAgentCard(view, parent, id, today, mode = "grid", ctx = null) {
   const card = parent.createDiv({ cls: `ad-agentcard ad-agentcard--${mode}` });
   card.dataset.agent = id;
   const p = view.plugin;
@@ -78,19 +78,22 @@ export function createAgentCard(view, parent, id, today, mode = "grid") {
       p.delegateDrop(id, p.readItemDrag(e), card, { cli: m.cli, explicitAgent: true });
     });
   }
-  updateAgentCard(view, card, id, today, mode);
+  updateAgentCard(view, card, id, today, mode, ctx);
   return card;
 }
 
-export function updateAgentCard(view, card, id, today, mode = "grid") {
+export function updateAgentCard(view, card, id, today, mode = "grid", ctx = null) {
   const p = view.plugin;
   const a = AGENTS[id];
   const enabled = p.agentEnabled(id);
   const primary = p.isPrimary(id);
-  const pinned = view.agentLayout().pinned.includes(id);
+  const pinned = ctx?.pinnedSet ? ctx.pinnedSet.has(id) : view.agentLayout().pinned.includes(id);
   const by = (today && today.by && today.by[id]) || null;
   const hostFilter = view.hostFilter || "all";
-  const live = p.liveSessions({ hours: 24 }).filter((x) => x.agent === id && matchesHostFilter(x, hostFilter));
+  const agentLive = ctx?.liveByAgent
+    ? (ctx.liveByAgent.get(id) || [])
+    : p.liveSessions({ hours: 24 }).filter((x) => x.agent === id);
+  const live = agentLive.filter((x) => matchesHostFilter(x, hostFilter));
   const running = live.filter((x) => ["run", "starting", "running", "busy"].includes(x.state)).length;
   const current = mode === "list"
     ? live.find((session) => ["run", "starting", "running", "busy", "wait", "needs-approval"].includes(session.state))
@@ -258,6 +261,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   const hasConversation = !isPending && AGENT_ORDER.includes(s.agent);
   const live = ["run", "starting", "running"].includes(s.state);
   const wait = ["wait", "quiet", "needs-approval"].includes(s.state);
+  const settled = !live && !wait && !["error", "limit", "queued"].includes(s.state);
   const prog = p.sessionProgressText ? p.sessionProgressText(s, s.job) : "";
   const subs = p.usage?.subsOf ? p.usage.subsOf(s.sid).filter((r) => r.state !== "done" && r.state !== "fail" && r.state !== "error" && Date.now() - (r.at || r.start || 0) < 5 * 60e3) : [];
   const ago = timeAgo(s.lastAt);
@@ -279,6 +283,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   patchClass(card, "is-child", depth > 0);
   patchClass(card, "is-live", live);
   patchClass(card, "is-wait", wait);
+  patchClass(card, "is-settled", settled);
   patchClass(card, "has-conversation", hasConversation);
   patchClass(card, "has-x", compact);
   patchStyleVar(card, "--ad-agent", a.color);
@@ -374,10 +379,15 @@ export function fillNowProjectGroup(view, card, g, collapsed) {
   if (g.counts.running) badges.createSpan({ cls: "ad-projbadge is-live", text: t("{n} 在跑", { n: g.counts.running }) });
   if (g.counts.waiting) badges.createSpan({ cls: "ad-projbadge is-wait", text: t("{n} 等你", { n: g.counts.waiting }) });
   if (g.counts.error || g.counts.limit) badges.createSpan({ cls: "ad-projbadge is-error", text: t("{n} 异常", { n: g.counts.error + g.counts.limit }) });
-  toggle.onclick = () => {
+  const toggleHandler = () => {
     if (view.collapsedNowProjects.has(g.id)) view.collapsedNowProjects.delete(g.id);
     else view.collapsedNowProjects.add(g.id);
     view.render();
+  };
+  toggle.onclick = toggleHandler;
+  head.onclick = (e) => {
+    if (e?.target?.closest?.("button, a, input, select")) return;
+    toggleHandler();
   };
   const actions = head.createDiv({ cls: "ad-projgroup__actions" });
   if (!g.isStandalone && !g.remoteHost && g.cwds[0] && p.openProjectFolder) {
@@ -497,10 +507,21 @@ export function fillProjectFolderCard(view, card, folder, {
   priority = "",
   pinned = false,
   remark = "",
+  goals = "",
+  nonGoals = "",
+  ruleFile = "",
+  ruleSummary = "",
+  refCount = 0,
+  boardLinked = false,
+  boardLocked = false,
+  activityClass = "",
+  selected = false,
   onToggle = null,
   onShowMore = null,
   onSyncMirrors = null,
   onOpenTasks = null,
+  onOpenAttention = null,
+  onCyclePriority = null,
   onOpenNote = null,
   onBindNote = null,
   onProjectRoute = null,
@@ -520,10 +541,22 @@ export function fillProjectFolderCard(view, card, folder, {
   patchClass(card, "is-collapsed", collapsed);
   patchClass(card, "is-open", !collapsed);
   patchClass(card, "has-attention", Boolean(folder.counts.attention));
+  patchClass(card, "is-attention", activityClass === "is-attention");
+  patchClass(card, "is-active", activityClass === "is-active");
+  patchClass(card, "is-quiet", activityClass === "is-quiet");
+  patchClass(card, "is-selected-bar", Boolean(selected));
+  patchClass(card, "is-board-linked", Boolean(boardLinked));
+  patchClass(card, "is-board-locked", Boolean(boardLocked));
   card.dataset.project = folder.id;
 
   const head = card._head || (card._head = card.createDiv({ cls: "ad-projgroup__head" }));
   head.empty();
+  head.onclick = onToggle
+    ? (e) => {
+      if (e?.target?.closest?.("button, a, input, select, .ad-projfolder__grip")) return;
+      onToggle();
+    }
+    : null;
   const displayName = projectGroupDisplayName(folder, p.settings);
   if (onDragStart) {
     const grip = head.createSpan({
@@ -537,18 +570,45 @@ export function fillProjectFolderCard(view, card, folder, {
   const toggle = head.createEl("button", {
     cls: "ad-projgroup__toggle", attr: { type: "button", title: folder.cwd || displayName, "aria-expanded": String(!collapsed) },
   });
-  toggle.createSpan({ cls: "ad-projgroup__chev", text: collapsed ? "▸" : "▾" });
+  if (!boardLocked) toggle.createSpan({ cls: "ad-projgroup__chev", text: collapsed ? "▸" : "▾" });
   const ico = toggle.createSpan({ cls: "ad-projfolder__ico" });
   setLucide(ico, collapsed ? "folder" : "folder-open");
   toggle.createSpan({ cls: "ad-projgroup__name", text: displayName });
   if (pinned) setLucide(toggle.createSpan({ cls: "ad-projfolder__ico is-pinned", attr: { title: t("已置顶") } }), "pin");
-  if (priority) toggle.createSpan({ cls: "ad-projfolder__priority", text: priority, attr: { title: t("优先级 {level}", { level: priority }) } });
-  const badges = toggle.createSpan({ cls: "ad-projgroup__badges" });
+  toggle.onclick = onToggle ? () => onToggle() : null;
+
+  if (onCyclePriority) {
+    const prioBtn = head.createEl("button", {
+      cls: `ad-projfolder__priority${priority ? "" : " is-empty"}`,
+      text: priority || "·",
+      attr: {
+        type: "button",
+        title: priority ? t("优先级 {level}（点击切换）", { level: priority }) : t("设置优先级"),
+      },
+    });
+    if (priority) prioBtn.dataset.prio = priority.toLowerCase();
+    prioBtn.onclick = (e) => { e.stopPropagation(); onCyclePriority(); };
+  } else if (priority) {
+    const prioEl = head.createSpan({ cls: "ad-projfolder__priority", text: priority, attr: { title: t("优先级 {level}", { level: priority }) } });
+    prioEl.dataset.prio = priority.toLowerCase();
+  }
+
+  const badges = head.createSpan({ cls: "ad-projgroup__badges" });
   if (folder.counts.running) badges.createSpan({ cls: "ad-projbadge is-live", text: t("{n} 在跑", { n: folder.counts.running }) });
-  if (folder.counts.waiting) badges.createSpan({ cls: "ad-projbadge is-wait", text: t("{n} 等你", { n: folder.counts.waiting }) });
-  if (folder.counts.error || folder.counts.limit) badges.createSpan({ cls: "ad-projbadge is-error", text: t("{n} 异常", { n: folder.counts.error + folder.counts.limit }) });
+  if (folder.counts.waiting) {
+    const waitEl = onOpenAttention
+      ? badges.createEl("button", { cls: "ad-projbadge is-wait is-clickable", text: t("{n} 等你", { n: folder.counts.waiting }), attr: { type: "button", title: t("打开待审批工作台") } })
+      : badges.createSpan({ cls: "ad-projbadge is-wait", text: t("{n} 等你", { n: folder.counts.waiting }) });
+    if (onOpenAttention) waitEl.onclick = (e) => { e.stopPropagation(); onOpenAttention(); };
+  }
+  if (folder.counts.error || folder.counts.limit) {
+    const errText = t("{n} 异常", { n: folder.counts.error + folder.counts.limit });
+    const errEl = onOpenAttention
+      ? badges.createEl("button", { cls: "ad-projbadge is-error is-clickable", text: errText, attr: { type: "button", title: t("打开待审批工作台") } })
+      : badges.createSpan({ cls: "ad-projbadge is-error", text: errText });
+    if (onOpenAttention) errEl.onclick = (e) => { e.stopPropagation(); onOpenAttention(); };
+  }
   badges.createSpan({ cls: "ad-projfolder__count", text: String(folder.totalCount) });
-  toggle.onclick = () => onToggle?.();
 
   const actions = head.createDiv({ cls: "ad-projgroup__actions" });
   if (onOpenTasks) {
@@ -592,7 +652,7 @@ export function fillProjectFolderCard(view, card, folder, {
     moreBtn.onclick = (e) => {
       e.stopPropagation();
       const menu = new Menu();
-      if (onEditRemark) menu.addItem((it) => it.setTitle(remark ? t("编辑备注") : t("添加备注")).setIcon("sticky-note").onClick(onEditRemark));
+      if (onEditRemark) menu.addItem((it) => it.setTitle(t("编辑项目规则")).setIcon("file-code").onClick(onEditRemark));
       if (onPin) {
         menu.addItem((it) => it.setTitle(pinned ? t("取消置顶") : t("置顶项目")).setIcon(pinned ? "pin-off" : "pin").onClick(onPin));
         const addPriorities = (target) => {
@@ -634,13 +694,19 @@ export function fillProjectFolderCard(view, card, folder, {
     };
   }
 
-  if (remark) {
+  const previewText = goals
+    ? `🎯 ${goals}`
+    : (ruleSummary ? `${ruleFile ? `${ruleFile} · ` : ""}${ruleSummary}` : remark);
+  const fullMetaTip = [goals && `Goals: ${goals}`, nonGoals && `Non-Goals: ${nonGoals}`, ruleSummary && `${ruleFile || t("规则")}: ${ruleSummary}`, remark].filter(Boolean).join("\n");
+  if (previewText || refCount > 0) {
     if (!card._remark) {
       card._remark = card.createDiv({ cls: "ad-projfolder__remark" });
       if (card._body) card.insertBefore(card._remark, card._body);
     }
-    card._remark.textContent = remark;
-    card._remark.setAttribute("title", remark);
+    card._remark.empty?.();
+    if (previewText) card._remark.createSpan({ text: previewText });
+    if (refCount > 0) card._remark.createSpan({ cls: "ad-projfolder__refs", text: `📎 ${refCount}` });
+    card._remark.setAttribute?.("title", fullMetaTip || previewText);
   } else if (card._remark) {
     card._remark.remove();
     card._remark = null;

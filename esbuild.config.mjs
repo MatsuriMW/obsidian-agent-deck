@@ -94,7 +94,7 @@ function embedRuntimeMemoryScripts(build) {
       for (const input of Object.keys(metafile.inputs)) watchFiles.add(path.resolve(input));
       return file.text;
     });
-    const payload = gzipSync(JSON.stringify(texts)).toString("base64");
+    const payload = gzipSync(JSON.stringify(texts), { level: 9 }).toString("base64");
     return { contents: `export default ${JSON.stringify(payload)};`, watchFiles: [...watchFiles] };
   });
 }

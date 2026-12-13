@@ -7,6 +7,7 @@ import { Component, MarkdownRenderer, Menu } from "obsidian";
 import { AGENTS } from "./constants.js";
 import { t } from "./i18n.js";
 import { folderExists } from "./project-folders.js";
+import { enableMenuSafeTriangle } from "./ui-primitives.js";
 import { recordRuns, trackedBlockIds } from "./ai-records.js";
 import {
   extractTaskBoardGroups,
@@ -308,6 +309,8 @@ class TaskBoardWidget extends WidgetType {
     if (!selected.length) return;
     const editable = selected.filter((item) => !item.isMirror);
     const menu = new Menu();
+    menu.setUseNativeMenu?.(false);
+    enableMenuSafeTriangle(menu);
     menu.addItem((item) => item.setTitle(t("已选 {n} 张", { n: selected.length })).setDisabled(true));
     menu.addSeparator();
     const singleMirror = selected.length === 1 && selected[0].isMirror ? selected[0] : null;
@@ -585,7 +588,7 @@ function resolveActiveBoardAndBreadcrumbs(rootGroup, allGroups, pref) {
 }
 
 export function taskBoardExtension(plugin, refreshEffect) {
-  const build = (state) => {
+  const build = (state, precomputedGroups = null) => {
     const ranges = [];
     const doc = state.doc;
     const text = doc.toString();
@@ -594,7 +597,7 @@ export function taskBoardExtension(plugin, refreshEffect) {
     const ids = trackedBlockIds(plugin);
     const trigger = mentionTrigger(plugin);
     const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
-    const groups = extractTaskBoardGroups(text, { trackedIds: ids, trigger, fileBoard });
+    const groups = precomputedGroups || extractTaskBoardGroups(text, { trackedIds: ids, trigger, fileBoard });
     const boardLines = new Set();
 
     const mirrorCache = resolveKernelContext(plugin).ui._mirrorBoardCache || null;
@@ -651,11 +654,13 @@ export function taskBoardExtension(plugin, refreshEffect) {
     create: (state) => build(state),
     update(value, tr) {
       let changed = tr.docChanged;
-      const sourcePath = tr.state.field?.(resolveKernelContext(plugin).host.editorInfoField, false)?.file?.path || "";
-      const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
-      const groups = changed || tr.effects.some((e) => e.is(setTaskBoardEffect))
-        ? extractTaskBoardGroups(tr.state.doc.toString(), { trackedIds: trackedBlockIds(plugin), trigger: mentionTrigger(plugin), fileBoard })
-        : null;
+      const hasBoardEffect = tr.effects.some((e) => e.is(setTaskBoardEffect));
+      let groups = null;
+      if (hasBoardEffect) {
+        const sourcePath = tr.state.field?.(resolveKernelContext(plugin).host.editorInfoField, false)?.file?.path || "";
+        const fileBoard = Boolean(sourcePath && resolveKernelContext(plugin).host.settings?.taskBoardFiles?.[sourcePath]);
+        groups = extractTaskBoardGroups(tr.state.doc.toString(), { trackedIds: trackedBlockIds(plugin), trigger: mentionTrigger(plugin), fileBoard });
+      }
       for (const e of tr.effects) {
         if (e.is(setTaskBoardEffect)) {
           const group = groups?.find((g) => g.key === e.value.key || g.stableKey === e.value.key);
@@ -668,7 +673,7 @@ export function taskBoardExtension(plugin, refreshEffect) {
         }
         if (refreshEffect && e.is(refreshEffect)) changed = true;
       }
-      return changed ? build(tr.state) : value;
+      return changed ? build(tr.state, groups) : value;
     },
     provide: (f) => [
       EditorView.decorations.from(f, (v) => v.decorations),

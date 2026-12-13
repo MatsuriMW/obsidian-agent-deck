@@ -8,8 +8,13 @@ import {
   classifyProjectBoardColumn,
   collectProjectTasks,
   enrichProjectBoardTasks,
+  formatEstimateMinutes,
+  parseInlineEstimateMinutes,
   parseProjectTaskSource,
   resolveProjectLogFolder,
+  rewriteTaskLineEstimate,
+  rewriteTaskLinePriority,
+  rewriteTaskLineTitle,
 } from "../src/project-task-model.js";
 
 const projects = { Alpha: ["alpha"], Beta: ["beta"], Both: ["alpha", "beta"] };
@@ -276,7 +281,7 @@ test("enrichProjectBoardTasks separates live session state, deduplicates seenSid
   assert.equal(ext[0].column, "review");
 });
 
-test("appendProjectTodoToText inserts under heading when present or appends cleanly", () => {
+test("appendProjectTodoToText inserts under heading when present, supports custom statuses, and binds session links", () => {
   const withHeading = "# Alpha\n\n## 任务看板\n- TODO Existing\n\n## 备忘\n- note\n";
   const res1 = appendProjectTodoToText(withHeading, "New task");
   assert.ok(res1.includes("- TODO Existing\n- TODO New task\n\n## 备忘"));
@@ -284,6 +289,13 @@ test("appendProjectTodoToText inserts under heading when present or appends clea
   const withoutHeading = "# Alpha\n\nSome overview.\n";
   const res2 = appendProjectTodoToText(withoutHeading, "New task");
   assert.ok(res2.endsWith("- TODO New task\n"));
+
+  const promoted = appendProjectTodoToText(withHeading, "Session title", {
+    keyword: "PAUSED",
+    agent: "codex",
+    sid: "11111111-2222-4333-8444-555555555599",
+  });
+  assert.ok(promoted.includes("- PAUSED Session title\n  - 🔗 [Codex：Session title](codex://threads/11111111-2222-4333-8444-555555555599)\n\n## 备忘"));
 });
 
 test("recordLines captures conclusions, Q&A, and handwritten notes while excluding nested tasks and session links", () => {
@@ -330,4 +342,29 @@ test("resolveProjectLogFolder, buildProjectLogNoteTemplate, and appendProjectLog
   assert.ok(r1.text.includes("- [[MemoryOS/日志/2026-12-09 梳理|2026-12-09 梳理]]：状态同步"));
   const r2 = appendProjectLogIndexEntry(r1.text, { logPath: "MemoryOS/日志/2026-12-09 梳理.md" });
   assert.equal(r2.changed, false);
+});
+
+test("inline estimate parsing and line rewriters preserve block IDs and track parentLine/titleMarkdown", () => {
+  assert.equal(parseInlineEstimateMinutes("- TODO Fix bug ~30m ^ad-1"), 30);
+  assert.equal(parseInlineEstimateMinutes("- TODO Refactor ~1.5h"), 90);
+  assert.equal(parseInlineEstimateMinutes("- TODO Build ~1h20m"), 80);
+  assert.equal(parseInlineEstimateMinutes("- TODO 预计 45分钟"), 45);
+  assert.equal(parseInlineEstimateMinutes("- TODO Watch `~15m` in code"), null);
+  assert.equal(formatEstimateMinutes(30), "30m");
+  assert.equal(formatEstimateMinutes(90), "1.5h");
+  assert.equal(formatEstimateMinutes(120), "2h");
+
+  assert.equal(rewriteTaskLineEstimate("- TODO Ship release ^b1", 45), "- TODO Ship release ~45m ^b1");
+  assert.equal(rewriteTaskLineEstimate("- TODO Ship release ~30m ^b1", 0), "- TODO Ship release ^b1");
+  assert.equal(rewriteTaskLinePriority("- TODO Ship release ^b1", "A"), "- TODO [#A] Ship release ^b1");
+  assert.equal(rewriteTaskLinePriority("- TODO [#A] Ship release ^b1", ""), "- TODO Ship release ^b1");
+  assert.equal(rewriteTaskLineTitle("- TODO [#A] Old title @codex ~30m ^b1", "New title"), "- TODO [#A] New title @codex ~30m ^b1");
+
+  const parsed = parse("- TODO Parent **task** ~1h ^p1\n  - TODO Child item ~20m ^c1\n", "Daily/2026-12-13.md", { defaultProjects: ["alpha"] }).tasks;
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].titleMarkdown, "Parent **task** ~1h");
+  assert.equal(parsed[0].estimateMinutes, 60);
+  assert.equal(parsed[0].parentLine, -1);
+  assert.equal(parsed[1].parentLine, 0);
+  assert.equal(parsed[1].estimateMinutes, 20);
 });

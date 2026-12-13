@@ -297,11 +297,12 @@ export function workspaceLabelFor(plugin, session) {
   return proj ? `${proj} · ${rawCwd}` : rawCwd;
 }
 
-export function openFollowUp(plugin, session, { path = "", line: _line = -1, blockId = "", title = "" } = {}) {
+export function openFollowUp(plugin, session, { path = "", line: _line = -1, blockId = "", title = "", initialPrompt = "" } = {}) {
   new FollowUpModal(resolveKernelContext(plugin).host.app, {
     session,
     title,
     workspace: resolveKernelContext(plugin).delegation.workspaceLabelFor(session),
+    initialPrompt,
     onSubmit: async (prompt) => {
       const target = {
         ...session,

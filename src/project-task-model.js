@@ -6,11 +6,11 @@ import {
   LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
   stripInlineCodeSpans, extractWikilinkRefs, parseMirrorRef,
 } from "./outline.js";
-import { kwLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
+import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
 import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { CHILD_GROUP } from "./journal-child-executions.js";
-import { detectEol, normalizeEol, restoreEol, sameFolder } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol, sameFolder, sanitizeFilename } from "./platform.js";
 import { projectKey } from "./project-folders.js";
 import { normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
@@ -50,6 +50,71 @@ function mirrorAt(raw) {
   const line = stripBlockId(raw).trimEnd();
   // The native mirror grammar also applies to a standalone block embed in a project note.
   return parseMirrorRef(LIST_RE.test(line) ? line : `- ${line.trimStart()}`);
+}
+
+export function parseInlineEstimateMinutes(raw = "") {
+  const masked = stripInlineCodeSpans(String(raw || "")).replace(/\[\[[^\]]+\]\]/g, "");
+  const hm = /(?:^|\s)(?:~|预计\s*)(\d+)\s*h\s*(\d+)\s*m(?=\s|$)/i.exec(masked);
+  if (hm) return Number(hm[1]) * 60 + Number(hm[2]);
+  const hrs = /(?:^|\s)(?:~(\d+(?:\.\d+)?)\s*h|预计\s*(\d+(?:\.\d+)?)\s*(?:h|小时))(?=\s|$)/i.exec(masked);
+  if (hrs) {
+    const v = Number(hrs[1] || hrs[2]);
+    if (Number.isFinite(v) && v > 0) return Math.round(v * 60);
+  }
+  const mins = /(?:^|\s)(?:~(\d+)\s*m(?:in)?|预计\s*(\d+)\s*(?:m|min|分钟))(?=\s|$)/i.exec(masked);
+  if (mins) {
+    const v = Number(mins[1] || mins[2]);
+    if (Number.isFinite(v) && v > 0) return v;
+  }
+  return null;
+}
+
+export function formatEstimateMinutes(mins) {
+  const n = Math.round(Number(mins) || 0);
+  if (!(n > 0)) return "";
+  if (n >= 60 && n % 60 === 0) return `${n / 60}h`;
+  if (n > 60 && n % 30 === 0) return `${(n / 60).toFixed(1).replace(/\.0$/, "")}h`;
+  if (n >= 60) return `${Math.floor(n / 60)}h${n % 60}m`;
+  return `${n}m`;
+}
+
+function splitLineTail(raw = "") {
+  const s = String(raw || "");
+  const bid = blockIdOf(s);
+  const core = stripBlockId(s).trimEnd();
+  return { core, bid };
+}
+
+export function rewriteTaskLineEstimate(raw, minutes) {
+  const { core, bid } = splitLineTail(raw);
+  const cleaned = core
+    .replace(/\s+(?:~(?:\d+h\s*\d+m|\d+(?:\.\d+)?[hm](?:in)?)|预计\s*\d+(?:\.\d+)?\s*(?:h|小时|m|min|分钟))(?=\s|$)/gi, "")
+    .trimEnd();
+  const est = Number(minutes) > 0 ? ` ~${formatEstimateMinutes(minutes)}` : "";
+  return `${cleaned}${est}${bid ? ` ^${bid}` : ""}`;
+}
+
+export function rewriteTaskLinePriority(raw, level = "") {
+  const { core, bid } = splitLineTail(raw);
+  const norm = ["A", "B", "C"].includes(String(level || "").toUpperCase()) ? String(level).toUpperCase() : "";
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Za-z][A-Za-z0-9_-]*\s+)?)([\s\S]*)$/.exec(core);
+  if (!m) return String(raw || "");
+  const body = m[2].replace(/^(?:\[#[ABC]\]|P[0-3])\s+/i, "");
+  const prioPrefix = norm ? `[#${norm}] ` : "";
+  return `${m[1]}${prioPrefix}${body}${bid ? ` ^${bid}` : ""}`.trimEnd();
+}
+
+export function rewriteTaskLineTitle(raw, nextTitle = "") {
+  const { core, bid } = splitLineTail(raw);
+  const cleanNext = String(nextTitle || "").replace(/\r?\n/g, " ").trim();
+  if (!cleanNext) return String(raw || "");
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX/-]\]\s+)?(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:[A-Za-z][A-Za-z0-9_-]*\s+)?(?:\[#[ABC]\]\s+)?)([\s\S]*)$/.exec(core);
+  if (!m) return String(raw || "");
+  const estMatch = /(\s+~(?:\d+h\s*\d+m|\d+(?:\.\d+)?[hm](?:in)?))(?=\s|$)/i.exec(m[2]);
+  const keepEst = estMatch && !/~(?:\d+h\s*\d+m|\d+(?:\.\d+)?[hm](?:in)?)/i.test(cleanNext) ? estMatch[1] : "";
+  const agentMatch = /(\s+@[A-Za-z0-9_-]+)(?=\s|$)/.exec(m[2]);
+  const keepAgent = agentMatch && !/@[A-Za-z0-9_-]+/.test(cleanNext) ? agentMatch[1] : "";
+  return `${m[1]}${cleanNext}${keepAgent}${keepEst}${bid ? ` ^${bid}` : ""}`.trimEnd();
 }
 
 export function classifyProjectBoardColumn(kw = "", state = "") {
@@ -165,15 +230,18 @@ export function parseProjectTaskSource(text, {
       if (conclusion) parent.excerpt = conclusion;
       if (QUESTION_RE.test(visible)) {
         parent.hasPendingQuestion = true;
+        parent.pendingQuestionId = blockIdOf(visible) || "";
         parent.pendingQuestion = stripBlockId(visible).replace(/^\s*[-*+]\s+❓\s*(?:第\d+轮|Round\s+\d+)?[：:]?\s*/i, "").trim();
       } else if (ANSWER_SUBLINE_RE.test(visible)) {
         const rest = visible.replace(/^\s*[-*+]\s+✍️\s*(?:答|Answer)?[：:]?\s*/i, "").replace(/\s+\^[A-Za-z0-9-]+\s*$/, "").trim();
         if (rest) {
           parent.hasPendingQuestion = false;
+          parent.pendingQuestionId = "";
           parent.pendingQuestion = "";
         }
       } else if (RESULT_RE.test(visible) && parent.hasPendingQuestion) {
         parent.hasPendingQuestion = false;
+        parent.pendingQuestionId = "";
         parent.pendingQuestion = "";
       }
     }
@@ -190,12 +258,19 @@ export function parseProjectTaskSource(text, {
     let task = null;
     if (parsed?.kw && !isRecord) {
       const blockId = parsed.blockId || "";
+      const visibleNoId = stripBlockId(visible);
+      const prioMatch = /\[#([ABC])\]|\b(P[0-3])\b/i.exec(visibleNoId);
+      const priority = prioMatch ? (prioMatch[1] || prioMatch[2] || "").toUpperCase() : "";
+      const titleMarkdown = stripBlockId(parsed.body).trim();
+      const estimateMinutes = parseInlineEstimateMinutes(visibleNoId);
       task = {
         key: identity(sourcePath, blockId || `line:${line}`), sourcePath, line, raw, blockId,
-        title: cleanBoardCardTitle(parsed.body) || parsed.body, kw: parsed.kw,
+        title: cleanBoardCardTitle(parsed.body) || parsed.body, titleMarkdown, kw: parsed.kw,
         column: classifyProjectBoardColumn(parsed.kw), projects: [...effectiveProjects],
-        parentTitle: parent?.title || "", agent: "", sid: "", sids: [],
-        excerpt: "", recordLines: [], hasAiRecord: false, hasPendingQuestion: false, pendingQuestion: "",
+        parentTitle: parent?.title || "", parentLine: Number.isInteger(parent?.line) ? parent.line : -1,
+        estimateMinutes, agent: "", sid: "", sids: [],
+        excerpt: "", recordLines: [], hasAiRecord: false,
+        hasPendingQuestion: false, pendingQuestionId: "", pendingQuestion: "", priority,
       };
       tasks.push(task);
     } else if (!isRecord) {
@@ -424,7 +499,9 @@ export function buildExternalSessionCards({
       recordLines,
       hasAiRecord: recordLines.length > 0,
       hasPendingQuestion: isWaitingSession(s, now) && s.state === "needs-approval",
+      pendingQuestionId: "",
       pendingQuestion: "",
+      priority: "",
       sortTs: Number(s.lastAt) || 0,
     });
   }
@@ -466,16 +543,69 @@ function insertLineUnderHeadingOrEnd(text, entryLine, headingNames = [], fallbac
   return restoreEol(norm.endsWith("\n") || !norm ? `${(fallbackHeading ? next : legacy)}\n` : (fallbackHeading ? next : legacy), eol);
 }
 
-export function appendProjectTodoToText(text, title, { headingNames = ["任务看板", "Tasks", "待办", "TODO"] } = {}) {
+export function formatProjectTodoLine(title, { keyword = "TODO", agent = "" } = {}) {
   const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim();
-  if (!cleanTitle) return String(text || "");
-  return insertLineUnderHeadingOrEnd(text, `- TODO ${cleanTitle}`, headingNames);
+  if (!cleanTitle) return "";
+  const rawKw = String(keyword || "").trim();
+  const kw = rawKw === "todo4AI" ? "todo4AI" : (/^[A-Z][A-Z0-9_-]*$/.test(rawKw) ? rawKw : "TODO");
+  const cleanAgent = String(agent || "").trim().replace(/^@+/, "");
+  const suffix = cleanAgent && !new RegExp(`@${cleanAgent}\\b`, "i").test(cleanTitle) ? ` @${cleanAgent}` : "";
+  return `- ${kw} ${cleanTitle}${suffix}`;
 }
 
-function safeVaultRelPath(raw = "") {
+/** Build one Markdown task line plus an optional bound session link child line. */
+export function formatProjectTodoLines(title, { keyword = "TODO", agent = "", sid = "", linkTitle = "" } = {}) {
+  const cleanTitle = String(title || "").replace(/\r?\n/g, " ").trim();
+  if (!cleanTitle) return [];
+  const entryLine = formatProjectTodoLine(cleanTitle, { keyword, agent: sid ? "" : agent });
+  if (!entryLine) return [];
+  if (sid && agent) {
+    return [entryLine, linkLine("  ", agent, linkTitle || cleanTitle, sid)];
+  }
+  return [entryLine];
+}
+
+export function appendProjectTodoToText(text, title, {
+  headingNames = ["任务看板", "Tasks", "To do", "待办", "待辦", "TODO"],
+  keyword = "TODO",
+  agent = "",
+  sid = "",
+  linkTitle = "",
+} = {}) {
+  const todoLines = formatProjectTodoLines(title, { keyword, agent, sid, linkTitle });
+  if (!todoLines.length) return String(text || "");
+  return insertLineUnderHeadingOrEnd(text, todoLines.join("\n"), headingNames);
+}
+
+export function safeVaultRelPath(raw = "") {
   const parts = String(raw || "").replace(/\\/g, "/").trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   if (!parts.length || parts.some((p) => p === "." || p === "..")) return "";
   return parts.join("/");
+}
+
+/** Build default vault-relative path for a newly created project note. */
+export function defaultProjectNotePath(project, { defaultFolder = "" } = {}) {
+  const stem = sanitizeFilename(project?.name || "Project", { fallback: "Project" });
+  const folder = safeVaultRelPath(defaultFolder);
+  return folder ? `${folder}/${stem}.md` : `${stem}.md`;
+}
+
+/** Build native Markdown template for a top-level project note. */
+export function buildProjectNoteTemplate({ projectName = "", cwd = "" } = {}) {
+  const cleanName = String(projectName || "").replace(/"/g, '\\"').replace(/\r?\n/g, " ").trim() || "Project";
+  const cleanCwd = String(cwd || "").replace(/"/g, '\\"').replace(/\r?\n/g, " ").trim();
+  return [
+    "---",
+    "type: project",
+    `project-name: "${cleanName}"`,
+    ...(cleanCwd ? [`project-folder: "${cleanCwd}"`] : []),
+    "---",
+    "",
+    `# ${String(projectName || cleanName).replace(/\r?\n/g, " ").trim()}`,
+    "",
+    `## ${t("待办")}`,
+    "",
+  ].join("\n");
 }
 
 /** Resolve the vault-relative subfolder used to store dated project梳理/log notes. */

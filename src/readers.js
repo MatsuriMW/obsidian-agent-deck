@@ -80,6 +80,7 @@ import {
   serializeUsageCache,
 } from "./usage-cache.js";
 import {
+  buildLiveForSids,
   buildLiveSessions,
   buildRecentSessions,
   resolveParentInfo,
@@ -234,11 +235,13 @@ export class AgentUsage {
     this.customTitles.clear();
     this.codexIndexStamp = "";
     this.codexGlobalStamp = "";
+    this._codexTitlesApplied = false;
     this._codexGlobalTitles.clear();
     this._codexGlobalSqliteTitles.clear();
     this._codexIndexTitles.clear();
     this._codexDbTitles.clear();
     this._agyAnnCache?.clear();
+    this._sqliteDbStamps?.clear?.();
     this._dbAt = 0;
   }
 
@@ -398,6 +401,7 @@ export class AgentUsage {
       for (const d of fc.days?.keys?.() || []) this._invalidatedDays.add(d);
       this.files.delete(p);
     }
+    this._sqliteDbStamps?.clear?.();
     this.dirty = true;
   }
 
@@ -499,20 +503,34 @@ export class AgentUsage {
             if (m) claudeProjectDirs.add(normDir(m[1]));
           }
         }
+        const drvStream = getDriver(agent)?.stream;
+        let sqliteSidSet = null;
+        if (drvStream?.dedupeSqliteSid) {
+          sqliteSidSet = new Set();
+          for (const k of this.files.keys()) {
+            const hashAt = k.lastIndexOf("#");
+            if (hashAt >= 0) sqliteSidSet.add(k.slice(hashAt + 1));
+          }
+        }
+        const statList = new Array(files.length);
+        for (let off = 0; off < files.length; off += 16) {
+          const batch = files.slice(off, off + 16);
+          const stats = await Promise.all(batch.map((fp) => fsp.stat(fp).catch(() => null)));
+          for (let j = 0; j < stats.length; j++) statList[off + j] = stats[j];
+        }
         for (const [index, p] of files.entries()) {
           onProgress?.({ agent, phase: "files", done: index, total: files.length });
           if (claudeProjectDirs && path.basename(p).toLowerCase() === "audit.jsonl") {
             const dirKey = path.dirname(p).replace(/\\/g, "/");
             if (claudeProjectDirs.has(process.platform === "win32" ? dirKey.toLowerCase() : dirKey)) continue;
           }
-          const drvStream = getDriver(agent)?.stream;
-          if (drvStream?.dedupeSqliteSid) {
+          if (sqliteSidSet) {
             const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
             const baseSid = (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
-            if ([...this.files.keys()].some((k) => k.endsWith(`#${baseSid}`))) continue;
+            if (sqliteSidSet.has(baseSid)) continue;
           }
-          let st;
-          try { st = await fsp.stat(p); } catch { continue; }
+          const st = statList[index];
+          if (!st) continue;
           if (agent === "claude") claudePaths?.add(p);
           const fc = this.files.get(p);
           if (strictSince && st.mtimeMs < floor) continue;
@@ -749,7 +767,7 @@ export class AgentUsage {
     return v;
   }
 
-  noteClientTitle(sid, title, { fc = null, custom = false } = {}) {
+  noteClientTitle(sid, title, { fc = null, custom = false, filesBySid = null } = {}) {
     const clean = String(title || "").replace(/\s+/g, " ").trim().slice(0, 120);
     if (!sid || !clean) return;
     if (!custom && isPlaceholderClientTitle(clean)) return;
@@ -771,7 +789,9 @@ export class AgentUsage {
       if (custom) m.customTitle = true;
       if (prev !== clean) this.dirty = true;
     }
-    for (const f of this.files.values()) {
+    if (!filesBySid && prev === clean && (!m || (m.title === clean && m.clientTitle))) return;
+    const targets = filesBySid ? (filesBySid.get(sid) || []) : this.files.values();
+    for (const f of targets) {
       if (f?.sid === sid || f?.lives?.has?.(sid)) f.titles?.set(sid, clean);
       if (f?.live && f.live.sid === sid) f.live.title = clean;
       const lv = f?.lives?.get(sid);
@@ -1142,6 +1162,7 @@ export class AgentUsage {
       }
     }
     if (removed > 0 || days.size > 0) this.dirty = true;
+    this._sqliteDbStamps?.clear?.();
     return { removed, days: [...days].sort() };
   }
 
@@ -1149,5 +1170,6 @@ export class AgentUsage {
   summary(key) { return summarizeDay(this, key); }
   day(key) { return this.summary(key); }
   liveSessions(opts) { return buildLiveSessions(this, opts); }
+  liveForSids(sids, opts) { return buildLiveForSids(this, sids, opts); }
   sessions(opts) { return buildRecentSessions(this, opts); }
 }

@@ -214,28 +214,67 @@ export function lineMap(plugin, path, doc) {
       linkByLine.set(i, entry);
       links.push(entry);
     }
-    cached = { doc, lines, links, linkByLine, blockIds, refs };
+    const linksByParent = new Map();
+    for (const link of links) {
+      let arr = linksByParent.get(link.parent);
+      if (!arr) linksByParent.set(link.parent, arr = []);
+      arr.push(link);
+    }
+    cached = { doc, lines, links, linksByParent, linkByLine, blockIds, refs };
     resolveKernelContext(plugin).delegation._lineMaps[path] = cached;
   }
+  if (!cached.links.length && !cached.blockIds.size && !cached.refs.length) {
+    return { doc, lines: cached.lines, sessionByParent: new Map(), progressByRef: new Map(), linkByLine: cached.linkByLine };
+  }
   const sessionByParent = new Map();
+  const { app, settings } = resolveKernelContext(plugin).host;
+  const todayRefs = cached.refs.length && path === journalPath(app, settings) ? cached.refs : [];
+  const refsByBlock = new Map();
+  for (const ref of todayRefs) {
+    let arr = refsByBlock.get(ref.block);
+    if (!arr) refsByBlock.set(ref.block, arr = []);
+    arr.push(ref);
+  }
+  const byDay = (cached.blockIds.size || refsByBlock.size) ? (settings.autoLogState || {}) : null;
+  const tracking = resolveKernelContext(plugin).tracking;
+  const usage = tracking.usage;
   let liveBySid;
-  const liveFor = (sid) => {
-    liveBySid ||= new Map(resolveKernelContext(plugin).tracking.usage.liveSessions({ since: Date.now() - 86400000, limit: 200 }).map(x => [x.sid, x]));
-    return liveBySid.get(sid);
+  let neededSids = null;
+  const ensureLiveBySid = () => {
+    if (liveBySid) return liveBySid;
+    const since = Date.now() - 86400000;
+    if (typeof usage?.liveForSids === "function") {
+      if (!neededSids) {
+        neededSids = new Set();
+        for (const arr of cached.linksByParent.values()) {
+          const last = arr[arr.length - 1];
+          if (last?.sid) neededSids.add(last.sid);
+        }
+        if (byDay) {
+          for (const dayState of Object.values(byDay)) {
+            for (const [sid, rec] of Object.entries(dayState || {})) {
+              if (!rec?.blockId || rec.skip || rec.gone) continue;
+              if (cached.blockIds.has(rec.blockId) || (rec.crossDayLinked && refsByBlock.has(rec.blockId))) {
+                neededSids.add(sid);
+              }
+            }
+          }
+        }
+      }
+      liveBySid = usage.liveForSids(neededSids, { since });
+    } else {
+      liveBySid = new Map(usage.liveSessions({ since, limit: 200 }).map((x) => [x.sid, x]));
+    }
+    return liveBySid;
   };
+  const liveFor = (sid) => ensureLiveBySid().get(sid);
   const jobsBySid = new Map();
   for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) if (!jobsBySid.has(job.sessionId)) jobsBySid.set(job.sessionId, job);
-  const linksByParent = new Map();
-  for (const link of cached.links) {
-    let arr = linksByParent.get(link.parent);
-    if (!arr) linksByParent.set(link.parent, arr = []);
-    arr.push(link);
-  }
   const bind = (line, sid, agent, allLinks = null, target = sessionByParent, extra = null) => {
-    const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid) || resolveKernelContext(plugin).tracking._rescanMeta?.get(sid) || {};
+    const meta = usage.meta.get(sid) || tracking._rescanMeta?.get(sid) || {};
     const live = liveFor(sid);
     const taskLinks = Array.isArray(allLinks) && allLinks.length ? allLinks : [{ sid, agent: agent || live?.agent || meta.agent || "claude" }];
-    const taskMetrics = typeof computeTaskMetrics === "function" ? computeTaskMetrics(taskLinks, resolveKernelContext(plugin).tracking.usage) : null;
+    const taskMetrics = typeof computeTaskMetrics === "function" ? computeTaskMetrics(taskLinks, usage) : null;
     const singleTokens = live?.tokens ?? meta.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
     const tokens = taskMetrics && taskMetrics.sessionCount > 1 ? Math.max(taskMetrics.tokens, singleTokens) : singleTokens;
     const rawSession = {
@@ -249,24 +288,15 @@ export function lineMap(plugin, path, doc) {
       job: jobsBySid.get(sid),
       ...(extra || {}),
     };
-    target.set(line, resolveKernelContext(plugin).tracking.applyExternalState ? resolveKernelContext(plugin).tracking.applyExternalState(rawSession) : rawSession);
+    target.set(line, tracking.applyExternalState ? tracking.applyExternalState(rawSession) : rawSession);
   };
-  for (const [parent, arr] of linksByParent) {
+  for (const [parent, arr] of cached.linksByParent) {
     const last = arr[arr.length - 1];
     bind(parent, last.sid, last.agent, arr);
   }
   // References are read-only. Keep them out of task commands and writeback.
   const progressByRef = new Map();
-  const { app, settings } = resolveKernelContext(plugin).host;
-  const todayRefs = cached.refs.length && path === journalPath(app, settings) ? cached.refs : [];
-  const refsByBlock = new Map();
-  for (const ref of todayRefs) {
-    let arr = refsByBlock.get(ref.block);
-    if (!arr) refsByBlock.set(ref.block, arr = []);
-    arr.push(ref);
-  }
-  if (cached.blockIds.size || refsByBlock.size) {
-    const byDay = resolveKernelContext(plugin).host.settings.autoLogState || {};
+  if (byDay) {
     for (const day of Object.keys(byDay).sort().reverse()) {
       for (const [sid, rec] of Object.entries(byDay[day] || {})) {
         if (!rec?.blockId || rec.skip || rec.gone) continue;
@@ -275,8 +305,7 @@ export function lineMap(plugin, path, doc) {
           const short = J.shortSessionId(sid);
           for (const ref of matchingRefs) {
             if (progressByRef.has(ref.line) || short !== ref.key) continue;
-            const tracking = resolveKernelContext(plugin).tracking;
-            if (!tracking.usage.meta.has(sid) && !tracking._rescanMeta?.has(sid) && !liveFor(sid) && !jobsBySid.has(sid)) continue;
+            if (!usage.meta.has(sid) && !tracking._rescanMeta?.has(sid) && !liveFor(sid) && !jobsBySid.has(sid)) continue;
             bind(ref.line, sid, rec.agent, null, progressByRef, { continuation: true });
           }
         }

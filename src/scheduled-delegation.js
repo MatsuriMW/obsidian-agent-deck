@@ -5,6 +5,7 @@ import { LIST_RE, blockIdOf, ensureBlockId, kwLine, makeBlockId, stripBlockId, u
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { commitNoteIfUnchanged, serializeNote, updateNote } from "./note-updates.js";
 import { frontmatterEnd, ignoredMarkdownLines } from "./outline.js";
+import { compactStringDigest } from "./platform.js";
 import { activeJob, destinations } from "./workflow.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -41,9 +42,19 @@ function canSchedule(ctx, agent) {
   return ctx.tracking.agentEnabled(agent) && destinations(agent).some((option) => option.id === "background");
 }
 
-async function claimAppointments(plugin, file, day, now, enabledAt) {
+async function claimAppointments(plugin, file, day, now, enabledAt, fileCache = null) {
   const ctx = resolveKernelContext(plugin);
   if (isPathExcluded(file.path, ctx.host.settings.delegate?.excludedDirs)) return [];
+  const openView = ctx.host.sourceViewForPath?.(file.path);
+  const editorVal = openView?.editor?.getValue?.();
+  const editorDigest = typeof editorVal === "string" ? compactStringDigest(editorVal) : "";
+  const stamp = file.stat ? `${file.stat.mtime}:${file.stat.size}` : "";
+  if (fileCache && stamp) {
+    const cached = fileCache.get(file.path);
+    if (cached && cached.stamp === stamp && cached.editorDigest === editorDigest && (!cached.hasTodo || now < cached.nextDueAt)) {
+      return [];
+    }
+  }
   return serializeNote(plugin, file.path, async () => {
     const before = await ctx.host.readNote(file.path);
     if (!before || isPrivateFrontmatter(before) || ctx.host.settings.scheduleEnabledAt !== enabledAt) return [];
@@ -53,17 +64,29 @@ async function claimAppointments(plugin, file, day, now, enabledAt) {
     const ignored = ignoredMarkdownLines(lines, bodyStart);
     const claimed = [];
     let changed = false;
+    let hasTodo = false;
+    let hasBlockedDue = false;
+    let nextDueAt = Infinity;
     for (let at = lines.length - 1; at >= bodyStart; at--) {
       if (ignored.has(at)) continue;
       const task = parseScheduledTask(lines[at]);
       if (task?.status !== "TODO") continue;
       const due = new Date(day);
       const dueAt = due.setHours(task.hour, task.minute, 0, 0);
-      if (now < dueAt || dueAt < Math.floor(enabledAt / MINUTE) * MINUTE) continue;
+      if (now < dueAt) {
+        hasTodo = true;
+        if (dueAt < nextDueAt) nextDueAt = dueAt;
+        continue;
+      }
+      if (dueAt < Math.floor(enabledAt / MINUTE) * MINUTE) continue;
       const blockId = blockIdOf(lines[at]);
       const block = blockAt(lines, at);
-      if (hasLink(lines, block) >= 0 || Object.values(ctx.delegation.jobs || {}).some(job =>
-        activeJob(job) && job.path === file.path && (blockId ? job.blockId === blockId : job.lineText === lines[at]))) continue;
+      if (hasLink(lines, block) >= 0) continue;
+      if (Object.values(ctx.delegation.jobs || {}).some(job =>
+        activeJob(job) && job.path === file.path && (blockId ? job.blockId === blockId : job.lineText === lines[at]))) {
+        hasBlockedDue = true;
+        continue;
+      }
       changed = true;
       if (now >= dueAt + MINUTE || due.getHours() !== task.hour || due.getMinutes() !== task.minute) {
         lines[at] = withStatus(lines[at], "PAUSED");
@@ -80,7 +103,15 @@ async function claimAppointments(plugin, file, day, now, enabledAt) {
         claimed.push({ blockId: claim.blockId, line: claim.line, dueAt });
       }
     }
-    if (!changed) return [];
+    if (!changed) {
+      if (fileCache && stamp && !hasBlockedDue) {
+        fileCache.set(file.path, { stamp, editorDigest, hasTodo, nextDueAt });
+      } else {
+        fileCache?.delete(file.path);
+      }
+      return [];
+    }
+    fileCache?.delete(file.path);
     const view = ctx.host.sourceViewForPath?.(file.path);
     if (!await commitNoteIfUnchanged(plugin, file, before, lines.join(eol), { view })) return null;
     if (view && claimed.length) {
@@ -140,7 +171,7 @@ export async function tickScheduledDelegation(plugin, now = Date.now()) {
   let state = checks.get(plugin);
   if (state?.running) return;
   if (state?.enabledAt !== enabledAt) {
-    state = { enabledAt, from: dateStart(enabledAt).getTime(), running: false };
+    state = { enabledAt, from: dateStart(enabledAt).getTime(), running: false, fileCache: new Map() };
     checks.set(plugin, state);
   }
   const today = dateStart(now).getTime();
@@ -151,7 +182,7 @@ export async function tickScheduledDelegation(plugin, now = Date.now()) {
     for (let day = new Date(Math.min(state.from, today)); day.getTime() <= today; day.setDate(day.getDate() + 1)) {
       const path = journalPath(ctx.host.app, ctx.host.settings, dayKey(day.getTime()));
       const file = ctx.host.app.vault.getAbstractFileByPath(path);
-      const claimed = isVaultFile(file) ? await claimAppointments(plugin, file, day, now, enabledAt) : [];
+      const claimed = isVaultFile(file) ? await claimAppointments(plugin, file, day, now, enabledAt, state.fileCache) : [];
       if (claimed === null) { retryFrom ??= day.getTime(); continue; }
       for (const claim of claimed) dispatches.push(dispatchClaim(plugin, file, claim));
     }

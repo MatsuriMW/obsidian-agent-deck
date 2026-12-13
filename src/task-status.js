@@ -3,7 +3,9 @@ import * as J from "./journal.js";
 import { collectSelectedRootLines, itemLineFor, parentItem, contentSpan, groupRowsEdit, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines } from "./outline.js";
 import { t } from "./i18n.js";
 import { readObsidianTasksStatuses } from "./host-bridge.js";
+import { createKeywordIconEl } from "./keyword-icons.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { enableMenuSafeTriangle } from "./ui-primitives.js";
 
 export { itemLineFor, parentItem, contentSpan, groupRowsEdit };
 
@@ -208,6 +210,7 @@ const STATUS_MENU_GROUPS = [
 function enableStyledMenu(menu) {
   menu?.setUseNativeMenu?.(false);
   menu?.dom?.classList?.add?.("ad-status-menu");
+  enableMenuSafeTriangle(menu);
   return menu;
 }
 
@@ -218,10 +221,63 @@ function addKeywordItem(menu, keyword, { currentKeyword = "", onChoose }) {
       .setChecked(Boolean(currentKeyword && keyword === currentKeyword))
       .onClick(() => onChoose(keyword));
     item.dom?.setAttribute?.("data-ad-kw", keyword);
+    const iconSlot = item.dom?.querySelector?.(".menu-item-icon");
+    const svg = iconSlot ? createKeywordIconEl(keyword, iconSlot.ownerDocument) : null;
+    if (svg) iconSlot.appendChild(svg);
   });
 }
 
-function appendStatusChoices(menu, plugin, { currentKeyword = "", suggested = "", hasSuggested = false, allowClear = false, onChoose, position }) {
+/** Open the shared grouped Logseq/TODOseq keyword menu at a mouse event or screen position. */
+export function openKeywordStatusMenu(plugin, {
+  currentKeyword = "",
+  suggested = "",
+  hasSuggested = false,
+  allowClear = false,
+  includeAiSubmenu = true,
+  includeAutoFollow = Boolean(suggested || hasSuggested || allowClear),
+  header = "",
+  event = null,
+  position = null,
+  onChoose,
+} = {}) {
+  const menu = enableStyledMenu(new Menu());
+  if (header) {
+    menu.addItem((item) => item.setTitle(header).setDisabled(true));
+    menu.addSeparator();
+  }
+  const pos = position || (event ? { x: event.clientX ?? 120, y: event.clientY ?? 120 } : { x: 120, y: 120 });
+  appendStatusChoices(menu, plugin, {
+    currentKeyword,
+    suggested,
+    hasSuggested,
+    allowClear,
+    includeAiSubmenu,
+    includeAutoFollow,
+    position: pos,
+    onChoose: (kw) => onChoose?.(kw),
+  });
+  if (event && typeof menu.showAtMouseEvent === "function") menu.showAtMouseEvent(event);
+  else menu.showAtPosition(pos);
+  return menu;
+}
+
+/** Populate an existing Menu (or Obsidian submenu) with the canonical grouped status items. */
+export function populateKeywordStatusMenu(menu, plugin, opts = {}) {
+  enableStyledMenu(menu);
+  appendStatusChoices(menu, plugin, opts);
+  return menu;
+}
+
+function appendStatusChoices(menu, plugin, {
+  currentKeyword = "",
+  suggested = "",
+  hasSuggested = false,
+  allowClear = false,
+  includeAiSubmenu = true,
+  includeAutoFollow = true,
+  onChoose,
+  position,
+}) {
   menu?.dom?.classList?.add?.("ad-status-menu");
   for (let gi = 0; gi < STATUS_MENU_GROUPS.length; gi += 1) {
     if (gi > 0) menu.addSeparator();
@@ -229,33 +285,39 @@ function appendStatusChoices(menu, plugin, { currentKeyword = "", suggested = ""
       addKeywordItem(menu, keyword, { currentKeyword, onChoose });
     }
   }
-  menu.addSeparator();
-  const aiKeywords = [...J.AGENT_KWS];
-  menu.addItem((item) => {
-    item.setTitle(t("AI 状态"));
-    if (typeof item.setSubmenu === "function") {
-      const sub = item.setSubmenu();
-      if (menu.useNativeMenu === false) sub?.setUseNativeMenu?.(false);
-      sub?.dom?.classList?.add?.("ad-status-menu");
-      for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
-    } else {
-      item.onClick(() => {
-        const sub = enableStyledMenu(new Menu());
+  if (includeAiSubmenu) {
+    menu.addSeparator();
+    const aiKeywords = [...J.AGENT_KWS];
+    menu.addItem((item) => {
+      item.setTitle(t("AI 状态"));
+      if (typeof item.setSubmenu === "function") {
+        const sub = item.setSubmenu();
+        if (menu.useNativeMenu === false) sub?.setUseNativeMenu?.(false);
+        sub?.dom?.classList?.add?.("ad-status-menu");
         for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
-        sub.showAtPosition(position);
-      });
-    }
-  });
-  menu.addSeparator();
-  if (allowClear) {
-    menu.addItem((item) => item.setTitle(t("清除状态关键词")).onClick(() => onChoose("")));
+      } else {
+        item.onClick(() => {
+          const sub = enableStyledMenu(new Menu());
+          for (const kw of aiKeywords) addKeywordItem(sub, kw, { currentKeyword, onChoose });
+          sub.showAtPosition(position);
+        });
+      }
+    });
   }
-  menu.addItem((item) =>
-    item
-      .setTitle(suggested ? t("恢复自动跟随：{state}", { state: suggested }) : hasSuggested ? t("恢复自动跟随") : t("没有可跟随的会话状态"))
-      .setDisabled(!suggested && !hasSuggested)
-      .onClick(() => onChoose(null)),
-  );
+  if (allowClear || includeAutoFollow) {
+    menu.addSeparator();
+    if (allowClear) {
+      menu.addItem((item) => item.setTitle(t("清除状态关键词")).onClick(() => onChoose("")));
+    }
+    if (includeAutoFollow) {
+      menu.addItem((item) =>
+        item
+          .setTitle(suggested ? t("恢复自动跟随：{state}", { state: suggested }) : hasSuggested ? t("恢复自动跟随") : t("没有可跟随的会话状态"))
+          .setDisabled(!suggested && !hasSuggested)
+          .onClick(() => onChoose(null)),
+      );
+    }
+  }
 }
 
 export function populateBatchStatusMenu(menu, plugin, editor, lineNumbers, position = { x: 0, y: 0 }) {

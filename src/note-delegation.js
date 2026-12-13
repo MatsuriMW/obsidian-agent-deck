@@ -679,8 +679,8 @@ export async function delegateAtLine(plugin, path, line, extraOpts = {}) {
   return resolveKernelContext(plugin).delegation.delegateDrop(agent, { path, line, lineText: lines[line] }, null, extraOpts);
 }
 
-export function openDelegateModal(plugin, path, line) {
-  new DelegateOptionsModal(resolveKernelContext(plugin).host.app, plugin, path, line).open();
+export function openDelegateModal(plugin, path, line, opts = {}) {
+  new DelegateOptionsModal(resolveKernelContext(plugin).host.app, plugin, path, line, opts).open();
 }
 
 export function addDelegateMenuItems(plugin, menu, path, line, addItem = null, opts = {}) {

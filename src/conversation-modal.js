@@ -31,6 +31,9 @@ export class ConversationModal extends Modal {
   constructor(app, plugin, session) {
     super(app);
     this.plugin = plugin; this.session = session; this.cache = new Map();
+    const ui = resolveKernelContext(plugin).host?.settings?.ui;
+    this.newestFirst = ui?.conversationNewestFirst !== false;
+    this._didInitialScroll = false;
   }
   onOpen() {
     const el = this.contentEl;
@@ -78,6 +81,22 @@ export class ConversationModal extends Modal {
     }
     const refresh = actionButton(actions, t("刷新正文"), "refresh-cw", "ad-btn ad-btn--ghost ad-conv-refresh");
     refresh.onclick = () => this.load();
+    this.sortBtn = actionButton(actions, this.newestFirst ? t("最新在前") : t("最早在前"), "arrow-down-up", "ad-btn ad-btn--ghost ad-conv-sort");
+    this.sortBtn.onclick = () => {
+      this.newestFirst = !this.newestFirst;
+      const host = resolveKernelContext(this.plugin).host;
+      if (host?.settings) {
+        (host.settings.ui ||= {}).conversationNewestFirst = this.newestFirst;
+        host.saveSettings?.();
+      }
+      const lbl = this.sortBtn.querySelector?.("span:last-child") || this.sortBtn.children?.[this.sortBtn.children.length - 1];
+      const nextText = this.newestFirst ? t("最新在前") : t("最早在前");
+      if (lbl?.setText) lbl.setText(nextText);
+      else if (lbl) lbl.textContent = nextText;
+      this.signature = "";
+      this._didInitialScroll = false;
+      this.load();
+    };
 
     el.createDiv({
       cls: "ad-conv-note",
@@ -127,7 +146,7 @@ export class ConversationModal extends Modal {
       this._lastJobSig = jobSig;
       this._lastBtwSig = btwSig;
       this._lastHadLiveTail = !!liveTail;
-      const signature = JSON.stringify([messages, job?.state, job?.error, btwList]);
+      const signature = JSON.stringify([messages, job?.state, job?.error, btwList, this.newestFirst]);
       if (this.closed || signature === this.signature) return;
       this.signature = signature;
       this.renderBtwList(btwList);
@@ -140,7 +159,24 @@ export class ConversationModal extends Modal {
         setLucide(emptyIco, "message-square");
         empty.createDiv({ cls: "ad-conv-empty__text", text: t("暂未读到正文。可先扫描本机会话，再刷新。") });
       }
+      const renderStatus = () => {
+        if (job?.state === "error") this.messagesEl.createDiv({ cls: "ad-conv-status is-error", text: t("本轮失败：{error}", { error: job.error }) });
+        if (["starting", "running", "needs-approval"].includes(job?.state)) {
+          this.messagesEl.createDiv({
+            cls: `ad-conv-status ${job?.state === "needs-approval" ? "is-warn" : "is-live"}`,
+            text: job?.state === "needs-approval" ? t("等待工具权限确认…") : t("正在回复…"),
+          });
+        }
+      };
+      if (this.newestFirst) renderStatus();
+      // Keep Q->A pairs intact inside each turn while allowing newest-first turn ordering.
+      const turns = [];
       for (const m of messages) {
+        if (m.role === "user" || !turns.length) turns.push([m]);
+        else turns.at(-1).push(m);
+      }
+      const ordered = this.newestFirst ? [...turns].reverse().flat() : messages;
+      for (const m of ordered) {
         const isUser = m.role === "user";
         const item = this.messagesEl.createDiv({ cls: `ad-conversation__message ${isUser ? "is-user" : "is-assistant"}` });
         const roleRow = item.createDiv({ cls: "ad-conv-msg__role" });
@@ -159,12 +195,10 @@ export class ConversationModal extends Modal {
         }
         if (Array.isArray(m.tools) && m.tools.length) this.renderTools(item, m.tools);
       }
-      if (job?.state === "error") this.messagesEl.createDiv({ cls: "ad-conv-status is-error", text: t("本轮失败：{error}", { error: job.error }) });
-      if (["starting", "running", "needs-approval"].includes(job?.state)) {
-        this.messagesEl.createDiv({
-          cls: `ad-conv-status ${job?.state === "needs-approval" ? "is-warn" : "is-live"}`,
-          text: job?.state === "needs-approval" ? t("等待工具权限确认…") : t("正在回复…"),
-        });
+      if (!this.newestFirst) renderStatus();
+      if (!this._didInitialScroll) {
+        this._didInitialScroll = true;
+        this.messagesEl.scrollTop = this.newestFirst ? 0 : (this.messagesEl.scrollHeight || 0);
       }
     } catch (e) { if (!this.closed) this.messagesEl.empty(), this.messagesEl.createDiv({ cls: "ad-conv-status is-error", text: t("读取失败：{error}", { error: e.message }) }); }
     finally { this.loading = false; }

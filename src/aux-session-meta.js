@@ -8,6 +8,7 @@ import { querySqliteRows } from "./sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
 import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
 import { remoteCodexDirs } from "./remote-ssh-config.js";
+import { buildFilesBySid } from "./usage-summary.js";
 import {
   codexStateFiles,
   normCodexTitle,
@@ -193,11 +194,13 @@ async function readAntigravityAnnotations(usage, { force = false } = {}) {
 export async function readCodexTitles(usage, { force = false } = {}) {
   const codex = process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME, home()) : path.join(home(), ".codex");
   const globalPath = path.join(codex, ".codex-global-state.json");
+  let globalChanged = false;
   try {
     const st = await fsp.stat(globalPath);
     const stamp = `${st.mtimeMs}:${st.size}`;
     if (force || stamp !== usage.codexGlobalStamp) {
       usage.codexGlobalStamp = stamp;
+      globalChanged = true;
       const raw = (await fsp.readFile(globalPath, "utf8")).replace(/^\uFEFF/, "");
       const d = JSON.parse(raw);
       const rawTitles = d?.["thread-titles"]?.titles;
@@ -215,6 +218,7 @@ export async function readCodexTitles(usage, { force = false } = {}) {
     if (usage.codexGlobalStamp) {
       usage.codexGlobalStamp = "";
       usage._codexGlobalTitles.clear();
+      globalChanged = true;
     }
   }
 
@@ -230,9 +234,11 @@ export async function readCodexTitles(usage, { force = false } = {}) {
     } catch { /* missing */ }
   }
   const combinedStamp = indexEntries.map((e) => e.stamp).join("|");
+  let indexChanged = false;
   if (combinedStamp) {
     if (force || combinedStamp !== usage.codexIndexStamp) {
       usage.codexIndexStamp = combinedStamp;
+      indexChanged = true;
       const next = new Map();
       for (const { path: ip } of indexEntries) {
         try {
@@ -256,8 +262,12 @@ export async function readCodexTitles(usage, { force = false } = {}) {
   } else if (usage.codexIndexStamp) {
     usage.codexIndexStamp = "";
     usage._codexIndexTitles.clear();
+    indexChanged = true;
   }
-  usage.applyCodexTitles();
+  if (force || globalChanged || indexChanged || !usage._codexTitlesApplied) {
+    usage._codexTitlesApplied = true;
+    usage.applyCodexTitles();
+  }
 }
 
 export function applyCodexTitles(usage) {
@@ -267,6 +277,8 @@ export function applyCodexTitles(usage) {
     ...usage._codexIndexTitles.keys(),
     ...usage._codexDbTitles.keys(),
   ]);
+  if (!sids.size) return;
+  const filesBySid = buildFilesBySid(usage.files);
   for (const sid of sids) {
     const idx = usage._codexIndexTitles.get(sid);
     const db = usage._codexDbTitles.get(sid);
@@ -283,7 +295,7 @@ export function applyCodexTitles(usage) {
     } else {
       resolved = usage._codexGlobalSqliteTitles.get(sid) || usage._codexGlobalTitles.get(sid) || "";
     }
-    if (resolved) usage.noteClientTitle(sid, resolved);
+    if (resolved) usage.noteClientTitle(sid, resolved, { filesBySid });
   }
 }
 
@@ -448,13 +460,14 @@ export async function readCodexArchived(usage, { force = false } = {}) {
     }
     usage._codexGlobalSqliteTitles = codexRes.globalTitles instanceof Map ? codexRes.globalTitles : new Map();
     usage.applyCodexTitles();
+    const filesBySid = (wbRows.length || agyRes.titles.size) ? buildFilesBySid(usage.files) : null;
     for (const row of wbArch) if (row?.id) db.add(String(row.id));
     for (const row of wbRows) {
       const id = String(row?.id || "");
       if (!id) continue;
       const cleanTitle = normCodexTitle(row.title).slice(0, 120);
       const isCustom = Number(row.isCustom) === 1 || row.isCustom === "1";
-      if (cleanTitle) usage.noteClientTitle(id, cleanTitle, { custom: isCustom });
+      if (cleanTitle) usage.noteClientTitle(id, cleanTitle, { custom: isCustom, filesBySid });
       const cwd = String(row.cwd || "");
       const model = String(row.model || "");
       const groupTitle = String(row.groupTitle || "");
@@ -469,7 +482,7 @@ export async function readCodexArchived(usage, { force = false } = {}) {
     for (const id of (ws && ws.global && ws.global.archivedSessionIds) || []) db.add(String(id));
     for (const id of agyRes.archived) db.add(id);
     for (const [id, title] of agyRes.titles) {
-      if (title) usage.noteClientTitle(id, title);
+      if (title) usage.noteClientTitle(id, title, { filesBySid });
     }
     usage._dbArchived = db;
   }
@@ -594,11 +607,12 @@ export function applyClaudeDesktop(usage) {
     m.sideChats = 0; m.sideSince = 0;
     if (!m.isSubagent && m.sid) usage.subagentSids?.delete(m.sid);
   }
+  const deskFilesBySid = usage.deskBySid.size ? buildFilesBySid(usage.files) : null;
   for (const d of usage.deskBySid.values()) {
     const m = usage.meta.get(d.sid);
     if (!m) continue;
     m.deskTitle = d.title;
-    if (d.title) usage.noteClientTitle(d.sid, d.title, { custom: d.titleSource === "user" });
+    if (d.title) usage.noteClientTitle(d.sid, d.title, { custom: d.titleSource === "user", filesBySid: deskFilesBySid });
     m.parentSid = d.parentSid || "";
     m.parentTitle = d.parentTitle || "";
     if (d.parentSid && d.parentSid !== d.sid) usage.markSubagent(d.sid, d.parentSid);
@@ -623,8 +637,14 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
   if (onlyAgent && onlyAgent !== "cursor") return;
   if (!usage.enabled("cursor")) return;
   const sidSet = new Set();
+  const cursorFilesBySid = new Map();
   for (const fc of usage.files.values()) {
-    if (fc.agent === "cursor" && fc.sid) sidSet.add(fc.sid);
+    if (fc.agent === "cursor" && fc.sid) {
+      sidSet.add(fc.sid);
+      let arr = cursorFilesBySid.get(fc.sid);
+      if (!arr) cursorFilesBySid.set(fc.sid, arr = []);
+      arr.push(fc);
+    }
   }
   for (const parentSid of usage.cursorParents?.values?.() || []) {
     if (parentSid) sidSet.add(parentSid);
@@ -634,7 +654,7 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
   const metaMap = await readCursorDbMeta(sids, { homeDir: home() });
   for (const [sid, info] of metaMap) {
     const m = usage.meta.get(sid);
-    if (info.title) usage.noteClientTitle(sid, info.title);
+    if (info.title) usage.noteClientTitle(sid, info.title, { filesBySid: cursorFilesBySid });
     if (m) {
       if (info.cwd && (!m.cwd || m.cwd === "~")) m.cwd = info.cwd;
       if (info.model && (!m.model || m.model === "cursor")) m.model = info.model;
@@ -647,8 +667,7 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
       if (info.archived) usage.archived.add(sid);
       else usage.archived.delete(sid);
     }
-    for (const fc of usage.files.values()) {
-      if (fc.agent !== "cursor" || fc.sid !== sid) continue;
+    for (const fc of cursorFilesBySid.get(sid) || []) {
       if (info.cwd && (!fc.cwd || fc.cwd === "~")) fc.cwd = info.cwd;
       if (info.model && (!fc.model || fc.model === "cursor")) fc.model = info.model;
       if (fc.live) {

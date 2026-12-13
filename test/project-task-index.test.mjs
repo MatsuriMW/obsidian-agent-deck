@@ -710,3 +710,156 @@ test("moved sessions use the assigned project on bound tasks unless Markdown nam
   assert.deepEqual(taskIds(await f.index.snapshot("Beta")), []);
   assert.deepEqual(f.writes, []);
 });
+
+test("cross-project __all__ snapshot, pendingQuestionId, inline priority, todo4AI/@agent, and replyToTask", async () => {
+  const f = fixture({
+    "Projects/Alpha.md": "# Alpha\n- NEEDOK [#A] Ship release ^rel\n\t- ❓ Confirm version? ^q-rel\n",
+    "Projects/Beta.md": "# Beta\n- TODO P1 Refactor core ^ref\n",
+  });
+  f.plugin.settings.ui = {
+    sidebarProjects: { details: { [`path:${workRoot}/beta`]: { priority: "B" } } },
+  };
+  const replyCalls = [];
+  f.plugin.applyReply = async (notePath, line, opts) => {
+    replyCalls.push({ notePath, line, ...opts });
+    return true;
+  };
+
+  const all = await f.index.snapshot("__all__");
+  assert.equal(all.project.isAll, true);
+  assert.equal(all.tasks.length, 2);
+  const rel = all.tasks.find((t) => t.blockId === "rel");
+  assert.equal(rel.projectName, "Alpha");
+  assert.equal(rel.priority, "A");
+  assert.equal(rel.pendingQuestionId, "q-rel");
+  const ref = all.tasks.find((t) => t.blockId === "ref");
+  assert.equal(ref.projectName, "Beta");
+  assert.equal(ref.priority, "P1");
+  assert.equal(ref.projectPriority, "B");
+
+  assert.equal(await f.index.replyToTask(rel, "v2.0", { continueSession: true }), true);
+  assert.deepEqual(replyCalls, [{
+    notePath: "Projects/Alpha.md",
+    line: 1,
+    questionText: "Confirm version?",
+    questionId: "q-rel",
+    answer: "v2.0",
+    continueSession: true,
+  }]);
+
+  await f.index.addTodo({ id: "Alpha", name: "Alpha", notePath: "Projects/Alpha.md" }, "Add tests", {
+    keyword: "todo4AI",
+    agent: "codex",
+  });
+  assert.ok(f.files.get("Projects/Alpha.md").text.includes("- todo4AI Add tests @codex"));
+});
+
+test("projects() honors sidebar project-note binding, and bindProjectNote / createProjectNote / addTodo target work cleanly", async () => {
+  const { journalPath, dayKeyToday } = await loadPluginBundle('export { journalPath, dayKeyToday } from "./src/constants.js";');
+  const { sidebarProjectKey } = await import("../src/project-folders.js");
+  const cardWalkCwd = `${workRoot}/card-walk`;
+  const spKey = sidebarProjectKey({ cwd: cardWalkCwd, id: "card-walk", name: "card-walk" });
+
+  const f = fixture({
+    "Notes/Custom CardWalk.md": "# CardWalk Custom\n\n## Tasks\n- TODO Existing task ^cw-1\n",
+    "Notes/Secret.md": "---\nprivate: true\n---\n# Secret\n",
+  }, { projectFolders: { "card-walk": cardWalkCwd, orphan: `${workRoot}/orphan` } });
+  f.plugin.app.vault.create = async (p, text) => f.put(p, text);
+  f.plugin.app.vault.createFolder = async () => {};
+
+  // 1. projects() resolves explicit sidebarProjects.details[key].notePath even without type: project
+  f.plugin.settings.ui = {
+    sidebarProjects: { version: 1, folders: [], details: { [spKey]: { notePath: "Notes/Custom CardWalk.md" } }, order: {} },
+  };
+  let list = f.index.projects();
+  const cw = list.find((p) => p.name === "card-walk");
+  assert.equal(cw.notePath, "Notes/Custom CardWalk.md");
+
+  // 2. bindProjectNote rejects private notes and binds valid notes + target: "project" fails cleanly when unbound
+  await assert.rejects(() => f.index.bindProjectNote({ id: "orphan", name: "orphan", cwd: `${workRoot}/orphan` }, "Notes/Secret.md"));
+  const orphan = { id: "orphan", name: "orphan", cwd: `${workRoot}/orphan`, notePath: "" };
+  assert.equal(await f.index.addTodo(orphan, "Should not fall back", { target: "project" }), false);
+
+  // 3. createProjectNote creates native Markdown note, binds it in sidebarProjects, and never overwrites existing files
+  const createdRes = await f.index.createProjectNote(orphan, { path: "Projects/Orphan" });
+  assert.deepEqual(createdRes, { path: "Projects/Orphan.md", created: true });
+  const orphanText = f.files.get("Projects/Orphan.md").text;
+  assert.ok(orphanText.includes("type: project"));
+  assert.ok(orphanText.includes('project-name: "orphan"'));
+  assert.equal(await f.index.addTodo({ ...orphan, notePath: createdRes.path }, "First bound TODO", { target: "project" }), true);
+  assert.ok(f.files.get("Projects/Orphan.md").text.includes("- TODO First bound TODO"));
+
+  // Existing file is bound without overwriting its existing content
+  const secondBind = await f.index.createProjectNote(orphan, { path: "Projects/Orphan.md" });
+  assert.deepEqual(secondBind, { path: "Projects/Orphan.md", created: false });
+  assert.ok(f.files.get("Projects/Orphan.md").text.includes("- TODO First bound TODO"));
+
+  // 4. target: "journal" writes explicitly to today's journal even if project has notePath
+  const todayFile = journalPath(f.plugin.app, f.plugin.settings, dayKeyToday(f.plugin.settings));
+  f.put(todayFile, "## 今日要做的事\n\n");
+  assert.equal(await f.index.addTodo({ ...orphan, notePath: createdRes.path }, "Today journal item", { target: "journal" }), true);
+  assert.ok(f.files.get(todayFile).text.includes("- TODO [[orphan]] Today journal item"));
+
+  // 5. Private sidebar binding is ignored
+  f.plugin.settings.ui.sidebarProjects.details[spKey].notePath = "Notes/Secret.md";
+  list = f.index.projects();
+  assert.equal(list.find((p) => p.name === "card-walk"), undefined);
+});
+
+test("projects() mirrors sidebar manual folders, pinned/hidden/order rules (with /private alias), recentDays window, and auto-discovered folders", async () => {
+  const { sidebarProjectKey } = await import("../src/project-folders.js");
+  const { KERNEL_EVENTS } = await import("../src/kernel/event-bus.js");
+
+  const manualDir = `${workRoot}/quant-bot`;
+  const pinnedDir = `${workRoot}/pinned-repo`;
+  const activeDir = `${workRoot}/fresh-unnamed`;
+  const varHiddenRaw = "/var/folders/zz/hidden-temp";
+  const privateHiddenKey = sidebarProjectKey({ cwd: `/private${varHiddenRaw}`, id: "hidden-temp", name: "hidden-temp" });
+
+  let liveList = [
+    { sid: "s-active", agent: "codex", cwd: activeDir, state: "run", lastAt: 200 },
+    { sid: "s-hidden", agent: "claude", cwd: varHiddenRaw, state: "idle", lastAt: 100 },
+  ];
+  let recentCalls = [];
+
+  const f = fixture({}, { projectFolders: {} });
+  f.plugin.usage.liveSessions = () => liveList;
+  f.plugin.usage.sessions = () => [];
+  f.plugin.liveSessions = () => liveList;
+  f.plugin.recentSessions = (opts) => {
+    recentCalls.push(opts);
+    return [];
+  };
+  f.plugin.agentEnabled = () => true;
+
+  const pinnedKey = sidebarProjectKey({ cwd: pinnedDir, id: "pinned-repo", name: "pinned-repo" });
+  f.plugin.settings.ui = {
+    recentDays: 30,
+    sidebarProjects: {
+      version: 1,
+      folders: [manualDir],
+      details: {
+        [privateHiddenKey]: { hidden: "hidden-temp" },
+        [pinnedKey]: { pinned: true, priority: "A", folder: { id: "pinned-repo", name: "pinned-repo", cwd: pinnedDir } },
+      },
+      order: { 7: [sidebarProjectKey({ cwd: manualDir, id: "quant-bot", name: "quant-bot" })] },
+    },
+  };
+
+  let boardChanges = 0;
+  f.index.start(() => { boardChanges += 1; });
+
+  const listed = f.index.projects();
+  assert.deepEqual(recentCalls, [{ days: 30, limit: 1000 }]);
+  assert.deepEqual(listed.map((p) => p.name), ["pinned-repo", "quant-bot", "fresh-unnamed"]);
+  assert.equal(listed.some((p) => p.name === "hidden-temp"), false, "hidden folder excluded across /var <-> /private/var alias");
+
+  // Starting work in another brand-new folder triggers board refresh & immediately surfaces it
+  const brandNewDir = `${workRoot}/new-scratch-work`;
+  liveList = [...liveList, { sid: "s-new", agent: "codex", cwd: brandNewDir, state: "run", lastAt: 500 }];
+  f.plugin.bus.emit(KERNEL_EVENTS.SCAN_COMPLETED, {});
+  assert.ok(boardChanges >= 1);
+  const updated = f.index.projects();
+  assert.ok(updated.some((p) => p.name === "new-scratch-work"), "brand-new active folder auto-syncs into board selector");
+  f.index.dispose();
+});

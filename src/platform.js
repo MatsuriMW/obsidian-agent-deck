@@ -650,3 +650,20 @@ export function sameFolder(a, b) {
   const winPair = process.platform === "win32" || (/^(?:[A-Za-z]:\/|\/\/)/.test(rx) && /^(?:[A-Za-z]:\/|\/\/)/.test(ry));
   return winPair ? rx.toLowerCase() === ry.toLowerCase() : rx === ry;
 }
+
+/** Fast zero-allocation 128-bit string digest for in-memory change detection without retaining full JSON payloads. */
+export function compactStringDigest(str) {
+  const s = typeof str === "string" ? str : String(str ?? "");
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x85ebca6b;
+  let h4 = 0xc2b2ae35;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ ((c << 5) | (c >>> 11)), 0x85ebca77);
+    h3 = Math.imul(h3 ^ (c + i), 0xc2b2ae3d);
+    h4 = Math.imul(h4 ^ (c ^ (i >>> 3)), 0x27d4eb2f);
+  }
+  return `${s.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}:${(h3 >>> 0).toString(36)}:${(h4 >>> 0).toString(36)}`;
+}

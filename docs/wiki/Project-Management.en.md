@@ -16,7 +16,7 @@ Agent Deck's project management centers on three complementary entry points with
 | --- | --- | --- |
 | **Sidebar Projects Tab (`Overview \| Projects`)** | Organizing local folders (pin, A/B/C priority, manual drag reorder, remarks, hide/restore), binding/opening a Vault project note, opening the Project Task Board, and toggling `AGENTS.local.md` symlink injection for Codex / DeepSeek Harness | Manually adding a folder via **Add project folder** here only tracks it in the Projects view; it does **not** alter delegation directory routing |
 | **Settings → Delegation → Routing and sending rules → Project folders** | Registering `Project Name ↔ Local Folder` mappings so note delegations automatically resolve the target working directory and optional session mirroring knows which project note matches | Only folders registered here participate in automatic directory routing and **Auto-mirror external sessions to matching project note** |
-| **Cross-Note Project Task Board** | On-demand 5-column (**Board \| List**) projection unifying registered folders, Vault notes marked `type: project`, and session-discovered local projects—aggregating tasks across project notes, subfolder review logs, and all daily journals | Indexed in memory on demand only when the board is open; never writes duplicate task copies or creates an external database |
+| **Cross-Note Project Task Board** | Live 6-view projection (**Decisions / In Progress / Dispatch / Agents / Board / All**, plus **Time Estimates** via `…`) unifying registered folders, `type: project` notes, subfolder logs, and daily journals, paired with an Attention Ruler and two-way Project Rules sync | Indexed in memory on demand only when the board is open; never writes duplicate task copies or creates an external database |
 
 ## 2. Sidebar Projects View: Adding & Organizing Local Folders
 
@@ -108,14 +108,33 @@ Tasks in any daily journal—historical, today's, or future—or in any other Va
 
 Keep **Include external sessions** checked in the board filter bar (enabled by default) to include client sessions belonging to the project's folder or name even if they have not been written or bound to a Markdown task yet. Already-bound sessions are deduplicated automatically, and external session cards open the full read-only transcript on click.
 
-## 5. Cross-Note Project Task Board (5 Columns + Board / List)
+## 5. Cross-Note Project Task Board (6 Views × Attention Ruler × Synced Sidebar)
 
-- **Three ways to open**: Click the **kanban** button on any row in the sidebar **Projects** tab, click **Project task board** inside an in-place Fractal Board, or run **Open project task board** from the Command Palette (defaults to the active note when no project is specified).
-- **5 columns & Board | List toggle**: Aggregates tasks across all dates into **To do / In progress / To confirm / Completed / Paused / Error**, with a **Board | List** segmented switch in the header (persisted in workspace layout).
-- **Task status vs. live AI session pills**: Cards display the Markdown task keyword (`TODO` / `todo4AI` / `DOING` / `TOREVIEW` / `NEEDOK` / `PAUSED` / `DONE` / `CANCELLED` and Obsidian Tasks custom checkboxes) separately from live AI assistant badges (**Running / Waiting / Approval / Queued / Error / Limit / Ended**, **❓ Needs reply**, rounds, and tokens).
-- **Inline expandable records**: Click **View conclusions & records** inside any card to inspect conclusions, Q&A, and handwritten child lines inline (falling back to the last 3 conversation rounds when no child lines exist).
-- **Cross-column drag & safe write-back**: Drag cards across columns or use the card status dropdown to update the canonical source note in place (reads unsaved editor buffers, respects active IME composition, and flags ambiguous duplicate block IDs as read-only jump-to-source).
-- **Filter, search, pagination & quick `+ TODO`**: Filter by **All sources / Project note only / Journals & linked notes / External sessions only**, search across titles/dates/excerpts/agents, load **Completed** items in batches of 30, click **Send** on unbound TODOs, and press Enter in the **To do** input to append `- TODO ...` straight into the top-level project note (or today's journal tagged with `[[Project]]` if no project note exists).
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-task-board-overview.webp" width="860" alt="Cross-note Project Task Board alongside the synced single-project charcoal sidebar">
+</p>
+
+- **Three ways to open & automatic sidebar lock**: Click the **kanban** button on any row in the sidebar **Projects** tab, click **Project task board** inside an in-place Fractal Board, or run **Open project task board** from the Command Palette (defaults to the active note). While a Project Task Board is open, the sidebar **Projects** tab locks cleanly onto that single active project using the low-noise charcoal palette and hides the duplicate Attention Ruler; the header **Select project** menu stays synced with sidebar folders.
+- **6 primary views & persistent reorderable columns**: Switch across **Decisions / In Progress / Dispatch / Agents / Board / All** (**All** provides the vertical column-grouped list view; **Time Estimates**, **Reset board column order**, and **Reset ruler manual order** live in the `…` overflow menu). Column headers in both **Board** and **All** views drag directly to reorder and persist in settings.
+- **Attention Ruler & Pin Dock**:
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/attention-ruler-guide.webp" width="840" alt="Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, and Pin Dock">
+</p>
+
+  - **Unified semantic colors & shingle depth**: Bar colors share the exact hex palette used for Logseq task keywords (`FAILED`, `NEEDOK`, `DOING`, `PAUSED`, `DONE`, etc.); height scales with attention urgency and dwell time, and stacked shingles convey multi-turn depth.
+  - **1:1 column alignment & jump-to-top navigation**: In **Board** and **All** views, ruler segments follow your current column order 1:1; in **Decisions / In Progress / Dispatch**, they focus on that queue. Hover previews stay clamped within the viewport; clicking any bar or **Pin Dock** chip (up to 5 pins) expands hidden pages/accordions, falls back across views or sidebar if needed, and scrolls the card strictly flush with the top edge of its container.
+- **Two-way Project Rules (`AGENTS.md` / `CLAUDE.md`) & 4-source references**:
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-board-features.webp" width="860" alt="Split-pane Focus Review, two-way Project Rules sync, and card safe-triangle context menu">
+</p>
+
+  - Click **Project rules** in the header (or **Edit project rules** from a sidebar project menu) to edit `AGENTS.md` / `CLAUDE.md` in either **Structured** (Goals / Non-Goals) or **Raw** mode with lossless write-back and external modification conflict detection; plain rule files without Goals/Non-Goals headings automatically generate a clean summary instead of touching your headings.
+  - Attach references across all 4 sources: **+ Reference note** (Vault note), **+ Local file** (external file outside Vault), **+ Vault folder**, and **+ Local folder**.
+- **Safe-triangle card context menu & clean overflow-free layout**: Cards keep task keywords (`TODO` / `DOING` / `TOREVIEW` / `NEEDOK` / `PAUSED` / `DONE` and Obsidian Tasks custom checkboxes) separate from live AI session badges. Right-click menus obey safe-triangle hover behavior across all submenus, placing **Change task status** first (`TODO → DOING → PAUSED → DONE → CANCELLED → FAILED → SUSPENDED → LATER → WAITING`), followed by priority, time estimates (`~30m`), title editing, importance, multi-select, pinning, **Focus Review / Zoom In**, **View session transcript** (kept in the right-click menu to avoid cramped inline button overflow), **Grill-me**, and **AI Expand / Articulate**.
+- **Magnifying-glass 3-level Density Dock**: Anchored at the bottom-left (`Brief / Details / Technical`, shortcuts `1 / 2 / 3`), switchable between global scope and single-card inspection.
+- **Sticky quick `+ TODO` with 3-way unbound routing & safe write-back**: Pressing Enter in the sticky input writes straight to a bound project note, or opens a 3-choice prompt (**Bind existing note / Create project note / Add to today's journal**) when unbound. Cross-column card drags and status changes serialize safely into canonical Markdown notes.
 - **Privacy & exclusion boundaries**: Strictly excludes `private: true` notes, excluded directories, Templates / Templater folders, generated `Agent Deck/` directories (`派发`, `Answers`, `交接`, `工作日志`, `locales`, `记忆`, `共享记忆`), and AI auto-log subtrees (real planned tasks and `Agent Deck/done/` archives remain included). Warns if any note could not be read.
 
 ## 6. Bidirectional Mirroring, Journal Project Grouping & Live Continuation Progress

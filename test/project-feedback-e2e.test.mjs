@@ -908,12 +908,14 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     noteButton.onclick(click);
     assert.deepEqual(opened, [preferred.path, preferred.path]);
 
-    choose("Alpha", "添加备注");
+    choose("Alpha", "编辑项目规则");
     const remarkModal = globalThis.projectPageUI.modal.contentEl;
-    remarkModal.querySelector("textarea").value = "上线前复核";
+    const remarkInputs = remarkModal.querySelectorAll("textarea");
+    remarkInputs[2].value = "上线前复核";
+    remarkInputs[2].oninput?.();
     remarkModal.querySelectorAll("button").find((btn) => btn.textContent === "保存").onclick();
     assert.equal(findCard("Alpha").querySelector(".ad-projfolder__remark").textContent, "上线前复核");
-    assert.ok(menu("Alpha").some((item) => item.title === "编辑备注"));
+    assert.ok(menu("Alpha").some((item) => item.title === "编辑项目规则"));
     assert.ok(menu("Alpha").some((item) => item.title === "更换绑定笔记"));
     assert.ok(!menu("Alpha").some((item) => item.title === "打开项目任务看板"));
 

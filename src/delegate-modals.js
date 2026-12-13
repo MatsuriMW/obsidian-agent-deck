@@ -79,7 +79,7 @@ function destinationPicker(parent, agent, value, onChange) {
 }
 
 export class DelegateOptionsModal extends Modal {
-  constructor(app, plugin, path, line) {
+  constructor(app, plugin, path, line, opts = {}) {
     super(app);
     this.plugin = plugin;
     this.path = path;
@@ -91,7 +91,7 @@ export class DelegateOptionsModal extends Modal {
     this.destination = defaultDestination(plugin, this.agent);
     this.cwd = "";
     this.projectState = { projectHint: null, projectSuggest: null, projectConflict: false, projectAlt: null, cwd: "", customCwd: false };
-    this.suffix = resolveKernelContext(plugin).host.settings.delegate.promptSuffix || "";
+    this.suffix = String(opts?.promptSuffix || resolveKernelContext(plugin).host.settings.delegate.promptSuffix || "");
     this.block = null;
     this.file = null;
   }
@@ -509,11 +509,12 @@ export class ConfirmSendModal extends Modal {
 
 // 轻量单框追问：从任务操作菜单直接给原会话发下一轮，不改动只读的 ConversationModal。
 export class FollowUpModal extends Modal {
-  constructor(app, { session = {}, title = "", workspace = "", onSubmit } = {}) {
+  constructor(app, { session = {}, title = "", workspace = "", initialPrompt = "", onSubmit } = {}) {
     super(app);
     this.session = session;
     this.title = title;
     this.workspace = workspace;
+    this.initialPrompt = String(initialPrompt || "");
     this.onSubmit = onSubmit;
   }
 
@@ -536,6 +537,7 @@ export class FollowUpModal extends Modal {
 
     const field = contentEl.createDiv({ cls: "ad-field" });
     const ta = field.createEl("textarea", { cls: "ad-textarea", attr: { rows: "4", placeholder: t("在原会话中继续追问…") } });
+    if (this.initialPrompt) ta.value = this.initialPrompt;
     field.createDiv({ cls: "ad-hint", text: t("发送到当前绑定的原会话（⌘Enter / Ctrl+Enter 发送），结果会继续写回这一条任务。") });
 
     const foot = contentEl.createDiv({ cls: "ad-send__foot" });

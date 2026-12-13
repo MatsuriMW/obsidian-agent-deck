@@ -1,9 +1,12 @@
 import { isDelegatedSession, journalPath } from "./constants.js";
 import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "./analytics.js";
+import { compactStringDigest } from "./platform.js";
 import { parseAuditSummary } from "./security-audit.js";
 
 export class DashboardData {
-  constructor(plugin) { this.plugin = plugin; this.cache = new Map(); }
+  constructor(plugin) { this.plugin = plugin; this.cache = new Map(); this._trackedPaths = new Set(["Agent Deck/安全审计.md"]); }
+
+  isTrackedPath(p) { return Boolean(p && this._trackedPaths.has(p)); }
 
   async load() {
     const p = this.plugin, vault = p.app.vault, metadata = p.app.metadataCache;
@@ -78,7 +81,8 @@ export class DashboardData {
     if (auditFile) {
       try { securityAudit = parseAuditSummary(await vault.cachedRead(auditFile)); } catch { /* unreadable */ }
     }
-    const signature = JSON.stringify([rows, pages, p.settings.dashboardProjects]);
+    this._trackedPaths = new Set([...paths, "Agent Deck/安全审计.md"]);
+    const signature = compactStringDigest(JSON.stringify([rows, pages, p.settings.dashboardProjects]));
     if (this.signature !== signature) {
       this.resolved = resolveProjects(rows, pages, p.settings.dashboardProjects || {});
       this.signature = signature;

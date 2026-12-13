@@ -68,7 +68,9 @@ export class DashboardView extends ItemView {
     const refresh = () => { if (this._pendingRender) this.render(); };
     this.registerEvent(this.app.workspace.on("layout-change", refresh));
     this.registerEvent(this.app.workspace.on("active-leaf-change", refresh));
-    this.registerEvent(this.app.vault.on("modify", () => this.scheduleRender()));
+    this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (!file || file.extension !== "md" || !this.data || this.loader.isTrackedPath?.(file.path)) this.scheduleRender();
+    }));
     this.registerEvent(this.app.vault.on("rename", () => this.scheduleRender()));
     this.registerEvent(this.app.vault.on("delete", () => this.scheduleRender()));
     this.register(() => this._timers?.dispose());

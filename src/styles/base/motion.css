@@ -59,10 +59,56 @@
   to { opacity: 1; transform: none; }
 }
 
+/* 进行中任务/项目遇阻需人介入：非对称刻度柱从原高度向上拔高并回落 */
+@keyframes ad-ruler-rise {
+  0% {
+    height: var(--ad-from-h, 40%);
+    transform: scaleY(.92);
+  }
+  52% {
+    height: 100%;
+    transform: scaleY(1.2);
+  }
+  76% {
+    height: 100%;
+    transform: scaleY(.95);
+  }
+  100% {
+    height: 100%;
+    transform: scaleY(1);
+  }
+}
+
+/* 进行中视图：智能体实时呼吸状态行 */
+@keyframes ad-live-breathe {
+  0%, 100% { opacity: .48; }
+  50% { opacity: 1; }
+}
+
+/* 刻度尺单击定位卡片后的轻闪高亮 */
+@keyframes ad-card-flash {
+  0% {
+    border-color: var(--ad-board-accent, var(--ad-accent));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ad-board-accent, var(--ad-accent)) 20%, transparent);
+  }
+  100% {
+    border-color: var(--ad-line);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
 /* ---------- 2. 失焦节能与系统级减弱动态降级 ---------- */
 
-/* 窗口失焦时暂停运行态进度条文字呼吸，减少后台无效重绘 */
-body:not(.is-focused) .ad-prog[data-mode="run"] .ad-prog-tail {
+/* 窗口失焦时暂停后台无限关键帧动画，减少后台无效重绘 */
+body:not(.is-focused) .ad-prog[data-mode="run"] .ad-prog-tail,
+body:not(.is-focused) .ad-ptb-live__line,
+body:not(.is-focused) .ad-state.is-live,
+body:not(.is-focused) .ad-pill.is-pulse,
+body:not(.is-focused) .ad-pill--running .ad-pill__wave,
+body:not(.is-focused) .ad-pill--starting .ad-pill__wave,
+body:not(.is-focused) .ad-background-progress .ad-pill__wave,
+body:not(.is-focused) .ad-lattice__cell,
+body:not(.is-focused) .ad-spin svg {
   animation-play-state: paused;
 }
 
@@ -76,7 +122,9 @@ body:not(.is-focused) .ad-prog[data-mode="run"] .ad-prog-tail {
   .ad-rt-row,
   .ad-rt-footer-item,
   .ad-rt-card,
-  .ad-rt-tl-item {
+  .ad-rt-tl-item,
+  .ad-ruler__bar,
+  .ad-ruler__col {
     transition: none !important;
   }
 
@@ -89,7 +137,14 @@ body:not(.is-focused) .ad-prog[data-mode="run"] .ad-prog-tail {
   .ad-sess.is-landed,
   .ad-agentcard.is-drop,
   .ad-prog,
-  .ad-prog-tail {
+  .ad-prog-tail,
+  .ad-ruler__bar.is-escalating,
+  .ad-ruler__bar.is-escalating .ad-ruler__col,
+  .ad-ptb-live__line,
+  .ad-projfolder.is-flash,
+  .ad-sess.is-flash,
+  .ad-ptb-card.is-flash,
+  .ad-ptb-focus__step.is-flash {
     animation: none !important;
   }
 

@@ -19,12 +19,15 @@
 
 /* 2. 视图层（按宿主容器划定模块边界） */
 @import "./views/dashboard.css";
+@import "./views/attention-ruler.css";
 @import "./views/dashboard-cards.css";
 @import "./views/editor.css";
 @import "./views/keyword.css";
 @import "./views/record-views.css";
 @import "./views/fractal-board.css";
 @import "./views/project-task-board.css";
+@import "./views/project-board-cards.css";
+@import "./views/project-board-focus.css";
 @import "./views/settings.css";
 @import "./views/modals.css";
 @import "./views/conversation.css";

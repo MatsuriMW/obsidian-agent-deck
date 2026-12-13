@@ -96,8 +96,11 @@ export function buildMenuBarState(plugin, opts = {}) {
   const agentEnabledFn = (id) => resolveKernelContext(plugin).tracking.agentEnabled(id);
   const titleCandidates = [];
   const seenTitle = new Set();
+  const formattedCache = new Map();
 
   const toMenuSession = (s, projectOverride = "") => {
+    const cacheKey = `${s?.agent || ""}:${s?.sid || ""}|${projectOverride}|${s?.isPendingJob ? 1 : 0}`;
+    if (s?.sid && formattedCache.has(cacheKey)) return formattedCache.get(cacheKey);
     const agent = AGENTS[s.agent] ? s.agent : "claude";
     const a = AGENTS[agent];
     const state = s.state || "idle";
@@ -149,7 +152,7 @@ export function buildMenuBarState(plugin, opts = {}) {
       });
     }
     const resolvedTitle = resolveKernelContext(plugin).ui.menuBarSessionTitle ? resolveKernelContext(plugin).ui.menuBarSessionTitle(s) : menuBarSessionTitle(plugin, s);
-    return {
+    const formatted = {
       id: `${agent}:${s.sid}`,
       sid: s.sid,
       pinned: isPinned,
@@ -169,6 +172,8 @@ export function buildMenuBarState(plugin, opts = {}) {
       url: openUrl,
       copy,
     };
+    if (s?.sid) formattedCache.set(cacheKey, formatted);
+    return formatted;
   };
 
   const activeLive = orderNowSessions(live.filter((x) => isActiveNowSession(x, now)), cfg);

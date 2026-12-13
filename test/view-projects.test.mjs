@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
+
+const { AGENTS, renderSidebarProjects, setLanguage } = await loadPluginBundle(`
+  export * from "./src/view-projects.js";
+  export { AGENTS } from "./src/constants.js";
+  export { setLanguage } from "./src/i18n.js";
+`);
+setLanguage("en");
+
+function element(tag = "div", opts = {}) {
+  const el = createFakeElement(tag, opts);
+  el.style = { vars: {}, setProperty(k, v) { this.vars[k] = v; } };
+  el.createEl = (childTag, o = {}) => el.appendChild(element(childTag, o));
+  el.createDiv = (o = {}) => el.createEl("div", o);
+  el.createSpan = (o = {}) => el.createEl("span", o);
+  el.appendChild = (child) => el.insertBefore(child, null);
+  el.insertBefore = (child, before) => {
+    if (child === before) return child;
+    child.parent?.removeChild?.(child);
+    const idx = before ? el.children.indexOf(before) : el.children.length;
+    el.children.splice(idx >= 0 ? idx : el.children.length, 0, child);
+    child.parent = el;
+    return child;
+  };
+  el.removeChild = (child) => {
+    const idx = el.children.indexOf(child);
+    if (idx >= 0) el.children.splice(idx, 1);
+    child.parent = null;
+    return child;
+  };
+  el.remove = () => el.parent?.removeChild?.(el);
+  Object.defineProperties(el, {
+    parentNode: { get: () => el.parent },
+    firstChild: { get: () => el.children[0] || null },
+    nextSibling: { get: () => el.parent?.children[el.parent.children.indexOf(el) + 1] || null },
+  });
+  return el;
+}
+
+test("renderSidebarProjects renders cross-project ruler, pin dock, 1-click priority cycle, attention jump, and activity classes", () => {
+  const root = path.resolve("/projects").split(path.sep).join("/");
+  const dirA = `${root}/alpha`;
+  const dirB = `${root}/beta`;
+  const openedBoards = [];
+  const view = {
+    hostFilter: "all",
+    collapsedProjectFolders: new Set([`path:${dirB}`]),
+    projectFolderLimits: new Map(),
+    _projectBarHeights: new Map(),
+    _selectedProjectBar: "",
+    _syncEmpty() {},
+    render() {
+      renderSidebarProjects(view, slots, live, [], 7, Date.now());
+    },
+    plugin: {
+      app: {
+        vault: { getAbstractFileByPath: () => null },
+        metadataCache: { getFirstLinkpathDest: () => null },
+        workspace: { openLinkText() {} },
+      },
+      settings: {
+        projectFolders: { Alpha: dirA, Beta: dirB },
+        ui: {
+          sidebarProjects: {
+            version: 1,
+            folders: [],
+            details: {
+              [`path:${dirA}`]: { pinned: true, priority: "A" },
+            },
+            order: {},
+          },
+        },
+      },
+      jobs: {},
+      agentEnabled: () => true,
+      saveSettings() {},
+      openProjectTaskBoard: (opts) => openedBoards.push(opts),
+    },
+  };
+  const live = [
+    { sid: "s1", agent: "codex", cwd: dirA, state: "needs-approval", lastAt: 200 },
+    { sid: "s2", agent: "claude", cwd: dirB, state: "idle", lastAt: 100 },
+  ];
+  const slots = {
+    dragged: null,
+    restoreButton: element("button"),
+    head: { _sub: element("span") },
+    rulerWrap: element(),
+    pinDock: element(),
+    cardEls: new Map(),
+    list: element(),
+  };
+
+  view.render();
+
+  assert.equal(slots.rulerWrap.hidden, false);
+  assert.equal(slots.pinDock.hidden, false);
+  assert.equal(slots.pinDock._listEl.children.length, 1);
+
+  const cards = slots.list.children;
+  assert.equal(cards.length, 2);
+  const alphaCard = cards.find((c) => c.dataset.project?.toLowerCase() === "alpha");
+  const betaCard = cards.find((c) => c.dataset.project?.toLowerCase() === "beta");
+  assert.equal(alphaCard.classList.contains("is-attention"), true);
+  assert.equal(betaCard.classList.contains("is-quiet"), true);
+
+  // Clicking Beta bar uncollapses Beta and selects it
+  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${dirB}`);
+  assert.ok(betaBar);
+  betaBar.events.click({ stopPropagation() {} });
+  assert.equal(view.collapsedProjectFolders.has(`path:${dirB}`), false);
+  assert.equal(view._selectedProjectBar, `path:${dirB}`);
+
+  // Clicking attention badge on Alpha opens workbench directly in decision mode
+  const waitBadge = alphaCard.findAll((el) => el.classList.contains("ad-projbadge") && el.classList.contains("is-wait"))[0];
+  assert.ok(waitBadge);
+  waitBadge.onclick({ stopPropagation() {} });
+  assert.equal(openedBoards[0].viewMode, "decision");
+  assert.equal(openedBoards[0].project.toLowerCase(), "alpha");
+
+  // 1-click priority cycle on Alpha: A -> B -> C -> ""
+  const prioBtn = alphaCard.findAll((el) => el.classList.contains("ad-projfolder__priority"))[0];
+  prioBtn.onclick({ stopPropagation() {} });
+  assert.equal(view.plugin.settings.ui.sidebarProjects.details[`path:${dirA}`].priority, "B");
+});
+
+test("renderSidebarProjects keeps active/saved projects ahead of unsaved newer quiet dirs and makes standalone badges clickable", () => {
+  const root = path.resolve("/projects").split(path.sep).join("/");
+  const dirActive = `${root}/active-proj`;
+  const dirTemp = `${root}/tmp-omega`;
+  const openedBoards = [];
+  const view = {
+    hostFilter: "all",
+    collapsedProjectFolders: new Set(),
+    projectFolderLimits: new Map(),
+    _projectBarHeights: new Map(),
+    _selectedProjectBar: "",
+    _syncEmpty() {},
+    render() {
+      renderSidebarProjects(view, slots, live, [], 7, Date.now());
+    },
+    plugin: {
+      app: {
+        vault: { getAbstractFileByPath: () => null },
+        metadataCache: { getFirstLinkpathDest: () => null },
+        workspace: { openLinkText() {} },
+      },
+      settings: { projectFolders: { Active: dirActive }, ui: { sidebarProjects: { version: 1, folders: [], details: {}, order: { 7: [`path:${dirActive}`] } } } },
+      jobs: {},
+      agentEnabled: () => true,
+      saveSettings() {},
+      openProjectTaskBoard: (opts) => openedBoards.push(opts),
+    },
+  };
+  const now = Date.now();
+  const live = [
+    { sid: "s-active", agent: "codex", cwd: dirActive, state: "running", lastAt: now - 200 },
+    { sid: "s-tmp", agent: "codex", cwd: dirTemp, state: "idle", lastAt: now - 50 },
+    { sid: "s-alone", agent: "claude", cwd: "", state: "wait", lastAt: now - 100 },
+  ];
+  const slots = {
+    dragged: null,
+    restoreButton: element("button"),
+    head: { _sub: element("span") },
+    rulerWrap: element(),
+    pinDock: element(),
+    cardEls: new Map(),
+    list: element(),
+  };
+
+  view.render();
+  const ids = slots.list.children.map((c) => c.dataset.project);
+  assert.equal(ids.indexOf("Active") < ids.indexOf("tmp-omega"), true, "saved order stays ahead of newer unsaved temp dir");
+
+  const standaloneCard = slots.list.children.find((c) => c.dataset.project === "__standalone__");
+  const waitBadge = standaloneCard?.findAll((el) => el.classList.contains("ad-projbadge") && el.classList.contains("is-clickable"))[0];
+  assert.ok(waitBadge, "standalone attention badge must be clickable");
+  waitBadge.onclick({ stopPropagation() {} });
+  assert.equal(openedBoards[0].project, "__all__");
+  assert.equal(openedBoards[0].viewMode, "decision");
+});
+
+test("renderSidebarProjects hides dual ruler while Task Board is visible and restores clickable project jump when cleared", () => {
+  const root = path.resolve("/projects").split(path.sep).join("/");
+  const dirA = `${root}/alpha`;
+  const dirB = `${root}/beta`;
+  const opened = [];
+  const view = {
+    hostFilter: "all",
+    collapsedProjectFolders: new Set([`path:${dirA}`, `path:${dirB}`]),
+    projectFolderLimits: new Map(),
+    _projectBarHeights: new Map(),
+    _selectedProjectBar: "",
+    _syncEmpty() {},
+    render() {
+      renderSidebarProjects(view, slots, live, [], 7, Date.now());
+    },
+    plugin: {
+      app: {
+        vault: { getAbstractFileByPath: () => null },
+        metadataCache: { getFirstLinkpathDest: () => null },
+        workspace: { openLinkText() {}, getLeavesOfType: () => [] },
+      },
+      activeBoardProject: { id: "alpha", name: "Alpha", cwd: dirA, key: `path:${dirA}` },
+      boardVisible: true,
+      settings: {
+        projectFolders: { Alpha: dirA, Beta: dirB },
+        ui: {
+          sidebarProjects: {
+            version: 1,
+            folders: [],
+            details: {
+              [`path:${dirB}`]: { pinned: true, priority: "A" },
+            },
+            order: {},
+          },
+        },
+      },
+      jobs: {},
+      agentEnabled: () => true,
+      saveSettings() {},
+      openProjectTaskBoard: (opts) => opened.push(opts),
+    },
+  };
+  const live = [
+    { sid: "s1", agent: "codex", cwd: dirA, state: "needs-approval", title: "Session One", lastAt: 200 },
+    { sid: "s2", agent: "claude", cwd: dirA, state: "running", title: "Session Two", lastAt: 150 },
+    { sid: "s3", agent: "claude", cwd: dirB, state: "idle", title: "Beta Session", lastAt: 100 },
+  ];
+  const slots = {
+    dragged: null,
+    restoreButton: element("button"),
+    head: { _sub: element("span") },
+    rulerWrap: element(),
+    pinDock: element(),
+    cardEls: new Map(),
+    list: element(),
+  };
+
+  view.render();
+  assert.equal(slots.list.children.length, 1);
+  const alphaCard = slots.list.children[0];
+  assert.equal(alphaCard.dataset.project.toLowerCase(), "alpha");
+  assert.equal(alphaCard.classList.contains("is-board-locked"), true);
+  assert.equal(alphaCard.classList.contains("is-open"), true, "locked project stays expanded even if in collapsedProjectFolders");
+  assert.equal(slots.pinDock.hidden, true);
+  assert.equal(slots.rulerWrap.hidden, true, "sidebar ruler hides when Task Board is visible");
+
+  // Synthetic fallback when locked project has 0 sessions still suppresses sidebar ruler
+  view.plugin.activeBoardProject = { id: "gamma", name: "Gamma", cwd: `${root}/gamma`, key: `path:${root}/gamma` };
+  view.render();
+  assert.equal(slots.list.children.length, 1);
+  assert.equal(slots.list.children[0].dataset.project, "gamma");
+  assert.equal(slots.list.children[0].classList.contains("is-board-locked"), true);
+  assert.equal(slots.rulerWrap.hidden, true);
+
+  // __all__ board mode shows full list but continues suppressing dual sidebar ruler
+  view.plugin.activeBoardProject = null;
+  view.plugin.boardVisible = true;
+  view.render();
+  assert.equal(slots.list.children.length, 2);
+  assert.equal(slots.pinDock.hidden, false);
+  assert.equal(slots.rulerWrap.hidden, true, "sidebar ruler stays hidden even when __all__ board is visible");
+
+  // Clearing boardVisible restores full list + ruler, and bar click uncollapses & flashes target card
+  view.plugin.boardVisible = false;
+  view.render();
+  assert.equal(slots.rulerWrap.hidden, false);
+  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${dirB}`);
+  assert.ok(betaBar);
+  betaBar.events.click({ stopPropagation() {} });
+  assert.equal(view.collapsedProjectFolders.has(`path:${dirB}`), false);
+  const betaCard = slots.cardEls.get(`path:${dirB}`);
+  assert.equal(betaCard.classList.contains("is-selected-bar"), true);
+  assert.equal(betaCard.classList.contains("is-flash"), true);
+  assert.equal(opened.length, 0);
+});
+
+test("sidebar cards and Antigravity brand use charcoal/monochrome accents instead of purple", () => {
+  assert.equal(AGENTS.antigravity.color, "#5e636c");
+  assert.equal(AGENTS.antigravity.soft, "rgba(94,99,108,.11)");
+
+  const cardsCss = fs.readFileSync(path.resolve("src/styles/views/dashboard-cards.css"), "utf8");
+  const isNowBlock = cardsCss.match(/&\.is-now\s*\{[^}]*\}/)?.[0] || "";
+  assert.equal(isNowBlock.includes("--ad-ink"), true, ".ad-sess.is-now uses charcoal --ad-ink gradient");
+  assert.equal(isNowBlock.includes("--ad-agent-soft"), false, ".ad-sess.is-now does not paint purple/agent tint gradient");
+
+  const boardLinkedBlock = cardsCss.match(/&\.is-board-linked\s*\{[^}]*\}/)?.[0] || "";
+  assert.equal(boardLinkedBlock.includes("--ad-ink"), true, ".ad-projfolder.is-board-linked uses charcoal --ad-ink bar");
+  assert.equal(boardLinkedBlock.includes("--interactive-accent"), false, ".ad-projfolder.is-board-linked does not use purple --interactive-accent");
+});

@@ -255,26 +255,21 @@ export function writeClipboard(text, { app = null } = {}) {
   return false;
 }
 
-/**
- * Check whether a native folder picker dialog is available in the current host.
- */
-export function canPickNativeFolder({ app = null } = {}) {
-  return typeof app?.hostBridge?.pickFolder === "function"
+function canPickNative(bridgeKey, app = null) {
+  return typeof app?.hostBridge?.[bridgeKey] === "function"
     || typeof getElectronRemote()?.dialog?.showOpenDialog === "function";
 }
 
-/**
- * Open a native directory picker dialog and return the normalized selected folder path (or `""`).
- */
-export async function pickNativeFolder(defaultPath = "", { app = null, normalize = null, exists = null, platform = process.platform } = {}) {
+async function pickNativeEntry(kind, defaultPath = "", { app = null, normalize = null, exists = null, platform = process.platform } = {}) {
   const normFn = typeof normalize === "function" ? normalize : (p) => String(p || "").trim();
   const existsFn = typeof exists === "function" ? exists : () => true;
   const normDefault = normFn(defaultPath);
   const effectiveDefault = normDefault && existsFn(normDefault) ? toWinNativePath(normDefault, platform) : "";
+  const bridgeKey = kind === "file" ? "pickFile" : "pickFolder";
 
   try {
-    if (typeof app?.hostBridge?.pickFolder === "function") {
-      const picked = await app.hostBridge.pickFolder({ defaultPath: effectiveDefault });
+    if (typeof app?.hostBridge?.[bridgeKey] === "function") {
+      const picked = await app.hostBridge[bridgeKey]({ defaultPath: effectiveDefault });
       return normFn(picked || "");
     }
   } catch {
@@ -285,7 +280,7 @@ export async function pickNativeFolder(defaultPath = "", { app = null, normalize
   if (typeof dlg?.showOpenDialog !== "function") return "";
   try {
     const res = await dlg.showOpenDialog({
-      properties: ["openDirectory", "createDirectory"],
+      properties: kind === "file" ? ["openFile"] : ["openDirectory", "createDirectory"],
       ...(effectiveDefault ? { defaultPath: effectiveDefault } : {}),
     });
     if (!res || res.canceled) return "";
@@ -294,6 +289,18 @@ export async function pickNativeFolder(defaultPath = "", { app = null, normalize
     return "";
   }
 }
+
+/** Check whether a native folder picker dialog is available in the current host. */
+export function canPickNativeFolder({ app = null } = {}) { return canPickNative("pickFolder", app); }
+
+/** Check whether a native file picker dialog is available in the current host. */
+export function canPickNativeFile({ app = null } = {}) { return canPickNative("pickFile", app); }
+
+/** Open a native directory picker dialog and return the normalized selected folder path (or `""`). */
+export async function pickNativeFolder(defaultPath = "", opts = {}) { return pickNativeEntry("folder", defaultPath, opts); }
+
+/** Open a native file picker dialog and return the normalized selected file path (or `""`). */
+export async function pickNativeFile(defaultPath = "", opts = {}) { return pickNativeEntry("file", defaultPath, opts); }
 
 /**
  * Open a native save-file dialog via host bridge or Electron remote dialog.

@@ -254,12 +254,17 @@ test("P0 #1: settings, DelegateOptionsModal, AcpPermissionModal expose Antigravi
     assert.equal(chosen, "permit-1");
     assert.equal(p.settings.delegate.antigravity.autoApprove, true);
 
-    // 4. ConversationModal stays purely read-only (no textarea/input) and shows ACP follow-up hint
+    // 4. ConversationModal stays purely read-only (no textarea/input), defaults to newest-first, and shows ACP follow-up hint
     const cm = new M.ConversationModal(p.app, p, { agent: "antigravity", sid: "s-acp", transport: "acp" });
-    cm.onOpen();
-    assert.equal(cm.contentEl.all().filter((e) => e.tag === "textarea" || e.tag === "input").length, 0, "ConversationModal stays read-only");
-    assert.ok(cm.contentEl.all().some((e) => e.text.includes("继续对话（追问）")));
-    cm.close();
+    try {
+      cm.onOpen();
+      assert.equal(cm.newestFirst, true, "ConversationModal defaults to newestFirst");
+      assert.ok(cm.sortBtn && cm.sortBtn.all().some((e) => e.text.includes("最新")), "ConversationModal exposes sort toggle button");
+      assert.equal(cm.contentEl.all().filter((e) => e.tag === "textarea" || e.tag === "input").length, 0, "ConversationModal stays read-only");
+      assert.ok(cm.contentEl.all().some((e) => e.text.includes("继续对话（追问）")));
+    } finally {
+      cm.close();
+    }
   } finally {
     env.cleanup();
   }

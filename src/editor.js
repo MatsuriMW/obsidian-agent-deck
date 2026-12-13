@@ -449,6 +449,7 @@ function paintLineProgress(el, info) {
     show();
     el._timer = win.setInterval(() => {
       if (!el.isConnected) { win.clearInterval(el._timer); return; }
+      if (doc.hidden || (doc.body?.classList && !doc.body.classList.contains("is-focused") && typeof doc.hasFocus === "function" && !doc.hasFocus())) return;
       el._i++;
       show();
     }, 110);

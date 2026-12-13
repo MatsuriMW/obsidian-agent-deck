@@ -34,9 +34,10 @@ import { hostManagesPluginUpdates } from "./host-bridge.js";
 import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { renderProjectFolderActions, renderSidebarProjects } from "./view-projects.js";
+import { ALL_PROJECTS_ID } from "./project-attention-model.js";
+import { RECENT_DAY_OPTIONS, resolveRecentDays } from "./session-groups.js";
 
-export { VIEW_TYPE };
-export const RECENT_DAY_OPTIONS = [7, 30, 120];
+export { VIEW_TYPE, RECENT_DAY_OPTIONS };
 export const MAX_RECENT_CARDS = 30;
 
 export { matchesHostFilter };
@@ -117,9 +118,12 @@ export class AgentDeckView extends ItemView {
     this.collapsedNowStatus = new Set();
     this.collapsedProjectFolders = new Set();
     this.projectFolderLimits = new Map();
+    this._projectBarHeights = new Map();
+    this._selectedProjectBar = "";
     this.stagedExpanded = false;
     this.ambientExpanded = false;
     this._scroll = 0;
+    this._projectsScroll = 0;
     this._bottomSlack = 0;
     this._renderEpoch = 0;
     this._liveFrame = null;
@@ -130,8 +134,7 @@ export class AgentDeckView extends ItemView {
   }
 
   recentDays() {
-    const v = Number(resolveKernelContext(this.plugin).host.settings?.ui?.recentDays);
-    return RECENT_DAY_OPTIONS.includes(v) ? v : 7;
+    return resolveRecentDays(resolveKernelContext(this.plugin).host.settings);
   }
 
   nowGroupBy() {
@@ -458,7 +461,13 @@ export class AgentDeckView extends ItemView {
     this._renderEpoch += 1;
 
     const root = this.contentEl;
-    if (root.children?.length && typeof root.scrollTop === "number") this._scroll = root.scrollTop;
+    if (root.children?.length && typeof root.scrollTop === "number" && this._shell?.mode === "dash") {
+      this._scroll = root.scrollTop;
+    }
+    const projScroll = this._shell?.projectsSlots?.scrollEl;
+    if (this._shell?.mode === "projects" && projScroll && typeof projScroll.scrollTop === "number") {
+      this._projectsScroll = projScroll.scrollTop;
+    }
 
     const { shell, remounted } = this._ensureShell(root);
     const dash = shell.dash;
@@ -475,6 +484,7 @@ export class AgentDeckView extends ItemView {
     this._syncHostBar(shell, allLive, recent);
     try {
       const mode = this.search.trim() ? "search" : (this.sidebarMode() === "projects" ? "projects" : "dash");
+      patchClass(root, "is-projects-mode", mode === "projects");
       patchSegActive(shell.modeBar, shell.modeItems, this.sidebarMode());
       const modeChanged = shell.mode !== mode;
       if (modeChanged) {
@@ -508,7 +518,10 @@ export class AgentDeckView extends ItemView {
         const slots = this._ensureProjectsSlots(shell);
         patchSegActive(slots.rangeSeg, slots.rangeItems, days);
         renderSidebarProjects(this, slots, allLive, recent, days, now);
-        if (remounted || modeChanged) root.scrollTop = this._scroll;
+        if (remounted || modeChanged) {
+          root.scrollTop = 0;
+          if (slots.scrollEl) slots.scrollEl.scrollTop = this._projectsScroll;
+        }
         return;
       }
 
@@ -686,15 +699,31 @@ export class AgentDeckView extends ItemView {
   }
 
   _renderAgentGrid(grid, emptySlot, today) {
-    const ids = this.visibleAgentIds();
+    const live24 = resolveKernelContext(this.plugin).tracking.liveSessions?.({ hours: 24 }) || [];
+    const hadLiveFrame = Boolean(this._liveFrame);
+    if (!hadLiveFrame) this._liveFrame = live24.filter((s) => (s.lastAt || s.at || 0) >= Date.now() - 6 * 3600e3);
+    let ids;
+    try {
+      ids = this.visibleAgentIds();
+    } finally {
+      if (!hadLiveFrame) this._liveFrame = null;
+    }
     const mode = ids.length <= 3 ? "list" : "grid";
     patchClass(grid, "ad-agentgrid--list", mode === "list");
     patchClass(grid, "ad-agentgrid--grid", mode !== "list");
     grid.dataset.layout = mode;
+    const liveByAgent = new Map();
+    for (const item of live24) {
+      if (!item?.agent) continue;
+      let arr = liveByAgent.get(item.agent);
+      if (!arr) liveByAgent.set(item.agent, arr = []);
+      arr.push(item);
+    }
+    const cardCtx = { liveByAgent, pinnedSet: new Set(this.agentLayout().pinned) };
     reconcileKeyed(grid, ids, {
       keyOf: (id) => id,
-      create: (id) => this.agentCard(grid, id, today, mode),
-      update: (card, id) => this._updateAgentCard(card, id, today, mode),
+      create: (id) => this.agentCard(grid, id, today, mode, cardCtx),
+      update: (card, id) => this._updateAgentCard(card, id, today, mode, cardCtx),
     });
     if (emptySlot) {
       emptySlot.empty();
@@ -1051,8 +1080,8 @@ export class AgentDeckView extends ItemView {
   sparkline(parent, agent) { renderSparkline(this.plugin, parent, agent); }
   usageBars(parent, legendIds) { renderUsageBars(this.plugin, parent, { legendIds }); }
 
-  agentCard(parent, id, today, mode = "grid") { return createAgentCard(this, parent, id, today, mode); }
-  _updateAgentCard(card, id, today, mode = "grid") { return updateAgentCard(this, card, id, today, mode); }
+  agentCard(parent, id, today, mode = "grid", ctx = null) { return createAgentCard(this, parent, id, today, mode, ctx); }
+  _updateAgentCard(card, id, today, mode = "grid", ctx = null) { return updateAgentCard(this, card, id, today, mode, ctx); }
   sessionCard(parent, s, compact, depth = 0) { return createSessionCard(this, parent, s, compact, depth); }
   _updateSessionCard(card, s, compact, depth = 0) { return updateSessionCard(this, card, s, compact, depth); }
 
@@ -1105,7 +1134,8 @@ export class AgentDeckView extends ItemView {
     const p = this.plugin;
     const body = shell.bodySlot;
     const sec = body.createDiv({ cls: "ad-sec ad-sec--projects" });
-    const head = this.secHead(sec, t("项目文件夹"), " ");
+    const sticky = sec.createDiv({ cls: "ad-projects-sticky" });
+    const head = this.secHead(sticky, t("项目文件夹"), " ");
     const rangeItems = RECENT_DAY_OPTIONS.map((d) => [d, t("{days} 天", { days: d })]);
     const actions = head.createDiv({ cls: "ad-projects-actions" });
     const rangeSeg = renderSegControl(actions, "ad-range", "ad-range__btn",
@@ -1118,9 +1148,23 @@ export class AgentDeckView extends ItemView {
         this.render();
       },
     );
+    const allBoardBtn = actions.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs",
+      attr: { type: "button", title: t("打开全部项目指挥台"), "aria-label": t("打开全部项目指挥台") },
+    });
+    setLucide(allBoardBtn.createSpan({ cls: "ad-iconbtn__icon" }), "kanban");
+    allBoardBtn.onclick = () => resolveKernelContext(p).ui?.openProjectTaskBoard?.({ project: ALL_PROJECTS_ID });
     const restoreButton = renderProjectFolderActions(this, actions);
-    const list = sec.createDiv({ cls: "ad-projlist" });
-    shell.projectsSlots = { sec, head, rangeItems, rangeSeg, restoreButton, list };
+    const rulerWrap = sticky.createDiv({ cls: "ad-proj-ruler-wrap" });
+    rulerWrap.hidden = true;
+    const scrollEl = sec.createDiv({ cls: "ad-projects-scroll" });
+    scrollEl.addEventListener?.("scroll", () => {
+      this._projectsScroll = scrollEl.scrollTop;
+    }, { passive: true });
+    const pinDock = scrollEl.createDiv({ cls: "ad-pin-dock" });
+    pinDock.hidden = true;
+    const list = scrollEl.createDiv({ cls: "ad-projlist" });
+    shell.projectsSlots = { sec, sticky, head, rangeItems, rangeSeg, restoreButton, rulerWrap, scrollEl, pinDock, cardEls: new Map(), list };
     return shell.projectsSlots;
   }
 
