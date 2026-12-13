@@ -1,6 +1,6 @@
 # 架构与边界规范
 
-> 基线：**v1.26.0**（2026-12-14）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
+> 基线：**v1.26.1**（2026-12-14）｜ 本文件与 `src/` 全量模块目录树保持 100% 双向同步，由 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)（`npm run lint:arch`）自动校验。
 
 ## 1. 仓库顶层结构与四路构建产物
 
