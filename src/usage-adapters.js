@@ -12,7 +12,8 @@ import {
 } from "./desktop-sessions.js";
 import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
-import { getDriver, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
+import { getDriver, listProjectDrivers, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
+import { normalizeClientProjectFolders } from "./project-folders.js";
 import { isPlaceholderClientTitle } from "./session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
@@ -552,3 +553,39 @@ export const readKimiCodeSessions = (usage, opts) => runSessionBatchDriver(usage
 export const readDoubaoWorkSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("doubaowork"), opts);
 export const readGeminiCliSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("gemini"), opts);
 export const readChatCutSessions = (usage, opts) => runSessionBatchDriver(usage, getDriver("chatcut"), opts);
+
+/**
+ * Refresh `usage.clientProjects` from enabled vertical drivers' local project stores.
+ * Single-agent scans only refresh that agent's slice when prior discovery succeeded.
+ */
+export async function refreshClientProjectFolders(usage, {
+  onlyAgent = "",
+  homeDir = home(),
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  const byAgent = (usage._clientProjectsByAgent ||= new Map());
+  const enabledDrivers = listProjectDrivers().filter((d) => typeof usage?.enabled !== "function" || usage.enabled(d.id));
+  const enabledIds = new Set(enabledDrivers.map((d) => d.id));
+  for (const existingId of [...byAgent.keys()]) {
+    if (!enabledIds.has(existingId)) byAgent.delete(existingId);
+  }
+  const targets = onlyAgent && usage._clientProjectsLoaded
+    ? enabledDrivers.filter((d) => d.id === onlyAgent)
+    : enabledDrivers;
+  await Promise.all(targets.map(async (drv) => {
+    try {
+      const list = await drv.projects.discover({ homeDir, platform, env });
+      byAgent.set(drv.id, Array.isArray(list) ? list : []);
+    } catch {
+      if (!byAgent.has(drv.id)) byAgent.set(drv.id, []);
+    }
+  }));
+  const combined = [];
+  for (const drv of enabledDrivers) {
+    for (const entry of byAgent.get(drv.id) || []) combined.push(entry);
+  }
+  usage.clientProjects = normalizeClientProjectFolders(combined);
+  usage._clientProjectsLoaded = true;
+  return usage.clientProjects;
+}

@@ -1,9 +1,11 @@
 // OpenCode vertical driver (SQLite + ACP).
 
+import fs from "fs";
 import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
+import { querySqliteRows } from "../sqlite.js";
 import { openCodeSqliteMessages, openCodeSqliteSessions } from "../adapters/sqlite-session-helpers.js";
 import { createAcpDriver, createSqliteDriver } from "./driver-contract.js";
 
@@ -11,6 +13,25 @@ const caps = getAgentCapability("opencode");
 
 function openCodeDbPaths({ homeDir = os.homedir() } = {}) {
   return [path.join(homeDir, ".local", "share", "opencode", "opencode.db")];
+}
+
+/** Discover active (non-archived) OpenCode project worktrees. */
+export async function discoverOpenCodeProjects({ homeDir = os.homedir() } = {}) {
+  const out = [];
+  for (const dbPath of openCodeDbPaths({ homeDir })) {
+    if (!fs.existsSync(dbPath)) continue;
+    try {
+      const rows = await querySqliteRows(dbPath, "SELECT worktree, name FROM project WHERE time_archived IS NULL");
+      for (const row of rows) {
+        const worktree = String(row?.worktree || "").trim();
+        const name = String(row?.name || "").trim();
+        if (!worktree) continue;
+        if (!name && path.basename(worktree.replace(/\\/g, "/")).toLowerCase() === "default project") continue;
+        out.push({ cwd: worktree, name, agent: "opencode" });
+      }
+    } catch { /* ignore unreadable opencode db */ }
+  }
+  return out;
 }
 
 export const opencodeDriver = createAcpDriver(
@@ -36,6 +57,9 @@ export const opencodeDriver = createAcpDriver(
       dbPaths: openCodeDbPaths,
       sessions: openCodeSqliteSessions,
       messages: openCodeSqliteMessages,
+    },
+    projects: {
+      discover: discoverOpenCodeProjects,
     },
   }),
   {

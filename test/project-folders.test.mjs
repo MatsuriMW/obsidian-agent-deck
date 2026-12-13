@@ -8,6 +8,7 @@ import {
   normalizeProjectFolder, sameFolder, projectFolderEntries, projectKey,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
+  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
 } from '../src/project-folders.js';
 
 test("project folders", async () => {
@@ -313,5 +314,130 @@ test("daily folder suggestions omit registered descendants, hidden, remote and d
   const moved = { cwd: known, assignedProject: { root: fresh, name: "Editorial" } };
   for (const list of [[moved, ...rows], [...rows, moved]]) {
     assert.deepEqual(unregisteredJournalFolders(settings, list), [{ cwd: normalizeProjectFolder(fresh), name: "Editorial" }]);
+  }
+});
+
+test("normalizeClientProjectFolders & registeredProjectRoot support sidebar/extra roots and reject temp paths", () => {
+  const root = path.join(os.homedir(), "work");
+  const appDir = path.join(root, "alpha");
+  const subDir = path.join(appDir, "packages/ui");
+  const normalized = normalizeClientProjectFolders([
+    { cwd: appDir, name: "Alpha Alias", agent: "codex" },
+    { cwd: `${appDir}/`, name: "", agent: "dsh" },
+    { cwd: "/tmp/ad-temp-work", name: "temp", agent: "codex" },
+    { cwd: os.homedir(), name: "home", agent: "opencode" },
+    { cwd: "/Users/x/Documents/deepseek-harness/default-workspace", name: "default", agent: "dsh" },
+  ], { checkExists: false });
+
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].name, "Alpha Alias");
+  assert.equal(normalized[0].rawBaseName, "alpha");
+  assert.deepEqual(normalized[0].agents, ["codex", "dsh"]);
+
+  assert.equal(
+    registeredProjectRoot({ ui: { sidebarProjects: { folders: [appDir] } } }, subDir),
+    normalizeProjectFolder(appDir),
+  );
+  assert.equal(
+    registeredProjectRoot({}, subDir, { extraRoots: [{ cwd: appDir }] }),
+    normalizeProjectFolder(appDir),
+  );
+  assert.equal(isRestorableHiddenProject("path:/var/folders/xx/tmp", { hidden: "tmp" }), false);
+  assert.equal(isRestorableHiddenProject(`path:${normalizeProjectFolder(appDir)}`, { hidden: "alpha" }), true);
+});
+
+test("AI client project discovery reads plaintext workspaces from Codex, DSH, Antigravity, OpenCode, T3 Code, and Cursor", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { discoverCodexProjects } = await import("../src/drivers/codex.js");
+  const { discoverDshProjects } = await import("../src/drivers/dsh.js");
+  const { discoverAntigravityProjects } = await import("../src/adapters/antigravity-workspace.js");
+  const { discoverOpenCodeProjects } = await import("../src/drivers/opencode.js");
+  const { discoverT3CodeProjects } = await import("../src/drivers/t3code.js");
+  const { discoverCursorProjects } = await import("../src/adapters/cursor-sessions.js");
+
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-client-proj-home-"));
+  const env = { HOME: homeDir, XDG_CONFIG_HOME: path.join(homeDir, "Library", "Application Support"), APPDATA: path.join(homeDir, "AppData", "Roaming") };
+  try {
+    // 1. Codex
+    fs.mkdirSync(path.join(homeDir, ".codex"), { recursive: true });
+    const codexDb = new DatabaseSync(path.join(homeDir, ".codex", ".codex-global-state.sqlite"));
+    codexDb.exec("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)");
+    codexDb.prepare("INSERT INTO settings VALUES(?,?)").run("local-projects", JSON.stringify({
+      "local-seed": { id: "local-seed", name: "New project", rootPaths: ["/Users/x/Documents/New project"] },
+      "proj-1": { id: "proj-1", name: "螺旋日志", rootPaths: ["/Users/x/claude/nautilus-spiral"] },
+    }));
+    codexDb.prepare("INSERT INTO settings VALUES(?,?)").run("project-order", JSON.stringify(["proj-1"]));
+    codexDb.close();
+    assert.deepEqual(await discoverCodexProjects({ homeDir, env: {} }), [
+      { cwd: "/Users/x/claude/nautilus-spiral", name: "螺旋日志", agent: "codex" },
+    ]);
+
+    // 2. DeepSeek Harness
+    fs.mkdirSync(path.join(homeDir, ".dsh", "storages"), { recursive: true });
+    fs.writeFileSync(path.join(homeDir, ".dsh", "storages", "workspace.json"), JSON.stringify({
+      global: { defaultWorkspaceId: "ws-default", workspaceIds: ["ws-default", "ws-real"] },
+      tables: {
+        workspaces: {
+          "ws-default": { path: "/Users/x/Documents/deepseek-harness/default-workspace", title: "default-workspace" },
+          "ws-real": { path: "/Users/x/claude/agent-deck", title: "agent-deck" },
+        },
+      },
+    }));
+    assert.deepEqual(await discoverDshProjects({ homeDir }), [
+      { cwd: "/Users/x/claude/agent-deck", name: "agent-deck", agent: "dsh" },
+    ]);
+
+    // 3. Antigravity
+    fs.mkdirSync(path.join(homeDir, ".gemini", "antigravity"), { recursive: true });
+    const agyDb = new DatabaseSync(path.join(homeDir, ".gemini", "antigravity", "conversation_summaries.db"));
+    agyDb.exec("CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, workspace_uris TEXT, project_id TEXT)");
+    agyDb.prepare("INSERT INTO conversation_summaries VALUES(?,?,?)").run("c1", JSON.stringify(["file:///Users/x/claude/card-walk"]), "b8347b28-31c0-4cfb-b208-de033e4d30af");
+    agyDb.prepare("INSERT INTO conversation_summaries VALUES(?,?,?)").run("c2", JSON.stringify(["file:///tmp/cli-temp"]), "default-cli-project");
+    agyDb.prepare("INSERT INTO conversation_summaries VALUES(?,?,?)").run("c3", JSON.stringify(["file:///Users/x/foo"]), "outside-of-project");
+    agyDb.close();
+    assert.deepEqual(await discoverAntigravityProjects({ homeDir, platform: "darwin", env }), [
+      { cwd: "/Users/x/claude/card-walk", name: "", agent: "antigravity" },
+    ]);
+
+    // 4. OpenCode
+    fs.mkdirSync(path.join(homeDir, ".local", "share", "opencode"), { recursive: true });
+    const ocDb = new DatabaseSync(path.join(homeDir, ".local", "share", "opencode", "opencode.db"));
+    ocDb.exec("CREATE TABLE project(id TEXT PRIMARY KEY, worktree TEXT, name TEXT, time_archived INTEGER)");
+    ocDb.prepare("INSERT INTO project VALUES(?,?,?,?)").run("1", "/Users/x/Documents/Default Project", null, null);
+    ocDb.prepare("INSERT INTO project VALUES(?,?,?,?)").run("2", "/tmp/archived-tmp", null, 12345);
+    ocDb.prepare("INSERT INTO project VALUES(?,?,?,?)").run("3", "/Users/x/claude/myblog", null, null);
+    ocDb.close();
+    assert.deepEqual(await discoverOpenCodeProjects({ homeDir }), [
+      { cwd: "/Users/x/claude/myblog", name: "", agent: "opencode" },
+    ]);
+
+    // 5. T3 Code
+    fs.mkdirSync(path.join(homeDir, ".t3", "userdata"), { recursive: true });
+    const t3Db = new DatabaseSync(path.join(homeDir, ".t3", "userdata", "statev2.sqlite"));
+    t3Db.exec("CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT)");
+    t3Db.prepare("INSERT INTO projection_projects VALUES(?,?,?,?,?)").run("1", "Deleted", "/Users/x/deleted", "2026-01-01", null);
+    t3Db.prepare("INSERT INTO projection_projects VALUES(?,?,?,?,?)").run("2", "ActiveRepo", "/Users/x/claude/outline-journal-app", null, null);
+    t3Db.close();
+    assert.deepEqual(await discoverT3CodeProjects({ homeDir, env: {} }), [
+      { cwd: "/Users/x/claude/outline-journal-app", name: "ActiveRepo", agent: "t3code" },
+    ]);
+
+    // 6. Cursor
+    const cursorGlobal = path.join(homeDir, "Library", "Application Support", "Cursor", "User", "globalStorage");
+    fs.mkdirSync(cursorGlobal, { recursive: true });
+    const cDb = new DatabaseSync(path.join(cursorGlobal, "state.vscdb"));
+    cDb.exec("CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT)");
+    cDb.prepare("INSERT INTO ItemTable VALUES(?,?)").run("history.recentlyOpenedPathsList", JSON.stringify({
+      entries: [
+        { folderUri: "file:///Users/x/.cursor-tutor" },
+        { folderUri: "file:///Users/x/Downloads/workbench" },
+      ],
+    }));
+    cDb.close();
+    assert.deepEqual(await discoverCursorProjects({ homeDir, platform: "darwin", env }), [
+      { cwd: "/Users/x/Downloads/workbench", name: "", agent: "cursor" },
+    ]);
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });

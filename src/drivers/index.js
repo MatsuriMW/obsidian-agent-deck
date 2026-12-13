@@ -86,6 +86,11 @@ export function listPostScanDrivers() {
   return listDrivers().filter((d) => typeof d.postScan === "function");
 }
 
+/** Returns all registered drivers declaring local client project-folder discovery. */
+export function listProjectDrivers() {
+  return listDrivers().filter((d) => typeof d.projects?.discover === "function");
+}
+
 /** Returns all registered Hook-backed IDE drivers. */
 export function listHookDrivers() {
   return listDriversByKind("hook");

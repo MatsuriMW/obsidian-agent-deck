@@ -2,7 +2,7 @@
 
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
-import { pathKey } from "./platform.js";
+import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
 import { sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
@@ -389,8 +389,37 @@ export function resolveRecentDays(settings) {
   return RECENT_DAY_OPTIONS.includes(v) ? v : 7;
 }
 
-function emptyProjectFolder({ id, name, cwd, remoteHost = "" }) {
-  return { id, name, rawBaseName: name, cwd, remoteHost, counts: {}, totalCount: 0, latestAt: 0, sessions: [] };
+/** Resolve validated day-window option (`7 | 30 | 120`) for sidebar Project Folders (defaults to 7). */
+export function resolveProjectsDays(settings) {
+  const v = Number(settings?.ui?.projectsDays);
+  return RECENT_DAY_OPTIONS.includes(v) ? v : 7;
+}
+
+/** Hide a session from sidebar Now & Project Folders with retention >= 30 days (or active projectsDays window). */
+export function dismissSidebarSession(settings, sid, now = Date.now()) {
+  if (!settings || !sid) return false;
+  const retentionDays = Math.max(30, resolveProjectsDays(settings));
+  const cutoff = now - retentionDays * 86400000;
+  const hidden = Object.fromEntries(Object.entries(settings.nowHidden || {}).filter(([, at]) => at > cutoff));
+  hidden[sid] = now;
+  settings.nowHidden = hidden;
+  settings.nowOrder = (settings.nowOrder || []).filter((x) => x !== sid);
+  return true;
+}
+
+function emptyProjectFolder({ id, name, rawBaseName = "", cwd, remoteHost = "", fromClient = false }) {
+  return {
+    id,
+    name,
+    rawBaseName: rawBaseName || name,
+    cwd,
+    remoteHost,
+    counts: {},
+    totalCount: 0,
+    latestAt: 0,
+    sessions: [],
+    ...(fromClient ? { fromClient: true } : {}),
+  };
 }
 
 function sidebarProjectKeyVariants(key, folder = {}) {
@@ -431,18 +460,89 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   agentEnabled = () => true,
   now = Date.now(),
   matches = () => true,
+  clientProjects = null,
+  excludeTempFolders = true,
 } = {}) {
   const sp = settings?.ui?.sidebarProjects || {};
   const details = sp.details && typeof sp.details === "object" ? sp.details : {};
   const order = sp.order && typeof sp.order === "object" ? sp.order : {};
   const manual = Array.isArray(sp.folders) ? sp.folders : [];
+  const nowHidden = settings?.nowHidden && typeof settings.nowHidden === "object" ? settings.nowHidden : null;
 
-  const folders = buildProjectFolderTree(liveSessions.filter(matches), recentSessions.filter(matches), {
-    jobs,
-    projectFolders: settings?.projectFolders || {},
-    agentEnabled,
-    now,
-  }).filter(matches);
+  const clientProjectList = Array.isArray(clientProjects) ? clientProjects : null;
+  const restrictToKnown = Boolean(clientProjectList && clientProjectList.length > 0);
+  const registeredByPath = new Set(
+    Object.values(settings?.projectFolders || {})
+      .map((p) => normalizeProjectFolder(p))
+      .filter(Boolean)
+      .map((p) => pathKey(p)),
+  );
+  const knownByPath = new Map();
+  const addKnownRoot = (rawCwd, { isExplicit = false, name = "", rawBaseName = "" } = {}) => {
+    const cwd = normalizeProjectFolder(rawCwd);
+    if (!cwd) return;
+    const pk = pathKey(cwd);
+    if (!pk) return;
+    const prev = knownByPath.get(pk);
+    if (!prev) {
+      knownByPath.set(pk, { cwd, isExplicit, name, rawBaseName });
+    } else {
+      if (isExplicit) prev.isExplicit = true;
+      if (!prev.name && name) prev.name = name;
+      if (!prev.rawBaseName && rawBaseName) prev.rawBaseName = rawBaseName;
+    }
+  };
+  for (const rawCwd of Object.values(settings?.projectFolders || {})) addKnownRoot(rawCwd, { isExplicit: true });
+  for (const rawCwd of manual) addKnownRoot(rawCwd, { isExplicit: true });
+  for (const detail of Object.values(details)) {
+    if (detail?.pinned && detail.folder && !detail.folder.remoteHost) {
+      addKnownRoot(detail.folder.cwd, { isExplicit: true });
+    }
+  }
+  for (const cp of clientProjectList || []) {
+    if (!cp?.cwd) continue;
+    addKnownRoot(cp.cwd, { isExplicit: false, name: cp.name || "", rawBaseName: cp.rawBaseName || "" });
+  }
+  const knownEntries = [...knownByPath.values()].sort((a, b) => b.cwd.length - a.cwd.length);
+
+  const rehomeProjectSession = (s) => {
+    if (!s || s.remoteHost) return s;
+    const rawRoot = normalizeProjectFolder(s.assignedProject?.root || s.cwd || "");
+    if (!rawRoot) return s;
+    const hit = knownEntries.find((entry) => isPathInsideDir(rawRoot, entry.cwd, { allowSame: true }));
+    if (hit) {
+      const keepAssigned = s.assignedProject?.root && isPathInsideDir(s.assignedProject.root, hit.cwd, { allowSame: true });
+      const clientAlias = !hit.isExplicit && hit.name && hit.rawBaseName && hit.name !== hit.rawBaseName
+        && !registeredByPath.has(pathKey(hit.cwd));
+      const assignedProject = keepAssigned
+        ? s.assignedProject
+        : (clientAlias ? { name: hit.name, root: hit.cwd } : undefined);
+      return { ...s, cwd: hit.cwd, assignedProject };
+    }
+    if ((excludeTempFolders && isTempPath(rawRoot)) || restrictToKnown) {
+      return { ...s, cwd: "", project: "", parentCwd: "", assignedProject: undefined };
+    }
+    return s;
+  };
+
+  const keepSession = (s) => Boolean(s && !nowHidden?.[s.sid] && matches(s));
+  const visibleJobs = nowHidden
+    ? Object.fromEntries(Object.entries(jobs || {}).filter(([jid, job]) => {
+      const sid = job?.sessionId || job?.id || jid;
+      return !nowHidden[sid] && !nowHidden[jid];
+    }))
+    : jobs;
+
+  const folders = buildProjectFolderTree(
+    (liveSessions || []).filter(keepSession).map(rehomeProjectSession),
+    (recentSessions || []).filter(keepSession).map(rehomeProjectSession),
+    {
+      jobs: visibleJobs,
+      projectFolders: settings?.projectFolders || {},
+      agentEnabled,
+      now,
+    },
+  ).filter(matches);
 
   const byKey = new Map();
   const hasVariantKey = (key, folder) => sidebarProjectKeyVariants(key, folder).some((k) => byKey.has(k));
@@ -461,7 +561,19 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
       const base = cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
       const id = usedIds.has(base) ? cwd : base;
       usedIds.add(id);
-      byKey.set(key, emptyProjectFolder({ id, name: base, cwd }));
+      byKey.set(key, emptyProjectFolder({ id, name: base, rawBaseName: base, cwd }));
+    }
+    for (const cp of clientProjectList || []) {
+      const cwd = normalizeProjectFolder(cp?.cwd);
+      if (!cwd) continue;
+      const rawBaseName = cp.rawBaseName || cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
+      const name = cp.name || rawBaseName;
+      const probe = { id: name, name, rawBaseName, cwd };
+      const key = sidebarProjectKey(probe);
+      if (hasVariantKey(key, probe)) continue;
+      const id = usedIds.has(name) ? cwd : name;
+      usedIds.add(id);
+      byKey.set(key, emptyProjectFolder({ id, name, rawBaseName, cwd, fromClient: true }));
     }
   }
 

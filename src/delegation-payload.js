@@ -9,7 +9,7 @@ import { updateNote, ensureVaultFolder } from "./note-updates.js";
 import { replyPromptText, parseThread, QUESTION_RE, ANSWER_RE } from "./thread-replies.js";
 import { parentTimelineLine } from "./record-menu.js";
 import { stripTaskMention } from "./task-mentions.js";
-import { folderExists, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
+import { folderExists, isTempPath, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 import { loadMemories } from "./context-core/memory-ops.js";
@@ -244,6 +244,7 @@ export function resolveValidatedDispatchTarget(delegator, { agent, opts, resolve
     if (owner?.name) projectName = owner.name;
   }
   if (validExplicitCwd && target.explicit && projectName && folderExists(target.explicit)
+    && !(isTempPath(target.explicit) && !opts.projectName)
     && !sameFolder(target.explicit, delegator.vaultPath)
     && !isGitWorktreeDir(target.explicit)
     && rememberProjectFolder(delegator.settings, projectName, target.explicit)) {

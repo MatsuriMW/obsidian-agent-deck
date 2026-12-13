@@ -266,6 +266,9 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     assert.ok(!md.includes("🔗"), `${lang} showcase must not bind fake 🔗 session links`);
   }
   assert.ok(!/[\u4e00-\u9fff]/.test(M.buildShowcaseMarkdown("en")), "en showcase must not contain CJK text");
+  assert.ok(M.buildShowcaseMarkdown("zh").includes("色块") && M.buildShowcaseMarkdown("zh").includes("注意力刻度尺"), "zh showcase names the colored bar strip 注意力刻度尺");
+  assert.ok(M.buildShowcaseMarkdown("zh-TW").includes("色塊") && M.buildShowcaseMarkdown("zh-TW").includes("注意力刻度尺"), "zh-TW showcase names the colored bar strip 注意力刻度尺");
+  assert.ok(M.buildShowcaseMarkdown("en").includes("Attention Ruler"), "en showcase names the Attention Ruler");
 
   assert.equal(M.showcasePath("zh"), `Agent Deck/功能示例-${M.SHOWCASE_VERSION}.md`);
   assert.equal(M.showcasePath("en"), `Agent Deck/Welcome-${M.SHOWCASE_VERSION}.md`);

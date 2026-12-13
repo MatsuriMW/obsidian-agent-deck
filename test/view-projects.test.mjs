@@ -4,10 +4,20 @@ import path from "node:path";
 import { test } from "node:test";
 import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
-const { AGENTS, renderSidebarProjects, setLanguage } = await loadPluginBundle(`
+const {
+  AGENTS,
+  buildVisibleProjectRows,
+  dismissSidebarSession,
+  isRestorableHiddenProject,
+  renderSidebarProjects,
+  resolveProjectsDays,
+  setLanguage,
+} = await loadPluginBundle(`
   export * from "./src/view-projects.js";
   export { AGENTS } from "./src/constants.js";
   export { setLanguage } from "./src/i18n.js";
+  export { buildVisibleProjectRows, dismissSidebarSession, resolveProjectsDays } from "./src/session-groups.js";
+  export { isRestorableHiddenProject } from "./src/project-folders.js";
 `);
 setLanguage("en");
 
@@ -292,4 +302,73 @@ test("sidebar cards and Antigravity brand use charcoal/monochrome accents instea
   const boardLinkedBlock = cardsCss.match(/&\.is-board-linked\s*\{[^}]*\}/)?.[0] || "";
   assert.equal(boardLinkedBlock.includes("--ad-ink"), true, ".ad-projfolder.is-board-linked uses charcoal --ad-ink bar");
   assert.equal(boardLinkedBlock.includes("--interactive-accent"), false, ".ad-projfolder.is-board-linked does not use purple --interactive-accent");
+});
+
+test("buildVisibleProjectRows honors nowHidden, excludes temp folders, restricts auto-folders to clientProjects, and resolves projectsDays independently", () => {
+  const root = path.resolve("/projects").split(path.sep).join("/");
+  const clientApp = `${root}/client-app`;
+  const clientZero = `${root}/client-zero`;
+  const tempRun = "/tmp/ad-codex-live-verify-abc123";
+  const strayBin = "/Users/tester/.local/bin";
+  const now = Date.now();
+
+  assert.equal(resolveProjectsDays({ ui: { recentDays: 120 } }), 7, "projectsDays defaults to 7 even when recentDays is 120");
+  assert.equal(resolveProjectsDays({ ui: { projectsDays: 30, recentDays: 7 } }), 30);
+
+  const settings = {
+    projectFolders: {},
+    nowHidden: { "s-hidden": now - 1000 },
+    ui: {
+      recentDays: 120,
+      sidebarProjects: {
+        version: 1,
+        folders: [],
+        details: {
+          "path:/tmp/ad-dead-tombstone": { hidden: "ad-dead-tombstone" },
+          [`path:${root}/real-hidden`]: { hidden: "real-hidden" },
+        },
+        order: {},
+      },
+    },
+  };
+
+  assert.equal(isRestorableHiddenProject("path:/tmp/ad-dead-tombstone", { hidden: "ad-dead-tombstone" }), false);
+  assert.equal(isRestorableHiddenProject(`path:${root}/real-hidden`, { hidden: "real-hidden" }), true);
+
+  const live = [
+    { sid: "s-hidden", agent: "antigravity", cwd: "", state: "run", lastAt: now - 500, title: "Stuck Gmail" },
+    { sid: "s-keep", agent: "codex", cwd: `${clientApp}/packages/web`, state: "wait", lastAt: now - 200, title: "Inside client subfolder" },
+    { sid: "s-temp", agent: "codex", cwd: tempRun, state: "run", lastAt: now - 100, title: "Temp verify" },
+    { sid: "s-stray", agent: "antigravity", cwd: strayBin, state: "idle", lastAt: now - 300, title: "CLI helper" },
+  ];
+
+  const { rows } = buildVisibleProjectRows(live, [], {
+    settings,
+    now,
+    clientProjects: [
+      { cwd: clientApp, name: "client-app", rawBaseName: "client-app", agents: ["codex"] },
+      { cwd: clientZero, name: "Client Zero", rawBaseName: "client-zero", agents: ["dsh"] },
+    ],
+  });
+
+  const names = rows.map((r) => r.folder.name);
+  assert.equal(names.includes("ad-codex-live-verify-abc123"), false, "temp dir never becomes a Project Folder card");
+  assert.equal(names.includes("bin"), false, "stray non-client dir does not auto-create a Project Folder");
+  assert.equal(names.includes("client-app"), true);
+  assert.equal(names.includes("Client Zero"), true, "0-session client project is shown automatically");
+
+  const appRow = rows.find((r) => r.folder.name === "client-app");
+  assert.deepEqual(appRow.folder.sessions.map((s) => s.sid), ["s-keep"], "subfolder session folds into parent client project");
+
+  const standaloneRow = rows.find((r) => r.folder.isStandalone);
+  assert.ok(standaloneRow);
+  const standaloneSids = standaloneRow.folder.sessions.map((s) => s.sid);
+  assert.equal(standaloneSids.includes("s-hidden"), false, "nowHidden session is removed from Project Folders");
+  assert.equal(standaloneSids.includes("s-temp"), true, "temp session folds into standalone instead of spawning a project folder");
+  assert.equal(standaloneSids.includes("s-stray"), true, "unknown non-client cwd folds into standalone");
+
+  // Removing another session via dismissSidebarSession persists with >= 30d retention
+  dismissSidebarSession(settings, "s-stray", now);
+  assert.ok(settings.nowHidden["s-stray"]);
+  assert.ok(settings.nowHidden["s-hidden"], "recently hidden session is kept by >=30d retention");
 });

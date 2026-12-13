@@ -801,6 +801,7 @@ export const DEFAULTS = {
     showSparkline: true,
     showUsageBars: true,
     recentDays: 7,
+    projectsDays: 7,
     sidebarMode: "overview",
     nowGroupBy: "project",
     recentGroupBy: "agent",

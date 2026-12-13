@@ -9,7 +9,7 @@ import os from "os";
 import { cleanUserPrompt } from "../prompt-text.js";
 import { querySqliteRows } from "../sqlite.js";
 import { quote as sqlQuote } from "./sqlite-session-helpers.js";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, normalizeFsPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
   assignHookTokensSrc,
@@ -563,4 +563,27 @@ export async function readCursorTranscript(eventsText, fallbackPath = "") {
   } catch {
     return { path: transcriptPath, mtime: 0, size: 0, text: "" };
   }
+}
+
+/** Discover folders recently opened by the user in Grok Build / Cursor global state. */
+export async function discoverCursorProjects({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
+  const out = [];
+  for (const dbPath of cursorStateDbPaths(homeDir, platform, env)) {
+    if (!fs.existsSync(dbPath)) continue;
+    try {
+      const rows = await querySqliteRows(dbPath, "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'");
+      for (const row of rows) {
+        let parsed;
+        try { parsed = JSON.parse(String(row?.value || "")); } catch { continue; }
+        for (const entry of Array.isArray(parsed?.entries) ? parsed.entries : []) {
+          const uri = String(entry?.folderUri || "").trim();
+          if (!/^file:\/\//i.test(uri)) continue;
+          const cwd = normalizeFsPath(uri).replace(/\/+$/, "");
+          if (!cwd || path.basename(cwd.replace(/\\/g, "/")) === ".cursor-tutor") continue;
+          out.push({ cwd, name: "", agent: "cursor" });
+        }
+      }
+    } catch { /* ignore unreadable state.vscdb */ }
+  }
+  return out;
 }

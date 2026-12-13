@@ -13,6 +13,7 @@ import { normalizeProjectRoot, sessionProjectIdentity, sessionProjectName } from
 import {
   buildVisibleProjectRows,
   isSidebarProjectHidden,
+  resolveProjectsDays,
   resolveRecentDays,
   resolveSidebarProjectDetail,
 } from "./session-groups.js";
@@ -195,7 +196,7 @@ export class ProjectTaskIndex {
     const hasLive = typeof trk?.liveSessions === "function" && typeof trk?.usage?.liveSessions === "function";
     const hasRecent = typeof trk?.recentSessions === "function" && typeof trk?.usage?.sessions === "function";
     if (!hasLive && !hasRecent) return { live: [], recent: [] };
-    const days = resolveRecentDays(this.settings);
+    const days = resolveProjectsDays(this.settings);
     return {
       live: hasLive ? trk.liveSessions({ hours: 6 }) : [],
       recent: hasRecent ? trk.recentSessions({ days, limit: 1000 }) : [],
@@ -245,6 +246,7 @@ export class ProjectTaskIndex {
       settings: this.settings,
       jobs: this.ctx.delegation?.jobs || {},
       agentEnabled,
+      clientProjects: this.ctx.tracking?.usage?.clientProjectFolders?.() ?? null,
     });
     const projects = [];
     for (const row of sidebarRows) {

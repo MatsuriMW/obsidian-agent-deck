@@ -6,6 +6,7 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { expandHome } from "../platform.js";
+import { querySqliteRows } from "../sqlite.js";
 import {
   t3CodeDelegatedSids,
   t3CodeMessages,
@@ -30,6 +31,25 @@ async function t3CodeDbPathsAsync({ homeDir = os.homedir(), env = process.env } 
   const v2 = path.join(dir, "statev2.sqlite");
   const hasV2 = await fs.promises.access(v2).then(() => true, () => false);
   return [hasV2 ? v2 : path.join(dir, "state.sqlite")];
+}
+
+/** Discover active (non-deleted, non-archived) projects registered in T3 Code. */
+export async function discoverT3CodeProjects({ homeDir = os.homedir(), env = process.env } = {}) {
+  const out = [];
+  for (const dbPath of await t3CodeDbPathsAsync({ homeDir, env })) {
+    if (!fs.existsSync(dbPath)) continue;
+    try {
+      const rows = await querySqliteRows(
+        dbPath,
+        "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL",
+      );
+      for (const row of rows) {
+        const root = String(row?.workspace_root || "").trim();
+        if (root) out.push({ cwd: root, name: String(row?.title || "").trim(), agent: "t3code" });
+      }
+    } catch { /* ignore unreadable t3code db */ }
+  }
+  return out;
 }
 
 export const t3codeDriver = createSqliteDriver({
@@ -63,5 +83,8 @@ export const t3codeDriver = createSqliteDriver({
     sessions: t3CodeSessions,
     messages: t3CodeMessages,
     delegatedSids: t3CodeDelegatedSids,
+  },
+  projects: {
+    discover: discoverT3CodeProjects,
   },
 });

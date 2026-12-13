@@ -52,10 +52,48 @@ export function projectFolderEntries(settings) {
 // the loose match so the two spellings still resolve.
 export const projectKey = normalizeProjectKey;
 
-export function registeredProjectRoot(settings, folder) {
+export function registeredProjectRoot(settings, folder, { extraRoots = [] } = {}) {
   if (!normalizeProjectRoot(folder)) return "";
-  const matches = projectFolderEntries(settings).filter((entry) => isPathInsideDir(folder, entry.path, { allowSame: true }));
-  return matches.sort((a, b) => b.path.length - a.path.length)[0]?.path || "";
+  const candidates = [
+    ...projectFolderEntries(settings).map((entry) => entry.path),
+    ...(Array.isArray(settings?.ui?.sidebarProjects?.folders) ? settings.ui.sidebarProjects.folders : []),
+    ...(Array.isArray(extraRoots) ? extraRoots.map((r) => (typeof r === "string" ? r : r?.cwd)) : []),
+  ].map(normalizeProjectFolder).filter(Boolean);
+  const matches = candidates.filter((root) => isPathInsideDir(folder, root, { allowSame: true }));
+  return matches.sort((a, b) => b.length - a.length)[0] || "";
+}
+
+/**
+ * Normalize raw client-registered project folders: reject temporary/scratch/root paths,
+ * deduplicate across path casing/aliases, and preserve optional custom labels + agent list.
+ */
+export function normalizeClientProjectFolders(rawEntries = [], { checkExists = true } = {}) {
+  const byPath = new Map();
+  for (const item of rawEntries || []) {
+    const rawCwd = typeof item === "string" ? item : item?.cwd;
+    const dir = normalizeProjectFolder(rawCwd);
+    if (!dir || isTempPath(dir) || isScratchCwd(dir) || !normalizeProjectRoot(dir)) continue;
+    if (checkExists && !folderExists(dir)) continue;
+    const key = pathKey(dir);
+    if (!key) continue;
+    const rawBaseName = path.basename(dir.replace(/\\/g, "/")) || dir;
+    const rawName = String(typeof item === "string" ? "" : (item?.name || "")).replace(/[\r\n]+/g, " ").trim();
+    const customName = rawName && rawName !== rawBaseName ? rawName : "";
+    const agent = String(typeof item === "string" ? "" : (item?.agent || "")).trim();
+    const prev = byPath.get(key);
+    if (!prev) {
+      byPath.set(key, {
+        cwd: dir,
+        name: customName || rawBaseName,
+        rawBaseName,
+        agents: agent ? [agent] : [],
+      });
+    } else {
+      if (customName && prev.name === prev.rawBaseName) prev.name = customName;
+      if (agent && !prev.agents.includes(agent)) prev.agents.push(agent);
+    }
+  }
+  return [...byPath.values()];
 }
 
 /** Stable key for a sidebar project row (local path, remote host, or standalone bucket). */
@@ -63,6 +101,18 @@ export function sidebarProjectKey(folder = {}) {
   if (folder.remoteHost) return JSON.stringify([folder.remoteHost, folder.cwd || folder.id]);
   const cwd = normalizeProjectRoot(folder.cwd) || normalizeProjectFolder(folder.cwd) || folder.cwd;
   return cwd && !folder.isStandalone ? `path:${pathKey(cwd)}` : `project:${folder.id}`;
+}
+
+/** Whether a hidden sidebar project entry should appear in the restore menu (excludes auto temp tombstones). */
+export function isRestorableHiddenProject(key, detail, settings = null) {
+  if (!detail?.hidden) return false;
+  const raw = String(key || "");
+  if (!raw.startsWith("path:")) return true;
+  const dir = raw.slice(5);
+  if (!isTempPath(dir)) return true;
+  const spFolders = Array.isArray(settings?.ui?.sidebarProjects?.folders) ? settings.ui.sidebarProjects.folders : [];
+  const explicit = [...projectFolderEntries(settings).map((e) => e.path), ...spFolders];
+  return explicit.some((p) => sameFolder(p, dir));
 }
 
 /** Offer only local folders the add-folder dialog can accept. */

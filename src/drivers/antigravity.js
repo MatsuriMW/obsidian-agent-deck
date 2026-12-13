@@ -5,6 +5,7 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestAntigravityLine } from "../agent-ingestors.js";
+import { discoverAntigravityProjects } from "../adapters/antigravity-workspace.js";
 import { cleanUserPrompt, isPromptText } from "../prompt-text.js";
 import { splitLines, stripBom } from "../platform.js";
 import { createJsonlDriver } from "./driver-contract.js";
@@ -73,5 +74,8 @@ export const antigravityDriver = createJsonlDriver({
   },
   conversation: {
     fromSource: (source) => parseAntigravityConversation(source),
+  },
+  projects: {
+    discover: discoverAntigravityProjects,
   },
 });

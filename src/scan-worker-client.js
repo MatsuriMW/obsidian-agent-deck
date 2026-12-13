@@ -21,6 +21,7 @@ const AUX_DELTA_KEYS = [
   "titles",
   "claudeLogActivity",
   "remoteHostStatus",
+  "clientProjects",
   "delegatedOwners",
   "subs",
 ];
@@ -61,6 +62,10 @@ export function applyScanDelta(usage, delta) {
   if (Object.hasOwn(delta, "titles")) usage.titles = new Map(delta.titles || []);
   if (Object.hasOwn(delta, "claudeLogActivity")) usage.claudeLogActivity = new Map(delta.claudeLogActivity || []);
   if (Object.hasOwn(delta, "remoteHostStatus")) usage.remoteHostStatus = new Map(delta.remoteHostStatus || []);
+  if (Object.hasOwn(delta, "clientProjects")) {
+    usage.clientProjects = Array.isArray(delta.clientProjects) ? delta.clientProjects : [];
+    usage._clientProjectsLoaded = true;
+  }
   if (Object.hasOwn(delta, "delegatedOwners")) {
     usage.delegatedOwners = new Map(
       (delta.delegatedOwners || []).map(([sid, entries]) => [sid, new Map(entries || [])]),

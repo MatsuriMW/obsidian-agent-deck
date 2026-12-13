@@ -325,7 +325,9 @@ export function buildRecentSessions(usage, { since = 0, limit = 100, agent = "",
     if (isNestedChild(usage, m.agent, m.sid)) continue;
     const claude = m.agent === "claude";
     if (usage.hidden(m.sid) && (claude || !["run", "running", "starting"].includes(m.state))) continue;
-    const state = claude ? claudeSessionState(usage, m.sid, m.state, m.lastAt, now) : m.state;
+    const state = claude
+      ? claudeSessionState(usage, m.sid, m.state, m.lastAt, now)
+      : (CLAUDE_RUNNING.has(m.state) && now - m.lastAt >= CLAUDE_RUN_STALE ? "quiet" : m.state);
     if (m.parentSid) {
       const { parentTitle, parentCwd } = usage._resolveParentInfo(m);
       if (parentTitle && !m.parentTitle) m.parentTitle = parentTitle;

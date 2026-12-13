@@ -4,7 +4,7 @@ import { setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { ConfirmDialogModal } from "./confirm-dialog.js";
 import { planProjectRoute } from "./project-route.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectKey, resolveProjectNote, sameFolder, sidebarProjectKey } from "./project-folders.js";
+import { canPickNativeFolder, folderExists, isRestorableHiddenProject, normalizeProjectFolder, pickNativeFolder, projectKey, resolveProjectNote, sameFolder, sidebarProjectKey } from "./project-folders.js";
 import { matchesHostFilter } from "./remote-ssh-config.js";
 import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "./session-groups.js";
 import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "./project-attention-model.js";
@@ -162,7 +162,7 @@ export function renderProjectFolderActions(view, parent) {
     const details = p.settings.ui?.sidebarProjects?.details || {};
     const menu = new obsidian.Menu();
     for (const [key, detail] of Object.entries(details)) {
-      if (!detail.hidden) continue;
+      if (!isRestorableHiddenProject(key, detail, p.settings)) continue;
       menu.addItem((item) => item.setTitle(detail.hidden).setIcon("folder").onClick(() => {
         updateProjects(view, (state) => { delete state.details[key].hidden; });
       }));
@@ -196,10 +196,11 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
     settings: p.settings || {},
     jobs: p.jobs || {},
     agentEnabled: (id) => p.agentEnabled(id),
+    clientProjects: p.usage?.clientProjectFolders?.() ?? null,
     now,
     matches,
   });
-  slots.restoreButton.toggleClass("is-hidden", !Object.values(details).some((detail) => detail.hidden));
+  slots.restoreButton.toggleClass("is-hidden", !Object.entries(details).some(([k, detail]) => isRestorableHiddenProject(k, detail, p.settings)));
   const uiCtx = resolveKernelContext(p).ui;
   const boardProject = uiCtx?.activeBoardProject || null;
   const boardVisible = Boolean(boardProject || uiCtx?.boardVisible || hasVisibleProjectTaskBoard(p.app));
@@ -569,6 +570,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     onMoveUp: !locked && index > 0 && !folder.isStandalone ? () => move(key, ids[index - 1]) : null,
     onMoveDown: !locked && index < ids.length - 1 && !folder.isStandalone ? () => move(key, ids[index + 1], true) : null,
     onResetOrder: !locked && savedOrder?.length ? () => updateProjects(view, (state) => { delete state.order[group]; }) : null,
-    onRemoveFolder: !locked && !folder.isStandalone ? () => edit({ hidden: folder.name }) : null,
+    onRemoveFolder: !locked && !folder.isStandalone ? () => edit({ hidden: folder.name || folder.id || key }) : null,
   });
 }

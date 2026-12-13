@@ -14,7 +14,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { normalizeFsPath } from "../platform.js";
+import { normalizeFsPath, osUserDataDir } from "../platform.js";
 import { querySqliteRows } from "../sqlite.js";
 import { projectName } from "../session-paths.js";
 import { sessionProjectRoot } from "../project-folders.js";
@@ -235,4 +235,44 @@ export async function readAntigravitySessionContext(usage, { homeDir, touched = 
     });
   }
   return applyAntigravityWorkspaces(usage, workspaces, touched);
+}
+
+/**
+ * Discover user-opened Antigravity project workspaces from plaintext conversation_summaries.db
+ * and Antigravity IDE's recentlyOpenedPathsList (excluding default-cli-project and outside-of-project).
+ */
+export async function discoverAntigravityProjects({ homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
+  const out = [];
+  for (const dbPath of antigravitySummaryDbPaths({ homeDir })) {
+    if (!fs.existsSync(dbPath)) continue;
+    try {
+      const rows = await querySqliteRows(
+        dbPath,
+        "SELECT DISTINCT workspace_uris, project_id FROM conversation_summaries WHERE project_id != '' AND project_id != 'outside-of-project' AND project_id != 'default-cli-project' AND workspace_uris != ''",
+      );
+      for (const row of rows) {
+        if (!SID_RE.test(String(row?.project_id || "").trim())) continue;
+        for (const cwd of parseWorkspaceUris(row.workspace_uris)) {
+          out.push({ cwd, name: "", agent: "antigravity" });
+        }
+      }
+    } catch { /* ignore unreadable summary DB */ }
+  }
+  const stateDb = path.join(osUserDataDir({ homeDir, platform, env }), "Antigravity", "User", "globalStorage", "state.vscdb");
+  if (fs.existsSync(stateDb)) {
+    try {
+      const rows = await querySqliteRows(stateDb, "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'");
+      for (const row of rows) {
+        let parsed;
+        try { parsed = JSON.parse(String(row?.value || "")); } catch { continue; }
+        for (const entry of Array.isArray(parsed?.entries) ? parsed.entries : []) {
+          const uri = String(entry?.folderUri || "").trim();
+          if (!/^file:\/\//i.test(uri)) continue;
+          const cwd = normalizeFsPath(uri).replace(/\/+$/, "");
+          if (cwd) out.push({ cwd, name: "", agent: "antigravity" });
+        }
+      }
+    } catch { /* ignore unreadable state.vscdb */ }
+  }
+  return out;
 }

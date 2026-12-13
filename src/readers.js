@@ -108,6 +108,7 @@ import {
   readGrokBotSessions as readGrokBotLogs,
   readKimiCodeSessions as readKimiCodeLogs,
   readMuseSessions as readMuseLogs,
+  refreshClientProjectFolders as refreshClientProjectFoldersState,
 } from "./usage-adapters.js";
 
 export { cleanUserPrompt, isPromptText } from "./prompt-text.js";
@@ -217,6 +218,8 @@ export class AgentUsage {
     this.delegatedOwners = new Map(); // underlying provider sid -> Map<ownerAgent, ownerSid>
     this.sideAt = 0;
     this.remoteHostStatus = new Map();
+    this.clientProjects = [];
+    this._clientProjectsLoaded = false;
     this._invalidatedDays = new Set();
     this._inFlightInvalidatedDays = new Set();
     this._retainedRemoteHostDays = new Map();
@@ -557,6 +560,7 @@ export class AgentUsage {
           await drv.postScan({ usage: this, touched, onlyAgent });
         }
       }
+      await refreshClientProjectFoldersState(this, { onlyAgent });
       await this.readAntigravityWorkspaces({ touched, onlyAgent });
       await this.readClaudeDesktop();
       await this.readClaudeSideChats();
@@ -1172,4 +1176,5 @@ export class AgentUsage {
   liveSessions(opts) { return buildLiveSessions(this, opts); }
   liveForSids(sids, opts) { return buildLiveForSids(this, sids, opts); }
   sessions(opts) { return buildRecentSessions(this, opts); }
+  clientProjectFolders() { return this._clientProjectsLoaded ? this.clientProjects : null; }
 }

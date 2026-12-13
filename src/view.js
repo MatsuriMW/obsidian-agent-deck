@@ -35,7 +35,7 @@ import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "./remote
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { renderProjectFolderActions, renderSidebarProjects } from "./view-projects.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
-import { RECENT_DAY_OPTIONS, resolveRecentDays } from "./session-groups.js";
+import { RECENT_DAY_OPTIONS, dismissSidebarSession, resolveProjectsDays, resolveRecentDays } from "./session-groups.js";
 
 export { VIEW_TYPE, RECENT_DAY_OPTIONS };
 export const MAX_RECENT_CARDS = 30;
@@ -135,6 +135,10 @@ export class AgentDeckView extends ItemView {
 
   recentDays() {
     return resolveRecentDays(resolveKernelContext(this.plugin).host.settings);
+  }
+
+  projectsDays() {
+    return resolveProjectsDays(resolveKernelContext(this.plugin).host.settings);
   }
 
   nowGroupBy() {
@@ -477,13 +481,13 @@ export class AgentDeckView extends ItemView {
 
     const p = this.plugin;
     const now = Date.now();
-    const days = this.recentDays();
+    const mode = this.search.trim() ? "search" : (this.sidebarMode() === "projects" ? "projects" : "dash");
+    const days = mode === "projects" ? this.projectsDays() : this.recentDays();
     const allLive = p.liveSessions({ hours: 6 });
     const recent = p.recentSessions({ days, limit: 1000 });
     this._liveFrame = allLive;
     this._syncHostBar(shell, allLive, recent);
     try {
-      const mode = this.search.trim() ? "search" : (this.sidebarMode() === "projects" ? "projects" : "dash");
       patchClass(root, "is-projects-mode", mode === "projects");
       patchSegActive(shell.modeBar, shell.modeItems, this.sidebarMode());
       const modeChanged = shell.mode !== mode;
@@ -830,13 +834,8 @@ export class AgentDeckView extends ItemView {
   }
 
   removeFromNow(sid) {
-    const st = resolveKernelContext(this.plugin).host.settings;
-    const cutoff = Date.now() - 3 * 86400000;
-    const hidden = Object.fromEntries(Object.entries(st.nowHidden || {}).filter(([, at]) => at > cutoff));
-    hidden[sid] = Date.now();
-    st.nowHidden = hidden;
-    st.nowOrder = (st.nowOrder || []).filter((x) => x !== sid);
-    resolveKernelContext(this.plugin).host.saveSettings();
+    const host = resolveKernelContext(this.plugin).host;
+    if (dismissSidebarSession(host.settings, sid)) host.saveSettings();
     this.render();
   }
 
@@ -1140,10 +1139,10 @@ export class AgentDeckView extends ItemView {
     const actions = head.createDiv({ cls: "ad-projects-actions" });
     const rangeSeg = renderSegControl(actions, "ad-range", "ad-range__btn",
       rangeItems,
-      this.recentDays(),
+      this.projectsDays(),
       (d) => {
-        if (this.recentDays() === d) return;
-        (p.settings.ui ||= {}).recentDays = d;
+        if (this.projectsDays() === d) return;
+        (p.settings.ui ||= {}).projectsDays = d;
         p.saveSettings();
         this.render();
       },

@@ -82,6 +82,8 @@ test("computeScanDelta omits unchanged auxiliary maps and applyScanDelta preserv
   wUsage.titles.set("s1", "First");
   wUsage.archived.add("s-old");
   wUsage.delegatedOwners.set("raw-1", new Map([["t3code", "owner-1"]]));
+  wUsage.clientProjects = [{ cwd: "/proj/alpha", name: "alpha", rawBaseName: "alpha", agents: ["codex"] }];
+  wUsage._clientProjectsLoaded = true;
 
   const sentFiles = new Map();
   const sentMeta = new Map();
@@ -90,17 +92,23 @@ test("computeScanDelta omits unchanged auxiliary maps and applyScanDelta preserv
   const d1 = computeScanDelta(wUsage, sentFiles, sentMeta, { sentAuxStamps: sentAux });
   assert.equal(Object.hasOwn(d1, "titles"), true);
   assert.equal(Object.hasOwn(d1, "delegatedOwners"), true);
+  assert.equal(Object.hasOwn(d1, "clientProjects"), true);
 
   const mainUsage = new AgentUsage({ settings: DEFAULTS, cfg: DEFAULTS });
   assert.equal(applyScanDelta(mainUsage, d1), true);
   assert.equal(mainUsage.titles.get("s1"), "First");
   assert.equal(mainUsage.archived.has("s-old"), true);
+  assert.equal(mainUsage._clientProjectsLoaded, true);
+  assert.deepEqual(mainUsage.clientProjectFolders(), [
+    { cwd: "/proj/alpha", name: "alpha", rawBaseName: "alpha", agents: ["codex"] },
+  ]);
 
   // Silent second scan: zero changes -> aux keys omitted and applyScanDelta preserves existing refs & returns false
   const d2 = computeScanDelta(wUsage, sentFiles, sentMeta, { sentAuxStamps: sentAux });
   assert.equal(Object.hasOwn(d2, "titles"), false);
   assert.equal(Object.hasOwn(d2, "archived"), false);
   assert.equal(Object.hasOwn(d2, "delegatedOwners"), false);
+  assert.equal(Object.hasOwn(d2, "clientProjects"), false);
   assert.equal(applyScanDelta(mainUsage, d2), false);
   assert.equal(mainUsage.titles.get("s1"), "First");
   assert.equal(mainUsage.archived.has("s-old"), true);

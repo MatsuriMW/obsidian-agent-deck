@@ -187,12 +187,13 @@ export function updateAgentCard(view, card, id, today, mode = "grid", ctx = null
   };
 }
 
-export function createSessionCard(view, parent, s, compact, depth = 0) {
+export function createSessionCard(view, parent, s, compact, depth = 0, { inProjects = false } = {}) {
   const p = view.plugin;
   const card = parent.createDiv({ cls: `ad-sess ${compact ? "is-now" : ""}` });
   card.draggable = true;
   card._adSession = s;
   card._adCompact = Boolean(compact);
+  card._adInProjects = Boolean(inProjects);
   const open = () => {
     const cur = card._adSession;
     const pend = Boolean(cur.isPendingJob && cur.job && !cur.job.sessionId);
@@ -238,22 +239,25 @@ export function createSessionCard(view, parent, s, compact, depth = 0) {
     p.bindItemToSession(p.readItemDrag(e), { agent: cur.agent, sid: cur.sid, title: curTitle, app: cur.app || "", state: cur.state || "" }, { direct: Boolean(e.altKey) });
   });
   card.addEventListener("contextmenu", (e) => {
-    if (!card._adCompact) return;
+    if (!card._adCompact && !card._adInProjects) return;
     e.preventDefault();
     const cur = card._adSession;
     const m = new Menu();
-    const ambient = isAmbientSession(p.settings, cur, p.jobs);
     m.addItem((i) => i.setTitle(t("打开会话")).setIcon("arrow-up-right").onClick(open));
-    m.addItem((i) => i.setTitle(ambient ? t("升为主线") : t("降为辅助并发")).setIcon(ambient ? "arrow-up" : "bell-off").onClick(() => p.setSessionAmbient?.(cur, !ambient)));
-    m.addItem((i) => i.setTitle(t("从「现在」移除")).setIcon("x").onClick(() => view.removeFromNow(cur.sid)));
+    if (card._adCompact) {
+      const ambient = isAmbientSession(p.settings, cur, p.jobs);
+      m.addItem((i) => i.setTitle(ambient ? t("升为主线") : t("降为辅助并发")).setIcon(ambient ? "arrow-up" : "bell-off").onClick(() => p.setSessionAmbient?.(cur, !ambient)));
+    }
+    const removeTitle = card._adInProjects ? t("从侧边栏移除") : t("从「现在」移除");
+    m.addItem((i) => i.setTitle(removeTitle).setIcon("x").onClick(() => view.removeFromNow(cur.sid)));
     m.showAtMouseEvent(e);
   });
   card.onclick = open;
-  updateSessionCard(view, card, s, compact, depth);
+  updateSessionCard(view, card, s, compact, depth, { inProjects });
   return card;
 }
 
-export function updateSessionCard(view, card, s, compact, depth = 0) {
+export function updateSessionCard(view, card, s, compact, depth = 0, { inProjects = false } = {}) {
   const p = view.plugin;
   const a = AGENTS[s.agent] || AGENTS.claude;
   const title = s.title || truncate(s.text || s.step || "未命名会话", 60);
@@ -268,6 +272,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
 
   card._adSession = s;
   card._adCompact = Boolean(compact);
+  card._adInProjects = Boolean(inProjects);
   card._adPending = isPending;
 
   card.dataset.sid = s.sid;
@@ -290,7 +295,7 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
   patchStyleVar(card, "--ad-agent-soft", a.soft);
   if (depth > 0) patchStyleVar(card, "--ad-tree-depth", String(depth));
 
-  const sig = `${compact ? 1 : 0}|${depth}|${isPending ? 1 : 0}|${s.agent}|${s.remoteHost || ""}|${s.state || ""}|${title}|${s.cwd || ""}|${prog}|${s.step || ""}|${ago}|${s.tokens || 0}|${s.parentSid || ""}|${s.parentTitle || ""}|${s.deskTitle || ""}|${subs.length}:${subs.map((r) => r.desc || r.type).join(",")}|${s.sideChats || 0}:${s.sideSince || 0}`;
+  const sig = `${compact ? 1 : 0}|${inProjects ? 1 : 0}|${depth}|${isPending ? 1 : 0}|${s.agent}|${s.remoteHost || ""}|${s.state || ""}|${title}|${s.cwd || ""}|${prog}|${s.step || ""}|${ago}|${s.tokens || 0}|${s.parentSid || ""}|${s.parentTitle || ""}|${s.deskTitle || ""}|${subs.length}:${subs.map((r) => r.desc || r.type).join(",")}|${s.sideChats || 0}:${s.sideSince || 0}`;
   if (card._adSig === sig && card.children?.length) return;
   card._adSig = sig;
   card.empty();
@@ -346,7 +351,8 @@ export function updateSessionCard(view, card, s, compact, depth = 0) {
     conversation.onclick = (e) => { e.stopPropagation(); p.openConversation(card._adSession); };
   }
   if (compact) {
-    const x = card.createEl("button", { cls: "ad-arrow ad-sess__x", attr: { "aria-label": t("从「现在」移除") } });
+    const xLabel = inProjects ? t("从侧边栏移除") : t("从「现在」移除");
+    const x = card.createEl("button", { cls: "ad-arrow ad-sess__x", attr: { "aria-label": xLabel } });
     setLucide(x.createSpan({ cls: "ad-arrow__icon" }), "x");
     x.onclick = (e) => { e.stopPropagation(); view.removeFromNow(card._adSession.sid); };
   }
@@ -722,8 +728,8 @@ export function fillProjectFolderCard(view, card, folder, {
       if (card._empty) { card._empty.remove?.(); card._empty = null; }
       reconcileKeyed(card._body, visible, {
         keyOf: (s) => `${s.agent}:${s.sid}`,
-        create: (s) => createSessionCard(view, card._body, s, isActiveNowSession(s)),
-        update: (el, s) => updateSessionCard(view, el, s, isActiveNowSession(s), 0),
+        create: (s) => createSessionCard(view, card._body, s, isActiveNowSession(s), 0, { inProjects: true }),
+        update: (el, s) => updateSessionCard(view, el, s, isActiveNowSession(s), 0, { inProjects: true }),
       });
     }
     const more = Math.max(0, folder.totalCount - visible.length);

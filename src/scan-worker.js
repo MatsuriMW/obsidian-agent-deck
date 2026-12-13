@@ -38,6 +38,9 @@ function serializeMetaMaps(usage, sentAuxStamps = null) {
     ]),
     claudeLogActivity: [...(usage.claudeLogActivity || new Map())],
     remoteHostStatus: [...(usage.remoteHostStatus || new Map())],
+    ...(usage._clientProjectsLoaded
+      ? { clientProjects: Array.isArray(usage.clientProjects) ? usage.clientProjects : [] }
+      : {}),
   };
   if (!(sentAuxStamps instanceof Map)) return raw;
   const changed = {};

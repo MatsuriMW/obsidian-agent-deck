@@ -6,7 +6,7 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { expandHome, isPathInsideDir, normalizeProjectFolder } from "../platform.js";
-import { querySqliteRowsStrict } from "../sqlite.js";
+import { querySqliteRows, querySqliteRowsStrict } from "../sqlite.js";
 import { ingestCodexLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {
@@ -75,6 +75,47 @@ export async function refreshCodexMembership(usage, touched, codex = codexHomeDi
   } catch { /* An unavailable desktop database must not interrupt transcript scanning. */ }
 }
 
+/** Discover user-added local projects from Codex Desktop plaintext state. */
+export async function discoverCodexProjects({ homeDir = os.homedir(), env = process.env } = {}) {
+  const db = path.join(codexHomeDir(homeDir, env), ".codex-global-state.sqlite");
+  if (!fs.existsSync(db)) return [];
+  try {
+    const rows = await querySqliteRows(
+      db,
+      "SELECT key,value FROM settings WHERE key IN ('local-projects','project-order','electron-saved-workspace-roots')",
+    );
+    const settings = Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value)]));
+    const localProjects = settings["local-projects"] && typeof settings["local-projects"] === "object"
+      ? settings["local-projects"]
+      : {};
+    const projectOrder = Array.isArray(settings["project-order"]) ? settings["project-order"] : null;
+    const out = [];
+    for (const [id, p] of Object.entries(localProjects)) {
+      const name = typeof p?.name === "string" ? p.name.replace(/[\r\n]+/g, " ").trim() : "";
+      if (id.startsWith("local-") && name === "New project" && projectOrder?.length && !projectOrder.includes(id)) {
+        continue;
+      }
+      const roots = Array.isArray(p?.rootPaths) ? p.rootPaths : [];
+      for (const rootPath of roots) {
+        if (typeof rootPath === "string" && rootPath.trim()) {
+          out.push({ cwd: rootPath, name, agent: "codex" });
+        }
+      }
+    }
+    const savedRoots = settings["electron-saved-workspace-roots"];
+    if (Array.isArray(savedRoots)) {
+      for (const rootPath of savedRoots) {
+        if (typeof rootPath === "string" && rootPath.trim()) {
+          out.push({ cwd: rootPath, name: "", agent: "codex" });
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export const codexDriver = createJsonlDriver({
   id: "codex",
   meta: AGENTS.codex,
@@ -109,4 +150,7 @@ export const codexDriver = createJsonlDriver({
     fromSource: (source) => parseStandardJsonlConversation("codex", source),
   },
   postScan: ({ usage, touched }) => refreshCodexMembership(usage, touched),
+  projects: {
+    discover: discoverCodexProjects,
+  },
 });

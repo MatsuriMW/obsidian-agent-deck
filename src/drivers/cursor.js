@@ -12,6 +12,7 @@ import {
   cursorHooksStatus,
   cursorStateDbPaths,
   cursorTrackingDbPath,
+  discoverCursorProjects,
   ingestCursorEvent,
   installCursorHooks,
   isCursorRunning,
@@ -64,6 +65,9 @@ export const cursorDriver = createAcpDriver(
     conversation: {
       fromSource: (source, transcriptText = "") => buildCursorConversation(source, transcriptText),
       readTranscript: (eventsText, fallbackPath = "") => readCursorTranscript(eventsText, fallbackPath),
+    },
+    projects: {
+      discover: discoverCursorProjects,
     },
   }),
   {

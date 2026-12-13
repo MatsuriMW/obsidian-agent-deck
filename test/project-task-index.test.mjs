@@ -834,7 +834,8 @@ test("projects() mirrors sidebar manual folders, pinned/hidden/order rules (with
 
   const pinnedKey = sidebarProjectKey({ cwd: pinnedDir, id: "pinned-repo", name: "pinned-repo" });
   f.plugin.settings.ui = {
-    recentDays: 30,
+    recentDays: 120,
+    projectsDays: 30,
     sidebarProjects: {
       version: 1,
       folders: [manualDir],
@@ -854,12 +855,24 @@ test("projects() mirrors sidebar manual folders, pinned/hidden/order rules (with
   assert.deepEqual(listed.map((p) => p.name), ["pinned-repo", "quant-bot", "fresh-unnamed"]);
   assert.equal(listed.some((p) => p.name === "hidden-temp"), false, "hidden folder excluded across /var <-> /private/var alias");
 
-  // Starting work in another brand-new folder triggers board refresh & immediately surfaces it
+  // Switching projectsDays off defaults back to 7 days even if overview recentDays is 120
+  delete f.plugin.settings.ui.projectsDays;
+  recentCalls = [];
+  f.plugin.usage.clientProjectFolders = () => [
+    { cwd: `${workRoot}/client-zero`, name: "client-zero", rawBaseName: "client-zero", agents: ["codex"] },
+  ];
+  const withClient = f.index.projects();
+  assert.deepEqual(recentCalls, [{ days: 7, limit: 1000 }], "projects() defaults to 7 days independently of overview recentDays");
+  assert.equal(withClient.some((p) => p.name === "client-zero"), true, "0-session client project surfaces in board selector");
+  assert.equal(withClient.some((p) => p.name === "fresh-unnamed"), false, "unknown non-client cwd folds out of project selector");
+
+  // Starting work in an explicit/registered folder triggers board refresh & immediately surfaces it
   const brandNewDir = `${workRoot}/new-scratch-work`;
+  f.plugin.settings.ui.sidebarProjects.folders.push(brandNewDir);
   liveList = [...liveList, { sid: "s-new", agent: "codex", cwd: brandNewDir, state: "run", lastAt: 500 }];
   f.plugin.bus.emit(KERNEL_EVENTS.SCAN_COMPLETED, {});
   assert.ok(boardChanges >= 1);
   const updated = f.index.projects();
-  assert.ok(updated.some((p) => p.name === "new-scratch-work"), "brand-new active folder auto-syncs into board selector");
+  assert.ok(updated.some((p) => p.name === "new-scratch-work"), "user-added folder with new active work syncs into board selector");
   f.index.dispose();
 });
