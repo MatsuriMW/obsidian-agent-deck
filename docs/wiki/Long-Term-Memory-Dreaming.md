@@ -42,7 +42,7 @@ Agent Deck 不只记录「今天 AI 干了什么」，还通过 **Dreaming** 把
 
 - **本地优先**：Dreaming 每日自动整理（`dream.enabled`）默认关闭，只有在你主动启用或手动触发时，才会把最近 14 天的 AI 自动记录（或切换为全部日记）发给你配置的本地 CLI 或 OpenAI 兼容模型；自动调用 API 计费前会先征求确认。
 - **`private` 隔离**：标记了 `private: true` 的笔记在建立概念目录、别名、关系索引和原始材料采集前即被硬拦截，永远不会进入 Dream 模型输入、派发、图谱或 MCP/CLI 返回结果。
-- **离线安全回放**：可在 Dashboard 中一键回放近 7 / 30 天的历史工具调用，输出按高 / 中 / 低危分组的脱敏审计报告（`Agent Deck/安全审计.md`），并在 frontmatter 中维护白名单同步给实时 ACP 权限护栏。
+- **离线安全回放**：可在 Dashboard 中一键回放近 7 / 30 天的历史工具调用，适配 22 家内置客户端（含 Antigravity 参数与路径归一化、DeepSeek Harness `tool-call`、WorkBuddy 桌面端 `function_call`、Kimi Wire、Gemini CLI `.json` 与 v0.70+ `$patch` JSONL、ChatCut 与隔离 ACP 转录、Hermes SQLite 活跃/压缩会话）及自定义追踪源（`customTrackingFormat` 路由），并在报告中显式列出无本地工具日志的云端/加密客户端；输出按高 / 中 / 低危分组的脱敏审计报告（`Agent Deck/安全审计.md`），并在 frontmatter 中维护白名单同步给实时 ACP 权限护栏。
 
 ## 5. 按条共享记忆发布与可移植导出
 

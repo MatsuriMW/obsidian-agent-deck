@@ -88,4 +88,5 @@ flowchart LR
 - [Repository & English README](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/README.md) ｜ [中文 README](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/README.zh-CN.md)
 - [GitHub Releases](https://github.com/MatsuriMW/obsidian-agent-deck/releases)
 - [Roadmap & Wishlist](https://matsuri.site/portfolio/journal-workflow/#wishlist)
+- **Community**: [Discord](https://discord.gg/hVPpAnChv7) ｜ [Douyin Group (抖音)](https://v.douyin.com/group/730667959339) ｜ [Xiaohongshu Group (小红书)](https://matsuri.site/portfolio/journal-workflow/#community) (hover QR also available in Settings → About → Community)
 - [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) ｜ [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues)

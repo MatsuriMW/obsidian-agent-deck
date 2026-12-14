@@ -42,7 +42,7 @@ Under Settings → Experiments → **External Agent Access (MCP / CLI)**, detect
 
 - **Local first**: Scheduled daily Dreaming (`dream.enabled`) is off by default and only sends the last 14 days of AI auto-logged records (or full journals when switched to `all`) to your configured local CLI or OpenAI-compatible model when explicitly run, prompting before any billed API call.
 - **`private` isolation**: Notes marked `private: true` are filtered before concept catalog, alias, relation, or evidence indexing—never entering Dream model inputs, delegations, graphs, or MCP/CLI responses.
-- **Offline security replay**: Replay the last 7 or 30 days of historical tool calls from the Dashboard to produce a redacted High / Medium / Low Markdown report (`Agent Deck/安全审计.md`); allowlist rules in its frontmatter sync directly to live ACP permission guardrails.
+- **Offline security replay**: Replay the last 7 or 30 days of historical tool calls from the Dashboard across all 22 built-in clients (including Antigravity path normalization, DeepSeek Harness `tool-call`, WorkBuddy desktop `function_call`, Kimi Wire, Gemini CLI `.json` and v0.70+ `$patch` JSONL, ChatCut and isolated ACP transcripts, and Hermes active/compacted SQLite rows) plus custom tracking sources (`customTrackingFormat` routing), explicitly noting cloud/encrypted clients without local tool logs; outputs a redacted High / Medium / Low Markdown report (`Agent Deck/安全审计.md`) whose frontmatter allowlist syncs directly to live ACP permission guardrails.
 
 ## 5. Selective Shared Memory Publishing & Portable Export
 
