@@ -113,7 +113,7 @@ function extractToolPaths(toolCall) {
     }
   };
   const input = toolCall?.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : {};
-  for (const key of ["path", "filePath", "file_path", "target", "targetPath", "cwd", "dir"]) {
+  for (const key of ["path", "Path", "filePath", "file_path", "TargetFile", "AbsolutePath", "target", "targetPath", "cwd", "dir"]) {
     push(input[key]);
   }
   for (const loc of Array.isArray(toolCall?.locations) ? toolCall.locations : []) {
@@ -126,7 +126,7 @@ function extractToolText(toolCall) {
   const parts = [toolCall?.title, toolCall?.kind];
   if (typeof toolCall?.rawInput === "string") parts.push(toolCall.rawInput);
   else if (toolCall?.rawInput && typeof toolCall.rawInput === "object") {
-    for (const k of ["command", "cmd", "script", "args", "url"]) {
+    for (const k of ["command", "CommandLine", "cmd", "script", "args", "url"]) {
       if (toolCall.rawInput[k]) parts.push(String(toolCall.rawInput[k]));
     }
   }
@@ -152,7 +152,7 @@ export function matchesAllowlistRule(rule, { text = "", paths = [], risk = "" } 
       return process.platform === "win32" || /^[a-z]:\//i.test(normPrefix)
         ? np.toLowerCase() === normPrefix.toLowerCase() || np.toLowerCase().startsWith((normPrefix.endsWith("/") ? normPrefix : `${normPrefix}/`).toLowerCase())
         : np === normPrefix || np.startsWith(normPrefix.endsWith("/") ? normPrefix : `${normPrefix}/`) || np.startsWith(normPrefix);
-    }) || lowerText.includes(normPrefix.toLowerCase());
+    }) || lowerText.replace(/\\+/g, "/").includes(normPrefix.toLowerCase());
   }
   if (/^cmd:/i.test(raw)) {
     const needle = raw.slice(4).trim().toLowerCase();

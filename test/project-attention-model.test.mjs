@@ -9,6 +9,7 @@ import {
   cleanDisplayTaskTitle,
   collectAgentSummaries,
   extractConciseSummary,
+  extractTaskHoverDetail,
   diffEscalations,
   formatDisplaySummary,
   groupRulerBars,
@@ -308,4 +309,62 @@ test("resolveSemanticColorTone and profile colorTone align fine-grained semantic
   const sessQueued = sessionAttentionProfile({ sid: "s-q", agent: "codex", state: "queued" });
   assert.equal(sessQueued.tone, "doing");
   assert.equal(sessQueued.colorTone, "queued");
+});
+
+test("taskAttentionProfile cleans project prefixes and extractTaskHoverDetail captures full context without redundancy", () => {
+  const withPrefix = taskAttentionProfile({
+    key: "p1",
+    title: "P1 [[agent-deck]] -> 修复登录态过期",
+    parentTitle: "agent-deck -> 鉴权改造",
+    projectName: "agent-deck",
+    priority: "A",
+    kw: "DOING",
+    excerpt: "**任务**：完整说明登录态过期排查；**结论**：已修复并待复测",
+  });
+  assert.equal(withPrefix.title, "修复登录态过期");
+  assert.equal(withPrefix.parentTitle, "鉴权改造");
+  assert.equal(withPrefix.detail, "任务：完整说明登录态过期排查；结论：已修复并待复测");
+
+  const withFallbackProj = taskAttentionProfile({
+    key: "p2",
+    title: "🤖 07:10-07:25 **[[custom-proj]] -> 完成测试**",
+    kw: "DONE",
+    recordLines: ["⏱ 07:10-07:25 · 1k", "🔗 [Session](codex://threads/s1)", "第1轮：已通过全部单测 <!-- ad-turn:s1:1 -->", "- 补全边界用例 ^ad-1"],
+  }, { projectName: "custom-proj" });
+  assert.equal(withFallbackProj.title, "完成测试");
+  assert.equal(withFallbackProj.detail, "已通过全部单测\n- 补全边界用例");
+
+  // Pending question wins over excerpt and suppresses exact duplicate
+  assert.equal(
+    extractTaskHoverDetail({
+      hasPendingQuestion: true,
+      pendingQuestion: "是否保留旧接口?",
+      excerpt: "旧结论",
+    }, { title: "上线检查" }),
+    "❓ 是否保留旧接口?",
+  );
+  assert.equal(
+    extractTaskHoverDetail({
+      hasPendingQuestion: true,
+      pendingQuestion: "上线检查",
+      excerpt: "等待灰度放量观察 2 小时",
+    }, { title: "上线检查" }),
+    "等待灰度放量观察 2 小时",
+  );
+
+  // Longer full prompt containing short auto-title is retained
+  assert.equal(
+    extractTaskHoverDetail({
+      session: { title: "修复 hover 信息展示：非全部项目不显示项目名且不显示 Agent 信息" },
+    }, { title: "修复 hover 信息展示" }),
+    "修复 hover 信息展示：非全部项目不显示项目名且不显示 Agent 信息",
+  );
+  // Exact/shorter duplicate is suppressed
+  assert.equal(
+    extractTaskHoverDetail({
+      excerpt: "修复 hover",
+      session: { step: "修复 hover 信息展示" },
+    }, { title: "修复 hover 信息展示" }),
+    "",
+  );
 });

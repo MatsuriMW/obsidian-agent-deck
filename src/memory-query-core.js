@@ -66,7 +66,7 @@ export function isDistinctiveLatinTerm(term) {
 }
 
 export function isPrivateFrontmatter(raw) {
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const lines = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return false;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   if (end < 0) return false;

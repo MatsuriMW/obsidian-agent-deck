@@ -197,10 +197,71 @@ export function isTaskUnread(item = {}, readDigests = {}) {
   );
 }
 
+/** Normalize a task title or detail snippet for redundancy comparison. */
+function normTaskSnippet(raw = "") {
+  return formatDisplaySummary(raw)
+    .replace(/^(?:❓|💬|📋|💡|✍️?)\s*/gu, "")
+    .replace(/^(?:第\d+轮|Round\s+\d+)[：:]\s*/iu, "")
+    .replace(/^(?:任务|结论|答|Task|Conclusion|Answer)[：:]\s*/iu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isRedundantText(candidate = "", titleText = "") {
+  const c = normTaskSnippet(candidate);
+  if (!c) return true;
+  const t = normTaskSnippet(titleText);
+  return Boolean(t && (c === t || (t.length >= 6 && t.includes(c))));
+}
+
+function clipHoverText(text = "", max = 240) {
+  const s = String(text || "").trim();
+  const chars = [...s];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : s;
+}
+
+/** Extract concise non-redundant task context for attention-ruler hover tooltips. */
+export function extractTaskHoverDetail(item = {}, { title = "", projectName = "" } = {}) {
+  const effectiveProj = String(item?.projectName || projectName || "").trim();
+  if (item?.hasPendingQuestion && item?.pendingQuestion) {
+    const q = formatDisplaySummary(item.pendingQuestion);
+    if (q && !isRedundantText(q, title)) return clipHoverText(`❓ ${q}`, 240);
+  }
+  if (item?.excerpt) {
+    const ex = formatDisplaySummary(item.excerpt);
+    if (ex && !isRedundantText(ex, title)) return clipHoverText(ex, 240);
+  }
+  if (Array.isArray(item?.recordLines) && item.recordLines.length) {
+    const picked = [];
+    for (const rawLine of item.recordLines) {
+      const trimmed = String(rawLine || "").trim();
+      if (!trimmed || /^[⏱🔗]/u.test(trimmed)) continue;
+      const cleaned = formatDisplaySummary(
+        trimmed.replace(/<!--[\s\S]*?-->/g, "").replace(/\s+\^[A-Za-z0-9-]+\s*$/, ""),
+      ).replace(/^((?:❓|💬|📋|💡|✍️?)\s*)?(?:第\d+轮|Round\s+\d+)[：:]\s*/iu, "$1").trim();
+      if (!cleaned || isRedundantText(cleaned, title)) continue;
+      if (picked.some((prev) => isRedundantText(cleaned, prev))) continue;
+      picked.push(cleaned);
+      if (picked.length >= 2) break;
+    }
+    if (picked.length) return clipHoverText(picked.join("\n"), 240);
+  }
+  const sessionCandidates = [
+    cleanDisplayTaskTitle(item?.session?.title || "", { projectName: effectiveProj, stripAutoPrefix: true }),
+    formatDisplaySummary(item?.session?.step || ""),
+    formatDisplaySummary(item?.session?.text || ""),
+  ];
+  for (const cand of sessionCandidates) {
+    if (cand && !isRedundantText(cand, title)) return clipHoverText(cand, 240);
+  }
+  return "";
+}
+
 /** Compute asymmetric attention ruler bar profile for a task or external session card. */
 export function taskAttentionProfile(
   item = {},
-  { readDigests = {}, deferredKeys = new Set(), pinnedKeys = new Set() } = {},
+  { readDigests = {}, deferredKeys = new Set(), pinnedKeys = new Set(), projectName = "" } = {},
 ) {
   const upperKw = String(item?.kw || "").toUpperCase();
   const rt = String(item?.runtimeState || "");
@@ -264,9 +325,25 @@ export function taskAttentionProfile(
     tone,
     hasPendingQuestion: Boolean(item?.hasPendingQuestion),
   });
+  const effectiveProjectName = String(item?.projectName || projectName || "").trim();
+  const cleanedTitle = cleanDisplayTaskTitle(item?.title || "", {
+    projectName: effectiveProjectName,
+    hasPriorityBadge: Boolean(priority?.code),
+    stripAutoPrefix: true,
+  }) || formatDisplaySummary(item?.session?.title || item?.session?.text || "") || String(item?.title || "").trim();
+  const cleanedParent = cleanDisplayTaskTitle(item?.parentTitle || "", {
+    projectName: effectiveProjectName,
+    hasPriorityBadge: false,
+    stripAutoPrefix: true,
+  });
+  const parentTitle = cleanedParent && !isRedundantText(cleanedParent, cleanedTitle) ? cleanedParent : "";
+  const detail = extractTaskHoverDetail(item, { title: cleanedTitle, projectName: effectiveProjectName });
+
   return {
     key: item?.key || "",
-    title: item?.title || "",
+    title: cleanedTitle,
+    parentTitle,
+    detail,
     column: BOARD_COLUMN_IDS.includes(col) ? col : "todo",
     tone,
     colorTone,

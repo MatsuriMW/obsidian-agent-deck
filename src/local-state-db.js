@@ -103,6 +103,33 @@ function initDatabase(DatabaseSync, dbPath) {
   }
 }
 
+function isCorruptDbError(err) {
+  if (!err) return false;
+  const code = Number(err.errcode);
+  if (code === 11 || code === 26) return true;
+  const msg = `${err.errstr || ""} ${err.message || ""}`;
+  return /\b(?:sqlite_corrupt|sqlite_notadb)\b|not a database|malformed|corrupt/i.test(msg);
+}
+
+function isTransientLockError(err) {
+  if (!err) return false;
+  const code = Number(err.errcode);
+  if (code === 5 || code === 6) return true;
+  if (err.code === "EBUSY" || err.code === "EPERM" || err.code === "EACCES") return true;
+  const msg = `${err.errstr || ""} ${err.message || ""}`;
+  return /\b(?:sqlite_busy|sqlite_locked)\b|database is locked|database table is locked/i.test(msg);
+}
+
+function sleepBriefSync(ms) {
+  if (!(ms > 0)) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    return;
+  } catch { /* SharedArrayBuffer unavailable */ }
+  const until = Date.now() + ms;
+  while (Date.now() < until) { /* bounded fallback spin */ }
+}
+
 function quarantineCorruptDb(dbPath) {
   const stamp = Date.now();
   for (const suffix of ["", "-wal", "-shm"]) {
@@ -121,21 +148,33 @@ function quarantineCorruptDb(dbPath) {
  * Open or initialize the unified local SQLite state/cache database.
  * Returns `null` when `node:sqlite` is unavailable so callers can degrade cleanly.
  */
-export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
+export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite, maxLockRetries = 3, retryDelayMs = 40, sleepSync = null } = {}) {
   const cleanPath = String(dbPath || "").trim();
   if (!cleanPath) return null;
   const sqlite = loadSqlite();
   if (!sqlite?.DatabaseSync) return null;
 
+  const sleep = typeof sleepSync === "function" ? sleepSync : sleepBriefSync;
   fs.mkdirSync(path.dirname(cleanPath), { recursive: true });
   let db;
-  try {
-    db = initDatabase(sqlite.DatabaseSync, cleanPath);
-  } catch {
+  for (let attempt = 0; ; attempt++) {
     try {
-      quarantineCorruptDb(cleanPath);
       db = initDatabase(sqlite.DatabaseSync, cleanPath);
-    } catch {
+      break;
+    } catch (err) {
+      if (isTransientLockError(err) && attempt < maxLockRetries) {
+        sleep(retryDelayMs * (attempt + 1));
+        continue;
+      }
+      if (isCorruptDbError(err)) {
+        try {
+          quarantineCorruptDb(cleanPath);
+          db = initDatabase(sqlite.DatabaseSync, cleanPath);
+          break;
+        } catch {
+          return null;
+        }
+      }
       return null;
     }
   }

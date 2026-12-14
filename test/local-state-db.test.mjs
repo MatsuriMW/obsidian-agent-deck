@@ -675,3 +675,70 @@ test("scheduleScan skips idle background ticks when document is hidden and runs 
     else globalThis.document = origDoc;
   }
 });
+
+test("LocalStateDb retries transient lock errors without quarantining live DB, and only quarantines real corruption", async () => {
+  await withTempDir(async (dir) => {
+    const dbPath = path.join(dir, "state.sqlite");
+    const db = openLocalStateDb(dbPath);
+    assert.ok(db && db.isOpen());
+    db.setRuntimeState("vk-lock", { lastScan: 1234 });
+    db.close();
+
+    // Create sidecar -wal/-shm sentinels to verify lock contention never deletes or renames live files
+    const walPath = `${dbPath}-wal`;
+    const shmPath = `${dbPath}-shm`;
+    fs.writeFileSync(walPath, "wal-bytes");
+    fs.writeFileSync(shmPath, "shm-bytes");
+
+    let attempts = 0;
+    const sleepCalls = [];
+    const busyLocked = openLocalStateDb(dbPath, {
+      maxLockRetries: 2,
+      retryDelayMs: 5,
+      sleepSync: (ms) => sleepCalls.push(ms),
+      loadSqlite: () => ({
+        DatabaseSync: class BusyMock {
+          constructor() {
+            attempts += 1;
+            const err = new Error("database is locked");
+            err.errcode = 5;
+            err.errstr = "SQLITE_BUSY";
+            throw err;
+          }
+        },
+      }),
+    });
+    assert.equal(busyLocked, null);
+    assert.equal(attempts, 3, "initial try plus 2 bounded retries");
+    assert.deepEqual(sleepCalls, [5, 10]);
+    assert.equal(fs.existsSync(dbPath), true);
+    assert.equal(fs.existsSync(walPath), true);
+    assert.equal(fs.existsSync(shmPath), true);
+    assert.equal(fs.readdirSync(dir).some((n) => n.includes(".corrupt-")), false);
+
+    // Succeeds if transient lock clears on retry
+    let openTry = 0;
+    const realSqlite = loadNodeSqlite();
+    const recoveredOnRetry = openLocalStateDb(dbPath, {
+      maxLockRetries: 2,
+      retryDelayMs: 1,
+      sleepSync: () => {},
+      loadSqlite: () => ({
+        DatabaseSync: class FlakyOnce {
+          constructor(p) {
+            openTry += 1;
+            if (openTry === 1) {
+              const err = new Error("EBUSY: resource busy or locked");
+              err.code = "EBUSY";
+              throw err;
+            }
+            return new realSqlite.DatabaseSync(p);
+          }
+        },
+      }),
+    });
+    assert.ok(recoveredOnRetry && recoveredOnRetry.isOpen());
+    assert.equal(recoveredOnRetry.getRuntimeState("vk-lock").values.lastScan, 1234);
+    recoveredOnRetry.close();
+  });
+});

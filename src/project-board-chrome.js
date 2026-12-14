@@ -1,6 +1,6 @@
 // Workbench chrome: sticky header, tabs, overflow menu, keyboard nav, toast, ruler section, jump-back & project sync.
 import { Menu } from "obsidian";
-import { AGENTS, truncate } from "./constants.js";
+import { truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { setLucide } from "./icons.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -382,12 +382,14 @@ export function renderBoardRulerSection(board, project, itemsScoped, profilesByK
   }
 
   const itemByKey = new Map(itemsScoped.map((it) => [it.key, it]));
+  const isAll = Boolean(project?.isAll);
   renderAttentionRuler(board._rulerWrap, {
     groups,
     selectedKey: board._selectedBarKey,
     escalating,
   }, {
-    describeMeta: (bar) => [bar.projectName, bar.agent ? (AGENTS[bar.agent]?.name || bar.agent) : ""].filter(Boolean).join(" · "),
+    describeProject: isAll ? (bar) => bar.projectName || "" : () => "",
+    describeMeta: () => "",
     onSelect: (bar) => board._jumpToCard(bar.key),
     onReorder: (groupKey, sourceKey, targetKey, after) => {
       const grp = groups.find((g) => g.key === groupKey);
@@ -432,7 +434,7 @@ export function renderBoardRulerSection(board, project, itemsScoped, profilesByK
       const prof = profilesByKey.get(it.key);
       return {
         key: it.key,
-        title: it.title,
+        title: prof?.title || it.title,
         tone: prof?.tone || "todo",
         colorTone: prof?.colorTone || prof?.tone || "todo",
         badge: prof?.segment === "attention" ? "●" : "",

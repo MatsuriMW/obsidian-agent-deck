@@ -14,7 +14,7 @@ import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "./cli-env.js";
 import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
-import { expandPath, homeDir as home, rmTempDirSync } from "./platform.js";
+import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./platform.js";
 
 const rmTempDir = (dir) => rmTempDirSync(dir);
 
@@ -33,20 +33,29 @@ function buildEnv(env = process.env) {
   return normalizeEnvPath(env, readPathEnv(env));
 }
 
-function resolveBin(name, configured = "", homeDir = home(), env = process.env) {
+function resolveBin(name, configured = "", homeDir = home(), env = process.env, platform = process.platform) {
   const custom = String(configured || "").trim();
   if (custom) return expandPath(custom, homeDir);
+  const localAppData = platform === "win32" ? osLocalAppDataDir({ homeDir, platform: "win32", env }) : "";
   const dirs = [
     path.join(homeDir, ".local", "bin"),
     path.join(homeDir, ".qoder", "bin"),
-    ...expandedPathEntries(readPathEnv(env), homeDir, { env }),
+    path.join(homeDir, ".qoder", "bin", "qodercli"),
+    ...(platform === "win32" ? [
+      path.join(homeDir, ".gemini", "antigravity-cli", "bin"),
+      path.join(localAppData, "Programs", "antigravity-cli"),
+      path.join(localAppData, "Programs", "Antigravity", "resources", "app", "bin"),
+      path.join(localAppData, "Programs", "Codex", "resources"),
+      path.join(localAppData, "Programs", "OpenAI Codex", "resources"),
+    ] : []),
+    ...expandedPathEntries(readPathEnv(env, platform), homeDir, { env, platform }),
   ];
-  return findInPathDirs(name, dirs, { env });
+  return findInPathDirs(name, dirs, { env, platform });
 }
 
 function hasClaudeSettingsAuth(homeDir) {
   try {
-    const raw = fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8");
+    const raw = stripBom(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
     const env = JSON.parse(raw)?.env;
     return Boolean(env && (String(env.ANTHROPIC_AUTH_TOKEN || "").trim() || String(env.ANTHROPIC_API_KEY || "").trim()));
   } catch {
@@ -64,7 +73,7 @@ export const JOURNAL_PROVIDERS = {
     delegateKey: "antigravity",
     defaultModel: "gemini-3.8-flash-low",
     models: ["gemini-3.8-flash-low", "gemini-4-argon-low", "claude-sonnet-5-5-medium", "claude-opus-5-5-low", "gpt-oss-120b-medium"],
-    loggedIn: (h) => fs.existsSync(path.join(h, ".gemini", "antigravity")),
+    loggedIn: (h) => fs.existsSync(path.join(h, ".gemini", "antigravity")) || fs.existsSync(path.join(h, ".gemini", "antigravity-cli")),
   },
   claude: {
     id: "claude",
@@ -122,11 +131,11 @@ export const API_PRESETS = [
   { id: "ollama", label: "Ollama (本地)", url: "http://127.0.0.1:11434/v1", model: "qwen2.5:14b" },
 ];
 
-export function detectJournalProviders({ homeDir = home(), env = process.env, cfg = {} } = {}) {
+export function detectJournalProviders({ homeDir = home(), env = process.env, cfg = {}, platform = process.platform } = {}) {
   const providers = JOURNAL_CLI_ORDER.map((id) => {
     const spec = JOURNAL_PROVIDERS[id];
     const configuredBin = cfg.delegate?.[spec.delegateKey]?.path || "";
-    const bin = resolveBin(spec.binName, configuredBin, homeDir, env);
+    const bin = resolveBin(spec.binName, configuredBin, homeDir, env, platform);
     const found = Boolean(bin);
     let loggedIn = false;
     try { loggedIn = Boolean(spec.loggedIn(homeDir, env)); } catch { loggedIn = false; }
@@ -156,12 +165,12 @@ function inferProviderFromPath(binPath) {
   return "claude";
 }
 
-export function resolveJournalProvider(cfg = {}, { homeDir = home(), env = process.env } = {}) {
+export function resolveJournalProvider(cfg = {}, { homeDir = home(), env = process.env, platform = process.platform } = {}) {
   const explicit = cfg.autoLogProvider;
   if (!explicit) return "claude";
   if (explicit === "auto") {
     if (String(cfg.autoLogPath || "").trim()) return inferProviderFromPath(cfg.autoLogPath);
-    return detectJournalProviders({ homeDir, env, cfg }).recommended;
+    return detectJournalProviders({ homeDir, env, cfg, platform }).recommended;
   }
   if (explicit === "api" || JOURNAL_PROVIDERS[explicit]) return explicit;
   return "claude";
@@ -205,7 +214,7 @@ export async function runCodex(prompt, { bin = "codex", model = "", effort = "lo
         clearTimeout(timer);
         if (code !== 0) return reject(new Error((err || t("codex 退出码 {code}", { code })).trim().slice(-500)));
         try {
-          const answer = fs.readFileSync(output, "utf8").trim();
+          const answer = stripBom(fs.readFileSync(output, "utf8")).trim();
           if (!answer) throw new Error(t("codex 没有返回文字"));
           resolve(answer);
         } catch (e) { reject(e); }
@@ -388,12 +397,12 @@ async function hasApiConsent(cfg = {}, { automatic = false, fallback = false } =
 const apiReady = (cfg = {}) => Boolean(String(cfg.autoLogApiUrl || "").trim() && String(cfg.autoLogModel || "").trim());
 
 // 主来源 + 至多一个备用来源；开关关掉时和以前一样只问主来源。
-export function journalProviderChain(cfg = {}, { homeDir = home(), env = process.env } = {}) {
-  const primary = resolveJournalProvider(cfg, { homeDir, env });
+export function journalProviderChain(cfg = {}, { homeDir = home(), env = process.env, platform = process.platform } = {}) {
+  const primary = resolveJournalProvider(cfg, { homeDir, env, platform });
   if (!cfg.autoLogFailover) return [{ id: primary, primary: true }];
   const chain = [{ id: primary, primary: true }];
   const backup = String(cfg.autoLogBackupProvider || "auto").trim() || "auto";
-  const installed = detectJournalProviders({ homeDir, env, cfg }).available.map((x) => x.id).filter((id) => id !== primary);
+  const installed = detectJournalProviders({ homeDir, env, cfg, platform }).available.map((x) => x.id).filter((id) => id !== primary);
   let pick = backup === "auto" ? installed[0] || "" : backup;
   if (pick && pick !== primary && pick !== "api" && !installed.includes(pick) && apiReady(cfg)) pick = "api";
   if (pick && pick !== primary) {

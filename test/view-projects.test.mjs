@@ -123,9 +123,24 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, read-only pri
   // Clicking Beta bar uncollapses Beta and selects it
   const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${dirB}`);
   assert.ok(betaBar);
+  betaBar.events.mouseenter();
+  assert.equal(slots.rulerWrap._tipEl.hidden, false);
+  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "beta");
+  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-meta"))[0]?.textContent, "1 sessions");
+  assert.equal(/claude|codex/i.test(slots.rulerWrap._tipEl.textContent), false);
   betaBar.events.click({ stopPropagation() {} });
   assert.equal(view.collapsedProjectFolders.has(`path:${dirB}`), false);
   assert.equal(view._selectedProjectBar, `path:${dirB}`);
+
+  // Hovering a 0-session sidebar project bar never falls back to duplicate project name or agent info
+  const emptyDir = `${root}/gamma`;
+  view.plugin.settings.projectFolders.Gamma = emptyDir;
+  view.render();
+  const gammaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${emptyDir}`);
+  assert.ok(gammaBar);
+  gammaBar.events.mouseenter();
+  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "Gamma");
+  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-meta")).length, 0);
 
   // Clicking attention badge on Alpha opens workbench directly in decision mode
   const waitBadge = alphaCard.findAll((el) => el.classList.contains("ad-projbadge") && el.classList.contains("is-wait"))[0];

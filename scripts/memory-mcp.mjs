@@ -35,7 +35,7 @@ function fencedLines(lines) {
   return out;
 }
 function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
-  if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
+  if (!Array.isArray(lines) || String(lines[0] ?? "").replace(/^\uFEFF/, "").trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() !== "---") continue;
     if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;
@@ -347,7 +347,7 @@ function isDistinctiveLatinTerm(term) {
   return /^[a-z0-9][a-z0-9_-]{3,}$/.test(term) && !/^\d+$/.test(term) && !STOP_LATIN.has(term);
 }
 function isPrivateFrontmatter(raw) {
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const lines = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return false;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   if (end < 0) return false;

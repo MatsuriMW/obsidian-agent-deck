@@ -29,15 +29,38 @@ function updateDockHover(host, hoveredEl) {
   }
   const bar = hoveredEl._bar;
   tipEl.empty();
+  const projectText = typeof host._describeProject === "function"
+    ? String(host._describeProject(bar) || "").trim()
+    : "";
+  const metaText = typeof host._describeMeta === "function"
+    ? String(host._describeMeta(bar) || "").trim()
+    : "";
+  const detailText = typeof host._describeDetail === "function"
+    ? String(host._describeDetail(bar) || "").trim()
+    : String(bar.detail || "").trim();
+  const parentText = String(bar.parentTitle || "").trim();
+  const baseTitle = String(bar.title || bar.key || "").trim();
+  const titleText = parentText ? `${parentText} / ${baseTitle}` : baseTitle;
+
+  const headEl = tipEl.createDiv({ cls: "ad-ruler__tip-head" });
   if (bar.stateLabel) {
-    const tag = tipEl.createSpan({ cls: "ad-ruler__tip-state", text: bar.stateLabel });
+    const tag = headEl.createSpan({ cls: "ad-ruler__tip-state", text: bar.stateLabel });
     tag.dataset.tone = bar.tone || "todo";
     tag.dataset.color = bar.colorTone || bar.tone || "todo";
   }
-  tipEl.createSpan({ cls: "ad-ruler__tip-title", text: bar.title || bar.key });
-  const metaText = host._describeMeta?.(bar) || [bar.projectName, bar.agent].filter(Boolean).join(" · ");
-  if (metaText) tipEl.createSpan({ cls: "ad-ruler__tip-meta", text: metaText });
+  if (projectText) {
+    headEl.createSpan({ cls: "ad-ruler__tip-project", text: projectText });
+    if (metaText) headEl.createSpan({ cls: "ad-ruler__tip-meta", text: metaText });
+    tipEl.createDiv({ cls: "ad-ruler__tip-title", text: titleText });
+  } else {
+    headEl.createSpan({ cls: "ad-ruler__tip-title", text: titleText });
+    if (metaText) headEl.createSpan({ cls: "ad-ruler__tip-meta", text: metaText });
+  }
+  if (detailText) tipEl.createDiv({ cls: "ad-ruler__tip-detail", text: detailText });
+  patchClass(tipEl, "has-project", Boolean(projectText));
+  patchClass(tipEl, "has-detail", Boolean(detailText));
   tipEl.hidden = false;
+  patchStyleVar(tipEl, "--ad-tip-x", "0px");
 
   if (typeof host.getBoundingClientRect === "function" && typeof hoveredEl.getBoundingClientRect === "function") {
     const hostRect = host.getBoundingClientRect();
@@ -250,7 +273,9 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
   host.hidden = false;
   patchClass(host, "ad-ruler", true);
   host._callbacks = callbacks;
+  host._describeProject = callbacks.describeProject;
   host._describeMeta = callbacks.describeMeta;
+  host._describeDetail = callbacks.describeDetail;
 
   if (!host._barsEl) {
     host._barsEl = host.createDiv({ cls: "ad-ruler__bars" });

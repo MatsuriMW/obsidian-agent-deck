@@ -5,10 +5,14 @@ import { createHash } from "node:crypto";
 import { t } from "./i18n.js";
 import {
   detectEol,
+  isAbsPath,
   normalizeEol,
   normalizeProjectFolder,
+  pathBase,
   pathKey,
   restoreEol,
+  stripBom,
+  stripWinPrefix,
   writeAtomicSync,
 } from "./platform.js";
 
@@ -77,7 +81,7 @@ function classifyRuleHeading(text = "") {
  */
 export function resolveProjectRuleFiles(cwd = "", { preferredFile = "" } = {}) {
   const dir = normalizeProjectFolder(cwd);
-  if (!dir || !path.isAbsolute(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+  if (!dir || !isAbsPath(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
     return { cwd: "", hasLocalDir: false, files: [], activeFile: "" };
   }
 
@@ -91,7 +95,7 @@ export function resolveProjectRuleFiles(cwd = "", { preferredFile = "" } = {}) {
     if (!stat?.isFile()) continue;
     let realPath = filePath;
     try {
-      realPath = fs.realpathSync(filePath);
+      realPath = stripWinPrefix(fs.realpathSync(filePath));
     } catch {
       continue;
     }
@@ -121,7 +125,7 @@ export function resolveProjectRuleFiles(cwd = "", { preferredFile = "" } = {}) {
  * Extract `Goals` / `Non-Goals` sections (plus a fallback summary when absent) without reading code fences or route blocks.
  */
 export function parseProjectRuleMarkdown(raw = "") {
-  const lf = normalizeEol(String(raw || ""));
+  const lf = normalizeEol(stripBom(raw));
   const lines = lf.split("\n");
   const routeLineIndexes = new Set();
 
@@ -278,11 +282,13 @@ export function applyStructuredRuleEdits(raw = "", {
   updateNonGoals = false,
 } = {}) {
   const src = String(raw ?? "");
-  const eol = detectEol(src);
-  const hadTrailingNewline = /(?:\r\n|\n)$/.test(src);
-  let lines = normalizeEol(src).split("\n");
+  const hasBom = src.startsWith("\uFEFF");
+  const bodySrc = hasBom ? src.slice(1) : src;
+  const eol = detectEol(bodySrc);
+  const hadTrailingNewline = /(?:\r\n|\n)$/.test(bodySrc);
+  let lines = normalizeEol(bodySrc).split("\n");
   if (hadTrailingNewline && lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  if (src === "") lines = [];
+  if (bodySrc === "") lines = [];
 
   if (updateGoals) {
     const parsed = parseProjectRuleMarkdown(lines.join("\n"));
@@ -298,8 +304,8 @@ export function applyStructuredRuleEdits(raw = "", {
   }
 
   let outLf = lines.join("\n");
-  if (outLf && (hadTrailingNewline || src === "")) outLf += "\n";
-  const content = restoreEol(outLf, eol);
+  if (outLf && (hadTrailingNewline || bodySrc === "")) outLf += "\n";
+  const content = (hasBom ? "\uFEFF" : "") + restoreEol(outLf, eol);
   return { content, changed: content !== src };
 }
 
@@ -408,7 +414,7 @@ export function invalidateProjectRuleCache(filePath = "") {
     return;
   }
   try {
-    const real = fs.realpathSync(filePath);
+    const real = stripWinPrefix(fs.realpathSync(filePath));
     ruleSnapshotCache.delete(pathKey(real));
   } catch {
     ruleSnapshotCache.delete(pathKey(filePath));
@@ -418,7 +424,7 @@ export function invalidateProjectRuleCache(filePath = "") {
 /** Atomically write `content` back to `filePath` (preserving symlinks) with external-edit conflict detection. */
 export function writeProjectRuleFile(filePath, content, { expectedHash = null, force = false } = {}) {
   const lstat = fs.lstatSync(filePath, { throwIfNoEntry: false });
-  const targetPath = lstat?.isSymbolicLink() ? fs.realpathSync(filePath) : filePath;
+  const targetPath = lstat?.isSymbolicLink() ? stripWinPrefix(fs.realpathSync(filePath)) : filePath;
   const stat = fs.statSync(targetPath, { throwIfNoEntry: false });
   if (stat && !stat.isFile()) {
     throw new Error(t("规则文件不是有效文件"));
@@ -452,11 +458,11 @@ export function createProjectRuleFile(cwd, filename = "AGENTS.md", { title = "",
     throw new Error(`Unsupported rule filename: ${filename}`);
   }
   const dir = normalizeProjectFolder(cwd);
-  if (!dir || !path.isAbsolute(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+  if (!dir || !isAbsPath(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(t("请选择本地项目文件夹"));
   }
   const targetPath = path.join(dir, filename);
-  const heading = String(title || path.basename(dir)).trim();
+  const heading = String(title || pathBase(dir)).trim();
   const goalBody = String(goals || "").trim() || "- ";
   const nonGoalBody = String(nonGoals || "").trim() || "- ";
   const content = `# ${heading}\n\n## Goals\n\n${goalBody}\n\n## Non-Goals\n\n${nonGoalBody}\n`;

@@ -6,6 +6,7 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestDshLine } from "../agent-ingestors.js";
+import { stripBom } from "../platform.js";
 import { createAcpDriver, createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,
@@ -25,7 +26,7 @@ export async function discoverDshProjects({ homeDir = os.homedir() } = {}) {
   const file = path.join(homeDir, ".dsh", "storages", "workspace.json");
   if (!fs.existsSync(file)) return [];
   try {
-    const parsed = JSON.parse(await fs.promises.readFile(file, "utf8"));
+    const parsed = JSON.parse(stripBom(await fs.promises.readFile(file, "utf8")));
     const defaultId = String(parsed?.global?.defaultWorkspaceId || "");
     const workspaces = parsed?.tables?.workspaces && typeof parsed.tables.workspaces === "object"
       ? parsed.tables.workspaces

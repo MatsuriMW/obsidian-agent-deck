@@ -1,6 +1,6 @@
 // Read-only task projection across project notes and journals; Markdown remains the source of truth.
 
-import { AGENTS, pad } from "./constants.js";
+import { pad } from "./constants.js";
 import { t } from "./i18n.js";
 import {
   LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
@@ -10,7 +10,7 @@ import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } f
 import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { CHILD_GROUP } from "./journal-child-executions.js";
-import { detectEol, normalizeEol, restoreEol, sameFolder, sanitizeFilename } from "./platform.js";
+import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./platform.js";
 import { projectKey } from "./project-folders.js";
 import { normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
@@ -160,7 +160,7 @@ function shortNoteName(notePath = "") {
 export function parseProjectTaskSource(text, {
   sourcePath = "", defaultProjects = [], resolveProject = () => [], resolveReference = () => "", taskStatuses,
 } = {}) {
-  const lines = String(text || "").split(/\r?\n/);
+  const lines = stripBom(text).split(/\r?\n/);
   const bodyStart = frontmatterEnd(lines);
   const ignored = ignoredMarkdownLines(lines, bodyStart);
   const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
@@ -473,11 +473,14 @@ export function buildExternalSessionCards({
     const rounds = Number(s.rounds) || (Array.isArray(meta?.rounds) ? meta.rounds.filter((r) => r && !r.isBtw).length : 0);
     const tokens = Number(s.tokens) || Number(meta?.tokens) || 0;
     const recordLines = roundRecordFallback(meta, []);
+    const firstRoundAsk = Array.isArray(meta?.rounds)
+      ? meta.rounds.map((r) => (r && !r.isBtw ? String(r.ask || "").replace(/\s+/g, " ").trim() : "")).find(Boolean) || ""
+      : "";
     out.push({
       key: `session:${s.agent || ""}:${s.sid}`,
       kind: "session",
       column,
-      title: s.title || s.text || AGENTS[s.agent]?.name || s.agent || t("未命名会话"),
+      title: s.title || s.text || meta?.title || firstRoundAsk || s.step || t("未命名会话"),
       sourcePath: "",
       line: -1,
       kw: "",
@@ -583,6 +586,18 @@ export function safeVaultRelPath(raw = "") {
   return parts.join("/");
 }
 
+/** Return true if any segment in a vault-relative path contains Windows-illegal chars or reserved DOS names. */
+export function hasUnsafeWinVaultPath(relPath = "") {
+  const clean = String(relPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!clean) return false;
+  return clean.split("/").filter(Boolean).some((seg) => (
+    stripControlChars(seg, "") !== seg
+    || /[<>:"|?*]/.test(seg)
+    || /[. ]$/.test(seg)
+    || isWinReservedFilename(seg)
+  ));
+}
+
 /** Build default vault-relative path for a newly created project note. */
 export function defaultProjectNotePath(project, { defaultFolder = "" } = {}) {
   const stem = sanitizeFilename(project?.name || "Project", { fallback: "Project" });
@@ -625,7 +640,7 @@ export function resolveProjectLogFolder(project, { defaultSubdir = t("日志") }
     return ex ? `${ex}/${sub}` : "";
   }
   if (!notePath) return "";
-  const safeName = String(project.name || shortNoteName(notePath) || "Project").replace(/[/\\:*?"<>|]/g, "-").trim() || "Project";
+  const safeName = sanitizeFilename(project.name || shortNoteName(notePath) || "Project", { fallback: "Project" });
   const prefix = noteDir ? `${noteDir}/${safeName}` : safeName;
   return safeVaultRelPath(`${prefix}/${sub}`);
 }

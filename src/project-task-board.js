@@ -681,10 +681,12 @@ export class ProjectTaskBoardView extends ItemView {
 
   _buildProfiles(items, pb) {
     const pinnedSet = new Set(pb.pinnedTasks || []);
+    const projectName = (!this._lastSnapshot?.project?.isAll && this._lastSnapshot?.project?.name) || "";
     const map = new Map();
     for (const item of items) {
       map.set(item.key, taskAttentionProfile(item, {
         pinnedKeys: pinnedSet,
+        projectName,
       }));
     }
     return map;
@@ -715,6 +717,7 @@ export class ProjectTaskBoardView extends ItemView {
     const canDispatch = Boolean(task.kind !== "session" && !task.sid && !task.session && typeof delCtx?.gripSend === "function");
     const canOpenConv = Boolean(task.session && typeof delCtx?.openConversation === "function");
     const canReassign = Boolean(task.kind !== "session" && (typeof delCtx?.openDelegateModal === "function" || typeof delCtx?.gripSend === "function"));
+    const currentProjectName = (!this._lastSnapshot?.project?.isAll && this._lastSnapshot?.project?.name) || "";
     return {
       plugin: this.plugin,
       app: this.app,
@@ -722,9 +725,9 @@ export class ProjectTaskBoardView extends ItemView {
       cardMeta: pb.cardMeta?.[task.key] || null,
       viewMode: this._focusKey ? "focus" : this._viewMode,
       altitude: this._effectiveAltitude(task.key),
-      profile: profilesByKey.get(task.key) || taskAttentionProfile(task),
+      profile: profilesByKey.get(task.key) || taskAttentionProfile(task, { projectName: currentProjectName }),
       showProjectCrumb: Boolean(this._lastSnapshot?.project?.isAll),
-      currentProjectName: (!this._lastSnapshot?.project?.isAll && this._lastSnapshot?.project?.name) || "",
+      currentProjectName,
       recordsExpanded: this._isRecordsExpanded(task.key),
       manualCollapsed: this._manualCollapsed.has(task.key),
       inPlaceExpanded: this._inPlaceExpanded.has(task.key),

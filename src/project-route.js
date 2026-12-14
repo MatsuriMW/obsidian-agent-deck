@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { detectEol, isPathInsideDir, normalizeProjectFolder, pathKey, writeAtomicSync } from "./platform.js";
+import { detectEol, isAbsPath, isPathInsideDir, normalizeProjectFolder, pathKey, stripWinPrefix, writeAtomicSync } from "./platform.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { t } from "./i18n.js";
 
@@ -62,10 +62,10 @@ function matchManagedSection(text, target, eol) {
 
 function inspect({ cwd, vaultPath, notePath, excludedDirs, privateNote }) {
   const dir = normalizeProjectFolder(cwd);
-  if (!dir || !path.isAbsolute(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() || !path.isAbsolute(vaultPath || "")) {
+  if (!dir || !isAbsPath(dir) || !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() || !isAbsPath(vaultPath || "")) {
     throw routeError(t("请选择本地项目文件夹"));
   }
-  const root = fs.realpathSync(dir);
+  const root = stripWinPrefix(fs.realpathSync(dir));
   const rules = path.join(root, "AGENTS.md"), link = path.join(root, LINK);
   const entry = stat(rules), existing = stat(link);
   const conflict = t("项目规则或同名文件存在冲突，未作更改。请检查 AGENTS.md 和 AGENTS.local.md。");
@@ -76,7 +76,7 @@ function inspect({ cwd, vaultPath, notePath, excludedDirs, privateNote }) {
   const eol = detectEol(text);
   if (existing || text.includes(MARKER)) {
     if (!existing?.isSymbolicLink() || text.split(MARKER).length !== 2) throw routeError(conflict, "ROUTE_CONFLICT");
-    const target = path.resolve(root, fs.readlinkSync(link));
+    const target = path.resolve(root, stripWinPrefix(fs.readlinkSync(link)));
     const matched = matchManagedSection(text, target, eol);
     if (!matched) throw routeError(conflict, "ROUTE_CONFLICT");
     return { root, rules, link, target, text, created: matched.created, remove: true, next: matched.next };
@@ -87,7 +87,7 @@ function inspect({ cwd, vaultPath, notePath, excludedDirs, privateNote }) {
     throw routeError(t("项目已有其他本地规则，无法安全开启自动注入"));
   }
   if (!notePath) throw routeError(t("请先绑定项目笔记"));
-  const vault = fs.realpathSync(vaultPath);
+  const vault = stripWinPrefix(fs.realpathSync(vaultPath));
   const target = path.resolve(vault, notePath);
   if (!/\.md$/i.test(notePath) || notePath.split(/[\\/]/).some(part => part.startsWith("."))
     || !isPathInsideDir(target, vault) || !stat(target)?.isFile() || pathKey(fs.realpathSync(target)) !== pathKey(target)

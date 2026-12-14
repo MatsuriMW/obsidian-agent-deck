@@ -4,10 +4,11 @@
 // evaluatePermissionPolicy() and redactSecrets() without proxies or live interception.
 
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
-import { stripWinLongPrefix, toEpochMs } from "./platform.js";
+import { stripBom, stripWinLongPrefix, toEpochMs } from "./platform.js";
 import { desktopQuery, desktopTime, hermesTime, quote } from "./adapters/sqlite-session-helpers.js";
 import { chatCutDataDir, indexIsolatedAcpTranscripts } from "./adapters/chatcut-sessions.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";
@@ -173,7 +174,7 @@ function summarizeSecretExposure(call, serialized) {
   return focusAroundMatch(unescapePreview(redactSecrets(serialized)), /\[REDACTED\]/, 150);
 }
 
-const SHELL_SENSITIVE_PATH_RE = /(?:~\/|\/|\b)(?:\.ssh\/|\.aws\/|\.gnupg\/|\.kube\/|secrets\.json|\.credentials\.(?:json|ya?ml)|\.env(?:\.[a-z0-9_-]+)?(?:\b|$)|\/etc\/(?:passwd|shadow|sudoers))/i;
+const SHELL_SENSITIVE_PATH_RE = /(?:~[\\/]+|[\\/]+|\b)(?:\.ssh[\\/]+|\.aws[\\/]+|\.gnupg[\\/]+|\.kube[\\/]+|secrets\.json|\.credentials\.(?:json|ya?ml)|\.env(?:\.[a-z0-9_-]+)?(?:\b|$)|\/etc\/(?:passwd|shadow|sudoers))/i;
 const RISK_FOCUS_RE = {
   destructive_rm: /\brm\s+(?:-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|--recursive\s+--force|--no-preserve-root)\b/i,
   pipe_to_shell: /\b(?:curl|wget)\b[^|\n]*\|\s*(?:ba|z|da)?sh\b/i,
@@ -196,8 +197,33 @@ const RISK_SEVERITY = {
   outside_workspace: 1,
 };
 
-const TEMP_PATH_RE = /^(?:\/private)?\/tmp(?:\/|$)|^(?:\/private)?\/var\/folders\//i;
 const SAFE_RM_TARGET_RE = /^(?:(?:\/private)?\/tmp\/[^\s;|&]+|(?:\/private)?\/var\/folders\/[^\s;|&]+|(?:\.\/)?(?:dist|build|\.next|\.nuxt|out|coverage|node_modules|\.cache|__pycache__|\.pytest_cache|target\/debug|target\/release)(?:\/[^\s;|&]*)?)$/i;
+
+function isAuditTempPath(rawPath, { requireSubpath = false } = {}) {
+  const norm = stripWinLongPrefix(rawPath).replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!norm) return false;
+  const lower = norm.toLowerCase();
+  if (requireSubpath) {
+    if (
+      /^\/(?:private\/)?tmp\/.+/.test(lower)
+      || /^\/(?:private\/)?var\/folders\/.+/.test(lower)
+      || /^[a-z]:\/windows\/temp\/.+/.test(lower)
+      || /^[a-z]:\/users\/[^/]+\/appdata\/local\/temp\/.+/.test(lower)
+    ) return true;
+  } else if (
+    /^\/(?:private\/)?tmp(?:\/|$)/.test(lower)
+    || /^\/(?:private\/)?var\/folders(?:\/|$)/.test(lower)
+    || /^[a-z]:\/windows\/temp(?:\/|$)/.test(lower)
+    || /^[a-z]:\/users\/[^/]+\/appdata\/local\/temp(?:\/|$)/.test(lower)
+  ) {
+    return true;
+  }
+  const sysTmp = stripWinLongPrefix(os.tmpdir()).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  if (sysTmp && sysTmp !== "/" && !/^[a-z]:$/.test(sysTmp)) {
+    return requireSubpath ? lower.startsWith(`${sysTmp}/`) : (lower === sysTmp || lower.startsWith(`${sysTmp}/`));
+  }
+  return false;
+}
 
 /**
  * Check whether an `outside_workspace` or `destructive_rm` hit is routine temp/build-artifact noise.
@@ -206,19 +232,23 @@ const SAFE_RM_TARGET_RE = /^(?:(?:\/private)?\/tmp\/[^\s;|&]+|(?:\/private)?\/va
 export function isTempOrBuildNoise(risk, toolCall) {
   if (risk === "outside_workspace") {
     const raw = toolCall?.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : {};
-    const paths = [raw.path, raw.filePath, raw.file_path, raw.target, raw.targetPath]
+    const paths = [raw.path, raw.Path, raw.filePath, raw.file_path, raw.TargetFile, raw.AbsolutePath, raw.target, raw.targetPath]
       .map((v) => String(v || "").trim())
       .filter(Boolean);
-    return paths.length > 0 && paths.every((p) => TEMP_PATH_RE.test(p));
+    return paths.length > 0 && paths.every((p) => isAuditTempPath(p));
   }
   if (risk === "destructive_rm") {
-    const cmd = String(toolCall?.rawInput?.command || toolCall?.rawInput?.cmd || toolCall?.rawInput?.script || "");
+    const cmd = extractToolCommand(toolCall?.rawInput);
     if (!cmd) return false;
     const matches = [...cmd.matchAll(/\brm\s+(?:-[a-z]+\s+|--(?:recursive|force)\s+)+([^\n;|&]+)/gi)];
     if (!matches.length) return false;
     for (const m of matches) {
       const tokens = m[1].trim().split(/\s+/).map((tok) => tok.replace(/^['"]|['"]$/g, "")).filter((tok) => tok && !tok.startsWith("-"));
-      if (!tokens.length || !tokens.every((tok) => SAFE_RM_TARGET_RE.test(tok))) return false;
+      if (!tokens.length) return false;
+      for (const tok of tokens) {
+        const normTok = stripWinLongPrefix(tok).replace(/\\/g, "/");
+        if (!SAFE_RM_TARGET_RE.test(normTok) && !isAuditTempPath(normTok, { requireSubpath: true })) return false;
+      }
     }
     return true;
   }
@@ -244,7 +274,8 @@ export function extractToolCallsFromJsonl(agent, source) {
   const calls = [];
   if (!source) return calls;
   if (agent === "kimicode") return extractToolCallsFromKimiWire(source);
-  for (const line of String(source).split("\n")) {
+  for (const rawLine of stripBom(source).split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
     if (!line || line[0] !== "{") continue;
     // Fast-path pre-filter before JSON.parse
     if (
@@ -365,7 +396,7 @@ export function extractToolCallsFromJsonl(agent, source) {
 export function extractToolCallsFromKimiWire(source) {
   const calls = [];
   if (!source) return calls;
-  for (const rawLine of String(source).split(/\r?\n/)) {
+  for (const rawLine of stripBom(source).split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line[0] !== "{") continue;
     if (!line.includes("ToolCall") && !line.includes("tool.call")) continue;
@@ -399,7 +430,7 @@ export function extractToolCallsFromKimiWire(source) {
  */
 export function extractToolCallsFromGeminiSession(source, { isJsonl = false } = {}) {
   const calls = [];
-  const trimmed = String(source || "").trim();
+  const trimmed = stripBom(source).trim();
   if (!trimmed) return calls;
   let rawMessages = [];
   if (!isJsonl && trimmed.startsWith("{") && !trimmed.includes("\n{")) {
@@ -461,7 +492,7 @@ export function extractToolCallsFromChatCutDir(chatDir, { acpTranscriptsBySid = 
   };
   for (const name of names) {
     let parsed = null;
-    try { parsed = JSON.parse(fs.readFileSync(path.join(chatDir, name), "utf8")); } catch { continue; }
+    try { parsed = JSON.parse(stripBom(fs.readFileSync(path.join(chatDir, name), "utf8"))); } catch { continue; }
     if (!parsed || typeof parsed !== "object") continue;
     if (Array.isArray(parsed)) { for (const b of parsed) pushV1Block(b); continue; }
     if (parsed.block) pushV1Block(parsed.block);
@@ -481,7 +512,7 @@ export function extractToolCallsFromChatCutDir(chatDir, { acpTranscriptsBySid = 
       const seenPaths = new Set();
       for (const f of fs.readdirSync(acpDir).sort()) {
         if (!f.endsWith(".json")) continue;
-        const data = parseJson(fs.readFileSync(path.join(acpDir, f), "utf8"));
+        const data = parseJson(stripBom(fs.readFileSync(path.join(acpDir, f), "utf8")));
         const sid = typeof data?.sessionId === "string" ? data.sessionId.trim().toLowerCase() : "";
         if (!sid) continue;
         for (const tr of acpTranscriptsBySid.get(sid) || []) {
@@ -613,7 +644,7 @@ export async function extractToolCallsFromDesktopDb(db, agent, sid) {
  * from an existing `Agent Deck/安全审计.md` report.
  */
 export function parseAuditConfig(markdown) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(markdown || ""));
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(stripBom(markdown));
   if (!m) return { days: null, agent: "", ignoreTempNoise: null, allowlist: [] };
   const lines = m[1].split(/\r?\n/);
   const allowlist = [];
@@ -665,10 +696,11 @@ export function parseAuditAllowlist(markdown) {
  * for instant display in the AI Collaboration Review Dashboard.
  */
 export function parseAuditSummary(markdown) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(markdown || ""));
+  const clean = stripBom(markdown);
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(clean);
   if (!m) return null;
   const fm = m[1];
-  const cfg = parseAuditConfig(markdown);
+  const cfg = parseAuditConfig(clean);
   const numField = (key) => {
     const r = new RegExp(`^\\s*${key}\\s*:\\s*(\\d+)`, "m").exec(fm);
     return r ? Number(r[1]) : null;
@@ -857,8 +889,15 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
     }
 
     const customFmt = AGENTS[fc.agent]?.customTrackingFormat || fc.customTrackingFormat || "";
+    const usesHashSource = fc.path.includes("#") && (
+      fc.agent === "gemini"
+      || fc.agent === "kimicode"
+      || fc.agent === "chatcut"
+      || customFmt === "opencode-sqlite"
+      || SQLITE_AUDIT_AGENTS.has(fc.agent)
+    );
     let calls = [];
-    if (fc.path.includes("#")) {
+    if (usesHashSource) {
       const basePath = fc.path.slice(0, fc.path.lastIndexOf("#"));
       if (fc.agent === "gemini") {
         try {

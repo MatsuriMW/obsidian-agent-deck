@@ -164,7 +164,7 @@ export function indentedCodeBlockLines(lines, bodyStart = 0, ignored = null) {
 }
 
 export function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
-  if (!Array.isArray(lines) || lines[0]?.trim() !== "---") return 0;
+  if (!Array.isArray(lines) || String(lines[0] ?? "").replace(/^\uFEFF/, "").trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() !== "---") continue;
     if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;

@@ -1240,3 +1240,43 @@ test("board cards replace Reassign with Continue, restrict re-delegation to cont
   }
   await view.onClose();
 });
+
+test("board attention ruler hover hides project name in single-project view, shows it in All Projects, and never shows Agent", async () => {
+  const hoverTask = task("hover-1", "done", {
+    kw: "DONE",
+    title: "alpha -> 修复某个问题",
+    projectId: "alpha",
+    projectName: "Alpha",
+    agent: "antigravity",
+    excerpt: "**任务**：完整说明；**结论**：已修复",
+  });
+  const { view } = setup({
+    snapshotFor: (id) => snapshot(id, [hoverTask], {
+      project: id === "__all__" ? { id: "__all__", name: "All Projects", isAll: true, notePath: "", cwd: "" } : projects.find((p) => p.id === id),
+    }),
+  });
+
+  await view.onOpen();
+  const singleBar = view._rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === "hover-1");
+  assert.ok(singleBar);
+  singleBar.events.mouseenter();
+  assert.equal(view._rulerWrap._tipEl.hidden, false);
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-project")).length, 0);
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-meta")).length, 0);
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "修复某个问题");
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-detail"))[0]?.textContent, "任务：完整说明；结论：已修复");
+  assert.equal(/alpha|antigravity/i.test(view._rulerWrap._tipEl.textContent), false);
+
+  await view.setState({ project: "__all__" });
+  const allBar = view._rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === "hover-1");
+  assert.ok(allBar);
+  allBar.events.mouseenter();
+  assert.equal(view._rulerWrap._tipEl.hidden, false);
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-project"))[0]?.textContent, "Alpha");
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-meta")).length, 0);
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "修复某个问题");
+  assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-detail"))[0]?.textContent, "任务：完整说明；结论：已修复");
+  assert.equal(/antigravity/i.test(view._rulerWrap._tipEl.textContent), false);
+
+  await view.onClose();
+});

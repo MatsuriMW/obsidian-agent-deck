@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome, isPathInsideDir, normalizeProjectFolder } from "../platform.js";
+import { expandHome, isPathInsideDir, normalizeProjectFolder, stripBom } from "../platform.js";
 import { querySqliteRows, querySqliteRowsStrict } from "../sqlite.js";
 import { ingestCodexLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
@@ -84,7 +84,10 @@ export async function discoverCodexProjects({ homeDir = os.homedir(), env = proc
       db,
       "SELECT key,value FROM settings WHERE key IN ('local-projects','project-order','electron-saved-workspace-roots')",
     );
-    const settings = Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value)]));
+    const settings = {};
+    for (const r of rows) {
+      try { settings[r.key] = JSON.parse(stripBom(r.value)); } catch { /* skip malformed row */ }
+    }
     const localProjects = settings["local-projects"] && typeof settings["local-projects"] === "object"
       ? settings["local-projects"]
       : {};

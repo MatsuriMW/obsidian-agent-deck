@@ -223,7 +223,7 @@ export function openLocalPath(targetPath, { app = null, platform = process.platf
     }
   } catch { /* fallback */ }
   const url = toFileUrl(target);
-  return url ? openExternal(url, { app }) : false;
+  return url ? openExternal(url, { app, platform }) : false;
 }
 
 /**

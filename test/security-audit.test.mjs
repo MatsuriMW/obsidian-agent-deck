@@ -542,3 +542,51 @@ test("runSecurityAudit replays Gemini CLI, Kimi Code, ChatCut + isolated ACP, cu
     }
   });
 });
+
+test("Windows security-audit parity: backslash sensitive paths, %TEMP% noise, BOM/CRLF logs, and '#' in folder paths", async () => {
+  // 1. Windows backslash sensitive paths inside shell commands
+  const winSens = auditToolCalls([
+    { title: "PowerShell", kind: "execute", rawInput: { CommandLine: "type C:\\Users\\me\\.ssh\\id_rsa" }, at: 1000 },
+    { title: "Cmd", kind: "execute", rawInput: { cmd: "type ~\\.aws\\credentials" }, at: 2000 },
+  ], { cwd: "C:\\work\\repo", vaultPath: "C:\\work\\vault", agent: "codex", sid: "w1", title: "Win" });
+  assert.equal(winSens.filter((f) => f.risk === "sensitive_path").length, 2);
+
+  // 2. Windows %TEMP% suppression works without suppressing non-temp /var/www or bare temp roots
+  assert.equal(isTempOrBuildNoise("outside_workspace", { kind: "edit", rawInput: { TargetFile: "C:\\Users\\alice\\AppData\\Local\\Temp\\out.txt" } }), true);
+  assert.equal(isTempOrBuildNoise("outside_workspace", { kind: "edit", rawInput: { Path: "C:\\Windows\\Temp\\trace.log" } }), true);
+  assert.equal(isTempOrBuildNoise("outside_workspace", { kind: "edit", rawInput: { file_path: "/var/www/html/index.html" } }), false);
+  assert.equal(isTempOrBuildNoise("destructive_rm", { kind: "execute", rawInput: { command: "rm -rf C:\\Users\\alice\\AppData\\Local\\Temp\\build-tmp" } }), true);
+  assert.equal(isTempOrBuildNoise("destructive_rm", { kind: "execute", rawInput: { command: "rm -rf C:\\Windows\\Temp" } }), false);
+
+  // 3. BOM + CRLF across JSONL, Kimi, Gemini, and Audit report frontmatter
+  const bomClaude = "\uFEFF" + JSON.stringify({
+    type: "assistant",
+    timestamp: "2026-12-10T10:00:00.000Z",
+    message: { content: [{ type: "tool_use", name: "Bash", input: { command: "sudo whoami" } }] },
+  }) + "\r\n";
+  assert.equal(extractToolCallsFromJsonl("claude", bomClaude).length, 1);
+
+  const bomKimi = "\uFEFF" + JSON.stringify({ type: "ToolCall", time: 1796800000, function: { name: "bash", arguments: { command: "sudo id" } } }) + "\r\n";
+  assert.equal(extractToolCallsFromKimiWire(bomKimi).length, 1);
+
+  const bomGem = "\uFEFF" + JSON.stringify({ messages: [{ timestamp: "2026-12-10T10:00:00Z", toolCalls: [{ name: "shell", args: { command: "sudo id" } }] }] }) + "\r\n";
+  assert.equal(extractToolCallsFromGeminiSession(bomGem).length, 1);
+
+  const bomReport = "\uFEFF---\r\ndays: 14\r\nagent: codex\r\nscanned_sessions: 3\r\ntool_calls: 9\r\nfindings: 2\r\n---\r\n";
+  assert.equal(parseAuditConfig(bomReport).days, 14);
+  assert.equal(parseAuditSummary(bomReport)?.findings ?? parseAuditSummary(bomReport)?.totalFindings, 2);
+
+  // 4. Folder path containing '#' must not short-circuit plain JSONL sessions
+  await withTempDir(async (dir) => {
+    const now = Date.parse("2026-12-10T12:00:00.000Z");
+    const hashProj = path.join(dir, "C#Dev");
+    fs.mkdirSync(hashProj, { recursive: true });
+    const logPath = path.join(hashProj, "sess.jsonl");
+    fs.writeFileSync(logPath, bomClaude);
+    const files = new Map([[logPath, { path: logPath, agent: "claude", sid: "hash-1", cwd: hashProj, mtime: now }]]);
+    const meta = new Map([["hash-1", { title: "C# repo", cwd: hashProj, lastAt: now }]]);
+    const res = await runSecurityAudit({ vaultPath: dir, usage: { files, meta } }, { days: 7, now });
+    assert.equal(res.totalToolCalls, 1);
+    assert.equal(res.totalFindings, 1);
+  });
+});

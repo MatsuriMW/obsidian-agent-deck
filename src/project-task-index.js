@@ -7,7 +7,7 @@ import { ALL_PROJECTS_ID } from "./project-attention-model.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
 import { updateNote } from "./note-updates.js";
-import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol } from "./platform.js";
+import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol, sanitizeFilename } from "./platform.js";
 import { parseFrontmatterBlock } from "./outline.js";
 import { normalizeProjectRoot, sessionProjectIdentity, sessionProjectName } from "./session-paths.js";
 import {
@@ -29,6 +29,7 @@ import {
   extractDayFromNotePath,
   formatProjectTodoLine,
   formatProjectTodoLines,
+  hasUnsafeWinVaultPath,
   parseProjectTaskSource,
   resolveProjectLogFolder,
   rewriteTaskLineEstimate,
@@ -819,6 +820,7 @@ export class ProjectTaskIndex {
         throw new Error(t("私密项目笔记禁止自动写入"));
       }
     } else {
+      if (hasUnsafeWinVaultPath(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
       const folder = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
       if (folder) {
         let acc = "";
@@ -895,9 +897,9 @@ export class ProjectTaskIndex {
     if (isPrivateFrontmatter(projText)) throw new Error(t("私密项目笔记禁止自动写入"));
 
     const folder = resolveProjectLogFolder(project);
-    if (!folder) throw new Error(t("无法解析项目日志目录"));
+    if (!folder || hasUnsafeWinVaultPath(folder)) throw new Error(t("无法解析项目日志目录"));
     const day = dayKeyToday(this.settings).replace(/_/g, "-");
-    const cleanTitle = String(title || "").replace(/[/\\:*?"<>|\r\n]+/g, "-").trim() || t("梳理");
+    const cleanTitle = sanitizeFilename(String(title || "").replace(/\r?\n/g, " "), { fallback: t("梳理") });
     const fileName = `${day} ${cleanTitle}.md`;
     const logPath = `${folder}/${fileName}`;
     if (!this.accepts(logPath)) throw new Error(t("日志路径位于排除目录内"));

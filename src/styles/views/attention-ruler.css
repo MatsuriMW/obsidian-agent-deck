@@ -175,19 +175,34 @@
     left: var(--ad-tip-x, 0px);
     top: calc(100% + 6px);
     z-index: 40;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    max-width: min(320px, calc(100% - 8px));
-    padding: 5px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: max-content;
+    max-width: min(460px, calc(100% - 8px));
+    padding: 6px 10px;
     border: 1px solid var(--ad-board-accent);
     border-radius: 6px;
     background: var(--background-primary);
     color: var(--ad-ink);
     box-shadow: var(--shadow-s);
     font-size: 12px;
-    white-space: nowrap;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
     pointer-events: none;
+  }
+
+  & .ad-ruler__tip-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  & .ad-ruler__tip.has-project .ad-ruler__tip-head {
+    align-items: center;
   }
 
   & .ad-ruler__tip-state {
@@ -196,22 +211,55 @@
     border-radius: var(--ad-pill-radius);
     font-size: 11px;
     font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
     background: color-mix(in srgb, var(--ad-tone-color, var(--ad-ruler-todo)) var(--ad-pill-bg-mix, 6%), transparent);
     color: color-mix(in srgb, var(--ad-tone-color, var(--ad-ruler-todo)) var(--ad-pill-ink-mix, 52%), var(--text-muted));
+  }
+
+  & .ad-ruler__tip-project {
+    flex: none;
+    max-width: 220px;
+    padding: 1px 7px;
+    border-radius: var(--ad-pill-radius);
+    background: var(--ad-pill-neutral-bg);
+    color: var(--ad-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   & .ad-ruler__tip-title {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
     font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   & .ad-ruler__tip-meta {
     flex: none;
     color: var(--ad-muted);
     font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  & .ad-ruler__tip-detail {
+    min-width: 0;
+    color: var(--ad-muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   & .ad-pin-dock {

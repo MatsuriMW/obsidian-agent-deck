@@ -296,7 +296,7 @@ test("ruler, pin dock, and step ruler propagate data-color and tokens.css matche
   assert.equal(b2.dataset.color, "delegated");
 
   b1.events.mouseenter();
-  const tipState = host._tipEl.children.find((c) => c.classList?.contains("ad-ruler__tip-state"));
+  const tipState = host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-state"))[0];
   assert.equal(tipState?.dataset.tone, "review");
   assert.equal(tipState?.dataset.color, "needok");
 
@@ -335,4 +335,70 @@ test("ruler, pin dock, and step ruler propagate data-color and tokens.css matche
   assert.equal(tokenVal("--ad-ruler-todo4ai"), kwVal("todo4AI"));
   assert.equal(tokenVal("--ad-ruler-done"), kwVal("DONE"));
   assert.equal(tokenVal("--ad-ruler-cancelled"), kwVal("CANCELLED"));
+});
+
+test("renderAttentionRuler never falls back to project or agent metadata, and supports structured project/parent/detail", () => {
+  const host = element();
+  renderAttentionRuler(host, {
+    groups: [
+      {
+        key: "attention",
+        bars: [
+          {
+            key: "t-plain",
+            title: "Verify hover tooltip",
+            parentTitle: "Workbench polish",
+            detail: "Full task context line 1\nLine 2",
+            tone: "doing",
+            stateLabel: "DOING",
+            projectName: "SecretProj",
+            agent: "antigravity",
+          },
+          {
+            key: "t-all",
+            title: "Cross project item",
+            detail: "Needs confirmation",
+            tone: "review",
+            stateLabel: "NEEDOK",
+            projectName: "Alpha",
+            agent: "codex",
+          },
+        ],
+      },
+    ],
+  });
+
+  const [bPlain, bAll] = host._barsEl.children;
+  bPlain.events.mouseenter();
+  assert.equal(host._tipEl.classList.contains("has-project"), false);
+  assert.equal(host._tipEl.classList.contains("has-detail"), true);
+  assert.equal(host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-project")).length, 0);
+  assert.equal(host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-meta")).length, 0);
+  assert.equal(
+    host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-title"))[0]?.textContent,
+    "Workbench polish / Verify hover tooltip",
+  );
+  assert.equal(
+    host._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-detail"))[0]?.textContent,
+    "Full task context line 1\nLine 2",
+  );
+  assert.equal(host._tipEl.textContent.includes("SecretProj"), false);
+  assert.equal(host._tipEl.textContent.includes("antigravity"), false);
+
+  // Re-render with describeProject enabled (All Projects mode)
+  renderAttentionRuler(host, {
+    groups: [{ key: "attention", bars: [bAll._bar] }],
+  }, {
+    describeProject: (bar) => bar.projectName || "",
+    describeMeta: () => "",
+  });
+  host._barsEl.children[0].events.mouseenter();
+  assert.equal(host._tipEl.classList.contains("has-project"), true);
+  const headEl = host._tipEl.children[0];
+  assert.equal(headEl.classList.contains("ad-ruler__tip-head"), true);
+  assert.equal(headEl.findAll((c) => c.classList?.contains("ad-ruler__tip-project"))[0]?.textContent, "Alpha");
+  assert.equal(headEl.findAll((c) => c.classList?.contains("ad-ruler__tip-title")).length, 0);
+  assert.equal(host._tipEl.children[1]?.classList?.contains("ad-ruler__tip-title"), true);
+  assert.equal(host._tipEl.children[1]?.textContent, "Cross project item");
+  assert.equal(host._tipEl.textContent.includes("codex"), false);
 });

@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   LIST_RE,
   fencedLines,
+  frontmatterEnd,
   parseFrontmatterBlock,
   extractWikilinkRefs,
 } from "../src/outline.js";
@@ -73,7 +74,11 @@ import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory-graph.js";
 import { memoryFileName, orderForReview } from "../src/memory-store.js";
 import { parseMarkdownToMemories } from "../src/memory-import-parser.js";
-import { isPathExcluded } from "../src/memory-query-core.js";
+import { isPathExcluded, isPrivateFrontmatter } from "../src/memory-query-core.js";
+import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/project-rules.js";
+import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/project-task-model.js";
+import { detectJournalProviders } from "../src/llm.js";
+import { discoverDshProjects } from "../src/drivers/dsh.js";
 import { payloadName } from "../src/delegation-payload.js";
 import { planSlug } from "../src/planner.js";
 import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
@@ -606,4 +611,87 @@ test("Windows reserved device filenames handle extensions and superscripts, and 
   assert.equal(delegatedItem?.lineText, "- TODO 第一项");
   assert.equal(res?.error, undefined);
   assert.equal(res?.line, 0);
+});
+
+test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM discovery, and openLocalPath platform forwarding", async () => {
+  // 1. BOM frontmatter & privacy isolation
+  assert.equal(isPrivateFrontmatter("\uFEFF---\r\nprivate: true\r\n---\r\nsecret"), true);
+  assert.equal(frontmatterEnd(["\uFEFF---", "private: true", "---", "body"]), 3);
+  assert.equal(parseFrontmatterBlock(["\uFEFF---", "private: true", "---", "body"]).meta.private, "true");
+
+  // 2. BOM + CRLF project rules parsing & lossless editing
+  const bomRules = "\uFEFF## Goals\r\n\r\n- Keep BOM intact\r\n\r\n## Non-Goals\r\n\r\n- Skip bloat\r\n";
+  const parsedRules = parseProjectRuleMarkdown(bomRules);
+  assert.equal(parsedRules.hasGoalsSection, true);
+  assert.equal(parsedRules.goals, "- Keep BOM intact");
+  const noopEdit = applyStructuredRuleEdits(bomRules, { goals: "- Keep BOM intact", updateGoals: true });
+  assert.equal(noopEdit.changed, false);
+  assert.equal(noopEdit.content, bomRules);
+  const editedRules = applyStructuredRuleEdits(bomRules, { goals: "- Updated goal", updateGoals: true });
+  assert.equal(editedRules.changed, true);
+  assert.ok(editedRules.content.startsWith("\uFEFF## Goals\r\n\r\n- Updated goal\r\n"));
+
+  // 3. BOM task source & Windows reserved vault paths / log folder
+  const parsedTasks = parseProjectTaskSource("\uFEFF- TODO 第一条 BOM 任务 ^ad-bom1\r\n");
+  assert.equal(parsedTasks.tasks.length, 1);
+  assert.equal(parsedTasks.tasks[0].title, "第一条 BOM 任务");
+  assert.equal(resolveProjectLogFolder({ name: "CON", notePath: "Projects/CON.md" }, { defaultSubdir: "logs" }), "Projects/CON_/logs");
+  assert.equal(resolveProjectLogFolder({ name: "foo.", notePath: "Projects/foo.md" }, { defaultSubdir: "logs" }), "Projects/foo/logs");
+  assert.equal(hasUnsafeWinVaultPath("CON.md"), true);
+  assert.equal(hasUnsafeWinVaultPath("Projects/AUX/note.md"), true);
+  assert.equal(hasUnsafeWinVaultPath("Projects/dir./note.md"), true);
+  assert.equal(hasUnsafeWinVaultPath("Projects/a:b.md"), true);
+  assert.equal(hasUnsafeWinVaultPath("Projects/Normal/note.md"), false);
+
+  // 4. Windows LLM CLI discovery (Codex Desktop, Antigravity CLI, Qoder, BOM Claude settings) & BOM DSH workspace.json
+  const fakeWinHome = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-llm-"));
+  try {
+    const localAppData = path.join(fakeWinHome, "AppData", "Local");
+    const codexDir = path.join(localAppData, "Programs", "Codex", "resources");
+    const agyDir = path.join(fakeWinHome, ".gemini", "antigravity-cli", "bin");
+    const qoderDir = path.join(fakeWinHome, ".qoder", "bin", "qodercli");
+    fs.mkdirSync(codexDir, { recursive: true });
+    fs.mkdirSync(agyDir, { recursive: true });
+    fs.mkdirSync(qoderDir, { recursive: true });
+    fs.mkdirSync(path.join(fakeWinHome, ".codex"), { recursive: true });
+    fs.mkdirSync(path.join(fakeWinHome, ".qoder"), { recursive: true });
+    fs.mkdirSync(path.join(fakeWinHome, ".claude"), { recursive: true });
+    fs.mkdirSync(path.join(fakeWinHome, ".dsh", "storages"), { recursive: true });
+    fs.writeFileSync(path.join(fakeWinHome, ".codex", "auth.json"), "{}");
+    fs.writeFileSync(path.join(fakeWinHome, ".claude", "settings.json"), "\uFEFF{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"tok-bom\"}}\r\n");
+    fs.writeFileSync(path.join(codexDir, "codex.exe"), "MZ");
+    fs.writeFileSync(path.join(agyDir, "agy.exe"), "MZ");
+    fs.writeFileSync(path.join(qoderDir, "qodercli.exe"), "MZ");
+    fs.writeFileSync(path.join(fakeWinHome, ".dsh", "storages", "workspace.json"), "\uFEFF" + JSON.stringify({
+      global: { defaultWorkspaceId: "ws-default", workspaceIds: ["ws-default", "ws-win"] },
+      tables: {
+        workspaces: {
+          "ws-default": { path: "C:\\Users\\me\\default", title: "Default" },
+          "ws-win": { path: "C:\\Users\\me\\proj", title: "WinProj" },
+        },
+      },
+    }));
+
+    const llmRes = detectJournalProviders({
+      homeDir: fakeWinHome,
+      platform: "win32",
+      env: { Path: "", LOCALAPPDATA: localAppData, PATHEXT: ".EXE;.CMD" },
+    });
+    assert.equal(llmRes.providers.find((x) => x.id === "agy")?.available, true);
+    assert.equal(llmRes.providers.find((x) => x.id === "codex")?.available, true);
+    assert.equal(llmRes.providers.find((x) => x.id === "qodercli")?.available, true);
+    assert.equal(llmRes.providers.find((x) => x.id === "claude")?.loggedIn, true);
+
+    const dshProjects = await discoverDshProjects({ homeDir: fakeWinHome });
+    assert.deepEqual(dshProjects, [{ cwd: "C:\\Users\\me\\proj", name: "WinProj", agent: "dsh" }]);
+  } finally {
+    fs.rmSync(fakeWinHome, { recursive: true, force: true });
+  }
+
+  let extUrl = "";
+  assert.equal(openLocalPath("C:/Users/me/proj", {
+    app: { hostBridge: { openExternal: (u) => { extUrl = u; return true; } } },
+    platform: "win32",
+  }), true);
+  assert.ok(extUrl.startsWith("file://"));
 });

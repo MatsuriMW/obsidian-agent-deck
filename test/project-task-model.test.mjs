@@ -279,6 +279,25 @@ test("enrichProjectBoardTasks separates live session state, deduplicates seenSid
   assert.equal(ext[0].sid, sidExt);
   assert.equal(ext[0].kind, "session");
   assert.equal(ext[0].column, "review");
+
+  const sidNoTitle = "dddddddd-1111-4222-8333-444444444404";
+  const sidBlank = "eeeeeeee-1111-4222-8333-444444444405";
+  const usageMeta = new Map([
+    [sidNoTitle, { rounds: [{ ask: "  排查 hover 截断问题  " }] }],
+  ]);
+  const extFallback = buildExternalSessionCards({
+    project,
+    sessions: [
+      { sid: sidNoTitle, agent: "antigravity", state: "idle", cwd: "/work/alpha", lastAt: now - 500 },
+      { sid: sidBlank, agent: "codex", state: "run", cwd: "/work/alpha", step: "Running unit tests", lastAt: now - 100 },
+    ],
+    seenSids,
+    usageMeta,
+    now,
+  });
+  assert.equal(extFallback[0].title, "排查 hover 截断问题");
+  assert.equal(extFallback[1].title, "Running unit tests");
+  assert.equal(extFallback.some((c) => /antigravity|codex/i.test(c.title)), false);
 });
 
 test("appendProjectTodoToText inserts under heading when present, supports custom statuses, and binds session links", () => {
