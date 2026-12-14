@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.3
+
+- **设置页全面精简、模块化分拆与旧版清理**：精简 5 页设置（收拢/移除 20+ 项过细工程调参、历史迁移按钮与废弃模型草稿残留，合并互斥的「非日记笔记派发在日记中」为三态分段控件，按上下文条件显隐 API 费用确认、SSH 同步天数、管家中途看护与 Dreaming 归档/同步选项），修正实验功能「隐私与目录隔离 → 前往设置」直达定位，并按导航/数据源/样式模块拆分设置与编辑器代码。
+- **安全日志回放升级（覆盖最新 22 家客户端与自定义追踪源）**：`src/security-audit.js` 补齐 WorkBuddy 桌面端 `function_call`、DeepSeek Harness `tool-call`、Antigravity 参数去引号与路径归一化、Kimi Wire、Gemini CLI（含 v0.70+ `$patch`/`$rewindTo` JSONL）、ChatCut（含隔离 ACP 转录）、自定义追踪源 `customTrackingFormat` 路由与 Hermes SQLite 活跃/压缩列对齐，并显式标注 `skippedAgents`（云端/加密客户端无本地工具记录）。
+- **关于页外链加固与「用户群」入口（含小红书悬停二维码）**：核验「版本与支持」全部外链并加固 `host-bridge` `openExternal` 失败回退；在「开发者：马自立」下方新增「用户群：」（抖音、小红书悬停展示裁切二维码且点击直达官网最新口令、Discord），同步三语翻译。
+- **SQLite 缓存压缩维护、编辑与视觉细节打磨**：新增已结算用量缓存定期压缩、SQLite WAL checkpoint / 自动 `VACUUM` 与过期缓存清理；优化日记顶部排序条与四视图/任务行图标展示，更新 Agent 配色、功能示例图床地址与中英 Wiki 核心架构图，并隔离 `test/menubar-startup.test.mjs` 避免单测与本机运行中的菜单栏助手冲突。
+
 ## 1.26.2
 
 - **自动日志默认表格展示与四视图左缘缩进统一**：AI 自动回传日志默认展开方式切换为表格，并在「记录 → 展示与维护」支持切换默认展开方式（表格 / 卡片 / 时间线 / 大纲）；同步为编辑器 Live Preview 与阅读视图下的四视图投影补齐 `.ad-record-view-host` 层级缩进，使表格、卡片、时间线与大纲子项保持左缘树形对齐。
