@@ -29,6 +29,10 @@
 
 ## 近期交付基线
 
+### 1.26.2 · 默认表格视图与四视图缩进对齐、中性黑灰强调色、Token 图标开关与螺旋项目快照（2026-12-14）
+
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（主库 `马自立`）实机验证默认表格展开、四视图（表格 / 卡片 / 时间线 / 大纲）左缘树形缩进对齐、记录设置「默认展开方式」与「显示进度条右侧的 token 图标」开关、中性黑灰 `--ad-board-accent`（`#5e636c`）统一配色，以及 `spiralProjectSnapshot()` 向螺旋日程提供 `8` 个项目快照与看板联动；Windows / Linux 与 Outline Journal 桌面交互待测。
+
 ### 1.26.1 · AI 客户端项目自动同步、默认 7 天窗口与侧栏移除修复（2026-12-14）
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault` 与主库 `马自立`）实机验证 6 家 AI 客户端明文项目发现（`clientProjectFolders` / `scan-worker` 同步，排除临时与默认占位目录）、`ui.projectsDays` 独立 7 天默认窗口、`项目文件夹` 会话移除（`nowHidden` / `×` / 右键菜单）与 20 分钟历史卡死状态冷却，以及三语示例「注意力刻度尺」说明更新；Windows / Linux 与 Outline Journal 桌面交互待测。
@@ -37,10 +41,6 @@
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault` 与主库 `马自立`）完成项目任务看板 6 视图、注意力刻度尺悬停/瞬时跳转、看板「继续」按钮与右键安全三角菜单（含 Codex 2 轮 `thread/resume` 实机追问保留上下文、Antigravity 桌面会话客户端直开与 `ConversationModal` 回放）、`AGENTS.md`/`CLAUDE.md` 项目规则双向同步及中性石板灰视觉统一验证；Windows / Linux 与 Outline Journal 桌面交互待测。
 - **性能与资源收敛**：收拢 Worker/SQLite 紧凑摘要与按需开关库、SQLite 头/WAL 指纹跳过、`liveForSids` 定向视图投影、菜单栏 IPC 自适应心跳（Swift 2.5s + JS 5s/30s 空闲退避）、CM6 按需装饰与失焦暂停动画、隐藏视图休眠及延迟记忆脚本落盘；已通过 macOS Node/Swift 全量门禁。
-
-### 1.25.2 · 跨天续聊实时进度与模块分层收口（2026-12-13）
-
-- **实机验收与模块收口**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 PR `#30` 今日跨天续聊 `.ad-prog[data-continuation="1"]` 只读渲染与右键冒泡隔离实测，并按分层规范整理 `outline.js`、`drivers/codex.js`、`drivers/index.js`、`project-folders.js`、`view-projects.js`、`project-route.js` 与 `journal-child-executions.js`；通过全套自动化门禁（`lint`、`test` `153` 套件、`eval`、`check:deploy`）。后续补充中英 README/Wiki 项目管理文档、三语示例更新、`v1.25.2` Spec 同步及 `lint-arch` Wiki/测试卫生/版本同步门禁。真实 Codex Desktop、Outline Journal 与 Windows / Linux 桌面交互待测。
 
 ## 当前未测空白（待后续实机验证）
 
