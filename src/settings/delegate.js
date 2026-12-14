@@ -16,13 +16,13 @@ import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
 import { resolveWipLimit } from "../staged-queue.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
 
-function catalogSnapshot(src = {}) {
-  return {
-    enabled: [...(src.enabled || [])],
-    pinned: [...(src.pinned || [])],
-    order: [...(src.order || [])],
-    custom: JSON.parse(JSON.stringify(src.custom || [])),
-  };
+function ensureModelsCatalog(settings) {
+  const m = (settings.models ||= {});
+  if (!Array.isArray(m.enabled)) m.enabled = [];
+  if (!Array.isArray(m.pinned)) m.pinned = [];
+  if (!Array.isArray(m.order)) m.order = [];
+  if (!Array.isArray(m.custom)) m.custom = [];
+  return m;
 }
 
 export function strength(n, dots = false) {
@@ -40,7 +40,6 @@ export function renderAcpCard(tab, body, cfg, spec, modelCtx) {
   const refreshModels = async () => {
     try {
       const models = await p.refreshAcpModels(spec.id);
-      if (tab.draft) tab.draft = catalogSnapshot(p.settings.models);
       tab.subOpen[`models-${spec.id}`] = true;
       new Notice(spec.refreshNotice ? spec.refreshNotice(models.length) : t("已读取 {n} 个模型", { n: models.length }));
       tab.display();
@@ -137,7 +136,7 @@ export function renderDelegateTab(tab, body) {
   tab.agentReorder(targetRow, "delegation", ".ad-settings-target");
 
   // 2. 委派 → Agent 配置（按上方拖动顺序聚合为一个折叠列表，内嵌可用模型 + 底部自定义 ACP）
-  const dModels = tab.modelsDraft();
+  const dModels = ensureModelsCatalog(s);
   const allModels = typeof p.allModels === "function" ? p.allModels(dModels.custom) : [];
   const enabledSet = new Set(dModels.enabled);
   const q = tab.search.trim().toLowerCase();
@@ -157,7 +156,7 @@ export function renderDelegateTab(tab, body) {
     if (!rowsByAgent.has(m.agent)) rowsByAgent.set(m.agent, []);
     rowsByAgent.get(m.agent).push(m);
   }
-  const modelCtx = { draft: dModels, enabledSet, rowsByAgent, filterActive };
+  const modelCtx = { catalog: dModels, enabledSet, rowsByAgent, filterActive };
 
   const acpSpecs = {
     dsh: {
@@ -323,8 +322,6 @@ export function renderDelegateTab(tab, body) {
       tab.rowText(claudeMore, t("命令行路径"), t("留空自动查找"), d.claude.path || "", t("自动查找"), (v) => { d.claude.path = v.trim(); p.saveSettings(); }, "ad-input--wide");
       tab.rowText(claudeMore, t("工作目录"), t("留空使用库根目录"), d.claude.cwd, t("留空 = 库根目录"), (v) => { d.claude.cwd = v.trim(); p.saveSettings(); }, "ad-input--wide");
       tab.rowToggle(claudeMore, t("完成后自动在桌面版打开"), "", d.claude.openDesktop === true, (v) => { d.claude.openDesktop = v; p.saveSettings(); });
-      tab.rowToggle(claudeMore, t("把当前库也加进可读目录"), "", d.claude.addVault !== false, (v) => { d.claude.addVault = v; p.saveSettings(); });
-      tab.rowToggle(claudeMore, t("库没被信任时自动换个目录"), t("使用已信任目录，并添加当前库的访问路径"), d.claude.autoTrustedCwd !== false, (v) => { d.claude.autoTrustedCwd = v; p.saveSettings(); });
       tab.rowToggle(claudeMore, t("使用 claude --bg 后台服务"), t("由 Claude 后台服务管理会话"), d.claude.useBackground === true, (v) => { d.claude.useBackground = v; p.saveSettings(); });
       tab.rowText(claudeMore, t("额外参数"), t("传给 Claude CLI 的参数"), d.claude.extraArgs, t("可留空"), (v) => { d.claude.extraArgs = v; p.saveSettings(); }, "ad-input--wide");
       const test = claudeMore.createDiv({ cls: "ad-btnrow" });
@@ -345,7 +342,6 @@ export function renderDelegateTab(tab, body) {
         tab.rowText(codexMore, label, hint, d.codex[key], hint, (v) => { d.codex[key] = v.trim(); p.saveSettings(); }, "ad-input--wide");
       }
       tab.bigButton(codexMore.createDiv({ cls: "ad-btnrow" }), t("检查 codex"), async () => new Notice(await p.checkBinary("codex"), 6000));
-      tab.rowToggle(codexMore, t("把会话归到 Codex 项目"), t("同目录已有项目就复用，没有就用项目名建一个；项目接口是实验性的，失败时按原样派发"), d.codex.project !== false, (v) => { d.codex.project = v; p.saveSettings(); });
       codex.appendChild(codexMore.parentElement);
       return true;
     }
@@ -428,7 +424,6 @@ export function renderDelegateTab(tab, body) {
     t("路由与发送规则"),
     t("项目目录自动路由、@ 候选菜单、附加要求与提示词前后缀"),
   );
-  tab.rowToggle(routingCard, t("按项目文件夹派活"), t("从笔记认出项目后，派到这个项目的目录；认不出再用各 Agent 的默认目录或库根"), s.autoProjectFolder !== false, (v) => { s.autoProjectFolder = v; p.saveSettings(); });
   tab.rowToggle(routingCard, t("输入时显示候选菜单"), t("输入触发符选择 Agent、模型和强度"), d.mentionSuggest !== false, (v) => { d.mentionSuggest = v; p.saveSettings(); });
   tab.rowToggle(routingCard, t("委派附加要求"), t("追加到每次委派消息末尾"), d.confirmFirst !== false, (v) => { d.confirmFirst = v; p.saveSettings(); });
 
@@ -441,8 +436,23 @@ export function renderDelegateTab(tab, body) {
   tab.renderProjectFolders(projectBox);
 
   const rulesMore = tab.subDetails(routingCard, "rules-more", t("更多设置"));
-  tab.rowToggle(rulesMore, t("非日记笔记的派发也记进当天日记"), t("默认不记，结论仍写回原笔记；打开后和普通会话一样进当天日记（开启后不重复挂镜像）"), s.noteDispatchJournal === true, (v) => { s.noteDispatchJournal = v; p.saveSettings(); });
-  tab.rowToggle(rulesMore, t("非日记笔记派发在当天日记挂镜像"), t("在当天日记 AI 区插入 - ![[项目笔记#^块号]]，方便在日记和螺旋日程里直接查看并联动"), s.noteDispatchMirror !== false, (v) => { s.noteDispatchMirror = v; p.saveSettings(); });
+  const noteDispatchMode = s.noteDispatchJournal === true ? "full" : s.noteDispatchMirror === false ? "none" : "mirror";
+  tab.rowSegmented(
+    rulesMore,
+    t("非日记笔记派发在日记中"),
+    t("控制从项目或普通笔记派发任务时，如何在当天日记记录"),
+    [
+      { id: "mirror", label: t("仅挂镜像（默认）") },
+      { id: "full", label: t("写入完整条目") },
+      { id: "none", label: t("不写入日记") },
+    ],
+    noteDispatchMode,
+    (v) => {
+      s.noteDispatchJournal = v === "full";
+      s.noteDispatchMirror = v === "mirror";
+      p.saveSettings();
+    },
+  );
   tab.rowToggle(rulesMore, t("外部会话自动挂镜像到同名项目笔记"), t("自动记日记捕获到已登记项目文件夹的外部会话时，往同名项目笔记追加 - ![[日记#^块号]]"), s.projectNoteAutoLink === true, (v) => { s.projectNoteAutoLink = v; p.saveSettings(); });
   tab.rowText(rulesMore, t("触发符号"), t("默认 @，前面需空格"), d.mentionTrigger || "@", "@", (v) => {
     const trigger = v.trim();
@@ -464,7 +474,7 @@ export function renderDelegateTab(tab, body) {
   const confirmTa = confirm.createEl("textarea", { cls: "ad-textarea", attr: { rows: "5" } });
   confirmTa.value = d.confirmFirstPrompt ?? DEFAULTS.delegate.confirmFirstPrompt;
   confirmTa.onchange = () => { d.confirmFirstPrompt = confirmTa.value; p.saveSettings(); };
-  const excluded = rulesMore.createDiv({ cls: "ad-field" });
+  const excluded = rulesMore.createDiv({ cls: "ad-field ad-excluded-dirs" });
   excluded.createDiv({ cls: "ad-field__label", text: t("不注入目录（每行一个）") });
   const excludedTa = excluded.createEl("textarea", { cls: "ad-textarea", attr: { placeholder: t("例如：私密日记（每行一个路径）"), rows: "2" } });
   excludedTa.value = Array.isArray(d.excludedDirs) ? d.excludedDirs.join("\n") : String(d.excludedDirs || "");
@@ -511,13 +521,16 @@ export function renderDelegateTab(tab, body) {
       s.projectTeams.stewards ||= {};
       s.projectTeams.stewards.default = v === "off" ? { enabled: false } : { enabled: true, agent: v };
       p.saveSettings();
+      tab.display();
     },
   );
-  tab.rowToggle(opsCard, t("管家中途看护"), t("每 5 分钟看一眼波次：有会话 15 分钟没有输出，就提醒一次并写回子卡。默认关"), s.stewardWatch === true, (v) => {
-    s.stewardWatch = v;
-    p.saveSettings();
-    p.startStewardWatch?.();
-  });
+  if (stewardAgentVal !== "off") {
+    tab.rowToggle(opsCard, t("管家中途看护"), t("每 5 分钟看一眼波次：有会话 15 分钟没有输出，就提醒一次并写回子卡。默认关"), s.stewardWatch === true, (v) => {
+      s.stewardWatch = v;
+      p.saveSettings();
+      p.startStewardWatch?.();
+    });
+  }
   if (showTerminal) {
     const termSupportedIds = cliHandoffAgents().filter((id) => p.agentEnabled(id));
     const termList = (termSupportedIds.length ? termSupportedIds : cliHandoffAgents())
@@ -600,8 +613,8 @@ export function renderProjectFolders(tab, card) {
 export function setDefaultModel(tab, agent, value) {
   const s = resolveKernelContext(tab.plugin).host.settings;
   s.delegate[agent].model = value;
-  if (value && !s.models.enabled.includes(value)) s.models.enabled.push(value);
-  if (tab.draft && value && !tab.draft.enabled.includes(value)) tab.draft.enabled.push(value);
+  const models = ensureModelsCatalog(s);
+  if (value && !models.enabled.includes(value)) models.enabled.push(value);
   return resolveKernelContext(tab.plugin).host.saveSettings();
 }
 
@@ -657,32 +670,9 @@ export function effortControl(tab, parent, agent, value, onChange) {
   });
 }
 
-export function modelsDraft(tab) {
-  if (!tab.draft) tab.draft = catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models);
-  if (!tab.draft.enabled) tab.draft.enabled = [];
-  if (!tab.draft.pinned) tab.draft.pinned = [];
-  if (!tab.draft.order) tab.draft.order = [];
-  if (!tab.draft.custom) tab.draft.custom = [];
-  return tab.draft;
-}
-
-export function isDraftDirty(tab) {
-  if (!tab.draft) return false;
-  return JSON.stringify(catalogSnapshot(tab.draft)) !== JSON.stringify(catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models));
-}
-
-export function discardDraft(tab) {
-  tab.draft = catalogSnapshot(resolveKernelContext(tab.plugin).host.settings.models);
-  tab.display();
-}
-
 export async function persistModelsChange(tab, mutator) {
   const p = tab.plugin;
-  const m = (p.settings.models ||= {});
-  m.enabled = Array.isArray(m.enabled) ? m.enabled : [];
-  m.pinned = Array.isArray(m.pinned) ? m.pinned : [];
-  m.order = Array.isArray(m.order) ? m.order : [];
-  m.custom = Array.isArray(m.custom) ? m.custom : [];
+  const m = ensureModelsCatalog(p.settings);
   mutator(m);
   for (const agent of delegateAgents()) {
     const cur = p.defaultModel ? p.defaultModel(agent) : p.settings.delegate?.[agent]?.model;
@@ -694,7 +684,6 @@ export async function persistModelsChange(tab, mutator) {
       if (p.settings.delegate?.[agent]) p.settings.delegate[agent].model = fallback;
     }
   }
-  tab.draft = catalogSnapshot(m);
   try {
     await p.saveSettings();
   } catch (e) {
@@ -758,7 +747,7 @@ export function renderCustomAcpSection(tab, parent) {
 
 export function renderAgentModels(tab, parent, agent, modelCtx, { onRefresh = null, refreshTitle = "" } = {}) {
   const p = tab.plugin;
-  const d = modelCtx.draft;
+  const d = modelCtx.catalog || ensureModelsCatalog(p.settings);
   const rows = modelCtx.rowsByAgent.get(agent) || [];
   const key = `models-${agent}`;
   const g = parent.createEl("details", { cls: "ad-modelgroup ad-agent-models" });
@@ -915,51 +904,4 @@ export function moveModel(tab, d, m, dir) {
   if (j < 0 || j >= order.length) return;
   [order[i], order[j]] = [order[j], order[i]];
   tab.persistModelsChange((store) => { store.order = order; });
-}
-
-export function renderDraftBar(tab, parent) {
-  if (!tab.isDraftDirty()) return;
-  const bar = document.createElement("div");
-  bar.className = "ad-draftbar ad-draftbar--inline";
-  bar.createSpan({ cls: "ad-draftbar__text", text: t("未保存的更改") });
-  const discard = bar.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("放弃更改") });
-  discard.onclick = () => tab.discardDraft();
-  const save = bar.createEl("button", { cls: "ad-btn ad-btn--cta", text: t("保存 ⌘S") });
-  save.onclick = () => tab.saveDraft();
-  if (tab._draftBar) { try { tab._draftBar.remove(); } catch { /* gone */ } }
-  tab._draftBar = bar;
-  (parent || tab.containerEl).prepend(bar);
-  if (!tab._draftKeyHandler && tab.app?.scope?.register) {
-    tab._draftKeyHandler = true;
-    tab.app.scope.register(["Mod"], "s", (e) => { if (tab.tab === "delegate" && tab.isDraftDirty()) { e.preventDefault(); tab.saveDraft(); } });
-  }
-}
-
-export function saveDraft(tab) {
-  if (!tab.draft) return;
-  const p = tab.plugin;
-  const snap = catalogSnapshot(tab.draft);
-  const prevCustomIds = new Set((p.settings.models.custom || []).map((x) => x.id));
-  const nextCustomIds = new Set(snap.custom.map((x) => x.id));
-  p.settings.models.enabled = snap.enabled;
-  p.settings.models.pinned = snap.pinned;
-  p.settings.models.order = snap.order;
-  p.settings.models.custom = snap.custom;
-  for (const agent of delegateAgents()) {
-    const cur = p.defaultModel ? p.defaultModel(agent) : p.settings.delegate[agent]?.model;
-    if (cur && prevCustomIds.has(cur) && !nextCustomIds.has(cur)) {
-      const fallback = DEFAULTS.delegate?.[agent]?.model ?? "";
-      p.settings.delegate[agent].model = fallback;
-    }
-    const active = p.defaultModel ? p.defaultModel(agent) : p.settings.delegate[agent]?.model;
-    if (active && !p.settings.models.enabled.includes(active)) {
-      const enabledForAgent = p.modelsFor ? p.modelsFor(agent).filter((x) => p.settings.models.enabled.includes(x.id)) : [];
-      const fallback = enabledForAgent.find((x) => x.id === `${agent}-default`)?.id || enabledForAgent[0]?.id || "";
-      if (p.settings.delegate?.[agent]) p.settings.delegate[agent].model = fallback;
-    }
-  }
-  tab.draft = catalogSnapshot(p.settings.models);
-  p.saveSettings();
-  new Notice(t("Models 已保存"));
-  tab.display();
 }

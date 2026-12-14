@@ -28,6 +28,50 @@
 - **多客户端总控台**：统一收拢本机 **22 家内置 Agent + SSH 远端服务器（8 款 CLI 只读追踪）+ 任意自定义 ACP CLI + 自定义追踪源**，全面覆盖 **Claude、GPT / Codex、Gemini、DeepSeek、Qwen（千问）、MiniMax、Kimi、豆包、Grok** 及本地 Ollama 等主流模型；特别针对 **DeepSeek Harness、MiniMax Code、千问办公（QwenWork）、Qoder、WorkBuddy、Kimi Code、豆包工作、TeleAgent、Trae（Trae CN / 国际版）、ChatCut（视频剪辑代理）** 等客户端、**T3 Code / Cindy / Orca** 等聚合端，以及企业内部魔改版与 **Pi / OpenClaw 生态**客户端（一键扫描发现或通用 JSONL 接入）做了本地追踪与适配。
 - **长期记忆闭环**：干活过程自动记入日记，Dreaming 将近期日记与委派沉淀为一文一条的可编辑记忆（附原文溯源回链），下次派活按相关度自动注入，形成持续进化的个人/项目上下文闭环。
 
+## 核心结构与信息流转
+
+```mermaid
+flowchart LR
+  subgraph NOTE["你的笔记（Markdown 正本）"]
+    direction TB
+    Task["任务与规划\n日记 · todo4AI 与定时 · 项目笔记 · 5 列看板 · 问答"]
+    Views["视图与日志\n四视图（默认表格）· 跨天引用 · 工作日志（日/周/月）"]
+  end
+  subgraph PREP["上下文与交接"]
+    direction TB
+    Ctx["按需整理上下文\n大纲与双链 · 项目规则与软链接 · 技能卡 · 隐私过滤"]
+    Relay["草稿与任务接力\n派发前预览 · 换 Agent 接力 · 通用交接包"]
+  end
+  subgraph AGENTS["你的 AI 工具"]
+    direction TB
+    Run["22 家内置 + 远端与自定义\n本机 CLI 与桌面 · 远端服务器 · 自定义追踪源"]
+    Logs["本地工作记录（只读）\n增量只读追踪 · 归档状态联动 · 不改原客户端"]
+  end
+  subgraph DECK["总控与回写"]
+    direction TB
+    Panel["统一看管\n侧边栏（总览 / 项目）· 项目任务看板 · 回复信箱 · 菜单栏"]
+    Sync["自动写回笔记\n按项目分组与排序 · 活跃时长与结论 · 保留手写"]
+  end
+  subgraph MEMORY["回顾与长期记忆"]
+    direction TB
+    Insight["回顾与 Dreaming\n协作回顾 · 记忆图谱 · 术语表 · 人工确认"]
+    Share["记忆共享与检索\n默认私有 · 按条/项目共享 · 外部按需查询"]
+  end
+  Task -->|"派发任务"| Ctx
+  Ctx -->|"整理确认"| Relay
+  Relay -->|"启动 / 续聊"| Run
+  Run -->|"产生对话"| Logs
+  Logs -->|"自动追踪"| Panel
+  Panel <-->|"拖放绑定 / 跳转"| Task
+  Logs -->|"整理汇总"| Sync
+  Sync -->|"写回原任务"| Views
+  Logs -->|"用量与记录"| Insight
+  Views -->|"笔记沉淀"| Insight
+  Insight -.->|"已确认记忆"| Ctx
+  Insight <-->|"审阅与发布"| Share
+  Share -.->|"外部按需读取"| Run
+```
+
 ## 文档导航
 
 | 页面 | 适合谁看 |

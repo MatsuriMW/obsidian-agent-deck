@@ -163,14 +163,15 @@ export function summarizeDay(usage, key) {
     for (const [id, m] of fc.msgs) {
       if (m.key !== key || seen.has(id) || usage.delegatedOwnerOf(m.sid, fc.agent)) continue;
       seen.add(id);
-      res.calls++; res.out += m.out; res.fresh += m.fresh; res.cached += m.cached;
+      const nCalls = Math.max(1, Number(m.calls) || 1);
+      res.calls += nCalls; res.out += m.out; res.fresh += m.fresh; res.cached += m.cached;
       (res.proj[sessions.get(m.sid)?.label || m.proj] ||= { min: 0, out: 0, agents: {} }).out += m.out;
       const liveModel = m.model && m.model !== "<synthetic>";
       if (sessions.has(m.sid)) {
         const ss = sessions.get(m.sid);
         const g = res.by[ss.agent];
         ss.out += m.out; ss.fresh += m.fresh; ss.cached += m.cached;
-        g.out += m.out; g.calls++; g.fresh += m.fresh; g.cached += m.cached;
+        g.out += m.out; g.calls += nCalls; g.fresh += m.fresh; g.cached += m.cached;
         if (liveModel) g.models[m.model] = (g.models[m.model] || 0) + m.out;
       }
       if (liveModel) res.models[m.model] = (res.models[m.model] || 0) + m.out;

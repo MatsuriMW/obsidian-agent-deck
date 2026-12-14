@@ -81,6 +81,9 @@ test('organize journal has the default Ctrl+Alt+L shortcut',async()=>{
  const cmd = commands.find((c) => c.id === 'group-active-journal');
  assert.ok(cmd);
  assert.deepEqual(cmd.hotkeys, [{ modifiers: ['Ctrl', 'Alt'], key: 'L' }]);
+ const jumpCmd = commands.find((c) => c.id === 'jump-running-project');
+ assert.ok(jumpCmd);
+ assert.deepEqual(jumpCmd.hotkeys, [{ modifiers: ['Ctrl', 'Alt'], key: 'J' }]);
 });
 
 test('About lists organize journal before other common operations',async()=>{

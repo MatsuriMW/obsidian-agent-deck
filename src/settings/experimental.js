@@ -128,6 +128,8 @@ export function renderMemoryMcpCard(tab, body) {
     (rr) => {
       tab.bigButton(rr, t("前往设置"), () => {
         tab.tab = "delegate";
+        tab.subOpen["rules-more"] = true;
+        tab._scrollToExcludedDirs = true;
         tab.display();
       }, "ad-btn--compact");
     },

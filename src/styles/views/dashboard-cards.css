@@ -49,10 +49,10 @@
       left: 0;
       top: 7px;
       bottom: 7px;
-      width: 2px;
+      width: 2.5px;
       border-radius: 2px;
       background: var(--ad-agent);
-      opacity: .8;
+      opacity: .9;
     }
 
     &:hover {
@@ -1142,7 +1142,8 @@
     }
 
     & .ad-projfolder__priority {
-      appearance: none;
+      display: inline-flex;
+      align-items: center;
       flex: none;
       height: 18px;
       min-height: 0;
@@ -1155,16 +1156,6 @@
       font-size: 10px;
       font-weight: 600;
       line-height: 1;
-      cursor: pointer;
-
-      &:hover {
-        border-color: color-mix(in srgb, var(--ad-ink) 42%, var(--ad-line));
-        color: var(--ad-ink);
-      }
-
-      &.is-empty {
-        opacity: 0.35;
-      }
 
       &[data-prio="a"] {
         color: var(--ad-prio-a);
@@ -1177,10 +1168,6 @@
         border-color: color-mix(in srgb, var(--ad-prio-b) 35%, var(--ad-line));
         background: color-mix(in srgb, var(--ad-prio-b) 8%, transparent);
       }
-    }
-
-    &:hover .ad-projfolder__priority.is-empty {
-      opacity: .75;
     }
 
     & button.ad-projbadge.is-clickable {

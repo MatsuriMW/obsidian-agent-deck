@@ -1,38 +1,23 @@
-// Agent Deck — settings tab: Recording, Sources, Journal, Summary Models & UI Maintenance.
+// Agent Deck — settings tab: Recording, Journal, Summary Models & UI Maintenance.
 
 import { Notice } from "obsidian";
 import {
-  AGENTS, AGENT_ORDER, DEFAULTS, DEFAULT_RECORD_RULES, resolveRecordRules, fmtTok, journalPath, detectJournalFormat,
+  AGENTS, AGENT_ORDER, DEFAULTS, resolveRecordRules, journalPath, detectJournalFormat,
 } from "../constants.js";
-import { hasAgentCapability } from "../agent-registry.js";
-import { DELEGATING_SQLITE_AGENTS } from "../desktop-sessions.js";
 import { changeLogDetail } from "../log-detail.js";
 import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "../journal-layout.js";
 import { archivePath } from "../journal-archive.js";
-import { agentIcon, setLucide } from "../icons.js";
 import { defaultRecordViewMode } from "../ai-records.js";
 import { t, currentLanguage } from "../i18n.js";
-import { settingsAgentOrder } from "./agents.js";
-import { detectInstalledHarnesses } from "../harness-detect.js";
 import { detectJournalProviders, resolveJournalProvider, JOURNAL_PROVIDERS, API_PRESETS, testJournalModel } from "../llm.js";
 import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "../conclusion.js";
 import { detectObsidianDailyTemplate } from "../journal-policy.js";
 import { worklogInstruction } from "../daily-worklog.js";
 import { VaultMarkdownPickerModal } from "../journal-setup-modal.js";
-import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js";
-import { discoverMuseConversations } from "../adapters/muse-sessions.js";
-import { isDesktopHost, writeClipboard } from "../host-bridge.js";
+import { isDesktopHost } from "../host-bridge.js";
 import { isSpiralInstalled } from "../spiral-compat.js";
-import { CustomTrackingAgentModal } from "./modals.js";
-import { renderRemoteHostsSection } from "./remote-hosts.js";
-import { historyChoiceOptions, historyDays } from "../history-scope.js";
-import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../custom-tracking.js";
-import { pathKey } from "../platform.js";
-import {
-  diagnoseCustomTrackingSource,
-  buildCustomTrackingPrompt,
-  discoverCustomTrackingCandidates,
-} from "../adapters/generic-jsonl-sessions.js";
+import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderSourceScanCard } from "./record-agents.js";
+export { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard };
 
 const HOTKEY_MOD_SYMBOL = { control: "⌃", option: "⌥", shift: "⇧", command: "⌘", ctrl: "⌃", alt: "⌥", cmd: "⌘" };
 
@@ -58,511 +43,7 @@ function hotkeySpecFromEvent(event, key) {
   return [...mods, key].join("+");
 }
 
-export function renderGrokBotPicker(tab, card, sessCountEl, s, p) {
-  const selected = new Set(Array.isArray(s.grokBotTrackedBotIds) ? s.grokBotTrackedBotIds : []);
-  const allBots = typeof p.grokBotBots === "function"
-    ? p.grokBotBots()
-    : discoverGrokBotStorage(s.grokBotPersistenceDir ? { persistenceDir: s.grokBotPersistenceDir } : {}).bots;
-  const bots = allBots.filter((bot) => bot.inRoster !== false || selected.has(bot.id));
-  const details = card.createEl("details", { cls: "ad-subdetails ad-grokbot-picker" });
-  details.open = typeof tab._grokBotsOpen === "boolean" ? tab._grokBotsOpen : selected.size === 0;
-  details.ontoggle = () => { tab._grokBotsOpen = details.open; };
-  const summary = details.createEl("summary", { cls: "ad-subdetails__head" });
-  const summaryTitle = summary.createSpan({ cls: "ad-grokbot-picker__title" });
-  const updateSummary = () => {
-    if (!selected.size) {
-      summaryTitle.textContent = t("追踪 Bot · 未选择（点击勾选）");
-      return;
-    }
-    const names = bots.filter((b) => selected.has(b.id)).map((b) => b.name);
-    const preview = names.length > 3 ? t("{names} 等 {n} 个", { names: names.slice(0, 3).join("、"), n: names.length }) : names.join("、");
-    summaryTitle.textContent = preview
-      ? t("追踪 Bot · 已选 {n} 个（{preview}）", { n: selected.size, preview })
-      : t("追踪 Bot · 已选 {n} 个", { n: selected.size });
-  };
-  updateSummary();
-
-  const body = details.createDiv({ cls: "ad-grokbot-picker__body" });
-  if (!bots.length) {
-    body.createSpan({ cls: "ad-muted", text: t("未检测到本机 Grok Bot 对话缓存") });
-    return;
-  }
-
-  const activeBots = bots.filter((bot) => (!bot.isHidden && !bot.isRemoved) || selected.has(bot.id));
-  const hiddenBots = bots.filter((bot) => (bot.isHidden || bot.isRemoved) && !selected.has(bot.id));
-  const chips = body.createDiv({ cls: "ad-seg ad-seg--many ad-grokbot-picker__chips" });
-  const renderChips = () => {
-    chips.textContent = "";
-    const shown = tab._showHiddenGrokBots ? [...activeBots, ...hiddenBots] : activeBots;
-    for (const bot of shown) {
-      const on = selected.has(bot.id);
-      const label = bot.isHidden || bot.isRemoved ? `${bot.name} (${t("已隐藏")})` : bot.name;
-      const b = chips.createEl("button", { cls: "ad-seg__btn ad-grokbot-chip" + (on ? " is-on" : ""), text: label, attr: { "aria-pressed": String(on), "data-bot-id": bot.id } });
-      b.onclick = async () => {
-        if (selected.has(bot.id)) selected.delete(bot.id);
-        else selected.add(bot.id);
-        s.grokBotTrackedBotIds = [...selected];
-        const nowOn = selected.has(bot.id);
-        b.classList.toggle("is-on", nowOn);
-        b.setAttribute("aria-pressed", String(nowOn));
-        updateSummary();
-        await p.saveSettings?.();
-        p.watchGrokBotPersistence?.();
-        await p.scanNow?.(false, { agent: "grokbot" });
-        const nextCount = [...(p.usage?.meta?.values?.() || [])].filter((x) => x.agent === "grokbot").length;
-        if (sessCountEl) sessCountEl.textContent = t("{n} 个会话", { n: nextCount });
-      };
-    }
-  };
-  renderChips();
-
-  if (hiddenBots.length) {
-    const foot = body.createDiv({ cls: "ad-grokbot-picker__foot" });
-    const toggleHidden = foot.createEl("button", {
-      cls: "ad-linkbtn",
-      text: tab._showHiddenGrokBots ? t("收起已隐藏 Bot") : t("显示已隐藏（{n}）", { n: hiddenBots.length }),
-    });
-    toggleHidden.onclick = () => {
-      tab._showHiddenGrokBots = !tab._showHiddenGrokBots;
-      toggleHidden.textContent = tab._showHiddenGrokBots ? t("收起已隐藏 Bot") : t("显示已隐藏（{n}）", { n: hiddenBots.length });
-      renderChips();
-    };
-  }
-}
-
-export function renderMusePicker(tab, card, sessCountEl, s, p) {
-  const maxTracked = Math.max(1, Math.min(20, Number(s.museMaxTracked) || 5));
-  const configured = Array.isArray(s.museTrackedIds) ? s.museTrackedIds : ["hatch-main"];
-  const selected = new Set(configured.map((x) => String(x || "").trim()).filter(Boolean).slice(0, maxTracked));
-  const conversations = typeof p.museConversations === "function"
-    ? p.museConversations()
-    : discoverMuseConversations(s.museCacheDir ? { cacheDir: s.museCacheDir } : {}).conversations;
-
-  const details = card.createEl("details", { cls: "ad-subdetails ad-grokbot-picker" });
-  details.open = typeof tab._museThreadsOpen === "boolean" ? tab._museThreadsOpen : conversations.length > 1;
-  details.ontoggle = () => { tab._museThreadsOpen = details.open; };
-  const summary = details.createEl("summary", { cls: "ad-subdetails__head" });
-  const summaryTitle = summary.createSpan({ cls: "ad-grokbot-picker__title" });
-  const updateSummary = () => {
-    if (!selected.size) {
-      summaryTitle.textContent = t("追踪对话流 · 未选择（上限 {max} 个）", { max: maxTracked });
-      return;
-    }
-    const names = conversations.filter((c) => selected.has(c.id)).map((c) => (c.isMain ? "Main Chat" : c.title));
-    const preview = names.length > 3 ? t("{names} 等 {n} 个", { names: names.slice(0, 3).join("、"), n: names.length }) : names.join("、");
-    summaryTitle.textContent = preview
-      ? t("追踪对话流 · 已选 {n}/{max}（{preview}）", { n: selected.size, max: maxTracked, preview })
-      : t("追踪对话流 · 已选 {n}/{max}", { n: selected.size, max: maxTracked });
-  };
-  updateSummary();
-
-  const body = details.createDiv({ cls: "ad-grokbot-picker__body" });
-  if (!conversations.length) {
-    body.createSpan({ cls: "ad-muted", text: t("未检测到本机 Muse 对话缓存") });
-  } else {
-    const chips = body.createDiv({ cls: "ad-seg ad-seg--many ad-grokbot-picker__chips" });
-    for (const conv of conversations) {
-      const on = selected.has(conv.id);
-      const label = conv.isMain ? "Main Chat (Muse)" : conv.title;
-      const b = chips.createEl("button", { cls: "ad-seg__btn ad-grokbot-chip" + (on ? " is-on" : ""), text: label, attr: { "aria-pressed": String(on), "data-muse-id": conv.id } });
-      b.onclick = async () => {
-        if (selected.has(conv.id)) {
-          selected.delete(conv.id);
-        } else {
-          if (selected.size >= maxTracked) {
-            new Notice(t("最多同时追踪 {max} 个 Muse 对话流，请先取消一个", { max: maxTracked }));
-            return;
-          }
-          selected.add(conv.id);
-        }
-        s.museTrackedIds = [...selected];
-        const nowOn = selected.has(conv.id);
-        b.classList.toggle("is-on", nowOn);
-        b.setAttribute("aria-pressed", String(nowOn));
-        updateSummary();
-        await p.saveSettings?.();
-        p.watchMuseCache?.();
-        await p.scanNow?.(false, { agent: "muse" });
-        const nextCount = [...(p.usage?.meta?.values?.() || [])].filter((x) => x.agent === "muse").length;
-        if (sessCountEl) sessCountEl.textContent = t("{n} 个会话", { n: nextCount });
-      };
-    }
-  }
-  tab.rowToggle(
-    body,
-    t("追踪 Muse 主动推送消息"),
-    t("默认仅追踪你发起的对话；开启后连同 Muse 主动发送的消息一起记录"),
-    s.museTrackProactive === true,
-    async (v) => {
-      s.museTrackProactive = v;
-      await p.saveSettings?.();
-      await p.scanNow?.(false, { agent: "muse" });
-      const nextCount = [...(p.usage?.meta?.values?.() || [])].filter((x) => x.agent === "muse").length;
-      if (sessCountEl) sessCountEl.textContent = t("{n} 个会话", { n: nextCount });
-    },
-  );
-  card.createDiv({ cls: "ad-hint", text: t("Muse 仅在重启或刷新历史时写入本地缓存，缓存更新后 Agent Deck 会自动追踪。") });
-}
-
-export function renderTrackingAgentCard(tab, grid, id, { enabled, primary, detected }) {
-  const p = tab.plugin;
-  const s = p.settings;
-  const a = AGENTS[id];
-  const card = grid.createDiv({ cls: `ad-set-agent ${enabled ? "" : "is-off"} ${primary ? "is-primary" : ""}` });
-  card.dataset.agent = id;
-  card.style.setProperty("--ad-agent", a.color);
-  card.style.setProperty("--ad-agent-soft", a.soft);
-  const top = card.createDiv({ cls: "ad-set-agent__top" });
-  agentIcon(top.createSpan({ cls: "ad-set-agent__icon" }), id);
-  const name = top.createDiv({ cls: "ad-set-agent__identity" });
-  name.createDiv({ cls: "ad-set-agent__name", text: a.name });
-  const controls = top.createDiv({ cls: "ad-set-agent__controls" });
-  const star = controls.createEl("button", { cls: "ad-star" + (primary ? " is-on" : ""), attr: { "aria-label": primary ? t("取消主力") : t("设为主力（最多三个）"), "aria-pressed": String(primary) } });
-  setLucide(star, primary ? "star" : "star-off");
-  star.title = primary ? t("取消主力") : t("设为主力（最多三个）");
-  star.onclick = () => p.togglePrimary(id);
-  tab.toggle(controls, enabled, (v) => p.setAgentEnabled(id, v), primary);
-  if (enabled) tab.sortHandle(controls, grid, "tracking", id);
-  const sessions = [...p.usage.meta.values()].filter((x) => x.agent === id && !p.usage.delegatedOwnerOf?.(x.sid, x.agent));
-  const stats = card.createDiv({ cls: "ad-set-agent__meta" });
-  const sessCountEl = stats.createSpan({ text: t("{n} 个会话", { n: sessions.length }) });
-  stats.createSpan({ text: hasAgentCapability(id, "noLocalTokenUsage") ? t("用量未提供") : fmtTok(sessions.reduce((n, x) => n + (x.out || 0), 0)) + " tok" });
-  const stateText = primary
-    ? t("主力")
-    : enabled
-      ? t("追踪中")
-      : (detected ? t("已关闭 · 本机已安装") : t("已关闭 · 未检测到"));
-  stats.createSpan({ cls: "ad-set-agent__state", text: stateText });
-  if (enabled) renderHistoryScopeSelect(card, p, id);
-  if (id === "grokbot" && enabled) tab.renderGrokBotPicker(card, sessCountEl, s, p);
-  if (id === "muse" && enabled) tab.renderMusePicker(card, sessCountEl, s, p);
-  if (enabled && DELEGATING_SQLITE_AGENTS.includes(id)) {
-    let dedupCount = 0;
-    for (const owners of p.usage?.delegatedOwners?.values?.() || []) {
-      if (owners?.has?.(id)) dedupCount++;
-    }
-    card.createDiv({
-      cls: "ad-hint",
-      text: dedupCount > 0
-        ? t("已自动去重 {n} 个底层 Agent 会话，统一归入 {agent}；关闭追踪可随时恢复", { n: dedupCount, agent: a.short })
-        : t("由 {agent} 拉起的底层 Agent 会话会自动去重，统一归入 {agent} 不重复统计", { agent: a.short }),
-    });
-  }
-}
-
-// How far back this agent's local logs are read; widening re-reads with progress.
-function renderHistoryScopeSelect(card, p, id) {
-  const row = card.createDiv({ cls: "ad-set-agent__history" });
-  row.createSpan({ cls: "ad-set-agent__history-label", text: t("历史范围") });
-  const current = historyDays(p.settings, id);
-  const select = row.createEl("select", { cls: "dropdown ad-select--xs", attr: { "aria-label": t("{name} 的历史范围", { name: AGENTS[id].name }) } });
-  if (current === null) select.createEl("option", { text: t("未选择（先只读今天）"), value: "" });
-  for (const { value, label } of historyChoiceOptions(current)) select.createEl("option", { text: label, value: String(value) });
-  select.value = current === null ? "" : String(current);
-  select.onchange = async () => {
-    if (select.value === "") return;
-    select.disabled = true;
-    try { await p.setAgentHistoryScope?.(id, Number(select.value)); } finally { select.disabled = false; }
-  };
-}
-
-const TRACKING_FORMAT_SHORT = {
-  "generic-jsonl": () => t("通用 JSONL"),
-  "claude-jsonl": () => "Claude JSONL",
-  "opencode-sqlite": () => "OpenCode SQLite",
-  "workbuddy-jsonl": () => "WorkBuddy JSONL",
-  "codex-jsonl": () => "Codex JSONL",
-};
-
-function renderCustomTrackingSection(tab, parent) {
-  const p = tab.plugin;
-  const s = p.settings;
-  const list = (s.customTrackingAgents ||= []);
-  const persist = async () => {
-    p.syncCustomTrackingAgents?.();
-    await p.saveSettings?.();
-    p.refreshAgentWatchers?.();
-    await p.scanNow?.(true);
-    p.refreshUI?.();
-    tab.display();
-  };
-  const scanState = tab._customTrackingScan;
-  const box = tab.subDetails(parent, "custom-tracking", t("自定义追踪源"), false, "", {
-    cls: "ad-custom-acp",
-    count: list.length,
-    forceOpen: Boolean(scanState?.ran),
-    sub: t("接入公司魔改版或自研客户端的本地对话日志（仅追踪与自动记日记）；可直接复用预设格式，或输出通用 JSONL 事件流"),
-    renderRight: (headActions) => {
-      const scanBtn = tab.bigButton(headActions, t("扫描发现"), async () => {
-        scanBtn.disabled = true;
-        scanBtn.textContent = t("扫描中…");
-        try {
-          const builtinPaths = [
-            ...(p.usage?.roots?.() || []).map(([d]) => d),
-            ...(p.usage?.desktopDatabases?.() || []).map(([d]) => d),
-          ];
-          const candidates = await discoverCustomTrackingCandidates({
-            existingEntries: list,
-            customAcpList: s.customAcpAgents || [],
-            builtinPaths,
-          });
-          tab._customTrackingScan = { ran: true, candidates };
-          new Notice(
-            candidates.length
-              ? t("扫描发现 {n} 个可接入的本地追踪源", { n: candidates.length })
-              : t("未在常见目录发现未接入的本地日志"),
-          );
-          tab.display();
-        } catch (e) {
-          new Notice(t("扫描失败：{error}", { error: e?.message || String(e) }));
-          scanBtn.disabled = false;
-          scanBtn.textContent = t("扫描发现");
-        }
-      }, "ad-btn--soft ad-btn--compact");
-      tab.bigButton(headActions, t("+ 添加自定义追踪源"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
-        list.push(entry);
-        tab.subOpen["custom-tracking"] = true;
-        persist();
-      }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--soft ad-btn--compact");
-    },
-  });
-
-  if (scanState?.ran) {
-    const existingIds = new Set(list.map((x) => x.id));
-    const existingPaths = new Set(list.map((x) => pathKey(resolveCustomTrackingPath(x))).filter(Boolean));
-    const pending = (scanState.candidates || []).filter(
-      (c) => !existingIds.has(c.id) && !existingPaths.has(pathKey(c.path)),
-    );
-    const scanBox = box.createDiv({ cls: "ad-custom-track__scan" });
-    const scanHead = scanBox.createDiv({ cls: "ad-custom-acp__head" });
-    scanHead.createSpan({
-      cls: "ad-custom-acp__name",
-      text: pending.length
-        ? t("发现 {n} 个可接入的本地追踪源", { n: pending.length })
-        : t("未发现新的可接入本地日志"),
-    });
-    const scanHeadBtns = scanHead.createDiv({ cls: "ad-custom-track__head-actions" });
-    const acpSet = new Set((s.customAcpAgents || []).map((x) => x.id));
-    const addCandidate = (cand) => {
-      const entry = normalizeCustomTrackingEntry(cand, { reservedIds: acpSet });
-      if (!entry || list.some((x) => x.id === entry.id)) return false;
-      list.push(entry);
-      return true;
-    };
-    if (pending.length > 1) {
-      tab.bigButton(scanHeadBtns, t("全部一键添加"), () => {
-        let added = 0;
-        for (const cand of pending) if (addCandidate(cand)) added++;
-        if (added) persist();
-      }, "ad-btn--cta ad-btn--compact");
-    }
-    tab.bigButton(scanHeadBtns, t("收起"), () => {
-      tab._customTrackingScan = null;
-      tab.display();
-    }, "ad-btn--ghost ad-btn--compact");
-
-    if (pending.length) {
-      const candList = scanBox.createDiv({ cls: "ad-custom-acp__list" });
-      for (const cand of pending) {
-        const row = candList.createDiv({ cls: "ad-custom-acp__item" });
-        const info = row.createDiv({ cls: "ad-custom-acp__info" });
-        const top = info.createDiv({ cls: "ad-custom-acp__top" });
-        top.createSpan({ cls: "ad-custom-acp__name", text: cand.name });
-        top.createSpan({ cls: "ad-delegate-pill", text: cand.id });
-        const fmtLabel = TRACKING_FORMAT_SHORT[cand.format] ? TRACKING_FORMAT_SHORT[cand.format]() : cand.format;
-        top.createSpan({ cls: "ad-delegate-pill", text: fmtLabel });
-        top.createSpan({ cls: "ad-muted", text: t("发现 {n} 个文件", { n: cand.fileCount }) });
-        info.createDiv({ cls: "ad-custom-acp__cmd", text: cand.path });
-        const acts = row.createDiv({ cls: "ad-custom-acp__actions" });
-        tab.bigButton(acts, t("一键添加"), () => {
-          if (addCandidate(cand)) persist();
-        }, "ad-btn--cta ad-btn--compact");
-        tab.bigButton(acts, t("编辑后添加"), () => new CustomTrackingAgentModal(tab.app, null, list, (entry) => {
-          list.push(entry);
-          persist();
-        }, { customAcpList: s.customAcpAgents || [], prefill: cand }).open(), "ad-btn--ghost ad-btn--compact");
-      }
-    } else {
-      const emptyWrap = scanBox.createDiv({ cls: "ad-custom-track__empty" });
-      emptyWrap.createDiv({
-        cls: "ad-hint",
-        text: t("未在常见目录发现未接入的魔改客户端日志。可点「+ 添加自定义追踪源」手动选目录自动识别，或复制通用接入 Prompt 发给你的客户端 AI。"),
-      });
-      tab.bigButton(emptyWrap, t("复制通用接入 Prompt"), () => {
-        const prompt = buildCustomTrackingPrompt({ id: "corp-agent", name: "公司 AI 助手", format: "generic-jsonl" });
-        if (writeClipboard(prompt, { app: p.app })) {
-          new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
-        } else {
-          new Notice(t("无法写入剪贴板"));
-        }
-      }, "ad-btn--soft ad-btn--compact");
-    }
-  }
-
-  if (!list.length) {
-    box.createDiv({ cls: "ad-hint", text: t("尚未添加自定义追踪源（可先点右上角「扫描发现」自动识别，或手动添加）") });
-    return;
-  }
-  const floor = p.usage?.sinceMs?.() || 0;
-  const listEl = box.createDiv({ cls: "ad-custom-acp__list" });
-  for (const entry of list) {
-    const item = listEl.createDiv({ cls: "ad-custom-acp__item" });
-    const info = item.createDiv({ cls: "ad-custom-acp__info" });
-    const top = info.createDiv({ cls: "ad-custom-acp__top" });
-    top.createSpan({ cls: "ad-custom-acp__name", text: entry.name || entry.id });
-    top.createSpan({ cls: "ad-delegate-pill", text: entry.id });
-    const fmtLabel = TRACKING_FORMAT_SHORT[entry.format] ? TRACKING_FORMAT_SHORT[entry.format]() : entry.format;
-    top.createSpan({ cls: "ad-delegate-pill", text: fmtLabel });
-    const resolved = resolveCustomTrackingPath(entry) || entry.path || "";
-    info.createDiv({ cls: "ad-custom-acp__cmd", text: resolved });
-    const diag = diagnoseCustomTrackingSource(entry, p.usage, {
-      floor,
-      isPrimary: p.isPrimary?.(entry.id),
-    });
-    const diagCls = diag.status === "ok" ? " is-ok" : diag.status === "warn" ? " is-warn" : diag.status === "missing" ? " is-missing" : "";
-    info.createDiv({ cls: `ad-custom-track__diag${diagCls}`, text: diag.message });
-    const actions = item.createDiv({ cls: "ad-custom-acp__actions" });
-    tab.toggle(actions, entry.enabled !== false, (v) => {
-      entry.enabled = v;
-      if (!v && Array.isArray(s.primaryAgents)) s.primaryAgents = s.primaryAgents.filter((x) => x !== entry.id);
-      persist();
-    });
-    tab.bigButton(actions, t("复制接入说明"), () => {
-      const prompt = buildCustomTrackingPrompt(entry);
-      if (writeClipboard(prompt, { app: p.app })) {
-        new Notice(t("已复制接入 Prompt，可直接发给客户端 AI 或开发助手"));
-      } else {
-        new Notice(t("无法写入剪贴板"));
-      }
-    }, "ad-btn--compact ad-btn--ghost");
-    tab.bigButton(actions, t("编辑"), () => new CustomTrackingAgentModal(tab.app, entry, list, (next) => {
-      Object.assign(entry, next);
-      persist();
-    }, { customAcpList: s.customAcpAgents || [] }).open(), "ad-btn--compact ad-btn--ghost");
-    tab.bigButton(actions, t("删除"), () => {
-      const idx = list.indexOf(entry);
-      if (idx >= 0) list.splice(idx, 1);
-      if (s.agents) delete s.agents[entry.id];
-      if (s.autoLogAgents) delete s.autoLogAgents[entry.id];
-      if (Array.isArray(s.primaryAgents)) s.primaryAgents = s.primaryAgents.filter((x) => x !== entry.id);
-      persist();
-    }, "ad-btn--compact ad-btn--ghost");
-  }
-}
-
-function renderSourceScanCard(tab, body, s, p) {
-  const detection = typeof p.detectedHarnesses === "function"
-    ? p.detectedHarnesses()
-    : detectInstalledHarnesses({ cfg: s });
-  const detectedMap = detection?.detected || {};
-  const orderedIds = settingsAgentOrder(s, "tracking", (id) => p.agentEnabled(id));
-  const enabledIds = orderedIds.filter((id) => p.agentEnabled(id));
-  const disabledIds = orderedIds.filter((id) => !p.agentEnabled(id));
-
-  const sourceCard = tab.card(body, t("来源与扫描"), t("默认只开启本机已安装的 Harness；最多三位主力读取全部历史"));
-  if (enabledIds.length) {
-    const enabledBody = tab.subDetails(
-      sourceCard,
-      "enabled-agents",
-      t("已启用的 Harness（{n}）", { n: enabledIds.length }),
-    );
-    const grid = enabledBody.createDiv({ cls: "ad-set-agents" });
-    for (const id of enabledIds) {
-      tab.renderTrackingAgentCard(grid, id, {
-        enabled: true,
-        primary: p.isPrimary(id),
-        detected: !!detectedMap[id],
-      });
-    }
-    tab.agentReorder(grid, "tracking", ".ad-set-agent");
-  } else {
-    const grid = sourceCard.createDiv({ cls: "ad-set-agents" });
-    grid.createDiv({ cls: "ad-hint", text: t("当前没有已启用的 Harness，点击下方「重新检测 Harness」自动识别本机工具，或展开下方列表手动开启。") });
-  }
-
-  if (disabledIds.length) {
-    const disabledBody = tab.subDetails(
-      sourceCard,
-      "disabled-agents",
-      t("未安装或已关闭的 Harness（{n}）", { n: disabledIds.length }),
-    );
-    const disabledGrid = disabledBody.createDiv({ cls: "ad-set-agents ad-set-agents--disabled" });
-    for (const id of disabledIds) {
-      tab.renderTrackingAgentCard(disabledGrid, id, {
-        enabled: false,
-        primary: false,
-        detected: !!detectedMap[id],
-      });
-    }
-  }
-
-  tab.renderClientWikiHint(sourceCard);
-  const scanBar = sourceCard.createDiv({ cls: "ad-btnrow" });
-  tab.bigButton(scanBar, t("立即扫描"), () => p.scanNow(), "mod-cta");
-  tab.bigButton(scanBar, t("重新检测 Harness"), () => p.redetectHarnesses?.());
-  renderCustomTrackingSection(tab, sourceCard);
-  renderRemoteHostsSection(tab, sourceCard);
-
-  const sourceMore = tab.subDetails(sourceCard, "source-more", t("更多设置"));
-  const spiralCutoff = p.spiralJournalCutoff?.();
-  const cutoff = tab.rowNumber(sourceMore, t("日记日期分界"),
-    spiralCutoff == null ? t("此时刻之前计入前一天") : t("已跟随螺旋日程，请在螺旋日程中修改"),
-    spiralCutoff ?? s.dayCutoff, 0, 23.99, (v) => p.setStandaloneDayCutoff(v));
-  cutoff.disabled = spiralCutoff != null;
-  tab.rowNumber(sourceMore, t("扫描间隔（秒）"), "", s.pollSeconds, 5, 300, (v) => { s.pollSeconds = v; p.saveSettings(); p.scheduleScan(); });
-  tab.rowNumber(sourceMore, t("SSH 远端同步多少天"), t("本机各 Agent 读多少历史，在上方 Agent 卡片的「历史范围」里设置"), s.fullHistoryDays, 1, 365, (v) => { s.fullHistoryDays = v; p.saveSettings(); p.scanNow(true); });
-  tab.rowToggle(sourceMore, t("识别 side chat 和母子关系"), t("Claude 桌面版子会话与母子关联"), s.claudeDesktop !== false, (v) => { s.claudeDesktop = v; p.saveSettings(); p.scanNow(true); });
-  for (const [statusFn, installFn, uninstallFn, agentId, label, outdatedMsg, installedMsg, missingMsg] of [
-    [
-      "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "cursor", "Grok Build Hooks",
-      "Grok Build Hooks 需要更新（{matched}/{total}）",
-      "已配置 Grok Build（原 Cursor）3.30.14+ Hooks（{matched}/{total}）",
-      "未安装 Grok Build Hooks；仅追踪安装后的 Grok Build（原 Cursor）3.30.14+ 新会话或新对话轮次",
-    ],
-    [
-      "traeHooksStatus", "installTraeHooks", "uninstallTraeHooks", "trae", "Trae Hooks",
-      "Trae Hooks 需要更新（{matched}/{total}）",
-      "已配置 Trae Hooks（{matched}/{total}）；需在 Trae 设置 → Hooks 开启「全局 Hooks」（若沙箱拦截写盘请切到「本地自动运行」）",
-      "未安装 Trae Hooks；安装并在 Trae 设置 → Hooks 开启「全局 Hooks」后可追踪 Trae 会话",
-    ],
-  ]) {
-    if (typeof p[statusFn] !== "function" || !p.agentEnabled(agentId)) continue;
-    const h = p[statusFn]();
-    const statusText = h.outdated
-      ? t(outdatedMsg, { matched: h.matchedEvents, total: h.totalEvents })
-      : h.installed
-        ? t(installedMsg, { matched: h.matchedEvents, total: h.totalEvents })
-        : t(missingMsg);
-    tab.row(sourceMore, label, statusText, (right) => {
-      tab.bigButton(right, h.installed && !h.outdated ? t("更新 Hooks") : t("安装 Hooks"), () => {
-        try { p[installFn](); } catch (e) { p.notice?.(e.message || String(e)); }
-        tab.display();
-      });
-      if (h.installed || h.matchedEvents > 0 || h.scriptExists) {
-        tab.bigButton(right, t("卸载 Hooks"), () => {
-          try { p[uninstallFn](); } catch (e) { p.notice?.(e.message || String(e)); }
-          tab.display();
-        });
-      }
-    });
-  }
-  tab.bigButton(sourceMore.createDiv({ cls: "ad-btnrow" }), t("导入螺旋日程的历史"), () => p.importNautilus());
-  const logDetails = tab.subDetails(sourceMore, "log-paths", t("本机日志"));
-  const paths = logDetails.createDiv({ cls: "ad-pathlist" });
-  for (const [id, a] of Object.entries(AGENTS)) {
-    const r = paths.createDiv({ cls: "ad-pathrow" });
-    agentIcon(r.createSpan({ cls: "ad-glyph", attr: { style: `color:${a.color}` } }), id);
-    r.createSpan({ cls: "ad-pathrow__name", text: a.name });
-    r.createSpan({ cls: "ad-pathrow__path", text: a.where[0] });
-    r.createSpan({ cls: "ad-muted", text: p.agentEnabled(id) ? t("读") : t("不读") });
-  }
-  const errs = p.usage.errors || [];
-  if (errs.length) {
-    for (const x of errs.slice(-6)) logDetails.createDiv({ cls: "ad-error-line", text: `${x.path}: ${x.message}` });
-  }
-}
-
-function renderJournalArchiveCard(tab, body, s, p, d) {
+function renderJournalArchiveCard(tab, body, s, p) {
   const jr = tab.card(body, t("日记与归档"), t("将会话记录写入今天的日记"));
   tab.rowToggle(jr, t("启用日记写入"), "", s.journalAutoWrite !== false, (v) => { s.journalAutoWrite = v; p.saveSettings(); });
   const det = detectJournalFormat(tab.app, s);
@@ -734,20 +215,6 @@ function renderJournalArchiveCard(tab, body, s, p, d) {
   }
   if (!logAgents.length) agBox.createSpan({ cls: "ad-muted", text: t("暂无已启用的 Harness") });
   const rules = (s.recordRules = resolveRecordRules(s));
-  const timingRow = tab.row(jr, t("会话计时方式"), "", (rr) => {
-    tab.segmented(
-      rr,
-      [
-        { id: "child", label: t("子块 ⏱（默认 · 与螺旋日程一致）") },
-        { id: "inline", label: t("行首 HH:MM-HH:MM（传统）") },
-      ],
-      rules.showTimeRange ? "inline" : "child",
-      (v) => { rules.showTimeRange = v === "inline"; p.saveSettings(); },
-    );
-  });
-  const timingDesc = timingRow.querySelector(":scope > .ad-row__left");
-  timingDesc.createDiv({ cls: "ad-row__desc", text: t("子块 ⏱：母块保留原样（预估时长、预约时段或间歇时间戳），子块 ⏱ 记实际用时，便于在螺旋日程中对照「预计 vs 实际」") });
-  timingDesc.createDiv({ cls: "ad-row__desc", text: t("行首时段：按旧版在任务行首写入 HH:MM-HH:MM 起止时间段") });
   tab.rowSegmented(jr, t("AI 记录显示方式"), t("控制笔记中默认展开的记录"), [
     { id: "collapsed", label: t("默认折叠") },
     { id: "expanded", label: t("默认展开") },
@@ -777,32 +244,46 @@ function renderJournalArchiveCard(tab, body, s, p, d) {
   tab.row(jrMore, t("自动记录颗粒度"), t("选择记录的时机"), (rr) => {
     tab.segmented(rr, [{ id: "latest", label: t("最新进展") }, { id: "round", label: t("每轮记录") }, { id: "paused", label: t("停歇或归档") }], s.autoLogGranularity || DEFAULTS.autoLogGranularity, (v) => { s.autoLogGranularity = v; p.saveSettings(); tab.display(); });
   });
-  tab.rowNumber(jrMore, t("首次记录最近多少轮"), t("第一次接入某个会话 / Bot 时只补最近几轮；之后只记当天产生的新轮次"), s.autoLogFirstRounds || DEFAULTS.autoLogFirstRounds, 1, 100, (v) => { s.autoLogFirstRounds = Math.max(1, Math.round(v)); p.saveSettings(); });
-
-  tab.rowToggle(jrMore, t("把状态改成 DELEGATED"), "", d.markStatus !== false, (v) => { d.markStatus = v; p.saveSettings(); });
-  tab.rowToggle(jrMore, t("写 🔗 绑定行"), t("删除绑定行可解除关联"), d.writeLink !== false, (v) => { d.writeLink = v; p.saveSettings(); });
-  tab.rowToggle(jrMore, t("委派任务回写"), t("委派完成后写 💬 结论"), s.autoWriteResult !== false, (v) => { s.autoWriteResult = v; p.saveSettings(); });
-  tab.rowToggle(jrMore, t("回写日记"), t("更新已绑定任务的状态与结论"), s.journalSync !== false, (v) => { s.journalSync = v; p.saveSettings(); });
-  for (const [key, label, desc] of [
-    ["resultBack", t("会话结论写回（💬）"), ""],
-    ["agentKw", t("状态关键词跟着会话"), ""],
-    ["autoLogKw", t("自动记的条目也跟着切状态"), ""],
-    ["kidBlocks", t("子会话和 side chat 子块"), ""],
-  ]) {
-    tab.rowToggle(jrMore, label, desc, s[key] !== false, (v) => { s[key] = v; p.saveSettings(); });
-  }
-  tab.rowToggle(jrMore, t("归档的会话记成 DONE"), "", s.autoLogArchiveDone !== false, (v) => { s.autoLogArchiveDone = v; p.saveSettings(); });
+  const timingRow = tab.row(jrMore, t("会话计时方式"), "", (rr) => {
+    tab.segmented(
+      rr,
+      [
+        { id: "child", label: t("子块 ⏱（默认 · 与螺旋日程一致）") },
+        { id: "inline", label: t("行首 HH:MM-HH:MM（传统）") },
+      ],
+      rules.showTimeRange ? "inline" : "child",
+      (v) => { rules.showTimeRange = v === "inline"; p.saveSettings(); },
+    );
+  });
+  const timingDesc = timingRow.querySelector(":scope > .ad-row__left");
+  timingDesc.createDiv({ cls: "ad-row__desc", text: t("子块 ⏱：母块保留原样（预估时长、预约时段或间歇时间戳），子块 ⏱ 记实际用时，便于在螺旋日程中对照「预计 vs 实际」") });
+  timingDesc.createDiv({ cls: "ad-row__desc", text: t("行首时段：按旧版在任务行首写入 HH:MM-HH:MM 起止时间段") });
+  tab.rowToggle(jrMore, t("项目前缀加双链（[[项目]]）"), t("自动记录标题里的项目前缀写成 [[项目]] -> 任务名"), rules.projectWikiLink === true, (v) => { rules.projectWikiLink = v; p.saveSettings(); });
   tab.rowToggle(jrMore, t("整理完弹通知"), "", s.autoLogNotify !== false, (v) => { s.autoLogNotify = v; p.saveSettings(); });
-
-  const rulesBox = tab.subDetails(jrMore, "record-rules", t("记录规则细则"));
-  tab.rowToggle(rulesBox, t("母块标题自动加粗"), t("生成 AI 自动记录时用 **标题** 突出显示"), rules.boldTitle !== false, (v) => { rules.boldTitle = v; p.saveSettings(); });
-  tab.rowToggle(rulesBox, t("标题自动带项目 / Bot 前缀"), t("工作区项目或 Grok Bot 自动加上「名称 -> 」"), rules.projectPrefix !== false, (v) => { rules.projectPrefix = v; p.saveSettings(); });
-  tab.rowToggle(rulesBox, t("项目前缀加双链（[[项目]]）"), t("自动记录标题里的项目前缀写成 [[项目]] -> 任务名"), rules.projectWikiLink === true, (v) => { rules.projectWikiLink = v; p.saveSettings(); });
-  tab.rowNumber(rulesBox, t("生成标题最大字数"), t("10–60 字，默认 22"), rules.titleMax || DEFAULT_RECORD_RULES.titleMax, 10, 60, (v) => { rules.titleMax = Math.max(10, Math.min(60, Math.round(v))); p.saveSettings(); });
-  tab.rowNumber(rulesBox, t("Grok Bot 无新对话自动 DONE（分钟）"), t("0 表示不自动标为 DONE；默认 120 分钟"), s.autoLogGrokBotDoneMinutes ?? DEFAULTS.autoLogGrokBotDoneMinutes, 0, 1440, (v) => { s.autoLogGrokBotDoneMinutes = Math.max(0, Math.round(v)); p.saveSettings(); });
 
   const tpl = tab.subDetails(jrMore, "template-archive", t("整理日志模板与归档"));
   tab.rowToggle(tpl, t("日志杂乱时提醒整理"), t("每新增 4 条记录提醒，每天最多 2 次"), s.organizeJournalSuggest !== false, (v) => { s.organizeJournalSuggest = v; p.saveSettings(); });
+  tab.rowSelect(
+    tpl,
+    t("日记默认排序"),
+    t("整理日记与自动记录时沿用的默认排序方式"),
+    [
+      { id: "status", label: t("默认排序（状态和对话轮数）") },
+      { id: "newest", label: t("时间从新到旧") },
+      { id: "oldest", label: t("时间从旧到新") },
+    ],
+    s.journalTaskOrder || "status",
+    (val) => { s.journalTaskOrder = val; p.saveSettings(); },
+  );
+  tab.rowToggle(tpl, t("默认按项目分组"), t("整理日记与自动记录时自动按项目标题分组"), s.journalGroupByProject === true, (v) => { s.journalGroupByProject = v; p.saveSettings(); });
+  tab.rowToggle(tpl, t("日记顶部显示排序与分组条"), t("在每日日记正文顶部显示排序、按项目分组及未登记项目快捷添加条"), s.journalTopSortControls !== false, (v) => {
+    s.journalTopSortControls = v;
+    p.saveSettings();
+    p.refreshUI();
+    p.app?.workspace?.iterateAllLeaves?.((leaf) => {
+      if (leaf?.view?.getMode?.() === "preview") leaf.view.previewMode?.rerender?.(true);
+    });
+  });
   tab.rowSelect(
     tpl,
     t("整理模板"),
@@ -834,7 +315,6 @@ function renderJournalArchiveCard(tab, body, s, p, d) {
     }
   }
   tab.rowText(tpl, t("默认归档位置"), t("库内 Markdown 路径"), s.doneArchivePath, DEFAULTS.doneArchivePath, (v) => { try { s.doneArchivePath = archivePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
-  tab.rowSegmented(tpl, t("归档顺序"), "", [{ id: "prepend", label: t("插到开头") }, { id: "append", label: t("追加到末尾") }], s.archiveOrder || "prepend", (v) => { s.archiveOrder = v; p.saveSettings(); });
   tab.bigButton(tpl.createDiv({ cls: "ad-btnrow" }), t("恢复默认整理模板"), () => { s.journalLayout = null; s.journalLayoutLanguage = "auto"; p.saveSettings(); tab.display(); });
 }
 
@@ -944,19 +424,6 @@ function renderSummaryModelCard(tab, body, s, p) {
     (v) => { s.conclusionStyle = v; p.saveSettings(); tab.display(); },
   );
 
-  tab.row(modelCard, t("结论字数上限"), t("分别控制编码、问答、多轮合并与兜底上限（字）"), (rr) => {
-    const gridEl = rr.createDiv({ cls: "ad-num-grid" });
-    const addCell = (lbl, val, min, max, onSet) => {
-      const cell = gridEl.createDiv({ cls: "ad-num-cell" });
-      cell.createSpan({ cls: "ad-num-cell__label", text: lbl });
-      tab.numberInput(cell, val, min, max, onSet);
-    };
-    addCell(t("编码"), s.conclusionMaxCode || DEFAULTS.conclusionMaxCode, 20, 400, (v) => { s.conclusionMaxCode = Math.max(20, Math.round(v)); p.saveSettings(); });
-    addCell(t("问答"), s.conclusionMaxQA || DEFAULTS.conclusionMaxQA, 40, 800, (v) => { s.conclusionMaxQA = Math.max(40, Math.round(v)); p.saveSettings(); });
-    addCell(t("合并"), s.conclusionMaxMerge || DEFAULTS.conclusionMaxMerge, 60, 600, (v) => { s.conclusionMaxMerge = Math.max(60, Math.round(v)); p.saveSettings(); });
-    addCell(t("兜底"), s.resultMax || DEFAULTS.resultMax, 40, 2000, (v) => { s.resultMax = Math.max(40, Math.round(v)); p.saveSettings(); });
-  });
-
   let tplTa = null;
   if (curStyle === "custom") {
     const tplField = modelCard.createDiv({ cls: "ad-field" });
@@ -996,15 +463,12 @@ function renderSummaryModelCard(tab, body, s, p) {
   const lastErr = p.autoLog?._err || p.journalSync?._lastPolishErr || "";
   if (lastErr) modelCard.createDiv({ cls: "ad-error-line", text: t("最近一次整理 / 润色失败（已回退本地规则）：{error}", { error: lastErr }) });
 
-  tab.rowToggle(modelCard, t("累积后自动合并总结"), t("长任务达到阈值后自动合并多轮记录为一段总结"), !!s.autoLogMerge, (v) => { s.autoLogMerge = v; p.saveSettings(); tab.display(); });
-  if (s.autoLogMerge) {
-    tab.rowNumber(modelCard, t("累积多少条结论后合并"), t("至少 2 条"), s.autoLogMergeThreshold || 10, 2, 100, (v) => { s.autoLogMergeThreshold = Math.round(v); p.saveSettings(); });
-  }
-
   const modelMore = tab.subDetails(modelCard, "model-more", t("更多设置"));
-  tab.rowNumber(modelMore, t("整理超时（秒）"), "", s.autoLogTimeout || 120, 10, 600, (v) => { s.autoLogTimeout = v; p.saveSettings(); });
-  tab.rowToggle(modelMore, t("整理失败时使用会话标题"), "", s.autoLogFallback !== false, (v) => { s.autoLogFallback = v; p.saveSettings(); });
-  tab.rowToggle(modelMore, t("用 API 前先问我"), t("API 调用会产生费用；同意后 30 分钟内不再问"), s.autoLogApiConfirm !== false, (v) => { s.autoLogApiConfirm = v; p.saveSettings(); });
+  tab.rowToggle(modelMore, t("累积后自动合并总结"), t("长任务达到阈值后自动合并多轮记录为一段总结"), !!s.autoLogMerge, (v) => { s.autoLogMerge = v; p.saveSettings(); tab.display(); });
+  if (s.autoLogMerge) {
+    tab.rowNumber(modelMore, t("累积多少条结论后合并"), t("至少 2 条"), s.autoLogMergeThreshold || 10, 2, 100, (v) => { s.autoLogMergeThreshold = Math.round(v); p.saveSettings(); });
+  }
+  tab.rowNumber(modelMore, t("整理间隔（分钟）"), t("至少 5 分钟"), s.autoLogEvery || 20, 5, 240, (v) => { s.autoLogEvery = v; p.saveSettings(); });
   tab.rowToggle(modelMore, t("主来源不可用时换备用"), t("撞限额、超时或起不来时换下一个来源，换不上再用会话标题记"), !!s.autoLogFailover, (v) => { s.autoLogFailover = v; p.saveSettings(); tab.display(); });
   if (s.autoLogFailover) {
     const backupOptions = [
@@ -1012,19 +476,11 @@ function renderSummaryModelCard(tab, body, s, p) {
       ...detected.providers.map((x) => ({ id: x.id, label: `${x.label} ${x.available ? t("（已登录）") : x.found ? t("（未登录）") : t("（未安装）")}` })),
       { id: "api", label: t("自定义 API（OpenAI 兼容）") },
     ];
-    tab.rowSelect(modelMore, t("备用来源"), "", backupOptions, s.autoLogBackupProvider || "auto", (v) => { s.autoLogBackupProvider = v; p.saveSettings(); });
-    tab.rowNumber(modelMore, t("撞限额后冷却（分钟）"), t("冷却期内直接用备用来源"), s.autoLogCooldownMin || 30, 1, 240, (v) => { s.autoLogCooldownMin = Math.max(1, Math.round(v)); p.saveSettings(); });
+    tab.rowSelect(modelMore, t("备用来源"), "", backupOptions, s.autoLogBackupProvider || "auto", (v) => { s.autoLogBackupProvider = v; p.saveSettings(); tab.display(); });
   }
-  if (resolved !== "api") {
-    tab.rowText(modelMore, t("整理 CLI 路径"), t("留空自动查找或沿用委派路径"), s.autoLogPath || "", t("自动找"), (v) => { s.autoLogPath = v.trim(); p.saveSettings(); }, "ad-input--wide");
+  if (resolved === "api" || (s.autoLogFailover && ["api", "auto", ""].includes(s.autoLogBackupProvider || "auto"))) {
+    tab.rowToggle(modelMore, t("用 API 前先问我"), t("API 调用会产生费用；同意后 30 分钟内不再问"), s.autoLogApiConfirm !== false, (v) => { s.autoLogApiConfirm = v; p.saveSettings(); });
   }
-  tab.rowText(modelMore, t("润色用的模型"), t("留空沿用整理模型"), s.roundPolishModel || "", t("同整理用的模型"), (v) => { s.roundPolishModel = v.trim(); p.saveSettings(); });
-  tab.rowNumber(modelMore, t("润色超时（秒）"), "", s.roundPolishTimeout || DEFAULTS.roundPolishTimeout, 5, 300, (v) => { s.roundPolishTimeout = v; p.saveSettings(); });
-  tab.rowNumber(modelMore, t("整理间隔（分钟）"), t("至少 5 分钟"), s.autoLogEvery || 20, 5, 240, (v) => { s.autoLogEvery = v; p.saveSettings(); });
-  tab.rowNumber(modelMore, t("首次整理延迟（分钟）"), "", s.autoLogStartDelay ?? 1, 1, 240, (v) => { s.autoLogStartDelay = v; p.saveSettings(); });
-  tab.rowNumber(modelMore, t("最短记录时长（分钟）"), t("0 表示立即记录"), s.autoLogMinMinutes ?? 1, 0, 120, (v) => { s.autoLogMinMinutes = v; p.saveSettings(); });
-  tab.rowNumber(modelMore, t("暂停判定（分钟）"), t("至少 5 分钟"), s.autoLogIdle || 10, 5, 480, (v) => { s.autoLogIdle = v; p.saveSettings(); });
-  tab.rowNumber(modelMore, t("每批会话数"), "", s.autoLogBatch || 8, 1, 20, (v) => { s.autoLogBatch = v; p.saveSettings(); });
 }
 
 function renderWorklogCard(tab, body, s, p) {
@@ -1047,7 +503,7 @@ function renderDisplayMaintCard(tab, body, s, p) {
   for (const [key, label, desc, fallback, rebuildTab] of [
     ["showEditorPills", t("任务行上的会话状态按钮"), "", true, false],
     ["lineProgress", t("显示任务行进度条与 token 块"), t("在 AI 任务行下方渲染 ASCII 进度条与 token 消耗"), true, true],
-    ["lineProgressTokenIcons", t("显示进度条右侧的 token 图标"), t("在进度条右侧用实心 / 空心数据库图标可视化 token 消耗量；关闭后仅保留数字"), true, false],
+    ["lineProgressTokenIcons", t("显示进度条右侧的 token 图标"), t("在进度条右侧用实心 / 空心数据库图标可视化 token 消耗量；关闭后仅保留数字"), false, false],
     ["dragGrip", t("段落尾巴上的小箭头"), t("单击委派；双击或 ⌘ 单击选择 Agent"), true, false],
     ["showRibbonIcon", t("左侧栏图标"), "", true, false],
     ["openDashboardOnStartup", t("启动时打开面板"), "", false, false],
@@ -1060,11 +516,6 @@ function renderDisplayMaintCard(tab, body, s, p) {
       if (rebuildTab) tab.display();
     });
   }
-  tab.rowToggle(ui, t("AI 协作回顾"), t("默认开启。查看 token 热力图、项目投入和历史记录；关闭后隐藏入口并关闭回顾页，保留统计数据。"), s.experimentalDashboard !== false, async (enabled) => {
-    try { await p.setExperimentalDashboard(enabled); }
-    catch (error) { new Notice(t("设置保存失败：{error}", { error: error.message })); }
-    tab.display();
-  });
 
   const isMac = process.platform === "darwin" && !isDesktopHost(tab.app);
   tab.mbSwitch = null;
@@ -1111,20 +562,14 @@ function renderDisplayMaintCard(tab, body, s, p) {
   }
 
   const uiMore = tab.subDetails(ui, "display-more", t("更多设置"));
-  tab.rowToggle(uiMore, t("最近 14 天的条形图"), "", s.ui.showUsageBars !== false, (v) => { s.ui.showUsageBars = v; p.saveSettings(); p.refreshUI(); });
-  tab.rowToggle(uiMore, t("每个 Agent 的小火花线"), "", s.ui.showSparkline !== false, (v) => { s.ui.showSparkline = v; p.saveSettings(); p.refreshUI(); });
   if (isMac) {
     tab.rowSegmented(uiMore, t("菜单栏显示哪些 Agent"), "", [{ id: "primary-running", label: t("主力与在跑的") }, { id: "all", label: t("全部已启用") }], s.menuBarAgentScope || "primary-running", (v) => { s.menuBarAgentScope = v; p.saveSettings(); p.menubar?.update(true); tab.display(); });
-    for (const [key, label, desc, min, max] of [
-      ["menuBarPrimaryLimit", t("菜单栏：主力最多几个"), "", 3, 12],
-      ["menuBarOtherLimit", t("菜单栏：其它 Agent 最多几个"), "", 1, 6],
-    ]) {
-      tab.rowNumber(uiMore, label, desc, s[key] || (key === "menuBarPrimaryLimit" ? 6 : 3), min, max, (v) => { s[key] = v; p.saveSettings(); p.refreshUI(); });
-    }
   }
-  tab.rowToggle(uiMore, t("使用螺旋日程的进度显示"), "", s.yieldToNautilus !== false, (v) => { s.yieldToNautilus = v; p.saveSettings(); p.refreshUI(); });
-  if (isMac) {
-    tab.rowToggle(uiMore, t("关闭螺旋日程右下角的 Agent 汇总"), "", s.menuBarHideNautilus !== false, (v) => { s.menuBarHideNautilus = v; p.saveSettings(); if (v) p.hideNautilusAgentBar().catch(() => {}); else p.restoreNautilusAgentBar().catch(() => {}); });
+  if (isSpiralInstalled(tab.app)) {
+    tab.rowToggle(uiMore, t("使用螺旋日程的进度显示"), "", s.yieldToNautilus !== false, (v) => { s.yieldToNautilus = v; p.saveSettings(); p.refreshUI(); });
+    if (isMac) {
+      tab.rowToggle(uiMore, t("关闭螺旋日程右下角的 Agent 汇总"), "", s.menuBarHideNautilus !== false, (v) => { s.menuBarHideNautilus = v; p.saveSettings(); if (v) p.hideNautilusAgentBar().catch(() => {}); else p.restoreNautilusAgentBar().catch(() => {}); });
+    }
   }
 
   const btn = uiMore.createDiv({ cls: "ad-btnrow" });
@@ -1143,9 +588,8 @@ function renderDisplayMaintCard(tab, body, s, p) {
 export function renderRecordTab(tab, body) {
   const p = tab.plugin;
   const s = p.settings;
-  const d = s.delegate;
   renderSourceScanCard(tab, body, s, p);
-  renderJournalArchiveCard(tab, body, s, p, d);
+  renderJournalArchiveCard(tab, body, s, p);
   renderSummaryModelCard(tab, body, s, p);
   renderWorklogCard(tab, body, s, p);
   renderDisplayMaintCard(tab, body, s, p);

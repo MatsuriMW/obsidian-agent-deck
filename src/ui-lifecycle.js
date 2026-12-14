@@ -16,7 +16,7 @@ import { PROJECT_TASK_BOARD_TYPE } from "./project-task-board.js";
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate } from "./i18n.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./update-check.js";
 import { REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
-import { SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
+import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
 import { activeJob } from "./workflow.js";
 import { isActiveNowSession } from "./project-workbench.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
@@ -71,7 +71,14 @@ export async function openWelcomeShowcase(plugin, { force = false } = {}) {
   }
   const currentVersion = resolveKernelContext(plugin).host.manifest?.version || SHOWCASE_VERSION;
   const prevVersion = resolveKernelContext(plugin).host.settings.welcomeShowcaseVersion;
-  if (created || force || prevVersion !== currentVersion) await resolveKernelContext(plugin).host.app.vault.modify(file, content);
+  if (created || force || prevVersion !== currentVersion) {
+    await resolveKernelContext(plugin).host.app.vault.modify(file, content);
+  } else if (typeof resolveKernelContext(plugin).host.app?.vault?.read === "function") {
+    const existing = await resolveKernelContext(plugin).host.app.vault.read(file).catch(() => "");
+    if (existing.includes(LEGACY_IMG_CDN_BASE)) {
+      await resolveKernelContext(plugin).host.app.vault.modify(file, existing.replaceAll(LEGACY_IMG_CDN_BASE, IMG_CDN_BASE));
+    }
+  }
 
   resolveKernelContext(plugin).host.settings.welcomeShowcaseVersion = currentVersion;
   if (presetChanged || prevVersion !== currentVersion) await resolveKernelContext(plugin).host.saveSettings?.();

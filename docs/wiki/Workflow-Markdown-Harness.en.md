@@ -10,6 +10,8 @@ We chose Markdown as the source of truth for tasks, project knowledge, and colla
 
 For example, you can give a task to Antigravity first and then hand it to Codex. The task, project notes, and recorded conclusions stay in their original files. You can read and edit those files in a plain text editor. Once configured, Agent Deck's local MCP server lets external agents query the same vault on demand. It is read-only by default and excludes notes marked `private: true`. Tasks can also carry a structured handoff subtree and one-click portable handoff packs so working directories, deliverables, and verification state carry across client switches (see Section 7 below).
 
+> For the end-to-end architecture flowchart (updated for 4-view logs with Table default, daily sort & project grouping, dual-view sidebar, project rules & symlinks, 22 built-in + remote/custom sources, and confirmed memory feedback), see [[Core Architecture & Information Flow|Home.en#core-architecture--information-flow]].
+
 ## 1. Notes as Context: What Gets Assembled on Dispatch
 
 When you delegate from any task or subtask (always reading unsaved editor buffers first), Agent Deck automatically assembles:

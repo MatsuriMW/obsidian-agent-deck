@@ -24,15 +24,24 @@ function unpackDay(day) {
   return { ...day, sess: new Map(day.sess || []) };
 }
 
+function stripLiveFields(v, { stripLastText = false } = {}) {
+  if (!v || typeof v !== "object") return null;
+  const next = { ...v };
+  delete next.rounds;
+  if (stripLastText) delete next.lastText;
+  return next;
+}
+
 export function packFile(f) {
   const out = {
     p: f.path, a: f.agent, s: f.size, o: f.offset, m: f.mtime,
     i: f.id, sid: f.sid, cwd: f.cwd, app: f.app, model: f.model,
-    d: [...f.days].map(([key, day]) => [key, packDay(day)]), tm: [...f.titles], ms: [...f.msgs], live: f.live,
+    d: [...f.days].map(([key, day]) => [key, packDay(day)]), tm: [...f.titles], ms: [...f.msgs], live: stripLiveFields(f.live),
     z: f.zstd ? 1 : 0, sub: f.sub, ps: f.parentSid, mr: f.metaRead ? 1 : 0,
   };
   if (f.remoteHost) out.rh = f.remoteHost;
   if (f.isSubagent) out.isSub = 1;
+  if (f.compacted) out.cp = 1;
   if (typeof f.firstStepIndex === "number") out.fsi = f.firstStepIndex;
   if (f.hasToolCalls) out.htc = 1;
   if (f.isSideQuestion) out.isSq = 1;
@@ -45,7 +54,7 @@ export function packFile(f) {
   if (f.roundsBySid?.size) {
     out.rbs = [...f.roundsBySid.entries()].map(([k, r]) => [k, { seen: [...r.seen], list: r.list }]);
   }
-  if (f.lives?.size) out.ls = [...f.lives.entries()];
+  if (f.lives?.size) out.ls = [...f.lives.entries()].map(([k, v]) => [k, stripLiveFields(v)]);
   if (f.hook) out.hk = packHookState(f.hook);
   if (f.childReceipts) out.cr = f.childReceipts;
   return out;
@@ -56,8 +65,10 @@ export function unpackFile(o) {
     path: o.p, agent: o.a, size: o.s, offset: o.o, mtime: o.m,
     id: o.i, sid: o.sid, cwd: o.cwd || "", app: o.app || "", model: o.model || "",
     days: new Map((o.d || []).map(([key, day]) => [key, unpackDay(day)])), msgs: new Map(o.ms || []), titles: new Map(o.tm || []),
-    live: o.live || null, lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls) : null,
+    live: stripLiveFields(o.live),
+    lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls.map(([k, v]) => [k, stripLiveFields(v)])) : null,
     zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
+    compacted: !!o.cp,
     firstStepIndex: typeof o.fsi === "number" ? o.fsi : null,
     hasToolCalls: !!o.htc,
     isSideQuestion: !!o.isSq,
@@ -74,6 +85,154 @@ export function unpackFile(o) {
     hook: unpackHookState(o.hk),
     childReceipts: Array.isArray(o.cr?.steps) && Array.isArray(o.cr?.tasks) ? o.cr : null,
   };
+}
+
+function collectDuplicateMsgIds(files) {
+  const seen = new Set();
+  const dups = new Set();
+  for (const fc of files.values()) {
+    if (!(fc?.msgs instanceof Map)) continue;
+    for (const id of fc.msgs.keys()) {
+      if (seen.has(id)) dups.add(id);
+      else seen.add(id);
+    }
+  }
+  return dups;
+}
+
+function rollupSettledMsgs(fc, dupMsgIds) {
+  if (!(fc?.msgs instanceof Map) || fc.msgs.size <= 1) return;
+  const rolled = new Map();
+  const buckets = new Map();
+  const fileKey = fc.id || fc.path || "";
+  for (const [id, m] of fc.msgs) {
+    if (!m || !m.key || dupMsgIds?.has(id)) {
+      rolled.set(id, m);
+      continue;
+    }
+    const bKey = `${m.key}\0${m.sid || ""}\0${m.proj || ""}\0${m.model || ""}`;
+    let agg = buckets.get(bKey);
+    if (!agg) {
+      agg = {
+        key: m.key,
+        sid: m.sid || "",
+        proj: m.proj || "",
+        model: m.model || "",
+        out: 0,
+        fresh: 0,
+        cached: 0,
+        calls: 0,
+        at: 0,
+      };
+      buckets.set(bKey, agg);
+    }
+    agg.out += Number(m.out) || 0;
+    agg.fresh += Number(m.fresh) || 0;
+    agg.cached += Number(m.cached) || 0;
+    agg.calls += Math.max(1, Number(m.calls) || 1);
+    if ((Number(m.at) || 0) > agg.at) agg.at = Number(m.at) || 0;
+  }
+  for (const [bKey, agg] of buckets) {
+    rolled.set(`rollup:${fileKey}:${bKey}`, agg);
+  }
+  fc.msgs = rolled;
+}
+
+/**
+ * Losslessly compact settled (>24h file mtime, >14d meta lastAt) session parse cache
+ * while stripping redundant `live.rounds` across all entries. Preserves exact token,
+ * call, day, timeline segment, turn count, and search metadata fidelity.
+ */
+export function compactSettledUsage(usage, {
+  now = Date.now(),
+  fileAgeMs = 24 * 3600 * 1000,
+  metaRoundsAgeMs = 14 * 86400000,
+} = {}) {
+  let changed = false;
+  let compactedFiles = 0;
+  let trimmedMetaRounds = 0;
+  let strippedLiveRounds = 0;
+  if (!usage?.files || !usage?.meta) {
+    return { changed: false, compactedFiles: 0, trimmedMetaRounds: 0, strippedLiveRounds: 0 };
+  }
+
+  const preserveRecentMetaRounds = (sid, roundsList) => {
+    if (!sid || !Array.isArray(roundsList) || !roundsList.length) return;
+    const m = usage.meta.get(sid);
+    if (m && !(Array.isArray(m.rounds) && m.rounds.length) && m.lastAt > 0 && now - m.lastAt <= metaRoundsAgeMs) {
+      m.rounds = roundsList;
+    }
+  };
+
+  const cleanLive = (v, stripLastText = false) => {
+    if (!v || typeof v !== "object") return v;
+    const hasRounds = Object.hasOwn(v, "rounds");
+    const hasLastText = stripLastText && Object.hasOwn(v, "lastText");
+    if (!hasRounds && !hasLastText) return v;
+    if (hasRounds) strippedLiveRounds += 1;
+    changed = true;
+    return stripLiveFields(v, { stripLastText });
+  };
+
+  let dupMsgIds = null;
+  for (const fc of usage.files.values()) {
+    if (!fc) continue;
+    if (fc.live) fc.live = cleanLive(fc.live, false);
+    if (fc.lives instanceof Map) {
+      for (const [sid, v] of fc.lives) {
+        const next = cleanLive(v, false);
+        if (next !== v) fc.lives.set(sid, next);
+      }
+    }
+    if (fc.mtime > 0 && now - fc.mtime > fileAgeMs && !fc.compacted) {
+      if (dupMsgIds === null && fc.msgs instanceof Map && fc.msgs.size > 1) {
+        dupMsgIds = collectDuplicateMsgIds(usage.files);
+      }
+      rollupSettledMsgs(fc, dupMsgIds);
+      preserveRecentMetaRounds(fc.roundsSid || fc.sid, fc.rounds?.list);
+      if (fc.roundsBySid instanceof Map) {
+        for (const [rSid, bucket] of fc.roundsBySid) {
+          preserveRecentMetaRounds(rSid, bucket?.list);
+        }
+      }
+      fc.rounds = null;
+      fc.roundsBySid = null;
+      fc.roundsSid = "";
+      fc.tasks = null;
+      if (fc.live) fc.live = cleanLive(fc.live, true);
+      if (fc.lives instanceof Map) {
+        for (const [sid, v] of fc.lives) {
+          const next = cleanLive(v, true);
+          if (next !== v) fc.lives.set(sid, next);
+        }
+      }
+      fc.compacted = true;
+      compactedFiles += 1;
+      changed = true;
+    }
+  }
+
+  for (const m of usage.meta.values()) {
+    if (!m || !(m.lastAt > 0) || now - m.lastAt <= metaRoundsAgeMs) continue;
+    if (Array.isArray(m.rounds)) {
+      if (m.rounds.length) m.turns = Math.max(Number(m.turns) || 0, m.rounds.length);
+      delete m.rounds;
+      trimmedMetaRounds += 1;
+      changed = true;
+    }
+  }
+
+  return { changed, compactedFiles, trimmedMetaRounds, strippedLiveRounds };
+}
+
+export function maybeCompactSettledUsage(usage, minIntervalMs = 30 * 60 * 1000, opts = {}) {
+  if (!usage) return { changed: false, compactedFiles: 0, trimmedMetaRounds: 0, strippedLiveRounds: 0, skipped: true };
+  const now = opts.now ?? Date.now();
+  if (usage._lastCompactedAt && now - usage._lastCompactedAt < minIntervalMs) {
+    return { changed: false, compactedFiles: 0, trimmedMetaRounds: 0, strippedLiveRounds: 0, skipped: true };
+  }
+  usage._lastCompactedAt = now;
+  return compactSettledUsage(usage, { ...opts, now });
 }
 
 function hydrateUsageFromParsed(usage, data) {
@@ -224,9 +383,10 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage))
   }
 }
 
-export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), { packedOut = null } = {}) {
+export function saveUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), { packedOut = null, compact = false } = {}) {
   if (!db?.isOpen?.()) return false;
   try {
+    if (compact) compactSettledUsage(usage);
     const sameKey = usage._sqliteCacheKey === cacheKey
       && usage._sqliteFileStamps instanceof Map
       && usage._sqliteMetaJson instanceof Map;

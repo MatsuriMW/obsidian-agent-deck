@@ -44,6 +44,8 @@ export function createTrackingContext(plugin, bus) {
     set _scanning(v) { plugin._scanning = v; },
     get _scanTimer() { return plugin._scanTimer; },
     set _scanTimer(v) { plugin._scanTimer = v; },
+    get _visCleanup() { return plugin._visCleanup; },
+    set _visCleanup(v) { plugin._visCleanup = v; },
     get _extScanning() { return plugin._extScanning; },
     set _extScanning(v) { plugin._extScanning = v; },
     get _detectedHarnesses() { return plugin._detectedHarnesses; },

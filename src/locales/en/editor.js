@@ -39,6 +39,7 @@ export default {
   "结论": "Result",
   "总结": "Summary",
   "提问": "Prompt",
+  "问": "Q",
   "步骤": "Steps",
   "步骤 {step}": "Step {step}",
   "待确认": "To confirm",

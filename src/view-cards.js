@@ -527,18 +527,14 @@ export function fillProjectFolderCard(view, card, folder, {
   onSyncMirrors = null,
   onOpenTasks = null,
   onOpenAttention = null,
-  onCyclePriority = null,
   onOpenNote = null,
   onBindNote = null,
-  onProjectRoute = null,
   onEditRemark = null,
   onPin = null,
   priorities = [],
   onPriority = null,
   onDragStart = null,
   onDragEnd = null,
-  onMoveUp = null,
-  onMoveDown = null,
   onResetOrder = null,
   onRemoveFolder = null,
 } = {}) {
@@ -583,18 +579,7 @@ export function fillProjectFolderCard(view, card, folder, {
   if (pinned) setLucide(toggle.createSpan({ cls: "ad-projfolder__ico is-pinned", attr: { title: t("已置顶") } }), "pin");
   toggle.onclick = onToggle ? () => onToggle() : null;
 
-  if (onCyclePriority) {
-    const prioBtn = head.createEl("button", {
-      cls: `ad-projfolder__priority${priority ? "" : " is-empty"}`,
-      text: priority || "·",
-      attr: {
-        type: "button",
-        title: priority ? t("优先级 {level}（点击切换）", { level: priority }) : t("设置优先级"),
-      },
-    });
-    if (priority) prioBtn.dataset.prio = priority.toLowerCase();
-    prioBtn.onclick = (e) => { e.stopPropagation(); onCyclePriority(); };
-  } else if (priority) {
+  if (priority) {
     const prioEl = head.createSpan({ cls: "ad-projfolder__priority", text: priority, attr: { title: t("优先级 {level}", { level: priority }) } });
     prioEl.dataset.prio = priority.toLowerCase();
   }
@@ -681,10 +666,7 @@ export function fillProjectFolderCard(view, card, folder, {
           });
         });
       }
-      if (onMoveUp) menu.addItem((it) => it.setTitle(t("上移")).setIcon("arrow-up").onClick(onMoveUp));
-      if (onMoveDown) menu.addItem((it) => it.setTitle(t("下移")).setIcon("arrow-down").onClick(onMoveDown));
       if (onResetOrder) menu.addItem((it) => it.setTitle(t("恢复最近活动排序")).setIcon("rotate-ccw").onClick(onResetOrder));
-      if (onProjectRoute) menu.addItem((it) => it.setTitle(t("项目笔记软链接…")).setIcon("link-2").onClick(onProjectRoute));
       if (onBindNote) menu.addItem((it) => it.setTitle(t("更换绑定笔记")).setIcon("link").onClick(onBindNote));
       if (hasDir) {
         menu.addItem((it) => it.setTitle(t("打开本地目录")).setIcon("folder-open").onClick(() => p.openProjectFolder(folder.cwd)));

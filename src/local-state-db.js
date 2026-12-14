@@ -209,6 +209,31 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
     return { kv, files, meta };
   };
 
+  const WAL_CHECKPOINT_THRESHOLD_BYTES = 8 * 1024 * 1024;
+  const AUTO_VACUUM_FREELIST_BYTES = 16 * 1024 * 1024;
+
+  const checkpoint = ({ mode = "TRUNCATE", vacuumIfFreedBytes = 0 } = {}) => {
+    if (!isOpen()) return false;
+    const upper = String(mode || "TRUNCATE").toUpperCase();
+    const safeMode = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"].includes(upper) ? upper : "TRUNCATE";
+    try {
+      db.exec(`PRAGMA wal_checkpoint(${safeMode});`);
+      if (vacuumIfFreedBytes > 0) {
+        const pageSize = Number(db.prepare("PRAGMA page_size").get()?.page_size) || 0;
+        const pageCount = Number(db.prepare("PRAGMA page_count").get()?.page_count) || 0;
+        const freelistCount = Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count) || 0;
+        const freelistBytes = freelistCount * pageSize;
+        if (pageSize > 0 && freelistBytes >= vacuumIfFreedBytes && (freelistCount * 5 >= pageCount || freelistBytes >= 32 * 1024 * 1024)) {
+          db.exec("VACUUM;");
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const syncUsageCache = (cacheKey, {
     kv = {},
     upsertedFiles = [],
@@ -256,11 +281,20 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
         if (v !== undefined) upsertKv.run(ck, k, JSON.stringify(v));
       }
       db.exec("COMMIT");
-      return true;
     } catch (err) {
       try { db.exec("ROLLBACK"); } catch { /* ignore */ }
       throw err;
     }
+
+    const totalChanges = upsertedFiles.length + deletedFilePaths.length + upsertedMeta.length + deletedMetaSids.length;
+    let walLarge = false;
+    try {
+      walLarge = fs.statSync(`${cleanPath}-wal`).size >= WAL_CHECKPOINT_THRESHOLD_BYTES;
+    } catch { /* no wal file */ }
+    if (reset || totalChanges >= 100 || walLarge) {
+      checkpoint({ mode: "TRUNCATE", vacuumIfFreedBytes: AUTO_VACUUM_FREELIST_BYTES });
+    }
+    return true;
   };
 
   const clearUsageCache = (cacheKey = null) => {
@@ -283,8 +317,57 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
     }
   };
 
+  const pruneStaleUsageCaches = ({ keepKeys = [], staleAgeMs = 30 * 86400000, now = Date.now() } = {}) => {
+    if (!isOpen()) return { prunedKeys: [] };
+    const keep = new Set((Array.isArray(keepKeys) ? keepKeys : []).map((k) => String(k || "")).filter(Boolean));
+    const keyRows = db.prepare(`
+      SELECT DISTINCT cache_key FROM usage_kv
+      UNION SELECT DISTINCT cache_key FROM usage_files
+      UNION SELECT DISTINCT cache_key FROM usage_meta
+    `).all();
+    const countKv = db.prepare("SELECT COUNT(*) AS n FROM usage_kv WHERE cache_key = ?");
+    const getLastScan = db.prepare("SELECT value_json FROM usage_kv WHERE cache_key = ? AND k = 'lastScan'");
+    const prunedKeys = [];
+    for (const row of keyRows) {
+      const ck = String(row?.cache_key || "");
+      if (!ck || keep.has(ck)) continue;
+      const kvCount = Number(countKv.get(ck)?.n) || 0;
+      if (kvCount === 0) {
+        prunedKeys.push(ck);
+        continue;
+      }
+      const rawScan = getLastScan.get(ck)?.value_json;
+      let lastScan = 0;
+      if (rawScan !== undefined) {
+        try { lastScan = Number(JSON.parse(rawScan)) || 0; } catch { lastScan = 0; }
+      }
+      if (lastScan > 0 && now - lastScan > staleAgeMs) {
+        prunedKeys.push(ck);
+      }
+    }
+    if (!prunedKeys.length) return { prunedKeys };
+    const delFiles = db.prepare("DELETE FROM usage_files WHERE cache_key = ?");
+    const delMeta = db.prepare("DELETE FROM usage_meta WHERE cache_key = ?");
+    const delKv = db.prepare("DELETE FROM usage_kv WHERE cache_key = ?");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const ck of prunedKeys) {
+        delFiles.run(ck);
+        delMeta.run(ck);
+        delKv.run(ck);
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+    checkpoint({ mode: "TRUNCATE", vacuumIfFreedBytes: AUTO_VACUUM_FREELIST_BYTES });
+    return { prunedKeys };
+  };
+
   const close = () => {
     if (closed) return;
+    try { db?.exec("PRAGMA wal_checkpoint(TRUNCATE);"); } catch { /* ignore */ }
     closed = true;
     try { db?.close(); } catch { /* already closed */ }
     db = null;
@@ -298,6 +381,8 @@ export function openLocalStateDb(dbPath, { loadSqlite = loadNodeSqlite } = {}) {
     loadUsageCache,
     syncUsageCache,
     clearUsageCache,
+    pruneStaleUsageCaches,
+    checkpoint,
     close,
   };
 }

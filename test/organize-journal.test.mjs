@@ -353,3 +353,143 @@ test("journal ordering only reads tracked sessions when a custom order is on", a
   assert.equal(grouped.sessions.get("11111111-2222-3333-4444-555555555555").project, "alpha");
   assert.equal(grouped.projectFromLink("Projects/Alpha"), "alpha");
 });
+
+test("firstJournalLine skips layout markers and HTML/Obsidian comments, and Reading View mounts controls", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { firstJournalLine, renderJournalSortControls } = await loadPluginBundle(
+    "export { firstJournalLine, renderJournalSortControls } from './src/journal-sort-controls.js';",
+    {
+      extraStubs: {
+        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "./view-projects.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+
+  const layoutFirst = [
+    "---",
+    "journal: 每日",
+    "---",
+    "",
+    "<!-- agent-deck:layout:start -->",
+    "",
+    "---",
+    "<!-- agent-deck:section:done:heading -->",
+    "## 已完成",
+  ];
+  assert.equal(firstJournalLine(layoutFirst), 6);
+
+  const multiComment = [
+    "---",
+    "day: 2026-12-15",
+    "---",
+    "<!--",
+    "multi-line comment",
+    "-->",
+    "%%",
+    "obsidian comment",
+    "%%",
+    "%% single %%",
+    "- 第一条正文",
+  ];
+  assert.equal(firstJournalLine(multiComment), 10);
+
+  const frontmatterOnly = ["---", "day: 2026-12-15", "---", "", "<!-- only comment -->"];
+  assert.equal(firstJournalLine(frontmatterOnly), -1);
+
+  const makeEl = (tag = "div", opts = {}) => {
+    const attrs = new Map(Object.entries(opts.attr || {}));
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: opts.cls || "",
+      textContent: opts.text || "",
+      children: [],
+      attributes: attrs,
+      disabled: false,
+      value: "",
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      createEl(t, o) { const c = makeEl(t, o); node.children.push(c); return c; },
+      createDiv(o) { return node.createEl("div", o); },
+      createSpan(o) { return node.createEl("span", o); },
+      prepend(c) { node.children.unshift(c); },
+      after(c) { node.children.push(c); },
+      remove() { node.removed = true; },
+      empty() { node.children = []; },
+      querySelector(sel) {
+        const cls = sel.startsWith(".") ? sel.slice(1) : "";
+        const walk = (root) => {
+          for (const child of root.children) {
+            if (cls && String(child.className).split(/\s+/).includes(cls)) return child;
+            if (!cls && child.tagName?.toLowerCase() === sel.toLowerCase()) return child;
+            const nested = walk(child);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        return walk(node);
+      },
+    };
+    return node;
+  };
+
+  const fullText = layoutFirst.join("\n");
+  const file = { path: "日记/2026_12_15.md" };
+  const plugin = {
+    settings: { journalFolder: "日记", journalFormat: "YYYY_MM_DD", journalTaskOrder: "newest", journalGroupByProject: true },
+    store: { days: {} },
+    app: { vault: { getAbstractFileByPath: (p) => (p === file.path ? file : null) } },
+  };
+  const hrEl = makeEl("div");
+  const commentEl = makeEl("div");
+  renderJournalSortControls(commentEl, plugin, {
+    sourcePath: file.path,
+    getSectionInfo: () => ({ lineStart: 4, lineEnd: 4, text: fullText }),
+  });
+  assert.equal(commentEl.querySelector(".ad-journal-sort-controls"), null);
+
+  const cleanup = renderJournalSortControls(hrEl, plugin, {
+    sourcePath: file.path,
+    getSectionInfo: () => ({ lineStart: 6, lineEnd: 6, text: fullText }),
+  });
+  const bar = hrEl.querySelector(".ad-journal-sort-controls");
+  assert.ok(bar, "mounts on visible --- rule after layout:start");
+  const orderBtn = bar.querySelector(".ad-journal-sort__order");
+  const groupBtn = bar.querySelector(".ad-journal-sort__group");
+  assert.equal(orderBtn?.tagName, "BUTTON");
+  assert.equal(groupBtn?.tagName, "BUTTON");
+  assert.equal(orderBtn?.querySelector(".ad-journal-sort__label")?.textContent, "排序: 时间倒序");
+  assert.equal(groupBtn?.querySelector(".ad-journal-sort__label")?.textContent, "按项目分组");
+  orderBtn.onclick?.({ stopPropagation() {} });
+  cleanup?.();
+
+  const hiddenEl = makeEl("div");
+  plugin.settings.journalTopSortControls = false;
+  renderJournalSortControls(hiddenEl, plugin, {
+    sourcePath: file.path,
+    getSectionInfo: () => ({ lineStart: 6, lineEnd: 6, text: fullText }),
+  });
+  assert.equal(hiddenEl.querySelector(".ad-journal-sort-controls"), null, "respects journalTopSortControls=false");
+});
+
+test("entryOrderData ignores continuation aliases without -> and renderJournal honors keepIds", async () => {
+  const { entryOrderData } = await import("../src/journal-ordering.js");
+  const contBlock = "- 📎 续聊 [[2026_12_14#^agy-1|同步文件并审计联调交易系统]] · 01:01–02:17 · Antigravity";
+  const withoutPrefix = entryOrderData(contBlock, new Set(), { order: "newest", groupByProject: true, cutoffMin: 0 }, "sid1");
+  assert.equal(withoutPrefix.project, "");
+
+  const withPrefix = entryOrderData(
+    "- 📎 续聊 [[2026_12_14#^agy-2|Alpha -> 同步文件]] · 01:01–02:17 · Antigravity",
+    new Set(),
+    { order: "newest", groupByProject: true, cutoffMin: 0 },
+    "sid2",
+  );
+  assert.equal(withPrefix.project, "Alpha");
+
+  const doneBlock = [
+    "- DONE 🤖 09:00-09:10 **跨天源任务** ^ad-keep01",
+    "\t- 💬 第1轮：已保留锚点",
+  ].join("\n");
+  const rendered = renderJournal(planJournal(doneBlock, { keepIds: new Set(["ad-keep01"]) }));
+  assert.ok(rendered.includes("^ad-keep01"), "preserves keepIds on DONE block during re-order");
+});

@@ -162,44 +162,42 @@ function dispatchOsOpen(target, platform, execFileFn, cb) {
 export function openExternal(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
   if (!target) return false;
+  const fallbackOs = () => { try { dispatchOsOpen(target, platform, execFileFn, () => {}); return true; } catch { return false; } };
   try {
     if (typeof app?.hostBridge?.openExternal === "function") {
-      Promise.resolve(app.hostBridge.openExternal(target)).catch(() => {});
+      Promise.resolve(app.hostBridge.openExternal(target)).then((res) => { if (res === false) fallbackOs(); }, fallbackOs);
       return true;
     }
   } catch { /* fallback */ }
   try {
     const shell = getElectronModule()?.shell;
     if (shell && typeof shell.openExternal === "function") {
-      Promise.resolve(shell.openExternal(target)).catch(() => {});
+      Promise.resolve(shell.openExternal(target)).catch(fallbackOs);
       return true;
     }
   } catch { /* not electron */ }
-  try {
-    dispatchOsOpen(target, platform, execFileFn, () => {});
-    return true;
-  } catch {
-    return false;
-  }
+  return fallbackOs();
 }
 
 /**
  * Open an external URL or custom protocol deep link and resolve whether dispatch succeeded.
  */
-export function openExternalAsync(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
+export async function openExternalAsync(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
-  if (!target) return Promise.resolve(false);
+  if (!target) return false;
   try {
     if (typeof app?.hostBridge?.openExternal === "function") {
-      return Promise.resolve(app.hostBridge.openExternal(target)).then((res) => res !== false, () => false);
+      const res = await app.hostBridge.openExternal(target);
+      if (res !== false) return true;
     }
   } catch { /* fallback */ }
   try {
     const shell = getElectronModule()?.shell;
     if (shell && typeof shell.openExternal === "function") {
-      return Promise.resolve(shell.openExternal(target)).then(() => true, () => false);
+      await shell.openExternal(target);
+      return true;
     }
-  } catch { /* not electron */ }
+  } catch { /* fallback */ }
   return new Promise((resolve) => {
     try { dispatchOsOpen(target, platform, execFileFn, (err) => resolve(!err)); }
     catch { resolve(false); }

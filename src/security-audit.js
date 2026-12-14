@@ -7,8 +7,9 @@ import fs from "fs";
 import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
-import { stripWinLongPrefix } from "./platform.js";
+import { stripWinLongPrefix, toEpochMs } from "./platform.js";
 import { desktopQuery, desktopTime, hermesTime, quote } from "./adapters/sqlite-session-helpers.js";
+import { chatCutDataDir, indexIsolatedAcpTranscripts } from "./adapters/chatcut-sessions.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -224,28 +225,51 @@ export function isTempOrBuildNoise(risk, toolCall) {
   return false;
 }
 
+function unquoteArgs(args) {
+  if (!args || typeof args !== "object") return {};
+  const out = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (typeof v === "string" && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("{") && v.endsWith("}")) || (v.startsWith("[") && v.endsWith("]")))) {
+      try { out[k] = JSON.parse(v); continue; } catch { /* keep raw */ }
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 /**
  * Extract normalized tool calls `{ title, kind, rawInput, at }` from a JSONL transcript.
  */
 export function extractToolCallsFromJsonl(agent, source) {
   const calls = [];
   if (!source) return calls;
+  if (agent === "kimicode") return extractToolCallsFromKimiWire(source);
   for (const line of String(source).split("\n")) {
     if (!line || line[0] !== "{") continue;
     // Fast-path pre-filter before JSON.parse
     if (
-      (agent === "claude" || agent === "qoder" || agent === "qwenwork" || agent === "workbuddy") &&
+      (agent === "claude" || agent === "qoder" || agent === "qwenwork") &&
       !line.includes("tool_use")
     ) continue;
+    if (agent === "workbuddy" && !line.includes("tool_use") && !line.includes("function_call")) continue;
     if (agent === "codex" && !line.includes("function_call") && !line.includes("tool_call") && !line.includes("shell_call")) continue;
-    if (agent === "dsh" && !line.includes("tool/call")) continue;
+    if (agent === "dsh" && !line.includes("tool/call") && !line.includes("tool-call") && !line.includes("tool_use")) continue;
     if (agent === "cursor" && !line.includes("beforeShellExecution") && !line.includes("beforeMCPExecution") && !line.includes("preToolUse")) continue;
     if (agent === "trae" && !line.includes("PreToolUse")) continue;
     if (agent === "antigravity" && !line.includes("tool_calls")) continue;
+    if (
+      agent === "generic-jsonl" &&
+      !line.includes("toolCall") &&
+      !line.includes("tool_use") &&
+      !line.includes("preToolUse") &&
+      !line.includes("PreToolUse") &&
+      !line.includes("function_call") &&
+      !line.includes('"tool"')
+    ) continue;
 
     const d = parseJson(line);
     if (!d || typeof d !== "object") continue;
-    const at = typeof d.time === "number" ? d.time : typeof d.at === "number" ? d.at : Date.parse(d.timestamp || d.ts || d.created_at || "") || 0;
+    const at = typeof d.time === "number" ? d.time : typeof d.at === "number" ? d.at : toEpochMs(d.timestamp || d.ts || d.created_at || d.createdAt) || 0;
 
     if (agent === "claude" || agent === "qoder" || agent === "qwenwork") {
       if (d.type !== "assistant" || !Array.isArray(d.message?.content)) continue;
@@ -254,10 +278,15 @@ export function extractToolCallsFromJsonl(agent, source) {
         calls.push({ title: b.name || "tool", kind: inferToolKind(b.name), rawInput: toRawInput(b.input), at });
       }
     } else if (agent === "workbuddy") {
-      const content = Array.isArray(d.content) ? d.content : Array.isArray(d.message?.content) ? d.message.content : [];
-      for (const b of content) {
-        if (b?.type !== "tool_use") continue;
-        calls.push({ title: b.name || "tool", kind: inferToolKind(b.name), rawInput: toRawInput(b.input), at });
+      if (d.type === "function_call") {
+        const name = d.name || "tool";
+        calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(d.arguments ?? d.input), at });
+      } else {
+        const content = Array.isArray(d.content) ? d.content : Array.isArray(d.message?.content) ? d.message.content : [];
+        for (const b of content) {
+          if (b?.type !== "tool_use") continue;
+          calls.push({ title: b.name || "tool", kind: inferToolKind(b.name), rawInput: toRawInput(b.input), at });
+        }
       }
     } else if (agent === "codex") {
       if (d.type !== "response_item" || !d.payload) continue;
@@ -270,10 +299,18 @@ export function extractToolCallsFromJsonl(agent, source) {
         calls.push({ title: "local_shell_call", kind: "execute", rawInput: { command: String(cmd) }, at });
       }
     } else if (agent === "dsh") {
-      if (d.type !== "tool/call") continue;
-      const data = d.data || {};
-      const name = data.name || "tool";
-      calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(data.arguments ?? data.input), at });
+      if (d.type === "tool/call") {
+        const data = d.data || {};
+        const name = data.name || "tool";
+        calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(data.arguments ?? data.input), at });
+      } else if (d.type === "assistant/message") {
+        const content = Array.isArray(d.data?.message?.content) ? d.data.message.content : Array.isArray(d.data?.content) ? d.data.content : [];
+        for (const b of content) {
+          if (!b || (b.type !== "tool-call" && b.type !== "tool_use")) continue;
+          const name = b.name || "tool";
+          calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(b.arguments ?? b.input), at });
+        }
+      }
     } else if (agent === "cursor") {
       const ev = String(d.hook_event_name || d.event || "");
       if (ev === "beforeShellExecution") {
@@ -292,15 +329,168 @@ export function extractToolCallsFromJsonl(agent, source) {
       for (const tc of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
         if (!tc || typeof tc !== "object") continue;
         const name = tc.name || "tool";
-        const args = toRawInput(tc.args ?? tc.arguments ?? tc.input);
+        const args = unquoteArgs(toRawInput(tc.args ?? tc.arguments ?? tc.input));
+        const pathVal = args.path || args.Path || args.TargetFile || args.AbsolutePath || args.DirectoryPath || args.SearchPath || "";
         const normalized = {
           ...args,
           ...(args.CommandLine && !args.command ? { command: String(args.CommandLine) } : {}),
-          ...(args.Path && !args.path ? { path: String(args.Path) } : {}),
+          ...(pathVal && !args.path ? { path: String(pathVal) } : {}),
         };
         calls.push({ title: name, kind: inferToolKind(name), rawInput: normalized, at });
       }
+    } else if (agent === "generic-jsonl") {
+      const ev = String(d.event || d.hook_event_name || d.type || "").trim();
+      const rawRole = String(d.role || d.message?.role || "").trim().toLowerCase();
+      const blocks = Array.isArray(d.message?.content) ? d.message.content : (Array.isArray(d.content) ? d.content : []);
+      for (const b of blocks) {
+        if (!b || typeof b !== "object" || (b.type !== "toolCall" && b.type !== "tool_use")) continue;
+        const name = b.name || "tool";
+        calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(b.input ?? b.arguments ?? b.args), at });
+      }
+      const isSkipEv = /^(?:tool_result|toolresult|posttooluse|posttoolusefailure|function_call_result)$/i.test(ev) || rawRole === "tool" || rawRole === "toolresult" || rawRole === "tool_result";
+      const isCallEv = /^(?:pretooluse|tool_use|tool|function_call)$/i.test(ev) || (!blocks.length && Boolean(d.tool || d.tool_name));
+      if (!isSkipEv && isCallEv) {
+        const name = d.tool || d.tool_name || d.name || "tool";
+        const raw = d.input ?? d.tool_input ?? d.arguments ?? d.args ?? (d.command ? { command: d.command, cwd: d.cwd || "" } : null);
+        if (name || raw) calls.push({ title: String(name || "tool"), kind: inferToolKind(name), rawInput: toRawInput(raw), at });
+      }
     }
+  }
+  return calls;
+}
+
+/**
+ * Extract normalized tool calls from a Kimi Code (`wire.jsonl`) transcript.
+ */
+export function extractToolCallsFromKimiWire(source) {
+  const calls = [];
+  if (!source) return calls;
+  for (const rawLine of String(source).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line[0] !== "{") continue;
+    if (!line.includes("ToolCall") && !line.includes("tool.call")) continue;
+    const d = parseJson(line);
+    if (!d || typeof d !== "object") continue;
+    let msgType = d.type;
+    let payload = d;
+    if (!msgType && d.message && typeof d.message === "object" && typeof d.message.type === "string") {
+      msgType = d.message.type;
+      payload = d.message.payload && typeof d.message.payload === "object" ? d.message.payload : d.message;
+    } else if (!msgType && typeof d.event === "string") {
+      msgType = d.event;
+      payload = d;
+    }
+    const at = toEpochMs(d.time ?? d.timestamp ?? d.created_at ?? d.createdAt ?? payload.time ?? payload.timestamp) || 0;
+    const ev = msgType === "context.append_loop_event" ? payload.event : payload;
+    const evType = msgType === "context.append_loop_event" ? ev?.type : msgType;
+    if (evType === "ToolCall" && ev) {
+      const name = String(ev.function?.name || ev.name || "tool").trim() || "tool";
+      calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(ev.args ?? ev.function?.arguments ?? ev.arguments), at });
+    } else if (evType === "tool.call" && ev) {
+      const name = String(ev.name || "tool").trim() || "tool";
+      calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(ev.args ?? ev.arguments), at });
+    }
+  }
+  return calls;
+}
+
+/**
+ * Extract normalized tool calls from a Gemini CLI `.json` or `.jsonl` (`$patch`/`$rewindTo`) transcript.
+ */
+export function extractToolCallsFromGeminiSession(source, { isJsonl = false } = {}) {
+  const calls = [];
+  const trimmed = String(source || "").trim();
+  if (!trimmed) return calls;
+  let rawMessages = [];
+  if (!isJsonl && trimmed.startsWith("{") && !trimmed.includes("\n{")) {
+    const doc = parseJson(trimmed);
+    if (doc && typeof doc === "object" && Array.isArray(doc.messages)) rawMessages = doc.messages;
+  }
+  if (!rawMessages.length) {
+    const byId = new Map();
+    const order = [];
+    for (const rawLine of trimmed.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line[0] !== "{") continue;
+      const rec = parseJson(line);
+      if (!rec || typeof rec !== "object") continue;
+      if (typeof rec.$rewindTo === "string") {
+        const idx = order.indexOf(rec.$rewindTo);
+        if (idx !== -1) {
+          for (const rid of order.splice(idx)) byId.delete(rid);
+        }
+        continue;
+      }
+      if (rec.$patch && typeof rec.$patch === "object" && typeof rec.id === "string") {
+        const cur = byId.get(rec.id);
+        if (cur) Object.assign(cur, rec.$patch);
+        continue;
+      }
+      if (typeof rec.id === "string" && !rec.$set) {
+        if (!byId.has(rec.id)) order.push(rec.id);
+        byId.set(rec.id, { ...rec });
+      }
+    }
+    rawMessages = order.map((id) => byId.get(id)).filter(Boolean);
+  }
+  for (const m of rawMessages) {
+    if (!m || !Array.isArray(m.toolCalls)) continue;
+    const at = toEpochMs(m.timestamp) || 0;
+    for (const tc of m.toolCalls) {
+      if (!tc || typeof tc !== "object") continue;
+      const name = String(tc.name || tc.displayName || "tool").trim() || "tool";
+      calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(tc.args ?? tc.arguments ?? tc.input), at });
+    }
+  }
+  return calls;
+}
+
+/**
+ * Extract normalized tool calls from a ChatCut chat directory and its linked isolated ACP transcripts.
+ */
+export function extractToolCallsFromChatCutDir(chatDir, { acpTranscriptsBySid = null } = {}) {
+  const calls = [];
+  if (!chatDir || !fs.existsSync(chatDir)) return calls;
+  let names = [];
+  try { names = fs.readdirSync(chatDir).filter((f) => /^\d+\.json$/.test(f)).sort(); }
+  catch { return calls; }
+  const pushV1Block = (b) => {
+    if (!b || typeof b !== "object" || b.blockType !== "tool_call") return;
+    const name = String(b.toolName || b.name || "tool").trim() || "tool";
+    calls.push({ title: name, kind: inferToolKind(name), rawInput: toRawInput(b.input ?? b.arguments ?? b.args ?? b.toolInput), at: toEpochMs(b.createdAt) || 0 });
+  };
+  for (const name of names) {
+    let parsed = null;
+    try { parsed = JSON.parse(fs.readFileSync(path.join(chatDir, name), "utf8")); } catch { continue; }
+    if (!parsed || typeof parsed !== "object") continue;
+    if (Array.isArray(parsed)) { for (const b of parsed) pushV1Block(b); continue; }
+    if (parsed.block) pushV1Block(parsed.block);
+    else if (parsed.blockType === "tool_call") pushV1Block(parsed);
+    else if (Array.isArray(parsed.reply?.blocks)) {
+      const at = toEpochMs(parsed.workTiming?.completedAt || parsed.createdAt || parsed.workTiming?.startedAt) || 0;
+      for (const b of parsed.reply.blocks) {
+        if (!b || b.type !== "tool") continue;
+        const toolName = String(b.name || b.toolName || "tool").trim() || "tool";
+        calls.push({ title: toolName, kind: inferToolKind(toolName), rawInput: toRawInput(b.input ?? b.arguments ?? b.args ?? b.params), at });
+      }
+    }
+  }
+  if (acpTranscriptsBySid && acpTranscriptsBySid.size) {
+    const acpDir = path.join(chatDir, "session", "acp");
+    try {
+      const seenPaths = new Set();
+      for (const f of fs.readdirSync(acpDir).sort()) {
+        if (!f.endsWith(".json")) continue;
+        const data = parseJson(fs.readFileSync(path.join(acpDir, f), "utf8"));
+        const sid = typeof data?.sessionId === "string" ? data.sessionId.trim().toLowerCase() : "";
+        if (!sid) continue;
+        for (const tr of acpTranscriptsBySid.get(sid) || []) {
+          if (!tr?.path || seenPaths.has(tr.path)) continue;
+          seenPaths.add(tr.path);
+          try { calls.push(...extractToolCallsFromJsonl(tr.kind, fs.readFileSync(tr.path, "utf8"))); } catch { /* unreadable */ }
+        }
+      }
+    } catch { /* no acp dir */ }
   }
   return calls;
 }
@@ -313,7 +503,10 @@ export async function extractToolCallsFromDesktopDb(db, agent, sid) {
   if (!db || !sid || !fs.existsSync(db)) return calls;
   try {
     if (agent === "hermes") {
-      const rows = await desktopQuery(db, `SELECT tool_calls AS toolCalls, timestamp AS created FROM messages WHERE session_id=${quote(sid)} AND tool_calls IS NOT NULL AND tool_calls <> '' ORDER BY id`);
+      const cols = await desktopQuery(db, "PRAGMA table_info(messages)");
+      const hasActive = cols.some((c) => c.name === "active") && cols.some((c) => c.name === "compacted");
+      const activeClause = hasActive ? " AND (active=1 OR compacted=1)" : "";
+      const rows = await desktopQuery(db, `SELECT tool_calls AS toolCalls, timestamp AS created FROM messages WHERE session_id=${quote(sid)}${activeClause} AND tool_calls IS NOT NULL AND tool_calls <> '' ORDER BY id`);
       for (const r of rows) {
         const at = hermesTime(r.created);
         const arr = parseJson(r.toolCalls, []);
@@ -600,10 +793,19 @@ function fmtTime(ms) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const CLOUD_OR_ENCRYPTED_AGENTS = new Set(["doubaowork", "grokbot", "muse"]);
+const SQLITE_AUDIT_AGENTS = new Set(["cindy", "orca", "hermes", "minimax", "opencode", "qwenwork", "qoder", "t3code", "teleagent"]);
+const CUSTOM_JSONL_AGENT_MAP = {
+  "claude-jsonl": "claude",
+  "codex-jsonl": "codex",
+  "workbuddy-jsonl": "workbuddy",
+  "generic-jsonl": "generic-jsonl",
+};
+
 /**
  * Replay tool calls across sessions in `plugin.usage.files` over the last `days` days.
  */
-export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTempNoise = true, now = Date.now(), maxFindings = 200, allowlist = null } = {}) {
+export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTempNoise = true, now = Date.now(), maxFindings = 200, allowlist = null, chatCutDir = "" } = {}) {
   const cutoff = days > 0 ? now - days * 86400000 : 0;
   const onlyAgent = String(agent || "").trim();
   const vaultPath = resolveKernelContext(plugin).host?.app?.vault?.adapter?.basePath || resolveKernelContext(plugin).host?.vaultPath || "";
@@ -617,7 +819,18 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
   const findings = [];
   const byRisk = new Map();
   const byAgent = new Map();
+  const skippedAgents = new Map();
   const seenSession = new Set();
+  const seenSkipped = new Set();
+  let chatCutTranscripts = null;
+  const getChatCutTranscripts = () => {
+    if (chatCutTranscripts !== null) return chatCutTranscripts;
+    try {
+      const dir = chatCutDir || chatCutDataDir();
+      chatCutTranscripts = dir ? indexIsolatedAcpTranscripts(dir) : new Map();
+    } catch { chatCutTranscripts = new Map(); }
+    return chatCutTranscripts;
+  };
 
   let processed = 0;
   for (const fc of files) {
@@ -631,16 +844,37 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
     if (++processed % 20 === 0) await new Promise((r) => setImmediate(r));
 
     const sessKey = `${fc.agent}:${fc.sid}`;
+    if (CLOUD_OR_ENCRYPTED_AGENTS.has(fc.agent)) {
+      if (!seenSkipped.has(sessKey)) {
+        seenSkipped.add(sessKey);
+        skippedAgents.set(fc.agent, (skippedAgents.get(fc.agent) || 0) + 1);
+      }
+      continue;
+    }
     if (!seenSession.has(sessKey)) {
       seenSession.add(sessKey);
       scannedSessions++;
     }
 
+    const customFmt = AGENTS[fc.agent]?.customTrackingFormat || fc.customTrackingFormat || "";
     let calls = [];
     if (fc.path.includes("#")) {
-      const db = fc.path.slice(0, fc.path.lastIndexOf("#"));
-      if (["cindy", "orca", "hermes", "minimax", "opencode", "qwenwork", "qoder", "t3code", "teleagent"].includes(fc.agent)) {
-        calls = await extractToolCallsFromDesktopDb(db, fc.agent, fc.sid);
+      const basePath = fc.path.slice(0, fc.path.lastIndexOf("#"));
+      if (fc.agent === "gemini") {
+        try {
+          const text = await fs.promises.readFile(basePath, "utf8");
+          calls = extractToolCallsFromGeminiSession(text, { isJsonl: basePath.toLowerCase().endsWith(".jsonl") });
+        } catch { /* unreadable file */ }
+      } else if (fc.agent === "kimicode") {
+        if (basePath.toLowerCase().endsWith(".jsonl")) {
+          try {
+            calls = extractToolCallsFromKimiWire(await fs.promises.readFile(basePath, "utf8"));
+          } catch { /* unreadable file */ }
+        }
+      } else if (fc.agent === "chatcut") {
+        calls = extractToolCallsFromChatCutDir(basePath, { acpTranscriptsBySid: getChatCutTranscripts() });
+      } else if (customFmt === "opencode-sqlite" || SQLITE_AUDIT_AGENTS.has(fc.agent)) {
+        calls = await extractToolCallsFromDesktopDb(basePath, customFmt === "opencode-sqlite" ? "opencode" : fc.agent, fc.sid);
       }
     } else {
       try {
@@ -650,7 +884,8 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
           try { bytes = decompress(raw); }
           catch { bytes = fc.zOff ? decompress(raw.subarray(0, fc.zOff)) : null; }
         }
-        if (bytes) calls = extractToolCallsFromJsonl(fc.agent, Buffer.from(bytes).toString("utf8"));
+        const jsonlAgent = CUSTOM_JSONL_AGENT_MAP[customFmt] || fc.agent;
+        if (bytes) calls = extractToolCallsFromJsonl(jsonlAgent, Buffer.from(bytes).toString("utf8"));
       } catch { /* unreadable file */ }
     }
 
@@ -729,6 +964,7 @@ export async function runSecurityAudit(plugin, { days = 30, agent = "", ignoreTe
     findings: findings.slice(0, maxFindings),
     byRisk: Object.fromEntries([...byRisk.entries()].sort((a, b) => b[1] - a[1])),
     byAgent: Object.fromEntries([...byAgent.entries()].sort((a, b) => b[1] - a[1])),
+    skippedAgents: Object.fromEntries([...skippedAgents.entries()].sort((a, b) => b[1] - a[1])),
   };
 }
 
@@ -765,6 +1001,10 @@ export function renderSecurityAuditReport(result) {
   if (result.suppressedByAllowlist) extraParts.push(`${t("白名单已放行")}：${result.suppressedByAllowlist}`);
   if (result.suppressedNoise) extraParts.push(`${t("已降噪临时/构建目录")}：${result.suppressedNoise}`);
   const extraStr = extraParts.length ? ` · ${extraParts.join(" · ")}` : "";
+  const skippedEntries = Object.entries(result.skippedAgents || {});
+  const skippedLine = skippedEntries.length
+    ? `> ${t("未包含无本地工具调用明细的云端或加密客户端：{list}", { list: skippedEntries.map(([ag, cnt]) => `${AGENTS[ag]?.name || ag} (${cnt})`).join("、") })}`
+    : "";
   const lines = [
     ...fmLines,
     `# ${t("安全回放与审计报告")}`,
@@ -772,6 +1012,7 @@ export function renderSecurityAuditReport(result) {
     `> ${t("生成时间")}：${fmtTime(result.generatedAt)} · ${t("统计窗口")}：${t("最近 {n} 天", { n: result.days })} · ${t("已扫描会话")}：${result.scannedSessions} · ${t("回放工具调用")}：${result.totalToolCalls} · ${t("命中风险")}：${result.totalFindings}${extraStr}`,
     "",
     `> ${t("说明：本报告基于 security.js 规则离线回放历史工具调用，仅做只读审计与护栏演练，所有输出片段已自动脱敏。直接修改上方 frontmatter 的 allowlist 并重新运行审计命令，即可同步更新 ACP 实时护栏白名单。")}`,
+    ...(skippedLine ? ["", skippedLine] : []),
     "",
   ];
 

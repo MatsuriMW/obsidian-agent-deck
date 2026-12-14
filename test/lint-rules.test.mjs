@@ -222,13 +222,31 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
   // 8. Open-source hygiene check
   assert.equal(arch.checkOpenSourceHygiene({ "demo.js": 'const p = "/Users/chenchen/vault";' }).length, 1);
   assert.equal(arch.checkOpenSourceHygiene({ "ok.js": 'const p = "vault";' }).length, 0);
+  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const a = "开发者：马自立";' }).length, 0);
+  assert.equal(arch.checkOpenSourceHygiene({ "locales/zh-TW.js": '"开发者：马自立": "開發者：馬自立"' }).length, 0);
+  assert.equal(arch.checkOpenSourceHygiene({ "settings/record.js": 'const a = "马自立";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const v = "Documents/马自立";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const cmd = "vault=马自立";' }).length, 1);
+
+  // 9. Settings CSS unifies accent color on --ad-accent (no raw var(--interactive-accent))
+  const settingsCssFiles = ["settings.css", "settings-agents.css", "settings-tabs.css"];
+  for (const name of settingsCssFiles) {
+    const css = fs.readFileSync(path.join(ROOT_DIR, "src", "styles", "views", name), "utf8");
+    assert.equal(/var\(\s*--interactive-accent\b/.test(css), false, `${name} must use var(--ad-accent) instead of raw var(--interactive-accent)`);
+  }
+
+  // 10. Settings delegate target cards allow wrapping so long reason notes do not overflow horizontally
+  const settingsCss = fs.readFileSync(path.join(ROOT_DIR, "src", "styles", "views", "settings.css"), "utf8");
+  assert.match(settingsCss, /& \.ad-targetpick[\s\S]*?& \.ad-target[\s\S]*?white-space:\s*normal;/);
 });
 
 test("style entry lint allows imports and comments and rejects feature rules", () => {
   const entry = [
     "/*! Header with { braces } */",
     '@import "./base/tokens.css";',
+    '@import "./base/inline-note.css";',
     '@import url("./views/settings.css") layer(views) screen;',
+    '@import "./base/motion.css";',
     "/* .ad-sample { color: red; } */",
   ].join("\r\n");
   assert.deepEqual(arch.checkStyleEntry(entry), []);
@@ -240,6 +258,15 @@ test("style entry lint allows imports and comments and rejects feature rules", (
   ]) {
     assert.match(arch.checkStyleEntry(entry + "\n" + featureRule)[0], /src\/styles\/index\.css.*@import/);
   }
+
+  assert.match(
+    arch.checkStyleEntry('@import "./views/editor.css";\n@import "./base/inline-note.css";')[0],
+    /Style entry order guard/,
+  );
+  assert.match(
+    arch.checkStyleEntry('@import "./base/motion.css";\n@import "./views/editor.css";')[0],
+    /Style entry order guard/,
+  );
 });
 
 test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversized assets while allowing legacy GIFs", () => {

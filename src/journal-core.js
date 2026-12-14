@@ -477,6 +477,9 @@ export function flipToDone(raw, taskStatuses) {
 // 一行任务是不是已经做完：关键词（DONE / CANCELLED / FAILED）或复选框 [x] 都算。
 export const isDoneLine = (raw, taskStatuses) => DONE_KWS.includes(kwLine(raw, taskStatuses)?.kw || '');
 
+export const PAUSED_KWS = ["PAUSED", "SUSPENDED", "WAITING", "WAIT"];
+export const isPausedLine = (raw, taskStatuses) => PAUSED_KWS.includes(kwLine(raw, taskStatuses)?.kw || "");
+
 const STATUS_REWRITE_TOKEN_RE = /^(todo4AI|[A-Z][A-Z0-9_-]*|[a-z][a-z0-9_-]*)(?=\s|$)(\s+)?/;
 const BUILTIN_TASK_KW_SET = new Set(TASK_KWS.split("|"));
 
@@ -494,7 +497,7 @@ function tasksTypeForKeyword(keyword) {
   if (upper.startsWith("CANCEL")) return "CANCELLED";
   if (DONE_KWS.includes(upper)) return "DONE";
   if (["DOING", "NOW", "IN-PROGRESS", "DELEGATED"].includes(upper)) return "IN_PROGRESS";
-  if (["PAUSED", "SUSPENDED", "WAITING", "WAIT"].includes(upper)) return "ON_HOLD";
+  if (PAUSED_KWS.includes(upper)) return "ON_HOLD";
   if (OPEN_KWS.includes(upper)) return "TODO";
   return "";
 }
@@ -1038,7 +1041,7 @@ export function taskItems(text) {
     if (!k) continue;
     const st = DONE_KWS.includes(k.kw) ? "done"
       : /^(DOING|NOW|IN-PROGRESS)$/.test(k.kw) || AGENT_KW_RE.test(k.kw) ? "doing"
-      : /^(PAUSED|SUSPENDED|WAITING|WAIT)$/.test(k.kw) ? "paused" : "open";
+      : PAUSED_KWS.includes(k.kw) ? "paused" : "open";
     out.push({ line: i, kw: k.kw, body: k.body, key: workKey(k.body), auto: k.body.startsWith(AUTO_MARK.trim()), blockId: k.blockId || "", indent: width(lines[i]), state: st });
   }
   return out;

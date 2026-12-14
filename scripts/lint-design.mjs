@@ -23,7 +23,15 @@ export const AGENT_DECK_DESIGN_CONFIG = {
   gradientTextAllowFiles: new Set(["views/keyword.css"]),
   scopedRootRules: {
     "views/settings.css": ".ad-settings",
+    "views/settings-agents.css": ".ad-settings",
+    "views/settings-tabs.css": ".ad-settings",
+    "base/inline-note.css": ".ad-",
   },
+  forbidRootFiles: new Set([
+    "base/tokens.css",
+    "base/pills.css",
+    "base/inline-note.css",
+  ]),
   importantAllowFiles: new Set(["base/motion.css"]),
   importantCaps: {
     "views/keyword.css": 1, // prefers-reduced-motion override
@@ -417,9 +425,8 @@ const AT_GROUP_RE = /^@(?:media|container|supports|layer|document|scope)\b/i;
  * Verify that top-level rule blocks (including rules inside @media/@container/@supports)
  * in a scoped stylesheet include `requiredSelector` in every comma-separated selector.
  */
-export function checkScopedRootSelectors(source, requiredSelector, rel, suppressions, filePrefix = "src/styles/") {
+function scanTopLevelCssHeaders(source, onHeader) {
   const clean = stripCssCommentsPreserveLines(source);
-  const errors = [];
   const stack = [];
   let inString = null;
   let parenDepth = 0;
@@ -427,7 +434,7 @@ export function checkScopedRootSelectors(source, requiredSelector, rel, suppress
   let line = 1;
   let startLine = 1;
 
-  const isCheckingScope = () => stack.every((kind) => kind === "at-group");
+  const isTopScope = () => stack.every((kind) => kind === "at-group");
 
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
@@ -464,17 +471,7 @@ export function checkScopedRootSelectors(source, requiredSelector, rel, suppress
       if (header.startsWith("@")) {
         stack.push(AT_GROUP_RE.test(header) ? "at-group" : "at-leaf");
       } else {
-        if (isCheckingScope() && header) {
-          const set = suppressions?.get(startLine);
-          const suppressed = Boolean(set && (set.has("no-unscoped-settings-selector") || set.has("all")));
-          if (!suppressed) {
-            const selectors = splitTopLevelComma(header);
-            const bad = selectors.find((sel) => !sel.includes(requiredSelector));
-            if (bad) {
-              errors.push(`${filePrefix}${rel}:${startLine} [no-unscoped-settings-selector] Selector "${bad}" escapes "${requiredSelector}" scope.`);
-            }
-          }
-        }
+        if (isTopScope() && header) onHeader(header, startLine);
         stack.push("rule");
       }
       startLine = line;
@@ -494,6 +491,34 @@ export function checkScopedRootSelectors(source, requiredSelector, rel, suppress
     if (!buf.trim() && !/\s/.test(ch)) startLine = line;
     buf += ch;
   }
+}
+
+export function checkScopedRootSelectors(source, requiredSelector, rel, suppressions, filePrefix = "src/styles/") {
+  const errors = [];
+  const ruleId = requiredSelector === ".ad-settings" ? "no-unscoped-settings-selector" : "no-unscoped-selector";
+  scanTopLevelCssHeaders(source, (header, startLine) => {
+    const set = suppressions?.get(startLine);
+    if (set && (set.has(ruleId) || set.has("all"))) return;
+    const bad = splitTopLevelComma(header).find((sel) => !sel.includes(requiredSelector));
+    if (bad) {
+      errors.push(`${filePrefix}${rel}:${startLine} [${ruleId}] Selector "${bad}" escapes "${requiredSelector}" scope.`);
+    }
+  });
+  return errors;
+}
+
+const GLOBAL_ROOT_RE = /(?:^|[\s,+~>(]):root(?=$|[\s.:#[,)>+~])/i;
+
+export function checkNoGlobalRootSelectors(source, rel, suppressions, filePrefix = "src/styles/") {
+  const errors = [];
+  scanTopLevelCssHeaders(source, (header, startLine) => {
+    const set = suppressions?.get(startLine);
+    if (set && (set.has("no-global-root-pollution") || set.has("all"))) return;
+    const bad = splitTopLevelComma(header).find((sel) => GLOBAL_ROOT_RE.test(sel));
+    if (bad) {
+      errors.push(`${filePrefix}${rel}:${startLine} [no-global-root-pollution] Selector "${bad}" must not target :root; scope tokens to Agent Deck containers.`);
+    }
+  });
   return errors;
 }
 
@@ -529,6 +554,9 @@ export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CO
     const requiredRoot = config.scopedRootRules?.[rel];
     if (requiredRoot) {
       errors.push(...checkScopedRootSelectors(source, requiredRoot, rel, suppressions, filePrefix));
+    }
+    if (config.forbidRootFiles?.has(rel)) {
+      errors.push(...checkNoGlobalRootSelectors(source, rel, suppressions, filePrefix));
     }
 
     const decls = extractCssDeclarations(source);

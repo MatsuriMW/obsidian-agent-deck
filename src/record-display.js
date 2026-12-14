@@ -8,7 +8,7 @@ import {
   aiRecordGroups, recordRuns, adBlockIdRanges, layoutMarkerRanges, hiddenBlockId, redirectHiddenTailTransaction,
   recordIsOpen, recordStartsOpen, visibleRecords, visibleTableEntries, RECORD_VIEWS, RECORD_MARKER_BODY_RE, DONE_SUBAGENT_BODY_RE,
   defaultRecordViewMode, recordViewMode, recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
-  buildTableModel, buildGroupTableRows, tokenizeInlineMarkdown, isBriefRecord, isPinnedLine,
+  buildTableModel, buildGroupTableRows, parentTaskTitle, tokenizeInlineMarkdown, isBriefRecord, isPinnedLine,
   trackedBlockIds, blockSessionMap, formatTimelineAt, formatTimelineFull,
 } from "./ai-records.js";
 import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE, width } from "./journal.js";
@@ -56,37 +56,36 @@ function rememberView(plugin, key, viewMode, stableKey = "") {
 
 const trackedIds = (plugin) => trackedBlockIds(plugin);
 
-function buttonLabel(open, mode, summary) {
-  if (open) return t("收起");
-  return summary || LIMITED.has(mode) ? t("更多") : t("记录");
-}
-
-function recordControl(doc, count, open, mode, summary = false) {
-  const el = doc.createElement("button");
-  el.className = "ad-records-toggle";
+function syncRecordControl(el, count, open, mode) {
   el.dataset.open = String(open);
-  const arrow = el.appendChild(doc.createElement("span"));
-  arrow.className = "ad-records-chevron";
-  arrow.textContent = !open && LIMITED.has(mode) ? "⋯" : "›";
-  arrow.setAttribute("aria-hidden", "true");
-  const label = el.appendChild(doc.createElement("span"));
-  label.textContent = buttonLabel(open, mode, summary);
-  const badge = el.appendChild(doc.createElement("span"));
-  badge.className = "ad-records-count";
-  badge.textContent = String(count);
+  const arrow = el._chevron || el.querySelector?.(".ad-records-chevron");
+  if (arrow) arrow.textContent = !open && LIMITED.has(mode) ? "⋯" : "›";
   const title = open ? t("折叠 {n} 条 AI 记录", { n: count }) : t("展开 {n} 条 AI 记录", { n: count });
   el.title = title;
   el.setAttribute("aria-label", title);
-  el.type = "button";
   el.setAttribute("aria-expanded", String(open));
+}
+
+function recordControl(doc, count, open, mode) {
+  const el = doc.createElement("button");
+  el.className = "ad-records-toggle";
+  el.type = "button";
+  const arrow = el.appendChild(doc.createElement("span"));
+  arrow.className = "ad-records-chevron";
+  arrow.setAttribute("aria-hidden", "true");
+  el._chevron = arrow;
+  const badge = el.appendChild(doc.createElement("span"));
+  badge.className = "ad-records-count";
+  badge.textContent = String(count);
+  syncRecordControl(el, count, open, mode);
   return el;
 }
 
 class RecordsToggle extends WidgetType {
-  constructor(key, count, open, mode, summary = false) { super(); Object.assign(this, { key, count, open, mode, summary }); }
-  eq(other) { return other.key === this.key && other.count === this.count && other.open === this.open && other.mode === this.mode && other.summary === this.summary; }
+  constructor(key, count, open, mode) { super(); Object.assign(this, { key, count, open, mode }); }
+  eq(other) { return other.key === this.key && other.count === this.count && other.open === this.open && other.mode === this.mode; }
   toDOM(view) {
-    const el = recordControl(view.dom.ownerDocument, this.count, this.open, this.mode, this.summary);
+    const el = recordControl(view.dom.ownerDocument, this.count, this.open, this.mode);
     el.onclick = (e) => {
       e.preventDefault(); e.stopPropagation();
       view.dispatch({ effects: toggleRecords.of(this.key), selection: { anchor: view.state.doc.lineAt(view.posAtDOM(el)).from } });
@@ -201,8 +200,9 @@ class ViewToggleWidget extends WidgetType {
     btn.type = "button";
     btn.className = "ad-view-toggle";
     btn.dataset.view = this.viewMode;
-    btn.title = t("切换 AI 记录展示形式");
-    btn.setAttribute("aria-label", t("切换 AI 记录展示形式"));
+    const tip = `${t("切换 AI 记录展示形式")} · ${recordViewLabel(this.viewMode)}`;
+    btn.title = tip;
+    btn.setAttribute("aria-label", tip);
     btn.setAttribute("aria-haspopup", "menu");
 
     const ico = btn.appendChild(doc.createElement("span"));
@@ -210,15 +210,6 @@ class ViewToggleWidget extends WidgetType {
     ico.setAttribute("aria-hidden", "true");
     if (resolveKernelContext(this.plugin).delegation.setRecordViewIcon) resolveKernelContext(this.plugin).delegation.setRecordViewIcon(ico, this.viewMode);
     else renderFallbackViewIcon(doc, ico, this.viewMode);
-
-    const label = btn.appendChild(doc.createElement("span"));
-    label.className = "ad-view-toggle__label";
-    label.textContent = recordViewLabel(this.viewMode);
-
-    const chev = btn.appendChild(doc.createElement("span"));
-    chev.className = "ad-view-toggle__chev";
-    chev.textContent = "▾";
-    chev.setAttribute("aria-hidden", "true");
 
     btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     btn.addEventListener("click", (e) => {
@@ -271,8 +262,9 @@ class RecordViewWidget extends WidgetType {
     this.readOnly = Boolean(options.readOnly);
     this.onExpand = typeof options.onExpand === "function" ? options.onExpand : null;
     this.indentDepth = Math.max(1, Number(options.indentDepth) || 1);
-    this.model = buildTableModel(rows);
-    this.sig = `${viewMode}|${key}|${open}|${mode}|${totalCount}|${this.indentDepth}|${rows.map((r) => `${r.line}:${r.startedAt || 0}:${r.sig}`).join("\n")}`;
+    this.parentTitle = String(options.parentTitle || "");
+    this.model = buildTableModel(rows, { parentTitle: this.parentTitle });
+    this.sig = `${viewMode}|${key}|${open}|${mode}|${totalCount}|${this.indentDepth}|${this.parentTitle}|${rows.map((r) => `${r.line}:${r.startedAt || 0}:${r.sig}`).join("\n")}`;
   }
   eq(other) { return other.sig === this.sig && other.sourcePath === this.sourcePath; }
   jumpTo(view, line) {
@@ -375,16 +367,19 @@ class RecordViewWidget extends WidgetType {
     });
   }
   renderTable(doc, view, wrap, { rows, hasPromptCol }) {
+    const compactSingle = rows.length === 1;
     const table = wrap.appendChild(doc.createElement("table"));
-    table.className = "ad-record-table";
-    const thead = table.appendChild(doc.createElement("thead"));
-    const headRow = thead.appendChild(doc.createElement("tr"));
-    const cols = hasPromptCol
-      ? [t("轮次"), t("任务 / 提问"), t("结论 / 回复")]
-      : [t("轮次"), t("结论 / 回复")];
-    for (const col of cols) {
-      const th = headRow.appendChild(doc.createElement("th"));
-      th.textContent = col;
+    table.className = compactSingle ? "ad-record-table ad-record-table--compact" : "ad-record-table";
+    if (!compactSingle) {
+      const thead = table.appendChild(doc.createElement("thead"));
+      const headRow = thead.appendChild(doc.createElement("tr"));
+      const cols = hasPromptCol
+        ? ["#", t("提问"), t("结论")]
+        : ["#", t("结论")];
+      for (const col of cols) {
+        const th = headRow.appendChild(doc.createElement("th"));
+        th.textContent = col;
+      }
     }
     const tbody = table.appendChild(doc.createElement("tbody"));
     for (const row of rows) {
@@ -399,9 +394,26 @@ class RecordViewWidget extends WidgetType {
       if (row.type === "span") {
         const tdSpan = tr.appendChild(doc.createElement("td"));
         tdSpan.className = "ad-rt-span";
-        tdSpan.colSpan = hasPromptCol ? 2 : 1;
+        if (!compactSingle) tdSpan.colSpan = hasPromptCol ? 2 : 1;
         this.appendInline(doc, tdSpan, row.conclusion);
         this.appendChildren(doc, view, tdSpan, row.children);
+      } else if (compactSingle) {
+        const tdBody = tr.appendChild(doc.createElement("td"));
+        tdBody.className = "ad-rt-compact-body";
+        if (hasPromptCol && (row.prompt || row.promptStep)) {
+          const promptWrap = tdBody.appendChild(doc.createElement("div"));
+          promptWrap.className = "ad-rt-compact-prompt";
+          if (row.promptStep) this.appendStepTag(doc, promptWrap, row);
+          if (row.prompt) {
+            const qTag = promptWrap.appendChild(doc.createElement("span"));
+            qTag.className = "ad-rt-q-tag";
+            qTag.setAttribute("aria-hidden", "true");
+            qTag.textContent = t("问");
+            this.appendInline(doc, promptWrap, row.prompt, "ad-rt-compact-prompt-text");
+          }
+          this.bindJump(promptWrap, view, row.promptLine ?? row.line);
+        }
+        this.appendConclusionAndChildren(doc, view, tdBody, row, "ad-rt-compact-conclusion");
       } else {
         if (hasPromptCol) {
           const tdPrompt = tr.appendChild(doc.createElement("td"));
@@ -605,12 +617,12 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
           blockMap: viewMode === "timeline" ? (sidsByBlock ||= blockSessionMap(plugin)) : null,
           agentNames,
         });
-        const summaryCount = tableAll.filter((e) => /💬\s+累计总结[：:]/.test(lines[e.line])).length;
-        ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, tableAll.length, open, mode, summaryCount > 0), side: 2 }).range(doc.line(group.line + 1).to));
+        ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, tableAll.length, open, mode), side: 2 }).range(doc.line(group.line + 1).to));
         ranges.push(Decoration.widget({ widget: new ViewToggleWidget(plugin, group.key, group.line, viewMode), side: 3 }).range(doc.line(group.line + 1).to));
         ranges.push(Decoration.widget({
           widget: new RecordViewWidget(plugin, viewMode, group.key, group.line, rows, tableAll.length, open, mode, sourcePath, {
             indentDepth: recordIndentDepth(lines, group),
+            parentTitle: parentTaskTitle(lines[group.line]),
           }),
           block: true,
           side: 1,
@@ -626,8 +638,7 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
       const outlineEntries = tableAll.length ? tableAll : available.map((n) => ({ line: n, lineNumbers: group.recordSubtrees?.[n] || [n] }));
       const visibleEntries = open ? outlineEntries : visibleTableEntries(group, lines, mode, false, duplicate);
       if (outlineEntries.length) {
-        const summaryCount = outlineEntries.filter((e) => /💬\s+累计总结[：:]/.test(lines[e.line])).length;
-        ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, outlineEntries.length, open, mode, summaryCount > 0), side: 2 }).range(doc.line(group.line + 1).to));
+        ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, outlineEntries.length, open, mode), side: 2 }).range(doc.line(group.line + 1).to));
       }
       if (isTopLevel) ranges.push(Decoration.widget({ widget: new ViewToggleWidget(plugin, group.key, group.line, viewMode), side: 3 }).range(doc.line(group.line + 1).to));
       const recordSet = new Set(group.records);
@@ -867,11 +878,10 @@ export function renderAIRecords(el, plugin, ctx) {
 
     if (viewMode !== "outline" && srcGroup) {
       list.dataset.adRecords = "true";
-      const summaryCount = tableAll.filter((e) => /💬\s+累计总结[：:]/.test(srcLines[e.line])).length;
       const startsOpen = recordStartsOpen(mode, srcGroup);
       let open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, srcGroup);
       const doc = list.ownerDocument;
-      const button = recordControl(doc, tableAll.length, open, mode, summaryCount > 0);
+      const button = recordControl(doc, tableAll.length, open, mode);
       const hiddenEntryLines = new Set((srcGroup.tableEntries || []).map((e) => e.line));
       const hiddenLis = [];
       const directLis = [...list.children].filter((c) => c.nodeName === "LI");
@@ -901,6 +911,7 @@ export function renderAIRecords(el, plugin, ctx) {
         const widget = new RecordViewWidget(plugin, viewMode, srcGroup.key, srcGroup.line, rows, tableAll.length, open, mode, ctx?.sourcePath || "", {
           readOnly: true,
           indentDepth: recordIndentDepth(srcLines, srcGroup),
+          parentTitle: parentTaskTitle(srcLines[srcGroup.line]),
           onExpand: () => {
             open = true;
             rememberOpen(plugin, srcGroup.key, true, startsOpen, srcGroup.stableKey);
@@ -909,12 +920,7 @@ export function renderAIRecords(el, plugin, ctx) {
         });
         const nextDom = widget.toDOM({ dom: { ownerDocument: doc } });
         viewHost.replaceChildren(nextDom);
-        button.querySelector("span:nth-child(2)").textContent = buttonLabel(open, mode, summaryCount > 0);
-        button.dataset.open = String(open);
-        const title = open ? t("折叠 {n} 条 AI 记录", { n: tableAll.length }) : t("展开 {n} 条 AI 记录", { n: tableAll.length });
-        button.title = title;
-        button.setAttribute("aria-label", title);
-        button.setAttribute("aria-expanded", String(open));
+        syncRecordControl(button, tableAll.length, open, mode);
       };
       button.onclick = () => {
         open = !open;
@@ -959,7 +965,7 @@ export function renderAIRecords(el, plugin, ctx) {
     const group = { key, records: records.map((_, i) => i), summaries: summaries.map((li) => records.indexOf(li)), state: done ? "done" : "doing" };
     const startsOpen = recordStartsOpen(mode, group);
     let open = recordIsOpen(resolveKernelContext(plugin).host.settings, mode, group);
-    const button = recordControl(list.ownerDocument, records.length, open, mode, summaries.length > 0);
+    const button = recordControl(list.ownerDocument, records.length, open, mode);
     const update = () => {
       const kept = open ? group.records : visibleRecords(group, texts, mode, pinnedSet);
       for (const [i, li] of records.entries()) {
@@ -971,12 +977,7 @@ export function renderAIRecords(el, plugin, ctx) {
         li.classList.toggle("ad-record-brief-clamped", !open && isBriefRecord(texts[i]));
         li.classList.toggle("ad-record-multiline-clamped", !open && kept.includes(i) && multi);
       }
-      button.querySelector("span:nth-child(2)").textContent = buttonLabel(open, mode, summaries.length > 0);
-      button.dataset.open = String(open);
-      const title = open ? t("折叠 {n} 条 AI 记录", { n: records.length }) : t("展开 {n} 条 AI 记录", { n: records.length });
-      button.title = title;
-      button.setAttribute("aria-label", title);
-      button.setAttribute("aria-expanded", String(open));
+      syncRecordControl(button, records.length, open, mode);
     };
     // 阅读视图的条目也不放行内 📌：右键菜单里既有 Pin 也有委派。
     const menuAbort = new AbortController();

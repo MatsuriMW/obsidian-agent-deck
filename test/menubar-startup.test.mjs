@@ -18,7 +18,15 @@ function fixture(settings = {}) {
   const calls = { saved: 0, launched: 0, switched: [] };
   const p = { settings, settingTab: { mbSwitch: { setOn: value => calls.switched.push(value) } }, saveSettings: async () => calls.saved++, notice() {} };
   const bridge = new MenuBarBridge(p);
-  bridge.dir = path.join(root, Math.random().toString(36)); bridge.binPath = path.join(bridge.dir, 'helper'); bridge.hashPath = path.join(bridge.dir, 'hash');
+  const id = Math.random().toString(36).slice(2, 8);
+  bridge.dir = path.join(root, id);
+  bridge.binPath = path.join(bridge.dir, 'helper');
+  bridge.hashPath = path.join(bridge.dir, 'hash');
+  bridge.cmdDir = path.join(bridge.dir, 'cmds');
+  bridge.pidPath = path.join(bridge.dir, 'menubar.pid');
+  bridge.statePath = path.join(bridge.dir, 'menubar.json');
+  bridge.sockPath = path.join(root, `${id}.sock`);
+  bridge.ipc.sockPath = bridge.sockPath;
   bridge.writeAgentIcons = () => {}; bridge.compile = async () => {}; bridge.launch = () => calls.launched++; bridge.update = () => {};
   bridge.show = () => assert.fail('first compilation must not open the panel');
   return { p, bridge, calls };
@@ -31,7 +39,7 @@ test('first successful compilation persists enabled state, updates the switch an
     assert.equal(f.calls.saved, 1);
     assert.equal(f.calls.switched.at(-1), true);
     assert.equal(f.calls.launched, 1);
-  } finally { clearInterval(f.bridge.timer); }
+  } finally { clearInterval(f.bridge.timer); f.bridge.ipc?.stop(); }
 });
 test('explicitly disabled state and disabling during compilation never get overridden', async () => {
   const off = fixture({ showMenuBar: false }); await off.bridge.start(); assert.equal(off.calls.launched, 0);

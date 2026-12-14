@@ -223,6 +223,23 @@ test("settings scope guard enforces .ad-settings root across top-level and @cont
   assert.ok(errs.some((e) => e.includes(".ad-unscoped-btn")));
 });
 
+test(":root pollution guard and base/inline-note.css scope guard allow scoped selectors and block global leaks", () => {
+  const clean = checkCssDesignRules({
+    "base/tokens.css": ".ad-view { --ad-accent: #746d94; }\n",
+    "base/pills.css": ":is(.ad-view, .ad-pill) { --ad-pill-radius: 999px; }\n",
+    "base/inline-note.css": ":is(.ad-pill, .ad-cont-badge) { --ad-inline-focus: var(--ad-board-accent, #5e636c); }\n.markdown-source-view.mod-cm6 .ad-view-toggle { opacity: .45; }\n",
+  });
+  assert.deepEqual(clean, []);
+
+  const leaks = checkCssDesignRules({
+    "base/tokens.css": ":root { --ad-accent: #746d94; }\n",
+    "base/pills.css": ":root { --ad-pill-radius: 999px; }\n",
+    "base/inline-note.css": ":root { --ad-inline-focus: #5e636c; }\nspan { opacity: .5; }\n",
+  });
+  assert.equal(leaks.filter((e) => e.includes("[no-global-root-pollution]")).length, 3);
+  assert.ok(leaks.some((e) => e.includes("[no-unscoped-selector]") && e.includes('Selector "span"')));
+});
+
 test("E2E CLI: spawns lint-design.mjs against real repo and clean/mutated temp workspaces", () => {
   const realCli = spawnSync(process.execPath, [SCRIPT_PATH], { cwd: ROOT_DIR, encoding: "utf8" });
   assert.equal(realCli.status, 0, realCli.stderr);

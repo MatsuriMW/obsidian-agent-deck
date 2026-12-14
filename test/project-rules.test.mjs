@@ -328,3 +328,50 @@ test("normalizeProjectRefs, pickNativeFile, and ProjectMetaModal support 4-sourc
     fs.rmSync(extDir, { recursive: true, force: true });
   }
 });
+
+test("ProjectMetaModal renders collapsed Advanced options with symlink action only when onProjectRoute is provided", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-projmeta-adv-"));
+  try {
+    const app = { vault: { getMarkdownFiles: () => [] }, metadataCache: {} };
+    const plugin = { settings: { ui: { sidebarProjects: { details: {} } } } };
+    const calls = [];
+
+    const withRoute = new ProjectMetaModal(app, plugin, {
+      title: "With Route",
+      cwd: dir,
+      detail: {},
+      onProjectRoute: () => calls.push("routed"),
+      onSave: () => {},
+    });
+    withRoute.contentEl = element();
+    withRoute.onOpen();
+
+    const adv = withRoute.contentEl.findAll((el) => el.tagName === "DETAILS" && el.classList.contains("ad-projmeta__advanced"))[0];
+    assert.ok(adv, "advanced <details> renders when onProjectRoute is supplied");
+    assert.equal(adv.getAttribute("open"), undefined, "advanced <details> starts collapsed");
+    const summary = adv.findAll((el) => el.tagName === "SUMMARY")[0];
+    assert.equal(summary?.textContent, "Advanced options");
+    const btn = adv.findAll((el) => el.tagName === "BUTTON" && el.classList.contains("ad-projmeta__advbtn"))[0];
+    assert.ok(btn, "symlink action button renders inside collapsed details");
+    assert.equal(btn.all().some((el) => el.textContent.includes("Project note symlink")), true);
+    btn.onclick();
+    assert.deepEqual(calls, ["routed"]);
+
+    const withoutRoute = new ProjectMetaModal(app, plugin, {
+      title: "Without Route",
+      cwd: dir,
+      detail: {},
+      onSave: () => {},
+    });
+    withoutRoute.contentEl = element();
+    withoutRoute.onOpen();
+    assert.equal(
+      withoutRoute.contentEl.findAll((el) => el.classList.contains("ad-projmeta__advanced")).length,
+      0,
+      "advanced <details> omitted when onProjectRoute is absent",
+    );
+  } finally {
+    invalidateProjectRuleCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

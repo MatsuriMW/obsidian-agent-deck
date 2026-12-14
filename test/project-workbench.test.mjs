@@ -290,7 +290,7 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
       pngLoader: "dataurl",
       obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
       extraStubs: {
-        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
         "./lattice.js": "export function lattice(){};",
         "./editor.js": 'export const SESSION_MIME="test";',
       },

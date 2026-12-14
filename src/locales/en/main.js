@@ -805,4 +805,5 @@ export default {
   "可共享 {shareable} · 已共享 {shared}": "Shareable {shareable} · Shared {shared}",
   "撤销该项目共享": "Revoke project sharing",
   "设为共享并发布": "Share & publish",
+  "未包含无本地工具调用明细的云端或加密客户端：{list}": "Cloud/encrypted clients without local tool-call logs were skipped: {list}",
 };

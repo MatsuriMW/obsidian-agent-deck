@@ -16,6 +16,7 @@
 @import "./base/surfaces.css";
 @import "./base/icons.css";
 @import "./base/controls.css";
+@import "./base/inline-note.css";
 
 /* 2. 视图层（按宿主容器划定模块边界） */
 @import "./views/dashboard.css";
@@ -29,6 +30,8 @@
 @import "./views/project-board-cards.css";
 @import "./views/project-board-focus.css";
 @import "./views/settings.css";
+@import "./views/settings-agents.css";
+@import "./views/settings-tabs.css";
 @import "./views/modals.css";
 @import "./views/conversation.css";
 @import "./views/workbench.css";

@@ -220,7 +220,7 @@ test("Showcase §4 bilingual Q&A parses cleanly and backticked example links are
 });
 
 test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real assets, and locale UI accuracy", () => {
-  const CDN_PREFIX = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/";
+  const CDN_PREFIX = "https://matsuri.site/images/agent-deck-guide/";
   const ASSET_SOURCE_MAP = {
     "sidebar-project-task-board.webp": "assets/shadow/sidebar-project-task-board.webp",
     "project-task-board-overview.webp": "assets/shadow/project-task-board-overview.webp",
@@ -259,10 +259,11 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     }
 
     assert.equal(md.includes("raw.githubusercontent.com"), false, `${lang} showcase must not use raw.githubusercontent.com`);
+    assert.equal(md.includes("cdn.jsdelivr.net"), false, `${lang} showcase must not use cdn.jsdelivr.net`);
     const imgMatches = [...md.matchAll(/!\[[^\]]*\]\((https:\/\/[^)]+)\)/g)];
     assert.ok(imgMatches.length >= 6, `${lang} showcase contains expected visual assets`);
     for (const m of imgMatches) {
-      assert.ok(m[1].startsWith(CDN_PREFIX) && m[1].endsWith(".webp"), `${lang} image URL uses jsDelivr WebP CDN: ${m[1]}`);
+      assert.ok(m[1].startsWith(CDN_PREFIX) && m[1].endsWith(".webp"), `${lang} image URL uses matsuri.site WebP host: ${m[1]}`);
       const name = m[1].slice(CDN_PREFIX.length).split("?")[0];
       const rel = ASSET_SOURCE_MAP[name];
       assert.ok(rel && fs.existsSync(path.join(root, rel)), `${lang} image source asset exists in repo: ${name} -> ${rel}`);

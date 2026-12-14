@@ -10,6 +10,7 @@ import { syncCustomTrackingRegistry } from "./custom-tracking.js";
 import { openLocalStateDb } from "./local-state-db.js";
 import {
   loadUsageCacheSqlite,
+  maybeCompactSettledUsage,
   packFile,
   saveUsageCacheSqlite,
   usageCacheKey,
@@ -57,6 +58,7 @@ function serializeMetaMaps(usage, sentAuxStamps = null) {
 export function computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxStamps = null, prepacked = null } = {}) {
   const nextFiles = new Map();
   const upsertedFiles = [];
+  const fileStamps = [];
   for (const [filePath, fc] of usage.files.entries()) {
     const cached = prepacked?.files?.get(filePath);
     const packed = cached ? cached.packed : packFile(fc);
@@ -64,6 +66,7 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxS
     nextFiles.set(filePath, digest);
     if (sentFileStamps.get(filePath) !== digest) {
       upsertedFiles.push(packed);
+      fileStamps.push([filePath, digest]);
     }
   }
   const deletedFiles = [];
@@ -75,12 +78,14 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxS
 
   const nextMeta = new Map();
   const upsertedMeta = [];
+  const metaStamps = [];
   for (const [sid, m] of usage.meta.entries()) {
     const cached = prepacked?.meta?.get(sid);
     const digest = cached ? cached.digest : compactStringDigest(JSON.stringify(m));
     nextMeta.set(sid, digest);
     if (sentMetaJson.get(sid) !== digest) {
       upsertedMeta.push([sid, m]);
+      metaStamps.push([sid, digest]);
     }
   }
   const deletedMeta = [];
@@ -95,6 +100,8 @@ export function computeScanDelta(usage, sentFileStamps, sentMetaJson, { sentAuxS
     deletedFiles,
     upsertedMeta,
     deletedMeta,
+    fileStamps,
+    metaStamps,
     ...serializeMetaMaps(usage, sentAuxStamps),
   };
 }
@@ -141,6 +148,8 @@ if (parentPort) {
         scanOpts = {},
         dbPath = "",
         cutoffChanged = false,
+        seedFileStamps = null,
+        seedMetaStamps = null,
       } = msg.payload || {};
 
       const forceReset = Boolean(scanOpts?.force || cutoffChanged);
@@ -160,6 +169,18 @@ if (parentPort) {
           }
           try { stateDb?.close?.(); } catch { /* ignore */ }
           stateDb = null;
+        }
+        if (!forceReset) {
+          if (Array.isArray(seedFileStamps)) {
+            for (const [p, digest] of seedFileStamps) {
+              if (p) sentFileStamps.set(p, digest);
+            }
+          }
+          if (Array.isArray(seedMetaStamps)) {
+            for (const [sid, digest] of seedMetaStamps) {
+              if (sid) sentMetaJson.set(sid, digest);
+            }
+          }
         }
       } else {
         usage.cfg = cfg;
@@ -184,6 +205,7 @@ if (parentPort) {
         } };
       }
       const touched = await usage.scan(effectiveScanOpts);
+      if (maybeCompactSettledUsage(usage).changed) usage.dirty = true;
       let persistedInWorker = false;
       const packedOut = { files: null, meta: null };
       if (dbPath && usage.dirty) {

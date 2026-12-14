@@ -8,6 +8,43 @@ import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "../host
 import { t, currentLanguage, listCustomLocales } from "../i18n.js";
 import { getAvailableUpdate } from "../update-check.js";
 import { resolveKernelContext } from "../kernel/resolve-context.js";
+import xhsGroupQr from "../../assets/xhs-group-qr.png";
+
+const AUTHOR_DOUYIN_URL = "https://v.douyin.com/jZEnPKH5etA/";
+const AUTHOR_XHS_URL = "https://www.xiaohongshu.com/user/profile/622da76b00000000100083ac";
+const GROUP_DOUYIN_URL = "https://v.douyin.com/group/730667959339";
+const GROUP_XHS_URL = "https://matsuri.site/portfolio/journal-workflow/#community";
+const GROUP_DISCORD_URL = "https://discord.gg/hVPpAnChv7";
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function renderAuthorSocialIcon(host, kind) {
+  const doc = host?.ownerDocument;
+  if (!doc || typeof doc.createElementNS !== "function") return;
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const addNode = (tag, attrs) => {
+    const node = doc.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  };
+  if (kind === "douyin") {
+    addNode("path", {
+      fill: "currentColor",
+      d: "M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48z",
+    });
+  } else if (kind === "discord") {
+    addNode("path", {
+      fill: "currentColor",
+      d: "M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z",
+    });
+  } else {
+    addNode("rect", { x: "2", y: "2", width: "20", height: "20", rx: "5.5", fill: "none", stroke: "currentColor", "stroke-width": "1.8" });
+    addNode("path", { d: "M9.2 6.5 7 9.8h2.6l-2.4 3.4h2.5M6.8 16.5l3.1-.9", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    addNode("path", { d: "M12.2 8.2h5.2M14.8 8.2v7.6M11.6 15.8h6.4", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round" });
+  }
+  host.appendChild(svg);
+}
 
 export function aboutArchitectureMermaid(lang) {
   if (lang === "en") {
@@ -16,23 +53,23 @@ export function aboutArchitectureMermaid(lang) {
       "flowchart LR",
       '  subgraph NOTE["Your Notes (Markdown)"]',
       "    direction TB",
-      '    Task["Tasks & Planning\\nJournal · Scheduled · Boards · Q&A"]',
-      '    Views["Views & Export\\n4 Views · Export · Work Logs (D/W/M)"]',
+      '    Task["Tasks & Planning\\nJournals · todo4AI & Scheduled · Project Notes · 5-Col Board · Q&A"]',
+      '    Views["Views & Logs\\n4 Views (Table Default) · Cross-Day Ref · Work Logs (D/W/M)"]',
       "  end",
       '  subgraph PREP["Context & Handoff"]',
       "    direction TB",
-      '    Ctx["Context Gathering\\nLinked Notes · Skills · Privacy Filters"]',
-      '    Relay["Drafts & Task Relay\\nPre-Send Preview · Switch Agent · Handoff Pack"]',
+      '    Ctx["Context Gathering\\nOutline · Wikilinks · Project Rules & Symlink · Skills · Privacy Filter"]',
+      '    Relay["Drafts & Task Relay\\nPre-Send Preview · Switch Agent · Portable Handoff Pack"]',
       "  end",
       '  subgraph AGENTS["Your AI Tools"]',
       "    direction TB",
-      '    Run["22 Built-in + Remote & Custom\\nLocal Clients · Remote Servers · Custom Sources"]',
-      '    Logs["Activity Records (Read-Only)\\nTrack Progress & Results · Touch Nothing"]',
+      '    Run["22 Built-in + Remote & Custom\\nLocal CLI & Desktop · Remote Servers · Custom Sources"]',
+      '    Logs["Activity Records (Read-Only)\\nIncremental Tracking · Archive Sync · Touch Nothing"]',
       "  end",
-      '  subgraph DECK["Control & Sync"]',
+      '  subgraph DECK["Control & Write-Back"]',
       "    direction TB",
-      '    Panel["Unified Overview\\nSidebar · macOS Menu Bar · Reply Inbox"]',
-      '    Sync["Note Write-Back\\nDaily Split · Active Time & Summary · Keep Edits"]',
+      '    Panel["Unified Overview\\nSidebar (Overview / Projects) · Task Board · Reply Inbox · Menu Bar"]',
+      '    Sync["Note Write-Back\\nDaily Sort & Group · Active Time & Summary · Keep Edits"]',
       "  end",
       '  subgraph MEMORY["Review & Memory"]',
       "    direction TB",
@@ -61,28 +98,28 @@ export function aboutArchitectureMermaid(lang) {
       "flowchart LR",
       '  subgraph NOTE["你的筆記（Markdown 正本）"]',
       "    direction TB",
-      '    Task["任務與規劃\\n日記任務 · 定時派發 · 看板 · 問答"]',
-      '    Views["檢視與匯出\\n四視圖切換 · 匯出 · 工作日誌（日/週/月）"]',
+      '    Task["任務與規劃\\n日記 · todo4AI 與定時 · 專案筆記 · 5 欄看板 · 問答"]',
+      '    Views["檢視與日誌\\n四視圖（預設表格）· 跨天引用 · 工作日誌（日/週/月）"]',
       "  end",
       '  subgraph PREP["上下文與交接"]',
       "    direction TB",
-      '    Ctx["按需整理上下文\\n關聯筆記 · 技能說明 · 隱私排除"]',
-      '    Relay["草稿與任務接力\\n派發前預覽 · 換 Agent 接力 · 交接包"]',
+      '    Ctx["按需整理上下文\\n大綱與雙鏈 · 專案規則與軟連結 · 技能卡 · 隱私過濾"]',
+      '    Relay["草稿與任務接力\\n派發前預覽 · 換 Agent 接力 · 通用交接包"]',
       "  end",
       '  subgraph AGENTS["你的 AI 工具"]',
       "    direction TB",
-      '    Run["22 家內建 + 遠端與自訂\\n本機用戶端 · 遠端伺服器 · 自訂接入"]',
-      '    Logs["本機工作記錄（唯讀）\\n只讀取進度與結果 · 不改原用戶端"]',
+      '    Run["22 家內建 + 遠端與自訂\\n本機 CLI 與桌面 · 遠端伺服器 · 自訂追蹤源"]',
+      '    Logs["本機工作記錄（唯讀）\\n增量只讀追蹤 · 歸檔狀態連動 · 不改原用戶端"]',
       "  end",
       '  subgraph DECK["總控與回寫"]',
       "    direction TB",
-      '    Panel["統一看管\\n側邊欄 · macOS 選單欄 · 回覆信箱"]',
-      '    Sync["自動寫回筆記\\n按天歸檔 · 活躍時長與結論 · 保留手寫"]',
+      '    Panel["統一看管\\n側邊欄（總覽 / 專案）· 專案任務看板 · 回覆信箱 · 選單欄"]',
+      '    Sync["自動寫回筆記\\n按專案分組與排序 · 活躍時長與結論 · 保留手寫"]',
       "  end",
       '  subgraph MEMORY["回顧與長期記憶"]',
       "    direction TB",
       '    Insight["回顧與 Dreaming\\n協作回顧 · 記憶圖譜 · 術語表 · 人工確認"]',
-      '    Share["記憶共享與檢索\\n預設私有 · 按條/專案共享 · 按需查詢"]',
+      '    Share["記憶共享與檢索\\n預設私有 · 按條/專案共享 · 外部按需查詢"]',
       "  end",
       '  Task -->|"派發任務"| Ctx',
       '  Ctx -->|"整理確認"| Relay',
@@ -105,28 +142,28 @@ export function aboutArchitectureMermaid(lang) {
     "flowchart LR",
     '  subgraph NOTE["你的笔记（Markdown 正本）"]',
     "    direction TB",
-    '    Task["任务与规划\\n日记任务 · 定时派发 · 看板 · 问答"]',
-    '    Views["查看与导出\\n四视图切换 · 导出 · 工作日志（日/周/月）"]',
+    '    Task["任务与规划\\n日记 · todo4AI 与定时 · 项目笔记 · 5 列看板 · 问答"]',
+    '    Views["视图与日志\\n四视图（默认表格）· 跨天引用 · 工作日志（日/周/月）"]',
     "  end",
     '  subgraph PREP["上下文与交接"]',
     "    direction TB",
-    '    Ctx["按需整理上下文\\n关联笔记 · 技能说明 · 隐私排除"]',
-    '    Relay["草稿与任务接力\\n派发前预览 · 换 Agent 接力 · 交接包"]',
+    '    Ctx["按需整理上下文\\n大纲与双链 · 项目规则与软链接 · 技能卡 · 隐私过滤"]',
+    '    Relay["草稿与任务接力\\n派发前预览 · 换 Agent 接力 · 通用交接包"]',
     "  end",
     '  subgraph AGENTS["你的 AI 工具"]',
     "    direction TB",
-    '    Run["22 家内置 + 远端与自定义\\n本机客户端 · 远端服务器 · 自定义接入"]',
-    '    Logs["本地工作记录（只读）\\n只读取进度与结果 · 不改原客户端"]',
+    '    Run["22 家内置 + 远端与自定义\\n本机 CLI 与桌面 · 远端服务器 · 自定义追踪源"]',
+    '    Logs["本地工作记录（只读）\\n增量只读追踪 · 归档状态联动 · 不改原客户端"]',
     "  end",
     '  subgraph DECK["总控与回写"]',
     "    direction TB",
-    '    Panel["统一看管\\n侧边栏 · macOS 菜单栏 · 回复信箱"]',
-    '    Sync["自动写回笔记\\n按天归档 · 活跃时长与结论 · 保留手写"]',
+    '    Panel["统一看管\\n侧边栏（总览 / 项目）· 项目任务看板 · 回复信箱 · 菜单栏"]',
+    '    Sync["自动写回笔记\\n按项目分组与排序 · 活跃时长与结论 · 保留手写"]',
     "  end",
     '  subgraph MEMORY["回顾与长期记忆"]',
     "    direction TB",
     '    Insight["回顾与 Dreaming\\n协作回顾 · 记忆图谱 · 术语表 · 人工确认"]',
-    '    Share["记忆共享与检索\\n默认私有 · 按条/项目共享 · 按需查询"]',
+    '    Share["记忆共享与检索\\n默认私有 · 按条/项目共享 · 外部按需查询"]',
     "  end",
     '  Task -->|"派发任务"| Ctx',
     '  Ctx -->|"整理确认"| Relay',
@@ -183,7 +220,7 @@ export function renderAboutTab(tab, body) {
       updText.createSpan({ cls: "ad-about-update__badge", text: t("已跳过提醒") });
     }
     const updActs = updBanner.createDiv({ cls: "ad-about-update__actions" });
-    tab.bigButton(updActs, t("去更新"), () => p.openExternal(availableUpdate.url), "ad-btn--cta");
+    tab.bigButton(updActs, t("去更新"), () => p.openExternal?.(availableUpdate.url), "ad-btn--cta");
     if (!isDesktopHost(p.app) && p.app?.setting?.openTabById) {
       tab.bigButton(updActs, t("社区插件页"), () => {
         p.app.setting.open?.();
@@ -214,11 +251,11 @@ export function renderAboutTab(tab, body) {
       }
     });
   }
-  tab.bigButton(btns, t("查看 Wiki 文档"), () => p.openExternal(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki")));
-  tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck"));
-  tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
-  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
-  tab.bigButton(btns, t("我们的愿景"), () => p.openExternal("https://matsuri.site/portfolio/journal-workflow/#vision"));
+  tab.bigButton(btns, t("查看 Wiki 文档"), () => p.openExternal?.(t("https://github.com/MatsuriMW/obsidian-agent-deck/wiki")));
+  tab.bigButton(btns, t("打开 GitHub 仓库"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck"));
+  tab.bigButton(btns, t("反馈 Issue"), () => p.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck/issues"));
+  tab.bigButton(btns, t("查看 Roadmap"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/#wishlist"));
+  tab.bigButton(btns, t("我们的愿景"), () => p.openExternal?.("https://matsuri.site/portfolio/journal-workflow/#vision"));
   tab.bigButton(btns, t("复制调试信息"), async () => {
     const text = JSON.stringify({ version: p.manifest.version, settings: p.settings, files: p.usage.files.size, sessions: p.usage.meta.size, errors: p.usage.errors }, null, 2);
     writeClipboard(text, { app: p.app });
@@ -227,6 +264,44 @@ export function renderAboutTab(tab, body) {
 
   const intro = tab.card(body, "Agent Deck", t("在 Obsidian 里追踪会话、委派任务、保存 AI 工作记录。"));
   intro.addClass("ad-about-intro");
+  const authorRow = intro.createDiv({ cls: "ad-about-author" });
+  authorRow.createSpan({ cls: "ad-about-author__label", text: t("开发者：马自立") });
+  const socialLinks = authorRow.createSpan({ cls: "ad-about-author__links" });
+  for (const [kind, label, url] of [
+    ["douyin", t("抖音"), AUTHOR_DOUYIN_URL],
+    ["xiaohongshu", t("小红书"), AUTHOR_XHS_URL],
+  ]) {
+    const socialBtn = socialLinks.createEl("button", {
+      cls: "ad-about-social-btn",
+      attr: { type: "button", title: label, "aria-label": label, "data-social": kind },
+    });
+    renderAuthorSocialIcon(socialBtn, kind);
+    socialBtn.onclick = () => p.openExternal?.(url);
+  }
+  const groupRow = intro.createDiv({ cls: "ad-about-author ad-about-community" });
+  groupRow.createSpan({ cls: "ad-about-author__label", text: t("用户群：") });
+  const groupLinks = groupRow.createSpan({ cls: "ad-about-author__links" });
+  for (const [kind, label, url] of [
+    ["douyin", t("抖音用户群"), GROUP_DOUYIN_URL],
+    ["xiaohongshu", t("小红书用户群（悬停扫码，点击查看最新口令）"), GROUP_XHS_URL],
+    ["discord", t("Discord 用户群"), GROUP_DISCORD_URL],
+  ]) {
+    const host = kind === "xiaohongshu" ? groupLinks.createSpan({ cls: "ad-about-qr-wrap" }) : groupLinks;
+    const communityBtn = host.createEl("button", {
+      cls: "ad-about-social-btn",
+      attr: { type: "button", title: label, "aria-label": label, "data-community": kind },
+    });
+    renderAuthorSocialIcon(communityBtn, kind);
+    communityBtn.onclick = () => p.openExternal?.(url);
+    if (kind === "xiaohongshu") {
+      const pop = host.createDiv({ cls: "ad-about-qr-pop", attr: { role: "tooltip" } });
+      pop.createEl("img", {
+        cls: "ad-about-qr-pop__img",
+        attr: { src: xhsGroupQr, alt: t("小红书用户群二维码") },
+      });
+      pop.createDiv({ cls: "ad-about-qr-pop__cap", text: t("扫码加入小红书群") });
+    }
+  }
   const agentsBody = tab.subDetails(intro, "about-agents", t("支持的内置 Agent"), false, "", {
     count: AGENT_ORDER.length,
   });

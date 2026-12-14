@@ -15,7 +15,8 @@
 .ad-review,
 .ad-inbox,
 .ad-memory-board,
-.ad-mem-graph {
+.ad-mem-graph,
+.ad-journal-sort-controls {
   /* 圆角与分割线 */
   --ad-radius: 14px;
   --ad-radius-sm: 10px;
@@ -28,12 +29,12 @@
   --ad-muted: var(--text-muted);
   --ad-faint: var(--text-faint);
 
-  /* 克制的语义状态色：主强调紫、成功绿、警告琥珀、错误红、星标金 */
-  --ad-accent: #746d94;
-  --ad-good: #6f8f7c;
-  --ad-warn: #a9845f;
-  --ad-bad: #a86f6d;
-  --ad-star: #b39a6a;
+  /* 强调色跟随宿主本地强调色（--interactive-accent）并做轻度柔和降眩光；其余语义状态色、看板中性石板灰与 Agent 品牌色保持独立 */
+  --ad-accent: color-mix(in srgb, var(--interactive-accent, #5574c6) 86%, var(--text-muted));
+  --ad-good: #3f9a70;
+  --ad-warn: #d48a2c;
+  --ad-bad: #d25b5b;
+  --ad-star: #cfa03a;
 
   /* 项目任务看板中性石板灰强调色（与侧栏卡片中性色阶统一，明暗主题自适应） */
   --ad-board-accent: #5e636c;
@@ -43,7 +44,7 @@
   --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 44%, var(--ad-line));
 
   /* 进行中（在跑）专用色：与任务关键词 DOING / NOW / IN-PROGRESS 同一个红（keyword.css） */
-  --ad-live: #c8635f;
+  --ad-live: #d95b55;
 
   /* 非对称注意力刻度尺语义色源（与 keyword.css 关键词色调一一对齐）与优先级底边条色源 */
   --ad-ruler-failed: #93606b;
@@ -85,7 +86,6 @@
   .ad-tok-dbs,
   .ad-pill,
   .ad-answer-send,
-  .ad-journal-sort-controls,
   .ad-mem-anchor,
   .ad-records-toggle,
   .ad-view-toggle,
@@ -113,7 +113,6 @@
   .ad-tok-dbs,
   .ad-pill,
   .ad-answer-send,
-  .ad-journal-sort-controls,
   .ad-mem-anchor,
   .ad-records-toggle,
   .ad-view-toggle,
@@ -139,7 +138,8 @@
 .ad-modal,
 .ad-inbox,
 .ad-memory-board,
-.ad-mem-graph {
+.ad-mem-graph,
+.ad-journal-sort-controls {
   text-align: left;
 }
 
@@ -149,6 +149,6 @@
 
 /* 设置页与回顾页共用统一的键盘聚焦外框，避免鼠标点击时出现多余虚线框 */
 :is(.ad-settings, .ad-review, .ad-inbox, .ad-memory-board) :is(button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--ad-accent);
   outline-offset: 3px;
 }

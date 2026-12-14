@@ -68,6 +68,17 @@ button.ad-iconbtn {
   &:hover {
     color: var(--ad-ink);
   }
+
+  &.ad-iconbtn--ghost {
+    border-color: transparent;
+    background: transparent;
+
+    &:hover {
+      border-color: transparent;
+      background: var(--background-modifier-hover);
+      transform: none;
+    }
+  }
 }
 
 /* ---------- 4. 主体按钮家族（.ad-btn） ---------- */

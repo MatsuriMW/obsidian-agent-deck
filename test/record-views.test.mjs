@@ -9,6 +9,7 @@ import {
   visibleTableEntries,
   parseAiRecordRow,
   buildTableModel,
+  parentTaskTitle,
   recordBadgeLabel,
 } from '../src/ai-records.js';
 
@@ -149,6 +150,38 @@ test("record views", async () => {
   assert.equal(enPaired.rows[0].round, 1);
   assert.equal(enPaired.rows[0].prompt, 'Check tests?');
   assert.equal(enPaired.rows[0].conclusion, 'All tests pass');
+
+  // Scheme C: collapse duplicate prompt column when it matches parent task title
+  const dupTitle = parentTaskTitle('- DONE 🤖 01:47-01:54 核查邮件发件人可信度 ^ad-dup1');
+  assert.equal(dupTitle, '核查邮件发件人可信度');
+  const dupModel = buildTableModel(
+    [{ ...parseAiRecordRow('  - 💬 第1轮：任务：核查邮件发件人可信度。；结论：当前受阻。'), line: 1, sig: 'd1' }],
+    { parentTitle: dupTitle },
+  );
+  assert.equal(dupModel.hasPromptCol, false, 'omits prompt when it duplicates parent title');
+
+  const projDupTitle = parentTaskTitle('- DOING 🤖 01:37-03:06 nautilus-spiral -> 移除 GIF 导出 ^ad-dup2');
+  assert.equal(projDupTitle, 'nautilus-spiral -> 移除 GIF 导出');
+  const projDupModel = buildTableModel(
+    [{ ...parseAiRecordRow('  - 💬 第1轮：任务：移除 GIF 导出；结论：已移除。'), line: 1, sig: 'd2' }],
+    { parentTitle: projDupTitle },
+  );
+  assert.equal(projDupModel.hasPromptCol, false, 'omits prompt when it duplicates project-prefixed parent title');
+
+  const qOnlyDupModel = buildTableModel(
+    [{ ...parseAiRecordRow('  - ❓ 第1轮：核查邮件发件人可信度'), line: 1, sig: 'q-only' }],
+    { parentTitle: dupTitle },
+  );
+  assert.equal(qOnlyDupModel.hasPromptCol, true, 'keeps prompt on question-only row with empty conclusion');
+
+  const multiMixedModel = buildTableModel(
+    [
+      { ...parseAiRecordRow('  - 💬 第1轮：任务：核查邮件发件人可信度；结论：初查。'), line: 1, sig: 'm1' },
+      { ...parseAiRecordRow('  - 💬 第2轮：任务：检查发件域名 SPF；结论：通过。'), line: 2, sig: 'm2' },
+    ],
+    { parentTitle: dupTitle },
+  );
+  assert.equal(multiMixedModel.hasPromptCol, true, 'keeps prompt column when another row has a distinct prompt');
 }
 
 // 3. StateField view switching, per-parent persistence, table decorations, and the generic delegate arrow.
@@ -248,10 +281,25 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
     dom: {
       ownerDocument: {
         createElement: mkNode,
+        createElementNS: (_ns, tag) => mkNode(tag),
         createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt ?? ''), children: [] }),
       },
     },
   };
+
+  // Compact RecordsToggle & icon-only ViewToggleWidget in Live Preview
+  const recToggleWidget = v1.decorations.find((d) => d.spec.widget?.constructor?.name === 'RecordsToggle')?.spec.widget;
+  const recToggleDom = recToggleWidget.toDOM(fakeView);
+  assert.equal(recToggleDom.children.length, 2, 'RecordsToggle renders only chevron + count');
+  assert.equal(recToggleDom.children[0].className, 'ad-records-chevron');
+  assert.equal(recToggleDom.children[0].textContent, '⋯');
+  assert.equal(recToggleDom.children[1].className, 'ad-records-count');
+  const viewToggleWidget = v1.decorations.find((d) => d.spec.widget?.viewMode === 'table')?.spec.widget;
+  const viewToggleDom = viewToggleWidget.toDOM(fakeView);
+  assert.equal(findAll(viewToggleDom, 'ad-view-toggle__ico').length, 1);
+  assert.equal(findAll(viewToggleDom, 'ad-view-toggle__label').length, 0, 'ViewToggleWidget omits text label');
+  assert.equal(findAll(viewToggleDom, 'ad-view-toggle__chev').length, 0, 'ViewToggleWidget omits dropdown chevron');
+  assert.match(viewToggleDom.title, /切换 AI 记录展示形式.*表格/);
 
   const vCards = field.update(v2, { docChanged: false, state: { doc: doc2 }, effects: [setRecordViewEffect.of({ key: 'ad-one', view: 'cards' })] });
   assert.equal(plugin.settings.aiRecordViews['ad-one'], 'cards');
@@ -501,6 +549,11 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
         this.parentNode.childNodes = this.parentNode.childNodes.filter((x) => x !== this);
         this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
       },
+      replaceChildren(...nodes) {
+        this.childNodes = [];
+        this.children = [];
+        for (const n of nodes) this.appendChild(n);
+      },
       setAttribute(k, v) { this.attrs[k] = String(v); },
       getAttribute(k) { return this.attrs[k] ?? null; },
       addEventListener() {},
@@ -542,6 +595,7 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   };
   const rvDoc = {
     createElement(tag) { return mkDomEl(tag, rvDoc); },
+    createElementNS(_ns, tag) { return mkDomEl(tag, rvDoc); },
     createTextNode(txt) { return { nodeName: '#text', nodeType: 3, textContent: String(txt ?? '') }; },
     createTreeWalker() { return { nextNode: () => null }; },
   };
@@ -578,10 +632,56 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   assert.equal(subInnerUl.dataset.adRecords, 'true', 'nested subagent list is marked to prevent duplicate toggle buttons');
   assert.equal(rootUl.querySelectorAll('button').length, 0, 'Reading View creates only the single parent toggle button (inside <p>, not nested inside subagent)');
   assert.equal(parentP.children.filter((c) => c.className === 'ad-records-toggle').length, 1);
-  parentP.children.find((c) => c.className === 'ad-records-toggle').onclick();
+  const rvToggle = parentP.children.find((c) => c.className === 'ad-records-toggle');
+  assert.equal(rvToggle.children.length, 2, 'Reading View toggle renders only chevron + count');
+  assert.equal(rvToggle._chevron.textContent, '⋯');
+  rvToggle.onclick();
+  assert.equal(rvToggle._chevron.textContent, '›', 'Reading View toggle switches chevron to › when expanded');
   assert.equal(liSub.classList.contains('ad-record-hidden'), false, 'clicking parent toggle expands completed subagent <li> in Reading View');
   rvCleanup();
   assert.equal(subInnerUl.dataset.adRecords, undefined, 'cleanup removes adRecords marker from nested subagent list');
+
+  // Reading View B2+C table projection: single-row collapsed omits thead & duplicate prompt, toggle expands to 2-row table with header
+  const rvTableNote = [
+    '- DONE 🤖 01:47-01:54 核查邮件发件人可信度 ^rv-b2-1',
+    '  - 💬 第1轮：任务：核查邮件发件人可信度；结论：仍在加载 <!-- ad-turn:rv1:1 -->',
+    '  - 💬 第2轮：任务：核查域名 SPF；结论：验证通过 <!-- ad-turn:rv1:2 -->',
+  ].join('\n');
+  const rvTableUl = mkDomEl('ul', rvDoc);
+  const rvParentLi = mkDomEl('li', rvDoc); rvParentLi.dataset.line = '0';
+  const rvParentP = mkDomEl('p', rvDoc); rvParentP.textContent = 'DONE 🤖 01:47-01:54 核查邮件发件人可信度';
+  rvParentLi.appendChild(rvParentP);
+  const rvChildUl = mkDomEl('ul', rvDoc);
+  const rvR1 = mkDomEl('li', rvDoc); rvR1.dataset.line = '1'; rvR1.textContent = '第1轮：任务：核查邮件发件人可信度；结论：仍在加载';
+  const rvR2 = mkDomEl('li', rvDoc); rvR2.dataset.line = '2'; rvR2.textContent = '第2轮：任务：核查域名 SPF；结论：验证通过';
+  rvChildUl.appendChild(rvR1); rvChildUl.appendChild(rvR2);
+  rvParentLi.appendChild(rvChildUl);
+  rvTableUl.appendChild(rvParentLi);
+  const rvTablePlugin = {
+    settings: { aiRecordDisplay: 'latest1', aiRecordDefaultView: 'table', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    agentShortNames: { claude: 'Claude' },
+    saveSettings() {},
+    refreshUI() {},
+  };
+  const rvFindTag = (root, tag) => {
+    const out = [];
+    if (String(root.tagName || '').toUpperCase() === tag.toUpperCase()) out.push(root);
+    for (const c of root.children || []) out.push(...rvFindTag(c, tag));
+    return out;
+  };
+  const rvTableCleanup = renderAIRecords(rvTableUl, rvTablePlugin, { getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: rvTableNote }), sourcePath: 'note.md' });
+  const rvHost = rvParentLi.children.find((c) => c.className === 'ad-record-reading-host');
+  assert.ok(rvHost, 'Reading View mounts ad-record-reading-host for table mode');
+  assert.equal(rvFindTag(rvHost, 'THEAD').length, 0, 'Reading View 1-row collapsed table omits thead');
+  assert.equal(findAll(rvHost, 'ad-record-table--compact').length, 1);
+  assert.equal(findAll(rvHost, 'ad-rt-compact-prompt').length, 1, 'latest1 picks round 2 whose prompt differs from parent title');
+  const rvTableToggle = rvParentP.children.find((c) => c.className === 'ad-records-toggle');
+  assert.equal(rvTableToggle._chevron.textContent, '⋯');
+  rvTableToggle.onclick();
+  assert.equal(rvTableToggle._chevron.textContent, '›');
+  assert.equal(rvFindTag(rvHost, 'THEAD').length, 1, 'Reading View expanded multi-row table restores thead');
+  assert.deepEqual(rvFindTag(rvHost, 'TH').map((th) => th.textContent), ['#', '提问', '结论']);
+  rvTableCleanup();
 
   console.log('\nPASS record view switcher, table rendering, per-block persistence, DONE/shift persistence, live updates and generic delegate arrow');
 
@@ -654,6 +754,73 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   const spaceNestedState = indField.create({ doc: makeDoc(spaceNestedSrc) });
   const spaceNestedWidget = spaceNestedState.decorations.find((d) => d.spec.block && d.spec.widget?.rows)?.spec.widget;
   assert.equal(spaceNestedWidget.indentDepth, 2);
+
+  // Scheme B2+C DOM verification: 1-row headerless stacked layout vs 2+-row light header table
+  const findTag = (root, tag) => {
+    const out = [];
+    if (String(root.tagName || '').toUpperCase() === tag.toUpperCase()) out.push(root);
+    for (const c of root.children || []) out.push(...findTag(c, tag));
+    return out;
+  };
+  const b2Plugin = {
+    settings: { aiRecordDisplay: 'latest1', aiRecordDefaultView: 'table', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    agentShortNames: { claude: 'Claude' },
+    saveSettings() {},
+    refreshUI() {},
+  };
+  const [b2Field] = aiRecordDisplayExtension(b2Plugin, {});
+  const b2SrcSingle = [
+    '- DONE 🤖 00:00-00:03 核查一致性 ^ad-b2-single',
+    '  - 💬 第1轮：任务：仓库和文件都对齐了吗；结论：均已对齐 <!-- ad-turn:s1:1 -->',
+    '- DONE 🤖 01:47-01:54 核查邮件发件人可信度 ^ad-b2-dup',
+    '  - 💬 第1轮：任务：核查邮件发件人可信度；结论：仍在加载 <!-- ad-turn:s2:1 -->',
+    '  - 💬 第2轮：任务：核查邮件发件人可信度；结论：验证通过 <!-- ad-turn:s2:2 -->',
+  ].join('\n');
+  const b2State = b2Field.create({ doc: makeDoc(b2SrcSingle) });
+  const b2Widgets = b2State.decorations.filter((d) => d.spec.block && d.spec.widget?.rows).map((d) => d.spec.widget);
+  assert.equal(b2Widgets.length, 2);
+
+  const singleDom = b2Widgets[0].toDOM(fakeView);
+  assert.equal(findAll(singleDom, 'ad-record-table--compact').length, 1, '1-row table uses compact class');
+  assert.equal(findTag(singleDom, 'THEAD').length, 0, '1-row table omits thead');
+  assert.equal(findAll(singleDom, 'ad-rt-compact-prompt').length, 1, '1-row non-duplicate renders stacked prompt');
+  assert.equal(findAll(singleDom, 'ad-rt-q-tag')[0]?.textContent, '问');
+  assert.equal(findAll(singleDom, 'ad-rt-compact-conclusion').length, 1);
+
+  const dupSingleDom = b2Widgets[1].toDOM(fakeView);
+  assert.equal(findTag(dupSingleDom, 'THEAD').length, 0);
+  assert.equal(findAll(dupSingleDom, 'ad-rt-compact-prompt').length, 0, 'Scheme C hides duplicate prompt in 1-row mode');
+
+  b2Plugin.settings.aiRecordDisplay = 'expanded';
+  const b2Expanded = b2Field.update(b2State, { docChanged: false, state: { doc: makeDoc(b2SrcSingle) }, effects: [] });
+  const expWidgets = b2Expanded.decorations.filter((d) => d.spec.block && d.spec.widget?.rows).map((d) => d.spec.widget);
+  const multiDupDom = expWidgets[1].toDOM(fakeView);
+  assert.equal(findAll(multiDupDom, 'ad-record-table--compact').length, 0, '2-row table uses full table layout');
+  assert.equal(findTag(multiDupDom, 'THEAD').length, 1, '2-row table renders thead');
+  assert.deepEqual(findTag(multiDupDom, 'TH').map((th) => th.textContent), ['#', '结论'], 'Scheme C omits duplicate 提问 header in multi-row mode');
+
+  const multiSrc = [
+    '- DONE 🤖 00:00-00:03 核查一致性 ^ad-b2-multi',
+    '  - 💬 第1轮：任务：第一步查仓库；结论：仓库对齐 <!-- ad-turn:s3:1 -->',
+    '  - 💬 第2轮：任务：第二步查文件；结论：文件对齐 <!-- ad-turn:s3:2 -->',
+  ].join('\n');
+  const multiDom = b2Field.create({ doc: makeDoc(multiSrc) }).decorations.find((d) => d.spec.block && d.spec.widget?.rows).spec.widget.toDOM(fakeView);
+  assert.deepEqual(findTag(multiDom, 'TH').map((th) => th.textContent), ['#', '提问', '结论'], 'multi-row table uses concise light headers');
+
+  // Editing parent title invalidates RecordViewWidget.eq() and re-evaluates Scheme C
+  const titleBefore = [
+    '- DONE 🤖 01:47-01:54 核查邮件发件人可信度 ^ad-title-edit',
+    '  - 💬 第1轮：任务：核查邮件发件人可信度；结论：仍在加载 <!-- ad-turn:te1:1 -->',
+  ].join('\n');
+  const titleAfter = titleBefore.replace('核查邮件发件人可信度 ^ad-title-edit', '核查发件人 ^ad-title-edit');
+  const stBefore = b2Field.create({ doc: makeDoc(titleBefore) });
+  const wBefore = stBefore.decorations.find((d) => d.spec.block && d.spec.widget?.rows).spec.widget;
+  assert.equal(wBefore.model.hasPromptCol, false);
+  const stAfter = b2Field.update(stBefore, { docChanged: true, state: { doc: makeDoc(titleAfter) }, effects: [] });
+  const wAfter = stAfter.decorations.find((d) => d.spec.block && d.spec.widget?.rows).spec.widget;
+  assert.equal(wAfter.eq(wBefore), false, 'parent title change invalidates widget equality');
+  assert.equal(wAfter.model.hasPromptCol, true, 'non-matching edited title reveals prompt');
+  assert.equal(findAll(wAfter.toDOM(fakeView), 'ad-rt-compact-prompt').length, 1);
 }
 }
 });

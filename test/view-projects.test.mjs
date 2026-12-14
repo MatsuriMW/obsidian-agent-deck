@@ -6,6 +6,7 @@ import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const {
   AGENTS,
+  Menu,
   buildVisibleProjectRows,
   dismissSidebarSession,
   isRestorableHiddenProject,
@@ -13,6 +14,7 @@ const {
   resolveProjectsDays,
   setLanguage,
 } = await loadPluginBundle(`
+  export { Menu } from "obsidian";
   export * from "./src/view-projects.js";
   export { AGENTS } from "./src/constants.js";
   export { setLanguage } from "./src/i18n.js";
@@ -51,7 +53,7 @@ function element(tag = "div", opts = {}) {
   return el;
 }
 
-test("renderSidebarProjects renders cross-project ruler, pin dock, 1-click priority cycle, attention jump, and activity classes", () => {
+test("renderSidebarProjects renders cross-project ruler, pin dock, read-only priority badge, attention jump, and activity classes", () => {
   const root = path.resolve("/projects").split(path.sep).join("/");
   const dirA = `${root}/alpha`;
   const dirB = `${root}/beta`;
@@ -132,10 +134,27 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, 1-click prior
   assert.equal(openedBoards[0].viewMode, "decision");
   assert.equal(openedBoards[0].project.toLowerCase(), "alpha");
 
-  // 1-click priority cycle on Alpha: A -> B -> C -> ""
-  const prioBtn = alphaCard.findAll((el) => el.classList.contains("ad-projfolder__priority"))[0];
-  prioBtn.onclick({ stopPropagation() {} });
-  assert.equal(view.plugin.settings.ui.sidebarProjects.details[`path:${dirA}`].priority, "B");
+  // Explicit priority renders as read-only span; unprioritized Beta renders no inline dot button
+  const prioEl = alphaCard.findAll((el) => el.classList.contains("ad-projfolder__priority"))[0];
+  assert.equal(prioEl?.tagName, "SPAN");
+  assert.equal(prioEl?.textContent, "A");
+  assert.equal(prioEl?.onclick, undefined);
+  assert.equal(betaCard.findAll((el) => el.classList.contains("ad-projfolder__priority")).length, 0);
+
+  // Project card ⋯ menu omits top-level "Project note symlink…" (moved inside Edit project rules → Advanced options)
+  const capturedMenus = [];
+  const origShow = Menu.prototype.showAtMouseEvent;
+  Menu.prototype.showAtMouseEvent = function () { capturedMenus.push(this); };
+  try {
+    const moreBtn = alphaCard.findAll((el) => el.tagName === "BUTTON" && el.getAttribute("aria-label") === "More project actions")[0];
+    assert.ok(moreBtn);
+    moreBtn.onclick({ stopPropagation() {} });
+  } finally {
+    Menu.prototype.showAtMouseEvent = origShow;
+  }
+  const menuTitles = capturedMenus[0]?.items.map((it) => it.title).filter(Boolean) || [];
+  assert.equal(menuTitles.includes("Edit project rules"), true);
+  assert.equal(menuTitles.some((title) => title.includes("symlink")), false);
 });
 
 test("renderSidebarProjects keeps active/saved projects ahead of unsaved newer quiet dirs and makes standalone badges clickable", () => {
@@ -290,9 +309,9 @@ test("renderSidebarProjects hides dual ruler while Task Board is visible and res
   assert.equal(opened.length, 0);
 });
 
-test("sidebar cards and Antigravity brand use charcoal/monochrome accents instead of purple", () => {
-  assert.equal(AGENTS.antigravity.color, "#5e636c");
-  assert.equal(AGENTS.antigravity.soft, "rgba(94,99,108,.11)");
+test("sidebar cards and Antigravity brand use charcoal/cerulean accents instead of purple", () => {
+  assert.equal(AGENTS.antigravity.color, "#4d7fd6");
+  assert.equal(AGENTS.antigravity.soft, "rgba(77,127,214,.14)");
 
   const cardsCss = fs.readFileSync(path.resolve("src/styles/views/dashboard-cards.css"), "utf8");
   const isNowBlock = cardsCss.match(/&\.is-now\s*\{[^}]*\}/)?.[0] || "";

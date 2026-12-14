@@ -404,7 +404,7 @@ function manageProjectRoute(p, cwd, notePath, bind = null) {
       },
     });
     if (bind && route.remove) {
-      p.notice?.(t("更换绑定前，请先在项目菜单中解除项目笔记软链接"));
+      p.notice?.(t("更换绑定前，请先在「编辑项目规则 → 高级选项」中解除项目笔记软链接"));
       return;
     }
     const title = bind ? t("绑定项目笔记") : route.remove ? t("解除项目笔记软链接") : t("创建项目笔记软链接");
@@ -456,7 +456,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     else save();
   }).open();
   const sibs = Array.isArray(siblings) && siblings.length ? siblings : [row];
-  const index = sibs.indexOf(row);
   const ids = sibs.map((item) => item.key);
 
   const move = (source, target, after = false) => {
@@ -497,11 +496,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     move(source, key, after(event));
   };
 
-  const nextPriority = (cur) => {
-    const cycle = ["", "A", "B", "C"];
-    return cycle[(cycle.indexOf(cur || "") + 1) % cycle.length];
-  };
-
   const effectiveMeta = resolveEffectiveProjectMeta(detail, folder.cwd || "");
   fillProjectFolderCard(view, card, folder, {
     collapsed,
@@ -522,9 +516,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     notePath: bound ? detail.notePath : "",
     onOpenNote: !folder.isStandalone ? () => (bound ? openNote(detail.notePath) : bind()) : null,
     onBindNote: bound ? bind : null,
-    onProjectRoute: !folder.isStandalone && !folder.remoteHost && folder.cwd
-      ? () => manageProjectRoute(p, folder.cwd, detail.notePath || inferred?.path)
-      : null,
     onOpenTasks: !folder.isStandalone && typeof openTasks === "function"
       ? () => openTasks({ project: lookupName, cwd: folder.cwd, notePath: inferred?.path || "" })
       : null,
@@ -533,7 +524,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
         ? { project: ALL_PROJECTS_ID, viewMode: "decision" }
         : { project: lookupName, cwd: folder.cwd, notePath: inferred?.path || "", viewMode: "decision" })
       : null,
-    onCyclePriority: !folder.isStandalone ? () => edit({ priority: nextPriority(priority) }) : null,
     onToggle: locked ? null : () => {
       if (collapsed) view.collapsedProjectFolders.delete(key);
       else view.collapsedProjectFolders.add(key);
@@ -553,6 +543,9 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
       title: lookupName,
       cwd: folder.cwd || "",
       detail,
+      onProjectRoute: !folder.remoteHost && folder.cwd
+        ? () => manageProjectRoute(p, folder.cwd, detail.notePath || inferred?.path)
+        : null,
       onSave: (next) => edit(next),
     }).open() : null,
     onPin: !folder.isStandalone ? () => edit({
@@ -567,8 +560,6 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
       event.dataTransfer.effectAllowed = "move";
     } : null,
     onDragEnd: () => { slots.dragged = null; clearDrop(); },
-    onMoveUp: !locked && index > 0 && !folder.isStandalone ? () => move(key, ids[index - 1]) : null,
-    onMoveDown: !locked && index < ids.length - 1 && !folder.isStandalone ? () => move(key, ids[index + 1], true) : null,
     onResetOrder: !locked && savedOrder?.length ? () => updateProjects(view, (state) => { delete state.order[group]; }) : null,
     onRemoveFolder: !locked && !folder.isStandalone ? () => edit({ hidden: folder.name || folder.id || key }) : null,
   });

@@ -1,11 +1,16 @@
-// Agent Deck — settings: Delegation, Recording, Dreaming, Experiments, and About.
+// Agent Deck — settings: Recording, Delegation, Dreaming, Experiments, and About.
 
 import { PluginSettingTab } from "obsidian";
 import { syncDelegationSettings } from "./constants.js";
-import { agentIcon, setLucide } from "./icons.js";
+import { setLucide } from "./icons.js";
 import { t } from "./i18n.js";
 import { ManagedTimers } from "./runtime-guard.js";
-import { settingsAgentOrder, moveSettingsAgent } from "./settings/agents.js";
+import {
+  renderSettingsToc,
+  createDelegateAgentCard,
+  createSettingsSortHandle,
+  bindSettingsAgentReorder,
+} from "./settings/navigation.js";
 import {
   createSettingsCard,
   createSubDetails,
@@ -25,8 +30,8 @@ import {
 import {
   renderAcpCard, renderDelegateTab, renderProjectFolders,
   setDefaultModel, setDefaultEffort, jumpToAgentModels, modelSelect, effortControl,
-  modelsDraft, isDraftDirty, discardDraft, persistModelsChange,
-  renderCustomAcpSection, renderAgentModels, groupAction, modelRow, moveModel, renderDraftBar, saveDraft,
+  persistModelsChange,
+  renderCustomAcpSection, renderAgentModels, groupAction, modelRow, moveModel,
 } from "./settings/delegate.js";
 import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderRecordTab } from "./settings/record.js";
 import { renderDreamTab } from "./settings/dream.js";
@@ -35,8 +40,8 @@ import { renderAboutDiagram, renderAboutTab } from "./settings/about.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const TABS = [
-  ["delegate", "委派", "send"],
   ["record", "记录", "radar"],
+  ["delegate", "委派", "send"],
   ["dream", "Dreaming", "moon"],
   ["experimental", "实验功能", "flask-conical"],
   ["about", "关于", "info"],
@@ -46,8 +51,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
-    this.tab = "delegate";
-    this.draft = null;
+    this.tab = "record";
     this.filter = "all";
     this.search = "";
     this.subOpen = {};
@@ -55,10 +59,10 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   normalizeTab(tab) {
-    if (tab === "models") return "delegate";
+    if (tab === "models" || tab === "delegate") return "delegate";
     if (tab === "agents" || tab === "tracking" || tab === "record") return "record";
-    if (tab === "dream" || tab === "about" || tab === "delegate" || tab === "experimental") return tab;
-    return "delegate";
+    if (tab === "dream" || tab === "about" || tab === "experimental") return tab;
+    return "record";
   }
 
   openTab(tab) {
@@ -92,20 +96,16 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     const { containerEl } = this;
     const active = (containerEl.ownerDocument || document).activeElement;
     const focusSearch = !!(active && active.classList && active.classList.contains("ad-search__input"));
-    if (this._draftBar) { try { this._draftBar.remove(); } catch { /* gone */ } this._draftBar = null; }
     containerEl.empty();
     containerEl.addClass("ad-settings");
 
     const sticky = containerEl.createDiv({ cls: "ad-set-sticky" });
     const nav = sticky.createDiv({ cls: "ad-set-nav" });
-    const dirty = this.isDraftDirty();
     for (const [id, label, icon] of TABS) {
-      const isDirtyTab = id === "delegate" && dirty;
-      const text = isDirtyTab ? `${t(label)} ·` : t(label);
-      const b = nav.createEl("button", { cls: "ad-set-tab" + (this.tab === id ? " is-on" : "") + (isDirtyTab ? " is-dirty" : "") });
+      const b = nav.createEl("button", { cls: "ad-set-tab" + (this.tab === id ? " is-on" : "") });
       const ic = b.createSpan({ cls: "ad-tabicon" });
       setLucide(ic, icon);
-      b.createSpan({ text });
+      b.createSpan({ text: t(label) });
       b.onclick = () => { this.tab = id; containerEl.scrollTop = 0; this.display(); };
     }
     const tocHost = sticky.createDiv({
@@ -117,7 +117,6 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     this._tabBody = body;
     if (this.tab === "delegate") {
       this.renderDelegate(body);
-      this.renderDraftBar(body);
     } else if (this.tab === "record") {
       this.renderRecord(body);
     } else if (this.tab === "dream") {
@@ -146,6 +145,17 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
       }
       this._scrollToModels = false;
     }
+    if (this._scrollToExcludedDirs) {
+      const rulesMore = containerEl.querySelector?.('details[data-section="rules-more"]');
+      if (rulesMore) {
+        rulesMore.open = true;
+        this.subOpen["rules-more"] = true;
+      }
+      const excl = containerEl.querySelector?.(".ad-excluded-dirs");
+      excl?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      excl?.querySelector?.("textarea")?.focus?.();
+      this._scrollToExcludedDirs = false;
+    }
     if (focusSearch) {
       const i = containerEl.querySelector(".ad-search__input");
       if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch { /* range */ } }
@@ -159,87 +169,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   }
 
   renderTabToc(tocHost, sticky, scrollRoot) {
-    this._tocCleanup?.();
-    this._tocCleanup = null;
-    const items = (this._tocItems || []).filter((it) => it && it.el && it.label);
-    if (!items.length) {
-      tocHost.hidden = true;
-      return;
-    }
-    tocHost.hidden = false;
-    tocHost.createSpan({ cls: "ad-set-toc__label", text: t("本页目录") });
-    const btns = [];
-    const setActive = (idx) => {
-      btns.forEach((b, i) => {
-        const on = i === idx;
-        b.classList?.toggle?.("is-on", on);
-        b.setAttribute?.("aria-current", on ? "true" : "false");
-      });
-    };
-    const headerOffset = () => (sticky?.getBoundingClientRect?.().height || 88) + 12;
-    let lockUntil = 0;
-    let lockedIdx = -1;
-
-    items.forEach((item, idx) => {
-      const btn = tocHost.createEl("button", {
-        cls: "ad-set-toc__item" + (idx === 0 ? " is-on" : ""),
-        text: item.label,
-        attr: { type: "button", "aria-current": idx === 0 ? "true" : "false" },
-      });
-      btn.onclick = () => {
-        const target = item.el;
-        if (target.tagName === "DETAILS" || typeof target.open === "boolean") {
-          target.open = true;
-          if (target.dataset?.section) this.subOpen[target.dataset.section] = true;
-        }
-        const offset = headerOffset();
-        if (target.style) target.style.scrollMarginTop = `${Math.ceil(offset)}px`;
-        lockedIdx = idx;
-        lockUntil = Date.now() + 800;
-        setActive(idx);
-        const canCustomScroll = scrollRoot
-          && typeof scrollRoot.scrollTo === "function"
-          && typeof target.getBoundingClientRect === "function"
-          && typeof scrollRoot.getBoundingClientRect === "function"
-          && scrollRoot.scrollHeight > scrollRoot.clientHeight;
-        if (canCustomScroll) {
-          const top = idx === 0
-            ? 0
-            : Math.max(0, scrollRoot.scrollTop + (target.getBoundingClientRect().top - scrollRoot.getBoundingClientRect().top) - offset);
-          const behavior = Math.abs(top - scrollRoot.scrollTop) > 1200 ? "auto" : "smooth";
-          scrollRoot.scrollTo({ top, behavior });
-        } else {
-          target.scrollIntoView?.({ behavior: "smooth", block: "start" });
-        }
-        target.classList?.add?.("is-toc-flash");
-        this._timers?.setTimeout?.(() => target.classList?.remove?.("is-toc-flash"), 900);
-      };
-      btns.push(btn);
-    });
-
-    if (scrollRoot && typeof scrollRoot.addEventListener === "function") {
-      const onScroll = () => {
-        if (Date.now() < lockUntil && lockedIdx >= 0) {
-          setActive(lockedIdx);
-          return;
-        }
-        const atBottom = scrollRoot.scrollHeight > scrollRoot.clientHeight
-          && (scrollRoot.scrollTop + scrollRoot.clientHeight >= scrollRoot.scrollHeight - 4);
-        if (atBottom && items.length) {
-          setActive(items.length - 1);
-          return;
-        }
-        const threshold = (sticky?.getBoundingClientRect?.().bottom || scrollRoot.getBoundingClientRect?.().top || 0) + 28;
-        let activeIdx = 0;
-        for (let i = 0; i < items.length; i++) {
-          const rect = items[i].el.getBoundingClientRect?.();
-          if (rect && rect.top <= threshold) activeIdx = i;
-        }
-        setActive(activeIdx);
-      };
-      scrollRoot.addEventListener("scroll", onScroll, { passive: true });
-      this._tocCleanup = () => scrollRoot.removeEventListener("scroll", onScroll);
-    }
+    return renderSettingsToc(this, tocHost, sticky, scrollRoot);
   }
 
   card(parent, title, sub, renderRight = null, opts = null) {
@@ -256,125 +186,16 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     );
   }
 
-  delegateSummaryPills(agent) {
-    const p = this.plugin;
-    const d = p.settings?.delegate || {};
-    const cfg = d[agent] || {};
-    if (agent === "t3code") {
-      const pills = [t("t3 CLI"), t("在客户端选择模型")];
-      if (cfg.openDesktop === true) pills.push(t("完成后自动在桌面版打开"));
-      return pills;
-    }
-    const pills = [];
-    const modelId = typeof p.defaultModel === "function" ? p.defaultModel(agent) : (cfg.model ?? "");
-    if (!modelId || modelId === `${agent}-default`) {
-      pills.push(t("CLI 默认"));
-    } else {
-      const m = typeof p.modelById === "function" ? p.modelById(modelId) : null;
-      pills.push(m?.name || modelId);
-    }
-    if (cfg.effort) pills.push(cfg.effort);
-    if (agent === "claude" || agent === "qoder") {
-      pills.push(cfg.permission || "auto");
-    } else if (agent === "codex") {
-      const transport = (cfg.transport || "desktop") === "terminal" ? t("终端") : t("桌面版");
-      pills.push(`${transport} · ${cfg.sandbox || "workspace-write"}`);
-    } else {
-      pills.push(cfg.autoApprove === true ? t("自动允许") : t("逐次确认"));
-    }
-    return pills;
-  }
-
-  agentCard(parent, agent, title, sub = "", { forceOpen = false } = {}) {
-    const p = this.plugin;
-    const state = p.settings.ui.delegateGroups[agent];
-    const card = parent.createEl("details", { cls: "ad-delegate-agent" });
-    card.dataset.agent = agent;
-    card.open = forceOpen ? true : state.open;
-    card.ontoggle = () => {
-      if (forceOpen || !card.isConnected || p.settings.ui.delegateGroups[agent] !== state || state.open === card.open) return;
-      state.open = card.open;
-      p.saveSettings();
-    };
-    const head = card.createEl("summary", { cls: "ad-delegate-agent__head" });
-    agentIcon(head.createSpan({ cls: "ad-glyph" }), agent);
-    head.createSpan({ cls: "ad-delegate-agent__name", text: title });
-    if (p.defaultTarget?.() === agent) {
-      head.createSpan({ cls: "ad-delegate-tag is-default", text: t("默认") });
-    } else if (p.isPrimary?.(agent)) {
-      head.createSpan({ cls: "ad-delegate-tag", text: t("主力") });
-    }
-    const pillsEl = head.createSpan({ cls: "ad-delegate-agent__pills" });
-    const body = card.createDiv({ cls: "ad-delegate-agent__body" });
-    body._refreshPills = () => {
-      if (typeof pillsEl.empty === "function") pillsEl.empty();
-      else {
-        pillsEl.textContent = "";
-        if (Array.isArray(pillsEl.children)) pillsEl.children = [];
-      }
-      for (const text of this.delegateSummaryPills(agent)) {
-        pillsEl.createSpan({ cls: "ad-delegate-pill", text });
-      }
-    };
-    body._refreshPills();
-    if (sub) body.createDiv({ cls: "ad-card__sub", text: sub });
-    return body;
+  agentCard(parent, agent, title, sub = "", opts = {}) {
+    return createDelegateAgentCard(this, parent, agent, title, sub, opts);
   }
 
   sortHandle(parent, grid, section, agent) {
-    const grip = parent.createEl("button", { cls: "ad-settings-grip", attr: { type: "button", draggable: "true", "aria-label": t("拖动排序；方向键调整位置"), title: t("拖动排序；方向键调整位置") } });
-    grip.dataset.agent = agent;
-    setLucide(grip, "grip-vertical");
-    grip.ondragstart = (event) => {
-      event.stopPropagation();
-      this._settingsDrag = { section, agent };
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("application/x-agent-deck-settings-agent", JSON.stringify(this._settingsDrag));
-    };
-    grip.ondragend = () => {
-      this._settingsDrag = null;
-      grid.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
-    };
-    grip.onkeydown = async (event) => {
-      if (!["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.key)) return;
-      event.preventDefault(); event.stopPropagation();
-      const enabled = (id) => resolveKernelContext(this.plugin).tracking.agentEnabled(id);
-      const order = settingsAgentOrder(resolveKernelContext(this.plugin).host.settings, section, enabled).filter((id) => section !== "tracking" || enabled(id) === enabled(agent));
-      const after = ["ArrowDown", "ArrowRight"].includes(event.key), target = order[order.indexOf(agent) + (after ? 1 : -1)];
-      if (target) await this.moveSettingAgent(section, agent, target, after);
-      this.containerEl?.querySelector(`.ad-settings-grip[data-agent="${agent}"]`)?.focus();
-    };
-    return grip;
+    return createSettingsSortHandle(this, parent, grid, section, agent);
   }
 
   agentReorder(grid, section, selector) {
-    grid.ondragover = (event) => {
-      if (this._settingsDrag?.section !== section) return;
-      const target = event.target.closest(selector);
-      if (!target || !grid.contains(target)) return;
-      if (section === "tracking" && resolveKernelContext(this.plugin).tracking.agentEnabled(this._settingsDrag.agent) !== resolveKernelContext(this.plugin).tracking.agentEnabled(target.dataset.agent)) return;
-      event.preventDefault(); event.dataTransfer.dropEffect = "move";
-      grid.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
-      target.classList.add("is-drop-target");
-    };
-    grid.ondrop = async (event) => {
-      const drag = this._settingsDrag;
-      if (drag?.section !== section) return;
-      event.preventDefault(); event.stopPropagation();
-      const target = event.target.closest(selector);
-      this._settingsDrag = null;
-      grid.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
-      if (!target || !grid.contains(target)) return;
-      const rect = target.getBoundingClientRect();
-      const after = section === "tracking" ? event.clientY > rect.top + rect.height / 2 : event.clientX > rect.left + rect.width / 2;
-      await this.moveSettingAgent(section, drag.agent, target.dataset.agent, after);
-    };
-  }
-
-  async moveSettingAgent(section, agent, target, after) {
-    if (!moveSettingsAgent(resolveKernelContext(this.plugin).host.settings, section, agent, target, after, (id) => resolveKernelContext(this.plugin).tracking.agentEnabled(id))) return;
-    await resolveKernelContext(this.plugin).host.saveSettings();
-    this.display();
+    return bindSettingsAgentReorder(this, grid, section, selector);
   }
 
   subDetails(parent, key, title, defaultOpen = false, tocLabel = "", opts = null) {
@@ -460,17 +281,12 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
   jumpToAgentModels(agent) { return jumpToAgentModels(this, agent); }
   modelSelect(parent, agent, value, onChange) { return modelSelect(this, parent, agent, value, onChange); }
   effortControl(parent, agent, value, onChange) { return effortControl(this, parent, agent, value, onChange); }
-  modelsDraft() { return modelsDraft(this); }
-  isDraftDirty() { return isDraftDirty(this); }
-  discardDraft() { return discardDraft(this); }
   persistModelsChange(mutator) { return persistModelsChange(this, mutator); }
   renderCustomAcpSection(parent) { return renderCustomAcpSection(this, parent); }
   renderAgentModels(parent, agent, modelCtx, opts) { return renderAgentModels(this, parent, agent, modelCtx, opts); }
   groupAction(head, rows, d) { return groupAction(this, head, rows, d); }
   modelRow(parent, m, d, agent, defaultId, pinned) { return modelRow(this, parent, m, d, agent, defaultId, pinned); }
   moveModel(d, m, dir) { return moveModel(this, d, m, dir); }
-  renderDraftBar(parent) { return renderDraftBar(this, parent); }
-  saveDraft() { return saveDraft(this); }
 
   renderGrokBotPicker(card, sessCountEl, s, p) { return renderGrokBotPicker(this, card, sessCountEl, s, p); }
   renderMusePicker(card, sessCountEl, s, p) { return renderMusePicker(this, card, sessCountEl, s, p); }

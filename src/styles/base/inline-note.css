@@ -1,0 +1,136 @@
+/* ==========================================================================
+   [基础层 8/8] 笔记内联微件统一视觉层（base/inline-note.css）
+   --------------------------------------------------------------------------
+   收口直接挂载在 Obsidian 笔记正文（CM6 / 阅读视图）中的轻量微件基础规范：
+   --ad-inline-* token、统一无框 Agent/续聊徽标、共享焦点环、轻量化鬼影按钮与
+   等宽数字元信息。严禁污染 :root。
+   ========================================================================== */
+
+:is(
+  .ad-pill,
+  .ad-answer-send,
+  .ad-grip,
+  .ad-records-toggle,
+  .ad-view-toggle,
+  .ad-agent-mark,
+  .ad-cont-badge,
+  .ad-cont-meta,
+  .ad-round-badge,
+  .ad-mem-anchor,
+  .ad-record-table-wrap
+) {
+  --ad-inline-focus: var(--ad-board-accent, #5e636c);
+  --ad-inline-agent-size: 15px;
+  --ad-inline-agent-radius: 3.5px;
+  --ad-inline-control-h: 18px;
+  --ad-inline-control-radius: 4px;
+  --ad-inline-meta-opacity: .78;
+  --ad-inline-rest-opacity: .72;
+  --ad-inline-subtle-opacity: .45;
+  --ad-inline-ease: .12s ease;
+}
+
+/* ---------- 1. 统一焦点环与轻量化鬼影按钮基线 ---------- */
+
+:is(.ad-records-toggle, .ad-view-toggle, .ad-answer-send, .ad-pill__reply, .ad-rt-sub-toggle):focus-visible {
+  outline: 2px solid var(--ad-inline-focus, #5e636c);
+  outline-offset: 2px;
+}
+
+:is(.markdown-source-view.mod-cm6, .markdown-rendered) .ad-records-toggle,
+.markdown-source-view.mod-cm6 .ad-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-width: 0;
+  height: var(--ad-inline-control-h, 18px);
+  min-height: 0;
+  border: 0;
+  border-radius: var(--ad-inline-control-radius, 4px);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-interface);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+
+  &:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+    box-shadow: none;
+  }
+}
+
+/* ---------- 2. 统一无框 Agent 与续聊图标语法 ---------- */
+
+.ad-agent-mark,
+.ad-cont-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  position: relative;
+  top: -0.09em;
+  user-select: none;
+}
+
+.ad-agent-mark {
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 1px;
+}
+
+.ad-cont-badge {
+  gap: 4px;
+  margin-right: 5px;
+  color: var(--text-faint);
+}
+
+.ad-cont-badge__icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.ad-agent-mark__img,
+.ad-cont-badge__agent {
+  width: var(--ad-inline-agent-size, 15px);
+  height: var(--ad-inline-agent-size, 15px);
+  border-radius: var(--ad-inline-agent-radius, 3.5px);
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* ---------- 3. 轻量等宽数字元信息 ---------- */
+
+.ad-pill__tok,
+.ad-records-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ad-pill__tok {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ad-muted);
+  font-size: 10px;
+}
+
+.ad-pill__sep {
+  color: var(--text-faint);
+  opacity: .75;
+  margin: 0 2px;
+}
+
+.ad-records-count {
+  color: var(--text-faint);
+  font-size: 10px;
+}

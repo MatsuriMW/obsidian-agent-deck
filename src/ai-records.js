@@ -352,7 +352,35 @@ export function parseAiRecordRow(rawLine, childLines = [], agentNames = null) {
   return { kind, kindLabel, round, content, task, conclusion, meta, children, ...(isPinnedLine(rawLine) ? { pinned: true } : {}) };
 }
 
-export function buildTableModel(parsedRows = []) {
+export function parentTaskTitle(rawLine) {
+  const kw = J.kwLine(rawLine);
+  const body = kw ? kw.body : cleanRecordText(rawLine).replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
+  return String(body || "")
+    .replace(/^🤖\s*/, "")
+    .replace(/^\d{1,2}[:：]\d{2}(?:\s*[-–~～到至]\s*\d{1,2}[:：]\d{2})?\s*/, "")
+    .trim();
+}
+
+function normalizePromptCompare(text) {
+  return String(text || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[。．.！!？?：:；;，,…]+$/u, "")
+    .trim()
+    .toLowerCase();
+}
+
+function isPromptDuplicateOfParent(prompt, parentTitle) {
+  if (!prompt || !parentTitle) return false;
+  const pKey = normalizePromptCompare(prompt);
+  if (!pKey) return false;
+  if (pKey === normalizePromptCompare(parentTitle)) return true;
+  const m = /^(?:\[\[[^\]\n]+\]\]|[^\s\n]+)\s*(?:->|→)\s*(.+)$/u.exec(parentTitle);
+  return Boolean(m && pKey === normalizePromptCompare(m[1]));
+}
+
+export function buildTableModel(parsedRows = [], { parentTitle = "" } = {}) {
   const rows = [];
   const footer = [];
   for (let i = 0; i < parsedRows.length; i++) {
@@ -470,7 +498,12 @@ export function buildTableModel(parsedRows = []) {
       sig: r.sig,
     });
   }
-  const hasPromptCol = rows.some((r) => Boolean(r.prompt || r.promptStep));
+  const hasPromptCol = rows.some((r) => {
+    if (r.promptStep) return true;
+    if (!r.prompt) return false;
+    const hasAnswer = Boolean(r.conclusion || r.children?.length);
+    return !(hasAnswer && isPromptDuplicateOfParent(r.prompt, parentTitle));
+  });
   return { rows, footer, hasPromptCol };
 }
 

@@ -250,8 +250,6 @@ console.log('PASS startup barrier, unload during restore, shared live snapshot, 
   agents: { claude: true, antigravity: true },
   primaryAgents: ['claude'],
   menuBarPinnedSids: ['ag-pin'],
-  menuBarPrimaryLimit: 4,
-  menuBarOtherLimit: 1,
   menuBarAutoTitles: { 'ag-cached': { title: 'Antigravity 缓存总结名', at: Date.now() } },
  };
  plugin.store = new Map();

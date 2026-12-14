@@ -1,0 +1,411 @@
+/* ==========================================================================
+   [视图层 5c/7] 设置页 · 关于 / 日记策略 / Dreaming / 实验 MCP（views/settings-tabs.css）
+   --------------------------------------------------------------------------
+   从 views/settings.css 拆出的「关于」「记录策略」「Dreaming」「实验功能 MCP」
+   专项区块样式（统一收拢在 .ad-settings 内）。
+   ========================================================================== */
+
+.ad-settings {
+  /* ---- 关于与快速引导页 ---- */
+  & .ad-about-intro {
+    overflow: visible;
+
+    & .ad-card__title {
+      font-size: 22px;
+      letter-spacing: -.04em;
+    }
+
+    & .ad-card__sub {
+      font-size: 12px;
+      line-height: 1.7;
+    }
+  }
+
+  & .ad-about-author {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: -2px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--ad-muted);
+
+    &.ad-about-community {
+      margin-top: 0;
+      margin-bottom: 10px;
+    }
+  }
+
+  & .ad-about-qr-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+
+    &:hover .ad-about-qr-pop,
+    &:focus-within .ad-about-qr-pop {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(0);
+    }
+  }
+
+  & .ad-about-qr-pop {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%) translateY(4px);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--ad-line);
+    border-radius: 10px;
+    background: var(--background-primary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease, visibility .15s ease;
+  }
+
+  & .ad-about-qr-pop__img {
+    display: block;
+    width: 148px;
+    height: 148px;
+    padding: 4px;
+    border-radius: 6px;
+    background: #fff;
+    image-rendering: pixelated;
+  }
+
+  & .ad-about-qr-pop__cap {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--ad-muted);
+    white-space: nowrap;
+  }
+
+  & .ad-about-author__label {
+    color: var(--ad-muted);
+    font-weight: 500;
+  }
+
+  & .ad-about-author__links {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  & button.ad-about-social-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--ad-line);
+    border-radius: 7px;
+    background: var(--ad-surface);
+    color: var(--ad-muted);
+    box-shadow: none;
+    cursor: pointer;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
+
+    &:hover {
+      color: var(--ad-accent);
+      border-color: color-mix(in srgb, var(--ad-accent) 48%, var(--ad-line));
+      background: color-mix(in srgb, var(--ad-accent) 10%, var(--ad-surface));
+    }
+
+    & svg {
+      width: 14px;
+      height: 14px;
+      display: block;
+    }
+  }
+
+  & .ad-about-agents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    margin-top: 10px;
+  }
+
+  & .ad-about-agent {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--ad-muted);
+
+    & .ad-glyph {
+      display: inline-flex;
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  & .ad-about-guide {
+    display: grid;
+    grid-template-columns: 130px minmax(0, 1fr);
+    gap: 16px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--ad-line);
+  }
+
+  & .ad-about-guide__title {
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.65;
+  }
+
+  & .ad-about-guide__text {
+    font-size: 12px;
+    line-height: 1.75;
+    color: var(--ad-muted);
+    overflow-wrap: anywhere;
+  }
+
+  & .ad-about-meta {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 12px;
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--ad-muted);
+  }
+
+  & .ad-about-update {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--ad-accent) 34%, var(--ad-line));
+    border-radius: var(--ad-radius-sm);
+    background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
+  }
+
+  & .ad-about-update__text {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ad-ink);
+  }
+
+  & .ad-about-update__badge {
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: var(--ad-pill-radius);
+    border: 1px solid var(--ad-pill-neutral-bd);
+    background: var(--background-primary);
+    color: var(--ad-pill-neutral-fg);
+  }
+
+  & .ad-about-update__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  & .ad-about-diagram {
+    margin-top: 10px;
+    border: 1px solid var(--ad-line);
+    border-radius: 10px;
+    background: var(--background-secondary);
+    padding: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+
+    & .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    & svg {
+      max-width: 100%;
+      height: auto;
+    }
+  }
+
+  & .ad-about-diagram__raw {
+    margin: 0;
+    font-family: var(--ad-figure);
+    font-size: 10px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: var(--ad-muted);
+  }
+
+  /* ---- Dream MCP 接入与设置控件 ---- */
+  & .ad-mcp-assets {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--ad-muted);
+    font-family: var(--ad-figure);
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ad-line);
+  }
+
+  & .ad-mcp-prompt {
+    margin-top: 12px;
+
+    & .ad-btnrow {
+      margin-top: 8px;
+    }
+  }
+
+  & .ad-mcp-clients {
+    margin-top: 16px;
+    padding-top: 4px;
+    border-top: 1px solid var(--ad-line);
+
+    & > .ad-subdetails__body {
+      padding-top: 8px;
+    }
+  }
+
+  & .ad-mcp-clients__list {
+    margin-top: 10px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--background-primary);
+    overflow: hidden;
+  }
+
+  & .ad-mcp-client {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-top: 1px solid var(--ad-line);
+    transition: background .15s ease;
+
+    &:first-child {
+      border-top: 0;
+    }
+
+    &:hover {
+      background: var(--background-modifier-hover);
+    }
+  }
+
+  & .ad-mcp-client__info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  & .ad-mcp-client__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  & .ad-mcp-client__name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ad-ink);
+  }
+
+  & .ad-mcp-badge {
+    font-size: 11px;
+    line-height: 1.3;
+    padding: 1px 7px;
+    border-radius: var(--ad-pill-radius);
+    border: 1px solid transparent;
+    background: var(--ad-pill-neutral-bg);
+    color: var(--ad-pill-neutral-fg);
+
+    &.is-ok {
+      color: var(--ad-pill-good-fg);
+      background: var(--ad-pill-good-bg);
+      border-color: var(--ad-pill-good-bd);
+    }
+
+    &.is-warn {
+      color: var(--ad-pill-warn-fg);
+      background: var(--ad-pill-warn-bg);
+      border-color: var(--ad-pill-warn-bd);
+    }
+
+    &.is-err {
+      color: var(--ad-pill-bad-fg);
+      background: var(--ad-pill-bad-bg);
+      border-color: var(--ad-pill-bad-bd);
+    }
+  }
+
+  & .ad-mcp-client__path {
+    font-family: var(--ad-figure);
+    font-size: 11px;
+    color: var(--ad-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+
+  & .ad-mcp-client__actions {
+    display: flex;
+    flex: none;
+    gap: 6px;
+  }
+
+  /* ---- 缺日记策略与工作日志提示词 ---- */
+  & .ad-jpolicy-inline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  & .ad-jpolicy-filerow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    & .ad-input { flex: 1; min-width: 0; }
+  }
+
+  & .ad-jpolicy-textarea {
+    width: 100%;
+    min-height: 92px;
+    font-family: var(--ad-figure);
+    font-size: 12px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  /* ---- Dreaming 设置页的工作区与召回测试 ---- */
+  & .ad-dream-hub { display: flex; flex-direction: column; gap: 8px; }
+  & .ad-dream-recall { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  & .ad-dream-recall__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  & .ad-dream-recall__list { display: flex; flex-direction: column; gap: 5px; }
+  & .ad-dream-recall__item { padding: 6px 8px; border-radius: 6px; background: var(--background-secondary); font-size: 12px; line-height: 1.4; }
+}
+
+@container ad-settings (max-width: 520px) {
+  .ad-settings {
+    & .ad-mcp-client {
+      flex-wrap: wrap;
+    }
+
+    & .ad-about-guide {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 5px;
+    }
+  }
+}

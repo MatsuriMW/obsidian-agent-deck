@@ -18,19 +18,19 @@
   .ad-memory-board,
   .ad-project-task-board,
   .ad-pill,
-  .ad-cont-badge,
   .ad-round-badge,
   .ad-mem-anchor,
   .ad-record-table-wrap,
-  .ad-board-wrap
+  .ad-board-wrap,
+  .ad-journal-sort-controls
 ) {
   --ad-pill-radius: 999px;
 
   /* 统一降饱和旋钮：控制文字色、底色与边框色混入灰度基线的比例 */
-  --ad-pill-ink-mix: 52%;
-  --ad-pill-bg-mix: 6%;
-  --ad-pill-bd-mix: 16%;
-  --ad-pill-bd-hover-mix: 28%;
+  --ad-pill-ink-mix: 78%;
+  --ad-pill-bg-mix: 12%;
+  --ad-pill-bd-mix: 26%;
+  --ad-pill-bd-hover-mix: 40%;
 
   /* 中性灰胶囊基线 */
   --ad-pill-neutral-bg: color-mix(in srgb, var(--text-normal) 5%, transparent);
@@ -38,11 +38,11 @@
   --ad-pill-neutral-fg: var(--text-muted);
 
   /* 语义色源（未直接继承 tokens.css 的外挂 DOM 也能通过 fallback 解析） */
-  --ad-pill-accent: var(--ad-accent, #746d94);
-  --ad-pill-good: var(--ad-good, #6f8f7c);
-  --ad-pill-warn: var(--ad-warn, #a9845f);
-  --ad-pill-bad: var(--ad-bad, #a86f6d);
-  --ad-pill-live: var(--ad-live, #c8635f);
+  --ad-pill-accent: var(--ad-accent, #5574c6);
+  --ad-pill-good: var(--ad-good, #3f9a70);
+  --ad-pill-warn: var(--ad-warn, #d48a2c);
+  --ad-pill-bad: var(--ad-bad, #d25b5b);
+  --ad-pill-live: var(--ad-live, #d95b55);
 
   /* 预计算的低饱和度语义三元组（前景 / 背景 / 边框） */
   --ad-pill-accent-fg: color-mix(in srgb, var(--ad-pill-accent) var(--ad-pill-ink-mix), var(--text-muted));

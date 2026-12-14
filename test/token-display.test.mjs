@@ -76,6 +76,20 @@ test('today continuation follows its own live session without becoming an action
   live.turns = 15;
   assert.match(info().tail, /15/);
   assert.doesNotMatch(info().tail, /exec/);
+
+  // Archived continuation stays quiet (no 100% progress bar) while non-archived stays active
+  let hiddenSid = true;
+  p.usage.hidden = (id) => hiddenSid && id === sid;
+  assert.equal(info(), null, 'archived continuation suppresses the 100% progress bar');
+  hiddenSid = false;
+  assert.match(info().tail, /15/);
+  delete p.usage.hidden;
+
+  assert.equal(J.isPausedLine('- PAUSED 🤖 暂停的任务'), true);
+  assert.equal(J.isPausedLine('- WAITING 等回复'), true);
+  assert.equal(J.isPausedLine('- DOING 进行中'), false);
+  assert.equal(J.isPausedLine('- DONE 已完成'), false);
+
   assert.equal(lineMap(p, 'old.md', doc).progressByRef.size, 0);
   settings.autoLogState.past[sid].gone = true;
   assert.equal(read().progressByRef.size, 0);
@@ -227,17 +241,25 @@ test('continuation progress forwards attached job, survives rescan window, suppo
   assert.equal(Boolean(literalInfo?.continuation), false);
   assert.equal(literalInfo?.pct, 0.9);
 
-  // lineProgressTokenIcons toggles right-side database icon blocks while keeping numeric token count
-  settings.lineProgressTokenIcons = true;
+  // lineProgressTokenIcons defaults to false; toggling true shows database icons and false hides them
+  delete settings.lineProgressTokenIcons;
   p.usage.meta.set('tok-sid', { sid: 'tok-sid', agent: 'codex', state: 'wait', turns: 2, out: 1200000, lastAt: Date.now() });
   const tokTask = '- DOING 🤖 展示 token 图标 ^tok-task';
   settings.autoLogState.today = { 'tok-sid': { blockId: 'tok-task', agent: 'codex' } };
+  const tokInfoDefault = buildLineProgressInfo(p, tokTask, [tokTask], 0, { sid: 'tok-sid', agent: 'codex', tokens: 1200000 });
+  assert.equal(tokInfoDefault.showTokenIcons, false, 'lineProgressTokenIcons defaults to false');
+  const tokWidgetDefault = new taskWidgets[0].constructor(p, path, 0, tokInfoDefault);
+  const tokDom = tokWidgetDefault.toDOM(view2);
+  assert.equal(tokDom._tokNum.textContent, '1.2M', 'numeric token count stays visible by default');
+  assert.equal(tokDom._tokRow.children.length, 0, 'database icons stay hidden by default');
+
+  settings.lineProgressTokenIcons = true;
   const tokInfoOn = buildLineProgressInfo(p, tokTask, [tokTask], 0, { sid: 'tok-sid', agent: 'codex', tokens: 1200000 });
   assert.equal(tokInfoOn.showTokenIcons, true);
   const tokWidgetOn = new taskWidgets[0].constructor(p, path, 0, tokInfoOn);
-  const tokDom = tokWidgetOn.toDOM(view2);
+  assert.equal(tokWidgetOn.updateDOM(tokDom), true);
   assert.equal(tokDom._tokNum.textContent, '1.2M');
-  assert.equal(tokDom._tokRow.children.length, 3, '1.2M renders 1 full + 2 partial database icons');
+  assert.equal(tokDom._tokRow.children.length, 3, '1.2M renders 1 full + 2 partial database icons when enabled');
 
   settings.lineProgressTokenIcons = false;
   const tokInfoOff = buildLineProgressInfo(p, tokTask, [tokTask], 0, { sid: 'tok-sid', agent: 'codex', tokens: 1200000 });
@@ -247,8 +269,84 @@ test('continuation progress forwards attached job, survives rescan window, suppo
   assert.equal(tokDom._tokNum.textContent, '1.2M', 'numeric token count stays visible when icons are disabled');
   assert.equal(tokDom._tokRow.children.length, 0, 'database icons are removed when lineProgressTokenIcons is false');
 
-  settings.lineProgressTokenIcons = true;
-  const tokWidgetBack = new taskWidgets[0].constructor(p, path, 0, tokInfoOn);
-  tokWidgetBack.updateDOM(tokDom);
-  assert.equal(tokDom._tokRow.children.length, 3, 're-enabling lineProgressTokenIcons restores database icons');
+  // PillWidget deduplicates agent glyph on 🤖 lines, compacts PAUSED wait text, and omits database icon
+  const pausedLine = '- PAUSED 🤖 00:43-02:44 评估方案 ^ad-p1';
+  const pausedView = makeView([pausedLine]);
+  const pausedPlugin = {
+    settings: { showEditorPills: true, dragGrip: false },
+    _lastEditor: pausedView,
+    editorInfoField: 'editorInfo',
+    jobs: {},
+    lineMap: () => ({
+      lines: [pausedLine],
+      sessionByParent: new Map([[0, { sid: 'p1-sid', agent: 'antigravity', state: 'wait', turns: 5, tokens: 6700000 }]]),
+    }),
+    jobAtLine: () => null,
+    nautilusOwnsLine: () => false,
+    lineProgressInfo: () => null,
+    defaultTarget: () => 'claude',
+    modelLabel: () => '',
+    sessionProgressText: (s) => (s?.turns ? `第 ${s.turns} 轮` : ''),
+    pillTitle: () => '',
+  };
+  const pillItems = buildDecorations(pausedView, pausedPlugin, { BuilderClass: FakeBuilder, DecorationClass: FakeDec });
+  const pausedPill = pillItems.find((it) => it.dec?.widget?.info)?.dec.widget;
+  assert.ok(pausedPill, 'PAUSED 🤖 line renders a PillWidget');
+  const findByCls = (n, cls) => (String(n.className || '').split(/\s+/).includes(cls) ? [n] : []).concat(...(n.children || []).map((c) => findByCls(c, cls)));
+  const prevDocument = globalThis.document;
+  globalThis.document = pausedView.dom.ownerDocument;
+  try {
+    const pillDom = pausedPill.toDOM(pausedView);
+    assert.equal(findByCls(pillDom, 'ad-pill__glyph').length, 0, 'no duplicate agent glyph when line already has 🤖');
+    assert.equal(findByCls(pillDom, 'ad-pill__label').length, 0, 'suppresses redundant 等你 label on PAUSED line');
+    assert.equal(findByCls(pillDom, 'ad-pill__meta')[0]?.textContent, '#5');
+    assert.equal(findByCls(pillDom, 'ad-pill__sep')[0]?.textContent, '·');
+    const tokEl = findByCls(pillDom, 'ad-pill__tok')[0];
+    assert.equal(tokEl?.textContent, '6.7M');
+    assert.equal(tokEl?.children.length, 0, 'PillWidget token display omits database icon');
+
+    const approvalPlugin = {
+      ...pausedPlugin,
+      lineMap: () => ({
+        lines: [pausedLine],
+        sessionByParent: new Map([[0, { sid: 'p1-sid', agent: 'antigravity', state: 'needs-approval', turns: 5, tokens: 6700000 }]]),
+      }),
+    };
+    const approvalPill = buildDecorations(pausedView, approvalPlugin, { BuilderClass: FakeBuilder, DecorationClass: FakeDec })
+      .find((it) => it.dec?.widget?.info)?.dec.widget;
+    const approvalDom = approvalPill.toDOM(pausedView);
+    assert.equal(findByCls(approvalDom, 'ad-pill__label')[0]?.textContent, '等你允许', 'needs-approval keeps label even on PAUSED line');
+
+    // Empty 0-turn / 0-token PAUSED 🤖 line falls back to 等你 instead of rendering an empty pill
+    const emptyPausedPlugin = {
+      ...pausedPlugin,
+      lineMap: () => ({
+        lines: [pausedLine],
+        sessionByParent: new Map([[0, { sid: 'p1-empty', agent: 'antigravity', state: 'wait', turns: 0, tokens: 0 }]]),
+      }),
+    };
+    const emptyPausedPill = buildDecorations(pausedView, emptyPausedPlugin, { BuilderClass: FakeBuilder, DecorationClass: FakeDec })
+      .find((it) => it.dec?.widget?.info)?.dec.widget;
+    const emptyPausedDom = emptyPausedPill.toDOM(pausedView);
+    assert.equal(findByCls(emptyPausedDom, 'ad-pill__label')[0]?.textContent, '等你', '0-turn/0-token PAUSED line keeps 等你 fallback');
+
+    // PAUSED line without 🤖 preserves .ad-pill__glyph
+    const noRobotLine = '- PAUSED 00:43-02:44 无图标任务 ^ad-p-norobot';
+    const noRobotView = makeView([noRobotLine]);
+    const noRobotPlugin = {
+      ...pausedPlugin,
+      _lastEditor: noRobotView,
+      lineMap: () => ({
+        lines: [noRobotLine],
+        sessionByParent: new Map([[0, { sid: 'p1-norobot', agent: 'antigravity', state: 'wait', turns: 5, tokens: 6700000 }]]),
+      }),
+    };
+    const noRobotPill = buildDecorations(noRobotView, noRobotPlugin, { BuilderClass: FakeBuilder, DecorationClass: FakeDec })
+      .find((it) => it.dec?.widget?.info)?.dec.widget;
+    const noRobotDom = noRobotPill.toDOM(noRobotView);
+    assert.equal(findByCls(noRobotDom, 'ad-pill__glyph').length, 1, 'preserves agent glyph when line lacks 🤖');
+    assert.equal(findByCls(noRobotDom, 'ad-pill__tok')[0]?.children.length, 0, 'still omits database icon');
+  } finally {
+    globalThis.document = prevDocument;
+  }
 });

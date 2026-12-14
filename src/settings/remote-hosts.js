@@ -271,6 +271,9 @@ export function renderRemoteHostsSection(tab, parent, { purgeHostCache = ensureR
   }
 
   const listEl = box.createDiv({ cls: "ad-custom-acp__list" });
+  if (typeof tab.rowNumber === "function") {
+    tab.rowNumber(box, t("SSH 远端同步多少天"), t("仅影响 SSH 远端服务器同步的历史天数"), s.fullHistoryDays, 1, 365, (v) => { s.fullHistoryDays = v; p.saveSettings(); p.scanNow(true); });
+  }
   for (const entry of list) {
     const item = listEl.createDiv({ cls: "ad-custom-acp__item" });
     const info = item.createDiv({ cls: "ad-custom-acp__info" });

@@ -9,7 +9,7 @@ const {aboutArchitectureMermaid} = await import('../src/settings/about.js');
 const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings, defaultModelFor} = await import('../src/constants.js');
 const {modelCatalogAgents} = await import('../src/agent-registry.js');
 
-assert.deepEqual(TABS.map(([id]) => id), ['delegate', 'record', 'dream', 'experimental', 'about'], 'settings include an experimental features page');
+assert.deepEqual(TABS.map(([id]) => id), ['record', 'delegate', 'dream', 'experimental', 'about'], 'settings put record first and include all 5 pages');
 
 assert.equal(defaultModelFor({ delegate: { codex: { model: 'from-delegate' } }, models: { defaultByAgent: { codex: 'from-legacy' } } }, 'codex'), 'from-delegate');
 assert.equal(defaultModelFor({ delegate: {}, models: { defaultByAgent: { codex: 'from-legacy' } } }, 'codex'), 'from-legacy');
@@ -17,6 +17,8 @@ assert.equal(defaultModelFor({}, 'codex'), DEFAULTS.delegate.codex.model);
 
 const plugin = {settings:deepMerge(DEFAULTS,{}),saveSettings(){}};
 const tab = new AgentDeckSettingsTab({},plugin);
+assert.equal(tab.tab, 'record', 'default settings tab opens on record');
+assert.equal(tab.normalizeTab('missing-tab'), 'record', 'unknown settings tab falls back to record');
 tab.display = () => {};
 
 // Legacy tab names route to the merged pages.
@@ -35,9 +37,7 @@ assert.equal(migrated.delegate.dsh.effort, 'off');
 assert.equal(migrated.models.defaultByAgent, undefined);
 assert.equal(migrated.models.effortByAgent, undefined);
 
-// Catalog draft save/discard only touches catalog fields and never overwrites newer delegation defaults.
-tab.modelsDraft();
-tab.draft.pinned.push('custom-pinned');
+// Catalog mutations persist immediately without overwrites to delegation defaults.
 await tab.setDefaultModel('codex', 'custom-model');
 await tab.setDefaultEffort('claude', 'max');
 await tab.setDefaultEffort('codex', 'low');
@@ -45,25 +45,11 @@ await tab.setDefaultEffort('dsh', 'off');
 assert.equal(plugin.settings.delegate.codex.model, 'custom-model');
 assert.equal(plugin.settings.models.defaultByAgent, undefined);
 assert.equal(plugin.settings.models.effortByAgent, undefined);
-assert.ok(tab.draft.enabled.includes('custom-model'));
-// Simulate stale fields on draft to verify saveDraft/discardDraft ignore them.
-tab.draft.defaultByAgent = { claude: 'stale-claude', codex: 'stale-codex' };
-tab.draft.effortByAgent = { claude: 'low', codex: 'high', dsh: 'high' };
-tab.saveDraft();
-assert.ok(plugin.settings.models.pinned.includes('custom-pinned'), 'catalog changes are saved');
-assert.equal(plugin.settings.delegate.claude.effort, 'max', 'saveDraft does not overwrite delegation effort');
-assert.equal(plugin.settings.delegate.codex.effort, 'low');
-assert.equal(plugin.settings.delegate.dsh.effort, 'off');
-assert.equal(plugin.settings.delegate.codex.model, 'custom-model', 'saveDraft does not overwrite delegation model');
-assert.equal(plugin.settings.models.defaultByAgent, undefined);
+assert.ok(plugin.settings.models.enabled.includes('custom-model'));
 assert.equal(plugin.settings.delegate.target, 'claude');
-
-tab.draft.pinned.push('unsaved-pin');
-await tab.setDefaultModel('claude', 'claude-sonnet-5');
-tab.discardDraft();
-assert.ok(!tab.draft.pinned.includes('unsaved-pin'), 'discardDraft reverts unsaved catalog edits');
-assert.equal(plugin.settings.delegate.claude.model, 'claude-sonnet-5', 'discardDraft preserves delegation defaults');
-console.log('PASS defaults stay in sync; catalog draft save/discard never overwrites delegation defaults');
+assert.equal(DEFAULTS.menuBarPrimaryLimit, undefined, 'dead menuBarPrimaryLimit removed from DEFAULTS');
+assert.equal(DEFAULTS.menuBarOtherLimit, undefined, 'dead menuBarOtherLimit removed from DEFAULTS');
+console.log('PASS defaults stay in sync without legacy catalog draft state');
 
 // Render the unified Delegation + Models view with a small DOM surface, without launching Obsidian.
 class Element {
@@ -105,7 +91,8 @@ plugin.modelEnabled=id=>plugin.settings.models.enabled.includes(id);
 plugin.defaultModel=id=>plugin.settings.delegate[id]?.model || plugin.allModels().find(m=>m.agent===id)?.id;
 plugin.usage={meta:new Map(),files:new Map(),errors:[]};
 plugin.store={days:{}};
-tab.draft={...structuredClone(plugin.settings.models),pinned:['two','four'],enabled:['one','two','three','four','five','six','seven']};
+plugin.settings.models.pinned=['two','four'];
+plugin.settings.models.enabled=['one','two','three','four','five','six','seven'];
 const origModelRow = tab.modelRow.bind(tab);
 tab.modelRow=(parent,model,_d,_target,_defaultId,pinned)=>{const row=parent.createDiv({cls:'test-row'});row.dataset.id=model.id;row.pinned=pinned;};
 const render=()=>{const body=new Element();tab.renderDelegate(body);return body;};
@@ -122,10 +109,8 @@ assert.equal(group(body,'codex'),undefined,'disabled Agent model group is hidden
 assert.equal(plugin.settings.ui.delegateGroups.codex.open,false,'disabled Agent group state remains folded');
 assert.equal(group(body,'dsh').open,false,'embedded model group starts folded including pinned models');
 assert.equal(group(body,'dsh').all().filter(el=>el.dataset.id).length,1,'folding retains its models');
-const draftBefore=JSON.stringify(tab.draft);
 const dshModels=group(body,'dsh');dshModels.open=true;dshModels.ontoggle();
 assert.equal(group(render(),'dsh').open,true,'manual expansion of embedded model group survives a rerender');
-assert.equal(JSON.stringify(tab.draft),draftBefore,'folding never changes model configuration or its draft');
 const visibleCard=delegateCard(render(),'claude');visibleCard.open=false;visibleCard.ontoggle();
 assert.equal(delegateCard(render(),'claude').open,false,'manual collapse of Agent card is remembered');
 visibleCard.isConnected=false;visibleCard.open=true;visibleCard.ontoggle();
@@ -137,11 +122,11 @@ plugin.settings.agents.codex=true;
 body=render();
 assert.equal(delegateCard(body,'claude').open,true,'reenabling a primary Agent automatically expands its card');
 assert.equal(delegateCard(body,'codex').open,false,'reenabling a non-primary Agent keeps the default folded');
-const restarted=new AgentDeckSettingsTab({},plugin);restarted.display=()=>{};restarted.modelRow=tab.modelRow;restarted.draft=tab.draft;
+const restarted=new AgentDeckSettingsTab({},plugin);restarted.display=()=>{};restarted.modelRow=tab.modelRow;
 const restored=new Element();restarted.renderDelegate(restored);
 assert.equal(delegateCard(restored,'claude').open,true,'Agent card fold state survives settings recreation');
 assert.equal(group(restored,'dsh').open,false,'embedded model sub-accordion starts collapsed on fresh settings tab');
-console.log('PASS unified embedded model groups: card visibility, tracking, manual toggles, pinned models, and unchanged drafts');
+console.log('PASS unified embedded model groups: card visibility, tracking, manual toggles, and pinned models');
 
 let selected;
 const choices=tab.segmented(new Element(),[{id:'a',label:'A'},{id:'b',label:'B'}],'a',value=>{selected=value;});
@@ -228,7 +213,7 @@ assert.ok(!stewardSelect.children.some(o => o.attrs.value === 'teleagent'), 'Ste
 const termToggleDesc = delBody.all().find(el => el.classList.contains('ad-row__desc') && String(el.options.text || '').startsWith('适用于 '));
 assert.ok(termToggleDesc?.options.text.includes('Antigravity') && termToggleDesc?.options.text.includes('Gemini CLI'), 'terminal delegation description dynamically includes all enabled terminal-capable Agents');
 const minimalRowWrap = new Element();
-origModelRow(minimalRowWrap, { id: 'm-min', name: 'Minimal Model', context: '—', tags: [] }, tab.modelsDraft(), 'antigravity', '', false);
+origModelRow(minimalRowWrap, { id: 'm-min', name: 'Minimal Model', context: '—', tags: [] }, plugin.settings.models, 'antigravity', '', false);
 assert.equal(minimalRowWrap.all().find(el => el.classList.contains('ad-modelrow__meta')), undefined, 'modelRow hides empty/placeholder metadata instead of rendering ○○○○○');
 
 const targetPickers = [...delBody.all(), ...recBody.all()].filter(el => el.classList.contains('ad-targetpick'));
@@ -253,17 +238,38 @@ for (const page of [delBody, recBody]) {
   assert.ok(more.every(el => el.open === false), 'More settings is collapsed initially');
 }
 const moreAncestor = el => { for (let p = el.parentElement; p; p = p.parentElement) if (p.tag === 'details' && p.children[0]?.children.some(child => child.options.text === '更多设置')) return p; };
-for (const label of ['扫描间隔（秒）', '整理超时（秒）', '每个 Agent 的小火花线', ...(process.platform === 'darwin' ? ['菜单栏：其它 Agent 最多几个'] : [])]) {
+for (const label of ['自动记录颗粒度', '会话计时方式', '项目前缀加双链（[[项目]]）', '整理间隔（分钟）', ...(process.platform === 'darwin' ? ['菜单栏显示哪些 Agent'] : [])]) {
   const el = recBody.all().find(el => el.options.text === label);
   assert.ok(el && moreAncestor(el), label + ' stays reachable under More settings');
 }
-for (const label of ['启用日记写入', '自动会话记录', '结论总结风格', '结论字数上限', ...(process.platform === 'darwin' ? ['macOS 菜单栏'] : [])]) {
+for (const label of ['启用日记写入', '自动会话记录', '结论总结风格', ...(process.platform === 'darwin' ? ['macOS 菜单栏'] : [])]) {
   const el = recBody.all().find(el => el.options.text === label);
   assert.ok(el && !moreAncestor(el), label + ' remains visible');
 }
-assert.equal(recBody.all().filter(el => el.classList.contains('ad-num-cell')).length, 4, 'compact conclusion limits grid exposes all 4 numeric caps');
+for (const removed of ['扫描间隔（秒）', '整理超时（秒）', '每个 Agent 的小火花线', '菜单栏：其它 Agent 最多几个', '结论字数上限', 'AI 协作回顾', '把状态改成 DELEGATED', '归档顺序', 'SSH 远端同步多少天']) {
+  assert.equal(recBody.all().find(el => el.options.text === removed), undefined, removed + ' is streamlined out of Recording tab');
+}
+assert.equal(delBody.all().find(el => el.options.text === '按项目文件夹派活'), undefined, 'autoProjectFolder toggle streamlined out');
+assert.equal(delBody.all().find(el => el.options.text === '把当前库也加进可读目录'), undefined, 'addVault toggle streamlined out');
+assert.equal(delBody.all().find(el => el.options.text === '管家中途看护'), undefined, 'stewardWatch hidden when steward is off');
+
+const dispatchModeLabel = delBody.all().find(el => el.options.text === '非日记笔记派发在日记中');
+assert.ok(dispatchModeLabel && moreAncestor(dispatchModeLabel), 'merged noteDispatchMode lives under More settings');
+const dispatchRow = dispatchModeLabel.parentElement.parentElement;
+const dispatchBtns = dispatchRow.all().filter(el => el.classList.contains('ad-seg__btn'));
+assert.deepEqual(dispatchBtns.map(b => b.options.text), ['仅挂镜像（默认）', '写入完整条目', '不写入日记']);
+dispatchBtns[1].onclick();
+assert.equal(plugin.settings.noteDispatchJournal, true);
+assert.equal(plugin.settings.noteDispatchMirror, false);
+dispatchBtns[2].onclick();
+assert.equal(plugin.settings.noteDispatchJournal, false);
+assert.equal(plugin.settings.noteDispatchMirror, false);
+dispatchBtns[0].onclick();
+assert.equal(plugin.settings.noteDispatchJournal, false);
+assert.equal(plugin.settings.noteDispatchMirror, true);
+
 if (process.platform !== 'darwin') {
-  for (const label of ['macOS 菜单栏', '菜单栏：其它 Agent 最多几个', '菜单栏快捷键', '重启菜单栏']) {
+  for (const label of ['macOS 菜单栏', '菜单栏快捷键', '重启菜单栏']) {
     assert.equal(recBody.all().find(el => el.options.text === label), undefined, label + ' is hidden off macOS');
   }
 }
@@ -273,7 +279,7 @@ assert.equal(DEFAULTS.resultMax, 350);
 assert.equal(syncDelegationSettings(deepMerge(DEFAULTS, { resultMax: 240 })).resultMax, 350, 'old default migrates');
 assert.equal(syncDelegationSettings(deepMerge(DEFAULTS, { resultMax: 600 })).resultMax, 600, 'custom maximum survives');
 assert.equal(syncDelegationSettings(deepMerge(DEFAULTS, { resultMax: 240, resultMaxDefault350: true })).resultMax, 240, 'migration only runs once');
-console.log('PASS More settings: collapsed detail controls, visible common actions and one-time result-length migration');
+console.log('PASS More settings: streamlined controls, conditional visibility, merged dispatch mode, and migration');
 
 const delegateGroups = delBody.all().filter(el => el.classList.contains('ad-delegate-agent'));
 assert.equal(delegateGroups.length, 14);
@@ -347,7 +353,6 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   assert.equal(saves, savesBeforeToggle + 1, 'toggling a model saves immediately without requiring draft bar');
   assert.ok(!s.models.enabled.includes('deepseek-v4-pro'), 'closed model stays disabled even when it was default');
   assert.equal(s.delegate.dsh.model, 'dsh-default', 'closing active default switches cleanly to dsh-default');
-  assert.equal(t2.isDraftDirty(), false, 'draft stays clean after auto-save');
 
   // Re-sync must not push closed model back into enabled.
   syncDelegationSettings(s);
@@ -475,11 +480,16 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   console.log('PASS redesigned Delegation layout: synced order, summary pills, cwd inside More settings, unified custom ACP toggle');
 }
 
-// Verify tab placement: AI 协作回顾 lives under Recording; 外部 Agent 接入（MCP / CLI）lives under Experiments (not Dreaming).
+// Verify streamlined Dreaming and Recording tab placement (Experiments hosts MCP/CLI).
 {
   const recPage = new Element();
   tab.renderRecord(recPage);
-  assert.ok(recPage.all().some(el => el.options.text === 'AI 协作回顾'), 'Recording tab includes AI 协作回顾 toggle');
+  assert.ok(recPage.all().some(el => el.options.text === '展示与维护'), 'Recording tab includes Display & Maintenance');
+  plugin.settings.remoteHosts = [{ id: 'gpu1', host: 'gpu-01', label: 'gpu-01', enabled: true, agents: ['claude'] }];
+  const recWithRemote = new Element();
+  tab.renderRecord(recWithRemote);
+  assert.ok(recWithRemote.all().some(el => el.options.text === 'SSH 远端同步多少天'), 'SSH history days appears once a remote host is configured');
+  plugin.settings.remoteHosts = [];
 
   const expPage = new Element();
   tab.renderExperimental(expPage);
@@ -490,11 +500,13 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
     ...plugin,
     app: {},
     dreaming: {
-      storeMode: false,
+      storeMode: true,
       dir: 'Agent Deck/记忆',
       busy: false,
       progress: { phase: 'idle', message: '' },
       sharing: { busy: false, status: '' },
+      loadEntries: async () => [],
+      listArchivedPaths: async () => [],
     },
   };
   const dreamTab = new AgentDeckSettingsTab({}, pDream);
@@ -502,7 +514,10 @@ console.log('PASS primary-only delegation folds and standard select menus for Co
   dreamTab.renderDream(dreamPage);
   dreamTab.hide();
   assert.ok(!dreamPage.all().some(el => el.options.text === '外部 Agent 接入（MCP / CLI）'), 'Dreaming tab no longer contains Memory MCP card');
-  console.log('PASS tab placement: AI 协作回顾 under Recording, Memory MCP under Experiments');
+  assert.equal(dreamPage.all().find(el => el.options.text === '长期记忆笔记'), undefined, 'legacy single-file path hidden in storeMode');
+  assert.equal(dreamPage.all().find(el => el.options.text === 'Dream 后自动给来源行补块号（^mem-*）'), undefined, 'autoAnchor toggle streamlined out');
+  assert.equal(dreamPage.all().find(el => el.options.text === '补齐 OKF 元信息'), undefined, 'legacy OKF backfill button streamlined out');
+  console.log('PASS tab placement and streamlined Dreaming/Recording controls');
 }
 
 // Verify every Settings tab renders a top TOC and clicking an item scrolls and expands <details> when needed.
@@ -612,14 +627,51 @@ console.log('PASS about architecture mermaid reflects current capabilities clean
   wikiBtn.onclick();
   assert.equal(openedUrls[0], 'https://github.com/MatsuriMW/obsidian-agent-deck/wiki');
 
+  const repoBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '打开 GitHub 仓库');
+  repoBtn.onclick();
+  assert.equal(openedUrls[1], 'https://github.com/MatsuriMW/obsidian-agent-deck');
+
+  const issueBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '反馈 Issue');
+  issueBtn.onclick();
+  assert.equal(openedUrls[2], 'https://github.com/MatsuriMW/obsidian-agent-deck/issues');
+
   const roadmapBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '查看 Roadmap');
   roadmapBtn.onclick();
-  assert.equal(openedUrls[1], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
+  assert.equal(openedUrls[3], 'https://matsuri.site/portfolio/journal-workflow/#wishlist');
 
   const visionBtn = aboutTab.containerEl.all().find(el => el.tag === 'button' && el.options.text === '我们的愿景');
   assert.ok(visionBtn, 'About tab exposes Our Vision button in Version and Support card');
   visionBtn.onclick();
-  assert.equal(openedUrls[2], 'https://matsuri.site/portfolio/journal-workflow/#vision');
+  assert.equal(openedUrls[4], 'https://matsuri.site/portfolio/journal-workflow/#vision');
+
+  const aboutAuthor = aboutTab.containerEl.all().find((el) => el.classList.contains('ad-about-author') && !el.classList.contains('ad-about-community'));
+  assert.ok(aboutAuthor, 'about tab renders author attribution line');
+  assert.ok(aboutAuthor.all().some((el) => String(el.options.text || '').includes('马自立')), 'about tab displays author credit');
+  const socialBtns = aboutAuthor.all().filter((el) => el.classList.contains('ad-about-social-btn'));
+  assert.deepEqual(socialBtns.map((el) => el.attrs['data-social']), ['douyin', 'xiaohongshu'], 'about tab renders clickable Douyin and Xiaohongshu icon buttons');
+  socialBtns[0].onclick();
+  socialBtns[1].onclick();
+  assert.deepEqual(openedUrls.slice(5, 7), [
+    'https://v.douyin.com/jZEnPKH5etA/',
+    'https://www.xiaohongshu.com/user/profile/622da76b00000000100083ac',
+  ], 'social icon buttons open Douyin and Xiaohongshu author URLs');
+
+  const communityRow = aboutTab.containerEl.all().find((el) => el.classList.contains('ad-about-community'));
+  assert.ok(communityRow, 'about tab renders user groups row below author');
+  assert.ok(communityRow.all().some((el) => String(el.options.text || '').includes('用户群')), 'about tab labels user groups row');
+  const communityBtns = communityRow.all().filter((el) => el.classList.contains('ad-about-social-btn'));
+  assert.deepEqual(communityBtns.map((el) => el.attrs['data-community']), ['douyin', 'xiaohongshu', 'discord'], 'community row exposes Douyin, Xiaohongshu, and Discord buttons');
+  const qrPop = communityRow.all().find((el) => el.classList.contains('ad-about-qr-pop'));
+  const qrImg = qrPop?.all().find((el) => el.tag === 'img' && el.classList.contains('ad-about-qr-pop__img'));
+  assert.ok(qrPop && qrImg && Object.hasOwn(qrImg.attrs || {}, 'src'), 'Xiaohongshu community button includes QR hover popover image');
+  communityBtns[0].onclick();
+  communityBtns[1].onclick();
+  communityBtns[2].onclick();
+  assert.deepEqual(openedUrls.slice(7, 10), [
+    'https://v.douyin.com/group/730667959339',
+    'https://matsuri.site/portfolio/journal-workflow/#community',
+    'https://discord.gg/hVPpAnChv7',
+  ], 'community buttons open Douyin group, Xiaohongshu community page, and Discord invite');
 
   const skipBtn = banner.all().find(el => el.tag === 'button' && el.options.text === '跳过此版');
   assert.ok(skipBtn, 'About update banner exposes Skip button when not yet skipped');

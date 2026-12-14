@@ -3,7 +3,7 @@
 import { ItemView } from "obsidian";
 import { mountJournalSortControls } from "./journal-sort-controls.js";
 import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "./constants.js";
-import { setLucide } from "./icons.js";
+import { setLucide, setBroomIcon } from "./icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
 import { t } from "./i18n.js";
@@ -203,19 +203,19 @@ export class AgentDeckView extends ItemView {
     setLucide(search.createSpan({ cls: "ad-search__icon" }), "search");
     const input = search.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜会话：标题、项目、第一步…"), value: this.search } });
     const actions = head.createDiv({ cls: "ad-head__actions" });
-    const workbenchBtn = actions.createEl("button", { cls: "ad-iconbtn", attr: { "aria-label": t("打开项目工作台（小队编排与拆解派发）") } });
+    const workbenchBtn = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开项目工作台（小队编排与拆解派发）") } });
     setLucide(workbenchBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");
     workbenchBtn.onclick = () => p.openProjectWorkbench?.();
     if (p.settings.experimentalDashboard !== false) {
-      const review = actions.createEl("button", { cls: "ad-iconbtn", attr: { "aria-label": t("打开 Agent Deck 回顾 Dashboard") } });
+      const review = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开 Agent Deck 回顾 Dashboard") } });
       setLucide(review.createSpan({ cls: "ad-iconbtn__icon" }), "chart-no-axes-combined");
       review.onclick = () => p.activateDashboard();
     }
     const scanLabel = t("重新扫描本机会话并整理今天的日记");
-    const scan = actions.createEl("button", { cls: "ad-iconbtn", attr: { "aria-label": scanLabel, title: scanLabel } });
+    const scan = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": scanLabel, title: scanLabel } });
     setLucide(scan.createSpan({ cls: "ad-iconbtn__icon" }), "refresh-cw");
     scan.onclick = () => p.rescanAndLog();
-    const gear = actions.createEl("button", { cls: "ad-iconbtn", attr: { "aria-label": t("设置") } });
+    const gear = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("设置") } });
     setLucide(gear.createSpan({ cls: "ad-iconbtn__icon" }), "settings-2");
     gear.onclick = () => p.openSettings();
 
@@ -318,28 +318,29 @@ export class AgentDeckView extends ItemView {
     const p = this.plugin;
     const body = shell.bodySlot;
 
-    const journalActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
-    const organize = journalActions.createEl("button", {
-      cls: "ad-btn ad-btn--xs", text: t("整理日志版面"), attr: { type: "button" },
+    const journalBar = body.createDiv({ cls: "ad-journal-bar" });
+    const organize = journalBar.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-journal-bar__tidy",
+      attr: { type: "button", title: `${t("整理日志版面")} (Ctrl+Alt+L)` },
     });
+    setBroomIcon(organize.createSpan({ cls: "ad-journal-bar__ico" }));
+    organize.createSpan({ text: t("整理日志") });
     organize.onclick = async () => {
       organize.disabled = true;
       try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
     };
-    const archive = journalActions.createEl("button", {
-      cls: "ad-btn ad-btn--xs", text: t("归档已完成的日志到…"), attr: { type: "button" },
+    shell.cleanupJournalSort = mountJournalSortControls(journalBar, p, undefined, { compact: true });
+    const more = journalBar.createEl("button", {
+      cls: "ad-iconbtn ad-iconbtn--xs ad-iconbtn--ghost ad-journal-bar__more",
+      attr: {
+        type: "button",
+        "aria-label": t("更多日记操作"),
+        title: t("更多日记操作"),
+        "aria-haspopup": "menu",
+      },
     });
-    archive.title = t("把已完成的 AI 日志移出这篇日记，写进你选的归档文件");
-    archive.onclick = async () => {
-      archive.disabled = true;
-      try { await p.archiveCompletedJournal(); } catch (e) { p.notice(e.message); } finally { archive.disabled = false; }
-    };
-    journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("跳到正在做"), attr: { type: "button" } }).onclick = () => p.jumpRunningProject();
-    journalActions.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("更多"), attr: { type: "button", "aria-haspopup": "menu" } })
-      .onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
-
-    const layoutActions = body.createDiv({ cls: "ad-btnrow ad-journal-acts" });
-    shell.cleanupJournalSort = mountJournalSortControls(layoutActions, p);
+    setLucide(more.createSpan({ cls: "ad-iconbtn__icon" }), "ellipsis");
+    more.onclick = (event) => resolveKernelContext(p).journal.openJournalMore(event);
 
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {

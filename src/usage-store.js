@@ -16,18 +16,35 @@ export class UsageStore {
     this.plugin = plugin;
     this.cfg = cfg;
     this.days = {};
+    this._dayJson = new Map();
     this.dirty = false;
     this.saveTimer = null;
   }
 
+  _dayString(key) {
+    const val = this.days?.[key];
+    if (val === undefined) {
+      this._dayJson.delete(key);
+      return "";
+    }
+    const cached = this._dayJson.get(key);
+    if (cached && cached.ref === val) return cached.json;
+    return JSON.stringify(val);
+  }
+
   async load(file) {
     this.file = file;
+    this._dayJson.clear();
     try {
       const raw = await fsp.readFile(file, "utf8");
       const d = JSON.parse(raw);
       this.days = d.days || {};
       this.imported = d.imported || {};
       this.summary = d.summary || 0;
+      const today = dayKeyToday(this.cfg);
+      for (const [k, v] of Object.entries(this.days)) {
+        if (k < today && v !== undefined) this._dayJson.set(k, { ref: v, json: JSON.stringify(v) });
+      }
     } catch { this.days = {}; }
   }
 
@@ -37,13 +54,21 @@ export class UsageStore {
     for (const key of touched) {
       const s = usage.summary(key);
       if (s) {
-        if (JSON.stringify(s) !== JSON.stringify(this.days[key])) { this.days[key] = s; changed = true; }
+        const nextJson = JSON.stringify(s);
+        const prevJson = this.days[key] !== undefined ? this._dayString(key) : "";
+        if (nextJson !== prevJson) {
+          this.days[key] = s;
+          this._dayJson.set(key, { ref: s, json: nextJson });
+          changed = true;
+        }
       } else if (
         this.days[key]
         // Clear stale totals when explicitly invalidated by a remote cache reset (preserving non-reset history & imports).
         && (key >= dayKeyToday(this.cfg) || (clearSet?.has?.(key) && !this.days[key]?.imported))
       ) {
-        delete this.days[key]; changed = true;
+        delete this.days[key];
+        this._dayJson.delete(key);
+        changed = true;
       }
     }
     if (changed) this.queueSave();
@@ -58,7 +83,13 @@ export class UsageStore {
     for (const key of keys) {
       const s = usage.summary(key);
       if (!s) continue;
-      if (JSON.stringify(s) !== JSON.stringify(this.days[key])) { this.days[key] = s; changed = true; }
+      const nextJson = JSON.stringify(s);
+      const prevJson = this.days[key] !== undefined ? this._dayString(key) : "";
+      if (nextJson !== prevJson) {
+        this.days[key] = s;
+        this._dayJson.set(key, { ref: s, json: nextJson });
+        changed = true;
+      }
     }
     this.summary = SUMMARY_VERSION;
     this.queueSave();
@@ -72,7 +103,13 @@ export class UsageStore {
   }
 
   snapshotJSON() {
-    return JSON.stringify({ version: 1, summary: this.summary, days: this.days, imported: this.imported || {}, savedAt: Date.now() });
+    const entries = [];
+    for (const [k, v] of Object.entries(this.days || {})) {
+      if (v === undefined) continue;
+      entries.push(`${JSON.stringify(k)}:${this._dayString(k)}`);
+    }
+    const summaryPart = this.summary !== undefined ? `"summary":${JSON.stringify(this.summary)},` : "";
+    return `{"version":1,${summaryPart}"days":{${entries.join(",")}},"imported":${JSON.stringify(this.imported || {})},"savedAt":${Date.now()}}`;
   }
 
   save() {
@@ -123,7 +160,7 @@ export class UsageStore {
   prune(days = 120) {
     const cutoff = dayKey(Date.now() - days * 86400000, this.cfg);
     let gone = false;
-    for (const k of Object.keys(this.days)) if (k < cutoff) { delete this.days[k]; gone = true; }
+    for (const k of Object.keys(this.days)) if (k < cutoff) { delete this.days[k]; this._dayJson.delete(k); gone = true; }
     if (gone) this.queueSave();
   }
 }

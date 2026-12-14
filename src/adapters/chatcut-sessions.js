@@ -84,7 +84,7 @@ function walkFilesSync(dir, predicate, maxDepth = 5, depth = 0, out = []) {
   return out;
 }
 
-function indexIsolatedAcpTranscripts(dataDir) {
+export function indexIsolatedAcpTranscripts(dataDir) {
   const bySid = new Map();
   const root = path.join(dataDir, "acp-agents", "provider-config");
   const add = (sid, kind, filePath) => {

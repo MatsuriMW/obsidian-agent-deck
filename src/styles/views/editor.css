@@ -163,19 +163,6 @@
     z-index: 1;
   }
 
-  & .ad-pill__tok {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    color: var(--ad-muted);
-    font-size: 9px;
-
-    & svg {
-      width: 11px;
-      height: 11px;
-    }
-  }
-
   & .ad-pill__chev,
   & .ad-pill__cancel,
   & .ad-pill__open {
@@ -230,11 +217,6 @@
 
     &:hover {
       background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 18%, transparent);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--ad-board-accent, #5e636c);
-      outline-offset: 1px;
     }
   }
 
@@ -414,11 +396,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
     background: var(--background-modifier-hover);
   }
 
-  &:focus-visible {
-    outline: 2px solid var(--ad-board-accent, #5e636c);
-    outline-offset: 2px;
-  }
-
   &.is-busy {
     opacity: .6;
     cursor: progress;
@@ -584,12 +561,142 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-block: 6px 12px;
-}
+  gap: 6px;
+  margin-block: 4px 10px;
+  opacity: 0.88;
+  transition: opacity 140ms ease;
 
-.ad-journal-sort-controls .ad-btn[aria-pressed="true"] {
-  color: var(--ad-board-accent, #5e636c);
-  border-color: var(--ad-board-accent, #5e636c);
-  background: var(--ad-board-accent-soft);
+  &:hover,
+  &:focus-within {
+    opacity: 1;
+  }
+
+  & .ad-journal-bar__ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--ad-muted);
+    transition: color 120ms ease;
+
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  & .ad-journal-sort__label {
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  & .ad-journal-sort__chev {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--ad-muted);
+    opacity: 0.72;
+
+    & svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
+
+  & button.ad-btn.ad-journal-sort__order,
+  & button.ad-btn.ad-journal-sort__group,
+  & button.ad-btn.ad-journal-sort__add {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    min-height: 26px;
+    margin: 0;
+    border-radius: 6px;
+    font-size: 11.5px;
+    line-height: 1;
+    font-weight: 500;
+    border: 1px solid var(--ad-line);
+    background-color: var(--background-primary);
+    color: var(--ad-ink);
+    box-shadow: none;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+
+    &:hover {
+      background-color: var(--background-modifier-hover);
+      border-color: color-mix(in srgb, var(--ad-ink) 22%, var(--ad-line));
+      transform: none;
+
+      & .ad-journal-bar__ico {
+        color: var(--ad-ink);
+      }
+    }
+  }
+
+  & button.ad-btn.ad-journal-sort__order {
+    flex: 0 0 auto;
+    padding: 0 6px 0 8px;
+  }
+
+  & button.ad-btn.ad-journal-sort__group {
+    flex: 0 0 auto;
+    padding: 0 8px;
+
+    &[aria-pressed="true"] {
+      color: var(--ad-pill-accent-fg);
+      border-color: var(--ad-pill-accent-bd);
+      background-color: var(--ad-pill-accent-bg);
+      font-weight: 600;
+
+      & .ad-journal-bar__ico {
+        color: var(--ad-accent);
+      }
+
+      &:hover {
+        background-color: color-mix(in srgb, var(--ad-accent) 18%, transparent);
+      }
+    }
+  }
+
+  & .ad-journal-sort__pending {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: 4px;
+    padding-left: 10px;
+    border-left: 1px solid var(--ad-line);
+
+    &:empty {
+      display: none;
+    }
+
+    & .ad-journal-sort__pending-label {
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      line-height: 1;
+      font-size: 11.5px;
+      color: var(--ad-muted);
+    }
+
+    & button.ad-btn.ad-journal-sort__add {
+      flex: 0 0 auto;
+      padding: 0 8px;
+      border-style: dashed;
+      background-color: transparent;
+      color: var(--ad-muted);
+
+      &:hover {
+        border-style: solid;
+        color: var(--ad-ink);
+      }
+    }
+  }
 }

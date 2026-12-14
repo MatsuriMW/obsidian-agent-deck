@@ -28,6 +28,50 @@ The goal of redesigning the harness is to continuously gather users’ conversat
 - **Multi-client control deck**: Unifies **22 built-in local agents + SSH Remote Servers (8 CLIs, read-only) + any Custom ACP CLI + Custom Tracking Sources**, covering mainstream model families (**Claude, GPT / Codex, Gemini, DeepSeek, Qwen, MiniMax, Kimi, Doubao, Grok**, plus local Ollama) with dedicated local tracking for Chinese agent clients & creative suites (**DeepSeek Harness, MiniMax Code, QwenWork, Qoder, WorkBuddy, Kimi Code, Doubao Work, TeleAgent, Trae, ChatCut**), multi-agent aggregators (**T3 Code / Cindy / Orca** with automatic underlying-session deduplication), and 1-click discovery for internal/forked & **Pi / OpenClaw-style** clients.
 - **Closed-loop long-term memory**: Daily work is automatically logged to your journal, distilled by **Dreaming** into editable, source-linked memories, and automatically injected by relevance into future delegations.
 
+## Core Architecture & Information Flow
+
+```mermaid
+flowchart LR
+  subgraph NOTE["Your Notes (Markdown)"]
+    direction TB
+    Task["Tasks & Planning\nJournals · todo4AI & Scheduled · Project Notes · 5-Col Board · Q&A"]
+    Views["Views & Logs\n4 Views (Table Default) · Cross-Day Ref · Work Logs (D/W/M)"]
+  end
+  subgraph PREP["Context & Handoff"]
+    direction TB
+    Ctx["Context Gathering\nOutline · Wikilinks · Project Rules & Symlink · Skills · Privacy Filter"]
+    Relay["Drafts & Task Relay\nPre-Send Preview · Switch Agent · Portable Handoff Pack"]
+  end
+  subgraph AGENTS["Your AI Tools"]
+    direction TB
+    Run["22 Built-in + Remote & Custom\nLocal CLI & Desktop · Remote Servers · Custom Sources"]
+    Logs["Activity Records (Read-Only)\nIncremental Tracking · Archive Sync · Touch Nothing"]
+  end
+  subgraph DECK["Control & Write-Back"]
+    direction TB
+    Panel["Unified Overview\nSidebar (Overview / Projects) · Task Board · Reply Inbox · Menu Bar"]
+    Sync["Note Write-Back\nDaily Sort & Group · Active Time & Summary · Keep Edits"]
+  end
+  subgraph MEMORY["Review & Memory"]
+    direction TB
+    Insight["Review & Dreaming\nInsights · Memory Graph · Glossary · Approval"]
+    Share["Shared Memory & Lookup\nPrivate by Default · Selective Share · On-Demand"]
+  end
+  Task -->|"Delegate"| Ctx
+  Ctx -->|"Prepare"| Relay
+  Relay -->|"Start / Continue"| Run
+  Run -->|"Conversations"| Logs
+  Logs -->|"Auto Track"| Panel
+  Panel <-->|"Drag Bind / Jump"| Task
+  Logs -->|"Summarize"| Sync
+  Sync -->|"Write Back"| Views
+  Logs -->|"Usage & History"| Insight
+  Views -->|"Note Evidence"| Insight
+  Insight -.->|"Confirmed Memory"| Ctx
+  Insight <-->|"Review & Publish"| Share
+  Share -.->|"Read On Demand"| Run
+```
+
 ## Documentation Map
 
 | Page | Best for |

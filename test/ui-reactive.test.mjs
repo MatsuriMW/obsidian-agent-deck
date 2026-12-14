@@ -147,7 +147,7 @@ const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await loadPlugin
 `, {
   obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
   extraStubs: {
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
     "./lattice.js": "export function lattice(){};",
     "./editor.js": 'export const SESSION_MIME="test";',
   },

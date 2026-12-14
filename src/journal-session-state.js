@@ -234,11 +234,13 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
     const insertedTargets = [];
     for (const ref of refs) {
       if (!ref.existingOnly && (linked.has(ref.sid) || J.findSessionTask(text, ref.sid))) continue;
-      const up = J.upsertCrossDayRef(text, ref.sid, ref.line, ref.existingOnly ? null : (tVal, blk) => autoLog.placeBlock(tVal, blk));
+      const up = J.upsertCrossDayRef(text, ref.sid, ref.line, ref.existingOnly ? null : (tVal, blk) => autoLog.placeBlock(tVal, blk, file.path));
       if (up.changed) text = up.text;
       if (up.inserted) insertedTargets.push(ref.target);
     }
-    if (text !== base && await autoLog.write(file, base, text, { keepIds: autoLog.crossDayKeepIds(day) })) {
+    const keepIds = autoLog.crossDayKeepIds(day);
+    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });
+    if (text !== base && await autoLog.write(file, base, text, { keepIds })) {
       report.updated = true;
       for (const target of insertedTargets) report.changes.push(t("跨天续聊引用：{target}", { target }));
     }
@@ -293,6 +295,7 @@ export async function archivePastDays(autoLog, arch, today) {
       J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta });
       out.push(rec.label);
     }
+    if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });
     if (text !== base && !(await autoLog.write(file, base, text, { keepIds }))) {
       for (const [sid, rec] of hits) {
         const b = before.get(sid);

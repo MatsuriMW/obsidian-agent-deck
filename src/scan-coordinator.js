@@ -8,7 +8,7 @@ import {
 } from "./constants.js";
 import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
-import { maybeSaveUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
+import { maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
 import { syncBtwFeedToVault } from "./recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
@@ -38,6 +38,8 @@ export function setLocalTrackingEnabled(plugin, enabled) {
     resolveKernelContext(plugin).tracking._timers?.clear?.(resolveKernelContext(plugin).tracking._scanTimer);
     clearInterval(resolveKernelContext(plugin).tracking._scanTimer);
     resolveKernelContext(plugin).tracking._scanTimer = null;
+    resolveKernelContext(plugin).tracking._visCleanup?.();
+    resolveKernelContext(plugin).tracking._visCleanup = null;
     closeAllAgentWatchers(plugin);
     resolveKernelContext(plugin).ui.menubar?.stop?.();
     if (resolveKernelContext(plugin).tracking.usage) {
@@ -76,13 +78,41 @@ export function setLocalTrackingEnabled(plugin, enabled) {
 }
 
 export function scheduleScan(plugin) {
-  resolveKernelContext(plugin).tracking._timers?.clear?.(resolveKernelContext(plugin).tracking._scanTimer);
-  clearInterval(resolveKernelContext(plugin).tracking._scanTimer);
-  resolveKernelContext(plugin).tracking._scanTimer = null;
-  if (resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return;
-  const sec = clamp(Number(resolveKernelContext(plugin).host.settings.pollSeconds) || 30, 5, 300);
-  const run = () => safeRun("scan:periodic", () => resolveKernelContext(plugin).tracking.scanNow(false));
-  resolveKernelContext(plugin).tracking._scanTimer = typeof resolveKernelContext(plugin).tracking._timers?.setInterval === "function" ? resolveKernelContext(plugin).tracking._timers.setInterval(run, sec * 1000) : setInterval(run, sec * 1000);
+  const ctx = resolveKernelContext(plugin);
+  ctx.tracking._timers?.clear?.(ctx.tracking._scanTimer);
+  clearInterval(ctx.tracking._scanTimer);
+  ctx.tracking._scanTimer = null;
+  ctx.tracking._visCleanup?.();
+  ctx.tracking._visCleanup = null;
+  if (ctx.tracking.isLocalTrackingEnabled?.() === false) return;
+  const sec = clamp(Number(ctx.host.settings.pollSeconds) || 30, 5, 300);
+  const intervalMs = sec * 1000;
+  const run = () => {
+    if (
+      typeof document !== "undefined"
+      && document.hidden === true
+      && !ctx.ui?._hadRunningSessionOrJob
+      && Date.now() - (ctx.tracking.usage?.lastScan || 0) < 5 * 60 * 1000
+    ) {
+      return;
+    }
+    return safeRun("scan:periodic", () => ctx.tracking.scanNow(false));
+  };
+  ctx.tracking._scanTimer = typeof ctx.tracking._timers?.setInterval === "function"
+    ? ctx.tracking._timers.setInterval(run, intervalMs)
+    : setInterval(run, intervalMs);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    const onVis = () => {
+      if (document.hidden || ctx.host._unloaded || ctx.tracking.isLocalTrackingEnabled?.() === false) return;
+      if (Date.now() - (ctx.tracking.usage?.lastScan || 0) >= intervalMs) {
+        safeRun("scan:visibility", () => ctx.tracking.scanNow(false));
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    const off = () => document.removeEventListener?.("visibilitychange", onVis);
+    ctx.tracking._visCleanup = off;
+    ctx.host.register?.(off);
+  }
 }
 
 function primaryCandidates(plugin, usage) {
@@ -171,7 +201,13 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
         const trimmedSettings = { ...(resolveKernelContext(plugin).host.settings || {}) };
         for (const k of RUNTIME_STATE_KEYS) delete trimmedSettings[k];
         const cleanSettings = JSON.parse(JSON.stringify(trimmedSettings));
-        const workerRes = await resolveKernelContext(plugin).tracking.scanWorker.scan({
+        const scanWorker = resolveKernelContext(plugin).tracking.scanWorker;
+        const canSeedWorkerStamps = !scanWorker.isWarm
+          && !force
+          && !cutoffChanged
+          && trackingUsage._sqliteCacheKey === usageCacheKey(trackingUsage)
+          && trackingUsage._sqliteFileStamps?.size > 0;
+        const workerRes = await scanWorker.scan({
           cfg: cleanSettings,
           settings: cleanSettings,
           historyAgents: Array.isArray(usage.historyAgents) ? usage.historyAgents : [],
@@ -186,6 +222,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           },
           dbPath: resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.() ? resolveKernelContext(plugin).tracking.localStateDb.dbPath : "",
           cutoffChanged,
+          ...(canSeedWorkerStamps ? {
+            seedFileStamps: [...trackingUsage._sqliteFileStamps],
+            seedMetaStamps: [...(trackingUsage._sqliteMetaJson || [])],
+          } : {}),
         }, { onProgress });
         if (workerRes?.ok) {
           const liveRemoteSigs = new Map(
@@ -200,17 +240,24 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           let delta = workerRes.delta;
           let workerPersisted = Boolean(workerRes.persistedInWorker);
           if (staleHostIds.size && delta) {
+            const stalePaths = new Set((delta.upsertedFiles || []).filter((f) => staleHostIds.has(f?.rh)).map((f) => f?.p));
+            const staleSids = new Set((delta.upsertedMeta || []).filter(([, m]) => staleHostIds.has(m?.remoteHost)).map(([sid]) => sid));
             delta = {
               ...delta,
               upsertedFiles: (delta.upsertedFiles || []).filter((f) => !staleHostIds.has(f?.rh)),
               upsertedMeta: (delta.upsertedMeta || []).filter(([, m]) => !staleHostIds.has(m?.remoteHost)),
               remoteHostStatus: (delta.remoteHostStatus || []).filter(([hid]) => !staleHostIds.has(hid)),
+              ...(delta.fileStamps ? { fileStamps: delta.fileStamps.filter(([p]) => !stalePaths.has(p)) } : {}),
+              ...(delta.metaStamps ? { metaStamps: delta.metaStamps.filter(([sid]) => !staleSids.has(sid)) } : {}),
             };
             if (workerRes.persistedInWorker) forceFullSqliteSave = true;
             workerPersisted = false;
             usage.dirty = true;
           }
-          deltaChanged = applyScanDelta(usage, delta);
+          deltaChanged = applyScanDelta(usage, delta, {
+            fileStamps: delta?.fileStamps,
+            metaStamps: delta?.metaStamps,
+          });
           usage.lastScan = workerRes.lastScan || usage.lastScan;
           usage.errors = Array.isArray(workerRes.errors) ? workerRes.errors : [];
           touched = new Set(workerRes.touched || []);
@@ -239,6 +286,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       clearedDays = new Set(usage.lastClearedDays || []);
       if (!scoped && clearedDays.size) deferredInFlightDays = clearedDays;
       deltaChanged = Boolean(touched.size || clearedDays.size || force || cutoffChanged);
+      if (!scoped && maybeCompactSettledUsage(usage).changed) usage.dirty = true;
     }
     for (const day of clearedDays) touched.add(day);
     if (resolveKernelContext(plugin).host._unloaded) return;

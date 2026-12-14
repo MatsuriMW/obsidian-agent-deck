@@ -63,9 +63,6 @@ export function renderDreamTab(tab, body) {
     const maintBtns = maint.createDiv({ cls: "ad-btnrow" });
     tab.bigButton(maintBtns, t("应用图谱预设"), () => p.applyMemoryGraphPreset?.(s.graphPreset));
     tab.bigButton(maintBtns, t("记忆体检"), () => p.auditMemory?.());
-    tab.bigButton(maintBtns, t("补齐 OKF 元信息"), async () => { await p.backfillMemoryOkf?.(); tab.display(); });
-    tab.bigButton(maintBtns, t("升级图谱边与短命名"), async () => { await p.backfillMemoryOkf?.({ renameShort: true }); tab.display(); });
-    tab.bigButton(maintBtns, t("润色短命名（模型）"), async () => { await p.polishMemoryShortTitles?.(); tab.display(); });
     tab.bigButton(maintBtns, t("归档超期失效记忆"), async () => { await p.archiveDeprecatedMemories?.(); tab.display(); });
     tab.bigButton(maintBtns, t("编辑提取规则"), () => p.openMemoryRules?.());
   } else {
@@ -173,16 +170,19 @@ export function renderDreamTab(tab, body) {
     effortValue: s.effort || p.settings.autoLogEffort || "low",
     onEffortChange: (v) => { s.effort = v; p.saveSettings(); tab.display(); },
   });
-  tab.rowToggle(dreamMore, t("Dream 后自动给来源行补块号（^mem-*）"), t("为新提炼记忆的来源笔记自动追加 ^mem-* 硬锚点，防止日后行号漂移"), s.autoAnchor !== false, (v) => { s.autoAnchor = v; p.saveSettings(); });
   tab.rowText(dreamMore, t("记忆库目录"), t("库内相对路径；修改后对新写入与读取生效，不会自动搬移旧文件"), s.dir || DEFAULTS.dream.dir, DEFAULTS.dream.dir, (v) => {
     const clean = v.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (!clean || clean.split("/").includes("..")) { new Notice(t("记忆库目录必须是库内相对路径")); return; }
     s.dir = clean;
     p.saveSettings();
   }, "ad-input--wide");
-  tab.rowToggle(dreamMore, t("巩固时自动归档超期失效记忆"), t("睡眠巩固后将超出保留天数且已拒绝或已被替代的记忆移入 archive/"), s.autoArchive !== false, (v) => { s.autoArchive = v; p.saveSettings(); });
-  tab.rowNumber(dreamMore, t("失效记忆归档天数"), t("已拒绝或已被替代的记忆超过多少天后移入 archive/（0 = 立即归档）"), s.archiveAfterDays ?? 30, 0, 365, (v) => { s.archiveAfterDays = v; p.saveSettings(); });
-  tab.rowText(dreamMore, t("长期记忆笔记"), t("库内 Markdown 路径"), s.path, "Agent Deck/长期记忆.md", (v) => { try { s.path = notePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
+  tab.rowToggle(dreamMore, t("巩固时自动归档超期失效记忆"), t("睡眠巩固后将超出保留天数且已拒绝或已被替代的记忆移入 archive/"), s.autoArchive !== false, (v) => { s.autoArchive = v; p.saveSettings(); tab.display(); });
+  if (s.autoArchive !== false) {
+    tab.rowNumber(dreamMore, t("失效记忆归档天数"), t("已拒绝或已被替代的记忆超过多少天后移入 archive/（0 = 立即归档）"), s.archiveAfterDays ?? 30, 0, 365, (v) => { s.archiveAfterDays = v; p.saveSettings(); });
+  }
+  if (!p.dreaming?.storeMode) {
+    tab.rowText(dreamMore, t("长期记忆笔记"), t("库内 Markdown 路径"), s.path, "Agent Deck/长期记忆.md", (v) => { try { s.path = notePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
+  }
   if (companionInstalled(p.app)) {
     tab.rowToggle(dreamMore, t("同步到 Telegram Companion 陪伴档案"), t("同步有效记忆，最多 6000 字"), s.syncProfile, (v) => { s.syncProfile = v; p.saveSettings(); });
   }
@@ -233,7 +233,7 @@ export function renderDreamTab(tab, body) {
 
   const c = s.share, sharing = p.dreaming.sharing;
   const shared = tab.card(body, t("与其他 Agent 共享记忆"), t("将记忆导出到固定文件，供其他 Agent 读取"));
-  tab.rowToggle(shared, t("自动同步共享记忆"), t("Dream 完成后同步，并按下方间隔定期同步"), c.enabled, (v) => { c.enabled = v; p.saveSettings(); });
+  tab.rowToggle(shared, t("自动同步共享记忆"), t("Dream 完成后同步，并按下方间隔定期同步"), c.enabled, (v) => { c.enabled = v; p.saveSettings(); tab.display(); });
   tab.rowText(shared, t("共享文件路径"), t("绝对路径，支持 ~/"), c.path, "/Users/me/shared-agent-memory/memory.md", (v) => { try { c.path = v.trim() ? externalMemoryPath(v) : ""; p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
   const syncNow = tab.bigButton(shared.createDiv({ cls: "ad-btnrow" }), t("立即同步共享记忆"), async () => {
     const task = sharing.sync(); update();
@@ -254,7 +254,9 @@ export function renderDreamTab(tab, body) {
   tab.bigButton(pubRow, t("按项目批量共享…"), () => memCtx.openProjectShareModal?.(), "ad-btn--compact");
   tab.bigButton(pubRow, t("导出可移植目录…"), () => memCtx.exportSharedMemoryDirectory?.(), "ad-btn--compact");
   tab.bigButton(pubRow, t("复制只读共享 MCP 配置"), () => memCtx.copyMcpConfig?.("json", { allowWrite: false, scope: "shared" }), "ad-btn--compact");
-  tab.rowNumber(shareMore, t("定期同步间隔（小时）"), t("1–168 小时"), c.intervalHours, 1, 168, (v) => { c.intervalHours = v; p.saveSettings(); });
+  if (c.enabled) {
+    tab.rowNumber(shareMore, t("定期同步间隔（小时）"), t("1–168 小时"), c.intervalHours, 1, 168, (v) => { c.intervalHours = v; p.saveSettings(); });
+  }
   tab.rowToggle(shareMore, t("同步后提交并推送 Git"), t("共享文件需位于 Git 仓库中；推送到 origin 当前分支"), c.gitPush, (v) => { c.gitPush = v; p.saveSettings(); });
   const update = () => {
     const d = p.dreaming, state = d.progress;

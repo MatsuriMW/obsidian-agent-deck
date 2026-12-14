@@ -168,7 +168,7 @@ test("readDesktopDatabases skips unchanged SQLite DBs, preserves delegatedOwners
 test("AgentDeckView._renderAgentGrid calls liveSessions once across many cards and lineMap skips unbound notes", async () => {
   const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
     extraStubs: {
-      "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+      "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
       "./lattice.js": "export function lattice(){};",
       "./editor.js": "export const SESSION_MIME='test';",
     },

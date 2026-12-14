@@ -335,29 +335,24 @@ test("Settings Recording page renders multi-select Grok Bot filter and updates g
   assert.equal(saved, 1);
   assert.deepEqual(scanned, [{ agent: "grokbot" }]);
 
-  // Verify 记录规则细则 subsection renders and mutates settings.recordRules & autoLogGrokBotDoneMinutes
-  const rulesSection = body.all().find((el) => el.dataset?.section === "record-rules");
-  assert.ok(rulesSection, "record-rules subsection renders inside Recording settings");
-  const ruleToggles = rulesSection.all().filter((el) => el.classList.contains("ad-switch"));
-  const ruleInputs = rulesSection.all().filter((el) => el.tag === "input");
-  assert.equal(ruleToggles.length, 3, "boldTitle, projectPrefix and projectWikiLink toggles exist in record-rules");
+  // Verify streamlined Recording settings keep showTimeRange & projectWikiLink under recording-more
+  // while retiring the legacy record-rules subsection.
+  assert.equal(body.all().find((el) => el.dataset?.section === "record-rules"), undefined, "legacy record-rules subsection is retired");
+  const recordingMore = body.all().find((el) => el.dataset?.section === "recording-more");
+  assert.ok(recordingMore, "recording-more subsection renders inside Recording settings");
   assert.equal(settings.recordRules.showTimeRange, false, "default timing scheme is Spiral child mode");
-  const legacyTimingBtn = body.all().find((el) => el.tag === "button" && el.textContent === "行首 HH:MM-HH:MM（传统）");
-  const childTimingBtn = body.all().find((el) => el.tag === "button" && el.textContent === "子块 ⏱（默认 · 与螺旋日程一致）");
-  assert.ok(legacyTimingBtn && childTimingBtn, "two selectable session timing buttons render in Recording settings");
+  const legacyTimingBtn = recordingMore.all().find((el) => el.tag === "button" && el.textContent === "行首 HH:MM-HH:MM（传统）");
+  const childTimingBtn = recordingMore.all().find((el) => el.tag === "button" && el.textContent === "子块 ⏱（默认 · 与螺旋日程一致）");
+  assert.ok(legacyTimingBtn && childTimingBtn, "two selectable session timing buttons render under recording-more");
   legacyTimingBtn.onclick();
   assert.equal(settings.recordRules.showTimeRange, true);
   childTimingBtn.onclick();
   assert.equal(settings.recordRules.showTimeRange, false);
-  assert.equal(ruleInputs.length, 2, "titleMax and autoLogGrokBotDoneMinutes number inputs exist");
-  ruleToggles[0].onclick();
-  assert.equal(settings.recordRules.boldTitle, false);
-  ruleInputs[0].value = "30";
-  ruleInputs[0].onchange();
-  assert.equal(settings.recordRules.titleMax, 30);
-  ruleInputs[1].value = "90";
-  ruleInputs[1].onchange();
-  assert.equal(settings.autoLogGrokBotDoneMinutes, 90);
+  const wikiLinkRow = recordingMore.all().find((el) => el.textContent === "项目前缀加双链（[[项目]]）")?.parentElement?.parentElement;
+  const wikiLinkToggle = wikiLinkRow?.all().find((el) => el.classList.contains("ad-switch"));
+  assert.ok(wikiLinkToggle, "projectWikiLink toggle remains accessible under recording-more");
+  wikiLinkToggle.onclick();
+  assert.equal(settings.recordRules.projectWikiLink, true);
 });
 
 test("AutoLog prefixes Grok Bot titles with 'bot -> title' and auto-marks DONE after long idle", async () => {

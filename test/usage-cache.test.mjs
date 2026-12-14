@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { AgentUsage, USAGE_CACHE_VERSION } from '../src/readers.js';
+import { UsageStore } from '../src/usage-store.js';
+import { compactSettledUsage, packFile, unpackFile } from '../src/usage-cache.js';
 
 test("usage cache", async () => {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-cache-'));
@@ -111,4 +113,253 @@ assert.equal(fourth.maybeSaveCache(path.join(dir, 'throttled.json.gz'), 0), fals
 while (fourth.saving) await new Promise((r) => setTimeout(r, 5));
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('PASS usage cache: gzip round trip, meta and timeline restore, unchanged files skipped, corrupt and stale caches ignored, saves throttled');
+});
+
+test("packFile strips live.rounds, compactSettledUsage losslessly compacts history, and compacted logs re-parse cleanly on growth", async () => {
+  const now = 1_800_000_000_000;
+  const oldMtime = now - 10 * 86400000;
+  const twoDayMtime = now - 2 * 86400000;
+  const recentMtime = now - 6 * 3600 * 1000;
+  const oldMetaAt = now - 20 * 86400000;
+
+  // 1) packFile/unpackFile strip live.rounds & lives[*].rounds without losing meta.rounds
+  const u0 = new AgentUsage({ settings: { agents: {}, primaryAgents: [] } });
+  const packed = packFile({
+    path: "/logs/live.jsonl",
+    agent: "codex",
+    size: 10,
+    offset: 10,
+    mtime: now,
+    id: "live-1",
+    sid: "s-live",
+    cwd: "/proj/a",
+    app: "cli",
+    model: "gpt-5",
+    days: new Map(),
+    titles: new Map(),
+    msgs: new Map(),
+    live: { sid: "s-live", at: now, state: "wait", rounds: [{ n: 1, said: "q" }], lastText: "hi" },
+    lives: new Map([["s-live", { sid: "s-live", at: now, state: "wait", rounds: [{ n: 1, said: "q" }] }]]),
+  });
+  assert.equal(Object.hasOwn(packed.live, "rounds"), false);
+  assert.equal(Object.hasOwn(packed.ls[0][1], "rounds"), false);
+  const unpacked = unpackFile(packed);
+  assert.equal(Object.hasOwn(unpacked.live, "rounds"), false);
+  u0.files.set(unpacked.path, unpacked);
+  u0.meta.set("s-live", { sid: "s-live", agent: "codex", rounds: [{ n: 1, said: "q" }], lastAt: now });
+  const liveList = u0.liveSessions({ since: now - 60_000 });
+  assert.equal(liveList.length, 1);
+  assert.deepEqual(liveList[0].rounds, [{ n: 1, said: "q" }]);
+
+  // 2) compactSettledUsage: lossless rollup (>7d), cross-file dup IDs preserved, meta.rounds (>14d) trimmed with turns kept
+  const u = new AgentUsage({ settings: { agents: {}, primaryAgents: [] } });
+  const dayKey = "2026_11_01";
+  const sharedDupId = "dup-across-files";
+  u.files.set("/logs/old.jsonl", {
+    path: "/logs/old.jsonl",
+    agent: "claude",
+    size: 500,
+    offset: 500,
+    mtime: oldMtime,
+    id: "f-old",
+    sid: "s-old",
+    cwd: "/proj/a",
+    app: "cli",
+    model: "claude",
+    days: new Map([[dayKey, {
+      sess: new Map([["s-old", { proj: "a", cwd: "/proj/a", app: "cli", agent: "claude", ts: [10, 20], text: "task" }]]),
+      prompts: 2, out: 35, fresh: 11, cached: 4, calls: 3, wall: 10,
+    }]]),
+    msgs: new Map([
+      ["m1", { key: dayKey, sid: "s-old", proj: "a", model: "claude-sonnet", out: 10, fresh: 3, cached: 1, at: oldMtime }],
+      ["m2", { key: dayKey, sid: "s-old", proj: "a", model: "claude-sonnet", out: 15, fresh: 5, cached: 2, at: oldMtime + 1 }],
+      ["m3", { key: dayKey, sid: "s-old", proj: "a", model: "claude-opus", out: 10, fresh: 3, cached: 1, at: oldMtime + 2 }],
+      [sharedDupId, { key: dayKey, sid: "s-old", proj: "a", model: "claude-opus", out: 5, fresh: 1, cached: 0, at: oldMtime + 3 }],
+    ]),
+    titles: new Map(),
+    live: { sid: "s-old", at: oldMtime, state: "done", rounds: [{ n: 1 }], lastText: "very long final output" },
+    rounds: { seen: new Set([1, 2]), list: [{ n: 1 }, { n: 2 }] },
+    roundsSid: "s-old",
+    roundsBySid: new Map([["s-old", { seen: new Set([1]), list: [{ n: 1 }] }]]),
+    tasks: { seq: 2, seen: new Set(["t1"]), map: new Map() },
+  });
+  u.files.set("/logs/two-day.jsonl", {
+    path: "/logs/two-day.jsonl",
+    agent: "claude",
+    size: 300,
+    offset: 300,
+    mtime: twoDayMtime,
+    id: "f-2d",
+    sid: "s-2d",
+    cwd: "/proj/c",
+    app: "cli",
+    model: "claude",
+    days: new Map(),
+    msgs: new Map(),
+    titles: new Map(),
+    live: null,
+    roundsSid: "s-2d",
+    rounds: { seen: new Set([1]), list: [{ n: 1, said: "2d round preserved on meta" }] },
+    tasks: { seq: 1, seen: new Set(["t2"]), map: new Map() },
+  });
+  u.meta.set("s-2d", {
+    sid: "s-2d", agent: "claude", lastAt: twoDayMtime, turns: 1,
+  });
+  u.files.set("/logs/recent.jsonl", {
+    path: "/logs/recent.jsonl",
+    agent: "claude",
+    size: 200,
+    offset: 200,
+    mtime: recentMtime,
+    id: "f-recent",
+    sid: "s-recent",
+    cwd: "/proj/b",
+    app: "cli",
+    model: "claude",
+    days: new Map([[dayKey, {
+      sess: new Map([["s-recent", { proj: "b", cwd: "/proj/b", app: "cli", agent: "claude", ts: [30, 35], text: "recent" }]]),
+      prompts: 1, out: 5, fresh: 1, cached: 0, calls: 1, wall: 5,
+    }]]),
+    msgs: new Map([
+      [sharedDupId, { key: dayKey, sid: "s-recent", proj: "b", model: "claude-opus", out: 5, fresh: 1, cached: 0, at: recentMtime }],
+    ]),
+    titles: new Map(),
+    live: { sid: "s-recent", at: recentMtime, state: "wait", lastText: "keep recent" },
+    rounds: { seen: new Set([1]), list: [{ n: 1, said: "recent q" }] },
+  });
+  u.meta.set("s-old", {
+    sid: "s-old", agent: "claude", lastAt: oldMetaAt, out: 40, fresh: 12, cached: 4, calls: 4,
+    turns: 3, rounds: [{ n: 1, said: "q1" }, { n: 2, said: "q2" }, { n: 3, said: "q3" }],
+  });
+  u.meta.set("s-recent", {
+    sid: "s-recent", agent: "claude", lastAt: recentMtime,
+    rounds: [{ n: 1, said: "recent q" }],
+  });
+
+  const before = u.summary(dayKey);
+  const stats = compactSettledUsage(u, { now });
+  assert.equal(stats.changed, true);
+  assert.equal(stats.compactedFiles, 2);
+  assert.equal(stats.trimmedMetaRounds, 1);
+
+  const oldFc = u.files.get("/logs/old.jsonl");
+  assert.equal(oldFc.compacted, true);
+  assert.equal(oldFc.rounds, null);
+  assert.equal(oldFc.roundsBySid, null);
+  assert.equal(oldFc.tasks, null);
+  assert.equal(Object.hasOwn(oldFc.live, "lastText"), false);
+  assert.equal(oldFc.msgs.has(sharedDupId), true, "cross-file duplicate msg id is preserved verbatim");
+  assert.equal(oldFc.msgs.size, 3, "m1+m2 merged into 1 sonnet bucket, m3 in opus bucket, dup kept");
+
+  const twoDayFc = u.files.get("/logs/two-day.jsonl");
+  assert.equal(twoDayFc.compacted, true, "2-day-old file compacts under 24h threshold");
+  assert.equal(twoDayFc.tasks, null);
+  assert.deepEqual(u.meta.get("s-2d").rounds, [{ n: 1, said: "2d round preserved on meta" }], "recent (<14d) meta retains rounds copied before clearing fc.rounds");
+
+  const recentFc = u.files.get("/logs/recent.jsonl");
+  assert.equal(Boolean(recentFc.compacted), false);
+  assert.equal(recentFc.rounds.list.length, 1);
+  assert.equal(recentFc.live.lastText, "keep recent");
+
+  const oldMeta = u.meta.get("s-old");
+  assert.equal(oldMeta.turns, 3, "turns preserves max round count");
+  assert.equal(Object.hasOwn(oldMeta, "rounds"), false);
+  assert.equal(u.meta.get("s-recent").rounds.length, 1, "<14d meta.rounds stays intact");
+
+  const after = u.summary(dayKey);
+  assert.deepEqual(after, before, "summarizeDay is bit-for-bit identical after compaction");
+
+  // 3) Re-reading a compacted JSONL or zstd file when it grows on disk resets cleanly from byte 0 without negative meta counts
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "ad-compact-reread-"));
+  try {
+    const liveNow = Date.now();
+    const recentTs = liveNow - 120_000;
+    const staleMtime = liveNow - 10 * 86400000;
+    const jsonlFile = path.join(dir2, "session-grow.jsonl");
+    const l1 = JSON.stringify({
+      type: "assistant",
+      sessionId: "s-grow",
+      timestamp: new Date(recentTs).toISOString(),
+      message: { id: "msg-1", model: "claude-sonnet", usage: { output_tokens: 10, input_tokens: 4, cache_read_input_tokens: 2 } },
+    }) + "\n";
+    const l2 = JSON.stringify({
+      type: "assistant",
+      sessionId: "s-grow",
+      timestamp: new Date(recentTs + 10_000).toISOString(),
+      message: { id: "msg-2", model: "claude-sonnet", usage: { output_tokens: 20, input_tokens: 6, cache_read_input_tokens: 3 } },
+    }) + "\n";
+    fs.writeFileSync(jsonlFile, l1 + l2, "utf8");
+    const uRead = new AgentUsage({ settings: { agents: {}, primaryAgents: [] } });
+    const st1 = fs.statSync(jsonlFile);
+    await uRead.readJsonl(jsonlFile, "claude", st1, new Set());
+    assert.equal(uRead.meta.get("s-grow").calls, 2);
+    assert.equal(uRead.meta.get("s-grow").out, 30);
+
+    // Force age >7d and compact
+    const growFc = uRead.files.get(jsonlFile);
+    growFc.mtime = staleMtime;
+    compactSettledUsage(uRead, { now: liveNow });
+    assert.equal(growFc.compacted, true);
+    assert.equal(growFc.msgs.size, 1);
+
+    // Append line 3 on disk -> must reset compacted flag and re-parse all 3 cleanly
+    const l3 = JSON.stringify({
+      type: "assistant",
+      sessionId: "s-grow",
+      timestamp: new Date(recentTs + 20_000).toISOString(),
+      message: { id: "msg-3", model: "claude-sonnet", usage: { output_tokens: 5, input_tokens: 2, cache_read_input_tokens: 1 } },
+    }) + "\n";
+    fs.writeFileSync(jsonlFile, l1 + l2 + l3, "utf8");
+    const st2 = fs.statSync(jsonlFile);
+    await uRead.readJsonl(jsonlFile, "claude", st2, new Set());
+    assert.equal(uRead.files.get(jsonlFile).compacted, false);
+    assert.equal(uRead.meta.get("s-grow").out, 35);
+    assert.equal(uRead.meta.get("s-grow").calls, 3);
+
+    // Zstd file growth after compaction also resets cleanly from byte 0
+    const zstFile = path.join(dir2, "dsh-grow.jsonl.zst");
+    const z0 = JSON.stringify({ type: "session", id: "s-z", cwd: "/proj/z", seq: 0, time: recentTs }) + "\n";
+    const z1 = JSON.stringify({
+      type: "assistant/message",
+      seq: 1,
+      time: recentTs + 10_000,
+      data: { message: { id: "zm-1", content: [{ type: "text", text: "hi" }] }, usage: { outputTokens: 12, inputTokens: 4 } },
+    }) + "\n";
+    fs.writeFileSync(zstFile, zlib.zstdCompressSync(Buffer.from(z0 + z1, "utf8")));
+    const zSt1 = fs.statSync(zstFile);
+    await uRead.readZstdJsonl(zstFile, "dsh", zSt1, new Set());
+    const zFc = uRead.files.get(zstFile);
+    zFc.mtime = staleMtime;
+    compactSettledUsage(uRead, { now: liveNow });
+    assert.equal(zFc.compacted, true);
+
+    const z2 = JSON.stringify({
+      type: "assistant/message",
+      seq: 2,
+      time: recentTs + 20_000,
+      data: { message: { id: "zm-2", content: [{ type: "text", text: "more" }] }, usage: { outputTokens: 8, inputTokens: 2 } },
+    }) + "\n";
+    fs.writeFileSync(zstFile, zlib.zstdCompressSync(Buffer.from(z0 + z1 + z2, "utf8")));
+    await uRead.readZstdJsonl(zstFile, "dsh", fs.statSync(zstFile), new Set());
+    assert.equal(uRead.files.get(zstFile).compacted, false);
+    assert.equal(uRead.files.get(zstFile).msgs.size, 2);
+    assert.equal(uRead.meta.get("s-z").out, 20);
+    assert.equal(uRead.meta.get("s-z").calls, 2);
+  } finally {
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
+
+  // 4) UsageStore incremental _dayJson cache invalidates safely on direct replacement and ignores in-place test fixtures
+  const store = new UsageStore({}, { dayCutoff: 0 });
+  const histKey = "2020_01_01";
+  const storeFile = path.join(os.tmpdir(), `ad-ustore-${Date.now()}.json`);
+  try {
+    fs.writeFileSync(storeFile, JSON.stringify({ version: 1, summary: 5, days: { [histKey]: { out: 10, wall: 2 } }, imported: {} }));
+    await store.load(storeFile);
+    assert.equal(JSON.parse(store.snapshotJSON()).days[histKey].out, 10);
+    store.days[histKey] = { out: 99, wall: 5 };
+    assert.equal(JSON.parse(store.snapshotJSON()).days[histKey].out, 99, "direct object replacement invalidates _dayJson cache");
+  } finally {
+    fs.rmSync(storeFile, { force: true });
+  }
 });

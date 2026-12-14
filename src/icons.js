@@ -40,6 +40,14 @@ export const STATE_ICONS = {
   recent: "history",
 };
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const BROOM_PATHS = [
+  "m16 22-1-4",
+  "M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1",
+  "M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z",
+  "m8 22 1-4",
+];
+
 export function setLucide(el, name, cls = "") {
   if (!el) return el;
   el.textContent = "";
@@ -47,6 +55,29 @@ export function setLucide(el, name, cls = "") {
   catch { el.textContent = ""; }
   el.classList.add("ad-icon");
   if (cls) el.classList.add(cls);
+  return el;
+}
+
+export function setBroomIcon(el, cls = "") {
+  setLucide(el, "brush-cleaning", cls);
+  if (!el || el.childNodes?.length || typeof el.ownerDocument?.createElementNS !== "function") return el;
+  const svg = el.ownerDocument.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "svg-icon lucide-brush-cleaning");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of BROOM_PATHS) {
+    const path = el.ownerDocument.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  el.appendChild(svg);
   return el;
 }
 

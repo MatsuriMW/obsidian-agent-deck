@@ -463,3 +463,215 @@ test("vaultStateKey normalizes Windows \\\\?\\ prefix, trailing slashes, and cas
   assert.equal(k3, k1);
   assert.equal(k4, k1);
 });
+
+test("LocalStateDb checkpoint truncates WAL and shrinks freed database pages on vacuum threshold", async () => {
+  await withTempDir(async (dir) => {
+    const dbPath = path.join(dir, "state.sqlite");
+    const db = openLocalStateDb(dbPath);
+    assert.ok(db && db.isOpen());
+    try {
+      const bulkFiles = Array.from({ length: 120 }, (_, i) => ({
+        path: `/logs/bulk-${i}.jsonl`,
+        agent: "codex",
+        mtime: 1700000000000,
+        size: 1024,
+        offset: 1024,
+        payloadJson: JSON.stringify({ p: `/logs/bulk-${i}.jsonl`, blob: "x".repeat(400) }),
+      }));
+      db.syncUsageCache("cutoff:0", { kv: { v: 44 }, upsertedFiles: bulkFiles, reset: true });
+      const sizeAfterInsert = fs.statSync(dbPath).size;
+      const walAfterBulk = fs.existsSync(`${dbPath}-wal`) ? fs.statSync(`${dbPath}-wal`).size : 0;
+      assert.equal(walAfterBulk, 0, "syncUsageCache auto-checkpoints WAL when >= 100 rows change");
+
+      // Delete all bulk rows so > 1/5 pages become free, then checkpoint with low vacuum threshold
+      db.syncUsageCache("cutoff:0", {
+        kv: { v: 44 },
+        deletedFilePaths: bulkFiles.map((f) => f.path),
+      });
+      assert.equal(db.checkpoint({ mode: "TRUNCATE", vacuumIfFreedBytes: 1 }), true);
+      assert.ok(fs.statSync(dbPath).size < sizeAfterInsert, "VACUUM reclaims freed SQLite pages");
+      assert.equal(fs.existsSync(`${dbPath}-wal`) ? fs.statSync(`${dbPath}-wal`).size : 0, 0);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test("LocalStateDb pruneStaleUsageCaches removes stale/orphan partitions while preserving keepKeys and active sibling caches", async () => {
+  await withTempDir(async (dir) => {
+    const now = 1_800_000_000_000;
+    const dbPath = path.join(dir, "state.sqlite");
+    const db = openLocalStateDb(dbPath);
+    try {
+      const sampleFile = (suffix) => ({
+        path: `/logs/${suffix}.jsonl`,
+        agent: "codex",
+        mtime: now,
+        size: 10,
+        offset: 10,
+        payloadJson: JSON.stringify({ p: `/logs/${suffix}.jsonl` }),
+      });
+      db.syncUsageCache("cutoff:0", { kv: { v: 44, lastScan: now }, upsertedFiles: [sampleFile("keep")], reset: true });
+      db.syncUsageCache("cutoff:2", { kv: { v: 44, lastScan: now - 5 * 86400000 }, upsertedFiles: [sampleFile("active-sibling")], reset: true });
+      db.syncUsageCache("cutoff:4", { kv: { v: 44, lastScan: now - 45 * 86400000 }, upsertedFiles: [sampleFile("stale")], reset: true });
+      db.syncUsageCache("cutoff:orphan", { kv: {}, upsertedFiles: [sampleFile("orphan")], reset: true });
+
+      const { prunedKeys } = db.pruneStaleUsageCaches({ keepKeys: ["cutoff:0"], staleAgeMs: 30 * 86400000, now });
+      assert.deepEqual(prunedKeys.sort(), ["cutoff:4", "cutoff:orphan"]);
+      assert.ok(db.loadUsageCache("cutoff:0"), "keepKeys partition preserved");
+      assert.ok(db.loadUsageCache("cutoff:2"), "active sibling <30d partition preserved");
+      assert.equal(db.loadUsageCache("cutoff:4"), null, "stale >30d partition pruned");
+      assert.equal(db.loadUsageCache("cutoff:orphan"), null, "orphan partition without kv pruned");
+    } finally {
+      db.close();
+    }
+  });
+});
+
+test("ScanWorkerClient idle recycle terminates worker and next scan seeds file/meta stamps with zero redundant clone", async () => {
+  await withTempDir(async (dir) => {
+    const workerFile = path.join(dir, "real-worker.cjs");
+    await esbuild.build({
+      entryPoints: [path.resolve(import.meta.dirname, "../src/scan-worker.js")],
+      bundle: true,
+      outfile: workerFile,
+      format: "cjs",
+      platform: "node",
+      target: "node20",
+      plugins: [{
+        name: "stub-worker-locales",
+        setup(build) {
+          build.onLoad({ filter: /[/\\]src[/\\]locales[/\\](?:en|zh-TW)\.js$/ }, () => ({
+            contents: "export default {};",
+            loader: "js",
+          }));
+        },
+      }],
+    });
+
+    const logDir = path.join(dir, "custom-logs");
+    fs.mkdirSync(logDir, { recursive: true });
+    const logFile = path.join(logDir, "session.jsonl");
+    const nowIso = new Date().toISOString();
+    fs.writeFileSync(
+      logFile,
+      [
+        JSON.stringify({ type: "user", timestamp: nowIso, sessionId: "seed-s1", cwd: dir, message: { content: "q1" } }),
+        JSON.stringify({ type: "assistant", timestamp: nowIso, sessionId: "seed-s1", message: { content: "a1" } }),
+      ].join("\n") + "\n",
+    );
+
+    const agentsDisabled = Object.fromEntries(AGENT_ORDER.map((id) => [id, false]));
+    const settings = {
+      ...deepMerge(DEFAULTS, {
+        agents: { ...agentsDisabled, "custom-seed-test": true },
+        primaryAgents: [],
+        customTrackingAgents: [
+          { id: "custom-seed-test", name: "SeedTest", format: "generic-jsonl", path: logFile, enabled: true },
+        ],
+      }),
+    };
+    const dbPath = path.join(dir, "seed-state.sqlite");
+    const client = new ScanWorkerClient({ workerScriptPath: workerFile, timeoutMs: 15000, idleTimeoutMs: 60 });
+    try {
+      const first = await client.scan({
+        cfg: settings,
+        settings,
+        historyAgents: [],
+        scanOpts: { since: 0, force: true },
+        dbPath,
+        cutoffChanged: false,
+      });
+      assert.equal(first.ok, true);
+      assert.equal(client.isWarm, true);
+      assert.ok(first.delta.fileStamps.length >= 1);
+      assert.ok(first.delta.metaStamps.length >= 1);
+
+      const mainUsage = new AgentUsage({ cfg: settings, settings });
+      const db = openLocalStateDb(dbPath);
+      try {
+        assert.equal(loadUsageCacheSqlite(mainUsage, db), true);
+      } finally {
+        db.close();
+      }
+      assert.ok(mainUsage._sqliteFileStamps.size >= 1);
+
+      await new Promise((r) => setTimeout(r, 150));
+      assert.equal(client.isWarm, false, "idle timeout terminates worker isolate automatically");
+
+      const second = await client.scan({
+        cfg: settings,
+        settings,
+        historyAgents: [],
+        scanOpts: { since: 0, force: false },
+        dbPath,
+        cutoffChanged: false,
+        seedFileStamps: [...mainUsage._sqliteFileStamps],
+        seedMetaStamps: [...mainUsage._sqliteMetaJson],
+      });
+      assert.equal(second.ok, true);
+      assert.equal(second.delta.upsertedFiles.length, 0, "seeded stamps avoid re-cloning unchanged files after idle respawn");
+      assert.equal(second.delta.upsertedMeta.length, 0, "seeded stamps avoid re-cloning unchanged meta after idle respawn");
+    } finally {
+      await client.dispose();
+    }
+  });
+});
+
+test("scheduleScan skips idle background ticks when document is hidden and runs when active or visible", async () => {
+  const { scheduleScan } = await loadPluginBundle("export { scheduleScan } from './src/scan-coordinator.js';");
+  const origDoc = globalThis.document;
+  const listeners = new Map();
+  let intervalCb = null;
+  let cleared = 0;
+  let scanCalls = 0;
+  const cleanups = [];
+  const docStub = {
+    hidden: true,
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  globalThis.document = docStub;
+  try {
+    const plugin = {
+      settings: { pollSeconds: 10 },
+      usage: { lastScan: Date.now() - 10_000 },
+      _hadRunningSessionOrJob: false,
+      _timers: {
+        setInterval(fn) { intervalCb = fn; return 101; },
+        clear() { cleared += 1; },
+      },
+      isLocalTrackingEnabled: () => true,
+      register(fn) { cleanups.push(fn); },
+      scanNow() { scanCalls += 1; },
+    };
+
+    scheduleScan(plugin);
+    assert.ok(typeof intervalCb === "function");
+    assert.ok(listeners.has("visibilitychange"));
+
+    // Hidden & idle & recently scanned (<5m): periodic tick is skipped
+    intervalCb();
+    assert.equal(scanCalls, 0);
+
+    // Hidden & running session: periodic tick executes
+    plugin._hadRunningSessionOrJob = true;
+    intervalCb();
+    assert.equal(scanCalls, 1);
+
+    // Visible again after >= pollSeconds: visibilitychange triggers immediate catch-up scan
+    plugin._hadRunningSessionOrJob = false;
+    plugin.usage.lastScan = Date.now() - 15_000;
+    docStub.hidden = false;
+    listeners.get("visibilitychange")();
+    assert.equal(scanCalls, 2);
+
+    plugin._visCleanup?.();
+    assert.equal(listeners.has("visibilitychange"), false);
+    assert.ok(cleanups.length >= 1);
+    assert.ok(cleared >= 1);
+  } finally {
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+  }
+});

@@ -43,6 +43,8 @@ export function createUiContext(plugin) {
     set _updateCheckPromise(v) { plugin._updateCheckPromise = v; },
     get _painted() { return plugin._painted; },
     set _painted(v) { plugin._painted = v; },
+    get _hadRunningSessionOrJob() { return plugin._hadRunningSessionOrJob; },
+    set _hadRunningSessionOrJob(v) { plugin._hadRunningSessionOrJob = v; },
     get _refreshTimer() { return plugin._refreshTimer; },
     set _refreshTimer(v) { plugin._refreshTimer = v; },
     get replyInboxView() { return plugin.replyInboxView; },

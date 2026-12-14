@@ -38,7 +38,7 @@ export function entryOrderData(block, sids, ordering, continuation = "") {
   const raw = (continuation ? header.slice(header.indexOf("[[")) : String(parsed?.title || ""))
     .replace(/^\*\*|\*\*$/g, "").trim();
   const link = /^\[\[([^|\]]+)(?:\|([^\]]+))?\]\]/.exec(raw);
-  const prefix = continuation ? link?.[2]?.split(/\s+->\s+/)[0]
+  const prefix = continuation ? /^(.*?)\s+->\s+/.exec(link?.[2] || "")?.[1]
     : /^(.*?)\s+->\s+/.exec(raw)?.[1];
   const prefixed = prefix ? (link && !continuation ? link[2] || link[1].split("/").at(-1) : prefix.trim()) : "";
   const project = entries.find((entry) => entry?.project)?.project || ordering.projectFromLink?.(link?.[1]) || prefixed || "";

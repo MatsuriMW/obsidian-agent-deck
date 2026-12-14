@@ -262,8 +262,23 @@ export function checkStyleEntry(source) {
   const file = "src/styles/index.css";
   const { code, warnings } = transformSync(source, { loader: "css", legalComments: "none", sourcefile: file });
   // esbuild prints each parsed import on its own line and removes comments.
-  if (!warnings.length && code.trimEnd().split("\n").every((line) => !line || line.startsWith("@import "))) return [];
-  return [`Style entry guard: ${file} only accepts @import rules and comments. Move feature rules to their stylesheet in src/styles/.`];
+  const lines = code.trimEnd().split("\n").filter(Boolean);
+  if (warnings.length || !lines.every((line) => line.startsWith("@import "))) {
+    return [`Style entry guard: ${file} only accepts @import rules and comments. Move feature rules to their stylesheet in src/styles/.`];
+  }
+  const layerRank = (p) => (/^\.\/base\/motion\.css$/.test(p) ? 2 : /^\.\/views\//.test(p) ? 1 : /^\.\/base\//.test(p) ? 0 : -1);
+  let maxRank = -1;
+  for (const line of lines) {
+    const m = /^@import\s+(?:url\()?\s*["']([^"']+)["']/.exec(line);
+    const importPath = m?.[1] || "";
+    const rank = layerRank(importPath);
+    if (rank < 0) continue;
+    if (rank < maxRank) {
+      return [`Style entry order guard: ${file} must import layers in order base/* -> views/* -> base/motion.css (out-of-order: ${importPath}).`];
+    }
+    maxRank = rank;
+  }
+  return [];
 }
 
 export function extractPluginApiObjectKeys(mainSource) {
@@ -777,10 +792,19 @@ export function checkWikiHygiene(root = DEFAULT_ROOT) {
   return errors;
 }
 
+const AUTHOR_CREDIT_ALLOWED_FILES = new Set([
+  "settings/about.js",
+]);
+
 export function checkOpenSourceHygiene(filesByRel) {
   const errors = [];
   for (const [rel, code] of Object.entries(filesByRel)) {
-    if (/\/Users\/chenchen/.test(code) || /马自立/.test(code)) {
+    if (/\/Users\/chenchen/.test(code) || /Documents[/\\]马自立/.test(code) || /vault=马自立/.test(code)) {
+      errors.push(`Open-source hygiene violation: src/${rel} contains personal local path or vault name`);
+      continue;
+    }
+    const allowAuthorName = AUTHOR_CREDIT_ALLOWED_FILES.has(rel) || rel.startsWith("locales/");
+    if (!allowAuthorName && /马自立/.test(code)) {
       errors.push(`Open-source hygiene violation: src/${rel} contains personal local path or vault name`);
     }
   }

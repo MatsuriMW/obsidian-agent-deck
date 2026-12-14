@@ -866,6 +866,44 @@
   & .ad-projmeta__adds {
     gap: 6px;
   }
+
+  & .ad-projmeta__advanced {
+    margin-top: 14px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+
+    & .ad-subdetails__head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ad-muted);
+      cursor: pointer;
+    }
+
+    & .ad-projmeta__advbody {
+      padding: 0 12px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    & .ad-projmeta__advdesc {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--ad-muted);
+    }
+
+    & .ad-projmeta__advbtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+  }
 }
 
 .ad-modal.ad-tododest-modal {

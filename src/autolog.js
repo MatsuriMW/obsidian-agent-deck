@@ -28,6 +28,8 @@ import {
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
+import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
+import { blockSessionMap } from "./ai-records.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { condenseUserPrompt } from "./prompt-text.js";
@@ -129,8 +131,43 @@ export class AutoLog {
     return commitNoteIfUnchanged(this.p, file, base, next, { view: this.viewFor(file) });
   }
 
+  buildOrdering(filePath = "") {
+    return buildJournalOrdering({
+      app: this.p?.app,
+      settings: this.cfg,
+      meta: this.usage?.meta,
+      filePath,
+      ungroupedLabel: t("未归项目"),
+    });
+  }
+
+  applyConfiguredOrdering(text, filePath = "", { keepIds = null } = {}) {
+    const ordering = this.buildOrdering(filePath);
+    if (!isCustomOrdering(ordering) || !readJournalLayout(text)) return text;
+    const tracked = blockSessionMap(this.p, { filePath, excludeSkipped: true, includeUnboundBlock: true });
+    const turns = new Map(Object.entries(this.cfg.archiveTaskTurns || {}));
+    for (const [sid, meta] of this.usage?.meta || []) turns.set(sid, Math.max(meta?.turns || 0, meta?.rounds?.length || 0));
+    for (const job of Object.values(this.p?.jobs || {})) {
+      if (job?.sessionId) turns.set(job.sessionId, Math.max(turns.get(job.sessionId) || 0, job.conversation?.filter((m) => m.role === "user").length || 0));
+    }
+    const placementPolicy = typeof this.p?.getJournalPolicy === "function"
+      ? this.p.getJournalPolicy()
+      : this.cfg.journalPolicy;
+    const plan = planJournal(text, {
+      tracked,
+      ordering,
+      archived: this.archived(),
+      turns,
+      layout: configuredJournalLayout(this.cfg),
+      showTimeRange: this.rules().showTimeRange,
+      placementPolicy,
+      keepIds,
+    });
+    return orderMorningSleep(this.p, renderJournal(plan));
+  }
+
   // 新写一块：AI 区域在的时候一定写进区域里；还没有区域才按用户选择的插入位置建区
-  placeBlock(text, blockLines) {
+  placeBlock(text, blockLines, filePath = "") {
     const block = blockLines.join("\n");
     let custom;
     try {
@@ -150,6 +187,7 @@ export class AutoLog {
         layout: configuredJournalLayout(this.cfg),
         showTimeRange: this.rules().showTimeRange,
         placementPolicy,
+        ordering: this.buildOrdering(filePath),
       }));
       custom = readJournalLayout(text);
       if (!custom) throw new Error(t("请先关闭笔记中的代码块，再建立日志分区"));
@@ -596,7 +634,9 @@ export class AutoLog {
           target: resolveRegisteredProjectNote(this.p.app, this.cfg, { cwd: row.assignedProject?.root || row.cwd, project: row.assignedProject?.name || row.dir })?.path?.replace(/\.md$/i, ""),
         }),
       });
-      if (result.text === base || !(await this.write(file, base, result.text, { keepIds: this.crossDayKeepIds(day) }))) return false;
+      const keepIds = this.crossDayKeepIds(day);
+      const nextText = result.text === base ? base : this.applyConfiguredOrdering(result.text, file.path, { keepIds });
+      if (nextText === base || !(await this.write(file, base, nextText, { keepIds }))) return false;
       for (const { rec, label, project, assigned } of result.renamed) {
         Object.assign(rec, { label, key: J.workKey(label), proj: project });
         if (assigned) rec.projectAssigned = true;
@@ -876,6 +916,7 @@ export class AutoLog {
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
         text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds));
+        if (text !== base) text = this.applyConfiguredOrdering(text, file.path, { keepIds });
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }
         if (!(await this.write(file, base, text, { keepIds }))) {

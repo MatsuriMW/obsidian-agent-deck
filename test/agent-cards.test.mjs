@@ -12,7 +12,7 @@ const { AgentDeckView, AgentCardsModal } = await loadPluginBundle("export * from
     export class Menu { constructor() { globalThis.__cardMenu = this; this.items = []; } addItem(fn) { const item = { setTitle(v) { this.title = v; return this; }, setIcon() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(fn2) { this.run = fn2; return this; } }; fn(item); this.items.push(item); } showAtMouseEvent() {} }
   `,
   extraStubs: {
-    './icons.js': 'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
+    './icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
     './lattice.js': 'export function lattice(){};',
     './editor.js': 'export const SESSION_MIME="test";',
   },

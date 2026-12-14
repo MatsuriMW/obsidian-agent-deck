@@ -1384,5 +1384,45 @@ for (const wiki of [false, true]) {
     && files[`日记/${today}.md`].includes(`[[${yesterday}#^${permSettled}|已结算原任务]]`),
     { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
+
+{ // AutoLog obeys user's chosen journalTaskOrder="newest" and journalGroupByProject=true across runs
+  const olderSid = "autolog-order-old";
+  const newerSid = "autolog-order-new";
+  const otherSid = "autolog-order-beta";
+  const projAlpha = "/workspace/alpha";
+  const projBeta = "/workspace/beta";
+  const list = [
+    { sid: olderSid, agent: "codex", min: 15, segs: [[480, 495]], out: 100, cwd: projAlpha, title: "较早任务" },
+    { sid: newerSid, agent: "codex", min: 20, segs: [[600, 620]], out: 200, cwd: projAlpha, title: "较新任务" },
+  ];
+  const meta = {
+    [olderSid]: { agent: "codex", cwd: projAlpha, lastAt: startOfDay(Date.now(), DEFAULTS) + 495 * 60000, title: "较早任务", state: "wait", rounds: [{ n: 1, ask: "早", said: "完" }] },
+    [newerSid]: { agent: "codex", cwd: projAlpha, lastAt: startOfDay(Date.now(), DEFAULTS) + 620 * 60000, title: "较新任务", state: "wait", rounds: [{ n: 1, ask: "新", said: "完" }] },
+    [otherSid]: { agent: "codex", cwd: projBeta, lastAt: startOfDay(Date.now(), DEFAULTS) + 550 * 60000, title: "Beta 任务", state: "wait", rounds: [{ n: 1, ask: "b", said: "完" }] },
+  };
+  const p = fakePlugin("---\njournal: 每日\n---\n\n- 手写笔记\n", list, meta, {
+    journalTaskOrder: "newest",
+    journalGroupByProject: true,
+    recordRules: { projectWikiLink: false },
+  });
+  const al = new AutoLog(p);
+  al.ask = async (askList) => new Map(askList.map(({ x }) => [x.sid, { label: x.title, proj: x.cwd.split("/").pop(), summary: "完成", kind: "code", matchKey: null, done: false, todos: [], skip: false }]));
+  await al.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog creates project group headings and puts newest session first",
+    p.journal.includes("### alpha <!-- ad-journal-project -->")
+    && p.journal.indexOf("较新任务") > 0
+    && p.journal.indexOf("较新任务") < p.journal.indexOf("较早任务"),
+    p.journal);
+
+  list.push({ sid: otherSid, agent: "codex", min: 10, segs: [[540, 550]], out: 50, cwd: projBeta, title: "Beta 任务" });
+  list[0].segs = [[480, 495], [660, 675]];
+  meta[olderSid].lastAt = startOfDay(Date.now(), DEFAULTS) + 675 * 60000;
+  await al.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog maintains newest ordering and multi-project grouping on subsequent runs",
+    p.journal.includes("### beta <!-- ad-journal-project -->")
+    && p.journal.indexOf("### alpha") < p.journal.indexOf("### beta")
+    && p.journal.indexOf("较早任务") < p.journal.indexOf("较新任务"),
+    p.journal);
+}
 assert.equal(fail, 0, `${fail} AutoLog check(s) failed`);
 });

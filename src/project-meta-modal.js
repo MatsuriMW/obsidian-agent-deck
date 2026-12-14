@@ -70,7 +70,7 @@ class RefVaultFolderPickerModal extends FuzzyPicker {
  * Edit project rules (synced two-way with AGENTS.md / CLAUDE.md), local remark, and reference notes/folders.
  */
 export class ProjectMetaModal extends Modal {
-  constructor(app, plugin, { title, cwd = "", detail = {}, onSave }) {
+  constructor(app, plugin, { title, cwd = "", detail = {}, onSave, onProjectRoute = null }) {
     super(app);
     this.plugin = plugin;
     this.cwd = cwd || "";
@@ -85,6 +85,7 @@ export class ProjectMetaModal extends Modal {
     this.localGoals = this.detail.goals;
     this.localNonGoals = this.detail.nonGoals;
     this.onSave = onSave;
+    this.onProjectRoute = typeof onProjectRoute === "function" ? onProjectRoute : null;
     this._loadRule("");
     this.mode = this.ruleSnap.exists && this.ruleSnap.readable && !this.ruleSnap.parsed.hasGoalsSection && !this.ruleSnap.parsed.hasNonGoalsSection
       ? "raw"
@@ -399,6 +400,20 @@ export class ProjectMetaModal extends Modal {
           }
         };
       }
+    }
+
+    if (this.onProjectRoute) {
+      const adv = el.createEl("details", { cls: "ad-subdetails ad-projmeta__advanced" });
+      adv.createEl("summary", { cls: "ad-subdetails__head", text: t("高级选项") });
+      const advBody = adv.createDiv({ cls: "ad-subdetails__body ad-projmeta__advbody" });
+      advBody.createDiv({
+        cls: "ad-projmeta__advdesc",
+        text: t("为当前本地项目创建或解除 AGENTS.local.md 软链接，将绑定的项目笔记自动注入 Codex / DeepSeek Harness 规则上下文。"),
+      });
+      const routeBtn = advBody.createEl("button", { cls: "ad-btn ad-btn--xs ad-projmeta__advbtn", attr: { type: "button" } });
+      setLucide(routeBtn.createSpan({ cls: "ad-projmeta__ico" }), "link-2");
+      routeBtn.createSpan({ text: t("项目笔记软链接…") });
+      routeBtn.onclick = () => this.onProjectRoute?.();
     }
 
     const foot = el.createDiv({ cls: "ad-modalfoot" });

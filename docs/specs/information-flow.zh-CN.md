@@ -1,6 +1,6 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 基线：**v1.17.0**（2026-12-04）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 基线：**v1.26.2**（2026-12-15）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/reply-*.js`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
 > 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。
@@ -29,12 +29,12 @@ flowchart TB
   P["ContextBundle（前稳后动）<br/>buildDelegationPayload + enrichPrompt"]:::plugin
   E["按稳→动重渲：前缀 / 入口 / 末端<br/>记入 job.contextStats"]:::plugin
   F["先富化再落盘：派发/*.md<br/>anchor 回指 · 头部提示「以文件为准」"]:::plugin
-  A["本机 21 家 Agent + 自定义 ACP<br/>后台 ACP/CLI · 桌面端 · 交互终端"]:::agent
+  A["本机 22 家 Agent + SSH 远端与自定义 ACP/追踪源<br/>后台 ACP/CLI · 桌面端 · 交互终端"]:::agent
   Q["💬 结论回写<br/>后台 >500 字外存 Answers/*.md"]:::write
   IQ["❓ 入站问句检测<br/>最后 12 行抽提问 + ^ad-q-*"]:::write
   IB["回复信箱（侧栏）<br/>不抢焦点 · stillPending 校验"]:::inbox
   ANS["✍️ 答（回到原位置）<br/>^ad-a-* 派生锚点"]:::write
-  W["日记 / 看板 / Dashboard<br/>统计 fresh / out / cached / turns"]:::write
+  W["日记 / 看板 / Dashboard<br/>四视图（默认表格）· 按项目分组与排序 · 统计 fresh / out / cached / turns"]:::write
 
   U --> DIR --> A
   U --> C --> L --> P

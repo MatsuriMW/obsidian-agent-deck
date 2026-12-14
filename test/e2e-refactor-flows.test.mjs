@@ -1439,7 +1439,7 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
       ModalInst.close();
     }
 
-    // D. All 5 Settings Tabs + ToC + modelsDraft / saveDraft / discardDraft
+    // D. All 5 Settings Tabs + ToC + immediate model catalog persistence
     const tab = new bundle.AgentDeckSettingsTab(app, plugin);
     for (const [tabId] of bundle.TABS) {
       tab.tab = tabId;
@@ -1453,11 +1453,13 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
         assert.ok(tocLabels.some((lbl) => lbl.includes("手动复制配置")), "experimental collapsible details ToC registers without parentElement hack");
       }
     }
-    const draft = tab.modelsDraft();
-    draft.custom.push({ id: "temp-e2e-model", label: "Temp", agent: "claude" });
-    assert.equal(tab.isDraftDirty(), true);
-    tab.discardDraft();
-    assert.equal(tab.isDraftDirty(), false);
+    await tab.persistModelsChange((store) => {
+      store.custom.push({ id: "temp-e2e-model", label: "Temp", agent: "claude" });
+    });
+    assert.ok(plugin.settings.models.custom.some((m) => m.id === "temp-e2e-model"));
+    await tab.persistModelsChange((store) => {
+      store.custom = store.custom.filter((m) => m.id !== "temp-e2e-model");
+    });
     tab.hide();
   } finally {
     fs.rmSync(vaultDir, { recursive: true, force: true });

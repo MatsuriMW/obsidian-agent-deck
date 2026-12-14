@@ -1035,6 +1035,17 @@ test("Windows Obsidian hardening: isPrimaryMod, winOpenExternalSpec, sanitizeFil
   assert.equal(calls[0].file, "powershell.exe");
   assert.equal(calls[0].opts.env.AD_OPEN_URL, urlWithAmp);
 
+  // 2b. hostBridge.openExternal rejection/false falls back to OS launcher
+  const fallbackAppReject = { hostBridge: { openExternal: () => Promise.reject(new Error("blocked")) } };
+  const fallbackAppFalse = { hostBridge: { openExternal: () => Promise.resolve(false) } };
+  assert.equal(openExternal("https://example.com", { app: fallbackAppReject, platform: "darwin", execFileFn: fakeExec }), true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].file, "/usr/bin/open");
+  assert.equal(await openExternalAsync("https://example.com", { app: fallbackAppFalse, platform: "darwin", execFileFn: fakeExec }), true);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].file, "/usr/bin/open");
+
   // 3. Windows NTFS reserved names, trailing dots/spaces, and control chars
   assert.equal(guardWinReservedFilename("CON"), "CON_");
   assert.equal(guardWinReservedFilename("nul. "), "nul_");

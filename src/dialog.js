@@ -37,13 +37,21 @@ export {
 } from "./delegate-modals.js";
 export function openJournalMore(plugin, event) {
   event.stopPropagation();
+  const ctx = resolveKernelContext(plugin);
   const menu = new Menu();
   menu.setUseNativeMenu?.(false);
+  menu.addItem(item => item.setTitle(t("归档已完成的日志到…")).setIcon("archive").onClick(() => {
+    Promise.resolve(ctx.journal.archiveCompletedJournal()).catch((e) => ctx.host.notice(e.message));
+  }));
   menu.addItem(item => item.setTitle(t("工作日志")).setIcon("file-text").onClick(() => {
-    new DailyWorklogModal(resolveKernelContext(plugin).host.app, plugin).open();
+    new DailyWorklogModal(ctx.host.app, plugin).open();
   }));
   menu.addItem(item => item.setTitle(t("自动记录项目加双链")).setIcon("link").onClick(() => {
-    new ProjectWikiModal(resolveKernelContext(plugin).host.app, plugin).open();
+    new ProjectWikiModal(ctx.host.app, plugin).open();
+  }));
+  menu.addSeparator?.();
+  menu.addItem(item => item.setTitle(t("跳到正在做")).setIcon("locate-fixed").onClick(() => {
+    ctx.journal.jumpRunningProject();
   }));
   const rect = event.currentTarget.getBoundingClientRect();
   menu.showAtPosition({ x: rect.left, y: rect.bottom });

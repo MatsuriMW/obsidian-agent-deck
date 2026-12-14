@@ -44,7 +44,7 @@ import { registerTaskStatusMenu } from "./task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./runtime-guard.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
 import { renderTaskBoards } from "./fractal-board.js";
-import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "./usage-cache.js";
+import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
 import { migrateLegacyRemoteHostIds } from "./remote-ssh-config.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
@@ -213,8 +213,13 @@ export default class AgentDeckPlugin extends Plugin {
           }
         }
         if (this._unloaded) return;
+        if (loaded && compactSettledUsage(this.usage).changed) this.usage.dirty = true;
         if (this.usage.dirty && !(this.usage.hasPendingInvalidatedDays ? this.usage.hasPendingInvalidatedDays() : this.usage._invalidatedDays?.size) && this.localStateDb?.isOpen?.()) {
           if (saveUsageCacheSqlite(this.usage, this.localStateDb)) this.usage.dirty = false;
+        }
+        if (loaded && !this._unloaded && this.localStateDb?.isOpen?.()) {
+          this.localStateDb.pruneStaleUsageCaches?.({ keepKeys: [usageCacheKey(this.usage)] });
+          this.localStateDb.checkpoint?.({ mode: "TRUNCATE", vacuumIfFreedBytes: 16 * 1024 * 1024 });
         }
         if (this.store.summary !== SUMMARY_VERSION) this.store.rebuild(this.usage);
       }

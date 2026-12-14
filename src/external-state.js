@@ -10,6 +10,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const AI_IDLE_MIN = 5;
 export const TOK_BLOCK_MAX = 30;
+const shouldShowLineTokenIcons = (plugin) => resolveKernelContext(plugin).host.settings?.lineProgressTokenIcons === true;
 export const AGENT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*\d{1,2}[:：]\d{2}\*\*\s*)?(?:\[\/\]\s|(?:DOING|NOW|IN-PROGRESS|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|doing|now|in-progress|toreview|hitlimit|needok|queued|errored|delegated)(?=\s|$))/;
 export const RESULT_LINE_RE = /^\s*[-*+]\s+(?:💬|(?:第\d+轮|Round\s+\d+)[：:])/;
 export const SUB_LINE_RE = /^\s*[-*+]\s+🤖\s*(?:子代理|side chat)/;
@@ -224,7 +225,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
   else if (quiet <= AI_IDLE_MIN) { st = "run"; word = t("在跑"); }
   else if (!sub.bg && parentWait) { st = "fail"; word = t("停了"); }
   const tok = [...(sub.tok?.values?.() || [])].reduce((n, v) => n + v, 0);
-  const showTokenIcons = resolveKernelContext(plugin).host.settings?.lineProgressTokenIcons !== false;
+  const showTokenIcons = shouldShowLineTokenIcons(plugin);
   return {
     pct: null,
     mode: st === "run" ? "run" : "wait",
@@ -247,6 +248,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
   const est = !continuation && manualPct == null ? parseEstimatedDuration(rawLine, resolveKernelContext(plugin).host.settings, now) : null;
   const sid = session?.sid || job?.sessionId || "";
   const archived = !!(sid && resolveKernelContext(plugin).tracking.usage?.hidden?.(sid));
+  if (continuation && archived) return null;
   const active = Boolean(session || job);
   if (manualPct == null && !est && !active) return null;
 
@@ -320,7 +322,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
   }
 
   const tok = session?.tokens ?? job?.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
-  const showTokenIcons = resolveKernelContext(plugin).host.settings?.lineProgressTokenIcons !== false;
+  const showTokenIcons = shouldShowLineTokenIcons(plugin);
   const agentName = AGENTS[agent]?.name || agent;
   const tipParts = [
     archived ? t("这个会话归档了")

@@ -825,7 +825,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
         export class FuzzySuggestModal extends Modal { setPlaceholder() {} }
       `,
       extraStubs: {
-        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
         "./lattice.js": "export function lattice(){};",
         "./editor.js": 'export const SESSION_MIME="test";',
       },
@@ -918,6 +918,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
     assert.ok(menu("Alpha").some((item) => item.title === "编辑项目规则"));
     assert.ok(menu("Alpha").some((item) => item.title === "更换绑定笔记"));
     assert.ok(!menu("Alpha").some((item) => item.title === "打开项目任务看板"));
+    assert.ok(!menu("Alpha").some((item) => item.title === "上移" || item.title === "下移"));
 
     button(contentEl, "添加项目文件夹").onclick();
     const addModal = globalThis.projectPageUI.modal.contentEl;

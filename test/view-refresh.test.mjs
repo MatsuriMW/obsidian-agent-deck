@@ -7,7 +7,7 @@ try {
  const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
   obsidianStub: 'export class ItemView{constructor(leaf){Object.assign(this,leaf)}registerEvent(){}};export class Menu{};export class Modal{};',
   extraStubs: {
-   './icons.js': 'export function agentIcon(){};export function setLucide(){};export function stateIcon(){};',
+   './icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
    './lattice.js': 'export function lattice(){};',
    './editor.js': 'export const SESSION_MIME="test";',
   },

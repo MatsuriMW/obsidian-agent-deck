@@ -192,7 +192,7 @@ function planBoundedJournal(text, options, custom) {
     tail = pos.tail;
   }
   return {
-    head, tail, crlf, layout, bounded: true, taskStatuses: options.taskStatuses, ordering: options.ordering,
+    head, tail, crlf, layout, bounded: true, taskStatuses: options.taskStatuses, ordering: options.ordering, keepIds: options.keepIds || null,
     done, active, todo, sectionRest,
     rest: sectionRest.todo,
     insertAt: region?.sections.active?.end ?? null,
@@ -201,13 +201,13 @@ function planBoundedJournal(text, options, custom) {
 }
 
 // Classify the whole note into the three bands without touching the text.
-export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null, taskStatuses, ordering } = {}) {
+export function planJournal(text, { tracked = new Map(), archived = new Set(), turns = new Map(), layout, boundedBody = false, showTimeRange = true, placementPolicy = null, taskStatuses, ordering, keepIds = null } = {}) {
   const custom = readJournalLayout(text);
-  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy, taskStatuses, ordering }, custom);
+  if (layout?.order.includes('todo') || custom?.sections.todo) return planBoundedJournal(text, { tracked, archived, turns, layout, showTimeRange, placementPolicy, taskStatuses, ordering, keepIds }, custom);
   if (custom) {
     const canonical = [custom.head, `---\n${DONE_HEADING}\n${custom.sections.done.text}\n\n---\n${ACTIVE_HEADING}\n${custom.sections.active.text}\n\n---\n`].filter(Boolean).join('\n\n');
-    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange, taskStatuses, ordering });
-    return { ...plan, rest: [plan.rest, custom.sections.notes.text].filter(Boolean).join('\n\n'), crlf: /\r\n/.test(text), layout: layout === undefined ? custom.layout : layout, tail: custom.tail, insertAt: custom.sections.active.end };
+    const plan = planJournal(canonical, { tracked, archived, turns, showTimeRange, taskStatuses, ordering, keepIds });
+    return { ...plan, rest: [plan.rest, custom.sections.notes.text].filter(Boolean).join('\n\n'), crlf: /\r\n/.test(text), layout: layout === undefined ? custom.layout : layout, tail: custom.tail, insertAt: custom.sections.active.end, keepIds };
   }
   // Work in LF; renderJournal puts the note's own line endings back.
   const crlf = /\r\n/.test(String(text));
@@ -526,6 +526,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
     crlf,
     taskStatuses,
     ordering,
+    keepIds,
     done,
     active,
     rest: kept.join('\n'),
@@ -562,8 +563,8 @@ export function ensureTopRule(text) {
 
 // Render a plan back into note text. `done`/`active` can be turned off, and
 // `skip` drops specific finished blocks (used after archiving them away).
-export function renderJournal(plan, { done = true, active = true, skip = null, layout = plan.layout } = {}) {
-  const clean = (entry, trackedIds) => J.cleanCompletedIdentifiers(entry.text, trackedIds, null, plan.taskStatuses);
+export function renderJournal(plan, { done = true, active = true, skip = null, layout = plan.layout, keepIds = plan.keepIds } = {}) {
+  const clean = (entry, trackedIds) => J.cleanCompletedIdentifiers(entry.text, trackedIds, keepIds || null, plan.taskStatuses);
   // `skip` is what archiving just moved out. Matching on the block id first
   // keeps two identical-looking blocks from being dropped together.
   const finished = done ? plan.done.filter((entry) => !(skip && (entry.blockId ? skip.has(entry.blockId) : skip.has(entry.text)))).map(entry => ({ ...entry, text: entry.ai ? clean(entry, new Set([entry.blockId])) : entry.text })) : [];

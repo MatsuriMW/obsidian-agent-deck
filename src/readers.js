@@ -867,10 +867,11 @@ export class AgentUsage {
       if (!m?.sid) continue;
       const meta = this.meta.get(m.sid);
       if (!meta) continue;
+      const nCalls = Math.max(1, Number(m.calls) || 1);
       meta.out = Math.max(0, (meta.out || 0) - (m.out || 0));
       meta.fresh = Math.max(0, (meta.fresh || 0) - (m.fresh || 0));
       meta.cached = Math.max(0, (meta.cached || 0) - (m.cached || 0));
-      meta.calls = Math.max(0, (meta.calls || 0) - 1);
+      meta.calls = Math.max(0, (meta.calls || 0) - nCalls);
     }
   }
 
@@ -882,10 +883,11 @@ export class AgentUsage {
       this.readSubMeta(p, fc).catch(() => {});
     }
     const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
-    if (st.size < fc.size || wasCompressed) {
+    const compactedChanged = Boolean(fc.compacted && (st.size !== fc.size || st.mtimeMs !== fc.mtime));
+    if (st.size < fc.size || wasCompressed || compactedChanged) {
       if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
       this._subtractFileMsgMeta(fc);
-      fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false;
+      fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false; fc.compacted = false;
       fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
       fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
       fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
@@ -1049,7 +1051,7 @@ export class AgentUsage {
       const head = Buffer.alloc(Math.min(64, st.size));
       await fd.read(head, 0, head.length, 0);
       const headHex = head.toString("hex");
-      const grown = fc.zOff > 0 && st.size >= fc.zOff && fc.zHead === headHex;
+      const grown = !fc.compacted && fc.zOff > 0 && st.size >= fc.zOff && fc.zHead === headHex;
       const from = grown ? fc.zOff : 0;
       const raw = Buffer.alloc(st.size - from);
       await fd.read(raw, 0, raw.length, from);
@@ -1065,7 +1067,7 @@ export class AgentUsage {
       if (!grown) {
         if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
         this._subtractFileMsgMeta(fc);
-        fc.offset = 0; fc.zstd = true; fc._streamSidSet = false;
+        fc.offset = 0; fc.zstd = true; fc._streamSidSet = false; fc.compacted = false;
         fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
         fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
       }

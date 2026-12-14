@@ -111,6 +111,14 @@ const MEM_ANCHOR_RE = /(\s*)(\^mem-[A-Za-z0-9-]+)\s*$/;
 const CONT_NEW_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:续聊|續聊|Continued)\s+)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)?$/u;
 const CONT_LEGACY_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)(📎\s+(?:今天(?:\s+[^续\n]+?)?\s*续聊|今天(?:\s+[^續\n]+?)?\s*續聊|Continued today[^:\n]*)[：:]\s*)(\[\[[^\]\n]+\]\])([\s\S]*?)(\s*<!-- ad-cont:[A-Za-z0-9_-]+:[a-f0-9]+ -->\s*)$/u;
 
+export function matchTrailingAgentMeta(text, expectedAgent = "") {
+  const m = /(\s+·\s+([^·\n()（）]+?))\s*$/u.exec(String(text || ""));
+  if (!m) return null;
+  const agent = agentFromLabel(m[2].trim());
+  if (!agent || (expectedAgent && agent !== expectedAgent)) return null;
+  return { start: m.index, end: m.index + m[1].length, agent };
+}
+
 export function matchContRef(line) {
   const raw = String(line || "");
   if (!raw.includes("📎")) return null;
@@ -130,7 +138,10 @@ export function matchContRef(line) {
       if (hit) { agent = hit; break; }
     }
   }
-  return { prefixFrom, prefixTo, metaFrom, metaTo, agent };
+  const tailHit = agent && trimmedTail ? matchTrailingAgentMeta(trimmedTail, agent) : null;
+  const agentTailFrom = tailHit ? metaFrom + tailHit.start : metaTo;
+  const agentTailTo = tailHit ? metaFrom + tailHit.end : metaTo;
+  return { prefixFrom, prefixTo, metaFrom, metaTo, agent, agentTailFrom, agentTailTo };
 }
 
 export function matchMemAnchor(line) {
@@ -248,9 +259,22 @@ function createRoundBadge(doc, round) {
   return span;
 }
 
-function createAgentMark(doc, agent, images = AGENT_IMAGES) {
-  const src = images?.[agent];
+function createAgentIconImg(doc, agent, images = AGENT_IMAGES, cls = "ad-agent-mark__img") {
+  const src = agent ? images?.[agent] : "";
   if (!src) return null;
+  const info = AGENTS[agent];
+  const img = doc.createElement("img");
+  img.className = cls;
+  img.src = src;
+  img.alt = info?.short || agent;
+  img.decoding = "async";
+  img.draggable = false;
+  return img;
+}
+
+function createAgentMark(doc, agent, images = AGENT_IMAGES) {
+  const img = createAgentIconImg(doc, agent, images, "ad-agent-mark__img");
+  if (!img) return null;
   const info = AGENTS[agent];
   const label = info?.name || info?.short || agent;
   const wrap = doc.createElement("span");
@@ -258,12 +282,6 @@ function createAgentMark(doc, agent, images = AGENT_IMAGES) {
   wrap.dataset.agent = agent;
   wrap.title = label;
   wrap.setAttribute("aria-label", label);
-  const img = doc.createElement("img");
-  img.className = "ad-agent-mark__img";
-  img.src = src;
-  img.alt = info?.short || agent;
-  img.decoding = "async";
-  img.draggable = false;
   wrap.appendChild(img);
   return wrap;
 }
@@ -345,8 +363,10 @@ class MemAnchorWidget extends WidgetType {
 function createContBadge(doc, agent = "", images = AGENT_IMAGES) {
   const span = doc.createElement("span");
   span.className = "ad-cont-badge";
-  span.title = t("跨天续聊");
-  span.setAttribute("aria-label", t("跨天续聊"));
+  const agentLabel = agent ? (AGENTS[agent]?.name || AGENTS[agent]?.short || agent) : "";
+  const tip = agentLabel ? `${t("跨天续聊")} · ${agentLabel}` : t("跨天续聊");
+  span.title = tip;
+  span.setAttribute("aria-label", tip);
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "ad-cont-badge__icon");
   svg.setAttribute("viewBox", "0 0 16 16");
@@ -360,18 +380,8 @@ function createContBadge(doc, agent = "", images = AGENT_IMAGES) {
   path.setAttribute("stroke-linejoin", "round");
   svg.appendChild(path);
   span.appendChild(svg);
-  if (agent && images?.[agent]) {
-    const img = doc.createElement("img");
-    img.className = "ad-cont-badge__agent";
-    img.src = images[agent];
-    img.alt = AGENTS[agent]?.short || agent;
-    img.decoding = "async";
-    img.draggable = false;
-    span.appendChild(img);
-  }
-  const txt = doc.createElement("span");
-  txt.textContent = t("续聊");
-  span.appendChild(txt);
+  const img = createAgentIconImg(doc, agent, images, "ad-cont-badge__agent");
+  if (img) span.appendChild(img);
   return span;
 }
 
@@ -457,10 +467,24 @@ export function recordIconsExtension(plugin, images = AGENT_IMAGES) {
                   lineLastTo = pt;
                 }
                 if (contHit.metaTo > contHit.metaFrom) {
-                  const mf = line.from + contHit.metaFrom;
-                  const mt = line.from + contHit.metaTo;
-                  out.add(mf, mt, Decoration.mark({ class: "ad-cont-meta" }));
-                  if (mt > lineLastTo) lineLastTo = mt;
+                  const hideAgentTail = Boolean(contHit.agent && images?.[contHit.agent] && contHit.agentTailTo > contHit.agentTailFrom);
+                  const markEnd = hideAgentTail ? contHit.agentTailFrom : contHit.metaTo;
+                  if (markEnd > contHit.metaFrom) {
+                    const mf = line.from + contHit.metaFrom;
+                    const mt = line.from + markEnd;
+                    out.add(mf, mt, Decoration.mark({ class: "ad-cont-meta" }));
+                    if (mt > lineLastTo) lineLastTo = mt;
+                  }
+                  if (hideAgentTail) {
+                    const af = line.from + contHit.agentTailFrom;
+                    const at = line.from + contHit.agentTailTo;
+                    if (!selectionTouches(sel, af, at)) {
+                      out.add(af, at, Decoration.replace({}));
+                    } else {
+                      out.add(af, at, Decoration.mark({ class: "ad-cont-meta" }));
+                    }
+                    if (at > lineLastTo) lineLastTo = at;
+                  }
                 }
                 pos = next = line.to + 1;
                 continue;
@@ -642,10 +666,18 @@ export function applyRecordIcons(root, { plugin = null, ctx = null, images = AGE
       }
       li.classList.add("ad-cont-item");
       contTextNode.replaceWith(createContBadge(doc, agent, images));
-      for (const n of tailNodes) {
+      const hideAgent = Boolean(agent && images?.[agent]);
+      for (let idx = 0; idx < tailNodes.length; idx++) {
+        const n = tailNodes[idx];
+        let txt = n.textContent;
+        if (hideAgent && idx === tailNodes.length - 1) {
+          const tailHit = matchTrailingAgentMeta(txt, agent);
+          if (tailHit) txt = `${txt.slice(0, tailHit.start)}${txt.slice(tailHit.end)}`;
+        }
+        if (!txt.trim()) { n.replaceWith(doc.createTextNode("")); continue; }
         const span = doc.createElement("span");
         span.className = "ad-cont-meta";
-        span.textContent = n.textContent;
+        span.textContent = txt;
         n.replaceWith(span);
       }
       continue;

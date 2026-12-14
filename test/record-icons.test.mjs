@@ -287,6 +287,7 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.ok(contHit);
   assert.equal(contLine.slice(contHit.prefixFrom, contHit.prefixTo), "📎 续聊 ");
   assert.equal(contLine.slice(contHit.metaFrom, contHit.metaTo), " · 00:01–01:24 · 第 9–20 轮 · Antigravity");
+  assert.equal(contLine.slice(contHit.agentTailFrom, contHit.agentTailTo), " · Antigravity");
   assert.equal(contHit.agent, "antigravity");
 
   const enContLine = "- 📎 Continued [[2026_12_01#^abc123|Spiral polish]] · 00:01–01:24 · Claude <!-- ad-cont:abc:def1 -->";
@@ -316,9 +317,26 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.equal(contInst.decorations[1].value.kind, "replace");
   assert.equal(contInst.decorations[2].value.kind, "mark");
   assert.equal(contInst.decorations[2].value.class, "ad-cont-meta");
+  assert.equal(contLine.slice(contInst.decorations[2].from, contInst.decorations[2].to), " · 00:01–01:24 · 第 9–20 轮");
+  assert.equal(contInst.decorations[3].value.kind, "replace", "hides redundant trailing agent label when agent icon is shown");
+  assert.equal(contLine.slice(contInst.decorations[3].from, contInst.decorations[3].to), " · Antigravity");
+
+  const contCursorInTailView = {
+    ...contView,
+    state: {
+      ...contView.state,
+      selection: { ranges: [{ from: contHit.agentTailFrom + 3, to: contHit.agentTailFrom + 3 }] },
+    },
+  };
+  const contCursorTailInst = new contExt.cls(contCursorInTailView);
+  assert.equal(contCursorTailInst.decorations[3].value.kind, "mark", "reveals raw agent tail when cursor is inside it");
+  assert.equal(contCursorTailInst.decorations[3].value.class, "ad-cont-meta");
+
   const contBadgeEl = contInst.decorations[1].value.widget.toDOM({ dom: { ownerDocument: fakeDoc } });
   assert.equal(contBadgeEl.className, "ad-cont-badge");
   assert.equal(contBadgeEl.children.some((c) => c.className === "ad-cont-badge__agent"), true);
+  assert.equal(contBadgeEl.children.every((c) => !c.textContent), true, "ContBadgeWidget omits visible 续聊 text");
+  assert.match(contBadgeEl.title, /跨天续聊.*Antigravity/);
 
   // Reading View post-processor on continuation ref <li>
   const makeNode = (tag, text = "") => {
@@ -372,12 +390,15 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.ok(li2.classList.contains("ad-cont-item"));
   assert.equal(li2.childNodes[0].className, "ad-cont-badge");
   assert.equal(li2.childNodes[2].className, "ad-cont-meta");
+  assert.equal(li2.childNodes[2].textContent, " · 00:01–01:24", "Reading View strips redundant trailing agent name when icon is shown");
 }
 
 {
   const rootDir = path.resolve(import.meta.dirname, "..");
   const recordCss = fs.readFileSync(path.join(rootDir, "src/styles/views/record-views.css"), "utf8");
   const editorCss = fs.readFileSync(path.join(rootDir, "src/styles/views/editor.css"), "utf8");
+  const inlineCss = fs.readFileSync(path.join(rootDir, "src/styles/base/inline-note.css"), "utf8");
+  const pillsCss = fs.readFileSync(path.join(rootDir, "src/styles/base/pills.css"), "utf8");
   for (const selector of [
     ".markdown-source-view.mod-cm6 .cm-line.ad-record-line,",
     ".markdown-source-view.mod-cm6 .cm-line.ad-cont-line,",
@@ -388,6 +409,13 @@ const { recordCopyText } = await import("../src/record-menu.js");
     const end = recordCss.indexOf("}", start);
     assert.equal(recordCss.slice(start, end).includes("font-size:"), false, `${selector} must not override body font-size`);
   }
+  assert.equal(pillsCss.includes(".ad-cont-badge"), false, "borderless .ad-cont-badge must not use capsule tokens from pills.css");
+  const contBadgeStart = inlineCss.indexOf(".ad-cont-badge {");
+  assert.ok(contBadgeStart >= 0, "Expected .ad-cont-badge rule in base/inline-note.css");
+  const contBadgeBlock = inlineCss.slice(contBadgeStart, inlineCss.indexOf("}", contBadgeStart));
+  assert.equal(/\b(?:border|background)\s*:/.test(contBadgeBlock), false, ".ad-cont-badge is borderless and transparent");
+  assert.equal(inlineCss.includes(".ad-agent-mark__img,\n.ad-cont-badge__agent"), true, "Agent and continuation icons share unified size/radius rules");
+  assert.equal(recordCss.includes(".cm-underline") && recordCss.includes("text-decoration: none"), true, "continuation links clear CM6 default underline at rest");
   const progStart = editorCss.indexOf(".ad-prog {");
   assert.ok(progStart >= 0, "Expected .ad-prog rule in editor.css");
   const progBlock = editorCss.slice(progStart, editorCss.indexOf("\n  &", progStart));
