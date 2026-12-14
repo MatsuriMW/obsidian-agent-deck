@@ -664,6 +664,7 @@ export const DEFAULTS = {
   projectTeams: { presets: {}, byProject: {}, stewards: {} },
   workbenchWaves: {},
   aiRecordDisplay: "latest1", // collapsed 折叠 / expanded 展开 / latest1、latest3、latest5 最近 N 条 AI 结论
+  aiRecordDefaultView: "table", // table 表格 / outline 大纲 / cards 卡片 / timeline 时间线
   autoLogGranularity: "round", // latest 最新进展 / round 每轮 / paused 停歇或归档
   doneArchivePath: "Agent Deck/done/已完成任务.md",
   lastTaskExportDir: "",
@@ -734,6 +735,7 @@ export const DEFAULTS = {
   menuBarAutoTitles: {},
   showEditorPills: true,
   lineProgress: true,
+  lineProgressTokenIcons: true,
   showRibbonIcon: true,
   openDashboardOnStartup: false,
   autoWriteResult: true,

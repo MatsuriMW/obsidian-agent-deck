@@ -6,7 +6,7 @@
 .ad-memory-board__sel { height: 28px; font-size: 12px; }
 .ad-memory-board__cols { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; }
 .ad-memory-board__col { flex: 1 1 0; min-width: 220px; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 8px; background: var(--background-secondary); }
-.ad-memory-board__col.is-over { outline: 2px dashed var(--interactive-accent); }
+.ad-memory-board__col.is-over { outline: 2px dashed var(--ad-board-accent); }
 .ad-memory-board__colhead { font-size: 12px; opacity: 0.7; }
 .ad-memory-board__card { padding: 8px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); cursor: grab; }
 .ad-memory-board__badges { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 4px; }

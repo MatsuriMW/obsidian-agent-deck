@@ -396,10 +396,12 @@ function paintLineProgress(el, info) {
   el._tail.textContent = (info.mode === "bar" ? "  " : " ") + info.tail;
 
   const tok = info.tok || 0;
-  const full = Math.min(TOK_BLOCK_MAX, Math.floor(tok / 1e6));
-  const part = Math.floor((tok % 1e6) / 1e5);
-  if (el._tokN !== tok) {
-    el._tokN = tok;
+  const showIcons = info.showTokenIcons !== false;
+  const full = showIcons ? Math.min(TOK_BLOCK_MAX, Math.floor(tok / 1e6)) : 0;
+  const part = showIcons ? Math.floor((tok % 1e6) / 1e5) : 0;
+  const tokKey = `${tok}|${showIcons ? 1 : 0}`;
+  if (el._tokKey !== tokKey) {
+    el._tokKey = tokKey;
     if (!el._tokNum) {
       el._tokNum = el._tok.appendChild(doc.createElement("span"));
       el._tokRow = el._tok.appendChild(doc.createElement("span"));
@@ -419,7 +421,7 @@ function paintLineProgress(el, info) {
     }
   }
   const taskTip = info.taskMetrics ? formatTaskMetricsTooltip(info.taskMetrics) : "";
-  el._tok.title = taskTip || (tok ? tr("{tok} tok：实心的一个 100 万，空心的一个 10 万", { tok: fmtTok(tok) }) : "");
+  el._tok.title = taskTip || (tok ? (showIcons ? tr("{tok} tok：实心的一个 100 万，空心的一个 10 万", { tok: fmtTok(tok) }) : `${fmtTok(tok)} tok`) : "");
 
   if (info.mode === "bar") {
     const to = Math.max(0, Math.min(PROG_BAR_WIDTH, Math.round(info.pct * PROG_BAR_WIDTH)));

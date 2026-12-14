@@ -210,7 +210,7 @@ test("Flow 2: multi-line background records & settled Q&A fold cleanly in outlin
   // Outline Live Preview folds multi-line continuation lines when collapsed, reveals all when open
   const doc = makeDoc(md);
   const uiPlugin = {
-    settings: { aiRecordDisplay: "latest1", aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    settings: { aiRecordDisplay: "latest1", aiRecordDefaultView: "outline", aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
     agentShortNames: { claude: "Claude" },
     saveSettings() {},
     refreshUI() {},

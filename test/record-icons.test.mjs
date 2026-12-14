@@ -392,6 +392,14 @@ const { recordCopyText } = await import("../src/record-menu.js");
   assert.ok(progStart >= 0, "Expected .ad-prog rule in editor.css");
   const progBlock = editorCss.slice(progStart, editorCss.indexOf("\n  &", progStart));
   assert.equal(progBlock.includes("var(--font-text-size"), true, ".ad-prog should anchor size to --font-text-size rather than parent em");
+
+  const tokStart = editorCss.indexOf(".ad-tok-dbs {");
+  assert.ok(tokStart >= 0, "Expected .ad-tok-dbs rule in editor.css");
+  const tokBlock = editorCss.slice(tokStart, editorCss.indexOf("\n  &:", tokStart));
+  assert.equal(tokBlock.includes("var(--color-purple)"), false, ".ad-tok-dbs must not use purple");
+  assert.equal(tokBlock.includes("var(--ad-board-accent"), true, ".ad-tok-dbs must use neutral slate --ad-board-accent");
+  assert.equal(editorCss.includes(".ad-pill__reply") && editorCss.includes("var(--ad-board-accent"), true);
+  assert.equal(recordCss.includes("color: var(--ad-board-accent") && recordCss.includes(".ad-mem-anchor") && recordCss.includes(".ad-record-line--pinned"), true);
 }
 
 console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");

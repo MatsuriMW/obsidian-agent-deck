@@ -34,6 +34,15 @@
 }
 
 .ad-board-wrap {
+  --ad-accent: var(--ad-board-accent);
+  --ad-pill-accent: var(--ad-board-accent);
+  --ad-pill-accent-fg: color-mix(in srgb, var(--ad-board-accent) 72%, var(--text-normal));
+  --ad-pill-accent-bg: var(--ad-board-accent-soft);
+  --ad-pill-accent-bd: var(--ad-board-accent-border);
+  --interactive-accent: var(--ad-board-accent);
+  --text-accent: var(--ad-board-accent);
+  --text-on-accent: var(--ad-board-accent-ink);
+  accent-color: var(--ad-board-accent);
   margin: 6px 0 10px 16px;
   padding: 10px;
   border: 1px solid var(--background-modifier-border);

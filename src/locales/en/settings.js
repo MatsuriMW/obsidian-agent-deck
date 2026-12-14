@@ -314,6 +314,8 @@ export default {
   "标准": "Standard",
   "详细": "Detailed",
   "AI 记录显示方式": "How AI records display",
+  "AI 记录默认视图": "Default AI record view",
+  "控制顶层 AI 自动记录默认以哪种形式展示；单条记录仍可在行尾单独切换": "Choose the default display layout for top-level AI records; each record can still be switched inline",
   "默认折叠": "Collapsed",
   "默认展开": "Expanded",
   "最新五条": "Latest five",

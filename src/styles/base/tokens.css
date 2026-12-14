@@ -80,7 +80,23 @@
   --ad-btn-line: normal;
 }
 
-.ad-ptb-jumpback {
+:is(
+  .ad-ptb-jumpback,
+  .ad-tok-dbs,
+  .ad-pill,
+  .ad-answer-send,
+  .ad-journal-sort-controls,
+  .ad-mem-anchor,
+  .ad-records-toggle,
+  .ad-view-toggle,
+  .ad-record-table-wrap,
+  .ad-board-wrap,
+  .ad-dream-progress,
+  .markdown-source-view .cm-line.ad-drop-line,
+  body.ad-dragging-session .markdown-source-view .cm-content,
+  .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned,
+  .markdown-rendered .ad-record-pinned
+) {
   --ad-board-accent: #5e636c;
   --ad-board-accent-hover: #4e535c;
   --ad-board-accent-ink: #ffffff;
@@ -88,9 +104,26 @@
   --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 44%, var(--background-modifier-border));
 }
 
-.theme-dark .ad-view,
-.theme-dark .ad-modal.ad-projmeta-modal,
-.theme-dark .ad-ptb-jumpback {
+.theme-dark :is(
+  .ad-view,
+  .ad-modal.ad-projmeta-modal,
+  .ad-memory-board,
+  .ad-dream-progress,
+  .ad-ptb-jumpback,
+  .ad-tok-dbs,
+  .ad-pill,
+  .ad-answer-send,
+  .ad-journal-sort-controls,
+  .ad-mem-anchor,
+  .ad-records-toggle,
+  .ad-view-toggle,
+  .ad-record-table-wrap,
+  .ad-board-wrap,
+  .markdown-source-view .cm-line.ad-drop-line,
+  .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned,
+  .markdown-rendered .ad-record-pinned
+),
+.theme-dark.ad-dragging-session .markdown-source-view .cm-content {
   --ad-board-accent: #858b96;
   --ad-board-accent-hover: #969ca7;
   --ad-board-accent-ink: #111317;

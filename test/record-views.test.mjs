@@ -16,11 +16,14 @@ test("record views", async () => {
 // 1. View preference defaults and top-level / nested detection.
 {
   assert.deepEqual([...RECORD_VIEWS], ['outline', 'table', 'cards', 'timeline']);
-  assert.equal(recordViewMode({}, { key: 'ad-1' }), 'outline');
+  assert.equal(recordViewMode({}, { key: 'ad-1' }), 'table');
+  assert.equal(recordViewMode({ aiRecordDefaultView: 'outline' }, { key: 'ad-1' }), 'outline');
+  assert.equal(recordViewMode({ aiRecordDefaultView: 'timeline' }, { key: 'ad-1' }), 'timeline');
   assert.equal(recordViewMode({ aiRecordViews: { 'ad-1': 'table' } }, { key: 'ad-1' }), 'table');
   assert.equal(recordViewMode({ aiRecordViews: { 'ad-1': 'cards' } }, { key: 'ad-1' }), 'cards');
   assert.equal(recordViewMode({ aiRecordViews: { 'ad-1': 'timeline' } }, { key: 'ad-1' }), 'timeline');
-  assert.equal(recordViewMode({ aiRecordViews: { 'ad-1': 'unknown' } }, { key: 'ad-1' }), 'outline');
+  assert.equal(recordViewMode({ aiRecordViews: { 'ad-1': 'unknown' } }, { key: 'ad-1' }), 'table');
+  assert.equal(recordViewMode({ aiRecordDefaultView: 'cards', aiRecordViews: { 'ad-1': 'unknown' } }, { key: 'ad-1' }), 'cards');
 
   const note = [
     '- DOING 14:00-14:30 🤖 顶层任务 ^claude-top-1234567890',
@@ -172,7 +175,7 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
 
   let savedCount = 0;
   const plugin = {
-    settings: { aiRecordDisplay: 'latest1', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    settings: { aiRecordDisplay: 'latest1', aiRecordDefaultView: 'outline', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
     agentShortNames: { claude: 'Claude', codex: 'Codex' },
     saveSettings() { savedCount++; },
     refreshUI() {},
@@ -581,5 +584,76 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   assert.equal(subInnerUl.dataset.adRecords, undefined, 'cleanup removes adRecords marker from nested subagent list');
 
   console.log('\nPASS record view switcher, table rendering, per-block persistence, DONE/shift persistence, live updates and generic delegate arrow');
+
+// Default record view ("table") and live switching via aiRecordDefaultView
+{
+  const defPlugin = {
+    settings: { aiRecordDisplay: 'latest1', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    agentShortNames: { claude: 'Claude' },
+    saveSettings() {},
+    refreshUI() {},
+  };
+  const defSrc = [
+    '- DOING 默认表格一 ^ad-d1',
+    '  - 💬 第1轮：内容 A <!-- ad-turn:s1:1 -->',
+    '- DOING 默认表格二 ^ad-d2',
+    '  - 💬 第1轮：内容 B <!-- ad-turn:s2:1 -->',
+  ].join('\n');
+  const defDoc = makeDoc(defSrc);
+  const [defField] = aiRecordDisplayExtension(defPlugin, {});
+  const d0 = defField.create({ doc: defDoc });
+  assert.equal(d0.decorations.filter((d) => d.spec.block && d.spec.widget?.viewMode === 'table').length, 2, 'top-level blocks default to table view');
+
+  const d1 = defField.update(d0, { docChanged: false, state: { doc: defDoc }, effects: [setRecordViewEffect.of({ key: 'ad-d1', view: 'outline' })] });
+  assert.equal(defPlugin.settings.aiRecordViews['ad-d1'], 'outline', 'switching away from default table persists outline');
+  assert.equal(d1.decorations.filter((d) => d.spec.block && d.spec.widget?.viewMode === 'table').length, 1);
+
+  const d2 = defField.update(d1, { docChanged: false, state: { doc: defDoc }, effects: [setRecordViewEffect.of({ key: 'ad-d1', view: 'table' })] });
+  assert.equal(defPlugin.settings.aiRecordViews['ad-d1'], undefined, 'reverting to active default cleans sparse override');
+
+  defPlugin.settings.aiRecordDefaultView = 'timeline';
+  const d3 = defField.update(d2, { docChanged: false, state: { doc: defDoc }, effects: [] });
+  assert.equal(d3.decorations.filter((d) => d.spec.block && d.spec.widget?.viewMode === 'timeline').length, 2, 'updating aiRecordDefaultView re-renders un-overridden blocks');
+
+  // Tree indentation alignment: RecordViewWidget tracks child depth in host wrapper & invalidates eq() on indent change.
+  const tabTopSrc = [
+    '- DOING 顶层任务 ^ad-indent-1',
+    '\t- 💬 第1轮：内容 <!-- ad-turn:si1:1 -->',
+  ].join('\n');
+  const tabNestedSrc = [
+    '\t- DOING 嵌套任务 ^ad-indent-1',
+    '\t\t- 💬 第1轮：内容 <!-- ad-turn:si1:1 -->',
+  ].join('\n');
+  const spaceNestedSrc = [
+    '  - DOING 空格嵌套 ^ad-indent-2',
+    '    - 💬 第1轮：内容 <!-- ad-turn:si2:1 -->',
+  ].join('\n');
+  const indPlugin = {
+    settings: { aiRecordDisplay: 'latest1', aiRecordDefaultView: 'table', aiRecordViews: {}, aiRecordExpanded: {}, aiRecordClosed: {} },
+    agentShortNames: { claude: 'Claude' },
+    saveSettings() {},
+    refreshUI() {},
+  };
+  const [indField] = aiRecordDisplayExtension(indPlugin, {});
+  const indTopState = indField.create({ doc: makeDoc(tabTopSrc) });
+  const indTopWidget = indTopState.decorations.find((d) => d.spec.block && d.spec.widget?.rows)?.spec.widget;
+  assert.equal(indTopWidget.indentDepth, 1);
+  const indTopDom = indTopWidget.toDOM(fakeView);
+  assert.equal(indTopDom.className, 'ad-record-view-host');
+  assert.equal(indTopDom.dataset.view, 'table');
+  assert.equal(indTopDom.dataset.indentDepth, '1');
+  assert.equal(findAll(indTopDom, 'ad-record-table-wrap').length, 1);
+
+  const indNestedState = indField.create({ doc: makeDoc(tabNestedSrc) });
+  const indNestedWidget = indNestedState.decorations.find((d) => d.spec.block && d.spec.widget?.rows)?.spec.widget;
+  assert.equal(indNestedWidget.indentDepth, 2);
+  assert.equal(indNestedWidget.eq(indTopWidget), false, 'indenting a parent block invalidates widget equality');
+  const indNestedDom = indNestedWidget.toDOM(fakeView);
+  assert.equal(indNestedDom.dataset.indentDepth, '2');
+
+  const spaceNestedState = indField.create({ doc: makeDoc(spaceNestedSrc) });
+  const spaceNestedWidget = spaceNestedState.decorations.find((d) => d.spec.block && d.spec.widget?.rows)?.spec.widget;
+  assert.equal(spaceNestedWidget.indentDepth, 2);
+}
 }
 });

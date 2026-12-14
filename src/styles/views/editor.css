@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------
    包含：行内委派 Pill 与后台进度条（.ad-pill / .ad-background-progress）、
          笔记 ⇄ 面板拖放落点提示与飞行残影（.ad-drop-line / .ad-grip /
-         .ad-fly-layer），以及行内 ASCII 进度条与紫色 Token 小块（.ad-prog /
+         .ad-fly-layer），以及行内 ASCII 进度条与黑灰 Token 小块（.ad-prog /
          .ad-tok-dbs）。
    模块边界：母块 AI 记录折叠与四视图投影已拆分至 views/record-views.css。
              此处 DOM 直接挂载在 Obsidian 笔记视图或 body 上，不在 .ad-view /
@@ -223,17 +223,17 @@
     border-radius: 999px;
     font-size: 10px;
     font-weight: 500;
-    color: var(--interactive-accent);
-    background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+    color: var(--ad-board-accent, #5e636c);
+    background: var(--ad-board-accent-soft);
     cursor: pointer;
     white-space: nowrap;
 
     &:hover {
-      background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+      background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 18%, transparent);
     }
 
     &:focus-visible {
-      outline: 2px solid var(--interactive-accent);
+      outline: 2px solid var(--ad-board-accent, #5e636c);
       outline-offset: 1px;
     }
   }
@@ -303,8 +303,8 @@
 .markdown-source-view .cm-line.ad-drop-line {
   position: relative;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
-  box-shadow: inset 2px 0 0 var(--interactive-accent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--ad-board-accent, #5e636c);
 
   &::after {
     content: attr(data-ad-drop);
@@ -316,8 +316,8 @@
     border-radius: 999px;
     font-size: 11px;
     line-height: 1.6;
-    color: var(--text-on-accent);
-    background: var(--interactive-accent);
+    color: var(--ad-board-accent-ink, #fff);
+    background: var(--ad-board-accent, #5e636c);
     text-indent: 0;
     white-space: nowrap;
     width: max-content;
@@ -329,18 +329,18 @@
 
   &.ad-drop-line--new,
   &.ad-drop-line--fill {
-    box-shadow: inset 0 -2px 0 var(--interactive-accent);
+    box-shadow: inset 0 -2px 0 var(--ad-board-accent, #5e636c);
   }
 
   &.ad-drop-line--below,
   &.ad-drop-line--after {
     background: transparent;
-    box-shadow: inset 0 -2px 0 var(--interactive-accent);
+    box-shadow: inset 0 -2px 0 var(--ad-board-accent, #5e636c);
   }
 }
 
 body.ad-dragging-session .markdown-source-view .cm-content {
-  outline: 1px dashed color-mix(in srgb, var(--interactive-accent) 35%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--ad-board-accent, #5e636c) 35%, transparent);
   outline-offset: 4px;
   border-radius: 6px;
 }
@@ -409,13 +409,13 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   }
 
   &:hover {
-    color: var(--interactive-accent);
-    border-color: var(--interactive-accent);
+    color: var(--ad-board-accent, #5e636c);
+    border-color: var(--ad-board-accent, #5e636c);
     background: var(--background-modifier-hover);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--interactive-accent);
+    outline: 2px solid var(--ad-board-accent, #5e636c);
     outline-offset: 2px;
   }
 
@@ -453,7 +453,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   will-change: transform, opacity;
 }
 
-/* ---------- 3. 行内 ASCII 进度条与紫色 Token 小块 ---------- */
+/* ---------- 3. 行内 ASCII 进度条与黑灰 Token 小块 ---------- */
 
 .ad-prog {
   display: inline-flex;
@@ -551,8 +551,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   gap: 1px;
   margin-left: 0.35em;
   vertical-align: -0.12em;
-  color: var(--color-purple);
-  opacity: .8;
+  color: var(--ad-board-accent, #5e636c);
+  opacity: .86;
 
   &:empty {
     display: none;
@@ -589,6 +589,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 
 .ad-journal-sort-controls .ad-btn[aria-pressed="true"] {
-  color: var(--text-accent);
-  border-color: var(--interactive-accent);
+  color: var(--ad-board-accent, #5e636c);
+  border-color: var(--ad-board-accent, #5e636c);
+  background: var(--ad-board-accent-soft);
 }

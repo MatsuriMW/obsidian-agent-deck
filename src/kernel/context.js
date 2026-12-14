@@ -20,7 +20,7 @@ const TRACKING_FACADE_METHODS = [
   "spiralJournalCutoff", "syncJournalCutoff", "setStandaloneDayCutoff", "notifySpiral",
   "saveSettings", "saveRuntimeState", "saveJobs",
   "allModels", "modelsFor", "modelById", "modelEnabled", "modelLabel",
-  "primaryAgents", "isPrimary", "agentEnabled", "agentCatalog", "spiralUsageSnapshot",
+  "primaryAgents", "isPrimary", "agentEnabled", "agentCatalog", "spiralUsageSnapshot", "spiralProjectSnapshot",
   "defaultTarget", "detectedHarnesses", "redetectHarnesses", "defaultModel", "togglePrimary", "setAgentEnabled",
   "extStateSig", "refreshExternalState", "pollExternalState", "applyExternalState",
   "lineProgressInfo", "liveSessions", "recentSessions",

@@ -226,4 +226,29 @@ test('continuation progress forwards attached job, survives rescan window, suppo
   const literalInfo = buildLineProgressInfo(p, literalTask, [literalTask], 0, { sid: 'literal-sid', agent: 'codex' });
   assert.equal(Boolean(literalInfo?.continuation), false);
   assert.equal(literalInfo?.pct, 0.9);
+
+  // lineProgressTokenIcons toggles right-side database icon blocks while keeping numeric token count
+  settings.lineProgressTokenIcons = true;
+  p.usage.meta.set('tok-sid', { sid: 'tok-sid', agent: 'codex', state: 'wait', turns: 2, out: 1200000, lastAt: Date.now() });
+  const tokTask = '- DOING 🤖 展示 token 图标 ^tok-task';
+  settings.autoLogState.today = { 'tok-sid': { blockId: 'tok-task', agent: 'codex' } };
+  const tokInfoOn = buildLineProgressInfo(p, tokTask, [tokTask], 0, { sid: 'tok-sid', agent: 'codex', tokens: 1200000 });
+  assert.equal(tokInfoOn.showTokenIcons, true);
+  const tokWidgetOn = new taskWidgets[0].constructor(p, path, 0, tokInfoOn);
+  const tokDom = tokWidgetOn.toDOM(view2);
+  assert.equal(tokDom._tokNum.textContent, '1.2M');
+  assert.equal(tokDom._tokRow.children.length, 3, '1.2M renders 1 full + 2 partial database icons');
+
+  settings.lineProgressTokenIcons = false;
+  const tokInfoOff = buildLineProgressInfo(p, tokTask, [tokTask], 0, { sid: 'tok-sid', agent: 'codex', tokens: 1200000 });
+  assert.equal(tokInfoOff.showTokenIcons, false);
+  const tokWidgetOff = new taskWidgets[0].constructor(p, path, 0, tokInfoOff);
+  assert.equal(tokWidgetOff.updateDOM(tokDom), true);
+  assert.equal(tokDom._tokNum.textContent, '1.2M', 'numeric token count stays visible when icons are disabled');
+  assert.equal(tokDom._tokRow.children.length, 0, 'database icons are removed when lineProgressTokenIcons is false');
+
+  settings.lineProgressTokenIcons = true;
+  const tokWidgetBack = new taskWidgets[0].constructor(p, path, 0, tokInfoOn);
+  tokWidgetBack.updateDOM(tokDom);
+  assert.equal(tokDom._tokRow.children.length, 3, 're-enabling lineProgressTokenIcons restores database icons');
 });

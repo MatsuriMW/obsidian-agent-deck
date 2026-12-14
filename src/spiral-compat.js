@@ -2,8 +2,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isDelegatedSession } from "./constants.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
+import { extractConciseSummary } from "./project-attention-model.js";
+import { projectNameForFolder, sidebarProjectKey } from "./project-folders.js";
+import { resolveEffectiveProjectMeta } from "./project-rules.js";
+import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "./session-groups.js";
+import { normalizeProjectRoot } from "./session-paths.js";
+import { activeJob } from "./workflow.js";
 
 const fsp = fs.promises;
 
@@ -90,4 +98,255 @@ export async function setSpiralAgentBarVisible(plugin, visible, { backup = false
     try { naut.tickAgents?.(); } catch { /* the bar may not be built yet */ }
   }
   return { changed };
+}
+
+function addMacPathAliases(rawPath, outSet) {
+  const s = normalizeProjectFolder(rawPath) || String(rawPath || "").trim();
+  if (!s) return;
+  outSet.add(s);
+  if (s.startsWith("/private/var/") || s.startsWith("/private/tmp/")) {
+    outSet.add(s.slice("/private".length));
+  } else if (s.startsWith("/var/") || s.startsWith("/tmp/")) {
+    outSet.add(`/private${s}`);
+  }
+}
+
+function sanitizeSessionHighlightExcerpt(raw = "") {
+  const pre = String(raw || "")
+    .replace(/::[a-z0-9_-]+\{[^}]*\}/gi, " ")
+    .replace(/\r/g, "");
+  const beforeHeading = pre.split(/\n\s*(?:#{1,6}(?:\s|$)|[-*_]{3,}\s*$)/)[0] || pre;
+  const cleaned = beforeHeading
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/\s+#{1,6}\s*$/gm, "")
+    .replace(/\n+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  const summary = extractConciseSummary(cleaned)
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/\s+#{1,6}\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!summary || /^[\p{P}\p{S}\s]+$/u.test(summary)) return "";
+  return summary.length > 140 ? `${summary.slice(0, 139).trimEnd()}…` : summary;
+}
+
+/**
+ * Assemble a read-only, pure-JSON project & session-highlight snapshot for Nautilus Spiral.
+ * Never mutates settings, notes, or session stores.
+ */
+export function buildSpiralProjectSnapshot(plugin, { days = 45, now = Date.now() } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const settings = ctx.host?.settings;
+  if (!plugin || ctx.host?._unloaded || !settings) return null;
+
+  const trk = ctx.tracking;
+  const usage = trk?.usage;
+  const live = typeof trk?.liveSessions === "function" ? trk.liveSessions({ hours: 6 }) : [];
+  const rawRecent = typeof trk?.recentSessions === "function" ? trk.recentSessions({ days: Math.max(Number(days) || 45, 30), limit: 1000 }) : [];
+  const liveCutoff = now - 86400000;
+  const seenRecentRoots = new Set();
+  const recent = [];
+  for (const s of rawRecent || []) {
+    if (!s || s.remoteHost) continue;
+    const rawRoot = normalizeProjectFolder(s.assignedProject?.root || s.cwd || "") || "";
+    const rootKey = rawRoot ? pathKey(rawRoot) : "";
+    if (Number(s.lastAt) >= liveCutoff || activeJob(s.job)) {
+      if (rootKey) seenRecentRoots.add(rootKey);
+      recent.push(s);
+    } else if (rootKey && !seenRecentRoots.has(rootKey)) {
+      seenRecentRoots.add(rootKey);
+      recent.push(s);
+    }
+  }
+  const clientProjects = typeof usage?.clientProjectFolders === "function" ? usage.clientProjectFolders() : null;
+  const jobs = ctx.delegation?.jobs || {};
+  const agentEnabled = (id) => (typeof trk?.agentEnabled === "function" ? trk.agentEnabled(id) : true);
+
+  const { rows, details } = buildVisibleProjectRows(live, recent, {
+    settings,
+    jobs,
+    agentEnabled,
+    now,
+    clientProjects,
+  });
+
+  const spDetails = details && typeof details === "object" ? details : (settings.ui?.sidebarProjects?.details || {});
+  const app = ctx.host?.app;
+  const resolveBoundNotePath = (key, folder) => {
+    const detail = resolveSidebarProjectDetail(key, folder, spDetails);
+    const notePath = String(detail?.notePath || "").replace(/\\/g, "/").trim();
+    if (notePath) return notePath;
+    const lookupName = folder.rawBaseName || folder.name;
+    const cand = lookupName ? app?.metadataCache?.getFirstLinkpathDest?.(lookupName, "") : null;
+    if (cand?.extension === "md") {
+      const fm = app?.metadataCache?.getFileCache?.(cand)?.frontmatter;
+      if (fm?.private !== true) return cand.path;
+    }
+    return "";
+  };
+
+  const entryMap = new Map();
+  const byNotePath = new Map();
+  const byRootKey = new Map();
+  for (const row of rows || []) {
+    const folder = row?.folder;
+    if (!folder || folder.isStandalone || folder.remoteHost) continue;
+    const cwd = normalizeProjectFolder(folder.cwd || "") || "";
+    const detail = row.detail || resolveSidebarProjectDetail(row.key, folder, spDetails) || {};
+    const notePath = resolveBoundNotePath(row.key, folder);
+    const id = folder.id || folder.name;
+    const regName = cwd ? projectNameForFolder(settings, cwd) : "";
+    const entryName = regName || folder.name || folder.rawBaseName || id;
+    const entry = {
+      id,
+      name: entryName,
+      cwd,
+      notePath,
+      priority: String(detail.priority || "").trim(),
+      pinned: Boolean(detail.pinned),
+      hidden: false,
+      detail,
+      sessions: Array.isArray(folder.sessions) ? folder.sessions : [],
+    };
+    entryMap.set(entry.name.toLowerCase(), entry);
+    if (notePath) byNotePath.set(notePath, entry);
+    const rk = cwd ? pathKey(normalizeProjectRoot(cwd) || cwd) : "";
+    if (rk) byRootKey.set(rk, entry);
+  }
+
+  for (const file of app?.vault?.getMarkdownFiles?.() || []) {
+    const fm = app?.metadataCache?.getFileCache?.(file)?.frontmatter;
+    if (!fm || fm.private === true || String(fm.type || "").trim().toLowerCase() !== "project") continue;
+    const rawCwd = normalizeProjectFolder(fm["project-folder"] || fm.cwd || "") || "";
+    const name = String(fm["project-name"] || "").trim() || file.basename || "";
+    const rk = rawCwd ? pathKey(normalizeProjectRoot(rawCwd) || rawCwd) : "";
+    const existing = byNotePath.get(file.path) || (rk && byRootKey.get(rk)) || (name && entryMap.get(name.toLowerCase())) || null;
+    if (existing) {
+      if (!existing.notePath) existing.notePath = file.path;
+      byNotePath.set(file.path, existing);
+      continue;
+    }
+    if (rawCwd && isTempPath(rawCwd)) continue;
+    const stub = { id: `note:${file.path}`, name: name || file.basename, cwd: rawCwd, notePath: file.path };
+    if (isSidebarProjectHidden(stub, spDetails)) continue;
+    const detail = resolveSidebarProjectDetail(sidebarProjectKey(stub), stub, spDetails) || {};
+    const entry = {
+      ...stub,
+      priority: String(detail.priority || "").trim(),
+      pinned: Boolean(detail.pinned),
+      hidden: false,
+      detail,
+      sessions: [],
+    };
+    entryMap.set(entry.name.toLowerCase(), entry);
+    byNotePath.set(file.path, entry);
+    if (rk) byRootKey.set(rk, entry);
+  }
+
+  const blockerStates = new Set(["error", "limit", "needs-approval"]);
+  const activeJobList = Object.values(jobs || {}).filter((j) => j && activeJob(j));
+  const projects = [];
+  const visibleNameLower = new Set();
+  for (const entry of entryMap.values()) {
+    const meta = resolveEffectiveProjectMeta(entry.detail, entry.cwd);
+    const rk = entry.cwd ? pathKey(normalizeProjectRoot(entry.cwd) || entry.cwd) : "";
+    const hasSessionBlocker = entry.sessions.some((s) => blockerStates.has(String(s?.state || "")) && ((Number(s?.lastAt) || 0) >= liveCutoff || activeJob(s?.job)));
+    const hasJobBlocker = activeJobList.some((j) => {
+      if (j.state !== "needs-approval") return false;
+      const jk = j.cwd ? pathKey(normalizeProjectRoot(j.cwd) || j.cwd) : "";
+      if (rk && jk && (jk === rk || jk.startsWith(`${rk}/`))) return true;
+      return Boolean(j.project && String(j.project).trim().toLowerCase() === entry.name.toLowerCase());
+    });
+    visibleNameLower.add(entry.name.toLowerCase());
+    projects.push({
+      id: entry.id,
+      name: entry.name,
+      cwd: entry.cwd,
+      notePath: entry.notePath,
+      priority: entry.priority,
+      pinned: entry.pinned,
+      hidden: false,
+      ruleFile: meta.ruleFile || "",
+      goals: String(meta.goalsPreview || "").slice(0, 240),
+      nonGoals: String(meta.nonGoalsPreview || "").slice(0, 200),
+      ruleSummary: String(meta.ruleSummary || "").slice(0, 160),
+      hasLiveBlocker: Boolean(hasSessionBlocker || hasJobBlocker),
+    });
+  }
+
+  const hiddenPathSet = new Set();
+  const hiddenNameSet = new Set();
+  for (const [dKey, detail] of Object.entries(spDetails || {})) {
+    if (!detail?.hidden) continue;
+    const keyCwd = dKey.startsWith("path:") ? dKey.slice(5) : "";
+    const hCwd = normalizeProjectFolder(detail.folder?.cwd || keyCwd);
+    if (hCwd) addMacPathAliases(hCwd, hiddenPathSet);
+    const candidates = [
+      detail.folder?.name,
+      typeof detail.hidden === "string" ? detail.hidden : "",
+      dKey.startsWith("project:") ? dKey.slice(8) : "",
+    ];
+    for (const c of candidates) {
+      const clean = String(c || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+      if (clean && !visibleNameLower.has(clean.toLowerCase())) hiddenNameSet.add(clean);
+    }
+  }
+
+  const metaCutoff = now - Math.max(Number(days) || 45, 7) * 86400000;
+  const assignedBySid = {};
+  const highlightCandidates = [];
+  for (const [sid, m] of usage?.meta?.entries?.() || []) {
+    if (!m || !sid || m.parentSid || m.isSubagent || m.isSideQuestion || isDelegatedSession(usage, sid, m.agent)) continue;
+    const lastAt = Number(m.lastAt) || 0;
+    if (lastAt && lastAt < metaCutoff) continue;
+    if (m.assignedProject && (m.assignedProject.root || m.assignedProject.name)) {
+      assignedBySid[sid] = {
+        name: String(m.assignedProject.name || "").trim(),
+        root: normalizeProjectFolder(m.assignedProject.root || "") || "",
+      };
+    }
+    highlightCandidates.push({ sid, m, lastAt });
+  }
+  if (highlightCandidates.length > 1500) {
+    highlightCandidates.sort((a, b) => b.lastAt - a.lastAt);
+    highlightCandidates.length = 1500;
+  }
+  const sessionHighlights = {};
+  for (const { sid, m, lastAt } of highlightCandidates) {
+    const rounds = Array.isArray(m.rounds) ? m.rounds : [];
+    const lastRound = [...rounds].reverse().find((r) => r && !r.isBtw && r.said);
+    const excerpt = sanitizeSessionHighlightExcerpt(lastRound?.said || m.lastText || "");
+    const model = String(m.model || "").trim();
+    const err = Boolean(m.state === "error" || m.err);
+    const limit = m.state === "limit";
+    const liveBlocker = Boolean(lastAt >= liveCutoff && blockerStates.has(String(m.state || "")));
+    if (excerpt || model || err || limit || liveBlocker) {
+      sessionHighlights[sid] = {
+        ...(excerpt ? { excerpt } : {}),
+        ...(model ? { model } : {}),
+        ...(err ? { err: true } : {}),
+        ...(limit ? { limit: true } : {}),
+        ...(liveBlocker ? { liveBlocker: true } : {}),
+      };
+    }
+  }
+
+  const hiddenPaths = [...hiddenPathSet].sort();
+  const hiddenNames = [...hiddenNameSet].sort();
+  const sigParts = projects
+    .map((p) => `${p.name}|${pathKey(p.cwd)}|${p.priority}|${p.pinned ? 1 : 0}|0`)
+    .sort();
+  const sig = [...sigParts, `hp:${hiddenPaths.join(",")}`, `hn:${hiddenNames.join(",")}`].join(";");
+
+  return {
+    schemaVersion: 1,
+    generatedAt: now,
+    projects,
+    hiddenPaths,
+    hiddenNames,
+    assignedBySid,
+    sessionHighlights,
+    sig,
+  };
 }

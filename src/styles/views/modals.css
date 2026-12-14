@@ -372,7 +372,7 @@
     display: block;
     width: 100%;
     margin-top: 8px;
-    accent-color: var(--interactive-accent);
+    accent-color: var(--ad-board-accent, #5e636c);
   }
 
   &[hidden],

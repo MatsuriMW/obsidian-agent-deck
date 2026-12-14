@@ -25,7 +25,7 @@ const { planJournal, renderJournal, ensureTopRule } = await import("../src/organ
 const { AutoLog } = await import("../src/autolog.js");
 const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
-const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible } = await import("../src/spiral-compat.js");
+const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible, buildSpiralProjectSnapshot } = await import("../src/spiral-compat.js");
 const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
 const { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy, blockSessionMap } = await loadPluginBundle(
   "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal-actions.js'; export { blockSessionMap } from './src/ai-records.js';",
@@ -453,4 +453,99 @@ test("journalAutoCreate migrates into journalPolicy.mode without dual-write and 
   assert.equal(bmap.has("ad-2"), false);
   assert.deepEqual([...bmap.get("ad-3")], ["s-job"]);
   assert.equal(bmap.has("ad-4"), false);
+});
+
+test("buildSpiralProjectSnapshot merges client projects, disk rules, sanitized highlights, and live blockers", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-spiral-proj-snap-"));
+  const projA = path.join(root, "proj-alpha");
+  const projB = path.join(root, "proj-beta");
+  const tmpRun = path.join(os.tmpdir(), "ad-verify-run-xyz");
+  fs.mkdirSync(projA, { recursive: true });
+  fs.mkdirSync(projB, { recursive: true });
+  fs.mkdirSync(tmpRun, { recursive: true });
+  try {
+    fs.writeFileSync(path.join(projA, "AGENTS.md"), "# Alpha\n\n## Goals\n- Ship stable API\n\n## Non-Goals\n- No bloat\n");
+    fs.writeFileSync(path.join(projB, "CLAUDE.md"), "# Beta\nConcise rule summary without goals heading.\n");
+    const now = 1_765_000_000_000;
+    const files = [
+      { path: "Projects/Beta.md", basename: "Beta", extension: "md" },
+      { path: "Projects/Secret.md", basename: "Secret", extension: "md" },
+    ];
+    const fmMap = new Map([
+      ["Projects/Beta.md", { type: "project", "project-name": "Beta Note", "project-folder": projB }],
+      ["Projects/Secret.md", { type: "project", private: true }],
+    ]);
+    const metaMap = new Map([
+      ["sid-1", {
+        agent: "codex",
+        model: "gpt-5.3-codex",
+        state: "wait",
+        lastAt: now - 3 * 86400000,
+        assignedProject: { name: "Alpha", root: projA },
+        rounds: [{ ask: "Check", said: "::browser-complete{title=\"done\"}\n结论：统一项目真源与回归测试完成" }],
+      }],
+      ["sid-sub", { agent: "claude", parentSid: "sid-1", isSubagent: true, lastAt: now - 1000, lastText: "subagent internal" }],
+      ["sid-err", { agent: "claude", model: "claude-opus-4", state: "error", lastAt: now - 2000, lastText: "Build failed" }],
+      ["sid-head", { agent: "claude", model: "claude-sonnet-4", state: "wait", lastAt: now - 3 * 86400000, lastText: "已完成热重载。\n## 验证结果\n全部通过" }],
+    ]);
+    const fakePlugin = {
+      settings: {
+        projectFolders: { Alpha: projA },
+        ui: {
+          sidebarProjects: {
+            details: {
+              "path:/private/tmp/hidden-demo": { hidden: "hidden-demo (tmp)" },
+            },
+          },
+        },
+      },
+      usage: {
+        meta: metaMap,
+        clientProjectFolders: () => [{ cwd: projB, name: "proj-beta", rawBaseName: "proj-beta" }],
+      },
+      liveSessions: () => [
+        { sid: "sid-1", agent: "codex", cwd: projA, state: "wait", lastAt: now - 3 * 86400000 },
+        { sid: "sid-err", agent: "claude", cwd: projB, state: "error", lastAt: now - 2000 },
+        { sid: "sid-tmp", agent: "codex", cwd: tmpRun, state: "wait", lastAt: now - 1000 },
+      ],
+      recentSessions: () => [
+        { sid: "sid-old-1", agent: "codex", cwd: projA, state: "wait", lastAt: now - 10 * 86400000 },
+        { sid: "sid-old-2", agent: "codex", cwd: projA, state: "wait", lastAt: now - 12 * 86400000 },
+      ],
+      agentEnabled: () => true,
+      jobs: {},
+      app: {
+        vault: { getMarkdownFiles: () => files },
+        metadataCache: {
+          getFileCache: (f) => ({ frontmatter: fmMap.get(f.path) }),
+          getFirstLinkpathDest: () => null,
+        },
+      },
+    };
+    const snap = buildSpiralProjectSnapshot(fakePlugin, { days: 30, now });
+    assert.equal(snap.schemaVersion, 1);
+    const alpha = snap.projects.find((p) => p.name === "Alpha");
+    const beta = snap.projects.find((p) => p.name === "proj-beta");
+    assert.ok(alpha && beta, "both registered and client-discovered projects included");
+    assert.equal(snap.projects.some((p) => p.name === "Secret" || p.name === "ad-verify-run-xyz"), false);
+    assert.equal(alpha.goals, "Ship stable API");
+    assert.equal(alpha.nonGoals, "No bloat");
+    assert.equal(alpha.hasLiveBlocker, false, "old settled wait session does not flag live blocker");
+    assert.equal(beta.notePath, "Projects/Beta.md");
+    assert.equal(beta.ruleSummary.includes("Concise rule summary"), true);
+    assert.equal(beta.hasLiveBlocker, true, "live 24h error triggers hasLiveBlocker");
+    assert.equal(snap.hiddenPaths.includes("/tmp/hidden-demo"), true);
+    assert.equal(snap.assignedBySid["sid-1"].name, "Alpha");
+    assert.equal(snap.sessionHighlights["sid-1"].excerpt.includes("browser-complete"), false);
+    assert.equal(snap.sessionHighlights["sid-1"].excerpt, "统一项目真源与回归测试完成");
+    assert.equal(snap.sessionHighlights["sid-head"].excerpt, "已完成热重载。");
+    assert.equal(snap.sessionHighlights["sid-sub"], undefined, "subagent excluded from highlights");
+    assert.equal(snap.sessionHighlights["sid-err"].err, true);
+
+    const snapLater = buildSpiralProjectSnapshot(fakePlugin, { days: 30, now: now + 5000 });
+    assert.equal(snap.sig, snapLater.sig, "structural sig stays stable across generatedAt ticks");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(tmpRun, { recursive: true, force: true });
+  }
 });

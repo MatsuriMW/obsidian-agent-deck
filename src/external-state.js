@@ -224,6 +224,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
   else if (quiet <= AI_IDLE_MIN) { st = "run"; word = t("在跑"); }
   else if (!sub.bg && parentWait) { st = "fail"; word = t("停了"); }
   const tok = [...(sub.tok?.values?.() || [])].reduce((n, v) => n + v, 0);
+  const showTokenIcons = resolveKernelContext(plugin).host.settings?.lineProgressTokenIcons !== false;
   return {
     pct: null,
     mode: st === "run" ? "run" : "wait",
@@ -231,6 +232,7 @@ function childSubBlockProgress(plugin, kid, now = Date.now()) {
     sid: parent,
     tail: [t("子代理"), word, st === "run" ? sub.step : ""].filter(Boolean).join(" · "),
     tok,
+    showTokenIcons,
     tip: `${sub.desc || "subagent"} (${sub.type || "subagent"}${sub.bg ? ", background" : ""})`,
   };
 }
@@ -318,6 +320,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
   }
 
   const tok = session?.tokens ?? job?.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
+  const showTokenIcons = resolveKernelContext(plugin).host.settings?.lineProgressTokenIcons !== false;
   const agentName = AGENTS[agent]?.name || agent;
   const tipParts = [
     archived ? t("这个会话归档了")
@@ -326,7 +329,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
       : est ? t("进度按预估时长计算")
       : t("会话暂无步骤总数"),
     sid ? `${agentName} · ${session?.title || meta.title || sid.slice(0, 8)}` : "",
-    tok ? t("{tok} tok：实心的一个 100 万，空心的一个 10 万", { tok: fmtTok(tok) }) : "",
+    tok ? (showTokenIcons ? t("{tok} tok：实心的一个 100 万，空心的一个 10 万", { tok: fmtTok(tok) }) : `${fmtTok(tok)} tok`) : "",
   ].filter(Boolean);
 
   return {
@@ -338,6 +341,7 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
     jobId: job?.id || "",
     tail: parts.join(" · "),
     tok,
+    showTokenIcons,
     tip: tipParts.join("\n"),
   };
 }

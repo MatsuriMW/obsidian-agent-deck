@@ -9,7 +9,7 @@ const { aiRecordDisplayExtension, setRecordsOpenEffect, foldEffect } = await loa
   { cmStub },
 );
 {
- const plugin={settings:{},saveSettings(){},refreshUI(){}};
+ const plugin={settings:{aiRecordDefaultView:'outline'},saveSettings(){},refreshUI(){}};
  const [field,guardHiddenTail,UnfoldPlugin]=aiRecordDisplayExtension(plugin,{});
  const state={doc:{toString:()=>'',line:()=>({from:0,to:0})}};
  const value=field.create(state);

@@ -10,6 +10,7 @@ import { changeLogDetail } from "../log-detail.js";
 import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "../journal-layout.js";
 import { archivePath } from "../journal-archive.js";
 import { agentIcon, setLucide } from "../icons.js";
+import { defaultRecordViewMode } from "../ai-records.js";
 import { t, currentLanguage } from "../i18n.js";
 import { settingsAgentOrder } from "./agents.js";
 import { detectInstalledHarnesses } from "../harness-detect.js";
@@ -754,6 +755,20 @@ function renderJournalArchiveCard(tab, body, s, p, d) {
     { id: "latest3", label: t("最新三条") },
     { id: "latest1", label: t("最新一条") },
   ], s.aiRecordDisplay || DEFAULTS.aiRecordDisplay, (v) => { s.aiRecordDisplay = v; p.saveSettings(); p.refreshUI(); tab.display(); });
+  tab.rowSegmented(jr, t("AI 记录默认视图"), t("控制顶层 AI 自动记录默认以哪种形式展示；单条记录仍可在行尾单独切换"), [
+    { id: "table", label: t("表格") },
+    { id: "outline", label: t("大纲") },
+    { id: "cards", label: t("卡片") },
+    { id: "timeline", label: t("时间线") },
+  ], defaultRecordViewMode(s), (v) => {
+    s.aiRecordDefaultView = v;
+    p.saveSettings();
+    p.refreshUI();
+    p.app?.workspace?.iterateAllLeaves?.((leaf) => {
+      if (leaf?.view?.getMode?.() === "preview") leaf.view.previewMode?.rerender?.(true);
+    });
+    tab.display();
+  });
   tab.rowToggle(jr, t("关键词配色与图标"), t("Logseq 风格的关键词颜色与图标；同时开着 Logseq Style Tasks 时，请关掉它的「格式化任务关键词」"), s.keywordStyle !== false, (v) => { s.keywordStyle = v; p.saveSettings(); p.refreshUI(); tab.display(); });
   const jrBtns = jr.createDiv({ cls: "ad-btnrow" });
   tab.bigButton(jrBtns, t("现在整理一次"), () => p.autoLog.logNow());
@@ -1029,14 +1044,21 @@ function renderDisplayMaintCard(tab, body, s, p) {
   const ui = tab.card(body, t("展示与维护"), t("会话打开方式、面板、编辑器与菜单栏显示、缓存维护"));
   tab.rowSegmented(ui, t("终端会话打开方式"), "", [{ id: "terminal", label: t("终端") }, { id: "desktop", label: t("桌面版") }], s.cliOpen === "desktop" ? "desktop" : "terminal", (v) => { s.cliOpen = v; p.saveSettings(); tab.display(); });
   tab.rowToggle(ui, t("归档的会话不再列出"), "", s.hideArchived !== false, (v) => { s.hideArchived = v; p.saveSettings(); p.refreshUI(); });
-  for (const [key, label, desc, fallback] of [
-    ["showEditorPills", t("任务行上的会话状态按钮"), "", true],
-    ["lineProgress", t("显示任务行进度条与 token 块"), t("在 AI 任务行下方渲染 ASCII 进度条与紫色 token 方块"), true],
-    ["dragGrip", t("段落尾巴上的小箭头"), t("单击委派；双击或 ⌘ 单击选择 Agent"), true],
-    ["showRibbonIcon", t("左侧栏图标"), "", true],
-    ["openDashboardOnStartup", t("启动时打开面板"), "", false],
+  for (const [key, label, desc, fallback, rebuildTab] of [
+    ["showEditorPills", t("任务行上的会话状态按钮"), "", true, false],
+    ["lineProgress", t("显示任务行进度条与 token 块"), t("在 AI 任务行下方渲染 ASCII 进度条与 token 消耗"), true, true],
+    ["lineProgressTokenIcons", t("显示进度条右侧的 token 图标"), t("在进度条右侧用实心 / 空心数据库图标可视化 token 消耗量；关闭后仅保留数字"), true, false],
+    ["dragGrip", t("段落尾巴上的小箭头"), t("单击委派；双击或 ⌘ 单击选择 Agent"), true, false],
+    ["showRibbonIcon", t("左侧栏图标"), "", true, false],
+    ["openDashboardOnStartup", t("启动时打开面板"), "", false, false],
   ]) {
-    tab.rowToggle(ui, label, desc, s[key] === undefined ? fallback : s[key] !== false, (v) => { s[key] = v; p.saveSettings(); p.applyUiSettings(); });
+    if (key === "lineProgressTokenIcons" && s.lineProgress === false) continue;
+    tab.rowToggle(ui, label, desc, s[key] === undefined ? fallback : s[key] !== false, (v) => {
+      s[key] = v;
+      p.saveSettings();
+      p.applyUiSettings();
+      if (rebuildTab) tab.display();
+    });
   }
   tab.rowToggle(ui, t("AI 协作回顾"), t("默认开启。查看 token 热力图、项目投入和历史记录；关闭后隐藏入口并关闭回顾页，保留统计数据。"), s.experimentalDashboard !== false, async (enabled) => {
     try { await p.setExperimentalDashboard(enabled); }

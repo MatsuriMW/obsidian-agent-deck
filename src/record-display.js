@@ -7,11 +7,11 @@ import { foldedRanges, foldEffect, unfoldEffect } from "@codemirror/language";
 import {
   aiRecordGroups, recordRuns, adBlockIdRanges, layoutMarkerRanges, hiddenBlockId, redirectHiddenTailTransaction,
   recordIsOpen, recordStartsOpen, visibleRecords, visibleTableEntries, RECORD_VIEWS, RECORD_MARKER_BODY_RE, DONE_SUBAGENT_BODY_RE,
-  recordViewMode, recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
+  defaultRecordViewMode, recordViewMode, recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
   buildTableModel, buildGroupTableRows, tokenizeInlineMarkdown, isBriefRecord, isPinnedLine,
   trackedBlockIds, blockSessionMap, formatTimelineAt, formatTimelineFull,
 } from "./ai-records.js";
-import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE } from "./journal.js";
+import { isDeckBlockId, hasPinMarker, CONTEXT_RECORD_RE, width } from "./journal.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -41,14 +41,16 @@ function rememberOpen(plugin, key, open, startsOpen, stableKey = "") {
 }
 
 function rememberView(plugin, key, viewMode, stableKey = "") {
-  const views = (resolveKernelContext(plugin).host.settings.aiRecordViews ||= {});
+  const host = resolveKernelContext(plugin).host;
+  const views = (host.settings.aiRecordViews ||= {});
+  const defView = defaultRecordViewMode(host.settings);
   const keys = groupPrefKeys(key, stableKey);
-  if (viewMode && viewMode !== "outline" && RECORD_VIEWS.has(viewMode)) {
+  if (viewMode && viewMode !== defView && RECORD_VIEWS.has(viewMode)) {
     for (const k of keys) views[k] = viewMode;
   } else {
     for (const k of keys) delete views[k];
   }
-  resolveKernelContext(plugin).host.saveSettings();
+  host.saveSettings();
   resolveKernelContext(plugin).ui.refreshUI();
 }
 
@@ -239,6 +241,21 @@ class ViewToggleWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+function recordIndentDepth(lines, group) {
+  const parentLine = lines[group?.line] || "";
+  const firstChildIdx = group?.tableEntries?.[0]?.line ?? group?.records?.[0] ?? -1;
+  const childLine = firstChildIdx >= 0 ? (lines[firstChildIdx] || "") : "";
+  const leading = (/^[ \t]*/.exec(childLine || parentLine) || [""])[0];
+  if (!leading) return 1;
+  const tabs = (leading.match(/\t/g) || []).length;
+  const spaces = leading.length - tabs;
+  if (spaces === 0) return Math.max(1, childLine ? tabs : tabs + 1);
+  const parentW = width(parentLine);
+  const childW = childLine ? width(childLine) : parentW + 2;
+  const step = childW > parentW ? Math.max(2, Math.min(4, childW - parentW)) : 2;
+  return Math.max(1, Math.round(childW / step));
+}
+
 class RecordViewWidget extends WidgetType {
   constructor(plugin, viewMode, key, groupLine, rows, totalCount, open, mode, sourcePath, options = {}) {
     super();
@@ -253,8 +270,9 @@ class RecordViewWidget extends WidgetType {
     this.sourcePath = sourcePath;
     this.readOnly = Boolean(options.readOnly);
     this.onExpand = typeof options.onExpand === "function" ? options.onExpand : null;
+    this.indentDepth = Math.max(1, Number(options.indentDepth) || 1);
     this.model = buildTableModel(rows);
-    this.sig = `${viewMode}|${key}|${open}|${mode}|${totalCount}|${rows.map((r) => `${r.line}:${r.startedAt || 0}:${r.sig}`).join("\n")}`;
+    this.sig = `${viewMode}|${key}|${open}|${mode}|${totalCount}|${this.indentDepth}|${rows.map((r) => `${r.line}:${r.startedAt || 0}:${r.sig}`).join("\n")}`;
   }
   eq(other) { return other.sig === this.sig && other.sourcePath === this.sourcePath; }
   jumpTo(view, line) {
@@ -469,10 +487,16 @@ class RecordViewWidget extends WidgetType {
   }
   toDOM(view) {
     const doc = view.dom.ownerDocument;
-    const wrap = doc.createElement("div");
+    const host = doc.createElement("div");
+    host.className = "ad-record-view-host";
+    host.dataset.view = this.viewMode;
+    host.dataset.indentDepth = String(this.indentDepth);
+    host.setAttribute("contenteditable", "false");
+    host.style?.setProperty?.("--ad-record-depth", String(this.indentDepth));
+
+    const wrap = host.appendChild(doc.createElement("div"));
     wrap.className = "ad-record-table-wrap ad-record-view-wrap" + (this.readOnly ? " ad-record-view-wrap--readonly" : "");
     wrap.dataset.view = this.viewMode;
-    wrap.setAttribute("contenteditable", "false");
 
     const { rows, footer } = this.model;
     if (!rows.length && !footer.length) {
@@ -492,7 +516,7 @@ class RecordViewWidget extends WidgetType {
           else view.dispatch({ effects: setRecordsOpenEffect.of({ keys: [this.key], open: true }) });
         });
       }
-      return wrap;
+      return host;
     }
 
     if (rows.length) {
@@ -504,7 +528,7 @@ class RecordViewWidget extends WidgetType {
       renderer.call(this, doc, view, wrap, this.model);
     }
     this.renderFooter(doc, view, wrap, footer);
-    return wrap;
+    return host;
   }
   ignoreEvent() { return true; }
 }
@@ -585,7 +609,9 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
         ranges.push(Decoration.widget({ widget: new RecordsToggle(group.key, tableAll.length, open, mode, summaryCount > 0), side: 2 }).range(doc.line(group.line + 1).to));
         ranges.push(Decoration.widget({ widget: new ViewToggleWidget(plugin, group.key, group.line, viewMode), side: 3 }).range(doc.line(group.line + 1).to));
         ranges.push(Decoration.widget({
-          widget: new RecordViewWidget(plugin, viewMode, group.key, group.line, rows, tableAll.length, open, mode, sourcePath),
+          widget: new RecordViewWidget(plugin, viewMode, group.key, group.line, rows, tableAll.length, open, mode, sourcePath, {
+            indentDepth: recordIndentDepth(lines, group),
+          }),
           block: true,
           side: 1,
         }).range(doc.line(group.line + 1).to));
@@ -648,12 +674,14 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
   const field = StateField.define({
     create(state) {
       const mode = displayMode(plugin);
+      const defaultView = defaultRecordViewMode(resolveKernelContext(plugin).host.settings);
       const { decorations, topLevelLines } = build(state, mode);
-      return { mode, topLevelLines, decorations };
+      return { mode, defaultView, topLevelLines, decorations };
     },
     update(value, tr) {
       const mode = displayMode(plugin);
-      let changed = mode !== value.mode;
+      const defaultView = defaultRecordViewMode(resolveKernelContext(plugin).host.settings);
+      let changed = mode !== value.mode || defaultView !== value.defaultView;
       const setOpen = (keys, open) => {
         const groups = aiRecordGroups(tr.state.doc.toString(), trackedIds(plugin));
         for (const key of keys) {
@@ -678,7 +706,7 @@ export function aiRecordDisplayExtension(plugin, refreshEffect) {
       }
       if (!changed && !tr.docChanged) return value;
       const { decorations, topLevelLines } = build(tr.state, mode);
-      return { mode, topLevelLines, decorations };
+      return { mode, defaultView, topLevelLines, decorations };
     },
     provide: (f) => [EditorView.decorations.from(f, (v) => v.decorations), EditorView.atomicRanges.of((view) => view.state.field(f).decorations)],
   });
@@ -872,6 +900,7 @@ export function renderAIRecords(el, plugin, ctx) {
         });
         const widget = new RecordViewWidget(plugin, viewMode, srcGroup.key, srcGroup.line, rows, tableAll.length, open, mode, ctx?.sourcePath || "", {
           readOnly: true,
+          indentDepth: recordIndentDepth(srcLines, srcGroup),
           onExpand: () => {
             open = true;
             rememberOpen(plugin, srcGroup.key, true, startsOpen, srcGroup.stableKey);

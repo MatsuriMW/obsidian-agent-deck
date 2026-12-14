@@ -4,7 +4,7 @@
    包含：AI 自动记录折叠开关与简短模式截断（.ad-records-toggle /
          .ad-record-line / .ad-record-brief-clamped）、母块四视图切换按钮
          （.ad-view-toggle），以及大纲之外的表格 / 卡片 / 时间线三视图投影
-         （.ad-record-table-wrap 及其全部 .ad-rt-* 子元素）。
+         （.ad-record-view-host / .ad-record-table-wrap 及其全部 .ad-rt-* 子元素）。
    模块边界：所有投影元素均收敛在 .ad-record-table-wrap 边界内，与独立导出
              HTML 的内联样式互不串扰。
    ========================================================================== */
@@ -44,7 +44,7 @@
 
 .ad-records-toggle {
   &:focus-visible {
-    outline: 2px solid var(--interactive-accent);
+    outline: 2px solid var(--ad-board-accent, #5e636c);
     outline-offset: 2px;
   }
 
@@ -75,7 +75,7 @@
 
 .ad-view-toggle {
   &:focus-visible {
-    outline: 2px solid var(--interactive-accent);
+    outline: 2px solid var(--ad-board-accent, #5e636c);
     outline-offset: 2px;
   }
 
@@ -136,19 +136,19 @@
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned,
 .markdown-rendered .ad-record-pinned {
   color: var(--text-normal);
-  background: color-mix(in srgb, var(--interactive-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 6%, transparent);
   border-radius: 4px;
 }
 
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned .ad-round-badge,
 .markdown-rendered .ad-record-pinned .ad-round-badge {
-  border-color: color-mix(in srgb, var(--interactive-accent) 62%, transparent);
-  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-  color: var(--interactive-accent);
+  border-color: color-mix(in srgb, var(--ad-board-accent, #5e636c) 62%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 14%, transparent);
+  color: var(--ad-board-accent, #5e636c);
 }
 
 .ad-record-table-wrap .is-pinned {
-  background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 5%, transparent);
 }
 
 .cm-line.ad-said {
@@ -218,8 +218,8 @@
 
   &:hover {
     opacity: 1;
-    border-color: var(--ad-pill-accent-bd);
-    color: var(--ad-pill-accent-fg);
+    border-color: var(--ad-board-accent-border);
+    color: var(--ad-board-accent, #5e636c);
   }
 }
 
@@ -316,9 +316,24 @@
 
 /* ---------- 2. 四视图投影容器（表格 / 卡片 / 时间线） ---------- */
 
+/* 块级四视图投影宿主：用 padding 避开 Obsidian `.cm-content > * { margin: 0 !important }`，按父级深度与大纲子项左缘齐平 */
+.ad-record-view-host {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 0 8px calc(var(--ad-record-depth, 1) * var(--list-indent, 2.25em));
+}
+
+.markdown-source-view.mod-cm6.is-live-preview .ad-record-view-host {
+  padding-inline-start: calc(var(--ad-record-depth, 1) * var(--list-indent, 2.25em) + var(--list-indent-editing, 0.75em));
+}
+
+.markdown-rendered .ad-record-reading-host .ad-record-view-host {
+  padding-inline-start: calc(var(--list-indent, 2.25em) - 0.8em);
+}
+
 .ad-record-table-wrap {
-  margin: 4px 0 8px 20px;
-  max-width: calc(100% - 20px);
+  margin: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--ad-radius-sm, 10px);
@@ -327,7 +342,7 @@
 
   /* 语义轮次类型着色表：共用于表格徽章与时间线圆点 */
   & .ad-rt-badge--result,
-  & .ad-rt-tl-item--result { --ad-rt-tone: var(--ad-accent, #746d94); }
+  & .ad-rt-tl-item--result { --ad-rt-tone: var(--ad-board-accent, #5e636c); }
   & .ad-rt-badge--summary,
   & .ad-rt-tl-item--summary { --ad-rt-tone: var(--ad-good, #6f8f7c); }
   & .ad-rt-badge--question,
@@ -473,7 +488,7 @@
   }
 
   & .ad-rt-link {
-    color: var(--text-accent);
+    color: var(--ad-board-accent, #5e636c);
     text-decoration: none;
 
     &:hover {
@@ -662,7 +677,7 @@
     width: 7px;
     height: 7px;
     border-radius: 999px;
-    background: var(--ad-rt-tone, var(--ad-accent, #746d94));
+    background: var(--ad-rt-tone, var(--ad-board-accent, #5e636c));
     box-shadow: 0 0 0 3px var(--background-secondary);
   }
 
@@ -690,7 +705,7 @@
 
   & .ad-rt-tl-reply {
     padding-left: 8px;
-    border-left: 2px solid color-mix(in srgb, var(--ad-accent, #746d94) 45%, transparent);
+    border-left: 2px solid color-mix(in srgb, var(--ad-board-accent, #5e636c) 45%, transparent);
     font-size: 12.5px;
     line-height: 1.55;
     color: var(--text-normal);

@@ -4,6 +4,7 @@ import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } fr
 import * as watchers from "../agent-watchers.js";
 import * as scanCoord from "../scan-coordinator.js";
 import * as historyOnboarding from "../history-onboarding.js";
+import * as spiralCompat from "../spiral-compat.js";
 import { KERNEL_EVENTS } from "./event-bus.js";
 import { buildDomainSurface } from "./resolve-context.js";
 
@@ -136,6 +137,7 @@ export function createTrackingContext(plugin, bus) {
     agentEnabled: (agent) => scanCoord.agentEnabled(plugin, agent),
     agentCatalog: () => scanCoord.agentCatalog(),
     spiralUsageSnapshot: (format) => scanCoord.spiralUsageSnapshot(plugin, format),
+    spiralProjectSnapshot: (opts) => spiralCompat.buildSpiralProjectSnapshot(plugin, opts),
     defaultTarget: () => scanCoord.defaultTarget(plugin),
     detectedHarnesses: (opts) => scanCoord.detectedHarnesses(plugin, opts),
     redetectHarnesses: (opts) => scanCoord.redetectHarnesses(plugin, opts),

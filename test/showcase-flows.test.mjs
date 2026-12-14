@@ -226,6 +226,11 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     "project-task-board-overview.webp": "assets/shadow/project-task-board-overview.webp",
     "attention-ruler-guide.webp": "assets/shadow/attention-ruler-guide.webp",
     "project-board-features.webp": "assets/shadow/project-board-features.webp",
+    "project-board-focus-review.webp": "assets/shadow/project-board-focus-review.webp",
+    "project-board-rules-sync.webp": "assets/shadow/project-board-rules-sync.webp",
+    "project-board-context-menu.webp": "assets/shadow/project-board-context-menu.webp",
+    "project-board-lightweight-logs.webp": "assets/shadow/project-board-lightweight-logs.webp",
+    "project-board-multi-source.webp": "assets/shadow/project-board-multi-source.webp",
     "task-handoff-relay.webp": "assets/shadow/task-handoff-relay.webp",
     "memory-graph-overview.webp": "assets/memory-graph-overview.png",
     "memory-graph-detail.webp": "assets/memory-graph-detail.png",
@@ -288,6 +293,7 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
   const showcaseSettings = {};
   assert.equal(M.applyShowcaseDefaults(showcaseSettings), true);
   assert.deepEqual(showcaseSettings.taskBoardViews[M.SHOWCASE_BOARD_KEY], { mode: "board", groupBy: "children", zoomStack: [] });
+  assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.outline], "outline");
   assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.table], "table");
   assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.cards], "cards");
   assert.equal(showcaseSettings.aiRecordViews[M.SHOWCASE_RECORD_KEYS.timeline], "timeline");
@@ -326,10 +332,33 @@ test("Showcase §1-§3 integrity: valid NEEDOK keyword, 4 record groups, real as
     assert.ok(whatsNewSlice.includes(groupByProjectLabel), `${lang} What's New documents ${groupByProjectLabel}`);
     const boardHeading = lang === "en" ? "Project Task Board" : lang === "zh-TW" ? "專案任務看板" : "项目任务看板";
     assert.ok(whatsNewSlice.includes(boardHeading), `${lang} What's New documents ${boardHeading}`);
-    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/sidebar-project-task-board.webp"), `${lang} includes the sidebar project board screenshot`);
-    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-task-board-overview.webp"), `${lang} includes the overview board screenshot`);
-    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/attention-ruler-guide.webp"), `${lang} includes the attention ruler guide`);
-    assert.ok(whatsNewSlice.includes("https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide/project-board-features.webp"), `${lang} includes the project board features collage`);
+    const boardImages = [
+      "project-task-board-overview.webp",
+      "attention-ruler-guide.webp",
+      "project-board-focus-review.webp",
+      "project-board-rules-sync.webp",
+      "project-board-context-menu.webp",
+      "project-board-lightweight-logs.webp",
+      "project-board-multi-source.webp",
+      "sidebar-project-task-board.webp",
+    ];
+    for (const img of boardImages) {
+      assert.ok(whatsNewSlice.includes(`${CDN_PREFIX}${img}`), `${lang} includes ${img}`);
+    }
+    const boardSectionStart = lines.findIndex((l) => l.startsWith("### ") && l.includes(boardHeading));
+    assert.ok(boardSectionStart >= 0, `${lang} board subsection heading exists`);
+    const nextHeadingIdx = lines.findIndex((l, i) => i > boardSectionStart && /^#{2,3}\s+/.test(l));
+    const boardLines = lines.slice(boardSectionStart + 1, nextHeadingIdx >= 0 ? nextHeadingIdx : lines.length);
+    const bulletIndices = boardLines.map((l, i) => (l.startsWith("- ") ? i : -1)).filter((i) => i >= 0);
+    assert.equal(bulletIndices.length, boardImages.length, `${lang} board subsection has 1 sub-block per screenshot`);
+    bulletIndices.forEach((bi, idx) => {
+      const childLine = boardLines[bi + 1] || "";
+      assert.match(
+        childLine,
+        new RegExp(`^  - !\\[[^\\]]+\\|\\d{3}\\]\\(${CDN_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${boardImages[idx].replace(".", "\\.")}\\)$`),
+        `${lang} board sub-block #${idx + 1} is immediately followed by sized ${boardImages[idx]}`,
+      );
+    });
     assert.ok(whatsNewSlice.includes("📅") && whatsNewSlice.includes("🔁"), `${lang} What's New includes Tasks date/recurrence example`);
     assert.ok(!/定时任务也支持简写|定時任務也支援簡寫|in scheduled lines/.test(md), `${lang} showcase keeps user's phrasing deletion`);
     assert.deepEqual(M.extractWikilinkRefs(lines), [], `${lang} showcase must not leak phantom unresolved wikilinks`);

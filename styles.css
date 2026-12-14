@@ -60,16 +60,15 @@
   --ad-btn-font: 12px;
   --ad-btn-line: normal;
 }
-.ad-ptb-jumpback {
+:is(.ad-ptb-jumpback, .ad-tok-dbs, .ad-pill, .ad-answer-send, .ad-journal-sort-controls, .ad-mem-anchor, .ad-records-toggle, .ad-view-toggle, .ad-record-table-wrap, .ad-board-wrap, .ad-dream-progress, .markdown-source-view .cm-line.ad-drop-line, body.ad-dragging-session .markdown-source-view .cm-content, .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned, .markdown-rendered .ad-record-pinned) {
   --ad-board-accent: #5e636c;
   --ad-board-accent-hover: #4e535c;
   --ad-board-accent-ink: #ffffff;
   --ad-board-accent-soft: color-mix(in srgb, var(--ad-board-accent) 10%, transparent);
   --ad-board-accent-border: color-mix(in srgb, var(--ad-board-accent) 44%, var(--background-modifier-border));
 }
-.theme-dark .ad-view,
-.theme-dark .ad-modal.ad-projmeta-modal,
-.theme-dark .ad-ptb-jumpback {
+.theme-dark :is(.ad-view, .ad-modal.ad-projmeta-modal, .ad-memory-board, .ad-dream-progress, .ad-ptb-jumpback, .ad-tok-dbs, .ad-pill, .ad-answer-send, .ad-journal-sort-controls, .ad-mem-anchor, .ad-records-toggle, .ad-view-toggle, .ad-record-table-wrap, .ad-board-wrap, .markdown-source-view .cm-line.ad-drop-line, .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned, .markdown-rendered .ad-record-pinned),
+.theme-dark.ad-dragging-session .markdown-source-view .cm-content {
   --ad-board-accent: #858b96;
   --ad-board-accent-hover: #969ca7;
   --ad-board-accent-ink: #111317;
@@ -3507,16 +3506,16 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
   border-radius: 999px;
   font-size: 10px;
   font-weight: 500;
-  color: var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+  color: var(--ad-board-accent, #5e636c);
+  background: var(--ad-board-accent-soft);
   cursor: pointer;
   white-space: nowrap;
 }
 .ad-pill .ad-pill__reply:hover {
-  background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 18%, transparent);
 }
 .ad-pill .ad-pill__reply:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--ad-board-accent, #5e636c);
   outline-offset: 1px;
 }
 .markdown-source-view.mod-cm6 .ad-pill {
@@ -3569,8 +3568,8 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
 .markdown-source-view .cm-line.ad-drop-line {
   position: relative;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
-  box-shadow: inset 2px 0 0 var(--interactive-accent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--ad-board-accent, #5e636c);
 }
 .markdown-source-view .cm-line.ad-drop-line::after {
   content: attr(data-ad-drop);
@@ -3582,8 +3581,8 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
   border-radius: 999px;
   font-size: 11px;
   line-height: 1.6;
-  color: var(--text-on-accent);
-  background: var(--interactive-accent);
+  color: var(--ad-board-accent-ink, #fff);
+  background: var(--ad-board-accent, #5e636c);
   text-indent: 0;
   white-space: nowrap;
   width: max-content;
@@ -3594,15 +3593,15 @@ body.ad-dragging-item :is(.ad-view .ad-agentcard).is-no-drop.is-drop-blocked::be
 }
 .markdown-source-view .cm-line.ad-drop-line.ad-drop-line--new,
 .markdown-source-view .cm-line.ad-drop-line.ad-drop-line--fill {
-  box-shadow: inset 0 -2px 0 var(--interactive-accent);
+  box-shadow: inset 0 -2px 0 var(--ad-board-accent, #5e636c);
 }
 .markdown-source-view .cm-line.ad-drop-line.ad-drop-line--below,
 .markdown-source-view .cm-line.ad-drop-line.ad-drop-line--after {
   background: transparent;
-  box-shadow: inset 0 -2px 0 var(--interactive-accent);
+  box-shadow: inset 0 -2px 0 var(--ad-board-accent, #5e636c);
 }
 body.ad-dragging-session .markdown-source-view .cm-content {
-  outline: 1px dashed color-mix(in srgb, var(--interactive-accent) 35%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--ad-board-accent, #5e636c) 35%, transparent);
   outline-offset: 4px;
   border-radius: 6px;
 }
@@ -3668,12 +3667,12 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   height: 11px;
 }
 .ad-answer-send:hover {
-  color: var(--interactive-accent);
-  border-color: var(--interactive-accent);
+  color: var(--ad-board-accent, #5e636c);
+  border-color: var(--ad-board-accent, #5e636c);
   background: var(--background-modifier-hover);
 }
 .ad-answer-send:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--ad-board-accent, #5e636c);
   outline-offset: 2px;
 }
 .ad-answer-send.is-busy {
@@ -3815,8 +3814,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   gap: 1px;
   margin-left: 0.35em;
   vertical-align: -0.12em;
-  color: var(--color-purple);
-  opacity: .8;
+  color: var(--ad-board-accent, #5e636c);
+  opacity: .86;
 }
 .ad-tok-dbs:empty {
   display: none;
@@ -3846,8 +3845,9 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   margin-block: 6px 12px;
 }
 .ad-journal-sort-controls .ad-btn[aria-pressed=true] {
-  color: var(--text-accent);
-  border-color: var(--interactive-accent);
+  color: var(--ad-board-accent, #5e636c);
+  border-color: var(--ad-board-accent, #5e636c);
+  background: var(--ad-board-accent-soft);
 }
 
 /* src/styles/views/keyword.css */
@@ -4402,7 +4402,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   box-shadow: none;
 }
 .ad-records-toggle:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--ad-board-accent, #5e636c);
   outline-offset: 2px;
 }
 :is(.markdown-source-view.mod-cm6, .markdown-rendered) .ad-records-toggle {
@@ -4426,7 +4426,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-variant-numeric: tabular-nums;
 }
 .ad-view-toggle:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--ad-board-accent, #5e636c);
   outline-offset: 2px;
 }
 .markdown-source-view.mod-cm6 .ad-view-toggle {
@@ -4472,17 +4472,17 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned,
 .markdown-rendered .ad-record-pinned {
   color: var(--text-normal);
-  background: color-mix(in srgb, var(--interactive-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 6%, transparent);
   border-radius: 4px;
 }
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned .ad-round-badge,
 .markdown-rendered .ad-record-pinned .ad-round-badge {
-  border-color: color-mix(in srgb, var(--interactive-accent) 62%, transparent);
-  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-  color: var(--interactive-accent);
+  border-color: color-mix(in srgb, var(--ad-board-accent, #5e636c) 62%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 14%, transparent);
+  color: var(--ad-board-accent, #5e636c);
 }
 .ad-record-table-wrap .is-pinned {
-  background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+  background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 5%, transparent);
 }
 .cm-line.ad-said {
   cursor: default;
@@ -4548,8 +4548,8 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-mem-anchor:hover {
   opacity: 1;
-  border-color: var(--ad-pill-accent-bd);
-  color: var(--ad-pill-accent-fg);
+  border-color: var(--ad-board-accent-border);
+  color: var(--ad-board-accent, #5e636c);
 }
 .ad-mem-anchor__icon {
   width: 10px;
@@ -4629,9 +4629,20 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   object-fit: contain;
   display: block;
 }
+.ad-record-view-host {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 0 8px calc(var(--ad-record-depth, 1) * var(--list-indent, 2.25em));
+}
+.markdown-source-view.mod-cm6.is-live-preview .ad-record-view-host {
+  padding-inline-start: calc(var(--ad-record-depth, 1) * var(--list-indent, 2.25em) + var(--list-indent-editing, 0.75em));
+}
+.markdown-rendered .ad-record-reading-host .ad-record-view-host {
+  padding-inline-start: calc(var(--list-indent, 2.25em) - 0.8em);
+}
 .ad-record-table-wrap {
-  margin: 4px 0 8px 20px;
-  max-width: calc(100% - 20px);
+  margin: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--ad-radius-sm, 10px);
@@ -4640,7 +4651,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-record-table-wrap .ad-rt-badge--result,
 .ad-record-table-wrap .ad-rt-tl-item--result {
-  --ad-rt-tone: var(--ad-accent, #746d94);
+  --ad-rt-tone: var(--ad-board-accent, #5e636c);
 }
 .ad-record-table-wrap .ad-rt-badge--summary,
 .ad-record-table-wrap .ad-rt-tl-item--summary {
@@ -4776,7 +4787,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   font-size: 0.9em;
 }
 .ad-record-table-wrap .ad-rt-link {
-  color: var(--text-accent);
+  color: var(--ad-board-accent, #5e636c);
   text-decoration: none;
 }
 .ad-record-table-wrap .ad-rt-link:hover {
@@ -4933,7 +4944,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: var(--ad-rt-tone, var(--ad-accent, #746d94));
+  background: var(--ad-rt-tone, var(--ad-board-accent, #5e636c));
   box-shadow: 0 0 0 3px var(--background-secondary);
 }
 .ad-record-table-wrap .ad-rt-tl-time {
@@ -4958,7 +4969,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 }
 .ad-record-table-wrap .ad-rt-tl-reply {
   padding-left: 8px;
-  border-left: 2px solid color-mix(in srgb, var(--ad-accent, #746d94) 45%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--ad-board-accent, #5e636c) 45%, transparent);
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--text-normal);
@@ -5003,6 +5014,15 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   align-items: center;
 }
 .ad-board-wrap {
+  --ad-accent: var(--ad-board-accent);
+  --ad-pill-accent: var(--ad-board-accent);
+  --ad-pill-accent-fg: color-mix(in srgb, var(--ad-board-accent) 72%, var(--text-normal));
+  --ad-pill-accent-bg: var(--ad-board-accent-soft);
+  --ad-pill-accent-bd: var(--ad-board-accent-border);
+  --interactive-accent: var(--ad-board-accent);
+  --text-accent: var(--ad-board-accent);
+  --text-on-accent: var(--ad-board-accent-ink);
+  accent-color: var(--ad-board-accent);
   margin: 6px 0 10px 16px;
   padding: 10px;
   border: 1px solid var(--background-modifier-border);
@@ -9003,7 +9023,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   display: block;
   width: 100%;
   margin-top: 8px;
-  accent-color: var(--interactive-accent);
+  accent-color: var(--ad-board-accent, #5e636c);
 }
 .ad-dream-progress[hidden],
 .ad-dream-progress progress[hidden] {
@@ -10919,7 +10939,7 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   background: var(--background-secondary);
 }
 .ad-memory-board__col.is-over {
-  outline: 2px dashed var(--interactive-accent);
+  outline: 2px dashed var(--ad-board-accent);
 }
 .ad-memory-board__colhead {
   font-size: 12px;

@@ -11,7 +11,13 @@ export const SHOWCASE_VERSION = "1.10.0";
 export const SHOWCASE_RELEASE_FLOOR = "1.13.29";
 
 const IMG_CDN_BASE = "https://cdn.jsdelivr.net/gh/MatsuriMW/images@main/agent-deck-guide";
-// The sidebar screenshot is mirrored for offline verification in assets/shadow/sidebar-project-task-board.webp.
+// Offline verification mirrors for showcase-only screenshots:
+// assets/shadow/sidebar-project-task-board.webp
+// assets/shadow/project-board-focus-review.webp
+// assets/shadow/project-board-rules-sync.webp
+// assets/shadow/project-board-context-menu.webp
+// assets/shadow/project-board-lightweight-logs.webp
+// assets/shadow/project-board-multi-source.webp
 
 function parseVerTuple(version) {
   const clean = String(version || "").trim().replace(/^v/i, "").split(/[-+]/)[0];
@@ -74,6 +80,7 @@ export function applyShowcaseDefaults(settings, { force = false } = {}) {
 
   const recordViews = (settings.aiRecordViews ||= {});
   const desiredViews = {
+    [SHOWCASE_RECORD_KEYS.outline]: "outline",
     [SHOWCASE_RECORD_KEYS.table]: "table",
     [SHOWCASE_RECORD_KEYS.cards]: "cards",
     [SHOWCASE_RECORD_KEYS.timeline]: "timeline",
@@ -83,10 +90,6 @@ export function applyShowcaseDefaults(settings, { force = false } = {}) {
       recordViews[key] = mode;
       changed = true;
     }
-  }
-  if (force && Object.hasOwn(recordViews, SHOWCASE_RECORD_KEYS.outline)) {
-    delete recordViews[SHOWCASE_RECORD_KEYS.outline];
-    changed = true;
   }
 
   const expanded = (settings.aiRecordExpanded ||= {});
@@ -169,20 +172,23 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "## 1. What's New",
       "",
       "### Cross-Note Project Task Board (6 Views, Attention Ruler & Synced Charcoal Sidebar)",
-      "See a project's past, active, and upcoming tasks in one unified **Project Task Board** (**Decisions / In Progress / Dispatch / Agents / Board / All**, plus **Time Estimates** via `…`) — pulling together tasks from the top-level project note, nested log folders (such as `Project/Logs/2026-12-0x Review.md`, automatically owned when placed inside an exclusive project folder or `log-folder`), and historical, today's, or future daily notes without duplicating mirrored items or creating a separate database.",
-      "- **The colored bars at the top are the \"Attention Ruler\"**: Above both the sidebar **Projects** tab and the Project Task Board, that row of status-colored blocks is called the **Attention Ruler** — bar colors match your task states (In Progress, Waiting Approval, Paused, Done, Failed), height signals urgency, and right-edge shingles show multi-turn depth. Hover for a clamped preview, click any bar to jump flush-top to its card (or pin up to 5 items to the **Pin Dock**), and the duplicate sidebar ruler auto-hides whenever the board is open.",
-      "- **Keep the top-level project page clean**: Mark any project note with `type: project` in its properties (or register a project folder). New installs keep daily session auto-mirroring (`Auto-mirror external sessions to matching project note`) **off by default** so top-level project pages stay lightweight, while AI reads linked sub-notes on demand through entry maps instead of stuffing raw logs into every prompt. Click **New log note** in the board toolbar to create a dated review file inside the project's log folder and append its link under `## Log Index` cleanly, or jump directly via the clickable project log strip.",
-      "- **Attention Ruler, Reorderable Columns, Two-Way Project Rules & Safe-Triangle Menus**: Switch cleanly across **Decisions**, **In Progress**, **Dispatch**, **Agents**, **Board**, and **All** (drag Kanban/All column headers to reorder and persist your layout). Pairs a semantic-color **Attention Ruler** & **Pin Dock** (`1–5` pins, 1:1 column alignment, edge-clamped hover preview, click-to-jump flush-top alignment), a bottom-left magnifying-glass **3-level Density Dock** (**Brief / Details / Technical**, `1/2/3` shortcuts, global or single-card scope), live **Sidebar ↔ Board** single-project charcoal lock (automatically hiding the duplicate sidebar ruler while the board is open), two-way **Project Rules (`AGENTS.md` / `CLAUDE.md`) sync** + **4-source references** (Vault note / local file / Vault folder / local folder), **Markdown cards** with safe-triangle right-click menus (grouped status submenu, multi-select batch dispatch, **View session transcript**, priority, estimates `~30m`, title edit), **Focus Review / Zoom In** (step ruler, **Grill-me** & **Articulate**), sticky `+ TODO` (bind / create project note / today's journal), and newest-first conversation replay.",
-      "- **Track daily journals and Vault notes together**: Alongside top-level `type: project` notes and sub-notes inside an exclusive folder or `log-folder`, tasks in past, today's, or future daily journals and any other Vault note automatically roll into the same board via `[[Project]]` wikilinks (on the task, parent bullet, or heading), `project:` / `project-folder:` properties, mirror embeds (deduplicated), or bound workspaces. Dispatches from project notes mirror into today's journal by default, and closed project notes keep syncing external follow-ups and long answers in the background.",
-      "- **Try it now**: Switch the sidebar to **Projects** to see sessions grouped by project. Click the highlighted button in a project row to open its task board. The board is also available from the inline board and the Command Palette.",
-      "",
-      `![Highlighted button in the sidebar Projects tab that opens this project's task board](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
-      "",
-      `![Cross-note Project Task Board alongside the synced single-project charcoal sidebar](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
-      "",
-      `![Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, hover preview, and Pin Dock](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
-      "",
-      `![Split-pane Focus Review, two-way Project Rules sync, and card safe-triangle context menu](${IMG_CDN_BASE}/project-board-features.webp)`,
+      "See a project's past, active, and upcoming tasks in one unified **Project Task Board** — pulling together top-level project notes, nested review logs, daily journals, and external AI sessions without duplicating mirrored items or creating a separate database.",
+      "- **6 main views, reorderable columns, 3-level density dock & synced charcoal sidebar**: Switch across **Decisions**, **In Progress**, **Dispatch**, **Agents**, **Board**, and **All** (plus **Time Estimates** in `…`), drag Kanban/All column headers to reorder and persist your layout, add tasks inline with sticky `+ TODO` (bind / create project note / today's journal), switch **Brief / Details / Technical** (`1/2/3`) in the bottom-left magnifying-glass dock, and automatically lock the right sidebar to the active project in low-noise charcoal.",
+      `  - ![Cross-note Project Task Board alongside the synced single-project charcoal sidebar|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
+      "- **The colored bars at the top are the \"Attention Ruler\" & Pin Dock**: Above both the sidebar **Projects** tab and the board, this status-colored strip shares the exact semantic palette of your note keywords (In Progress, Waiting Approval, Paused, Done, Failed), with bar height showing urgency and right-edge shingles showing multi-turn depth. Aligned 1:1 with Kanban/All columns, hover previews clamp cleanly, clicks jump flush-top to the card (or pin up to 5 items to the **Pin Dock**), and the duplicate sidebar ruler auto-hides while the board is open.",
+      `  - ![Attention Ruler guide: semantic colors, shingle depth, 1:1 column alignment, hover preview, and Pin Dock|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+      "- **Single-card Focus Review (Step Ruler × Grill-me / Articulate)**: Drill into any card in a clean split-pane workspace with a clickable top **Step Ruler** (`#1–#N` + `All / Questions / Q&A` filters and newest-first / oldest-first order), inline **Subtasks**, and one-click **Grill-me** or **Articulate** prompts right from the header.",
+      `  - ![Single-card split-pane Focus Review with step ruler, subtasks, Grill-me, and Articulate|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
+      "- **Two-way Project Rules (`AGENTS.md` / `CLAUDE.md`) sync & 4-source references**: View and edit your local repo's `AGENTS.md` / `CLAUDE.md` in structured **Goals / Non-Goals** or raw Markdown mode with external-edit conflict protection, and attach **4 reference types** (Vault note / local file / Vault folder / local folder) for instant access.",
+      `  - ![Two-way Project Rules editor for AGENTS.md and CLAUDE.md with 4 reference source types|460](${IMG_CDN_BASE}/project-board-rules-sync.webp)`,
+      "- **Markdown cards & right-click safe-triangle menus**: Cards render Markdown and Logseq status icons cleanly while keeping status pills separate from session actions; right-click any card for grouped status switching, priority, time estimate (`~30m`), title editing, importance, multi-select batch dispatch, pinning, **Focus Review**, **View session transcript**, **Grill-me**, and **Articulate**.",
+      `  - ![Task card right-click safe-triangle menu with grouped status submenu and session actions|440](${IMG_CDN_BASE}/project-board-context-menu.webp)`,
+      "- **Keep the top-level project page clean**: Mark any project note with `type: project` (or register a project folder). New installs keep daily auto-mirroring **off by default** so top-level project notes stay lightweight, while AI reads sub-notes on demand through entry maps. Click **New log note** in the toolbar to create a dated review file inside `log-folder` and append it cleanly under `## Log Index`, or jump via the clickable **Project logs** strip.",
+      `  - ![Project board header New log note action, Project logs strip, and lightweight type: project note|620](${IMG_CDN_BASE}/project-board-lightweight-logs.webp)`,
+      "- **Track daily journals and Vault notes together**: Alongside `type: project` notes and sub-notes in an exclusive folder or `log-folder`, tasks in past, today's, or future daily journals and any Vault note roll into the same board via `[[Project]]` wikilinks, `project:` / `project-folder:` properties, mirror embeds (deduplicated), or bound workspaces; filter by **All sources** or toggle **Include external sessions** anytime.",
+      `  - ![Cross-note source filter, Include external sessions toggle, and cards aggregated from logs, journals, and sessions|620](${IMG_CDN_BASE}/project-board-multi-source.webp)`,
+      "- **Try it now**: Switch the sidebar to **Projects** to see sessions grouped by project, then click the highlighted button in the screenshot below to open that project's task board (also available from inline boards and the Command Palette).",
+      `  - ![Highlighted button in the sidebar Projects tab that opens this project's task board|400](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
       "",
       "### Local Project Folders, Project Note Symlinks, Journal Grouping & `/btw` Archive",
       "- **Sidebar Projects tab & daily-note folder discovery**: Switch the sidebar top bar to **Projects** (defaulting independently to the latest **7 days**) to automatically sync project folders you added in local AI clients (**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor** — excluding temporary test dirs and stray folders, which stay under Standalone Sessions), manually added folders (kept visible even with `0` recent sessions), and one-click `+ <Project>` additions from daily journal headers (**Project folders not yet added**, without editing note text). Pin folders, assign `A/B/C` priorities, drag to reorder, add remarks, hide/restore rows (including removing individual sessions cleanly via `×` or right-click), sync attribution when Codex Desktop threads move between projects, and collapse sections or expand top-10 projects / top-5 models in the Review Dashboard.",
@@ -374,20 +380,23 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "## 1. 本期新功能（What's New）",
       "",
       "### 跨筆記專案任務看板（6 主視圖 × 注意力刻度尺 × 側欄單專案聯動）",
-      "在統一的 **專案任務看板**（**待決策 / 進行中 / 待派發 / 智能體 / 看板 / 全部**，並於 `…` 選單提供 **預估時間**）中一次看全專案過去、現在與未來的全部任務——自動彙總頂層專案筆記、獨佔專案資料夾或 `log-folder` 下的子梳理日誌（無需逐篇重複打 `[[專案]]`），以及歷史、當日與未來日記，同一任務透過雙鏈鏡像歸並到原文且不寫出重複副本。",
-      "- **頂部這排彩色色塊叫做「注意力刻度尺」**：在側欄「專案」和專案任務看板上方，這排與任務狀態同色的直條色塊叫做「**注意力刻度尺**」——顏色與進行中、待審批確認、暫停、已完成、失敗等任務狀態完全同源，柱體高度代表注意力量級，右側疊瓦代表多輪對話深度；懸停可預覽摘要，點擊即可瞬時頂格定位到對應卡片（最多可置頂 5 項到 **Pin 快捷槽**），開啟看板時側欄會自動隱藏重複刻度尺。",
-      "- **讓頂層專案筆記保持輕量乾淨**：在任一專案筆記屬性加入 `type: project`（或登記專案資料夾）即可納入看板；「外部會話自動掛鏡像到同名專案筆記」預設關閉，頂層檔案不再按天堆肥，AI 委派時也能依入口地圖按需漸進讀取子日誌而不把整堆流水塞進 Prompt；點看板頂部「**新增梳理日誌**」可直接在專案日誌目錄建立帶日期範本的梳理筆記並冪等追加至頂層 `## 日誌索引`，也能透過頂部日誌膠囊條一鍵打開。",
-      "- **注意力刻度尺、可拖曳欄序、雙向專案規則與安全三角選單**：支援 **待決策 / 進行中 / 待派發 / 智能體 / 看板 / 全部** 6 大視圖（「看板 / 全部」支援拖曳欄標題並持久化順序）、同源語義色 **注意力刻度尺** 與 **Pin 快捷槽**（1:1 欄序同步、懸停防裁切預覽、點擊頂格跳轉）、左下角放大鏡 **3 檔密度浮窗**（簡潔 / 詳情 / 技術，`1/2/3` 快捷鍵與全域/單卡切換）、開啟看板時 **右側欄單專案炭黑鎖定聯動並隱藏重複刻度尺**、**專案規則（`AGENTS.md` / `CLAUDE.md`）雙向即時同步** 與 **4 類參考資料**（庫內筆記 / 本機檔案 / 庫內資料夾 / 本機資料夾）、Markdown 卡片與 **右鍵安全三角選單**（二級分組狀態選單、多選批次派發、**檢視會話記錄**、優先順序 / 預估時間 `~30m` / 重要度 / 編輯標題）、**單卡下鑽專注批閱**（步驟標尺 + **Grill-me / AI 拓展**），以及頂欄快速新增 TODO（未綁定專案筆記時提供綁定已有 / 新建筆記 / 寫入今日日記三選一）。",
-      "- **把每日日記與庫內筆記一起納入專案追蹤**：除了頂層 `type: project` 專案筆記與獨佔目錄 / `log-folder` 下的子梳理日誌外，歷史、當日與未來每日日記或庫內任意筆記只要帶 `[[專案]]` 雙鏈（任務列、父塊或標題）、`project:` / `project-folder:` 屬性、鏡像嵌入（自動去重）或已綁定工作目錄，都會自動歸併進同一看板；在專案筆記派發時預設在當天日記掛輕量鏡像，即使專案筆記未開啟也會在後台同步外部續聊與長回覆。",
-      "- **立即試試**：切到側欄「**專案**」，按專案查看彙總後的會話。點專案列上圖中紅框的按鈕，就能開啟該專案的任務看板。分形看板和指令面板也有入口。",
-      "",
-      `![側欄「專案」聚合頁，紅框標出開啟該專案任務看板的按鈕](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
-      "",
-      `![跨筆記專案任務看板與右側欄「專案」單專案炭黑聯動檢視](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
-      "",
-      `![注意力刻度尺語義色、疊瓦深度、1:1 欄序同步、懸停預覽與 Pin 快捷槽說明](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
-      "",
-      `![單卡專注批閱分欄、專案規則 AGENTS.md/CLAUDE.md 雙向同步與卡片右鍵安全三角選單](${IMG_CDN_BASE}/project-board-features.webp)`,
+      "在統一的 **專案任務看板** 中一次看全專案過去、現在與未來的全部任務——自動彙總頂層專案筆記、子梳理日誌、每日日記與外部會話，同一任務透過雙鏈鏡像歸並到原文且不寫出重複副本。",
+      "- **6 主視圖、可拖曳欄序、3 檔密度浮窗與右側欄單專案聯動**：支援 **待決策 / 進行中 / 待派發 / 智能體 / 看板 / 全部** 6 大視圖（並在 `…` 選單提供 **預估時間**，「看板 / 全部」支援拖曳欄標題並持久化順序）；頂欄吸頂輸入條支援快速新增 TODO（未綁定專案筆記時提供綁定已有 / 新建筆記 / 寫入今日日記三選一）；左下角放大鏡提供 **簡潔 / 詳情 / 技術** 3 檔密度浮窗（`1/2/3` 快捷鍵），開啟看板時右側欄自動鎖定僅展示當前專案。",
+      `  - ![跨筆記專案任務看板與右側欄「專案」單專案炭黑聯動檢視|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
+      "- **頂部這排彩色色塊叫做「注意力刻度尺」與 Pin 快捷槽**：在側欄「專案」和看板上方，這排色塊與筆記關鍵字（進行中、待審批確認、暫停、已完成、失敗）完全同源，柱體高度代表注意力量級、右側疊瓦代表多輪互動深度；與「看板 / 全部」欄序 1:1 映射，懸停防裁切預覽、點擊瞬時頂格定位（最多置頂 5 項至 **Pin 快捷槽**），開啟看板時側欄自動隱藏重複刻度尺。",
+      `  - ![注意力刻度尺語義色、疊瓦深度、1:1 欄序同步、懸停預覽與 Pin 快捷槽說明|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+      "- **單卡下鑽專注批閱（步驟標尺 × Grill-me / AI 拓展）**：雙擊或從卡片選單進入分欄批閱檢視，頂部步驟標尺（`#1–#N` + `全部步驟 / ? 提問 / 問答` 篩選與新舊排序）聯動右側時間線，左側支援子任務下鑽，右上角可一鍵觸發 **Grill-me** 追問澄清或 **AI 拓展**。",
+      `  - ![單卡下鑽專注批閱分欄：步驟標尺、子任務下鑽與 Grill-me / AI 拓展|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
+      "- **專案規則（`AGENTS.md` / `CLAUDE.md`）雙向即時同步與 4 類參考資料**：直接無損讀寫本機專案的 `AGENTS.md` / `CLAUDE.md`（支援結構化 Goals / Non-Goals 與原文雙模式及外部修改衝突保護），並可關聯 **庫內筆記 / 本機檔案 / 庫內資料夾 / 本機資料夾** 4 類參考資料。",
+      `  - ![專案規則雙向同步視窗：AGENTS.md / CLAUDE.md 結構化與原文雙模式及 4 類參考資料|460](${IMG_CDN_BASE}/project-board-rules-sync.webp)`,
+      "- **Markdown 卡片與右鍵安全三角選單**：卡片內分離任務狀態與即時 AI 狀態膠囊；右鍵選單遵循安全三角原則，收攏二級分組狀態選單、優先順序 / 預估時間 `~30m` / 編輯標題 / 重要度、多選批次派發、置頂、單卡聚焦、**檢視會話記錄**、**Grill-me** 與 **AI 拓展**。",
+      `  - ![卡片右鍵安全三角選單：二級狀態子選單、檢視會話記錄與追問擴展入口|440](${IMG_CDN_BASE}/project-board-context-menu.webp)`,
+      "- **讓頂層專案筆記保持輕量乾淨**：在任一專案筆記屬性加入 `type: project`（或登記專案資料夾）即可納入看板；「外部會話自動掛鏡像到同名專案筆記」預設關閉，頂層檔案不再按天堆肥，AI 依入口地圖按需讀取子日誌；點頂欄「**梳理日誌**」可在 `log-folder` 建立日期梳理筆記並冪等追加至 `## 日誌索引`，也能透過頂部 **專案日誌** 膠囊條一鍵打開。",
+      `  - ![頂欄新建梳理日誌、專案日誌膠囊條與輕量級 type: project 專案筆記結構|620](${IMG_CDN_BASE}/project-board-lightweight-logs.webp)`,
+      "- **把每日日記與庫內筆記一起納入專案追蹤**：除頂層 `type: project` 筆記與獨佔目錄 / `log-folder` 下的子梳理日誌外，過去、當日與未來每日日記或庫內任意筆記只要帶 `[[專案]]` 雙鏈、`project:` / `project-folder:` 屬性、鏡像嵌入（自動去重）或已綁定工作目錄，都會歸併進同一看板；支援透過 **全部來源** 下拉與 **含外部會話** 開關隨時篩選。",
+      `  - ![跨筆記來源篩選、含外部會話開關，以及梳理日誌、每日日記與外部會話同屏彙總|620](${IMG_CDN_BASE}/project-board-multi-source.webp)`,
+      "- **立即試試**：切到側欄「**專案**」，按專案查看彙總後的會話，點專案列**下圖**中紅框的按鈕就能開啟該專案的任務看板（分形看板與指令面板也有入口）。",
+      `  - ![側欄「專案」聚合頁，紅框標出開啟該專案任務看板的按鈕|400](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
       "",
       "### 本地專案資料夾、專案筆記軟連結、日記分組與 `/btw` 旁問歸檔",
       "- **側欄「專案」頁管理本地資料夾與日記一鍵加入**：頂部切至「**專案**」（預設獨立展示 **最近 7 天**）會自動同步你在各 AI 用戶端（**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor**）中已加入的專案資料夾（自動過濾臨時測試目錄，未登記雜散目錄歸入「獨立會話」），支援手動 **新增專案資料夾**（近期 `0` 會話也常駐）以及每日日記頂部一鍵加入的 **尚未新增的專案資料夾**（`+ 專案名`，不改動日記正文）；支援 **置頂專案**、`A/B/C` 優先順序、同組拖曳排序、備註、單條會話 `×`/右鍵「從側邊欄移除」及隱藏還原，Codex 桌面端移動專案後也會自動同步歸屬；協作回顧 Dashboard 各區塊支援折疊，專案前 10 / 模型前 5 可一鍵展開全部。",
@@ -581,20 +590,23 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
     "## 1. 本期新功能（What's New）",
     "",
     "### 跨笔记项目任务看板（6 主视图 × 注意力刻度尺 × 侧栏单项目联动）",
-    "在统一的 **项目任务看板**（**待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部**，并在 `…` 菜单提供 **预估时间**）中一次看全项目过去、现在与未来的全部任务——自动汇总顶层项目笔记、独占项目文件夹或 `log-folder` 下的子梳理日志（无需逐篇重复打 `[[项目]]`），以及历史、当日与未来日记，同一任务通过双链镜像归并到原文且不写出重复副本。",
-    "- **顶部这排彩色色块叫做「注意力刻度尺」**：在侧栏「项目」和项目任务看板上方，这排与任务状态同色的竖条色块叫做「**注意力刻度尺**」——颜色与进行中、待审批确认、暂停、已完成、失败等任务状态完全同源，柱体高度代表注意力量级，右侧叠瓦代表多轮对话深度；悬停可预览摘要，点击即可瞬时顶格定位到对应卡片（最多可置顶 5 项到 **Pin 快捷槽**），打开看板时侧栏会自动隐藏重复刻度尺。",
-    "- **让顶层项目笔记保持轻量干净**：在任一项目笔记属性加入 `type: project`（或登记项目文件夹）即可纳入看板；「外部会话自动挂镜像到同名项目笔记」默认关闭，顶层文件不再按天堆肥，AI 委派时也能按入口地图按需渐进读取子日志而不把整堆流水塞进 Prompt；点看板顶部「**新建梳理日志**」可直接在项目日志目录创建带日期模板的梳理笔记并幂等追加到顶层 `## 日志索引`，也可通过顶部日志条一键打开。",
-    "- **注意力刻度尺、可拖拽列序、双向项目规则与右键安全三角菜单**：支持 **待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部** 6 大视图（「看板 / 全部」支持拖拽列标题并持久化顺序）、同源语义色 **注意力刻度尺** 与 **Pin 快捷槽**（1:1 列序同步、悬停防裁切预览、点击顶格跳转）、左下角放大镜 **3 档密度浮窗**（简洁 / 详情 / 技术，`1/2/3` 快捷键与全域/单卡范围切换）、打开看板时 **右侧栏单项目炭黑锁定联动并隐藏重复刻度尺**、**项目规则（`AGENTS.md` / `CLAUDE.md`）双向实时同步** 与 **4 类参考资料**（库内笔记 / 本地文件 / 库内文件夹 / 本地文件夹）、Markdown 卡片与 **右键安全三角菜单**（二级分组状态菜单、多选批量派发、**查看会话记录**、优先级 / 预计耗时 `~30m` / 重要性 / 编辑标题）、**单卡下钻专注批阅**（步数标尺 + **Grill-me / AI 拓展**），以及顶栏快速添加 TODO（未绑定项目笔记时提供绑定已有 / 新建笔记 / 添加到今日日记三选一）。",
-    "- **把每日日记与库内笔记一起纳入项目跟踪**：除了顶层 `type: project` 项目笔记和独占目录 / `log-folder` 下的子梳理日志外，历史、当天与未来每日日记或库内任意笔记只要带 `[[项目]]` 双链（任务行、父块或标题）、`project:` / `project-folder:` 属性、镜像嵌入（自动去重）或已绑定工作目录，都会自动归并进同一看板；在项目笔记派发时默认在当天日记挂轻量镜像，即使项目笔记未打开也会在后台同步外部续聊与长回复。",
-    "- **立即试试**：切到侧栏「**项目**」，按项目查看聚合后的会话。点项目行上图中红框的按钮，就能打开该项目的任务看板。分形看板和命令面板也有入口。",
-    "",
-    `![侧栏「项目」聚合页，红框标出打开该项目任务看板的按钮](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
-    "",
-    `![跨笔记项目任务看板与右侧栏「项目」单项目炭黑联动视图](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
-    "",
-    `![注意力刻度尺语义色、叠瓦深度、1:1 列序同步、悬停预览与 Pin 快捷槽说明](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
-    "",
-    `![单卡专注批阅分栏、项目规则 AGENTS.md/CLAUDE.md 双向同步与卡片右键安全三角菜单](${IMG_CDN_BASE}/project-board-features.webp)`,
+    "在统一的 **项目任务看板** 中一次看全项目过去、现在与未来的全部任务——自动汇总顶层项目笔记、子梳理日志、每日日记与外部会话，同一任务通过双链镜像归并到原文且不写出重复副本。",
+    "- **6 主视图、可拖拽列序、3 档密度浮窗与右侧栏单项目联动**：支持 **待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部** 6 大视图（并在 `…` 菜单提供 **预估时间**，「看板 / 全部」支持拖拽列标题并持久化顺序）；顶栏吸顶输入条支持快速添加 TODO（未绑定项目笔记时提供绑定已有 / 新建笔记 / 添加到今日日记三选一）；左下角放大镜提供 **简洁 / 详情 / 技术** 3 档密度浮窗（`1/2/3` 快捷键），打开看板时右侧栏自动锁定仅展示当前项目。",
+    `  - ![跨笔记项目任务看板与右侧栏「项目」单项目炭黑联动视图|640](${IMG_CDN_BASE}/project-task-board-overview.webp)`,
+    "- **顶部这排彩色色块叫做「注意力刻度尺」与 Pin 快捷槽**：在侧栏「项目」和看板上方，这排色块与笔记关键字（进行中、待审批确认、暂停、已完成、失败）完全同源，柱体高度代表注意力量级、右侧叠瓦代表多轮对话深度；与「看板 / 全部」列序 1:1 映射，悬停防裁切预览、点击瞬时顶格定位（最多置顶 5 项到 **Pin 快捷槽**），打开看板时侧栏自动隐藏重复刻度尺。",
+    `  - ![注意力刻度尺语义色、叠瓦深度、1:1 列序同步、悬停预览与 Pin 快捷槽说明|620](${IMG_CDN_BASE}/attention-ruler-guide.webp)`,
+    "- **单卡下钻专注批阅（步数标尺 × Grill-me / AI 拓展）**：双击或从卡片菜单进入分栏批阅视图，顶部步数标尺（`#1–#N` + `全部步骤 / ? 提问 / 问答` 筛选与新旧排序）联动右侧时间线，左侧支持子任务下钻，右上角可一键触发 **Grill-me** 追问澄清或 **AI 拓展**。",
+    `  - ![单卡下钻专注批阅分栏：步数标尺、子任务下钻与 Grill-me / AI 拓展|620](${IMG_CDN_BASE}/project-board-focus-review.webp)`,
+    "- **项目规则（`AGENTS.md` / `CLAUDE.md`）双向实时同步与 4 类参考资料**：直接无损读写本地项目的 `AGENTS.md` / `CLAUDE.md`（支持结构化 Goals / Non-Goals 与原文双模式及外部修改冲突保护），并可关联 **库内笔记 / 本地文件 / 库内文件夹 / 本地文件夹** 4 类参考资料。",
+    `  - ![项目规则双向同步弹窗：AGENTS.md / CLAUDE.md 结构化与原文双模式及 4 类参考资料|460](${IMG_CDN_BASE}/project-board-rules-sync.webp)`,
+    "- **Markdown 卡片与右键安全三角菜单**：卡片内分离任务状态与实时 AI 状态胶囊；右键菜单遵循安全三角原则，收拢二级分组状态菜单、优先级 / 预计耗时 `~30m` / 编辑标题 / 重要性、多选批量派发、置顶、单卡聚焦、**查看会话记录**、**Grill-me** 与 **AI 拓展**。",
+    `  - ![卡片右键安全三角菜单：二级状态子菜单、查看会话记录与追问拓展入口|440](${IMG_CDN_BASE}/project-board-context-menu.webp)`,
+    "- **让顶层项目笔记保持轻量干净**：在任一项目笔记属性加入 `type: project`（或登记项目文件夹）即可纳入看板；「外部会话自动挂镜像到同名项目笔记」默认关闭，顶层文件不再按天堆肥，AI 按入口地图按需读取子日志；点顶栏「**梳理日志**」可在 `log-folder` 创建日期梳理笔记并幂等追加至 `## 日志索引`，也可通过顶部 **项目日志** 胶囊条一键打开。",
+    `  - ![顶栏新建梳理日志、项目日志胶囊条与轻量级 type: project 项目笔记结构|620](${IMG_CDN_BASE}/project-board-lightweight-logs.webp)`,
+    "- **把每日日记与库内笔记一起纳入项目跟踪**：除顶层 `type: project` 笔记与独占目录 / `log-folder` 下的子梳理日志外，历史、当天与未来每日日记或库内任意笔记只要带 `[[项目]]` 双链、`project:` / `project-folder:` 属性、镜像嵌入（自动去重）或已绑定工作目录，都会归并进同一看板；支持通过 **全部来源** 下拉与 **含外部会话** 开关随时筛选。",
+    `  - ![跨笔记来源筛选、含外部会话开关，以及梳理日志、每日日记与外部会话同屏汇总|620](${IMG_CDN_BASE}/project-board-multi-source.webp)`,
+    "- **立即试试**：切到侧栏「**项目**」，按项目查看聚合后的会话，点项目行**下图**中红框的按钮就能打开该项目的任务看板（分形看板和命令面板也有入口）。",
+    `  - ![侧栏「项目」聚合页，红框标出打开该项目任务看板的按钮|400](${IMG_CDN_BASE}/sidebar-project-task-board.webp)`,
     "",
     "### 本地项目文件夹、项目笔记软链接、日记分组与 `/btw` 旁问归档",
     "- **侧栏「项目」页管理本地文件夹与日记一键添加**：顶部切至「**项目**」（默认独立展示 **最近 7 天**）会自动同步你在各 AI 客户端（**Codex / Antigravity / DeepSeek Harness / OpenCode / T3 Code / Cursor**）中已添加的项目文件夹（自动排除临时测试目录，未登记杂散目录归入「独立会话」），支持手动 **添加项目文件夹**（近期 `0` 会话也常驻）以及每日日记顶部一键添加的 **尚未添加的项目文件夹**（`+ 项目名`，不改动日记正文）；支持 **置顶项目**、`A/B/C` 优先级、同组拖拽排序、备注、单条会话 `×`/右键「从侧边栏移除」及隐藏恢复，Codex 桌面端移动项目后也会自动同步归属；协作回顾 Dashboard 各板块支持折叠，项目前 10 / 模型前 5 可一键展开全部。",
