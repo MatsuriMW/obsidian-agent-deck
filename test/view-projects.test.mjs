@@ -13,13 +13,14 @@ const {
   renderSidebarProjects,
   resolveProjectsDays,
   setLanguage,
+  sidebarProjectKey,
 } = await loadPluginBundle(`
   export { Menu } from "obsidian";
   export * from "./src/view-projects.js";
   export { AGENTS } from "./src/constants.js";
   export { setLanguage } from "./src/i18n.js";
   export { buildVisibleProjectRows, dismissSidebarSession, resolveProjectsDays } from "./src/session-groups.js";
-  export { isRestorableHiddenProject } from "./src/project-folders.js";
+  export { isRestorableHiddenProject, sidebarProjectKey } from "./src/project-folders.js";
 `);
 setLanguage("en");
 
@@ -57,10 +58,11 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, read-only pri
   const root = path.resolve("/projects").split(path.sep).join("/");
   const dirA = `${root}/alpha`;
   const dirB = `${root}/beta`;
+  const keyB = sidebarProjectKey({ cwd: dirB });
   const openedBoards = [];
   const view = {
     hostFilter: "all",
-    collapsedProjectFolders: new Set([`path:${dirB}`]),
+    collapsedProjectFolders: new Set([keyB]),
     projectFolderLimits: new Map(),
     _projectBarHeights: new Map(),
     _selectedProjectBar: "",
@@ -121,7 +123,7 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, read-only pri
   assert.equal(betaCard.classList.contains("is-quiet"), true);
 
   // Clicking Beta bar uncollapses Beta and selects it
-  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${dirB}`);
+  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === keyB);
   assert.ok(betaBar);
   betaBar.events.mouseenter();
   assert.equal(slots.rulerWrap._tipEl.hidden, false);
@@ -129,14 +131,15 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, read-only pri
   assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-meta"))[0]?.textContent, "1 sessions");
   assert.equal(/claude|codex/i.test(slots.rulerWrap._tipEl.textContent), false);
   betaBar.events.click({ stopPropagation() {} });
-  assert.equal(view.collapsedProjectFolders.has(`path:${dirB}`), false);
-  assert.equal(view._selectedProjectBar, `path:${dirB}`);
+  assert.equal(view.collapsedProjectFolders.has(keyB), false);
+  assert.equal(view._selectedProjectBar, keyB);
 
   // Hovering a 0-session sidebar project bar never falls back to duplicate project name or agent info
   const emptyDir = `${root}/gamma`;
+  const keyG = sidebarProjectKey({ cwd: emptyDir });
   view.plugin.settings.projectFolders.Gamma = emptyDir;
   view.render();
-  const gammaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${emptyDir}`);
+  const gammaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === keyG);
   assert.ok(gammaBar);
   gammaBar.events.mouseenter();
   assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "Gamma");
@@ -232,10 +235,12 @@ test("renderSidebarProjects hides dual ruler while Task Board is visible and res
   const root = path.resolve("/projects").split(path.sep).join("/");
   const dirA = `${root}/alpha`;
   const dirB = `${root}/beta`;
+  const keyA = sidebarProjectKey({ cwd: dirA });
+  const keyB = sidebarProjectKey({ cwd: dirB });
   const opened = [];
   const view = {
     hostFilter: "all",
-    collapsedProjectFolders: new Set([`path:${dirA}`, `path:${dirB}`]),
+    collapsedProjectFolders: new Set([keyA, keyB]),
     projectFolderLimits: new Map(),
     _projectBarHeights: new Map(),
     _selectedProjectBar: "",
@@ -249,7 +254,7 @@ test("renderSidebarProjects hides dual ruler while Task Board is visible and res
         metadataCache: { getFirstLinkpathDest: () => null },
         workspace: { openLinkText() {}, getLeavesOfType: () => [] },
       },
-      activeBoardProject: { id: "alpha", name: "Alpha", cwd: dirA, key: `path:${dirA}` },
+      activeBoardProject: { id: "alpha", name: "Alpha", cwd: dirA, key: keyA },
       boardVisible: true,
       settings: {
         projectFolders: { Alpha: dirA, Beta: dirB },
@@ -295,7 +300,7 @@ test("renderSidebarProjects hides dual ruler while Task Board is visible and res
   assert.equal(slots.rulerWrap.hidden, true, "sidebar ruler hides when Task Board is visible");
 
   // Synthetic fallback when locked project has 0 sessions still suppresses sidebar ruler
-  view.plugin.activeBoardProject = { id: "gamma", name: "Gamma", cwd: `${root}/gamma`, key: `path:${root}/gamma` };
+  view.plugin.activeBoardProject = { id: "gamma", name: "Gamma", cwd: `${root}/gamma`, key: sidebarProjectKey({ cwd: `${root}/gamma` }) };
   view.render();
   assert.equal(slots.list.children.length, 1);
   assert.equal(slots.list.children[0].dataset.project, "gamma");
@@ -314,11 +319,11 @@ test("renderSidebarProjects hides dual ruler while Task Board is visible and res
   view.plugin.boardVisible = false;
   view.render();
   assert.equal(slots.rulerWrap.hidden, false);
-  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === `path:${dirB}`);
+  const betaBar = slots.rulerWrap._barsEl.children.find((el) => el.dataset?.rulerKey === keyB);
   assert.ok(betaBar);
   betaBar.events.click({ stopPropagation() {} });
-  assert.equal(view.collapsedProjectFolders.has(`path:${dirB}`), false);
-  const betaCard = slots.cardEls.get(`path:${dirB}`);
+  assert.equal(view.collapsedProjectFolders.has(keyB), false);
+  const betaCard = slots.cardEls.get(keyB);
   assert.equal(betaCard.classList.contains("is-selected-bar"), true);
   assert.equal(betaCard.classList.contains("is-flash"), true);
   assert.equal(opened.length, 0);

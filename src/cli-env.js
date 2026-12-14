@@ -69,7 +69,8 @@ export function expandedPathEntries(
 
 export function findInPathDirs(name, dirs, { platform = process.platform, env = process.env } = {}) {
   if (!name || String(name).includes("/") || String(name).includes("\\")) return "";
-  const pathext = String(env?.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const rawPathext = String(env?.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const pathext = [...new Set([...rawPathext, ...rawPathext.map((e) => e.toLowerCase())])];
   const exts = platform === "win32"
     ? (path.extname(name) ? ["", ...pathext] : [...pathext, ""])
     : [""];

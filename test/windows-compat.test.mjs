@@ -79,6 +79,7 @@ import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/proje
 import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/project-task-model.js";
 import { detectJournalProviders } from "../src/llm.js";
 import { discoverDshProjects } from "../src/drivers/dsh.js";
+import { resolveSidebarProjectDetail } from "../src/session-groups.js";
 import { payloadName } from "../src/delegation-payload.js";
 import { planSlug } from "../src/planner.js";
 import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
@@ -694,4 +695,13 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
     platform: "win32",
   }), true);
   assert.ok(extUrl.startsWith("file://"));
+
+  assert.equal(
+    resolveSidebarProjectDetail(
+      "path:d:/projects/alpha",
+      { cwd: "D:/projects/alpha" },
+      { "path:D:/projects/alpha": { priority: "A" } },
+    )?.priority,
+    "A",
+  );
 });

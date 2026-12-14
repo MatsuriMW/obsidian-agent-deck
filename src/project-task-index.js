@@ -552,7 +552,7 @@ export class ProjectTaskIndex {
     const project = isAll ? (projects.length ? makeAllProject() : null) : (projects.find((p) => p.id === projectId) || null);
     const projectById = new Map(projects.map((p) => [p.id, p]));
     const details = this.settings.ui?.sidebarProjects?.details || {};
-    const priorityOf = (p) => (p ? (details[sidebarProjectKey({ cwd: p.cwd, id: p.id, name: p.name })]?.priority || "") : "");
+    const priorityOf = (p) => (p ? (resolveSidebarProjectDetail(sidebarProjectKey({ cwd: p.cwd, id: p.id, name: p.name }), p, details)?.priority || "") : "");
     const journalSessions = new Map();
     for (const [day, entries] of Object.entries(this.settings.autoLogState || {})) {
       const journalPath = this.ctx.journal?.autoLog?.journalPath?.(day);

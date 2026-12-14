@@ -295,7 +295,7 @@ test("normalizeProjectRefs, pickNativeFile, and ProjectMetaModal support 4-sourc
     const plugin = { settings: { ui: { sidebarProjects: { details: {} } } }, views: [] };
 
     assert.equal(canPickNativeFile({ app }), true);
-    assert.equal(await pickNativeFile(dir, { app }), extFile);
+    assert.equal(await pickNativeFile(dir, { app }), extFile.replace(/\\/g, "/"));
 
     const saved = [];
     const modal = new ProjectMetaModal(app, plugin, {

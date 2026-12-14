@@ -433,11 +433,20 @@ function sidebarProjectKeyVariants(key, folder = {}) {
   return [...new Set(keys)];
 }
 
-/** Look up sidebar project detail metadata, accounting for macOS `/var` ↔ `/private/var` aliases. */
+/** Look up sidebar project detail metadata, accounting for macOS `/var` ↔ `/private/var` aliases and Windows drive casing. */
 export function resolveSidebarProjectDetail(key, folder, details = {}) {
   if (!details || typeof details !== "object") return null;
   for (const candidate of sidebarProjectKeyVariants(key, folder)) {
     if (Object.hasOwn(details, candidate) && details[candidate]) return details[candidate];
+  }
+  const cleanKey = String(key || "");
+  if (cleanKey.startsWith("path:")) {
+    const want = pathKey(cleanKey.slice(5));
+    if (want) {
+      for (const [k, v] of Object.entries(details)) {
+        if (k.startsWith("path:") && v && pathKey(k.slice(5)) === want) return v;
+      }
+    }
   }
   return null;
 }
@@ -507,19 +516,22 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
 
   const rehomeProjectSession = (s) => {
     if (!s || s.remoteHost) return s;
-    const rawRoot = normalizeProjectFolder(s.assignedProject?.root || s.cwd || "");
-    if (!rawRoot) return s;
-    const hit = knownEntries.find((entry) => isPathInsideDir(rawRoot, entry.cwd, { allowSame: true }));
-    if (hit) {
-      const keepAssigned = s.assignedProject?.root && isPathInsideDir(s.assignedProject.root, hit.cwd, { allowSame: true });
-      const clientAlias = !hit.isExplicit && hit.name && hit.rawBaseName && hit.name !== hit.rawBaseName
-        && !registeredByPath.has(pathKey(hit.cwd));
-      const assignedProject = keepAssigned
-        ? s.assignedProject
-        : (clientAlias ? { name: hit.name, root: hit.cwd } : undefined);
-      return { ...s, cwd: hit.cwd, assignedProject };
+    const candidate = String(s.assignedProject?.root || s.cwd || "").trim();
+    if (!candidate) return s;
+    const rawRoot = normalizeProjectFolder(candidate);
+    if (rawRoot) {
+      const hit = knownEntries.find((entry) => isPathInsideDir(rawRoot, entry.cwd, { allowSame: true }));
+      if (hit) {
+        const keepAssigned = s.assignedProject?.root && isPathInsideDir(s.assignedProject.root, hit.cwd, { allowSame: true });
+        const clientAlias = !hit.isExplicit && hit.name && hit.rawBaseName && hit.name !== hit.rawBaseName
+          && !registeredByPath.has(pathKey(hit.cwd));
+        const assignedProject = keepAssigned
+          ? s.assignedProject
+          : (clientAlias ? { name: hit.name, root: hit.cwd } : undefined);
+        return { ...s, cwd: hit.cwd, assignedProject };
+      }
     }
-    if ((excludeTempFolders && isTempPath(rawRoot)) || restrictToKnown) {
+    if ((excludeTempFolders && isTempPath(rawRoot || candidate)) || restrictToKnown) {
       return { ...s, cwd: "", project: "", parentCwd: "", assignedProject: undefined };
     }
     return s;
@@ -578,8 +590,11 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   }
 
   for (const [key, detail] of Object.entries(details)) {
-    if (detail?.pinned && detail.folder && matches(detail.folder) && !hasVariantKey(key, detail.folder)) {
-      byKey.set(key, emptyProjectFolder(detail.folder));
+    if (detail?.pinned && detail.folder && matches(detail.folder)) {
+      const normKey = sidebarProjectKey(detail.folder);
+      if (!hasVariantKey(key, detail.folder) && !hasVariantKey(normKey, detail.folder)) {
+        byKey.set(normKey, emptyProjectFolder(detail.folder));
+      }
     }
   }
 
