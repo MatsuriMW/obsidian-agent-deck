@@ -101,7 +101,7 @@ export async function setSpiralAgentBarVisible(plugin, visible, { backup = false
 }
 
 function addMacPathAliases(rawPath, outSet) {
-  const s = normalizeProjectFolder(rawPath) || String(rawPath || "").trim();
+  const s = normalizeProjectFolder(rawPath) || String(rawPath || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (!s) return;
   outSet.add(s);
   if (s.startsWith("/private/var/") || s.startsWith("/private/tmp/")) {
@@ -280,7 +280,8 @@ export function buildSpiralProjectSnapshot(plugin, { days = 45, now = Date.now()
   for (const [dKey, detail] of Object.entries(spDetails || {})) {
     if (!detail?.hidden) continue;
     const keyCwd = dKey.startsWith("path:") ? dKey.slice(5) : "";
-    const hCwd = normalizeProjectFolder(detail.folder?.cwd || keyCwd);
+    const rawHidden = String(detail.folder?.cwd || keyCwd || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    const hCwd = normalizeProjectFolder(rawHidden) || (rawHidden.startsWith("/") ? rawHidden : "");
     if (hCwd) addMacPathAliases(hCwd, hiddenPathSet);
     const candidates = [
       detail.folder?.name,
