@@ -29,6 +29,10 @@
 
 ## 近期交付基线
 
+### 1.26.5 · 平板伴生模式、完成清理 10 分钟缓冲期与 Windows Grok Build 追踪加固（2026-12-15）
+
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证运行中的 `Grok Build` `3.33.34` 全链路追踪（Hook v4 捕获 `sessionStart`/`beforeSubmitPrompt`/`afterAgentThought`/`afterAgentResponse`/`stop`、`readCursorDbMeta` 解析真实标题与路径、`scanNow` 入库汇总及归档后即时同步 `archived: true`、`dev:errors` 零报错）、`dev:mobile` 伴生模式 5 页设置与 6 视图实测，以及全套 160 组自动化测试与构建门禁；Windows 实机 Grok Build 活体事件采集与物理 iPad/安卓平板真机待测。
+
 ### 1.26.4 · 注意力刻度尺悬停信息重构与 Windows 全栈兼容加固（2026-12-15）
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证具体项目与「全部项目」任务看板注意力刻度尺悬停提示（隐藏具体项目内冗余项目名、去 Agent 信息、完整多行展示标题与摘要、零控制台报错），完成双进程 SQLite 排他锁无损降级实测与 7 天安全日志回放实测，并通过 GitHub Actions 双端 CI（`windows-latest` + `macos-latest`）全套 159 组测试、离线评测与构建门禁；停止官方维护 Linux 桌面端；Windows 桌面 UI 仍待实机交互验证。
@@ -37,15 +41,11 @@
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 5 页设置精简与条件显隐、「隐私与目录隔离 → 前往设置」直达跳转、关于页 10 处外链与「用户群」行、小红书裁切二维码真实悬停与多语言渲染、以及本机 7 天/30 天真实日志安全回放实机测试，并完成已结算用量缓存压缩、SQLite WAL checkpoint / 自动 `VACUUM`、编辑器/视觉细节打磨及中英 Wiki 架构图更新；Windows 与 Outline Journal 桌面交互待测。
 
-### 1.26.2 · 默认表格视图与四视图缩进对齐、中性黑灰强调色、Token 图标开关与螺旋项目快照（2026-12-14）
-
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（主库 `马自立`）实机验证默认表格展开、四视图（表格 / 卡片 / 时间线 / 大纲）左缘树形缩进对齐、记录设置「默认展开方式」与「显示进度条右侧的 token 图标」开关、中性黑灰 `--ad-board-accent`（`#5e636c`）统一配色，以及 `spiralProjectSnapshot()` 向螺旋日程提供 `8` 个项目快照与看板联动；Windows 与 Outline Journal 桌面交互待测。
-
 ## 当前未测空白（待后续实机验证）
 
 - **Claude Code 纯 `history.jsonl` 瞬时 `/btw` 回答**：当 Claude Code 仅向 `~/.claude/history.jsonl` 写入 `/btw` 提问且未生成 sidechain / `<local-command-stdout>` 记录时，上游磁盘无回答文本；插件会正常展示提问并提示未落盘回答。
 
-- **Grok Build `3.33.34` 与 Windows 活体实测**：已完成 Hook v4（兼容 UTF-8 BOM、双版本号、`~/.grokbuild`/`~/.grok-build` 条件镜像）、`composerHeaders`/`workspace.json` Windows URI 恢复、`GrokBuild`/`grok-build` 变体探测 v8、隔离 E2E 与内置 CLI `acp` 握手验证；macOS 桌面重启及 Windows 真机 Grok Build 对话事件采集与 `@cursor` 委派尚待实机收尾验证。
+- **Windows Grok Build 实机与 ACP `@cursor` 委派**：macOS 上 `Grok Build` `3.33.34` 已完成 Hook v4 活体事件采集、`readCursorDbMeta` 标题/目录恢复、`demo-vault` 入库与归档状态实时同步；Windows 真机 `Grok Build` 事件采集及活体 `@cursor` ACP 委派仍待实机收尾验证。
 
 - **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 

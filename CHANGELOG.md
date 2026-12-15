@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.5
+
+- **平板/移动端「阅读与轻管理伴生模式」（`manifest.json`、`scripts/esbuild-mobile-shims.mjs`、`src/{host-bridge,plugin-diagnostics,editor,view*,settings/*}.js`、`src/styles/*`、`README*.md`、`docs/wiki/*`）**：开启 `isDesktopOnly: false`，通过零 Node 构建垫片、触控状态菜单、WebView 外链/剪贴板与库内导出诊断兼容支持 iPadOS / Android 平板日常阅读与轻管理（日记折叠、状态切换、看板、记忆浏览、`todo4AI`）；明确本地会话扫描与 CLI/ACP 派发留在桌面端，不做全机型移动端适配承诺。
+- **任务完成清理 10 分钟缓冲期（`src/{journal-core,task-status,sync,autolog,journal-session-state,organize-journal,journal-actions,delegation-writeback}.js`）**：任务转为 `DONE` 后默认保留 10 分钟（`DONE_CLEANUP_GRACE_MS`）内部块号与轮次溯源标记以支持即时撤销重开，期间保护同笔记兄弟写回与自定义排序，并确立 `findTask` 四级优先级（`🔗` > `^blockId` > `<!-- ad-* -->` > 标题键）；超时后于下次同步/整理自动净化，永久归档/外部派发/分享导出仍即时剥离。
+- **Windows 无 frontmatter 状态点击修复与 Grok Build 追踪全链路加固（`src/adapters/{cursor-sessions,hook-session-core}.js`、`src/{platform,agent-binaries,harness-detect}.js`、`src/drivers/cursor.js`、`src/outline.js`）**：修复无 frontmatter `---` 顶部块下任务状态点击失败；升级 Grok Build Hook 至 v4（剥离 UTF-8 BOM、修复双版本号下的 `isGrokBrand`、条件镜像 `~/.grokbuild` / `~/.grok-build` 钩子配置）、兼容 SQLite BLOB/`title`/`workspace.json` Windows URI 路径恢复、扩充 `GrokBuild`/`grok-build` 安装探测（`HARNESS_DETECTION_VERSION = 8`）与 Windows `nvm`/`fnm`/`WinGet` Node 探测，并过滤 `"New Agent"` 与 `@C:\...` 噪声标题。
+
 ## 1.26.4
 
 - **注意力刻度尺悬停信息重构（`src/project-attention-model.js`、`src/project-attention-ruler.js`、`src/project-board-chrome.js`、`src/project-task-model.js`、`src/styles/views/attention-ruler.css`）**：在具体项目看板下隐藏冗余项目名，仅在「全部项目」看板保留一次项目名；全面移除悬停提示中的 Agent 名称信息，完整抓取并多行展示任务标题、父级上下文与核心内容摘要。

@@ -34,14 +34,52 @@ function fencedLines(lines) {
   }
   return out;
 }
+var YAML_KEY_LINE_RE = /^(?:["'][^"'\n]+["']|[^\s:#\-?*!&|>%@`[\]{},][^\n:]*?)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+var MD_NON_YAML_LINE_RE = /^(?:<!--|`{3,}|~{3,}|>(?:\s|$)|[*+]\s|\d+[.)]\s)/;
+function isValidFrontmatterBody(bodyLines, { requireKey = false } = {}) {
+  let hasKey = false;
+  let openKey = false;
+  let sawComment = false;
+  for (const rawLine of bodyLines) {
+    const line = String(rawLine ?? "").replace(/\r$/, "");
+    if (!line.trim()) continue;
+    if (/^\s/.test(line)) {
+      if (!hasKey) return false;
+      continue;
+    }
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) {
+      if (/^#{2,6}\s/.test(trimmed)) return false;
+      sawComment = true;
+      continue;
+    }
+    if (MD_NON_YAML_LINE_RE.test(line)) return false;
+    const m = YAML_KEY_LINE_RE.exec(line);
+    if (m) {
+      hasKey = true;
+      const val = String(m[1] ?? "").trim();
+      openKey = !val || /^[|>][+-]?\d*$/.test(val);
+      continue;
+    }
+    if (/^-(?:\s|$)/.test(line)) {
+      if (!openKey) return false;
+      continue;
+    }
+    if (!hasKey) return false;
+    openKey = false;
+  }
+  if (requireKey) return hasKey;
+  return hasKey || !sawComment;
+}
 function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
   if (!Array.isArray(lines) || String(lines[0] ?? "").replace(/^\uFEFF/, "").trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() !== "---") continue;
-    if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;
+    if (!isValidFrontmatterBody(lines.slice(1, i), { requireKey })) return 0;
     return i + 1;
   }
-  return requireClosed ? 0 : lines.length;
+  if (requireClosed) return 0;
+  return isValidFrontmatterBody(lines.slice(1), { requireKey }) ? lines.length : 0;
 }
 function unYamlStr(value) {
   const text = String(value ?? "").trim();
@@ -346,12 +384,45 @@ function isHybridTerm(term) {
 function isDistinctiveLatinTerm(term) {
   return /^[a-z0-9][a-z0-9_-]{3,}$/.test(term) && !/^\d+$/.test(term) && !STOP_LATIN.has(term);
 }
+var PRIVATE_FM_KEY_RE = /^(?:["'][^"'\n]+["']|[^\s:#\-?*!&|>%@`[\]{},][^\n:]*?)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+var PRIVATE_FM_MD_RE = /^(?:<!--|`{3,}|~{3,}|>(?:\s|$)|[*+]\s|\d+[.)]\s|#{2,6}\s)/;
 function isPrivateFrontmatter(raw) {
   const lines = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return false;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   if (end < 0) return false;
-  for (const line of lines.slice(1, end)) {
+  const body = lines.slice(1, end);
+  let hasKey = false;
+  let openKey = false;
+  for (const rawLine of body) {
+    const line = rawLine.replace(/\r$/, "");
+    if (!line.trim()) continue;
+    if (/^\s/.test(line)) {
+      if (!hasKey) return false;
+      continue;
+    }
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) {
+      if (/^#{2,6}\s/.test(trimmed)) return false;
+      continue;
+    }
+    if (PRIVATE_FM_MD_RE.test(line)) return false;
+    const km = PRIVATE_FM_KEY_RE.exec(line);
+    if (km) {
+      hasKey = true;
+      const v = String(km[1] ?? "").trim();
+      openKey = !v || /^[|>][+-]?\d*$/.test(v);
+      continue;
+    }
+    if (/^-(?:\s|$)/.test(line)) {
+      if (!openKey) return false;
+      continue;
+    }
+    if (!hasKey) return false;
+    openKey = false;
+  }
+  if (!hasKey) return false;
+  for (const line of body) {
     const m = /^(?:private|"private"|'private')\s*:\s*(.+?)\s*$/i.exec(line);
     if (!m) continue;
     let val = m[1].trim();

@@ -1,4 +1,4 @@
-/* Agent Deck 1.26.4 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.26.5 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -1538,8 +1538,10 @@ button.ad-chip {
   gap: 6px 8px;
   margin: 0 0 8px;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
+  border: 1px solid var(--ad-line);
+  border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
   border-radius: var(--ad-radius-sm);
+  background: var(--ad-surface);
   background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
   font-size: 11.5px;
   line-height: 1.35;
@@ -7572,6 +7574,28 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   text-align: left;
   font-variant-numeric: tabular-nums;
 }
+.ad-settings .ad-mobile-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--ad-line);
+  border-color: color-mix(in srgb, var(--ad-accent) 32%, var(--ad-line));
+  border-radius: var(--ad-radius-sm);
+  background: var(--ad-surface);
+  background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ad-ink);
+}
+.ad-settings .ad-mobile-banner .ad-mobile-banner__ico {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ad-accent);
+}
 .ad-settings .ad-set-sticky {
   position: sticky;
   top: 0;
@@ -12190,6 +12214,30 @@ body:not(.is-focused) .ad-spin svg {
     animation-delay: 0ms !important;
     animation-duration: 1400ms !important;
   }
+}
+@media (hover: none), (pointer: coarse) {
+  .ad-memory-board__quick,
+  .ad-memory-board__del,
+  .ad-records-toggle,
+  .ad-view-toggle,
+  .ad-project-task-board__col-grip {
+    opacity: 1;
+  }
+  .ad-status-menu .menu-item {
+    min-height: 36px;
+  }
+  [data-task-keyword] {
+    padding-block: 1px;
+  }
+}
+body.is-mobile .ad-view .ad-dash {
+  padding-bottom: calc(44px + env(safe-area-inset-bottom, 0px) + var(--ad-slack, 0px));
+}
+body.is-mobile .ad-settings {
+  padding-bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+}
+body.is-phone .ad-settings :is(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  font-size: max(16px, var(--ad-ctrl-font, 13px));
 }
 
 /* src/styles/index.css */
