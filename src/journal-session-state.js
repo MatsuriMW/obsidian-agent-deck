@@ -5,7 +5,7 @@
 
 import { serializeNote, updateNote } from "./note-updates.js";
 import { getAgentCapability } from "./agent-registry.js";
-import { AGENTS, journalPath, resolveRecordRules, startOfDay, isDelegatedSession } from "./constants.js";
+import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { CONT_REF_MARKER_RE } from "./outline.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
@@ -15,6 +15,78 @@ import { t } from "./i18n.js";
 import { detectEol, normalizeEol } from "./platform.js";
 
 const agentName = (id) => AGENTS[id]?.short || id;
+
+function parseDayUtc(day) {
+  const m = /^(\d{4})(\D?)(\d{2})\2(\d{2})$/.exec(String(day || "").trim());
+  if (!m) return null;
+  return { utc: Date.UTC(Number(m[1]), Number(m[3]) - 1, Number(m[4])), sep: m[2] };
+}
+
+export function dayKeyDiff(fromDay, toDay) {
+  if (!fromDay || !toDay || fromDay === toDay) return 0;
+  const a = parseDayUtc(fromDay);
+  const b = parseDayUtc(toDay);
+  if (!a || !b) return 0;
+  return Math.round((b.utc - a.utc) / 86400000);
+}
+
+export function shiftDayKey(day, deltaDays) {
+  const parsed = parseDayUtc(day);
+  if (!parsed) return "";
+  const d = new Date(parsed.utc + deltaDays * 86400000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}${parsed.sep}${m}${parsed.sep}${dd}`;
+}
+
+export function isSplitDayEntry(autoLogState, day, sid) {
+  const rec = autoLogState?.[day]?.[sid];
+  return Boolean(rec && !rec.skip && !rec.gone && (rec.key || rec.blockId));
+}
+
+export function mergeOriginDaySession({
+  sid,
+  originDay,
+  today,
+  autoLogState,
+  getDayList,
+  getDayRow,
+  maxSpanDays = 14,
+} = {}) {
+  if (!sid || !originDay || !today || originDay >= today) return null;
+  const originList = getDayList(originDay);
+  const originRow = getDayRow(originDay, sid);
+  const totalDiff = Math.min(Math.max(0, dayKeyDiff(originDay, today)), maxSpanDays);
+  const segs = [];
+  let out = 0;
+  let fresh = 0;
+  let agent = "";
+  const validSegs = (list) => (Array.isArray(list) ? list : [])
+    .filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0]);
+
+  if (originRow) {
+    segs.push(...validSegs(originRow.segs));
+    out += originRow.out || 0;
+    fresh += originRow.fresh || 0;
+    agent = originRow.agent || "";
+  }
+  for (let offset = 1; offset <= totalDiff; offset++) {
+    const d = shiftDayKey(originDay, offset);
+    if (!d || isSplitDayEntry(autoLogState, d, sid)) break;
+    const dList = getDayList(d);
+    if (dList === originList) continue;
+    const row = getDayRow(d, sid);
+    if (!row || row === originRow) continue;
+    const shiftMin = offset * 1440;
+    for (const [a, b] of validSegs(row.segs)) segs.push([a + shiftMin, b + shiftMin]);
+    out += row.out || 0;
+    fresh += row.fresh || 0;
+    if (!agent && row.agent) agent = row.agent;
+  }
+  if (!originRow && !segs.length && !out && !fresh) return null;
+  return { segs: unionSegs(segs), out, fresh, agent };
+}
 
 export function isSessionArchived(usage, cfg, sid) {
   if (cfg?.autoLogArchiveDone === false || !sid) return false;
@@ -252,16 +324,40 @@ export async function archivePastDays(autoLog, arch, today) {
   const { cfg, usage } = autoLog;
   const grokDone = autoLog.grokDoneMinutes();
   if (!arch.size && !grokDone) return [];
+  const listCache = new Map();
+  const rowCache = new Map();
+  const getDayList = (d) => {
+    if (!listCache.has(d)) {
+      const l = (usage.summary(d) || {}).list || [];
+      listCache.set(d, l);
+      rowCache.set(d, new Map(l.map((s) => [s.sid, s])));
+    }
+    return listCache.get(d);
+  };
+  const getDayRow = (d, sid) => {
+    getDayList(d);
+    return rowCache.get(d)?.get(sid) || null;
+  };
   const out = [];
   for (const day of Object.keys(cfg.autoLogState || {})) {
     if (day === today) continue;
     const file = autoLog.journalFile(day);
     if (!file) continue;
     const st = cfg.autoLogState[day] || {};
-    const list = (usage.summary(day) || {}).list || [];
+    const resolvePastRow = (sid) => {
+      const merged = mergeOriginDaySession({
+        sid,
+        originDay: day,
+        today,
+        autoLogState: cfg.autoLogState,
+        getDayList,
+        getDayRow,
+      });
+      return merged && merged.segs?.length ? { sid, ...merged } : null;
+    };
     const grokIdleDone = (sid, r) => {
       if (!getAgentCapability(r.agent).idleDoneTimeoutSetting || !grokDone) return false;
-      const x = list.find((s) => s.sid === sid && s.segs && s.segs.length);
+      const x = resolvePastRow(sid);
       const lastMin = x ? x.segs[x.segs.length - 1][1] : 0;
       const lastMs = startOfDay(new Date(String(day).replace(/^(\d{4})\D(\d{2})\D(\d{2})$/, "$1-$2-$3") + "T12:00:00").getTime(), cfg) + lastMin * 60000;
       return (Date.now() - lastMs) >= grokDone * 60000;
@@ -289,7 +385,7 @@ export async function archivePastDays(autoLog, arch, today) {
         }
         continue;
       }
-      const x = list.find((s) => s.sid === sid && s.segs && s.segs.length) || null;
+      const x = resolvePastRow(sid);
       const doneAt = Date.now();
       const lastMin = x ? x.segs[x.segs.length - 1][1] : undefined;
       J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta, now: doneAt });

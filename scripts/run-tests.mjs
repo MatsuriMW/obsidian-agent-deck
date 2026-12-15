@@ -154,6 +154,7 @@ export const nodeTestBatches = [
     "confirm-send.test.mjs",
     "startup.test.mjs",
     "usage-cache.test.mjs",
+    "time-tracking-properties.test.mjs",
   ],
   [
     "ai-records.test.mjs",

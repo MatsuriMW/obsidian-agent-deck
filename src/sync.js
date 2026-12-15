@@ -18,7 +18,7 @@ import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { isSessionArchived, collectMirroredKeepIds, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
+import { isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
 import {
   formatFinishedKidLines,
   resolveKidState,
@@ -72,37 +72,79 @@ export class JournalSync {
     return null;
   }
 
-  dayList() {
-    if (this._inSyncPass && this._passDayList !== undefined) return this._passDayList;
-    const day = dayKeyToday(this.cfg);
-    const data = this.usage.summary(day);
+  dayKeyForNotePath(notePath = "") {
+    const clean = String(notePath || "").replace(/\\/g, "/");
+    if (!clean) return "";
+    const today = dayKeyToday(this.cfg);
+    if (clean === journalPath(this.p.app, this.cfg, today)) return today;
+    const m = /(?:^|\/)(\d{4})\D?(\d{2})\D?(\d{2})\.md$/.exec(clean);
+    if (!m) return "";
+    const candidate = `${m[1]}_${m[2]}_${m[3]}`;
+    return clean === journalPath(this.p.app, this.cfg, candidate) ? candidate : "";
+  }
+
+  dayListFor(day = dayKeyToday(this.cfg)) {
+    if (this._inSyncPass && this._passDayLists?.has(day)) return this._passDayLists.get(day);
+    const data = this.usage?.summary?.(day);
     const list = (data && data.list) || [];
     if (this._inSyncPass) {
-      this._passDayList = list;
-      this._passDayMap = new Map(list.map((s) => [s.sid, s]));
+      (this._passDayLists ||= new Map()).set(day, list);
+      (this._passDayMaps ||= new Map()).set(day, new Map(list.map((s) => [s.sid, s])));
     }
     return list;
+  }
+
+  dayRowFor(day, sid) {
+    if (!sid) return null;
+    if (this._inSyncPass) {
+      if (!this._passDayMaps?.has(day)) this.dayListFor(day);
+      return this._passDayMaps?.get(day)?.get(sid) || null;
+    }
+    return this.dayListFor(day).find((s) => s.sid === sid) || null;
+  }
+
+  dayList() {
+    return this.dayListFor(dayKeyToday(this.cfg));
+  }
+
+  daySegmentsForSession(sid, originDay = "") {
+    if (!sid) return null;
+    const today = dayKeyToday(this.cfg);
+    if (originDay && originDay < today) {
+      return mergeOriginDaySession({
+        sid,
+        originDay,
+        today,
+        autoLogState: this.cfg?.autoLogState,
+        getDayList: (d) => this.dayListFor(d),
+        getDayRow: (d, s) => this.dayRowFor(d, s),
+      });
+    }
+    const x = this.dayRowFor(today, sid);
+    return x ? { segs: unionSegs(x.segs || []), out: x.out || 0, fresh: x.fresh || 0, agent: x.agent } : null;
   }
 
   segmentsFor(sid) {
     return this.segmentsForSession(sid);
   }
 
-  segmentsForSession(sid) {
+  segmentsForSession(sid, originDay = "") {
     if (!sid) return null;
-    let x = null;
-    if (this._inSyncPass) {
-      if (!this._passDayMap) this.dayList();
-      x = this._passDayMap?.get(sid) || null;
-    } else {
-      x = this.dayList().find((s) => s.sid === sid) || null;
-    }
-    if (x) return { segs: unionSegs(x.segs || []), out: x.out || 0, fresh: x.fresh || 0, agent: x.agent };
+    const hit = this.daySegmentsForSession(sid, originDay);
+    if (hit) return hit;
     const meta = this.usage?.meta?.get?.(sid);
     let latestDay = "";
     let latestRow = null;
     for (const fc of this.usage?.files?.values?.() || []) {
       if (fc?.sub) continue;
+      if (originDay) {
+        const exact = fc?.days?.get?.(originDay)?.sess?.get?.(sid);
+        if (exact) {
+          latestDay = originDay;
+          latestRow = exact;
+          break;
+        }
+      }
       for (const [dKey, day] of fc?.days || []) {
         const row = day?.sess?.get?.(sid);
         if (!row) continue;
@@ -120,16 +162,19 @@ export class JournalSync {
         return { segs, out: meta?.out || 0, fresh: meta?.fresh || 0, agent: latestRow.agent || meta?.agent || "" };
       }
     }
-    const roundMins = (meta?.rounds || [])
-      .flatMap((r) => [r?.at, r?.doneAt].filter((v) => typeof v === "number" && v > 0))
-      .map((ms) => dayMinute(ms, this.cfg));
+    const hasRounds = Array.isArray(meta?.rounds) && meta.rounds.length > 0;
+    const roundMins = hasRounds
+      ? [...meta.rounds.flatMap((r) => [r?.at, r?.doneAt]), meta?.lastAt]
+        .filter((v) => typeof v === "number" && v > 0)
+        .map((ms) => dayMinute(ms, this.cfg))
+      : [];
     if (roundMins.length) {
       return { segs: J.tsToActiveSegs(roundMins, 5), out: meta?.out || 0, fresh: meta?.fresh || 0, agent: meta?.agent || "" };
     }
     return null;
   }
 
-  segmentsForTask(sids = []) {
+  segmentsForTask(sids = [], originDay = "") {
     const unique = [...new Set((sids || []).filter(Boolean))];
     if (!unique.length) return null;
     const allSegs = [];
@@ -137,7 +182,7 @@ export class JournalSync {
     let out = 0;
     let fresh = 0;
     for (const sid of unique) {
-      const info = this.segmentsForSession(sid);
+      const info = this.segmentsForSession(sid, originDay);
       const metaAgent = this.usage?.meta?.get?.(sid)?.agent;
       const agentId = info?.agent || metaAgent || "";
       const short = (agentId && AGENTS[agentId]?.short) || agentId;
@@ -262,12 +307,12 @@ export class JournalSync {
     finally { this._running = null; }
   }
 
-  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null, now = Date.now() } = {}) {
+  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null, now = Date.now(), noteDay = "" } = {}) {
     let next = text;
     this._reopenedInPass = false;
     this._stateDirtyInPass = false;
     if (this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
-    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds, { now });
+    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds, { now, noteDay });
     const stateDirty = Boolean(this._reopenedInPass || this._stateDirtyInPass);
     if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
     if (this.cfg.kidBlocks !== false) {
@@ -285,8 +330,8 @@ export class JournalSync {
     let updated = false;
     let stateDirty = false;
     this._inSyncPass = true;
-    this._passDayList = undefined;
-    this._passDayMap = null;
+    this._passDayLists = new Map();
+    this._passDayMaps = new Map();
     try {
       const open = this.openViews();
       const todayFile = this.todayJournal();
@@ -310,7 +355,7 @@ export class JournalSync {
         const text = cm.state.doc.toString();
         const taskIds = this.cfg.resultBack !== false ? await this.prepareTaskIds(text) : new Map();
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
-        const res = this.transformNoteText(text, taskIds, { isJournal: view.file.path === todayPath, keepIds });
+        const res = this.transformNoteText(text, taskIds, { isJournal: view.file.path === todayPath, keepIds, noteDay: this.dayKeyForNotePath(view.file.path) });
         if (res.stateDirty) stateDirty = true;
         if (res.next !== text && this.replace(view, text, res.next)) updated = true;
       }
@@ -320,7 +365,7 @@ export class JournalSync {
           ? await this.prepareTaskIds(todayText || (this.p.readNote ? await this.p.readNote(todayPath) : await this.p.app.vault.read(todayFile))) : new Map();
         await updateNote(this.p, todayPath, text => {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-          const res = this.transformNoteText(text, taskIds, { isJournal: true, keepIds });
+          const res = this.transformNoteText(text, taskIds, { isJournal: true, keepIds, noteDay: dayKeyToday(this.cfg) });
           if (res.stateDirty) stateDirty = true;
           if (res.next !== text) updated = true;
           return res.next;
@@ -359,7 +404,7 @@ export class JournalSync {
         try {
           await updateNote(this.p, notePath, (text) => {
             if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-            const res = this.transformNoteText(text, taskIds, { isJournal: false, keepIds });
+            const res = this.transformNoteText(text, taskIds, { isJournal: false, keepIds, noteDay: this.dayKeyForNotePath(notePath) });
             if (res.stateDirty) stateDirty = true;
             if (res.next !== text) updated = true;
             return res.next;
@@ -382,8 +427,8 @@ export class JournalSync {
       return { updated, error: String(e?.message || e) };
     } finally {
       this._inSyncPass = false;
-      this._passDayList = undefined;
-      this._passDayMap = null;
+      this._passDayLists = null;
+      this._passDayMaps = null;
     }
     return { updated };
   }
@@ -538,7 +583,7 @@ export class JournalSync {
   }
 
   // 关键词跟着会话走：只在 DOING 和中间态之间切，你改成别的就不碰
-  keywords(text, keepIds = null, { now = Date.now() } = {}) {
+  keywords(text, keepIds = null, { now = Date.now(), noteDay = "" } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     let ls = norm.split("\n");
@@ -586,10 +631,9 @@ export class JournalSync {
       }
       primaryLinkByOwner.set(ownerIdx, best.line);
     }
-    let segsBySid;
-    const spanFor = (sid, p, lines, n, kw) => {
-      segsBySid ||= new Map(this.dayList().map(row => [row.sid, row.segs]));
-      return this.sessionTimeSpan(sid, p, lines, n, kw, segsBySid.get(sid));
+    const spanFor = (sid, p, lines, n, kw, entryDay = noteDay) => {
+      const hit = this.daySegmentsForSession(sid, entryDay);
+      return this.sessionTimeSpan(sid, p, lines, n, kw, hit?.segs);
     };
     for (let at = ls.length - 1; at >= 0; at--) {
       const k = J.parseLink(ls[at]);
@@ -613,7 +657,7 @@ export class JournalSync {
         autoByLine ||= this.autoEntriesByLine(norm, norm.split("\n"));
         const autoEntries = autoByLine.get(n) || [];
         if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
-          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds, { now }).split("\n");
+          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds, { now, noteDay }).split("\n");
         }
         continue;
       }
@@ -640,16 +684,16 @@ export class JournalSync {
         this._reopenedInPass = true;
       }
       if (nextLine !== ls[n]) ls[n] = nextLine;
-      if (!showTimeRange && !J.DONE_KWS.includes(kw)) {
+      if (!J.DONE_KWS.includes(kw) && (!showTimeRange || (kw !== "DOING" && kw !== "DELEGATED"))) {
         const taskSids = (linksByOwner.get(n) || []).map((e) => e.sid);
-        const info = this.segmentsForTask(taskSids.length ? taskSids : [k.sid]);
+        const info = this.segmentsForTask(taskSids.length ? taskSids : [k.sid], noteDay);
         if (info?.segs?.length) {
           J.upsertClockLine(ls, n, info.segs, info.who, (info.out || 0) + (info.fresh || 0));
         }
       }
     }
     let out = ls.join("\n");
-    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor, { now });
+    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor, { now, noteDay });
     const cleaned = J.cleanCompletedIdentifiers(out, new Set(), keepIds, undefined, { deferIds: this.deferredCleanupIds(now) });
     return restoreEol(cleaned, eol);
   }
@@ -702,7 +746,7 @@ export class JournalSync {
     if (entries.length || extraIds.length) this._stateDirtyInPass = true;
   }
 
-  autoKeywords(text, spanFor, { now = Date.now() } = {}) {
+  autoKeywords(text, spanFor, { now = Date.now(), noteDay = "" } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     const ls = norm.split("\n");
@@ -743,7 +787,8 @@ export class JournalSync {
 
       if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries)) {
         const primary = entries.reduce((latest, e) => (e.meta?.lastAt || 0) > (latest.meta?.lastAt || 0) ? e : latest);
-        const info = this.segmentsForTask(entries.map((e) => e.sid));
+        const entryDay = noteDay || entries[0]?.day;
+        const info = this.segmentsForTask(entries.map((e) => e.sid), entryDay);
         const span = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info.segs);
         ls[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
         if (info.segs.length) J.upsertClockLine(ls, n, info.segs, info.who, info.out + info.fresh);
@@ -762,11 +807,11 @@ export class JournalSync {
         if (!(found.kw === "DOING" || (J.AGENT_KW_RE.test(found.kw) && found.kw !== "DELEGATED") || canReopen || canResumePaused)) continue;
         const kw = meta.state === "run" ? "DOING" : (STATE_KW[meta.state] || (canReopen ? "PAUSED" : ""));
         if (!kw) continue;
-        if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, canResumePaused, rec, agent: meta.agent };
+        if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, canResumePaused, rec, agent: meta.agent, day: e.day };
       }
       if (!winner) continue;
       const { kw, sid, canReopen, canResumePaused, rec, agent } = winner;
-      const span = resolveSpan(sid, p, ls, n, kw);
+      const span = resolveSpan(sid, p, ls, n, kw, winner.day || noteDay);
       let nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw, showTimeRange });
       if (canReopen) {
         const restored = J.ensureBlockId(nextLine, rec.blockId || J.makeBlockId(sid, agent));
@@ -776,7 +821,7 @@ export class JournalSync {
         J.clearDoneCleanupPending(this.cfg, [rec.blockId, sid]);
         this._reopenedInPass = true;
         this._stateDirtyInPass = true;
-      } else if (canResumePaused) {
+      } else if (canResumePaused || (kw === "DOING" && (rec.autoPaused || rec.autoKw || rec.status !== "doing"))) {
         rec.status = "doing";
         delete rec.parkedAt;
         delete rec.fresh;
@@ -784,13 +829,16 @@ export class JournalSync {
         delete rec.autoKw;
         delete rec.doneHint;
         this._stateDirtyInPass = true;
+      } else if (J.AGENT_KWS.includes(kw) && (rec.autoPaused || rec.autoKw) && rec.autoKw !== kw) {
+        rec.autoKw = kw;
+        this._stateDirtyInPass = true;
       }
       if (nextLine !== ls[n]) {
         ls[n] = nextLine;
         changed = true;
       }
-      if (!showTimeRange && !J.DONE_KWS.includes(kw)) {
-        const info = this.segmentsForTask([sid]);
+      if (!J.DONE_KWS.includes(kw) && (!showTimeRange || (kw !== "DOING" && kw !== "DELEGATED"))) {
+        const info = this.segmentsForTask([sid], winner.day || noteDay);
         if (info?.segs?.length) {
           if (J.upsertClockLine(ls, n, info.segs, info.who, (info.out || 0) + (info.fresh || 0))) changed = true;
         }
@@ -800,7 +848,7 @@ export class JournalSync {
   }
 
   // 所有关联会话归档后，写入 DONE 与已知时段，保留会话链接。
-  finish(text, sid, linkAt, allSids = null, autoEntries = [], keepIds = null, { now = Date.now() } = {}) {
+  finish(text, sid, linkAt, allSids = null, autoEntries = [], keepIds = null, { now = Date.now(), noteDay = "" } = {}) {
     const eol = detectEol(text);
     const lines = normalizeEol(text).split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
@@ -810,7 +858,7 @@ export class JournalSync {
     const p = J.splitTask(lines[n]);
     if (!p || J.isManualTask(this.cfg, lines[n])) return text;
     const targetSids = Array.isArray(allSids) && allSids.length ? allSids : [sid];
-    const info = this.segmentsForTask([...targetSids, ...autoEntries.map((e) => e.sid)]);
+    const info = this.segmentsForTask([...targetSids, ...autoEntries.map((e) => e.sid)], autoEntries[0]?.day || noteDay);
     const span = this.sessionTimeSpan(sid, p, lines, n, "DONE", info.segs);
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     lines[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });

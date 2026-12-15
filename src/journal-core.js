@@ -399,18 +399,19 @@ export function clockSpanFromLines(lines, ownerLine) {
 // The live endpoint belongs to the title only. Measured activity segments are never extended,
 // and user DONE / archive timestamps are never treated as session end time.
 export function sessionRecordSpan({ segs = [], meta = {}, saved = null, clockSpan = null, kw, now = Date.now(), idleMinutes = 10, startAt }) {
-  const validSegs = Array.isArray(segs) && segs.length ? unionSegs(segs.filter((s) => Array.isArray(s) && s[1] >= s[0])) : [];
+  const validSegs = Array.isArray(segs) && segs.length ? unionSegs(segs.filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0])) : [];
   const first = validSegs[0]?.[0], last = validSegs.at(-1)?.[1];
   const roundFirstAt = meta.rounds?.[0]?.at;
   const roundLastAt = meta.rounds?.reduce((latest, round) => Math.max(latest, round?.doneAt || round?.at || 0), 0);
   const firstAt = startAt ?? (first == null ? (roundFirstAt || meta.startedAt || meta.firstAt) : 0);
-  const lastAt = last == null ? (roundLastAt || meta.lastAt) : 0;
-  const lastEventMs = meta.lastAt || roundLastAt || 0;
+  const lastEventMs = Math.max(meta.lastAt || 0, roundLastAt || 0);
+  const lastAt = last == null ? lastEventMs : 0;
   const observedEnd = last != null ? clock(last) : (lastAt ? fmtClock(lastAt) : "");
   const start = first != null ? clock(first) : (firstAt ? fmtClock(firstAt) : saved?.since || clockSpan?.start || observedEnd);
   const running = (kw === "DOING" || kw === "DELEGATED") && ["run", "running"].includes(meta.state)
     && lastEventMs > 0 && now >= lastEventMs && now - lastEventMs <= idleMinutes * 60000;
-  const end = running ? fmtClock(now) : observedEnd || clockSpan?.end || saved?.until || start;
+  const behindLast = running && last != null ? (((Math.round(last + DAY_OFFSET) - (new Date(now).getHours() * 60 + new Date(now).getMinutes())) % 1440) + 1440) % 1440 : 0;
+  const end = running ? (behindLast > 0 && behindLast <= 2 ? observedEnd : fmtClock(now)) : observedEnd || clockSpan?.end || saved?.until || start;
   return { start, end };
 }
 

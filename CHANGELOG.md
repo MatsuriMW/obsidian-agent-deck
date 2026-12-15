@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.7
+
+- **Antigravity 服务重启幽灵回复过滤与跨历史窗口不变量（`src/{agent-ingestors,usage-cache}.js`、`test/antigravity-workspace.test.mjs`）**：识别 Antigravity IDE/后台重启注入的 `SYSTEM_MESSAGE`（`sender=system`、`stopped due to server restart` 两种公告文案），并随解析缓存持久化 `pendingServerRestart`（`psr`）与跨界状态 `_staleRun`（`sr`，`USAGE_CACHE_VERSION = 45`）；闲置会话重启后紧跟的零工具、非报错/非运行中 `PLANNER_RESPONSE` 不再写入活跃时段、`lastAt`、token 或复活跨日条目，同时完整保留在跑轮次、带工具续跑及后续用户输入，并确保 `historyFloor` 裁剪边界前后的重启通知判定一致。
+- **公共时间追踪层多日连续性、终点防回退与状态机收敛（`src/{journal-core,journal-session-state,sync,autolog}.js`、`test/autolog.test.mjs`）**：`sessionRecordSpan` 取 `Math.max(meta.lastAt, roundLastAt)` 修复未收尾轮次终点被提问时间短路的问题，新增有限数值段过滤与直播终点 1–2 分钟舍入防回退保护；抽离纯函数 `mergeOriginDaySession`、`dayKeyDiff`、`shiftDayKey`、`isSplitDayEntry` 统一 `JournalSync` 与 `archivePastDays` 的多日连续回写（采用 `Date.UTC` 免疫夏令时漂移、支持中间日分段与传递拆分屏障，并保护同引用日表测试隔离）；修复 `showTimeRange: true` 下 `TOREVIEW`/阻塞态漏写 `- ⏱` 明细及 `JournalSync` 与 `AutoLog` 交替翻状态误加 `rec.hold` 的竞态。
+- **确定性属性测试集（`test/time-tracking-properties.test.mjs`、`scripts/run-tests.mjs`）**：围绕 Antigravity 重启状态机、时间区间函数、多日拆分屏障与双控制器状态机建立 4 组确定性随机属性测试（覆盖 1,100+ 随机轨迹及 6 类边界反例），全套门禁通过。
+
 ## 1.26.6
 
 - **全链路统一会话标题解析层（`src/session-title-core.js`、`scripts/lint-arch.mjs`）**：抽离零内部依赖的 L0 模块 `src/session-title-core.js` 作为唯一标题真源（`resolveSessionDisplayTitle`、`resolveNativeClientTitle`、`fallbackSessionPromptTitle`、`isPlaceholderClientTitle`、`isNoisePathBase`），贯穿侧栏卡片、macOS 菜单栏、项目任务看板与注意力刻度尺、Dashboard 回顾、对话弹窗与归档标题、编辑器行内提示、`clientBridge`、螺旋日程（Nautilus Spiral）快照、`AutoLog` 与 `JournalSync`；具体项目看板内继续剥离冗余项目前缀，外部保留一致标题；同步修复标题路径清洗正则对 `https://` URL 协议的误剥离，并新增 `checkSessionTitleBoundary` AST 守卫防止消费端回退分散判定。

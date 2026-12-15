@@ -362,4 +362,21 @@ test("packFile strips live.rounds, compactSettledUsage losslessly compacts histo
   } finally {
     fs.rmSync(storeFile, { force: true });
   }
+
+  // 5) packFile / unpackFile round-trips pendingServerRestart (psr) only when truthy
+  const packedPsr = packFile({
+    path: "/logs/psr.jsonl", agent: "antigravity", size: 1, offset: 1, mtime: 1,
+    id: "p1", sid: "s-p1", cwd: "", app: "antigravity", model: "",
+    days: new Map(), titles: new Map(), msgs: new Map(), live: null,
+    pendingServerRestart: true,
+  });
+  assert.equal(packedPsr.psr, 1);
+  assert.equal(unpackFile(packedPsr).pendingServerRestart, true);
+  const packedNoPsr = packFile({
+    path: "/logs/nopsr.jsonl", agent: "antigravity", size: 1, offset: 1, mtime: 1,
+    id: "p2", sid: "s-p2", cwd: "", app: "antigravity", model: "",
+    days: new Map(), titles: new Map(), msgs: new Map(), live: null,
+  });
+  assert.equal(Object.hasOwn(packedNoPsr, "psr"), false);
+  assert.equal(unpackFile(packedNoPsr).pendingServerRestart, false);
 });

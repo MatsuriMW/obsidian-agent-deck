@@ -35,10 +35,10 @@
   - 父会话归档/取消归档在统一追踪层沿父链（最多 8 跳、带环保护且不写子会话持久集）即时传递；父任务下已完成纯记录子代理子块由母块记录组吸收并随「更多 / 收起」折叠；`JournalSync.kidState` 将 `error` 子代理标 `FAILED`。
 - **聚合端统一去重（`delegatedOwners`）**：T3 Code、Cindy、Orca 将底层转发会话接入 `AgentUsage.delegatedOwners`（支持沿父链最多 5 跳向上传递），在扫描、汇总、日记、看板、派发与设置页统计中全局去重，关闭聚合端后底层会话立即恢复；首次初始化与单卡重扫走 `mergeDelegatedOwners`，全量强扫/`rebuildUsage()` 前执行 `delegatedOwners.clear()`。
 - **Muse 主动推送过滤**：`museTrackProactive` 默认 `false`，经 `nonProactiveIds` 仅追踪用户触发的多气泡回复链，过滤定时简报与主动推送。
-- **DOING 时段、Claude 运行态与全 Agent 归档重激活**：
-  - `DOING` 标题时段算至最近刷新（停下取末条事件），`⏱` 仅写真实活动时段，缺时留空；仅当自动记录及显式绑定会话全部归档才置 `DONE`，人工状态锁与 `🔗` 保留。
-  - Claude 中断标记结束运行态；「现在」90s / 「最近的会话」20m 无活动显安静（参考日志与桌面活动时间）；桌面归档优先于日志运行态，日志已删则退出「现在」并保留历史用量。
-  - 归档置 `DONE` 与重开转换统一收口于 `src/journal.js`（`isManualTaskState` / `markRecordDone` / `reopenArchivedRecord`）；`AgentUsage.isArchived(sid)` 汇总 `archived` / `archivedClaude` / `meta.archived`（各端同步与 `force: true` 跳过节流，`organizeJournal` 整理前强刷归档状态）；取消归档或产生新轮次后全部追踪 Agent 自动恢复追踪，同时保留人工 `DONE` 锁、真跨夜会话与 Grok Bot 闲置分段。
+- **DOING 时段、运行态与归档重激活**：
+  - `DOING` 算至最近刷新（停下取 `Math.max(meta.lastAt, roundLastAt)`），`⏱` 仅写实测时段（`showTimeRange: true` 时停等/阻塞态同补 `- ⏱`）；`JournalSync`/`archivePastDays` 回写旧日按 `originDay` 拼未拆分续段（`+1440`）；Antigravity 闲置 `server restart` 后无工具应答不计入时段/token/复活。全归档才置 `DONE`，保留人工锁与 `🔗`。
+  - Claude 中断即停；「现在」90s /「最近」20m 无动静显安静；归档优先于运行态，删日志退出「现在」并留用量。
+  - 归档/重开走 `src/journal.js`（`isManualTaskState`/`markRecordDone`/`reopenArchivedRecord`）与 `AgentUsage.isArchived`；取消归档或新轮次恢复追踪，保留人工 `DONE` 锁、真跨夜与 Grok Bot 闲置分段。
 
 ## 2. 内部定位标识与清理
 

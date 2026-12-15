@@ -29,6 +29,10 @@
 
 ## 近期交付基线
 
+### 1.26.7 · Antigravity 重启幽灵时段过滤、跨日时间追踪加固与属性测试（2026-12-16）
+
+- **实机验收与交付范围**：完成 Antigravity 服务重启通知后零工具闲置应答过滤（`pendingServerRestart` / `_staleRun` 持久化、`USAGE_CACHE_VERSION = 45`）与跨 Agent 公共时间追踪层修复（`sessionRecordSpan` `Math.max(meta.lastAt, roundLastAt)`、有限段守卫、直播终点防回退、UTC `mergeOriginDaySession` 多日连续与传递拆分屏障、`showTimeRange: true` 停等态 `- ⏱` 同步及 `AutoLog` 防假 `rec.hold`）；新增 4 组确定性属性测试（`test/time-tracking-properties.test.mjs`），完成本机真实转录日志 `0c273d17` / `deb167ee` 只读回放验证及全量 `162` 组测试、`lint`、`eval` 与 `check:deploy` 门禁；Obsidian 主库实机重载与 Windows 端尚待验证。
+
 ### 1.26.6 · 会话标题全链路统一与多客户端改名实时同步（2026-12-15）
 
 - **实机验收与交付范围**：完成 L0 统一标题层（`src/session-title-core.js`）与 `lint-arch` `checkSessionTitleBoundary` 边界守卫落地；通过本机 2,773 条真实多客户端会话（`claude`/`codex`/`workbuddy`/`antigravity`/`cursor`）只读一致性扫描、隔离沙盒内构建产物压缩版 `ScanWorkerClient` 驱动的 Antigravity / Codex / WorkBuddy 改名与跨天续聊联动实测、macOS Obsidian 1.15.1（`demo-vault`）+ Nautilus Spiral 实机联调（29 条当日真实会话零漂移、`JournalSync` 跨天同步验证及 `dev:errors` 零报错），以及 161 组自动化测试、`eslint`/`lint-arch`、`eval` 与 `check:deploy` 门禁。
@@ -36,10 +40,6 @@
 ### 1.26.5 · 平板伴生模式、完成清理 10 分钟缓冲期与 Windows Grok Build 追踪加固（2026-12-15）
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证运行中的 `Grok Build` `3.33.34` 全链路追踪（Hook v4 捕获 `sessionStart`/`beforeSubmitPrompt`/`afterAgentThought`/`afterAgentResponse`/`stop`、`readCursorDbMeta` 解析真实标题与路径、`scanNow` 入库汇总及归档后即时同步 `archived: true`、`dev:errors` 零报错）、`dev:mobile` 伴生模式 5 页设置与 6 视图实测，以及全套 160 组自动化测试与构建门禁；Windows 实机 Grok Build 活体事件采集与物理 iPad/安卓平板真机待测。
-
-### 1.26.4 · 注意力刻度尺悬停信息重构与 Windows 全栈兼容加固（2026-12-15）
-
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证具体项目与「全部项目」任务看板注意力刻度尺悬停提示（隐藏具体项目内冗余项目名、去 Agent 信息、完整多行展示标题与摘要、零控制台报错），完成双进程 SQLite 排他锁无损降级实测与 7 天安全日志回放实测，并通过 GitHub Actions 双端 CI（`windows-latest` + `macos-latest`）全套 159 组测试、离线评测与构建门禁；停止官方维护 Linux 桌面端；Windows 桌面 UI 仍待实机交互验证。
 
 ## 当前未测空白（待后续实机验证）
 

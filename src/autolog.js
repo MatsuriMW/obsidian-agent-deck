@@ -869,12 +869,13 @@ export class AutoLog {
             rec.lastMin = last; rec.lastAtMs = meta.lastAt || 0; rec.lastRounds = rawRounds.length;
             continue;
           }
+          const matchesAutoKw = Boolean(rec.autoKw && found?.kw === rec.autoKw);
           if (reactivated) {
             delete rec.doneAtMin; delete rec.doneEndMs; delete rec.doneRounds;
             delete rec.archivedDone; delete rec.archivedOut; delete rec.gone;
             delete rec.parkedAt; delete rec.hold;
-          } else if (rec.status && found && (cur !== rec.status || (rec.autoKw && found.kw !== rec.autoKw))) {
-            if (cur === "doing") rec.hold = Date.now() + 2 * 3600e3; else rec.parkedAt = last;
+          } else if (rec.status && found && !matchesAutoKw && (cur !== rec.status || (rec.autoKw && found.kw !== rec.autoKw))) {
+            if (cur === "doing" && !J.AGENT_KW_RE.test(found.kw)) rec.hold = Date.now() + 2 * 3600e3; else rec.parkedAt = last;
             rec.status = cur;
             delete rec.autoPaused;
             delete rec.autoKw;
@@ -902,8 +903,8 @@ export class AutoLog {
             text = this.autoLine(text, rec, x, blockedKw).text;
             rec.status = "paused"; rec.autoPaused = true; rec.autoKw = blockedKw; rec.parkedAt = last;
             delete rec.fresh; delete rec.doneHint;
+            clocks.add(rec.key);
             if (changed) {
-              clocks.add(rec.key);
               report.changes.push(t("{kw}：{name}（{min}m）", { kw: blockedKw, name: rec.label, min: x.min }));
             }
           } else if (!manualState && active && cur !== "doing" && !(rec.parkedAt != null && last <= rec.parkedAt)) {
@@ -919,13 +920,13 @@ export class AutoLog {
             text = this.autoLine(text, rec, x, status).text;
             rec.status = "doing";
             delete rec.parkedAt; delete rec.autoPaused; delete rec.autoKw; delete rec.doneHint;
-            if (!this.rules().showTimeRange) clocks.add(rec.key);
+            if (!this.rules().showTimeRange || status === "TOREVIEW") clocks.add(rec.key);
           } else if (!manualState && doneReview && !(rec.hold && Date.now() < rec.hold) && (cur === "doing" || rec.fresh || reactivated || rec.autoKw === "PAUSED" || rec.autoKw === "TOREVIEW")) {
             const changed = !found || found.kw !== "TOREVIEW";
             text = this.autoLine(text, rec, x, "TOREVIEW").text;
             rec.status = "paused"; rec.autoPaused = true; rec.autoKw = "TOREVIEW"; rec.parkedAt = last; delete rec.fresh;
+            clocks.add(rec.key);
             if (changed) {
-              clocks.add(rec.key);
               report.changes.push(t("{kw}：{name}（{min}m）", { kw: "TOREVIEW", name: rec.label, min: x.min }));
             }
           } else if (!manualState && !active && (cur === "doing" || rec.fresh || reactivated) && !(rec.hold && Date.now() < rec.hold)) {

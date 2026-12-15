@@ -1671,5 +1671,152 @@ for (const wiki of [false, true]) {
     && files[`日记/${today}.md`].includes(`[[${yesterday}#^cl-cr1|修订后跨天任务A]]`),
     { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
+{ // 跨层时间追踪修复回归：sessionRecordSpan 末轮未收尾、跨午夜 originDay 时段、TOREVIEW 同步 ⏱ 及 AutoLog 假编辑 hold
+  const baseDay = new Date();
+  baseDay.setHours(0, 0, 0, 0);
+  const t0941 = baseDay.getTime() + 9 * 3600e3 + 41 * 60e3;
+  const t0946 = baseDay.getTime() + 9 * 3600e3 + 46 * 60e3;
+  const oldOff = J.dayOffset();
+  J.setDayOffset(0);
+  try {
+    const span = J.sessionRecordSpan({
+      segs: [],
+      meta: { state: "wait", lastAt: t0946, rounds: [{ n: 1, at: t0941, doneAt: 0 }] },
+      kw: "DOING",
+      now: t0946 + 60e3,
+    });
+    check("sessionRecordSpan uses Math.max(meta.lastAt, roundLastAt) when round has no doneAt",
+      span.start === "09:41" && span.end === "09:46", span);
+  } finally {
+    J.setDayOffset(oldOff);
+  }
+
+  const today = dayKeyToday({ dayCutoff: 0 });
+  const yesterday = dayKey(Date.now() - 86400e3, { dayCutoff: 0 });
+  const sidAutoCross = "cross-mid-auto-1";
+  const sidLinkedCross = "cross-mid-link-1";
+  const sidYesterdayOnly = "cross-yest-only-1";
+  const sidSplitToday = "cross-split-today-1";
+  const files = {
+    [`日记/${yesterday}.md`]: [
+      "---",
+      "## 正在做",
+      `- DOING 🤖 22:48-23:55 **跨午夜自动** ^agy-cm1`,
+      `- DOING 🤖 22:52-23:58 **跨午夜手绑** ^agy-cm2`,
+      `\t- 🔗 [Antigravity：跨午夜手绑](obsidian://agent-deck?do=open&agent=antigravity&sid=${sidLinkedCross})`,
+      `- DOING 🤖 09:41-09:41 **昨日已停** ^agy-cm3`,
+      `- DOING 🤖 23:10-23:50 **已拆分次日** ^agy-cm4`,
+      "---",
+    ].join("\n") + "\n",
+    [`日记/${today}.md`]: "---\n## 正在做\n- DOING 🤖 00:00-00:20 **已拆分次日新条** ^agy-cm5\n---\n",
+  };
+  const summaryMap = {
+    [yesterday]: {
+      list: [
+        { sid: sidAutoCross, agent: "antigravity", segs: [[22 * 60 + 48, 24 * 60]], out: 100, fresh: 200 },
+        { sid: sidLinkedCross, agent: "antigravity", segs: [[22 * 60 + 52, 24 * 60]], out: 100, fresh: 200 },
+        { sid: sidYesterdayOnly, agent: "antigravity", segs: [[9 * 60 + 42, 9 * 60 + 47]], out: 50, fresh: 50 },
+        { sid: sidSplitToday, agent: "antigravity", segs: [[23 * 60 + 10, 23 * 60 + 50]], out: 80, fresh: 80 },
+      ],
+    },
+    [today]: {
+      list: [
+        { sid: sidAutoCross, agent: "antigravity", segs: [[1, 25]], out: 50, fresh: 100 },
+        { sid: sidLinkedCross, agent: "antigravity", segs: [[0, 25]], out: 50, fresh: 100 },
+        { sid: sidSplitToday, agent: "antigravity", segs: [[0, 20]], out: 40, fresh: 40 },
+      ],
+    },
+  };
+  const cfg = deepMerge(DEFAULTS, {
+    dayCutoff: 0,
+    recordRules: { showTimeRange: true },
+    autoLogState: {
+      [yesterday]: {
+        [sidAutoCross]: { key: "🤖 **跨午夜自动**", label: "🤖 **跨午夜自动**", blockId: "agy-cm1", agent: "antigravity", status: "doing" },
+        [sidYesterdayOnly]: { key: "🤖 **昨日已停**", label: "🤖 **昨日已停**", blockId: "agy-cm3", agent: "antigravity", status: "doing" },
+        [sidSplitToday]: { key: "🤖 **已拆分次日**", label: "🤖 **已拆分次日**", blockId: "agy-cm4", agent: "antigravity", status: "doing" },
+      },
+      [today]: {
+        [sidSplitToday]: { key: "🤖 **已拆分次日新条**", label: "🤖 **已拆分次日新条**", blockId: "agy-cm5", agent: "antigravity", status: "doing" },
+      },
+    },
+  });
+  const meta = new Map([
+    [sidAutoCross, { sid: sidAutoCross, agent: "antigravity", state: "wait", lastAt: baseDay.getTime() + 25 * 60e3 }],
+    [sidLinkedCross, { sid: sidLinkedCross, agent: "antigravity", state: "wait", lastAt: baseDay.getTime() + 25 * 60e3 }],
+    [sidYesterdayOnly, { sid: sidYesterdayOnly, agent: "antigravity", state: "wait", lastAt: t0946 - 86400e3 }],
+    [sidSplitToday, { sid: sidSplitToday, agent: "antigravity", state: "wait", lastAt: baseDay.getTime() + 20 * 60e3 }],
+  ]);
+  const p = {
+    settings: cfg,
+    jobs: {},
+    app: {
+      vault: {
+        getAbstractFileByPath: (path) => (Object.hasOwn(files, path) ? { path, extension: "md" } : null),
+        read: async (f) => files[f.path],
+        process: async (f, fn) => { files[f.path] = fn(files[f.path]); },
+      },
+      workspace: { iterateAllLeaves() {} },
+      plugins: { plugins: {} },
+    },
+    usage: { summary: (d) => summaryMap[d] || { list: [] }, meta, archived: new Set(), archivedClaude: new Set() },
+    saveSettings: async () => {},
+    refreshUI() {},
+    scanNow: async () => {},
+  };
+  const js = new JournalSync(p);
+  files[`日记/${yesterday}.md`] = js.transformNoteText(files[`日记/${yesterday}.md`], new Map(), { isJournal: false, noteDay: yesterday }).next;
+  check("JournalSync keeps 22:48 origin start and writes ⏱ on TOREVIEW under showTimeRange=true (auto)",
+    files[`日记/${yesterday}.md`].includes("- TOREVIEW 🤖 22:48-00:25 **跨午夜自动** ^agy-cm1")
+    && files[`日记/${yesterday}.md`].includes("\t- ⏱ 22:48–00:25 · 共 1h36m"),
+    files[`日记/${yesterday}.md`]);
+  check("JournalSync keeps 22:52 origin start and writes ⏱ on TOREVIEW under showTimeRange=true (linked)",
+    files[`日记/${yesterday}.md`].includes("- TOREVIEW 🤖 22:52-00:25 **跨午夜手绑** ^agy-cm2")
+    && files[`日记/${yesterday}.md`].includes("\t- ⏱ 22:52–00:25 · 共 1h33m"),
+    files[`日记/${yesterday}.md`]);
+  check("JournalSync recovers yesterday-only session segments instead of keeping stale 09:41-09:41",
+    files[`日记/${yesterday}.md`].includes("- TOREVIEW 🤖 09:42-09:47 **昨日已停** ^agy-cm3"),
+    files[`日记/${yesterday}.md`]);
+  check("JournalSync does not merge split today entry back into yesterday entry",
+    files[`日记/${yesterday}.md`].includes("- TOREVIEW 🤖 23:10-23:50 **已拆分次日** ^agy-cm4"),
+    files[`日记/${yesterday}.md`]);
+
+  // AutoLog second pass on TOREVIEW/NEEDOK must not set false rec.hold, and still ensures ⏱ if JournalSync flipped TOREVIEW first
+  const sidRace = "race-toreview-1";
+  const racePlugin = fakePlugin(
+    "---\n## 正在做\n- DOING 🤖 10:00-10:10 **竞态条** ^agy-race1\n---\n",
+    [{ sid: sidRace, agent: "antigravity", min: 15, segs: [[600, 615]], out: 100, fresh: 50 }],
+    { [sidRace]: { sid: sidRace, agent: "antigravity", state: "wait", lastAt: baseDay.getTime() + 10 * 3600e3 + 15 * 60e3 } },
+    { dayCutoff: 0, recordRules: { showTimeRange: true }, autoLogState: { [today]: { [sidRace]: { key: "🤖 **竞态条**", label: "🤖 **竞态条**", blockId: "agy-race1", agent: "antigravity", status: "doing" } } } },
+  );
+  // First JournalSync flips DOING -> TOREVIEW and writes ⏱
+  const raceJs = new JournalSync(racePlugin);
+  racePlugin.journal = raceJs.keywords(racePlugin.journal, null, { noteDay: today });
+  // Simulate an existing TOREVIEW line missing its ⏱ before AutoLog sees doneHint
+  racePlugin.journal = racePlugin.journal.replace(/\n\t- ⏱[^\n]*/, "");
+  racePlugin.settings.autoLogState[today][sidRace].doneHint = true;
+  const raceAl = new AutoLog(racePlugin);
+  raceAl.nowMin = () => 700;
+  await raceAl.run();
+  check("AutoLog writes ⏱ even when JournalSync already flipped line to TOREVIEW, and sets no false hold on next pass",
+    racePlugin.journal.includes("- TOREVIEW 🤖 10:00-10:15 **竞态条**")
+    && racePlugin.journal.includes("\t- ⏱ 10:00–10:15 · 共 15m"),
+    racePlugin.journal);
+  await raceAl.run();
+  const raceRec = racePlugin.settings.autoLogState[today][sidRace];
+  check("AutoLog second pass on TOREVIEW keeps autoKw without false user-edit hold",
+    raceRec.autoKw === "TOREVIEW" && !raceRec.hold,
+    raceRec);
+
+  // archivePastDays merges yesterday + shifted today segments into yesterday DONE & ⏱
+  p.usage.archived.add(sidAutoCross);
+  const archAl = new AutoLog(p);
+  const archived = await archAl.archivePast(p.usage.archived, today);
+  check("archivePastDays merges cross-midnight segments into yesterday DONE and ⏱",
+    archived.length > 0
+    && files[`日记/${yesterday}.md`].includes("- DONE 🤖 22:48-00:25 **跨午夜自动**")
+    && files[`日记/${yesterday}.md`].includes("\t- ⏱ 22:48–00:25 · 共 1h36m"),
+    { archived, y: files[`日记/${yesterday}.md`] });
+}
 assert.equal(fail, 0, `${fail} AutoLog check(s) failed`);
 });

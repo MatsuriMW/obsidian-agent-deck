@@ -6,7 +6,7 @@
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。
 - **锁外等待模型 + 局部扫描**：LLM 调用必须在按文件写锁（[`src/note-updates.js`](../../src/note-updates.js)）外执行，返回后校验笔记变更并避开 IME 组字；长日志仅查受影响行与块尾偏移，避免 O(N²) 全篇重扫。
-- **控制消息、标题保护与缓存同步**：Codex `send_user_message_question_reply` 与 DSH 系统注入统一由 `src/prompt-text.js` 剥离/提取；`autoLogState.key` 带 `**...**`，跨插件对齐去重须剥粗规范化；保留用户改过的 AI 标题跳过空格压缩与时间前缀剥离，改动解析规则须递增 `USAGE_CACHE_VERSION`。
+- **控制消息、标题保护与缓存同步**：Codex `send_user_message_question_reply` 与 DSH 系统注入统一由 `src/prompt-text.js` 剥离/提取；Antigravity 服务重启通知后无工具闲置应答须忽略（`pendingServerRestart` 随缓存 `psr` 持久化）；`sessionRecordSpan` 取 `Math.max(meta.lastAt, roundLastAt)`，`JournalSync` 按 `originDay` 取段防跨午夜丢起点；`autoLogState.key` 带 `**...**`，跨插件对齐去重须剥粗规范化；保留用户改过的 AI 标题跳过空格压缩与时间前缀剥离，改动解析规则须递增 `USAGE_CACHE_VERSION`。
 - **子进程排水与 ACP 权限**：Claude `stdout` / `AcpRunner` 必须在 `close`（而非 `exit`）后刷新尾行缓存；`extractAcpText` 兼容文本块数组与 `\uFEFF`；ACP 进程未返结果即退出（含 code 0）按失败处理，`finished` 阶段不阻断清理；`allModels()` 必须统一遍历 `settings.delegate` 收集 `availableModels`。
 - **客户端进程与隔离边界**：
   - macOS GUI 进程默认 `PATH` 精简（`/usr/bin:/bin`）且不含终端代理：`cleanEnv()` 经 `scutil --proxy`（60s 缓存）/ Windows `parseWindowsRegProxy` 补代理与 `NO_PROXY`；`mcp-clients.js` `resolveNodeBinary()` 依次探测 `node(.exe)`、`PATH`、nvm/volta/fnm/homebrew 与 `ELECTRON_RUN_AS_NODE=1`。

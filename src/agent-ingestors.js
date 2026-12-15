@@ -611,6 +611,7 @@ const AGY_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const AGY_GEMINI_INTERNAL_RE = /\/\.gemini(?:\/|$)/i;
 const AGY_MENTION_PATH_RE = /@\[((?:[A-Za-z]:(?:\\|\/(?!\/))|\/)[^\]]+)\]/g;
 const AGY_INLINE_PATH_RE = /(?:^|[\s([{"'「（`])((?:\/Users\/|\/home\/|[A-Za-z]:(?:\\|\/(?!\/)))[^\s`"'<>)\]）}」】，。；：！？]+)/g;
+const AGY_SERVER_RESTART_RE = /\[Message\][^\n]*?\bsender=system\b[^\n]*?content=\[Notice\][^\n]*?stopped due to server restart\b/i;
 
 function isIgnoredAntigravityPath(p) {
   return !p || AGY_URI_SCHEME_RE.test(p) || AGY_GEMINI_INTERNAL_RE.test(p.replace(/\\/g, "/"));
@@ -641,8 +642,9 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
   const sid = fc.sid;
   if (fc.firstStepIndex == null && typeof d.step_index === "number") fc.firstStepIndex = d.step_index;
   if (d.type === "SYSTEM_MESSAGE") {
+    const content = String(d.content || "");
     if (d.step_index === 0 || (d.step_index == null && !fc.seenUserInput)) {
-      const mSender = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(String(d.content || ""));
+      const mSender = /\[Message\][^\n]*?\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(content);
       if (mSender && mSender[1] !== sid) {
         fc.parentSid = mSender[1];
         fc.isSubagent = true;
@@ -654,6 +656,12 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
         }
       }
     }
+    if (AGY_SERVER_RESTART_RE.test(content)) {
+      const prevState = fc.live?.state || usage.meta.get(sid)?.state || (fc._staleRun ? "run" : "");
+      if (prevState !== "run") fc.pendingServerRestart = true;
+    } else if (fc.pendingServerRestart) {
+      fc.pendingServerRestart = false;
+    }
     return;
   }
   if (d.type === "GENERIC") {
@@ -662,8 +670,21 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     return;
   }
   const ms = Date.parse(d.created_at);
-  if (!ms || usage.stale("antigravity", ms)) return;
+  if (!ms) return;
+  if (usage.stale("antigravity", ms)) {
+    if (d.type === "USER_INPUT") {
+      fc.pendingServerRestart = false;
+      fc._staleRun = true;
+    } else if (d.type === "PLANNER_RESPONSE" || d.status === "ERROR") {
+      fc.pendingServerRestart = false;
+      const tools = d.type === "PLANNER_RESPONSE" && Array.isArray(d.tool_calls) ? d.tool_calls : [];
+      fc._staleRun = Boolean(d.type === "PLANNER_RESPONSE" && (tools.length > 0 || d.status === "RUNNING"));
+    }
+    return;
+  }
+  fc._staleRun = false;
   if (d.type === "USER_INPUT") {
+    fc.pendingServerRestart = false;
     fc.seenUserInput = true;
     const raw = String(d.content || "");
     const mMod = /Model Selection` from `[^`]*` to `([^`]+)`/.exec(raw);
@@ -699,6 +720,11 @@ export function ingestAntigravityLine(ctx, line, fc, touched) {
     return;
   }
   if (d.type !== "PLANNER_RESPONSE" && d.status !== "ERROR") return;
+  if (fc.pendingServerRestart) {
+    fc.pendingServerRestart = false;
+    const tools = d.type === "PLANNER_RESPONSE" && Array.isArray(d.tool_calls) ? d.tool_calls : [];
+    if (d.type === "PLANNER_RESPONSE" && !tools.length && d.status !== "ERROR" && d.status !== "RUNNING") return;
+  }
   const { key, s } = usage.touchSess(fc, touched, ms, sid, fc.cwd || "~", "antigravity");
   const v = usage.liveOf(fc, sid, ms);
   v.title = usage.titles.get(sid) || v.title;
