@@ -47,6 +47,8 @@ function withTempHome(fn) {
     CODEX_HOME: process.env.CODEX_HOME,
     APPDATA: process.env.APPDATA,
     LOCALAPPDATA: process.env.LOCALAPPDATA,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME,
     CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
   };
   process.env.HOME = tmpHome;
@@ -56,6 +58,9 @@ function withTempHome(fn) {
     process.env.USERPROFILE = tmpHome;
     process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming");
     process.env.LOCALAPPDATA = path.join(tmpHome, "AppData", "Local");
+  } else if (process.platform === "linux") {
+    process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+    process.env.XDG_DATA_HOME = path.join(tmpHome, ".local", "share");
   }
   return Promise.resolve()
     .then(() => fn(tmpHome))
