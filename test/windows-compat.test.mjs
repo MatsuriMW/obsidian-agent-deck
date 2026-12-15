@@ -722,6 +722,38 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
     fallbackSessionPromptTitle("C:\\Users\\Thinkpad\\.workbuddy\\sessions\\abc.jsonl"),
     "abc.jsonl",
   );
+  assert.equal(
+    fallbackSessionPromptTitle("C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂"),
+    "",
+    "rejects encoded Windows path slug in card title fallback",
+  );
+  assert.equal(
+    fallbackSessionPromptTitle("/Users/alice/.claude/projects/-Users-alice-app"),
+    "",
+    "rejects encoded POSIX path slug in card title fallback",
+  );
+  assert.equal(
+    fallbackSessionPromptTitle("/Users/alice/my-proj/12345678-1234-1234-1234-1234567890ab.jsonl"),
+    "",
+    "rejects UUID filename in card title fallback",
+  );
+
+  const { summarizeAutoTitle } = await import("../src/journal-text.js");
+  assert.equal(
+    summarizeAutoTitle("C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂"),
+    "整理会话",
+    "summarizeAutoTitle never falls back to encoded Windows path slug",
+  );
+  assert.equal(
+    summarizeAutoTitle("/Users/alice/.claude/projects/-Users-alice-app"),
+    "整理会话",
+    "summarizeAutoTitle never falls back to encoded POSIX path slug",
+  );
+  assert.equal(
+    summarizeAutoTitle("/Users/alice/my-proj/12345678-1234-1234-1234-1234567890ab"),
+    "整理会话",
+    "summarizeAutoTitle never falls back to UUID directory",
+  );
 });
 
 test("resolveNodeBinary on win32 discovers nvm-windows and fnm node.exe", async () => {

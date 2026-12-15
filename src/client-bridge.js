@@ -8,6 +8,7 @@ import { agentDeckHomeDir, writeAtomicSync } from "./platform.js";
 import { vaultConfigDir, vaultBasePath } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { buildRecentQuestions } from "./recent-questions.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;
 export const PLUGIN_API_VERSION = 1;
@@ -186,6 +187,8 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
   const trackingOn = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() !== false;
   const pinnedSet = new Set(Array.isArray(resolveKernelContext(plugin).host.settings?.menuBarPinnedSids) ? resolveKernelContext(plugin).host.settings.menuBarPinnedSids : []);
   const live = trackingOn && typeof resolveKernelContext(plugin).tracking.liveSessions === "function" ? resolveKernelContext(plugin).tracking.liveSessions({ hours }) : [];
+  const usage = resolveKernelContext(plugin).tracking?.usage || null;
+  const autoTitles = resolveKernelContext(plugin).host.settings?.menuBarAutoTitles || null;
   const runners = resolveKernelContext(plugin).delegation.delegator?.runners instanceof Map
     ? resolveKernelContext(plugin).delegation.delegator.runners
     : (resolveKernelContext(plugin).delegation.runners instanceof Map ? resolveKernelContext(plugin).delegation.runners : null);
@@ -207,7 +210,7 @@ export function buildClientSessions(plugin, { hours = 24 } = {}) {
       path: String(item.path || item.job?.path || ""),
       line: Number.isInteger(item.line) ? item.line : (Number.isInteger(item.job?.line) ? item.job.line : -1),
       agent: String(item.agent || ""),
-      title: String(item.title || item.name || sid || ""),
+      title: resolveSessionDisplayTitle(item, { usage, autoTitles, fallback: item.name || sid || "", max: 120, preferUsage: true }),
       state: rawState,
       liveState: isLiveActive ? rawState : "idle",
       rawState,

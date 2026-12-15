@@ -13,6 +13,7 @@ import { projectNameForSelection, resolveTaskProjectState } from "./project-fold
 import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "./dialog.js";
 import { agentIcon } from "./icons.js";
 import * as J from "./journal.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { mentionOptions, mentionTrigger, taskMention } from "./task-mentions.js";
 import { t } from "./i18n.js";
 import { hasAgentCapability, canContinueSession as canContinueSessionHelper, canDelegateDrop } from "./agent-registry.js";
@@ -123,11 +124,20 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   });
   const before = cm.state.doc.toString(), lines = before.split(/\r?\n/), notePath = view.file.path;
   const agent = data.agent || meta.agent || "claude";
-  const title = data.title || meta.title || (meta.text || "").split(" / ")[0] || sid.slice(0, 8);
+  const usage = resolveKernelContext(plugin).tracking.usage;
+  const autoTitles = plugin.settings?.menuBarAutoTitles;
+  const title = resolveSessionDisplayTitle({ sid, agent, text: meta.text || "", title: data.title || "" }, {
+    usage,
+    meta,
+    autoTitles,
+    fallback: sid.slice(0, 8),
+    max: 120,
+    preferUsage: true,
+  });
   const rules = resolveRecordRules(plugin.settings);
   const project = rules.projectPrefix ? sessionProjectLabel(plugin.settings, {
     assignedProject: meta.assignedProject, cwd: live?.cwd || meta.cwd, remoteHost: live?.remoteHost || meta.remoteHost,
-    agent, title: meta.title || live?.title || title,
+    agent, title: resolveSessionDisplayTitle({ ...meta, ...live, sid }, { usage, meta, autoTitles, fallback: title, max: 120, preferUsage: true }),
   }) : "";
   const autoTitle = J.formatProjectAutoTitle(title, project, rules.titleMax, { wikiLink: rules.projectWikiLink });
   const bound = plugin.settings.taskBindings?.[sid];
@@ -518,7 +528,18 @@ function populateTaskSessionItems(plugin, add, {
   for (const [index, session] of sessions.entries()) {
     const title = `${AGENTS[session.agent]?.name || session.agent} · ${t("会话 {n}", { n: index + 1 })}`;
     if (ctx.delegation.canContinueSession(session, { requireSid: false })) {
-      add((mi) => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => ctx.delegation.openFollowUp(session, { path, line: block.start, blockId, title: session.title || session.name || "" })));
+      add((mi) => mi.setTitle(t("继续对话（追问）· {title}", { title })).setIcon("message-square-plus").setDisabled(!session.sid || activeJob(session)).onClick(() => ctx.delegation.openFollowUp(session, {
+        path,
+        line: block.start,
+        blockId,
+        title: resolveSessionDisplayTitle(session, {
+          usage: ctx.tracking?.usage || null,
+          autoTitles: ctx.host?.settings?.menuBarAutoTitles || null,
+          fallback: session.name || "",
+          max: 80,
+          preferUsage: true,
+        }),
+      })));
     }
     if (!(skipViewSids && session.sid && skipViewSids.has(session.sid))) {
       add((mi) => mi.setTitle(t("查看正文与保存对话 · {title}", { title })).setDisabled(!session.sid).onClick(() => ctx.delegation.openConversation(session)));

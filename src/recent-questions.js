@@ -8,6 +8,7 @@ import { MEMORY_BTW_FEED_FILE, MEMORY_DIR_DEFAULT } from "./memory-store.js";
 import { normalizeMultiline, parseBtwPrompt } from "./prompt-text.js";
 import { redactSecrets } from "./security.js";
 import { sessionProjectName } from "./session-paths.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 const GENERIC_SECRET_RE = /((?:password|passwd|secret|token|api_?key)\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{16,}/gi;
 const BTW_FEED_THROTTLE_MS = 60_000;
@@ -25,11 +26,20 @@ function scrubAndClip(text, maxLen, { singleLine = false } = {}) {
   return normalizeMultiline(out, maxLen);
 }
 
-function resolveParentTitle(usage, parentSid) {
+function resolveParentTitle(usage, parentSid, autoTitles = null) {
   const sid = String(parentSid || "").trim();
   if (!sid || !usage) return "";
   const m = usage.meta?.get?.(sid);
-  const raw = usage.titles?.get?.(sid) || m?.title || String(m?.rounds?.[0]?.ask || "").split(/\r?\n/)[0] || m?.text || "";
+  const firstAsk = String(m?.rounds?.[0]?.ask || "").split(/\r?\n/)[0] || m?.text || "";
+  const metaForTitle = m ? { ...m, ...(firstAsk ? { text: firstAsk } : {}) } : null;
+  const raw = resolveSessionDisplayTitle({ sid, ...(firstAsk ? { text: firstAsk } : {}) }, {
+    usage,
+    meta: metaForTitle,
+    autoTitles,
+    fallbackPrompt: firstAsk,
+    max: 80,
+    preferUsage: true,
+  });
   return scrubAndClip(raw, 80, { singleLine: true });
 }
 
@@ -142,6 +152,7 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
   const usage = tracking?.usage;
   if (!usage?.meta) return [];
 
+  const autoTitles = ctx.host?.settings?.menuBarAutoTitles || null;
   const cutoffHours = Number(ctx.host?.settings?.dayCutoff || 0) || 0;
   const now = Date.now();
   const sinceMs = since > 0 ? Number(since) : bizWindowStartMs(now, days, cutoffHours);
@@ -162,7 +173,7 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
     const client = clientPrefixOf(m.agent);
     const project = resolveProjectLabel(usage, m);
     const parentSid = String(m.sideParentSid || m.parentSid || "");
-    const parentTitle = parentSid ? resolveParentTitle(usage, parentSid) : "";
+    const parentTitle = parentSid ? resolveParentTitle(usage, parentSid, autoTitles) : "";
     let lastUser = null;
 
     for (let i = 0; i < rounds.length; i++) {
@@ -221,7 +232,7 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
         const project = (effMeta ? resolveProjectLabel(usage, effMeta) : "")
           || (parentMeta ? resolveProjectLabel(usage, parentMeta) : "")
           || sessionProjectName(fc.cwd || "");
-        const parentTitle = parentSid ? resolveParentTitle(usage, parentSid) : "";
+        const parentTitle = parentSid ? resolveParentTitle(usage, parentSid, autoTitles) : "";
         const norm = normKey(ask);
         const dedupeKey = `${fc.agent}:${effSid}:${norm}`;
         const parentDedupeKey = parentSid ? `${fc.agent}:${parentSid}:${norm}` : "";
@@ -259,7 +270,7 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
         const parentSid = hItem.sid || "";
         const parentMeta = parentSid ? usage.meta.get(parentSid) : null;
         const project = hItem.project || (parentMeta ? resolveProjectLabel(usage, parentMeta) : "");
-        const parentTitle = parentSid ? resolveParentTitle(usage, parentSid) : "";
+        const parentTitle = parentSid ? resolveParentTitle(usage, parentSid, autoTitles) : "";
         items.push({ ...hItem, parentSid, parentTitle, project });
       }
     }

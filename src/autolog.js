@@ -13,6 +13,7 @@ import { Notice } from "obsidian";
 import { isMarkdownView } from "./host-bridge.js";
 import { getAgentCapability, hasAgentCapability } from "./agent-registry.js";
 import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
 import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
@@ -24,7 +25,11 @@ import {
   ensureOriginAnchor as runEnsureOriginAnchor,
   syncCrossDayRefs as runSyncCrossDayRefs,
   archivePastDays,
+  resolveJournalSyncTitle,
+  syncAutoTaskTitleLine,
 } from "./journal-session-state.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { seedAutoTitleIfAbsent } from "./session-titles.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
@@ -368,7 +373,7 @@ export class AutoLog {
       const segments = String(rawText || "").split(" / ").map((seg) => condenseUserPrompt(seg)).filter(Boolean);
       if (!segments.length) return "";
       const pathOrHexOnly = (s) => {
-        const stripped = s.replace(/@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ").trim();
+        const stripped = s.replace(/@?(?:\/Users\/|~\/|(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/)))(?:[^\s，,。；;）)]|\\ )+/g, " ").trim();
         return !stripped || /^[0-9a-f]{24,}$/i.test(stripped);
       };
       return segments.find((seg) => !pathOrHexOnly(seg)) || segments[0];
@@ -378,11 +383,22 @@ export class AutoLog {
         const meta = this.usage.meta.get(x.sid) || {};
         const proj = this.projectOf(x);
         const promptText = pickFallbackPromptText(x.text || "");
-        const rawLabel = (getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj) ? (promptText || x.title) : (x.title || promptText);
+        const skipProjectTitle = getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj;
+        const rawLabel = resolveSessionDisplayTitle(
+          skipProjectTitle ? { ...x, title: "" } : x,
+          {
+            usage: this.usage,
+            meta,
+            autoTitles: this.cfg?.menuBarAutoTitles,
+            fallbackPrompt: promptText,
+            max: 120,
+            preferUsage: true,
+          },
+        );
         const rules = this.rules();
         const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
         const { kind, result: summary } = fallbackConclusion({ ask: x.text || promptText || "", said: meta.lastText || "", cfg: this.cfg });
-        if (label) out.set(x.sid, { label, proj, summary, kind, matchKey: null, done: false, todos: [], skip: false });
+        if (label) out.set(x.sid, { label, proj, summary, kind, matchKey: null, done: false, todos: [], skip: false, fromLlm: false });
       }
       return out;
     };
@@ -419,6 +435,7 @@ export class AutoLog {
           done: a.done === true,
           todos: (Array.isArray(a.todos) ? a.todos : []).map((t) => safeLabel(t, 50)).filter(Boolean).slice(0, 1),
           skip: !!a.skip || (!label && !m),
+          fromLlm: true,
         });
       }
       this._err = "";
@@ -615,8 +632,13 @@ export class AutoLog {
         await this.syncProjectNoteMirrors(day, file);
       }
       for (const k of Object.keys(this.cfg.autoLogState).sort().slice(0, -14)) delete this.cfg.autoLogState[k];
-      if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState", "autoLogSeen"]);
+      if (report.seededAutoTitle) await this.p.saveSettings?.();
+      else if (typeof this.p.saveRuntimeState === "function") await this.p.saveRuntimeState(["autoLogState", "autoLogSeen"]);
       else await this.p.saveSettings();
+      if (report.seededAutoTitle) {
+        this.p.refreshUI?.();
+        resolveKernelContext(this.p).tracking?.notifySpiral?.();
+      }
       this._layoutWarned = "";
       return report;
     } catch (e) {
@@ -734,6 +756,8 @@ export class AutoLog {
         const work = ((this.cfg.workLog ||= {})[day] ||= {});
         const seen = seenSessions(this.cfg);
         const todayStart = startOfDay(Date.now(), this.cfg);
+        const rules = this.rules();
+        let didSeedAutoTitle = false;
         for (const { x, active, fresh, sinceMs } of [...ask, ...todo.slice(this.batch), ...live]) {
           if (linked.has(x.sid)) continue;
           const a = ans.get(x.sid);
@@ -761,10 +785,40 @@ export class AutoLog {
             if (m && !active && m.state !== "doing" && m.state !== "paused") m = null;
             if (!m && !a.label) { st[x.sid] = { skip: true }; continue; }
             if (m && m.state === "done") justClaimedDone = true;
-            const label = m ? m.body : J.AUTO_MARK + a.label;
+            const effProj = m ? "" : (a.proj || this.projectOf(x));
+            const { title: syncTitle, source: syncSource } = !m ? resolveJournalSyncTitle(this.usage, this.cfg, x.sid) : { title: "", source: "" };
+            let chosenLabel = m ? m.body : a.label;
+            let seededAutoTitle = "";
+            if (!m && syncTitle) {
+              const formattedSync = J.formatProjectAutoTitle(syncTitle, effProj, rules.titleMax, { wikiLink: rules.projectWikiLink });
+              const plainSync = J.formatProjectAutoTitle(syncTitle, "", rules.titleMax);
+              if (formattedSync && (plainSync !== "整理会话" || syncTitle === "整理会话")) {
+                chosenLabel = formattedSync;
+              }
+            } else if (!m && a.fromLlm && a.label) {
+              const escProj = effProj ? effProj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "";
+              const plain = escProj ? a.label.replace(new RegExp(`^(?:\\[\\[)?${escProj}(?:\\]\\])?\\s*->\\s*`), "").trim() : a.label.trim();
+              if (plain && plain !== "整理会话") {
+                if (seedAutoTitleIfAbsent(this.cfg, x.sid, plain)) didSeedAutoTitle = true;
+                seededAutoTitle = plain;
+              }
+            }
+            const label = m ? m.body : J.AUTO_MARK + chosenLabel;
             const seed = sinceMs ? `${x.sid}:${sinceMs}` : x.sid;
             const blockId = (m && m.blockId) || J.makeBlockId(seed, x.agent, a.slug);
-            rec = st[x.sid] = { key: J.workKey(label), label, blockId, created: !m, agent: x.agent, proj: m ? "" : (a.proj || this.projectOf(x)), status: m ? m.state : null, fresh: !m, ...(sinceMs ? { sinceMs } : {}) };
+            rec = st[x.sid] = {
+              key: J.workKey(label),
+              label,
+              blockId,
+              created: !m,
+              agent: x.agent,
+              proj: effProj,
+              status: m ? m.state : null,
+              fresh: !m,
+              ...(!m && syncSource === "client" && syncTitle ? { clientTitle: syncTitle } : {}),
+              ...(!m && (syncSource === "auto" ? syncTitle : seededAutoTitle) ? { autoTitle: syncSource === "auto" ? syncTitle : seededAutoTitle } : {}),
+              ...(sinceMs ? { sinceMs } : {}),
+            };
             if (!m && x.assignedProject) rec.projectAssigned = true;
           }
           rec.min = x.min;
@@ -779,6 +833,22 @@ export class AutoLog {
           if (found) {
             if (found.blockId) rec.blockId = found.blockId;
             rec.key = found.key;
+            if (!rec.fresh && found.state !== "done") {
+              const eol = detectEol(text);
+              const normLines = normalizeEol(text).split("\n");
+              const titleSync = syncAutoTaskTitleLine(normLines[found.line], rec, x.sid, {
+                usage: this.usage,
+                cfg: this.cfg,
+                dayBucket: st,
+                day,
+              });
+              if (titleSync?.changed) {
+                normLines[found.line] = titleSync.line;
+                text = normLines.join(eol);
+                found.key = rec.key;
+                found.body = rec.label;
+              }
+            }
           }
           const cur = found ? found.state : null;
           const manualState = found && J.isManualTaskState(this.cfg, text.split("\n")[found.line], rec.blockId);
@@ -942,6 +1012,7 @@ export class AutoLog {
         }
         for (const [k, segs] of merged) work[k] = segs;
         if (text !== base) report.updated = true;
+        if (didSeedAutoTitle) report.seededAutoTitle = true;
         if (notify && this.cfg.autoLogNotify !== false && day === todayDay) this.digest(digest, idle, file);
       });
       return day !== todayDay || report.error !== t("日记正在被改，这一轮没写");

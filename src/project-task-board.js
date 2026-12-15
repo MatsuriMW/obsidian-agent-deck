@@ -682,11 +682,16 @@ export class ProjectTaskBoardView extends ItemView {
   _buildProfiles(items, pb) {
     const pinnedSet = new Set(pb.pinnedTasks || []);
     const projectName = (!this._lastSnapshot?.project?.isAll && this._lastSnapshot?.project?.name) || "";
+    const ctx = resolveKernelContext(this.plugin);
+    const usage = ctx.tracking.usage;
+    const autoTitles = ctx.host.settings?.menuBarAutoTitles;
     const map = new Map();
     for (const item of items) {
       map.set(item.key, taskAttentionProfile(item, {
         pinnedKeys: pinnedSet,
         projectName,
+        usage,
+        autoTitles,
       }));
     }
     return map;
@@ -725,7 +730,11 @@ export class ProjectTaskBoardView extends ItemView {
       cardMeta: pb.cardMeta?.[task.key] || null,
       viewMode: this._focusKey ? "focus" : this._viewMode,
       altitude: this._effectiveAltitude(task.key),
-      profile: profilesByKey.get(task.key) || taskAttentionProfile(task, { projectName: currentProjectName }),
+      profile: profilesByKey.get(task.key) || taskAttentionProfile(task, {
+        projectName: currentProjectName,
+        usage: resolveKernelContext(this.plugin).tracking.usage,
+        autoTitles: resolveKernelContext(this.plugin).host.settings?.menuBarAutoTitles,
+      }),
       showProjectCrumb: Boolean(this._lastSnapshot?.project?.isAll),
       currentProjectName,
       recordsExpanded: this._isRecordsExpanded(task.key),

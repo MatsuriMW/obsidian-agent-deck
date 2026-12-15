@@ -26,6 +26,7 @@ import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
 import { ensureHistoryScopes, withHistoryAtLeast } from "./history-scope.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 const fsp = fs.promises;
 
@@ -375,7 +376,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       ui._painted = true;
       ui.refreshUI();
     }
-    if (manual || touched.size || externalChanged || cutoffChanged) resolveKernelContext(plugin).tracking.notifySpiral?.();
+    if (manual || touched.size || externalChanged || cutoffChanged || deltaChanged) resolveKernelContext(plugin).tracking.notifySpiral?.();
     if (!manual) resolveKernelContext(plugin).journal.journalSync.run().catch((e) => console.error("[agent-deck] journal sync", e));
     if (!scoped || touched.size > 0) syncBtwFeedToVault(plugin, { force: Boolean(manual) }).catch((e) => console.warn("[agent-deck] btw feed sync:", e?.message || e));
     if (!scoped) {
@@ -734,19 +735,37 @@ export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
   };
   const effectiveCutoff = effectiveDayCutoff(plugin);
   const offsetMin = Math.round(effectiveCutoff * 60);
+  const ctx = resolveKernelContext(plugin);
+  const usage = ctx.tracking.usage;
+  const autoTitles = ctx.host.settings?.menuBarAutoTitles;
+  const alignTitles = (day) => {
+    if (!day || !Array.isArray(day.list) || !day.list.length) return day;
+    const list = day.list.map((row) => {
+      if (!row || typeof row !== "object") return row;
+      const title = resolveSessionDisplayTitle(row, {
+        usage,
+        autoTitles,
+        fallback: row.title || "",
+        max: 120,
+        preferUsage: true,
+      });
+      return title === row.title ? row : { ...row, title };
+    });
+    return { ...day, list };
+  };
   const days = {};
-  for (const [k, raw] of Object.entries(resolveKernelContext(plugin).tracking.store?.days || {})) {
-    if (raw) days[mapKey(k)] = shiftDayForSpiral(projectSpiralActivity(raw), offsetMin);
+  for (const [k, raw] of Object.entries(ctx.tracking.store?.days || {})) {
+    if (raw) days[mapKey(k)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(raw)), offsetMin);
   }
-  const today = dayKey(Date.now(), { ...resolveKernelContext(plugin).host.settings, dayCutoff: effectiveCutoff });
-  const liveToday = resolveKernelContext(plugin).tracking.usage?.summary?.(today);
-  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(projectSpiralActivity(liveToday), offsetMin);
+  const today = dayKey(Date.now(), { ...ctx.host.settings, dayCutoff: effectiveCutoff });
+  const liveToday = usage?.summary?.(today);
+  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(liveToday)), offsetMin);
   return {
     source: "agent-deck",
     agents: agentCatalog(),
-    enabledAgents: AGENT_ORDER.filter((id) => resolveKernelContext(plugin).tracking.agentEnabled(id)),
+    enabledAgents: AGENT_ORDER.filter((id) => ctx.tracking.agentEnabled(id)),
     days,
-    ver: resolveKernelContext(plugin).tracking.store?.summary || SUMMARY_VERSION,
+    ver: ctx.tracking.store?.summary || SUMMARY_VERSION,
   };
 }
 

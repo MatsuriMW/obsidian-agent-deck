@@ -461,19 +461,28 @@ export async function readCodexArchived(usage, { force = false } = {}) {
     usage._codexGlobalSqliteTitles = codexRes.globalTitles instanceof Map ? codexRes.globalTitles : new Map();
     usage.applyCodexTitles();
     const filesBySid = (wbRows.length || agyRes.titles.size) ? buildFilesBySid(usage.files) : null;
+    const agyAnnSids = new Set();
+    for (const [id, title] of agyRes.titles) {
+      if (title) agyAnnSids.add(id);
+    }
+    usage._agyAnnSids = agyAnnSids;
     for (const row of wbArch) if (row?.id) db.add(String(row.id));
     for (const row of wbRows) {
       const id = String(row?.id || "");
       if (!id) continue;
       const cleanTitle = normCodexTitle(row.title).slice(0, 120);
       const isCustom = Number(row.isCustom) === 1 || row.isCustom === "1";
+      const m = usage.meta.get(id);
+      if (!isCustom && usage.customTitles.has(id)) {
+        usage.customTitles.delete(id);
+        if (m) m.customTitle = false;
+      }
       if (cleanTitle) usage.noteClientTitle(id, cleanTitle, { custom: isCustom, filesBySid });
       const cwd = String(row.cwd || "");
       const model = String(row.model || "");
       const groupTitle = String(row.groupTitle || "");
       const status = String(row.status || "");
       usage.wbMeta.set(id, { title: cleanTitle, cwd, model, groupTitle, status });
-      const m = usage.meta.get(id);
       if (m) {
         if (!m.model && model && model !== "auto") m.model = model;
         if (groupTitle && (!m.cwd || /[\\/]WorkBuddy[\\/]\d{4}-\d\d-\d\d/i.test(m.cwd))) m.cwd = groupTitle;

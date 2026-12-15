@@ -423,3 +423,28 @@ test("scripts/lint-arch.mjs checkTestHygiene blocks vm and node:vm imports in te
     "ok.test.mjs": 'import { loadPluginBundle } from "./helpers/load-plugin.mjs"; export { loadPluginBundle };',
   }), []);
 });
+
+test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAutoTitles indexing, missing imports, and duplicate classifiers", () => {
+  const errs = arch.checkSessionTitleBoundary({
+    "view-cards.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
+    "menubar-state.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
+    "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
+    "client-bridge.js": "export const build = (x) => x.title;",
+    "session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
+    "session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
+    "session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
+    "journal-session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
+    "journal-text.js": 'import { isNoisePathBase } from "./session-title-core.js"; export { isNoisePathBase };',
+  });
+  assert.ok(errs.some((e) => e.includes("src/view-cards.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/menubar-state.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
+  assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
+  assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-titles.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-title-core.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-session-state.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-text.js ")), false);
+  assert.equal(errs.length, 6);
+});

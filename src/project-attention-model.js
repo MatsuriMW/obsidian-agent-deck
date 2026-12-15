@@ -1,6 +1,8 @@
 // Pure domain logic for cross-project / cross-Agent attention modeling, ruler bars,
 // view grouping, priority normalization, read-digest staging, and 6-dot pagination.
 
+import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./session-title-core.js";
+
 export const ALL_PROJECTS_ID = "__all__";
 export const MAX_PINNED_ITEMS = 5;
 export const PROJECT_BOARD_UI_VERSION = 2;
@@ -222,7 +224,7 @@ function clipHoverText(text = "", max = 240) {
 }
 
 /** Extract concise non-redundant task context for attention-ruler hover tooltips. */
-export function extractTaskHoverDetail(item = {}, { title = "", projectName = "" } = {}) {
+export function extractTaskHoverDetail(item = {}, { title = "", projectName = "", usage = null, autoTitles = null } = {}) {
   const effectiveProj = String(item?.projectName || projectName || "").trim();
   if (item?.hasPendingQuestion && item?.pendingQuestion) {
     const q = formatDisplaySummary(item.pendingQuestion);
@@ -247,10 +249,11 @@ export function extractTaskHoverDetail(item = {}, { title = "", projectName = ""
     }
     if (picked.length) return clipHoverText(picked.join("\n"), 240);
   }
+  const sessionTitle = resolveSessionDisplayTitle(item?.session, { usage, autoTitles, max: 80 });
   const sessionCandidates = [
-    cleanDisplayTaskTitle(item?.session?.title || "", { projectName: effectiveProj, stripAutoPrefix: true }),
+    cleanDisplayTaskTitle(sessionTitle, { projectName: effectiveProj, stripAutoPrefix: true }),
     formatDisplaySummary(item?.session?.step || ""),
-    formatDisplaySummary(item?.session?.text || ""),
+    formatDisplaySummary(fallbackSessionPromptTitle(item?.session?.text || "", { max: 80 })),
   ];
   for (const cand of sessionCandidates) {
     if (cand && !isRedundantText(cand, title)) return clipHoverText(cand, 240);
@@ -261,7 +264,7 @@ export function extractTaskHoverDetail(item = {}, { title = "", projectName = ""
 /** Compute asymmetric attention ruler bar profile for a task or external session card. */
 export function taskAttentionProfile(
   item = {},
-  { readDigests = {}, deferredKeys = new Set(), pinnedKeys = new Set(), projectName = "" } = {},
+  { readDigests = {}, deferredKeys = new Set(), pinnedKeys = new Set(), projectName = "", usage = null, autoTitles = null } = {},
 ) {
   const upperKw = String(item?.kw || "").toUpperCase();
   const rt = String(item?.runtimeState || "");
@@ -326,18 +329,19 @@ export function taskAttentionProfile(
     hasPendingQuestion: Boolean(item?.hasPendingQuestion),
   });
   const effectiveProjectName = String(item?.projectName || projectName || "").trim();
+  const sessionFallback = resolveSessionDisplayTitle(item?.session, { usage, autoTitles, max: 80 });
   const cleanedTitle = cleanDisplayTaskTitle(item?.title || "", {
     projectName: effectiveProjectName,
     hasPriorityBadge: Boolean(priority?.code),
     stripAutoPrefix: true,
-  }) || formatDisplaySummary(item?.session?.title || item?.session?.text || "") || String(item?.title || "").trim();
+  }) || formatDisplaySummary(sessionFallback) || String(item?.title || "").trim();
   const cleanedParent = cleanDisplayTaskTitle(item?.parentTitle || "", {
     projectName: effectiveProjectName,
     hasPriorityBadge: false,
     stripAutoPrefix: true,
   });
   const parentTitle = cleanedParent && !isRedundantText(cleanedParent, cleanedTitle) ? cleanedParent : "";
-  const detail = extractTaskHoverDetail(item, { title: cleanedTitle, projectName: effectiveProjectName });
+  const detail = extractTaskHoverDetail(item, { title: cleanedTitle, projectName: effectiveProjectName, usage, autoTitles });
 
   return {
     key: item?.key || "",
@@ -413,7 +417,7 @@ export function projectAttentionProfile(folder = {}, detail = {}, { key = "" } =
 }
 
 /** Compute asymmetric attention ruler bar profile for a single Agent session. */
-export function sessionAttentionProfile(session = {}, { key = "" } = {}) {
+export function sessionAttentionProfile(session = {}, { key = "", usage = null, autoTitles = null } = {}) {
   const st = String(session?.state || "");
   const isError = st === "error" || st === "limit";
   const isReview = st === "wait" || st === "needs-approval" || st === "quiet";
@@ -428,7 +432,7 @@ export function sessionAttentionProfile(session = {}, { key = "" } = {}) {
   const colorTone = resolveSemanticColorTone({ runtimeState: st, tone });
   return {
     key: key || `${session?.agent || ""}:${session?.sid || ""}`,
-    title: session?.title || session?.text || session?.step || session?.sid || "",
+    title: resolveSessionDisplayTitle(session, { usage, autoTitles, fallback: session?.sid || "", max: 80 }),
     tone,
     colorTone,
     height,

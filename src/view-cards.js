@@ -6,7 +6,10 @@ import { isPrimaryMod } from "./host-bridge.js";
 import { agentIcon, setLucide, stateIcon } from "./icons.js";
 import { lattice } from "./lattice.js";
 import { t } from "./i18n.js";
+import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./session-title-core.js";
 import { agentDropMeta, workspaceLabel } from "./workflow.js";
+
+export { fallbackSessionPromptTitle };
 import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "./remote-ssh-config.js";
 import { isAmbientSession } from "./staged-queue.js";
 import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "./ui-reactive.js";
@@ -142,8 +145,9 @@ export function updateAgentCard(view, card, id, today, mode = "grid", ctx = null
   if (mode === "list") {
     card.createDiv({ cls: "ad-agentcard__detail", text: t("今天 {n} 个会话 · 追踪中", { n: by?.sessions || 0 }) });
     if (current) {
-      const context = card.createDiv({ cls: "ad-agentcard__context", text: current.title || current.step || workspaceLabel(current.cwd) });
-      context.title = [current.title, current.cwd, current.step].filter(Boolean).join(" · ");
+      const ctxTitle = sessionDisplayTitle(p, current, workspaceLabel(current.cwd));
+      const context = card.createDiv({ cls: "ad-agentcard__context", text: ctxTitle });
+      context.title = [ctxTitle, current.cwd, current.step].filter(Boolean).join(" · ");
     }
     if (showSpark) {
       const trend = card.createDiv({ cls: "ad-agentcard__trend" });
@@ -205,7 +209,7 @@ export function createSessionCard(view, parent, s, compact, depth = 0, { inProje
   card._adOpen = open;
   card.addEventListener("dragstart", (e) => {
     const cur = card._adSession;
-    const curTitle = cur.title || truncate(cur.text || cur.step || "未命名会话", 60);
+    const curTitle = sessionDisplayTitle(p, cur);
     e.dataTransfer.setData(SESSION_MIME, JSON.stringify({ agent: cur.agent, sid: cur.sid, title: curTitle, app: cur.app || "", state: cur.state || "" }));
     e.dataTransfer.setData("text/plain", curTitle);
     e.dataTransfer.effectAllowed = "all";
@@ -258,26 +262,15 @@ export function createSessionCard(view, parent, s, compact, depth = 0, { inProje
   return card;
 }
 
-const SESSION_PATH_TOKEN_RE = /@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g;
-
-export function fallbackSessionPromptTitle(text = "") {
-  const segments = String(text || "").split(" / ").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
-  if (!segments.length) return "";
-  for (const seg of segments) {
-    const cleaned = seg.replace(SESSION_PATH_TOKEN_RE, " ").replace(/\s+/g, " ").trim();
-    if (cleaned && !/^[0-9a-f]{24,}$/i.test(cleaned)) return truncate(cleaned, 60);
-  }
-  for (const seg of segments) {
-    const hit = seg.match(SESSION_PATH_TOKEN_RE)?.[0] || "";
-    const base = hit.replace(/^@/, "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || "";
-    if (base) return truncate(base, 60);
-  }
-  return truncate(segments[0], 60);
-}
-
-function sessionDisplayTitle(p, s) {
-  const cached = !s?.title ? (p?.sessionTitles?.cachedTitle?.(s?.sid) || p?.settings?.menuBarAutoTitles?.[s?.sid]?.title || "") : "";
-  return s?.title || cached || fallbackSessionPromptTitle(s?.text) || truncate(s?.step || "未命名会话", 60);
+export function sessionDisplayTitle(p, s, fallback = t("未命名会话")) {
+  return resolveSessionDisplayTitle(s, {
+    usage: p?.usage,
+    cachedTitle: p?.sessionTitles?.cachedTitle?.(s?.sid) || "",
+    autoTitles: p?.settings?.menuBarAutoTitles,
+    fallback,
+    max: 60,
+    preferUsage: true,
+  });
 }
 
 export function updateSessionCard(view, card, s, compact, depth = 0, { inProjects = false } = {}) {

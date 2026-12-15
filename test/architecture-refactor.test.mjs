@@ -434,14 +434,24 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
 test("Batch 2 regressions: L0 outline/platform unified primitives and disambiguated domain helpers", async () => {
   const O = await import("../src/outline.js");
   const JText = await import("../src/journal-text.js");
+  const SPaths = await import("../src/session-paths.js");
+  const TitleCore = await import("../src/session-title-core.js");
   const P = await import("../src/platform.js");
   const { BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } = await import("../src/constants.js");
   const { PROPOSAL_ONLY_RE } = await import("../src/memory-query-core.js");
   const { findVerbatimQuoteMatch } = await import("../src/dream-parser.js");
   const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const viewCardsBundle = await loadPluginBundle(`
+    export { fallbackSessionPromptTitle } from "./src/view-cards.js";
+    export { fallbackSessionPromptTitle as coreFallback } from "./src/session-title-core.js";
+  `);
 
   assert.equal(O.blockIdOf, JText.blockIdOf, "journal-text must reuse L0 outline blockIdOf");
   assert.equal(O.togglePinMarker, JText.togglePinMarker, "journal-text must reuse L0 outline togglePinMarker");
+  assert.equal(TitleCore.isPlaceholderClientTitle, SPaths.isPlaceholderClientTitle, "session-paths must reuse L0 session-title-core isPlaceholderClientTitle");
+  assert.equal(TitleCore.isNoisePathBase, JText.isNoisePathBase, "journal-text must reuse L0 session-title-core isNoisePathBase");
+  assert.equal(viewCardsBundle.fallbackSessionPromptTitle, viewCardsBundle.coreFallback, "view-cards must reuse L0 session-title-core fallbackSessionPromptTitle");
   assert.equal(O.yamlStr('hello "world"\nline2'), '"hello \\"world\\"\\nline2"');
   assert.equal(O.safeDecodeUri("%E6%97%A5%E8%AE%B0"), "日记");
   assert.equal(O.safeDecodeUri("%ZZ-malformed"), "%ZZ-malformed");

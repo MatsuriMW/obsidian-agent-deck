@@ -13,6 +13,7 @@ import { CHILD_GROUP } from "./journal-child-executions.js";
 import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./platform.js";
 import { projectKey } from "./project-folders.js";
 import { normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "./workflow.js";
 
@@ -447,6 +448,8 @@ export function buildExternalSessionCards({
   sessions = [],
   seenSids = new Set(),
   usageMeta = null,
+  usage = null,
+  autoTitles = null,
   now = Date.now(),
 } = {}) {
   if (!project) return [];
@@ -480,7 +483,14 @@ export function buildExternalSessionCards({
       key: `session:${s.agent || ""}:${s.sid}`,
       kind: "session",
       column,
-      title: s.title || s.text || meta?.title || firstRoundAsk || s.step || t("未命名会话"),
+      title: resolveSessionDisplayTitle(s, {
+        usage,
+        meta,
+        autoTitles,
+        fallbackPrompt: firstRoundAsk,
+        fallback: t("未命名会话"),
+        max: 80,
+      }),
       sourcePath: "",
       line: -1,
       kw: "",

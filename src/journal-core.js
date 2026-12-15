@@ -293,7 +293,7 @@ export function upsertCrossDayRef(text, sid, line, placeFn) {
   return { text: next, changed: next !== text, inserted: next !== text };
 }
 
-function clockHash(line) {
+export function clockHash(line) {
   let hash = 5381;
   for (const char of line.trim()) hash = Math.imul(hash, 33) ^ char.codePointAt(0);
   return (hash >>> 0).toString(16);

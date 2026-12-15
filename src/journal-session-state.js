@@ -5,10 +5,11 @@
 
 import { serializeNote, updateNote } from "./note-updates.js";
 import { getAgentCapability } from "./agent-registry.js";
-import { AGENTS, startOfDay, isDelegatedSession } from "./constants.js";
+import { AGENTS, journalPath, resolveRecordRules, startOfDay, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { CONT_REF_MARKER_RE } from "./outline.js";
-import { projectNameForFolder, resolveRegisteredProjectNote } from "./project-folders.js";
+import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
+import { isPlaceholderClientTitle, resolveNativeClientTitle } from "./session-title-core.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol } from "./platform.js";
@@ -309,4 +310,230 @@ export async function archivePastDays(autoLog, arch, today) {
     }
   }
   return out;
+}
+
+export function resolveSessionClientTitle(usage, sid) {
+  return resolveNativeClientTitle(usage, sid, null, null, { preferUsage: true });
+}
+
+export function resolveJournalSyncTitle(usage, cfg, sid) {
+  const cleanSid = String(sid || "").trim();
+  if (!cleanSid) return { title: "", source: "", custom: false };
+  const native = resolveNativeClientTitle(usage, cleanSid, null, null, { preferUsage: true });
+  if (native.title) return { title: native.title, source: "client", custom: native.custom };
+  const auto = String(cfg?.menuBarAutoTitles?.[cleanSid]?.title || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (auto && !isPlaceholderClientTitle(auto)) return { title: auto, source: "auto", custom: false };
+  return { title: "", source: "", custom: false };
+}
+
+function countBlockSiblings(dayBucket, blockId, sid) {
+  if (!dayBucket || !blockId) return 1;
+  let count = 0;
+  for (const [otherSid, otherRec] of Object.entries(dayBucket)) {
+    if (!otherRec || otherRec.skip || otherRec.gone) continue;
+    if (otherSid === sid || otherRec.blockId === blockId) count++;
+  }
+  return count;
+}
+
+export function syncAutoTaskTitleLine(line, rec, sid, { usage, cfg, dayBucket = null, day = "" } = {}) {
+  if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label) return null;
+  if (countBlockSiblings(dayBucket, rec.blockId, sid) > 1) return null;
+  const task = J.splitTask(line);
+  if (!task || !task.auto || task.cb || task.rawCustomCheckboxLine) return null;
+  if (J.isManualTask(cfg, line) || J.DONE_KWS.includes(task.kw || "")) return null;
+  const parsed = J.kwLine(line);
+  if (!parsed || J.workKey(parsed.body) !== J.workKey(rec.label)) return null;
+  const { title: resolvedTitle, source } = resolveJournalSyncTitle(usage, cfg, sid);
+  if (!resolvedTitle) return null;
+  if (source === "client" && rec.clientTitle === resolvedTitle) return null;
+  if (source === "auto" && (rec.clientTitle || rec.autoTitle === resolvedTitle)) return null;
+
+  const markSynced = () => {
+    if (source === "client") {
+      rec.clientTitle = resolvedTitle;
+      delete rec.autoTitle;
+    } else {
+      rec.autoTitle = resolvedTitle;
+    }
+  };
+
+  const rules = resolveRecordRules(cfg);
+  const rawExisting = task.title;
+  const wasBold = /^\*\*[\s\S]+\*\*$/.test(rawExisting) && !rawExisting.slice(2, -2).includes("**");
+  const unboldExisting = wasBold ? rawExisting.slice(2, -2) : rawExisting;
+  const wikiPrefixMatch = /^(\[\[[^\]\r\n]+\]\])\s*->\s*/.exec(unboldExisting);
+  const meta = usage?.meta?.get?.(sid) || null;
+  const proj = rules.projectPrefix
+    ? (rec.proj || sessionProjectLabel(cfg, {
+      assignedProject: meta?.assignedProject,
+      cwd: meta?.cwd,
+      remoteHost: meta?.remoteHost,
+      agent: rec.agent || meta?.agent,
+      title: resolvedTitle,
+    }))
+    : "";
+
+  let strippedTitle = resolvedTitle;
+  if (proj) {
+    const esc = proj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    strippedTitle = strippedTitle.replace(new RegExp(`^(?:\\[\\[)?${esc}(?:\\]\\])?\\s*->\\s*`), "").trim();
+  }
+  if (wikiPrefixMatch) {
+    const wikiLabel = wikiPrefixMatch[1].slice(2, -2).split("|").pop()?.trim() || "";
+    if (wikiLabel) {
+      const escWiki = wikiLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      strippedTitle = strippedTitle.replace(new RegExp(`^(?:\\[\\[)?${escWiki}(?:\\]\\])?\\s*->\\s*`), "").trim();
+    }
+  }
+  const summaryBody = J.summarizeAutoTitle(strippedTitle, rules.titleMax);
+  if (!summaryBody || (summaryBody === "整理会话" && strippedTitle !== "整理会话")) return null;
+
+  const nextBody = wikiPrefixMatch
+    ? `${wikiPrefixMatch[1]} -> ${summaryBody}`
+    : J.formatProjectAutoTitle(resolvedTitle, proj, rules.titleMax, { wikiLink: rules.projectWikiLink });
+  const formattedTitle = wasBold ? J.boldAutoTitle(nextBody) : nextBody;
+  if (formattedTitle === rawExisting) {
+    markSynced();
+    return { changed: false, stateDirty: true, line };
+  }
+
+  const endBound = task.blockId ? line.lastIndexOf("^" + task.blockId) : line.length;
+  const start = line.lastIndexOf(rawExisting, endBound - 1);
+  if (start < 0) return null;
+  const nextLine = line.slice(0, start) + formattedTitle + line.slice(start + rawExisting.length);
+
+  const oldKey = rec.key;
+  const nextLabel = J.kwLine(nextLine)?.body || rec.label;
+  const nextKey = J.workKey(nextLabel);
+  rec.label = nextLabel;
+  rec.key = nextKey;
+  markSynced();
+  if (proj && !rec.proj) rec.proj = proj;
+  if (day && oldKey && nextKey && oldKey !== nextKey) {
+    const workDay = cfg?.workLog?.[day];
+    if (workDay && Object.hasOwn(workDay, oldKey)) {
+      if (!Object.hasOwn(workDay, nextKey)) workDay[nextKey] = workDay[oldKey];
+      delete workDay[oldKey];
+    }
+  }
+  return { changed: true, stateDirty: true, line: nextLine, title: formattedTitle };
+}
+
+function normalizeCrossDayAlias(rawTitle = "") {
+  const cleanAlias = J.stripInlineTitleMarkup(rawTitle).replace(/\|/g, "·").replace(/[\r\n[\]]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(cleanAlias).slice(0, 48).join("").trim();
+}
+
+export function retitleCrossDayRef(text, sid, newTitle) {
+  const alias = normalizeCrossDayAlias(newTitle);
+  if (!alias) return { text, changed: false };
+  const eol = detectEol(text);
+  const lines = normalizeEol(text).split("\n");
+  const fenced = J.fencedLines(lines);
+  const short = J.shortSessionId(sid);
+  const re = new RegExp(`^(.*?) <!-- ad-cont:${short}:([a-f0-9]+) -->\\s*$`);
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const m = re.exec(lines[i]);
+    if (!m) continue;
+    if (J.clockHash(m[1]) !== m[2] || J.blockIdOf(lines[i]) || J.hasDescendants(lines, i)) {
+      return { text, changed: false };
+    }
+    const nextBody = m[1].replace(/\[\[([^|\]]+)(?:\|[^\]]*)?\]\]/, (_, target) => `[[${target}|${alias}]]`);
+    const nextLine = `${nextBody} <!-- ad-cont:${short}:${J.clockHash(nextBody)} -->`;
+    if (nextLine === lines[i]) return { text, changed: false };
+    lines[i] = nextLine;
+    return { text: lines.join(eol), changed: true };
+  }
+  return { text, changed: false };
+}
+
+export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, todayText, onRetitleToday = null } = {}) {
+  if (!todayFile || !todayText || !CONT_REF_MARKER_RE.test(todayText)) {
+    return { updated: false, stateDirty: false };
+  }
+  const cfg = plugin?.settings;
+  const usage = plugin?.usage;
+  if (!cfg || !usage) return { updated: false, stateDirty: false };
+  const todayLines = normalizeEol(todayText).split("\n");
+  const fenced = J.fencedLines(todayLines);
+  const neededShorts = new Set();
+  const untouchedAliases = new Map();
+  for (let i = 0; i < todayLines.length; i++) {
+    if (fenced.has(i)) continue;
+    const m = /^(.*?) <!-- ad-cont:([A-Za-z0-9_-]+):([a-f0-9]+) -->\s*$/.exec(todayLines[i]);
+    if (!m) continue;
+    neededShorts.add(m[2]);
+    if (J.clockHash(m[1]) !== m[3] || J.blockIdOf(todayLines[i]) || J.hasDescendants(todayLines, i)) continue;
+    const aliasMatch = /\[\[[^|\]]+(?:\|([^\]]*))?\]\]/.exec(m[1]);
+    untouchedAliases.set(m[2], String(aliasMatch?.[1] || "").trim());
+  }
+  if (!neededShorts.size) return { updated: false, stateDirty: false };
+
+  const candidates = [];
+  const updatedOrigins = new Map();
+  const seenShorts = new Set();
+  for (const originDay of Object.keys(cfg.autoLogState || {}).sort()) {
+    if (originDay === todayDay) continue;
+    const dayBucket = cfg.autoLogState[originDay] || {};
+    for (const [sid, rec] of Object.entries(dayBucket)) {
+      if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label) continue;
+      const sh = J.shortSessionId(sid);
+      if (!neededShorts.has(sh) || seenShorts.has(sh)) continue;
+      seenShorts.add(sh);
+      const { title, source } = resolveJournalSyncTitle(usage, cfg, sid);
+      const needsOriginSync = Boolean(
+        title && ((source === "client" && title !== rec.clientTitle) || (source === "auto" && !rec.clientTitle && title !== rec.autoTitle)),
+      );
+      if (needsOriginSync) {
+        candidates.push({ originDay, sid, rec, dayBucket });
+      } else if (untouchedAliases.has(sh)) {
+        const expectedAlias = normalizeCrossDayAlias(rec.label);
+        if (expectedAlias && untouchedAliases.get(sh) !== expectedAlias) {
+          updatedOrigins.set(sid, rec.label);
+        }
+      }
+    }
+  }
+  if (!candidates.length && !updatedOrigins.size) return { updated: false, stateDirty: false };
+
+  let updated = false;
+  let stateDirty = false;
+  for (const { originDay, sid, rec, dayBucket } of candidates) {
+    const originPath = journalPath(plugin.app, cfg, originDay);
+    const originFile = plugin.app?.vault?.getAbstractFileByPath?.(originPath);
+    if (!originFile || originFile.extension !== "md") continue;
+    await updateNote(plugin, originFile.path, (originRaw) => {
+      const found = J.findTask(originRaw, rec.key, rec.blockId || "", sid);
+      if (!found) return originRaw;
+      const eol = detectEol(originRaw);
+      const lines = normalizeEol(originRaw).split("\n");
+      const res = syncAutoTaskTitleLine(lines[found.line], rec, sid, { usage, cfg, dayBucket, day: originDay });
+      if (!res) return originRaw;
+      if (res.stateDirty) stateDirty = true;
+      if (!res.changed) return originRaw;
+      lines[found.line] = res.line;
+      updated = true;
+      updatedOrigins.set(sid, res.title);
+      return lines.join(eol);
+    });
+  }
+  if (updatedOrigins.size > 0) {
+    const applyTodayRetitle = (curToday) => {
+      let nextToday = curToday;
+      for (const [sid, newTitle] of updatedOrigins) {
+        const res = retitleCrossDayRef(nextToday, sid, newTitle);
+        if (res.changed) nextToday = res.text;
+      }
+      if (nextToday !== curToday) updated = true;
+      return nextToday;
+    };
+    if (typeof onRetitleToday === "function") {
+      onRetitleToday(applyTodayRetitle);
+    } else {
+      await updateNote(plugin, todayFile.path, applyTodayRetitle);
+    }
+  }
+  return { updated, stateDirty };
 }

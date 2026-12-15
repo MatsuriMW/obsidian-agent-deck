@@ -18,7 +18,7 @@ import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { isSessionArchived, collectMirroredKeepIds } from "./journal-session-state.js";
+import { isSessionArchived, collectMirroredKeepIds, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
 import {
   formatFinishedKidLines,
   resolveKidState,
@@ -242,7 +242,8 @@ export class JournalSync {
       const bg = bgBySid.get(sid);
       if (!m && !bg) return "";
       const roundsLen = Array.isArray(m?.rounds) ? m.rounds.length : 0;
-      return `${sid}:${m?.state || ""}:${roundsLen}:${m?.lastAt || 0}:${this.archived(sid) ? 1 : 0}:${bg?.state || ""}:${bg?.resultWritten ? 1 : 0}:${deferIds?.has(sid) ? 1 : 0}`;
+      const syncTitle = resolveJournalSyncTitle(this.usage, this.cfg, sid).title;
+      return `${sid}:${m?.state || ""}:${roundsLen}:${m?.lastAt || 0}:${this.archived(sid) ? 1 : 0}:${bg?.state || ""}:${bg?.resultWritten ? 1 : 0}:${deferIds?.has(sid) ? 1 : 0}:${syncTitle}`;
     }).filter(Boolean).join("|");
   }
 
@@ -293,7 +294,11 @@ export class JournalSync {
       const openToday = todayPath ? open.find((v) => v.file.path === todayPath) : null;
       let todayText = openToday ? openToday.editor.cm.state.doc.toString() : "";
       if (!todayText && todayFile) {
-        try { todayText = await this.p.readNote(todayPath); } catch { todayText = ""; }
+        try {
+          todayText = this.p.readNote
+            ? await this.p.readNote(todayPath)
+            : (await this.p.app?.vault?.read?.(todayFile)) || "";
+        } catch { todayText = ""; }
       }
       const keepIds = this.mirroredBlockIds(todayText);
       const visited = new Set();
@@ -312,7 +317,7 @@ export class JournalSync {
       if (todayFile && !visited.has(todayPath)) {
         visited.add(todayPath);
         const taskIds = this.p.taskBlockId && this.cfg.resultBack !== false
-          ? await this.prepareTaskIds(todayText || await this.p.readNote(todayPath)) : new Map();
+          ? await this.prepareTaskIds(todayText || (this.p.readNote ? await this.p.readNote(todayPath) : await this.p.app.vault.read(todayFile))) : new Map();
         await updateNote(this.p, todayPath, text => {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
           const res = this.transformNoteText(text, taskIds, { isJournal: true, keepIds });
@@ -320,6 +325,23 @@ export class JournalSync {
           if (res.next !== text) updated = true;
           return res.next;
         });
+      }
+      const latestTodayText = openToday ? openToday.editor.cm.state.doc.toString() : todayText;
+      if (todayFile && this.cfg.journalAutoWrite !== false && !this._stopped) {
+        const crossRes = await syncCrossDayClientTitles(this.p, {
+          todayDay: dayKeyToday(this.cfg),
+          todayFile,
+          todayText: latestTodayText,
+          ...(openToday ? {
+            onRetitleToday: (transform) => {
+              const cur = openToday.editor.cm.state.doc.toString();
+              const next = transform(cur);
+              if (next !== cur && this.replace(openToday, cur, next)) updated = true;
+            },
+          } : {}),
+        });
+        if (crossRes.updated) updated = true;
+        if (crossRes.stateDirty) stateDirty = true;
       }
       const bgBySid = new Map(Object.values(this.p.jobs || {}).filter((j) => j?.destination === "background" && j.sessionId).map((j) => [j.sessionId, j]));
       const deferIds = this.deferredCleanupIds();
@@ -637,7 +659,7 @@ export class JournalSync {
     const today = dayKeyToday(this.cfg);
     const linked = J.linkMap(text);
     const byLine = new Map();
-    const inspectBucket = (dayBucket, isToday) => {
+    const inspectBucket = (dayBucket, isToday, bucketDay) => {
       if (!dayBucket || typeof dayBucket !== "object") return;
       for (const [sid, rec] of Object.entries(dayBucket)) {
         if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
@@ -653,13 +675,13 @@ export class JournalSync {
           list = [];
           byLine.set(found.line, list);
         }
-        list.push({ sid, rec, found, dayBucket, archived: this.archived(sid), meta: m });
+        list.push({ sid, rec, found, dayBucket, day: bucketDay, archived: this.archived(sid), meta: m });
       }
     };
 
-    inspectBucket(allState[today], true);
+    inspectBucket(allState[today], true, today);
     for (const [d, bucket] of Object.entries(allState)) {
-      if (d !== today) inspectBucket(bucket, false);
+      if (d !== today) inspectBucket(bucket, false, d);
     }
     return byLine;
   }
@@ -698,9 +720,26 @@ export class JournalSync {
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     let changed = false;
     for (const [n, entries] of [...byLine.entries()].sort((a, b) => b[0] - a[0])) {
-      const p = J.splitTask(ls[n]);
+      let p = J.splitTask(ls[n]);
       if (!p || p.cb || !p.kw) continue;
       const curKw = entries[0].found.kw;
+
+      if (!linkedLines.has(n) && entries.length === 1 && !J.DONE_KWS.includes(curKw)) {
+        const titleSync = syncAutoTaskTitleLine(ls[n], entries[0].rec, entries[0].sid, {
+          usage: this.usage,
+          cfg: this.cfg,
+          dayBucket: entries[0].dayBucket,
+          day: entries[0].day,
+        });
+        if (titleSync?.changed) {
+          ls[n] = titleSync.line;
+          p = J.splitTask(ls[n]) || p;
+          changed = true;
+          this._stateDirtyInPass = true;
+        } else if (titleSync?.stateDirty) {
+          this._stateDirtyInPass = true;
+        }
+      }
 
       if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries)) {
         const primary = entries.reduce((latest, e) => (e.meta?.lastAt || 0) > (latest.meta?.lastAt || 0) ? e : latest);

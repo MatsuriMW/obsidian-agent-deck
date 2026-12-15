@@ -298,6 +298,33 @@ test("enrichProjectBoardTasks separates live session state, deduplicates seenSid
   assert.equal(extFallback[0].title, "排查 hover 截断问题");
   assert.equal(extFallback[1].title, "Running unit tests");
   assert.equal(extFallback.some((c) => /antigravity|codex/i.test(c.title)), false);
+
+  const sidAuto = "ffffffff-1111-4222-8333-444444444406";
+  const sidSlug = "99999999-1111-4222-8333-444444444407";
+  const sidRevised = "88888888-1111-4222-8333-444444444408";
+  const unifiedUsage = {
+    titles: new Map([[sidRevised, "客户端修订后的最新名"]]),
+    clientTitles: new Set([sidRevised]),
+    customTitles: new Set(),
+    hasClientTitle: (sid) => sid === sidRevised,
+    meta: new Map([[sidRevised, { title: "客户端修订后的最新名", clientTitle: true }]]),
+  };
+  const extUnified = buildExternalSessionCards({
+    project,
+    sessions: [
+      { sid: sidAuto, agent: "codex", state: "wait", cwd: "/work/alpha", text: "@C:\\Users\\Thinkpad\\Desktop\\tencent-docs-cursor.md 查询文档", lastAt: now - 50 },
+      { sid: sidSlug, agent: "cursor", state: "run", cwd: "/work/alpha", text: "C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂", step: "分析项目结构", lastAt: now - 40 },
+      { sid: sidRevised, agent: "workbuddy", state: "wait", cwd: "/work/alpha", title: "早期旧标题", lastAt: now - 30 },
+    ],
+    seenSids,
+    usageMeta: unifiedUsage.meta,
+    usage: unifiedUsage,
+    autoTitles: { [sidAuto]: { title: "后台模型补齐的标题" }, [sidRevised]: { title: "旧缓存标题" } },
+    now,
+  });
+  assert.equal(extUnified[0].title, "后台模型补齐的标题");
+  assert.equal(extUnified[1].title, "分析项目结构");
+  assert.equal(extUnified[2].title, "客户端修订后的最新名");
 });
 
 test("appendProjectTodoToText inserts under heading when present, supports custom statuses, and binds session links", () => {

@@ -610,7 +610,14 @@ export class ProjectTaskIndex {
       if (isAll) {
         const allSeen = new Set(seenSids);
         for (const p of projects) {
-          const cards = buildExternalSessionCards({ project: p, sessions, seenSids: allSeen, usageMeta });
+          const cards = buildExternalSessionCards({
+            project: p,
+            sessions,
+            seenSids: allSeen,
+            usageMeta,
+            usage: this.ctx.tracking.usage,
+            autoTitles: this.settings?.menuBarAutoTitles,
+          });
           for (const c of cards) {
             if (c.sid) allSeen.add(c.sid);
             externalSessions.push({
@@ -624,7 +631,14 @@ export class ProjectTaskIndex {
           }
         }
       } else {
-        externalSessions = buildExternalSessionCards({ project, sessions, seenSids, usageMeta }).map((c) => ({
+        externalSessions = buildExternalSessionCards({
+          project,
+          sessions,
+          seenSids,
+          usageMeta,
+          usage: this.ctx.tracking.usage,
+          autoTitles: this.settings?.menuBarAutoTitles,
+        }).map((c) => ({
           ...c,
           projectId: project.id,
           projectName: project.name,

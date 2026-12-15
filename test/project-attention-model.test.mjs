@@ -367,4 +367,50 @@ test("taskAttentionProfile cleans project prefixes and extractTaskHoverDetail ca
     }, { title: "修复 hover 信息展示" }),
     "",
   );
+
+  // Unified session-title-core resolution across attention ruler and task hover
+  const revUsage = {
+    titles: new Map([["sid-rev", "修订后新标题"]]),
+    clientTitles: new Set(["sid-rev"]),
+    customTitles: new Set(),
+    hasClientTitle: (sid) => sid === "sid-rev",
+    meta: new Map([["sid-rev", { title: "修订后新标题", clientTitle: true }]]),
+  };
+  assert.equal(
+    sessionAttentionProfile({
+      sid: "sid-rev",
+      agent: "workbuddy",
+      state: "wait",
+      title: "旧标题",
+    }, { usage: revUsage, autoTitles: { "sid-rev": { title: "旧缓存" } } }).title,
+    "修订后新标题",
+  );
+  assert.equal(
+    sessionAttentionProfile({
+      sid: "sid-path",
+      agent: "cursor",
+      state: "run",
+      text: "@C:\\Users\\Thinkpad\\Desktop\\doc.md 排查问题",
+    }).title,
+    "排查问题",
+  );
+  assert.equal(
+    sessionAttentionProfile({
+      sid: "sid-cached",
+      agent: "antigravity",
+      state: "wait",
+      text: "C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂",
+    }, { autoTitles: { "sid-cached": { title: "自动命名标题" } } }).title,
+    "自动命名标题",
+  );
+  assert.equal(
+    extractTaskHoverDetail({
+      session: {
+        sid: "sid-hover",
+        text: "C:\\Users\\Thinkpad\\.cursor\\projects\\c-Users-Thinkpad-2026-售前工厂",
+        step: "正在验证标题一致性",
+      },
+    }, { title: "其他任务", autoTitles: { "sid-hover": { title: "统一悬停标题" } } }),
+    "统一悬停标题",
+  );
 });

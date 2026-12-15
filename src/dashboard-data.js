@@ -2,6 +2,7 @@ import { isDelegatedSession, journalPath } from "./constants.js";
 import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "./analytics.js";
 import { compactStringDigest } from "./platform.js";
 import { parseAuditSummary } from "./security-audit.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 export class DashboardData {
   constructor(plugin) { this.plugin = plugin; this.cache = new Map(); this._trackedPaths = new Set(["Agent Deck/安全审计.md"]); }
@@ -64,7 +65,7 @@ export class DashboardData {
           ...session,
           day: isoDay(day),
           remoteHost: session.remoteHost || meta?.remoteHost || "",
-          title: session.title || meta?.title || "",
+          title: resolveSessionDisplayTitle(session, { usage: p.usage, meta, autoTitles: p.settings?.menuBarAutoTitles, fallback: "", max: 120, preferUsage: true }),
           model: session.model || meta?.model || singleDayModel,
           sources: sources.get(session.sid) || [],
         });

@@ -143,7 +143,7 @@ async function readSummaries(sids, homeDir, cache = null) {
     if (!fs.existsSync(dbPath)) continue;
     const columns = await querySqliteRows(dbPath, "PRAGMA table_info(conversation_summaries)");
     const names = new Set(columns.map((r) => r.name));
-    const extra = ["parent_conversation_id", "nesting_depth"].filter((col) => names.has(col));
+    const extra = ["title", "parent_conversation_id", "nesting_depth"].filter((col) => names.has(col));
     for (const row of await querySqliteRows(dbPath, base + extra.map((col) => ", " + col).join("") + where)) {
       if (!out.has(row.conversation_id)) out.set(row.conversation_id, row);
     }
@@ -204,6 +204,9 @@ export async function readAntigravitySessionContext(usage, { homeDir, touched = 
   const workspaces = new Map();
   for (const [sid, fc] of files) {
     const row = rows.get(sid);
+    if (row?.title && !usage._agyAnnSids?.has(sid) && typeof usage.noteClientTitle === "function") {
+      usage.noteClientTitle(sid, row.title, { fc });
+    }
     const native = row?.parent_conversation_id;
     const parent = (SID_RE.test(native || "") && native !== sid ? native : "") || receipts.get(sid)?.parent || fc.parentSid;
     if (parent && parent !== sid) parents.set(sid, parent);

@@ -5,8 +5,24 @@
 import { cleanUserPrompt } from "./prompt-text.js";
 import { QUOTA_ERROR_RE, detectJournalProviders, runJournalModel } from "./llm.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { isPlaceholderClientTitle } from "./session-title-core.js";
 
 const MAX_CACHED_TITLES = 200;
+
+export function seedAutoTitleIfAbsent(settings, sid, title, now = Date.now()) {
+  const id = String(sid || "").trim();
+  const clean = String(title || "").replace(/\s+/g, " ").trim().slice(0, 64);
+  if (!settings || !id || !clean || isPlaceholderClientTitle(clean)) return false;
+  if (settings.menuBarAutoTitles?.[id]?.title) return false;
+  const map = (settings.menuBarAutoTitles ||= {});
+  map[id] = { title: clean, at: now };
+  const keys = Object.keys(map);
+  if (keys.length > MAX_CACHED_TITLES) {
+    keys.sort((a, b) => (map[a]?.at || 0) - (map[b]?.at || 0));
+    for (const old of keys.slice(0, keys.length - MAX_CACHED_TITLES)) delete map[old];
+  }
+  return true;
+}
 
 export function parseSessionTitleReply(raw) {
   let s = String(raw || "").trim();
@@ -104,16 +120,13 @@ export class SessionTitleManager {
           const raw = await this.model(buildSessionTitlePrompt(s), cfg, { polish: true, automatic: true });
           const title = parseSessionTitleReply(raw);
           if (!title) continue;
-          const map = (resolveKernelContext(this.plugin).host.settings.menuBarAutoTitles ||= {});
-          map[s.sid] = { title, at: Date.now() };
-          const keys = Object.keys(map);
-          if (keys.length > MAX_CACHED_TITLES) {
-            keys.sort((a, b) => (map[a]?.at || 0) - (map[b]?.at || 0));
-            for (const old of keys.slice(0, keys.length - MAX_CACHED_TITLES)) delete map[old];
-          }
-          await resolveKernelContext(this.plugin).host.saveSettings?.();
-          resolveKernelContext(this.plugin).ui.menubar?.update?.(true);
-          resolveKernelContext(this.plugin).ui.refreshUI?.();
+          const ctx = resolveKernelContext(this.plugin);
+          if (!seedAutoTitleIfAbsent(ctx.host.settings, s.sid, title)) continue;
+          await ctx.host.saveSettings?.();
+          ctx.ui.menubar?.update?.(true);
+          ctx.ui.refreshUI?.();
+          ctx.tracking?.notifySpiral?.();
+          ctx.journal?.journalSync?.run?.().catch(() => {});
         } catch (e) {
           const msg = String(e?.message || e);
           if (QUOTA_ERROR_RE.test(msg)) {

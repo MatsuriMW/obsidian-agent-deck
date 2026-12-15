@@ -106,6 +106,7 @@ export const nodeTestBatches = [
     "teleagent-dispatch-linux.test.mjs",
     "drag-delegate.test.mjs",
     "codex-titles.test.mjs",
+    "session-title-alignment.test.mjs",
     "platform-and-bridge.test.mjs",
     "lint-rules.test.mjs",
     "design-lint.test.mjs",

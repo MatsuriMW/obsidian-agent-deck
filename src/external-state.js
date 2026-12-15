@@ -7,6 +7,7 @@ import { parseCrossDayRefLine } from "./outline.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 const AI_IDLE_MIN = 5;
 export const TOK_BLOCK_MAX = 30;
@@ -324,13 +325,24 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
   const tok = session?.tokens ?? job?.tokens ?? ((meta.out || 0) + (meta.fresh || 0));
   const showTokenIcons = shouldShowLineTokenIcons(plugin);
   const agentName = AGENTS[agent]?.name || agent;
+  const ctx = resolveKernelContext(plugin);
+  const resolvedTitle = sid
+    ? resolveSessionDisplayTitle(session || { sid }, {
+      usage: ctx.tracking?.usage || null,
+      meta,
+      autoTitles: ctx.host?.settings?.menuBarAutoTitles || null,
+      fallback: sid.slice(0, 8),
+      max: 80,
+      preferUsage: true,
+    })
+    : "";
   const tipParts = [
     archived ? t("这个会话归档了")
       : manualPct != null ? t("进度来自当前任务行")
       : (todo && todo.total > 0) ? t("进度按会话待办计算")
       : est ? t("进度按预估时长计算")
       : t("会话暂无步骤总数"),
-    sid ? `${agentName} · ${session?.title || meta.title || sid.slice(0, 8)}` : "",
+    sid ? `${agentName} · ${resolvedTitle}` : "",
     tok ? (showTokenIcons ? t("{tok} tok：实心的一个 100 万，空心的一个 10 万", { tok: fmtTok(tok) }) : `${fmtTok(tok)} tok`) : "",
   ].filter(Boolean);
 

@@ -13,6 +13,7 @@ import { t } from "./i18n.js";
 import { cleanUserPrompt } from "./prompt-text.js";
 import { normalizeEol, sanitizeFilename } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 export function conversationMessages(agent, source, transcriptText = "", sid = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;
@@ -174,8 +175,18 @@ function cleanConversationLabel(raw) {
   );
 }
 
-export function conversationTitle(session = {}, messages = []) {
+export function conversationTitle(session = {}, messages = [], { usage = null, autoTitles = null } = {}) {
   const candidates = [];
+  const resolved = resolveSessionDisplayTitle(session, {
+    usage,
+    autoTitles,
+    preferUsage: true,
+    max: 120,
+  });
+  if (resolved && !UUID_LIKE_RE.test(resolved)) {
+    const cleaned = cleanConversationLabel(resolved);
+    if (cleaned) candidates.push(cleaned);
+  }
   for (const raw of [session.title, session.name]) {
     const s = String(raw || "").trim();
     if (s && !UUID_LIKE_RE.test(s)) candidates.push(cleanConversationLabel(s));
@@ -195,8 +206,8 @@ export function conversationTitle(session = {}, messages = []) {
   return `${agent} 对话`;
 }
 
-export function conversationMarkdown(session, messages) {
-  const title = conversationTitle(session, messages).replace(/[\r\n]/g, " ");
+export function conversationMarkdown(session, messages, titleOpts = {}) {
+  const title = conversationTitle(session, messages, titleOpts).replace(/[\r\n]/g, " ");
   const sid = session.sid || session.sessionId;
   const hasTools = session.agent === "cursor" || session.agent === "trae" || messages.some((m) => Array.isArray(m.tools) && m.tools.length);
   const noteLine = hasTools
@@ -211,8 +222,8 @@ export function conversationMarkdown(session, messages) {
   return [`# ${title}`, "", `Agent：${session.agent}`, `会话：${sid}`, "", noteLine, "", ...body].join("\n");
 }
 
-export function conversationPath(session, messages = []) {
-  const title = conversationTitle(session, messages);
+export function conversationPath(session, messages = [], titleOpts = {}) {
+  const title = conversationTitle(session, messages, titleOpts);
   const preCleaned = title.replace(/\.\.+/g, "-").replace(/[\\/:*?"<>|[\]#^]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   const safeTitle = sanitizeFilename(preCleaned, { fallback: "对话", maxLen: 50 }).replace(/-+$/g, "") || "对话";
   const sid = String(session?.sid || session?.sessionId || "unknown");
@@ -222,19 +233,21 @@ export function conversationPath(session, messages = []) {
 }
 
 export async function archiveConversation(plugin, session, { messages: suppliedMessages } = {}) {
-  const active = Object.values(resolveKernelContext(plugin).delegation.jobs).find((j) => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
+  const ctx = resolveKernelContext(plugin);
+  const active = Object.values(ctx.delegation.jobs).find((j) => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));
   if (["starting", "running", "needs-approval"].includes(active?.state)) throw new Error(t("请等当前这一轮结束后再归档"));
   const messages = suppliedMessages || await readConversation(plugin, session);
   if (!messages.length) throw new Error(t("暂未读取到对话正文，请扫描会话后重试"));
-  const vault = resolveKernelContext(plugin).host.app.vault;
-  const title = conversationTitle(session, messages);
-  const notePath = conversationPath(session, messages);
+  const titleOpts = { usage: ctx.tracking?.usage || null, autoTitles: ctx.host?.settings?.menuBarAutoTitles || null };
+  const vault = ctx.host.app.vault;
+  const title = conversationTitle(session, messages, titleOpts);
+  const notePath = conversationPath(session, messages, titleOpts);
   for (const folder of ["Agent Deck", "Agent Deck/Conversations"]) {
     await serializeNote(plugin, folder, async () => {
       if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
     });
   }
-  const body = conversationMarkdown(session, messages);
+  const body = conversationMarkdown(session, messages, titleOpts);
   const hash = (text) => createHash("sha256").update(normalizeEol(text)).digest("hex");
   const content = `<!-- agent-deck-conversation sha256:${hash(body)} -->\n${body}\n<!-- /agent-deck-conversation -->`;
 

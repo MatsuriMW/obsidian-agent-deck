@@ -15,6 +15,7 @@ export const L0_LEAF_FILES = new Set([
   "memory-graph.js",
   "runtime-guard.js",
   "prompt-text.js",
+  "session-title-core.js",
   "sqlite.js",
   "attention.js",
   "fold-actions.js",
@@ -238,6 +239,78 @@ export function checkGrammarMarkerBoundary(filesByRel) {
     if (hit) {
       errors.push(
         `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/outline.js or src/journal-child-executions.js`,
+      );
+    }
+  }
+  return errors;
+}
+
+const ALLOW_AUTO_TITLE_INDEX_FILES = new Set([
+  "session-title-core.js",
+  "session-titles.js",
+  "journal-session-state.js",
+]);
+const SESSION_TITLE_CONSUMER_FILES = new Set([
+  "view-cards.js",
+  "view.js",
+  "menubar-state.js",
+  "project-task-model.js",
+  "project-attention-model.js",
+  "dashboard-data.js",
+  "note-sessions.js",
+  "client-bridge.js",
+  "conversation.js",
+  "external-state.js",
+  "note-delegation.js",
+  "recent-questions.js",
+  "scan-coordinator.js",
+]);
+const DUPLICATE_TITLE_SYMBOLS = new Set([
+  "isPlaceholderClientTitle",
+  "isNoisePathBase",
+  "PLACEHOLDER_CLIENT_TITLES",
+  "NOISE_PATH_BASE_RE",
+]);
+
+export function checkSessionTitleBoundary(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    const norm = rel.replace(/\\/g, "/");
+    const ast = parseModuleAst(code);
+    const deps = new Set(parseStaticImports(code).map((spec) => resolveRelImport(norm, spec)));
+
+    if (SESSION_TITLE_CONSUMER_FILES.has(norm) && !deps.has("session-title-core.js")) {
+      errors.push(
+        `Session title boundary violation: src/${norm} must import resolveSessionDisplayTitle from src/session-title-core.js`,
+      );
+    }
+
+    let autoTitleIndexHit = false;
+    const dupHits = new Set();
+    walkAst(ast, (node) => {
+      if (!ALLOW_AUTO_TITLE_INDEX_FILES.has(norm) && !autoTitleIndexHit && node.type === "MemberExpression" && node.computed) {
+        const inner = node.object?.type === "ChainExpression" ? node.object.expression : node.object;
+        const propName = inner?.type === "MemberExpression"
+          ? (inner.computed ? inner.property?.value : inner.property?.name)
+          : "";
+        if (propName === "menuBarAutoTitles") autoTitleIndexHit = true;
+      }
+      if (norm !== "session-title-core.js") {
+        if (node.type === "FunctionDeclaration" && node.id?.name && DUPLICATE_TITLE_SYMBOLS.has(node.id.name)) {
+          dupHits.add(node.id.name);
+        } else if (node.type === "VariableDeclarator" && node.id?.name && DUPLICATE_TITLE_SYMBOLS.has(node.id.name)) {
+          dupHits.add(node.id.name);
+        }
+      }
+    });
+    if (autoTitleIndexHit) {
+      errors.push(
+        `Session title boundary violation: src/${norm} indexes menuBarAutoTitles[...] directly; route via src/session-title-core.js or src/session-titles.js`,
+      );
+    }
+    for (const sym of [...dupHits].sort()) {
+      errors.push(
+        `Session title boundary violation: src/${norm} duplicates ${sym}; import/re-export from src/session-title-core.js`,
       );
     }
   }
@@ -830,6 +903,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   }
   errors.push(...checkLayerBoundaries(graph));
   errors.push(...checkGrammarMarkerBoundary(filesByRel));
+  errors.push(...checkSessionTitleBoundary(filesByRel));
   errors.push(...checkFileSizes(filesByRel));
   errors.push(...checkStyleEntry(fs.readFileSync(path.join(srcDir, "styles", "index.css"), "utf8")));
   errors.push(...checkSubprocessWindowsHide(filesByRel));

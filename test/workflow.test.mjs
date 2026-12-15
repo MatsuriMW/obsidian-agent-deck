@@ -22,4 +22,6 @@ console.log('PASS destinations expose real capabilities and honest lifecycle sta
 
 assert.equal(workspaceLabel('/Users/me/claude/agent-deck'),'agent-deck');
 assert.equal(workspaceLabel('/Documents/Codex/1-5031567a-cc11-4b71-a9ec-8a290ee39dc9'),'会话工作区');
+assert.equal(workspaceLabel('C:\\Users\\Thinkpad\\WorkBuddy\\2026-12-15-20-27-03'),'会话工作区');
+assert.equal(workspaceLabel('C:\\Users\\Thinkpad\\2026-售前工厂'),'2026-售前工厂');
 });

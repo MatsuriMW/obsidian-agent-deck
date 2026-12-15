@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.6
+
+- **全链路统一会话标题解析层（`src/session-title-core.js`、`scripts/lint-arch.mjs`）**：抽离零内部依赖的 L0 模块 `src/session-title-core.js` 作为唯一标题真源（`resolveSessionDisplayTitle`、`resolveNativeClientTitle`、`fallbackSessionPromptTitle`、`isPlaceholderClientTitle`、`isNoisePathBase`），贯穿侧栏卡片、macOS 菜单栏、项目任务看板与注意力刻度尺、Dashboard 回顾、对话弹窗与归档标题、编辑器行内提示、`clientBridge`、螺旋日程（Nautilus Spiral）快照、`AutoLog` 与 `JournalSync`；具体项目看板内继续剥离冗余项目前缀，外部保留一致标题；同步修复标题路径清洗正则对 `https://` URL 协议的误剥离，并新增 `checkSessionTitleBoundary` AST 守卫防止消费端回退分散判定。
+- **多客户端改名实时跨视图与跨天日记同步（`src/{readers,journal-session-state,journal-core,autolog,sync,scan-coordinator,session-titles,aux-session-meta,adapters/antigravity-workspace,workflow}.js`、`esbuild.config.mjs`、`test/session-title-alignment.test.mjs`）**：`noteClientTitle` 在仅改名无新对话时主动标脏并标记受影响日期，经 `JournalSync`（含已打开编辑器与跨天 `ad-cont:` 续聊锚点及前一日原点行）与 `SessionTitleManager`（回填 AutoLog/自研标题并唤醒螺旋日程刷新）实时同步，同时严格保留人工改名、`DONE` 已完成项、多会话合并任务、`created: false` 绑定任务及手动编辑的跨天续聊行；补充 Antigravity `conversation_summaries.db` 标题兜底、WorkBuddy 纯日期临时工作区标签遮罩（`会话工作区`）及清空 `custom_title` 时的标题回退，并在内嵌 `scan-worker` 构建产物启用标识符压缩，配全套多客户端端到端回归测试。
+
 ## 1.26.5
 
 - **平板/移动端「阅读与轻管理伴生模式」（`manifest.json`、`scripts/esbuild-mobile-shims.mjs`、`src/{host-bridge,plugin-diagnostics,editor,view*,settings/*}.js`、`src/styles/*`、`README*.md`、`docs/wiki/*`）**：开启 `isDesktopOnly: false`，通过零 Node 构建垫片、触控状态菜单、WebView 外链/剪贴板与库内导出诊断兼容支持 iPadOS / Android 平板日常阅读与轻管理（日记折叠、状态切换、看板、记忆浏览、`todo4AI`）；明确本地会话扫描与 CLI/ACP 派发留在桌面端，不做全机型移动端适配承诺。

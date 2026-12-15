@@ -17,6 +17,7 @@ import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project
 import { parseLinkLine } from "./menubar-state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 export { resolveThreadBlockLine, owningSessionTask } from "./delegation-payload.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）
@@ -182,7 +183,18 @@ export function pillTitle(plugin, info) {
   if (job) { parts.push(`${AGENTS[job.agent]?.name || job.agent} · ${job.name}`); if (job.step) parts.push(job.step); if (job.error) parts.push(job.error); }
   const prog = resolveKernelContext(plugin).delegation.sessionProgressText(s, job);
   if (prog) parts.push(t("进度：{progress}", { progress: prog }));
-  if (s) { parts.push(s.title || s.step || t("未命名会话")); if (s.tokens) parts.push(`${fmtTok(s.tokens)} tok`); }
+  if (s) {
+    const ctx = resolveKernelContext(plugin);
+    const title = resolveSessionDisplayTitle(s, {
+      usage: ctx.tracking.usage,
+      cachedTitle: ctx.tracking.sessionTitles?.cachedTitle?.(s?.sid) || "",
+      autoTitles: ctx.host.settings?.menuBarAutoTitles,
+      fallback: t("未命名会话"),
+      max: 60,
+    });
+    parts.push(title);
+    if (s.tokens) parts.push(`${fmtTok(s.tokens)} tok`);
+  }
   return parts.filter(Boolean).join("\n");
 }
 

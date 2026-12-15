@@ -29,6 +29,10 @@
 
 ## 近期交付基线
 
+### 1.26.6 · 会话标题全链路统一与多客户端改名实时同步（2026-12-15）
+
+- **实机验收与交付范围**：完成 L0 统一标题层（`src/session-title-core.js`）与 `lint-arch` `checkSessionTitleBoundary` 边界守卫落地；通过本机 2,773 条真实多客户端会话（`claude`/`codex`/`workbuddy`/`antigravity`/`cursor`）只读一致性扫描、隔离沙盒内构建产物压缩版 `ScanWorkerClient` 驱动的 Antigravity / Codex / WorkBuddy 改名与跨天续聊联动实测、macOS Obsidian 1.15.1（`demo-vault`）+ Nautilus Spiral 实机联调（29 条当日真实会话零漂移、`JournalSync` 跨天同步验证及 `dev:errors` 零报错），以及 161 组自动化测试、`eslint`/`lint-arch`、`eval` 与 `check:deploy` 门禁。
+
 ### 1.26.5 · 平板伴生模式、完成清理 10 分钟缓冲期与 Windows Grok Build 追踪加固（2026-12-15）
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证运行中的 `Grok Build` `3.33.34` 全链路追踪（Hook v4 捕获 `sessionStart`/`beforeSubmitPrompt`/`afterAgentThought`/`afterAgentResponse`/`stop`、`readCursorDbMeta` 解析真实标题与路径、`scanNow` 入库汇总及归档后即时同步 `archived: true`、`dev:errors` 零报错）、`dev:mobile` 伴生模式 5 页设置与 6 视图实测，以及全套 160 组自动化测试与构建门禁；Windows 实机 Grok Build 活体事件采集与物理 iPad/安卓平板真机待测。
@@ -36,10 +40,6 @@
 ### 1.26.4 · 注意力刻度尺悬停信息重构与 Windows 全栈兼容加固（2026-12-15）
 
 - **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证具体项目与「全部项目」任务看板注意力刻度尺悬停提示（隐藏具体项目内冗余项目名、去 Agent 信息、完整多行展示标题与摘要、零控制台报错），完成双进程 SQLite 排他锁无损降级实测与 7 天安全日志回放实测，并通过 GitHub Actions 双端 CI（`windows-latest` + `macos-latest`）全套 159 组测试、离线评测与构建门禁；停止官方维护 Linux 桌面端；Windows 桌面 UI 仍待实机交互验证。
-
-### 1.26.3 · 设置页精简、安全日志回放升级、关于页用户群入口与 SQLite 缓存压缩（2026-12-15）
-
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 5 页设置精简与条件显隐、「隐私与目录隔离 → 前往设置」直达跳转、关于页 10 处外链与「用户群」行、小红书裁切二维码真实悬停与多语言渲染、以及本机 7 天/30 天真实日志安全回放实机测试，并完成已结算用量缓存压缩、SQLite WAL checkpoint / 自动 `VACUUM`、编辑器/视觉细节打磨及中英 Wiki 架构图更新；Windows 与 Outline Journal 桌面交互待测。
 
 ## 当前未测空白（待后续实机验证）
 

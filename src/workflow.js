@@ -94,5 +94,7 @@ export function executionStatus(job) {
 // Generated workspace directory names belong in tooltips, not in session cards.
 export function workspaceLabel(cwd) {
   const name = String(cwd || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || t("工作区");
-  return /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(name) ? t("会话工作区") : name;
+  return /(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|^\d{4}-\d{2}-\d{2}(?:[-_T]\d{2}[-:]\d{2}(?:[-:]\d{2})?)?$)/i.test(name)
+    ? t("会话工作区")
+    : name;
 }

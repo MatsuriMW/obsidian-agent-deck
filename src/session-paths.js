@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { expandHome, normalizeFsPath, osUserDataDir, pathKey, toEpochMs } from "./platform.js";
+import { isPlaceholderClientTitle } from "./session-title-core.js";
 
 const home = () => os.homedir();
 const norm = (p) => expandHome(p, home());
@@ -11,20 +12,6 @@ const CINDY_DIALOGUE_RE = /\/(?:Cindy|CindyGlobal|xdt-maker)\/owners\/[^/]+\/dia
 const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const GEMINI_INTERNAL_RE = /\/\.gemini\/(?:antigravity(?:-cli)?|config|tmp)(?:\/|$)/i;
 const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
-
-const PLACEHOLDER_CLIENT_TITLES = new Set([
-  "new session",
-  "new chat",
-  "new thread",
-  "new agent",
-  "new maker",
-  "side chat",
-  "untitled",
-  "新对话",
-  "未命名会话",
-  "豆包",
-]);
-const PLACEHOLDER_CLIENT_TITLE_RE = /^new (?:session|chat|thread)\s*[-–—]\s*\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/i;
 
 function cleanCwdPrefix(cwd) {
   return normalizeFsPath(cwd, { uncStyle: "posix" });
@@ -187,10 +174,7 @@ export function normCodexTitle(s) {
   return String(s || "").replace(/\s+/g, " ").trim();
 }
 
-export function isPlaceholderClientTitle(title) {
-  const s = normCodexTitle(title).toLowerCase();
-  return !s || PLACEHOLDER_CLIENT_TITLES.has(s) || PLACEHOLDER_CLIENT_TITLE_RE.test(s);
-}
+export { isPlaceholderClientTitle };
 
 export function isPromptMirrorTitle(title, firstUserMessage) {
   const t = normCodexTitle(title);

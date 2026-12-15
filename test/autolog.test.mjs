@@ -7,7 +7,7 @@ export async function resolve(spec, ctx, next) {
   if (spec === "obsidian") return { url: "data:text/javascript,export class Notice{constructor(){}};export class MarkdownView{}", shortCircuit: true };
   return next(spec, ctx);
 }`));
-const { DEFAULTS, deepMerge, dayKeyToday, dayMinute, fmtClock, trackedRounds, startOfDay } = await import("../src/constants.js");
+const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, fmtClock, trackedRounds, startOfDay } = await import("../src/constants.js");
 const { readJournalLayout } = await import("../src/journal-layout.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { resolveCliModel, codexCliArgs } = await import("../src/delegation.js");
@@ -1439,6 +1439,237 @@ for (const wiki of [false, true]) {
     && p.journal.indexOf("### alpha") < p.journal.indexOf("### beta")
     && p.journal.indexOf("较早任务") < p.journal.indexOf("较新任务"),
     p.journal);
+}
+
+{ // Client title revision sync: same-day JournalSync & AutoLog, protections, LLM preservation, legacy catch-up
+  const sidWb = "wb-retitle-1";
+  const sidWiki = "claude-wiki-retitle";
+  const sidLlm = "llm-preserve-1";
+  const sidHand = "hand-edited-1";
+  const sidMatched = "matched-user-1";
+  const sidMergeA = "merge-a-1";
+  const sidMergeB = "merge-b-1";
+  const sidDone = "done-locked-1";
+  const sidLegacy = "legacy-rec-1";
+
+  const todayMs = startOfDay(Date.now(), DEFAULTS) + 600 * 60000;
+  const list = [
+    { sid: sidWb, agent: "workbuddy", min: 12, segs: [[600, 612]], out: 800, title: "了解开源软件许可种类和基本要求" },
+    { sid: sidWiki, agent: "claude", min: 10, segs: [[615, 625]], out: 500, cwd: "/ws/2026-售前工厂", title: "初始标题" },
+    { sid: sidLlm, agent: "codex", min: 8, segs: [[630, 638]], out: 300, title: "初始原生标题" },
+    { sid: sidHand, agent: "claude", min: 8, segs: [[640, 648]], out: 300, title: "旧标题" },
+    { sid: sidMatched, agent: "claude", min: 8, segs: [[650, 658]], out: 300, title: "手写匹配任务" },
+    { sidMergeA, agent: "codex", min: 6, segs: [[660, 666]], out: 200, title: "合并任务A" },
+    { sidMergeB, agent: "codex", min: 6, segs: [[666, 672]], out: 200, title: "合并任务B" },
+    { sid: sidDone, agent: "claude", min: 6, segs: [[675, 681]], out: 200, title: "已完成初稿" },
+    { sidLegacy, agent: "workbuddy", min: 6, segs: [[685, 691]], out: 200, title: "旧记录缺clientTitle" },
+  ];
+  const meta = {
+    [sidWb]: { agent: "workbuddy", state: "wait", lastAt: todayMs, title: "开源软件许可传染性", clientTitle: true, rounds: [{ n: 1, at: todayMs, ask: "开源", said: "完" }] },
+    [sidWiki]: { agent: "claude", cwd: "/ws/2026-售前工厂", state: "run", lastAt: todayMs, title: "知识库安装和使用", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidLlm]: { agent: "codex", state: "wait", lastAt: todayMs, title: "初始原生标题", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidHand]: { agent: "claude", state: "wait", lastAt: todayMs, title: "用户改过不能覆盖", clientTitle: true, customTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidMatched]: { agent: "claude", state: "wait", lastAt: todayMs, title: "新客户端标题不覆盖绑定项", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidMergeA]: { agent: "codex", state: "wait", lastAt: todayMs, title: "合并新标题A", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidMergeB]: { agent: "codex", state: "wait", lastAt: todayMs, title: "合并任务B", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidDone]: { agent: "claude", state: "wait", lastAt: todayMs, title: "已完成新标题", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+    [sidLegacy]: { agent: "workbuddy", state: "wait", lastAt: todayMs, title: "补同步的旧记录新名", clientTitle: true, rounds: [{ n: 1, at: todayMs }] },
+  };
+  const initialJournal = [
+    "- DOING 开源软件研究",
+    "\t- TOREVIEW 🤖 **了解开源软件许可种类和基本要求** ^wb-1",
+    "- DOING 🤖 **[[2026-售前工厂|售前工厂]] -> 初始标题** ^cl-wiki1",
+    "- DOING 🤖 **用户自己改过的标题** ^cl-hand1",
+    "- DOING 手写匹配任务 ^usr-match1",
+    "- DOING 🤖 **合并共享条目** ^cx-merge1",
+    "- DONE 🤖 **已完成初稿** ^cl-done1",
+    "- PAUSED 🤖 **旧记录缺clientTitle** ^wb-leg1",
+  ].join("\n");
+
+  const p = fakePlugin(initialJournal, list, meta, { recordRules: { projectWikiLink: true } });
+  const day = p.day;
+  p.settings.autoLogState = {
+    [day]: {
+      [sidWb]: { key: "🤖 **了解开源软件许可种类和基本要求**", label: "🤖 **了解开源软件许可种类和基本要求**", blockId: "wb-1", agent: "workbuddy", status: "paused", created: true, clientTitle: "了解开源软件许可种类和基本要求" },
+      [sidWiki]: { key: "🤖 **[[2026-售前工厂|售前工厂]] -> 初始标题**", label: "🤖 **[[2026-售前工厂|售前工厂]] -> 初始标题**", blockId: "cl-wiki1", agent: "claude", proj: "2026-售前工厂", status: "doing", created: true, clientTitle: "初始标题" },
+      [sidHand]: { key: "🤖 **旧标题**", label: "🤖 **旧标题**", blockId: "cl-hand1", agent: "claude", status: "paused", created: true, clientTitle: "旧标题" },
+      [sidMatched]: { key: "手写匹配任务", label: "手写匹配任务", blockId: "usr-match1", agent: "claude", status: "doing", created: false, clientTitle: "手写匹配任务" },
+      [sidMergeA]: { key: "🤖 **合并共享条目**", label: "🤖 **合并共享条目**", blockId: "cx-merge1", agent: "codex", status: "doing", created: true, clientTitle: "合并任务A" },
+      [sidMergeB]: { key: "🤖 **合并共享条目**", label: "🤖 **合并共享条目**", blockId: "cx-merge1", agent: "codex", status: "doing", created: true, clientTitle: "合并任务B" },
+      [sidDone]: { key: "🤖 **已完成初稿**", label: "🤖 **已完成初稿**", blockId: "cl-done1", agent: "claude", status: "done", created: true, clientTitle: "已完成初稿" },
+      [sidLegacy]: { key: "🤖 **旧记录缺clientTitle**", label: "🤖 **旧记录缺clientTitle**", blockId: "wb-leg1", agent: "workbuddy", status: "paused", created: true },
+    },
+  };
+  p.settings.workLog = { [day]: { "🤖 **了解开源软件许可种类和基本要求**": [[600, 612]] } };
+  p.usage.titles = new Map(Object.entries(meta).map(([k, v]) => [k, v.title]));
+  p.usage.clientTitles = new Set(Object.keys(meta));
+  p.usage.customTitles = new Set([sidHand]);
+  p.usage.hasClientTitle = (sid) => p.usage.clientTitles.has(sid);
+
+  const js = new JournalSync(p);
+  await js.run({ force: true });
+
+  check("JournalSync retitles indented TOREVIEW WorkBuddy, wiki-linked item, and legacy record while preserving hand-edited/matched/merged/DONE",
+    p.journal.includes("\t- TOREVIEW 🤖 **开源软件许可传染性** ^wb-1")
+    && p.journal.includes("- DOING 🤖 **[[2026-售前工厂|售前工厂]] -> 知识库安装和使用** ^cl-wiki1")
+    && p.journal.includes("- PAUSED 🤖 **补同步的旧记录新名** ^wb-leg1")
+    && p.journal.includes("- TOREVIEW 🤖 **用户自己改过的标题** ^cl-hand1")
+    && p.journal.includes("- TOREVIEW 手写匹配任务 ^usr-match1")
+    && p.journal.includes("- TOREVIEW 🤖 **合并共享条目** ^cx-merge1")
+    && !p.journal.includes("合并新标题A")
+    && !p.journal.includes("用户改过不能覆盖")
+    && p.journal.includes("- DONE 🤖 **已完成初稿** ^cl-done1"),
+    p.journal);
+  check("workLog key migrates cleanly when auto-created line retitles",
+    !Object.hasOwn(p.settings.workLog[day], "🤖 **了解开源软件许可种类和基本要求**")
+    && Array.isArray(p.settings.workLog[day]["🤖 **开源软件许可传染性**"]),
+    p.settings.workLog[day]);
+
+  const journalAfterFirst = p.journal;
+  await js.run({ force: true });
+  check("JournalSync client title sync is idempotent on repeat run",
+    p.journal === journalAfterFirst && p.settings.autoLogState[day][sidLegacy].clientTitle === "补同步的旧记录新名",
+    { journal: p.journal, rec: p.settings.autoLogState[day][sidLegacy] });
+
+  // New session with native clientTitle aligns immediately on creation and updates when clientTitle revises
+  const pLlm = fakePlugin("", [list[2]], { [sidLlm]: meta[sidLlm] });
+  pLlm.usage.titles = new Map([[sidLlm, "初始原生标题"]]);
+  pLlm.usage.clientTitles = new Set([sidLlm]);
+  pLlm.usage.customTitles = new Set();
+  pLlm.usage.hasClientTitle = (sid) => pLlm.usage.clientTitles.has(sid);
+  const alLlm = new AutoLog(pLlm);
+  alLlm.nowMin = () => 642;
+  alLlm.ask = async () => new Map([[sidLlm, { label: "模型总结任务名", slug: "llm-task", summary: "ok", matchKey: null, done: false, todos: [], skip: false, fromLlm: true }]]);
+  await alLlm.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog aligns newly created line with native clientTitle immediately",
+    pLlm.journal.includes("**初始原生标题**") && pLlm.settings.autoLogState[pLlm.day][sidLlm].clientTitle === "初始原生标题",
+    { j: pLlm.journal, rec: pLlm.settings.autoLogState[pLlm.day][sidLlm] });
+
+  pLlm.usage.titles.set(sidLlm, "客户端后来修订的新名字");
+  pLlm.usage.meta.get(sidLlm).title = "客户端后来修订的新名字";
+  await alLlm.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog updates line once clientTitle later revises",
+    pLlm.journal.includes("**客户端后来修订的新名字**") && pLlm.settings.autoLogState[pLlm.day][sidLlm].clientTitle === "客户端后来修订的新名字",
+    pLlm.journal);
+
+  // New session WITHOUT native clientTitle uses LLM summary, seeds menuBarAutoTitles, and upgrades if clientTitle arrives later
+  const sidAuto = "auto-seed-1";
+  const pAuto = fakePlugin("", [{ sid: sidAuto, agent: "antigravity", min: 8, segs: [[630, 638]], out: 300, title: "原始提示词" }], {
+    [sidAuto]: { agent: "antigravity", state: "wait", lastAt: todayMs, title: "原始提示词", rounds: [{ n: 1, at: todayMs }] },
+  });
+  pAuto.usage.titles = new Map();
+  pAuto.usage.clientTitles = new Set();
+  pAuto.usage.customTitles = new Set();
+  pAuto.usage.hasClientTitle = (sid) => pAuto.usage.clientTitles.has(sid);
+  const alAuto = new AutoLog(pAuto);
+  alAuto.nowMin = () => 642;
+  alAuto.ask = async () => new Map([[sidAuto, { label: "模型生成一致标题", slug: "auto-seed", summary: "ok", matchKey: null, done: false, todos: [], skip: false, fromLlm: true }]]);
+  await alAuto.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog seeds menuBarAutoTitles from LLM summary when session has no native clientTitle",
+    pAuto.journal.includes("**模型生成一致标题**")
+    && pAuto.settings.menuBarAutoTitles?.[sidAuto]?.title === "模型生成一致标题"
+    && pAuto.settings.autoLogState[pAuto.day][sidAuto].autoTitle === "模型生成一致标题",
+    { j: pAuto.journal, autoTitles: pAuto.settings.menuBarAutoTitles, rec: pAuto.settings.autoLogState[pAuto.day][sidAuto] });
+
+  pAuto.usage.titles.set(sidAuto, "客户端补齐的新标题");
+  pAuto.usage.clientTitles.add(sidAuto);
+  pAuto.usage.meta.get(sidAuto).title = "客户端补齐的新标题";
+  pAuto.usage.meta.get(sidAuto).clientTitle = true;
+  await alAuto.runOnce({ fallback: true, manual: true, notify: false });
+  check("AutoLog upgrades seeded autoTitle to native clientTitle once client provides one",
+    pAuto.journal.includes("**客户端补齐的新标题**")
+    && pAuto.settings.autoLogState[pAuto.day][sidAuto].clientTitle === "客户端补齐的新标题"
+    && pAuto.settings.autoLogState[pAuto.day][sidAuto].autoTitle === undefined,
+    { j: pAuto.journal, rec: pAuto.settings.autoLogState[pAuto.day][sidAuto] });
+}
+
+{ // Cross-day client title revision updates both origin day line and today's ad-cont alias via JournalSync & AutoLog
+  const cfg = deepMerge(DEFAULTS, { journalFormat: "YYYY_MM_DD", journalFolder: "日记" });
+  const today = dayKeyToday(cfg);
+  const midnight = startOfDay(Date.now(), cfg);
+  const yesterday = dayKey(midnight - 12 * 3600e3, cfg);
+  const sidCrossAuto = "cross-retitle-auto-1";
+  const sidCrossSync = "cross-retitle-sync-1";
+  const sidCrossHand = "cross-retitle-hand-1";
+
+  const files = {
+    [`日记/${yesterday}.md`]: [
+      "- PAUSED 🤖 **旧跨天任务A** ^cl-cr1",
+      "\t- ⏱ 23:10–23:30 · 共 20m · Claude",
+      "- PAUSED 🤖 **旧跨天任务B** ^wb-cr2",
+      "\t- ⏱ 23:35–23:50 · 共 15m · WorkBuddy",
+      "- PAUSED 🤖 **手改续聊原任务** ^cl-cr3",
+      "\t- ⏱ 23:50–23:55 · 共 5m · Claude",
+    ].join("\n") + "\n",
+    [`日记/${today}.md`]: [
+      J.crossDayRefLine({ sid: sidCrossSync, originBase: yesterday, blockId: "wb-cr2", title: "旧跨天任务B", segs: [[30, 45]], agent: "WorkBuddy", rounds: { from: 11, to: 14 } }),
+      "- 📎 续聊 [[" + yesterday + "#^cl-cr3|手改过别动我]] · 手写备注 · Claude <!-- ad-cont:" + J.shortSessionId(sidCrossHand) + ":00000000 -->",
+    ].join("\n") + "\n",
+  };
+  const summaryMap = {
+    [yesterday]: { list: [] },
+    [today]: { list: [{ sid: sidCrossAuto, agent: "claude", min: 15, segs: [[60, 75]], title: "修订后跨天任务A" }] },
+  };
+  const meta = new Map([
+    [sidCrossAuto, { agent: "claude", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 75 * 60000, title: "修订后跨天任务A", clientTitle: true, rounds: [{ n: 10, at: midnight + 65 * 60000 }] }],
+    [sidCrossSync, { agent: "workbuddy", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 45 * 60000, title: "修订后跨天任务B", clientTitle: true, customTitle: true, rounds: [{ n: 14, at: midnight + 45 * 60000 }] }],
+    [sidCrossHand, { agent: "claude", state: "wait", startedAt: midnight - 3600e3, lastAt: midnight + 15 * 60000, title: "修订后任务C", clientTitle: true, rounds: [{ n: 2, at: midnight + 15 * 60000 }] }],
+  ]);
+  cfg.autoLogState = {
+    [yesterday]: {
+      [sidCrossAuto]: { key: "🤖 **旧跨天任务A**", label: "🤖 **旧跨天任务A**", blockId: "cl-cr1", agent: "claude", status: "paused", created: true, clientTitle: "旧跨天任务A" },
+      [sidCrossSync]: { key: "🤖 **旧跨天任务B**", label: "🤖 **旧跨天任务B**", blockId: "wb-cr2", agent: "workbuddy", status: "paused", created: true, clientTitle: "旧跨天任务B" },
+      [sidCrossHand]: { key: "🤖 **手改续聊原任务**", label: "🤖 **手改续聊原任务**", blockId: "cl-cr3", agent: "claude", status: "paused", created: true, clientTitle: "手改续聊原任务" },
+    },
+  };
+  const clientTitles = new Set([sidCrossAuto, sidCrossSync, sidCrossHand]);
+  const customTitles = new Set([sidCrossSync]);
+  const titles = new Map([[sidCrossAuto, "修订后跨天任务A"], [sidCrossSync, "修订后跨天任务B"], [sidCrossHand, "修订后任务C"]]);
+  const p = {
+    settings: cfg,
+    jobs: {},
+    app: {
+      vault: {
+        getAbstractFileByPath: (path) => (Object.hasOwn(files, path) ? { path, extension: "md" } : null),
+        read: async (f) => files[f.path],
+        process: async (f, fn) => { files[f.path] = fn(files[f.path]); },
+      },
+      workspace: { iterateAllLeaves() {} },
+      plugins: { plugins: {} },
+    },
+    usage: {
+      summary: (d) => summaryMap[d] || { list: [] },
+      meta,
+      titles,
+      clientTitles,
+      customTitles,
+      hasClientTitle: (sid) => clientTitles.has(sid),
+      archived: new Set(),
+      archivedClaude: new Set(),
+    },
+    saveSettings: async () => {},
+    refreshUI() {},
+    scanNow: async () => {},
+  };
+
+  // First verify JournalSync.syncNotes updates cross-day origin & today's untouched ad-cont ref while keeping hand-edited ad-cont intact
+  const js = new JournalSync(p);
+  await js.run({ force: true });
+  check("JournalSync syncCrossDayClientTitles updates origin day and today's ad-cont alias while preserving hand-edited ad-cont",
+    files[`日记/${yesterday}.md`].includes("- PAUSED 🤖 **修订后跨天任务B** ^wb-cr2")
+    && files[`日记/${today}.md`].includes(`[[${yesterday}#^wb-cr2|修订后跨天任务B]]`)
+    && files[`日记/${yesterday}.md`].includes("- PAUSED 🤖 **修订后任务C** ^cl-cr3")
+    && files[`日记/${today}.md`].includes(`[[${yesterday}#^cl-cr3|手改过别动我]] · 手写备注`),
+    { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
+
+  // Then verify AutoLog.run updates cross-day active origin & today's ad-cont alias too
+  const al = new AutoLog(p);
+  al.nowMin = () => 90;
+  await al.run();
+  check("AutoLog updates active cross-day origin title and propagates new alias into today's ad-cont ref",
+    files[`日记/${yesterday}.md`].includes("**修订后跨天任务A** ^cl-cr1")
+    && files[`日记/${today}.md`].includes(`[[${yesterday}#^cl-cr1|修订后跨天任务A]]`),
+    { y: files[`日记/${yesterday}.md`], t: files[`日记/${today}.md`] });
 }
 assert.equal(fail, 0, `${fail} AutoLog check(s) failed`);
 });

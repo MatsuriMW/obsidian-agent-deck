@@ -7,6 +7,7 @@ import { setLucide, setBroomIcon } from "./icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
 import { t } from "./i18n.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import {
   createMemoSelector,
   patchClass,
@@ -595,7 +596,7 @@ export class AgentDeckView extends ItemView {
         this._syncEmpty(slots.nowList, !nowItems.length && !ambientActiveList.length, t("现在没有在跑的会话"));
       }
 
-      const ambientSig = `${this.ambientExpanded ? 1 : 0}|${ambientActiveList.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || p.sessionTitles?.cachedTitle?.(s.sid) || p.settings?.menuBarAutoTitles?.[s.sid]?.title || ""}`).join("|")}`;
+      const ambientSig = `${this.ambientExpanded ? 1 : 0}|${ambientActiveList.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${resolveSessionDisplayTitle(s, { usage: p?.usage, cachedTitle: p?.sessionTitles?.cachedTitle?.(s?.sid) || "", autoTitles: p?.settings?.menuBarAutoTitles })}`).join("|")}`;
       if (slots.ambientSlot._adSig !== ambientSig) {
         slots.ambientSlot._adSig = ambientSig;
         slots.ambientSlot.empty();

@@ -4,6 +4,7 @@ import {
   AGENTS, AGENT_ORDER, dayKey, dayKeyToday, fmtMin, fmtTok, timeAgo, truncate, visibleMenuAgents,
 } from "./constants.js";
 import { projectName } from "./session-paths.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { sessionDeepLink, isCliSession, isCodexDesktop } from "./session-launcher.js";
 import { getAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { t } from "./i18n.js";
@@ -60,10 +61,15 @@ export function parseLinkLine(line) {
 }
 
 export function menuBarSessionTitle(plugin, s) {
-  const native = s?.clientTitle ? s.title : (resolveKernelContext(plugin).tracking.usage?.hasClientTitle?.(s?.sid) ? (resolveKernelContext(plugin).tracking.usage.titles.get(s.sid) || s.title) : "");
-  const fallbackModel = resolveKernelContext(plugin).tracking.sessionTitles?.cachedTitle(s?.sid) || resolveKernelContext(plugin).host.settings?.menuBarAutoTitles?.[s?.sid]?.title || "";
-  const raw = native || fallbackModel || s?.title || (s?.text || "").split(" / ")[0] || s?.step || s?.sid || "";
-  return (s?.parentSid ? "↳ " : "") + truncate(String(raw).replace(/\s+/g, " ").trim(), 84);
+  const ctx = resolveKernelContext(plugin);
+  const raw = resolveSessionDisplayTitle(s, {
+    usage: ctx.tracking.usage,
+    cachedTitle: ctx.tracking.sessionTitles?.cachedTitle?.(s?.sid) || "",
+    autoTitles: ctx.host.settings?.menuBarAutoTitles,
+    fallback: s?.sid || "",
+    max: 84,
+  });
+  return (s?.parentSid ? "↳ " : "") + raw;
 }
 
 export function setMenuBarSessionPinned(plugin, sid, pinned = null) {

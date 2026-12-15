@@ -58,7 +58,11 @@ export class ConversationModal extends Modal {
     const subText = sessionSubtitle(this.session);
     if (subText) meta.createSpan({ cls: "ad-conv-sub", text: subText });
 
-    const displayTitle = conversationTitle(this.session) || t("会话正文");
+    const ctx = resolveKernelContext(this.plugin);
+    const displayTitle = conversationTitle(this.session, [], {
+      usage: ctx.tracking?.usage || null,
+      autoTitles: ctx.host?.settings?.menuBarAutoTitles || null,
+    }) || t("会话正文");
     this.titleEl = head.createDiv({ cls: "ad-modalhead__title ad-conv-title", text: displayTitle });
 
     const actions = el.createDiv({ cls: "ad-btnrow ad-conv-actions" });
@@ -128,13 +132,13 @@ export class ConversationModal extends Modal {
     try {
       const messages = await readConversation(this.plugin, this.session, this.cache);
       const btwList = buildSessionBtwList(this.plugin, this.session);
-      if (this.titleEl && messages.length) {
-        const cur = this.titleEl.textContent || "";
-        const generic = `${String(this.session.agent || "Agent").trim()} 对话`;
-        if (!cur || cur === t("会话正文") || cur === generic) {
-          const better = conversationTitle(this.session, messages);
-          if (better) this.titleEl.textContent = better;
-        }
+      if (this.titleEl) {
+        const ctx = resolveKernelContext(this.plugin);
+        const better = conversationTitle(this.session, messages, {
+          usage: ctx.tracking?.usage || null,
+          autoTitles: ctx.host?.settings?.menuBarAutoTitles || null,
+        });
+        if (better && better !== this.titleEl.textContent) this.titleEl.textContent = better;
       }
       const job = Object.values(resolveKernelContext(this.plugin).delegation.jobs).find((j) => j.agent === this.session.agent && j.sessionId === (this.session.sid || this.session.sessionId));
       const liveTail = job?.state === "running" && job.lastText ? (resolveKernelContext(this.plugin).delegation.delegator.runners.get(job.id)?.assistantText || job.lastText) : "";

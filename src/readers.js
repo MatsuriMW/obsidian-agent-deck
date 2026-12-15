@@ -244,6 +244,8 @@ export class AgentUsage {
     this._codexIndexTitles.clear();
     this._codexDbTitles.clear();
     this._agyAnnCache?.clear();
+    this._agyAnnSids?.clear?.();
+    this._agySummaries = null;
     this._sqliteDbStamps?.clear?.();
     this._dbAt = 0;
   }
@@ -472,6 +474,7 @@ export class AgentUsage {
       }
     }
     const floor = since || this.sinceMs();
+    this._scanTouched = touched;
     try {
       if (!skipRemoteSync && listRemoteHosts(this.settings).some((h) => h.enabled)) {
         try {
@@ -581,6 +584,7 @@ export class AgentUsage {
       }
       throw err;
     } finally {
+      this._scanTouched = null;
       this._retainedRemoteHostDays.clear();
     }
   }
@@ -780,11 +784,19 @@ export class AgentUsage {
     const prev = this.titles.get(sid);
     this.titles.set(sid, clean);
     this.clientTitles.add(sid);
+    if (prev !== clean) this.dirty = true;
+    const touched = this._scanTouched instanceof Set ? this._scanTouched : null;
+    const markDays = (f) => {
+      if (touched && f?.days instanceof Map) {
+        for (const day of f.days.keys()) touched.add(day);
+      }
+    };
     if (fc) {
       fc.titles?.set(sid, clean);
       if (fc.live && fc.live.sid === sid) fc.live.title = clean;
       const lv = fc.lives?.get(sid);
       if (lv) lv.title = clean;
+      if (prev !== clean) markDays(fc);
     }
     const m = this.meta.get(sid);
     if (m) {
@@ -796,7 +808,11 @@ export class AgentUsage {
     if (!filesBySid && prev === clean && (!m || (m.title === clean && m.clientTitle))) return;
     const targets = filesBySid ? (filesBySid.get(sid) || []) : this.files.values();
     for (const f of targets) {
-      if (f?.sid === sid || f?.lives?.has?.(sid)) f.titles?.set(sid, clean);
+      const matched = Boolean(f?.sid === sid || f?.lives?.has?.(sid));
+      if (matched) {
+        f.titles?.set(sid, clean);
+        if (prev !== clean) markDays(f);
+      }
       if (f?.live && f.live.sid === sid) f.live.title = clean;
       const lv = f?.lives?.get(sid);
       if (lv) lv.title = clean;

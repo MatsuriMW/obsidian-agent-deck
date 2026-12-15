@@ -12,6 +12,7 @@ import {
   projectName,
   sessionProjectIdentity,
 } from "./session-paths.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
 
 export const AI_IDLE = 5;            // minutes between two events still counted as one working span
 const LIVE_STALE = 90 * 1000; // a running session with no new event for this long reads as quiet
@@ -128,8 +129,14 @@ export function summarizeDay(usage, key) {
     const baseLabel = name || (effRoot ? projectName(effRoot) : s.proj);
     s.label = formatHostProjectLabel(remoteHost, baseLabel, usage.settings);
     if (!effRoot && isScratchCwd(s.cwd)) {
-      const title = String(meta?.title || s.text || "").replace(/\s+/g, " ").trim();
-      if (title) s.label = formatHostProjectLabel(remoteHost, title.slice(0, 24), usage.settings);
+      const title = resolveSessionDisplayTitle({ sid: s.sid, text: s.text }, {
+        usage,
+        meta,
+        autoTitles: usage.settings?.menuBarAutoTitles,
+        max: 24,
+        preferUsage: true,
+      });
+      if (title) s.label = formatHostProjectLabel(remoteHost, title, usage.settings);
     }
     const rootKey = effRoot ? pathKey(effRoot) : "";
     const disambigKey = rootKey ? (remoteHost ? `${remoteHost}:${rootKey}` : rootKey) : "";

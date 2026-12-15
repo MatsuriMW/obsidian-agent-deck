@@ -1,5 +1,5 @@
 // Pure text extraction, title summarization, conclusion heuristics, and progress parsing for journals.
-// Depends only on outline.js and summary-links.js.
+// Depends only on outline.js, summary-links.js, and session-title-core.js.
 
 import {
   BLOCK_ID_RE,
@@ -18,6 +18,7 @@ import {
   togglePinMarker,
 } from "./outline.js";
 import { formatSummaryLinks } from "./summary-links.js";
+import { isNoisePathBase } from "./session-title-core.js";
 
 export {
   BLOCK_ID_RE,
@@ -27,6 +28,7 @@ export {
   RECORD_PROVENANCE_TEST_RE,
   blockIdOf,
   hasPinMarker,
+  isNoisePathBase,
   stripBlockId,
   stripPinMarker,
   togglePinMarker,
@@ -95,7 +97,7 @@ export function summarizeAutoTitle(raw, max = 22) {
   if (clauses.length > 1 && [...clauses[0]].length >= 4) {
     s = clauses[0].replace(/^(?:关于|对于)\s*/, "").trim();
   }
-  if (!s && pathBase) s = `整理 ${pathBase}`;
+  if (!s && pathBase && !isNoisePathBase(pathBase)) s = `整理 ${pathBase}`;
   if (!s) s = "整理会话";
   const chars = [...s];
   return chars.length > max ? chars.slice(0, max).join("").replace(/[，,。；;：:、\s]+$/, "").trim() : s;

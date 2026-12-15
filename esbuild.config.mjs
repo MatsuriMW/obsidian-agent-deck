@@ -122,6 +122,7 @@ function embedScanWorker(build) {
       charset: "utf8",
       minifyWhitespace: true,
       minifySyntax: true,
+      minifyIdentifiers: true,
       legalComments: "none",
       plugins: [{ name: "stub-worker-locales", setup: stubWorkerLocales }],
     });
