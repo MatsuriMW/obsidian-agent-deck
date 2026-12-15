@@ -25,9 +25,14 @@
 
 - **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
-- **统一分层底座与垂直驱动调度**：语法/块号/溯源/分区原语、跨端路径/引号/原子写及版本化配置迁移统一收口于 L0 `src/outline.js`、`src/platform.js` 与 `src/settings-migrations.js`；Agent 差异能力与后台卸载契约（`cancelOnUnload`）统一走 `src/agent-registry.js`；跨天锚点、项目镜像与归档判定统一走 `src/journal-session-state.js`；记忆外部导入解析、任务交接包、记录行操作与 UI 生命周期拆归独立模块（`memory-import-parser.js`、`note-handoff.js`、`note-record-actions.js`、`ui-lifecycle.js`）；SQLite 数据库探测、流式 JSONL/Hook 根目录、6 家非流式整文件/多文件批扫描（`driver.sessionBatch`）与 IDE Hook 生命周期全量由 `src/drivers/index.js` 驱动，架构边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
+- **统一分层底座与垂直驱动调度**：语法/块号/溯源/分区原语、跨端路径/引号/原子写及配置迁移收口于 L0 `src/outline.js`、`src/platform.js`、`src/settings-migrations.js`；Agent 能力与 `cancelOnUnload` 走 `src/agent-registry.js`，跨天锚点与归档判定走 `src/journal-session-state.js`；SQLite、流式根、6 家 `driver.sessionBatch` 与 IDE Hook 均由 `src/drivers/index.js` 调度，边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
+- **UI/CSS 分层收口与属性证明**：UI 分为 `src/ui/` 4 共享原语（`ui-shared`）+ 13 界面子目录（`UI_SUBLAYER_ALLOW` DAG），样式分为 `src/styles/` `base/` + `views/` 1:1 表面隔离（`sidebar*.css` / `review-view.js` 语义对齐），并由 `test/lint-properties-and-proofs.test.mjs`（[`lint-formal-proofs.md`](specs/lint-formal-proofs.md)）提供属性测试与形式化证明（全量 `163` 套）。
 
 ## 近期交付基线
+
+### 1.26.8 · UI/CSS 分层收口、形式化门禁证明、规则同步与 4.2 MiB 预算（2026-12-16）
+
+- **实机验收与交付范围**：完成 `src/ui/`（4 共享原语 + 13 子目录）与 `src/styles/`（1:1 表面隔离、`sidebar*.css` / `review-{view,data}.js` 语义对齐）架构收口；新增 `docs/specs/lint-formal-proofs.md` 与 `test/lint-properties-and-proofs.test.mjs` 定理 A1–A4 / D1–D5 属性证明；同步补全 `AGENTS.md` 硬门禁与子系统路由，并将 `main.js` 部署预算上调至 `4.2 MiB`；全量 `163` 组测试、`lint`、`eval`、`check:deploy`、Swift 检查及 macOS Obsidian 主库热重载通过，Windows 实机界面待测。
 
 ### 1.26.7 · Antigravity 重启幽灵时段过滤、跨日时间追踪加固与属性测试（2026-12-16）
 
@@ -36,10 +41,6 @@
 ### 1.26.6 · 会话标题全链路统一与多客户端改名实时同步（2026-12-15）
 
 - **实机验收与交付范围**：完成 L0 统一标题层（`src/session-title-core.js`）与 `lint-arch` `checkSessionTitleBoundary` 边界守卫落地；通过本机 2,773 条真实多客户端会话（`claude`/`codex`/`workbuddy`/`antigravity`/`cursor`）只读一致性扫描、隔离沙盒内构建产物压缩版 `ScanWorkerClient` 驱动的 Antigravity / Codex / WorkBuddy 改名与跨天续聊联动实测、macOS Obsidian 1.15.1（`demo-vault`）+ Nautilus Spiral 实机联调（29 条当日真实会话零漂移、`JournalSync` 跨天同步验证及 `dev:errors` 零报错），以及 161 组自动化测试、`eslint`/`lint-arch`、`eval` 与 `check:deploy` 门禁。
-
-### 1.26.5 · 平板伴生模式、完成清理 10 分钟缓冲期与 Windows Grok Build 追踪加固（2026-12-15）
-
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证运行中的 `Grok Build` `3.33.34` 全链路追踪（Hook v4 捕获 `sessionStart`/`beforeSubmitPrompt`/`afterAgentThought`/`afterAgentResponse`/`stop`、`readCursorDbMeta` 解析真实标题与路径、`scanNow` 入库汇总及归档后即时同步 `archived: true`、`dev:errors` 零报错）、`dev:mobile` 伴生模式 5 页设置与 6 视图实测，以及全套 160 组自动化测试与构建门禁；Windows 实机 Grok Build 活体事件采集与物理 iPad/安卓平板真机待测。
 
 ## 当前未测空白（待后续实机验证）
 

@@ -393,8 +393,27 @@
   & .ad-dream-hub { display: flex; flex-direction: column; gap: 8px; }
   & .ad-dream-recall { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   & .ad-dream-recall__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  & .ad-dream-recall__check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ad-muted); margin-left: auto; }
   & .ad-dream-recall__list { display: flex; flex-direction: column; gap: 5px; }
   & .ad-dream-recall__item { padding: 6px 8px; border-radius: 6px; background: var(--background-secondary); font-size: 12px; line-height: 1.4; }
+  & .ad-dream-progress {
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+
+    & progress {
+      display: block;
+      width: 100%;
+      margin-top: 8px;
+      accent-color: var(--ad-board-accent, #5e636c);
+    }
+
+    &[hidden],
+    & progress[hidden] {
+      display: none;
+    }
+  }
 }
 
 @container ad-settings (max-width: 520px) {

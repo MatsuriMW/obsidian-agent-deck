@@ -1,6 +1,6 @@
 # 界面语言 / UI language
 
-> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar-ipc.js`、`src/menubar.js`、`src/menubar/*.swift`、`src/host-bridge.js`（`vaultConfigDir`）
+> 基线：**v1.26.7**（2026-12-16）｜ 管辖模块：`src/i18n.js`、`src/locales/`、`src/menubar-state.js`、`src/menubar-ipc.js`、`src/menubar.js`、`src/menubar/*.swift`、`src/host-bridge.js`（`vaultConfigDir`）
 
 默认跟随 Obsidian 自己的界面语言自动切换，也可在「设置 → 关于 → 界面语言」里手动指定并持久化到 `data.json`（`settings.uiLanguage`），更新插件不会重置。
 
@@ -24,7 +24,7 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 - key 必须是字面量，不要拼接、不要用变量。
 - 占位符统一 `{name}`，不要写 `${}`。
 - 文件里如果有局部变量叫 `t`（`for (const t of …)`），要么改名，要么 `import { t as tr }`（CM6 `StateField` 等回调参数亦严禁命名为 `tr`，统一用 `tx`）。
-- `src/locales/zh-TW.js` 的键名必须保持与 `src/` 中 `t("...")` 完全一致的**简体中文**字面量，禁止把 key 本身转成繁体；仅在界面悬浮提示/`aria-label` 等 UI 展示文本（如 `src/record-icons.js` 的 `t("第 {n} 轮", { n })`）走翻译，写入笔记的 Markdown 原文（如 `第N轮：`）保持不变。
+- `src/locales/zh-TW.js` 的键名必须保持与 `src/` 中 `t("...")` 完全一致的**简体中文**字面量，禁止把 key 本身转成繁体；仅在界面悬浮提示/`aria-label` 等 UI 展示文本（如 `src/ui/record-views/record-icons.js` 的 `t("第 {n} 轮", { n })`）走翻译，写入笔记的 Markdown 原文（如 `第N轮：`）保持不变。
 
 ## 英文表
 
@@ -34,8 +34,8 @@ t("共 {n} 个", { n: list.length });              // 占位符用 {name}
 | --- | --- |
 | `main.js` | 命令面板、状态栏、通知 |
 | `view.js` | 主面板、AI 记录显示、归档与归组提示 |
-| `dashboard.js` | 实验回顾 Dashboard |
-| `settings.js` | 设置页五个标签页（`src/settings/{delegate,record,remote-hosts,dream,experimental,about,modals,agents,controls}.js` 共用） |
+| `dashboard.js` | AI 协作回顾（`src/ui/review/review-view.js`） |
+| `settings.js` | 设置页五个标签页（`src/ui/settings/{delegate,record,remote-hosts,dream,experimental,about,modals,agents,controls}.js` 共用） |
 | `dialogs.js` | 委派对话框、对话窗口、任务操作菜单 |
 | `writers.js` | 自动记日记、Dreaming、共享记忆 |
 | `runtime.js` | 读日志、同步、模型调用、Codex 桌面版 |

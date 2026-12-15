@@ -26,7 +26,7 @@ const { AutoLog } = await import("../src/autolog.js");
 const { JournalSync } = await import("../src/sync.js");
 const { spiralUsageSnapshot } = await import("../src/scan-coordinator.js");
 const { resolveSessionDisplayTitle } = await import("../src/session-title-core.js");
-const { sessionDisplayTitle } = await import("../src/view-cards.js");
+const { sessionDisplayTitle } = await import("../src/ui/sidebar/view-cards.js");
 const { menuBarSessionTitle } = await import("../src/menubar-state.js");
 const { buildExternalSessionCards, parseProjectTaskSource } = await import("../src/project-task-model.js");
 const { taskAttentionProfile, sessionAttentionProfile } = await import("../src/project-attention-model.js");
@@ -35,7 +35,7 @@ const { conversationTitle } = await import("../src/conversation.js");
 const { buildLineProgressInfo } = await import("../src/external-state.js");
 const { buildRecentQuestions } = await import("../src/recent-questions.js");
 const { SessionTitleManager } = await import("../src/session-titles.js");
-const { DashboardData } = await import("../src/dashboard-data.js");
+const { DashboardData } = await import("../src/ui/review/review-data.js");
 const { workspaceLabel } = await import("../src/workflow.js");
 const J = await import("../src/journal.js");
 

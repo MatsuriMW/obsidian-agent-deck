@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.26.7**（2026-12-16）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 ## 1. 日记任务行与 AI 记录
 
@@ -22,7 +22,7 @@
   - 后台回答按清理后正文计数：`<= 500` 字直写子块；`> 500` 字写入 `Agent Deck/Answers/` 并在子块写双链（文件不写会话号或追踪注释，保留代码/命令/链接，不另调总结模型；状态存校验值，手改文件不覆盖）。普通会话结论长度默认 `350`（保留用户自定义值），与后台 `500` 字分流独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
-- **AI 结论行格式与图标渲染（`src/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（不带 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知保留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
+- **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
 - **轮次文本不跨轮泄漏（`startRound`）**：`src/agent-ingestors.js` 换轮时清空 `live.lastText`，纯工具调用轮次不沿用上一轮末尾话语。
 - **记录粒度**：简略 / 标准 / 详细（上限 `1000` / `3000` 字），变更仅作用于新开始轮次。
 - **分区标记坏了分级无损自愈（`src/journal-layout.js` `healJournalLayout`）**：校验失败抛 `JOURNAL_LAYOUT_INCOMPLETE`，`organizeJournal`/`JournalOrganizer` 三层处理：① `repairJournalLayout`（非围栏拆行/去重框/补开闭/缺 1 分区按 `## 标题` 包回/`- ---` 还原 `---`）；② `stripJournalLayout` 后若 `hasBoundedJournalFrame` 识别到 `≥2` 个 `---`+`## 标题` 分区则无损重组；③ 仍失败才弹 `JournalMarkerModal`。`settings.journalMarkerIntroShown` 仅控首次说明，「现在整理一次」扫近 14 天可愈直修、余合并询问。
@@ -51,11 +51,11 @@
 
 - **写入队列**：按文件 FIFO 排队；`source` 编辑模式走编辑器事务，`preview` 及未打开笔记走 `Vault` 读写与 `Vault.process()`；模型等待在锁外完成，写回前校验笔记是否变更。
 - **整理日志与分组排序**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目保留），重复不叠加分区且缺末框安全恢复；支持 `journalTaskOrder`（`status`/`newest`/`oldest`）与 `journalGroupByProject`（各分区内插 `### <项目> <!-- ad-journal-project -->`，关闭后整理即移除）。
-- **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时经 `src/spiral-compat.js` / `src/scan-coordinator.js`（`effectiveDayCutoff`）沿用其日界。
+- **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时以其作息为正本：`spiral-compat.js` / `scan-coordinator.js`（`readSpiralSchedule`/`handleDayCutoffChanged`）驱动 `UsageStore.cutoff`、笔记时间线、今日时间线与 Dashboard 口径，扫描中遇 `day-cutoff-changed` 排队补扫并清理旧分桶；`spiralUsageSnapshot` 附带 `shortSids` 越过 `autoLogState` 14 天窗还原跨日切片。
 - **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
   - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/Answers/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
-- **日记路径与归档**：留空跟随核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删源，冲突留源。
+- **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删源，冲突留源。
 - **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话发现项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨全部非私密项目汇总，兼容 `A/B/C` 与行内 `P0–P3`/`[#A-C]` 优先级（底边红/琥珀视觉权重），扩展 `formatProjectTodoLine`（`todo4AI`/`@agent`）与 `replyToTask`（定位写回 `✍️ 答：`），合并镜像归并、5 列（含暂停/异常）+ 6 视图投影及 `seenSids` 去重外部会话（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
 
 ## 4. 持久化与口径
@@ -64,7 +64,7 @@
   - 启动加载经 `normalizeLoadedSettings` 迁移已退役旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写，并通过 `savePluginSettings` / `saveRuntimeState` / `savePluginJobs` 防止启动先写设置覆盖既有 `jobs`。
   - 当 `node:sqlite` 可用时，高频易变运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`）与会话增量解析缓存统一落入 `~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，一次性迁移旧 `data.json` / `.json.gz`），Vault `data.json` 仅留声明配置；旧运行时回退 `data.json` + `.json.gz`。
   - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（6 视图页签、3 档海拔、Pin 槽≤5、手排、时间轴序）；切视图不改写原文。
-- **缓存与版本门禁**：修改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；变更日汇总结构或项目标签口径须递增 `SUMMARY_VERSION`；变更本地状态库或统一 Vault/FTS 索引表结构须递增 `LOCAL_STATE_DB_VERSION` / `FTS_SCHEMA_VERSION`（所有持久化与脚本资产版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+- **缓存与版本门禁**：改会话解析/清洗须递增 `USAGE_CACHE_VERSION`；改日汇总或项目标签口径递增 `SUMMARY_VERSION`；改本地状态库或 Vault/FTS 表结构递增 `LOCAL_STATE_DB_VERSION` / `FTS_SCHEMA_VERSION`（版本号统一登记于 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 - **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
 - **项目与等待**：`sessionProjectIdentity` 统一分组、用量、目录建议和看板推断。本地 Codex 分配的根和名称优先，保留 cwd，撤销后回退，手写项目链接优先。默认按 `normalizeProjectRoot` 去工作树，同名加最短父路径，临时目录不建项，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。

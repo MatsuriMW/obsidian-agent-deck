@@ -89,7 +89,7 @@ test('organize journal has the default Ctrl+Alt+L shortcut',async()=>{
 test('About lists organize journal before other common operations',async()=>{
  const { register }=await import('node:module');
  register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(a,p){this.app=a;this.plugin=p;}};export class Notice{};export class Modal{};export class Menu{};export class Component{};export const MarkdownRenderer=null;export function setIcon(){};',shortCircuit:true};return n(s,c);}`));
- const { AgentDeckSettingsTab }=await import('../src/settings.js');
+ const { AgentDeckSettingsTab }=await import('../src/ui/settings/settings.js');
  const el=(tag='div',opts={})=>{
   const node={tagName:tag.toUpperCase(),textContent:opts?.text||'',className:opts?.cls||'',children:[],classList:{add(){},toggle(){}},setAttribute(){},style:{setProperty(){}}};
   node.addClass=c=>{node.className+=` ${c}`;};

@@ -4,12 +4,12 @@ import { loadPluginBundle } from './helpers/load-plugin.mjs';
 
 test("view refresh", async () => {
 try {
- const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+ const { AgentDeckView } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
   obsidianStub: 'export class ItemView{constructor(leaf){Object.assign(this,leaf)}registerEvent(){}};export class Menu{};export class Modal{};',
   extraStubs: {
-   './icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
-   './lattice.js': 'export function lattice(){};',
-   './editor.js': 'export const SESSION_MIME="test";',
+   'src/ui/icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
+   'src/lattice.js': 'export function lattice(){};',
+   'src/ui/editor/editor.js': 'export const SESSION_MIME="test";',
   },
  });
  globalThis.document={activeElement:null};

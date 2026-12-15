@@ -27,7 +27,7 @@ const {
   extractDirtyDeliverables,
 } = await import("../src/context-core/task-handoff.js");
 const J = await import("../src/journal.js");
-const { resolveTaskProjectState } = await import("../src/project-folder-picker.js");
+const { resolveTaskProjectState } = await import("../src/ui/project-folder-picker.js");
 const { resolveValidatedDispatchTarget, blockAt } = await import("../src/delegation-payload.js");
 const {
   aiGeneratedLineIndices,

@@ -59,7 +59,7 @@ const {
   buildTaskPlainText,
   removeTaskBlockFromNote,
   writeExportFile,
-} = await import("../src/task-export.js");
+} = await import("../src/ui/record-views/task-export.js");
 const { default: AgentDeckPlugin } = await import("../src/main.js");
 
 const SAMPLE_NOTE = [

@@ -238,9 +238,9 @@ test("Settings, Sidebar View, and DelegateOptionsModal stay clean when only DSH 
   globalThis.document = { activeElement: null, createElement: (tag) => new Element(tag), createElementNS: (_ns, tag) => new Element(tag) };
 
   try {
-    const { AgentDeckSettingsTab } = await import("../src/settings.js");
-    const { AgentDeckView, AgentCardsModal } = await import("../src/view.js");
-    const { DelegateOptionsModal } = await import("../src/dialog.js");
+    const { AgentDeckSettingsTab } = await import("../src/ui/settings/settings.js");
+    const { AgentDeckView, AgentCardsModal } = await import("../src/ui/sidebar/view.js");
+    const { DelegateOptionsModal } = await import("../src/ui/modals/dialog.js");
 
     const settings = deepMerge(DEFAULTS, { primaryAgents: ["dsh"] });
     const fakeDetect = {

@@ -210,6 +210,17 @@ export async function loadPluginBundle(entryContents, {
             if (Object.hasOwn(extraStubs, args.path)) {
               return { path: args.path, namespace: "extra-stub" };
             }
+            if (args.path.startsWith(".") && args.resolveDir) {
+              const abs = path.resolve(args.resolveDir, args.path);
+              const relRoot = path.relative(ROOT, abs).replace(/\\/g, "/");
+              const dotRelRoot = `./${relRoot}`;
+              if (Object.hasOwn(extraStubs, relRoot)) {
+                return { path: relRoot, namespace: "extra-stub" };
+              }
+              if (Object.hasOwn(extraStubs, dotRelRoot)) {
+                return { path: dotRelRoot, namespace: "extra-stub" };
+              }
+            }
             return undefined;
           });
           b.onLoad({ filter: /.*/, namespace: "extra-stub" }, (args) => ({

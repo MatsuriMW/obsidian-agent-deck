@@ -939,9 +939,9 @@ test("E2E Flow 4: staged-queue controller, note tree ops, journal DONE/reopen & 
       export * from "./src/staged-queue-controller.js";
       export { mergeTaskLines, nestTaskLines } from "./src/note-delegation.js";
       export { markRecordDone, reopenArchivedRecord, nestTask } from "./src/journal.js";
-      export { setTaskLineStatus } from "./src/task-status.js";
-      export { extractTaskBlock, buildTaskViewHtmlDocument } from "./src/task-export.js";
-      export { TASK_EXPORT_STYLE } from "./src/task-export-style.js";
+      export { setTaskLineStatus } from "./src/ui/keyword/task-status.js";
+      export { extractTaskBlock, buildTaskViewHtmlDocument } from "./src/ui/record-views/task-export.js";
+      export { TASK_EXPORT_STYLE } from "./src/ui/record-views/task-export-style.js";
     `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
 
     const notePath = "日记/2026_12_02.md";
@@ -1113,12 +1113,12 @@ test("E2E Flow 5: MiniMax & T3 Code SQLite adapters + AgentUsage/UsageStore/cach
 // ==================== FLOW 6: Fractal Board DOM, Record Display Views, Editor Drag Bridge & Waves ====================
 test("E2E Flow 6: FractalBoard DOM, RecordDisplay views, Editor drag bridge & workbench waves execute end-to-end", async () => {
   const bundle = await loadPluginBundle(`
-    export { taskBoardExtension } from "./src/fractal-board.js";
+    export { taskBoardExtension } from "./src/ui/fractal-board/fractal-board.js";
     export { buildTaskBoardModel, extractTaskBoardGroups } from "./src/project-workbench.js";
-    export { aiRecordDisplayExtension, renderAIRecords } from "./src/record-display.js";
-    export { SESSION_MIME, ITEM_MIME, dndHandlers, GripWidget } from "./src/editor-drag-bridge.js";
+    export { aiRecordDisplayExtension, renderAIRecords } from "./src/ui/record-views/record-display.js";
+    export { SESSION_MIME, ITEM_MIME, dndHandlers, GripWidget } from "./src/ui/editor/editor-drag-bridge.js";
     export { createWorkbenchWave, syncWaveWithState } from "./src/project-workbench.js";
-    export * as waves from "./src/workbench-waves.js";
+    export * as waves from "./src/ui/workbench/workbench-waves.js";
   `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
 
   // 1. FractalBoard widget render + quick-add + checkbox bulk bar + pin/column toggle
@@ -1275,11 +1275,11 @@ test("E2E Flow 6: FractalBoard DOM, RecordDisplay views, Editor drag bridge & wo
 // ==================== FLOW 7: Sidebar View, Memory Graph Canvas/Drawer, Modals & All 5 Settings Tabs ====================
 test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, and all 5 Settings tabs render & execute cleanly", async () => {
   const bundle = await loadPluginBundle(`
-    export { AgentDeckView, AgentCardsModal } from "./src/view.js";
-    export { MemoryGraphView } from "./src/memory-graph-view.js";
-    export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, ArchiveTargetModal, ConfirmDialogModal } from "./src/dialog.js";
-    export { ProjectWorkbenchModal } from "./src/workbench-modal.js";
-    export { AgentDeckSettingsTab, TABS } from "./src/settings.js";
+    export { AgentDeckView, AgentCardsModal } from "./src/ui/sidebar/view.js";
+    export { MemoryGraphView } from "./src/ui/memory/memory-graph-view.js";
+    export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, ArchiveTargetModal, ConfirmDialogModal } from "./src/ui/modals/dialog.js";
+    export { ProjectWorkbenchModal } from "./src/ui/workbench/workbench-modal.js";
+    export { AgentDeckSettingsTab, TABS } from "./src/ui/settings/settings.js";
   `, { obsidianStub: E2E_OBSIDIAN_STUB, cmStub: E2E_CM_STUB });
 
   const vaultDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-e2e-ui-"));

@@ -3,7 +3,7 @@ import { register, createRequire } from 'node:module';
 globalThis.require = createRequire(import.meta.url);
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class EditorSuggest{constructor(app){this.app=app}close(){}};',shortCircuit:true};return n(s,c)}`));
 import { delegateAgents } from '../src/agent-registry.js';
-const { TaskAgentSuggest, registerTaskAgentSuggest } = await import('../src/mention-suggest.js');
+const { TaskAgentSuggest, registerTaskAgentSuggest } = await import('../src/ui/editor/mention-suggest.js');
 const { ROUTABLE_AGENTS, taskMention, mentionOptions, stripTaskMention, mentionSuggestions } = await import('../src/task-mentions.js');
 const { DEFAULTS, MODEL_CATALOG, deepMerge } = await import('../src/constants.js');
 const { Delegator, codexCliArgs } = await import('../src/delegation.js');

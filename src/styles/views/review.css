@@ -142,11 +142,7 @@
     color: inherit;
 
     & .ad-records-chevron {
-      display: inline-flex;
-      justify-content: center;
-      width: 10px;
       color: var(--ad-muted);
-      transition: transform .12s ease;
     }
 
     &:hover .ad-records-chevron {

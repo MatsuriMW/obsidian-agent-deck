@@ -33,7 +33,7 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const { keywordOf, isAiRecordLine, isDoneKeyword, todoSeqFormatsKeywords, todoSeqRendersIcons, keywordMarksExtension, keywordIconsExtension, applyKeywordStyle } =
-  await import("../src/keyword-style.js");
+  await import("../src/ui/keyword/keyword-style.js");
 
 test("keyword-style keyword recognition, completion states, and icon rendering", async () => {
 let fail = 0;

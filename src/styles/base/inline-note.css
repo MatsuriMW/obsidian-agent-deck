@@ -134,3 +134,8 @@
   color: var(--text-faint);
   font-size: 10px;
 }
+
+.ad-record-hidden,
+.ad-block-id-hidden {
+  display: none !important;
+}

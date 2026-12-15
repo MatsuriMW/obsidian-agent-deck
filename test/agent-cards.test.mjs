@@ -5,16 +5,16 @@ import { createFakeElement, loadPluginBundle } from './helpers/load-plugin.mjs';
 
 test("agent cards", async () => {
 globalThis.__CardElement = createFakeElement;
-const { AgentDeckView, AgentCardsModal } = await loadPluginBundle("export * from './src/view.js';", {
+const { AgentDeckView, AgentCardsModal } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
   obsidianStub: `
     export class ItemView { constructor(leaf) { Object.assign(this, leaf); } }
     export class Modal { constructor() { this.contentEl = globalThis.__CardElement(); this.modalEl = globalThis.__CardElement(); } open() { this.onOpen(); } close() { this.onClose(); } }
     export class Menu { constructor() { globalThis.__cardMenu = this; this.items = []; } addItem(fn) { const item = { setTitle(v) { this.title = v; return this; }, setIcon() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(fn2) { this.run = fn2; return this; } }; fn(item); this.items.push(item); } showAtMouseEvent() {} }
   `,
   extraStubs: {
-    './icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
-    './lattice.js': 'export function lattice(){};',
-    './editor.js': 'export const SESSION_MIME="test";',
+    'src/ui/icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
+    'src/lattice.js': 'export function lattice(){};',
+    'src/ui/editor/editor.js': 'export const SESSION_MIME="test";',
   },
 });
 try {

@@ -4,7 +4,7 @@ import {
   computeSafeTrianglePolygon,
   enableMenuSafeTriangle,
   isPointInTriangle,
-} from "../src/ui-primitives.js";
+} from "../src/ui/ui-primitives.js";
 
 function pointInPoly(px, py, pts) {
   let inside = false;

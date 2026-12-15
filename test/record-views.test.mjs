@@ -11,6 +11,7 @@ import {
   buildTableModel,
   parentTaskTitle,
   recordBadgeLabel,
+  timelineSpanMeta,
 } from '../src/ai-records.js';
 
 test("record views", async () => {
@@ -188,7 +189,7 @@ test("record views", async () => {
 const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
 {
   const { aiRecordDisplayExtension, setRecordViewEffect, setRecordsOpenEffect, renderAIRecords } = await loadPluginBundle(
-    "export * from './src/record-display.js';",
+    "export * from './src/ui/record-views/record-display.js';",
     { cmStub },
   );
 
@@ -373,7 +374,7 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   assert.equal(v3.decorations.filter((d) => d.spec.block && d.spec.widget?.rows).length, 0);
 
   // The delegate arrow follows the cursor line: top-level parents, 💬 replies, plain items and manual tasks all get it.
-  const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/editor.js';");
+  const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/ui/editor/editor.js';");
   // 和真实 RangeSetBuilder 一样要求按 from 递增加入：光标行的委派箭头如果插在行首装饰之前，会抛
   // "Ranges must be added sorted"，把整层编辑器装饰（箭头、状态药丸）一起打掉。
   class SortedRangeSetBuilder {
@@ -821,6 +822,22 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
   assert.equal(wAfter.eq(wBefore), false, 'parent title change invalidates widget equality');
   assert.equal(wAfter.model.hasPromptCol, true, 'non-matching edited title reveals prompt');
   assert.equal(findAll(wAfter.toDOM(fakeView), 'ad-rt-compact-prompt').length, 1);
+
+  // timelineSpanMeta respects Nautilus Spiral dayCutoff so late-night rounds stay on the same business day
+  const lateNightRows = [
+    { startedAt: new Date(2026, 10, 16, 23, 30, 0).getTime() },
+    { startedAt: new Date(2026, 10, 17, 1, 30, 0).getTime() },
+  ];
+  assert.deepEqual(timelineSpanMeta(lateNightRows), { timed: true, dated: true }, 'dayCutoff=0 splits 23:30 and 01:30 across midnight');
+  assert.deepEqual(timelineSpanMeta(lateNightRows, { dayCutoff: 4 }), { timed: true, dated: false }, 'dayCutoff=4 keeps 23:30 and 01:30 in the same business day');
+  assert.deepEqual(
+    timelineSpanMeta([
+      { startedAt: new Date(2026, 10, 16, 23, 30, 0).getTime() },
+      { startedAt: new Date(2026, 10, 17, 9, 0, 0).getTime() },
+    ], { dayCutoff: 4 }),
+    { timed: true, dated: true },
+    '09:00 next morning still crosses day boundary even with dayCutoff=4',
+  );
 }
 }
 });

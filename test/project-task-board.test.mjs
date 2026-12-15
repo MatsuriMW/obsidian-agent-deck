@@ -5,12 +5,12 @@ import { test } from "node:test";
 import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
 const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mountProjectTaskBoard, Menu, Modal, FuzzySuggestModal, setLanguage } = await loadPluginBundle(`
-  export * from "./src/project-task-board.js";
+  export * from "./src/ui/project-board/project-task-board.js";
   export { Menu, Modal, FuzzySuggestModal } from "obsidian";
   export { setLanguage } from "./src/i18n.js";
 `, {
   extraStubs: {
-    "./project-task-index.js": `
+    "src/project-task-index.js": `
       export class ProjectTaskIndex {
         constructor(plugin) { this.driver = plugin.indexDriver; this.driver.instances.push(this); }
         projects() { return this.driver.projects; }
@@ -877,7 +877,7 @@ test("workbench fixes: concise altitude 0 hiding, defer immediate reorder, group
   // Static CSS contract check across modularized base + view stylesheets
   const rootDir = path.resolve(process.cwd());
   const readCss = (rel) => fs.readFileSync(path.join(rootDir, "src/styles", rel), "utf8");
-  const rulerCss = readCss("views/attention-ruler.css");
+  const rulerCss = readCss("base/attention-ruler.css");
   const boardCss = readCss("views/project-task-board.css");
   const cardsCss = readCss("views/project-board-cards.css");
   const focusCss = readCss("views/project-board-focus.css");

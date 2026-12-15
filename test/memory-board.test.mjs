@@ -9,7 +9,7 @@ register(
     ),
 );
 
-const { groupMemories, MEMORY_STATE_ORDER } = await import("../src/memory-board.js");
+const { groupMemories, MEMORY_STATE_ORDER } = await import("../src/ui/memory/memory-board.js");
 
 test("记忆看板：按 state 分列，未知状态落回有效列", () => {
   const entries = [
@@ -32,7 +32,7 @@ test("记忆看板：空目录不炸，三列都在", () => {
 });
 
 test("来源角标只解析 frontmatter 里的双链与块号，不碰正文", async () => {
-  const { sourceRefs } = await import("../src/memory-board.js");
+  const { sourceRefs } = await import("../src/ui/memory/memory-board.js");
   const refs = sourceRefs({ sources: ["[[日记/2026_11_06#^mem-730d323d]]（用户日志，第 15 行）；原文：…", "[[日记/2026_11_13]]（用户日志，第 148 行）；原文：…"] });
   assert.equal(refs.length, 2);
   assert.deepEqual(refs[0], { path: "日记/2026_11_06", blockId: "mem-730d323d", raw: "[[日记/2026_11_06#^mem-730d323d]]（用户日志，第 15 行）；原文：…" });
@@ -42,7 +42,7 @@ test("来源角标只解析 frontmatter 里的双链与块号，不碰正文", a
 });
 
 test("记忆看板：多次刷新后拖入文件只触发一次导入弹窗", async () => {
-  const { MemoryBoardView } = await import("../src/memory-board.js");
+  const { MemoryBoardView } = await import("../src/ui/memory/memory-board.js");
   const makeEl = () => {
     const listeners = new Map();
     const el = {

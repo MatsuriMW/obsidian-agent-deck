@@ -127,6 +127,14 @@ test("Spec version guard rejects numeric prefixes and contradictory values", () 
     fs.writeFileSync(archPath, "FTS_SCHEMA_VERSION = 3");
     fs.writeFileSync(contracts, "FTS_SCHEMA_VERSION = 2");
     assert.ok(arch.checkSpecAndVersionSync(root, [], { FTS_SCHEMA_VERSION: 3 }).some((e) => e.includes("data-and-markdown-contracts.md")));
+    fs.writeFileSync(archPath, "FTS_SCHEMA_VERSION = 3\n`src/ok.js`");
+    fs.writeFileSync(contracts, "FTS_SCHEMA_VERSION = 3");
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.writeFileSync(path.join(root, "src", "ok.js"), "export const ok = 1;\n");
+    fs.writeFileSync(path.join(dir, "other-spec.md"), "Valid `src/ok.js` and stale `src/nonexistent-ui.js`.");
+    const ghostErrs = arch.checkSpecAndVersionSync(root, ["ok.js"], { FTS_SCHEMA_VERSION: 3 });
+    assert.equal(ghostErrs.length, 1);
+    assert.ok(ghostErrs[0].includes("docs/specs/other-spec.md") && ghostErrs[0].includes("src/nonexistent-ui.js"));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -222,11 +230,11 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
   // 8. Open-source hygiene check
   assert.equal(arch.checkOpenSourceHygiene({ "demo.js": 'const p = "/Users/chenchen/vault";' }).length, 1);
   assert.equal(arch.checkOpenSourceHygiene({ "ok.js": 'const p = "vault";' }).length, 0);
-  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const a = "开发者：马自立";' }).length, 0);
+  assert.equal(arch.checkOpenSourceHygiene({ "ui/settings/about.js": 'const a = "开发者：马自立";' }).length, 0);
   assert.equal(arch.checkOpenSourceHygiene({ "locales/zh-TW.js": '"开发者：马自立": "開發者：馬自立"' }).length, 0);
-  assert.equal(arch.checkOpenSourceHygiene({ "settings/record.js": 'const a = "马自立";' }).length, 1);
-  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const v = "Documents/马自立";' }).length, 1);
-  assert.equal(arch.checkOpenSourceHygiene({ "settings/about.js": 'const cmd = "vault=马自立";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "ui/settings/record.js": 'const a = "马自立";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "ui/settings/about.js": 'const v = "Documents/马自立";' }).length, 1);
+  assert.equal(arch.checkOpenSourceHygiene({ "ui/settings/about.js": 'const cmd = "vault=马自立";' }).length, 1);
 
   // 9. Settings CSS unifies accent color on --ad-accent (no raw var(--interactive-accent))
   const settingsCssFiles = ["settings.css", "settings-agents.css", "settings-tabs.css"];
@@ -267,6 +275,68 @@ test("style entry lint allows imports and comments and rejects feature rules", (
     arch.checkStyleEntry('@import "./base/motion.css";\n@import "./views/editor.css";')[0],
     /Style entry order guard/,
   );
+});
+
+test("extractCssSelectorClasses and checkCssViewOwnership enforce CSS surface boundaries", async () => {
+  const extracted = arch.extractCssSelectorClasses(`
+    /* .ad-commented { color: red; } */
+    @keyframes ad-spin { from { opacity: 0; } to { opacity: 1; } }
+    @container ad-box (max-width: 500px) {
+      .ad-parent {
+        content: ".ad-string-ignored";
+        & .ad-nested-child { color: var(--ad-ink); }
+      }
+    }
+  `);
+  assert.deepEqual([...extracted].sort(), ["ad-nested-child", "ad-parent"]);
+
+  const surfaces = {
+    alpha: { cssFiles: ["views/alpha.css", "views/alpha-extra.css"], jsOwners: ["alpha.js"] },
+    beta: { cssFiles: ["views/beta.css"], jsOwners: ["beta/"] },
+  };
+  const sharedBaseFiles = new Set(["base/shared.css"]);
+
+  // 1. Catches unregistered views/*.css, cross-surface CSS conflict, and JS->CSS leaks (literal + template)
+  const badErrs = arch.checkCssViewOwnership(
+    {
+      "base/shared.css": ".ad-shared { display: flex; }",
+      "views/alpha.css": ".ad-alpha-only { color: red; }\n.ad-shared { gap: 4px; }\n.ad-view { padding: 0; }\n.ad-dup { margin: 0; }",
+      "views/alpha-extra.css": ".ad-alpha-only { padding: 2px; }",
+      "views/beta.css": ".ad-beta-root { & .ad-dup { margin: 2px; } }",
+      "views/rogue.css": ".ad-rogue { display: block; }",
+    },
+    {
+      "alpha.js": 'const a = "ad-alpha-only ad-shared ad-view ad-dragging-item";',
+      "beta/panel.js": 'const x = "ad-alpha-only"; const y = `cls ${"x"} ad-beta-root`;',
+      "locales/en.js": 'export default { k: "ad-alpha-only" };',
+    },
+    { surfaces, sharedBaseFiles },
+  );
+  assert.ok(badErrs.some((e) => e.includes("views/rogue.css") && e.includes("CSS_VIEW_SURFACES")));
+  assert.ok(badErrs.some((e) => e.includes("Cross-surface CSS class ownership conflict") && e.includes(".ad-dup")));
+  assert.ok(badErrs.some((e) => e.includes("Cross-surface CSS leak") && e.includes("src/beta/panel.js") && e.includes(".ad-alpha-only")));
+  assert.equal(badErrs.some((e) => e.includes("locales/en.js")), false);
+  assert.equal(badErrs.some((e) => e.includes(".ad-shared") || e.includes(".ad-view")), false);
+
+  // 2. Allows sibling CSS within same surface, base primitives, host roots, document states, and prefix/exact JS owners
+  const okErrs = arch.checkCssViewOwnership(
+    {
+      "base/shared.css": ".ad-shared { display: flex; }",
+      "views/alpha.css": ".ad-alpha-only { color: red; }",
+      "views/alpha-extra.css": ".ad-alpha-only { padding: 2px; }",
+      "views/beta.css": ".ad-beta-root { & .ad-beta-item { margin: 2px; } }",
+    },
+    {
+      "alpha.js": 'const a = "ad-alpha-only ad-shared ad-view ad-dragging-item";',
+      "beta/sub.js": 'const b = `ad-beta-root ad-beta-item`;',
+    },
+    { surfaces, sharedBaseFiles },
+  );
+  assert.deepEqual(okErrs, []);
+
+  // 3. Real codebase passes full runArchLint cleanly
+  const realRes = await arch.runArchLint();
+  assert.equal(realRes.ok, true, realRes.errors.join("\n"));
 });
 
 test("scripts/lint-arch.mjs checkAssetHygiene blocks orphan, video, and oversized assets while allowing legacy GIFs", () => {
@@ -355,10 +425,10 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
   assert.deepEqual(arch.checkLayerBoundaries(okDriverGraph), []);
 
   const uiLeakGraph = arch.buildImportGraph({
-    "view.js": 'import { x } from "./adapters/codex-desktop.js"; export { x };',
-    "editor.js": 'import { listDrivers } from "./drivers/index.js"; export { listDrivers };',
+    "ui/sidebar/view.js": 'import { x } from "../../adapters/codex-desktop.js"; export { x };',
+    "ui/editor/editor.js": 'import { listDrivers } from "../../drivers/index.js"; export { listDrivers };',
     "main.js": 'export const f = () => import("./adapters/cursor-sessions.js");',
-    "settings/record.js": 'import { discoverGrokBotStorage } from "../adapters/grok-bot-sessions.js"; export { discoverGrokBotStorage };',
+    "ui/settings/record.js": 'import { discoverGrokBotStorage } from "../../adapters/grok-bot-sessions.js"; export { discoverGrokBotStorage };',
     "readers.js": 'import { readCursor } from "./adapters/cursor-sessions.js"; export { readCursor };',
   });
   const uiErrs = arch.checkLayerBoundaries(uiLeakGraph);
@@ -367,10 +437,10 @@ test("scripts/lint-arch.mjs blocks concrete driver leaks, presentation adapter i
 
   const grammarErrs = arch.checkGrammarMarkerBoundary({
     "external-state.js": 'export const f = (s) => s.includes("<!-- ad-cont:");',
-    "editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
+    "ui/editor/editor.js": 'export const RE = /<!-- ad-cont:[a-z0-9]+:[a-f0-9]+ -->/;',
     "note-sessions.js": 'export const f = (id) => `<!-- ad-child:${id} -->`;',
-    "view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
-    "view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
+    "ui/sidebar/view-projects.js": '// <!-- ad-cont:comment-only -->\nexport const PROJECT_DRAG = "application/x-agent-deck-project-folder";',
+    "ui/sidebar/view-cards.js": 'export const x = "<!-- agent-deck-project:v1 abc -->";',
     "project-route.js": 'export const MARKER = "<!-- agent-deck-project:v1 ";',
     "outline.js": 'export const CONT_REF_MARKER_RE = /<!-- ad-cont:([A-Za-z0-9_-]+):[a-f0-9]+ -->/;',
     "journal-core.js": 'export const x = "<!-- ad-cont:abc:1234 -->";',
@@ -426,7 +496,7 @@ test("scripts/lint-arch.mjs checkTestHygiene blocks vm and node:vm imports in te
 
 test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAutoTitles indexing, missing imports, and duplicate classifiers", () => {
   const errs = arch.checkSessionTitleBoundary({
-    "view-cards.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
+    "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
     "menubar-state.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
     "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
     "client-bridge.js": "export const build = (x) => x.title;",
@@ -436,7 +506,7 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "journal-session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
     "journal-text.js": 'import { isNoisePathBase } from "./session-title-core.js"; export { isNoisePathBase };',
   });
-  assert.ok(errs.some((e) => e.includes("src/view-cards.js") && e.includes("menuBarAutoTitles")));
+  assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar-state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
@@ -447,4 +517,52 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-session-state.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-text.js ")), false);
   assert.equal(errs.length, 6);
+});
+
+test("scripts/lint-arch.mjs UI_SUBLAYER_ALLOW and checkUiSublayerBoundaries enforce strict UI surface DAG", () => {
+  assert.equal(arch.uiSublayerOfRel("ui/icons.js"), "ui-shared");
+  assert.equal(arch.uiSublayerOfRel("ui/sidebar/view.js"), "sidebar");
+  assert.equal(arch.uiSublayerOfRel("main.js"), null);
+
+  const subGraph = new Map();
+  for (const [k, allowed] of Object.entries(arch.UI_SUBLAYER_ALLOW)) {
+    subGraph.set(k, [...allowed].filter((dep) => dep !== k));
+  }
+  assert.deepEqual(arch.findImportCycles(subGraph), [], "UI_SUBLAYER_ALLOW must remain a strict DAG");
+  for (const surface of Object.keys(arch.CSS_VIEW_SURFACES)) {
+    assert.ok(Object.hasOwn(arch.UI_SUBLAYER_ALLOW, surface), `UI_SUBLAYER_ALLOW missing CSS_VIEW_SURFACES key "${surface}"`);
+  }
+
+  const badUiGraph = arch.buildImportGraph({
+    "ui/rogue/foo.js": 'export const x = 1;',
+    "ui/memory/memory-board.js": 'import "../sidebar/view.js"; export const a = 1;',
+    "ui/editor/editor.js": 'import "../sidebar/view-projects.js"; export const b = 1;',
+    "ui/ui-primitives.js": 'import "./modals/dialog.js"; export const c = 1;',
+  });
+  const subErrs = arch.checkUiSublayerBoundaries(badUiGraph);
+  assert.ok(subErrs.some((e) => e.includes('unregistered sub-layer "rogue"')));
+  assert.ok(subErrs.some((e) => e.includes("src/ui/memory/memory-board.js") && e.includes("sidebar")));
+  assert.ok(subErrs.some((e) => e.includes("src/ui/editor/editor.js") && e.includes("sidebar")));
+  assert.ok(subErrs.some((e) => e.includes("src/ui/ui-primitives.js") && e.includes("modals")));
+  assert.equal(subErrs.length, 4);
+
+  const okUiGraph = arch.buildImportGraph({
+    "ui/sidebar/view.js": [
+      'import "../modals/dialog.js";',
+      'import "../editor/journal-sort-controls.js";',
+      'import "../project-board/project-meta-modal.js";',
+      'import "../icons.js";',
+      'import "./view-cards.js";',
+      'import "../../constants.js";',
+    ].join("\n"),
+  });
+  assert.deepEqual(arch.checkUiSublayerBoundaries(okUiGraph), []);
+
+  const driverToUiGraph = arch.buildImportGraph({
+    "drivers/claude.js": 'import "../ui/icons.js";',
+    "adapters/cursor-sessions.js": 'import "../ui/sidebar/view.js";',
+  });
+  const layerErrs = arch.checkLayerBoundaries(driverToUiGraph);
+  assert.equal(layerErrs.length, 2);
+  assert.ok(layerErrs.every((e) => e.includes("driver/adapter") && e.includes("cannot import UI module")));
 });

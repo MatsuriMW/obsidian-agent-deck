@@ -19,6 +19,7 @@ export class UsageStore {
     this.cfg = cfg;
     this.days = {};
     this._dayJson = new Map();
+    this.cutoff = undefined;
     this.dirty = false;
     this.saveTimer = null;
   }
@@ -61,6 +62,7 @@ export class UsageStore {
       this.days = d.days || {};
       this.imported = d.imported || {};
       this.summary = d.summary || 0;
+      this.cutoff = Number.isFinite(d.cutoff) ? d.cutoff : undefined;
       const today = dayKeyToday(this.cfg);
       for (const [k, v] of Object.entries(this.days)) {
         if (k < today && v !== undefined) this._dayJson.set(k, { ref: v, json: JSON.stringify(v) });
@@ -129,7 +131,8 @@ export class UsageStore {
       entries.push(`${JSON.stringify(k)}:${this._dayString(k)}`);
     }
     const summaryPart = this.summary !== undefined ? `"summary":${JSON.stringify(this.summary)},` : "";
-    return `{"version":1,${summaryPart}"days":{${entries.join(",")}},"imported":${JSON.stringify(this.imported || {})},"savedAt":${Date.now()}}`;
+    const cutoffPart = Number.isFinite(this.cutoff) ? `"cutoff":${JSON.stringify(this.cutoff)},` : "";
+    return `{"version":1,${summaryPart}${cutoffPart}"days":{${entries.join(",")}},"imported":${JSON.stringify(this.imported || {})},"savedAt":${Date.now()}}`;
   }
 
   save() {

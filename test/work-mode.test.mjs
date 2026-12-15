@@ -9,7 +9,7 @@ register("data:text/javascript," + encodeURIComponent(`
   export async function resolve(s,c,n){ if(s==='obsidian') return {url:'data:text/javascript,export class Menu{};export class Modal{};export class Notice{};export function setIcon(){};export function setLucide(){}',shortCircuit:true}; return n(s,c) }
   export async function load(u,c,n){ if(/\.png$/.test(u)) return {format:'module', shortCircuit:true, source:'export default "icon.png"'}; return n(u,c) }
 `));
-const { workModeOptions, defaultWorkMode } = await import("../src/dialog.js");
+const { workModeOptions, defaultWorkMode } = await import("../src/ui/modals/dialog.js");
 
 const plugin = (delegate = {}) => ({ settings: { delegate: { codex: { model: "gpt-6.1-sol", effort: "low", sandbox: "workspace-write", ...(delegate.codex || {}) }, ...delegate } } });
 

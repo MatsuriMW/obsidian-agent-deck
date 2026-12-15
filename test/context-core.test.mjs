@@ -192,8 +192,8 @@ test("context-core: CLI 全库 4 动词、宽泛领域词(>30反链)护栏、内
   }
 });
 
-test("src/settings.js imports path whenever referencing path.* (e.g. manifest._sourceDir)", () => {
-  const src = fs.readFileSync(path.resolve("src/settings.js"), "utf8");
+test("src/ui/settings/settings.js imports path whenever referencing path.* (e.g. manifest._sourceDir)", () => {
+  const src = fs.readFileSync(path.resolve("src/ui/settings/settings.js"), "utf8");
   if (/\bpath\.(?:join|resolve|dirname|basename)\b/.test(src)) {
     assert.match(src, /^import\s+(?:\*\s+as\s+path|path)\s+from\s+["'](?:node:)?path["'];?/m);
   }

@@ -1,6 +1,6 @@
 # 双链上下文协议
 
-> 基线：**v1.25.2**（2026-12-13）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
+> 基线：**v1.26.7**（2026-12-16）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位
 

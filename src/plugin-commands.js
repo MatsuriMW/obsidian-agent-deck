@@ -1,11 +1,11 @@
 import { MarkdownView } from "obsidian";
 import { hostManagesPluginUpdates, isDesktopHost } from "./host-bridge.js";
 import { blockAt } from "./delegation-payload.js";
-import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "./record-menu.js";
+import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "./ui/record-views/record-menu.js";
 import * as J from "./journal.js";
 import { t } from "./i18n.js";
-import { selectedTaskLines, openBatchStatusMenu, populateBatchStatusMenu } from "./task-status.js";
-import { jumpBackToBoard } from "./project-board-chrome.js";
+import { selectedTaskLines, openBatchStatusMenu, populateBatchStatusMenu } from "./ui/keyword/task-status.js";
+import { jumpBackToBoard } from "./ui/project-board/project-board-chrome.js";
 import { activeJob } from "./workflow.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

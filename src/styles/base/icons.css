@@ -85,6 +85,13 @@
   animation: ad-spin 1.2s linear infinite;
 }
 
+.ad-records-chevron {
+  display: inline-flex;
+  justify-content: center;
+  width: 10px;
+  transition: transform var(--ad-inline-ease, .12s ease);
+}
+
 /* ---------- 2. 3×3 点阵等待动画（配合 src/lattice.js） ---------- */
 
 .ad-lattice {

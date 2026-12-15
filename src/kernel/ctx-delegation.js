@@ -3,7 +3,7 @@
 import * as noteSessions from "../note-sessions.js";
 import * as noteDelegation from "../note-delegation.js";
 import * as replyActions from "../reply-actions.js";
-import * as waveCmds from "../workbench-waves.js";
+import * as waveCmds from "../ui/workbench/workbench-waves.js";
 import { tickScheduledDelegation } from "../scheduled-delegation.js";
 import { buildDomainSurface } from "./resolve-context.js";
 

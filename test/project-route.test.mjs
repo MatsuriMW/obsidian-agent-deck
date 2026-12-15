@@ -123,7 +123,7 @@ test("do not shadow existing Harness fallback instructions", t => {
 
 test("binding can opt out of injection while keeping the project note", async t => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
-  const { ConfirmDialogModal } = await loadPluginBundle('export { ConfirmDialogModal } from "./src/confirm-dialog.js";');
+  const { ConfirmDialogModal } = await loadPluginBundle('export { ConfirmDialogModal } from "./src/ui/modals/confirm-dialog.js";');
   const { plan, rules, link } = fixture(t);
   const buttons = [];
   const el = {

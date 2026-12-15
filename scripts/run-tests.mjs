@@ -110,6 +110,7 @@ export const nodeTestBatches = [
     "platform-and-bridge.test.mjs",
     "lint-rules.test.mjs",
     "design-lint.test.mjs",
+    "lint-properties-and-proofs.test.mjs",
     "protocol-golden.test.mjs",
   ],
   ["e2e-refactor-flows.test.mjs"],

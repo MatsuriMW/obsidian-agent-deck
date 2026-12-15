@@ -22,7 +22,7 @@ const J = await import("../src/journal.js");
 const { AGENTS, AGENT_ORDER, DEFAULTS, dayKeyToday, startOfDay } = await import("../src/constants.js");
 const { getAgentCapability, usesDeckSessionLink } = await import("../src/agent-registry.js");
 const { AGENT_APPS } = await import("../src/delegation.js");
-const { AgentDeckSettingsTab } = await import("../src/settings.js");
+const { AgentDeckSettingsTab } = await import("../src/ui/settings/settings.js");
 const { AGENT_IMAGES } = await import("../src/agent-assets.js");
 const { AutoLog } = await import("../src/autolog.js");
 

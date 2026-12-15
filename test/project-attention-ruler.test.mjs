@@ -13,7 +13,7 @@ const {
   runRulerJump,
   setLanguage,
 } = await loadPluginBundle(`
-  export * from "./src/project-attention-ruler.js";
+  export * from "./src/ui/project-attention-ruler.js";
   export { setLanguage } from "./src/i18n.js";
 `);
 setLanguage("en");
@@ -216,7 +216,7 @@ test("flashRulerTarget, hideAttentionRuler, and runRulerJump handle non-Array HT
 });
 
 test("flashRulerTarget pins target card strictly flush to scroller top with dynamic --ad-jump-pad runway and horizontal scroll", () => {
-  const columnsScroller = element("div", { cls: "ad-project-task-board__columns" });
+  const columnsScroller = element("div", { cls: "ad-project-task-board__columns", attr: { "data-ad-scroll": "x" } });
   columnsScroller.scrollLeft = 0;
   columnsScroller.clientWidth = 400;
   columnsScroller.scrollWidth = 900;
@@ -225,7 +225,7 @@ test("flashRulerTarget pins target card strictly flush to scroller top with dyna
   columnsScroller.scrollTo = (opts) => hScrollCalls.push(opts);
 
   const col = columnsScroller.createDiv({ cls: "ad-project-task-board__column" });
-  const vScroller = col.createDiv({ cls: "ad-project-task-board__cards" });
+  const vScroller = col.createDiv({ cls: "ad-project-task-board__cards", attr: { "data-ad-scroll": "y" } });
   vScroller.scrollTop = 40;
   vScroller.clientTop = 2;
   vScroller.clientHeight = 300;
@@ -258,7 +258,7 @@ test("flashRulerTarget pins target card strictly flush to scroller top with dyna
   assert.equal(vScrollCalls[1].top, 0);
 
   // Switching to another scroller clears previous scroller's padding
-  const listScroller = element("div", { cls: "ad-project-task-board__list" });
+  const listScroller = element("div", { cls: "ad-project-task-board__list", attr: { "data-ad-scroll": "y" } });
   listScroller.scrollTop = 0;
   listScroller.clientHeight = 300;
   listScroller.scrollHeight = 400;

@@ -1,7 +1,7 @@
 # 关键技术坑与约束
 
 > 定位：仅保留无法由静态 Lint 拦截的跨模块运行时、SQLite、并发与 UI 光学对齐坑（版本常量以 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 为准）。
-> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，不在此重复）：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`、全图 0 循环依赖、去 AI 味视觉规则、单家驱动直引与视图层直连适配器、UI/编辑器层手写内部注释标记、文档防膨胀上限、Wiki 双语与链接校验。
+> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，证明见 [`lint-formal-proofs.md`](lint-formal-proofs.md)，不在此重复）：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`、全图 0 循环依赖、`UI_SUBLAYER_ALLOW` UI 子层 DAG、`CSS_VIEW_SURFACES` 1:1 表面归属与 `index.css` 双射、去 AI 味视觉规则、单家驱动直引与视图层直连适配器、UI/编辑器层手写内部注释标记、文档防膨胀上限、全 `docs/specs/*.md` 幽灵路径及 Wiki 双语链接校验。
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。
@@ -20,4 +20,5 @@
 - **UI 响应、并发重载与 CSS/CM6 陷阱**：
   - iCloud 库 `saveSettings()` 耗时较长，纯内存切换先 `refreshUI()` 再落盘；供伴生插件读取的桥接方法与 `liveSessions()` 须判空 `this._unloaded || !this.settings` 与 `this.usage?.liveSessions`。
   - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-round-badge__num` 需 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果；`src/menubar.swift` 为 `src/menubar/*.swift` 合成产物，改动必须落入分片源文件。
+  - **共享 CSS Token 容器与 `ui-shared` 边界**：`base/pills.css` / `base/inline-note.css` 顶层只声明 `--*` 变量的容器选择器（如 `.ad-review`、`.ad-memory-board`）由 `ignoreTopLevelTokenScopes` 排除出共享类，避免视图根类泄漏；`src/ui/` 根目录 4 个 `ui-shared` 文件必须保持对 13 个界面子目录零反向导入。
 - **启动顺序与跨层导入红线**：`onload()` 恢复 `this.jobs` 前防空 `jobs` 覆盖写盘；`applySharedJournalPolicy` 对 `settingTab`/`activeTab` 判空；`constants.js` 禁反向导入 `journal-policy.js`（防 L1→L3 循环依赖）；共用 `loadNodeSqlite`、`inCode` 与 `agent-watchers.js`。

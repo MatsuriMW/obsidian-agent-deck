@@ -13,13 +13,13 @@ import { applyScanDelta } from "./scan-worker-client.js";
 import { syncBtwFeedToVault } from "./recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
 import { AgentUsage, collectRemoteHostDays, SUMMARY_VERSION } from "./readers.js";
-import { recommendPrimaryAgents, settingsAgentOrder } from "./settings/agents.js";
+import { recommendPrimaryAgents, settingsAgentOrder } from "./ui/settings/agents.js";
 import { syncModelGroups } from "./model-groups.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
 import { scanAgentWait, scanLimitQueue, resolveExternalState, buildLineProgressInfo } from "./external-state.js";
 import { safeRun } from "./runtime-guard.js";
 import { refreshAgentWatchers, closeAllAgentWatchers } from "./agent-watchers.js";
-import { readSpiralDayCutoff } from "./spiral-compat.js";
+import { readSpiralDayCutoff, resolveEffectiveDayCutoff } from "./spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
@@ -168,7 +168,12 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     const fullScan = !agent && !days;
     if (fullScan) resolveKernelContext(plugin).tracking.syncJournalCutoff?.();
     const dayCutoff = resolveKernelContext(plugin).host.settings.dayCutoff;
-    const cutoffChanged = fullScan && resolveKernelContext(plugin).tracking._scannedDayCutoff !== undefined && resolveKernelContext(plugin).tracking._scannedDayCutoff !== dayCutoff;
+    const trackingStore = resolveKernelContext(plugin).tracking.store;
+    const storeCutoffMismatch = fullScan && Number.isFinite(trackingStore?.cutoff) && trackingStore.cutoff !== dayCutoff;
+    const cutoffChanged = (fullScan && resolveKernelContext(plugin).tracking._scannedDayCutoff !== undefined && resolveKernelContext(plugin).tracking._scannedDayCutoff !== dayCutoff) || storeCutoffMismatch;
+    const prevNonImportedDays = fullScan && cutoffChanged
+      ? Object.keys(trackingStore?.days || {}).filter((k) => !trackingStore.days[k]?.imported)
+      : null;
     // First scan after a load: paint what the last session stored before
     // walking the logs, so the panel is not blank for the whole scan.
     if (!resolveKernelContext(plugin).ui._painted) { resolveKernelContext(plugin).ui._painted = true; resolveKernelContext(plugin).ui.refreshUI(); }
@@ -297,6 +302,12 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       deltaChanged = Boolean(touched.size || clearedDays.size || force || cutoffChanged);
       if (!scoped && maybeCompactSettledUsage(usage).changed) usage.dirty = true;
     }
+    if (prevNonImportedDays?.length && touched.size > 0) {
+      const minTouched = [...touched].sort()[0];
+      for (const prevDay of prevNonImportedDays) {
+        if (prevDay >= minTouched && !touched.has(prevDay)) clearedDays.add(prevDay);
+      }
+    }
     for (const day of clearedDays) touched.add(day);
     if (resolveKernelContext(plugin).host._unloaded) return;
     if (fullScan) resolveKernelContext(plugin).tracking._scannedDayCutoff = dayCutoff;
@@ -317,6 +328,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       resolveKernelContext(plugin).tracking.usage.dirty = true;
     }
     resolveKernelContext(plugin).tracking.store.cfg = resolveKernelContext(plugin).host.settings;
+    if (fullScan && trackingStore && typeof trackingStore === "object" && trackingStore.cutoff !== dayCutoff) {
+      trackingStore.cutoff = dayCutoff;
+      trackingStore.queueSave?.();
+    }
     resolveKernelContext(plugin).tracking.store.merge(touched, resolveKernelContext(plugin).tracking.usage, { pruneDays: clearedDays });
     if (!scoped && mainInvalidated.size) {
       for (const day of mainInvalidated) trackingUsage._invalidatedDays?.delete?.(day);
@@ -405,6 +420,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     resolveKernelContext(plugin).tracking._rescanMeta = null;
     resolveKernelContext(plugin).tracking._scanning = false;
     releaseScan();
+    if (resolveKernelContext(plugin).tracking._pendingCutoffRescan && !resolveKernelContext(plugin).host._unloaded) {
+      resolveKernelContext(plugin).tracking._pendingCutoffRescan = false;
+      Promise.resolve(resolveKernelContext(plugin).tracking.scanNow(false)).catch((err) => console.error("[agent-deck] cutoff rescan", err));
+    }
   }
 }
 
@@ -556,13 +575,24 @@ export function spiralJournalCutoff(plugin) {
 }
 
 export function effectiveDayCutoff(plugin) {
-  const raw = readSpiralDayCutoff(resolveKernelContext(plugin).host.app) ?? resolveKernelContext(plugin).tracking._standaloneDayCutoff ?? resolveKernelContext(plugin).host.settings?.dayCutoff;
-  return Number.isFinite(raw) && raw >= 0 && raw < 24 ? raw : 0;
+  const ctx = resolveKernelContext(plugin);
+  return resolveEffectiveDayCutoff(ctx.host.app, ctx.host.settings, ctx.tracking._standaloneDayCutoff);
 }
 
 export function syncJournalCutoff(plugin) {
   resolveKernelContext(plugin).host.settings.dayCutoff = effectiveDayCutoff(plugin);
   J.setDayOffset(resolveKernelContext(plugin).host.settings.dayCutoff * 60);
+}
+
+export function handleDayCutoffChanged(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded) return Promise.resolve();
+  ctx.tracking.syncJournalCutoff?.();
+  if (ctx.tracking._scanning) {
+    ctx.tracking._pendingCutoffRescan = true;
+    return ctx.tracking._scanDone || Promise.resolve();
+  }
+  return ctx.tracking.scanNow(false);
 }
 
 export async function setStandaloneDayCutoff(plugin, value) {
@@ -760,11 +790,27 @@ export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
   const today = dayKey(Date.now(), { ...ctx.host.settings, dayCutoff: effectiveCutoff });
   const liveToday = usage?.summary?.(today);
   if (liveToday) days[mapKey(today)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(liveToday)), offsetMin);
+  const sidDayCounts = new Map();
+  for (const dayObj of Object.values(days)) {
+    if (!Array.isArray(dayObj?.list) || !dayObj.list.length) continue;
+    const seen = new Set();
+    for (const row of dayObj.list) {
+      if (!row?.sid || seen.has(row.sid)) continue;
+      seen.add(row.sid);
+      sidDayCounts.set(row.sid, (sidDayCounts.get(row.sid) || 0) + 1);
+    }
+  }
+  const shortSids = {};
+  for (const [sid, count] of sidDayCounts.entries()) {
+    if (count >= 2) shortSids[sid] = J.shortSessionId(sid);
+  }
   return {
     source: "agent-deck",
     agents: agentCatalog(),
     enabledAgents: AGENT_ORDER.filter((id) => ctx.tracking.agentEnabled(id)),
+    dayCutoff: effectiveCutoff,
     days,
+    shortSids,
     ver: ctx.tracking.store?.summary || SUMMARY_VERSION,
   };
 }

@@ -11,6 +11,7 @@ import { frontmatterEnd, ignoredMarkdownLines } from "./outline.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { withEffectiveDayCutoff } from "./spiral-compat.js";
 
 export const WORKLOG_DIR = "Agent Deck/工作日志";
 export const WORKLOG_KINDS = ["daily", "weekly", "monthly"];
@@ -341,30 +342,31 @@ async function writeArticle(plugin, rows, provider, cfg, runModel, kind = "daily
 }
 
 function resolveWorklogRange(app, cfg, { kind = "daily", now = Date.now(), day = "", month = "" } = {}) {
+  const effCfg = withEffectiveDayCutoff(app, cfg);
   const k = normalizeKind(kind);
-  const today = dayKey(now, cfg);
+  const today = dayKey(now, effCfg);
   if (k === "weekly") {
     const anchor = day || today;
     const info = isoWeekInfo(anchor);
     const days = info.days.filter((d) => d <= today);
-    const label = worklogLabel(app, cfg, { kind: "weekly", day: anchor });
+    const label = worklogLabel(app, effCfg, { kind: "weekly", day: anchor });
     return { kind: k, label, days };
   }
   if (k === "monthly") {
     const mMatch = /^(\d{4})\D(\d{1,2})$/.exec(String(month || "").trim());
     const [ay, am] = mMatch ? [Number(mMatch[1]), Number(mMatch[2])] : parseDayParts(day || today);
     const days = monthDays(ay, am).filter((d) => d <= today);
-    const label = worklogLabel(app, cfg, { kind: "monthly", year: ay, month: am });
+    const label = worklogLabel(app, effCfg, { kind: "monthly", year: ay, month: am });
     return { kind: k, label, days };
   }
   const target = day || today;
-  const label = worklogLabel(app, cfg, { kind: "daily", day: target });
+  const label = worklogLabel(app, effCfg, { kind: "daily", day: target });
   return { kind: k, label, days: [target] };
 }
 
 async function generateWorklog(plugin, range, path, runModel) {
-  const { host, delegation } = resolveKernelContext(plugin);
-  const cfg = host.settings;
+  const { host, delegation, tracking } = resolveKernelContext(plugin);
+  const cfg = withEffectiveDayCutoff(host.app, host.settings, tracking?._standaloneDayCutoff);
   const vault = host.app.vault;
   const { kind, label, days } = range;
   const report = vault.getAbstractFileByPath(path);
@@ -420,8 +422,8 @@ async function generateWorklog(plugin, range, path, runModel) {
 }
 
 export function updateWorklog(plugin, { kind = "daily", now = Date.now(), day = "", month = "", runModel = runJournalModel } = {}) {
-  const { host } = resolveKernelContext(plugin);
-  const range = resolveWorklogRange(host.app, host.settings, { kind, now, day, month });
+  const { host, tracking } = resolveKernelContext(plugin);
+  const range = resolveWorklogRange(host.app, withEffectiveDayCutoff(host.app, host.settings, tracking?._standaloneDayCutoff), { kind, now, day, month });
   const path = `${WORKLOG_DIR}/${range.label}.md`;
   const lockKey = `${range.kind}:${range.label}`;
   let pending = running.get(plugin);

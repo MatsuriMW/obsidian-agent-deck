@@ -134,24 +134,33 @@ export function syntaxTree() { return { iterate() {} }; }
 `;
 
 globalThis.__testObsidian = { Element, openedModals, shownMenus, notices };
-globalThis.document = { activeElement: null, createElement: (t) => new Element(t), body: new Element("body") };
+globalThis.document = { activeElement: null, createElement: (t) => new Element(t), createElementNS: (_ns, t) => new Element(t), body: new Element("body") };
 globalThis.window = { setTimeout, clearTimeout, innerWidth: 1000, innerHeight: 800 };
 
 const M = await loadPluginBundle(`
   export { default as AgentDeckPlugin } from "./src/main.js";
-  export { AgentDeckSettingsTab } from "./src/settings.js";
-  export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, renderProjectFolderPicker } from "./src/dialog.js";
-  export { MemoryReviewModal } from "./src/memory-review.js";
-  export { ConversationModal, AcpPermissionModal } from "./src/conversation-modal.js";
-  export { ReplyInboxView } from "./src/reply-inbox-view.js";
-  export { ReplyModal } from "./src/reply-modal.js";
+  export { AgentDeckSettingsTab } from "./src/ui/settings/settings.js";
+  export { DelegateOptionsModal, ConfirmSendModal, FollowUpModal, renderProjectFolderPicker } from "./src/ui/modals/dialog.js";
+  export { MemoryReviewModal } from "./src/ui/memory/memory-review.js";
+  export { ConversationModal, AcpPermissionModal } from "./src/ui/conversation/conversation-modal.js";
+  export { ReplyInboxView } from "./src/ui/reply-inbox/reply-inbox-view.js";
+  export { ReplyModal } from "./src/ui/reply-inbox/reply-modal.js";
   export { canContinueSession } from "./src/agent-registry.js";
   export { Delegator, findDraftLink } from "./src/delegation.js";
-  export { applyStatusChoice } from "./src/task-status.js";
+  export { applyStatusChoice } from "./src/ui/keyword/task-status.js";
   export { DEFAULTS, deepMerge } from "./src/constants.js";
-  export { buildDecorations } from "./src/editor.js";
+  export { buildDecorations } from "./src/ui/editor/editor.js";
   export { registerPluginMenus } from "./src/plugin-commands.js";
   export { recordRowMenu } from "./src/note-delegation.js";
+  export { readSpiralDayCutoff, readSpiralSchedule, resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "./src/spiral-compat.js";
+  export { UsageStore } from "./src/usage-store.js";
+  export { handleDayCutoffChanged, spiralUsageSnapshot } from "./src/scan-coordinator.js";
+  export { renderDayTimeline, renderSparkline, renderUsageBars } from "./src/ui/sidebar/view-charts.js";
+  export { buildClientSnapshot } from "./src/client-bridge.js";
+  export { buildRecentQuestions } from "./src/recent-questions.js";
+  export { buildMenuBarState } from "./src/menubar-state.js";
+  export { DashboardView } from "./src/ui/review/review-view.js";
+  export { timelineSpanMeta } from "./src/ai-records.js";
 `, { obsidianStub, cmStub });
 
 function makeVaultEnv(initialNotes = {}) {
@@ -1302,5 +1311,183 @@ test("ClaudeRunner mock-CLI continueSession resumes with --resume, skips --sessi
   } finally {
     env.cleanup();
     rmDirSafe(dir);
+  }
+});
+
+test("Nautilus Spiral SSOT schedule/cutoff sync, UsageStore cutoff invalidation, shortSids & renderDayTimeline", async () => {
+  const { readSpiralDayCutoff, readSpiralSchedule, UsageStore, handleDayCutoffChanged, spiralUsageSnapshot, renderDayTimeline } = M;
+
+  // 1. readSpiralDayCutoff & readSpiralSchedule honor dayEnd > 24 fallback when dayCutoff is unset
+  const fallbackApp = {
+    plugins: {
+      plugins: {
+        "nautilus-spiral": { settings: { dayStart: 9, dayEnd: 28 } },
+      },
+    },
+  };
+  assert.equal(readSpiralDayCutoff(fallbackApp), 4);
+  assert.deepEqual(readSpiralSchedule(fallbackApp), { dayCutoff: 4, dayStart: 9, dayEnd: 28 });
+  assert.equal(readSpiralSchedule({}), null);
+
+  // 2. spiralUsageSnapshot exposes dayCutoff and shortSids for multi-day sessions
+  const env = makeVaultEnv({});
+  try {
+    const p = makePlugin(env);
+    p.settings.dayCutoff = 4;
+    const crossSid = "11111111-2222-3333-4444-555555555555";
+    const singleSid = "99999999-8888-7777-6666-555555555555";
+    p.store = {
+      days: {
+        "2026_11_10": { wall: 20, segs: [[600, 620]], list: [{ sid: crossSid, agent: "claude", min: 20, out: 100, segs: [[600, 620]] }] },
+        "2026_11_11": {
+          wall: 30,
+          segs: [[500, 530]],
+          list: [
+            { sid: crossSid, agent: "claude", min: 20, out: 100, segs: [[500, 520]] },
+            { sid: singleSid, agent: "codex", min: 10, out: 50, segs: [[520, 530]] },
+          ],
+        },
+      },
+    };
+    const snap = spiralUsageSnapshot(p, "YYYY-MM-DD");
+    assert.equal(snap.dayCutoff, 4);
+    assert.equal(snap.shortSids[crossSid], J.shortSessionId(crossSid));
+    assert.equal(snap.shortSids[singleSid], undefined, "single-day session is omitted from multi-day shortSids map");
+
+    // 3. UsageStore persists and reloads cutoff
+    const uStore = new UsageStore(p, p.settings);
+    const tmpStoreFile = path.join(env.vaultRoot, "usage.json");
+    uStore.file = tmpStoreFile;
+    uStore.cutoff = 4;
+    uStore.days = { "2026_11_10": { out: 10 } };
+    uStore.saveSync();
+    const uReloaded = new UsageStore(p, p.settings);
+    await uReloaded.load(tmpStoreFile);
+    assert.equal(uReloaded.cutoff, 4);
+
+    // 4. handleDayCutoffChanged queues _pendingCutoffRescan while a scan is in flight
+    p._scanning = true;
+    let rescanCalls = 0;
+    p.scanNow = async () => { rescanCalls++; return { files: 0, days: 0 }; };
+    p.syncJournalCutoff = () => { p.settings.dayCutoff = 6; };
+    await handleDayCutoffChanged(p);
+    assert.equal(p.settings.dayCutoff, 6);
+    assert.equal(p._pendingCutoffRescan, true);
+    assert.equal(rescanCalls, 0);
+    p._scanning = false;
+    await handleDayCutoffChanged(p);
+    assert.equal(rescanCalls, 1);
+
+    // 5. renderDayTimeline uses Nautilus Spiral's cutoff and supports custom non-builtin agents
+    p.app.plugins = fallbackApp.plugins;
+    p.settings.dayCutoff = 0;
+    const box = new Element("div");
+    const origDateNow = Date.now;
+    Date.now = () => new Date(2026, 10, 11, 14, 0, 0, 0).getTime();
+    try {
+      renderDayTimeline(p, box, {
+        segs: [[60, 120], [1320, 1380]],
+        by: {
+          claude: { wall: 60, segs: [[60, 120]] },
+          custom_agent: { wall: 60, segs: [[1320, 1380]] },
+        },
+      });
+    } finally {
+      Date.now = origDateNow;
+    }
+    const lanes = box.all().filter((el) => el.classes.has("ad-day__lane"));
+    assert.equal(lanes.length, 2, "renders both built-in and custom agent lanes");
+    const tickTexts = box.all().filter((el) => el.classes.has("ad-day__ticks")).flatMap((el) => el.children.map((c) => c.text));
+    const segTitles = box.all().filter((el) => el.classes.has("ad-day__seg")).map((el) => el.title);
+    assert.equal(tickTexts[0], "5:00", `start tick uses Spiral cutoff=4 (${JSON.stringify(tickTexts)})`);
+    assert.ok(segTitles.some((txt) => txt.includes("+1 ")), `post-midnight custom segment carries +1 prefix under Spiral cutoff=4 (${JSON.stringify(segTitles)})`);
+
+    // 6. Unified cutoff SSOT E2E across resolveEffectiveDayCutoff, withEffectiveDayCutoff,
+    //    client-bridge, recent-questions, menubar-state, view-charts, ai-records & DashboardView
+    const {
+      resolveEffectiveDayCutoff,
+      withEffectiveDayCutoff,
+      buildClientSnapshot,
+      buildRecentQuestions,
+      buildMenuBarState,
+      renderSparkline,
+      renderUsageBars,
+      DashboardView,
+      timelineSpanMeta,
+    } = M;
+
+    assert.equal(resolveEffectiveDayCutoff(fallbackApp, { dayCutoff: 0 }, 2), 4, "Spiral SSOT wins over standalone and settings");
+    assert.equal(resolveEffectiveDayCutoff({}, { dayCutoff: 1 }, 2), 2, "standalone wins when Spiral absent");
+    assert.equal(resolveEffectiveDayCutoff({}, { dayCutoff: 1 }, undefined), 1, "settings fallback when standalone absent");
+    assert.equal(resolveEffectiveDayCutoff({}, { dayCutoff: 99 }, undefined), 0, "out-of-range defaults to 0");
+    const baseCfgObj = { dayCutoff: 4, extra: 1 };
+    assert.equal(withEffectiveDayCutoff(fallbackApp, baseCfgObj), baseCfgObj, "preserves object identity when cutoff already matches");
+    const clonedCfgObj = withEffectiveDayCutoff(fallbackApp, { dayCutoff: 0, extra: 1 });
+    assert.equal(clonedCfgObj.dayCutoff, 4);
+    assert.equal(clonedCfgObj.extra, 1);
+
+    p.settings.dayCutoff = 0;
+    p._standaloneDayCutoff = 0;
+    p.app.plugins = fallbackApp.plugins;
+    const expectedSpiralToday = dayKey(Date.now(), { ...p.settings, dayCutoff: 4 });
+    const clientSnap = buildClientSnapshot(p, { includeLive: false });
+    assert.equal(clientSnap.dayCutoff, 4, "clientBridge snapshot prefers live Spiral cutoff");
+    assert.equal(clientSnap.today, expectedSpiralToday, "clientBridge menubar today aligns to Spiral cutoff");
+
+    const mbState = buildMenuBarState(p);
+    assert.equal(mbState.today, expectedSpiralToday, "menubar state today aligns to Spiral cutoff");
+
+    const dashLeaf = { view: null };
+    const dashView = new DashboardView(dashLeaf, p);
+    assert.equal(dashView.to, expectedSpiralToday.replace(/_/g, "-"), "DashboardView initial to date uses Spiral cutoff");
+
+    p.store.range = (_n, cfg) => [
+      { key: dayKey(Date.now(), cfg), wall: 30, by: { claude: { wall: 30 } } },
+    ];
+    const chartBox = new Element("div");
+    renderSparkline(p, chartBox, "claude");
+    renderUsageBars(p, chartBox);
+    const barTitles = chartBox.all().map((el) => el.title).filter(Boolean);
+    assert.ok(barTitles.some((ttl) => ttl.startsWith(expectedSpiralToday)), "Usage bars read 14d range under Spiral cutoff");
+
+    const realNow = Date.now;
+    const RealDate = Date;
+    try {
+      // Freeze time at 2026-11-12 03:30 local -> under dayCutoff=4, business day starts 2026-11-11 04:00
+      const fixedNowMs = new RealDate(2026, 10, 12, 3, 30, 0, 0).getTime();
+      const postMidnightPromptMs = new RealDate(2026, 10, 12, 1, 30, 0, 0).getTime();
+      const beforeCutoffYesterdayMs = new RealDate(2026, 10, 11, 2, 0, 0, 0).getTime();
+      Date.now = () => fixedNowMs;
+      p.usage.meta.set("rq-sid", {
+        sid: "rq-sid",
+        agent: "claude",
+        cwd: "/tmp/proj",
+        lastAt: postMidnightPromptMs,
+        rounds: [
+          { at: beforeCutoffYesterdayMs, ask: "昨天未跨日提问" },
+          { at: postMidnightPromptMs, ask: "同工作日凌晨提问" },
+        ],
+      });
+      const rqs = await buildRecentQuestions(p, { days: 1 });
+      const asks = rqs.map((x) => x.ask);
+      assert.ok(asks.includes("同工作日凌晨提问"), "post-midnight prompt inside Spiral cutoff=4 window is included in 1-day recent questions");
+      assert.equal(asks.includes("昨天未跨日提问"), false, "prompt before yesterday's 04:00 cutoff is excluded from 1-day recent questions");
+
+      const spanSameBiz = timelineSpanMeta([
+        { startedAt: new RealDate(2026, 10, 11, 23, 30, 0, 0).getTime() },
+        { startedAt: postMidnightPromptMs },
+      ], { dayCutoff: 4 });
+      assert.equal(spanSameBiz.timed, true);
+      assert.equal(spanSameBiz.dated, false, "23:30 and 01:30 share one business day under dayCutoff=4");
+      const spanCrossBiz = timelineSpanMeta([
+        { startedAt: postMidnightPromptMs },
+        { startedAt: new RealDate(2026, 10, 12, 5, 0, 0, 0).getTime() },
+      ], { dayCutoff: 4 });
+      assert.equal(spanCrossBiz.dated, true, "01:30 and 05:00 split across 04:00 dayCutoff");
+    } finally {
+      Date.now = realNow;
+    }
+  } finally {
+    env.cleanup();
   }
 });

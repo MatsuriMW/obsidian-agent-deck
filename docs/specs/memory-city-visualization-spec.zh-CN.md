@@ -1,7 +1,7 @@
 # 记忆库 2.5D 全景地图可视化改造规范（Memory Blueprint Spec）
 
 > 状态：设计定稿（待实施）
-> 适用范围：记忆图谱视图（`src/memory-graph-view.js` / `src/memory-graph-data.js` / `src/memory-graph-renderer.js`）
+> 适用范围：记忆图谱视图（`src/ui/memory/memory-graph-view.js` / `src/memory-graph-data.js` / `src/ui/memory/memory-graph-renderer.js` / `src/ui/memory/memory-graph-drawer.js`）
 > 核心目标：在现有 2D 力导向关系图旁，新增可一键切换的 **「2.5D 记忆全景地图」** 模式，如实呈现记忆库的**项目归属覆盖度、人工确认比例、实际调用频次与重复/孤岛问题**，并提供通俗易懂的交互引导与就地整理操作。
 
 ---
@@ -110,11 +110,11 @@ $$Z(m) = Z_{\text{base}}(m) + 16 \cdot \ln\bigl(1 + \text{totalHits}(m)\bigr)$$
 
 1.  **打包体积硬预算（**`< 18 KB` **压缩后增量）**：
 
-    -   当前 `main.js` 距离 `3.8 MiB` 部署红线余量紧凑（约 `170 KB`）。全景地图渲染器必须采用**零第三方依赖的原生 Canvas 2D** 实现，严禁引入 Three.js、D3 或任何外部图形库。
+    -   主包受 `main.js <= 4.2 MiB` 部署预算约束，余量仍需克制。全景地图渲染器必须采用**零第三方依赖的原生 Canvas 2D** 实现，严禁引入 Three.js、D3 或任何外部图形库。
     -   100% 复用 `src/memory-graph-data.js` 的 `buildMemoryGraphModel` 数据管线，不重复扫描 Vault 或建立第二份索引缓存。
 2.  **单文件行数与无循环依赖约束**：
 
-    -   保持每个模块远低于 `1250` 行上限，推荐将纯布局计算（Treemap 分区、高度映射、相似重复检测）与 Canvas 2.5D 绘制拆分为职责单一的视图辅助模块，与 `src/memory-graph-view.js` 单向组合，确保 `0` 循环依赖。
+    -   保持每个模块远低于 `1250` 行上限，推荐将纯布局计算（Treemap 分区、高度映射、相似重复检测）与 Canvas 2.5D 绘制拆分为职责单一的视图辅助模块，与 `src/ui/memory/memory-graph-view.js` 单向组合（遵循 `UI_SUBLAYER_ALLOW` 中 `memory` -> `{memory, ui-shared}` 边界），确保 `0` 循环依赖。
     -   在正式提交新增 `src/` 模块的代码变更时，必须同步更新 `architecture-and-boundaries.md` 模块注册表。
 3.  **隐私与安全过滤红线**：
 

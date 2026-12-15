@@ -3,9 +3,9 @@ import { Menu } from "obsidian";
 import { AGENT_ORDER } from "./constants.js";
 import { openExternal, openLocalPath, writeClipboard } from "./host-bridge.js";
 import { detectEol, normalizeEol } from "./platform.js";
-import { setLucide } from "./icons.js";
+import { setLucide } from "./ui/icons.js";
 import { blockSessionMap } from "./ai-records.js";
-import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "./record-menu.js";
+import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "./ui/record-views/record-menu.js";
 import * as J from "./journal.js";
 import { t } from "./i18n.js";
 import {
@@ -19,7 +19,7 @@ import {
   exportTaskToMarkdown,
   exportTaskToPdf,
   saveTaskAsFile,
-} from "./task-export.js";
+} from "./ui/record-views/task-export.js";
 import { canDelegateDrop } from "./agent-registry.js";
 import { updateNote } from "./note-updates.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

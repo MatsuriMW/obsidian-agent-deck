@@ -21,7 +21,7 @@ import {
 import { isHandoffHeaderLine } from "./context-core/note-hygiene.js";
 import { ancestorLines } from "./outline.js";
 import { folderExists, sameFolder } from "./project-folders.js";
-import { resolveTaskProjectState } from "./project-folder-picker.js";
+import { resolveTaskProjectState } from "./ui/project-folder-picker.js";
 import * as J from "./journal.js";
 import { t } from "./i18n.js";
 import { updateNote } from "./note-updates.js";

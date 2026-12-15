@@ -177,7 +177,7 @@ test("Flow 1: cleanUserPrompt strips Codex file-mention & payload headers and de
 test("Flow 2: multi-line background records & settled Q&A fold cleanly in outline Live Preview and Reading View", async () => {
   const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:()=>{}}), foldEffect={of:v=>({value:v,is:()=>false})}, unfoldEffect={of:v=>({value:v,is:()=>false})};`;
   const { aiRecordDisplayExtension, setRecordsOpenEffect, renderAIRecords } = await loadPluginBundle(
-    "export * from './src/record-display.js';",
+    "export * from './src/ui/record-views/record-display.js';",
     { cmStub },
   );
   const { Delegator } = await loadPluginBundle("export * from './src/delegation.js';");
@@ -568,8 +568,8 @@ test("Flow 4: noteDispatchJournal bug fix + bidirectional Project <-> Journal mi
 });
 
 test("Flow 5: inline Reply on unanswered ❓, FollowUp on finished background & pills, and Dispatch Round N on board wave", async () => {
-  const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/editor.js';");
-  const { renderBoardWaveBanner } = await loadPluginBundle("export * from './src/fractal-board-dom.js';");
+  const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/ui/editor/editor.js';");
+  const { renderBoardWaveBanner } = await loadPluginBundle("export * from './src/ui/fractal-board/fractal-board-dom.js';");
 
   const lines = [
     "- DOING DSH 待答问 ^ad-qtask",
@@ -799,7 +799,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
   globalThis.projectPageUI = { MiniNode };
   try {
     const { AgentDeckView, mountJournalSortControls } = await loadPluginBundle(
-      "export * from './src/view.js'; export { mountJournalSortControls } from './src/journal-sort-controls.js';", {
+      "export * from './src/ui/sidebar/view.js'; export { mountJournalSortControls } from './src/ui/editor/journal-sort-controls.js';", {
       pngLoader: "dataurl",
       obsidianStub: `
         export class ItemView { constructor(leaf) { Object.assign(this, leaf); } registerEvent() {} }
@@ -825,9 +825,9 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
         export class FuzzySuggestModal extends Modal { setPlaceholder() {} }
       `,
       extraStubs: {
-        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-        "./lattice.js": "export function lattice(){};",
-        "./editor.js": 'export const SESSION_MIME="test";',
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
+        "src/lattice.js": "export function lattice(){};",
+        "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
       },
     });
     const preferred = { basename: "Alpha brief", path: "Projects/Alpha brief.md", extension: "md" };

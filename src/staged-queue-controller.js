@@ -3,14 +3,14 @@
 import { AGENT_ORDER, dayKeyToday, journalPath } from "./constants.js";
 import { blockAt, paragraphBlock, findLink } from "./delegation-payload.js";
 import { defaultDestination } from "./workflow.js";
-import { projectNameForSelection, resolveTaskProjectState } from "./project-folder-picker.js";
+import { projectNameForSelection, resolveTaskProjectState } from "./ui/project-folder-picker.js";
 import { mentionTrigger } from "./task-mentions.js";
 import { canDelegateDrop } from "./agent-registry.js";
 import { pickBackgroundDelegateTarget } from "./harness-detect.js";
 import { updateNote } from "./note-updates.js";
-import { setTaskLineStatus } from "./task-status.js";
+import { setTaskLineStatus } from "./ui/keyword/task-status.js";
 import { appendCaptureToJournal, extractStagedTasks, setAmbientSession, stagedQueueSignature } from "./staged-queue.js";
-import { BatchStagedModal, QuickCaptureModal } from "./staged-queue-ui.js";
+import { BatchStagedModal, QuickCaptureModal } from "./ui/sidebar/staged-queue-ui.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

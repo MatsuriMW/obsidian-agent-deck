@@ -27,8 +27,39 @@ export function isSpiralInstalled(app) {
 
 export function readSpiralDayCutoff(app) {
   const spiral = getSpiralPlugin(app);
-  const cutoff = spiral?.api?.dayCutoff?.() ?? spiral?.journalDayCutoff?.() ?? spiral?.settings?.dayCutoff;
-  return Number.isFinite(cutoff) && cutoff >= 0 && cutoff < 24 ? cutoff : null;
+  if (!spiral) return null;
+  let cutoff = spiral?.api?.dayCutoff?.() ?? spiral?.journalDayCutoff?.() ?? spiral?.settings?.dayCutoff;
+  if (cutoff == null && Number(spiral?.settings?.dayEnd) > 24) {
+    cutoff = Math.max(0, Number(spiral.settings.dayEnd) - 24);
+  }
+  const n = Number(cutoff);
+  return cutoff != null && Number.isFinite(n) && n >= 0 && n < 24 ? n : null;
+}
+
+export function readSpiralSchedule(app) {
+  const spiral = getSpiralPlugin(app);
+  if (!spiral) return null;
+  const s = spiral.settings || {};
+  const dayCutoff = readSpiralDayCutoff(app) ?? 0;
+  const rawStart = Number(s.dayStart);
+  const rawEnd = Number(s.dayEnd);
+  return {
+    dayCutoff,
+    dayStart: Number.isFinite(rawStart) ? rawStart : 7,
+    dayEnd: Number.isFinite(rawEnd) ? rawEnd : 24,
+  };
+}
+
+export function resolveEffectiveDayCutoff(app, settings = null, standaloneFallback = undefined) {
+  const raw = readSpiralDayCutoff(app) ?? standaloneFallback ?? settings?.dayCutoff;
+  const n = Number(raw);
+  return raw != null && Number.isFinite(n) && n >= 0 && n < 24 ? n : 0;
+}
+
+export function withEffectiveDayCutoff(app, settings = null, standaloneFallback = undefined) {
+  const dayCutoff = resolveEffectiveDayCutoff(app, settings, standaloneFallback);
+  if (settings && Number(settings.dayCutoff) === dayCutoff) return settings;
+  return { ...(settings || {}), dayCutoff };
 }
 
 export function parseSpiralFixedEvents(app, text) {

@@ -3,7 +3,7 @@ import { createFakeElement, loadPluginBundle } from './helpers/load-plugin.mjs';
 
 const makeEl = (tag = 'div', opts = {}) => createFakeElement(tag, opts);
 try {
-  const { DashboardView } = await loadPluginBundle("export * from './src/dashboard.js';", {
+  const { DashboardView } = await loadPluginBundle("export * from './src/ui/review/review-view.js';", {
     pngLoader: 'dataurl',
     obsidianStub: 'export class ItemView { constructor(leaf){Object.assign(this,leaf)} register(){} registerEvent(){} } export class FuzzySuggestModal {} export function setIcon() {}',
   });

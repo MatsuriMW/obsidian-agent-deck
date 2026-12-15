@@ -388,3 +388,18 @@ select.ad-input {
 details[open] > :is(summary.ad-modelgroup__head, summary.ad-subdetails__head, summary.ad-card__head--toggle)::before {
   transform: rotate(90deg);
 }
+
+.ad-subdetails > .ad-subdetails__body {
+  padding-top: 2px;
+}
+
+.ad-inputrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  & .ad-input {
+    flex: 1;
+    min-width: 0;
+  }
+}

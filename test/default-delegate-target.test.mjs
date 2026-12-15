@@ -40,7 +40,7 @@ register("data:text/javascript," + encodeURIComponent(
 
 const { DEFAULTS, deepMerge, syncDelegationSettings } = await import("../src/constants.js");
 const { pickDefaultDelegateTarget, pickBackgroundDelegateTarget } = await import("../src/harness-detect.js");
-const { defaultTargetState } = await import("../src/settings/delegate.js");
+const { defaultTargetState } = await import("../src/ui/settings/delegate.js");
 const { openBatchStagedModal } = await import("../src/staged-queue-controller.js");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-default-target-"));

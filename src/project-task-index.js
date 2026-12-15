@@ -37,7 +37,7 @@ import {
   rewriteTaskLineTitle,
   safeVaultRelPath,
 } from "./project-task-model.js";
-import { applyStatusChoice, locateStatusTask } from "./task-status.js";
+import { applyStatusChoice, locateStatusTask } from "./ui/keyword/task-status.js";
 import { serializeNote } from "./note-updates.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";

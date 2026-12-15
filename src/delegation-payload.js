@@ -7,7 +7,7 @@ import { splitCard } from "./skill-cards.js";
 import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLinkTargets } from "./skill-card-context.js";
 import { updateNote, ensureVaultFolder } from "./note-updates.js";
 import { replyPromptText, parseThread, QUESTION_RE, ANSWER_RE } from "./thread-replies.js";
-import { parentTimelineLine } from "./record-menu.js";
+import { parentTimelineLine } from "./ui/record-views/record-menu.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { folderExists, isTempPath, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
 import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";

@@ -357,11 +357,11 @@ test("journal ordering only reads tracked sessions when a custom order is on", a
 test("firstJournalLine skips layout markers and HTML/Obsidian comments, and Reading View mounts controls", async () => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { firstJournalLine, renderJournalSortControls } = await loadPluginBundle(
-    "export { firstJournalLine, renderJournalSortControls } from './src/journal-sort-controls.js';",
+    "export { firstJournalLine, renderJournalSortControls } from './src/ui/editor/journal-sort-controls.js';",
     {
       extraStubs: {
-        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-        "./view-projects.js": "export function openAddProjectFolder(){};",
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
       },
     },
   );

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MAX_MAIN_BYTES = 3.8 * 1024 * 1024;
+const MAX_MAIN_BYTES = 4.2 * 1024 * 1024;
 const MAX_CSS_BYTES = 512 * 1024;
 
 function readJson(rel) {

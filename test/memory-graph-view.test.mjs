@@ -16,7 +16,7 @@ const {
   stepGraphLayout,
   graphBounds,
 } = await import("../src/memory-graph-data.js");
-const { MEMORY_GRAPH_STYLES, MEMORY_GRAPH_TYPE, MemoryGraphView } = await import("../src/memory-graph-view.js");
+const { MEMORY_GRAPH_STYLES, MEMORY_GRAPH_TYPE, MemoryGraphView } = await import("../src/ui/memory/memory-graph-view.js");
 
 function makeSampleEntries() {
   return [

@@ -9,9 +9,9 @@ import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
 import { parseTaskHandoff } from "./context-core/task-handoff.js";
 import { ancestorLines } from "./outline.js";
 import { folderExists, resolveProjectForTask, sameFolder, sessionProjectLabel } from "./project-folders.js";
-import { projectNameForSelection, resolveTaskProjectState } from "./project-folder-picker.js";
-import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "./dialog.js";
-import { agentIcon } from "./icons.js";
+import { projectNameForSelection, resolveTaskProjectState } from "./ui/project-folder-picker.js";
+import { DelegateOptionsModal, ConfirmSendModal, defaultWorkMode } from "./ui/modals/dialog.js";
+import { agentIcon } from "./ui/icons.js";
 import * as J from "./journal.js";
 import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { mentionOptions, mentionTrigger, taskMention } from "./task-mentions.js";
@@ -306,7 +306,7 @@ export function noteDragItem(plugin, src, { doc = typeof document !== "undefined
   const off = (e) => {
     resolveKernelContext(plugin).ui._dragCleanup = null;
     doc.body.classList.remove("ad-dragging-item");
-    for (const el of doc.querySelectorAll(".ad-agentcard, .ad-sess")) {
+    for (const el of doc.querySelectorAll("[data-ad-drop-target]")) {
       el.classList.remove("is-drop", "is-cli", "is-drop-blocked");
       if (el.dataset) delete el.dataset.adHoverMeta;
       if (el.dataset?.dropHintDefault) el.setAttribute("data-drop-hint", el.dataset.dropHintDefault);

@@ -8,7 +8,7 @@ import {
   parentTimelineLine,
   recordCopyText,
   recordDeleteRange,
-} from "../src/record-menu.js";
+} from "../src/ui/record-views/record-menu.js";
 
 const lines = [
   "- DOING 03:59-04:36 **agent-deck -> 修千问** ^dsh-0sutfssgux",

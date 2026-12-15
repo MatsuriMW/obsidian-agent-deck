@@ -4,7 +4,7 @@ import {register} from 'node:module';
 
 test("task status", async () => {
 register('data:text/javascript,'+encodeURIComponent(`export async function resolve(s,c,n){if(s==='obsidian')return {url:'data:text/javascript,export class Notice{};export class Menu{constructor(){(globalThis.__statusMenus ||= []).push(this);this.items=[];this.entries=[];this.useNativeMenu=true;const classes=new Set();this.dom={classes,classList:{add(c){classes.add(c)}}}}setUseNativeMenu(v){this.useNativeMenu=v;return this}addItem(fn){const attrs={};const i={dom:{attrs,setAttribute(k,v){attrs[k]=v}},setTitle(v){this.title=v;return this},setChecked(){return this},setDisabled(){return this},onClick(fn){this.click=fn;return this}};fn(i);this.items.push(i);this.entries.push(i);return this}addSeparator(){this.entries.push({separator:true});return this}showAtPosition(){}};export class MarkdownView{};',shortCircuit:true};return n(s,c)}`));
-const {replaceTaskStatus,locateStatusTask,suggestedStatus,applyStatusChoice}=await import('../src/task-status.js');
+const {replaceTaskStatus,locateStatusTask,suggestedStatus,applyStatusChoice}=await import('../src/ui/keyword/task-status.js');
 const {JournalSync}=await import('../src/sync.js');
 const {AutoLog}=await import('../src/autolog.js');
 const J=await import('../src/journal.js');
@@ -44,7 +44,7 @@ assert.ok(J.isManualTask({manualTaskStates:{'ad-status':'PAUSED'}},target.raw));
 console.log('PASS manual status, automatic resume, AutoLog/archive protection and safe task location');
 
 {
- const {registerTaskStatusMenu}=await import('../src/task-status.js');
+ const {registerTaskStatusMenu}=await import('../src/ui/keyword/task-status.js');
  globalThis.document={};const handlers={};
  const token={dataset:{taskKeyword:'DOING'},closest(selector){return selector==='[data-task-keyword]'?this:null},getBoundingClientRect:()=>({left:10,bottom:20})};
  const cm={dom:{contains:el=>el===token},posAtDOM:()=>0,state:{doc:{toString:()=>note,lineAt:()=>({number:1,text:note.split('\n')[0]})}}};
@@ -103,7 +103,7 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
 }
 
 {
-  const { setTaskLineStatus, selectedTaskLines, applyBatchStatusChoice, registerTaskStatusMenu } = await import('../src/task-status.js');
+  const { setTaskLineStatus, selectedTaskLines, applyBatchStatusChoice, registerTaskStatusMenu } = await import('../src/ui/keyword/task-status.js');
   // setTaskLineStatus handles plain bullets, checkboxes, known keywords, and clearing without eating plain uppercase words like API.
   assert.equal(setTaskLineStatus('- API 设计', 'TODO'), '- TODO API 设计');
   assert.equal(setTaskLineStatus('- [ ] API 设计', 'DOING'), '- [/] DOING API 设计');
@@ -349,7 +349,7 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.equal(sourceViewForPath(splitPlugin, "split.md"), sourceView);
 
   // Live CM6 click on a duplicate task line inside a frontmatter-less `---` journal opens menu & updates the clicked line
-  const { registerTaskStatusMenu } = await import("../src/task-status.js");
+  const { registerTaskStatusMenu } = await import("../src/ui/keyword/task-status.js");
   let liveDup = "---\n## 正在做\n- DOING 重复任务 ^ad-dup\n- DOING 重复任务 ^ad-dup\n---\n";
   const line2Offset = liveDup.indexOf("- DOING 重复任务", liveDup.indexOf("- DOING 重复任务") + 1);
   const dupToken = {

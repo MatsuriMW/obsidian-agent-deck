@@ -3,7 +3,7 @@
 import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } from "../readers.js";
 import * as watchers from "../agent-watchers.js";
 import * as scanCoord from "../scan-coordinator.js";
-import * as historyOnboarding from "../history-onboarding.js";
+import * as historyOnboarding from "../ui/modals/history-onboarding.js";
 import * as spiralCompat from "../spiral-compat.js";
 import { KERNEL_EVENTS } from "./event-bus.js";
 import { buildDomainSurface } from "./resolve-context.js";
@@ -42,6 +42,10 @@ export function createTrackingContext(plugin, bus) {
     set _usageReady(v) { plugin._usageReady = v; },
     get _scanning() { return plugin._scanning; },
     set _scanning(v) { plugin._scanning = v; },
+    get _scanDone() { return plugin._scanDone; },
+    set _scanDone(v) { plugin._scanDone = v; },
+    get _pendingCutoffRescan() { return plugin._pendingCutoffRescan; },
+    set _pendingCutoffRescan(v) { plugin._pendingCutoffRescan = v; },
     get _scanTimer() { return plugin._scanTimer; },
     set _scanTimer(v) { plugin._scanTimer = v; },
     get _visCleanup() { return plugin._visCleanup; },
@@ -120,6 +124,7 @@ export function createTrackingContext(plugin, bus) {
     cleanJobs: () => scanCoord.cleanJobs(plugin),
     spiralJournalCutoff: () => scanCoord.spiralJournalCutoff(plugin),
     syncJournalCutoff: () => scanCoord.syncJournalCutoff(plugin),
+    handleDayCutoffChanged: () => scanCoord.handleDayCutoffChanged(plugin),
     setStandaloneDayCutoff: (value) => scanCoord.setStandaloneDayCutoff(plugin, value),
     notifySpiral: () => scanCoord.notifySpiral(plugin),
     saveSettings: async () => {

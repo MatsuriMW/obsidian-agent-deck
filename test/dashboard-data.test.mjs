@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DashboardData } from '../src/dashboard-data.js';
+import { DashboardData } from '../src/ui/review/review-data.js';
 
 test('加载日记、绑定与归档，缓存不漏编辑器草稿，历史日桶不用会话终身 token', async () => {
   const sid = '11111111-1111-1111-1111-111111111111';

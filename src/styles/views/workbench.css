@@ -107,6 +107,7 @@
     }
   }
 
+  &.ad-modal select.ad-wb-select,
   & .ad-wb-select {
     width: auto;
     min-width: 96px;

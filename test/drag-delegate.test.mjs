@@ -101,8 +101,8 @@ const {
 const { T3CodeRunner } = await import("../src/delegation-runners.js");
 const J = await import("../src/journal.js");
 const { agentDropMeta } = await import("../src/workflow.js");
-const { AgentDeckView } = await import("../src/view.js");
-const { installListDragBridge, resolveListItemFromElement } = await import("../src/editor.js");
+const { AgentDeckView } = await import("../src/ui/sidebar/view.js");
+const { installListDragBridge, resolveListItemFromElement } = await import("../src/ui/editor/editor.js");
 const { taskMention, mentionOptions, stripTaskMention } = await import("../src/task-mentions.js");
 
 function makeDomElement(tag = "div", { cls = "", text = "", attr = {} } = {}) {
@@ -113,7 +113,11 @@ function makeDomElement(tag = "div", { cls = "", text = "", attr = {} } = {}) {
     tagName: tag.toUpperCase(),
     children: [],
     parent: null,
-    dataset: {},
+    dataset: Object.fromEntries(
+      Object.entries(attr)
+        .filter(([k]) => k.startsWith("data-"))
+        .map(([k, v]) => [k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()), String(v)]),
+    ),
     style: { setProperty() {} },
     textContent: text,
     ownerDocument: {
@@ -179,8 +183,11 @@ function makeDomElement(tag = "div", { cls = "", text = "", attr = {} } = {}) {
     contains(target) { return Boolean(target && el.all().includes(target)); },
     matches(selector) {
       return selector.split(",").map((s) => s.trim()).filter(Boolean).some((part) => {
-        const tokens = part.match(/\.[a-zA-Z0-9_-]+/g) || [];
-        return tokens.length > 0 && tokens.every((t) => classes.has(t.slice(1)));
+        const classTokens = part.match(/\.[a-zA-Z0-9_-]+/g) || [];
+        const attrTokens = [...part.matchAll(/\[([a-zA-Z0-9_-]+)(?:=["']([^"']*)["'])?\]/g)];
+        if (!classTokens.length && !attrTokens.length) return false;
+        return classTokens.every((t) => classes.has(t.slice(1)))
+          && attrTokens.every(([, k, v]) => (v === undefined ? attrs.has(k) : attrs.get(k) === v));
       });
     },
     closest(selector) {
@@ -456,9 +463,9 @@ test("installListDragBridge handles Bullet plugin and vanilla Obsidian unordered
   const olNum = olLine.createSpan({ cls: "cm-formatting cm-formatting-list cm-formatting-list-ol", text: "1. " });
 
   const sidebar = body.createDiv({ cls: "ad-view" });
-  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
-  const grokCard = sidebar.createDiv({ cls: "ad-agentcard is-no-drop", attr: { "data-agent": "grokbot", "data-drop-hint": "暂不支持委派" } });
-  const sessCard = sidebar.createDiv({ cls: "ad-sess", attr: { "data-sid": "sid-1", "data-agent": "dsh", "data-title": "DSH Task" } });
+  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-ad-drop-target": "agent", "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
+  const grokCard = sidebar.createDiv({ cls: "ad-agentcard is-no-drop", attr: { "data-ad-drop-target": "agent", "data-agent": "grokbot", "data-drop-hint": "暂不支持委派" } });
+  const sessCard = sidebar.createDiv({ cls: "ad-sess", attr: { "data-ad-drop-target": "session", "data-sid": "sid-1", "data-agent": "dsh", "data-title": "DSH Task" } });
 
   const lineTexts = ["- TODO 无序项", "1. TODO 有序项"];
   let currentHit = contentEl;
@@ -705,9 +712,9 @@ test("installListDragBridge guards bullet fast-flick, trusted buttons:0, dragsta
   ulBullet.createSpan({ cls: "list-bullet", text: "-" });
 
   const sidebar = body.createDiv({ cls: "ad-view" });
-  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
-  const grokCard = sidebar.createDiv({ cls: "ad-agentcard is-no-drop", attr: { "data-agent": "grokbot", "data-drop-hint": "暂不支持委派" } });
-  const pendingSess = sidebar.createDiv({ cls: "ad-sess is-no-drop", attr: { "data-sid": "job-1", "data-pending": "1" } });
+  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-ad-drop-target": "agent", "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
+  const grokCard = sidebar.createDiv({ cls: "ad-agentcard is-no-drop", attr: { "data-ad-drop-target": "agent", "data-agent": "grokbot", "data-drop-hint": "暂不支持委派" } });
+  const pendingSess = sidebar.createDiv({ cls: "ad-sess is-no-drop", attr: { "data-ad-drop-target": "session", "data-sid": "job-1", "data-pending": "1" } });
 
   let currentHit = contentEl;
   let selEmpty = false;
@@ -820,7 +827,7 @@ test("noteDragItem clears _dragItem on non-card drop, restores data-drop-hint, a
   const body = root.createDiv({ cls: "" });
   const card = body.createDiv({
     cls: "ad-agentcard is-drop is-cli is-drop-blocked",
-    attr: { "data-agent": "claude", "data-drop-hint": "在终端里开 Claude", "data-drop-hint-default": "委派给 Claude" },
+    attr: { "data-ad-drop-target": "agent", "data-agent": "claude", "data-drop-hint": "在终端里开 Claude", "data-drop-hint-default": "委派给 Claude" },
   });
   const fakeDoc = {
     body,
@@ -866,7 +873,7 @@ test("parseLink fast-exits plain lines, decodes malformed URI safely, and instal
   const cmEditor = contentEl.createDiv({ cls: "cm-editor" });
   const ulLine = cmEditor.createDiv({ cls: "cm-line bullet-plugin-dragging-source-line" });
   const sidebar = body.createDiv({ cls: "ad-view" });
-  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
+  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-ad-drop-target": "agent", "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
 
   let currentHit = contentEl;
   let resolveCount = 0;
@@ -912,11 +919,11 @@ test("parseLink fast-exits plain lines, decodes malformed URI safely, and instal
 
 test("Windows drag modifier uses Ctrl (ctrlKey) on simulated win32 instead of requiring the Windows key", async () => {
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
-  const { installListDragBridge } = await loadPluginBundle("export { installListDragBridge } from './src/editor.js';", {
+  const { installListDragBridge } = await loadPluginBundle("export { installListDragBridge } from './src/ui/editor/editor.js';", {
     define: { "process.platform": '"win32"' },
     extraStubs: {
-      "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-      "./lattice.js": "export function lattice(){};",
+      "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+      "src/lattice.js": "export function lattice(){};",
     },
   });
   const root = makeDomElement("div");
@@ -926,7 +933,7 @@ test("Windows drag modifier uses Ctrl (ctrlKey) on simulated win32 instead of re
   const cmEditor = contentEl.createDiv({ cls: "cm-editor" });
   cmEditor.createDiv({ cls: "cm-line bullet-plugin-dragging-source-line" });
   const sidebar = body.createDiv({ cls: "ad-view" });
-  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
+  const claudeCard = sidebar.createDiv({ cls: "ad-agentcard", attr: { "data-ad-drop-target": "agent", "data-agent": "claude", "data-drop-hint": "委派给 Claude" } });
   const fakeDoc = {
     body,
     addEventListener: body.addEventListener.bind(body),

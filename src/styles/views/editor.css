@@ -408,26 +408,9 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   height: 16px;
 }
 
-/* 委派出去的任务卡片飞向侧栏「现在」时的独立浮层 */
-.ad-fly-layer {
-  position: fixed;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  padding: 0;
-  margin: 0;
-  overflow: visible;
-  background: transparent;
-  z-index: 9999;
-  pointer-events: none;
-}
-
-.ad-fly-ghost {
-  background: var(--background-primary);
-  box-shadow: 0 14px 34px rgba(40, 32, 26, .22);
-  border-radius: 10px;
-  will-change: transform, opacity;
+.cm-line.ad-said {
+  cursor: default;
+  color: var(--text-muted);
 }
 
 /* ---------- 3. 行内 ASCII 进度条与黑灰 Token 小块 ---------- */
@@ -571,99 +554,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
     opacity: 1;
   }
 
-  & .ad-journal-bar__ico {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 13px;
-    height: 13px;
-    flex: none;
-    color: var(--ad-muted);
-    transition: color 120ms ease;
-
-    & svg {
-      width: 13px;
-      height: 13px;
-    }
-  }
-
-  & .ad-journal-sort__label {
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  & .ad-journal-sort__chev {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 12px;
-    height: 12px;
-    flex: none;
-    color: var(--ad-muted);
-    opacity: 0.72;
-
-    & svg {
-      width: 12px;
-      height: 12px;
-    }
-  }
-
-  & button.ad-btn.ad-journal-sort__order,
-  & button.ad-btn.ad-journal-sort__group,
-  & button.ad-btn.ad-journal-sort__add {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    min-height: 26px;
-    margin: 0;
-    border-radius: 6px;
-    font-size: 11.5px;
-    line-height: 1;
-    font-weight: 500;
-    border: 1px solid var(--ad-line);
-    background-color: var(--background-primary);
-    color: var(--ad-ink);
-    box-shadow: none;
-    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-
-    &:hover {
-      background-color: var(--background-modifier-hover);
-      border-color: color-mix(in srgb, var(--ad-ink) 22%, var(--ad-line));
-      transform: none;
-
-      & .ad-journal-bar__ico {
-        color: var(--ad-ink);
-      }
-    }
-  }
-
-  & button.ad-btn.ad-journal-sort__order {
-    flex: 0 0 auto;
-    padding: 0 6px 0 8px;
-  }
-
-  & button.ad-btn.ad-journal-sort__group {
-    flex: 0 0 auto;
-    padding: 0 8px;
-
-    &[aria-pressed="true"] {
-      color: var(--ad-pill-accent-fg);
-      border-color: var(--ad-pill-accent-bd);
-      background-color: var(--ad-pill-accent-bg);
-      font-weight: 600;
-
-      & .ad-journal-bar__ico {
-        color: var(--ad-accent);
-      }
-
-      &:hover {
-        background-color: color-mix(in srgb, var(--ad-accent) 18%, transparent);
-      }
-    }
-  }
-
   & .ad-journal-sort__pending {
     display: inline-flex;
     align-items: center;
@@ -687,15 +577,31 @@ body.ad-dragging-session .markdown-source-view .cm-content {
     }
 
     & button.ad-btn.ad-journal-sort__add {
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       flex: 0 0 auto;
+      height: 26px;
+      min-height: 26px;
+      margin: 0;
       padding: 0 8px;
-      border-style: dashed;
+      border-radius: 6px;
+      font-size: 11.5px;
+      line-height: 1;
+      font-weight: 500;
+      border: 1px dashed var(--ad-line);
       background-color: transparent;
       color: var(--ad-muted);
+      box-shadow: none;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 
       &:hover {
         border-style: solid;
+        background-color: var(--background-modifier-hover);
+        border-color: color-mix(in srgb, var(--ad-ink) 22%, var(--ad-line));
         color: var(--ad-ink);
+        transform: none;
       }
     }
   }

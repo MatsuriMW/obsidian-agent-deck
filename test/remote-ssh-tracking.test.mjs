@@ -492,7 +492,7 @@ test("remote sessions stay read-only in openSession/canOpenClient and host filte
   assert.equal(openedConv?.sid, "s-remote");
   assert.equal(openedConv?.remoteHost, "gpu-01");
 
-  const viewMod = await loadPluginBundle('export * from "./src/view.js";');
+  const viewMod = await loadPluginBundle('export * from "./src/ui/sidebar/view.js";');
   const rows = [
     { sid: "l1", agent: "claude", state: "wait", lastAt: Date.now() },
     { sid: "r1", agent: "codex", state: "run", remoteHost: "gpu-01", lastAt: Date.now() },
@@ -1041,7 +1041,7 @@ test("defaultSshTransport handles exit 0 stdin echo, non-zero stderr, timeout ET
   assert.equal(missing.error?.code, "ENOENT");
 });
 
-test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Windows SSH hints, and deletes cache + status", async () => {
+test("src/ui/settings/remote-hosts.js validates modal edits, probe diagnostics, Windows SSH hints, and deletes cache + status", async () => {
   const { createFakeElement } = await import("./helpers/load-plugin.mjs");
   globalThis.__rhCreateEl = createFakeElement;
   globalThis.__rhNotices = [];
@@ -1052,7 +1052,7 @@ test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Win
     formatProbeSummary,
     renderRemoteHostsSection,
     winSshHintFor,
-  } = await loadPluginBundle("export * from './src/settings/remote-hosts.js';", {
+  } = await loadPluginBundle("export * from './src/ui/settings/remote-hosts.js';", {
     obsidianStub: `
       export class Notice { constructor(msg) { (globalThis.__rhNotices ||= []).push(String(msg)); } }
       export class Modal {
@@ -1066,7 +1066,7 @@ test("src/settings/remote-hosts.js validates modal edits, probe diagnostics, Win
       }
     `,
     extraStubs: {
-      "../remote-ssh-sync.js": `
+      "src/remote-ssh-sync.js": `
         export async function testRemoteHostConnection(entry) {
           return globalThis.__rhProbeMock(entry);
         }

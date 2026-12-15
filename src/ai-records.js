@@ -681,8 +681,9 @@ function roundStartedAt(plugin, rawLine, round, groupSids = []) {
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
-function localDayKey(ms) {
-  const d = new Date(ms);
+function localDayKey(ms, dayCutoff = 0) {
+  const cutoff = Number.isFinite(Number(dayCutoff)) && Number(dayCutoff) > 0 && Number(dayCutoff) < 24 ? Number(dayCutoff) : 0;
+  const d = new Date(ms - cutoff * 3600000);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
@@ -716,10 +717,10 @@ export function recordStepLabel(row) {
   return row.promptMeta ? t("步骤 {step}", { step: row.promptMeta }) : t("步骤");
 }
 
-export function timelineSpanMeta(rows = []) {
+export function timelineSpanMeta(rows = [], { dayCutoff = 0 } = {}) {
   const times = rows.map((r) => Number(r.startedAt) || 0).filter((ms) => ms > 0);
   const timed = times.length > 0;
-  const dated = times.length > 1 && new Set(times.map(localDayKey)).size > 1;
+  const dated = times.length > 1 && new Set(times.map((ms) => localDayKey(ms, dayCutoff))).size > 1;
   return { timed, dated };
 }
 

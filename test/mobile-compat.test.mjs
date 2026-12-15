@@ -339,7 +339,7 @@ test("llm.js runOpenAiApi routes mobile HTTP via setMobileHttpRequest", async ()
 
 test("task-status.js touch tap opens menu cleanly and ignores scroll swipes", async () => {
   const { registerTaskStatusMenu } = await loadPluginBundle(
-    `export { registerTaskStatusMenu } from "./src/task-status.js";`,
+    `export { registerTaskStatusMenu } from "./src/ui/keyword/task-status.js";`,
   );
   const prevDoc = globalThis.document;
   const docHandlers = new Map();
@@ -512,7 +512,7 @@ test("workspace fallbacks, sync-safe redetect, fallback usage.json, and vault di
 
 test("MemoryGraphView pointercancel unpins dragged node and two-finger pinch zooms", async () => {
   const { MemoryGraphView } = await loadPluginBundle(
-    `export { MemoryGraphView } from "./src/memory-graph-view.js";`,
+    `export { MemoryGraphView } from "./src/ui/memory/memory-graph-view.js";`,
   );
   const handlers = new Map();
   const canvas = {

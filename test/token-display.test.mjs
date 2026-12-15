@@ -6,7 +6,7 @@ import { buildLineProgressInfo } from '../src/external-state.js';
 import { loadPluginBundle } from './helpers/load-plugin.mjs';
 
 const { nautilusOwnsLine, lineMap, buildDecorations } = await loadPluginBundle(
-  "export { nautilusOwnsLine, lineMap } from './src/note-sessions.js'; export { buildDecorations } from './src/editor.js';",
+  "export { nautilusOwnsLine, lineMap } from './src/note-sessions.js'; export { buildDecorations } from './src/ui/editor/editor.js';",
 );
 const sid = '11111111-2222-4333-8444-555555555555';
 

@@ -34,9 +34,9 @@ export const AGENT_DECK_DESIGN_CONFIG = {
   ]),
   importantAllowFiles: new Set(["base/motion.css"]),
   importantCaps: {
+    "base/inline-note.css": 1, // hidden projection view toggle
     "views/keyword.css": 1, // prefers-reduced-motion override
     "views/memory-graph.css": 1, // prefers-reduced-motion override
-    "views/record-views.css": 1, // hidden projection view toggle
   },
   edgeHighlightCaps: {
     "base/buttons.css": 1, // star active text-shadow glow
@@ -49,18 +49,17 @@ export const AGENT_DECK_DESIGN_CONFIG = {
     "base/buttons.css": 1, // .ad-btn--cta shimmer
     "base/controls.css": 3, // effort/model selector highlights
     "base/forms.css": 2, // select chevron arrows
-    "views/dashboard.css": 5, // ambient header backdrop & focus glow
-    "views/dashboard-cards.css": 3, // agent soft tint on cards
+    "views/sidebar.css": 5, // ambient header backdrop & focus glow
+    "views/sidebar-cards.css": 3, // agent soft tint on cards
     "views/editor.css": 2, // running progress bar sweep
     "views/keyword.css": 1, // TODOseq gradient keyword parity
   },
   chromaticColorCaps: {
     "base/buttons.css": 1, // star glow text-shadow
     "base/controls.css": 4, // muted sand/violet controls
-    "views/dashboard.css": 3, // ambient header radial glow
-    "views/editor.css": 1, // .ad-fly-layer soft drop shadow
+    "views/sidebar.css": 4, // ambient header radial glow + fly ghost shadow
     "views/memory-graph.css": 1, // canvas error ring border
-    "views/modals.css": 2, // .ad-mem-review__conflicts alert tint
+    "views/memory-board.css": 2, // .ad-mem-review__conflicts alert tint
   },
 };
 
@@ -362,6 +361,41 @@ function isDarkShadowColor(text) {
   return /#000(?:000)?\b|\bblack\b|rgba?\(\s*0\s*[,\s]\s*0\s*[,\s]\s*0\b|var\(--text-normal/i.test(text);
 }
 
+function stripBalancedColorFns(str) {
+  const s = String(str || "");
+  const fnRe = /\b(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color-mix|color)\(/gi;
+  let out = "";
+  let pos = 0;
+  let m;
+  while ((m = fnRe.exec(s)) !== null) {
+    if (m.index < pos) continue;
+    out += s.slice(pos, m.index);
+    let i = m.index + m[0].length - 1;
+    let depth = 0;
+    let inStr = null;
+    for (; i < s.length; i++) {
+      const c = s[i];
+      if (inStr) {
+        if (c === "\\" && i + 1 < s.length) i++;
+        else if (c === inStr) inStr = null;
+      } else if (c === '"' || c === "'") {
+        inStr = c;
+      } else if (c === "(") {
+        depth++;
+      } else if (c === ")") {
+        depth--;
+        if (depth === 0) {
+          i++;
+          break;
+        }
+      }
+    }
+    pos = i;
+    fnRe.lastIndex = i;
+  }
+  return out + s.slice(pos);
+}
+
 function checkShadowLayerForSlop(layer, propLabel = "box-shadow") {
   const trimmed = layer.trim();
   if (!trimmed || /^(?:none|inherit|initial|unset)$/i.test(trimmed)) return null;
@@ -379,8 +413,7 @@ function checkShadowLayerForSlop(layer, propLabel = "box-shadow") {
     }
   }
 
-  const nums = stripped
-    .replace(/\b(?:rgba?|hsla?|oklch|oklab|color-mix)\([^)]*\)/gi, "")
+  const nums = stripBalancedColorFns(stripped)
     .replace(/#[0-9a-fA-F]{3,8}\b|\b(?:inset|transparent|currentColor|white|black)\b/gi, "")
     .trim();
   const lenMatch = /^(-?\d*\.?\d+(?:px|rem|em)?)\s+(-?\d*\.?\d+(?:px|rem|em)?)\s+(\d*\.?\d+)(px|rem|em)\b/i.exec(nums);
@@ -410,7 +443,7 @@ function hasChromaticLiteral(value) {
   for (const h of hexes) {
     if (!/^#(?:000|0000|000000|fff|ffff|ffffff)$/i.test(h)) return true;
   }
-  const fns = noVars.match(/\b(?:rgba?|hsla?|oklch|oklab)\([^)]*\)/gi) || [];
+  const fns = noVars.match(/\b(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\([^)]*\)/gi) || [];
   for (const fn of fns) {
     if (!isNeutralWhiteOrBlackColorFn(fn)) return true;
   }
@@ -442,7 +475,9 @@ function scanTopLevelCssHeaders(source, onHeader) {
     if (inString) {
       buf += ch;
       if (ch === "\\" && i + 1 < clean.length) {
-        if (clean[++i] === "\n") line++;
+        const next = clean[++i];
+        if (next === "\n") line++;
+        buf += next;
       } else if (ch === inString) {
         inString = null;
       }
@@ -496,10 +531,14 @@ function scanTopLevelCssHeaders(source, onHeader) {
 export function checkScopedRootSelectors(source, requiredSelector, rel, suppressions, filePrefix = "src/styles/") {
   const errors = [];
   const ruleId = requiredSelector === ".ad-settings" ? "no-unscoped-settings-selector" : "no-unscoped-selector";
+  const isPrefixScope = requiredSelector.endsWith("-");
+  const escaped = requiredSelector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tokenRe = isPrefixScope ? null : new RegExp(`${escaped}(?![a-zA-Z0-9_-])`);
+  const matchesScope = (sel) => (isPrefixScope ? sel.includes(requiredSelector) : tokenRe.test(sel));
   scanTopLevelCssHeaders(source, (header, startLine) => {
     const set = suppressions?.get(startLine);
     if (set && (set.has(ruleId) || set.has("all"))) return;
-    const bad = splitTopLevelComma(header).find((sel) => !sel.includes(requiredSelector));
+    const bad = splitTopLevelComma(header).find((sel) => !matchesScope(sel));
     if (bad) {
       errors.push(`${filePrefix}${rel}:${startLine} [${ruleId}] Selector "${bad}" escapes "${requiredSelector}" scope.`);
     }
@@ -688,8 +727,24 @@ function walkAst(node, visit) {
 function getStaticStringValue(node) {
   if (!node) return null;
   if (node.type === "Literal" && typeof node.value === "string") return node.value;
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis.map((q) => q.value.cooked ?? q.value.raw).join("");
+  if (node.type === "TemplateLiteral") {
+    let out = "";
+    for (let i = 0; i < node.quasis.length; i++) {
+      out += node.quasis[i].value.cooked ?? node.quasis[i].value.raw;
+      if (i < node.expressions.length) {
+        const exprVal = getStaticStringValue(node.expressions[i]);
+        if (exprVal == null) return null;
+        out += exprVal;
+      }
+    }
+    return out;
+  }
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const left = getStaticStringValue(node.left);
+    if (left == null) return null;
+    const right = getStaticStringValue(node.right);
+    if (right == null) return null;
+    return left + right;
   }
   return null;
 }
@@ -778,7 +833,7 @@ export function checkJsInlineDesignSlop(jsFilesByRel, config = AGENT_DECK_DESIGN
   const errors = [];
   for (const rel of Object.keys(jsFilesByRel).sort()) {
     const code = jsFilesByRel[rel];
-    if (!code || (!code.includes(".style") && !code.includes("setAttribute") && !code.includes("setCssStyles") && !code.includes("setCssProps"))) {
+    if (!code || (!code.includes("style") && !code.includes("setAttribute") && !code.includes("setCssStyles") && !code.includes("setCssProps"))) {
       continue;
     }
     const ast = espree.parse(code, { ecmaVersion: "latest", sourceType: "module", loc: true });

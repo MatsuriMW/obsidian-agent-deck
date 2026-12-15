@@ -5,7 +5,7 @@ import { dayKeyToday } from "./constants.js";
 import { blockAt } from "./delegation-payload.js";
 import { ancestorLines } from "./outline.js";
 import { resolveDispatchFolder } from "./project-folders.js";
-import { dispatchRefresh } from "./editor-refresh.js";
+import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { buildPlanMarkdown, parsePlan, planSlug, plannerFixPrompt, plannerPrompt } from "./planner.js";
 import { callJsonModelWithRetry } from "./dream-parser.js";

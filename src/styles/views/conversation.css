@@ -340,3 +340,34 @@
     margin-top: 4px;
   }
 }
+
+/* ACP 工具权限确认弹窗 */
+.ad-modal.ad-perm-modal {
+  & .ad-perm-sub {
+    font-size: 12.5px;
+    line-height: 1.55;
+    margin-top: 6px;
+    color: var(--ad-ink);
+  }
+
+  & .ad-perm-details {
+    margin-top: 12px;
+    border: 1px solid var(--ad-line);
+    border-radius: var(--ad-radius-sm);
+    padding: 8px 12px;
+    background: var(--ad-surface);
+    font-size: 12px;
+
+    & summary {
+      cursor: pointer;
+      color: var(--ad-muted);
+    }
+
+    & pre {
+      margin: 8px 0 0;
+      font-size: 11px;
+      max-height: 220px;
+      overflow: auto;
+    }
+  }
+}

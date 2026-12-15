@@ -36,7 +36,7 @@ export class Modal {
 );
 
 const { ConfirmSendModal } = await loadPluginBundle(
-  "export { ConfirmSendModal } from './src/dialog.js';",
+  "export { ConfirmSendModal } from './src/ui/modals/dialog.js';",
   { obsidianStub: domObsidianStub },
 );
 

@@ -27,11 +27,7 @@
   }
 
   & .ad-records-chevron {
-    display: inline-flex;
-    justify-content: center;
-    width: 10px;
     font-size: 15px;
-    transition: transform var(--ad-inline-ease, .12s ease);
   }
 
   &[data-open="true"] .ad-records-chevron {
@@ -96,11 +92,6 @@
   }
 }
 
-.ad-record-hidden,
-.ad-block-id-hidden {
-  display: none !important;
-}
-
 .markdown-source-view.mod-cm6 .cm-line.ad-record-line--pinned,
 .markdown-rendered .ad-record-pinned {
   color: var(--text-normal);
@@ -117,11 +108,6 @@
 
 .ad-record-table-wrap .is-pinned {
   background: color-mix(in srgb, var(--ad-board-accent, #5e636c) 5%, transparent);
-}
-
-.cm-line.ad-said {
-  cursor: default;
-  color: var(--text-muted);
 }
 
 /* AI 结论行圆圈轮次数字 icon（替换「第N轮：」与历史「💬 第N轮：」） */

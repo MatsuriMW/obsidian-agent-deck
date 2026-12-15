@@ -286,12 +286,12 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
 
   globalThis.document = { activeElement: null };
   try {
-    const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+    const { AgentDeckView } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
       pngLoader: "dataurl",
       obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class Menu{};export class Modal{};",
       extraStubs: {
-        "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-        "./lattice.js": "export function lattice(){};",
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
+        "src/lattice.js": "export function lattice(){};",
         "./editor.js": 'export const SESSION_MIME="test";',
       },
     });
@@ -393,7 +393,7 @@ test("taskBoardExtension toggles board mode, persists taskBoardViews, and hides 
     export function syntaxTree() { return { resolveInner: () => null }; }
     export const ViewPlugin = { fromClass: () => ({}) };
   `;
-  const { taskBoardExtension, setTaskBoardEffect } = await loadPluginBundle("export * from './src/fractal-board.js';", {
+  const { taskBoardExtension, setTaskBoardEffect } = await loadPluginBundle("export * from './src/ui/fractal-board/fractal-board.js';", {
     pngLoader: "dataurl",
     cmStub,
   });
@@ -916,13 +916,13 @@ test("AgentDeckPlugin end-to-end wave orchestration triggers Steward on completi
   `;
   const extraStubs = {
     electron: "export const shell = { openExternal(){} };",
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-    "./editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
-    "./fold-integration.js": "export function integrateRecordFolding(){}",
-    "./mention-suggest.js": "export function registerTaskAgentSuggest(){}",
-    "./view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
-    "./dashboard.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
-    "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "src/ui/editor/editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
+    "src/ui/editor/fold-integration.js": "export function integrateRecordFolding(){}",
+    "src/ui/editor/mention-suggest.js": "export function registerTaskAgentSuggest(){}",
+    "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
+    "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
+    "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';", {
@@ -1229,13 +1229,13 @@ test("Regression: existing-parent indent, readiness balancing, copilot stages, m
   `;
   const extraStubs = {
     electron: "export const shell = { openExternal(){} };",
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-    "./editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
-    "./fold-integration.js": "export function integrateRecordFolding(){}",
-    "./mention-suggest.js": "export function registerTaskAgentSuggest(){}",
-    "./view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
-    "./dashboard.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
-    "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "src/ui/editor/editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
+    "src/ui/editor/fold-integration.js": "export function integrateRecordFolding(){}",
+    "src/ui/editor/mention-suggest.js": "export function registerTaskAgentSuggest(){}",
+    "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
+    "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
+    "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
 
@@ -1297,7 +1297,7 @@ test("Regression: existing-parent indent, readiness balancing, copilot stages, m
   fs.mkdirSync(repoDemoDir, { recursive: true });
   try {
     const { AgentDeckPlugin, ProjectWorkbenchModal } = await loadPluginBundle(
-      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js';",
+      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/ui/workbench/workbench-modal.js';",
       { pngLoader: "dataurl", obsidianStub, cmStub, extraStubs },
     );
     const notes = new Map([
@@ -1553,13 +1553,13 @@ test("Round 2 regression: worker quota recovery, replacement job adoption, queue
   `;
   const extraStubs = {
     electron: "export const shell = { openExternal(){} };",
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-    "./editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
-    "./fold-integration.js": "export function integrateRecordFolding(){}",
-    "./mention-suggest.js": "export function registerTaskAgentSuggest(){}",
-    "./view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
-    "./dashboard.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
-    "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "src/ui/editor/editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
+    "src/ui/editor/fold-integration.js": "export function integrateRecordFolding(){}",
+    "src/ui/editor/mention-suggest.js": "export function registerTaskAgentSuggest(){}",
+    "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
+    "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
+    "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   try {
@@ -2101,13 +2101,13 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
   `;
   const extraStubs = {
     electron: "export const shell = { openExternal(){} };",
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-    "./editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
-    "./fold-integration.js": "export function integrateRecordFolding(){}",
-    "./mention-suggest.js": "export function registerTaskAgentSuggest(){}",
-    "./view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
-    "./dashboard.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
-    "./settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+    "src/ui/editor/editor.js": "export const editorInfoField = {}; export const createEditorExtension = () => []; export function dispatchRefresh(){}; export const ITEM_MIME = 'x';",
+    "src/ui/editor/fold-integration.js": "export function integrateRecordFolding(){}",
+    "src/ui/editor/mention-suggest.js": "export function registerTaskAgentSuggest(){}",
+    "src/ui/sidebar/view.js": "export class AgentDeckView {}; export const VIEW_TYPE = 'ad-view';",
+    "src/ui/review/review-view.js": "export class DashboardView {}; export const DASHBOARD_TYPE = 'ad-dash';",
+    "src/ui/settings/settings.js": "export class AgentDeckSettingsTab {}; export function syncDelegationSettings(s){ return s; }",
     "./menubar.js": "export class MenuBarBridge { constructor(){} start(){ return Promise.resolve(); } stop(){} }",
   };
   globalThis.__createMiniNode = (tag, opts) => new MiniNode(tag, opts);
@@ -2119,7 +2119,7 @@ test("Round 3 regression: wikilink Answers resolution, session isolation, partia
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-r3-"));
   try {
     const { AgentDeckPlugin, ProjectWorkbenchModal, renderTaskBoards } = await loadPluginBundle(
-      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/workbench-modal.js'; export { renderTaskBoards } from './src/fractal-board.js';",
+      "export { default as AgentDeckPlugin } from './src/main.js'; export { ProjectWorkbenchModal } from './src/ui/workbench/workbench-modal.js'; export { renderTaskBoards } from './src/ui/fractal-board/fractal-board.js';",
       { pngLoader: "dataurl", obsidianStub, cmStub, extraStubs },
     );
     const notes = new Map([

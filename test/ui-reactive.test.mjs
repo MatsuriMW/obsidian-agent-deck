@@ -141,15 +141,15 @@ function createRealDomMock(tag = "div", opts = {}, doc = null) {
 }
 
 const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await loadPluginBundle(`
-  export { AgentDeckView } from "./src/view.js";
-  export { DashboardView } from "./src/dashboard.js";
-  export { ProjectWorkbenchModal } from "./src/workbench-modal.js";
+  export { AgentDeckView } from "./src/ui/sidebar/view.js";
+  export { DashboardView } from "./src/ui/review/review-view.js";
+  export { ProjectWorkbenchModal } from "./src/ui/workbench/workbench-modal.js";
 `, {
   obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
   extraStubs: {
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-    "./lattice.js": "export function lattice(){};",
-    "./editor.js": 'export const SESSION_MIME="test";',
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
+    "src/lattice.js": "export function lattice(){};",
+    "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
   },
 });
 

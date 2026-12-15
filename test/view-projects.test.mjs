@@ -16,7 +16,7 @@ const {
   sidebarProjectKey,
 } = await loadPluginBundle(`
   export { Menu } from "obsidian";
-  export * from "./src/view-projects.js";
+  export * from "./src/ui/sidebar/view-projects.js";
   export { AGENTS } from "./src/constants.js";
   export { setLanguage } from "./src/i18n.js";
   export { buildVisibleProjectRows, dismissSidebarSession, resolveProjectsDays } from "./src/session-groups.js";
@@ -333,7 +333,7 @@ test("sidebar cards and Antigravity brand use charcoal/cerulean accents instead 
   assert.equal(AGENTS.antigravity.color, "#4d7fd6");
   assert.equal(AGENTS.antigravity.soft, "rgba(77,127,214,.14)");
 
-  const cardsCss = fs.readFileSync(path.resolve("src/styles/views/dashboard-cards.css"), "utf8");
+  const cardsCss = fs.readFileSync(path.resolve("src/styles/views/sidebar-cards.css"), "utf8");
   const isNowBlock = cardsCss.match(/&\.is-now\s*\{[^}]*\}/)?.[0] || "";
   assert.equal(isNowBlock.includes("--ad-ink"), true, ".ad-sess.is-now uses charcoal --ad-ink gradient");
   assert.equal(isNowBlock.includes("--ad-agent-soft"), false, ".ad-sess.is-now does not paint purple/agent tint gradient");

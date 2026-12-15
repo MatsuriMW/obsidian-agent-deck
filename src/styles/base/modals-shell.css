@@ -1,0 +1,66 @@
+/* ==========================================================================
+   [基础层 9/9] 通用弹窗外框与头尾骨架（base/modals-shell.css）
+   --------------------------------------------------------------------------
+   包含跨视图复用的弹窗基础布局原语：
+     .ad-modal、.ad-modalhead__title / .ad-modalhead__sub、
+     .ad-preview / .ad-preview__text、.ad-modalfoot。
+   ========================================================================== */
+
+.ad-modal {
+  --ad-modal-w: min(540px, 94vw);
+
+  width: min(var(--ad-modal-w), 100%);
+  box-sizing: border-box;
+  max-height: 84vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  /* 防止缩小 --input-height 的主题压扁弹窗内保留 6px 上下内边距的下拉框 */
+  & select:is(.ad-input, .ad-select) {
+    height: auto;
+    min-height: 30px;
+  }
+
+  & .ad-modalhead__title {
+    font-size: 17px;
+    font-weight: 750;
+    letter-spacing: -.02em;
+  }
+
+  & .ad-modalhead__sub {
+    font-size: 10px;
+    color: var(--ad-muted);
+    margin-top: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  & .ad-preview {
+    margin-top: 12px;
+    border: 1px solid var(--ad-line);
+    border-radius: 10px;
+    background: var(--background-secondary);
+    padding: 9px 11px;
+    max-height: 120px;
+    overflow: auto;
+  }
+
+  & .ad-preview__text {
+    margin: 0;
+    font-family: var(--ad-figure);
+    font-size: 10px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: var(--ad-muted);
+  }
+
+  & .ad-modalfoot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ad-line);
+  }
+}

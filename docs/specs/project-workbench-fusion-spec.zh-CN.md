@@ -1,8 +1,8 @@
 # Agent Deck 跨 Agent 项目管理与 Multi-Agent Workbench 融合规范（Living Spec）
 
 > 状态：已落地并通过全量门禁
-> 适用仓库：`/Users/chenchen/claude/agent-deck`（不改动 `nautilus-spiral`）
-> 管辖模块：`src/project-attention-model.js`、`src/project-attention-ruler.js`、`src/project-board-cards.js`、`src/project-board-enhancements.js`、`src/project-board-focus.js`、`src/project-rules.js`、`src/project-meta-modal.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-board.js`、`src/view.js`、`src/view-projects.js`、`src/view-cards.js`、`src/conversation-modal.js`、`src/keyword-style.js`、`src/task-status.js`、`src/styles/`
+> 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
+> 管辖模块：`src/project-attention-model.js`、`src/project-rules.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/ui/project-attention-ruler.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-stages,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
 > 目的：将 Multi-Agent Workbench 原型的核心认知与交互机制完整融入 Agent Deck 项目管理（项目任务看板 + 侧栏项目文件夹视图），同时严格守住 Agent Deck **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
 
 ---
@@ -11,7 +11,7 @@
 
 | 来源能力 | 决策 | 融合方案 |
 | --- | --- | --- |
-| **非对称注意力刻度尺** | **完整引入 + 双端复用** | 复用 L4 共享组件 `src/project-attention-ruler.js`（渲染、全高命中热区与统一 `flashRulerTarget`/`runRulerJump`/`hideAttentionRuler` 跳转收口），同时服务**项目任务看板顶部**与**侧栏项目文件夹顶部**（看板打开时侧栏自动隐藏刻度尺避免双尺干扰）；悬停浮层支持换行完整展示任务标题与抓取的上下文摘要，不显示 Agent 信息，且仅在「全部项目」看板显示所属项目名；单击优先定位当前或「全部」列表卡片，其次降级到侧栏项目会话或打开来源对话/笔记。 |
+| **非对称注意力刻度尺** | **完整引入 + 双端复用** | 复用 L4 共享组件 `src/ui/project-attention-ruler.js`（渲染、全高命中热区与统一 `flashRulerTarget`/`runRulerJump`/`hideAttentionRuler` 跳转收口），同时服务**项目任务看板顶部**与**侧栏项目文件夹顶部**（看板打开时侧栏自动隐藏刻度尺避免双尺干扰）；悬停浮层支持换行完整展示任务标题与抓取的上下文摘要，不显示 Agent 信息，且仅在「全部项目」看板显示所属项目名；单击优先定位当前或「全部」列表卡片，其次降级到侧栏项目会话或打开来源对话/笔记。 |
 | **一键审批与决策闭环** | **改造引入（真写 Markdown）** | 针对 `NEEDOK`/`TOREVIEW`/`❓`/`ERRORED`/`TODO` 提供**三选一描边操作栏**（需要改动 / 正向确认或恢复 / 关闭 + 右侧 `[↪]` 暂退）、**证据关口**防盲批、卡内 `❓` 快捷选项直写 `✍️ 答：`（走 `applyReply`）与 **4 秒可撤回 Toast**。 |
 | **多视图字重与字号调焦** | **完整引入** | 按视图目标自动切换排版焦距：待决策把待拍板/`❓` 放到最大最重；进行中凸显实时动态；看板/列表对已完成与已读折叠主动降噪；侧栏项目页按阻塞/置顶、常规活跃、静默拉开字重与颜色层级。 |
 | **跨 Agent 与跨项目视角** | **重点增强** | 索引新增 `ALL_PROJECTS_ID = "__all__"` 跨全部项目聚合快照；看板新增「全部项目」选项、跨 Agent 筛选胶囊、6 主视图 Tab（`待决策 \| 进行中 \| 待派发 \| 智能体 \| 看板 \| 全部`，`预估时间` 收归 `…` 菜单）、侧栏 ↔ 看板双向联动锁定（单项目看板打开时侧栏吸顶并仅展示该项目的会话集）、右键多选批量派发、来源跳转返回条与最新优先对话回放。 |
@@ -29,13 +29,14 @@ L3 纯领域模型（零 DOM / 零 Obsidian API）
   ├── src/project-task-model.js        # 扩展 pendingQuestionId、行内优先级、todo4AI/@agent 写入格式
   └── src/project-task-index.js        # 扩展 __all__ 跨项目快照、addTodo 扩展、replyToTask 定位回写
 L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
-  ├── src/project-attention-ruler.js   # 共享刻度尺、Pin Dock（上限 5）、Focus 步骤时间轴尺
-  ├── src/project-board-cards.js       # 看板/大纲卡片、面包屑、三选一审批、证据关口、内联 ❓ 回复、6 点展开、技术详情
-  ├── src/project-board-focus.js       # 黑白可拖拽海拔浮窗（含嵌入降级）、专注批阅双栏、4 秒撤回 Toast
-  ├── src/project-task-board.js        # 吸顶 3 层、6 视图状态机、__all__ 聚合、顺序冻结、键盘流、单卡海拔作用域
-  └── src/view.js · view-projects.js · view-cards.js  # 侧栏项目页刻度尺、Pin Dock、1 击循环优先级、阻塞直达、字阶分级
-样式与动效（100% 过 lint-design.mjs）
-  └── src/styles/{base/tokens.css, views/project-task-board.css, views/dashboard-cards.css, base/motion.css}
+  ├── src/ui/project-attention-ruler.js              # 共享刻度尺、Pin Dock（上限 5）、Focus 步骤时间轴尺
+  ├── src/ui/project-board/project-board-cards.js    # 看板/大纲卡片、面包屑、三选一审批、证据关口、内联 ❓ 回复、6 点展开、技术详情
+  ├── src/ui/project-board/project-board-focus.js    # 黑白可拖拽海拔浮窗（含嵌入降级）、专注批阅双栏、4 秒撤回 Toast
+  ├── src/ui/project-board/project-task-board.js     # 吸顶 3 层、6 视图状态机、__all__ 聚合、顺序冻结、键盘流、单卡海拔作用域
+  ├── src/ui/project-board/project-board-{actions,chrome,stages}.js · project-{meta,todo}-modal.js
+  └── src/ui/sidebar/{view,view-projects,view-cards}.js # 侧栏项目页刻度尺、Pin Dock、1 击循环优先级、阻塞直达、字阶分级
+样式与动效（100% 过 lint-design.mjs & checkCssViewOwnership）
+  └── src/styles/{base/tokens.css, base/attention-ruler.css, views/project-task-board.css, views/project-board-cards.css, views/project-board-focus.css, views/sidebar-cards.css, base/motion.css}
 ```
 
 ---
@@ -129,8 +130,8 @@ ui.projectBoard = {
 
 ## 5. 工程硬约束（避免返工）
 
-1. **`lint-design.mjs`**：0 硬编码色值（色源全部进 `src/styles/base/tokens.css`，刻度尺叠片用 `color-mix()` 与 `var(--background-primary)`）；0 `backdrop-filter`；0 新增 `linear-gradient`（`dashboard-cards.css` 已达上限 3，海拔轨道改用纯 DOM 宽度填充条）；0 `!important`（降级统一写 `base/motion.css`）；0 硬编码字体。
-2. **`eslint.config.mjs` & `lint-arch.mjs`**：0 `innerHTML`；0 裸 `setTimeout`（全部走 `ManagedTimers`）；L4 禁含原始文法标记；所有 `test/*.test.mjs` 登记到 `scripts/run-tests.mjs`；所有 `t()` 字面量同步 `en/view.js` 与 `zh-TW.js`；`main.js <= 3.8 MiB`、`styles.css <= 512 KiB`。
+1. **`lint-design.mjs`**：0 硬编码色值（色源全部进 `src/styles/base/tokens.css`，刻度尺叠片用 `color-mix()` 与 `var(--background-primary)`）；0 `backdrop-filter`；0 新增 `linear-gradient`（`sidebar-cards.css` 已达上限 3，海拔轨道改用纯 DOM 宽度填充条）；0 `!important`（降级统一写 `base/motion.css`）；0 硬编码字体。
+2. **`eslint.config.mjs` & `lint-arch.mjs`**：0 `innerHTML`；0 裸 `setTimeout`（全部走 `ManagedTimers`）；L4 禁含原始文法标记；所有 `test/*.test.mjs` 登记到 `scripts/run-tests.mjs`；所有 `t()` 字面量同步 `en/view.js` 与 `zh-TW.js`；`main.js <= 4.2 MiB`、`styles.css <= 512 KiB`。
 3. **无头 DOM 兼容**：`test/helpers/load-plugin.mjs` 使用 `createFakeElement`，所有 `getBoundingClientRect` / `scrollIntoView` / `clientWidth` / `window` / `document` 均做安全空防护。
 
 ---
@@ -139,9 +140,9 @@ ui.projectBoard = {
 
 - [x] **Phase 0**：完成本 Living Spec 落盘并在 `docs/README.md` 建立索引
 - [x] **Phase 1**：`src/project-attention-model.js`、`project-task-model.js`、`project-task-index.js` + 单测通过
-- [x] **Phase 2**：`src/project-attention-ruler.js` + 侧栏项目文件夹融合（`view.js`、`view-projects.js`、`view-cards.js`）+ CSS + 单测通过
-- [x] **Phase 3**：`src/project-board-cards.js` + `project-task-board.js` 6 视图/审批/内联回复/4s 撤回/字阶 + CSS + 单测通过
-- [x] **Phase 4**：`src/project-board-focus.js` 海拔浮窗与专注批阅 + `en`/`zh-TW` + 核心 Spec 精简同步 + 全量门禁 `npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check` 通过
+- [x] **Phase 2**：`src/ui/project-attention-ruler.js` + 侧栏项目文件夹融合（`src/ui/sidebar/view.js`、`src/ui/sidebar/view-projects.js`、`src/ui/sidebar/view-cards.js`）+ CSS + 单测通过
+- [x] **Phase 3**：`src/ui/project-board/project-board-cards.js` + `src/ui/project-board/project-task-board.js` 6 视图/审批/内联回复/4s 撤回/字阶 + CSS + 单测通过
+- [x] **Phase 4**：`src/ui/project-board/project-board-focus.js` 海拔浮窗与专注批阅 + UI/CSS 子层收口（`base/attention-ruler.css`、`views/project-board-*.css`、`views/sidebar-cards.css`）+ `en`/`zh-TW` + 核心 Spec 同步 + 全量门禁通过
 
 ---
 
@@ -151,6 +152,6 @@ ui.projectBoard = {
 | --- | --- | --- | --- |
 | **Phase 0** | 已完成 | 新建 `docs/specs/project-workbench-fusion-spec.zh-CN.md`，更新 `docs/README.md` | 待进入 Phase 1 |
 | **Phase 1** | 已完成 | 新建 `src/project-attention-model.js`（L3 零 DOM：`normalizePriority`、`taskReadDigest`、`isTaskUnread`、`taskAttentionProfile`、`projectAttentionProfile`、`diffEscalations`、`groupRulerBars`、`collectAgentSummaries`、`partitionProgressItems`、`paginateSummaryList`、`normalizeProjectBoardSettings`）；扩展 `src/project-task-model.js`（`pendingQuestionId`、行内 `P0-P3`/`[#A-C]` 优先级、`formatProjectTodoLine` 支持 `todo4AI`/`@agent`）；扩展 `src/project-task-index.js`（`snapshot("__all__")` 跨全部非私密项目汇总、`replyToTask`、项目 `projectPriority` 注入） | `node --test test/project-attention-model.test.mjs test/project-task-model.test.mjs test/project-task-index.test.mjs`：**63/63 通过**；已登记 `scripts/run-tests.mjs` |
-| **Phase 2** | 已完成 | 新建 `src/project-attention-ruler.js`（L4 零 `innerHTML`：`renderAttentionRuler` 含叠片/底边条/遇阻拔高/Dock 缩放/悬浮 Tip/同组拖拽/右键菜单、`renderPinDock` 上限 5、`renderStepRuler`）；改造 `src/view.js`（新增顶栏 `kanban` 打开 `__all__` 指挥台、`rulerWrap` 与 `pinDock` 槽）、`src/view-projects.js`（跨项目刻度尺与遇阻追踪）、`src/view-cards.js`（1 击循环优先级、`is-wait`/`is-error` 按钮直达 `decision` 视图、`is-attention`/`is-active`/`is-quiet` 与 `is-settled` 样式分级）；同步 `tokens.css` / `dashboard-cards.css` / `motion.css` | `project-attention-ruler.test.mjs`、`view-projects.test.mjs`、`dashboard-view.test.mjs`、`view-refresh.test.mjs` **6/6 通过**；ESLint 与 `runDesignLint()` **0 报错** |
-| **Phase 3** | 已完成 | 新建 `src/project-board-cards.js`（990 行：Workbench 卡片、面包屑、三选一审批、证据关口、`❓` 内联回复与快捷芯片、6 点展开、技术详情列组及 `decision`/`progress`/`publish`/`agents` 舞台渲染）；重构 `src/project-task-board.js`（吸顶 3 层、可拖序 6 视图 Tab、跨项目 `__all__` 切换、顺序冻结、`[✓✓]` 刷新生效已读、4 秒撤回 Toast 与全量工作台动作路由）；完善 `project-attention-model.js`（`DONE`/`CANCELLED` 优先稳态判定）；更新 `src/styles/views/project-task-board.css`（共享 `.ad-ruler`/`.ad-pin-dock`/`.ad-step-ruler` 及多视图排版样式） | `node --test test/project-attention-model.test.mjs test/project-task-board.test.mjs`：**17/17 通过**；ESLint 与 `runDesignLint()` **0 报错** |
-| **Phase 4** | 已完成 | 新建 `src/project-board-focus.js`（840 行：黑白可拖拽折叠海拔浮窗 + 嵌入/窄屏紧凑分段降级、`renderFocusReview` 可调宽双栏与步骤时间轴、`buildTimelineSteps`、`showUndoToast`、`buildBoardTabBar`、`openBoardOverflowMenu`、`bindBoardKeyboard` 及 `renderBoardRulerSection`/`buildBoardCardHandlers`）；接入 `src/project-task-board.js`（1163 行，`1/2/3`·`↑/↓`·`Enter`·`Esc` 键盘流与单卡局部海拔）并补齐 `project-task-board.css` 字体调焦矩阵与分栏/浮窗样式；同步 84 条 `en/view.js` 与 85 条 `zh-TW.js` 词条及 3 份核心 Spec | 全量门禁通过：`npm run lint` **0 报错**（309 文件 / 0 循环）、`npm test` **156 suites 全通过**、`npm run eval` 通过、`npm run check:deploy` (`main.js=3663.0KB`, `styles.css=250.5KB`)、`git diff --check` 通过 |
+| **Phase 2** | 已完成 | 新建 `src/ui/project-attention-ruler.js`（L4 零 `innerHTML`：`renderAttentionRuler` / `renderPinDock` / `renderStepRuler`）；改造侧栏项目视图（`src/ui/sidebar/{view,view-projects,view-cards}.js`）与 `base/tokens.css` / `base/attention-ruler.css` / `views/sidebar-cards.css` / `base/motion.css` | `project-attention-ruler.test.mjs`、`view-projects.test.mjs`、`dashboard-view.test.mjs`、`view-refresh.test.mjs` 全通过；ESLint 与 `runDesignLint()` 0 报错 |
+| **Phase 3** | 已完成 | 新建 `src/ui/project-board/project-board-cards.js`（Workbench 卡片、三选一审批、证据关口、`❓` 内联回复、6 点展开、舞台渲染）；重构 `src/ui/project-board/project-task-board.js`；拆出 `project-board-{actions,chrome,stages}.js` 与 `views/project-board-cards.css` | `project-attention-model.test.mjs`、`project-task-board.test.mjs` 全通过；ESLint 与 `runDesignLint()` 0 报错 |
+| **Phase 4** | 已完成 | 新建 `src/ui/project-board/project-board-focus.js`（海拔浮窗、专注批阅双栏、撤回 Toast、键盘流）并同步 `views/project-board-focus.css`、三语词表与 UI/CSS 模块收口（`.ad-tone`、`project-meta/todo` 归属 `project-board`） | 当前基线已通过 `lint-arch`（329 文件 / 0 循环）、163 套测试、`eval` 与 `check:deploy` 门禁 |

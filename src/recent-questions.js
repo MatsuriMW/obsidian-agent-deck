@@ -9,6 +9,7 @@ import { normalizeMultiline, parseBtwPrompt } from "./prompt-text.js";
 import { redactSecrets } from "./security.js";
 import { sessionProjectName } from "./session-paths.js";
 import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
 
 const GENERIC_SECRET_RE = /((?:password|passwd|secret|token|api_?key)\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{16,}/gi;
 const BTW_FEED_THROTTLE_MS = 60_000;
@@ -153,7 +154,7 @@ export async function buildRecentQuestions(plugin, { days = 1, since = 0, limit 
   if (!usage?.meta) return [];
 
   const autoTitles = ctx.host?.settings?.menuBarAutoTitles || null;
-  const cutoffHours = Number(ctx.host?.settings?.dayCutoff || 0) || 0;
+  const cutoffHours = resolveEffectiveDayCutoff(ctx.host?.app, ctx.host?.settings, ctx.tracking?._standaloneDayCutoff);
   const now = Date.now();
   const sinceMs = since > 0 ? Number(since) : bizWindowStartMs(now, days, cutoffHours);
   const agentOn = (agent) => (typeof tracking.agentEnabled === "function" ? tracking.agentEnabled(agent) : true);

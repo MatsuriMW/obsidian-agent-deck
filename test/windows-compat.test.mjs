@@ -713,7 +713,7 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
     "A",
   );
 
-  const { fallbackSessionPromptTitle } = await loadPluginBundle("export { fallbackSessionPromptTitle } from './src/view-cards.js';");
+  const { fallbackSessionPromptTitle } = await loadPluginBundle("export { fallbackSessionPromptTitle } from './src/ui/sidebar/view-cards.js';");
   assert.equal(
     fallbackSessionPromptTitle("@C:\\Users\\Thinkpad\\Desktop\\tencent-docs-cursor.md 按 tencent-docs-cursor 查询"),
     "按 tencent-docs-cursor 查询",

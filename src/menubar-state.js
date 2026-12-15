@@ -16,6 +16,7 @@ import {
 import { isAmbientSession } from "./staged-queue.js";
 import { remoteHostLabel } from "./remote-ssh-config.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
+import { withEffectiveDayCutoff } from "./spiral-compat.js";
 
 function menuStateLabel(state) {
   return t(({ run: "在跑", wait: "等你", quiet: "安静", "needs-approval": "等你允许", queued: "排队续跑", error: "出错", limit: "限额", recent: "最近", done: "完成", idle: "空闲" })[state] || "空闲");
@@ -88,7 +89,8 @@ export function setMenuBarSessionPinned(plugin, sid, pinned = null) {
 }
 
 export function buildMenuBarState(plugin, opts = {}) {
-  const cfg = resolveKernelContext(plugin).host.settings || {};
+  const ctx = resolveKernelContext(plugin);
+  const cfg = withEffectiveDayCutoff(ctx.host?.app, ctx.host?.settings, ctx.tracking?._standaloneDayCutoff);
   const now = Date.now();
   const hours = Number(opts?.hours) || 6;
   const todayKey = dayKeyToday(cfg);

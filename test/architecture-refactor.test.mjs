@@ -367,7 +367,7 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
     jobProgress,
     toggleRecordPin,
   } = await loadPluginBundle(`
-    export { idlePillMetaText } from "./src/editor.js";
+    export { idlePillMetaText } from "./src/ui/editor/editor.js";
     export { Delegator } from "./src/delegation.js";
     export { sessionProgressText, jobProgress } from "./src/note-sessions.js";
     export { toggleRecordPin } from "./src/note-delegation.js";
@@ -443,7 +443,7 @@ test("Batch 2 regressions: L0 outline/platform unified primitives and disambigua
   const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const viewCardsBundle = await loadPluginBundle(`
-    export { fallbackSessionPromptTitle } from "./src/view-cards.js";
+    export { fallbackSessionPromptTitle } from "./src/ui/sidebar/view-cards.js";
     export { fallbackSessionPromptTitle as coreFallback } from "./src/session-title-core.js";
   `);
 

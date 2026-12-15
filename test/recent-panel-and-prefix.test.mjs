@@ -22,11 +22,11 @@ const {
   planRecentDisplay,
   MAX_RECENT_CARDS,
   RECENT_DAY_OPTIONS,
-} = await loadPluginBundle("export * from './src/view.js';", {
+} = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
   extraStubs: {
-    "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-    "./lattice.js": "export function lattice(){};",
-    "./editor.js": 'export const SESSION_MIME="test";',
+    "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
+    "src/lattice.js": "export function lattice(){};",
+    "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
   },
 });
 

@@ -117,7 +117,7 @@ const M = await loadPluginBundle(`
   export { pickMemories } from "./src/dream.js";
   export { reconcileMemoryFile, parseMemoryFile, serializeMemoryFile } from "./src/memory-store.js";
   export { Dreaming } from "./src/dream.js";
-  export { MemoryBoardView } from "./src/memory-board.js";
+  export { MemoryBoardView } from "./src/ui/memory/memory-board.js";
   export { stageGlossaryCorrection } from "./src/memory-commands.js";
   export { parseProjectGlossary } from "./src/context-core/project-glossary.js";
   export { parseScheduledTask } from "./src/scheduled-delegation.js";

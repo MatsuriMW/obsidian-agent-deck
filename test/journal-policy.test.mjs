@@ -20,7 +20,7 @@ const {
   findAiInsertPosition,
   getSharedJournalPromptState,
 } = await import("../src/journal-policy.js");
-const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/journal-setup-modal.js");
+const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/ui/modals/journal-setup-modal.js");
 const { planJournal, renderJournal, ensureTopRule } = await import("../src/organize-journal.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");

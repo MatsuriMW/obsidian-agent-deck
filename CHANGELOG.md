@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.8
+
+- **UI 目录与 CSS 表面 1:1 架构收口（`src/ui/*`、`src/styles/*`）**：将界面模块收口为 `src/ui/` 4 份共享原语（`ui-shared`）与 13 个职责单一的界面子目录（`UI_SUBLAYER_ALLOW` DAG 严格隔离），将原 `dashboard*.css` / `dashboard*.js` 语义对齐为 `views/sidebar*.css` 与 `ui/review/review-{view,data}.js`，独立抽离 `src/ui/modals/project-folder-modal.js`、`src/styles/base/{attention-ruler,modals-shell}.css`，确保 19 份 `views/*.css` 与 `src/styles/index.css` 1:1 表面归属及双射映射。
+- **架构/设计门禁加固与形式化属性证明（`scripts/lint-arch.mjs`、`scripts/lint-design.mjs`、`docs/specs/lint-formal-proofs.md`、`test/lint-properties-and-proofs.test.mjs`）**：新增 UI 子层 DAG、CSS 1:1 表面所有权与顶层纯 Token 作用域过滤、`index.css` 双射校验、全 `docs/specs/*.md` 零幽灵路径校验及反 AI 味设计门禁升级（嵌套 `color-mix()`、Color 4、`.ad-settings` 词边界、JS 拼接绕过），并配套定理 A1–A4 / D1–D5 可执行属性测试（全量 163 套）。
+- **项目规则同步与主包部署预算调整（`AGENTS.md`、`scripts/check-deploy.mjs`、活跃 Spec）**：补全架构硬边界、跨宿主安全与移动端零 Node 垫片维护、`docs/wiki/` 双语门禁及近期子系统模块路由表；将 `main.js` 部署体积上限由 `3.8 MiB` 上调至 `4.2 MiB`。
+
 ## 1.26.7
 
 - **Antigravity 服务重启幽灵回复过滤与跨历史窗口不变量（`src/{agent-ingestors,usage-cache}.js`、`test/antigravity-workspace.test.mjs`）**：识别 Antigravity IDE/后台重启注入的 `SYSTEM_MESSAGE`（`sender=system`、`stopped due to server restart` 两种公告文案），并随解析缓存持久化 `pendingServerRestart`（`psr`）与跨界状态 `_staleRun`（`sr`，`USAGE_CACHE_VERSION = 45`）；闲置会话重启后紧跟的零工具、非报错/非运行中 `PLANNER_RESPONSE` 不再写入活跃时段、`lastAt`、token 或复活跨日条目，同时完整保留在跑轮次、带工具续跑及后续用户输入，并确保 `historyFloor` 裁剪边界前后的重启通知判定一致。

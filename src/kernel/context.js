@@ -17,7 +17,7 @@ const TRACKING_FACADE_METHODS = [
   "traeHooksStatus", "installTraeHooks", "uninstallTraeHooks", "isTraeRunning", "maybePromptTraeHooks",
   "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "isCursorRunning", "maybePromptCursorHooks",
   "initializePrimaryAgents", "maybePromptHistoryScopes", "setAgentHistoryScope", "scanNow", "rebuildUsage", "rescanAndLog", "importNautilus", "recoverJobs", "cleanJobs",
-  "spiralJournalCutoff", "syncJournalCutoff", "setStandaloneDayCutoff", "notifySpiral",
+  "spiralJournalCutoff", "syncJournalCutoff", "handleDayCutoffChanged", "setStandaloneDayCutoff", "notifySpiral",
   "saveSettings", "saveRuntimeState", "saveJobs",
   "allModels", "modelsFor", "modelById", "modelEnabled", "modelLabel",
   "primaryAgents", "isPrimary", "agentEnabled", "agentCatalog", "spiralUsageSnapshot", "spiralProjectSnapshot",

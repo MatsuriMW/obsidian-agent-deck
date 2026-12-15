@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 
 test("models", async () => {
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){if(s.endsWith('.png'))return {url:'data:text/javascript,export default "";',shortCircuit:true};if(s==='obsidian')return {url:'data:text/javascript,export class App{};export class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin}};export class Notice{};export class Modal{};export class Menu{};export function setIcon(){};',shortCircuit:true};return n(s,c)}`));
-const {AgentDeckSettingsTab, TABS} = await import('../src/settings.js');
-const {aboutArchitectureMermaid} = await import('../src/settings/about.js');
+const {AgentDeckSettingsTab, TABS} = await import('../src/ui/settings/settings.js');
+const {aboutArchitectureMermaid} = await import('../src/ui/settings/about.js');
 const {AGENTS, AGENT_ORDER, DEFAULTS, EFFORTS, deepMerge, syncDelegationSettings, defaultModelFor} = await import('../src/constants.js');
 const {modelCatalogAgents} = await import('../src/agent-registry.js');
 

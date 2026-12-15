@@ -16,10 +16,10 @@ import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } fr
 import { serializeNote } from "./note-updates.js";
 import { MEMORY_PROFILE_FILE, MEMORY_RULES_FILE, MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./memory-store.js";
 import { recommendedGraphSettings } from "./memory-graph.js";
-import { MEMORY_BOARD_TYPE } from "./memory-board.js";
-import { MEMORY_GRAPH_TYPE } from "./memory-graph-view.js";
-import { MemoryReviewModal } from "./memory-review.js";
-import { MemoryCreateModal, MemoryImportModal } from "./memory-import.js";
+import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
+import { MEMORY_GRAPH_TYPE } from "./ui/memory/memory-graph-view.js";
+import { MemoryReviewModal } from "./ui/memory/memory-review.js";
+import { MemoryCreateModal, MemoryImportModal } from "./ui/memory/memory-import.js";
 export {
   planTask,
   toggleBoardFile,
@@ -621,10 +621,11 @@ class SharedMemoryPublishPreviewModal extends Modal {
       cls: "ad-hint",
       text: t("仅发布已确认、有效且标有 scope: shared 的条目。"),
     });
-    contentEl.createEl("pre", { cls: "ad-send__draft", text: formatPublishPreview(this.plan) });
-    const btns = contentEl.createDiv({ cls: "ad-send__btns" });
+    const preview = contentEl.createDiv({ cls: "ad-preview" });
+    preview.createEl("pre", { cls: "ad-preview__text", text: formatPublishPreview(this.plan) });
+    const btns = contentEl.createDiv({ cls: "ad-modalfoot" });
     btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消") }).onclick = () => this.close();
-    btns.createEl("button", { cls: "ad-btn ad-send__go", text: t("确认发布") }).onclick = async () => {
+    btns.createEl("button", { cls: "ad-btn ad-btn--cta mod-cta", text: t("确认发布") }).onclick = async () => {
       this.close();
       await this.onConfirm();
     };

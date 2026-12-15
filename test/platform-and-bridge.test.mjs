@@ -945,7 +945,7 @@ test("readObsidianTasksStatuses integrates custom status symbols across applySta
   // applyStatusChoice + applyBatchStatusChoice read custom Obsidian Tasks statuses on DONE transition
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const { applyStatusChoice, applyBatchStatusChoice } = await loadPluginBundle(
-    "export { applyStatusChoice, applyBatchStatusChoice } from './src/task-status.js';",
+    "export { applyStatusChoice, applyBatchStatusChoice } from './src/ui/keyword/task-status.js';",
   );
   const { cleanCompletedIdentifiers, collectDeferredCleanupIds, DONE_CLEANUP_GRACE_MS } = await import("../src/journal-core.js");
   const t0 = 1_700_000_000_000;

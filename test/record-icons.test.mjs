@@ -66,10 +66,10 @@ const {
   resolveLineAgent,
   recordIconsExtension,
   applyRecordIcons,
-} = await import("../src/record-icons.js");
+} = await import("../src/ui/record-views/record-icons.js");
 const { syncSessionEntry } = await import("../src/journal.js");
 const { isBriefRecord, parseAiRecordRow, aiRecordGroups, adBlockIdRanges } = await import("../src/ai-records.js");
-const { recordCopyText } = await import("../src/record-menu.js");
+const { recordCopyText } = await import("../src/ui/record-views/record-menu.js");
 
 // 1. 圆圈轮次前缀匹配：新格式 + 历史 💬 格式，跳过 ❓ / 📋 / 累计总结
 {

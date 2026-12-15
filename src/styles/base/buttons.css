@@ -79,6 +79,16 @@ button.ad-iconbtn {
       transform: none;
     }
   }
+
+  &.ad-iconbtn--xs {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+
+    &.is-danger:hover {
+      color: var(--ad-bad);
+    }
+  }
 }
 
 /* ---------- 4. 主体按钮家族（.ad-btn） ---------- */

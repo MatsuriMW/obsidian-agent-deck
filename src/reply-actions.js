@@ -1,15 +1,15 @@
 import { AGENTS, truncate } from "./constants.js";
 import { blockAt, owningSessionTask, resolveThreadBlockLine } from "./delegation-payload.js";
 import { sameFolder } from "./platform.js";
-import { FollowUpModal } from "./dialog.js";
+import { FollowUpModal } from "./ui/modals/dialog.js";
 import { updateNote } from "./note-updates.js";
 import * as J from "./journal.js";
 import {
   QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
   anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer, locateQuestion,
 } from "./thread-replies.js";
-import { ReplyModal } from "./reply-modal.js";
-import { ReplyInboxView, REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
+import { ReplyModal } from "./ui/reply-inbox/reply-modal.js";
+import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { inboxRemove } from "./reply-inbox.js";
 import { writeClipboard } from "./host-bridge.js";
 import { t } from "./i18n.js";

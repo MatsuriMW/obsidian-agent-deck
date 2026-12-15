@@ -166,11 +166,11 @@ test("readDesktopDatabases skips unchanged SQLite DBs, preserves delegatedOwners
 });
 
 test("AgentDeckView._renderAgentGrid calls liveSessions once across many cards and lineMap skips unbound notes", async () => {
-  const { AgentDeckView } = await loadPluginBundle("export * from './src/view.js';", {
+  const { AgentDeckView } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
     extraStubs: {
-      "./icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-      "./lattice.js": "export function lattice(){};",
-      "./editor.js": "export const SESSION_MIME='test';",
+      "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
+      "src/lattice.js": "export function lattice(){};",
+      "src/ui/editor/editor.js": "export const SESSION_MIME='test';",
     },
   });
   const { lineMap } = await loadPluginBundle("export { lineMap } from './src/note-sessions.js';");
@@ -247,8 +247,8 @@ test("CM6 recordIconsExtension skips tokenless cursor moves and taskBoardExtensi
     export const RangeSetBuilder = class { add() {} finish() { return []; } };
     export function syntaxTree() { return { resolveInner: () => null }; }
   `;
-  const { recordIconsExtension } = await loadPluginBundle("export { recordIconsExtension } from './src/record-icons.js';", { cmStub });
-  const { taskBoardExtension } = await loadPluginBundle("export { taskBoardExtension } from './src/fractal-board.js';", { cmStub });
+  const { recordIconsExtension } = await loadPluginBundle("export { recordIconsExtension } from './src/ui/record-views/record-icons.js';", { cmStub });
+  const { taskBoardExtension } = await loadPluginBundle("export { taskBoardExtension } from './src/ui/fractal-board/fractal-board.js';", { cmStub });
 
   const lines = [
     "- DOING 🤖 **任务** ^codex-1234567890",
@@ -304,7 +304,7 @@ test("CM6 recordIconsExtension skips tokenless cursor moves and taskBoardExtensi
 });
 
 test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView convergence, and idle MenuBarBridge heartbeat", async () => {
-  const { ProjectTaskBoardView } = await loadPluginBundle("export { ProjectTaskBoardView } from './src/project-task-board.js';");
+  const { ProjectTaskBoardView } = await loadPluginBundle("export { ProjectTaskBoardView } from './src/ui/project-board/project-task-board.js';");
   let shown = false;
   const board = new ProjectTaskBoardView({ containerEl: { isShown: () => shown }, contentEl: { empty() {}, addClass() {} } }, { settings: {}, app: { workspace: {} } });
   board._closed = false;
@@ -359,7 +359,7 @@ test("hidden ProjectTaskBoardView, scheduled-delegation cache, MemoryGraphView c
   assert.equal(cleared, true, "due TODO is claimed once active job clears");
 
   // MemoryGraphView cancels all rAFs on close and converges within 240 steps
-  const { MemoryGraphView } = await loadPluginBundle("export { MemoryGraphView } from './src/memory-graph-view.js';", {
+  const { MemoryGraphView } = await loadPluginBundle("export { MemoryGraphView } from './src/ui/memory/memory-graph-view.js';", {
     obsidianStub: "export class ItemView{constructor(leaf){Object.assign(this,leaf)}};",
   });
   const cancelled = [];

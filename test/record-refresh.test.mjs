@@ -5,7 +5,7 @@ import { loadPluginBundle } from './helpers/load-plugin.mjs';
 test("record refresh", async () => {
 const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
 const { aiRecordDisplayExtension, setRecordsOpenEffect, foldEffect } = await loadPluginBundle(
-  "export * from './src/record-display.js'; export {foldEffect,unfoldEffect} from '@codemirror/language';",
+  "export * from './src/ui/record-views/record-display.js'; export {foldEffect,unfoldEffect} from '@codemirror/language';",
   { cmStub },
 );
 {

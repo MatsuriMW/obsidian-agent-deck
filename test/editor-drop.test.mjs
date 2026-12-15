@@ -86,7 +86,7 @@ export async function resolve(specifier, context, next) {
 }
 `));
 
-const { setDrop, dropField } = await import("../src/editor.js");
+const { setDrop, dropField } = await import("../src/ui/editor/editor.js");
 
 const mockDoc = {
   line(n) {
@@ -134,7 +134,7 @@ const cleared = dropField.update(afterResult, {
 assert.equal(cleared.specs.length, 0);
 
 { // AI 自动记录标题行尾小图标/开关（side 1..4）必须排在全宽进度条/后台进度块（side 6）之前，避免换行
-  const { createEditorExtension } = await import("../src/editor.js");
+  const { createEditorExtension } = await import("../src/ui/editor/editor.js");
   const { EditorView } = await import("@codemirror/view");
   const lineText = "- DOING 🤖 **优化排版** ^claude-abc";
   const mockView = {

@@ -17,7 +17,7 @@ export async function resolve(spec, ctx, next) {
 const scope = await import("../src/history-scope.js");
 const { startOfDay } = await import("../src/constants.js");
 const { AgentUsage } = await import("../src/readers.js");
-const onboarding = await import("../src/history-onboarding.js");
+const onboarding = await import("../src/ui/modals/history-onboarding.js");
 const { ScanWorkerClient } = await import("../src/scan-worker-client.js");
 
 const DAY = 86400e3;

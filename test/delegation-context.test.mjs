@@ -88,7 +88,7 @@ current=J.syncSessionEntry(current,{sid,blockId:childId,rounds:[{n:1,ask:'继续
 assert.ok(current.includes('子任务验证通过') && J.hasRecordedTurn(current,'original',1));
 assert.ok(J.width(current.split('\n').find(line=>line.includes('子任务验证通过')))>J.width(current.split('\n')[replyIndex]),'new results belong under the delegated reply');
 
-const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/editor.js';");
+const { buildDecorations } = await loadPluginBundle("export { buildDecorations } from './src/ui/editor/editor.js';");
 const decorOpts = {
   BuilderClass: class { constructor() { this.ranges = []; } add(from, to, spec) { this.ranges.push(spec); } finish() { return this.ranges; } },
   DecorationClass: { widget: x => x },
