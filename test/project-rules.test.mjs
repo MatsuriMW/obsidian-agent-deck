@@ -294,8 +294,9 @@ test("normalizeProjectRefs, pickNativeFile, and ProjectMetaModal support 4-sourc
     };
     const plugin = { settings: { ui: { sidebarProjects: { details: {} } } }, views: [] };
 
+    const extFileNorm = extFile.replace(/\\/g, "/");
     assert.equal(canPickNativeFile({ app }), true);
-    assert.equal(await pickNativeFile(dir, { app }), extFile.replace(/\\/g, "/"));
+    assert.equal(await pickNativeFile(dir, { app }), extFileNorm);
 
     const saved = [];
     const modal = new ProjectMetaModal(app, plugin, {
@@ -320,8 +321,8 @@ test("normalizeProjectRefs, pickNativeFile, and ProjectMetaModal support 4-sourc
     assert.deepEqual(chipLabels, ["design-spec.pdf"]);
 
     modal.contentEl.findAll((el) => el.tagName === "BUTTON" && el.textContent === "Save")[0].onclick();
-    assert.deepEqual(saved[0].refFiles, [extFile]);
-    assert.deepEqual(resolveEffectiveProjectMeta(saved[0], dir).refFiles, [extFile]);
+    assert.deepEqual(saved[0].refFiles, [extFileNorm]);
+    assert.deepEqual(resolveEffectiveProjectMeta(saved[0], dir).refFiles, [extFileNorm]);
   } finally {
     invalidateProjectRuleCache();
     fs.rmSync(dir, { recursive: true, force: true });
