@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.4
+
+- **注意力刻度尺悬停信息重构（`src/project-attention-model.js`、`src/project-attention-ruler.js`、`src/project-board-chrome.js`、`src/project-task-model.js`、`src/styles/views/attention-ruler.css`）**：在具体项目看板下隐藏冗余项目名，仅在「全部项目」看板保留一次项目名；全面移除悬停提示中的 Agent 名称信息，完整抓取并多行展示任务标题、父级上下文与核心内容摘要。
+- **Windows 全栈兼容性与安全审计加固（`src/memory-query-core.js`、`src/outline.js`、`src/local-state-db.js`、`src/security-audit.js`、`src/security.js`、`src/session-groups.js`、`src/project-rules.js`、`src/project-route.js`、`src/project-task-index.js`、`src/llm.js`、`src/cli-env.js`、`src/host-bridge.js`、`src/drivers/{dsh,codex}.js`）**：修复 UTF-8 BOM 导致 `private: true` 隔离穿透与 frontmatter/规则/任务/DSH 解析失效；`LocalStateDb` 区分瞬时并发锁（退避重试与无损降级）与真实损坏避免误隔离活跃库；`security-audit` 补齐 Windows 反斜杠敏感路径、`%TEMP%` 噪音过滤、BOM/CRLF 日志与含 `#` 目录支持；修复 Windows 下侧栏项目详情盘符大小写匹配与 WSL/POSIX 临时路径漏滤，补全项目笔记/日志保留名防护、`\\?\` 路径归一化、Windows LLM CLI 探测路径、`PATHEXT` 大小写匹配与 `openLocalPath` 平台透传；CI 收口为 macOS / Windows 双端（停止官方维护 Linux 桌面端）并修复 UTC 跨日测试竞态。
+
 ## 1.26.3
 
 - **设置页全面精简、模块化分拆与旧版清理**：精简 5 页设置（收拢/移除 20+ 项过细工程调参、历史迁移按钮与废弃模型草稿残留，合并互斥的「非日记笔记派发在日记中」为三态分段控件，按上下文条件显隐 API 费用确认、SSH 同步天数、管家中途看护与 Dreaming 归档/同步选项），修正实验功能「隐私与目录隔离 → 前往设置」直达定位，并按导航/数据源/样式模块拆分设置与编辑器代码。

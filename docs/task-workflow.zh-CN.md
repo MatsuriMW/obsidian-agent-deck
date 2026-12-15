@@ -5,23 +5,23 @@
 
 ## 当前集成约定
 
-- **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows / Linux 待测。
+- **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows 待测。
 
 - **侧栏项目页**：项目行支持置顶、A/B/C 优先级、同组手动排序、备注、绑定库内 Markdown 笔记及从项目页移除，可从页头恢复。手动添加的本地文件夹只进入项目页，排序默认参考最近会话活动。Codex 本地会话移动或取消分配后，重新扫描刷新项目归属和用量，保留启动目录。已用临时 SQLite 验证移动和撤销，真实 Codex Desktop 操作待测。
 
 - **日记排序**：日记标题下和 Agent Deck 总览都可调整排序。日记还可预填并添加当天未登记的本地项目目录，macOS Obsidian 临时测试插件已验证编辑器、阅读视图、弹窗和侧栏同步，Outline Journal 实机待测。默认按状态和对话轮数；可改为按当天最近活动时间升序或降序，缺时间的条目排在末尾。同一时间保持日记原顺序。「按项目分组」可叠加在任一排序上，保留各状态分区及完整的任务子树。非默认排序时整段分区（含带关键词的手写任务）一起排序，分组标题带 `<!-- ad-journal-project -->`，关闭后整理即移除；逻辑集中在 `src/journal-ordering.js`。
 
-- **Antigravity**：使用本机客户端记录的工作区与父会话。批处理回执可补齐父子关系：父会话转录未增长且无运行中回执时不重扫，结果随用量缓存持久化（本机 326 会话 / 586 MB 步骤输出：稳态扫描 1–5 ms，首次全量约 11 s）。子执行由能力 `nestChildExecutions` 开启，在日记中按父块折叠（`ad-child-group` / `ad-child` / `ad-child-detail` 注释只由 `src/journal-child-executions.js` 读写），螺旋只投影主会话。子执行归并保留镜像和跨日引用指向的块号，原位重绑只替换自动标题并沿用已有会话链接。已在 macOS Obsidian 的 AI 工作台验证；Windows / Linux 未实测。
+- **Antigravity**：使用本机客户端记录的工作区与父会话。批处理回执可补齐父子关系：父会话转录未增长且无运行中回执时不重扫，结果随用量缓存持久化（本机 326 会话 / 586 MB 步骤输出：稳态扫描 1–5 ms，首次全量约 11 s）。子执行由能力 `nestChildExecutions` 开启，在日记中按父块折叠（`ad-child-group` / `ad-child` / `ad-child-detail` 注释只由 `src/journal-child-executions.js` 读写），螺旋只投影主会话。子执行归并保留镜像和跨日引用指向的块号，原位重绑只替换自动标题并沿用已有会话链接。已在 macOS Obsidian 的 AI 工作台验证；Windows 未实测。
 
-- **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、分形看板「全项目看板」或命令面板进入，按 5 列（含「暂停 / 异常」）或「看板 \| 列表」模式汇总项目笔记、子文件夹梳理日志与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，卡内可就地折叠展开结论与记录，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页、列内 `+ TODO` 与一键「新建梳理日志」（自动写入日期梳理模板并幂等追加顶层 `## 日志索引`）；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows/Linux 尚待实机验证。
+- **跨笔记项目任务看板**：可从侧栏项目文件夹 `kanban` 按钮、分形看板「全项目看板」或命令面板进入，按 5 列（含「暂停 / 异常」）或「看板 \| 列表」模式汇总项目笔记、子文件夹梳理日志与各日期日记中的关联任务；分离显示任务状态与实时 AI 会话状态胶囊，卡内可就地折叠展开结论与记录，支持 `含外部会话`（`seenSids` 去重）、跨列拖拽、搜索与来源筛选、已完成分页、列内 `+ TODO` 与一键「新建梳理日志」（自动写入日期梳理模板并幂等追加顶层 `## 日志索引`）；`projectNoteAutoLink` 默认关闭以保持顶层项目笔记清爽，状态改写直接写回原文，支持未保存编辑器与 Tasks 自定义复选框。验证范围为 macOS Node 回归与构建检查；Obsidian / Outline Journal 桌面 UI 与 Windows 尚待实机验证。
   - 已登记项目、frontmatter 标有 `type: project` 的项目笔记与会话发现项目共用选择器；独占项目目录（如 `项目名/项目名.md`）及其 `log-folder` 下的子笔记无需每篇手写 `[[项目]]` 即可自动归属（共享目录保持隔离，显式双链仍优先）；`metadataCache.resolvedLinks` 启用候选剪枝并保留 1 跳镜像链，工作树根目录自动归一，同名歧义不跨项目合并。
   - 项目双链按任务→父列表/标题→文件默认归属；`project` / `project-name` / `project-note` 或 `project-folder` / `cwd` 元数据也可提供默认值。镜像按原文路径与块号归并，同名任务保持独立。索引仅在看板打开时驻留内存，文件、项目与 Tasks 设置变化后增量重算，不调模型、不写汇总副本。
   - 私密笔记、排除目录、模板与 `Agent Deck/{派发,Answers,交接,工作日志,locales,记忆,共享记忆}` 及 AI 记录子树不进入看板；真实计划任务和完成归档保留。读取失败会提示列表不完整；状态通过文件队列重新定位原文，歧义时仅允许打开来源核对。
 - **Outline Journal 宿主集成**：从宿主读取 `app.hostBridge.managesPluginUpdates`。启用该能力时，更新提示、检查命令与关于页控件由宿主接管；Obsidian 保留插件自身检查。实现边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
 - **Obsidian Tasks**：日记支持挂载会话到已有的自定义复选框条目。手动完成沿用 Tasks 的完成标记，保留标题、日期、重复规则和用户块号。已在 macOS Obsidian 与 Tasks 8.6.0 的临时库实测拖放、写入与 Tasks 重读。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
-- **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows、Linux 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
+- **日记定时派发**：在「委派 → 多任务与终端」开启后，可提前写 `- TODO A 09:00 @codex` 并用缩进子项放任务正文。已在 macOS Obsidian 临时库用本地测试进程验证指定 Agent 启动、结果写回和错过标记。Windows 与 Outline Journal 实机待测。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
-- **WorkBuddy 后台委派与默认目标**：装有 CodeBuddy CLI 时 WorkBuddy 走 `codebuddy --acp` 后台执行（CLI 会话，不进桌面版），未装退回复制交接，此时委派框默认选「桌面端」（Cursor / Trae / Kimi 同理）；经 ACP 建立的会话可在 Obsidian 内续聊（`session/load`），桌面版会话仍回客户端继续；默认委派可选只能交接的 Agent，无人值守入口统一经 `pickBackgroundDelegateTarget()`。已在 macOS 对 CodeBuddy CLI 2.164.0 实测 `initialize` 握手与单测 mock 全流程；真实 prompt 往返、未登录行为、Windows/Linux 与 Obsidian 实机待测。见 [ACP 接入](specs/acp-integration.zh-CN.md)。
+- **WorkBuddy 后台委派与默认目标**：装有 CodeBuddy CLI 时 WorkBuddy 走 `codebuddy --acp` 后台执行（CLI 会话，不进桌面版），未装退回复制交接，此时委派框默认选「桌面端」（Cursor / Trae / Kimi 同理）；经 ACP 建立的会话可在 Obsidian 内续聊（`session/load`），桌面版会话仍回客户端继续；默认委派可选只能交接的 Agent，无人值守入口统一经 `pickBackgroundDelegateTarget()`。已在 macOS 对 CodeBuddy CLI 2.164.0 实测 `initialize` 握手与单测 mock 全流程；真实 prompt 往返、未登录行为、Windows 与 Obsidian 实机待测。见 [ACP 接入](specs/acp-integration.zh-CN.md)。
 
 - **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
@@ -29,17 +29,17 @@
 
 ## 近期交付基线
 
+### 1.26.4 · 注意力刻度尺悬停信息重构与 Windows 全栈兼容加固（2026-12-15）
+
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）实机验证具体项目与「全部项目」任务看板注意力刻度尺悬停提示（隐藏具体项目内冗余项目名、去 Agent 信息、完整多行展示标题与摘要、零控制台报错），完成双进程 SQLite 排他锁无损降级实测与 7 天安全日志回放实测，并通过 GitHub Actions 双端 CI（`windows-latest` + `macos-latest`）全套 159 组测试、离线评测与构建门禁；停止官方维护 Linux 桌面端；Windows 桌面 UI 仍待实机交互验证。
+
 ### 1.26.3 · 设置页精简、安全日志回放升级、关于页用户群入口与 SQLite 缓存压缩（2026-12-15）
 
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 5 页设置精简与条件显隐、「隐私与目录隔离 → 前往设置」直达跳转、关于页 10 处外链与「用户群」行、小红书裁切二维码真实悬停与多语言渲染、以及本机 7 天/30 天真实日志安全回放实机测试，并完成已结算用量缓存压缩、SQLite WAL checkpoint / 自动 `VACUUM`、编辑器/视觉细节打磨及中英 Wiki 架构图更新；Windows / Linux 与 Outline Journal 桌面交互待测。
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault`）完成 5 页设置精简与条件显隐、「隐私与目录隔离 → 前往设置」直达跳转、关于页 10 处外链与「用户群」行、小红书裁切二维码真实悬停与多语言渲染、以及本机 7 天/30 天真实日志安全回放实机测试，并完成已结算用量缓存压缩、SQLite WAL checkpoint / 自动 `VACUUM`、编辑器/视觉细节打磨及中英 Wiki 架构图更新；Windows 与 Outline Journal 桌面交互待测。
 
 ### 1.26.2 · 默认表格视图与四视图缩进对齐、中性黑灰强调色、Token 图标开关与螺旋项目快照（2026-12-14）
 
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（主库 `马自立`）实机验证默认表格展开、四视图（表格 / 卡片 / 时间线 / 大纲）左缘树形缩进对齐、记录设置「默认展开方式」与「显示进度条右侧的 token 图标」开关、中性黑灰 `--ad-board-accent`（`#5e636c`）统一配色，以及 `spiralProjectSnapshot()` 向螺旋日程提供 `8` 个项目快照与看板联动；Windows / Linux 与 Outline Journal 桌面交互待测。
-
-### 1.26.1 · AI 客户端项目自动同步、默认 7 天窗口与侧栏移除修复（2026-12-14）
-
-- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（`demo-vault` 与主库 `马自立`）实机验证 6 家 AI 客户端明文项目发现（`clientProjectFolders` / `scan-worker` 同步，排除临时与默认占位目录）、`ui.projectsDays` 独立 7 天默认窗口、`项目文件夹` 会话移除（`nowHidden` / `×` / 右键菜单）与 20 分钟历史卡死状态冷却，以及三语示例「注意力刻度尺」说明更新；Windows / Linux 与 Outline Journal 桌面交互待测。
+- **实机验收与交付范围**：在 macOS Obsidian 1.15.1（主库 `马自立`）实机验证默认表格展开、四视图（表格 / 卡片 / 时间线 / 大纲）左缘树形缩进对齐、记录设置「默认展开方式」与「显示进度条右侧的 token 图标」开关、中性黑灰 `--ad-board-accent`（`#5e636c`）统一配色，以及 `spiralProjectSnapshot()` 向螺旋日程提供 `8` 个项目快照与看板联动；Windows 与 Outline Journal 桌面交互待测。
 
 ## 当前未测空白（待后续实机验证）
 
@@ -47,12 +47,12 @@
 
 - **Grok Build `3.33.34` 桌面重启活体实测**：已完成 Hook v3、`composerHeaders`、隔离 E2E 与内置 CLI `acp` 握手验证；桌面应用重启替换 `Grok Build.app` `3.33.34` 后的真实对话事件采集与活体 `@cursor` ACP 委派待发版后实际收尾验证。
 
-- **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows / Linux 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
+- **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 
-- **Windows / Linux 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复与本轮 Windows 全栈路径/CRLF/编码/子进程与适配器兼容加固，macOS 上已过 `test/windows-compat.test.mjs`）尚未在 Windows / Linux 真机执行 Obsidian 手动界面验收。
+- **Windows 桌面实机 GUI**：近期改动（含 [#21](https://github.com/MatsuriMW/obsidian-agent-deck/issues/21) Windows GUI `cleanEnv()` 修复及本轮 Windows 全栈路径/CRLF/BOM/SQLite/安全回放与侧栏大小写兼容加固，已通过 `windows-latest` CI 159 组测试）尚未在 Windows 真机执行 Obsidian 手动界面验收。
 - **Outline Journal 宿主实机**：`1.15.x` 尚未在 Outline Journal 桌面端实机回归。
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
-- **自定义追踪源（Custom Tracking Sources）**：已完成 macOS Obsidian 真实热重载 GUI 试用（扫描发现 8 源、一键添加、诊断提示、主力全量扫描含 `hanako`、`ConversationModal` 回放、删除清零及 `pi -p` 活体追踪），Windows / Linux 真机 GUI 仍待实测。
+- **自定义追踪源（Custom Tracking Sources）**：已完成 macOS Obsidian 真实热重载 GUI 试用（扫描发现 8 源、一键添加、诊断提示、主力全量扫描含 `hanako`、`ConversationModal` 回放、删除清零及 `pi -p` 活体追踪），Windows 真机 GUI 仍待实测。
 - **Claude Code 插件内续聊**：`-p --resume` 续聊已过 mock-CLI 单测与参数核对；因本机 Claude 账号受限（`claude.ai/restricted`），待有可用账号时补跑真实 2 轮 API 往返实测。
 
 ## 常用验证与安装命令
