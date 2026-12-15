@@ -5,7 +5,7 @@
 -   **Markdown 为唯一正本**：收拢 22 类内置本地 AI 客户端 + 自定义 ACP CLI 会话到 Obsidian / Outline Journal 笔记库，让日记、大纲、任务与长期记忆以原生 Markdown 落盘（人可直接读、改、立刻生效），视图（表格 / 卡片 / 时间线 / 分形看板 / 图谱 / Base）皆为无损投影。
 -   **Markdown 即 Harness（AI 上下文提供者）**：结构优先、检索兜底（大纲层级、双链、硬块号、OKF v0.2 元数据 + FTS5 兜底）；派发时按预算与入口地图低噪、可审阅、可溯源地供给上下文，并通过纯 Node Context Core（CLI / stdio MCP）向外部 Agent 开放。
 -   **完整人机协作闭环**：从笔记或 `todo4AI` 待派发队列派活 → 追踪状态与 `❓/✍️` 问答 → 无损写回结论、活跃时段与真实用量 → Dreaming 提炼经人工确认的长期记忆并反哺下次派发。
--   **跨宿主与多平台稳健**：一套源码兼容 Obsidian 与 Outline Journal 桌面宿主，覆盖 macOS / Windows / Linux（原生能力按平台无错降级），保持 AGPL-3.0 公开开源卫生。
+-   **跨宿主与多平台稳健**：一套源码兼容 Obsidian 与 Outline Journal 桌面宿主，覆盖 macOS / Windows（Linux 桌面端不再官方维护，保留已有基础降级代码），保持 AGPL-3.0 公开开源卫生。
 
 ## 非目标（Non-Goals）
 
@@ -20,7 +20,7 @@
 -   **核心语言与宿主**：Pure ESM JavaScript（`"type": "module"`，无 TypeScript，插件目标 ES2020，CLI/MCP 目标 Node 20，CI 运行于 Node 22），运行于 Obsidian Desktop（`minAppVersion: 1.4.0` / Electron / CodeMirror 6）及 Outline Journal；唯一 npm 运行时依赖为 `fzstd`。
 -   **原生与检索引擎**：macOS 菜单栏助手源码为分片 Swift（`src/menubar/*.swift`，构建前经 `scripts/sync-menubar-swift.mjs` 合并生成 `src/menubar.swift` 并内联打包），Linux Wayland 窗口助手为 C（`src/native/treeland-activate.c`）；本地检索引擎优先内置 `node:sqlite`（回退 `sqlite3` CLI），`src/context-core/` 实现零宿主依赖 FTS5 索引、CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`）。
 -   **样式与国际化**：原生 CSS（`src/styles/`，`--ad-*` token + container queries）；内置 gettext 风格三语（`zh` / `zh-TW` / `en`）与自定义语言包。
--   **构建与门禁**：`esbuild` 四路构建（`main.js`、`styles.css`、`scripts/memory-query.mjs`、`scripts/memory-mcp.mjs`）；必选门禁含 ESLint、AST 架构/文档/视觉门禁（`scripts/lint-arch.mjs`、`scripts/lint-design.mjs`、`.swiftlint.yml`）、`node:test`、离线 Context 评测、`check-deploy`、`lefthook` 与三端 CI（`ubuntu` / `macos` / `windows-latest`）。
+-   **构建与门禁**：`esbuild` 四路构建（`main.js`、`styles.css`、`scripts/memory-query.mjs`、`scripts/memory-mcp.mjs`）；必选门禁含 ESLint、AST 架构/文档/视觉门禁（`scripts/lint-arch.mjs`、`scripts/lint-design.mjs`、`.swiftlint.yml`）、`node:test`、离线 Context 评测、`check-deploy`、`lefthook` 与双端 CI（`macos` / `windows-latest`）。
 
 ## 工程规范与约束（Conventions）
 
@@ -34,7 +34,7 @@
     -   **按路由落层（只修根因、不扩大无关改动面，模块入口见下表）**：单个客户端的日志格式/逐行解析/伪标题/心跳噪声/去重差异收口在 `src/adapters/*`、`src/agent-ingestors.js` 或读取适配层（`src/readers.js` 仅作扫描协调与门面）；跨客户端共享语义改公共层；宿主/平台/进程/伴生兼容收口在 `src/host-bridge.js`、`src/platform.js`、`src/security.js` / `src/cli-env.js`、`src/spiral-compat.js`；样式修复归入 `src/styles/base/*.css` 或对应 `src/styles/views/*.css`。
     -   **禁止症状式热修**：`src/main.js`（L5）与视图/控制器层（`src/view.js`、`src/dashboard*.js`、`src/menubar*.js`、`src/editor.js`、`src/settings/*`）只消费 `AGENTS` 注册表与下层规范化结果，禁止在上层按客户端名写 `if` 特判、对下游数据做二次清洗、跨处复制规则、或用 `setTimeout`/裸样式覆写掩盖状态与样式根因（定时器走 `ManagedTimers`）。
     -   **兼容出口与测试落位**：确因上游客户端或宿主缺陷需留临时兼容分支时，须收口在对应适配器/桥接模块并注明触发与移除条件；修复须在根因所属层补回归测试并从正常入口验证。
--   **跨平台、跨宿主与安全路由**：路径/原子写/Node 探测走 `src/platform.js`；剪贴板、外链、配置目录、跨 realm 守卫（`isMarkdownView`/`isVaultFile`/`isVaultFolder`）与宿主判断走 `src/host-bridge.js`；子进程走 `src/security.js`（Windows 带 `windowsHide: true`）；`src/main.js` 的 `setInterval` 走 `this.registerInterval(...)`；`darwin` 专属能力在 Windows / Linux 无错降级，单平台实测绝不外推双平台通过。
+-   **跨平台、跨宿主与安全路由**：路径/原子写/Node 探测走 `src/platform.js`；剪贴板、外链、配置目录、跨 realm 守卫（`isMarkdownView`/`isVaultFile`/`isVaultFolder`）与宿主判断走 `src/host-bridge.js`；子进程走 `src/security.js`（Windows 带 `windowsHide: true`）；`src/main.js` 的 `setInterval` 走 `this.registerInterval(...)`；`darwin` 专属能力在 Windows 无错降级，单平台实测绝不外推双平台通过。
 -   **数据、记忆与版本门禁**：笔记无损，模型等待必须在写锁（`src/note-updates.js`）外执行；写入格式、`delegatedOwners` 去重、内部块号（`^ad-*` 剥离、`^mem-*`/6 位号保留）、AI 日志屏蔽与 `status: proposed` 隔离遵循 `data-and-markdown-contracts.md` 与 `context-protocol.zh-CN.md`（规则服务于真实工作流闭环，跨 Agent 任务交接与按条共享发布按协议执行）。改动持久化/缓存/索引/脚本/跨端协议须递增对应版本常量并同步 `architecture-and-boundaries.md`。
 -   **UI、视觉门禁、三语与资产**：样式仅改 `src/styles/`（复用 `--ad-*` token，默认左对齐），`index.css` 仅含 `@import`；视觉规则走 `scripts/lint-design.mjs` 与 `.swiftlint.yml`（豁免须写 `-- <reason>`）；设置页保持 5 页唯一入口；UI 文案走 `t()` 字面量 key（三语与 `src/menubar/*.swift` 同步）；`assets/` 禁孤岛/视频且新图 `<= 800 KB`。
 -   **测试规范**：禁止 `node:vm`、`source.indexOf` 源码切片或正则截断 `import`；复用 `test/helpers/load-plugin.mjs` 或直接 `import`；所有 `test/*.test.mjs` 必须在 `scripts/run-tests.mjs` 注册。

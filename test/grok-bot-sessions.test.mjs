@@ -95,7 +95,9 @@ test("AgentUsage tracks only selected grokBotTrackedBotIds, avoids token estimat
   const pDir = path.join(tmpRoot, "usage-case");
   const acct = "grok|user_1";
   const now = Date.now();
-  const t0 = now - 5 * 60000;
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  const t0 = Math.max(dayStart.getTime() + 1000, now - 5 * 60000);
   writeSandBlob(pDir, "sand.client.slice.client-meta.account-slot", acct, 1);
   writeSandBlob(pDir, `sand.client.slice.account.${encodeURIComponent(acct)}.roster.last-roster`, {
     rows: [

@@ -766,6 +766,7 @@ test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan,
     const rsSettings = bundle.deepMerge(bundle.DEFAULTS, {
       customTrackingAgents: [eClaudeFmt],
       agents: { ...rsAllOff, "corp-rs": true },
+      agentHistory: { "corp-rs": 30 },
       primaryAgents: [],
       primaryAgentsInitialized: true,
     });
