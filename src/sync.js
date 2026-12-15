@@ -232,13 +232,17 @@ export class JournalSync {
     return byPath;
   }
 
-  closedNoteSignature(sids, bgBySid) {
+  deferredCleanupIds(now = Date.now()) {
+    return J.collectDeferredCleanupIds({ cfg: this.cfg, now });
+  }
+
+  closedNoteSignature(sids, bgBySid, deferIds = null) {
     return [...sids].sort().map((sid) => {
       const m = this.usage?.meta?.get?.(sid);
       const bg = bgBySid.get(sid);
       if (!m && !bg) return "";
       const roundsLen = Array.isArray(m?.rounds) ? m.rounds.length : 0;
-      return `${sid}:${m?.state || ""}:${roundsLen}:${m?.lastAt || 0}:${this.archived(sid) ? 1 : 0}:${bg?.state || ""}:${bg?.resultWritten ? 1 : 0}`;
+      return `${sid}:${m?.state || ""}:${roundsLen}:${m?.lastAt || 0}:${this.archived(sid) ? 1 : 0}:${bg?.state || ""}:${bg?.resultWritten ? 1 : 0}:${deferIds?.has(sid) ? 1 : 0}`;
     }).filter(Boolean).join("|");
   }
 
@@ -257,21 +261,21 @@ export class JournalSync {
     finally { this._running = null; }
   }
 
-  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null } = {}) {
+  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null, now = Date.now() } = {}) {
     let next = text;
     this._reopenedInPass = false;
     this._stateDirtyInPass = false;
-    if (this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds);
-    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds);
+    if (this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
+    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds, { now });
     const stateDirty = Boolean(this._reopenedInPass || this._stateDirtyInPass);
-    if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds);
+    if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
     if (this.cfg.kidBlocks !== false) {
       next = this.spawnAll(next);
       next = this.subsIntoAll(next);
       next = this.sides(next);
     }
     next = J.clocksLast(next);   // ⏱ 永远排在 ❓ / 💬 之后
-    next = J.cleanCompletedIdentifiers(next, new Set(), keepIds);
+    next = J.cleanCompletedIdentifiers(next, new Set(), keepIds, undefined, { deferIds: this.deferredCleanupIds(now) });
     if (isJournal) next = safeTopRule(next);
     return { next, stateDirty };
   }
@@ -318,11 +322,12 @@ export class JournalSync {
         });
       }
       const bgBySid = new Map(Object.values(this.p.jobs || {}).filter((j) => j?.destination === "background" && j.sessionId).map((j) => [j.sessionId, j]));
+      const deferIds = this.deferredCleanupIds();
       for (const [notePath, sids] of this.trackedClosedNoteEntries(visited)) {
         if (this.cfg.journalAutoWrite === false || this._stopped) break;
         const file = this.p.app.vault.getAbstractFileByPath(notePath);
         if (!file || file.extension !== "md") continue;
-        const sig = this.closedNoteSignature(sids, bgBySid);
+        const sig = this.closedNoteSignature(sids, bgBySid, deferIds);
         if (!sig) continue;
         if (!force && this._closedNoteSig.get(notePath) === sig) continue;
         const raw = await this.p.readNote(notePath);
@@ -423,7 +428,7 @@ export class JournalSync {
     return ids;
   }
 
-  results(text, taskIds = new Map(), keepIds = null) {
+  results(text, taskIds = new Map(), keepIds = null, { now = Date.now() } = {}) {
     const targets = new Map(); // sid -> { blockId, key }
     for (const line of String(text || "").split(/\r?\n/)) {
       const k = J.parseLink(line);
@@ -502,6 +507,7 @@ export class JournalSync {
         qaMax: Number(this.cfg.conclusionMaxQA) || 200,
         ensureId: true,
         keepIds,
+        deferIds: this.deferredCleanupIds(now),
       });
       out = synced.text;
       if (synced.blockId && daySt[sid]) daySt[sid].blockId = synced.blockId;
@@ -510,7 +516,7 @@ export class JournalSync {
   }
 
   // 关键词跟着会话走：只在 DOING 和中间态之间切，你改成别的就不碰
-  keywords(text, keepIds = null) {
+  keywords(text, keepIds = null, { now = Date.now() } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     let ls = norm.split("\n");
@@ -585,7 +591,7 @@ export class JournalSync {
         autoByLine ||= this.autoEntriesByLine(norm, norm.split("\n"));
         const autoEntries = autoByLine.get(n) || [];
         if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
-          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds).split("\n");
+          ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds, { now }).split("\n");
         }
         continue;
       }
@@ -608,6 +614,7 @@ export class JournalSync {
         nextLine = restored.line;
         archRec.blockId = restored.blockId;
         J.reopenArchivedRecord(archRec, kw);
+        J.clearDoneCleanupPending(this.cfg, [archRec.blockId, k.sid]);
         this._reopenedInPass = true;
       }
       if (nextLine !== ls[n]) ls[n] = nextLine;
@@ -620,8 +627,8 @@ export class JournalSync {
       }
     }
     let out = ls.join("\n");
-    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor);
-    const cleaned = J.cleanCompletedIdentifiers(out, new Set(), keepIds);
+    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor, { now });
+    const cleaned = J.cleanCompletedIdentifiers(out, new Set(), keepIds, undefined, { deferIds: this.deferredCleanupIds(now) });
     return restoreEol(cleaned, eol);
   }
 
@@ -665,14 +672,15 @@ export class JournalSync {
     )));
   }
 
-  markAutoArchived(entries) {
+  markAutoArchived(entries, extraIds = [], now = Date.now()) {
     for (const { rec, meta } of entries) {
-      J.markRecordDone(rec, { archived: true, meta });
+      J.markRecordDone(rec, { archived: true, meta, now });
     }
-    if (entries.length) this._stateDirtyInPass = true;
+    J.markDoneCleanupPending(this.cfg, [...extraIds, ...entries.flatMap((e) => [e.rec?.blockId, e.sid])], now);
+    if (entries.length || extraIds.length) this._stateDirtyInPass = true;
   }
 
-  autoKeywords(text, spanFor) {
+  autoKeywords(text, spanFor, { now = Date.now() } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     const ls = norm.split("\n");
@@ -700,7 +708,7 @@ export class JournalSync {
         const span = this.sessionTimeSpan(primary.sid, p, ls, n, "DONE", info.segs);
         ls[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
         if (info.segs.length) J.upsertClockLine(ls, n, info.segs, info.who, info.out + info.fresh);
-        this.markAutoArchived(entries);
+        this.markAutoArchived(entries, [p.blockId], now);
         changed = true;
         continue;
       }
@@ -726,6 +734,7 @@ export class JournalSync {
         nextLine = restored.line;
         rec.blockId = restored.blockId;
         J.reopenArchivedRecord(rec, kw);
+        J.clearDoneCleanupPending(this.cfg, [rec.blockId, sid]);
         this._reopenedInPass = true;
         this._stateDirtyInPass = true;
       } else if (canResumePaused) {
@@ -752,7 +761,7 @@ export class JournalSync {
   }
 
   // 所有关联会话归档后，写入 DONE 与已知时段，保留会话链接。
-  finish(text, sid, linkAt, allSids = null, autoEntries = [], keepIds = null) {
+  finish(text, sid, linkAt, allSids = null, autoEntries = [], keepIds = null, { now = Date.now() } = {}) {
     const eol = detectEol(text);
     const lines = normalizeEol(text).split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
@@ -767,17 +776,18 @@ export class JournalSync {
     const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     lines[n] = J.formatSessionTaskLine(p, { ...span, kw: "DONE", showTimeRange });
     if (info.segs.length) J.upsertClockLine(lines, n, info.segs, info.who, info.out + info.fresh);
-    this.markAutoArchived(autoEntries);
+    this.markAutoArchived(autoEntries, [p.blockId, ...targetSids], now);
     for (const targetSid of new Set(targetSids.filter(Boolean))) {
       const meta = this.usage?.meta?.get?.(targetSid);
       this.p.markBound?.(targetSid, p.blockId || "", J.workKey(p.body || ""), {
         archivedDone: true,
         status: "done",
-        doneEndMs: meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || Date.now(),
+        doneMarkedAt: now,
+        doneEndMs: meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || now,
         doneRounds: Array.isArray(meta?.rounds) ? meta.rounds.length : 0,
       });
     }
-    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds, undefined, { deferIds: this.deferredCleanupIds(now) });
     return restoreEol(cleaned, eol);
   }
 

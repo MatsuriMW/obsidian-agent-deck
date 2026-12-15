@@ -512,7 +512,8 @@ export function updateBoardCard(card, task, ctx = {}) {
   const isExpanded = Boolean(ctx.recordsExpanded);
   const isManualCollapsed = Boolean(ctx.manualCollapsed);
 
-  card.draggable = !isSession && !task.conflict;
+  const isMobileRuntime = process.platform === "mobile" || Boolean(globalThis.window?.app?.isMobile);
+  card.draggable = !isMobileRuntime && !isSession && !task.conflict;
   card.dataset.cardKey = task.key;
   card.dataset.tone = profile.tone || "todo";
   patchClass(card, "is-session", isSession);
@@ -745,7 +746,7 @@ export function createBoardColumnGroup(host, column, {
   if (canReorder) {
     const grip = title.createSpan({ cls: "ad-project-task-board__col-grip", attr: { "aria-hidden": "true" } });
     setLucide(grip, "grip-vertical");
-    title.draggable = true;
+    if (process.platform !== "mobile" && !globalThis.window?.app?.isMobile) title.draggable = true;
     patchAttr(title, "title", t("拖动调整列顺序"));
     patchClass(title, "is-reorderable", true);
     title.addEventListener("dragstart", (e) => {

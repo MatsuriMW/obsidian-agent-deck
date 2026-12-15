@@ -9,6 +9,7 @@ import esbuild from "esbuild";
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const DEFAULT_OBSIDIAN_STUB = `
+export const Platform = { isDesktop: true, isDesktopApp: true, isMobile: false, isMobileApp: false, isAndroidApp: false, isIosApp: false };
 export class App {}
 export class Plugin {
   constructor() { this.cleanups = []; }

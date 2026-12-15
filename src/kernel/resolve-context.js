@@ -27,6 +27,7 @@ export function createHostSurface(plugin) {
     get pluginDir() { return plugin?.pluginDir; },
     set pluginDir(v) { if (plugin) plugin.pluginDir = v; },
     get unloaded() { return Boolean(plugin?._unloaded); },
+    get isMobile() { return Boolean(plugin?.isMobile); },
     set unloaded(v) { if (plugin) plugin._unloaded = Boolean(v); },
     get _unloaded() { return Boolean(plugin?._unloaded); },
     set _unloaded(v) { if (plugin) plugin._unloaded = Boolean(v); },

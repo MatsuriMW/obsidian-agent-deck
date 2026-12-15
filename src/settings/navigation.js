@@ -171,9 +171,10 @@ async function moveSettingsAgentOrder(tab, section, agent, target, after) {
 }
 
 export function createSettingsSortHandle(tab, parent, grid, section, agent) {
+  const isMobile = resolveKernelContext(tab.plugin).host.isMobile;
   const grip = parent.createEl("button", {
     cls: "ad-settings-grip",
-    attr: { type: "button", draggable: "true", "aria-label": t("拖动排序；方向键调整位置"), title: t("拖动排序；方向键调整位置") },
+    attr: { type: "button", ...(isMobile ? {} : { draggable: "true" }), "aria-label": t("拖动排序；方向键调整位置"), title: t("拖动排序；方向键调整位置") },
   });
   grip.dataset.agent = agent;
   setLucide(grip, "grip-vertical");

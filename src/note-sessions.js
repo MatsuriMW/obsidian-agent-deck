@@ -340,8 +340,17 @@ export function viewForPath(plugin, path) {
 // Hidden editors in Obsidian Reading ("preview") view go stale after background
 // vault writes; only use an open editor directly when it is in editing mode.
 export function sourceViewForPath(plugin, path) {
-  const view = resolveKernelContext(plugin).host.viewForPath(path);
-  return view && (!view.getMode || view.getMode() === "source") ? view : null;
+  const host = resolveKernelContext(plugin).host;
+  const direct = host.viewForPath ? host.viewForPath(path) : viewForPath(plugin, path);
+  if (direct && (!direct.getMode || direct.getMode() === "source")) return direct;
+  let found = null;
+  host.app?.workspace?.iterateAllLeaves?.((leaf) => {
+    const v = leaf?.view;
+    if (!found && isMarkdownView(v) && v.file && v.file.path === path && v.editor && (!v.getMode || v.getMode() === "source")) {
+      found = v;
+    }
+  });
+  return found;
 }
 
 export function sessionsAtTask(plugin, path, line, lines) {

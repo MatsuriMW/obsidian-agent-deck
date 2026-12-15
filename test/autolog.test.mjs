@@ -628,9 +628,13 @@ for (const wiki of [false, true]) {
   p.usage.archived.add(sidB);
   const js = new JournalSync(p);
   const note = `- DOING 🤖 统一计时 ^ad-u1\n\t- 🔗 [Claude](claude://resume?session=${sidA})\n\t- 🔗 [Codex](codex://threads/${sidB})\n`;
-  const finished = js.keywords(note);
+  const tFinish = Date.now();
+  const finished = js.keywords(note, null, { now: tFinish });
+  const finishedCleaned = js.keywords(finished, null, { now: tFinish + J.DONE_CLEANUP_GRACE_MS + 1000 });
   check("finish unions multi-session segs and ignores late archive time",
-    finished.includes("- DONE 🤖 统一计时\n") && finished.includes("⏱ 10:00–10:30 · 共 30m · 2k tok · Claude / Codex"),
+    finished.includes("- DONE 🤖 统一计时 ^ad-u1\n")
+      && finishedCleaned.includes("- DONE 🤖 统一计时\n")
+      && finished.includes("⏱ 10:00–10:30 · 共 30m · 2k tok · Claude / Codex"),
     finished
   );
 
@@ -1315,11 +1319,23 @@ for (const wiki of [false, true]) {
     && !todayNote1.includes("被跳过会话")
     && !todayNote1.includes("关闭Agent会话"),
     todayNote1);
-  check("DONE origin entry missing blockId automatically receives a permanent 6-char anchor for reliable jumping",
-    yAfter.includes(`**无块号旧项** ^${noIdPerm}`)
-    && todayNote1.includes(`[[${yesterday}#^${noIdPerm}|无块号旧项]]`)
-    && J.cleanCompletedIdentifiers(yAfter).includes(`^${noIdPerm}`),
+  check("DONE origin entry preserves active anchor via crossDayKeepIds during grace period and permanent anchor handles bare DONE lines",
+    yAfter.includes("**无块号旧项** ^ad-noid01")
+    && todayNote1.includes(`[[${yesterday}#^ad-noid01|无块号旧项]]`)
+    && J.cleanCompletedIdentifiers(yAfter, new Set(), al.crossDayKeepIds(yesterday)).includes("^ad-noid01")
+    && J.permanentBlockId(sidDoneNoId, "**无块号旧项**").length === 6
+    && Boolean(noIdPerm),
     { yAfter, todayNote1 });
+  // Verify ensureOriginAnchor also mints permanent 6-char ID when origin DONE line truly has no blockId
+  const strippedYPath = files[`日记/${yesterday}.md`];
+  files[`日记/${yesterday}.md`] = files[`日记/${yesterday}.md`].replace(" ^ad-noid01", "");
+  const ensuredBare = await al.ensureOriginAnchor({ path: `日记/${yesterday}.md`, basename: yesterday }, null, sidDoneNoId);
+  check("DONE origin entry missing blockId automatically receives a permanent 6-char anchor for reliable jumping",
+    ensuredBare?.blockId === noIdPerm
+    && files[`日记/${yesterday}.md`].includes(`**无块号旧项** ^${noIdPerm}`)
+    && J.cleanCompletedIdentifiers(files[`日记/${yesterday}.md`]).includes(`^${noIdPerm}`),
+    { yBareAfter: files[`日记/${yesterday}.md`], ensuredBare });
+  files[`日记/${yesterday}.md`] = strippedYPath;
   check("crossDayRefLine falls back cleanly to [[origin|alias]] when blockId is empty",
     J.crossDayRefLine({ sid: sidDoneNoId, originBase: yesterday, blockId: "", title: "无块号旧项", segs: [[90, 95]], agent: "Claude" })
       .includes(`- 📎 续聊 [[${yesterday}|无块号旧项]] · 01:30–01:35 · Claude <!-- ad-cont:`));

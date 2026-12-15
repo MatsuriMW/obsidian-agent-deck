@@ -160,8 +160,10 @@
       gap: 6px 8px;
       margin: 0 0 8px;
       padding: 6px 8px;
-      border: 1px solid color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
+      border: 1px solid var(--ad-line);
+      border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
       border-radius: var(--ad-radius-sm);
+      background: var(--ad-surface);
       background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
       font-size: 11.5px;
       line-height: 1.35;

@@ -316,6 +316,46 @@ test("all 22 agents stay synced across constants, journal block IDs, and note-hy
     [0, 1, 2],
     "comment opener inside fenced code block stays ignored inside fence",
   );
+  assert.deepEqual(
+    [...ignoredMarkdownLines(["- 💬 test \\<!-- unclosed", "- DOING visible"])],
+    [],
+    "escaped \\<!-- from resultText never opens an HTML comment",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "## 正在做", "- DOING x", "---", "## 还要做"]),
+    0,
+    "top horizontal rule above a Markdown heading is never treated as YAML frontmatter",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "## 正在做", "- DOING 14:09 备注: test", "---", "## 还要做"]),
+    0,
+    "top divider section containing colons after a heading is not treated as YAML frontmatter",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "date: 2026-12-15", "tags:", "- a", "---", "body"], { requireClosed: true, requireKey: true }),
+    5,
+    "valid closed YAML frontmatter with unindented list value is still recognized",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "type: 笔记", "broken_line_without_colon", "---", "body"]),
+    4,
+    "tolerant YAML frontmatter preserves block when an isolated malformed line follows valid keys",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "# Daily note", "date: 2026-12-15", "---", "body"]),
+    4,
+    "leading YAML comment before valid key still parses as frontmatter",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "# 2026-12-15", "---", "body"]),
+    0,
+    "standalone H1 heading between horizontal rules is not treated as frontmatter",
+  );
+  assert.equal(
+    frontmatterEnd(["---", "注意: 今天安排", "## 正在做", "- DOING x", "---", "## 还要做"]),
+    0,
+    "top rule section with prose colon followed by Markdown heading/task is not treated as frontmatter",
+  );
 });
 
 test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative runner unload, capability-driven todo/usage, and CRLF pin toggle", async () => {

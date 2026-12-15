@@ -130,17 +130,58 @@ export function makeBlockId(seed = "", agent = "", slug = "") {
   return prefix + "-" + h;
 }
 
+export const DONE_CLEANUP_GRACE_MS = 10 * 60 * 1000;
+
+/** Record a 10-minute grace-period timestamp before completed AI identifiers are stripped. */
+export function markDoneCleanupPending(cfg, ids = [], now = Date.now(), graceMs = DONE_CLEANUP_GRACE_MS) {
+  if (!cfg || typeof cfg !== "object") return;
+  const map = (cfg.doneCleanupAt ||= {});
+  for (const id of Array.isArray(ids) ? ids : [ids]) if (typeof id === "string" && id) map[id] = now;
+  const retainMs = Math.max(graceMs * 6, 60 * 60 * 1000);
+  for (const [k, ts] of Object.entries(map)) if (!(Number(ts) > 0) || now - Number(ts) >= retainMs) delete map[k];
+}
+
+/** Clear pending cleanup grace timers when a completed task reopens or switches back to active. */
+export function clearDoneCleanupPending(cfg, ids = []) {
+  const map = cfg?.doneCleanupAt;
+  if (!map || typeof map !== "object") return;
+  for (const id of Array.isArray(ids) ? ids : [ids]) if (typeof id === "string" && id) delete map[id];
+}
+
+/** Collect block/session IDs whose DONE transition is still within the cleanup grace window. */
+export function collectDeferredCleanupIds({ cfg, now = Date.now(), graceMs = DONE_CLEANUP_GRACE_MS } = {}) {
+  const out = new Set();
+  if (!cfg || typeof cfg !== "object" || !(graceMs > 0)) return out;
+  for (const [id, ts] of Object.entries(cfg.doneCleanupAt || {})) if (id && Number(ts) > 0 && now - Number(ts) < graceMs) out.add(id);
+  for (const daySt of Object.values(cfg.autoLogState || {})) {
+    if (!daySt || typeof daySt !== "object") continue;
+    for (const [sid, rec] of Object.entries(daySt)) {
+      if (rec?.status === "done" && Number(rec.doneMarkedAt) > 0 && now - Number(rec.doneMarkedAt) < graceMs) {
+        if (rec.blockId) out.add(rec.blockId);
+        if (sid) out.add(sid);
+      }
+    }
+  }
+  return out;
+}
+
 // Only generated identifiers in completed AI tasks are removed. Links and user
 // blocks remain usable; active nested tasks and fenced examples keep their IDs.
-export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses) {
+export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds = null, taskStatuses, { deferIds = null } = {}) {
   const eol = detectEol(text);
   const lines = normalizeEol(text).split("\n"), fenced = fencedLines(lines), owners = ownersOf(lines), ai = new Set();
+  const deferredParents = deferIds?.size ? new Set() : null;
   const record = raw => RECORD_LINE_RE.test(raw) || /^\s*[-*+]\s+⏳\s/.test(raw);
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i)) continue;
     const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
     if (k && (k.body.startsWith("🤖") || isDeckBlockId(k.blockId) || trackedIds.has(k.blockId))) ai.add(i);
-    if ((parseLink(lines[i]) || (record(lines[i]) && RECORD_PROVENANCE_TEST_RE.test(lines[i]))) && owners[i] >= 0) ai.add(owners[i]);
+    if (deferredParents && k && deferIds.has(k.blockId)) deferredParents.add(i);
+    const link = parseLink(lines[i]);
+    if ((link || (record(lines[i]) && RECORD_PROVENANCE_TEST_RE.test(lines[i]))) && owners[i] >= 0) {
+      ai.add(owners[i]);
+      if (deferredParents && link && deferIds.has(link.sid)) deferredParents.add(owners[i]);
+    }
   }
   const stack = [];
   for (let i = 0; i < lines.length; i++) {
@@ -149,7 +190,7 @@ export function cleanCompletedIdentifiers(text, trackedIds = new Set(), keepIds 
     const k = LIST_RE.test(lines[i]) && kwLine(lines[i], taskStatuses);
     if (k && (k.kw || ai.has(i)) && !record(lines[i])) stack.push(i);
     const parent = stack.at(-1);
-    if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent], taskStatuses)) continue;
+    if (parent === undefined || !ai.has(parent) || !isDoneLine(lines[parent], taskStatuses) || deferredParents?.has(parent)) continue;
     if (i !== parent && !record(lines[i])) continue;
     const id = blockIdOf(lines[i]);
     if (!keepIds?.has(id) && (isDeckBlockId(id) || (i === parent && isLegacyBlockId(id)))) lines[i] = stripBlockId(lines[i]);
@@ -761,7 +802,7 @@ function sortRecordedRounds(lines, parent) {
   for (let i = slots.length - 1; i >= 0; i--) lines.splice(slots[i][0], slots[i][1] - slots[i][0], ...records[i].lines);
 }
 
-export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], sideBtw = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false, keepIds = null } = {}) {
+export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key = "", said = "", rounds = [], sideBtw = [], todos = [], taskTodo = null, ensureId = true, detail = "brief", detailHistory = [], granularity = "", compact = null, codeMax = 65, qaMax = 160, strictBlockId = false, keepIds = null, deferIds = null } = {}) {
   const raw = String(text || "");
   const eol = detectEol(raw);
   const norm = normalizeEol(raw);
@@ -788,7 +829,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   // A cleaned completed record is final. Re-scans cannot reconstruct per-session
   // ownership after provenance is removed, so keep its saved results intact.
   if (isDoneLine(lines[n]) && !activeBlockId && resultUnder(lines, n)) {
-    const cleaned = cleanCompletedIdentifiers(norm, new Set(), keepIds);
+    const cleaned = cleanCompletedIdentifiers(norm, new Set(), keepIds, undefined, { deferIds });
     return { text: restoreEol(cleaned, eol), line: n, blockId: "" };
   }
   if (ensureId || blockId) {
@@ -960,7 +1001,7 @@ export function syncSessionEntry(text, { sid = "", agent = "", blockId = "", key
   }
 
   sortRecordedRounds(lines, n);
-  const cleaned = cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
+  const cleaned = cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds, undefined, { deferIds });
   return { text: restoreEol(cleaned, eol), line: n, blockId: activeBlockId };
 }
 
@@ -1065,12 +1106,13 @@ export function uniqueTaskLine(lines, blockId) {
 }
 
 // 这一块是不是这个会话的：🔗 链接，或者子行里留下的 ad-turn / ad-summary 注释（DSH 没有深链）。
-export const ownedBySession = (lines, sid) => {
+export const ownedBySession = (lines, sid, { linkOnly = false } = {}) => {
   if (!sid) return -1;
   const short = shortSessionId(sid);
   for (let i = 0; i < lines.length; i++) {
     const link = parseLink(lines[i]);
     if (link && (link.sid === sid || link.sid === short)) return markOwner(lines, i);
+    if (linkOnly) continue;
     const marker = /<!-- ad-(?:turn|summary|btw):([A-Za-z0-9_-]+):[a-z0-9]+ -->/.exec(lines[i]);
     if (marker && (marker[1] === sid || marker[1] === short)) return markOwner(lines, i);
   }
@@ -1084,17 +1126,24 @@ export function findSessionTask(text, sid = "") {
   return owner >= 0 ? taskItems(text).find((i) => i.line === owner) || null : null;
 }
 
-// 这一行现在是什么状态（优先按 ^blockId，其次按 🔗 sid / 轮次标记，最后按 key）；找不到返回 null
+// 这一行现在是什么状态（优先按显式 🔗 sid，其次按 ^blockId，再按轮次/摘要注释，最后按 key）；找不到返回 null
 export function findTask(text, key, blockId = "", sid = "") {
   const items = taskItems(text);
-  if (sid && (text.includes(sid) || text.includes("<!-- ad-"))) {
-    const owner = ownedBySession(String(text || "").split(/\r?\n/), sid);
-    const hit = owner >= 0 ? items.find((i) => i.line === owner) : null;
+  const lines = sid && (text.includes(sid) || text.includes("🔗") || text.includes("<!-- ad-"))
+    ? String(text || "").split(/\r?\n/) : null;
+  if (lines && text.includes("🔗")) {
+    const linked = ownedBySession(lines, sid, { linkOnly: true });
+    const hit = linked >= 0 ? items.find((i) => i.line === linked) : null;
     if (hit) return hit;
   }
   if (blockId) {
     const byId = items.find((i) => i.blockId === blockId);
     if (byId) return byId;
+  }
+  if (lines) {
+    const owner = ownedBySession(lines, sid);
+    const hit = owner >= 0 ? items.find((i) => i.line === owner) : null;
+    if (hit) return hit;
   }
   if (!key) return null;
   const k = workKey(key);
@@ -1171,6 +1220,7 @@ export function isManualTaskState(cfg, lineText, blockId = "") {
 
 export function markRecordDone(rec, { archived = false, doneAtMin = undefined, meta = null, now = Date.now() } = {}) {
   rec.status = "done";
+  rec.doneMarkedAt = now;
   if (doneAtMin !== undefined && Number.isFinite(doneAtMin)) rec.doneAtMin = doneAtMin;
   rec.doneEndMs = meta?.lastAt || (meta?.rounds?.at(-1)?.doneAt || 0) || rec.lastAtMs || now;
   rec.doneRounds = Array.isArray(meta?.rounds) ? meta.rounds.length : (rec.lastRounds ?? 0);
@@ -1186,6 +1236,7 @@ export function markRecordDone(rec, { archived = false, doneAtMin = undefined, m
 
 export function reopenArchivedRecord(rec, kw) {
   delete rec.archivedDone;
+  delete rec.doneMarkedAt;
   delete rec.doneEndMs;
   delete rec.doneRounds;
   rec.status = kw === "DOING" ? "doing" : "paused";

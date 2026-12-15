@@ -197,6 +197,8 @@ export default {
   "检测到已打开 Trae：要安装 Trae Hooks 吗？安装后即可自动追踪 Trae 对话。": "Trae is open: install Trae Hooks to automatically track Trae conversations?",
   "检测到已打开 Trae：需要更新 Trae Hooks 吗？更新后即可继续追踪 Trae 对话。": "Trae is open: update Trae Hooks to keep tracking Trae conversations?",
   "暂不": "Not now",
+  "当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行": "Tablet/mobile companion mode: note views, status switching, task boards, and todo4AI work normally; local AI scanning and terminal dispatch run on desktop.",
+  "平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步": "Tablet/mobile companion mode · Note views, status switching, task boards, and todo4AI active; local scanning and dispatch sync from desktop.",
 
   // Record view export submenu
   "导出": "Export",

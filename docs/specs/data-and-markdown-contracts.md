@@ -43,7 +43,7 @@
 ## 2. 内部定位标识与清理
 
 - 行尾 `^mem-*` 渲染为小徽标（保留原文与双链）；新任务块号采用「Agent 前缀 + 1–2 个英文关键词 + 10 位短尾码」（改标题或模型不换号，兼容历史 `^ad-…` 与 UUID）。
-- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；`DONE`/归档/跨日整理清内部标识，保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
+- 编辑与阅读视图隐藏内部块号、UUID 及绑定行尾会话号；任务转 `DONE` 时通过 `markDoneCleanupPending` / `rec.doneMarkedAt` 预留 **10 分钟缓冲期（`DONE_CLEANUP_GRACE_MS`）** 以便误操作或短时间取消归档续聊无损接回，缓冲期满后的下次同步或整理再由 `cleanCompletedIdentifiers` 自动剥除内部标识（永久归档至完成笔记 `mergeArchive`、对外派发及导出仍立即剥除），同时保留 `🔗`、手写块号、`<!-- ad-pin -->`、手写内容、双向镜像锚点（`job.mirrored`/`rec.projectMirrored`/日记 `![[...]]`）与代码块；`stripInternalIdentifiers`（`src/harness.js`）非代码块剥除 `^ad-*`/`<!-- ad-* -->`/`<!-- ad-pin -->`。
 - **大纲折叠**：多行后台回复在大纲编辑/阅读视图折叠续行（`.ad-record-multiline-clamped`）并在展开后完整显示；已闭环 `❓ ^ad-q-*` + `✍️ ^ad-a-*`（后有 `J.RESULT_RE` 结论）随记录组折叠，待答提问与未发送回答始终可见。
 - **关键对话记录 Pin（`<!-- ad-pin -->`）**：仅从右键菜单或命令切换，插在行尾 `^blockId` 前；折叠保留，`Dreaming` 在 `48000` 字符批预算内优先装入并提权。
 

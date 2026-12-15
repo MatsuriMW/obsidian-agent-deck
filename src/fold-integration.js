@@ -7,7 +7,7 @@ import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export function integrateRecordFolding(plugin) {
   for (const [id, spec] of Object.entries(RECORD_FOLD_COMMANDS)) {
-    const command = resolveKernelContext(plugin).host.app.commands.commands[id];
+    const command = resolveKernelContext(plugin).host.app?.commands?.commands?.[id];
     if (!command?.checkCallback) continue;
     const original = command.checkCallback;
     const wrapped = function (checking) {

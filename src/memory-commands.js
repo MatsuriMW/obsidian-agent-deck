@@ -265,21 +265,25 @@ export async function openMemoryProfile(plugin) {
 }
 
 export async function openMemoryBoard(plugin) {
-  const existing = resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(MEMORY_BOARD_TYPE)[0];
-  const leaf = existing || resolveKernelContext(plugin).host.app.workspace.getRightLeaf(false);
+  const ws = resolveKernelContext(plugin).host.app.workspace;
+  const existing = ws.getLeavesOfType(MEMORY_BOARD_TYPE)[0];
+  const leaf = existing || ws.getRightLeaf(false) || ws.getLeaf?.("tab") || ws.getLeaf?.(false);
+  if (!leaf) return;
   if (!existing) await leaf.setViewState({ type: MEMORY_BOARD_TYPE, active: true });
-  resolveKernelContext(plugin).host.app.workspace.revealLeaf(leaf);
+  ws.revealLeaf(leaf);
   return leaf.view?.refresh?.();
 }
 
 export async function openMemoryGraph(plugin, opts = {}) {
-  const active = resolveKernelContext(plugin).host.app.workspace.getActiveFile?.()?.path;
+  const ws = resolveKernelContext(plugin).host.app.workspace;
+  const active = ws.getActiveFile?.()?.path;
   const path = opts.path || (!opts.project && active?.startsWith(`${resolveKernelContext(plugin).memory.dreaming.dir}/`) ? active : "");
   const scope = path || opts.project ? { path, project: opts.project } : null;
-  const existing = resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(MEMORY_GRAPH_TYPE)[0];
-  const leaf = existing || resolveKernelContext(plugin).host.app.workspace.getLeaf(false);
+  const existing = ws.getLeavesOfType(MEMORY_GRAPH_TYPE)[0];
+  const leaf = existing || ws.getLeaf?.(false) || ws.getLeaf?.("tab");
+  if (!leaf) return;
   if (!existing) await leaf.setViewState({ type: MEMORY_GRAPH_TYPE, active: true });
-  resolveKernelContext(plugin).host.app.workspace.revealLeaf(leaf);
+  ws.revealLeaf(leaf);
   return leaf.view?.refresh?.({ fit: true, scope });
 }
 

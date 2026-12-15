@@ -16,6 +16,7 @@ const PLACEHOLDER_CLIENT_TITLES = new Set([
   "new session",
   "new chat",
   "new thread",
+  "new agent",
   "new maker",
   "side chat",
   "untitled",

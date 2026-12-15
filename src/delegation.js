@@ -141,6 +141,7 @@ export class Delegator {
   defaultModel(agent) { return defaultModelFor(this.settings, agent); }
 
   async delegate(opts) {
+    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     this.refreshSettings();
     opts = mentionOptions(this.plugin, opts);
     if (opts.destination && !destinations(opts.agent).some(o => o.id === opts.destination)) throw new Error(t("此 Agent 不支持所选工作位置"));
@@ -387,6 +388,7 @@ export class Delegator {
   }
 
   async _performHandoff(opts) {
+    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     const agent = opts.agent;
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
     const resolved = await this.resolveBlockContext(
@@ -424,6 +426,7 @@ export class Delegator {
   }
 
   async handoffCli(opts) {
+    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     this.refreshSettings();
     opts = mentionOptions(this.plugin, opts);
     if (!hasAgentCapability(opts.agent, "terminalHandoff")) return this.delegate(opts);

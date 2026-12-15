@@ -54,7 +54,10 @@ export function syncCustomTrackingAgents(plugin) {
   return list;
 }
 
+const MOBILE_COMPANION_MSG = "当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行";
+
 export async function checkBinary(plugin, kind) {
+  if (resolveKernelContext(plugin).host.isMobile) return t(MOBILE_COMPANION_MSG);
   const cap = getAgentCapability(kind);
   let bin = findAgentBinary(kind, resolveKernelContext(plugin).host.settings.delegate?.[kind]?.path || cap.acpCommand || "");
   const hasPathSep = bin.includes("/") || bin.includes("\\");
@@ -97,10 +100,18 @@ export async function checkBinary(plugin, kind) {
 }
 
 export function openTerminalAt(plugin, cwd, cmd) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_MSG));
+    return false;
+  }
   return openTerminal(cmd, cwd, resolveKernelContext(plugin).host.settings?.cliTerminal || "auto");
 }
 
 export function openPluginDir(plugin) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_MSG));
+    return false;
+  }
   openLocalPath(resolveKernelContext(plugin).host.pluginDir, { app: resolveKernelContext(plugin).host.app });
 }
 
@@ -140,21 +151,41 @@ export async function exportDiagnostics(plugin) {
     assetCheck,
     providerSummary,
   });
+  const host = resolveKernelContext(plugin).host;
+  const payload = JSON.stringify(report, null, 2);
+  if (host.isMobile) {
+    const rel = "Agent Deck/diagnostics-latest.json";
+    try {
+      const adapter = host.app?.vault?.adapter;
+      if (!adapter || typeof adapter.write !== "function") throw new Error("vault adapter unavailable");
+      await adapter.mkdir?.("Agent Deck")?.catch?.(() => {});
+      await adapter.write(rel, payload + "\n");
+      writeClipboard(payload, { app: host.app });
+      host.notice(t("已导出脱敏诊断报告：{path}{warn}", { path: rel, warn: "" }), 7000);
+    } catch (e) {
+      host.notice(t("导出诊断报告失败：{error}", { error: e?.message || String(e) }), 6000);
+    }
+    return report;
+  }
   const outDir = agentDeckHomeDir();
   const outPath = path.join(outDir, "diagnostics-latest.json");
   try {
     await fs.promises.mkdir(outDir, { recursive: true, mode: 0o700 });
-    await fs.promises.writeFile(outPath, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
-    writeClipboard(JSON.stringify(report, null, 2), { app: resolveKernelContext(plugin).host.app });
+    await fs.promises.writeFile(outPath, payload + "\n", { mode: 0o600 });
+    writeClipboard(payload, { app: host.app });
     const driftWarn = assetCheck.ok ? "" : ` (${t("外围脚本版本异常")})`;
-    resolveKernelContext(plugin).host.notice(t("已导出脱敏诊断报告：{path}{warn}", { path: outPath, warn: driftWarn }), 7000);
+    host.notice(t("已导出脱敏诊断报告：{path}{warn}", { path: outPath, warn: driftWarn }), 7000);
   } catch (e) {
-    resolveKernelContext(plugin).host.notice(t("导出诊断报告失败：{error}", { error: e?.message || String(e) }), 6000);
+    host.notice(t("导出诊断报告失败：{error}", { error: e?.message || String(e) }), 6000);
   }
   return report;
 }
 
 export async function runSecurityAuditReport(plugin, { days = 30, agent = "", overrideDays = false } = {}) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_MSG));
+    return null;
+  }
   const outPath = "Agent Deck/安全审计.md";
   let allowlist = Array.isArray(resolveKernelContext(plugin).host.settings.securityAllowlist) ? [...resolveKernelContext(plugin).host.settings.securityAllowlist] : [];
   let effectiveDays = days;

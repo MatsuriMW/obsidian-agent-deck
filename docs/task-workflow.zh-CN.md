@@ -45,7 +45,7 @@
 
 - **Claude Code 纯 `history.jsonl` 瞬时 `/btw` 回答**：当 Claude Code 仅向 `~/.claude/history.jsonl` 写入 `/btw` 提问且未生成 sidechain / `<local-command-stdout>` 记录时，上游磁盘无回答文本；插件会正常展示提问并提示未落盘回答。
 
-- **Grok Build `3.33.34` 桌面重启活体实测**：已完成 Hook v3、`composerHeaders`、隔离 E2E 与内置 CLI `acp` 握手验证；桌面应用重启替换 `Grok Build.app` `3.33.34` 后的真实对话事件采集与活体 `@cursor` ACP 委派待发版后实际收尾验证。
+- **Grok Build `3.33.34` 与 Windows 活体实测**：已完成 Hook v4（兼容 UTF-8 BOM、双版本号、`~/.grokbuild`/`~/.grok-build` 条件镜像）、`composerHeaders`/`workspace.json` Windows URI 恢复、`GrokBuild`/`grok-build` 变体探测 v8、隔离 E2E 与内置 CLI `acp` 握手验证；macOS 桌面重启及 Windows 真机 Grok Build 对话事件采集与 `@cursor` 委派尚待实机收尾验证。
 
 - **SSH 远端服务器追踪**：已完成 macOS Obsidian + OrbStack Ubuntu 虚拟机（`ad-ssh-qa8@orb`）全链路 GUI 实测，Windows 桌面端的 `ssh` / `BatchMode` 交互仍待实机验证。
 
@@ -54,6 +54,8 @@
 - **DeepSeek Harness Desktop 图形界面**：仅验证至 ACP 首步 `agent/pre-step` Hook 回调，未在 DeepSeek Desktop GUI 端到端跑完模型回复。
 - **自定义追踪源（Custom Tracking Sources）**：已完成 macOS Obsidian 真实热重载 GUI 试用（扫描发现 8 源、一键添加、诊断提示、主力全量扫描含 `hanako`、`ConversationModal` 回放、删除清零及 `pi -p` 活体追踪），Windows 真机 GUI 仍待实测。
 - **Claude Code 插件内续聊**：`-p --resume` 续聊已过 mock-CLI 单测与参数核对；因本机 Claude 账号受限（`claude.ai/restricted`），待有可用账号时补跑真实 2 轮 API 往返实测。
+
+- **平板/移动端伴生模式真机**：已完成零 Node 沙盒单测、WebView/触控单测与 macOS Obsidian `dev:mobile` 模拟实测；仅定位为阅读与轻管理伴生模式（日记折叠、状态切换、看板、记忆浏览、`todo4AI`），核心能力仍在桌面端、不做全机型移动端适配承诺，物理 iPad / 安卓平板真机未实测。
 
 ## 常用验证与安装命令
 

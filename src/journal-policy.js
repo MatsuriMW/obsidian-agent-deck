@@ -1,5 +1,5 @@
 import { formatDate, dailyNotesOptions } from "./constants.js";
-import { fencedLines } from "./outline.js";
+import { fencedLines, frontmatterEnd } from "./outline.js";
 
 export const AI_ANCHOR_COMMENT = "<!-- agent-deck:ai-anchor -->";
 const AI_PLACEHOLDER_RE = /\{\{\s*ai\s*\}\}/i;
@@ -44,16 +44,9 @@ export function normalizeJournalPolicy(raw) {
 
 // Recognize Obsidian YAML frontmatter including Chinese/Unicode property keys.
 export function splitFrontMatterLines(lines) {
-  if (!Array.isArray(lines) || (lines[0] || "").trim() !== "---") return { head: [], start: 0 };
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() !== "---") continue;
-    const body = lines.slice(1, i);
-    if (body.some((line) => /^[^\s:#-][^\n:]*\s*:/.test(line))) {
-      return { head: lines.slice(0, i + 1), start: i + 1 };
-    }
-    return { head: [], start: 0 };
-  }
-  return { head: [], start: 0 };
+  if (!Array.isArray(lines)) return { head: [], start: 0 };
+  const start = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
+  return start > 0 ? { head: lines.slice(0, start), start } : { head: [], start: 0 };
 }
 
 export function extractTemplateHeadings(markdown) {

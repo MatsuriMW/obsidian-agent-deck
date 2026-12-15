@@ -671,7 +671,6 @@ export async function readCursorMeta(usage, { onlyAgent } = {}) {
       if (info.cwd && (!fc.cwd || fc.cwd === "~")) fc.cwd = info.cwd;
       if (info.model && (!fc.model || fc.model === "cursor")) fc.model = info.model;
       if (fc.live) {
-        if (info.title && (!fc.live.title || !usage.customTitles.has(sid))) fc.live.title = info.title;
         if (info.cwd && (!fc.live.cwd || fc.live.cwd === "~")) fc.live.cwd = info.cwd;
         if (info.model && (!fc.live.model || fc.live.model === "cursor")) fc.live.model = info.model;
       }

@@ -13,7 +13,7 @@ import { dispatchRefresh } from "./editor-refresh.js";
 import * as J from "./journal.js";
 import { MEMORY_BOARD_TYPE } from "./memory-board.js";
 import { PROJECT_TASK_BOARD_TYPE } from "./project-task-board.js";
-import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate } from "./i18n.js";
+import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "./i18n.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./update-check.js";
 import { REPLY_INBOX_TYPE } from "./reply-inbox-view.js";
 import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
@@ -30,21 +30,23 @@ export function setupRibbon(plugin) {
 }
 
 export function applyUiSettings(plugin) {
+  const host = resolveKernelContext(plugin).host;
   resolveKernelContext(plugin).ui.setupRibbon();
-  if (resolveKernelContext(plugin).host.settings.showMenuBar !== false) resolveKernelContext(plugin).ui.menubar?.start().catch((e) => console.error("[agent-deck] menubar", e));
+  if (!host.isMobile && host.settings.showMenuBar !== false) resolveKernelContext(plugin).ui.menubar?.start().catch((e) => console.error("[agent-deck] menubar", e));
   else resolveKernelContext(plugin).ui.menubar?.stop();
   resolveKernelContext(plugin).ui.refreshUI();
 }
 
 export function openPanelOnce(plugin) {
-  if (resolveKernelContext(plugin).host.settings.viewOpened) return false;
-  resolveKernelContext(plugin).host.settings.viewOpened = true;
-  resolveKernelContext(plugin).host.saveSettings?.();
-  if (resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(VIEW_TYPE).length) return false;
-  const leaf = resolveKernelContext(plugin).host.app.workspace.getRightLeaf(false);
+  const host = resolveKernelContext(plugin).host;
+  if (host.settings.viewOpened) return false;
+  host.settings.viewOpened = true;
+  host.saveSettings?.();
+  if (host.app.workspace.getLeavesOfType(VIEW_TYPE).length) return false;
+  const leaf = host.app.workspace.getRightLeaf(false);
   if (!leaf) return false;
   leaf.setViewState({ type: VIEW_TYPE, active: false });
-  resolveKernelContext(plugin).host.app.workspace.rightSplit?.expand?.();
+  if (!host.isMobile) host.app.workspace.rightSplit?.expand?.();
   return true;
 }
 
@@ -103,12 +105,14 @@ export async function openWelcomeShowcase(plugin, { force = false } = {}) {
 }
 
 export async function activateView(plugin) {
-  let leaf = resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
+  const ws = resolveKernelContext(plugin).host.app.workspace;
+  let leaf = ws.getLeavesOfType(VIEW_TYPE)[0];
   if (!leaf) {
-    leaf = resolveKernelContext(plugin).host.app.workspace.getRightLeaf(false);
+    leaf = ws.getRightLeaf(false) || ws.getLeaf?.("tab") || ws.getLeaf?.(false);
+    if (!leaf) return;
     await leaf.setViewState({ type: VIEW_TYPE, active: true });
   }
-  resolveKernelContext(plugin).host.app.workspace.revealLeaf(leaf);
+  ws.revealLeaf(leaf);
 }
 
 export async function setExperimentalDashboard(plugin, enabled) {
@@ -122,12 +126,14 @@ export async function setExperimentalDashboard(plugin, enabled) {
 
 export async function activateDashboard(plugin) {
   if (resolveKernelContext(plugin).host.settings.experimentalDashboard === false) return;
-  let leaf = resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(DASHBOARD_TYPE)[0];
+  const ws = resolveKernelContext(plugin).host.app.workspace;
+  let leaf = ws.getLeavesOfType(DASHBOARD_TYPE)[0];
   if (!leaf) {
-    leaf = resolveKernelContext(plugin).host.app.workspace.getLeaf("tab");
+    leaf = ws.getLeaf?.("tab") || ws.getLeaf?.(false);
+    if (!leaf) return;
     await leaf.setViewState({ type: DASHBOARD_TYPE, active: true });
   }
-  if (resolveKernelContext(plugin).host.settings.experimentalDashboard !== false) resolveKernelContext(plugin).host.app.workspace.revealLeaf(leaf);
+  if (resolveKernelContext(plugin).host.settings.experimentalDashboard !== false) ws.revealLeaf(leaf);
 }
 
 export function openSettings(plugin, tab) {
@@ -184,6 +190,7 @@ export async function setUiLanguage(plugin, lang) {
   resolveKernelContext(plugin).host.settings.uiLanguage = String(lang || "auto").trim() || "auto";
   await resolveKernelContext(plugin).host.saveSettings();
   resolveKernelContext(plugin).ui.reloadLocales();
+  await preloadActiveLocale().catch(() => {});
   resolveKernelContext(plugin).ui.refreshUI();
   resolveKernelContext(plugin).ui.menubar?.update?.(true);
   for (const type of [DASHBOARD_TYPE, MEMORY_BOARD_TYPE, PROJECT_TASK_BOARD_TYPE, REPLY_INBOX_TYPE]) {
@@ -237,7 +244,7 @@ export function refreshUI(plugin) {
 }
 
 export function checkAttention(plugin) {
-  if (!resolveKernelContext(plugin).tracking.attentionTracker) return;
+  if (resolveKernelContext(plugin).host.isMobile || !resolveKernelContext(plugin).tracking.attentionTracker) return;
   const now = Date.now();
   const live24 = resolveKernelContext(plugin).tracking.liveSessions({ hours: 24 }) || [];
   const sessions = [...Object.values(resolveKernelContext(plugin).delegation.jobs).filter(j => j.state !== "bound" && (activeJob(j) || now - (j.endedAt || j.startedAt || 0) < 86400000)), ...live24];

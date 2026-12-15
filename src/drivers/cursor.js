@@ -36,7 +36,11 @@ export const cursorDriver = createAcpDriver(
         apps: platform === "win32"
           ? [
               "Grok Build/Grok Build.exe",
+              "Grok Build/GrokBuild.exe",
+              "GrokBuild/Grok Build.exe",
+              "GrokBuild/GrokBuild.exe",
               "grok-build/Grok Build.exe",
+              "grok-build/grok-build.exe",
               "grokbuild/Grok Build.exe",
               "Grok Build/Cursor.exe",
               "cursor/Cursor.exe",
@@ -46,6 +50,8 @@ export const cursorDriver = createAcpDriver(
         // Exclude plugin-managed cursor-events, hooks.json, and bare ~/.grok (which holds unrelated skills).
         dataPaths: [
           path.join(homeDir, ".cursor"),
+          path.join(homeDir, ".grokbuild"),
+          path.join(homeDir, ".grok-build"),
           cursorTrackingDbPath(homeDir),
           ...cursorStateDbPaths(homeDir, platform, env),
         ],

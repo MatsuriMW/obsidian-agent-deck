@@ -65,12 +65,37 @@ export function isDistinctiveLatinTerm(term) {
   return /^[a-z0-9][a-z0-9_-]{3,}$/.test(term) && !/^\d+$/.test(term) && !STOP_LATIN.has(term);
 }
 
+const PRIVATE_FM_KEY_RE = /^(?:["'][^"'\n]+["']|[^\s:#\-?*!&|>%@`[\]{},][^\n:]*?)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+const PRIVATE_FM_MD_RE = /^(?:<!--|`{3,}|~{3,}|>(?:\s|$)|[*+]\s|\d+[.)]\s|#{2,6}\s)/;
+
 export function isPrivateFrontmatter(raw) {
   const lines = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return false;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   if (end < 0) return false;
-  for (const line of lines.slice(1, end)) {
+  const body = lines.slice(1, end);
+  let hasKey = false;
+  let openKey = false;
+  for (const rawLine of body) {
+    const line = rawLine.replace(/\r$/, "");
+    if (!line.trim()) continue;
+    if (/^\s/.test(line)) { if (!hasKey) return false; continue; }
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) { if (/^#{2,6}\s/.test(trimmed)) return false; continue; }
+    if (PRIVATE_FM_MD_RE.test(line)) return false;
+    const km = PRIVATE_FM_KEY_RE.exec(line);
+    if (km) {
+      hasKey = true;
+      const v = String(km[1] ?? "").trim();
+      openKey = !v || /^[|>][+-]?\d*$/.test(v);
+      continue;
+    }
+    if (/^-(?:\s|$)/.test(line)) { if (!openKey) return false; continue; }
+    if (!hasKey) return false;
+    openKey = false;
+  }
+  if (!hasKey) return false;
+  for (const line of body) {
     const m = /^(?:private|"private"|'private')\s*:\s*(.+?)\s*$/i.exec(line);
     if (!m) continue;
     let val = m[1].trim();

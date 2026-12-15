@@ -7,7 +7,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { cleanUserPrompt } from "../prompt-text.js";
-import { querySqliteRows } from "../sqlite.js";
+import { isPlaceholderClientTitle } from "../session-paths.js";
+import { querySqliteRows, querySqliteRowsStrict } from "../sqlite.js";
 import { quote as sqlQuote } from "./sqlite-session-helpers.js";
 import { agentDeckHomeDir, hasCorruptedWinHookPath, normalizeFsPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
 import { checkProcessRunning } from "../security.js";
@@ -33,7 +34,7 @@ const fsp = fs.promises;
 
 export const CURSOR_MIN_VERSION = "3.30.14";
 export const CURSOR_HOOK_MARKER = "agent-deck-cursor-hook";
-export const CURSOR_HOOK_VERSION = 3;
+export const CURSOR_HOOK_VERSION = 4;
 export const CURSOR_HOOK_EVENTS = [
   "sessionStart",
   "sessionEnd",
@@ -55,10 +56,20 @@ const cursorHookScriptPath = (homeDir = "") => path.join(cursorHooksDir(homeDir)
 export const cursorHooksJsonPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "hooks.json");
 export const cursorTrackingDbPath = (homeDir = os.homedir()) => path.join(homeDir, ".cursor", "ai-tracking", "ai-code-tracking.db");
 
+export function cursorHooksJsonPaths(homeDir = os.homedir()) {
+  const paths = [cursorHooksJsonPath(homeDir)];
+  for (const dir of [".grokbuild", ".grok-build"]) {
+    if (fs.existsSync(path.join(homeDir, dir))) paths.push(path.join(homeDir, dir, "hooks.json"));
+  }
+  return [...new Set(paths)];
+}
+
 function cursorTrackingDbPaths(homeDir = os.homedir()) {
   return [
     cursorTrackingDbPath(homeDir),
     path.join(homeDir, ".grok", "ai-tracking", "ai-code-tracking.db"),
+    path.join(homeDir, ".grokbuild", "ai-tracking", "ai-code-tracking.db"),
+    path.join(homeDir, ".grok-build", "ai-tracking", "ai-code-tracking.db"),
   ];
 }
 
@@ -67,7 +78,19 @@ export function cursorStateDbPaths(homeDir = os.homedir(), platform = process.pl
   return [
     path.join(base, "Grok Build", "User", "globalStorage", "state.vscdb"),
     path.join(base, "Cursor", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "GrokBuild", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "grok-build", "User", "globalStorage", "state.vscdb"),
   ];
+}
+
+function allCursorStateDbPaths(homeDir = os.homedir(), platform = process.platform, env = process.env) {
+  const base = osUserDataDir({ homeDir, platform, env });
+  return [...new Set([
+    path.join(base, "Grok Build", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "GrokBuild", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "grok-build", "User", "globalStorage", "state.vscdb"),
+    path.join(base, "Cursor", "User", "globalStorage", "state.vscdb"),
+  ])];
 }
 
 export function cursorStateDbPath(homeDir = os.homedir(), platform = process.platform, env = process.env) {
@@ -111,7 +134,7 @@ function supported(v) {
 const sid = String(p.parent_conversation_id || p.conversation_id || p.session_id || "");
 const cursorVer = String(p.cursor_version || "");
 const grokVer = String(p.grok_build_version || p.grok_version || "");
-const isGrokBrand = !cursorVer && Boolean(grokVer);
+const isGrokBrand = Boolean(grokVer) || /grok/i.test(String(p.app_name || p.client || p.ide || ""));
 
 if (event && sid && (isGrokBrand || supported(cursorVer))) {
   const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots.filter((x) => typeof x === "string" && x).map((x) => normHookFsPath(x)) : [];
@@ -124,7 +147,7 @@ if (event && sid && (isGrokBrand || supported(cursorVer))) {
     gen: String(p.generation_id || ""),
     cwd,
     model: String(p.model || p.model_id || ""),
-    version: cursorVer || grokVer,
+    version: grokVer || cursorVer,
     transcript: p.transcript_path ? normHookFsPath(String(p.transcript_path)) : "",
   };
   if (isGrokBrand) rec.brand = "grok-build";
@@ -208,21 +231,34 @@ export function cursorHooksStatus({ homeDir = "", platform = process.platform } 
   const osHome = homeDir || os.homedir();
   const scriptPath = cursorHookScriptPath(homeDir);
   const hooksPath = cursorHooksJsonPath(osHome);
+  const activePaths = cursorHooksJsonPaths(osHome);
   const { scriptExists, scriptUpToDate } = isHookScriptUpToDate(scriptPath, CURSOR_HOOK_MARKER, CURSOR_HOOK_VERSION);
-  let matchedEvents = 0;
-  let hasCorruptedWinPath = false;
-  if (fs.existsSync(hooksPath)) {
-    const cfg = readHooksJson(hooksPath);
-    const hooks = cfg.hooks && typeof cfg.hooks === "object" ? cfg.hooks : {};
-    for (const ev of CURSOR_HOOK_EVENTS) {
-      const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
-      const deckEntries = list.filter(isDeckHookEntry);
-      if (deckEntries.length) matchedEvents++;
-      if (deckEntries.some((entry) => hasCorruptedWinHookPath(entry?.command, platform))) hasCorruptedWinPath = true;
+  const inspectFile = (p) => {
+    let matched = 0;
+    let corrupted = false;
+    if (fs.existsSync(p)) {
+      const cfg = readHooksJson(p);
+      const hooks = cfg.hooks && typeof cfg.hooks === "object" ? cfg.hooks : {};
+      for (const ev of CURSOR_HOOK_EVENTS) {
+        const list = Array.isArray(hooks[ev]) ? hooks[ev] : [];
+        const deckEntries = list.filter(isDeckHookEntry);
+        if (deckEntries.length) matched++;
+        if (deckEntries.some((entry) => hasCorruptedWinHookPath(entry?.command, platform))) corrupted = true;
+      }
     }
-  }
+    return { matched, corrupted };
+  };
+  const primary = inspectFile(hooksPath);
+  const extrasOutdated = activePaths.slice(1).some((p) => {
+    const info = inspectFile(p);
+    return info.corrupted || info.matched < CURSOR_HOOK_EVENTS.length;
+  });
+  const matchedEvents = primary.matched;
   const installed = scriptExists && matchedEvents === CURSOR_HOOK_EVENTS.length;
-  const outdated = (scriptExists && !scriptUpToDate) || hasCorruptedWinPath || (matchedEvents > 0 && matchedEvents < CURSOR_HOOK_EVENTS.length);
+  const outdated = (scriptExists && !scriptUpToDate)
+    || primary.corrupted
+    || (matchedEvents > 0 && matchedEvents < CURSOR_HOOK_EVENTS.length)
+    || (installed && extrasOutdated);
   return { installed, outdated, matchedEvents, totalEvents: CURSOR_HOOK_EVENTS.length, scriptExists, scriptPath, hooksPath };
 }
 
@@ -235,20 +271,23 @@ export function installCursorHooks({
 } = {}) {
   const osHome = homeDir || os.homedir();
   const scriptPath = cursorHookScriptPath(homeDir);
-  const hooksPath = cursorHooksJsonPath(osHome);
+  const hooksPaths = cursorHooksJsonPaths(osHome);
+  const hooksPath = hooksPaths[0];
   const eventsDir = cursorEventsDir(homeDir);
   fs.mkdirSync(eventsDir, { recursive: true });
   writeAtomicSync(scriptPath, cursorHookScript(), 0o755);
 
   const node = nodePath || findNodeBinary(osHome, { platform, env, execPath });
-  writeHooksJson(hooksPath, (hooks) => {
-    for (const ev of CURSOR_HOOK_EVENTS) {
-      const existing = Array.isArray(hooks[ev]) ? hooks[ev].filter((e) => !isDeckHookEntry(e)) : [];
-      existing.push({ command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` });
-      hooks[ev] = existing;
-    }
-  });
-  return { scriptPath, hooksPath, eventsDir };
+  for (const hp of hooksPaths) {
+    writeHooksJson(hp, (hooks) => {
+      for (const ev of CURSOR_HOOK_EVENTS) {
+        const existing = Array.isArray(hooks[ev]) ? hooks[ev].filter((e) => !isDeckHookEntry(e)) : [];
+        existing.push({ command: `${quoteHookArg(node, platform)} ${quoteHookArg(scriptPath, platform)} ${ev}` });
+        hooks[ev] = existing;
+      }
+    });
+  }
+  return { scriptPath, hooksPath, hooksPaths, eventsDir };
 }
 
 export function uninstallCursorHooks({ homeDir = "" } = {}) {
@@ -256,7 +295,7 @@ export function uninstallCursorHooks({ homeDir = "" } = {}) {
   const hooksPath = cursorHooksJsonPath(homeDir || os.homedir());
   uninstallHookFiles({
     scriptPath,
-    hooksPaths: [hooksPath],
+    hooksPaths: cursorHooksJsonPaths(homeDir || os.homedir()),
     stripEventList: (list) => list.filter((e) => !isDeckHookEntry(e)),
   });
   return { scriptPath, hooksPath };
@@ -275,68 +314,142 @@ export function isCursorRunning({ platform = process.platform, exec } = {}) {
 
 // ----- DB metadata enrichment for Hook-discovered sessions ONLY -----
 
+function chunkArray(items, size = 100) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+function rowValueText(v) {
+  if (typeof v === "string") return v;
+  if (Buffer.isBuffer(v) || ArrayBuffer.isView(v)) return Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("utf8");
+  return v;
+}
+
+function parseJsonRowValue(v) {
+  const raw = rowValueText(v);
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch { return null; }
+}
+
+function decodeHexUtf8Json(raw) {
+  const textVal = rowValueText(raw);
+  const s = String(textVal || "").trim();
+  if (!s) return null;
+  let text = s;
+  if (/^[0-9a-f]+$/i.test(s) && s.length % 2 === 0) {
+    try { text = Buffer.from(s, "hex").toString("utf8"); } catch { text = s; }
+  }
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readCursorDbMeta(sids, { homeDir = os.homedir(), platform = process.platform, env = process.env } = {}) {
   const list = [...new Set((sids || []).filter(Boolean))];
   const out = new Map();
   if (!list.length) return out;
 
-  const inClause = list.map(sqlQuote).join(",");
+  const sidChunks = chunkArray(list, 100);
   for (const trackDb of cursorTrackingDbPaths(homeDir)) {
     if (!fs.existsSync(trackDb)) continue;
-    for (const row of await querySqliteRows(trackDb, `SELECT conversationId, coalesce(title,'') AS title, coalesce(model,'') AS model FROM conversation_summaries WHERE conversationId IN (${inClause})`)) {
-      const sid = String(row?.conversationId || "");
-      if (!sid) continue;
-      const entry = out.get(sid) || {};
-      const title = String(row.title || "").replace(/\s+/g, " ").trim();
-      const model = String(row.model || "").trim();
-      if (title) entry.title = title.slice(0, 120);
-      if (model) entry.model = model;
-      out.set(sid, entry);
+    for (const chunk of sidChunks) {
+      const inClause = chunk.map(sqlQuote).join(",");
+      for (const row of await querySqliteRows(trackDb, `SELECT conversationId, coalesce(title,'') AS title, coalesce(model,'') AS model FROM conversation_summaries WHERE conversationId IN (${inClause})`)) {
+        const sid = String(row?.conversationId || "");
+        if (!sid) continue;
+        const entry = out.get(sid) || {};
+        const title = String(row.title || "").replace(/\s+/g, " ").trim();
+        const model = String(row.model || "").trim();
+        if (title && !isPlaceholderClientTitle(title)) entry.title = title.slice(0, 120);
+        if (model) entry.model = model;
+        out.set(sid, entry);
+      }
     }
   }
 
-  const stateDbs = [...new Set([...cursorStateDbPaths(homeDir, platform, env)].reverse())].filter((p) => fs.existsSync(p));
-  const kvKeys = list.map((id) => sqlQuote(`composerData:${id}`)).join(",");
+  const stateDbs = [...new Set([...allCursorStateDbPaths(homeDir, platform, env)].reverse())].filter((p) => fs.existsSync(p));
   const sidSet = new Set(list);
 
   for (const stateDb of stateDbs) {
-    const kvSeen = new Set();
-    for (const row of await querySqliteRows(stateDb, `SELECT key, value FROM cursorDiskKV WHERE key IN (${kvKeys})`)) {
-      const rawKey = String(row?.key || "");
-      if (!rawKey) continue;
-      const sid = rawKey.replace(/^composerData:/, "");
-      let d;
-      try { d = typeof row.value === "string" ? JSON.parse(row.value) : row.value; } catch { continue; }
-      if (!d || typeof d !== "object") continue;
-      kvSeen.add(sid);
-      const entry = out.get(sid) || {};
-      const title = String(d.name || "").replace(/\s+/g, " ").trim();
-      if (title) entry.title = title.slice(0, 120);
-      entry.archived = d.isArchived === true;
-      const fsPath = normalizeHookFsPath(d.workspaceIdentifier?.uri?.fsPath || d.workspaceIdentifier?.uri?.path || d.workspaceIdentifier?.uri || "");
-      if (fsPath) entry.cwd = fsPath;
-      const modelName = d.modelConfig?.modelName || "";
-      if (modelName) entry.model = modelName;
-      out.set(sid, entry);
-    }
-
-    for (const row of await querySqliteRows(stateDb, `SELECT composerId, isArchived, value FROM composerHeaders WHERE composerId IN (${inClause})`)) {
-      const sid = String(row?.composerId || "").trim();
-      if (!sid) continue;
-      let d = null;
-      try { d = typeof row.value === "string" ? JSON.parse(row.value) : row.value; } catch { d = null; }
-      const entry = out.get(sid) || {};
-      const fromKvSameDb = kvSeen.has(sid);
-      const title = String(d?.name || "").replace(/\s+/g, " ").trim();
-      if (title && (!fromKvSameDb || !entry.title)) entry.title = title.slice(0, 120);
-      if (entry.archived === undefined || !fromKvSameDb) {
-        entry.archived = row.isArchived === 1 || d?.isArchived === true;
+    for (const chunk of sidChunks) {
+      const inClause = chunk.map(sqlQuote).join(",");
+      const kvKeys = chunk.map((id) => sqlQuote(`composerData:${id}`)).join(",");
+      let kvRows;
+      let kvFromExtract = false;
+      try {
+        kvRows = await querySqliteRowsStrict(
+          stateDb,
+          `SELECT key,
+            coalesce(json_extract(CAST(value AS TEXT), '$.name'), json_extract(CAST(value AS TEXT), '$.title')) AS name,
+            json_extract(CAST(value AS TEXT), '$.isArchived') AS isArchived,
+            coalesce(
+              json_extract(CAST(value AS TEXT), '$.workspaceIdentifier.uri.fsPath'),
+              json_extract(CAST(value AS TEXT), '$.workspaceIdentifier.uri.path'),
+              CASE WHEN json_type(CAST(value AS TEXT), '$.workspaceIdentifier.uri') = 'text' THEN json_extract(CAST(value AS TEXT), '$.workspaceIdentifier.uri') ELSE '' END
+            ) AS fsPath,
+            json_extract(CAST(value AS TEXT), '$.modelConfig.modelName') AS modelName
+          FROM cursorDiskKV WHERE key IN (${kvKeys})`,
+        );
+        kvFromExtract = true;
+      } catch (err) {
+        kvRows = /no such table/i.test(String(err?.message || err))
+          ? []
+          : await querySqliteRows(stateDb, `SELECT key, value FROM cursorDiskKV WHERE key IN (${kvKeys})`);
       }
-      const fsPath = normalizeHookFsPath(d?.workspaceIdentifier?.uri?.fsPath || d?.workspaceIdentifier?.uri?.path || d?.workspaceIdentifier?.uri || "");
-      if (fsPath && (!fromKvSameDb || !entry.cwd)) entry.cwd = fsPath;
-      const modelName = d?.modelConfig?.modelName || "";
-      if (modelName && (!fromKvSameDb || !entry.model)) entry.model = modelName;
-      out.set(sid, entry);
+
+      for (const row of kvRows) {
+        const rawKey = String(row?.key || "");
+        if (!rawKey) continue;
+        const sid = rawKey.replace(/^composerData:/, "");
+        let titleRaw = "";
+        let isArchived = false;
+        let uriRaw = "";
+        let modelName = "";
+        if (kvFromExtract) {
+          titleRaw = row.name ?? "";
+          isArchived = row.isArchived === 1 || row.isArchived === true;
+          uriRaw = row.fsPath ?? "";
+          modelName = row.modelName ?? "";
+        } else {
+          const d = parseJsonRowValue(row.value);
+          if (!d) continue;
+          titleRaw = d.name ?? d.title ?? "";
+          isArchived = d.isArchived === true;
+          uriRaw = d.workspaceIdentifier?.uri?.fsPath || d.workspaceIdentifier?.uri?.path || d.workspaceIdentifier?.uri || "";
+          modelName = d.modelConfig?.modelName || "";
+        }
+        const entry = out.get(sid) || {};
+        const title = String(titleRaw || "").replace(/\s+/g, " ").trim();
+        if (title && !isPlaceholderClientTitle(title)) entry.title = title.slice(0, 120);
+        entry.archived = isArchived;
+        const fsPath = normalizeHookFsPath(uriRaw);
+        if (fsPath) entry.cwd = fsPath;
+        if (modelName) entry.model = String(modelName);
+        out.set(sid, entry);
+      }
+
+      for (const row of await querySqliteRows(stateDb, `SELECT composerId, isArchived, value FROM composerHeaders WHERE composerId IN (${inClause})`)) {
+        const sid = String(row?.composerId || "").trim();
+        if (!sid) continue;
+        const d = parseJsonRowValue(row.value);
+        const entry = out.get(sid) || {};
+        const title = String(d?.name || d?.title || "").replace(/\s+/g, " ").trim();
+        if (title && !isPlaceholderClientTitle(title)) entry.title = title.slice(0, 120);
+        entry.archived = row.isArchived === 1 || d?.isArchived === true;
+        const fsPath = normalizeHookFsPath(d?.workspaceIdentifier?.uri?.fsPath || d?.workspaceIdentifier?.uri?.path || d?.workspaceIdentifier?.uri || "");
+        if (fsPath) entry.cwd = fsPath;
+        const modelName = d?.modelConfig?.modelName || "";
+        if (modelName) entry.model = modelName;
+        out.set(sid, entry);
+      }
     }
 
     const wsRoot = path.join(path.dirname(path.dirname(stateDb)), "workspaceStorage");
@@ -348,18 +461,49 @@ export async function readCursorDbMeta(sids, { homeDir = os.homedir(), platform 
       const wsRows = await querySqliteRows(wsDb, "SELECT value FROM ItemTable WHERE key = 'composer.composerData' LIMIT 1");
       const rawVal = wsRows[0]?.value;
       if (!rawVal) continue;
-      let parsed;
-      try { parsed = typeof rawVal === "string" ? JSON.parse(rawVal) : rawVal; } catch { continue; }
+      const parsed = parseJsonRowValue(rawVal);
+      if (!parsed) continue;
       const composers = Array.isArray(parsed?.allComposers) ? parsed.allComposers : [];
+      let wsFolderCache;
+      const resolveWsFolder = () => {
+        if (wsFolderCache !== undefined) return wsFolderCache;
+        wsFolderCache = "";
+        try {
+          const wsJson = JSON.parse(fs.readFileSync(path.join(wsRoot, dir.name, "workspace.json"), "utf8"));
+          wsFolderCache = normalizeHookFsPath(wsJson?.folder || wsJson?.workspace || "");
+        } catch { wsFolderCache = ""; }
+        return wsFolderCache;
+      };
       for (const c of composers) {
         const sid = String(c?.composerId || "").trim();
         if (!sid || !sidSet.has(sid)) continue;
         const entry = out.get(sid) || {};
-        const title = String(c.name || "").replace(/\s+/g, " ").trim();
-        if (!entry.title && title) entry.title = title.slice(0, 120);
+        const title = String(c.name || c.title || "").replace(/\s+/g, " ").trim();
+        if (!entry.title && title && !isPlaceholderClientTitle(title)) entry.title = title.slice(0, 120);
+        if (!entry.cwd) {
+          const folder = resolveWsFolder();
+          if (folder) entry.cwd = folder;
+        }
         if (typeof c.isArchived === "boolean") entry.archived = entry.archived === true || c.isArchived;
         else if (entry.archived === undefined) entry.archived = false;
         out.set(sid, entry);
+      }
+    }
+  }
+
+  for (const sid of list) {
+    if (out.get(sid)?.title || /[\\/]/.test(sid) || sid === "." || sid === "..") continue;
+    for (const rootDir of [".cursor", ".grok", ".grokbuild", ".grok-build"].map((d) => path.join(homeDir, d, "acp-sessions"))) {
+      const storeDb = path.join(rootDir, sid, "store.db");
+      if (!fs.existsSync(storeDb)) continue;
+      const rows = await querySqliteRows(storeDb, "SELECT value FROM meta WHERE key = '0' LIMIT 1");
+      const d = decodeHexUtf8Json(rows[0]?.value);
+      const title = String(d?.name || "").replace(/\s+/g, " ").trim();
+      if (title && !isPlaceholderClientTitle(title)) {
+        const entry = out.get(sid) || {};
+        entry.title = title.slice(0, 120);
+        out.set(sid, entry);
+        break;
       }
     }
   }
@@ -400,7 +544,7 @@ const CURSOR_INGEST_SPEC = {
   stopEvent: "stop",
   includeGenInRound: true,
   includeGenInMsgId: true,
-  validateEvent: (d) => d.brand === "grok-build" || isSupportedCursorVersion(d.version),
+  validateEvent: (d) => d.brand === "grok-build" || Boolean(d.grok_build_version || d.grok_version) || isSupportedCursorVersion(d.version),
   resolveSid: (d) => String(d.sid || d.parent_conversation_id || d.conversation_id || d.session_id || ""),
   dedupKey: eventDedupKey,
   onParentSid: (usage, parentSid, sid) => linkCursorChild(usage, parentSid, sid),
@@ -485,7 +629,7 @@ function parseTranscriptTurns(transcriptText) {
 
 export function buildCursorConversation(eventsText, transcriptText = "") {
   return buildHookConversation(eventsText, {
-    validateEvent: (d) => d.brand === "grok-build" || isSupportedCursorVersion(d.version),
+    validateEvent: (d) => d.brand === "grok-build" || Boolean(d.grok_build_version || d.grok_version) || isSupportedCursorVersion(d.version),
     dedupKey: eventDedupKey,
     groupByGen: true,
     promptEvent: "beforeSubmitPrompt",
@@ -578,7 +722,7 @@ export async function discoverCursorProjects({ homeDir = os.homedir(), platform 
         for (const entry of Array.isArray(parsed?.entries) ? parsed.entries : []) {
           const uri = String(entry?.folderUri || "").trim();
           if (!/^file:\/\//i.test(uri)) continue;
-          const cwd = normalizeFsPath(uri).replace(/\/+$/, "");
+          const cwd = normalizeFsPath(uri).replace(/[\\/]+$/, "");
           if (!cwd || path.basename(cwd.replace(/\\/g, "/")) === ".cursor-tutor") continue;
           out.push({ cwd, name: "", agent: "cursor" });
         }

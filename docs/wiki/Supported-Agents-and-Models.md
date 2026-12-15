@@ -101,9 +101,10 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
 ## 五、当前受限与各客户端边界
 
 1. **Windows 桌面端**。Windows 支持会话追踪（本地 SQLite 库优先走 Obsidian 内置 `node:sqlite`，免单独装 `sqlite3`）、Dashboard、日记、记忆、看板、后台 CLI/ACP 委派，以及安全原生参数透传（PowerShell `ProcessStartInfo` 与 npm `cmd-shim` 解析）。终端委派与续聊可选系统终端、WezTerm、Warp、Alacritty、Tern、Herdr 与 WSL tmux，其中系统终端、WezTerm 与 WSL tmux 已在 Windows Server 2025 实测通过；Windows 11 ARM64 另有 Obsidian 界面回归记录。菜单栏助手仅支持 macOS。各 Agent 的桌面唤起能力见上方矩阵，实测范围见 [交接记录](https://github.com/MatsuriMW/obsidian-agent-deck/blob/main/docs/task-workflow.zh-CN.md)。
-2. **委派依赖本机客户端**：自动委派要本机 CLI 或桌面应用来执行，暂不支持用远程 API 直接跑任务，插件也不会替你安装或登录客户端。
-3. **对话窗口只读**：Obsidian 内的对话查看用于看正文、停止当前轮和保存归档，不设自由输入框；支持的会话可从任务菜单轻量追问或「回答并继续」，其余需回客户端继续。
-4. **各客户端的边界**：
+2. **平板 / 移动端伴生模式**。平板与手机端（推荐 **iPadOS 16.4+** / **Android WebView 80+**）仅定位为**阅读与轻管理伴生模式**（日记 AI 记录折叠、状态切换、看板、记忆浏览、`todo4AI` 待办记录），依靠同步过来的插件数据与笔记工作；本地 AI 扫描、CLI/ACP 委派、SQLite/MCP 与 macOS 菜单栏仍在桌面端执行，**不做全机型移动端适配承诺**。
+3. **委派依赖本机客户端**：自动委派要本机 CLI 或桌面应用来执行，暂不支持用远程 API 直接跑任务，插件也不会替你安装或登录客户端。
+4. **对话窗口只读**：Obsidian 内的对话查看用于看正文、停止当前轮和保存归档，不设自由输入框；支持的会话可从任务菜单轻量追问或「回答并继续」，其余需回客户端继续。
+5. **各客户端的边界**：
    - **Grok Build（原 Cursor）**：Hooks（`v3`，兼容 `Grok Build 3.30.14+` 与旧版 Cursor `composerHeaders` / `cursorDiskKV` 元数据）追踪新会话并自动记录子代理归属；装有 Grok Build / Cursor CLI（`agent` / `cursor-agent` / 桌面端内置 `anysphere.cursor-agent-worker`）时支持 `agent acp` 后台委派与应用内同会话续聊，未装 CLI 或选「桌面客户端」时自动回退复制交接并唤起客户端（暂不支持终端交互）。
    - **Trae（Trae CN / 国际版）**：本地 `ModularData/ai-agent/database.db` 为 SQLCipher 加密库，插件绝不解密；完全通过 Trae 原生 `hooks.json` 采集新会话。必须由用户在 Trae 设置里打开「全局 Hooks」（建议设为「本地自动运行」）后新会话才会写入 `~/.agent-deck/trae-events/`；因 Trae Hook stdin 不携带 token 与模型名，Token 统计如实显示为 `0`。装有 `traecli` 时支持 `traecli acp serve` 后台委派，未装 CLI 时自动复制任务并唤起 `Trae CN` / `Trae` 桌面端。
    - **WorkBuddy**：仅中国版，独立 CodeBuddy 命令行与桌面端不互通：后台委派（`codebuddy --acp`）与终端跑出的会话只在 Agent Deck 里归到 WorkBuddy，桌面版里看不到。
@@ -124,8 +125,8 @@ Agent Deck 的目标是成为跨模型、跨客户端的统一本地总控台：
    - **Gemini CLI**：只读追踪 `~/.gemini/tmp/*/chats/session-*.jsonl`（及旧版 `.json`），自动剥离 `<session_context>` / `<hook_context>` 注入块并统计 token；支持 `gemini --acp` 后台委派、应用内追问与终端 `gemini --resume` 续聊（无桌面 GUI）。
    - **ChatCut**：只读追踪 ChatCut 桌面端明文项目对话（macOS 位于 `~/Library/Application Support/ChatCut/{project-locations.json,projects/*/project.chatcutproject/chats/*}`，Windows 位于 `%APPDATA%\ChatCut` / `%LOCALAPPDATA%\ChatCut`，可通过环境变量 `CHATCUT_DATA_DIR` 覆盖，兼容新旧两代会话格式与 `pending-replies/` 运行态），并从其独立隔离目录 `acp-agents/provider-config/{codex,claude,antigravity}-acp` 读取真实模型与 token 用量（与本机独立 `~/.codex` / `~/.claude` / `~/.gemini` 互不重叠；绝不读取凭证与登录文件，缺日志时不估算，显示 `0`）。仅追踪、不支持委派与归档检测，支持 `chatcut://` 唤起客户端；非主力 Agent 默认只扫当天，在侧栏点 `☆` 设为主力即可追踪历史会话。
    - **跨端原生标题与 30 秒增量同步**：Codex、Claude Desktop、Grok Build（原 Cursor）、OpenCode、QwenWork、Qoder、Hermes、MiniMax、TeleAgent、T3 Code、Cindy、Orca 等客户端均已接入统一标题过滤（忽略通用占位标题）与 30 秒增量轮询中的改名 / 归档 / 取消归档同步。
-5. **终端交互的实测范围**：表驱动终端注册表已适配 11 家终端（系统终端、iTerm2、Warp、Ghostty、cmux、tmux、WezTerm、Kitty、Alacritty、Tern、Herdr）及 Windows `wt.exe`/`cmd.exe` 回退，但真实交互目视目前仅在 macOS 的 **Tern** 和 **Herdr** 上实测通过；其余终端与 Windows 真机尚待实操验证。
-6. **正在做的方向**：派发前可视化上下文、防引用漂移、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。
+6. **终端交互的实测范围**：表驱动终端注册表已适配 11 家终端（系统终端、iTerm2、Warp、Ghostty、cmux、tmux、WezTerm、Kitty、Alacritty、Tern、Herdr）及 Windows `wt.exe`/`cmd.exe` 回退，但真实交互目视目前仅在 macOS 的 **Tern** 和 **Herdr** 上实测通过；其余终端与 Windows 真机尚待实操验证。
+7. **正在做的方向**：派发前可视化上下文、防引用漂移、Windows 真机实测与终端适配，以及更多 Agent 与终端支持，详见 [Roadmap](https://matsuri.site/portfolio/journal-workflow/#wishlist)。
 
 ## 六、如何接入自定义 ACP Agent
 

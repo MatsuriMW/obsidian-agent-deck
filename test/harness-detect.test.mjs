@@ -489,6 +489,18 @@ test("Grok Build 重命名检测：支持 Grok Build.app / exe / grokbuild / sta
     assert.equal(rWin.detected.cursor, true);
     assert.deepEqual(rWin.details.cursor.via, ["app", "data"]);
 
+    const winVariant = makeTmp();
+    mkTree(winVariant, ["Apps/GrokBuild/GrokBuild.exe", ".grokbuild/settings.json"]);
+    const rWinVar = detectInstalledHarnesses({
+      homeDir: winVariant,
+      appDirs: [path.join(winVariant, "Apps")],
+      pathEntries: [],
+      env: { APPDATA: path.join(winVariant, "AppData", "Roaming") },
+      platform: "win32",
+    });
+    assert.equal(rWinVar.detected.cursor, true);
+    assert.deepEqual(rWinVar.details.cursor.via, ["app", "data"]);
+
     const linuxBin = makeTmp();
     mkTree(linuxBin, ["bin/grokbuild"]);
     const rLin = detectInstalledHarnesses({ homeDir: linuxBin, appDirs: [], pathEntries: [path.join(linuxBin, "bin")], env: {}, platform: "linux" });

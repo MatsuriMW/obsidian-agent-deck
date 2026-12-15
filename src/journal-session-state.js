@@ -289,10 +289,12 @@ export async function archivePastDays(autoLog, arch, today) {
         continue;
       }
       const x = list.find((s) => s.sid === sid && s.segs && s.segs.length) || null;
+      const doneAt = Date.now();
+      const lastMin = x ? x.segs[x.segs.length - 1][1] : undefined;
+      J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta, now: doneAt });
+      J.markDoneCleanupPending(cfg, [rec.blockId, sid], doneAt);
       text = autoLog.autoLine(text, rec, x || { sid, agent: rec.agent }, "done").text;
       if (x) text = autoLog.autoClock(text, rec.key, x.segs, agentName(x.agent), (x.out || 0) + (x.fresh || 0), x.sid, rec.blockId || "", keepIds);
-      const lastMin = x ? x.segs[x.segs.length - 1][1] : undefined;
-      J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta });
       out.push(rec.label);
     }
     if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });

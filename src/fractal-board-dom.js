@@ -662,7 +662,8 @@ function renderBoardCard(doc, list, colEl, col, card, {
   const pinned = widget.pinnedSet.has(pinId) || widget.pinnedSet.has(boardCardPinId(card));
   const cardEl = list.appendChild(doc.createElement("div"));
   cardEl.className = `ad-board__card${card.activeJob ? " is-live" : ""}${card.isMirror ? " is-mirror" : ""}${pinned ? " is-pinned" : ""}`;
-  cardEl.draggable = !readOnly && !card.isMirror;
+  const isMobileRuntime = Boolean(widget?.plugin && resolveKernelContext(widget.plugin).host.isMobile) || process.platform === "mobile";
+  cardEl.draggable = !isMobileRuntime && !readOnly && !card.isMirror;
   if (card.agent && AGENTS[card.agent]) {
     cardEl.style.setProperty("--ad-agent", AGENTS[card.agent].color);
     cardEl.style.setProperty("--ad-agent-soft", AGENTS[card.agent].soft);

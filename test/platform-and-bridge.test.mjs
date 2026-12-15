@@ -947,6 +947,8 @@ test("readObsidianTasksStatuses integrates custom status symbols across applySta
   const { applyStatusChoice, applyBatchStatusChoice } = await loadPluginBundle(
     "export { applyStatusChoice, applyBatchStatusChoice } from './src/task-status.js';",
   );
+  const { cleanCompletedIdentifiers, collectDeferredCleanupIds, DONE_CLEANUP_GRACE_MS } = await import("../src/journal-core.js");
+  const t0 = 1_700_000_000_000;
   let noteText = "- [i] 跟进回归 📅 2026-12-10 🔁 every week ^ad-tasks-1\n";
   const plugin = {
     settings: { manualTaskStates: {} },
@@ -963,8 +965,12 @@ test("readObsidianTasksStatuses integrates custom status symbols across applySta
       },
     },
   };
-  await applyStatusChoice(plugin, { path: "daily.md", raw: noteText.trimEnd() }, "DONE");
-  assert.equal(noteText.trimEnd(), "- [v] 跟进回归 📅 2026-12-10 🔁 every week");
+  await applyStatusChoice(plugin, { path: "daily.md", raw: noteText.trimEnd() }, "DONE", { now: t0 });
+  assert.equal(noteText.trimEnd(), "- [v] 跟进回归 📅 2026-12-10 🔁 every week ^ad-tasks-1");
+  const afterGrace = cleanCompletedIdentifiers(noteText, undefined, null, statuses, {
+    deferIds: collectDeferredCleanupIds({ cfg: plugin.settings, now: t0 + DONE_CLEANUP_GRACE_MS + 1000 }),
+  });
+  assert.equal(afterGrace.trimEnd(), "- [v] 跟进回归 📅 2026-12-10 🔁 every week");
 
   // When Tasks loadData fails, batch DONE falls back cleanly to standard [x] without throwing
   let fallbackText = "- [ ] 普通复选框任务\n- [i] 失败回退任务\n";

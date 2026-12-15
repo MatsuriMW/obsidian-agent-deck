@@ -151,7 +151,7 @@ const AGENT_BINARY_SPECS = {
     altFallbacks: ["cursor-agent"],
     candidates: () => {
       const h = home();
-      const workerBins = ["Grok Build", "Cursor"].map((app) => path.join(
+      const workerBins = ["Grok Build", "GrokBuild", "grok-build", "Cursor"].map((app) => path.join(
         osUserDataDir({ homeDir: h, platform: process.platform }),
         app,
         "User",
@@ -165,6 +165,8 @@ const AGENT_BINARY_SPECS = {
         ? [
             path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "cursor-agent", "agent.cmd"),
             path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "cursor-agent", "agent.exe"),
+            path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "grok-build-agent", "agent.cmd"),
+            path.join(osLocalAppDataDir({ homeDir: h, platform: "win32" }), "grok-build-agent", "agent.exe"),
             path.join(h, ".local", "bin", "agent.exe"),
             path.join(h, ".local", "bin", "agent.cmd"),
             path.join(h, ".local", "bin", "cursor-agent.exe"),

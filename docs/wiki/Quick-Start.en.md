@@ -9,7 +9,7 @@ Get your local AI agent sessions into Obsidian and complete your first "delegate
 - **Community Plugins**: Open Obsidian Settings → Community plugins → Browse, search for **Agent Deck**, install and enable.
 - **Manual Install**: Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/MatsuriMW/obsidian-agent-deck/releases), copy them into `<your vault>/.obsidian/plugins/agent-deck/`, and enable the plugin in Settings.
 - Enabling the plugin installs its memory CLI and MCP scripts. External clients need Node.js to run them.
-- Requirement: Obsidian **1.4.0+** on desktop (mobile is not supported).
+- Requirement: Obsidian **1.4.0+** on desktop (macOS / Windows); tablets/phones (recommended iPadOS 16.4+ / Android WebView 80+) run strictly as a **read & light-management companion mode** (journal folding, status toggling, boards, memory browsing, `todo4AI`), while core scanning & delegation remain desktop-only with no per-device mobile guarantee.
 
 ## 2. Zero-Dependency Tracking
 

@@ -118,8 +118,9 @@ export function updateAgentCard(view, card, id, today, mode = "grid", ctx = null
   card._adSig = sig;
   card.empty();
 
+  const isMobile = resolveKernelContext(p).host.isMobile;
   const top = card.createDiv({ cls: "ad-agentcard__top" });
-  const grip = top.createEl("button", { cls: "ad-agentcard__grip ad-linkbtn", attr: { draggable: "true", "aria-label": t("拖动排序；方向键调整位置"), title: t("拖动排序；方向键调整位置") } });
+  const grip = top.createEl("button", { cls: "ad-agentcard__grip ad-linkbtn", attr: { ...(isMobile ? {} : { draggable: "true" }), "aria-label": t("拖动排序；方向键调整位置"), title: t("拖动排序；方向键调整位置") } });
   setLucide(grip, "grip-vertical");
   const mark = top.createEl("button", { cls: "ad-agentcard__mark", attr: { "aria-label": t("打开 {name}", { name: a.name }) } });
   agentIcon(mark.createSpan({ cls: "ad-glyph" }), id);
@@ -190,7 +191,7 @@ export function updateAgentCard(view, card, id, today, mode = "grid", ctx = null
 export function createSessionCard(view, parent, s, compact, depth = 0, { inProjects = false } = {}) {
   const p = view.plugin;
   const card = parent.createDiv({ cls: `ad-sess ${compact ? "is-now" : ""}` });
-  card.draggable = true;
+  card.draggable = !resolveKernelContext(p).host.isMobile;
   card._adSession = s;
   card._adCompact = Boolean(compact);
   card._adInProjects = Boolean(inProjects);
@@ -235,7 +236,7 @@ export function createSessionCard(view, parent, s, compact, depth = 0, { inProje
     e.preventDefault();
     card.removeClass("is-drop");
     const cur = card._adSession;
-    const curTitle = cur.title || truncate(cur.text || cur.step || "未命名会话", 60);
+    const curTitle = sessionDisplayTitle(p, cur);
     p.bindItemToSession(p.readItemDrag(e), { agent: cur.agent, sid: cur.sid, title: curTitle, app: cur.app || "", state: cur.state || "" }, { direct: Boolean(e.altKey) });
   });
   card.addEventListener("contextmenu", (e) => {
@@ -257,10 +258,32 @@ export function createSessionCard(view, parent, s, compact, depth = 0, { inProje
   return card;
 }
 
+const SESSION_PATH_TOKEN_RE = /@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g;
+
+export function fallbackSessionPromptTitle(text = "") {
+  const segments = String(text || "").split(" / ").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (!segments.length) return "";
+  for (const seg of segments) {
+    const cleaned = seg.replace(SESSION_PATH_TOKEN_RE, " ").replace(/\s+/g, " ").trim();
+    if (cleaned && !/^[0-9a-f]{24,}$/i.test(cleaned)) return truncate(cleaned, 60);
+  }
+  for (const seg of segments) {
+    const hit = seg.match(SESSION_PATH_TOKEN_RE)?.[0] || "";
+    const base = hit.replace(/^@/, "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || "";
+    if (base) return truncate(base, 60);
+  }
+  return truncate(segments[0], 60);
+}
+
+function sessionDisplayTitle(p, s) {
+  const cached = !s?.title ? (p?.sessionTitles?.cachedTitle?.(s?.sid) || p?.settings?.menuBarAutoTitles?.[s?.sid]?.title || "") : "";
+  return s?.title || cached || fallbackSessionPromptTitle(s?.text) || truncate(s?.step || "未命名会话", 60);
+}
+
 export function updateSessionCard(view, card, s, compact, depth = 0, { inProjects = false } = {}) {
   const p = view.plugin;
   const a = AGENTS[s.agent] || AGENTS.claude;
-  const title = s.title || truncate(s.text || s.step || "未命名会话", 60);
+  const title = sessionDisplayTitle(p, s);
   const isPending = Boolean(s.isPendingJob && s.job && !s.job.sessionId);
   const hasConversation = !isPending && AGENT_ORDER.includes(s.agent);
   const live = ["run", "starting", "running"].includes(s.state);
@@ -468,7 +491,7 @@ export function fillStackGroup(view, stack, sec, g, kind, ordered, depthOf, maxC
 
   const projLabel = isProj ? projectGroupDisplayName(g, view.plugin.settings) : "";
   const items = ordered(g.visibleItems);
-  const sig = `${kind}|${projLabel}|${g.stacked ? 1 : 0}|${g.items.length}|${g.unshownCount}|${items.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || ""}:${depthOf(s)}`).join("|")}`;
+  const sig = `${kind}|${projLabel}|${g.stacked ? 1 : 0}|${g.items.length}|${g.unshownCount}|${items.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${sessionDisplayTitle(view.plugin, s)}:${depthOf(s)}`).join("|")}`;
   if (stack._adSig === sig && stack.children?.length) return;
   stack._adSig = sig;
   stack.empty();
@@ -563,7 +586,7 @@ export function fillProjectFolderCard(view, card, folder, {
   if (onDragStart) {
     const grip = head.createSpan({
       cls: "ad-projfolder__grip",
-      attr: { draggable: "true", title: t("拖动项目排序"), "aria-hidden": "true" },
+      attr: { ...(resolveKernelContext(p).host.isMobile ? {} : { draggable: "true" }), title: t("拖动项目排序"), "aria-hidden": "true" },
     });
     setLucide(grip, "grip-vertical");
     grip.ondragstart = onDragStart;

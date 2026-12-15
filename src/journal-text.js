@@ -10,7 +10,9 @@ import {
   TASK_KWS,
   blockIdOf,
   fencedLines,
+  frontmatterEnd,
   hasPinMarker,
+  ignoredMarkdownLines,
   stripBlockId,
   stripPinMarker,
   togglePinMarker,
@@ -77,8 +79,8 @@ export function summarizeAutoTitle(raw, max = 22) {
   const pathMatch = /(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:(?:[^\s/\\]|\\ )+[\\/])*([A-Za-z0-9._\u4e00-\u9fa5-]+)[\\/]?/.exec(s);
   const pathBase = pathMatch ? pathMatch[1] : "";
   s = s
-    .replace(/(?:仓库|项目|目录|路径|位置|文件)[：:]\s*(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
-    .replace(/(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
+    .replace(/(?:仓库|项目|目录|路径|位置|文件)[：:]\s*@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
+    .replace(/@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ")
     .replace(/[（(][^）)]{14,}[）)]/g, " ")
     .replace(/[，,。；;]\s*(?:位置在|路径在|目录在|地址在|文件在|它位于|位于|顺着|有问题问我).*$/i, "")
     .replace(/^(?:你好|哈喽|嗨|请问|麻烦|请帮我|帮我|请你|我想让你|我想|我要|咱们|我们|现在|再|先|顺便|另外|还有)(?:先|再)?(?:把|给|对)?\s*/i, "")
@@ -151,31 +153,13 @@ export function wikifyAutoLogProjects(text) {
   if (!raw.includes("🤖") || !raw.includes("->")) return { text: raw, changed: false, count: 0 };
   const crlf = /\r\n/.test(raw);
   const lines = raw.replace(/\r\n/g, "\n").split("\n");
-  let start = 0;
-  if (lines[0]?.trim() === "---") {
-    for (let i = 1; i < lines.length; i++) {
-      if (/^(?:---|\.\.\.)\s*$/.test(lines[i])) { start = i + 1; break; }
-    }
-  }
-  let fence = "";
-  let commentClose = "";
+  const start = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
+  const ignored = ignoredMarkdownLines(lines, start);
   let count = 0;
   for (let i = start; i < lines.length; i++) {
+    if (ignored.has(i)) continue;
     const line = lines[i];
-    const fm = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fm) {
-      if (!fence) fence = fm[1][0];
-      else if (fm[1][0] === fence) fence = "";
-      continue;
-    }
-    if (fence) continue;
-    const hidden = commentClose;
-    for (const [m] of line.matchAll(/<!--|-->|%%/g)) {
-      if (commentClose) {
-        if (m === commentClose) commentClose = "";
-      } else if (m === "<!--" || m === "%%") commentClose = m === "<!--" ? "-->" : "%%";
-    }
-    if (hidden || !line.includes("🤖") || !line.includes("->")) continue;
+    if (!line.includes("🤖") || !line.includes("->")) continue;
     const m = AUTO_LOG_LINE_RE.exec(line);
     if (!m) continue;
     const [, lead, rest, tail] = m;

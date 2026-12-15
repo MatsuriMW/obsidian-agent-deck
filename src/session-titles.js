@@ -113,6 +113,7 @@ export class SessionTitleManager {
           }
           await resolveKernelContext(this.plugin).host.saveSettings?.();
           resolveKernelContext(this.plugin).ui.menubar?.update?.(true);
+          resolveKernelContext(this.plugin).ui.refreshUI?.();
         } catch (e) {
           const msg = String(e?.message || e);
           if (QUOTA_ERROR_RE.test(msg)) {

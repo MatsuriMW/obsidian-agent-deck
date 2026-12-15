@@ -8,14 +8,11 @@ import { toFileUrl, toWinNativePath } from "./platform.js";
  * Safely resolve Electron renderer/main module when running inside Obsidian or an Electron host.
  */
 export function getElectronModule() {
+  if (process.platform === "mobile" || (typeof window !== "undefined" && window.app?.isMobile)) return null;
   try {
-    const req = typeof window !== "undefined" && typeof window.require === "function"
-      ? window.require
-      : (typeof require === "function" ? require : null);
+    const req = typeof window !== "undefined" && typeof window.require === "function" ? window.require : (typeof require === "function" ? require : null);
     return req?.("electron") || null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 /**
@@ -156,12 +153,33 @@ function dispatchOsOpen(target, platform, execFileFn, cb) {
   return execFileFn("xdg-open", [target], cb);
 }
 
-/**
- * Open an external URL or custom protocol deep link via host capability, Electron `shell`, or OS launcher.
- */
+const isMobileRuntime = (platform) => platform === "mobile" || (typeof window !== "undefined" && Boolean(window.app?.isMobile));
+
+function openMobileUrl(target) {
+  if (!/^https?:\/\//i.test(target) || typeof window === "undefined" || typeof window.open !== "function") return false;
+  window.open(target, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+function copyViaTextarea(value) {
+  if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") return false;
+  const ta = document.createElement("textarea");
+  ta.value = value;
+  ta.readOnly = true;
+  Object.assign(ta.style, { position: "fixed", left: "-9999px" });
+  document.body.appendChild(ta);
+  try {
+    ta.select?.();
+    ta.setSelectionRange?.(0, value.length);
+    return Boolean(document.execCommand?.("copy"));
+  } catch { return false; } finally { ta.remove?.(); }
+}
+
+/** Open an external URL or custom protocol deep link via host capability, Electron `shell`, or OS launcher. */
 export function openExternal(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
   if (!target) return false;
+  if (isMobileRuntime(platform)) return openMobileUrl(target);
   const fallbackOs = () => { try { dispatchOsOpen(target, platform, execFileFn, () => {}); return true; } catch { return false; } };
   try {
     if (typeof app?.hostBridge?.openExternal === "function") {
@@ -179,12 +197,11 @@ export function openExternal(url, { app = null, platform = process.platform, exe
   return fallbackOs();
 }
 
-/**
- * Open an external URL or custom protocol deep link and resolve whether dispatch succeeded.
- */
+/** Open an external URL or custom protocol deep link and resolve whether dispatch succeeded. */
 export async function openExternalAsync(url, { app = null, platform = process.platform, execFileFn = execFile } = {}) {
   const target = String(url || "").trim();
   if (!target) return false;
+  if (isMobileRuntime(platform)) return openMobileUrl(target);
   try {
     if (typeof app?.hostBridge?.openExternal === "function") {
       const res = await app.hostBridge.openExternal(target);
@@ -199,8 +216,7 @@ export async function openExternalAsync(url, { app = null, platform = process.pl
     }
   } catch { /* fallback */ }
   return new Promise((resolve) => {
-    try { dispatchOsOpen(target, platform, execFileFn, (err) => resolve(!err)); }
-    catch { resolve(false); }
+    try { dispatchOsOpen(target, platform, execFileFn, (err) => resolve(!err)); } catch { resolve(false); }
   });
 }
 
@@ -226,31 +242,23 @@ export function openLocalPath(targetPath, { app = null, platform = process.platf
   return url ? openExternal(url, { app, platform }) : false;
 }
 
-/**
- * Copy plain text to the system clipboard via host bridge, Electron clipboard, or Web Clipboard API.
- */
+/** Copy plain text to the system clipboard via host bridge, Electron clipboard, Web Clipboard API, or textarea fallback. */
 export function writeClipboard(text, { app = null } = {}) {
   const value = String(text ?? "");
   try {
-    if (typeof app?.hostBridge?.writeClipboard === "function") {
-      app.hostBridge.writeClipboard(value);
-      return true;
-    }
+    if (typeof app?.hostBridge?.writeClipboard === "function") { app.hostBridge.writeClipboard(value); return true; }
   } catch { /* fallback */ }
   try {
     const clipboard = getElectronModule()?.clipboard;
-    if (clipboard && typeof clipboard.writeText === "function") {
-      clipboard.writeText(value);
-      return true;
-    }
+    if (clipboard && typeof clipboard.writeText === "function") { clipboard.writeText(value); return true; }
   } catch { /* not electron */ }
   try {
     if (typeof navigator !== "undefined" && navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(value);
+      Promise.resolve(navigator.clipboard.writeText(value)).catch(() => copyViaTextarea(value));
       return true;
     }
   } catch { /* unavailable */ }
-  return false;
+  return copyViaTextarea(value);
 }
 
 function canPickNative(bridgeKey, app = null) {
@@ -270,9 +278,7 @@ async function pickNativeEntry(kind, defaultPath = "", { app = null, normalize =
       const picked = await app.hostBridge[bridgeKey]({ defaultPath: effectiveDefault });
       return normFn(picked || "");
     }
-  } catch {
-    return "";
-  }
+  } catch { return ""; }
 
   const dlg = getElectronRemote()?.dialog;
   if (typeof dlg?.showOpenDialog !== "function") return "";
@@ -283,9 +289,7 @@ async function pickNativeEntry(kind, defaultPath = "", { app = null, normalize =
     });
     if (!res || res.canceled) return "";
     return normFn(res.filePaths?.[0] || "");
-  } catch {
-    return "";
-  }
+  } catch { return ""; }
 }
 
 /** Check whether a native folder picker dialog is available in the current host. */
@@ -305,12 +309,8 @@ export async function pickNativeFile(defaultPath = "", opts = {}) { return pickN
  */
 export async function showSaveDialog(options = {}, { app = null } = {}) {
   try {
-    if (typeof app?.hostBridge?.showSaveDialog === "function") {
-      return await app.hostBridge.showSaveDialog(options);
-    }
-  } catch {
-    return null;
-  }
+    if (typeof app?.hostBridge?.showSaveDialog === "function") return await app.hostBridge.showSaveDialog(options);
+  } catch { return null; }
   const remote = getElectronRemote();
   if (typeof remote?.dialog?.showSaveDialog !== "function") return null;
   return remote.dialog.showSaveDialog(remote.getCurrentWindow?.(), options);

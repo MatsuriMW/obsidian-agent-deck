@@ -113,6 +113,11 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
       attr: { role: "navigation", "aria-label": t("本页目录") },
     });
     const body = containerEl.createDiv({ cls: "ad-set-body" });
+    if (resolveKernelContext(this.plugin).host.isMobile) {
+      const mb = body.createDiv({ cls: "ad-mobile-banner" });
+      setLucide(mb.createSpan({ cls: "ad-mobile-banner__ico" }), "tablet");
+      mb.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步") });
+    }
     this._tocItems = [];
     this._tabBody = body;
     if (this.tab === "delegate") {

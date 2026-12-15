@@ -48,20 +48,32 @@ test('each agent prefix works in binding, source hiding, organization and comple
  }
  assert.equal(J.isDeckBlockId('codex-personal'),false,'custom IDs do not become generated IDs');
 });
-test('manual DONE removes identifiers immediately and subsequent scans cannot add them back',async()=>{
+test('manual DONE preserves identifiers during the 10m grace period and cleans them after expiry',async()=>{
+ const t0=1_700_000_000_000;
  let note=`- DOING 🤖 测试 ^ad-status\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->`;
  const p={settings:{manualTaskStates:{}},usage:{meta:new Map([[sid,{state:'run'}]]),archived:new Set()},viewForPath:()=>null,app:{vault:{getAbstractFileByPath:()=>({}),async process(f,fn){note=fn(note)}}},saveSettings:async()=>{},refreshUI(){}};
- await applyStatusChoice(p,{path:'test.md',raw:note.split('\n')[0]},'DONE');
- assert.ok(note.startsWith('- DONE'));assert.ok(!note.includes('^ad-'));assert.ok(!note.includes('<!-- ad-'));assert.ok(note.includes(link));
- const clean=note;assert.equal(new JournalSync(p).keywords(note),clean);
- assert.equal(J.syncSessionEntry(note,{sid,blockId:'ad-status',rounds:[{n:1,said:'结果'}]}).text,clean);
+ await applyStatusChoice(p,{path:'test.md',raw:note.split('\n')[0]},'DONE',{now:t0});
+ assert.ok(note.startsWith('- DONE'));
+ assert.ok(note.includes('^ad-status'),'IDs kept inside 10m grace period for quick undo');
+ assert.ok(note.includes('<!-- ad-turn:'));
+ const during=new JournalSync(p).keywords(note,null,{now:t0+5*60*1000});
+ assert.equal(during,note,'within 10m grace period, sync keeps IDs intact');
+ const clean=new JournalSync(p).keywords(note,null,{now:t0+J.DONE_CLEANUP_GRACE_MS+1000});
+ assert.ok(!clean.includes('^ad-'));assert.ok(!clean.includes('<!-- ad-'));assert.ok(clean.includes(link));
+ assert.equal(new JournalSync(p).keywords(clean,null,{now:t0+J.DONE_CLEANUP_GRACE_MS+2000}),clean);
+ assert.equal(J.syncSessionEntry(clean,{sid,blockId:'ad-status',rounds:[{n:1,said:'结果'}]}).text,clean);
 });
-test('desktop archive completion cleans IDs, keeps links and remains stable on rescans',()=>{
+test('desktop archive completion waits 10m grace period before cleaning IDs and supports instant unarchive reopen',()=>{
+ const t0=1_700_000_000_000;
  const p={settings:{},usage:{summary:()=>({list:[]}),meta:new Map([[sid,{agent:'qoder',state:'wait'}]]),archived:new Set([sid])}};
  const sync=new JournalSync(p);
- const note=sync.keywords(`- DOING 🤖 测试 ^ad-complete\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->`);
- assert.ok(note.startsWith('- DONE'));assert.ok(note.includes(link));assert.ok(!note.includes('^ad-'));assert.ok(!note.includes('<!-- ad-'));
- assert.equal(sync.keywords(note),note);
+ const noteDuring=sync.keywords(`- DOING 🤖 测试 ^ad-complete\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->`,null,{now:t0});
+ assert.ok(noteDuring.startsWith('- DONE'));assert.ok(noteDuring.includes(link));
+ assert.ok(noteDuring.includes('^ad-complete'),'archived DONE keeps IDs during 10m grace window');
+ assert.ok(noteDuring.includes('<!-- ad-turn:'));
+ const noteCleaned=sync.keywords(noteDuring,null,{now:t0+J.DONE_CLEANUP_GRACE_MS+1000});
+ assert.ok(!noteCleaned.includes('^ad-'));assert.ok(!noteCleaned.includes('<!-- ad-'));assert.ok(noteCleaned.includes(link));
+ assert.equal(sync.keywords(noteCleaned,null,{now:t0+J.DONE_CLEANUP_GRACE_MS+2000}),noteCleaned);
 });
 test('archive stores clean Markdown, dedupes retries after ID removal and detects edits',()=>{
  const body=`- DONE 🤖 测试 ^ad-done\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->`;
@@ -78,4 +90,15 @@ test('clean completed shared sessions stay stable and preserve CRLF, custom IDs 
  let note=J.cleanCompletedIdentifiers(before);
  for(const owner of [sid,'other-session'])note=J.syncSessionEntry(note,{sid:owner,blockId:'ad-shared',rounds:[{n:1,said:'重新扫描的结果'}]}).text;
  assert.equal(note,J.cleanCompletedIdentifiers(before));
+});
+test('syncSessionEntry on active sibling preserves deferred DONE identifiers during grace period',()=>{
+ const siblingSid='22222222-3333-4444-8555-666666666666';
+ const deferredNote=`- DONE 🤖 已完成 ^ad-defer1\n${link}\n  - 💬 结果 <!-- ad-turn:${sid}:1 -->\n- DOING 🤖 兄弟任务 ^ad-sib1\n${J.linkLine('  ','codex','兄弟',siblingSid)}`;
+ const kept=J.syncSessionEntry(deferredNote,{sid:siblingSid,blockId:'ad-sib1',rounds:[{n:1,said:'进行中'}],deferIds:new Set(['ad-defer1',sid])}).text;
+ assert.ok(kept.includes('^ad-defer1'),'deferred sibling DONE ^id stays intact while active sibling updates');
+ assert.ok(kept.includes(`<!-- ad-turn:${sid}:1 -->`),'deferred sibling DONE turn provenance stays intact');
+ assert.ok(kept.includes('进行中'));
+ const expired=J.syncSessionEntry(kept,{sid:siblingSid,blockId:'ad-sib1',rounds:[{n:1,said:'进行中'}]}).text;
+ assert.ok(!expired.includes('^ad-defer1'),'cleared once deferIds is empty/expired');
+ assert.ok(!expired.includes(`<!-- ad-turn:${sid}:1 -->`));
 });

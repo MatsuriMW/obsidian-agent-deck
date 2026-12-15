@@ -98,7 +98,7 @@
 - **螺旋日程协同**：共享 `journalPolicy`（`getOwnJournalPolicy` / `applySharedJournalPolicy` / `shared:journal-policy-changed`）及 `primaryAgents()` / `agentEnabled()` / `spiralUsageSnapshot()` / `spiralProjectSnapshot()`（均带空防护；只读导出统一项目、磁盘规则摘要与净结论高光；还原自然日零点分钟坐标并跳过 `imported === "nautilus"` 历史天）。
 - **Markdown 产物与持久化版本**：
   - 库内 Markdown 产物：`Agent Deck/记忆/*.md`、`Agent Deck/长期记忆.md`、`Agent Deck/记忆.base`、`Agent Deck/记忆/索引.md`、`Agent Deck/记忆/log.md`、`Agent Deck/记忆/_btw-feed.md`、`Agent Deck/共享记忆/*.md`、`Agent Deck/派发/*.md`、`Agent Deck/任务/*.md`、`Agent Deck/工作台.md`、`Agent Deck/工作日志/*.md`、`Agent Deck/交接/*.md`、`Agent Deck/Answers/*.md`、`Agent Deck/done/已完成任务.md`、`技能/*.md`。
-  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 2`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 7`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 5`）、回退 `~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 44`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 4`）。详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
+  - 持久化与版本：Vault `data.json`（仅留配置，`STORE_VERSION = 2`，含 `harnessesDetected.version` 对应 `HARNESS_DETECTION_VERSION = 8`）、`~/.agent-deck/state.sqlite`（`LOCAL_STATE_DB_VERSION = 1`，承接 `jobs`/`autoLogState`/`autoLogSeen`/`workbenchWaves`/`lastScan` 与增量解析缓存）、`usage.json`（`SUMMARY_VERSION = 5`）、回退 `~/.agent-deck/usage-cache.json.gz`（`USAGE_CACHE_VERSION = 44`）、`~/.agent-deck/index/*.json`（`INDEX_VERSION = 2`）与 `*.fts.sqlite`（`FTS_SCHEMA_VERSION = 4`）。详见 [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)。
   - SSH 远端镜像与协议：`~/.agent-deck/remote-cache/<host>/.sync-manifest.json`（`REMOTE_MANIFEST_VERSION = 2`）及分批协议（`REMOTE_SSH_PROTOCOL_VERSION = 2`）。
 
 ## 5. 二十二家内置 Agent 能力边界
@@ -118,7 +118,7 @@
 | Qoder | `~/.qoder/projects` / 桌面 `main.sqlite` | 桌面、后台、终端 | CLI 与桌面 SQLite 不互通；后台走 `qodercli`（`-r` 续聊），桌面复制交接 |
 | TeleAgent | `SUPER_AGENT_APP_DATA_DIR` / `%LOCALAPPDATA%\TeleAgent` / `~/.local/share/TeleAgent` `users/*/teleagent.db` | 桌面（填入/复制） | `trackingOnly: true`；支持 Win UIA / Linux `xdotool` 填入（不自动提交）；唤起 `teleai-cowork://` |
 | WorkBuddy | `~/.workbuddy/projects` / `workbuddy.db` + `~/.codebuddy/projects` | 桌面、后台、终端 | 仅中国版；装有 CodeBuddy CLI 时走 `codebuddy --acp`（`handoffFallback`），未装回退复制交接 |
-| Cursor（Grok Build） | `~/.agent-deck/cursor-events/*.jsonl`（`CURSOR_HOOK_VERSION = 3`）+ SQLite 元数据（兼容 `composerHeaders`） | 桌面、后台 | 安装 `~/.cursor/hooks.json` 生效；有 `agent` CLI 走 `agent acp`，否则复制唤起 `cursor://` |
+| Cursor（Grok Build） | `~/.agent-deck/cursor-events/*.jsonl`（`CURSOR_HOOK_VERSION = 4`）+ SQLite 元数据（兼容 `composerHeaders` / Windows `GrokBuild`） | 桌面、后台 | 安装 `~/.cursor/hooks.json`（存在 `.grokbuild`/`.grok-build` 时镜像）生效；有 `agent` CLI 走 `agent acp`，否则复制唤起 `cursor://` |
 | Trae（CN / 国际） | `~/.agent-deck/trae-events/*.jsonl`（`TRAE_HOOK_VERSION = 2`） | 桌面、后台 | **绝不解密** `database.db`；有 `traecli` 走 `traecli acp serve`，否则回退 `trae-cn://` |
 | Grok Bot | `~/Library/Application Support/Grok Bot/sand-client-persistence/*.blob` | 桌面（仅追踪） | 按 `grokBotTrackedBotIds` 过滤；`noLocalTokenUsage: true`；打开 `grokbot://` |
 | T3 Code | `$T3_DATA_DIR/statev2.sqlite`（回退 `state.sqlite`） | 桌面、后台 | 提取 `delegatedOwners` 全局去重底层会话；支持 `t3 thread start/send` 与 `t3code://` |

@@ -122,6 +122,13 @@ export function resetLanguage() {
   return currentLanguage();
 }
 
+export async function preloadActiveLocale() {
+  const lang = currentLanguage();
+  if (lang === "zh-TW") return zhTW?.preload?.();
+  if (lang !== "zh" && !customLocales.has(lang)) return en?.preload?.();
+  return null;
+}
+
 export function t(key, vars) {
   let text = key;
   const lang = currentLanguage();

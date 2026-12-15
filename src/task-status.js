@@ -67,14 +67,23 @@ export function selectedTaskLines(doc, selection) {
 
 export function locateStatusTask(text, target) {
   const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
-  const bodyStart = frontmatterEnd(lines);
+  const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
   const ignored = ignoredMarkdownLines(lines, bodyStart);
   const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
   const wantRaw = String(target?.raw || '').replace(/\r$/, '');
   const id = J.blockIdOf(wantRaw);
   const hits = lines.flatMap((raw, n) => n >= bodyStart && !ignored.has(n) && !indented.has(n) && J.LIST_RE.test(raw) && (id ? J.blockIdOf(raw) === id : raw === wantRaw) ? [n] : []);
-  if (hits.length !== 1) return -1;
-  return hits[0];
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1 && Number.isInteger(target?.line) && hits.includes(target.line) && lines[target.line] === wantRaw) return target.line;
+  return -1;
+}
+
+function liveSourceViewForTarget(plugin, target) {
+  const host = resolveKernelContext(plugin).host;
+  const v = target?.view;
+  if (v && v.file?.path === target?.path && typeof v.editor?.getValue === "function" && (!v.getMode || v.getMode() === "source")) return v;
+  const source = host.sourceViewForPath ? host.sourceViewForPath(target.path) : null;
+  return source && typeof source.editor?.getValue === "function" ? source : null;
 }
 
 export function suggestedStatus(settings, usage, text, n) {
@@ -93,7 +102,7 @@ export function suggestedStatus(settings, usage, text, n) {
   return states.map(state=>J.STATE_KW[state]).find(Boolean)||'';
 }
 
-export async function applyStatusChoice(plugin, target, keyword, { allowCheckboxOnly = false, validate = null, keepIds = null } = {}) {
+export async function applyStatusChoice(plugin, target, keyword, { allowCheckboxOnly = false, validate = null, keepIds = null, now = Date.now() } = {}) {
   const settings=resolveKernelContext(plugin).host.settings;
   const app=resolveKernelContext(plugin).host.app;
   const taskStatuses = await readObsidianTasksStatuses(app);
@@ -123,13 +132,20 @@ export async function applyStatusChoice(plugin, target, keyword, { allowCheckbox
     if(keyword)locks[id]=next;else delete locks[id];
     changed=true;
     lines[n]=J.ensureBlockId(raw,id).line;
-    if (J.DONE_KWS.includes(next)) resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
+    if (J.DONE_KWS.includes(next)) {
+      resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(lines, n);
+      J.markDoneCleanupPending(settings, [id, link?.sid], now);
+    } else {
+      J.clearDoneCleanupPending(settings, [id, link?.sid]);
+    }
     const resolvedKeepIds = typeof keepIds === "function" ? keepIds(text, lines, n) : keepIds;
-    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, resolvedKeepIds, taskStatuses);
+    const deferIds = J.collectDeferredCleanupIds({ cfg: settings, now });
+    const cleaned = J.cleanCompletedIdentifiers(lines.join('\n'), undefined, resolvedKeepIds, taskStatuses, { deferIds });
     return crlf ? cleaned.replace(/\n/g, '\r\n') : cleaned;
   };
   try {
-    const view=resolveKernelContext(plugin).host.sourceViewForPath ? resolveKernelContext(plugin).host.sourceViewForPath(target.path) : resolveKernelContext(plugin).host.viewForPath(target.path);
+    const host=resolveKernelContext(plugin).host;
+    const view=liveSourceViewForTarget(plugin,target)||(host.sourceViewForPath?null:host.viewForPath(target.path));
     if(view){const before=view.editor.getValue();const after=transform(before);const diff=J.diffLines(before,after);if(diff)view.editor.transaction({changes:[diff]});}
     else {const file=resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(target.path);if(!file)throw new Error(t('任务已变化，请重新点击状态关键词'));await resolveKernelContext(plugin).host.app.vault.process(file,transform);}
   } catch(error) {
@@ -139,7 +155,7 @@ export async function applyStatusChoice(plugin, target, keyword, { allowCheckbox
   await resolveKernelContext(plugin).host.saveSettings();resolveKernelContext(plugin).ui.refreshUI();
 }
 
-export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keyword) {
+export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keyword, { now = Date.now() } = {}) {
   const unique = [...new Set((lineNumbers || []).filter((n) => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
   if (!unique.length || !editor) return 0;
   const settings = resolveKernelContext(plugin).host.settings || {};
@@ -171,7 +187,9 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
       const locks = (settings.manualTaskStates ||= {});
       if (keyword) locks[id] = nextKw;
       else delete locks[id];
-      if (!J.DONE_KWS.includes(nextKw) && nextKw !== "") finalLine = J.ensureBlockId(replaced, id).line;
+      if (J.DONE_KWS.includes(nextKw)) J.markDoneCleanupPending(settings, [id, link?.sid], now);
+      else J.clearDoneCleanupPending(settings, [id, link?.sid]);
+      if (nextKw !== "") finalLine = J.ensureBlockId(replaced, id).line;
     }
     lines[n] = finalLine;
     updatedCount += 1;
@@ -182,7 +200,8 @@ export async function applyBatchStatusChoice(plugin, editor, lineNumbers, keywor
     return 0;
   }
 
-  const after = J.cleanCompletedIdentifiers(lines.join("\n"), undefined, null, taskStatuses);
+  const deferIds = J.collectDeferredCleanupIds({ cfg: settings, now });
+  const after = J.cleanCompletedIdentifiers(lines.join("\n"), undefined, null, taskStatuses, { deferIds });
   try {
     const diff = J.diffLines(before, after);
     if (diff) {
@@ -357,9 +376,11 @@ export function openBatchStatusMenu(plugin, editor, position = null) {
 }
 
 async function statusMenu(plugin,target,position) {
-  const text=await resolveKernelContext(plugin).host.readNote(target.path), n=locateStatusTask(text,target);
+  const host=resolveKernelContext(plugin).host;
+  const liveView=liveSourceViewForTarget(plugin,target);
+  const text=liveView?liveView.editor.getValue():await host.readNote(target.path), n=locateStatusTask(text,target);
   if(n<0)return new Notice(t('任务已变化，请重新点击状态关键词'));
-  const view=resolveKernelContext(plugin).host.viewForPath?.(target.path);
+  const view=liveView||host.viewForPath?.(target.path);
   const cm=view?.editor?.cm;
   const selected=cm ? selectedTaskLines(cm.state.doc, cm.state.selection) : [];
   if (view?.editor && selected.length >= 2 && selected.includes(n)) {
@@ -380,7 +401,7 @@ export function registerTaskStatusMenu(plugin) {
     const lines=section.text.replace(/\r\n/g,'\n').split('\n'),fenced=J.fencedLines(lines),source=[];
     for(let n=section.lineStart;n<=section.lineEnd;n++)if(!fenced.has(n)&&J.LIST_RE.test(lines[n]||''))source.push(n);
     const items=[...el.querySelectorAll('li')];if(items.length!==source.length)return;
-    items.forEach((li,i)=>{li.dataset.adStatusPath=ctx.sourcePath;li.dataset.adStatusRaw=lines[source[i]];});
+    items.forEach((li,i)=>{li.dataset.adStatusPath=ctx.sourcePath;li.dataset.adStatusRaw=lines[source[i]];li.dataset.adStatusLine=String(source[i]);});
   });
   const locate=element=>{
     const keyword=element?.closest?.('[data-task-keyword]');if(!keyword)return null;
@@ -390,17 +411,45 @@ export function registerTaskStatusMenu(plugin) {
       if(!cm||!view.file||!cm.dom.contains(keyword))return;
       const line=cm.state.doc.lineAt(cm.posAtDOM(keyword));
       if(J.fencedLines(cm.state.doc.toString().split('\n')).has(line.number-1))return;
-      target={path:view.file.path,raw:line.text,keyword:keyword.dataset.taskKeyword};
+      target={path:view.file.path,raw:line.text,line:line.number-1,view,keyword:keyword.dataset.taskKeyword};
     });
-    if(!target){const li=keyword.closest('li[data-ad-status-path]');if(li)target={path:li.dataset.adStatusPath,raw:li.dataset.adStatusRaw,keyword:keyword.dataset.taskKeyword};}
+    if(!target){const li=keyword.closest('li[data-ad-status-path]');if(li){const ln=Number(li.dataset.adStatusLine);target={path:li.dataset.adStatusPath,raw:li.dataset.adStatusRaw,...(Number.isInteger(ln)&&ln>=0?{line:ln}:{}),keyword:keyword.dataset.taskKeyword};}}
     const matched = target && J.extractTaskStatusToken(target.raw);
     return matched && matched.toUpperCase() === String(target.keyword || "").toUpperCase() ? target : null;
   };
-  if (typeof document !== "undefined") for(const type of ['mousedown','click','keydown'])resolveKernelContext(plugin).host.registerDomEvent(document,type,event=>{
-    if(type==='keydown'&&!['Enter',' '].includes(event.key))return;
-    if(type!=='keydown'&&event.button!==0)return;
-    const target=locate(event.target);if(!target)return;
-    event.preventDefault();event.stopImmediatePropagation();
-    if(type!=='mousedown'){const rect=event.target.getBoundingClientRect?.();const position={x:event.clientX??rect?.left??0,y:event.clientY??rect?.bottom??0};statusMenu(plugin,target,position).catch(error=>new Notice(error.message));}
-  },true);
+  if (typeof document !== "undefined") {
+    const host = resolveKernelContext(plugin).host;
+    let touchPending = null;
+    let lastTouchHandledAt = 0;
+    host.registerDomEvent(document, "touchstart", (event) => {
+      if (event.touches && event.touches.length !== 1) { touchPending = null; return; }
+      const target = locate(event.target);
+      const t0 = event.touches?.[0];
+      touchPending = target && t0 ? { x: t0.clientX, y: t0.clientY, target, at: Date.now() } : null;
+    }, { capture: true, passive: true });
+    host.registerDomEvent(document, "touchcancel", () => { touchPending = null; }, true);
+    host.registerDomEvent(document, "touchend", (event) => {
+      const pending = touchPending;
+      touchPending = null;
+      const tEnd = event.changedTouches?.[0];
+      if (!pending || !tEnd || Date.now() - pending.at > 600) return;
+      if (Math.hypot(tEnd.clientX - pending.x, tEnd.clientY - pending.y) >= 10) return;
+      const target = locate(event.target) || pending.target;
+      if (!target) return;
+      lastTouchHandledAt = Date.now();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const rect = event.target?.getBoundingClientRect?.();
+      const position = { x: tEnd.clientX || rect?.left || 0, y: tEnd.clientY || rect?.bottom || 0 };
+      statusMenu(plugin, target, position).catch((error) => new Notice(error.message));
+    }, { capture: true, passive: false });
+    for (const type of ["mousedown", "click", "keydown"]) host.registerDomEvent(document, type, (event) => {
+      if (type === "keydown" && !["Enter", " "].includes(event.key)) return;
+      if (type !== "keydown" && event.button !== 0) return;
+      const target = locate(event.target); if (!target) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (type !== "keydown" && Date.now() - lastTouchHandledAt < 500) return;
+      if (type !== "mousedown") { const rect = event.target.getBoundingClientRect?.(); const position = { x: event.clientX || rect?.left || 0, y: event.clientY || rect?.bottom || 0 }; statusMenu(plugin, target, position).catch((error) => new Notice(error.message)); }
+    }, true);
+  }
 }

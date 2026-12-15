@@ -13,7 +13,7 @@
 -   **不自造非 Obsidian 原生笔记语法**：正文严禁写入自定义引用语法、Dataview 查询或外部插件专有语法；机器侧锚点留在插件状态或 HTML 注释中，且内部任务块号（`^ad-*` 与各 Agent 语义任务号）注入前必剥离。
 -   **不估算、不静默丢弃、不覆盖手写内容**：缺失的 token、模型与活跃耗时绝不估算，步骤数绝不换算为进度百分比；上下文裁剪或降级必须显式声明；永不覆盖手写正文、代码块、已有链接与用户修改过的 AI 标题。
 -   **不以黑盒 RAG 取代结构与人工审阅**：不存储不可解释的相似度黑盒分数；AI 自动日志子树与 `Agent Deck/` 生成目录不回灌通用索引（`vault_find` / Dreaming），显式任务交接读取（`include_handoff=true`）可放行结构化交接子块与 `Agent Deck/Answers/` / `Agent Deck/交接/`；`private: true` / `excludedDirs` 硬隔离**严格高于溯源**（导出/共享时私密来源须脱敏）；外部 MCP 写入口（`memory_propose`、`handoff_propose`）仅落 append-only `status: proposed`，未经确认绝不进默认检索、自动注入、共享层或覆盖用户笔记。
--   **不破解加密本地库、不支持移动端、不引入重型栈**：`isDesktopOnly: true`；严禁解密客户端加密数据库（如 Trae `database.db` / 豆包工作 `messages.db` 等 SQLCipher 加密库）；不引入 TypeScript 编译链或重型 UI 框架（React / Vue / Tailwind）；不把视频或超限媒体提交进 Git；不把可选伴生插件或个人路径设为硬依赖。
+-   **不破解加密本地库、桌面为主+移动端伴生、不引入重型栈**：`isDesktopOnly: false`（macOS / Windows 全功能；Android/iPad 平板与手机端仅定位为「阅读与轻管理伴生模式」——日记折叠、状态切换、看板、记忆浏览、`todo4AI`，依靠构建期零 Node 垫片安全加载同步数据，**不做全机型移动端适配承诺**；本地 AI 扫描、CLI/ACP 派发、SQLite/MCP 与 macOS 菜单栏仅桌面端执行）；严禁解密客户端加密数据库（如 Trae `database.db` / 豆包工作 `messages.db` 等 SQLCipher 加密库）；不引入 TypeScript 编译链或重型 UI 框架（React / Vue / Tailwind）；不把视频或超限媒体提交进 Git；不把可选伴生插件或个人路径设为硬依赖。
 
 ## 技术栈（Technology Stack）
 

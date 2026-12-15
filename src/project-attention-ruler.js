@@ -314,6 +314,9 @@ export function renderAttentionRuler(host, state = {}, callbacks = {}) {
     btn.addEventListener?.("click", (event) => {
       event?.stopPropagation?.();
       if (btn._bar) host._callbacks?.onSelect?.(btn._bar, event);
+      if (event?.pointerType === "touch" || (typeof window !== "undefined" && window.matchMedia?.("(hover: none)")?.matches)) {
+        updateDockHover(host, null);
+      }
     });
     btn.addEventListener?.("contextmenu", (event) => {
       event?.preventDefault?.();

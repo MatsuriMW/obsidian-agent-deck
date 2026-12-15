@@ -306,7 +306,45 @@ export function normalizeApiUrl(raw) {
   return `${trimmed}/chat/completions`;
 }
 
+let mobileRequestUrl = null;
+
+/** Register Obsidian's native `requestUrl` for mobile WebView CORS-free OpenAI HTTP calls. */
+export function setMobileHttpRequest(fn) {
+  mobileRequestUrl = typeof fn === "function" ? fn : null;
+}
+
+function requestViaFetch(urlStr, headers, body, timeoutMs) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ctrl?.abort?.();
+      reject(new Error(t("API 请求超时（{n} 秒）", { n: Math.round(timeoutMs / 1000) })));
+    }, timeoutMs);
+  });
+  const reqPromise = (async () => {
+    if (typeof mobileRequestUrl === "function") {
+      const res = await mobileRequestUrl({ url: urlStr, method: "POST", headers, body, throw: false });
+      return {
+        status: Number(res?.status) || 0,
+        text: typeof res?.text === "string" ? res.text : JSON.stringify(res?.json ?? ""),
+      };
+    }
+    const res = await globalThis.fetch(urlStr, {
+      method: "POST",
+      headers,
+      body,
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+    return { status: res.status || 0, text: await res.text() };
+  })();
+  return Promise.race([reqPromise, timeoutPromise]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 function defaultRequestJson(urlStr, headers, body, timeoutMs) {
+  if (process.platform === "mobile" || (typeof window !== "undefined" && window.app?.isMobile)) {
+    return requestViaFetch(urlStr, headers, body, timeoutMs);
+  }
   return new Promise((resolve, reject) => {
     const u = new URL(urlStr);
     const transport = u.protocol === "http:" ? http : https;

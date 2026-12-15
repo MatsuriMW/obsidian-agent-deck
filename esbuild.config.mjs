@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { syncMenuBarSwift } from "./scripts/sync-menubar-swift.mjs";
+import { MOBILE_CLOSURE_BANNER, createMobileNodeBridgePlugin } from "./scripts/esbuild-mobile-shims.mjs";
 
 syncMenuBarSwift();
 
@@ -27,10 +28,11 @@ const jsOptions = {
     { name: "runtime-memory-scripts", setup: embedRuntimeMemoryScripts },
     { name: "scan-worker-bundle", setup: embedScanWorker },
     { name: "compressed-embedded-assets", setup: compressEmbeddedAssets },
+    createMobileNodeBridgePlugin(),
   ],
   external: ["obsidian", "@codemirror/view", "@codemirror/state", "@codemirror/language"],
   loader: { ".swift": "text", ".png": "dataurl" },
-  banner: { js: banner },
+  banner: { js: `${banner}\n${MOBILE_CLOSURE_BANNER}` },
   footer: { js: "module.exports = module.exports.default;" },
   logLevel: "info",
   sourcemap: false,
@@ -146,11 +148,26 @@ function compressEmbeddedAssets(build) {
     return {
       contents: [
         `import { gunzipSync } from "node:zlib";`,
+        `const _p = ${JSON.stringify(payload)};`,
         `let _table = null;`,
         `export default function loadLocale() {`,
-        `  if (!_table) _table = JSON.parse(gunzipSync(Buffer.from(${JSON.stringify(payload)}, "base64")).toString("utf8"));`,
+        `  if (!_table) {`,
+        `    try { _table = JSON.parse(gunzipSync(Buffer.from(_p, "base64")).toString("utf8")); }`,
+        `    catch { return {}; }`,
+        `  }`,
         `  return _table;`,
         `}`,
+        `loadLocale.preload = async () => {`,
+        `  if (_table) return _table;`,
+        `  try { _table = JSON.parse(gunzipSync(Buffer.from(_p, "base64")).toString("utf8")); return _table; } catch {}`,
+        `  if (typeof DecompressionStream === "function") {`,
+        `    const bin = Uint8Array.from(atob(_p), (c) => c.charCodeAt(0));`,
+        `    const text = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text();`,
+        `    _table = JSON.parse(text);`,
+        `    return _table;`,
+        `  }`,
+        `  return {};`,
+        `};`,
       ].join("\n"),
       loader: "js",
       watchFiles,

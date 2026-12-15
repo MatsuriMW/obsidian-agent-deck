@@ -161,7 +161,7 @@ export function parseProjectTaskSource(text, {
   sourcePath = "", defaultProjects = [], resolveProject = () => [], resolveReference = () => "", taskStatuses,
 } = {}) {
   const lines = stripBom(text).split(/\r?\n/);
-  const bodyStart = frontmatterEnd(lines);
+  const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
   const ignored = ignoredMarkdownLines(lines, bodyStart);
   const indented = indentedCodeBlockLines(lines, bodyStart, ignored);
   const defaults = unique(defaultProjects);

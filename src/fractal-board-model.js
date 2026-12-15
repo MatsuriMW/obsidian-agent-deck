@@ -220,7 +220,7 @@ export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger =
   // 用最后一个非列表行当锚点合成一个根，顶层列表项直接当卡片。
   if (fileBoard && !out.length) {
     const cards = [];
-    const from = frontmatterEnd(lines);
+    const from = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
     for (let k = from; k < lines.length; k++) {
       if (fenced.has(k) || !lines[k].trim()) continue;
       if (J.width(lines[k]) !== 0) continue;

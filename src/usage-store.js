@@ -2,7 +2,9 @@
 
 import fs from "fs";
 import { dayKey, dayKeyToday } from "./constants.js";
+import { vaultConfigDir } from "./host-bridge.js";
 import { renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
+import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const fsp = fs.promises;
 
@@ -36,7 +38,25 @@ export class UsageStore {
     this.file = file;
     this._dayJson.clear();
     try {
-      const raw = await fsp.readFile(file, "utf8");
+      let raw = "";
+      if (!resolveKernelContext(this.plugin).host.isMobile && file) {
+        try { raw = await fsp.readFile(file, "utf8"); } catch { raw = ""; }
+      }
+      if (!raw) {
+        const host = resolveKernelContext(this.plugin).host;
+        const adapter = host.app?.vault?.adapter;
+        if (typeof adapter?.read === "function") {
+          const id = host.manifest?.id || "agent-deck";
+          const candidates = [
+            host.manifestDir ? `${host.manifestDir}/usage.json` : "",
+            `${vaultConfigDir(host.app)}/plugins/${id}/usage.json`,
+            `${vaultConfigDir(null)}/plugins/${id}/usage.json`,
+          ].filter((x, i, a) => x && a.indexOf(x) === i);
+          for (const rel of candidates) {
+            try { raw = await adapter.read(rel); if (raw) break; } catch { raw = ""; }
+          }
+        }
+      }
       const d = JSON.parse(raw);
       this.days = d.days || {};
       this.imported = d.imported || {};

@@ -30,6 +30,10 @@ import { ensureHistoryScopes, withHistoryAtLeast } from "./history-scope.js";
 const fsp = fs.promises;
 
 export function setLocalTrackingEnabled(plugin, enabled) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    resolveKernelContext(plugin).tracking._localTrackingEnabled = false;
+    return false;
+  }
   const next = Boolean(enabled);
   const prev = resolveKernelContext(plugin).tracking.isLocalTrackingEnabled();
   resolveKernelContext(plugin).tracking._localTrackingEnabled = next;
@@ -141,6 +145,10 @@ export async function initializePrimaryAgents(plugin) {
 }
 
 export async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, invalidateAgents = [], onProgress = null, NoticeClass = Notice } = {}) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    if (manual) new NoticeClass(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"), 5000);
+    return { files: 0, days: 0 };
+  }
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
   await resolveKernelContext(plugin).tracking._usageReady;
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
@@ -412,7 +420,13 @@ export async function rebuildUsage(plugin) {
   new Notice(t("Agent Deck：历史已重算"));
 }
 
+const MOBILE_COMPANION_NOTICE = "当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行";
+
 export async function rescanAndLog(plugin) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_NOTICE));
+    return;
+  }
   if (resolveKernelContext(plugin).tracking._manualRescan || resolveKernelContext(plugin).tracking._scanning) return resolveKernelContext(plugin).host.notice(t("正在扫描或整理会话…"));
   resolveKernelContext(plugin).tracking._manualRescan = true;
   let progress;
@@ -446,6 +460,10 @@ export async function rescanAndLog(plugin) {
 }
 
 export async function importNautilus(plugin, manual = false) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    if (manual) resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_NOTICE));
+    return;
+  }
   if (!manual && !resolveKernelContext(plugin).tracking.isLocalTrackingEnabled()) return;
   const cfgDir = vaultConfigDir(resolveKernelContext(plugin).host.app);
   let dir = path.join(resolveKernelContext(plugin).host.vaultPath, cfgDir, "plugins", "nautilus-spiral");
@@ -742,6 +760,10 @@ export function detectedHarnesses(plugin, { refresh = false } = {}) {
 }
 
 export async function redetectHarnesses(plugin, { scan = true, notify = true } = {}) {
+  if (resolveKernelContext(plugin).host.isMobile) {
+    if (notify) resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_NOTICE));
+    return null;
+  }
   const res = applyHarnessDetection(resolveKernelContext(plugin).host.settings, {
     mode: "redetect",
     detection: resolveKernelContext(plugin).tracking.detectedHarnesses({ refresh: true }),

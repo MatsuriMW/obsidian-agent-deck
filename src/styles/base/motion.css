@@ -162,3 +162,35 @@ body:not(.is-focused) .ad-spin svg {
     animation-duration: 1400ms !important;
   }
 }
+
+/* ---------- 3. 触控设备与移动端安全区适配 ---------- */
+
+@media (hover: none), (pointer: coarse) {
+  .ad-memory-board__quick,
+  .ad-memory-board__del,
+  .ad-records-toggle,
+  .ad-view-toggle,
+  .ad-project-task-board__col-grip {
+    opacity: 1;
+  }
+
+  .ad-status-menu .menu-item {
+    min-height: 36px;
+  }
+
+  [data-task-keyword] {
+    padding-block: 1px;
+  }
+}
+
+body.is-mobile .ad-view .ad-dash {
+  padding-bottom: calc(44px + env(safe-area-inset-bottom, 0px) + var(--ad-slack, 0px));
+}
+
+body.is-mobile .ad-settings {
+  padding-bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+}
+
+body.is-phone .ad-settings :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  font-size: max(16px, var(--ad-ctrl-font, 13px));
+}

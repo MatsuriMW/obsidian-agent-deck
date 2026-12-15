@@ -9,7 +9,7 @@
 - **社区插件市场**：打开 Obsidian「设置 → 第三方插件 → 社区插件市场 → 浏览」，搜索 **Agent Deck**，安装并启用。
 - **手动安装**：前往 [GitHub Releases](https://github.com/MatsuriMW/obsidian-agent-deck/releases) 下载最新版的 `main.js`、`manifest.json`、`styles.css`，放入 `<你的库>/.obsidian/plugins/agent-deck/` 后在插件列表启用。
 - 启用插件时会自动安装记忆 CLI 和 MCP 脚本。外部客户端需要 Node.js 来运行脚本。
-- 最低要求：Obsidian **1.4.0+** 桌面端（不支持移动端）。
+- 最低要求：Obsidian **1.4.0+** 桌面端（macOS / Windows）；平板/手机端（推荐 iPadOS 16.4+ / Android WebView 80+）仅定位为**阅读与轻管理伴生模式**（日记折叠、状态切换、看板、记忆浏览、`todo4AI`），核心能力仍在桌面端，不做全机型移动端适配承诺。
 
 ## 2. 零依赖体验：先看住所有会话
 

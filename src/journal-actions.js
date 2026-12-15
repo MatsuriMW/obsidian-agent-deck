@@ -48,6 +48,7 @@ export async function journalPlan(plugin, file, base, taskStatuses = null) {
     showTimeRange: resolveRecordRules(resolveKernelContext(plugin).host.settings).showTimeRange,
     placementPolicy: resolveKernelContext(plugin).journal.getJournalPolicy(),
     taskStatuses,
+    deferIds: J.collectDeferredCleanupIds({ cfg: ctx.host.settings }),
   });
 }
 
@@ -213,20 +214,24 @@ export async function markDoneAndArchive(plugin, editor, view) {
   if (J.isDoneLine(lines[at], taskStatuses)) return resolveKernelContext(plugin).host.notice(t("这一条已经是 DONE 了"));
   const head = J.flipToDone(lines[at], taskStatuses);
   if (!head) return resolveKernelContext(plugin).host.notice(t("Tasks 中没有可用的完成状态"));
+  const ctx = resolveKernelContext(plugin);
+  const doneIds = [J.blockIdOf(lines[at]), J.linkUnder(lines, at)?.sid];
+  J.markDoneCleanupPending(ctx.host.settings, doneIds);
   const editedLines = [...lines.slice(0, at), head, ...lines.slice(at + 1)];
-  resolveKernelContext(plugin).journal.journalSync?.finalizeTaskClock?.(editedLines, at);
+  ctx.journal.journalSync?.finalizeTaskClock?.(editedLines, at);
   const edited = editedLines.join("\n");
 
-  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, edited, taskStatuses);
+  const plan = await ctx.journal.journalPlan(file, edited, taskStatuses);
   // When the layout has nothing to move, the flip itself is still the edit, so
   // `next` falls back to `edited`; writeJournal diffs against the editor text,
   // not against the intermediate string.
   const next = renderJournal(plan);
   const nextText = next === edited ? edited : next;
-  if (!await resolveKernelContext(plugin).journal.writeJournal(file, base, nextText)) return resolveKernelContext(plugin).host.notice(t("日记刚有变化，请重试"));
+  if (!await ctx.journal.writeJournal(file, base, nextText)) return ctx.host.notice(t("日记刚有变化，请重试"));
+  ctx.host.saveSettings?.().catch?.(() => {});
   const moved = nextText.split("\n").findIndex((line) => J.stripBlockId(line).trim() === J.stripBlockId(head).trim());
   if (moved >= 0) editor.setCursor({ line: moved, ch: 0 });
-  resolveKernelContext(plugin).ui.refreshUI();
+  ctx.ui.refreshUI();
 }
 
 export async function archiveJournalTo(plugin, file, base, plan, target) {

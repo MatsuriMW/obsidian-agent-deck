@@ -105,7 +105,7 @@ ${HOOK_SCRIPT_HELPERS_SRC}
 ${extraSrc ? `\n${extraSrc}\n` : ""}
 const eventArg = process.argv[2] || "";
 let raw = "";
-try { raw = fs.readFileSync(0, "utf8"); } catch {}
+try { raw = fs.readFileSync(0, "utf8").replace(/^\\uFEFF/, ""); } catch {}
 let p = {};
 try { p = raw ? JSON.parse(raw) : {}; } catch { p = {}; }
 

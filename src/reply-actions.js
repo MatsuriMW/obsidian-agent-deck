@@ -99,8 +99,9 @@ export async function anchorThread(plugin, path, editor) {
 // 第一次出现时把侧栏亮出来（否则用户看不见），但**键盘焦点还给原来那个元素**；
 // 已经在侧栏里就不再 reveal，免得反复把你的侧栏标签抢回去。
 export async function openReplyInbox(plugin, { focus = false } = {}) {
-  const existing = resolveKernelContext(plugin).host.app.workspace.getLeavesOfType(REPLY_INBOX_TYPE)[0];
-  const leaf = existing || resolveKernelContext(plugin).host.app.workspace.getRightLeaf(false);
+  const ws = resolveKernelContext(plugin).host.app.workspace;
+  const existing = ws.getLeavesOfType(REPLY_INBOX_TYPE)[0];
+  const leaf = existing || ws.getRightLeaf(false) || ws.getLeaf?.("tab") || ws.getLeaf?.(false);
   if (!leaf) return;
   const previous = typeof document !== "undefined" ? document.activeElement : null;
   if (!existing) await leaf.setViewState({ type: REPLY_INBOX_TYPE, active: false });

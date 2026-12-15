@@ -96,7 +96,12 @@ export function ignoredMarkdownLines(lines, bodyStart = 0) {
       }
     }
     if (close) ignored.add(at);
-    for (const [token] of stripInlineCodeSpans(line).matchAll(/<!--|-->|%%/g)) {
+    const stripped = stripInlineCodeSpans(line);
+    for (const match of stripped.matchAll(/<!--|-->|%%/g)) {
+      const token = match[0];
+      let bs = 0;
+      for (let k = match.index - 1; k >= 0 && stripped[k] === "\\"; k--) bs++;
+      if (bs % 2 === 1) continue;
       if (close) {
         if (token === close) close = "";
       } else if (token === "<!--" || token === "%%") {
@@ -163,14 +168,54 @@ export function indentedCodeBlockLines(lines, bodyStart = 0, ignored = null) {
   return out;
 }
 
+const YAML_KEY_LINE_RE = /^(?:["'][^"'\n]+["']|[^\s:#\-?*!&|>%@`[\]{},][^\n:]*?)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+const MD_NON_YAML_LINE_RE = /^(?:<!--|`{3,}|~{3,}|>(?:\s|$)|[*+]\s|\d+[.)]\s)/;
+
+function isValidFrontmatterBody(bodyLines, { requireKey = false } = {}) {
+  let hasKey = false;
+  let openKey = false;
+  let sawComment = false;
+  for (const rawLine of bodyLines) {
+    const line = String(rawLine ?? "").replace(/\r$/, "");
+    if (!line.trim()) continue;
+    if (/^\s/.test(line)) {
+      if (!hasKey) return false;
+      continue;
+    }
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) {
+      if (/^#{2,6}\s/.test(trimmed)) return false;
+      sawComment = true;
+      continue;
+    }
+    if (MD_NON_YAML_LINE_RE.test(line)) return false;
+    const m = YAML_KEY_LINE_RE.exec(line);
+    if (m) {
+      hasKey = true;
+      const val = String(m[1] ?? "").trim();
+      openKey = !val || /^[|>][+-]?\d*$/.test(val);
+      continue;
+    }
+    if (/^-(?:\s|$)/.test(line)) {
+      if (!openKey) return false;
+      continue;
+    }
+    if (!hasKey) return false;
+    openKey = false;
+  }
+  if (requireKey) return hasKey;
+  return hasKey || !sawComment;
+}
+
 export function frontmatterEnd(lines, { requireClosed = false, requireKey = false } = {}) {
   if (!Array.isArray(lines) || String(lines[0] ?? "").replace(/^\uFEFF/, "").trim() !== "---") return 0;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() !== "---") continue;
-    if (requireKey && !lines.slice(1, i).some((l) => /^[^\s:#-][^\n:]*\s*:/.test(l))) return 0;
+    if (!isValidFrontmatterBody(lines.slice(1, i), { requireKey })) return 0;
     return i + 1;
   }
-  return requireClosed ? 0 : lines.length;
+  if (requireClosed) return 0;
+  return isValidFrontmatterBody(lines.slice(1), { requireKey }) ? lines.length : 0;
 }
 
 /** Unquote a single- or double-quoted YAML scalar string. */

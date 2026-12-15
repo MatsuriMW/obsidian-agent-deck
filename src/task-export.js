@@ -733,13 +733,34 @@ export async function exportTaskToPdf(plugin, path, line, options = {}) {
 }
 
 async function exportTaskToTextFile(plugin, path, line, { ext, filterName, dialogTitle, buildContent, onSuccess, viewMode = "" }) {
+  const host = resolveKernelContext(plugin).host;
+  if (host.isMobile) {
+    const text = await host.readNote(path);
+    const extracted = extractTaskBlock(text, line, path, plugin);
+    if (!extracted) {
+      host.notice(t("未找到可导出的任务块"));
+      return;
+    }
+    const effectiveView = resolveExportView(extracted, viewMode);
+    const content = await buildContent(extracted, path, { viewMode: effectiveView });
+    const suffix = ext.startsWith(".") ? ext : `.${ext}`;
+    let outPath = `Agent Deck/Exports/${extracted.suggestedName}${suffix}`;
+    if (outPath === path) outPath = `Agent Deck/Exports/${extracted.suggestedName}-export${suffix}`;
+    await ensureVaultFolder(host.app, "Agent Deck/Exports");
+    const vault = host.app.vault;
+    const existing = vault.getAbstractFileByPath(outPath);
+    if (existing) await vault.modify(existing, content);
+    else await vault.create(outPath, content);
+    host.notice(onSuccess(outPath));
+    return;
+  }
   const prep = await prepareExportTarget(plugin, path, line, { ext, filterName, dialogTitle, viewMode });
   if (!prep) return;
   const { extracted, effectiveView, targetFile } = prep;
   const content = await buildContent(extracted, path, { viewMode: effectiveView });
   const written = await writeExportFile(plugin, targetFile, content);
   rememberExportDir(plugin, targetFile);
-  resolveKernelContext(plugin).host.notice(onSuccess(written.path));
+  host.notice(onSuccess(written.path));
 }
 
 export async function exportTaskToHtml(plugin, path, line, options = {}) {

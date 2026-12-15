@@ -256,7 +256,8 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
       for (const round of prepared) cur = clearBackgroundPending(cur, job, round.n || 1);
       synced = J.syncSessionEntry(cur, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
         key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt,
-        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null });
+        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
+        deferIds: J.collectDeferredCleanupIds({ cfg: delegator.settings }) });
       return synced.text;
     });
   });
@@ -319,6 +320,7 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
         qaMax: Number(delegator.settings.conclusionMaxQA) || 200,
         ensureId: true,
         keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
+        deferIds: J.collectDeferredCleanupIds({ cfg: delegator.settings }),
       });
       return synced.text;
     });

@@ -127,7 +127,10 @@ export class AutoLog {
 
   // 只改前后不一样的那几行；这期间日记被改过就不写，返回 false
   async write(file, base, next, { cleanup = true, keepIds = null } = {}) {
-    if (cleanup) next = ensureTopRule(J.cleanCompletedIdentifiers(next, new Set(), keepIds));
+    if (cleanup) {
+      const deferIds = J.collectDeferredCleanupIds({ cfg: this.cfg });
+      next = ensureTopRule(J.cleanCompletedIdentifiers(next, new Set(), keepIds, undefined, { deferIds }));
+    }
     return commitNoteIfUnchanged(this.p, file, base, next, { view: this.viewFor(file) });
   }
 
@@ -162,6 +165,7 @@ export class AutoLog {
       showTimeRange: this.rules().showTimeRange,
       placementPolicy,
       keepIds,
+      deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }),
     });
     return orderMorningSleep(this.p, renderJournal(plan));
   }
@@ -188,6 +192,7 @@ export class AutoLog {
         showTimeRange: this.rules().showTimeRange,
         placementPolicy,
         ordering: this.buildOrdering(filePath),
+        deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }),
       }));
       custom = readJournalLayout(text);
       if (!custom) throw new Error(t("请先关闭笔记中的代码块，再建立日志分区"));
@@ -264,7 +269,7 @@ export class AutoLog {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     const sid = (x && x.sid) || "";
-    const found = J.findTask(norm, rec.key, rec.blockId || "", sid);
+    const found = J.findTask(norm, rec.key, rec.blockId || "", rec.fresh ? "" : sid);
     if (found && J.isManualTask(this.cfg, norm.split("\n")[found.line])) return { text };
     const preferId = (found && found.blockId) || rec.blockId || J.makeBlockId(sid || rec.key, x?.agent || rec.agent, rec.slug);
     const kw = status === "doing" ? "DOING" : status === "done" ? "DONE" : status === "paused" ? "PAUSED" : J.AGENT_KWS.includes(status) ? status : "PAUSED";
@@ -323,7 +328,7 @@ export class AutoLog {
     const at = found.line;
     if (sid && !J.isDoneLine(lines[at])) { const l = J.linkUnder(lines, at); if (l && l.sid === sid && J.markOwner(lines, l.line) === at && !J.blockIdOf(lines[l.line]) && !J.hasDescendants(lines, l.line)) lines.splice(l.line, 1); }
     J.upsertClockLine(lines, at, segs, who, tok, true);
-    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds);
+    const cleaned = J.cleanCompletedIdentifiers(lines.join("\n"), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) });
     return restoreEol(cleaned, eol);
   }
 
@@ -359,11 +364,20 @@ export class AutoLog {
       "- todos：只在会话已经停了时填。回复里明确说了要用户本人去做或拍板的事，每条不超过 30 个字，最多 1 条，只列不做就卡住的那一件；没有就是空数组。上面任务行里已经有意思相同的就不要再列。",
       "- skip：一两句闲聊或问答、没有实际做事的会话填 true。",
     ].join("\n");
+    const pickFallbackPromptText = (rawText = "") => {
+      const segments = String(rawText || "").split(" / ").map((seg) => condenseUserPrompt(seg)).filter(Boolean);
+      if (!segments.length) return "";
+      const pathOrHexOnly = (s) => {
+        const stripped = s.replace(/@?(?:\/Users\/|~\/|[A-Za-z]:[\\/])(?:[^\s，,。；;）)]|\\ )+/g, " ").trim();
+        return !stripped || /^[0-9a-f]{24,}$/i.test(stripped);
+      };
+      return segments.find((seg) => !pathOrHexOnly(seg)) || segments[0];
+    };
     const buildFallback = () => {
       for (const { x } of items) {
         const meta = this.usage.meta.get(x.sid) || {};
         const proj = this.projectOf(x);
-        const promptText = condenseUserPrompt((x.text || "").split(" / ")[0]);
+        const promptText = pickFallbackPromptText(x.text || "");
         const rawLabel = (getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj) ? (promptText || x.title) : (x.title || promptText);
         const rules = this.rules();
         const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
@@ -756,7 +770,7 @@ export class AutoLog {
           rec.min = x.min;
           if (a) rec.asked = !active;
           if (active) delete rec.asked;
-          const found = J.findTask(text, rec.key, rec.blockId || "", x.sid);
+          const found = J.findTask(text, rec.key, rec.blockId || "", rec.fresh ? "" : x.sid);
           if (!found && !rec.fresh) {
             rec.gone = true;
             report.changes.push(t("不再管：{name}（这一行没了）", { name: rec.label }));
@@ -804,6 +818,7 @@ export class AutoLog {
           if (!manualState && (archDone || grokIdleDone) && this.linkedSessionsArchived(text, found?.line, arch)) {
             text = this.autoLine(text, rec, x, "done").text;
             J.markRecordDone(rec, { archived: archDone, doneAtMin: last, meta });
+            J.markDoneCleanupPending(this.cfg, [rec.blockId, x.sid]);
             clocks.add(rec.key);
             if (archDone) {
               digest.archived.push(`${name}（${x.min}m）`);
@@ -889,6 +904,7 @@ export class AutoLog {
               qaMax: Number(this.cfg.conclusionMaxQA) || 200,
               ensureId: true,
               keepIds: this.crossDayKeepIds(day),
+              deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }),
             });
             text = synced.text;
             if (synced.blockId) rec.blockId = synced.blockId;
@@ -915,7 +931,7 @@ export class AutoLog {
         for (const [k, segs] of byKey) merged.set(k, unionSegs([...(work[k] || []).filter((s) => s[1] != null), ...segs]));
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
-        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds));
+        text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) }));
         if (text !== base) text = this.applyConfiguredOrdering(text, file.path, { keepIds });
         if (day === todayDay) report.diff = J.diffLines(base, text);
         if (dry) { this.cfg.autoLogState[day] = JSON.parse(snap); return; }

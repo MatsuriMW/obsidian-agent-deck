@@ -448,11 +448,42 @@ export class MemoryGraphView extends ItemView {
       this.requestDraw();
     }, { passive: false });
 
+    const activePointers = new Map();
+    let pinch = null;
+    const releaseDrag = (cancelled) => {
+      canvas.classList?.remove?.("is-panning");
+      const ds = this._dragState;
+      this._dragState = null;
+      if (!ds) return;
+      if (ds.kind === "node" && ds.pos) {
+        ds.pos.fx = null;
+        ds.pos.fy = null;
+        if (!cancelled && !ds.moved) this.selectNode(ds.nodeId);
+      } else if (ds.kind === "pan" && !cancelled && !ds.moved) {
+        this.selectNode("");
+      }
+    };
+
     canvas.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.pointerType !== "touch" && e.button !== 0) return;
       const { sx, sy } = localXY(e);
-      const hit = this.hitTest(sx, sy);
+      activePointers.set(e.pointerId, { sx, sy });
       canvas.setPointerCapture?.(e.pointerId);
+      if (activePointers.size === 2) {
+        releaseDrag(true);
+        const pts = [...activePointers.values()];
+        const midX = (pts[0].sx + pts[1].sx) * 0.5;
+        const midY = (pts[0].sy + pts[1].sy) * 0.5;
+        pinch = {
+          dist: Math.max(1, Math.hypot(pts[1].sx - pts[0].sx, pts[1].sy - pts[0].sy)),
+          scale: this.camera.scale || 1,
+          worldMid: this.screenToWorld(midX, midY),
+        };
+        this.updateTooltip(null);
+        return;
+      }
+      if (activePointers.size > 2) return;
+      const hit = this.hitTest(sx, sy);
       if (hit) {
         const pos = this.layoutState.positions.get(hit.id);
         this._dragState = {
@@ -478,6 +509,22 @@ export class MemoryGraphView extends ItemView {
 
     canvas.addEventListener("pointermove", (e) => {
       const { sx, sy } = localXY(e);
+      if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { sx, sy });
+      if (pinch && activePointers.size >= 2) {
+        const pts = [...activePointers.values()];
+        const dist = Math.max(1, Math.hypot(pts[1].sx - pts[0].sx, pts[1].sy - pts[0].sy));
+        const midX = (pts[0].sx + pts[1].sx) * 0.5;
+        const midY = (pts[0].sy + pts[1].sy) * 0.5;
+        const nextScale = Math.max(0.22, Math.min(3.6, pinch.scale * (dist / pinch.dist)));
+        const w = this.canvasSize.width || 960;
+        const h = this.canvasSize.height || 640;
+        this.camera.scale = nextScale;
+        this.camera.x = pinch.worldMid.x - (midX - w * 0.5) / nextScale;
+        this.camera.y = pinch.worldMid.y - (midY - h * 0.5) / nextScale;
+        this.requestDraw();
+        this.updateTooltip(null);
+        return;
+      }
       if (this._dragState) {
         const ds = this._dragState;
         const dist = Math.hypot(sx - ds.startX, sy - ds.startY);
@@ -504,6 +551,7 @@ export class MemoryGraphView extends ItemView {
         }
       }
 
+      if (e.pointerType === "touch") return;
       const hit = this.hitTest(sx, sy);
       const nextHover = hit ? hit.id : "";
       canvas.classList?.toggle?.("is-hover", Boolean(hit));
@@ -514,21 +562,13 @@ export class MemoryGraphView extends ItemView {
       this.updateTooltip(hit, sx, sy);
     });
 
-    canvas.addEventListener("pointerup", () => {
-      canvas.classList?.remove?.("is-panning");
-      const ds = this._dragState;
-      this._dragState = null;
-      if (!ds) return;
-      if (ds.kind === "node" && ds.pos) {
-        ds.pos.fx = null;
-        ds.pos.fy = null;
-        if (!ds.moved) {
-          this.selectNode(ds.nodeId);
-        }
-      } else if (ds.kind === "pan" && !ds.moved) {
-        this.selectNode("");
-      }
-    });
+    const endPointer = (cancelled) => (e) => {
+      activePointers.delete(e?.pointerId);
+      if (activePointers.size < 2) pinch = null;
+      releaseDrag(cancelled);
+    };
+    canvas.addEventListener("pointerup", endPointer(false));
+    canvas.addEventListener("pointercancel", endPointer(true));
 
     canvas.addEventListener("pointerleave", () => {
       if (this.hoveredId) {

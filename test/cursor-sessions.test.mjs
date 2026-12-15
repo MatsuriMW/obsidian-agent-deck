@@ -739,6 +739,70 @@ test("Grok Build hook payload (3.33.34 and grok_build_version 1.x), composerHead
   }
 });
 
+test("Windows Grok Build: BOM stdin, combined grok_build_version + cursor_version, conditional .grokbuild hooks.json, BLOB DB & workspace.json", async () => {
+  const homeDir = path.join(tmpRoot, "win-grok-home");
+  const prevAppData = process.env.APPDATA;
+  const appDataDir = path.join(homeDir, "AppData", "Roaming");
+  process.env.APPDATA = appDataDir;
+
+  try {
+    CS.installCursorHooks({ homeDir, nodePath: process.execPath });
+    assert.equal(fs.existsSync(path.join(homeDir, ".grokbuild")), false, "never create .grokbuild when absent");
+
+    fs.mkdirSync(path.join(homeDir, ".grokbuild"), { recursive: true });
+    assert.equal(CS.cursorHooksStatus({ homeDir }).outdated, true);
+    const installed = CS.installCursorHooks({ homeDir, nodePath: process.execPath });
+    assert.ok(fs.existsSync(path.join(homeDir, ".grokbuild", "hooks.json")));
+    assert.equal(CS.cursorHooksStatus({ homeDir }).outdated, false);
+
+    const sidWin = "4444aaaa-2222-4333-8444-555555555504";
+    const payload = {
+      hook_event_name: "beforeSubmitPrompt",
+      conversation_id: sidWin,
+      cursor_version: "1.0.80",
+      grok_build_version: "1.0.80",
+      cwd: "\\\\?\\C:\\Users\\Thinkpad\\2026-售前工厂",
+      prompt: "检查 Windows 追踪",
+    };
+    const out = execFileSync(process.execPath, [installed.scriptPath, "beforeSubmitPrompt"], {
+      input: "\uFEFF" + JSON.stringify(payload),
+      env: {
+        ...process.env,
+        HOME: homeDir,
+        ...(process.platform === "win32" ? { USERPROFILE: homeDir } : {}),
+        AGENT_DECK_CURSOR_EVENTS_DIR: CS.cursorEventsDir(homeDir),
+      },
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(out.trim()), { continue: true });
+    const evRows = fs.readFileSync(path.join(CS.cursorEventsDir(homeDir), `${sidWin}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(evRows[0].brand, "grok-build");
+    assert.equal(evRows[0].cwd, "C:\\Users\\Thinkpad\\2026-售前工厂");
+
+    const gbDb = CS.cursorStateDbPaths(homeDir, "win32", { APPDATA: appDataDir })[2];
+    const hexComposer = Buffer.from(JSON.stringify({ title: "Windows Header Title" }), "utf8").toString("hex");
+    runSql(gbDb, `
+      CREATE TABLE composerHeaders (composerId TEXT PRIMARY KEY, isArchived INTEGER, value BLOB);
+      INSERT INTO composerHeaders VALUES ('${sidWin}', 0, X'${hexComposer}');
+    `);
+    const wsDir = path.join(path.dirname(path.dirname(gbDb)), "workspaceStorage", "ws-win-1");
+    runSql(path.join(wsDir, "state.vscdb"), `
+      CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO ItemTable VALUES ('composer.composerData', '${JSON.stringify({ allComposers: [{ composerId: sidWin, name: "Fallback WS Title" }] }).replace(/'/g, "''")}');
+    `);
+    fs.writeFileSync(path.join(wsDir, "workspace.json"), JSON.stringify({ folder: "file:///c%3A/Users/Thinkpad/2026-%E5%94%AE%E5%89%8D%E5%B7%A5%E5%8E%82" }));
+
+    const meta = await CS.readCursorDbMeta([sidWin], { homeDir, platform: "win32", env: { APPDATA: appDataDir } });
+    assert.equal(meta.get(sidWin)?.title, "Windows Header Title");
+    assert.equal(meta.get(sidWin)?.cwd, "c:/Users/Thinkpad/2026-售前工厂");
+
+    CS.uninstallCursorHooks({ homeDir });
+    assert.equal(CS.cursorHooksStatus({ homeDir }).installed, false);
+  } finally {
+    if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
+  }
+});
+
 test.after(() => {
   process.env.HOME = origHome;
   if (process.platform === "win32") {

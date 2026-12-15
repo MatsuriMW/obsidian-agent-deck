@@ -285,10 +285,18 @@ export class AgentDeckView extends ItemView {
   _syncUpdateBanner(shell) {
     const p = this.plugin;
     const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
-    const key = availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : "";
+    const isMobile = resolveKernelContext(p).host.isMobile;
+    const mobileFlag = isMobile ? 1 : 0;
+    const key = `${mobileFlag}|${availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : ""}`;
     if (shell.updateKey === key) return;
     shell.updateKey = key;
     shell.bannerSlot.empty();
+    if (isMobile) {
+      const mBanner = shell.bannerSlot.createDiv({ cls: "ad-update-banner ad-mobile-banner" });
+      const mInfo = mBanner.createDiv({ cls: "ad-update-banner__text" });
+      setLucide(mInfo.createSpan({ cls: "ad-update-banner__ico" }), "tablet");
+      mInfo.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步") });
+    }
     if (!availableUpdate) return;
     const banner = shell.bannerSlot.createDiv({ cls: "ad-update-banner" });
     const info = banner.createDiv({ cls: "ad-update-banner__text" });
@@ -559,6 +567,7 @@ export class AgentDeckView extends ItemView {
 
       const nowGroupBy = this.nowGroupBy();
       const nowActive = live.filter((x) => isActiveNowSession(x, now));
+      p.sessionTitles?.maybeQueue?.(nowActive.filter((s) => !s.clientTitle && !s.title));
       const { focus: focusActiveList, ambient: ambientActiveList } = splitFocusAndAmbient(nowActive, p.settings, p.jobs);
       const wipLimit = resolveWipLimit(p.settings);
       const focusCount = countFocusActive(nowActive, p.settings, { jobs: p.jobs });
@@ -586,7 +595,7 @@ export class AgentDeckView extends ItemView {
         this._syncEmpty(slots.nowList, !nowItems.length && !ambientActiveList.length, t("现在没有在跑的会话"));
       }
 
-      const ambientSig = `${this.ambientExpanded ? 1 : 0}|${ambientActiveList.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || ""}`).join("|")}`;
+      const ambientSig = `${this.ambientExpanded ? 1 : 0}|${ambientActiveList.map((s) => `${s.sid}:${s.state}:${s.lastAt}:${s.step || ""}:${s.title || p.sessionTitles?.cachedTitle?.(s.sid) || p.settings?.menuBarAutoTitles?.[s.sid]?.title || ""}`).join("|")}`;
       if (slots.ambientSlot._adSig !== ambientSig) {
         slots.ambientSlot._adSig = ambientSig;
         slots.ambientSlot.empty();

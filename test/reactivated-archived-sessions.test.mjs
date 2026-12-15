@@ -290,8 +290,13 @@ test("archived block moved out via archiveCompletedTo (rec.gone) logs fresh bloc
   al.ask = async (items) => new Map(items.map(({ x }) => [x.sid, { label: x.title, slug: "task", summary: "ok", matchKey: null, done: false, todos: [], skip: false }]));
 
   await al.run({ manual: true });
-  // Delete the active non-done task from the note
-  p._store[journalPath] = p._store[journalPath].split("\n").filter((l) => !l.includes("被删掉的活跃任务")).join("\n");
+  // Delete the active non-done task subtree from the note
+  const noteLines = p._store[journalPath].split("\n");
+  const delStart = noteLines.findIndex((l) => l.includes("被删掉的活跃任务"));
+  let delEnd = delStart + 1;
+  while (delEnd < noteLines.length && /^[\t ]/.test(noteLines[delEnd])) delEnd++;
+  noteLines.splice(delStart, delEnd - delStart);
+  p._store[journalPath] = noteLines.join("\n");
   // Archive wb session -> DONE -> archiveCompletedTo moves it out
   p.usage.meta.get(sid).archived = true;
   await al.run({ manual: true });
@@ -423,11 +428,15 @@ test("JournalSync reopens client-archived DONE tasks on unarchive while respecti
   const p = makeVaultPlugin({ files: { [notePath]: initial }, meta, cfg });
   const sync = new JournalSync(p);
 
-  // 1. Client archive completes sidArch via finish() -> cleanCompletedIdentifiers strips ^wb-aaaaaaaaaa, sets archivedDone
-  let text = sync.keywords(initial);
+  // 1. Client archive completes sidArch via finish() -> keeps ^wb-aaaaaaaaaa during 10m grace period, cleans after 10m, sets archivedDone
+  const t0 = Date.now();
+  let text = sync.keywords(initial, null, { now: t0 });
   assert.ok(text.startsWith("- DONE "), `expected DONE after archive:\n${text}`);
-  assert.ok(!text.includes("^wb-aaaaaaaaaa"), "completed ID cleaned");
+  assert.ok(text.includes("^wb-aaaaaaaaaa"), "completed ID preserved during 10m grace window");
   assert.equal(p.settings.autoLogState[today][sidArch].archivedDone, true);
+  const expired = sync.keywords(text, null, { now: t0 + 11 * 60 * 1000 });
+  assert.ok(!expired.includes("^wb-aaaaaaaaaa"), "completed ID cleaned after 10m grace period");
+  text = expired;
 
   // 2. Manual DONE lock on sidManual
   p._store[notePath] = text;
@@ -488,14 +497,14 @@ test("multi-session linked task and organizeJournal-archived linked task reopen 
   out = sync.keywords(out);
   assert.ok(/^- DOING .*联合任务 \^ad-multi12345/m.test(out), `expected multi-session task to reopen when s1 unarchives:\n${out}`);
 
-  // Archive s1 again -> back to DONE, then unarchive s2 (bottom link) -> also reopens
+  // Archive s1 again -> back to DONE (ID retained within 10m grace), then unarchive s2 (bottom link) -> also reopens
   p.usage.meta.get(s1).archived = true;
   p.usage.meta.get(s1).state = "wait";
-  out = sync.keywords(out);
-  assert.ok(/^- DONE .*联合任务$/m.test(out), `expected DONE when both archived again:\n${out}`);
+  out = sync.keywords(out, null, { now });
+  assert.ok(/^- DONE .*联合任务 \^ad-multi12345$/m.test(out), `expected DONE (with ID retained during grace) when both archived again:\n${out}`);
   p.usage.meta.get(s2).archived = false;
   p.usage.meta.get(s2).state = "run";
-  out = sync.keywords(out);
+  out = sync.keywords(out, null, { now: now + 1000 });
   assert.ok(/^- DOING .*联合任务 \^ad-multi12345/m.test(out), `expected multi-session task to reopen when s2 unarchives:\n${out}`);
 
   // Simulate organizeJournal propagating archivedDone onto a 🔗-linked session (even with rec.skip=true)

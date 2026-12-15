@@ -495,12 +495,33 @@ export function resolveNodeBinary({
   };
   if (platform === "win32") {
     const localAppData = osLocalAppDataDir({ homeDir: home, platform: "win32", env });
+    const appData = osUserDataDir({ homeDir: home, platform: "win32", env });
     if (env?.NVM_SYMLINK) pushUnique(path.join(env.NVM_SYMLINK, exe));
     if (env?.ProgramFiles) pushUnique(path.join(env.ProgramFiles, "nodejs", exe));
+    if (env?.["ProgramFiles(x86)"]) pushUnique(path.join(env["ProgramFiles(x86)"], "nodejs", exe));
     if (env?.LOCALAPPDATA) pushUnique(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
     pushUnique(path.join(localAppData, "Programs", "nodejs", exe));
     pushUnique(path.join(localAppData, "Volta", "bin", exe));
+    pushUnique(path.join(localAppData, "Microsoft", "WinGet", "Links", exe));
+    pushUnique(path.join(env?.ProgramData || "C:\\ProgramData", "chocolatey", "bin", exe));
     pushUnique(path.join(home, "scoop", "shims", exe));
+    for (const nvmDir of [env?.NVM_HOME, path.join(appData, "nvm")].filter(Boolean)) {
+      try {
+        const vers = fs.readdirSync(nvmDir)
+          .map((n) => ({ name: n, semver: parseSemverTuple(n) }))
+          .filter((x) => x.semver)
+          .sort((a, b) => (b.semver[0] - a.semver[0]) || (b.semver[1] - a.semver[1]) || (b.semver[2] - a.semver[2]));
+        for (const v of vers) pushUnique(path.join(nvmDir, v.name, exe));
+      } catch { /* no nvm-windows */ }
+    }
+    try {
+      const fnmDir = path.join(appData, "fnm", "node-versions");
+      const vers = fs.readdirSync(fnmDir)
+        .map((n) => ({ name: n, semver: parseSemverTuple(n) }))
+        .filter((x) => x.semver)
+        .sort((a, b) => (b.semver[0] - a.semver[0]) || (b.semver[1] - a.semver[1]) || (b.semver[2] - a.semver[2]));
+      for (const v of vers) pushUnique(path.join(fnmDir, v.name, "installation", exe));
+    } catch { /* no fnm */ }
   } else {
     const nvmRoot = path.join(home, ".nvm", "versions", "node");
     try {

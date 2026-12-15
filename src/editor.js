@@ -297,7 +297,7 @@ export function installListDragBridge(plugin, {
   resolveDropMeta = (id, metaKey) => agentDropMeta(plugin, id, metaKey),
   findView = EditorView.findFromDOM,
 } = {}) {
-  if (!doc?.addEventListener) return () => {};
+  if (!doc?.addEventListener || resolveKernelContext(plugin).host.isMobile) return () => {};
   let candidate = null;
   let active = null;
   let hoveredCard = null;

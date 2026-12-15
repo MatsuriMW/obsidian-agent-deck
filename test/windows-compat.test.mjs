@@ -236,6 +236,14 @@ test("Windows path normalization, casing, and reserved filename guards", () => {
 
   assert.equal(summarizeAutoTitle("C:\\Users\\dev\\my-repo"), "整理 my-repo");
   assert.equal(summarizeAutoTitle("继续检查一下 C:\\Users\\dev\\my-repo 仓库"), "检查仓库");
+  assert.equal(
+    summarizeAutoTitle("@C:\\Users\\Thinkpad\\Desktop\\tencent-docs-cursor.md 按 tencent-docs-cursor 查询"),
+    "按 tencent-docs-cursor",
+  );
+  assert.equal(
+    summarizeAutoTitle("@C:\\Users\\Thinkpad\\Desktop\\tencent-docs-cursor.md 按 tencent-docs-cursor 查询", 40),
+    "按 tencent-docs-cursor 查询",
+  );
   assert.equal(conclusionKind("查看日志", "已修改 C:\\proj\\src\\index.js 完毕"), "code");
 
   const memFound = findMemory([{ id: "m-abc123", name: "MyMemory", path: "/vault/Agent Deck/Memories/MyMemory.md", state: "有效" }], "/vault/Agent Deck/Memories", "MyMemory");
@@ -704,4 +712,54 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
     )?.priority,
     "A",
   );
+
+  const { fallbackSessionPromptTitle } = await loadPluginBundle("export { fallbackSessionPromptTitle } from './src/view-cards.js';");
+  assert.equal(
+    fallbackSessionPromptTitle("@C:\\Users\\Thinkpad\\Desktop\\tencent-docs-cursor.md 按 tencent-docs-cursor 查询"),
+    "按 tencent-docs-cursor 查询",
+  );
+  assert.equal(
+    fallbackSessionPromptTitle("C:\\Users\\Thinkpad\\.workbuddy\\sessions\\abc.jsonl"),
+    "abc.jsonl",
+  );
+});
+
+test("resolveNodeBinary on win32 discovers nvm-windows and fnm node.exe", async () => {
+  const { resolveNodeBinary } = await import("../src/platform.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-node-"));
+  try {
+    const nvmDir = path.join(root, "nvm");
+    fs.mkdirSync(path.join(nvmDir, "v20.11.0"), { recursive: true });
+    fs.mkdirSync(path.join(nvmDir, "v22.14.0"), { recursive: true });
+    fs.writeFileSync(path.join(nvmDir, "v20.11.0", "node.exe"), "");
+    const newestNvm = path.join(nvmDir, "v22.14.0", "node.exe");
+    fs.writeFileSync(newestNvm, "");
+
+    assert.equal(
+      resolveNodeBinary({
+        homeDir: root,
+        platform: "win32",
+        env: { NVM_HOME: nvmDir, APPDATA: path.join(root, "AppData", "Roaming") },
+        execPath: "",
+      }),
+      newestNvm,
+      "prefers highest semver in nvm-windows",
+    );
+
+    const fnmNode = path.join(root, "AppData", "Roaming", "fnm", "node-versions", "v22.5.0", "installation", "node.exe");
+    fs.mkdirSync(path.dirname(fnmNode), { recursive: true });
+    fs.writeFileSync(fnmNode, "");
+    assert.equal(
+      resolveNodeBinary({
+        homeDir: root,
+        platform: "win32",
+        env: { APPDATA: path.join(root, "AppData", "Roaming") },
+        execPath: "",
+      }),
+      fnmNode,
+      "falls back to fnm node-versions installation/node.exe",
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

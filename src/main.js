@@ -6,6 +6,7 @@
 
 import path from "path";
 import { Plugin, MarkdownRenderChild, editorInfoField } from "obsidian";
+import * as obsidianNs from "obsidian";
 import { AGENTS, normalizeLoadedSettings } from "./constants.js";
 import { agentDeckHomeDir } from "./platform.js";
 import { hostManagesPluginUpdates, isDesktopHost, vaultBasePath, vaultConfigDir } from "./host-bridge.js";
@@ -25,7 +26,7 @@ import { integrateRecordFolding } from "./fold-integration.js";
 import { renderAIRecords } from "./record-display.js";
 import { aiRecordGroups } from "./ai-records.js";
 import { AutoLog } from "./autolog.js";
-import { setJournalApiConsent } from "./llm.js";
+import { setJournalApiConsent, setMobileHttpRequest } from "./llm.js";
 import { JournalSync } from "./sync.js";
 import { JournalOrganizer } from "./journal-organizer.js";
 import { AttentionTracker } from "./attention.js";
@@ -38,7 +39,7 @@ import { journalSortExtension, renderJournalSortControls } from "./journal-sort-
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./memory-graph-view.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
 import { registerTaskAgentSuggest } from "./mention-suggest.js";
-import { t } from "./i18n.js";
+import { t, preloadActiveLocale } from "./i18n.js";
 import { UPDATE_CHECK_POLL_MS } from "./update-check.js";
 import { registerTaskStatusMenu } from "./task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./runtime-guard.js";
@@ -55,16 +56,17 @@ export default class AgentDeckPlugin extends Plugin {
     this.kernel = createKernelContext(this);
     this.bus = this.kernel.bus;
     const hostTracking = this.app?.localTracking;
-    this._localTrackingEnabled = typeof hostTracking?.isEnabled === "function" ? Boolean(hostTracking.isEnabled()) : true;
-    if (typeof hostTracking?.onChange === "function") {
+    this.isMobile = Boolean(obsidianNs.Platform?.isMobile || obsidianNs.Platform?.isDesktopApp === false || this.app?.isMobile || process.platform === "mobile");
+    this._localTrackingEnabled = this.isMobile ? false : (typeof hostTracking?.isEnabled === "function" ? Boolean(hostTracking.isEnabled()) : true);
+    if (!this.isMobile && typeof hostTracking?.onChange === "function") {
       this.register(hostTracking.onChange((enabled) => this.setLocalTrackingEnabled(enabled)));
     }
     const data = await this.loadData();
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
     if (migrateLegacyRemoteHostIds(this.settings).changed) needsSave = true;
-    this.vaultPath = vaultBasePath(this.app);
-    this.kernel.tracking.initLocalStateDb(data);
+    this.vaultPath = this.isMobile ? "" : vaultBasePath(this.app);
+    if (!this.isMobile) this.kernel.tracking.initLocalStateDb(data);
     this.syncCustomAcpAgents();
     this.syncCustomTrackingAgents();
     this.settings.primaryAgents = (Array.isArray(this.settings.primaryAgents) ? this.settings.primaryAgents : []).filter((x) => AGENTS[x]).slice(0, 3);
@@ -100,15 +102,16 @@ export default class AgentDeckPlugin extends Plugin {
     };
     this.agentShortNames = Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.short || a.name || id]));
     this.manifestDir = this.manifest.dir || `${vaultConfigDir(this.app)}/plugins/${this.manifest.id}`;
-    this.pluginDir = path.join(this.vaultPath, this.manifestDir);
-    this.usageFile = path.join(this.pluginDir, "usage.json");
+    this.pluginDir = this.vaultPath ? path.join(this.vaultPath, this.manifestDir) : this.manifestDir;
+    this.usageFile = this.vaultPath ? path.join(this.pluginDir, "usage.json") : `${this.manifestDir}/usage.json`;
     this.contextCore = contextCore;
     this.reloadLocales();
+    await preloadActiveLocale().catch(() => {});
 
     this.store = new UsageStore(this, this.settings);
     this.usage = new AgentUsage({ cfg: this.settings, settings: this.settings });
-    this.usageCacheFile = path.join(agentDeckHomeDir(), "usage-cache.json.gz");
-    this.scanWorker = new ScanWorkerClient({ homeDir: agentDeckHomeDir() });
+    this.usageCacheFile = this.isMobile ? "" : path.join(agentDeckHomeDir(), "usage-cache.json.gz");
+    this.scanWorker = this.isMobile ? null : new ScanWorkerClient({ homeDir: agentDeckHomeDir() });
     this.editorInfoField = editorInfoField;
     this._launchingWaves = new Set();
     this._finalizingWaves = new Set();
@@ -123,6 +126,7 @@ export default class AgentDeckPlugin extends Plugin {
     this.autoLog = new AutoLog(this);
     // API 会算钱：自动整理 / 润色真要调用 API 前先问一句，没人应答就按「不用」处理。
     setJournalApiConsent((info) => this.confirmApiCall(info));
+    setMobileHttpRequest(obsidianNs.requestUrl);
     this.dreaming = new Dreaming(this);
     // 派发时按任务与任务域挑出相关长期记忆；开关见设置 → Dreaming →「派发时注入相关记忆」。
     this._offMemoryContext = registerDreamContextResolver(this);
@@ -228,16 +232,20 @@ export default class AgentDeckPlugin extends Plugin {
     this.app.workspace.onLayoutReady(async () => {
       await this._usageReady;
       if (this._unloaded) return;
-      try { this.kernel.memory.installRuntimeMemoryScripts(); }
-      catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
+      if (!this.isMobile) {
+        try { this.kernel.memory.installRuntimeMemoryScripts(); }
+        catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
+      }
       integrateRecordFolding(this);
       if (this.settings.openDashboardOnStartup) this.activateView();
       else { try { this.openPanelOnce(); } catch (e) { console.error("[agent-deck] panel", e); } }
-      if (this.isLocalTrackingEnabled() && this.settings.showMenuBar !== false) this.menubar.start().catch((e) => console.error("[agent-deck] menubar", e));
-      if (process.platform === "darwin" && !isDesktopHost(this.app) && this.settings.menuBarHideNautilus !== false) this.defer(() => this.hideNautilusAgentBar().catch(() => {}), 2500);
-      this.scheduleScan();
-      this.startStewardWatch();
-      this.refreshAgentWatchers();
+      if (!this.isMobile && this.isLocalTrackingEnabled() && this.settings.showMenuBar !== false) this.menubar.start().catch((e) => console.error("[agent-deck] menubar", e));
+      if (!this.isMobile && process.platform === "darwin" && !isDesktopHost(this.app) && this.settings.menuBarHideNautilus !== false) this.defer(() => this.hideNautilusAgentBar().catch(() => {}), 2500);
+      if (!this.isMobile) {
+        this.scheduleScan();
+        this.startStewardWatch();
+        this.refreshAgentWatchers();
+      }
       this.watchMemoryFolder();
       this.refreshStagedQueue().catch(() => {});
       if (this.app?.vault?.on) {
@@ -248,17 +256,19 @@ export default class AgentDeckPlugin extends Plugin {
       if (this.app?.workspace?.on) {
         this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.kernel.delegation.scheduleStagedQueueRefresh()));
       }
-      this.registerInterval(window.setInterval(() => safeRun("autoLog:tick", () => { if (this.isLocalTrackingEnabled()) return this.autoLog.tick(); }, { breaker: this._faultBreakers?.autoLog }), 60 * 1000));
-      this.registerInterval(window.setInterval(() => safeRun("dream:tick", () => this.dreaming.tick(), { breaker: this._faultBreakers?.dreaming }), 60 * 1000));
-      this.registerInterval(window.setInterval(() => safeRun("externalState:poll", () => this.pollExternalState(), { breaker: this._faultBreakers?.externalState }), 10 * 1000));
-      const checkScheduledTasks = () => safeRun("scheduled-delegation:tick", () => this.kernel.delegation.tickScheduledDelegation());
-      this.registerInterval(window.setInterval(checkScheduledTasks, 5000));
-      checkScheduledTasks();
-      this.defer(() => this.scanNow(false), 1200);
-      if (this.isLocalTrackingEnabled() && this.settings.importNautilus !== false && !this.store.imported?.nautilus) {
-        this.defer(() => this.importNautilus(false).catch(() => {}), 3500);
+      if (!this.isMobile) {
+        this.registerInterval(window.setInterval(() => safeRun("autoLog:tick", () => { if (this.isLocalTrackingEnabled()) return this.autoLog.tick(); }, { breaker: this._faultBreakers?.autoLog }), 60 * 1000));
+        this.registerInterval(window.setInterval(() => safeRun("dream:tick", () => this.dreaming.tick(), { breaker: this._faultBreakers?.dreaming }), 60 * 1000));
+        this.registerInterval(window.setInterval(() => safeRun("externalState:poll", () => this.pollExternalState(), { breaker: this._faultBreakers?.externalState }), 10 * 1000));
+        const checkScheduledTasks = () => safeRun("scheduled-delegation:tick", () => this.kernel.delegation.tickScheduledDelegation());
+        this.registerInterval(window.setInterval(checkScheduledTasks, 5000));
+        checkScheduledTasks();
+        this.defer(() => this.scanNow(false), 1200);
+        if (this.isLocalTrackingEnabled() && this.settings.importNautilus !== false && !this.store.imported?.nautilus) {
+          this.defer(() => this.importNautilus(false).catch(() => {}), 3500);
+        }
+        this.defer(() => this.recoverJobs(), 4000);
       }
-      this.defer(() => this.recoverJobs(), 4000);
       this.getJournalPolicy();
       this.defer(() => this.maybeOpenWelcomeShowcase().catch((e) => console.error("[agent-deck] showcase", e)), 600);
       if (!hostManagesPluginUpdates(this.app)) {

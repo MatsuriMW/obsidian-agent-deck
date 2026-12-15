@@ -180,12 +180,14 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.equal(batchPlugin.settings.manualTaskStates['ad-b1'], 'PAUSED');
   assert.equal(batchPlugin.settings.manualTaskStates['ad-b3'], 'PAUSED');
 
-  // Marking batch DONE flips checkboxes, cleans internal ^ad-* IDs, and clears manual locks.
-  const doneCount = await applyBatchStatusChoice(batchPlugin, fakeEditor, [0, 3, 4], 'DONE');
+  // Marking batch DONE flips checkboxes and preserves internal ^ad-* IDs inside the 10m grace window (cleans after 10m).
+  const batchT0 = 1_700_000_000_000;
+  const doneCount = await applyBatchStatusChoice(batchPlugin, fakeEditor, [0, 3, 4], 'DONE', { now: batchT0 });
   assert.equal(doneCount, 3);
-  assert.ok(batchText.includes('- DONE 任务甲\n'));
+  assert.ok(batchText.includes('- DONE 任务甲 ^ad-b1\n'));
   assert.ok(batchText.includes('- [x] DONE 任务乙\n'));
-  assert.ok(batchText.endsWith('- DONE API 规划'));
+  assert.ok(batchText.endsWith('- DONE API 规划 ^ad-b3'));
+  assert.ok(J.cleanCompletedIdentifiers(batchText, undefined, null, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: batchPlugin.settings, now: batchT0 + 11 * 60 * 1000 }) }).endsWith('- DONE API 规划'));
 
   // Clicking a status badge while multiple blocks are selected opens batch menu for all selected blocks.
   globalThis.document = {};
@@ -264,7 +266,7 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   await applyStatusChoice(crlfPlugin, crlfTarget, 'DONE');
   assert.ok(crlfNote.includes('\r\n'), 'CRLF line endings are preserved on DONE transition');
   assert.equal(/[^\r]\n/.test(crlfNote), false, 'no bare LF introduced into CRLF note');
-  assert.ok(crlfNote.startsWith('- DONE Windows 任务\r\n'), crlfNote);
+  assert.ok(crlfNote.startsWith('- DONE Windows 任务 ^ad-win-crlf\r\n'), crlfNote);
 
   // locateStatusTask skips 4-space indented code blocks
   const codeBlockDoc = "Example:\n\n    - TODO Buy milk\n\n- TODO Buy milk\n";
@@ -297,6 +299,204 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.equal(J.kwLine("- [ ] TODO Custom item ^cb-cust", customStatuses)?.body, "Custom item");
   await applyStatusChoice(cbPlugin, { path: "cb.md", raw: "- [v] Done item ^cb-done" }, "TODO", { allowCheckboxOnly: true, taskStatuses: customStatuses });
   assert.ok(cbNote.includes("- [ ] TODO Done item ^cb-done"), `custom [v] -> TODO reopens cleanly: ${cbNote}`);
+
+  // Frontmatter-less journal starting with top rule `---` above `## 正在做` (even with `14:09` / `备注: x`) and `\<!--` in AI records
+  let ruleJournal = [
+    "---",
+    "## 正在做",
+    "- DOING 14:09 备注: test",
+    "\t- DOING 🤖 项目管理工作台 ^ad-wb1",
+    "\t\t- 💬 结果 \\<!-- escaped",
+    "- DOING 跟踪任务 ^ad-wb2",
+    "---",
+    "## 还要做",
+    "- TODO 待办",
+  ].join("\n");
+  assert.equal(locateStatusTask(ruleJournal, { raw: "\t- DOING 🤖 项目管理工作台 ^ad-wb1" }), 3);
+  assert.equal(locateStatusTask(ruleJournal, { raw: "- DOING 跟踪任务 ^ad-wb2" }), 5);
+  const rulePlugin = {
+    settings: { manualTaskStates: {} },
+    usage,
+    viewForPath: () => null,
+    app: { vault: { getAbstractFileByPath: () => ({}), async process(_f, fn) { ruleJournal = fn(ruleJournal); } } },
+    saveSettings: async () => {},
+    refreshUI() {},
+  };
+  await applyStatusChoice(rulePlugin, { path: "journal.md", raw: "\t- DOING 🤖 项目管理工作台 ^ad-wb1" }, "PAUSED");
+  assert.ok(ruleJournal.includes("\t- PAUSED 🤖 项目管理工作台 ^ad-wb1"), ruleJournal);
+
+  // Duplicate task lines disambiguate when live editor line is provided, but stay fail-closed without line
+  const dupNote = "- DOING 重复任务 ^ad-dup\n- DOING 重复任务 ^ad-dup\n";
+  assert.equal(locateStatusTask(dupNote, { raw: "- DOING 重复任务 ^ad-dup" }), -1);
+  assert.equal(locateStatusTask(dupNote, { raw: "- DOING 重复任务 ^ad-dup", line: 1 }), 1);
+  assert.equal(locateStatusTask(dupNote, { raw: "- DOING 重复任务 ^ad-dup", line: 9 }), -1);
+
+  // sourceViewForPath finds a source-mode leaf even if an earlier leaf for the same path is in preview mode
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { sourceViewForPath } = await loadPluginBundle("export { sourceViewForPath } from './src/note-sessions.js';");
+  const previewView = { file: { path: "split.md" }, editor: { getValue: () => "stale" }, getMode: () => "preview" };
+  const sourceView = { file: { path: "split.md" }, editor: { getValue: () => "live" }, getMode: () => "source" };
+  const splitPlugin = {
+    app: {
+      workspace: {
+        iterateAllLeaves(fn) {
+          fn({ view: previewView });
+          fn({ view: sourceView });
+        },
+      },
+    },
+  };
+  assert.equal(sourceViewForPath(splitPlugin, "split.md"), sourceView);
+
+  // Live CM6 click on a duplicate task line inside a frontmatter-less `---` journal opens menu & updates the clicked line
+  const { registerTaskStatusMenu } = await import("../src/task-status.js");
+  let liveDup = "---\n## 正在做\n- DOING 重复任务 ^ad-dup\n- DOING 重复任务 ^ad-dup\n---\n";
+  const line2Offset = liveDup.indexOf("- DOING 重复任务", liveDup.indexOf("- DOING 重复任务") + 1);
+  const dupToken = {
+    dataset: { taskKeyword: "DOING" },
+    closest(s) { return s === "[data-task-keyword]" ? this : null; },
+    getBoundingClientRect: () => ({ left: 5, bottom: 10 }),
+  };
+  const dupHandlers = {};
+  const dupEditor = {
+    getValue: () => liveDup,
+    transaction({ changes }) {
+      for (const c of changes) {
+        const ls = liveDup.split("\n");
+        const fromOff = ls.slice(0, c.from.line).reduce((s, l) => s + l.length + 1, 0) + c.from.ch;
+        const toOff = ls.slice(0, c.to.line).reduce((s, l) => s + l.length + 1, 0) + c.to.ch;
+        liveDup = liveDup.slice(0, fromOff) + c.text + liveDup.slice(toOff);
+      }
+    },
+    cm: {
+      dom: { contains: (el) => el === dupToken },
+      posAtDOM: () => line2Offset,
+      state: {
+        doc: {
+          toString: () => liveDup,
+          lineAt: (pos) => {
+            const idx = pos >= line2Offset ? 3 : 2;
+            return { number: idx + 1, text: liveDup.split("\n")[idx] };
+          },
+        },
+        selection: { ranges: [{ from: line2Offset, to: line2Offset }], main: { head: line2Offset } },
+      },
+    },
+  };
+  const dupPlugin = {
+    settings: { manualTaskStates: {} },
+    usage,
+    viewForPath: () => ({ file: { path: "dup.md" }, editor: dupEditor }),
+    readNote: async () => liveDup,
+    registerDomEvent: (_el, type, fn) => { dupHandlers[type] = fn; },
+    registerMarkdownPostProcessor: () => {},
+    app: {
+      plugins: { plugins: {} },
+      workspace: { iterateAllLeaves: (fn) => fn({ view: { file: { path: "dup.md" }, editor: dupEditor } }) },
+      vault: { getAbstractFileByPath: () => ({}) },
+    },
+    saveSettings: async () => {},
+    refreshUI() {},
+  };
+  globalThis.document = {};
+  globalThis.__statusMenus = [];
+  registerTaskStatusMenu(dupPlugin);
+  dupHandlers.click({ target: dupToken, button: 0, clientX: 5, clientY: 10, preventDefault() {}, stopImmediatePropagation() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  const dupMenu = globalThis.__statusMenus.at(-1);
+  assert.ok(dupMenu, "clicking duplicate line in live CM6 editor opens status menu");
+  await dupMenu.items.find((i) => i.title === "PAUSED").click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(liveDup.split("\n").slice(0, 5), [
+    "---",
+    "## 正在做",
+    "- DOING 重复任务 ^ad-dup",
+    "- PAUSED 重复任务 ^ad-dup",
+    "---",
+  ]);
+  delete globalThis.document;
+  delete globalThis.__statusMenus;
+
+  // Same-class regressions: splitFrontMatterLines, wikifyAutoLogProjects, isPrivateFrontmatter, and Reading View duplicate line disambiguation
+  const { splitFrontMatterLines } = await import("../src/journal-policy.js");
+  assert.deepEqual(
+    splitFrontMatterLines(["---", "## 正在做", "- DOING 14:09 https://example.com", "---", "## 还要做"]),
+    { head: [], start: 0 },
+    "splitFrontMatterLines must not treat frontmatter-less `---` section containing time/url colons as YAML frontmatter",
+  );
+
+  const { wikifyAutoLogProjects } = await import("../src/journal-text.js");
+  const wikified = wikifyAutoLogProjects(
+    "---\n## 正在做\n- DOING 🤖 **2026-售前工厂 -> 任务**\n\t- 第1轮：\\<!-- unclosed\n- PAUSED 🤖 **2026-售前工厂 -> 第二条**\n---\n## 还要做\n",
+  );
+  assert.equal(wikified.changed, true);
+  assert.equal(wikified.count, 2);
+  assert.match(wikified.text, /\[\[2026-售前工厂\]\] -> 任务/);
+  assert.match(wikified.text, /\[\[2026-售前工厂\]\] -> 第二条/);
+
+  const { isPrivateFrontmatter } = await import("../src/memory-query-core.js");
+  assert.equal(
+    isPrivateFrontmatter("---\n## 正在做\n- DOING x\nprivate: true\n---\n"),
+    false,
+    "isPrivateFrontmatter ignores `private: true` inside a frontmatter-less `---` body section",
+  );
+  assert.equal(
+    isPrivateFrontmatter("---\ntype: 笔记\nbroken_line\nprivate: true\n---\n"),
+    true,
+    "isPrivateFrontmatter recognizes valid YAML frontmatter even with an isolated broken line",
+  );
+
+  let readingDup = "---\n## 正在做\n- DOING 重复任务 ^ad-dup\n- DOING 重复任务 ^ad-dup\n---\n";
+  let readingProcessor = null;
+  const readingHandlers = {};
+  const readingPlugin = {
+    settings: { manualTaskStates: {} },
+    usage,
+    viewForPath: () => null,
+    readNote: async () => readingDup,
+    registerDomEvent: (_el, type, fn) => { readingHandlers[type] = fn; },
+    registerMarkdownPostProcessor: (fn) => { readingProcessor = fn; },
+    app: {
+      plugins: { plugins: {} },
+      workspace: { iterateAllLeaves: () => {} },
+      vault: {
+        getAbstractFileByPath: () => ({ path: "reading.md" }),
+        async process(_file, fn) { readingDup = fn(readingDup); },
+      },
+    },
+    saveSettings: async () => {},
+    refreshUI() {},
+  };
+  globalThis.document = {};
+  globalThis.__statusMenus = [];
+  registerTaskStatusMenu(readingPlugin);
+  const li1 = { dataset: {} };
+  const li2 = { dataset: {} };
+  readingProcessor(
+    { querySelectorAll: (sel) => (sel === "li" ? [li1, li2] : []) },
+    { sourcePath: "reading.md", getSectionInfo: () => ({ text: readingDup, lineStart: 2, lineEnd: 3 }) },
+  );
+  assert.equal(li2.dataset.adStatusLine, "3");
+  const readingToken2 = {
+    dataset: { taskKeyword: "DOING" },
+    closest(s) { return s === "[data-task-keyword]" ? this : s === "li[data-ad-status-path]" ? li2 : null; },
+    getBoundingClientRect: () => ({ left: 12, bottom: 20 }),
+  };
+  readingHandlers.click({ target: readingToken2, button: 0, clientX: 12, clientY: 20, preventDefault() {}, stopImmediatePropagation() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  const readingMenu = globalThis.__statusMenus.at(-1);
+  assert.ok(readingMenu, "clicking duplicate line in Reading View opens status menu via adStatusLine");
+  await readingMenu.items.find((i) => i.title === "PAUSED").click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(readingDup.split("\n").slice(0, 5), [
+    "---",
+    "## 正在做",
+    "- DOING 重复任务 ^ad-dup",
+    "- PAUSED 重复任务 ^ad-dup",
+    "---",
+  ]);
+  delete globalThis.document;
+  delete globalThis.__statusMenus;
 
   console.log('PASS jump targets include running/beginning projects and exclude waiting, finished and unbound manual tasks');
 }

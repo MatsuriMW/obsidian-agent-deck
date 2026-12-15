@@ -56,7 +56,7 @@ function inferEvidenceProject(line, stack = []) {
 // Preserve authorship through nested AI replies; ❓ is a recorded user question.
 export function evidenceBlocks(text, path, { aiOnly = false } = {}) {
   const lines = String(text || "").split(/\r?\n/), blocks = [], stack = [], directAiOwners = new Set();
-  const fenced = fencedLines(lines), start = frontmatterEnd(lines);
+  const fenced = fencedLines(lines), start = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
   const pathDate = inferEvidenceDate(path);
   let block = null, nextItemId = 1;
   const flush = () => {

@@ -53,6 +53,30 @@
   }
 
   /* ---- 吸顶标签与目录导航 ---- */
+  & .ad-mobile-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--ad-line);
+    border-color: color-mix(in srgb, var(--ad-accent) 32%, var(--ad-line));
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+    background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ad-ink);
+
+    & .ad-mobile-banner__ico {
+      display: inline-flex;
+      flex: none;
+      width: 14px;
+      height: 14px;
+      color: var(--ad-accent);
+    }
+  }
+
   & .ad-set-sticky {
     position: sticky;
     top: 0;
