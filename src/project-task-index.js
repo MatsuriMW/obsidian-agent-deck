@@ -2,7 +2,7 @@
 import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { projectKey, sidebarProjectKey } from "./project-folders.js";
+import { journalFolderResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
@@ -564,6 +564,7 @@ export class ProjectTaskIndex {
         journalSessions.set(key, first ? null : { sid, agent: rec.agent || usageMeta?.get(sid)?.agent || "" });
       }
     }
+    const linked = journalFolderResolver(this.settings);
     const matchedTasks = collectProjectTasks(sources).map((row) => {
       const ref = !row.sid && row.blockId ? journalSessions.get(`${row.sourcePath}#${row.blockId}`) : null;
       const task = ref?.agent ? { ...row, ...ref, sids: [ref.sid] } : row;
@@ -571,8 +572,8 @@ export class ProjectTaskIndex {
       const meta = task.sid ? usageMeta?.get?.(task.sid) : null;
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.
       const inferred = task.projects.length ? task.projects : unique([
-        ...owned.flatMap((job) => projectForDirectory(job.cwd, projects)),
-        ...projectForDirectory(sessionProjectIdentity(meta).root || meta?.cwd, projects),
+        ...owned.flatMap((job) => projectForDirectory(linked(job)?.path || job.cwd, projects)),
+        ...projectForDirectory(linked(meta)?.path || sessionProjectIdentity(meta).root || meta?.cwd, projects),
       ]);
       return { ...task, projects: inferred };
     }).filter((task) => {
@@ -581,7 +582,10 @@ export class ProjectTaskIndex {
       return task.projects.includes(project.id);
     });
 
-    const sessions = this._allSessions();
+    const sessions = this._allSessions().map(session => {
+      const link = linked(session);
+      return link ? { ...session, assignedProject: { root: link.path, name: link.name } } : session;
+    });
     const enrichProj = isAll
       ? { notePaths: projects.flatMap((p) => p.notePaths || (p.notePath ? [p.notePath] : [])) }
       : project;

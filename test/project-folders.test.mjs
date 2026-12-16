@@ -441,3 +441,37 @@ test("AI client project discovery reads plaintext workspaces from Codex, DSH, An
     fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });
+
+test("journal folder links group local sessions without changing execution paths", async () => {
+  const { canLinkJournalFolder, journalFolderResolver, sessionProjectLabel, unregisteredJournalFolders } = await import("../src/project-folders.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const base = path.join(os.homedir(), "link-fixture");
+  const primary = normalizeProjectFolder(path.join(base, "primary"));
+  const source = normalizeProjectFolder(path.join(base, "source"));
+  const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [] } } };
+  const link = { source, name: "Alpha", path: primary };
+  const session = { agent: "codex", sid: "s", cwd: source + "/child", state: "run", lastAt: Date.now() };
+  const before = structuredClone(session);
+  assert.equal(canLinkJournalFolder(settings, link), true);
+  settings.ui.sidebarProjects.journalLinks.push(link);
+  assert.deepEqual(unregisteredJournalFolders(settings, [session]), []);
+  assert.equal(sessionProjectLabel(settings, session), "Alpha");
+  const { rows } = buildVisibleProjectRows([session], [session], { settings, clientProjects: [{ cwd: source }] });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].folder.cwd, primary);
+  assert.deepEqual(rows[0].folder.sessions.map(s => s.sid), ["s"]);
+  assert.deepEqual(session, before);
+  assert.deepEqual(settings.projectFolders, { Alpha: primary });
+  const resolve = journalFolderResolver(settings);
+  assert.equal(resolve({ ...session, remoteHost: "other" }), null);
+  assert.equal(resolve({ ...session, assignedProject: { root: primary, name: "Moved" } }), null);
+  assert.equal(resolve({ cwd: source + "-other" }), null);
+  for (const cwd of [primary, source, session.cwd, base]) {
+    assert.equal(canLinkJournalFolder(settings, { ...link, source: cwd }), false);
+  }
+  settings.projectFolders.Alpha = primary + "-moved";
+  assert.equal(journalFolderResolver(settings)(session), null);
+  settings.projectFolders.Alpha = primary;
+  settings.ui.sidebarProjects.journalLinks = [];
+  assert.equal(unregisteredJournalFolders(settings, [session]).length, 1);
+});

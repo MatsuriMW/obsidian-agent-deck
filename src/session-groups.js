@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
+import { journalFolderResolver, sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -514,7 +514,10 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   }
   const knownEntries = [...knownByPath.values()].sort((a, b) => b.cwd.length - a.cwd.length);
 
+  const linked = journalFolderResolver(settings);
   const rehomeProjectSession = (s) => {
+    const link = linked(s);
+    if (link) return { ...s, assignedProject: { root: link.path, name: link.name } };
     if (!s || s.remoteHost) return s;
     const candidate = String(s.assignedProject?.root || s.cwd || "").trim();
     if (!candidate) return s;
@@ -577,7 +580,7 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
     }
     for (const cp of clientProjectList || []) {
       const cwd = normalizeProjectFolder(cp?.cwd);
-      if (!cwd) continue;
+      if (!cwd || linked({ cwd })) continue;
       const rawBaseName = cp.rawBaseName || cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
       const name = cp.name || rawBaseName;
       const probe = { id: name, name, rawBaseName, cwd };
