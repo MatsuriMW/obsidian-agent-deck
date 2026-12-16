@@ -1150,6 +1150,14 @@ test("non-primary Antigravity cross-day, DSH, and Codex subagents inherit parent
     timestamp: yestIso, type: "session_meta",
     payload: { id: cxSub, cwd: "/tmp/proj", originator: "codex_cli_rs", source: { subagent: { thread_spawn: { parent_thread_id: cxParent, depth: 1 } } } },
   }), fcCxSub, touched);
+  // A spawned rollout can replay its parent's session_meta after its own header.
+  cxUsage.ingestCodex(JSON.stringify({
+    timestamp: yestIso, type: "session_meta",
+    payload: { id: cxParent, cwd: "/tmp/parent", source: "vscode" },
+  }), fcCxSub, touched);
+  assert.equal(fcCxSub.sid, cxSub);
+  assert.equal(fcCxSub.cwd, "/tmp/proj");
+  assert.equal(cxUsage.isSubagentSession(cxParent), false);
   assert.equal(cxUsage.parentSidOf(cxSub), cxParent);
   assert.equal(cxUsage.isSubagentSession(cxSub), true);
   cxUsage.archived.add(cxParent);
