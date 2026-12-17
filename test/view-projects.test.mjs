@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,6 +8,8 @@ import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 const {
   AGENTS,
   Menu,
+  ProjectInputModal,
+  openAddProjectFolder,
   buildVisibleProjectRows,
   dismissSidebarSession,
   isRestorableHiddenProject,
@@ -15,6 +18,7 @@ const {
   setLanguage,
   sidebarProjectKey,
 } = await loadPluginBundle(`
+  export { ProjectInputModal } from "./src/ui/modals/project-folder-modal.js";
   export { Menu } from "obsidian";
   export * from "./src/ui/sidebar/view-projects.js";
   export { AGENTS } from "./src/constants.js";
@@ -410,4 +414,32 @@ test("buildVisibleProjectRows honors nowHidden, excludes temp folders, restricts
   dismissSidebarSession(settings, "s-stray", now);
   assert.ok(settings.nowHidden["s-stray"]);
   assert.ok(settings.nowHidden["s-hidden"], "recently hidden session is kept by >=30d retention");
+});
+
+test("add folder dialog prevents duplicate registration and allows unlinking", () => {
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "ad-link-"));
+  const original = ProjectInputModal.prototype.open;
+  let dialog;
+  ProjectInputModal.prototype.open = function () { dialog = this; };
+  try {
+    const primary = path.join(os.homedir(), "primary");
+    const p = { app: {}, settings: { projectFolders: { Alpha: primary }, ui: {} }, saveSettings() {} };
+    openAddProjectFolder(p, source);
+    const target = dialog.projects[0];
+    assert.ok(target);
+    assert.equal(dialog.onSave(source, target), undefined);
+    assert.equal(p.settings.ui.sidebarProjects.version, 2);
+    assert.ok(dialog.onSave(source, target));
+    assert.ok(dialog.onSave(source));
+    openAddProjectFolder(p, "");
+    assert.equal(dialog.links.length, 1);
+    dialog.onUnlink(dialog.links[0]);
+    assert.deepEqual(p.settings.ui.sidebarProjects.journalLinks, []);
+    assert.equal(dialog.onSave(source), undefined);
+    assert.equal(p.settings.ui.sidebarProjects.folders.length, 1);
+    assert.deepEqual(p.settings.projectFolders, { Alpha: primary });
+  } finally {
+    ProjectInputModal.prototype.open = original;
+    fs.rmdirSync(source);
+  }
 });

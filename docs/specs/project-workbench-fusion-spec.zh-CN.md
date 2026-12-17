@@ -44,7 +44,7 @@ L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
 ## 3. 数据契约与持久化设计
 
 ### 3.1 设置持久化（`settings.ui.projectBoard` v2）
-保持现有 `ui.sidebarProjects`（`version: 1`，`priority: "A" | "B" | "C" | ""`）不变，新增：
+`ui.sidebarProjects` 保留 `priority: "A" | "B" | "C" | ""`。可选的 `journalLinks` 按 `{source, name, path}` 记录本地目录与已登记项目的关联，旧配置缺省为空。任务索引在筛选候选笔记前解析归属，显式 Markdown 优先。待启动任务与已追踪会话按相同归属分组，原始工作目录和派发路径不变。
 ```js
 ui.projectBoard = {
   version: 2,

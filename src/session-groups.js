@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
+import { journalFolderResolver, sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -147,6 +147,7 @@ export function mergeSessionsWithJobs(sessions = [], jobs = {}, agentEnabled = (
       title: job.name || AGENTS[job.agent]?.name || job.agent,
       text: job.blockText || job.question || "",
       cwd: job.cwd || "",
+      ...(job.assignedProject ? { assignedProject: job.assignedProject } : {}),
       app: job.app || "",
       state: normalizeJobState(job),
       step: job.step || (job.handoff ? t("等你在客户端发出") : t("正在启动会话…")),
@@ -514,7 +515,10 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   }
   const knownEntries = [...knownByPath.values()].sort((a, b) => b.cwd.length - a.cwd.length);
 
+  const linked = journalFolderResolver(settings);
   const rehomeProjectSession = (s) => {
+    const link = linked(s);
+    if (link) return { ...s, assignedProject: { root: link.path, name: link.name } };
     if (!s || s.remoteHost) return s;
     const candidate = String(s.assignedProject?.root || s.cwd || "").trim();
     if (!candidate) return s;
@@ -538,12 +542,13 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   };
 
   const keepSession = (s) => Boolean(s && !nowHidden?.[s.sid] && matches(s));
-  const visibleJobs = nowHidden
-    ? Object.fromEntries(Object.entries(jobs || {}).filter(([jid, job]) => {
-      const sid = job?.sessionId || job?.id || jid;
-      return !nowHidden[sid] && !nowHidden[jid];
-    }))
-    : jobs;
+  const visibleJobs = [];
+  for (const [jid, job] of Object.entries(jobs || {})) {
+    const sid = job?.sessionId || job?.id || jid;
+    if (nowHidden?.[sid] || nowHidden?.[jid]) continue;
+    const link = activeJob(job) && linked(job);
+    visibleJobs.push(link ? { ...job, assignedProject: { root: link.path, name: link.name } } : job);
+  }
 
   const folders = buildProjectFolderTree(
     (liveSessions || []).filter(keepSession).map(rehomeProjectSession),
@@ -577,7 +582,7 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
     }
     for (const cp of clientProjectList || []) {
       const cwd = normalizeProjectFolder(cp?.cwd);
-      if (!cwd) continue;
+      if (!cwd || linked({ cwd })) continue;
       const rawBaseName = cp.rawBaseName || cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
       const name = cp.name || rawBaseName;
       const probe = { id: name, name, rawBaseName, cwd };

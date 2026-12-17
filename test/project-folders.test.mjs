@@ -441,3 +441,68 @@ test("AI client project discovery reads plaintext workspaces from Codex, DSH, An
     fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });
+
+test("journal folder links group local sessions without changing execution paths", async () => {
+  const { canLinkJournalFolder, journalFolderResolver, sessionProjectLabel, unregisteredJournalFolders } = await import("../src/project-folders.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const base = path.join(os.homedir(), "link-fixture");
+  const primary = normalizeProjectFolder(path.join(base, "primary"));
+  const source = normalizeProjectFolder(path.join(base, "source"));
+  const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [] } } };
+  const link = { source, name: "Alpha", path: primary };
+  const session = { agent: "codex", sid: "s", cwd: source + "/child", state: "run", lastAt: Date.now() };
+  const before = structuredClone(session);
+  assert.equal(canLinkJournalFolder(settings, link), true);
+  settings.ui.sidebarProjects.journalLinks.push(link);
+  assert.deepEqual(unregisteredJournalFolders(settings, [session]), []);
+  assert.equal(sessionProjectLabel(settings, session), "Alpha");
+  const { rows } = buildVisibleProjectRows([session], [session], { settings, clientProjects: [{ cwd: source }] });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].folder.cwd, primary);
+  assert.deepEqual(rows[0].folder.sessions.map(s => s.sid), ["s"]);
+  assert.deepEqual(session, before);
+  assert.deepEqual(settings.projectFolders, { Alpha: primary });
+  const resolve = journalFolderResolver(settings);
+  assert.equal(resolve({ ...session, remoteHost: "other" }), null);
+  assert.equal(resolve({ ...session, assignedProject: { root: primary, name: "Moved" } }), null);
+  assert.equal(resolve({ cwd: source + "-other" }), null);
+  for (const cwd of [primary, source, session.cwd, base]) {
+    assert.equal(canLinkJournalFolder(settings, { ...link, source: cwd }), false);
+  }
+  settings.projectFolders.Alpha = primary + "-moved";
+  assert.equal(journalFolderResolver(settings)(session), null);
+  settings.projectFolders.Alpha = primary;
+  settings.ui.sidebarProjects.journalLinks = [];
+  assert.equal(unregisteredJournalFolders(settings, [session]).length, 1);
+});
+
+test("linked pending jobs keep the same project when the first session arrives", async () => {
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
+  const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
+  const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
+  const job = { id: "j", agent: "codex", cwd: source, state: "running" };
+  for (const live of [[], [{ sid: "s", agent: "codex", cwd: source, state: "run" }]]) {
+    if (live.length) job.sessionId = "s";
+    const { rows } = buildVisibleProjectRows(live, [], { settings, jobs: { j: job } });
+    assert.deepEqual(rows.map(r => r.folder.cwd), [primary]);
+    assert.equal(rows[0].folder.sessions[0].cwd, source);
+    assert.equal(job.cwd, source);
+    assert.equal(job.assignedProject, undefined);
+  }
+});
+
+test("journal group ordering validates associations once per pass and picks up changes", async () => {
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
+  const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
+  let reads = 0;
+  const settings = { journalGroupByProject: true, get projectFolders() { reads++; return { Alpha: primary }; },
+    ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
+  const meta = new Map(Array.from({ length: 100 }, (_, i) => ["s" + i, { cwd: source }]));
+  const order = () => buildJournalOrdering({ settings, meta, filePath: "today.md" });
+  assert.equal(order().sessions.get("s0").project, "Alpha");
+  assert.equal(reads, 1);
+  settings.ui.sidebarProjects.journalLinks = [];
+  assert.equal(order().sessions.get("s0").project, "secondary");
+});
