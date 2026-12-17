@@ -15,7 +15,7 @@ import {
   extractClaudeMessageUsage,
   extractCodexTokenSnapshot,
 } from "./adapters/transcript-usage-core.js";
-import { pathBase } from "./platform.js";
+import { compactStringDigest, pathBase } from "./platform.js";
 import { t } from "./i18n.js";
 
 const CLAUDE_FAST_RE = /"type"\s*:\s*"(?:assistant|user|custom-title|ai-title|last-prompt)"/;
@@ -429,8 +429,36 @@ export function isCodexLog(agent) {
   return getAgentIngestor(agent) === ingestCodexLine;
 }
 
-export function resetCodexHeader(fc) {
+// The sidebar and worker deltas are keyed by SID, separately from the path cache.
+// A second rollout may still own this SID after the original path was reused.
+export function retireCodexSession(usage, sid, replaced) {
+  if (!sid || !isCodexLog(usage.meta.get(sid)?.agent)) return;
+  for (const file of usage.files.values()) {
+    if (file !== replaced && (file.sid === sid || file.live?.sid === sid || file.lives?.has(sid))) return;
+  }
+  usage.meta.delete(sid);
+  usage.subagentSids.delete(sid);
+  usage.sideQuestionSids.delete(sid);
+  usage.dirty = true;
+}
+
+// A replacement need not shrink. Compare only bytes present on the last read,
+// so appending to a short rollout does not change its identity.
+export async function codexPrefixChanged(fh, fc, size) {
+  if (!isCodexLog(fc.agent)) return false;
+  const head = Buffer.alloc(Math.min(512, size));
+  await fh.read(head, 0, head.length, 0);
+  const old = head.subarray(0, fc.size);
+  const changed = fc.codexHeader && (fc.codexPrefix
+    ? compactStringDigest(old.toString("hex")) !== fc.codexPrefix
+    : !old.includes(JSON.stringify(fc.sid)));
+  fc.codexPrefix = compactStringDigest(head.toString("hex"));
+  return changed;
+}
+
+export function resetCodexHeader(usage, fc) {
   if (!fc.codexHeader) return;
+  retireCodexSession(usage, fc.sid, fc);
   fc.codexHeader = false;
   fc.sid = fc.id;
   fc.cwd = fc.app = fc.model = fc.parentSid = "";

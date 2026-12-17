@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import { AgentUsage, USAGE_CACHE_VERSION } from '../src/readers.js';
 import { applyScanDelta } from '../src/scan-worker-client.js';
 import { UsageStore } from '../src/usage-store.js';
-import { compactSettledUsage, packFile, unpackFile } from '../src/usage-cache.js';
+import { compactSettledUsage, packFile, unpackFile, usageCachePath } from '../src/usage-cache.js';
 
 test("usage cache", async () => {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-cache-'));
@@ -412,6 +412,12 @@ for (const compressed of [false, true]) test("Codex header belongs to one log ge
   assert.equal(next.cwd, "/work/new");
   assert.equal(next.parentSid, "");
   assert.equal(u.isSubagentSession("new"), false);
+  assert.equal(u.meta.has("child"), false, "replaced session must leave the sidebar index");
+  assert.equal(u.subagentSids.has("child"), false);
+  await u.saveCache(cache);
+  u = codexUsage();
+  assert.ok(await u.loadCache(cache));
+  assert.deepEqual([...u.meta.keys()], ["new"]);
 });
 
 test("Codex first explicit ID wins over a subagents path hint", async t => {
@@ -540,4 +546,76 @@ test("cold non-forced scan worker without SQLite preserves pending replay protec
   applyScanDelta(main, res.delta);
   assert.equal(main.pendingReplaySids.has("pend-1"), true);
   assert.equal(main.meta.has("pend-1"), false);
+});
+
+test("Codex replacement preserves an ID owned by a second rollout until the last owner changes", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-shared-rollout-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const u = codexUsage();
+  const read = async (file, id) => {
+    const p = path.join(dir, file);
+    fs.writeFileSync(p, codexHead(id) + codexEvent(id === "shared" ? "a long original prompt" : "new"));
+    await u.readJsonl(p, "codex", fs.statSync(p), new Set());
+  };
+  await read("a", "shared");
+  await read("b", "shared");
+  await read("a", "one");
+  assert.ok(u.meta.has("shared"));
+  await read("b", "two");
+  assert.deepEqual([...u.meta.keys()].sort(), ["one", "two"]);
+});
+
+test("a cold worker replacing a rollout evicts the previous main-thread identity without seeded stamps", () => {
+  const main = codexUsage();
+  const old = main.ensureFile("same", "codex");
+  main.ingestCodex(codexHead("old"), old, new Set());
+  main.ingestCodex(codexEvent("old message"), old, new Set());
+  const worker = codexUsage();
+  const next = worker.ensureFile("same", "codex");
+  worker.ingestCodex(codexHead("new"), next, new Set());
+  worker.ingestCodex(codexEvent("new message"), next, new Set());
+  applyScanDelta(main, { upsertedFiles: [packFile(next)], upsertedMeta: [...worker.meta] });
+  assert.deepEqual([...main.meta.keys()], ["new"]);
+});
+
+test("partitioned gzip copies legacy counters and never overwrites the old writer", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-gzip-upgrade-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const old = path.join(dir, "usage-cache.json.gz");
+  const seed = codexUsage();
+  const fc = seed.ensureFile("rollout", "codex");
+  seed.ingestCodex(codexHead("one"), fc, new Set());
+  seed.ingestCodex(codexEvent("first"), fc, new Set());
+  const legacy = { ...JSON.parse(seed.cacheJSON()), v: 44 };
+  fs.writeFileSync(old, zlib.gzipSync(JSON.stringify(legacy)));
+  const u = codexUsage();
+  const scoped = usageCachePath(u, dir);
+  assert.ok(await u.loadCache(scoped));
+  assert.ok(u.pendingReplaySids.has("one"));
+  assert.equal(u.summary([...fc.days.keys()][0]).prompts, 1);
+  u.saveCacheSync(scoped);
+  assert.equal(JSON.parse(zlib.gunzipSync(fs.readFileSync(old))).v, 44);
+  fs.writeFileSync(old, "old writer changed");
+  assert.ok(await codexUsage().loadCache(scoped));
+  u.settings.agentHistory = { codex: 30 };
+  assert.notEqual(usageCachePath(u, dir), scoped);
+});
+
+test("Codex detects a larger replacement, an equal-size rewrite and truncate-then-write", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-size-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const u = codexUsage();
+  const file = path.join(dir, "rollout.jsonl");
+  const write = async text => {
+    fs.writeFileSync(file, text);
+    await u.readJsonl(file, "codex", fs.statSync(file), new Set());
+  };
+  await write(codexHead("one") + codexEvent("short"));
+  await write(codexHead("two") + codexEvent("longer data"));
+  assert.deepEqual([...u.meta.keys()], ["two"]);
+  await write(codexHead("new") + codexEvent("longer data"));
+  assert.deepEqual([...u.meta.keys()], ["new"]);
+  await write("");
+  await write(codexHead("last") + codexEvent("after truncation"));
+  assert.deepEqual([...u.meta.keys()], ["last"]);
 });

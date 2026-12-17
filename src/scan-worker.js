@@ -165,7 +165,8 @@ if (parentPort) {
         if (!forceReset && dbPath) {
           stateDb = openLocalStateDb(dbPath);
           if (stateDb?.isOpen?.()) {
-            loadUsageCacheSqlite(usage, stateDb, usageCacheKey(usage));
+            // Only the host has the vault history required to import a legacy partition.
+            loadUsageCacheSqlite(usage, stateDb, usageCacheKey(usage), null);
           }
           try { stateDb?.close?.(); } catch { /* ignore */ }
           stateDb = null;

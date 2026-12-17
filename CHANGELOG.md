@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.9
+
+- **修复 Codex 主会话漏记日记**。子会话回放母会话信息时，主会话仍能正常登记。升级时如果源日志暂时不可用，会保留历史用量，等日志恢复并核实归属后再自动写回。感谢 @luoyif 的 #31。
+- **日记里的目录可以归入已有项目**。在日记中选择项目后，相关任务会归到同一看板，原派发路径保持不变。需要拆分时，可从侧栏“添加项目文件夹”解除关联。感谢 @luoyif 的 #32。
+- **修复 Codex 侧栏重复卡片**。同一路径换成新会话日志后，侧栏会移除已没有日志对应的旧卡片。其他日志仍在使用的会话会保留。
+- **隔离不同版本和扫描范围的缓存**。同机多个笔记库仅在缓存版本、日切和扫描范围一致时共享解析结果。升级会按本库历史迁移旧缓存，旧版继续运行也不会覆盖新版缓存。
+
 ## 1.26.8
 
 - **UI 目录与 CSS 表面 1:1 架构收口（`src/ui/*`、`src/styles/*`）**：将界面模块收口为 `src/ui/` 4 份共享原语（`ui-shared`）与 13 个职责单一的界面子目录（`UI_SUBLAYER_ALLOW` DAG 严格隔离），将原 `dashboard*.css` / `dashboard*.js` 语义对齐为 `views/sidebar*.css` 与 `ui/review/review-{view,data}.js`，独立抽离 `src/ui/modals/project-folder-modal.js`、`src/styles/base/{attention-ruler,modals-shell}.css`，确保 19 份 `views/*.css` 与 `src/styles/index.css` 1:1 表面归属及双射映射。

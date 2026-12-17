@@ -24,6 +24,7 @@ import {
   ingestCodexLine,
   isCodexLog,
   resetCodexHeader,
+  codexPrefixChanged,
   ingestWorkbuddyLine,
   ingestAntigravityLine,
   ingestDshLine,
@@ -419,7 +420,7 @@ export class AgentUsage {
   }
 
   // ----- on-disk parse cache -----
-  loadCache(file) { return loadUsageCache(this, file); }
+  loadCache(file, legacyDays) { return loadUsageCache(this, file, legacyDays); }
   cacheJSON() { return serializeUsageCache(this); }
   saveCache(file) { return saveUsageCache(this, file); }
   saveCacheSync(file) { return saveUsageCacheSync(this, file); }
@@ -932,23 +933,25 @@ export class AgentUsage {
       fc.metaRead = true;
       this.readSubMeta(p, fc).catch(() => {});
     }
-    const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
-    const compactedChanged = Boolean(fc.compacted && (st.size !== fc.size || st.mtimeMs !== fc.mtime));
-    if (st.size < fc.size || wasCompressed || compactedChanged) {
-      if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
-      this._subtractFileMsgMeta(fc);
-      resetCodexHeader(fc);
-      fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false; fc.compacted = false;
-      fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
-      fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
-      fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
-      fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
-      if (wasCompressed) this.dirty = true;
-    }
-    fc.mtime = st.mtimeMs;
-    if (st.size === fc.offset) { fc.size = st.size; return; }
     const fh = await fsp.open(p, "r");
     try {
+      const replaced = await codexPrefixChanged(fh, fc, st.size);
+      if (this.files.get(p) !== fc) return;
+      const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
+      const compactedChanged = Boolean(fc.compacted && (st.size !== fc.size || st.mtimeMs !== fc.mtime));
+      if (st.size < fc.size || wasCompressed || compactedChanged || replaced) {
+        if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
+        this._subtractFileMsgMeta(fc);
+        resetCodexHeader(this, fc);
+        fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false; fc.compacted = false;
+        fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
+        fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
+        fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
+        fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
+        if (wasCompressed) this.dirty = true;
+      }
+      fc.mtime = st.mtimeMs;
+      if (st.size === fc.offset) { fc.size = st.size; return; }
       const readStart = fc.offset;
       const len = st.size - readStart;
       const buf = Buffer.alloc(len);
@@ -1118,7 +1121,7 @@ export class AgentUsage {
       if (!grown) {
         if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
         this._subtractFileMsgMeta(fc);
-        resetCodexHeader(fc);
+        resetCodexHeader(this, fc);
         fc.offset = 0; fc.zstd = true; fc._streamSidSet = false; fc.compacted = false;
         fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
         fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;

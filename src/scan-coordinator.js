@@ -8,7 +8,7 @@ import {
 } from "./constants.js";
 import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
-import { maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
+import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
 import { syncBtwFeedToVault } from "./recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
@@ -318,7 +318,8 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (resolveKernelContext(plugin).host._unloaded) return;
     if (fullScan) resolveKernelContext(plugin).tracking._scannedDayCutoff = dayCutoff;
     if (scoped) {
-      for (const key of ["files", "meta", "titles", "subs"]) for (const [id, value] of usage[key]) resolveKernelContext(plugin).tracking.usage[key].set(id, value);
+      mergeUsageFiles(trackingUsage, usage.files.values());
+      for (const key of ["meta", "titles", "subs"]) for (const [id, value] of usage[key]) resolveKernelContext(plugin).tracking.usage[key].set(id, value);
       for (const sid of usage.clientTitles || []) resolveKernelContext(plugin).tracking.usage.clientTitles.add(sid);
       for (const sid of usage.customTitles || []) resolveKernelContext(plugin).tracking.usage.customTitles.add(sid);
       for (const sid of usage.subagentSids || []) resolveKernelContext(plugin).tracking.usage.subagentSids?.add(sid);

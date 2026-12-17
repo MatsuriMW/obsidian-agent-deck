@@ -45,7 +45,7 @@ import { registerTaskStatusMenu } from "./ui/keyword/task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./runtime-guard.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { renderTaskBoards } from "./ui/fractal-board/fractal-board.js";
-import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
+import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey, usageCachePath } from "./usage-cache.js";
 import { migrateLegacyRemoteHostIds } from "./remote-ssh-config.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
@@ -110,7 +110,6 @@ export default class AgentDeckPlugin extends Plugin {
 
     this.store = new UsageStore(this, this.settings);
     this.usage = new AgentUsage({ cfg: this.settings, settings: this.settings });
-    this.usageCacheFile = this.isMobile ? "" : path.join(agentDeckHomeDir(), "usage-cache.json.gz");
     this.scanWorker = this.isMobile ? null : new ScanWorkerClient({ homeDir: agentDeckHomeDir() });
     this.editorInfoField = editorInfoField;
     this._launchingWaves = new Set();
@@ -209,9 +208,9 @@ export default class AgentDeckPlugin extends Plugin {
       await this.store.load(this.usageFile);
       if (this._unloaded) return;
       if (this.isLocalTrackingEnabled()) {
-        let loaded = this.localStateDb?.isOpen?.() ? loadUsageCacheSqlite(this.usage, this.localStateDb) : false;
+        let loaded = this.localStateDb?.isOpen?.() ? loadUsageCacheSqlite(this.usage, this.localStateDb, undefined, this.store.days) : false;
         if (!loaded) {
-          loaded = await this.usage.loadCache(this.usageCacheFile);
+          loaded = await this.usage.loadCache(this.usageCacheFile, this.store.days);
           if (loaded && !this._unloaded && this.localStateDb?.isOpen?.()) {
             saveUsageCacheSqlite(this.usage, this.localStateDb);
           }
@@ -279,6 +278,10 @@ export default class AgentDeckPlugin extends Plugin {
         ));
       }
     });
+  }
+
+  get usageCacheFile() {
+    return this.isMobile ? "" : usageCachePath(this.usage, agentDeckHomeDir());
   }
 
   onunload() {

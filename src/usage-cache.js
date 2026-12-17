@@ -1,21 +1,21 @@
-// Agent Deck — gzipped incremental parse cache (`usage-cache.json.gz`).
+// Agent Deck — incremental SQLite and gzip parse caches.
 
 import fs from "fs";
-import { isCodexLog } from "./agent-ingestors.js";
+import { isCodexLog, retireCodexSession } from "./agent-ingestors.js";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
 import { compactStringDigest, renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
 export { compactStringDigest };
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
-import { normalizeRemoteHostId } from "./remote-ssh-config.js";
+import { listRemoteHosts, normalizeRemoteHostId, remoteHostSourceSignature } from "./remote-ssh-config.js";
 
 const fsp = fs.promises;
 const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 46;
+export const USAGE_CACHE_VERSION = 47;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -41,6 +41,7 @@ export function packFile(f) {
     z: f.zstd ? 1 : 0, sub: f.sub, ps: f.parentSid, mr: f.metaRead ? 1 : 0,
   };
   if (f.codexHeader) out.ch = 1;
+  if (f.codexPrefix) out.prefix = f.codexPrefix;
   if (f.pendingReplay) out.pendingReplay = 1;
   if (f.remoteHost) out.rh = f.remoteHost;
   if (f.isSubagent) out.isSub = 1;
@@ -73,7 +74,7 @@ export function unpackFile(o) {
     live: stripLiveFields(o.live),
     lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls.map(([k, v]) => [k, stripLiveFields(v)])) : null,
     zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
-    codexHeader: !!o.ch, pendingReplay: !!o.pendingReplay,
+    codexHeader: !!o.ch, codexPrefix: o.prefix || "", pendingReplay: !!o.pendingReplay,
     compacted: !!o.cp,
     firstStepIndex: typeof o.fsi === "number" ? o.fsi : null,
     hasToolCalls: !!o.htc,
@@ -93,6 +94,17 @@ export function unpackFile(o) {
     hook: unpackHookState(o.hk),
     childReceipts: Array.isArray(o.cr?.steps) && Array.isArray(o.cr?.tasks) ? o.cr : null,
   };
+}
+
+// Cold workers and scoped scans may lack the host's old metadata stamps.
+export function mergeUsageFiles(usage, files) {
+  const replaced = new Set();
+  for (const fc of files) {
+    const prior = usage.files.get(fc.path);
+    if (prior?.codexHeader && fc.codexHeader && prior.sid !== fc.sid) replaced.add(prior.sid);
+    usage.files.set(fc.path, fc);
+  }
+  for (const sid of replaced) retireCodexSession(usage, sid);
 }
 
 function collectDuplicateMsgIds(files) {
@@ -243,20 +255,30 @@ export function maybeCompactSettledUsage(usage, minIntervalMs = 30 * 60 * 1000, 
   return compactSettledUsage(usage, { ...opts, now });
 }
 
-function hydrateUsageFromParsed(usage, data) {
+const LEGACY_CACHE_VERSIONS = [44, 45, 46];
+
+function hydrateUsageFromParsed(usage, data, legacyDays) {
   const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
-  // v45 has compatible counters but Codex identities may be inherited from a parent.
-  const migrate = USAGE_CACHE_VERSION === 46 && data?.v === 45;
-  if (!data || (!migrate && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
+  // Old cutoff-only partitions may have been written by either generation.
+  const legacy = LEGACY_CACHE_VERSIONS.includes(data?.v);
+  if (!data || (!legacy && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
+  const migrate = legacy && data.v < 46;
+  // The shared legacy key cannot prove which vault last wrote it. Only seed the
+  // host with sessions already present in this vault's daily usage history.
+  const known = legacy && legacyDays
+    ? new Set(Object.values(legacyDays).flatMap(day => (day.list || []).map(row => row.sid)))
+    : null;
   if (data.cutoff !== undefined && data.cutoff !== curCutoff) return false;
   usage.files = new Map();
   usage.meta = new Map();
   usage.subagentSids = new Set();
   usage.sideQuestionSids = new Set();
-  let prunedLegacy = false;
+  let prunedLegacy = legacy;
   const droppedSids = new Set();
   for (const entry of data.files) {
     if (!entry || !entry.p) continue;
+    if (legacy && !usage.enabled(entry.a)) continue;
+    if (known && !known.has(entry.sid) && !entry.d?.some(([, d]) => d.sess?.some(([sid]) => known.has(sid)))) continue;
     const fc = unpackFile(entry);
     if (fc.remoteHost && !normalizeRemoteHostId(fc.remoteHost)) {
       if (usage._invalidatedDays instanceof Set && fc.days instanceof Map) {
@@ -285,6 +307,8 @@ function hydrateUsageFromParsed(usage, data) {
       usage.sideQuestionSids.add(fc.sid);
     }
   }
+  // Old writers could retain SID metadata after replacing its only rollout.
+  const owners = legacy ? new Set([...usage.files.values()].map(fc => fc.sid)) : null;
   if (Array.isArray(data.meta)) {
     for (const pair of data.meta) {
       if (!Array.isArray(pair) || !pair[0]) continue;
@@ -294,22 +318,34 @@ function hydrateUsageFromParsed(usage, data) {
         prunedLegacy = true;
         continue;
       }
-      if (migrate && isCodexLog(m?.agent)) continue;
+      if (known && !known.has(sid)) continue;
+      if (legacy && (!usage.enabled(m?.agent) || (isCodexLog(m?.agent) && (migrate || !owners.has(sid))))) continue;
       usage.meta.set(sid, m);
     }
   }
   usage.cursorParents = new Map(Array.isArray(data.cursorParents) ? data.cursorParents : []);
   for (const [childSid, parentSid] of usage.cursorParents) {
+    if (known && !known.has(childSid)) {
+      usage.cursorParents.delete(childSid);
+      continue;
+    }
     if (childSid && parentSid && parentSid !== childSid) usage.subagentSids.add(childSid);
   }
   usage.clientTitles = new Set(Array.isArray(data.clientTitles) ? data.clientTitles : []);
   usage.customTitles = new Set(Array.isArray(data.customTitles) ? data.customTitles : []);
+  if (known) {
+    for (const titles of [usage.clientTitles, usage.customTitles]) {
+      for (const sid of titles) if (!known.has(sid)) titles.delete(sid);
+    }
+  }
   usage.delegatedOwners = new Map();
   if (Array.isArray(data.delegatedOwners)) {
     for (const entry of data.delegatedOwners) {
       if (!Array.isArray(entry) || !entry[0]) continue;
       const [sid, rawOwners] = entry;
       const ownersMap = new Map(Array.isArray(rawOwners) ? rawOwners : Object.entries(rawOwners || {}));
+      // Delegated sessions are intentionally hidden from the daily list.
+      if (known) for (const [agent, owner] of ownersMap) if (!known.has(owner)) ownersMap.delete(agent);
       if (ownersMap.size) usage.delegatedOwners.set(sid, ownersMap);
     }
   }
@@ -361,11 +397,14 @@ function hydrateUsageFromParsed(usage, data) {
   return usage.files.size > 0;
 }
 
-export async function loadUsageCache(usage, file) {
+export async function loadUsageCache(usage, file, legacyDays) {
   try {
-    const raw = await fsp.readFile(file);
+    const raw = await fsp.readFile(file).catch(error => {
+      if (error.code !== "ENOENT" || file !== usageCachePath(usage, path.dirname(file))) throw error;
+      return fsp.readFile(path.join(path.dirname(file), "usage-cache.json.gz"));
+    });
     const data = JSON.parse((await gunzipAsync(raw)).toString("utf8"));
-    return hydrateUsageFromParsed(usage, data);
+    return hydrateUsageFromParsed(usage, data, legacyDays);
   } catch (_) {
     usage.files = new Map();
     usage.delegatedOwners = new Map();
@@ -374,24 +413,47 @@ export async function loadUsageCache(usage, file) {
   }
 }
 
+// Include scan inputs only. Presentation, journal and job changes must not fork
+// a cache. The same key is derived in the host and the Node worker.
 export function usageCacheKey(usage) {
-  const cutoff = Number.isFinite(usage?.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
-  return `cutoff:${cutoff}`;
+  const s = usage.settings || {};
+  const sources = (s.customTrackingAgents || []).filter(x => x?.enabled !== false)
+    .map(x => [x.id, x.format, x.path]).sort();
+  const hosts = listRemoteHosts(s).filter(h => h.enabled)
+    .map(h => [h.id, remoteHostSourceSignature(h), h.agents.sort()]).sort();
+  const scope = [
+    Object.keys(s.agents || {}).filter(id => s.agents[id] === false).sort(),
+    [...new Set([...(usage.primaries || []), ...(usage.historyAgents || [])])].sort(),
+    s.historyScopeVersion, Object.entries(s.agentHistory || {}).sort(), s.fullHistoryDays, s.desktopFullHistory,
+    sources, hosts, s.museCacheDir, s.museTrackedIds, s.museMaxTracked, s.museTrackProactive,
+    s.grokBotPersistenceDir, s.grokBotTrackedBotIds,
+  ];
+  const digest = compactStringDigest(JSON.stringify(scope)).replace(/:/g, "-");
+  return `usage-v${USAGE_CACHE_VERSION}-${usage.cfg?.dayCutoff || 0}-${digest}`;
 }
 
-export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage)) {
+export function usageCachePath(usage, dir) {
+  return path.join(dir, `${usageCacheKey(usage)}.json.gz`);
+}
+
+export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), legacyDays) {
   if (!db?.isOpen?.()) return false;
   try {
-    const loaded = db.loadUsageCache(cacheKey);
+    let loaded = db.loadUsageCache(cacheKey);
+    if (!loaded && legacyDays !== null && cacheKey === usageCacheKey(usage)) {
+      loaded = db.loadUsageCache(`cutoff:${usage.cfg?.dayCutoff || 0}`);
+      if (!loaded || !LEGACY_CACHE_VERSIONS.includes(loaded.kv.v)) return false;
+    }
     if (!loaded) return false;
     const data = {
       ...loaded.kv,
       files: loaded.files.map((f) => f.entry),
       meta: loaded.meta.map((m) => [m.sid, m.entry]),
     };
-    const ok = hydrateUsageFromParsed(usage, data);
+    const ok = hydrateUsageFromParsed(usage, data, legacyDays);
     if (!ok) return false;
-    usage._sqliteCacheKey = cacheKey;
+    // Migration must populate the entire new partition, including unchanged rows.
+    usage._sqliteCacheKey = data.v === USAGE_CACHE_VERSION ? cacheKey : "";
     usage._sqliteFileStamps = new Map(loaded.files.map((f) => [f.path, compactStringDigest(f.payloadJson)]));
     usage._sqliteMetaJson = new Map(loaded.meta.map((m) => [m.sid, compactStringDigest(m.payloadJson)]));
     return true;

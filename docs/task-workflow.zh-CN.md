@@ -5,7 +5,7 @@
 
 ## 当前集成约定
 
-- **Codex 日记**：子会话回放母会话头不再改变归属。升级时源日志暂不可用的记录保留历史用量，恢复扫描前暂停自动写回。macOS Obsidian 隔离库验证，Windows 实机待测。
+- **Codex 日记与扫描缓存**：子会话回放母会话头保持原归属，升级缺源时保留用量、暂停写回。同路径换会话后侧栏移除失去日志的旧卡片。缓存仅同版、同日切、同扫描范围共享，旧缓存按本库历史迁移。macOS Obsidian 已验证换日志、升级和新旧库并行，Windows 实机待测。
 
 - **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows 待测。
 
@@ -32,6 +32,10 @@
 
 ## 近期交付基线
 
+### 1.26.9 · Codex 日记、项目目录关联与多库缓存隔离（2026-12-17）
+
+- macOS Obsidian 已验证母会话登记、缺源恢复、同路径换日志、目录关联与解除、看板归属和新旧库并行。宿主使用主线程回退，另用 Node 验证打包后的 Worker。Windows 和 Outline Journal 实机待测。
+
 ### 1.26.8 · UI/CSS 分层收口、形式化门禁证明、规则同步与 4.2 MiB 预算（2026-12-16）
 
 - **实机验收与交付范围**：完成 `src/ui/`（4 共享原语 + 13 子目录）与 `src/styles/`（1:1 表面隔离、`sidebar*.css` / `review-{view,data}.js` 语义对齐）架构收口；新增 `docs/specs/lint-formal-proofs.md` 与 `test/lint-properties-and-proofs.test.mjs` 定理 A1–A4 / D1–D5 属性证明；同步补全 `AGENTS.md` 硬门禁与子系统路由，并将 `main.js` 部署预算上调至 `4.2 MiB`；全量 `163` 组测试、`lint`、`eval`、`check:deploy`、Swift 检查及 macOS Obsidian 主库热重载通过，Windows 实机界面待测。
@@ -39,10 +43,6 @@
 ### 1.26.7 · Antigravity 重启幽灵时段过滤、跨日时间追踪加固与属性测试（2026-12-16）
 
 - **实机验收与交付范围**：完成 Antigravity 服务重启通知后零工具闲置应答过滤（`pendingServerRestart` / `_staleRun` 持久化、`USAGE_CACHE_VERSION = 45`）与跨 Agent 公共时间追踪层修复（`sessionRecordSpan` `Math.max(meta.lastAt, roundLastAt)`、有限段守卫、直播终点防回退、UTC `mergeOriginDaySession` 多日连续与传递拆分屏障、`showTimeRange: true` 停等态 `- ⏱` 同步及 `AutoLog` 防假 `rec.hold`）；新增 4 组确定性属性测试（`test/time-tracking-properties.test.mjs`），完成本机真实转录日志 `0c273d17` / `deb167ee` 只读回放验证及全量 `162` 组测试、`lint`、`eval` 与 `check:deploy` 门禁；Obsidian 主库实机重载与 Windows 端尚待验证。
-
-### 1.26.6 · 会话标题全链路统一与多客户端改名实时同步（2026-12-15）
-
-- **实机验收与交付范围**：完成 L0 统一标题层（`src/session-title-core.js`）与 `lint-arch` `checkSessionTitleBoundary` 边界守卫落地；通过本机 2,773 条真实多客户端会话（`claude`/`codex`/`workbuddy`/`antigravity`/`cursor`）只读一致性扫描、隔离沙盒内构建产物压缩版 `ScanWorkerClient` 驱动的 Antigravity / Codex / WorkBuddy 改名与跨天续聊联动实测、macOS Obsidian 1.15.1（`demo-vault`）+ Nautilus Spiral 实机联调（29 条当日真实会话零漂移、`JournalSync` 跨天同步验证及 `dev:errors` 零报错），以及 161 组自动化测试、`eslint`/`lint-arch`、`eval` 与 `check:deploy` 门禁。
 
 ## 当前未测空白（待后续实机验证）
 

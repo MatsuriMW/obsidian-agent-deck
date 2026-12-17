@@ -14,6 +14,7 @@ import {
 } from "../src/local-state-db.js";
 import {
   USAGE_CACHE_VERSION,
+  usageCacheKey,
   loadUsageCacheSqlite,
   saveUsageCacheSqlite,
 } from "../src/usage-cache.js";
@@ -740,5 +741,78 @@ test("LocalStateDb retries transient lock errors without quarantining live DB, a
     assert.ok(recoveredOnRetry && recoveredOnRetry.isOpen());
     assert.equal(recoveredOnRetry.getRuntimeState("vk-lock").values.lastScan, 1234);
     recoveredOnRetry.close();
+  });
+});
+
+test("usage partitions distinguish scan inputs, not vault presentation or key ordering", () => {
+  const key = (patch = {}) => usageCacheKey(new AgentUsage({ cfg: { dayCutoff: 4 }, settings: patch }));
+  const a = key({ agents: { claude: false, codex: true }, agentHistory: { codex: 7, claude: 30 } });
+  assert.notEqual(a, "cutoff:4");
+  assert.equal(a, key({ agents: { codex: true, claude: false }, agentHistory: { claude: 30, codex: 7 }, uiLanguage: "en" }));
+  for (const patch of [
+    { agents: { codex: false } }, { agentHistory: { codex: 7 } }, { primaryAgents: ["codex"] },
+    { customTrackingAgents: [{ id: "one", path: "/secret/source", format: "codex-jsonl" }] },
+    { remoteHosts: [{ id: "r", host: "example", codexHome: "/secret" }] },
+    { museTrackedIds: ["one"] }, { grokBotTrackedBotIds: ["two"] },
+  ]) {
+    assert.notEqual(key(patch), key());
+    assert.ok(!key(patch).includes("secret"));
+  }
+});
+
+test("legacy SQLite migration copies unchanged rows once and survives a concurrent old writer", async () => {
+  await withTempDir(async dir => {
+    const db = openLocalStateDb(path.join(dir, "cache.sqlite"));
+    try {
+      const seed = new AgentUsage();
+      seed.ensureFile("one", "codex").sid = "kept";
+      seed.meta.set("kept", { agent: "codex", sid: "kept" });
+      seed.meta.set("ghost", { agent: "codex", sid: "ghost" });
+      assert.ok(saveUsageCacheSqlite(seed, db, "cutoff:0"));
+      db.syncUsageCache("cutoff:0", { kv: { v: 46 } });
+      const migrated = new AgentUsage();
+      assert.ok(loadUsageCacheSqlite(migrated, db));
+      assert.ok(migrated.dirty);
+      assert.ok(!migrated.meta.has("ghost"));
+      assert.ok(saveUsageCacheSqlite(migrated, db));
+      assert.equal(db.loadUsageCache("cutoff:0").kv.v, 46);
+      db.syncUsageCache("cutoff:0", { kv: { v: 44 }, reset: true });
+      const current = new AgentUsage();
+      assert.ok(loadUsageCacheSqlite(current, db));
+      assert.equal(current.files.get("one").sid, "kept");
+      assert.ok(current.meta.has("kept"));
+      assert.equal(db.loadUsageCache(usageCacheKey(current)).kv.v, USAGE_CACHE_VERSION);
+      assert.equal(db.loadUsageCache("cutoff:0").kv.v, 44);
+    } finally { db.close(); }
+  });
+});
+
+test("cutoff-only legacy rows from a different vault do not seed an unrelated scope", async () => {
+  await withTempDir(async dir => {
+    const db = openLocalStateDb(path.join(dir, "old.sqlite"));
+    try {
+      const u = new AgentUsage();
+      for (const id of ["mine", "unrelated"]) {
+        u.ensureFile(id, "codex").sid = id;
+        u.meta.set(id, { sid: id, agent: "codex" });
+      }
+      u.clientTitles = new Set(["mine", "unrelated"]);
+      u.customTitles.add("unrelated");
+      u.cursorParents.set("unrelated", "other");
+      u.delegatedOwners.set("unrelated", new Map([["codex", "other"]]));
+      u.delegatedOwners.set("hidden", new Map([["codex", "mine"]]));
+      saveUsageCacheSqlite(u, db, "cutoff:0");
+      db.syncUsageCache("cutoff:0", { kv: { v: 46 } });
+      const next = new AgentUsage();
+      assert.ok(loadUsageCacheSqlite(next, db, undefined, { today: { list: [{ sid: "mine" }] } }));
+      assert.deepEqual([...next.meta.keys()], ["mine"]);
+      assert.deepEqual([...next.files.keys()], ["mine"]);
+      assert.deepEqual([...next.clientTitles], ["mine"]);
+      assert.equal(next.customTitles.size, 0);
+      assert.equal(next.cursorParents.size, 0);
+      assert.equal(next.subagentSids.size, 0);
+      assert.deepEqual([...next.delegatedOwners.keys()], ["hidden"]);
+      assert.equal(loadUsageCacheSqlite(new AgentUsage(), db, undefined, {}), false);
+    } finally { db.close(); }
   });
 });

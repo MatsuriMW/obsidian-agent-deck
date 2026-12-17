@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import embeddedPayload from "./scan-worker-payload.js";
 import { agentDeckHomeDir, rmWithRetrySync, writeAtomicSync } from "./platform.js";
-import { unpackFile } from "./usage-cache.js";
+import { mergeUsageFiles, unpackFile } from "./usage-cache.js";
 
 const AUX_DELTA_KEYS = [
   "clientTitles",
@@ -47,10 +47,7 @@ export function applyScanDelta(usage, delta, { fileStamps = null, metaStamps = n
     usage.files.delete(p);
     usage._sqliteFileStamps?.delete?.(p);
   }
-  for (const packed of delta.upsertedFiles || []) {
-    if (!packed?.p) continue;
-    usage.files.set(packed.p, unpackFile(packed));
-  }
+  mergeUsageFiles(usage, (delta.upsertedFiles || []).filter(f => f?.p).map(unpackFile));
   if (usage._sqliteFileStamps instanceof Map && Array.isArray(fileStamps)) {
     for (const [p, digest] of fileStamps) {
       if (p) usage._sqliteFileStamps.set(p, digest);
