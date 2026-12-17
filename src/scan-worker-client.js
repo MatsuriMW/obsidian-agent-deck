@@ -95,6 +95,7 @@ export function applyScanDelta(usage, delta, { fileStamps = null, metaStamps = n
       ]),
     );
   }
+  if (usage.pendingReplaySids?.size || delta.upsertedFiles?.some(f => f.pendingReplay)) usage.refreshPendingReplay();
   return hasScanDeltaChanges(delta);
 }
 

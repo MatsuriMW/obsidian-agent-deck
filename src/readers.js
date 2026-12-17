@@ -22,6 +22,8 @@ import {
   ingestAgentLine,
   ingestClaudeLine,
   ingestCodexLine,
+  isCodexLog,
+  resetCodexHeader,
   ingestWorkbuddyLine,
   ingestAntigravityLine,
   ingestDshLine,
@@ -212,6 +214,7 @@ export class AgentUsage {
     this.sideChats = new Map();      // sid -> [{ pid, since }] currently open side chats
     this.subs = new Map();           // sid -> Map(agentId -> subagent record)
     this.cursorParents = new Map();  // childSid -> parentSid (Cursor hooks)
+    this.pendingReplaySids = new Set();
     this.subagentSids = new Set();   // sids known to be subagents/child sessions
     this.sideQuestionSids = new Set(); // sids known to be standalone /btw side-Q&A sessions
     this.wbMeta = new Map();         // WorkBuddy db session metadata
@@ -452,6 +455,17 @@ export class AgentUsage {
     return Date.now() - days * 86400000;
   }
 
+  // Unverified cache rows count toward usage only. Rebuild the guard after
+  // hydration or replacement, including files that contain several old IDs.
+  refreshPendingReplay() {
+    this.pendingReplaySids.clear();
+    for (const fc of this.files.values()) {
+      if (!fc.pendingReplay) continue;
+      if (fc.sid) this.pendingReplaySids.add(fc.sid);
+      for (const day of fc.days.values()) for (const sid of day.sess.keys()) this.pendingReplaySids.add(sid);
+    }
+  }
+
   // ----- scanning -----
   async scan({ since = 0, agent: onlyAgent = "", strictSince = false, force = false, skipRemoteSync = false, remoteTransport = null, deferClearInvalidated = false, retainedRemoteDays = null, invalidateAgents = [], onProgress } = {}) {
     this._historyFloors = null;
@@ -541,7 +555,13 @@ export class AgentUsage {
           const fc = this.files.get(p);
           if (strictSince && st.mtimeMs < floor) continue;
           if (!fc && st.mtimeMs < this.historyFloor(agent)) continue;
-          if (fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
+          const replay = fc?.pendingReplay;
+          if (!replay && fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
+          const priorMeta = replay ? new Map([...this.meta].map(([k, v]) => [k, { ...v }])) : null;
+          const priorSubs = replay ? new Set(this.subagentSids) : null;
+          const priorSides = replay ? new Set(this.sideQuestionSids) : null;
+          if (replay) this.files.delete(p);
+          let readComplete = false;
           try {
             const isZstd = /\.(?:zstd|zst)$/i.test(p) || (Boolean(drvStream?.detectZstdMagic) && await hasZstdMagic(p));
             if (isZstd) {
@@ -550,9 +570,22 @@ export class AgentUsage {
             } else {
               await this.readJsonl(p, agent, st, touched);
             }
+            readComplete = true;
           } catch (e) {
             this.errors.push({ path: p, message: String((e && e.message) || e) });
             if (this.errors.length > 20) this.errors.shift();
+          } finally {
+            if (replay) {
+              const next = this.files.get(p);
+              if (!readComplete || !next?.codexHeader || !next.days.size) {
+                this.files.set(p, fc);
+                this.meta = priorMeta;
+                this.subagentSids = priorSubs;
+                this.sideQuestionSids = priorSides;
+              } else {
+                for (const key of fc.days.keys()) touched.add(key);
+              }
+            }
           }
           await new Promise((r) => setImmediate(r));
         }
@@ -584,6 +617,7 @@ export class AgentUsage {
       }
       throw err;
     } finally {
+      if (this.pendingReplaySids.size) this.refreshPendingReplay();
       this._scanTouched = null;
       this._retainedRemoteHostDays.clear();
     }
@@ -718,7 +752,7 @@ export class AgentUsage {
     if (!fc) {
       const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
       const flat = p.replace(/\\/g, "/");
-      const sm = /([0-9a-f]{8}-[0-9a-f-]{27})\/subagents\/agent-([^/]+)\.jsonl$/i.exec(flat);
+      const sm = !isCodexLog(agent) && /([0-9a-f]{8}-[0-9a-f-]{27})\/subagents\/agent-([^/]+)\.jsonl$/i.exec(flat);
       const agm = agent === "antigravity" ? /\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/i.exec(flat) : null;
       const sid = sm ? sm[1] : agm ? agm[1] : base.startsWith("session-") ? base : (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
       fc = {
@@ -903,6 +937,7 @@ export class AgentUsage {
     if (st.size < fc.size || wasCompressed || compactedChanged) {
       if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
       this._subtractFileMsgMeta(fc);
+      resetCodexHeader(fc);
       fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false; fc.compacted = false;
       fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
       fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
@@ -1083,6 +1118,7 @@ export class AgentUsage {
       if (!grown) {
         if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
         this._subtractFileMsgMeta(fc);
+        resetCodexHeader(fc);
         fc.offset = 0; fc.zstd = true; fc._streamSidSet = false; fc.compacted = false;
         fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
         fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;

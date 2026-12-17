@@ -508,8 +508,8 @@ export class AutoLog {
     try {
       if (manual && this.p?._usageReady) await this.p._usageReady;
       const day = this.dayKey();
-      const data = this.usage.summary(day);
-      if (!data || !data.list || !data.list.length) return report;
+      const rows = this.usage.summary(day)?.list?.filter(x => !this.usage.pendingReplaySids?.has(x.sid));
+      if (!rows?.length) return report;
       let file = this.journalFile(day);
       if (!file) {
         if (typeof this.p.getJournalPolicy === "function") {
@@ -544,7 +544,7 @@ export class AutoLog {
       }
       // Two passes: before processDay so already-nested children are marked and not
       // re-added at the top level, and after it for children recorded in this run.
-      if (!dry && await this.reconcileExecutions(day, file, data.list)) report.updated = true;
+      if (!dry && await this.reconcileExecutions(day, file, rows)) report.updated = true;
       const arch = this.archived();
       const todayList = [], crossByOrigin = new Map();
       const priorDoneSince = (sid) => {
@@ -558,7 +558,7 @@ export class AutoLog {
         }
         return sinceMs;
       };
-      for (const x of data.list) {
+      for (const x of rows) {
         if ((this.isSubagent(x.sid) || this.isSideQuestion(x.sid)) && !this.hasOpenRecordToArchive(x.sid, arch)) continue;
         const origin = this.originDayOf(x, day);
         if (origin !== day) {
@@ -625,9 +625,9 @@ export class AutoLog {
       const archived = await this.archivePast(arch, day);
       if (archived.length) report.updated = true;
       if (crossByOrigin.size || String(await this.read(file) || "").includes("<!-- ad-cont:")) {
-        await this.syncCrossDayRefs(day, file, crossByOrigin, data.list, report);
+        await this.syncCrossDayRefs(day, file, crossByOrigin, rows, report);
       }
-      if (!dry && await this.reconcileExecutions(day, file, data.list)) report.updated = true;
+      if (!dry && await this.reconcileExecutions(day, file, rows)) report.updated = true;
       if (this.cfg.projectNoteAutoLink === true && this.cfg.journalAutoWrite !== false) {
         await this.syncProjectNoteMirrors(day, file);
       }
@@ -688,7 +688,7 @@ export class AutoLog {
     let snap = null;
     // Dispatches from ordinary notes write their result into that note; by
     // default do not duplicate the session into the daily journal.
-    list = (list || []).filter((x) => !(this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[x.sid]));
+    list = (list || []).filter((x) => !this.usage.pendingReplaySids?.has(x.sid) && !(this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[x.sid]));
     try {
       if (!list.length) return true;
       const idle = Math.max(5, this.cfg.autoLogIdle || 10);
