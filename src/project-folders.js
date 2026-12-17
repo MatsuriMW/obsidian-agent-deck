@@ -115,6 +115,16 @@ export function isRestorableHiddenProject(key, detail, settings = null) {
   return explicit.some((p) => sameFolder(p, dir));
 }
 
+export function ensureSidebarProjects(settings) {
+  const ui = settings.ui ||= {};
+  const state = ui.sidebarProjects ||= {};
+  state.version = Math.max(2, state.version || 0);
+  state.folders ||= [];
+  state.details ||= {};
+  state.order ||= {};
+  return state;
+}
+
 // Additional roots affect attribution only. Never add them to the dispatch registry.
 export function journalFolderLinks(settings) {
   const links = settings?.ui?.sidebarProjects?.journalLinks;
@@ -148,10 +158,13 @@ export function canLinkJournalFolder(settings, link) {
 // registration suspends the link instead of silently taking over another folder.
 export function journalFolderResolver(settings) {
   const links = journalFolderLinks(settings).filter(link => canLinkJournalFolder(settings, link));
+  const matches = new Map();
   return session => {
     if (!links.length || !session || session.remoteHost) return null;
     const root = session.assignedProject?.root || session.cwd;
-    return links.find(link => isPathInsideDir(root, link.source, { allowSame: true })) || null;
+    if (!root) return null;
+    if (!matches.has(root)) matches.set(root, links.find(link => isPathInsideDir(root, link.source, { allowSame: true })) || null);
+    return matches.get(root);
   };
 }
 
@@ -185,8 +198,8 @@ export function sessionProjectRoot(settings, { cwd = "", remoteHost = "", assign
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
 }
 
-export function sessionProjectBaseName(settings, session) {
-  const link = journalFolderResolver(settings)(session);
+export function sessionProjectBaseName(settings, session, linked = journalFolderResolver(settings)) {
+  const link = linked(session);
   if (link) return link.name;
   const cwd = sessionProjectRoot(settings, session);
   return sessionProjectIdentity({ cwd, remoteHost: session.remoteHost, assignedProject: session.assignedProject }).name;

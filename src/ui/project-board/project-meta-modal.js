@@ -7,6 +7,7 @@ import { normalizeProjectFolder, pathKey } from "../../platform.js";
 import {
   canPickNativeFile,
   canPickNativeFolder,
+  ensureSidebarProjects,
   fileExists,
   folderExists,
   pickNativeFile,
@@ -443,7 +444,7 @@ export function openProjectMetaForProject(app, plugin, project, onSaved = null) 
   if (!project || project.isAll) return;
   const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
   const ctx = resolveKernelContext(plugin);
-  const sp = (ctx.host.settings.ui ||= {}).sidebarProjects ||= { version: 1, folders: [], details: {}, order: {} };
+  const sp = ensureSidebarProjects(ctx.host.settings);
   new ProjectMetaModal(app, plugin, {
     title: project.name,
     cwd: project.cwd || "",

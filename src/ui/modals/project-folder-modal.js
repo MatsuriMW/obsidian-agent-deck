@@ -1,7 +1,7 @@
 // Modal helpers for adding and persisting sidebar project folders.
 import { Modal } from "obsidian";
 import { t } from "../../i18n.js";
-import { overlapsJournalLink, canLinkJournalFolder, journalFolderLinks, projectFolderEntries, canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, sidebarProjectKey } from "../../project-folders.js";
+import { ensureSidebarProjects, overlapsJournalLink, canLinkJournalFolder, journalFolderLinks, projectFolderEntries, canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, sidebarProjectKey } from "../../project-folders.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 /**
@@ -12,9 +12,7 @@ import { resolveKernelContext } from "../../kernel/resolve-context.js";
  */
 export function mutateSidebarProjects(plugin, change, onAfter = null) {
   const ctx = resolveKernelContext(plugin);
-  const ui = ctx.host.settings.ui ||= {};
-  const state = ui.sidebarProjects ||= { version: 1, folders: [], details: {}, order: {} };
-  change(state);
+  change(ensureSidebarProjects(ctx.host.settings));
   ctx.host.saveSettings?.();
   for (const view of ctx.ui?.views || []) view.render?.();
   onAfter?.();
@@ -119,8 +117,8 @@ export function openAddProjectFolder(p, value, onAdded = null) {
       if (overlapsJournalLink(p.settings, cwd)) return t("项目已变化或目录与现有归属重叠，请重新选择");
       const key = sidebarProjectKey({ cwd });
       const state = p.settings.ui?.sidebarProjects;
-      const manual = state?.folders.some((folderPath) => sidebarProjectKey({ cwd: folderPath }) === key);
-      if (!manual || state?.details[key]?.hidden) {
+      const manual = state?.folders?.some((folderPath) => sidebarProjectKey({ cwd: folderPath }) === key);
+      if (!manual || state?.details?.[key]?.hidden) {
         mutateSidebarProjects(p, (current) => {
           if (!manual) current.folders.push(cwd);
           if (current.details[key]) delete current.details[key].hidden;

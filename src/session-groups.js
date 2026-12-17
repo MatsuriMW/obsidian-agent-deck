@@ -147,6 +147,7 @@ export function mergeSessionsWithJobs(sessions = [], jobs = {}, agentEnabled = (
       title: job.name || AGENTS[job.agent]?.name || job.agent,
       text: job.blockText || job.question || "",
       cwd: job.cwd || "",
+      ...(job.assignedProject ? { assignedProject: job.assignedProject } : {}),
       app: job.app || "",
       state: normalizeJobState(job),
       step: job.step || (job.handoff ? t("等你在客户端发出") : t("正在启动会话…")),
@@ -541,12 +542,13 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   };
 
   const keepSession = (s) => Boolean(s && !nowHidden?.[s.sid] && matches(s));
-  const visibleJobs = nowHidden
-    ? Object.fromEntries(Object.entries(jobs || {}).filter(([jid, job]) => {
-      const sid = job?.sessionId || job?.id || jid;
-      return !nowHidden[sid] && !nowHidden[jid];
-    }))
-    : jobs;
+  const visibleJobs = [];
+  for (const [jid, job] of Object.entries(jobs || {})) {
+    const sid = job?.sessionId || job?.id || jid;
+    if (nowHidden?.[sid] || nowHidden?.[jid]) continue;
+    const link = activeJob(job) && linked(job);
+    visibleJobs.push(link ? { ...job, assignedProject: { root: link.path, name: link.name } } : job);
+  }
 
   const folders = buildProjectFolderTree(
     (liveSessions || []).filter(keepSession).map(rehomeProjectSession),

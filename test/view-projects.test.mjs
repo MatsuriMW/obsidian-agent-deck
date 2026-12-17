@@ -428,6 +428,7 @@ test("add folder dialog prevents duplicate registration and allows unlinking", (
     const target = dialog.projects[0];
     assert.ok(target);
     assert.equal(dialog.onSave(source, target), undefined);
+    assert.equal(p.settings.ui.sidebarProjects.version, 2);
     assert.ok(dialog.onSave(source, target));
     assert.ok(dialog.onSave(source));
     openAddProjectFolder(p, "");

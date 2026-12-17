@@ -475,3 +475,34 @@ test("journal folder links group local sessions without changing execution paths
   settings.ui.sidebarProjects.journalLinks = [];
   assert.equal(unregisteredJournalFolders(settings, [session]).length, 1);
 });
+
+test("linked pending jobs keep the same project when the first session arrives", async () => {
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
+  const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
+  const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
+  const job = { id: "j", agent: "codex", cwd: source, state: "running" };
+  for (const live of [[], [{ sid: "s", agent: "codex", cwd: source, state: "run" }]]) {
+    if (live.length) job.sessionId = "s";
+    const { rows } = buildVisibleProjectRows(live, [], { settings, jobs: { j: job } });
+    assert.deepEqual(rows.map(r => r.folder.cwd), [primary]);
+    assert.equal(rows[0].folder.sessions[0].cwd, source);
+    assert.equal(job.cwd, source);
+    assert.equal(job.assignedProject, undefined);
+  }
+});
+
+test("journal group ordering validates associations once per pass and picks up changes", async () => {
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const source = normalizeProjectFolder(path.join(os.homedir(), "work", "secondary"));
+  const primary = normalizeProjectFolder(path.join(os.homedir(), "work", "primary"));
+  let reads = 0;
+  const settings = { journalGroupByProject: true, get projectFolders() { reads++; return { Alpha: primary }; },
+    ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
+  const meta = new Map(Array.from({ length: 100 }, (_, i) => ["s" + i, { cwd: source }]));
+  const order = () => buildJournalOrdering({ settings, meta, filePath: "today.md" });
+  assert.equal(order().sessions.get("s0").project, "Alpha");
+  assert.equal(reads, 1);
+  settings.ui.sidebarProjects.journalLinks = [];
+  assert.equal(order().sessions.get("s0").project, "secondary");
+});

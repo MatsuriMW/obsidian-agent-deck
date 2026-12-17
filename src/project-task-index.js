@@ -2,7 +2,7 @@
 import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { journalFolderResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
+import { ensureSidebarProjects, journalFolderResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
 import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
@@ -491,8 +491,12 @@ export class ProjectTaskIndex {
 
     const initialProject = projects.find((p) => p.id === projectId) || null;
     const usageMeta = this.ctx.tracking.usage?.meta;
+    const linked = journalFolderResolver(this.settings);
     const jobs = Object.values(this.ctx.delegation.jobs || {}).map(job => {
       const meta = usageMeta?.get(job?.sessionId);
+      // Project the job before candidate pruning so closed notes match open editors.
+      const link = !job?.remoteHost && !meta?.remoteHost && linked(meta?.assignedProject ? meta : job);
+      if (link) return { ...job, cwd: link.path, project: link.name };
       if (!meta?.assignedProject) return job;
       const { root, name, assigned } = sessionProjectIdentity(meta);
       return assigned ? { ...job, cwd: root, project: name } : job;
@@ -564,7 +568,6 @@ export class ProjectTaskIndex {
         journalSessions.set(key, first ? null : { sid, agent: rec.agent || usageMeta?.get(sid)?.agent || "" });
       }
     }
-    const linked = journalFolderResolver(this.settings);
     const matchedTasks = collectProjectTasks(sources).map((row) => {
       const ref = !row.sid && row.blockId ? journalSessions.get(`${row.sourcePath}#${row.blockId}`) : null;
       const task = ref?.agent ? { ...row, ...ref, sids: [ref.sid] } : row;
@@ -572,7 +575,7 @@ export class ProjectTaskIndex {
       const meta = task.sid ? usageMeta?.get?.(task.sid) : null;
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.
       const inferred = task.projects.length ? task.projects : unique([
-        ...owned.flatMap((job) => projectForDirectory(linked(job)?.path || job.cwd, projects)),
+        ...owned.flatMap((job) => projectForDirectory(job.cwd, projects)),
         ...projectForDirectory(linked(meta)?.path || sessionProjectIdentity(meta).root || meta?.cwd, projects),
       ]);
       return { ...task, projects: inferred };
@@ -811,9 +814,7 @@ export class ProjectTaskIndex {
     if (cached?.private === true) throw new Error(t("私密项目笔记禁止自动写入"));
     const text = await this.read(file, { fresh: true });
     if (isPrivateFrontmatter(text)) throw new Error(t("私密项目笔记禁止自动写入"));
-    const ui = this.settings.ui ||= {};
-    const sp = ui.sidebarProjects ||= { version: 1, folders: [], details: {}, order: {} };
-    sp.details ||= {};
+    const sp = ensureSidebarProjects(this.settings);
     const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
     sp.details[key] = { ...(sp.details[key] || {}), notePath };
     await this.ctx.host?.saveSettings?.();

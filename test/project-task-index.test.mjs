@@ -876,3 +876,24 @@ test("projects() mirrors sidebar manual folders, pinned/hidden/order rules (with
   assert.ok(updated.some((p) => p.name === "new-scratch-work"), "user-added folder with new active work syncs into board selector");
   f.index.dispose();
 });
+
+test("linked folder jobs enter the board before backlink pruning, independent of open editors", async () => {
+  const note = "Notes/Closed.md";
+  const text = "- TODO Implicit ^implicit\n- TODO [[Beta]] Explicit ^explicit\n";
+  const f = fixture({ [note]: text, "Notes/Private.md": "---\nprivate: true\n---\n- TODO Hidden ^hidden\n" });
+  const source = workRoot + "/secondary";
+  const link = { source, path: workRoot + "/alpha", name: "Alpha" };
+  f.plugin.settings.ui = { sidebarProjects: { journalLinks: [link] } };
+  f.plugin.app.metadataCache.resolvedLinks = { [note]: { "Beta.md": 1 } };
+  for (const blockId of ["implicit", "explicit", "hidden"]) {
+    f.plugin.jobs[blockId] = { state: "done", agent: "codex", cwd: source + "/child", blockId, path: blockId === "hidden" ? "Notes/Private.md" : note };
+  }
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), ["implicit"]);
+  f.edit(note, text);
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), ["implicit"]);
+  assert.deepEqual(taskIds(await f.index.snapshot("Beta")), ["explicit"]);
+  assert.equal(f.plugin.jobs.implicit.cwd, source + "/child");
+  f.plugin.settings.ui.sidebarProjects.journalLinks = [];
+  assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), []);
+  assert.deepEqual(f.writes, []);
+});
