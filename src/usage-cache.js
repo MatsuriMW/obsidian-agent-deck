@@ -1,6 +1,7 @@
 // Agent Deck — gzipped incremental parse cache (`usage-cache.json.gz`).
 
 import fs from "fs";
+import { isCodexLog } from "./agent-ingestors.js";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
@@ -39,6 +40,8 @@ export function packFile(f) {
     d: [...f.days].map(([key, day]) => [key, packDay(day)]), tm: [...f.titles], ms: [...f.msgs], live: stripLiveFields(f.live),
     z: f.zstd ? 1 : 0, sub: f.sub, ps: f.parentSid, mr: f.metaRead ? 1 : 0,
   };
+  if (f.codexHeader) out.ch = 1;
+  if (f.pendingReplay) out.pendingReplay = 1;
   if (f.remoteHost) out.rh = f.remoteHost;
   if (f.isSubagent) out.isSub = 1;
   if (f.compacted) out.cp = 1;
@@ -70,6 +73,7 @@ export function unpackFile(o) {
     live: stripLiveFields(o.live),
     lives: Array.isArray(o.ls) && o.ls.length ? new Map(o.ls.map(([k, v]) => [k, stripLiveFields(v)])) : null,
     zstd: !!o.z, sub: o.sub || "", parentSid: o.ps || "", isSubagent: !!o.isSub,
+    codexHeader: !!o.ch, pendingReplay: !!o.pendingReplay,
     compacted: !!o.cp,
     firstStepIndex: typeof o.fsi === "number" ? o.fsi : null,
     hasToolCalls: !!o.htc,
@@ -241,7 +245,9 @@ export function maybeCompactSettledUsage(usage, minIntervalMs = 30 * 60 * 1000, 
 
 function hydrateUsageFromParsed(usage, data) {
   const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
-  if (!data || data.v !== USAGE_CACHE_VERSION || !Array.isArray(data.files)) return false;
+  // v45 has compatible counters but Codex identities may be inherited from a parent.
+  const migrate = USAGE_CACHE_VERSION === 46 && data?.v === 45;
+  if (!data || (!migrate && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
   if (data.cutoff !== undefined && data.cutoff !== curCutoff) return false;
   usage.files = new Map();
   usage.meta = new Map();
@@ -263,7 +269,15 @@ function hydrateUsageFromParsed(usage, data) {
       prunedLegacy = true;
       continue;
     }
+    if (migrate && isCodexLog(fc.agent)) {
+      fc.pendingReplay = true;
+      fc.live = fc.rounds = null;
+      fc.isSubagent = false;
+      fc.parentSid = "";
+      usage.dirty = true;
+    }
     usage.files.set(fc.path, fc);
+    if (fc.pendingReplay) continue;
     if (!fc.sub && fc.sid && (fc.isSubagent || (fc.parentSid && fc.parentSid !== fc.sid))) {
       usage.subagentSids.add(fc.sid);
     }
@@ -280,6 +294,7 @@ function hydrateUsageFromParsed(usage, data) {
         prunedLegacy = true;
         continue;
       }
+      if (migrate && isCodexLog(m?.agent)) continue;
       usage.meta.set(sid, m);
     }
   }
@@ -341,6 +356,7 @@ function hydrateUsageFromParsed(usage, data) {
     }
   }
   if (prunedLegacy) usage.dirty = true;
+  usage.refreshPendingReplay?.();
   usage.lastScan = usage.files.size > 0 ? (Number(data.lastScan) || 0) : 0;
   return usage.files.size > 0;
 }

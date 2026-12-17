@@ -425,6 +425,18 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
 }
 
 // ---- Codex ----
+export function isCodexLog(agent) {
+  return getAgentIngestor(agent) === ingestCodexLine;
+}
+
+export function resetCodexHeader(fc) {
+  if (!fc.codexHeader) return;
+  fc.codexHeader = false;
+  fc.sid = fc.id;
+  fc.cwd = fc.app = fc.model = fc.parentSid = "";
+  fc.isSubagent = false;
+}
+
 export function ingestCodexLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
   let d;
@@ -433,8 +445,8 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   if (d.type === "session_meta") {
     // Spawned rollouts may replay ancestor headers. Keep the first explicit
     // session identity across incremental reads and cache restores.
-    if (fc.metaRead && p.id && p.id !== fc.sid) return;
-    if (p.id) fc.metaRead = true;
+    if (fc.codexHeader && p.id && p.id !== fc.sid) return;
+    if (p.id) fc.codexHeader = true;
     fc.sid = p.id || fc.sid;
     fc.cwd = p.cwd || fc.cwd;
     fc.app = p.originator || fc.app || "codex";

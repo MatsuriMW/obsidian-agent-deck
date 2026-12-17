@@ -181,7 +181,10 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
     if (fullScan && (force || cutoffChanged)) {
       retainedRemoteDays = collectRemoteHostDays(resolveKernelContext(plugin).tracking.usage.files);
       resolveKernelContext(plugin).tracking._rescanMeta = new Map(resolveKernelContext(plugin).tracking.usage.meta);
-      resolveKernelContext(plugin).tracking.usage.files.clear();
+      // Keep usage-only rows until their source can be replayed under the same day cutoff.
+      for (const [name, file] of trackingUsage.files) {
+        if (cutoffChanged || !file.pendingReplay) trackingUsage.files.delete(name);
+      }
       resolveKernelContext(plugin).tracking.usage.meta.clear();
       if (resolveKernelContext(plugin).tracking.usage.resetTitles) resolveKernelContext(plugin).tracking.usage.resetTitles();
       else resolveKernelContext(plugin).tracking.usage.titles.clear();
@@ -236,6 +239,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           },
           dbPath: resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.() ? resolveKernelContext(plugin).tracking.localStateDb.dbPath : "",
           cutoffChanged,
+          ...(fullScan && force && trackingUsage.pendingReplaySids?.size ? { pendingFiles: [...trackingUsage.files] } : {}),
           ...(canSeedWorkerStamps ? {
             seedFileStamps: [...trackingUsage._sqliteFileStamps],
             seedMetaStamps: [...(trackingUsage._sqliteMetaJson || [])],
@@ -325,6 +329,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
       }
       if (usage.delegatedOwners?.size) resolveKernelContext(plugin).tracking.usage.mergeDelegatedOwners?.(usage.delegatedOwners, touched);
       resolveKernelContext(plugin).tracking.usage.errors = [...resolveKernelContext(plugin).tracking.usage.errors, ...usage.errors].slice(-20);
+      if (trackingUsage.pendingReplaySids?.size) trackingUsage.refreshPendingReplay();
       resolveKernelContext(plugin).tracking.usage.dirty = true;
     }
     resolveKernelContext(plugin).tracking.store.cfg = resolveKernelContext(plugin).host.settings;

@@ -380,3 +380,82 @@ test("packFile strips live.rounds, compactSettledUsage losslessly compacts histo
   assert.equal(Object.hasOwn(packedNoPsr, "psr"), false);
   assert.equal(unpackFile(packedNoPsr).pendingServerRestart, false);
 });
+
+const codexLine = (type, payload) => JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + "\n";
+const codexHead = (id, parent = "") => codexLine("session_meta", { id, cwd: "/work/" + id, parent_thread_id: parent });
+const codexEvent = (text) => codexLine("response_item", { type: "message", role: "user", content: [{ type: "input_text", text }] });
+const codexUsage = () => new AgentUsage({ cfg: { dayCutoff: 0 }, settings: { agents: { codex: true }, primaryAgents: ["codex"] } });
+
+for (const compressed of [false, true]) test("Codex header belongs to one log generation " + (compressed ? "zstd" : "plain"), async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-generation-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "rollout.jsonl" + (compressed ? ".zst" : ""));
+  const cache = path.join(dir, "cache.gz");
+  let u = codexUsage();
+  const read = async (data, append = false) => {
+    fs.writeFileSync(file, compressed ? zlib.zstdCompressSync(Buffer.from(data)) : data, { flag: append ? "a" : "w" });
+    await u[compressed ? "readZstdJsonl" : "readJsonl"](file, "codex", fs.statSync(file), new Set());
+    return u.files.get(file);
+  };
+  await read(codexHead("child", "parent") + codexEvent("first"));
+  await u.saveCache(cache);
+  u = codexUsage();
+  assert.ok(await u.loadCache(cache));
+  const child = await read(codexHead("parent") + codexEvent("second"), true);
+  assert.equal(child.live.sid, "child");
+  assert.equal(child.cwd, "/work/child");
+  assert.equal(u.isSubagentSession("parent"), false);
+  const next = await read(codexHead("new") + codexEvent("replacement"));
+  assert.equal(next.live.sid, "new");
+  assert.equal(next.cwd, "/work/new");
+  assert.equal(next.parentSid, "");
+  assert.equal(u.isSubagentSession("new"), false);
+});
+
+test("Codex first explicit ID wins over a subagents path hint", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-subpath-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const parent = "11111111-2222-3333-4444-555555555555";
+  const file = path.join(dir, parent, "subagents", "agent-child.jsonl");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, codexHead("child", parent) + codexHead(parent) + codexEvent("hello"));
+  const u = codexUsage();
+  await u.readJsonl(file, "codex", fs.statSync(file), new Set());
+  assert.equal(u.files.get(file).live.sid, "child");
+  assert.equal(u.files.get(file).cwd, "/work/child");
+  assert.equal(u.parentSidOf("child"), parent);
+  assert.equal(u.isSubagentSession(parent), false);
+});
+
+test("Codex cache upgrade retains missing usage until the source returns exactly once", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-upgrade-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, "cache.gz");
+  const file = id => path.join(dir, id + ".jsonl");
+  const before = codexUsage();
+  for (const id of ["one", "two"]) {
+    fs.writeFileSync(file(id), codexHead(id) + codexEvent("prompt " + id));
+    await before.readJsonl(file(id), "codex", fs.statSync(file(id)), new Set());
+  }
+  const [day] = before.files.get(file("one")).days.keys();
+  await before.saveCache(cache);
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(cache)));
+  old.v = 45;
+  old.meta.find(([id]) => id === "one")[1].isSubagent = true;
+  fs.writeFileSync(cache, zlib.gzipSync(JSON.stringify(old)));
+  const moved = path.join(dir, "hidden");
+  fs.renameSync(file("two"), moved);
+  for (const restored of [false, true]) {
+    const u = codexUsage();
+    assert.ok(await u.loadCache(cache));
+    if (restored) fs.renameSync(moved, file("two"));
+    u.roots = () => [[dir, "codex"]];
+    await u.scan({ agent: "codex" });
+    assert.equal(u.summary(day).prompts, 2);
+    assert.equal(u.isSubagentSession("one"), false);
+    assert.ok(u.meta.get("one"));
+    assert.equal(u.pendingReplaySids.has("two"), !restored);
+    assert.equal(u.meta.has("two"), restored);
+    await u.saveCache(cache);
+  }
+});

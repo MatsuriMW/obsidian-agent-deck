@@ -487,7 +487,7 @@ export class JournalSync {
     if (!this.p.taskBlockId) return ids;
     for (const raw of String(text || "").split(/\r?\n/)) {
       const link = J.parseLink(raw);
-      if (!link || ids.has(link.sid)) continue;
+      if (!link || this.usage.pendingReplaySids?.has(link.sid) || ids.has(link.sid)) continue;
       const task = J.findTask(text, "", "", link.sid);
       if (!task || task.blockId || task.state === "done") continue;
       ids.set(link.sid, await this.p.taskBlockId(link.sid, link.agent, task.body.replace(/^🤖\s*/, "")));
@@ -516,7 +516,7 @@ export class JournalSync {
     let out = text;
     for (const [sid, info] of targets) {
       const m = this.usage.meta.get(sid);
-      if (!m) continue;
+      if (!m || this.usage.pendingReplaySids?.has(sid)) continue;
       const background = backgroundJobs.get(sid);
       if (background) {
         if (["starting", "running", "needs-approval"].includes(background.state)) continue;
@@ -637,7 +637,7 @@ export class JournalSync {
     };
     for (let at = ls.length - 1; at >= 0; at--) {
       const k = J.parseLink(ls[at]);
-      if (!k) continue;
+      if (!k || this.usage.pendingReplaySids?.has(k.sid)) continue;
       const n = owner[at];
       if (n < 0) continue;
       if (primaryLinkByOwner.has(n) && primaryLinkByOwner.get(n) !== at) continue;
@@ -706,7 +706,7 @@ export class JournalSync {
     const inspectBucket = (dayBucket, isToday, bucketDay) => {
       if (!dayBucket || typeof dayBucket !== "object") return;
       for (const [sid, rec] of Object.entries(dayBucket)) {
-        if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
+        if (!sid || this.usage.pendingReplaySids?.has(sid) || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
         const m = this.usage.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";

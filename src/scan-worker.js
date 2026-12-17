@@ -159,6 +159,10 @@ if (parentPort) {
       if (!usage || forceReset) {
         if (forceReset && usage?.files?.size) prevWorkerRemoteDays = collectRemoteHostDays(usage.files);
         usage = new AgentUsage({ cfg, settings, historyAgents });
+        if (forceReset && msg.payload.pendingFiles?.length) {
+          usage.files = new Map(msg.payload.pendingFiles);
+          usage.refreshPendingReplay();
+        }
         sentFileStamps.clear();
         sentMetaJson.clear();
         sentAuxStamps.clear();

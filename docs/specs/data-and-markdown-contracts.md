@@ -31,7 +31,8 @@
 - **轮次窗口（`autoLogFirstRounds` / `autoLogSeen`）**：首次接入仅补最近 `autoLogFirstRounds` 轮（默认 `10`），之后仅补当天（按 `dayCutoff`）产生轮次；`trackedRounds()` 供 `autolog.js` 与 `sync.js` 共用，无时间戳轮次不受过滤，已有历史记录不裁剪；`autoLogSeen` 180 天懒清理、封顶 2000 条。
 - **缺日记、共享建档与默认值**：`DEFAULTS.autoLog = true`、`pollSeconds = 30`、`autoLogMinMinutes = 1`；缺失当天日记统一由 `journalPolicy`（`getJournalPolicy()` / `promptJournalPolicyIfNeeded()` / `applySharedJournalPolicy()`）控制；允许自动新建且确有会话要写时，`AutoLog.createJournal` 按核心日记或配置模板（替换 `{{title}}`/`{{date}}`/`{{time}}` 及带格式变量）建文件，无会话不建笔记。
 - **全 Agent 子代理屏蔽与沿父链归档继承**：
-  - `AgentUsage.isSubagentSession(sid)` 在 `AutoLog`、`JournalSync` 与 `Delegator.resolveHandoffs` 统一跳过子代理（token 统计保留）；Claude Code 子文件带 `fc.sub` 不得反标母会话；Cursor 在事件早退前绑定父子；Antigravity 从子会话首条 `SYSTEM_MESSAGE`（`step_index === 0`）提取 `parentSid`。
+  - Codex 首个显式 ID 优先，重读重置。升级缺源保留用量、暂停回写。
+  - `AgentUsage.isSubagentSession(sid)` 供 `AutoLog`、`JournalSync`、`Delegator.resolveHandoffs` 跳过子代理（保留 token）；Claude `fc.sub` 不反标母会话；Cursor 早退前绑定父子；Antigravity 从首条 `SYSTEM_MESSAGE`（`step_index === 0`）提取 `parentSid`。
   - 父会话归档/取消归档在统一追踪层沿父链（最多 8 跳、带环保护且不写子会话持久集）即时传递；父任务下已完成纯记录子代理子块由母块记录组吸收并随「更多 / 收起」折叠；`JournalSync.kidState` 将 `error` 子代理标 `FAILED`。
 - **聚合端统一去重（`delegatedOwners`）**：T3 Code、Cindy、Orca 将底层转发会话接入 `AgentUsage.delegatedOwners`（支持沿父链最多 5 跳向上传递），在扫描、汇总、日记、看板、派发与设置页统计中全局去重，关闭聚合端后底层会话立即恢复；首次初始化与单卡重扫走 `mergeDelegatedOwners`，全量强扫/`rebuildUsage()` 前执行 `delegatedOwners.clear()`。
 - **Muse 主动推送过滤**：`museTrackProactive` 默认 `false`，经 `nonProactiveIds` 仅追踪用户触发的多气泡回复链，过滤定时简报与主动推送。

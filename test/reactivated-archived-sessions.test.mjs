@@ -1165,3 +1165,23 @@ test("non-primary Antigravity cross-day, DSH, and Codex subagents inherit parent
   cxUsage.archived.delete(cxParent);
   assert.equal(cxUsage.isArchived(cxSub), false);
 });
+
+test("unverified historical usage cannot create, update or archive journal tasks before replay", async () => {
+  const sid = "55555555-2222-3333-4444-555555555555";
+  const day = dayKeyToday({});
+  const row = { sid, agent: "codex", min: 3, segs: [[20, 23]], text: "old" };
+  const p = makeVaultPlugin({ summaryByDay: { [day]: { list: [row] } }, archived: [sid] });
+  const auto = new AutoLog(p);
+  p.usage.pendingReplaySids = new Set([sid]);
+  p.app.vault.getAbstractFileByPath = () => ({ path: "today.md", extension: "md" });
+  p._store["today.md"] = "- TODO hand";
+  auto.ask = async () => assert.fail("unverified session sent to model");
+  assert.equal((await auto.run()).error, "");
+  assert.equal(p._store["today.md"], "- TODO hand");
+  const text = "- DOING 🤖 **old** ^codex-old";
+  p.settings.autoLogState = { [day]: { [sid]: { key: "**old**", label: "**old**", agent: "codex", blockId: "codex-old", status: "doing" } } };
+  const sync = new JournalSync(p);
+  assert.equal(sync.keywords(text), text);
+  p.usage.pendingReplaySids.clear();
+  assert.match(sync.keywords(text), /- DONE/);
+});

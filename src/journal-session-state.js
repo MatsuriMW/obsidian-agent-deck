@@ -89,7 +89,7 @@ export function mergeOriginDaySession({
 }
 
 export function isSessionArchived(usage, cfg, sid) {
-  if (cfg?.autoLogArchiveDone === false || !sid) return false;
+  if (cfg?.autoLogArchiveDone === false || !sid || usage?.pendingReplaySids?.has(sid)) return false;
   if (typeof usage?.isArchived === "function") return usage.isArchived(sid);
   return Boolean(usage?.archivedClaude?.has(sid) || usage?.archived?.has(sid) || usage?.meta?.get?.(sid)?.archived);
 }
@@ -145,6 +145,7 @@ export async function syncProjectNoteMirrors(autoLog, day, journalFile, { filter
   for (const [sid, rec] of Object.entries(st)) {
     const isJournalBound = Boolean(rec?.bound && !rec?.noteDispatch);
     if (!rec || (rec.skip && !isJournalBound) || rec.gone || !rec.blockId) continue;
+    if (usage.pendingReplaySids?.has(sid)) continue;
     if (!filterProject && rec.projectMirrored) continue;
     if (autoLog.isSubagent(sid) || autoLog.isSideQuestion(sid)) continue;
     if (cfg.noteDispatchJournal !== true && cfg.noteDispatchSessions?.[sid]) continue;
@@ -269,7 +270,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
     for (const d of Object.keys(cfg.autoLogState || {}).sort()) {
       if (d === day) continue;
       for (const [sid, rec] of Object.entries(cfg.autoLogState[d] || {})) {
-        if (!rec || rec.skip || rec.gone) continue;
+        if (!rec || rec.skip || rec.gone || usage.pendingReplaySids?.has(sid)) continue;
         const sh = J.shortSessionId(sid);
         if (!seenShorts.has(sh)) byShort.set(sh, { originDay: d, sid, rec });
       }
@@ -362,7 +363,7 @@ export async function archivePastDays(autoLog, arch, today) {
       const lastMs = startOfDay(new Date(String(day).replace(/^(\d{4})\D(\d{2})\D(\d{2})$/, "$1-$2-$3") + "T12:00:00").getTime(), cfg) + lastMin * 60000;
       return (Date.now() - lastMs) >= grokDone * 60000;
     };
-    const hits = Object.entries(st).filter(([sid, r]) => r.key && !r.skip && !r.gone && r.status !== "done" && ((arch.has(sid) && autoLog.allArchived(st, sid, r, arch)) || grokIdleDone(sid, r)));
+    const hits = Object.entries(st).filter(([sid, r]) => !usage.pendingReplaySids?.has(sid) && r.key && !r.skip && !r.gone && r.status !== "done" && ((arch.has(sid) && autoLog.allArchived(st, sid, r, arch)) || grokIdleDone(sid, r)));
     if (!hits.length) continue;
     const base = await autoLog.read(file);
     const keepIds = autoLog.crossDayKeepIds(day);
@@ -574,7 +575,7 @@ export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, to
     if (originDay === todayDay) continue;
     const dayBucket = cfg.autoLogState[originDay] || {};
     for (const [sid, rec] of Object.entries(dayBucket)) {
-      if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label) continue;
+      if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label || usage.pendingReplaySids?.has(sid)) continue;
       const sh = J.shortSessionId(sid);
       if (!neededShorts.has(sh) || seenShorts.has(sh)) continue;
       seenShorts.add(sh);
