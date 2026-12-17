@@ -170,6 +170,12 @@ if (parentPort) {
           try { stateDb?.close?.(); } catch { /* ignore */ }
           stateDb = null;
         }
+        if (msg.payload.pendingFiles?.length) {
+          for (const [p, pf] of msg.payload.pendingFiles) {
+            if (pf?.pendingReplay && !usage.files.has(p)) usage.files.set(p, pf);
+          }
+          usage.refreshPendingReplay();
+        }
         if (!forceReset) {
           if (Array.isArray(seedFileStamps)) {
             for (const [p, digest] of seedFileStamps) {

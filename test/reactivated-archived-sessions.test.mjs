@@ -1150,10 +1150,73 @@ test("non-primary Antigravity cross-day, DSH, and Codex subagents inherit parent
     timestamp: yestIso, type: "session_meta",
     payload: { id: cxSub, cwd: "/tmp/proj", originator: "codex_cli_rs", source: { subagent: { thread_spawn: { parent_thread_id: cxParent, depth: 1 } } } },
   }), fcCxSub, touched);
+  // A spawned rollout can replay its parent's session_meta after its own header.
+  cxUsage.ingestCodex(JSON.stringify({
+    timestamp: yestIso, type: "session_meta",
+    payload: { id: cxParent, cwd: "/tmp/parent", source: "vscode" },
+  }), fcCxSub, touched);
+  assert.equal(fcCxSub.sid, cxSub);
+  assert.equal(fcCxSub.cwd, "/tmp/proj");
+  assert.equal(cxUsage.isSubagentSession(cxParent), false);
   assert.equal(cxUsage.parentSidOf(cxSub), cxParent);
   assert.equal(cxUsage.isSubagentSession(cxSub), true);
   cxUsage.archived.add(cxParent);
   assert.equal(cxUsage.isArchived(cxSub), true);
   cxUsage.archived.delete(cxParent);
   assert.equal(cxUsage.isArchived(cxSub), false);
+});
+
+test("unverified historical usage cannot create, update or archive journal tasks before replay", async () => {
+  const sid = "55555555-2222-3333-4444-555555555555";
+  const day = dayKeyToday({});
+  const row = { sid, agent: "codex", min: 3, segs: [[20, 23]], text: "old" };
+  const p = makeVaultPlugin({ summaryByDay: { [day]: { list: [row] } }, archived: [sid] });
+  const auto = new AutoLog(p);
+  p.usage.pendingReplaySids = new Set([sid]);
+  p.app.vault.getAbstractFileByPath = () => ({ path: "today.md", extension: "md" });
+  p._store["today.md"] = "- TODO hand";
+  auto.ask = async () => assert.fail("unverified session sent to model");
+  assert.equal((await auto.run()).error, "");
+  assert.equal(p._store["today.md"], "- TODO hand");
+  const text = "- DOING 🤖 **old** ^codex-old";
+  p.settings.autoLogState = { [day]: { [sid]: { key: "**old**", label: "**old**", agent: "codex", blockId: "codex-old", status: "doing" } } };
+  const sync = new JournalSync(p);
+  assert.equal(sync.keywords(text), text);
+  p.usage.pendingReplaySids.clear();
+  assert.match(sync.keywords(text), /- DONE/);
+
+  // Shared task with verified sibling + pending sibling must defer archive and shared clock rewrite
+  const sidOk = "66666666-2222-3333-4444-555555555555";
+  const rowOk = { sid: sidOk, agent: "codex", min: 5, segs: [[30, 35]], out: 40, fresh: 10, text: "ok" };
+  const pShared = makeVaultPlugin({
+    meta: { [sidOk]: { sid: sidOk, agent: "codex", state: "wait", lastAt: Date.now(), out: 40, fresh: 10 } },
+    summaryByDay: { [day]: { list: [rowOk, row] } },
+    archived: [sid],
+  });
+  pShared.usage.archivedSids = () => new Set(pShared.usage.archived);
+  pShared.usage.pendingReplaySids = new Set([sid]);
+  const autoShared = new AutoLog(pShared);
+  assert.equal(autoShared.archived().has(sid), false, "collectArchivedSids fast path excludes pending sibling");
+  pShared.settings.autoLogState = {
+    [day]: {
+      [sidOk]: { key: "**shared**", label: "**shared**", agent: "codex", blockId: "codex-shared", status: "doing" },
+      [sid]: { key: "**shared**", label: "**shared**", agent: "codex", blockId: "codex-shared", status: "doing" },
+    },
+  };
+  pShared.usage.archived.add(sidOk);
+  assert.equal(autoShared.allArchived(pShared.settings.autoLogState[day], sidOk, pShared.settings.autoLogState[day][sidOk], autoShared.archived()), false);
+
+  pShared.usage.archived.delete(sidOk);
+  const sharedNote = [
+    "- DOING **shared** ^codex-shared",
+    `\t- 🔗 [Codex](codex://threads/${sidOk})`,
+    `\t- 🔗 [Codex](codex://threads/${sid})`,
+  ].join("\n");
+  const syncShared = new JournalSync(pShared);
+  assert.equal(syncShared.keywords(sharedNote, null, { noteDay: day }), sharedNote, "shared task defers status and clock while sibling is pending");
+  pShared.usage.pendingReplaySids.clear();
+  pShared.usage.meta.set(sid, { sid, agent: "codex", state: "wait", lastAt: Date.now() - 1000, out: 10, fresh: 5 });
+  const afterClear = syncShared.keywords(sharedNote, null, { noteDay: day });
+  assert.match(afterClear, /^- TOREVIEW .*?\*\*shared\*\*/m);
+  assert.match(afterClear, /⏱ 00:20–00:35 · 共 8m/);
 });
