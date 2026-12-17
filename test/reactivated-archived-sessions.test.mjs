@@ -1184,4 +1184,39 @@ test("unverified historical usage cannot create, update or archive journal tasks
   assert.equal(sync.keywords(text), text);
   p.usage.pendingReplaySids.clear();
   assert.match(sync.keywords(text), /- DONE/);
+
+  // Shared task with verified sibling + pending sibling must defer archive and shared clock rewrite
+  const sidOk = "66666666-2222-3333-4444-555555555555";
+  const rowOk = { sid: sidOk, agent: "codex", min: 5, segs: [[30, 35]], out: 40, fresh: 10, text: "ok" };
+  const pShared = makeVaultPlugin({
+    meta: { [sidOk]: { sid: sidOk, agent: "codex", state: "wait", lastAt: Date.now(), out: 40, fresh: 10 } },
+    summaryByDay: { [day]: { list: [rowOk, row] } },
+    archived: [sid],
+  });
+  pShared.usage.archivedSids = () => new Set(pShared.usage.archived);
+  pShared.usage.pendingReplaySids = new Set([sid]);
+  const autoShared = new AutoLog(pShared);
+  assert.equal(autoShared.archived().has(sid), false, "collectArchivedSids fast path excludes pending sibling");
+  pShared.settings.autoLogState = {
+    [day]: {
+      [sidOk]: { key: "**shared**", label: "**shared**", agent: "codex", blockId: "codex-shared", status: "doing" },
+      [sid]: { key: "**shared**", label: "**shared**", agent: "codex", blockId: "codex-shared", status: "doing" },
+    },
+  };
+  pShared.usage.archived.add(sidOk);
+  assert.equal(autoShared.allArchived(pShared.settings.autoLogState[day], sidOk, pShared.settings.autoLogState[day][sidOk], autoShared.archived()), false);
+
+  pShared.usage.archived.delete(sidOk);
+  const sharedNote = [
+    "- DOING **shared** ^codex-shared",
+    `\t- 🔗 [Codex](codex://threads/${sidOk})`,
+    `\t- 🔗 [Codex](codex://threads/${sid})`,
+  ].join("\n");
+  const syncShared = new JournalSync(pShared);
+  assert.equal(syncShared.keywords(sharedNote, null, { noteDay: day }), sharedNote, "shared task defers status and clock while sibling is pending");
+  pShared.usage.pendingReplaySids.clear();
+  pShared.usage.meta.set(sid, { sid, agent: "codex", state: "wait", lastAt: Date.now() - 1000, out: 10, fresh: 5 });
+  const afterClear = syncShared.keywords(sharedNote, null, { noteDay: day });
+  assert.match(afterClear, /^- TOREVIEW .*?\*\*shared\*\*/m);
+  assert.match(afterClear, /⏱ 00:20–00:35 · 共 8m/);
 });

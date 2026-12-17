@@ -557,6 +557,9 @@ export class AgentUsage {
           if (!fc && st.mtimeMs < this.historyFloor(agent)) continue;
           const replay = fc?.pendingReplay;
           if (!replay && fc && st.size === fc.size && st.mtimeMs === fc.mtime) continue;
+          const priorMeta = replay ? new Map([...this.meta].map(([k, v]) => [k, { ...v }])) : null;
+          const priorSubs = replay ? new Set(this.subagentSids) : null;
+          const priorSides = replay ? new Set(this.sideQuestionSids) : null;
           if (replay) this.files.delete(p);
           let readComplete = false;
           try {
@@ -574,8 +577,14 @@ export class AgentUsage {
           } finally {
             if (replay) {
               const next = this.files.get(p);
-              if (!readComplete || !next?.codexHeader || !next.days.size) this.files.set(p, fc);
-              else for (const key of fc.days.keys()) touched.add(key);
+              if (!readComplete || !next?.codexHeader || !next.days.size) {
+                this.files.set(p, fc);
+                this.meta = priorMeta;
+                this.subagentSids = priorSubs;
+                this.sideQuestionSids = priorSides;
+              } else {
+                for (const key of fc.days.keys()) touched.add(key);
+              }
             }
           }
           await new Promise((r) => setImmediate(r));

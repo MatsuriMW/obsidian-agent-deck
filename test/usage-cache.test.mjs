@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import { AgentUsage, USAGE_CACHE_VERSION } from '../src/readers.js';
+import { applyScanDelta } from '../src/scan-worker-client.js';
 import { UsageStore } from '../src/usage-store.js';
 import { compactSettledUsage, packFile, unpackFile } from '../src/usage-cache.js';
 
@@ -458,4 +460,84 @@ test("Codex cache upgrade retains missing usage until the source returns exactly
     assert.equal(u.meta.has("two"), restored);
     await u.saveCache(cache);
   }
+});
+
+test("rejected Codex replay rolls back partial metadata and accepts retry without double-counting tokens", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-replay-rollback-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, "cache.gz");
+  const target = path.join(dir, "two.jsonl");
+  const tokLine = (out) => codexLine("event_msg", {
+    type: "token_count",
+    info: { total_token_usage: { input_tokens: 5, cached_input_tokens: 0, output_tokens: out } },
+  });
+  const seed = codexUsage();
+  fs.writeFileSync(target, codexHead("two") + codexEvent("initial") + tokLine(10));
+  await seed.readJsonl(target, "codex", fs.statSync(target), new Set());
+  await seed.saveCache(cache);
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(cache)));
+  old.v = 45;
+  fs.writeFileSync(cache, zlib.gzipSync(JSON.stringify(old)));
+
+  // Headerless partial file with a JSON null line must stay pending and contribute zero meta tokens
+  fs.writeFileSync(target, codexEvent("no header yet") + tokLine(10) + "null\n");
+  const u = codexUsage();
+  assert.ok(await u.loadCache(cache));
+  u.roots = () => [[dir, "codex"]];
+  await u.scan({ agent: "codex" });
+  assert.equal(u.pendingReplaySids.has("two"), true);
+  assert.equal(u.meta.has("two"), false);
+
+  // Restoring valid header + tokens must count tokens once (10, not 20)
+  fs.writeFileSync(target, codexHead("two") + codexEvent("restored") + tokLine(10));
+  await u.scan({ agent: "codex" });
+  assert.equal(u.pendingReplaySids.has("two"), false);
+  assert.equal(u.meta.get("two")?.out, 10);
+});
+
+test("cold non-forced scan worker without SQLite preserves pending replay protection", async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ad-cold-worker-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const codexDir = path.join(home, ".codex", "sessions");
+  fs.mkdirSync(codexDir, { recursive: true });
+  const target = path.join(codexDir, "rollout-pending.jsonl");
+  const cache = path.join(home, "cache.gz");
+
+  const seed = codexUsage();
+  fs.writeFileSync(target, codexHead("pend-1") + codexEvent("before upgrade"));
+  await seed.readJsonl(target, "codex", fs.statSync(target), new Set());
+  await seed.saveCache(cache);
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(cache)));
+  old.v = 45;
+  fs.writeFileSync(cache, zlib.gzipSync(JSON.stringify(old)));
+
+  fs.writeFileSync(target, codexEvent("headerless dialogue"));
+  const main = codexUsage();
+  assert.ok(await main.loadCache(cache));
+  assert.equal(main.pendingReplaySids.has("pend-1"), true);
+
+  const worker = new Worker(new URL("../src/scan-worker.js", import.meta.url), {
+    env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, ".codex") },
+  });
+  t.after(() => worker.terminate());
+  const res = await new Promise((resolve, reject) => {
+    worker.once("error", reject);
+    worker.on("message", (m) => { if (m?.id === 1 && !m.progress) resolve(m); });
+    worker.postMessage({
+      id: 1,
+      type: "scan",
+      payload: {
+        cfg: { dayCutoff: 0 },
+        settings: { agents: { codex: true }, primaryAgents: ["codex"] },
+        historyAgents: ["codex"],
+        scanOpts: { since: 0, agent: "codex", force: false },
+        dbPath: "",
+        pendingFiles: [...main.files].filter(([, f]) => f?.pendingReplay),
+      },
+    });
+  });
+  assert.equal(res.ok, true);
+  applyScanDelta(main, res.delta);
+  assert.equal(main.pendingReplaySids.has("pend-1"), true);
+  assert.equal(main.meta.has("pend-1"), false);
 });

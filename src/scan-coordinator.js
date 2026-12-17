@@ -239,7 +239,9 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           },
           dbPath: resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.() ? resolveKernelContext(plugin).tracking.localStateDb.dbPath : "",
           cutoffChanged,
-          ...(fullScan && force && trackingUsage.pendingReplaySids?.size ? { pendingFiles: [...trackingUsage.files] } : {}),
+          ...(((fullScan && force) || !scanWorker.isWarm) && trackingUsage.pendingReplaySids?.size
+            ? { pendingFiles: [...trackingUsage.files].filter(([, f]) => f?.pendingReplay) }
+            : {}),
           ...(canSeedWorkerStamps ? {
             seedFileStamps: [...trackingUsage._sqliteFileStamps],
             seedMetaStamps: [...(trackingUsage._sqliteMetaJson || [])],

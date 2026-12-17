@@ -212,7 +212,7 @@ export class JournalSync {
         }
       }
     }
-    if (!sids.size) return false;
+    if (!sids.size || [...sids].some((sid) => this.usage?.pendingReplaySids?.has(sid))) return false;
     const info = this.segmentsForTask([...sids]);
     if (!info?.segs?.length) return false;
     return J.upsertClockLine(lines, ownerLine, info.segs, info.who, (info.out || 0) + (info.fresh || 0));
@@ -639,7 +639,7 @@ export class JournalSync {
       const k = J.parseLink(ls[at]);
       if (!k || this.usage.pendingReplaySids?.has(k.sid)) continue;
       const n = owner[at];
-      if (n < 0) continue;
+      if (n < 0 || (linksByOwner.get(n) || []).some((e) => this.usage.pendingReplaySids?.has(e.sid))) continue;
       if (primaryLinkByOwner.has(n) && primaryLinkByOwner.get(n) !== at) continue;
       const cur = J.kwLine(ls[n]);
       if (!cur || J.isManualTask(this.cfg, ls[n])) continue;

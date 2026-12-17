@@ -441,6 +441,7 @@ export function ingestCodexLine(ctx, line, fc, touched) {
   const usage = ctx.usage;
   let d;
   try { d = JSON.parse(line); } catch { return; }
+  if (!d || typeof d !== "object") return;
   const p = d.payload || {};
   if (d.type === "session_meta") {
     // Spawned rollouts may replay ancestor headers. Keep the first explicit

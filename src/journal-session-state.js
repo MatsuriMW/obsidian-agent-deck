@@ -96,14 +96,21 @@ export function isSessionArchived(usage, cfg, sid) {
 
 export function collectArchivedSids(usage, cfg) {
   if (cfg?.autoLogArchiveDone === false) return new Set();
-  if (typeof usage?.archivedSids === "function") return usage.archivedSids();
+  const pending = usage?.pendingReplaySids;
+  if (typeof usage?.archivedSids === "function") {
+    const raw = usage.archivedSids();
+    if (!pending?.size) return raw;
+    const filtered = new Set();
+    for (const sid of raw) if (!pending.has(sid)) filtered.add(sid);
+    return filtered;
+  }
   const out = new Set();
-  for (const sid of usage?.archivedClaude || []) out.add(sid);
-  for (const sid of usage?.archived || []) out.add(sid);
-  for (const [sid, m] of usage?.meta || []) if (m?.archived) out.add(sid);
+  for (const sid of usage?.archivedClaude || []) if (!pending?.has(sid)) out.add(sid);
+  for (const sid of usage?.archived || []) if (!pending?.has(sid)) out.add(sid);
+  for (const [sid, m] of usage?.meta || []) if (m?.archived && !pending?.has(sid)) out.add(sid);
   if (typeof usage?.isArchived === "function" && out.size) {
-    for (const sid of usage?.meta?.keys?.() || []) if (!out.has(sid) && usage.isArchived(sid)) out.add(sid);
-    for (const sid of usage?.subagentSids || []) if (!out.has(sid) && usage.isArchived(sid)) out.add(sid);
+    for (const sid of usage?.meta?.keys?.() || []) if (!out.has(sid) && !pending?.has(sid) && usage.isArchived(sid)) out.add(sid);
+    for (const sid of usage?.subagentSids || []) if (!out.has(sid) && !pending?.has(sid) && usage.isArchived(sid)) out.add(sid);
   }
   return out;
 }
