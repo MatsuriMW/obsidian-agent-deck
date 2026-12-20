@@ -141,3 +141,28 @@ function fixture() {
 
 console.log('PASS archive: path rules, prepend/append, dated sections, dedupe, conflict, source preservation and single-copy retries');
 });
+
+test("归档不改变其他日期的同名任务，同块号也不能跨文件推断", async () => {
+  const source = '- DONE 🤖 **核对** ^ad-fin\n  - 💬 成果';
+  const file = { path: '日记/2026_12_06.md', basename: '2026_12_06', text: source };
+  const first = { key: '**核对**', blockId: 'ad-fin', status: 'done' };
+  const other = { ...first, status: 'doing', blockId: 'ad-other' };
+  const reused = { ...other, blockId: 'ad-fin' };
+  const state = { '2026_12_06': { a: first, d: { ...other } }, '2026_12_07': { a: { ...other }, b: other, c: reused } };
+  const untouched = structuredClone(state['2026_12_07']);
+  const p = { settings: { autoLogState: state }, app: { vault: {
+    getAbstractFileByPath: () => null, create: async (path, text) => ({ path, text }),
+  } }, autoLog: { journalPath: day => `日记/${day}.md`, write: async (f, before, after) => { f.text = after; return true; } } };
+  await archiveCompletedTo(p, file, source, planJournal(source), { path: 'done.md' });
+  assert.equal(first.archivedOut, true);
+  assert.equal(state["2026_12_06"].d.status, "doing");
+  assert.deepEqual(state['2026_12_07'], untouched);
+});
+
+test("归档同日手写说明与代码保持原样，追加重试幂等", () => {
+  const manual = ['手写说明  ', '', '```md', '- DONE 样例 ^ad-sample', '', '', '', '保留空行', '```', '', '结束'].join('\r\n');
+  const options = { date: '2026-12-06', blocks: ['- DONE 任务 ^ad-new'], turns: new Map([['ad-new', 3]]) };
+  const out = mergeArchive('# 归档\r\n\r\n## 2026-12-06\r\n\r\n' + manual + '\r\n', options);
+  assert.ok(out.includes(manual), out);
+  assert.equal(mergeArchive(out, options), out);
+});

@@ -1185,7 +1185,7 @@ test("unverified historical usage cannot create, update or archive journal tasks
   p.usage.pendingReplaySids.clear();
   assert.match(sync.keywords(text), /- DONE/);
 
-  // Shared task with verified sibling + pending sibling must defer archive and shared clock rewrite
+  // Only verified sessions contribute status and time. Archiving waits for all siblings.
   const sidOk = "66666666-2222-3333-4444-555555555555";
   const rowOk = { sid: sidOk, agent: "codex", min: 5, segs: [[30, 35]], out: 40, fresh: 10, text: "ok" };
   const pShared = makeVaultPlugin({
@@ -1213,10 +1213,237 @@ test("unverified historical usage cannot create, update or archive journal tasks
     `\t- 🔗 [Codex](codex://threads/${sid})`,
   ].join("\n");
   const syncShared = new JournalSync(pShared);
-  assert.equal(syncShared.keywords(sharedNote, null, { noteDay: day }), sharedNote, "shared task defers status and clock while sibling is pending");
+  const notes = [sharedNote, sharedNote.split("\n")[0], sharedNote.split("\n").slice(0, 2).join("\n")];
+  const syncNote = note => syncShared.keywords(note, null, { noteDay: day });
+  const partial = notes.map(syncNote);
+  for (const note of partial) {
+    assert.match(note, /^- TOREVIEW .*?\*\*shared\*\*/m);
+    assert.match(note, /⏱ 00:30–00:35 · 共 5m/);
+  }
+  pShared.usage.archived.add(sidOk);
+  for (const note of partial) assert.doesNotMatch(syncNote(note), /- DONE/);
+  pShared.usage.archived.delete(sidOk);
   pShared.usage.pendingReplaySids.clear();
+  pShared.usage.archived.delete(sid);
   pShared.usage.meta.set(sid, { sid, agent: "codex", state: "wait", lastAt: Date.now() - 1000, out: 10, fresh: 5 });
-  const afterClear = syncShared.keywords(sharedNote, null, { noteDay: day });
-  assert.match(afterClear, /^- TOREVIEW .*?\*\*shared\*\*/m);
-  assert.match(afterClear, /⏱ 00:20–00:35 · 共 8m/);
+  for (const note of partial) {
+    const afterClear = syncNote(note);
+    assert.match(afterClear, /⏱ 00:20–00:35 · 共 8m/);
+    assert.equal(syncNote(afterClear), afterClear);
+  }
+  pShared.usage.archived.add(sidOk);
+  pShared.usage.archived.add(sid);
+  assert.match(syncNote(sharedNote), /^- DONE/m);
+});
+
+for (const links of [0, 1, 2]) test(`共享会话重新待核验时重算计时，恢复后只合并一次（${links} 条链接）`, () => {
+  const day = dayKeyToday({});
+  const rows = ["11111111-2222-4333-8444-555555555555", "66666666-2222-4333-8444-555555555555"]
+    .map((sid, i) => ({ sid, agent: "codex", state: "wait", segs: [i ? [10, 13] : [30, 35]] }));
+  const [a, b] = rows.map(row => row.sid);
+  const rec = { key: "**shared**", blockId: "ad-shared", agent: "codex", status: "doing" };
+  const p = makeVaultPlugin({
+    meta: { [a]: rows[0], [b]: rows[1] }, summaryByDay: { [day]: { list: rows } },
+    cfg: { autoLogState: { [day]: { [a]: { ...rec }, [b]: { ...rec } } } },
+  });
+  const sync = new JournalSync(p);
+  const update = text => sync.keywords(text, null, { noteDay: day });
+  const note = ["- DOING 🤖 **shared** ^ad-shared", ...rows.slice(0, links).map(r => `\t- 🔗 [Codex](codex://threads/${r.sid})`)].join("\n");
+  const full = update(note);
+  assert.match(full, /共 8m/);
+  p.usage.archived.add(a);
+  p.usage.pendingReplaySids = new Set([b]);
+  p.usage.meta.delete(b);
+  const partial = update(full);
+  assert.match(partial, /^- TOREVIEW/);
+  assert.match(partial, /共 5m/);
+  assert.equal(update(partial), partial);
+  p.usage.pendingReplaySids.add(a);
+  assert.equal(update(partial), partial);
+  p.usage.pendingReplaySids.clear();
+  p.usage.meta.set(b, rows[1]);
+  const restored = update(partial);
+  assert.match(restored, /共 8m/);
+  assert.equal(restored.split("⏱").length, 2);
+  assert.equal(update(restored), restored);
+  if (links === 1) {
+    p.usage.archived = new Set([b]);
+    assert.match(update(restored), /共 8m/, "仅自动记录中的已归档会话也贡献计时");
+  }
+  p.settings.recordRules = { showTimeRange: true };
+  p.usage.archived = new Set([a]);
+  p.usage.pendingReplaySids.add(b);
+  assert.equal(update(note), note, "行首时间模式下不为 DOING 新增计时子行");
+});
+
+test("关闭笔记在待核验期间缺失元数据，恢复相同元数据后仍自动同步", async () => {
+  const sid = "11111111-2222-4333-8444-555555555555", file = "Notes/closed.md";
+  const note = `- DOING 任务 ^ad-closed\n\t- 🔗 [Codex](codex://threads/${sid})`;
+  const meta = { sid, agent: "codex", state: "wait", lastAt: Date.now() };
+  const p = makeVaultPlugin({ files: { [file]: note }, meta: { [sid]: meta },
+    cfg: { taskBindings: { [sid]: { sid, path: file, blockId: "ad-closed" } } } });
+  const sync = new JournalSync(p);
+  const run = async () => assert.equal((await sync.syncNotes()).error, undefined);
+  await run();
+  assert.match(p._store[file], /^- TOREVIEW/);
+  p.usage.pendingReplaySids = new Set([sid]);
+  p.usage.meta.delete(sid);
+  p._store[file] = note;
+  await run();
+  assert.equal(p._store[file], note);
+  p.usage.pendingReplaySids.clear();
+  p.usage.meta.set(sid, meta);
+  await run();
+  assert.match(p._store[file], /^- TOREVIEW/);
+});
+
+test("共享任务同步跳过代码围栏，围栏外同一会话仍更新状态、结论和计时", async () => {
+  const sid = "11111111-2222-4333-8444-555555555555", pending = "66666666-2222-4333-8444-555555555555";
+  const file = "Notes/shared.md", day = dayKeyToday({});
+  const links = [sid, pending].map(id => `\t- 🔗 [Codex](codex://threads/${id})`).join("\n");
+  const example = ["```md", "- DOING 🤖 **示例** ^ad-example", links, "```"].join("\n");
+  const row = { sid, agent: "codex", min: 5, segs: [[30, 35]] };
+  const p = makeVaultPlugin({
+    files: { [file]: `${example}\n- DOING 🤖 **正文** ^ad-live\n${links}` },
+    cfg: { taskBindings: { [sid]: { sid, path: file, blockId: "ad-live" } } },
+    meta: { [sid]: { ...row, state: "wait", lastText: "同步结果", lastAt: Date.now() } },
+    summaryByDay: { [day]: { list: [row] } },
+  });
+  p.usage.pendingReplaySids = new Set([pending]);
+  const sync = new JournalSync(p);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await sync.syncNotes({ force: true })).error, undefined);
+    assert.equal(p._store[file].slice(0, example.length), example);
+    const body = p._store[file].slice(example.length + 1);
+    assert.match(body, /^- TOREVIEW/);
+    assert.match(body, /同步结果/);
+    assert.match(body, /共 5m/);
+    assert.equal(body.split("⏱").length, 2);
+  }
+});
+
+test("同笔记同块绑定的待核验会话阻止归档，其他笔记同块号不干扰", async () => {
+  const file = "Notes/shared.md", sid = "11111111-2222-4333-8444-555555555555";
+  const blockId = "ad-shared", note = `- DOING 🤖 主任务 ^${blockId}\n\t- 🔗 [Codex](codex://threads/${sid})`;
+  const p = makeVaultPlugin({ files: { [file]: note }, archived: [sid, "retry"],
+    meta: { [sid]: { agent: "codex", state: "wait" } },
+    cfg: { taskBindings: {
+      [sid]: { sid, path: file, blockId },
+      retry: { sid: "retry", path: file, blockId },
+      other: { sid: "other", path: "Notes/other.md", blockId },
+    } },
+  });
+  const sync = new JournalSync(p);
+  p.usage.pendingReplaySids = new Set(["retry", "other"]);
+  assert.equal((await sync.syncNotes()).error, undefined);
+  assert.equal(p._store[file], note);
+  p.usage.pendingReplaySids.delete("retry");
+  p.usage.meta.set("retry", { agent: "codex", state: "wait" });
+  assert.equal((await sync.syncNotes()).error, undefined);
+  assert.match(p._store[file], /^- DONE/);
+});
+
+test("归档通过 AutoLog 写已有文件时，不给整篇套用日记清理规则", async () => {
+  const journal = "日记/2026-12-06.md";
+  const archive = "done.md";
+  const original = "# 归档\r\n\r\n## 2026-12-06\r\n\r\n- DONE 旧任务 ^ad-old\r\n\r\n\r\n手写说明  \r\n";
+  const source = "- DONE 🤖 本次任务 ^ad-this";
+  const p = makeVaultPlugin({ files: { [journal]: source, [archive]: original } });
+  p.autoLog = new AutoLog(p);
+  await archiveCompletedTo(p, p.app.vault.getAbstractFileByPath(journal), source, planJournal(source), { path: archive });
+  assert.ok(p._store[archive].startsWith(original), p._store[archive]);
+  assert.match(p._store[archive], /本次任务/);
+  assert.doesNotMatch(p._store[archive], /\^ad-this/);
+});
+
+test("同组会话回放失败时禁止建档和超时归档，核验后历史任务只合并一次", async () => {
+  const today = dayKeyToday({}), past = dayKey(Date.now() - 2 * 86400000);
+  const file = `日记/${past}.md`, current = `日记/${today}.md`;
+  const note = "- DOING 🤖 **shared** ^ad-shared\n\t- 手写内容 [[保留]]";
+  const list = [
+    { sid: "ready", agent: "grokbot", min: 5, segs: [[20, 25]], title: "ready" },
+    { sid: "retry", agent: "codex", min: 3, segs: [[24, 27]], title: "retry" },
+  ];
+  const p = makeVaultPlugin({
+    files: { [file]: note, [current]: "- TODO hand" },
+    meta: Object.fromEntries(list.map(x => [x.sid, { ...x, state: "wait" }])),
+    summaryByDay: { [past]: { list }, [today]: { list: [list[1]] } },
+    cfg: { dayCutoff: 0, autoLog: true },
+  });
+  const auto = new AutoLog(p), sync = new JournalSync(p);
+  p.usage.pendingReplaySids = new Set(["retry"]);
+  auto.ask = async () => assert.fail("待核验会话不得建档");
+  assert.equal((await auto.run()).error, "");
+  assert.equal(p._store[current], "- TODO hand");
+  p.settings.autoLogState = { [past]: Object.fromEntries(list.map(x => [x.sid, {
+    key: "**shared**", label: "**shared**", status: "doing", agent: x.agent, blockId: "ad-shared",
+  }])) };
+  const update = text => sync.keywords(text, null, { noteDay: past });
+  const partial = update(note);
+  assert.match(partial, /TOREVIEW/);
+  assert.match(partial, /共 5m/);
+  p._store[file] = partial;
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await auto.archivePast(auto.archived(), today), [], "同块待核验阻止空闲超时");
+    assert.equal(p._store[file], partial);
+  }
+  p.usage.pendingReplaySids.clear();
+  p.usage.archived = new Set(["ready", "retry"]);
+  p.settings.taskBindings = { bound: { sid: "bound", path: file, blockId: "ad-shared" } };
+  p.usage.pendingReplaySids.add("bound");
+  assert.deepEqual(await auto.archivePast(auto.archived(), today), [], "同块仅绑定的会话也阻止历史归档");
+  assert.equal(p._store[file], partial);
+  p.settings.taskBindings.bound.path = current;
+  assert.deepEqual(await auto.archivePast(auto.archived(), today), ["**shared**"]);
+  const done = p._store[file];
+  assert.match(done, /^- DONE/);
+  assert.match(done, /手写内容 \[\[保留\]\]/);
+  assert.match(done, /共 7m/);
+  assert.equal(done.split("⏱").length, 2);
+  assert.deepEqual(await auto.archivePast(auto.archived(), today), []);
+  assert.equal(p._store[file], done);
+});
+
+test("核验状态在模型等待中变化时取消自动建档，恢复时关闭笔记也能重新同步", async () => {
+  const day = dayKeyToday({}), file = `日记/${day}.md`;
+  const row = { sid: "retry", agent: "codex", min: 3, segs: [[24, 27]], title: "retry" };
+  const p = makeVaultPlugin({ files: { [file]: "- TODO hand" }, meta: { retry: { ...row, state: "wait" } },
+    cfg: { dayCutoff: 0, autoLog: true }, summaryByDay: { [day]: { list: [row] } } });
+  p.usage.pendingReplaySids = new Set();
+  const auto = new AutoLog(p), sync = new JournalSync(p);
+  const signature = () => sync.closedNoteSignature(["retry"], new Map());
+  auto.ask = async () => {
+    p.usage.pendingReplaySids.add("retry");
+    return new Map([["retry", { label: "重试会话", slug: "retry" }]]);
+  };
+  assert.equal((await auto.run()).error, "");
+  assert.equal(p._store[file], "- TODO hand");
+  const pending = signature();
+  p.usage.pendingReplaySids.clear();
+  assert.notEqual(signature(), pending);
+  auto.ask = async () => new Map([["retry", { label: "重试会话", slug: "retry" }]]);
+  for (let i = 0; i < 2; i++) assert.equal((await auto.run()).error, "");
+  assert.equal(p._store[file].split("重试会话").length, 2);
+});
+
+test("当天自动记录不能从旧的合并计时带回待核验时段", async () => {
+  const day = dayKeyToday({}), file = `日记/${day}.md`;
+  const list = [
+    { sid: "ready", agent: "codex", min: 5, segs: [[20, 25]] },
+    { sid: "retry", agent: "codex", min: 3, segs: [[24, 27]] },
+  ];
+  const rec = { key: "🤖 **shared**", label: "**shared**", blockId: "ad-shared", agent: "codex", status: "doing", asked: true };
+  const p = makeVaultPlugin({ files: { [file]: "- DOING 🤖 **shared** ^ad-shared" },
+    summaryByDay: { [day]: { list } }, cfg: { dayCutoff: 0,
+      workLog: { [day]: { [rec.key]: [[20, 27]] } },
+      autoLogState: { [day]: { ready: { ...rec }, retry: { ...rec } } },
+    } });
+  const auto = new AutoLog(p);
+  auto.nowMin = () => 600;
+  p.usage.pendingReplaySids = new Set(["retry"]);
+  assert.equal((await auto.run()).error, "");
+  assert.match(p._store[file], /共 5m/);
+  p.usage.pendingReplaySids.clear();
+  assert.equal((await auto.run()).error, "");
+  assert.match(p._store[file], /共 7m/);
 });

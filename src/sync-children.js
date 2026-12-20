@@ -10,8 +10,9 @@ import * as J from "./journal.js";
 import { detectEol, normalizeEol, splitLines } from "./platform.js";
 
 export function scanLinkOwnerKids(lines, sid) {
-  const at = lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
-  const n = at < 0 ? -1 : J.markOwner(lines, at);
+  const fenced = J.fencedLines(lines);
+  const at = lines.findIndex((l, i) => !fenced.has(i) && J.parseLink(l)?.sid === sid);
+  const n = at < 0 ? -1 : J.ownersOf(lines, fenced)[at];
   if (n < 0) return null;
   const base = J.width(lines[n]);
   const kidW = J.width(lines[at]);
@@ -20,7 +21,7 @@ export function scanLinkOwnerKids(lines, sid) {
   const end = J.subtreeLastLine(lines, n);
   const kids = [];
   for (let i = n + 1; i <= end; i++) {
-    if (J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
+    if (fenced.has(i) || J.width(lines[i]) !== kidW || !J.LIST_RE.test(lines[i])) continue;
     if (/^\s*[-*+]\s+(?:🔗|⏱|💬|(?:第\d+轮|Round\s+\d+)[：:]|🤖\s*(?:子代理|side chat))/.test(lines[i])) continue;
     kids.push(i);
   }

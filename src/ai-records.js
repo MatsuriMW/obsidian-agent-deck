@@ -614,6 +614,15 @@ export function trackedBlockIds(plugin) {
   return ids;
 }
 
+export function taskBindingMap(settings, filePath, out = new Map()) {
+  for (const [sid, rec] of Object.entries(settings?.taskBindings || {})) {
+    if (!rec?.blockId || (filePath && rec.path && rec.path !== filePath)) continue;
+    if (!out.has(rec.blockId)) out.set(rec.blockId, new Set());
+    out.get(rec.blockId).add(sid);
+  }
+  return out;
+}
+
 export function blockSessionMap(plugin, { filePath = "", excludeSkipped = false, includeUnboundBlock = false } = {}) {
   const out = new Map();
   const add = (id, sid) => {
@@ -627,7 +636,7 @@ export function blockSessionMap(plugin, { filePath = "", excludeSkipped = false,
       add(rec?.blockId, sid);
     }
   }
-  for (const [sid, rec] of Object.entries(plugin?.settings?.taskBindings || {})) add(rec?.blockId, sid);
+  taskBindingMap(plugin?.settings, filePath, out);
   for (const job of Object.values(plugin?.jobs || {})) {
     if (filePath && job?.path !== filePath) continue;
     add(job?.blockId, job?.sessionId);

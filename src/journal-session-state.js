@@ -4,6 +4,7 @@
 // 以及跨天续聊锚点补齐、跨天引用同步、项目笔记镜像同步与历史未完任务归档收口。
 
 import { serializeNote, updateNote } from "./note-updates.js";
+import { taskBindingMap } from "./ai-records.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
@@ -88,29 +89,78 @@ export function mergeOriginDaySession({
   return { segs: unionSegs(segs), out, fresh, agent };
 }
 
+// Replay failures stay pending in AgentUsage. Historical usage remains readable.
+export function canWriteSession(usage, sid) {
+  return Boolean(sid && !usage?.pendingReplaySids?.has(sid));
+}
+
+export function taskRecordSids(bucket, sid, rec) {
+  const ids = [sid];
+  if (rec.blockId) {
+    for (const [other, item] of Object.entries(bucket)) {
+      if (other !== sid && item?.blockId === rec.blockId && !item.skip && !item.gone) ids.push(other);
+    }
+  }
+  return ids;
+}
+
+export function linkedTaskSids(text, ownerLine) {
+  if (ownerLine == null || !text.includes("🔗")) return [];
+  const lines = text.split(/\r?\n/);
+  const ids = [];
+  const end = J.subtreeEnd(lines, ownerLine);
+  const owners = J.ownersOf(lines, J.fencedLines(lines));
+  for (let i = ownerLine + 1; i < end; i++) {
+    const link = J.parseLink(lines[i]);
+    if (link && owners[i] === ownerLine) ids.push(link.sid);
+  }
+  return ids;
+}
+
+export function canArchiveSessions(usage, sids, archived) {
+  return sids.every(sid => canWriteSession(usage, sid) && archived(sid));
+}
+
+export function taskSegments(usage, sids, segmentsFor) {
+  const unique = [...new Set((sids || []).filter(sid => canWriteSession(usage, sid)))];
+  if (!unique.length) return null;
+  const allSegs = [];
+  const whos = [];
+  let out = 0;
+  let fresh = 0;
+  for (const sid of unique) {
+    const info = segmentsFor(sid);
+    const metaAgent = usage?.meta?.get?.(sid)?.agent;
+    const agentId = info?.agent || metaAgent || "";
+    const short = agentName(agentId);
+    if (short && !whos.includes(short)) whos.push(short);
+    if (!info) continue;
+    if (Array.isArray(info.segs)) allSegs.push(...info.segs);
+    out += info.out || 0;
+    fresh += info.fresh || 0;
+  }
+  return { segs: unionSegs(allSegs), who: whos.join(" / "), out, fresh };
+}
+
 export function isSessionArchived(usage, cfg, sid) {
-  if (cfg?.autoLogArchiveDone === false || !sid || usage?.pendingReplaySids?.has(sid)) return false;
+  if (cfg?.autoLogArchiveDone === false || !canWriteSession(usage, sid)) return false;
   if (typeof usage?.isArchived === "function") return usage.isArchived(sid);
   return Boolean(usage?.archivedClaude?.has(sid) || usage?.archived?.has(sid) || usage?.meta?.get?.(sid)?.archived);
 }
 
 export function collectArchivedSids(usage, cfg) {
   if (cfg?.autoLogArchiveDone === false) return new Set();
-  const pending = usage?.pendingReplaySids;
   if (typeof usage?.archivedSids === "function") {
     const raw = usage.archivedSids();
-    if (!pending?.size) return raw;
-    const filtered = new Set();
-    for (const sid of raw) if (!pending.has(sid)) filtered.add(sid);
-    return filtered;
+    return usage.pendingReplaySids?.size ? new Set([...raw].filter(sid => canWriteSession(usage, sid))) : raw;
   }
   const out = new Set();
-  for (const sid of usage?.archivedClaude || []) if (!pending?.has(sid)) out.add(sid);
-  for (const sid of usage?.archived || []) if (!pending?.has(sid)) out.add(sid);
-  for (const [sid, m] of usage?.meta || []) if (m?.archived && !pending?.has(sid)) out.add(sid);
+  for (const sid of usage?.archivedClaude || []) if (canWriteSession(usage, sid)) out.add(sid);
+  for (const sid of usage?.archived || []) if (canWriteSession(usage, sid)) out.add(sid);
+  for (const [sid, m] of usage?.meta || []) if (m?.archived && canWriteSession(usage, sid)) out.add(sid);
   if (typeof usage?.isArchived === "function" && out.size) {
-    for (const sid of usage?.meta?.keys?.() || []) if (!out.has(sid) && !pending?.has(sid) && usage.isArchived(sid)) out.add(sid);
-    for (const sid of usage?.subagentSids || []) if (!out.has(sid) && !pending?.has(sid) && usage.isArchived(sid)) out.add(sid);
+    for (const sid of usage?.meta?.keys?.() || []) if (!out.has(sid) && canWriteSession(usage, sid) && usage.isArchived(sid)) out.add(sid);
+    for (const sid of usage?.subagentSids || []) if (!out.has(sid) && canWriteSession(usage, sid) && usage.isArchived(sid)) out.add(sid);
   }
   return out;
 }
@@ -152,7 +202,7 @@ export async function syncProjectNoteMirrors(autoLog, day, journalFile, { filter
   for (const [sid, rec] of Object.entries(st)) {
     const isJournalBound = Boolean(rec?.bound && !rec?.noteDispatch);
     if (!rec || (rec.skip && !isJournalBound) || rec.gone || !rec.blockId) continue;
-    if (usage.pendingReplaySids?.has(sid)) continue;
+    if (!canWriteSession(usage, sid)) continue;
     if (!filterProject && rec.projectMirrored) continue;
     if (autoLog.isSubagent(sid) || autoLog.isSideQuestion(sid)) continue;
     if (cfg.noteDispatchJournal !== true && cfg.noteDispatchSessions?.[sid]) continue;
@@ -247,7 +297,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
     const originFile = autoLog.journalFile(originDay);
     if (!originFile) continue;
     for (const xToday of crossList) {
-      if (!xToday?.segs?.length) continue;
+      if (!xToday?.segs?.length || !canWriteSession(usage, xToday.sid)) continue;
       const allowNoteDispatchBg = cfg.noteDispatchJournal === true && Boolean(cfg.noteDispatchSessions?.[xToday.sid]);
       if (!autoLog.agentOn(xToday.agent) || (background.has(xToday.sid) && !allowNoteDispatchBg)) continue;
       if (isDelegatedSession(usage, xToday.sid, xToday.agent)) continue;
@@ -277,7 +327,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
     for (const d of Object.keys(cfg.autoLogState || {}).sort()) {
       if (d === day) continue;
       for (const [sid, rec] of Object.entries(cfg.autoLogState[d] || {})) {
-        if (!rec || rec.skip || rec.gone || usage.pendingReplaySids?.has(sid)) continue;
+        if (!rec || rec.skip || rec.gone || !canWriteSession(usage, sid)) continue;
         const sh = J.shortSessionId(sid);
         if (!seenShorts.has(sh)) byShort.set(sh, { originDay: d, sid, rec });
       }
@@ -314,6 +364,7 @@ export async function syncCrossDayRefs(autoLog, day, file, crossByOrigin, todayS
     let text = base;
     const insertedTargets = [];
     for (const ref of refs) {
+      if (!canWriteSession(usage, ref.sid)) continue;
       if (!ref.existingOnly && (linked.has(ref.sid) || J.findSessionTask(text, ref.sid))) continue;
       const up = J.upsertCrossDayRef(text, ref.sid, ref.line, ref.existingOnly ? null : (tVal, blk) => autoLog.placeBlock(tVal, blk, file.path));
       if (up.changed) text = up.text;
@@ -370,18 +421,22 @@ export async function archivePastDays(autoLog, arch, today) {
       const lastMs = startOfDay(new Date(String(day).replace(/^(\d{4})\D(\d{2})\D(\d{2})$/, "$1-$2-$3") + "T12:00:00").getTime(), cfg) + lastMin * 60000;
       return (Date.now() - lastMs) >= grokDone * 60000;
     };
-    const hits = Object.entries(st).filter(([sid, r]) => !usage.pendingReplaySids?.has(sid) && r.key && !r.skip && !r.gone && r.status !== "done" && ((arch.has(sid) && autoLog.allArchived(st, sid, r, arch)) || grokIdleDone(sid, r)));
+    const hits = Object.entries(st).filter(([sid, r]) => r.key && !r.skip && !r.gone && r.status !== "done"
+      && canWriteSession(usage, sid) && (arch.has(sid) || grokIdleDone(sid, r)));
     if (!hits.length) continue;
     const base = await autoLog.read(file);
     const keepIds = autoLog.crossDayKeepIds(day);
     let text = base;
     const before = new Map(hits.map(([sid, rec]) => [sid, { ...rec }]));
+    const bindings = taskBindingMap(cfg, file.path);
     for (const [sid, rec] of hits) {
+      const byArchive = arch.has(sid);
+      if (!autoLog.allArchived(st, sid, rec, arch, !byArchive, bindings)) continue;
       const found = J.findTask(text, rec.key, rec.blockId || "", sid);
       if (!found) { rec.gone = true; continue; }
       if (J.isManualTaskState(cfg, text.split("\n")[found.line], rec.blockId)) continue;
-      if (!autoLog.linkedSessionsArchived(text, found.line, arch)) continue;
-      const byArchive = arch.has(sid) && autoLog.allArchived(st, sid, rec, arch);
+      const linked = linkedTaskSids(text, found.line);
+      if (!canArchiveSessions(usage, linked, id => arch.has(id))) continue;
       const meta = usage.meta.get(sid) || null;
       if (found.state === "done") {
         rec.status = found.state;
@@ -398,8 +453,10 @@ export async function archivePastDays(autoLog, arch, today) {
       const lastMin = x ? x.segs[x.segs.length - 1][1] : undefined;
       J.markRecordDone(rec, { archived: byArchive, doneAtMin: lastMin, meta, now: doneAt });
       J.markDoneCleanupPending(cfg, [rec.blockId, sid], doneAt);
-      text = autoLog.autoLine(text, rec, x || { sid, agent: rec.agent }, "done").text;
-      if (x) text = autoLog.autoClock(text, rec.key, x.segs, agentName(x.agent), (x.out || 0) + (x.fresh || 0), x.sid, rec.blockId || "", keepIds);
+      const ids = [...taskRecordSids(st, sid, rec), ...linked];
+      const info = taskSegments(usage, ids, id => id === sid ? x : resolvePastRow(id));
+      text = autoLog.autoLine(text, rec, { sid, agent: rec.agent, segs: info.segs }, "done").text;
+      if (info.segs.length) text = autoLog.autoClock(text, rec.key, info.segs, info.who, info.out + info.fresh, sid, rec.blockId || "", keepIds);
       out.push(rec.label);
     }
     if (text !== base) text = autoLog.applyConfiguredOrdering(text, file.path, { keepIds });
@@ -475,7 +532,7 @@ export function syncAutoTaskTitleLine(line, rec, sid, { usage, cfg, dayBucket = 
       remoteHost: meta?.remoteHost,
       agent: rec.agent || meta?.agent,
       title: resolvedTitle,
-    }))
+    }, usage?.clientProjectFolders?.()))
     : "";
 
   let strippedTitle = resolvedTitle;
@@ -582,7 +639,7 @@ export async function syncCrossDayClientTitles(plugin, { todayDay, todayFile, to
     if (originDay === todayDay) continue;
     const dayBucket = cfg.autoLogState[originDay] || {};
     for (const [sid, rec] of Object.entries(dayBucket)) {
-      if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label || usage.pendingReplaySids?.has(sid)) continue;
+      if (!rec || rec.skip || rec.gone || rec.created === false || !rec.label || !canWriteSession(usage, sid)) continue;
       const sh = J.shortSessionId(sid);
       if (!neededShorts.has(sh) || seenShorts.has(sh)) continue;
       seenShorts.add(sh);

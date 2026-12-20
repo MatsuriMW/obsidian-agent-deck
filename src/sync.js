@@ -11,14 +11,15 @@ import { updateNote } from "./note-updates.js";
 // 不进撤销记录；正在用输入法打字的那一下不写，等下一轮。
 
 import { isMarkdownView } from "./host-bridge.js";
+import { taskBindingMap } from "./ai-records.js";
 import { hasAgentCapability } from "./agent-registry.js";
-import { AGENTS, dayKey, dayKeyToday, dayMinute, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
+import { dayKey, dayKeyToday, dayMinute, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
+import { canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
 import {
   formatFinishedKidLines,
   resolveKidState,
@@ -40,6 +41,10 @@ function safeTopRule(text) {
 }
 
 const STATE_KW = J.STATE_KW;
+
+function shouldWriteClock(kw, showTimeRange) {
+  return !J.DONE_KWS.includes(kw) && (!showTimeRange || (kw !== "DOING" && kw !== "DELEGATED"));
+}
 
 export class JournalSync {
   constructor(plugin) {
@@ -175,24 +180,7 @@ export class JournalSync {
   }
 
   segmentsForTask(sids = [], originDay = "") {
-    const unique = [...new Set((sids || []).filter(Boolean))];
-    if (!unique.length) return null;
-    const allSegs = [];
-    const whos = [];
-    let out = 0;
-    let fresh = 0;
-    for (const sid of unique) {
-      const info = this.segmentsForSession(sid, originDay);
-      const metaAgent = this.usage?.meta?.get?.(sid)?.agent;
-      const agentId = info?.agent || metaAgent || "";
-      const short = (agentId && AGENTS[agentId]?.short) || agentId;
-      if (short && !whos.includes(short)) whos.push(short);
-      if (!info) continue;
-      if (Array.isArray(info.segs)) allSegs.push(...info.segs);
-      out += info.out || 0;
-      fresh += info.fresh || 0;
-    }
-    return { segs: unionSegs(allSegs), who: whos.join(" / "), out, fresh };
+    return taskSegments(this.usage, sids, sid => this.segmentsForSession(sid, originDay));
   }
 
   finalizeTaskClock(lines, ownerLine) {
@@ -212,8 +200,11 @@ export class JournalSync {
         }
       }
     }
-    if (!sids.size || [...sids].some((sid) => this.usage?.pendingReplaySids?.has(sid))) return false;
-    const info = this.segmentsForTask([...sids]);
+    return this.updateTaskClock(lines, ownerLine, [...sids]);
+  }
+
+  updateTaskClock(lines, ownerLine, sids, originDay) {
+    const info = this.segmentsForTask(sids, originDay);
     if (!info?.segs?.length) return false;
     return J.upsertClockLine(lines, ownerLine, info.segs, info.who, (info.out || 0) + (info.fresh || 0));
   }
@@ -285,6 +276,7 @@ export class JournalSync {
     return [...sids].sort().map((sid) => {
       const m = this.usage?.meta?.get?.(sid);
       const bg = bgBySid.get(sid);
+      if (!canWriteSession(this.usage, sid)) return `${sid}:pending`;
       if (!m && !bg) return "";
       const roundsLen = Array.isArray(m?.rounds) ? m.rounds.length : 0;
       const syncTitle = resolveJournalSyncTitle(this.usage, this.cfg, sid).title;
@@ -307,12 +299,12 @@ export class JournalSync {
     finally { this._running = null; }
   }
 
-  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null, now = Date.now(), noteDay = "" } = {}) {
+  transformNoteText(text, taskIds = new Map(), { isJournal = true, keepIds = null, now = Date.now(), noteDay = "", filePath = "" } = {}) {
     let next = text;
     this._reopenedInPass = false;
     this._stateDirtyInPass = false;
     if (this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
-    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds, { now, noteDay });
+    if (this.cfg.agentKw !== false) next = this.keywords(next, keepIds, { now, noteDay, filePath });
     const stateDirty = Boolean(this._reopenedInPass || this._stateDirtyInPass);
     if (this._reopenedInPass && this.cfg.resultBack !== false) next = this.results(next, taskIds, keepIds, { now });
     if (this.cfg.kidBlocks !== false) {
@@ -355,7 +347,7 @@ export class JournalSync {
         const text = cm.state.doc.toString();
         const taskIds = this.cfg.resultBack !== false ? await this.prepareTaskIds(text) : new Map();
         if (this.cfg.journalAutoWrite === false || this._stopped) return;
-        const res = this.transformNoteText(text, taskIds, { isJournal: view.file.path === todayPath, keepIds, noteDay: this.dayKeyForNotePath(view.file.path) });
+        const res = this.transformNoteText(text, taskIds, { filePath: view.file.path, isJournal: view.file.path === todayPath, keepIds, noteDay: this.dayKeyForNotePath(view.file.path) });
         if (res.stateDirty) stateDirty = true;
         if (res.next !== text && this.replace(view, text, res.next)) updated = true;
       }
@@ -365,7 +357,7 @@ export class JournalSync {
           ? await this.prepareTaskIds(todayText || (this.p.readNote ? await this.p.readNote(todayPath) : await this.p.app.vault.read(todayFile))) : new Map();
         await updateNote(this.p, todayPath, text => {
           if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-          const res = this.transformNoteText(text, taskIds, { isJournal: true, keepIds, noteDay: dayKeyToday(this.cfg) });
+          const res = this.transformNoteText(text, taskIds, { filePath: todayPath, isJournal: true, keepIds, noteDay: dayKeyToday(this.cfg) });
           if (res.stateDirty) stateDirty = true;
           if (res.next !== text) updated = true;
           return res.next;
@@ -404,7 +396,7 @@ export class JournalSync {
         try {
           await updateNote(this.p, notePath, (text) => {
             if (this.cfg.journalAutoWrite === false || this._stopped) return text;
-            const res = this.transformNoteText(text, taskIds, { isJournal: false, keepIds, noteDay: this.dayKeyForNotePath(notePath) });
+            const res = this.transformNoteText(text, taskIds, { filePath: notePath, isJournal: false, keepIds, noteDay: this.dayKeyForNotePath(notePath) });
             if (res.stateDirty) stateDirty = true;
             if (res.next !== text) updated = true;
             return res.next;
@@ -487,7 +479,7 @@ export class JournalSync {
     if (!this.p.taskBlockId) return ids;
     for (const raw of String(text || "").split(/\r?\n/)) {
       const link = J.parseLink(raw);
-      if (!link || this.usage.pendingReplaySids?.has(link.sid) || ids.has(link.sid)) continue;
+      if (!link || !canWriteSession(this.usage, link.sid) || ids.has(link.sid)) continue;
       const task = J.findTask(text, "", "", link.sid);
       if (!task || task.blockId || task.state === "done") continue;
       ids.set(link.sid, await this.p.taskBlockId(link.sid, link.agent, task.body.replace(/^🤖\s*/, "")));
@@ -497,10 +489,7 @@ export class JournalSync {
 
   results(text, taskIds = new Map(), keepIds = null, { now = Date.now() } = {}) {
     const targets = new Map(); // sid -> { blockId, key }
-    for (const line of String(text || "").split(/\r?\n/)) {
-      const k = J.parseLink(line);
-      if (k && !targets.has(k.sid)) targets.set(k.sid, { blockId: "", key: "" });
-    }
+    for (const sid of J.linkMap(text).keys()) targets.set(sid, { blockId: "", key: "" });
     const daySt = (this.cfg.autoLogState && this.cfg.autoLogState[dayKeyToday(this.cfg)]) || {};
     for (const [sid, rec] of Object.entries(daySt)) {
       if (!rec || rec.skip || rec.gone || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
@@ -516,7 +505,7 @@ export class JournalSync {
     let out = text;
     for (const [sid, info] of targets) {
       const m = this.usage.meta.get(sid);
-      if (!m || this.usage.pendingReplaySids?.has(sid)) continue;
+      if (!m || !canWriteSession(this.usage, sid)) continue;
       const background = backgroundJobs.get(sid);
       if (background) {
         if (["starting", "running", "needs-approval"].includes(background.state)) continue;
@@ -583,11 +572,12 @@ export class JournalSync {
   }
 
   // 关键词跟着会话走：只在 DOING 和中间态之间切，你改成别的就不碰
-  keywords(text, keepIds = null, { now = Date.now(), noteDay = "" } = {}) {
+  keywords(text, keepIds = null, { now = Date.now(), noteDay = "", filePath = "" } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     let ls = norm.split("\n");
-    const owner = J.ownersOf(ls);
+    const owner = J.ownersOf(ls, J.fencedLines(ls));
+    const bindings = taskBindingMap(this.cfg, filePath);
     const activeJobStates = new Set(["starting", "running", "needs-approval", "bound"]);
     const jobBySid = new Map();
     for (const j of Object.values(this.p?.jobs || {})) {
@@ -609,7 +599,9 @@ export class JournalSync {
     }
     let autoByLine;
     const primaryLinkByOwner = new Map();
-    for (const [ownerIdx, list] of linksByOwner.entries()) {
+    // Pending sessions still veto archive, but cannot supply a status or time.
+    for (const [ownerIdx, links] of linksByOwner.entries()) {
+      const list = links.filter(e => canWriteSession(this.usage, e.sid));
       if (list.length <= 1) {
         if (list[0]) primaryLinkByOwner.set(ownerIdx, list[0].line);
         continue;
@@ -635,15 +627,16 @@ export class JournalSync {
       const hit = this.daySegmentsForSession(sid, entryDay);
       return this.sessionTimeSpan(sid, p, lines, n, kw, hit?.segs);
     };
+    const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
     for (let at = ls.length - 1; at >= 0; at--) {
       const k = J.parseLink(ls[at]);
-      if (!k || this.usage.pendingReplaySids?.has(k.sid)) continue;
+      if (!k || !canWriteSession(this.usage, k.sid)) continue;
       const n = owner[at];
-      if (n < 0 || (linksByOwner.get(n) || []).some((e) => this.usage.pendingReplaySids?.has(e.sid))) continue;
-      if (primaryLinkByOwner.has(n) && primaryLinkByOwner.get(n) !== at) continue;
+      if (n < 0 || primaryLinkByOwner.get(n) !== at) continue;
       const cur = J.kwLine(ls[n]);
       if (!cur || J.isManualTask(this.cfg, ls[n])) continue;
       if (this.archived(k.sid)) {
+        if (J.DONE_KWS.includes(cur.kw)) continue;
         const sessions = [];
         let latestSid = k.sid, latestAt = at, bestTime = this.usage.meta.get(k.sid)?.lastAt || 0;
         for (let i = 0; i < ls.length; i++) {
@@ -656,8 +649,11 @@ export class JournalSync {
         }
         autoByLine ||= this.autoEntriesByLine(norm, norm.split("\n"));
         const autoEntries = autoByLine.get(n) || [];
-        if (!J.DONE_KWS.includes(cur.kw) && sessions.every(sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries)) {
+        if (canArchiveSessions(this.usage, sessions, sid => this.archived(sid)) && this.canArchiveAutoEntries(autoEntries, bindings.get(cur.blockId))) {
           ls = this.finish(ls.join("\n"), latestSid, latestAt, sessions, autoEntries, keepIds, { now, noteDay }).split("\n");
+        } else if (shouldWriteClock(cur.kw, showTimeRange)) {
+          const sids = [...sessions, ...autoEntries.map(e => e.sid)];
+          if (sids.some(sid => !canWriteSession(this.usage, sid))) this.updateTaskClock(ls, n, sids, noteDay);
         }
         continue;
       }
@@ -673,7 +669,6 @@ export class JournalSync {
       if (!want && !p.auto) continue;
       const kw = want || cur.kw || "DOING";
       const span = spanFor(k.sid, p, ls, n, kw);
-      const showTimeRange = resolveRecordRules(this.cfg).showTimeRange;
       let nextLine = J.formatSessionTaskLine(p, { ...span, kw, showTimeRange });
       if (canReopen) {
         const restored = J.ensureBlockId(nextLine, archRec.blockId || J.makeBlockId(k.sid, m?.agent || k.agent));
@@ -684,16 +679,13 @@ export class JournalSync {
         this._reopenedInPass = true;
       }
       if (nextLine !== ls[n]) ls[n] = nextLine;
-      if (!J.DONE_KWS.includes(kw) && (!showTimeRange || (kw !== "DOING" && kw !== "DELEGATED"))) {
+      if (shouldWriteClock(kw, showTimeRange)) {
         const taskSids = (linksByOwner.get(n) || []).map((e) => e.sid);
-        const info = this.segmentsForTask(taskSids.length ? taskSids : [k.sid], noteDay);
-        if (info?.segs?.length) {
-          J.upsertClockLine(ls, n, info.segs, info.who, (info.out || 0) + (info.fresh || 0));
-        }
+        this.updateTaskClock(ls, n, taskSids, noteDay);
       }
     }
     let out = ls.join("\n");
-    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor, { now, noteDay });
+    if (this.cfg.autoLogKw !== false) out = this.autoKeywords(out, spanFor, { now, noteDay, bindings });
     const cleaned = J.cleanCompletedIdentifiers(out, new Set(), keepIds, undefined, { deferIds: this.deferredCleanupIds(now) });
     return restoreEol(cleaned, eol);
   }
@@ -706,7 +698,7 @@ export class JournalSync {
     const inspectBucket = (dayBucket, isToday, bucketDay) => {
       if (!dayBucket || typeof dayBucket !== "object") return;
       for (const [sid, rec] of Object.entries(dayBucket)) {
-        if (!sid || this.usage.pendingReplaySids?.has(sid) || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
+        if (!sid || !rec || rec.skip || rec.gone || !rec.key || linked.has(sid) || this.usage?.isSubagentSession?.(sid) || this.usage?.isSideQuestionSession?.(sid)) continue;
         if (!isToday && !(rec.blockId && text.includes(`^${rec.blockId}`))) continue;
         const m = this.usage.meta.get(sid);
         const selfAgent = rec.agent || m?.agent || "";
@@ -730,12 +722,11 @@ export class JournalSync {
     return byLine;
   }
 
-  canArchiveAutoEntries(entries) {
-    return entries.every(({ archived, rec, dayBucket }) => archived && (!rec.blockId || (
-      !this.cfg.manualTaskStates?.[rec.blockId] && Object.entries(dayBucket).every(
-        ([sid, sibling]) => !sibling || sibling.skip || sibling.gone || sibling.blockId !== rec.blockId || this.archived(sid),
-      )
-    )));
+  canArchiveAutoEntries(entries, boundSids = []) {
+    if (!canArchiveSessions(this.usage, [...boundSids], sid => this.archived(sid))) return false;
+    return entries.every(({ sid, rec, dayBucket }) =>
+      !(rec.blockId && this.cfg.manualTaskStates?.[rec.blockId])
+      && canArchiveSessions(this.usage, taskRecordSids(dayBucket, sid, rec), id => this.archived(id)));
   }
 
   markAutoArchived(entries, extraIds = [], now = Date.now()) {
@@ -746,17 +737,20 @@ export class JournalSync {
     if (entries.length || extraIds.length) this._stateDirtyInPass = true;
   }
 
-  autoKeywords(text, spanFor, { now = Date.now(), noteDay = "" } = {}) {
+  autoKeywords(text, spanFor, { now = Date.now(), noteDay = "", bindings = taskBindingMap(this.cfg) } = {}) {
     const eol = detectEol(text);
     const norm = normalizeEol(text);
     const ls = norm.split("\n");
     const byLine = this.autoEntriesByLine(norm, ls);
     if (!byLine.size) return text;
 
-    const owners = J.ownersOf(ls);
-    const linkedLines = new Set();
+    const owners = J.ownersOf(ls, J.fencedLines(ls));
+    const linkedLines = new Map();
     for (let i = 0; i < ls.length; i++) {
-      if (owners[i] >= 0 && J.parseLink(ls[i])) linkedLines.add(owners[i]);
+      const link = J.parseLink(ls[i]);
+      if (owners[i] < 0 || !link) continue;
+      if (!linkedLines.has(owners[i])) linkedLines.set(owners[i], []);
+      linkedLines.get(owners[i]).push(link.sid);
     }
     const resolveSpan = typeof spanFor === "function"
       ? spanFor
@@ -766,7 +760,9 @@ export class JournalSync {
     for (const [n, entries] of [...byLine.entries()].sort((a, b) => b[0] - a[0])) {
       let p = J.splitTask(ls[n]);
       if (!p || p.cb || !p.kw) continue;
-      const curKw = entries[0].found.kw;
+      const verified = entries.filter(e => canWriteSession(this.usage, e.sid));
+      if (!verified.length) continue;
+      const curKw = verified[0].found.kw;
 
       if (!linkedLines.has(n) && entries.length === 1 && !J.DONE_KWS.includes(curKw)) {
         const titleSync = syncAutoTaskTitleLine(ls[n], entries[0].rec, entries[0].sid, {
@@ -785,7 +781,7 @@ export class JournalSync {
         }
       }
 
-      if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries)) {
+      if (!linkedLines.has(n) && !J.DONE_KWS.includes(curKw) && this.canArchiveAutoEntries(entries, bindings.get(p.blockId))) {
         const primary = entries.reduce((latest, e) => (e.meta?.lastAt || 0) > (latest.meta?.lastAt || 0) ? e : latest);
         const entryDay = noteDay || entries[0]?.day;
         const info = this.segmentsForTask(entries.map((e) => e.sid), entryDay);
@@ -798,7 +794,7 @@ export class JournalSync {
       }
 
       let winner = null;
-      for (const e of entries) {
+      for (const e of verified) {
         if (e.archived || !e.meta) continue;
         const { sid, rec, found, meta } = e;
         if (J.isManualTaskState(this.cfg, ls[n], rec.blockId)) continue;
@@ -809,7 +805,13 @@ export class JournalSync {
         if (!kw) continue;
         if (kw === "DOING" || !winner) winner = { kw, sid, canReopen, canResumePaused, rec, agent: meta.agent, day: e.day };
       }
-      if (!winner) continue;
+      const taskSids = [...(linkedLines.get(n) || []), ...verified.map(e => e.sid)];
+      if (!winner) {
+        // Archived sessions still contribute time when another session vetoes DONE.
+        if (shouldWriteClock(curKw, showTimeRange) && verified.every(e => e.archived)
+          && this.updateTaskClock(ls, n, taskSids, noteDay || verified[0].day)) changed = true;
+        continue;
+      }
       const { kw, sid, canReopen, canResumePaused, rec, agent } = winner;
       const span = resolveSpan(sid, p, ls, n, kw, winner.day || noteDay);
       let nextLine = J.formatSessionTaskLine(p, { ...(span || {}), kw, showTimeRange });
@@ -837,11 +839,8 @@ export class JournalSync {
         ls[n] = nextLine;
         changed = true;
       }
-      if (!J.DONE_KWS.includes(kw) && (!showTimeRange || (kw !== "DOING" && kw !== "DELEGATED"))) {
-        const info = this.segmentsForTask([sid], winner.day || noteDay);
-        if (info?.segs?.length) {
-          if (J.upsertClockLine(ls, n, info.segs, info.who, (info.out || 0) + (info.fresh || 0))) changed = true;
-        }
+      if (shouldWriteClock(kw, showTimeRange)) {
+        if (this.updateTaskClock(ls, n, taskSids, winner.day || noteDay)) changed = true;
       }
     }
     return changed ? ls.join(eol) : text;
@@ -853,7 +852,7 @@ export class JournalSync {
     const lines = normalizeEol(text).split("\n");
     const at = typeof linkAt === "number" ? linkAt : lines.findIndex((l) => { const k = J.parseLink(l); return k && k.sid === sid; });
     if (at < 0) return text;
-    const n = J.markOwner(lines, at);
+    const n = J.ownersOf(lines, J.fencedLines(lines))[at];
     if (n < 0) return text;
     const p = J.splitTask(lines[n]);
     if (!p || J.isManualTask(this.cfg, lines[n])) return text;

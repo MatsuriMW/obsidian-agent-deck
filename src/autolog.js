@@ -19,6 +19,10 @@ import { reconcileChildExecutions } from "./journal-child-executions.js";
 import { resolveJournalInitialContent, normalizeJournalPolicy } from "./journal-policy.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
 import {
+  canWriteSession,
+  canArchiveSessions,
+  taskRecordSids,
+  linkedTaskSids,
   collectArchivedSids,
   collectMirroredKeepIds,
   syncProjectNoteMirrors as runSyncProjectNoteMirrors,
@@ -34,7 +38,7 @@ import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
 import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
-import { blockSessionMap } from "./ai-records.js";
+import { blockSessionMap, taskBindingMap } from "./ai-records.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
 import { condenseUserPrompt } from "./prompt-text.js";
@@ -89,7 +93,7 @@ export class AutoLog {
     return sessionProjectLabel(this.cfg, {
       assignedProject: meta?.assignedProject, cwd: x?.cwd || meta?.cwd, remoteHost: x?.remoteHost || meta?.remoteHost,
       agent: x?.agent, title: meta?.title || x?.title,
-    });
+    }, this.usage?.clientProjectFolders?.());
   }
 
   dayKey() { return dayKeyToday(this.cfg); }
@@ -144,6 +148,7 @@ export class AutoLog {
       app: this.p?.app,
       settings: this.cfg,
       meta: this.usage?.meta,
+      clientProjects: this.usage?.clientProjectFolders?.(),
       filePath,
       ungroupedLabel: t("未归项目"),
     });
@@ -248,19 +253,11 @@ export class AutoLog {
     return false;
   }
 
-  allArchived(st, sid, rec, arch) {
-    return arch.has(sid) && (!rec.blockId || Object.entries(st).every(([other, item]) => item.skip || item.gone || item.blockId !== rec.blockId || arch.has(other)));
-  }
-
-  linkedSessionsArchived(text, ownerLine, arch) {
-    if (ownerLine == null || !text.includes("🔗")) return true;
-    const lines = text.split(/\r?\n/);
-    const end = J.subtreeEnd(lines, ownerLine);
-    for (let i = ownerLine + 1; i < end; i++) {
-      const link = J.parseLink(lines[i]);
-      if (link && !arch.has(link.sid) && J.markOwner(lines, i) === ownerLine) return false;
-    }
-    return true;
+  allArchived(st, sid, rec, arch, idleDone = false, bindings) {
+    if (!arch.has(sid) && !idleDone) return false;
+    const ids = [...taskRecordSids(st, sid, rec), ...(bindings?.get(rec.blockId) || [])];
+    return canArchiveSessions(this.usage, ids,
+      other => arch.has(other) || (idleDone && other === sid));
   }
 
   autoParked(rec, cur) { return cur === "paused" && !!rec && !!rec.autoPaused; }
@@ -508,7 +505,7 @@ export class AutoLog {
     try {
       if (manual && this.p?._usageReady) await this.p._usageReady;
       const day = this.dayKey();
-      const rows = this.usage.summary(day)?.list?.filter(x => !this.usage.pendingReplaySids?.has(x.sid));
+      const rows = this.usage.summary(day)?.list?.filter(x => canWriteSession(this.usage, x.sid));
       if (!rows?.length) return report;
       let file = this.journalFile(day);
       if (!file) {
@@ -688,7 +685,7 @@ export class AutoLog {
     let snap = null;
     // Dispatches from ordinary notes write their result into that note; by
     // default do not duplicate the session into the daily journal.
-    list = (list || []).filter((x) => !this.usage.pendingReplaySids?.has(x.sid) && !(this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[x.sid]));
+    list = (list || []).filter((x) => canWriteSession(this.usage, x.sid) && !(this.cfg.noteDispatchJournal !== true && this.cfg.noteDispatchSessions?.[x.sid]));
     try {
       if (!list.length) return true;
       const idle = Math.max(5, this.cfg.autoLogIdle || 10);
@@ -749,7 +746,11 @@ export class AutoLog {
       if (this.cfg.journalAutoWrite === false && !manual) return true;
       await serializeNote(this.p, file.path, async () => {
         const base = await this.read(file);
+        // A scan may have invalidated a session while the model was running.
+        list = list.filter(x => canWriteSession(this.usage, x.sid));
+        if (!list.length) return;
         const linked = J.linkMap(base);
+        const bindings = taskBindingMap(this.cfg, file.path);
         let text = base;
         const digest = { doing: [], paused: [], done: [], archived: [], idleDone: [], todo: [] };
         const clocks = new Set();
@@ -759,7 +760,7 @@ export class AutoLog {
         const rules = this.rules();
         let didSeedAutoTitle = false;
         for (const { x, active, fresh, sinceMs } of [...ask, ...todo.slice(this.batch), ...live]) {
-          if (linked.has(x.sid)) continue;
+          if (linked.has(x.sid) || !canWriteSession(this.usage, x.sid)) continue;
           const a = ans.get(x.sid);
           const last = x.segs[x.segs.length - 1][1];
           let rec = st[x.sid];
@@ -883,10 +884,11 @@ export class AutoLog {
           const name = J.workKey(rec.label).replace(J.AUTO_MARK, "");
           const idleSetting = getAgentCapability(x.agent).idleDoneTimeoutSetting;
           const grokIdleDone = Boolean(idleSetting) && grokDone > 0 && now - last >= grokDone && !(rec.hold && Date.now() < rec.hold);
-          const archDone = this.allArchived(st, x.sid, rec, arch);
+          const archDone = arch.has(x.sid);
           const blockedKw = this.blockedKeyword(x.sid);
           const doneReview = !active && !blockedKw && Boolean((a && a.done) || rec.doneHint);
-          if (!manualState && (archDone || grokIdleDone) && this.linkedSessionsArchived(text, found?.line, arch)) {
+          if (!manualState && this.allArchived(st, x.sid, rec, arch, grokIdleDone, bindings)
+            && canArchiveSessions(this.usage, linkedTaskSids(text, found?.line), sid => arch.has(sid))) {
             text = this.autoLine(text, rec, x, "done").text;
             J.markRecordDone(rec, { archived: archDone, doneAtMin: last, meta });
             J.markDoneCleanupPending(this.cfg, [rec.blockId, x.sid]);
@@ -937,6 +939,7 @@ export class AutoLog {
             report.changes.push(t("PAUSED：{name}（{min}m）", { name: rec.label, min: x.min }));
           } else if (!manualState && !active && cur === "paused") {
             text = this.autoLine(text, rec, x, "paused").text;
+            clocks.add(rec.key);
           }
           if (a && !active && a.done && !rec.doneHint) {
             rec.doneHint = true;
@@ -998,8 +1001,14 @@ export class AutoLog {
           (byKey.get(rec.key) || byKey.set(rec.key, []).get(rec.key)).push(...x.segs);
           (who.get(rec.key) || who.set(rec.key, new Set()).get(rec.key)).add(agentName(x.agent));
         }
+        // A saved union cannot separate a pending sibling’s old time from verified time.
+        const partial = new Set(Object.entries(st).filter(([sid, rec]) =>
+          rec?.key && !rec.skip && !rec.gone && !canWriteSession(this.usage, sid)).map(([, rec]) => rec.key));
         const merged = new Map();
-        for (const [k, segs] of byKey) merged.set(k, unionSegs([...(work[k] || []).filter((s) => s[1] != null), ...segs]));
+        for (const [k, segs] of byKey) {
+          const previous = partial.has(k) ? [] : (work[k] || []).filter(s => s[1] != null);
+          merged.set(k, unionSegs([...previous, ...segs]));
+        }
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
         text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) }));
