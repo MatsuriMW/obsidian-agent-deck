@@ -14,6 +14,7 @@
 // to follow, so the Chinese source is used as-is. Set AGENT_DECK_LANG=en to
 // exercise the English table from a script.
 
+import { resolveDataPaths } from "./data-paths.js";
 import en from "./locales/en.js";
 import zhTW from "./locales/zh-TW.js";
 
@@ -72,11 +73,11 @@ export function preferredLanguage() {
   return preferred;
 }
 
-export function exportLocaleTemplate() {
+export function exportLocaleTemplate(dataDir) {
   const out = {
     _meta: {
       name: "日本語",
-      note: "Translate the values below, rename this file to e.g. ja.json or ko.json in Agent Deck/locales/, then click Rescan in Settings → About → UI Language. Plugin updates will not overwrite files in this folder.",
+      note: "Translate the values below, rename this file to e.g. ja.json or ko.json in " + resolveDataPaths({ dataDir }).localesDir + "/, then click Rescan in Settings → About → UI Language. Plugin updates will not overwrite files in this folder.",
     },
   };
   for (const [key, enValue] of Object.entries(resolveTable(en))) out[key] = enValue;

@@ -124,6 +124,8 @@ Watch every agent in the sidebar, delegate from your notes, and flip one AI reco
 
 ### 4. Journal, tidy and archive
 
+In **Settings → Agent Deck → Records → Journal and archives → Agent Deck data folder**, enter a vault-relative path such as `Notes/AI` and select **Switch and move files**. This moves memories, the overview, work logs, dispatch files and other outputs from their default locations. Custom paths stay in place. If names conflict, both copies are kept and the original paths are listed. Upgrading alone moves no files.
+
 - **Automatic journaling & project links**: sessions are scanned through the day, matched to (or created as) journal task lines, and their status, active time and per-round records are kept in sync; defaults to **child `- ⏱` timing blocks** so handwritten parent estimates and schedules stay untouched for Nautilus Spiral Estimate vs. Actual comparison (legacy leading `HH:MM-HH:MM` remains selectable in Settings); optionally format project prefixes as `[[Project]] -> Task name` (with one-click backfill for past notes), choose brief, standard or detailed records, and save long answers as separate notes with a link.
 - **Keyword colours**: task keywords such as `DOING` / `PAUSED` / `TOREVIEW` / `DONE` are coloured and iconified in both editing and reading views, matching Logseq Style Tasks.
 - **Titles, progress & folding**: AI titles you edited by hand are never overwritten, explicit inline progress (`25%`, `1/3`, `一半`) is preserved across rewrites and carried into delegations as continuation hints, and older rounds stay folded so the latest conclusion stays visible.

@@ -1366,6 +1366,7 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
         storeMode: true,
         busy: false,
         progress: { phase: "idle", message: "", startedAt: 0, endedAt: 0 },
+        invalidateContextCache() {},
         cfg: { hitStats: { "Agent Deck/记忆/m1.md": 3 } },
         sharing: { status: "", lastSync: 0, busy: false },
         async loadEntries() {
@@ -1447,6 +1448,15 @@ test("E2E Flow 7: View charts/modals, MemoryGraph renderer/drawer, all dialogs, 
       assert.ok(tab.containerEl.querySelector(".ad-set-body").children.length > 0, `settings tab ${tabId} renders body`);
       if (tabId === "record") {
         assert.equal(tab.containerEl.querySelectorAll(".ad-set-body > .ad-card").length, 5, "record tab renders all 5 cards cleanly");
+        await app.vault.create("Agent Deck/长期记忆.md", "手写前言");
+        const row = [...tab.containerEl.querySelectorAll(".ad-row")].find(el => el.querySelector(".ad-row__name")?.textContent === "Agent Deck 数据目录");
+        const input = row.querySelector("input");
+        input.value = "资料/助手";
+        input.onchange();
+        assert(app.vault.getAbstractFileByPath("Agent Deck/长期记忆.md"), "editing alone never moves files");
+        await row.querySelector("button").onclick();
+        assert.equal(plugin.settings.dream.dir, "资料/助手/记忆");
+        assert.equal(await plugin.readNote("资料/助手/长期记忆.md"), "手写前言");
       }
       if (tabId === "experimental") {
         const tocLabels = [...tab.containerEl.querySelectorAll(".ad-set-toc__item")].map((b) => b.textContent);

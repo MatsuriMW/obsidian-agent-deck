@@ -1,5 +1,7 @@
 // Agent Deck — settings tab: Recording, Journal, Summary Models & UI Maintenance.
 
+import { resolveDataPaths } from "../../data-paths.js";
+import { migrateDataDirectory } from "../../data-directory.js";
 import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, resolveRecordRules, journalPath, detectJournalFormat,
@@ -45,6 +47,25 @@ function hotkeySpecFromEvent(event, key) {
 
 function renderJournalArchiveCard(tab, body, s, p) {
   const jr = tab.card(body, t("日记与归档"), t("将会话记录写入今天的日记"));
+  tab.row(jr, t("Agent Deck 数据目录"), t("填写库内相对路径。切换时迁移默认位置的文件，保留单独指定的路径和同名文件。"), (row) => {
+    const input = tab.textInput(row, s.dataMigration?.to || resolveDataPaths(s).root, DEFAULTS.dataDir, () => {}, "ad-input--wide");
+    input.readOnly = Boolean(s.dataMigration);
+    const apply = tab.bigButton(row, s.dataMigration ? t("继续迁移") : t("切换并迁移"), async () => {
+      if (apply.disabled || input.value === resolveDataPaths(s).root) return;
+      apply.disabled = input.disabled = true;
+      try {
+        const { moved, conflicts } = await migrateDataDirectory(p, input.value);
+        new Notice(t("数据目录已切换到 {dir}，迁移了 {n} 个文件", { dir: resolveDataPaths(s).root, n: moved }));
+        if (conflicts.length) new Notice(t("以下文件与目标路径冲突，已保留在原处：{paths}", { paths: conflicts.join("、") }), 0);
+        tab.display();
+      } catch (e) {
+        if (s.dataMigration) tab.display();
+        new Notice(t("未能切换数据目录：{error}", { error: e.message }), 10000);
+      } finally {
+        apply.disabled = input.disabled = false;
+      }
+    }, "ad-btn--compact");
+  });
   tab.rowToggle(jr, t("启用日记写入"), "", s.journalAutoWrite !== false, (v) => { s.journalAutoWrite = v; p.saveSettings(); });
   const det = detectJournalFormat(tab.app, s);
   tab.rowText(jr, t("日记目录"), t("当前：{folder}；今天：{path}", { folder: det.folder || t("库根目录"), source: det.folderSource, path: journalPath(tab.app, s) }), s.journalFolder || "", t("自动：{folder}", { folder: det.folder || t("库根目录") }), (v) => { s.journalFolder = v.trim(); p.saveSettings(); tab.display(); });
@@ -314,7 +335,7 @@ function renderJournalArchiveCard(tab, body, s, p) {
       });
     }
   }
-  tab.rowText(tpl, t("默认归档位置"), t("库内 Markdown 路径"), s.doneArchivePath, DEFAULTS.doneArchivePath, (v) => { try { s.doneArchivePath = archivePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
+  tab.rowText(tpl, t("默认归档位置"), t("库内 Markdown 路径"), s.doneArchivePath, resolveDataPaths({ dataDir: s.dataDir }).doneArchive, (v) => { try { s.doneArchivePath = archivePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
   tab.bigButton(tpl.createDiv({ cls: "ad-btnrow" }), t("恢复默认整理模板"), () => { s.journalLayout = null; s.journalLayoutLanguage = "auto"; p.saveSettings(); tab.display(); });
 }
 

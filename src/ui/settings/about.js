@@ -1,5 +1,6 @@
 // Agent Deck — settings tab: About, Language, Architecture Diagram, Common Operations & Support.
 
+import { resolveDataPaths } from "../../data-paths.js";
 import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, AGENT_ORDER } from "../../constants.js";
@@ -201,6 +202,7 @@ export function renderAboutDiagram(tab, el) {
 
 export function renderAboutTab(tab, body) {
   const p = tab.plugin;
+  const localeDir = resolveDataPaths(p.settings).localesDir + "/";
   const c = tab.card(body, t("版本与支持"));
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("版本 {version} · AGPL-3.0 License", { version: p.manifest.version }) });
@@ -314,7 +316,7 @@ export function renderAboutTab(tab, body) {
   const langCard = tab.card(
     body,
     t("界面语言"),
-    t("选择插件界面语言并持久保存在设置中，更新插件不会重置。也可以把翻译好的 JSON 语言包放到 Vault 的 Agent Deck/locales/ 目录（如 zh-TW.json、ja.json）。"),
+    t("选择插件界面语言并持久保存在设置中，更新插件不会重置。也可以把翻译好的 JSON 语言包放到 Vault 的 {dir} 目录（如 zh-TW.json、ja.json）。", { dir: localeDir }),
   );
   const customPacks = listCustomLocales().filter((pack) => pack.id !== "zh-TW");
   const langChoices = [
@@ -336,7 +338,7 @@ export function renderAboutTab(tab, body) {
     t("当前界面语言"),
     customPacks.length
       ? t("已载入 {count} 个自定义语言包", { count: customPacks.length })
-      : t("需要繁體中文、日文等其他语系？先导出模板，交给 AI 翻译后放到 Agent Deck/locales/ 即可。"),
+      : t("需要繁體中文、日文等其他语系？先导出模板，交给 AI 翻译后放到 {dir} 即可。", { dir: localeDir }),
     langChoices,
     selectedLang,
     (val) => { p.setUiLanguage(val); },
@@ -348,7 +350,7 @@ export function renderAboutTab(tab, body) {
     tab.display();
     new Notice(packs.length
       ? t("已扫描到 {count} 个自定义语言包", { count: packs.length })
-      : t("暂未发现自定义语言包（目录：Agent Deck/locales/）"));
+      : t("暂未发现自定义语言包（目录：{dir}）", { dir: localeDir }));
   });
   const flowCard = tab.card(
     body,

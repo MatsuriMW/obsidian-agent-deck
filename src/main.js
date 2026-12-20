@@ -235,6 +235,7 @@ export default class AgentDeckPlugin extends Plugin {
         try { this.kernel.memory.installRuntimeMemoryScripts(); }
         catch (error) { console.error("[agent-deck] 安装记忆脚本失败", error); }
       }
+      if (this.settings.dataMigration) this.notice(t("数据迁移未完成，请在记录设置中继续迁移到 {dir}", { dir: this.settings.dataMigration.to }), 0);
       integrateRecordFolding(this);
       if (this.settings.openDashboardOnStartup) this.activateView();
       else { try { this.openPanelOnce(); } catch (e) { console.error("[agent-deck] panel", e); } }
