@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.27.3
+
+- **修复路径层属性测试与形式化证明发现的 11 个真实反例（`CE-1`–`CE-11`）**。
+  - **软链接 containment Fail-Closed（`CE-1`、`CE-2`）**：`resolveNearestRealPath` 解析相对 `readlinkSync` 目标前先规范化父目录真实路径，并在超过 40 跳或软链接读取失败时返回空字符串 Fail-Closed；`assertSafeOutDir` 对解析失败的输出目录直接抛错。
+  - **库内与 OS 路径边界收紧（`CE-3`、`CE-4`、`CE-5`、`CE-9`、`CE-10`、`CE-11`）**：`normalizeSafeVaultPath` 拒绝前导 `/` 或 `\`；`normalizeVaultPath` 在剥离尾斜杠后补 `.trim()` 满足幂等性；`pathKey`、`resolveVaultRoot` 与 `isPathContainedIn` 统一经 `normalizeFsPath` 并校验 `VALID_UNC_POSIX_RE`（拒绝相对盘符、仅主机名/点共享 UNC 与跨命名空间误匹配）；`inferWorkspaceRoot` 保留 Windows 分隔符风格归一化 `..`/`.` 并重检根路径。
+  - **移动端垫片、侧栏键名与软链接等价性（`CE-6`、`CE-7`、`CE-8`）**：修复移动端 `posixPath.relative` 等路径返回 `"."` 的反自反违例；`patchSidebarProjectDetail` 在 `null` / `() => null` 删除时全量清除匹配变体与规范 `pathKey` 的历史别名；`realFolder` 对本地绝对路径改用 `resolveNearestRealPath` 支持未创建叶目录跨软链接等价。
+- **新增路径层形式化证明与确定性属性测试（`P1`–`P8`）**。新增 `test/path-layer-properties.test.mjs`（覆盖安全格幂等性、表示变换同态、等价关系、偏序与随机软链接拓扑、桌面/移动端垫片差分、侧栏详情 CRUD 状态机、大小写不敏感隐私排列及 ESLint AST 守卫）与 `docs/specs/path-layer-formal-proofs.md`，双平台 CI（`macos-latest` + `windows-latest`）165 套全绿。
+
 ## 1.27.2
 
 - **全面加固跨平台路径层与 Windows 兼容**。统一 `platform.js`、`session-paths.js`、`project-folders.js`、`session-groups.js`、`data-paths.js`、`data-directory.js` 与 `context-core` 的路径规范化、键名折叠与根目录校验：修复盘符/UNC 混合斜杠与扩展长路径（`\\?\UNC\`、`//?/UNC/`）处理，拒绝 `file://` / 相对盘符（`C:foo\bar`）/ 裸盘符 / 仅主机名 UNC / 裸共享根与 `.` 开头路径段，统一 `resolveVaultRoot` 跨平台行为与 `pathKey` / `sameFolder` / `canonicalSidebarProjectKey` 键名匹配（覆盖 `details`、`order` 与看板关联），并在 `removeEmptyVaultDir` 加入 Windows 文件锁重试。
