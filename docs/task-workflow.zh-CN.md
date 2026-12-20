@@ -6,9 +6,9 @@
 ## 当前集成约定
 
 - [架构优化与业务契约进度](specs/architecture-progress.zh-CN.md)中第一轮三个 P1 已修复。同步跳过代码围栏，同笔记同块的待核验绑定阻止归档。侧栏、看板和日记按最长目录匹配嵌套项目。第二轮已修复共享计时和关闭笔记恢复同步。解析缓存 v48 兼容同分区 v47，最后一份有效日志换 ID 后，旧会话仅剩缺源记录时立即暂停写回和归档，保留历史用量。
-- `src/plugin-persistence.js`、`src/external-state.js`、`src/spiral-compat.js` 与 `src/agent-registry.js` 分别承接持久化、外部状态与会话列表、螺旋用量快照及客户端目录，`src/scan-coordinator.js` 保留原导出；`src/adapters/claude-subagents.js`、`src/project-task-actions.js` 与 `src/journal-entry.js` 承接对应职责，并经 `applyNoteUpdate` 修复项目任务行改写/子任务嵌套写锁死锁；`src/autolog-classifier.js` 承接自动日记分类，`processDay` 提炼内部函数；`src/stream-log-reader.js` 承接流式 JSONL/Zstd 文件读取；`src/adapters/{jsonl-ingestor-core,claude-jsonl,codex-jsonl,workbuddy-jsonl,antigravity-jsonl,dsh-jsonl}.js` 承接内置 JSONL 解析，原对外接口不变。构建顺序测试已覆盖条件跳过构建。CI、Release 和 pre-push 已先构建再测试，保留产物追踪。已在 macOS 隔离副本核对新旧包，尚未运行本次 GitHub Actions 和真实发布。
+- `src/plugin-persistence.js`、`src/external-state.js`、`src/spiral-compat.js`、`src/agent-registry.js`、`src/adapters/claude-subagents.js`、`src/project-task-actions.js`、`src/journal-entry.js`、`src/autolog-classifier.js`、`src/stream-log-reader.js` 与 `src/adapters/{jsonl-ingestor-core,claude-jsonl,codex-jsonl,workbuddy-jsonl,antigravity-jsonl,dsh-jsonl}.js` 承接对应职责，保留原对外接口；`applyNoteUpdate` 修复看板改写/子任务嵌套写锁死锁。CI、Release、本地门禁与 pre-push 统一先构建再测试，顺序测试拦截条件跳过。已在 macOS Obsidian `demo-vault` 实测升级、扫描、看板并发写回与围栏隔离，Windows 与 Outline Journal 待测。
 
-- **未发布的业务契约修复**覆盖记忆转私密、信箱按来源续聊、普通派发定位与归档隔离。第二阶段覆盖关闭预约后停止尚未启动的派发、共享任务按已核验会话更新、连续审批和项目分组。macOS Node 回归使用临时记忆库、内存笔记、模拟界面和发送端。未安装到正式库，Obsidian、Outline Journal 和真实客户端联调待测。
+- **业务契约修复（1.27.1）**覆盖记忆转私密、信箱按来源续聊、普通派发定位与归档隔离，以及关闭预约后停止未启动派发、共享任务按已核验会话更新、连续审批和项目分组。已在 macOS Node 回归与 Obsidian 临时库验证宿主装载与看板写回；Outline Journal、Windows 与真实外部客户端续聊待测。
 
 - **数据目录与共享** 在「记录 → 日记与归档」切换目录。中断后点「继续迁移」，同名冲突保留并提示。路径统一走 `src/data-paths.js`，门禁检查硬编码、拼接和解构别名。macOS Obsidian 正式库重载后用独立设置和样本验证切换、冲突、预置中断后的手动续迁、手写索引与画像、混合大小写草稿及看板快照。已安装的 CLI、MCP 和共享快照在隔离样本库验证清单、脱敏、手改保护与撤销。自动测试覆盖临时 SQLite 回滚、整理进度、过期工作日志和 Windows 路径。未搬迁正式记录、强退正式库或推送远端。Windows、Outline Journal 和移动端实机待测。
 
@@ -39,6 +39,10 @@
 
 ## 近期交付基线
 
+### 1.27.1 · 契约加固、看板写锁死锁修复与模块收口（2026-12-21）
+
+- 已在 macOS Obsidian `demo-vault` 实测升级、扫描与缓存 v48、内置 JSONL 适配层、螺旋快照、项目任务看板写锁死锁修复、并发写回与代码围栏隔离，并在主库热重载只读检查（零 `agent-deck` 报错）。Windows GUI、Outline Journal 与物理移动端待测。
+
 ### 1.27.0 · 统一数据目录、迁移恢复与共享保护（2026-12-20）
 
 - macOS Obsidian 使用发版前构建的隔离样本验证迁移、手动续迁及冲突保护，范围见上方「数据目录与共享」。SQLite 回滚和工作日志中途切换用自动化验证。Windows、Outline Journal 与移动端宿主实机待测。
@@ -46,10 +50,6 @@
 ### 1.26.9 · Codex 日记、项目目录关联与多库缓存隔离（2026-12-17）
 
 - macOS Obsidian 已验证母会话登记、缺源恢复、同路径换日志、目录关联与解除、看板归属和新旧库并行。宿主使用主线程回退，另用 Node 验证打包后的 Worker。Windows 和 Outline Journal 实机待测。
-
-### 1.26.8 · UI/CSS 分层收口、形式化门禁证明、规则同步与 4.2 MiB 预算（2026-12-16）
-
-- **实机验收与交付范围**：完成 `src/ui/`（4 共享原语 + 13 子目录）与 `src/styles/`（1:1 表面隔离、`sidebar*.css` / `review-{view,data}.js` 语义对齐）架构收口；新增 `docs/specs/lint-formal-proofs.md` 与 `test/lint-properties-and-proofs.test.mjs` 定理 A1–A4 / D1–D5 属性证明；同步补全 `AGENTS.md` 硬门禁与子系统路由，并将 `main.js` 部署预算上调至 `4.2 MiB`；全量 `163` 组测试、`lint`、`eval`、`check:deploy`、Swift 检查及 macOS Obsidian 主库热重载通过，Windows 实机界面待测。
 
 ## 当前未测空白（待后续实机验证）
 
