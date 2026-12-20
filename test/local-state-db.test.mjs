@@ -15,11 +15,16 @@ import {
 import {
   USAGE_CACHE_VERSION,
   usageCacheKey,
+  usageCachePath,
   loadUsageCacheSqlite,
   saveUsageCacheSqlite,
 } from "../src/usage-cache.js";
 import { AgentUsage } from "../src/readers.js";
-import { AGENT_ORDER, DEFAULTS, deepMerge } from "../src/constants.js";
+import { JournalSync } from "../src/sync.js";
+import { canWriteSession } from "../src/journal-session-state.js";
+import { AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
+import { HISTORY_SCOPE_VERSION } from "../src/history-scope.js";
+import { sidebarProjectKey } from "../src/project-folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { loadNodeSqlite } from "../src/sqlite.js";
 import { FTS_SCHEMA_VERSION } from "../src/context-core/fts-index.js";
@@ -421,7 +426,7 @@ test("ScanWorkerClient handles missing script, crash, timeout, dispose, remoteHo
       app: { vault: { on: () => {} } },
       settings,
       usage,
-      usageCacheFile: "",
+      usageCacheFile: path.join(dir, "fallback.gz"),
       _enableScanWorker: true,
       scanWorker: { scan: async () => { throw new Error("worker boom"); } },
       localStateDb: null,
@@ -447,6 +452,7 @@ test("ScanWorkerClient handles missing script, crash, timeout, dispose, remoteHo
     console.warn = (...a) => warnings.push(a.join(" "));
     try {
       await scanNow(fakePlugin, false);
+      await usage._cacheWrite;
     } finally {
       console.warn = origWarn;
     }
@@ -760,6 +766,38 @@ test("usage partitions distinguish scan inputs, not vault presentation or key or
   }
 });
 
+test("上一版分区升级只复用相同扫描范围的 SQLite 和 gzip，不覆盖旧分区", async () => {
+  await withTempDir(async dir => {
+    const db = openLocalStateDb(path.join(dir, "state.sqlite"));
+    try {
+      const seed = new AgentUsage();
+      seed.ensureFile("one", "claude").sid = "kept";
+      seed.ensureFile(path.join(dir, "missing.jsonl"), "codex").sid = "missing";
+      seed.meta.set("missing", { agent: "codex", state: "wait" });
+      const oldKey = usageCacheKey(seed).replace(/^usage-v\d+-/, "usage-v47-");
+      assert.notEqual(usageCacheKey(seed), oldKey);
+      assert.ok(saveUsageCacheSqlite(seed, db, oldKey));
+      db.syncUsageCache(oldKey, { kv: { v: 47 } });
+      const oldFile = path.join(dir, oldKey + ".json.gz");
+      fs.writeFileSync(oldFile, gzipSync(JSON.stringify({ ...JSON.parse(seed.cacheJSON()), v: 47 })));
+      for (const sqlite of [true, false]) {
+        const load = u => sqlite ? loadUsageCacheSqlite(u, db, undefined, {}) : u.loadCache(usageCachePath(u, dir), {});
+        assert.equal(await load(new AgentUsage({ settings: { agentHistory: { codex: 3 } } })), false);
+        const current = new AgentUsage();
+        assert.ok(await load(current));
+        assert.equal(current.files.get("one").sid, "kept");
+        assert.ok(current.pendingReplaySids.has("missing"));
+        assert.equal(current.meta.has("missing"), false);
+        assert.ok(current.dirty);
+        if (sqlite) assert.ok(saveUsageCacheSqlite(current, db));
+        else assert.ok(await current.saveCache(usageCachePath(current, dir)));
+      }
+      assert.equal(db.loadUsageCache(oldKey).kv.v, 47);
+      assert.ok(fs.existsSync(oldFile));
+    } finally { db.close(); }
+  });
+});
+
 test("legacy SQLite migration copies unchanged rows once and survives a concurrent old writer", async () => {
   await withTempDir(async dir => {
     const db = openLocalStateDb(path.join(dir, "cache.sqlite"));
@@ -814,5 +852,227 @@ test("cutoff-only legacy rows from a different vault do not seed an unrelated sc
       assert.deepEqual([...next.delegatedOwners.keys()], ["hidden"]);
       assert.equal(loadUsageCacheSqlite(new AgentUsage(), db, undefined, {}), false);
     } finally { db.close(); }
+  });
+});
+
+for (const mode of ["SQLite", "gzip"]) test(`Codex 最后一份有效日志换 ID 后增量扫描、Worker 合并和 ${mode} 恢复都暂停旧会话写回`, async t => {
+  await withTempDir(async dir => {
+    const oldHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = dir;
+    t.after(() => { if (oldHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldHome; });
+    const db = mode === "SQLite" ? openLocalStateDb(path.join(dir, "state.sqlite")) : null;
+    if (mode === "SQLite") assert.ok(db?.isOpen());
+    const cache = path.join(dir, "cache.gz");
+    const save = u => db ? saveUsageCacheSqlite(u, db) : u.saveCache(cache);
+    const load = u => db ? loadUsageCacheSqlite(u, db) : u.loadCache(cache);
+    const old = "11111111-2222-4333-8444-555555555555", next = "66666666-2222-4333-8444-555555555555";
+    const a = path.join(dir, "a.jsonl"), b = path.join(dir, "b.jsonl");
+    const timestamp = new Date().toISOString();
+    const log = (id, text) => JSON.stringify({ timestamp, type: "session_meta", payload: { id, cwd: dir } }) + "\n"
+      + JSON.stringify({ timestamp, type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } }) + "\n";
+    const note = `- DOING 共享任务 ^ad-shared\n\t- 🔗 [Codex](codex://threads/${old})\n\t- 手写 [[保留]]`;
+    const update = usage => {
+      usage.archived.add(old);
+      return new JournalSync({ usage, settings: {}, jobs: {} }).keywords(note);
+    };
+    try {
+      const seed = new AgentUsage();
+      for (const file of [a, b]) {
+        fs.writeFileSync(file, log(old, path.basename(file)));
+        await seed.readJsonl(file, "codex", fs.statSync(file), new Set());
+      }
+      const [day] = seed.files.get(a).days.keys();
+      assert.ok(await save(seed));
+      fs.unlinkSync(a);
+      const worker = new AgentUsage(), host = new AgentUsage(), restored = new AgentUsage();
+      assert.ok(await load(worker));
+      worker.roots = () => [[dir, "codex"]];
+      const files = new Map(), meta = new Map();
+      const merge = () => applyScanDelta(host, computeScanDelta(worker, files, meta));
+      merge();
+      assert.match(update(host), /^- DONE/, "仍有有效日志时允许归档");
+      fs.writeFileSync(b, log(next, "新会话"));
+      await worker.scan({ agent: "codex" });
+      merge();
+      assert.ok(await save(worker));
+      assert.ok(await load(restored));
+      const paths = [worker, host, restored];
+      assert.deepEqual(paths.map(update), [note, note, note], "增量、Worker 合并、缓存恢复均不得归档旧任务");
+      for (const usage of paths) {
+        assert.equal(canWriteSession(usage, old), false);
+        assert.equal(usage.meta.has(old), false);
+        assert.equal(canWriteSession(usage, next), true);
+        assert.ok(usage.meta.has(next));
+        assert.equal(usage.summary(day).prompts, 2);
+      }
+      fs.writeFileSync(a, log(old, "a.jsonl"));
+      await worker.scan({ agent: "codex" });
+      merge();
+      assert.match(update(host), /^- DONE/, "原日志恢复后重新放行");
+      assert.equal(host.summary(day).prompts, 2);
+    } finally { db?.close(); }
+  });
+});
+
+test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归属、用量与日记一致", async t => {
+  const { scanNow, AgentUsage, JournalSync, canWriteSession, sessionProjectResolver } = await loadPluginBundle(`
+    export { scanNow } from "./src/scan-coordinator.js";
+    export { AgentUsage } from "./src/readers.js";
+    export { JournalSync } from "./src/sync.js";
+    export { canWriteSession } from "./src/journal-session-state.js";
+    export { sessionProjectResolver } from "./src/project-folders.js";
+  `);
+  await withTempDir(async home => {
+    const codex = path.join(home, ".codex");
+    for (const [key, value] of Object.entries({ HOME: home, USERPROFILE: home, CODEX_HOME: codex })) {
+      const old = process.env[key];
+      t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old; });
+      process.env[key] = value;
+    }
+    const sid = "11111111-2222-4333-8444-555555555555";
+    const file = path.join(codex, "sessions", `rollout-${sid}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const root = path.join(home, "primary").replaceAll("\\", "/");
+    const source = path.join(home, "secondary").replaceAll("\\", "/");
+    const cwd = source + "/src";
+    const settings = deepMerge(DEFAULTS, {
+      dayCutoff: 0, agents: Object.fromEntries(AGENT_ORDER.map(id => [id, id === "codex"])),
+      primaryAgents: ["codex"], agentHistory: { codex: 30 }, historyScopeVersion: HISTORY_SCOPE_VERSION,
+      projectFolders: { Alpha: root },
+      ui: { sidebarProjects: { journalLinks: [{ source, name: "Alpha", path: root }] } },
+    });
+    const start = new Date().setHours(12, 0, 0, 0);
+    const day = dayKey(start, settings);
+    const line = (min, type, payload) => JSON.stringify({ timestamp: new Date(start + min * 60000).toISOString(), type, payload }) + "\n";
+    const turn = (min, n) => line(min, "response_item", {
+      type: "message", role: "user", content: [{ type: "input_text", text: "问题 " + n }],
+    }) + line(min + 2, "event_msg", { type: "token_count", info: { total_token_usage: {
+      input_tokens: 20 * n, cached_input_tokens: 5 * n, output_tokens: 8 * n,
+    } } }) + line(min + 2, "event_msg", { type: "task_complete" });
+    const first = line(0, "session_meta", { id: sid, cwd }) + turn(0, 1);
+    // Ancestor headers can be replayed mid-file. Never adopt their identity or directory.
+    const append = line(3, "session_meta", { id: "ancestor", cwd: root }) + turn(3, 2);
+    const link = `[Codex](codex://threads/${sid})`;
+    const original = `- DOING 🤖 **主任务** ^ad-replay\n\t- 🔗 ${link}`;
+    let syncedNote;
+
+    for (const mode of ["SQLite + Worker", "无 SQLite", "无 Worker"]) {
+      const db = mode === "无 SQLite" ? null : openLocalStateDb(path.join(home, mode + ".sqlite"));
+      if (mode !== "无 SQLite") assert.ok(db?.isOpen(), mode);
+      const newWorker = () => mode === "无 Worker" ? null : new ScanWorkerClient({
+        workerScriptPath: path.resolve(import.meta.dirname, "../src/scan-worker.js"), timeoutMs: 15000,
+      });
+      const freshUsage = () => new AgentUsage({ cfg: settings, settings });
+      const plugin = {
+        settings, usage: freshUsage(), localStateDb: db, usageCacheFile: path.join(home, mode + ".gz"),
+        scanWorker: newWorker(), _enableScanWorker: true, store: { merge() {}, prune() {} },
+        delegator: { resolveHandoffs() {} }, refreshUI() {}, notice: assert.fail,
+      };
+      let note = original;
+      const check = (stage, n, pending = false) => {
+        const label = mode + " / " + stage;
+        const { usage } = plugin;
+        const summary = usage.summary(day);
+        assert.deepEqual(usage.errors, [], label);
+        assert.deepEqual(summary?.list.map(s => [s.sid, s.cwd]), [[sid, cwd]], label);
+        const project = sessionProjectResolver(settings)(summary.list[0]);
+        assert.deepEqual(project, {
+          projectId: sidebarProjectKey({ cwd: root }), projectName: "Alpha", dispatchRoot: root, sourceCwd: cwd, matchedBy: "journal-link",
+        }, label);
+        assert.deepEqual([...usage.meta.keys()], pending ? [] : [sid], label);
+        assert.equal(usage.isSubagentSession(sid), false, label);
+        assert.equal(canWriteSession(usage, sid), !pending, label);
+        const minutes = n === 1 ? 2 : 5;
+        assert.deepEqual([summary.prompts, summary.calls, summary.fresh, summary.cached, summary.out, summary.wall],
+          [n, n, 15 * n, 5 * n, 8 * n, minutes], label);
+        const sync = new JournalSync(plugin);
+        const update = text => sync.keywords(text, null, { noteDay: day });
+        if (pending) {
+          assert.equal(update(original), original, label);
+          assert.equal(update(note), note, label);
+          return;
+        }
+        const meta = usage.meta.get(sid);
+        assert.deepEqual([meta.cwd, meta.turns, meta.fresh, meta.cached, meta.out], [cwd, n, 15 * n, 5 * n, 8 * n], label);
+        const next = update(note);
+        assert.match(next, /^- TOREVIEW /, label);
+        assert.match(next, new RegExp(`共 ${minutes}m`), label);
+        assert.equal(next.match(/^- /gm)?.length, 1, label + " / 任务数");
+        assert.equal(next.split(link).length - 1, 1, label + " / 会话链接");
+        assert.equal(next.split("⏱").length - 1, 1, label + " / 计时行");
+        assert.equal(update(next), next, label);
+        if (n === 2) {
+          syncedNote ??= next;
+          assert.equal(next, syncedNote, label);
+        }
+        note = next;
+      };
+      const scan = async (stage, n, { pending = false, force = false } = {}) => {
+        const result = await scanNow(plugin, force, { manual: true });
+        await plugin.usage._cacheWrite;
+        assert.equal(result.files, 1, mode + " / " + stage);
+        if (plugin.scanWorker) assert.ok(plugin.scanWorker.isWarm, mode + " / " + stage);
+        check(stage, n, pending);
+      };
+      try {
+        fs.writeFileSync(file, first);
+        await scan("首次", 1);
+        fs.appendFileSync(file, append);
+        plugin.usage.savedAt = 0; // Make the incremental save eligible without waiting for the throttle.
+        await scan("增量", 2);
+        await scan("重复", 2);
+        await plugin.scanWorker?.dispose();
+        plugin.usage = freshUsage();
+        assert.ok(db ? loadUsageCacheSqlite(plugin.usage, db) : await plugin.usage.loadCache(plugin.usageCacheFile), mode + " / 缓存恢复");
+        check("缓存恢复", 2);
+        plugin.scanWorker = newWorker();
+        const restart = plugin.scanWorker && t.mock.method(plugin.scanWorker, "scan");
+        await scan("重启", 2);
+        if (restart) {
+          const call = restart.mock.calls[0];
+          assert.ok((await call.result).ok, mode + " / 冷启动不能静默回退");
+          if (db) assert.equal(call.arguments[0].seedFileStamps.length, 1, "从 SQLite 恢复后带入文件指纹");
+          restart.mock.restore();
+        }
+
+        if (db && plugin.scanWorker) {
+          const failed = t.mock.method(plugin.scanWorker, "scan", async () => { throw new Error("worker offline"); }, { times: 1 });
+          await scan("Worker 异常后主线程全量重放", 2, { force: true });
+          assert.equal(failed.mock.callCount(), 1);
+        }
+
+        // Current caches must also suspend writes when the only source disappears.
+        await plugin.scanWorker?.dispose();
+        fs.unlinkSync(file);
+        plugin.usage = freshUsage();
+        assert.ok(db ? loadUsageCacheSqlite(plugin.usage, db) : await plugin.usage.loadCache(plugin.usageCacheFile), mode);
+        check("普通缓存缺源", 2, true);
+        plugin.scanWorker = newWorker();
+        await scan("缺源重启", 2, { pending: true });
+        fs.writeFileSync(file, turn(0, 1));
+        await scan("普通缓存缺头", 2, { pending: true });
+        fs.writeFileSync(file, first + append);
+        await scan("普通缓存恢复原日志", 2);
+
+        // A pre-header-validation cache retains usage, but must not grant write access.
+        await plugin.scanWorker?.dispose();
+        const legacy = JSON.parse(plugin.usage.cacheJSON());
+        legacy.v = 45;
+        fs.writeFileSync(plugin.usageCacheFile, gzipSync(JSON.stringify(legacy)));
+        plugin.usage = freshUsage();
+        assert.ok(await plugin.usage.loadCache(plugin.usageCacheFile), mode);
+        if (db) assert.ok(saveUsageCacheSqlite(plugin.usage, db), mode);
+        check("旧缓存待核验", 2, true);
+        plugin.scanWorker = newWorker();
+        fs.writeFileSync(file, turn(0, 1));
+        await scan("缺头回放失败", 2, { pending: true });
+        fs.writeFileSync(file, first + append);
+        await scan("恢复原日志", 2);
+        await scan("重复回放", 2, { force: true });
+      } finally {
+        await plugin.scanWorker?.dispose();
+        db?.close();
+      }
+    }
   });
 });

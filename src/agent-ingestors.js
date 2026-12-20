@@ -432,10 +432,16 @@ export function isCodexLog(agent) {
 // The sidebar and worker deltas are keyed by SID, separately from the path cache.
 // A second rollout may still own this SID after the original path was reused.
 export function retireCodexSession(usage, sid, replaced) {
-  if (!sid || !isCodexLog(usage.meta.get(sid)?.agent)) return;
+  if (!sid) return;
+  let pending = false;
   for (const file of usage.files.values()) {
-    if (file !== replaced && (file.sid === sid || file.live?.sid === sid || file.lives?.has(sid))) return;
+    if (file === replaced || !(file.sid === sid || file.live?.sid === sid || file.lives?.has(sid))) continue;
+    if (!file.pendingReplay) return;
+    pending = true;
   }
+  // A missing rollout retains usage, but cannot authorize writes on its own.
+  if (pending) usage.pendingReplaySids.add(sid);
+  if (!isCodexLog(usage.meta.get(sid)?.agent)) return;
   usage.meta.delete(sid);
   usage.subagentSids.delete(sid);
   usage.sideQuestionSids.delete(sid);

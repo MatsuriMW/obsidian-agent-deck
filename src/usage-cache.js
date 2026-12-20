@@ -15,7 +15,8 @@ const gzipAsync = promisify(zlib.gzip);
 const gunzipAsync = promisify(zlib.gunzip);
 
 // Bump CACHE_VERSION whenever the log parsing below changes so old caches are ignored.
-export const USAGE_CACHE_VERSION = 47;
+export const USAGE_CACHE_VERSION = 48;
+const PREVIOUS_SCOPED_VERSION = 47;
 
 function packDay(day) {
   return { ...day, sess: [...(day.sess instanceof Map ? day.sess : new Map())] };
@@ -257,11 +258,18 @@ export function maybeCompactSettledUsage(usage, minIntervalMs = 30 * 60 * 1000, 
 
 const LEGACY_CACHE_VERSIONS = [44, 45, 46];
 
+function missingLocalLog(fc) {
+  if (fc.remoteHost || fc.pendingReplay || !path.isAbsolute(fc.path) || !/\.jsonl(?:\.zstd|\.zst)?$/i.test(fc.path)) return false;
+  // A restricted walk or a permission error cannot prove deletion.
+  try { return !fs.statSync(fc.path, { throwIfNoEntry: false }); }
+  catch { return false; }
+}
+
 function hydrateUsageFromParsed(usage, data, legacyDays) {
   const curCutoff = Number.isFinite(usage.cfg?.dayCutoff) ? usage.cfg.dayCutoff : 0;
   // Old cutoff-only partitions may have been written by either generation.
   const legacy = LEGACY_CACHE_VERSIONS.includes(data?.v);
-  if (!data || (!legacy && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
+  if (!data || (!legacy && data.v !== PREVIOUS_SCOPED_VERSION && data.v !== USAGE_CACHE_VERSION) || !Array.isArray(data.files)) return false;
   const migrate = legacy && data.v < 46;
   // The shared legacy key cannot prove which vault last wrote it. Only seed the
   // host with sessions already present in this vault's daily usage history.
@@ -273,7 +281,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
   usage.meta = new Map();
   usage.subagentSids = new Set();
   usage.sideQuestionSids = new Set();
-  let prunedLegacy = legacy;
+  let prunedLegacy = legacy || data.v === PREVIOUS_SCOPED_VERSION;
   const droppedSids = new Set();
   for (const entry of data.files) {
     if (!entry || !entry.p) continue;
@@ -291,7 +299,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
       prunedLegacy = true;
       continue;
     }
-    if (migrate && isCodexLog(fc.agent)) {
+    if (isCodexLog(fc.agent) && (migrate || missingLocalLog(fc))) {
       fc.pendingReplay = true;
       fc.live = fc.rounds = null;
       fc.isSubagent = false;
@@ -307,6 +315,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
       usage.sideQuestionSids.add(fc.sid);
     }
   }
+  usage.refreshPendingReplay?.();
   // Old writers could retain SID metadata after replacing its only rollout.
   const owners = legacy ? new Set([...usage.files.values()].map(fc => fc.sid)) : null;
   if (Array.isArray(data.meta)) {
@@ -318,7 +327,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
         prunedLegacy = true;
         continue;
       }
-      if (known && !known.has(sid)) continue;
+      if (usage.pendingReplaySids?.has(sid) || (known && !known.has(sid))) continue;
       if (legacy && (!usage.enabled(m?.agent) || (isCodexLog(m?.agent) && (migrate || !owners.has(sid))))) continue;
       usage.meta.set(sid, m);
     }
@@ -392,7 +401,6 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
     }
   }
   if (prunedLegacy) usage.dirty = true;
-  usage.refreshPendingReplay?.();
   usage.lastScan = usage.files.size > 0 ? (Number(data.lastScan) || 0) : 0;
   return usage.files.size > 0;
 }
@@ -401,7 +409,11 @@ export async function loadUsageCache(usage, file, legacyDays) {
   try {
     const raw = await fsp.readFile(file).catch(error => {
       if (error.code !== "ENOENT" || file !== usageCachePath(usage, path.dirname(file))) throw error;
-      return fsp.readFile(path.join(path.dirname(file), "usage-cache.json.gz"));
+      const dir = path.dirname(file);
+      return fsp.readFile(usageCachePath(usage, dir, PREVIOUS_SCOPED_VERSION)).catch(previous => {
+        if (previous.code !== "ENOENT") throw previous;
+        return fsp.readFile(path.join(dir, "usage-cache.json.gz"));
+      });
     });
     const data = JSON.parse((await gunzipAsync(raw)).toString("utf8"));
     return hydrateUsageFromParsed(usage, data, legacyDays);
@@ -415,7 +427,7 @@ export async function loadUsageCache(usage, file, legacyDays) {
 
 // Include scan inputs only. Presentation, journal and job changes must not fork
 // a cache. The same key is derived in the host and the Node worker.
-export function usageCacheKey(usage) {
+export function usageCacheKey(usage, version = USAGE_CACHE_VERSION) {
   const s = usage.settings || {};
   const sources = (s.customTrackingAgents || []).filter(x => x?.enabled !== false)
     .map(x => [x.id, x.format, x.path]).sort();
@@ -429,11 +441,11 @@ export function usageCacheKey(usage) {
     s.grokBotPersistenceDir, s.grokBotTrackedBotIds,
   ];
   const digest = compactStringDigest(JSON.stringify(scope)).replace(/:/g, "-");
-  return `usage-v${USAGE_CACHE_VERSION}-${usage.cfg?.dayCutoff || 0}-${digest}`;
+  return `usage-v${version}-${usage.cfg?.dayCutoff || 0}-${digest}`;
 }
 
-export function usageCachePath(usage, dir) {
-  return path.join(dir, `${usageCacheKey(usage)}.json.gz`);
+export function usageCachePath(usage, dir, version) {
+  return path.join(dir, `${usageCacheKey(usage, version)}.json.gz`);
 }
 
 export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage), legacyDays) {
@@ -441,8 +453,11 @@ export function loadUsageCacheSqlite(usage, db, cacheKey = usageCacheKey(usage),
   try {
     let loaded = db.loadUsageCache(cacheKey);
     if (!loaded && legacyDays !== null && cacheKey === usageCacheKey(usage)) {
-      loaded = db.loadUsageCache(`cutoff:${usage.cfg?.dayCutoff || 0}`);
-      if (!loaded || !LEGACY_CACHE_VERSIONS.includes(loaded.kv.v)) return false;
+      loaded = db.loadUsageCache(usageCacheKey(usage, PREVIOUS_SCOPED_VERSION));
+      if (!loaded) {
+        loaded = db.loadUsageCache(`cutoff:${usage.cfg?.dayCutoff || 0}`);
+        if (!loaded || !LEGACY_CACHE_VERSIONS.includes(loaded.kv.v)) return false;
+      }
     }
     if (!loaded) return false;
     const data = {
