@@ -664,7 +664,7 @@ export function saveRuntimeState(plugin, keys = RUNTIME_STATE_KEYS) {
   return resolveKernelContext(plugin).host.saveSettings?.() ?? Promise.resolve(false);
 }
 
-export async function savePluginSettings(plugin) {
+export async function savePluginSettings(plugin, options = {}) {
   syncModelGroups(resolveKernelContext(plugin).host.settings, (agent) => resolveKernelContext(plugin).tracking.agentEnabled(agent));
   if (resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object") resolveKernelContext(plugin).host.settings.jobs = resolveKernelContext(plugin).delegation.jobs;
   else if (!resolveKernelContext(plugin).host.settings.jobs || typeof resolveKernelContext(plugin).host.settings.jobs !== "object") resolveKernelContext(plugin).host.settings.jobs = {};
@@ -678,6 +678,7 @@ export async function savePluginSettings(plugin) {
     try {
       resolveKernelContext(plugin).tracking.localStateDb.setRuntimeState(resolveKernelContext(plugin).tracking._vaultStateKey || vaultStateKey(resolveKernelContext(plugin).host.vaultPath || ""), runtimePatch);
     } catch (err) {
+      if (options?.strictRuntime) throw err;
       console.error("[agent-deck] runtime state flush", err);
     }
   }

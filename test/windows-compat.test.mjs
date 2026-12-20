@@ -795,3 +795,14 @@ test("resolveNodeBinary on win32 discovers nvm-windows and fnm node.exe", async 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("CLI/MCP 的 Windows 库根保留盘符和 UNC 共享，支持带引号、长前缀和文件 URI", async () => {
+  const { resolveVaultRoot } = await import("../src/platform.js");
+  for (const [input, expected] of [
+    ['"D:\\资料 库\\笔记"', "D:\\资料 库\\笔记"],
+    ["file:///D:/%E4%B8%AD%E6%96%87%20Vault", "D:\\中文 Vault"],
+    ["\\\\?\\C:\\Vault\\" + "目录\\".repeat(100) + "笔记", "C:\\Vault\\" + "目录\\".repeat(100) + "笔记"],
+    ["\\\\?\\UNC\\nas\\Share\\中文", "\\\\nas\\Share\\中文"],
+    ["//nas/Share/One Drive", "\\\\nas\\Share\\One Drive"],
+  ]) assert.equal(resolveVaultRoot(input, "win32"), expected);
+});

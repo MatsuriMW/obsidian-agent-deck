@@ -1,5 +1,6 @@
 // Agent Deck — shared constants and small helpers.
 
+import { DEFAULT_PATHS, resolveDataPaths } from "./data-paths.js";
 import { t } from "./i18n.js";
 import {
   deepMerge,
@@ -12,9 +13,9 @@ import {
 export const CONFIRM_FIRST = "先阅读任务及相关上下文。只有影响需求、范围或验收的问题尚不明确时，才集中向我提问；已明确或已确认的信息不要重复询问。信息充分时，简要说明执行计划并继续完成任务，运行必要检查后汇报结果。超出已授权范围的操作，先征求确认。";
 export const DIRECT_EXECUTE = "直接执行并完成交付，不要停下来向我反问确认；除非遇到不可逆的高危歧义，其余非核心边界细节请按合理常规自行决定并直接实现，完成后在汇报中简述处理方式与验证结果。";
 
-export const STORE_VERSION = 2;
-export const MEMORY_QUERY_ASSET_VERSION = 24;
-export const MEMORY_MCP_ASSET_VERSION = 23;
+export const STORE_VERSION = 4;
+export const MEMORY_QUERY_ASSET_VERSION = 28;
+export const MEMORY_MCP_ASSET_VERSION = 27;
 export const VIEW_TYPE = "agent-deck-view";
 export const SESSION_MIME = "application/x-agent-deck-session";
 export const ITEM_MIME = "application/x-agent-deck-item";
@@ -588,6 +589,7 @@ export const CLAUDE_PERMISSIONS = [
 
 export const DEFAULTS = {
   version: STORE_VERSION,
+  dataDir: DEFAULT_PATHS.root,
   // Which agents are read. Primary agents are always on.
   agents: Object.fromEntries(AGENT_ORDER.map((id) => [id, true])),
   customAcpAgents: [],
@@ -667,7 +669,7 @@ export const DEFAULTS = {
   aiRecordDisplay: "latest1", // collapsed 折叠 / expanded 展开 / latest1、latest3、latest5 最近 N 条 AI 结论
   aiRecordDefaultView: "table", // table 表格 / outline 大纲 / cards 卡片 / timeline 时间线
   autoLogGranularity: "round", // latest 最新进展 / round 每轮 / paused 停歇或归档
-  doneArchivePath: "Agent Deck/done/已完成任务.md",
+  doneArchivePath: DEFAULT_PATHS.doneArchive,
   lastTaskExportDir: "",
   archiveOrder: "prepend",
   viewOpened: false,   // 首次加载时把面板放进右侧栏；之后不再自动打开
@@ -743,7 +745,7 @@ export const DEFAULTS = {
   worklogPrompt: "",      // 空 = 跟随界面语言的内置整理指令；填了则整段替换（JSON 输入仍由程序追加）
   resultMax: 350,
   importNautilus: true,
-  dream: { enabled: false, inject: true, store: "text", dir: "Agent Deck/记忆", backlinked: [], scope: "ai-records", path: "Agent Deck/长期记忆.md", provider: "", model: "", effort: "", apiUrl: "", apiKey: "", syncProfile: false, autoAnchor: true, graphPreset: "kind", autoArchive: true, archiveAfterDays: 30, mcp: { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" }, lastRun: 0, lastAttempt: 0, lastConsolidate: null, states: {}, coverage: null, lastError: "", share: { enabled: false, path: "", audience: "", extraNotes: "", autoPublish: false, intervalHours: 24, gitPush: false, lastAttempt: 0, lastSuccess: 0, lastError: "" } },
+  dream: { enabled: false, inject: true, store: "text", dir: DEFAULT_PATHS.memoryDir, backlinked: [], scope: "ai-records", path: DEFAULT_PATHS.overview, provider: "", model: "", effort: "", apiUrl: "", apiKey: "", syncProfile: false, autoAnchor: true, graphPreset: "kind", autoArchive: true, archiveAfterDays: 30, mcp: { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" }, lastRun: 0, lastAttempt: 0, lastConsolidate: null, states: {}, coverage: null, lastError: "", share: { enabled: false, path: "", audience: "", extraNotes: "", autoPublish: false, intervalHours: 24, gitPush: false, lastAttempt: 0, lastSuccess: 0, lastError: "" } },
   // Delegation
   delegate: {
     target: "claude",
@@ -820,7 +822,17 @@ const MIGRATION_SCHEMA = { storeVersion: STORE_VERSION, defaults: DEFAULTS, agen
 export { deepMerge };
 export const defaultModelFor = (settings, agent) => resolveDefaultModelFor(settings, agent, DEFAULTS);
 export const syncDelegationSettings = (settings, raw = null) => applyDelegationSettingsMigration(settings, raw, MIGRATION_SCHEMA);
-export const normalizeLoadedSettings = (rawData = null) => runSettingsMigrations(rawData, MIGRATION_SCHEMA);
+export function normalizeLoadedSettings(rawData = null) {
+  const result = runSettingsMigrations(rawData, MIGRATION_SCHEMA);
+  const { settings } = result;
+  const defaults = resolveDataPaths({ dataDir: settings.dataDir });
+  settings.dataDir = defaults.root;
+  settings.dream = { ...settings.dream, share: { ...settings.dream.share } };
+  if (!rawData?.dream?.dir) settings.dream.dir = defaults.memoryDir;
+  if (!rawData?.dream?.path) settings.dream.path = defaults.overview;
+  if (!rawData?.doneArchivePath) settings.doneArchivePath = defaults.doneArchive;
+  return result;
+}
 
 export function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 export function pad(n) { return String(n).padStart(2, "0"); }

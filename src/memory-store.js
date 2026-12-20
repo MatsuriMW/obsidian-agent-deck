@@ -1,5 +1,6 @@
 // Memory store: one Markdown file per Dreaming entry, so Bases can show a row per memory.
 // Pure text <-> entry helpers only; all vault IO stays in dream.js.
+import { DEFAULT_PATHS, MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_RULES_FILE, MEMORY_PROFILE_FILE, MEMORY_PUBLISHED_FILE, MEMORY_BTW_FEED_FILE, MEMORY_ARCHIVE_SUBDIR } from "./data-paths.js";
 import { createHash } from "crypto";
 import { sliceFrontmatter, unYamlStr, yamlStr } from "./outline.js";
 import { guardWinReservedFilename, stripControlChars } from "./platform.js";
@@ -8,15 +9,11 @@ import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, se
 
 export { deriveTrustLevel, isMemoryStale };
 
-export const MEMORY_DIR_DEFAULT = "Agent Deck/记忆";
-export const SHARED_MEMORY_DIR_DEFAULT = "Agent Deck/共享记忆";
-export const MEMORY_INDEX_FILE = "索引.md";
-export const MEMORY_LOG_FILE = "log.md";
-export const MEMORY_RULES_FILE = "提取规则.md";
-export const MEMORY_PROFILE_FILE = "常驻画像.md";
-export const MEMORY_PUBLISHED_FILE = "_published.md";
-export const MEMORY_BTW_FEED_FILE = "_btw-feed.md";
-export const MEMORY_ARCHIVE_SUBDIR = "archive";
+export const MEMORY_DIR_DEFAULT = DEFAULT_PATHS.memoryDir;
+export const SHARED_MEMORY_DIR_DEFAULT = DEFAULT_PATHS.sharedDir;
+export { MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_RULES_FILE, MEMORY_PROFILE_FILE, MEMORY_PUBLISHED_FILE, MEMORY_BTW_FEED_FILE, MEMORY_ARCHIVE_SUBDIR };
+// Keep the existing storage boundary for Context Core and the CLI.
+export { DEFAULT_PATHS, resolveDataPaths, managedDataPaths, isDemoFile } from "./data-paths.js";
 export const MEMORY_RULES_TEMPLATE = [
   "# Dreaming 记忆提取规则",
   "",
@@ -34,8 +31,12 @@ export const MEMORY_RULES_TEMPLATE = [
 ].join("\n");
 
 export function isReservedMemoryFile(nameOrPath = "") {
-  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
+  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop().toLowerCase();
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE || base === MEMORY_BTW_FEED_FILE;
+}
+
+export function isMemoryEntryFile(name) {
+  return /\.md$/i.test(name) && !isReservedMemoryFile(name);
 }
 
 function locateFrontmatterKey(fmLines, key) {

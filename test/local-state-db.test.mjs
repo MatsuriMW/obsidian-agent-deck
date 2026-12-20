@@ -231,7 +231,7 @@ test("incremental SQLite usage-cache round-trips Map/Set structures and syncs di
 test("unified Vault + FTS5 SQLite index stores doc_meta inside *.fts.sqlite without writing *.json", async () => {
   const sqlite = loadNodeSqlite();
   assert.ok(sqlite, "node:sqlite is required for unified Vault+FTS5 test");
-  assert.equal(FTS_SCHEMA_VERSION, 4);
+  assert.equal(FTS_SCHEMA_VERSION, 5);
 
   await withTempDir(async (dir) => {
     const vault = path.join(dir, "vault");

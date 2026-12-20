@@ -1,5 +1,5 @@
 // Pure Obsidian Graph & OKF link helpers for Dream memories.
-// Zero Obsidian / Node / src imports so it remains a cycle-free leaf module.
+import { DEFAULT_PATHS } from "./data-paths.js";
 
 const CONCEPT_STOPWORDS = new Set([
   "ai", "agent", "llm", "app", "web", "api", "ui", "ux", "mac", "ios", "todo", "done", "note", "notes",
@@ -11,7 +11,7 @@ const CONCEPT_STOPWORDS = new Set([
   "测试", "配置", "功能", "交互", "视图", "列表", "目录", "路径", "链接", "文本", "格式", "环境", "脚本",
 ]);
 
-const SKIP_PREFIXES = ["日记/", "agent deck/", "技能/", "templates/", "assets/", "excalidraw/"];
+const SKIP_PREFIXES = ["日记/", DEFAULT_PATHS.root.toLowerCase() + "/", "技能/", "templates/", "assets/", "excalidraw/"];
 
 export function normalizeLinkName(raw) {
   let s = String(raw || "").trim();
@@ -137,12 +137,12 @@ function classifyConceptTerm(term) {
 
 function iterConceptFiles(files = [], {
   excludedDirs = [],
-  memoryDir = "Agent Deck/记忆",
+  memoryDir = DEFAULT_PATHS.memoryDir,
   incomingCounts = null,
   maxHubInlinks = 80,
   exemptProjects = [],
 } = {}) {
-  const memPrefix = `${String(memoryDir || "Agent Deck/记忆").replace(/\/+$/, "").toLowerCase()}/`;
+  const memPrefix = `${String(memoryDir || DEFAULT_PATHS.memoryDir).replace(/\/+$/, "").toLowerCase()}/`;
   const excluded = (Array.isArray(excludedDirs) ? excludedDirs : []).map((d) => String(d || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const exemptKeys = new Set((Array.isArray(exemptProjects) ? exemptProjects : []).map((p) => normKey(p)).filter(Boolean));
   const out = [];
@@ -537,9 +537,9 @@ export function suggestConceptPromotions(entries = [], { existingNotes = null, m
   };
 }
 
-export function recommendedGraphSettings(current = {}, { memoryDir = "Agent Deck/记忆", preset = "kind" } = {}) {
+export function recommendedGraphSettings(current = {}, { memoryDir = DEFAULT_PATHS.memoryDir, preset = "kind" } = {}) {
   const base = current && typeof current === "object" ? { ...current } : {};
-  const dir = String(memoryDir || "Agent Deck/记忆").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/"/g, "") || "Agent Deck/记忆";
+  const dir = String(memoryDir || DEFAULT_PATHS.memoryDir).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/"/g, "") || DEFAULT_PATHS.memoryDir;
   const filterTokens = ["-file:\"索引\"", "-file:\"长期记忆\"", "-file:\"log\"", `-path:"${dir}/archive"`];
   const curSearch = String(base.search || "").trim();
   let mergedSearch = filterTokens.join(" ");

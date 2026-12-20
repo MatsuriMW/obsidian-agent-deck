@@ -98,9 +98,13 @@ export function isVaultFolder(folder) {
   return typeof folder.path === "string" && Array.isArray(folder.children);
 }
 
-/**
- * Resolve the active Vault configuration directory name (e.g. `.obsidian` or `.outline-journal`).
- */
+export const vaultIgnoresCase = vault => vault?.adapter?.insensitive ?? process.platform === "win32";
+
+export function vaultEntry(vault, path) {
+  return vault?.getAbstractFileByPath?.(path) ?? (vaultIgnoresCase(vault) ? vault?.getAbstractFileByPathInsensitive?.(path) : null);
+}
+
+/** Resolve the active Vault configuration directory name. */
 export function vaultConfigDir(app) {
   return String(app?.vault?.configDir || "").replace(/^\/+|\/+$/g, "") || ".obsidian";
 }
@@ -126,9 +130,7 @@ export async function readObsidianTasksStatuses(app) {
   }
 }
 
-/**
- * Resolve the local filesystem root path of the active Vault.
- */
+/** Resolve the local filesystem root path of the active Vault. */
 export function vaultBasePath(app) {
   return app?.vault?.adapter?.getBasePath?.() || app?.vault?.adapter?.basePath || "";
 }

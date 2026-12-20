@@ -1,5 +1,5 @@
 import * as J from "./journal.js";
-import { isMarkdownView } from "./host-bridge.js";
+import { isMarkdownView, vaultEntry } from "./host-bridge.js";
 import { normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
@@ -82,13 +82,19 @@ export function serializeNote(plugin, path, task) {
   return next.finally(() => { if (pending.get(path) === next) pending.delete(path); });
 }
 
-export async function ensureVaultFolder(app, folderPath) {
+export async function ensureVaultFolder(app, folderPath, plugin = null, created = null) {
   const vault = app?.vault;
   if (!vault) return;
   let cur = "";
   for (const part of String(folderPath || "").replace(/\\/g, "/").split("/").filter(Boolean)) {
     cur = cur ? `${cur}/${part}` : part;
-    if (!vault.getAbstractFileByPath(cur)) await vault.createFolder(cur);
+    const create = async () => {
+      if (vaultEntry(vault, cur)) return;
+      await vault.createFolder(cur);
+      created?.add(cur);
+    };
+    if (plugin) await serializeNote(plugin, cur, create);
+    else await create();
   }
 }
 

@@ -7,6 +7,24 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
+// Vault paths always use slashes, including when the host runs on Windows.
+export function normalizeVaultPath(value) {
+  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "");
+}
+
+export function normalizeDataDir(value) {
+  const dir = normalizeVaultPath(value);
+  if (!dir || /[<>:"|?*#^[\]']/.test(dir) || stripControlChars(dir) !== dir) return "";
+  return dir.split("/").every(part => part && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? dir : "";
+}
+
+// Desktop Obsidian's adapter.rmdir(dir, false) uses fs.rm, which rejects even empty directories.
+export async function removeEmptyVaultDir(base, dir, adapter) {
+  if (!base || typeof fs.promises?.rmdir !== "function") return adapter?.rmdir?.(dir, false);
+  const target = path.join(base, dir);
+  if (isPathInsideDir(target, base)) await fs.promises.rmdir(target);
+}
+
 /** Strip a leading UTF-8 BOM if present. */
 export function stripBom(text) {
   return String(text ?? "").replace(/^\uFEFF/, "");
@@ -99,6 +117,13 @@ export function toWinNativePath(raw, platform = process.platform) {
   const s = String(raw || "").trim();
   if (!s || platform !== "win32" || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   return stripWinLongPrefix(s, { trim: true, uncStyle: "native" }).replace(/\//g, "\\");
+}
+
+// The CLI and MCP receive OS paths here, never Vault-relative note names.
+export function resolveVaultRoot(raw, platform = process.platform) {
+  if (platform !== "win32") return path.resolve(raw);
+  const root = normalizeFsPath(unquoteWinPath(raw, platform), { uncStyle: "native" });
+  return root ? path.win32.resolve(root) : "";
 }
 
 /**
@@ -297,7 +322,7 @@ export function stripControlChars(raw, replacement = " ") {
   return Array.from(String(raw ?? ""), (ch) => (ch.charCodeAt(0) < 32 ? rep : ch)).join("");
 }
 
-const WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
+const WIN_RESERVED_DEVICE_RE = /^(?:con|conin\$|conout\$|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
 
 /** Return true if `name` (before its first dot) is a Windows reserved DOS device name. */
 export function isWinReservedFilename(name = "") {

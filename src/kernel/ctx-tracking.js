@@ -127,8 +127,8 @@ export function createTrackingContext(plugin, bus) {
     handleDayCutoffChanged: () => scanCoord.handleDayCutoffChanged(plugin),
     setStandaloneDayCutoff: (value) => scanCoord.setStandaloneDayCutoff(plugin, value),
     notifySpiral: () => scanCoord.notifySpiral(plugin),
-    saveSettings: async () => {
-      const res = await scanCoord.savePluginSettings(plugin);
+    saveSettings: async (options) => {
+      const res = await scanCoord.savePluginSettings(plugin, options);
       bus?.emit(KERNEL_EVENTS.SETTINGS_CHANGED, { settings: plugin.settings });
       return res;
     },
