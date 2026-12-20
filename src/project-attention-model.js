@@ -5,7 +5,7 @@ import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./sessio
 
 export const ALL_PROJECTS_ID = "__all__";
 export const MAX_PINNED_ITEMS = 5;
-export const PROJECT_BOARD_UI_VERSION = 2;
+export const PROJECT_BOARD_UI_VERSION = 3;
 export const PRIMARY_BOARD_TABS = Object.freeze([
   "decision",
   "progress",
@@ -660,6 +660,57 @@ export function paginateSummaryList(items = [], { maxVisible = 5, expanded = fal
   return { truncated: hiddenCount > 0, hiddenCount, segments };
 }
 
+/** Normalize persisted primary tab order without duplicates. */
+export function normalizeBoardTabOrder(raw = []) {
+  const validPrimary = new Set(PRIMARY_BOARD_TABS);
+  const picked = Array.isArray(raw) ? raw.filter((id) => validPrimary.has(id)) : [];
+  return [...new Set([...picked, ...PRIMARY_BOARD_TABS])];
+}
+
+function clampFocusSplitRatio(val, fallback = 50) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(30, Math.min(70, Math.round(n)));
+}
+
+/** Normalize a single saved project-level board layout snapshot. */
+export function normalizeProjectBoardLayout(raw = {}, fallback = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const fb = fallback && typeof fallback === "object" ? fallback : {};
+  const validModes = new Set(BOARD_VIEW_MODES);
+  const validSources = new Set(["all", "project", "journal", "session"]);
+  const altRaw = Number(src.altitude);
+  const fbAlt = Number(fb.altitude);
+  return {
+    viewMode: validModes.has(src.viewMode) ? src.viewMode : (validModes.has(fb.viewMode) ? fb.viewMode : "board"),
+    columnOrder: normalizeBoardColumnOrder(Array.isArray(src.columnOrder) ? src.columnOrder : fb.columnOrder),
+    tabOrder: normalizeBoardTabOrder(Array.isArray(src.tabOrder) ? src.tabOrder : fb.tabOrder),
+    altitude: (altRaw === 0 || altRaw === 1 || altRaw === 2) ? altRaw : ((fbAlt === 0 || fbAlt === 1 || fbAlt === 2) ? fbAlt : 0),
+    timelineOrder: src.timelineOrder === "desc" ? "desc" : (src.timelineOrder === "asc" ? "asc" : (fb.timelineOrder === "desc" ? "desc" : "asc")),
+    focusSplitRatio: clampFocusSplitRatio(src.focusSplitRatio, clampFocusSplitRatio(fb.focusSplitRatio, 50)),
+    includeExternal: typeof src.includeExternal === "boolean" ? src.includeExternal : (typeof fb.includeExternal === "boolean" ? fb.includeExternal : true),
+    sourceFilter: validSources.has(src.sourceFilter) ? src.sourceFilter : (validSources.has(fb.sourceFilter) ? fb.sourceFilter : "all"),
+    agentFilter: typeof src.agentFilter === "string" && src.agentFilter ? src.agentFilter : (typeof fb.agentFilter === "string" && fb.agentFilter ? fb.agentFilter : "all"),
+    savedAt: Number.isFinite(Number(src.savedAt)) && Number(src.savedAt) > 0 ? Math.round(Number(src.savedAt)) : 0,
+  };
+}
+
+/** Compare two board layout objects ignoring `savedAt`. */
+export function boardLayoutEquals(a, b) {
+  if (!a || !b) return false;
+  const la = normalizeProjectBoardLayout(a);
+  const lb = normalizeProjectBoardLayout(b);
+  return la.viewMode === lb.viewMode
+    && la.columnOrder.join(",") === lb.columnOrder.join(",")
+    && la.tabOrder.join(",") === lb.tabOrder.join(",")
+    && la.altitude === lb.altitude
+    && la.timelineOrder === lb.timelineOrder
+    && la.focusSplitRatio === lb.focusSplitRatio
+    && la.includeExternal === lb.includeExternal
+    && la.sourceFilter === lb.sourceFilter
+    && la.agentFilter === lb.agentFilter;
+}
+
 /** Safe accessor for `settings.ui.projectBoard` defaults. */
 export function normalizeProjectBoardSettings(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
@@ -667,7 +718,7 @@ export function normalizeProjectBoardSettings(raw = {}) {
   const validModes = new Set(BOARD_VIEW_MODES);
   const rawList = Array.isArray(src.tabOrder) ? src.tabOrder.filter((id) => validModes.has(id)) : [];
   const rawJoined = rawList.join(",");
-  const isLegacyDefault = Number(src.version || 0) < PROJECT_BOARD_UI_VERSION
+  const isLegacyDefault = Number(src.version || 0) < 2
     && (!rawList.length || rawJoined === LEGACY_V1_TABS_6 || rawJoined === LEGACY_V1_TABS_7);
   const tabOrder = isLegacyDefault
     ? [...PRIMARY_BOARD_TABS]
@@ -681,6 +732,12 @@ export function normalizeProjectBoardSettings(raw = {}) {
     const imp = ["high", "med", "low"].includes(v.importance) ? v.importance : "";
     const est = Number.isFinite(Number(v.estimateMinutes)) && Number(v.estimateMinutes) > 0 ? Math.round(Number(v.estimateMinutes)) : null;
     if (imp || est) cardMeta[k] = { importance: imp, estimateMinutes: est };
+  }
+  const rawLayouts = src.projectLayouts && typeof src.projectLayouts === "object" ? src.projectLayouts : {};
+  const projectLayouts = {};
+  for (const [k, v] of Object.entries(rawLayouts)) {
+    if (!k || !v || typeof v !== "object" || Array.isArray(v)) continue;
+    projectLayouts[k] = normalizeProjectBoardLayout(v);
   }
   return {
     version: PROJECT_BOARD_UI_VERSION,
@@ -699,5 +756,6 @@ export function normalizeProjectBoardSettings(raw = {}) {
     lastProject: typeof src.lastProject === "string" ? src.lastProject : "",
     lastViewMode: validModes.has(src.lastViewMode) ? src.lastViewMode : "",
     cardMeta,
+    projectLayouts,
   };
 }

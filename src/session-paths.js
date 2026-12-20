@@ -12,6 +12,138 @@ const CINDY_DIALOGUE_RE = /\/(?:Cindy|CindyGlobal|xdt-maker)\/owners\/[^/]+\/dia
 const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const GEMINI_INTERNAL_RE = /\/\.gemini\/(?:antigravity(?:-cli)?|config|tmp)(?:\/|$)/i;
 const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
+const WORKTREE_CACHE_TTL_MS = 15_000;
+const WORKTREE_CACHE_MAX = 512;
+const _worktreeRootCache = new Map();
+
+export function clearWorktreeRootCache() {
+  _worktreeRootCache.clear();
+}
+
+function isWinPathTarget(p) {
+  return /^[a-z]:[\\/]|^(?:\\\\|\/\/)/i.test(String(p || ""));
+}
+
+function isBareRootPath(p) {
+  const s = normPath(p);
+  if (!s || /^[a-z]:\/*$/i.test(s) || /^\/+$/.test(s)) return true;
+  if (s.startsWith("//") && !VALID_UNC_POSIX_RE.test(s)) return true;
+  return /^\/\/[^/]+\/[^/]+\/?$/.test(s);
+}
+
+function cacheWorktreeRoot(key, value) {
+  if (_worktreeRootCache.size >= WORKTREE_CACHE_MAX) {
+    const oldest = _worktreeRootCache.keys().next().value;
+    if (oldest !== undefined) _worktreeRootCache.delete(oldest);
+  }
+  _worktreeRootCache.set(key, { value, at: Date.now() });
+  return value;
+}
+
+/** Pure lexical hint for deleted Cursor/Grok Build/Codex worktree paths. */
+export function extractWorktreeRepoHint(cwd) {
+  const p = cleanCwdPrefix(cwd).replace(/\\/g, "/");
+  if (!p) return "";
+  const cursorMatch = /\/(?:\.cursor|\.grokbuild|\.grok-build)\/worktrees\/([^/]+)(?:\/|$)/i.exec(p);
+  if (cursorMatch?.[1]) return cursorMatch[1];
+  const codexMatch = /\/\.codex\/worktrees\/[^/]+\/([^/]+)(?:\/|$)/i.exec(p);
+  if (codexMatch?.[1]) return codexMatch[1];
+  return "";
+}
+
+/** Resolve a linked git worktree path back to its main repository root (never submodules). */
+export function resolveGitWorktreeMainRoot(cwd, { homeDir = home() } = {}) {
+  if (process.platform === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
+  let raw = cleanCwdPrefix(cwd);
+  if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return "";
+  const isWinTarget = isWinPathTarget(raw);
+  if ((isWinTarget && process.platform !== "win32") || (!isWinTarget && process.platform === "win32")) return "";
+  if (isBareRootPath(raw)) return "";
+  if (isWinTarget) {
+    raw = (raw.includes("\\") && !raw.startsWith("//"))
+      ? path.win32.normalize(raw)
+      : normPath(path.win32.normalize(raw));
+  } else if (path.isAbsolute(raw)) {
+    raw = path.posix.normalize(raw);
+  } else {
+    return "";
+  }
+  if (isBareRootPath(raw)) return "";
+  const clean = raw.replace(/[\\/]+$/, "");
+  if (isBareRootPath(clean)) return "";
+
+  const cacheKey = `${pathKey(clean)}|${homeDir ? pathKey(homeDir) : ""}`;
+  const cached = _worktreeRootCache.get(cacheKey);
+  if (cached && (Date.now() - cached.at) < WORKTREE_CACHE_TTL_MS) return cached.value;
+
+  const dirnameOf = (p) => (isWinPathTarget(p) ? path.win32.dirname(p) : path.dirname(p));
+  const homeNorm = cleanCwdPrefix(homeDir).replace(/\\/g, "/").replace(/\/+$/, "");
+  const homeKey = homeNorm ? pathKey(homeNorm) : "";
+  const normalizeMainCandidate = (candidate) => {
+    let out = cleanCwdPrefix(candidate).replace(/\\/g, "/");
+    if (!out || URI_SCHEME_RE.test(out) || /^[a-z]:(?![\\/])/i.test(out)) return "";
+    if (isWinPathTarget(out)) out = normPath(path.win32.normalize(out));
+    else if (path.isAbsolute(out)) out = path.posix.normalize(out);
+    else return "";
+    out = out.startsWith("//") ? ("//" + out.slice(2).replace(/\/+$/, "")) : out.replace(/\/+$/, "");
+    if (!out || isBareRootPath(out)) return "";
+    if (/^[a-z]:(?:\/|$)/i.test(out)) out = out[0].toUpperCase() + out.slice(1);
+    if (homeKey && pathKey(out) === homeKey) return "";
+    return out;
+  };
+
+  let cur = clean;
+  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
+    const dotGit = path.join(cur, ".git");
+    let st;
+    try {
+      st = fs.statSync(dotGit, { throwIfNoEntry: false });
+    } catch {
+      st = null;
+    }
+    if (st?.isDirectory?.()) return cacheWorktreeRoot(cacheKey, "");
+    if (st?.isFile?.() && st.size <= 4096) {
+      let content = "";
+      try { content = fs.readFileSync(dotGit, "utf8"); } catch { return cacheWorktreeRoot(cacheKey, ""); }
+      const m = /^gitdir:\s*(.+)$/im.exec(content);
+      if (!m?.[1]) return cacheWorktreeRoot(cacheKey, "");
+      const rawGitDir = m[1].trim();
+      const resolvedGitDir = (path.isAbsolute(rawGitDir) || isWinPathTarget(rawGitDir))
+        ? rawGitDir
+        : path.resolve(cur, rawGitDir);
+      const gitDirPosix = resolvedGitDir.replace(/\\/g, "/");
+      if (/\/\.git\/modules(?:\/|$)/i.test(gitDirPosix)) return cacheWorktreeRoot(cacheKey, "");
+      if (/\/modules\//i.test(gitDirPosix) && !/\/worktrees(?:\/|$)/i.test(gitDirPosix)) return cacheWorktreeRoot(cacheKey, "");
+      const directMatch = /^(.*)\/\.git\/worktrees(?:\/[^/]+)?\/?$/i.exec(gitDirPosix);
+      if (directMatch?.[1]) {
+        return cacheWorktreeRoot(cacheKey, normalizeMainCandidate(directMatch[1]));
+      }
+      if (/\/worktrees(?:\/|$)/i.test(gitDirPosix)) {
+        const commonFile = path.join(resolvedGitDir, "commondir");
+        try {
+          const cst = fs.statSync(commonFile, { throwIfNoEntry: false });
+          if (cst?.isFile?.() && cst.size <= 4096) {
+            const relCommon = fs.readFileSync(commonFile, "utf8").trim();
+            if (relCommon) {
+              const commonGitDir = (path.isAbsolute(relCommon) || isWinPathTarget(relCommon))
+                ? relCommon
+                : path.resolve(resolvedGitDir, relCommon);
+              const commonPosix = commonGitDir.replace(/\\/g, "/").replace(/\/+$/, "");
+              if (path.posix.basename(commonPosix).toLowerCase() === ".git") {
+                return cacheWorktreeRoot(cacheKey, normalizeMainCandidate(path.posix.dirname(commonPosix)));
+              }
+            }
+          }
+        } catch { /* fall through */ }
+      }
+      return cacheWorktreeRoot(cacheKey, "");
+    }
+    const parent = dirnameOf(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return cacheWorktreeRoot(cacheKey, "");
+}
 
 function cleanCwdPrefix(cwd) {
   return expandHome(normalizeFsPath(cwd, { uncStyle: "posix" }), home());
@@ -45,7 +177,13 @@ export function projectName(cwd) {
   if (GEMINI_INTERNAL_RE.test(normCwd)) return "Antigravity";
   if (/\/\.qwenworkcn\/workspace\//i.test(normCwd)) return "QwenWork";
   if (CINDY_DIALOGUE_RE.test(normCwd)) return "Cindy";
-  const p = normCwd.split(/\/\.claude\/worktrees\//i)[0].replace(/\/+$/, "");
+  let p = normCwd.split(/\/\.claude\/worktrees\//i)[0].replace(/\/+$/, "");
+  const wtMain = resolveGitWorktreeMainRoot(p);
+  if (wtMain) p = wtMain;
+  else {
+    const wtHint = extractWorktreeRepoHint(normCwd);
+    if (wtHint) return wtHint;
+  }
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
   const isHome = process.platform === "win32" || /^[a-z]:\//i.test(p)
     ? p.toLowerCase() === homeNorm.toLowerCase()
@@ -106,13 +244,15 @@ export function normalizeProjectRoot(cwd) {
   if (URI_SCHEME_RE.test(raw)) return "";
   if (/^[a-z]:\//i.test(raw) || raw.startsWith("//")) raw = normPath(path.win32.normalize(raw));
   else if (path.isAbsolute(raw)) raw = path.posix.normalize(raw);
-  if (isScratchCwd(raw)) return "";
   if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/i.test(raw) || /\/\.dsh\/sessions\//i.test(raw) || GEMINI_INTERNAL_RE.test(raw) || /\/\.qwenworkcn\/workspace\//i.test(raw)) return "";
   let stripped = raw.split(/\/\.claude\/worktrees\//i)[0];
+  const wtMain = resolveGitWorktreeMainRoot(stripped);
+  if (wtMain) stripped = wtMain;
   stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
   if (/^[a-z]:(?:\/|$)/i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
   if (!stripped || stripped === "/" || stripped === "//" || /^[A-Za-z]:\/?$/.test(stripped)) return "";
   if (stripped.startsWith("//") && !VALID_UNC_POSIX_RE.test(stripped)) return "";
+  if (isScratchCwd(stripped)) return "";
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
   const isHome = process.platform === "win32" || /^[A-Z]:\//.test(stripped)
     ? stripped.toLowerCase() === homeNorm.toLowerCase()

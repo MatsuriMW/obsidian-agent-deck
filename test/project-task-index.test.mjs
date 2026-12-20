@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { parseFrontmatterBlock } from "../src/outline.js";
@@ -1098,5 +1100,90 @@ test("createProjectNote enforces private guard on case-insensitive vaults when l
     assert.equal(f.writes.length, 0);
   } finally {
     f.index.dispose();
+  }
+});
+
+test("snapshot caches identical state, invalidates on mutation, and ignores excluded file events", async () => {
+  const f = fixture({ "Projects/Alpha.md": "# Alpha\n- TODO Cached task ^c1\n" });
+  let reads = 0;
+  const origRead = f.index.read.bind(f.index);
+  f.index.read = async (file, opts) => { reads++; return origRead(file, opts); };
+  let changeHits = 0;
+  f.index.start(() => { changeHits++; });
+  try {
+    const s1 = await f.index.snapshot("Alpha");
+    assert.equal(s1.tasks.length, 1);
+    const readsAfterFirst = reads;
+    const s2 = await f.index.snapshot("Alpha");
+    assert.equal(s2, s1, "identical state returns cached snapshot instance");
+    assert.equal(reads, readsAfterFirst, "no extra file reads on cache hit");
+
+    // Excluded / non-md file events must not trigger refresh or bump revision
+    const revBefore = f.index.revision;
+    f.plugin.app.vault.emit("modify", { path: "assets/diagram.png" });
+    f.plugin.app.vault.emit("modify", { path: ".obsidian/workspace.json" });
+    assert.equal(f.index.revision, revBefore);
+    assert.equal(changeHits, 0);
+
+    // Modifying a real markdown file invalidates snapshot cache and returns updated task
+    f.put("Projects/Alpha.md", "# Alpha\n- DONE Cached task ^c1\n");
+    f.plugin.app.vault.emit("modify", { path: "Projects/Alpha.md" });
+    assert.ok(changeHits >= 1);
+    const s3 = await f.index.snapshot("Alpha");
+    assert.notEqual(s3, s1);
+    assert.equal(s3.tasks[0]?.kw, "DONE");
+
+    // Mutating live session meta without firing an event still misses cache signature
+    const revBeforeMeta = f.index.revision;
+    f.plugin.usage.meta.set("sess-cache-1", { sid: "sess-cache-1", agent: "codex", cwd: `${workRoot}/alpha`, state: "running", lastAt: Date.now() });
+    const s4 = await f.index.snapshot("Alpha");
+    assert.equal(f.index.revision, revBeforeMeta);
+    assert.notEqual(s4, s3);
+  } finally {
+    f.index.dispose();
+  }
+});
+
+test("createProject creates vault-only and folder-backed projects with private guard", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-create-proj-"));
+  const newFolder = path.join(tmpDir, "rocket-app");
+  const f = fixture({ "Projects/Secret.md": "---\nprivate: true\n---\n# Secret\n" });
+  f.plugin.app.vault.createFolder = async () => {};
+  f.plugin.app.vault.create = async (p, content) => {
+    f.put(p, content);
+    return f.files.get(p);
+  };
+  try {
+    // Vault-only project
+    const orbit = await f.index.createProject({ name: "Orbit", createNote: true });
+    assert.equal(orbit.id, "note:Orbit.md");
+    assert.equal(orbit.noteCreated, true);
+    assert.equal(orbit.folderCreated, false);
+    assert.match(f.files.get("Orbit.md")?.text || "", /type:\s*project/);
+    assert.ok(f.index.projects().some((p) => p.name === "Orbit"));
+
+    // Folder-backed project creating directory on disk
+    const rocket = await f.index.createProject({
+      name: "Rocket",
+      cwd: newFolder,
+      notePath: "Projects/Rocket.md",
+      createNote: true,
+      createFolder: true,
+    });
+    assert.equal(rocket.id, "Rocket");
+    assert.equal(rocket.folderCreated, true);
+    assert.equal(rocket.noteCreated, true);
+    assert.equal(fs.existsSync(newFolder), true);
+    assert.equal(f.plugin.settings.projectFolders.Rocket, newFolder.replace(/\\/g, "/"));
+    assert.ok(f.index.projects().some((p) => p.name === "Rocket" && p.notePath === "Projects/Rocket.md"));
+
+    // Private note collision is rejected
+    await assert.rejects(
+      () => f.index.createProject({ name: "Secret", notePath: "Projects/Secret.md", createNote: true }),
+      /私密/,
+    );
+  } finally {
+    f.index.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -1,10 +1,14 @@
 # 关键技术坑与约束
 
 > 定位：仅保留无法由静态 Lint 拦截的跨模块运行时、SQLite、并发与 UI 光学对齐坑（版本常量以 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 为准）。
-> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，证明见 [`lint-formal-proofs.md`](lint-formal-proofs.md)，不在此重复）：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、`sidebarProjects.details[key]` 直读、`normalizeProjectFolder` `===` 直比、子进程 `windowsHide: true`、测试禁 `node:vm`、全图 0 循环依赖、`UI_SUBLAYER_ALLOW` UI 子层 DAG、`CSS_VIEW_SURFACES` 1:1 表面归属与 `index.css` 双射、去 AI 味视觉规则、单家驱动直引与视图层直连适配器、UI/编辑器层手写内部注释标记、文档防膨胀上限、全 `docs/specs/*.md` 幽灵路径及 Wiki 双语链接校验。
+> **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，证明见 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md)）：
+> - 宿主与安全：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`。
+> - 路径与边界：`details[key]`/`(sp.details || {})[key]`/`??` 直读（放行数字下标）、`normalizeProjectFolder|Root|FsPath` `===` 直比（含 `context-core`）、0 循环依赖、`UI_SUBLAYER_ALLOW`、`CSS_VIEW_SURFACES` 1:1 双射、去 AI 味视觉规则、驱动/适配器隔离、UI 手写内部标记、文档上限、幽灵路径及 Wiki 双语链接。
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。
+- **嵌套写锁死锁**：在已持有 `serializeNote` 文件写锁的回调函数内（如 [`src/project-task-actions.js`](../../src/project-task-actions.js)）严禁再调 `updateNote`，须统一走 `applyNoteUpdate` 避免自身死锁。
+- **软链接穿透与大小写不敏感隐私绕过**：`resolveNearestRealPath`（[`src/platform.js`](../../src/platform.js)）解析相对 `readlinkSync` 目标前必须先对父目录 `realpathSync.native`，且超 40 跳/循环/读失败必须返回 `""` Fail-Closed；大小写不敏感库（macOS / Windows）查笔记前统一经 `vaultEntry` 还原规范 `.path`，避免 `getAbstractFileByPath` 大小写漏判绕过 `private: true` 防护。
 - **锁外等待模型 + 局部扫描**：LLM 调用必须在按文件写锁（[`src/note-updates.js`](../../src/note-updates.js)）外执行，返回后校验笔记变更并避开 IME 组字；长日志仅查受影响行与块尾偏移，避免 O(N²) 全篇重扫。
 - **控制消息、标题保护与缓存同步**：Codex `send_user_message_question_reply` 与 DSH 系统注入统一由 `src/prompt-text.js` 剥离/提取；Antigravity 服务重启通知后无工具闲置应答须忽略（`pendingServerRestart` 随缓存 `psr` 持久化）；`sessionRecordSpan` 取 `Math.max(meta.lastAt, roundLastAt)`，`JournalSync` 按 `originDay` 取段防跨午夜丢起点；`autoLogState.key` 带 `**...**`，跨插件对齐去重须剥粗规范化；保留用户改过的 AI 标题跳过空格压缩与时间前缀剥离，改动解析规则须递增 `USAGE_CACHE_VERSION`。
 - **子进程排水与 ACP 权限**：Claude `stdout` / `AcpRunner` 必须在 `close`（而非 `exit`）后刷新尾行缓存；`extractAcpText` 兼容文本块数组与 `\uFEFF`；ACP 进程未返结果即退出（含 code 0）按失败处理，`finished` 阶段不阻断清理；`allModels()` 必须统一遍历 `settings.delegate` 收集 `availableModels`。

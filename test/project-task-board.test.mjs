@@ -4,8 +4,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { createFakeElement, loadPluginBundle } from "./helpers/load-plugin.mjs";
 
-const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mountProjectTaskBoard, Menu, Modal, FuzzySuggestModal, setLanguage } = await loadPluginBundle(`
+const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mountProjectTaskBoard, CreateProjectModal, createBoardCard, updateBoardCard, Menu, Modal, FuzzySuggestModal, setLanguage } = await loadPluginBundle(`
   export * from "./src/ui/project-board/project-task-board.js";
+  export { CreateProjectModal } from "./src/ui/project-board/project-create-modal.js";
+  export { createBoardCard, updateBoardCard } from "./src/ui/project-board/project-board-cards.js";
   export { Menu, Modal, FuzzySuggestModal } from "obsidian";
   export { setLanguage } from "./src/i18n.js";
 `, {
@@ -14,7 +16,7 @@ const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mou
       export class ProjectTaskIndex {
         constructor(plugin) { this.driver = plugin.indexDriver; this.driver.instances.push(this); }
         projects() { return this.driver.projects; }
-        snapshot(id) { return this.driver.snapshot(id); }
+        snapshot(id, opts) { return this.driver.snapshot(id, opts); }
         start(onChange) { this.onChange = onChange; this.driver.starts++; }
         dispose() { this.driver.disposals++; }
         invalidate(path) { this.driver.invalidations.push(path); }
@@ -23,6 +25,7 @@ const { ProjectTaskBoardView, PROJECT_TASK_BOARD_TYPE, openProjectTaskBoard, mou
         addTodo(project, title, opts) { return this.driver.addTodo?.(project, title, opts); }
         bindProjectNote(project, notePath) { return this.driver.bindProjectNote?.(project, notePath); }
         createProjectNote(project, opts) { return this.driver.createProjectNote?.(project, opts); }
+        createProject(opts) { return this.driver.createProject?.(opts); }
         replyToTask(task, answer, opts) { return this.driver.replyToTask?.(task, answer, opts); }
         createProjectLog(project, opts) { return this.driver.createProjectLog?.(project, opts); }
       }
@@ -613,6 +616,9 @@ test("workbench removes mark-read, supports decision external session tracking, 
   Menu.prototype.showAtPosition = function () { ctxMenu = this; };
   try {
     cardA.events.contextmenu({ clientX: 40, clientY: 50, preventDefault() {}, stopPropagation() {} });
+    assert.equal(ctxMenu.items[0]?.disabled, undefined, "board context menu does not start with a disabled task-name header");
+    assert.equal(ctxMenu.items[0]?.title, "Change task status");
+    assert.equal(ctxMenu.items.some((it) => it.disabled && String(it.title || "").includes(doingA.title)), false);
     const statusSubItem = ctxMenu.items.find((it) => it.title === "Change task status");
     assert.ok(statusSubItem?.submenu, "context menu has status change submenu");
     const subKws = statusSubItem.submenu.items.filter((i) => !i.separator).map((i) => i.title);
@@ -1278,5 +1284,212 @@ test("board attention ruler hover hides project name in single-project view, sho
   assert.equal(view._rulerWrap._tipEl.findAll((c) => c.classList?.contains("ad-ruler__tip-detail"))[0]?.textContent, "任务：完整说明；结论：已修复");
   assert.equal(/antigravity/i.test(view._rulerWrap._tipEl.textContent), false);
 
+  await view.onClose();
+});
+
+test("updateBoardCard skips redundant DOM rebuilds when signature matches and updates on change", () => {
+  const host = element();
+  const card = createBoardCard(host, {});
+  const t0 = task("sig-1", "doing", { kw: "DOING", excerpt: "First summary", agent: "codex" });
+  const ctx0 = { viewMode: "board", altitude: 1, profile: { tone: "doing", colorTone: "doing", segment: "active", height: 68, tier: 1 } };
+  updateBoardCard(card, t0, ctx0);
+  let badgeClears = 0;
+  const origEmpty = card._badgesEl.empty;
+  card._badgesEl.empty = () => { badgeClears++; return origEmpty.call(card._badgesEl); };
+
+  updateBoardCard(card, { ...t0 }, { ...ctx0 });
+  assert.equal(badgeClears, 0, "identical task + ctx skips DOM rebuild");
+
+  updateBoardCard(card, { ...t0, excerpt: "Changed summary" }, { ...ctx0 });
+  assert.equal(badgeClears, 1, "changed field triggers DOM update");
+});
+
+test("focus review renders timeline steps and child subtasks as collapsed subcards with expand/toggle-all/ruler-auto-expand", async () => {
+  const parent = task("p-1", "doing", {
+    kw: "DOING",
+    sourcePath: "Projects/Alpha.md",
+    line: 2,
+    recordLines: ["第1轮：Step one", "第2轮：Step two"],
+  });
+  const child = task("c-1", "todo", {
+    kw: "TODO",
+    sourcePath: "Projects/Alpha.md",
+    line: 5,
+    parentLine: 2,
+    excerpt: "Child detail preview",
+  });
+  const { view, plugin } = setup({ snapshotFor: (id) => snapshot(id, [parent, child]) });
+  plugin.settings = { ui: { projectBoard: { altitude: 0 } } };
+  plugin.saveSettings = async () => {};
+
+  await view.onOpen();
+  await view._cardEls.get("p-1")._focusBtn.events.click({ stopPropagation() {} });
+
+  const stepCards = findByClass(view.contentEl, "ad-ptb-focus__steps").children.filter((c) => c.classList?.contains("ad-ptb-focus__step"));
+  assert.equal(stepCards.length, 2);
+  for (const sc of stepCards) {
+    assert.equal(sc.children[0].getAttribute("aria-expanded"), "false");
+    assert.equal(sc.children[1].hidden, true);
+  }
+  // Subtask starts collapsed
+  const subCard = findByClass(view.contentEl, "ad-ptb-focus__subcard");
+  assert.ok(subCard);
+  const subRowBtn = findByClass(subCard, "ad-ptb-focus__subrow");
+  const subBody = findByClass(subCard, "ad-ptb-focus__subbody");
+  assert.equal(subRowBtn.getAttribute("aria-expanded"), "false");
+  assert.equal(subBody.hidden, true);
+
+  // Clicking first step header expands only that step
+  await stepCards[0].children[0].events.click();
+  const afterOne = findByClass(view.contentEl, "ad-ptb-focus__steps").children.filter((c) => c.classList?.contains("ad-ptb-focus__step"));
+  assert.equal(afterOne[0].children[0].getAttribute("aria-expanded"), "true");
+  assert.equal(afterOne[0].children[1].hidden, false);
+  assert.equal(afterOne[1].children[0].getAttribute("aria-expanded"), "false");
+
+  // Expand all / Collapse all button
+  const toggleAll = findByClass(view.contentEl, "ad-ptb-focus__toggleall");
+  await toggleAll.events.click();
+  const afterAll = findByClass(view.contentEl, "ad-ptb-focus__steps").children.filter((c) => c.classList?.contains("ad-ptb-focus__step"));
+  assert.equal(afterAll.every((c) => c.children[0].getAttribute("aria-expanded") === "true"), true);
+  await findByClass(view.contentEl, "ad-ptb-focus__toggleall").events.click();
+  const afterCollapse = findByClass(view.contentEl, "ad-ptb-focus__steps").children.filter((c) => c.classList?.contains("ad-ptb-focus__step"));
+  assert.equal(afterCollapse.every((c) => c.children[0].getAttribute("aria-expanded") === "false"), true);
+
+  // Clicking a subtask row expands its body; zooming into child starts with collapsed subcards
+  await findByClass(view.contentEl, "ad-ptb-focus__subrow").events.click();
+  assert.equal(findByClass(view.contentEl, "ad-ptb-focus__subbody").hidden, false);
+  await findByClass(view.contentEl, "ad-ptb-focus__subgo").events.click({ stopPropagation() {} });
+  assert.equal(view._focusKey, "c-1");
+  assert.equal(view._focusExpandedSubtasks.size, 0);
+  await view.onClose();
+});
+
+test("project-level saved layout persists per project, restores on switch, and clears via overflow menu", async () => {
+  const { view, plugin } = setup({
+    snapshotFor: (id) => snapshot(id, [task(`${id}-1`, "todo", { kw: "TODO" }), task(`${id}-2`, "paused", { kw: "PAUSED" })]),
+  });
+  plugin.settings = { ui: { projectBoard: { version: 3, altitude: 0 } } };
+  plugin.saveSettings = async () => {};
+
+  await view.onOpen();
+  await view.setState({ project: "alpha" });
+  view._setViewMode("list");
+  view._reorderColumn("paused", "todo", false);
+  view._setAltitude(2);
+  view._sourceFilter = "project";
+  view._includeExternal = false;
+  view._focusSplitRatio = 62;
+  view._saveLayoutBtn.events.click();
+
+  assert.ok(plugin.settings.ui.projectBoard.projectLayouts);
+  assert.equal(view._saveLayoutBtn.classList.contains("is-saved"), true);
+  assert.equal(view._saveLayoutBtn.classList.contains("is-dirty"), false);
+
+  // Reset global defaults so beta (with no saved layout) observes unmodified globals
+  plugin.settings.ui.projectBoard.columnOrder = ["todo", "doing", "review", "done", "paused"];
+  plugin.settings.ui.projectBoard.altitude = 0;
+  plugin.settings.ui.projectBoard.lastViewMode = "board";
+
+  // Calling setState with explicit viewMode on the SAME project must not leave _explicitViewMode sticky when switching away
+  await view.setState({ project: "alpha", viewMode: "list" });
+  assert.equal(view._explicitViewMode, false);
+
+  // Switch to beta (no saved layout) via project switcher -> reverts to global defaults
+  view._projectEl.value = "beta";
+  view._projectEl.events.change();
+  await view.refresh();
+  assert.equal(view._viewMode, "board");
+  assert.deepEqual([...view._columns.keys()], ["todo", "doing", "review", "done", "paused"]);
+  assert.equal(view._effectiveAltitude(), 0);
+  assert.equal(view._sourceFilter, "all");
+  assert.equal(view._includeExternal, true);
+  assert.equal(view._focusSplitRatio, 50);
+
+  // Switch back to alpha -> automatically restores saved layout
+  await view.setState({ project: "alpha" });
+  assert.equal(view._viewMode, "list");
+  assert.deepEqual([...view._columns.keys()], ["paused", "todo", "doing", "review", "done"]);
+  assert.equal(view._effectiveAltitude(), 2);
+  assert.equal(view._sourceFilter, "project");
+  assert.equal(view._includeExternal, false);
+  assert.equal(view._focusSplitRatio, 62);
+
+  // Tweaking alpha marks save button dirty without mutating global altitude
+  view._setAltitude(0);
+  assert.equal(view._saveLayoutBtn.classList.contains("is-dirty"), true);
+  assert.equal(plugin.settings.ui.projectBoard.altitude, 0);
+
+  // Clear saved layout via overflow menu
+  let openedMenu = null;
+  const origShow = Menu.prototype.showAtMouseEvent;
+  Menu.prototype.showAtMouseEvent = function spy() { openedMenu = this; };
+  try {
+    view._overflowBtn.events.click({});
+    const restoreItem = openedMenu.items.find((it) => it.title === "Restore saved project layout");
+    assert.ok(restoreItem);
+    const clearItem = openedMenu.items.find((it) => it.title === "Clear saved project layout");
+    assert.ok(clearItem);
+    clearItem.handler();
+    assert.equal(view._saveLayoutBtn.classList.contains("is-saved"), false);
+  } finally {
+    Menu.prototype.showAtMouseEvent = origShow;
+  }
+  await view.onClose();
+});
+
+test("board New project button opens CreateProjectModal and switches to created project", async () => {
+  const { view, plugin, indexDriver } = setup();
+  let openedModal = null;
+  const origOpen = CreateProjectModal.prototype.open;
+  CreateProjectModal.prototype.open = function () { openedModal = this; };
+  indexDriver.createProject = async (opts) => {
+    const proj = { id: `note:${opts.name}.md`, name: opts.name, cwd: "", notePath: `${opts.name}.md`, notePaths: [`${opts.name}.md`] };
+    indexDriver.projects = [...indexDriver.projects, proj];
+    return { ...proj, noteCreated: true, folderCreated: false };
+  };
+  try {
+    await view.onOpen();
+    assert.ok(view._newProjectBtn);
+    view._newProjectBtn.events.click();
+    assert.ok(openedModal);
+    await openedModal.onCreated({ id: "note:Orbit.md", name: "Orbit", cwd: "", notePath: "Orbit.md" });
+    assert.equal(view._selection.project, "note:Orbit.md");
+  } finally {
+    CreateProjectModal.prototype.open = origOpen;
+    await view.onClose();
+  }
+});
+
+test("Refresh status button triggers live agent rescan on desktop, skips scan on mobile, and prevents overlap", async () => {
+  const { view, plugin, indexDriver } = setup();
+  let extCalls = 0;
+  let rescanCalls = 0;
+  let releaseRescan;
+  const waitRescan = new Promise((resolve) => { releaseRescan = resolve; });
+  plugin.refreshExternalState = async () => { extCalls++; };
+  plugin.rescanAndLog = async () => { rescanCalls++; await waitRescan; };
+
+  await view.onOpen();
+  assert.ok(view._refreshStatusBtn);
+  assert.equal(view._refreshStatusBtn.getAttribute("aria-label"), "Refresh status");
+
+  const first = view.refreshStatus();
+  assert.equal(view._refreshStatusBtn.disabled, true);
+  assert.equal(view._refreshStatusBtn.classList.contains("is-busy"), true);
+  const overlap = await view.refreshStatus();
+  assert.equal(overlap, false, "overlapping refreshStatus is ignored");
+  releaseRescan();
+  assert.equal(await first, true);
+  assert.equal(extCalls, 1);
+  assert.equal(rescanCalls, 1);
+  assert.ok(indexDriver.invalidations.length >= 2);
+  assert.equal(view._refreshStatusBtn.disabled, false);
+  assert.equal(view._refreshStatusBtn.classList.contains("is-busy"), false);
+
+  // Mobile skips local scan calls
+  plugin.isMobile = true;
+  await view.refreshStatus();
+  assert.equal(extCalls, 1);
+  assert.equal(rescanCalls, 1);
   await view.onClose();
 });

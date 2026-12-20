@@ -464,7 +464,8 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   const resolve = sessionProjectResolver(settings, clientProjectList);
   const visibleSession = s => {
     if (s.remoteHost || !s.cwd || s.assignedProject?.root) return s;
-    if ((restrictToKnown || (excludeTempFolders && isTempPath(s.cwd))) && resolve(s).matchedBy === "cwd") {
+    const resolved = resolve(s);
+    if ((restrictToKnown || (excludeTempFolders && isTempPath(resolved.dispatchRoot || s.cwd))) && resolved.matchedBy === "cwd") {
       return { ...s, cwd: "", project: "", parentCwd: "" };
     }
     return s;

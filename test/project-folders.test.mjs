@@ -648,3 +648,121 @@ test("buildProjectFolderTree normalizes tilde projectFolders and drops bare driv
   assert.equal(demoRows[0].registered, true);
   assert.equal(rows.some((r) => r.name === "BadDrive"), false, "bare drive root must be dropped");
 });
+
+test("generic and Cursor git worktrees auto-attribute to main repo without merging submodules", async () => {
+  const {
+    clearWorktreeRootCache,
+    extractWorktreeRepoHint,
+    normalizeProjectRoot,
+    projectName,
+    resolveGitWorktreeMainRoot,
+  } = await import("../src/session-paths.js");
+  const { registeredProjectRoot, sessionProjectResolver, unregisteredJournalFolders } = await import("../src/project-folders.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "ad-wt-attr-"));
+  try {
+    const mainRepo = path.join(tmpBase, "demo-project");
+    const wtDir = path.join(tmpBase, ".cursor", "worktrees", "demo-project", "ab-cd");
+    const wtSub = path.join(wtDir, "packages", "ui");
+    const relWtDir = path.join(tmpBase, "rel-wt");
+    const commondirWt = path.join(tmpBase, "common-wt");
+    const customGitDir = path.join(tmpBase, "custom-meta", "worktrees", "wt-common");
+    const submodDir = path.join(tmpBase, "demo-project", "vendor", "submod");
+
+    fs.mkdirSync(path.join(mainRepo, ".git", "worktrees", "ab-cd"), { recursive: true });
+    fs.mkdirSync(path.join(mainRepo, ".git", "worktrees", "rel-wt"), { recursive: true });
+    fs.mkdirSync(wtSub, { recursive: true });
+    fs.mkdirSync(relWtDir, { recursive: true });
+    fs.mkdirSync(commondirWt, { recursive: true });
+    fs.mkdirSync(customGitDir, { recursive: true });
+    fs.mkdirSync(path.join(mainRepo, ".git", "modules", "submod"), { recursive: true });
+    fs.mkdirSync(submodDir, { recursive: true });
+
+    fs.writeFileSync(path.join(wtDir, ".git"), `gitdir: ${path.join(mainRepo, ".git", "worktrees", "ab-cd")}\n`);
+    const relGitDir = path.relative(relWtDir, path.join(mainRepo, ".git", "worktrees", "rel-wt"));
+    fs.writeFileSync(path.join(relWtDir, ".git"), `gitdir: ${relGitDir}\n`);
+    fs.writeFileSync(path.join(commondirWt, ".git"), `gitdir: ${customGitDir}\n`);
+    fs.writeFileSync(path.join(customGitDir, "commondir"), path.relative(customGitDir, path.join(mainRepo, ".git")) + "\n");
+    fs.writeFileSync(path.join(submodDir, ".git"), `gitdir: ${path.join(mainRepo, ".git", "modules", "submod")}\n`);
+
+    clearWorktreeRootCache();
+    const normMain = mainRepo.replace(/\\/g, "/");
+
+    assert.equal(resolveGitWorktreeMainRoot(wtDir), normMain);
+    assert.equal(resolveGitWorktreeMainRoot(wtSub), normMain);
+    assert.equal(resolveGitWorktreeMainRoot(relWtDir), normMain);
+    assert.equal(resolveGitWorktreeMainRoot(commondirWt), normMain);
+    assert.equal(resolveGitWorktreeMainRoot(submodDir), "", "git submodule must never merge into parent repo");
+    assert.equal(resolveGitWorktreeMainRoot(mainRepo), "");
+
+    assert.equal(normalizeProjectRoot(wtDir), normMain, "short worktree slug ab-cd resolves to main repo before isScratchCwd");
+    assert.equal(normalizeProjectRoot(wtSub), normMain);
+    assert.equal(projectName(wtSub), "demo-project");
+
+    const settings = { projectFolders: { "demo-project": mainRepo }, ui: { sidebarProjects: { details: {}, folders: [] } } };
+    assert.equal(registeredProjectRoot(settings, wtSub), normMain);
+
+    const resolve = sessionProjectResolver(settings);
+    const liveRes = resolve({ cwd: wtSub });
+    assert.equal(liveRes.projectName, "demo-project");
+    assert.equal(liveRes.dispatchRoot, normMain);
+    assert.equal(liveRes.sourceCwd, wtSub, "sourceCwd stays untouched");
+
+    // Deleted Cursor/Codex worktree fallback (unique match vs ambiguous match)
+    const deletedCursor = path.join(tmpBase, ".cursor", "worktrees", "demo-project", "xyz99");
+    const deletedCodex = path.join(tmpBase, ".codex", "worktrees", "abc123", "demo-project");
+    assert.equal(extractWorktreeRepoHint(deletedCursor), "demo-project");
+    assert.equal(extractWorktreeRepoHint(deletedCodex), "demo-project");
+    assert.equal(projectName(deletedCursor), "demo-project");
+
+    const delRes = resolve({ cwd: deletedCursor });
+    assert.equal(delRes.matchedBy, "worktree");
+    assert.equal(delRes.projectName, "demo-project");
+    assert.equal(delRes.dispatchRoot, normMain);
+    assert.equal(delRes.sourceCwd, deletedCursor);
+
+    const codexRes = resolve({ cwd: deletedCodex });
+    assert.equal(codexRes.matchedBy, "worktree");
+    assert.equal(codexRes.projectName, "demo-project");
+
+    // Duplicate distinct roots with same name must not guess
+    const otherRepo = path.join(tmpBase, "other", "demo-project");
+    const ambResolve = sessionProjectResolver(
+      { projectFolders: { Alpha: mainRepo, Beta: otherRepo } },
+      [{ cwd: mainRepo, name: "demo-project" }, { cwd: otherRepo, name: "demo-project" }],
+    );
+    const ambRes = ambResolve({ cwd: deletedCursor });
+    assert.notEqual(ambRes.matchedBy, "worktree", "ambiguous worktree hint must not guess between two distinct roots");
+
+    // Same root registered in both projectFolders and clientProjects counts as 1 unique root
+    const dedupResolve = sessionProjectResolver(
+      { projectFolders: { "demo-project": mainRepo } },
+      [{ cwd: mainRepo, name: "demo-project" }],
+    );
+    assert.equal(dedupResolve({ cwd: deletedCursor }).matchedBy, "worktree");
+
+    // unregisteredJournalFolders sees worktree as already belonging to registered demo-project
+    assert.deepEqual(unregisteredJournalFolders(settings, [{ cwd: wtSub, agent: "cursor" }]), []);
+
+    // buildVisibleProjectRows merges parallel worktree sessions into one row even with excludeTempFolders & clientProjects
+    const { rows } = buildVisibleProjectRows(
+      [
+        { sid: "s-main", agent: "cursor", cwd: mainRepo, state: "running", lastAt: Date.now() },
+        { sid: "s-wt", agent: "cursor", cwd: wtSub, state: "running", lastAt: Date.now() },
+      ],
+      [],
+      {
+        settings,
+        excludeTempFolders: true,
+        clientProjects: [{ cwd: mainRepo, name: "demo-project" }],
+      },
+    );
+    const appRows = rows.filter((r) => r.folder.name === "demo-project");
+    assert.equal(appRows.length, 1);
+    assert.equal(appRows[0].folder.sessions.length, 2);
+  } finally {
+    clearWorktreeRootCache();
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});

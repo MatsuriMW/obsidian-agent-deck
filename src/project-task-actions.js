@@ -1,7 +1,17 @@
 // Project task board writeback actions (status, inline fields, subtasks, replies, project notes/logs).
 import { dayKeyToday, journalPath } from "./constants.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { ensureSidebarProjects, patchSidebarProjectDetail, sidebarProjectKey } from "./project-folders.js";
+import {
+  ensureProjectFolderOnDisk,
+  ensureSidebarProjects,
+  folderExists,
+  normalizeProjectFolder,
+  patchSidebarProjectDetail,
+  readSidebarProjectDetail,
+  rememberProjectFolder,
+  sidebarProjectKey,
+} from "./project-folders.js";
+import { normalizeProjectRoot } from "./session-paths.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { applyNoteUpdate, serializeNote, updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
@@ -184,6 +194,81 @@ export async function createProjectNote(index, project, { path = "" } = {}) {
 
   const bound = await index.bindProjectNote(project, targetNotePath);
   return { path: bound.path, created };
+}
+
+/** Create a new project (vault note only, local folder, or both) and refresh sidebar/index. */
+export async function createProject(index, {
+  name = "",
+  notePath = "",
+  cwd = "",
+  createNote = true,
+  createFolder = false,
+} = {}) {
+  if (index.disposed) throw new Error(t("请先选择一个项目"));
+  const cleanName = String(name || "").replace(/[\r\n]+/g, " ").trim();
+  if (!cleanName) throw new Error(t("请输入项目名称"));
+  const rawCwd = String(cwd || "").trim();
+  if (!createNote && !rawCwd) throw new Error(t("请至少选择创建项目笔记或填写本地文件夹"));
+
+  let normCwd = "";
+  let folderCreated = false;
+  if (rawCwd) {
+    normCwd = normalizeProjectFolder(rawCwd);
+    if (!normCwd || !normalizeProjectRoot(normCwd)) throw new Error(t("本地文件夹路径无效"));
+    if (!folderExists(normCwd)) {
+      if (!createFolder) throw new Error(t("找不到这个本地文件夹，请勾选自动创建或重新选择"));
+      const ensured = ensureProjectFolderOnDisk(normCwd);
+      if (!ensured.ok) {
+        if (ensured.error === "MOBILE_UNSUPPORTED") {
+          throw new Error(t("移动端暂不支持新建本地文件夹，请留空以创建纯笔记项目"));
+        }
+        throw new Error(ensured.error === "INVALID_PATH" ? t("本地文件夹路径无效") : ensured.error);
+      }
+      normCwd = ensured.path;
+      folderCreated = Boolean(ensured.created);
+    }
+    rememberProjectFolder(index.settings, cleanName, normCwd);
+    const sp = ensureSidebarProjects(index.settings);
+    const spKey = sidebarProjectKey({ cwd: normCwd });
+    const existingDetail = readSidebarProjectDetail(spKey, { cwd: normCwd }, sp.details);
+    if (existingDetail?.hidden) {
+      patchSidebarProjectDetail(sp.details, spKey, { cwd: normCwd }, (prev) => {
+        delete prev.hidden;
+        return prev;
+      });
+    }
+    await index.ctx.host?.saveSettings?.();
+  }
+
+  let finalNotePath = "";
+  let noteCreated = false;
+  if (createNote) {
+    const rawClean = safeVaultRelPath(notePath);
+    const resolvedPath = rawClean
+      ? (/\.md$/i.test(rawClean) ? rawClean : `${rawClean}.md`)
+      : defaultProjectNotePath(
+        { name: cleanName, cwd: normCwd },
+        { defaultFolder: index.app?.fileManager?.getNewFileParent?.("")?.path || "" },
+      );
+    if (!resolvedPath || !index.accepts(resolvedPath) || hasUnsafeWinVaultPath(resolvedPath)) {
+      throw new Error(t("项目笔记路径无效或位于排除目录内"));
+    }
+    const targetProject = { id: normCwd ? cleanName : `note:${resolvedPath}`, name: cleanName, cwd: normCwd };
+    const noteRes = await createProjectNote(index, targetProject, { path: resolvedPath });
+    finalNotePath = noteRes.path;
+    noteCreated = Boolean(noteRes.created);
+  }
+
+  index.invalidate();
+  for (const view of index.ctx.ui?.views || []) view.render?.();
+  return {
+    id: normCwd ? cleanName : `note:${finalNotePath}`,
+    name: cleanName,
+    cwd: normCwd,
+    notePath: finalNotePath,
+    noteCreated,
+    folderCreated,
+  };
 }
 
 export async function addProjectTodo(index, project, rawTitle, { keyword = "TODO", agent = "", sid = "", target = "auto" } = {}) {

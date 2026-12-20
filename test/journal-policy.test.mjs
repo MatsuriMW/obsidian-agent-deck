@@ -26,6 +26,7 @@ const { AutoLog } = await import("../src/autolog.js");
 const { DEFAULTS, normalizeLoadedSettings } = await import("../src/constants.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { readSpiralDayCutoff, parseSpiralFixedEvents, setSpiralAgentBarVisible, buildSpiralProjectSnapshot } = await import("../src/spiral-compat.js");
+const { recentSessions } = await import("../src/external-state.js");
 const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
 const { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy, blockSessionMap } = await loadPluginBundle(
   "export { getOwnJournalPolicy, updateJournalPolicy, applySharedJournalPolicy } from './src/journal-actions.js'; export { blockSessionMap } from './src/ai-records.js';",
@@ -548,4 +549,54 @@ test("buildSpiralProjectSnapshot merges client projects, disk rules, sanitized h
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(tmpRun, { recursive: true, force: true });
   }
+});
+
+test("recentSessions and buildSpiralProjectSnapshot handle undefined usage during startup window", () => {
+  const now = 1_765_000_000_000;
+  const plugin = {
+    settings: { projectFolders: { Alpha: "/Users/dev/alpha" }, ui: { sidebarProjects: {} } },
+    jobs: {},
+    agentEnabled: () => true,
+  };
+  assert.deepEqual(recentSessions(plugin, { days: 30 }), []);
+  const snap = buildSpiralProjectSnapshot(plugin, { days: 30, now });
+  assert.equal(snap.schemaVersion, 1);
+  assert.deepEqual(snap.journalLinks, []);
+  assert.ok(Array.isArray(snap.projects));
+});
+
+test("buildSpiralProjectSnapshot exports validated journalLinks and reflects them in sig", () => {
+  const now = 1_765_000_000_000;
+  const baseSettings = {
+    projectFolders: { Alpha: "/Users/dev/alpha" },
+    ui: { sidebarProjects: { details: {} } },
+  };
+  const withLinks = {
+    projectFolders: { Alpha: "/Users/dev/alpha" },
+    ui: {
+      sidebarProjects: {
+        details: {},
+        journalLinks: [
+          { source: "/Users/dev/alpha-wt", name: "Alpha", path: "/Users/dev/alpha" },
+          { source: "/Users/dev/bad-missing", name: "Renamed", path: "/Users/dev/alpha" },
+          { source: "/Users/dev/overlap", name: "Alpha", path: "/Users/dev/alpha" },
+          { source: "/Users/dev/overlap/sub", name: "Alpha", path: "/Users/dev/alpha" },
+        ],
+      },
+    },
+  };
+  const mkPlugin = (settings) => ({
+    settings,
+    usage: { meta: new Map(), clientProjectFolders: () => [] },
+    liveSessions: () => [],
+    recentSessions: () => [],
+    jobs: {},
+    agentEnabled: () => true,
+  });
+  const baseSnap = buildSpiralProjectSnapshot(mkPlugin(baseSettings), { days: 30, now });
+  const linkSnap = buildSpiralProjectSnapshot(mkPlugin(withLinks), { days: 30, now });
+  const linkSnapLater = buildSpiralProjectSnapshot(mkPlugin(withLinks), { days: 30, now: now + 5000 });
+  assert.deepEqual(linkSnap.journalLinks, [{ source: "/Users/dev/alpha-wt", name: "Alpha", path: "/Users/dev/alpha" }]);
+  assert.notEqual(linkSnap.sig, baseSnap.sig, "sig changes when validated journalLinks change");
+  assert.equal(linkSnap.sig, linkSnapLater.sig, "sig stays stable across generatedAt ticks");
 });

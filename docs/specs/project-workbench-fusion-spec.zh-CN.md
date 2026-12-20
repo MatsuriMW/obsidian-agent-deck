@@ -1,9 +1,9 @@
 # Agent Deck 跨 Agent 项目管理与 Multi-Agent Workbench 融合规范（Living Spec）
 
-> 状态：已落地并通过全量门禁
+> 基线：**v1.27.3**（2026-12-21）｜ 状态：已落地
 > 适用仓库：`obsidian-agent-deck`（不改动 `nautilus-spiral`）
-> 管辖模块：`src/project-attention-model.js`、`src/project-rules.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/ui/project-attention-ruler.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-stages,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
-> 目的：将 Multi-Agent Workbench 原型的核心认知与交互机制完整融入 Agent Deck 项目管理（项目任务看板 + 侧栏项目文件夹视图），同时严格守住 Agent Deck **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
+> 管辖模块：`src/project-attention-model.js`、`src/project-rules.js`、`src/project-task-model.js`、`src/project-task-index.js`、`src/project-task-actions.js`、`src/ui/project-attention-ruler.js`、`src/ui/project-board/{project-board-actions,project-board-cards,project-board-chrome,project-board-focus,project-board-stages,project-create-modal,project-meta-modal,project-task-board,project-todo-modal}.js`、`src/ui/sidebar/{view,view-projects,view-cards}.js`、`src/ui/conversation/conversation-modal.js`、`src/ui/keyword/{keyword-style,task-status}.js`、`src/styles/`
+> 范围：定义 Agent Deck 项目任务看板与侧栏项目文件夹视图的交互与数据契约，守住 **Markdown 为唯一正本、不做内置聊天壳、不估算假数据、跨端兼容与 `lint-arch`/`lint-design` 零报错**红线。
 
 ---
 
@@ -27,13 +27,14 @@
 L3 纯领域模型（零 DOM / 零 Obsidian API）
   ├── src/project-attention-model.js   # 注意力高度/叠片/分段、优先级兼容映射、遇阻 diff、跨 Agent 聚合、6点分页
   ├── src/project-task-model.js        # 扩展 pendingQuestionId、行内优先级、todo4AI/@agent 写入格式
-  └── src/project-task-index.js        # 扩展 __all__ 跨项目快照、addTodo 扩展、replyToTask 定位回写
+  ├── src/project-task-index.js        # __all__ 跨项目快照与索引查询
+  └── src/project-task-actions.js      # 状态、优先级、耗时、标题、子任务、回复与项目笔记/日志写回（applyNoteUpdate 防嵌套锁）
 L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
   ├── src/ui/project-attention-ruler.js              # 共享刻度尺、Pin Dock（上限 5）、Focus 步骤时间轴尺
   ├── src/ui/project-board/project-board-cards.js    # 看板/大纲卡片、面包屑、三选一审批、证据关口、内联 ❓ 回复、6 点展开、技术详情
   ├── src/ui/project-board/project-board-focus.js    # 黑白可拖拽海拔浮窗（含嵌入降级）、专注批阅双栏、4 秒撤回 Toast
   ├── src/ui/project-board/project-task-board.js     # 吸顶 3 层、6 视图状态机、__all__ 聚合、顺序冻结、键盘流、单卡海拔作用域
-  ├── src/ui/project-board/project-board-{actions,chrome,stages}.js · project-{meta,todo}-modal.js
+  ├── src/ui/project-board/project-board-{actions,chrome,stages}.js · project-{create,meta,todo}-modal.js
   └── src/ui/sidebar/{view,view-projects,view-cards}.js # 侧栏项目页刻度尺、Pin Dock、1 击循环优先级、阻塞直达、字阶分级
 样式与动效（100% 过 lint-design.mjs & checkCssViewOwnership）
   └── src/styles/{base/tokens.css, base/attention-ruler.css, views/project-task-board.css, views/project-board-cards.css, views/project-board-focus.css, views/sidebar-cards.css, base/motion.css}
@@ -43,11 +44,11 @@ L4 视图与共享组件（零 innerHTML / 走 ManagedTimers & ui-reactive）
 
 ## 3. 数据契约与持久化设计
 
-### 3.1 设置持久化（`settings.ui.projectBoard` v2）
-`ui.sidebarProjects` 保留 `priority: "A" | "B" | "C" | ""`。可选的 `journalLinks` 按 `{source, name, path}` 记录本地目录与已登记项目的关联，旧配置缺省为空。侧栏、看板和日记共用 `sessionProjectResolver`。按目录推断时，登记、手动、固定和客户端目录中最具体的匹配优先，同一路径优先使用登记名。任务索引在筛选候选笔记前解析归属，显式 Markdown 优先。待启动任务与已追踪会话按相同归属分组，原始工作目录和派发路径不变。日记按项目整理时，有效关联目录与主目录共用登记项目名，手写的已登记项目双链优先于会话推断。改名、重绑、隐藏目标或解绑后，旧关联失效。改名后须按新名称重新关联。回归见 `test/organize-journal.test.mjs`、`test/project-folders.test.mjs` 和 `test/project-task-index.test.mjs`。
+### 3.1 设置持久化（`settings.ui.projectBoard` v3）
+`ui.sidebarProjects` 保留 `priority: "A" | "B" | "C" | ""`。可选的 `journalLinks` 按 `{source, name, path}` 记录本地目录与已登记项目的关联，旧配置缺省为空。侧栏、看板和日记共用 `sessionProjectResolver`。按目录推断时，登记、手动、固定和客户端目录中最具体的匹配优先，同一路径优先使用登记名；linked git worktree（含 Cursor / Grok Build / Codex / Claude / 通用 `git worktree`）在 `normalizeProjectRoot` / `sessionProjectResolver` 中自动归并回主仓并拒绝子模块，已删除 worktree 仅在唯一命中时兜底。任务索引在筛选候选笔记前解析归属，显式 Markdown 优先。待启动任务与已追踪会话按相同归属分组，原始工作目录和派发路径不变。日记按项目整理时，有效关联目录与主目录共用登记项目名，手写的已登记项目双链优先于会话推断。改名、重绑、隐藏目标或解绑后，旧关联失效。改名后须按新名称重新关联。回归见 `test/organize-journal.test.mjs`、`test/project-folders.test.mjs` 和 `test/project-task-index.test.mjs`。
 ```js
 ui.projectBoard = {
-  version: 2,
+  version: 3,
   tabOrder: ["decision", "progress", "publish", "agents", "board", "list"],
   altitude: 0,                  // 0=简洁(默认) / 1=详情 / 2=技术
   altitudeDock: { collapsed: false },
@@ -55,6 +56,7 @@ ui.projectBoard = {
   manualOrder: {},              // groupKey -> task.key[]
   readDigests: {},              // task.key -> "<recordsLen>:<sortTs>:<hasQ>:<kw>:<runtimeState>:<excerptLen>"
   timelineOrder: "asc",         // 专注批阅默认 旧↓新 ("asc")；信息流默认 新↓旧
+  projectLayouts: {},           // canonicalProjectKey -> { viewMode, columnOrder, tabOrder, altitude, timelineOrder, focusSplitRatio, includeExternal, sourceFilter, agentFilter, savedAt }
 };
 ```
 
@@ -96,7 +98,10 @@ ui.projectBoard = {
 ## 4. 交互与排版规范矩阵
 
 ### 4.1 看板 6 主视图 + 跨 Agent 协同 + 侧栏联动
-- **吸顶 3 层**：Row 1（左侧固定 `<`/`>` 历史 + 定宽项目选择器含「全部项目」→ 右侧幽灵按钮组「项目规则 / 项目笔记 / 梳理日志 / 小队拆解」+ 分割线 + 工具图标「刷新 / 溢出 `…`」含 `预估时间` / `重置看板列顺序」）→ Row 2（可拖序 6 主视图 Tab：`待决策 [N]` / `进行中 [N]` / `待派发 [N]` / `智能体` / `看板` / `全部`）→ 快速添加 TODO 栏［默认写入绑定项目笔记；未绑定项目笔记时弹窗选择「绑定已有项目笔记 / 新建项目笔记 / 添加到今日日记」］与来源筛选 + 跨 Agent 筛选胶囊 → Row 3（注意力刻度尺［在看板/全部视图下严格同步 `columnOrder` 空间分段］ + Pin Dock 最多 5 项 + 项目日志条）。看板与全部列表的 `todo` 列内不再重复渲染行内新增输入框；两处均可拖拽列标题自由调整柱子/分组顺序，持久化至 `settings.ui.projectBoard.columnOrder`。
+- **吸顶 3 层**：Row 1（左侧固定 `<`/`>` 历史 + 定宽项目选择器含「全部项目」+ 新建项目 `+` 按钮 → 右侧幽灵按钮组「项目规则 / 项目笔记 / 梳理日志 / 小队拆解」+ 分割线 + 工具图标「保存项目布局 / 刷新状态 / 溢出 `…`」含 `预估时间` / 项目布局保存·恢复·清除 / `重置看板列顺序`）→ Row 2（可拖序 6 主视图 Tab：`待决策 [N]` / `进行中 [N]` / `待派发 [N]` / `智能体` / `看板` / `全部`）→ 快速添加 TODO 栏［默认写入绑定项目笔记；未绑定项目笔记时弹窗选择「绑定已有项目笔记 / 新建项目笔记 / 添加到今日日记」］与来源筛选 + 跨 Agent 筛选胶囊 → Row 3（注意力刻度尺［在看板/全部视图下严格同步 `columnOrder` 空间分段］ + Pin Dock 最多 5 项 + 项目日志条）。看板与全部列表的 `todo` 列内不再重复渲染行内新增输入框；两处均可拖拽列标题自由调整柱子/分组顺序，无独立保存布局时持久化至 `settings.ui.projectBoard.columnOrder`，有独立布局时仅更新当前工作态直至点击「保存当前项目布局」。
+- **右键菜单与缓存**：卡片右键菜单顶部不展示置灰任务名，直接从操作项开始。`ProjectTaskIndex` 按 `revision`/运行态签名缓存快照并过滤非 `.md`/排除目录事件；`updateBoardCard` 与 `_renderSnapshot` 按渲染签名跳过无变化 DOM 重建，切换项目优先展示缓存快照再静默校验。
+- **新建项目**：看板顶部与侧栏项目页均提供「新建项目」（`CreateProjectModal`），支持纯笔记项目（双端可用）、绑定/新建本地工作目录（桌面端）或两者同步创建，复用 `createProjectNote` 守卫私密笔记。
+- **刷新状态**：看板顶部与专注批阅头部提供带转圈反馈的「刷新状态」按钮，桌面端串联 `refreshExternalState` + `rescanAndLog`/`scanNow` 与索引强制刷新并防重入，移动端跳过本地扫描仅刷新笔记任务索引。
 - **单击折叠与右键多选**：单击卡片正文折叠/展开当前卡（保留选区划词保护）；多选收口至卡片右键菜单（`多选卡片 / 加入多选 / 取消多选此卡 / 清空选择`）、`⌘/Ctrl+单击` 及进入多选态后显现的复选框。
 - **侧栏项目页吸顶与看板联动**：侧栏项目页顶部时间范围（`7/30/120 天`）与注意力刻度尺严格吸顶固定，仅下方列表滚动；只要项目任务看板可见，侧栏隐藏自身注意力刻度尺（单项目看板下仍同步锁定只显示该项目及其会话集合）。侧栏项目列表与看板「选择项目」下拉共用 `buildVisibleProjectRows`（`src/session-groups.js`），实时同步手动添加/置顶/优先级/排序、隐藏排除（含 macOS `/var` ↔ `/private/var` 别名）、时间窗与新活跃工作目录发现。
 - **顺序冻结快照**：在 `list`（全部）与 `decision` 视图内，折叠/展开或后台刷新不改变当前排列，仅在切项目、切 Tab、手动刷新或执行状态变更时重排。
@@ -124,7 +129,7 @@ ui.projectBoard = {
 ### 4.4 视图密度（3 档放大镜）与专注批阅双栏
 - **视图密度**：`0 简洁`（收起折叠，只看摘要与审批） / `1 详情`（展开记录、默认 5 条 + 六点省略号、诊断与来源） / `2 技术`（叠加 Agent/SID/cwd/行号/Token/状态选择器）。
 - **固定左下角浮窗与降级**：独立看板固定左下角放大镜图标黑白浮窗（不显示「海拔」字样，可折叠为放大镜迷你角标，头部显 `全局` / `仅此卡` / `已选 N 项` + `×`）；嵌入式看板与 `<= 680px` 窄屏降级为顶栏紧凑 3 档分段开关。键盘流：`1/2/3` 切密度、`↑/↓` 移动聚焦卡、`Enter` 进专注批阅、`Esc` 清选或退批阅。
-- **专注批阅双栏**：左主任务大纲与审批 + 可拖宽分割条 + 右侧时间轴（默认 `旧 ↓ 新`、`⇅` 切序、`全部 / ❓ / 💬 / 按 Agent` 过滤、6 点展开），顶部刻度尺同步切为步骤时间轴。
+- **专注批阅双栏**：左主任务大纲、审批与默认折叠的子任务子卡（点击展开预览/来源，点 `↳` 继续下钻）+ 可拖宽分割条 + 右侧时间轴（默认 `旧 ↓ 新`、`⇅` 切序、`全部 / ❓ / 💬` 过滤、`全部展开/全部折叠`、6 点展开），每条过程步骤默认渲染为折叠子卡（点击展开正文，点击顶部步骤刻度尺自动展开并定位），头部附「刷新状态」按钮。
 
 ---
 
@@ -133,25 +138,3 @@ ui.projectBoard = {
 1. **`lint-design.mjs`**：0 硬编码色值（色源全部进 `src/styles/base/tokens.css`，刻度尺叠片用 `color-mix()` 与 `var(--background-primary)`）；0 `backdrop-filter`；0 新增 `linear-gradient`（`sidebar-cards.css` 已达上限 3，海拔轨道改用纯 DOM 宽度填充条）；0 `!important`（降级统一写 `base/motion.css`）；0 硬编码字体。
 2. **`eslint.config.mjs` & `lint-arch.mjs`**：0 `innerHTML`；0 裸 `setTimeout`（全部走 `ManagedTimers`）；L4 禁含原始文法标记；所有 `test/*.test.mjs` 登记到 `scripts/run-tests.mjs`；所有 `t()` 字面量同步 `en/view.js` 与 `zh-TW.js`；`main.js <= 4.2 MiB`、`styles.css <= 512 KiB`。
 3. **无头 DOM 兼容**：`test/helpers/load-plugin.mjs` 使用 `createFakeElement`，所有 `getBoundingClientRect` / `scrollIntoView` / `clientWidth` / `window` / `document` 均做安全空防护。
-
----
-
-## 6. 实时实施清单（每完成一阶段必须原地打勾并更新第 7 节）
-
-- [x] **Phase 0**：完成本 Living Spec 落盘并在 `docs/README.md` 建立索引
-- [x] **Phase 1**：`src/project-attention-model.js`、`project-task-model.js`、`project-task-index.js` + 单测通过
-- [x] **Phase 2**：`src/ui/project-attention-ruler.js` + 侧栏项目文件夹融合（`src/ui/sidebar/view.js`、`src/ui/sidebar/view-projects.js`、`src/ui/sidebar/view-cards.js`）+ CSS + 单测通过
-- [x] **Phase 3**：`src/ui/project-board/project-board-cards.js` + `src/ui/project-board/project-task-board.js` 6 视图/审批/内联回复/4s 撤回/字阶 + CSS + 单测通过
-- [x] **Phase 4**：`src/ui/project-board/project-board-focus.js` 海拔浮窗与专注批阅 + UI/CSS 子层收口（`base/attention-ruler.css`、`views/project-board-*.css`、`views/sidebar-cards.css`）+ `en`/`zh-TW` + 核心 Spec 同步 + 全量门禁通过
-
----
-
-## 7. 实时进度与变更记录（随实现同步刷新）
-
-| 阶段 | 状态 | 实际改动文件与关键实现 | 验证结果 / 遗留备注 |
-| --- | --- | --- | --- |
-| **Phase 0** | 已完成 | 新建 `docs/specs/project-workbench-fusion-spec.zh-CN.md`，更新 `docs/README.md` | 待进入 Phase 1 |
-| **Phase 1** | 已完成 | 新建 `src/project-attention-model.js`（L3 零 DOM：`normalizePriority`、`taskReadDigest`、`isTaskUnread`、`taskAttentionProfile`、`projectAttentionProfile`、`diffEscalations`、`groupRulerBars`、`collectAgentSummaries`、`partitionProgressItems`、`paginateSummaryList`、`normalizeProjectBoardSettings`）；扩展 `src/project-task-model.js`（`pendingQuestionId`、行内 `P0-P3`/`[#A-C]` 优先级、`formatProjectTodoLine` 支持 `todo4AI`/`@agent`）；扩展 `src/project-task-index.js`（`snapshot("__all__")` 跨全部非私密项目汇总、`replyToTask`、项目 `projectPriority` 注入） | `node --test test/project-attention-model.test.mjs test/project-task-model.test.mjs test/project-task-index.test.mjs`：**63/63 通过**；已登记 `scripts/run-tests.mjs` |
-| **Phase 2** | 已完成 | 新建 `src/ui/project-attention-ruler.js`（L4 零 `innerHTML`：`renderAttentionRuler` / `renderPinDock` / `renderStepRuler`）；改造侧栏项目视图（`src/ui/sidebar/{view,view-projects,view-cards}.js`）与 `base/tokens.css` / `base/attention-ruler.css` / `views/sidebar-cards.css` / `base/motion.css` | `project-attention-ruler.test.mjs`、`view-projects.test.mjs`、`dashboard-view.test.mjs`、`view-refresh.test.mjs` 全通过；ESLint 与 `runDesignLint()` 0 报错 |
-| **Phase 3** | 已完成 | 新建 `src/ui/project-board/project-board-cards.js`（Workbench 卡片、三选一审批、证据关口、`❓` 内联回复、6 点展开、舞台渲染）；重构 `src/ui/project-board/project-task-board.js`；拆出 `project-board-{actions,chrome,stages}.js` 与 `views/project-board-cards.css` | `project-attention-model.test.mjs`、`project-task-board.test.mjs` 全通过；ESLint 与 `runDesignLint()` 0 报错 |
-| **Phase 4** | 已完成 | 新建 `src/ui/project-board/project-board-focus.js`（海拔浮窗、专注批阅双栏、撤回 Toast、键盘流）并同步 `views/project-board-focus.css`、三语词表与 UI/CSS 模块收口（`.ad-tone`、`project-meta/todo` 归属 `project-board`） | 当前基线已通过 `lint-arch`（329 文件 / 0 循环）、163 套测试、`eval` 与 `check:deploy` 门禁 |

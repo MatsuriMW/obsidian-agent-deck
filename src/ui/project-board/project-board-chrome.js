@@ -9,9 +9,12 @@ import {
   ALL_PROJECTS_ID,
   BOARD_COLUMN_IDS,
   MAX_PINNED_ITEMS,
+  boardLayoutEquals,
   diffEscalations,
   groupRulerBars,
   normalizeBoardColumnOrder,
+  normalizeProjectBoardLayout,
+  reorderBoardColumns,
 } from "../../project-attention-model.js";
 import {
   flashRulerTarget,
@@ -26,7 +29,7 @@ import { sidebarProjectKey } from "../../project-folders.js";
 import { normalizeProjectRoot } from "../../session-paths.js";
 import { openKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
-import { patchClass } from "../../ui-reactive.js";
+import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
 
 export { hasVisibleProjectTaskBoard };
 
@@ -184,6 +187,11 @@ export function openBoardOverflowMenu(event, {
   openReplyInbox,
   onResetManualOrder,
   onResetColumnOrder,
+  hasProject = false,
+  hasSavedLayout = false,
+  onSaveProjectLayout,
+  onRestoreProjectLayout,
+  onClearProjectLayout,
 } = {}) {
   const menu = new Menu();
   menu.setUseNativeMenu?.(false);
@@ -194,6 +202,16 @@ export function openBoardOverflowMenu(event, {
       .setIcon("clock")
       .setChecked?.(viewMode === "estimate")
       .onClick(() => onSelectEstimate()));
+    menu.addSeparator();
+  }
+  if (hasProject && typeof onSaveProjectLayout === "function") {
+    menu.addItem((it) => it.setTitle(t("保存当前项目布局")).setIcon("bookmark-check").onClick(() => onSaveProjectLayout()));
+    if (hasSavedLayout && typeof onRestoreProjectLayout === "function") {
+      menu.addItem((it) => it.setTitle(t("恢复已保存的项目布局")).setIcon("history").onClick(() => onRestoreProjectLayout()));
+    }
+    if (hasSavedLayout && typeof onClearProjectLayout === "function") {
+      menu.addItem((it) => it.setTitle(t("清除该项目已保存布局")).setIcon("trash-2").onClick(() => onClearProjectLayout()));
+    }
     menu.addSeparator();
   }
   menu.addItem((it) => it
@@ -208,6 +226,356 @@ export function openBoardOverflowMenu(event, {
   }
   menu.addItem((it) => it.setTitle(t("重置刻度尺手动排序")).setIcon("rotate-ccw").onClick(() => onResetManualOrder?.()));
   menu.showAtMouseEvent(event);
+}
+
+/** Resolve canonical persistence key for a project's saved board layout. */
+export function resolveProjectLayoutKey(project) {
+  if (!project) return "";
+  if (project.isAll || project.id === ALL_PROJECTS_ID) return ALL_PROJECTS_ID;
+  if (project.cwd) return sidebarProjectKey({ cwd: project.cwd, id: project.id, name: project.name });
+  if (project.notePath) return `note:${project.notePath}`;
+  return project.id ? `id:${project.id}` : "";
+}
+
+/** Look up a project's saved board layout with legacy id fallback. */
+export function findSavedProjectLayout(pb, project) {
+  const layouts = pb?.projectLayouts;
+  if (!layouts || !project) return null;
+  const key = resolveProjectLayoutKey(project);
+  if (key && layouts[key]) return normalizeProjectBoardLayout(layouts[key], pb);
+  if (project.id && layouts[`id:${project.id}`]) return normalizeProjectBoardLayout(layouts[`id:${project.id}`], pb);
+  if (project.id && layouts[project.id]) return normalizeProjectBoardLayout(layouts[project.id], pb);
+  return null;
+}
+
+/** Capture current active board layout state for saving on the current project. */
+export function captureBoardLayout(board, pb) {
+  const eff = typeof board._effectiveLayout === "function" ? board._effectiveLayout(pb) : pb;
+  return normalizeProjectBoardLayout({
+    viewMode: board._viewMode,
+    columnOrder: eff.columnOrder,
+    tabOrder: eff.tabOrder,
+    altitude: eff.altitude,
+    timelineOrder: board._timelineOrder || eff.timelineOrder || pb.timelineOrder,
+    focusSplitRatio: board._focusSplitRatio,
+    includeExternal: board._includeExternal,
+    sourceFilter: board._sourceFilter,
+    agentFilter: board._agentFilter,
+    savedAt: Date.now(),
+  }, pb);
+}
+
+/** Apply a layout snapshot to live board controls & state without persisting global defaults. */
+export function applyBoardLayoutState(board, layout, { preserveViewMode = false } = {}) {
+  const norm = normalizeProjectBoardLayout(layout);
+  if (!preserveViewMode) board._viewMode = norm.viewMode;
+  board._timelineOrder = norm.timelineOrder;
+  board._focusSplitRatio = norm.focusSplitRatio;
+  board._includeExternal = norm.includeExternal;
+  if (board._extToggleEl) board._extToggleEl.checked = norm.includeExternal;
+  board._sourceFilter = norm.sourceFilter;
+  if (board._sourceFilterEl) board._sourceFilterEl.value = norm.sourceFilter;
+  board._agentFilter = norm.agentFilter;
+  applyBoardColumnOrder(board, norm.columnOrder);
+  board._rebuildTabBar?.();
+  board._boardModeBtn = board._tabBtns?.get?.("board");
+  board._listModeBtn = board._tabBtns?.get?.("list");
+}
+
+/** Sync header layout save button visibility & saved/dirty indicator. */
+export function syncProjectLayoutButton(board, project, pb) {
+  const btn = board._saveLayoutBtn;
+  if (!btn) return;
+  btn.hidden = !project;
+  if (!project) return;
+  const saved = findSavedProjectLayout(pb, project);
+  const current = captureBoardLayout(board, pb);
+  const isDirty = Boolean(saved && !boardLayoutEquals(saved, current));
+  patchClass(btn, "is-saved", Boolean(saved));
+  patchClass(btn, "is-dirty", isDirty);
+  const tip = saved
+    ? (isDirty ? t("保存当前项目布局（有未保存调整）") : t("已保存当前项目布局（点击覆盖）"))
+    : t("保存当前项目布局");
+  patchAttr(btn, "title", tip);
+  patchAttr(btn, "aria-label", tip);
+}
+
+/** Sync busy state on both header and focus refresh buttons. */
+export function syncBoardRefreshBusyUI(board, busy) {
+  for (const [btn, icon] of [
+    [board._refreshStatusBtn, board._refreshStatusIcon],
+    [board._focusRefreshBtn, board._focusRefreshIcon],
+  ]) {
+    if (!btn) continue;
+    btn.disabled = Boolean(busy);
+    patchClass(btn, "is-busy", Boolean(busy));
+    if (icon) patchClass(icon, "ad-spin", Boolean(busy));
+  }
+}
+
+/** Build a full board render signature so no-op refreshes skip DOM rewrites. */
+export function computeBoardRenderSig(board, snapshot, pb) {
+  const eff = typeof board._effectiveLayout === "function" ? board._effectiveLayout(pb) : pb;
+  const tasks = snapshot?.tasks || [];
+  const ext = snapshot?.externalSessions || [];
+  const logs = snapshot?.logNotes || [];
+  return JSON.stringify([
+    snapshot?.project?.id || "",
+    snapshot?.project?.notePath || "",
+    snapshot?.project?.name || "",
+    (snapshot?.projects || []).map((p) => `${p.id}:${p.name}:${p.notePath || ""}`),
+    snapshot?.unreadable || 0,
+    tasks.map((x) => `${x.key}|${x.column}|${x.kw}|${x.title}|${x.runtimeState}|${x.runtimeLabel}|${x.excerpt}|${(x.recordLines || []).length}|${x.rounds}|${x.tokens}|${x.hasPendingQuestion ? 1 : 0}|${x.pendingQuestion || ""}|${x.priority || ""}|${x.estimateMinutes || 0}|${x.conflict ? 1 : 0}`),
+    ext.map((x) => `${x.key}|${x.column}|${x.runtimeState}|${x.runtimeLabel}|${x.title}|${x.excerpt || ""}|${x.rounds || 0}`),
+    logs.map((l) => `${l.path}|${l.title}`),
+    board._viewMode, board._focusKey, [...(board._focusStack || [])],
+    [...(board._focusExpandedSteps || [])], [...(board._focusExpandedSubtasks || [])],
+    board._timelineOrder, board._timelineFilter, board._selectedStepId, board._focusSplitRatio,
+    board._agentFilter, board._sourceFilter, board._searchQuery || "", board._includeExternal, board._doneLimit,
+    board._selectedBarKey, board._focusedCardKey, board._refreshingStatus,
+    [...(board._selectedKeys || [])], [...(board._expanded || [])], [...(board._manualCollapsed || [])],
+    [...(board._inPlaceExpanded || [])], [...(board._saving || [])], [...(board._replySaving || [])],
+    [...(board._agentsSettledOpen || [])],
+    [...(board._taskErrors?.entries?.() || [])],
+    [...(board._replyDrafts?.entries?.() || [])],
+    [...(board._cardAltitude?.entries?.() || [])],
+    (board._sessionDecided || []).length,
+    eff.columnOrder, eff.tabOrder, eff.altitude, eff.timelineOrder,
+    Boolean(pb?.altitudeDock?.collapsed), pb?.pinnedTasks || [], pb?.manualOrder || {}, pb?.cardMeta || {},
+    Boolean(findSavedProjectLayout(pb, snapshot?.project)),
+  ]);
+}
+
+/** Sync active project's saved layout when switching projects. Returns true if `includeExternal` changed. */
+export function syncBoardProjectLayout(board, project, pb) {
+  const nextKey = resolveProjectLayoutKey(project);
+  if (nextKey === board._activeLayoutProjectKey) {
+    board._explicitViewMode = false;
+    return false;
+  }
+  const prevExt = board._includeExternal;
+  const hadOverride = Boolean(board._projectLayoutOverride);
+  board._activeLayoutProjectKey = nextKey;
+  const saved = findSavedProjectLayout(pb, project);
+  if (saved) {
+    board._projectLayoutOverride = { ...saved };
+    applyBoardLayoutState(board, saved, { preserveViewMode: board._explicitViewMode });
+  } else {
+    board._projectLayoutOverride = null;
+    if (hadOverride) {
+      board._sourceFilter = "all";
+      if (board._sourceFilterEl) board._sourceFilterEl.value = "all";
+      board._agentFilter = "all";
+      board._includeExternal = true;
+      if (board._extToggleEl) board._extToggleEl.checked = true;
+      board._focusSplitRatio = 50;
+      if (!board._explicitViewMode) board._viewMode = pb.lastViewMode || "board";
+    }
+    applyBoardColumnOrder(board, pb.columnOrder);
+    board._timelineOrder = "";
+    board._rebuildTabBar?.();
+    board._boardModeBtn = board._tabBtns?.get?.("board");
+    board._listModeBtn = board._tabBtns?.get?.("list");
+  }
+  board._explicitViewMode = false;
+  board._lastRenderSig = "";
+  return board._includeExternal !== prevExt;
+}
+
+/** Save current board layout under the active project key. */
+export function saveBoardProjectLayout(board) {
+  const project = board._lastSnapshot?.project;
+  const key = resolveProjectLayoutKey(project);
+  if (!key) return;
+  const pb = board._boardSettings();
+  const captured = captureBoardLayout(board, pb);
+  board._projectLayoutOverride = { ...captured };
+  board._lastRenderSig = "";
+  board._mutateBoardSettings((s) => {
+    s.projectLayouts = { ...(s.projectLayouts || {}), [key]: captured };
+  }, { rerender: true });
+  board._showUndoToast?.(t("已保存项目「{name}」的布局", { name: project.name || key }));
+}
+
+/** Restore the active project's saved layout snapshot. */
+export function restoreBoardProjectLayout(board) {
+  const project = board._lastSnapshot?.project;
+  const pb = board._boardSettings();
+  const saved = findSavedProjectLayout(pb, project);
+  if (!saved) return;
+  board._projectLayoutOverride = { ...saved };
+  board._lastRenderSig = "";
+  applyBoardLayoutState(board, saved, { preserveViewMode: false });
+  syncProjectLayoutButton(board, project, pb);
+  void board.refresh();
+  board._showUndoToast?.(t("已恢复项目布局"));
+}
+
+/** Clear the active project's saved layout and revert to global defaults. */
+export function clearBoardProjectLayout(board) {
+  const project = board._lastSnapshot?.project;
+  const key = resolveProjectLayoutKey(project);
+  if (!key) return;
+  const prevExt = board._includeExternal;
+  board._projectLayoutOverride = null;
+  board._lastRenderSig = "";
+  board._mutateBoardSettings((s) => {
+    const next = { ...(s.projectLayouts || {}) };
+    delete next[key];
+    if (project?.id) {
+      delete next[`id:${project.id}`];
+      delete next[project.id];
+    }
+    s.projectLayouts = next;
+  });
+  const pb = board._boardSettings();
+  board._sourceFilter = "all";
+  if (board._sourceFilterEl) board._sourceFilterEl.value = "all";
+  board._agentFilter = "all";
+  board._includeExternal = true;
+  if (board._extToggleEl) board._extToggleEl.checked = true;
+  board._focusSplitRatio = 50;
+  applyBoardColumnOrder(board, pb.columnOrder);
+  board._timelineOrder = "";
+  board._rebuildTabBar?.();
+  board._boardModeBtn = board._tabBtns?.get?.("board");
+  board._listModeBtn = board._tabBtns?.get?.("list");
+  syncProjectLayoutButton(board, project, pb);
+  if (board._includeExternal !== prevExt) void board.refresh();
+  else if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
+  board._showUndoToast?.(t("已清除项目已保存布局"));
+}
+
+/** Rebuild the draggable primary view tab bar from effective layout order. */
+export function rebuildBoardTabBar(board) {
+  board._tabBtns = buildBoardTabBar(board._tabBarEl, {
+    order: board._effectiveLayout().tabOrder,
+    getMeta: getBoardViewTabMeta,
+    onSelect: (id) => board._setViewMode(id),
+    onReorder: (src, target) => {
+      const applyTabMove = (list) => {
+        const next = list.filter((x) => x !== src);
+        next.splice(next.indexOf(target), 0, src);
+        return next;
+      };
+      if (board._projectLayoutOverride) {
+        board._projectLayoutOverride.tabOrder = applyTabMove(board._projectLayoutOverride.tabOrder || board._boardSettings().tabOrder);
+      } else {
+        board._mutateBoardSettings((pb) => { pb.tabOrder = applyTabMove(pb.tabOrder); });
+      }
+      board._lastRenderSig = "";
+      rebuildBoardTabBar(board);
+      board._boardModeBtn = board._tabBtns.get("board");
+      board._listModeBtn = board._tabBtns.get("list");
+      if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
+    },
+  });
+}
+
+/** Open the board overflow menu with project-level layout controls. */
+export function openBoardOverflowForBoard(board, event) {
+  const project = board._lastSnapshot?.project;
+  openBoardOverflowMenu(event, {
+    viewMode: board._viewMode,
+    onSelectEstimate: () => board._setViewMode("estimate"),
+    includeExternal: board._includeExternal,
+    onToggleExternal: () => {
+      board._includeExternal = !board._includeExternal;
+      if (board._extToggleEl) board._extToggleEl.checked = board._includeExternal;
+      void board.refresh();
+    },
+    openReplyInbox: resolveKernelContext(board.plugin).delegation?.openReplyInbox,
+    hasProject: Boolean(project),
+    hasSavedLayout: Boolean(findSavedProjectLayout(board._boardSettings(), project)),
+    onSaveProjectLayout: () => board._saveProjectLayout(),
+    onRestoreProjectLayout: () => board._restoreProjectLayout(),
+    onClearProjectLayout: () => board._clearProjectLayout(),
+    onResetColumnOrder: () => {
+      board._frozenOrder = null;
+      board._lastRenderSig = "";
+      if (board._projectLayoutOverride) {
+        board._projectLayoutOverride.columnOrder = [...BOARD_COLUMN_IDS];
+        if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
+      } else {
+        board._mutateBoardSettings((pb) => { pb.columnOrder = [...BOARD_COLUMN_IDS]; }, { rerender: true });
+      }
+    },
+    onResetManualOrder: () => {
+      board._frozenOrder = null;
+      board._lastRenderSig = "";
+      board._mutateBoardSettings((pb) => { pb.manualOrder = {}; }, { rerender: true });
+    },
+  });
+}
+
+/** Reorder board columns in either active project layout override or global settings. */
+export function reorderBoardColumnsForBoard(board, sourceId, targetId, after = false) {
+  const next = reorderBoardColumns(board._effectiveLayout().columnOrder, sourceId, targetId, after);
+  board._frozenOrder = null;
+  board._lastRenderSig = "";
+  if (board._projectLayoutOverride) {
+    board._projectLayoutOverride.columnOrder = next;
+    if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot, { force: true });
+  } else {
+    board._mutateBoardSettings((pb) => { pb.columnOrder = next; }, { rerender: true });
+  }
+}
+
+/** Reconcile the header project switcher `<select>` options and active selection. */
+export function renderBoardProjectOptions(board, projects, project) {
+  if (board._embedded) {
+    if (project) board._selection = { project: project.id, cwd: project.cwd, notePath: project.notePath };
+    return;
+  }
+  const entries = [
+    { id: "", name: t("选择项目") },
+    ...(projects.length ? [{ id: ALL_PROJECTS_ID, name: t("全部项目") }] : []),
+    ...projects,
+  ];
+  reconcileKeyed(board._projectEl, entries, {
+    keyOf: (entry) => entry.id,
+    create: (entry) => board._projectEl.createEl("option", { text: entry.name, value: entry.id }),
+    update: (option, entry) => patchText(option, entry.name),
+  });
+  board._projectEl.value = project?.id || "";
+  if (project) {
+    board._selection = { project: project.id, cwd: project.cwd, notePath: project.notePath };
+  }
+}
+
+/** Refresh live agent session status (desktop) and force-refresh the board task snapshot. */
+export async function runBoardStatusRefresh(board) {
+  if (!board || board._closed || board._refreshingStatus) return false;
+  board._refreshingStatus = true;
+  syncBoardRefreshBusyUI(board, true);
+  try {
+    board._frozenOrder = null;
+    board._boardSnapshotCache?.clear?.();
+    board._lastRenderSig = "";
+    board._index?.invalidate?.();
+    const ctx = resolveKernelContext(board.plugin);
+    if (!ctx.host?.isMobile) {
+      if (typeof ctx.tracking?.refreshExternalState === "function") {
+        await Promise.resolve(ctx.tracking.refreshExternalState()).catch(() => {});
+      }
+      if (ctx.tracking?._scanning || ctx.tracking?._manualRescan) {
+        if (ctx.tracking?._scanDone) await Promise.resolve(ctx.tracking._scanDone).catch(() => {});
+      } else if (typeof ctx.tracking?.rescanAndLog === "function") {
+        await Promise.resolve(ctx.tracking.rescanAndLog()).catch(() => {});
+      } else if (typeof ctx.tracking?.scanNow === "function") {
+        await Promise.resolve(ctx.tracking.scanNow(true, { manual: true })).catch(() => {});
+      }
+    }
+    if (!board._closed) {
+      board._index?.invalidate?.();
+      await board.refresh({ force: true });
+      board._showUndoToast?.(t("状态已刷新"));
+    }
+    return true;
+  } finally {
+    board._refreshingStatus = false;
+    syncBoardRefreshBusyUI(board, false);
+  }
 }
 
 /**
@@ -633,6 +1001,9 @@ export function buildBoardHeader(board, sticky, { donePageSize = 30 } = {}) {
   board._projectEl.addEventListener("change", () => {
     board._selection = { project: board._projectEl.value };
     board._focusKey = "";
+    board._focusStack = [];
+    board._focusExpandedSteps?.clear?.();
+    board._focusExpandedSubtasks?.clear?.();
     board._frozenOrder = null;
     board._doneLimit = donePageSize;
     if (!board._embedded) board._mutateBoardSettings((pb) => { pb.lastProject = board._projectEl.value || ""; });
@@ -640,6 +1011,14 @@ export function buildBoardHeader(board, sticky, { donePageSize = 30 } = {}) {
     board.app?.workspace?.requestSaveLayout?.();
     void board.refresh();
   });
+
+  board._newProjectBtn = lead.createEl("button", {
+    cls: "ad-iconbtn ad-iconbtn--xs",
+    attr: { type: "button", title: t("新建项目"), "aria-label": t("新建项目") },
+  });
+  board._newProjectBtn.hidden = board._embedded;
+  setLucide(board._newProjectBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-plus");
+  board._newProjectBtn.addEventListener("click", () => board._openCreateProjectModal?.());
 
   const controls = head.createDiv({ cls: "ad-project-task-board__controls" });
   const actGroup = controls.createDiv({ cls: "ad-ptb-head__actions" });
@@ -681,16 +1060,21 @@ export function buildBoardHeader(board, sticky, { donePageSize = 30 } = {}) {
   board._inlineAltitudeEl = utilGroup.createDiv({ cls: "ad-ptb-inline-alt" });
   board._inlineAltitudeEl.hidden = true;
 
-  const refresh = utilGroup.createEl("button", {
-    cls: "ad-iconbtn ad-iconbtn--xs",
-    attr: { type: "button", title: t("刷新"), "aria-label": t("刷新") },
+  board._saveLayoutBtn = utilGroup.createEl("button", {
+    cls: "ad-iconbtn ad-iconbtn--xs ad-ptb-layout-btn",
+    attr: { type: "button", title: t("保存当前项目布局"), "aria-label": t("保存当前项目布局") },
   });
-  setLucide(refresh.createSpan({ cls: "ad-iconbtn__icon" }), "refresh-cw");
-  refresh.addEventListener("click", () => {
-    board._frozenOrder = null;
-    board._index.invalidate();
-    void board.refresh();
+  setLucide(board._saveLayoutBtn.createSpan({ cls: "ad-iconbtn__icon" }), "bookmark");
+  board._saveLayoutBtn.addEventListener("click", () => board._saveProjectLayout?.());
+
+  board._refreshStatusBtn = utilGroup.createEl("button", {
+    cls: "ad-toolbtn ad-ptb-refresh-btn",
+    attr: { type: "button", title: t("重新扫描会话运行状态并刷新看板"), "aria-label": t("刷新状态") },
   });
+  board._refreshStatusIcon = board._refreshStatusBtn.createSpan({ cls: "ad-toolbtn__ico", attr: { "aria-hidden": "true" } });
+  setLucide(board._refreshStatusIcon, "refresh-cw");
+  board._refreshStatusBtn.createSpan({ cls: "ad-toolbtn__lbl", text: t("刷新状态") });
+  board._refreshStatusBtn.addEventListener("click", () => { void board.refreshStatus(); });
 
   board._overflowBtn = utilGroup.createEl("button", {
     cls: "ad-iconbtn ad-iconbtn--xs ad-ptb-tabs__more",

@@ -14,8 +14,10 @@ import {
   formatDisplaySummary,
   groupRulerBars,
   isTaskUnread,
+  boardLayoutEquals,
   normalizeBoardColumnOrder,
   normalizePriority,
+  normalizeProjectBoardLayout,
   normalizeProjectBoardSettings,
   paginateSummaryList,
   partitionProgressItems,
@@ -165,9 +167,9 @@ test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and se
     cardMeta: { "t1": { importance: "high", estimateMinutes: 45 }, "bad": { importance: "invalid", estimateMinutes: -5 } },
   });
   assert.equal(ALL_PROJECTS_ID, "__all__");
-  assert.equal(PROJECT_BOARD_UI_VERSION, 2);
+  assert.equal(PROJECT_BOARD_UI_VERSION, 3);
   assert.deepEqual(PRIMARY_BOARD_TABS, ["decision", "progress", "publish", "agents", "board", "list"]);
-  assert.equal(settings.version, 2);
+  assert.equal(settings.version, 3);
   assert.equal(settings.altitude, 2);
   assert.equal(settings.pinnedTasks.length, MAX_PINNED_ITEMS);
   assert.equal(settings.tabOrder[0], "agents");
@@ -175,6 +177,35 @@ test("collectAgentSummaries, partitionProgressItems, paginateSummaryList, and se
   assert.deepEqual(settings.columnOrder, ["todo", "doing", "review", "done", "paused"]);
   assert.equal(Object.hasOwn(settings, "bannerCollapsed"), false);
   assert.deepEqual(settings.cardMeta, { t1: { importance: "high", estimateMinutes: 45 } });
+  assert.deepEqual(settings.projectLayouts, {});
+
+  // v2 custom tabOrder survives upgrade to v3; projectLayouts are normalized
+  const v2Upgraded = normalizeProjectBoardSettings({
+    version: 2,
+    tabOrder: ["decision", "progress", "board", "list", "publish", "agents"],
+    projectLayouts: {
+      "path:/work/alpha": { viewMode: "list", columnOrder: ["paused", "todo"], altitude: 2, sourceFilter: "project", focusSplitRatio: 99, savedAt: 1234 },
+      bad: "ignore-me",
+    },
+  });
+  assert.deepEqual(v2Upgraded.tabOrder, ["decision", "progress", "board", "list", "publish", "agents"]);
+  assert.equal(Object.hasOwn(v2Upgraded.projectLayouts, "bad"), false);
+  assert.deepEqual(v2Upgraded.projectLayouts["path:/work/alpha"], {
+    viewMode: "list",
+    columnOrder: ["paused", "todo", "doing", "review", "done"],
+    tabOrder: ["decision", "progress", "publish", "agents", "board", "list"],
+    altitude: 2,
+    timelineOrder: "asc",
+    focusSplitRatio: 70,
+    includeExternal: true,
+    sourceFilter: "project",
+    agentFilter: "all",
+    savedAt: 1234,
+  });
+  const l1 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, savedAt: 10 });
+  const l2 = normalizeProjectBoardLayout({ viewMode: "list", altitude: 1, savedAt: 999 });
+  assert.equal(boardLayoutEquals(l1, l2), true);
+  assert.equal(boardLayoutEquals(l1, { ...l2, altitude: 2 }), false);
 
   const customCols = normalizeProjectBoardSettings({ columnOrder: ["review", "doing"] });
   assert.deepEqual(customCols.columnOrder, ["review", "doing", "todo", "done", "paused"]);

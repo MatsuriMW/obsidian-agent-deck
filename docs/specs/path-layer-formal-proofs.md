@@ -1,6 +1,6 @@
 # Path Layer, Containment & Privacy Formal Proofs
 
-> Baseline: **v1.27.2+** ｜ Modules: [`src/platform.js`](../../src/platform.js), [`src/session-paths.js`](../../src/session-paths.js), [`src/project-folders.js`](../../src/project-folders.js), [`src/session-groups.js`](../../src/session-groups.js), [`src/context-core/config.js`](../../src/context-core/config.js), [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js), [`scripts/esbuild-mobile-shims.mjs`](../../scripts/esbuild-mobile-shims.mjs) ｜ Executable Proofs & PBT: [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
+> Baseline: **v1.27.3** ｜ Modules: [`src/platform.js`](../../src/platform.js), [`src/session-paths.js`](../../src/session-paths.js), [`src/project-folders.js`](../../src/project-folders.js), [`src/session-groups.js`](../../src/session-groups.js), [`src/context-core/config.js`](../../src/context-core/config.js), [`src/context-core/shared-memory.js`](../../src/context-core/shared-memory.js), [`scripts/esbuild-mobile-shims.mjs`](../../scripts/esbuild-mobile-shims.mjs) ｜ Executable Proofs & PBT: [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
 
 ## 1. Formal Models
 
@@ -24,7 +24,7 @@
 | **P7** | On a case-insensitive Vault, for any case permutation $\pi(k_0)$ of a private note, `bindProjectNote`, `createProjectNote`, `addTodo`, and `createProjectLog` reject or skip with zero writes and zero shadow files; on non-private notes, `bindProjectNote` persists canonical casing $k_0$. | All four entry points resolve via `vaultEntry` and operate on `file.path`. Verified over 100 randomized case-permutation trials against `ProjectTaskIndex`. | [`Theorem P7`](../../test/path-layer-properties.test.mjs) |
 | **P8** | ESLint AST guards catch direct, optional-chained, and logical-fallback (`\|\|` / `??`) `details[key]` lookups (in UI/session modules) and non-literal `normalizeProjectFolder`/`normalizeProjectRoot`/`normalizeFsPath` `===`/`!==` comparisons (including `src/context-core`), with 0 false positives on numeric indices, literal checks, and `src/project-folders.js`. | Syntactic AST check (does not model arbitrary runtime aliases). Verified over 100 randomized code-generation trials via `ESLint`. | [`Theorem P8`](../../test/path-layer-properties.test.mjs) |
 
-## 3. Counterexamples Discovered in v1.27.2 & Fixes
+## 3. Counterexamples Discovered in v1.27.2 & Resolved in v1.27.3
 
 | ID | Violated Invariant | Witness in v1.27.2 | Root-Cause Fix |
 | --- | --- | --- | --- |

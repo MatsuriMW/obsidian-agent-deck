@@ -500,11 +500,37 @@ export function syncCardRecords(card, task, {
   }
 }
 
+/** Build a complete render signature so unchanged cards skip DOM rebuilds safely. */
+export function cardRenderSignature(task, ctx = {}) {
+  const p = ctx.profile || {};
+  const cm = ctx.cardMeta || {};
+  return JSON.stringify([
+    task.key, task.kind, task.column, task.kw, task.title, task.titleMarkdown, task.parentTitle,
+    task.projectName, task.sourcePath, task.sourceLabel, task.sourceType, task.line,
+    task.agent, task.sid, task.runtimeState, task.runtimeLabel,
+    Boolean(task.hasPendingQuestion), task.pendingQuestion, task.excerpt,
+    Array.isArray(task.recordLines) ? task.recordLines : [],
+    task.rounds, task.tokens, task.estimateMinutes, Boolean(task.conflict), task.cwd, Boolean(task.hasAiRecord),
+    ctx.viewMode, ctx.altitude, Boolean(ctx.showProjectCrumb), ctx.currentProjectName,
+    Boolean(ctx.recordsExpanded), Boolean(ctx.manualCollapsed), Boolean(ctx.inPlaceExpanded),
+    Boolean(ctx.isPinned), Boolean(ctx.selected), Boolean(ctx.selectedBar),
+    Boolean(ctx.saving), Boolean(ctx.replySaving), ctx.replyDraft || "", ctx.error || "",
+    Boolean(ctx.stepDesc),
+    Boolean(ctx.canContinue), Boolean(ctx.canContinueClient), Boolean(ctx.canDispatch),
+    Boolean(ctx.canOpenConv), Boolean(ctx.canReassign),
+    cm.importance || "", cm.estimateMinutes || 0,
+    p.tone || "", p.colorTone || "", p.height || 0, p.tier || 0, p.segment || "", p.priority?.code || "", p.signal || 0,
+  ]);
+}
+
 /**
  * Patch a Project Command Workbench card in-place from a task/session model & view context.
  */
 export function updateBoardCard(card, task, ctx = {}) {
   card._task = task;
+  const renderSig = cardRenderSignature(task, ctx);
+  if (card._adRenderSig === renderSig) return;
+  card._adRenderSig = renderSig;
   const isSession = task.kind === "session";
   const profile = ctx.profile || {};
   const altitude = Number.isInteger(ctx.altitude) ? ctx.altitude : 1;

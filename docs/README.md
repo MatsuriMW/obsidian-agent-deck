@@ -29,7 +29,6 @@
 | Spec 文档 | 负责范围 | 管辖源码模块（`src/`） |
 | --- | --- | --- |
 | [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md) | 仓库目录树、分层 DAG、0 循环依赖、22 家 Agent 能力边界、跨宿主 API 与双平台验证口径 | 全 `src/` 模块索引、`src/main.js`、`src/kernel/`、`src/platform.js`、`src/host-bridge.js`、`src/client-bridge.js`、`src/scan-coordinator.js` |
-| [`specs/architecture-progress.zh-CN.md`](specs/architecture-progress.zh-CN.md) | 会话写入许可、项目归属、扫描与缓存一致性、六项契约验收和构建顺序 | 项目归属、会话核验、扫描与 CI |
 | [`specs/data-and-markdown-contracts.md`](specs/data-and-markdown-contracts.md) | 持久化版本、日记/任务写入、结论总结层、语义块号、回复信箱、Dashboard 口径与记忆存储/检索 | `src/constants.js`, `src/readers.js`, `src/local-state-db.js`, `src/drivers/`, `src/usage-*.js`, `src/journal*.js`, `src/conclusion.js`, `src/note-updates.js`, `src/autolog.js`, `src/sync.js`, `src/menubar-ipc.js`, `src/memory-*.js`, `src/dream*.js` |
 | [`specs/context-protocol.zh-CN.md`](specs/context-protocol.zh-CN.md) | Obsidian 原生语法基线、软/硬锚点、OKF 映射、前稳后动预算、`entryMapMode`、纯 Node Context Core（CLI / MCP）与 9 家客户端 | `src/context-core/`, `src/harness.js`, `src/delegation.js`, `src/outline.js`, `src/memory-query-core.js` |
 | [`specs/information-flow.zh-CN.md`](specs/information-flow.zh-CN.md) | 五大端到端信息流（派发、Prompt 装配、问答闭环、Dream 三路径、双链强弱信号）与代码落点 | 跨模块总览（`harness` / `delegation` / `autolog` / `dream` / `context-core` / `workbench` / `reply`） |

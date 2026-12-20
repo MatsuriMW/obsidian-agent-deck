@@ -4,11 +4,8 @@ import { truncate } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import {
-  ALL_PROJECTS_ID,
-  BOARD_COLUMN_IDS,
   BOARD_VIEW_MODES,
   normalizeProjectBoardSettings,
-  reorderBoardColumns,
   taskAttentionProfile,
 } from "../../project-attention-model.js";
 import {
@@ -21,17 +18,25 @@ import {
   applyBoardColumnOrder,
   bindBoardKeyboard,
   buildBoardHeader,
-  buildBoardTabBar,
+  clearBoardProjectLayout,
+  computeBoardRenderSig,
   getBoardColumns,
-  getBoardViewTabMeta,
   hasVisibleProjectTaskBoard,
   jumpBoardToKey,
-  openBoardOverflowMenu,
+  openBoardOverflowForBoard,
+  rebuildBoardTabBar,
   recordBoardJumpBack,
+  renderBoardProjectOptions,
   renderBoardRulerSection,
+  reorderBoardColumnsForBoard,
   resolveBoardProjectSelection,
+  restoreBoardProjectLayout,
+  runBoardStatusRefresh,
+  saveBoardProjectLayout,
   showUndoToast,
+  syncBoardProjectLayout,
   syncBoardSnapshotMetaAndBulk,
+  syncProjectLayoutButton,
   syncSidebarProjectHighlight,
 } from "./project-board-chrome.js";
 import {
@@ -47,6 +52,7 @@ import {
   renderProgressStage,
   renderPublishStage,
 } from "./project-board-stages.js";
+import { openCreateProjectModal } from "./project-create-modal.js";
 import { openProjectMetaForProject } from "./project-meta-modal.js";
 import { addBoardTodoForProject } from "./project-todo-modal.js";
 import { ProjectTaskIndex } from "../../project-task-index.js";
@@ -61,7 +67,6 @@ const COLUMN_TARGET_KW = { todo: "TODO", doing: "DOING", review: "NEEDOK", done:
 const DONE_PAGE_SIZE = 30;
 const projectSelection = resolveBoardProjectSelection;
 const boardColumns = getBoardColumns;
-const viewTabMeta = getBoardViewTabMeta;
 
 // Board state shared by the workspace view and the embedded panel.
 function initBoardState(board, plugin, { selection = {}, viewMode = "board", embedded = false } = {}) {
@@ -86,10 +91,18 @@ function initBoardState(board, plugin, { selection = {}, viewMode = "board", emb
   board._focusedCardKey = "";
   board._focusKey = "";
   board._focusStack = [];
+  board._focusExpandedSteps = new Set();
+  board._focusExpandedSubtasks = new Set();
   board._timelineOrder = "";
   board._timelineFilter = "all";
   board._selectedStepId = "";
   board._viewMode = BOARD_VIEW_MODES.includes(viewMode) ? viewMode : "board";
+  board._explicitViewMode = false;
+  board._activeLayoutProjectKey = "";
+  board._projectLayoutOverride = null;
+  board._boardSnapshotCache = new Map();
+  board._lastRenderSig = "";
+  board._refreshingStatus = false;
   board._agentFilter = "all";
   board._sourceFilter = "all";
   board._includeExternal = true;
@@ -127,17 +140,23 @@ export class ProjectTaskBoardView extends ItemView {
   }
 
   async setState(state, result) {
-    this._selection = {
-      project: state?.project || "",
-      cwd: state?.cwd || "",
-      notePath: state?.notePath || "",
-    };
-    this._viewMode = BOARD_VIEW_MODES.includes(state?.viewMode) ? state.viewMode : "board";
-    this._focusKey = "";
+    this._selection = { project: state?.project || "", cwd: state?.cwd || "", notePath: state?.notePath || "" };
+    const hasExplicitMode = BOARD_VIEW_MODES.includes(state?.viewMode);
+    this._viewMode = hasExplicitMode ? state.viewMode : "board";
+    this._explicitViewMode = hasExplicitMode;
+    this._clearFocusState();
     this._frozenOrder = null;
+    this._lastRenderSig = "";
     this._doneLimit = DONE_PAGE_SIZE;
     if (!this._closed) await this.refresh();
     await super.setState?.(state, result);
+  }
+
+  _clearFocusState() {
+    this._focusKey = "";
+    this._focusStack = [];
+    this._focusExpandedSteps?.clear?.();
+    this._focusExpandedSubtasks?.clear?.();
   }
 
   _boardSettings() {
@@ -155,12 +174,45 @@ export class ProjectTaskBoardView extends ItemView {
       ui.projectBoard = cur;
       ctx.host.saveSettings?.();
     }
-    if (rerender && this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
+    this._lastRenderSig = "";
+    if (rerender && this._lastSnapshot) this._renderSnapshot(this._lastSnapshot, { force: true });
+  }
+
+  _effectiveLayout(pb = this._boardSettings()) {
+    const ov = this._projectLayoutOverride;
+    return {
+      columnOrder: ov?.columnOrder || pb.columnOrder,
+      tabOrder: ov?.tabOrder || pb.tabOrder,
+      altitude: (ov && [0, 1, 2].includes(ov.altitude)) ? ov.altitude : pb.altitude,
+      timelineOrder: ov?.timelineOrder || pb.timelineOrder || "asc",
+    };
   }
 
   _effectiveAltitude(key = "") {
     if (key && this._cardAltitude.has(key)) return this._cardAltitude.get(key);
-    return this._boardSettings().altitude;
+    return this._effectiveLayout().altitude;
+  }
+
+  refreshStatus() { return runBoardStatusRefresh(this); }
+  _saveProjectLayout() { saveBoardProjectLayout(this); }
+  _restoreProjectLayout() { restoreBoardProjectLayout(this); }
+  _clearProjectLayout() { clearBoardProjectLayout(this); }
+
+  _openCreateProjectModal() {
+    openCreateProjectModal(this.app, this.plugin, {
+      index: this._index,
+      onCreated: async (res) => {
+        if (!res || this._closed) return;
+        this._selection = { project: res.id, cwd: res.cwd || "", notePath: res.notePath || "" };
+        this._clearFocusState();
+        this._frozenOrder = null;
+        this._lastRenderSig = "";
+        if (!this._embedded) this._mutateBoardSettings((pb) => { pb.lastProject = res.id; });
+        this._pushNavSnapshot();
+        await this.refresh({ force: true });
+        this._showUndoToast(t("已新建项目：{name}", { name: res.name }));
+      },
+    });
   }
 
   async onOpen() {
@@ -172,7 +224,6 @@ export class ProjectTaskBoardView extends ItemView {
     if (!Object.keys(this._selection).length) {
       const activePath = this.app.workspace.getActiveFile?.()?.path || "";
       const pb = this._boardSettings();
-    applyBoardColumnOrder(this, pb.columnOrder);
       const projects = activePath ? await this._index.projects() : [];
       const matched = activePath ? projectSelection(projects, { notePath: activePath }) : null;
       if (matched) {
@@ -227,6 +278,8 @@ export class ProjectTaskBoardView extends ItemView {
     }
     this._saving.clear();
     this._taskErrors.clear();
+    this._boardSnapshotCache?.clear?.();
+    this._lastRenderSig = "";
   }
 
   scheduleRefresh() {
@@ -236,11 +289,15 @@ export class ProjectTaskBoardView extends ItemView {
     this._refreshTimer = this._timers.setTimeout(() => this.refresh(), 180);
   }
 
-  async refresh() {
+  async refresh({ force = false } = {}) {
     if (this._closed) return;
     if (!this._embedded && this.containerEl?.isShown && !this.containerEl.isShown()) { this._pendingRefresh = true; return; }
     this._pendingRefresh = false;
     this._timers.clear(this._refreshTimer);
+    if (force) {
+      this._boardSnapshotCache?.clear?.();
+      this._lastRenderSig = "";
+    }
     const revision = ++this._revision;
     patchAttr(this._columnsEl, "aria-busy", "true");
     try {
@@ -248,21 +305,33 @@ export class ProjectTaskBoardView extends ItemView {
       if (this._closed || revision !== this._revision) return;
       const project = projectSelection(projects, this._selection);
       this._renderProjects(projects, project);
+      syncBoardProjectLayout(this, project, this._boardSettings());
+      const cacheKey = `${project?.id || ""}|${this._includeExternal ? 1 : 0}`;
       if ((project?.id || "") !== this._displayedProjectId) {
         this._doneLimit = DONE_PAGE_SIZE;
         this._frozenOrder = null;
-        this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 });
-        if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
+        this._lastRenderSig = "";
+        const cached = !force ? this._boardSnapshotCache?.get?.(cacheKey) : null;
+        if (cached && project) {
+          this._renderSnapshot({ ...cached, project, projects });
+        } else {
+          this._renderSnapshot({ project, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 });
+          if (project) patchText(this._summaryEl, t("正在读取项目任务…"));
+        }
       }
       const snapshot = project
-        ? await this._index.snapshot(project.id, { includeExternalSessions: this._includeExternal })
+        ? await this._index.snapshot(project.id, { includeExternalSessions: this._includeExternal, prefetchedProjects: projects, force })
         : { project: null, projects, tasks: [], externalSessions: [], logNotes: [], unreadable: 0 };
       if (this._closed || revision !== this._revision) return;
       if (snapshot.stale) {
         this.scheduleRefresh();
         return;
       }
-      this._renderSnapshot(snapshot);
+      if (project) {
+        if (this._boardSnapshotCache.size >= 16) this._boardSnapshotCache.delete(this._boardSnapshotCache.keys().next().value);
+        this._boardSnapshotCache.set(cacheKey, snapshot);
+      }
+      this._renderSnapshot(snapshot, { force });
       patchText(this._errorEl, "");
       this._errorEl.hidden = true;
     } catch (error) {
@@ -441,10 +510,9 @@ export class ProjectTaskBoardView extends ItemView {
       embedded: this._embedded,
       getState: () => {
         const pb = this._boardSettings();
-    applyBoardColumnOrder(this, pb.columnOrder);
         const scopeKeys = [...this._selectedKeys];
         return {
-          altitude: scopeKeys.length ? this._effectiveAltitude(scopeKeys[0]) : pb.altitude,
+          altitude: scopeKeys.length ? this._effectiveAltitude(scopeKeys[0]) : this._effectiveLayout(pb).altitude,
           scopeCount: scopeKeys.length,
           collapsed: Boolean(pb.altitudeDock?.collapsed),
           viewMode: this._focusKey ? "focus" : this._viewMode,
@@ -508,10 +576,17 @@ export class ProjectTaskBoardView extends ItemView {
         this._cardAltitude.set(key, next);
         this._manualCollapsed.delete(key);
       }
+      this._lastRenderSig = "";
       if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
       return;
     }
     this._manualCollapsed.clear();
+    this._lastRenderSig = "";
+    if (this._projectLayoutOverride) {
+      this._projectLayoutOverride.altitude = next;
+      if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot, { force: true });
+      return;
+    }
     this._mutateBoardSettings((pb) => { pb.altitude = next; }, { rerender: true });
   }
 
@@ -536,52 +611,9 @@ export class ProjectTaskBoardView extends ItemView {
     this._altitudeController?.sync?.();
   }
 
-  _rebuildTabBar() {
-    this._tabBtns = buildBoardTabBar(this._tabBarEl, {
-      order: this._boardSettings().tabOrder,
-      getMeta: viewTabMeta,
-      onSelect: (id) => this._setViewMode(id),
-      onReorder: (src, target) => {
-        this._mutateBoardSettings((pb) => {
-          const next = pb.tabOrder.filter((x) => x !== src);
-          next.splice(next.indexOf(target), 0, src);
-          pb.tabOrder = next;
-        });
-        this._rebuildTabBar();
-        this._boardModeBtn = this._tabBtns.get("board");
-        this._listModeBtn = this._tabBtns.get("list");
-        if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
-      },
-    });
-  }
-
-  _openOverflowMenu(event) {
-    openBoardOverflowMenu(event, {
-      viewMode: this._viewMode,
-      onSelectEstimate: () => this._setViewMode("estimate"),
-      includeExternal: this._includeExternal,
-      onToggleExternal: () => {
-        this._includeExternal = !this._includeExternal;
-        if (this._extToggleEl) this._extToggleEl.checked = this._includeExternal;
-        void this.refresh();
-      },
-      openReplyInbox: resolveKernelContext(this.plugin).delegation?.openReplyInbox,
-      onResetColumnOrder: () => {
-        this._frozenOrder = null;
-        this._mutateBoardSettings((pb) => { pb.columnOrder = [...BOARD_COLUMN_IDS]; }, { rerender: true });
-      },
-      onResetManualOrder: () => {
-        this._frozenOrder = null;
-        this._mutateBoardSettings((pb) => { pb.manualOrder = {}; }, { rerender: true });
-      },
-    });
-  }
-
-  _reorderColumn(sourceId, targetId, after = false) {
-    const next = reorderBoardColumns(this._boardSettings().columnOrder, sourceId, targetId, after);
-    this._frozenOrder = null;
-    this._mutateBoardSettings((pb) => { pb.columnOrder = next; }, { rerender: true });
-  }
+  _rebuildTabBar() { rebuildBoardTabBar(this); }
+  _openOverflowMenu(event) { openBoardOverflowForBoard(this, event); }
+  _reorderColumn(sourceId, targetId, after = false) { reorderBoardColumnsForBoard(this, sourceId, targetId, after); }
 
   _setViewMode(mode) {
     const next = BOARD_VIEW_MODES.includes(mode) ? mode : "board";
@@ -589,7 +621,7 @@ export class ProjectTaskBoardView extends ItemView {
     this._viewMode = next;
     this._focusKey = "";
     this._frozenOrder = null;
-    if (!this._embedded) this._mutateBoardSettings((pb) => { pb.lastViewMode = next; });
+    if (!this._embedded && !this._projectLayoutOverride) this._mutateBoardSettings((pb) => { pb.lastViewMode = next; });
     this._pushNavSnapshot();
     this.app?.workspace?.requestSaveLayout?.();
     if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
@@ -644,26 +676,7 @@ export class ProjectTaskBoardView extends ItemView {
     }
   }
 
-  _renderProjects(projects, project) {
-    if (this._embedded) {
-      if (project) this._selection = { project: project.id, cwd: project.cwd, notePath: project.notePath };
-      return;
-    }
-    const entries = [
-      { id: "", name: t("选择项目") },
-      ...(projects.length ? [{ id: ALL_PROJECTS_ID, name: t("全部项目") }] : []),
-      ...projects,
-    ];
-    reconcileKeyed(this._projectEl, entries, {
-      keyOf: (entry) => entry.id,
-      create: (entry) => this._projectEl.createEl("option", { text: entry.name, value: entry.id }),
-      update: (option, entry) => patchText(option, entry.name),
-    });
-    this._projectEl.value = project?.id || "";
-    if (project) {
-      this._selection = { project: project.id, cwd: project.cwd, notePath: project.notePath };
-    }
-  }
+  _renderProjects(projects, project) { renderBoardProjectOptions(this, projects, project); }
 
   _filteredItems(snapshot, { ignoreAgent = false } = {}) {
     const tasks = snapshot.tasks || [];
@@ -855,6 +868,9 @@ export class ProjectTaskBoardView extends ItemView {
     if (!this._focusStack.includes(key)) this._focusStack.push(key);
     else this._focusStack = this._focusStack.slice(0, this._focusStack.indexOf(key) + 1);
     this._focusKey = key;
+    this._focusExpandedSteps?.clear?.();
+    this._focusExpandedSubtasks?.clear?.();
+    this._lastRenderSig = "";
     this._pushNavSnapshot();
     if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
   }
@@ -870,6 +886,9 @@ export class ProjectTaskBoardView extends ItemView {
       this._focusStack = [];
       this._focusKey = "";
     }
+    this._focusExpandedSteps?.clear?.();
+    this._focusExpandedSubtasks?.clear?.();
+    this._lastRenderSig = "";
     this._pushNavSnapshot();
     if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
   }
@@ -913,21 +932,34 @@ export class ProjectTaskBoardView extends ItemView {
       if (this._lastSnapshot) this._renderSnapshot(this._lastSnapshot);
       return;
     }
-    const { card } = renderFocusReview(
+    const { card, refreshBtn, refreshIcon } = renderFocusReview(
       this._stageEl,
       this._stepRulerEl,
       buildBoardFocusReviewArgs(this, task, itemsAll, profilesByKey, pb),
     );
+    this._focusRefreshBtn = refreshBtn || null;
+    this._focusRefreshIcon = refreshIcon || null;
     if (card) this._cardEls.set(task.key, card);
   }
 
-  _renderSnapshot(snapshot) {
+  _renderSnapshot(snapshot, { force = false } = {}) {
+    const rawPb = this._boardSettings();
+    const effLayout = this._effectiveLayout(rawPb);
+    const pb = this._projectLayoutOverride ? { ...rawPb, ...effLayout } : rawPb;
+    const renderSig = computeBoardRenderSig(this, snapshot, pb);
+    if (!force && this._lastSnapshot && renderSig === this._lastRenderSig) {
+      this._lastSnapshot = snapshot;
+      this._syncAltitudeController?.();
+      return;
+    }
+    this._lastRenderSig = renderSig;
     this._lastSnapshot = snapshot;
     const { project, projects, unreadable, logNotes = [] } = snapshot;
     this._renderProjects(projects, project);
     this._displayedProjectId = project?.id || "";
     const isAll = Boolean(project?.isAll);
     if (!this._embedded) syncSidebarProjectHighlight(this.plugin, project, { boardVisible: true });
+    syncProjectLayoutButton(this, project, rawPb);
 
     if (this._openNoteBtn) this._openNoteBtn.hidden = this._embedded || !project?.notePath || isAll;
     if (this._newLogBtn) this._newLogBtn.hidden = !project?.notePath || isAll || typeof this._index?.createProjectLog !== "function";
@@ -939,7 +971,6 @@ export class ProjectTaskBoardView extends ItemView {
       );
     }
 
-    const pb = this._boardSettings();
     applyBoardColumnOrder(this, pb.columnOrder);
     const activeView = this._focusKey ? "focus" : this._viewMode;
     for (const v of BOARD_VIEW_MODES) patchClass(this.contentEl, `is-view-${v}`, activeView === v);
@@ -1087,7 +1118,6 @@ export class ProjectTaskBoardView extends ItemView {
     this._saving.add(task.key);
     this._taskErrors.delete(task.key);
     const pb = this._boardSettings();
-    applyBoardColumnOrder(this, pb.columnOrder);
     if (card?._crumbEl && card?._statusEl && this._lastSnapshot) {
       updateBoardCard(card, task, this._buildCardContext(task, this._buildProfiles([task], pb), pb));
     }
@@ -1174,6 +1204,11 @@ export async function openProjectTaskBoard(plugin, { project = "", cwd = "", not
   return leaf;
 }
 
+export async function createBoardProject(plugin, opts) {
+  const index = new ProjectTaskIndex(plugin);
+  try { return await index.createProject(opts); } finally { index.dispose(); }
+}
+
 /**
  * Mount the standalone project task board inside another Obsidian-rendered container.
  */
@@ -1186,7 +1221,8 @@ export function mountProjectTaskBoard(plugin, containerEl, { project = "", cwd =
   return {
     element: containerEl,
     ready,
-    refresh: () => panel.refresh(),
+    refresh: (opts) => panel.refresh(opts),
+    refreshStatus: () => panel.refreshStatus(),
     close: () => {
       if (!panel._closed) panel.onClose();
     },

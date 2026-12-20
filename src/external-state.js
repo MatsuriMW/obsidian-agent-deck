@@ -469,6 +469,7 @@ export function liveSessions(plugin, { hours = 24 } = {}) {
 
 export function recentSessions(plugin, { days = 7, limit = 100 } = {}) {
   const ctx = resolveKernelContext(plugin);
+  if (typeof ctx.tracking.usage?.sessions !== "function") return [];
   const since = Date.now() - days * 86400000;
   const list = ctx.tracking.usage.sessions({ since, limit: Math.max(200, limit) }).filter((x) => ctx.tracking.agentEnabled(x.agent));
   const bySid = new Map(list.map((x) => [x.sid, x]));
@@ -476,7 +477,7 @@ export function recentSessions(plugin, { days = 7, limit = 100 } = {}) {
     const sid = job.sessionId || job.id;
     if (!ctx.tracking.agentEnabled(job.agent)) continue;
     // 归档了的会话不回到列表里；交接还没认领到会话的不算会话
-    if (job.sessionId && ctx.tracking.usage.hidden(job.sessionId)) { bySid.delete(sid); continue; }
+    if (job.sessionId && ctx.tracking.usage.hidden?.(job.sessionId)) { bySid.delete(sid); continue; }
     if (job.handoff && !job.sessionId) continue;
     const cur = bySid.get(sid);
     if (job.state === "bound") { if (cur) bySid.set(sid, { ...cur, job }); continue; }

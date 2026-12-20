@@ -11,7 +11,7 @@ import { vaultConfigDir } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { extractConciseSummary } from "./project-attention-model.js";
-import { projectNameForFolder, sidebarProjectKey } from "./project-folders.js";
+import { canLinkJournalFolder, journalFolderLinks, projectFolderEntries, projectNameForFolder, sameFolder, sidebarProjectKey } from "./project-folders.js";
 import { resolveEffectiveProjectMeta } from "./project-rules.js";
 import { buildVisibleProjectRows, isSidebarProjectHidden, resolveSidebarProjectDetail } from "./session-groups.js";
 import { normalizeProjectRoot } from "./session-paths.js";
@@ -475,12 +475,25 @@ export function buildSpiralProjectSnapshot(plugin, { days = 45, now = Date.now()
     }
   }
 
+  const folderEntries = projectFolderEntries(settings);
+  const journalLinks = journalFolderLinks(settings)
+    .flatMap((link) => {
+      if (!canLinkJournalFolder(settings, link, folderEntries)) return [];
+      const source = normalizeProjectFolder(link.source);
+      const entry = folderEntries.find((e) => e.name === link.name && sameFolder(e.path, link.path));
+      return source && entry ? [{ source, name: entry.name, path: entry.path }] : [];
+    })
+    .sort((a, b) => b.source.length - a.source.length || pathKey(a.source).localeCompare(pathKey(b.source)));
+
   const hiddenPaths = [...hiddenPathSet].sort();
   const hiddenNames = [...hiddenNameSet].sort();
   const sigParts = projects
     .map((p) => `${p.name}|${pathKey(p.cwd)}|${p.priority}|${p.pinned ? 1 : 0}|0`)
     .sort();
-  const sig = [...sigParts, `hp:${hiddenPaths.join(",")}`, `hn:${hiddenNames.join(",")}`].join(";");
+  const jlSig = journalLinks.length
+    ? `jl:${journalLinks.map((l) => `${pathKey(l.source)}=>${l.name}|${pathKey(l.path)}`).sort().join(",")}`
+    : "";
+  const sig = [...sigParts, `hp:${hiddenPaths.join(",")}`, `hn:${hiddenNames.join(",")}`, ...(jlSig ? [jlSig] : [])].join(";");
 
   return {
     schemaVersion: 1,
@@ -490,6 +503,7 @@ export function buildSpiralProjectSnapshot(plugin, { days = 45, now = Date.now()
     hiddenNames,
     assignedBySid,
     sessionHighlights,
+    journalLinks,
     sig,
   };
 }

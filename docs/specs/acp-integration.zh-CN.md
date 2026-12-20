@@ -1,6 +1,6 @@
 # Agent 协议接入原则与运行边界
 
-> 基线：**v1.26.7**（2026-12-16）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/ui/settings/delegate.js`、`src/plugin-diagnostics.js`
+> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/drivers/`、`src/delegation-runners.js`、`src/agent-registry.js`、`src/custom-acp.js`、`src/cli-env.js`、`src/scan-coordinator.js`、`src/ui/settings/delegate.js`、`src/plugin-diagnostics.js`
 > 22 家内置 Agent 的逐家读取来源与交接边界见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5，此处仅约束协议接入原则与运行边界（不重复铺表）。
 
 ## 新 Agent 接入三原则与垂直驱动
@@ -20,5 +20,5 @@
 
 同一任务的人工审批按收到的顺序展示。只要还有请求未处理，任务保持 `needs-approval`，步骤显示当前待确认的操作。最后一项处理后才恢复 `running`。取消任务后，迟到的选择不会再次响应或恢复运行。回归见 `test/acp-hermes-qwenwork.test.mjs`。
 
-## 实测握手记录
-- **CodeBuddy CLI 2.164.0（macOS，2026-12-10）**：只发 `initialize`（`protocolVersion: 1`，未建会话、未发 prompt），约 0.9 秒返回 `protocolVersion: 1`、`loadSession: true`（无 `sessionCapabilities.resume`，续聊只能走 `session/load`）、`promptCapabilities.image/embeddedContext`、`mcpCapabilities.http/sse`，`authMethods` 列出 iOA / Google·GitHub / 微信 / 企业域名；未登录时的 `session/new` 行为未测。
+## 已验证握手边界
+- **CodeBuddy CLI 2.164.0**：`initialize` 返回 `protocolVersion: 1`、`loadSession: true`（无 `sessionCapabilities.resume`，续聊走 `session/load`）、`promptCapabilities.image/embeddedContext` 与 `mcpCapabilities.http/sse`；未登录下的 `session/new` 行为待测。

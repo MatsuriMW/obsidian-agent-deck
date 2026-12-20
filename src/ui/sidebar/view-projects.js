@@ -26,6 +26,7 @@ import {
   runRulerJump,
 } from "../project-attention-ruler.js";
 import { ProjectMetaModal } from "../project-board/project-meta-modal.js";
+import { openCreateProjectModal } from "../project-board/project-create-modal.js";
 import { countProjectRefs, resolveEffectiveProjectMeta } from "../../project-rules.js";
 import { fillProjectFolderCard } from "./view-cards.js";
 import { patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
@@ -81,6 +82,17 @@ class ProjectNotePicker extends FuzzyPicker {
 
 export function renderProjectFolderActions(view, parent) {
   const p = view.plugin;
+  const createLabel = t("新建项目");
+  const createBtn = parent.createEl("button", {
+    cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: createLabel, "aria-label": createLabel },
+  });
+  setLucide(createBtn.createSpan({ cls: "ad-iconbtn__icon" }), "plus");
+  createBtn.onclick = () => openCreateProjectModal(p.app, p, {
+    onCreated: () => {
+      const views = resolveKernelContext(p).ui?.views;
+      if (!views?.has?.(view)) view.render?.();
+    },
+  });
   const label = t("添加项目文件夹");
   const button = parent.createEl("button", {
     cls: "ad-iconbtn ad-iconbtn--xs", attr: { type: "button", title: label, "aria-label": label },

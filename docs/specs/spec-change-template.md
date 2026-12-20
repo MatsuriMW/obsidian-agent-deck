@@ -7,7 +7,7 @@
   - [ ] 补丁位于根因所属模块，已在根因层补回归测试并从正常入口验证；改动共享行为时，已验证受影响的调用入口；临时兼容分支收口在适配器/桥接层并注明触发与移除条件。
   - [ ] 增删或重命名 `src/` 模块已同步 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 与全部 `docs/specs/*.md`（0 幽灵路径，通过 `scripts/lint-arch.mjs` 100% 校验）
   - [ ] `src/ui/` / `src/styles/` 改动已同步 `UI_SUBLAYER_ALLOW`、`CSS_VIEW_SURFACES`、`src/styles/index.css`（1:1 双射）及 [`design-language-and-ui.md`](design-language-and-ui.md)
-  - [ ] 改动 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) / [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 门禁规则已同步 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)
+  - [ ] 改动 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) / [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 门禁规则已同步 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)；改动路径层、软链接 containment 或移动端垫片已同步 [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md) 与 [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
   - [ ] `src/` 全图保持 **0 循环依赖**；`src/context-core/` 保持零 Obsidian / Electron / `@codemirror/*` / `i18n.js` 边界
   - [ ] 跨平台路径/原子写走 [`src/platform.js`](../../src/platform.js)，剪贴板/外链/配置目录走 [`src/host-bridge.js`](../../src/host-bridge.js)，子进程走 [`src/security.js`](../../src/security.js)
 - **数据、契约与版本门禁**：

@@ -1,7 +1,10 @@
 // UI & diagnostics bounded context: views, menubar helpers, settings, locales, updates, and host notices.
 
 import * as pluginDiag from "../plugin-diagnostics.js";
-import { openProjectTaskBoard as openProjectTaskBoardHelper } from "../ui/project-board/project-task-board.js";
+import {
+  createBoardProject as createBoardProjectHelper,
+  openProjectTaskBoard as openProjectTaskBoardHelper,
+} from "../ui/project-board/project-task-board.js";
 import {
   buildMenuBarState as buildMenuBarStateHelper,
   menuBarSessionTitle as menuBarSessionTitleHelper,
@@ -61,6 +64,7 @@ export function createUiContext(plugin) {
     openWelcomeShowcase: (opts) => pluginDiag.openWelcomeShowcase(plugin, opts),
     activateView: () => pluginDiag.activateView(plugin),
     openProjectTaskBoard: (opts) => openProjectTaskBoardHelper(plugin, opts),
+    createProject: (opts) => createBoardProjectHelper(plugin, opts),
     setExperimentalDashboard: (enabled) => pluginDiag.setExperimentalDashboard(plugin, enabled),
     activateDashboard: () => pluginDiag.activateDashboard(plugin),
     openSettings: (tab) => pluginDiag.openSettings(plugin, tab),

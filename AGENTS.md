@@ -25,14 +25,14 @@
 
 | 领域 | 必读 Spec（省略 .md） |
 | --- | --- |
-| 底座、宿主、平台 | architecture-and-boundaries |
+| 底座、宿主、平台 | architecture-and-boundaries、path-layer-formal-proofs |
 | 扫描、驱动、用量 | architecture-and-boundaries、data-and-markdown-contracts |
 | 委派、Harness、终端 | context-protocol.zh-CN、information-flow.zh-CN，涉及 ACP 加 acp-integration.zh-CN |
 | 日记、结论、块号、回复 | data-and-markdown-contracts |
 | 记忆、CLI、MCP | context-protocol.zh-CN、data-and-markdown-contracts，图谱加 memory-city-visualization-spec.zh-CN |
 | 设置、界面、样式 | design-language-and-ui，项目看板加 project-workbench-fusion-spec.zh-CN |
 | 文案、菜单栏 | ui-language |
-| 测试、门禁、文档 | pitfalls-and-lessons、lint-formal-proofs，模块或契约变更核对 spec-change-template |
+| 测试、门禁、文档 | pitfalls-and-lessons、lint-formal-proofs、path-layer-formal-proofs，模块或契约变更核对 spec-change-template |
 
 ## 项目专项审查
 

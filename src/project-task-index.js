@@ -28,6 +28,7 @@ import {
   addProjectSubtask,
   addProjectTodo,
   bindProjectNote,
+  createProject,
   createProjectLog,
   createProjectNote,
   editProjectTaskTitle,
@@ -51,7 +52,17 @@ function generatedDirs(settings) {
   return [...new Set([...dirs, current.memoryDir, current.sharedDir])];
 }
 const MAX_JOURNAL_SCAN = 60;
+const MAX_SNAPSHOT_CACHE = 16;
 const unique = (items) => [...new Set(items.filter(Boolean))];
+function quickTextHash(text) {
+  const s = String(text ?? "");
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${s.length}:${(h >>> 0).toString(36)}`;
+}
 const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
 const dirOfNote = (notePath = "") => {
   const s = String(notePath || "").replace(/\\/g, "/");
@@ -114,6 +125,7 @@ export class ProjectTaskIndex {
     this.plugin = plugin;
     this.ctx = resolveKernelContext(plugin);
     this.cache = new Map();
+    this._snapshotCache = new Map();
     this.revision = 0;
     this.cleanups = [];
     this.disposed = false;
@@ -317,13 +329,18 @@ export class ProjectTaskIndex {
 
   invalidate(notePath) {
     this.revision++;
+    this._snapshotCache.clear();
     if (notePath) this.cache.delete(notePath);
     else this.cache.clear();
   }
 
   start(onChange) {
     if (this.cleanups.length || this.disposed) return;
-    const changed = (notePath) => { this.invalidate(notePath); onChange?.(); };
+    const changed = (notePath) => {
+      if (notePath && !this.accepts(notePath)) return;
+      this.invalidate(notePath);
+      onChange?.();
+    };
     const listen = (emitter, event, fn) => {
       if (!emitter?.on) return;
       const ref = emitter.on(event, fn);
@@ -332,15 +349,23 @@ export class ProjectTaskIndex {
     listen(this.app.vault, "create", (file) => changed(file?.path));
     listen(this.app.vault, "delete", (file) => changed(file?.path));
     listen(this.app.vault, "rename", (file, oldPath) => {
+      const newAccepted = file?.path && this.accepts(file.path);
+      const oldAccepted = oldPath && this.accepts(oldPath);
+      if (!newAccepted && !oldAccepted) return;
       if (oldPath) this.invalidate(oldPath);
-      changed(file?.path);
+      this.invalidate(file?.path);
+      onChange?.();
     });
     listen(this.app.vault, "modify", (file) => changed(file?.path));
     listen(this.app.metadataCache, "changed", (file) => changed(file?.path));
-    listen(this.app.metadataCache, "resolved", () => { this.revision++; onChange?.(); });
+    listen(this.app.metadataCache, "resolved", () => { this.revision++; this._snapshotCache.clear(); onChange?.(); });
     listen(this.app.workspace, "editor-change", (_editor, view) => changed(view?.file?.path));
     for (const event of [KERNEL_EVENTS.SETTINGS_CHANGED, KERNEL_EVENTS.DELEGATION_UPDATED, KERNEL_EVENTS.SCAN_COMPLETED]) {
-      this.cleanups.push(this.ctx.bus.on(event, () => { if (event === KERNEL_EVENTS.SETTINGS_CHANGED) this.invalidate(); onChange?.(); }));
+      this.cleanups.push(this.ctx.bus.on(event, () => {
+        if (event === KERNEL_EVENTS.SETTINGS_CHANGED) this.invalidate();
+        else this._snapshotCache.clear();
+        onChange?.();
+      }));
     }
   }
 
@@ -460,7 +485,48 @@ export class ProjectTaskIndex {
     return allFiles.filter((file) => candidates.has(file.path));
   }
 
-  async snapshot(projectId, { includeExternalSessions = true } = {}) {
+  _runtimeSnapshotSig({ fingerprint, openEditors, allFiles, jobs }) {
+    const editorParts = [];
+    for (const [p, set] of openEditors) {
+      const first = [...set][0];
+      let val = "";
+      try { val = first?.getValue?.() ?? ""; } catch { val = "?"; }
+      editorParts.push(`${p}=${quickTextHash(val)}`);
+    }
+    const fileParts = allFiles.map((f) => `${f.path}:${f.stat?.mtime ?? ""}:${f.stat?.size ?? ""}:${this.app.metadataCache?.getFileCache?.(f)?.frontmatter?.private === true ? 1 : 0}`);
+    const trk = this.ctx.tracking;
+    const usage = trk?.usage;
+    const metaParts = [];
+    if (usage?.meta?.entries) {
+      for (const [sid, m] of usage.meta.entries()) {
+        metaParts.push(`${sid}:${m?.agent || ""}:${m?.lastAt || 0}:${m?.state || ""}:${m?.cwd || ""}:${m?.title || ""}`);
+      }
+    }
+    const jobParts = jobs.map((j) => `${j.id || ""}:${j.sessionId || ""}:${j.status || ""}:${j.path || ""}:${j.line ?? ""}:${j.blockId || ""}:${j.updatedAt || 0}:${j.dispatchRoot || ""}`);
+    const autoParts = [];
+    for (const [day, entries] of Object.entries(this.settings.autoLogState || {})) {
+      for (const [sid, rec] of Object.entries(entries || {})) {
+        autoParts.push(`${day}:${sid}:${rec?.blockId || ""}:${rec?.skip ? 1 : 0}:${rec?.gone ? 1 : 0}:${rec?.agent || ""}`);
+      }
+    }
+    return JSON.stringify([
+      this.revision,
+      fingerprint,
+      editorParts,
+      fileParts,
+      usage?.files?.size || 0,
+      metaParts,
+      jobParts,
+      autoParts,
+      this.settings.projectFolders || {},
+      this.settings.ui?.sidebarProjects?.details || {},
+      this.settings.ui?.sidebarProjects?.folders || [],
+      this.settings.ui?.sidebarProjects?.journalLinks || [],
+      this.settings.menuBarAutoTitles || {},
+    ]);
+  }
+
+  async snapshot(projectId, { includeExternalSessions = true, prefetchedProjects = null, force = false } = {}) {
     let projects = [];
     let revision = this.revision;
     const isAll = projectId === ALL_PROJECTS_ID;
@@ -475,11 +541,14 @@ export class ProjectTaskIndex {
       stale: true,
     });
     if (this.disposed) return empty();
+    if (force) this._snapshotCache.clear();
     const taskStatuses = await readObsidianTasksStatuses(this.app);
     if (this.disposed || revision !== this.revision) return empty();
     const dirs = generatedDirs(this.settings), templates = this.templateFolders();
     const accepts = this.pathFilter(dirs, templates);
-    projects = this.projects(accepts);
+    projects = (!force && Array.isArray(prefetchedProjects) && prefetchedProjects.length && revision === this.revision)
+      ? prefetchedProjects
+      : this.projects(accepts);
     const fingerprint = JSON.stringify([projects, dirs, this.settings.doneArchivePath, this.settings.delegate?.excludedDirs, templates, taskStatuses ? [...taskStatuses] : null]);
     if (fingerprint !== this.fingerprint) { this.invalidate(); this.fingerprint = fingerprint; }
     revision = this.revision;
@@ -498,6 +567,16 @@ export class ProjectTaskIndex {
       const meta = usageMeta?.get(job?.sessionId);
       if (!job || job.remoteHost || meta?.remoteHost) continue;
       jobs.push({ ...job, ...resolve(meta?.assignedProject || meta?.cwd ? meta : job) });
+    }
+    const cacheKey = `${projectId}|${includeExternalSessions ? 1 : 0}`;
+    const snapSig = this._runtimeSnapshotSig({ fingerprint, openEditors, allFiles, jobs });
+    if (!force) {
+      const hit = this._snapshotCache.get(cacheKey);
+      if (hit && hit.sig === snapSig) {
+        this._snapshotCache.delete(cacheKey);
+        this._snapshotCache.set(cacheKey, hit);
+        return hit.snapshot;
+      }
     }
     let files;
     if (isAll) {
@@ -669,7 +748,13 @@ export class ProjectTaskIndex {
         .map(({ path, title, day }) => ({ path, title, day }))
       : [];
 
-    return { project, projects, tasks, externalSessions, logNotes, unreadable, stale: false };
+    const result = { project, projects, tasks, externalSessions, logNotes, unreadable, stale: false };
+    if (this._snapshotCache.size >= MAX_SNAPSHOT_CACHE) {
+      const oldest = this._snapshotCache.keys().next().value;
+      if (oldest !== undefined) this._snapshotCache.delete(oldest);
+    }
+    this._snapshotCache.set(cacheKey, { sig: snapSig, snapshot: result });
+    return result;
   }
 
   async source(task) {
@@ -711,6 +796,7 @@ export class ProjectTaskIndex {
   replyToTask(task, answer, opts) { return replyToProjectTask(this, task, answer, opts); }
   bindProjectNote(project, rawPath) { return bindProjectNote(this, project, rawPath); }
   createProjectNote(project, opts) { return createProjectNote(this, project, opts); }
+  createProject(opts) { return createProject(this, opts); }
   addTodo(project, rawTitle, opts) { return addProjectTodo(this, project, rawTitle, opts); }
   createProjectLog(project, opts) { return createProjectLog(this, project, opts); }
 }

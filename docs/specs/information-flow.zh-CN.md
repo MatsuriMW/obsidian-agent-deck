@@ -1,9 +1,9 @@
 # 信息与功能流转（Harness 全链路与上下文治理）
 
-> 基线：**v1.26.7**（2026-12-16）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
+> 基线：**v1.27.3**（2026-12-21）｜ 全链路对齐 `src/context-core/`、`status: proposed` 隔离、`verified[]` 四维字段与 L0–L2 引文核验（模块与版本契约见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）。
 > 管辖边界：横跨 `src/harness.js`、`src/delegation.js`、`src/autolog.js`、`src/dream*.js`、`src/context-core/`、`src/workbench-*.js`、`src/ui/workbench/`、`src/reply-*.js`、`src/ui/reply-inbox/`。
 > 相关：[`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) · [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) · [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md) · [`data-and-markdown-contracts.md`](data-and-markdown-contracts.md)
-> 五张图：① 一次派发的全链路 ② Prompt 组装顺序（现状 vs M2 增量）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理（M1.2 演进）。
+> 五张图：① 一次派发的全链路 ② Prompt 组装顺序（前稳后动）③ 问答闭环（含回复信箱）④ Dream 三条路径 ⑤ 双链包裹上下文与强弱信号治理。
 
 ---
 
@@ -47,9 +47,9 @@ flowchart TB
 
 ---
 
-## 图 2｜Prompt 组装顺序（已改为「前稳后动」vs 后续 M1.1/M1.2 增量）
+## 图 2｜Prompt 组装顺序（前稳后动）
 
-> 已从旧版 `enrichPrompt` 头部倒序前置改为 `ContextBundle`（`renderContextBundle`）统一按**前稳后动**渲染：固定提示、技能与引用入口在前，祖先链+当前任务正文及每次会变的 `❓/✍️` 问答回灌放在末尾。注：`delegate()` 写完载荷快照后还会在最外层加一句 `本次任务的完整载荷…` 指针。
+> `ContextBundle`（`renderContextBundle`）统一按**前稳后动**渲染：固定提示、技能与引用入口在前，祖先链、当前任务正文及动态 `❓/✍️` 问答回灌在末尾。`delegate()` 写完载荷快照后会在最外层加一句 `本次任务的完整载荷…` 指针。
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontSize":"13px","lineColor":"#8A93A6"}}}%%
@@ -59,7 +59,7 @@ flowchart LR
   classDef dream fill:#FFF3DC,stroke:#B8862B,color:#4A340A,stroke-width:2px
   classDef write fill:#FDEBEF,stroke:#B25A72,color:#4A1724
 
-  subgraph NOW["当前已实现：ContextBundle（前稳后动 + M1.1–M1.3 + Phase 4.3）"]
+  subgraph NOW["现行：ContextBundle（前稳后动）"]
     direction TB
     N1["1. prefix：promptPrefix → memoryToolHint(vault-*/分工) → 技能路径"]:::plugin
     N2["2. entries：引用笔记绝对路径（含祖先链）→ 看板兄弟分工"]:::note
@@ -70,11 +70,11 @@ flowchart LR
     N1 --> N2 --> N3 --> N4 --> N5 --> N6
   end
 
-  subgraph NEXT["M2/M3 后续演进"]
+  subgraph NEXT["后续演进"]
     direction TB
-    T1["+ 运行时 L0/L1/L2 逐字引文核验已入 read/search；待补写回 log.md 联动"]:::note
+    T1["+ L0/L1/L2 逐字引文核验联动写回 log.md"]:::note
     T2["+ 画像字段契约（一文件一字段 · 只写可观察行为证据）"]:::plugin
-    T3["+ 真实 20 次外置 CLI 呼出率基准采样与反馈回路"]:::write
+    T3["+ 外置 CLI 呼出率基准采样与反馈回路"]:::write
     T1 --> T2 --> T3
   end
 ```
@@ -154,9 +154,9 @@ flowchart TB
 
 ---
 
-## 图 5｜目标态：双链包裹上下文与强弱信号治理（M1.2–M1.3 规划）
+## 图 5｜双链包裹上下文与强弱信号治理
 
-> 解决两个真实痛点：① 用户写了实体名但忘了加 `[[]]`；② 库内大量概念页正文 ≤ 50 字（2026-11-18 实测 1665 篇概念页里 1049 篇正文 ≤ 50 字，其中 995 篇的内容都在日记/概念反链里），现行代码在正文为空时直接跳过。
+> 针对两类常见场景：① 写了实体名但未加 `[[]]`；② 概念页正文极短或为空、实际内容沉淀在日记/概念反链里。运行时 `vault_outline` / `vault_read` / `vault_related` / `vault_find` 已由 stdio MCP 提供，此处标注信号强弱与退路。
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontSize":"13px","lineColor":"#8A93A6"}}}%%
@@ -177,7 +177,7 @@ flowchart TB
   S1["强信号：[[X]] 在块首 / 块尾 / 独占带子块<br/>（同档按日记日期新→旧排序）"]:::strong
   S2["弱信号：[[X]] 嵌在句中提及<br/>+ #tag 符号信号筛选与标注"]:::weak
   PV["ConfirmSendModal 预览与剔除<br/>逐条展示记忆 / 日记反链块 / 警告<br/>标明「参考资料非指令」与锚点漂移"]:::gate
-  RT["运行时按需取回（M1.3 stdio MCP）<br/>vault_outline / vault_read / vault_related / vault_find"]:::mcp
+  RT["运行时按需取回（stdio MCP）<br/>vault_outline / vault_read / vault_related / vault_find"]:::mcp
 
   W --> UL --> G --> R
   R --> D1 --> PV
@@ -194,8 +194,8 @@ flowchart TB
 | 项 | 说明 |
 |---|---|
 | **Dream 触发环** | 构建载荷时（`dream-memory` resolver），即**派发那一刻**；不是运行中、不是回写后，**续聊不会重复注入** |
-| **命中与预算** | 词面重合 ≥ 2 词（中文二元组 / ≥4 字符非停用英文技术词 / 元数据补盲），只取 `state=有效` 且有 `kind`（跳过 `private: true`）；最多 **5 条 / 1200 字**；M2 起按 `resolveDispatchFolder` 结果做工程域 vs 个人域分流（通用问答保持 0 注入） |
-| **记忆索引与门禁** | `renderMemoryIndex()` 生成 `索引.md`（过滤私密、待审和非有效条目。草稿的条数与常见概念从记忆文件计算）；M3.1 接通 `RunTrace` 轨迹诊断 → `eval-context.mjs` Golden 集门禁 |
+| **命中与预算** | 词面重合 ≥ 2 词（中文二元组 / ≥4 字符非停用英文技术词 / 元数据补盲），只取 `state=有效` 且有 `kind`（跳过 `private: true`）；最多 **5 条 / 1200 字**；按 `resolveDispatchFolder` 结果做工程域 vs 个人域分流（通用问答保持 0 注入） |
+| **记忆索引与门禁** | `renderMemoryIndex()` 生成 `索引.md`（过滤私密、待审和非有效条目）；`RunTrace` 轨迹诊断配合 `eval-context.mjs` Golden 集门禁 |
 | **长回答外存** | 后台回答 ≤500 字直接进子块；>500 字外存 `Agent Deck/Answers/*.md`，日记子块只保留双链 |
 | **Dashboard 统计** | `usage.json` + 日记 `🔗` + `autoLogState` 汇总：总览显示 `缓存读取占比 = cached/(fresh+cached)`；「模型分布」表在 `问答轮次` 列括号内展示 `(tokens/轮)`，在 `缓存命中` 列展示比例（因包含重复缓存读取，评测上下文压缩/前缀稳定度时建议重点看未缓存输入 `fresh`） |
 
@@ -220,6 +220,6 @@ flowchart TB
 
 ## 还没做完 / 边界事项
 
-- **M1.2 剩余增强与 M2/M3 待定项**：双链句中/块首位置强弱反链块退路、未链接提及消歧与 `#tag` 范围信号、`type: 画像` 一文件一字段契约及 20 次日常生产派发抽检呼出率仍在演进计划内（见 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）。
+- **待演进项**：双链句中/块首位置强弱反链块退路、未链接提及消歧与 `#tag` 范围信号、`type: 画像` 一文件一字段契约及日常生产派发呼出率采样（见 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）。
 - **Windows**：全链路仅 CI 单测覆盖，Windows 真机 Obsidian / Outline Journal GUI 交互未实机点测。
 - **权限类交互**：授权审批仍走 attention 通知或权限弹窗，不走 `❓/✍️` 问答闭环。

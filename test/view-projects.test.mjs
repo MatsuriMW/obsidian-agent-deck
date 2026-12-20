@@ -13,6 +13,7 @@ const {
   buildVisibleProjectRows,
   dismissSidebarSession,
   isRestorableHiddenProject,
+  renderProjectFolderActions,
   renderSidebarProjects,
   resolveProjectsDays,
   setLanguage,
@@ -443,4 +444,17 @@ test("add folder dialog prevents duplicate registration and allows unlinking", (
     ProjectInputModal.prototype.open = original;
     fs.rmdirSync(source);
   }
+});
+
+test("renderProjectFolderActions exposes New project alongside Add folder and Restore", () => {
+  const parent = element();
+  const view = {
+    plugin: { app: {}, settings: { ui: { sidebarProjects: { details: {} } } } },
+    render() {},
+  };
+  renderProjectFolderActions(view, parent);
+  const labels = parent.children.map((b) => b.getAttribute?.("aria-label") || b.title || "");
+  assert.ok(labels.some((l) => /New project|新建项目/i.test(l)), `expected New project button, got ${labels.join(", ")}`);
+  assert.ok(labels.some((l) => /Add project folder|添加项目文件夹/i.test(l)));
+  assert.ok(labels.some((l) => /Restore removed projects|恢复已移除的项目/i.test(l)));
 });

@@ -272,15 +272,23 @@ export function renderFocusReview(stageEl, stepRulerEl, {
   timelineFilter = "all",
   selectedStepId = "",
   inPlaceExpanded = false,
+  expandedStepIds = new Set(),
+  expandedSubtaskKeys = new Set(),
   splitRatio = 50,
+  refreshingStatus = false,
   onBack,
   onSelectBreadcrumb,
   onZoomChild,
+  onToggleSubtask,
+  onOpenSubtaskSource,
   onAddSubtask,
   onToggleOrder,
   onChangeFilter,
   onSelectStep,
+  onToggleStep,
+  onToggleAllSteps,
   onExpandSteps,
+  onRefreshStatus,
   onResizeSplit,
 } = {}) {
   stageEl.empty();
@@ -334,12 +342,31 @@ export function renderFocusReview(stageEl, stepRulerEl, {
   if (task.projectName) {
     head.createSpan({ cls: "ad-ptb-focus__proj", text: task.projectName });
   }
-  if (((task.kind !== "session" && !task.conflict && task.sourcePath) || cardContext?.canContinue) && cardContext?.plugin) {
+  const hasAiActs = ((task.kind !== "session" && !task.conflict && task.sourcePath) || cardContext?.canContinue) && cardContext?.plugin;
+  let focusRefreshBtn = null;
+  let focusRefreshIcon = null;
+  if (hasAiActs || typeof onRefreshStatus === "function") {
     const aiActs = head.createDiv({ cls: "ad-ptb-focus__aiacts" });
-    const grillBtn = aiActs.createEl("button", { cls: "ad-btn ad-btn--xs", text: "Grill-me", attr: { type: "button", title: t("发起追问澄清") } });
-    grillBtn.addEventListener("click", () => triggerCardAiPrompt(cardContext.plugin, task, "grill-me"));
-    const artBtn = aiActs.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("AI 拓展"), attr: { type: "button", title: t("基于卡片内容做结构化拓展") } });
-    artBtn.addEventListener("click", () => triggerCardAiPrompt(cardContext.plugin, task, "articulate"));
+    if (hasAiActs) {
+      const grillBtn = aiActs.createEl("button", { cls: "ad-btn ad-btn--xs", text: "Grill-me", attr: { type: "button", title: t("发起追问澄清") } });
+      grillBtn.addEventListener("click", () => triggerCardAiPrompt(cardContext.plugin, task, "grill-me"));
+      const artBtn = aiActs.createEl("button", { cls: "ad-btn ad-btn--xs", text: t("AI 拓展"), attr: { type: "button", title: t("基于卡片内容做结构化拓展") } });
+      artBtn.addEventListener("click", () => triggerCardAiPrompt(cardContext.plugin, task, "articulate"));
+    }
+    if (typeof onRefreshStatus === "function") {
+      focusRefreshBtn = aiActs.createEl("button", {
+        cls: `ad-btn ad-btn--xs ad-ptb-focus__refresh${refreshingStatus ? " is-busy" : ""}`,
+        attr: { type: "button", title: t("重新扫描会话运行状态并刷新看板"), "aria-label": t("刷新状态") },
+      });
+      focusRefreshBtn.disabled = Boolean(refreshingStatus);
+      focusRefreshIcon = focusRefreshBtn.createSpan({
+        cls: `ad-ptb-focus__refresh-ico${refreshingStatus ? " ad-spin" : ""}`,
+        attr: { "aria-hidden": "true" },
+      });
+      setLucide(focusRefreshIcon, "refresh-cw");
+      focusRefreshBtn.createSpan({ text: t("刷新状态") });
+      focusRefreshBtn.addEventListener("click", () => onRefreshStatus());
+    }
   }
 
   const body = wrap.createDiv({ cls: "ad-ptb-focus__body" });
@@ -362,11 +389,61 @@ export function renderFocusReview(stageEl, stepRulerEl, {
     if (childTasks.length) {
       const subList = subSec.createDiv({ cls: "ad-ptb-focus__sublist" });
       for (const ch of childTasks) {
-        const row = subList.createEl("button", { cls: "ad-ptb-focus__subrow", attr: { type: "button" } });
+        const isSubOpen = Boolean(expandedSubtaskKeys?.has?.(ch.key));
+        const subCard = subList.createDiv({
+          cls: `ad-ptb-focus__subcard${isSubOpen ? " is-expanded" : ""}`,
+          attr: { "data-subtask-key": ch.key },
+        });
+        const bar = subCard.createDiv({ cls: "ad-ptb-focus__subcard-bar" });
+        const row = bar.createEl("button", {
+          cls: "ad-ptb-focus__subrow",
+          attr: { type: "button", "aria-expanded": isSubOpen ? "true" : "false" },
+        });
+        const chev = row.createSpan({ cls: "ad-ptb-focus__subcard-chev", attr: { "aria-hidden": "true" } });
+        setLucide(chev, isSubOpen ? "chevron-down" : "chevron-right");
         row.createSpan({ cls: "ad-ptb-focus__subkw", text: ch.kw || "TODO" });
         row.createSpan({ cls: "ad-ptb-focus__subtitle", text: truncate(ch.title || "", 60) });
-        row.createSpan({ cls: "ad-ptb-focus__subgo", text: "↳" });
-        row.addEventListener("click", () => onZoomChild?.(ch.key));
+        row.addEventListener("click", () => (onToggleSubtask ? onToggleSubtask(ch.key) : onZoomChild?.(ch.key)));
+        const goBtn = bar.createEl("button", {
+          cls: "ad-ptb-focus__subgo",
+          text: "↳",
+          attr: { type: "button", title: t("下钻查看子任务"), "aria-label": t("下钻查看子任务") },
+        });
+        goBtn.addEventListener("click", (e) => {
+          e?.stopPropagation?.();
+          onZoomChild?.(ch.key);
+        });
+        const subBody = subCard.createDiv({ cls: "ad-ptb-focus__subbody" });
+        subBody.hidden = !isSubOpen;
+        const summary = ch.excerpt ? formatDisplaySummary(ch.excerpt) : "";
+        const descEl = subBody.createDiv({ cls: "ad-ptb-focus__subbody-desc" });
+        renderBoardMarkdown(cardContext?.app, summary || t("暂无过程摘要"), descEl, {
+          sourcePath: ch.sourcePath || task.sourcePath,
+          component: cardContext?.mdComponent,
+          fallbackText: summary || t("暂无过程摘要"),
+        });
+        const metaParts = [];
+        if (ch.agent) metaParts.push(ch.agent);
+        if (ch.recordLines?.length) metaParts.push(t("📄 {n} 条记录", { n: ch.recordLines.length }));
+        if (ch.sourcePath) metaParts.push(`${ch.sourcePath}:${(ch.line || 0) + 1}`);
+        if (metaParts.length) {
+          subBody.createDiv({ cls: "ad-ptb-focus__subbody-meta", text: metaParts.join(" · ") });
+        }
+        const subActs = subBody.createDiv({ cls: "ad-ptb-focus__subbody-acts" });
+        const zoomBtn = subActs.createEl("button", {
+          cls: "ad-btn ad-btn--xs",
+          text: t("继续下钻"),
+          attr: { type: "button" },
+        });
+        zoomBtn.addEventListener("click", () => onZoomChild?.(ch.key));
+        if (ch.sourcePath && typeof onOpenSubtaskSource === "function") {
+          const srcBtn = subActs.createEl("button", {
+            cls: "ad-btn ad-btn--xs ad-btn--ghost",
+            text: t("打开来源"),
+            attr: { type: "button" },
+          });
+          srcBtn.addEventListener("click", () => onOpenSubtaskSource(ch));
+        }
       }
     }
     if (task.kind !== "session" && !task.conflict && typeof onAddSubtask === "function") {
@@ -445,6 +522,15 @@ export function renderFocusReview(stageEl, stepRulerEl, {
   const list = right.createDiv({ cls: "ad-ptb-focus__steps" });
   const stepEls = new Map();
   stageEl._stepEls = stepEls;
+  if (filteredSteps.length && typeof onToggleAllSteps === "function") {
+    const allOpen = filteredSteps.every((s) => expandedStepIds?.has?.(s.id));
+    const toggleAllBtn = tlBar.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-ptb-focus__toggleall",
+      text: allOpen ? t("全部折叠") : t("全部展开"),
+      attr: { type: "button" },
+    });
+    toggleAllBtn.addEventListener("click", () => onToggleAllSteps(filteredSteps.map((s) => s.id), !allOpen));
+  }
   if (!filteredSteps.length) {
     list.createEl("p", { cls: "ad-project-task-board__empty", text: t("当前筛选下暂无过程记录") });
   } else {
@@ -463,24 +549,42 @@ export function renderFocusReview(stageEl, stepRulerEl, {
         more.addEventListener("click", () => onExpandSteps?.());
       } else {
         const step = seg.item;
-        const row = list.createEl("button", {
-          cls: `ad-ptb-focus__step${step.id === activeStepId ? " is-selected" : ""}`,
-          attr: { type: "button", "data-step-id": step.id, "data-kind": step.kind },
+        const isOpen = Boolean(expandedStepIds?.has?.(step.id));
+        const row = list.createDiv({
+          cls: `ad-ptb-focus__step is-subcard${step.id === activeStepId ? " is-selected" : ""}${isOpen ? " is-expanded" : ""}`,
+          attr: { "data-step-id": step.id, "data-kind": step.kind },
         });
         stepEls.set(step.id, row);
-        row.createSpan({ cls: "ad-ptb-focus__step-idx", text: `#${step.index + 1}` });
-        const stepTextEl = row.createSpan({ cls: "ad-ptb-focus__step-text" });
+        const headBtn = row.createEl("button", {
+          cls: "ad-ptb-focus__subcard-head",
+          attr: { type: "button", "aria-expanded": isOpen ? "true" : "false" },
+        });
+        const chev = headBtn.createSpan({ cls: "ad-ptb-focus__subcard-chev", attr: { "aria-hidden": "true" } });
+        setLucide(chev, isOpen ? "chevron-down" : "chevron-right");
+        headBtn.createSpan({ cls: "ad-ptb-focus__step-idx", text: `#${step.index + 1}` });
+        const summaryRaw = String(step.text || step.label || "").replace(/^\s*(?:❓|⚠️?|💬)\s*/u, "").trim();
+        headBtn.createSpan({ cls: "ad-ptb-focus__subcard-summary", text: truncate(summaryRaw || step.text || step.label, 72) });
+        if (step.kind === "question") headBtn.createSpan({ cls: "ad-ptb-focus__subcard-tag", text: "❓" });
+        else if (step.kind === "error") headBtn.createSpan({ cls: "ad-ptb-focus__subcard-tag", text: "⚠" });
+        else if (step.kind === "answer") headBtn.createSpan({ cls: "ad-ptb-focus__subcard-tag", text: "💬" });
+        const stepTextEl = row.createDiv({ cls: "ad-ptb-focus__step-text ad-ptb-focus__subcard-body" });
+        stepTextEl.hidden = !isOpen;
         renderBoardMarkdown(cardContext?.app, step.text, stepTextEl, {
           sourcePath: task.sourcePath,
           component: cardContext?.mdComponent,
           fallbackText: step.text,
         });
-        row.addEventListener("click", () => onSelectStep?.(step.id));
+        const handleToggle = () => (onToggleStep ? onToggleStep(step.id) : onSelectStep?.(step.id));
+        headBtn.addEventListener("click", handleToggle);
+        row.addEventListener("click", (e) => {
+          if (e?.target?.closest?.("button, a, .ad-ptb-focus__subcard-body")) return;
+          handleToggle();
+        });
       }
     }
   }
 
-  return { card: leftCard, stepEls };
+  return { card: leftCard, stepEls, refreshBtn: focusRefreshBtn, refreshIcon: focusRefreshIcon };
 }
 
 /**
@@ -495,7 +599,8 @@ export function buildBoardFocusReviewArgs(board, task, itemsAll, profilesByKey, 
   const childTasks = task.kind === "session"
     ? []
     : itemsAll.filter((it) => it.kind !== "session" && it.sourcePath === task.sourcePath && it.parentLine === task.line);
-  const order = board._timelineOrder || pb.timelineOrder || "asc";
+  const effLayout = typeof board._effectiveLayout === "function" ? board._effectiveLayout(pb) : pb;
+  const order = board._timelineOrder || effLayout.timelineOrder || pb.timelineOrder || "asc";
   return {
     task,
     cardContext: board._buildCardContext(task, profilesByKey, pb),
@@ -506,41 +611,83 @@ export function buildBoardFocusReviewArgs(board, task, itemsAll, profilesByKey, 
     timelineFilter: board._timelineFilter,
     selectedStepId: board._selectedStepId,
     inPlaceExpanded: board._inPlaceExpanded.has(task.key),
+    expandedStepIds: board._focusExpandedSteps,
+    expandedSubtaskKeys: board._focusExpandedSubtasks,
     splitRatio: board._focusSplitRatio,
+    refreshingStatus: Boolean(board._refreshingStatus),
     onBack: () => board._exitZoomFocus(-1),
     onSelectBreadcrumb: (idx) => board._exitZoomFocus(idx),
     onZoomChild: (childKey) => board._zoomIntoCard(childKey),
+    onToggleSubtask: (childKey) => {
+      if (board._focusExpandedSubtasks.has(childKey)) board._focusExpandedSubtasks.delete(childKey);
+      else board._focusExpandedSubtasks.add(childKey);
+      board._lastRenderSig = "";
+      if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+    },
+    onOpenSubtaskSource: (ch) => { void board._openSource?.({ _task: ch }); },
     onAddSubtask: task.kind === "session" ? null : async (title) => {
       await board._index.addSubtask(task, title);
-      if (!board._closed) await board.refresh();
+      if (!board._closed) await board.refresh({ force: true });
       return true;
     },
     onToggleOrder: () => {
       const next = order === "desc" ? "asc" : "desc";
       board._timelineOrder = next;
-      board._mutateBoardSettings((s) => { s.timelineOrder = next; }, { rerender: true });
+      board._lastRenderSig = "";
+      if (board._projectLayoutOverride) {
+        board._projectLayoutOverride.timelineOrder = next;
+        if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+      } else {
+        board._mutateBoardSettings((s) => { s.timelineOrder = next; }, { rerender: true });
+      }
     },
     onChangeFilter: (filterId) => {
       board._timelineFilter = filterId;
+      board._lastRenderSig = "";
       if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
     },
     onSelectStep: (stepId) => {
       board._selectedStepId = stepId;
+      board._focusExpandedSteps.add(stepId);
+      board._lastRenderSig = "";
       if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
       let stepEls = board._stageEl?._stepEls;
       if (!stepEls?.has(stepId)) {
         board._timelineFilter = "all";
         board._inPlaceExpanded.add(task.key);
+        board._lastRenderSig = "";
         if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
         stepEls = board._stageEl?._stepEls;
       }
       const stepEl = stepEls?.get(stepId);
       if (stepEl) flashRulerTarget(stepEl, { block: "start", selectedClass: "is-selected", siblings: stepEls.values() });
     },
-    onExpandSteps: () => {
-      board._inPlaceExpanded.add(task.key);
+    onToggleStep: (stepId) => {
+      board._selectedStepId = stepId;
+      if (board._focusExpandedSteps.has(stepId)) board._focusExpandedSteps.delete(stepId);
+      else board._focusExpandedSteps.add(stepId);
+      board._lastRenderSig = "";
       if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
     },
-    onResizeSplit: (ratio) => { board._focusSplitRatio = ratio; },
+    onToggleAllSteps: (stepIds, expand) => {
+      if (expand) {
+        for (const id of stepIds) board._focusExpandedSteps.add(id);
+      } else {
+        for (const id of stepIds) board._focusExpandedSteps.delete(id);
+      }
+      board._lastRenderSig = "";
+      if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+    },
+    onExpandSteps: () => {
+      board._inPlaceExpanded.add(task.key);
+      board._lastRenderSig = "";
+      if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+    },
+    onRefreshStatus: () => { void board.refreshStatus?.(); },
+    onResizeSplit: (ratio) => {
+      board._focusSplitRatio = ratio;
+      board._lastRenderSig = "";
+      if (board._lastSnapshot) board._renderSnapshot(board._lastSnapshot);
+    },
   };
 }

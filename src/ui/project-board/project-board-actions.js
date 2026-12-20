@@ -1,9 +1,8 @@
 // Workbench card actions: context menu, multi-select bulk bar, batch dispatch, AI prompts, and card handlers.
 import { Menu, Modal, Notice } from "obsidian";
-import { truncate } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { MAX_PINNED_ITEMS, cleanDisplayTaskTitle } from "../../project-attention-model.js";
+import { MAX_PINNED_ITEMS } from "../../project-attention-model.js";
 import { formatEstimateMinutes, parseInlineEstimateMinutes } from "../../project-task-model.js";
 import { openKeywordStatusMenu, populateKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle, focusLater, renderModalHead } from "../ui-primitives.js";
@@ -141,9 +140,6 @@ export function openBoardCardContextMenu(event, card, board) {
   const menu = new Menu();
   menu.setUseNativeMenu?.(false);
   enableMenuSafeTriangle(menu);
-
-  menu.addItem((it) => it.setTitle(truncate(cleanDisplayTaskTitle(task.title, { projectName: task.projectName }) || task.title, 36)).setDisabled(true));
-  menu.addSeparator();
 
   if (isNoteTask || task.kind === "session") {
     menu.addItem((it) => {

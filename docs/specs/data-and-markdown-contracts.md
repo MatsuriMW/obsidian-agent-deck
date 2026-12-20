@@ -1,6 +1,6 @@
 # 数据与笔记格式契约
 
-> 基线：**v1.26.9**（2026-12-17）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
+> 基线：**v1.27.3**（2026-12-21）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
 
 ## 1. 日记任务行与 AI 记录
@@ -52,26 +52,26 @@
 
 ## 3. 并发写入、整理与归档
 
-- **写入队列**：按文件 FIFO 排队；`source` 编辑模式走编辑器事务，`preview` 及未打开笔记走 `Vault` 读写与 `Vault.process()`；模型等待在锁外完成，写回前校验笔记是否变更。
+- **写入队列与核验**：按文件 FIFO 排队；锁内走 `applyNoteUpdate` 防死锁；`source` 走编辑器事务，其余走 `Vault` 读写/`process()`；模型等待放锁外。`canWriteSession`/`canArchiveSessions` 隔离已核验与待核验/回放失败会话（后者留用量，禁自动建档、共享任务贡献与自动归档），同步跳过代码围栏。
 - **整理日志与分组排序**：按 `---` → 正在做 → `---` → 还要做 → `---` → 已完成 → `---` 排列，**只整理顶格 AI 条目**（缩进子块与非 AI 条目保留），重复不叠加分区且缺末框安全恢复；支持 `journalTaskOrder`（`status`/`newest`/`oldest`）与 `journalGroupByProject`（各分区内插 `### <项目> <!-- ad-journal-project -->`，关闭后整理即移除）。
 - **写入职责与日界协同**：AI 写入由 Agent Deck 独占；与螺旋日程共存时以其作息为正本：`spiral-compat.js` / `scan-coordinator.js`（`readSpiralSchedule`/`handleDayCutoffChanged`）驱动 `UsageStore.cutoff`、笔记时间线、今日时间线与 Dashboard 口径，扫描中遇 `day-cutoff-changed` 排队补扫并清理旧分桶；`spiralUsageSnapshot` 附带 `shortSids` 越过 `autoLogState` 14 天窗还原跨日切片。
 - **跨文件同步与双向轻量镜像（`noteDispatchMirror` / `projectNoteAutoLink`）**：
   - `JournalSync`（`src/sync.js`）同步打开视图、当天日记及挂有 `jobs`/`taskBindings` 的未打开项目笔记（`_closedNoteSig` 跳过无变化文件），后台续聊未入 `job.conversation` 时回读磁盘再分流 `Agent Deck/Answers/*.md`。
   - 非日记派发在 `noteDispatchJournal: false && noteDispatchMirror !== false` 时向已有当天日记 `## 正在做` 幂等插 `- ![[笔记#^blockId]]`；`projectNoteAutoLink: true`（默认 `false`）时向非私密项目笔记 `## AI 会话` 镜像 `projectFolders` 外部会话与日记派发 `- ![[日记#^blockId]]`；`noteDispatchJournal: true` 直写日记不再挂镜像。
-- **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删源，冲突留源。
-- **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话发现项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨全部非私密项目汇总，兼容 `A/B/C` 与行内 `P0–P3`/`[#A-C]` 优先级（底边红/琥珀视觉权重），扩展 `formatProjectTodoLine`（`todo4AI`/`@agent`）与 `replyToTask`（定位写回 `✍️ 答：`），合并镜像归并、5 列（含暂停/异常）+ 6 视图投影及 `seenSids` 去重外部会话（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
+- **日志路径与归档**：留空沿用核心「日记」→ Periodic Notes → 已有命名 → 库根/`YYYY-MM-DD`；归档（默认 `Agent Deck/done/已完成任务.md`）先写后删，冲突留源。
+- **跨笔记项目任务指挥台**：统一 `projectFolders`、`type: project` 笔记与会话项目，支持 `ALL_PROJECTS_ID = "__all__"` 跨非私密项目汇总，兼容 `A/B/C` 与 `P0–P3`/`[#A-C]`、`formatProjectTodoLine`、`replyToTask`，含 5 列/6 视图与 `seenSids` 去重（详单见 [`../task-workflow.zh-CN.md`](../task-workflow.zh-CN.md)）。
 
 ## 4. 持久化与口径
 
 - **`data.json` 与 `~/.agent-deck/state.sqlite` 分层持久化（版本号见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）**：
   - 启动经 `normalizeLoadedSettings` 迁移旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写。`plugin-persistence.js` 的 `savePluginSettings`、`saveRuntimeState`、`savePluginJobs` 防止启动时覆盖已有 `jobs`。
   - `~/.agent-deck/state.sqlite` 按库保存运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`），库内 `data.json` 仅留声明配置。解析缓存按版本、日切和扫描范围共享，旧分区按本库已有会话只读迁移。无 SQLite 时运行态回退 `data.json`，主线程将 Worker 增量存入分区 gzip。
-  - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（6 视图页签、3 档海拔、Pin 槽≤5、手排、时间轴序）；切视图不改写原文。
+  - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（v3，含 `projectLayouts`）；切视图不改写原文。
 - **版本门禁**：解析、日汇总、数据库及 FTS 结构变动分别递增 `USAGE_CACHE_VERSION`、`SUMMARY_VERSION`、`LOCAL_STATE_DB_VERSION`、`FTS_SCHEMA_VERSION`。
 - **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
-- **项目与等待**：`sessionProjectResolver` 按客户端分配根或 cwd 解析登记名，保留原始 cwd，手写登记项目链接优先。默认按 `normalizeProjectRoot` 去工作树，同名加最短父路径，临时目录不建项，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。
-- **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失绝不估算，不改写日记或调外部模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目（已在 macOS 实测；Windows 端未测）。
+- **项目与等待**：`sessionProjectResolver` 解析登记名，自动合并 linked `git worktree`（排除子模块，已删目录仅唯一匹配兜底，保留 `sourceCwd`），手写双链优先。默认去工作树，同名加父路径，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台及 30 分钟内非子代理 `wait`/`quiet`。
+- **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失不估算，不改日记或调模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目。
 
 ## 5. 记忆库、派发载荷与注入口径
 
@@ -86,7 +86,7 @@
 - **记忆检索、注入口径与纯 Node Context Core**：
   - 仅注入 `state=有效`（`status=active`、`verdict!=refuted`、未过期）且非私密条目，由「静态常驻画像（`always_inject && verified` → `ContextBundle.prefix.profileSection`）+ 动态任务检索（≤5 条 / ≤1200 字，超预算整条跳过不截断）」组成，并记录 `hitStats` 供体检与衰减/晋升提示；图谱扩散零词面仅放行 1 跳 / 显式 `refs` / 2 跳 `father` / 1 跳 `extends`/`extendedBy`，工作台副驾注入 `<400` 字四槽位简报。
   - `memory-query-core.js` 为信任等级（`human-reviewed` > `machine-confirmed` > `user-authored` > `ai-derived`，仅 `human-reviewed` 入静态画像）、时效、别名扩展（`expandQueryWithAliases`）、词法评分与常驻筛选的单一真源；`memory-store.js` / `vault-ops.js` 提供 `matchVerbatimQuote` 与 L0–L2 引文核验。
-  - 外部纯 Node 内核 [src/context-core/](../../src/context-core/index.js) 同源打包为独立 CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`），完整工具协议、`note-hygiene.js` 净化边界、FTS5/`cjk_bigrams`、9 家外部客户端接入与仅对 DSH 开放的 Direct Recall Hook 见 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) 与 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)。
+- **外部纯 Node 内核**：[src/context-core/](../../src/context-core/index.js) 同源打包为 CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`）；工具协议、`note-hygiene.js`、FTS5、`cjk_bigrams` 与 9 家客户端见 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md)。
 - **派发草稿、载荷与反向回链**：草稿取子树末份 `📝`（`draft` → `dispatched`）；载荷按块号命名 `Agent Deck/派发/YYYY-MM-DD-^块号-<slug>.md` 并以「载荷绝对路径 + 冲突以文件为准」突破 12000 字限制；`- ⤴ [[记忆/…]]` 仅挂顶层块一次且自归一化；任务显式进度（`1%–99%`）原样保留并注入续作提示，`resolveMirrorLine`/`updateMirrorBlock` 供螺旋日程共享。
 - **技能卡（`技能/<name>.md`）与被引用笔记**：技能卡保留 `body_hash` 防覆盖手改，每次最多 4 张、每张正文最多 650 字，草稿 `skill:` 优先且可读取本机文件的目的地收到真实 `SKILL.md` 路径；任务行内普通 `[[笔记]]` 解析为绝对路径供 Agent 读全文。
 - **回复协议与信箱**：`- ❓ 第N轮：… ^ad-q-xxxxxxxx` 与 `- ✍️ 答：… ^ad-a-xxxxxxxx` 为原生问答；`Delegator.writeResult`/`writeBackgroundResult` 在末 3 行含问句时幂等补写 `❓`（空白 `✍️ 答：` 不算已答），`enrichPrompt` 注入最近 3 轮问答 + 待答问题；信箱 `settings.replyInbox` 用 `stillPending` 核对。见[写回契约](information-flow.zh-CN.md#写回契约)。

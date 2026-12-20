@@ -14,7 +14,7 @@ import {
   pickNativeFile as hostPickNativeFile,
   pickNativeFolder as hostPickNativeFolder,
 } from "./host-bridge.js";
-import { isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
+import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
 import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
@@ -31,6 +31,24 @@ export function fileExists(filePath) {
   const p = normalizeProjectFolder(filePath);
   if (!p) return false;
   try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+
+/** Create a local project directory on disk (desktop only) with strict root validation. */
+export function ensureProjectFolderOnDisk(folder) {
+  const norm = normalizeProjectFolder(folder);
+  if (!norm || isScratchCwd(norm) || !normalizeProjectRoot(norm)) {
+    return { ok: false, error: "INVALID_PATH" };
+  }
+  if (folderExists(norm)) return { ok: true, path: norm, created: false };
+  if (process.platform === "mobile" || typeof fs.mkdirSync !== "function") {
+    return { ok: false, error: "MOBILE_UNSUPPORTED" };
+  }
+  try {
+    fs.mkdirSync(norm, { recursive: true });
+    return { ok: true, path: norm, created: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
 }
 
 export function projectFolderEntries(settings) {
@@ -53,13 +71,14 @@ export function projectFolderEntries(settings) {
 export const projectKey = normalizeProjectKey;
 
 export function registeredProjectRoot(settings, folder, { extraRoots = [] } = {}) {
-  if (!normalizeProjectRoot(folder)) return "";
+  const normRoot = normalizeProjectRoot(folder);
+  if (!normRoot) return "";
   const candidates = [
     ...projectFolderEntries(settings).map((entry) => entry.path),
     ...(Array.isArray(settings?.ui?.sidebarProjects?.folders) ? settings.ui.sidebarProjects.folders : []),
     ...(Array.isArray(extraRoots) ? extraRoots.map((r) => (typeof r === "string" ? r : r?.cwd)) : []),
   ].map(normalizeProjectFolder).filter(Boolean);
-  const matches = candidates.filter((root) => isPathInsideDir(folder, root, { allowSame: true }));
+  const matches = candidates.filter((root) => isPathInsideDir(normRoot, root, { allowSame: true }));
   return matches.sort((a, b) => b.length - a.length)[0] || "";
 }
 
@@ -297,18 +316,41 @@ export function sessionProjectResolver(settings, clientProjects = null) {
     const cwd = assigned?.root || sourceCwd || session?.parentCwd || "";
     const link = linked({ cwd, remoteHost });
     let target = link;
+    let byWorktreeHint = false;
     if (!link && cwd && !remoteHost) {
-      if (!matches.has(cwd)) {
-        matches.set(cwd, roots.find(item => isPathInsideDir(cwd, item.path, { allowSame: true })));
+      const effectiveCwd = assigned?.root ? cwd : (normalizeProjectRoot(cwd) || cwd);
+      if (!matches.has(effectiveCwd)) {
+        let hit = roots.find(item => isPathInsideDir(effectiveCwd, item.path, { allowSame: true })) || null;
+        let hintMatched = false;
+        if (!hit && !assigned?.root) {
+          const wtHint = extractWorktreeRepoHint(cwd);
+          const wtKey = wtHint ? projectKey(wtHint) : "";
+          if (wtKey) {
+            const byRoot = new Map();
+            for (const item of roots) {
+              const label = item.name || path.basename(item.path.replace(/\\/g, "/"));
+              if (projectKey(label) !== wtKey) continue;
+              const rk = pathKey(item.path);
+              if (rk && !byRoot.has(rk)) byRoot.set(rk, item);
+            }
+            if (byRoot.size === 1) {
+              hit = [...byRoot.values()][0];
+              hintMatched = true;
+            }
+          }
+        }
+        matches.set(effectiveCwd, { hit, hintMatched });
       }
-      target = matches.get(cwd);
+      const cached = matches.get(effectiveCwd);
+      target = cached?.hit || null;
+      byWorktreeHint = Boolean(cached?.hintMatched);
       if (assigned?.root && target && pathKey(target.path) !== pathKey(cwd)) target = null;
     }
     const identity = sessionProjectIdentity({ cwd: target?.path || cwd, remoteHost, assignedProject: assigned });
     const dispatchRoot = target?.path || identity.root;
     const projectName = target?.name || identity.name;
     const projectId = dispatchRoot ? sidebarProjectKey({ cwd: dispatchRoot, remoteHost }) : "";
-    const matchedBy = link ? "journal-link" : target ? "folder" : assigned?.root ? "assigned" : "cwd";
+    const matchedBy = link ? "journal-link" : byWorktreeHint ? "worktree" : target ? "folder" : assigned?.root ? "assigned" : "cwd";
     return { projectId, projectName, dispatchRoot, sourceCwd, matchedBy };
   };
 }

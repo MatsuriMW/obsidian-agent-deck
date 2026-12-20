@@ -1,6 +1,6 @@
 # 双链上下文协议
 
-> 基线：**v1.26.7**（2026-12-16）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
+> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/context-core/`、`src/harness.js`、`src/delegation.js`、`src/outline.js`、`src/memory-query-core.js`（全链路流转见 [`information-flow.zh-CN.md`](information-flow.zh-CN.md)）。
 
 ## 1. 定位
 
@@ -55,11 +55,8 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 
 ## 6. 运行时工具（纯 Node 内核 + CLI + stdio MCP）
 
-普通记忆的索引、检索、单条读取和画像每次按当前文件判断可见性。文件大小与修改时间相同也要重读，内容一致时才复用解析结果。转为 `private: true` 或读取失败后立即排除，恢复公开后按新内容返回。回归见 `test/shared-memory-publish.test.mjs`。
-
-迁移前持久化路径清单，重启只提示手动继续。迁移失败补偿 SQLite 任务引用，成功时同步概览整理进度与拒绝记录。刷新仅替换可确认未手改的索引与画像，旧版无标记文件须能按原时间戳精确重建。
-
-下文 `Agent Deck/` 为默认数据目录。CLI 与 MCP 按所选宿主的 `dataDir` 定位记忆、共享与交接，单独指定的路径优先。支持 UTF-8 BOM 配置，库内路径统一为正斜杠，Markdown 扩展名不区分大小写。索引按目录配置失效，默认与当前目录下的生成文件及旧目录遗留冲突文件均隔离，普通笔记中的同名子目录不按生成链接过滤，显式交接读取仍受私密和排除规则约束。
+- **实时可见性与隐私复核**：普通记忆的索引、检索、单条读取与画像每次按当前文件判定可见性（等长、等 `mtime` 也要重读，仅内容一致时复用解析）；转为 `private: true` 或读取失败立即排除，恢复公开按新内容返回。
+- **数据目录与迁移动作**：下文 `Agent Deck/` 为默认 `dataDir`。CLI/MCP 按所选宿主 `dataDir` 定位记忆、共享与交接（单独指定路径优先），兼容 UTF-8 BOM、正斜杠与大小写不敏感 `.md`；迁移前写未完成清单并暂停整理与索引，失败补偿 SQLite 任务引用，成功同步整理进度，刷新仅替换可确认未手改的索引与画像；索引隔离默认与当前生成文件及旧目录冲突文件，保留普通笔记中的同名子目录。
 
 | 动词 | 输入 | 输出与约束 |
 | --- | --- | --- |
@@ -69,17 +66,17 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 | `vault_related` (`vault-related`) | `ref`, `k=8` | 一跳结构邻居（`father`/`sons`/`domain`/强信号反出链）+ 关联 Dream 记忆（必带人话 `why`，不返分数） |
 | `memory_*` + `hook` | 见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) | `memory_{index,profile,glossary,search,read,recent,graph}`（支持 `scope=all\|shared` 与 MCP 服务端固定 `--scope shared`）、`--allow-write` `memory_propose` / `handoff_propose`（append-only `status: proposed` 落 `Agent Deck/交接/`）与 DeepSeek 专用 `hook` |
 
-- **索引与跨宿主路径**：`src/context-core/`（`config.js` `readVaultFileStrict()` 防软链穿透，版本见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）兼容 `.obsidian/`、`.outline-journal/`、`--config-dir` 与纯目录，维护 `~/.agent-deck/index/*.json` + `*.fts.sqlite`（`cjk_bigrams` + `bm25(0.0, 4.0, 2.0, 1.0)` + WAL/`busy_timeout`）。
+- **索引与跨宿主路径**：`src/context-core/`（`config.js` `readVaultFileStrict()` 与 `shared-memory.js` `assertNoEscape()` 防悬空/中间软链穿透，证明见 [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md)，版本见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）兼容 `.obsidian/`、`.outline-journal/`、`--config-dir` 与纯目录，维护 `~/.agent-deck/index/*.json` + `*.fts.sqlite`（`cjk_bigrams` + `bm25(0.0, 4.0, 2.0, 1.0)` + WAL/`busy_timeout`）。
 - **AI 产物屏蔽与 `status: proposed` 隔离**：`note-hygiene.js` 在通用检索（`vault_find` / Dreaming）中整树屏蔽日记 AI 自动记录、`<!-- ad-* -->` 与 `Agent Deck/` 生成目录（含 `Agent Deck/共享记忆/`、`Agent Deck/交接/`，保留手写与 `✍️ 答：`）；显式交接读取（`vault_read` `include_handoff=true`）可保留结构化交接子块与 `Agent Deck/Answers/` / `Agent Deck/交接/`；`memory_propose` 与 `handoff_propose` 仅写 append-only `status: proposed`，人工确认前隔离于默认检索/注入/共享层之外。
 - **LSP 帧头与 9 家外部客户端**：`mcp.js` 兼容先 `Content-Type` 后 `Content-Length`；`mcp-clients.js` 探测真机 `node`（兼容 macOS GUI 精简 `PATH`）并一键写入 9 家外部客户端。
 - **项目术语与领域召回**：`memory_glossary` / `glossary` 按需查询 `Projects/<项目>/术语表.md`；`memory_search --domain` 支持按规范领域叠加过滤与同领域已确认记忆小幅加权；`with_source` 优先按块锚回读并附漂移提示。
 
-## 7. 回写、信任推导与 M2/M3 演进边界（规划见 `docs/roadmaps/`）
+## 7. 回写、信任推导与演进边界（规划见 `docs/roadmaps/`）
 
 - **回写与审计日志**：日记块信任走可被 `stripInternalIdentifiers` 剥离的 `<!-- ad-attest: {...} -->`；目录级 `log.md` 按日记录语义变更（不走 git diff）；单端验证不得外推双平台通过。
 - **L0/L1/L2 证据链与逐字核验**：`src/memory-store.js` 兼容旧版 `sources[].原文：` 与原生 Obsidian 脚注 `[^id]: [[X#^anchor]] "quote"`（不改写旧笔记）；`verifyMemoryCitations()`（CLI `read` / MCP `memory_read` / `with_source`）复用隐私闸门与 `matchVerbatimQuote()` 核对，锚点漂移/引文不匹配/私密受限统一标「无法核实」。
 - **四维正交字段与信任推导**：已拆分 `status`（`active`/`deprecated`/`superseded`/`proposed`）、`verified[]`（兼容标量 `verified: true` + `verified_by`）、`supersedes`/`superseded_by`、`verdict`（`pending`/`confirmed`/`refuted`）；含 `human:` ⇒ `human-reviewed`，仅非 `human:` ⇒ `machine-confirmed`（不入人类常驻画像），无记录按来源衍生；`now >= stale_after` ⇒ `stale`。
-- **M2/M3 后续规划**（见 [`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) 与 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）：
+- **待定画像契约**（规划见 [`vision-markdown-harness.zh-CN.md`](../roadmaps/vision-markdown-harness.zh-CN.md) 与 [`harness-roadmap.zh-CN.md`](../roadmaps/harness-roadmap.zh-CN.md)）：
   - **画像字段契约**：一文件一字段（`type: 画像`），只写可观察行为证据（禁止人格标签）；`status: proposed` 禁入 prompt，Base 只读展示，勾/叉/改经插件命令或审阅视图落盘。
 
 ## 8. 红线与已决架构
