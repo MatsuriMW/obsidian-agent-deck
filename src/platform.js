@@ -405,7 +405,12 @@ function resolveWithExistingAncestor(p) {
  */
 export function isPathInsideDir(targetPath, rootDir, { allowSame = false, platform = process.platform } = {}) {
   if (!targetPath || !rootDir) return false;
-  const resolveNorm = (p) => pathKey(platform === process.platform ? resolveWithExistingAncestor(p) : p, platform);
+  const isWinStyle = (p) => /^(?:[a-z]:[\\/]|\/\/)/i.test(stripWinLongPrefix(p, { uncStyle: "posix" }));
+  const effectivePlatform = platform === "win32" || (isWinStyle(targetPath) && isWinStyle(rootDir)) ? "win32" : platform;
+  const resolveNorm = (p) => pathKey(
+    effectivePlatform === process.platform ? resolveWithExistingAncestor(p) : p,
+    effectivePlatform,
+  );
   const targetNorm = resolveNorm(targetPath);
   const rootNorm = resolveNorm(rootDir);
   if (!targetNorm || !rootNorm) return false;

@@ -142,9 +142,10 @@ export function overlapsJournalLink(settings, source, except = null) {
 export function canLinkJournalFolder(settings, link, entries = projectFolderEntries(settings)) {
   const sidebar = settings?.ui?.sidebarProjects;
   const source = normalizeProjectFolder(link.source);
-  if (!source || !entries.some(e => e.name === link.name && e.path === link.path)) return false;
+  const target = normalizeProjectFolder(link.path);
+  if (!source || !target || !entries.some(e => e.name === link.name && sameFolder(e.path, target))) return false;
   const details = sidebar?.details || {};
-  if (details[sidebarProjectKey({ cwd: link.path })]?.hidden) return false;
+  if (details[sidebarProjectKey({ cwd: target })]?.hidden) return false;
   const reserved = [...entries.map(e => e.path), ...(sidebar?.folders || [])];
   for (const [key, detail] of Object.entries(details)) {
     if (key.startsWith("path:") && (detail?.hidden || detail?.notePath || detail?.pinned)) reserved.push(key.slice(5));
@@ -156,7 +157,12 @@ export function canLinkJournalFolder(settings, link, entries = projectFolderEntr
 // Validate once per projection. A renamed/rebound target or later primary
 // registration suspends the link instead of silently taking over another folder.
 export function journalFolderResolver(settings, entries = projectFolderEntries(settings)) {
-  const links = journalFolderLinks(settings).filter(link => canLinkJournalFolder(settings, link, entries));
+  const links = journalFolderLinks(settings).flatMap(link => {
+    if (!canLinkJournalFolder(settings, link, entries)) return [];
+    const source = normalizeProjectFolder(link.source);
+    const entry = entries.find(e => e.name === link.name && sameFolder(e.path, link.path));
+    return entry ? [{ ...link, source, path: entry.path }] : [];
+  });
   const matches = new Map();
   return session => {
     if (!links.length || !session || session.remoteHost) return null;

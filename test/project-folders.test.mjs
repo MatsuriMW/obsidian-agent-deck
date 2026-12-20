@@ -557,3 +557,30 @@ test("关联、改名和解绑不会把自动派发改到来源目录，显式�
     check("Renamed", moved);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test("Windows backslash and lowercase drive-letter journalLinks match registered projects", async () => {
+  const { canLinkJournalFolder, journalFolderResolver, sessionProjectResolver } = await import("../src/project-folders.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const primary = "D:\\work\\primary";
+  const source = "D:\\work\\secondary";
+  const link = { source, path: "d:\\work\\primary\\", name: "Alpha" };
+  const settings = {
+    projectFolders: { Alpha: primary },
+    ui: { sidebarProjects: { journalLinks: [link] } },
+  };
+  const session = { sid: "s-win-link", cwd: "d:\\work\\secondary\\src", agent: "codex", state: "run", lastAt: Date.now() };
+  assert.equal(canLinkJournalFolder(settings, link), true);
+  assert.equal(journalFolderResolver(settings)(session)?.path, "D:/work/primary");
+  const resolved = sessionProjectResolver(settings)(session);
+  assert.equal(resolved.projectName, "Alpha");
+  assert.equal(resolved.dispatchRoot, "D:/work/primary");
+  assert.equal(resolved.matchedBy, "journal-link");
+  const sessions = [
+    { sid: "s-win-primary", cwd: primary, agent: "codex", state: "run", lastAt: Date.now() },
+    session,
+  ];
+  const { rows } = buildVisibleProjectRows(sessions, [], { settings });
+  const alphaRow = rows.find((row) => row.folder.name === "Alpha");
+  assert.ok(alphaRow, "Alpha project row should exist");
+  assert.equal(alphaRow.folder.sessions.length, 2);
+});
