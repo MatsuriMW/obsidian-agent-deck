@@ -2383,10 +2383,13 @@ function resolveNearestRealPath(p) {
   }
 }
 function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
-  const norm = (s) => caseInsensitive || process.platform === "win32" ? String(s).toLowerCase() : String(s);
-  const r = norm(rootReal).replace(/[\\/]+$/, "");
-  const t = norm(targetReal).replace(/[\\/]+$/, "");
-  return t === r || t.startsWith(r + path2.sep) || t.startsWith(`${r}/`);
+  const norm = (s) => {
+    const clean = stripWinPrefix(String(s || "")).replace(/\\/g, "/").replace(/\/+$/, "");
+    return caseInsensitive || process.platform === "win32" || /^[a-z]:(?:\/|$)/i.test(clean) ? clean.toLowerCase() : clean;
+  };
+  const r = norm(rootReal);
+  const t = norm(targetReal);
+  return Boolean(r && t) && (t === r || t.startsWith(`${r}/`));
 }
 var FS_CASE_CACHE = /* @__PURE__ */ new Map();
 function isCaseInsensitiveFs(dirPath) {
@@ -4031,7 +4034,7 @@ function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir =
   if (isPathContainedIn(realMemDir, realOut, { caseInsensitive }) || isPathContainedIn(realOut, realMemDir, { caseInsensitive })) {
     throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u4E0E\u79C1\u6709\u8BB0\u5FC6\u76EE\u5F55\u91CD\u5408\u6216\u4E92\u76F8\u5D4C\u5957\uFF1A${rawOut}`);
   }
-  if (externalDir && realOut === realVault) {
+  if (externalDir && isPathContainedIn(realVault, realOut, { caseInsensitive }) && isPathContainedIn(realOut, realVault, { caseInsensitive })) {
     throw new Error(`\u5916\u90E8\u5BFC\u51FA\u76EE\u5F55\u4E0D\u80FD\u76F4\u63A5\u6307\u5411 Vault \u6839\u76EE\u5F55\uFF1A${rawOut}`);
   }
   return rawOut;
@@ -4975,7 +4978,7 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   }
   const abs = path8.resolve(dir, `${relWant}.md`);
   const absArchive = path8.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path8.basename(relWant)}.md`);
-  const insideMain = abs === path8.resolve(dir, path8.basename(abs));
+  const insideMain = key(abs) === key(path8.resolve(dir, path8.basename(abs)));
   const insideArchive = key(abs) === key(absArchive);
   if (!insideMain && !insideArchive) return null;
   const exact = entries.find((e) => key(path8.resolve(e.path).replace(/\.md$/i, ".md")) === key(abs));
