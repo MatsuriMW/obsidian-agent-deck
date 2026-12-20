@@ -1,4 +1,4 @@
-/* Agent Deck 1.27.3 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.27.4 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 /* Generated from src/styles/ by `npm run build` — do not edit styles.css directly. */
 /* src/styles/base/tokens.css */
 .ad-view,
@@ -6030,6 +6030,40 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   --text-on-accent: var(--ad-board-accent-ink);
   accent-color: var(--ad-board-accent);
 }
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-field > .ad-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-ptb-create__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-ptb-create__row .ad-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-ptb-create__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ad-ink);
+  cursor: pointer;
+  user-select: none;
+}
+.ad-modal.ad-projmeta-modal.ad-ptb-create-modal .ad-ptb-create__error {
+  padding: 6px 10px;
+  border-radius: var(--ad-radius-sm);
+  border: 1px solid var(--ad-bad);
+  color: var(--ad-bad);
+  font-size: 12px;
+}
 .ad-view.ad-project-task-board {
   position: relative;
   display: flex;
@@ -6083,6 +6117,26 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   align-items: center;
   gap: 2px;
   flex: none;
+}
+.ad-view.ad-project-task-board .ad-ptb-layout-btn {
+  position: relative;
+}
+.ad-view.ad-project-task-board .ad-ptb-layout-btn.is-saved {
+  color: var(--ad-accent);
+}
+.ad-view.ad-project-task-board .ad-ptb-layout-btn.is-dirty::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ad-accent);
+}
+.ad-view.ad-project-task-board .ad-ptb-refresh-btn.is-busy {
+  opacity: 0.7;
+  cursor: progress;
 }
 .ad-view.ad-project-task-board .ad-project-task-board__quickadd {
   flex: 1 1 200px;
@@ -7625,31 +7679,25 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-view.ad-project-task-board .ad-ptb-focus__steps {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__toggleall {
+  margin-left: auto;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__step {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
   width: 100%;
-  height: auto;
-  padding: 8px 10px;
-  border: 1px solid transparent;
+  padding: 0;
+  border: 1px solid var(--ad-line);
   border-radius: 6px;
   background: var(--background-primary);
   color: var(--ad-muted);
-  font-size: 12.5px;
-  font-weight: 400;
-  line-height: 1.45;
-  white-space: normal;
-  text-align: left;
-  cursor: pointer;
+  overflow: hidden;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__step.is-selected {
-  border-color: var(--ad-line);
+  border-color: var(--ad-accent);
   color: var(--ad-ink);
-  font-size: 13px;
-  font-weight: 550;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__step[data-kind=question] {
   border-left: 2px solid var(--ad-warn);
@@ -7660,16 +7708,69 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-view.ad-project-task-board .ad-ptb-focus__step.is-flash {
   animation: ad-card-flash .45s ease-out 1;
 }
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-head:hover {
+  background: var(--ad-surface);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--ad-faint);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-chev svg {
+  width: 13px;
+  height: 13px;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ad-ink);
+  font-weight: 500;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-tag {
+  flex: none;
+  font-size: 11px;
+}
 .ad-view.ad-project-task-board .ad-ptb-focus__step-idx {
   font-family: var(--ad-figure);
   font-size: 11px;
   color: var(--ad-faint);
   flex: none;
 }
-.ad-view.ad-project-task-board .ad-ptb-focus__step-text {
+.ad-view.ad-project-task-board .ad-ptb-focus__step-text,
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-body {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--ad-line);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ad-ink);
   overflow-wrap: anywhere;
+}
+:is(.ad-view.ad-project-task-board .ad-ptb-focus__step-text, .ad-view.ad-project-task-board .ad-ptb-focus__subcard-body)[hidden] {
+  display: none;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__crumbs {
   display: inline-flex;
@@ -7712,24 +7813,59 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   border-radius: var(--ad-radius-sm);
   background: var(--ad-surface);
 }
+.ad-view.ad-project-task-board .ad-ptb-focus__refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__refresh.is-busy {
+  opacity: 0.7;
+  cursor: progress;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__refresh-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__refresh-ico svg {
+  width: 12px;
+  height: 12px;
+}
 .ad-view.ad-project-task-board .ad-ptb-focus__sublist {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard {
+  border: 1px solid var(--ad-line);
+  border-radius: 6px;
+  background: var(--background-primary);
+  overflow: hidden;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard.is-expanded {
+  border-color: var(--ad-accent);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subcard-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__subrow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border: 1px solid var(--ad-line);
-  border-radius: 6px;
-  background: var(--background-primary);
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
   text-align: left;
   cursor: pointer;
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__subrow:hover {
-  border-color: var(--ad-accent);
+  background: var(--ad-surface);
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__subkw {
   font-family: var(--ad-figure);
@@ -7748,8 +7884,38 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   color: var(--ad-ink);
 }
 .ad-view.ad-project-task-board .ad-ptb-focus__subgo {
+  border: 0;
+  border-left: 1px solid var(--ad-line);
+  background: transparent;
   color: var(--ad-faint);
+  padding: 6px 8px;
   flex: none;
+  cursor: pointer;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subgo:hover {
+  color: var(--ad-accent);
+  background: var(--ad-surface);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subbody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--ad-line);
+  font-size: 12px;
+  color: var(--ad-ink);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subbody[hidden] {
+  display: none;
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subbody-meta {
+  font-size: 11px;
+  color: var(--ad-muted);
+}
+.ad-view.ad-project-task-board .ad-ptb-focus__subbody-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .ad-view.ad-project-task-board .ad-altitude-dock {
   position: absolute;
