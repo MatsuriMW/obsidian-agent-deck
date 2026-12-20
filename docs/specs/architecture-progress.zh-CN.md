@@ -17,6 +17,7 @@
 | PR 7　项目任务读写分离 | 通过 `applyNoteUpdate` 修复 `_rewriteTaskLine` 与 `addSubtask` 的嵌套 `serializeNote → updateNote` 死锁；`src/project-task-actions.js` 承接 11 个写回方法，`src/project-task-index.js` 专注索引查询并保留全部对外方法。 | 本阶段无剩余项。 |
 | PR 8　会话记录写回分离 | `src/journal-entry.js` 承接 `resultInto`、`syncSessionEntry`、`insertMirrorLine` 与轮次排序，经 `src/journal.js` 统一导出，`src/journal-core.js` 专注基础语法与定位。 | 本阶段无剩余项。 |
 | PR 9　自动日记分类器与事务简化 | `src/autolog-classifier.js` 承接 LLM 提示词构造、分类解析与本地兜底；`src/autolog.js` 的 `processDay` 提炼候选筛选、条目认领与计时合并纯函数。 | 本阶段无剩余项。 |
+| PR 10　流式日志读取分离 | `src/stream-log-reader.js` 承接目录遍历、Zstd 探测、JSONL/Zstd 增量读取与流路径识别，`src/readers.js` 保留 `AgentUsage` 状态管理与原方法委托。 | 本阶段无剩余项。 |
 
 ## 1. 项目归属解析
 
@@ -70,6 +71,8 @@
 **职责拆分收口（PR 6–8）**　[Claude 子代理适配层](../../src/adapters/claude-subagents.js)（64 行）承接子代理元数据、sidechain 与通知解析，[readers.js](../../src/readers.js) 降至 1,190 行。[项目任务写回模块](../../src/project-task-actions.js)（285 行）承接 11 个写入操作并经 [note-updates.js](../../src/note-updates.js) 新增的 `applyNoteUpdate` 消除嵌套写锁死锁，[project-task-index.js](../../src/project-task-index.js) 降至 716 行。[会话记录写回模块](../../src/journal-entry.js)（341 行）承接 `resultInto`、`syncSessionEntry`、`insertMirrorLine` 与轮次排序并经 [journal.js](../../src/journal.js) 统一导出，[journal-core.js](../../src/journal-core.js) 降至 941 行。全部原对外接口与数据格式保持不变。
 
 **自动日记分类器（PR 9）**　[分类器模块](../../src/autolog-classifier.js)承接 `AutoLog.ask` 的 LLM 提示词、JSON 分类解析与本地兜底；[autolog.js](../../src/autolog.js) 提炼 `collectDayCandidates`、`claimFreshAutoRecord`、`computeMergedDayClocks` 三个内部函数，保留原事务锁序与回滚语义。
+
+**流式日志读取分离（PR 10）**　[流式读取模块](../../src/stream-log-reader.js)承接 `hasZstdMagic`、`resolveStreamFileMeta`、`walkStreamDir`、`readJsonlStream`、`readDshStream` 与 `readZstdJsonlStream`，[readers.js](../../src/readers.js) 专注会话状态、归属、缓存与远程失效，保留原对外接口。
 
 ## 4. 可执行的业务契约
 

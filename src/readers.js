@@ -7,7 +7,6 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { decompress } from "fzstd";
 import { AGENTS, clamp, dayKey, dayMinute, isDelegatedSession } from "./constants.js";
 import { historyFloorMs, historyScopeToken } from "./history-scope.js";
 export { isDelegatedSession };
@@ -20,9 +19,6 @@ import {
   ingestAgentLine,
   ingestClaudeLine,
   ingestCodexLine,
-  isCodexLog,
-  resetCodexHeader,
-  codexPrefixChanged,
   ingestWorkbuddyLine,
   ingestAntigravityLine,
   ingestDshLine,
@@ -54,7 +50,14 @@ import {
 } from "./custom-tracking.js";
 import { listRemoteHosts, remoteHostRoots, resolveRemoteHostForPath } from "./remote-ssh-config.js";
 import { syncRemoteHosts } from "./remote-ssh-sync.js";
-import { isSkippedCustomDir, resolveDirEntryAsync } from "./adapters/generic-jsonl-sessions.js";
+import {
+  hasZstdMagic,
+  readDshStream,
+  readJsonlStream,
+  readZstdJsonlStream,
+  resolveStreamFileMeta,
+  walkStreamDir,
+} from "./stream-log-reader.js";
 import { grokBotPersistenceDir } from "./adapters/grok-bot-sessions.js";
 import { museCacheDir } from "./adapters/muse-sessions.js";
 import { doubaoWorkIndexedDbDir } from "./adapters/doubaowork-sessions.js";
@@ -91,7 +94,7 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
-import { isPathInsideDir, pathKey, splitLines, stripBom } from "./platform.js";
+import { isPathInsideDir, pathKey } from "./platform.js";
 import { getDriver, listPostScanDrivers, listStreamRootDrivers } from "./drivers/index.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
@@ -154,26 +157,6 @@ export { USAGE_CACHE_VERSION, SUMMARY_VERSION, UsageStore };
 const fsp = fs.promises;
 const MAX_TS = 20000;
 const home = () => os.homedir();
-
-function isZstdMagicBytes(buf) {
-  if (!buf || buf.length < 4) return false;
-  const u32 = buf.readUInt32LE(0);
-  return u32 === 0xfd2fb528 || (u32 >= 0x184d2a50 && u32 <= 0x184d2a5f);
-}
-
-async function hasZstdMagic(filePath) {
-  let fd = null;
-  try {
-    fd = await fsp.open(filePath, "r");
-    const magic = Buffer.alloc(4);
-    const { bytesRead } = await fd.read(magic, 0, 4, 0);
-    return bytesRead === 4 && isZstdMagicBytes(magic);
-  } catch {
-    return false;
-  } finally {
-    if (fd) await fd.close().catch(() => {});
-  }
-}
 
 export function collectRemoteHostDays(files) {
   const byHost = Object.create(null);
@@ -654,51 +637,7 @@ export class AgentUsage {
   desktopDatabasesAsync() { return listDesktopDatabasesAsync(this.settings); }
   readDesktopDatabases(opts) { return readDesktopDbLogs(this, opts); }
 
-  async walk(dir, depth, agent = "", visitedReal = null) {
-    const out = [];
-    const isJsonl = (name) => /\.jsonl(?:\.zstd|\.zst)?$/i.test(String(name || ""));
-    const isCustom = Boolean(AGENTS[agent]?.customTracking);
-    let seenDirs = visitedReal;
-    if (isCustom && !seenDirs) {
-      seenDirs = new Set();
-      try { seenDirs.add(pathKey(await fsp.realpath(dir))); } catch { seenDirs.add(pathKey(dir)); }
-    }
-    let ents;
-    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (e) {
-      if (e?.code === "ENOTDIR" || e?.code === "ENOENT") {
-        try {
-          if (isJsonl(dir) && (await fsp.stat(dir)).isFile()) out.push(dir);
-        } catch { /* missing */ }
-      }
-      return out;
-    }
-    const drvStream = getDriver(agent)?.stream;
-    const skipDirs = drvStream?.skipDirs;
-    const onlyFiles = drvStream?.onlyFiles;
-    const ignoreFiles = drvStream?.ignoreFiles;
-    for (const e of ents) {
-      const p = path.join(dir, e.name);
-      if (isCustom && (e.isDirectory() || e.isSymbolicLink())) {
-        if (isSkippedCustomDir(e.name)) continue;
-        if (depth > 0 && await resolveDirEntryAsync(p, e, seenDirs)) {
-          out.push(...await this.walk(p, depth - 1, agent, seenDirs));
-        }
-      } else if (e.isDirectory()) {
-        if (skipDirs && skipDirs.includes(e.name)) continue;
-        if (depth > 0) out.push(...await this.walk(p, depth - 1, agent));
-      } else if (e.isFile()) {
-        const lower = e.name.toLowerCase();
-        if (onlyFiles) {
-          if (onlyFiles.includes(lower)) out.push(p);
-        } else if (ignoreFiles && ignoreFiles.includes(lower)) {
-          continue;
-        } else if (isJsonl(lower)) {
-          out.push(p);
-        }
-      }
-    }
-    return out;
-  }
+  walk(dir, depth, agent = "", visitedReal = null) { return walkStreamDir(this, dir, depth, agent, visitedReal); }
 
   readCodexTitles(opts) { return readCodexTitlesState(this, opts); }
   applyCodexTitles() { return applyCodexTitlesState(this); }
@@ -757,17 +696,12 @@ export class AgentUsage {
   ensureFile(p, agent) {
     let fc = this.files.get(p);
     if (!fc) {
-      const base = path.basename(p).replace(/\.jsonl(?:\.zstd|\.zst)?$/i, "");
-      const flat = p.replace(/\\/g, "/");
-      const sm = !isCodexLog(agent) && /([0-9a-f]{8}-[0-9a-f-]{27})\/subagents\/agent-([^/]+)\.jsonl$/i.exec(flat);
-      const agm = agent === "antigravity" ? /\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/i.exec(flat) : null;
-      const sid = sm ? sm[1] : agm ? agm[1] : base.startsWith("session-") ? base : (/([0-9a-f]{8}-[0-9a-f-]{27})/.exec(base) || [])[1] || base;
+      const { sid, app, zstd, sub, parentSid } = resolveStreamFileMeta(p, agent);
       fc = {
         path: p, agent, size: 0, offset: 0, mtime: 0,
-        sid, id: sid, cwd: "", app: base.startsWith("session-") ? "dsh" : agent === "antigravity" ? ((flat.includes("/.gemini/antigravity-cli/") || flat.includes("/antigravity/cli/brain/")) ? "cli" : "antigravity") : "",
+        sid, id: sid, cwd: "", app,
         model: "", days: new Map(), msgs: new Map(), titles: new Map(),
-        live: null, zstd: /\.(?:zstd|zst)$/i.test(p),
-        sub: sm ? sm[2] : "", parentSid: sm ? sm[1] : "",
+        live: null, zstd, sub, parentSid,
         remoteHost: resolveRemoteHostForPath(p, this.settings),
         metaRead: false,
       };
@@ -933,72 +867,7 @@ export class AgentUsage {
   }
 
   // ----- JSONL agents -----
-  async readJsonl(p, agent, st, touched) {
-    const fc = this.ensureFile(p, agent);
-    if (fc.sub && !fc.metaRead) {
-      fc.metaRead = true;
-      this.readSubMeta(p, fc).catch(() => {});
-    }
-    const fh = await fsp.open(p, "r");
-    try {
-      const replaced = await codexPrefixChanged(fh, fc, st.size);
-      if (this.files.get(p) !== fc) return;
-      const wasCompressed = Boolean(fc.zstd || fc.zOff > 0 || fc.zHead || fc.zCarry);
-      const compactedChanged = Boolean(fc.compacted && (st.size !== fc.size || st.mtimeMs !== fc.mtime));
-      if (st.size < fc.size || wasCompressed || compactedChanged || replaced) {
-        if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
-        this._subtractFileMsgMeta(fc);
-        resetCodexHeader(this, fc);
-        fc.size = 0; fc.offset = 0; fc.zstd = false; fc.zOff = 0; fc.zHead = ""; fc.zCarry = ""; fc._streamSidSet = false; fc.compacted = false;
-        fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map();
-        fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null;
-        fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null;
-        fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
-        if (wasCompressed) this.dirty = true;
-      }
-      fc.mtime = st.mtimeMs;
-      if (st.size === fc.offset) { fc.size = st.size; return; }
-      const readStart = fc.offset;
-      const len = st.size - readStart;
-      const buf = Buffer.alloc(len);
-      await fh.read(buf, 0, buf.length, readStart);
-      if (this.files.get(p) !== fc) return;
-      fc.size = st.size;
-      const end = buf.lastIndexOf(10);
-      const isGeneric = AGENTS[agent]?.customTrackingFormat === "generic-jsonl";
-      let chunk = "";
-      if (end >= 0) {
-        fc.offset += end + 1;
-        chunk = buf.toString("utf8", 0, end);
-        if (readStart === 0) chunk = stripBom(chunk);
-      }
-      if (isGeneric) {
-        const tailStart = end >= 0 ? end + 1 : 0;
-        const tail = buf.subarray(tailStart);
-        if (tail.length > 0 && tail.length <= 262144) {
-          let tailText = tail.toString("utf8").trim();
-          if (readStart === 0 && tailStart === 0) tailText = stripBom(tailText);
-          if (tailText) {
-            try {
-              JSON.parse(tailText);
-              chunk = chunk ? `${chunk}\n${tailText}` : tailText;
-              fc.offset = st.size;
-            } catch { /* partial line still being written; keep offset before tail */ }
-          } else if (end < 0) {
-            fc.offset = st.size;
-          }
-        }
-      }
-      if (!chunk) return;
-      const lines = splitLines(chunk);
-      this.dirty = true;
-      for (let i = 0; i < lines.length; i++) {
-        if (this.files.get(p) !== fc) return;
-        this.ingestJsonl(lines[i], fc, touched);
-        if (i % 500 === 499) await new Promise((r) => setImmediate(r));
-      }
-    } finally { await fh.close(); }
-  }
+  readJsonl(p, agent, st, touched) { return readJsonlStream(this, p, agent, st, touched); }
 
   _ingestCtx() {
     return (this._ctx ||= {
@@ -1042,69 +911,9 @@ export class AgentUsage {
   subNotice(sid, text, ms) { return ingestClaudeSubagentNotice(this, sid, text, ms); }
 
   // ----- zstd JSONL (DeepSeek Harness & custom .jsonl.zst) -----
-  async readDsh(p, st, touched) {
-    if (/\.(?:zstd|zst)$/i.test(p) || await hasZstdMagic(p)) {
-      this.ensureFile(p, "dsh").zstd = true;
-      return this.readZstdJsonl(p, "dsh", st, touched);
-    }
-    return this.readJsonl(p, "dsh", st, touched);
-  }
+  readDsh(p, st, touched) { return readDshStream(this, p, st, touched); }
 
-  async readZstdJsonl(p, agent, st, touched) {
-    const fc = this.ensureFile(p, agent);
-    if (fc.mtime === st.mtimeMs && fc.size === st.size) return;
-    const fd = await fsp.open(p, "r");
-    try {
-      const head = Buffer.alloc(Math.min(64, st.size));
-      await fd.read(head, 0, head.length, 0);
-      const headHex = head.toString("hex");
-      const grown = !fc.compacted && fc.zOff > 0 && st.size >= fc.zOff && fc.zHead === headHex;
-      const from = grown ? fc.zOff : 0;
-      const raw = Buffer.alloc(st.size - from);
-      await fd.read(raw, 0, raw.length, from);
-      let bytes = null, used = raw.length;
-      try { bytes = decompress(raw); }
-      catch {
-        for (let i = raw.length - 4; i > 0 && !bytes; i--) {
-          if (raw[i] !== 0x28 || raw[i + 1] !== 0xb5 || raw[i + 2] !== 0x2f || raw[i + 3] !== 0xfd) continue;
-          try { bytes = decompress(raw.subarray(0, i)); used = i; } catch { /* an earlier frame */ }
-        }
-        if (!bytes) return;
-      }
-      if (!grown) {
-        if (fc.days instanceof Map) for (const k of fc.days.keys()) touched?.add?.(k);
-        this._subtractFileMsgMeta(fc);
-        resetCodexHeader(this, fc);
-        fc.offset = 0; fc.zstd = true; fc._streamSidSet = false; fc.compacted = false;
-        fc.days = new Map(); fc.msgs = new Map(); fc.titles = new Map(); fc.live = null; fc.lives = null; fc.tot = null; fc.tasks = null; fc.rounds = null; fc.roundsBySid = null; fc.roundsSid = ""; fc.hook = null; fc.zCarry = "";
-        fc.firstStepIndex = null; fc.hasToolCalls = false; fc.isSideQuestion = false; fc.sideBtw = null;
-      }
-      if (this.files.get(p) !== fc) return;
-      fc.mtime = used === raw.length ? st.mtimeMs : 0;
-      fc.size = from + used;
-      fc.zOff = from + used;
-      fc.zHead = headHex;
-      let decoded = Buffer.from(bytes).toString("utf8");
-      if (from === 0 && !fc.zCarry) decoded = stripBom(decoded);
-      const text = (fc.zCarry || "") + decoded;
-      const cut = text.lastIndexOf("\n");
-      fc.zCarry = cut < 0 ? text : text.slice(cut + 1);
-      const lines = cut < 0 ? [] : splitLines(text.slice(0, cut));
-      if (AGENTS[agent]?.customTrackingFormat === "generic-jsonl" && used === raw.length && fc.zCarry.trim()) {
-        try {
-          JSON.parse(fc.zCarry.trim());
-          lines.push(fc.zCarry.trim());
-          fc.zCarry = "";
-        } catch { /* partial trailing line */ }
-      }
-      this.dirty = true;
-      for (let i = 0; i < lines.length; i++) {
-        if (this.files.get(p) !== fc) return;
-        this.ingestJsonl(lines[i], fc, touched);
-        if (i % 500 === 499) await new Promise((r) => setImmediate(r));
-      }
-    } finally { await fd.close(); }
-  }
+  readZstdJsonl(p, agent, st, touched) { return readZstdJsonlStream(this, p, agent, st, touched); }
 
   ingestDsh(line, fc, touched) { return ingestDshLine(this._ingestCtx(), line, fc, touched); }
 

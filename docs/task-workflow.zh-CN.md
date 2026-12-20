@@ -6,7 +6,7 @@
 ## 当前集成约定
 
 - [架构优化与业务契约进度](specs/architecture-progress.zh-CN.md)中第一轮三个 P1 已修复。同步跳过代码围栏，同笔记同块的待核验绑定阻止归档。侧栏、看板和日记按最长目录匹配嵌套项目。第二轮已修复共享计时和关闭笔记恢复同步。解析缓存 v48 兼容同分区 v47，最后一份有效日志换 ID 后，旧会话仅剩缺源记录时立即暂停写回和归档，保留历史用量。
-- `src/plugin-persistence.js`、`src/external-state.js`、`src/spiral-compat.js` 与 `src/agent-registry.js` 分别承接持久化、外部状态与会话列表、螺旋用量快照及客户端目录，`src/scan-coordinator.js` 保留原导出；`src/adapters/claude-subagents.js`、`src/project-task-actions.js` 与 `src/journal-entry.js` 承接对应职责，并经 `applyNoteUpdate` 修复项目任务行改写/子任务嵌套写锁死锁；`src/autolog-classifier.js` 承接自动日记分类，`processDay` 提炼内部函数，原对外接口不变。构建顺序测试已覆盖条件跳过构建。CI、Release 和 pre-push 已先构建再测试，保留产物追踪。已在 macOS 隔离副本核对新旧包，尚未运行本次 GitHub Actions 和真实发布。
+- `src/plugin-persistence.js`、`src/external-state.js`、`src/spiral-compat.js` 与 `src/agent-registry.js` 分别承接持久化、外部状态与会话列表、螺旋用量快照及客户端目录，`src/scan-coordinator.js` 保留原导出；`src/adapters/claude-subagents.js`、`src/project-task-actions.js` 与 `src/journal-entry.js` 承接对应职责，并经 `applyNoteUpdate` 修复项目任务行改写/子任务嵌套写锁死锁；`src/autolog-classifier.js` 承接自动日记分类，`processDay` 提炼内部函数；`src/stream-log-reader.js` 承接流式 JSONL/Zstd 文件读取，原对外接口不变。构建顺序测试已覆盖条件跳过构建。CI、Release 和 pre-push 已先构建再测试，保留产物追踪。已在 macOS 隔离副本核对新旧包，尚未运行本次 GitHub Actions 和真实发布。
 
 - **未发布的业务契约修复**覆盖记忆转私密、信箱按来源续聊、普通派发定位与归档隔离。第二阶段覆盖关闭预约后停止尚未启动的派发、共享任务按已核验会话更新、连续审批和项目分组。macOS Node 回归使用临时记忆库、内存笔记、模拟界面和发送端。未安装到正式库，Obsidian、Outline Journal 和真实客户端联调待测。
 
