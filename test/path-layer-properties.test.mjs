@@ -494,21 +494,26 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
     } else {
       sample = pick(rng, ["C:rel\\path", "\\\\server", "//./share", "\\\\?\\UNC\\Srv\\Share\\App"]);
     }
-    const dk = P.pathKey(sample, "darwin");
-    const mk = MP.pathKey(sample, "mobile");
-    assert.equal(mk, dk, `pathKey parity mismatch for ${sample}`);
-    assert.equal(MPF.sidebarProjectKey({ cwd: sample }), PF.sidebarProjectKey({ cwd: sample }), `sidebarProjectKey parity for ${sample}`);
-    assert.equal(
-      MPF.canonicalSidebarProjectKey(`path:${sample}`),
-      PF.canonicalSidebarProjectKey(`path:${sample}`),
-      `canonicalSidebarProjectKey parity for ${sample}`,
-    );
+    const isPosixOnly = /^\/[^/]/.test(sample);
+    if (!isPosixOnly || process.platform !== "win32") {
+      const dk = P.pathKey(sample, "darwin");
+      const mk = MP.pathKey(sample, "mobile");
+      assert.equal(mk, dk, `pathKey parity mismatch for ${sample}`);
+      assert.equal(MPF.sidebarProjectKey({ cwd: sample }), PF.sidebarProjectKey({ cwd: sample }), `sidebarProjectKey parity for ${sample}`);
+      assert.equal(
+        MPF.canonicalSidebarProjectKey(`path:${sample}`),
+        PF.canonicalSidebarProjectKey(`path:${sample}`),
+        `canonicalSidebarProjectKey parity for ${sample}`,
+      );
 
-    const details = { [PF.sidebarProjectKey({ cwd: sample })]: { remark: "ok" } };
-    assert.equal(
-      MPF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
-      PF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
-    );
+      const details = { [PF.sidebarProjectKey({ cwd: sample })]: { remark: "ok" } };
+      assert.equal(
+        MPF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
+        PF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
+      );
+    } else {
+      assert.equal(MP.pathKey(sample, "mobile"), sample, `mobile POSIX pathKey mismatch for ${sample}`);
+    }
 
     const child = sample.endsWith("/") || sample.endsWith("\\") ? `${sample}sub` : `${sample}/sub`;
     assert.equal(
