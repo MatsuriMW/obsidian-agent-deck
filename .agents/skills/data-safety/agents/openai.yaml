@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Deck · 数据安全审查"
+  short_description: "验证笔记无损、并发写入、迁移回滚及记忆共享的隐私边界"
+  default_prompt: "用 $data-safety 审查本次改动的笔记写入与数据隔离风险，在临时库验证失败和重试。"

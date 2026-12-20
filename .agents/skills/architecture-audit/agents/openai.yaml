@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Deck · 架构审查"
+  short_description: "检查模块职责、依赖方向、重复规则和新增功能的改动范围"
+  default_prompt: "用 $architecture-audit 审查当前改动的模块边界，指出哪些规则应集中维护，哪些可以保持独立。"

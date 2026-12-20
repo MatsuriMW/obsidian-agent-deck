@@ -4,6 +4,26 @@
 - [`task-workflow.zh-CN.md`](task-workflow.zh-CN.md)：近期交付基线、当前未测空白与验证/安装命令（仓库安装脚本同步为库内 `README-交接.md`）。
 - [`specs/architecture-and-boundaries.md`](specs/architecture-and-boundaries.md)：`src/` 全量模块目录树 × 分层依赖 DAG × 跨宿主 API（`plugin.api` / `clientBridge` / `app.hostBridge`）。
 
+## 领域约束
+
+按 [项目规则](../AGENTS.md) 选取任务涉及的条目。下表列出需要遵守的细则，后面的活契约表用于查找对应模块和 Spec。
+
+| 领域 | 变更时核对 |
+| --- | --- |
+| 底座、宿主、平台 | Pure ESM JavaScript，插件 ES2020、Obsidian 最低 1.4.0、Electron / CodeMirror 6，CLI 与 stdio MCP 目标 Node 20，CI 用 Node 22，运行时依赖仅 `fzstd`。单文件默认上限 1250 行，`src/main.js` 650、`src/host-bridge.js` 320、`src/client-bridge.js` 360。 |
+| 底座、宿主、平台 | `src/host-bridge.js` 统一剪贴板、外链、Electron、配置目录、`isDesktopHost(app)` 和跨 realm 守卫 `isMarkdownView`、`isVaultFile`、`isVaultFolder`。禁硬编码 `.obsidian`。环境走 `src/cli-env.js`，螺旋日程兼容走 `src/spiral-compat.js`。Outline Journal、螺旋日程、TODOseq、Telegram Companion、Bullet 折叠仅运行时探测。 |
+| 底座、宿主、平台 | macOS / Windows 桌面全功能，Darwin 专属能力在 Windows 无错降级。Linux 保留基础降级和 Wayland 助手 `src/native/treeland-activate.c`，不再官方维护。`isDesktopOnly: false`，手机与平板限阅读和轻管理（日记折叠、状态、看板、记忆浏览、`todo4AI`），不承诺全机型。移动端通过构建期垫片无 Node 加载同步数据。 |
+| 扫描、驱动、用量 | 22 类内置客户端和自定义 ACP 的日志、逐行解析、伪标题、心跳与去重差异归 `src/adapters/`、`src/agent-ingestors.js` 或读取适配层，`src/readers.js` 只协调扫描。核对 `delegatedOwners` 去重、历史范围、远程读取、Worker 与本地缓存。SQLite 优先 `node:sqlite`，回退 `sqlite3` CLI。 |
+| 委派、Harness、终端 | 核对 `src/delegation*.js`、`src/staged-queue*.js`、`src/note-delegation.js`、`src/terminals.js`、`src/custom-acp.js` 的入口，跨 Agent 交接和按条共享遵守 Context 协议。 |
+| 日记、结论、块号、回复 | 核对写入格式、手写区、会话归属及去重。UI 和编辑器通过 `src/outline.js`、`src/journal-child-executions.js` 写内部标记，禁止手写文法。标题经 `src/session-title-core.js`，禁直读 `menuBarAutoTitles[...]`。 |
+| 记忆、CLI、MCP | 只有显式 `include_handoff=true` 可放行结构化交接子块及数据目录的 `Answers/`、`交接/`，仍须执行私密和排除规则。`memory_propose`、`handoff_propose` 遵守提案隔离。 |
+| 记忆、CLI、MCP | `src/context-core/` 只可引入架构白名单内的内部模块。禁引用 `obsidian`、`electron`、`@codemirror/*`、`i18n.js`、`locales/*`，禁 `app.*`、DOM 全局、`eval()` 和 `new Function()`。`context-core/index.js` 不重导出 `vault-ops.js`。 |
+| 设置、界面、样式 | 设置保持 5 页唯一入口。`UI_SUBLAYER_ALLOW` 约束共享原语与界面子目录的依赖方向。样式只改 `src/styles/base/` 或对应 `src/styles/views/`，复用 `--ad-*` 和容器查询，默认左对齐。`CSS_VIEW_SURFACES` 一一对应，`index.css` 只含完整且不重复的 `@import`。视觉检查走 `scripts/lint-design.mjs` 和 `.swiftlint.yml`，豁免写明 `-- <reason>`。 |
+| 文案、菜单栏 | UI 使用 `t()` 字面量 key，同步 `zh`、`zh-TW`、`en` 和 Swift，兼容自定义语言包。Swift 只改 `src/menubar/*.swift` 分片，构建前由 `scripts/sync-menubar-swift.mjs` 合成并内联。 |
+| 测试、门禁、文档 | esbuild 产物为 `main.js`（≤ 4.2 MiB）、`styles.css`（≤ 512 KiB）、`scripts/memory-query.mjs`、`scripts/memory-mcp.mjs`。保留 ESLint、架构与视觉检查、`node:test`、离线评测、部署检查、lefthook 和 macOS / Windows CI。门禁修改同步证明及属性测试。 |
+| 测试、门禁、文档 | Spec 原地更新现行契约、不变量及原因，版本常量只在代码和架构规范维护。README 面向用户，历史入 CHANGELOG，交接仅保留近 3 版基线和未测空白。遵循 `checkDocBloat` 体积与段落上限、`checkWikiHygiene` 的中英文件配对及侧栏同步。Wiki 禁相对 `assets/` 路径，英文 README 链接 `.en` 页。 |
+| 测试、门禁、文档 | `assets/` 不留孤立文件，新图 ≤ 800 KB。 |
+
 ## 1. 活契约（Living Specs — 改动对应模块必须同步）
 
 | Spec 文档 | 负责范围 | 管辖源码模块（`src/`） |

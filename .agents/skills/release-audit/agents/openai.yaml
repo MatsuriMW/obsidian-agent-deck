@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Deck · 发布前验收"
+  short_description: "核验候选构建、升级兼容性和跨平台证据，给出发布建议"
+  default_prompt: "用 $release-audit 检查当前候选版本的发布条件，列出阻断项和未验证的平台。"

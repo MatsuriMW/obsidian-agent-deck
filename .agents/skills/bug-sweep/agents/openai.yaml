@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Deck · 同类缺陷排查"
+  short_description: "从已知故障追踪根因，复现同类缺陷并评估如何防止复发"
+  default_prompt: "用 $bug-sweep 从当前报告的故障出发，排查其他入口是否也会触发，列出证据和反例。"

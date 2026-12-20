@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Deck · 回归审查"
+  short_description: "比较改动前后的可观察行为，检验现有测试能否发现回归"
+  default_prompt: "用 $regression-audit 对照改动前后的行为，检查现有测试能否发现意外差异。"
