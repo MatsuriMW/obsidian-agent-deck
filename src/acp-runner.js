@@ -231,6 +231,7 @@ export class AcpRunner extends BaseRunner {
     this.buf = "";
     this.nextId = 1;
     this.pending = new Map();
+    this.permissionSteps = new Map();
     this.assistantText = "";
     this.lastStep = "";
     this.sessionId = "";
@@ -393,13 +394,12 @@ export class AcpRunner extends BaseRunner {
         const text = extractAcpText(u.content);
         if (text) {
           this.job.thought = text.slice(-500);
-          if (!this.lastStep) this.job.step = t("思考中…");
+          if (!this.lastStep && !this.permissionSteps.size) this.job.step = t("思考中…");
         }
       } else if (kind === "tool_call" || kind === "tool_call_update") {
         const name = u.title || u.kind || u.toolName || "tool";
         this.lastStep = truncate(name, 40);
-        this.job.step = this.lastStep;
-        if (this.job.state !== "needs-approval") this.job.state = "running";
+        if (!this.permissionSteps.size) { this.job.step = this.lastStep; this.job.state = "running"; }
         if (kind === "tool_call") this.trace?.recordFrame("acp.tool_call", name);
       } else if (kind === "usage_update") {
         this.job.contextUsed = u.used;
@@ -420,13 +420,16 @@ export class AcpRunner extends BaseRunner {
       });
       this.trace?.recordFrame("acp.permission_request", `${params.toolCall?.title || params.toolCall?.kind || "tool"} [${policy.reason}]`);
       if (resolveKernelContext(this.d.plugin).delegation?.requestAcpPermission && !policy.allowAuto) {
-        this.job.state = "needs-approval";
-        this.job.step = policy.escalated
+        if (this.permissionSteps.has(msg.id)) return;
+        const step = policy.escalated
           ? t("高风险操作需确认：{title}", { title: params.toolCall?.title || policy.risk })
           : (params.toolCall?.title || t("等待工具授权"));
+        this.permissionSteps.set(msg.id, step);
+        this.job.state = "needs-approval";
+        this.job.step = this.permissionSteps.values().next().value;
         this.d.saveJobs(); this.d.refreshUI();
         const settlePermission = (selected, stepText = "") => {
-          if (this.finished) return;
+          if (this.finished || !this.permissionSteps.delete(msg.id)) return;
           this.trace?.recordPermission({
             tool: params.toolCall?.title || params.toolCall?.kind || "tool",
             mode: policy.escalated ? "policy_escalated" : "manual",
@@ -434,7 +437,8 @@ export class AcpRunner extends BaseRunner {
             risk: policy.risk,
           });
           this.respond(msg.id, { outcome: selected ? { outcome: "selected", optionId: selected.optionId } : { outcome: "cancelled" } });
-          this.job.state = "running"; this.job.step = stepText;
+          this.job.state = this.permissionSteps.size ? "needs-approval" : "running";
+          this.job.step = this.permissionSteps.values().next().value ?? stepText;
           this.d.saveJobs(); this.d.refreshUI();
         };
         Promise.resolve().then(() => resolveKernelContext(this.d.plugin).delegation.requestAcpPermission({

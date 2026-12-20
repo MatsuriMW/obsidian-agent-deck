@@ -13,6 +13,7 @@
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { blockIdOf, fencedLines, RESULT_RE } from "./journal.js";
+import { ignoredMarkdownLines } from "./outline.js";
 import { detectEol, normalizeEol } from "./platform.js";
 
 export const QUESTION_RE = /^(\s*)[-*+]\s+❓\s*(?:(?:第\s*(\d+)\s*轮|Round\s+(\d+)(?:\s*\([^)]*\))?)\s*[：:]?\s*)?(.*)\r?$/i;
@@ -37,7 +38,7 @@ export function parseThread(lines = [], block = null) {
   const questions = [];
   const orphans = [];
   // 代码块里的 ❓ / ✍️ 只是示例文本，不算问答（和 agentText 的遮蔽口径一致）。
-  const fenced = fencedLines(list);
+  const fenced = ignoredMarkdownLines(list);
   for (let i = start; i <= end && i < list.length; i++) {
     if (fenced.has(i)) continue;
     const line = list[i] || "";
@@ -129,14 +130,15 @@ export function ensureQuestionId(text = "", { blockId = "", questionId = "", que
 
 // 把答案写进去（幂等：同一句话不重复写；已有 ✍️ 行就原地改，不新开一行）。
 // 答案行带 `^ad-a-…`，由提问块号稳定派生：改答案不换号，别处的转引不会断。
-export function fillAnswer(text = "", { questionText = "", answer = "", blockId = "", questionId = "", seed = "" } = {}) {
+export function fillAnswer(text = "", { questionText = "", answer = "", blockId = "", questionId = "", questionLine, seed = "" } = {}) {
   const value = clean(answer);
   if (!value) return text;
   const raw = String(text || "");
   const eol = detectEol(raw);
   const lines = normalizeEol(raw).split("\n");
-  const at = locateQuestion(lines, { blockId, questionId, questionText });
-  if (at < 0) return text;
+  const at = questionLine ?? locateQuestion(lines, { blockId, questionId, questionText });
+  const ignored = ignoredMarkdownLines(lines);
+  if (at < 0 || ignored.has(at) || !QUESTION_RE.test(lines[at])) return text;
 
   const qid = blockIdOf(lines[at]) || questionId || makeQuestionId(seed || questionText);
   const aid = answerIdOf(qid);
@@ -144,7 +146,7 @@ export function fillAnswer(text = "", { questionText = "", answer = "", blockId 
   const indent = (QUESTION_RE.exec(lines[at]) || [null, ""])[1] || "";
   let answerAt = -1;
   for (let i = at + 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
+    if (ignored.has(i) || !lines[i].trim()) continue;
     if (widthOf(lines[i]) < base) break;
     if (questionTextOf(lines[i])) break;
     if (ANSWER_RE.test(lines[i])) { answerAt = i; break; }

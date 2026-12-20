@@ -220,3 +220,81 @@ test('Windows CRLF pending lines clear cleanly and reserved filenames like CON a
   await new Delegator(p).writeResult(job);
   assert.ok(job.backgroundFiles[1].path.startsWith('Agent Deck/Answers/CON_-'), job.backgroundFiles[1].path);
 });
+
+test('派发写回只接受唯一有效块号，无块号时仅接受唯一原行', async () => {
+  const original = '- TODO 核对';
+  for (const [id, note, ok] of [
+    ['abcdef', '- 手写\n- TODO 改过标题 ^abcdef', true],
+    ['abcdef', '- TODO 核对 ^ghijkl', false],
+    ['abcdef', '正文 ^abcdef\n- TODO 核对 ^abcdef', false],
+    ['abcdef', '- ❓ 核对 ^abcdef', false],
+    ['abcdef', '---\nexample: |\n  - TODO 核对 ^abcdef\n---', false],
+    ['abcdef', '- TODO 其他 ^abcdef\n- TODO 核对 ^abcdef', false],
+    ['abcdef', '```md\n- TODO 核对 ^abcdef\n```', false],
+    ['abcdef', '<!--\n- TODO 核对 ^abcdef\n-->', false],
+    ['', original + '\n' + original, false],
+    ['', original + '附件', false],
+    ['', '%%\n' + original + '\n%%', false],
+    ['', '- 手写\n' + original, true],
+  ]) {
+    const p = fixture(note);
+    const d = new Delegator(p);
+    const job = { agent: 'codex', path: 'journal.md', name: '核对', blockId: id,
+      lineText: original + (id ? ' ^' + id : ''), sessionId: 'session-a', result: '保留的回答' };
+    await d.writeLink(job, job.sessionId);
+    if (ok) {
+      assert.ok(p.note().includes(job.sessionId));
+      assert.ok(job.blockId);
+    } else {
+      assert.equal(p.note(), note);
+      assert.ok(!job.linkWritten);
+      assert.equal(job.result, '保留的回答');
+    }
+  }
+});
+
+test('派发绑定后目标失效，前后台都不能向同名任务写入回答或提问', async () => {
+  for (const destination of ['background', 'desktop']) {
+    const note = '- DOING 核对 ^ghijkl';
+    const p = fixture(note);
+    const d = new Delegator(p);
+    const job = { path: 'journal.md', blockId: 'abcdef', name: '核对', agent: 'codex',
+      destination, linkWritten: true, sessionId: 's', result: '要继续吗？' };
+    await d.writeResult(job);
+    assert.equal(p.note(), note);
+    assert.ok(!job.resultWritten);
+  }
+});
+
+test('派发回调只有在任务绑定成功后登记，重复通知只写一次', async () => {
+  const note = '- TODO 核对 ^ghijkl';
+  const p = fixture(note);
+  const bound = [];
+  p.markBound = (...args) => bound.push(args);
+  const d = new Delegator(p);
+  const job = { agent: 'codex', path: 'journal.md', blockId: 'abcdef', name: '核对', lineText: '- TODO 核对 ^abcdef' };
+  const sid = '11111111-2222-4333-8444-555555555509';
+  d.onSession(job, sid);
+  await job._linkPromise;
+  assert.deepEqual(bound, []);
+  assert.equal(p.note(), note);
+  p.files.get(job.path).text += '\n' + job.lineText;
+  d.onSession(job, sid);
+  d.onSession(job, sid);
+  await job._linkPromise;
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0][1], job.blockId);
+  assert.equal(p.note().split(sid).length, 2);
+});
+
+test('后台结果仅消费原任务的占位行，不清理其他已完成条目', async () => {
+  const pending = '  - ⏳ 第1轮：总结暂未生成 <!-- ad-summary-pending:win-sid:1 -->';
+  const other = '- DONE 别的任务 ^ad-old\n' + pending;
+  const p = fixture(other + '\n- DOING 核对 ^abcdef\n' + pending);
+  const d = new Delegator(p);
+  await d.writeResult({ path: 'journal.md', blockId: 'abcdef', name: '核对', agent: 'codex',
+    destination: 'background', sessionId: 'win-sid', result: '核对完成' });
+  assert.ok(p.note().startsWith(other));
+  assert.equal(p.note().split(pending).length, 2);
+  assert.ok(p.note().includes('核对完成'));
+});

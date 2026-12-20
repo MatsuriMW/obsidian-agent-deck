@@ -1,7 +1,52 @@
 // 回复提问：单字段弹窗。它只干一件事——把一句话写回笔记里那行 `✍️ 答：`。
 // 不是聊天窗：关掉它笔记里也有那一行，你去别处（手机、另一台机器）手写效果一样。
-import { Modal } from "obsidian";
+import { Menu, Modal, Notice } from "obsidian";
 import { t } from "../../i18n.js";
+import { AGENTS } from "../../constants.js";
+
+const sessionLabel = s => [AGENTS[s.agent]?.name || s.agent, s.title, s.sid].filter(Boolean).join(" · ");
+
+export function chooseReplySession(choices, onChoose) {
+  const menu = new Menu();
+  for (const session of choices) menu.addItem(item => item.setTitle(sessionLabel(session)).onClick(() => onChoose(session)));
+  menu.showAtPosition({ x: window.innerWidth / 2, y: window.innerHeight / 3 });
+}
+
+// Keep a draft until the note confirms the write. A single replacement still needs consent.
+export function replySubmitter(parent, submit) {
+  let select, choices, busy = false;
+  return async (value, keepGoing) => {
+    if (busy) return false;
+    const selected = keepGoing && select?.value ? choices[Number(select.value)] : null;
+    if (keepGoing && choices?.length && !selected) {
+      select.focus();
+      return false;
+    }
+    busy = true;
+    try {
+      const result = await submit(value, keepGoing, selected && { agent: selected.agent, sid: selected.sid });
+      if (result?.choices) {
+        choices = result.choices;
+        const label = t("选择续聊会话");
+        select ||= parent.createEl("select", { cls: "dropdown", attr: { "aria-label": label } });
+        select.empty();
+        select.createEl("option", { text: label }).value = "";
+        choices.forEach((s, i) => {
+          select.createEl("option", { text: sessionLabel(s) }).value = String(i);
+        });
+        select.value = "";
+        select.hidden = !choices.length;
+        return false;
+      }
+      return result === true;
+    } catch (error) {
+      new Notice(t("提交回答失败，已保留草稿：{error}", { error: String(error.message || error) }));
+      return false;
+    } finally {
+      busy = false;
+    }
+  };
+}
 
 export class ReplyModal extends Modal {
   constructor(app, { question = "", options = [], value = "", hint = "", workspace = "", canContinue = false, onSubmit } = {}) {
@@ -43,6 +88,8 @@ export class ReplyModal extends Modal {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.submit({ continue: this.canContinue }); }
     });
 
+    this.send = replySubmitter(field, (value, keepGoing, selectedSession) =>
+      this.onSubmit(value, { continue: keepGoing, ...(selectedSession ? { selectedSession } : {}) }));
     const row = contentEl.createDiv({ cls: "ad-modalfoot" });
     row.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } }).addEventListener("click", () => this.close());
     if (this.canContinue) {
@@ -54,11 +101,10 @@ export class ReplyModal extends Modal {
     window.setTimeout(() => this.input?.focus(), 0);
   }
 
-  submit({ continue: keepGoing = false } = {}) {
+  async submit({ continue: keepGoing = false } = {}) {
     const value = String(this.input?.value || "").trim();
     if (!value) return;
-    this.close();
-    this.onSubmit?.(value, { continue: keepGoing });
+    if (await this.send(value, keepGoing)) this.close();
   }
 
   onClose() { this.contentEl.empty(); }

@@ -5,6 +5,7 @@ import os from "os";
 import { randomUUID } from "crypto";
 import { AGENTS, DEFAULTS, truncate, journalPath, defaultModelFor, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
+import { readScheduledClaim } from "./scheduled-delegation.js";
 import { setAmbientSession } from "./staged-queue.js";
 import { payloadName as buildPayloadName } from "./delegation-payload.js";
 import { destinations } from "./workflow.js";
@@ -221,6 +222,7 @@ export class Delegator {
     trace.contextStats = job.contextStats || null;
     const hookPayload = { opts, resolved, job, prompt: resolved.prompt, name: resolved.name };
     await this.harness.run("beforeDelegate", hookPayload);
+    if (opts.scheduledClaim && !await readScheduledClaim(this.plugin, opts.file, opts.scheduledClaim)) return;
     if (requestedModel && requestedModel !== `${agent}-default` && this.settings?.models) {
       const counts = (this.settings.models.callCounts ||= {});
       counts[requestedModel] = (counts[requestedModel] || 0) + 1;

@@ -3,7 +3,8 @@
 import { ItemView } from "obsidian";
 import { t } from "../../i18n.js";
 import { AGENTS } from "../../constants.js";
-import { inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } from "../../reply-inbox.js";
+import { replySubmitter } from "./reply-modal.js";
+import { inboxKey, inboxSorted, stillPending, cleanInboxTitle, resolveInboxSession } from "../../reply-inbox.js";
 import { suggestOptions } from "../../thread-replies.js";
 import { canContinueSession } from "../../agent-registry.js";
 import { isAmbientSession } from "../../staged-queue.js";
@@ -62,7 +63,7 @@ export class ReplyInboxView extends ItemView {
   }
 
   row(parent, item) {
-    const key = `${item.path}#${item.questionId || item.question}`;
+    const key = inboxKey(item);
     const ctx = resolveKernelContext(this.plugin);
     const ambient = isAmbientSession(ctx.host?.settings, item, ctx.delegation?.jobs);
     const card = parent.createDiv({ cls: `ad-inbox__card${ambient ? " is-ambient" : ""}` });
@@ -95,15 +96,16 @@ export class ReplyInboxView extends ItemView {
       jobs: ctx.delegation?.jobs,
       taskBindings: ctx.host?.settings?.taskBindings,
     });
-    const canContinue = canContinueSession(targetSession, ctx.delegation?.jobs);
-    const submitTarget = targetSession === item ? item : { ...item, sid: targetSession.sid, ...(targetSession.transport ? { transport: targetSession.transport } : {}) };
+    const canContinue = canContinueSession(targetSession, ctx.delegation?.jobs, { requireSid: false });
+    const submit = replySubmitter(card, (value, continueSession, selectedSession) =>
+      ctx.delegation.submitInboxReply(item, value, { continueSession, selectedSession }));
     const runSubmit = async (btn, continueSession) => {
       const value = input.value.trim();
       if (!value) return input.focus();
+      this.drafts.set(key, input.value);
       btn.disabled = true;
       try {
-        await ctx.delegation.submitInboxReply(submitTarget, value, { continueSession });
-        this.drafts.delete(key);
+        if (await submit(value, continueSession)) this.drafts.delete(key);
       } finally {
         btn.disabled = false;
       }
@@ -139,8 +141,8 @@ export class ReplyInboxView extends ItemView {
       const alive = [];
       for (const item of items) {
         let text = "";
-        try { text = await resolveKernelContext(this.plugin).host.readNote(item.path); } catch { text = ""; }
-        if (text && stillPending(text, item)) alive.push(item);
+        try { text = await resolveKernelContext(this.plugin).host.readNote(item.path); } catch { alive.push(item); continue; }
+        if (this.drafts.get(inboxKey(item)) || (text && stillPending(text, item))) alive.push(item);
       }
       if (alive.length !== items.length) {
         resolveKernelContext(this.plugin).host.settings.replyInbox = alive;

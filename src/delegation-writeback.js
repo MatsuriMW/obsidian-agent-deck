@@ -1,6 +1,7 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
 import * as J from "./journal.js";
 import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.js";
+import { ignoredMarkdownLines } from "./outline.js";
 import { readJournalLayout } from "./journal-layout.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { resolveRegisteredProjectNote } from "./project-folders.js";
@@ -13,7 +14,7 @@ import { inboxAdd } from "./reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds, backgroundQuestion } from "./background-output.js";
 import { cleanUserPrompt, isPayloadWrapperPrompt } from "./prompt-text.js";
-import { blockAt, blockTitle, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
+import { blockAt, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
 import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
 import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
@@ -44,21 +45,16 @@ export function handleDelegatorSession(delegator, job, sid) {
     delegator.saveJobs();
   }
   job.state = job.handoff ? "bound" : "running";
-  resolveKernelContext(delegator.plugin).delegation.markBound?.(
-    sid,
-    job.blockId || "",
-    job.name ? J.workKey(job.name) : "",
-    job.noteDispatch && !job.handoff ? { noteDispatch: true } : null,
-  );
   resolveKernelContext(delegator.plugin).delegation.flyFromAgent?.(job);
   delegator.saveJobs();
   if (!job.openedDestination && !job.handoff && job.destination === "desktop") {
     job.openedDestination = true;
     if (job.agent === "dsh") openSession(delegator.plugin, job.agent, sid);
   }
-  if (job.linkWritten) return;
-  job.linkWritten = true;
-  job._linkPromise = delegator.writeLink(job, sid).catch((e) => console.error("[agent-deck] writeLink", e));
+  if (job.linkWritten || job._linkPromise) return;
+  job._linkPromise = delegator.writeLink(job, sid)
+    .catch((e) => console.error("[agent-deck] writeLink", e))
+    .finally(() => { delete job._linkPromise; });
   delegator.refreshUI();
 }
 
@@ -127,23 +123,43 @@ export async function ensureProjectNoteMirrorForJob(delegator, job) {
   return true;
 }
 
+function jobTarget(job) {
+  const originalLine = job.originalLine || job.lineText || "";
+  return { blockId: job.blockId || J.blockIdOf(originalLine) || J.blockIdOf(job.lineText || ""), originalLine: job.scheduledAt ? "" : originalLine };
+}
+
+function jobLine(lines, job) {
+  const { blockId, originalLine } = jobTarget(job);
+  return J.uniqueTaskLine(lines, blockId, originalLine);
+}
+
 export async function writeDelegationLink(delegator, job, sid) {
   if (!job.scheduledAt && !delegator.C.writeLink) return;
   const notePath = job.path;
-  const existing = job.blockId || J.blockIdOf(job.lineText);
+  const existing = jobTarget(job).blockId;
   const blockId = existing || (resolveKernelContext(delegator.plugin).delegation.taskBlockId
     ? await resolveKernelContext(delegator.plugin).delegation.taskBlockId(sid, job.agent, job.name)
     : J.makeBlockId(sid, job.agent, job.name));
+  let binding;
   await updateNote(delegator.plugin, notePath, text => {
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    const lines = text.split(eol);
-    let at = job.scheduledAt ? J.uniqueTaskLine(lines, job.blockId) : (job.blockId ? lines.findIndex((l) => J.blockIdOf(l) === job.blockId) : -1);
-    if (at < 0 && !job.scheduledAt) at = lines.findIndex((l) => l === job.lineText);
-    if (at < 0 && !job.scheduledAt) at = lines.findIndex((l) => blockTitle({ text: l }) && l.includes(truncate(job.name, 20)));
+    const eol = detectEol(text);
+    const lines = normalizeEol(text).split("\n");
+    const at = jobLine(lines, job);
     if (at < 0) return text;
     const block = blockAt(lines, at);
     if (!block) return text;
-    if (lines.slice(block.start + 1, block.end + 1).some(l => J.parseLink(l)?.sid === sid)) return text;
+    const ignored = ignoredMarkdownLines(lines);
+    const prior = lines.find((line, i) => {
+      if (i <= at || i > block.end || ignored.has(i)) return false;
+      const parsed = J.parseLink(line);
+      return parsed?.sid === sid && parsed.agent === job.agent && J.markOwner(lines, i) === at;
+    });
+    if (prior) {
+      const ensured = J.ensureBlockId(lines[at], blockId);
+      lines[at] = ensured.line;
+      binding = { blockId: ensured.blockId, line: at, lineText: ensured.line };
+      return lines.join(eol);
+    }
     const indent = (lines[block.start].match(/^[ \t]*/) || [""])[0] + "\t";
     let link = linkLine(indent, job.agent, job.name, sid);
     if (usesDeckSessionLink(job.agent, { transport: job.transport, app: job.app })) {
@@ -153,12 +169,20 @@ export async function writeDelegationLink(delegator, job, sid) {
     if (job.scheduledAt || delegator.C.markStatus) lines[block.start] = markDelegated(lines[block.start]);
     const ensured = J.ensureBlockId(lines[block.start], blockId);
     lines[block.start] = ensured.line;
-    job.blockId = ensured.blockId;
-    job.line = block.start;
-    job.lineText = lines[block.start];
-    job.linkLineText = link;
+    binding = { blockId: ensured.blockId, line: at, lineText: ensured.line, linkLineText: link };
     return lines.join(eol);
   });
+  if (!binding) {
+    resolveKernelContext(delegator.plugin).host.notice?.(t("无法唯一定位原任务，已暂停写回，请重新绑定会话"));
+    return;
+  }
+  Object.assign(job, binding, { linkWritten: true });
+  resolveKernelContext(delegator.plugin).delegation.markBound?.(
+    sid,
+    job.blockId || "",
+    job.name ? J.workKey(job.name) : "",
+    job.noteDispatch && !job.handoff ? { noteDispatch: true } : null,
+  );
   delegator.saveJobs();
   await ensureJournalMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror journal skipped", e?.message || e));
   await ensureProjectNoteMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror project note skipped", e?.message || e));
@@ -173,7 +197,7 @@ export async function handleDelegatorDone(delegator, job) {
   if ((job.destination === "desktop" || (!job.destination && delegator.C[job.agent]?.openDesktop === true)) && hasAgentCapability(job.agent, "autoOpenDesktopOnDone") && job.sessionId) {
     openSession(delegator.plugin, job.agent, job.sessionId, job.app);
   }
-  if ((job.scheduledAt || delegator.settings.autoWriteResult) && job.linkWritten && job.path) {
+  if ((job.scheduledAt || delegator.settings.autoWriteResult) && (job.linkWritten || !delegator.C.writeLink) && job.path) {
     try { await delegator.writeResult(job); } catch (e) { console.error("[agent-deck] writeResult", e); }
   }
   await delegator.harness.run("afterResult", { job });
@@ -193,8 +217,8 @@ export function handleDelegatorError(delegator, job) {
   }
   if (job.scheduledAt) {
     Promise.resolve(job._linkPromise).then(() => markScheduledDispatchFailed(delegator.plugin, job.path, job.blockId)).catch((error) => console.error("[agent-deck] scheduled task writeback", error));
-  } else if (job.linkWritten && Date.now() - (job.startedAt || 0) < 12000 && /not trusted|unknown option|invalid option|unrecognized|ENOENT/i.test(err)) {
-    delegator.removeLink(job).catch(() => {});
+  } else if ((job.linkWritten || job._linkPromise) && Date.now() - (job.startedAt || 0) < 12000 && /not trusted|unknown option|invalid option|unrecognized|ENOENT/i.test(err)) {
+    Promise.resolve(job._linkPromise).then(() => job.linkWritten && delegator.removeLink(job)).catch(() => {});
   }
   console.error("[agent-deck] delegate failed", job.id, job.error);
 }
@@ -204,13 +228,13 @@ export async function removeDelegationLink(delegator, job) {
     await updateNote(delegator.plugin, job.path, text => {
       const eol = detectEol(text);
       const lines = normalizeEol(text).split("\n");
-      const sid = job.sessionId || "";
-      let li = sid ? lines.findIndex((l) => l.includes(sid)) : -1;
-      if (li < 0 && job.linkLineText) li = lines.indexOf(job.linkLineText);
-      if (li >= 0) lines.splice(li, 1);
-      let at = lines.indexOf(job.lineText);
-      if (at < 0) at = lines.findIndex((l) => /DELEGATED/.test(l) && job.originalLine && l.includes(String(job.name || "").slice(0, 16)));
-      if (at >= 0 && job.originalLine && !job.newSession) {
+      const at = jobLine(lines, job);
+      if (at < 0 || !job.linkLineText) return text;
+      const ignored = ignoredMarkdownLines(lines);
+      const li = lines.findIndex((l, i) => !ignored.has(i) && l === job.linkLineText && J.markOwner(lines, i) === at);
+      if (li < 0) return text;
+      lines.splice(li, 1);
+      if (lines[at] === job.lineText && job.originalLine && !job.newSession) {
         const block = blockAt(lines, at);
         if (!block || hasLink(lines, block) < 0) lines[at] = job.originalLine;
       }
@@ -222,10 +246,33 @@ export async function removeDelegationLink(delegator, job) {
   } catch (e) { console.error("[agent-deck] removeLink", e); }
 }
 
+// Resolve against the whole note, but restrict marker removal and cleanup to this subtree.
+function syncJobEntry(text, delegator, job, options) {
+  const lines = text.split("\n");
+  const at = jobLine(lines, job);
+  const block = blockAt(lines, at);
+  if (!block) return { text, line: -1 };
+  let current = block.text;
+  if (job.destination === "background") {
+    for (const round of options.rounds) current = clearBackgroundPending(current, job, round.n || 1);
+  }
+  const synced = J.syncSessionEntry(current, {
+    ...options, sid: job.sessionId || "", agent: job.agent, ...jobTarget(job), strictBlockId: true,
+    keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
+    deferIds: J.collectDeferredCleanupIds({ cfg: delegator.settings }),
+  });
+  if (synced.line < 0) return { text, line: -1 };
+  lines.splice(at, block.end - at + 1, synced.text);
+  return { ...synced, text: lines.join("\n"), line: at };
+}
+
 export async function writeDelegationBackgroundResult(delegator, job, rounds) {
   const note = await resolveKernelContext(delegator.plugin).host.readNote(job.path);
-  const pending = rounds.filter(round => round.said && !J.hasRecordedTurn(note, job.sessionId, round.n || 1));
+  const lines = normalizeEol(note).split("\n");
+  const block = blockAt(lines, jobLine(lines, job));
+  const pending = rounds.filter(round => round.said && !J.hasRecordedTurn(block?.text || "", job.sessionId, round.n || 1));
   if (!pending.length) {
+    if (!block) return;
     job.resultWritten = true;
     delegator.saveJobs();
     await delegator.captureQuestion(job, rounds.at(-1)?.said || job.result || "");
@@ -252,12 +299,7 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
   await updateNote(delegator.plugin, job.path, text => {
     if (!job.scheduledAt && delegator.settings.journalAutoWrite === false) return text;
     return transformPreservingEol(text, (norm) => {
-      let cur = norm;
-      for (const round of prepared) cur = clearBackgroundPending(cur, job, round.n || 1);
-      synced = J.syncSessionEntry(cur, { sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "",
-        key: J.workKey(job.name || ""), rounds: prepared, granularity: "round", detail: "brief", ensureId: true, strictBlockId: !!job.scheduledAt,
-        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
-        deferIds: J.collectDeferredCleanupIds({ cfg: delegator.settings }) });
+      synced = syncJobEntry(norm, delegator, job, { rounds: prepared, granularity: "round", detail: "brief" });
       return synced.text;
     });
   });
@@ -266,7 +308,7 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
     job.resultWritten = true;
     delegator.saveJobs();
   }
-  await delegator.captureQuestion(job, prepared.at(-1)?.said || "");
+  if (synced?.line >= 0) await delegator.captureQuestion(job, prepared.at(-1)?.said || "");
 }
 
 export async function writeDelegationResult(delegator, job, { rounds: scannedRounds } = {}) {
@@ -306,21 +348,17 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
   await updateNote(delegator.plugin, job.path, text => {
     if ((job.resultWritten && !scannedRounds) || delegator.settings.journalAutoWrite === false) return text;
     return transformPreservingEol(text, (norm) => {
-      synced = J.syncSessionEntry(norm, {
+      synced = syncJobEntry(norm, delegator, job, {
         granularity: delegator.settings.autoLogGranularity,
         compact: delegator.settings.autoLogSummaries?.[job.path.split("/").pop().replace(/\.md$/, "")]?.[job.sessionId],
         detail: delegator.settings.autoLogDetail,
         detailHistory: delegator.settings.autoLogDetailHistory,
-        sid: job.sessionId || "", agent: job.agent, blockId: job.blockId || "", key: J.workKey(job.name || ""),
         said: J.oneSentenceConclusion(raw, clamp(Number(delegator.settings.resultMax) || 120, 40, 2000)),
         rounds,
         sideBtw: job.sessionId ? buildSessionBtwList(delegator.plugin, job.sessionId, { settledOnly: true }) : [],
         taskTodo: job.agent === "claude" && meta ? meta.todo : null,
         codeMax: Number(delegator.settings.conclusionMaxCode) || 90,
         qaMax: Number(delegator.settings.conclusionMaxQA) || 200,
-        ensureId: true,
-        keepIds: job.mirrored && job.blockId ? new Set([job.blockId]) : null,
-        deferIds: J.collectDeferredCleanupIds({ cfg: delegator.settings }),
       });
       return synced.text;
     });
@@ -330,7 +368,7 @@ export async function writeDelegationResult(delegator, job, { rounds: scannedRou
     job.resultWritten = true;
     delegator.saveJobs();
   }
-  await delegator.captureQuestion(job, raw);
+  if (synced?.line >= 0) await delegator.captureQuestion(job, raw);
 }
 
 export async function captureDelegationQuestion(delegator, job, text) {
@@ -343,10 +381,10 @@ export async function captureDelegationQuestion(delegator, job, text) {
       const norm = normalizeEol(note);
       const lines = norm.split("\n");
       const blockId = job.blockId || "";
-      const start = blockId ? lines.findIndex((l) => J.blockIdOf(l) === blockId) : (Number.isInteger(job.line) ? job.line : -1);
+      const start = jobLine(lines, job);
       if (start < 0 || start >= lines.length) return note;
       if (!blockAt(lines, start)) return note;
-      const next = appendQuestionText(norm, { blockId, atLine: start, question, seed: `${job.path}|${blockId}|${question}` });
+      const next = appendQuestionText(norm, { atLine: start, question, seed: `${job.path}|${blockId}|${question}` });
       if (next !== norm) { wrote = true; return restoreEol(next, eol); }
       return note;
     });

@@ -1,5 +1,6 @@
 import { AGENTS, truncate } from "./constants.js";
 import { blockAt, owningSessionTask, resolveThreadBlockLine } from "./delegation-payload.js";
+import { ignoredMarkdownLines, frontmatterEnd } from "./outline.js";
 import { sameFolder } from "./platform.js";
 import { FollowUpModal } from "./ui/modals/dialog.js";
 import { updateNote } from "./note-updates.js";
@@ -8,7 +9,7 @@ import {
   QUESTION_RE, parseThread, pendingQuestion, answerSlot, fillAnswer, ensureQuestionId,
   anchorThreadText, makeQuestionId, suggestOptions, latestWrittenAnswer, locateQuestion,
 } from "./thread-replies.js";
-import { ReplyModal } from "./ui/reply-inbox/reply-modal.js";
+import { ReplyModal, chooseReplySession } from "./ui/reply-inbox/reply-modal.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { inboxRemove } from "./reply-inbox.js";
 import { writeClipboard } from "./host-bridge.js";
@@ -64,7 +65,8 @@ export async function replyToQuestion(plugin, path, editor, { line } = {}) {
   const question = (QUESTION_RE.test(lines[atLine] || "") && info.parsed.questions.find((q) => q.line === atLine)) || info.question;
   if (!question) return ctx.host.notice(t("这一块里还没有 ❓ 提问"));
   const sessionsAtBlock = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, block.start, lines);
-  const activeSession = [...sessionsAtBlock].reverse().find((s) => ctx.delegation.canContinueSession(s)) || sessionsAtBlock.at(-1);
+  const sourceSession = question.id && ctx.host.settings.replyInbox?.find(item => item.path === path && item.questionId === question.id);
+  const activeSession = replySession(ctx, sessionsAtBlock, sourceSession);
   const workspace = ctx.delegation.workspaceLabelFor(activeSession);
   const canContinue = sessionsAtBlock.some((s) => ctx.delegation.canContinueSession(s));
   new ReplyModal(ctx.host.app, {
@@ -75,7 +77,10 @@ export async function replyToQuestion(plugin, path, editor, { line } = {}) {
     hint: canContinue
       ? t("写进笔记「✍️ 答：」并可直接发回原会话继续（⌘Enter / Ctrl+Enter 发送）")
       : t("只写进笔记里那行「✍️ 答：」，不新开会话"),
-    onSubmit: (answer, { continue: keepGoing } = {}) => ctx.delegation.applyReply(path, block.start, { questionText: question.text, answer, continueSession: keepGoing }),
+    onSubmit: (answer, { continue: keepGoing, selectedSession } = {}) => ctx.delegation.applyReply(path, block.start, {
+      questionText: question.text, questionId: question.id, answer, continueSession: keepGoing,
+      blockId: J.blockIdOf(lines[block.start]), sourceSession, selectedSession,
+    }),
     canContinue,
   }).open();
 }
@@ -140,30 +145,44 @@ export async function openReplySource(plugin, item) {
   }
 }
 
-// 信箱里提交回答：和笔记里写 ✍️ 答 走同一条路。
-export async function submitInboxReply(plugin, item, answer, { continueSession = false } = {}) {
+// A stale question ID must never fall through to a similar question elsewhere.
+function replyTarget(lines, { blockId, questionId, questionText }) {
+  const start = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
+  const ignored = ignoredMarkdownLines(lines, start);
+  const matches = parseThread(lines).questions.filter(q => q.line >= start && !ignored.has(q.line)
+    && (questionId ? q.id === questionId : q.text === questionText)
+    && (!blockId || questionId || J.blockIdOf(lines[resolveThreadBlockLine(lines, q.line)]) === blockId));
+  if (matches.length !== 1) return null;
+  const q = matches[0];
+  if (questionText && q.text !== questionText.replace(/\s+/g, " ").trim()) return null;
+  const at = resolveThreadBlockLine(lines, q.line);
+  const id = J.blockIdOf(lines[at]);
+  if (at < start || at === q.line || ignored.has(at) || (id && blockId && id !== blockId)) return null;
+  if (id && J.uniqueTaskLine(lines, id) !== at) return null;
+  if (blockId && !id && J.uniqueTaskLine(lines, blockId) >= 0) return null;
+  return { q, at, blockId: id };
+}
+
+export async function submitInboxReply(plugin, item, answer, { continueSession = false, selectedSession } = {}) {
   const ctx = resolveKernelContext(plugin);
-  const lines = (await ctx.host.readNote(item.path).catch(() => "")).split(/\r?\n/);
-  let at = item.blockId ? lines.findIndex((l) => J.blockIdOf(l) === item.blockId) : -1;
-  if (at < 0) {
-    const qLine = locateQuestion(lines, { blockId: item.blockId, questionId: item.questionId, questionText: item.question });
-    if (qLine >= 0) at = resolveThreadBlockLine(lines, qLine);
+  let text;
+  try { text = await ctx.host.readNote(item.path); } catch {
+    ctx.host.notice(t("读取笔记失败，已保留草稿，请重试"));
+    return false;
   }
-  if (at < 0) {
-    ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], item);
-    await ctx.host.saveSettings();
-    ctx.delegation.refreshReplyInbox();
-    return ctx.host.notice(t("找不到这一条任务了（可能已经答过或删了）"));
+  const opts = { blockId: item.blockId, questionText: item.question, questionId: item.questionId,
+    answer, continueSession, sourceSession: item, selectedSession, inbox: true };
+  const target = replyTarget(text.split(/\r?\n/), opts);
+  if (!target) {
+    ctx.host.notice(t("无法唯一定位原问题，未写入或发送回答"));
+    return false;
   }
-  await ctx.delegation.applyReply(item.path, at, {
-    questionText: item.question,
-    questionId: item.questionId || "",
-    answer,
-    continueSession,
-  });
+  const result = await ctx.delegation.applyReply(item.path, target.at, opts);
+  if (result !== true) return result;
   ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], item);
   await ctx.host.saveSettings();
   ctx.delegation.refreshReplyInbox();
+  return true;
 }
 
 // 复制 `[[笔记#^ad-q-…]]`：别的笔记、会话、Linear 里都能直接指到这一问。
@@ -178,56 +197,77 @@ export async function copyQuestionRef(plugin, path, thread) {
   resolveKernelContext(plugin).host.notice(t("已复制块引用：{link}", { link }), 6000);
 }
 
-// 写回答（幂等）+ 可选续聊同一会话。抽成方法，方便真机验证直接调用。
-export async function applyReply(plugin, path, atLine, { questionText = "", questionId: explicitQuestionId = "", answer = "", continueSession = false } = {}) {
+function replySession(ctx, sessions, target) {
+  const candidates = target?.sid
+    ? sessions.filter(s => s.sid === target.sid && (!target.agent || s.agent === target.agent))
+    : sessions;
+  return candidates.length === 1 && ctx.delegation.canContinueSession(candidates[0]) ? candidates[0] : null;
+}
+
+// Resolve ownership and write both anchors in a single current-note transaction.
+export async function applyReply(plugin, path, atLine, opts = {}) {
+  const { questionText = "", answer = "", continueSession = false, sourceSession, selectedSession, inbox } = opts;
   if (!String(answer || "").trim()) return false;
-  const before = await resolveKernelContext(plugin).host.readNote(path);
-  const lines = before.split(/\r?\n/);
-  const taskLine = resolveThreadBlockLine(lines, atLine);
-  const block = blockAt(lines, taskLine);
-  const blockId = block ? J.blockIdOf(lines[block.start]) : "";
-  const seed = `${path}|${blockId}|${questionText}`;
-  const questionId = explicitQuestionId || makeQuestionId(seed);
-  // 先给 ❓ 补上 `^ad-q-…`，回答行拿到稳定的 `^ad-a-…`：双链能指过来，定位也不靠正文。
-  await updateNote(plugin, path, (text) => ensureQuestionId(text, { blockId, questionId, questionText, seed }));
-  let changed = false;
-  await updateNote(plugin, path, (text) => {
-    const next = fillAnswer(text, { questionText, answer, blockId, questionId });
-    changed = next !== text;
+  const ctx = resolveKernelContext(plugin);
+  let committed, choices;
+  await updateNote(plugin, path, text => {
+    const lines = text.split(/\r?\n/);
+    const blockId = opts.blockId ?? J.blockIdOf(lines[resolveThreadBlockLine(lines, atLine)] || "");
+    const target = replyTarget(lines, { ...opts, blockId });
+    if (!target || (inbox && target.q.answer)) return text;
+    const { q, at } = target;
+    const questionId = q.id || makeQuestionId(`${path}|${target.blockId}|${questionText}`);
+    let session;
+    if (continueSession) {
+      const sessions = ctx.delegation.sessionsAtTask(path, at, lines);
+      session = replySession(ctx, sessions, selectedSession || sourceSession);
+      if (!session) {
+        choices = sessions.filter(s => ctx.delegation.canContinueSession(s));
+        return text;
+      }
+    }
+    if (!q.id) lines[q.line] = `${lines[q.line].trimEnd()} ^${questionId}`;
+    const next = fillAnswer(lines.join(text.includes("\r\n") ? "\r\n" : "\n"), { questionLine: q.line, questionId, answer });
+    if (next === text) return text;
+    committed = { at, blockId: target.blockId, questionId, session };
     return next;
   });
-  if (Array.isArray(resolveKernelContext(plugin).host.settings?.replyInbox) && resolveKernelContext(plugin).host.settings.replyInbox.length) {
-    const beforeInbox = resolveKernelContext(plugin).host.settings.replyInbox.length;
-    resolveKernelContext(plugin).host.settings.replyInbox = inboxRemove(resolveKernelContext(plugin).host.settings.replyInbox, {
-      path,
-      blockId,
-      questionId,
-      question: questionText,
-    });
-    if (resolveKernelContext(plugin).host.settings.replyInbox.length !== beforeInbox) {
-      await resolveKernelContext(plugin).host.saveSettings();
-      resolveKernelContext(plugin).delegation.refreshReplyInbox();
-    }
+  if (choices) {
+    ctx.host.notice(t("请先选择可续聊的会话，回答尚未写入或发送"));
+    return { saved: false, choices };
   }
-  resolveKernelContext(plugin).host.notice(changed ? t("已写回回答：{answer}", { answer: truncate(answer, 40) }) : t("回答已经是这样了，没有改动"), changed ? 6000 : 5000);
-  if (continueSession) await resolveKernelContext(plugin).delegation.continueAfterReply(path, block ? block.start : taskLine, answer);
-  return changed;
+  if (!committed) {
+    ctx.host.notice(t("回答未写入或没有变化，未发送"));
+    return false;
+  }
+  const { at, blockId, questionId, session } = committed;
+  if (!inbox && ctx.host.settings.replyInbox?.length) {
+    ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox, { path, blockId, questionId, question: questionText });
+    await ctx.host.saveSettings();
+    ctx.delegation.refreshReplyInbox();
+  }
+  ctx.host.notice(t("已写回回答：{answer}", { answer: truncate(answer, 40) }), 6000);
+  if (continueSession) await ctx.delegation.continueAfterReply(path, at, answer, { session, blockId, questionId, questionText });
+  return true;
 }
 
 // 续聊：回答当成下一轮的追问发给原来那个会话，不新开。
-export async function continueAfterReply(plugin, path, atLine, answer, { hasQuestion = true } = {}) {
+export async function continueAfterReply(plugin, path, atLine, answer, opts = {}) {
+  const { hasQuestion = true } = opts;
   const ctx = resolveKernelContext(plugin);
-  const sourceView = ctx.host.sourceViewForPath(path);
-  const text = sourceView?.editor ? sourceView.editor.getValue() : await ctx.host.readNote(path);
-  const lines = text.split(/\r?\n/);
-  const owned = owningSessionTask(plugin, path, lines, atLine, { includeRecords: true });
-  const targetLine = owned ? owned.line : resolveThreadBlockLine(lines, atLine);
-  const block = owned?.block || blockAt(lines, targetLine);
-  const sessions = owned ? owned.sessions : ctx.delegation.sessionsAtTask(path, targetLine, lines);
-  const session = [...sessions].reverse().find((s) => ctx.delegation.canContinueSession(s)) || sessions.at(-1);
-  if (!session) return ctx.host.notice(t("这一块还没绑定会话；回答已写进笔记"), 6000);
-  const blockId = block ? J.blockIdOf(lines[block.start]) : "";
   try {
+    const sourceView = ctx.host.sourceViewForPath(path);
+    const text = sourceView?.editor ? sourceView.editor.getValue() : await ctx.host.readNote(path);
+    const lines = text.split(/\r?\n/);
+    const hasTarget = opts.questionId || opts.questionText;
+    const target = hasTarget ? replyTarget(lines, opts) : null;
+    if (hasTarget && (!target || target.q.answer !== String(answer).replace(/\s+/g, " ").trim())) {
+      return ctx.host.notice(t("回答已变更，未发送"));
+    }
+    const targetLine = target?.at ?? resolveThreadBlockLine(lines, atLine);
+    const session = replySession(ctx, ctx.delegation.sessionsAtTask(path, targetLine, lines), opts.session);
+    if (!session) return ctx.host.notice(t("无法确定续聊会话，回答已保留在笔记中"), 6000);
+    const blockId = J.blockIdOf(lines[targetLine]);
     const prompt = hasQuestion
       ? `${t("我对上一问的回答：{answer}", { answer })}\n${t("请按这个继续，不用再问同一件事。")}`
       : String(answer || "").trim();
@@ -270,22 +310,25 @@ export async function submitWrittenReply(plugin, path, editor, { line } = {}) {
     return ctx.host.notice(t("当前绑定的会话不支持在 Obsidian 内续聊，请在原客户端继续"));
   }
   const blockId = J.blockIdOf(lines[block.start]);
-  if (written.question?.id || blockId) {
-    const before = (ctx.host.settings.replyInbox || []).length;
-    const qid = written.question?.id || "";
-    const qtext = written.question?.text || "";
-    ctx.host.settings.replyInbox = inboxRemove(ctx.host.settings.replyInbox || [], {
-      path,
-      blockId,
-      questionId: qid,
-      question: qtext,
-    });
-    if (ctx.host.settings.replyInbox.length !== before) {
+  const questionId = written.question?.id || "";
+  const questionText = written.question?.text || "";
+  const inbox = ctx.host.settings.replyInbox || [];
+  const source = questionId && inbox.find(item => item.path === path && item.questionId === questionId);
+  const send = async session => {
+    const current = ctx.host.settings.replyInbox || [];
+    const remaining = inboxRemove(current, { path, blockId, questionId, question: questionText });
+    if (remaining.length !== current.length) {
+      ctx.host.settings.replyInbox = remaining;
       await ctx.host.saveSettings();
       ctx.delegation.refreshReplyInbox();
     }
-  }
-  await ctx.delegation.continueAfterReply(path, block.start, written.answer, { hasQuestion: Boolean(written.question) });
+    await ctx.delegation.continueAfterReply(path, block.start, written.answer, {
+      hasQuestion: Boolean(written.question), session, questionId, questionText, blockId,
+    });
+  };
+  const session = replySession(ctx, sessions, source);
+  if (session) return send(session);
+  chooseReplySession(sessions.filter(s => ctx.delegation.canContinueSession(s)), send);
 }
 
 export function workspaceLabelFor(plugin, session) {

@@ -122,3 +122,40 @@ test("mixed CRLF and LF lines in the same note parse and dispatch accurately", a
   assert.equal(sent[0].block.text.replace(/\r\n/g, "\n"), "- 检查CRLF\n  - 子行");
   assert.match(notes.get(path), /- QUEUED 09:00 @codex 检查CRLF \^/);
 });
+
+test("领取后关闭或重开预约，尚未启动的任务不会自动补跑", async () => {
+  const path = "Journal/2026-12-06.md";
+  for (const reopen of [false, true]) {
+    const notes = new Map([[path, "- TODO 09:00 @codex 核对 ^abcdef"]]);
+    const { plugin, sent } = fixture(notes);
+    const read = plugin.readNote;
+    let reads = 0;
+    plugin.readNote = async path => {
+      if (++reads === 2) plugin.settings.scheduleEnabledAt = reopen ? time(6, 9, 0, 2) : 0;
+      return read(path);
+    };
+    await tickScheduledDelegation(plugin, time(6, 9, 0, 1));
+    plugin.settings.scheduleEnabledAt = time(6, 9, 0, 3);
+    await tickScheduledDelegation(plugin, time(6, 9, 0, 4));
+    assert.equal(sent.length, 0);
+    assert.match(notes.get(path), /^- PAUSED 09:00 @codex 核对 \^abcdef/);
+  }
+});
+
+test("准备派发时关闭预约，启动前不登记任务、不调用执行器", async () => {
+  const { Delegator } = await import("../src/delegation.js");
+  const path = "Journal/2026-12-06.md";
+  const notes = new Map([[path, "- TODO 09:00 @claude 核对 ^abcdef"]]);
+  const { plugin } = fixture(notes);
+  plugin.vaultPath = process.cwd();
+  plugin.saveJobs = () => { throw new Error("unexpected job creation"); };
+  const d = plugin.delegator = new Delegator(plugin);
+  d.resolveBlockContext = async opts => ({ ...opts, name: "核对", prompt: "核对" });
+  d.readLinkedDraft = d.payloadSnapshot = async () => null;
+  let prepared = false;
+  d.harness.use({ beforeDelegate() { prepared = true; plugin.settings.scheduleEnabledAt = 0; } });
+  await tickScheduledDelegation(plugin, time(6, 9, 0, 1));
+  assert.equal(prepared, true);
+  assert.deepEqual(plugin.jobs, {});
+  assert.match(notes.get(path), /^- PAUSED /);
+});

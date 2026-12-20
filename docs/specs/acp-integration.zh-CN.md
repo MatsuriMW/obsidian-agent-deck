@@ -18,5 +18,7 @@
 | **仅追踪 / 桌面填入** | 千问办公、Grok Bot、Cindy、Orca、Muse、豆包工作、ChatCut、TeleAgent（Windows UIA / Linux `xdotool` 填入不自动提交）均 `trackingOnly: true`，不参与后台 ACP/CLI 委派；详情见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) §5。 |
 | **整理模型与菜单栏** | 整理 / Dreaming / 总结走「记录」页所选已登录 CLI 或 OpenAI 兼容 API（支持备用源与计费确认弹窗，只读追踪不调 CLI）；macOS 菜单栏正本位于 `src/menubar/*.swift`（合成 `src/menubar.swift`，仅 `darwin` 启用，Windows 自动跳过）。 |
 
+同一任务的人工审批按收到的顺序展示。只要还有请求未处理，任务保持 `needs-approval`，步骤显示当前待确认的操作。最后一项处理后才恢复 `running`。取消任务后，迟到的选择不会再次响应或恢复运行。回归见 `test/acp-hermes-qwenwork.test.mjs`。
+
 ## 实测握手记录
 - **CodeBuddy CLI 2.164.0（macOS，2026-12-10）**：只发 `initialize`（`protocolVersion: 1`，未建会话、未发 prompt），约 0.9 秒返回 `protocolVersion: 1`、`loadSession: true`（无 `sessionCapabilities.resume`，续聊只能走 `session/load`）、`promptCapabilities.image/embeddedContext`、`mcpCapabilities.http/sse`，`authMethods` 列出 iOA / Google·GitHub / 微信 / 企业域名；未登录时的 `session/new` 行为未测。

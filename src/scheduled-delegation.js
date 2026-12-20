@@ -100,7 +100,7 @@ async function claimAppointments(plugin, file, day, now, enabledAt, fileCache = 
       } else {
         const claim = ensureBlockId(withStatus(lines[at], "QUEUED"), blockId || makeBlockId("", task.agent));
         lines[at] = claim.line;
-        claimed.push({ blockId: claim.blockId, line: claim.line, dueAt });
+        claimed.push({ blockId: claim.blockId, line: claim.line, dueAt, enabledAt });
       }
     }
     if (!changed) {
@@ -135,28 +135,49 @@ export async function markScheduledDispatchFailed(plugin, path, blockId) {
   });
 }
 
+// A claim belongs to one enable period. Recheck after async preparation as well as at pickup.
+export async function readScheduledClaim(plugin, file, claim) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded) return;
+  const text = await ctx.host.readNote(file.path);
+  const inScope = note => !ctx.host._unloaded && !isPrivateFrontmatter(note)
+    && !isPathExcluded(file.path, ctx.host.settings.delegate?.excludedDirs);
+  if (!inScope(text)) return;
+  const lines = text.split(/\r?\n/);
+  const at = uniqueTaskLine(lines, claim.blockId);
+  if (lines[at] !== claim.line) return;
+  const block = blockAt(lines, at);
+  if (hasLink(lines, block) >= 0) return;
+  if (ctx.host.settings.scheduleEnabledAt !== claim.enabledAt) {
+    await updateNote(plugin, file.path, current => {
+      if (!inScope(current)) return current;
+      const rows = current.split(/\r?\n/);
+      const index = uniqueTaskLine(rows, claim.blockId);
+      if (rows[index] !== claim.line || hasLink(rows, blockAt(rows, index)) >= 0) return current;
+      rows[index] = withStatus(rows[index], "PAUSED");
+      addScheduleRecord(rows, index, t("预约已关闭，本次未启动，可手动派发"));
+      return rows.join(current.includes("\r\n") ? "\r\n" : "\n");
+    });
+    return;
+  }
+  const task = parseScheduledTask(lines[at]);
+  if (!canSchedule(ctx, task.agent)) throw new Error(task.agent);
+  return { task, lines, block };
+}
+
 async function dispatchClaim(plugin, file, claim) {
   const ctx = resolveKernelContext(plugin);
   try {
-    if (ctx.host._unloaded || !ctx.host.settings.scheduleEnabledAt) return;
-    const text = await ctx.host.readNote(file.path);
-    if (isPrivateFrontmatter(text) || isPathExcluded(file.path, ctx.host.settings.delegate?.excludedDirs)) return;
-    const lines = text.split(/\r?\n/);
-    const at = uniqueTaskLine(lines, claim.blockId);
-    if (lines[at] !== claim.line) return;
-    const bodyStart = frontmatterEnd(lines, { requireClosed: true, requireKey: true });
-    const ignored = ignoredMarkdownLines(lines, bodyStart);
-    if (at < bodyStart || ignored.has(at)) return;
-    const task = parseScheduledTask(lines[at]);
-    const block = blockAt(lines, at);
-    if (!canSchedule(ctx, task.agent)) throw new Error(task.agent);
-    if (hasLink(lines, block) >= 0) return;
+    const current = await readScheduledClaim(plugin, file, claim);
+    if (!current) return;
+    const { task, lines, block } = current;
+    const at = block.start;
     const children = lines.slice(at + 1, block.end + 1);
     if (task.body) children.unshift("- " + task.body);
     block.text = children.join("\n").trimEnd();
     await ctx.delegation.delegator.delegate({
       agent: task.agent, destination: "background", file, lines, block,
-      mentionResolved: true, scheduledAt: claim.dueAt,
+      mentionResolved: true, scheduledAt: claim.dueAt, scheduledClaim: claim,
     });
   } catch (error) {
     await markScheduledDispatchFailed(plugin, file.path, claim.blockId);

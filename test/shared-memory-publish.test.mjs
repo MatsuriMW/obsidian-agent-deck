@@ -767,3 +767,32 @@ test("首次更新碰到手改发布副本，保留原文并立刻从共享清�
   assert.equal(fs.readFileSync(file, "utf8"), original);
   assert.equal(loadMemories(vault, { scope: "shared" }).entries.length, 0);
 });
+
+test("同一 MCP 实例在等长、等时间的私密切换后不得复用旧记忆", t => {
+  const { vault, mem, indexDir } = publishFixture(t);
+  const file = path.join(mem, "m-abc.md");
+  const server = createMcpServer({ vault, indexDir });
+  const index = () => server.handleRequest({ jsonrpc: "2.0", id: 1, method: "resources/read",
+    params: { uri: "memory://index" } }).result.contents[0].text;
+  const call = (name, args = {}) => server.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call",
+    params: { name, arguments: args } }).result.content[0].text;
+  const profile = () => call("memory_profile");
+  const read = () => call("memory_read", { ref: "m-abc" });
+  const search = () => call("memory_search", { query: "标记" });
+  const raw = serializeMemoryFile({ id: "m-abc", kind: "preference", text: "标记甲", verified: true, alwaysInject: true, private: true });
+  const replace = text => {
+    fs.writeFileSync(file, text);
+    fs.utimesSync(file, 1700000000, 1700000000);
+    return fs.statSync(file).size;
+  };
+  const visible = raw.replace("private: true", "private: false");
+  const size = replace(visible);
+  for (const access of [index, read, search, profile]) assert.match(access(), /标记甲/);
+  assert.equal(replace(raw.replace("private: true", "private: true ")), size);
+  for (const access of [index, read, search, profile]) assert.doesNotMatch(access(), /标记甲/);
+  assert.equal(loadMemories(vault).entries.length, 0);
+  assert.equal(replace(visible.replaceAll("标记甲", "标记乙")), size);
+  for (const access of [index, read, search, profile]) assert.match(access(), /标记乙/);
+  fs.unlinkSync(file);
+  assert.doesNotMatch(index(), /标记乙/);
+});

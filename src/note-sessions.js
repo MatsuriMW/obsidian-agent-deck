@@ -8,7 +8,7 @@ import { canOpenClient, activeJob } from "./workflow.js";
 import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import * as J from "./journal.js";
-import { parseCrossDayRefLine } from "./outline.js";
+import { parseCrossDayRefLine, ignoredMarkdownLines } from "./outline.js";
 import { AcpPermissionModal, ConversationModal } from "./ui/conversation/conversation-modal.js";
 import { t } from "./i18n.js";
 import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
@@ -370,8 +370,10 @@ export function sessionsAtTask(plugin, path, line, lines) {
   if (!block) return [];
   const bid = J.blockIdOf(lines[block.start]);
   const found = new Map();
+  const ignored = ignoredMarkdownLines(lines);
   const width = s => (s.match(/^[ \t]*/)?.[0] || "").replace(/\t/g, "    ").length;
   for (let n = block.start + 1; n <= block.end; n++) {
+    if (ignored.has(n)) continue;
     const link = J.parseLink(lines[n]);
     if (!link) continue;
     let owner = n - 1;
@@ -382,7 +384,7 @@ export function sessionsAtTask(plugin, path, line, lines) {
     found.set(`${link.agent}:${link.sid}`, { ...resolveKernelContext(plugin).tracking.usage.meta.get(link.sid), ...link, ...(transport ? { transport } : {}) });
   }
   for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) {
-    if (job.path !== path || !((bid && job.blockId === bid) || job.lineText === lines[block.start])) continue;
+    if (job.path !== path || !(job.blockId ? job.blockId === bid : job.lineText === lines[block.start])) continue;
     found.set(`${job.agent}:${job.sessionId || job.id}`, { ...resolveKernelContext(plugin).tracking.usage.meta.get(job.sessionId), ...job, sid: job.sessionId });
   }
   return [...found.values()];

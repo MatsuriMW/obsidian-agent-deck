@@ -732,3 +732,37 @@ rl.on("line", (line) => {
     rmDirSafe(dirC);
   }
 });
+
+test("连续两项 ACP 审批只在最后一项处理后恢复运行，取消不复活", async () => {
+  const { requestAcpPermission } = await loadPluginBundle("export { requestAcpPermission } from './src/note-sessions.js';");
+  for (const cancel of [false, true]) {
+    const opened = [], responses = [];
+    class Dialog {
+      constructor(app, info, choose) { this.choose = choose; }
+      open() { opened.push(this); }
+      close() { this.choose(); }
+    }
+    const plugin = { settings: { delegate: { hermes: { autoApprove: false } } }, app: {} };
+    plugin.requestAcpPermission = (info, runner) => requestAcpPermission(plugin, info, runner, { PermissionModal: Dialog });
+    const job = { agent: "hermes", state: "running" };
+    const runner = new AcpRunner({ plugin, settings: plugin.settings, saveJobs() {}, refreshUI() {} }, job);
+    runner.respond = id => responses.push(id);
+    for (const id of [1, 2]) runner.onMessage({ id, method: "session/request_permission", params: {
+      toolCall: { title: "查询文档 " + id }, options: [{ optionId: "deny", kind: "reject_once" }],
+    } });
+    await new Promise(setImmediate);
+    assert.equal(opened.length, 1);
+    assert.equal(job.step, "查询文档 1");
+    opened[0].choose("deny");
+    await new Promise(setImmediate);
+    assert.deepEqual(responses, [1]);
+    assert.equal(opened.length, 2);
+    assert.equal(job.state, "needs-approval");
+    assert.equal(job.step, "查询文档 2");
+    if (cancel) runner.cancel();
+    opened[1].choose("deny");
+    await new Promise(setImmediate);
+    assert.deepEqual(responses, cancel ? [1] : [1, 2]);
+    assert.equal(job.state, cancel ? "cancelled" : "running");
+  }
+});

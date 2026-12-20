@@ -143,3 +143,46 @@ test("信箱领域助手：标题清洗、inboxAdd 自动净化、按 blockId �
   await openReplySource(plugin, { path: notePath, blockId: "ad-missing", questionId: "ad-q-open99", question: "本阶段授权边界到哪一步？" });
   assert.equal(cursorLine, 2);
 });
+
+test("信箱只向原会话或明确选择的会话发送，失败保留待答和草稿", async () => {
+  const api = await loadPluginBundle(`
+    export { submitInboxReply, applyReply, continueAfterReply } from "./src/reply-actions.js";
+    export { sessionsAtTask } from "./src/note-sessions.js";
+  `);
+  const a = "11111111-2222-4333-8444-555555555509", b = "22222222-2222-4333-8444-555555555509";
+  for (const mode of ["multi", "missing", "ambiguous", "choose", "readError", "deleted", "duplicate", "race", "double", "changed", "sample", "fencedLink", "writeError", "sendError"]) {
+    const entry = item("task.md", "核对吗？", { agent: "codex", sid: mode === "ambiguous" ? "" : a });
+    const question = "  - ❓ 核对吗？ ^" + entry.questionId;
+    const text = [...(mode === "sample" ? ["~~~", question, "~~~"] : []), "- TOREVIEW 核对 ^ad-x",
+      ...(mode === "fencedLink" ? ["  ~~~", "  - 🔗 [Codex](codex://threads/" + a + ")", "  ~~~"] : []),
+      ...(mode === "fencedLink" ? [b] : [a,b]).map(id => "  - 🔗 [Codex](codex://threads/" + id + ")"),
+      ...(mode === "deleted" ? ["  - ❓ 其他问题 ^ad-q-22222222"] : [mode === "changed" ? question.replace("核对", "删除") : question]),
+      ...(mode === "duplicate" ? [question] : [])].join("\n");
+    const file = { path: entry.path, text };
+    const sent = [];
+    const p = {
+      jobs: {}, usage: { meta: new Map() }, settings: { replyInbox: [entry] },
+      app: { vault: { getAbstractFileByPath: () => file, process: async (f, fn) => {
+        if (mode === "writeError") throw new Error("write failed");
+        if (mode === "race") f.text = f.text.replace(question, "");
+        f.text = fn(f.text);
+      } } },
+      readNote: async () => { if (mode === "readError") throw new Error("read failed"); return file.text; },
+      sourceViewForPath: () => null, viewForPath: () => null, saveSettings: async () => {},
+      refreshReplyInbox() {}, notice() {}, canContinueSession: s => !["missing", "choose"].includes(mode) || s.sid === b,
+      delegator: { continueSession: async s => { sent.push(s.sid); if (mode === "sendError") throw new Error("offline"); } },
+    };
+    for (const key of ["applyReply", "continueAfterReply", "sessionsAtTask"]) p[key] = (...args) => api[key](p, ...args);
+    const submit = () => api.submitInboxReply(p, entry, "确认", { continueSession: true,
+      ...(mode === "choose" ? { selectedSession: { agent: "codex", sid: b } } : {}) });
+    const [result] = mode === "writeError" ? [await assert.rejects(submit, /write failed/)]
+      : await Promise.all(mode === "double" ? [submit(), submit()] : [submit()]);
+    if (mode === "sample") assert.ok(file.text.startsWith("~~~\n" + question + "\n~~~"));
+    if (mode === "sendError") await submit();
+    const ok = ["multi", "choose", "double", "sample", "sendError"].includes(mode);
+    assert.deepEqual(sent, ok ? [mode === "choose" ? b : a] : [], mode);
+    assert.equal((file.text.match(/✍️/g) || []).length, ok ? 1 : 0, mode);
+    assert.equal(p.settings.replyInbox.length, ok ? 0 : 1, mode);
+    if (!ok) assert.ok(!result?.saved, mode);
+  }
+});
