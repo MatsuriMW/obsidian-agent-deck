@@ -39,6 +39,10 @@
 
 ## 近期交付基线
 
+### 1.27.2 · 跨平台路径层加固、软链接边界与移动端垫片修复（2026-12-21）
+
+- 修复 Windows 路径层与 Carbon 审查发现的 7 项边界问题（悬空/中间软链接越界、移动端 `path.win32` UNC/盘符遍历垫片、`session-paths`/`pathKey` 相对盘符与裸 UNC 根、扩展长路径混合斜杠、大小写不敏感库 `vaultEntry` 隐私防护、重复键名变体与 ESLint 守卫绕过）。已通过双平台 CI（`macos-latest` + `windows-latest`）与本地 164 套测试，并在 macOS Obsidian `demo-vault` 与主库热重载只读检查；Windows 真机 GUI、Outline Journal 与物理移动端待测。
+
 ### 1.27.1 · 契约加固、看板写锁死锁修复与模块收口（2026-12-21）
 
 - 已在 macOS Obsidian `demo-vault` 实测升级、扫描与缓存 v48、内置 JSONL 适配层、螺旋快照、项目任务看板写锁死锁修复、并发写回与代码围栏隔离，并在主库热重载只读检查（零 `agent-deck` 报错）。Windows GUI、Outline Journal 与物理移动端待测。
@@ -46,10 +50,6 @@
 ### 1.27.0 · 统一数据目录、迁移恢复与共享保护（2026-12-20）
 
 - macOS Obsidian 使用发版前构建的隔离样本验证迁移、手动续迁及冲突保护，范围见上方「数据目录与共享」。SQLite 回滚和工作日志中途切换用自动化验证。Windows、Outline Journal 与移动端宿主实机待测。
-
-### 1.26.9 · Codex 日记、项目目录关联与多库缓存隔离（2026-12-17）
-
-- macOS Obsidian 已验证母会话登记、缺源恢复、同路径换日志、目录关联与解除、看板归属和新旧库并行。宿主使用主线程回退，另用 Node 验证打包后的 Worker。Windows 和 Outline Journal 实机待测。
 
 ## 当前未测空白（待后续实机验证）
 

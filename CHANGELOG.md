@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.27.2
+
+- **全面加固跨平台路径层与 Windows 兼容**。统一 `platform.js`、`session-paths.js`、`project-folders.js`、`session-groups.js`、`data-paths.js`、`data-directory.js` 与 `context-core` 的路径规范化、键名折叠与根目录校验：修复盘符/UNC 混合斜杠与扩展长路径（`\\?\UNC\`、`//?/UNC/`）处理，拒绝 `file://` / 相对盘符（`C:foo\bar`）/ 裸盘符 / 仅主机名 UNC / 裸共享根与 `.` 开头路径段，统一 `resolveVaultRoot` 跨平台行为与 `pathKey` / `sameFolder` / `canonicalSidebarProjectKey` 键名匹配（覆盖 `details`、`order` 与看板关联），并在 `removeEmptyVaultDir` 加入 Windows 文件锁重试。
+- **修复悬空软链接与共享记忆越界风险**。`resolveNearestRealPath` 合并两处重复实现、保留长路径 `\\?\` 系统调用并支持有界跳数（40 跳）追踪悬空符号链接；`publishSharedMemory` 写盘前逐段校验中间目录与目标文件的越界及软链接状态，禁止通过符号链接子目录写出 Vault；`isPathContainedIn` 统一 `..`/`.` 归一化与 UNC 大小写折叠。
+- **修复移动端 `path.win32` 垫片与大小写不敏感库隐私绕过**。`esbuild-mobile-shims.mjs` 新增独立 `normWin32` 与 `win32Path` 实现，保持 UNC `//host/share` 根并锚定盘符遍历（`C:\Work\..\..` → `C:/`）；`vaultIgnoresCase` 默认覆盖 macOS 与 Windows，项目笔记创建、绑定、路由、日志与迁移统一走 `vaultEntry` 并绑定真实路径大小写，避免大小写差异绕过 `private: true` 防护。
+- **收紧静态 ESLint 门禁与双平台 CI 验证**。允许数组数字下标（如 `details[0]`），新增 `(sp.details || {})[key]` 绕过拦截，并将 `normalizeProjectFolder` / `normalizeProjectRoot` / `normalizeFsPath` 等值比较守卫扩展至 `src/context-core` 全域；双平台 CI（`macos-latest` + `windows-latest`）全绿通过。
+
 ## 1.27.1
 
 - **修复项目任务看板改写死锁**。在看板中调整优先级、预估耗时、编辑标题或添加子任务时，不再因嵌套文件写锁卡住，并发修改同一笔记的任务行也能按序落盘。
