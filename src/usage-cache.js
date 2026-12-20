@@ -5,7 +5,7 @@ import { isCodexLog, retireCodexSession } from "./agent-ingestors.js";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
-import { compactStringDigest, renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
+import { compactStringDigest, pathKey, renameWithRetrySync, temporaryFile, writeAtomicSync } from "./platform.js";
 export { compactStringDigest };
 import { packHookState, unpackHookState } from "./adapters/hook-session-core.js";
 import { listRemoteHosts, normalizeRemoteHostId, remoteHostSourceSignature } from "./remote-ssh-config.js";
@@ -408,7 +408,7 @@ function hydrateUsageFromParsed(usage, data, legacyDays) {
 export async function loadUsageCache(usage, file, legacyDays) {
   try {
     const raw = await fsp.readFile(file).catch(error => {
-      if (error.code !== "ENOENT" || file !== usageCachePath(usage, path.dirname(file))) throw error;
+      if (error.code !== "ENOENT" || pathKey(file) !== pathKey(usageCachePath(usage, path.dirname(file)))) throw error;
       const dir = path.dirname(file);
       return fsp.readFile(usageCachePath(usage, dir, PREVIOUS_SCOPED_VERSION)).catch(previous => {
         if (previous.code !== "ENOENT") throw previous;

@@ -200,7 +200,7 @@ test("renderSidebarProjects keeps active/saved projects ahead of unsaved newer q
         metadataCache: { getFirstLinkpathDest: () => null },
         workspace: { openLinkText() {} },
       },
-      settings: { projectFolders: { Active: dirActive }, ui: { sidebarProjects: { version: 1, folders: [], details: {}, order: { 7: [`path:${dirActive}`] } } } },
+      settings: { projectFolders: { Active: dirActive }, ui: { sidebarProjects: { version: 1, folders: [], details: {}, order: { 7: [`path:${process.platform === "win32" ? `${dirActive.replace(/^[a-z]:/i, (m) => m.toUpperCase()).replace(/\//g, "\\")}\\` : `${dirActive}/`}`] } } } },
       jobs: {},
       agentEnabled: () => true,
       saveSettings() {},
@@ -225,6 +225,7 @@ test("renderSidebarProjects keeps active/saved projects ahead of unsaved newer q
 
   view.render();
   const ids = slots.list.children.map((c) => c.dataset.project);
+  assert.ok(ids.indexOf("Active") >= 0 && ids.indexOf("tmp-omega") >= 0, "both projects rendered");
   assert.equal(ids.indexOf("Active") < ids.indexOf("tmp-omega"), true, "saved order stays ahead of newer unsaved temp dir");
 
   const standaloneCard = slots.list.children.find((c) => c.dataset.project === "__standalone__");

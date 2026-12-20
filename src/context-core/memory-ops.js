@@ -616,7 +616,7 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   }
   const abs = path.resolve(dir, `${relWant}.md`);
   const absArchive = path.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path.basename(relWant)}.md`);
-  const insideMain = abs === path.resolve(dir, path.basename(abs));
+  const insideMain = key(abs) === key(path.resolve(dir, path.basename(abs)));
   const insideArchive = key(abs) === key(absArchive);
   if (!insideMain && !insideArchive) return null;
   const exact = entries.find((e) => key(path.resolve(e.path).replace(/\.md$/i, ".md")) === key(abs));

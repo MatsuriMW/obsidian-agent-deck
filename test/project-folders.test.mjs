@@ -584,3 +584,53 @@ test("Windows backslash and lowercase drive-letter journalLinks match registered
   assert.ok(alphaRow, "Alpha project row should exist");
   assert.equal(alphaRow.folder.sessions.length, 2);
 });
+
+test("sidebar detail and order helpers normalize Windows drive casing and migrate legacy keys", async () => {
+  const {
+    canonicalSidebarProjectKey,
+    canLinkJournalFolder,
+    patchSidebarProjectDetail,
+    readSidebarProjectDetail,
+  } = await import("../src/project-folders.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+
+  assert.equal(canonicalSidebarProjectKey("path:D:\\work\\Primary\\"), "path:d:/work/primary");
+  const legacyKey = "path:D:\\work\\Primary";
+  const details = { [legacyKey]: { hidden: "Alpha", remark: "kept" } };
+  assert.equal(readSidebarProjectDetail("path:d:/work/primary", { cwd: "d:/work/primary" }, details)?.remark, "kept");
+  assert.equal(
+    canLinkJournalFolder(
+      { projectFolders: { Alpha: "d:/work/primary" }, ui: { sidebarProjects: { details } } },
+      { name: "Alpha", path: "D:\\work\\primary", source: "D:\\work\\secondary" },
+    ),
+    false,
+    "legacy-cased hidden detail must suspend journal link",
+  );
+
+  patchSidebarProjectDetail(details, "path:d:/work/primary", { cwd: "d:/work/primary" }, (prev) => {
+    delete prev.hidden;
+    return prev;
+  });
+  assert.equal(Object.hasOwn(details, legacyKey), false, "legacy alias key migrated");
+  assert.deepEqual(details["path:d:/work/primary"], { remark: "kept" });
+
+  const now = Date.now();
+  const dirA = "D:\\work\\alpha";
+  const dirB = "D:\\work\\beta";
+  const { rows } = buildVisibleProjectRows(
+    [
+      { sid: "wa", agent: "codex", cwd: dirA, state: "idle", lastAt: now - 5000 },
+      { sid: "wb", agent: "codex", cwd: dirB, state: "idle", lastAt: now - 100 },
+    ],
+    [],
+    {
+      settings: {
+        projectFolders: { Alpha: dirA },
+        ui: { sidebarProjects: { details: {}, order: { 7: ["path:D:\\work\\alpha"] } } },
+      },
+    },
+  );
+  const ids = rows.map((r) => r.folder.name);
+  assert.ok(ids.includes("Alpha") && ids.includes("beta"));
+  assert.ok(ids.indexOf("Alpha") < ids.indexOf("beta"), "Windows uppercase/backslash order key keeps Alpha ahead");
+});

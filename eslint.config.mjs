@@ -45,6 +45,24 @@ const OBSIDIAN_PATH_SYNTAX_RULES = [
   },
 ];
 
+const SIDEBAR_DETAILS_SYNTAX_GUARDS = [
+  {
+    selector: "MemberExpression[computed=true][object.property.name='details']",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct *.details[key] lookup (breaks Windows drive casing and /private aliases).",
+  },
+  {
+    selector: "MemberExpression[computed=true][object.type='Identifier'][object.name=/^(?:details|spDetails|sidebarDetails)$/]",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct details[key] lookup (breaks Windows drive casing and /private aliases).",
+  },
+];
+
+const NORMALIZE_PATH_EQ_GUARDS = [
+  {
+    selector: "BinaryExpression:matches([operator='==='],[operator='!==']):matches([left.callee.name='normalizeProjectFolder']:not([right.type='Literal']),[right.callee.name='normalizeProjectFolder']:not([left.type='Literal']))",
+    message: "Use sameFolder() or pathKey() instead of comparing normalizeProjectFolder() with === / !==.",
+  },
+];
+
 const CONTEXT_CORE_RESTRICTED_GLOBALS = [
   { name: "window", message: "src/context-core must remain pure Node / host-agnostic." },
   { name: "document", message: "src/context-core must remain pure Node / host-agnostic." },
@@ -213,16 +231,37 @@ export default [
       }],
     },
   },
-  // 2. General plugin/UI modules: enforce host-bridge, safe DOM, and zero hardcoded .obsidian
+  // 2. General plugin/UI modules: enforce host-bridge, safe DOM, zero hardcoded .obsidian, and normalized path lookups
   {
     files: ["src/**/*.js"],
-    ignores: ["src/context-core/**/*.js", ...OBSIDIAN_HOST_ALLOWLIST, "src/main.js"],
+    ignores: [
+      "src/context-core/**/*.js",
+      ...OBSIDIAN_HOST_ALLOWLIST,
+      "src/main.js",
+      "src/project-folders.js",
+      "src/harness-detect.js",
+    ],
     rules: {
       "no-restricted-syntax": [
         "error",
         ...COMMON_RESTRICTED_SYNTAX,
         ...HOST_ADAPTER_SYNTAX_GUARDS,
         ...OBSIDIAN_PATH_SYNTAX_RULES,
+        ...SIDEBAR_DETAILS_SYNTAX_GUARDS,
+        ...NORMALIZE_PATH_EQ_GUARDS,
+      ],
+    },
+  },
+  // 2b. Narrow owner allowlist for details[key] (project-folders owns canonical sidebar details; harness-detect owns probe map)
+  {
+    files: ["src/project-folders.js", "src/harness-detect.js"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...COMMON_RESTRICTED_SYNTAX,
+        ...HOST_ADAPTER_SYNTAX_GUARDS,
+        ...OBSIDIAN_PATH_SYNTAX_RULES,
+        ...NORMALIZE_PATH_EQ_GUARDS,
       ],
     },
   },
@@ -235,6 +274,8 @@ export default [
         ...COMMON_RESTRICTED_SYNTAX,
         ...HOST_ADAPTER_SYNTAX_GUARDS,
         ...OBSIDIAN_PATH_SYNTAX_RULES,
+        ...SIDEBAR_DETAILS_SYNTAX_GUARDS,
+        ...NORMALIZE_PATH_EQ_GUARDS,
         {
           selector: ":not(CallExpression[callee.property.name='registerInterval']) > CallExpression[callee.property.name='setInterval']",
           message: "Wrap plugin setInterval() inside this.registerInterval(...) so unload cleans up timers.",
@@ -254,6 +295,8 @@ export default [
         "error",
         ...COMMON_RESTRICTED_SYNTAX,
         ...HOST_ADAPTER_SYNTAX_GUARDS,
+        ...SIDEBAR_DETAILS_SYNTAX_GUARDS,
+        ...NORMALIZE_PATH_EQ_GUARDS,
       ],
     },
   },
@@ -261,7 +304,12 @@ export default [
   {
     files: ["src/host-bridge.js"],
     rules: {
-      "no-restricted-syntax": ["error", ...COMMON_RESTRICTED_SYNTAX],
+      "no-restricted-syntax": [
+        "error",
+        ...COMMON_RESTRICTED_SYNTAX,
+        ...SIDEBAR_DETAILS_SYNTAX_GUARDS,
+        ...NORMALIZE_PATH_EQ_GUARDS,
+      ],
     },
   },
   // 6. Pure Node Context Core: zero Obsidian/Electron/CM6/i18n/app.*/DOM

@@ -691,15 +691,29 @@ function realFolder(p) {
   }
 }
 
+function normalizePosixFolder(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.startsWith("~") || s.startsWith("//") || s.includes("\\")) return "";
+  const clean = path.posix.normalize(s).replace(/\/+$/, "");
+  return /^\/[^/]+/.test(clean) ? clean : "";
+}
+
 /** Compares two project folder paths across symlinks and platform case conventions. */
 export function sameFolder(a, b) {
   const x = normalizeProjectFolder(a);
   const y = normalizeProjectFolder(b);
-  if (!x || !y) return false;
-  const rx = realFolder(x);
-  const ry = realFolder(y);
-  const winPair = process.platform === "win32" || (/^(?:[A-Za-z]:\/|\/\/)/.test(rx) && /^(?:[A-Za-z]:\/|\/\/)/.test(ry));
-  return winPair ? rx.toLowerCase() === ry.toLowerCase() : rx === ry;
+  if (x && y) {
+    const rx = realFolder(x);
+    const ry = realFolder(y);
+    const winPair = process.platform === "win32" || (/^(?:[A-Za-z]:\/|\/\/)/.test(rx) && /^(?:[A-Za-z]:\/|\/\/)/.test(ry));
+    return winPair ? rx.toLowerCase() === ry.toLowerCase() : rx === ry;
+  }
+  if (process.platform === "win32" && !x && !y) {
+    const px = normalizePosixFolder(a);
+    const py = normalizePosixFolder(b);
+    return Boolean(px && py && px === py);
+  }
+  return false;
 }
 
 /** Fast zero-allocation 128-bit string digest for in-memory change detection without retaining full JSON payloads. */

@@ -1,7 +1,20 @@
 // Modal helpers for adding and persisting sidebar project folders.
 import { Modal } from "obsidian";
 import { t } from "../../i18n.js";
-import { ensureSidebarProjects, overlapsJournalLink, canLinkJournalFolder, journalFolderLinks, projectFolderEntries, canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, sidebarProjectKey } from "../../project-folders.js";
+import {
+  ensureSidebarProjects,
+  overlapsJournalLink,
+  canLinkJournalFolder,
+  journalFolderLinks,
+  patchSidebarProjectDetail,
+  projectFolderEntries,
+  readSidebarProjectDetail,
+  canPickNativeFolder,
+  folderExists,
+  normalizeProjectFolder,
+  pickNativeFolder,
+  sidebarProjectKey,
+} from "../../project-folders.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 /**
@@ -98,7 +111,7 @@ export function openAddProjectFolder(p, value, onAdded = null) {
     label: t("本地文件夹路径"),
     folder: true,
     defaultPath: value || p.vaultPath,
-    projects: projectFolderEntries(p.settings).filter(entry => !p.settings.ui?.sidebarProjects?.details?.[sidebarProjectKey({ cwd: entry.path })]?.hidden),
+    projects: projectFolderEntries(p.settings).filter(entry => !readSidebarProjectDetail(sidebarProjectKey({ cwd: entry.path }), { cwd: entry.path }, p.settings.ui?.sidebarProjects?.details)?.hidden),
     links: value ? [] : journalFolderLinks(p.settings),
     onUnlink: link => mutateSidebarProjects(p, current => {
       current.journalLinks = journalFolderLinks(p.settings).filter(item => item !== link);
@@ -118,10 +131,14 @@ export function openAddProjectFolder(p, value, onAdded = null) {
       const key = sidebarProjectKey({ cwd });
       const state = p.settings.ui?.sidebarProjects;
       const manual = state?.folders?.some((folderPath) => sidebarProjectKey({ cwd: folderPath }) === key);
-      if (!manual || state?.details?.[key]?.hidden) {
+      if (!manual || readSidebarProjectDetail(key, { cwd }, state?.details)?.hidden) {
         mutateSidebarProjects(p, (current) => {
           if (!manual) current.folders.push(cwd);
-          if (current.details[key]) delete current.details[key].hidden;
+          patchSidebarProjectDetail(current.details, key, { cwd }, (prev) => {
+            if (!Object.keys(prev).length) return null;
+            delete prev.hidden;
+            return prev;
+          });
         }, onAdded);
       }
     },

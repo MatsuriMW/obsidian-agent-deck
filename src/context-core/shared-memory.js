@@ -346,7 +346,7 @@ function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir =
   if (isPathContainedIn(realMemDir, realOut, { caseInsensitive }) || isPathContainedIn(realOut, realMemDir, { caseInsensitive })) {
     throw new Error(`共享输出目录不能与私有记忆目录重合或互相嵌套：${rawOut}`);
   }
-  if (externalDir && realOut === realVault) {
+  if (externalDir && isPathContainedIn(realVault, realOut, { caseInsensitive }) && isPathContainedIn(realOut, realVault, { caseInsensitive })) {
     throw new Error(`外部导出目录不能直接指向 Vault 根目录：${rawOut}`);
   }
   return rawOut;

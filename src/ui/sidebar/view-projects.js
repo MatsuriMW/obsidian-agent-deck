@@ -4,7 +4,16 @@ import { setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
 import { ConfirmDialogModal } from "../modals/confirm-dialog.js";
 import { planProjectRoute } from "../../project-route.js";
-import { isRestorableHiddenProject, projectKey, resolveProjectNote, sameFolder, sidebarProjectKey } from "../../project-folders.js";
+import {
+  canonicalSidebarProjectKey,
+  isRestorableHiddenProject,
+  patchSidebarProjectDetail,
+  projectKey,
+  readSidebarProjectDetail,
+  resolveProjectNote,
+  sameFolder,
+  sidebarProjectKey,
+} from "../../project-folders.js";
 import { matchesHostFilter } from "../../remote-ssh-config.js";
 import { buildVisibleProjectRows, SIDEBAR_PRIORITIES } from "../../session-groups.js";
 import { ALL_PROJECTS_ID, diffEscalations, groupRulerBars, projectAttentionProfile } from "../../project-attention-model.js";
@@ -91,7 +100,12 @@ export function renderProjectFolderActions(view, parent) {
     for (const [key, detail] of Object.entries(details)) {
       if (!isRestorableHiddenProject(key, detail, p.settings)) continue;
       menu.addItem((item) => item.setTitle(detail.hidden).setIcon("folder").onClick(() => {
-        updateProjects(view, (state) => { delete state.details[key].hidden; });
+        updateProjects(view, (state) => {
+          patchSidebarProjectDetail(state.details, key, detail.folder || null, (prev) => {
+            delete prev.hidden;
+            return prev;
+          });
+        });
       }));
     }
     menu.showAtMouseEvent(event);
@@ -109,7 +123,7 @@ function findBoardMatchedRow(boardProject, rows, details = {}) {
       const name = r.folder.rawBaseName || r.folder.name || "";
       return targetNameKey && projectKey(name) === targetNameKey;
     })
-    || (boardProject.notePath && rows.find((r) => details[r.key]?.notePath === boardProject.notePath))
+    || (boardProject.notePath && rows.find((r) => readSidebarProjectDetail(r.key, r.folder, details)?.notePath === boardProject.notePath))
     || null
   );
 }
@@ -133,16 +147,18 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
   const boardVisible = Boolean(boardProject || uiCtx?.boardVisible || hasVisibleProjectTaskBoard(p.app));
 
   if (boardProject) {
+    const boardKey = boardProject.key || sidebarProjectKey({ id: boardProject.id, name: boardProject.name, cwd: boardProject.cwd });
+    const boardDetail = readSidebarProjectDetail(boardKey, boardProject, details) || {};
     const matched = findBoardMatchedRow(boardProject, rows, details) || {
       folder: emptyFolder({
         id: boardProject.id || boardProject.name || "",
         name: boardProject.name || boardProject.id || "",
         cwd: boardProject.cwd || "",
       }),
-      key: boardProject.key || sidebarProjectKey({ id: boardProject.id, name: boardProject.name, cwd: boardProject.cwd }),
+      key: boardKey,
       group: 0,
-      priority: details[boardProject.key]?.priority || "",
-      detail: details[boardProject.key] || {},
+      priority: boardDetail.priority || "",
+      detail: boardDetail,
     };
     const visibleRows = [matched];
     // Suppress the sidebar ruler whenever the Project Task Board is open so only one ruler stays active.
@@ -259,15 +275,14 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
           }
           if (!folder.isStandalone) {
             menu.addItem((it) => it.setTitle(detail.pinned ? t("取消置顶") : t("置顶项目")).setIcon(detail.pinned ? "pin-off" : "pin").onClick(() => updateProjects(view, (st) => {
-              st.details[key] = {
-                ...st.details[key],
+              patchSidebarProjectDetail(st.details, key, folder, {
                 pinned: !detail.pinned,
                 folder: detail.pinned ? null : { id: folder.id, name: lookupName, cwd: folder.cwd, remoteHost: folder.remoteHost },
-              };
+              });
             })));
             for (const lv of PRIORITIES) {
               menu.addItem((it) => it.setTitle(lv ? t("优先级 {level}", { level: lv }) : t("无优先级")).setChecked?.(lv === (detail.priority || "")).onClick(() => updateProjects(view, (st) => {
-                st.details[key] = { ...st.details[key], priority: lv };
+                patchSidebarProjectDetail(st.details, key, folder, { priority: lv });
               })));
             }
           }
@@ -293,7 +308,7 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
     renderPinDock(slots.pinDock, pinnedItems, {
       onSelect: jumpToProject,
       onUnpin: (item) => updateProjects(view, (st) => {
-        st.details[item.key] = { ...st.details[item.key], pinned: false, folder: null };
+        patchSidebarProjectDetail(st.details, item.key, null, { pinned: false, folder: null });
       }),
     });
   }
@@ -373,7 +388,7 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
   const inferred = !folder.isStandalone && resolveProjectNote(p.app, p.settings, { cwd: folder.cwd, project: lookupName });
   const bound = detail.notePath && p.app.vault?.getAbstractFileByPath?.(detail.notePath)?.extension === "md";
   const openNote = (path) => p.app.workspace.openLinkText(path, "", false);
-  const edit = (patch) => updateProjects(view, (state) => { state.details[key] = { ...state.details[key], ...patch }; });
+  const edit = (patch) => updateProjects(view, (state) => { patchSidebarProjectDetail(state.details, key, folder, patch); });
   const bind = () => new ProjectNotePicker(p.app, lookupName, (file) => {
     const save = () => {
       edit({ notePath: file.path });
@@ -390,7 +405,11 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     reordered.splice(reordered.indexOf(target) + Number(after), 0, source);
     if (ids.every((id, i) => id === reordered[i])) return;
     updateProjects(view, (state) => {
-      state.order[group] = [...reordered, ...(state.order[group] || []).filter((id) => !ids.includes(id))];
+      const idSet = new Set(ids.map(canonicalSidebarProjectKey));
+      state.order[group] = [
+        ...reordered,
+        ...(state.order[group] || []).filter((id) => !idSet.has(canonicalSidebarProjectKey(id))),
+      ];
     });
   };
   const canDrop = () => slots.dragged && slots.dragged !== key && ids.includes(slots.dragged);

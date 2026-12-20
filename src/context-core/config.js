@@ -28,10 +28,13 @@ function resolveNearestRealPath(p) {
 }
 
 export function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
-  const norm = (s) => (caseInsensitive || process.platform === "win32" ? String(s).toLowerCase() : String(s));
-  const r = norm(rootReal).replace(/[\\/]+$/, "");
-  const t = norm(targetReal).replace(/[\\/]+$/, "");
-  return t === r || t.startsWith(r + path.sep) || t.startsWith(`${r}/`);
+  const norm = (s) => {
+    const clean = stripWinPrefix(String(s || "")).replace(/\\/g, "/").replace(/\/+$/, "");
+    return (caseInsensitive || process.platform === "win32" || /^[a-z]:(?:\/|$)/i.test(clean)) ? clean.toLowerCase() : clean;
+  };
+  const r = norm(rootReal);
+  const t = norm(targetReal);
+  return Boolean(r && t) && (t === r || t.startsWith(`${r}/`));
 }
 
 const FS_CASE_CACHE = new Map();

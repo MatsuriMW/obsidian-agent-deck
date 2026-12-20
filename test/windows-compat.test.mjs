@@ -808,3 +808,25 @@ test("CLI/MCP 的 Windows 库根保留盘符和 UNC 共享，支持带引号、�
     ["//nas/Share/One Drive", "\\\\nas\\Share\\One Drive"],
   ]) assert.equal(resolveVaultRoot(input, "win32"), expected);
 });
+
+test("cross-platform containment and external session matching handle mixed slashes and casing", async () => {
+  const { isPathContainedIn } = await import("../src/context-core/config.js");
+  const { buildExternalSessionCards } = await import("../src/project-task-model.js");
+  const { sameFolder } = await import("../src/platform.js");
+  assert.equal(isPathContainedIn("C:/Vault", "c:\\vault\\Shared\\note.md"), true);
+  assert.equal(isPathContainedIn("C:/Vault", "c:\\vault-other\\note.md"), false);
+  assert.equal(isPathContainedIn("C:\\Vault\\", "c:/vault"), true);
+  assert.equal(sameFolder("D:\\work\\Alpha\\", "d:/work/alpha"), true);
+
+  const now = Date.now();
+  const winCards = buildExternalSessionCards({
+    project: { id: "alpha", name: "Alpha", cwd: "D:\\work\\alpha" },
+    sessions: [
+      { sid: "s-win", agent: "codex", state: "run", cwd: "d:/work/alpha/", title: "Win match", lastAt: now },
+      { sid: "s-other", agent: "codex", state: "run", cwd: "d:/work/beta", title: "Other", lastAt: now },
+    ],
+    seenSids: new Set(),
+    now,
+  });
+  assert.deepEqual(winCards.map((c) => c.sid), ["s-win"]);
+});

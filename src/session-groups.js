@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { sessionProjectResolver, sidebarProjectKey } from "./project-folders.js";
+import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -218,7 +218,7 @@ export function buildProjectGroups(sessions = [], {
       g.rawBaseName = rawBase;
     }
     g.sessions.push(s);
-    if (root && !g.cwds.includes(root)) g.cwds.push(root);
+    if (root && !g.cwds.some((c) => pathKey(c) === pathKey(root))) g.cwds.push(root);
     if (s.agent && !g.agents.includes(s.agent)) g.agents.push(s.agent);
     if (s.job && activeJob(s.job) && !g.activeJobIds.includes(s.job.id)) g.activeJobIds.push(s.job.id);
     if ((s.lastAt || 0) > g.latestAt) g.latestAt = s.lastAt || 0;
@@ -440,20 +440,7 @@ function sidebarProjectKeyVariants(key, folder = {}) {
 
 /** Look up sidebar project detail metadata, accounting for macOS `/var` ↔ `/private/var` aliases and Windows drive casing. */
 export function resolveSidebarProjectDetail(key, folder, details = {}) {
-  if (!details || typeof details !== "object") return null;
-  for (const candidate of sidebarProjectKeyVariants(key, folder)) {
-    if (Object.hasOwn(details, candidate) && details[candidate]) return details[candidate];
-  }
-  const cleanKey = String(key || "");
-  if (cleanKey.startsWith("path:")) {
-    const want = pathKey(cleanKey.slice(5));
-    if (want) {
-      for (const [k, v] of Object.entries(details)) {
-        if (k.startsWith("path:") && v && pathKey(k.slice(5)) === want) return v;
-      }
-    }
-  }
-  return null;
+  return readSidebarProjectDetail(key, folder, details);
 }
 
 /** Determine whether a project is explicitly hidden in the sidebar Projects panel. */
@@ -566,10 +553,17 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   }
 
   for (const [group, items] of groups.entries()) {
-    const position = new Map((order[group] || []).map((k, index) => [k, index]));
+    const position = new Map();
+    for (const [index, rawKey] of (order[group] || []).entries()) {
+      if (!position.has(rawKey)) position.set(rawKey, index);
+      const canon = canonicalSidebarProjectKey(rawKey);
+      if (canon && !position.has(canon)) position.set(canon, index);
+    }
     const orderIdx = (item) => {
       for (const k of sidebarProjectKeyVariants(item.key, item.folder)) {
         if (position.has(k)) return position.get(k);
+        const canon = canonicalSidebarProjectKey(k);
+        if (position.has(canon)) return position.get(canon);
       }
       return Number.MAX_SAFE_INTEGER;
     };

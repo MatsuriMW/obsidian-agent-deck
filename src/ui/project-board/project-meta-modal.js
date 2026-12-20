@@ -10,9 +10,11 @@ import {
   ensureSidebarProjects,
   fileExists,
   folderExists,
+  patchSidebarProjectDetail,
   pickNativeFile,
   pickNativeFolder,
   projectKey,
+  readSidebarProjectDetail,
   sidebarProjectKey,
 } from "../../project-folders.js";
 import {
@@ -448,9 +450,9 @@ export function openProjectMetaForProject(app, plugin, project, onSaved = null) 
   new ProjectMetaModal(app, plugin, {
     title: project.name,
     cwd: project.cwd || "",
-    detail: sp.details?.[key] || {},
+    detail: readSidebarProjectDetail(key, project, sp.details) || {},
     onSave: (next) => {
-      sp.details[key] = { ...(sp.details[key] || {}), ...next };
+      patchSidebarProjectDetail(sp.details, key, project, next);
       ctx.host.saveSettings?.();
       for (const view of ctx.ui?.views || []) view.render?.();
       onSaved?.();

@@ -1,7 +1,7 @@
 // Project task board writeback actions (status, inline fields, subtasks, replies, project notes/logs).
 import { dayKeyToday, journalPath } from "./constants.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { ensureSidebarProjects, sidebarProjectKey } from "./project-folders.js";
+import { ensureSidebarProjects, patchSidebarProjectDetail, sidebarProjectKey } from "./project-folders.js";
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { applyNoteUpdate, serializeNote, updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
@@ -140,7 +140,7 @@ export async function bindProjectNote(index, project, rawPath) {
   if (isPrivateFrontmatter(text)) throw new Error(t("私密项目笔记禁止自动写入"));
   const sp = ensureSidebarProjects(index.settings);
   const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
-  sp.details[key] = { ...(sp.details[key] || {}), notePath };
+  patchSidebarProjectDetail(sp.details, key, project, { notePath });
   await index.ctx.host?.saveSettings?.();
   for (const view of index.ctx.ui?.views || []) view.render?.();
   index.invalidate(notePath);

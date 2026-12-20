@@ -103,6 +103,68 @@ export function sidebarProjectKey(folder = {}) {
   return cwd && !folder.isStandalone ? `path:${pathKey(cwd)}` : `project:${folder.id}`;
 }
 
+/** Normalize a persisted `path:` sidebar project key (drive case, slashes, trailing separator). */
+export function canonicalSidebarProjectKey(rawKey) {
+  const clean = String(rawKey || "");
+  if (!clean.startsWith("path:")) return clean;
+  const norm = pathKey(clean.slice(5));
+  return norm ? `path:${norm}` : clean;
+}
+
+function projectKeyVariants(key, folder = {}) {
+  const clean = String(key || "");
+  const canon = canonicalSidebarProjectKey(clean);
+  const keys = [clean];
+  if (canon !== clean) keys.push(canon);
+  const rawCwd = String(folder?.cwd || (clean.startsWith("path:") ? clean.slice(5) : ""));
+  if (!rawCwd || folder?.isStandalone || folder?.remoteHost) return keys;
+  const swap = rawCwd.startsWith("/private/var/") || rawCwd.startsWith("/private/tmp/")
+    ? rawCwd.slice("/private".length)
+    : (rawCwd.startsWith("/var/") || rawCwd.startsWith("/tmp/") ? `/private${rawCwd}` : "");
+  if (swap) keys.push(sidebarProjectKey({ ...folder, cwd: swap }));
+  return [...new Set(keys)];
+}
+
+/** Locate `[storedKey, detail]` inside `sidebarProjects.details`, honoring Windows drive/slash casing and `/private` aliases. */
+export function findSidebarProjectDetailEntry(key, folder, details = {}) {
+  if (!details || typeof details !== "object") return null;
+  for (const candidate of projectKeyVariants(key, folder)) {
+    if (Object.hasOwn(details, candidate) && details[candidate]) return [candidate, details[candidate]];
+  }
+  const cleanKey = String(key || "");
+  const rawPath = cleanKey.startsWith("path:")
+    ? cleanKey.slice(5)
+    : (!folder?.isStandalone && !folder?.remoteHost ? String(folder?.cwd || "") : "");
+  const want = rawPath ? pathKey(rawPath) : "";
+  if (want) {
+    for (const [k, v] of Object.entries(details)) {
+      if (k.startsWith("path:") && v && pathKey(k.slice(5)) === want) return [k, v];
+    }
+  }
+  return null;
+}
+
+/** Read a sidebar project detail record with cross-platform path-key normalization. */
+export function readSidebarProjectDetail(key, folder, details = {}) {
+  return findSidebarProjectDetailEntry(key, folder, details)?.[1] || null;
+}
+
+/** Write/update a sidebar project detail record under its canonical key, migrating any legacy alias key. */
+export function patchSidebarProjectDetail(details, key, folder, patch) {
+  if (!details || typeof details !== "object") return null;
+  const canon = canonicalSidebarProjectKey(key);
+  const existing = findSidebarProjectDetailEntry(key, folder, details);
+  const prev = existing?.[1] ? { ...existing[1] } : {};
+  const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
+  if (existing && existing[0] !== canon) delete details[existing[0]];
+  if (next == null) {
+    delete details[canon];
+    return null;
+  }
+  details[canon] = next;
+  return next;
+}
+
 /** Whether a hidden sidebar project entry should appear in the restore menu (excludes auto temp tombstones). */
 export function isRestorableHiddenProject(key, detail, settings = null) {
   if (!detail?.hidden) return false;
@@ -145,7 +207,7 @@ export function canLinkJournalFolder(settings, link, entries = projectFolderEntr
   const target = normalizeProjectFolder(link.path);
   if (!source || !target || !entries.some(e => e.name === link.name && sameFolder(e.path, target))) return false;
   const details = sidebar?.details || {};
-  if (details[sidebarProjectKey({ cwd: target })]?.hidden) return false;
+  if (readSidebarProjectDetail(sidebarProjectKey({ cwd: target }), { cwd: target }, details)?.hidden) return false;
   const reserved = [...entries.map(e => e.path), ...(sidebar?.folders || [])];
   for (const [key, detail] of Object.entries(details)) {
     if (key.startsWith("path:") && (detail?.hidden || detail?.notePath || detail?.pinned)) reserved.push(key.slice(5));
@@ -190,7 +252,7 @@ export function unregisteredJournalFolders(settings, sessions) {
       if (assigned) candidates.get(key).name = name;
       continue;
     }
-    if (sidebar?.details?.[sidebarProjectKey({ cwd })]?.hidden) continue;
+    if (readSidebarProjectDetail(sidebarProjectKey({ cwd }), { cwd }, sidebar?.details)?.hidden) continue;
     if (known.some(root => isPathInsideDir(cwd, root, { allowSame: true }))) continue;
     candidates.set(key, { cwd, name });
   }
@@ -393,7 +455,7 @@ export function recentProjectFolders(meta, { limit = 12 } = {}) {
   for (const item of meta?.values?.() || []) {
     if (item?.remoteHost) continue;
     const { root, name, assigned } = sessionProjectIdentity(item);
-    if (!root || !folderExists(root) || (!assigned && item.cwd !== root && !folderExists(item.cwd))) continue;
+    if (!root || !folderExists(root) || (!assigned && !sameFolder(item.cwd, root) && !folderExists(item.cwd))) continue;
     const key = pathKey(root);
     const lastAt = Number(item.lastAt) || 0;
     const prev = byRoot.get(key);

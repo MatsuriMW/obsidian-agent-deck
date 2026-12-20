@@ -100,6 +100,26 @@ test("host guards cover computed properties, dynamic imports, and globalThis", a
     const messages = await lintText(eslint, code, file);
     assert.ok(messages.some((m) => m.ruleId === rule), code);
   }
+
+  // Sidebar details[key] and normalizeProjectFolder equality guards (negative, bypass, allowlist)
+  for (const [code, file] of [
+    ["export const f = (sp, k) => sp.details[k];\n", "src/ui/sidebar/view-projects.js"],
+    ["export const f = (sp, k) => sp?.details?.[k];\n", "src/ui/sidebar/view-projects.js"],
+    ["export const f = (details, k) => details[k];\n", "src/ui/modals/project-folder-modal.js"],
+    ["export const f = (details, k) => details?.[k];\n", "src/ui/modals/project-folder-modal.js"],
+    ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/project-folders.js"],
+    ["export const f = (normalizeProjectFolder, a, b) => a !== normalizeProjectFolder(b);\n", "src/session-groups.js"],
+  ]) {
+    const messages = await lintText(eslint, code, file);
+    assert.ok(messages.some((m) => m.ruleId === "no-restricted-syntax"), `expected violation for: ${code}`);
+  }
+  for (const [code, file] of [
+    ["export const f = (details, k) => details[k];\n", "src/project-folders.js"],
+    ['export const f = (normalizeProjectFolder, a) => normalizeProjectFolder(a) === "";\n', "src/project-folders.js"],
+  ]) {
+    const messages = await lintText(eslint, code, file);
+    assert.equal(messages.filter((m) => m.ruleId === "no-restricted-syntax").length, 0, `expected allow for: ${code}`);
+  }
 });
 
 test("Windows subprocess guard checks standard imports, namespace calls, and false values", () => {
