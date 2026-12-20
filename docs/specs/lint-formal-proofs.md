@@ -2,6 +2,8 @@
 
 > Baseline: **v1.26.8** ｜ Enforcement: [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs), [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) ｜ Executable Proofs & PBT: [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)
 
+The [build order regression](../../test/lint-properties-and-proofs.test.mjs) checks the single-line npm steps in CI and Release for one build before testing, evaluation and deployment checks. It rejects a step-level `if` before or after the build command. It also checks that pre-push runs lint, build and tests in order.
+
 ## 1. Formal Models
 
 - **Module Import Graph**: $G = (V, E)$ where $V$ is the set of relative JS paths under `src/` and $(u, v) \in E$ iff `parseStaticImports(code(u))` resolves to $v$.

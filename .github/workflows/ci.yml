@@ -34,14 +34,14 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install sqlite -y --no-progress
 
+      - name: Build plugin
+        run: npm run build
+
       - name: Run unit tests
         run: npm test
 
       - name: Run offline context eval
         run: npm run eval
-
-      - name: Build plugin
-        run: npm run build
 
       - name: Run deploy & asset checks
         run: npm run check:deploy

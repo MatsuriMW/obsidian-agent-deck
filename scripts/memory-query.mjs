@@ -4544,23 +4544,20 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
       try {
         const lst = fs7.lstatSync(abs);
         if (lst.isSymbolicLink() || !lst.isFile()) continue;
-        const cached = prevCache?.get(abs);
-        if (cached && cached.mtimeMs === lst.mtimeMs && cached.size === lst.size) {
-          nextFiles.set(abs, cached);
-          if (cached.entry) out.push(cached.entry);
-          continue;
-        }
         const relPath = folderRel ? `${folderRel}/${name2}` : name2;
         const raw = readVaultFileStrict(vault, relPath, { realVault });
-        let entry = null;
-        if (!isPrivateFrontmatter(raw)) {
-          const parsed = parseMemory(raw);
-          if (parsed && !parsed.private) {
-            entry = archived ? { ...parsed, name: name2.replace(/\.md$/i, ""), path: abs, archived: true } : { ...parsed, name: name2.replace(/\.md$/i, ""), path: abs };
-          }
+        const cached = prevCache?.get(abs);
+        if (cached?.raw === raw) {
+          nextFiles.set(abs, cached);
+          out.push(cached.entry);
+          continue;
         }
-        nextFiles.set(abs, { mtimeMs: lst.mtimeMs, size: lst.size, entry });
-        if (entry) out.push(entry);
+        if (isPrivateFrontmatter(raw)) continue;
+        const parsed = parseMemory(raw);
+        if (!parsed || parsed.private) continue;
+        const entry = { ...parsed, name: name2.replace(/\.md$/i, ""), path: abs, ...archived ? { archived: true } : {} };
+        nextFiles.set(abs, { raw, entry });
+        out.push(entry);
       } catch {
       }
     }
@@ -8514,4 +8511,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 28;
+export const ASSET_VERSION = 29;

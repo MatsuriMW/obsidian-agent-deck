@@ -5,9 +5,14 @@
 
 ## 当前集成约定
 
+- [架构优化与业务契约进度](specs/architecture-progress.zh-CN.md)中第一轮三个 P1 已修复。同步跳过代码围栏，同笔记同块的待核验绑定阻止归档。侧栏、看板和日记按最长目录匹配嵌套项目。第二轮已修复共享计时和关闭笔记恢复同步。解析缓存 v48 兼容同分区 v47，最后一份有效日志换 ID 后，旧会话仅剩缺源记录时立即暂停写回和归档，保留历史用量。
+- `src/plugin-persistence.js`、`src/external-state.js`、`src/spiral-compat.js` 与 `src/agent-registry.js` 分别承接持久化、外部状态与会话列表、螺旋用量快照及客户端目录，`src/scan-coordinator.js` 保留原导出；`src/adapters/claude-subagents.js`、`src/project-task-actions.js` 与 `src/journal-entry.js` 承接对应职责，并经 `applyNoteUpdate` 修复项目任务行改写/子任务嵌套写锁死锁，原对外接口不变，本轮架构拆分收口。构建顺序测试已覆盖条件跳过构建。CI、Release 和 pre-push 已先构建再测试，保留产物追踪。已在 macOS 隔离副本核对新旧包，尚未运行本次 GitHub Actions 和真实发布。
+
+- **未发布的业务契约修复**覆盖记忆转私密、信箱按来源续聊、普通派发定位与归档隔离。第二阶段覆盖关闭预约后停止尚未启动的派发、共享任务按已核验会话更新、连续审批和项目分组。macOS Node 回归使用临时记忆库、内存笔记、模拟界面和发送端。未安装到正式库，Obsidian、Outline Journal 和真实客户端联调待测。
+
 - **数据目录与共享** 在「记录 → 日记与归档」切换目录。中断后点「继续迁移」，同名冲突保留并提示。路径统一走 `src/data-paths.js`，门禁检查硬编码、拼接和解构别名。macOS Obsidian 正式库重载后用独立设置和样本验证切换、冲突、预置中断后的手动续迁、手写索引与画像、混合大小写草稿及看板快照。已安装的 CLI、MCP 和共享快照在隔离样本库验证清单、脱敏、手改保护与撤销。自动测试覆盖临时 SQLite 回滚、整理进度、过期工作日志和 Windows 路径。未搬迁正式记录、强退正式库或推送远端。Windows、Outline Journal 和移动端实机待测。
 
-- **Codex 日记与扫描缓存**：子会话回放母会话头保持原归属，升级缺源时保留用量、暂停写回。同路径换会话后侧栏移除失去日志的旧卡片。缓存仅同版、同日切、同扫描范围共享，旧缓存按本库历史迁移。macOS Obsidian 已验证换日志、升级和新旧库并行，Windows 实机待测。
+- **Codex 日记与扫描缓存**：子会话回放母会话头保持原归属，升级缺源时保留用量、暂停写回。同路径换会话后侧栏移除失去日志的旧卡片。缓存仅同版、同日切、同扫描范围共享，旧缓存按本库历史迁移。macOS Obsidian 已验证换日志、升级和新旧库并行。PR 3 修复无 SQLite 时 Worker 变更未保存到 gzip。macOS Node 用同一份合成 Codex 日志验证增量、缓存恢复、重启和回退，新增路径未做宿主和 Windows 实机验证。
 
 - **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows 待测。
 
@@ -64,8 +69,10 @@
 
 ## 常用验证与安装命令
 
+单独运行 `npm test` 或开发安装会读取现有产物。首次检出或源码变化后先运行 `npm run build`。pre-push 也会重新生成本地构建文件。
+
 ```zsh
-npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check
+npm run lint && npm run build && npm test && npm run eval && npm run check:deploy && git diff --check
 npm run install:plugin -- <Vault路径>
 obsidian vault=<Vault名> plugin:reload id=agent-deck
 ```

@@ -33,7 +33,7 @@
 - **轮次窗口（`autoLogFirstRounds` / `autoLogSeen`）**：首次接入仅补最近 `autoLogFirstRounds` 轮（默认 `10`），之后仅补当天（按 `dayCutoff`）产生轮次；`trackedRounds()` 供 `autolog.js` 与 `sync.js` 共用，无时间戳轮次不受过滤，已有历史记录不裁剪；`autoLogSeen` 180 天懒清理、封顶 2000 条。
 - **缺日记、共享建档与默认值**：`DEFAULTS.autoLog = true`、`pollSeconds = 30`、`autoLogMinMinutes = 1`；缺失当天日记统一由 `journalPolicy`（`getJournalPolicy()` / `promptJournalPolicyIfNeeded()` / `applySharedJournalPolicy()`）控制；允许自动新建且确有会话要写时，`AutoLog.createJournal` 按核心日记或配置模板（替换 `{{title}}`/`{{date}}`/`{{time}}` 及带格式变量）建文件，无会话不建笔记。
 - **全 Agent 子代理屏蔽与沿父链归档继承**：
-  - Codex 首个显式 ID 优先。重读换 ID 时，仅在无其他日志持有旧 ID 后清除对应元数据和子会话标记。升级缺源保留用量、暂停回写。
+  - Codex 首个显式 ID 优先。最后一份有效日志换 ID 时清除旧元数据和子会话标记。若旧 ID 仅余缺源或回放失败的日志，保留用量，暂停写回和任务归档。
   - `AgentUsage.isSubagentSession(sid)` 供 `AutoLog`、`JournalSync`、`Delegator.resolveHandoffs` 跳过子代理（保留 token）；Claude `fc.sub` 不反标母会话；Cursor 早退前绑定父子；Antigravity 从首条 `SYSTEM_MESSAGE`（`step_index === 0`）提取 `parentSid`。
   - 父会话归档/取消归档在统一追踪层沿父链（最多 8 跳、带环保护且不写子会话持久集）即时传递；父任务下已完成纯记录子代理子块由母块记录组吸收并随「更多 / 收起」折叠；`JournalSync.kidState` 将 `error` 子代理标 `FAILED`。
 - **聚合端统一去重（`delegatedOwners`）**：T3 Code、Cindy、Orca 将底层转发会话接入 `AgentUsage.delegatedOwners`（支持沿父链最多 5 跳向上传递），在扫描、汇总、日记、看板、派发与设置页统计中全局去重，关闭聚合端后底层会话立即恢复；首次初始化与单卡重扫走 `mergeDelegatedOwners`，全量强扫/`rebuildUsage()` 前执行 `delegatedOwners.clear()`。
@@ -64,13 +64,13 @@
 ## 4. 持久化与口径
 
 - **`data.json` 与 `~/.agent-deck/state.sqlite` 分层持久化（版本号见 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)）**：
-  - 启动加载经 `normalizeLoadedSettings` 迁移已退役旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写，并通过 `savePluginSettings` / `saveRuntimeState` / `savePluginJobs` 防止启动先写设置覆盖既有 `jobs`。
-  - `~/.agent-deck/state.sqlite` 按库保存运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`），库内 `data.json` 仅留声明配置。解析缓存按版本、日切和扫描范围共享，旧分区按本库已有会话只读迁移。无 SQLite 时回退 `data.json` 与分区 gzip。
+  - 启动经 `normalizeLoadedSettings` 迁移旧键（`models.defaultByAgent`/`effortByAgent`、`journalAutoCreate`）后不再双写。`plugin-persistence.js` 的 `savePluginSettings`、`saveRuntimeState`、`savePluginJobs` 防止启动时覆盖已有 `jobs`。
+  - `~/.agent-deck/state.sqlite` 按库保存运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`），库内 `data.json` 仅留声明配置。解析缓存按版本、日切和扫描范围共享，旧分区按本库已有会话只读迁移。无 SQLite 时运行态回退 `data.json`，主线程将 Worker 增量存入分区 gzip。
   - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（6 视图页签、3 档海拔、Pin 槽≤5、手排、时间轴序）；切视图不改写原文。
 - **版本门禁**：解析、日汇总、数据库及 FTS 结构变动分别递增 `USAGE_CACHE_VERSION`、`SUMMARY_VERSION`、`LOCAL_STATE_DB_VERSION`、`FTS_SCHEMA_VERSION`。
 - **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
-- **项目与等待**：`sessionProjectIdentity` 统一分组、用量、目录建议和看板推断。本地 Codex 分配的根和名称优先，保留 cwd，撤销后回退，手写项目链接优先。默认按 `normalizeProjectRoot` 去工作树，同名加最短父路径，临时目录不建项，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。
+- **项目与等待**：`sessionProjectResolver` 按客户端分配根或 cwd 解析登记名，保留原始 cwd，手写登记项目链接优先。默认按 `normalizeProjectRoot` 去工作树，同名加最短父路径，临时目录不建项，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台任务及 `WAIT_ACTIVE_MS = 30 分钟` 内非子代理 `wait`/`quiet` 会话。
 - **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失绝不估算，不改写日记或调外部模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目（已在 macOS 实测；Windows 端未测）。
 
 ## 5. 记忆库、派发载荷与注入口径
@@ -89,7 +89,7 @@
   - 外部纯 Node 内核 [src/context-core/](../../src/context-core/index.js) 同源打包为独立 CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`），完整工具协议、`note-hygiene.js` 净化边界、FTS5/`cjk_bigrams`、9 家外部客户端接入与仅对 DSH 开放的 Direct Recall Hook 见 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md) 与 [`architecture-and-boundaries.md`](architecture-and-boundaries.md)。
 - **派发草稿、载荷与反向回链**：草稿取子树末份 `📝`（`draft` → `dispatched`）；载荷按块号命名 `Agent Deck/派发/YYYY-MM-DD-^块号-<slug>.md` 并以「载荷绝对路径 + 冲突以文件为准」突破 12000 字限制；`- ⤴ [[记忆/…]]` 仅挂顶层块一次且自归一化；任务显式进度（`1%–99%`）原样保留并注入续作提示，`resolveMirrorLine`/`updateMirrorBlock` 供螺旋日程共享。
 - **技能卡（`技能/<name>.md`）与被引用笔记**：技能卡保留 `body_hash` 防覆盖手改，每次最多 4 张、每张正文最多 650 字，草稿 `skill:` 优先且可读取本机文件的目的地收到真实 `SKILL.md` 路径；任务行内普通 `[[笔记]]` 解析为绝对路径供 Agent 读全文。
-- **回复协议与信箱**：`- ❓ 第N轮：… ^ad-q-xxxxxxxx` 与 `- ✍️ 答：… ^ad-a-xxxxxxxx` 为原生列表项问答；`Delegator.writeResult`/`writeBackgroundResult` 在末 3 行含问句时幂等补写 `❓`（空白 `✍️ 答：` 不算已答），`enrichPrompt` 注入最近 3 轮问答 + 待答问题；回复信箱存在 `settings.replyInbox` 并在渲染前用 `stillPending` 回笔记核对防止状态漂移。
+- **回复协议与信箱**：`- ❓ 第N轮：… ^ad-q-xxxxxxxx` 与 `- ✍️ 答：… ^ad-a-xxxxxxxx` 为原生问答；`Delegator.writeResult`/`writeBackgroundResult` 在末 3 行含问句时幂等补写 `❓`（空白 `✍️ 答：` 不算已答），`enrichPrompt` 注入最近 3 轮问答 + 待答问题；信箱 `settings.replyInbox` 用 `stillPending` 核对。见[写回契约](information-flow.zh-CN.md#写回契约)。
 
 ## 6. 记忆项目、图谱与项目术语审阅
 

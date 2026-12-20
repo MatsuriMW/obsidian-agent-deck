@@ -7,6 +7,20 @@ import * as design from "../scripts/lint-design.mjs";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
 
+test("CI、Release 和 pre-push 在测试前构建一次，部署检查复用同一份产物", () => {
+  const read = file => fs.readFileSync(path.join(ROOT_DIR, file), "utf8");
+  const steps = ["npm run build", "npm test", "npm run eval", "npm run check:deploy"];
+  for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
+    const workflow = read(file);
+    const commands = [...workflow.matchAll(/^ +run: (npm .+)$/gm)].map(m => m[1].trim());
+    assert.deepEqual(commands.filter(cmd => steps.includes(cmd)), steps, file);
+    const build = workflow.split(/^ +- /m).find(step => /^ +run: npm run build *$/m.test(step));
+    assert.doesNotMatch(build, /^ *if *:/m, `${file} 的构建步骤不能有跳过条件`);
+  }
+  const prePush = read("lefthook.yml").split(/^pre-push:$/m)[1];
+  assert.match(prePush, /^ +run: npm run lint && npm run build && npm test$/m);
+});
+
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {

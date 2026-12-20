@@ -52,7 +52,7 @@
 - 先跑相关测试，再执行标准门禁。完整输出按步骤写入仓库外的临时日志，保留退出码。成功只读摘要，失败先定位失败用例、首个错误及相关堆栈，按需展开。不要把全量日志、凭证或私密正文贴进对话。列出失败、跳过和未跑项。
 
 ```sh
-npm run lint && npm test && npm run eval && npm run build && npm run check:deploy && git diff --check
+npm run lint && npm run build && npm test && npm run eval && npm run check:deploy && git diff --check
 ```
 
 - 有暂存改动加 `git diff --cached --check`。改 Swift 加 `swiftc -typecheck src/menubar.swift` 和 `swiftlint lint src/menubar.swift`。
