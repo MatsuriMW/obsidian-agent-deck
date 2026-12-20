@@ -858,6 +858,8 @@ export class AgentDeckView extends ItemView {
     const hidden = p.settings?.nowHidden || {};
     const visibleRows = this.nowOrdered(liveRows);
     const groups = buildProjectGroups(visibleRows, {
+      settings: p.settings,
+      clientProjects: p.usage?.clientProjectFolders?.(),
       jobs: p.jobs || {},
       agentEnabled: (id) => p.agentEnabled(id),
     }).map((g) => ({
@@ -922,6 +924,8 @@ export class AgentDeckView extends ItemView {
 
     if (this.recentGroupBy() === "project" && !AGENTS[this.filter]) {
       const plan = planRecentProjectDisplay(rows, {
+        settings: p.settings,
+        clientProjects: p.usage?.clientProjectFolders?.(),
         expanded: this.expandedProjects,
         maxCards: MAX_RECENT_CARDS,
         jobs: p.jobs || {},

@@ -131,7 +131,7 @@ test("renderSidebarProjects renders cross-project ruler, pin dock, read-only pri
   assert.ok(betaBar);
   betaBar.events.mouseenter();
   assert.equal(slots.rulerWrap._tipEl.hidden, false);
-  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "beta");
+  assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-title"))[0]?.textContent, "Beta");
   assert.equal(slots.rulerWrap._tipEl.findAll((el) => el.classList?.contains("ad-ruler__tip-meta"))[0]?.textContent, "1 sessions");
   assert.equal(/claude|codex/i.test(slots.rulerWrap._tipEl.textContent), false);
   betaBar.events.click({ stopPropagation() {} });

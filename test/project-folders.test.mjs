@@ -506,3 +506,54 @@ test("journal group ordering validates associations once per pass and picks up c
   settings.ui.sidebarProjects.journalLinks = [];
   assert.equal(order().sessions.get("s0").project, "secondary");
 });
+
+test("项目解析保留原目录、远端身份与同名根目录，隐藏和重绑使旧关联失效", async () => {
+  const { sessionProjectResolver, sidebarProjectKey } = await import("../src/project-folders.js");
+  const primary = normalizeProjectFolder(path.resolve("/work/primary"));
+  const source = normalizeProjectFolder(path.resolve("/work/secondary"));
+  const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: {
+    journalLinks: [{ name: "Alpha", path: primary, source }], details: {},
+  } } };
+  const session = { cwd: source + "/src" };
+  const resolve = sessionProjectResolver(settings);
+  assert.deepEqual(resolve(session), {
+    projectId: resolve({ cwd: primary }).projectId, projectName: "Alpha", dispatchRoot: primary,
+    sourceCwd: session.cwd, matchedBy: "journal-link",
+  });
+  assert.notEqual(resolve({ cwd: source + "/src", remoteHost: "one" }).projectId,
+    resolve({ cwd: source + "/src", remoteHost: "two" }).projectId);
+  assert.notEqual(resolve({ cwd: primary + "-other/src" }).projectId, resolve({ cwd: primary + "-third/src" }).projectId);
+  const key = sidebarProjectKey({ cwd: primary });
+  settings.ui.sidebarProjects.details[key] = { hidden: true };
+  assert.equal(sessionProjectResolver(settings)(session).projectName, "src");
+  delete settings.ui.sidebarProjects.details[key];
+  settings.projectFolders.Alpha += "-moved";
+  assert.equal(sessionProjectResolver(settings)(session).projectName, "src");
+});
+
+test("关联、改名和解绑不会把自动派发改到来源目录，显式工作目录优先", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-dispatch-"));
+  try {
+    const [primary, source, moved] = ["primary", "secondary", "moved"].map(name => {
+      const dir = path.join(tmp, name);
+      fs.mkdirSync(dir);
+      return normalizeProjectFolder(dir);
+    });
+    const settings = { projectFolders: { Alpha: primary }, ui: { sidebarProjects: { journalLinks: [] } } };
+    const links = settings.ui.sidebarProjects.journalLinks;
+    const check = (name, root) => {
+      const task = { settings, blockText: `- TODO [[${name}]] work`, vaultPath: tmp };
+      assert.equal(resolveDispatchFolder(task).folder, root);
+      assert.equal(resolveDispatchFolder({ ...task, explicitCwd: source }).folder, source);
+    };
+    check("Alpha", primary);
+    links.push({ name: "Alpha", source, path: primary });
+    check("Alpha", primary);
+    rememberProjectFolder(settings, "Renamed", primary);
+    check("Renamed", primary);
+    links.pop();
+    check("Renamed", primary);
+    rememberProjectFolder(settings, "Renamed", moved);
+    check("Renamed", moved);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

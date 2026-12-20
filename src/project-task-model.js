@@ -11,8 +11,8 @@ import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody 
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { CHILD_GROUP } from "./journal-child-executions.js";
 import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./platform.js";
-import { projectKey } from "./project-folders.js";
-import { normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
+import { projectKey, sessionProjectResolver } from "./project-folders.js";
+import { normalizeProjectRoot } from "./session-paths.js";
 import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "./workflow.js";
@@ -444,6 +444,7 @@ export function enrichProjectBoardTasks({
 
 /** Build deduplicated external session cards for sessions not bound to any board task. */
 export function buildExternalSessionCards({
+  resolve = sessionProjectResolver(),
   project = null,
   sessions = [],
   seenSids = new Set(),
@@ -461,11 +462,11 @@ export function buildExternalSessionCards({
   for (const s of sessions || []) {
     if (!s?.sid || localSeen.has(s.sid)) continue;
     if (s.parentSid || s.isSubagent || s.isSideQuestion) continue;
-    const { root: sRoot, name, assigned } = sessionProjectIdentity(s);
-    const sProjKey = projectKey(assigned ? name : s.project || name);
-    const matchesCwd = Boolean(sRoot && sameFolder(sRoot, assigned ? project.cwd : cwdRoot));
-    const matchesName = Boolean(nameKey && sProjKey && sProjKey === nameKey);
-    if (!matchesCwd && !matchesName) continue;
+    if (s.remoteHost) continue;
+    const { dispatchRoot, projectName } = resolve(s);
+    if (dispatchRoot && project.cwd) {
+      if (!sameFolder(dispatchRoot, cwdRoot || project.cwd)) continue;
+    } else if (!nameKey || projectKey(projectName || s.project) !== nameKey) continue;
     localSeen.add(s.sid);
     const isNow = isActiveNowSession(s, now);
     const column = !isNow

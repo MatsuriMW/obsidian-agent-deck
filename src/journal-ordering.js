@@ -4,8 +4,8 @@
 // sidebar, the note controls and the organizer agree on one definition.
 import * as J from "./journal.js";
 import { dayKey, journalPath } from "./constants.js";
-import { journalFolderResolver, sessionProjectBaseName } from "./project-folders.js";
-import { sessionProjectName } from "./session-paths.js";
+import { sessionProjectResolver } from "./project-folders.js";
+import { disambiguateProjectLabels } from "./session-paths.js";
 import { JOURNAL_PROJECT_HEADING_RE, JOURNAL_PROJECT_MARKER } from "./outline.js";
 
 export const JOURNAL_ORDERS = ["status", "newest", "oldest"];
@@ -41,7 +41,7 @@ export function entryOrderData(block, sids, ordering, continuation = "") {
   const prefix = continuation ? /^(.*?)\s+->\s+/.exec(link?.[2] || "")?.[1]
     : /^(.*?)\s+->\s+/.exec(raw)?.[1];
   const prefixed = prefix ? (link && !continuation ? link[2] || link[1].split("/").at(-1) : prefix.trim()) : "";
-  const project = entries.find((entry) => entry?.project)?.project || ordering.projectFromLink?.(link?.[1]) || prefixed || "";
+  const project = ordering.projectFromLink?.(link?.[1]) || entries.find((entry) => entry?.project)?.project || prefixed || "";
   return { minute: stored.length ? Math.max(...stored) : inline, project };
 }
 
@@ -50,27 +50,42 @@ export function entryOrderData(block, sids, ordering, continuation = "") {
  * tracked metadata only when a custom order is on, so the default organize pass
  * does not walk every tracked session.
  */
-export function buildJournalOrdering({ app, settings: cfg, meta, filePath, ungroupedLabel = "" }) {
+export function buildJournalOrdering({ app, settings: cfg, meta, clientProjects, filePath, ungroupedLabel = "" }) {
   const order = JOURNAL_ORDERS.includes(cfg.journalTaskOrder) ? cfg.journalTaskOrder : "status";
   const groupByProject = cfg.journalGroupByProject === true;
   const cutoffMin = Math.round((Number(cfg.dayCutoff) || 0) * 60);
   const sessions = new Map();
+  const resolve = groupByProject ? sessionProjectResolver(cfg, clientProjects) : null;
+  const projects = new Map();
+  let labels;
   const ordering = {
     order, groupByProject, cutoffMin, sessions, ungroupedLabel,
-    projectFromLink: (target) => (target ? sessionProjectName(cfg.projectFolders?.[target.split("/").at(-1)]) || "" : ""),
+    projectFromLink: (target) => {
+      const cwd = resolve && target && cfg.projectFolders?.[target.split("#")[0].split("/").at(-1).replace(/\.md$/i, "")];
+      if (typeof cwd !== "string") return "";
+      const result = resolve({ cwd });
+      return labels?.get(result.projectId) || result.projectName;
+    },
   };
   if (!isCustomOrdering(ordering)) return ordering;
   const paths = new Map();
-  const linked = journalFolderResolver(cfg);
   for (const [sid, m] of meta || []) {
-    const project = sessionProjectBaseName(cfg, { cwd: m.cwd || m.parentCwd, remoteHost: m.remoteHost, assignedProject: m.assignedProject }, linked);
+    const result = resolve?.(m);
+    const project = result?.projectName || "";
+    if (project) projects.set(result.projectId, {
+      key: result.projectId, root: result.dispatchRoot, baseName: m.remoteHost ? `${m.remoteHost}:${project}` : project,
+    });
     const lastDay = m.lastAt && dayKey(m.lastAt, cfg);
     if (lastDay && !paths.has(lastDay)) paths.set(lastDay, journalPath(app, cfg, lastDay));
     const stamp = paths.get(lastDay) === filePath ? new Date(m.lastAt) : null;
     const minute = stamp ? (stamp.getHours() * 60 + stamp.getMinutes() - cutoffMin + 1440) % 1440 : null;
-    const entry = { project: project && m.remoteHost ? `${m.remoteHost}:${project}` : project, minute };
+    const entry = { projectId: result?.projectId, project, minute };
     sessions.set(sid, entry);
     sessions.set(J.shortSessionId(sid), entry);
+  }
+  if (projects.size) {
+    labels = disambiguateProjectLabels([...projects.values()]);
+    for (const entry of sessions.values()) entry.project = labels.get(entry.projectId) || entry.project;
   }
   return ordering;
 }

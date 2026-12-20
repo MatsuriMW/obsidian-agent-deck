@@ -2,9 +2,9 @@
 
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
-import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
+import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { journalFolderResolver, sessionProjectRoot, sidebarProjectKey } from "./project-folders.js";
+import { sessionProjectResolver, sidebarProjectKey } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -147,6 +147,7 @@ export function mergeSessionsWithJobs(sessions = [], jobs = {}, agentEnabled = (
       title: job.name || AGENTS[job.agent]?.name || job.agent,
       text: job.blockText || job.question || "",
       cwd: job.cwd || "",
+      remoteHost: job.remoteHost || "",
       ...(job.assignedProject ? { assignedProject: job.assignedProject } : {}),
       app: job.app || "",
       state: normalizeJobState(job),
@@ -177,17 +178,22 @@ export function orderNowSessions(items = [], settings = {}) {
 }
 
 /** Group live/recent sessions and active jobs by workspace project for P0 process management. */
-export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = () => true, now = Date.now(), projectFolders = {} } = {}) {
+export function buildProjectGroups(sessions = [], {
+  jobs = {}, agentEnabled = () => true, now = Date.now(), projectFolders = {},
+  settings = { projectFolders }, clientProjects, resolve = sessionProjectResolver(settings, clientProjects),
+} = {}) {
   const merged = mergeSessionsWithJobs(sessions, jobs, agentEnabled);
   const bySid = new Map(merged.map((s) => [s.sid, s]));
   const byProj = new Map();
   for (const s of merged) {
-    const folder = sessionProjectRoot({ projectFolders }, s);
-    const { name: rawBase, root, assigned } = resolveProjectIdentity(folder !== s.cwd ? { ...s, cwd: folder } : s, bySid);
+    const result = resolve(s);
+    const fallback = result.projectName ? null : resolveProjectIdentity(s, bySid);
+    const rawBase = result.projectName || fallback.name;
+    const root = result.dispatchRoot || fallback?.root || "";
+    const assigned = result.matchedBy === "assigned";
     const baseName = s.remoteHost && rawBase ? `${s.remoteHost}:${rawBase}` : rawBase;
-    const hostPrefix = s.remoteHost ? `${s.remoteHost}:` : "";
-    const rootKey = root ? (s.remoteHost ? root : pathKey(root)) : "";
-    const key = rootKey ? `root:${hostPrefix}${rootKey}` : (baseName ? `name:${hostPrefix}${baseName}` : (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID));
+    const key = result.projectId || (root ? sidebarProjectKey({ cwd: root, remoteHost: s.remoteHost })
+      : baseName ? `name:${baseName}` : (s.remoteHost ? `${STANDALONE_PROJECT_ID}:${s.remoteHost}` : STANDALONE_PROJECT_ID));
     let g = byProj.get(key);
     if (!g) {
       g = {
@@ -212,7 +218,7 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
       g.rawBaseName = rawBase;
     }
     g.sessions.push(s);
-    if (folder && !g.cwds.includes(folder)) g.cwds.push(folder);
+    if (root && !g.cwds.includes(root)) g.cwds.push(root);
     if (s.agent && !g.agents.includes(s.agent)) g.agents.push(s.agent);
     if (s.job && activeJob(s.job) && !g.activeJobIds.includes(s.job.id)) g.activeJobIds.push(s.job.id);
     if ((s.lastAt || 0) > g.latestAt) g.latestAt = s.lastAt || 0;
@@ -263,8 +269,8 @@ export function buildProjectGroups(sessions = [], { jobs = {}, agentEnabled = ()
 /**
  * Plan collapsed/expanded recent session cards grouped by project under a strict card cap.
  */
-export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxCards = 30, jobs = {}, agentEnabled = () => true } = {}) {
-  const groups = buildProjectGroups(rows, { jobs, agentEnabled }).slice(0, maxCards);
+export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxCards = 30, jobs = {}, settings = {}, clientProjects, agentEnabled = () => true } = {}) {
+  const groups = buildProjectGroups(rows, { jobs, settings, clientProjects, agentEnabled }).slice(0, maxCards);
   let extraBudget = Math.max(0, maxCards - groups.length);
   let renderedCount = 0;
   const planned = groups.map((g) => {
@@ -299,6 +305,7 @@ export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxC
 export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
   jobs = {},
   projectFolders = {},
+  resolve,
   agentEnabled = () => true,
   now = Date.now(),
   defaultLimit = 8,
@@ -313,18 +320,15 @@ export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
   for (const s of recentSessions || []) addRow(s);
   for (const s of liveSessions || []) addRow(s);
 
-  const groups = buildProjectGroups([...byKey.values()], { jobs, agentEnabled, now, projectFolders });
+  const groups = buildProjectGroups([...byKey.values()], { jobs, agentEnabled, now, projectFolders, resolve });
   const byPathKey = new Map();
-  const byNameLower = new Map();
   for (const g of groups) {
-    if (g.isStandalone) continue;
+    if (g.isStandalone || g.remoteHost) continue;
     for (const c of g.cwds || []) {
       const root = normalizeProjectRoot(c) || c;
       const pk = root ? pathKey(root) : "";
       if (pk && !byPathKey.has(pk)) byPathKey.set(pk, g);
     }
-    const nm = String(g.rawBaseName || g.name || "").trim().toLowerCase();
-    if (nm && !g.remoteHost && !byNameLower.has(nm)) byNameLower.set(nm, g);
   }
 
   for (const [rawName, rawFolder] of Object.entries(projectFolders || {})) {
@@ -333,14 +337,14 @@ export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
     if (!name || !folder) continue;
     const normRoot = normalizeProjectRoot(folder) || folder;
     const pk = normRoot ? pathKey(normRoot) : "";
-    const hit = (pk && byPathKey.get(pk)) || byNameLower.get(name.toLowerCase()) || null;
+    const hit = byPathKey.get(pk);
     if (hit) {
       hit.registered = true;
-      if (pk && !hit.cwds.some((c) => pathKey(normalizeProjectRoot(c) || c) === pk)) {
-        hit.cwds.unshift(folder);
-      }
-      hit.cwd = hit.cwds[0] || folder;
+      hit.cwd = folder;
     } else {
+      // Reserve the registered name even when only its namesake has sessions.
+      const namesake = groups.find(g => !g.registered && g.id === name && g.cwds.length);
+      if (namesake) namesake.id = namesake.cwds[0];
       groups.push({
         id: name,
         name,
@@ -481,62 +485,11 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
 
   const clientProjectList = Array.isArray(clientProjects) ? clientProjects : null;
   const restrictToKnown = Boolean(clientProjectList && clientProjectList.length > 0);
-  const registeredByPath = new Set(
-    Object.values(settings?.projectFolders || {})
-      .map((p) => normalizeProjectFolder(p))
-      .filter(Boolean)
-      .map((p) => pathKey(p)),
-  );
-  const knownByPath = new Map();
-  const addKnownRoot = (rawCwd, { isExplicit = false, name = "", rawBaseName = "" } = {}) => {
-    const cwd = normalizeProjectFolder(rawCwd);
-    if (!cwd) return;
-    const pk = pathKey(cwd);
-    if (!pk) return;
-    const prev = knownByPath.get(pk);
-    if (!prev) {
-      knownByPath.set(pk, { cwd, isExplicit, name, rawBaseName });
-    } else {
-      if (isExplicit) prev.isExplicit = true;
-      if (!prev.name && name) prev.name = name;
-      if (!prev.rawBaseName && rawBaseName) prev.rawBaseName = rawBaseName;
-    }
-  };
-  for (const rawCwd of Object.values(settings?.projectFolders || {})) addKnownRoot(rawCwd, { isExplicit: true });
-  for (const rawCwd of manual) addKnownRoot(rawCwd, { isExplicit: true });
-  for (const detail of Object.values(details)) {
-    if (detail?.pinned && detail.folder && !detail.folder.remoteHost) {
-      addKnownRoot(detail.folder.cwd, { isExplicit: true });
-    }
-  }
-  for (const cp of clientProjectList || []) {
-    if (!cp?.cwd) continue;
-    addKnownRoot(cp.cwd, { isExplicit: false, name: cp.name || "", rawBaseName: cp.rawBaseName || "" });
-  }
-  const knownEntries = [...knownByPath.values()].sort((a, b) => b.cwd.length - a.cwd.length);
-
-  const linked = journalFolderResolver(settings);
-  const rehomeProjectSession = (s) => {
-    const link = linked(s);
-    if (link) return { ...s, assignedProject: { root: link.path, name: link.name } };
-    if (!s || s.remoteHost) return s;
-    const candidate = String(s.assignedProject?.root || s.cwd || "").trim();
-    if (!candidate) return s;
-    const rawRoot = normalizeProjectFolder(candidate);
-    if (rawRoot) {
-      const hit = knownEntries.find((entry) => isPathInsideDir(rawRoot, entry.cwd, { allowSame: true }));
-      if (hit) {
-        const keepAssigned = s.assignedProject?.root && isPathInsideDir(s.assignedProject.root, hit.cwd, { allowSame: true });
-        const clientAlias = !hit.isExplicit && hit.name && hit.rawBaseName && hit.name !== hit.rawBaseName
-          && !registeredByPath.has(pathKey(hit.cwd));
-        const assignedProject = keepAssigned
-          ? s.assignedProject
-          : (clientAlias ? { name: hit.name, root: hit.cwd } : undefined);
-        return { ...s, cwd: hit.cwd, assignedProject };
-      }
-    }
-    if ((excludeTempFolders && isTempPath(rawRoot || candidate)) || restrictToKnown) {
-      return { ...s, cwd: "", project: "", parentCwd: "", assignedProject: undefined };
+  const resolve = sessionProjectResolver(settings, clientProjectList);
+  const visibleSession = s => {
+    if (s.remoteHost || !s.cwd || s.assignedProject?.root) return s;
+    if ((restrictToKnown || (excludeTempFolders && isTempPath(s.cwd))) && resolve(s).matchedBy === "cwd") {
+      return { ...s, cwd: "", project: "", parentCwd: "" };
     }
     return s;
   };
@@ -546,15 +499,15 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
   for (const [jid, job] of Object.entries(jobs || {})) {
     const sid = job?.sessionId || job?.id || jid;
     if (nowHidden?.[sid] || nowHidden?.[jid]) continue;
-    const link = activeJob(job) && linked(job);
-    visibleJobs.push(link ? { ...job, assignedProject: { root: link.path, name: link.name } } : job);
+    visibleJobs.push(job);
   }
 
   const folders = buildProjectFolderTree(
-    (liveSessions || []).filter(keepSession).map(rehomeProjectSession),
-    (recentSessions || []).filter(keepSession).map(rehomeProjectSession),
+    (liveSessions || []).filter(keepSession).map(visibleSession),
+    (recentSessions || []).filter(keepSession).map(visibleSession),
     {
       jobs: visibleJobs,
+      resolve,
       projectFolders: settings?.projectFolders || {},
       agentEnabled,
       now,
@@ -582,7 +535,7 @@ export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], 
     }
     for (const cp of clientProjectList || []) {
       const cwd = normalizeProjectFolder(cp?.cwd);
-      if (!cwd || linked({ cwd })) continue;
+      if (!cwd || resolve({ cwd }).matchedBy === "journal-link") continue;
       const rawBaseName = cp.rawBaseName || cwd.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || cwd;
       const name = cp.name || rawBaseName;
       const probe = { id: name, name, rawBaseName, cwd };

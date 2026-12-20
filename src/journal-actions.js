@@ -40,6 +40,7 @@ export async function journalPlan(plugin, file, base, taskStatuses = null) {
     tracked,
     ordering: buildJournalOrdering({
       app: ctx.host.app, settings: ctx.host.settings, meta: ctx.tracking.usage.meta,
+      clientProjects: ctx.tracking.usage.clientProjectFolders?.(),
       filePath: file.path, ungroupedLabel: t("未归项目"),
     }),
     archived: resolveKernelContext(plugin).journal.autoLog.archived(),

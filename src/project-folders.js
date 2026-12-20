@@ -139,9 +139,8 @@ export function overlapsJournalLink(settings, source, except = null) {
   return journalFolderLinks(settings).some(other => other !== except && overlaps(source, other.source));
 }
 
-export function canLinkJournalFolder(settings, link) {
+export function canLinkJournalFolder(settings, link, entries = projectFolderEntries(settings)) {
   const sidebar = settings?.ui?.sidebarProjects;
-  const entries = projectFolderEntries(settings);
   const source = normalizeProjectFolder(link.source);
   if (!source || !entries.some(e => e.name === link.name && e.path === link.path)) return false;
   const details = sidebar?.details || {};
@@ -156,8 +155,8 @@ export function canLinkJournalFolder(settings, link) {
 
 // Validate once per projection. A renamed/rebound target or later primary
 // registration suspends the link instead of silently taking over another folder.
-export function journalFolderResolver(settings) {
-  const links = journalFolderLinks(settings).filter(link => canLinkJournalFolder(settings, link));
+export function journalFolderResolver(settings, entries = projectFolderEntries(settings)) {
+  const links = journalFolderLinks(settings).filter(link => canLinkJournalFolder(settings, link, entries));
   const matches = new Map();
   return session => {
     if (!links.length || !session || session.remoteHost) return null;
@@ -198,20 +197,50 @@ export function sessionProjectRoot(settings, { cwd = "", remoteHost = "", assign
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
 }
 
-export function sessionProjectBaseName(settings, session, linked = journalFolderResolver(settings)) {
-  const link = linked(session);
-  if (link) return link.name;
-  const cwd = sessionProjectRoot(settings, session);
-  return sessionProjectIdentity({ cwd, remoteHost: session.remoteHost, assignedProject: session.assignedProject }).name;
+// Resolve against one settings snapshot per view. Never write inferred membership
+// into the session, the dispatch registry or the scan cache.
+export function sessionProjectResolver(settings, clientProjects = null) {
+  const entries = projectFolderEntries(settings);
+  const linked = journalFolderResolver(settings, entries);
+  const sidebar = settings?.ui?.sidebarProjects;
+  const roots = [
+    ...entries,
+    ...(sidebar?.folders || []).map(path => ({ path: normalizeProjectFolder(path) })),
+    ...Object.values(sidebar?.details || {}).filter(d => d?.pinned && d.folder && !d.folder.remoteHost)
+      .map(d => ({ path: normalizeProjectFolder(d.folder.cwd) })),
+    ...(clientProjects || []).map(item => ({ path: normalizeProjectFolder(item?.cwd), name: item?.name })),
+  ].filter(item => item.path).sort((a, b) => b.path.length - a.path.length);
+  const matches = new Map();
+  return session => {
+    const sourceCwd = session?.cwd || "";
+    const remoteHost = session?.remoteHost || "";
+    const assigned = !remoteHost && session?.assignedProject;
+    const cwd = assigned?.root || sourceCwd || session?.parentCwd || "";
+    const link = linked({ cwd, remoteHost });
+    let target = link;
+    if (!link && cwd && !remoteHost) {
+      if (!matches.has(cwd)) {
+        matches.set(cwd, roots.find(item => isPathInsideDir(cwd, item.path, { allowSame: true })));
+      }
+      target = matches.get(cwd);
+      if (assigned?.root && target && pathKey(target.path) !== pathKey(cwd)) target = null;
+    }
+    const identity = sessionProjectIdentity({ cwd: target?.path || cwd, remoteHost, assignedProject: assigned });
+    const dispatchRoot = target?.path || identity.root;
+    const projectName = target?.name || identity.name;
+    const projectId = dispatchRoot ? sidebarProjectKey({ cwd: dispatchRoot, remoteHost }) : "";
+    const matchedBy = link ? "journal-link" : target ? "folder" : assigned?.root ? "assigned" : "cwd";
+    return { projectId, projectName, dispatchRoot, sourceCwd, matchedBy };
+  };
 }
 
 /**
  * Project label shown before an auto title (`[[Project]] -> title`): the registered
- * root's folder name, host-prefixed for remote sessions; agents without a project
+ * project name, host-prefixed for remote sessions; agents without a project
  * concept may fall back to their title.
  */
-export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "", assignedProject } = {}) {
-  const project = sessionProjectBaseName(settings, { cwd, remoteHost, assignedProject });
+export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "", assignedProject } = {}, clientProjects) {
+  const { projectName: project } = sessionProjectResolver(settings, clientProjects)({ cwd, remoteHost, assignedProject });
   if (project) return formatHostProjectLabel(remoteHost, project, settings);
   const fallback = getAgentCapability(agent).allowTitleFallbackOnNoProject ? String(title || "").trim() : "";
   return formatHostProjectLabel(remoteHost, fallback, settings);

@@ -350,8 +350,8 @@ test("journal ordering only reads tracked sessions when a custom order is on", a
     app: null, settings: { journalGroupByProject: true, projectFolders: { Alpha: projectRoot } },
     meta: new Map([["11111111-2222-3333-4444-555555555555", { cwd: path.join(projectRoot, "src"), remoteHost: "" }]]), filePath: "x.md",
   });
-  assert.equal(grouped.sessions.get("11111111-2222-3333-4444-555555555555").project, "alpha");
-  assert.equal(grouped.projectFromLink("Projects/Alpha"), "alpha");
+  assert.equal(grouped.sessions.get("11111111-2222-3333-4444-555555555555").project, "Alpha");
+  assert.equal(grouped.projectFromLink("Projects/Alpha"), "Alpha");
 });
 
 test("firstJournalLine skips layout markers and HTML/Obsidian comments, and Reading View mounts controls", async () => {
@@ -492,4 +492,40 @@ test("entryOrderData ignores continuation aliases without -> and renderJournal h
   ].join("\n");
   const rendered = renderJournal(planJournal(doneBlock, { keepIds: new Set(["ad-keep01"]) }));
   assert.ok(rendered.includes("^ad-keep01"), "preserves keepIds on DONE block during re-order");
+});
+
+test("登记项目的主目录和关联目录只生成一个日记分组，手写项目链接优先", async () => {
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { buildVisibleProjectRows } = await import("../src/session-groups.js");
+  const primary = path.resolve("/work/primary"), source = path.resolve("/work/secondary");
+  const settings = { journalGroupByProject: true, projectFolders: { Alpha: primary, Beta: path.resolve("/work/beta") },
+    ui: { sidebarProjects: { journalLinks: [{ source, path: primary, name: "Alpha" }] } } };
+  const sessions = [primary, source].map((cwd, i) => ({
+    sid: (i + 1) + "1111111-2222-4333-8444-555555555555", cwd, agent: "codex", state: "run", lastAt: Date.now(),
+  }));
+  const meta = new Map(sessions.map(s => [s.sid, s]));
+  const { rows } = buildVisibleProjectRows(sessions, [], { settings });
+  assert.equal(rows.find(row => row.folder.cwd === primary).folder.sessions.length, 2);
+  const ordering = buildJournalOrdering({ settings, meta, filePath: "today.md" });
+  const render = input => renderJournal(planJournal(input, { ordering }));
+  const note = sessions.map((s, i) => `- DOING 🤖 **任务 ${i}** ^ad-task${i}\n  - 🔗 [Codex](codex://threads/${s.sid})`).join("\n");
+  const out = render(note);
+  assert.deepEqual(out.match(/^### .*ad-journal-project.*$/gm), ["### Alpha <!-- ad-journal-project -->"]);
+  assert.equal(render(out), out);
+  assert.match(render(note.replace("任务 0", "[[Beta]] -> 任务 0")), /^### Beta .*\n- DOING 🤖 \*\*\[\[Beta\]\]/m);
+  assert.deepEqual(sessions.map(s => s.cwd), [primary, source]);
+});
+
+test("日记按根目录区分同名项目，保留远端主机身份", async () => {
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const settings = { journalGroupByProject: true };
+  const meta = new Map([["one", { cwd: "/work/one/shared" }], ["two", { cwd: "/work/two/shared" }],
+    ["remote", { cwd: "/work/one/shared", remoteHost: "server" }]]);
+  const ordering = buildJournalOrdering({ settings, meta, filePath: "today.md" });
+  const tracked = new Map([...meta.keys()].map(id => ["ad-" + id, new Set([id])]));
+  const input = [...meta.keys()].map(id => "- DOING 🤖 **任务** ^ad-" + id).join("\n");
+  const out = renderJournal(planJournal(input, { ordering, tracked }));
+  assert.match(out, /^### shared \(one\) /m);
+  assert.match(out, /^### shared \(two\) /m);
+  assert.match(out, /^### server:shared /m);
 });

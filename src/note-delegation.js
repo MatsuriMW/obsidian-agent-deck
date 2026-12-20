@@ -138,7 +138,7 @@ export async function bindSessionAt(plugin, cm, line, data, { below = false, dir
   const project = rules.projectPrefix ? sessionProjectLabel(plugin.settings, {
     assignedProject: meta.assignedProject, cwd: live?.cwd || meta.cwd, remoteHost: live?.remoteHost || meta.remoteHost,
     agent, title: resolveSessionDisplayTitle({ ...meta, ...live, sid }, { usage, meta, autoTitles, fallback: title, max: 120, preferUsage: true }),
-  }) : "";
+  }, usage?.clientProjectFolders?.()) : "";
   const autoTitle = J.formatProjectAutoTitle(title, project, rules.titleMax, { wikiLink: rules.projectWikiLink });
   const bound = plugin.settings.taskBindings?.[sid];
   const todayPath = resolveKernelContext(plugin).journal.autoLog?.journalPath?.(day);
