@@ -7,7 +7,6 @@ import { randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { memoryEntries } from "./dream-entries.js";
-import { MEMORY_PUBLISHED_FILE } from "./memory-store.js";
 import { sharedMemoryDirOf } from "./context-core/config.js";
 import { renderSharedSnapshotFromDir } from "./context-core/shared-memory.js";
 import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./platform.js";
@@ -73,18 +72,10 @@ export class DreamSharing {
         if (pathKey(realTarget) === pathKey(realSource)) throw new Error(t("共享目标不能覆盖原长期记忆笔记"));
       }
       let snapshot = "";
-      let usedPublishedLayer = false;
-      if (vaultPath) {
-        try {
-          const sharedDir = sharedMemoryDirOf(vaultPath, { configDir });
-          const manifestLst = fsSync.lstatSync(path.join(sharedDir, MEMORY_PUBLISHED_FILE), { throwIfNoEntry: false });
-          if (manifestLst && !manifestLst.isSymbolicLink() && manifestLst.isFile()) {
-            snapshot = renderSharedSnapshotFromDir(sharedDir);
-            usedPublishedLayer = true;
-          }
-        } catch { /* fallback to legacy single-note snapshot */ }
-      }
-      if (!usedPublishedLayer) {
+      const sharedDir = vaultPath && sharedMemoryDirOf(vaultPath, { configDir });
+      if (sharedDir && (host.settings.dream.store === "files" || fsSync.existsSync(sharedDir))) {
+        snapshot = renderSharedSnapshotFromDir(sharedDir);
+      } else {
         const text = await this.readMemory();
         if (typeof text !== "string") throw new Error(t("还没有长期记忆，请先运行 Dreaming"));
         snapshot = sharedMemory(text);

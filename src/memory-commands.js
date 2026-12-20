@@ -1,5 +1,6 @@
 // Agent Deck — memory vault workspace, planner, skills, payload archive & MCP helper commands.
 
+import { memoryPaths } from "./data-paths.js";
 import fs from "fs";
 import path from "path";
 import { gunzipSync } from "node:zlib";
@@ -10,11 +11,11 @@ import { collectLearningProposals } from "./dream-entries.js";
 import runtimeScriptPayload from "./memory-script-payload.js";
 import { quoteHookArg, realPathSafe, stripBom, writeAtomicSync } from "./platform.js";
 import { isPathContainedIn } from "./context-core/config.js";
-import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, writeClipboard } from "./host-bridge.js";
+import { canPickNativeFolder, pickNativeFolder, vaultConfigDir, vaultEntry, writeClipboard } from "./host-bridge.js";
 import { resolvePluginScriptsDir, resolveNodeBinary, buildMcpArgs } from "./context-core/index.js";
 import { formatPublishPreview, planSharedMemoryPublish, publishSharedMemory } from "./context-core/shared-memory.js";
 import { serializeNote } from "./note-updates.js";
-import { MEMORY_PROFILE_FILE, MEMORY_RULES_FILE, MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./memory-store.js";
+import { MEMORY_RULES_TEMPLATE, formatSourceLine, memoryAnchorId, memoryBase, orderForReview, parseMemoryFile } from "./memory-store.js";
 import { recommendedGraphSettings } from "./memory-graph.js";
 import { MEMORY_BOARD_TYPE } from "./ui/memory/memory-board.js";
 import { MEMORY_GRAPH_TYPE } from "./ui/memory/memory-graph-view.js";
@@ -36,8 +37,8 @@ export async function migrateMemoryToFiles(plugin) {
   try {
     const count = await resolveKernelContext(plugin).memory.dreaming.migrateToStore();
     await resolveKernelContext(plugin).memory.dreaming.syncOverview();
-    const basePath = `${resolveKernelContext(plugin).memory.dreaming.dir}.base`;
-    if (!resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(basePath)) await resolveKernelContext(plugin).host.app.vault.create(basePath, memoryBase(resolveKernelContext(plugin).memory.dreaming.dir));
+    const basePath = memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryBase;
+    if (!vaultEntry(resolveKernelContext(plugin).host.app.vault, basePath)) await resolveKernelContext(plugin).host.app.vault.create(basePath, memoryBase(resolveKernelContext(plugin).memory.dreaming.dir));
     resolveKernelContext(plugin).host.notice(t("已把 {count} 条记忆迁到记忆库：{dir}（每条约一个文件，可用 Base 视图查看）", { count, dir: resolveKernelContext(plugin).memory.dreaming.dir }), 9000);
   } catch (e) { resolveKernelContext(plugin).host.notice(t("迁移未完成：{error}", { error: e.message }), 9000); }
 }
@@ -46,7 +47,7 @@ export async function auditMemory(plugin) {
   if (!resolveKernelContext(plugin).memory.dreaming.storeMode) return resolveKernelContext(plugin).host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
   try {
     const text = await resolveKernelContext(plugin).memory.dreaming.healthReport();
-    const target = `${resolveKernelContext(plugin).memory.dreaming.dir}-体检.md`;
+    const target = memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryHealth;
     await resolveKernelContext(plugin).journal.writeVaultFile(target, text);
     await resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false);
     resolveKernelContext(plugin).host.notice(t("记忆体检已生成：{path}", { path: target }), 8000);
@@ -241,15 +242,15 @@ export async function backlinkSourceLines(plugin) {
 // 主入口用 Obsidian 原生 Base（只读表格：筛选/排序/统计）；看板作为"要改状态时"的可选增强。
 export async function openMemoryBase(plugin) {
   if (!resolveKernelContext(plugin).memory.dreaming.storeMode) return resolveKernelContext(plugin).host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
-  const basePath = `${resolveKernelContext(plugin).memory.dreaming.dir}.base`;
-  if (!resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(basePath)) await resolveKernelContext(plugin).host.app.vault.create(basePath, memoryBase(resolveKernelContext(plugin).memory.dreaming.dir));
+  const basePath = memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryBase;
+  if (!vaultEntry(resolveKernelContext(plugin).host.app.vault, basePath)) await resolveKernelContext(plugin).host.app.vault.create(basePath, memoryBase(resolveKernelContext(plugin).memory.dreaming.dir));
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(basePath, "", false);
 }
 
 export async function openMemoryRules(plugin) {
   if (!resolveKernelContext(plugin).memory.dreaming.storeMode) return resolveKernelContext(plugin).host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
-  const target = `${resolveKernelContext(plugin).memory.dreaming.dir}/${MEMORY_RULES_FILE}`;
-  if (!resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(target)) {
+  const target = memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryRules;
+  if (!vaultEntry(resolveKernelContext(plugin).host.app.vault, target)) {
     await resolveKernelContext(plugin).journal.writeVaultFile(target, MEMORY_RULES_TEMPLATE);
   }
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false);
@@ -259,7 +260,7 @@ export async function openMemoryRules(plugin) {
 export async function openMemoryProfile(plugin) {
   if (!resolveKernelContext(plugin).memory.dreaming.storeMode) return resolveKernelContext(plugin).host.notice(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
   await resolveKernelContext(plugin).memory.dreaming.syncOverview();
-  const target = `${resolveKernelContext(plugin).memory.dreaming.dir}/${MEMORY_PROFILE_FILE}`;
+  const target = memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryProfile;
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false);
   return target;
 }
@@ -338,7 +339,7 @@ export function watchMemoryFolder(plugin) {
     syncTimer = setTimeout(async () => {
       const cleanBacklinks = deletedSeen;
       deletedSeen = false;
-      if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).memory.dreaming.storeMode) return;
+      if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).memory.dreaming.storeMode || resolveKernelContext(plugin).memory.dreaming._suppressWatch) return;
       try {
         resolveKernelContext(plugin).memory.dreaming.invalidateContextCache();
         await resolveKernelContext(plugin).memory.dreaming.syncOverview();
@@ -349,7 +350,7 @@ export function watchMemoryFolder(plugin) {
       } catch (e) { console.error("[agent-deck] 记忆库同步失败", e); }
     }, 300);
   };
-  if (resolveKernelContext(plugin).memory.dreaming.storeMode && resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath?.(`${resolveKernelContext(plugin).memory.dreaming.dir}/索引.md`)) flushSync();
+  if (resolveKernelContext(plugin).memory.dreaming.storeMode && resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath?.(memoryPaths(resolveKernelContext(plugin).memory.dreaming.dir).memoryIndex)) flushSync();
   const onTouch = async (file) => {
     if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).memory.dreaming.storeMode || resolveKernelContext(plugin).memory.dreaming._suppressWatch) return;
     resolveKernelContext(plugin).memory.dreaming.invalidateContextCache();
@@ -876,6 +877,7 @@ export async function publishSharedMemories(plugin, opts = {}) {
       ? t("；已脱敏 {n} 处私密来源", { n: res.redactedSources })
       : "";
     ctx.host.notice(`${base}${extra}`, 7000);
+    if (res.conflicts.length) ctx.host.notice(t("文件已修改或无法确认归属，已保留原文：{paths}", { paths: res.conflicts.join("、") }), 0);
     return res;
   } catch (e) {
     ctx.host.notice(t("发布共享记忆失败：{error}", { error: e?.message || e }), 8000);

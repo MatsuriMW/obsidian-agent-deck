@@ -2,7 +2,7 @@
 // Exposes 7 memory tools + 4 vault context tools (+ optional `memory_propose` under `--allow-write`).
 
 import fs from "node:fs";
-import path from "node:path";
+import { resolveVaultRoot } from "../platform.js";
 import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
 import { isMainModule, mcpSettingsOf, readPluginConfig } from "./config.js";
 import {
@@ -199,7 +199,7 @@ const VAULT_TOOLS = [
         max_lines: { type: "integer", minimum: 10, maximum: 400, description: "单次最多返回行数，默认 120" },
         expected_hash: { type: "string", description: "派发时的 8 位锚点指纹，用于检测原文是否漂移" },
         include_ai_logs: { type: "boolean", description: "是否包含 AI 自动记录（默认 false；日常分析保持 false，仅排查原始会话记录时显式开启）" },
-        include_handoff: { type: "boolean", description: "是否保留任务下的结构化交接子块并允许读取 Agent Deck/Answers/ 与 Agent Deck/交接/（默认 false）" },
+        include_handoff: { type: "boolean", description: "是否保留任务下的结构化交接子块并允许读取 数据目录下的 Answers/ 与交接/（默认 false）" },
       },
       required: ["ref"],
     },
@@ -243,7 +243,7 @@ const PROPOSE_TOOL = {
 
 const HANDOFF_PROPOSE_TOOL = {
   name: "handoff_propose",
-  description: "向 Agent Deck/交接/ 提交一条 append-only 的任务交接提案（status: proposed，记录产物路径、已完成事项、验证结果与待办；仅当 --allow-write 且未设为 memory-only 时可用）。",
+  description: "向数据目录下的交接/ 提交一条 append-only 的任务交接提案（status: proposed，记录产物路径、已完成事项、验证结果与待办；仅当 --allow-write 且未设为 memory-only 时可用）。",
   inputSchema: {
     type: "object",
     properties: {
@@ -265,14 +265,13 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
   const pinnedShared = String(defaultScope || "").trim().toLowerCase() === "shared";
   const resolveScope = (argScope) => (pinnedShared || String(argScope || "").trim().toLowerCase() === "shared" ? "shared" : "all");
   const resolveRoot = () => {
-    const root = vault ? path.resolve(vault) : resolveVault();
+    const root = vault ? resolveVaultRoot(vault) : resolveVault();
     if (!root || !fs.existsSync(root)) throw new Error(`找不到 Vault 根目录：${vault || "(未指定)"}`);
     return root;
   };
   const resolveMcpCfg = () => {
     try {
-      const root = vault ? path.resolve(vault) : resolveVault();
-      if (root && fs.existsSync(root)) return mcpSettingsOf(root, { configDir });
+      return mcpSettingsOf(resolveRoot(), { configDir });
     } catch { /* fallback defaults */ }
     return { toolsMode: "all", allowWrite: false, excludeAiLogs: true, agentPrompt: "" };
   };
@@ -329,6 +328,7 @@ export function createMcpServer({ vault = "", allowWrite = false, indexDir = "",
       }
       try {
         const res = proposeHandoff(root, {
+          configDir,
           taskRef: args.task_ref || "",
           agent: args.agent || "",
           cwd: args.cwd || "",

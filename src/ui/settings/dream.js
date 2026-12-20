@@ -1,7 +1,7 @@
 // Agent Deck — settings tab: Dreaming (Memory Hub, Consolidation, Recall & Sharing).
 
+import { resolveDataPaths } from "../../data-paths.js";
 import { Notice } from "obsidian";
-import { DEFAULTS } from "../../constants.js";
 import { notePath } from "../../dream-entries.js";
 import { companionInstalled, dreamModelConfig } from "../../dream.js";
 import { externalMemoryPath } from "../../dream-sharing.js";
@@ -11,6 +11,7 @@ import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export function renderDreamTab(tab, body) {
   const p = tab.plugin, s = p.settings.dream;
+  const paths = resolveDataPaths(p.settings), defaults = resolveDataPaths({ dataDir: p.settings.dataDir });
 
   // 1. 记忆库工作区快捷入口（不必去命令面板翻找）
   const hub = tab.card(body, t("记忆库工作区"), t("管理已沉淀的长期记忆、审阅待确认条目与巩固去重"));
@@ -66,7 +67,7 @@ export function renderDreamTab(tab, body) {
     tab.bigButton(maintBtns, t("归档超期失效记忆"), async () => { await p.archiveDeprecatedMemories?.(); tab.display(); });
     tab.bigButton(maintBtns, t("编辑提取规则"), () => p.openMemoryRules?.());
   } else {
-    hubSummary.textContent = t("当前模式：单文件长期记忆（{path}）。迁移到一文一条后可使用记忆看板、Base 表格、按条审阅与巩固去重。", { path: s.path || "Agent Deck/长期记忆.md" });
+    hubSummary.textContent = t("当前模式：单文件长期记忆（{path}）。迁移到一文一条后可使用记忆看板、Base 表格、按条审阅与巩固去重。", { path: paths.overview });
     tab.bigButton(hubBtns, t("迁移到一文一条记忆库（推荐）"), async () => {
       await p.migrateMemoryToFiles?.();
       tab.display();
@@ -170,7 +171,7 @@ export function renderDreamTab(tab, body) {
     effortValue: s.effort || p.settings.autoLogEffort || "low",
     onEffortChange: (v) => { s.effort = v; p.saveSettings(); tab.display(); },
   });
-  tab.rowText(dreamMore, t("记忆库目录"), t("库内相对路径；修改后对新写入与读取生效，不会自动搬移旧文件"), s.dir || DEFAULTS.dream.dir, DEFAULTS.dream.dir, (v) => {
+  tab.rowText(dreamMore, t("记忆库目录"), t("库内相对路径；修改后对新写入与读取生效，不会自动搬移旧文件"), paths.memoryDir, defaults.memoryDir, (v) => {
     const clean = v.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (!clean || clean.split("/").includes("..")) { new Notice(t("记忆库目录必须是库内相对路径")); return; }
     s.dir = clean;
@@ -181,7 +182,7 @@ export function renderDreamTab(tab, body) {
     tab.rowNumber(dreamMore, t("失效记忆归档天数"), t("已拒绝或已被替代的记忆超过多少天后移入 archive/（0 = 立即归档）"), s.archiveAfterDays ?? 30, 0, 365, (v) => { s.archiveAfterDays = v; p.saveSettings(); });
   }
   if (!p.dreaming?.storeMode) {
-    tab.rowText(dreamMore, t("长期记忆笔记"), t("库内 Markdown 路径"), s.path, "Agent Deck/长期记忆.md", (v) => { try { s.path = notePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
+    tab.rowText(dreamMore, t("长期记忆笔记"), t("库内 Markdown 路径"), s.path, defaults.overview, (v) => { try { s.path = notePath(v); p.saveSettings(); } catch (e) { new Notice(e.message); } }, "ad-input--wide");
   }
   if (companionInstalled(p.app)) {
     tab.rowToggle(dreamMore, t("同步到 Telegram Companion 陪伴档案"), t("同步有效记忆，最多 6000 字"), s.syncProfile, (v) => { s.syncProfile = v; p.saveSettings(); });
@@ -245,7 +246,7 @@ export function renderDreamTab(tab, body) {
   tab.rowToggle(
     shareMore,
     t("修改共享状态后自动重发布"),
-    t("切换单条或按项目共享状态后，自动更新 Agent Deck/共享记忆/（关闭时通知栏提供一键发布按钮）"),
+    t("切换单条或按项目共享状态后，自动更新 {dir}/（关闭时通知栏提供一键发布按钮）", { dir: paths.sharedDir }),
     Boolean(c.autoPublish),
     (v) => { c.autoPublish = v; p.saveSettings(); },
   );

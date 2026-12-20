@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import { AGENTS, truncate } from "./constants.js";
-import { writeClipboard } from "./host-bridge.js";
+import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
 import { blockAt, paragraphBlock } from "./delegation-payload.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
 import { detectEol, normalizeEol, writeAtomicSync } from "./platform.js";
@@ -18,7 +18,7 @@ import {
   renderHandoffTemplate,
   verifyDeliverables,
 } from "./context-core/task-handoff.js";
-import { isHandoffHeaderLine } from "./context-core/note-hygiene.js";
+import { isAnswerArchiveLine, isHandoffHeaderLine } from "./context-core/note-hygiene.js";
 import { ancestorLines } from "./outline.js";
 import { folderExists, sameFolder } from "./project-folders.js";
 import { resolveTaskProjectState } from "./ui/project-folder-picker.js";
@@ -46,7 +46,7 @@ function resolveTargetTaskBlock(lines, line) {
   return blockAt(lines, targetLine) || paragraphBlock(lines, targetLine);
 }
 
-function latestConclusionForBlock(lines, block, sessions = []) {
+function latestConclusionForBlock(lines, block, sessions = [], dataDir) {
   for (let i = sessions.length - 1; i >= 0; i--) {
     const s = sessions[i];
     const cand = s?.rounds?.at(-1)?.said || s?.result || s?.lastText || "";
@@ -64,7 +64,7 @@ function latestConclusionForBlock(lines, block, sessions = []) {
       body = rawLine.replace(/^\s*[-*+]\s+💬\s*/, "");
     }
     if (!body) continue;
-    if (/^\s*📄\s*\[\[Agent Deck\/Answers\/[^\]]+\]\]/.test(body.trim())) continue;
+    if (isAnswerArchiveLine("- " + body.trim(), dataDir)) continue;
     const cleaned = stripInternalIdentifiers(body).replace(/\s+/g, " ").trim();
     if (cleaned) return truncate(cleaned, 160);
   }
@@ -100,7 +100,7 @@ export async function insertTaskHandoffTemplate(plugin, notePath, line, { editor
     return false;
   }
   const existingIdx = lines.slice(block.start, block.end + 1).findIndex((l) => isHandoffHeaderLine(l));
-  if (existingIdx >= 0 || parseTaskHandoff(block.text).hasHandoff) {
+  if (existingIdx >= 0 || parseTaskHandoff(block.text, host.settings?.dataDir).hasHandoff) {
     if (existingIdx >= 0 && editor?.setCursor) {
       editor.setCursor({ line: block.start + existingIdx, ch: 0 });
     }
@@ -112,7 +112,7 @@ export async function insertTaskHandoffTemplate(plugin, notePath, line, { editor
   const gitState = cwd ? inspectGitWorktree(cwd, { maxFiles: 12 }) : null;
   const version = formatGitVersionTag(gitState);
   const deliverables = extractDirtyDeliverables(gitState, { maxItems: 10 });
-  const latestDone = latestConclusionForBlock(lines, block, sessions);
+  const latestDone = latestConclusionForBlock(lines, block, sessions, host.settings?.dataDir);
   const indent = childIndentForBlock(lines, block);
   const templateLines = renderHandoffTemplate({
     indent,
@@ -127,7 +127,7 @@ export async function insertTaskHandoffTemplate(plugin, notePath, line, { editor
     const curLines = normalizeEol(text).split("\n");
     const curBlock = blockAt(curLines, block.start) || paragraphBlock(curLines, block.start);
     if (!curBlock) return text;
-    if (parseTaskHandoff(curBlock.text).hasHandoff) return text;
+    if (parseTaskHandoff(curBlock.text, host.settings?.dataDir).hasHandoff) return text;
     let insertAt = curBlock.end + 1;
     while (insertAt > curBlock.start + 1 && !String(curLines[insertAt - 1] || "").trim()) insertAt--;
     curLines.splice(insertAt, 0, ...templateLines);
@@ -152,11 +152,11 @@ export async function copyTaskHandoffPack(plugin, notePath, line, { editor = nul
     return "";
   }
   const sessions = resolveKernelContext(plugin).delegation.sessionsAtTask?.(notePath, block.start, lines) || [];
-  const parsed = parseTaskHandoff(block.text);
+  const parsed = parseTaskHandoff(block.text, host.settings?.dataDir);
   const cwd = resolveHandoffCwd(plugin, notePath, lines, block, sessions, parsed);
   const gitState = cwd ? inspectGitWorktree(cwd) : null;
   const verified = verifyDeliverables(parsed.deliverables, { cwd, vaultPath: host.vaultPath || "" });
-  const latestConclusion = latestConclusionForBlock(lines, block, sessions);
+  const latestConclusion = latestConclusionForBlock(lines, block, sessions, host.settings?.dataDir);
   const answerRefs = (parsed.answers || []).map((rel) => {
     const clean = rel.toLowerCase().endsWith(".md") ? rel : `${rel}.md`;
     const abs = host.vaultPath ? path.join(host.vaultPath, ...clean.split("/")) : clean;
@@ -204,7 +204,7 @@ export async function applyTaskHandoffProposals(plugin, notePath, line) {
   }
   const blockId = J.blockIdOf(lines[block.start]);
   const noteStem = notePath.replace(/\.md$/i, "");
-  const allProposals = listHandoffProposals(host.vaultPath);
+  const allProposals = listHandoffProposals(host.vaultPath, { configDir: vaultConfigDir(host.app) });
   const matching = allProposals.filter((p) => {
     const ref = p.taskRef;
     if (!ref) return false;

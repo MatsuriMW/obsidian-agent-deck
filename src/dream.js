@@ -1,10 +1,13 @@
 // Consolidate written evidence into portable Markdown; never rewrite user sections.
+import { resolveDataPaths } from "./data-paths.js";
+import { vaultEntry } from "./host-bridge.js";
 import { dayKey, journalPath } from "./constants.js";
 import { ensureVaultFolder } from "./note-updates.js";
+import { buildGeneratedMatchers, isGeneratedVaultFile } from "./context-core/note-hygiene.js";
 import { collectDreamEvidence, evidenceBlocks } from "./dream-evidence.js";
 import { runJournalModel } from "./llm.js";
 import { MEMORY_LABELS as LABELS, activeMemory, assignMemoryScope, buildConsolidationPrompt, buildExtractionPrompt, collectLearningProposals, dreamModelConfig, ensureMemoryBase, memoryEntries, memoryId, notePath, prepareMemoryScopes, reconcileDreamEntries as reconcile, relatedMemories } from "./dream-entries.js";
-import { MEMORY_ARCHIVE_SUBDIR, MEMORY_DIR_DEFAULT, MEMORY_RULES_FILE, deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "./memory-store.js";
+import { deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "./memory-store.js";
 import { expandImportedDocs } from "./memory-import-parser.js";
 import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
 import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "./memory-query-core.js";
@@ -82,16 +85,31 @@ export class Dreaming {
   }
   setProgress(phase, message) { this.progress = { ...this.progress, phase, message }; }
   get cfg() { return resolveKernelContext(this.plugin).host.settings.dream; }
-  get memoryPath() { return notePath(this.cfg.path); }
+  get paths() { return resolveDataPaths(resolveKernelContext(this.plugin).host.settings); }
+  get memoryPath() {
+    const path = notePath(this.paths.overview);
+    return vaultEntry(resolveKernelContext(this.plugin).host.app?.vault, path)?.path || path;
+  }
   read(p) { return readDreamFile(this, p); }
   write(p, text) { return writeDreamFile(this, p, text); }
+
+  _generatedMatchers() {
+    const settings = resolveKernelContext(this.plugin).host.settings;
+    return buildGeneratedMatchers({
+      dataDir: resolveDataPaths(settings).root, memoryDir: this.dir, dreamPath: this.cfg.path,
+      retainedDataFiles: settings.retainedDataFiles, dataMigration: settings.dataMigration,
+      sharedDir: this.cfg.share?.dir, doneArchivePath: settings.doneArchivePath,
+    });
+  }
 
   _conceptCatalogOpts() {
     const vault = resolveKernelContext(this.plugin).host?.app?.vault;
     const mc = resolveKernelContext(this.plugin).host?.app?.metadataCache;
     const mdFiles = vault?.getMarkdownFiles?.() || [];
     if (!mdFiles.length) return null;
+    const matchers = this._generatedMatchers();
     const publicFiles = mdFiles.flatMap((f) => {
+      if (isGeneratedVaultFile(f.path, "", matchers).isGenerated) return [];
       const fm = mc?.getFileCache?.(f)?.frontmatter;
       if (String(fm?.private).toLowerCase() === "true" || isPathExcluded(f.path, resolveKernelContext(this.plugin).host.settings?.delegate?.excludedDirs)) return [];
       return [{ path: f.path, aliases: fm?.aliases }];
@@ -274,8 +292,11 @@ export class Dreaming {
 
   // ---- 记忆库（一文一条）----
   get storeMode() { return this.cfg?.store === "files"; }
-  get dir() { return String(this.cfg?.dir || MEMORY_DIR_DEFAULT).replace(/\/+$/, ""); }
-  get archiveDir() { return `${this.dir}/${MEMORY_ARCHIVE_SUBDIR}`; }
+  get dir() {
+    const dir = this.paths.memoryDir;
+    return vaultEntry(resolveKernelContext(this.plugin).host.app?.vault, dir)?.path || dir;
+  }
+  get archiveDir() { return this.paths.memoryArchive; }
 
   ensureFolder(dirPath) { return ensureVaultFolder(resolveKernelContext(this.plugin).host.app, dirPath); }
   moveVaultFile(file, nextPath) { return moveDreamVaultFile(this, file, nextPath); }
@@ -295,7 +316,7 @@ export class Dreaming {
 
   async readExtractionRules() {
     if (!this.storeMode) return "";
-    return extractMemoryRules(await this.read(`${this.dir}/${MEMORY_RULES_FILE}`), 1500);
+    return extractMemoryRules(await this.read(this.paths.memoryRules), 1500);
   }
 
   reconcileFile(file) { return reconcileDreamEntryFile(this, file); }
@@ -440,7 +461,8 @@ export class Dreaming {
     for (let i = 0; i < 14; i++) candidates.add(journalPath(p.app, p.settings, dayKey(Date.now() - i * 86400000, p.settings)));
     for (const job of Object.values(p.jobs || {}).sort((a, b) => b.startedAt - a.startedAt).slice(0, 14)) if (job.path) candidates.add(job.path);
     const plugins = p.app.plugins, companion = plugins?.getPlugin?.("telegram-companion") || plugins?.plugins?.["telegram-companion"];
-    candidates.delete(this.memoryPath);
+    const matchers = this._generatedMatchers();
+    for (const path of candidates) if (isGeneratedVaultFile(path, "", matchers).isGenerated) candidates.delete(path);
     candidates.delete(companion?.companion?.cfg?.profilePath);
     return collectDreamEvidence(candidates, path => this.read(path), {
       aiOnly,
@@ -449,7 +471,7 @@ export class Dreaming {
   }
   async tick() {
     const interval = this.cfg.lastError ? 3600000 : this.cfg.coverage?.pending ? 60000 : 86400000;
-    if (this.busy) return;
+    if (this.busy || resolveKernelContext(this.plugin).host.settings.dataMigration) return;
     if (!this.storeMode || !this.cfg.enabled || Date.now() - (this.cfg.lastAttempt || 0) < interval) { await this.sharing.tick(); return; }
     await this.run(false);
   }
@@ -642,6 +664,11 @@ export class Dreaming {
   }
 
   async run(manual = true, { drain = false } = {}) {
+    const pending = resolveKernelContext(this.plugin).host.settings.dataMigration;
+    if (pending) {
+      if (manual) resolveKernelContext(this.plugin).host.notice(t("数据迁移未完成，请在记录设置中继续迁移到 {dir}", { dir: pending.to }));
+      return;
+    }
     if (!manual && !this.storeMode) return;
     if (this.busy) { if (manual) resolveKernelContext(this.plugin).host.notice(t("Dreaming 正在整理")); return; }
     this.busy = true;
@@ -823,7 +850,7 @@ export class Dreaming {
     try {
       const text = await this.read(this.memoryPath);
       if (!text.trim()) return resolveKernelContext(this.plugin).host.notice(t("还没有长期记忆，请先运行 Dreaming"));
-      const name = `Agent Deck/Exports/dream-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+      const name = `${this.paths.exportsDir}/dream-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
       await this.write(name, text);
       await resolveKernelContext(this.plugin).host.app.workspace.openLinkText(name, "", false);
       resolveKernelContext(this.plugin).host.notice(t("已导出 Markdown 副本：{path}", { path: name }), 7000);

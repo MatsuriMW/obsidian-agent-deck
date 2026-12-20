@@ -1,21 +1,24 @@
 // Dreaming vault store CRUD, state transitions, overview sync, and archival.
+import { compactStringDigest } from "./platform.js";
+import { memoryPaths } from "./data-paths.js";
+import { vaultEntry } from "./host-bridge.js";
 import { ensureVaultFolder } from "./note-updates.js";
 import { frontmatterEnd } from "./outline.js";
 import { MEMORY_LABELS as LABELS, applyGlossaryProposal, ensureMemoryBase, memoryEntries, memoryId, updateReviewedEntry, validateLearningSource } from "./dream-entries.js";
-import { MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_PROFILE_FILE, STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, deriveProvenance, isReservedMemoryFile, memoryFileName, memoryIdOf, memoryRevision, parseMemoryFile, projectMemoryRevisions, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderMemoryProfileNote, renderOverview, serializeMemoryFile, yamlStr } from "./memory-store.js";
+import { STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, deriveProvenance, isMemoryEntryFile, memoryFileName, memoryIdOf, memoryRevision, parseMemoryFile, projectMemoryRevisions, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderMemoryProfileNote, renderOverview, serializeMemoryFile, yamlStr } from "./memory-store.js";
 import { extractSourceNotes, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
 import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "./memory-query-core.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export async function readDreamFile(dream, p) {
-  const file = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(p);
+  const file = vaultEntry(resolveKernelContext(dream.plugin).host.app.vault, p);
   return file ? resolveKernelContext(dream.plugin).host.app.vault.read(file) : "";
 }
 
 export async function writeDreamFile(dream, p, text) {
   const vault = resolveKernelContext(dream.plugin).host.app.vault;
-  const file = vault.getAbstractFileByPath(p);
+  const file = vaultEntry(vault, p);
   if (file) return vault.modify(file, text);
   const parts = p.split("/");
   parts.pop();
@@ -43,14 +46,14 @@ export async function listDreamEntryPaths(dream) {
   const folder = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(dream.dir);
   return (folder?.children || [])
     .map((c) => String(c?.path || ""))
-    .filter((p) => p.endsWith(".md") && !isReservedMemoryFile(p));
+    .filter(isMemoryEntryFile);
 }
 
 export async function listDreamArchivedPaths(dream) {
-  const folder = resolveKernelContext(dream.plugin).host.app.vault.getAbstractFileByPath(dream.archiveDir);
+  const folder = vaultEntry(resolveKernelContext(dream.plugin).host.app.vault, dream.archiveDir);
   return (folder?.children || [])
     .map((c) => String(c?.path || ""))
-    .filter((p) => p.endsWith(".md"));
+    .filter((p) => /\.md$/i.test(p));
 }
 
 export async function loadDreamEntries(dream) {
@@ -260,7 +263,7 @@ export async function setDreamEntryState(dream, path, state, { supersededBy = ""
 export async function appendDreamLog(dream, { action = "Update", summary = "", items = [], date = "" } = {}) {
   if (!dream.storeMode || !summary) return false;
   try {
-    const logPath = `${dream.dir}/${MEMORY_LOG_FILE}`;
+    const logPath = memoryPaths(dream.dir).memoryLog;
     const cur = await readDreamFile(dream, logPath);
     const next = appendMemoryLogContent(cur, { date, action, summary, items });
     if (next && next !== cur) await writeDreamFile(dream, logPath, next);
@@ -404,22 +407,39 @@ export async function updateDreamEntry(dream, path, patch = {}) {
   return true;
 }
 
+// Upgrade an unmarked legacy projection only when its exact contents are reproducible.
+async function refreshProjection(dream, path, render) {
+  const host = resolveKernelContext(dream.plugin).host;
+  const vault = host.app.vault;
+  const file = vaultEntry(vault, path);
+  const marked = body => body + "<!-- ad:projection " + compactStringDigest(body) + " -->\n";
+  if (!file) {
+    await ensureVaultFolder(host.app, path.slice(0, path.lastIndexOf("/")));
+    await vault.create(path, marked(render()));
+    return;
+  }
+  const current = await vault.read(file);
+  const stamp = /由插件生成（([^）]+)）/.exec(current)?.[1];
+  const expected = stamp && render(stamp);
+  if (expected && current === marked(expected)) return;
+  const body = current.replace(/<!-- ad:projection [\w:]+ -->\n$/, "");
+  const warn = () => host.notice?.(t("文件已修改或无法确认归属，已保留原文：{paths}", { paths: path }));
+  if (current !== expected && current !== marked(body)) return warn();
+  const next = marked(current === expected ? expected : render());
+  await vault.process(file, raw => {
+    if (raw === current) return next;
+    warn();
+    return raw;
+  });
+}
+
 export async function syncDreamOverview(dream) {
+  if (resolveKernelContext(dream.plugin).host.settings.dataMigration) return readDreamFile(dream, dream.memoryPath);
   const entries = await loadDreamEntries(dream);
-  // 顺带刷新索引页与常驻画像投影：AI 与人都能一次看全标题或编辑常驻画像。
+  const paths = memoryPaths(dream.dir);
   try {
-    const indexPath = `${dream.dir}/${MEMORY_INDEX_FILE}`;
-    const previousIndex = await readDreamFile(dream, indexPath);
-    const stamp = /^共 \d+ 条有效非私密记忆 · 由插件生成（([^）]+)）/m.exec(previousIndex)?.[1];
-    if (!stamp || previousIndex !== renderMemoryIndex(entries, stamp)) {
-      await writeDreamFile(dream, indexPath, renderMemoryIndex(entries));
-    }
-    const profilePath = `${dream.dir}/${MEMORY_PROFILE_FILE}`;
-    const prevProfile = await readDreamFile(dream, profilePath);
-    const profStamp = /由插件生成（([^）]+)）/.exec(prevProfile)?.[1];
-    if (!profStamp || prevProfile !== renderMemoryProfileNote(entries, { at: profStamp, hitStats: dream.cfg?.hitStats })) {
-      await writeDreamFile(dream, profilePath, renderMemoryProfileNote(entries, { hitStats: dream.cfg?.hitStats }));
-    }
+    await refreshProjection(dream, paths.memoryIndex, at => renderMemoryIndex(entries, at));
+    await refreshProjection(dream, paths.memoryProfile, at => renderMemoryProfileNote(entries, { at, hitStats: dream.cfg?.hitStats }));
   } catch (e) { console.error("[agent-deck] 写记忆索引或常驻画像失败", e); }
   const current = await readDreamFile(dream, dream.memoryPath);
   const next = renderOverview(current, entries);
@@ -550,7 +570,7 @@ export async function importDreamEntries(dream, entries = []) {
     added++;
   }
   await syncDreamOverview(dream);
-  const basePath = `${dream.dir}.base`;
+  const basePath = memoryPaths(dream.dir).memoryBase;
   await ensureMemoryBase(dream);
   return { added, skipped, dir: dream.dir, basePath };
 }

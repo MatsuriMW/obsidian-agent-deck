@@ -2,6 +2,7 @@
 // Strictly derived cache under ~/.agent-deck/index/; Markdown remains the sole source of truth.
 // Private notes (`private: true` or inside `excludedDirs`) never leak metadata into the index.
 
+import { resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -33,7 +34,7 @@ import {
 import { ftsFilePath, ftsNeedsSync, loadFtsDocMeta, loadNodeSqlite, peekFtsIndexStatus, syncFtsIndex } from "./fts-index.js";
 
 export { isInternalTaskBlockId };
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 5;
 export const DEFAULT_INDEX_DIR = () => path.join(agentDeckHomeDir(), "index");
 
 const INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
@@ -88,7 +89,7 @@ function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLog
   }
 
   const fenced = fencedLines(lines);
-  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : new Set();
+  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir: generatedMatchers.dataDir }) : new Set();
   const headings = [];
   const blocks = [];
   const links = [];
@@ -251,7 +252,11 @@ export function loadVaultIndex(vault, {
   const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
   const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
   const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
+  const paths = resolveDataPaths(cfg);
   const generatedMatchers = buildGeneratedMatchers({
+    dataDir: paths.root,
+    retainedDataFiles: cfg.retainedDataFiles, dataMigration: cfg.dataMigration,
+    sharedDir: cfg?.dream?.share?.dir,
     memoryDir: memRel,
     dreamPath: cfg?.dream?.path || "",
     doneArchivePath: cfg?.doneArchivePath || "",
@@ -344,6 +349,7 @@ export function loadVaultIndex(vault, {
       if (needsFtsSync) {
         const res = syncFtsIndex(candidateFts, {
           realVault,
+          dataDir: paths.root,
           excludedKey: exclKey,
           entries: nextEntries,
           changedRawMap,
@@ -537,6 +543,7 @@ export function loadVaultIndex(vault, {
 
   const builtIndex = {
     vault: cleanVault,
+    dataDir: paths.root,
     realVault,
     cacheFile: effectiveCacheFile,
     ftsFile,

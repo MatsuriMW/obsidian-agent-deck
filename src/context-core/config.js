@@ -1,13 +1,13 @@
 // Dual-host Vault config, path normalization, and script discovery.
 // Zero Obsidian / Electron / i18n dependencies.
 
+import { resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../memory-query-core.js";
-import { MEMORY_DIR_DEFAULT, SHARED_MEMORY_DIR_DEFAULT } from "../memory-store.js";
 import { normalizeRelPath } from "./note-hygiene.js";
-import { stripWinPrefix, realPathSafe } from "../platform.js";
+import { stripBom, stripWinPrefix, realPathSafe, resolveVaultRoot } from "../platform.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
@@ -105,8 +105,8 @@ function hasHostConfigDir(dir) {
 export function resolveVault(start) {
   const candidates = [];
   if (start) {
-    candidates.push(path.resolve(start));
-    candidates.push(realPathSafe(start));
+    const root = resolveVaultRoot(start);
+    if (root) candidates.push(root, realPathSafe(root));
   } else {
     if (process.argv[1]) {
       const argDir = path.dirname(path.resolve(process.argv[1]));
@@ -135,8 +135,8 @@ export function resolveVault(start) {
 function parsePluginConfigFile(filePath) {
   try {
     const raw = fs.readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed?.settings && typeof parsed.settings === "object" && (parsed.settings.dream || parsed.settings.delegate)) {
+    const parsed = JSON.parse(stripBom(raw));
+    if (parsed?.settings && typeof parsed.settings === "object" && (parsed.settings.dream || parsed.settings.delegate || parsed.settings.dataDir)) {
       return parsed.settings;
     }
     return parsed && typeof parsed === "object" ? parsed : {};
@@ -174,8 +174,9 @@ export function readPluginConfig(vault, { configDir = "" } = {}) {
 }
 
 export function memoryDirOf(vault, opts = {}) {
-  const dir = normalizeRelPath(readPluginConfig(vault, opts)?.dream?.dir || "");
-  const candidate = path.join(vault, ...(dir ? dir.split("/") : MEMORY_DIR_DEFAULT.split("/")));
+  const cfg = readPluginConfig(vault, opts);
+  const dir = normalizeRelPath(resolveDataPaths(cfg).memoryDir);
+  const candidate = path.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
@@ -185,8 +186,9 @@ export function memoryDirOf(vault, opts = {}) {
 }
 
 export function sharedMemoryDirOf(vault, opts = {}) {
-  const dir = normalizeRelPath(readPluginConfig(vault, opts)?.dream?.share?.dir || "");
-  const candidate = path.join(vault, ...(dir ? dir.split("/") : SHARED_MEMORY_DIR_DEFAULT.split("/")));
+  const cfg = readPluginConfig(vault, opts);
+  const dir = normalizeRelPath(resolveDataPaths(cfg).sharedDir);
+  const candidate = path.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {

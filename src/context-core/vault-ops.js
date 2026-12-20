@@ -5,7 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../outline.js";
 import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, terms } from "../memory-query-core.js";
-import { matchVerbatimQuote, parseSourceLine } from "../memory-store.js";
+import { DEFAULT_PATHS, resolveDataPaths, matchVerbatimQuote, parseSourceLine } from "../memory-store.js";
 import { buildConceptAliasMap, normalizeLinkName } from "../memory-graph.js";
 import { mcpSettingsOf, memoryDirOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
@@ -40,9 +40,10 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
   return true;
 }
 
-function isAllowedHandoffGeneratedPath(relPath) {
+function isAllowedHandoffGeneratedPath(relPath, dataDir) {
   const low = normalizeRelPath(relPath).toLowerCase();
-  return low.startsWith("agent deck/answers/") || low.startsWith("agent deck/交接/");
+  return [DEFAULT_PATHS, resolveDataPaths({ dataDir })].some(paths =>
+    low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
 }
 
 function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "读取", allowHandoffGenerated = false } = {}) {
@@ -54,7 +55,7 @@ function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, 
   let relPath = resolved.path;
   if (resolved.blockedGenerated) {
     const genRel = normalizeRelPath(resolved.generatedPath || "");
-    if (!allowHandoffGenerated || resolved.blockedMemoryStore || !isAllowedHandoffGeneratedPath(genRel)) {
+    if (!allowHandoffGenerated || resolved.blockedMemoryStore || !isAllowedHandoffGeneratedPath(genRel, idx.dataDir)) {
       return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
     }
     relPath = genRel;
@@ -108,7 +109,7 @@ function lineMentionsTarget(line, expectedTargets) {
   return false;
 }
 
-function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBlock = 200, readOverride = null, targetNames = null } = {}) {
+function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBlock = 200, readOverride = null, targetNames = null, dataDir } = {}) {
   const candidates = backlinks.filter((b) => !b.standaloneNoChild);
   const sorted = [...candidates].sort((a, b) => {
     if (a.strong !== b.strong) return a.strong ? -1 : 1;
@@ -126,7 +127,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
         const raw = readRawNote(vault, bl.sourcePath, readOverride);
         if (isPrivateFrontmatter(raw)) continue;
         const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
-        const aiLines = aiGeneratedLineIndices(lines, { startLine: frontmatterEnd(lines) });
+        const aiLines = aiGeneratedLineIndices(lines, { startLine: frontmatterEnd(lines), dataDir });
         cached = { lines, aiLines };
         fileLinesCache.set(bl.sourcePath, cached);
       } catch {
@@ -439,7 +440,7 @@ export function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} }
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = mcpCfg.excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : new Set();
+  const aiLines = mcpCfg.excludeAiLogs ? aiGeneratedLineIndices(lines, { dataDir: idx.dataDir, startLine: fmEnd }) : new Set();
 
   const headings = [];
   const listSummary = [];
@@ -532,7 +533,7 @@ export function vaultRead(vault, ref, {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = effectiveIncludeAiLogs ? new Set() : aiGeneratedLineIndices(lines, { startLine: fmEnd, keepHandoff: wantHandoff });
+  const aiLines = effectiveIncludeAiLogs ? new Set() : aiGeneratedLineIndices(lines, { dataDir: idx.dataDir, startLine: fmEnd, keepHandoff: wantHandoff });
   const subpath = resolved.subpath || "";
 
   let sliceStart = 0;
@@ -666,7 +667,7 @@ export function vaultRead(vault, ref, {
         backlinkFallback = {
           broadTopic: false,
           totalBacklinks: allBl.length,
-          excerpts: extractBacklinkBlocks(vault, allBl, { limit: 3, maxCharsPerBlock: 200, readOverride, targetNames }),
+          excerpts: extractBacklinkBlocks(vault, allBl, { limit: 3, maxCharsPerBlock: 200, readOverride, targetNames, dataDir: idx.dataDir }),
         };
       }
     }
@@ -863,7 +864,7 @@ export function loadVaultAliasMap(vault, indexOpts = {}) {
   const relMemDir = path.relative(vault, memoryDirOf(vault, { configDir: indexOpts?.configDir || "" })).replace(/\\/g, "/");
   return buildConceptAliasMap(items, {
     excludedDirs: idx.excludedDirs || [],
-    memoryDir: relMemDir || "Agent Deck/记忆",
+    memoryDir: relMemDir || DEFAULT_PATHS.memoryDir,
   });
 }
 

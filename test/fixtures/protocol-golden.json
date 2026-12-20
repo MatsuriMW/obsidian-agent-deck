@@ -58,7 +58,7 @@
       ".outline-journal",
       ".obsidian"
     ],
-    "indexVersion": 2,
-    "ftsSchemaVersion": 4
+    "indexVersion": 5,
+    "ftsSchemaVersion": 5
   }
 }

@@ -1,6 +1,7 @@
 // Shared Memory operations for CLI, MCP, and runtime contexts.
 // Reuses memory-query-core, memory-store, and memory-graph as the single source of truth.
 
+import { loadPublishedEntries } from "./shared-memory.js";
 import fs from "node:fs";
 import path from "node:path";
 import { writeAtomicSync } from "../platform.js";
@@ -37,7 +38,7 @@ import {
   STATE_TO_STATUS,
   appendMemoryLogContent,
   deriveProvenance,
-  isReservedMemoryFile,
+  isMemoryEntryFile,
   memoryIdOf,
   parseMemoryFile,
   projectMemoryRevisions,
@@ -110,7 +111,7 @@ export function parseMemory(content) {
 export function countArchivedMemories(vault, opts = {}) {
   const archiveDir = path.join(memoryDirOf(vault, opts), MEMORY_ARCHIVE_SUBDIR);
   try {
-    return fs.readdirSync(archiveDir).filter((n) => n.endsWith(".md")).length;
+    return fs.readdirSync(archiveDir).filter((n) => /\.md$/i.test(n)).length;
   } catch {
     return 0;
   }
@@ -137,11 +138,14 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
   }
   const relDir = normalizeRelPath(path.relative(realVault, realDir));
 
+  const excluded = excludedDirsOf(vault, { configDir });
+  if (isPathExcluded(relDir, excluded, { caseInsensitive })) return { dir, entries: [] };
+  if (normScope === "shared") return { dir, entries: projectMemoryRevisions(loadPublishedEntries(dir)) };
   let names = [];
   try {
     const dirLst = fs.lstatSync(dir);
     if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) return { dir, entries: [] };
-    names = fs.readdirSync(dir).filter((n) => n.endsWith(".md") && !isReservedMemoryFile(n));
+    names = fs.readdirSync(dir).filter(isMemoryEntryFile);
   } catch {
     return { dir, entries: [] };
   }
@@ -170,8 +174,8 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
           const parsed = parseMemory(raw);
           if (parsed && !parsed.private) {
             entry = archived
-              ? { ...parsed, name: name.replace(/\.md$/, ""), path: abs, archived: true }
-              : { ...parsed, name: name.replace(/\.md$/, ""), path: abs };
+              ? { ...parsed, name: name.replace(/\.md$/i, ""), path: abs, archived: true }
+              : { ...parsed, name: name.replace(/\.md$/i, ""), path: abs };
           }
         }
         nextFiles.set(abs, { mtimeMs: lst.mtimeMs, size: lst.size, entry });
@@ -188,7 +192,7 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
     try {
       const archLst = fs.lstatSync(archiveDir);
       if (!archLst.isSymbolicLink() && archLst.isDirectory() && isPathContainedIn(realDir, realPathSafe(archiveDir), { caseInsensitive })) {
-        archNames = fs.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
+        archNames = fs.readdirSync(archiveDir).filter((n) => /\.md$/i.test(n));
       }
     } catch {
       archNames = [];
@@ -602,11 +606,13 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
-  const dirNorm = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const caseInsensitive = isCaseInsensitiveFs(dir);
+  const key = s => caseInsensitive ? s.toLowerCase() : s;
+  const dirNorm = key(String(dir || "").replace(/\\/g, "/").replace(/\/+$/, ""));
   let relWant = want;
   const segs = want.split("/").filter(Boolean);
   for (let i = segs.length - 1; i >= 1; i--) {
-    const prefix = segs.slice(0, i).join("/");
+    const prefix = key(segs.slice(0, i).join("/"));
     if (dirNorm.endsWith(`/${prefix}`) || dirNorm === prefix) {
       relWant = segs.slice(i).join("/");
       break;
@@ -615,14 +621,12 @@ export function findMemory(entries, dir, ref, { includeProposed = false } = {}) 
   const abs = path.resolve(dir, `${relWant}.md`);
   const absArchive = path.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path.basename(relWant)}.md`);
   const insideMain = abs === path.resolve(dir, path.basename(abs));
-  const insideArchive = abs === absArchive;
+  const insideArchive = key(abs) === key(absArchive);
   if (!insideMain && !insideArchive) return null;
-  const caseInsensitive = isCaseInsensitiveFs(dir);
-  const samePath = (a, b) => (caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b);
-  const exact = entries.find((e) => samePath(path.resolve(e.path), abs));
+  const exact = entries.find((e) => key(path.resolve(e.path).replace(/\.md$/i, ".md")) === key(abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => samePath(e.name, path.basename(relWant))) || null;
+  return entries.find((e) => key(e.name) === key(path.basename(relWant))) || null;
 }
 
 export const formatEntry = (entry, why = [], extra = {}) => {
@@ -802,7 +806,7 @@ export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", des
   const nameBase = shortTitle
     ? String(shortTitle).replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "") || "记忆"
     : deriveShortMemoryTitle(clean, 22);
-  const taken = new Set(fs.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)));
+  const taken = new Set(fs.readdirSync(dir).filter((n) => /\.md$/i.test(n)).map((n) => n.slice(0, -3)));
   const cleanDesc = String(description || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 160);
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);

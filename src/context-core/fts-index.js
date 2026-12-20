@@ -10,7 +10,7 @@ import { loadNodeSqlite } from "../sqlite.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "./note-hygiene.js";
 
 export { loadNodeSqlite };
-export const FTS_SCHEMA_VERSION = 4;
+export const FTS_SCHEMA_VERSION = 5;
 const MAX_BODY_CHARS = 48000;
 
 function extractCjkBigrams(text) {
@@ -31,11 +31,11 @@ export function ftsFilePath(cacheFile) {
   return s.endsWith(".json") ? `${s.slice(0, -5)}.fts.sqlite` : `${s}.fts.sqlite`;
 }
 
-function sanitizeBodyForFts(raw, { excludeAiLogs = true } = {}) {
+function sanitizeBodyForFts(raw, { excludeAiLogs = true, dataDir } = {}) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : new Set();
+  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir }) : new Set();
   const kept = [];
   let total = 0;
 
@@ -210,6 +210,7 @@ export function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, 
 
 export function syncFtsIndex(ftsFile, {
   realVault = "",
+  dataDir,
   excludedKey = "",
   entries = {},
   changedRawMap = null,
@@ -317,7 +318,7 @@ export function syncFtsIndex(ftsFile, {
           ...(entry.tags || []),
           ...((entry.headings || []).map((h) => h.title)),
         ].filter(Boolean).join(" ");
-        const bodyText = sanitizeBodyForFts(raw, { excludeAiLogs });
+        const bodyText = sanitizeBodyForFts(raw, { excludeAiLogs, dataDir });
         insFts.run(rel, titleText, metaText, bodyText);
         const tBg = extractCjkBigrams(titleText);
         const mBg = extractCjkBigrams(metaText);

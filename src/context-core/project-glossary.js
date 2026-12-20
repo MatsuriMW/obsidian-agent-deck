@@ -1,3 +1,4 @@
+import { DEFAULT_PATHS, resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fencedLines, frontmatterEnd } from "../outline.js";
@@ -43,16 +44,18 @@ export function defaultProjectGlossaryPath(project) {
 
 function projectReader(vault, project, opts) {
   if (!vault || !project) return null;
-  const projects = opts.projectFolders || readPluginConfig(vault, opts).projectFolders || {};
+  const cfg = readPluginConfig(vault, opts);
+  const projects = opts.projectFolders || cfg.projectFolders || {};
   const mapped = Object.keys(projects).filter((name) => normalizeProjectKey(name) === normalizeProjectKey(project));
   if (mapped.length > 1 && !mapped.includes(project)) return null;
   project = mapped.find((name) => name === project) || mapped[0] || String(project).trim();
   const fallback = defaultProjectGlossaryPath(project);
   if (!vault || !fallback) return null;
   const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
+  const roots = [resolveDataPaths(cfg).root, DEFAULT_PATHS.root].map(r => r.toLowerCase() + "/");
   const read = (rel) => {
     const cleanRel = String(rel || "").replace(/\\/g, "/");
-    if (!cleanRel || /^Agent Deck\//i.test(cleanRel) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    if (!cleanRel || roots.some(root => cleanRel.toLowerCase().startsWith(root)) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
     try { return readVaultFileStrict(vault, cleanRel); } catch { return null; }
   };
   return { project, fallback, read };

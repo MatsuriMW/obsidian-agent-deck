@@ -24,6 +24,7 @@ const {
   REDACTED_SOURCE_LABEL,
   formatPublishPreview,
   parsePublishedManifest,
+  renderPublishedManifest,
   planSharedMemoryPublish,
   publishSharedMemory,
   renderSharedSnapshotFromDir,
@@ -672,4 +673,97 @@ test("setProjectMemoryScope and setCurrentMemoryScope support batch project shar
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(indexDir, { recursive: true, force: true });
   }
+});
+
+function publishFixture(t) {
+  const { vault, indexDir } = makeVault();
+  t.after(() => { for (const dir of [vault, indexDir]) fs.rmSync(dir, { recursive: true, force: true }); });
+  const mem = path.join(vault, "Agent Deck/记忆");
+  const out = path.join(vault, "Agent Deck/共享记忆");
+  const entry = (id, extra = {}) => serializeMemoryFile({ id, kind: "fact", text: "内容" + id, scope: "shared", ...extra });
+  const write = (dir, id, extra) => fs.writeFileSync(path.join(dir, id + ".md"), entry(id, extra));
+  write(mem, "m-abc");
+  return { vault, mem, out, write, indexDir };
+}
+
+test("共享快照与 MCP 只读清单中的有效未改副本，清单丢失不能降级泄露", async t => {
+  const { vault, out, write, indexDir } = publishFixture(t);
+  publishSharedMemory(vault);
+  write(out, "m-def", { scope: "private" });
+  write(out, "m-aaa", { status: "proposed" });
+  write(out, "m-bbb");
+  const server = createMcpServer({ vault, defaultScope:"shared" });
+  const index = () => server.handleRequest({jsonrpc:"2.0",id:1,method:"resources/read",params:{uri:"memory://index"}}).result.contents[0].text;
+  for (const text of [index(), renderSharedSnapshotFromDir(out)]) {
+    assert.match(text,/内容m-abc/);
+    assert.doesNotMatch(text,/内容m-(def|aaa|bbb)/);
+  }
+  fs.unlinkSync(path.join(out, MEMORY_PUBLISHED_FILE));
+  assert.doesNotMatch(index(),/内容m-/);
+  const target = path.join(indexDir, "sync.md");
+  const plugin = { vaultPath:vault, settings:{dream:{store:"files",path:"x.md",share:{path:target}}},saveSettings:async()=>{},notice(){} };
+  await new DreamSharing(plugin,async()=>"不可共享").sync(false);
+  assert(!fs.existsSync(target) || !fs.readFileSync(target,"utf8").includes("不可共享"));
+});
+
+test("发布排除目录中的记忆不可见，私密双链在描述和元数据也被移除", t => {
+  const { vault, mem, out, write } = publishFixture(t);
+  const link = "[[PrivateVault/Secret]]";
+  write(mem, "m-abc", {description:link, project:link, tags:[link], sources:[link + " 私密引文"]});
+  publishSharedMemory(vault);
+  for (const file of fs.readdirSync(out)) assert.doesNotMatch(fs.readFileSync(path.join(out,file),"utf8"),/Secret|私密引文/);
+  fs.writeFileSync(path.join(vault,".obsidian/plugins/agent-deck/data.json"),JSON.stringify({delegate:{excludedDirs:["Agent Deck/记忆"]}}));
+  assert.equal(publishSharedMemory(vault).totalPublished,0);
+  assert.equal(loadMemories(vault).entries.length,0);
+});
+
+test("共享更新、撤销和重新发布都不能覆盖手改副本或同名手写文件", t => {
+  const { vault, mem, out, write } = publishFixture(t);
+  publishSharedMemory(vault);
+  const file = path.join(out,"m-abc.md");
+  fs.appendFileSync(file,"手改");
+  const text = fs.readFileSync(file,"utf8");
+  assert.equal(loadMemories(vault,{scope:"shared"}).entries.length,0);
+  for (const scope of ["private", "shared"]) {
+    write(mem,"m-abc",{text:"新版",scope});
+    const result = publishSharedMemory(vault);
+    assert.equal(result.totalPublished,0);
+    assert(result.conflicts.includes("m-abc.md"));
+    assert.equal(fs.readFileSync(file,"utf8"),text);
+    assert(!renderSharedSnapshotFromDir(out).includes("手改"));
+  }
+  write(mem,"m-fff");
+  fs.writeFileSync(path.join(out,"m-fff.md"),"手写");
+  assert.equal(publishSharedMemory(vault).totalPublished,0);
+  assert.equal(fs.readFileSync(path.join(out,"m-fff.md"),"utf8"),"手写");
+});
+
+test("旧发布清单按原始摘要验证并升级，手改清单停止发布且不扩大读取范围", t => {
+  const { vault, out } = publishFixture(t);
+  publishSharedMemory(vault);
+  const file = path.join(out, MEMORY_PUBLISHED_FILE);
+  const { records } = parsePublishedManifest(fs.readFileSync(file, "utf8"));
+  delete records["m-abc"].file_hash;
+  fs.writeFileSync(file, renderPublishedManifest(records, { version: 1 }));
+  assert.equal(loadMemories(vault, { scope: "shared" }).entries.length, 1);
+  assert.deepEqual(publishSharedMemory(vault).conflicts, []);
+  assert(parsePublishedManifest(fs.readFileSync(file, "utf8")).records["m-abc"].file_hash);
+  fs.appendFileSync(file, "手写说明");
+  assert.throws(() => publishSharedMemory(vault), /清单/);
+  assert.throws(() => loadMemories(vault, { scope: "shared" }), /清单/);
+  assert(fs.readFileSync(file, "utf8").endsWith("手写说明"));
+});
+
+test("首次更新碰到手改发布副本，保留原文并立刻从共享清单移除", t => {
+  const { vault, mem, out, write } = publishFixture(t);
+  publishSharedMemory(vault);
+  const file = path.join(out, "m-abc.md");
+  fs.appendFileSync(file, "本地补充");
+  const original = fs.readFileSync(file, "utf8");
+  write(mem, "m-abc", { text: "共享更新" });
+  const result = publishSharedMemory(vault);
+  assert(result.conflicts.includes("m-abc.md"));
+  assert.equal(result.totalPublished, 0);
+  assert.equal(fs.readFileSync(file, "utf8"), original);
+  assert.equal(loadMemories(vault, { scope: "shared" }).entries.length, 0);
 });

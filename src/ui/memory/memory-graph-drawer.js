@@ -1,5 +1,6 @@
 // Empty state & inspector drawer DOM builders for MemoryGraphView.
 
+import { resolveDataPaths } from "../../data-paths.js";
 import { MEMORY_KINDS } from "../../memory-store.js";
 import { extractSourceNotes } from "../../memory-graph.js";
 import { t } from "../../i18n.js";
@@ -57,7 +58,7 @@ export function renderGraphEmptyState(view) {
     card.createDiv({ cls: "ad-mem-graph__emptytitle", text: t("尚未启用一文一条记忆库") });
     card.createDiv({
       cls: "ad-mem-graph__emptydesc",
-      text: t("记忆知识图谱读取 {dir} 目录下的一文一条笔记与图谱连线。迁移后即可浏览项目、概念、来源与冲突网络。", { dir: "Agent Deck/记忆/" }),
+      text: t("记忆知识图谱读取 {dir} 目录下的一文一条笔记与图谱连线。迁移后即可浏览项目、概念、来源与冲突网络。", { dir: (view.plugin?.dreaming?.dir || resolveDataPaths(view.plugin?.settings).memoryDir) + "/" }),
     });
     const actions = card.createDiv({ cls: "ad-mem-graph__actions" });
     const migrateBtn = actions.createEl("button", { cls: "ad-mem-graph__btn", text: t("初始化 / 迁移记忆库") });

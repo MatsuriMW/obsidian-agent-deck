@@ -1,9 +1,346 @@
 #!/usr/bin/env node
 /* Built from src/context-core/cli.js by `npm run build` — do not edit directly. */
 
-// src/context-core/project-glossary.js
-import fs3 from "node:fs";
-import path3 from "node:path";
+// src/platform.js
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+function normalizeVaultPath(value) {
+  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "");
+}
+function normalizeDataDir(value) {
+  const dir = normalizeVaultPath(value);
+  if (!dir || /[<>:"|?*#^[\]']/.test(dir) || stripControlChars(dir) !== dir) return "";
+  return dir.split("/").every((part) => part && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? dir : "";
+}
+function stripBom(text) {
+  return String(text ?? "").replace(/^\uFEFF/, "");
+}
+function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
+  let s = String(raw || "");
+  if (trim) s = s.trim();
+  if (!s) return "";
+  if (/^\\\\\?\\UNC\\/i.test(s)) {
+    const prefix = uncStyle === "posix" ? "//" : "\\\\";
+    return prefix + s.slice(8);
+  }
+  if (/^\/\/\?\/UNC\//i.test(s)) {
+    const prefix = uncStyle === "native" ? "\\\\" : "//";
+    return prefix + s.slice(8);
+  }
+  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
+}
+function unquoteWinPath(raw, platform = process.platform) {
+  const s = String(raw ?? "").trim();
+  return platform === "win32" ? s.replace(/^"(.*)"$/, "$1") : s;
+}
+function splitEnvPath(rawPath, platform = process.platform) {
+  const sep = platform === "win32" ? ";" : ":";
+  return String(rawPath || "").split(sep).map((entry) => platform === "win32" ? unquoteWinPath(entry, platform) : entry.trim()).filter(Boolean);
+}
+function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^file:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      s = u.hostname && u.hostname.toLowerCase() !== "localhost" ? `//${u.hostname}${decodeURIComponent(u.pathname || "")}` : decodeURIComponent(u.pathname || "");
+    } catch {
+      s = s.replace(/^file:\/\//i, "");
+    }
+  }
+  if (/^\/[A-Za-z]:(?:[\\/]|$)/.test(s)) s = s.slice(1);
+  return stripWinLongPrefix(s, { trim: true, uncStyle });
+}
+function resolveVaultRoot(raw, platform = process.platform) {
+  if (platform !== "win32") return path.resolve(raw);
+  const root = normalizeFsPath(unquoteWinPath(raw, platform), { uncStyle: "native" });
+  return root ? path.win32.resolve(root) : "";
+}
+function stripWinPrefix(raw) {
+  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
+}
+function normPath(p) {
+  return String(p || "").replace(/\\/g, "/");
+}
+function expandHome(raw, home = os.homedir()) {
+  const s = String(raw || "");
+  if (!s || !home) return s;
+  return s.replace(/^~(?=[\\/]|$)/, home);
+}
+function realPathSafe(p) {
+  const clean = stripWinPrefix(p);
+  try {
+    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
+  } catch {
+    return path.resolve(clean);
+  }
+}
+function osUserDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
+  if (platform === "win32") return String(env?.APPDATA || "").trim() || join(homeDir, "AppData", "Roaming");
+  return String(env?.XDG_CONFIG_HOME || "").trim() || join(homeDir, ".config");
+}
+function osLocalAppDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
+  if (platform === "win32") return String(env?.LOCALAPPDATA || "").trim() || join(homeDir, "AppData", "Local");
+  return String(env?.XDG_DATA_HOME || "").trim() || join(homeDir, ".local", "share");
+}
+function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
+  const explicitHome = String(homeDir || "").trim();
+  if (explicitHome) return path.join(explicitHome, ".agent-deck");
+  const override = String(env?.AGENT_DECK_HOME || "").trim();
+  if (override) return path.resolve(expandHome(override, os.homedir()));
+  return path.join(os.homedir(), ".agent-deck");
+}
+var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function defaultSleepSync(ms) {
+  if (!(ms > 0)) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    return;
+  } catch {
+  }
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+  }
+}
+function retryWinSync(fn, { maxRetries = 8, delayMs = 25, sleepSync = null } = {}) {
+  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      lastErr = err;
+      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
+      sleep(delayMs * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+function renameWithRetrySync(src, dst, {
+  maxRetries = 8,
+  delayMs = 25,
+  renameSync = fs.renameSync,
+  sleepSync = null
+} = {}) {
+  return retryWinSync(() => renameSync(src, dst), { maxRetries, delayMs, sleepSync });
+}
+function stripControlChars(raw, replacement = " ") {
+  const rep = String(replacement ?? "");
+  return Array.from(String(raw ?? ""), (ch) => ch.charCodeAt(0) < 32 ? rep : ch).join("");
+}
+var WIN_RESERVED_DEVICE_RE = /^(?:con|conin\$|conout\$|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
+function guardWinReservedFilename(stem = "") {
+  const s = String(stem || "").replace(/[. ]+$/g, "").trim();
+  if (!s) return "";
+  const dot = s.indexOf(".");
+  const base = (dot >= 0 ? s.slice(0, dot) : s).replace(/ +$/g, "");
+  if (!WIN_RESERVED_DEVICE_RE.test(base)) return s;
+  return dot >= 0 ? `${base}_${s.slice(dot)}` : `${base}_`;
+}
+function pathKey(p, platform = process.platform) {
+  const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
+  if (!clean) return "";
+  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
+  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean) ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
+  let s = normPath(resolved);
+  if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
+  else if (s !== "/") s = s.replace(/\/+$/, "");
+  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
+}
+function temporaryFile(filePath) {
+  return `${filePath}.${randomUUID()}.tmp`;
+}
+function writeAtomicSync(filePath, data, modeOrOpts) {
+  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
+  const tmp = temporaryFile(filePath);
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (Buffer.isBuffer(data)) {
+      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
+    } else {
+      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
+    }
+    if (mode && process.platform !== "win32") {
+      try {
+        fs.chmodSync(tmp, mode);
+      } catch {
+      }
+    }
+    renameWithRetrySync(tmp, filePath);
+  } finally {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+    }
+  }
+}
+function isTestRuntime() {
+  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
+}
+function isNodeBinaryFile(filePath, platform = process.platform) {
+  if (!filePath) return false;
+  const base = path.basename(filePath).toLowerCase();
+  if (base !== "node" && base !== "node.exe") return false;
+  try {
+    if (!fs.statSync(filePath).isFile()) return false;
+    if (platform !== "win32") fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parseSemverTuple(name2) {
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(name2 || ""));
+  return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
+}
+function readEnvPath(env = process.env, platform = process.platform) {
+  if (!env || typeof env !== "object") return "";
+  if (platform !== "win32") return String(env.PATH || "");
+  let value = "";
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === "path" && env[key]) value = String(env[key]);
+  }
+  return value || String(env.PATH || "");
+}
+function resolveNodeBinary({
+  homeDir = "",
+  platform = process.platform,
+  env = process.env,
+  execPath = process.execPath
+} = {}) {
+  if (isNodeBinaryFile(execPath, platform)) return execPath;
+  const exe = platform === "win32" ? "node.exe" : "node";
+  for (const dir of splitEnvPath(readEnvPath(env, platform), platform)) {
+    const cand = path.join(dir, exe);
+    if (isNodeBinaryFile(cand, platform)) return cand;
+  }
+  const home = homeDir ? path.resolve(homeDir) : os.homedir();
+  const candidates = [];
+  const pushUnique = (cand) => {
+    if (cand && !candidates.includes(cand)) candidates.push(cand);
+  };
+  if (platform === "win32") {
+    const localAppData = osLocalAppDataDir({ homeDir: home, platform: "win32", env });
+    const appData = osUserDataDir({ homeDir: home, platform: "win32", env });
+    if (env?.NVM_SYMLINK) pushUnique(path.join(env.NVM_SYMLINK, exe));
+    if (env?.ProgramFiles) pushUnique(path.join(env.ProgramFiles, "nodejs", exe));
+    if (env?.["ProgramFiles(x86)"]) pushUnique(path.join(env["ProgramFiles(x86)"], "nodejs", exe));
+    if (env?.LOCALAPPDATA) pushUnique(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
+    pushUnique(path.join(localAppData, "Programs", "nodejs", exe));
+    pushUnique(path.join(localAppData, "Volta", "bin", exe));
+    pushUnique(path.join(localAppData, "Microsoft", "WinGet", "Links", exe));
+    pushUnique(path.join(env?.ProgramData || "C:\\ProgramData", "chocolatey", "bin", exe));
+    pushUnique(path.join(home, "scoop", "shims", exe));
+    for (const nvmDir of [env?.NVM_HOME, path.join(appData, "nvm")].filter(Boolean)) {
+      try {
+        const vers = fs.readdirSync(nvmDir).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
+        for (const v of vers) pushUnique(path.join(nvmDir, v.name, exe));
+      } catch {
+      }
+    }
+    try {
+      const fnmDir = path.join(appData, "fnm", "node-versions");
+      const vers = fs.readdirSync(fnmDir).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
+      for (const v of vers) pushUnique(path.join(fnmDir, v.name, "installation", exe));
+    } catch {
+    }
+  } else {
+    const nvmRoot = path.join(home, ".nvm", "versions", "node");
+    try {
+      const vers = fs.readdirSync(nvmRoot).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
+      for (const v of vers) pushUnique(path.join(nvmRoot, v.name, "bin", exe));
+    } catch {
+    }
+    for (const dir of [
+      path.join(home, ".volta", "bin"),
+      path.join(home, ".fnm", "current", "bin"),
+      path.join(home, ".asdf", "shims"),
+      path.join(home, ".nodenv", "shims"),
+      path.join("/opt", "homebrew", "bin"),
+      path.join("/usr", "local", "bin"),
+      path.join("/usr", "bin")
+    ]) {
+      pushUnique(path.join(dir, exe));
+    }
+  }
+  for (const cand of candidates) {
+    if (isNodeBinaryFile(cand, platform)) return cand;
+  }
+  return "";
+}
+
+// src/data-paths.js
+var directories = {
+  memoryDir: "\u8BB0\u5FC6",
+  sharedDir: "\u5171\u4EAB\u8BB0\u5FC6",
+  draftsDir: "\u6D3E\u53D1",
+  handoffDir: "\u4EA4\u63A5",
+  answersDir: "Answers",
+  conversationsDir: "Conversations",
+  exportsDir: "Exports",
+  worklogDir: "\u5DE5\u4F5C\u65E5\u5FD7",
+  tasksDir: "\u4EFB\u52A1",
+  doneDir: "done",
+  localesDir: "locales"
+};
+var files = {
+  overview: "\u957F\u671F\u8BB0\u5FC6.md",
+  workbench: "\u5DE5\u4F5C\u53F0.md",
+  audit: "\u5B89\u5168\u5BA1\u8BA1.md",
+  changedDrafts: "\u6D3E\u53D1-\u5DF2\u6539\u52A8.md",
+  diagnostics: "diagnostics-latest.json"
+};
+var MEMORY_INDEX_FILE = "\u7D22\u5F15.md";
+var MEMORY_LOG_FILE = "log.md";
+var MEMORY_RULES_FILE = "\u63D0\u53D6\u89C4\u5219.md";
+var MEMORY_PROFILE_FILE = "\u5E38\u9A7B\u753B\u50CF.md";
+var MEMORY_PUBLISHED_FILE = "_published.md";
+var MEMORY_BTW_FEED_FILE = "_btw-feed.md";
+var MEMORY_ARCHIVE_SUBDIR = "archive";
+function memoryPaths(dir) {
+  return {
+    memoryDir: dir,
+    memoryBase: dir + ".base",
+    memoryHealth: dir + "-\u4F53\u68C0.md",
+    memoryIndex: dir + "/" + MEMORY_INDEX_FILE,
+    memoryProfile: dir + "/" + MEMORY_PROFILE_FILE,
+    memoryLog: dir + "/" + MEMORY_LOG_FILE,
+    memoryRules: dir + "/" + MEMORY_RULES_FILE,
+    memoryFeed: dir + "/" + MEMORY_BTW_FEED_FILE,
+    memoryArchive: dir + "/" + MEMORY_ARCHIVE_SUBDIR
+  };
+}
+function resolveDataPaths(settings = {}) {
+  const root = normalizeDataDir(settings?.dataDir) || "Agent Deck";
+  const paths = { root };
+  for (const [key, name2] of Object.entries(directories)) paths[key] = root + "/" + name2;
+  for (const [key, name2] of Object.entries(files)) paths[key] = root + "/" + name2;
+  const dream = settings?.dream;
+  Object.assign(paths, memoryPaths(normalizeVaultPath(dream?.dir) || paths.memoryDir));
+  paths.overview = normalizeVaultPath(dream?.path) || paths.overview;
+  paths.sharedDir = normalizeVaultPath(dream?.share?.dir) || paths.sharedDir;
+  paths.doneArchive = normalizeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  paths.localeTemplate = paths.localesDir + "/template.json";
+  return paths;
+}
+var DEFAULT_PATHS = Object.freeze(resolveDataPaths());
+function managedDataPaths(paths) {
+  return {
+    dirs: Object.keys(directories).map((key) => paths[key]),
+    files: [...Object.keys(files).map((key) => paths[key]), paths.memoryBase, paths.memoryHealth]
+  };
+}
+var demoPrefixes = ["\u529F\u80FD\u793A\u4F8B-", "Welcome-"];
+function isDemoFile(name2) {
+  return !name2.includes("/") && demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && name2.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
+}
+
+// src/memory-store.js
+import { createHash } from "crypto";
 
 // src/outline.js
 var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
@@ -163,6 +500,351 @@ function subtreeEnd(lines, startLine, maxEnd = lines.length) {
   const limit = Math.min(maxEnd, lines.length);
   while (end < limit && (!lines[end].trim() || width(lines[end]) > indent)) end++;
   return end;
+}
+
+// src/memory-graph.js
+var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
+  "ai",
+  "agent",
+  "llm",
+  "app",
+  "web",
+  "api",
+  "ui",
+  "ux",
+  "mac",
+  "ios",
+  "todo",
+  "done",
+  "note",
+  "notes",
+  "work",
+  "code",
+  "test",
+  "git",
+  "\u65E5\u5E38",
+  "\u53E3\u5F84",
+  "\u81EA\u6211",
+  "\u5386\u53F2",
+  "\u8BB0\u5FC6",
+  "\u5F00\u53D1",
+  "\u7528\u6237",
+  "\u65B9\u6CD5",
+  "\u7CFB\u7EDF",
+  "\u5DE5\u5177",
+  "\u9879\u76EE",
+  "\u6982\u5FF5",
+  "\u95EE\u9898",
+  "\u8BB0\u5F55",
+  "\u5185\u5BB9",
+  "\u8BBE\u8BA1",
+  "\u89C6\u9891",
+  "\u6587\u7AE0",
+  "\u5B66\u4E60",
+  "\u6295\u8D44",
+  "\u7BA1\u7406",
+  "\u5DE5\u4F5C",
+  "\u65F6\u95F4",
+  "\u6570\u636E",
+  "\u6A21\u578B",
+  "\u601D\u7EF4",
+  "\u7ED3\u6784",
+  "\u539F\u5219",
+  "\u7ECF\u9A8C",
+  "\u4E60\u60EF",
+  "\u504F\u597D",
+  "\u5206\u6790",
+  "\u5199\u4F5C",
+  "\u4EA7\u54C1",
+  "\u77E5\u8BC6",
+  "\u641C\u7D22",
+  "\u4FE1\u606F",
+  "\u6587\u4EF6",
+  "\u6D88\u8D39",
+  "\u98CE\u9669",
+  "\u601D\u8DEF",
+  "\u903B\u8F91",
+  "\u65B9\u5F0F",
+  "\u7B56\u7565",
+  "\u80FD\u529B",
+  "\u4EF7\u503C",
+  "\u673A\u5236",
+  "\u72B6\u6001",
+  "\u6A21\u5F0F",
+  "\u4F18\u5316",
+  "\u65B9\u6848",
+  "\u6D41\u7A0B",
+  "\u573A\u666F",
+  "\u6548\u679C",
+  "\u91CD\u70B9",
+  "\u6838\u5FC3",
+  "\u57FA\u7840",
+  "\u89C4\u5219",
+  "\u7ED3\u8BBA",
+  "\u5EFA\u8BAE",
+  "\u5224\u65AD",
+  "\u6D4B\u8BD5",
+  "\u914D\u7F6E",
+  "\u529F\u80FD",
+  "\u4EA4\u4E92",
+  "\u89C6\u56FE",
+  "\u5217\u8868",
+  "\u76EE\u5F55",
+  "\u8DEF\u5F84",
+  "\u94FE\u63A5",
+  "\u6587\u672C",
+  "\u683C\u5F0F",
+  "\u73AF\u5883",
+  "\u811A\u672C"
+]);
+var SKIP_PREFIXES = ["\u65E5\u8BB0/", DEFAULT_PATHS.root.toLowerCase() + "/", "\u6280\u80FD/", "templates/", "assets/", "excalidraw/"];
+function normalizeLinkName(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  s = s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "").trim();
+  if (s.startsWith("[[") && s.endsWith("]]")) s = s.slice(2, -2);
+  s = s.split("|")[0].split("#")[0].trim();
+  if (s.toLowerCase().endsWith(".md")) s = s.slice(0, -3).trim();
+  return s;
+}
+function extractSourceNotes(sources = []) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of Array.isArray(sources) ? sources : []) {
+    const m = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim());
+    if (!m) continue;
+    const inner = m[1].split("|")[0].trim();
+    if (!inner) continue;
+    const canonical = `[[${inner}]]`;
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      out.push(canonical);
+    }
+  }
+  return out;
+}
+var QUOTE_PAIRS = [
+  ["\u300C", "\u300D"],
+  ["\u300E", "\u300F"],
+  ["\u300A", "\u300B"],
+  ["\u3010", "\u3011"],
+  ["\u201C", "\u201D"],
+  ["\u2018", "\u2019"]
+];
+function deriveShortMemoryTitle(text = "", max = 22) {
+  let s = String(text || "").replace(/[\r\n]+/g, " ").trim();
+  s = s.replace(/（待验证(?:推断)?）$/g, "").replace(/[（(][^）)]{1,24}[）)]/g, "").trim();
+  const prefixes = [
+    /^(?:用户在|用户的|用户指定|用户习惯|用户认为|用户偏好|用户要求|用户倾向|用户推断|用户以|用户按)[，：:\s]*/u,
+    /^(?:AI\s*编码记录里的|AI\s*记录称|AI\s*记录建议|AI\s*记录提出|AI\s*记录认为|AI\s*记录将)[，：:\s]*/iu,
+    /^(?:推断|用户)[，：:\s]+/u
+  ];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const re of prefixes) s = s.replace(re, "").trim();
+  }
+  s = Array.from(s, (ch) => ch.charCodeAt(0) < 32 ? " " : ch).join("").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return "\u8BB0\u5FC6";
+  const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
+  const finalizeTitle = (rawTitle) => {
+    const clean = String(rawTitle || "").replace(trailingRe, "").replace(/\.+$/, "").trim();
+    if (!clean) return "\u8BB0\u5FC6";
+    return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(clean) ? `${clean}_` : clean;
+  };
+  const chars = [...s];
+  if (chars.length <= max) {
+    return finalizeTitle(s);
+  }
+  const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
+  const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
+  const stack = [];
+  let clauseCut = -1;
+  for (let i = 0; i < Math.min(chars.length, max); i++) {
+    const ch = chars[i];
+    if (openSet.has(ch)) {
+      stack.push(ch);
+    } else if (closeToOpen.has(ch)) {
+      const want = closeToOpen.get(ch);
+      const pos = stack.lastIndexOf(want);
+      if (pos >= 0) stack.splice(pos, 1);
+    } else if (i >= 9 && stack.length === 0 && "\uFF0C\u3002\uFF1B\uFF1A\u3001,.;:".includes(ch)) {
+      const candidate = chars.slice(0, i).join("").replace(trailingRe, "").trim();
+      if (i <= 13 && /^(?:在.{1,10}[中时里内]|当.{1,10}时|对于.{1,10}|关于.{1,10}|涉及.{1,10})$/u.test(candidate)) {
+        continue;
+      }
+      clauseCut = i;
+      break;
+    }
+  }
+  if (clauseCut >= 9) {
+    const picked = finalizeTitle(chars.slice(0, clauseCut).join(""));
+    if (picked && picked !== "\u8BB0\u5FC6") return picked;
+  }
+  let cut = chars.slice(0, max).join("");
+  if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
+    const trimmed = cut.replace(/[A-Za-z0-9_-]+$/, "").trim();
+    if ([...trimmed].length >= 6) cut = trimmed;
+  }
+  for (const [open, close] of QUOTE_PAIRS) {
+    const openIdx = cut.lastIndexOf(open);
+    const closeIdx = cut.lastIndexOf(close);
+    if (openIdx >= 0 && openIdx > closeIdx) {
+      const before = cut.slice(0, openIdx).replace(trailingRe, "").trim();
+      if ([...before].length >= 6) cut = before;
+      else cut = cut.slice(0, openIdx) + cut.slice(openIdx + open.length);
+    }
+  }
+  const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
+  if ([...strippedDangling].length >= 6) cut = strippedDangling;
+  return finalizeTitle(cut);
+}
+function normKey(value) {
+  return String(value || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
+}
+function classifyConceptTerm(term) {
+  const clean = String(term || "").trim();
+  const low = clean.toLowerCase();
+  if (!clean || clean.length < 2 || clean.length > 24) return "";
+  if (/^\d+$/.test(clean) || /^[a-z0-9_-]{1,2}$/i.test(clean)) return "";
+  if (CONCEPT_STOPWORDS.has(low)) return "";
+  if (/^[a-z0-9][a-z0-9 _.-]*$/i.test(clean)) return clean.length >= 3 ? "strict" : "";
+  if (/^[a-z][\u4e00-\u9fff]+$/i.test(clean)) return "strict";
+  if (/^[\u4e00-\u9fff]+$/.test(clean)) return [...clean].length >= 3 ? "strict" : "candidate";
+  return [...clean].length >= 3 ? "strict" : "";
+}
+function iterConceptFiles(files2 = [], {
+  excludedDirs = [],
+  memoryDir = DEFAULT_PATHS.memoryDir,
+  incomingCounts = null,
+  maxHubInlinks = 80,
+  exemptProjects = []
+} = {}) {
+  const memPrefix = `${String(memoryDir || DEFAULT_PATHS.memoryDir).replace(/\/+$/, "").toLowerCase()}/`;
+  const excluded = (Array.isArray(excludedDirs) ? excludedDirs : []).map((d) => String(d || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
+  const exemptKeys = new Set((Array.isArray(exemptProjects) ? exemptProjects : []).map((p) => normKey(p)).filter(Boolean));
+  const out = [];
+  for (const rawFile of files2 || []) {
+    const filePath = typeof rawFile === "string" ? rawFile : String(rawFile?.path || "");
+    if (!filePath || !filePath.toLowerCase().endsWith(".md")) continue;
+    const lowPath = filePath.toLowerCase();
+    if (lowPath.startsWith(memPrefix)) continue;
+    if (SKIP_PREFIXES.some((p) => lowPath.startsWith(p))) continue;
+    if (excluded.some((d) => lowPath === d || lowPath.startsWith(`${d}/`))) continue;
+    const baseName = String(rawFile?.name || filePath.split("/").pop().slice(0, -3)).trim();
+    if (!baseName) continue;
+    const aliases = Array.isArray(rawFile?.aliases) ? rawFile.aliases : typeof rawFile?.aliases === "string" ? rawFile.aliases.split(/[,，]/) : [];
+    const nk = normKey(baseName);
+    const isExemptProject = nk && exemptKeys.has(nk) || aliases.some((a) => exemptKeys.has(normKey(a)));
+    if (!isExemptProject && incomingCounts && (incomingCounts.get(filePath) || 0) >= maxHubInlinks) continue;
+    out.push({ filePath, baseName, aliases, nk });
+  }
+  return out;
+}
+function buildConceptAliasMap(files2 = [], opts = {}) {
+  const byTrigger = /* @__PURE__ */ new Map();
+  for (const { baseName, aliases } of iterConceptFiles(files2, opts)) {
+    const groupTerms = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of [baseName, ...aliases]) {
+      const term = String(raw || "").trim();
+      if (!term || !classifyConceptTerm(term)) continue;
+      const tk = term.toLowerCase();
+      if (seen.has(tk)) continue;
+      seen.add(tk);
+      groupTerms.push(term);
+      if (groupTerms.length >= 8) break;
+    }
+    if (groupTerms.length < 2) continue;
+    for (const trigger of groupTerms) {
+      const tk = trigger.toLowerCase();
+      const expansions = groupTerms.filter((t) => t.toLowerCase() !== tk).slice(0, 4);
+      if (!expansions.length) continue;
+      const prev = byTrigger.get(tk);
+      if (!prev) {
+        byTrigger.set(tk, {
+          trigger,
+          low: tk,
+          canonical: baseName,
+          isAscii: /^[a-z0-9][a-z0-9 _.-]*$/i.test(trigger),
+          expansions
+        });
+      } else {
+        const merged = [.../* @__PURE__ */ new Set([...prev.expansions, ...expansions])].slice(0, 4);
+        byTrigger.set(tk, { ...prev, expansions: merged });
+      }
+    }
+  }
+  const triggers = [...byTrigger.values()].sort((a, b) => b.low.length - a.low.length || a.canonical.localeCompare(b.canonical));
+  return { triggers, size: triggers.length };
+}
+function entryRefKeys(entry) {
+  const keys = [];
+  if (entry?.id) keys.push(String(entry.id).trim().toLowerCase());
+  const cleanPath = String(entry?.path || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
+  if (cleanPath) keys.push(normKey(cleanPath));
+  const fileBase = cleanPath.split("/").pop()?.trim() || "";
+  if (fileBase) keys.push(normKey(fileBase));
+  if (entry?.name) keys.push(normKey(entry.name));
+  return [...new Set(keys.filter(Boolean))];
+}
+function resolveExtendsTarget(byRef, raw) {
+  const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
+  if (!targetName) return null;
+  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
+  const full = normKey(targetName);
+  if (full && byRef.has(full)) return byRef.get(full);
+  const base = normKey(targetName.split("/").pop());
+  return base ? byRef.get(base) || null : null;
+}
+function buildExtendsGraph(activeEntries = []) {
+  const byRef = /* @__PURE__ */ new Map();
+  const extendedBy = /* @__PURE__ */ new Map();
+  for (const e of activeEntries) {
+    for (const k of entryRefKeys(e)) if (!byRef.has(k)) byRef.set(k, e);
+  }
+  for (const child of activeEntries) {
+    for (const raw of Array.isArray(child?.extends) ? child.extends : []) {
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (!parent || parent === child) continue;
+      const pk = parent.id || entryRefKeys(parent)[0];
+      if (!pk) continue;
+      const bucket = extendedBy.get(pk) || [];
+      if (!bucket.includes(child)) bucket.push(child);
+      extendedBy.set(pk, bucket);
+    }
+  }
+  return { byRef, extendedBy };
+}
+function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Map(), { seedEntryIds = null, limit = 6 } = {}) {
+  const active = (activeEntries || []).filter((e) => e && e.state === "\u6709\u6548" && !e.private && e.status !== "deprecated" && e.status !== "rejected" && e.verdict !== "refuted");
+  if (!active.length) return hits;
+  const { byRef, extendedBy } = buildExtendsGraph(active);
+  const seedIds = /* @__PURE__ */ new Set([...hits.keys(), ...Array.isArray(seedEntryIds) || seedEntryIds instanceof Set ? seedEntryIds : []]);
+  if (!seedIds.size) return hits;
+  const byId = new Map(active.map((e) => [e.id, e]));
+  let added = 0;
+  for (const id of seedIds) {
+    if (added >= limit) break;
+    const entry = byId.get(id);
+    if (!entry) continue;
+    const selfLabel = String(entry.path || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
+    const pk = entry.id || entryRefKeys(entry)[0];
+    for (const child of extendedBy.get(pk) || []) {
+      if (added >= limit) break;
+      if (!hits.has(child.id)) {
+        hits.set(child.id, { hop: 1, via: `\u8865\u5145\u7EC6\u5219:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+    for (const raw of Array.isArray(entry.extends) ? entry.extends : []) {
+      if (added >= limit) break;
+      const parent = resolveExtendsTarget(byRef, raw);
+      if (parent && parent.id !== entry.id && !hits.has(parent.id)) {
+        hits.set(parent.id, { hop: 1, via: `\u5EF6\u4F38\u81EA:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
+        added++;
+      }
+    }
+  }
+  return hits;
 }
 
 // src/memory-query-core.js
@@ -437,15 +1119,16 @@ function normalizeExcludedDirs(dirs = []) {
   const list = Array.isArray(dirs) ? dirs : String(dirs || "").split(/[\n,;]+/);
   return list.map((d) => String(d || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
 }
-function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
-  const rawNorm = String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!rawNorm) return false;
-  const norm = caseInsensitive ? rawNorm.toLowerCase() : rawNorm;
-  const dirs = normalizeExcludedDirs(excludedDirs);
-  return dirs.some((dir) => {
-    const cmp = caseInsensitive ? dir.toLowerCase() : dir;
-    return norm === cmp || norm.startsWith(`${cmp}/`);
-  });
+function createPathExclusion(excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
+  const key = (value) => caseInsensitive ? value.toLowerCase() : value;
+  const dirs = normalizeExcludedDirs(excludedDirs).map(key);
+  return (notePath) => {
+    const norm = key(String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, ""));
+    return dirs.some((dir) => norm === dir || norm.startsWith(dir + "/"));
+  };
+}
+function isPathExcluded(notePath, excludedDirs, options) {
+  return createPathExclusion(excludedDirs, options)(notePath);
 }
 function normalizeProjectKey(name2) {
   return String(name2 || "").toLowerCase().replace(/[\s_\-·.]+/g, "");
@@ -861,881 +1544,9 @@ function scoreMemoryEntry(entry, wanted, {
   return { score, why, textHits, metaHits, projectMatch, trust, stale, distinctHits };
 }
 
-// src/context-core/note-hygiene.js
-function normalizeRelPath(p) {
-  return String(p || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
-}
-var TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
-var BLOCK_ID_SUFFIX_RE = BLOCK_ID_RE;
-var PROVENANCE_RE = RECORD_PROVENANCE_RE;
-var PIN_MARKER_RE = PIN_MARKER_STRIP_RE;
-var INTERNAL_BLOCK_ID_RE = /^(?:ad-[a-z0-9-]+|(?:agy|claude|codex|dsh|wb|oc|qoder|cursor|trae|grokbot|ta|t3code|cindy|orca|muse|kimi|doubao|gemini|chatcut|hermes|minimax|qwenwork)-(?:[a-z][a-z0-9]{0,15}-){0,2}[a-z0-9]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
-var AI_AUTO_TASK_RE = new RegExp(
-  `^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(?:\\*{0,2}\\d{1,2}[:\uFF1A]\\d{2}(?:\\s*[-\u2013~\uFF5E\u5230\u81F3]\\s*\\d{1,2}[:\uFF1A]\\d{2})?\\*{0,2}\\s+)?\u{1F916}(?=\\s|$)`,
-  "i"
-);
-var AI_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|📋|⏱)\s|(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|⏳\s*(?:第\s*\d+\s*轮|Round\s+\d+)|📄\s+\[\[Agent Deck\/(?:派发|Answers|Conversations)\/|📝\s+\[\[Agent Deck\/派发\/)/i;
-var AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|\[(?:Antigravity|Claude(?:\s+Code)?|Codex|DSH|DeepSeek(?:\s+Harness)?|WorkBuddy|OpenCode|Qoder|Cursor|Trae|Hermes(?:\s+Agent)?|MiniMax(?:\s+Code)?|Gemini(?:\s+CLI)?|Kimi(?:\s+Code)?|Grok(?:\s*Bot)?|TeleAgent|T3(?:\s*Code)?|Cindy|Orca|Muse|ChatCut|Doubao|豆包工作|千问办公)[^\]]*\]\()/i;
-var AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
-var AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
-var USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
-var PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock|cont|btw):[^>]+-->/i;
-var LAYOUT_MARKER_RE = LAYOUT_MARKER_LOOSE_RE;
-var CONVERSATION_EXPORT_RE = /^<!--\s*agent-deck-conversation\b/i;
-var GENERATED_DEMO_RE = /^agent deck\/(?:功能示例|welcome)-[^/]+\.md$/i;
-var GENERATED_FM_TYPE_RE = /^type:\s*["']?(?:派发载荷|dispatch-payload)["']?\s*$/i;
-var GENERATED_FM_BY_RE = /^generated_by:\s*["']?agent-deck["']?\s*$/i;
-var OKF_SUMMARY_KEYS = ["type", "description", "def", "domain", "category", "father", "status", "verified", "stale_after"];
-function isInternalTaskBlockId(id) {
-  return INTERNAL_BLOCK_ID_RE.test(String(id || "").trim());
-}
-function isLayoutMarkerLine(line) {
-  return LAYOUT_MARKER_RE.test(String(line || ""));
-}
-function cleanUserNoteLine(line, { inFence = false } = {}) {
-  if (inFence) return String(line ?? "");
-  const raw = String(line ?? "");
-  if (isLayoutMarkerLine(raw)) return "";
-  let out = raw.replace(PROVENANCE_RE, "").replace(PIN_MARKER_RE, " ");
-  const m = BLOCK_ID_SUFFIX_RE.exec(out);
-  if (m && isInternalTaskBlockId(m[1])) out = out.replace(BLOCK_ID_SUFFIX_RE, "");
-  return out.replace(/%%[^%]*?%%/g, "").replace(/[ \t]+$/, "");
-}
-function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
-  return (lines || []).map((line, idx) => cleanUserNoteLine(line, { inFence: fenced.has(idx) }));
-}
-function parseListValue(raw) {
-  return parseYamlListValue(raw);
-}
-function parseFrontmatter(lines = []) {
-  return parseFrontmatterBlock(lines);
-}
-function extractOkfSummaryParts(source, {
-  keys = OKF_SUMMARY_KEYS,
-  maxKeys = 9,
-  maxValLen = 0
-} = {}) {
-  if (!source || typeof source !== "object") return [];
-  const str = (v) => Array.isArray(v) ? String(v[0] ?? "").trim() : String(v ?? "").trim();
-  const parts = [];
-  const used = /* @__PURE__ */ new Set();
-  for (const key of keys) {
-    if (parts.length >= maxKeys) break;
-    if (key === "def" && used.has("description")) continue;
-    if (key === "description" && used.has("def")) continue;
-    if (key === "category" && used.has("domain")) continue;
-    if (key === "domain" && used.has("category")) continue;
-    let rawVal = "";
-    if (key === "status") rawVal = str(source.status) || str(source.state);
-    else if (key === "verified") {
-      const isV = source.verified === true || str(source.verified).toLowerCase() === "true" || Boolean(str(source.verified_by));
-      rawVal = isV ? "true" : "";
-    } else {
-      rawVal = str(source[key]);
-    }
-    if (!rawVal || rawVal === "[]" || rawVal === "{}") continue;
-    used.add(key);
-    const val = maxValLen > 0 && rawVal.length > maxValLen ? `${rawVal.slice(0, maxValLen - 1)}\u2026` : rawVal;
-    parts.push(`${key}: ${val}`);
-  }
-  return parts;
-}
-function findHeadingRange(lines = [], headingName = "", {
-  fenced = fencedLines(lines),
-  caseInsensitive = true
-} = {}) {
-  const rawWant = String(headingName || "").trim();
-  if (!rawWant) return null;
-  const want = caseInsensitive ? rawWant.toLowerCase() : rawWant;
-  for (let i = 0; i < lines.length; i++) {
-    if (fenced.has(i)) continue;
-    const hm = /^(#{1,6})\s+(.+?)\s*#*$/.exec(lines[i]);
-    if (!hm) continue;
-    const title = hm[2].trim();
-    const cmp = caseInsensitive ? title.toLowerCase() : title;
-    if (cmp !== want) continue;
-    const level = hm[1].length;
-    let end = i + 1;
-    while (end < lines.length) {
-      if (!fenced.has(end)) {
-        const next = /^(#{1,6})\s+/.exec(lines[end]);
-        if (next && next[1].length <= level) break;
-      }
-      end++;
-    }
-    return { start: i, end, level, title };
-  }
-  return null;
-}
-function collectRemainingHeadings(lines = [], {
-  fromIdx = 0,
-  endIdx = lines.length,
-  maxLevel = 4,
-  maxItems = 6,
-  fenced = fencedLines(lines),
-  skipLines = null
-} = {}) {
-  const cap = Math.min(endIdx, lines.length);
-  if (fromIdx >= cap) return [];
-  const headingRe = new RegExp(`^(#{1,${Math.max(1, Math.min(6, maxLevel))}})\\s+(.+?)\\s*#*$`);
-  const items = [];
-  for (let i = Math.max(0, fromIdx); i < cap; i++) {
-    if (fenced.has(i) || skipLines?.has(i)) continue;
-    const hm = headingRe.exec(lines[i]);
-    if (!hm) continue;
-    const title = hm[2].trim();
-    if (!title) continue;
-    items.push({ level: hm[1].length, hashes: hm[1], title, line: i + 1 });
-    if (items.length >= maxItems) break;
-  }
-  return items;
-}
-function buildGeneratedMatchers({
-  memoryDir = "Agent Deck/\u8BB0\u5FC6",
-  dreamPath = "Agent Deck/\u957F\u671F\u8BB0\u5FC6.md",
-  doneArchivePath = "Agent Deck/done/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md"
-} = {}) {
-  const normLow = (p) => normalizeRelPath(p).toLowerCase();
-  const memRel = normLow(memoryDir || "Agent Deck/\u8BB0\u5FC6") || "agent deck/\u8BB0\u5FC6";
-  const dreamRel = normLow(dreamPath || "Agent Deck/\u957F\u671F\u8BB0\u5FC6.md") || "agent deck/\u957F\u671F\u8BB0\u5FC6.md";
-  const doneRel = normLow(doneArchivePath || "Agent Deck/done/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md") || "agent deck/done/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
-  const dirPrefixes = [.../* @__PURE__ */ new Set([
-    "agent deck/\u6D3E\u53D1/",
-    "agent deck/answers/",
-    "agent deck/conversations/",
-    "agent deck/exports/",
-    "agent deck/\u4EFB\u52A1/",
-    "agent deck/done/",
-    "agent deck/\u5171\u4EAB\u8BB0\u5FC6/",
-    "agent deck/\u4EA4\u63A5/",
-    "agent deck/\u8BB0\u5FC6/",
-    `${memRel}/`
-  ])];
-  const exactPaths = /* @__PURE__ */ new Set([
-    "agent deck/\u957F\u671F\u8BB0\u5FC6.md",
-    "agent deck/\u5DE5\u4F5C\u53F0.md",
-    "agent deck/\u5B89\u5168\u5BA1\u8BA1.md",
-    "agent deck/\u8BB0\u5FC6-\u4F53\u68C0.md",
-    "agent deck/done/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md",
-    dreamRel,
-    doneRel
-  ]);
-  return {
-    memRel,
-    memoryDirPrefix: `${memRel}/`,
-    dreamPathExact: dreamRel,
-    dirPrefixes,
-    exactPaths,
-    key: `${memRel}|${dreamRel}|${doneRel}`
-  };
-}
-function isGeneratedVaultFile(relPath, raw = "", matchers = buildGeneratedMatchers()) {
-  const lowPath = normalizeRelPath(relPath).toLowerCase();
-  if (!lowPath) return { isGenerated: false, isMemoryStore: false };
-  const inMemoryDir = lowPath.startsWith(matchers.memoryDirPrefix) || lowPath.startsWith("agent deck/\u8BB0\u5FC6/");
-  const isMemoryDoc = inMemoryDir || lowPath === matchers.dreamPathExact || lowPath === "agent deck/\u957F\u671F\u8BB0\u5FC6.md";
-  if (isMemoryDoc) return { isGenerated: true, isMemoryStore: true };
-  if (matchers.dirPrefixes.some((p) => lowPath.startsWith(p)) || matchers.exactPaths.has(lowPath) || GENERATED_DEMO_RE.test(lowPath)) {
-    return { isGenerated: true, isMemoryStore: false };
-  }
-  if (raw) {
-    const lines = String(raw).replace(/\r\n/g, "\n").split("\n");
-    const firstNonEmpty = lines.find((l) => l.trim());
-    if (firstNonEmpty && CONVERSATION_EXPORT_RE.test(firstNonEmpty.trim())) {
-      return { isGenerated: true, isMemoryStore: false };
-    }
-    const fmEnd = frontmatterEnd(lines);
-    if (fmEnd > 1 && lines[fmEnd - 1]?.trim() === "---") {
-      for (let i = 1; i < fmEnd - 1; i++) {
-        const trimmed = lines[i].trim();
-        if (GENERATED_FM_TYPE_RE.test(trimmed) || GENERATED_FM_BY_RE.test(trimmed)) {
-          return { isGenerated: true, isMemoryStore: false };
-        }
-      }
-    }
-  }
-  return { isGenerated: false, isMemoryStore: false };
-}
-var HANDOFF_HEADER_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:🔁\s*)?(?:\*\*|__)?(?:🔁\s*)?(?:交接|Handoff)(?:\*\*|__)?(?:\s*[：:]|$)/i;
-var HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁|📌)\s*)?(?:\*\*|__)?(?:(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)|(?:✅\s*)?(?:已完成|Done)|(?:🧪\s*)?(?:验证|Verified|Checks?)|(?:⏭️?\s*)?(?:待办|Next|Todo)|(?:📁\s*)?(?:工作目录|CWD)|(?:📌\s*)?(?:版本|Branch|Commit|Version))(?:\*\*|__)?\s*[：:]/i;
-var ANSWER_ARCHIVE_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[Agent Deck\/Answers\//i;
-function isHandoffHeaderLine(line) {
-  return HANDOFF_HEADER_RE.test(String(line || ""));
-}
-function isHandoffFieldLine(line) {
-  return HANDOFF_FIELD_RE.test(String(line || ""));
-}
-function isAnswerArchiveLine(line) {
-  return ANSWER_ARCHIVE_LINE_RE.test(String(line || ""));
-}
-function isHandoffLine(line) {
-  return isHandoffHeaderLine(line) || isHandoffFieldLine(line);
-}
-function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false } = {}) {
-  const skipped = /* @__PURE__ */ new Set();
-  if (!Array.isArray(lines) || !lines.length) return skipped;
-  const fenced = fencedLines(lines);
-  const stack = [];
-  let fenceOwner = "";
-  for (let i = Math.max(0, startLine); i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    const inFence = fenced.has(i);
-    if (inFence) {
-      const prevFence = i > 0 && fenced.has(i - 1);
-      if (!prevFence) {
-        const w2 = width(line);
-        if (w2 === 0) {
-          stack.length = 0;
-          fenceOwner = "user";
-        } else {
-          const owner2 = [...stack].reverse().find((item) => item.indent < w2);
-          fenceOwner = owner2?.kind || "user";
-        }
-      }
-      if (fenceOwner === "ai") skipped.add(i);
-      continue;
-    }
-    fenceOwner = "";
-    if (!line.trim()) continue;
-    if (isLayoutMarkerLine(line)) {
-      skipped.add(i);
-      continue;
-    }
-    const w = width(line);
-    if (LIST_RE.test(line)) {
-      while (stack.length && stack[stack.length - 1].indent >= w) stack.pop();
-      const parent = stack[stack.length - 1];
-      const isUserAnswer = USER_ANSWER_RE.test(line);
-      const isHandoff = keepHandoff && (isHandoffLine(line) || isAnswerArchiveLine(line));
-      const isAiQuestion = AI_QUESTION_RE.test(line) && (parent?.kind === "ai" || AI_QUESTION_SIGNAL_RE.test(line));
-      const isAiDirect = !isHandoff && (AI_AUTO_TASK_RE.test(line) || AI_RECORD_RE.test(line) || AI_LINK_RE.test(line) || isAiQuestion || PROVENANCE_LINE_RE.test(line));
-      const kind = isUserAnswer ? "user" : isHandoff ? "handoff" : isAiDirect ? "ai" : parent?.kind || "user";
-      stack.push({ indent: w, kind });
-      if (kind === "ai") skipped.add(i);
-      continue;
-    }
-    if (PROVENANCE_LINE_RE.test(line)) {
-      skipped.add(i);
-      continue;
-    }
-    if (w === 0) {
-      stack.length = 0;
-      continue;
-    }
-    const owner = [...stack].reverse().find((item) => item.indent < w);
-    if (owner?.kind === "ai") skipped.add(i);
-  }
-  return skipped;
-}
-
-// src/context-core/config.js
-import fs2 from "node:fs";
-import path2 from "node:path";
-import { fileURLToPath } from "node:url";
-
 // src/memory-store.js
-import { createHash } from "crypto";
-
-// src/platform.js
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
-function stripBom(text) {
-  return String(text ?? "").replace(/^\uFEFF/, "");
-}
-function stripWinLongPrefix(raw, { trim = true, uncStyle = "preserve" } = {}) {
-  let s = String(raw || "");
-  if (trim) s = s.trim();
-  if (!s) return "";
-  if (/^\\\\\?\\UNC\\/i.test(s)) {
-    const prefix = uncStyle === "posix" ? "//" : "\\\\";
-    return prefix + s.slice(8);
-  }
-  if (/^\/\/\?\/UNC\//i.test(s)) {
-    const prefix = uncStyle === "native" ? "\\\\" : "//";
-    return prefix + s.slice(8);
-  }
-  return s.replace(/^(?:\\\\\?\\|\/\/\?\/)/, "");
-}
-function unquoteWinPath(raw, platform = process.platform) {
-  const s = String(raw ?? "").trim();
-  return platform === "win32" ? s.replace(/^"(.*)"$/, "$1") : s;
-}
-function splitEnvPath(rawPath, platform = process.platform) {
-  const sep = platform === "win32" ? ";" : ":";
-  return String(rawPath || "").split(sep).map((entry) => platform === "win32" ? unquoteWinPath(entry, platform) : entry.trim()).filter(Boolean);
-}
-function stripWinPrefix(raw) {
-  return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
-}
-function normPath(p) {
-  return String(p || "").replace(/\\/g, "/");
-}
-function expandHome(raw, home = os.homedir()) {
-  const s = String(raw || "");
-  if (!s || !home) return s;
-  return s.replace(/^~(?=[\\/]|$)/, home);
-}
-function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
-  try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
-  } catch {
-    return path.resolve(clean);
-  }
-}
-function osUserDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
-  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
-  if (platform === "win32") return String(env?.APPDATA || "").trim() || join(homeDir, "AppData", "Roaming");
-  return String(env?.XDG_CONFIG_HOME || "").trim() || join(homeDir, ".config");
-}
-function osLocalAppDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
-  if (platform === "darwin") return join(homeDir, "Library", "Application Support");
-  if (platform === "win32") return String(env?.LOCALAPPDATA || "").trim() || join(homeDir, "AppData", "Local");
-  return String(env?.XDG_DATA_HOME || "").trim() || join(homeDir, ".local", "share");
-}
-function agentDeckHomeDir({ homeDir = "", env = process.env } = {}) {
-  const explicitHome = String(homeDir || "").trim();
-  if (explicitHome) return path.join(explicitHome, ".agent-deck");
-  const override = String(env?.AGENT_DECK_HOME || "").trim();
-  if (override) return path.resolve(expandHome(override, os.homedir()));
-  return path.join(os.homedir(), ".agent-deck");
-}
-var WIN_RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
-function defaultSleepSync(ms) {
-  if (!(ms > 0)) return;
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-    return;
-  } catch {
-  }
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-  }
-}
-function retryWinSync(fn, { maxRetries = 8, delayMs = 25, sleepSync = null } = {}) {
-  const sleep = typeof sleepSync === "function" ? sleepSync : defaultSleepSync;
-  let lastErr = null;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return fn();
-    } catch (err) {
-      lastErr = err;
-      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) break;
-      sleep(delayMs * (attempt + 1));
-    }
-  }
-  throw lastErr;
-}
-function renameWithRetrySync(src, dst, {
-  maxRetries = 8,
-  delayMs = 25,
-  renameSync = fs.renameSync,
-  sleepSync = null
-} = {}) {
-  return retryWinSync(() => renameSync(src, dst), { maxRetries, delayMs, sleepSync });
-}
-function stripControlChars(raw, replacement = " ") {
-  const rep = String(replacement ?? "");
-  return Array.from(String(raw ?? ""), (ch) => ch.charCodeAt(0) < 32 ? rep : ch).join("");
-}
-var WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
-function guardWinReservedFilename(stem = "") {
-  const s = String(stem || "").replace(/[. ]+$/g, "").trim();
-  if (!s) return "";
-  const dot = s.indexOf(".");
-  const base = (dot >= 0 ? s.slice(0, dot) : s).replace(/ +$/g, "");
-  if (!WIN_RESERVED_DEVICE_RE.test(base)) return s;
-  return dot >= 0 ? `${base}_${s.slice(dot)}` : `${base}_`;
-}
-function pathKey(p, platform = process.platform) {
-  const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
-  if (!clean) return "";
-  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
-  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean) ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
-  let s = normPath(resolved);
-  if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
-  else if (s !== "/") s = s.replace(/\/+$/, "");
-  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
-}
-function temporaryFile(filePath) {
-  return `${filePath}.${randomUUID()}.tmp`;
-}
-function writeAtomicSync(filePath, data, modeOrOpts) {
-  const mode = typeof modeOrOpts === "number" ? modeOrOpts : modeOrOpts?.mode;
-  const tmp = temporaryFile(filePath);
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    if (Buffer.isBuffer(data)) {
-      fs.writeFileSync(tmp, data, mode ? { mode } : void 0);
-    } else {
-      fs.writeFileSync(tmp, String(data ?? ""), mode ? { encoding: "utf8", mode } : "utf8");
-    }
-    if (mode && process.platform !== "win32") {
-      try {
-        fs.chmodSync(tmp, mode);
-      } catch {
-      }
-    }
-    renameWithRetrySync(tmp, filePath);
-  } finally {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-    }
-  }
-}
-function isTestRuntime() {
-  return Boolean(process.env.NODE_TEST_CONTEXT) || process.argv.some((a) => /(?:^|[\\/])test[\\/]|\.test\.mjs$/i.test(String(a)));
-}
-function isNodeBinaryFile(filePath, platform = process.platform) {
-  if (!filePath) return false;
-  const base = path.basename(filePath).toLowerCase();
-  if (base !== "node" && base !== "node.exe") return false;
-  try {
-    if (!fs.statSync(filePath).isFile()) return false;
-    if (platform !== "win32") fs.accessSync(filePath, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function parseSemverTuple(name2) {
-  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(String(name2 || ""));
-  return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
-}
-function readEnvPath(env = process.env, platform = process.platform) {
-  if (!env || typeof env !== "object") return "";
-  if (platform !== "win32") return String(env.PATH || "");
-  let value = "";
-  for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === "path" && env[key]) value = String(env[key]);
-  }
-  return value || String(env.PATH || "");
-}
-function resolveNodeBinary({
-  homeDir = "",
-  platform = process.platform,
-  env = process.env,
-  execPath = process.execPath
-} = {}) {
-  if (isNodeBinaryFile(execPath, platform)) return execPath;
-  const exe = platform === "win32" ? "node.exe" : "node";
-  for (const dir of splitEnvPath(readEnvPath(env, platform), platform)) {
-    const cand = path.join(dir, exe);
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  const home = homeDir ? path.resolve(homeDir) : os.homedir();
-  const candidates = [];
-  const pushUnique = (cand) => {
-    if (cand && !candidates.includes(cand)) candidates.push(cand);
-  };
-  if (platform === "win32") {
-    const localAppData = osLocalAppDataDir({ homeDir: home, platform: "win32", env });
-    const appData = osUserDataDir({ homeDir: home, platform: "win32", env });
-    if (env?.NVM_SYMLINK) pushUnique(path.join(env.NVM_SYMLINK, exe));
-    if (env?.ProgramFiles) pushUnique(path.join(env.ProgramFiles, "nodejs", exe));
-    if (env?.["ProgramFiles(x86)"]) pushUnique(path.join(env["ProgramFiles(x86)"], "nodejs", exe));
-    if (env?.LOCALAPPDATA) pushUnique(path.join(env.LOCALAPPDATA, "Programs", "nodejs", exe));
-    pushUnique(path.join(localAppData, "Programs", "nodejs", exe));
-    pushUnique(path.join(localAppData, "Volta", "bin", exe));
-    pushUnique(path.join(localAppData, "Microsoft", "WinGet", "Links", exe));
-    pushUnique(path.join(env?.ProgramData || "C:\\ProgramData", "chocolatey", "bin", exe));
-    pushUnique(path.join(home, "scoop", "shims", exe));
-    for (const nvmDir of [env?.NVM_HOME, path.join(appData, "nvm")].filter(Boolean)) {
-      try {
-        const vers = fs.readdirSync(nvmDir).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
-        for (const v of vers) pushUnique(path.join(nvmDir, v.name, exe));
-      } catch {
-      }
-    }
-    try {
-      const fnmDir = path.join(appData, "fnm", "node-versions");
-      const vers = fs.readdirSync(fnmDir).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
-      for (const v of vers) pushUnique(path.join(fnmDir, v.name, "installation", exe));
-    } catch {
-    }
-  } else {
-    const nvmRoot = path.join(home, ".nvm", "versions", "node");
-    try {
-      const vers = fs.readdirSync(nvmRoot).map((n) => ({ name: n, semver: parseSemverTuple(n) })).filter((x) => x.semver).sort((a, b) => b.semver[0] - a.semver[0] || b.semver[1] - a.semver[1] || b.semver[2] - a.semver[2]);
-      for (const v of vers) pushUnique(path.join(nvmRoot, v.name, "bin", exe));
-    } catch {
-    }
-    for (const dir of [
-      path.join(home, ".volta", "bin"),
-      path.join(home, ".fnm", "current", "bin"),
-      path.join(home, ".asdf", "shims"),
-      path.join(home, ".nodenv", "shims"),
-      path.join("/opt", "homebrew", "bin"),
-      path.join("/usr", "local", "bin"),
-      path.join("/usr", "bin")
-    ]) {
-      pushUnique(path.join(dir, exe));
-    }
-  }
-  for (const cand of candidates) {
-    if (isNodeBinaryFile(cand, platform)) return cand;
-  }
-  return "";
-}
-
-// src/memory-graph.js
-var CONCEPT_STOPWORDS = /* @__PURE__ */ new Set([
-  "ai",
-  "agent",
-  "llm",
-  "app",
-  "web",
-  "api",
-  "ui",
-  "ux",
-  "mac",
-  "ios",
-  "todo",
-  "done",
-  "note",
-  "notes",
-  "work",
-  "code",
-  "test",
-  "git",
-  "\u65E5\u5E38",
-  "\u53E3\u5F84",
-  "\u81EA\u6211",
-  "\u5386\u53F2",
-  "\u8BB0\u5FC6",
-  "\u5F00\u53D1",
-  "\u7528\u6237",
-  "\u65B9\u6CD5",
-  "\u7CFB\u7EDF",
-  "\u5DE5\u5177",
-  "\u9879\u76EE",
-  "\u6982\u5FF5",
-  "\u95EE\u9898",
-  "\u8BB0\u5F55",
-  "\u5185\u5BB9",
-  "\u8BBE\u8BA1",
-  "\u89C6\u9891",
-  "\u6587\u7AE0",
-  "\u5B66\u4E60",
-  "\u6295\u8D44",
-  "\u7BA1\u7406",
-  "\u5DE5\u4F5C",
-  "\u65F6\u95F4",
-  "\u6570\u636E",
-  "\u6A21\u578B",
-  "\u601D\u7EF4",
-  "\u7ED3\u6784",
-  "\u539F\u5219",
-  "\u7ECF\u9A8C",
-  "\u4E60\u60EF",
-  "\u504F\u597D",
-  "\u5206\u6790",
-  "\u5199\u4F5C",
-  "\u4EA7\u54C1",
-  "\u77E5\u8BC6",
-  "\u641C\u7D22",
-  "\u4FE1\u606F",
-  "\u6587\u4EF6",
-  "\u6D88\u8D39",
-  "\u98CE\u9669",
-  "\u601D\u8DEF",
-  "\u903B\u8F91",
-  "\u65B9\u5F0F",
-  "\u7B56\u7565",
-  "\u80FD\u529B",
-  "\u4EF7\u503C",
-  "\u673A\u5236",
-  "\u72B6\u6001",
-  "\u6A21\u5F0F",
-  "\u4F18\u5316",
-  "\u65B9\u6848",
-  "\u6D41\u7A0B",
-  "\u573A\u666F",
-  "\u6548\u679C",
-  "\u91CD\u70B9",
-  "\u6838\u5FC3",
-  "\u57FA\u7840",
-  "\u89C4\u5219",
-  "\u7ED3\u8BBA",
-  "\u5EFA\u8BAE",
-  "\u5224\u65AD",
-  "\u6D4B\u8BD5",
-  "\u914D\u7F6E",
-  "\u529F\u80FD",
-  "\u4EA4\u4E92",
-  "\u89C6\u56FE",
-  "\u5217\u8868",
-  "\u76EE\u5F55",
-  "\u8DEF\u5F84",
-  "\u94FE\u63A5",
-  "\u6587\u672C",
-  "\u683C\u5F0F",
-  "\u73AF\u5883",
-  "\u811A\u672C"
-]);
-var SKIP_PREFIXES = ["\u65E5\u8BB0/", "agent deck/", "\u6280\u80FD/", "templates/", "assets/", "excalidraw/"];
-function normalizeLinkName(raw) {
-  let s = String(raw || "").trim();
-  if (!s) return "";
-  s = s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "").trim();
-  if (s.startsWith("[[") && s.endsWith("]]")) s = s.slice(2, -2);
-  s = s.split("|")[0].split("#")[0].trim();
-  if (s.toLowerCase().endsWith(".md")) s = s.slice(0, -3).trim();
-  return s;
-}
-function extractSourceNotes(sources = []) {
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const raw of Array.isArray(sources) ? sources : []) {
-    const m = /^\[\[([^\]]+)\]\]/.exec(String(raw || "").trim());
-    if (!m) continue;
-    const inner = m[1].split("|")[0].trim();
-    if (!inner) continue;
-    const canonical = `[[${inner}]]`;
-    if (!seen.has(canonical)) {
-      seen.add(canonical);
-      out.push(canonical);
-    }
-  }
-  return out;
-}
-var QUOTE_PAIRS = [
-  ["\u300C", "\u300D"],
-  ["\u300E", "\u300F"],
-  ["\u300A", "\u300B"],
-  ["\u3010", "\u3011"],
-  ["\u201C", "\u201D"],
-  ["\u2018", "\u2019"]
-];
-function deriveShortMemoryTitle(text = "", max = 22) {
-  let s = String(text || "").replace(/[\r\n]+/g, " ").trim();
-  s = s.replace(/（待验证(?:推断)?）$/g, "").replace(/[（(][^）)]{1,24}[）)]/g, "").trim();
-  const prefixes = [
-    /^(?:用户在|用户的|用户指定|用户习惯|用户认为|用户偏好|用户要求|用户倾向|用户推断|用户以|用户按)[，：:\s]*/u,
-    /^(?:AI\s*编码记录里的|AI\s*记录称|AI\s*记录建议|AI\s*记录提出|AI\s*记录认为|AI\s*记录将)[，：:\s]*/iu,
-    /^(?:推断|用户)[，：:\s]+/u
-  ];
-  for (let pass = 0; pass < 2; pass++) {
-    for (const re of prefixes) s = s.replace(re, "").trim();
-  }
-  s = Array.from(s, (ch) => ch.charCodeAt(0) < 32 ? " " : ch).join("").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
-  if (!s) return "\u8BB0\u5FC6";
-  const trailingRe = /[，。、；：！？,.;:!?（(【「『《“‘\-_\s]+$/u;
-  const finalizeTitle = (rawTitle) => {
-    const clean = String(rawTitle || "").replace(trailingRe, "").replace(/\.+$/, "").trim();
-    if (!clean) return "\u8BB0\u5FC6";
-    return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(clean) ? `${clean}_` : clean;
-  };
-  const chars = [...s];
-  if (chars.length <= max) {
-    return finalizeTitle(s);
-  }
-  const openSet = new Set(QUOTE_PAIRS.map(([o]) => o));
-  const closeToOpen = new Map(QUOTE_PAIRS.map(([o, c]) => [c, o]));
-  const stack = [];
-  let clauseCut = -1;
-  for (let i = 0; i < Math.min(chars.length, max); i++) {
-    const ch = chars[i];
-    if (openSet.has(ch)) {
-      stack.push(ch);
-    } else if (closeToOpen.has(ch)) {
-      const want = closeToOpen.get(ch);
-      const pos = stack.lastIndexOf(want);
-      if (pos >= 0) stack.splice(pos, 1);
-    } else if (i >= 9 && stack.length === 0 && "\uFF0C\u3002\uFF1B\uFF1A\u3001,.;:".includes(ch)) {
-      const candidate = chars.slice(0, i).join("").replace(trailingRe, "").trim();
-      if (i <= 13 && /^(?:在.{1,10}[中时里内]|当.{1,10}时|对于.{1,10}|关于.{1,10}|涉及.{1,10})$/u.test(candidate)) {
-        continue;
-      }
-      clauseCut = i;
-      break;
-    }
-  }
-  if (clauseCut >= 9) {
-    const picked = finalizeTitle(chars.slice(0, clauseCut).join(""));
-    if (picked && picked !== "\u8BB0\u5FC6") return picked;
-  }
-  let cut = chars.slice(0, max).join("");
-  if (/[A-Za-z0-9_-]$/.test(cut) && chars[max] && /[A-Za-z0-9_-]/.test(chars[max])) {
-    const trimmed = cut.replace(/[A-Za-z0-9_-]+$/, "").trim();
-    if ([...trimmed].length >= 6) cut = trimmed;
-  }
-  for (const [open, close] of QUOTE_PAIRS) {
-    const openIdx = cut.lastIndexOf(open);
-    const closeIdx = cut.lastIndexOf(close);
-    if (openIdx >= 0 && openIdx > closeIdx) {
-      const before = cut.slice(0, openIdx).replace(trailingRe, "").trim();
-      if ([...before].length >= 6) cut = before;
-      else cut = cut.slice(0, openIdx) + cut.slice(openIdx + open.length);
-    }
-  }
-  const strippedDangling = cut.replace(trailingRe, "").replace(/[的了着和与及或把被将对向在为是]+$/u, "").trim();
-  if ([...strippedDangling].length >= 6) cut = strippedDangling;
-  return finalizeTitle(cut);
-}
-function normKey(value) {
-  return String(value || "").trim().toLowerCase().replace(/[\s_\-·.]+/g, "");
-}
-function classifyConceptTerm(term) {
-  const clean = String(term || "").trim();
-  const low = clean.toLowerCase();
-  if (!clean || clean.length < 2 || clean.length > 24) return "";
-  if (/^\d+$/.test(clean) || /^[a-z0-9_-]{1,2}$/i.test(clean)) return "";
-  if (CONCEPT_STOPWORDS.has(low)) return "";
-  if (/^[a-z0-9][a-z0-9 _.-]*$/i.test(clean)) return clean.length >= 3 ? "strict" : "";
-  if (/^[a-z][\u4e00-\u9fff]+$/i.test(clean)) return "strict";
-  if (/^[\u4e00-\u9fff]+$/.test(clean)) return [...clean].length >= 3 ? "strict" : "candidate";
-  return [...clean].length >= 3 ? "strict" : "";
-}
-function iterConceptFiles(files = [], {
-  excludedDirs = [],
-  memoryDir = "Agent Deck/\u8BB0\u5FC6",
-  incomingCounts = null,
-  maxHubInlinks = 80,
-  exemptProjects = []
-} = {}) {
-  const memPrefix = `${String(memoryDir || "Agent Deck/\u8BB0\u5FC6").replace(/\/+$/, "").toLowerCase()}/`;
-  const excluded = (Array.isArray(excludedDirs) ? excludedDirs : []).map((d) => String(d || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
-  const exemptKeys = new Set((Array.isArray(exemptProjects) ? exemptProjects : []).map((p) => normKey(p)).filter(Boolean));
-  const out = [];
-  for (const rawFile of files || []) {
-    const filePath = typeof rawFile === "string" ? rawFile : String(rawFile?.path || "");
-    if (!filePath || !filePath.toLowerCase().endsWith(".md")) continue;
-    const lowPath = filePath.toLowerCase();
-    if (lowPath.startsWith(memPrefix)) continue;
-    if (SKIP_PREFIXES.some((p) => lowPath.startsWith(p))) continue;
-    if (excluded.some((d) => lowPath === d || lowPath.startsWith(`${d}/`))) continue;
-    const baseName = String(rawFile?.name || filePath.split("/").pop().slice(0, -3)).trim();
-    if (!baseName) continue;
-    const aliases = Array.isArray(rawFile?.aliases) ? rawFile.aliases : typeof rawFile?.aliases === "string" ? rawFile.aliases.split(/[,，]/) : [];
-    const nk = normKey(baseName);
-    const isExemptProject = nk && exemptKeys.has(nk) || aliases.some((a) => exemptKeys.has(normKey(a)));
-    if (!isExemptProject && incomingCounts && (incomingCounts.get(filePath) || 0) >= maxHubInlinks) continue;
-    out.push({ filePath, baseName, aliases, nk });
-  }
-  return out;
-}
-function buildConceptAliasMap(files = [], opts = {}) {
-  const byTrigger = /* @__PURE__ */ new Map();
-  for (const { baseName, aliases } of iterConceptFiles(files, opts)) {
-    const groupTerms = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const raw of [baseName, ...aliases]) {
-      const term = String(raw || "").trim();
-      if (!term || !classifyConceptTerm(term)) continue;
-      const tk = term.toLowerCase();
-      if (seen.has(tk)) continue;
-      seen.add(tk);
-      groupTerms.push(term);
-      if (groupTerms.length >= 8) break;
-    }
-    if (groupTerms.length < 2) continue;
-    for (const trigger of groupTerms) {
-      const tk = trigger.toLowerCase();
-      const expansions = groupTerms.filter((t) => t.toLowerCase() !== tk).slice(0, 4);
-      if (!expansions.length) continue;
-      const prev = byTrigger.get(tk);
-      if (!prev) {
-        byTrigger.set(tk, {
-          trigger,
-          low: tk,
-          canonical: baseName,
-          isAscii: /^[a-z0-9][a-z0-9 _.-]*$/i.test(trigger),
-          expansions
-        });
-      } else {
-        const merged = [.../* @__PURE__ */ new Set([...prev.expansions, ...expansions])].slice(0, 4);
-        byTrigger.set(tk, { ...prev, expansions: merged });
-      }
-    }
-  }
-  const triggers = [...byTrigger.values()].sort((a, b) => b.low.length - a.low.length || a.canonical.localeCompare(b.canonical));
-  return { triggers, size: triggers.length };
-}
-function entryRefKeys(entry) {
-  const keys = [];
-  if (entry?.id) keys.push(String(entry.id).trim().toLowerCase());
-  const cleanPath = String(entry?.path || "").replace(/\\/g, "/").replace(/\.md$/i, "").trim();
-  if (cleanPath) keys.push(normKey(cleanPath));
-  const fileBase = cleanPath.split("/").pop()?.trim() || "";
-  if (fileBase) keys.push(normKey(fileBase));
-  if (entry?.name) keys.push(normKey(entry.name));
-  return [...new Set(keys.filter(Boolean))];
-}
-function resolveExtendsTarget(byRef, raw) {
-  const targetName = normalizeLinkName(raw).replace(/\\/g, "/");
-  if (!targetName) return null;
-  if (/^m-[a-f0-9]+$/i.test(targetName)) return byRef.get(targetName.toLowerCase()) || null;
-  const full = normKey(targetName);
-  if (full && byRef.has(full)) return byRef.get(full);
-  const base = normKey(targetName.split("/").pop());
-  return base ? byRef.get(base) || null : null;
-}
-function buildExtendsGraph(activeEntries = []) {
-  const byRef = /* @__PURE__ */ new Map();
-  const extendedBy = /* @__PURE__ */ new Map();
-  for (const e of activeEntries) {
-    for (const k of entryRefKeys(e)) if (!byRef.has(k)) byRef.set(k, e);
-  }
-  for (const child of activeEntries) {
-    for (const raw of Array.isArray(child?.extends) ? child.extends : []) {
-      const parent = resolveExtendsTarget(byRef, raw);
-      if (!parent || parent === child) continue;
-      const pk = parent.id || entryRefKeys(parent)[0];
-      if (!pk) continue;
-      const bucket = extendedBy.get(pk) || [];
-      if (!bucket.includes(child)) bucket.push(child);
-      extendedBy.set(pk, bucket);
-    }
-  }
-  return { byRef, extendedBy };
-}
-function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Map(), { seedEntryIds = null, limit = 6 } = {}) {
-  const active = (activeEntries || []).filter((e) => e && e.state === "\u6709\u6548" && !e.private && e.status !== "deprecated" && e.status !== "rejected" && e.verdict !== "refuted");
-  if (!active.length) return hits;
-  const { byRef, extendedBy } = buildExtendsGraph(active);
-  const seedIds = /* @__PURE__ */ new Set([...hits.keys(), ...Array.isArray(seedEntryIds) || seedEntryIds instanceof Set ? seedEntryIds : []]);
-  if (!seedIds.size) return hits;
-  const byId = new Map(active.map((e) => [e.id, e]));
-  let added = 0;
-  for (const id of seedIds) {
-    if (added >= limit) break;
-    const entry = byId.get(id);
-    if (!entry) continue;
-    const selfLabel = String(entry.path || "").replace(/\\/g, "/").split("/").pop().replace(/\.md$/i, "").trim() || entry.id;
-    const pk = entry.id || entryRefKeys(entry)[0];
-    for (const child of extendedBy.get(pk) || []) {
-      if (added >= limit) break;
-      if (!hits.has(child.id)) {
-        hits.set(child.id, { hop: 1, via: `\u8865\u5145\u7EC6\u5219:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
-        added++;
-      }
-    }
-    for (const raw of Array.isArray(entry.extends) ? entry.extends : []) {
-      if (added >= limit) break;
-      const parent = resolveExtendsTarget(byRef, raw);
-      if (parent && parent.id !== entry.id && !hits.has(parent.id)) {
-        hits.set(parent.id, { hop: 1, via: `\u5EF6\u4F38\u81EA:${selfLabel}`, bonus: 2.6, explicitRef: true, extendsEdge: true });
-        added++;
-      }
-    }
-  }
-  return hits;
-}
-
-// src/memory-store.js
-var MEMORY_DIR_DEFAULT = "Agent Deck/\u8BB0\u5FC6";
-var SHARED_MEMORY_DIR_DEFAULT = "Agent Deck/\u5171\u4EAB\u8BB0\u5FC6";
-var MEMORY_INDEX_FILE = "\u7D22\u5F15.md";
-var MEMORY_LOG_FILE = "log.md";
-var MEMORY_RULES_FILE = "\u63D0\u53D6\u89C4\u5219.md";
-var MEMORY_PROFILE_FILE = "\u5E38\u9A7B\u753B\u50CF.md";
-var MEMORY_PUBLISHED_FILE = "_published.md";
-var MEMORY_BTW_FEED_FILE = "_btw-feed.md";
-var MEMORY_ARCHIVE_SUBDIR = "archive";
+var MEMORY_DIR_DEFAULT = DEFAULT_PATHS.memoryDir;
+var SHARED_MEMORY_DIR_DEFAULT = DEFAULT_PATHS.sharedDir;
 var MEMORY_RULES_TEMPLATE = [
   "# Dreaming \u8BB0\u5FC6\u63D0\u53D6\u89C4\u5219",
   "",
@@ -1752,8 +1563,11 @@ var MEMORY_RULES_TEMPLATE = [
   ""
 ].join("\n");
 function isReservedMemoryFile(nameOrPath = "") {
-  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop();
+  const base = String(nameOrPath || "").trim().replace(/\\/g, "/").split("/").pop().toLowerCase();
   return base === MEMORY_INDEX_FILE || base === MEMORY_LOG_FILE || base === MEMORY_RULES_FILE || base === MEMORY_PROFILE_FILE || base === MEMORY_PUBLISHED_FILE || base === MEMORY_BTW_FEED_FILE;
+}
+function isMemoryEntryFile(name2) {
+  return /\.md$/i.test(name2) && !isReservedMemoryFile(name2);
 }
 var MEMORY_STATES = ["\u6709\u6548", "\u5DF2\u62D2\u7EDD", "\u5DF2\u88AB\u66FF\u4EE3"];
 var MEMORY_KINDS = { fact: "\u4E8B\u5B9E", preference: "\u504F\u597D", pattern: "\u5F85\u9A8C\u8BC1\u89C4\u5F8B", lesson: "\u9879\u76EE\u7ECF\u9A8C" };
@@ -2268,7 +2082,291 @@ function classifyAnchorStatus(entry = {}, { existsInVault = null } = {}) {
   };
 }
 
+// src/context-core/project-glossary.js
+import fs3 from "node:fs";
+import path3 from "node:path";
+
+// src/context-core/note-hygiene.js
+function normalizeRelPath(p) {
+  return String(p || "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+}
+var TASK_KW_STRIP_RE = new RegExp(`^(?:${TASK_KWS})(?=\\s|$)\\s*`, "i");
+var BLOCK_ID_SUFFIX_RE = BLOCK_ID_RE;
+var PROVENANCE_RE = RECORD_PROVENANCE_RE;
+var PIN_MARKER_RE = PIN_MARKER_STRIP_RE;
+var INTERNAL_BLOCK_ID_RE = /^(?:ad-[a-z0-9-]+|(?:agy|claude|codex|dsh|wb|oc|qoder|cursor|trae|grokbot|ta|t3code|cindy|orca|muse|kimi|doubao|gemini|chatcut|hermes|minimax|qwenwork)-(?:[a-z][a-z0-9]{0,15}-){0,2}[a-z0-9]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+var AI_AUTO_TASK_RE = new RegExp(
+  `^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(?:\\*{0,2}\\d{1,2}[:\uFF1A]\\d{2}(?:\\s*[-\u2013~\uFF5E\u5230\u81F3]\\s*\\d{1,2}[:\uFF1A]\\d{2})?\\*{0,2}\\s+)?\u{1F916}(?=\\s|$)`,
+  "i"
+);
+var AI_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|📋|⏱)\s|(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|⏳\s*(?:第\s*\d+\s*轮|Round\s+\d+))/i;
+var AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|\[(?:Antigravity|Claude(?:\s+Code)?|Codex|DSH|DeepSeek(?:\s+Harness)?|WorkBuddy|OpenCode|Qoder|Cursor|Trae|Hermes(?:\s+Agent)?|MiniMax(?:\s+Code)?|Gemini(?:\s+CLI)?|Kimi(?:\s+Code)?|Grok(?:\s*Bot)?|TeleAgent|T3(?:\s*Code)?|Cindy|Orca|Muse|ChatCut|Doubao|豆包工作|千问办公)[^\]]*\]\()/i;
+var AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
+var AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
+var USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
+var PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock|cont|btw):[^>]+-->/i;
+var LAYOUT_MARKER_RE = LAYOUT_MARKER_LOOSE_RE;
+var CONVERSATION_EXPORT_RE = /^<!--\s*agent-deck-conversation\b/i;
+var GENERATED_FM_TYPE_RE = /^type:\s*["']?(?:派发载荷|dispatch-payload)["']?\s*$/i;
+var GENERATED_FM_BY_RE = /^generated_by:\s*["']?agent-deck["']?\s*$/i;
+var OKF_SUMMARY_KEYS = ["type", "description", "def", "domain", "category", "father", "status", "verified", "stale_after"];
+function isInternalTaskBlockId(id) {
+  return INTERNAL_BLOCK_ID_RE.test(String(id || "").trim());
+}
+function isLayoutMarkerLine(line) {
+  return LAYOUT_MARKER_RE.test(String(line || ""));
+}
+function cleanUserNoteLine(line, { inFence = false } = {}) {
+  if (inFence) return String(line ?? "");
+  const raw = String(line ?? "");
+  if (isLayoutMarkerLine(raw)) return "";
+  let out = raw.replace(PROVENANCE_RE, "").replace(PIN_MARKER_RE, " ");
+  const m = BLOCK_ID_SUFFIX_RE.exec(out);
+  if (m && isInternalTaskBlockId(m[1])) out = out.replace(BLOCK_ID_SUFFIX_RE, "");
+  return out.replace(/%%[^%]*?%%/g, "").replace(/[ \t]+$/, "");
+}
+function cleanUserNoteLines(lines, fenced = fencedLines(lines)) {
+  return (lines || []).map((line, idx) => cleanUserNoteLine(line, { inFence: fenced.has(idx) }));
+}
+function parseListValue(raw) {
+  return parseYamlListValue(raw);
+}
+function parseFrontmatter(lines = []) {
+  return parseFrontmatterBlock(lines);
+}
+function extractOkfSummaryParts(source, {
+  keys = OKF_SUMMARY_KEYS,
+  maxKeys = 9,
+  maxValLen = 0
+} = {}) {
+  if (!source || typeof source !== "object") return [];
+  const str = (v) => Array.isArray(v) ? String(v[0] ?? "").trim() : String(v ?? "").trim();
+  const parts = [];
+  const used = /* @__PURE__ */ new Set();
+  for (const key of keys) {
+    if (parts.length >= maxKeys) break;
+    if (key === "def" && used.has("description")) continue;
+    if (key === "description" && used.has("def")) continue;
+    if (key === "category" && used.has("domain")) continue;
+    if (key === "domain" && used.has("category")) continue;
+    let rawVal = "";
+    if (key === "status") rawVal = str(source.status) || str(source.state);
+    else if (key === "verified") {
+      const isV = source.verified === true || str(source.verified).toLowerCase() === "true" || Boolean(str(source.verified_by));
+      rawVal = isV ? "true" : "";
+    } else {
+      rawVal = str(source[key]);
+    }
+    if (!rawVal || rawVal === "[]" || rawVal === "{}") continue;
+    used.add(key);
+    const val = maxValLen > 0 && rawVal.length > maxValLen ? `${rawVal.slice(0, maxValLen - 1)}\u2026` : rawVal;
+    parts.push(`${key}: ${val}`);
+  }
+  return parts;
+}
+function findHeadingRange(lines = [], headingName = "", {
+  fenced = fencedLines(lines),
+  caseInsensitive = true
+} = {}) {
+  const rawWant = String(headingName || "").trim();
+  if (!rawWant) return null;
+  const want = caseInsensitive ? rawWant.toLowerCase() : rawWant;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced.has(i)) continue;
+    const hm = /^(#{1,6})\s+(.+?)\s*#*$/.exec(lines[i]);
+    if (!hm) continue;
+    const title = hm[2].trim();
+    const cmp = caseInsensitive ? title.toLowerCase() : title;
+    if (cmp !== want) continue;
+    const level = hm[1].length;
+    let end = i + 1;
+    while (end < lines.length) {
+      if (!fenced.has(end)) {
+        const next = /^(#{1,6})\s+/.exec(lines[end]);
+        if (next && next[1].length <= level) break;
+      }
+      end++;
+    }
+    return { start: i, end, level, title };
+  }
+  return null;
+}
+function collectRemainingHeadings(lines = [], {
+  fromIdx = 0,
+  endIdx = lines.length,
+  maxLevel = 4,
+  maxItems = 6,
+  fenced = fencedLines(lines),
+  skipLines = null
+} = {}) {
+  const cap = Math.min(endIdx, lines.length);
+  if (fromIdx >= cap) return [];
+  const headingRe = new RegExp(`^(#{1,${Math.max(1, Math.min(6, maxLevel))}})\\s+(.+?)\\s*#*$`);
+  const items = [];
+  for (let i = Math.max(0, fromIdx); i < cap; i++) {
+    if (fenced.has(i) || skipLines?.has(i)) continue;
+    const hm = headingRe.exec(lines[i]);
+    if (!hm) continue;
+    const title = hm[2].trim();
+    if (!title) continue;
+    items.push({ level: hm[1].length, hashes: hm[1], title, line: i + 1 });
+    if (items.length >= maxItems) break;
+  }
+  return items;
+}
+function buildGeneratedMatchers({
+  dataDir,
+  memoryDir,
+  sharedDir,
+  dreamPath,
+  doneArchivePath,
+  retainedDataFiles = [],
+  dataMigration
+} = {}) {
+  const normLow = (p) => normalizeRelPath(p).toLowerCase();
+  const defaults = resolveDataPaths({ dataDir });
+  const paths = resolveDataPaths({ dataDir, dream: { dir: memoryDir, path: dreamPath, share: { dir: sharedDir } }, doneArchivePath });
+  const root = normLow(paths.root);
+  const roots = [.../* @__PURE__ */ new Set([normLow(DEFAULT_PATHS.root), root])];
+  const memRel = normLow(paths.memoryDir), sharedRel = normLow(paths.sharedDir);
+  const dreamRel = normLow(paths.overview), doneRel = normLow(paths.doneArchive);
+  const managed = [DEFAULT_PATHS, defaults].map(managedDataPaths);
+  const dirPrefixes = [...new Set([...managed.flatMap((m) => m.dirs), memRel, sharedRel].map((dir) => normLow(dir) + "/"))];
+  const retained = Array.isArray(retainedDataFiles) ? retainedDataFiles.map(normLow) : [];
+  if (dataMigration?.from && dataMigration.to && Array.isArray(dataMigration.files)) {
+    const prefix = normLow(dataMigration.from) + "/";
+    for (const path16 of dataMigration.files.map(normLow)) {
+      if (path16.startsWith(prefix)) retained.push(normLow(dataMigration.to) + "/" + path16.slice(prefix.length));
+    }
+  }
+  const exactPaths = new Set([...retained, ...managed.flatMap((m) => m.files), dreamRel, doneRel, paths.memoryHealth, paths.memoryBase].map(normLow));
+  return {
+    roots,
+    dataDir: paths.root,
+    memRel,
+    memoryDirPrefix: `${memRel}/`,
+    dreamPathExact: dreamRel,
+    dirPrefixes,
+    exactPaths,
+    key: `${root}|${sharedRel}|${memRel}|${dreamRel}|${doneRel}` + JSON.stringify(retained)
+  };
+}
+function isGeneratedVaultFile(relPath, raw = "", matchers = buildGeneratedMatchers()) {
+  const lowPath = normalizeRelPath(relPath).toLowerCase();
+  if (!lowPath) return { isGenerated: false, isMemoryStore: false };
+  const inMemoryDir = lowPath.startsWith(matchers.memoryDirPrefix) || lowPath.startsWith(DEFAULT_PATHS.memoryDir.toLowerCase() + "/");
+  const isMemoryDoc = inMemoryDir || lowPath === matchers.dreamPathExact || lowPath === DEFAULT_PATHS.overview.toLowerCase();
+  if (isMemoryDoc) return { isGenerated: true, isMemoryStore: true };
+  if (matchers.dirPrefixes.some((p) => lowPath.startsWith(p)) || matchers.exactPaths.has(lowPath) || matchers.roots.some((r) => lowPath.startsWith(r + "/") && isDemoFile(lowPath.slice(r.length + 1)))) {
+    return { isGenerated: true, isMemoryStore: false };
+  }
+  if (raw) {
+    const lines = String(raw).replace(/\r\n/g, "\n").split("\n");
+    const firstNonEmpty = lines.find((l) => l.trim());
+    if (firstNonEmpty && CONVERSATION_EXPORT_RE.test(firstNonEmpty.trim())) {
+      return { isGenerated: true, isMemoryStore: false };
+    }
+    const fmEnd = frontmatterEnd(lines);
+    if (fmEnd > 1 && lines[fmEnd - 1]?.trim() === "---") {
+      for (let i = 1; i < fmEnd - 1; i++) {
+        const trimmed = lines[i].trim();
+        if (GENERATED_FM_TYPE_RE.test(trimmed) || GENERATED_FM_BY_RE.test(trimmed)) {
+          return { isGenerated: true, isMemoryStore: false };
+        }
+      }
+    }
+  }
+  return { isGenerated: false, isMemoryStore: false };
+}
+var HANDOFF_HEADER_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:🔁\s*)?(?:\*\*|__)?(?:🔁\s*)?(?:交接|Handoff)(?:\*\*|__)?(?:\s*[：:]|$)/i;
+var HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁|📌)\s*)?(?:\*\*|__)?(?:(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)|(?:✅\s*)?(?:已完成|Done)|(?:🧪\s*)?(?:验证|Verified|Checks?)|(?:⏭️?\s*)?(?:待办|Next|Todo)|(?:📁\s*)?(?:工作目录|CWD)|(?:📌\s*)?(?:版本|Branch|Commit|Version))(?:\*\*|__)?\s*[：:]/i;
+var OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
+function outputLinkKind(target, dataDir) {
+  const low = normalizeRelPath(target).toLowerCase();
+  for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
+    for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
+      if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
+    }
+  }
+  return "";
+}
+function outputLineKind(line, dataDir) {
+  const match = OUTPUT_LINE_RE.exec(line);
+  if (!match) return "";
+  const kind = outputLinkKind(match[2], dataDir);
+  return match[1] === "\u{1F4C4}" || kind === "draftsDir" ? kind : "";
+}
+function isHandoffHeaderLine(line) {
+  return HANDOFF_HEADER_RE.test(String(line || ""));
+}
+function isHandoffFieldLine(line) {
+  return HANDOFF_FIELD_RE.test(String(line || ""));
+}
+function isHandoffLine(line) {
+  return isHandoffHeaderLine(line) || isHandoffFieldLine(line);
+}
+function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false, dataDir } = {}) {
+  const skipped = /* @__PURE__ */ new Set();
+  if (!Array.isArray(lines) || !lines.length) return skipped;
+  const fenced = fencedLines(lines);
+  const stack = [];
+  let fenceOwner = "";
+  for (let i = Math.max(0, startLine); i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const inFence = fenced.has(i);
+    if (inFence) {
+      const prevFence = i > 0 && fenced.has(i - 1);
+      if (!prevFence) {
+        const w2 = width(line);
+        if (w2 === 0) {
+          stack.length = 0;
+          fenceOwner = "user";
+        } else {
+          const owner2 = [...stack].reverse().find((item) => item.indent < w2);
+          fenceOwner = owner2?.kind || "user";
+        }
+      }
+      if (fenceOwner === "ai") skipped.add(i);
+      continue;
+    }
+    fenceOwner = "";
+    if (!line.trim()) continue;
+    if (isLayoutMarkerLine(line)) {
+      skipped.add(i);
+      continue;
+    }
+    const w = width(line);
+    if (LIST_RE.test(line)) {
+      while (stack.length && stack[stack.length - 1].indent >= w) stack.pop();
+      const parent = stack[stack.length - 1];
+      const isUserAnswer = USER_ANSWER_RE.test(line);
+      const output = outputLineKind(line, dataDir);
+      const isHandoff = keepHandoff && (isHandoffLine(line) || output === "answersDir");
+      const isAiQuestion = AI_QUESTION_RE.test(line) && (parent?.kind === "ai" || AI_QUESTION_SIGNAL_RE.test(line));
+      const isAiDirect = !isHandoff && (AI_AUTO_TASK_RE.test(line) || output || AI_RECORD_RE.test(line) || AI_LINK_RE.test(line) || isAiQuestion || PROVENANCE_LINE_RE.test(line));
+      const kind = isUserAnswer ? "user" : isHandoff ? "handoff" : isAiDirect ? "ai" : parent?.kind || "user";
+      stack.push({ indent: w, kind });
+      if (kind === "ai") skipped.add(i);
+      continue;
+    }
+    if (PROVENANCE_LINE_RE.test(line)) {
+      skipped.add(i);
+      continue;
+    }
+    if (w === 0) {
+      stack.length = 0;
+      continue;
+    }
+    const owner = [...stack].reverse().find((item) => item.indent < w);
+    if (owner?.kind === "ai") skipped.add(i);
+  }
+  return skipped;
+}
+
 // src/context-core/config.js
+import fs2 from "node:fs";
+import path2 from "node:path";
+import { fileURLToPath } from "node:url";
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
 function resolveNearestRealPath(p) {
@@ -2354,8 +2452,8 @@ function hasHostConfigDir(dir) {
 function resolveVault(start) {
   const candidates = [];
   if (start) {
-    candidates.push(path2.resolve(start));
-    candidates.push(realPathSafe(start));
+    const root = resolveVaultRoot(start);
+    if (root) candidates.push(root, realPathSafe(root));
   } else {
     if (process.argv[1]) {
       const argDir = path2.dirname(path2.resolve(process.argv[1]));
@@ -2384,8 +2482,8 @@ function resolveVault(start) {
 function parsePluginConfigFile(filePath) {
   try {
     const raw = fs2.readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed?.settings && typeof parsed.settings === "object" && (parsed.settings.dream || parsed.settings.delegate)) {
+    const parsed = JSON.parse(stripBom(raw));
+    if (parsed?.settings && typeof parsed.settings === "object" && (parsed.settings.dream || parsed.settings.delegate || parsed.settings.dataDir)) {
       return parsed.settings;
     }
     return parsed && typeof parsed === "object" ? parsed : {};
@@ -2421,8 +2519,9 @@ function readPluginConfig(vault, { configDir = "" } = {}) {
   return {};
 }
 function memoryDirOf(vault, opts = {}) {
-  const dir = normalizeRelPath(readPluginConfig(vault, opts)?.dream?.dir || "");
-  const candidate = path2.join(vault, ...dir ? dir.split("/") : MEMORY_DIR_DEFAULT.split("/"));
+  const cfg = readPluginConfig(vault, opts);
+  const dir = normalizeRelPath(resolveDataPaths(cfg).memoryDir);
+  const candidate = path2.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
@@ -2431,8 +2530,9 @@ function memoryDirOf(vault, opts = {}) {
   return candidate;
 }
 function sharedMemoryDirOf(vault, opts = {}) {
-  const dir = normalizeRelPath(readPluginConfig(vault, opts)?.dream?.share?.dir || "");
-  const candidate = path2.join(vault, ...dir ? dir.split("/") : SHARED_MEMORY_DIR_DEFAULT.split("/"));
+  const cfg = readPluginConfig(vault, opts);
+  const dir = normalizeRelPath(resolveDataPaths(cfg).sharedDir);
+  const candidate = path2.join(vault, ...dir.split("/"));
   const realVault = realPathSafe(vault);
   const realCand = resolveNearestRealPath(candidate);
   if (!isPathContainedIn(realVault, realCand, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
@@ -2530,16 +2630,18 @@ function defaultProjectGlossaryPath(project) {
 }
 function projectReader(vault, project, opts) {
   if (!vault || !project) return null;
-  const projects = opts.projectFolders || readPluginConfig(vault, opts).projectFolders || {};
+  const cfg = readPluginConfig(vault, opts);
+  const projects = opts.projectFolders || cfg.projectFolders || {};
   const mapped = Object.keys(projects).filter((name2) => normalizeProjectKey(name2) === normalizeProjectKey(project));
   if (mapped.length > 1 && !mapped.includes(project)) return null;
   project = mapped.find((name2) => name2 === project) || mapped[0] || String(project).trim();
   const fallback = defaultProjectGlossaryPath(project);
   if (!vault || !fallback) return null;
   const excludedDirs = opts.excludedDirs || excludedDirsOf(vault, opts);
+  const roots = [resolveDataPaths(cfg).root, DEFAULT_PATHS.root].map((r) => r.toLowerCase() + "/");
   const read = (rel) => {
     const cleanRel = String(rel || "").replace(/\\/g, "/");
-    if (!cleanRel || /^Agent Deck\//i.test(cleanRel) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
+    if (!cleanRel || roots.some((root) => cleanRel.toLowerCase().startsWith(root)) || isPathExcluded(cleanRel, excludedDirs, { caseInsensitive: process.platform === "win32" })) return null;
     try {
       return readVaultFileStrict(vault, cleanRel);
     } catch {
@@ -2682,9 +2784,1698 @@ import fs13 from "node:fs";
 import path15 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
-// src/context-core/memory-ops.js
+// src/context-core/shared-memory.js
+import { createHash as createHash3 } from "node:crypto";
+import fs6 from "node:fs";
+import path7 from "node:path";
+
+// src/context-core/vault-index.js
+import fs5 from "node:fs";
+import path6 from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+
+// src/context-core/fts-index.js
 import fs4 from "node:fs";
+import path5 from "node:path";
+
+// src/sqlite.js
+import { createRequire } from "node:module";
 import path4 from "node:path";
+import { pathToFileURL } from "node:url";
+var cachedNodeSqlite = void 0;
+function withoutSqliteWarning(fn) {
+  const orig = process.emitWarning;
+  process.emitWarning = function filteredWarning(warning, ...rest) {
+    const msg = typeof warning === "string" ? warning : warning?.message || "";
+    if (msg.includes("SQLite is an experimental feature")) return;
+    return orig.call(this, warning, ...rest);
+  };
+  try {
+    return fn();
+  } finally {
+    process.emitWarning = orig;
+  }
+}
+function loadNodeSqlite() {
+  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
+  const modId = "node:sqlite";
+  const loaders = [];
+  if (typeof module !== "undefined" && typeof module.require === "function") {
+    loaders.push(() => module.require.bind(module));
+  }
+  loaders.push(() => createRequire(pathToFileURL(path4.join(process.cwd(), "_")).href));
+  for (const makeReq of loaders) {
+    try {
+      const mod = withoutSqliteWarning(() => makeReq()(modId));
+      if (mod && typeof mod.DatabaseSync === "function") {
+        cachedNodeSqlite = mod;
+        return cachedNodeSqlite;
+      }
+    } catch {
+    }
+  }
+  cachedNodeSqlite = null;
+  return cachedNodeSqlite;
+}
+
+// src/context-core/fts-index.js
+var FTS_SCHEMA_VERSION = 5;
+var MAX_BODY_CHARS = 48e3;
+function extractCjkBigrams(text) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const run2 of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
+    const chars = [...run2];
+    for (let i = 1; i < chars.length; i++) {
+      const bg = chars[i - 1] + chars[i];
+      counts.set(bg, (counts.get(bg) || 0) + 1);
+    }
+  }
+  return counts;
+}
+function ftsFilePath(cacheFile) {
+  const s = String(cacheFile || "");
+  if (!s) return "";
+  return s.endsWith(".json") ? `${s.slice(0, -5)}.fts.sqlite` : `${s}.fts.sqlite`;
+}
+function sanitizeBodyForFts(raw, { excludeAiLogs = true, dataDir } = {}) {
+  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const fmEnd = frontmatterEnd(lines);
+  const fenced = fencedLines(lines);
+  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir }) : /* @__PURE__ */ new Set();
+  const kept = [];
+  let total = 0;
+  for (let i = fmEnd; i < lines.length; i++) {
+    if (aiLines.has(i)) continue;
+    const clean = cleanUserNoteLine(lines[i], { inFence: fenced.has(i) }).trimEnd();
+    if (!clean && !kept.length) continue;
+    kept.push(clean);
+    total += clean.length + 1;
+    if (total >= MAX_BODY_CHARS) break;
+  }
+  return kept.join("\n").slice(0, MAX_BODY_CHARS).trim();
+}
+function createTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS docs (
+      path TEXT PRIMARY KEY,
+      mtime_ms REAL NOT NULL,
+      size INTEGER NOT NULL,
+      is_private INTEGER NOT NULL,
+      is_generated INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS doc_meta (
+      path TEXT PRIMARY KEY,
+      meta_json TEXT NOT NULL
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
+      path UNINDEXED,
+      title,
+      meta,
+      body,
+      tokenize='trigram'
+    );
+    CREATE TABLE IF NOT EXISTS cjk_bigrams (
+      term TEXT NOT NULL,
+      path TEXT NOT NULL,
+      title_tf INTEGER NOT NULL DEFAULT 0,
+      meta_tf INTEGER NOT NULL DEFAULT 0,
+      body_tf INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (term, path)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS idx_cjk_bigrams_path ON cjk_bigrams(path);
+  `);
+}
+function ensureSchema(db, { realVault, excludedKey, excludeAiLogs = true, forceRebuild = false }) {
+  createTables(db);
+  const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+  const curVer = getMeta.get("schema_version")?.v || "";
+  const curExcl = getMeta.get("excluded_key")?.v || "";
+  const curExcludeAi = getMeta.get("exclude_ai_logs")?.v || "";
+  const wantExcludeAi = String(Boolean(excludeAiLogs));
+  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey || curExcludeAi !== wantExcludeAi;
+  if (reset) {
+    db.exec("DROP TABLE IF EXISTS doc_meta; DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
+    createTables(db);
+    const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
+    setMeta.run("schema_version", String(FTS_SCHEMA_VERSION));
+    setMeta.run("excluded_key", excludedKey);
+    setMeta.run("exclude_ai_logs", wantExcludeAi);
+    setMeta.run("vault", realVault);
+    setMeta.run("sync_complete", "0");
+  }
+  return { reset };
+}
+function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile || !fs4.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
+    db.exec("PRAGMA busy_timeout = 3000;");
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return { ok: false, entries: {}, updatedAt: 0 };
+    if ((getMeta.get("sync_complete")?.v || "") !== "1") return { ok: false, entries: {}, updatedAt: 0 };
+    const rows = db.prepare("SELECT path, meta_json FROM doc_meta").all();
+    const entries = {};
+    for (const row of rows) {
+      try {
+        entries[row.path] = JSON.parse(row.meta_json);
+      } catch {
+        return { ok: false, entries: {}, updatedAt: 0 };
+      }
+    }
+    const updatedAt = Number(getMeta.get("updated_at")?.v) || 0;
+    return { ok: true, entries, updatedAt };
+  } catch {
+    return { ok: false, entries: {}, updatedAt: 0 };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+    }
+  }
+}
+function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries = {} } = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile) return false;
+  if (!fs4.existsSync(ftsFile)) return true;
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
+    db.exec("PRAGMA busy_timeout = 3000;");
+    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
+    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
+    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return true;
+    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return true;
+    if ((getMeta.get("sync_complete")?.v || "") !== "1") return true;
+    const rows = db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all();
+    const expectedKeys = Object.keys(entries);
+    if (rows.length !== expectedKeys.length) return true;
+    const metaCount = Number(db.prepare("SELECT COUNT(*) AS n FROM doc_meta").get()?.n) || 0;
+    if (metaCount !== expectedKeys.length) return true;
+    for (const row of rows) {
+      const entry = Object.hasOwn(entries, row.path) ? entries[row.path] : null;
+      if (!entry) return true;
+      if (row.mtime_ms !== (entry.mtimeMs || 0) || row.size !== (entry.size || 0) || row.is_private !== (entry.private ? 1 : 0) || row.is_generated !== (entry.isGenerated ? 1 : 0)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+    }
+  }
+}
+function syncFtsIndex(ftsFile, {
+  realVault = "",
+  dataDir,
+  excludedKey = "",
+  entries = {},
+  changedRawMap = null,
+  deletedPaths = [],
+  readRawByPath = null,
+  forceRebuild = false,
+  excludeAiLogs = true
+} = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
+  fs4.mkdirSync(path5.dirname(ftsFile), { recursive: true });
+  const db = new sqlite.DatabaseSync(ftsFile, { timeout: 5e3 });
+  let syncedCount = 0;
+  let skippedUnreadable = 0;
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const { reset } = ensureSchema(db, { realVault, excludedKey, excludeAiLogs, forceRebuild });
+      const existing = /* @__PURE__ */ new Map();
+      const existingMetaPaths = /* @__PURE__ */ new Set();
+      if (!reset) {
+        for (const row of db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all()) {
+          existing.set(row.path, row);
+        }
+        for (const row of db.prepare("SELECT path FROM doc_meta").all()) {
+          existingMetaPaths.add(row.path);
+        }
+      }
+      const delDoc = db.prepare("DELETE FROM docs WHERE path = ?");
+      const delDocMeta = db.prepare("DELETE FROM doc_meta WHERE path = ?");
+      const delFts = db.prepare("DELETE FROM docs_fts WHERE path = ?");
+      const delBigram = db.prepare("DELETE FROM cjk_bigrams WHERE path = ?");
+      const upsertDoc = db.prepare(
+        "INSERT OR REPLACE INTO docs (path, mtime_ms, size, is_private, is_generated) VALUES (?, ?, ?, ?, ?)"
+      );
+      const upsertDocMeta = db.prepare("INSERT OR REPLACE INTO doc_meta (path, meta_json) VALUES (?, ?)");
+      const insFts = db.prepare("INSERT INTO docs_fts (path, title, meta, body) VALUES (?, ?, ?, ?)");
+      const insBigram = db.prepare("INSERT INTO cjk_bigrams (term, path, title_tf, meta_tf, body_tf) VALUES (?, ?, ?, ?, ?)");
+      const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
+      setMeta.run("sync_complete", "0");
+      for (const rel of deletedPaths) {
+        delBigram.run(rel);
+        delFts.run(rel);
+        delDocMeta.run(rel);
+        delDoc.run(rel);
+      }
+      for (const rel of existing.keys()) {
+        if (!Object.hasOwn(entries, rel)) {
+          delBigram.run(rel);
+          delFts.run(rel);
+          delDocMeta.run(rel);
+          delDoc.run(rel);
+        }
+      }
+      for (const [rel, entry] of Object.entries(entries)) {
+        const isPriv = entry.private ? 1 : 0;
+        const isGen = entry.isGenerated ? 1 : 0;
+        const prev = existing.get(rel);
+        const docChanged = !prev || prev.mtime_ms !== entry.mtimeMs || prev.size !== entry.size || prev.is_private !== isPriv || prev.is_generated !== isGen;
+        if (docChanged || !existingMetaPaths.has(rel)) {
+          upsertDocMeta.run(rel, JSON.stringify(entry));
+        }
+        if (!docChanged) {
+          continue;
+        }
+        if (isPriv || isGen) {
+          delBigram.run(rel);
+          delFts.run(rel);
+          upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
+          syncedCount++;
+          continue;
+        }
+        let raw = changedRawMap?.get(rel);
+        if (raw == null && typeof readRawByPath === "function") {
+          try {
+            raw = readRawByPath(rel);
+          } catch {
+            raw = null;
+          }
+        }
+        if (raw == null) {
+          skippedUnreadable++;
+          continue;
+        }
+        delBigram.run(rel);
+        delFts.run(rel);
+        upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
+        if (isPrivateFrontmatter(raw)) {
+          upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, 1, isGen);
+          upsertDocMeta.run(rel, JSON.stringify({ ...entry, private: true }));
+          syncedCount++;
+          continue;
+        }
+        const titleText = [entry.name || "", ...entry.aliases || []].filter(Boolean).join(" ");
+        const metaText = [
+          entry.def || "",
+          entry.domain || "",
+          entry.category || "",
+          entry.type || "",
+          ...entry.tags || [],
+          ...(entry.headings || []).map((h) => h.title)
+        ].filter(Boolean).join(" ");
+        const bodyText = sanitizeBodyForFts(raw, { excludeAiLogs, dataDir });
+        insFts.run(rel, titleText, metaText, bodyText);
+        const tBg = extractCjkBigrams(titleText);
+        const mBg = extractCjkBigrams(metaText);
+        const bBg = extractCjkBigrams(bodyText);
+        const allBg = /* @__PURE__ */ new Set([...tBg.keys(), ...mBg.keys(), ...bBg.keys()]);
+        for (const bg of allBg) {
+          insBigram.run(bg, rel, tBg.get(bg) || 0, mBg.get(bg) || 0, bBg.get(bg) || 0);
+        }
+        syncedCount++;
+      }
+      setMeta.run("exclude_ai_logs", String(Boolean(excludeAiLogs)));
+      setMeta.run("updated_at", String(Date.now()));
+      setMeta.run("sync_complete", skippedUnreadable === 0 ? "1" : "0");
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+    return { enabled: true, engine: "sqlite-fts5", syncedCount, dirty: skippedUnreadable > 0 };
+  } finally {
+    db.close();
+  }
+}
+function parseQueryTerms(query) {
+  const clean = String(query || "").trim();
+  const phrases = [];
+  const rest = clean.replace(/"([^"]+)"/g, (_, p) => {
+    const t = p.trim();
+    if (t) phrases.push(t);
+    return " ";
+  });
+  const tokens = rest.split(/[\s,，、;；]+/).map((s) => s.trim()).filter(Boolean);
+  const all = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of [...phrases, ...tokens]) {
+    const low = item.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      all.push({ text: item, low, quoted: phrases.includes(item) });
+    }
+  }
+  return { phrases, all };
+}
+function quoteFtsTerm(term) {
+  return `"${String(term || "").replace(/"/g, '""')}"`;
+}
+function buildWindowSnippet(text, needleLow, maxLen = 96) {
+  const src = String(text || "").replace(/\s+/g, " ").trim();
+  if (!src) return "";
+  const idx = src.toLowerCase().indexOf(needleLow);
+  if (idx < 0) return src.slice(0, maxLen);
+  const start = Math.max(0, idx - 24);
+  const end = Math.min(src.length, idx + needleLow.length + 60);
+  const prefix = start > 0 ? "\u2026" : "";
+  const suffix = end < src.length ? "\u2026" : "";
+  const rawMatch = src.slice(idx, idx + needleLow.length);
+  return `${prefix}${src.slice(start, idx)}\xAB${rawMatch}\xBB${src.slice(idx + needleLow.length, end)}${suffix}`;
+}
+function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null } = {}) {
+  const sqlite = loadNodeSqlite();
+  if (!sqlite || !ftsFile || !fs4.existsSync(ftsFile)) return [];
+  const { phrases, all } = parseQueryTerms(query);
+  if (!all.length) return [];
+  const wantLimit = Math.max(1, Math.min(100, Number(limit) || 24));
+  const ftsTerms = all.filter((t) => t.text.length >= 3);
+  const shortTerms = all.filter((t) => t.text.length > 0 && t.text.length < 3);
+  const pathAllowed = typeof filterPath === "function" ? filterPath : null;
+  let db = null;
+  try {
+    try {
+      db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000;");
+    } catch {
+      try {
+        db?.close();
+      } catch {
+      }
+      db = new sqlite.DatabaseSync(ftsFile, { timeout: 3e3 });
+      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
+    }
+    if (ftsTerms.length) {
+      const sql = `
+        SELECT path,
+               snippet(docs_fts, 3, '\xAB', '\xBB', '\u2026', 14) AS snip,
+               title,
+               meta,
+               body,
+               bm25(docs_fts, 0.0, 4.0, 2.0, 1.0) AS rank
+        FROM docs_fts
+        WHERE docs_fts MATCH ?
+        ORDER BY rank
+        LIMIT ? OFFSET ?
+      `;
+      const queryFiltered = (expr) => {
+        const stmt = db.prepare(sql);
+        const batchSize2 = pathAllowed || shortTerms.length ? Math.max(wantLimit * 4, 80) : wantLimit;
+        const hits = [];
+        for (let offset = 0; offset < 2e3; offset += batchSize2) {
+          const batch = stmt.all(expr, batchSize2, offset);
+          for (const r of batch) {
+            if (pathAllowed && !pathAllowed(r.path)) continue;
+            if (shortTerms.length) {
+              const hay = `${r.title || ""}
+${r.meta || ""}
+${r.body || ""}`.toLowerCase();
+              if (!shortTerms.every((t) => hay.includes(t.low))) continue;
+            }
+            hits.push(r);
+            if (hits.length >= wantLimit) break;
+          }
+          if (hits.length >= wantLimit || batch.length < batchSize2) break;
+        }
+        return hits;
+      };
+      const andExpr = ftsTerms.map((t) => quoteFtsTerm(t.text)).join(" ");
+      let rows = queryFiltered(andExpr);
+      if (!rows.length && ftsTerms.length > 1) {
+        const orExpr = ftsTerms.map((t) => quoteFtsTerm(t.text)).join(" OR ");
+        rows = queryFiltered(orExpr);
+      }
+      return rows.slice(0, wantLimit).map((r, ftsRank) => {
+        const snip = String(r.snip || "").trim() || buildWindowSnippet(r.body || r.title || "", ftsTerms[0].low);
+        const hay = `${r.title || ""}
+${r.body || ""}`.toLowerCase();
+        const isPhrase = phrases.some((p) => hay.includes(p.toLowerCase())) || all.length === 1 && all[0].text.length >= 4 && hay.includes(all[0].low);
+        return {
+          path: r.path,
+          snippet: snip.slice(0, 140),
+          matchKind: isPhrase ? "phrase" : "fts5",
+          ftsRank,
+          bm25: Number(r.rank) || 0
+        };
+      });
+    }
+    const cjkTerm = shortTerms.find((t) => /^[\u4e00-\u9fff]{2}$/.test(t.low));
+    const primary = cjkTerm || shortTerms[0];
+    const subStmt = cjkTerm ? db.prepare(`
+          SELECT d.path, d.title, d.meta, d.body,
+                 (c.title_tf * 4.0 + c.meta_tf * 2.0 + CASE WHEN c.body_tf > 12 THEN 12 ELSE c.body_tf END) AS cjk_score
+          FROM cjk_bigrams c
+          JOIN docs_fts d ON d.path = c.path
+          WHERE c.term = ?
+          ORDER BY cjk_score DESC, d.path ASC
+          LIMIT ? OFFSET ?
+        `) : db.prepare(`
+          SELECT path, title, meta, body,
+                 ((instr(lower(title), ?) > 0) * 4.0 + (instr(lower(meta), ?) > 0) * 2.0 + (instr(lower(body), ?) > 0)) AS cjk_score
+          FROM docs_fts
+          WHERE instr(lower(body), ?) > 0 OR instr(lower(title), ?) > 0 OR instr(lower(meta), ?) > 0
+          ORDER BY cjk_score DESC, path ASC
+          LIMIT ? OFFSET ?
+        `);
+    const batchSize = pathAllowed ? Math.max(wantLimit * 4, 120) : wantLimit * 3;
+    const matched = [];
+    for (let offset = 0; offset < 4e3; offset += batchSize) {
+      const subRows = cjkTerm ? subStmt.all(cjkTerm.low, batchSize, offset) : subStmt.all(primary.low, primary.low, primary.low, primary.low, primary.low, primary.low, batchSize, offset);
+      for (const r of subRows) {
+        if (pathAllowed && !pathAllowed(r.path)) continue;
+        const hay = `${r.title || ""}
+${r.meta || ""}
+${r.body || ""}`.toLowerCase();
+        if (!shortTerms.every((t) => hay.includes(t.low))) continue;
+        matched.push({
+          path: r.path,
+          snippet: buildWindowSnippet(r.body || r.meta || r.title || "", primary.low),
+          matchKind: "substr",
+          ftsRank: matched.length
+        });
+        if (matched.length >= wantLimit) break;
+      }
+      if (matched.length >= wantLimit || subRows.length < batchSize) break;
+    }
+    return matched;
+  } catch {
+    return [];
+  } finally {
+    try {
+      db?.close();
+    } catch {
+    }
+  }
+}
+
+// src/context-core/vault-index.js
+var INDEX_VERSION = 5;
+var DEFAULT_INDEX_DIR = () => path6.join(agentDeckHomeDir(), "index");
+var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
+var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
+var MEM_CACHE = /* @__PURE__ */ new Map();
+function computeAnchorHash(text) {
+  const norm = String(text || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
+  return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
+}
+function indexFilePath(realVault, indexDir = "") {
+  const dir = indexDir ? path6.resolve(indexDir) : DEFAULT_INDEX_DIR();
+  const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
+  return { dir, file: path6.join(dir, `${key}.json`) };
+}
+function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
+  if (isPrivateFrontmatter(raw)) {
+    return {
+      path: relPath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      private: true,
+      isGenerated: false,
+      isMemoryStore: false
+    };
+  }
+  const gen = isGeneratedVaultFile(relPath, raw, generatedMatchers);
+  if (gen.isGenerated) {
+    return {
+      path: relPath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      private: false,
+      isGenerated: true,
+      isMemoryStore: gen.isMemoryStore
+    };
+  }
+  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const { fmEnd, meta } = parseFrontmatter(lines);
+  const str = (v) => Array.isArray(v) ? String(v[0] || "").trim() : String(v || "").trim();
+  const aliases = [.../* @__PURE__ */ new Set([...parseListValue(meta.aliases), ...parseListValue(meta.alias)])];
+  const tagSet = /* @__PURE__ */ new Set();
+  for (const tg of [...parseListValue(meta.tags), ...parseListValue(meta.tag)]) {
+    const clean = tg.replace(/^#/, "").trim();
+    if (clean) tagSet.add(clean);
+  }
+  const fenced = fencedLines(lines);
+  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir: generatedMatchers.dataDir }) : /* @__PURE__ */ new Set();
+  const headings = [];
+  const blocks = [];
+  const links = [];
+  let bodyChars = 0;
+  for (let i = fmEnd; i < lines.length; i++) {
+    if (aiLines.has(i)) continue;
+    const line = lines[i];
+    if (fenced.has(i)) {
+      bodyChars += line.replace(/\s+/g, "").length;
+      continue;
+    }
+    bodyChars += line.replace(/\s+/g, "").length;
+    const hm = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+    if (hm) {
+      const title = hm[2].trim();
+      if (title) headings.push({ level: hm[1].length, title, line: i + 1 });
+    }
+    const bm = BLOCK_ID_SUFFIX_RE.exec(line);
+    if (bm && !isInternalTaskBlockId(bm[1])) {
+      const cleanLine = line.replace(BLOCK_ID_SUFFIX_RE, "").trim();
+      blocks.push({ id: bm[1], line: i + 1, text: cleanLine.slice(0, 140) });
+    }
+    const masked = line.replace(/`[^`]*`/g, "").replace(/https?:\/\/\S+/gi, "");
+    for (const tm of masked.matchAll(INLINE_TAG_RE)) {
+      const tg = String(tm[1] || "").trim();
+      if (tg && !/^\d+$/.test(tg)) tagSet.add(tg);
+    }
+    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
+    const matches = [...masked.matchAll(WIKILINK_SCAN_RE)];
+    if (matches.length) {
+      const startsWithLink = /^(?:!?\[\[)/.test(strippedForPos);
+      const endsWithLink = /\]\]$/.test(strippedForPos);
+      const strong = startsWithLink || endsWithLink;
+      const isBareBullet = Boolean(LIST_RE.test(line)) && matches.length === 1 && strippedForPos === matches[0][0];
+      const standaloneNoChild = isBareBullet && subtreeEnd(lines, i) <= i + 1;
+      for (const wm of matches) {
+        const target = String(wm[1] || "").trim();
+        if (!target) continue;
+        links.push({
+          target,
+          subpath: String(wm[2] || "").trim(),
+          line: i + 1,
+          strong,
+          standaloneNoChild
+        });
+      }
+    }
+  }
+  const baseName = relPath.replace(/^.*\//, "").replace(/\.md$/i, "");
+  return {
+    path: relPath,
+    name: baseName,
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    private: false,
+    isGenerated: false,
+    isMemoryStore: false,
+    type: str(meta.type),
+    def: str(meta.def) || str(meta.description),
+    domain: str(meta.domain),
+    category: str(meta.category),
+    father: str(meta.father),
+    aliases,
+    tags: [...tagSet],
+    status: str(meta.status) || str(meta.state),
+    verified: str(meta.verified).toLowerCase() === "true" || Boolean(str(meta.verified_by)),
+    staleAfter: str(meta.stale_after) || str(meta.valid_until),
+    bodyLen: bodyChars,
+    headings,
+    blocks,
+    links
+  };
+}
+function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensitive = false } = {}) {
+  const rootReal = realVault || realPathSafe(vaultDir);
+  const found = [];
+  const walk = (absDir, relPrefix) => {
+    let entries;
+    try {
+      entries = fs5.readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (!ent.name || ent.name.startsWith(".") || ent.name === "node_modules") continue;
+      if (ent.isSymbolicLink()) continue;
+      const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
+        const nextDir = path6.join(absDir, ent.name);
+        if (!isPathContainedIn(rootReal, realPathSafe(nextDir), { caseInsensitive })) continue;
+        walk(nextDir, rel);
+      } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".md")) {
+        if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
+        const abs = path6.join(absDir, ent.name);
+        try {
+          const lst = fs5.lstatSync(abs);
+          if (lst.isSymbolicLink() || !lst.isFile()) continue;
+          if (!isPathContainedIn(rootReal, realPathSafe(abs), { caseInsensitive })) continue;
+          found.push({ rel, abs, mtimeMs: lst.mtimeMs, size: lst.size });
+        } catch {
+        }
+      }
+    }
+  };
+  walk(rootReal, "");
+  return found;
+}
+function loadVaultIndex(vault, {
+  indexDir = "",
+  persist = void 0,
+  excludedDirs = null,
+  memoryDir = "",
+  forceRebuild = false,
+  disableFts = false,
+  cacheTtlMs = 0,
+  configDir = "",
+  excludeAiLogs = void 0
+} = {}) {
+  const cleanVault = String(vault || "").trim();
+  if (!cleanVault || !fs5.existsSync(cleanVault)) {
+    throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
+  }
+  const realVault = realPathSafe(cleanVault);
+  const cfg = readPluginConfig(cleanVault, { configDir });
+  const mcpCfg = mcpSettingsOf(cleanVault, { configDir });
+  const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
+  const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
+  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path6.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
+  const paths = resolveDataPaths(cfg);
+  const generatedMatchers = buildGeneratedMatchers({
+    dataDir: paths.root,
+    retainedDataFiles: cfg.retainedDataFiles,
+    dataMigration: cfg.dataMigration,
+    sharedDir: cfg?.dream?.share?.dir,
+    memoryDir: memRel,
+    dreamPath: cfg?.dream?.path || "",
+    doneArchivePath: cfg?.doneArchivePath || ""
+  });
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  const { dir: cacheDir, file: cacheFile } = indexFilePath(realVault, indexDir);
+  const shouldPersist = persist !== void 0 ? Boolean(persist) : Boolean(indexDir) || !isTestRuntime();
+  const memKey = `${realVault}|${cacheFile}`;
+  const exclKey = JSON.stringify({
+    excluded: caseInsensitive ? excluded.map((d) => d.toLowerCase()) : excluded,
+    generatedKey: generatedMatchers.key,
+    caseInsensitive,
+    excludeAiLogs: effectiveExcludeAiLogs
+  });
+  const inMem = !forceRebuild ? MEM_CACHE.get(memKey) : null;
+  if (inMem?.builtIndex && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey && cacheTtlMs > 0 && Date.now() - inMem.builtAt < cacheTtlMs && Boolean(disableFts) === Boolean(!inMem.ftsFile)) {
+    return {
+      ...inMem.builtIndex,
+      stats: { ...inMem.builtIndex.stats, cacheHit: true, reindexedFiles: 0 }
+    };
+  }
+  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
+  const candidateFts = ftsFilePath(cacheFile);
+  let prevEntries = null;
+  let cacheHit = false;
+  if (!forceRebuild) {
+    if (inMem && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey) {
+      prevEntries = inMem.entries;
+      cacheHit = true;
+    } else if (shouldPersist) {
+      if (wantFts) {
+        const sqlMeta = loadFtsDocMeta(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs });
+        if (sqlMeta.ok) {
+          prevEntries = sqlMeta.entries;
+          cacheHit = true;
+        }
+      }
+      if (!prevEntries && fs5.existsSync(cacheFile)) {
+        try {
+          const raw = JSON.parse(fs5.readFileSync(cacheFile, "utf8"));
+          if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
+            prevEntries = raw.entries;
+            if (!wantFts) cacheHit = true;
+          }
+        } catch {
+        }
+      }
+    }
+  }
+  const files2 = walkVaultMarkdown(cleanVault, excluded, { realVault, caseInsensitive });
+  const nextEntries = {};
+  const changedRawMap = /* @__PURE__ */ new Map();
+  let reindexedFiles = 0;
+  for (const f of files2) {
+    const prev = prevEntries?.[f.rel];
+    if (prev && prev.mtimeMs === f.mtimeMs && prev.size === f.size) {
+      nextEntries[f.rel] = prev;
+      continue;
+    }
+    try {
+      const raw = readVaultFileStrict(cleanVault, f.rel, { realVault });
+      const parsed = parseNoteMetadata(raw, f.rel, f, generatedMatchers, { excludeAiLogs: effectiveExcludeAiLogs });
+      nextEntries[f.rel] = parsed;
+      if (!parsed.private && !parsed.isGenerated) changedRawMap.set(f.rel, raw);
+      reindexedFiles++;
+    } catch {
+    }
+  }
+  const deletedPaths = prevEntries ? Object.keys(prevEntries).filter((k) => !Object.hasOwn(nextEntries, k)) : [];
+  const deletedCount = deletedPaths.length;
+  MEM_CACHE.set(memKey, { version: INDEX_VERSION, excludedKey: exclKey, entries: nextEntries });
+  let ftsFile = "";
+  let ftsEngine = "json-fallback";
+  if (wantFts) {
+    try {
+      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs, entries: nextEntries });
+      if (needsFtsSync) {
+        const res = syncFtsIndex(candidateFts, {
+          realVault,
+          dataDir: paths.root,
+          excludedKey: exclKey,
+          entries: nextEntries,
+          changedRawMap,
+          deletedPaths,
+          readRawByPath: (rel) => readVaultFileStrict(cleanVault, rel, { realVault }),
+          forceRebuild,
+          excludeAiLogs: effectiveExcludeAiLogs
+        });
+        if (res.enabled) {
+          ftsFile = candidateFts;
+          ftsEngine = res.engine;
+        }
+      } else {
+        ftsFile = candidateFts;
+        ftsEngine = "sqlite-fts5";
+      }
+    } catch {
+      ftsFile = "";
+      ftsEngine = "json-fallback";
+    }
+  }
+  if (shouldPersist && ftsEngine !== "sqlite-fts5" && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs5.existsSync(cacheFile))) {
+    try {
+      fs5.mkdirSync(cacheDir, { recursive: true });
+      writeAtomicSync(cacheFile, JSON.stringify({
+        version: INDEX_VERSION,
+        vault: realVault,
+        excludedKey: exclKey,
+        excludeAiLogs: effectiveExcludeAiLogs,
+        updatedAt: Date.now(),
+        entries: nextEntries
+      }));
+    } catch {
+    }
+  }
+  const effectiveCacheFile = ftsEngine === "sqlite-fts5" && ftsFile ? ftsFile : cacheFile;
+  if (cacheHit && reindexedFiles === 0 && deletedCount === 0 && inMem?.builtIndex && inMem.ftsFile === ftsFile && inMem.ftsEngine === ftsEngine) {
+    inMem.builtAt = Date.now();
+    return {
+      ...inMem.builtIndex,
+      stats: { ...inMem.builtIndex.stats, cacheHit: true, reindexedFiles: 0 }
+    };
+  }
+  const byPath = /* @__PURE__ */ new Map();
+  const byPathLower = /* @__PURE__ */ new Map();
+  const privatePaths = /* @__PURE__ */ new Set();
+  const privateLowerNames = /* @__PURE__ */ new Set();
+  const generatedPaths = /* @__PURE__ */ new Set();
+  const generatedPathByLower = /* @__PURE__ */ new Map();
+  const generatedMemoryPaths = /* @__PURE__ */ new Set();
+  const byName = /* @__PURE__ */ new Map();
+  let privateCount = 0;
+  let generatedCount = 0;
+  const addName = (key, relPath) => {
+    const lk = String(key || "").trim().toLowerCase();
+    if (!lk) return;
+    let list = byName.get(lk);
+    if (!list) {
+      list = [];
+      byName.set(lk, list);
+    }
+    if (!list.includes(relPath)) list.push(relPath);
+  };
+  for (const [rel, entry] of Object.entries(nextEntries)) {
+    if (entry.private) {
+      privateCount++;
+      privatePaths.add(rel);
+      privatePaths.add(rel.toLowerCase());
+      privateLowerNames.add(rel.replace(/^.*\//, "").replace(/\.md$/i, "").toLowerCase());
+      continue;
+    }
+    if (entry.isGenerated) {
+      generatedCount++;
+      generatedPaths.add(rel);
+      generatedPaths.add(rel.toLowerCase());
+      generatedPathByLower.set(rel.toLowerCase(), rel);
+      if (entry.isMemoryStore) {
+        generatedMemoryPaths.add(rel);
+        generatedMemoryPaths.add(rel.toLowerCase());
+      }
+      continue;
+    }
+    byPath.set(rel, entry);
+    byPathLower.set(rel.toLowerCase(), rel);
+    addName(entry.name, rel);
+    addName(rel.slice(0, -3), rel);
+    for (const alias of entry.aliases || []) addName(alias, rel);
+  }
+  const resolveNote = (rawRef, fromPath = "") => {
+    let clean = String(rawRef || "").trim();
+    if (!clean) return { path: "", subpath: "", blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
+    if (clean.startsWith("[[") && clean.endsWith("]]")) clean = clean.slice(2, -2);
+    clean = clean.split("|")[0].trim();
+    let subpath = "";
+    const hashIdx = clean.indexOf("#");
+    if (hashIdx >= 0) {
+      subpath = clean.slice(hashIdx + 1).trim();
+      clean = clean.slice(0, hashIdx).trim();
+    }
+    clean = clean.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!clean || clean.split("/").includes("..")) {
+      return { path: "", subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
+    }
+    const withMd = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
+    if (isPathExcluded(withMd, excluded, { caseInsensitive }) || isPathExcluded(clean, excluded, { caseInsensitive })) {
+      return { path: "", subpath, blockedPrivate: true, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
+    }
+    if (privatePaths.has(withMd) || privatePaths.has(withMd.toLowerCase())) {
+      return { path: "", subpath, blockedPrivate: true, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
+    }
+    if (generatedPaths.has(withMd) || generatedPaths.has(withMd.toLowerCase())) {
+      const actualGenPath = generatedPathByLower.get(withMd.toLowerCase()) || withMd;
+      return {
+        path: "",
+        generatedPath: actualGenPath,
+        subpath,
+        blockedPrivate: false,
+        blockedGenerated: true,
+        blockedMemoryStore: generatedMemoryPaths.has(withMd) || generatedMemoryPaths.has(withMd.toLowerCase()),
+        candidates: []
+      };
+    }
+    const direct = byPathLower.get(withMd.toLowerCase());
+    if (direct) return { path: direct, subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [direct] };
+    const bare = clean.replace(/\.md$/i, "").toLowerCase();
+    const cands = byName.get(bare) || [];
+    if (!cands.length) {
+      return { path: "", subpath, blockedPrivate: privateLowerNames.has(bare), blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
+    }
+    const fromDir = fromPath ? path6.posix.dirname(fromPath) : "";
+    const sorted = [...cands].sort((a, b) => {
+      const aSame = fromDir && fromDir !== "." && a.startsWith(`${fromDir}/`) ? 0 : 1;
+      const bSame = fromDir && fromDir !== "." && b.startsWith(`${fromDir}/`) ? 0 : 1;
+      if (aSame !== bSame) return aSame - bSame;
+      const aDepth = a.split("/").length;
+      const bDepth = b.split("/").length;
+      if (aDepth !== bDepth) return aDepth - bDepth;
+      return a.length - b.length || a.localeCompare(b);
+    });
+    return { path: sorted[0], subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: sorted };
+  };
+  const backlinks = /* @__PURE__ */ new Map();
+  const sonsByFather = /* @__PURE__ */ new Map();
+  for (const entry of byPath.values()) {
+    if (entry.father) {
+      const fName = normalizeLinkName(entry.father);
+      const resolvedFather = resolveNote(fName, entry.path);
+      if (resolvedFather.path && resolvedFather.path !== entry.path) {
+        let list = sonsByFather.get(resolvedFather.path);
+        if (!list) {
+          list = [];
+          sonsByFather.set(resolvedFather.path, list);
+        }
+        if (!list.includes(entry.path)) list.push(entry.path);
+      }
+    }
+    if (entry.isGenerated) continue;
+    for (const lk of entry.links || []) {
+      const dest = resolveNote(lk.target, entry.path);
+      if (!dest.path || dest.path === entry.path) continue;
+      let list = backlinks.get(dest.path);
+      if (!list) {
+        list = [];
+        backlinks.set(dest.path, list);
+      }
+      list.push({
+        sourcePath: entry.path,
+        target: lk.target,
+        line: lk.line,
+        strong: Boolean(lk.strong),
+        standaloneNoChild: Boolean(lk.standaloneNoChild)
+      });
+    }
+  }
+  const builtIndex = {
+    vault: cleanVault,
+    dataDir: paths.root,
+    realVault,
+    cacheFile: effectiveCacheFile,
+    ftsFile,
+    excludedDirs: excluded,
+    byPath,
+    privatePaths,
+    generatedPaths,
+    generatedMemoryPaths,
+    byName,
+    resolveNote,
+    backlinks,
+    sonsByFather,
+    stats: {
+      totalFiles: files2.length,
+      indexedFiles: byPath.size,
+      reindexedFiles,
+      privateCount,
+      generatedCount,
+      cacheHit,
+      ftsEngine
+    }
+  };
+  MEM_CACHE.set(memKey, {
+    version: INDEX_VERSION,
+    excludedKey: exclKey,
+    entries: nextEntries,
+    builtIndex,
+    builtAt: Date.now(),
+    ftsFile,
+    ftsEngine
+  });
+  return builtIndex;
+}
+
+// src/context-core/shared-memory.js
+var REDACTED_SOURCE_LABEL = "redacted (private source)";
+var REDACTED_LINK_TEXT = "[\u5DF2\u8131\u654F\u79C1\u5BC6\u6765\u6E90]";
+var WIKILINK_RE = /!?\[\[([^\]|#\n]+)(?:#([^\]|\n]+))?(?:\|([^\]|\n]+))?\]\]/g;
+var MANIFEST_RE = /<!--\s*agent-deck:published:start\s*-->\s*```json\s*([\s\S]*?)\s*```\s*<!--\s*agent-deck:published:end\s*-->/;
+function maskCodeRegions(text) {
+  const masks = [];
+  const stash = (raw) => {
+    const token = `\uE000ADMSK${masks.length}\uE001`;
+    masks.push(raw);
+    return token;
+  };
+  let out = String(text || "").replace(/(^|\n)(```+|~~~+)[^\n]*\n[\s\S]*?\n\2[ \t]*(?=\n|$)/g, (m) => stash(m));
+  out = out.replace(/`[^`\n]+`/g, (m) => stash(m));
+  return {
+    masked: out,
+    restore: (s) => String(s || "").replace(/\uE000ADMSK(\d+)\uE001/g, (_, idx) => masks[Number(idx)] ?? "")
+  };
+}
+function encodeRelMdHref(relPosix) {
+  return String(relPosix || "").split("/").map((seg) => seg === "." || seg === ".." ? seg : seg.replace(/[\s()#?%]/g, (ch) => encodeURIComponent(ch))).join("/");
+}
+function slugifyHeading(heading) {
+  return String(heading || "").trim().toLowerCase().replace(/\s+/g, "-");
+}
+function resolveSharedTarget(rawTarget, sharedTargetMap) {
+  if (!sharedTargetMap || !rawTarget) return "";
+  const clean = normalizeRelPath(normalizeLinkName(rawTarget));
+  if (!clean) return "";
+  const low = clean.toLowerCase();
+  const withMd = low.endsWith(".md") ? low : `${low}.md`;
+  const noMd = low.replace(/\.md$/i, "");
+  const base = noMd.split("/").pop();
+  return sharedTargetMap.get(low) || sharedTargetMap.get(withMd) || sharedTargetMap.get(noMd) || (base ? sharedTargetMap.get(base) : "") || "";
+}
+function buildPrivateTargetChecker(vault, { excludedDirs = [], configDir = "" } = {}) {
+  const realVault = realPathSafe(vault);
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  const excl = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(vault, { configDir });
+  const privateKeys = /* @__PURE__ */ new Set();
+  const memDir = memoryDirOf(vault, { configDir });
+  const addPrivateKey = (raw) => {
+    const clean = normalizeRelPath(normalizeLinkName(raw));
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    privateKeys.add(low);
+    privateKeys.add(low.replace(/\.md$/i, ""));
+    privateKeys.add(low.endsWith(".md") ? low : `${low}.md`);
+    const base = low.replace(/\.md$/i, "").split("/").pop();
+    if (base) privateKeys.add(base);
+  };
+  const scanMemDir = (dirAbs, prefixRel) => {
+    const lst = fs6.lstatSync(dirAbs, { throwIfNoEntry: false });
+    if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return;
+    for (const name2 of fs6.readdirSync(dirAbs)) {
+      if (!isMemoryEntryFile(name2)) continue;
+      const rel = prefixRel ? `${prefixRel}/${name2}` : name2;
+      try {
+        const raw = readVaultFileStrict(vault, rel, { realVault });
+        if (isPrivateFrontmatter(raw)) {
+          addPrivateKey(rel);
+          const parsed = parseMemoryFile(raw);
+          if (parsed?.id) privateKeys.add(parsed.id.toLowerCase());
+          if (parsed?.title) addPrivateKey(parsed.title);
+        } else {
+          const parsed = parseMemoryFile(raw);
+          if (parsed?.private) {
+            addPrivateKey(rel);
+            if (parsed.id) privateKeys.add(parsed.id.toLowerCase());
+            if (parsed.title) addPrivateKey(parsed.title);
+          }
+        }
+      } catch {
+      }
+    }
+  };
+  const relMem = normalizeRelPath(path7.relative(realVault, realPathSafe(memDir)));
+  scanMemDir(memDir, relMem);
+  scanMemDir(path7.join(memDir, MEMORY_ARCHIVE_SUBDIR), relMem ? `${relMem}/${MEMORY_ARCHIVE_SUBDIR}` : MEMORY_ARCHIVE_SUBDIR);
+  let idx = null;
+  try {
+    idx = loadVaultIndex(vault, { configDir, persist: false });
+  } catch {
+    idx = null;
+  }
+  return (rawTarget) => {
+    const clean = normalizeRelPath(normalizeLinkName(rawTarget));
+    if (!clean) return false;
+    const low = clean.toLowerCase();
+    const withMd = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
+    if (isPathExcluded(clean, excl, { caseInsensitive }) || isPathExcluded(withMd, excl, { caseInsensitive })) {
+      return true;
+    }
+    if (privateKeys.has(low) || privateKeys.has(low.replace(/\.md$/i, "")) || privateKeys.has(withMd.toLowerCase())) {
+      return true;
+    }
+    if (idx) {
+      const res = idx.resolveNote(clean);
+      if (res.blockedPrivate) return true;
+      if (res.path) {
+        try {
+          const raw = readVaultFileStrict(vault, res.path, { realVault });
+          if (isPrivateFrontmatter(raw)) return true;
+        } catch {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+function rewritePortableLinks(text, { sharedTargetMap = /* @__PURE__ */ new Map(), isPrivateTarget = () => false, currentRelDir = "", portable = true } = {}) {
+  const { masked, restore } = maskCodeRegions(text);
+  const replaced = masked.replace(WIKILINK_RE, (_full, rawTarget, rawSubpath = "", rawAlias = "") => {
+    const target = String(rawTarget || "").trim();
+    const subpath = String(rawSubpath || "").trim();
+    const alias = String(rawAlias || "").trim();
+    if (!target) return _full;
+    if (isPrivateTarget(target)) {
+      return REDACTED_LINK_TEXT;
+    }
+    if (!portable) return _full;
+    const destRel = resolveSharedTarget(target, sharedTargetMap);
+    if (destRel) {
+      let rel = path7.posix.relative(currentRelDir || ".", destRel);
+      if (!rel.startsWith(".")) rel = `./${rel}`;
+      const anchor = subpath && !subpath.startsWith("^") ? `#${encodeRelMdHref(slugifyHeading(subpath))}` : "";
+      const display = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
+      return `[${display}](${encodeRelMdHref(rel)}${anchor})`;
+    }
+    return alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
+  });
+  return restore(replaced);
+}
+function sanitizeSharedSourceLine(rawSource, { sharedTargetMap = /* @__PURE__ */ new Map(), isPrivateTarget = () => false, currentRelDir = "" } = {}) {
+  const src = String(rawSource || "").trim();
+  if (!src) return { text: "", redacted: false };
+  const links = [...src.matchAll(WIKILINK_RE)];
+  for (const m of links) {
+    if (isPrivateTarget(m[1])) {
+      return { text: REDACTED_SOURCE_LABEL, redacted: true };
+    }
+  }
+  const rewritten = src.replace(WIKILINK_RE, (_full, rawTarget, rawSubpath = "", rawAlias = "") => {
+    const target = String(rawTarget || "").trim();
+    const subpath = String(rawSubpath || "").trim();
+    const alias = String(rawAlias || "").trim();
+    const destRel = resolveSharedTarget(target, sharedTargetMap);
+    if (destRel) {
+      let rel = path7.posix.relative(currentRelDir || ".", destRel);
+      if (!rel.startsWith(".")) rel = `./${rel}`;
+      const display = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
+      return `[${display}](${encodeRelMdHref(rel)})`;
+    }
+    const base = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
+    return subpath ? `${base} (${subpath})` : base;
+  });
+  return { text: rewritten, redacted: false };
+}
+function parsePublishedManifest(raw = "") {
+  const text = stripBom(String(raw || ""));
+  const m = MANIFEST_RE.exec(text);
+  if (!m) return { records: {}, audience: "" };
+  try {
+    const parsed = JSON.parse(m[1]);
+    if (parsed && typeof parsed === "object" && parsed.records && typeof parsed.records === "object") {
+      return { records: parsed.records, indexHash: parsed.index_hash || "", version: parsed.version, audience: String(parsed.audience || "") };
+    }
+  } catch {
+  }
+  return { records: {}, audience: "" };
+}
+function renderPublishedManifest(records = {}, { audience = "", indexHash = "", version = 2 } = {}) {
+  const sortedEntries = Object.entries(records).sort(([a], [b]) => a.localeCompare(b));
+  const ordered = Object.fromEntries(sortedEntries);
+  const rows = sortedEntries.map(([id, rec]) => `| \`${id}\` | ${String(rec.title || "").replace(/\|/g, "\\|")} | ${rec.file} | \`${rec.content_hash}\` | ${rec.published_at} |`);
+  return [
+    "# Agent Deck \u5171\u4EAB\u53D1\u5E03\u6E05\u5355\uFF08\u673A\u8BFB\u64A4\u56DE\u4F9D\u636E\uFF09",
+    "",
+    "> \u6B64\u6587\u4EF6\u7531 Agent Deck \u81EA\u52A8\u7EF4\u62A4\uFF0C\u7528\u4E8E\u5E42\u7B49\u66F4\u65B0\u4E0E\u6309 ID \u5DEE\u96C6\u64A4\u9500\uFF1B\u8BF7\u52FF\u624B\u52A8\u7F16\u8F91 JSON \u533A\u5757\u3002",
+    "",
+    "| ID | \u6807\u9898 | \u6587\u4EF6 | Content Hash | \u53D1\u5E03\u65F6\u95F4 |",
+    "| --- | --- | --- | --- | --- |",
+    ...rows.length ? rows : ["| (\u65E0) | \u2014 | \u2014 | \u2014 | \u2014 |"],
+    "",
+    "<!-- agent-deck:published:start -->",
+    "```json",
+    JSON.stringify({ version, ...indexHash ? { index_hash: indexHash } : {}, audience: String(audience || ""), records: ordered }, null, 2),
+    "```",
+    "<!-- agent-deck:published:end -->",
+    ""
+  ].join("\n");
+}
+function appendPublishFrontmatter(mdText, { publishedFrom = "", contentHash = "", publishedAt = "" } = {}) {
+  const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
+  const fmEnd = frontmatterEnd(lines);
+  if (fmEnd <= 1) return mdText;
+  const insert = [
+    ...publishedFrom ? [`published_from: ${publishedFrom}`] : [],
+    ...contentHash ? [`content_hash: ${contentHash}`] : [],
+    ...publishedAt ? [`published_at: ${publishedAt}`] : []
+  ];
+  const out = [...lines.slice(0, fmEnd - 1), ...insert, ...lines.slice(fmEnd - 1)];
+  return out.join("\n").replace(/\n*$/, "\n");
+}
+function hashDeterministic(text) {
+  return createHash3("sha256").update(String(text || ""), "utf8").digest("hex").slice(0, 12);
+}
+function matchesPublishedCopy(raw, id, record) {
+  if (record.file_hash) return hashDeterministic(raw) === record.file_hash;
+  if (record.source_type === "note") return hashDeterministic(raw) === record.content_hash;
+  const fields = "published_from: " + id + "\ncontent_hash: " + record.content_hash + "\npublished_at: " + record.published_at + "\n";
+  return raw.includes(fields) && hashDeterministic(raw.replace(fields, "")) === record.content_hash;
+}
+function readManifest(dir) {
+  const file = path7.join(dir, MEMORY_PUBLISHED_FILE);
+  const stat = fs6.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return { records: {} };
+  if (!stat.isFile()) throw new Error("\u5171\u4EAB\u6E05\u5355\u4E0D\u662F\u666E\u901A\u6587\u4EF6");
+  const raw = fs6.readFileSync(file, "utf8");
+  const manifest = parsePublishedManifest(raw);
+  if (![1, 2].includes(manifest.version) || raw !== renderPublishedManifest(manifest.records, manifest)) {
+    throw new Error("\u5171\u4EAB\u6E05\u5355\u5DF2\u4FEE\u6539\u6216\u65E0\u6CD5\u89E3\u6790\uFF0C\u5DF2\u505C\u6B62\u53D1\u5E03");
+  }
+  return manifest;
+}
+function loadPublishedEntries(dir) {
+  const stat = fs6.lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat?.isDirectory()) return [];
+  const entries = [];
+  for (const [id, record] of Object.entries(readManifest(dir).records)) {
+    const name2 = record.file;
+    if (record.source_type !== "memory" || !isMemoryEntryFile(name2) || /[\\/]/.test(name2)) continue;
+    if (!fs6.lstatSync(path7.join(dir, name2), { throwIfNoEntry: false })?.isFile()) continue;
+    const raw = readVaultFileStrict(dir, name2);
+    if (!matchesPublishedCopy(raw, id, record) || isPrivateFrontmatter(raw)) continue;
+    const parsed = parseMemoryFile(raw);
+    if (parsed?.id !== id || parsed.scope !== "shared" || !isMemoryCurrent(parsed)) continue;
+    entries.push({ ...parsed, name: name2.replace(/\.md$/i, ""), path: path7.join(dir, name2) });
+  }
+  return entries;
+}
+function resolveNearestReal(p) {
+  const clean = path7.resolve(p);
+  if (fs6.existsSync(clean)) return realPathSafe(clean);
+  const tail = [];
+  let cur = clean;
+  for (; ; ) {
+    const up = path7.dirname(cur);
+    if (up === cur) return clean;
+    tail.unshift(path7.basename(cur));
+    if (fs6.existsSync(up)) return path7.join(realPathSafe(up), ...tail);
+    cur = up;
+  }
+}
+function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir = "" } = {}) {
+  const realVault = realPathSafe(vault);
+  const realMemDir = resolveNearestReal(memoryDirOf(vault, { configDir }));
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  const rawOut = externalDir ? path7.resolve(externalDir) : targetDir ? path7.resolve(targetDir) : sharedMemoryDirOf(vault, { configDir });
+  const lst = fs6.lstatSync(rawOut, { throwIfNoEntry: false });
+  if (lst && (lst.isSymbolicLink() || !lst.isDirectory())) {
+    throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u666E\u901A\u6587\u4EF6\uFF1A${rawOut}`);
+  }
+  const realOut = resolveNearestReal(rawOut);
+  if (!externalDir && !isPathContainedIn(realVault, realOut, { caseInsensitive })) {
+    throw new Error(`\u5E93\u5185\u5171\u4EAB\u76EE\u5F55\u4E0D\u80FD\u8D8A\u754C\u5230 Vault \u4E4B\u5916\uFF1A${rawOut}`);
+  }
+  if (isPathContainedIn(realMemDir, realOut, { caseInsensitive }) || isPathContainedIn(realOut, realMemDir, { caseInsensitive })) {
+    throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u4E0E\u79C1\u6709\u8BB0\u5FC6\u76EE\u5F55\u91CD\u5408\u6216\u4E92\u76F8\u5D4C\u5957\uFF1A${rawOut}`);
+  }
+  if (externalDir && realOut === realVault) {
+    throw new Error(`\u5916\u90E8\u5BFC\u51FA\u76EE\u5F55\u4E0D\u80FD\u76F4\u63A5\u6307\u5411 Vault \u6839\u76EE\u5F55\uFF1A${rawOut}`);
+  }
+  return rawOut;
+}
+function sanitizeExportRelPath(relPath) {
+  return normalizeRelPath(relPath).split("/").filter((seg) => seg && seg !== "." && seg !== "..").map((seg) => guardWinReservedFilename(seg)).join("/");
+}
+function cleanUserNoteForExport(raw, linkCtx) {
+  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const fmEnd = frontmatterEnd(lines);
+  const fenced = fencedLines(lines);
+  const aiLines = aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir: linkCtx.dataDir });
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (aiLines.has(i)) continue;
+    const cleaned = cleanUserNoteLine(lines[i], { inFence: fenced.has(i) });
+    if (out.length && !cleaned.trim() && !out[out.length - 1].trim()) continue;
+    out.push(cleaned);
+  }
+  const joined = out.join("\n").trimEnd() + "\n";
+  return rewritePortableLinks(joined, linkCtx);
+}
+function sanitizeGraphLinks(list, linkCtx) {
+  const out = [];
+  for (const raw of list || []) {
+    const clean = String(raw || "").trim();
+    if (!clean) continue;
+    const m = /^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/.exec(clean);
+    if (m) {
+      if (linkCtx.isPrivateTarget(m[1])) continue;
+      if (linkCtx.portable) {
+        const dest = resolveSharedTarget(m[1], linkCtx.sharedTargetMap);
+        if (dest) {
+          let rel = path7.posix.relative(linkCtx.currentRelDir || ".", dest);
+          if (!rel.startsWith(".")) rel = `./${rel}`;
+          out.push(`[${m[3] || normalizeLinkName(m[1])}](${encodeRelMdHref(rel)})`);
+          continue;
+        }
+        out.push(m[3] || normalizeLinkName(m[1]));
+        continue;
+      }
+    }
+    out.push(clean);
+  }
+  return out;
+}
+function renderSharedIndex({ memoryItems = [], noteItems = [], audience = "" } = {}) {
+  const lines = [
+    "# Agent Deck \u5171\u4EAB\u8BB0\u5FC6\u7D22\u5F15",
+    "",
+    "> \u7531 Agent Deck \u6309\u6761\u53D1\u5E03\u751F\u6210\uFF08\u53EA\u542B `scope: shared` \u4E14\u6709\u6548\u3001\u975E\u79C1\u5BC6\u6761\u76EE\uFF1B`audience` \u4EC5\u4F5C\u53D1\u5E03\u7B5B\u9009\uFF0C\u4E0D\u662F\u8BBF\u95EE\u63A7\u5236\uFF09\u3002",
+    ...audience ? [`> \u5F53\u524D\u7B5B\u9009\u53D7\u4F17\uFF1A\`${audience}\``] : [],
+    "",
+    `## \u5171\u4EAB\u8BB0\u5FC6\uFF08${memoryItems.length} \u6761\uFF09`,
+    ""
+  ];
+  if (!memoryItems.length) {
+    lines.push("- \uFF08\u6682\u65E0\u5DF2\u53D1\u5E03\u5171\u4EAB\u8BB0\u5FC6\uFF09");
+  } else {
+    for (const item of memoryItems) {
+      const aud = item.audience?.length ? ` \xB7 \u53D7\u4F17:${item.audience.join(",")}` : "";
+      lines.push(`- [${item.title}](${encodeRelMdHref(`./${item.file}`)}) \xB7 \`${item.kind}\`${item.project ? ` \xB7 \u9879\u76EE:${item.project}` : ""}${aud}`);
+    }
+  }
+  if (noteItems.length) {
+    lines.push("", `## \u968F\u9644\u5171\u4EAB\u89C4\u8303\u4E0E\u7B14\u8BB0\uFF08${noteItems.length} \u7BC7\uFF09`, "");
+    for (const n of noteItems) {
+      lines.push(`- [${n.title}](${encodeRelMdHref(`./${n.file}`)})`);
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+function planSharedMemoryPublish(vault, {
+  targetDir = "",
+  externalDir = "",
+  audience = "",
+  extraNotePaths = [],
+  portable = true,
+  configDir = "",
+  nowIso = (/* @__PURE__ */ new Date()).toISOString()
+} = {}) {
+  const realVault = realPathSafe(vault);
+  const outDir = assertSafeOutDir(vault, { targetDir, externalDir, configDir });
+  const memDir = memoryDirOf(vault, { configDir });
+  const relMemDir = normalizeRelPath(path7.relative(realVault, realPathSafe(memDir)));
+  const excludedDirs = excludedDirsOf(vault, { configDir });
+  const caseInsensitive = isCaseInsensitiveFs(realVault);
+  const wantAudience = String(audience || "").trim().toLowerCase();
+  const prevManifest = readManifest(outDir);
+  const previous = new Map(Object.entries(prevManifest.records).map(([id, rec]) => [rec.file, { id, rec }]));
+  const conflicts = /* @__PURE__ */ new Set();
+  const writable = (rel) => {
+    if (!rel || rel.split(/[\\/]/).some((part) => !part || part === "." || part === "..")) return false;
+    const file = path7.join(outDir, rel);
+    const stat = fs6.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return true;
+    const owner = previous.get(rel);
+    if (owner && stat.isFile() && matchesPublishedCopy(readVaultFileStrict(outDir, rel), owner.id, owner.rec)) return true;
+    conflicts.add(rel);
+    return false;
+  };
+  const skipped = [];
+  const skippedPrivate = [];
+  const selectedMemories = [];
+  if (fs6.existsSync(memDir) && !fs6.lstatSync(memDir).isSymbolicLink()) {
+    for (const name2 of fs6.readdirSync(memDir).sort()) {
+      if (!isMemoryEntryFile(name2)) continue;
+      const rel = relMemDir ? `${relMemDir}/${name2}` : name2;
+      if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) {
+        skippedPrivate.push({ path: rel, reason: "excluded" });
+        continue;
+      }
+      let raw = "";
+      try {
+        raw = readVaultFileStrict(vault, rel, { realVault });
+      } catch {
+        continue;
+      }
+      const parsed = parseMemoryFile(raw);
+      if (!parsed) continue;
+      if (parsed.scope !== "shared") continue;
+      if (isPrivateFrontmatter(raw) || parsed.private) {
+        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "private" });
+        continue;
+      }
+      if (parsed.state !== "\u6709\u6548" || parsed.status === "deprecated" || parsed.status === "rejected") {
+        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "inactive" });
+        continue;
+      }
+      if (parsed.status === "proposed") {
+        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "proposed" });
+        continue;
+      }
+      if (!isMemoryCurrent(parsed, { includeStale: false, includeProposed: false })) {
+        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "stale" });
+        continue;
+      }
+      if (wantAudience && parsed.audience?.length && !parsed.audience.some((a) => a.toLowerCase() === wantAudience)) {
+        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "audience" });
+        continue;
+      }
+      if (!writable(name2)) continue;
+      selectedMemories.push({ fileName: name2, relPath: rel, entry: parsed, raw });
+    }
+  }
+  const dataDir = readPluginConfig(vault, { configDir }).dataDir;
+  const selectedNotes = [];
+  for (const rawNotePath of extraNotePaths || []) {
+    const normRel = normalizeRelPath(rawNotePath);
+    if (!normRel) continue;
+    if (isPathExcluded(normRel, excludedDirs, { caseInsensitive })) {
+      skippedPrivate.push({ path: normRel, reason: "excluded" });
+      continue;
+    }
+    let raw = "";
+    try {
+      raw = readVaultFileStrict(vault, normRel, { realVault });
+    } catch {
+      skipped.push({ id: normRel, name: normRel, reason: "unreadable" });
+      continue;
+    }
+    if (isPrivateFrontmatter(raw)) {
+      skippedPrivate.push({ path: normRel, reason: "private" });
+      continue;
+    }
+    const safeRel = sanitizeExportRelPath(normRel);
+    const destRel = `notes/${safeRel}`;
+    if (!writable(destRel)) continue;
+    selectedNotes.push({
+      id: `note:${normRel}`,
+      sourceRel: normRel,
+      destRel,
+      title: normRel.replace(/\.md$/i, "").split("/").pop(),
+      raw
+    });
+  }
+  const sharedTargetMap = /* @__PURE__ */ new Map();
+  for (const m of selectedMemories) {
+    const stem = m.fileName.replace(/\.md$/i, "");
+    const keys = [
+      m.relPath,
+      m.relPath.replace(/\.md$/i, ""),
+      m.fileName,
+      stem,
+      m.entry.id,
+      m.entry.title
+    ];
+    for (const k of keys) {
+      const clean = normalizeRelPath(k).toLowerCase();
+      if (clean && !sharedTargetMap.has(clean)) sharedTargetMap.set(clean, m.fileName);
+    }
+  }
+  const baseCounts = /* @__PURE__ */ new Map();
+  for (const n of selectedNotes) {
+    const b = n.title.toLowerCase();
+    baseCounts.set(b, (baseCounts.get(b) || 0) + 1);
+  }
+  for (const n of selectedNotes) {
+    const fullLow = n.sourceRel.toLowerCase();
+    sharedTargetMap.set(fullLow, n.destRel);
+    sharedTargetMap.set(fullLow.replace(/\.md$/i, ""), n.destRel);
+    const b = n.title.toLowerCase();
+    if (baseCounts.get(b) === 1 && !sharedTargetMap.has(b)) sharedTargetMap.set(b, n.destRel);
+  }
+  const isPrivateTarget = buildPrivateTargetChecker(vault, { excludedDirs, configDir });
+  let redactedSources = 0;
+  const filesToWrite = [];
+  const nextRecords = {};
+  const added = [];
+  const updated = [];
+  const unchanged = [];
+  const memoryIndexItems = [];
+  const noteIndexItems = [];
+  for (const m of selectedMemories) {
+    const e = m.entry;
+    const linkCtx = { sharedTargetMap, isPrivateTarget, currentRelDir: ".", portable };
+    const rewrittenSources = [];
+    for (const s of e.sources || []) {
+      const r = sanitizeSharedSourceLine(s, linkCtx);
+      if (r.redacted) redactedSources++;
+      if (r.text) rewrittenSources.push(r.text);
+    }
+    const rewrittenSourceNotes = [];
+    for (const sn of e.sourceNotes || []) {
+      const r = sanitizeSharedSourceLine(sn, linkCtx);
+      if (r.redacted) redactedSources++;
+      if (r.text) rewrittenSourceNotes.push(r.text);
+    }
+    const safe = (value) => rewritePortableLinks(value || "", linkCtx);
+    const rewrittenBody = rewritePortableLinks(e.text, linkCtx);
+    const safeTitle = rewritePortableLinks(e.title || rewrittenBody.slice(0, 48), linkCtx);
+    const baseMd = serializeMemoryFile({
+      id: e.id,
+      kind: e.kind,
+      text: rewrittenBody,
+      description: safe(e.description),
+      state: e.state,
+      status: e.status,
+      statusAt: e.statusAt,
+      date: e.date,
+      eventDate: e.eventDate,
+      sources: rewrittenSources,
+      sourceNotes: rewrittenSourceNotes,
+      concepts: sanitizeGraphLinks(e.concepts, linkCtx),
+      extends: sanitizeGraphLinks(e.extends, linkCtx),
+      projectLink: sanitizeGraphLinks(e.projectLink ? [e.projectLink] : [], linkCtx)[0] || "",
+      conflictsWith: sanitizeGraphLinks(e.conflictsWith, linkCtx),
+      supersedes: sanitizeGraphLinks(e.supersedes, linkCtx),
+      supersededBy: sanitizeGraphLinks(e.supersededBy ? [e.supersededBy] : [], linkCtx)[0] || "",
+      project: safe(e.project),
+      appliesTo: safe(e.appliesTo),
+      domain: safe(e.domain),
+      tags: e.tags.map(safe),
+      provenance: e.provenance,
+      generatedBy: safe(e.generatedBy),
+      verifiedRecords: e.verifiedRecords.map((r) => ({ ...r, by: safe(r.by) })),
+      verified: e.verified,
+      verifiedBy: safe(e.verifiedBy),
+      verifiedAt: e.verifiedAt,
+      alwaysInject: e.alwaysInject,
+      verdict: e.verdict,
+      validFrom: e.validFrom,
+      validUntil: e.validUntil,
+      staleAfter: e.staleAfter,
+      private: false,
+      scope: "shared",
+      audience: e.audience.map(safe)
+    });
+    const contentHash = hashDeterministic(baseMd);
+    const prev = prevManifest.records?.[e.id];
+    const isUnchanged = Boolean(prev && prev.content_hash === contentHash && prev.file === m.fileName);
+    const publishedAt = isUnchanged && prev.published_at ? prev.published_at : nowIso;
+    const finalMd = appendPublishFrontmatter(baseMd, {
+      publishedFrom: e.id,
+      contentHash,
+      publishedAt
+    });
+    nextRecords[e.id] = {
+      file: m.fileName,
+      file_hash: hashDeterministic(finalMd),
+      content_hash: contentHash,
+      published_at: publishedAt,
+      kind: e.kind,
+      title: safeTitle,
+      source_type: "memory"
+    };
+    memoryIndexItems.push({
+      id: e.id,
+      title: safeTitle,
+      file: m.fileName,
+      kind: e.kind,
+      project: safe(e.project),
+      audience: e.audience || []
+    });
+    const destAbs = path7.join(outDir, m.fileName);
+    const diskExists = fs6.existsSync(destAbs);
+    if (!prev) {
+      added.push({ id: e.id, file: m.fileName, title: safeTitle });
+      filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
+    } else if (!isUnchanged || !diskExists) {
+      updated.push({ id: e.id, file: m.fileName, title: safeTitle });
+      filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
+    } else {
+      unchanged.push({ id: e.id, file: m.fileName, title: safeTitle });
+    }
+  }
+  for (const n of selectedNotes) {
+    const linkCtx = {
+      sharedTargetMap,
+      isPrivateTarget,
+      currentRelDir: path7.posix.dirname(n.destRel),
+      portable
+    };
+    const finalNote = cleanUserNoteForExport(n.raw, { ...linkCtx, dataDir });
+    const contentHash = hashDeterministic(finalNote);
+    const prev = prevManifest.records?.[n.id];
+    const isUnchanged = Boolean(prev && prev.content_hash === contentHash && prev.file === n.destRel);
+    const publishedAt = isUnchanged && prev.published_at ? prev.published_at : nowIso;
+    nextRecords[n.id] = {
+      file: n.destRel,
+      content_hash: contentHash,
+      published_at: publishedAt,
+      kind: "note",
+      title: n.title,
+      source_type: "note"
+    };
+    noteIndexItems.push({ id: n.id, title: n.title, file: n.destRel });
+    const destAbs = path7.join(outDir, ...n.destRel.split("/"));
+    const diskExists = fs6.existsSync(destAbs);
+    if (!prev) {
+      added.push({ id: n.id, file: n.destRel, title: n.title });
+      filesToWrite.push({ rel: n.destRel, abs: destAbs, content: finalNote });
+    } else if (!isUnchanged || !diskExists) {
+      updated.push({ id: n.id, file: n.destRel, title: n.title });
+      filesToWrite.push({ rel: n.destRel, abs: destAbs, content: finalNote });
+    } else {
+      unchanged.push({ id: n.id, file: n.destRel, title: n.title });
+    }
+  }
+  const removed = [];
+  const filesToDelete = [];
+  const activeRelSet = new Set(Object.values(nextRecords).map((r) => r.file));
+  for (const [id, prev] of Object.entries(prevManifest.records || {})) {
+    const nextRec = nextRecords[id];
+    if (!nextRec) {
+      removed.push({ id, file: prev.file, title: prev.title || prev.file });
+      if (prev.file && !activeRelSet.has(prev.file) && writable(prev.file)) {
+        filesToDelete.push({ rel: prev.file, abs: path7.join(outDir, ...prev.file.split("/")) });
+      }
+    } else if (prev.file && prev.file !== nextRec.file && !activeRelSet.has(prev.file) && writable(prev.file)) {
+      filesToDelete.push({ rel: prev.file, abs: path7.join(outDir, ...prev.file.split("/")) });
+    }
+  }
+  const indexContent = renderSharedIndex({ memoryItems: memoryIndexItems, noteItems: noteIndexItems, audience });
+  const indexFile = path7.join(outDir, MEMORY_INDEX_FILE);
+  const indexStat = fs6.lstatSync(indexFile, { throwIfNoEntry: false });
+  if (indexStat) {
+    const raw = indexStat.isFile() ? fs6.readFileSync(indexFile, "utf8") : null;
+    if (raw !== indexContent && (!raw || hashDeterministic(raw) !== prevManifest.indexHash)) conflicts.add(MEMORY_INDEX_FILE);
+  }
+  const manifestContent = renderPublishedManifest(nextRecords, { audience, indexHash: hashDeterministic(indexContent) });
+  return {
+    outDir,
+    added,
+    updated,
+    unchanged,
+    removed,
+    skipped,
+    skippedPrivate,
+    redactedSources,
+    filesToWrite,
+    filesToDelete,
+    indexContent,
+    manifestContent,
+    conflicts: [...conflicts],
+    totalPublished: Object.keys(nextRecords).length
+  };
+}
+function publishSharedMemory(vault, opts = {}) {
+  const plan = planSharedMemoryPublish(vault, opts);
+  const outDir = plan.outDir;
+  const realVault = realPathSafe(vault);
+  const outParent = resolveNearestReal(outDir);
+  if (!opts.externalDir && !isPathContainedIn(realVault, outParent, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
+    throw new Error(`\u5171\u4EAB\u76EE\u5F55\u8D8A\u754C\uFF1A${outDir}`);
+  }
+  fs6.mkdirSync(outDir, { recursive: true });
+  const realOut = realPathSafe(outDir);
+  let written = 0;
+  let deleted = 0;
+  const writeIfChanged = (absPath, content) => {
+    const targetDir = path7.dirname(absPath);
+    fs6.mkdirSync(targetDir, { recursive: true });
+    const lst = fs6.lstatSync(absPath, { throwIfNoEntry: false });
+    if (lst?.isSymbolicLink()) throw new Error(`\u62D2\u7EDD\u8986\u76D6\u7B26\u53F7\u94FE\u63A5\uFF1A${absPath}`);
+    const prev = lst?.isFile() ? fs6.readFileSync(absPath, "utf8") : null;
+    if (prev === content) return false;
+    writeAtomicSync(absPath, content);
+    written++;
+    return true;
+  };
+  for (const f of plan.filesToWrite) {
+    writeIfChanged(f.abs, f.content);
+  }
+  for (const d of plan.filesToDelete) {
+    const lst = fs6.lstatSync(d.abs, { throwIfNoEntry: false });
+    if (!lst || lst.isSymbolicLink() || !lst.isFile()) continue;
+    if (!isPathContainedIn(realOut, realPathSafe(d.abs), { caseInsensitive: isCaseInsensitiveFs(realOut) })) continue;
+    fs6.unlinkSync(d.abs);
+    deleted++;
+  }
+  if (!plan.conflicts.includes(MEMORY_INDEX_FILE)) writeIfChanged(path7.join(outDir, MEMORY_INDEX_FILE), plan.indexContent);
+  writeIfChanged(path7.join(outDir, MEMORY_PUBLISHED_FILE), plan.manifestContent);
+  return {
+    ...plan,
+    changed: written > 0 || deleted > 0,
+    written,
+    deleted
+  };
+}
+function formatPublishPreview(plan) {
+  if (!plan) return "\u65E0\u6CD5\u751F\u6210\u53D1\u5E03\u9884\u89C8\u3002";
+  const lines = [
+    `\u53D1\u5E03\u76EE\u6807\uFF1A${plan.outDir}`,
+    `\u6458\u8981\uFF1A+\u65B0\u589E ${plan.added.length} \xB7 ~\u66F4\u65B0 ${plan.updated.length} \xB7 -\u64A4\u9500\u5220\u9664 ${plan.removed.length} \xB7 =\u672A\u53D8 ${plan.unchanged.length} \xB7 !\u8DF3\u8FC7 ${plan.skipped.length + plan.skippedPrivate.length}${plan.redactedSources ? ` \xB7 \u5DF2\u8131\u654F\u79C1\u5BC6\u6765\u6E90 ${plan.redactedSources} \u5904` : ""}`
+  ];
+  const pushList = (label, arr, fmt) => {
+    if (!arr?.length) return;
+    lines.push("", `${label}\uFF08${arr.length}\uFF09\uFF1A`);
+    for (const item of arr.slice(0, 20)) lines.push(`- ${fmt(item)}`);
+    if (arr.length > 20) lines.push(`- \u2026 \u53E6\u6709 ${arr.length - 20} \u6761`);
+  };
+  pushList("\u5DF2\u4FDD\u7559\u51B2\u7A81\u6587\u4EF6", plan.conflicts, (x) => x);
+  pushList("\u65B0\u589E", plan.added, (x) => `${x.title || x.file} \u2192 ${x.file}`);
+  pushList("\u66F4\u65B0", plan.updated, (x) => `${x.title || x.file} \u2192 ${x.file}`);
+  pushList("\u64A4\u9500\u5220\u9664", plan.removed, (x) => `${x.title || x.file}\uFF08${x.file}\uFF09`);
+  pushList("\u8DF3\u8FC7", [...plan.skipped, ...plan.skippedPrivate], (x) => `${x.name || x.path || x.id}\uFF08${x.reason}\uFF09`);
+  return lines.join("\n");
+}
+
+// src/context-core/memory-ops.js
+import fs7 from "node:fs";
+import path8 from "node:path";
 var MAX_OUTPUT = 6e3;
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 var LABEL_BY_KIND = MEMORY_KINDS;
@@ -2711,16 +4502,16 @@ function parseMemory(content) {
   return parsed;
 }
 function countArchivedMemories(vault, opts = {}) {
-  const archiveDir = path4.join(memoryDirOf(vault, opts), MEMORY_ARCHIVE_SUBDIR);
+  const archiveDir = path8.join(memoryDirOf(vault, opts), MEMORY_ARCHIVE_SUBDIR);
   try {
-    return fs4.readdirSync(archiveDir).filter((n) => n.endsWith(".md")).length;
+    return fs7.readdirSync(archiveDir).filter((n) => /\.md$/i.test(n)).length;
   } catch {
     return 0;
   }
 }
-var MEM_CACHE = /* @__PURE__ */ new Map();
+var MEM_CACHE2 = /* @__PURE__ */ new Map();
 function clearMemoryCache() {
-  MEM_CACHE.clear();
+  MEM_CACHE2.clear();
 }
 function loadMemories(vault, { includeArchived = false, scope = "all", configDir = "", bypassCache = false } = {}) {
   const normScope = String(scope || "").trim().toLowerCase() === "shared" ? "shared" : "all";
@@ -2731,24 +4522,27 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
   if (!isPathContainedIn(realVault, realDir, { caseInsensitive })) {
     return { dir, entries: [] };
   }
-  const relDir = normalizeRelPath(path4.relative(realVault, realDir));
+  const relDir = normalizeRelPath(path8.relative(realVault, realDir));
+  const excluded = excludedDirsOf(vault, { configDir });
+  if (isPathExcluded(relDir, excluded, { caseInsensitive })) return { dir, entries: [] };
+  if (normScope === "shared") return { dir, entries: projectMemoryRevisions(loadPublishedEntries(dir)) };
   let names = [];
   try {
-    const dirLst = fs4.lstatSync(dir);
+    const dirLst = fs7.lstatSync(dir);
     if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) return { dir, entries: [] };
-    names = fs4.readdirSync(dir).filter((n) => n.endsWith(".md") && !isReservedMemoryFile(n));
+    names = fs7.readdirSync(dir).filter(isMemoryEntryFile);
   } catch {
     return { dir, entries: [] };
   }
   const cacheKey = `${realVault}|${realDir}|${normScope}|${normScope === "shared" ? 0 : includeArchived ? 1 : 0}`;
-  const prevCache = !bypassCache ? MEM_CACHE.get(cacheKey)?.files : null;
+  const prevCache = !bypassCache ? MEM_CACHE2.get(cacheKey)?.files : null;
   const nextFiles = /* @__PURE__ */ new Map();
   const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
     const out = [];
     for (const name2 of [...fileNames].sort()) {
-      const abs = path4.join(folderAbs, name2);
+      const abs = path8.join(folderAbs, name2);
       try {
-        const lst = fs4.lstatSync(abs);
+        const lst = fs7.lstatSync(abs);
         if (lst.isSymbolicLink() || !lst.isFile()) continue;
         const cached = prevCache?.get(abs);
         if (cached && cached.mtimeMs === lst.mtimeMs && cached.size === lst.size) {
@@ -2762,7 +4556,7 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
         if (!isPrivateFrontmatter(raw)) {
           const parsed = parseMemory(raw);
           if (parsed && !parsed.private) {
-            entry = archived ? { ...parsed, name: name2.replace(/\.md$/, ""), path: abs, archived: true } : { ...parsed, name: name2.replace(/\.md$/, ""), path: abs };
+            entry = archived ? { ...parsed, name: name2.replace(/\.md$/i, ""), path: abs, archived: true } : { ...parsed, name: name2.replace(/\.md$/i, ""), path: abs };
           }
         }
         nextFiles.set(abs, { mtimeMs: lst.mtimeMs, size: lst.size, entry });
@@ -2774,12 +4568,12 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
   };
   const entries = loadFolder(dir, relDir, false, names);
   if (includeArchived && normScope !== "shared") {
-    const archiveDir = path4.join(dir, MEMORY_ARCHIVE_SUBDIR);
+    const archiveDir = path8.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {
-      const archLst = fs4.lstatSync(archiveDir);
+      const archLst = fs7.lstatSync(archiveDir);
       if (!archLst.isSymbolicLink() && archLst.isDirectory() && isPathContainedIn(realDir, realPathSafe(archiveDir), { caseInsensitive })) {
-        archNames = fs4.readdirSync(archiveDir).filter((n) => n.endsWith(".md"));
+        archNames = fs7.readdirSync(archiveDir).filter((n) => /\.md$/i.test(n));
       }
     } catch {
       archNames = [];
@@ -2789,8 +4583,8 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
       entries.push(...loadFolder(archiveDir, archRel, true, archNames));
     }
   }
-  if (MEM_CACHE.size >= 32 && !MEM_CACHE.has(cacheKey)) MEM_CACHE.clear();
-  MEM_CACHE.set(cacheKey, { files: nextFiles });
+  if (MEM_CACHE2.size >= 32 && !MEM_CACHE2.has(cacheKey)) MEM_CACHE2.clear();
+  MEM_CACHE2.set(cacheKey, { files: nextFiles });
   return { dir, entries: projectMemoryRevisions(entries) };
 }
 var visibleMemories = (entries, opts) => entries.filter((e) => isMemoryVisible(e, opts));
@@ -3000,7 +4794,7 @@ function notePathOf(vault, target) {
     try {
       const raw = readVaultFileStrict(vault, candidate, { realVault });
       if (isPrivateFrontmatter(raw)) return "";
-      return path4.join(realVault, ...candidate.split("/").filter(Boolean));
+      return path8.join(realVault, ...candidate.split("/").filter(Boolean));
     } catch {
     }
   }
@@ -3170,27 +4964,27 @@ function findMemory(entries, dir, ref, { includeProposed = false } = {}) {
   if (/^m-[a-f0-9]+$/i.test(raw)) return entries.find((e) => e.id === raw) || null;
   const want = raw.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().replace(/\.md$/i, "");
   if (!want || want.split("/").includes("..")) return null;
-  const dirNorm = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const caseInsensitive = isCaseInsensitiveFs(dir);
+  const key = (s) => caseInsensitive ? s.toLowerCase() : s;
+  const dirNorm = key(String(dir || "").replace(/\\/g, "/").replace(/\/+$/, ""));
   let relWant = want;
   const segs = want.split("/").filter(Boolean);
   for (let i = segs.length - 1; i >= 1; i--) {
-    const prefix = segs.slice(0, i).join("/");
+    const prefix = key(segs.slice(0, i).join("/"));
     if (dirNorm.endsWith(`/${prefix}`) || dirNorm === prefix) {
       relWant = segs.slice(i).join("/");
       break;
     }
   }
-  const abs = path4.resolve(dir, `${relWant}.md`);
-  const absArchive = path4.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path4.basename(relWant)}.md`);
-  const insideMain = abs === path4.resolve(dir, path4.basename(abs));
-  const insideArchive = abs === absArchive;
+  const abs = path8.resolve(dir, `${relWant}.md`);
+  const absArchive = path8.resolve(dir, MEMORY_ARCHIVE_SUBDIR, `${path8.basename(relWant)}.md`);
+  const insideMain = abs === path8.resolve(dir, path8.basename(abs));
+  const insideArchive = key(abs) === key(absArchive);
   if (!insideMain && !insideArchive) return null;
-  const caseInsensitive = isCaseInsensitiveFs(dir);
-  const samePath = (a, b) => caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
-  const exact = entries.find((e) => samePath(path4.resolve(e.path), abs));
+  const exact = entries.find((e) => key(path8.resolve(e.path).replace(/\.md$/i, ".md")) === key(abs));
   if (exact) return exact;
   if (relWant.includes("/")) return null;
-  return entries.find((e) => samePath(e.name, path4.basename(relWant))) || null;
+  return entries.find((e) => key(e.name) === key(path8.basename(relWant))) || null;
 }
 var formatEntry = (entry, why = [], extra = {}) => {
   const tLevel = entry.trust || deriveTrustLevel(entry);
@@ -3316,7 +5110,7 @@ function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}) {
   const existsInVault = vault ? (target) => {
     const clean = String(target || "").replace(/\\/g, "/").replace(/^\/+/, "");
     if (!clean || clean.includes("..")) return false;
-    return fs4.existsSync(path4.join(vault, `${clean}.md`)) || fs4.existsSync(path4.join(vault, clean));
+    return fs7.existsSync(path8.join(vault, `${clean}.md`)) || fs7.existsSync(path8.join(vault, clean));
   } : null;
   let verified = 0, unanchoredVault = 0, externalImport = 0, staleCount = 0, proposedCount = 0;
   for (const e of entries) {
@@ -3357,10 +5151,10 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   const id = memoryIdOf(clean);
   const existing = entries.find((e) => e.id === id);
   if (existing) return { created: false, duplicate: true, rejected: existing.state === "\u5DF2\u62D2\u7EDD", entry: existing };
-  fs4.mkdirSync(dir, { recursive: true });
+  fs7.mkdirSync(dir, { recursive: true });
   const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const nameBase = shortTitle ? String(shortTitle).replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24).replace(/[，。、；：！？,.;:!?（(【「《\s]+$/u, "") || "\u8BB0\u5FC6" : deriveShortMemoryTitle(clean, 22);
-  const taken = new Set(fs4.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)));
+  const taken = new Set(fs7.readdirSync(dir).filter((n) => /\.md$/i.test(n)).map((n) => n.slice(0, -3)));
   const cleanDesc = String(description || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 160);
   const cleanDomain = String(domain || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 40);
   const cleanProj = String(project || "").replace(/[\r\n<>]+/g, " ").trim().slice(0, 60);
@@ -3400,9 +5194,9 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   let name2 = "";
   for (const cand of candidates) {
     if (taken.has(cand)) continue;
-    const tryPath = path4.join(dir, `${cand}.md`);
+    const tryPath = path8.join(dir, `${cand}.md`);
     try {
-      fs4.writeFileSync(tryPath, md, { encoding: "utf8", flag: "wx" });
+      fs7.writeFileSync(tryPath, md, { encoding: "utf8", flag: "wx" });
       filePath = tryPath;
       name2 = cand;
       break;
@@ -3413,10 +5207,10 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
   }
   if (!filePath) throw new Error(`\u8BB0\u5FC6\u6587\u4EF6\u540D\u5DF2\u7528\u5C3D\uFF08${nameBase}\uFF09`);
   try {
-    const logPath = path4.join(dir, MEMORY_LOG_FILE);
+    const logPath = path8.join(dir, MEMORY_LOG_FILE);
     let prevLog = "";
     try {
-      prevLog = fs4.readFileSync(logPath, "utf8");
+      prevLog = fs7.readFileSync(logPath, "utf8");
     } catch {
     }
     const nextLog = appendMemoryLogContent(prevLog, {
@@ -3433,973 +5227,8 @@ function proposeMemory(vault, { text, kind = "fact", shortTitle = "", descriptio
 }
 
 // src/context-core/vault-ops.js
-import path8 from "node:path";
-import { createHash as createHash3 } from "node:crypto";
-
-// src/context-core/vault-index.js
-import fs6 from "node:fs";
-import path7 from "node:path";
-import { createHash as createHash2 } from "node:crypto";
-
-// src/context-core/fts-index.js
-import fs5 from "node:fs";
-import path6 from "node:path";
-
-// src/sqlite.js
-import { createRequire } from "node:module";
-import path5 from "node:path";
-import { pathToFileURL } from "node:url";
-var cachedNodeSqlite = void 0;
-function withoutSqliteWarning(fn) {
-  const orig = process.emitWarning;
-  process.emitWarning = function filteredWarning(warning, ...rest) {
-    const msg = typeof warning === "string" ? warning : warning?.message || "";
-    if (msg.includes("SQLite is an experimental feature")) return;
-    return orig.call(this, warning, ...rest);
-  };
-  try {
-    return fn();
-  } finally {
-    process.emitWarning = orig;
-  }
-}
-function loadNodeSqlite() {
-  if (cachedNodeSqlite !== void 0) return cachedNodeSqlite;
-  const modId = "node:sqlite";
-  const loaders = [];
-  if (typeof module !== "undefined" && typeof module.require === "function") {
-    loaders.push(() => module.require.bind(module));
-  }
-  loaders.push(() => createRequire(pathToFileURL(path5.join(process.cwd(), "_")).href));
-  for (const makeReq of loaders) {
-    try {
-      const mod = withoutSqliteWarning(() => makeReq()(modId));
-      if (mod && typeof mod.DatabaseSync === "function") {
-        cachedNodeSqlite = mod;
-        return cachedNodeSqlite;
-      }
-    } catch {
-    }
-  }
-  cachedNodeSqlite = null;
-  return cachedNodeSqlite;
-}
-
-// src/context-core/fts-index.js
-var FTS_SCHEMA_VERSION = 4;
-var MAX_BODY_CHARS = 48e3;
-function extractCjkBigrams(text) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const run2 of String(text || "").match(/[\u4e00-\u9fff]{2,}/g) || []) {
-    const chars = [...run2];
-    for (let i = 1; i < chars.length; i++) {
-      const bg = chars[i - 1] + chars[i];
-      counts.set(bg, (counts.get(bg) || 0) + 1);
-    }
-  }
-  return counts;
-}
-function ftsFilePath(cacheFile) {
-  const s = String(cacheFile || "");
-  if (!s) return "";
-  return s.endsWith(".json") ? `${s.slice(0, -5)}.fts.sqlite` : `${s}.fts.sqlite`;
-}
-function sanitizeBodyForFts(raw, { excludeAiLogs = true } = {}) {
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
-  const fmEnd = frontmatterEnd(lines);
-  const fenced = fencedLines(lines);
-  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : /* @__PURE__ */ new Set();
-  const kept = [];
-  let total = 0;
-  for (let i = fmEnd; i < lines.length; i++) {
-    if (aiLines.has(i)) continue;
-    const clean = cleanUserNoteLine(lines[i], { inFence: fenced.has(i) }).trimEnd();
-    if (!clean && !kept.length) continue;
-    kept.push(clean);
-    total += clean.length + 1;
-    if (total >= MAX_BODY_CHARS) break;
-  }
-  return kept.join("\n").slice(0, MAX_BODY_CHARS).trim();
-}
-function createTables(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS docs (
-      path TEXT PRIMARY KEY,
-      mtime_ms REAL NOT NULL,
-      size INTEGER NOT NULL,
-      is_private INTEGER NOT NULL,
-      is_generated INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS doc_meta (
-      path TEXT PRIMARY KEY,
-      meta_json TEXT NOT NULL
-    );
-    CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
-      path UNINDEXED,
-      title,
-      meta,
-      body,
-      tokenize='trigram'
-    );
-    CREATE TABLE IF NOT EXISTS cjk_bigrams (
-      term TEXT NOT NULL,
-      path TEXT NOT NULL,
-      title_tf INTEGER NOT NULL DEFAULT 0,
-      meta_tf INTEGER NOT NULL DEFAULT 0,
-      body_tf INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (term, path)
-    ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS idx_cjk_bigrams_path ON cjk_bigrams(path);
-  `);
-}
-function ensureSchema(db, { realVault, excludedKey, excludeAiLogs = true, forceRebuild = false }) {
-  createTables(db);
-  const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
-  const curVer = getMeta.get("schema_version")?.v || "";
-  const curExcl = getMeta.get("excluded_key")?.v || "";
-  const curExcludeAi = getMeta.get("exclude_ai_logs")?.v || "";
-  const wantExcludeAi = String(Boolean(excludeAiLogs));
-  const reset = forceRebuild || curVer !== String(FTS_SCHEMA_VERSION) || curExcl !== excludedKey || curExcludeAi !== wantExcludeAi;
-  if (reset) {
-    db.exec("DROP TABLE IF EXISTS doc_meta; DROP TABLE IF EXISTS cjk_bigrams; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs;");
-    createTables(db);
-    const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
-    setMeta.run("schema_version", String(FTS_SCHEMA_VERSION));
-    setMeta.run("excluded_key", excludedKey);
-    setMeta.run("exclude_ai_logs", wantExcludeAi);
-    setMeta.run("vault", realVault);
-    setMeta.run("sync_complete", "0");
-  }
-  return { reset };
-}
-function loadFtsDocMeta(ftsFile, { excludedKey = "", excludeAiLogs = true } = {}) {
-  const sqlite = loadNodeSqlite();
-  if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return { ok: false, entries: {}, updatedAt: 0 };
-  let db = null;
-  try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
-    db.exec("PRAGMA busy_timeout = 3000;");
-    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
-    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return { ok: false, entries: {}, updatedAt: 0 };
-    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return { ok: false, entries: {}, updatedAt: 0 };
-    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return { ok: false, entries: {}, updatedAt: 0 };
-    if ((getMeta.get("sync_complete")?.v || "") !== "1") return { ok: false, entries: {}, updatedAt: 0 };
-    const rows = db.prepare("SELECT path, meta_json FROM doc_meta").all();
-    const entries = {};
-    for (const row of rows) {
-      try {
-        entries[row.path] = JSON.parse(row.meta_json);
-      } catch {
-        return { ok: false, entries: {}, updatedAt: 0 };
-      }
-    }
-    const updatedAt = Number(getMeta.get("updated_at")?.v) || 0;
-    return { ok: true, entries, updatedAt };
-  } catch {
-    return { ok: false, entries: {}, updatedAt: 0 };
-  } finally {
-    try {
-      db?.close();
-    } catch {
-    }
-  }
-}
-function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, entries = {} } = {}) {
-  const sqlite = loadNodeSqlite();
-  if (!sqlite || !ftsFile) return false;
-  if (!fs5.existsSync(ftsFile)) return true;
-  let db = null;
-  try {
-    db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
-    db.exec("PRAGMA busy_timeout = 3000;");
-    const getMeta = db.prepare("SELECT v FROM meta WHERE k = ?");
-    if ((getMeta.get("schema_version")?.v || "") !== String(FTS_SCHEMA_VERSION)) return true;
-    if ((getMeta.get("excluded_key")?.v || "") !== excludedKey) return true;
-    if ((getMeta.get("exclude_ai_logs")?.v || "") !== String(Boolean(excludeAiLogs))) return true;
-    if ((getMeta.get("sync_complete")?.v || "") !== "1") return true;
-    const rows = db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all();
-    const expectedKeys = Object.keys(entries);
-    if (rows.length !== expectedKeys.length) return true;
-    const metaCount = Number(db.prepare("SELECT COUNT(*) AS n FROM doc_meta").get()?.n) || 0;
-    if (metaCount !== expectedKeys.length) return true;
-    for (const row of rows) {
-      const entry = Object.hasOwn(entries, row.path) ? entries[row.path] : null;
-      if (!entry) return true;
-      if (row.mtime_ms !== (entry.mtimeMs || 0) || row.size !== (entry.size || 0) || row.is_private !== (entry.private ? 1 : 0) || row.is_generated !== (entry.isGenerated ? 1 : 0)) {
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return true;
-  } finally {
-    try {
-      db?.close();
-    } catch {
-    }
-  }
-}
-function syncFtsIndex(ftsFile, {
-  realVault = "",
-  excludedKey = "",
-  entries = {},
-  changedRawMap = null,
-  deletedPaths = [],
-  readRawByPath = null,
-  forceRebuild = false,
-  excludeAiLogs = true
-} = {}) {
-  const sqlite = loadNodeSqlite();
-  if (!sqlite || !ftsFile) return { enabled: false, engine: "json-fallback", syncedCount: 0, dirty: false };
-  fs5.mkdirSync(path6.dirname(ftsFile), { recursive: true });
-  const db = new sqlite.DatabaseSync(ftsFile, { timeout: 5e3 });
-  let syncedCount = 0;
-  let skippedUnreadable = 0;
-  try {
-    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const { reset } = ensureSchema(db, { realVault, excludedKey, excludeAiLogs, forceRebuild });
-      const existing = /* @__PURE__ */ new Map();
-      const existingMetaPaths = /* @__PURE__ */ new Set();
-      if (!reset) {
-        for (const row of db.prepare("SELECT path, mtime_ms, size, is_private, is_generated FROM docs").all()) {
-          existing.set(row.path, row);
-        }
-        for (const row of db.prepare("SELECT path FROM doc_meta").all()) {
-          existingMetaPaths.add(row.path);
-        }
-      }
-      const delDoc = db.prepare("DELETE FROM docs WHERE path = ?");
-      const delDocMeta = db.prepare("DELETE FROM doc_meta WHERE path = ?");
-      const delFts = db.prepare("DELETE FROM docs_fts WHERE path = ?");
-      const delBigram = db.prepare("DELETE FROM cjk_bigrams WHERE path = ?");
-      const upsertDoc = db.prepare(
-        "INSERT OR REPLACE INTO docs (path, mtime_ms, size, is_private, is_generated) VALUES (?, ?, ?, ?, ?)"
-      );
-      const upsertDocMeta = db.prepare("INSERT OR REPLACE INTO doc_meta (path, meta_json) VALUES (?, ?)");
-      const insFts = db.prepare("INSERT INTO docs_fts (path, title, meta, body) VALUES (?, ?, ?, ?)");
-      const insBigram = db.prepare("INSERT INTO cjk_bigrams (term, path, title_tf, meta_tf, body_tf) VALUES (?, ?, ?, ?, ?)");
-      const setMeta = db.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)");
-      setMeta.run("sync_complete", "0");
-      for (const rel of deletedPaths) {
-        delBigram.run(rel);
-        delFts.run(rel);
-        delDocMeta.run(rel);
-        delDoc.run(rel);
-      }
-      for (const rel of existing.keys()) {
-        if (!Object.hasOwn(entries, rel)) {
-          delBigram.run(rel);
-          delFts.run(rel);
-          delDocMeta.run(rel);
-          delDoc.run(rel);
-        }
-      }
-      for (const [rel, entry] of Object.entries(entries)) {
-        const isPriv = entry.private ? 1 : 0;
-        const isGen = entry.isGenerated ? 1 : 0;
-        const prev = existing.get(rel);
-        const docChanged = !prev || prev.mtime_ms !== entry.mtimeMs || prev.size !== entry.size || prev.is_private !== isPriv || prev.is_generated !== isGen;
-        if (docChanged || !existingMetaPaths.has(rel)) {
-          upsertDocMeta.run(rel, JSON.stringify(entry));
-        }
-        if (!docChanged) {
-          continue;
-        }
-        if (isPriv || isGen) {
-          delBigram.run(rel);
-          delFts.run(rel);
-          upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
-          syncedCount++;
-          continue;
-        }
-        let raw = changedRawMap?.get(rel);
-        if (raw == null && typeof readRawByPath === "function") {
-          try {
-            raw = readRawByPath(rel);
-          } catch {
-            raw = null;
-          }
-        }
-        if (raw == null) {
-          skippedUnreadable++;
-          continue;
-        }
-        delBigram.run(rel);
-        delFts.run(rel);
-        upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, isPriv, isGen);
-        if (isPrivateFrontmatter(raw)) {
-          upsertDoc.run(rel, entry.mtimeMs || 0, entry.size || 0, 1, isGen);
-          upsertDocMeta.run(rel, JSON.stringify({ ...entry, private: true }));
-          syncedCount++;
-          continue;
-        }
-        const titleText = [entry.name || "", ...entry.aliases || []].filter(Boolean).join(" ");
-        const metaText = [
-          entry.def || "",
-          entry.domain || "",
-          entry.category || "",
-          entry.type || "",
-          ...entry.tags || [],
-          ...(entry.headings || []).map((h) => h.title)
-        ].filter(Boolean).join(" ");
-        const bodyText = sanitizeBodyForFts(raw, { excludeAiLogs });
-        insFts.run(rel, titleText, metaText, bodyText);
-        const tBg = extractCjkBigrams(titleText);
-        const mBg = extractCjkBigrams(metaText);
-        const bBg = extractCjkBigrams(bodyText);
-        const allBg = /* @__PURE__ */ new Set([...tBg.keys(), ...mBg.keys(), ...bBg.keys()]);
-        for (const bg of allBg) {
-          insBigram.run(bg, rel, tBg.get(bg) || 0, mBg.get(bg) || 0, bBg.get(bg) || 0);
-        }
-        syncedCount++;
-      }
-      setMeta.run("exclude_ai_logs", String(Boolean(excludeAiLogs)));
-      setMeta.run("updated_at", String(Date.now()));
-      setMeta.run("sync_complete", skippedUnreadable === 0 ? "1" : "0");
-      db.exec("COMMIT");
-    } catch (err) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-      }
-      throw err;
-    }
-    return { enabled: true, engine: "sqlite-fts5", syncedCount, dirty: skippedUnreadable > 0 };
-  } finally {
-    db.close();
-  }
-}
-function parseQueryTerms(query) {
-  const clean = String(query || "").trim();
-  const phrases = [];
-  const rest = clean.replace(/"([^"]+)"/g, (_, p) => {
-    const t = p.trim();
-    if (t) phrases.push(t);
-    return " ";
-  });
-  const tokens = rest.split(/[\s,，、;；]+/).map((s) => s.trim()).filter(Boolean);
-  const all = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of [...phrases, ...tokens]) {
-    const low = item.toLowerCase();
-    if (!seen.has(low)) {
-      seen.add(low);
-      all.push({ text: item, low, quoted: phrases.includes(item) });
-    }
-  }
-  return { phrases, all };
-}
-function quoteFtsTerm(term) {
-  return `"${String(term || "").replace(/"/g, '""')}"`;
-}
-function buildWindowSnippet(text, needleLow, maxLen = 96) {
-  const src = String(text || "").replace(/\s+/g, " ").trim();
-  if (!src) return "";
-  const idx = src.toLowerCase().indexOf(needleLow);
-  if (idx < 0) return src.slice(0, maxLen);
-  const start = Math.max(0, idx - 24);
-  const end = Math.min(src.length, idx + needleLow.length + 60);
-  const prefix = start > 0 ? "\u2026" : "";
-  const suffix = end < src.length ? "\u2026" : "";
-  const rawMatch = src.slice(idx, idx + needleLow.length);
-  return `${prefix}${src.slice(start, idx)}\xAB${rawMatch}\xBB${src.slice(idx + needleLow.length, end)}${suffix}`;
-}
-function searchFtsIndex(ftsFile, query, { limit = 24, filterPath = null } = {}) {
-  const sqlite = loadNodeSqlite();
-  if (!sqlite || !ftsFile || !fs5.existsSync(ftsFile)) return [];
-  const { phrases, all } = parseQueryTerms(query);
-  if (!all.length) return [];
-  const wantLimit = Math.max(1, Math.min(100, Number(limit) || 24));
-  const ftsTerms = all.filter((t) => t.text.length >= 3);
-  const shortTerms = all.filter((t) => t.text.length > 0 && t.text.length < 3);
-  const pathAllowed = typeof filterPath === "function" ? filterPath : null;
-  let db = null;
-  try {
-    try {
-      db = new sqlite.DatabaseSync(ftsFile, { readOnly: true, timeout: 3e3 });
-      db.exec("PRAGMA busy_timeout = 3000;");
-    } catch {
-      try {
-        db?.close();
-      } catch {
-      }
-      db = new sqlite.DatabaseSync(ftsFile, { timeout: 3e3 });
-      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
-    }
-    if (ftsTerms.length) {
-      const sql = `
-        SELECT path,
-               snippet(docs_fts, 3, '\xAB', '\xBB', '\u2026', 14) AS snip,
-               title,
-               meta,
-               body,
-               bm25(docs_fts, 0.0, 4.0, 2.0, 1.0) AS rank
-        FROM docs_fts
-        WHERE docs_fts MATCH ?
-        ORDER BY rank
-        LIMIT ? OFFSET ?
-      `;
-      const queryFiltered = (expr) => {
-        const stmt = db.prepare(sql);
-        const batchSize2 = pathAllowed || shortTerms.length ? Math.max(wantLimit * 4, 80) : wantLimit;
-        const hits = [];
-        for (let offset = 0; offset < 2e3; offset += batchSize2) {
-          const batch = stmt.all(expr, batchSize2, offset);
-          for (const r of batch) {
-            if (pathAllowed && !pathAllowed(r.path)) continue;
-            if (shortTerms.length) {
-              const hay = `${r.title || ""}
-${r.meta || ""}
-${r.body || ""}`.toLowerCase();
-              if (!shortTerms.every((t) => hay.includes(t.low))) continue;
-            }
-            hits.push(r);
-            if (hits.length >= wantLimit) break;
-          }
-          if (hits.length >= wantLimit || batch.length < batchSize2) break;
-        }
-        return hits;
-      };
-      const andExpr = ftsTerms.map((t) => quoteFtsTerm(t.text)).join(" ");
-      let rows = queryFiltered(andExpr);
-      if (!rows.length && ftsTerms.length > 1) {
-        const orExpr = ftsTerms.map((t) => quoteFtsTerm(t.text)).join(" OR ");
-        rows = queryFiltered(orExpr);
-      }
-      return rows.slice(0, wantLimit).map((r, ftsRank) => {
-        const snip = String(r.snip || "").trim() || buildWindowSnippet(r.body || r.title || "", ftsTerms[0].low);
-        const hay = `${r.title || ""}
-${r.body || ""}`.toLowerCase();
-        const isPhrase = phrases.some((p) => hay.includes(p.toLowerCase())) || all.length === 1 && all[0].text.length >= 4 && hay.includes(all[0].low);
-        return {
-          path: r.path,
-          snippet: snip.slice(0, 140),
-          matchKind: isPhrase ? "phrase" : "fts5",
-          ftsRank,
-          bm25: Number(r.rank) || 0
-        };
-      });
-    }
-    const cjkTerm = shortTerms.find((t) => /^[\u4e00-\u9fff]{2}$/.test(t.low));
-    const primary = cjkTerm || shortTerms[0];
-    const subStmt = cjkTerm ? db.prepare(`
-          SELECT d.path, d.title, d.meta, d.body,
-                 (c.title_tf * 4.0 + c.meta_tf * 2.0 + CASE WHEN c.body_tf > 12 THEN 12 ELSE c.body_tf END) AS cjk_score
-          FROM cjk_bigrams c
-          JOIN docs_fts d ON d.path = c.path
-          WHERE c.term = ?
-          ORDER BY cjk_score DESC, d.path ASC
-          LIMIT ? OFFSET ?
-        `) : db.prepare(`
-          SELECT path, title, meta, body,
-                 ((instr(lower(title), ?) > 0) * 4.0 + (instr(lower(meta), ?) > 0) * 2.0 + (instr(lower(body), ?) > 0)) AS cjk_score
-          FROM docs_fts
-          WHERE instr(lower(body), ?) > 0 OR instr(lower(title), ?) > 0 OR instr(lower(meta), ?) > 0
-          ORDER BY cjk_score DESC, path ASC
-          LIMIT ? OFFSET ?
-        `);
-    const batchSize = pathAllowed ? Math.max(wantLimit * 4, 120) : wantLimit * 3;
-    const matched = [];
-    for (let offset = 0; offset < 4e3; offset += batchSize) {
-      const subRows = cjkTerm ? subStmt.all(cjkTerm.low, batchSize, offset) : subStmt.all(primary.low, primary.low, primary.low, primary.low, primary.low, primary.low, batchSize, offset);
-      for (const r of subRows) {
-        if (pathAllowed && !pathAllowed(r.path)) continue;
-        const hay = `${r.title || ""}
-${r.meta || ""}
-${r.body || ""}`.toLowerCase();
-        if (!shortTerms.every((t) => hay.includes(t.low))) continue;
-        matched.push({
-          path: r.path,
-          snippet: buildWindowSnippet(r.body || r.meta || r.title || "", primary.low),
-          matchKind: "substr",
-          ftsRank: matched.length
-        });
-        if (matched.length >= wantLimit) break;
-      }
-      if (matched.length >= wantLimit || subRows.length < batchSize) break;
-    }
-    return matched;
-  } catch {
-    return [];
-  } finally {
-    try {
-      db?.close();
-    } catch {
-    }
-  }
-}
-
-// src/context-core/vault-index.js
-var INDEX_VERSION = 2;
-var DEFAULT_INDEX_DIR = () => path7.join(agentDeckHomeDir(), "index");
-var INLINE_TAG_RE = /(?:^|[\s(（[【])#([\p{L}\p{N}_/-]{1,48})/gu;
-var WIKILINK_SCAN_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
-var MEM_CACHE2 = /* @__PURE__ */ new Map();
-function computeAnchorHash(text) {
-  const norm = String(text || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
-  return createHash2("sha256").update(norm).digest("hex").slice(0, 8);
-}
-function indexFilePath(realVault, indexDir = "") {
-  const dir = indexDir ? path7.resolve(indexDir) : DEFAULT_INDEX_DIR();
-  const key = createHash2("sha256").update(process.platform === "win32" ? realVault.toLowerCase() : realVault).digest("hex").slice(0, 16);
-  return { dir, file: path7.join(dir, `${key}.json`) };
-}
-function parseNoteMetadata(raw, relPath, stat, generatedMatchers, { excludeAiLogs = true } = {}) {
-  if (isPrivateFrontmatter(raw)) {
-    return {
-      path: relPath,
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      private: true,
-      isGenerated: false,
-      isMemoryStore: false
-    };
-  }
-  const gen = isGeneratedVaultFile(relPath, raw, generatedMatchers);
-  if (gen.isGenerated) {
-    return {
-      path: relPath,
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      private: false,
-      isGenerated: true,
-      isMemoryStore: gen.isMemoryStore
-    };
-  }
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
-  const { fmEnd, meta } = parseFrontmatter(lines);
-  const str = (v) => Array.isArray(v) ? String(v[0] || "").trim() : String(v || "").trim();
-  const aliases = [.../* @__PURE__ */ new Set([...parseListValue(meta.aliases), ...parseListValue(meta.alias)])];
-  const tagSet = /* @__PURE__ */ new Set();
-  for (const tg of [...parseListValue(meta.tags), ...parseListValue(meta.tag)]) {
-    const clean = tg.replace(/^#/, "").trim();
-    if (clean) tagSet.add(clean);
-  }
-  const fenced = fencedLines(lines);
-  const aiLines = excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : /* @__PURE__ */ new Set();
-  const headings = [];
-  const blocks = [];
-  const links = [];
-  let bodyChars = 0;
-  for (let i = fmEnd; i < lines.length; i++) {
-    if (aiLines.has(i)) continue;
-    const line = lines[i];
-    if (fenced.has(i)) {
-      bodyChars += line.replace(/\s+/g, "").length;
-      continue;
-    }
-    bodyChars += line.replace(/\s+/g, "").length;
-    const hm = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
-    if (hm) {
-      const title = hm[2].trim();
-      if (title) headings.push({ level: hm[1].length, title, line: i + 1 });
-    }
-    const bm = BLOCK_ID_SUFFIX_RE.exec(line);
-    if (bm && !isInternalTaskBlockId(bm[1])) {
-      const cleanLine = line.replace(BLOCK_ID_SUFFIX_RE, "").trim();
-      blocks.push({ id: bm[1], line: i + 1, text: cleanLine.slice(0, 140) });
-    }
-    const masked = line.replace(/`[^`]*`/g, "").replace(/https?:\/\/\S+/gi, "");
-    for (const tm of masked.matchAll(INLINE_TAG_RE)) {
-      const tg = String(tm[1] || "").trim();
-      if (tg && !/^\d+$/.test(tg)) tagSet.add(tg);
-    }
-    const strippedForPos = masked.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX/-]\]\s+/, "").replace(TASK_KW_STRIP_RE, "").replace(/^\s*#{1,6}\s+/, "").replace(BLOCK_ID_SUFFIX_RE, "").replace(/%%[^%]*?%%/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
-    const matches = [...masked.matchAll(WIKILINK_SCAN_RE)];
-    if (matches.length) {
-      const startsWithLink = /^(?:!?\[\[)/.test(strippedForPos);
-      const endsWithLink = /\]\]$/.test(strippedForPos);
-      const strong = startsWithLink || endsWithLink;
-      const isBareBullet = Boolean(LIST_RE.test(line)) && matches.length === 1 && strippedForPos === matches[0][0];
-      const standaloneNoChild = isBareBullet && subtreeEnd(lines, i) <= i + 1;
-      for (const wm of matches) {
-        const target = String(wm[1] || "").trim();
-        if (!target) continue;
-        links.push({
-          target,
-          subpath: String(wm[2] || "").trim(),
-          line: i + 1,
-          strong,
-          standaloneNoChild
-        });
-      }
-    }
-  }
-  const baseName = relPath.replace(/^.*\//, "").replace(/\.md$/i, "");
-  return {
-    path: relPath,
-    name: baseName,
-    mtimeMs: stat.mtimeMs,
-    size: stat.size,
-    private: false,
-    isGenerated: false,
-    isMemoryStore: false,
-    type: str(meta.type),
-    def: str(meta.def) || str(meta.description),
-    domain: str(meta.domain),
-    category: str(meta.category),
-    father: str(meta.father),
-    aliases,
-    tags: [...tagSet],
-    status: str(meta.status) || str(meta.state),
-    verified: str(meta.verified).toLowerCase() === "true" || Boolean(str(meta.verified_by)),
-    staleAfter: str(meta.stale_after) || str(meta.valid_until),
-    bodyLen: bodyChars,
-    headings,
-    blocks,
-    links
-  };
-}
-function walkVaultMarkdown(vaultDir, excludedDirs, { realVault = "", caseInsensitive = false } = {}) {
-  const rootReal = realVault || realPathSafe(vaultDir);
-  const found = [];
-  const walk = (absDir, relPrefix) => {
-    let entries;
-    try {
-      entries = fs6.readdirSync(absDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries) {
-      if (!ent.name || ent.name.startsWith(".") || ent.name === "node_modules") continue;
-      if (ent.isSymbolicLink()) continue;
-      const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) {
-        if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const nextDir = path7.join(absDir, ent.name);
-        if (!isPathContainedIn(rootReal, realPathSafe(nextDir), { caseInsensitive })) continue;
-        walk(nextDir, rel);
-      } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".md")) {
-        if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) continue;
-        const abs = path7.join(absDir, ent.name);
-        try {
-          const lst = fs6.lstatSync(abs);
-          if (lst.isSymbolicLink() || !lst.isFile()) continue;
-          if (!isPathContainedIn(rootReal, realPathSafe(abs), { caseInsensitive })) continue;
-          found.push({ rel, abs, mtimeMs: lst.mtimeMs, size: lst.size });
-        } catch {
-        }
-      }
-    }
-  };
-  walk(rootReal, "");
-  return found;
-}
-function loadVaultIndex(vault, {
-  indexDir = "",
-  persist = void 0,
-  excludedDirs = null,
-  memoryDir = "",
-  forceRebuild = false,
-  disableFts = false,
-  cacheTtlMs = 0,
-  configDir = "",
-  excludeAiLogs = void 0
-} = {}) {
-  const cleanVault = String(vault || "").trim();
-  if (!cleanVault || !fs6.existsSync(cleanVault)) {
-    throw new Error(`\u627E\u4E0D\u5230 Vault \u76EE\u5F55\uFF1A${vault || "(\u672A\u6307\u5B9A)"}`);
-  }
-  const realVault = realPathSafe(cleanVault);
-  const cfg = readPluginConfig(cleanVault, { configDir });
-  const mcpCfg = mcpSettingsOf(cleanVault, { configDir });
-  const effectiveExcludeAiLogs = typeof excludeAiLogs === "boolean" ? excludeAiLogs : mcpCfg.excludeAiLogs;
-  const excluded = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(cleanVault, { configDir });
-  const memRel = normalizeRelPath(memoryDir || cfg?.dream?.dir || path7.relative(cleanVault, memoryDirOf(cleanVault, { configDir })));
-  const generatedMatchers = buildGeneratedMatchers({
-    memoryDir: memRel,
-    dreamPath: cfg?.dream?.path || "",
-    doneArchivePath: cfg?.doneArchivePath || ""
-  });
-  const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const { dir: cacheDir, file: cacheFile } = indexFilePath(realVault, indexDir);
-  const shouldPersist = persist !== void 0 ? Boolean(persist) : Boolean(indexDir) || !isTestRuntime();
-  const memKey = `${realVault}|${cacheFile}`;
-  const exclKey = JSON.stringify({
-    excluded: caseInsensitive ? excluded.map((d) => d.toLowerCase()) : excluded,
-    generatedKey: generatedMatchers.key,
-    caseInsensitive,
-    excludeAiLogs: effectiveExcludeAiLogs
-  });
-  const inMem = !forceRebuild ? MEM_CACHE2.get(memKey) : null;
-  if (inMem?.builtIndex && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey && cacheTtlMs > 0 && Date.now() - inMem.builtAt < cacheTtlMs && Boolean(disableFts) === Boolean(!inMem.ftsFile)) {
-    return {
-      ...inMem.builtIndex,
-      stats: { ...inMem.builtIndex.stats, cacheHit: true, reindexedFiles: 0 }
-    };
-  }
-  const wantFts = !disableFts && shouldPersist && Boolean(loadNodeSqlite());
-  const candidateFts = ftsFilePath(cacheFile);
-  let prevEntries = null;
-  let cacheHit = false;
-  if (!forceRebuild) {
-    if (inMem && inMem.version === INDEX_VERSION && inMem.excludedKey === exclKey) {
-      prevEntries = inMem.entries;
-      cacheHit = true;
-    } else if (shouldPersist) {
-      if (wantFts) {
-        const sqlMeta = loadFtsDocMeta(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs });
-        if (sqlMeta.ok) {
-          prevEntries = sqlMeta.entries;
-          cacheHit = true;
-        }
-      }
-      if (!prevEntries && fs6.existsSync(cacheFile)) {
-        try {
-          const raw = JSON.parse(fs6.readFileSync(cacheFile, "utf8"));
-          if (raw && raw.version === INDEX_VERSION && raw.excludedKey === exclKey && raw.entries && typeof raw.entries === "object") {
-            prevEntries = raw.entries;
-            if (!wantFts) cacheHit = true;
-          }
-        } catch {
-        }
-      }
-    }
-  }
-  const files = walkVaultMarkdown(cleanVault, excluded, { realVault, caseInsensitive });
-  const nextEntries = {};
-  const changedRawMap = /* @__PURE__ */ new Map();
-  let reindexedFiles = 0;
-  for (const f of files) {
-    const prev = prevEntries?.[f.rel];
-    if (prev && prev.mtimeMs === f.mtimeMs && prev.size === f.size) {
-      nextEntries[f.rel] = prev;
-      continue;
-    }
-    try {
-      const raw = readVaultFileStrict(cleanVault, f.rel, { realVault });
-      const parsed = parseNoteMetadata(raw, f.rel, f, generatedMatchers, { excludeAiLogs: effectiveExcludeAiLogs });
-      nextEntries[f.rel] = parsed;
-      if (!parsed.private && !parsed.isGenerated) changedRawMap.set(f.rel, raw);
-      reindexedFiles++;
-    } catch {
-    }
-  }
-  const deletedPaths = prevEntries ? Object.keys(prevEntries).filter((k) => !Object.hasOwn(nextEntries, k)) : [];
-  const deletedCount = deletedPaths.length;
-  MEM_CACHE2.set(memKey, { version: INDEX_VERSION, excludedKey: exclKey, entries: nextEntries });
-  let ftsFile = "";
-  let ftsEngine = "json-fallback";
-  if (wantFts) {
-    try {
-      const needsFtsSync = forceRebuild || reindexedFiles > 0 || deletedCount > 0 || ftsNeedsSync(candidateFts, { excludedKey: exclKey, excludeAiLogs: effectiveExcludeAiLogs, entries: nextEntries });
-      if (needsFtsSync) {
-        const res = syncFtsIndex(candidateFts, {
-          realVault,
-          excludedKey: exclKey,
-          entries: nextEntries,
-          changedRawMap,
-          deletedPaths,
-          readRawByPath: (rel) => readVaultFileStrict(cleanVault, rel, { realVault }),
-          forceRebuild,
-          excludeAiLogs: effectiveExcludeAiLogs
-        });
-        if (res.enabled) {
-          ftsFile = candidateFts;
-          ftsEngine = res.engine;
-        }
-      } else {
-        ftsFile = candidateFts;
-        ftsEngine = "sqlite-fts5";
-      }
-    } catch {
-      ftsFile = "";
-      ftsEngine = "json-fallback";
-    }
-  }
-  if (shouldPersist && ftsEngine !== "sqlite-fts5" && (!cacheHit || reindexedFiles > 0 || deletedCount > 0 || !fs6.existsSync(cacheFile))) {
-    try {
-      fs6.mkdirSync(cacheDir, { recursive: true });
-      writeAtomicSync(cacheFile, JSON.stringify({
-        version: INDEX_VERSION,
-        vault: realVault,
-        excludedKey: exclKey,
-        excludeAiLogs: effectiveExcludeAiLogs,
-        updatedAt: Date.now(),
-        entries: nextEntries
-      }));
-    } catch {
-    }
-  }
-  const effectiveCacheFile = ftsEngine === "sqlite-fts5" && ftsFile ? ftsFile : cacheFile;
-  if (cacheHit && reindexedFiles === 0 && deletedCount === 0 && inMem?.builtIndex && inMem.ftsFile === ftsFile && inMem.ftsEngine === ftsEngine) {
-    inMem.builtAt = Date.now();
-    return {
-      ...inMem.builtIndex,
-      stats: { ...inMem.builtIndex.stats, cacheHit: true, reindexedFiles: 0 }
-    };
-  }
-  const byPath = /* @__PURE__ */ new Map();
-  const byPathLower = /* @__PURE__ */ new Map();
-  const privatePaths = /* @__PURE__ */ new Set();
-  const privateLowerNames = /* @__PURE__ */ new Set();
-  const generatedPaths = /* @__PURE__ */ new Set();
-  const generatedPathByLower = /* @__PURE__ */ new Map();
-  const generatedMemoryPaths = /* @__PURE__ */ new Set();
-  const byName = /* @__PURE__ */ new Map();
-  let privateCount = 0;
-  let generatedCount = 0;
-  const addName = (key, relPath) => {
-    const lk = String(key || "").trim().toLowerCase();
-    if (!lk) return;
-    let list = byName.get(lk);
-    if (!list) {
-      list = [];
-      byName.set(lk, list);
-    }
-    if (!list.includes(relPath)) list.push(relPath);
-  };
-  for (const [rel, entry] of Object.entries(nextEntries)) {
-    if (entry.private) {
-      privateCount++;
-      privatePaths.add(rel);
-      privatePaths.add(rel.toLowerCase());
-      privateLowerNames.add(rel.replace(/^.*\//, "").replace(/\.md$/i, "").toLowerCase());
-      continue;
-    }
-    if (entry.isGenerated) {
-      generatedCount++;
-      generatedPaths.add(rel);
-      generatedPaths.add(rel.toLowerCase());
-      generatedPathByLower.set(rel.toLowerCase(), rel);
-      if (entry.isMemoryStore) {
-        generatedMemoryPaths.add(rel);
-        generatedMemoryPaths.add(rel.toLowerCase());
-      }
-      continue;
-    }
-    byPath.set(rel, entry);
-    byPathLower.set(rel.toLowerCase(), rel);
-    addName(entry.name, rel);
-    addName(rel.slice(0, -3), rel);
-    for (const alias of entry.aliases || []) addName(alias, rel);
-  }
-  const resolveNote = (rawRef, fromPath = "") => {
-    let clean = String(rawRef || "").trim();
-    if (!clean) return { path: "", subpath: "", blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
-    if (clean.startsWith("[[") && clean.endsWith("]]")) clean = clean.slice(2, -2);
-    clean = clean.split("|")[0].trim();
-    let subpath = "";
-    const hashIdx = clean.indexOf("#");
-    if (hashIdx >= 0) {
-      subpath = clean.slice(hashIdx + 1).trim();
-      clean = clean.slice(0, hashIdx).trim();
-    }
-    clean = clean.replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!clean || clean.split("/").includes("..")) {
-      return { path: "", subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
-    }
-    const withMd = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
-    if (isPathExcluded(withMd, excluded, { caseInsensitive }) || isPathExcluded(clean, excluded, { caseInsensitive })) {
-      return { path: "", subpath, blockedPrivate: true, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
-    }
-    if (privatePaths.has(withMd) || privatePaths.has(withMd.toLowerCase())) {
-      return { path: "", subpath, blockedPrivate: true, blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
-    }
-    if (generatedPaths.has(withMd) || generatedPaths.has(withMd.toLowerCase())) {
-      const actualGenPath = generatedPathByLower.get(withMd.toLowerCase()) || withMd;
-      return {
-        path: "",
-        generatedPath: actualGenPath,
-        subpath,
-        blockedPrivate: false,
-        blockedGenerated: true,
-        blockedMemoryStore: generatedMemoryPaths.has(withMd) || generatedMemoryPaths.has(withMd.toLowerCase()),
-        candidates: []
-      };
-    }
-    const direct = byPathLower.get(withMd.toLowerCase());
-    if (direct) return { path: direct, subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: [direct] };
-    const bare = clean.replace(/\.md$/i, "").toLowerCase();
-    const cands = byName.get(bare) || [];
-    if (!cands.length) {
-      return { path: "", subpath, blockedPrivate: privateLowerNames.has(bare), blockedGenerated: false, blockedMemoryStore: false, candidates: [] };
-    }
-    const fromDir = fromPath ? path7.posix.dirname(fromPath) : "";
-    const sorted = [...cands].sort((a, b) => {
-      const aSame = fromDir && fromDir !== "." && a.startsWith(`${fromDir}/`) ? 0 : 1;
-      const bSame = fromDir && fromDir !== "." && b.startsWith(`${fromDir}/`) ? 0 : 1;
-      if (aSame !== bSame) return aSame - bSame;
-      const aDepth = a.split("/").length;
-      const bDepth = b.split("/").length;
-      if (aDepth !== bDepth) return aDepth - bDepth;
-      return a.length - b.length || a.localeCompare(b);
-    });
-    return { path: sorted[0], subpath, blockedPrivate: false, blockedGenerated: false, blockedMemoryStore: false, candidates: sorted };
-  };
-  const backlinks = /* @__PURE__ */ new Map();
-  const sonsByFather = /* @__PURE__ */ new Map();
-  for (const entry of byPath.values()) {
-    if (entry.father) {
-      const fName = normalizeLinkName(entry.father);
-      const resolvedFather = resolveNote(fName, entry.path);
-      if (resolvedFather.path && resolvedFather.path !== entry.path) {
-        let list = sonsByFather.get(resolvedFather.path);
-        if (!list) {
-          list = [];
-          sonsByFather.set(resolvedFather.path, list);
-        }
-        if (!list.includes(entry.path)) list.push(entry.path);
-      }
-    }
-    if (entry.isGenerated) continue;
-    for (const lk of entry.links || []) {
-      const dest = resolveNote(lk.target, entry.path);
-      if (!dest.path || dest.path === entry.path) continue;
-      let list = backlinks.get(dest.path);
-      if (!list) {
-        list = [];
-        backlinks.set(dest.path, list);
-      }
-      list.push({
-        sourcePath: entry.path,
-        target: lk.target,
-        line: lk.line,
-        strong: Boolean(lk.strong),
-        standaloneNoChild: Boolean(lk.standaloneNoChild)
-      });
-    }
-  }
-  const builtIndex = {
-    vault: cleanVault,
-    realVault,
-    cacheFile: effectiveCacheFile,
-    ftsFile,
-    excludedDirs: excluded,
-    byPath,
-    privatePaths,
-    generatedPaths,
-    generatedMemoryPaths,
-    byName,
-    resolveNote,
-    backlinks,
-    sonsByFather,
-    stats: {
-      totalFiles: files.length,
-      indexedFiles: byPath.size,
-      reindexedFiles,
-      privateCount,
-      generatedCount,
-      cacheHit,
-      ftsEngine
-    }
-  };
-  MEM_CACHE2.set(memKey, {
-    version: INDEX_VERSION,
-    excludedKey: exclKey,
-    entries: nextEntries,
-    builtIndex,
-    builtAt: Date.now(),
-    ftsFile,
-    ftsEngine
-  });
-  return builtIndex;
-}
-
-// src/context-core/vault-ops.js
+import path9 from "node:path";
+import { createHash as createHash4 } from "node:crypto";
 var OKF_VAULT_KEYS = ["type", "def", "domain", "category", "father", "status", "verified"];
 function blockedGeneratedError(ref, resolved) {
   if (resolved?.blockedMemoryStore) {
@@ -4414,9 +5243,9 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
   if (wantTag && !(entry.tags || []).some((tg) => tg.toLowerCase() === wantTag)) return false;
   return true;
 }
-function isAllowedHandoffGeneratedPath(relPath) {
+function isAllowedHandoffGeneratedPath(relPath, dataDir) {
   const low = normalizeRelPath(relPath).toLowerCase();
-  return low.startsWith("agent deck/answers/") || low.startsWith("agent deck/\u4EA4\u63A5/");
+  return [DEFAULT_PATHS, resolveDataPaths({ dataDir })].some((paths) => low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
 }
 function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "\u8BFB\u53D6", allowHandoffGenerated = false } = {}) {
   const idx = loadVaultIndex(vault, indexOpts);
@@ -4427,7 +5256,7 @@ function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, 
   let relPath = resolved.path;
   if (resolved.blockedGenerated) {
     const genRel = normalizeRelPath(resolved.generatedPath || "");
-    if (!allowHandoffGenerated || resolved.blockedMemoryStore || !isAllowedHandoffGeneratedPath(genRel)) {
+    if (!allowHandoffGenerated || resolved.blockedMemoryStore || !isAllowedHandoffGeneratedPath(genRel, idx.dataDir)) {
       return { ok: false, error: { ok: false, blockedPrivate: false, blockedGenerated: true, error: blockedGeneratedError(ref, resolved) } };
     }
     relPath = genRel;
@@ -4477,7 +5306,7 @@ function lineMentionsTarget(line, expectedTargets) {
   }
   return false;
 }
-function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBlock = 200, readOverride = null, targetNames = null } = {}) {
+function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBlock = 200, readOverride = null, targetNames = null, dataDir } = {}) {
   const candidates = backlinks.filter((b) => !b.standaloneNoChild);
   const sorted = [...candidates].sort((a, b) => {
     if (a.strong !== b.strong) return a.strong ? -1 : 1;
@@ -4494,7 +5323,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
         const raw = readRawNote(vault, bl.sourcePath, readOverride);
         if (isPrivateFrontmatter(raw)) continue;
         const lines2 = String(raw || "").replace(/\r\n/g, "\n").split("\n");
-        const aiLines2 = aiGeneratedLineIndices(lines2, { startLine: frontmatterEnd(lines2) });
+        const aiLines2 = aiGeneratedLineIndices(lines2, { startLine: frontmatterEnd(lines2), dataDir });
         cached = { lines: lines2, aiLines: aiLines2 };
         fileLinesCache.set(bl.sourcePath, cached);
       } catch {
@@ -4538,7 +5367,7 @@ function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBl
     }
     const cleaned = cleanUserNoteLines(picked).join("\n").trim();
     if (!cleaned) continue;
-    const dedupHash = createHash3("sha256").update(cleaned.replace(/\s+/g, " ").toLowerCase()).digest("hex").slice(0, 12);
+    const dedupHash = createHash4("sha256").update(cleaned.replace(/\s+/g, " ").toLowerCase()).digest("hex").slice(0, 12);
     if (seenHashes.has(dedupHash)) continue;
     seenHashes.add(dedupHash);
     let text = cleaned;
@@ -4788,7 +5617,7 @@ function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} } = {}) 
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = mcpCfg.excludeAiLogs ? aiGeneratedLineIndices(lines, { startLine: fmEnd }) : /* @__PURE__ */ new Set();
+  const aiLines = mcpCfg.excludeAiLogs ? aiGeneratedLineIndices(lines, { dataDir: idx.dataDir, startLine: fmEnd }) : /* @__PURE__ */ new Set();
   const headings = [];
   const listSummary = [];
   const anchors = [];
@@ -4874,7 +5703,7 @@ function vaultRead(vault, ref, {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = effectiveIncludeAiLogs ? /* @__PURE__ */ new Set() : aiGeneratedLineIndices(lines, { startLine: fmEnd, keepHandoff: wantHandoff });
+  const aiLines = effectiveIncludeAiLogs ? /* @__PURE__ */ new Set() : aiGeneratedLineIndices(lines, { dataDir: idx.dataDir, startLine: fmEnd, keepHandoff: wantHandoff });
   const subpath = resolved.subpath || "";
   let sliceStart = 0;
   let sliceEnd = lines.length;
@@ -4995,7 +5824,7 @@ ${leadText}`);
         backlinkFallback = {
           broadTopic: false,
           totalBacklinks: allBl.length,
-          excerpts: extractBacklinkBlocks(vault, allBl, { limit: 3, maxCharsPerBlock: 200, readOverride, targetNames })
+          excerpts: extractBacklinkBlocks(vault, allBl, { limit: 3, maxCharsPerBlock: 200, readOverride, targetNames, dataDir: idx.dataDir })
         };
       }
     }
@@ -5010,7 +5839,7 @@ ${leadText}`);
   return {
     ok: true,
     path: relPath,
-    absPath: path8.join(vault, ...relPath.split("/").filter(Boolean)),
+    absPath: path9.join(vault, ...relPath.split("/").filter(Boolean)),
     subpath,
     mode,
     totalLines: lines.length,
@@ -5080,7 +5909,7 @@ function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
     const targetMeta = idx.byPath.get(targetPath);
     items.push({
       path: targetPath,
-      name: targetMeta?.name || path8.posix.basename(targetPath, ".md"),
+      name: targetMeta?.name || path9.posix.basename(targetPath, ".md"),
       kind,
       why,
       trust: targetMeta?.verified ? "verified" : "",
@@ -5173,10 +6002,10 @@ function loadVaultAliasMap(vault, indexOpts = {}) {
     if (!meta || meta.private || meta.isGenerated || !meta.aliases?.length) continue;
     items.push({ path: meta.path, name: meta.name, aliases: meta.aliases });
   }
-  const relMemDir = path8.relative(vault, memoryDirOf(vault, { configDir: indexOpts?.configDir || "" })).replace(/\\/g, "/");
+  const relMemDir = path9.relative(vault, memoryDirOf(vault, { configDir: indexOpts?.configDir || "" })).replace(/\\/g, "/");
   return buildConceptAliasMap(items, {
     excludedDirs: idx.excludedDirs || [],
-    memoryDir: relMemDir || "Agent Deck/\u8BB0\u5FC6"
+    memoryDir: relMemDir || DEFAULT_PATHS.memoryDir
   });
 }
 function collectCitationClaims(entry) {
@@ -5329,12 +6158,12 @@ function resolveMemorySourceExcerpt(vault, entry, { maxLines = 6, maxChars = 420
 }
 
 // src/context-core/task-handoff.js
-import { createHash as createHash4 } from "node:crypto";
-import fs7 from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import fs8 from "node:fs";
 import os2 from "node:os";
-import path9 from "node:path";
+import path10 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var HANDOFF_PROPOSALS_DIR = "Agent Deck/\u4EA4\u63A5";
+var HANDOFF_PROPOSALS_DIR = DEFAULT_PATHS.handoffDir;
 var VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
 function parseDeliverableItem(rawText) {
   const clean = cleanUserNoteLine(String(rawText || "").trim());
@@ -5386,7 +6215,7 @@ function parseDeliverableItem(rawText) {
   if (vm) version = (vm[1] || vm[2] || "").replace(/^@/, "").trim();
   return {
     raw: clean,
-    label: label || (extractedPath ? path9.basename(extractedPath) : clean),
+    label: label || (extractedPath ? path10.basename(extractedPath) : clean),
     path: extractedPath,
     version,
     isWikilink,
@@ -5400,21 +6229,21 @@ function resolveCandidateFilePath(targetPath, { isWikilink = false, cwd = "", va
     const norm = normalizeRelPath(targetPath);
     const hasExt = /\.[a-z0-9]{1,8}$/i.test(norm);
     const withMd = hasExt ? norm : `${norm}.md`;
-    const candMd = path9.resolve(vaultPath, withMd);
-    if (fs7.existsSync(candMd)) return candMd;
-    const candRaw = path9.resolve(vaultPath, norm);
-    return fs7.existsSync(candRaw) ? candRaw : candMd;
+    const candMd = path10.resolve(vaultPath, withMd);
+    if (fs8.existsSync(candMd)) return candMd;
+    const candRaw = path10.resolve(vaultPath, norm);
+    return fs8.existsSync(candRaw) ? candRaw : candMd;
   }
   const expanded = expandHome(targetPath, homeDir);
-  if (path9.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded)) {
-    return path9.normalize(expanded);
+  if (path10.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded)) {
+    return path10.normalize(expanded);
   }
   const bases = [cwd, vaultPath].filter(Boolean);
   for (const base of bases) {
-    const cand = path9.resolve(base, expanded);
-    if (fs7.existsSync(cand)) return cand;
+    const cand = path10.resolve(base, expanded);
+    if (fs8.existsSync(cand)) return cand;
   }
-  return bases.length ? path9.resolve(bases[0], expanded) : expanded;
+  return bases.length ? path10.resolve(bases[0], expanded) : expanded;
 }
 function verifyDeliverables(deliverables = [], { cwd = "", vaultPath = "", homeDir = os2.homedir() } = {}) {
   const items = [];
@@ -5442,7 +6271,7 @@ function verifyDeliverables(deliverables = [], { cwd = "", vaultPath = "", homeD
     });
     let st = null;
     try {
-      st = resolvedPath ? fs7.statSync(resolvedPath) : null;
+      st = resolvedPath ? fs8.statSync(resolvedPath) : null;
     } catch {
       st = null;
     }
@@ -5531,29 +6360,30 @@ function sanitizeSlug(raw) {
   const cleaned = String(raw || "").replace(/^.*\//, "").replace(/\.md$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "task";
   return guardWinReservedFilename(cleaned);
 }
-function ensureSafeProposalDir(vault) {
+function ensureSafeProposalDir(vault, proposalDir) {
   const realVault = realPathSafe(vault);
   const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const parts = HANDOFF_PROPOSALS_DIR.split("/");
+  const parts = proposalDir.split("/");
   let cur = realVault;
   for (const seg of parts) {
-    cur = path9.join(cur, seg);
-    const lst = fs7.lstatSync(cur, { throwIfNoEntry: false });
+    cur = path10.join(cur, seg);
+    const lst = fs8.lstatSync(cur, { throwIfNoEntry: false });
     if (lst) {
       if (lst.isSymbolicLink() || !lst.isDirectory()) {
-        throw new Error(`\u4EA4\u63A5\u63D0\u6848\u76EE\u5F55\u4E0D\u5B89\u5168\uFF08\u7981\u6B62\u7B26\u53F7\u94FE\u63A5\u6216\u540C\u540D\u6587\u4EF6\uFF09\uFF1A${HANDOFF_PROPOSALS_DIR}`);
+        throw new Error(`\u4EA4\u63A5\u63D0\u6848\u76EE\u5F55\u4E0D\u5B89\u5168\uFF08\u7981\u6B62\u7B26\u53F7\u94FE\u63A5\u6216\u540C\u540D\u6587\u4EF6\uFF09\uFF1A${proposalDir}`);
       }
     } else {
-      fs7.mkdirSync(cur, { recursive: true });
+      fs8.mkdirSync(cur, { recursive: true });
     }
   }
   const realDir = realPathSafe(cur);
   if (!isPathContainedIn(realVault, realDir, { caseInsensitive })) {
-    throw new Error(`\u4EA4\u63A5\u63D0\u6848\u76EE\u5F55\u8D8A\u754C\uFF1A${HANDOFF_PROPOSALS_DIR}`);
+    throw new Error(`\u4EA4\u63A5\u63D0\u6848\u76EE\u5F55\u8D8A\u754C\uFF1A${proposalDir}`);
   }
   return { realVault, dir: realDir };
 }
 function proposeHandoff(vault, {
+  configDir = "",
   taskRef = "",
   agent = "",
   cwd = "",
@@ -5577,14 +6407,15 @@ function proposeHandoff(vault, {
   }
   const parsedDeliverables = delivArr.map(parseDeliverableItem).filter(Boolean);
   const verified = verifyDeliverables(parsedDeliverables, { cwd, vaultPath: vault });
-  const { dir } = ensureSafeProposalDir(vault);
+  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
+  const { dir } = ensureSafeProposalDir(vault, proposalDir);
   const dateObj = now instanceof Date ? now : new Date(now);
   const createdAt = Number.isNaN(dateObj.getTime()) ? (/* @__PURE__ */ new Date()).toISOString() : dateObj.toISOString();
   const day = createdAt.slice(0, 10);
-  const hash2 = createHash4("sha256").update(JSON.stringify({ cleanRef, agent, cwd, version, delivArr, doneArr, checkArr, nextArr, cleanSummary, createdAt })).digest("hex").slice(0, 8);
+  const hash2 = createHash5("sha256").update(JSON.stringify({ cleanRef, agent, cwd, version, delivArr, doneArr, checkArr, nextArr, cleanSummary, createdAt })).digest("hex").slice(0, 8);
   const fileName = `${day}-${sanitizeSlug(cleanRef)}-${hash2}.md`;
-  const relPath = `${HANDOFF_PROPOSALS_DIR}/${fileName}`;
-  const absPath = path9.join(dir, fileName);
+  const relPath = `${proposalDir}/${fileName}`;
+  const absPath = path10.join(dir, fileName);
   const fm = [
     "---",
     "type: handoff-proposal",
@@ -5621,17 +6452,18 @@ ${body}
     status: "proposed"
   };
 }
-function listHandoffProposals(vault, { taskRef = "", includeApplied = false } = {}) {
+function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
+  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
   const realVault = realPathSafe(vault);
-  const dir = path9.join(realVault, ...HANDOFF_PROPOSALS_DIR.split("/"));
-  const lst = fs7.lstatSync(dir, { throwIfNoEntry: false });
+  const dir = path10.join(realVault, ...proposalDir.split("/"));
+  const lst = fs8.lstatSync(dir, { throwIfNoEntry: false });
   if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return [];
   const wantRef = String(taskRef || "").trim();
   const wantBlockId = /#\^([A-Za-z0-9-]+)$/.exec(wantRef)?.[1] || "";
   const out = [];
-  for (const name2 of fs7.readdirSync(dir)) {
-    if (!name2.endsWith(".md")) continue;
-    const relPath = `${HANDOFF_PROPOSALS_DIR}/${name2}`;
+  for (const name2 of fs8.readdirSync(dir)) {
+    if (!/\.md$/i.test(name2)) continue;
+    const relPath = `${proposalDir}/${name2}`;
     try {
       const raw = readVaultFileStrict(vault, relPath, { realVault });
       const lines = raw.replace(/\r\n/g, "\n").split("\n");
@@ -5648,7 +6480,7 @@ function listHandoffProposals(vault, { taskRef = "", includeApplied = false } = 
       out.push({
         fileName: name2,
         relPath,
-        absPath: path9.join(dir, name2),
+        absPath: path10.join(dir, name2),
         status,
         taskRef: itemRef,
         agent: String(meta.agent || "").trim(),
@@ -5664,664 +6496,6 @@ function listHandoffProposals(vault, { taskRef = "", includeApplied = false } = 
   }
   out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
   return out;
-}
-
-// src/context-core/shared-memory.js
-import { createHash as createHash5 } from "node:crypto";
-import fs8 from "node:fs";
-import path10 from "node:path";
-var REDACTED_SOURCE_LABEL = "redacted (private source)";
-var REDACTED_LINK_TEXT = "[\u5DF2\u8131\u654F\u79C1\u5BC6\u6765\u6E90]";
-var WIKILINK_RE = /!?\[\[([^\]|#\n]+)(?:#([^\]|\n]+))?(?:\|([^\]|\n]+))?\]\]/g;
-var MANIFEST_RE = /<!--\s*agent-deck:published:start\s*-->\s*```json\s*([\s\S]*?)\s*```\s*<!--\s*agent-deck:published:end\s*-->/;
-function maskCodeRegions(text) {
-  const masks = [];
-  const stash = (raw) => {
-    const token = `\uE000ADMSK${masks.length}\uE001`;
-    masks.push(raw);
-    return token;
-  };
-  let out = String(text || "").replace(/(^|\n)(```+|~~~+)[^\n]*\n[\s\S]*?\n\2[ \t]*(?=\n|$)/g, (m) => stash(m));
-  out = out.replace(/`[^`\n]+`/g, (m) => stash(m));
-  return {
-    masked: out,
-    restore: (s) => String(s || "").replace(/\uE000ADMSK(\d+)\uE001/g, (_, idx) => masks[Number(idx)] ?? "")
-  };
-}
-function encodeRelMdHref(relPosix) {
-  return String(relPosix || "").split("/").map((seg) => seg === "." || seg === ".." ? seg : seg.replace(/[\s()#?%]/g, (ch) => encodeURIComponent(ch))).join("/");
-}
-function slugifyHeading(heading) {
-  return String(heading || "").trim().toLowerCase().replace(/\s+/g, "-");
-}
-function resolveSharedTarget(rawTarget, sharedTargetMap) {
-  if (!sharedTargetMap || !rawTarget) return "";
-  const clean = normalizeRelPath(normalizeLinkName(rawTarget));
-  if (!clean) return "";
-  const low = clean.toLowerCase();
-  const withMd = low.endsWith(".md") ? low : `${low}.md`;
-  const noMd = low.replace(/\.md$/i, "");
-  const base = noMd.split("/").pop();
-  return sharedTargetMap.get(low) || sharedTargetMap.get(withMd) || sharedTargetMap.get(noMd) || (base ? sharedTargetMap.get(base) : "") || "";
-}
-function buildPrivateTargetChecker(vault, { excludedDirs = [], configDir = "" } = {}) {
-  const realVault = realPathSafe(vault);
-  const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const excl = Array.isArray(excludedDirs) ? excludedDirs : excludedDirsOf(vault, { configDir });
-  const privateKeys = /* @__PURE__ */ new Set();
-  const memDir = memoryDirOf(vault, { configDir });
-  const addPrivateKey = (raw) => {
-    const clean = normalizeRelPath(normalizeLinkName(raw));
-    if (!clean) return;
-    const low = clean.toLowerCase();
-    privateKeys.add(low);
-    privateKeys.add(low.replace(/\.md$/i, ""));
-    privateKeys.add(low.endsWith(".md") ? low : `${low}.md`);
-    const base = low.replace(/\.md$/i, "").split("/").pop();
-    if (base) privateKeys.add(base);
-  };
-  const scanMemDir = (dirAbs, prefixRel) => {
-    const lst = fs8.lstatSync(dirAbs, { throwIfNoEntry: false });
-    if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return;
-    for (const name2 of fs8.readdirSync(dirAbs)) {
-      if (!name2.endsWith(".md") || isReservedMemoryFile(name2)) continue;
-      const rel = prefixRel ? `${prefixRel}/${name2}` : name2;
-      try {
-        const raw = readVaultFileStrict(vault, rel, { realVault });
-        if (isPrivateFrontmatter(raw)) {
-          addPrivateKey(rel);
-          const parsed = parseMemoryFile(raw);
-          if (parsed?.id) privateKeys.add(parsed.id.toLowerCase());
-          if (parsed?.title) addPrivateKey(parsed.title);
-        } else {
-          const parsed = parseMemoryFile(raw);
-          if (parsed?.private) {
-            addPrivateKey(rel);
-            if (parsed.id) privateKeys.add(parsed.id.toLowerCase());
-            if (parsed.title) addPrivateKey(parsed.title);
-          }
-        }
-      } catch {
-      }
-    }
-  };
-  const relMem = normalizeRelPath(path10.relative(realVault, realPathSafe(memDir)));
-  scanMemDir(memDir, relMem);
-  scanMemDir(path10.join(memDir, MEMORY_ARCHIVE_SUBDIR), relMem ? `${relMem}/${MEMORY_ARCHIVE_SUBDIR}` : MEMORY_ARCHIVE_SUBDIR);
-  let idx = null;
-  try {
-    idx = loadVaultIndex(vault, { configDir, persist: false });
-  } catch {
-    idx = null;
-  }
-  return (rawTarget) => {
-    const clean = normalizeRelPath(normalizeLinkName(rawTarget));
-    if (!clean) return false;
-    const low = clean.toLowerCase();
-    const withMd = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
-    if (isPathExcluded(clean, excl, { caseInsensitive }) || isPathExcluded(withMd, excl, { caseInsensitive })) {
-      return true;
-    }
-    if (privateKeys.has(low) || privateKeys.has(low.replace(/\.md$/i, "")) || privateKeys.has(withMd.toLowerCase())) {
-      return true;
-    }
-    if (idx) {
-      const res = idx.resolveNote(clean);
-      if (res.blockedPrivate) return true;
-      if (res.path) {
-        try {
-          const raw = readVaultFileStrict(vault, res.path, { realVault });
-          if (isPrivateFrontmatter(raw)) return true;
-        } catch {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-}
-function rewritePortableLinks(text, { sharedTargetMap = /* @__PURE__ */ new Map(), isPrivateTarget = () => false, currentRelDir = "", portable = true } = {}) {
-  const { masked, restore } = maskCodeRegions(text);
-  const replaced = masked.replace(WIKILINK_RE, (_full, rawTarget, rawSubpath = "", rawAlias = "") => {
-    const target = String(rawTarget || "").trim();
-    const subpath = String(rawSubpath || "").trim();
-    const alias = String(rawAlias || "").trim();
-    if (!target) return _full;
-    if (isPrivateTarget(target)) {
-      return REDACTED_LINK_TEXT;
-    }
-    if (!portable) return _full;
-    const destRel = resolveSharedTarget(target, sharedTargetMap);
-    if (destRel) {
-      let rel = path10.posix.relative(currentRelDir || ".", destRel);
-      if (!rel.startsWith(".")) rel = `./${rel}`;
-      const anchor = subpath && !subpath.startsWith("^") ? `#${encodeRelMdHref(slugifyHeading(subpath))}` : "";
-      const display = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
-      return `[${display}](${encodeRelMdHref(rel)}${anchor})`;
-    }
-    return alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
-  });
-  return restore(replaced);
-}
-function sanitizeSharedSourceLine(rawSource, { sharedTargetMap = /* @__PURE__ */ new Map(), isPrivateTarget = () => false, currentRelDir = "" } = {}) {
-  const src = String(rawSource || "").trim();
-  if (!src) return { text: "", redacted: false };
-  const links = [...src.matchAll(WIKILINK_RE)];
-  for (const m of links) {
-    if (isPrivateTarget(m[1])) {
-      return { text: REDACTED_SOURCE_LABEL, redacted: true };
-    }
-  }
-  const rewritten = src.replace(WIKILINK_RE, (_full, rawTarget, rawSubpath = "", rawAlias = "") => {
-    const target = String(rawTarget || "").trim();
-    const subpath = String(rawSubpath || "").trim();
-    const alias = String(rawAlias || "").trim();
-    const destRel = resolveSharedTarget(target, sharedTargetMap);
-    if (destRel) {
-      let rel = path10.posix.relative(currentRelDir || ".", destRel);
-      if (!rel.startsWith(".")) rel = `./${rel}`;
-      const display = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
-      return `[${display}](${encodeRelMdHref(rel)})`;
-    }
-    const base = alias || normalizeRelPath(target).replace(/\.md$/i, "").split("/").pop();
-    return subpath ? `${base} (${subpath})` : base;
-  });
-  return { text: rewritten, redacted: false };
-}
-function parsePublishedManifest(raw = "") {
-  const text = stripBom(String(raw || ""));
-  const m = MANIFEST_RE.exec(text);
-  if (!m) return { records: {}, audience: "" };
-  try {
-    const parsed = JSON.parse(m[1]);
-    if (parsed && typeof parsed === "object" && parsed.records && typeof parsed.records === "object") {
-      return { records: parsed.records, audience: String(parsed.audience || "") };
-    }
-  } catch {
-  }
-  return { records: {}, audience: "" };
-}
-function renderPublishedManifest(records = {}, { audience = "" } = {}) {
-  const sortedEntries = Object.entries(records).sort(([a], [b]) => a.localeCompare(b));
-  const ordered = Object.fromEntries(sortedEntries);
-  const rows = sortedEntries.map(([id, rec]) => `| \`${id}\` | ${String(rec.title || "").replace(/\|/g, "\\|")} | ${rec.file} | \`${rec.content_hash}\` | ${rec.published_at} |`);
-  return [
-    "# Agent Deck \u5171\u4EAB\u53D1\u5E03\u6E05\u5355\uFF08\u673A\u8BFB\u64A4\u56DE\u4F9D\u636E\uFF09",
-    "",
-    "> \u6B64\u6587\u4EF6\u7531 Agent Deck \u81EA\u52A8\u7EF4\u62A4\uFF0C\u7528\u4E8E\u5E42\u7B49\u66F4\u65B0\u4E0E\u6309 ID \u5DEE\u96C6\u64A4\u9500\uFF1B\u8BF7\u52FF\u624B\u52A8\u7F16\u8F91 JSON \u533A\u5757\u3002",
-    "",
-    "| ID | \u6807\u9898 | \u6587\u4EF6 | Content Hash | \u53D1\u5E03\u65F6\u95F4 |",
-    "| --- | --- | --- | --- | --- |",
-    ...rows.length ? rows : ["| (\u65E0) | \u2014 | \u2014 | \u2014 | \u2014 |"],
-    "",
-    "<!-- agent-deck:published:start -->",
-    "```json",
-    JSON.stringify({ version: 1, audience: String(audience || ""), records: ordered }, null, 2),
-    "```",
-    "<!-- agent-deck:published:end -->",
-    ""
-  ].join("\n");
-}
-function appendPublishFrontmatter(mdText, { publishedFrom = "", contentHash = "", publishedAt = "" } = {}) {
-  const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
-  const fmEnd = frontmatterEnd(lines);
-  if (fmEnd <= 1) return mdText;
-  const insert = [
-    ...publishedFrom ? [`published_from: ${publishedFrom}`] : [],
-    ...contentHash ? [`content_hash: ${contentHash}`] : [],
-    ...publishedAt ? [`published_at: ${publishedAt}`] : []
-  ];
-  const out = [...lines.slice(0, fmEnd - 1), ...insert, ...lines.slice(fmEnd - 1)];
-  return out.join("\n").replace(/\n*$/, "\n");
-}
-function hashDeterministic(text) {
-  return createHash5("sha256").update(String(text || ""), "utf8").digest("hex").slice(0, 12);
-}
-function resolveNearestReal(p) {
-  const clean = path10.resolve(p);
-  if (fs8.existsSync(clean)) return realPathSafe(clean);
-  const tail = [];
-  let cur = clean;
-  for (; ; ) {
-    const up = path10.dirname(cur);
-    if (up === cur) return clean;
-    tail.unshift(path10.basename(cur));
-    if (fs8.existsSync(up)) return path10.join(realPathSafe(up), ...tail);
-    cur = up;
-  }
-}
-function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir = "" } = {}) {
-  const realVault = realPathSafe(vault);
-  const realMemDir = resolveNearestReal(memoryDirOf(vault, { configDir }));
-  const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const rawOut = externalDir ? path10.resolve(externalDir) : targetDir ? path10.resolve(targetDir) : sharedMemoryDirOf(vault, { configDir });
-  const lst = fs8.lstatSync(rawOut, { throwIfNoEntry: false });
-  if (lst && (lst.isSymbolicLink() || !lst.isDirectory())) {
-    throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u666E\u901A\u6587\u4EF6\uFF1A${rawOut}`);
-  }
-  const realOut = resolveNearestReal(rawOut);
-  if (!externalDir && !isPathContainedIn(realVault, realOut, { caseInsensitive })) {
-    throw new Error(`\u5E93\u5185\u5171\u4EAB\u76EE\u5F55\u4E0D\u80FD\u8D8A\u754C\u5230 Vault \u4E4B\u5916\uFF1A${rawOut}`);
-  }
-  if (isPathContainedIn(realMemDir, realOut, { caseInsensitive }) || isPathContainedIn(realOut, realMemDir, { caseInsensitive })) {
-    throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u4E0E\u79C1\u6709\u8BB0\u5FC6\u76EE\u5F55\u91CD\u5408\u6216\u4E92\u76F8\u5D4C\u5957\uFF1A${rawOut}`);
-  }
-  if (externalDir && realOut === realVault) {
-    throw new Error(`\u5916\u90E8\u5BFC\u51FA\u76EE\u5F55\u4E0D\u80FD\u76F4\u63A5\u6307\u5411 Vault \u6839\u76EE\u5F55\uFF1A${rawOut}`);
-  }
-  return rawOut;
-}
-function sanitizeExportRelPath(relPath) {
-  return normalizeRelPath(relPath).split("/").filter((seg) => seg && seg !== "." && seg !== "..").map((seg) => guardWinReservedFilename(seg)).join("/");
-}
-function cleanUserNoteForExport(raw, linkCtx) {
-  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
-  const fmEnd = frontmatterEnd(lines);
-  const fenced = fencedLines(lines);
-  const aiLines = aiGeneratedLineIndices(lines, { startLine: fmEnd });
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (aiLines.has(i)) continue;
-    const cleaned = cleanUserNoteLine(lines[i], { inFence: fenced.has(i) });
-    if (out.length && !cleaned.trim() && !out[out.length - 1].trim()) continue;
-    out.push(cleaned);
-  }
-  const joined = out.join("\n").trimEnd() + "\n";
-  return rewritePortableLinks(joined, linkCtx);
-}
-function sanitizeGraphLinks(list, linkCtx) {
-  const out = [];
-  for (const raw of list || []) {
-    const clean = String(raw || "").trim();
-    if (!clean) continue;
-    const m = /^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/.exec(clean);
-    if (m) {
-      if (linkCtx.isPrivateTarget(m[1])) continue;
-      if (linkCtx.portable) {
-        const dest = resolveSharedTarget(m[1], linkCtx.sharedTargetMap);
-        if (dest) {
-          let rel = path10.posix.relative(linkCtx.currentRelDir || ".", dest);
-          if (!rel.startsWith(".")) rel = `./${rel}`;
-          out.push(`[${m[3] || normalizeLinkName(m[1])}](${encodeRelMdHref(rel)})`);
-          continue;
-        }
-        out.push(m[3] || normalizeLinkName(m[1]));
-        continue;
-      }
-    }
-    out.push(clean);
-  }
-  return out;
-}
-function renderSharedIndex({ memoryItems = [], noteItems = [], audience = "" } = {}) {
-  const lines = [
-    "# Agent Deck \u5171\u4EAB\u8BB0\u5FC6\u7D22\u5F15",
-    "",
-    "> \u7531 Agent Deck \u6309\u6761\u53D1\u5E03\u751F\u6210\uFF08\u53EA\u542B `scope: shared` \u4E14\u6709\u6548\u3001\u975E\u79C1\u5BC6\u6761\u76EE\uFF1B`audience` \u4EC5\u4F5C\u53D1\u5E03\u7B5B\u9009\uFF0C\u4E0D\u662F\u8BBF\u95EE\u63A7\u5236\uFF09\u3002",
-    ...audience ? [`> \u5F53\u524D\u7B5B\u9009\u53D7\u4F17\uFF1A\`${audience}\``] : [],
-    "",
-    `## \u5171\u4EAB\u8BB0\u5FC6\uFF08${memoryItems.length} \u6761\uFF09`,
-    ""
-  ];
-  if (!memoryItems.length) {
-    lines.push("- \uFF08\u6682\u65E0\u5DF2\u53D1\u5E03\u5171\u4EAB\u8BB0\u5FC6\uFF09");
-  } else {
-    for (const item of memoryItems) {
-      const aud = item.audience?.length ? ` \xB7 \u53D7\u4F17:${item.audience.join(",")}` : "";
-      lines.push(`- [${item.title}](${encodeRelMdHref(`./${item.file}`)}) \xB7 \`${item.kind}\`${item.project ? ` \xB7 \u9879\u76EE:${item.project}` : ""}${aud}`);
-    }
-  }
-  if (noteItems.length) {
-    lines.push("", `## \u968F\u9644\u5171\u4EAB\u89C4\u8303\u4E0E\u7B14\u8BB0\uFF08${noteItems.length} \u7BC7\uFF09`, "");
-    for (const n of noteItems) {
-      lines.push(`- [${n.title}](${encodeRelMdHref(`./${n.file}`)})`);
-    }
-  }
-  lines.push("");
-  return lines.join("\n");
-}
-function planSharedMemoryPublish(vault, {
-  targetDir = "",
-  externalDir = "",
-  audience = "",
-  extraNotePaths = [],
-  portable = true,
-  configDir = "",
-  nowIso = (/* @__PURE__ */ new Date()).toISOString()
-} = {}) {
-  const realVault = realPathSafe(vault);
-  const outDir = assertSafeOutDir(vault, { targetDir, externalDir, configDir });
-  const memDir = memoryDirOf(vault, { configDir });
-  const relMemDir = normalizeRelPath(path10.relative(realVault, realPathSafe(memDir)));
-  const excludedDirs = excludedDirsOf(vault, { configDir });
-  const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const wantAudience = String(audience || "").trim().toLowerCase();
-  let prevManifest = { records: {} };
-  const manifestPath = path10.join(outDir, MEMORY_PUBLISHED_FILE);
-  const manLst = fs8.lstatSync(manifestPath, { throwIfNoEntry: false });
-  if (manLst && !manLst.isSymbolicLink() && manLst.isFile()) {
-    prevManifest = parsePublishedManifest(fs8.readFileSync(manifestPath, "utf8"));
-  }
-  const skipped = [];
-  const skippedPrivate = [];
-  const selectedMemories = [];
-  if (fs8.existsSync(memDir) && !fs8.lstatSync(memDir).isSymbolicLink()) {
-    for (const name2 of fs8.readdirSync(memDir).sort()) {
-      if (!name2.endsWith(".md") || isReservedMemoryFile(name2)) continue;
-      const rel = relMemDir ? `${relMemDir}/${name2}` : name2;
-      let raw = "";
-      try {
-        raw = readVaultFileStrict(vault, rel, { realVault });
-      } catch {
-        continue;
-      }
-      const parsed = parseMemoryFile(raw);
-      if (!parsed) continue;
-      if (parsed.scope !== "shared") continue;
-      if (isPrivateFrontmatter(raw) || parsed.private) {
-        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "private" });
-        continue;
-      }
-      if (parsed.state !== "\u6709\u6548" || parsed.status === "deprecated" || parsed.status === "rejected") {
-        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "inactive" });
-        continue;
-      }
-      if (parsed.status === "proposed") {
-        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "proposed" });
-        continue;
-      }
-      if (!isMemoryCurrent(parsed, { includeStale: false, includeProposed: false })) {
-        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "stale" });
-        continue;
-      }
-      if (wantAudience && parsed.audience?.length && !parsed.audience.some((a) => a.toLowerCase() === wantAudience)) {
-        skipped.push({ id: parsed.id, name: name2.replace(/\.md$/i, ""), reason: "audience" });
-        continue;
-      }
-      selectedMemories.push({ fileName: name2, relPath: rel, entry: parsed, raw });
-    }
-  }
-  const selectedNotes = [];
-  for (const rawNotePath of extraNotePaths || []) {
-    const normRel = normalizeRelPath(rawNotePath);
-    if (!normRel) continue;
-    if (isPathExcluded(normRel, excludedDirs, { caseInsensitive })) {
-      skippedPrivate.push({ path: normRel, reason: "excluded" });
-      continue;
-    }
-    let raw = "";
-    try {
-      raw = readVaultFileStrict(vault, normRel, { realVault });
-    } catch {
-      skipped.push({ id: normRel, name: normRel, reason: "unreadable" });
-      continue;
-    }
-    if (isPrivateFrontmatter(raw)) {
-      skippedPrivate.push({ path: normRel, reason: "private" });
-      continue;
-    }
-    const safeRel = sanitizeExportRelPath(normRel);
-    const destRel = `notes/${safeRel}`;
-    selectedNotes.push({
-      id: `note:${normRel}`,
-      sourceRel: normRel,
-      destRel,
-      title: normRel.replace(/\.md$/i, "").split("/").pop(),
-      raw
-    });
-  }
-  const sharedTargetMap = /* @__PURE__ */ new Map();
-  for (const m of selectedMemories) {
-    const stem = m.fileName.replace(/\.md$/i, "");
-    const keys = [
-      m.relPath,
-      m.relPath.replace(/\.md$/i, ""),
-      m.fileName,
-      stem,
-      m.entry.id,
-      m.entry.title
-    ];
-    for (const k of keys) {
-      const clean = normalizeRelPath(k).toLowerCase();
-      if (clean && !sharedTargetMap.has(clean)) sharedTargetMap.set(clean, m.fileName);
-    }
-  }
-  const baseCounts = /* @__PURE__ */ new Map();
-  for (const n of selectedNotes) {
-    const b = n.title.toLowerCase();
-    baseCounts.set(b, (baseCounts.get(b) || 0) + 1);
-  }
-  for (const n of selectedNotes) {
-    const fullLow = n.sourceRel.toLowerCase();
-    sharedTargetMap.set(fullLow, n.destRel);
-    sharedTargetMap.set(fullLow.replace(/\.md$/i, ""), n.destRel);
-    const b = n.title.toLowerCase();
-    if (baseCounts.get(b) === 1 && !sharedTargetMap.has(b)) sharedTargetMap.set(b, n.destRel);
-  }
-  const isPrivateTarget = buildPrivateTargetChecker(vault, { excludedDirs, configDir });
-  let redactedSources = 0;
-  const filesToWrite = [];
-  const nextRecords = {};
-  const added = [];
-  const updated = [];
-  const unchanged = [];
-  const memoryIndexItems = [];
-  const noteIndexItems = [];
-  for (const m of selectedMemories) {
-    const e = m.entry;
-    const linkCtx = { sharedTargetMap, isPrivateTarget, currentRelDir: ".", portable };
-    const rewrittenSources = [];
-    for (const s of e.sources || []) {
-      const r = sanitizeSharedSourceLine(s, linkCtx);
-      if (r.redacted) redactedSources++;
-      if (r.text) rewrittenSources.push(r.text);
-    }
-    const rewrittenSourceNotes = [];
-    for (const sn of e.sourceNotes || []) {
-      const r = sanitizeSharedSourceLine(sn, linkCtx);
-      if (r.redacted) redactedSources++;
-      if (r.text) rewrittenSourceNotes.push(r.text);
-    }
-    const rewrittenBody = rewritePortableLinks(e.text, linkCtx);
-    const safeTitle = rewritePortableLinks(e.title || rewrittenBody.slice(0, 48), linkCtx);
-    const baseMd = serializeMemoryFile({
-      id: e.id,
-      kind: e.kind,
-      text: rewrittenBody,
-      description: e.description,
-      state: e.state,
-      status: e.status,
-      statusAt: e.statusAt,
-      date: e.date,
-      eventDate: e.eventDate,
-      sources: rewrittenSources,
-      sourceNotes: rewrittenSourceNotes,
-      concepts: sanitizeGraphLinks(e.concepts, linkCtx),
-      extends: sanitizeGraphLinks(e.extends, linkCtx),
-      projectLink: sanitizeGraphLinks(e.projectLink ? [e.projectLink] : [], linkCtx)[0] || "",
-      conflictsWith: sanitizeGraphLinks(e.conflictsWith, linkCtx),
-      supersedes: sanitizeGraphLinks(e.supersedes, linkCtx),
-      supersededBy: sanitizeGraphLinks(e.supersededBy ? [e.supersededBy] : [], linkCtx)[0] || "",
-      project: e.project,
-      appliesTo: e.appliesTo,
-      domain: e.domain,
-      tags: e.tags,
-      provenance: e.provenance,
-      generatedBy: e.generatedBy,
-      verifiedRecords: e.verifiedRecords,
-      verified: e.verified,
-      verifiedBy: e.verifiedBy,
-      verifiedAt: e.verifiedAt,
-      alwaysInject: e.alwaysInject,
-      verdict: e.verdict,
-      validFrom: e.validFrom,
-      validUntil: e.validUntil,
-      staleAfter: e.staleAfter,
-      private: false,
-      scope: "shared",
-      audience: e.audience
-    });
-    const contentHash = hashDeterministic(baseMd);
-    const prev = prevManifest.records?.[e.id];
-    const isUnchanged = Boolean(prev && prev.content_hash === contentHash && prev.file === m.fileName);
-    const publishedAt = isUnchanged && prev.published_at ? prev.published_at : nowIso;
-    const finalMd = appendPublishFrontmatter(baseMd, {
-      publishedFrom: e.id,
-      contentHash,
-      publishedAt
-    });
-    nextRecords[e.id] = {
-      file: m.fileName,
-      content_hash: contentHash,
-      published_at: publishedAt,
-      kind: e.kind,
-      title: safeTitle,
-      source_type: "memory"
-    };
-    memoryIndexItems.push({
-      id: e.id,
-      title: safeTitle,
-      file: m.fileName,
-      kind: e.kind,
-      project: e.project,
-      audience: e.audience || []
-    });
-    const destAbs = path10.join(outDir, m.fileName);
-    const diskExists = fs8.existsSync(destAbs);
-    if (!prev) {
-      added.push({ id: e.id, file: m.fileName, title: e.title });
-      filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
-    } else if (!isUnchanged || !diskExists) {
-      updated.push({ id: e.id, file: m.fileName, title: e.title });
-      filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
-    } else {
-      unchanged.push({ id: e.id, file: m.fileName, title: e.title });
-    }
-  }
-  for (const n of selectedNotes) {
-    const linkCtx = {
-      sharedTargetMap,
-      isPrivateTarget,
-      currentRelDir: path10.posix.dirname(n.destRel),
-      portable
-    };
-    const finalNote = cleanUserNoteForExport(n.raw, linkCtx);
-    const contentHash = hashDeterministic(finalNote);
-    const prev = prevManifest.records?.[n.id];
-    const isUnchanged = Boolean(prev && prev.content_hash === contentHash && prev.file === n.destRel);
-    const publishedAt = isUnchanged && prev.published_at ? prev.published_at : nowIso;
-    nextRecords[n.id] = {
-      file: n.destRel,
-      content_hash: contentHash,
-      published_at: publishedAt,
-      kind: "note",
-      title: n.title,
-      source_type: "note"
-    };
-    noteIndexItems.push({ id: n.id, title: n.title, file: n.destRel });
-    const destAbs = path10.join(outDir, ...n.destRel.split("/"));
-    const diskExists = fs8.existsSync(destAbs);
-    if (!prev) {
-      added.push({ id: n.id, file: n.destRel, title: n.title });
-      filesToWrite.push({ rel: n.destRel, abs: destAbs, content: finalNote });
-    } else if (!isUnchanged || !diskExists) {
-      updated.push({ id: n.id, file: n.destRel, title: n.title });
-      filesToWrite.push({ rel: n.destRel, abs: destAbs, content: finalNote });
-    } else {
-      unchanged.push({ id: n.id, file: n.destRel, title: n.title });
-    }
-  }
-  const removed = [];
-  const filesToDelete = [];
-  const activeRelSet = new Set(Object.values(nextRecords).map((r) => r.file));
-  for (const [id, prev] of Object.entries(prevManifest.records || {})) {
-    const nextRec = nextRecords[id];
-    if (!nextRec) {
-      removed.push({ id, file: prev.file, title: prev.title || prev.file });
-      if (prev.file && !activeRelSet.has(prev.file)) {
-        filesToDelete.push({ rel: prev.file, abs: path10.join(outDir, ...prev.file.split("/")) });
-      }
-    } else if (prev.file && prev.file !== nextRec.file && !activeRelSet.has(prev.file)) {
-      filesToDelete.push({ rel: prev.file, abs: path10.join(outDir, ...prev.file.split("/")) });
-    }
-  }
-  const indexContent = renderSharedIndex({ memoryItems: memoryIndexItems, noteItems: noteIndexItems, audience });
-  const manifestContent = renderPublishedManifest(nextRecords, { audience });
-  return {
-    outDir,
-    added,
-    updated,
-    unchanged,
-    removed,
-    skipped,
-    skippedPrivate,
-    redactedSources,
-    filesToWrite,
-    filesToDelete,
-    indexContent,
-    manifestContent,
-    totalPublished: Object.keys(nextRecords).length
-  };
-}
-function publishSharedMemory(vault, opts = {}) {
-  const plan = planSharedMemoryPublish(vault, opts);
-  const outDir = plan.outDir;
-  const realVault = realPathSafe(vault);
-  const outParent = resolveNearestReal(outDir);
-  if (!opts.externalDir && !isPathContainedIn(realVault, outParent, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
-    throw new Error(`\u5171\u4EAB\u76EE\u5F55\u8D8A\u754C\uFF1A${outDir}`);
-  }
-  fs8.mkdirSync(outDir, { recursive: true });
-  const realOut = realPathSafe(outDir);
-  let written = 0;
-  let deleted = 0;
-  const writeIfChanged = (absPath, content) => {
-    const targetDir = path10.dirname(absPath);
-    fs8.mkdirSync(targetDir, { recursive: true });
-    const lst = fs8.lstatSync(absPath, { throwIfNoEntry: false });
-    if (lst?.isSymbolicLink()) throw new Error(`\u62D2\u7EDD\u8986\u76D6\u7B26\u53F7\u94FE\u63A5\uFF1A${absPath}`);
-    const prev = lst?.isFile() ? fs8.readFileSync(absPath, "utf8") : null;
-    if (prev === content) return false;
-    writeAtomicSync(absPath, content);
-    written++;
-    return true;
-  };
-  for (const f of plan.filesToWrite) {
-    writeIfChanged(f.abs, f.content);
-  }
-  for (const d of plan.filesToDelete) {
-    const lst = fs8.lstatSync(d.abs, { throwIfNoEntry: false });
-    if (!lst || lst.isSymbolicLink() || !lst.isFile()) continue;
-    if (!isPathContainedIn(realOut, realPathSafe(d.abs), { caseInsensitive: isCaseInsensitiveFs(realOut) })) continue;
-    fs8.unlinkSync(d.abs);
-    deleted++;
-  }
-  writeIfChanged(path10.join(outDir, MEMORY_INDEX_FILE), plan.indexContent);
-  writeIfChanged(path10.join(outDir, MEMORY_PUBLISHED_FILE), plan.manifestContent);
-  return {
-    ...plan,
-    changed: written > 0 || deleted > 0,
-    written,
-    deleted
-  };
-}
-function formatPublishPreview(plan) {
-  if (!plan) return "\u65E0\u6CD5\u751F\u6210\u53D1\u5E03\u9884\u89C8\u3002";
-  const lines = [
-    `\u53D1\u5E03\u76EE\u6807\uFF1A${plan.outDir}`,
-    `\u6458\u8981\uFF1A+\u65B0\u589E ${plan.added.length} \xB7 ~\u66F4\u65B0 ${plan.updated.length} \xB7 -\u64A4\u9500\u5220\u9664 ${plan.removed.length} \xB7 =\u672A\u53D8 ${plan.unchanged.length} \xB7 !\u8DF3\u8FC7 ${plan.skipped.length + plan.skippedPrivate.length}${plan.redactedSources ? ` \xB7 \u5DF2\u8131\u654F\u79C1\u5BC6\u6765\u6E90 ${plan.redactedSources} \u5904` : ""}`
-  ];
-  const pushList = (label, arr, fmt) => {
-    if (!arr?.length) return;
-    lines.push("", `${label}\uFF08${arr.length}\uFF09\uFF1A`);
-    for (const item of arr.slice(0, 20)) lines.push(`- ${fmt(item)}`);
-    if (arr.length > 20) lines.push(`- \u2026 \u53E6\u6709 ${arr.length - 20} \u6761`);
-  };
-  pushList("\u65B0\u589E", plan.added, (x) => `${x.title || x.file} \u2192 ${x.file}`);
-  pushList("\u66F4\u65B0", plan.updated, (x) => `${x.title || x.file} \u2192 ${x.file}`);
-  pushList("\u64A4\u9500\u5220\u9664", plan.removed, (x) => `${x.title || x.file}\uFF08${x.file}\uFF09`);
-  pushList("\u8DF3\u8FC7", [...plan.skipped, ...plan.skippedPrivate], (x) => `${x.name || x.path || x.id}\uFF08${x.reason}\uFF09`);
-  return lines.join("\n");
 }
 
 // src/context-core/mcp-clients.js
@@ -7526,7 +7700,7 @@ function loadHookState(sessionId, opts = {}) {
 }
 function pruneHookStateDir(dir, now) {
   try {
-    const files = fs12.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
+    const files2 = fs12.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => {
       const p = path14.join(dir, n);
       try {
         return { path: p, mtimeMs: fs12.statSync(p).mtimeMs };
@@ -7534,10 +7708,10 @@ function pruneHookStateDir(dir, now) {
         return null;
       }
     }).filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs);
-    for (let i = 0; i < files.length; i++) {
-      if (i >= HOOK_STATE_MAX_FILES || now - files[i].mtimeMs > HOOK_STATE_TTL_MS) {
+    for (let i = 0; i < files2.length; i++) {
+      if (i >= HOOK_STATE_MAX_FILES || now - files2[i].mtimeMs > HOOK_STATE_TTL_MS) {
         try {
-          fs12.rmSync(files[i].path, { force: true });
+          fs12.rmSync(files2[i].path, { force: true });
         } catch {
         }
       }
@@ -7992,7 +8166,7 @@ function run(argv, { start } = {}) {
       return { code: 1, out: e?.message || String(e) };
     }
   }
-  const vault = flags.vault ? path15.resolve(flags.vault) : resolveVault(start);
+  const vault = flags.vault ? resolveVaultRoot(flags.vault) : resolveVault(start);
   if (!vault || !fs13.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `\u627E\u4E0D\u5230\u5E93\u6839\uFF1B\u7528 --vault \u6307\u8FC7\u6765\uFF1A${flags.vault || "(\u672A\u7ED9)"}` };
   const indexOpts = {
     ...flags.indexDir ? { indexDir: flags.indexDir, persist: true } : {},
@@ -8102,6 +8276,7 @@ function run(argv, { start } = {}) {
   if (verb === "handoff-propose") {
     try {
       const res = proposeHandoff(vault, {
+        configDir: flags.configDir,
         taskRef: flags.task || args.join(" ").trim(),
         agent: flags.agent,
         cwd: flags.cwd,
@@ -8122,6 +8297,7 @@ function run(argv, { start } = {}) {
   }
   if (verb === "handoff-list") {
     const list = listHandoffProposals(vault, {
+      configDir: flags.configDir,
       taskRef: flags.task || args.join(" ").trim(),
       includeApplied: Boolean(flags.all)
     });
@@ -8338,4 +8514,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 24;
+export const ASSET_VERSION = 28;

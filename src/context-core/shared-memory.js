@@ -12,7 +12,7 @@ import {
   MEMORY_ARCHIVE_SUBDIR,
   MEMORY_INDEX_FILE,
   MEMORY_PUBLISHED_FILE,
-  isReservedMemoryFile,
+  isMemoryEntryFile,
   parseMemoryFile,
   serializeMemoryFile,
 } from "../memory-store.js";
@@ -24,6 +24,7 @@ import {
   memoryDirOf,
   normalizeRelPath,
   readVaultFileStrict,
+  readPluginConfig,
   realPathSafe,
   sharedMemoryDirOf,
 } from "./config.js";
@@ -104,7 +105,7 @@ export function buildPrivateTargetChecker(vault, { excludedDirs = [], configDir 
     const lst = fs.lstatSync(dirAbs, { throwIfNoEntry: false });
     if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return;
     for (const name of fs.readdirSync(dirAbs)) {
-      if (!name.endsWith(".md") || isReservedMemoryFile(name)) continue;
+      if (!isMemoryEntryFile(name)) continue;
       const rel = prefixRel ? `${prefixRel}/${name}` : name;
       try {
         const raw = readVaultFileStrict(vault, rel, { realVault });
@@ -230,13 +231,13 @@ export function parsePublishedManifest(raw = "") {
   try {
     const parsed = JSON.parse(m[1]);
     if (parsed && typeof parsed === "object" && parsed.records && typeof parsed.records === "object") {
-      return { records: parsed.records, audience: String(parsed.audience || "") };
+      return { records: parsed.records, indexHash: parsed.index_hash || "", version: parsed.version, audience: String(parsed.audience || "") };
     }
   } catch { /* corrupt manifest treated as empty */ }
   return { records: {}, audience: "" };
 }
 
-export function renderPublishedManifest(records = {}, { audience = "" } = {}) {
+export function renderPublishedManifest(records = {}, { audience = "", indexHash = "", version = 2 } = {}) {
   const sortedEntries = Object.entries(records).sort(([a], [b]) => a.localeCompare(b));
   const ordered = Object.fromEntries(sortedEntries);
   const rows = sortedEntries.map(([id, rec]) =>
@@ -252,7 +253,7 @@ export function renderPublishedManifest(records = {}, { audience = "" } = {}) {
     "",
     "<!-- agent-deck:published:start -->",
     "```json",
-    JSON.stringify({ version: 1, audience: String(audience || ""), records: ordered }, null, 2),
+    JSON.stringify({ version, ...(indexHash ? { index_hash: indexHash } : {}), audience: String(audience || ""), records: ordered }, null, 2),
     "```",
     "<!-- agent-deck:published:end -->",
     "",
@@ -274,6 +275,45 @@ function appendPublishFrontmatter(mdText, { publishedFrom = "", contentHash = ""
 
 function hashDeterministic(text) {
   return createHash("sha256").update(String(text || ""), "utf8").digest("hex").slice(0, 12);
+}
+
+// v1 hashed the source before adding the three publication fields.
+function matchesPublishedCopy(raw, id, record) {
+  if (record.file_hash) return hashDeterministic(raw) === record.file_hash;
+  if (record.source_type === "note") return hashDeterministic(raw) === record.content_hash;
+  const fields = "published_from: " + id + "\ncontent_hash: " + record.content_hash + "\npublished_at: " + record.published_at + "\n";
+  return raw.includes(fields) && hashDeterministic(raw.replace(fields, "")) === record.content_hash;
+}
+
+function readManifest(dir) {
+  const file = path.join(dir, MEMORY_PUBLISHED_FILE);
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return { records: {} };
+  if (!stat.isFile()) throw new Error("共享清单不是普通文件");
+  const raw = fs.readFileSync(file, "utf8");
+  const manifest = parsePublishedManifest(raw);
+  if (![1, 2].includes(manifest.version) || raw !== renderPublishedManifest(manifest.records, manifest)) {
+    throw new Error("共享清单已修改或无法解析，已停止发布");
+  }
+  return manifest;
+}
+
+// Directory membership alone never grants access. Read the same bytes we verify.
+export function loadPublishedEntries(dir) {
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat?.isDirectory()) return [];
+  const entries = [];
+  for (const [id, record] of Object.entries(readManifest(dir).records)) {
+    const name = record.file;
+    if (record.source_type !== "memory" || !isMemoryEntryFile(name) || /[\\/]/.test(name)) continue;
+    if (!fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()) continue;
+    const raw = readVaultFileStrict(dir, name);
+    if (!matchesPublishedCopy(raw, id, record) || isPrivateFrontmatter(raw)) continue;
+    const parsed = parseMemoryFile(raw);
+    if (parsed?.id !== id || parsed.scope !== "shared" || !isMemoryCurrent(parsed)) continue;
+    entries.push({ ...parsed, name: name.replace(/\.md$/i, ""), path: path.join(dir, name) });
+  }
+  return entries;
 }
 
 function resolveNearestReal(p) {
@@ -324,7 +364,7 @@ function cleanUserNoteForExport(raw, linkCtx) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
-  const aiLines = aiGeneratedLineIndices(lines, { startLine: fmEnd });
+  const aiLines = aiGeneratedLineIndices(lines, { startLine: fmEnd, dataDir: linkCtx.dataDir });
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (aiLines.has(i)) continue;
@@ -409,12 +449,19 @@ export function planSharedMemoryPublish(
   const caseInsensitive = isCaseInsensitiveFs(realVault);
   const wantAudience = String(audience || "").trim().toLowerCase();
 
-  let prevManifest = { records: {} };
-  const manifestPath = path.join(outDir, MEMORY_PUBLISHED_FILE);
-  const manLst = fs.lstatSync(manifestPath, { throwIfNoEntry: false });
-  if (manLst && !manLst.isSymbolicLink() && manLst.isFile()) {
-    prevManifest = parsePublishedManifest(fs.readFileSync(manifestPath, "utf8"));
-  }
+  const prevManifest = readManifest(outDir);
+  const previous = new Map(Object.entries(prevManifest.records).map(([id, rec]) => [rec.file, { id, rec }]));
+  const conflicts = new Set();
+  const writable = rel => {
+    if (!rel || rel.split(/[\\/]/).some(part => !part || part === "." || part === "..")) return false;
+    const file = path.join(outDir, rel);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return true;
+    const owner = previous.get(rel);
+    if (owner && stat.isFile() && matchesPublishedCopy(readVaultFileStrict(outDir, rel), owner.id, owner.rec)) return true;
+    conflicts.add(rel);
+    return false;
+  };
 
   const skipped = [];
   const skippedPrivate = [];
@@ -422,8 +469,12 @@ export function planSharedMemoryPublish(
 
   if (fs.existsSync(memDir) && !fs.lstatSync(memDir).isSymbolicLink()) {
     for (const name of fs.readdirSync(memDir).sort()) {
-      if (!name.endsWith(".md") || isReservedMemoryFile(name)) continue;
+      if (!isMemoryEntryFile(name)) continue;
       const rel = relMemDir ? `${relMemDir}/${name}` : name;
+      if (isPathExcluded(rel, excludedDirs, { caseInsensitive })) {
+        skippedPrivate.push({ path: rel, reason: "excluded" });
+        continue;
+      }
       let raw = "";
       try {
         raw = readVaultFileStrict(vault, rel, { realVault });
@@ -454,10 +505,12 @@ export function planSharedMemoryPublish(
         skipped.push({ id: parsed.id, name: name.replace(/\.md$/i, ""), reason: "audience" });
         continue;
       }
+      if (!writable(name)) continue;
       selectedMemories.push({ fileName: name, relPath: rel, entry: parsed, raw });
     }
   }
 
+  const dataDir = readPluginConfig(vault, { configDir }).dataDir;
   const selectedNotes = [];
   for (const rawNotePath of extraNotePaths || []) {
     const normRel = normalizeRelPath(rawNotePath);
@@ -479,6 +532,7 @@ export function planSharedMemoryPublish(
     }
     const safeRel = sanitizeExportRelPath(normRel);
     const destRel = `notes/${safeRel}`;
+    if (!writable(destRel)) continue;
     selectedNotes.push({
       id: `note:${normRel}`,
       sourceRel: normRel,
@@ -544,13 +598,14 @@ export function planSharedMemoryPublish(
       if (r.redacted) redactedSources++;
       if (r.text) rewrittenSourceNotes.push(r.text);
     }
+    const safe = value => rewritePortableLinks(value || "", linkCtx);
     const rewrittenBody = rewritePortableLinks(e.text, linkCtx);
     const safeTitle = rewritePortableLinks(e.title || rewrittenBody.slice(0, 48), linkCtx);
     const baseMd = serializeMemoryFile({
       id: e.id,
       kind: e.kind,
       text: rewrittenBody,
-      description: e.description,
+      description: safe(e.description),
       state: e.state,
       status: e.status,
       statusAt: e.statusAt,
@@ -564,15 +619,15 @@ export function planSharedMemoryPublish(
       conflictsWith: sanitizeGraphLinks(e.conflictsWith, linkCtx),
       supersedes: sanitizeGraphLinks(e.supersedes, linkCtx),
       supersededBy: sanitizeGraphLinks(e.supersededBy ? [e.supersededBy] : [], linkCtx)[0] || "",
-      project: e.project,
-      appliesTo: e.appliesTo,
-      domain: e.domain,
-      tags: e.tags,
+      project: safe(e.project),
+      appliesTo: safe(e.appliesTo),
+      domain: safe(e.domain),
+      tags: e.tags.map(safe),
       provenance: e.provenance,
-      generatedBy: e.generatedBy,
-      verifiedRecords: e.verifiedRecords,
+      generatedBy: safe(e.generatedBy),
+      verifiedRecords: e.verifiedRecords.map(r => ({ ...r, by: safe(r.by) })),
       verified: e.verified,
-      verifiedBy: e.verifiedBy,
+      verifiedBy: safe(e.verifiedBy),
       verifiedAt: e.verifiedAt,
       alwaysInject: e.alwaysInject,
       verdict: e.verdict,
@@ -581,7 +636,7 @@ export function planSharedMemoryPublish(
       staleAfter: e.staleAfter,
       private: false,
       scope: "shared",
-      audience: e.audience,
+      audience: e.audience.map(safe),
     });
 
     const contentHash = hashDeterministic(baseMd);
@@ -596,6 +651,7 @@ export function planSharedMemoryPublish(
 
     nextRecords[e.id] = {
       file: m.fileName,
+      file_hash: hashDeterministic(finalMd),
       content_hash: contentHash,
       published_at: publishedAt,
       kind: e.kind,
@@ -607,20 +663,20 @@ export function planSharedMemoryPublish(
       title: safeTitle,
       file: m.fileName,
       kind: e.kind,
-      project: e.project,
+      project: safe(e.project),
       audience: e.audience || [],
     });
 
     const destAbs = path.join(outDir, m.fileName);
     const diskExists = fs.existsSync(destAbs);
     if (!prev) {
-      added.push({ id: e.id, file: m.fileName, title: e.title });
+      added.push({ id: e.id, file: m.fileName, title: safeTitle });
       filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
     } else if (!isUnchanged || !diskExists) {
-      updated.push({ id: e.id, file: m.fileName, title: e.title });
+      updated.push({ id: e.id, file: m.fileName, title: safeTitle });
       filesToWrite.push({ rel: m.fileName, abs: destAbs, content: finalMd });
     } else {
-      unchanged.push({ id: e.id, file: m.fileName, title: e.title });
+      unchanged.push({ id: e.id, file: m.fileName, title: safeTitle });
     }
   }
 
@@ -631,7 +687,7 @@ export function planSharedMemoryPublish(
       currentRelDir: path.posix.dirname(n.destRel),
       portable,
     };
-    const finalNote = cleanUserNoteForExport(n.raw, linkCtx);
+    const finalNote = cleanUserNoteForExport(n.raw, { ...linkCtx, dataDir });
     const contentHash = hashDeterministic(finalNote);
     const prev = prevManifest.records?.[n.id];
     const isUnchanged = Boolean(prev && prev.content_hash === contentHash && prev.file === n.destRel);
@@ -667,16 +723,22 @@ export function planSharedMemoryPublish(
     const nextRec = nextRecords[id];
     if (!nextRec) {
       removed.push({ id, file: prev.file, title: prev.title || prev.file });
-      if (prev.file && !activeRelSet.has(prev.file)) {
+      if (prev.file && !activeRelSet.has(prev.file) && writable(prev.file)) {
         filesToDelete.push({ rel: prev.file, abs: path.join(outDir, ...prev.file.split("/")) });
       }
-    } else if (prev.file && prev.file !== nextRec.file && !activeRelSet.has(prev.file)) {
+    } else if (prev.file && prev.file !== nextRec.file && !activeRelSet.has(prev.file) && writable(prev.file)) {
       filesToDelete.push({ rel: prev.file, abs: path.join(outDir, ...prev.file.split("/")) });
     }
   }
 
   const indexContent = renderSharedIndex({ memoryItems: memoryIndexItems, noteItems: noteIndexItems, audience });
-  const manifestContent = renderPublishedManifest(nextRecords, { audience });
+  const indexFile = path.join(outDir, MEMORY_INDEX_FILE);
+  const indexStat = fs.lstatSync(indexFile, { throwIfNoEntry: false });
+  if (indexStat) {
+    const raw = indexStat.isFile() ? fs.readFileSync(indexFile, "utf8") : null;
+    if (raw !== indexContent && (!raw || hashDeterministic(raw) !== prevManifest.indexHash)) conflicts.add(MEMORY_INDEX_FILE);
+  }
+  const manifestContent = renderPublishedManifest(nextRecords, { audience, indexHash: hashDeterministic(indexContent) });
 
   return {
     outDir,
@@ -691,6 +753,7 @@ export function planSharedMemoryPublish(
     filesToDelete,
     indexContent,
     manifestContent,
+    conflicts: [...conflicts],
     totalPublished: Object.keys(nextRecords).length,
   };
 }
@@ -731,7 +794,7 @@ export function publishSharedMemory(vault, opts = {}) {
     deleted++;
   }
 
-  writeIfChanged(path.join(outDir, MEMORY_INDEX_FILE), plan.indexContent);
+  if (!plan.conflicts.includes(MEMORY_INDEX_FILE)) writeIfChanged(path.join(outDir, MEMORY_INDEX_FILE), plan.indexContent);
   writeIfChanged(path.join(outDir, MEMORY_PUBLISHED_FILE), plan.manifestContent);
 
   return {
@@ -743,23 +806,10 @@ export function publishSharedMemory(vault, opts = {}) {
 }
 
 export function renderSharedSnapshotFromDir(sharedDir) {
-  const realDir = realPathSafe(sharedDir);
-  const dirLst = fs.lstatSync(sharedDir, { throwIfNoEntry: false });
   const header = "<!-- Agent Deck shared memory: generated from published layer -->\n" +
-    "> 由 Agent Deck 共享记忆层（`Agent Deck/共享记忆/`）生成。仅供参考，用户本次明确表达优先；`audience` 仅作发布时筛选，不是访问控制。\n\n";
-  if (!dirLst || dirLst.isSymbolicLink() || !dirLst.isDirectory()) return `${header}（暂无已发布共享记忆）\n`;
-
+    "> 由 Agent Deck 共享记忆层生成。仅供参考，用户本次明确表达优先；`audience` 仅作发布时筛选，不是访问控制。\n\n";
   const blocks = [];
-  for (const name of fs.readdirSync(sharedDir).sort()) {
-    if (!name.endsWith(".md") || isReservedMemoryFile(name)) continue;
-    const abs = path.join(sharedDir, name);
-    const lst = fs.lstatSync(abs, { throwIfNoEntry: false });
-    if (!lst || lst.isSymbolicLink() || !lst.isFile()) continue;
-    if (!isPathContainedIn(realDir, realPathSafe(abs), { caseInsensitive: isCaseInsensitiveFs(realDir) })) continue;
-    const raw = fs.readFileSync(abs, "utf8");
-    if (isPrivateFrontmatter(raw)) continue;
-    const parsed = parseMemoryFile(raw);
-    if (!parsed || parsed.private || parsed.state !== "有效") continue;
+  for (const parsed of loadPublishedEntries(sharedDir)) {
     const label = parsed.type || parsed.kind || "记忆";
     const meta = [parsed.project ? `项目:${parsed.project}` : "", parsed.date || ""].filter(Boolean).join(" · ");
     blocks.push(`- **${label}**：${parsed.text}${meta ? `（${meta}）` : ""}`);
@@ -782,6 +832,7 @@ export function formatPublishPreview(plan) {
     for (const item of arr.slice(0, 20)) lines.push(`- ${fmt(item)}`);
     if (arr.length > 20) lines.push(`- … 另有 ${arr.length - 20} 条`);
   };
+  pushList("已保留冲突文件", plan.conflicts, x => x);
   pushList("新增", plan.added, (x) => `${x.title || x.file} → ${x.file}`);
   pushList("更新", plan.updated, (x) => `${x.title || x.file} → ${x.file}`);
   pushList("撤销删除", plan.removed, (x) => `${x.title || x.file}（${x.file}）`);

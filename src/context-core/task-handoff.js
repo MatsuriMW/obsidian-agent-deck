@@ -2,6 +2,7 @@
 // and append-only `status: proposed` handoff proposal store.
 // Pure Node module: zero Obsidian / Electron / i18n dependencies.
 
+import { DEFAULT_PATHS, resolveDataPaths } from "../memory-store.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -10,10 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expandHome, guardWinReservedFilename, writeAtomicSync } from "../platform.js";
 import { fencedLines, frontmatterEnd, parseFrontmatterBlock, safeDecodeUri, width, yamlStr } from "../outline.js";
-import { isCaseInsensitiveFs, isPathContainedIn, normalizeRelPath, readVaultFileStrict, realPathSafe } from "./config.js";
-import { cleanUserNoteLine, isAnswerArchiveLine, isHandoffHeaderLine } from "./note-hygiene.js";
+import { isCaseInsensitiveFs, isPathContainedIn, normalizeRelPath, readPluginConfig, readVaultFileStrict, realPathSafe } from "./config.js";
+import { cleanUserNoteLine, outputLinkKind, isHandoffHeaderLine } from "./note-hygiene.js";
 
-export const HANDOFF_PROPOSALS_DIR = "Agent Deck/交接";
+export const HANDOFF_PROPOSALS_DIR = DEFAULT_PATHS.handoffDir;
 
 const FIELD_PATTERNS = [
   { key: "deliverables", re: /^\s*(?:[-*+]|\d+[.)])\s+(?:📦\s*)?(?:\*\*|__)?(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)(?:\*\*|__)?\s*[：:]\s*(.*)$/i },
@@ -25,7 +26,7 @@ const FIELD_PATTERNS = [
 ];
 
 const BULLET_CONTENT_RE = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
-const ANSWER_LINK_RE = /\[\[(Agent Deck\/Answers\/[^\]|]+)(?:\|[^\]]*)?\]\]/i;
+const ANSWER_LINK_RE = /\[\[([^\]|\n]+\/Answers\/[^\]|]+)(?:\|[^\]]*)?\]\]/i;
 const VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
 
 function stripWrappingQuotesAndTicks(s) {
@@ -94,7 +95,7 @@ function parseDeliverableItem(rawText) {
   };
 }
 
-export function parseTaskHandoff(blockText = "") {
+export function parseTaskHandoff(blockText = "", dataDir) {
   const lines = String(blockText || "").replace(/\r\n/g, "\n").split("\n");
   const fenced = fencedLines(lines);
   const deliverables = [];
@@ -138,13 +139,8 @@ export function parseTaskHandoff(blockText = "") {
     if (!rawLine.trim()) continue;
     const lineIndent = width(rawLine);
 
-    if (isAnswerArchiveLine(rawLine)) {
-      const am = ANSWER_LINK_RE.exec(rawLine);
-      if (am) pushAnswer(am[1]);
-    } else {
-      const am = ANSWER_LINK_RE.exec(rawLine);
-      if (am) pushAnswer(am[1]);
-    }
+    const am = ANSWER_LINK_RE.exec(rawLine);
+    if (am && outputLinkKind(am[1], dataDir) === "answersDir") pushAnswer(am[1]);
 
     if (isHandoffHeaderLine(rawLine)) {
       sawHandoffHeader = true;
@@ -517,17 +513,17 @@ function sanitizeSlug(raw) {
   return guardWinReservedFilename(cleaned);
 }
 
-function ensureSafeProposalDir(vault) {
+function ensureSafeProposalDir(vault, proposalDir) {
   const realVault = realPathSafe(vault);
   const caseInsensitive = isCaseInsensitiveFs(realVault);
-  const parts = HANDOFF_PROPOSALS_DIR.split("/");
+  const parts = proposalDir.split("/");
   let cur = realVault;
   for (const seg of parts) {
     cur = path.join(cur, seg);
     const lst = fs.lstatSync(cur, { throwIfNoEntry: false });
     if (lst) {
       if (lst.isSymbolicLink() || !lst.isDirectory()) {
-        throw new Error(`交接提案目录不安全（禁止符号链接或同名文件）：${HANDOFF_PROPOSALS_DIR}`);
+        throw new Error(`交接提案目录不安全（禁止符号链接或同名文件）：${proposalDir}`);
       }
     } else {
       fs.mkdirSync(cur, { recursive: true });
@@ -535,7 +531,7 @@ function ensureSafeProposalDir(vault) {
   }
   const realDir = realPathSafe(cur);
   if (!isPathContainedIn(realVault, realDir, { caseInsensitive })) {
-    throw new Error(`交接提案目录越界：${HANDOFF_PROPOSALS_DIR}`);
+    throw new Error(`交接提案目录越界：${proposalDir}`);
   }
   return { realVault, dir: realDir };
 }
@@ -543,6 +539,7 @@ function ensureSafeProposalDir(vault) {
 export function proposeHandoff(
   vault,
   {
+    configDir = "",
     taskRef = "",
     agent = "",
     cwd = "",
@@ -569,7 +566,8 @@ export function proposeHandoff(
 
   const parsedDeliverables = delivArr.map(parseDeliverableItem).filter(Boolean);
   const verified = verifyDeliverables(parsedDeliverables, { cwd, vaultPath: vault });
-  const { dir } = ensureSafeProposalDir(vault);
+  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
+  const { dir } = ensureSafeProposalDir(vault, proposalDir);
 
   const dateObj = now instanceof Date ? now : new Date(now);
   const createdAt = Number.isNaN(dateObj.getTime()) ? new Date().toISOString() : dateObj.toISOString();
@@ -579,7 +577,7 @@ export function proposeHandoff(
     .digest("hex")
     .slice(0, 8);
   const fileName = `${day}-${sanitizeSlug(cleanRef)}-${hash}.md`;
-  const relPath = `${HANDOFF_PROPOSALS_DIR}/${fileName}`;
+  const relPath = `${proposalDir}/${fileName}`;
   const absPath = path.join(dir, fileName);
 
   const fm = [
@@ -616,9 +614,10 @@ export function proposeHandoff(
   };
 }
 
-export function listHandoffProposals(vault, { taskRef = "", includeApplied = false } = {}) {
+export function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
+  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
   const realVault = realPathSafe(vault);
-  const dir = path.join(realVault, ...HANDOFF_PROPOSALS_DIR.split("/"));
+  const dir = path.join(realVault, ...proposalDir.split("/"));
   const lst = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return [];
 
@@ -627,8 +626,8 @@ export function listHandoffProposals(vault, { taskRef = "", includeApplied = fal
   const out = [];
 
   for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith(".md")) continue;
-    const relPath = `${HANDOFF_PROPOSALS_DIR}/${name}`;
+    if (!/\.md$/i.test(name)) continue;
+    const relPath = `${proposalDir}/${name}`;
     try {
       const raw = readVaultFileStrict(vault, relPath, { realVault });
       const lines = raw.replace(/\r\n/g, "\n").split("\n");

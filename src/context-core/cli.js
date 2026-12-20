@@ -4,6 +4,7 @@ import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matc
 
 import fs from "node:fs";
 import path from "node:path";
+import { resolveVaultRoot } from "../platform.js";
 import { fileURLToPath } from "node:url";
 import {
   MEMORY_DIR_DEFAULT,
@@ -324,7 +325,7 @@ export function run(argv, { start } = {}) {
     }
   }
 
-  const vault = flags.vault ? path.resolve(flags.vault) : resolveVault(start);
+  const vault = flags.vault ? resolveVaultRoot(flags.vault) : resolveVault(start);
   if (!vault || !fs.existsSync(vault)) return { code: verb === "hook" ? 0 : 2, out: verb === "hook" ? "" : `找不到库根；用 --vault 指过来：${flags.vault || "(未给)"}` };
 
   const indexOpts = {
@@ -452,6 +453,7 @@ export function run(argv, { start } = {}) {
   if (verb === "handoff-propose") {
     try {
       const res = proposeHandoff(vault, {
+        configDir: flags.configDir,
         taskRef: flags.task || args.join(" ").trim(),
         agent: flags.agent,
         cwd: flags.cwd,
@@ -473,6 +475,7 @@ export function run(argv, { start } = {}) {
 
   if (verb === "handoff-list") {
     const list = listHandoffProposals(vault, {
+      configDir: flags.configDir,
       taskRef: flags.task || args.join(" ").trim(),
       includeApplied: Boolean(flags.all),
     });

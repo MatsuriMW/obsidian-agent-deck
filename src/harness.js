@@ -251,7 +251,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
       const fenced = J.fencedLines(allLines);
       const { fmEnd } = parseFrontmatter(allLines);
       for (let i = 0; i < fmEnd; i++) fenced.add(i);
-      const aiLines = ref.subpath?.startsWith("^") ? new Set() : aiGeneratedLineIndices(allLines, { startLine: fmEnd });
+      const aiLines = ref.subpath?.startsWith("^") ? new Set() : aiGeneratedLineIndices(allLines, { startLine: fmEnd, dataDir: resolveKernelContext(plugin).host.settings?.dataDir });
       const okfHeader = !ref.subpath ? extractOkfHeader(raw) : "";
       let excerpt = "";
       let toc = "";

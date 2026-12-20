@@ -55,6 +55,10 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 
 ## 6. 运行时工具（纯 Node 内核 + CLI + stdio MCP）
 
+迁移前持久化路径清单，重启只提示手动继续。迁移失败补偿 SQLite 任务引用，成功时同步概览整理进度与拒绝记录。刷新仅替换可确认未手改的索引与画像，旧版无标记文件须能按原时间戳精确重建。
+
+下文 `Agent Deck/` 为默认数据目录。CLI 与 MCP 按所选宿主的 `dataDir` 定位记忆、共享与交接，单独指定的路径优先。支持 UTF-8 BOM 配置，库内路径统一为正斜杠，Markdown 扩展名不区分大小写。索引按目录配置失效，默认与当前目录下的生成文件及旧目录遗留冲突文件均隔离，普通笔记中的同名子目录不按生成链接过滤，显式交接读取仍受私密和排除规则约束。
+
 | 动词 | 输入 | 输出与约束 |
 | --- | --- | --- |
 | `vault_find` (`vault-find`) | `query`, `k=8`, `domain`, `type`, `tag`, `fulltext=true` | 命中的非私密用户笔记、OKF 摘要与高亮片段（`node:sqlite` FTS5 `trigram` + 2 字词回退；严禁返分数，排除 AI 子树/生成目录/记忆库） |
@@ -80,6 +84,6 @@ kind    := hard（path#^blockId）| soft（标题路径 + 首行规范化 sha256
 
 1. 笔记正文仅写 Obsidian 原生语法；自定义引用与 `ad-` 内部注释只活在机器侧且可被 `stripInternalIdentifiers` 剥离。
 2. 不静默丢上下文（裁剪必附省略声明）、不存黑盒相似度分数（每条关联带 `why`）、软锚点漂移明确报错、缺数据不估算、不强迫旧笔记全库合规。
-3. **隐私 0 泄露高于来源溯源**：共享发布或目录导出时按三档重写引用——同在共享集内转相对 `.md` 链接；非私密但未共享降为可读文本/日期；命中 `private: true` 或 `excludedDirs` 则连标题与原文引文一并剥离并标 `redacted (private source)`。
+3. **隐私 0 泄露高于来源溯源**：共享快照与 shared 范围检索仅采纳发布清单中身份和内容一致的有效共享条目。发布时排除私密目录，检查描述等元数据，更新或撤销时保留手改副本并从清单移除。共享发布或目录导出时按三档重写引用——同在共享集内转相对 `.md` 链接；非私密但未共享降为可读文本/日期；命中 `private: true` 或 `excludedDirs` 则连标题与原文引文一并剥离并标 `redacted (private source)`。
 4. **纯 Node 受控提案口**：`context-core` MCP/CLI 允许 append-only 写入 `status: proposed` 候选记忆（`memory_propose`）与交接提案（`handoff_propose`），禁止直接覆盖用户正文或共享发布层。交接提案 frontmatter 的字符串转义控制字符并在读取时还原。
 5. **已定架构**：`sonsByFather` 内存派生不落盘；纯 Node CLI 与 stdio MCP 同源双出；文件系统正本 + `~/.agent-deck/index/` 增量 JSON + SQLite FTS5 已同步至 Outline Journal 共用（待定：`def ↔ description` 双向同步与按 `type` 默认 TTL）。

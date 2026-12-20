@@ -2,6 +2,7 @@
 // and AI-generated log / generated-file filtering.
 // Pure Node leaf module: zero Obsidian / Electron / i18n dependencies.
 
+import { DEFAULT_PATHS, resolveDataPaths, managedDataPaths, isDemoFile } from "../memory-store.js";
 import {
   BLOCK_ID_RE,
   LAYOUT_MARKER_LOOSE_RE,
@@ -33,7 +34,7 @@ const AI_AUTO_TASK_RE = new RegExp(
   `^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(?:\\*{0,2}\\d{1,2}[:：]\\d{2}(?:\\s*[-–~～到至]\\s*\\d{1,2}[:：]\\d{2})?\\*{0,2}\\s+)?🤖(?=\\s|$)`,
   "i",
 );
-const AI_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|📋|⏱)\s|(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|⏳\s*(?:第\s*\d+\s*轮|Round\s+\d+)|📄\s+\[\[Agent Deck\/(?:派发|Answers|Conversations)\/|📝\s+\[\[Agent Deck\/派发\/)/i;
+const AI_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|📋|⏱)\s|(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|⏳\s*(?:第\s*\d+\s*轮|Round\s+\d+))/i;
 const AI_LINK_RE = /^\s*(?:[-*+]|\d+[.)])\s+🔗\s+(?:(?:子代理|side chat)\b|\[(?:Antigravity|Claude(?:\s+Code)?|Codex|DSH|DeepSeek(?:\s+Harness)?|WorkBuddy|OpenCode|Qoder|Cursor|Trae|Hermes(?:\s+Agent)?|MiniMax(?:\s+Code)?|Gemini(?:\s+CLI)?|Kimi(?:\s+Code)?|Grok(?:\s*Bot)?|TeleAgent|T3(?:\s*Code)?|Cindy|Orca|Muse|ChatCut|Doubao|豆包工作|千问办公)[^\]]*\]\()/i;
 const AI_QUESTION_RE = /^\s*(?:[-*+]|\d+[.)])\s+❓(?=\s|$)/;
 const AI_QUESTION_SIGNAL_RE = /(?:(?:第\s*\d+\s*轮|Round\s+\d+)[：:]|\^ad-q-[a-z0-9-]+|<!--\s*ad-turn:)/i;
@@ -41,7 +42,6 @@ const USER_ANSWER_RE = /^\s*(?:[-*+]|\d+[.)])\s+✍️/;
 const PROVENANCE_LINE_RE = /<!--\s*ad-(?:turn|summary(?:-pending)?|clock|cont|btw):[^>]+-->/i;
 const LAYOUT_MARKER_RE = LAYOUT_MARKER_LOOSE_RE;
 const CONVERSATION_EXPORT_RE = /^<!--\s*agent-deck-conversation\b/i;
-const GENERATED_DEMO_RE = /^agent deck\/(?:功能示例|welcome)-[^/]+\.md$/i;
 const GENERATED_FM_TYPE_RE = /^type:\s*["']?(?:派发载荷|dispatch-payload)["']?\s*$/i;
 const GENERATED_FM_BY_RE = /^generated_by:\s*["']?agent-deck["']?\s*$/i;
 
@@ -163,45 +163,35 @@ export function collectRemainingHeadings(lines = [], {
 }
 
 export function buildGeneratedMatchers({
-  memoryDir = "Agent Deck/记忆",
-  dreamPath = "Agent Deck/长期记忆.md",
-  doneArchivePath = "Agent Deck/done/已完成任务.md",
+  dataDir, memoryDir, sharedDir, dreamPath, doneArchivePath, retainedDataFiles = [], dataMigration,
 } = {}) {
   const normLow = (p) => normalizeRelPath(p).toLowerCase();
-  const memRel = normLow(memoryDir || "Agent Deck/记忆") || "agent deck/记忆";
-  const dreamRel = normLow(dreamPath || "Agent Deck/长期记忆.md") || "agent deck/长期记忆.md";
-  const doneRel = normLow(doneArchivePath || "Agent Deck/done/已完成任务.md") || "agent deck/done/已完成任务.md";
-
-  const dirPrefixes = [...new Set([
-    "agent deck/派发/",
-    "agent deck/answers/",
-    "agent deck/conversations/",
-    "agent deck/exports/",
-    "agent deck/任务/",
-    "agent deck/done/",
-    "agent deck/共享记忆/",
-    "agent deck/交接/",
-    "agent deck/记忆/",
-    `${memRel}/`,
-  ])];
-
-  const exactPaths = new Set([
-    "agent deck/长期记忆.md",
-    "agent deck/工作台.md",
-    "agent deck/安全审计.md",
-    "agent deck/记忆-体检.md",
-    "agent deck/done/已完成任务.md",
-    dreamRel,
-    doneRel,
-  ]);
+  const defaults = resolveDataPaths({ dataDir });
+  const paths = resolveDataPaths({ dataDir, dream: { dir: memoryDir, path: dreamPath, share: { dir: sharedDir } }, doneArchivePath });
+  const root = normLow(paths.root);
+  const roots = [...new Set([normLow(DEFAULT_PATHS.root), root])];
+  const memRel = normLow(paths.memoryDir), sharedRel = normLow(paths.sharedDir);
+  const dreamRel = normLow(paths.overview), doneRel = normLow(paths.doneArchive);
+  const managed = [DEFAULT_PATHS, defaults].map(managedDataPaths);
+  const dirPrefixes = [...new Set([...managed.flatMap(m => m.dirs), memRel, sharedRel].map(dir => normLow(dir) + "/"))];
+  const retained = Array.isArray(retainedDataFiles) ? retainedDataFiles.map(normLow) : [];
+  if (dataMigration?.from && dataMigration.to && Array.isArray(dataMigration.files)) {
+    const prefix = normLow(dataMigration.from) + "/";
+    for (const path of dataMigration.files.map(normLow)) {
+      if (path.startsWith(prefix)) retained.push(normLow(dataMigration.to) + "/" + path.slice(prefix.length));
+    }
+  }
+  const exactPaths = new Set([...retained, ...managed.flatMap(m => m.files), dreamRel, doneRel, paths.memoryHealth, paths.memoryBase].map(normLow));
 
   return {
+    roots,
+    dataDir: paths.root,
     memRel,
     memoryDirPrefix: `${memRel}/`,
     dreamPathExact: dreamRel,
     dirPrefixes,
     exactPaths,
-    key: `${memRel}|${dreamRel}|${doneRel}`,
+    key: `${root}|${sharedRel}|${memRel}|${dreamRel}|${doneRel}` + JSON.stringify(retained),
   };
 }
 
@@ -209,14 +199,14 @@ export function isGeneratedVaultFile(relPath, raw = "", matchers = buildGenerate
   const lowPath = normalizeRelPath(relPath).toLowerCase();
   if (!lowPath) return { isGenerated: false, isMemoryStore: false };
 
-  const inMemoryDir = lowPath.startsWith(matchers.memoryDirPrefix) || lowPath.startsWith("agent deck/记忆/");
-  const isMemoryDoc = inMemoryDir || lowPath === matchers.dreamPathExact || lowPath === "agent deck/长期记忆.md";
+  const inMemoryDir = lowPath.startsWith(matchers.memoryDirPrefix) || lowPath.startsWith(DEFAULT_PATHS.memoryDir.toLowerCase() + "/");
+  const isMemoryDoc = inMemoryDir || lowPath === matchers.dreamPathExact || lowPath === DEFAULT_PATHS.overview.toLowerCase();
   if (isMemoryDoc) return { isGenerated: true, isMemoryStore: true };
 
   if (
     matchers.dirPrefixes.some((p) => lowPath.startsWith(p))
     || matchers.exactPaths.has(lowPath)
-    || GENERATED_DEMO_RE.test(lowPath)
+    || matchers.roots.some(r => lowPath.startsWith(r + "/") && isDemoFile(lowPath.slice(r.length + 1)))
   ) {
     return { isGenerated: true, isMemoryStore: false };
   }
@@ -243,7 +233,24 @@ export function isGeneratedVaultFile(relPath, raw = "", matchers = buildGenerate
 
 const HANDOFF_HEADER_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:🔁\s*)?(?:\*\*|__)?(?:🔁\s*)?(?:交接|Handoff)(?:\*\*|__)?(?:\s*[：:]|$)/i;
 const HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁|📌)\s*)?(?:\*\*|__)?(?:(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)|(?:✅\s*)?(?:已完成|Done)|(?:🧪\s*)?(?:验证|Verified|Checks?)|(?:⏭️?\s*)?(?:待办|Next|Todo)|(?:📁\s*)?(?:工作目录|CWD)|(?:📌\s*)?(?:版本|Branch|Commit|Version))(?:\*\*|__)?\s*[：:]/i;
-const ANSWER_ARCHIVE_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[Agent Deck\/Answers\//i;
+const OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
+
+export function outputLinkKind(target, dataDir) {
+  const low = normalizeRelPath(target).toLowerCase();
+  for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
+    for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
+      if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
+    }
+  }
+  return "";
+}
+
+function outputLineKind(line, dataDir) {
+  const match = OUTPUT_LINE_RE.exec(line);
+  if (!match) return "";
+  const kind = outputLinkKind(match[2], dataDir);
+  return match[1] === "📄" || kind === "draftsDir" ? kind : "";
+}
 
 export function isHandoffHeaderLine(line) {
   return HANDOFF_HEADER_RE.test(String(line || ""));
@@ -253,8 +260,8 @@ export function isHandoffFieldLine(line) {
   return HANDOFF_FIELD_RE.test(String(line || ""));
 }
 
-export function isAnswerArchiveLine(line) {
-  return ANSWER_ARCHIVE_LINE_RE.test(String(line || ""));
+export function isAnswerArchiveLine(line, dataDir) {
+  return outputLineKind(line, dataDir) === "answersDir";
 }
 
 export function isHandoffLine(line) {
@@ -262,7 +269,7 @@ export function isHandoffLine(line) {
 }
 
 /** Return 0-based line indices belonging to AI auto-generated logs/subtrees or layout comments. */
-export function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false } = {}) {
+export function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false, dataDir } = {}) {
   const skipped = new Set();
   if (!Array.isArray(lines) || !lines.length) return skipped;
 
@@ -301,10 +308,12 @@ export function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff 
       while (stack.length && stack[stack.length - 1].indent >= w) stack.pop();
       const parent = stack[stack.length - 1];
       const isUserAnswer = USER_ANSWER_RE.test(line);
-      const isHandoff = keepHandoff && (isHandoffLine(line) || isAnswerArchiveLine(line));
+      const output = outputLineKind(line, dataDir);
+      const isHandoff = keepHandoff && (isHandoffLine(line) || output === "answersDir");
       const isAiQuestion = AI_QUESTION_RE.test(line) && (parent?.kind === "ai" || AI_QUESTION_SIGNAL_RE.test(line));
       const isAiDirect = !isHandoff && (
         AI_AUTO_TASK_RE.test(line)
+        || output
         || AI_RECORD_RE.test(line)
         || AI_LINK_RE.test(line)
         || isAiQuestion

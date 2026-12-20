@@ -1,4 +1,6 @@
 // Shared Dreaming memory entry parsing and path validation.
+import { memoryPaths } from "./data-paths.js";
+import { vaultEntry } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { evidenceBlocks } from "./dream-evidence.js";
 import { loadProjectDomain, matchGlossary, reviseGlossary } from "./context-core/project-glossary.js";
@@ -14,7 +16,7 @@ const memoryId = memoryIdOf;
 
 export function notePath(value) {
   const p = String(value || "").trim().replace(/\\/g, "/");
-  if (!p || p.startsWith("/") || /^[a-z]:/i.test(p) || p.split("/").some((x) => !x || x === "." || x === "..") || !p.endsWith(".md")) {
+  if (!p || p.startsWith("/") || /^[a-z]:/i.test(p) || p.split("/").some((x) => !x || x === "." || x === "..") || !/\.md$/i.test(p)) {
     throw new Error(t("记忆路径必须是库内的 .md 文件路径"));
   }
   return p;
@@ -45,13 +47,13 @@ export function memoryEntries(text) {
 }
 
 export async function ensureMemoryBase(dream) {
-  const path = `${dream.dir}.base`;
+  const path = memoryPaths(dream.dir).memoryBase;
   const vault = resolveKernelContext(dream.plugin).host.app.vault;
-  if (vault.getAbstractFileByPath(path)) return;
+  if (vaultEntry(vault, path)) return;
   try {
     await vault.create(path, memoryBase(dream.dir));
   } catch (error) {
-    if (!vault.getAbstractFileByPath(path)) throw error;
+    if (!vaultEntry(vault, path)) throw error;
   }
 }
 
