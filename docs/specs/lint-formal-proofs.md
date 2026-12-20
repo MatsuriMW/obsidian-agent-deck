@@ -21,6 +21,8 @@
 | **A3** | `checkCssViewOwnership` enforces 1:1 non-base class ownership across surfaces (ignoring comments, strings, `@keyframes`, and top-level token-only scopes), detects JS leaks including static `+` concatenation, and holds on the live `src/` consolidation. | 250-trial synthetic workspace PBT (clean + cross-surface conflict + JS concat leak) + live repo invariant check (no `dashboard*.css` / `ui/review/dashboard*.js`, no `.ad-journal-sort__*` in `views/sidebar.css`). | [`Theorem A3`](../../test/lint-properties-and-proofs.test.mjs) |
 | **A4** | `checkStyleEntry` accepts a layer sequence iff it satisfies $\mathrm{base/*} \le \mathrm{views/*} \le \mathrm{base/motion.css}$ and enforces a bijection with on-disk `base/` and `views/` CSS files. | Exhaustive $3! = 6$ permutation check + duplicate/ghost/orphan stylesheet injection witness. | [`Theorem A4`](../../test/lint-properties-and-proofs.test.mjs) |
 
+`checkDataPathBoundary` tracks destructured settings and resolved paths, including renamed bindings and defaults. The positive and negative probes in `test/lint-properties-and-proofs.test.mjs` distinguish these bindings from client log directories and project roots. This syntactic check does not infer arbitrary runtime values.
+
 ## 3. Design Lint Theorems (`D1`–`D5`)
 
 | ID | Statement | Proof Method | Executable Witness |

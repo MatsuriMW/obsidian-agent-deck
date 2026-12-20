@@ -12,7 +12,6 @@ export const L0_LEAF_FILES = new Set([
   "outline.js",
   "settings-migrations.js",
   "memory-query-core.js",
-  "memory-graph.js",
   "runtime-guard.js",
   "prompt-text.js",
   "session-title-core.js",
@@ -309,6 +308,10 @@ export function checkLayerBoundaries(graph) {
       if (toRel === "main.js") {
         errors.push(`Layer violation: src/${fromRel} cannot import L5 entry src/main.js`);
       }
+      if ((fromRel === "memory-graph.js" && toRel !== "data-paths.js")
+        || (fromRel === "data-paths.js" && toRel !== "platform.js")) {
+        errors.push("Layer violation: unexpected dependency src/" + fromRel + " -> src/" + toRel);
+      }
       if (L0_LEAF_FILES.has(fromRel)) {
         errors.push(`Layer violation: L0 leaf src/${fromRel} cannot import internal src/${toRel}`);
       }
@@ -343,6 +346,51 @@ export function checkLayerBoundaries(graph) {
         );
       }
     }
+  }
+  return errors;
+}
+
+// Titles may contain the brand name. Only flag path literals or direct root joins.
+export function checkDataPathBoundary(filesByRel) {
+  const errors = [];
+  const value = n => n?.type === "TemplateElement" ? n.value.cooked ?? n.value.raw
+    : n?.type === "Literal" ? n.regex?.pattern ?? n.value : "";
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    if (rel === "data-paths.js" || !/agent deck|dataDir|\broot\b|\\[ux]/i.test(code)) continue;
+    const roots = new Set(), pathObjects = new Set(), settingsObjects = new Set();
+    const isPaths = n => n?.callee?.name === "resolveDataPaths" || /^(?:paths|dataPaths|DEFAULT_PATHS)$/.test(n?.name) || pathObjects.has(n?.name);
+    const isSettings = n => /^(?:s|cfg|settings)$/.test(n?.name || n?.property?.name) || settingsObjects.has(n?.name);
+    const isRoot = n => /^agent deck$/i.test(value(n))
+      || (n?.type === "MemberExpression" && (n.property.name === "dataDir" || n.property.value === "dataDir"
+        || (n.property.name === "root" && (isPaths(n.object) || /paths|data/i.test(n.object.name || "")))))
+      || (n?.type === "Identifier" && roots.has(n.name));
+    let hit;
+    walkAst(parseModuleAst(code), node => {
+      if (node.type === "VariableDeclarator") {
+        const { id, init } = node;
+        if (id.type === "Identifier") {
+          if (isRoot(init)) roots.add(id.name);
+          if (isPaths(init)) pathObjects.add(id.name);
+          if (isSettings(init)) settingsObjects.add(id.name);
+        } else if (id.type === "ObjectPattern") {
+          for (const property of id.properties) {
+            const field = property.key?.name || property.key?.value;
+            const binding = property.value?.left || property.value;
+            if (binding?.type === "Identifier" && ((field === "dataDir" && isSettings(init))
+              || (field === "root" && isPaths(init)))) roots.add(binding.name);
+          }
+        }
+      }
+      if (hit) return;
+      if (/agent deck[\\/]/i.test(value(node))
+        || (node.type === "BinaryExpression" && node.operator === "+" && isRoot(node.left) && /^[\\/]/.test(value(node.right)))
+        || (node.type === "TemplateLiteral" && node.expressions.some((e, i) =>
+          isRoot(e) && /^[\\/]/.test(value(node.quasis[i + 1]))))
+        || (node.type === "CallExpression" && ["join", "resolve"].includes(node.callee.name || node.callee.property?.name)
+          && node.arguments.slice(0, -1).some(isRoot))) hit = node;
+    });
+    if (hit) errors.push("Data path boundary: src/" + rel + ":" + code.slice(0, hit.start).split("\n").length
+      + " must use resolveDataPaths in src/data-paths.js");
   }
   return errors;
 }
@@ -1269,6 +1317,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   }
   errors.push(...checkLayerBoundaries(graph));
   errors.push(...checkUiSublayerBoundaries(graph));
+  errors.push(...checkDataPathBoundary(filesByRel));
   errors.push(...checkGrammarMarkerBoundary(filesByRel));
   errors.push(...checkSessionTitleBoundary(filesByRel));
   errors.push(...checkFileSizes(filesByRel));

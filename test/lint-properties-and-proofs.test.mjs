@@ -138,7 +138,7 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
     "platform.js", "outline.js", "memory-query-core.js", "memory-graph.js", "memory-store.js", "sqlite.js",
   ]);
   const pool = [
-    "platform.js", "outline.js", "constants.js", "main.js", "readers.js", "ui-lifecycle.js",
+    "platform.js", "data-paths.js", "memory-graph.js", "outline.js", "constants.js", "main.js", "readers.js", "ui-lifecycle.js",
     "context-core/index.js", "context-core/vault-ops.js", "context-core/memory-ops.js",
     "drivers/index.js", "drivers/claude.js", "drivers/jsonl-helpers.js",
     "adapters/cursor-sessions.js",
@@ -165,6 +165,8 @@ test("Theorem A2: UI_SUBLAYER_ALLOW strict DAG + topological rank proof & 250-tr
       for (const v of deps) {
         if (v === "main.js") expectedLayerCount += 1;
         if (arch.L0_LEAF_FILES.has(u)) expectedLayerCount += 1;
+        if (u === "memory-graph.js" && v !== "data-paths.js") expectedLayerCount += 1;
+        if (u === "data-paths.js" && v !== "platform.js") expectedLayerCount += 1;
         if (u.startsWith("context-core/")) {
           if (!v.startsWith("context-core/") && !contextCoreAllowed.has(v)) expectedLayerCount += 1;
           if (u === "context-core/index.js" && v === "context-core/vault-ops.js") expectedLayerCount += 1;
@@ -519,4 +521,21 @@ test("Theorem D5: suppression line-locality and mandatory '-- <reason>' invarian
     assert.ok(emptyErrs.some((e) => e.includes("[suppression-reason]")));
     assert.ok(emptyErrs.some((e) => e.includes(`[${suppressed}]`)));
   }
+});
+
+test("路径门禁覆盖设置与解析结果的解构、默认值、别名和合法客户端路径", () => {
+  const errors = code => arch.checkDataPathBoundary({"ui/example.js":code});
+  for (const bad of [
+    'const {dataDir}=settings; const p=dataDir+"/任务";',
+    'const {dataDir:root=""}=plugin.settings; const p=join(root,"任务")',
+    'const {root}=resolveDataPaths(s); const p=root+"/任务";',
+    'const data=resolveDataPaths(s); const {root:r}=data; const dir=r; path.resolve(dir,"任务");',
+    'const {root:r}=paths; const p=`${r}/任务`;',
+  ]) assert.equal(errors(bad).length,1,bad);
+  for (const ok of [
+    'const {dataDir}=client; join(dataDir,"logs")',
+    'const {root}=project; join(root,"src")',
+    'const {tasksDir}=resolveDataPaths(s); join(tasksDir,"a.md")',
+    'const {dataDir}=settings; resolveDataPaths({dataDir})',
+  ]) assert.deepEqual(errors(ok),[],ok);
 });
