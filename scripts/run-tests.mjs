@@ -175,6 +175,7 @@ export const nodeTestBatches = [
     "editor-drop.test.mjs",
     "windows-compat.test.mjs",
     "mobile-compat.test.mjs",
+    "path-layer-properties.test.mjs",
     "project-feedback-e2e.test.mjs",
     "perf-resource-convergence.test.mjs",
   ],

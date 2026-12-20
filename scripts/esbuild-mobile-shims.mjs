@@ -237,7 +237,7 @@ const posixPath = {
   relative: (from, to) => {
     const a = normPosix(from).split("/").filter(Boolean), b = normPosix(to).split("/").filter(Boolean);
     let k = 0; while (k < a.length && k < b.length && a[k] === b[k]) k++;
-    return [...Array(a.length - k).fill(".."), ...b.slice(k)].join("/") || ".";
+    return [...Array(a.length - k).fill(".."), ...b.slice(k)].join("/");
   },
   parse: (p) => {
     const dir = posixPath.dirname(p), base = posixPath.basename(p), ext = posixPath.extname(p);

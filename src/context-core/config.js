@@ -7,23 +7,30 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../memory-query-core.js";
 import { normalizeRelPath } from "./note-hygiene.js";
-import { stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../platform.js";
+import { normalizeFsPath, stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../platform.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
 const PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
 
+const VALID_UNC_POSIX_RE = /^\/\/(?!\.{1,2}(?:\/|$))[^/]+\/(?!\.{1,2}(?:\/|$))[^/]+/;
+
 export function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
-  const norm = (s) => {
-    const raw = stripWinPrefix(String(s || "")).replace(/\\/g, "/");
-    if (!raw) return "";
+  const parse = (s) => {
+    const raw = normalizeFsPath(s, { uncStyle: "posix" }).replace(/\\/g, "/");
+    if (!raw || /^[a-z]:(?![\\/])/i.test(raw)) return null;
+    if (raw.startsWith("//") && !VALID_UNC_POSIX_RE.test(raw)) return null;
     const isWin = /^[a-z]:(?:\/|$)/i.test(raw) || raw.startsWith("//");
     const clean = (isWin ? path.win32.normalize(raw) : path.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
-    return (caseInsensitive || process.platform === "win32" || isWin) ? clean.toLowerCase() : clean;
+    if (!clean && raw === "/") return { key: "/", isWin: false };
+    const key = (caseInsensitive || process.platform === "win32" || isWin) ? clean.toLowerCase() : clean;
+    return key ? { key, isWin } : null;
   };
-  const r = norm(rootReal);
-  const t = norm(targetReal);
-  return Boolean(r && t) && (t === r || t.startsWith(`${r}/`));
+  const r = parse(rootReal);
+  const t = parse(targetReal);
+  if (!r || !t || r.isWin !== t.isWin) return false;
+  if (r.key === "/") return t.key.startsWith("/");
+  return t.key === r.key || t.key.startsWith(`${r.key}/`);
 }
 
 const FS_CASE_CACHE = new Map();

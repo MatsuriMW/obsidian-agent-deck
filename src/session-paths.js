@@ -53,15 +53,28 @@ export function projectName(cwd) {
   return isHome ? "~" : (p.split("/").pop() || p);
 }
 
+const VALID_UNC_POSIX_RE = /^\/\/(?!\.{1,2}(?:\/|$))[^/]+\/(?!\.{1,2}(?:\/|$))[^/]+/;
+
 /** Walk upward from a touched path to find the enclosing repository/workspace root. */
 export function inferWorkspaceRoot(target, { homeDir: homeOverride = home() } = {}) {
-  const raw = cleanCwdPrefix(target);
+  let raw = cleanCwdPrefix(target);
   if (!raw || URI_SCHEME_RE.test(raw) || GEMINI_INTERNAL_RE.test(raw.replace(/\\/g, "/"))) return "";
   if (/^[a-z]:(?![\\/])/i.test(raw)) return "";
   const isBareRoot = (p) => {
     const s = normPath(p);
-    return !s || /^[a-z]:\/*$/i.test(s) || /^\/+$/.test(s) || /^\/\/[^/]+\/?$/.test(s) || /^\/\/[^/]+\/[^/]+\/?$/.test(s);
+    if (!s || /^[a-z]:\/*$/i.test(s) || /^\/+$/.test(s)) return true;
+    if (s.startsWith("//") && !VALID_UNC_POSIX_RE.test(s)) return true;
+    return /^\/\/[^/]+\/[^/]+\/?$/.test(s);
   };
+  if (isBareRoot(raw)) return "";
+  const isWinTarget = /^[a-z]:[\\/]|^(?:\\\\|\/\/)/i.test(raw);
+  if (isWinTarget) {
+    raw = (raw.includes("\\") && !raw.startsWith("//"))
+      ? path.win32.normalize(raw)
+      : normPath(path.win32.normalize(raw));
+  } else if (path.isAbsolute(raw)) {
+    raw = path.posix.normalize(raw);
+  }
   if (isBareRoot(raw)) return "";
   const clean = raw.replace(/[\\/]+$/, "");
   if (isBareRoot(clean)) return "";
@@ -89,7 +102,7 @@ export function inferWorkspaceRoot(target, { homeDir: homeOverride = home() } = 
 export function normalizeProjectRoot(cwd) {
   let raw = cleanCwdPrefix(cwd).replace(/\\/g, "/");
   if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:(?![\\/])/.test(raw) || /^[A-Za-z]:\/?$/.test(raw)) return "";
-  if (raw.startsWith("//") && !/^\/\/[^/]+\/[^/]+/.test(raw)) return "";
+  if (raw.startsWith("//") && !VALID_UNC_POSIX_RE.test(raw)) return "";
   if (URI_SCHEME_RE.test(raw)) return "";
   if (/^[a-z]:\//i.test(raw) || raw.startsWith("//")) raw = normPath(path.win32.normalize(raw));
   else if (path.isAbsolute(raw)) raw = path.posix.normalize(raw);
@@ -99,7 +112,7 @@ export function normalizeProjectRoot(cwd) {
   stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
   if (/^[a-z]:(?:\/|$)/i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
   if (!stripped || stripped === "/" || stripped === "//" || /^[A-Za-z]:\/?$/.test(stripped)) return "";
-  if (stripped.startsWith("//") && !/^\/\/[^/]+\/[^/]+/.test(stripped)) return "";
+  if (stripped.startsWith("//") && !VALID_UNC_POSIX_RE.test(stripped)) return "";
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
   const isHome = process.platform === "win32" || /^[A-Z]:\//.test(stripped)
     ? stripped.toLowerCase() === homeNorm.toLowerCase()

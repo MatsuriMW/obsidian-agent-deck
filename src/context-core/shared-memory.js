@@ -326,6 +326,9 @@ function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir =
     throw new Error(`共享输出目录不能是符号链接或普通文件：${rawOut}`);
   }
   const realOut = resolveNearestRealPath(rawOut);
+  if (!realOut) {
+    throw new Error(`共享输出目录解析失败：${rawOut}`);
+  }
   if (!externalDir && !isPathContainedIn(realVault, realOut, { caseInsensitive })) {
     throw new Error(`库内共享目录不能越界到 Vault 之外：${rawOut}`);
   }

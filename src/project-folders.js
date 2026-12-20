@@ -155,8 +155,19 @@ export function patchSidebarProjectDetail(details, key, folder, patch) {
   const canon = canonicalSidebarProjectKey(key);
   const existing = findSidebarProjectDetailEntry(key, folder, details);
   const prev = existing?.[1] ? { ...existing[1] } : {};
-  const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
-  if (existing && existing[0] !== canon) delete details[existing[0]];
+  const next = patch == null ? null : (typeof patch === "function" ? patch(prev) : { ...prev, ...patch });
+  const variants = new Set(sidebarProjectKeyVariants(key, folder));
+  const cleanKey = String(key || "");
+  const rawPath = cleanKey.startsWith("path:")
+    ? cleanKey.slice(5)
+    : (!folder?.isStandalone && !folder?.remoteHost ? String(folder?.cwd || "") : "");
+  const want = rawPath ? pathKey(rawPath) : "";
+  for (const k of Object.keys(details)) {
+    if (k === canon) continue;
+    if (variants.has(k) || (want && k.startsWith("path:") && pathKey(k.slice(5)) === want)) {
+      delete details[k];
+    }
+  }
   if (next == null) {
     delete details[canon];
     return null;

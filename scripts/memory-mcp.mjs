@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 function normalizeVaultPath(value) {
-  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "");
+  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "").trim();
 }
 function normalizeDataDir(value) {
   const raw = String(value ?? "").trim();
@@ -19,8 +19,11 @@ function normalizeDataDir(value) {
   if (!dir || /[<>:"|?*#^[\]']/.test(dir) || stripControlChars(dir) !== dir) return "";
   return dir.split("/").every((part) => part && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? dir : "";
 }
+var VALID_UNC_POSIX_RE = /^\/\/(?!\.{1,2}(?:\/|$))[^/]+\/(?!\.{1,2}(?:\/|$))[^/]+/;
 function normalizeSafeVaultPath(value) {
-  const clean = normalizeVaultPath(value);
+  const raw = String(value ?? "").trim();
+  if (!raw || /^[\\/]/.test(raw)) return "";
+  const clean = normalizeVaultPath(raw);
   if (!clean || /[<>:"|?*]/.test(clean) || stripControlChars(clean) !== clean) return "";
   return clean.split("/").every((part) => part && part !== "." && part !== ".." && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? clean : "";
 }
@@ -82,7 +85,9 @@ function resolveVaultRoot(raw, platform = process.platform) {
     normalizeFsPath(unquoteWinPath(input, platform), { uncStyle: platform === "win32" ? "native" : "preserve" }),
     os.homedir()
   );
-  if (!root) return "";
+  if (!root || /^[a-z]:(?![\\/])/i.test(root)) return "";
+  const uncCheck = root.replace(/\\/g, "/");
+  if (uncCheck.startsWith("//") && !VALID_UNC_POSIX_RE.test(uncCheck)) return "";
   return platform === "win32" ? path.win32.resolve(root) : path.resolve(root);
 }
 function stripWinPrefix(raw) {
@@ -115,6 +120,7 @@ function winLongSyscallPath(p) {
 }
 function resolveNearestRealPath(p) {
   const raw = String(p ?? "");
+  if (!raw.trim()) return "";
   const fn = fs.realpathSync.native || fs.realpathSync;
   if (/^(?:\\\\\?\\|\/\/\?\/)/.test(raw)) {
     try {
@@ -132,22 +138,23 @@ function resolveNearestRealPath(p) {
       const real = stripWinPrefix(fn(probe));
       return tail.length ? path.join(real, ...tail.reverse()) : real;
     } catch {
-      if (hops < 40) {
-        let isSym = false;
+      let isSym = false;
+      try {
+        isSym = Boolean(fs.lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink());
+      } catch {
+      }
+      if (isSym) {
+        if (hops >= 40) return "";
         try {
-          isSym = Boolean(fs.lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink());
+          const target = fs.readlinkSync(probe);
+          const realDir = stripWinPrefix(fn(winLongSyscallPath(path.dirname(cur))));
+          const nextBase = path.resolve(realDir, stripWinPrefix(target));
+          cur = tail.length ? path.join(nextBase, ...tail.reverse()) : nextBase;
+          tail.length = 0;
+          hops++;
+          continue;
         } catch {
-        }
-        if (isSym) {
-          try {
-            const target = fs.readlinkSync(probe);
-            const nextBase = path.resolve(path.dirname(cur), stripWinPrefix(target));
-            cur = tail.length ? path.join(nextBase, ...tail.reverse()) : nextBase;
-            tail.length = 0;
-            hops++;
-            continue;
-          } catch {
-          }
+          return "";
         }
       }
       const parent = path.dirname(cur);
@@ -2338,17 +2345,23 @@ import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
+var VALID_UNC_POSIX_RE2 = /^\/\/(?!\.{1,2}(?:\/|$))[^/]+\/(?!\.{1,2}(?:\/|$))[^/]+/;
 function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
-  const norm = (s) => {
-    const raw = stripWinPrefix(String(s || "")).replace(/\\/g, "/");
-    if (!raw) return "";
+  const parse = (s) => {
+    const raw = normalizeFsPath(s, { uncStyle: "posix" }).replace(/\\/g, "/");
+    if (!raw || /^[a-z]:(?![\\/])/i.test(raw)) return null;
+    if (raw.startsWith("//") && !VALID_UNC_POSIX_RE2.test(raw)) return null;
     const isWin = /^[a-z]:(?:\/|$)/i.test(raw) || raw.startsWith("//");
     const clean = (isWin ? path2.win32.normalize(raw) : path2.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
-    return caseInsensitive || process.platform === "win32" || isWin ? clean.toLowerCase() : clean;
+    if (!clean && raw === "/") return { key: "/", isWin: false };
+    const key = caseInsensitive || process.platform === "win32" || isWin ? clean.toLowerCase() : clean;
+    return key ? { key, isWin } : null;
   };
-  const r = norm(rootReal);
-  const t = norm(targetReal);
-  return Boolean(r && t) && (t === r || t.startsWith(`${r}/`));
+  const r = parse(rootReal);
+  const t = parse(targetReal);
+  if (!r || !t || r.isWin !== t.isWin) return false;
+  if (r.key === "/") return t.key.startsWith("/");
+  return t.key === r.key || t.key.startsWith(`${r.key}/`);
 }
 var FS_CASE_CACHE = /* @__PURE__ */ new Map();
 function isCaseInsensitiveFs(dirPath) {
