@@ -2,7 +2,7 @@
 
 import fs from "fs";
 import { parseBtwPrompt } from "../prompt-text.js";
-import { finishSideBtw, recordSideBtw, stepText } from "../agent-ingestors.js";
+import { finishSideBtw, recordSideBtw, stepText } from "./jsonl-ingestor-core.js";
 
 const fsp = fs.promises;
 

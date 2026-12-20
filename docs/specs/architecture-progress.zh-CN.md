@@ -1,6 +1,6 @@
 # 架构优化与业务契约进度
 
-> 范围为 v1.27.0 基线上的未发布改动。PR 1 至 PR 8 已实现，本轮专项拆分收口；两轮回归发现的三个 P1、三个 P2 和一个 P3、健康审查 Codex 换 ID 问题及 PR 7 发现的嵌套写锁死锁均已修复。主分支继续追踪构建产物，评估依据见第 5 节。
+> 范围为 v1.27.0 基线上的未发布改动。PR 1 至 PR 11 已全部实现并按窄批次提交收口；两轮回归发现的三个 P1、三个 P2 和一个 P3、健康审查 Codex 换 ID 问题及 PR 7 发现的嵌套写锁死锁均已修复。主分支继续追踪构建产物，评估依据见第 5 节。
 
 ## 架构优化进度
 
@@ -18,6 +18,7 @@
 | PR 8　会话记录写回分离 | `src/journal-entry.js` 承接 `resultInto`、`syncSessionEntry`、`insertMirrorLine` 与轮次排序，经 `src/journal.js` 统一导出，`src/journal-core.js` 专注基础语法与定位。 | 本阶段无剩余项。 |
 | PR 9　自动日记分类器与事务简化 | `src/autolog-classifier.js` 承接 LLM 提示词构造、分类解析与本地兜底；`src/autolog.js` 的 `processDay` 提炼候选筛选、条目认领与计时合并纯函数。 | 本阶段无剩余项。 |
 | PR 10　流式日志读取分离 | `src/stream-log-reader.js` 承接目录遍历、Zstd 探测、JSONL/Zstd 增量读取与流路径识别，`src/readers.js` 保留 `AgentUsage` 状态管理与原方法委托。 | 本阶段无剩余项。 |
+| PR 11　内置 JSONL 解析下沉 | 公共原语迁至 `src/adapters/jsonl-ingestor-core.js`，Claude/Codex/WorkBuddy/Antigravity/DSH 五家解析迁至各自 `src/adapters/*-jsonl.js`，`src/agent-ingestors.js` 保留分发注册与全部导出。 | 本阶段无剩余项。 |
 
 ## 1. 项目归属解析
 
@@ -72,11 +73,13 @@
 
 **自动日记分类器（PR 9）**　[分类器模块](../../src/autolog-classifier.js)承接 `AutoLog.ask` 的 LLM 提示词、JSON 分类解析与本地兜底；[autolog.js](../../src/autolog.js) 提炼 `collectDayCandidates`、`claimFreshAutoRecord`、`computeMergedDayClocks` 三个内部函数，保留原事务锁序与回滚语义。
 
-**流式日志读取分离（PR 10）**　[流式读取模块](../../src/stream-log-reader.js)承接 `hasZstdMagic`、`resolveStreamFileMeta`、`walkStreamDir`、`readJsonlStream`、`readDshStream` 与 `readZstdJsonlStream`，[readers.js](../../src/readers.js) 专注会话状态、归属、缓存与远程失效，保留原对外接口。
+**流式日志读取分离（PR 10）**　[流式读取模块](../../src/stream-log-reader.js)承接 `hasZstdMagic`、`resolveStreamFileMeta`、`walkStreamDir`、`readJsonlStream`、`readDshStream` 与 `readZstdJsonlStream`，[readers.js](../../src/readers.js) 降至 999 行，专注会话状态、归属、缓存与远程失效，保留原对外接口。
+
+**内置 JSONL 解析下沉（PR 11）**　[JSONL 公共原语](../../src/adapters/jsonl-ingestor-core.js)与 5 家客户端适配器（`claude-jsonl.js`、`codex-jsonl.js`、`workbuddy-jsonl.js`、`antigravity-jsonl.js`、`dsh-jsonl.js`）承接各自逐行解析，[claude-subagents.js](../../src/adapters/claude-subagents.js) 改为直接依赖适配器公共原语，[agent-ingestors.js](../../src/agent-ingestors.js) 瘦身为分发注册与重导出入口并保留全部 23 个导出。
 
 ## 4. 可执行的业务契约
 
-**已经改进**　macOS Node 回归使用合成会话、内存笔记和临时目录。健康审查后新增两项换 ID 回归，修复前均能复现误归档。持久化拆分前后同一组 85 项测试均通过。PR 5（40/40）、PR 6（70/70）、PR 7（107/107，含并发与死锁回归）和 PR 8（127/127）拆分前后同一组回归均通过。在隔离副本先构建再运行测试，164 个套件、1,245 项测试通过，无跳过。静态规则见[架构门禁](lint-formal-proofs.md)，下表列出各项验收证据。
+**已经改进**　macOS Node 回归使用合成会话、内存笔记和临时目录。健康审查后新增两项换 ID 回归，修复前均能复现误归档。持久化拆分前后同一组 85 项测试均通过。PR 5（40/40）、PR 6（70/70）、PR 7（107/107，含并发与死锁回归）、PR 8（127/127）、PR 9（71/71）、PR 10（128/128）和 PR 11（99/99）拆分前后同一组回归均通过。在隔离副本先构建再运行测试，164 个套件、1,245 项测试通过，无跳过。静态规则见[架构门禁](lint-formal-proofs.md)，下表列出各项验收证据。
 
 | 行为契约 | 已经改进 | 验收进度 |
 | --- | --- | --- |
