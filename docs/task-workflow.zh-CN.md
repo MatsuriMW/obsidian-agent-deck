@@ -5,6 +5,8 @@
 
 ## 当前集成约定
 
+- **数据目录与共享** 在「记录 → 日记与归档」切换目录。中断后点「继续迁移」，同名冲突保留并提示。路径统一走 `src/data-paths.js`，门禁检查硬编码、拼接和解构别名。macOS Obsidian 正式库重载后用独立设置和样本验证切换、冲突、预置中断后的手动续迁、手写索引与画像、混合大小写草稿及看板快照。已安装的 CLI、MCP 和共享快照在隔离样本库验证清单、脱敏、手改保护与撤销。自动测试覆盖临时 SQLite 回滚、整理进度、过期工作日志和 Windows 路径。未搬迁正式记录、强退正式库或推送远端。Windows、Outline Journal 和移动端实机待测。
+
 - **Codex 日记与扫描缓存**：子会话回放母会话头保持原归属，升级缺源时保留用量、暂停写回。同路径换会话后侧栏移除失去日志的旧卡片。缓存仅同版、同日切、同扫描范围共享，旧缓存按本库历史迁移。macOS Obsidian 已验证换日志、升级和新旧库并行，Windows 实机待测。
 
 - **历史范围与首次接入**：新接入且本机有日志的 Agent 在首次扫描后弹窗选择读取范围（最近 30 / 90 天、全部、仅从今天起，附日志数与体积估算），确认前只读今天；确认后经扫描 Worker 补读并显示逐文件进度，之后保持增量。Agent 卡片「历史范围」可随时改，改动即重读该 Agent。已有缓存的老用户按旧口径迁移、不弹窗。验证范围为 macOS Node 回归；Obsidian 实机弹窗与 Windows 待测。
@@ -32,6 +34,10 @@
 
 ## 近期交付基线
 
+### 1.27.0 · 统一数据目录、迁移恢复与共享保护（2026-12-20）
+
+- macOS Obsidian 使用发版前构建的隔离样本验证迁移、手动续迁及冲突保护，范围见上方「数据目录与共享」。SQLite 回滚和工作日志中途切换用自动化验证。Windows、Outline Journal 与移动端宿主实机待测。
+
 ### 1.26.9 · Codex 日记、项目目录关联与多库缓存隔离（2026-12-17）
 
 - macOS Obsidian 已验证母会话登记、缺源恢复、同路径换日志、目录关联与解除、看板归属和新旧库并行。宿主使用主线程回退，另用 Node 验证打包后的 Worker。Windows 和 Outline Journal 实机待测。
@@ -39,10 +45,6 @@
 ### 1.26.8 · UI/CSS 分层收口、形式化门禁证明、规则同步与 4.2 MiB 预算（2026-12-16）
 
 - **实机验收与交付范围**：完成 `src/ui/`（4 共享原语 + 13 子目录）与 `src/styles/`（1:1 表面隔离、`sidebar*.css` / `review-{view,data}.js` 语义对齐）架构收口；新增 `docs/specs/lint-formal-proofs.md` 与 `test/lint-properties-and-proofs.test.mjs` 定理 A1–A4 / D1–D5 属性证明；同步补全 `AGENTS.md` 硬门禁与子系统路由，并将 `main.js` 部署预算上调至 `4.2 MiB`；全量 `163` 组测试、`lint`、`eval`、`check:deploy`、Swift 检查及 macOS Obsidian 主库热重载通过，Windows 实机界面待测。
-
-### 1.26.7 · Antigravity 重启幽灵时段过滤、跨日时间追踪加固与属性测试（2026-12-16）
-
-- **实机验收与交付范围**：完成 Antigravity 服务重启通知后零工具闲置应答过滤（`pendingServerRestart` / `_staleRun` 持久化、`USAGE_CACHE_VERSION = 45`）与跨 Agent 公共时间追踪层修复（`sessionRecordSpan` `Math.max(meta.lastAt, roundLastAt)`、有限段守卫、直播终点防回退、UTC `mergeOriginDaySession` 多日连续与传递拆分屏障、`showTimeRange: true` 停等态 `- ⏱` 同步及 `AutoLog` 防假 `rec.hold`）；新增 4 组确定性属性测试（`test/time-tracking-properties.test.mjs`），完成本机真实转录日志 `0c273d17` / `deb167ee` 只读回放验证及全量 `162` 组测试、`lint`、`eval` 与 `check:deploy` 门禁；Obsidian 主库实机重载与 Windows 端尚待验证。
 
 ## 当前未测空白（待后续实机验证）
 
