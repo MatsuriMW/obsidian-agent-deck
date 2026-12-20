@@ -830,3 +830,98 @@ test("cross-platform containment and external session matching handle mixed slas
   });
   assert.deepEqual(winCards.map((c) => c.sid), ["s-win"]);
 });
+
+test("path layer normalizes Windows traversal, file URIs, UNC styles, cross-style guards, drive roots, and realpath", async () => {
+  const {
+    isPathInsideDir,
+    normalizeFsPath,
+    normalizeProjectFolder,
+    pathKey,
+    resolveNearestRealPath,
+    toWinNativePath,
+  } = await import("../src/platform.js");
+  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/session-paths.js");
+
+  assert.equal(normalizeProjectFolder("C:\\work\\.."), "");
+  assert.equal(normalizeProjectFolder("C:\\work\\\\repo"), "C:/work/repo");
+  assert.equal(normalizeProjectFolder("file:///C:/work/repo"), "C:/work/repo");
+  assert.equal(normalizeProjectFolder("/C:/work/repo"), "C:/work/repo");
+  assert.equal(normalizeProjectFolder("C:"), "");
+  assert.equal(normalizeProjectRoot("file:///C:/work/repo"), "C:/work/repo");
+
+  assert.equal(toWinNativePath("/C:/work/foo", "win32"), "C:\\work\\foo");
+  assert.equal(toWinNativePath("file:///C:/work/foo%20bar", "win32"), "C:\\work\\foo bar");
+  assert.equal(toWinNativePath("file://filesrv/Share/Vault", "win32"), "\\\\filesrv\\Share\\Vault");
+  assert.equal(normalizeFsPath("file://filesrv/Share/Vault", { uncStyle: "native" }), "\\\\filesrv\\Share\\Vault");
+  assert.equal(normalizeFsPath("file:///C:/100%20done/50%_ok"), "C:/100 done/50%_ok");
+
+  assert.equal(pathKey("\\\\server\\share\\a", "darwin"), "//server/share/a");
+  assert.equal(isPathInsideDir("C:\\work\\a", process.cwd()), false);
+  assert.equal(isPathInsideDir("\\\\server\\share\\sub", "\\\\server\\share"), true);
+
+  assert.equal(inferWorkspaceRoot("C:\\"), "");
+  assert.equal(inferWorkspaceRoot("C:/"), "");
+  assert.equal(inferWorkspaceRoot("C:\\file.txt"), "");
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "ad-nearest-real-"));
+  try {
+    const realDir = path.join(tmpBase, "real");
+    const linkDir = path.join(tmpBase, "link");
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.symlinkSync(realDir, linkDir, process.platform === "win32" ? "junction" : "dir");
+    const expected = path.join((fs.realpathSync.native || fs.realpathSync)(realDir), "missing", "leaf.md");
+    assert.equal(resolveNearestRealPath(path.join(linkDir, "missing", "leaf.md")), expected);
+
+    // Dangling symlink pointing outside must resolve to the target path, never inside realDir
+    const outsideMissing = path.join(tmpBase, "outside-nonexistent");
+    const danglingLink = path.join(realDir, "dangling-escape");
+    fs.symlinkSync(outsideMissing, danglingLink);
+    assert.equal(isPathInsideDir(danglingLink, realDir), false);
+    assert.equal(isPathInsideDir(path.join(danglingLink, "child.md"), realDir), false);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test("Carbon review path-layer regressions: extended UNC, resolveVaultRoot, containment, drive-relative, dotfiles", async () => {
+  const {
+    normalizeFsPath,
+    normalizeSafeVaultPath,
+    pathKey,
+    resolveVaultRoot,
+  } = await import("../src/platform.js");
+  const { isPathContainedIn } = await import("../src/context-core/config.js");
+  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/session-paths.js");
+
+  // Extended UNC mixed slashes
+  assert.equal(normalizeFsPath("\\\\?\\UNC\\server\\share\\dir", { uncStyle: "posix" }), "//server/share/dir");
+  assert.equal(normalizeFsPath("//?/UNC/server/share/dir", { uncStyle: "native" }), "\\\\server\\share\\dir");
+
+  // Symmetric resolveVaultRoot across platforms
+  assert.equal(resolveVaultRoot("", "darwin"), "");
+  assert.equal(resolveVaultRoot(undefined, "darwin"), "");
+  assert.equal(resolveVaultRoot("   ", "win32"), "");
+  assert.equal(resolveVaultRoot("file:///Users/test/Vault", "darwin"), path.resolve("/Users/test/Vault"));
+  assert.equal(resolveVaultRoot("~/MyVault", "darwin"), path.resolve(path.join(os.homedir(), "MyVault")));
+
+  // isPathContainedIn UNC case-folding & .. traversal
+  assert.equal(isPathContainedIn("\\\\SERVER\\Share", "\\\\server\\share\\sub", { caseInsensitive: false }), true);
+  assert.equal(isPathContainedIn("C:/Vault", "C:/Vault/../Other"), false);
+  assert.equal(isPathContainedIn("C:\\Vault", "c:\\vault\\dir\\..\\note.md"), true);
+
+  // Drive-relative & UNC roots rejected consistently
+  assert.equal(pathKey("C:foo\\bar"), "");
+  assert.equal(normalizeProjectRoot("C:foo\\bar"), "");
+  assert.equal(normalizeProjectRoot("C:\\work\\.."), "");
+  assert.equal(normalizeProjectRoot("C:\\work\\\\repo"), "C:/work/repo");
+  assert.equal(normalizeProjectRoot("\\\\server"), "");
+  assert.equal(inferWorkspaceRoot("C:foo\\bar"), "");
+  assert.equal(inferWorkspaceRoot("\\\\server"), "");
+  assert.equal(inferWorkspaceRoot("\\\\server\\share\\file.txt"), "");
+  assert.equal(inferWorkspaceRoot("\\\\server\\share"), "");
+
+  // Dot-prefixed segments rejected by normalizeSafeVaultPath
+  assert.equal(normalizeSafeVaultPath(".obsidian/plugins/agent-deck/data.json"), "");
+  assert.equal(normalizeSafeVaultPath("Notes/.hidden/mem.md"), "");
+  assert.equal(normalizeSafeVaultPath("Agent Deck/记忆"), "Agent Deck/记忆");
+});

@@ -47,19 +47,27 @@ const OBSIDIAN_PATH_SYNTAX_RULES = [
 
 const SIDEBAR_DETAILS_SYNTAX_GUARDS = [
   {
-    selector: "MemberExpression[computed=true][object.property.name='details']",
+    selector: "MemberExpression[computed=true][object.property.name='details']:not([property.type='Literal'][property.raw=/^\\d+$/])",
     message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct *.details[key] lookup (breaks Windows drive casing and /private aliases).",
   },
   {
-    selector: "MemberExpression[computed=true][object.type='Identifier'][object.name=/^(?:details|spDetails|sidebarDetails)$/]",
+    selector: "MemberExpression[computed=true][object.type='LogicalExpression'][object.left.property.name='details']:not([property.type='Literal'][property.raw=/^\\d+$/])",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct (*.details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
+  },
+  {
+    selector: "MemberExpression[computed=true][object.type='LogicalExpression'][object.left.type='Identifier'][object.left.name=/^(?:details|spDetails|sidebarDetails)$/]:not([property.type='Literal'][property.raw=/^\\d+$/])",
+    message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct (details || {})[key] lookup (breaks Windows drive casing and /private aliases).",
+  },
+  {
+    selector: "MemberExpression[computed=true][object.type='Identifier'][object.name=/^(?:details|spDetails|sidebarDetails)$/]:not([property.type='Literal'][property.raw=/^\\d+$/])",
     message: "Use readSidebarProjectDetail() / patchSidebarProjectDetail() from src/project-folders.js instead of direct details[key] lookup (breaks Windows drive casing and /private aliases).",
   },
 ];
 
 const NORMALIZE_PATH_EQ_GUARDS = [
   {
-    selector: "BinaryExpression:matches([operator='==='],[operator='!==']):matches([left.callee.name='normalizeProjectFolder']:not([right.type='Literal']),[right.callee.name='normalizeProjectFolder']:not([left.type='Literal']))",
-    message: "Use sameFolder() or pathKey() instead of comparing normalizeProjectFolder() with === / !==.",
+    selector: "BinaryExpression:matches([operator='==='],[operator='!==']):matches([left.callee.name=/^(?:normalizeProjectFolder|normalizeProjectRoot|normalizeFsPath)$/]:not([right.type='Literal']),[right.callee.name=/^(?:normalizeProjectFolder|normalizeProjectRoot|normalizeFsPath)$/]:not([left.type='Literal']))",
+    message: "Use sameFolder() or pathKey() instead of comparing normalizeProjectFolder()/normalizeProjectRoot()/normalizeFsPath() with === / !==.",
   },
 ];
 
@@ -334,7 +342,7 @@ export default [
           { group: ["**/locales/**"], message: "src/context-core cannot import locales." },
         ],
       }],
-      "no-restricted-syntax": ["error", ...CONTEXT_CORE_SYNTAX_RULES, ...OBSIDIAN_PATH_SYNTAX_RULES],
+      "no-restricted-syntax": ["error", ...CONTEXT_CORE_SYNTAX_RULES, ...OBSIDIAN_PATH_SYNTAX_RULES, ...NORMALIZE_PATH_EQ_GUARDS],
     },
   },
   {
@@ -357,7 +365,7 @@ export default [
           { group: ["**/locales/**"], message: "src/context-core cannot import locales." },
         ],
       }],
-      "no-restricted-syntax": ["error", ...CONTEXT_CORE_SYNTAX_RULES],
+      "no-restricted-syntax": ["error", ...CONTEXT_CORE_SYNTAX_RULES, ...NORMALIZE_PATH_EQ_GUARDS],
     },
   },
   // 7. Build & engineering scripts

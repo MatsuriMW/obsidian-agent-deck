@@ -9,20 +9,38 @@ import { pathToFileURL } from "node:url";
 
 // Vault paths always use slashes, including when the host runs on Windows.
 export function normalizeVaultPath(value) {
-  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "");
+  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "");
 }
 
 export function normalizeDataDir(value) {
-  const dir = normalizeVaultPath(value);
+  const raw = String(value ?? "").trim();
+  if (!raw || /^[\\/]/.test(raw)) return "";
+  const dir = normalizeVaultPath(raw);
   if (!dir || /[<>:"|?*#^[\]']/.test(dir) || stripControlChars(dir) !== dir) return "";
   return dir.split("/").every(part => part && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? dir : "";
 }
 
+/** Normalize a vault-relative override path, rejecting traversal, drive/illegal chars, and Windows reserved names. */
+export function normalizeSafeVaultPath(value) {
+  const clean = normalizeVaultPath(value);
+  if (!clean || /[<>:"|?*]/.test(clean) || stripControlChars(clean) !== clean) return "";
+  return clean.split("/").every(part => part && part !== "." && part !== ".." && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? clean : "";
+}
+
 // Desktop Obsidian's adapter.rmdir(dir, false) uses fs.rm, which rejects even empty directories.
-export async function removeEmptyVaultDir(base, dir, adapter) {
-  if (!base || typeof fs.promises?.rmdir !== "function") return adapter?.rmdir?.(dir, false);
+export async function removeEmptyVaultDir(base, dir, adapter, { maxRetries = 4, delayMs = 25, rmdir = fs.promises?.rmdir } = {}) {
+  if (!base || typeof rmdir !== "function") return adapter?.rmdir?.(dir, false);
   const target = path.join(base, dir);
-  if (isPathInsideDir(target, base)) await fs.promises.rmdir(target);
+  if (!isPathInsideDir(target, base)) return;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      await rmdir(target);
+      return;
+    } catch (err) {
+      if (!err || !WIN_RETRY_CODES.has(err.code) || attempt === maxRetries) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
+    }
+  }
 }
 
 /** Strip a leading UTF-8 BOM if present. */
@@ -94,6 +112,12 @@ export function splitEnvPath(rawPath, platform = process.platform) {
     .filter(Boolean);
 }
 
+function safePercentDecode(text) {
+  return String(text || "").replace(/(?:%[0-9a-fA-F]{2})+/g, (m) => {
+    try { return decodeURIComponent(m); } catch { return m; }
+  });
+}
+
 /** Normalize `file://` URIs, `/C:/...` slash prefixes, and `\\?\` long prefixes into a clean filesystem path. */
 export function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
   let s = String(raw || "").trim();
@@ -101,29 +125,42 @@ export function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
   if (/^file:\/\//i.test(s)) {
     try {
       const u = new URL(s);
+      const decodedPath = safePercentDecode(u.pathname || "");
       s = u.hostname && u.hostname.toLowerCase() !== "localhost"
-        ? `//${u.hostname}${decodeURIComponent(u.pathname || "")}`
-        : decodeURIComponent(u.pathname || "");
+        ? `//${u.hostname}${decodedPath}`
+        : decodedPath;
     } catch {
-      s = s.replace(/^file:\/\//i, "");
+      s = safePercentDecode(s.replace(/^file:\/\//i, ""));
     }
   }
   if (/^\/[A-Za-z]:(?:[\\/]|$)/.test(s)) s = s.slice(1);
-  return stripWinLongPrefix(s, { trim: true, uncStyle });
+  let out = stripWinLongPrefix(s, { trim: true, uncStyle });
+  if (uncStyle === "native" && /^(?:\/\/|\\\\)[^/\\]/.test(out)) {
+    out = "\\\\" + out.slice(2).replace(/\//g, "\\");
+  } else if (uncStyle === "posix" && /^(?:\/\/|\\\\)[^/\\]/.test(out)) {
+    out = "//" + out.slice(2).replace(/\\/g, "/");
+  }
+  return out;
 }
 
-/** Convert an OS path to native Windows backslash form when running on `win32` (no-op for URLs). */
+/** Convert an OS path to native Windows backslash form when running on `win32` (no-op for non-`file:` URLs). */
 export function toWinNativePath(raw, platform = process.platform) {
   const s = String(raw || "").trim();
-  if (!s || platform !== "win32" || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
-  return stripWinLongPrefix(s, { trim: true, uncStyle: "native" }).replace(/\//g, "\\");
+  if (!s || platform !== "win32") return s;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/^file:\/\//i.test(s)) return s;
+  return normalizeFsPath(s, { uncStyle: "native" }).replace(/\//g, "\\");
 }
 
 // The CLI and MCP receive OS paths here, never Vault-relative note names.
 export function resolveVaultRoot(raw, platform = process.platform) {
-  if (platform !== "win32") return path.resolve(raw);
-  const root = normalizeFsPath(unquoteWinPath(raw, platform), { uncStyle: "native" });
-  return root ? path.win32.resolve(root) : "";
+  const input = String(raw ?? "").trim();
+  if (!input) return "";
+  const root = expandHome(
+    normalizeFsPath(unquoteWinPath(input, platform), { uncStyle: platform === "win32" ? "native" : "preserve" }),
+    os.homedir(),
+  );
+  if (!root) return "";
+  return platform === "win32" ? path.win32.resolve(root) : path.resolve(root);
 }
 
 /**
@@ -187,14 +224,69 @@ export function quoteWinCmdArg(value) {
 }
 
 /**
- * Resolve real path safely with Windows long-prefix stripping, falling back to `path.resolve`.
+ * Resolve real path safely, keeping Windows `\\?\` during the syscall for >260-char paths and stripping it on return.
  */
 export function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
+  const raw = String(p ?? "");
+  const clean = stripWinPrefix(raw);
+  const fn = fs.realpathSync.native || fs.realpathSync;
   try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
+    return stripWinPrefix(fn(raw));
   } catch {
-    return path.resolve(clean);
+    try {
+      return stripWinPrefix(fn(clean));
+    } catch {
+      return path.resolve(clean);
+    }
+  }
+}
+
+function winLongSyscallPath(p) {
+  if (process.platform !== "win32" || !p || p.length < 248 || /^(?:\\\\\?\\|\/\/\?\/)/.test(p)) return p;
+  if (p.startsWith("\\\\")) return `\\\\?\\UNC\\${p.slice(2)}`;
+  if (/^[A-Za-z]:\\/.test(p)) return `\\\\?\\${p}`;
+  return p;
+}
+
+/**
+ * Resolve the nearest existing ancestor via `realpathSync.native` (preserving `\\?\` on syscall),
+ * following dangling symlinks (bounded hops), then re-append missing trailing segments for safe containment checks.
+ */
+export function resolveNearestRealPath(p) {
+  const raw = String(p ?? "");
+  const fn = fs.realpathSync.native || fs.realpathSync;
+  if (/^(?:\\\\\?\\|\/\/\?\/)/.test(raw)) {
+    try { return stripWinPrefix(fn(raw)); } catch { /* fall through to ancestor walk */ }
+  }
+  const clean = path.resolve(stripWinPrefix(raw));
+  const tail = [];
+  let cur = clean;
+  let hops = 0;
+  while (true) {
+    const probe = winLongSyscallPath(cur);
+    try {
+      const real = stripWinPrefix(fn(probe));
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      if (hops < 40) {
+        let isSym = false;
+        try { isSym = Boolean(fs.lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink()); } catch { /* unreadable */ }
+        if (isSym) {
+          try {
+            const target = fs.readlinkSync(probe);
+            const nextBase = path.resolve(path.dirname(cur), stripWinPrefix(target));
+            cur = tail.length ? path.join(nextBase, ...tail.reverse()) : nextBase;
+            tail.length = 0;
+            hops++;
+            continue;
+          } catch { /* fall through to parent walk */ }
+        }
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) return clean;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
   }
 }
 
@@ -365,14 +457,19 @@ export function sanitizeFilename(name, { fallback = "untitled", maxLen = 80, rep
   return guarded || fallback;
 }
 
+function isWinPathStyle(raw) {
+  return /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(stripWinLongPrefix(raw, { uncStyle: "posix" }));
+}
+
 /**
  * Normalize a filesystem path into a deduplication/comparison key, stripping Windows long prefixes and folding case on `win32`.
  */
 export function pathKey(p, platform = process.platform) {
   const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
-  if (!clean) return "";
-  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
-  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean)
+  if (!clean || /^[a-z]:(?![\\/])/i.test(clean)) return "";
+  const isWinClean = /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(clean);
+  const winLike = platform === "win32" || isWinClean;
+  const resolved = winLike && !isWinClean
     ? path.win32.resolve(clean)
     : winLike
       ? path.win32.normalize(clean)
@@ -383,32 +480,17 @@ export function pathKey(p, platform = process.platform) {
   return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
 }
 
-function resolveWithExistingAncestor(p) {
-  const clean = path.resolve(stripWinPrefix(p));
-  const tail = [];
-  let cur = clean;
-  while (true) {
-    try {
-      const real = stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(cur));
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch {
-      const parent = path.dirname(cur);
-      if (parent === cur) return clean;
-      tail.push(path.basename(cur));
-      cur = parent;
-    }
-  }
-}
-
 /**
  * Verify that `targetPath` resolves inside `rootDir`, normalizing symlinks and Windows case/long prefixes.
  */
 export function isPathInsideDir(targetPath, rootDir, { allowSame = false, platform = process.platform } = {}) {
   if (!targetPath || !rootDir) return false;
-  const isWinStyle = (p) => /^(?:[a-z]:[\\/]|\/\/)/i.test(stripWinLongPrefix(p, { uncStyle: "posix" }));
-  const effectivePlatform = platform === "win32" || (isWinStyle(targetPath) && isWinStyle(rootDir)) ? "win32" : platform;
+  const targetWin = isWinPathStyle(targetPath);
+  const rootWin = isWinPathStyle(rootDir);
+  if (platform !== "win32" && targetWin !== rootWin) return false;
+  const effectivePlatform = platform === "win32" || (targetWin && rootWin) ? "win32" : platform;
   const resolveNorm = (p) => pathKey(
-    effectivePlatform === process.platform ? resolveWithExistingAncestor(p) : p,
+    effectivePlatform === process.platform ? resolveNearestRealPath(p) : p,
     effectivePlatform,
   );
   const targetNorm = resolveNorm(targetPath);
@@ -659,22 +741,41 @@ export function isTempPath(raw) {
   if (!p) return false;
   if (/^\/(?:private\/)?(?:tmp|var)(?:\/|$)/.test(p)) return true;
   if (/(?:\/appdata\/local\/temp|^[a-z]:\/windows\/temp)(?:\/|$)/i.test(p)) return true;
-  const sysTmp = stripWinLongPrefix(os.tmpdir()).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return Boolean(sysTmp && (p === sysTmp || p.startsWith(`${sysTmp}/`)));
+  const realP = realFolder(stripWinLongPrefix(raw)).toLowerCase();
+  const rawTmp = os.tmpdir();
+  const tmpRoots = new Set(
+    [rawTmp, realFolder(rawTmp)]
+      .map((d) => stripWinLongPrefix(d).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase())
+      .filter(Boolean),
+  );
+  for (const sysTmp of tmpRoots) {
+    if (p === sysTmp || p.startsWith(`${sysTmp}/`) || (realP && (realP === sysTmp || realP.startsWith(`${sysTmp}/`)))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Normalizes a project folder path while rejecting home, drive roots, or scratch paths. */
 export function normalizeProjectFolder(raw) {
-  let p = expandPath(raw, os.homedir()).replace(/\\/g, "/");
+  let p = expandHome(normalizeFsPath(raw, { uncStyle: "posix" }), os.homedir()).replace(/\\/g, "/");
   if (!p) return "";
+  if (p.startsWith("//") && !/^\/\/[^/]+\/[^/]+/.test(p)) return "";
+  if (/^[a-z]:\//i.test(p) || p.startsWith("//")) p = normPath(path.win32.normalize(p));
+  else if (path.isAbsolute(p)) p = path.posix.normalize(p);
   const isUnc = p.startsWith("//");
   p = isUnc ? ("//" + p.slice(2).replace(/\/+$/, "")) : p.replace(/\/+$/, "");
   if (/^[a-z]:(?:\/|$)/i.test(p)) p = p[0].toUpperCase() + p.slice(1);
+  if (!p || p === "~" || p === "/" || p === "//" || /^[A-Za-z]:$/.test(p)) return "";
   const homeRaw = stripWinLongPrefix(os.homedir()).replace(/\\/g, "/").replace(/\/+$/, "");
   const homePath = /^[a-z]:(?:\/|$)/i.test(homeRaw) ? homeRaw[0].toUpperCase() + homeRaw.slice(1) : homeRaw;
   const winLike = process.platform === "win32" || /^[A-Z]:(?:\/|$)/.test(p) || isUnc;
-  const isHome = Boolean(homePath && (winLike ? p.toLowerCase() === homePath.toLowerCase() : p === homePath));
-  if (!p || p === "~" || p === "/" || p === "//" || /^[A-Za-z]:$/.test(p) || isHome) return "";
+  if (homePath) {
+    const fold = (v) => (winLike ? v.toLowerCase() : v);
+    const homes = new Set([fold(homePath), fold(realFolder(homePath))].filter(Boolean));
+    const pFold = fold(p);
+    if (homes.has(pFold) || homes.has(fold(realFolder(p)))) return "";
+  }
   if (/^[A-Z]:\/.+/.test(p) || /^\/\/[^/]+\/[^/]+/.test(p)) return p;
   if (process.platform !== "win32" && path.isAbsolute(p)) return p;
   return "";

@@ -7,30 +7,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeExcludedDirs } from "../memory-query-core.js";
 import { normalizeRelPath } from "./note-hygiene.js";
-import { stripBom, stripWinPrefix, realPathSafe, resolveVaultRoot } from "../platform.js";
+import { stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../platform.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];
 const PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
 
-function resolveNearestRealPath(p) {
-  const clean = stripWinPrefix(path.resolve(p));
-  if (fs.existsSync(clean)) return realPathSafe(clean);
-  const pending = [];
-  let cur = clean;
-  for (;;) {
-    const up = path.dirname(cur);
-    if (up === cur) return clean;
-    pending.unshift(path.basename(cur));
-    if (fs.existsSync(up)) return path.join(realPathSafe(up), ...pending);
-    cur = up;
-  }
-}
-
 export function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
   const norm = (s) => {
-    const clean = stripWinPrefix(String(s || "")).replace(/\\/g, "/").replace(/\/+$/, "");
-    return (caseInsensitive || process.platform === "win32" || /^[a-z]:(?:\/|$)/i.test(clean)) ? clean.toLowerCase() : clean;
+    const raw = stripWinPrefix(String(s || "")).replace(/\\/g, "/");
+    if (!raw) return "";
+    const isWin = /^[a-z]:(?:\/|$)/i.test(raw) || raw.startsWith("//");
+    const clean = (isWin ? path.win32.normalize(raw) : path.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
+    return (caseInsensitive || process.platform === "win32" || isWin) ? clean.toLowerCase() : clean;
   };
   const r = norm(rootReal);
   const t = norm(targetReal);

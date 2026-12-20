@@ -7,12 +7,19 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 function normalizeVaultPath(value) {
-  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "");
+  return String(value ?? "").trim().replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "");
 }
 function normalizeDataDir(value) {
-  const dir = normalizeVaultPath(value);
+  const raw = String(value ?? "").trim();
+  if (!raw || /^[\\/]/.test(raw)) return "";
+  const dir = normalizeVaultPath(raw);
   if (!dir || /[<>:"|?*#^[\]']/.test(dir) || stripControlChars(dir) !== dir) return "";
   return dir.split("/").every((part) => part && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? dir : "";
+}
+function normalizeSafeVaultPath(value) {
+  const clean = normalizeVaultPath(value);
+  if (!clean || /[<>:"|?*]/.test(clean) || stripControlChars(clean) !== clean) return "";
+  return clean.split("/").every((part) => part && part !== "." && part !== ".." && !part.startsWith(".") && guardWinReservedFilename(part) === part) ? clean : "";
 }
 function stripBom(text) {
   return String(text ?? "").replace(/^\uFEFF/, "");
@@ -39,24 +46,45 @@ function splitEnvPath(rawPath, platform = process.platform) {
   const sep = platform === "win32" ? ";" : ":";
   return String(rawPath || "").split(sep).map((entry) => platform === "win32" ? unquoteWinPath(entry, platform) : entry.trim()).filter(Boolean);
 }
+function safePercentDecode(text) {
+  return String(text || "").replace(/(?:%[0-9a-fA-F]{2})+/g, (m) => {
+    try {
+      return decodeURIComponent(m);
+    } catch {
+      return m;
+    }
+  });
+}
 function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
   let s = String(raw || "").trim();
   if (!s) return "";
   if (/^file:\/\//i.test(s)) {
     try {
       const u = new URL(s);
-      s = u.hostname && u.hostname.toLowerCase() !== "localhost" ? `//${u.hostname}${decodeURIComponent(u.pathname || "")}` : decodeURIComponent(u.pathname || "");
+      const decodedPath = safePercentDecode(u.pathname || "");
+      s = u.hostname && u.hostname.toLowerCase() !== "localhost" ? `//${u.hostname}${decodedPath}` : decodedPath;
     } catch {
-      s = s.replace(/^file:\/\//i, "");
+      s = safePercentDecode(s.replace(/^file:\/\//i, ""));
     }
   }
   if (/^\/[A-Za-z]:(?:[\\/]|$)/.test(s)) s = s.slice(1);
-  return stripWinLongPrefix(s, { trim: true, uncStyle });
+  let out = stripWinLongPrefix(s, { trim: true, uncStyle });
+  if (uncStyle === "native" && /^(?:\/\/|\\\\)[^/\\]/.test(out)) {
+    out = "\\\\" + out.slice(2).replace(/\//g, "\\");
+  } else if (uncStyle === "posix" && /^(?:\/\/|\\\\)[^/\\]/.test(out)) {
+    out = "//" + out.slice(2).replace(/\\/g, "/");
+  }
+  return out;
 }
 function resolveVaultRoot(raw, platform = process.platform) {
-  if (platform !== "win32") return path.resolve(raw);
-  const root = normalizeFsPath(unquoteWinPath(raw, platform), { uncStyle: "native" });
-  return root ? path.win32.resolve(root) : "";
+  const input = String(raw ?? "").trim();
+  if (!input) return "";
+  const root = expandHome(
+    normalizeFsPath(unquoteWinPath(input, platform), { uncStyle: platform === "win32" ? "native" : "preserve" }),
+    os.homedir()
+  );
+  if (!root) return "";
+  return platform === "win32" ? path.win32.resolve(root) : path.resolve(root);
 }
 function stripWinPrefix(raw) {
   return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
@@ -70,11 +98,67 @@ function expandHome(raw, home = os.homedir()) {
   return s.replace(/^~(?=[\\/]|$)/, home);
 }
 function realPathSafe(p) {
-  const clean = stripWinPrefix(p);
+  const raw = String(p ?? "");
+  const clean = stripWinPrefix(raw);
+  const fn = fs.realpathSync.native || fs.realpathSync;
   try {
-    return stripWinPrefix((fs.realpathSync.native || fs.realpathSync)(clean));
+    return stripWinPrefix(fn(raw));
   } catch {
-    return path.resolve(clean);
+    try {
+      return stripWinPrefix(fn(clean));
+    } catch {
+      return path.resolve(clean);
+    }
+  }
+}
+function winLongSyscallPath(p) {
+  if (process.platform !== "win32" || !p || p.length < 248 || /^(?:\\\\\?\\|\/\/\?\/)/.test(p)) return p;
+  if (p.startsWith("\\\\")) return `\\\\?\\UNC\\${p.slice(2)}`;
+  if (/^[A-Za-z]:\\/.test(p)) return `\\\\?\\${p}`;
+  return p;
+}
+function resolveNearestRealPath(p) {
+  const raw = String(p ?? "");
+  const fn = fs.realpathSync.native || fs.realpathSync;
+  if (/^(?:\\\\\?\\|\/\/\?\/)/.test(raw)) {
+    try {
+      return stripWinPrefix(fn(raw));
+    } catch {
+    }
+  }
+  const clean = path.resolve(stripWinPrefix(raw));
+  const tail = [];
+  let cur = clean;
+  let hops = 0;
+  while (true) {
+    const probe = winLongSyscallPath(cur);
+    try {
+      const real = stripWinPrefix(fn(probe));
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      if (hops < 40) {
+        let isSym = false;
+        try {
+          isSym = Boolean(fs.lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink());
+        } catch {
+        }
+        if (isSym) {
+          try {
+            const target = fs.readlinkSync(probe);
+            const nextBase = path.resolve(path.dirname(cur), stripWinPrefix(target));
+            cur = tail.length ? path.join(nextBase, ...tail.reverse()) : nextBase;
+            tail.length = 0;
+            hops++;
+            continue;
+          } catch {
+          }
+        }
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) return clean;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
   }
 }
 function osUserDataDir({ homeDir = os.homedir(), platform = process.platform, env = process.env, join = path.join } = {}) {
@@ -143,9 +227,10 @@ function guardWinReservedFilename(stem = "") {
 }
 function pathKey(p, platform = process.platform) {
   const clean = stripWinLongPrefix(p, { uncStyle: "posix" });
-  if (!clean) return "";
-  const winLike = platform === "win32" || /^(?:[a-z]:[\\/]|\/\/)/i.test(clean);
-  const resolved = winLike && !/^(?:[a-z]:[\\/]|\/\/)/i.test(clean) ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
+  if (!clean || /^[a-z]:(?![\\/])/i.test(clean)) return "";
+  const isWinClean = /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(clean);
+  const winLike = platform === "win32" || isWinClean;
+  const resolved = winLike && !isWinClean ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");
@@ -320,10 +405,10 @@ function resolveDataPaths(settings = {}) {
   for (const [key, name2] of Object.entries(directories)) paths[key] = root + "/" + name2;
   for (const [key, name2] of Object.entries(files)) paths[key] = root + "/" + name2;
   const dream = settings?.dream;
-  Object.assign(paths, memoryPaths(normalizeVaultPath(dream?.dir) || paths.memoryDir));
-  paths.overview = normalizeVaultPath(dream?.path) || paths.overview;
-  paths.sharedDir = normalizeVaultPath(dream?.share?.dir) || paths.sharedDir;
-  paths.doneArchive = normalizeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  Object.assign(paths, memoryPaths(normalizeSafeVaultPath(dream?.dir) || paths.memoryDir));
+  paths.overview = normalizeSafeVaultPath(dream?.path) || paths.overview;
+  paths.sharedDir = normalizeSafeVaultPath(dream?.share?.dir) || paths.sharedDir;
+  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
   paths.localeTemplate = paths.localesDir + "/template.json";
   return paths;
 }
@@ -336,7 +421,7 @@ function managedDataPaths(paths) {
 }
 var demoPrefixes = ["\u529F\u80FD\u793A\u4F8B-", "Welcome-"];
 function isDemoFile(name2) {
-  return !name2.includes("/") && demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && name2.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
+  return !name2.includes("/") && !name2.includes("\\") && demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && name2.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
 }
 
 // src/memory-store.js
@@ -2369,23 +2454,13 @@ import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 var CONFIG_DIRS = [".outline-journal", ".obsidian"];
 var PLUGIN_REL_PARTS = ["plugins", "agent-deck"];
-function resolveNearestRealPath(p) {
-  const clean = stripWinPrefix(path2.resolve(p));
-  if (fs2.existsSync(clean)) return realPathSafe(clean);
-  const pending = [];
-  let cur = clean;
-  for (; ; ) {
-    const up = path2.dirname(cur);
-    if (up === cur) return clean;
-    pending.unshift(path2.basename(cur));
-    if (fs2.existsSync(up)) return path2.join(realPathSafe(up), ...pending);
-    cur = up;
-  }
-}
 function isPathContainedIn(rootReal, targetReal, { caseInsensitive = process.platform === "win32" } = {}) {
   const norm = (s) => {
-    const clean = stripWinPrefix(String(s || "")).replace(/\\/g, "/").replace(/\/+$/, "");
-    return caseInsensitive || process.platform === "win32" || /^[a-z]:(?:\/|$)/i.test(clean) ? clean.toLowerCase() : clean;
+    const raw = stripWinPrefix(String(s || "")).replace(/\\/g, "/");
+    if (!raw) return "";
+    const isWin = /^[a-z]:(?:\/|$)/i.test(raw) || raw.startsWith("//");
+    const clean = (isWin ? path2.win32.normalize(raw) : path2.posix.normalize(raw)).replace(/\\/g, "/").replace(/\/+$/, "");
+    return caseInsensitive || process.platform === "win32" || isWin ? clean.toLowerCase() : clean;
   };
   const r = norm(rootReal);
   const t = norm(targetReal);
@@ -4005,29 +4080,16 @@ function loadPublishedEntries(dir) {
   }
   return entries;
 }
-function resolveNearestReal(p) {
-  const clean = path7.resolve(p);
-  if (fs6.existsSync(clean)) return realPathSafe(clean);
-  const tail = [];
-  let cur = clean;
-  for (; ; ) {
-    const up = path7.dirname(cur);
-    if (up === cur) return clean;
-    tail.unshift(path7.basename(cur));
-    if (fs6.existsSync(up)) return path7.join(realPathSafe(up), ...tail);
-    cur = up;
-  }
-}
 function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir = "" } = {}) {
   const realVault = realPathSafe(vault);
-  const realMemDir = resolveNearestReal(memoryDirOf(vault, { configDir }));
+  const realMemDir = resolveNearestRealPath(memoryDirOf(vault, { configDir }));
   const caseInsensitive = isCaseInsensitiveFs(realVault);
   const rawOut = externalDir ? path7.resolve(externalDir) : targetDir ? path7.resolve(targetDir) : sharedMemoryDirOf(vault, { configDir });
   const lst = fs6.lstatSync(rawOut, { throwIfNoEntry: false });
   if (lst && (lst.isSymbolicLink() || !lst.isDirectory())) {
     throw new Error(`\u5171\u4EAB\u8F93\u51FA\u76EE\u5F55\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u666E\u901A\u6587\u4EF6\uFF1A${rawOut}`);
   }
-  const realOut = resolveNearestReal(rawOut);
+  const realOut = resolveNearestRealPath(rawOut);
   if (!externalDir && !isPathContainedIn(realVault, realOut, { caseInsensitive })) {
     throw new Error(`\u5E93\u5185\u5171\u4EAB\u76EE\u5F55\u4E0D\u80FD\u8D8A\u754C\u5230 Vault \u4E4B\u5916\uFF1A${rawOut}`);
   }
@@ -4418,7 +4480,7 @@ function publishSharedMemory(vault, opts = {}) {
   const plan = planSharedMemoryPublish(vault, opts);
   const outDir = plan.outDir;
   const realVault = realPathSafe(vault);
-  const outParent = resolveNearestReal(outDir);
+  const outParent = resolveNearestRealPath(outDir);
   if (!opts.externalDir && !isPathContainedIn(realVault, outParent, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
     throw new Error(`\u5171\u4EAB\u76EE\u5F55\u8D8A\u754C\uFF1A${outDir}`);
   }
@@ -4426,7 +4488,27 @@ function publishSharedMemory(vault, opts = {}) {
   const realOut = realPathSafe(outDir);
   let written = 0;
   let deleted = 0;
+  const outCaseInsensitive = isCaseInsensitiveFs(realOut);
+  const assertNoEscape = (absPath) => {
+    if (!isPathContainedIn(realOut, resolveNearestRealPath(absPath), { caseInsensitive: outCaseInsensitive })) {
+      throw new Error(`\u5171\u4EAB\u76EE\u5F55\u8D8A\u754C\uFF1A${absPath}`);
+    }
+    const targetDir = path7.dirname(absPath);
+    const rel = path7.relative(outDir, targetDir);
+    if (rel && (rel.startsWith("..") || path7.isAbsolute(rel))) {
+      throw new Error(`\u5171\u4EAB\u76EE\u5F55\u8D8A\u754C\uFF1A${absPath}`);
+    }
+    if (rel) {
+      let cur = realOut;
+      for (const seg of rel.split(path7.sep).filter(Boolean)) {
+        cur = path7.join(cur, seg);
+        const segLst = fs6.lstatSync(cur, { throwIfNoEntry: false });
+        if (segLst?.isSymbolicLink()) throw new Error(`\u62D2\u7EDD\u5199\u5165\u7B26\u53F7\u94FE\u63A5\u76EE\u5F55\uFF1A${cur}`);
+      }
+    }
+  };
   const writeIfChanged = (absPath, content) => {
+    assertNoEscape(absPath);
     const targetDir = path7.dirname(absPath);
     fs6.mkdirSync(targetDir, { recursive: true });
     const lst = fs6.lstatSync(absPath, { throwIfNoEntry: false });

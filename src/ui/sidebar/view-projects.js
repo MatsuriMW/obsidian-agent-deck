@@ -29,6 +29,7 @@ import { ProjectMetaModal } from "../project-board/project-meta-modal.js";
 import { countProjectRefs, resolveEffectiveProjectMeta } from "../../project-rules.js";
 import { fillProjectFolderCard } from "./view-cards.js";
 import { patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
+import { vaultEntry } from "../../host-bridge.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { mutateSidebarProjects, openAddProjectFolder } from "../modals/project-folder-modal.js";
 
@@ -116,8 +117,9 @@ export function renderProjectFolderActions(view, parent) {
 function findBoardMatchedRow(boardProject, rows, details = {}) {
   if (!boardProject) return null;
   const targetNameKey = projectKey(boardProject.name || boardProject.id || "");
+  const boardCanon = canonicalSidebarProjectKey(boardProject.key);
   return (
-    (boardProject.key && rows.find((r) => r.key === boardProject.key))
+    (boardCanon && rows.find((r) => canonicalSidebarProjectKey(r.key) === boardCanon))
     || (boardProject.cwd && rows.find((r) => r.folder.cwd && sameFolder(r.folder.cwd, boardProject.cwd)))
     || rows.find((r) => {
       const name = r.folder.rawBaseName || r.folder.name || "";
@@ -206,8 +208,9 @@ export function renderSidebarProjects(view, slots, allLive, recent, days, now) {
     if (!target || target.folder.isStandalone) return "";
     const lookupName = target.folder.rawBaseName || target.folder.name;
     const inferred = resolveProjectNote(p.app, p.settings, { cwd: target.folder.cwd, project: lookupName });
-    return (target.detail.notePath && p.app?.vault?.getAbstractFileByPath?.(target.detail.notePath)?.extension === "md")
-      ? target.detail.notePath
+    const boundFile = target.detail.notePath && vaultEntry(p.app?.vault, target.detail.notePath);
+    return (boundFile?.extension === "md")
+      ? (boundFile.path || target.detail.notePath)
       : (inferred?.path || "");
   };
   const jumpToProject = (bar) => {
@@ -341,7 +344,7 @@ function manageProjectRoute(p, cwd, notePath, bind = null) {
       cwd, vaultPath: p.vaultPath, notePath,
       get excludedDirs() { return p.settings.delegate?.excludedDirs; },
       get privateNote() {
-        const file = notePath && p.app.vault.getAbstractFileByPath(notePath);
+        const file = notePath && vaultEntry(p.app.vault, notePath);
         return !file || p.app.metadataCache.getFileCache(file)?.frontmatter?.private === true;
       },
     });
@@ -386,7 +389,9 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     : (view.projectFolderLimits.get(key) || folder.defaultLimit || 8);
   const openTasks = resolveKernelContext(p).ui?.openProjectTaskBoard;
   const inferred = !folder.isStandalone && resolveProjectNote(p.app, p.settings, { cwd: folder.cwd, project: lookupName });
-  const bound = detail.notePath && p.app.vault?.getAbstractFileByPath?.(detail.notePath)?.extension === "md";
+  const boundFile = detail.notePath && vaultEntry(p.app.vault, detail.notePath);
+  const bound = boundFile?.extension === "md";
+  const boundPath = bound ? (boundFile.path || detail.notePath) : "";
   const openNote = (path) => p.app.workspace.openLinkText(path, "", false);
   const edit = (patch) => updateProjects(view, (state) => { patchSidebarProjectDetail(state.details, key, folder, patch); });
   const bind = () => new ProjectNotePicker(p.app, lookupName, (file) => {
@@ -455,12 +460,12 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     ruleFile: effectiveMeta.ruleFile,
     ruleSummary: effectiveMeta.ruleSummary,
     refCount: countProjectRefs(effectiveMeta),
-    boardLinked: Boolean(locked || resolveKernelContext(p).ui?.activeBoardProject?.key === key),
+    boardLinked: Boolean(locked || (resolveKernelContext(p).ui?.activeBoardProject?.key && canonicalSidebarProjectKey(resolveKernelContext(p).ui.activeBoardProject.key) === canonicalSidebarProjectKey(key))),
     boardLocked: Boolean(locked),
     activityClass: profile?.activityClass || "",
     selected: view._selectedProjectBar === key,
-    notePath: bound ? detail.notePath : "",
-    onOpenNote: !folder.isStandalone ? () => (bound ? openNote(detail.notePath) : bind()) : null,
+    notePath: boundPath,
+    onOpenNote: !folder.isStandalone ? () => (bound ? openNote(boundPath) : bind()) : null,
     onBindNote: bound ? bind : null,
     onOpenTasks: !folder.isStandalone && typeof openTasks === "function"
       ? () => openTasks({ project: lookupName, cwd: folder.cwd, notePath: inferred?.path || "" })
@@ -473,7 +478,7 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     onToggle: locked ? null : () => {
       if (collapsed) view.collapsedProjectFolders.delete(key);
       else view.collapsedProjectFolders.add(key);
-      if (!folder.isStandalone) syncOpenBoard(p, { project: lookupName, cwd: folder.cwd, notePath: bound ? detail.notePath : (inferred?.path || "") });
+      if (!folder.isStandalone) syncOpenBoard(p, { project: lookupName, cwd: folder.cwd, notePath: bound ? boundPath : (inferred?.path || "") });
       view.render();
     },
     onShowMore: () => { view.projectFolderLimits.set(key, limit + 12); view.render(); },

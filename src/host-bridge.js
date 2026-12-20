@@ -98,7 +98,7 @@ export function isVaultFolder(folder) {
   return typeof folder.path === "string" && Array.isArray(folder.children);
 }
 
-export const vaultIgnoresCase = vault => vault?.adapter?.insensitive ?? process.platform === "win32";
+export const vaultIgnoresCase = vault => vault?.adapter?.insensitive ?? (process.platform === "win32" || process.platform === "darwin");
 
 export function vaultEntry(vault, path) {
   return vault?.getAbstractFileByPath?.(path) ?? (vaultIgnoresCase(vault) ? vault?.getAbstractFileByPathInsensitive?.(path) : null);

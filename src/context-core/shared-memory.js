@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { guardWinReservedFilename, stripBom, writeAtomicSync } from "../platform.js";
+import { guardWinReservedFilename, resolveNearestRealPath, stripBom, writeAtomicSync } from "../platform.js";
 import { fencedLines, frontmatterEnd } from "../outline.js";
 import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "../memory-query-core.js";
 import {
@@ -316,30 +316,16 @@ export function loadPublishedEntries(dir) {
   return entries;
 }
 
-function resolveNearestReal(p) {
-  const clean = path.resolve(p);
-  if (fs.existsSync(clean)) return realPathSafe(clean);
-  const tail = [];
-  let cur = clean;
-  for (;;) {
-    const up = path.dirname(cur);
-    if (up === cur) return clean;
-    tail.unshift(path.basename(cur));
-    if (fs.existsSync(up)) return path.join(realPathSafe(up), ...tail);
-    cur = up;
-  }
-}
-
 function assertSafeOutDir(vault, { targetDir = "", externalDir = "", configDir = "" } = {}) {
   const realVault = realPathSafe(vault);
-  const realMemDir = resolveNearestReal(memoryDirOf(vault, { configDir }));
+  const realMemDir = resolveNearestRealPath(memoryDirOf(vault, { configDir }));
   const caseInsensitive = isCaseInsensitiveFs(realVault);
   const rawOut = externalDir ? path.resolve(externalDir) : (targetDir ? path.resolve(targetDir) : sharedMemoryDirOf(vault, { configDir }));
   const lst = fs.lstatSync(rawOut, { throwIfNoEntry: false });
   if (lst && (lst.isSymbolicLink() || !lst.isDirectory())) {
     throw new Error(`共享输出目录不能是符号链接或普通文件：${rawOut}`);
   }
-  const realOut = resolveNearestReal(rawOut);
+  const realOut = resolveNearestRealPath(rawOut);
   if (!externalDir && !isPathContainedIn(realVault, realOut, { caseInsensitive })) {
     throw new Error(`库内共享目录不能越界到 Vault 之外：${rawOut}`);
   }
@@ -762,7 +748,7 @@ export function publishSharedMemory(vault, opts = {}) {
   const plan = planSharedMemoryPublish(vault, opts);
   const outDir = plan.outDir;
   const realVault = realPathSafe(vault);
-  const outParent = resolveNearestReal(outDir);
+  const outParent = resolveNearestRealPath(outDir);
   if (!opts.externalDir && !isPathContainedIn(realVault, outParent, { caseInsensitive: isCaseInsensitiveFs(realVault) })) {
     throw new Error(`共享目录越界：${outDir}`);
   }
@@ -771,7 +757,27 @@ export function publishSharedMemory(vault, opts = {}) {
 
   let written = 0;
   let deleted = 0;
+  const outCaseInsensitive = isCaseInsensitiveFs(realOut);
+  const assertNoEscape = (absPath) => {
+    if (!isPathContainedIn(realOut, resolveNearestRealPath(absPath), { caseInsensitive: outCaseInsensitive })) {
+      throw new Error(`共享目录越界：${absPath}`);
+    }
+    const targetDir = path.dirname(absPath);
+    const rel = path.relative(outDir, targetDir);
+    if (rel && (rel.startsWith("..") || path.isAbsolute(rel))) {
+      throw new Error(`共享目录越界：${absPath}`);
+    }
+    if (rel) {
+      let cur = realOut;
+      for (const seg of rel.split(path.sep).filter(Boolean)) {
+        cur = path.join(cur, seg);
+        const segLst = fs.lstatSync(cur, { throwIfNoEntry: false });
+        if (segLst?.isSymbolicLink()) throw new Error(`拒绝写入符号链接目录：${cur}`);
+      }
+    }
+  };
   const writeIfChanged = (absPath, content) => {
+    assertNoEscape(absPath);
     const targetDir = path.dirname(absPath);
     fs.mkdirSync(targetDir, { recursive: true });
     const lst = fs.lstatSync(absPath, { throwIfNoEntry: false });

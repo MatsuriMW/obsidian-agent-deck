@@ -796,3 +796,36 @@ test("同一 MCP 实例在等长、等时间的私密切换后不得复用旧记
   fs.unlinkSync(file);
   assert.doesNotMatch(index(), /标记乙/);
 });
+
+test("publishSharedMemory 拒绝通过符号链接子目录写出 Vault", t => {
+  const { vault, mem } = publishFixture(t);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "ad-shared-escape-"));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(mem, "m-sym.md"),
+    serializeMemoryFile({ id: "m-sym", kind: "lesson", text: "不应写出到外部", scope: "shared", verified: true, project: "Demo" }),
+    "utf8",
+  );
+
+  // 1. Symlinked shared target dir pointing outside Vault
+  const symOut = path.join(vault, "Agent Deck", "共享记忆-sym");
+  fs.symlinkSync(outside, symOut, process.platform === "win32" ? "junction" : "dir");
+  assert.throws(
+    () => publishSharedMemory(vault, { targetDir: symOut }),
+    /越界|符号链接/,
+  );
+
+  // 2. Symlinked intermediate parent directory with non-existent child inside it
+  assert.throws(
+    () => publishSharedMemory(vault, { targetDir: path.join(symOut, "nested", "child") }),
+    /越界|符号链接/,
+  );
+
+  // 3. Symlinked leaf file inside target dir is quarantined as conflict and never written outside
+  const realTarget = path.join(vault, "Agent Deck", "共享记忆-real");
+  fs.mkdirSync(realTarget, { recursive: true });
+  fs.symlinkSync(path.join(outside, "escape.md"), path.join(realTarget, "m-sym.md"));
+  const res = publishSharedMemory(vault, { targetDir: realTarget });
+  assert.ok(res.conflicts.includes("m-sym.md"), "symlinked leaf file must be treated as conflict");
+  assert.deepEqual(fs.readdirSync(outside), []);
+});

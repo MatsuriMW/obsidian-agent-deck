@@ -99,7 +99,7 @@ export async function migrateDataDirectory(plugin, value) {
   }
 
   for (let p = next; p; p = p.includes("/") ? parentOf(p) : "") {
-    const node = vault.getAbstractFileByPath(p);
+    const node = vaultEntry(vault, p);
     if (node && !isVaultFolder(node)) throw new Error(t("请输入有效的库内数据目录"));
   }
   const destination = resolveDataPaths({ dataDir: next });
@@ -156,11 +156,11 @@ export async function migrateDataDirectory(plugin, value) {
     const file = vault.getAbstractFileByPath(from);
     if (!file || isVaultFolder(file)) throw new Error(from);
     for (let p = parentOf(to); p.includes("/"); p = parentOf(p)) {
-      const existing = vault.getAbstractFileByPath(p);
+      const existing = vaultEntry(vault, p);
       if (existing && !isVaultFolder(existing)) return false;
     }
     await ensureVaultFolder(app, parentOf(to), null, track);
-    if (vault.getAbstractFileByPath(to) || await vault.adapter?.exists?.(to)) return false;
+    if (vaultEntry(vault, to) || await vault.adapter?.exists?.(to)) return false;
     if (app.fileManager?.renameFile) await app.fileManager.renameFile(file, to);
     else await vault.rename(file, to);
     return true;
@@ -185,7 +185,7 @@ export async function migrateDataDirectory(plugin, value) {
     const completed = [...resumed, ...moved];
     const base = completed.find(item => pathKey(item.from) === pathKey(source.memoryBase));
     if (base) {
-      const file = vault.getAbstractFileByPath(base.to);
+      const file = vaultEntry(vault, base.to);
       await vault.process(file, current => {
         const updated = moveBaseFilters(current, source.memoryDir, existing(destination.memoryDir), pathKey);
         if (current !== updated) base.edit = { current, updated };
@@ -207,7 +207,7 @@ export async function migrateDataDirectory(plugin, value) {
     for (const { from, to, edit } of moved.reverse()) {
       try {
         if (!await rename(to, from)) { failed.push(to); continue; }
-        if (edit) await vault.process(vault.getAbstractFileByPath(from), text => text === edit.updated ? edit.current : text);
+        if (edit) await vault.process(vaultEntry(vault, from), text => text === edit.updated ? edit.current : text);
       } catch { failed.push(to); }
     }
     if (failed.length) settings.dataMigration = checkpoint;

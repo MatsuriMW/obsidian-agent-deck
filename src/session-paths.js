@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, normalizeFsPath, osUserDataDir, pathKey, toEpochMs } from "./platform.js";
+import { expandHome, normalizeFsPath, normPath, osUserDataDir, pathBase, pathKey, toEpochMs } from "./platform.js";
 import { isPlaceholderClientTitle } from "./session-title-core.js";
 
 const home = () => os.homedir();
@@ -14,7 +14,7 @@ const GEMINI_INTERNAL_RE = /\/\.gemini\/(?:antigravity(?:-cli)?|config|tmp)(?:\/
 const WORKSPACE_MARKERS = [".git", "package.json", "pnpm-workspace.yaml", "pyproject.toml", "Cargo.toml", "go.mod", ".hg", ".obsidian"];
 
 function cleanCwdPrefix(cwd) {
-  return normalizeFsPath(cwd, { uncStyle: "posix" });
+  return expandHome(normalizeFsPath(cwd, { uncStyle: "posix" }), home());
 }
 
 export function isScratchCwd(cwd) {
@@ -55,41 +55,56 @@ export function projectName(cwd) {
 
 /** Walk upward from a touched path to find the enclosing repository/workspace root. */
 export function inferWorkspaceRoot(target, { homeDir: homeOverride = home() } = {}) {
-  const clean = cleanCwdPrefix(target).replace(/[\\/]+$/, "");
-  if (!clean || URI_SCHEME_RE.test(clean) || GEMINI_INTERNAL_RE.test(clean.replace(/\\/g, "/"))) return "";
+  const raw = cleanCwdPrefix(target);
+  if (!raw || URI_SCHEME_RE.test(raw) || GEMINI_INTERNAL_RE.test(raw.replace(/\\/g, "/"))) return "";
+  if (/^[a-z]:(?![\\/])/i.test(raw)) return "";
+  const isBareRoot = (p) => {
+    const s = normPath(p);
+    return !s || /^[a-z]:\/*$/i.test(s) || /^\/+$/.test(s) || /^\/\/[^/]+\/?$/.test(s) || /^\/\/[^/]+\/[^/]+\/?$/.test(s);
+  };
+  if (isBareRoot(raw)) return "";
+  const clean = raw.replace(/[\\/]+$/, "");
+  if (isBareRoot(clean)) return "";
+  const dirnameOf = (p) => (/^[a-z]:[\\/]|^(?:\\\\|\/\/)/i.test(p) ? path.win32.dirname(p) : path.dirname(p));
   let dir = clean;
   try {
-    if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) dir = path.dirname(clean);
-    else if (!fs.existsSync(clean) && /\.[a-z0-9]{1,8}$/i.test(path.basename(clean))) dir = path.dirname(clean);
+    if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) dir = dirnameOf(clean);
+    else if (!fs.existsSync(clean) && /\.[a-z0-9]{1,8}$/i.test(pathBase(clean))) dir = dirnameOf(clean);
   } catch { /* keep dir */ }
+  if (isBareRoot(dir)) return "";
   const homeDir = String(homeOverride || "").replace(/[\\/]+$/, "");
   const homeKey = homeDir ? pathKey(homeDir) : "";
   let cur = dir;
-  for (let depth = 0; depth < 8 && cur && cur !== path.dirname(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
+  for (let depth = 0; depth < 8 && cur && cur !== dirnameOf(cur) && (!homeKey || pathKey(cur) !== homeKey); depth++) {
     try {
       if (WORKSPACE_MARKERS.some((m) => fs.existsSync(path.join(cur, m)))) return cur;
     } catch { /* unreadable */ }
-    const parent = path.dirname(cur);
+    const parent = dirnameOf(cur);
     if (!parent || parent === cur) break;
     cur = parent;
   }
-  return dir;
+  return isBareRoot(dir) ? "" : dir;
 }
 
 export function normalizeProjectRoot(cwd) {
-  const raw = cleanCwdPrefix(cwd).replace(/\\/g, "/");
-  if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:\/?$/.test(raw)) return "";
+  let raw = cleanCwdPrefix(cwd).replace(/\\/g, "/");
+  if (!raw || raw === "~" || raw === "/" || raw === "//" || /^[A-Za-z]:(?![\\/])/.test(raw) || /^[A-Za-z]:\/?$/.test(raw)) return "";
+  if (raw.startsWith("//") && !/^\/\/[^/]+\/[^/]+/.test(raw)) return "";
   if (URI_SCHEME_RE.test(raw)) return "";
+  if (/^[a-z]:\//i.test(raw) || raw.startsWith("//")) raw = normPath(path.win32.normalize(raw));
+  else if (path.isAbsolute(raw)) raw = path.posix.normalize(raw);
   if (isScratchCwd(raw)) return "";
   if (/\/WorkBuddy\/\d{4}-\d\d-\d\d/i.test(raw) || /\/\.dsh\/sessions\//i.test(raw) || GEMINI_INTERNAL_RE.test(raw) || /\/\.qwenworkcn\/workspace\//i.test(raw)) return "";
   let stripped = raw.split(/\/\.claude\/worktrees\//i)[0];
   stripped = stripped.startsWith("//") ? ("//" + stripped.slice(2).replace(/\/+$/, "")) : stripped.replace(/\/+$/, "");
-  if (/^[a-z]:\//i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
+  if (/^[a-z]:(?:\/|$)/i.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1);
+  if (!stripped || stripped === "/" || stripped === "//" || /^[A-Za-z]:\/?$/.test(stripped)) return "";
+  if (stripped.startsWith("//") && !/^\/\/[^/]+\/[^/]+/.test(stripped)) return "";
   const homeNorm = cleanCwdPrefix(home()).replace(/\\/g, "/").replace(/\/+$/, "");
   const isHome = process.platform === "win32" || /^[A-Z]:\//.test(stripped)
     ? stripped.toLowerCase() === homeNorm.toLowerCase()
     : stripped === homeNorm;
-  if (!stripped || isHome) return "";
+  if (isHome) return "";
   const name = projectName(stripped);
   return !name || name === "?" || name === "~" ? "" : stripped;
 }

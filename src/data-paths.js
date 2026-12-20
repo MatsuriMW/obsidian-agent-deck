@@ -1,5 +1,5 @@
 // Vault-relative paths only. Host IO, settings mutation and migration live outside this module.
-import { normalizeDataDir, normalizeVaultPath } from "./platform.js";
+import { normalizeDataDir, normalizeSafeVaultPath, normalizeVaultPath } from "./platform.js";
 
 const directories = {
   memoryDir: "记忆", sharedDir: "共享记忆", draftsDir: "派发", handoffDir: "交接",
@@ -35,10 +35,10 @@ export function resolveDataPaths(settings = {}) {
   for (const [key, name] of Object.entries(directories)) paths[key] = root + "/" + name;
   for (const [key, name] of Object.entries(files)) paths[key] = root + "/" + name;
   const dream = settings?.dream;
-  Object.assign(paths, memoryPaths(normalizeVaultPath(dream?.dir) || paths.memoryDir));
-  paths.overview = normalizeVaultPath(dream?.path) || paths.overview;
-  paths.sharedDir = normalizeVaultPath(dream?.share?.dir) || paths.sharedDir;
-  paths.doneArchive = normalizeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/已完成任务.md";
+  Object.assign(paths, memoryPaths(normalizeSafeVaultPath(dream?.dir) || paths.memoryDir));
+  paths.overview = normalizeSafeVaultPath(dream?.path) || paths.overview;
+  paths.sharedDir = normalizeSafeVaultPath(dream?.share?.dir) || paths.sharedDir;
+  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/已完成任务.md";
   paths.localeTemplate = paths.localesDir + "/template.json";
   return paths;
 }
@@ -58,7 +58,7 @@ export function demoPath(settings, english, version) {
 }
 
 export function isDemoFile(name) {
-  return !name.includes("/") && demoPrefixes.some(prefix =>
+  return !name.includes("/") && !name.includes("\\") && demoPrefixes.some(prefix =>
     name.length > prefix.length + 3 && name.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name));
 }
 

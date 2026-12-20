@@ -105,16 +105,22 @@ test("host guards cover computed properties, dynamic imports, and globalThis", a
   for (const [code, file] of [
     ["export const f = (sp, k) => sp.details[k];\n", "src/ui/sidebar/view-projects.js"],
     ["export const f = (sp, k) => sp?.details?.[k];\n", "src/ui/sidebar/view-projects.js"],
+    ["export const f = (sp, k) => (sp.details || {})[k];\n", "src/ui/sidebar/view-projects.js"],
     ["export const f = (details, k) => details[k];\n", "src/ui/modals/project-folder-modal.js"],
     ["export const f = (details, k) => details?.[k];\n", "src/ui/modals/project-folder-modal.js"],
+    ["export const f = (details, k) => (details || {})[k];\n", "src/ui/modals/project-folder-modal.js"],
     ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/project-folders.js"],
     ["export const f = (normalizeProjectFolder, a, b) => a !== normalizeProjectFolder(b);\n", "src/session-groups.js"],
+    ["export const f = (normalizeProjectRoot, a, b) => normalizeProjectRoot(a) === b;\n", "src/session-paths.js"],
+    ["export const f = (normalizeFsPath, a, b) => a !== normalizeFsPath(b);\n", "src/context-core/config.js"],
+    ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/context-core/shared-memory.js"],
   ]) {
     const messages = await lintText(eslint, code, file);
-    assert.ok(messages.some((m) => m.ruleId === "no-restricted-syntax"), `expected violation for: ${code}`);
+    assert.ok(messages.some((m) => m.ruleId === "no-restricted-syntax"), `expected violation for: ${code} (${file})`);
   }
   for (const [code, file] of [
     ["export const f = (details, k) => details[k];\n", "src/project-folders.js"],
+    ["export const f = (ev) => ev.target.details[0];\n", "src/ui/sidebar/view-projects.js"],
     ['export const f = (normalizeProjectFolder, a) => normalizeProjectFolder(a) === "";\n', "src/project-folders.js"],
   ]) {
     const messages = await lintText(eslint, code, file);

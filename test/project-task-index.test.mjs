@@ -1079,3 +1079,24 @@ test("setPriority / setEstimate / editTitle / addSubtask 保持换行与定位�
     f.index.dispose();
   }
 });
+
+test("createProjectNote enforces private guard on case-insensitive vaults when lookup differs in case", async () => {
+  const f = fixture({ "Projects/MyApp.md": "---\nprivate: true\n---\n# Secret\n" });
+  try {
+    f.plugin.app.vault.adapter = { insensitive: true };
+    f.plugin.app.vault.getAbstractFileByPathInsensitive = (p) => {
+      const target = String(p || "").toLowerCase();
+      for (const [k, v] of f.files) {
+        if (k.toLowerCase() === target) return v;
+      }
+      return null;
+    };
+    await assert.rejects(
+      () => f.index.createProjectNote({ id: "myapp", name: "MyApp", cwd: `${workRoot}/myapp` }, { path: "projects/myapp.md" }),
+      /私密/,
+    );
+    assert.equal(f.writes.length, 0);
+  } finally {
+    f.index.dispose();
+  }
+});

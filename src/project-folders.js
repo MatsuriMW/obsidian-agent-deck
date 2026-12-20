@@ -111,7 +111,7 @@ export function canonicalSidebarProjectKey(rawKey) {
   return norm ? `path:${norm}` : clean;
 }
 
-function projectKeyVariants(key, folder = {}) {
+export function sidebarProjectKeyVariants(key, folder = {}) {
   const clean = String(key || "");
   const canon = canonicalSidebarProjectKey(clean);
   const keys = [clean];
@@ -128,7 +128,7 @@ function projectKeyVariants(key, folder = {}) {
 /** Locate `[storedKey, detail]` inside `sidebarProjects.details`, honoring Windows drive/slash casing and `/private` aliases. */
 export function findSidebarProjectDetailEntry(key, folder, details = {}) {
   if (!details || typeof details !== "object") return null;
-  for (const candidate of projectKeyVariants(key, folder)) {
+  for (const candidate of sidebarProjectKeyVariants(key, folder)) {
     if (Object.hasOwn(details, candidate) && details[candidate]) return [candidate, details[candidate]];
   }
   const cleanKey = String(key || "");

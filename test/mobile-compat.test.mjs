@@ -552,3 +552,34 @@ test("MemoryGraphView pointercancel unpins dragged node and two-finger pinch zoo
   handlers.get("pointerup")({ pointerType: "touch", pointerId: 2 });
   handlers.get("pointerup")({ pointerType: "touch", pointerId: 1 });
 });
+
+test("mobile path.win32 shim preserves UNC roots and anchors drive traversal", async () => {
+  const built = await esbuild.build({
+    stdin: {
+      contents: `
+        export { pathKey } from "./src/platform.js";
+        export { sidebarProjectKey, readSidebarProjectDetail } from "./src/project-folders.js";
+      `,
+      resolveDir: ROOT,
+      sourcefile: "mobile-path-entry.js",
+    },
+    bundle: true,
+    write: false,
+    format: "cjs",
+    platform: "node",
+    target: "es2020",
+    banner: { js: MOBILE_CLOSURE_BANNER },
+    plugins: [createMobileNodeBridgePlugin()],
+  });
+  const mod = { exports: {} };
+  const fn = new Function("exports", "require", "module", "process", "Buffer", built.outputFiles[0].text);
+  fn(mod.exports, () => { throw new Error("no node on mobile"); }, mod, undefined, undefined);
+  const { pathKey, sidebarProjectKey, readSidebarProjectDetail } = mod.exports;
+
+  const uncKey = sidebarProjectKey({ cwd: "\\\\Server\\Share\\Repo" });
+  assert.equal(uncKey, "path://server/share/repo");
+  const details = { "path://server/share/repo": { remark: "unc-ok" } };
+  assert.equal(readSidebarProjectDetail(uncKey, { cwd: "\\\\Server\\Share\\Repo" }, details)?.remark, "unc-ok");
+  assert.equal(pathKey("C:\\Work\\..\\.."), "c:/");
+  assert.equal(pathKey("\\\\Server\\Share\\a\\..\\..\\b"), "//server/share/b");
+});

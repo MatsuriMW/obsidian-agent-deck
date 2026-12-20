@@ -3,6 +3,7 @@ import path from "node:path";
 import assert from 'node:assert/strict';
 import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } from '../src/organize-journal.js';
 import { taskLineAt } from '../src/journal.js';
+import { sameFolder } from '../src/platform.js';
 
 test("organize journal", async () => {
 const sid = '11111111-2222-3333-4444-555555555555';
@@ -505,7 +506,7 @@ test("登记项目的主目录和关联目录只生成一个日记分组，手�
   }));
   const meta = new Map(sessions.map(s => [s.sid, s]));
   const { rows } = buildVisibleProjectRows(sessions, [], { settings });
-  assert.equal(rows.find(row => row.folder.cwd === primary).folder.sessions.length, 2);
+  assert.equal(rows.find(row => sameFolder(row.folder.cwd, primary)).folder.sessions.length, 2);
   const ordering = buildJournalOrdering({ settings, meta, filePath: "today.md" });
   const render = input => renderJournal(planJournal(input, { ordering }));
   const note = sessions.map((s, i) => `- DOING 🤖 **任务 ${i}** ^ad-task${i}\n  - 🔗 [Codex](codex://threads/${s.sid})`).join("\n");

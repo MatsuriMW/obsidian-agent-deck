@@ -550,3 +550,38 @@ test("待续迁时不重建旧概览，已移到新目录的文件也不进入�
   assert.equal(runs, 0);
   assert.equal(nodes.size, 0);
 });
+
+test("resolveDataPaths rejects unsafe Windows overrides, isDemoFile blocks backslash paths, and removeEmptyVaultDir retries EBUSY", async () => {
+  const { isDemoFile, resolveDataPaths, DEFAULT_PATHS } = await import("../src/data-paths.js");
+  const { normalizeDataDir, removeEmptyVaultDir } = await import("../src/platform.js");
+
+  assert.equal(normalizeDataDir("/Agent Deck"), "");
+  assert.equal(normalizeDataDir("\\Agent Deck"), "");
+  const clean = resolveDataPaths({
+    dataDir: "/Agent Deck",
+    dream: { dir: "\\Agent Deck\\记忆", path: "CON.md", share: { dir: "../outside" } },
+    doneArchivePath: "C:\\bad.md",
+  });
+  assert.equal(clean.root, DEFAULT_PATHS.root);
+  assert.equal(clean.memoryDir, "Agent Deck/记忆");
+  assert.equal(clean.overview, DEFAULT_PATHS.overview);
+  assert.equal(clean.sharedDir, DEFAULT_PATHS.sharedDir);
+  assert.equal(clean.doneArchive, DEFAULT_PATHS.doneArchive);
+  assert.equal(isDemoFile("sub\\Welcome-1.27.0.md"), false);
+  assert.equal(isDemoFile("Welcome-1.27.0.md"), true);
+
+  let attempts = 0;
+  const fakeBase = path.resolve(os.tmpdir(), "ad-rmdir-base");
+  await removeEmptyVaultDir(fakeBase, "empty", null, {
+    delayMs: 1,
+    rmdir: async () => {
+      attempts += 1;
+      if (attempts < 3) {
+        const err = new Error("busy");
+        err.code = "EBUSY";
+        throw err;
+      }
+    },
+  });
+  assert.equal(attempts, 3);
+});

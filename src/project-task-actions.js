@@ -5,6 +5,7 @@ import { ensureSidebarProjects, patchSidebarProjectDetail, sidebarProjectKey } f
 import { isPrivateFrontmatter } from "./memory-query-core.js";
 import { applyNoteUpdate, serializeNote, updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
+import { vaultEntry } from "./host-bridge.js";
 import {
   appendProjectLogIndexEntry,
   appendProjectTodoToText,
@@ -132,19 +133,20 @@ export async function bindProjectNote(index, project, rawPath) {
   if (index.disposed || !project) throw new Error(t("请先选择一个项目"));
   const notePath = safeVaultRelPath(rawPath);
   if (!notePath || !index.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
-  const file = index.app?.vault?.getAbstractFileByPath?.(notePath);
+  const file = vaultEntry(index.app?.vault, notePath);
   if (!file) throw new Error(t("未找到笔记：{path}", { path: notePath }));
+  const boundPath = file.path || notePath;
   const cached = index.app.metadataCache?.getFileCache?.(file)?.frontmatter;
   if (cached?.private === true) throw new Error(t("私密项目笔记禁止自动写入"));
   const text = await index.read(file, { fresh: true });
   if (isPrivateFrontmatter(text)) throw new Error(t("私密项目笔记禁止自动写入"));
   const sp = ensureSidebarProjects(index.settings);
   const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
-  patchSidebarProjectDetail(sp.details, key, project, { notePath });
+  patchSidebarProjectDetail(sp.details, key, project, { notePath: boundPath });
   await index.ctx.host?.saveSettings?.();
   for (const view of index.ctx.ui?.views || []) view.render?.();
-  index.invalidate(notePath);
-  return { path: notePath };
+  index.invalidate(boundPath);
+  return { path: boundPath };
 }
 
 export async function createProjectNote(index, project, { path = "" } = {}) {
@@ -156,8 +158,10 @@ export async function createProjectNote(index, project, { path = "" } = {}) {
   if (!notePath || !index.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
 
   let created = false;
-  const existing = index.app?.vault?.getAbstractFileByPath?.(notePath);
+  let targetNotePath = notePath;
+  const existing = vaultEntry(index.app?.vault, notePath);
   if (existing) {
+    targetNotePath = existing.path || notePath;
     const cached = index.app.metadataCache?.getFileCache?.(existing)?.frontmatter;
     if (cached?.private === true || isPrivateFrontmatter(await index.read(existing, { fresh: true }))) {
       throw new Error(t("私密项目笔记禁止自动写入"));
@@ -169,7 +173,7 @@ export async function createProjectNote(index, project, { path = "" } = {}) {
       let acc = "";
       for (const seg of folder.split("/").filter(Boolean)) {
         acc = acc ? `${acc}/${seg}` : seg;
-        if (!index.app.vault.getAbstractFileByPath(acc)) {
+        if (!vaultEntry(index.app.vault, acc)) {
           try { await index.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
         }
       }
@@ -178,7 +182,7 @@ export async function createProjectNote(index, project, { path = "" } = {}) {
     created = true;
   }
 
-  const bound = await index.bindProjectNote(project, notePath);
+  const bound = await index.bindProjectNote(project, targetNotePath);
   return { path: bound.path, created };
 }
 
@@ -187,8 +191,9 @@ export async function addProjectTodo(index, project, rawTitle, { keyword = "TODO
   if (!clean || !project || index.disposed) return false;
   let targetPath = target === "journal" ? "" : (project.notePath || "");
   if (targetPath && index.accepts(targetPath)) {
-    const file = index.app.vault.getAbstractFileByPath(targetPath);
+    const file = vaultEntry(index.app.vault, targetPath);
     if (!file || index.app.metadataCache?.getFileCache?.(file)?.frontmatter?.private === true) targetPath = "";
+    else targetPath = file.path || targetPath;
   } else {
     targetPath = "";
   }
@@ -232,10 +237,11 @@ export async function createProjectLog(index, project, { title = "", summary = "
   if (index.disposed || !project?.notePath || !index.accepts(project.notePath)) {
     throw new Error(t("请先为项目创建并关联顶层项目笔记"));
   }
-  const projFile = index.app.vault.getAbstractFileByPath(project.notePath);
+  const projFile = vaultEntry(index.app.vault, project.notePath);
   if (!projFile || index.app.metadataCache?.getFileCache?.(projFile)?.frontmatter?.private === true) {
     throw new Error(t("请先为项目创建并关联顶层项目笔记"));
   }
+  const projPath = projFile.path || project.notePath;
   const projText = await index.read(projFile, { fresh: true });
   if (isPrivateFrontmatter(projText)) throw new Error(t("私密项目笔记禁止自动写入"));
 
@@ -248,12 +254,12 @@ export async function createProjectLog(index, project, { title = "", summary = "
   if (!index.accepts(logPath)) throw new Error(t("日志路径位于排除目录内"));
 
   let created = false;
-  let logFile = index.app.vault.getAbstractFileByPath(logPath);
+  let logFile = vaultEntry(index.app.vault, logPath);
   if (!logFile) {
     let acc = "";
     for (const seg of folder.split("/").filter(Boolean)) {
       acc = acc ? `${acc}/${seg}` : seg;
-      if (!index.app.vault.getAbstractFileByPath(acc)) {
+      if (!vaultEntry(index.app.vault, acc)) {
         try { await index.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
       }
     }
@@ -264,22 +270,23 @@ export async function createProjectLog(index, project, { title = "", summary = "
     }));
     created = true;
   }
+  const actualLogPath = logFile?.path || logPath;
 
-  await updateNote(index.plugin, project.notePath, (text) => (
+  await updateNote(index.plugin, projPath, (text) => (
     isPrivateFrontmatter(text)
       ? text
       : appendProjectLogIndexEntry(text, {
-        logPath,
+        logPath: actualLogPath,
         label: fileName.replace(/\.md$/i, ""),
         summary,
       }).text
   ));
 
-  index.invalidate(project.notePath);
-  index.invalidate(logPath);
-  const openTarget = index.app.vault.getAbstractFileByPath(logPath) || logFile;
+  index.invalidate(projPath);
+  index.invalidate(actualLogPath);
+  const openTarget = vaultEntry(index.app.vault, actualLogPath) || logFile;
   if (openTarget && typeof index.app.workspace?.getLeaf === "function") {
     await index.app.workspace.getLeaf("tab").openFile(openTarget);
   }
-  return { path: logPath, created };
+  return { path: actualLogPath, created };
 }

@@ -174,8 +174,34 @@ function toBytes(v) {
   if (v instanceof ArrayBuffer) return new Uint8Array(v);
   return new Uint8Array(0);
 }
+function normWin32(p) {
+  const s = String(p || "").replace(/\\\\/g, "/");
+  const uncMatch = /^\\/\\/([^/]+)(?:\\/([^/]+))?(\\/.*)?$/.exec(s);
+  if (uncMatch) {
+    const root = uncMatch[2] ? "//" + uncMatch[1] + "/" + uncMatch[2] : "//" + uncMatch[1];
+    const parts = [];
+    for (const seg of (uncMatch[3] || "").split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") { if (parts.length) parts.pop(); }
+      else parts.push(seg);
+    }
+    return parts.length ? root + "/" + parts.join("/") : root;
+  }
+  const drvMatch = /^([A-Za-z]:)(\\/.*)?$/.exec(s);
+  if (drvMatch) {
+    const parts = [];
+    for (const seg of (drvMatch[2] || "").split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") { if (parts.length) parts.pop(); }
+      else parts.push(seg);
+    }
+    return drvMatch[1] + "/" + parts.join("/");
+  }
+  return normPosix(s);
+}
 function normPosix(p) {
   const s = String(p || "").replace(/\\\\/g, "/");
+  const unc = /^\\/\\/[^/]+\\/[^/]+/.test(s);
   const abs = s.startsWith("/");
   const parts = [];
   for (const seg of s.split("/")) {
@@ -183,14 +209,19 @@ function normPosix(p) {
     if (seg === "..") { if (parts.length && parts[parts.length - 1] !== "..") parts.pop(); else if (!abs) parts.push(".."); }
     else parts.push(seg);
   }
-  return (abs ? "/" : "") + parts.join("/") || (abs ? "/" : ".");
+  return (unc ? "//" : abs ? "/" : "") + parts.join("/") || (abs ? "/" : ".");
 }
 const posixPath = {
   sep: "/",
   delimiter: ":",
   normalize: normPosix,
   isAbsolute: (p) => String(p || "").startsWith("/") || /^[A-Za-z]:[\\\\/]/.test(String(p || "")),
-  join: (...a) => normPosix(a.filter((x) => x !== undefined && x !== null && x !== "").join("/")),
+  join: (...a) => {
+    const list = a.filter((x) => x !== undefined && x !== null && x !== "").map(String);
+    if (!list.length) return ".";
+    const joined = list.join("/");
+    return /^\\/\\/[^/]/.test(list[0]) || /^\\\\\\\\[^\\\\]/.test(list[0]) ? normWin32(joined) : normPosix(joined.replace(/^\\/{2,}/, "/"));
+  },
   resolve: (...a) => {
     let cur = "/";
     for (const s of a) {
@@ -213,8 +244,34 @@ const posixPath = {
     return { root: String(p || "").startsWith("/") ? "/" : "", dir, base, ext, name: ext ? base.slice(0, base.length - ext.length) : base };
   },
 };
+const win32Path = {
+  ...posixPath,
+  sep: "\\\\",
+  delimiter: ";",
+  normalize: normWin32,
+  isAbsolute: (p) => /^(?:[A-Za-z]:[\\\\/]|\\/\\/|\\\\\\\\)/.test(String(p || "")),
+  join: (...a) => normWin32(a.filter((x) => x !== undefined && x !== null && x !== "").join("/")),
+  resolve: (...a) => {
+    let cur = "/";
+    for (const s of a) {
+      if (!s) continue;
+      const v = String(s);
+      cur = win32Path.isAbsolute(v) ? normWin32(v) : normWin32(cur + "/" + v);
+    }
+    return cur;
+  },
+  dirname: (p) => {
+    const n = normWin32(p);
+    if (/^[A-Za-z]:\\/$/.test(n) || /^\\/\\/[^/]+\\/[^/]+$/.test(n) || n === "/") return n;
+    const i = n.lastIndexOf("/");
+    if (i < 0) return ".";
+    if (i === 0) return "/";
+    if (/^[A-Za-z]:$/.test(n.slice(0, i))) return n.slice(0, i + 1);
+    return n.slice(0, i);
+  },
+};
 posixPath.posix = posixPath;
-posixPath.win32 = posixPath;
+posixPath.win32 = win32Path;
 const fsFail = (p) => { throw enoent(p); };
 const fspShim = {
   readFile: async (p) => fsFail(p),

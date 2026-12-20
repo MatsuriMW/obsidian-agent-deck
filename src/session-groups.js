@@ -4,7 +4,7 @@ import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
 import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
-import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey } from "./project-folders.js";
+import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey, sidebarProjectKeyVariants } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 
 export const STANDALONE_PROJECT_ID = "__standalone__";
@@ -333,7 +333,7 @@ export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
 
   for (const [rawName, rawFolder] of Object.entries(projectFolders || {})) {
     const name = String(rawName || "").trim();
-    const folder = String(rawFolder || "").trim();
+    const folder = normalizeProjectFolder(rawFolder);
     if (!name || !folder) continue;
     const normRoot = normalizeProjectRoot(folder) || folder;
     const pk = normRoot ? pathKey(normRoot) : "";
@@ -425,17 +425,6 @@ function emptyProjectFolder({ id, name, rawBaseName = "", cwd, remoteHost = "", 
     sessions: [],
     ...(fromClient ? { fromClient: true } : {}),
   };
-}
-
-function sidebarProjectKeyVariants(key, folder = {}) {
-  const keys = [key];
-  const rawCwd = String(folder?.cwd || "");
-  if (!rawCwd || folder?.isStandalone || folder?.remoteHost) return keys;
-  const swap = rawCwd.startsWith("/private/var/") || rawCwd.startsWith("/private/tmp/")
-    ? rawCwd.slice("/private".length)
-    : (rawCwd.startsWith("/var/") || rawCwd.startsWith("/tmp/") ? `/private${rawCwd}` : "");
-  if (swap) keys.push(sidebarProjectKey({ ...folder, cwd: swap }));
-  return [...new Set(keys)];
 }
 
 /** Look up sidebar project detail metadata, accounting for macOS `/var` ↔ `/private/var` aliases and Windows drive casing. */

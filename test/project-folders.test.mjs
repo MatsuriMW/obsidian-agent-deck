@@ -634,3 +634,17 @@ test("sidebar detail and order helpers normalize Windows drive casing and migrat
   assert.ok(ids.includes("Alpha") && ids.includes("beta"));
   assert.ok(ids.indexOf("Alpha") < ids.indexOf("beta"), "Windows uppercase/backslash order key keeps Alpha ahead");
 });
+
+test("buildProjectFolderTree normalizes tilde projectFolders and drops bare drive roots", async () => {
+  const { buildProjectFolderTree } = await import("../src/session-groups.js");
+  const expanded = path.join(os.homedir(), "Projects", "DemoApp");
+  const rows = buildProjectFolderTree(
+    [{ sid: "s-demo", agent: "codex", cwd: expanded, state: "idle", lastAt: Date.now() }],
+    [],
+    { projectFolders: { DemoApp: "~/Projects/DemoApp", BadDrive: "C:\\" } },
+  );
+  const demoRows = rows.filter((r) => r.name === "DemoApp");
+  assert.equal(demoRows.length, 1, "tilde and expanded home paths must merge into one row");
+  assert.equal(demoRows[0].registered, true);
+  assert.equal(rows.some((r) => r.name === "BadDrive"), false, "bare drive root must be dropped");
+});
