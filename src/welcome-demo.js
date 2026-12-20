@@ -5,6 +5,7 @@
 // right after the 2-line Quick Start callout and the auto-generated foldable TOC callout, written
 // in plain, user-friendly language (zero internal code jargon), followed by the interactive sandbox sections.
 
+import { demoPath, resolveDataPaths } from "./data-paths.js";
 import { currentLanguage } from "./i18n.js";
 
 export const SHOWCASE_VERSION = "1.10.0";
@@ -63,10 +64,8 @@ export const SHOWCASE_RECORD_KEYS = {
   outline: "ad-demo-outline",
 };
 
-export function showcasePath(lang = currentLanguage()) {
-  return lang === "en"
-    ? `Agent Deck/Welcome-${SHOWCASE_VERSION}.md`
-    : `Agent Deck/功能示例-${SHOWCASE_VERSION}.md`;
+export function showcasePath(lang = currentLanguage(), settings) {
+  return demoPath(settings, lang === "en", SHOWCASE_VERSION);
 }
 
 export function applyShowcaseDefaults(settings, { force = false } = {}) {
@@ -160,8 +159,8 @@ function withShowcaseToc(lines, lang) {
   return [...lines.slice(0, firstH2), ...tocLines, ...lines.slice(firstH2)];
 }
 
-export function buildShowcaseMarkdown(lang = currentLanguage()) {
-  const noteLink = showcasePath(lang).replace(/\.md$/i, "");
+export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
+  const noteLink = showcasePath(lang, settings).replace(/\.md$/i, "");
   if (lang === "en") {
     return withShowcaseToc([
       "# Agent Deck — What's New & Interactive Guide",
@@ -422,7 +421,7 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
       "- **立即試試**：打開「**設定 → 記錄 → 來源與掃描 → 自訂追蹤源**」點「**掃描發現**」一鍵加入（若歷史早於預設 14 天視窗，可點亮卡片 `☆` 設為主力讀取全部歷史）。",
       "",
       "### 日誌 / 週報 / 月報一鍵成文，自動記錄支援專案雙鏈",
-      "在日記控制區的「**更多 → 工作日誌**」裡，現在可以直接切換產生 **日誌 / 週報 / 月報**：Agent Deck 會把所選時段的任務記錄（包含同一任務的多輪結論）整理成一篇連貫短文、不含任何隱藏註釋，存到 `` `Agent Deck/工作日志/` ``，並沿用你目前的日記命名格式自動取名與預覽（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若啟用 Periodic Notes 則跟隨週報/月報格式）。支援補寫往期，重生成時保留 `` `## 手写补充` `` 之後的手寫內容，也可在「設定 → 記錄 → 工作日誌」替換自訂提示詞。想讓自動記錄標題直接連向專案筆記？打開「**更多 → 自動記錄專案加雙鏈**」（或「設定 → 記錄 → 記錄規則細則」）開啟「**專案字首加雙鏈（`[[專案]]`）**」，新紀錄就會寫成 `` `[[專案]] -> 任務名` ``，同一彈窗也能按「僅目前日記 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自選往期」一鍵補齊舊日記，自動略過私密/排除筆記與含非法連結字元的名稱。在側欄 Agents 面板移出或停用的助手也會同步從 14 天統計圖圖例隱藏（柱體已記錄用時完整保留），頂部日記操作列上下間距也已統一對齊。",
+      "在日記控制區的「**更多 → 工作日誌**」裡，現在可以直接切換產生 **日誌 / 週報 / 月報**：Agent Deck 會把所選時段的任務記錄（包含同一任務的多輪結論）整理成一篇連貫短文、不含任何隱藏註釋，存到 `` `" + resolveDataPaths(settings).worklogDir + "/` ``，並沿用你目前的日記命名格式自動取名與預覽（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若啟用 Periodic Notes 則跟隨週報/月報格式）。支援補寫往期，重生成時保留 `` `## 手写补充` `` 之後的手寫內容，也可在「設定 → 記錄 → 工作日誌」替換自訂提示詞。想讓自動記錄標題直接連向專案筆記？打開「**更多 → 自動記錄專案加雙鏈**」（或「設定 → 記錄 → 記錄規則細則」）開啟「**專案字首加雙鏈（`[[專案]]`）**」，新紀錄就會寫成 `` `[[專案]] -> 任務名` ``，同一彈窗也能按「僅目前日記 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自選往期」一鍵補齊舊日記，自動略過私密/排除筆記與含非法連結字元的名稱。在側欄 Agents 面板移出或停用的助手也會同步從 14 天統計圖圖例隱藏（柱體已記錄用時完整保留），頂部日記操作列上下間距也已統一對齊。",
       "",
       "- **立即試試**：點日記控制區的「更多 → 工作日誌」體驗日誌 / 週報 / 月報，或點「更多 → 自動記錄專案加雙鏈」開啟開關並補齊往期日記。",
       "",
@@ -632,7 +631,7 @@ export function buildShowcaseMarkdown(lang = currentLanguage()) {
     "- **立即试试**：打开「**设置 → 记录 → 来源与扫描 → 自定义追踪源**」点「**扫描发现**」一键添加（若历史早于默认 14 天窗口，可点亮卡片 `☆` 设为主力读取全部历史）。",
     "",
     "### 日志 / 周报 / 月报一键成文，自动记录支持项目双链",
-    "在日记控制区的「**更多 → 工作日志**」里，现在可以直接切换生成 **日志 / 周报 / 月报**：Agent Deck 会把所选周期的任务记录（包含同一任务的多轮结论）整理成一篇连贯短文、不含任何隐藏注释，保存到 `` `Agent Deck/工作日志/` ``，并按当前日记命名格式自动取名与预览（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若启用 Periodic Notes 则跟随其周报/月报格式）。支持补写往期，再次生成时保留 `` `## 手写补充` `` 之后的手写内容，也可在「设置 → 记录 → 工作日志」替换自定义提示词。想让自动记录标题直接连向项目笔记？打开「**更多 → 自动记录项目加双链**」（或「设置 → 记录 → 记录规则细则」）开启「**项目前缀加双链（`[[项目]]`）**」，新记录就会写成 `` `[[项目]] -> 任务名` ``，同一弹窗还能按「仅当前日记 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自选往期」一键补齐已有日记，自动跳过私密/排除笔记与含非法链接字符的名称。在侧栏 Agents 面板移出或禁用的助手也会同步从 14 天统计图图例隐藏（柱体已记录用时完整保留），顶部日记操作栏上下间距也已统一对齐。",
+    "在日记控制区的「**更多 → 工作日志**」里，现在可以直接切换生成 **日志 / 周报 / 月报**：Agent Deck 会把所选周期的任务记录（包含同一任务的多轮结论）整理成一篇连贯短文、不含任何隐藏注释，保存到 `` `" + resolveDataPaths(settings).worklogDir + "/` ``，并按当前日记命名格式自动取名与预览（例如 `2026_12_06.md`、`2026_W49.md`、`2026_12.md`，若启用 Periodic Notes 则跟随其周报/月报格式）。支持补写往期，再次生成时保留 `` `## 手写补充` `` 之后的手写内容，也可在「设置 → 记录 → 工作日志」替换自定义提示词。想让自动记录标题直接连向项目笔记？打开「**更多 → 自动记录项目加双链**」（或「设置 → 记录 → 记录规则细则」）开启「**项目前缀加双链（`[[项目]]`）**」，新记录就会写成 `` `[[项目]] -> 任务名` ``，同一弹窗还能按「仅当前日记 / 最近 7 篇 / 最近 30 篇 / 全部往期 / 自选往期」一键补齐已有日记，自动跳过私密/排除笔记与含非法链接字符的名称。在侧栏 Agents 面板移出或禁用的助手也会同步从 14 天统计图图例隐藏（柱体已记录用时完整保留），顶部日记操作栏上下间距也已统一对齐。",
     "",
     "- **立即试试**：点日记操作区的「更多 → 工作日志」体验日志 / 周报 / 月报，或点「更多 → 自动记录项目加双链」开启开关并补齐往期日记。",
     "",

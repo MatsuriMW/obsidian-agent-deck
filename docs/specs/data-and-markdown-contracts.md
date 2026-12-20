@@ -2,6 +2,7 @@
 
 > 基线：**v1.26.9**（2026-12-17）｜ 管辖：`src/constants.js`、`src/readers.js`、`src/local-state-db.js`、`src/drivers/`、`src/usage-*.js`、`src/journal*.js`、`src/spiral-compat.js`、`src/conclusion.js`、`src/note-updates.js`、`src/autolog.js`、`src/sync.js`、`src/menubar-ipc.js`、`src/memory-*.js`、`src/dream*.js`
 
+
 ## 1. 日记任务行与 AI 记录
 
 - **晚睡预设的凌晨睡眠**：手动整理与自动归类共用 `orderMorningSleep()`；螺旋日程返回 `morningSleep: true` 时前移该睡眠块及子项到同日固定事件前，自动匹配排除这些睡眠块。
@@ -14,7 +15,8 @@
 - **用户标题保护与客户端修订同步（`preserveTitle` / `syncAutoTaskTitleLine`）**：已写出父项标题、手改 AI 标题、绑定/匹配用户任务、未改原客户端标题的 LLM 摘要、多会话归并项及 `DONE` 任务按原文保留（跳过压缩/剥时间/重加粗）；仅对自动创建、未手改、单会话且非 `DONE` 的任务行，在客户端原生/自定义标题（`clientTitle`/`customTitle`）新增或变更时原位同步更新标题与 `workLog` 键。
 - **关键词与 Obsidian Tasks**：支持大写/全小写状态词（含 `TODOFORAI`/`TODO4AI`）与 `- [ ]`/`[/]`/`[x]`/`[-]` 及 Tasks 单字符复选框（`IN_PROGRESS`→`DOING`、`ON_HOLD`→`WAITING`、`NON_TASK` 原位保留），手改关键词锁定自动状态同步；手改完成保留日期/重复规则与块号。
 - **日记定时派发**：`TODO [A/B/C] HH:mm @agent`（兼容 `[#A]`）按日记日期与本机时区落 `QUEUED` + 块号并执行，错过记 `PAUSED` + ⏰；依原块号回写，跳过私密/排除/围栏/已绑。
-- **手动工作日志**在「更多」切换「日志 / 周报 / 月报」，存 `Agent Deck/工作日志/`（按日记格式命名，无注释，保留 `## 手写补充` 后手写内容，跳过私密与排除）。
+- `Agent Deck/` 代表 `dataDir`。迁移保留独立路径、冲突原件及手改投影。升级打开示例保留手改，待续迁时不自动创建。
+- 「更多」生成日/周/月报到 `Agent Deck/工作日志/`。沿用日记命名，无注释，保留 `## 手写补充`，跳过私密、排除和切换目录前的过期结果。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。

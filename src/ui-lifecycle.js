@@ -1,12 +1,14 @@
 // UI lifecycle, workspace views, welcome showcase, custom locales, attention alerts,
 // update prompts, and live editor/vault note read-write helpers.
+import { resolveDataPaths } from "./data-paths.js";
+import { ensureVaultFolder } from "./note-updates.js";
 import fs from "fs";
 import path from "path";
 import { execFile } from "child_process";
 import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, VIEW_TYPE } from "./constants.js";
-import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw } from "./host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, vaultEntry } from "./host-bridge.js";
 import { DASHBOARD_TYPE } from "./ui/review/review-view.js";
 import { askApiConsentInApp } from "./ui/modals/dialog.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
@@ -51,39 +53,35 @@ export function openPanelOnce(plugin) {
 }
 
 export async function maybeOpenWelcomeShowcase(plugin) {
-  if (resolveKernelContext(plugin).host._unloaded) return false;
+  if (resolveKernelContext(plugin).host._unloaded || plugin.settings.dataMigration) return false;
   const currentVersion = resolveKernelContext(plugin).host.manifest?.version || SHOWCASE_VERSION;
   if (!shouldOpenShowcaseForVersion(currentVersion, resolveKernelContext(plugin).host.settings?.welcomeShowcaseVersion)) return false;
   return Boolean(await resolveKernelContext(plugin).ui.openWelcomeShowcase({ force: true }));
 }
 
 export async function openWelcomeShowcase(plugin, { force = false } = {}) {
-  if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath || !resolveKernelContext(plugin).host.app?.vault?.modify) return null;
+  const { host, journal } = resolveKernelContext(plugin);
+  const vault = host.app?.vault;
+  if (host._unloaded || !vault?.getAbstractFileByPath) return null;
   const lang = currentLanguage();
-  const targetPath = showcasePath(lang);
-  const content = buildShowcaseMarkdown(lang);
-  const presetChanged = applyShowcaseDefaults(resolveKernelContext(plugin).host.settings, { force });
-
-  let file = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(targetPath);
-  let created = false;
+  const targetPath = showcasePath(lang, host.settings);
+  const content = buildShowcaseMarkdown(lang, host.settings);
+  const presetChanged = applyShowcaseDefaults(host.settings, { force });
+  const currentVersion = host.manifest?.version || SHOWCASE_VERSION;
+  const prevVersion = host.settings.welcomeShowcaseVersion;
+  let file = vaultEntry(vault, targetPath);
   if (!file) {
-    const ensured = await resolveKernelContext(plugin).journal.ensureNoteFile(targetPath);
-    file = ensured.file;
-    created = true;
-  }
-  const currentVersion = resolveKernelContext(plugin).host.manifest?.version || SHOWCASE_VERSION;
-  const prevVersion = resolveKernelContext(plugin).host.settings.welcomeShowcaseVersion;
-  if (created || force || prevVersion !== currentVersion) {
-    await resolveKernelContext(plugin).host.app.vault.modify(file, content);
-  } else if (typeof resolveKernelContext(plugin).host.app?.vault?.read === "function") {
-    const existing = await resolveKernelContext(plugin).host.app.vault.read(file).catch(() => "");
-    if (existing.includes(LEGACY_IMG_CDN_BASE)) {
-      await resolveKernelContext(plugin).host.app.vault.modify(file, existing.replaceAll(LEGACY_IMG_CDN_BASE, IMG_CDN_BASE));
+    ({ file } = await journal.ensureNoteFile(targetPath, content));
+  } else if (vault.process && vault.read) {
+    // The showcase doubles as a practice note. Upgrade only an untouched legacy template.
+    const legacy = content.replaceAll(IMG_CDN_BASE, LEGACY_IMG_CDN_BASE);
+    if (legacy !== content && await vault.read(file) === legacy) {
+      await vault.process(file, current => current === legacy ? content : current);
     }
   }
 
-  resolveKernelContext(plugin).host.settings.welcomeShowcaseVersion = currentVersion;
-  if (presetChanged || prevVersion !== currentVersion) await resolveKernelContext(plugin).host.saveSettings?.();
+  host.settings.welcomeShowcaseVersion = currentVersion;
+  if (presetChanged || prevVersion !== currentVersion) await host.saveSettings?.();
   resolveKernelContext(plugin).ui.refreshUI?.();
   dispatchRefresh(plugin);
 
@@ -151,7 +149,7 @@ export function openSettings(plugin, tab) {
 export function customLocaleDirs(plugin) {
   const dirs = [];
   if (resolveKernelContext(plugin).host.pluginDir) dirs.push(path.join(resolveKernelContext(plugin).host.pluginDir, "locales"));
-  if (resolveKernelContext(plugin).host.vaultPath) dirs.push(path.join(resolveKernelContext(plugin).host.vaultPath, "Agent Deck", "locales"));
+  if (resolveKernelContext(plugin).host.vaultPath) dirs.push(path.join(resolveKernelContext(plugin).host.vaultPath, resolveDataPaths(plugin.settings).localesDir));
   return [...new Set(dirs)];
 }
 
@@ -203,15 +201,16 @@ export async function setUiLanguage(plugin, lang) {
 }
 
 export async function exportLocaleTemplateFile(plugin) {
-  const rel = "Agent Deck/locales/template.json";
-  const content = exportLocaleTemplate();
+  const paths = resolveDataPaths(plugin.settings);
+  const rel = paths.localeTemplate;
+  const content = exportLocaleTemplate(paths.root);
   try {
     if (resolveKernelContext(plugin).host.vaultPath) {
-      const full = path.join(resolveKernelContext(plugin).host.vaultPath, "Agent Deck", "locales", "template.json");
+      const full = path.join(resolveKernelContext(plugin).host.vaultPath, rel);
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content, "utf8");
     } else {
-      await resolveKernelContext(plugin).host.app.vault.adapter.mkdir("Agent Deck/locales").catch(() => {});
+      await ensureVaultFolder(resolveKernelContext(plugin).host.app, paths.localesDir);
       await resolveKernelContext(plugin).host.app.vault.adapter.write(rel, content);
     }
     resolveKernelContext(plugin).host.notice(t("已导出语言模板到 {path}；翻译后改名为如 zh-TW.json 或 ja.json 放回该目录，再点「重新扫描语言包」即可，插件更新不会覆盖。", { path: rel }));

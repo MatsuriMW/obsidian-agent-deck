@@ -107,7 +107,7 @@ const M = await loadPluginBundle(`
   export { default as AgentDeckPlugin } from "./src/main.js";
   export { Delegator, findDraftLink } from "./src/delegation.js";
   export { registerRunnerClass } from "./src/delegation-runners.js";
-  export { buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults } from "./src/welcome-demo.js";
+  export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults } from "./src/welcome-demo.js";
   export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/project-workbench.js";
   export { parseMirrorRef } from "./src/outline.js";
   export { aiRecordGroups } from "./src/ai-records.js";
@@ -604,4 +604,33 @@ test("Main fixes: writeVaultFile creates missing folders, writeWorkbenchTasks ha
   } finally {
     env.cleanup();
   }
+});
+
+test("跨小版本升级保留用户编辑的示例，待续迁时不重建旧目录", async t => {
+  const env = makeVaultEnv();
+  t.after(env.cleanup);
+  const plugin = makePlugin(env);
+  plugin.manifest = { version: "1.27.0" };
+  plugin.settings.dataDir = "资料/助手";
+  const path = await plugin.openWelcomeShowcase();
+  assert(path.startsWith("资料/助手/"));
+  const file = env.files.get(path);
+  assert(file.text.length > 100);
+  const original = file.text;
+  const legacy = original.replaceAll(M.IMG_CDN_BASE, M.LEGACY_IMG_CDN_BASE);
+  assert(legacy !== original);
+  await env.vault.modify(file, legacy);
+  await plugin.openWelcomeShowcase();
+  assert(file.text === original);
+  const edited = legacy + "\n手写练习\n";
+  await env.vault.modify(file, edited);
+  plugin.settings.welcomeShowcaseVersion = "1.26.9";
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
+  assert(file.text === edited, "自动打开示例不能覆盖修改");
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), false);
+  plugin.settings.welcomeShowcaseVersion = "1.26.9";
+  plugin.settings.dataMigration = { from: "资料/助手", to: "资料/新", files: [path] };
+  env.files.delete(path);
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), false);
+  assert(!env.files.has(path));
 });
