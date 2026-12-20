@@ -32,21 +32,16 @@ import {
   resolveJournalSyncTitle,
   syncAutoTaskTitleLine,
 } from "./journal-session-state.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
 import { seedAutoTitleIfAbsent } from "./session-titles.js";
-import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSleepLines, hasBoundedJournalFrame } from "./organize-journal.js";
 import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
 import { blockSessionMap, taskBindingMap } from "./ai-records.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { condenseUserPrompt } from "./prompt-text.js";
 import { buildSessionBtwList } from "./recent-questions.js";
-import {
-  resolveConclusionConfig, prepareReplyForSummary, prepareTaskForSummary,
-  conclusionGuidanceForAutoLog, fallbackConclusion,
-} from "./conclusion.js";
+import { fallbackConclusion } from "./conclusion.js";
+import { classifyAutoLogSessions } from "./autolog-classifier.js";
 
 const agentName = (id) => AGENTS[id]?.short || id;
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : d);
@@ -56,6 +51,136 @@ const BLOCKED_KW = {
   limit: "HITLIMIT",
   queued: "QUEUED",
 };
+
+function collectDayCandidates(autoLog, list, st, base, linked, background, arch, { day, idle, now }) {
+  const todo = [], live = [];
+  for (const x of list) {
+    if (!x.segs || !x.segs.length) continue;
+    const allowNoteDispatchBg = autoLog.cfg.noteDispatchJournal === true && Boolean(autoLog.cfg.noteDispatchSessions?.[x.sid]);
+    if (!autoLog.agentOn(x.agent) || (background.has(x.sid) && !allowNoteDispatchBg)) continue;
+    if (isDelegatedSession(autoLog.usage, x.sid, x.agent)) continue; // 转发到底层 Agent 的会话统一归入协调器，不重复记录
+    if ((autoLog.isSubagent(x.sid) || autoLog.isSideQuestion(x.sid)) && !autoLog.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/旁问会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
+    if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
+    const last = x.segs[x.segs.length - 1][1];
+    const active = now - last <= idle;
+    const rec = st[x.sid];
+    const wasDoneRecord = Boolean(rec && (rec.status === "done" || rec.archivedDone || rec.archivedOut));
+    const reactivatedRec = Boolean(rec && wasDoneRecord && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && autoLog.isReactivated(x, rec, last, arch));
+    if (rec && rec.skip) {
+      if (rec.noteDispatch && autoLog.cfg.noteDispatchJournal === true) {
+        if (x.min < autoLog.minMinutes && !arch.has(x.sid)) continue;
+        todo.push({ x, active, fresh: true });
+        continue;
+      }
+      if (!reactivatedRec) continue;
+      todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
+      continue;
+    }
+    if (rec && rec.gone) {
+      if (!reactivatedRec) continue;
+      todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
+      continue;
+    }
+    if (!rec) {
+      if (x.min < autoLog.minMinutes && !arch.has(x.sid)) continue;
+      todo.push({ x, active, fresh: true, ...(x._fromPriorDay ? { sinceMs: x._sinceMs || startOfDay(Date.now(), autoLog.cfg) } : {}) });
+    } else if (getAgentCapability(x.agent).reactivateRequiresArchivedDone && rec.status === "done" && rec.doneAtMin != null && last > rec.doneAtMin && active) {
+      todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || 0 });
+    } else if (reactivatedRec && !J.findTask(base, rec.key, rec.blockId || "", x.sid)) {
+      todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
+    } else if (rec.status === "doing" && !active && !rec.asked && !arch.has(x.sid)) todo.push({ x, active, rec });
+    else live.push({ x, active, rec });
+  }
+  return { todo, live };
+}
+
+function claimFreshAutoRecord(autoLog, text, { x, a, active, sinceMs, st, rules }) {
+  if (!a) return { rec: null, skip: true, justClaimedDone: false, didSeedAutoTitle: false };
+  if (a.skip) {
+    st[x.sid] = { skip: true };
+    return { rec: null, skip: true, justClaimedDone: false, didSeedAutoTitle: false };
+  }
+  // 先按会话认领已有条目：模型每次给的标题可能不一样，按标题找会重复建项。
+  // 已经 DONE 的那条只有在「这一轮的对话都记过了」时才复用，真接着聊还按新条目记。
+  let m = J.findSessionTask(text, x.sid);
+  if (m) {
+    const recorded = (autoLog.usage.meta.get(x.sid)?.rounds || []).filter((r) => r && !r.isBtw && (r.said || r.summary));
+    const allRecorded = recorded.length > 0 && recorded.every((r) => text.includes(J.turnMarker(x.sid, r.n)));
+    if (m.state === "done" && !allRecorded) m = null;
+  }
+  if (!m && a.matchKey) {
+    const candidates = J.taskItems(text).filter((i) => i.state === "open" && i.key === a.matchKey);
+    if (candidates.length) {
+      const sleepLines = morningSleepLines(autoLog.p, text);
+      m = candidates.find((i) => !sleepLines.has(i.line)) || null;
+    }
+  }
+  if (m && !active && m.state !== "doing" && m.state !== "paused") m = null;
+  if (!m && !a.label) {
+    st[x.sid] = { skip: true };
+    return { rec: null, skip: true, justClaimedDone: false, didSeedAutoTitle: false };
+  }
+  const justClaimedDone = Boolean(m && m.state === "done");
+  const effProj = m ? "" : (a.proj || autoLog.projectOf(x));
+  const { title: syncTitle, source: syncSource } = !m ? resolveJournalSyncTitle(autoLog.usage, autoLog.cfg, x.sid) : { title: "", source: "" };
+  let chosenLabel = m ? m.body : a.label;
+  let seededAutoTitle = "";
+  let didSeedAutoTitle = false;
+  if (!m && syncTitle) {
+    const formattedSync = J.formatProjectAutoTitle(syncTitle, effProj, rules.titleMax, { wikiLink: rules.projectWikiLink });
+    const plainSync = J.formatProjectAutoTitle(syncTitle, "", rules.titleMax);
+    if (formattedSync && (plainSync !== "整理会话" || syncTitle === "整理会话")) {
+      chosenLabel = formattedSync;
+    }
+  } else if (!m && a.fromLlm && a.label) {
+    const escProj = effProj ? effProj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "";
+    const plain = escProj ? a.label.replace(new RegExp(`^(?:\\[\\[)?${escProj}(?:\\]\\])?\\s*->\\s*`), "").trim() : a.label.trim();
+    if (plain && plain !== "整理会话") {
+      if (seedAutoTitleIfAbsent(autoLog.cfg, x.sid, plain)) didSeedAutoTitle = true;
+      seededAutoTitle = plain;
+    }
+  }
+  const label = m ? m.body : J.AUTO_MARK + chosenLabel;
+  const seed = sinceMs ? `${x.sid}:${sinceMs}` : x.sid;
+  const blockId = (m && m.blockId) || J.makeBlockId(seed, x.agent, a.slug);
+  const rec = st[x.sid] = {
+    key: J.workKey(label),
+    label,
+    blockId,
+    created: !m,
+    agent: x.agent,
+    proj: effProj,
+    status: m ? m.state : null,
+    fresh: !m,
+    ...(!m && syncSource === "client" && syncTitle ? { clientTitle: syncTitle } : {}),
+    ...(!m && (syncSource === "auto" ? syncTitle : seededAutoTitle) ? { autoTitle: syncSource === "auto" ? syncTitle : seededAutoTitle } : {}),
+    ...(sinceMs ? { sinceMs } : {}),
+  };
+  if (!m && x.assignedProject) rec.projectAssigned = true;
+  return { rec, skip: false, justClaimedDone, didSeedAutoTitle };
+}
+
+function computeMergedDayClocks(usage, st, list, work) {
+  const byKey = new Map(), who = new Map(), toks = new Map(), sids = new Map(), blockIds = new Map();
+  for (const x of list) {
+    const rec = st[x.sid];
+    if (!rec || rec.skip || rec.gone || !rec.key) continue;
+    if (rec.blockId && !blockIds.has(rec.key)) blockIds.set(rec.key, rec.blockId);
+    toks.set(rec.key, (toks.get(rec.key) || 0) + (x.out || 0) + (x.fresh || 0));
+    (sids.get(rec.key) || sids.set(rec.key, []).get(rec.key)).push(x.sid);
+    (byKey.get(rec.key) || byKey.set(rec.key, []).get(rec.key)).push(...x.segs);
+    (who.get(rec.key) || who.set(rec.key, new Set()).get(rec.key)).add(agentName(x.agent));
+  }
+  // A saved union cannot separate a pending sibling’s old time from verified time.
+  const partial = new Set(Object.entries(st).filter(([sid, rec]) =>
+    rec?.key && !rec.skip && !rec.gone && !canWriteSession(usage, sid)).map(([, rec]) => rec.key));
+  const merged = new Map();
+  for (const [k, segs] of byKey) {
+    const previous = partial.has(k) ? [] : (work[k] || []).filter(s => s[1] != null);
+    merged.set(k, unionSegs([...previous, ...segs]));
+  }
+  return { merged, who, toks, sids, blockIds };
+}
 
 export class AutoLog {
   constructor(plugin) {
@@ -335,112 +460,8 @@ export class AutoLog {
   }
 
   // 让本机的小模型看一眼这几个会话：起名字、对上日记里哪一行、提炼一句话结论
-  async ask(items, open, fallback = false, automatic = true) {
-    const { codeMax, qaMax } = resolveConclusionConfig(this.cfg);
-    const blocks = items.map(({ x, active }, i) => {
-      const meta = this.usage.meta.get(x.sid) || {};
-      const last = prepareReplyForSummary(meta.lastText || "", { head: 600, tail: 900 });
-      const opening = prepareTaskForSummary(x.text || "", { head: 300, tail: 200 });
-      return [`#s${i + 1} [${agentName(x.agent)}] 标题：${x.title || "（没有）"}；累计 ${x.min} 分钟；现在：${active ? "还在进行" : "已经停了"}`,
-        opening ? `开头说的：${opening}` : "",
-        last ? `最后一条回复：${last}` : ""].filter(Boolean).join("\n");
-    });
-    const prompt = [
-      "下面是用户今天和 AI 助手的几个工作会话，以及他今天日记里还没做完的任务行。请把每个会话整理成高信息密度的任务记录（自动过滤用户话语中的口语废话、语气词与寒暄，只记录事实、动作与结论，且不要在正文中重复写日期）。",
-      "",
-      "【日记里还没做完的任务行】（编号: 状态 文字）",
-      open.length ? open.map((i, n) => `${n + 1}: ${i.doing ? "DOING" : i.paused ? "PAUSED" : "TODO"} ${J.workKey(i.label)}`).join("\n") : "（没有）",
-      "",
-      "【会话】",
-      blocks.join("\n\n"),
-      "",
-      "只输出一个 JSON 数组，每个会话一项，不要解释、不要代码块：",
-      '[{"id":"s1","label":"…","slug":"journal-cleanup","kind":"code","summary":"…","match":null,"done":false,"todos":[],"skip":false}]',
-      "字段：",
-      "- label：这件事是什么，不超过 18 个字的中文总结标题（动词开头，高信息密度概括核心任务，过滤口语废话，不要照抄原话、路径、链接或日期，不要带时间、时长、状态词和标点结尾）。",
-      "- slug：label 对应的一两个简短英文关键词，用小写英文字母、数字和短横线，每词不超过 16 个字符，例如 journal-cleanup；用于首次创建定位标识。",
-      "- kind：这一轮在改代码、跑命令、动文件填 code；在解释概念、回答知识问题填 qa。拿不准填 code。",
-      conclusionGuidanceForAutoLog(this.cfg),
-      "- match：只有当上面某一行写的就是「这个会话里 AI 在替用户做的那件工作本身」时，才填那一行的编号。那一行如果是留给用户本人的动作（看一眼、看效果、确认、拍板、自己跑命令、发出去、阅读之类），哪怕话题一样也不能匹配，填 null。拿不准一律填 null。",
-      "- done：只对已经停了的会话有意义。最后的回复明确表明这件事整个做完了，填 true；做到一半、还在等用户、报错没解决、说了以后再继续，都填 false。",
-      "- todos：只在会话已经停了时填。回复里明确说了要用户本人去做或拍板的事，每条不超过 30 个字，最多 1 条，只列不做就卡住的那一件；没有就是空数组。上面任务行里已经有意思相同的就不要再列。",
-      "- skip：一两句闲聊或问答、没有实际做事的会话填 true。",
-    ].join("\n");
-    const pickFallbackPromptText = (rawText = "") => {
-      const segments = String(rawText || "").split(" / ").map((seg) => condenseUserPrompt(seg)).filter(Boolean);
-      if (!segments.length) return "";
-      const pathOrHexOnly = (s) => {
-        const stripped = s.replace(/@?(?:\/Users\/|~\/|(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/)))(?:[^\s，,。；;）)]|\\ )+/g, " ").trim();
-        return !stripped || /^[0-9a-f]{24,}$/i.test(stripped);
-      };
-      return segments.find((seg) => !pathOrHexOnly(seg)) || segments[0];
-    };
-    const buildFallback = () => {
-      for (const { x } of items) {
-        const meta = this.usage.meta.get(x.sid) || {};
-        const proj = this.projectOf(x);
-        const promptText = pickFallbackPromptText(x.text || "");
-        const skipProjectTitle = getAgentCapability(x.agent).allowTitleFallbackOnNoProject && x.title === proj;
-        const rawLabel = resolveSessionDisplayTitle(
-          skipProjectTitle ? { ...x, title: "" } : x,
-          {
-            usage: this.usage,
-            meta,
-            autoTitles: this.cfg?.menuBarAutoTitles,
-            fallbackPrompt: promptText,
-            max: 120,
-            preferUsage: true,
-          },
-        );
-        const rules = this.rules();
-        const label = String(rawLabel || "").trim() ? J.formatProjectAutoTitle(rawLabel, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
-        const { kind, result: summary } = fallbackConclusion({ ask: x.text || promptText || "", said: meta.lastText || "", cfg: this.cfg });
-        if (label) out.set(x.sid, { label, proj, summary, kind, matchKey: null, done: false, todos: [], skip: false, fromLlm: false });
-      }
-      return out;
-    };
-    const out = new Map();
-    let raw = "";
-    try { raw = await runJournalModel(prompt, this.cfg, { automatic }); }
-    catch (e) {
-      this._err = String(e.message || e);
-      return fallback ? buildFallback() : out;
-    }
-    try {
-      const arr = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1));
-      for (const a of arr) {
-        const item = items[Number(String(a.id).replace(/^s/, "")) - 1];
-        const sid = item?.x.sid;
-        if (!sid) continue;
-        const meta = this.usage.meta.get(sid) || {};
-        const proj = this.projectOf(item.x);
-        const rules = this.rules();
-        const label = String(a.label || "").trim() ? J.formatProjectAutoTitle(a.label, proj, rules.titleMax, { wikiLink: rules.projectWikiLink }) : "";
-        const kind = a.kind === "qa" ? "qa" : "code";
-        const limit = kind === "qa" ? qaMax : codeMax;
-        const given = String(a.summary || "").trim();
-        const usable = [...given].length >= 4 && !/^(?:code|qa|json)$/i.test(given);
-        const summary = (usable ? J.summaryText(given, limit) : "") || fallbackConclusion({ ask: item.x.text || meta.title || "", said: meta.lastText || "", kind, cfg: this.cfg }).result;
-        const m = Number.isInteger(a.match) && open[a.match - 1] ? open[a.match - 1] : null;
-        out.set(sid, {
-          label,
-          proj,
-          slug: J.normalizeTaskSlug(a.slug),
-          kind,
-          summary,
-          matchKey: m ? J.workKey(m.label) : null,
-          done: a.done === true,
-          todos: (Array.isArray(a.todos) ? a.todos : []).map((t) => safeLabel(t, 50)).filter(Boolean).slice(0, 1),
-          skip: !!a.skip || (!label && !m),
-          fromLlm: true,
-        });
-      }
-      this._err = "";
-    } catch {
-      this._err = t("模型回的不是 JSON");
-      if (fallback) return buildFallback();
-    }
-    return out;
+  ask(items, open, fallback = false, automatic = true) {
+    return classifyAutoLogSessions(this, items, open, { fallback, automatic });
   }
 
   dayDiff(fromDay, toDay) {
@@ -696,44 +717,7 @@ export class AutoLog {
       const base = await this.read(file);
       const linked = J.linkMap(base);
       const background = new Set(Object.values(this.p.jobs || {}).filter(job => job.destination === "background").map(job => job.sessionId));
-      const todo = [], live = [];
-      for (const x of list) {
-        if (!x.segs || !x.segs.length) continue;
-        const allowNoteDispatchBg = this.cfg.noteDispatchJournal === true && Boolean(this.cfg.noteDispatchSessions?.[x.sid]);
-        if (!this.agentOn(x.agent) || (background.has(x.sid) && !allowNoteDispatchBg)) continue;
-        if (isDelegatedSession(this.usage, x.sid, x.agent)) continue; // 转发到底层 Agent 的会话统一归入协调器，不重复记录
-        if ((this.isSubagent(x.sid) || this.isSideQuestion(x.sid)) && !this.hasOpenRecordToArchive(x.sid, arch, day)) continue; // 子代理/旁问会话归属母会话，不单独记作独立任务（已有记录随母会话归档收口）
-        if (linked.has(x.sid)) continue;   // 日记里用 🔗 绑好的，交给回写那一半
-        const last = x.segs[x.segs.length - 1][1];
-        const active = now - last <= idle;
-        const rec = st[x.sid];
-        const wasDoneRecord = Boolean(rec && (rec.status === "done" || rec.archivedDone || rec.archivedOut));
-        const reactivatedRec = Boolean(rec && wasDoneRecord && !(getAgentCapability(x.agent).reactivateRequiresArchivedDone && !rec.archivedDone) && this.isReactivated(x, rec, last, arch));
-        if (rec && rec.skip) {
-          if (rec.noteDispatch && this.cfg.noteDispatchJournal === true) {
-            if (x.min < this.minMinutes && !arch.has(x.sid)) continue;
-            todo.push({ x, active, fresh: true });
-            continue;
-          }
-          if (!reactivatedRec) continue;
-          todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
-          continue;
-        }
-        if (rec && rec.gone) {
-          if (!reactivatedRec) continue;
-          todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
-          continue;
-        }
-        if (!rec) {
-          if (x.min < this.minMinutes && !arch.has(x.sid)) continue;
-          todo.push({ x, active, fresh: true, ...(x._fromPriorDay ? { sinceMs: x._sinceMs || startOfDay(Date.now(), this.cfg) } : {}) });
-        } else if (getAgentCapability(x.agent).reactivateRequiresArchivedDone && rec.status === "done" && rec.doneAtMin != null && last > rec.doneAtMin && active) {
-          todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || 0 });
-        } else if (reactivatedRec && !J.findTask(base, rec.key, rec.blockId || "", x.sid)) {
-          todo.push({ x, active, fresh: true, sinceMs: rec.doneEndMs || rec.lastAtMs || 0 });
-        } else if (rec.status === "doing" && !active && !rec.asked && !arch.has(x.sid)) todo.push({ x, active, rec });
-        else live.push({ x, active, rec });
-      }
+      const { todo, live } = collectDayCandidates(this, list, st, base, linked, background, arch, { day, idle, now });
       const ask = todo.slice(0, this.batch);
       let ans = new Map();
       if (ask.length) {
@@ -766,61 +750,11 @@ export class AutoLog {
           let rec = st[x.sid];
           let justClaimedDone = false;
           if (fresh) {
-            if (!a) continue;
-            if (a.skip) { st[x.sid] = { skip: true }; continue; }
-            // 先按会话认领已有条目：模型每次给的标题可能不一样，按标题找会重复建项。
-            // 已经 DONE 的那条只有在「这一轮的对话都记过了」时才复用，真接着聊还按新条目记。
-            let m = J.findSessionTask(text, x.sid);
-            if (m) {
-              const recorded = (this.usage.meta.get(x.sid)?.rounds || []).filter((r) => r && !r.isBtw && (r.said || r.summary));
-              const allRecorded = recorded.length > 0 && recorded.every((r) => text.includes(J.turnMarker(x.sid, r.n)));
-              if (m.state === "done" && !allRecorded) m = null;
-            }
-            if (!m && a.matchKey) {
-              const candidates = J.taskItems(text).filter((i) => i.state === "open" && i.key === a.matchKey);
-              if (candidates.length) {
-                const sleepLines = morningSleepLines(this.p, text);
-                m = candidates.find((i) => !sleepLines.has(i.line)) || null;
-              }
-            }
-            if (m && !active && m.state !== "doing" && m.state !== "paused") m = null;
-            if (!m && !a.label) { st[x.sid] = { skip: true }; continue; }
-            if (m && m.state === "done") justClaimedDone = true;
-            const effProj = m ? "" : (a.proj || this.projectOf(x));
-            const { title: syncTitle, source: syncSource } = !m ? resolveJournalSyncTitle(this.usage, this.cfg, x.sid) : { title: "", source: "" };
-            let chosenLabel = m ? m.body : a.label;
-            let seededAutoTitle = "";
-            if (!m && syncTitle) {
-              const formattedSync = J.formatProjectAutoTitle(syncTitle, effProj, rules.titleMax, { wikiLink: rules.projectWikiLink });
-              const plainSync = J.formatProjectAutoTitle(syncTitle, "", rules.titleMax);
-              if (formattedSync && (plainSync !== "整理会话" || syncTitle === "整理会话")) {
-                chosenLabel = formattedSync;
-              }
-            } else if (!m && a.fromLlm && a.label) {
-              const escProj = effProj ? effProj.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "";
-              const plain = escProj ? a.label.replace(new RegExp(`^(?:\\[\\[)?${escProj}(?:\\]\\])?\\s*->\\s*`), "").trim() : a.label.trim();
-              if (plain && plain !== "整理会话") {
-                if (seedAutoTitleIfAbsent(this.cfg, x.sid, plain)) didSeedAutoTitle = true;
-                seededAutoTitle = plain;
-              }
-            }
-            const label = m ? m.body : J.AUTO_MARK + chosenLabel;
-            const seed = sinceMs ? `${x.sid}:${sinceMs}` : x.sid;
-            const blockId = (m && m.blockId) || J.makeBlockId(seed, x.agent, a.slug);
-            rec = st[x.sid] = {
-              key: J.workKey(label),
-              label,
-              blockId,
-              created: !m,
-              agent: x.agent,
-              proj: effProj,
-              status: m ? m.state : null,
-              fresh: !m,
-              ...(!m && syncSource === "client" && syncTitle ? { clientTitle: syncTitle } : {}),
-              ...(!m && (syncSource === "auto" ? syncTitle : seededAutoTitle) ? { autoTitle: syncSource === "auto" ? syncTitle : seededAutoTitle } : {}),
-              ...(sinceMs ? { sinceMs } : {}),
-            };
-            if (!m && x.assignedProject) rec.projectAssigned = true;
+            const claimed = claimFreshAutoRecord(this, text, { x, a, active, sinceMs, st, rules });
+            if (claimed.skip) continue;
+            rec = claimed.rec;
+            justClaimedDone = claimed.justClaimedDone;
+            if (claimed.didSeedAutoTitle) didSeedAutoTitle = true;
           }
           rec.min = x.min;
           if (a) rec.asked = !active;
@@ -991,24 +925,7 @@ export class AutoLog {
           rec.lastAtMs = meta.lastAt || 0;
           rec.lastRounds = rawRounds.length;
         }
-        const byKey = new Map(), who = new Map(), toks = new Map(), sids = new Map(), blockIds = new Map();
-        for (const x of list) {
-          const rec = st[x.sid];
-          if (!rec || rec.skip || rec.gone || !rec.key) continue;
-          if (rec.blockId && !blockIds.has(rec.key)) blockIds.set(rec.key, rec.blockId);
-          toks.set(rec.key, (toks.get(rec.key) || 0) + (x.out || 0) + (x.fresh || 0));
-          (sids.get(rec.key) || sids.set(rec.key, []).get(rec.key)).push(x.sid);
-          (byKey.get(rec.key) || byKey.set(rec.key, []).get(rec.key)).push(...x.segs);
-          (who.get(rec.key) || who.set(rec.key, new Set()).get(rec.key)).add(agentName(x.agent));
-        }
-        // A saved union cannot separate a pending sibling’s old time from verified time.
-        const partial = new Set(Object.entries(st).filter(([sid, rec]) =>
-          rec?.key && !rec.skip && !rec.gone && !canWriteSession(this.usage, sid)).map(([, rec]) => rec.key));
-        const merged = new Map();
-        for (const [k, segs] of byKey) {
-          const previous = partial.has(k) ? [] : (work[k] || []).filter(s => s[1] != null);
-          merged.set(k, unionSegs([...previous, ...segs]));
-        }
+        const { merged, who, toks, sids, blockIds } = computeMergedDayClocks(this.usage, st, list, work);
         const keepIds = this.crossDayKeepIds(day);
         for (const k of clocks) if (merged.has(k)) text = this.autoClock(text, k, merged.get(k), [...who.get(k)].join(" / "), toks.get(k) || 0, (sids.get(k) || []).filter(Boolean).length === 1 ? (sids.get(k) || []).filter(Boolean)[0] : "", blockIds.get(k) || "", keepIds);
         text = orderMorningSleep(this.p, J.cleanCompletedIdentifiers(J.clocksLast(text), new Set(), keepIds, undefined, { deferIds: J.collectDeferredCleanupIds({ cfg: this.cfg }) }));

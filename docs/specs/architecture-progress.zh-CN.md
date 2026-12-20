@@ -16,6 +16,7 @@
 | PR 6　Claude 子代理适配层 | `src/adapters/claude-subagents.js` 承接 `.meta.json`、sidechain 日志与 `<task-notification>` 解析，`src/readers.js` 保留 `AgentUsage` 公共集合与原方法委托。 | 本阶段无剩余项。 |
 | PR 7　项目任务读写分离 | 通过 `applyNoteUpdate` 修复 `_rewriteTaskLine` 与 `addSubtask` 的嵌套 `serializeNote → updateNote` 死锁；`src/project-task-actions.js` 承接 11 个写回方法，`src/project-task-index.js` 专注索引查询并保留全部对外方法。 | 本阶段无剩余项。 |
 | PR 8　会话记录写回分离 | `src/journal-entry.js` 承接 `resultInto`、`syncSessionEntry`、`insertMirrorLine` 与轮次排序，经 `src/journal.js` 统一导出，`src/journal-core.js` 专注基础语法与定位。 | 本阶段无剩余项。 |
+| PR 9　自动日记分类器与事务简化 | `src/autolog-classifier.js` 承接 LLM 提示词构造、分类解析与本地兜底；`src/autolog.js` 的 `processDay` 提炼候选筛选、条目认领与计时合并纯函数。 | 本阶段无剩余项。 |
 
 ## 1. 项目归属解析
 
@@ -67,6 +68,8 @@
 **外部状态与螺旋兼容（PR 5）**　[外部状态模块](../../src/external-state.js)承接 `extStateSig`、`refreshExternalState`、`pollExternalState`、`applyExternalState`、`lineProgressInfo`、`liveSessions`、`recentSessions`。[螺旋兼容模块](../../src/spiral-compat.js)承接 `spiralJournalCutoff`、`effectiveDayCutoff`、`projectSpiralActivity`、`spiralUsageSnapshot`（日切重扫协调仍留 `src/scan-coordinator.js`）。[客户端注册表](../../src/agent-registry.js)承接 `agentCatalog()`，避免兼容层反向依赖扫描协调器。[扫描协调器](../../src/scan-coordinator.js)降至 728 行，保留原有 43 个导出。[架构门禁](../../scripts/lint-arch.mjs)将 `SESSION_TITLE_CONSUMER_FILES` 中的 `scan-coordinator.js` 迁至 `spiral-compat.js`。
 
 **职责拆分收口（PR 6–8）**　[Claude 子代理适配层](../../src/adapters/claude-subagents.js)（64 行）承接子代理元数据、sidechain 与通知解析，[readers.js](../../src/readers.js) 降至 1,190 行。[项目任务写回模块](../../src/project-task-actions.js)（285 行）承接 11 个写入操作并经 [note-updates.js](../../src/note-updates.js) 新增的 `applyNoteUpdate` 消除嵌套写锁死锁，[project-task-index.js](../../src/project-task-index.js) 降至 716 行。[会话记录写回模块](../../src/journal-entry.js)（341 行）承接 `resultInto`、`syncSessionEntry`、`insertMirrorLine` 与轮次排序并经 [journal.js](../../src/journal.js) 统一导出，[journal-core.js](../../src/journal-core.js) 降至 941 行。全部原对外接口与数据格式保持不变。
+
+**自动日记分类器（PR 9）**　[分类器模块](../../src/autolog-classifier.js)承接 `AutoLog.ask` 的 LLM 提示词、JSON 分类解析与本地兜底；[autolog.js](../../src/autolog.js) 提炼 `collectDayCandidates`、`claimFreshAutoRecord`、`computeMergedDayClocks` 三个内部函数，保留原事务锁序与回滚语义。
 
 ## 4. 可执行的业务契约
 
