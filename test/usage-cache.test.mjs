@@ -435,6 +435,36 @@ test("Codex first explicit ID wins over a subagents path hint", async t => {
   assert.equal(u.isSubagentSession(parent), false);
 });
 
+test("普通缓存缺源只暂停最后一份有效 Codex 日志消失的会话，缩小扫描范围不误判", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-missing-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, "cache.gz");
+  const seed = codexUsage();
+  const files = ["a", "b"].map(name => path.join(dir, name + ".jsonl"));
+  for (const file of files) {
+    fs.writeFileSync(file, codexHead("shared") + codexEvent(path.basename(file)));
+    await seed.readJsonl(file, "codex", fs.statSync(file), new Set());
+  }
+  await seed.saveCache(cache);
+  fs.unlinkSync(files[0]);
+  const other = codexUsage();
+  assert.ok(await other.loadCache(cache));
+  other.roots = () => [[dir, "codex"]];
+  await other.scan({ agent: "codex", strictSince: true, since: Date.now() + 60000 });
+  assert.equal(other.pendingReplaySids.has("shared"), false);
+  assert.ok(other.meta.has("shared"));
+  fs.unlinkSync(files[1]);
+  const missing = codexUsage();
+  assert.ok(await missing.loadCache(cache));
+  assert.ok(missing.pendingReplaySids.has("shared"));
+  assert.equal(missing.meta.has("shared"), false);
+  fs.writeFileSync(files[0], codexHead("shared") + codexEvent("a.jsonl"));
+  missing.roots = () => [[dir, "codex"]];
+  await missing.scan({ agent: "codex" });
+  assert.equal(missing.pendingReplaySids.has("shared"), false);
+  assert.ok(missing.meta.has("shared"));
+});
+
 test("Codex cache upgrade retains missing usage until the source returns exactly once", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-upgrade-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -618,4 +648,77 @@ test("Codex detects a larger replacement, an equal-size rewrite and truncate-the
   await write("");
   await write(codexHead("last") + codexEvent("after truncation"));
   assert.deepEqual([...u.meta.keys()], ["last"]);
+});
+
+test("Claude 子代理元数据、状态、Token、交接、通知与侧问解析一致", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-claude-sub-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const parentSid = "11111111-2222-4333-8444-555555555555";
+  const subDir = path.join(dir, parentSid, "subagents");
+  fs.mkdirSync(subDir, { recursive: true });
+  const subFile = path.join(subDir, "agent-sub1.jsonl");
+  const metaFile = path.join(subDir, "agent-sub1.meta.json");
+  fs.writeFileSync(metaFile, JSON.stringify({
+    description: "分析架构",
+    agentType: "Explore",
+    requestShape: "background",
+  }));
+  const t0 = Date.parse("2026-12-20T01:00:00.000Z");
+  const iso = (offsetMs) => new Date(t0 + offsetMs).toISOString();
+  const lines = [
+    { type: "assistant", isSidechain: false, timestamp: iso(0), message: { id: "ignored", content: [{ type: "text", text: "ignore" }] } },
+    { type: "user", isSidechain: true, uuid: "u-btw", timestamp: iso(1000), message: { content: "/btw 怎么拆分" } },
+    {
+      type: "assistant", isSidechain: true, uuid: "a-1", parentUuid: "u-btw", timestamp: iso(2000),
+      message: {
+        id: "m1",
+        content: [
+          { type: "tool_use", name: "Read", input: { file_path: "/work/src/readers.js" } },
+          { type: "text", text: "按职责拆分即可" },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 3 },
+      },
+    },
+    {
+      type: "assistant", isSidechain: true, uuid: "a-2", timestamp: iso(3000),
+      message: {
+        id: "m2",
+        stop_reason: "end_turn",
+        content: [
+          { type: "tool_use", name: "SubagentHandback", input: { report: "完成报告" } },
+        ],
+        usage: { input_tokens: 20, output_tokens: 7, cache_creation_input_tokens: 0 },
+      },
+    },
+  ];
+  fs.writeFileSync(subFile, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+
+  const u = new AgentUsage({ dayCutoff: 0 }, {});
+  await u.readJsonl(subFile, "claude", fs.statSync(subFile), new Set());
+  const fc = u.files.get(subFile);
+  await u.readSubMeta(subFile, fc);
+
+  const subs = u.subsOf(parentSid);
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0].id, "sub1");
+  assert.equal(subs[0].desc, "分析架构");
+  assert.equal(subs[0].type, "Explore");
+  assert.equal(subs[0].bg, true);
+  assert.equal(subs[0].state, "done");
+  assert.equal(subs[0].handed, true);
+  assert.equal(subs[0].last, "完成报告");
+  assert.ok(subs[0].step, "step should be populated from Read tool_use");
+  assert.equal(subs[0].tok.get("m1"), 18);
+  assert.equal(subs[0].tok.get("m2"), 27);
+  assert.ok(fc.sideBtw?.some((b) => b.parentSid === parentSid && b.said?.includes("按职责拆分即可")));
+
+  const t2 = t0 + 10000;
+  const t1 = t0 + 5000;
+  u.subNotice(parentSid, '<task-notification><task-id>sub2</task-id><status>failed</status><summary>Agent "核对日志"</summary></task-notification>', t2);
+  u.subNotice(parentSid, '<task-notification><task-id>sub2</task-id><status>completed</status><summary>Agent "旧通知"</summary></task-notification>', t1);
+  const sub2 = u.subsOf(parentSid).find((r) => r.id === "sub2");
+  assert.ok(sub2);
+  assert.equal(sub2.desc, "核对日志");
+  assert.equal(sub2.state, "fail");
+  assert.equal(sub2.endAt, t2);
 });
