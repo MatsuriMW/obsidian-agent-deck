@@ -664,6 +664,54 @@ test("Workspace picker sel.onchange conflict guard & MemoryReviewModal conflict 
   }
 });
 
+test("会话列表合并审批、排队和后台任务时按会话去重，保留客户端标题", () => {
+  const env = makeVaultEnv({});
+  try {
+    const p = makePlugin(env);
+    const now = Date.now();
+    const live = { sid: "a", agent: "codex", state: "run", title: "客户端标题", clientTitle: true, lastAt: now };
+    const queued = { sid: "b", agent: "codex", state: "limit", lastAt: now - 1 };
+    p.usage = {
+      liveSessions: () => [live], sessions: () => [live, queued], hidden: sid => sid === "hidden",
+      meta: new Map([["b", queued]]),
+    };
+    p.extState = { perm: new Map([["a", { at: now, tool: "Bash" }]]), queue: new Map([["b", { reset_at: 123 }]]) };
+    for (const sid of ["a", "c", "hidden"]) {
+      p.jobs[sid] = { sessionId: sid, agent: "codex", state: "running", name: "任务", startedAt: sid === "a" ? now - 2 : now - 3 };
+    }
+    const rows = p.liveSessions();
+    assert.deepEqual(rows.map(r => [r.sid, r.state]), [["a", "needs-approval"], ["b", "queued"], ["c", "run"]]);
+    assert.equal(rows[0].permTool, "Bash");
+    assert.equal(rows[1].queueResetAt, 123);
+    const recent = p.recentSessions({ limit: 2 });
+    assert.deepEqual(recent.map(r => r.sid), ["b", "a"], "最近列表按合并后的任务时间排序");
+    assert.equal(recent[1].title, live.title);
+    assert.equal(recent[1].job, p.jobs.a);
+    assert.equal(live.state, "run");
+  } finally { env.cleanup(); }
+});
+
+test("螺旋日程快照排除子执行时段，按日切换算时间且不修改原汇总", () => {
+  const env = makeVaultEnv({});
+  try {
+    const p = makePlugin(env);
+    p.settings.dayCutoff = 4.5;
+    const list = [
+      { sid: "parent", agent: "codex", segs: [[10, 15]] },
+      { sid: "child", agent: "codex", segs: [[20, 25]], childExecution: true },
+    ];
+    const day = { sessions: 2, list, segs: [[10, 15], [20, 25]], by: { codex: { sessions: 2 } } };
+    const original = structuredClone(day);
+    p.store = { days: { "2026_01_01": day } };
+    const out = p.spiralUsageSnapshot().days["2026_01_01"];
+    assert.deepEqual(out.list.map(r => r.sid), ["parent"]);
+    assert.equal(out.sessions, 1);
+    assert.deepEqual(out.by.codex, { sessions: 1, segs: [[280, 285]] });
+    assert.deepEqual(out.segs, out.by.codex.segs);
+    assert.deepEqual(day, original);
+  } finally { env.cleanup(); }
+});
+
 test("AgentDeckPlugin exposes agentCatalog (21+ agents) and spiralUsageSnapshot with live today overlay", async () => {
   const env = makeVaultEnv({});
   try {
@@ -1490,4 +1538,57 @@ test("Nautilus Spiral SSOT schedule/cutoff sync, UsageStore cutoff invalidation,
   } finally {
     env.cleanup();
   }
+});
+
+test("信箱原会话失效时保留草稿，即使只有一个候选也要先显式选择", async () => {
+  const sid = "11111111-2222-4333-8444-555555555509";
+  const note = `- TOREVIEW 核对 ^ad-x\n  - 🔗 [Codex](codex://threads/${sid})\n  - ❓ 核对吗？ ^ad-q-12345678`;
+  const env = makeVaultEnv({ "daily.md": note });
+  try {
+    const p = makePlugin(env);
+    const item = { path: "daily.md", blockId: "ad-x", agent: "codex", sid: "lost", question: "核对吗？", questionId: "ad-q-12345678" };
+    p.settings.replyInbox = [item];
+    const sent = [];
+    p.delegator.continueSession = async session => sent.push(session.sid);
+    const inbox = new M.ReplyInboxView({ containerEl: new Element() }, p);
+    const card = new Element();
+    inbox.row(card, item);
+    const input = card.all().find(el => el.tag === "textarea");
+    input.value = "确认";
+    const send = card.all().find(el => el.text === "回答并继续");
+    await send.onclick();
+    assert.equal(inbox.drafts.get("daily.md#ad-q-12345678"), "确认");
+    const select = card.all().find(el => el.tag === "select");
+    assert.equal(select.value, "");
+    await send.onclick();
+    assert.equal(env.files.get("daily.md").text, note);
+    assert.deepEqual(sent, []);
+    select.value = select.children.find(el => el.text.includes(sid)).value;
+    await send.onclick();
+    assert.deepEqual(sent, [sid]);
+    assert.equal(inbox.drafts.size, 0);
+    assert.equal(p.settings.replyInbox.length, 0);
+  } finally { env.cleanup(); }
+});
+
+test("多会话发送已写回答需明确选择，原问题删除后选择也不能发送", async () => {
+  const a = "11111111-2222-4333-8444-555555555509", b = "22222222-2222-4333-8444-555555555509";
+  const text = ["- TOREVIEW 核对 ^ad-x", ...[a,b].map(id => "  - 🔗 [Codex](codex://threads/" + id + ")"),
+    "  - ❓ 核对吗？ ^ad-q-12345678", "  - ✍️ 答：确认 ^ad-a-12345678"].join("\n");
+  const env = makeVaultEnv({ "daily.md": text });
+  try {
+    const p = makePlugin(env);
+    const sent = [];
+    p.delegator.continueSession = async session => sent.push(session.sid);
+    for (const deleted of [true, false]) {
+      shownMenus.length = 0;
+      const file = env.files.get("daily.md");
+      file.text = text;
+      await p.submitWrittenReply("daily.md", null, { line: 0 });
+      assert.deepEqual(sent, []);
+      if (deleted) file.text = text.split("\n").slice(0, 3).join("\n");
+      await shownMenus.at(-1).items.find(item => item.title.includes(a)).handler();
+      assert.deepEqual(sent, deleted ? [] : [a]);
+    }
+  } finally { env.cleanup(); }
 });

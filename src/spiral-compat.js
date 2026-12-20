@@ -2,7 +2,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isDelegatedSession } from "./constants.js";
+import { AGENT_ORDER, dayKey, isDelegatedSession, unionSegs } from "./constants.js";
+import { agentCatalog } from "./agent-registry.js";
+import { shortSessionId } from "./journal-core.js";
+import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { SUMMARY_VERSION } from "./usage-store.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
@@ -54,6 +58,15 @@ export function resolveEffectiveDayCutoff(app, settings = null, standaloneFallba
   const raw = readSpiralDayCutoff(app) ?? standaloneFallback ?? settings?.dayCutoff;
   const n = Number(raw);
   return raw != null && Number.isFinite(n) && n >= 0 && n < 24 ? n : 0;
+}
+
+export function spiralJournalCutoff(plugin) {
+  return readSpiralDayCutoff(resolveKernelContext(plugin).host.app);
+}
+
+export function effectiveDayCutoff(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  return resolveEffectiveDayCutoff(ctx.host.app, ctx.host.settings, ctx.tracking._standaloneDayCutoff);
 }
 
 export function withEffectiveDayCutoff(app, settings = null, standaloneFallback = undefined) {
@@ -129,6 +142,104 @@ export async function setSpiralAgentBarVisible(plugin, visible, { backup = false
     try { naut.tickAgents?.(); } catch { /* the bar may not be built yet */ }
   }
   return { changed };
+}
+
+function shiftSegs(segs, offsetMin) {
+  if (!Array.isArray(segs)) return segs;
+  return segs.map((seg) => (
+    Array.isArray(seg) && seg.length >= 2 && Number.isFinite(seg[0]) && Number.isFinite(seg[1])
+      ? [seg[0] + offsetMin, seg[1] + offsetMin]
+      : seg
+  ));
+}
+
+export function projectSpiralActivity(day) {
+  if (!day?.list?.some((row) => row.childExecution)) return day;
+  const list = day.list.filter((row) => !row.childExecution);
+  const by = Object.fromEntries(Object.entries(day.by || {}).map(([agent, row]) => [
+    agent,
+    { ...row, segs: unionSegs(list.filter((item) => item.agent === agent).flatMap((item) => item.segs || [])),
+      sessions: list.filter((item) => item.agent === agent).length },
+  ]));
+  return { ...day, list, by, sessions: list.length, segs: unionSegs(list.flatMap((row) => row.segs || [])) };
+}
+
+function shiftDayForSpiral(day, offsetMin) {
+  if (!day || !offsetMin || day.imported === "nautilus") return day;
+  const by = day.by && typeof day.by === "object"
+    ? Object.fromEntries(Object.entries(day.by).map(([id, row]) => [
+        id,
+        row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row,
+      ]))
+    : day.by;
+  const list = Array.isArray(day.list)
+    ? day.list.map((row) => (row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row))
+    : day.list;
+  return {
+    ...day,
+    segs: shiftSegs(day.segs, offsetMin),
+    ...(by !== undefined ? { by } : {}),
+    ...(list !== undefined ? { list } : {}),
+  };
+}
+
+export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded || !ctx.host.settings) return null;
+  const fmt = String(format || "YYYY_MM_DD");
+  const mapKey = (k) => {
+    const m = /^(\d{4})_(\d{2})_(\d{2})$/.exec(String(k || ""));
+    return m ? fmt.replace("YYYY", m[1]).replace("MM", m[2]).replace("DD", m[3]) : String(k || "");
+  };
+  const effectiveCutoff = effectiveDayCutoff(plugin);
+  const offsetMin = Math.round(effectiveCutoff * 60);
+  const usage = ctx.tracking.usage;
+  const autoTitles = ctx.host.settings?.menuBarAutoTitles;
+  const alignTitles = (day) => {
+    if (!day || !Array.isArray(day.list) || !day.list.length) return day;
+    const list = day.list.map((row) => {
+      if (!row || typeof row !== "object") return row;
+      const title = resolveSessionDisplayTitle(row, {
+        usage,
+        autoTitles,
+        fallback: row.title || "",
+        max: 120,
+        preferUsage: true,
+      });
+      return title === row.title ? row : { ...row, title };
+    });
+    return { ...day, list };
+  };
+  const days = {};
+  for (const [k, raw] of Object.entries(ctx.tracking.store?.days || {})) {
+    if (raw) days[mapKey(k)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(raw)), offsetMin);
+  }
+  const today = dayKey(Date.now(), { ...ctx.host.settings, dayCutoff: effectiveCutoff });
+  const liveToday = usage?.summary?.(today);
+  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(liveToday)), offsetMin);
+  const sidDayCounts = new Map();
+  for (const dayObj of Object.values(days)) {
+    if (!Array.isArray(dayObj?.list) || !dayObj.list.length) continue;
+    const seen = new Set();
+    for (const row of dayObj.list) {
+      if (!row?.sid || seen.has(row.sid)) continue;
+      seen.add(row.sid);
+      sidDayCounts.set(row.sid, (sidDayCounts.get(row.sid) || 0) + 1);
+    }
+  }
+  const shortSids = {};
+  for (const [sid, count] of sidDayCounts.entries()) {
+    if (count >= 2) shortSids[sid] = shortSessionId(sid);
+  }
+  return {
+    source: "agent-deck",
+    agents: agentCatalog(),
+    enabledAgents: AGENT_ORDER.filter((id) => ctx.tracking.agentEnabled(id)),
+    dayCutoff: effectiveCutoff,
+    days,
+    shortSids,
+    ver: ctx.tracking.store?.summary || SUMMARY_VERSION,
+  };
 }
 
 function addMacPathAliases(rawPath, outSet) {

@@ -505,18 +505,22 @@ test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAuto
     "session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
     "journal-session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
     "journal-text.js": 'import { isNoisePathBase } from "./session-title-core.js"; export { isNoisePathBase };',
+    "spiral-compat.js": "export const snap = (x) => x.title;",
+    "scan-coordinator.js": 'export { spiralUsageSnapshot } from "./spiral-compat.js";',
   });
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar-state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
+  assert.ok(errs.some((e) => e.includes("src/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
   assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-titles.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-title-core.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-session-state.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-text.js ")), false);
-  assert.equal(errs.length, 6);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/scan-coordinator.js ")), false);
+  assert.equal(errs.length, 7);
 });
 
 test("scripts/lint-arch.mjs UI_SUBLAYER_ALLOW and checkUiSublayerBoundaries enforce strict UI surface DAG", () => {

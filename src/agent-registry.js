@@ -289,6 +289,16 @@ const CAPABILITIES = new Map([
   }],
 ]);
 
+export function agentCatalog() {
+  const out = {};
+  for (const id of AGENT_ORDER) {
+    const a = AGENTS[id];
+    if (!a) continue;
+    out[id] = { id, name: a.name, short: a.short || a.name, color: a.color || "#6f86a8" };
+  }
+  return out;
+}
+
 export function registerAgentCapability(id, capability = {}) {
   if (!id || typeof id !== "string") throw new Error("Agent id is required");
   const prev = CAPABILITIES.get(id) || {};

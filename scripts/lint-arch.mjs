@@ -441,7 +441,7 @@ const SESSION_TITLE_CONSUMER_FILES = new Set([
   "external-state.js",
   "note-delegation.js",
   "recent-questions.js",
-  "scan-coordinator.js",
+  "spiral-compat.js",
 ]);
 const DUPLICATE_TITLE_SYMBOLS = new Set([
   "isPlaceholderClientTitle",

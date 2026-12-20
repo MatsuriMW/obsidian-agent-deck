@@ -4,7 +4,7 @@ import pathMod from "path";
 import { execFile } from "child_process";
 import * as J from "./journal.js";
 import { parseCrossDayRefLine } from "./outline.js";
-import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, pad, truncate } from "./constants.js";
+import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, isDelegatedSession, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { resolveSessionDisplayTitle } from "./session-title-core.js";
@@ -358,4 +358,140 @@ export function buildLineProgressInfo(plugin, rawLine, lines, lineIndex, session
     showTokenIcons,
     tip: tipParts.join("\n"),
   };
+}
+
+export function extStateSig(perm, queue) {
+  const p = [...(perm || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([sid, d]) => `${sid}:${d.at || 0}:${d.released ? 1 : 0}:${d.tool || ""}`).join(";");
+  const q = [...(queue || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([sid, d]) => `${sid}:${d.reset_at || 0}`).join(";");
+  return `${p}|${q}`;
+}
+
+export async function refreshExternalState(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.tracking.isLocalTrackingEnabled?.() === false) {
+    ctx.tracking.extState = { perm: new Map(), queue: new Map(), sig: "" };
+    return false;
+  }
+  if (ctx.tracking._extScanning) return false;
+  ctx.tracking._extScanning = true;
+  try {
+    const [perm, queue] = await Promise.all([
+      scanAgentWait({ prev: ctx.tracking.extState?.perm }),
+      scanLimitQueue(),
+    ]);
+    const sig = extStateSig(perm, queue);
+    const changed = sig !== (ctx.tracking.extState?.sig || "");
+    ctx.tracking.extState = { perm, queue, sig };
+    return changed;
+  } finally {
+    ctx.tracking._extScanning = false;
+  }
+}
+
+export async function pollExternalState(plugin) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host._unloaded || ctx.tracking.isLocalTrackingEnabled?.() === false) return;
+  if (await ctx.tracking.refreshExternalState()) {
+    if (!ctx.host._unloaded) {
+      ctx.ui.refreshUI();
+      ctx.tracking.notifySpiral();
+    }
+  }
+}
+
+export function applyExternalState(plugin, session, now = Date.now()) {
+  if (!session || !session.sid) return session;
+  const ctx = resolveKernelContext(plugin);
+  const perm = ctx.tracking.extState?.perm?.get(session.sid) || null;
+  const queue = ctx.tracking.extState?.queue?.get(session.sid) || null;
+  if (!perm && !queue && session.state !== "limit") return session;
+  const resolved = resolveExternalState({
+    baseState: session.state || "idle",
+    lastAt: session.lastAt || 0,
+    archived: !!ctx.tracking.usage?.hidden?.(session.sid),
+    resets: session.resets || 0,
+    perm,
+    queue,
+    now,
+  });
+  if (resolved.state === session.state && !resolved.permTool && !resolved.queueResetAt) return session;
+  return {
+    ...session,
+    state: resolved.state,
+    ...(resolved.permTool ? { permTool: resolved.permTool } : {}),
+    ...(resolved.queueResetAt ? { queueResetAt: resolved.queueResetAt } : {}),
+  };
+}
+
+export function lineProgressInfo(plugin, text, lines, lineIndex, session = null, job = null) {
+  const ctx = resolveKernelContext(plugin);
+  if (ctx.host.settings.lineProgress === false) return null;
+  if (ctx.delegation.nautilusOwnsLine(text, session, job?.destination !== "background")) return null;
+  return buildLineProgressInfo(plugin, text, lines, lineIndex, session, job);
+}
+
+export function liveSessions(plugin, { hours = 24 } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  if (typeof ctx.tracking.usage?.liveSessions !== "function") return [];
+  const since = Date.now() - hours * 3600e3;
+  const now = Date.now();
+  const list = ctx.tracking.usage.liveSessions({ since, limit: 100 })
+    .filter((x) => ctx.tracking.agentEnabled(x.agent))
+    .map((x) => ctx.tracking.applyExternalState(x, now));
+  const seen = new Set(list.map((x) => x.sid));
+  for (const sid of new Set([...(ctx.tracking.extState?.perm?.keys() || []), ...(ctx.tracking.extState?.queue?.keys() || [])])) {
+    if (seen.has(sid) || ctx.tracking.usage.hidden(sid)) continue;
+    const meta = ctx.tracking.usage.meta.get(sid);
+    if (!meta || !ctx.tracking.agentEnabled(meta.agent)) continue;
+    if (isDelegatedSession(ctx.tracking.usage, sid, meta.agent)) continue;
+    const resolved = ctx.tracking.applyExternalState(meta, now);
+    if (resolved.state === "needs-approval" || resolved.state === "queued") {
+      list.push(resolved);
+      seen.add(sid);
+    }
+  }
+  for (const job of Object.values(ctx.delegation.jobs)) {
+    if (!["running", "needs-approval"].includes(job.state)) continue;
+    if (!job.sessionId || seen.has(job.sessionId)) continue;
+    if (ctx.tracking.usage.hidden(job.sessionId)) continue;
+    const sid = job.sessionId;
+    list.push({
+      sid, agent: job.agent, title: job.name, text: job.blockText, cwd: job.cwd || ctx.host.vaultPath,
+      app: "", state: job.state === "needs-approval" ? "needs-approval" : "run", step: job.step || t("正在启动会话…"),
+      lastAt: job.endedAt || job.startedAt, tokens: job.tokens || 0, job, model: job.model,
+    });
+    seen.add(sid);
+  }
+  return list.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+}
+
+export function recentSessions(plugin, { days = 7, limit = 100 } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const since = Date.now() - days * 86400000;
+  const list = ctx.tracking.usage.sessions({ since, limit: Math.max(200, limit) }).filter((x) => ctx.tracking.agentEnabled(x.agent));
+  const bySid = new Map(list.map((x) => [x.sid, x]));
+  for (const job of Object.values(ctx.delegation.jobs)) {
+    const sid = job.sessionId || job.id;
+    if (!ctx.tracking.agentEnabled(job.agent)) continue;
+    // 归档了的会话不回到列表里；交接还没认领到会话的不算会话
+    if (job.sessionId && ctx.tracking.usage.hidden(job.sessionId)) { bySid.delete(sid); continue; }
+    if (job.handoff && !job.sessionId) continue;
+    const cur = bySid.get(sid);
+    if (job.state === "bound") { if (cur) bySid.set(sid, { ...cur, job }); continue; }
+    const row = {
+      ...(cur || {}), sid, agent: job.agent,
+      title: cur?.clientTitle ? (cur.title || job.name || "") : (job.name || (cur && cur.title) || ""),
+      clientTitle: Boolean(cur?.clientTitle),
+      text: (cur && cur.text) || job.blockText || "", cwd: job.cwd || (cur && cur.cwd) || ctx.host.vaultPath,
+      app: (cur && cur.app) || "", state: job.state === "starting" || job.state === "running" ? "run" : job.state,
+      step: job.step || (cur && cur.step) || "", lastAt: job.endedAt || job.startedAt || (cur && cur.lastAt) || 0,
+      tokens: job.tokens || (cur && cur.tokens) || 0, job, model: job.model || (cur && cur.model) || "",
+      error: job.error, result: job.result,
+    };
+    bySid.set(sid, row);
+  }
+  const out = [...bySid.values()].filter((x) => (x.lastAt || 0) >= since);
+  return out.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0)).slice(0, limit);
 }

@@ -1,32 +1,37 @@
-// Agent Deck — session scan, UsageStore/localTracking coordination, model/harness state & external state snapshots.
+// Agent Deck — session scan, UsageStore/localTracking coordination, model/harness state.
 
 import fs from "fs";
 import path from "path";
 import { Notice } from "obsidian";
 import {
-  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, dayKey, defaultModelFor, isDelegatedSession, unionSegs,
+  AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, defaultModelFor,
 } from "./constants.js";
-import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
-import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
+import { isTestRuntime } from "./platform.js";
+import { RUNTIME_STATE_KEYS } from "./local-state-db.js";
+import { saveRuntimeState } from "./plugin-persistence.js";
 import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
 import { applyScanDelta } from "./scan-worker-client.js";
 import { syncBtwFeedToVault } from "./recent-questions.js";
 import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
-import { AgentUsage, collectRemoteHostDays, SUMMARY_VERSION } from "./readers.js";
+import { AgentUsage, collectRemoteHostDays } from "./readers.js";
 import { recommendPrimaryAgents, settingsAgentOrder } from "./ui/settings/agents.js";
-import { syncModelGroups } from "./model-groups.js";
 import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
-import { scanAgentWait, scanLimitQueue, resolveExternalState, buildLineProgressInfo } from "./external-state.js";
 import { safeRun } from "./runtime-guard.js";
 import { refreshAgentWatchers, closeAllAgentWatchers } from "./agent-watchers.js";
-import { readSpiralDayCutoff, resolveEffectiveDayCutoff } from "./spiral-compat.js";
+import { effectiveDayCutoff } from "./spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
 import { t } from "./i18n.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import * as J from "./journal.js";
 import { ensureHistoryScopes, withHistoryAtLeast } from "./history-scope.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+
+export { agentCatalog } from "./agent-registry.js";
+export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "./spiral-compat.js";
+export {
+  extStateSig, refreshExternalState, pollExternalState, applyExternalState, lineProgressInfo, liveSessions, recentSessions,
+} from "./external-state.js";
+export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "./plugin-persistence.js";
 
 const fsp = fs.promises;
 
@@ -287,6 +292,7 @@ export async function scanNow(plugin, force = false, { agent = "", days = 0, man
           trackingUsage.lastClearedDays = clearedDays;
           persistedInWorker = workerPersisted;
           if (persistedInWorker) usage.dirty = false;
+          else if (deltaChanged && !_scanCtx.tracking.localStateDb?.isOpen?.()) usage.dirty = true;
         }
       } catch (workerErr) {
         console.warn("[agent-deck] scan worker fallback:", workerErr?.message || workerErr);
@@ -578,15 +584,6 @@ export function cleanJobs(plugin) {
   resolveKernelContext(plugin).ui.refreshUI();
 }
 
-export function spiralJournalCutoff(plugin) {
-  return readSpiralDayCutoff(resolveKernelContext(plugin).host.app);
-}
-
-export function effectiveDayCutoff(plugin) {
-  const ctx = resolveKernelContext(plugin);
-  return resolveEffectiveDayCutoff(ctx.host.app, ctx.host.settings, ctx.tracking._standaloneDayCutoff);
-}
-
 export function syncJournalCutoff(plugin) {
   resolveKernelContext(plugin).host.settings.dayCutoff = effectiveDayCutoff(plugin);
   J.setDayOffset(resolveKernelContext(plugin).host.settings.dayCutoff * 60);
@@ -614,82 +611,6 @@ export function notifySpiral(plugin) {
   resolveKernelContext(plugin).ui.clientBridge?.notify?.();
 }
 
-export function initLocalStateDb(plugin, rawData = null) {
-  if (!resolveKernelContext(plugin).host?.settings) return null;
-  const customPath = String(resolveKernelContext(plugin).tracking._stateDbPath || "").trim();
-  const shouldOpen = Boolean(customPath)
-    || (!isTestRuntime() && Boolean(resolveKernelContext(plugin).host.vaultPath) && fs.existsSync(resolveKernelContext(plugin).host.vaultPath));
-  if (!shouldOpen) return null;
-  const dbPath = customPath || path.join(agentDeckHomeDir(), "state.sqlite");
-  const db = openLocalStateDb(dbPath);
-  if (!db) return null;
-  const vaultKey = vaultStateKey(resolveKernelContext(plugin).host.vaultPath || "");
-  resolveKernelContext(plugin).tracking.localStateDb = db;
-  resolveKernelContext(plugin).tracking._vaultStateKey = vaultKey;
-
-  const { values, presentKeys } = db.getRuntimeState(vaultKey, RUNTIME_STATE_KEYS);
-  const migrate = {};
-  for (const key of RUNTIME_STATE_KEYS) {
-    if (presentKeys.has(key)) {
-      resolveKernelContext(plugin).host.settings[key] = values[key];
-    } else if (rawData && Object.hasOwn(rawData, key) && rawData[key] !== undefined) {
-      migrate[key] = resolveKernelContext(plugin).host.settings[key];
-    }
-  }
-  if (Object.keys(migrate).length) {
-    try { db.setRuntimeState(vaultKey, migrate); } catch { /* ignore */ }
-  }
-  resolveKernelContext(plugin).delegation.jobs = resolveKernelContext(plugin).host.settings.jobs && typeof resolveKernelContext(plugin).host.settings.jobs === "object" && !Array.isArray(resolveKernelContext(plugin).host.settings.jobs)
-    ? resolveKernelContext(plugin).host.settings.jobs
-    : (resolveKernelContext(plugin).host.settings.jobs = {});
-  return db;
-}
-
-export function saveRuntimeState(plugin, keys = RUNTIME_STATE_KEYS) {
-  if (!resolveKernelContext(plugin).host?.settings) return Promise.resolve(false);
-  if (resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object") resolveKernelContext(plugin).host.settings.jobs = resolveKernelContext(plugin).delegation.jobs;
-  else if (!resolveKernelContext(plugin).host.settings.jobs || typeof resolveKernelContext(plugin).host.settings.jobs !== "object") resolveKernelContext(plugin).host.settings.jobs = {};
-  if (resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.()) {
-    const patch = {};
-    for (const k of keys) {
-      if (resolveKernelContext(plugin).host.settings[k] !== undefined) patch[k] = resolveKernelContext(plugin).host.settings[k];
-    }
-    try {
-      resolveKernelContext(plugin).tracking.localStateDb.setRuntimeState(resolveKernelContext(plugin).tracking._vaultStateKey || vaultStateKey(resolveKernelContext(plugin).host.vaultPath || ""), patch);
-      return Promise.resolve(true);
-    } catch (err) {
-      console.error("[agent-deck] runtime state save", err);
-    }
-  }
-  return resolveKernelContext(plugin).host.saveSettings?.() ?? Promise.resolve(false);
-}
-
-export async function savePluginSettings(plugin, options = {}) {
-  syncModelGroups(resolveKernelContext(plugin).host.settings, (agent) => resolveKernelContext(plugin).tracking.agentEnabled(agent));
-  if (resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object") resolveKernelContext(plugin).host.settings.jobs = resolveKernelContext(plugin).delegation.jobs;
-  else if (!resolveKernelContext(plugin).host.settings.jobs || typeof resolveKernelContext(plugin).host.settings.jobs !== "object") resolveKernelContext(plugin).host.settings.jobs = {};
-  const payload = { ...resolveKernelContext(plugin).host.settings, dayCutoff: resolveKernelContext(plugin).tracking._standaloneDayCutoff ?? resolveKernelContext(plugin).host.settings.dayCutoff };
-  if (resolveKernelContext(plugin).tracking.localStateDb?.isOpen?.()) {
-    const runtimePatch = {};
-    for (const k of RUNTIME_STATE_KEYS) {
-      if (payload[k] !== undefined) runtimePatch[k] = payload[k];
-      delete payload[k];
-    }
-    try {
-      resolveKernelContext(plugin).tracking.localStateDb.setRuntimeState(resolveKernelContext(plugin).tracking._vaultStateKey || vaultStateKey(resolveKernelContext(plugin).host.vaultPath || ""), runtimePatch);
-    } catch (err) {
-      if (options?.strictRuntime) throw err;
-      console.error("[agent-deck] runtime state flush", err);
-    }
-  }
-  await resolveKernelContext(plugin).host.saveData(payload);
-}
-
-export function savePluginJobs(plugin) {
-  if (resolveKernelContext(plugin).delegation.jobs && typeof resolveKernelContext(plugin).delegation.jobs === "object") resolveKernelContext(plugin).host.settings.jobs = resolveKernelContext(plugin).delegation.jobs;
-  saveRuntimeState(plugin, ["jobs"]).catch(() => {});
-}
-
 export function allModels(plugin, custom) {
   const dynamic = Object.values(resolveKernelContext(plugin).host.settings.delegate || {}).flatMap((cfg) => (Array.isArray(cfg?.availableModels) ? cfg.availableModels : []));
   const list = [...MODEL_CATALOG, ...dynamic, ...(custom || resolveKernelContext(plugin).host.settings.models.custom || [])];
@@ -715,114 +636,6 @@ export function modelLabel(plugin, id) { const m = modelById(plugin, id); return
 export function primaryAgents(plugin) { return (resolveKernelContext(plugin).host.settings?.primaryAgents || []).filter((x) => AGENTS[x]).slice(0, 3); }
 export function isPrimary(plugin, agent) { return primaryAgents(plugin).includes(agent); }
 export function agentEnabled(plugin, agent) { return isPrimary(plugin, agent) || (resolveKernelContext(plugin).host.settings?.agents || {})[agent] !== false; }
-
-export function agentCatalog() {
-  const out = {};
-  for (const id of AGENT_ORDER) {
-    const a = AGENTS[id];
-    if (!a) continue;
-    out[id] = { id, name: a.name, short: a.short || a.name, color: a.color || "#6f86a8" };
-  }
-  return out;
-}
-
-function shiftSegs(segs, offsetMin) {
-  if (!Array.isArray(segs)) return segs;
-  return segs.map((seg) => (
-    Array.isArray(seg) && seg.length >= 2 && Number.isFinite(seg[0]) && Number.isFinite(seg[1])
-      ? [seg[0] + offsetMin, seg[1] + offsetMin]
-      : seg
-  ));
-}
-
-export function projectSpiralActivity(day) {
-  if (!day?.list?.some((row) => row.childExecution)) return day;
-  const list = day.list.filter((row) => !row.childExecution);
-  const by = Object.fromEntries(Object.entries(day.by || {}).map(([agent, row]) => [
-    agent,
-    { ...row, segs: unionSegs(list.filter((item) => item.agent === agent).flatMap((item) => item.segs || [])),
-      sessions: list.filter((item) => item.agent === agent).length },
-  ]));
-  return { ...day, list, by, sessions: list.length, segs: unionSegs(list.flatMap((row) => row.segs || [])) };
-}
-
-function shiftDayForSpiral(day, offsetMin) {
-  if (!day || !offsetMin || day.imported === "nautilus") return day;
-  const by = day.by && typeof day.by === "object"
-    ? Object.fromEntries(Object.entries(day.by).map(([id, row]) => [
-        id,
-        row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row,
-      ]))
-    : day.by;
-  const list = Array.isArray(day.list)
-    ? day.list.map((row) => (row && typeof row === "object" ? { ...row, segs: shiftSegs(row.segs, offsetMin) } : row))
-    : day.list;
-  return {
-    ...day,
-    segs: shiftSegs(day.segs, offsetMin),
-    ...(by !== undefined ? { by } : {}),
-    ...(list !== undefined ? { list } : {}),
-  };
-}
-
-export function spiralUsageSnapshot(plugin, format = "YYYY_MM_DD") {
-  if (resolveKernelContext(plugin).host._unloaded || !resolveKernelContext(plugin).host.settings) return null;
-  const fmt = String(format || "YYYY_MM_DD");
-  const mapKey = (k) => {
-    const m = /^(\d{4})_(\d{2})_(\d{2})$/.exec(String(k || ""));
-    return m ? fmt.replace("YYYY", m[1]).replace("MM", m[2]).replace("DD", m[3]) : String(k || "");
-  };
-  const effectiveCutoff = effectiveDayCutoff(plugin);
-  const offsetMin = Math.round(effectiveCutoff * 60);
-  const ctx = resolveKernelContext(plugin);
-  const usage = ctx.tracking.usage;
-  const autoTitles = ctx.host.settings?.menuBarAutoTitles;
-  const alignTitles = (day) => {
-    if (!day || !Array.isArray(day.list) || !day.list.length) return day;
-    const list = day.list.map((row) => {
-      if (!row || typeof row !== "object") return row;
-      const title = resolveSessionDisplayTitle(row, {
-        usage,
-        autoTitles,
-        fallback: row.title || "",
-        max: 120,
-        preferUsage: true,
-      });
-      return title === row.title ? row : { ...row, title };
-    });
-    return { ...day, list };
-  };
-  const days = {};
-  for (const [k, raw] of Object.entries(ctx.tracking.store?.days || {})) {
-    if (raw) days[mapKey(k)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(raw)), offsetMin);
-  }
-  const today = dayKey(Date.now(), { ...ctx.host.settings, dayCutoff: effectiveCutoff });
-  const liveToday = usage?.summary?.(today);
-  if (liveToday) days[mapKey(today)] = shiftDayForSpiral(alignTitles(projectSpiralActivity(liveToday)), offsetMin);
-  const sidDayCounts = new Map();
-  for (const dayObj of Object.values(days)) {
-    if (!Array.isArray(dayObj?.list) || !dayObj.list.length) continue;
-    const seen = new Set();
-    for (const row of dayObj.list) {
-      if (!row?.sid || seen.has(row.sid)) continue;
-      seen.add(row.sid);
-      sidDayCounts.set(row.sid, (sidDayCounts.get(row.sid) || 0) + 1);
-    }
-  }
-  const shortSids = {};
-  for (const [sid, count] of sidDayCounts.entries()) {
-    if (count >= 2) shortSids[sid] = J.shortSessionId(sid);
-  }
-  return {
-    source: "agent-deck",
-    agents: agentCatalog(),
-    enabledAgents: AGENT_ORDER.filter((id) => ctx.tracking.agentEnabled(id)),
-    dayCutoff: effectiveCutoff,
-    days,
-    shortSids,
-    ver: ctx.tracking.store?.summary || SUMMARY_VERSION,
-  };
-}
 
 export function defaultTarget(plugin) { return pickDefaultDelegateTarget(resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).host.settings.delegate?.target); }
 
@@ -912,134 +725,4 @@ export async function setAgentEnabled(plugin, agent, on) {
   if (resolveKernelContext(plugin).host.app.setting?.activeTab === resolveKernelContext(plugin).ui.settingTab) resolveKernelContext(plugin).ui.settingTab.display();
   resolveKernelContext(plugin).tracking.scanNow(true);
   resolveKernelContext(plugin).ui.refreshUI();
-}
-
-export function extStateSig(perm, queue) {
-  const p = [...(perm || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([sid, d]) => `${sid}:${d.at || 0}:${d.released ? 1 : 0}:${d.tool || ""}`).join(";");
-  const q = [...(queue || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([sid, d]) => `${sid}:${d.reset_at || 0}`).join(";");
-  return `${p}|${q}`;
-}
-
-export async function refreshExternalState(plugin) {
-  if (resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) {
-    resolveKernelContext(plugin).tracking.extState = { perm: new Map(), queue: new Map(), sig: "" };
-    return false;
-  }
-  if (resolveKernelContext(plugin).tracking._extScanning) return false;
-  resolveKernelContext(plugin).tracking._extScanning = true;
-  try {
-    const [perm, queue] = await Promise.all([
-      scanAgentWait({ prev: resolveKernelContext(plugin).tracking.extState?.perm }),
-      scanLimitQueue(),
-    ]);
-    const sig = extStateSig(perm, queue);
-    const changed = sig !== (resolveKernelContext(plugin).tracking.extState?.sig || "");
-    resolveKernelContext(plugin).tracking.extState = { perm, queue, sig };
-    return changed;
-  } finally {
-    resolveKernelContext(plugin).tracking._extScanning = false;
-  }
-}
-
-export async function pollExternalState(plugin) {
-  if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return;
-  if (await resolveKernelContext(plugin).tracking.refreshExternalState()) {
-    if (!resolveKernelContext(plugin).host._unloaded) {
-      resolveKernelContext(plugin).ui.refreshUI();
-      resolveKernelContext(plugin).tracking.notifySpiral();
-    }
-  }
-}
-
-export function applyExternalState(plugin, session, now = Date.now()) {
-  if (!session || !session.sid) return session;
-  const perm = resolveKernelContext(plugin).tracking.extState?.perm?.get(session.sid) || null;
-  const queue = resolveKernelContext(plugin).tracking.extState?.queue?.get(session.sid) || null;
-  if (!perm && !queue && session.state !== "limit") return session;
-  const resolved = resolveExternalState({
-    baseState: session.state || "idle",
-    lastAt: session.lastAt || 0,
-    archived: !!resolveKernelContext(plugin).tracking.usage?.hidden?.(session.sid),
-    resets: session.resets || 0,
-    perm,
-    queue,
-    now,
-  });
-  if (resolved.state === session.state && !resolved.permTool && !resolved.queueResetAt) return session;
-  return {
-    ...session,
-    state: resolved.state,
-    ...(resolved.permTool ? { permTool: resolved.permTool } : {}),
-    ...(resolved.queueResetAt ? { queueResetAt: resolved.queueResetAt } : {}),
-  };
-}
-
-export function lineProgressInfo(plugin, text, lines, lineIndex, session = null, job = null) {
-  if (resolveKernelContext(plugin).host.settings.lineProgress === false) return null;
-  if (resolveKernelContext(plugin).delegation.nautilusOwnsLine(text, session, job?.destination !== "background")) return null;
-  return buildLineProgressInfo(plugin, text, lines, lineIndex, session, job);
-}
-
-export function liveSessions(plugin, { hours = 24 } = {}) {
-  if (typeof resolveKernelContext(plugin).tracking.usage?.liveSessions !== "function") return [];
-  const since = Date.now() - hours * 3600e3;
-  const now = Date.now();
-  const list = resolveKernelContext(plugin).tracking.usage.liveSessions({ since, limit: 100 })
-    .filter((x) => resolveKernelContext(plugin).tracking.agentEnabled(x.agent))
-    .map((x) => resolveKernelContext(plugin).tracking.applyExternalState(x, now));
-  const seen = new Set(list.map((x) => x.sid));
-  for (const sid of new Set([...(resolveKernelContext(plugin).tracking.extState?.perm?.keys() || []), ...(resolveKernelContext(plugin).tracking.extState?.queue?.keys() || [])])) {
-    if (seen.has(sid) || resolveKernelContext(plugin).tracking.usage.hidden(sid)) continue;
-    const meta = resolveKernelContext(plugin).tracking.usage.meta.get(sid);
-    if (!meta || !resolveKernelContext(plugin).tracking.agentEnabled(meta.agent)) continue;
-    if (isDelegatedSession(resolveKernelContext(plugin).tracking.usage, sid, meta.agent)) continue;
-    const resolved = resolveKernelContext(plugin).tracking.applyExternalState(meta, now);
-    if (resolved.state === "needs-approval" || resolved.state === "queued") {
-      list.push(resolved);
-      seen.add(sid);
-    }
-  }
-  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) {
-    if (!["running", "needs-approval"].includes(job.state)) continue;
-    if (!job.sessionId || seen.has(job.sessionId)) continue;
-    if (resolveKernelContext(plugin).tracking.usage.hidden(job.sessionId)) continue;
-    const sid = job.sessionId;
-    list.push({
-      sid, agent: job.agent, title: job.name, text: job.blockText, cwd: job.cwd || resolveKernelContext(plugin).host.vaultPath,
-      app: "", state: job.state === "needs-approval" ? "needs-approval" : "run", step: job.step || t("正在启动会话…"),
-      lastAt: job.endedAt || job.startedAt, tokens: job.tokens || 0, job, model: job.model,
-    });
-    seen.add(sid);
-  }
-  return list.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
-}
-
-export function recentSessions(plugin, { days = 7, limit = 100 } = {}) {
-  const since = Date.now() - days * 86400000;
-  const list = resolveKernelContext(plugin).tracking.usage.sessions({ since, limit: Math.max(200, limit) }).filter((x) => resolveKernelContext(plugin).tracking.agentEnabled(x.agent));
-  const bySid = new Map(list.map((x) => [x.sid, x]));
-  for (const job of Object.values(resolveKernelContext(plugin).delegation.jobs)) {
-    const sid = job.sessionId || job.id;
-    if (!resolveKernelContext(plugin).tracking.agentEnabled(job.agent)) continue;
-    // 归档了的会话不回到列表里；交接还没认领到会话的不算会话
-    if (job.sessionId && resolveKernelContext(plugin).tracking.usage.hidden(job.sessionId)) { bySid.delete(sid); continue; }
-    if (job.handoff && !job.sessionId) continue;
-    const cur = bySid.get(sid);
-    if (job.state === "bound") { if (cur) bySid.set(sid, { ...cur, job }); continue; }
-    const row = {
-      ...(cur || {}), sid, agent: job.agent,
-      title: cur?.clientTitle ? (cur.title || job.name || "") : (job.name || (cur && cur.title) || ""),
-      clientTitle: Boolean(cur?.clientTitle),
-      text: (cur && cur.text) || job.blockText || "", cwd: job.cwd || (cur && cur.cwd) || resolveKernelContext(plugin).host.vaultPath,
-      app: (cur && cur.app) || "", state: job.state === "starting" || job.state === "running" ? "run" : job.state,
-      step: job.step || (cur && cur.step) || "", lastAt: job.endedAt || job.startedAt || (cur && cur.lastAt) || 0,
-      tokens: job.tokens || (cur && cur.tokens) || 0, job, model: job.model || (cur && cur.model) || "",
-      error: job.error, result: job.result,
-    };
-    bySid.set(sid, row);
-  }
-  const out = [...bySid.values()].filter((x) => (x.lastAt || 0) >= since);
-  return out.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0)).slice(0, limit);
 }
