@@ -1,5 +1,6 @@
+import { resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
-import { serializeNote, updateNote } from "./note-updates.js";
+import { ensureVaultFolder, serializeNote, updateNote } from "./note-updates.js";
 import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
 import { cleanUserPrompt } from "./prompt-text.js";
@@ -59,12 +60,10 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   const n = round.n || 1, files = (job.backgroundFiles ||= {}), prior = files[n];
   const hash = text => createHash("sha256").update(normalizeEol(text)).digest("hex");
   const suffix = hash(job.sessionId || job.id).slice(0, 10);
-  const path = prior?.path || `Agent Deck/Answers/${name}-${suffix}-${n}.md`;
+  const path = prior?.path || `${resolveDataPaths(resolveKernelContext(plugin).host.settings).answersDir}/${name}-${suffix}-${n}.md`;
   const body = `# ${title}\n\n## 问题\n\n${question}\n\n## 回答\n\n${reply}\n`;
   const vault = resolveKernelContext(plugin).host.app.vault;
-  for (const folder of ["Agent Deck", "Agent Deck/Answers"]) await serializeNote(plugin, folder, async () => {
-    if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
-  });
+  await ensureVaultFolder(resolveKernelContext(plugin).host.app, path.slice(0, path.lastIndexOf("/")), plugin);
   await serializeNote(plugin, path, async () => vault.getAbstractFileByPath(path) || await vault.create(path, body));
   await updateNote(plugin, path, current => {
     if (current === body) return current;

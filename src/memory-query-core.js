@@ -118,15 +118,17 @@ export function normalizeExcludedDirs(dirs = []) {
     .filter(Boolean);
 }
 
-export function isPathExcluded(notePath, excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
-  const rawNorm = String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!rawNorm) return false;
-  const norm = caseInsensitive ? rawNorm.toLowerCase() : rawNorm;
-  const dirs = normalizeExcludedDirs(excludedDirs);
-  return dirs.some((dir) => {
-    const cmp = caseInsensitive ? dir.toLowerCase() : dir;
-    return norm === cmp || norm.startsWith(`${cmp}/`);
-  });
+export function createPathExclusion(excludedDirs = [], { caseInsensitive = typeof process !== "undefined" && process.platform === "win32" } = {}) {
+  const key = value => caseInsensitive ? value.toLowerCase() : value;
+  const dirs = normalizeExcludedDirs(excludedDirs).map(key);
+  return notePath => {
+    const norm = key(String(notePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, ""));
+    return dirs.some(dir => norm === dir || norm.startsWith(dir + "/"));
+  };
+}
+
+export function isPathExcluded(notePath, excludedDirs, options) {
+  return createPathExclusion(excludedDirs, options)(notePath);
 }
 
 export function normalizeProjectKey(name) {

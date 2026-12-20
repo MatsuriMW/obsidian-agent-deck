@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { MEMORY_BTW_FEED_FILE, MEMORY_DIR_DEFAULT } from "./memory-store.js";
+import { resolveDataPaths } from "./data-paths.js";
 import { normalizeMultiline, parseBtwPrompt } from "./prompt-text.js";
 import { redactSecrets } from "./security.js";
 import { sessionProjectName } from "./session-paths.js";
@@ -422,8 +422,7 @@ export async function syncBtwFeedToVault(plugin, { days = 14, limit = 100, force
     plugin._lastBtwFeedSyncAt = now;
     const all = await buildRecentQuestions(plugin, { days, limit: Math.max(limit, 200), includeBtw: true, ...(homeDir ? { homeDir } : {}) });
     const btwRows = all.filter((x) => x.isBtw && x.ask).slice(0, Math.max(1, limit));
-    const memDir = String(ctx.host?.settings?.dream?.dir || MEMORY_DIR_DEFAULT).replace(/^\/+|\/+$/g, "") || MEMORY_DIR_DEFAULT;
-    const feedPath = `${memDir}/${MEMORY_BTW_FEED_FILE}`;
+    const { memoryDir: memDir, memoryFeed: feedPath } = resolveDataPaths(ctx.host?.settings);
     const existing = vault.getAbstractFileByPath(feedPath);
     if (!btwRows.length && !existing) return false;
     const body = formatBtwFeedMarkdown(btwRows);

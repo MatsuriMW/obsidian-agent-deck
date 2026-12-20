@@ -1,5 +1,6 @@
 // Agent Deck — workspace commands: task planner, board toggle, workbench index, payloads & skills.
 
+import { resolveDataPaths } from "./data-paths.js";
 import { MarkdownView } from "obsidian";
 import { dayKeyToday } from "./constants.js";
 import { blockAt } from "./delegation-payload.js";
@@ -34,7 +35,7 @@ export async function planTask(plugin) {
       buildFixPrompt: (raw) => plannerFixPrompt(raw),
       parse: parsePlan,
     });
-    const dir = "Agent Deck/任务";
+    const dir = resolveDataPaths(resolveKernelContext(plugin).host.settings).tasksDir;
     const name = `${dayKeyToday(resolveKernelContext(plugin).host.settings)}-${planSlug(plan.title)}.md`;
     const target = `${dir}/${name}`;
     const text = buildPlanMarkdown({ ...plan, goal, by: "agent-deck/planner" });
@@ -74,15 +75,16 @@ export async function refreshWorkbenchNote(plugin) {
   const boardFiles = Object.keys(resolveKernelContext(plugin).host.settings.taskBoardFiles || {}).filter((p) => resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(p));
   const audit = resolveKernelContext(plugin).memory.dreaming.storeMode ? await resolveKernelContext(plugin).memory.dreaming.audit() : { entries: [], unverified: [], noSource: [] };
   const tasks = [];
-  const folder = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath("Agent Deck/任务");
+  const folder = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(resolveDataPaths(resolveKernelContext(plugin).host.settings).tasksDir);
   for (const child of folder?.children || []) if (String(child.path).endsWith(".md")) tasks.push(child.path);
   tasks.sort().reverse();
   const text = buildWorkbenchNote({
     boardFiles,
+    memoryDir: resolveKernelContext(plugin).memory.dreaming.dir,
     memory: { total: audit.entries.length, pending: audit.unverified.length, noSource: audit.noSource.length },
     tasks: tasks.slice(0, 8),
   });
-  const target = "Agent Deck/工作台.md";
+  const target = resolveDataPaths(resolveKernelContext(plugin).host.settings).workbench;
   await resolveKernelContext(plugin).journal.writeVaultFile(target, text);
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false);
   resolveKernelContext(plugin).host.notice(t("工作台已刷新：{path}", { path: target }), 6000);
@@ -90,7 +92,7 @@ export async function refreshWorkbenchNote(plugin) {
 
 // 派发载荷会越积越多：超过 30 天且没有被任何笔记引用的，移到 派发/归档/YYYY-MM/。
 export async function archivePayloads(plugin, { days = 30, write = true } = {}) {
-  const dir = "Agent Deck/派发";
+  const dir = resolveDataPaths(resolveKernelContext(plugin).host.settings).draftsDir;
   const folder = resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(dir);
   if (!folder) return resolveKernelContext(plugin).host.notice(t("还没有派发载荷"));
   const cutoff = Date.now() - days * 86400000;
@@ -132,7 +134,7 @@ export async function listEditedPayloads(plugin) {
   }
   if (!edited.length) return resolveKernelContext(plugin).host.notice(t("还没有被改过的载荷"));
   const text = ["# 被改过的派发载荷", "", ...edited.map((p) => `- [[${p.replace(/\.md$/, "")}]]`)].join("\n");
-  const target = "Agent Deck/派发-已改动.md";
+  const target = resolveDataPaths(resolveKernelContext(plugin).host.settings).changedDrafts;
   await resolveKernelContext(plugin).journal.writeVaultFile(target, text);
   await resolveKernelContext(plugin).host.app.workspace.openLinkText(target, "", false);
   resolveKernelContext(plugin).host.notice(t("有 {n} 个载荷被改过：{path}", { n: edited.length, path: target }), 8000);

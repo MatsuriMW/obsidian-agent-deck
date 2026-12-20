@@ -92,6 +92,14 @@ test("update writes the model prose as the report body and sends no block ids", 
   await assert.rejects(updateDailyWorklog(plugin, { now: at, runModel: async () => "   " }), /没有返回正文/);
 });
 
+test("工作日志使用统一的多级目录，日记位置保持独立", async () => {
+  const vault = fakeVault(new Map([["Journal/2026-12-06.md", diary]]));
+  const plugin = fakePlugin(vault, { dataDir: "资料/助理" });
+  const report = await updateDailyWorklog(plugin, { day: "2026-12-06", runModel: async () => "日志" });
+  assert.equal(report.path, "资料/助理/工作日志/2026-12-06.md");
+  assert(!vault.folders.has("Agent Deck"));
+});
+
 test("worklog day follows the opened daily note and ignores other notes", () => {
   const app = { vault: { getMarkdownFiles: () => [] } };
   const cfg = { journalFolder: "Journal", journalFormat: "YYYY-MM-DD" };
@@ -272,4 +280,16 @@ test("worklogLabel sanitizes Windows-illegal filename characters from Periodic N
   assert.equal(/[<>:"/\\|?*]/.test(monthly), false);
   assert.equal(weekly, "2026-W49-");
   assert.equal(monthly, "2026-12-");
+});
+
+test("模型返回前切换目录，旧日报任务不会重建原目录或覆盖新报告", async () => {
+  const vault = fakeVault(new Map([["Journal/2026-12-06.md", diary],["新/工作日志/2026-12-06.md","手写"]]));
+  const plugin = fakePlugin(vault);
+  const result=await updateDailyWorklog(plugin,{now:new Date(2026,11,6,18).getTime(),runModel:async()=>{
+    plugin.settings.dataDir="新";
+    return "过期结果";
+  }});
+  assert.equal(result,null);
+  assert(!vault.files.has("Agent Deck/工作日志/2026-12-06.md"));
+  assert.equal(vault.files.get("新/工作日志/2026-12-06.md"),"手写");
 });

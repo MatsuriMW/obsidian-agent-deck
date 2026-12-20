@@ -1,3 +1,4 @@
+import { resolveDataPaths } from "../../data-paths.js";
 import { isDelegatedSession, journalPath } from "../../constants.js";
 import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "../../analytics.js";
 import { compactStringDigest } from "../../platform.js";
@@ -5,12 +6,13 @@ import { parseAuditSummary } from "../../security-audit.js";
 import { resolveSessionDisplayTitle } from "../../session-title-core.js";
 
 export class DashboardData {
-  constructor(plugin) { this.plugin = plugin; this.cache = new Map(); this._trackedPaths = new Set(["Agent Deck/安全审计.md"]); }
+  constructor(plugin) { this.plugin = plugin; this.cache = new Map(); this._trackedPaths = new Set([resolveDataPaths(plugin.settings).audit]); }
 
   isTrackedPath(p) { return Boolean(p && this._trackedPaths.has(p)); }
 
   async load() {
     const p = this.plugin, vault = p.app.vault, metadata = p.app.metadataCache;
+    const data = resolveDataPaths(p.settings);
     const paths = new Set(), pathDay = new Map();
     for (const day of Object.keys(p.store.days)) {
       const jp = journalPath(p.app, p.settings, day);
@@ -19,7 +21,7 @@ export class DashboardData {
     }
     for (const binding of Object.values(p.settings.taskBindings || {})) if (binding.path) paths.add(binding.path);
     for (const job of Object.values(p.jobs || {})) if (job.path) paths.add(job.path);
-    if (p.settings.doneArchivePath) paths.add(p.settings.doneArchivePath);
+    if (p.settings.doneArchivePath) paths.add(data.doneArchive);
     const sources = new Map();
     let unreadable = 0;
     // Yield between small batches: opening the dashboard must not freeze editors.
@@ -49,7 +51,7 @@ export class DashboardData {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     for (const path of this.cache.keys()) if (!paths.has(path)) this.cache.delete(path);
-    const pages = vault.getMarkdownFiles().filter(f => !paths.has(f.path) && !f.path.startsWith("Agent Deck/Conversations/") && !/^\d{4}[-_/]\d{2}[-_/]\d{2}$/.test(f.basename)).map(file => {
+    const pages = vault.getMarkdownFiles().filter(f => !paths.has(f.path) && !f.path.startsWith(data.conversationsDir + "/") && !/^\d{4}[-_/]\d{2}[-_/]\d{2}$/.test(f.basename)).map(file => {
       const aliases = metadata.getFileCache(file)?.frontmatter?.aliases;
       return { path: file.path, name: file.basename, aliases: typeof aliases === "string" ? [aliases] : Array.isArray(aliases) ? aliases.filter(a => typeof a === "string") : [] };
     });
@@ -78,11 +80,11 @@ export class DashboardData {
       }
     }
     let securityAudit = null;
-    const auditFile = vault.getAbstractFileByPath?.("Agent Deck/安全审计.md");
+    const auditFile = vault.getAbstractFileByPath?.(data.audit);
     if (auditFile) {
       try { securityAudit = parseAuditSummary(await vault.cachedRead(auditFile)); } catch { /* unreadable */ }
     }
-    this._trackedPaths = new Set([...paths, "Agent Deck/安全审计.md"]);
+    this._trackedPaths = new Set([...paths, data.audit]);
     const signature = compactStringDigest(JSON.stringify([rows, pages, p.settings.dashboardProjects]));
     if (this.signature !== signature) {
       this.resolved = resolveProjects(rows, pages, p.settings.dashboardProjects || {});

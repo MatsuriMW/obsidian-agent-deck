@@ -99,7 +99,7 @@ export class Delegator {
   memoryToolHint(opts) { return buildMemoryToolHint(this, opts); }
   enrichPrompt(resolved, skillRaw = "", opts = {}) { return enrichDelegationPrompt(this, resolved, skillRaw, opts); }
   async readLinkedDraft({ lines, block }) {
-    const p = findDraftLink(lines, block);
+    const p = findDraftLink(lines, block, this.settings, resolveKernelContext(this.plugin).host.app?.vault);
     return p ? await this.readDraft(p, null, { consume: false }) : null;
   }
   async enrichDispatchDraft(resolved, draft) {
@@ -108,7 +108,7 @@ export class Delegator {
     return this.enrichPrompt(resolved, draft.raw, { useRawPrompt: true });
   }
   async archiveDispatchDraft(resolved, draft) {
-    const sent = await this.readDraft(draft.path.replace(/\.md$/i, ""), resolved, { expectedRaw: draft.raw, sentBody: resolved.prompt });
+    const sent = await this.readDraft(draft.path, resolved, { expectedRaw: draft.raw, sentBody: resolved.prompt });
     if (!sent) throw new Error(t("派发草稿已变化，请重新确认后发送"));
     return sent;
   }

@@ -375,9 +375,9 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
     destination ||= cli && hasAgentCapability(agent, "terminalHandoff") ? "terminal" : defaultDestination(plugin, agent);
     if (!confirmed) {
       const mode = permission || defaultWorkMode(agent, resolveKernelContext(plugin).host.settings);
-      const draftLink = findDraftLink(target.lines, target.block);
+      const draftLink = findDraftLink(target.lines, target.block, resolveKernelContext(plugin).host.settings, resolveKernelContext(plugin).host.app.vault);
       const draft = draftLink && resolveKernelContext(plugin).delegation.delegator?.readDraft ? await resolveKernelContext(plugin).delegation.delegator.readDraft(draftLink, null, { consume: false }) : null;
-      const blockHandoff = parseTaskHandoff(target.block?.text || "");
+      const blockHandoff = parseTaskHandoff(target.block?.text || "", resolveKernelContext(plugin).host.settings?.dataDir);
       const handoffCwd = blockHandoff.cwd && folderExists(blockHandoff.cwd) ? blockHandoff.cwd : "";
       const initCwd = preferredCwd || handoffCwd || (draft?.cwd && folderExists(draft?.cwd) ? draft.cwd : "");
       const projectState = resolveTaskProjectState(plugin, item.path, target.lines, target.block, { preferredCwd: initCwd });

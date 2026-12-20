@@ -1,13 +1,14 @@
 // Agent Deck — shared confirmation/archive modals and dialog barrel re-exports.
 
+import { resolveDataPaths } from "../../data-paths.js";
 import { Menu, Modal } from "obsidian";
 import { ConfirmDialogModal } from "./confirm-dialog.js";
 export { ConfirmDialogModal };
-import { DEFAULTS, dayKeyToday, resolveRecordRules } from "../../constants.js";
+import { dayKeyToday, resolveRecordRules } from "../../constants.js";
 import { setLucide } from "../icons.js";
 import { archivePath } from "../../journal-archive.js";
 import {
-  WORKLOG_DIR,
+  worklogDir,
   isoWeekInfo,
   listJournalDays,
   updateWorklog,
@@ -65,7 +66,7 @@ class DailyWorklogModal extends Modal {
     const { contentEl, modalEl } = this;
     modalEl.addClass("ad-send-modal");
     contentEl.addClass("ad-modal", "ad-send");
-    renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("保存到 {dir}（按当前日记格式命名）", { dir: WORKLOG_DIR }) });
+    renderModalHead(contentEl, { title: t("工作日志"), subtitle: t("保存到 {dir}（按当前日记格式命名）", { dir: worklogDir(host.settings) }) });
 
     const today = dayKeyToday(host.settings);
     const todayIso = today.replace(/_/g, "-");
@@ -309,7 +310,7 @@ export class ArchiveTargetModal extends Modal {
     this.file = file;
     this.base = base;
     this.plan = plan;
-    this.path = resolveKernelContext(plugin).host.settings.doneArchivePath || DEFAULTS.doneArchivePath;
+    this.path = resolveDataPaths(resolveKernelContext(plugin).host.settings).doneArchive;
   }
 
   onOpen() {
@@ -328,7 +329,7 @@ export class ArchiveTargetModal extends Modal {
 
     const field = contentEl.createDiv({ cls: "ad-field" });
     field.createDiv({ cls: "ad-field__label", text: t("归档到哪个文件") });
-    const input = field.createEl("input", { cls: "ad-input ad-input--wide", attr: { type: "text", spellcheck: "false", placeholder: DEFAULTS.doneArchivePath } });
+    const input = field.createEl("input", { cls: "ad-input ad-input--wide", attr: { type: "text", spellcheck: "false", placeholder: resolveDataPaths({ dataDir: this.plugin.settings.dataDir }).doneArchive } });
     input.value = this.path;
     const error = field.createDiv({ cls: "ad-hint" });
 

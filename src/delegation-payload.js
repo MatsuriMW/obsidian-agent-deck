@@ -1,4 +1,6 @@
 // Delegation block parsing, draft reading/consuming, prompt context enrichment, and payload snapshots.
+import { vaultEntry, vaultIgnoresCase } from "./host-bridge.js";
+import { isDraftPath, resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -139,15 +141,19 @@ export function linkLine(indent, agent, name, sid) {
   return J.linkLine(indent, agent, String(name || "").slice(0, 48), sid);
 }
 
-export function findDraftLink(lines = [], block = null) {
+export function findDraftLink(lines = [], block = null, settings, vault) {
   if (!block) return "";
   const end = Number.isInteger(block.end) ? block.end : block.start;
   let found = "";
   for (let i = block.start; i <= end && i < lines.length; i++) {
     const line = lines[i] || "";
     if (/^\s*(?:[-*+]|\d+[.)])\s+📄/.test(line)) continue;
-    const m = /\[\[([^\]|]*Agent Deck\/派发\/[^\]|]+?)(?:\|[^\]]*)?\]\]/.exec(line);
-    if (m) found = m[1].replace(/\.md$/, "");
+    for (const [, target] of line.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
+      if (isDraftPath(target, settings, vaultIgnoresCase(vault))) {
+        found = target.replace(/\.md$/, "");
+        break;
+      }
+    }
   }
   return found;
 }
@@ -312,7 +318,7 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
       const skillBase = name.replace(/^技能\//, "").replace(/\.md$/i, "");
       if (!name || name.startsWith("技能/") || skillNames.has(skillBase)) continue;
       const dest = resolveKernelContext(delegator.plugin).host.app.metadataCache?.getFirstLinkpathDest?.(name, resolved.file?.path || "");
-      if (!dest || dest.extension !== "md" || dest.path === resolved.file?.path || dest.path.startsWith("Agent Deck/派发/")) continue;
+      if (!dest || dest.extension !== "md" || dest.path === resolved.file?.path || isDraftPath(dest.path, delegator.settings, vaultIgnoresCase(resolveKernelContext(delegator.plugin).host.app.vault))) continue;
       if (privatePaths.has(dest.path) || isPathExcluded(dest.path, excludedDirs) || isMemoryLinkPath(delegator.plugin, dest.path)) continue;
       if (resolveKernelContext(delegator.plugin).host?.readNote) {
         try {
@@ -342,7 +348,7 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
     const memoryHint = await delegator.memoryToolHint({ projectName: hintProject, repoRuleFiles, hasEntryMap });
     const replyText = replyPromptText(parseThread(resolved.lines, resolved.block));
     const skillLine = await delegator.skillCardPreview(resolved, skillRaw);
-    const parsedHandoff = parseTaskHandoff(resolved.block?.text || "");
+    const parsedHandoff = parseTaskHandoff(resolved.block?.text || "", delegator.settings?.dataDir);
     const effectiveCwd = resolved.cwd || dispatchTarget.folder || "";
     const answerRefs = (parsedHandoff.answers || []).map((rel) => {
       const clean = rel.toLowerCase().endsWith(".md") ? rel : `${rel}.md`;
@@ -412,11 +418,12 @@ export async function enrichDelegationPrompt(delegator, resolved, skillRaw = "",
 
 export async function readDelegationDraft(delegator, draftPath, resolved, { consume = true, expectedRaw = null, sentBody = null } = {}) {
   try {
-    const relPath = `${draftPath}.md`;
-    const bare = draftPath.replace(/\.md$/, "");
-    const file = resolveKernelContext(delegator.plugin).host.app.vault.getAbstractFileByPath(relPath);
-    if (!file) return null;
     const vault = resolveKernelContext(delegator.plugin).host.app.vault;
+    const name = draftPath.replace(/\\/g, "/");
+    const file = vaultEntry(vault, /\.md$/i.test(name) ? name : name + ".md");
+    if (!file) return null;
+    const relPath = file.path;
+    const bare = relPath.replace(/\.md$/i, "");
     const raw = await vault.read(file);
     if (expectedRaw !== null && raw !== expectedRaw) return null;
     const fields = draftFieldsOf(raw);
@@ -457,7 +464,9 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
         let changed = false;
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          if (!line.includes(`[[${relPath}`) && !line.includes(`[[${bare}|`) && !line.includes(`[[${bare}]]`)) continue;
+          const key = p => vaultIgnoresCase(vault) ? p.toLowerCase() : p;
+          if (![...line.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].some(([, target]) =>
+            key(target.replace(/\\/g, "/").replace(/\.md$/i, "")) === key(bare))) continue;
           const indent = (/^[ \t]*/.exec(line) || [""])[0];
           const updated = `${indent}- 📄 [[${relPath}|${t("已派发载荷")}]]`;
           if (updated !== line) { lines[i] = updated; changed = true; }
@@ -485,7 +494,7 @@ export async function writeDelegationPayload(delegator, resolved, agent, { draft
     const pad = (n) => String(n).padStart(2, "0");
     const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const dir = "Agent Deck/派发";
+    const dir = resolveDataPaths(resolveKernelContext(delegator.plugin).host.settings).draftsDir;
     const anchor = resolved.block ? J.blockIdOf(resolved.lines[resolved.block.start]) : "";
     const relPath = `${dir}/${delegator.payloadName({ date, time, name: resolved.name, anchor })}`;
     const bare = relPath.replace(/\.md$/, "");

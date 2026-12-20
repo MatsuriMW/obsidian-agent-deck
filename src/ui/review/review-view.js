@@ -1,3 +1,4 @@
+import { resolveDataPaths } from "../../data-paths.js";
 import { ItemView, FuzzySuggestModal } from "obsidian";
 import { AGENTS, dayKeyToday, fmtMin, fmtTok, unionSegs } from "../../constants.js";
 import { aggregateDashboard, calendarDays, formatDashboardSummaryMarkdown, heatLevel, shiftDay, isoDay } from "../../analytics.js";
@@ -915,7 +916,7 @@ export class DashboardView extends ItemView {
       const b30 = this.button(actions, t("30 天回放"), () => runReplay(30));
     }
     if (audit) {
-      this.button(actions, t("打开审计报告"), () => this.app?.workspace?.openLinkText?.("Agent Deck/安全审计.md", "", true));
+      this.button(actions, t("打开审计报告"), () => this.app?.workspace?.openLinkText?.(resolveDataPaths(this.plugin.settings).audit, "", true));
       const stats = body.createDiv({ cls: "ad-review__stats" });
       for (const [label, value] of [
         [t("最近回放"), audit.generatedAt || t("{n} 天", { n: audit.days })],

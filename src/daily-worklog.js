@@ -1,3 +1,4 @@
+import { resolveDataPaths } from "./data-paths.js";
 import { dayKey, dayKeyToday, detectJournalFormat, formatDate, fmtClock, journalPath, pad } from "./constants.js";
 import { resolveCliModel } from "./delegation-runners.js";
 import { isVaultFile, readObsidianTasksStatuses } from "./host-bridge.js";
@@ -13,7 +14,7 @@ import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "./spiral-compat.js";
 
-export const WORKLOG_DIR = "Agent Deck/工作日志";
+export const worklogDir = settings => resolveDataPaths(settings).worklogDir;
 export const WORKLOG_KINDS = ["daily", "weekly", "monthly"];
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const CLOCK_PREFIX = /^(?:[ABC][ \t]+)?(\d{1,2}):([0-5]\d)(?:\s*[-–—~～]\s*(\d{1,2}):([0-5]\d))?\s+/;
@@ -406,12 +407,14 @@ async function generateWorklog(plugin, range, path, runModel) {
   }
 
   const article = rows.length ? await writeArticle(plugin, rows, provider, cfg, runModel, kind) : emptyBodyFor(kind);
-  if (host._unloaded) return null;
+  const stale = () => host._unloaded || host.settings.dataMigration || path !== worklogDir(host.settings) + "/" + label + ".md";
+  if (stale()) return null;
   const links = sources.map(({ source }) => `[[${source.replace(/\.md$/, "")}]]`).join(" · ");
   const head = `---\ngenerated_by: agent-deck\n---\n\n${headingFor(kind, label)}\n\n${links}\n\n`;
-  const apply = (current) => isPrivateFrontmatter(current) ? current : composeWorklog(current, head, article);
+  const apply = (current) => stale() || isPrivateFrontmatter(current) ? current : composeWorklog(current, head, article);
   if (!isVaultFile(vault.getAbstractFileByPath(path))) {
-    await ensureVaultFolder(host.app, WORKLOG_DIR);
+    await ensureVaultFolder(host.app, path.slice(0, path.lastIndexOf("/")));
+    if (stale()) return null;
     if (!vault.getAbstractFileByPath(path)) {
       try { return await vault.create(path, apply(head)); }
       catch (error) { if (!isVaultFile(vault.getAbstractFileByPath(path))) throw error; }
@@ -424,8 +427,8 @@ async function generateWorklog(plugin, range, path, runModel) {
 export function updateWorklog(plugin, { kind = "daily", now = Date.now(), day = "", month = "", runModel = runJournalModel } = {}) {
   const { host, tracking } = resolveKernelContext(plugin);
   const range = resolveWorklogRange(host.app, withEffectiveDayCutoff(host.app, host.settings, tracking?._standaloneDayCutoff), { kind, now, day, month });
-  const path = `${WORKLOG_DIR}/${range.label}.md`;
-  const lockKey = `${range.kind}:${range.label}`;
+  const path = `${worklogDir(host.settings)}/${range.label}.md`;
+  const lockKey = `${range.kind}:${path}`;
   let pending = running.get(plugin);
   if (!pending) running.set(plugin, pending = new Map());
   if (!pending.has(lockKey)) {

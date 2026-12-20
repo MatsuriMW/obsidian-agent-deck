@@ -897,3 +897,17 @@ test("linked folder jobs enter the board before backlink pruning, independent of
   assert.deepEqual(taskIds(await f.index.snapshot("Alpha")), []);
   assert.deepEqual(f.writes, []);
 });
+
+test("项目快照仅按批次解析生成目录，变更设置后立即生效", async () => {
+  const f=fixture({"A/Answers/任务.md":"- TODO [[Alpha]] A ^alpha-task", "B/Answers/任务.md":"- TODO [[Alpha]] B ^beta-task"});
+  for(let i=0;i<500;i++) f.put("Notes/"+i+".md","日常笔记");
+  let reads=0, root="A";
+  Object.defineProperty(f.plugin.settings,"dataDir",{get(){reads++;return root}});
+  for(const dir of ["A","B"]) {
+    root=dir;reads=0;
+    await f.index.snapshot("Alpha");
+    assert(reads<25,"目录读取次数 "+reads);
+    assert(!f.index.accepts(dir+"/Answers/任务.md"));
+    assert(f.index.accepts((dir==="A"?"B":"A")+"/Answers/任务.md"));
+  }
+});

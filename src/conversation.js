@@ -1,4 +1,5 @@
-import { updateNote, serializeNote } from "./note-updates.js";
+import { resolveDataPaths } from "./data-paths.js";
+import { ensureVaultFolder, updateNote, serializeNote } from "./note-updates.js";
 // Read conversation text on demand; usage summaries intentionally truncate prompts.
 import fs from "fs";
 import { AGENTS } from "./constants.js";
@@ -229,7 +230,7 @@ export function conversationPath(session, messages = [], titleOpts = {}) {
   const sid = String(session?.sid || session?.sessionId || "unknown");
   const agent = String(session?.agent || "unknown").replace(/[^a-zA-Z0-9_-]/g, "_");
   const hash = createHash("sha256").update(`${agent}:${sid}`).digest("hex").slice(0, 8);
-  return `Agent Deck/Conversations/${safeTitle}-${agent}-${hash}.md`;
+  return `${resolveDataPaths(titleOpts.settings).conversationsDir}/${safeTitle}-${agent}-${hash}.md`;
 }
 
 export async function archiveConversation(plugin, session, { messages: suppliedMessages } = {}) {
@@ -238,15 +239,11 @@ export async function archiveConversation(plugin, session, { messages: suppliedM
   if (["starting", "running", "needs-approval"].includes(active?.state)) throw new Error(t("请等当前这一轮结束后再归档"));
   const messages = suppliedMessages || await readConversation(plugin, session);
   if (!messages.length) throw new Error(t("暂未读取到对话正文，请扫描会话后重试"));
-  const titleOpts = { usage: ctx.tracking?.usage || null, autoTitles: ctx.host?.settings?.menuBarAutoTitles || null };
+  const titleOpts = { settings: ctx.host.settings, usage: ctx.tracking?.usage || null, autoTitles: ctx.host?.settings?.menuBarAutoTitles || null };
   const vault = ctx.host.app.vault;
   const title = conversationTitle(session, messages, titleOpts);
   const notePath = conversationPath(session, messages, titleOpts);
-  for (const folder of ["Agent Deck", "Agent Deck/Conversations"]) {
-    await serializeNote(plugin, folder, async () => {
-      if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
-    });
-  }
+  await ensureVaultFolder(ctx.host.app, notePath.slice(0, notePath.lastIndexOf("/")), plugin);
   const body = conversationMarkdown(session, messages, titleOpts);
   const hash = (text) => createHash("sha256").update(normalizeEol(text)).digest("hex");
   const content = `<!-- agent-deck-conversation sha256:${hash(body)} -->\n${body}\n<!-- /agent-deck-conversation -->`;

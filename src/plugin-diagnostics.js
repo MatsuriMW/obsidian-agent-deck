@@ -1,5 +1,6 @@
 // Custom agent registry synchronization, CLI binary health checks, permission guard adapter,
 // redacted diagnostics export, and offline historical security audit runner.
+import { resolveDataPaths } from "./data-paths.js";
 import fs from "fs";
 import path from "path";
 import { AGENTS, STORE_VERSION, MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "./constants.js";
@@ -154,11 +155,15 @@ export async function exportDiagnostics(plugin) {
   const host = resolveKernelContext(plugin).host;
   const payload = JSON.stringify(report, null, 2);
   if (host.isMobile) {
-    const rel = "Agent Deck/diagnostics-latest.json";
+    const rel = resolveDataPaths(host.settings).diagnostics;
     try {
       const adapter = host.app?.vault?.adapter;
       if (!adapter || typeof adapter.write !== "function") throw new Error("vault adapter unavailable");
-      await adapter.mkdir?.("Agent Deck")?.catch?.(() => {});
+      let dir = "";
+      for (const part of resolveDataPaths(host.settings).root.split("/")) {
+        dir = dir ? dir + "/" + part : part;
+        await adapter.mkdir?.(dir)?.catch?.(() => {});
+      }
       await adapter.write(rel, payload + "\n");
       writeClipboard(payload, { app: host.app });
       host.notice(t("已导出脱敏诊断报告：{path}{warn}", { path: rel, warn: "" }), 7000);
@@ -186,7 +191,7 @@ export async function runSecurityAuditReport(plugin, { days = 30, agent = "", ov
     resolveKernelContext(plugin).host.notice(t(MOBILE_COMPANION_MSG));
     return null;
   }
-  const outPath = "Agent Deck/安全审计.md";
+  const outPath = resolveDataPaths(resolveKernelContext(plugin).host.settings).audit;
   let allowlist = Array.isArray(resolveKernelContext(plugin).host.settings.securityAllowlist) ? [...resolveKernelContext(plugin).host.settings.securityAllowlist] : [];
   let effectiveDays = days;
   let effectiveAgent = agent;

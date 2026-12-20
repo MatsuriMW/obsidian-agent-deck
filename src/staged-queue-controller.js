@@ -1,5 +1,7 @@
 // Staged `todo4AI` queue refresh, quick capture, batch dispatch, and ambient toggle controller.
 
+import { vaultIgnoresCase } from "./host-bridge.js";
+import { isDraftPath } from "./data-paths.js";
 import { AGENT_ORDER, dayKeyToday, journalPath } from "./constants.js";
 import { blockAt, paragraphBlock, findLink } from "./delegation-payload.js";
 import { defaultDestination } from "./workflow.js";
@@ -42,7 +44,7 @@ export async function refreshStagedQueue(plugin, { force = false } = {}) {
     }
   }
   const activeFile = resolveKernelContext(plugin).host.app?.workspace?.getActiveFile?.();
-  if (activeFile?.extension === "md" && activeFile.path !== path && !activeFile.path.startsWith("Agent Deck/派发/")) {
+  if (activeFile?.extension === "md" && activeFile.path !== path && !isDraftPath(activeFile.path, resolveKernelContext(plugin).host.settings, vaultIgnoresCase(resolveKernelContext(plugin).host.app.vault))) {
     const label = activeFile.basename || activeFile.path.replace(/\.md$/, "").split("/").pop() || activeFile.path;
     for (const item of await readOne(activeFile)) {
       if (seen.has(item.key)) continue;

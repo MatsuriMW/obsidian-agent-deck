@@ -1,10 +1,11 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
+import { DEFAULT_PATHS, managedDataPaths, resolveDataPaths } from "./data-paths.js";
 import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { readJournalLayout } from "./journal-layout.js";
 import { ensureSidebarProjects, journalFolderResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
-import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
+import { createPathExclusion, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
 import { updateNote } from "./note-updates.js";
 import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol, sanitizeFilename } from "./platform.js";
@@ -44,15 +45,13 @@ import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { t } from "./i18n.js";
 
 // Generated copies are not task owners. Planned tasks and done/ archives remain eligible.
-const GENERATED_DIRS = [
-  "Agent Deck/派发",
-  "Agent Deck/Answers",
-  "Agent Deck/交接",
-  "Agent Deck/工作日志",
-  "Agent Deck/locales",
-  "Agent Deck/记忆",
-  "Agent Deck/共享记忆",
-];
+function generatedDirs(settings) {
+  const current = resolveDataPaths(settings);
+  const defaults = resolveDataPaths({ dataDir: current.root });
+  const dirs = [DEFAULT_PATHS, defaults].flatMap(paths =>
+    managedDataPaths(paths).dirs.filter(dir => dir !== paths.tasksDir && dir !== paths.doneDir));
+  return [...new Set([...dirs, current.memoryDir, current.sharedDir])];
+}
 const STATUS_CHOICES = new Set([
   "TODO", "LATER", "todo4AI", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DONE",
   "CANCELLED", "CANCELED", "FAILED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "ERRORED", "HITLIMIT", "DELEGATED",
@@ -137,11 +136,14 @@ export class ProjectTaskIndex {
     ].filter((folder) => typeof folder === "string" && folder);
   }
 
-  accepts(notePath) {
-    if (!notePath || !/\.md$/i.test(notePath) || notePath.split(/[\\/]/).some((part) => part.startsWith("."))) return false;
-    return !isPathExcluded(notePath, this.settings.delegate?.excludedDirs)
-      && !isPathExcluded(notePath, [...GENERATED_DIRS, ...this.templateFolders()]);
+  pathFilter(dirs = generatedDirs(this.settings), templates = this.templateFolders()) {
+    const excluded = createPathExclusion(this.settings.delegate?.excludedDirs);
+    const generated = createPathExclusion([...dirs, ...templates]);
+    return path => Boolean(path && /\.md$/i.test(path) && !path.split(/[\\/]/).some(part => part.startsWith("."))
+      && !excluded(path) && !generated(path));
   }
+
+  accepts(notePath) { return this.pathFilter()(notePath); }
 
   _collectOpenEditors() {
     const map = new Map();
@@ -204,11 +206,11 @@ export class ProjectTaskIndex {
     };
   }
 
-  projects() {
+  projects(accepts = this.pathFilter()) {
     const metadata = new Map();
     const openEditors = this._collectOpenEditors();
     const noteMetadata = (file) => {
-      if (!file || !this.accepts(file.path)) return null;
+      if (!file || !accepts(file.path)) return null;
       if (metadata.has(file.path)) return metadata.get(file.path);
       let meta = null;
       try {
@@ -228,7 +230,7 @@ export class ProjectTaskIndex {
       const spKey = sidebarProjectKey({ cwd: entry.cwd ?? entry.path ?? "", id: entry.id, name: entry.name });
       const detail = resolveSidebarProjectDetail(spKey, entry, sidebarDetails);
       const boundPath = String(detail?.notePath || "").replace(/\\/g, "/").trim();
-      if (boundPath && this.accepts(boundPath)) {
+      if (boundPath && accepts(boundPath)) {
         const boundFile = this.app?.vault?.getAbstractFileByPath?.(boundPath) || null;
         if (boundFile) {
           const boundMeta = noteMetadata(boundFile);
@@ -364,9 +366,9 @@ export class ProjectTaskIndex {
     return this.ctx.host.readNote ? this.ctx.host.readNote(file.path) : this.app.vault.read(file);
   }
 
-  resolveReference(target, sourcePath) {
+  resolveReference(target, sourcePath, accepts = this.pathFilter()) {
     const dest = this.app?.metadataCache?.getFirstLinkpathDest?.(String(target || "").split("#")[0], sourcePath);
-    return dest?.extension === "md" && this.accepts(dest.path) ? dest.path : "";
+    return dest?.extension === "md" && accepts(dest.path) ? dest.path : "";
   }
 
   _candidateFilesFor(project, allFiles, openEditors, jobs = []) {
@@ -422,6 +424,7 @@ export class ProjectTaskIndex {
       }
     }
 
+    const data = resolveDataPaths(this.settings);
     // 3. Files whose cached frontmatter declares project/cwd metadata or live inside an owned project/log dir
     for (const file of allFiles) {
       const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
@@ -433,7 +436,7 @@ export class ProjectTaskIndex {
         candidates.add(file.path);
         linkedSeeds.add(file.path);
       }
-      if (file.path.startsWith("Agent Deck/done/")) candidates.add(file.path);
+      if (file.path.startsWith(data.doneDir + "/") || file.path === data.doneArchive || file.path.startsWith(DEFAULT_PATHS.doneDir + "/")) candidates.add(file.path);
     }
 
     // Expand 1-hop outgoing links/mirrors from explicitly associated notes (excludes generic recent journals)
@@ -464,7 +467,7 @@ export class ProjectTaskIndex {
   }
 
   async snapshot(projectId, { includeExternalSessions = true } = {}) {
-    let projects = this.projects();
+    let projects = [];
     let revision = this.revision;
     const isAll = projectId === ALL_PROJECTS_ID;
     const makeAllProject = () => ({ id: ALL_PROJECTS_ID, name: t("全部项目"), isAll: true, notePath: "", cwd: "" });
@@ -480,12 +483,15 @@ export class ProjectTaskIndex {
     if (this.disposed) return empty();
     const taskStatuses = await readObsidianTasksStatuses(this.app);
     if (this.disposed || revision !== this.revision) return empty();
-    const fingerprint = JSON.stringify([projects, this.settings.delegate?.excludedDirs, this.templateFolders(), taskStatuses ? [...taskStatuses] : null]);
+    const dirs = generatedDirs(this.settings), templates = this.templateFolders();
+    const accepts = this.pathFilter(dirs, templates);
+    projects = this.projects(accepts);
+    const fingerprint = JSON.stringify([projects, dirs, this.settings.doneArchivePath, this.settings.delegate?.excludedDirs, templates, taskStatuses ? [...taskStatuses] : null]);
     if (fingerprint !== this.fingerprint) { this.invalidate(); this.fingerprint = fingerprint; }
     revision = this.revision;
 
     const openEditors = this._collectOpenEditors();
-    const allFiles = this.app.vault.getMarkdownFiles().filter((file) => this.accepts(file.path));
+    const allFiles = this.app.vault.getMarkdownFiles().filter((file) => accepts(file.path));
     const alive = new Set(allFiles.map((file) => file.path));
     for (const cachedPath of this.cache.keys()) if (!alive.has(cachedPath)) this.cache.delete(cachedPath);
 
@@ -528,7 +534,7 @@ export class ProjectTaskIndex {
           if (isPrivateFrontmatter(raw)) { privatePaths.add(file.path); this.cache.delete(file.path); continue; }
           const resolveProject = (target) => {
             const name = String(target || "").replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].trim();
-            const dest = this.resolveReference(name, file.path);
+            const dest = this.resolveReference(name, file.path, accepts);
             if (dest) return projects.filter((p) => projectOwnsNote(p, dest)).map((p) => p.id);
             // Display names can differ from filenames; ambiguous names never merge projects.
             const matches = projects.filter((p) => p.name.toLowerCase() === name.toLowerCase());
@@ -544,7 +550,7 @@ export class ProjectTaskIndex {
             ...projectForDirectory(meta["project-folder"] || meta.cwd, projects),
             ...dirOwners,
           ]);
-          const parsed = parseProjectTaskSource(raw, { sourcePath: file.path, defaultProjects: defaults, resolveProject, resolveReference: (target) => this.resolveReference(target, file.path), taskStatuses });
+          const parsed = parseProjectTaskSource(raw, { sourcePath: file.path, defaultProjects: defaults, resolveProject, resolveReference: (target) => this.resolveReference(target, file.path, accepts), taskStatuses });
           entry = { stamp, editing, parsed };
           this.cache.set(file.path, entry);
         }

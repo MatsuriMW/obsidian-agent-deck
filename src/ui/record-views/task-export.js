@@ -1,3 +1,4 @@
+import { resolveDataPaths } from "../../data-paths.js";
 import fs from "fs";
 import fsp from "fs/promises";
 import os from "os";
@@ -748,9 +749,10 @@ async function exportTaskToTextFile(plugin, path, line, { ext, filterName, dialo
     const effectiveView = resolveExportView(extracted, viewMode);
     const content = await buildContent(extracted, path, { viewMode: effectiveView });
     const suffix = ext.startsWith(".") ? ext : `.${ext}`;
-    let outPath = `Agent Deck/Exports/${extracted.suggestedName}${suffix}`;
-    if (outPath === path) outPath = `Agent Deck/Exports/${extracted.suggestedName}-export${suffix}`;
-    await ensureVaultFolder(host.app, "Agent Deck/Exports");
+    const dir = resolveDataPaths(host.settings).exportsDir;
+    let outPath = `${dir}/${extracted.suggestedName}${suffix}`;
+    if (outPath === path) outPath = `${dir}/${extracted.suggestedName}-export${suffix}`;
+    await ensureVaultFolder(host.app, dir);
     const vault = host.app.vault;
     const existing = vault.getAbstractFileByPath(outPath);
     if (existing) await vault.modify(existing, content);
