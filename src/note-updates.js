@@ -98,35 +98,37 @@ export async function ensureVaultFolder(app, folderPath, plugin = null, created 
   }
 }
 
+export async function applyNoteUpdate(plugin, path, transform) {
+  // Let Chinese/Japanese IME composition finish before touching the editor.
+  while (!resolveKernelContext(plugin).host._unloaded && resolveKernelContext(plugin).host.viewForPath?.(path)?.editor.cm?.composing) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (resolveKernelContext(plugin).host._unloaded) return;
+  // 笔记已经不在库里（被删/改名）时不要动残留的编辑器：写进一个没有文件的编辑器，
+  // 结果是内容跑到别的笔记上（2026-11-18 真机踩过，覆盖掉了一篇交接卡）。
+  const known = typeof resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath === "function" ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path) : undefined;
+  if (known === null) return;
+  const view = resolveKernelContext(plugin).host.viewForPath?.(path);
+  if (view && (!view.getMode || view.getMode() === "source")) {
+    const before = view.editor.getValue();
+    const next = transform(before);
+    const change = J.diffLines(before, next);
+    if (change) view.editor.transaction({ changes: [change] });
+    return;
+  }
+  const file = resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath(path);
+  if (file && resolveKernelContext(plugin).host.app.vault.process) {
+    await resolveKernelContext(plugin).host.app.vault.process(file, (raw) => transformPreservingEol(raw, transform));
+    return;
+  }
+  const before = resolveKernelContext(plugin).host.readNote ? await resolveKernelContext(plugin).host.readNote(path) : await resolveKernelContext(plugin).host.app.vault.read(file);
+  const next = transformPreservingEol(before, transform);
+  if (next !== before) {
+    if (resolveKernelContext(plugin).host.writeNote) await resolveKernelContext(plugin).host.writeNote(path, next);
+    else await resolveKernelContext(plugin).host.app.vault.modify(file, next);
+  }
+}
+
 export function updateNote(plugin, path, transform) {
-  return serializeNote(plugin, path, async () => {
-    // Let Chinese/Japanese IME composition finish before touching the editor.
-    while (!resolveKernelContext(plugin).host._unloaded && resolveKernelContext(plugin).host.viewForPath?.(path)?.editor.cm?.composing) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    if (resolveKernelContext(plugin).host._unloaded) return;
-    // 笔记已经不在库里（被删/改名）时不要动残留的编辑器：写进一个没有文件的编辑器，
-    // 结果是内容跑到别的笔记上（2026-11-18 真机踩过，覆盖掉了一篇交接卡）。
-    const known = typeof resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath === "function" ? resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(path) : undefined;
-    if (known === null) return;
-    const view = resolveKernelContext(plugin).host.viewForPath?.(path);
-    if (view && (!view.getMode || view.getMode() === "source")) {
-      const before = view.editor.getValue();
-      const next = transform(before);
-      const change = J.diffLines(before, next);
-      if (change) view.editor.transaction({ changes: [change] });
-      return;
-    }
-    const file = resolveKernelContext(plugin).host.app?.vault?.getAbstractFileByPath(path);
-    if (file && resolveKernelContext(plugin).host.app.vault.process) {
-      await resolveKernelContext(plugin).host.app.vault.process(file, (raw) => transformPreservingEol(raw, transform));
-      return;
-    }
-    const before = resolveKernelContext(plugin).host.readNote ? await resolveKernelContext(plugin).host.readNote(path) : await resolveKernelContext(plugin).host.app.vault.read(file);
-    const next = transformPreservingEol(before, transform);
-    if (next !== before) {
-      if (resolveKernelContext(plugin).host.writeNote) await resolveKernelContext(plugin).host.writeNote(path, next);
-      else await resolveKernelContext(plugin).host.app.vault.modify(file, next);
-    }
-  });
+  return serializeNote(plugin, path, () => applyNoteUpdate(plugin, path, transform));
 }

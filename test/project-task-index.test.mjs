@@ -911,3 +911,171 @@ test("项目快照仅按批次解析生成目录，变更设置后立即生效",
     assert(f.index.accepts((dir==="A"?"B":"A")+"/Answers/任务.md"));
   }
 });
+
+test("同一笔记和会话在关联、改名、重连、解绑后同步更新侧栏、看板和日记，派发仍用选定目录", async () => {
+  const { buildVisibleProjectRows, buildProjectGroups } = await import("../src/session-groups.js");
+  const { buildJournalOrdering } = await import("../src/journal-ordering.js");
+  const { planJournal, renderJournal } = await import("../src/organize-journal.js");
+  const { resolveDispatchFolder, rememberProjectFolder } = await import("../src/project-folders.js");
+  const primary = workRoot + "/primary", source = workRoot + "/secondary";
+  const daily = "Daily/2026-12-10.md";
+  const sessions = [primary + "/src", source].map((cwd, i) => ({
+    sid: (i + 1) + "1111111-2222-4333-8444-555555555555", agent: "codex", state: "run", cwd,
+  }));
+  const note = sessions.map((s, i) => `- DOING 🤖 **任务 ${i}** ^ad-task${i}\n  - 🔗 [Codex](codex://threads/${s.sid})`).join("\n");
+  const f = fixture({ [daily]: note }, { projectFolders: { Alpha: primary } });
+  const { settings, usage } = f.plugin;
+  usage.meta = new Map(sessions.map(s => [s.sid, s]));
+  usage.liveSessions = f.plugin.liveSessions = () => sessions;
+  settings.journalGroupByProject = true;
+  const link = { source, name: "Alpha", path: primary };
+  settings.ui = { sidebarProjects: { journalLinks: [link] } };
+  const check = async (name, linked) => {
+    const names = linked ? [name] : [name, "secondary"];
+    const { rows } = buildVisibleProjectRows(sessions, [], { settings });
+    assert.deepEqual(rows.map(r => r.folder.name).sort(), names, "侧栏项目");
+    assert.deepEqual(buildProjectGroups(sessions, { settings }).map(g => g.name).sort(), names, "侧栏现在");
+    assert.equal(rows.find(r => r.folder.cwd === primary).folder.sessions.find(s => s.sid === sessions[0].sid).cwd, primary + "/src");
+    assert.deepEqual(taskIds(await f.index.snapshot(name)), linked ? ["ad-task0", "ad-task1"] : ["ad-task0"], "主看板");
+    if (!linked) assert.deepEqual(taskIds(await f.index.snapshot("secondary")), ["ad-task1"], "解绑目录看板");
+    const ordering = buildJournalOrdering({ settings, meta: usage.meta, filePath: daily });
+    const out = renderJournal(planJournal(note, { ordering }));
+    assert.deepEqual([...out.matchAll(/^### (.+) <!-- ad-journal-project -->/gm)].map(m => m[1]).sort(), names, "日记分组");
+    assert.equal(resolveDispatchFolder({ settings, explicitCwd: source, blockText: `[[${name}]]` }).folder, source);
+    assert.equal(resolveDispatchFolder({ settings, agentCwd: source }).folder, source);
+  };
+  await check("Alpha", true);
+  rememberProjectFolder(settings, "Renamed", primary);
+  await check("Renamed", false);
+  link.name = "Renamed";
+  await check("Renamed", true);
+  settings.ui.sidebarProjects.journalLinks = [];
+  await check("Renamed", false);
+  assert.deepEqual(sessions.map(s => s.cwd), [primary + "/src", source]);
+  assert.deepEqual(f.writes, []);
+  f.index.dispose();
+});
+
+for (const source of ["客户端", "固定"]) {
+  test(`登记目录下的${source}子项目按最长目录匹配，侧栏、看板和日记归属一致`, async () => {
+    const { buildVisibleProjectRows, buildProjectGroups } = await import("../src/session-groups.js");
+    const { AutoLog } = await loadPluginBundle('export { AutoLog } from "./src/autolog.js";');
+    const root = workRoot + "/alpha", child = root + "/Child";
+    const folder = { cwd: child, name: "Child" };
+    const clients = source === "客户端" ? [folder] : [];
+    const details = source === "固定" ? { ["path:" + child]: { pinned: true, folder } } : {};
+    const sid = "11111111-2222-4333-8444-555555555555", daily = "Daily/2026-12-10.md";
+    const note = `- DOING 🤖 **任务** ^ad-child\n  - 🔗 [Codex](codex://threads/${sid})`;
+    const f = fixture({ [daily]: note }, { projectFolders: { Alpha: root } });
+    const { settings, usage } = f.plugin;
+    settings.journalGroupByProject = true;
+    settings.ui = { sidebarProjects: { details } };
+    const sessions = [sid, "external"].map(id => ({ sid: id, agent: "codex", cwd: child + "/src", state: "run", lastAt: Date.now() }));
+    usage.meta = new Map(sessions.map(s => [s.sid, s]));
+    usage.liveSessions = f.plugin.liveSessions = () => sessions;
+    usage.clientProjectFolders = () => clients;
+    const options = { settings, clientProjects: clients };
+    const { rows } = buildVisibleProjectRows(sessions, [], options);
+    assert.equal(rows.find(r => r.folder.sessions.length).folder.cwd, child);
+    const childId = f.index.projects().find(p => p.cwd === child).id;
+    const board = await f.index.snapshot(childId, { includeExternalSessions: true });
+    assert.deepEqual(taskIds(board), ["ad-child"]);
+    assert.equal(board.externalSessions.length, 1);
+    const parent = await f.index.snapshot("Alpha", { includeExternalSessions: true });
+    assert.deepEqual([parent.tasks.length, parent.externalSessions.length], [0, 0]);
+    assert.deepEqual(buildProjectGroups(sessions, options)[0].cwds, [child]);
+    const auto = new AutoLog(f.plugin);
+    const order = auto.buildOrdering(daily);
+    assert.equal(order.sessions.get(sid).project, "Child");
+    assert.equal(auto.projectOf(sessions[0]), "Child");
+    assert.equal(order.projectFromLink("Alpha"), "Alpha");
+    f.index.dispose();
+  });
+}
+
+test("同名本地目录和同路径远端会话不能进入登记项目看板", async () => {
+  const primary = workRoot + "/primary";
+  const f = fixture({}, { projectFolders: { Alpha: primary } });
+  const sessions = [
+    { sid: "local", cwd: workRoot + "/other/Alpha", agent: "codex", state: "run" },
+    { sid: "remote", cwd: primary, remoteHost: "server", agent: "codex", state: "run" },
+  ];
+  f.plugin.usage.liveSessions = f.plugin.liveSessions = () => sessions;
+  const projects = f.index.projects();
+  assert.equal(new Set(projects.map(p => p.id)).size, 2);
+  assert.equal(projects.find(p => p.id === "Alpha").cwd, primary);
+  assert.deepEqual((await f.index.snapshot("Alpha", { includeExternalSessions: true })).externalSessions, []);
+  f.index.dispose();
+});
+
+test("setPriority / setEstimate / editTitle / addSubtask 保持换行与定位，并拦截私密和冲突任务", async () => {
+  const initial = [
+    "---",
+    "type: project",
+    'project-name: "Alpha"',
+    "---",
+    "- TODO 初始标题 ^ad-edit1",
+    "- TODO 兄弟任务",
+    "",
+  ].join("\r\n");
+  const f = fixture({ "Projects/Alpha.md": initial });
+  try {
+    let snap = await f.index.snapshot("Alpha");
+    let task = snap.tasks.find((item) => item.blockId === "ad-edit1");
+    assert.ok(task);
+
+    assert.equal(await f.index.setPriority(task, "A"), true);
+    assert.ok(f.files.get("Projects/Alpha.md").text.includes("\r\n"));
+    snap = await f.index.snapshot("Alpha");
+    task = snap.tasks.find((item) => item.blockId === "ad-edit1");
+    assert.equal(task.priority, "A");
+
+    assert.equal(await f.index.setEstimate(task, 30), true);
+    assert.ok(f.files.get("Projects/Alpha.md").text.includes("30m"));
+    snap = await f.index.snapshot("Alpha");
+    task = snap.tasks.find((item) => item.blockId === "ad-edit1");
+    assert.equal(task.estimateMinutes, 30);
+
+    assert.equal(await f.index.editTitle(task, "改后标题"), true);
+    let text = f.files.get("Projects/Alpha.md").text;
+    assert.ok(text.includes("改后标题"));
+    assert.ok(text.includes("\r\n- TODO 兄弟任务\r\n"));
+    snap = await f.index.snapshot("Alpha");
+    task = snap.tasks.find((item) => item.blockId === "ad-edit1");
+
+    assert.equal(await f.index.addSubtask(task, "子步骤"), true);
+    text = f.files.get("Projects/Alpha.md").text;
+    const lines = text.split("\r\n");
+    const idx = lines.findIndex((l) => l.includes("^ad-edit1"));
+    assert.ok(idx >= 0);
+    assert.equal(lines[idx + 1], "\t- TODO 子步骤");
+    assert.ok(lines.includes("- TODO 兄弟任务"));
+    assert.equal(text.replace(/\r\n/g, "").includes("\n"), false, "CRLF preserved");
+
+    const beforeConflict = text;
+    assert.equal(await f.index.setPriority({ ...task, conflict: true }, "B"), false);
+    assert.equal(f.files.get("Projects/Alpha.md").text, beforeConflict);
+
+    snap = await f.index.snapshot("Alpha");
+    task = snap.tasks.find((item) => item.blockId === "ad-edit1");
+    const sibling = snap.tasks.find((item) => item.title.includes("兄弟任务"));
+    assert.ok(sibling);
+    const concurrent = await Promise.all([
+      f.index.setPriority(task, "B"),
+      f.index.setEstimate(sibling, 15),
+    ]);
+    assert.deepEqual(concurrent, [true, true]);
+    text = f.files.get("Projects/Alpha.md").text;
+    const updatedLines = text.split("\r\n");
+    assert.ok(updatedLines.find((l) => l.includes("^ad-edit1"))?.includes("[#B]"));
+    assert.ok(updatedLines.find((l) => l.includes("兄弟任务"))?.includes("~15m"));
+
+    const privateText = text.replace('project-name: "Alpha"', 'project-name: "Alpha"\r\nprivate: true');
+    f.files.get("Projects/Alpha.md").text = privateText;
+    await assert.rejects(() => f.index.setPriority(task, "B"));
+    await assert.rejects(() => f.index.addSubtask(task, "不应写入"));
+    assert.equal(f.files.get("Projects/Alpha.md").text, privateText);
+  } finally {
+    f.index.dispose();
+  }
+});

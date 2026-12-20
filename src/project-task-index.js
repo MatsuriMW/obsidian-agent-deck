@@ -1,16 +1,14 @@
 // On-demand, in-memory projection of project tasks. Markdown remains the source of truth.
 import { DEFAULT_PATHS, managedDataPaths, resolveDataPaths } from "./data-paths.js";
-import { dayKeyToday, isDelegatedSession, journalPath } from "./constants.js";
+import { isDelegatedSession } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
-import { readJournalLayout } from "./journal-layout.js";
-import { ensureSidebarProjects, journalFolderResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
+import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
 import { createPathExclusion, isPrivateFrontmatter } from "./memory-query-core.js";
 import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
-import { updateNote } from "./note-updates.js";
-import { detectEol, normalizeEol, normalizeProjectFolder, pathKey, restoreEol, sanitizeFilename } from "./platform.js";
+import { normalizeProjectFolder, pathKey } from "./platform.js";
 import { parseFrontmatterBlock } from "./outline.js";
-import { normalizeProjectRoot, sessionProjectIdentity, sessionProjectName } from "./session-paths.js";
+import { normalizeProjectRoot } from "./session-paths.js";
 import {
   buildVisibleProjectRows,
   isSidebarProjectHidden,
@@ -19,27 +17,27 @@ import {
   resolveSidebarProjectDetail,
 } from "./session-groups.js";
 import {
-  appendProjectLogIndexEntry,
-  appendProjectTodoToText,
   buildExternalSessionCards,
-  buildProjectLogNoteTemplate,
-  buildProjectNoteTemplate,
   collectProjectTasks,
-  defaultProjectNotePath,
   enrichProjectBoardTasks,
   extractDayFromNotePath,
-  formatProjectTodoLine,
-  formatProjectTodoLines,
-  hasUnsafeWinVaultPath,
   parseProjectTaskSource,
   resolveProjectLogFolder,
-  rewriteTaskLineEstimate,
-  rewriteTaskLinePriority,
-  rewriteTaskLineTitle,
-  safeVaultRelPath,
 } from "./project-task-model.js";
-import { applyStatusChoice, locateStatusTask } from "./ui/keyword/task-status.js";
-import { serializeNote } from "./note-updates.js";
+import {
+  addProjectSubtask,
+  addProjectTodo,
+  bindProjectNote,
+  createProjectLog,
+  createProjectNote,
+  editProjectTaskTitle,
+  replyToProjectTask,
+  rewriteProjectTaskLine,
+  setProjectTaskEstimate,
+  setProjectTaskPriority,
+  setProjectTaskStatus,
+} from "./project-task-actions.js";
+import { locateStatusTask } from "./ui/keyword/task-status.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
 import { t } from "./i18n.js";
@@ -52,10 +50,6 @@ function generatedDirs(settings) {
     managedDataPaths(paths).dirs.filter(dir => dir !== paths.tasksDir && dir !== paths.doneDir));
   return [...new Set([...dirs, current.memoryDir, current.sharedDir])];
 }
-const STATUS_CHOICES = new Set([
-  "TODO", "LATER", "todo4AI", "DOING", "PAUSED", "TOREVIEW", "NEEDOK", "DONE",
-  "CANCELLED", "CANCELED", "FAILED", "SUSPENDED", "WAITING", "WAIT", "QUEUED", "ERRORED", "HITLIMIT", "DELEGATED",
-]);
 const MAX_JOURNAL_SCAN = 60;
 const unique = (items) => [...new Set(items.filter(Boolean))];
 const projectOwnsNote = (project, notePath) => project.notePath === notePath || project.notePaths?.includes(notePath);
@@ -450,8 +444,8 @@ export class ProjectTaskIndex {
     const projRoot = rootKeyOf(project.cwd);
     for (const job of jobs) {
       if (!job?.path) continue;
-      const jRoot = rootKeyOf(job.cwd || "");
-      const jName = job.project || sessionProjectName(normalizeProjectRoot(job.cwd || "") || "");
+      const jRoot = rootKeyOf(job.dispatchRoot);
+      const jName = job.projectName || job.project;
       if ((projRoot && jRoot && (jRoot === projRoot || jRoot.startsWith(`${projRoot}/`)))
         || (jName && matchNames.has(projectKey(jName)))) {
         candidates.add(job.path);
@@ -497,16 +491,14 @@ export class ProjectTaskIndex {
 
     const initialProject = projects.find((p) => p.id === projectId) || null;
     const usageMeta = this.ctx.tracking.usage?.meta;
-    const linked = journalFolderResolver(this.settings);
-    const jobs = Object.values(this.ctx.delegation.jobs || {}).map(job => {
+    const resolve = sessionProjectResolver(this.settings, this.ctx.tracking.usage?.clientProjectFolders?.());
+    // Resolve before candidate pruning so closed notes match open editors.
+    const jobs = [];
+    for (const job of Object.values(this.ctx.delegation.jobs || {})) {
       const meta = usageMeta?.get(job?.sessionId);
-      // Project the job before candidate pruning so closed notes match open editors.
-      const link = !job?.remoteHost && !meta?.remoteHost && linked(meta?.assignedProject ? meta : job);
-      if (link) return { ...job, cwd: link.path, project: link.name };
-      if (!meta?.assignedProject) return job;
-      const { root, name, assigned } = sessionProjectIdentity(meta);
-      return assigned ? { ...job, cwd: root, project: name } : job;
-    });
+      if (!job || job.remoteHost || meta?.remoteHost) continue;
+      jobs.push({ ...job, ...resolve(meta?.assignedProject || meta?.cwd ? meta : job) });
+    }
     let files;
     if (isAll) {
       const fileSet = new Set();
@@ -581,8 +573,8 @@ export class ProjectTaskIndex {
       const meta = task.sid ? usageMeta?.get?.(task.sid) : null;
       // Explicit Markdown association wins; runtime cwd is only a fallback for bound tasks.
       const inferred = task.projects.length ? task.projects : unique([
-        ...owned.flatMap((job) => projectForDirectory(job.cwd, projects)),
-        ...projectForDirectory(linked(meta)?.path || sessionProjectIdentity(meta).root || meta?.cwd, projects),
+        ...owned.flatMap((job) => projectForDirectory(job.dispatchRoot, projects)),
+        ...(meta && !meta.remoteHost ? projectForDirectory(resolve(meta).dispatchRoot, projects) : []),
       ]);
       return { ...task, projects: inferred };
     }).filter((task) => {
@@ -591,10 +583,7 @@ export class ProjectTaskIndex {
       return task.projects.includes(project.id);
     });
 
-    const sessions = this._allSessions().map(session => {
-      const link = linked(session);
-      return link ? { ...session, assignedProject: { root: link.path, name: link.name } } : session;
-    });
+    const sessions = this._allSessions();
     const enrichProj = isAll
       ? { notePaths: projects.flatMap((p) => p.notePaths || (p.notePath ? [p.notePath] : [])) }
       : project;
@@ -624,6 +613,7 @@ export class ProjectTaskIndex {
         const allSeen = new Set(seenSids);
         for (const p of projects) {
           const cards = buildExternalSessionCards({
+            resolve,
             project: p,
             sessions,
             seenSids: allSeen,
@@ -645,6 +635,7 @@ export class ProjectTaskIndex {
         }
       } else {
         externalSessions = buildExternalSessionCards({
+          resolve,
           project,
           sessions,
           seenSids,
@@ -711,258 +702,15 @@ export class ProjectTaskIndex {
     return leaf;
   }
 
-  async setStatus(task, keyword) {
-    if (!STATUS_CHOICES.has(keyword)) throw new Error(t("任务已变化，请重新点击状态关键词"));
-    return serializeNote(this.plugin, task.sourcePath, async () => {
-      const target = await this.target(task);
-      if (this.sourceEditors(task.sourcePath).some((editor) => editor.cm?.composing)) throw new Error(t("任务已变化，请重新点击状态关键词"));
-      await applyStatusChoice(this.plugin, { path: target.file.path, raw: target.raw }, keyword, {
-        allowCheckboxOnly: true,
-        keepIds: (currentText) => new Set(
-          parseProjectTaskSource(currentText, { sourcePath: target.file.path, taskStatuses: target.taskStatuses })
-            .tasks.map((item) => item.blockId).filter(Boolean),
-        ),
-        validate: (text) => {
-          if (this.disposed || !this.accepts(task.sourcePath) || isPrivateFrontmatter(text)
-            || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) throw new Error(t("任务已变化，请重新点击状态关键词"));
-          this.editorText(task.sourcePath); // Divergent live buffers must not be overwritten.
-        },
-      });
-      this.invalidate(task.sourcePath);
-    });
-  }
-
-  async _rewriteTaskLine(task, transformLine) {
-    if (!task || task.kind === "session" || task.conflict || this.disposed) return false;
-    return serializeNote(this.plugin, task.sourcePath, async () => {
-      const target = await this.target(task);
-      if (this.sourceEditors(task.sourcePath).some((editor) => editor.cm?.composing)) throw new Error(t("任务已变化，请重新点击状态关键词"));
-      let blocked = false;
-      await updateNote(this.plugin, target.file.path, (text) => {
-        if (isPrivateFrontmatter(text) || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) {
-          blocked = true;
-          return text;
-        }
-        const eol = detectEol(text);
-        const lines = normalizeEol(text).split("\n");
-        const line = locateStatusTask(text, { raw: target.raw });
-        if (line < 0 || line >= lines.length) throw new Error(t("任务已变化，请重新点击状态关键词"));
-        lines[line] = transformLine(lines[line], lines, line);
-        return restoreEol(lines.join("\n"), eol);
-      });
-      if (blocked) return false;
-      this.invalidate(task.sourcePath);
-      return true;
-    });
-  }
-
-  setPriority(task, level) {
-    return this._rewriteTaskLine(task, (line) => rewriteTaskLinePriority(line, level));
-  }
-
-  setEstimate(task, minutes) {
-    return this._rewriteTaskLine(task, (line) => rewriteTaskLineEstimate(line, minutes));
-  }
-
-  editTitle(task, nextTitle) {
-    return this._rewriteTaskLine(task, (line) => rewriteTaskLineTitle(line, nextTitle));
-  }
-
-  async addSubtask(parentTask, rawTitle, { keyword = "TODO" } = {}) {
-    const clean = String(rawTitle || "").trim();
-    if (!clean || !parentTask || parentTask.kind === "session" || this.disposed) return false;
-    return serializeNote(this.plugin, parentTask.sourcePath, async () => {
-      const target = await this.target(parentTask);
-      let blocked = false;
-      await updateNote(this.plugin, target.file.path, (text) => {
-        if (isPrivateFrontmatter(text) || this.app.metadataCache?.getFileCache?.(target.file)?.frontmatter?.private === true) {
-          blocked = true;
-          return text;
-        }
-        const eol = detectEol(text);
-        const lines = normalizeEol(text).split("\n");
-        const line = locateStatusTask(text, { raw: target.raw });
-        if (line < 0 || line >= lines.length) throw new Error(t("任务已变化，请重新点击状态关键词"));
-        const baseIndent = (/^([ \t]*)/.exec(lines[line] || "") || ["", ""])[1];
-        const entry = `${baseIndent}\t${formatProjectTodoLine(clean, { keyword })}`;
-        lines.splice(line + 1, 0, entry);
-        return restoreEol(lines.join("\n"), eol);
-      });
-      if (blocked) return false;
-      this.invalidate(parentTask.sourcePath);
-      return true;
-    });
-  }
-
-  async replyToTask(task, answer, { continueSession = false } = {}) {
-    const clean = String(answer || "").trim();
-    if (!task || task.kind === "session" || !clean || this.disposed) return false;
-    const apply = this.ctx.delegation?.applyReply;
-    if (typeof apply !== "function") throw new Error(t("回复接口不可用"));
-    const target = await this.target(task);
-    await apply(target.file.path, target.line, {
-      questionText: task.pendingQuestion || "",
-      questionId: task.pendingQuestionId || "",
-      answer: clean,
-      continueSession,
-    });
-    this.invalidate(task.sourcePath);
-    return true;
-  }
-
-  async bindProjectNote(project, rawPath) {
-    if (this.disposed || !project) throw new Error(t("请先选择一个项目"));
-    const notePath = safeVaultRelPath(rawPath);
-    if (!notePath || !this.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
-    const file = this.app?.vault?.getAbstractFileByPath?.(notePath);
-    if (!file) throw new Error(t("未找到笔记：{path}", { path: notePath }));
-    const cached = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
-    if (cached?.private === true) throw new Error(t("私密项目笔记禁止自动写入"));
-    const text = await this.read(file, { fresh: true });
-    if (isPrivateFrontmatter(text)) throw new Error(t("私密项目笔记禁止自动写入"));
-    const sp = ensureSidebarProjects(this.settings);
-    const key = sidebarProjectKey({ cwd: project.cwd || "", id: project.id, name: project.name });
-    sp.details[key] = { ...(sp.details[key] || {}), notePath };
-    await this.ctx.host?.saveSettings?.();
-    for (const view of this.ctx.ui?.views || []) view.render?.();
-    this.invalidate(notePath);
-    return { path: notePath };
-  }
-
-  async createProjectNote(project, { path = "" } = {}) {
-    if (this.disposed || !project) throw new Error(t("请先选择一个项目"));
-    const rawClean = safeVaultRelPath(path);
-    const notePath = rawClean
-      ? (/\.md$/i.test(rawClean) ? rawClean : `${rawClean}.md`)
-      : defaultProjectNotePath(project, { defaultFolder: this.app?.fileManager?.getNewFileParent?.("")?.path || "" });
-    if (!notePath || !this.accepts(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
-
-    let created = false;
-    const existing = this.app?.vault?.getAbstractFileByPath?.(notePath);
-    if (existing) {
-      const cached = this.app.metadataCache?.getFileCache?.(existing)?.frontmatter;
-      if (cached?.private === true || isPrivateFrontmatter(await this.read(existing, { fresh: true }))) {
-        throw new Error(t("私密项目笔记禁止自动写入"));
-      }
-    } else {
-      if (hasUnsafeWinVaultPath(notePath)) throw new Error(t("项目笔记路径无效或位于排除目录内"));
-      const folder = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
-      if (folder) {
-        let acc = "";
-        for (const seg of folder.split("/").filter(Boolean)) {
-          acc = acc ? `${acc}/${seg}` : seg;
-          if (!this.app.vault.getAbstractFileByPath(acc)) {
-            try { await this.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
-          }
-        }
-      }
-      await this.app.vault.create(notePath, buildProjectNoteTemplate({ projectName: project.name, cwd: project.cwd || "" }));
-      created = true;
-    }
-
-    const bound = await this.bindProjectNote(project, notePath);
-    return { path: bound.path, created };
-  }
-
-  async addTodo(project, rawTitle, { keyword = "TODO", agent = "", sid = "", target = "auto" } = {}) {
-    const clean = String(rawTitle || "").trim();
-    if (!clean || !project || this.disposed) return false;
-    let targetPath = target === "journal" ? "" : (project.notePath || "");
-    if (targetPath && this.accepts(targetPath)) {
-      const file = this.app.vault.getAbstractFileByPath(targetPath);
-      if (!file || this.app.metadataCache?.getFileCache?.(file)?.frontmatter?.private === true) targetPath = "";
-    } else {
-      targetPath = "";
-    }
-
-    if (target === "project" && !targetPath) return false;
-
-    if (targetPath) {
-      let blocked = false;
-      await updateNote(this.plugin, targetPath, (text) => {
-        if (isPrivateFrontmatter(text)) { blocked = true; return text; }
-        return appendProjectTodoToText(text, clean, { keyword, agent, sid, linkTitle: clean });
-      });
-      if (blocked) return false;
-      this.invalidate(targetPath);
-      return true;
-    }
-
-    const todayPath = journalPath(this.app, this.settings, dayKeyToday(this.settings));
-    if (this.ctx.journal?.ensureNoteFile) await this.ctx.journal.ensureNoteFile(todayPath, "");
-    const tagged = clean.includes(`[[${project.name}]]`) ? clean : `[[${project.name}]] ${clean}`;
-    const todoLines = formatProjectTodoLines(tagged, { keyword, agent, sid, linkTitle: clean });
-    await updateNote(this.plugin, todayPath, (text) => {
-      const todoEnd = (() => {
-        try { return readJournalLayout(text)?.sections?.todo?.end ?? -1; } catch { return -1; }
-      })();
-      if (todoEnd >= 0) {
-        const eol = detectEol(text);
-        const lines = normalizeEol(text).split("\n");
-        let at = todoEnd;
-        while (at > 0 && !lines[at - 1].trim()) at--;
-        lines.splice(at, 0, ...todoLines);
-        return restoreEol(lines.join("\n"), eol);
-      }
-      return appendProjectTodoToText(text, tagged, { keyword, agent, sid, linkTitle: clean });
-    });
-    this.invalidate(todayPath);
-    return true;
-  }
-
-  async createProjectLog(project, { title = "", summary = "" } = {}) {
-    if (this.disposed || !project?.notePath || !this.accepts(project.notePath)) {
-      throw new Error(t("请先为项目创建并关联顶层项目笔记"));
-    }
-    const projFile = this.app.vault.getAbstractFileByPath(project.notePath);
-    if (!projFile || this.app.metadataCache?.getFileCache?.(projFile)?.frontmatter?.private === true) {
-      throw new Error(t("请先为项目创建并关联顶层项目笔记"));
-    }
-    const projText = await this.read(projFile, { fresh: true });
-    if (isPrivateFrontmatter(projText)) throw new Error(t("私密项目笔记禁止自动写入"));
-
-    const folder = resolveProjectLogFolder(project);
-    if (!folder || hasUnsafeWinVaultPath(folder)) throw new Error(t("无法解析项目日志目录"));
-    const day = dayKeyToday(this.settings).replace(/_/g, "-");
-    const cleanTitle = sanitizeFilename(String(title || "").replace(/\r?\n/g, " "), { fallback: t("梳理") });
-    const fileName = `${day} ${cleanTitle}.md`;
-    const logPath = `${folder}/${fileName}`;
-    if (!this.accepts(logPath)) throw new Error(t("日志路径位于排除目录内"));
-
-    let created = false;
-    let logFile = this.app.vault.getAbstractFileByPath(logPath);
-    if (!logFile) {
-      let acc = "";
-      for (const seg of folder.split("/").filter(Boolean)) {
-        acc = acc ? `${acc}/${seg}` : seg;
-        if (!this.app.vault.getAbstractFileByPath(acc)) {
-          try { await this.app.vault.createFolder(acc); } catch { /* ignore existing folder */ }
-        }
-      }
-      logFile = await this.app.vault.create(logPath, buildProjectLogNoteTemplate({
-        projectName: project.name,
-        day,
-        title: cleanTitle,
-      }));
-      created = true;
-    }
-
-    await updateNote(this.plugin, project.notePath, (text) => (
-      isPrivateFrontmatter(text)
-        ? text
-        : appendProjectLogIndexEntry(text, {
-          logPath,
-          label: fileName.replace(/\.md$/i, ""),
-          summary,
-        }).text
-    ));
-
-    this.invalidate(project.notePath);
-    this.invalidate(logPath);
-    const openTarget = this.app.vault.getAbstractFileByPath(logPath) || logFile;
-    if (openTarget && typeof this.app.workspace?.getLeaf === "function") {
-      await this.app.workspace.getLeaf("tab").openFile(openTarget);
-    }
-    return { path: logPath, created };
-  }
+  setStatus(task, keyword) { return setProjectTaskStatus(this, task, keyword); }
+  _rewriteTaskLine(task, transformLine) { return rewriteProjectTaskLine(this, task, transformLine); }
+  setPriority(task, level) { return setProjectTaskPriority(this, task, level); }
+  setEstimate(task, minutes) { return setProjectTaskEstimate(this, task, minutes); }
+  editTitle(task, nextTitle) { return editProjectTaskTitle(this, task, nextTitle); }
+  addSubtask(parentTask, rawTitle, opts) { return addProjectSubtask(this, parentTask, rawTitle, opts); }
+  replyToTask(task, answer, opts) { return replyToProjectTask(this, task, answer, opts); }
+  bindProjectNote(project, rawPath) { return bindProjectNote(this, project, rawPath); }
+  createProjectNote(project, opts) { return createProjectNote(this, project, opts); }
+  addTodo(project, rawTitle, opts) { return addProjectTodo(this, project, rawTitle, opts); }
+  createProjectLog(project, opts) { return createProjectLog(this, project, opts); }
 }
