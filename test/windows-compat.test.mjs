@@ -14,11 +14,13 @@ import {
 import {
   splitTask,
   kwLine,
-  resultInto,
-  syncSessionEntry,
   taskItems,
   diffLines,
 } from "../src/journal-core.js";
+import {
+  resultInto,
+  syncSessionEntry,
+} from "../src/journal-entry.js";
 import {
   clocksLast,
   bindInto,
