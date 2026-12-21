@@ -186,6 +186,19 @@ function isAbortError(err) {
   return Boolean(err && (err.name === "AbortError" || err.code === "ABORT_ERR"));
 }
 
+function awaitWithAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(createAbortError());
+  let onAbort = null;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => reject(createAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise, abortPromise]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
+}
+
 function safeEmitDelta(onDelta, delta, acc) {
   if (typeof onDelta !== "function" || !delta) return;
   try { onDelta(delta, acc); } catch { /* ignore UI callback error */ }
@@ -275,6 +288,7 @@ async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 12
     let streamResult = null;
     let streamIsError = false;
     const handleLine = (rawLine) => {
+      if (signal?.aborted) return;
       const ev = extractClaudeStreamDelta(rawLine);
       if (ev.delta) {
         accumulated += ev.delta;
@@ -303,17 +317,25 @@ async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 12
       stdin: prompt,
       signal,
       onStdout: (chunk) => {
+        if (signal?.aborted) return;
         lineBuf += String(chunk || "").replace(/^\uFEFF/, "");
         const lines = lineBuf.split(/\r?\n/);
         lineBuf = lines.pop() ?? "";
-        for (const line of lines) handleLine(line);
+        for (const line of lines) {
+          if (signal?.aborted) break;
+          handleLine(line);
+        }
       },
     });
+    if (signal?.aborted) throw createAbortError();
     if (lineBuf.trim()) handleLine(lineBuf);
     if (code !== 0 && emittedCount === 0 && streamResult === null && /unknown option|unrecognized|invalid.*output-format|include-partial-messages/i.test(`${err}\n${out}`)) {
       return runClaude(prompt, { bin, model, timeout, system, onDelta, signal, _disableStreamFallback: true });
     }
     if (streamIsError) throw new Error(String(streamResult || t("claude 返回错误")).slice(0, 300));
+    if (code !== 0 && streamResult === null) {
+      throw new Error((err || out || t("claude 退出码 {code}", { code })).trim().slice(0, 300));
+    }
     const finalText = String(streamResult ?? accumulated);
     if (finalText) {
       if (emittedCount === 0) safeEmitDelta(onDelta, finalText, finalText);
@@ -406,6 +428,7 @@ async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", tim
     let assistantText = "";
     let emittedCount = 0;
     const handleLine = (rawLine) => {
+      if (signal?.aborted) return;
       const line = String(rawLine || "").trim();
       if (!line.startsWith("{")) return;
       let msg;
@@ -427,12 +450,17 @@ async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", tim
       stdin: stdinPayload,
       signal,
       onStdout: (chunk) => {
+        if (signal?.aborted) return;
         lineBuf += String(chunk || "").replace(/^\uFEFF/, "");
         const lines = lineBuf.split(/\r?\n/);
         lineBuf = lines.pop() ?? "";
-        for (const line of lines) handleLine(line);
+        for (const line of lines) {
+          if (signal?.aborted) break;
+          handleLine(line);
+        }
       },
     });
+    if (signal?.aborted) throw createAbortError();
     if (lineBuf.trim()) handleLine(lineBuf);
     if (result?.status && result.status !== "SUCCESS") {
       throw new Error(String(result.error || err || t("agy 返回错误")).slice(0, 300));
@@ -557,10 +585,12 @@ function defaultRequestJson(urlStr, headers, body, timeoutMs, { onDelta = null, 
   return new Promise((resolve, reject) => {
     let settled = false;
     let req = null;
+    let activeRes = null;
     const onAbort = () => {
       const err = createAbortError();
-      req?.destroy?.(err);
       doneReject(err);
+      activeRes?.destroy?.();
+      req?.destroy?.();
     };
     const cleanup = () => {
       signal?.removeEventListener?.("abort", onAbort);
@@ -580,6 +610,7 @@ function defaultRequestJson(urlStr, headers, body, timeoutMs, { onDelta = null, 
     const u = new URL(urlStr);
     const transport = u.protocol === "http:" ? http : https;
     req = transport.request(u, { method: "POST", headers, timeout: timeoutMs }, (res) => {
+      activeRes = res;
       const status = res.statusCode || 0;
       const contentType = String(res.headers?.["content-type"] || "").toLowerCase();
       const isSse = typeof onDelta === "function" && status >= 200 && status < 300 && contentType.includes("text/event-stream");
@@ -588,11 +619,13 @@ function defaultRequestJson(urlStr, headers, body, timeoutMs, { onDelta = null, 
       let accumulated = "";
       res.setEncoding("utf8");
       res.on("data", (chunk) => {
+        if (settled || signal?.aborted) return;
         if (isSse) {
           sseBuf += chunk;
           const parsed = parseOpenAiSseLines(sseBuf);
           sseBuf = parsed.remainder;
           for (const d of parsed.deltas) {
+            if (settled || signal?.aborted) break;
             accumulated += d;
             safeEmitDelta(onDelta, d, accumulated);
           }
@@ -602,14 +635,17 @@ function defaultRequestJson(urlStr, headers, body, timeoutMs, { onDelta = null, 
       });
       res.on("error", (e) => doneReject(e));
       res.on("end", () => {
+        if (settled || signal?.aborted) return;
         if (isSse) {
           if (sseBuf.trim()) {
             const parsed = parseOpenAiSseLines(`${sseBuf}\n`);
             for (const d of parsed.deltas) {
+              if (settled || signal?.aborted) break;
               accumulated += d;
               safeEmitDelta(onDelta, d, accumulated);
             }
           }
+          if (settled || signal?.aborted) return;
           doneResolve({ status, text: accumulated, streamed: true });
         } else {
           doneResolve({ status, text: data, streamed: false });
@@ -791,7 +827,7 @@ export async function runJournalModel(prompt, cfg = {}, { polish = false, env = 
       }
       : null;
     try {
-      if (entry.id === "api" && !(await hasApiConsent(cfg, { automatic, fallback: !entry.primary }))) {
+      if (entry.id === "api" && !(await awaitWithAbort(hasApiConsent(cfg, { automatic, fallback: !entry.primary }), signal))) {
         throw new Error(t("没有授权调用 API（会产生费用），这次先用会话标题记"));
       }
       if (signal?.aborted) throw createAbortError();

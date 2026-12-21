@@ -491,4 +491,123 @@ try {
     assert.equal(customDream.supportsStreaming, false);
     assert.equal(await customDream.modelStream('总结', {}), '静态');
   });
+
+  await test('streaming preserves split multibyte UTF-8 stdout, rejects nonzero Claude exits, stops same-chunk deltas on abort, and cancels consent waits', async () => {
+    const http = await import('node:http');
+    const cliDir = path.join(dir, 'hardened-stream');
+    fs.mkdirSync(cliDir, { recursive: true });
+
+    // 1. Split multibyte UTF-8 Chinese char across raw Buffer writes in Claude stdout
+    const splitUtf8Bin = writeMockNodeBin(cliDir, 'claude-utf8-split', `
+      const line = JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '汉' } } }) + '\\n';
+      const buf = Buffer.from(line, 'utf8');
+      const idx = buf.indexOf(Buffer.from('汉', 'utf8'));
+      process.stdout.write(buf.subarray(0, idx + 1));
+      setTimeout(() => {
+        process.stdout.write(buf.subarray(idx + 1));
+        process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: '汉' }) + '\\n');
+      }, 15);
+    `);
+    const utf8Seen = [];
+    const utf8Out = await runJournalModel('测试', { autoLogProvider: 'claude', autoLogPath: splitUtf8Bin }, {
+      onDelta: (d) => utf8Seen.push(d),
+    });
+    assert.equal(utf8Out, '汉');
+    assert.deepEqual(utf8Seen, ['汉']);
+    assert.ok(!utf8Seen.join('').includes('\uFFFD'));
+
+    // 2. Nonzero Claude exit after partial delta without result rejects and does not failover
+    const backupMarker = path.join(cliDir, 'nonzero-backup.txt');
+    const nonzeroBin = writeMockNodeBin(cliDir, 'claude-nonzero', `
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '截断' } } }) + '\\n');
+      setTimeout(() => {
+        console.error('claude crashed mid-stream');
+        process.exit(1);
+      }, 10);
+    `);
+    const backupBin = writeMockNodeBin(cliDir, 'nonzero-backup', `
+      require('fs').writeFileSync(${JSON.stringify(backupMarker)}, 'hit');
+      console.log(JSON.stringify({ status: 'SUCCESS', response: 'backup' }));
+    `);
+    resetJournalFailoverState();
+    const nonzeroSeen = [];
+    await assert.rejects(
+      runJournalModel('测试', {
+        autoLogProvider: 'claude', autoLogPath: nonzeroBin, autoLogFailover: true, autoLogBackupProvider: 'agy',
+        delegate: { antigravity: { path: backupBin } },
+      }, { onDelta: (d) => nonzeroSeen.push(d) }),
+      /claude crashed mid-stream/,
+    );
+    assert.deepEqual(nonzeroSeen, ['截断']);
+    assert.equal(fs.existsSync(backupMarker), false, 'nonzero mid-stream exit must not failover');
+
+    // 3. Same-chunk deltas A and B: aborting inside A prevents B delivery (Claude stream-json + OpenAI SSE)
+    const twoDeltaClaudeBin = writeMockNodeBin(cliDir, 'claude-two-deltas', `
+      const lines = [
+        JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'A' } } }),
+        JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'B' } } }),
+        JSON.stringify({ type: 'result', is_error: false, result: 'AB' }),
+      ].join('\\n') + '\\n';
+      process.stdout.write(lines);
+    `);
+    const claudeCtrl = new AbortController();
+    const claudeAbortSeen = [];
+    await assert.rejects(
+      runJournalModel('测试', { autoLogProvider: 'claude', autoLogPath: twoDeltaClaudeBin }, {
+        signal: claudeCtrl.signal,
+        onDelta: (d) => {
+          claudeAbortSeen.push(d);
+          if (d === 'A') claudeCtrl.abort();
+        },
+      }),
+      (err) => err?.name === 'AbortError',
+    );
+    assert.deepEqual(claudeAbortSeen, ['A']);
+
+    const server = http.createServer((_req, res) => {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.writeHead(200);
+      res.end(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'A' } }] })}\n\n`
+        + `data: ${JSON.stringify({ choices: [{ delta: { content: 'B' } }] })}\n\n`
+        + 'data: [DONE]\n\n',
+      );
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const sseCtrl = new AbortController();
+      const sseAbortSeen = [];
+      await assert.rejects(
+        runOpenAiApi('测试', {
+          url: `http://127.0.0.1:${server.address().port}/v1`,
+          model: 'm',
+          signal: sseCtrl.signal,
+          onDelta: (d) => {
+            sseAbortSeen.push(d);
+            if (d === 'A') sseCtrl.abort();
+          },
+        }),
+        (err) => err?.name === 'AbortError',
+      );
+      assert.deepEqual(sseAbortSeen, ['A']);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+
+    // 4. Aborting while automatic API consent dialog stays pending rejects immediately
+    resetJournalFailoverState();
+    const consentCtrl = new AbortController();
+    setJournalApiConsent(() => new Promise(() => {}));
+    try {
+      const pending = runJournalModel('测试', {
+        autoLogProvider: 'api', autoLogApiConfirm: true, autoLogModel: 'm',
+        autoLogApiUrl: 'http://127.0.0.1:9/v1',
+      }, { automatic: true, signal: consentCtrl.signal });
+      setTimeout(() => consentCtrl.abort(), 20);
+      await assert.rejects(pending, (err) => err?.name === 'AbortError');
+    } finally {
+      setJournalApiConsent(null);
+      resetJournalFailoverState();
+    }
+  });
 } finally { fs.rmSync(dir, {recursive:true,force:true}); }

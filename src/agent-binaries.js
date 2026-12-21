@@ -475,13 +475,16 @@ export function captureCliProcess(bin, args, {
     } catch (e) {
       return resolve({ ok: false, out: "", err: String(e && e.message || e), spawnError: true, timedOut: false, aborted: false, code: -1 });
     }
+    child.stdout?.setEncoding?.("utf8");
+    child.stderr?.setEncoding?.("utf8");
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
     timer = setTimeout(() => {
       killChildProcess(child, "SIGTERM");
       finish({ ok: false, out, err: err || t("超时"), spawnError: false, timedOut: true, aborted: false, code: -1 });
     }, timeout);
     child.stdout?.on("data", (b) => {
-      const chunk = b.toString();
+      if (done || signal?.aborted) return;
+      const chunk = typeof b === "string" ? b : b.toString();
       out += chunk;
       if (maxStdout > 0 && out.length > maxStdout) out = out.slice(-maxStdout);
       if (typeof onStdout === "function") {
@@ -489,7 +492,9 @@ export function captureCliProcess(bin, args, {
       }
     });
     child.stderr?.on("data", (b) => {
-      err += b.toString();
+      if (done) return;
+      const chunk = typeof b === "string" ? b : b.toString();
+      err += chunk;
       if (maxStderr > 0 && err.length > maxStderr) err = err.slice(-maxStderr);
     });
     child.on("error", (e) => finish({ ok: false, out, err: String(e && e.message || e), spawnError: true, timedOut: false, aborted: false, code: -1 }));
