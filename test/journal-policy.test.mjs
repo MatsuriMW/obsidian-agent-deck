@@ -553,8 +553,9 @@ test("buildSpiralProjectSnapshot merges client projects, disk rules, sanitized h
 
 test("recentSessions and buildSpiralProjectSnapshot handle undefined usage during startup window", () => {
   const now = 1_765_000_000_000;
+  const devRoot = process.platform === "win32" ? "C:/Users/dev" : "/Users/dev";
   const plugin = {
-    settings: { projectFolders: { Alpha: "/Users/dev/alpha" }, ui: { sidebarProjects: {} } },
+    settings: { projectFolders: { Alpha: `${devRoot}/alpha` }, ui: { sidebarProjects: {} } },
     jobs: {},
     agentEnabled: () => true,
   };
@@ -567,20 +568,23 @@ test("recentSessions and buildSpiralProjectSnapshot handle undefined usage durin
 
 test("buildSpiralProjectSnapshot exports validated journalLinks and reflects them in sig", () => {
   const now = 1_765_000_000_000;
+  const devRoot = process.platform === "win32" ? "C:/Users/dev" : "/Users/dev";
+  const alphaDir = `${devRoot}/alpha`;
+  const alphaWtDir = `${devRoot}/alpha-wt`;
   const baseSettings = {
-    projectFolders: { Alpha: "/Users/dev/alpha" },
+    projectFolders: { Alpha: alphaDir },
     ui: { sidebarProjects: { details: {} } },
   };
   const withLinks = {
-    projectFolders: { Alpha: "/Users/dev/alpha" },
+    projectFolders: { Alpha: alphaDir },
     ui: {
       sidebarProjects: {
         details: {},
         journalLinks: [
-          { source: "/Users/dev/alpha-wt", name: "Alpha", path: "/Users/dev/alpha" },
-          { source: "/Users/dev/bad-missing", name: "Renamed", path: "/Users/dev/alpha" },
-          { source: "/Users/dev/overlap", name: "Alpha", path: "/Users/dev/alpha" },
-          { source: "/Users/dev/overlap/sub", name: "Alpha", path: "/Users/dev/alpha" },
+          { source: alphaWtDir, name: "Alpha", path: alphaDir },
+          { source: `${devRoot}/bad-missing`, name: "Renamed", path: alphaDir },
+          { source: `${devRoot}/overlap`, name: "Alpha", path: alphaDir },
+          { source: `${devRoot}/overlap/sub`, name: "Alpha", path: alphaDir },
         ],
       },
     },
@@ -596,7 +600,7 @@ test("buildSpiralProjectSnapshot exports validated journalLinks and reflects the
   const baseSnap = buildSpiralProjectSnapshot(mkPlugin(baseSettings), { days: 30, now });
   const linkSnap = buildSpiralProjectSnapshot(mkPlugin(withLinks), { days: 30, now });
   const linkSnapLater = buildSpiralProjectSnapshot(mkPlugin(withLinks), { days: 30, now: now + 5000 });
-  assert.deepEqual(linkSnap.journalLinks, [{ source: "/Users/dev/alpha-wt", name: "Alpha", path: "/Users/dev/alpha" }]);
+  assert.deepEqual(linkSnap.journalLinks, [{ source: alphaWtDir, name: "Alpha", path: alphaDir }]);
   assert.notEqual(linkSnap.sig, baseSnap.sig, "sig changes when validated journalLinks change");
   assert.equal(linkSnap.sig, linkSnapLater.sig, "sig stays stable across generatedAt ticks");
 });
