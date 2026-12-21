@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   runCodex, runJournalModel, detectJournalProviders, resolveJournalProvider, normalizeApiUrl, runOpenAiApi,
+  parseOpenAiSseLines, extractClaudeStreamDelta,
   JOURNAL_SYSTEM_PREFIX,
   journalProviderChain, resetJournalFailoverState, setJournalApiConsent,
 } from '../src/llm.js';
+import { Dreaming } from '../src/dream.js';
 import { writeMockNodeBin } from './helpers/mock-cli.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-llm-test-'));
@@ -228,5 +230,265 @@ try {
       }),
       /Invalid API key/,
     );
+  });
+
+  await test('parseOpenAiSseLines and extractClaudeStreamDelta handle chunked, CRLF, and error events', () => {
+    const p1 = parseOpenAiSseLines('data: {"choices":[{"delta":{"content":"你"}}]}\r\ndata: {"choices":[{"delta":{"content":[{"text":"好"}]}}]}\r\ndata: {"choices":[{"delta":{"content":"半');
+    assert.deepEqual(p1.deltas, ['你', '好']);
+    assert.equal(p1.done, false);
+    assert.equal(p1.remainder, 'data: {"choices":[{"delta":{"content":"半');
+
+    const p2 = parseOpenAiSseLines(`${p1.remainder}截"}}]}\ndata: [DONE]\n`);
+    assert.deepEqual(p2.deltas, ['半截']);
+    assert.equal(p2.done, true);
+    assert.equal(p2.remainder, '');
+
+    assert.deepEqual(
+      extractClaudeStreamDelta(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '片断' } } })),
+      { delta: '片断', fullText: '', result: null, isError: false },
+    );
+    assert.deepEqual(
+      extractClaudeStreamDelta(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '完整' }] } })),
+      { delta: '', fullText: '完整', result: null, isError: false },
+    );
+    assert.deepEqual(
+      extractClaudeStreamDelta(JSON.stringify({ type: 'result', is_error: true, result: 'boom' })),
+      { delta: '', fullText: '', result: 'boom', isError: true },
+    );
+    assert.deepEqual(extractClaudeStreamDelta('not json'), { delta: '', fullText: '', result: null, isError: false });
+  });
+
+  await test('runOpenAiApi streams UTF-8 SSE deltas, falls back to JSON, and aborts cleanly mid-stream', async () => {
+    const http = await import('node:http');
+    let mode = 'sse';
+    const seenBodies = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => {
+        seenBodies.push({ headers: req.headers, body: JSON.parse(body) });
+        if (mode === 'json') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ choices: [{ message: { content: '整段回复' } }] }));
+          return;
+        }
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.writeHead(200);
+        const first = Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: '中文' } }] })}\n\n`);
+        res.write(first.subarray(0, first.length - 8));
+        setTimeout(() => {
+          if (res.destroyed) return;
+          res.write(first.subarray(first.length - 8));
+          if (mode === 'abort') return;
+          setTimeout(() => {
+            if (res.destroyed) return;
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '流式' } }] })}\n\n`);
+            res.end('data: [DONE]\n\n');
+          }, 15);
+        }, 15);
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${server.address().port}/v1`;
+    try {
+      const seen = [];
+      const out = await runOpenAiApi('你好', {
+        url,
+        model: 'stream-model',
+        onDelta: (delta, acc) => seen.push([delta, acc]),
+      });
+      assert.equal(out, '中文流式');
+      assert.deepEqual(seen, [['中文', '中文'], ['流式', '中文流式']]);
+      assert.equal(seenBodies[0].headers.accept, 'text/event-stream');
+      assert.equal(seenBodies[0].body.stream, true);
+
+      mode = 'json';
+      const jsonSeen = [];
+      const jsonOut = await runOpenAiApi('你好', {
+        url,
+        model: 'stream-model',
+        onDelta: (delta, acc) => jsonSeen.push([delta, acc]),
+      });
+      assert.equal(jsonOut, '整段回复');
+      assert.deepEqual(jsonSeen, [['整段回复', '整段回复']]);
+
+      mode = 'abort';
+      const ctrl = new AbortController();
+      const abortSeen = [];
+      await assert.rejects(
+        runOpenAiApi('你好', {
+          url,
+          model: 'stream-model',
+          signal: ctrl.signal,
+          onDelta: (delta) => {
+            abortSeen.push(delta);
+            ctrl.abort();
+          },
+        }),
+        (err) => err?.name === 'AbortError',
+      );
+      assert.deepEqual(abortSeen, ['中文']);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  await test('runJournalModel streams Claude stream-json and falls back to json on old CLI flags', async () => {
+    const cliDir = path.join(dir, 'stream-clis');
+    fs.mkdirSync(cliDir, { recursive: true });
+    const fakeClaudeStream = writeMockNodeBin(cliDir, 'claude-stream', `
+      const args = process.argv.slice(2);
+      if (!args.includes('stream-json') || !args.includes('--include-partial-messages')) process.exit(2);
+      const write = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+      write({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '第一' } } });
+      setTimeout(() => {
+        write({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '段' } } });
+        write({ type: 'result', is_error: false, result: '第一段' });
+      }, 15);
+    `);
+    const seen = [];
+    const out = await runJournalModel('总结', { autoLogProvider: 'claude', autoLogPath: fakeClaudeStream, autoLogModel: 'haiku' }, {
+      onDelta: (delta, acc) => seen.push([delta, acc]),
+    });
+    assert.equal(out, '第一段');
+    assert.deepEqual(seen, [['第一', '第一'], ['段', '第一段']]);
+
+    const fakeClaudeOld = writeMockNodeBin(cliDir, 'claude-old', `
+      const args = process.argv.slice(2);
+      if (args.includes('--include-partial-messages')) {
+        console.error('error: unknown option --include-partial-messages');
+        process.exit(1);
+      }
+      console.log(JSON.stringify({ is_error: false, result: '兼容旧版' }));
+    `);
+    const oldSeen = [];
+    const oldOut = await runJournalModel('总结', { autoLogProvider: 'claude', autoLogPath: fakeClaudeOld, autoLogModel: 'haiku' }, {
+      onDelta: (delta, acc) => oldSeen.push([delta, acc]),
+    });
+    assert.equal(oldOut, '兼容旧版');
+    assert.deepEqual(oldSeen, [['兼容旧版', '兼容旧版']]);
+  });
+
+  await test('runJournalModel streams agy step_update deltas via stdin stream-json', async () => {
+    const cliDir = path.join(dir, 'agy-stream');
+    fs.mkdirSync(cliDir, { recursive: true });
+    const fakeAgyStream = writeMockNodeBin(cliDir, 'agy-stream', `
+      const args = process.argv.slice(2);
+      if (!args.includes('stream-json') || !args.includes('--input-format')) process.exit(2);
+      let input = '';
+      process.stdin.on('data', (d) => input += d);
+      process.stdin.on('end', () => {
+        if (!input.includes('请流式总结')) process.exit(3);
+        const write = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+        write({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'Ag' } });
+        setTimeout(() => {
+          write({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'y!' } });
+          write({ event: 'result', result: { status: 'SUCCESS', response: 'Agy!' } });
+        }, 15);
+      });
+    `);
+    const seen = [];
+    const out = await runJournalModel('请流式总结', { autoLogProvider: 'agy', autoLogPath: fakeAgyStream, autoLogModel: 'gemini-3.8-flash-low' }, {
+      onDelta: (delta, acc) => seen.push([delta, acc]),
+    });
+    assert.equal(out, 'Agy!');
+    assert.deepEqual(seen, [['Ag', 'Ag'], ['y!', 'Agy!']]);
+  });
+
+  await test('streaming failover switches only before first delta and never on abort or mid-stream failure', async () => {
+    const cliDir = path.join(dir, 'failover-stream');
+    fs.mkdirSync(cliDir, { recursive: true });
+    const quotaBin = writeMockNodeBin(cliDir, 'quota-primary', `
+      console.error('rate limit exceeded');
+      process.exit(1);
+    `);
+    const partialFailBin = writeMockNodeBin(cliDir, 'partial-primary', `
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '半截' } } }) + '\\n');
+      setTimeout(() => {
+        process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'mid-stream rate limit' }) + '\\n');
+      }, 10);
+    `);
+    const slowBin = writeMockNodeBin(cliDir, 'slow-primary', `
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '开端' } } }) + '\\n');
+      setTimeout(() => {}, 10000);
+    `);
+    let backupHits = 0;
+    const backupMarker = path.join(cliDir, 'backup-hit.txt');
+    const backupBin = writeMockNodeBin(cliDir, 'backup-claude', `
+      const fs = require('fs');
+      fs.appendFileSync(${JSON.stringify(backupMarker)}, '1');
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '备用回答' } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: '备用回答' }) + '\\n');
+    `);
+    const readBackupHits = () => fs.existsSync(backupMarker) ? fs.readFileSync(backupMarker, 'utf8').length : 0;
+
+    resetJournalFailoverState();
+    const okSeen = [];
+    const okOut = await runJournalModel('正文', {
+      autoLogProvider: 'codex', autoLogPath: quotaBin, autoLogFailover: true, autoLogBackupProvider: 'claude',
+      delegate: { claude: { path: backupBin } },
+    }, { onDelta: (d) => okSeen.push(d) });
+    assert.equal(okOut, '备用回答');
+    assert.deepEqual(okSeen, ['备用回答']);
+    backupHits = readBackupHits();
+    assert.equal(backupHits, 1);
+
+    resetJournalFailoverState();
+    const midSeen = [];
+    await assert.rejects(
+      runJournalModel('正文', {
+        autoLogProvider: 'claude', autoLogPath: partialFailBin, autoLogFailover: true, autoLogBackupProvider: 'agy',
+        delegate: { antigravity: { path: backupBin } },
+      }, { onDelta: (d) => midSeen.push(d) }),
+      /mid-stream rate limit/,
+    );
+    assert.deepEqual(midSeen, ['半截']);
+    assert.equal(readBackupHits(), backupHits, 'must not failover after emitting a partial delta');
+
+    resetJournalFailoverState();
+    const ctrl = new AbortController();
+    const abortSeen = [];
+    await assert.rejects(
+      runJournalModel('正文', {
+        autoLogProvider: 'claude', autoLogPath: slowBin, autoLogFailover: true, autoLogBackupProvider: 'agy',
+        delegate: { antigravity: { path: backupBin } },
+      }, {
+        signal: ctrl.signal,
+        onDelta: (d) => { abortSeen.push(d); ctrl.abort(); },
+      }),
+      (err) => err?.name === 'AbortError',
+    );
+    assert.deepEqual(abortSeen, ['开端']);
+    assert.equal(readBackupHits(), backupHits, 'must not failover after caller abort');
+    resetJournalFailoverState();
+  });
+
+  await test('Dreaming exposes supportsStreaming and modelStream matching the injected model runner', async () => {
+    const cliDir = path.join(dir, 'dream-stream');
+    fs.mkdirSync(cliDir, { recursive: true });
+    const fakeClaude = writeMockNodeBin(cliDir, 'claude-dream', `
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '梦' } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: '境' } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: '梦境' }) + '\\n');
+    `);
+    const fakePlugin = {
+      app: { vault: { getAbstractFileByPath: () => null } },
+      settings: { dream: {} },
+    };
+    const defaultDream = new Dreaming(fakePlugin);
+    assert.equal(defaultDream.supportsStreaming, true);
+    assert.equal(typeof defaultDream.modelStream, 'function');
+    const seen = [];
+    const out = await defaultDream.modelStream(
+      '总结',
+      { autoLogProvider: 'claude', autoLogPath: fakeClaude },
+      { onDelta: (d, acc) => seen.push([d, acc]) },
+    );
+    assert.equal(out, '梦境');
+    assert.deepEqual(seen, [['梦', '梦'], ['境', '梦境']]);
+
+    const customDream = new Dreaming(fakePlugin, async () => '静态');
+    assert.equal(customDream.supportsStreaming, false);
+    assert.equal(await customDream.modelStream('总结', {}), '静态');
   });
 } finally { fs.rmSync(dir, {recursive:true,force:true}); }

@@ -79,9 +79,15 @@ export function profileWithDream(profile, memory) {
 
 export class Dreaming {
   constructor(plugin, model = runJournalModel) {
-    this.plugin = plugin; this.model = model; this.busy = false;
+    this.plugin = plugin;
+    this.model = model;
+    this.supportsStreaming = model === runJournalModel;
+    this.busy = false;
     this.progress = { phase: "idle", message: t("尚未开始"), startedAt: 0, endedAt: 0 };
     this.sharing = new DreamSharing(plugin, () => resolveKernelContext(plugin).host.app.vault.getAbstractFileByPath(this.memoryPath) ? this.read(this.memoryPath) : null);
+  }
+  modelStream(prompt, cfg = {}, opts = {}) {
+    return this.model(prompt, cfg, opts);
   }
   setProgress(phase, message) { this.progress = { ...this.progress, phase, message }; }
   get cfg() { return resolveKernelContext(this.plugin).host.settings.dream; }
