@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.27.5
+
+- **`runJournalModel` 与 `Dreaming` 原生流式输出与 `AbortSignal` 取消支持（#34）**。
+  - **跨宿主能力探测契约**：`Dreaming` 新增 `this.supportsStreaming = model === runJournalModel` 与 `modelStream(prompt, cfg, opts)`，供 Outline Journal 等宿主探测并启用端到端流式渲染，保持 `plugin.api` 与 `client-bridge.js` 零破坏性变更。
+  - **多来源流式传输与回退**：导出 `parseOpenAiSseLines` / `extractClaudeStreamDelta`；桌面端 `runOpenAiApi` 支持 OpenAI SSE（`stream: true` + `Accept: text/event-stream`、UTF-8 跨包解码、末尾 flush、`application/json` 响应平滑回退）；`runClaude` 启用 `stream-json` 并支持旧版 CLI 参数自动回退 `json`；`runAgy` 在流式模式下复用 stdin `stream-json` 实时输出 `step_update`；其余 CLI 透传 `signal` 并回调完整文本。
+  - **可靠性与取消加固**：`captureCliProcess` 新增 `onStdout` / `signal`、`setEncoding("utf8")` 与 `aborted` 状态字段；`runJournalModel` 仅在发出首段 delta 前且非取消错误时允许 failover；修复中止后同分片残留 delta 派发、Claude 非零退出误当成功返回、自动 API 授权弹窗阻塞取消与 Node 24 下 Socket `req.destroy(err)` 未捕获异常。
+
 ## 1.27.4
 
 - **通用与 Cursor / Grok Build / Codex Git Worktree 自动归属**。`resolveGitWorktreeMainRoot` 解析 `.git` 文件 `gitdir:` 与 `commondir`，将工作树会话自动归并至主仓库项目（排除 `/.git/modules/` 子模块、支持已删除工作树按唯一仓库名回退、`isScratchCwd` 优先归属，并配备 512 条 / 15s 缓存）。
