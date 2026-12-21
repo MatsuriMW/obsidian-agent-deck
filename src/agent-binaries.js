@@ -446,38 +446,59 @@ export function captureCliProcess(bin, args, {
   timeout = 10000,
   maxStdout = 8 * 1024 * 1024,
   maxStderr = 8 * 1024 * 1024,
+  onStdout = null,
+  signal = null,
 } = {}) {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      return resolve({ ok: false, out: "", err: t("已取消"), spawnError: false, timedOut: false, aborted: true, code: -1 });
+    }
     let out = "";
     let err = "";
     let done = false;
     let child;
+    let timer = null;
     const stdio = stdin == null ? ["ignore", "pipe", "pipe"] : ["pipe", "pipe", "pipe"];
-    try {
-      child = spawnCli(bin, args, { cwd, env, stdio, windowsHide: true });
-    } catch (e) {
-      return resolve({ ok: false, out: "", err: String(e && e.message || e), spawnError: true, timedOut: false, code: -1 });
-    }
+    const onAbort = () => {
+      if (child) killChildProcess(child, "SIGTERM");
+      finish({ ok: false, out, err: err || t("已取消"), spawnError: false, timedOut: false, aborted: true, code: -1 });
+    };
     const finish = (res) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener?.("abort", onAbort);
       resolve(res);
     };
-    const timer = setTimeout(() => {
+    try {
+      child = spawnCli(bin, args, { cwd, env, stdio, windowsHide: true });
+    } catch (e) {
+      return resolve({ ok: false, out: "", err: String(e && e.message || e), spawnError: true, timedOut: false, aborted: false, code: -1 });
+    }
+    child.stdout?.setEncoding?.("utf8");
+    child.stderr?.setEncoding?.("utf8");
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(() => {
       killChildProcess(child, "SIGTERM");
-      finish({ ok: false, out, err: err || t("超时"), spawnError: false, timedOut: true, code: -1 });
+      finish({ ok: false, out, err: err || t("超时"), spawnError: false, timedOut: true, aborted: false, code: -1 });
     }, timeout);
     child.stdout?.on("data", (b) => {
-      out += b.toString();
+      if (done || signal?.aborted) return;
+      const chunk = typeof b === "string" ? b : b.toString();
+      out += chunk;
       if (maxStdout > 0 && out.length > maxStdout) out = out.slice(-maxStdout);
+      if (typeof onStdout === "function") {
+        try { onStdout(chunk); } catch { /* ignore listener error */ }
+      }
     });
     child.stderr?.on("data", (b) => {
-      err += b.toString();
+      if (done) return;
+      const chunk = typeof b === "string" ? b : b.toString();
+      err += chunk;
       if (maxStderr > 0 && err.length > maxStderr) err = err.slice(-maxStderr);
     });
-    child.on("error", (e) => finish({ ok: false, out, err: String(e && e.message || e), spawnError: true, timedOut: false, code: -1 }));
-    child.on("close", (code) => finish({ ok: code === 0, out, err, spawnError: false, timedOut: false, code }));
+    child.on("error", (e) => finish({ ok: false, out, err: String(e && e.message || e), spawnError: true, timedOut: false, aborted: false, code: -1 }));
+    child.on("close", (code) => finish({ ok: code === 0, out, err, spawnError: false, timedOut: false, aborted: false, code }));
     if (stdin != null && child.stdin) {
       child.stdin.on("error", () => {});
       try { child.stdin.end(stdin); } catch { /* closed */ }

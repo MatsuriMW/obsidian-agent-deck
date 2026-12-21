@@ -176,8 +176,99 @@ export function resolveJournalProvider(cfg = {}, { homeDir = home(), env = proce
   return "claude";
 }
 
-async function runProcess(bin, args, { label, timeout = 120, stdin = null, env = buildEnv() }) {
-  const res = await captureCliProcess(bin, args, { cwd: workDir(), env, stdin, timeout: timeout * 1000, maxStdout: 0, maxStderr: 0 });
+function createAbortError() {
+  const err = new Error(t("已取消"));
+  err.name = "AbortError";
+  return err;
+}
+
+function isAbortError(err) {
+  return Boolean(err && (err.name === "AbortError" || err.code === "ABORT_ERR"));
+}
+
+function awaitWithAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(createAbortError());
+  let onAbort = null;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => reject(createAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise, abortPromise]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
+}
+
+function safeEmitDelta(onDelta, delta, acc) {
+  if (typeof onDelta !== "function" || !delta) return;
+  try { onDelta(delta, acc); } catch { /* ignore UI callback error */ }
+}
+
+function isMobileRuntime() {
+  return process.platform === "mobile" || (typeof window !== "undefined" && Boolean(window.app?.isMobile));
+}
+
+export function parseOpenAiSseLines(buffer) {
+  const norm = String(buffer || "").replace(/\r\n/g, "\n");
+  const lines = norm.split("\n");
+  const remainder = lines.pop() ?? "";
+  const deltas = [];
+  let done = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    const data = trimmed.slice(5).trim();
+    if (!data) continue;
+    if (data === "[DONE]") { done = true; continue; }
+    try {
+      const parsed = JSON.parse(data);
+      const chunk = parsed?.choices?.[0]?.delta?.content;
+      if (typeof chunk === "string" && chunk) deltas.push(chunk);
+      else if (Array.isArray(chunk)) {
+        const joined = chunk.map((c) => c?.text || "").join("");
+        if (joined) deltas.push(joined);
+      }
+    } catch { /* ignore partial/non-JSON SSE heartbeat */ }
+  }
+  return { deltas, remainder, done };
+}
+
+export function extractClaudeStreamDelta(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed.startsWith("{")) return { delta: "", fullText: "", result: null, isError: false };
+  let parsed = null;
+  try { parsed = JSON.parse(trimmed); } catch { return { delta: "", fullText: "", result: null, isError: false }; }
+  if (!parsed || typeof parsed !== "object") return { delta: "", fullText: "", result: null, isError: false };
+  if (parsed.type === "stream_event" && parsed.event?.delta?.type === "text_delta" && typeof parsed.event.delta.text === "string") {
+    return { delta: parsed.event.delta.text, fullText: "", result: null, isError: false };
+  }
+  if (parsed.type === "assistant" && Array.isArray(parsed.message?.content)) {
+    const fullText = parsed.message.content.map((c) => (c?.type === "text" ? c.text : "")).join("");
+    return { delta: "", fullText, result: null, isError: false };
+  }
+  if (parsed.type === "result") {
+    return {
+      delta: "",
+      fullText: "",
+      result: typeof parsed.result === "string" ? parsed.result : "",
+      isError: Boolean(parsed.is_error),
+    };
+  }
+  return { delta: "", fullText: "", result: null, isError: false };
+}
+
+async function runProcess(bin, args, { label, timeout = 120, stdin = null, env = buildEnv(), onStdout = null, signal = null }) {
+  const res = await captureCliProcess(bin, args, {
+    cwd: workDir(),
+    env,
+    stdin,
+    timeout: timeout * 1000,
+    maxStdout: 0,
+    maxStderr: 0,
+    onStdout,
+    signal,
+  });
+  if (res.aborted) throw createAbortError();
   if (res.timedOut) throw new Error(t("{name} 等了 {n} 秒没回来", { name: label, n: timeout }));
   if (res.spawnError) throw new Error(t("启动 {name} 失败：{msg}", { name: label, msg: res.err }));
   return { code: res.code, out: res.out, err: res.err };
@@ -185,18 +276,87 @@ async function runProcess(bin, args, { label, timeout = 120, stdin = null, env =
 
 // 一问一答：-p 打完就退，不写会话记录（否则它自己也会被追踪成一个会话），
 // 保留 user 设置源以读取 ~/.claude/settings.json 的 env 认证，同时屏蔽 MCP 与工具调用
-async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 120, system = "" } = {}) {
+async function runClaude(prompt, { bin = "claude", model = "haiku", timeout = 120, system = "", onDelta = null, signal = null, _disableStreamFallback = false } = {}) {
+  if (signal?.aborted) throw createAbortError();
+  const wantStream = typeof onDelta === "function" && !_disableStreamFallback;
+  if (wantStream) {
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user,project", "--tools", "", "--system-prompt", system || JOURNAL_SYSTEM_PREFIX];
+    if (model) args.push("--model", model);
+    let lineBuf = "";
+    let accumulated = "";
+    let emittedCount = 0;
+    let streamResult = null;
+    let streamIsError = false;
+    const handleLine = (rawLine) => {
+      if (signal?.aborted) return;
+      const ev = extractClaudeStreamDelta(rawLine);
+      if (ev.delta) {
+        accumulated += ev.delta;
+        emittedCount += 1;
+        safeEmitDelta(onDelta, ev.delta, accumulated);
+      } else if (ev.fullText) {
+        if (ev.fullText.startsWith(accumulated) && ev.fullText.length > accumulated.length) {
+          const diff = ev.fullText.slice(accumulated.length);
+          accumulated = ev.fullText;
+          emittedCount += 1;
+          safeEmitDelta(onDelta, diff, accumulated);
+        } else if (!accumulated) {
+          accumulated = ev.fullText;
+          emittedCount += 1;
+          safeEmitDelta(onDelta, ev.fullText, accumulated);
+        }
+      }
+      if (ev.result !== null) {
+        streamResult = ev.result;
+        streamIsError = ev.isError;
+      }
+    };
+    const { code, out, err } = await runProcess(bin, args, {
+      label: "claude",
+      timeout,
+      stdin: prompt,
+      signal,
+      onStdout: (chunk) => {
+        if (signal?.aborted) return;
+        lineBuf += String(chunk || "").replace(/^\uFEFF/, "");
+        const lines = lineBuf.split(/\r?\n/);
+        lineBuf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (signal?.aborted) break;
+          handleLine(line);
+        }
+      },
+    });
+    if (signal?.aborted) throw createAbortError();
+    if (lineBuf.trim()) handleLine(lineBuf);
+    if (code !== 0 && emittedCount === 0 && streamResult === null && /unknown option|unrecognized|invalid.*output-format|include-partial-messages/i.test(`${err}\n${out}`)) {
+      return runClaude(prompt, { bin, model, timeout, system, onDelta, signal, _disableStreamFallback: true });
+    }
+    if (streamIsError) throw new Error(String(streamResult || t("claude 返回错误")).slice(0, 300));
+    if (code !== 0 && streamResult === null) {
+      throw new Error((err || out || t("claude 退出码 {code}", { code })).trim().slice(0, 300));
+    }
+    const finalText = String(streamResult ?? accumulated);
+    if (finalText) {
+      if (emittedCount === 0) safeEmitDelta(onDelta, finalText, finalText);
+      return finalText;
+    }
+    throw new Error((err || out || t("claude 退出码 {code}", { code })).trim().slice(0, 300));
+  }
   const args = ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user,project", "--tools", "", "--system-prompt", system || JOURNAL_SYSTEM_PREFIX];
   if (model) args.push("--model", model);
-  const { code, out, err } = await runProcess(bin, args, { label: "claude", timeout, stdin: prompt });
+  const { code, out, err } = await runProcess(bin, args, { label: "claude", timeout, stdin: prompt, signal });
   let d;
   try { d = JSON.parse(out); } catch { throw new Error((err || out || t("claude 退出码 {code}", { code })).trim().slice(0, 300)); }
   if (d.is_error) throw new Error(String(d.result || t("claude 返回错误")).slice(0, 300));
-  return String(d.result || "");
+  const resultText = String(d.result || "");
+  if (typeof onDelta === "function" && resultText) safeEmitDelta(onDelta, resultText, resultText);
+  return resultText;
 }
 
 // Codex 只做一次整理，不落会话日志，避免把整理本身再次记进日记。
-export async function runCodex(prompt, { bin = "codex", model = "", effort = "low", timeout = 120, system = "" } = {}) {
+export async function runCodex(prompt, { bin = "codex", model = "", effort = "low", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-codex-"));
   const output = path.join(dir, "answer.txt");
   try {
@@ -204,20 +364,43 @@ export async function runCodex(prompt, { bin = "codex", model = "", effort = "lo
       const args = ["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--disable", "shell_tool", "-c", 'web_search="disabled"', "-c", "features.multi_agent=false", "-c", `model_reasoning_effort=${JSON.stringify(effort)}`, "--output-last-message", output];
       if (model) args.push("--model", model);
       args.push("-");
+      let settled = false;
+      let timer = null;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener?.("abort", onAbort);
+      };
+      const doneResolve = (val) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(val);
+      };
+      const doneReject = (e) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(e);
+      };
       const child = spawnCli(bin, args, { cwd: dir, env: buildEnv(), stdio: ["pipe", "ignore", "pipe"] });
+      const onAbort = () => {
+        killChildProcess(child);
+        doneReject(createAbortError());
+      };
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
       let err = "";
       child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
-      const timer = setTimeout(() => { killChildProcess(child); reject(new Error(t("codex 等了 {n} 秒没回来", { n: timeout }))); }, timeout * 1000);
-      child.on("error", (e) => { clearTimeout(timer); reject(new Error(t("启动 codex 失败：{msg}", { msg: e.message }))); });
+      timer = setTimeout(() => { killChildProcess(child); doneReject(new Error(t("codex 等了 {n} 秒没回来", { n: timeout }))); }, timeout * 1000);
+      child.on("error", (e) => doneReject(new Error(t("启动 codex 失败：{msg}", { msg: e.message }))));
       child.stdin.on("error", () => {});
       child.on("close", (code) => {
-        clearTimeout(timer);
-        if (code !== 0) return reject(new Error((err || t("codex 退出码 {code}", { code })).trim().slice(-500)));
+        if (code !== 0) return doneReject(new Error((err || t("codex 退出码 {code}", { code })).trim().slice(-500)));
         try {
           const answer = stripBom(fs.readFileSync(output, "utf8")).trim();
           if (!answer) throw new Error(t("codex 没有返回文字"));
-          resolve(answer);
-        } catch (e) { reject(e); }
+          safeEmitDelta(onDelta, answer, answer);
+          doneResolve(answer);
+        } catch (e) { doneReject(e); }
       });
       child.stdin.end(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`);
     });
@@ -231,32 +414,62 @@ function flattenForCmd(text, bin) {
   return String(text).replace(/\r?\n/g, " ");
 }
 
-async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "" } = {}) {
+async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const rawPrompt = `${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`;
-  const useStdin = process.platform === "win32" && rawPrompt.length > 6000;
+  const wantStream = typeof onDelta === "function";
+  const useStdin = wantStream || (process.platform === "win32" && rawPrompt.length > 6000);
   if (useStdin) {
     const args = ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands"];
     if (model) args.push("--model", model);
     const stdinPayload = JSON.stringify({ event: "user", message: { content: rawPrompt } }) + "\n";
-    const { code, out, err } = await runProcess(bin, args, { label: "agy", timeout, stdin: stdinPayload });
+    let lineBuf = "";
     let result = null;
     let assistantText = "";
-    for (const rawLine of String(out || "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line.startsWith("{")) continue;
+    let emittedCount = 0;
+    const handleLine = (rawLine) => {
+      if (signal?.aborted) return;
+      const line = String(rawLine || "").trim();
+      if (!line.startsWith("{")) return;
       let msg;
-      try { msg = JSON.parse(line); } catch { continue; }
+      try { msg = JSON.parse(line); } catch { return; }
       if (msg?.event === "step_update" && msg.step_update?.step_type === "agent_response") {
         const delta = msg.step_update.text_delta ?? msg.step_update.text ?? msg.step_update.content;
-        if (typeof delta === "string") assistantText += delta;
+        if (typeof delta === "string" && delta) {
+          assistantText += delta;
+          emittedCount += 1;
+          safeEmitDelta(onDelta, delta, assistantText);
+        }
       } else if (msg?.event === "result" && msg.result) {
         result = msg.result;
       }
-    }
+    };
+    const { code, out, err } = await runProcess(bin, args, {
+      label: "agy",
+      timeout,
+      stdin: stdinPayload,
+      signal,
+      onStdout: (chunk) => {
+        if (signal?.aborted) return;
+        lineBuf += String(chunk || "").replace(/^\uFEFF/, "");
+        const lines = lineBuf.split(/\r?\n/);
+        lineBuf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (signal?.aborted) break;
+          handleLine(line);
+        }
+      },
+    });
+    if (signal?.aborted) throw createAbortError();
+    if (lineBuf.trim()) handleLine(lineBuf);
     if (result?.status && result.status !== "SUCCESS") {
       throw new Error(String(result.error || err || t("agy 返回错误")).slice(0, 300));
     }
-    if (result?.status === "SUCCESS") return String(result.response ?? assistantText).trim();
+    if (result?.status === "SUCCESS") {
+      const finalText = String(result.response ?? assistantText).trim();
+      if (finalText && emittedCount === 0) safeEmitDelta(onDelta, finalText, finalText);
+      return finalText;
+    }
     if (code === 0 && assistantText.trim()) return assistantText.trim();
     throw new Error((err || out || t("agy 退出码 {code}", { code })).trim().slice(0, 300));
   }
@@ -264,38 +477,47 @@ async function runAgy(prompt, { bin = "agy", model = "gemini-3.8-flash-low", tim
   const args = ["--output-format", "json", "--disable-slash-commands"];
   if (model) args.push("--model", model);
   args.push(`--print=${fullPrompt}`);
-  const { code, out, err } = await runProcess(bin, args, { label: "agy", timeout });
+  const { code, out, err } = await runProcess(bin, args, { label: "agy", timeout, signal });
   let d;
   try { d = JSON.parse(out); } catch { throw new Error((err || out || t("agy 退出码 {code}", { code })).trim().slice(0, 300)); }
   if (d.status && d.status !== "SUCCESS") throw new Error(String(d.error || err || t("agy 返回错误")).slice(0, 300));
   return String(d.response || "").trim();
 }
 
-async function runQoderCli(prompt, { bin = "qodercli", model = "", timeout = 120, system = "" } = {}) {
+async function runQoderCli(prompt, { bin = "qodercli", model = "", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["-p", fullPrompt, "-o", "json", "--no-session-persistence", "--tools", ""];
   if (model) args.push("-m", model);
-  const { code, out, err } = await runProcess(bin, args, { label: "qodercli", timeout });
+  const { code, out, err } = await runProcess(bin, args, { label: "qodercli", timeout, signal });
   let d;
   try { d = JSON.parse(out); } catch { throw new Error((err || out || t("qodercli 退出码 {code}", { code })).trim().slice(0, 300)); }
   if (d.is_error) throw new Error(String(d.result || t("qodercli 返回错误")).slice(0, 300));
-  return String(d.result || "").trim();
+  const answer = String(d.result || "").trim();
+  safeEmitDelta(onDelta, answer, answer);
+  return answer;
 }
 
-async function runCodeBuddy(prompt, { bin = "codebuddy", model = "", timeout = 120, system = "" } = {}) {
+async function runCodeBuddy(prompt, { bin = "codebuddy", model = "", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["-p", "--output-format", "json", "--tools", ""];
   if (model) args.push("--model", model);
   args.push(fullPrompt);
-  const { code, out, err } = await runProcess(bin, args, { label: "codebuddy", timeout });
+  const { code, out, err } = await runProcess(bin, args, { label: "codebuddy", timeout, signal });
   let d;
   try { d = JSON.parse(out); } catch { throw new Error((err || out || t("codebuddy 退出码 {code}", { code })).trim().slice(0, 300)); }
   const res = Array.isArray(d) ? d.findLast((x) => x && x.type === "result") : d;
   if (res?.is_error) throw new Error(String(res.result || t("codebuddy 返回错误")).slice(0, 300));
-  if (res && typeof res.result === "string") return res.result.trim();
+  if (res && typeof res.result === "string") {
+    const answer = res.result.trim();
+    safeEmitDelta(onDelta, answer, answer);
+    return answer;
+  }
   const msg = Array.isArray(d) ? d.findLast((x) => x && x.type === "message" && x.role === "assistant") : null;
   const text = (msg?.content || []).map((c) => c?.text || "").join("\n").trim();
   if (!text) throw new Error(t("codebuddy 没有返回文字"));
+  safeEmitDelta(onDelta, text, text);
   return text;
 }
 
@@ -313,21 +535,31 @@ export function setMobileHttpRequest(fn) {
   mobileRequestUrl = typeof fn === "function" ? fn : null;
 }
 
-function requestViaFetch(urlStr, headers, body, timeoutMs) {
+function requestViaFetch(urlStr, headers, body, timeoutMs, { signal = null } = {}) {
+  if (signal?.aborted) return Promise.reject(createAbortError());
   const ctrl = typeof AbortController === "function" ? new AbortController() : null;
   let timer = null;
+  let onAbort = null;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
       ctrl?.abort?.();
       reject(new Error(t("API 请求超时（{n} 秒）", { n: Math.round(timeoutMs / 1000) })));
     }, timeoutMs);
   });
+  const abortPromise = signal ? new Promise((_, reject) => {
+    onAbort = () => {
+      ctrl?.abort?.();
+      reject(createAbortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  }) : null;
   const reqPromise = (async () => {
     if (typeof mobileRequestUrl === "function") {
       const res = await mobileRequestUrl({ url: urlStr, method: "POST", headers, body, throw: false });
       return {
         status: Number(res?.status) || 0,
         text: typeof res?.text === "string" ? res.text : JSON.stringify(res?.json ?? ""),
+        streamed: false,
       };
     }
     const res = await globalThis.fetch(urlStr, {
@@ -336,43 +568,125 @@ function requestViaFetch(urlStr, headers, body, timeoutMs) {
       body,
       ...(ctrl ? { signal: ctrl.signal } : {}),
     });
-    return { status: res.status || 0, text: await res.text() };
+    return { status: res.status || 0, text: await res.text(), streamed: false };
   })();
-  return Promise.race([reqPromise, timeoutPromise]).finally(() => { if (timer) clearTimeout(timer); });
+  const racers = abortPromise ? [reqPromise, timeoutPromise, abortPromise] : [reqPromise, timeoutPromise];
+  return Promise.race(racers).finally(() => {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  });
 }
 
-function defaultRequestJson(urlStr, headers, body, timeoutMs) {
-  if (process.platform === "mobile" || (typeof window !== "undefined" && window.app?.isMobile)) {
-    return requestViaFetch(urlStr, headers, body, timeoutMs);
+function defaultRequestJson(urlStr, headers, body, timeoutMs, { onDelta = null, signal = null } = {}) {
+  if (isMobileRuntime()) {
+    return requestViaFetch(urlStr, headers, body, timeoutMs, { signal });
   }
+  if (signal?.aborted) return Promise.reject(createAbortError());
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let req = null;
+    let activeRes = null;
+    const onAbort = () => {
+      const err = createAbortError();
+      doneReject(err);
+      activeRes?.destroy?.();
+      req?.destroy?.();
+    };
+    const cleanup = () => {
+      signal?.removeEventListener?.("abort", onAbort);
+    };
+    const doneResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
+    const doneReject = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
     const u = new URL(urlStr);
     const transport = u.protocol === "http:" ? http : https;
-    const req = transport.request(u, { method: "POST", headers, timeout: timeoutMs }, (res) => {
+    req = transport.request(u, { method: "POST", headers, timeout: timeoutMs }, (res) => {
+      activeRes = res;
+      const status = res.statusCode || 0;
+      const contentType = String(res.headers?.["content-type"] || "").toLowerCase();
+      const isSse = typeof onDelta === "function" && status >= 200 && status < 300 && contentType.includes("text/event-stream");
       let data = "";
-      res.on("data", (chunk) => { data += chunk; });
-      res.on("end", () => resolve({ status: res.statusCode || 0, text: data }));
+      let sseBuf = "";
+      let accumulated = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => {
+        if (settled || signal?.aborted) return;
+        if (isSse) {
+          sseBuf += chunk;
+          const parsed = parseOpenAiSseLines(sseBuf);
+          sseBuf = parsed.remainder;
+          for (const d of parsed.deltas) {
+            if (settled || signal?.aborted) break;
+            accumulated += d;
+            safeEmitDelta(onDelta, d, accumulated);
+          }
+        } else {
+          data += chunk;
+        }
+      });
+      res.on("error", (e) => doneReject(e));
+      res.on("end", () => {
+        if (settled || signal?.aborted) return;
+        if (isSse) {
+          if (sseBuf.trim()) {
+            const parsed = parseOpenAiSseLines(`${sseBuf}\n`);
+            for (const d of parsed.deltas) {
+              if (settled || signal?.aborted) break;
+              accumulated += d;
+              safeEmitDelta(onDelta, d, accumulated);
+            }
+          }
+          if (settled || signal?.aborted) return;
+          doneResolve({ status, text: accumulated, streamed: true });
+        } else {
+          doneResolve({ status, text: data, streamed: false });
+        }
+      });
     });
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
     req.on("timeout", () => { req.destroy(new Error(t("API 请求超时（{n} 秒）", { n: Math.round(timeoutMs / 1000) }))); });
-    req.on("error", (e) => reject(e));
+    req.on("error", (e) => doneReject(e));
     req.write(body);
     req.end();
   });
 }
 
-export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", timeout = 60, system = "", requestFn = defaultRequestJson } = {}) {
+export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", timeout = 60, system = "", requestFn = defaultRequestJson, onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const endpoint = normalizeApiUrl(url);
   if (!endpoint) throw new Error(t("请先填写 API Base URL"));
   if (!String(model || "").trim()) throw new Error(t("请先填写整理用的模型名称"));
+  const wantStream = typeof onDelta === "function" && !isMobileRuntime();
   const messages = [
     { role: "system", content: system || JOURNAL_SYSTEM_PREFIX },
     { role: "user", content: prompt },
   ];
   const headers = { "Content-Type": "application/json" };
+  if (wantStream) headers.Accept = "text/event-stream";
   const resolvedKey = resolveSecret(apiKey);
   if (resolvedKey) headers.Authorization = `Bearer ${resolvedKey}`;
-  const payload = JSON.stringify({ model: String(model).trim(), messages, temperature: 0.2 });
-  const { status, text } = await requestFn(endpoint, headers, payload, Math.max(5, Number(timeout) || 60) * 1000);
+  const payload = JSON.stringify({
+    model: String(model).trim(),
+    messages,
+    temperature: 0.2,
+    ...(wantStream ? { stream: true } : {}),
+  });
+  const res = await requestFn(endpoint, headers, payload, Math.max(5, Number(timeout) || 60) * 1000, { onDelta, signal });
+  if (res?.streamed) {
+    const answer = String(res.text || "").trim();
+    if (!answer) throw new Error(t("API 没有返回有效内容"));
+    return answer;
+  }
+  const { status, text } = res || {};
   let parsed = null;
   try { parsed = JSON.parse(text); } catch { /* non-JSON body */ }
   if (status < 200 || status >= 300) {
@@ -382,6 +696,7 @@ export async function runOpenAiApi(prompt, { url = "", apiKey = "", model = "", 
   const content = parsed?.choices?.[0]?.message?.content;
   const answer = Array.isArray(content) ? content.map((c) => c?.text || "").join("\n").trim() : String(content || "").trim();
   if (!answer) throw new Error(t("API 没有返回有效内容"));
+  safeEmitDelta(onDelta, answer, answer);
   return answer;
 }
 
@@ -455,7 +770,7 @@ export function journalProviderChain(cfg = {}, { homeDir = home(), env = process
   return list;
 }
 
-function runWithProvider(provider, prompt, cfg = {}, { polish = false, env = process.env, model, primary = false } = {}) {
+function runWithProvider(provider, prompt, cfg = {}, { polish = false, env = process.env, model, primary = false, onDelta = null, signal = null } = {}) {
   const spec = JOURNAL_PROVIDERS[provider];
   const polishModel = polish && String(cfg.roundPolishModel || "").trim();
   const picked = model !== undefined
@@ -470,44 +785,65 @@ function runWithProvider(provider, prompt, cfg = {}, { polish = false, env = pro
       model: picked,
       timeout,
       system,
+      onDelta,
+      signal,
     });
   }
   const configured = (primary ? cfg.autoLogPath : "") || (spec ? cfg.delegate?.[spec.delegateKey]?.path : "") || "";
   const bin = resolveBin(spec?.binName || provider, configured, home(), env) || spec?.binName || provider;
-  if (provider === "codex") return runCodex(prompt, { bin, model: picked, effort: cfg.autoLogEffort || "low", timeout, system });
-  if (provider === "agy") return runAgy(prompt, { bin, model: picked || "gemini-3.8-flash-low", timeout, system });
-  if (provider === "qodercli") return runQoderCli(prompt, { bin, model: picked, timeout, system });
-  if (provider === "codebuddy") return runCodeBuddy(prompt, { bin, model: picked, timeout, system });
-  if (provider === "deepseek") return runDeepseekCli(prompt, { bin, model: picked || "deepseek-chat", timeout, system });
-  return runClaude(prompt, { bin, model: picked || "haiku", timeout, system });
+  if (provider === "codex") return runCodex(prompt, { bin, model: picked, effort: cfg.autoLogEffort || "low", timeout, system, onDelta, signal });
+  if (provider === "agy") return runAgy(prompt, { bin, model: picked || "gemini-3.8-flash-low", timeout, system, onDelta, signal });
+  if (provider === "qodercli") return runQoderCli(prompt, { bin, model: picked, timeout, system, onDelta, signal });
+  if (provider === "codebuddy") return runCodeBuddy(prompt, { bin, model: picked, timeout, system, onDelta, signal });
+  if (provider === "deepseek") return runDeepseekCli(prompt, { bin, model: picked || "deepseek-chat", timeout, system, onDelta, signal });
+  return runClaude(prompt, { bin, model: picked || "haiku", timeout, system, onDelta, signal });
 }
 
 // DeepSeek CLI：-p 一问一答，--output-format text 只要正文；包装脚本已把 key 和 HOME 准备好。
-async function runDeepseekCli(prompt, { bin = "deepseek-ds", model = "deepseek-chat", timeout = 120, system = "" } = {}) {
+async function runDeepseekCli(prompt, { bin = "deepseek-ds", model = "deepseek-chat", timeout = 120, system = "", onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const fullPrompt = flattenForCmd(`${system || JOURNAL_SYSTEM_PREFIX}\n\n${prompt}`, bin);
   const args = ["-p", fullPrompt, "--output-format", "text", "--skip-trust"];
   if (model) args.push("-m", model);
-  const { code, out, err } = await runProcess(bin, args, { label: "deepseek", timeout });
+  const { code, out, err } = await runProcess(bin, args, { label: "deepseek", timeout, signal });
   const text = String(out || "").trim();
   if (!text) throw new Error((err || t("deepseek 退出码 {code}", { code })).trim().slice(-400));
+  safeEmitDelta(onDelta, text, text);
   return text;
 }
 
-export async function runJournalModel(prompt, cfg = {}, { polish = false, env = process.env, automatic = false } = {}) {
+export async function runJournalModel(prompt, cfg = {}, { polish = false, env = process.env, automatic = false, onDelta = null, signal = null } = {}) {
+  if (signal?.aborted) throw createAbortError();
   const chain = journalProviderChain(cfg, { env });
   const cooldownMs = Math.max(1, Number(cfg.autoLogCooldownMin) || DEFAULT_COOLDOWN_MIN) * 60000;
   let lastError = null;
   for (let i = 0; i < chain.length; i++) {
     const entry = chain[i];
+    let emitted = false;
+    const trackedOnDelta = typeof onDelta === "function"
+      ? (delta, acc) => {
+        emitted = true;
+        onDelta(delta, acc);
+      }
+      : null;
     try {
-      if (entry.id === "api" && !(await hasApiConsent(cfg, { automatic, fallback: !entry.primary }))) {
+      if (entry.id === "api" && !(await awaitWithAbort(hasApiConsent(cfg, { automatic, fallback: !entry.primary }), signal))) {
         throw new Error(t("没有授权调用 API（会产生费用），这次先用会话标题记"));
       }
-      const out = await runWithProvider(entry.id, prompt, cfg, { polish, env, model: entry.model, primary: entry.primary });
+      if (signal?.aborted) throw createAbortError();
+      const out = await runWithProvider(entry.id, prompt, cfg, {
+        polish,
+        env,
+        model: entry.model,
+        primary: entry.primary,
+        onDelta: trackedOnDelta,
+        signal,
+      });
       lastGoodProvider = entry.id;
       return out;
     } catch (e) {
       lastError = e;
+      if (signal?.aborted || isAbortError(e) || emitted) throw e;
       const message = String(e?.message || e);
       // 配置没填全时换一家也没用，直接报出来。
       if (chain.length === 1 || CONFIG_ERROR_RE.test(message)) throw e;
