@@ -57,5 +57,5 @@ npm run lint && npm run build && npm test && npm run eval && npm run check:deplo
 
 - 有暂存改动加 `git diff --cached --check`。改 Swift 加 `swiftc -typecheck src/menubar.swift` 和 `swiftlint lint src/menubar.swift`。
 - 安装、操作正式库、提交和发布须有对应授权。安装用 `npm run install:plugin -- <Vault路径>`，重载用 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。未经确认不改发布版本或打标签。
-- AI 施工默认走 PR 工作流：常规改动先建分支提交并创建 GitHub PR（`gh pr create`），等待 CI 与评审反馈；未经明确授权禁止直推 `main` 或自行合并 PR。
+- AI 施工走小粒度 PR：常规改动建分支提 PR（`gh pr create`），未过本地门禁前加 `--draft`，全绿后再 `gh pr ready`；PR 正文写清范围与实测命令。收到 `review-loop`/CodeRabbit 有效意见后在同分支补 commit 复审，不采纳项简要说明原因；未经明确授权禁直推 `main` 或自合并。
 - 同步受影响的 Spec 和交接文档，注明实测平台和未测空白，单平台结果不外推。
