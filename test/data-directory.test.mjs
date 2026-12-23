@@ -143,10 +143,13 @@ test("切换后后台回答继续写入已迁移的文件，任务绑定和派�
   plugin.settings.taskBindings = { demo: { path: job.path } };
   add(job.path, "任务");
   add(job.payloadPath, "草稿");
-  await saveBackgroundAnswer(plugin, job, { n: 1, said: "甲".repeat(501) });
+  await saveBackgroundAnswer(plugin, job, { n: 1, said: "甲".repeat(1205) });
+  assert(job.backgroundFile?.includes("Agent Deck/Answers/"));
   await migrateDataDirectory(plugin, root);
-  const link = await saveBackgroundAnswer(plugin, job, { n: 1, said: "乙".repeat(501) });
+  assert(job.backgroundFile?.startsWith(root + "/Answers/"));
+  const link = await saveBackgroundAnswer(plugin, job, { n: 2, said: "乙".repeat(1205) });
   assert(link.includes(root + "/Answers/"));
+  assert(link.includes("#第 2 轮"));
   assert.equal(job.payloadPath, root + "/派发/a.md");
   assert.equal(job.path, root + "/任务/a.md");
   assert(plugin.settings.taskBoardFiles[job.path]);

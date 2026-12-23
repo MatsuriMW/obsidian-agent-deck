@@ -517,8 +517,8 @@ function fixture(note) {
   p.settings.autoLogDetail = 'brief'; p.settings.autoLogGranularity = 'latest';
   return p;
 }
-test('500 characters stay inline verbatim, 501 characters become a clean full Q&A file', async () => {
-  for (const size of [500, 501]) {
+test('1200 characters stay inline verbatim, 1201 characters become a clean full Q&A file', async () => {
+  for (const size of [1200, 1201]) {
     const p = fixture('- DOING 任务 ^ad-length\n');
     const reply = '🙂'.repeat(size);
     const job = { id: 'length', agent: 'claude', name: '任务', question: '- TODO 完整问题 ^ad-question', blockId: 'ad-length',
@@ -526,16 +526,16 @@ test('500 characters stay inline verbatim, 501 characters become a clean full Q&
     p.jobs.length = job;
     const d = new Delegator(p);
     await d.writeResult(job);
-    if (size === 500) {
+    if (size === 1200) {
       assert.ok(p.note().includes(reply));
       assert.equal([...p.files.keys()].filter(path => path.endsWith('.md')).length, 1, 'short answers create no file');
     } else {
       const file = p.files.get(job.backgroundFiles[1].path);
-      assert.ok(file.text.includes('## 问题\n\n完整问题'));
+      assert.ok(file.text.includes('## 第 1 轮\n\n### 问题\n\n完整问题'));
       assert.ok(file.text.includes(reply));
       assert.ok(!/agent-deck|ad-question|length-session|sha256|<!--/.test(file.text));
-      assert.ok(p.note().includes('[[保留占位'.replace('保留占位', job.backgroundFiles[1].path + '|')));
-      assert.ok(!p.note().includes('🙂'));
+      assert.ok(p.note().includes(`[[${job.backgroundFiles[1].path}#第 1 轮|完整回答]]`));
+      assert.ok(p.note().includes('完整回答'));
     }
     const once = p.note(); await d.writeResult(job); assert.equal(p.note(), once);
   }
@@ -561,7 +561,7 @@ test('simultaneous background results preserve each file, result and binding', a
     assert.ok(p.files.get(path).text.includes(longReply + i));
     assert.ok(p.files.get(path).text.includes('完整问题 ' + i));
     assert.ok(J.hasRecordedTurn(p.note(),job.sessionId,1));
-    assert.ok(p.note().includes(`[[${path}|`));
+    assert.ok(p.note().includes(`[[${path}#第 1 轮|`));
     assert.equal(job.resultWritten, true);
   }
   assert.ok(p.note().includes('new-session')); assert.ok(p.note().length < 1800);
@@ -577,7 +577,7 @@ test('scans use the same file policy and avoid the polish/merge paths', async ()
   const sync = new JournalSync(p);
   sync.queueRefineTurn = () => assert.fail('no polish calls'); sync.queueMerge = () => assert.fail('no merges');
   sync.results(p.note()); await pending;
-  assert.ok(p.note().includes('完整问答')); assert.ok(!p.note().includes('旧摘要'));
+  assert.ok(p.note().includes('完整回答')); assert.ok(!p.note().includes('旧摘要'));
   assert.ok(p.files.get(p.jobs.one.backgroundFiles[1].path).text.includes('原始问题'));
 });
 test('Claude background subprocess drains complete UTF-8 output and automatically saves a full transcript', async () => {
@@ -709,7 +709,40 @@ test('Windows CRLF pending lines clear cleanly and reserved filenames like CON a
   const job = { id: 'win-res', agent: 'claude', name: 'CON.', blockId: 'ad-con', path: 'journal.md', sessionId: 'win-res-sid', destination: 'background', state: 'done', result: longReply };
   p.jobs['win-res'] = job;
   await new Delegator(p).writeResult(job);
-  assert.ok(job.backgroundFiles[1].path.startsWith('Agent Deck/Answers/CON_-'), job.backgroundFiles[1].path);
+  assert.match(job.backgroundFiles[1].path, /^Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-CON_\.md$/);
+});
+
+test('legacy single-file Answers are not duplicated on re-entry and round 2 uses new monthly path', async () => {
+  const { saveBackgroundAnswer } = await import('../src/background-output.js');
+  const p = fixture('- DOING 旧任务 ^ad-legacy\n');
+  const legacyPath = 'Agent Deck/Answers/2026-11-01-旧任务-1.md';
+  const legacyBody = '# 旧任务\n\n## 问题\n\n旧问题\n\n## 回答\n\n' + longReply + '\n';
+  p.files.set(legacyPath, { path: legacyPath, text: legacyBody });
+  const job = {
+    id: 'legacy-1',
+    agent: 'claude',
+    name: '旧任务',
+    blockId: 'ad-legacy',
+    path: 'journal.md',
+    sessionId: 'legacy-sid',
+    destination: 'background',
+    state: 'done',
+    backgroundFiles: { 1: { path: legacyPath, hash: 'deadbeef' } },
+  };
+  const r1 = await saveBackgroundAnswer(p, job, { n: 1, ask: '旧问题', said: longReply });
+  assert.equal(p.files.get(legacyPath).text, legacyBody, 'legacy round 1 file stays byte-for-byte untouched');
+  assert.ok(r1.includes(`[[${legacyPath}|完整回答]]`), 'legacy link omits #第 1 轮 anchor');
+
+  await saveBackgroundAnswer(p, job, { n: 2, ask: '新问题', said: longReply + '第二轮' });
+  assert.equal(p.files.get(legacyPath).text, legacyBody, 'round 2 does not append into legacy -1.md');
+  assert.match(job.backgroundFiles[2].path, /^Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-旧任务\.md$/);
+
+  // If user renames/deletes ## 第 2 轮 heading, re-entering round 2 does not duplicate content.
+  const newPath = job.backgroundFiles[2].path;
+  const edited = p.files.get(newPath).text.replace('## 第 2 轮', '## 我的笔记标题');
+  p.files.set(newPath, { path: newPath, text: edited });
+  await saveBackgroundAnswer(p, job, { n: 2, ask: '新问题', said: longReply + '第二轮' });
+  assert.equal(p.files.get(newPath).text, edited, 'renamed round heading is not re-appended');
 });
 
 test('派发写回只接受唯一有效块号，无块号时仅接受唯一原行', async () => {

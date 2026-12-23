@@ -297,5 +297,15 @@ console.log('PASS AI folding groups exclude manual notes and nested tasks; lates
  assert.equal(crlfGroups.length, 1);
  assert.equal(crlfGroups[0].key, 'ad-crlf-rec');
  assert.deepEqual(crlfGroups[0].records, [1]);
+
+ // Generated 📄 payload/answer/conversation attachment links fold inside the AI record group
+ const attachNote = [
+  '- DONE 🤖 归档与载荷折叠测试 ^ad-attach-fold',
+  '\t- 📄 [[Agent Deck/派发/2026-12-24-^ad-attach-fold-task.md|本次载荷]]',
+  '\t- 💬 第1轮：已处理完毕 <!-- ad-turn:s-att:1 -->',
+ ].join('\n');
+ const attachGroups = aiRecordGroups(attachNote);
+ assert.equal(attachGroups.length, 1);
+ assert.deepEqual(attachGroups[0].records, [1, 2], '📄 generated payload line folds inside the AI record group');
 }
 });

@@ -326,3 +326,35 @@ export class QuickCaptureModal extends Modal {
 
   onClose() { this.contentEl.empty(); }
 }
+
+export function renderHistorySeedBanner(parent, plugin, onRefresh = null) {
+  const host = resolveKernelContext(plugin).host;
+  const banner = host?.settings?.ui?.historySeedBanner;
+  if (!banner?.days) return null;
+  const wrap = parent.createDiv({ cls: "ad-update-banner ad-history-banner" });
+  const info = wrap.createDiv({ cls: "ad-update-banner__text" });
+  setLucide(info.createSpan({ cls: "ad-update-banner__ico" }), "history");
+  info.createSpan({ text: t("已载入最近 {days} 天对话", { days: banner.days }) });
+  const acts = wrap.createDiv({ cls: "ad-update-banner__actions" });
+  const clear = () => {
+    if (host.settings?.ui) delete host.settings.ui.historySeedBanner;
+    host.saveSettings?.()?.catch?.(() => {});
+    onRefresh?.();
+  };
+  const moreBtn = acts.createEl("button", {
+    cls: "ad-update-banner__go",
+    text: t("导入更多历史"),
+    attr: { type: "button" },
+  });
+  moreBtn.onclick = () => {
+    clear();
+    resolveKernelContext(plugin).tracking.openHistoryScopeModal?.()?.catch?.(() => {});
+  };
+  const dismissBtn = acts.createEl("button", {
+    cls: "ad-update-banner__dismiss",
+    attr: { type: "button", "aria-label": t("关闭提示"), title: t("关闭提示") },
+  });
+  setLucide(dismissBtn, "x");
+  dismissBtn.onclick = clear;
+  return wrap;
+}

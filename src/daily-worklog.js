@@ -212,7 +212,7 @@ export function collectWorklog(text, { taskStatuses, jobs = [], trigger = "@", d
         details.set(parent, list);
       }
     }
-    if (!J.LIST_RE.test(line) || J.RECORD_LINE_RE.test(line)) continue;
+    if (!J.LIST_RE.test(line) || J.RECORD_LINE_RE.test(line) || J.isGeneratedOutputLine(line)) continue;
     const kw = J.kwLine(line, taskStatuses);
     const part = J.splitTask(line);
     if (!kw || !part || (part.cb && !kw.kw)) continue;

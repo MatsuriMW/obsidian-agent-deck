@@ -69,12 +69,30 @@ async function finishFirstRun(plugin) {
   if (ctx.host.settings.primaryAgentsInitialized === false) await ctx.tracking.initializePrimaryAgents();
 }
 
+export async function openHistoryScopeModal(plugin, { ModalClass = HistoryScopeModal, estimate = estimateAgentHistory } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const tracking = ctx.tracking;
+  if (ctx.host._unloaded) return false;
+  const detected = tracking.detectedHarnesses?.()?.detected || {};
+  const pending = Object.keys(AGENTS).filter((id) => tracking.agentEnabled(id));
+  const estimates = [];
+  for (const agent of pending) {
+    const est = await estimate(tracking.usage, agent);
+    if (!est.hasHistory && detected[agent] && !AGENTS[agent]?.customTracking) Object.assign(est, { hasHistory: true, unknown: true });
+    if (est.hasHistory) estimates.push(est);
+  }
+  if (!estimates.length || ctx.host._unloaded) return false;
+  new ModalClass(ctx.host.app, plugin, estimates).open();
+  return true;
+}
+
 /**
  * After a full scan: agents that are enabled but have no history choice yet and
- * do have local history are offered in one dialog. Each agent is checked once
- * per plugin session; closing the dialog asks again on the next launch.
+ * do have local history are offered in one dialog. On a brand-new install, seed
+ * a calm 7-day window silently with a dismissible sidebar banner instead of
+ * popping a blocking modal on minute 1.
  */
-export async function maybePromptHistoryScopes(plugin, { ModalClass = HistoryScopeModal, estimate = estimateAgentHistory } = {}) {
+export async function maybePromptHistoryScopes(plugin, { ModalClass = HistoryScopeModal, estimate = estimateAgentHistory, quietFreshInstall } = {}) {
   const ctx = resolveKernelContext(plugin);
   const tracking = ctx.tracking;
   if (ctx.host._unloaded || tracking._historyPrompting) return false;
@@ -85,6 +103,11 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
     await finishFirstRun(plugin);
     return false;
   }
+  const isFresh = quietFreshInstall ?? (
+    settings.primaryAgentsInitialized === false
+    && Object.keys(settings.agentHistory || {}).length === 0
+    && ModalClass === HistoryScopeModal
+  );
   tracking._historyPrompting = true;
   try {
     const detected = tracking.detectedHarnesses?.()?.detected || {};
@@ -99,6 +122,28 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
     if (!estimates.length) {
       await finishFirstRun(plugin);
       return false;
+    }
+    if (isFresh) {
+      const seedDays = 7;
+      const map = { ...(settings.agentHistory || {}) };
+      for (const est of estimates) map[est.agent] = seedDays;
+      settings.agentHistory = map;
+      (settings.ui ||= {}).historySeedBanner = { days: seedDays, agents: estimates.map((e) => e.agent) };
+      await ctx.host.saveSettings();
+      await finishFirstRun(plugin);
+      (async () => {
+        for (const est of estimates) {
+          if (ctx.host._unloaded) break;
+          try { await backfillAgentHistory(plugin, est.agent); } catch { /* ignore */ }
+        }
+        if (!ctx.host._unloaded && !(settings.primaryAgents?.length)) {
+          settings.primaryAgentsInitialized = false;
+          await finishFirstRun(plugin);
+          ctx.ui?.refreshUI?.();
+        }
+      })();
+      ctx.ui?.refreshUI?.();
+      return true;
     }
     new ModalClass(ctx.host.app, plugin, estimates).open();
     return true;

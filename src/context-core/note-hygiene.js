@@ -239,7 +239,7 @@ const HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|�
 const OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
 
 export function outputLinkKind(target, dataDir) {
-  const low = normalizeRelPath(target).toLowerCase();
+  const low = normalizeRelPath(String(target || "").split("#")[0]).toLowerCase();
   for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
     for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
       if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
@@ -264,7 +264,12 @@ export function isHandoffFieldLine(line) {
 }
 
 export function isAnswerArchiveLine(line, dataDir) {
-  return outputLineKind(line, dataDir) === "answersDir";
+  if (outputLineKind(line, dataDir) === "answersDir") return true;
+  const s = String(line || "");
+  for (const m of s.matchAll(/📄\s+\[\[([^\]|\n]+)/g)) {
+    if (outputLinkKind(m[1], dataDir) === "answersDir") return true;
+  }
+  return false;
 }
 
 export function isHandoffLine(line) {

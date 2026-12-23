@@ -142,6 +142,20 @@ test("first run with nothing to ask still recommends primaries", async () => {
   assert.equal(calls.primaries, 1);
 });
 
+test("fresh install seeds 7-day history quietly with a dismissible banner instead of blocking modal", async () => {
+  const { plugin, calls } = fakePlugin({ enabled: ["claude", "dsh"], settings: { primaryAgentsInitialized: false, agentHistory: {} } });
+  const estimate = async (_usage, agent) => ({ agent, files: { 30: 2, 90: 2, all: 2 }, bytes: { all: 20 }, dbBytes: 0, hasHistory: true });
+  const ok = await onboarding.maybePromptHistoryScopes(plugin, {
+    ModalClass: class { open() { throw new Error("must not open blocking modal on fresh install"); } },
+    estimate,
+    quietFreshInstall: true,
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(plugin.settings.agentHistory, { claude: 7, dsh: 7 });
+  assert.deepEqual(plugin.settings.ui.historySeedBanner, { days: 7, agents: ["claude", "dsh"] });
+  assert.equal(calls.primaries, 1);
+});
+
 test("changing a scope saves it and re-reads only that agent with visible progress", async () => {
   const { plugin, calls } = fakePlugin();
   const notices = [];

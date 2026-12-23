@@ -261,7 +261,7 @@ export function extractBlockResultText(noteText = "", { blockId = "", title = ""
       const turn = /<!--\s*ad-turn:([A-Za-z0-9_-]+):\d+\s*-->/.exec(trimmed);
       if (turn && turn[1] !== sessionId && turn[1] !== shortSid) continue;
     }
-    const wikiMatch = /\[\[([^\]|]*Answers\/[^\]|]+\.md)(?:\|[^\]]*)?\]\]/i.exec(trimmed);
+    const wikiMatch = /\[\[([^\]|#]*Answers\/[^\]|#]+\.md)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/i.exec(trimmed);
     const mdMatch = /\[[^\]]+\]\(([^)]*Answers\/[^)]+\.md)\)/i.exec(trimmed);
     const matchedLink = (wikiMatch && wikiMatch[1]) || (mdMatch && mdMatch[1]) || "";
     if (matchedLink) answerLink = matchedLink.trim();

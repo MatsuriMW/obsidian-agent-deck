@@ -368,7 +368,7 @@ export function planJournal(text, { tracked = new Map(), archived = new Set(), t
   };
   const hasOpenNestedAiChild = (startIdx, endIdx) => {
     for (let n = startIdx + 1; n < endIdx; n++) {
-      if (fence.has(n) || !J.LIST_RE.test(lines[n]) || J.RECORD_LINE_RE.test(lines[n])) continue;
+      if (fence.has(n) || !J.LIST_RE.test(lines[n]) || J.RECORD_LINE_RE.test(lines[n]) || J.isGeneratedOutputLine(lines[n])) continue;
       const child = inspectEntry(n, endIdx);
       if (child?.ai && child.k.kw && !J.DONE_KWS.includes(child.k.kw)) return true;
     }

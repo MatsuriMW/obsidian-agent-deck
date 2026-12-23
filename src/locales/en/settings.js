@@ -987,4 +987,6 @@ export default {
   "仅挂镜像（默认）": "Mirror link only (default)",
   "写入完整条目": "Write full entry",
   "不写入日记": "Do not add",
+  "普通派发保存快照文件": "Save payload snapshot on normal dispatch",
+  "默认仅在写草稿或上下文超过 12000 字时生成派发文件；开启后每次派发都会留存一份完整载荷": "By default snapshots are created only for drafts or prompts over 12,000 chars; enable to save a file for every dispatch",
 };

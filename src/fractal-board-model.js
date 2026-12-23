@@ -106,7 +106,7 @@ export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger =
       }
       const conclusion = J.extractConclusionBody(lines[m]);
       if (conclusion) latestConclusion = conclusion;
-      if (w === subIndent && J.LIST_RE.test(lines[m]) && !J.RECORD_LINE_RE.test(lines[m])) {
+      if (w === subIndent && J.LIST_RE.test(lines[m]) && !J.RECORD_LINE_RE.test(lines[m]) && !J.isGeneratedOutputLine(lines[m])) {
         const subKw = J.kwLine(lines[m]);
         const subMirror = parseMirrorRef(lines[m]);
         if (subMirror || (subKw && subKw.kw)) {
@@ -170,7 +170,7 @@ export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger =
 
   for (let i = 0; i < lines.length; i++) {
     if (fenced.has(i) || !J.LIST_RE.test(lines[i])) continue;
-    if (J.RECORD_LINE_RE.test(lines[i])) continue;
+    if (J.RECORD_LINE_RE.test(lines[i]) || J.isGeneratedOutputLine(lines[i])) continue;
     const parentKw = J.kwLine(lines[i]);
     if (!parentKw) continue;
     const parentIndent = J.width(lines[i]);
@@ -189,7 +189,7 @@ export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger =
     for (let k = i + 1; k <= endLine; k++) {
       if (fenced.has(k) || !lines[k].trim()) continue;
       if (J.width(lines[k]) !== directChildIndent) continue;
-      if (!J.LIST_RE.test(lines[k]) || J.RECORD_LINE_RE.test(lines[k])) continue;
+      if (!J.LIST_RE.test(lines[k]) || J.RECORD_LINE_RE.test(lines[k]) || J.isGeneratedOutputLine(lines[k])) continue;
       const card = parseChildCard(k, endLine, directChildIndent);
       if (!card) continue;
       cards.push(card);
@@ -224,7 +224,7 @@ export function extractTaskBoardGroups(text, { trackedIds = new Set(), trigger =
     for (let k = from; k < lines.length; k++) {
       if (fenced.has(k) || !lines[k].trim()) continue;
       if (J.width(lines[k]) !== 0) continue;
-      if (!J.LIST_RE.test(lines[k]) || J.RECORD_LINE_RE.test(lines[k])) continue;
+      if (!J.LIST_RE.test(lines[k]) || J.RECORD_LINE_RE.test(lines[k]) || J.isGeneratedOutputLine(lines[k])) continue;
       const card = parseChildCard(k, lines.length - 1, 0);
       if (!card) continue;
       cards.push(card);

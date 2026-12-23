@@ -146,7 +146,7 @@ export function aiRecordGroups(text, trackedIds = new Set()) {
       if (fenced.has(i) || !lines[i].trim()) continue;
       const w = J.width(lines[i]);
       if (w !== indent || (J.blockIdOf(lines[i]) && !settledQaLines.has(i))) continue;
-      if (AI_RECORD_RE.test(lines[i]) || settledQaLines.has(i)) {
+      if (AI_RECORD_RE.test(lines[i]) || J.isGeneratedOutputLine(lines[i]) || settledQaLines.has(i)) {
         const { subEnd, hasForeignSubtree } = collectChildSubtree(lines, i, indent, endLine, fenced);
         if (subEnd === i) {
           records.push(i);

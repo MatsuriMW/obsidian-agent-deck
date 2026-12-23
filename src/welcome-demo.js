@@ -5,7 +5,7 @@
 // right after the 2-line Quick Start callout and the auto-generated foldable TOC callout, written
 // in plain, user-friendly language (zero internal code jargon), followed by the interactive sandbox sections.
 
-import { demoPath, resolveDataPaths } from "./data-paths.js";
+import { demoPath, resolveDataPaths, starterGuidePath } from "./data-paths.js";
 import { currentLanguage } from "./i18n.js";
 
 export const SHOWCASE_VERSION = "1.10.0";
@@ -57,6 +57,7 @@ export function shouldOpenShowcaseForVersion(currentVersion, seenVersion, { floo
 
 export const SHOWCASE_BOARD_KEY = "ad-demo-board";
 export const SHOWCASE_MIRROR_SOURCE_KEY = "ad-demo-src";
+export const STARTER_RECORD_KEY = "ad-starter-record";
 export const SHOWCASE_RECORD_KEYS = {
   table: "ad-demo-table",
   cards: "ad-demo-cards",
@@ -66,6 +67,35 @@ export const SHOWCASE_RECORD_KEYS = {
 
 export function showcasePath(lang = currentLanguage(), settings) {
   return demoPath(settings, lang === "en", SHOWCASE_VERSION);
+}
+
+export function starterPath(lang = currentLanguage(), settings) {
+  return starterGuidePath(settings, lang === "en");
+}
+
+export function applyStarterDefaults(settings, { force = false } = {}) {
+  if (!settings || typeof settings !== "object") return false;
+  let changed = false;
+  const recordViews = (settings.aiRecordViews ||= {});
+  if (force || !Object.hasOwn(recordViews, STARTER_RECORD_KEY)) {
+    recordViews[STARTER_RECORD_KEY] = "table";
+    changed = true;
+  }
+  const expanded = (settings.aiRecordExpanded ||= {});
+  const closed = (settings.aiRecordClosed ||= {});
+  if (force) {
+    if (closed[STARTER_RECORD_KEY]) { delete closed[STARTER_RECORD_KEY]; changed = true; }
+    if (!expanded[STARTER_RECORD_KEY]) { expanded[STARTER_RECORD_KEY] = true; changed = true; }
+  } else if (!Object.hasOwn(expanded, STARTER_RECORD_KEY) && !Object.hasOwn(closed, STARTER_RECORD_KEY)) {
+    expanded[STARTER_RECORD_KEY] = true;
+    changed = true;
+  }
+  const ui = (settings.ui ||= {});
+  if (!Object.hasOwn(ui, "deferJournalSetupPrompt")) {
+    ui.deferJournalSetupPrompt = true;
+    changed = true;
+  }
+  return changed;
 }
 
 export function applyShowcaseDefaults(settings, { force = false } = {}) {
@@ -788,4 +818,136 @@ export function buildShowcaseMarkdown(lang = currentLanguage(), settings) {
     "- 也可以继续在 [GitHub Discussions](https://github.com/MatsuriMW/obsidian-agent-deck/discussions) 和 [GitHub Issues](https://github.com/MatsuriMW/obsidian-agent-deck/issues) 提问和反馈。",
     "",
   ], lang).join("\n");
+}
+
+export function buildStarterGuideMarkdown(lang = currentLanguage(), settings) {
+  const paths = resolveDataPaths(settings);
+  if (lang === "en") {
+    return [
+      "# Agent Deck — 3-Minute Quick Start",
+      "",
+      "> [!info] You only need two places",
+      "> In daily use, just look at **Today's daily note** and the **Agent Deck sidebar on the right**. Leave Obsidian open while you work with your AI tools and sessions are logged automatically.",
+      "",
+      `## 1. What is inside \`${paths.root}\`? (No manual sorting needed)`,
+      "",
+      "Think of this folder as a background drawer. You do not need to organize it by hand, and deleting old items will never break your daily notes:",
+      "",
+      "| Folder | What it stores | Do you need to touch it? |",
+      "| --- | --- | --- |",
+      `| \`${paths.answersDir}/\` | Very long replies (>1200 chars), grouped as one file per session by month | Only when reading a full answer |`,
+      `| \`${paths.draftsDir}/\` | Optional drafts you created before sending (normal sends skip creating files) | Only when editing a draft |`,
+      `| \`${paths.memoryDir}/\` & \`${paths.worklogDir}/\` | Distilled memories (optional Dreaming) and generated daily/weekly/monthly summaries | Review when useful |`,
+      `| \`${paths.doneDir}/\` | Completed AI tasks moved out of your daily note when you archive | Check past done work here |`,
+      "",
+      "**Why keep records at all?** Three uses: find old conclusions without digging through chat apps, attach past context when you ask the next AI, and optionally distill long-term memories later.",
+      "",
+      "## 2. Daily routine in 3 steps",
+      "",
+      "1. **Work normally** — keep your daily note in **Live Preview** (not Source Mode) so tables, badges, and folding look clean.",
+      "2. **Tasks sort themselves** — AI records move into Doing / To do / Done automatically; if things ever look messy, click **Tidy** at the top of your daily note (or press `⌃⌥L` / `Ctrl+Alt+L`).",
+      "3. **Archive when long** — click **Archive done** in the daily note bar to move finished AI tasks into one clean archive note.",
+      "",
+      "> [!tip] Using just Claude and DeepSeek?",
+      "> You do not need multi-agent teams for everyday questions — just click the paper-plane icon at the end of a task line. For larger goals, split work simply: **Claude** handles core planning/writing while **DeepSeek** handles quick lookups, first drafts, or review. Web-only chats cannot be auto-tracked yet; install desktop/CLI clients such as Claude Code or DeepSeek Harness.",
+      "",
+      "## 3. Tiny interactive preview",
+      "",
+      "Try clicking the view switcher or fold button on the line below:",
+      "",
+      `- DONE 🤖 Practice record · One-glance table ^${STARTER_RECORD_KEY}`,
+      "  - ❓ Round 1: Where should I look every day?",
+      "  - 💬 Round 1: Just today's daily note and the right sidebar — let the plugin manage attachments.",
+      "  - ⏱ Practice placeholder (excluded from stats)",
+      "",
+      "---",
+      "",
+      "Want the full interactive sandbox and latest features? Run **Open 1.10.0 feature showcase note** from the Command Palette anytime.",
+      "",
+    ].join("\n");
+  }
+
+  if (lang === "zh-TW") {
+    return [
+      "# Agent Deck · 3 分鐘上手指南",
+      "",
+      "> [!info] 平時只要看兩個地方",
+      "> 日常使用只需要看 **今日日記** 和 **右側的 Agent Deck 面板**。開著 Obsidian 照常和你的 AI 工具對話，它會自動把進度與結論記回來。",
+      "",
+      `## 1. \`${paths.root}\` 資料夾裡是什麼？（不用手動分類）`,
+      "",
+      "可以把這個資料夾當成外掛的後台抽屜，平時不需要自己整理分類；不想要的舊檔案刪掉也不會影響日記。",
+      "",
+      "| 資料夾 | 放什麼 | 需要手動管嗎？ |",
+      "| --- | --- | --- |",
+      `| \`${paths.answersDir}/\` | 超過 1200 字的長回答（同一會話合併成一檔，按月份歸放） | 想看全文時再點開 |`,
+      `| \`${paths.draftsDir}/\` | 僅在你先寫草稿或超長上下文時產生（普通提問不再建立檔案） | 只有改草稿時才需要看 |`,
+      `| \`${paths.memoryDir}/\`、\`${paths.worklogDir}/\` | 可選的長期記憶與日／週／月工作總結 | 偶爾回顧與修正 |`,
+      `| \`${paths.doneDir}/\` | 你點「歸檔已完成」後移出的舊任務 | 想翻歷史完成項時看 |`,
+      "",
+      "**記錄留下來有什麼用？** ① 跨天找回以前的結論，不用翻聊天記錄；② 下次派活自動帶上背景；③ 需要時可沉澱為長期記憶。",
+      "",
+      "## 2. 每天只要 3 步",
+      "",
+      "1. **保持「即時預覽」**：切到即時預覽模式（別停在原始碼模式），記錄會自動摺疊成表格，版面清爽很多。",
+      "2. **不用每天手動整理**：AI 記錄會自動歸位到「正在做／還要做／已完成」；偶爾覺得亂，再點日記頂部「整理版面」（或按 `⌃⌥L` / `Ctrl+Alt+L`）。",
+      "3. **日記變長就點「歸檔已完成」**：把已結束的 AI 任務一鍵移進歸檔筆記，主日記保持乾淨。",
+      "",
+      "> [!tip] 只用 Claude 和 DeepSeek 怎麼配合？",
+      "> 平常 90% 的單個問題根本不用進工作台分角色，直接在任務行尾點紙飛機就夠了。真要配合也很簡單：**Claude** 負責想方案／寫核心內容／把關，**DeepSeek** 負責快問／查資料／初稿與複核。提醒：純網頁版聊天暫無法自動讀取，需搭配本機用戶端或 CLI（如 Claude Code、DeepSeek Harness）。",
+      "",
+      "## 3. 迷你練習（點開或切換檢視試試）",
+      "",
+      `- DONE 🤖 練習記錄 · 表格檢視 ^${STARTER_RECORD_KEY}`,
+      "  - ❓ 第1輪：我平時需要自己整理外掛資料夾嗎？",
+      "  - 💬 第1輪：不用，只看今日日記和右側欄就好。",
+      "  - ⏱ 練習占位（不計入真實統計）",
+      "",
+      "---",
+      "",
+      "想看完整互動沙箱與最新進階功能，隨時可在指令面板搜尋 **打開 1.10.0 新功能示例筆記**。",
+      "",
+    ].join("\n");
+  }
+
+  return [
+    "# Agent Deck · 3 分钟上手指南",
+    "",
+    "> [!info] 平时只要看两个地方",
+    "> 日常使用只需要看 **今日日记** 和 **右侧的 Agent Deck 面板**。开着 Obsidian 照常和你的 AI 工具对话，它会自动把进度与结论记回来。",
+    "",
+    `## 1. \`${paths.root}\` 文件夹里是什么？（不用手动分类）`,
+    "",
+    "可以把这个文件夹当成插件的后台抽屉，平时不需要自己整理分类；不想要的旧文件删掉也不会影响日记。",
+    "",
+    "| 文件夹 | 放什么 | 需要手动管吗？ |",
+    "| --- | --- | --- |",
+    `| \`${paths.answersDir}/\` | 超过 1200 字的长回答（同一会话合并成一个文件，按月份归放） | 想看全文时再点开 |`,
+    `| \`${paths.draftsDir}/\` | 仅在你先写草稿或超长上下文时生成（普通提问不再产生碎文件） | 只有改草稿时才需要看 |`,
+    `| \`${paths.memoryDir}/\`、\`${paths.worklogDir}/\` | 可选的长期记忆与日 / 周 / 月工作总结 | 偶尔回顾与修正 |`,
+    `| \`${paths.doneDir}/\` | 你点「归档已完成」后移出的旧任务 | 想翻历史完成项时看 |`,
+    "",
+    "**记录留下来有什么用？** ① 跨天找回以前的结论，不用翻聊天记录；② 下次派活自动带上背景；③ 需要时可沉淀为长期记忆。",
+    "",
+    "## 2. 每天只要 3 步",
+    "",
+    "1. **保持「实时预览」**：切到实时预览模式（别停在源码模式），记录会自动折叠成表格，版面清爽很多。",
+    "2. **不用每天手动整理**：AI 记录会自动归位到「正在做 / 还要做 / 已完成」；偶尔觉得乱，再点日记顶部「整理版面」（或按 `⌃⌥L` / `Ctrl+Alt+L`）。",
+    "3. **日记变长就点「归档已完成」**：把已结束的 AI 任务一键移进归档笔记，主日记保持干净。",
+    "",
+    "> [!tip] 只用 Claude 和 DeepSeek 怎么配合？",
+    "> 平常 90% 的单个问题根本不用进工作台分角色，直接在任务行尾点纸飞机就够了。真要配合也很简单：**Claude** 负责想方案 / 写核心内容 / 把关，**DeepSeek** 负责快问 / 查资料 / 初稿与复核。提醒：纯网页版聊天暂无法自动读取，需搭配本机客户端或 CLI（如 Claude Code、DeepSeek Harness）。",
+    "",
+    "## 3. 迷你练习（点开或切换视图试试）",
+    "",
+    `- DONE 🤖 练习记录 · 表格视图 ^${STARTER_RECORD_KEY}`,
+    "  - ❓ 第1轮：我平时需要自己整理插件文件夹吗？",
+    "  - 💬 第1轮：不用，只看今日日记和右侧栏就好。",
+    "  - ⏱ 练习占位（不计入真实统计）",
+    "",
+    "---",
+    "",
+    "想看完整互动沙箱与最新进阶功能，随时可在命令面板搜索 **打开 1.10.0 新功能示例笔记**。",
+    "",
+  ].join("\n");
 }

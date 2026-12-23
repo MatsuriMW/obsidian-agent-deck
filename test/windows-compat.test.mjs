@@ -541,13 +541,20 @@ test("readers, adapters, security, conversation, background-output, and memory-c
       saveSettings: async () => {},
     };
 
-    const longAnswer = "A".repeat(600);
+    const longAnswer = "第一段背景说明。\n\n" + "A".repeat(1250) + "\n\n关键结论：使用按会话合并且只追加的方式保存长回答，避免覆盖手写批注。";
     const job = { id: "job-1", sessionId: "sid-bg-1", name: "测试背景问答" };
     const link1 = await saveBackgroundAnswer(fakePlugin, job, { n: 1, ask: "什么问题", said: longAnswer });
-    assert.ok(link1.includes("Agent Deck/Answers/"));
+    assert.ok(link1.includes("Agent Deck/Answers/"), "writes under Answers/");
+    assert.match(link1, /Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-.*#第 1 轮\|完整回答/);
+    assert.ok(link1.includes("关键结论"), "includes local summary conclusion before link");
     const bgPath = job.backgroundFiles[1].path;
-    vaultFiles.set(bgPath, vaultFiles.get(bgPath).replace(/\n/g, "\r\n"));
+    vaultFiles.set(bgPath, vaultFiles.get(bgPath).replace(/\n/g, "\r\n") + "\r\n用户手写批注\r\n");
     await assert.doesNotReject(() => saveBackgroundAnswer(fakePlugin, job, { n: 1, ask: "什么问题", said: longAnswer }));
+    const link2 = await saveBackgroundAnswer(fakePlugin, job, { n: 2, ask: "追问", said: "B".repeat(1250) + "\n\n第二轮结论：保留上一轮批注。" });
+    assert.equal(job.backgroundFiles[2].path, bgPath, "round 2 appends to the same session file");
+    assert.ok(link2.includes("#第 2 轮|完整回答"));
+    const merged = vaultFiles.get(bgPath);
+    assert.ok(merged.includes("## 第 1 轮") && merged.includes("## 第 2 轮") && merged.includes("用户手写批注"), "append-only preserves handwritten notes in round 1");
 
     const session = { agent: "claude", sid: "sid-conv-1" };
     const convMsgs = [
