@@ -125,8 +125,8 @@ export function resetLanguage() {
 
 export async function preloadActiveLocale() {
   const lang = currentLanguage();
-  if (lang === "zh-TW") return zhTW?.preload?.();
-  if (lang !== "zh" && !customLocales.has(lang)) return en?.preload?.();
+  if (lang === "zh-TW") return /** @type {any} */ (zhTW)?.preload?.();
+  if (lang !== "zh" && !customLocales.has(lang)) return /** @type {any} */ (en)?.preload?.();
   return null;
 }
 

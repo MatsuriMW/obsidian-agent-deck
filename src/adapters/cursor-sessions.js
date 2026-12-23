@@ -301,6 +301,7 @@ export function uninstallCursorHooks({ homeDir = "" } = {}) {
   return { scriptPath, hooksPath };
 }
 
+/** @param {{ platform?: string, exec?: any }} [opts] */
 export function isCursorRunning({ platform = process.platform, exec } = {}) {
   return checkProcessRunning({
     platform,

@@ -439,6 +439,7 @@ export async function findCodexTrustedDir(vaultPath) {
   } catch { return vaultPath; }
 }
 
+/** @param {string} bin @param {string[]} args @param {{ cwd?: string, env?: any, stdin?: any, timeout?: number, maxStdout?: number, maxStderr?: number, onStdout?: any, signal?: any }} [opts] */
 export function captureCliProcess(bin, args, {
   cwd,
   env = cleanEnv(),

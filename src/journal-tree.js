@@ -37,7 +37,11 @@ import {
 
 const EMPTY_ITEM_RE = /^(\s*(?:[-*+]|\d+[.)]))\s*$/;
 
-/** Re-indent a subtree's lines under `targetIndent` while preserving relative nesting levels. */
+/**
+ * Re-indent a subtree's lines under `targetIndent` while preserving relative nesting levels.
+ * @param {string[]} bodyLines
+ * @param {{ srcBase?: number, targetIndent?: string, unit?: string, floorStep?: boolean, includeFirst?: boolean }} [opts]
+ */
 function rebaseSubtreeLines(bodyLines, { srcBase, targetIndent, unit = "\t", floorStep = false, includeFirst = false } = {}) {
   const firstChild = includeFirst ? bodyLines.find((l) => width(l) > srcBase) : bodyLines[0];
   const srcStep = firstChild && width(firstChild) > srcBase ? Math.max(1, width(firstChild) - srcBase) : 4;

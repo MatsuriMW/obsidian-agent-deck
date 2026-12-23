@@ -194,6 +194,7 @@ export function stagedQueueSignature(items = []) {
   );
 }
 
+/** @param {{ prevFocus?: number, nextFocus?: number, wipLimit?: number, stagedCount?: number, lastNudgeAt?: number, now?: number, cooldownMs?: number }} [opts] */
 export function shouldNudgeSlotPull({
   prevFocus,
   nextFocus,

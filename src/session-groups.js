@@ -118,6 +118,7 @@ export function resolveSessionProject(session, bySid = null) {
   return resolveProjectIdentity(session, bySid).name;
 }
 
+/** @param {any[]} [sessions] @param {any} [jobs] @param {(agent: string) => boolean} [agentEnabled] */
 export function mergeSessionsWithJobs(sessions = [], jobs = {}, agentEnabled = () => true) {
   const out = [];
   const seenKey = new Set();
@@ -177,7 +178,11 @@ export function orderNowSessions(items = [], settings = {}) {
     .map((o) => o.x);
 }
 
-/** Group live/recent sessions and active jobs by workspace project for P0 process management. */
+/**
+ * Group live/recent sessions and active jobs by workspace project for P0 process management.
+ * @param {any[]} [sessions]
+ * @param {{ jobs?: any, agentEnabled?: any, now?: number, projectFolders?: Record<string, any>, settings?: Record<string, any>, clientProjects?: any, resolve?: any }} [opts]
+ */
 export function buildProjectGroups(sessions = [], {
   jobs = {}, agentEnabled = () => true, now = Date.now(), projectFolders = {},
   settings = { projectFolders }, clientProjects, resolve = sessionProjectResolver(settings, clientProjects),
@@ -268,6 +273,8 @@ export function buildProjectGroups(sessions = [], {
 
 /**
  * Plan collapsed/expanded recent session cards grouped by project under a strict card cap.
+ * @param {any[]} [rows]
+ * @param {{ expanded?: Set<any>, maxCards?: number, jobs?: any, settings?: Record<string, any>, clientProjects?: any, agentEnabled?: any }} [opts]
  */
 export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxCards = 30, jobs = {}, settings = {}, clientProjects, agentEnabled = () => true } = {}) {
   const groups = buildProjectGroups(rows, { jobs, settings, clientProjects, agentEnabled }).slice(0, maxCards);
@@ -301,6 +308,9 @@ export function planRecentProjectDisplay(rows = [], { expanded = new Set(), maxC
 /**
  * Build a Codex-Desktop-style project folder tree merging live, recent, active jobs,
  * and registered `projectFolders` (including 0-session and 1-session folders).
+ * @param {any[]} [liveSessions]
+ * @param {any[]} [recentSessions]
+ * @param {{ jobs?: any, projectFolders?: Record<string, any>, resolve?: any, agentEnabled?: any, now?: number, defaultLimit?: number }} [opts]
  */
 export function buildProjectFolderTree(liveSessions = [], recentSessions = [], {
   jobs = {},
@@ -443,6 +453,9 @@ export function isSidebarProjectHidden(folder, details = {}) {
  * Shared project-catalog builder consumed by both Sidebar Projects panel and Project Task Board,
  * merging live/recent session folders, registered `projectFolders`, user-added folders, pinned
  * placeholders, hidden exclusions, priority/pin buckets, and manual ordering.
+ * @param {any[]} [liveSessions]
+ * @param {any[]} [recentSessions]
+ * @param {{ settings?: Record<string, any>, jobs?: any, agentEnabled?: any, now?: number, matches?: any, clientProjects?: any, excludeTempFolders?: boolean }} [opts]
  */
 export function buildVisibleProjectRows(liveSessions = [], recentSessions = [], {
   settings = {},

@@ -1,3 +1,53 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: zh-CN
 reviews:
-  profile: chill
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  path_filters:
+    - "!main.js"
+    - "!styles.css"
+    - "!scripts/memory-query.mjs"
+    - "!scripts/memory-mcp.mjs"
+    - "!src/menubar.swift"
+    - "!package-lock.json"
+  path_instructions:
+    - path: "src/platform.js"
+      instructions: |
+        重点检查跨平台路径与软链 Fail-Closed 语义：
+        1. Windows 盘符大小写、UNC 与长路径前缀统一走 normalizeFsPath / pathKey / sameFolder，禁止裸 === 比较。
+        2. resolveNearestRealPath 解析相对 readlink 目标前须对父目录 realpathSync.native，超 40 跳/循环/错误返回 ""。
+    - path: "src/data-paths.js"
+      instructions: |
+        确认所有库内数据路径均经 resolveDataPaths / managedDataPaths 派生，禁止硬编码 "Agent Deck/" 或 ".obsidian"。
+    - path: "src/context-core/**"
+      instructions: |
+        严守纯 Node 隔离（零 Obsidian / Electron / DOM / @codemirror/* / i18n.js / app.*）；
+        确认 private: true、excludedDirs 与 status: proposed 隔离不被绕过，索引/过滤变更须递增 INDEX_VERSION / FTS_SCHEMA_VERSION。
+    - path: "src/drivers/**"
+      instructions: |
+        确认外部只经 src/drivers/index.js 引用，禁止反引 UI；Antigravity 严禁走 agy acp；缺失用量/时长绝不估算。
+    - path: "src/adapters/**"
+      instructions: |
+        检查子进程 windowsHide: true、close 后排水尾行缓存、SQLite WAL 只读走 src/sqlite.js 及 BOM/CRLF 兼容。
+    - path: "src/note-updates.js"
+      instructions: |
+        重点检查模型等待必须在 serializeNote 写锁外、commitNoteIfUnchanged 须核验 base/IME/已删笔记/_unloaded，严禁嵌套锁死锁。
+    - path: "src/data-directory.js"
+      instructions: |
+        重点检查搬迁前先持久化 dataMigration 检查点、回滚失败须保留检查点、迁移期间保持 dreaming.busy/_suppressWatch，且绝不递归删除目录。
+    - path: "src/ui/**"
+      instructions: |
+        禁裸 innerHTML / outerHTML / insertAdjacentHTML，禁直引具体 driver/adapter，禁内联 .style.*，禁跨视图引用私有 CSS 类，用户可见文案须走 t()。
+    - path: "src/styles/**"
+      instructions: |
+        遵循 CSS_VIEW_SURFACES 1:1 作用域隔离与 anti-AI-slop 规则，禁全局 :root 污染，新增动效归入 base/motion.css。
+    - path: "src/menubar/**"
+      instructions: |
+        改动必须落在 src/menubar/*.swift 分片（禁直改合成产物 src/menubar.swift），避免 .textCase(.uppercase) 和硬编码字体。
+    - path: "scripts/**"
+      instructions: |
+        检查 esbuild-mobile-shims.mjs 与桌面 Node 行为同态、check-deploy.mjs 体积与脚本版本对齐、Windows pathToFileURL 与进程树清理。
+    - path: ".github/workflows/**"
+      instructions: |
+        保持 build -> test -> eval -> check:deploy 单行命令顺序且 build 步骤无 if: 条件。

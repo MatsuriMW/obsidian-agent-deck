@@ -40,7 +40,7 @@ export function ensureProjectFolderOnDisk(folder) {
     return { ok: false, error: "INVALID_PATH" };
   }
   if (folderExists(norm)) return { ok: true, path: norm, created: false };
-  if (process.platform === "mobile" || typeof fs.mkdirSync !== "function") {
+  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.mkdirSync !== "function") {
     return { ok: false, error: "MOBILE_UNSUPPORTED" };
   }
   try {
@@ -289,7 +289,11 @@ export function unregisteredJournalFolders(settings, sessions) {
   return [...candidates.values()];
 }
 
-/** A local session working inside a registered project folder belongs to that folder. */
+/**
+ * A local session working inside a registered project folder belongs to that folder.
+ * @param {any} settings
+ * @param {{ cwd?: string, remoteHost?: string, assignedProject?: any }} [opts]
+ */
 export function sessionProjectRoot(settings, { cwd = "", remoteHost = "", assignedProject } = {}) {
   if (!remoteHost && assignedProject?.root) return assignedProject.root;
   return (!remoteHost && registeredProjectRoot(settings, cwd)) || cwd || "";
@@ -359,6 +363,9 @@ export function sessionProjectResolver(settings, clientProjects = null) {
  * Project label shown before an auto title (`[[Project]] -> title`): the registered
  * project name, host-prefixed for remote sessions; agents without a project
  * concept may fall back to their title.
+ * @param {any} settings
+ * @param {{ cwd?: string, remoteHost?: string, agent?: string, title?: string, assignedProject?: any }} [opts]
+ * @param {any} [clientProjects]
  */
 export function sessionProjectLabel(settings, { cwd = "", remoteHost = "", agent = "", title = "", assignedProject } = {}, clientProjects) {
   const { projectName: project } = sessionProjectResolver(settings, clientProjects)({ cwd, remoteHost, assignedProject });
@@ -418,6 +425,7 @@ function titlePrefix(blockText) {
  * Which registered project folder should a task run in?
  * Order is deliberate: explicit links win over the note's own path, and a
  * generated "Project -> title" prefix is the weakest signal.
+ * @param {{ settings?: any, notePath?: string, contextLines?: any[], blockText?: string }} [opts]
  */
 export function resolveProjectForTask({ settings, notePath = "", contextLines = [], blockText = "" } = {}) {
   // A registered folder that moved or was deleted must not send a task there.
@@ -452,6 +460,7 @@ export function resolveProjectForTask({ settings, notePath = "", contextLines = 
  * An explicit cwd wins, then the note's project (when autoProjectFolder is on).
  * The per-agent default cwd is a fallback, not a task intent, so it only
  * applies when the note names no project; the vault root is the last resort.
+ * @param {{ settings?: any, explicitCwd?: string, explicitVault?: boolean, agentCwd?: string, vaultPath?: string, notePath?: string, contextLines?: any[], blockText?: string, explicitName?: string }} [opts]
  */
 export function resolveDispatchFolder({
   settings,
@@ -568,6 +577,7 @@ export function resolveRegisteredProjectNote(app, settings, opts = {}) {
 /**
  * A project the note names, which is not registered yet but was recently seen
  * in a tracked session. Suggestions only; never dispatched without the user.
+ * @param {{ settings?: any, recent?: any[], notePath?: string, contextLines?: any[], blockText?: string }} [opts]
  */
 export function suggestProjectForTask({ settings, recent = [], notePath = "", contextLines = [], blockText = "" } = {}) {
   if (!recent.length) return null;

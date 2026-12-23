@@ -323,6 +323,10 @@ export function listMcpClients({
   });
 }
 
+/**
+ * @param {string} clientId
+ * @param {{ vaultPath?: string, mcpScript?: string, allowWrite?: boolean, configDir?: string, backup?: boolean, homeDir?: string, platform?: any, env?: any, execPath?: any, configOverrides?: any }} [opts]
+ */
 export function installMcpClient(clientId, {
   vaultPath,
   mcpScript,

@@ -161,14 +161,14 @@ test("worker progress reaches the caller and keeps a long scan alive past the ti
   const script = path.join(dir, "w.mjs");
   fs.writeFileSync(script, `import { parentPort } from "node:worker_threads";
 parentPort.on("message", async ({ id }) => {
-  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 60)); parentPort.postMessage({ id, progress: { phase: "files", done: i, total: 4 } }); }
+  for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 140)); parentPort.postMessage({ id, progress: { phase: "files", done: i, total: 4 } }); }
   parentPort.postMessage({ id, ok: true, touched: [] });
 });`);
-  const client = new ScanWorkerClient({ workerScriptPath: script, timeoutMs: 150 });
+  const client = new ScanWorkerClient({ workerScriptPath: script, timeoutMs: 400 });
   try {
     const seen = [];
     const res = await client.scan({ scanOpts: { progress: true } }, { onProgress: (p) => seen.push(p.done) });
-    assert.equal(res.ok, true, "four 60 ms gaps finish although the whole run exceeds the 150 ms timeout");
+    assert.equal(res.ok, true, "four 140 ms gaps finish although the whole run exceeds the 400 ms timeout");
     assert.deepEqual(seen, [0, 1, 2, 3]);
   } finally {
     await client.dispose();

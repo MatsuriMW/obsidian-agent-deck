@@ -125,7 +125,12 @@ export function clearMemoryCache() {
 
 export { isProposedMemory };
 
+/**
+ * @param {string} vault
+ * @param {{ includeArchived?: boolean, scope?: string, configDir?: string, bypassCache?: boolean }} [opts]
+ */
 export function loadMemories(vault, { includeArchived = false, scope = "all", configDir = "", bypassCache = false } = {}) {
+  /** @type {"all" | "shared"} */
   const normScope = String(scope || "").trim().toLowerCase() === "shared" ? "shared" : "all";
   const dir = normScope === "shared"
     ? sharedMemoryDirOf(vault, { configDir })
@@ -150,7 +155,7 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
     return { dir, entries: [] };
   }
 
-  const cacheKey = `${realVault}|${realDir}|${normScope}|${normScope === "shared" ? 0 : (includeArchived ? 1 : 0)}`;
+  const cacheKey = `${realVault}|${realDir}|${normScope}|${includeArchived ? 1 : 0}`;
   const prevCache = !bypassCache ? MEM_CACHE.get(cacheKey)?.files : null;
   const nextFiles = new Map();
 
@@ -182,7 +187,7 @@ export function loadMemories(vault, { includeArchived = false, scope = "all", co
   };
 
   const entries = loadFolder(dir, relDir, false, names);
-  if (includeArchived && normScope !== "shared") {
+  if (includeArchived) {
     const archiveDir = path.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {
@@ -786,6 +791,10 @@ export function formatStats(entries = [], { vault = "", archivedCount = 0 } = {}
   ].join("\n");
 }
 
+/**
+ * @param {string} vault
+ * @param {{ text?: string, kind?: string, shortTitle?: string, description?: string, domain?: string, project?: string, projectLink?: string, concepts?: string[], extends?: string[], eventDate?: string, tags?: string[], source?: string, configDir?: string }} [opts]
+ */
 export function proposeMemory(vault, { text, kind = "fact", shortTitle = "", description = "", domain = "", project = "", projectLink = "", concepts = [], extends: extendsArgs = [], eventDate = "", tags = [], source = "agent-mcp", configDir = "" } = {}) {
   const clean = String(text || "").replace(/[\r\n]+/g, " ").trim();
   if (!clean || clean.length < 4 || clean.length > 500 || /[<>]/.test(clean)) {

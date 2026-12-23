@@ -26,14 +26,20 @@ export const BOARD_COLUMN_IDS = Object.freeze([
   "paused",
 ]);
 
-/** Normalize persisted column order: keep valid known IDs without duplicates and append missing columns in default order. */
+/**
+ * Normalize persisted column order: keep valid known IDs without duplicates and append missing columns in default order.
+ * @param {readonly string[]} [raw]
+ */
 export function normalizeBoardColumnOrder(raw = []) {
   const valid = new Set(BOARD_COLUMN_IDS);
   const picked = Array.isArray(raw) ? raw.filter((id) => valid.has(id)) : [];
   return [...new Set([...picked, ...BOARD_COLUMN_IDS])];
 }
 
-/** Move `sourceId` before or after `targetId` within the board column list. */
+/**
+ * Move `sourceId` before or after `targetId` within the board column list.
+ * @param {readonly string[]} [order]
+ */
 export function reorderBoardColumns(order = BOARD_COLUMN_IDS, sourceId = "", targetId = "", after = false) {
   const norm = normalizeBoardColumnOrder(order);
   if (!sourceId || !targetId || sourceId === targetId) return norm;
@@ -499,6 +505,8 @@ function applySavedOrder(items, orderList = [], frozenPos = null) {
 /**
  * Group ruler profiles into visual segments (`attention | active | settled`,
  * `run_unread | run_read`, `columns`, or single group) respecting frozen/manual ordering.
+ * @param {any[]} [profiles]
+ * @param {{ manualOrder?: Record<string, any>, frozenOrder?: any[] | null, groupBy?: string, columnOrder?: readonly string[] }} [opts]
  */
 export function groupRulerBars(
   profiles = [],
@@ -543,6 +551,7 @@ export function groupRulerBars(
     return out;
   }
 
+  /** @type {Array<[string, any[]]>} */
   const buckets = [
     ["attention", []],
     ["active", []],
@@ -673,9 +682,15 @@ function clampFocusSplitRatio(val, fallback = 50) {
   return Math.max(30, Math.min(70, Math.round(n)));
 }
 
-/** Normalize a single saved project-level board layout snapshot. */
+/**
+ * Normalize a single saved project-level board layout snapshot.
+ * @param {Record<string, any>} [raw]
+ * @param {Record<string, any>} [fallback]
+ */
 export function normalizeProjectBoardLayout(raw = {}, fallback = {}) {
+  /** @type {Record<string, any>} */
   const src = raw && typeof raw === "object" ? raw : {};
+  /** @type {Record<string, any>} */
   const fb = fallback && typeof fallback === "object" ? fallback : {};
   const validModes = new Set(BOARD_VIEW_MODES);
   const validSources = new Set(["all", "project", "journal", "session"]);
@@ -711,8 +726,12 @@ export function boardLayoutEquals(a, b) {
     && la.agentFilter === lb.agentFilter;
 }
 
-/** Safe accessor for `settings.ui.projectBoard` defaults. */
+/**
+ * Safe accessor for `settings.ui.projectBoard` defaults.
+ * @param {Record<string, any>} [raw]
+ */
 export function normalizeProjectBoardSettings(raw = {}) {
+  /** @type {Record<string, any>} */
   const src = raw && typeof raw === "object" ? raw : {};
   const validPrimary = new Set(PRIMARY_BOARD_TABS);
   const validModes = new Set(BOARD_VIEW_MODES);

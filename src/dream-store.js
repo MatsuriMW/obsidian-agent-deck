@@ -82,8 +82,9 @@ export async function loadDreamArchivedEntries(dream) {
   return out;
 }
 
-export function resolveDreamSourceNotes(dream, sources = [], evidence = []) {
-  const links = extractSourceNotes(sources, evidence);
+/** @param {any} dream @param {any[]} [sources] @param {any[]} [_evidence] */
+export function resolveDreamSourceNotes(dream, sources = [], _evidence = []) {
+  const links = extractSourceNotes(sources);
   const cache = resolveKernelContext(dream.plugin).host.app.metadataCache;
   if (typeof cache?.getFirstLinkpathDest !== "function") return links;
   return links.filter((lnk) => {
@@ -448,6 +449,7 @@ export async function syncDreamOverview(dream) {
   return next;
 }
 
+/** @param {any} dream @param {{ days?: number, dryRun?: boolean, nowMs?: number, excludePaths?: any }} [opts] */
 export async function archiveDeprecatedDreamEntries(dream, { days, dryRun = false, nowMs = Date.now(), excludePaths = null } = {}) {
   if (!dream.storeMode) throw new Error(t("请先运行「记忆：把长期记忆迁移到记忆库」"));
   const thresholdDays = Number.isFinite(Number(days))

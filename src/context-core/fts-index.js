@@ -31,6 +31,7 @@ export function ftsFilePath(cacheFile) {
   return s.endsWith(".json") ? `${s.slice(0, -5)}.fts.sqlite` : `${s}.fts.sqlite`;
 }
 
+/** @param {string} raw @param {{ excludeAiLogs?: boolean, dataDir?: string }} [opts] */
 function sanitizeBodyForFts(raw, { excludeAiLogs = true, dataDir } = {}) {
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
@@ -208,6 +209,10 @@ export function ftsNeedsSync(ftsFile, { excludedKey = "", excludeAiLogs = true, 
   }
 }
 
+/**
+ * @param {string} ftsFile
+ * @param {{ realVault?: string, dataDir?: string, excludedKey?: string, entries?: Record<string, any>, changedRawMap?: any, deletedPaths?: string[], readRawByPath?: any, forceRebuild?: boolean, excludeAiLogs?: boolean }} [opts]
+ */
 export function syncFtsIndex(ftsFile, {
   realVault = "",
   dataDir,

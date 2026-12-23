@@ -1,0 +1,37 @@
+name: Nightly Property Fuzz
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+    inputs:
+      num_runs:
+        description: "fast-check trials per property"
+        type: string
+        default: "500"
+
+jobs:
+  fuzz:
+    name: Random-seed fast-check PBT
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run fast-check with random seed
+        env:
+          FC_NUM_RUNS: ${{ inputs.num_runs || '500' }}
+        run: |
+          export FC_SEED=$(date +%s)
+          echo "Running fast-check with FC_SEED=$FC_SEED FC_NUM_RUNS=$FC_NUM_RUNS"
+          node --test test/fast-check-properties.test.mjs

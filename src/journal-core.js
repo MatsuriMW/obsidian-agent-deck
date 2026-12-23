@@ -134,7 +134,10 @@ export function clearDoneCleanupPending(cfg, ids = []) {
   for (const id of Array.isArray(ids) ? ids : [ids]) if (typeof id === "string" && id) delete map[id];
 }
 
-/** Collect block/session IDs whose DONE transition is still within the cleanup grace window. */
+/**
+ * Collect block/session IDs whose DONE transition is still within the cleanup grace window.
+ * @param {{ cfg?: Record<string, any>, now?: number, graceMs?: number }} [opts]
+ */
 export function collectDeferredCleanupIds({ cfg, now = Date.now(), graceMs = DONE_CLEANUP_GRACE_MS } = {}) {
   const out = new Set();
   if (!cfg || typeof cfg !== "object" || !(graceMs > 0)) return out;
@@ -384,6 +387,7 @@ export function clockSpanFromLines(lines, ownerLine) {
 
 // The live endpoint belongs to the title only. Measured activity segments are never extended,
 // and user DONE / archive timestamps are never treated as session end time.
+/** @param {{ segs?: any[], meta?: Record<string, any>, saved?: any, clockSpan?: any, kw?: string, now?: number, idleMinutes?: number, startAt?: any }} opts */
 export function sessionRecordSpan({ segs = [], meta = {}, saved = null, clockSpan = null, kw, now = Date.now(), idleMinutes = 10, startAt }) {
   const validSegs = Array.isArray(segs) && segs.length ? unionSegs(segs.filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] >= s[0])) : [];
   const first = validSegs[0]?.[0], last = validSegs.at(-1)?.[1];
@@ -566,7 +570,12 @@ export function extractTaskStatusToken(raw) {
   return tok ? tok[1] : "";
 }
 
-/** Rewrite or clear a task line's status keyword and sync its checkbox mark if present. */
+/**
+ * Rewrite or clear a task line's status keyword and sync its checkbox mark if present.
+ * @param {string} raw
+ * @param {string} keyword
+ * @param {{ keepCheckboxOnly?: boolean, requireExistingKeyword?: boolean, knownKeywords?: any, onlyIfKeywords?: any, taskStatuses?: any }} [opts]
+ */
 export function rewriteTaskLineStatus(
   raw,
   keyword,

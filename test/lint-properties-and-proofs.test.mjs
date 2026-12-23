@@ -4,8 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 import * as arch from "../scripts/lint-arch.mjs";
 import * as design from "../scripts/lint-design.mjs";
+import { verifyAllModels } from "../scripts/verify-models.mjs";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
+
+test("formal concurrency models pass exhaustive BFS and catch negative mutations", () => {
+  const res = verifyAllModels();
+  assert.equal(res.ok, true, JSON.stringify(res, null, 2));
+  for (const m of res.models) assert.equal(m.ok, true, `${m.name}: ${m.violated}`);
+  for (const mut of res.mutations) assert.equal(mut.caught, true, `${mut.name} escaped`);
+});
 
 test("CI、Release 和 pre-push 在测试前构建一次，部署检查复用同一份产物", () => {
   const read = file => fs.readFileSync(path.join(ROOT_DIR, file), "utf8");

@@ -267,6 +267,9 @@ export function killChildProcess(child, signal = "SIGTERM") {
 /**
  * Execute a short-lived CLI command safely via `spawnCli` with Windows `.cmd`/`.bat` handling,
  * hidden console windows, buffer caps, and timeout tree cleanup.
+ * @param {string} bin
+ * @param {string[]} [args]
+ * @param {{ env?: any, cwd?: string, timeout?: number, maxBuffer?: number }} [opts]
  */
 export function execCli(bin, args = [], { env, cwd, timeout = 0, maxBuffer = 1 << 20 } = {}) {
   return new Promise((resolve) => {
@@ -355,6 +358,7 @@ export function execCli(bin, args = [], { env, cwd, timeout = 0, maxBuffer = 1 <
 
 /**
  * Check whether an external desktop application process is running across Windows, macOS, and Linux.
+ * @param {{ platform?: string, exec?: any, winFilter?: string, matchWin?: any, matchDarwin?: any, matchLinux?: any, timeout?: number, maxBuffer?: number }} [opts]
  */
 export function checkProcessRunning({
   platform = process.platform,

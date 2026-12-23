@@ -53,7 +53,7 @@ export function extractWorktreeRepoHint(cwd) {
 
 /** Resolve a linked git worktree path back to its main repository root (never submodules). */
 export function resolveGitWorktreeMainRoot(cwd, { homeDir = home() } = {}) {
-  if (process.platform === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
+  if (/** @type {string} */ (process.platform) === "mobile" || typeof fs.statSync !== "function" || typeof fs.readFileSync !== "function") return "";
   let raw = cleanCwdPrefix(cwd);
   if (!raw || URI_SCHEME_RE.test(raw) || /^[a-z]:(?![\\/])/i.test(raw)) return "";
   const isWinTarget = isWinPathTarget(raw);

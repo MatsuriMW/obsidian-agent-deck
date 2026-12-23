@@ -131,7 +131,8 @@ export const API_PRESETS = [
   { id: "ollama", label: "Ollama (本地)", url: "http://127.0.0.1:11434/v1", model: "qwen2.5:14b" },
 ];
 
-export function detectJournalProviders({ homeDir = home(), env = process.env, cfg = {}, platform = process.platform } = {}) {
+/** @param {{ homeDir?: string, env?: NodeJS.ProcessEnv, cfg?: Record<string, any>, platform?: NodeJS.Platform }} [opts] */
+export function detectJournalProviders({ homeDir = home(), env = process.env, cfg = {}, platform = /** @type {NodeJS.Platform} */ (process.platform) } = {}) {
   const providers = JOURNAL_CLI_ORDER.map((id) => {
     const spec = JOURNAL_PROVIDERS[id];
     const configuredBin = cfg.delegate?.[spec.delegateKey]?.path || "";
@@ -205,7 +206,7 @@ function safeEmitDelta(onDelta, delta, acc) {
 }
 
 function isMobileRuntime() {
-  return process.platform === "mobile" || (typeof window !== "undefined" && Boolean(window.app?.isMobile));
+  return /** @type {string} */ (process.platform) === "mobile" || (typeof window !== "undefined" && Boolean(/** @type {any} */ (window).app?.isMobile));
 }
 
 export function parseOpenAiSseLines(buffer) {
@@ -752,7 +753,8 @@ const apiReady = (cfg = {}) => Boolean(String(cfg.autoLogApiUrl || "").trim() &&
 // 主来源 + 至多一个备用来源；开关关掉时和以前一样只问主来源。
 export function journalProviderChain(cfg = {}, { homeDir = home(), env = process.env, platform = process.platform } = {}) {
   const primary = resolveJournalProvider(cfg, { homeDir, env, platform });
-  if (!cfg.autoLogFailover) return [{ id: primary, primary: true }];
+  if (!cfg.autoLogFailover) return /** @type {Array<{ id: string, primary?: boolean, model?: string }>} */ ([{ id: primary, primary: true }]);
+  /** @type {Array<{ id: string, primary?: boolean, model?: string }>} */
   const chain = [{ id: primary, primary: true }];
   const backup = String(cfg.autoLogBackupProvider || "auto").trim() || "auto";
   const installed = detectJournalProviders({ homeDir, env, cfg, platform }).available.map((x) => x.id).filter((id) => id !== primary);
@@ -770,6 +772,7 @@ export function journalProviderChain(cfg = {}, { homeDir = home(), env = process
   return list;
 }
 
+/** @param {string} provider @param {string} prompt @param {Record<string, any>} [cfg] @param {{ polish?: boolean, env?: NodeJS.ProcessEnv, model?: string, primary?: boolean, onDelta?: any, signal?: any }} [opts] */
 function runWithProvider(provider, prompt, cfg = {}, { polish = false, env = process.env, model, primary = false, onDelta = null, signal = null } = {}) {
   const spec = JOURNAL_PROVIDERS[provider];
   const polishModel = polish && String(cfg.roundPolishModel || "").trim();

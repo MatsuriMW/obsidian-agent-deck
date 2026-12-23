@@ -16,6 +16,7 @@ export function applyClientTitle(usage, fc, sid, title, { custom = false } = {})
   if (m) m.title = title;
 }
 
+/** @param {any} usage @param {any} fc @param {string} sid @param {{ id?: string, key?: string, proj?: string, msgModel?: string, out?: number, fresh?: number, cached?: number, ms?: number, s?: any, v?: any, app?: string, fallbackModel?: string, includeErr?: boolean }} [opts] */
 export function recordMsgUsage(usage, fc, sid, {
   id = "",
   key = "",
@@ -197,6 +198,7 @@ export function recordSideBtw(fc, ms, rawText, key = "", btwOrigin = "slash-btw"
   if (key && list.some((x) => x.key === key)) return;
   const last = list[list.length - 1];
   if (last && last.ask === ask && Math.abs(ms - last.at) < 2000) return;
+  /** @type {Record<string, any>} */
   const item = { at: ms, ask, said: "", isBtw: true, btwOrigin: btw.origin || btwOrigin, ...(key ? { key } : {}) };
   if (extra?.sid) item.sid = String(extra.sid);
   if (extra?.parentSid) item.parentSid = String(extra.parentSid);

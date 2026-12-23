@@ -385,7 +385,7 @@ export class T3CodeRunner extends CliProcessRunner {
         this.d.saveJobsSoon();
         this.d.refreshUI();
       });
-      child.on("error", (e) => resolve({ code: -1, out, err: String(e && e.message || e), spawnError: true, errCode: e?.code || "" }));
+      child.on("error", (e) => resolve({ code: -1, out, err: String(e && e.message || e), spawnError: true, errCode: /** @type {any} */ (e)?.code || "" }));
       child.on("close", (code) => resolve({ code: code ?? 1, out, err: getErr(), spawnError: false }));
       child.stdin?.on?.("error", () => {});
       try {

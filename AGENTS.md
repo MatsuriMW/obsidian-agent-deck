@@ -10,7 +10,7 @@
 
 ## 始终遵守
 
-- 禁解密客户端数据库，禁引入 TypeScript 编译链、重型 UI 框架或强依赖可选插件。正文禁自造引用、Dataview 查询或外部插件专有语法。机器锚点留在插件状态或 HTML 注释中。注入前剥离 `^ad-*` 和各 Agent 语义任务号，保留 `^mem-*` 和 6 位块号。
+- 禁解密客户端数据库，禁引入 TypeScript 编译链（允许仅作 `devDependency` 的零编译链 `tsc --noEmit --checkJs` 静态校验）、重型 UI 框架或强依赖可选插件。正文禁自造引用、Dataview 查询或外部插件专有语法。机器锚点留在插件状态或 HTML 注释中。注入前剥离 `^ad-*` 和各 Agent 语义任务号，保留 `^mem-*` 和 6 位块号。
 - 保护手写正文、代码块、已有链接和用户改过的标题。模型等待放在 `src/note-updates.js` 写锁外。缺失的用量、模型、活跃时长不估算，步骤数不换算百分比，裁剪或降级须明示。
 - `private: true` 和 `excludedDirs` 优先于溯源，导出和共享须脱敏。AI 自动日志子树及插件生成文件不进通用检索或 Dreaming。MCP 提案只追加 `status: proposed`，未经确认不进默认检索、自动注入或共享，不覆盖笔记。
 - 只改根因所属层。客户端差异进适配器，公共语义进共享层。入口、视图、菜单栏消费 `AGENTS` 和规范化结果，禁按客户端特判、二次清洗、复制规则或用延时和裸样式掩盖问题。临时兼容限适配器或桥接层，注明触发及移除条件。
@@ -52,10 +52,10 @@
 - 先跑相关测试，再执行标准门禁。完整输出按步骤写入仓库外的临时日志，保留退出码。成功只读摘要，失败先定位失败用例、首个错误及相关堆栈，按需展开。不要把全量日志、凭证或私密正文贴进对话。列出失败、跳过和未跑项。
 
 ```sh
-npm run lint && npm run build && npm test && npm run eval && npm run check:deploy && git diff --check
+npm run lint && npm run verify:models && npm run build && npm test && npm run eval && npm run check:deploy && git diff --check
 ```
 
 - 有暂存改动加 `git diff --cached --check`。改 Swift 加 `swiftc -typecheck src/menubar.swift` 和 `swiftlint lint src/menubar.swift`。
 - 安装、操作正式库、提交和发布须有对应授权。安装用 `npm run install:plugin -- <Vault路径>`，重载用 `obsidian vault=<Vault名> plugin:reload id=agent-deck`。未经确认不改发布版本或打标签。
-- AI 施工走小粒度 PR：常规改动建分支提 PR（`gh pr create`），未过本地门禁前加 `--draft`，全绿后再 `gh pr ready`；PR 正文写清范围与实测命令。收到 `review-loop`/CodeRabbit 有效意见后在同分支补 commit 复审，不采纳项简要说明原因；未经明确授权禁直推 `main` 或自合并。
+- AI 施工走单一主题、结构完整的 PR：常规改动建分支提 PR（`gh pr create`），未过本地门禁前加 `--draft`，全绿后再 `gh pr ready`；PR 正文写清范围与实测命令。大迭代或体验驱动改造先定完整设计，在同一功能分支打磨、收口旧路径并做真实体验验证后再提 PR，不为凑小 diff 抄近路打补丁或合入半成品。收到 `review-loop`/CodeRabbit 有效意见后在同分支补 commit 复审，不采纳项简要说明原因；未经明确授权禁直推 `main` 或自合并。
 - 同步受影响的 Spec 和交接文档，注明实测平台和未测空白，单平台结果不外推。

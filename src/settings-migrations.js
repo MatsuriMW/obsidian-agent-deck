@@ -31,6 +31,11 @@ export function resolveDefaultModelFor(settings, agent, defaults = {}) {
   return defaults.delegate?.[agent]?.model ?? "";
 }
 
+/**
+ * @param {any} settings
+ * @param {any} [raw]
+ * @param {{ defaults?: any, agents?: Record<string, any>, modelCatalog?: any[] }} [opts]
+ */
 export function applyDelegationSettingsMigration(settings, raw = null, { defaults = {}, agents = {}, modelCatalog = [] } = {}) {
   if (!settings || typeof settings !== "object") return settings;
   if (!settings.resultMaxDefault350) {

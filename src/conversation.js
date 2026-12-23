@@ -78,6 +78,7 @@ export async function readConversation(plugin, session, cache = new Map()) {
     }
     if (!entry || entry.mtime !== stat.mtimeMs || entry.size !== stat.size) {
       const raw = await fs.promises.readFile(realPath);
+      /** @type {Buffer | Uint8Array} */
       let bytes = raw;
       if (file.zstd) {
         try { bytes = decompress(raw); }
@@ -233,6 +234,7 @@ export function conversationPath(session, messages = [], titleOpts = {}) {
   return `${resolveDataPaths(titleOpts.settings).conversationsDir}/${safeTitle}-${agent}-${hash}.md`;
 }
 
+/** @param {any} plugin @param {any} session @param {{ messages?: any[] }} [opts] */
 export async function archiveConversation(plugin, session, { messages: suppliedMessages } = {}) {
   const ctx = resolveKernelContext(plugin);
   const active = Object.values(ctx.delegation.jobs).find((j) => j.agent === session.agent && j.sessionId === (session.sid || session.sessionId));

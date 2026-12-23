@@ -20,7 +20,13 @@ export function extractDreamJson(answer) {
   throw new Error(t("Dreaming 返回的记忆格式不正确"));
 }
 
-/** Invoke a JSON-returning model call and retry once with a repair prompt on parse failure. */
+/**
+ * Invoke a JSON-returning model call and retry once with a repair prompt on parse failure.
+ * @param {any} modelFn
+ * @param {string} prompt
+ * @param {any} modelCfg
+ * @param {{ automatic?: boolean, buildFixPrompt?: any, parse?: any, onRetry?: any }} [opts]
+ */
 export async function callJsonModelWithRetry(modelFn, prompt, modelCfg, { automatic = false, buildFixPrompt, parse, onRetry } = {}) {
   const raw = await modelFn(prompt, modelCfg, { automatic });
   try {
