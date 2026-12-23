@@ -297,6 +297,7 @@ function renderJournalArchiveCard(tab, body, s, p) {
     (val) => { s.journalTaskOrder = val; p.saveSettings(); },
   );
   tab.rowToggle(tpl, t("默认按项目分组"), t("整理日记与自动记录时自动按项目标题分组"), s.journalGroupByProject === true, (v) => { s.journalGroupByProject = v; p.saveSettings(); });
+  tab.rowToggle(tpl, t("自动保持日记分区整齐"), t("AI 记录写入或完成时自动归位到正在做 / 还要做 / 已完成；你正在分区里编辑时不打扰"), s.journalAutoTidy !== false, (v) => { s.journalAutoTidy = v; p.saveSettings(); });
   tab.rowToggle(tpl, t("日记顶部显示排序与分组条"), t("在每日日记正文顶部显示排序、按项目分组及未登记项目快捷添加条"), s.journalTopSortControls !== false, (v) => {
     s.journalTopSortControls = v;
     p.saveSettings();

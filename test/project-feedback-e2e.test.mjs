@@ -863,7 +863,11 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       openProjectWorkbench: () => {},
     };
     const contentEl = new MiniNode("div");
-    const makeView = (el) => new AgentDeckView({ containerEl: { isShown: () => true }, contentEl: el }, plugin);
+    const makeView = (el) => {
+      const v = new AgentDeckView({ containerEl: { isShown: () => true }, contentEl: el }, plugin);
+      v.sparkline = () => {};
+      return v;
+    };
     const view = makeView(contentEl);
     view.render();
     const modeBtns = contentEl.querySelectorAll(".ad-modebar__btn");
@@ -962,6 +966,10 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       plugin.store.days = { [day]: { list: [{ cwd: historical }] } };
       const host = new MiniNode();
       const cleanup = mountJournalSortControls(host, plugin, { path: journalPath(plugin.app, plugin.settings, day) });
+      const toggle = host.querySelector(".ad-journal-sort__pending-toggle");
+      assert.ok(toggle, "unregistered project chips are folded behind a single toggle by default");
+      assert.ok(!host.querySelectorAll("button").some(btn => btn.textContent.startsWith("+ ")), "chips stay hidden until expanded");
+      toggle.onclick();
       const suggestion = () => host.querySelectorAll("button").find(btn => btn.textContent.startsWith("+ "));
       suggestion().onclick();
       const modal = globalThis.projectPageUI.modal.contentEl;

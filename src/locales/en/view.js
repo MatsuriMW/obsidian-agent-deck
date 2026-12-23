@@ -573,4 +573,6 @@ export default {
   "已载入最近 {days} 天对话": "Loaded last {days} days of sessions",
   "导入更多历史": "Import more history",
   "关闭提示": "Dismiss",
+  "收起未登记项目 ▴": "Hide unregistered projects ▴",
+  "发现 {n} 个项目 ▾": "{n} projects found ▾",
 };

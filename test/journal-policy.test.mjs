@@ -19,6 +19,7 @@ const {
   resolveJournalInitialContent,
   findAiInsertPosition,
   getSharedJournalPromptState,
+  shouldAskBeforeCreatingJournal,
 } = await import("../src/journal-policy.js");
 const { JournalSetupModal, openSharedJournalSetupModal } = await import("../src/ui/modals/journal-setup-modal.js");
 const { planJournal, renderJournal, ensureTopRule } = await import("../src/organize-journal.js");
@@ -370,6 +371,171 @@ test("JournalSetupModal switches copy and dismissedDay guard based on whether ta
   mCustom.state.templateText = "## 晨间计划\n{{ai}}\n## 夜间总结";
   await mCustom.refreshTemplateHints();
   assert.equal(mCustom.state.aiPlacement, "placeholder");
+});
+
+test("deferJournalSetupPrompt suppresses background startup modal until manual trigger or note creation", async () => {
+  const { UsageStore } = await import("../src/readers.js");
+  const day = "2026_12_24";
+  const journalName = "2026-12-24.md";
+  const files = new Map();
+  let prompts = 0;
+  let saved = 0;
+  const cfg = {
+    journalFolder: "日记",
+    journalFormat: "YYYY-MM-DD",
+    dayCutoff: 0,
+    journalAutoWrite: true,
+    journalPolicy: { ...DEFAULT_JOURNAL_POLICY, configured: false },
+    ui: { deferJournalSetupPrompt: true },
+    autoLogState: {},
+    agents: {},
+  };
+  const usage = {
+    summary: () => ({ list: [{ sid: "s-defer-1", agent: "claude", title: "Demo", state: "done", cwd: "/tmp", startAt: Date.now() - 60000, lastAt: Date.now(), turns: 1, rounds: [{ n: 1, ask: "hi", said: "ok" }] }] }),
+    meta: new Map(),
+    cfg,
+  };
+  const app = {
+    vault: {
+      getAbstractFileByPath: (p) => (files.has(p) ? { path: p, basename: p.split("/").pop().replace(/\.md$/, "") } : null),
+      read: async (f) => files.get(f.path) || "",
+      modify: async (f, txt) => { files.set(f.path, txt); },
+      create: async (p, txt) => { files.set(p, txt); return { path: p }; },
+      createFolder: async () => {},
+    },
+    workspace: { iterateAllLeaves() {} },
+    internalPlugins: { getPluginById: () => null },
+    plugins: { plugins: { "templater-obsidian": {} } },
+  };
+  const plugin = {
+    app,
+    settings: cfg,
+    usage,
+    agentEnabled: () => true,
+    getJournalPolicy: () => cfg.journalPolicy,
+    promptJournalPolicyIfNeeded: async () => { prompts += 1; return { saved: false, dismissed: true }; },
+    saveSettings: async () => { saved += 1; },
+    refreshUI() {},
+    taskBlockId: () => `claude-rec-${USAGE_CACHE_VERSION}`,
+  };
+  const autolog = new AutoLog(plugin);
+  autolog.dayKey = () => day;
+  autolog.journalFile = (d) => app.vault.getAbstractFileByPath(`日记/${d.replace(/_/g, "-")}.md`);
+  autolog.journalPath = (d) => `日记/${d.replace(/_/g, "-")}.md`;
+  autolog.ask = async () => new Map();
+  autolog.reconcileExecutions = async () => false;
+  autolog.processDay = async () => ({ asked: 0, changes: [] });
+
+  await autolog.runOnce({ fallback: true, manual: false, notify: false });
+  assert.equal(prompts, 0, "background run skips setup modal when deferJournalSetupPrompt is true");
+  assert.equal(files.size, 0);
+
+  await autolog.runOnce({ fallback: true, manual: true, notify: false });
+  assert.equal(prompts, 1, "manual trigger still prompts");
+
+  files.set(`日记/${journalName}`, "# 2026-12-24\n");
+  await autolog.runOnce({ fallback: true, manual: false, notify: false });
+  assert.equal(cfg.ui.deferJournalSetupPrompt, undefined, "flag clears once today's journal exists");
+  assert.ok(saved >= 1);
+  assert.ok(UsageStore);
+});
+
+test("JournalSetupModal auto-closes and cleans listeners when target note is created externally", async () => {
+  const vaultHandlers = new Map();
+  const wsHandlers = new Map();
+  const offCalls = [];
+  const makeBus = (store, name) => ({
+    on: (evt, cb) => {
+      const ref = { name, evt, cb };
+      store.set(evt, cb);
+      return ref;
+    },
+    offref: (ref) => { offCalls.push(ref); },
+  });
+  const app = {
+    vault: {
+      getAbstractFileByPath: () => null,
+      ...makeBus(vaultHandlers, "vault"),
+    },
+    workspace: makeBus(wsHandlers, "workspace"),
+    plugins: { plugins: {} },
+  };
+  let resolved = null;
+  const plugin = {
+    app,
+    settings: {},
+    getJournalPolicy: () => ({ ...DEFAULT_JOURNAL_POLICY, configured: false }),
+  };
+  const m = new JournalSetupModal(app, plugin, {
+    day: "2026_12_24",
+    targetPath: "日记/2026-12-24.md",
+    onResolve: (r) => { resolved = r; },
+  });
+  m.contentEl = { empty() {}, createDiv() { return this; }, createEl() { return this; } };
+  m.modalEl = { addClass() {} };
+  m.render = () => {};
+  m.refreshTemplateHints = () => {};
+  m.close = () => m.onClose();
+
+  m.onOpen();
+  assert.ok(vaultHandlers.has("create"));
+  assert.ok(wsHandlers.has("file-open"));
+  vaultHandlers.get("create")({ path: "日记/2026-12-24.md" });
+  assert.deepEqual(resolved, { saved: false, dismissed: false, createdExternally: true });
+  assert.equal(offCalls.length, 2, "cleans up both create and file-open listeners");
+});
+
+test("autolog keeps managed journal sections tidy by default and respects journalAutoTidy=false", async () => {
+  const cfg = structuredClone(DEFAULTS);
+  const plugin = { app: { plugins: { plugins: {} }, vault: { getAbstractFileByPath: () => null } }, settings: cfg, usage: { meta: new Map() }, jobs: {}, getJournalPolicy: () => ({ configured: true }) };
+  const autolog = new AutoLog(plugin);
+  const text = [
+    "# 2026-12-24", "", "<!-- agent-deck:layout:start -->", "",
+    "---", "<!-- agent-deck:section:active:heading -->", "## 正在做",
+    "- DOING 🤖 甲任务 ^ad-a", "- DONE 🤖 乙任务 ^ad-b", "<!-- agent-deck:section:active:end -->", "",
+    "---", "<!-- agent-deck:section:todo:heading -->", "## 还要做", "<!-- agent-deck:section:todo:end -->", "",
+    "---", "<!-- agent-deck:section:done:heading -->", "## 已完成", "<!-- agent-deck:section:done:end -->", "",
+    "---", "<!-- agent-deck:layout:end -->", "",
+  ].join("\n");
+  const tidy = autolog.applyConfiguredOrdering(text, "日记/2026-12-24.md");
+  assert.ok(tidy.indexOf("乙任务") > tidy.indexOf("## 已完成"), "finished AI task moves into the done section automatically");
+  assert.ok(tidy.indexOf("甲任务") < tidy.indexOf("## 还要做"), "running task stays in progress");
+  cfg.journalAutoTidy = false;
+  assert.equal(autolog.applyConfiguredOrdering(text, "日记/2026-12-24.md"), text, "user opt-out is respected");
+});
+
+test("shouldAskBeforeCreatingJournal and promptJournalPolicyIfNeeded auto-configure plain vaults without overriding user choices", async () => {
+  const { promptJournalPolicyIfNeeded } = await loadPluginBundle("export { promptJournalPolicyIfNeeded } from './src/journal-actions.js';");
+  assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: {} }, internalPlugins: { getPluginById: () => null } }), false);
+  assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: { "templater-obsidian": {} } }, internalPlugins: { getPluginById: () => null } }), true);
+  assert.equal(shouldAskBeforeCreatingJournal({ plugins: { plugins: {} }, internalPlugins: { getPluginById: () => ({ enabled: true, instance: { options: { template: "Templates/Daily.md" } } }) } }), true);
+
+  let savedPolicy = null;
+  const plainApp = { plugins: { plugins: {} }, internalPlugins: { getPluginById: () => null }, workspace: { trigger() {} } };
+  const plugin = {
+    app: plainApp,
+    settings: { journalFolder: "日记", journalFormat: "YYYY-MM-DD", journalPolicy: { ...DEFAULT_JOURNAL_POLICY, configured: false } },
+    getOwnJournalPolicy: () => plugin.settings.journalPolicy,
+    getJournalPolicy: () => plugin.settings.journalPolicy,
+    updateJournalPolicy: async (patch) => {
+      savedPolicy = { ...patch };
+      plugin.settings.journalPolicy = savedPolicy;
+      return savedPolicy;
+    },
+    saveSettings: async () => {},
+    notice() {},
+  };
+  const autoRes = await promptJournalPolicyIfNeeded(plugin, { day: "2026_12_24", targetPath: "日记/2026-12-24.md" });
+  assert.equal(autoRes.autoConfigured, true);
+  assert.equal(savedPolicy.configured, true);
+  assert.equal(savedPolicy.mode, "auto");
+
+  // Existing user preference (manual) must never be overwritten
+  savedPolicy = null;
+  plugin.settings.journalPolicy = { ...DEFAULT_JOURNAL_POLICY, configured: true, mode: "manual" };
+  const kept = await promptJournalPolicyIfNeeded(plugin, { day: "2026_12_24", targetPath: "日记/2026-12-24.md" });
+  assert.equal(kept.policy.mode, "manual");
+  assert.equal(savedPolicy, null);
 });
 
 test("journalAutoCreate migrates into journalPolicy.mode without dual-write and spiral-compat adapts Spiral cleanly", async () => {

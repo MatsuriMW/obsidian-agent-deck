@@ -477,6 +477,117 @@ test("firstJournalLine skips layout markers and HTML/Obsidian comments, and Read
   assert.equal(hiddenEl.querySelector(".ad-journal-sort-controls"), null, "respects journalTopSortControls=false");
 });
 
+test("countDoneAiTasks matches planJournal done AI count on bounded and unframed notes", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { countDoneAiTasks } = await loadPluginBundle(
+    "export { countDoneAiTasks } from './src/ui/editor/journal-sort-controls.js';",
+    {
+      extraStubs: {
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+  const { builtinJournalLayout } = await import("../src/journal-layout.js");
+  const layout = builtinJournalLayout("zh-CN");
+  const framed = [
+    "# 2026-12-24",
+    "- DONE 🤖 框外手写 1",
+    "- DONE 🤖 框外手写 2",
+    "",
+    "---",
+    "## 正在做",
+    "",
+    "---",
+    "## 还要做",
+    "",
+    "---",
+    "## 已完成",
+    "- DONE 🤖 框内完成 1 ^ad-in1",
+    "- DONE 🤖 框内完成 2 ^ad-in2",
+    "---",
+  ].join("\n");
+  const expected = planJournal(framed, { layout }).done.filter((e) => e.ai).length;
+  assert.equal(expected, 2);
+  assert.equal(countDoneAiTasks(framed, { layout }), expected);
+
+  const manualOnly = "- DONE 自己写完的\n- TODO 未完成\n";
+  assert.equal(countDoneAiTasks(manualOnly, { layout }), 0);
+});
+
+test("archiveCompletedJournal direct mode respects custom doneArchivePath and supports undo", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { archiveCompletedJournal, journalPlan } = await loadPluginBundle(
+    "export { archiveCompletedJournal, journalPlan } from './src/journal-actions.js';",
+    {
+      extraStubs: {
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+  const initial = [
+    "# 2026-12-24",
+    "",
+    "---",
+    "## 正在做",
+    "",
+    "---",
+    "## 还要做",
+    "",
+    "---",
+    "## 已完成",
+    "- DONE 🤖 示例归档 ^ad-u1",
+    "\t- 🔗 [示例](agent-deck://session/claude/u1)",
+    "---",
+    "",
+  ].join("\n");
+  const files = new Map([["日记/2026-12-24.md", initial]]);
+  const trashed = [];
+  const fileObj = (p) => ({ path: p, basename: p.split("/").pop().replace(/\.md$/, ""), extension: "md" });
+  const app = {
+    vault: {
+      getAbstractFileByPath: (p) => (files.has(p) ? fileObj(p) : null),
+      read: async (f) => files.get(f.path) || "",
+      modify: async (f, txt) => { files.set(f.path, txt); },
+      create: async (p, txt) => { files.set(p, txt); return fileObj(p); },
+      createFolder: async () => {},
+      trash: async (f) => { trashed.push(f.path); files.delete(f.path); },
+    },
+    workspace: { getActiveFile: () => fileObj("日记/2026-12-24.md") },
+  };
+  const plugin = {
+    app,
+    settings: { doneArchivePath: "Custom/Done.md", archiveOrder: "prepend", autoLogState: {} },
+    usage: { meta: new Map() },
+    jobs: {},
+    readNote: async (p) => files.get(p) || "",
+    getJournalPolicy: () => ({ configured: true, mode: "auto" }),
+    journalPlan: (f, b, ts) => journalPlan(plugin, f, b, ts),
+    autoLog: {
+      archived: () => new Set(),
+      write: async (f, expected, next) => {
+        if (files.get(f.path) !== expected) return false;
+        files.set(f.path, next);
+        return true;
+      },
+    },
+    journalSync: { todayJournal: () => fileObj("日记/2026-12-24.md") },
+    saveSettings: async () => {},
+    refreshUI() {},
+    notice() {},
+  };
+  const res = await archiveCompletedJournal(plugin, fileObj("日记/2026-12-24.md"), { direct: true });
+  assert.equal(res.target.path, "Custom/Done.md");
+  assert.equal(res.moved, 1);
+  assert.ok(files.has("Custom/Done.md"));
+  assert.ok(!files.get("日记/2026-12-24.md").includes("示例归档"));
+  const undone = await res.undo();
+  assert.equal(undone, true);
+  assert.equal(files.get("日记/2026-12-24.md"), initial);
+  assert.deepEqual(trashed, ["Custom/Done.md"]);
+});
+
 test("entryOrderData ignores continuation aliases without -> and renderJournal honors keepIds", async () => {
   const { entryOrderData } = await import("../src/journal-ordering.js");
   const contBlock = "- 📎 续聊 [[2026_12_14#^agy-1|同步文件并审计联调交易系统]] · 01:01–02:17 · Antigravity";

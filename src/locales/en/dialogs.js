@@ -431,4 +431,13 @@ export default {
   "加入待派发 (todo4AI)": "Add to staged (todo4AI)",
   "记入今日日记": "Save to journal",
   "远端 SSH 只读会话（暂不支持从本地直接续聊）。": "Read-only remote SSH session (direct local follow-up is not supported yet).",
+  "已归档 {count} 个任务到 {name}": "Archived {count} tasks to {name}",
+  "打开查看": "Open",
+  "撤销": "Undo",
+  "修改归档路径": "Change archive path",
+  "已撤销归档": "Archive undone",
+  "日记刚有其他修改，为避免覆盖未自动撤销，请手动核对": "Daily note changed since archiving; skipped automatic undo to avoid overwriting.",
+  "归档文件刚有其他修改，为避免覆盖未自动撤销，请手动核对": "Archive file changed since archiving; skipped automatic undo to avoid overwriting.",
+  "已自动配置今日日记（{path}），后续 AI 记录会自动写入": "Set up today's daily note ({path}); AI records will be written there automatically",
+  "修改规则": "Edit rules",
 };

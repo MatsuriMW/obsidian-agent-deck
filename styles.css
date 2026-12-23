@@ -1388,6 +1388,8 @@ button.ad-chip {
   width: 12px;
   height: 12px;
 }
+:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__tidy,
+:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__archive,
 :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order,
 :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__group {
   box-sizing: border-box;
@@ -1410,13 +1412,21 @@ button.ad-chip {
     border-color 120ms ease,
     color 120ms ease;
 }
-:is(:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__group):hover {
+:is(:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__tidy, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__archive, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__group):hover {
   background-color: var(--background-modifier-hover);
   border-color: color-mix(in srgb, var(--ad-ink) 22%, var(--ad-line));
   transform: none;
 }
-:is(:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__group):hover .ad-journal-bar__ico {
+:is(:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__tidy, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__archive, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order, :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__group):hover .ad-journal-bar__ico {
   color: var(--ad-ink);
+}
+:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__tidy,
+:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__archive {
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+:is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__archive[hidden] {
+  display: none;
 }
 :is(.ad-journal-bar, .ad-journal-sort-controls) button.ad-btn.ad-journal-sort__order {
   flex: 0 0 auto;
@@ -1453,6 +1463,23 @@ button.ad-chip {
 .ad-journal-bar button.ad-btn.ad-journal-sort__order .ad-journal-sort__label {
   flex: 1 1 auto;
   text-align: left;
+}
+@container ad-sidebar (max-width: 340px) {
+  .ad-journal-bar button.ad-btn.ad-journal-sort__order,
+  .ad-journal-bar button.ad-btn.ad-journal-sort__group {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+}
+.ad-notice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ad-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* src/styles/base/inline-note.css */
@@ -4349,9 +4376,31 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   opacity: 0.88;
   transition: opacity 140ms ease;
 }
+.markdown-source-view.mod-cm6 .cm-content > .ad-journal-sort-controls {
+  display: flex;
+}
 .ad-journal-sort-controls:hover,
 .ad-journal-sort-controls:focus-within {
   opacity: 1;
+}
+.ad-journal-sort-controls button.ad-btn.ad-journal-sort__order,
+.ad-journal-sort-controls button.ad-btn.ad-journal-sort__group {
+  order: 2;
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+:is(.ad-journal-sort-controls button.ad-btn.ad-journal-sort__order, .ad-journal-sort-controls button.ad-btn.ad-journal-sort__group) :is(.ad-journal-sort__label, .ad-journal-sort__chev) {
+  display: none;
+}
+.ad-journal-sort-controls button.ad-btn.ad-journal-sort__order {
+  margin-left: auto;
+}
+.ad-journal-sort-controls .ad-journal-sort__pending {
+  order: 1;
+}
+.ad-journal-sort-controls .ad-journal-sort__hint {
+  order: 3;
 }
 .ad-journal-sort-controls .ad-journal-sort__pending {
   display: inline-flex;
@@ -4372,6 +4421,27 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   line-height: 1;
   font-size: 11.5px;
   color: var(--ad-muted);
+}
+.ad-journal-sort-controls .ad-journal-sort__pending button.ad-btn.ad-journal-sort__pending-toggle {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--ad-line);
+  background-color: transparent;
+  color: var(--ad-muted);
+  font-size: 11.5px;
+  line-height: 1;
+  box-shadow: none;
+}
+.ad-journal-sort-controls .ad-journal-sort__pending button.ad-btn.ad-journal-sort__pending-toggle:hover {
+  border-style: solid;
+  color: var(--ad-ink);
+  background-color: var(--background-modifier-hover);
 }
 .ad-journal-sort-controls .ad-journal-sort__pending button.ad-btn.ad-journal-sort__add {
   box-sizing: border-box;
@@ -4402,6 +4472,41 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   border-color: color-mix(in srgb, var(--ad-ink) 22%, var(--ad-line));
   color: var(--ad-ink);
   transform: none;
+}
+.ad-journal-sort-controls .ad-journal-sort__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-basis: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-secondary);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.ad-journal-sort-controls .ad-journal-sort__hint[hidden] {
+  display: none;
+}
+.ad-journal-sort-controls .ad-journal-sort__hint button.ad-journal-sort__hint-btn {
+  color: var(--text-accent);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0 4px;
+  height: 20px;
+  min-height: 20px;
+  font-size: 11.5px;
+}
+.ad-journal-sort-controls .ad-journal-sort__hint button.ad-journal-sort__hint-dismiss {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  padding: 0 4px;
+  height: 20px;
+  min-height: 20px;
 }
 
 /* src/styles/views/keyword.css */

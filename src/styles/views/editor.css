@@ -549,9 +549,39 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   opacity: 0.88;
   transition: opacity 140ms ease;
 
+  /* Obsidian 的 .cm-content > * 会把实时预览里的组件压成 block，这里抬回 flex 才能右对齐小图标 */
+  .markdown-source-view.mod-cm6 .cm-content > & {
+    display: flex;
+  }
+
   &:hover,
   &:focus-within {
     opacity: 1;
+  }
+
+  /* 日记顶栏只突出「整理版面 / 归档已完成」，排序与分组退成右侧小图标（标题提示保留完整含义） */
+  & button.ad-btn.ad-journal-sort__order,
+  & button.ad-btn.ad-journal-sort__group {
+    order: 2;
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+
+    & :is(.ad-journal-sort__label, .ad-journal-sort__chev) {
+      display: none;
+    }
+  }
+
+  & button.ad-btn.ad-journal-sort__order {
+    margin-left: auto;
+  }
+
+  & .ad-journal-sort__pending {
+    order: 1;
+  }
+
+  & .ad-journal-sort__hint {
+    order: 3;
   }
 
   & .ad-journal-sort__pending {
@@ -574,6 +604,29 @@ body.ad-dragging-session .markdown-source-view .cm-content {
       line-height: 1;
       font-size: 11.5px;
       color: var(--ad-muted);
+    }
+
+    & button.ad-btn.ad-journal-sort__pending-toggle {
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      min-height: 26px;
+      margin: 0;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px dashed var(--ad-line);
+      background-color: transparent;
+      color: var(--ad-muted);
+      font-size: 11.5px;
+      line-height: 1;
+      box-shadow: none;
+
+      &:hover {
+        border-style: solid;
+        color: var(--ad-ink);
+        background-color: var(--background-modifier-hover);
+      }
     }
 
     & button.ad-btn.ad-journal-sort__add {
@@ -603,6 +656,45 @@ body.ad-dragging-session .markdown-source-view .cm-content {
         color: var(--ad-ink);
         transform: none;
       }
+    }
+  }
+
+  & .ad-journal-sort__hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-basis: 100%;
+    margin-top: 2px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--background-modifier-border);
+    background-color: var(--background-secondary);
+    font-size: 11.5px;
+    color: var(--text-muted);
+
+    &[hidden] {
+      display: none;
+    }
+
+    & button.ad-journal-sort__hint-btn {
+      color: var(--text-accent);
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      padding: 0 4px;
+      height: 20px;
+      min-height: 20px;
+      font-size: 11.5px;
+    }
+
+    & button.ad-journal-sort__hint-dismiss {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      color: var(--text-muted);
+      padding: 0 4px;
+      height: 20px;
+      min-height: 20px;
     }
   }
 }

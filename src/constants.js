@@ -648,6 +648,7 @@ export const DEFAULTS = {
   journalTaskOrder: "status",
   journalGroupByProject: false,
   journalTopSortControls: true,
+  journalAutoTidy: true,
   journalOrganizePrompt: { day: "", count: 0, notes: {} },
   resultBack: true,
   agentKw: true,

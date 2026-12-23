@@ -1,7 +1,9 @@
+import { Notice } from "obsidian";
+import { resolveDataPaths } from "./data-paths.js";
 import { archiveCompletedTo } from "./journal-archive.js";
 import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
-import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY } from "./journal-policy.js";
+import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
 import { openSharedJournalSetupModal } from "./ui/modals/journal-setup-modal.js";
 import { activeJob } from "./workflow.js";
 import { dayKeyToday, journalPath, resolveRecordRules } from "./constants.js";
@@ -182,14 +184,108 @@ export async function brokenJournals(plugin) {
   return out;
 }
 
-// Move finished AI blocks into an archive note the user picks.
-export async function archiveCompletedJournal(plugin) {
-  const file = resolveKernelContext(plugin).journal.journalTarget();
-  if (!file) return resolveKernelContext(plugin).host.notice(t("请先打开日记"));
-  const base = await resolveKernelContext(plugin).host.readNote(file.path);
-  const plan = await resolveKernelContext(plugin).journal.journalPlan(file, base);
-  if (!plan.done.some((entry) => entry.ai)) return resolveKernelContext(plugin).host.notice(t("没有可归档的 AI 任务"));
-  new ArchiveTargetModal(resolveKernelContext(plugin).host.app, plugin, file, base, plan).open();
+function showInteractiveNotice(message, actions = [], ms = 8000, fallbackNotice = null) {
+  if (typeof document === "undefined" || typeof document.createDocumentFragment !== "function") {
+    fallbackNotice?.(message, ms);
+    return null;
+  }
+  const frag = document.createDocumentFragment();
+  const row = document.createElement("div");
+  row.className = "ad-notice-row";
+  const text = document.createElement("span");
+  text.textContent = message;
+  row.appendChild(text);
+  const btns = document.createElement("span");
+  btns.className = "ad-notice-actions";
+  let noticeRef = null;
+  for (const act of actions) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ad-btn ad-btn--xs";
+    b.textContent = act.label;
+    b.onclick = async () => {
+      noticeRef?.hide?.();
+      await act.onClick?.();
+    };
+    btns.appendChild(b);
+  }
+  row.appendChild(btns);
+  frag.appendChild(row);
+  noticeRef = new Notice(frag, ms);
+  return noticeRef;
+}
+
+// Move finished AI blocks into an archive note (direct one-click with undo, or modal picker).
+export async function archiveCompletedJournal(plugin, targetFile = null, { direct = false } = {}) {
+  const ctx = resolveKernelContext(plugin);
+  const file = targetFile || ctx.journal.journalTarget();
+  if (!file) return ctx.host.notice(t("请先打开日记"));
+  const base = await ctx.host.readNote(file.path);
+  const plan = await ctx.journal.journalPlan(file, base);
+  if (!plan.done.some((entry) => entry.ai)) return ctx.host.notice(t("没有可归档的 AI 任务"));
+  if (!direct) {
+    new ArchiveTargetModal(ctx.host.app, plugin, file, base, plan).open();
+    return;
+  }
+  const targetPath = resolveDataPaths(ctx.host.settings).doneArchive;
+  const vault = ctx.host.app?.vault;
+  const existingTarget = vault?.getAbstractFileByPath?.(targetPath) || null;
+  const beforeArchive = existingTarget ? await ctx.host.readNote(targetPath) : null;
+  const beforeAutoLogState = ctx.host.settings.autoLogState ? JSON.parse(JSON.stringify(ctx.host.settings.autoLogState)) : undefined;
+  const beforeTurns = ctx.host.settings.archiveTaskTurns ? { ...ctx.host.settings.archiveTaskTurns } : undefined;
+  const beforeDonePath = ctx.host.settings.doneArchivePath;
+  const result = await archiveCompletedTo(plugin, file, base, plan, { path: targetPath, order: ctx.host.settings.archiveOrder || "prepend" });
+  const afterJournal = await ctx.host.readNote(file.path);
+  const afterArchive = result.target ? await ctx.host.readNote(result.target.path) : null;
+  ctx.ui.refreshUI();
+  const baseName = targetPath.split("/").pop() || targetPath;
+  const undo = async () => {
+    const curJournal = await ctx.host.readNote(file.path);
+    if (curJournal !== afterJournal) {
+      ctx.host.notice(t("日记刚有其他修改，为避免覆盖未自动撤销，请手动核对"));
+      return false;
+    }
+    if (result.target) {
+      const curArchive = await ctx.host.readNote(result.target.path);
+      if (curArchive !== afterArchive) {
+        ctx.host.notice(t("归档文件刚有其他修改，为避免覆盖未自动撤销，请手动核对"));
+        return false;
+      }
+    }
+    await ctx.journal.autoLog.write(file, curJournal, base, { cleanup: false });
+    if (existingTarget && beforeArchive !== null) {
+      await ctx.journal.autoLog.write(result.target, afterArchive, beforeArchive, { cleanup: false });
+    } else if (!existingTarget && result.target && typeof vault?.trash === "function") {
+      await vault.trash(result.target, false);
+    }
+    if (beforeAutoLogState === undefined) delete ctx.host.settings.autoLogState;
+    else ctx.host.settings.autoLogState = beforeAutoLogState;
+    if (beforeTurns === undefined) delete ctx.host.settings.archiveTaskTurns;
+    else ctx.host.settings.archiveTaskTurns = beforeTurns;
+    if (beforeDonePath === undefined) delete ctx.host.settings.doneArchivePath;
+    else ctx.host.settings.doneArchivePath = beforeDonePath;
+    await ctx.host.saveSettings?.();
+    ctx.ui.refreshUI();
+    ctx.host.notice(t("已撤销归档"));
+    return true;
+  };
+  const msg = t("已归档 {count} 个任务到 {name}", { count: result.moved, name: baseName });
+  showInteractiveNotice(msg, [
+    {
+      label: t("打开查看"),
+      onClick: () => result.target && ctx.host.app?.workspace?.getLeaf?.(false)?.openFile?.(result.target),
+    },
+    { label: t("撤销"), onClick: undo },
+    {
+      label: t("修改归档路径"),
+      onClick: async () => {
+        const curBase = await ctx.host.readNote(file.path);
+        const curPlan = await ctx.journal.journalPlan(file, curBase);
+        new ArchiveTargetModal(ctx.host.app, plugin, file, curBase, curPlan).open();
+      },
+    },
+  ], 8000, (m, ms) => ctx.host.notice(m, ms));
+  return { ...result, undo };
 }
 
 // ⌘⇧D: flip the block under the cursor to DONE and move it into the finished
@@ -481,6 +577,9 @@ export async function updateJournalPolicy(plugin, patch = {}) {
     updatedAt: Number(patch.updatedAt) || Date.now(),
   });
   resolveKernelContext(plugin).host.settings.journalPolicy = { ...next };
+  if (next.configured && resolveKernelContext(plugin).host.settings.ui?.deferJournalSetupPrompt) {
+    delete resolveKernelContext(plugin).host.settings.ui.deferJournalSetupPrompt;
+  }
   await resolveKernelContext(plugin).host.saveSettings();
   await pushSpiralJournalPolicy(resolveKernelContext(plugin).host.app, next, { from: "agent-deck" });
   try { resolveKernelContext(plugin).host.app?.workspace?.trigger?.("shared:journal-policy-changed", { from: "agent-deck", policy: next }); } catch { /* ignore */ }
@@ -488,10 +587,30 @@ export async function updateJournalPolicy(plugin, patch = {}) {
 }
 
 export async function promptJournalPolicyIfNeeded(plugin, { day = "", targetPath = "", caller = "agent-deck", manualTrigger = false } = {}) {
-  const policy = resolveKernelContext(plugin).journal.getJournalPolicy();
+  const ctx = resolveKernelContext(plugin);
+  const policy = ctx.journal.getJournalPolicy();
   if (policy.configured && !manualTrigger) return { saved: true, policy };
-  const dayStr = day || dayKeyToday(resolveKernelContext(plugin).host.settings);
-  const pathStr = targetPath || journalPath(resolveKernelContext(plugin).host.app, resolveKernelContext(plugin).host.settings, dayStr);
+  const dayStr = day || dayKeyToday(ctx.host.settings);
+  const pathStr = targetPath || journalPath(ctx.host.app, ctx.host.settings, dayStr);
+  if (!policy.configured && caller !== "settings" && !shouldAskBeforeCreatingJournal(ctx.host.app)) {
+    const next = await ctx.journal.updateJournalPolicy({
+      ...policy,
+      mode: policy.mode || "auto",
+      templateSource: policy.templateSource || "obsidian",
+      aiPlacement: policy.aiPlacement || "bottom",
+      configured: true,
+    });
+    showInteractiveNotice(
+      t("已自动配置今日日记（{path}），后续 AI 记录会自动写入", { path: pathStr }),
+      [{
+        label: t("修改规则"),
+        onClick: () => openSharedJournalSetupModal(plugin, { day: dayStr, targetPath: pathStr, caller: "notice", manualTrigger: true }),
+      }],
+      8000,
+      (m, ms) => ctx.host.notice(m, ms),
+    );
+    return { saved: true, policy: next, autoConfigured: true };
+  }
   return openSharedJournalSetupModal(plugin, {
     day: dayStr,
     targetPath: pathStr,
