@@ -6,6 +6,10 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   formal-and-security:
     name: Formal (TLC) & Secrets
@@ -62,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -82,6 +86,10 @@ jobs:
 
       - name: Verify formal concurrency models
         run: npm run verify:models
+
+      - name: Ensure sqlite3 CLI on Linux
+        if: runner.os == 'Linux'
+        run: command -v sqlite3 >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3)
 
       - name: Ensure sqlite3 CLI on Windows
         if: runner.os == 'Windows'
@@ -103,8 +111,50 @@ jobs:
         continue-on-error: true
         run: npm run check:dead
 
+  menubar-changes:
+    name: Detect macOS menu bar changes
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.filter.outputs.changed }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check if menu bar files changed
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --no-ext-diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qE '^(src/menubar\.swift|src/menubar/|scripts/build-native\.mjs|\.github/workflows/ci\.yml)$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  menubar-swift:
+    name: Typecheck & lint macOS menu bar helper
+    needs: menubar-changes
+    if: needs.menubar-changes.outputs.changed == 'true'
+    timeout-minutes: 10
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Typecheck & lint macOS menu bar helper
-        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           swiftc -typecheck src/menubar.swift
           if command -v swiftlint >/dev/null 2>&1; then swiftlint lint src/menubar.swift; else brew install swiftlint && swiftlint lint src/menubar.swift; fi
