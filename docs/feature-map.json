@@ -8,7 +8,7 @@
       "owners": ["src/drivers/index.js", "src/readers.js", "src/local-state-db.js"],
       "cliEntry": null,
       "invariants": ["驱动统一经 src/drivers/index.js 引用", "缺失用量与活跃时长绝不估算"],
-      "testSuites": ["test/driver-contract.test.mjs", "test/tracking-adapters-batch-a.test.mjs", "test/tracking-adapters-batch-b.test.mjs", "test/codex-sessions.test.mjs", "test/dsh-sessions.test.mjs", "test/antigravity.test.mjs", "test/cursor-agent.test.mjs", "test/teleagent.test.mjs"],
+      "testSuites": ["test/driver-contract.test.mjs", "test/tracking-adapters-batch-a.test.mjs", "test/tracking-adapters-batch-b.test.mjs", "test/cindy-sessions.test.mjs", "test/orca-sessions.test.mjs", "test/codex-sessions.test.mjs", "test/dsh-sessions.test.mjs", "test/antigravity.test.mjs", "test/cursor-agent.test.mjs", "test/teleagent.test.mjs"],
       "evalCoverage": false,
       "formalModel": null,
       "hostRuntimeVerify": "manual (obsidian plugin:reload) + OJ verify.js tracking-off guard"

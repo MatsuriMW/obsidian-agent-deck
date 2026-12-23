@@ -87,6 +87,7 @@ export const nodeTestBatches = [
   // Batch 6: suites with standalone custom module.register() hooks
   [
     "autolog.test.mjs",
+    "cindy-sessions.test.mjs",
     "desktop-tracking.test.mjs",
     "drag-delegate.test.mjs",
     "editor-drop.test.mjs",
@@ -95,6 +96,7 @@ export const nodeTestBatches = [
     "journal-policy.test.mjs",
     "keyword-style.test.mjs",
     "models.test.mjs",
+    "orca-sessions.test.mjs",
     "project-workbench.test.mjs",
   ],
   // Batch 7: remaining standalone custom module.register() hooks
