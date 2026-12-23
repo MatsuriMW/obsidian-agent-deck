@@ -49,6 +49,11 @@ function hasRoundHeading(text, n) {
   return new RegExp(`^##\\s+第\\s*${n}\\s*轮\\s*$`, "m").test(normalizeEol(text));
 }
 
+function isLegacyAnswerFile(text) {
+  const norm = normalizeEol(text);
+  return /^##\s+回答\s*$/m.test(norm) && !/^##\s+第\s*\d+\s*轮\s*$/m.test(norm);
+}
+
 // Remove note locators and plugin bookkeeping, preserving code and working links.
 export function cleanBackgroundText(raw, job = {}) {
   const lines = normalizeEol(raw).split("\n");
@@ -101,10 +106,18 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   const name = sanitizeFilename(title, { fallback: "问答", maxLen: 60 });
   const n = round.n || 1;
   const files = (job.backgroundFiles ||= {});
+  const qaCap = Math.min(Number(settings.conclusionMaxQA) || 180, 160);
+  const summary = J.conclusionSentence(reply, qaCap).replace(/\s+/g, " ").trim();
+  const prior = files[n];
+  if (prior?.path && prior?.hash && !prior?.round) {
+    const legacyLink = `📄 [[${prior.path}|完整回答]]`;
+    return summary ? `${summary} · ${legacyLink}` : legacyLink;
+  }
   const suffix = createHash("sha256").update(normalizeEol(job.sessionId || job.id || title)).digest("hex").slice(0, 10);
   const { date, month } = formatLocalDate(round.at || job.startedAt || Date.now());
   const answersDir = resolveDataPaths(settings).answersDir;
-  let targetPath = job.backgroundFile || files[n]?.path || Object.values(files).find((f) => f?.path)?.path || "";
+  const existingConsolidated = Object.values(files).find((f) => f?.path && (!f?.hash || f?.round))?.path || "";
+  let targetPath = job.backgroundFile || (prior?.path && (!prior?.hash || prior?.round) ? prior.path : "") || existingConsolidated;
   if (!targetPath) {
     const basePath = `${answersDir}/${month}/${date}-${name}.md`;
     const disambPath = `${answersDir}/${month}/${date}-${name}-${suffix.slice(0, 4)}.md`;
@@ -116,17 +129,19 @@ export async function saveBackgroundAnswer(plugin, job, round) {
   const folder = targetPath.includes("/") ? targetPath.slice(0, targetPath.lastIndexOf("/")) : answersDir;
   await ensureVaultFolder(ctx.host.app, folder, plugin);
   await serializeNote(plugin, targetPath, async () => vault.getAbstractFileByPath(targetPath) || await vault.create(targetPath, initialBody));
+  let usedLegacy = false;
   await updateNote(plugin, targetPath, (current) => {
-    if (hasRoundHeading(current, n)) return current;
+    if (isLegacyAnswerFile(current)) { usedLegacy = true; return current; }
+    if (hasRoundHeading(current, n) || (prior?.path === targetPath && prior?.round === n)) return current;
     const eol = detectEol(current);
     const trimmed = normalizeEol(current).trimEnd();
     return restoreEol(`${trimmed}\n\n${roundSection}\n`, eol);
   });
-  job.backgroundFile = targetPath;
-  files[n] = { path: targetPath, round: n };
-  const qaCap = Math.min(Number(settings.conclusionMaxQA) || 180, 160);
-  const summary = J.conclusionSentence(reply, qaCap).replace(/\s+/g, " ").trim();
-  const link = `📄 [[${targetPath}#第 ${n} 轮|完整回答]]`;
+  if (!usedLegacy) {
+    job.backgroundFile = targetPath;
+    files[n] = { path: targetPath, round: n };
+  }
+  const link = usedLegacy ? `📄 [[${targetPath}|完整回答]]` : `📄 [[${targetPath}#第 ${n} 轮|完整回答]]`;
   return summary ? `${summary} · ${link}` : link;
 }
 
