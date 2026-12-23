@@ -28,7 +28,7 @@ import {
 export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
-import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
+import { renderAmbientSection, renderHistorySeedBanner, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
 import { getAvailableUpdate } from "../../core/update-check.js";
 import { hostManagesPluginUpdates } from "../../host/host-bridge.js";
@@ -289,7 +289,8 @@ export class AgentDeckView extends ItemView {
     const availableUpdate = hostManagesPluginUpdates(p.app) ? null : getAvailableUpdate(p.manifest?.version, p.settings);
     const isMobile = resolveKernelContext(p).host.isMobile;
     const mobileFlag = isMobile ? 1 : 0;
-    const key = `${mobileFlag}|${availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : ""}`;
+    const seedDays = p.settings?.ui?.historySeedBanner?.days || 0;
+    const key = `${mobileFlag}|${seedDays}|${availableUpdate ? `${availableUpdate.latestVersion}|${availableUpdate.url}` : ""}`;
     if (shell.updateKey === key) return;
     shell.updateKey = key;
     shell.bannerSlot.empty();
@@ -299,6 +300,7 @@ export class AgentDeckView extends ItemView {
       setLucide(mInfo.createSpan({ cls: "ad-update-banner__ico" }), "tablet");
       mInfo.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步") });
     }
+    if (seedDays) renderHistorySeedBanner(shell.bannerSlot, p, () => this.render());
     if (!availableUpdate) return;
     const banner = shell.bannerSlot.createDiv({ cls: "ad-update-banner" });
     const info = banner.createDiv({ cls: "ad-update-banner__text" });

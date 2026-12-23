@@ -115,7 +115,14 @@ export class Delegator {
   }
   async payloadSnapshot(resolved, draft, agent, meta = {}) {
     if (!draft) await this.enrichPrompt(resolved);
-    return draft || await this.writeTaskPayload(resolved, agent, meta);
+    if (draft) return draft;
+    const needsSnapshot = Boolean(
+      meta.force
+      || this.C.saveDispatchSnapshot === true
+      || String(resolved?.prompt || "").length > 12000,
+    );
+    if (!needsSnapshot) return null;
+    return await this.writeTaskPayload(resolved, agent, { ...meta, attachLink: Boolean(meta.attachLink) });
   }
   readDraft(draftPath, resolved, opts) { return readDelegationDraft(this, draftPath, resolved, opts); }
   payloadName(opts) { return buildPayloadName(opts); }

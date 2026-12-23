@@ -21,7 +21,7 @@
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
   - 用户输入清洗走 `src/core/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
   - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留起始日原条目并合并时段，当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（缺块号补 6 位永久块锚；起始日非 `DONE` 自动条目随客户端标题修订同步时，未手改的 `ad-cont:` 别名与签名同步刷新；今日渲染只读实时进度 `.ad-prog[data-continuation="1"]` 显示轮次/状态/步骤/token 且点击直达会话，手改保留，Dreaming 与螺旋跳过）；零点后新对话写入新一天。
-  - 后台回答按清理后正文计数：`<= 500` 字直写子块；`> 500` 字写入 `Agent Deck/Answers/` 并在子块写双链（文件不写会话号或追踪注释，保留代码/命令/链接，不另调总结模型；状态存校验值，手改文件不覆盖）。普通会话结论长度默认 `350`（保留用户自定义值），与后台 `500` 字分流独立。
+  - 后台回答按清理后正文计数：`<= 1200` 字直写子块；`> 1200` 字按会话合并追加至 `Agent Deck/Answers/YYYY-MM/YYYY-MM-DD-标题.md`（冲突补短码，`## 第 N 轮` 幂等追加不覆写前轮手改），子块写本地一句话结论 + `#第 N 轮` 双链（无追踪注释、不另调模型）。普通结论默认 `350` 字，与 `1200` 字独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
 - **中断与额度不足（`aborted` / `quota`）**：DSH `turn/end` 带 `reason`；`aborted` 标 `r.aborted`，命中额度关键词的错误标 `r.quota` 并记会话状态 `limit`（落 `HITLIMIT`），无正文时也写入对应原因句；普通报错记 `ERRORED`。
 - **AI 结论行格式与图标渲染（`src/ui/record-views/record-icons.js`）**：新写入结论行为 `- 第N轮：**任务**：…；**结论**：…`（无 `💬`；`❓` 与 `💬 累计总结：` 不变）。Live Preview（光标落入退回源码）与阅读视图将 `第N轮：` / 历史 `💬 第N轮：` 渲染为 `.ad-round-badge`（`16×16`、`top: -0.15em`，内层 `.ad-round-badge__num`，悬浮走 `t("第 {n} 轮", { n: round })`），`🤖` 渲染为 `.ad-agent-mark`（`16×16`、`top: -0.09em`，未知留 `🤖`）；`parseLink()` 剥离 `obsidian://agent-deck` 前缀。
@@ -87,7 +87,7 @@
   - 仅注入 `state=有效`（`status=active`、`verdict!=refuted`、未过期）且非私密条目，由「静态常驻画像（`always_inject && verified` → `ContextBundle.prefix.profileSection`）+ 动态任务检索（≤5 条 / ≤1200 字，超预算整条跳过不截断）」组成，并记录 `hitStats` 供体检与衰减/晋升提示；图谱扩散零词面仅放行 1 跳 / 显式 `refs` / 2 跳 `father` / 1 跳 `extends`/`extendedBy`，工作台副驾注入 `<400` 字四槽位简报。
   - `memory-query-core.js` 为信任等级（`human-reviewed` > `machine-confirmed` > `user-authored` > `ai-derived`，仅 `human-reviewed` 入静态画像）、时效、别名扩展（`expandQueryWithAliases`）、词法评分与常驻筛选的单一真源；`memory-store.js` / `vault-ops.js` 提供 `matchVerbatimQuote` 与 L0–L2 引文核验。
 - **外部纯 Node 内核**：[src/context-core/](../../src/context-core/index.js) 同源打包为 CLI（`scripts/memory-query.mjs`）与 stdio MCP（`scripts/memory-mcp.mjs`）；工具协议、`note-hygiene.js`、FTS5、`cjk_bigrams` 与 9 家客户端见 [`context-protocol.zh-CN.md`](context-protocol.zh-CN.md)。
-- **派发草稿、载荷与反向回链**：草稿取子树末份 `📝`（`draft` → `dispatched`）；载荷按块号命名 `Agent Deck/派发/YYYY-MM-DD-^块号-<slug>.md` 并以「载荷绝对路径 + 冲突以文件为准」突破 12000 字限制；`- ⤴ [[记忆/…]]` 仅挂顶层块一次且自归一化；任务显式进度（`1%–99%`）原样保留并注入续作提示，`resolveMirrorLine`/`updateMirrorBlock` 供螺旋日程共享。
+- **派发草稿、载荷与反向回链**：草稿取子树末份 `📝`（`draft` → `dispatched`）；普通短派发默认不写 `派发/`（仅草稿、`>12000` 字溢出或开 `saveDispatchSnapshot` 时落盘，默认不插正文，历史 `📄` 产物行随记录组折叠）；`- ⤴ [[记忆/…]]` 仅挂顶层块一次且自归一化；显式进度（`1%–99%`）原样保留并注入续作提示，`resolveMirrorLine`/`updateMirrorBlock` 供螺旋日程共享。
 - **技能卡（`技能/<name>.md`）与被引用笔记**：技能卡保留 `body_hash` 防覆盖手改，每次最多 4 张、每张正文最多 650 字，草稿 `skill:` 优先且可读取本机文件的目的地收到真实 `SKILL.md` 路径；任务行内普通 `[[笔记]]` 解析为绝对路径供 Agent 读全文。
 - **回复协议与信箱**：`- ❓ 第N轮：… ^ad-q-xxxxxxxx` 与 `- ✍️ 答：… ^ad-a-xxxxxxxx` 为原生问答；`Delegator.writeResult`/`writeBackgroundResult` 在末 3 行含问句时幂等补写 `❓`（空白 `✍️ 答：` 不算已答），`enrichPrompt` 注入最近 3 轮问答 + 待答问题；信箱 `settings.replyInbox` 用 `stillPending` 核对。见[写回契约](information-flow.zh-CN.md#写回契约)。
 

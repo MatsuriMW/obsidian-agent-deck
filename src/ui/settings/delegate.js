@@ -454,6 +454,7 @@ export function renderDelegateTab(tab, body) {
     },
   );
   tab.rowToggle(rulesMore, t("外部会话自动挂镜像到同名项目笔记"), t("自动记日记捕获到已登记项目文件夹的外部会话时，往同名项目笔记追加 - ![[日记#^块号]]"), s.projectNoteAutoLink === true, (v) => { s.projectNoteAutoLink = v; p.saveSettings(); });
+  tab.rowToggle(rulesMore, t("普通派发保存快照文件"), t("默认仅在写草稿或上下文超过 12000 字时生成派发文件；开启后每次派发都会留存一份完整载荷"), d.saveDispatchSnapshot === true, (v) => { d.saveDispatchSnapshot = v; p.saveSettings(); });
   tab.rowText(rulesMore, t("触发符号"), t("默认 @，前面需空格"), d.mentionTrigger || "@", "@", (v) => {
     const trigger = v.trim();
     if (!trigger || /[\s`\p{L}\p{N}]/u.test(trigger)) { new Notice(t("请填写不含空格、字母、数字或反引号的符号")); return; }

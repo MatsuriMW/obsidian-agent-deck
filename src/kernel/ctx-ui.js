@@ -62,6 +62,7 @@ export function createUiContext(plugin) {
     openPanelOnce: () => pluginDiag.openPanelOnce(plugin),
     maybeOpenWelcomeShowcase: () => pluginDiag.maybeOpenWelcomeShowcase(plugin),
     openWelcomeShowcase: (opts) => pluginDiag.openWelcomeShowcase(plugin, opts),
+    openStarterGuide: (opts) => pluginDiag.openStarterGuide(plugin, opts),
     activateView: () => pluginDiag.activateView(plugin),
     openProjectTaskBoard: (opts) => openProjectTaskBoardHelper(plugin, opts),
     createProject: (opts) => createBoardProjectHelper(plugin, opts),

@@ -2,6 +2,7 @@
 
 - [[首页\|Home]]
 - [[快速上手\|Quick-Start]]
+- [[新手 5 分钟极简用法\|Beginner-Guide]]
 - [[支持的 Agent 与主流模型\|Supported-Agents-and-Models]]
 - [[核心工作流：Markdown 即 Harness\|Workflow-Markdown-Harness]]
 - [[项目管理：文件夹、笔记与任务看板\|Project-Management]]
@@ -12,6 +13,7 @@
 
 - [[Home\|Home.en]]
 - [[Quick Start\|Quick-Start.en]]
+- [[Beginner's 5-Minute Guide\|Beginner-Guide.en]]
 - [[Supported Agents & Models\|Supported-Agents-and-Models.en]]
 - [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]]
 - [[Project Management\|Project-Management.en]]

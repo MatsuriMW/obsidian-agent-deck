@@ -18,7 +18,7 @@ import { PROJECT_TASK_BOARD_TYPE } from "./ui/project-board/project-task-board.j
 import { t, currentLanguage, setLanguage, registerCustomLocales, exportLocaleTemplate, preloadActiveLocale } from "./i18n.js";
 import { checkLatestRelease, shouldAutoCheckUpdate, shouldPromptUpdate } from "./core/update-check.js";
 import { REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
-import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, applyShowcaseDefaults, buildShowcaseMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
+import { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, SHOWCASE_VERSION, showcasePath, starterPath, applyShowcaseDefaults, applyStarterDefaults, buildShowcaseMarkdown, buildStarterGuideMarkdown, shouldOpenShowcaseForVersion } from "./welcome-demo.js";
 import { activeJob } from "./workflow.js";
 import { isActiveNowSession } from "./project-workbench.js";
 import { KERNEL_EVENTS } from "./kernel/event-bus.js";
@@ -52,11 +52,53 @@ export function openPanelOnce(plugin) {
   return true;
 }
 
+async function revealNoteInLivePreview(host, file, targetPath) {
+  let opened = null;
+  host.app.workspace?.iterateAllLeaves?.((leaf) => {
+    if (!opened && leaf?.view?.file?.path === targetPath) opened = leaf;
+  });
+  if (opened) {
+    if (opened.getViewState && opened.setViewState) {
+      const vs = opened.getViewState();
+      await opened.setViewState({ ...vs, state: { ...(vs?.state || {}), mode: "source", source: false } });
+    }
+    host.app.workspace.revealLeaf(opened);
+  } else {
+    const leaf = host.app.workspace?.getLeaf?.("tab") || host.app.workspace?.getLeaf?.(false);
+    if (leaf?.openFile) await leaf.openFile(file, { active: true, state: { mode: "source", source: false } });
+  }
+}
+
 export async function maybeOpenWelcomeShowcase(plugin) {
-  if (resolveKernelContext(plugin).host._unloaded || plugin.settings.dataMigration) return false;
-  const currentVersion = resolveKernelContext(plugin).host.manifest?.version || SHOWCASE_VERSION;
-  if (!shouldOpenShowcaseForVersion(currentVersion, resolveKernelContext(plugin).host.settings?.welcomeShowcaseVersion)) return false;
-  return Boolean(await resolveKernelContext(plugin).ui.openWelcomeShowcase({ force: true }));
+  const { host, ui } = resolveKernelContext(plugin);
+  if (host._unloaded || plugin.settings.dataMigration) return false;
+  const currentVersion = host.manifest?.version || SHOWCASE_VERSION;
+  const prevSeen = String(host.settings?.welcomeShowcaseVersion || "").trim();
+  if (!prevSeen) return Boolean(await ui.openStarterGuide({ force: true }));
+  if (!shouldOpenShowcaseForVersion(currentVersion, prevSeen)) return false;
+  return Boolean(await ui.openWelcomeShowcase({ force: true }));
+}
+
+export async function openStarterGuide(plugin, { force = false } = {}) {
+  const { host, journal } = resolveKernelContext(plugin);
+  const vault = host.app?.vault;
+  if (host._unloaded || !vault?.getAbstractFileByPath) return null;
+  const lang = currentLanguage();
+  const targetPath = starterPath(lang, host.settings);
+  const content = buildStarterGuideMarkdown(lang, host.settings);
+  const presetChanged = applyStarterDefaults(host.settings, { force });
+  const currentVersion = host.manifest?.version || SHOWCASE_VERSION;
+  const prevVersion = host.settings.welcomeShowcaseVersion;
+  let file = vaultEntry(vault, targetPath);
+  if (!file) {
+    ({ file } = await journal.ensureNoteFile(targetPath, content));
+  }
+  host.settings.welcomeShowcaseVersion = currentVersion;
+  if (presetChanged || prevVersion !== currentVersion) await host.saveSettings?.();
+  resolveKernelContext(plugin).ui.refreshUI?.();
+  dispatchRefresh(plugin);
+  await revealNoteInLivePreview(host, file, targetPath);
+  return targetPath;
 }
 
 export async function openWelcomeShowcase(plugin, { force = false } = {}) {
@@ -84,21 +126,7 @@ export async function openWelcomeShowcase(plugin, { force = false } = {}) {
   if (presetChanged || prevVersion !== currentVersion) await host.saveSettings?.();
   resolveKernelContext(plugin).ui.refreshUI?.();
   dispatchRefresh(plugin);
-
-  let opened = null;
-  resolveKernelContext(plugin).host.app.workspace?.iterateAllLeaves?.((leaf) => {
-    if (!opened && leaf?.view?.file?.path === targetPath) opened = leaf;
-  });
-  if (opened) {
-    if (opened.getViewState && opened.setViewState) {
-      const vs = opened.getViewState();
-      await opened.setViewState({ ...vs, state: { ...(vs?.state || {}), mode: "source", source: false } });
-    }
-    resolveKernelContext(plugin).host.app.workspace.revealLeaf(opened);
-  } else {
-    const leaf = resolveKernelContext(plugin).host.app.workspace?.getLeaf?.("tab") || resolveKernelContext(plugin).host.app.workspace?.getLeaf?.(false);
-    if (leaf?.openFile) await leaf.openFile(file, { active: true, state: { mode: "source", source: false } });
-  }
+  await revealNoteInLivePreview(host, file, targetPath);
   return targetPath;
 }
 

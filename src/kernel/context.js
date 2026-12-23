@@ -16,7 +16,7 @@ const TRACKING_FACADE_METHODS = [
   "refreshAgentWatchers", "closeAllAgentWatchers",
   "traeHooksStatus", "installTraeHooks", "uninstallTraeHooks", "isTraeRunning", "maybePromptTraeHooks",
   "cursorHooksStatus", "installCursorHooks", "uninstallCursorHooks", "isCursorRunning", "maybePromptCursorHooks",
-  "initializePrimaryAgents", "maybePromptHistoryScopes", "setAgentHistoryScope", "scanNow", "rebuildUsage", "rescanAndLog", "importNautilus", "recoverJobs", "cleanJobs",
+  "initializePrimaryAgents", "maybePromptHistoryScopes", "openHistoryScopeModal", "setAgentHistoryScope", "scanNow", "rebuildUsage", "rescanAndLog", "importNautilus", "recoverJobs", "cleanJobs",
   "spiralJournalCutoff", "syncJournalCutoff", "handleDayCutoffChanged", "setStandaloneDayCutoff", "notifySpiral",
   "saveSettings", "saveRuntimeState", "saveJobs",
   "allModels", "modelsFor", "modelById", "modelEnabled", "modelLabel",
@@ -78,7 +78,7 @@ const MEMORY_FACADE_METHODS = [
 
 const UI_FACADE_METHODS = [
   "setupRibbon", "applyUiSettings", "openPanelOnce", "maybeOpenWelcomeShowcase",
-  "openWelcomeShowcase", "activateView", "openProjectTaskBoard", "setExperimentalDashboard", "activateDashboard",
+  "openWelcomeShowcase", "openStarterGuide", "activateView", "openProjectTaskBoard", "setExperimentalDashboard", "activateDashboard",
   "openSettings", "customLocaleDirs", "reloadLocales", "setUiLanguage",
   "exportLocaleTemplateFile", "refreshEditorsNow", "refreshUI", "checkAttention", "notice",
   "confirmApiCall", "systemConfirm", "openExternal", "checkForUpdates", "promptUpdate",

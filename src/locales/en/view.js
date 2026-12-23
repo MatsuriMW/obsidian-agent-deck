@@ -570,4 +570,7 @@ export default {
   "打开来源": "Open source",
   "全部折叠": "Collapse all",
   "全部展开": "Expand all",
+  "已载入最近 {days} 天对话": "Loaded last {days} days of sessions",
+  "导入更多历史": "Import more history",
+  "关闭提示": "Dismiss",
 };

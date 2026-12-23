@@ -57,13 +57,21 @@ export function managedDataPaths(paths) {
 }
 
 const demoPrefixes = ["功能示例-", "Welcome-"];
+const starterFiles = ["新手上手指南.md", "Quick-Start-Guide.md"];
 export function demoPath(settings, english, version) {
   return resolveDataPaths(settings).root + "/" + demoPrefixes[english ? 1 : 0] + version + ".md";
 }
 
+export function starterGuidePath(settings, english) {
+  return resolveDataPaths(settings).root + "/" + starterFiles[english ? 1 : 0];
+}
+
 export function isDemoFile(name) {
-  return !name.includes("/") && !name.includes("\\") && demoPrefixes.some(prefix =>
-    name.length > prefix.length + 3 && name.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name));
+  if (name.includes("/") || name.includes("\\")) return false;
+  const low = name.toLowerCase();
+  if (starterFiles.some(file => low === file.toLowerCase())) return true;
+  return demoPrefixes.some(prefix =>
+    name.length > prefix.length + 3 && low.startsWith(prefix.toLowerCase()) && /\.md$/i.test(name));
 }
 
 export function isDraftPath(path, settings, insensitive = false) {

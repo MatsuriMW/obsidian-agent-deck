@@ -1,14 +1,53 @@
 import { resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
 import { ensureVaultFolder, serializeNote, updateNote } from "./note-updates.js";
-import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
+import { AGENTS, CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
 import { cleanUserPrompt } from "./core/prompt-text.js";
-import { t } from "./i18n.js";
 import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
-const BACKGROUND_INLINE_LIMIT = 500;
+export const BACKGROUND_INLINE_LIMIT = 1200;
+
+const RESERVED_ANSWER_PATHS = new WeakMap();
+
+function pickAnswerPath(vault, basePath, disambPath, sessionKey) {
+  let claims = RESERVED_ANSWER_PATHS.get(vault);
+  if (!claims) RESERVED_ANSWER_PATHS.set(vault, claims = new Map());
+  const owner = claims.get(basePath);
+  const taken = Boolean(vault.getAbstractFileByPath(basePath)) || Boolean(owner && owner !== sessionKey);
+  const picked = taken ? disambPath : basePath;
+  claims.set(picked, sessionKey);
+  return picked;
+}
+
+function formatLocalDate(ms) {
+  const d = new Date(Number.isFinite(ms) ? ms : Date.now());
+  const pad = (v) => String(v).padStart(2, "0");
+  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return { date, month: date.slice(0, 7) };
+}
+
+function buildAnswerHeader(title, job, date) {
+  const agentName = AGENTS[job.agent]?.name || job.agent || "Agent";
+  const lines = [
+    `# ${title}`,
+    "",
+    `- 日期：${date}`,
+    `- 助手：${agentName}`,
+  ];
+  if (job.path) {
+    const cleanPath = String(job.path).replace(/\.md$/i, "");
+    const base = cleanPath.split("/").pop() || cleanPath;
+    const ref = job.blockId ? `${cleanPath}#^${job.blockId}` : cleanPath;
+    lines.push(`- 来源：[[${ref}|${base}]]`);
+  }
+  return lines.join("\n");
+}
+
+function hasRoundHeading(text, n) {
+  return new RegExp(`^##\\s+第\\s*${n}\\s*轮\\s*$`, "m").test(normalizeEol(text));
+}
 
 // Remove note locators and plugin bookkeeping, preserving code and working links.
 export function cleanBackgroundText(raw, job = {}) {
@@ -54,24 +93,41 @@ export function backgroundQuestion(job, round) {
 export async function saveBackgroundAnswer(plugin, job, round) {
   const reply = cleanBackgroundText(round.said, job);
   if ([...reply].length <= BACKGROUND_INLINE_LIMIT) return reply;
+  const ctx = resolveKernelContext(plugin);
+  const settings = ctx.host.settings || {};
+  const vault = ctx.host.app.vault;
   const question = backgroundQuestion(job, round);
-  const title = cleanBackgroundText(job.name || "问答", job).split(/\r?\n/)[0].replace(/^#+\s*/, "");
-  const name = sanitizeFilename(title, { fallback: "问答", maxLen: 70 });
-  const n = round.n || 1, files = (job.backgroundFiles ||= {}), prior = files[n];
-  const hash = text => createHash("sha256").update(normalizeEol(text)).digest("hex");
-  const suffix = hash(job.sessionId || job.id).slice(0, 10);
-  const path = prior?.path || `${resolveDataPaths(resolveKernelContext(plugin).host.settings).answersDir}/${name}-${suffix}-${n}.md`;
-  const body = `# ${title}\n\n## 问题\n\n${question}\n\n## 回答\n\n${reply}\n`;
-  const vault = resolveKernelContext(plugin).host.app.vault;
-  await ensureVaultFolder(resolveKernelContext(plugin).host.app, path.slice(0, path.lastIndexOf("/")), plugin);
-  await serializeNote(plugin, path, async () => vault.getAbstractFileByPath(path) || await vault.create(path, body));
-  await updateNote(plugin, path, current => {
-    if (current === body) return current;
-    if (!prior || hash(current) !== prior.hash) throw new Error(t("问答文件已被手动修改，已保留原文，请另存后重试"));
-    return body;
+  const title = cleanBackgroundText(job.name || "问答", job).split(/\r?\n/)[0].replace(/^#+\s*/, "") || "问答";
+  const name = sanitizeFilename(title, { fallback: "问答", maxLen: 60 });
+  const n = round.n || 1;
+  const files = (job.backgroundFiles ||= {});
+  const suffix = createHash("sha256").update(normalizeEol(job.sessionId || job.id || title)).digest("hex").slice(0, 10);
+  const { date, month } = formatLocalDate(round.at || job.startedAt || Date.now());
+  const answersDir = resolveDataPaths(settings).answersDir;
+  let targetPath = job.backgroundFile || files[n]?.path || Object.values(files).find((f) => f?.path)?.path || "";
+  if (!targetPath) {
+    const basePath = `${answersDir}/${month}/${date}-${name}.md`;
+    const disambPath = `${answersDir}/${month}/${date}-${name}-${suffix.slice(0, 4)}.md`;
+    targetPath = pickAnswerPath(vault, basePath, disambPath, String(job.sessionId || job.id || title));
+  }
+  const heading = `## 第 ${n} 轮`;
+  const roundSection = `${heading}\n\n### 问题\n\n${question}\n\n### 回答\n\n${reply}`;
+  const initialBody = `${buildAnswerHeader(title, job, date)}\n\n${roundSection}\n`;
+  const folder = targetPath.includes("/") ? targetPath.slice(0, targetPath.lastIndexOf("/")) : answersDir;
+  await ensureVaultFolder(ctx.host.app, folder, plugin);
+  await serializeNote(plugin, targetPath, async () => vault.getAbstractFileByPath(targetPath) || await vault.create(targetPath, initialBody));
+  await updateNote(plugin, targetPath, (current) => {
+    if (hasRoundHeading(current, n)) return current;
+    const eol = detectEol(current);
+    const trimmed = normalizeEol(current).trimEnd();
+    return restoreEol(`${trimmed}\n\n${roundSection}\n`, eol);
   });
-  files[n] = { path, hash: hash(body) };
-  return `📄 [[${path}|完整问答]]`;
+  job.backgroundFile = targetPath;
+  files[n] = { path: targetPath, round: n };
+  const qaCap = Math.min(Number(settings.conclusionMaxQA) || 180, 160);
+  const summary = J.conclusionSentence(reply, qaCap).replace(/\s+/g, " ").trim();
+  const link = `📄 [[${targetPath}#第 ${n} 轮|完整回答]]`;
+  return summary ? `${summary} · ${link}` : link;
 }
 
 export function clearBackgroundPending(text, job, round) {

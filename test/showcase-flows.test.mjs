@@ -107,7 +107,7 @@ const M = await loadPluginBundle(`
   export { default as AgentDeckPlugin } from "./src/main.js";
   export { Delegator, findDraftLink } from "./src/delegation.js";
   export { registerRunnerClass } from "./src/delegation-runners.js";
-  export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults } from "./src/welcome-demo.js";
+  export { IMG_CDN_BASE, LEGACY_IMG_CDN_BASE, buildShowcaseMarkdown, SHOWCASE_RECORD_KEYS, SHOWCASE_VERSION, SHOWCASE_BOARD_KEY, SHOWCASE_MIRROR_SOURCE_KEY, showcasePath, applyShowcaseDefaults, buildStarterGuideMarkdown, starterPath, STARTER_RECORD_KEY, applyStarterDefaults } from "./src/welcome-demo.js";
   export { extractTaskBoardGroups, buildTaskBoardModel } from "./src/project-workbench.js";
   export { parseMirrorRef } from "./src/core/outline.js";
   export { aiRecordGroups } from "./src/ai-records.js";
@@ -633,4 +633,34 @@ test("跨小版本升级保留用户编辑的示例，待续迁时不重建旧�
   env.files.delete(path);
   assert.equal(await plugin.maybeOpenWelcomeShowcase(), false);
   assert(!env.files.has(path));
+});
+
+test("Fresh install opens compact Starter Guide while upgrade opens What's New showcase", async (t) => {
+  const env = makeVaultEnv();
+  t.after(env.cleanup);
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    const md = M.buildStarterGuideMarkdown(lang, { dataDir: "Notes/AI" });
+    assert.ok(md.includes("Notes/AI/"), `${lang} starter guide respects custom dataDir`);
+    assert.ok(!md.includes("🔗"), `${lang} starter guide contains no fake session links`);
+    assert.deepEqual(M.extractWikilinkRefs(md.split("\n")), [], `${lang} starter guide has no unresolved wikilinks`);
+    if (lang === "en") {
+      const proseOnly = md.replace(/`[^`]*`/g, "");
+      assert.ok(!/[\u4e00-\u9fff]/.test(proseOnly), "en starter guide prose has no CJK text");
+    }
+    const groups = M.aiRecordGroups(md);
+    assert.ok(groups.some((g) => g.key === M.STARTER_RECORD_KEY), `${lang} starter guide practice record parses cleanly`);
+  }
+  const plugin = makePlugin(env);
+  plugin.manifest = { version: "1.27.6" };
+  plugin.settings.welcomeShowcaseVersion = "";
+  const starterFile = M.starterPath("zh", plugin.settings);
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
+  assert.ok(env.files.has(starterFile), "fresh install creates starter guide");
+  assert.equal(plugin.settings.aiRecordViews[M.STARTER_RECORD_KEY], "table");
+  assert.equal(plugin.settings.welcomeShowcaseVersion, "1.27.6");
+  // Existing user upgrading from an older version still gets What's New showcase
+  plugin.settings.welcomeShowcaseVersion = "1.26.0";
+  const showcaseFile = M.showcasePath("zh", plugin.settings);
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
+  assert.ok(env.files.has(showcaseFile), "upgrade opens What's New showcase");
 });

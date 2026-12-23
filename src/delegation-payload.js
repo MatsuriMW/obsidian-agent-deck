@@ -487,7 +487,7 @@ export async function readDelegationDraft(delegator, draftPath, resolved, { cons
   } catch (e) { console.error("[agent-deck] 读取派发草稿失败", e); return null; }
 }
 
-export async function writeDelegationPayload(delegator, resolved, agent, { draft = false, model = "", effort = "", cwd = "", project = "" } = {}) {
+export async function writeDelegationPayload(delegator, resolved, agent, { draft = false, attachLink = draft, model = "", effort = "", cwd = "", project = "" } = {}) {
   if (!resolveKernelContext(delegator.plugin).host?.app?.vault) return null;
   try {
     const now = new Date();
@@ -520,23 +520,25 @@ export async function writeDelegationPayload(delegator, resolved, agent, { draft
     const existing = vault.getAbstractFileByPath(relPath);
     if (existing) await vault.modify(existing, head);
     else await vault.create(relPath, head);
-    await updateNote(delegator.plugin, resolved.file.path, (text) => {
-      const eol = detectEol(text);
-      const lines = normalizeEol(text).split("\n");
-      const at = anchor ? lines.findIndex((l) => J.blockIdOf(l) === anchor) : resolved.block.start;
-      if (at < 0) return text;
-      const linkIdx = lines.findIndex((l) => l.includes(`[[${relPath}`) || l.includes(`[[${bare}|`) || l.includes(`[[${bare}]]`));
-      if (linkIdx >= 0) {
-        const indent = (/^[ \t]*/.exec(lines[linkIdx]) || [""])[0];
-        const nextLine = draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`;
-        if (lines[linkIdx] === nextLine) return text;
-        lines[linkIdx] = nextLine;
+    if (draft || attachLink) {
+      await updateNote(delegator.plugin, resolved.file.path, (text) => {
+        const eol = detectEol(text);
+        const lines = normalizeEol(text).split("\n");
+        const at = anchor ? lines.findIndex((l) => J.blockIdOf(l) === anchor) : resolved.block.start;
+        if (at < 0) return text;
+        const linkIdx = lines.findIndex((l) => l.includes(`[[${relPath}`) || l.includes(`[[${bare}|`) || l.includes(`[[${bare}]]`));
+        if (linkIdx >= 0) {
+          const indent = (/^[ \t]*/.exec(lines[linkIdx]) || [""])[0];
+          const nextLine = draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`;
+          if (lines[linkIdx] === nextLine) return text;
+          lines[linkIdx] = nextLine;
+          return lines.join(eol);
+        }
+        const indent = (/^[ \t]*/.exec(lines[at]) || [""])[0] + "\t";
+        lines.splice(at + 1, 0, draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`);
         return lines.join(eol);
-      }
-      const indent = (/^[ \t]*/.exec(lines[at]) || [""])[0] + "\t";
-      lines.splice(at + 1, 0, draft ? `${indent}- 📝 [[${relPath}|${t("派发草稿")}]]` : `${indent}- 📄 [[${relPath}|${t("本次载荷")}]]`);
-      return lines.join(eol);
-    });
+      });
+    }
     return { path: relPath, abs: delegator.vaultPath ? path.join(delegator.vaultPath, relPath) : relPath, hash: createHash("sha256").update(head).digest("hex").slice(0, 16) };
   } catch (e) { console.error("[agent-deck] 写入派发载荷失败", e); return null; }
 }

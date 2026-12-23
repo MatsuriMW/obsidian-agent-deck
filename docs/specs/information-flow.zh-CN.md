@@ -30,7 +30,7 @@ flowchart TB
   E["按稳→动重渲：前缀 / 入口 / 末端<br/>记入 job.contextStats"]:::plugin
   F["先富化再落盘：派发/*.md<br/>anchor 回指 · 头部提示「以文件为准」"]:::plugin
   A["本机 22 家 Agent + SSH 远端与自定义 ACP/追踪源<br/>后台 ACP/CLI · 桌面端 · 交互终端"]:::agent
-  Q["💬 结论回写<br/>后台 >500 字外存 Answers/*.md"]:::write
+  Q["💬 结论回写<br/>后台 >1200 字按会话合并外存 Answers/YYYY-MM/*.md"]:::write
   IQ["❓ 入站问句检测<br/>最后 12 行抽提问 + ^ad-q-*"]:::write
   IB["回复信箱（侧栏）<br/>不抢焦点 · stillPending 校验"]:::inbox
   ANS["✍️ 答（回到原位置）<br/>^ad-a-* 派生锚点"]:::write
@@ -196,7 +196,7 @@ flowchart TB
 | **Dream 触发环** | 构建载荷时（`dream-memory` resolver），即**派发那一刻**；不是运行中、不是回写后，**续聊不会重复注入** |
 | **命中与预算** | 词面重合 ≥ 2 词（中文二元组 / ≥4 字符非停用英文技术词 / 元数据补盲），只取 `state=有效` 且有 `kind`（跳过 `private: true`）；最多 **5 条 / 1200 字**；按 `resolveDispatchFolder` 结果做工程域 vs 个人域分流（通用问答保持 0 注入） |
 | **记忆索引与门禁** | `renderMemoryIndex()` 生成 `索引.md`（过滤私密、待审和非有效条目）；`RunTrace` 轨迹诊断配合 `eval-context.mjs` Golden 集门禁 |
-| **长回答外存** | 后台回答 ≤500 字直接进子块；>500 字外存 `Agent Deck/Answers/*.md`，日记子块只保留双链 |
+| **长回答外存** | 后台回答 ≤1200 字直接进子块；>1200 字按会话合并追加至 `Agent Deck/Answers/YYYY-MM/YYYY-MM-DD-标题.md`，日记子块写本地一句话结论 + `#第 N 轮` 双链 |
 | **Dashboard 统计** | `usage.json` + 日记 `🔗` + `autoLogState` 汇总：总览显示 `缓存读取占比 = cached/(fresh+cached)`；「模型分布」表在 `问答轮次` 列括号内展示 `(tokens/轮)`，在 `缓存命中` 列展示比例（因包含重复缓存读取，评测上下文压缩/前缀稳定度时建议重点看未缓存输入 `fresh`） |
 
 ---

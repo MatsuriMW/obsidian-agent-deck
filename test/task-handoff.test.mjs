@@ -667,3 +667,12 @@ test("extractDirtyDeliverables, auto-prefilled insertTaskHandoffTemplate, and po
     fs.rmSync(indexDir, { recursive: true, force: true });
   }
 });
+
+test("parseTaskHandoff strips #heading anchors on consolidated monthly Answers links", () => {
+  const block = [
+    "- DONE 任务 ^ad-ans1",
+    "\t- 第1轮：关键结论在这里 · 📄 [[Agent Deck/Answers/2026-12/2026-12-24-测试问答.md#第 1 轮|完整回答]]",
+  ].join("\n");
+  const parsed = parseTaskHandoff(block);
+  assert.deepEqual(parsed.answers, ["Agent Deck/Answers/2026-12/2026-12-24-测试问答.md"]);
+});

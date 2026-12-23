@@ -428,8 +428,12 @@ function managedDataPaths(paths) {
   };
 }
 var demoPrefixes = ["\u529F\u80FD\u793A\u4F8B-", "Welcome-"];
+var starterFiles = ["\u65B0\u624B\u4E0A\u624B\u6307\u5357.md", "Quick-Start-Guide.md"];
 function isDemoFile(name2) {
-  return !name2.includes("/") && !name2.includes("\\") && demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && name2.toLowerCase().startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
+  if (name2.includes("/") || name2.includes("\\")) return false;
+  const low = name2.toLowerCase();
+  if (starterFiles.some((file) => low === file.toLowerCase())) return true;
+  return demoPrefixes.some((prefix) => name2.length > prefix.length + 3 && low.startsWith(prefix.toLowerCase()) && /\.md$/i.test(name2));
 }
 
 // src/memory-store.js
@@ -2375,7 +2379,7 @@ var HANDOFF_HEADER_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:🔁\s*)?(?:\*\*|__)?(?:🔁
 var HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁|📌)\s*)?(?:\*\*|__)?(?:(?:📦\s*)?(?:产物|Artifacts?|Deliverables?)|(?:✅\s*)?(?:已完成|Done)|(?:🧪\s*)?(?:验证|Verified|Checks?)|(?:⏭️?\s*)?(?:待办|Next|Todo)|(?:📁\s*)?(?:工作目录|CWD)|(?:📌\s*)?(?:版本|Branch|Commit|Version))(?:\*\*|__)?\s*[：:]/i;
 var OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
 function outputLinkKind(target, dataDir) {
-  const low = normalizeRelPath(target).toLowerCase();
+  const low = normalizeRelPath(String(target || "").split("#")[0]).toLowerCase();
   for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
     for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
       if (low.startsWith(paths[field].toLowerCase() + "/")) return field;

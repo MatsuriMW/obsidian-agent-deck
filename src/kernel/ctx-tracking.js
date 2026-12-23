@@ -115,6 +115,7 @@ export function createTrackingContext(plugin, bus) {
     maybePromptCursorHooks: (env) => watchers.maybePromptCursorHooks(plugin, env),
     initializePrimaryAgents: () => scanCoord.initializePrimaryAgents(plugin),
     maybePromptHistoryScopes: (opts) => historyOnboarding.maybePromptHistoryScopes(plugin, opts),
+    openHistoryScopeModal: (opts) => historyOnboarding.openHistoryScopeModal(plugin, opts),
     setAgentHistoryScope: (agent, days) => historyOnboarding.setAgentHistoryScope(plugin, agent, days),
     scanNow: (force, opts) => scanCoord.scanNow(plugin, force, opts),
     rebuildUsage: () => scanCoord.rebuildUsage(plugin),

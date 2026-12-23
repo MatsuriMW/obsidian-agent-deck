@@ -77,6 +77,7 @@ flowchart LR
 | Page | Best for |
 | --- | --- |
 | [[Quick Start\|Quick-Start.en]] | Installing Agent Deck and running your first tracking → journaling → delegation loop in 3 minutes |
+| [[Beginner's 5-Minute Guide\|Beginner-Guide.en]] | Plain guide for light users: folder roles, 1-step archiving, Claude + DeepSeek duo, and clean layout |
 | [[Supported Agents & Models\|Supported-Agents-and-Models.en]] | Full 22-agent matrix (including Chinese clients, ChatCut & upfront setup prerequisites), **SSH remote 8-CLI tracking**, mainstream models, limits, Custom ACP & Custom Tracking Sources (including Pi / OpenClaw-style clients) |
 | [[Core Workflow: Markdown as Harness\|Workflow-Markdown-Harness.en]] | Managing AI auto-logged records (drag-nest / group rows / Pin / tidy layout / `[[Project]]` wikilinks), daily/weekly/monthly work logs, notes as context, `todo4AI` staged queue & WIP guardrails, secondary concurrency dimming, Quick Capture, cross-day continuation refs, 4 record views, in-place fractal boards, **cross-agent task relay & portable handoff packs (with linked git worktrees & deliverable verification)** & skill card preview |
 | [[Project Management\|Project-Management.en]] | Sidebar **Projects** view for local folders (including one-click additions from daily notes), project note binding & reversible `AGENTS.local.md` symlink context for Codex / DeepSeek Harness, tracking daily journals and Vault review logs together in the **5-column Project Task Board**, bidirectional mirroring, journal project grouping & Codex moved-project sync |

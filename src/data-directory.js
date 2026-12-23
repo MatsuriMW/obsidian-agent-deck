@@ -48,6 +48,7 @@ function collectMovedReferences(s, jobs, moved, changes, pathKey) {
   for (const job of Object.values(jobs || {})) {
     update(job, "path");
     update(job, "payloadPath");
+    update(job, "backgroundFile");
     for (const answer of Object.values(job.backgroundFiles || {})) update(answer, "path");
   }
   for (const entry of Object.values(s.taskBindings || {})) update(entry, "path");

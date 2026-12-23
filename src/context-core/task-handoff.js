@@ -26,7 +26,7 @@ const FIELD_PATTERNS = [
 ];
 
 const BULLET_CONTENT_RE = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
-const ANSWER_LINK_RE = /\[\[([^\]|\n]+\/Answers\/[^\]|]+)(?:\|[^\]]*)?\]\]/i;
+const ANSWER_LINK_RE = /\[\[([^\]|\n#]+\/Answers\/[^\]|#]+)(?:#[^\]|\n]*)?(?:\|[^\]]*)?\]\]/i;
 const VERSION_HINT_RE = /\((v\d+(?:\.\d+)*|r\d+|@[a-z0-9._-]+)\)\s*$|@([a-f0-9]{7,40}|v\d+(?:\.\d+)*)\b/i;
 
 function stripWrappingQuotesAndTicks(s) {
