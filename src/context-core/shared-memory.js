@@ -5,9 +5,9 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { guardWinReservedFilename, resolveNearestRealPath, stripBom, writeAtomicSync } from "../platform.js";
-import { fencedLines, frontmatterEnd } from "../outline.js";
-import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "../memory-query-core.js";
+import { guardWinReservedFilename, resolveNearestRealPath, stripBom, writeAtomicSync } from "../infra/platform.js";
+import { fencedLines, frontmatterEnd } from "../core/outline.js";
+import { isMemoryCurrent, isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
 import {
   MEMORY_ARCHIVE_SUBDIR,
   MEMORY_INDEX_FILE,

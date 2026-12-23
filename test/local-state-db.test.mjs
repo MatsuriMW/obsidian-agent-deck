@@ -26,7 +26,7 @@ import { AGENT_ORDER, DEFAULTS, dayKey, deepMerge } from "../src/constants.js";
 import { HISTORY_SCOPE_VERSION } from "../src/history-scope.js";
 import { sidebarProjectKey } from "../src/project-folders.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
-import { loadNodeSqlite } from "../src/sqlite.js";
+import { loadNodeSqlite } from "../src/infra/sqlite.js";
 import { FTS_SCHEMA_VERSION } from "../src/context-core/fts-index.js";
 import {
   clearVaultIndexCache,
@@ -90,7 +90,7 @@ test("data.json config vs runtime state separation and legacy one-time migration
     savePluginJobs,
     savePluginSettings,
     saveRuntimeState,
-  } = await loadPluginBundle("export { initLocalStateDb, savePluginJobs, savePluginSettings, saveRuntimeState } from './src/scan-coordinator.js';");
+  } = await loadPluginBundle("export { initLocalStateDb, savePluginJobs, savePluginSettings, saveRuntimeState } from './src/host/scan-coordinator.js';");
 
   await withTempDir(async (dir) => {
     const dbPath = path.join(dir, "state.sqlite");
@@ -413,7 +413,7 @@ test("ScanWorkerClient handles missing script, crash, timeout, dispose, remoteHo
 
     // 6. scanNow falls back to in-process AgentUsage.prototype.scan when scanWorker rejects
     const { scanNow, AgentUsage: BundledAgentUsage } = await loadPluginBundle(
-      "export { scanNow } from './src/scan-coordinator.js'; export { AgentUsage } from './src/readers.js';",
+      "export { scanNow } from './src/host/scan-coordinator.js'; export { AgentUsage } from './src/readers.js';",
     );
     const agentsOff = Object.fromEntries(AGENT_ORDER.map((id) => [id, false]));
     const settings = deepMerge(DEFAULTS, {
@@ -626,7 +626,7 @@ test("ScanWorkerClient idle recycle terminates worker and next scan seeds file/m
 });
 
 test("scheduleScan skips idle background ticks when document is hidden and runs when active or visible", async () => {
-  const { scheduleScan } = await loadPluginBundle("export { scheduleScan } from './src/scan-coordinator.js';");
+  const { scheduleScan } = await loadPluginBundle("export { scheduleScan } from './src/host/scan-coordinator.js';");
   const origDoc = globalThis.document;
   const listeners = new Map();
   let intervalCb = null;
@@ -916,7 +916,7 @@ for (const mode of ["SQLite", "gzip"]) test(`Codex 最后一份有效日志换 I
 
 test("Codex 同一日志在增量、恢复、Worker 重启和降级后保持归属、用量与日记一致", async t => {
   const { scanNow, AgentUsage, JournalSync, canWriteSession, sessionProjectResolver } = await loadPluginBundle(`
-    export { scanNow } from "./src/scan-coordinator.js";
+    export { scanNow } from "./src/host/scan-coordinator.js";
     export { AgentUsage } from "./src/readers.js";
     export { JournalSync } from "./src/sync.js";
     export { canWriteSession } from "./src/journal-session-state.js";

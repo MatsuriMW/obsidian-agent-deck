@@ -6,13 +6,13 @@ import { unregisteredJournalFolders } from "../../project-folders.js";
 import { openAddProjectFolder } from "../modals/project-folder-modal.js";
 import { journalPath, isDailyJournalPath } from "../../constants.js";
 import { splitFrontMatterLines } from "../../journal-policy.js";
-import { LAYOUT_MARKER_EXACT_RE } from "../../outline.js";
+import { LAYOUT_MARKER_EXACT_RE } from "../../core/outline.js";
 import { setLucide } from "../icons.js";
 import { refreshEffect } from "./editor-refresh.js";
 import { KERNEL_EVENTS } from "../../kernel/event-bus.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { t } from "../../i18n.js";
-import { patchAttr } from "../../ui-reactive.js";
+import { patchAttr } from "../../core/ui-reactive.js";
 
 const ORDER_OPTIONS = [
   { value: "status", label: () => t("排序: 按状态排序"), menuLabel: () => t("默认排序（状态和对话轮数）") },

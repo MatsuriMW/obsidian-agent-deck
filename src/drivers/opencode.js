@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { querySqliteRows } from "../sqlite.js";
+import { querySqliteRows } from "../infra/sqlite.js";
 import { openCodeSqliteMessages, openCodeSqliteSessions } from "../adapters/sqlite-session-helpers.js";
 import { createAcpDriver, createSqliteDriver } from "./driver-contract.js";
 

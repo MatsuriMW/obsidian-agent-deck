@@ -10,12 +10,12 @@ import { settingsAgentOrder } from "./agents.js";
 import { detectInstalledHarnesses } from "../../harness-detect.js";
 import { discoverGrokBotStorage } from "../../adapters/grok-bot-sessions.js";
 import { discoverMuseConversations } from "../../adapters/muse-sessions.js";
-import { writeClipboard } from "../../host-bridge.js";
+import { writeClipboard } from "../../host/host-bridge.js";
 import { CustomTrackingAgentModal } from "./modals.js";
 import { renderRemoteHostsSection } from "./remote-hosts.js";
 import { historyChoiceOptions, historyDays } from "../../history-scope.js";
 import { normalizeCustomTrackingEntry, resolveCustomTrackingPath } from "../../custom-tracking.js";
-import { pathKey } from "../../platform.js";
+import { pathKey } from "../../infra/platform.js";
 import {
   diagnoseCustomTrackingSource,
   buildCustomTrackingPrompt,

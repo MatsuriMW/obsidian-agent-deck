@@ -3,8 +3,8 @@
 import { createHash } from "crypto";
 import { AGENTS, AGENT_ORDER, agentBlockPrefix, pad, fmtTok, fmtClock, unionSegs } from "./constants.js";
 import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./platform.js";
-import { LIST_RE, TASK_KWS, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "./outline.js";
+import { detectEol, normalizeEol } from "./infra/platform.js";
+import { LIST_RE, TASK_KWS, width, fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, markOwner, subtreeEnd, subtreeLastLine, parseMirrorRef, safeDecodeUri } from "./core/outline.js";
 import {
   TIME_RANGE_PREFIX_RE,
   blockIdOf,

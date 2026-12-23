@@ -1,5 +1,5 @@
 import { AGENTS, fmtTok, truncate, journalPath } from "./constants.js";
-import { openLocalPath, isMarkdownView } from "./host-bridge.js";
+import { openLocalPath, isMarkdownView } from "./host/host-bridge.js";
 import { computeTaskMetrics } from "./task-metrics.js";
 import { blockAt } from "./delegation-payload.js";
 import { openSession as openSessionRaw } from "./session-launcher.js";
@@ -8,7 +8,7 @@ import { canOpenClient, activeJob } from "./workflow.js";
 import { isTempPath, recentProjectFolders, sameFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import * as J from "./journal.js";
-import { parseCrossDayRefLine, ignoredMarkdownLines } from "./outline.js";
+import { parseCrossDayRefLine, ignoredMarkdownLines } from "./core/outline.js";
 import { AcpPermissionModal, ConversationModal } from "./ui/conversation/conversation-modal.js";
 import { t } from "./i18n.js";
 import { getAgentCapability, hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
@@ -17,7 +17,7 @@ import { cleanBoardCardTitleMarkdown, classifyTaskStatusColumn } from "./project
 import { parseLinkLine } from "./menubar-state.js";
 import { canSpiralRenderProgress, readSpiralLineStatus } from "./spiral-compat.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 export { resolveThreadBlockLine, owningSessionTask } from "./delegation-payload.js";
 
 // 螺旋日程画进度行的那些行（照抄它的 AGENT_LINE_RE）

@@ -4,7 +4,7 @@ import { truncate } from "../../constants.js";
 import { t } from "../../i18n.js";
 import { setLucide } from "../icons.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { normalizeProjectFolder, pathKey } from "../../platform.js";
+import { normalizeProjectFolder, pathKey } from "../../infra/platform.js";
 import {
   ALL_PROJECTS_ID,
   BOARD_COLUMN_IDS,
@@ -26,10 +26,10 @@ import {
 } from "../project-attention-ruler.js";
 import { batchDispatchBoardTasks, renderBoardBulkBar } from "./project-board-actions.js";
 import { sidebarProjectKey } from "../../project-folders.js";
-import { normalizeProjectRoot } from "../../session-paths.js";
+import { normalizeProjectRoot } from "../../host/session-paths.js";
 import { openKeywordStatusMenu } from "../keyword/task-status.js";
 import { enableMenuSafeTriangle } from "../ui-primitives.js";
-import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
+import { patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 
 export { hasVisibleProjectTaskBoard };
 

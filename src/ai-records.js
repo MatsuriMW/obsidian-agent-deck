@@ -1,6 +1,6 @@
 // AI 记录的显示范围；只管直属记录，不隐藏手写笔记与子任务。
 import * as J from "./journal.js";
-import { HIDDEN_AD_COMMENT_RE, JOURNAL_PROJECT_HEADING_RE, LAYOUT_MARKER_EXACT_RE } from "./outline.js";
+import { HIDDEN_AD_COMMENT_RE, JOURNAL_PROJECT_HEADING_RE, LAYOUT_MARKER_EXACT_RE } from "./core/outline.js";
 import { CHILD_GROUP, childAnchorMatch, hasChildAnchors, isChildRecordLine } from "./journal-child-executions.js";
 import { t } from "./i18n.js";
 export const AI_RECORD_RE = J.RECORD_LINE_RE;

@@ -2,10 +2,10 @@
 // auto-summarized sidebar title (e.g. headless CLI runs without annotation title),
 // ask the configured journal model once if runnable and quota permits; otherwise
 // fall back silently to the first prompt / task title without errors or surprise API prompts.
-import { cleanUserPrompt } from "./prompt-text.js";
+import { cleanUserPrompt } from "./core/prompt-text.js";
 import { QUOTA_ERROR_RE, detectJournalProviders, runJournalModel } from "./llm.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { isPlaceholderClientTitle } from "./session-title-core.js";
+import { isPlaceholderClientTitle } from "./core/session-title-core.js";
 
 const MAX_CACHED_TITLES = 200;
 

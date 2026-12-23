@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ManagedTimers, CircuitBreaker, safeRun, bindConnectedInterval } from "../src/runtime-guard.js";
+import { ManagedTimers, CircuitBreaker, safeRun, bindConnectedInterval } from "../src/core/runtime-guard.js";
 import {
   registerAgentCapability,
   getAgentCapability,
@@ -25,7 +25,7 @@ import {
 import {
   fencedLines, frontmatterEnd, ignoredMarkdownLines, ownersOf, subtreeEnd, ancestorLines,
   itemLineFor, parentItem, contentSpan, blockLinesForRange, groupRowsEdit, collectSelectedRootLines,
-} from "../src/outline.js";
+} from "../src/core/outline.js";
 import { registerAgentIngestor, getAgentIngestor, ingestAgentLine } from "../src/agent-ingestors.js";
 import { registerRunnerClass, getRunnerClasses } from "../src/delegation-runners.js";
 
@@ -432,19 +432,19 @@ test("Batch 1 regressions: idle pill fallback, ad-btw hidden range, declarative 
 });
 
 test("Batch 2 regressions: L0 outline/platform unified primitives and disambiguated domain helpers", async () => {
-  const O = await import("../src/outline.js");
+  const O = await import("../src/core/outline.js");
   const JText = await import("../src/journal-text.js");
-  const SPaths = await import("../src/session-paths.js");
-  const TitleCore = await import("../src/session-title-core.js");
-  const P = await import("../src/platform.js");
+  const SPaths = await import("../src/host/session-paths.js");
+  const TitleCore = await import("../src/core/session-title-core.js");
+  const P = await import("../src/infra/platform.js");
   const { BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } = await import("../src/constants.js");
-  const { PROPOSAL_ONLY_RE } = await import("../src/memory-query-core.js");
+  const { PROPOSAL_ONLY_RE } = await import("../src/core/memory-query-core.js");
   const { findVerbatimQuoteMatch } = await import("../src/dream-parser.js");
   const { writeLinuxDispatchClipboard } = await import("../src/teleagent-dispatch-linux.js");
   const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
   const viewCardsBundle = await loadPluginBundle(`
     export { fallbackSessionPromptTitle } from "./src/ui/sidebar/view-cards.js";
-    export { fallbackSessionPromptTitle as coreFallback } from "./src/session-title-core.js";
+    export { fallbackSessionPromptTitle as coreFallback } from "./src/core/session-title-core.js";
   `);
 
   assert.equal(O.blockIdOf, JText.blockIdOf, "journal-text must reuse L0 outline blockIdOf");
@@ -575,7 +575,7 @@ test("Batch 5 regressions: 6 non-streaming sessionBatch drivers and pure L0 sett
     deepMerge: rawDeepMerge,
     createSettingsMigrator,
     runSettingsMigrations,
-  } = await import("../src/settings-migrations.js");
+  } = await import("../src/core/settings-migrations.js");
   const {
     STORE_VERSION,
     DEFAULTS,

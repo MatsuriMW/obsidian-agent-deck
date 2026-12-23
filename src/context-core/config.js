@@ -5,9 +5,9 @@ import { resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizeExcludedDirs } from "../memory-query-core.js";
+import { normalizeExcludedDirs } from "../core/memory-query-core.js";
 import { normalizeRelPath } from "./note-hygiene.js";
-import { normalizeFsPath, stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../platform.js";
+import { normalizeFsPath, stripBom, stripWinPrefix, realPathSafe, resolveNearestRealPath, resolveVaultRoot } from "../infra/platform.js";
 
 export { normalizeRelPath, stripWinPrefix, realPathSafe };
 export const CONFIG_DIRS = [".outline-journal", ".obsidian"];

@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { createHash } from "crypto";
-import { expandHome, toEpochMs } from "../platform.js";
+import { expandHome, toEpochMs } from "../infra/platform.js";
 
 export function kimiCodeDataDirs(homeDir = os.homedir(), env = process.env) {
   const dirs = [];

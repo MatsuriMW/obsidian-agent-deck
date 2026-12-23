@@ -434,7 +434,7 @@ console.log('PASS manual status, automatic resume, AutoLog/archive protection an
   assert.match(wikified.text, /\[\[2026-售前工厂\]\] -> 任务/);
   assert.match(wikified.text, /\[\[2026-售前工厂\]\] -> 第二条/);
 
-  const { isPrivateFrontmatter } = await import("../src/memory-query-core.js");
+  const { isPrivateFrontmatter } = await import("../src/core/memory-query-core.js");
   assert.equal(
     isPrivateFrontmatter("---\n## 正在做\n- DOING x\nprivate: true\n---\n"),
     false,

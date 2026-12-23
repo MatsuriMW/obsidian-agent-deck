@@ -5,7 +5,7 @@ import { AGENTS, DEFAULTS, sandboxFor, SANDBOX_ALIAS, MODEL_CATALOG, truncate } 
 import { CodexDesktopRunner } from "./adapters/codex-desktop.js";
 import { redactSecrets, spawnCli, execCli } from "./security.js";
 import { sameFolder } from "./project-folders.js";
-import { expandPath as norm, splitShellArgs } from "./platform.js";
+import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
 import {
   expandedPathEntries,
   findInPathDirs,

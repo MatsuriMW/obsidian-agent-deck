@@ -8,7 +8,7 @@ import * as J from "../../journal.js";
 import { ensureVaultFolder } from "../../note-updates.js";
 import { AGENTS } from "../../constants.js";
 import { blockAt } from "../../delegation-payload.js";
-import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "../../host-bridge.js";
+import { getElectronRemote, showSaveDialog, vaultBasePath, writeClipboard } from "../../host/host-bridge.js";
 import {
   RECORD_VIEWS, aiRecordGroups, recordViewMode, buildTableModel, buildGroupTableRows,
   recordViewLabel, recordBadgeLabel, recordStepLabel, timelineSpanMeta, footerMetaText,
@@ -16,7 +16,7 @@ import {
   formatTimelineAt, formatTimelineFull,
 } from "../../ai-records.js";
 import { allowedHrefSchemes } from "../../agent-registry.js";
-import { guardWinReservedFilename, pathKey, stripControlChars } from "../../platform.js";
+import { guardWinReservedFilename, pathKey, stripControlChars } from "../../infra/platform.js";
 import { TASK_EXPORT_STYLE } from "./task-export-style.js";
 import { t } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";

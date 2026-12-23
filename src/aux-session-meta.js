@@ -3,8 +3,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { execFile } from "child_process";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "./platform.js";
-import { querySqliteRows } from "./sqlite.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "./infra/platform.js";
+import { querySqliteRows } from "./infra/sqlite.js";
 import { readCursorDbMeta } from "./adapters/cursor-sessions.js";
 import { readAntigravitySessionContext } from "./adapters/antigravity-workspace.js";
 import { remoteCodexDirs } from "./remote-ssh-config.js";
@@ -14,7 +14,7 @@ import {
   normCodexTitle,
   parseCodexTimestampMs,
   pickCodexThreadTitle,
-} from "./session-paths.js";
+} from "./host/session-paths.js";
 
 const fsp = fs.promises;
 const home = () => os.homedir();

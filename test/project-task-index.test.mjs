@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
-import { parseFrontmatterBlock } from "../src/outline.js";
+import { parseFrontmatterBlock } from "../src/core/outline.js";
 import { TypedEventBus } from "../src/kernel/event-bus.js";
 
 const { ProjectTaskIndex } = await loadPluginBundle('export { ProjectTaskIndex } from "./src/project-task-index.js";');

@@ -19,7 +19,7 @@
 - 「更多」生成日/周/月报到 `Agent Deck/工作日志/`。沿用日记命名，无注释，保留 `## 手写补充`，跳过私密、排除和切换目录前的过期结果。
 - **摘要短链、AI 总结与跨日续聊**：
   - 摘要长网址与文件路径使用 `[🔗](完整地址)`（不截断目标，编码空格与括号）；详细摘录与完整归档保留原文。
-  - 用户输入清洗走 `src/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
+  - 用户输入清洗走 `src/core/prompt-text.js` 的 `cleanUserPrompt` / `isPromptText`；AI 自动记录（`❓`、简略 `任务：` 及模型摘要入参）额外走 `condenseUserPrompt`。
   - 日记仅写 `HH:mm`（不写日期），按 `dayCutoff` 分割：跨日延续会话保留起始日原条目并合并时段，当天 AI 区幂等补写 `- 📎 续聊 [[<起始日>#^<blockId>|<标题>]] · <span?> · <轮次?> · <Agent> <!-- ad-cont:<短会话号>:<hash> -->`（缺块号补 6 位永久块锚；起始日非 `DONE` 自动条目随客户端标题修订同步时，未手改的 `ad-cont:` 别名与签名同步刷新；今日渲染只读实时进度 `.ad-prog[data-continuation="1"]` 显示轮次/状态/步骤/token 且点击直达会话，手改保留，Dreaming 与螺旋跳过）；零点后新对话写入新一天。
   - 后台回答按清理后正文计数：`<= 500` 字直写子块；`> 500` 字写入 `Agent Deck/Answers/` 并在子块写双链（文件不写会话号或追踪注释，保留代码/命令/链接，不另调总结模型；状态存校验值，手改文件不覆盖）。普通会话结论长度默认 `350`（保留用户自定义值），与后台 `500` 字分流独立。
 - **一个会话只认一条日记条目（`findSessionTask`）**：`findTask()` 按「🔗 深链 → `^blockId` → `<!-- ad-turn:<短会话号>:N -->` / `<!-- ad-summary:… -->` → 标题 key」定位，建项前先认领；已 `DONE` 条目仅在“本轮对话都记过”时复用，继续新聊仍按新条目记。
@@ -68,7 +68,7 @@
   - `~/.agent-deck/state.sqlite` 按库保存运行态（`jobs`、`autoLogState`、`autoLogSeen`、`workbenchWaves`、`lastScan`），库内 `data.json` 仅留声明配置。解析缓存按版本、日切和扫描范围共享，旧分区按本库已有会话只读迁移。无 SQLite 时运行态回退 `data.json`，主线程将 Worker 增量存入分区 gzip。
   - 常规配置与视图态含 `archiveTaskTurns`、`aiRecordExpanded`、`aiRecordClosed`、`aiRecordViews`、`taskBoardViews`、`projectTeams`、`projectFolders`、`noteDispatchSessions`、`museTrackProactive`、`menuBarPinnedSids`、`ambientSids`、`remoteHosts`（3 天清理，`todo4AI` 待派发队列）、`menuBarAutoTitles`、`dream.*` 及 `ui.{nowGroupBy,recentGroupBy,sidebarProjects,projectBoard}`（v3，含 `projectLayouts`）；切视图不改写原文。
 - **版本门禁**：解析、日汇总、数据库及 FTS 结构变动分别递增 `USAGE_CACHE_VERSION`、`SUMMARY_VERSION`、`LOCAL_STATE_DB_VERSION`、`FTS_SCHEMA_VERSION`。
-- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
+- **菜单栏与标题统一层**：macOS 菜单栏（`src/menubar/*.swift` 合成 `src/menubar.swift`，经 `src/menubar-ipc.js` Unix Socket NDJSON / 降级 `menubar.json`）与侧栏共用 `buildProjectGroups` / `buildNowStatusGroups` / `orderNowSessions`；展示标题与兜底清洗统一经 L0 `src/core/session-title-core.js`（`resolveSessionDisplayTitle` / `resolveNativeClientTitle` / `fallbackSessionPromptTitle` / `isPlaceholderClientTitle` / `isNoisePathBase`），贯穿侧栏卡片、菜单栏、项目任务看板外部会话、注意力刻度尺、Dashboard 回顾、编辑器提示与日记同步（`noteClientTitle` 优先采用客户端真实标题并拒绝镜像/占位标题，无原生标题时依次回退 `menuBarAutoTitles`、去路径清洗首句与 `step`）。
 - **Token 让渡**：仅当螺旋日程实际匹配同一会话且含相应 token 时让出，否则由 Agent Deck 展示。
 - **项目与等待**：`sessionProjectResolver` 解析登记名，自动合并 linked `git worktree`（排除子模块，已删目录仅唯一匹配兜底，保留 `sourceCwd`），手写双链优先。默认去工作树，同名加父路径，子代理继承 `parentSid`/`parentCwd`。仅计 `needs-approval`、`queued`、活跃后台及 30 分钟内非子代理 `wait`/`quiet`。
 - **Dashboard 回顾**：仅统计真实已存 token、去重耗时与会话数（缺失不估算，不改日记或调模型），无 `🔗` 条目结合日期与 `autoLogState` 溯源项目。

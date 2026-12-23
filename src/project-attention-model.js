@@ -1,7 +1,7 @@
 // Pure domain logic for cross-project / cross-Agent attention modeling, ruler bars,
 // view grouping, priority normalization, read-digest staging, and 6-dot pagination.
 
-import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./session-title-core.js";
+import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "./core/session-title-core.js";
 
 export const ALL_PROJECTS_ID = "__all__";
 export const MAX_PINNED_ITEMS = 5;

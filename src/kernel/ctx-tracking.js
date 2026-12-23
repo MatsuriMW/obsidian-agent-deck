@@ -2,7 +2,7 @@
 
 import { cursorHooksStatus, isCursorRunning, isTraeRunning, traeHooksStatus } from "../readers.js";
 import * as watchers from "../agent-watchers.js";
-import * as scanCoord from "../scan-coordinator.js";
+import * as scanCoord from "../host/scan-coordinator.js";
 import * as historyOnboarding from "../ui/modals/history-onboarding.js";
 import * as spiralCompat from "../spiral-compat.js";
 import { KERNEL_EVENTS } from "./event-bus.js";

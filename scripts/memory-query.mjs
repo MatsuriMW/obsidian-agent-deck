@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Built from src/context-core/cli.js by `npm run build` — do not edit directly. */
 
-// src/platform.js
+// src/infra/platform.js
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -435,7 +435,7 @@ function isDemoFile(name2) {
 // src/memory-store.js
 import { createHash } from "crypto";
 
-// src/outline.js
+// src/core/outline.js
 var LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
 var TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
 var MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
@@ -940,7 +940,7 @@ function expandExtendsMemories(activeEntries = [], hits = /* @__PURE__ */ new Ma
   return hits;
 }
 
-// src/memory-query-core.js
+// src/core/memory-query-core.js
 var MIN_MEMORY_OVERLAP = 2;
 var COMMON_LATIN = /* @__PURE__ */ new Set([
   "the",
@@ -2890,7 +2890,7 @@ import { createHash as createHash2 } from "node:crypto";
 import fs4 from "node:fs";
 import path5 from "node:path";
 
-// src/sqlite.js
+// src/infra/sqlite.js
 import { createRequire } from "node:module";
 import path4 from "node:path";
 import { pathToFileURL } from "node:url";

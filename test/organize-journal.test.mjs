@@ -7,7 +7,7 @@ const { default: path } = await import('node:path');
 const { default: assert } = await import('node:assert/strict');
 const { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } = await import('../src/organize-journal.js');
 const { taskLineAt } = await import('../src/journal.js');
-const { sameFolder } = await import('../src/platform.js');
+const { sameFolder } = await import('../src/infra/platform.js');
 
 test("organize journal", async () => {
 const sid = '11111111-2222-3333-4444-555555555555';

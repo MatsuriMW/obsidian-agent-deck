@@ -3,11 +3,11 @@ import os from "os";
 import pathMod from "path";
 import { execFile } from "child_process";
 import * as J from "./journal.js";
-import { parseCrossDayRefLine } from "./outline.js";
+import { parseCrossDayRefLine } from "./core/outline.js";
 import { AGENTS, dayKey, dayKeyToday, dayMinute, fmtMin, fmtTok, isDelegatedSession, pad, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 
 const AI_IDLE_MIN = 5;
 export const TOK_BLOCK_MAX = 30;

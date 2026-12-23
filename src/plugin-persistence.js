@@ -2,7 +2,7 @@
 
 import fs from "fs";
 import path from "path";
-import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
+import { agentDeckHomeDir, isTestRuntime } from "./infra/platform.js";
 import { RUNTIME_STATE_KEYS, openLocalStateDb, vaultStateKey } from "./local-state-db.js";
 import { syncModelGroups } from "./model-groups.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

@@ -1,9 +1,9 @@
 // Agent Deck — journal session-entry writeback, round ordering, and mirror embeds.
 
-import { detailForRound } from "./log-detail.js";
-import { condenseUserPrompt, parseBtwPrompt } from "./prompt-text.js";
-import { detectEol, normalizeEol, restoreEol } from "./platform.js";
-import { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeLastLine, parseMirrorRef } from "./outline.js";
+import { detailForRound } from "./core/log-detail.js";
+import { condenseUserPrompt, parseBtwPrompt } from "./core/prompt-text.js";
+import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
+import { LIST_RE, width, fencedLines, ownersOf, markOwner, subtreeLastLine, parseMirrorRef } from "./core/outline.js";
 import {
   blockIdOf,
   stripBlockId,

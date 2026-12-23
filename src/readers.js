@@ -77,7 +77,7 @@ import {
   projectName,
   qoderDesktopDbPaths,
   sessionProjectName,
-} from "./session-paths.js";
+} from "./host/session-paths.js";
 import { SUMMARY_VERSION, UsageStore } from "./usage-store.js";
 import {
   USAGE_CACHE_VERSION,
@@ -94,7 +94,7 @@ import {
   resolveParentInfo,
   summarizeDay,
 } from "./usage-summary.js";
-import { isPathInsideDir, pathKey } from "./platform.js";
+import { isPathInsideDir, pathKey } from "./infra/platform.js";
 import { getDriver, listPostScanDrivers, listStreamRootDrivers } from "./drivers/index.js";
 import {
   applyClaudeDesktop as applyClaudeDesktopState,
@@ -119,7 +119,7 @@ import {
   refreshClientProjectFolders as refreshClientProjectFoldersState,
 } from "./usage-adapters.js";
 
-export { cleanUserPrompt, isPromptText } from "./prompt-text.js";
+export { cleanUserPrompt, isPromptText } from "./core/prompt-text.js";
 export { stepText, todoOf, applyTaskTool };
 export {
   grokBotPersistenceDir,

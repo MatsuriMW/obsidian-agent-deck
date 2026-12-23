@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./platform.js";
-import { loadNodeSqlite } from "./sqlite.js";
+import { renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./infra/platform.js";
+import { loadNodeSqlite } from "./infra/sqlite.js";
 
 export const LOCAL_STATE_DB_VERSION = 1;
 export const RUNTIME_STATE_KEYS = Object.freeze([

@@ -6,9 +6,9 @@ import { resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { agentDeckHomeDir, isTestRuntime, rmWithRetrySync, writeAtomicSync } from "../platform.js";
-import { fencedLines, LIST_RE, subtreeEnd } from "../outline.js";
-import { isPathExcluded, isPrivateFrontmatter } from "../memory-query-core.js";
+import { agentDeckHomeDir, isTestRuntime, rmWithRetrySync, writeAtomicSync } from "../infra/platform.js";
+import { fencedLines, LIST_RE, subtreeEnd } from "../core/outline.js";
+import { isPathExcluded, isPrivateFrontmatter } from "../core/memory-query-core.js";
 import { normalizeLinkName } from "../memory-graph.js";
 import {
   excludedDirsOf,

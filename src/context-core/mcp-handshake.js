@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { resolveNodeBinary } from "../platform.js";
+import { resolveNodeBinary } from "../infra/platform.js";
 import { mcpSettingsOf } from "./config.js";
 import { buildMcpArgs } from "./mcp-formats.js";
 

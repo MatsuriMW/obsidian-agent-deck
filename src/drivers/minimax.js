@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome } from "../platform.js";
+import { expandHome } from "../infra/platform.js";
 import { minimaxMessages, minimaxSessions } from "../adapters/minimax-sessions.js";
 import { createAcpDriver, createSqliteDriver } from "./driver-contract.js";
 

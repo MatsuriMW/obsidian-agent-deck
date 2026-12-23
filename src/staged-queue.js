@@ -1,7 +1,7 @@
 // Staged prompt queue ("待派发队列") and secondary concurrency ("辅助并发" / ambient) pure logic.
 
 import * as J from "./journal.js";
-import { frontmatterEnd, subtreeLastLine } from "./outline.js";
+import { frontmatterEnd, subtreeLastLine } from "./core/outline.js";
 import { stripTaskMention, taskMention } from "./task-mentions.js";
 import { activeJob } from "./workflow.js";
 

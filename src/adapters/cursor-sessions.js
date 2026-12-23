@@ -6,11 +6,11 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { cleanUserPrompt } from "../prompt-text.js";
-import { isPlaceholderClientTitle } from "../session-paths.js";
-import { querySqliteRows, querySqliteRowsStrict } from "../sqlite.js";
+import { cleanUserPrompt } from "../core/prompt-text.js";
+import { isPlaceholderClientTitle } from "../host/session-paths.js";
+import { querySqliteRows, querySqliteRowsStrict } from "../infra/sqlite.js";
 import { quote as sqlQuote } from "./sqlite-session-helpers.js";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, normalizeFsPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, normalizeFsPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../infra/platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
   assignHookTokensSrc,

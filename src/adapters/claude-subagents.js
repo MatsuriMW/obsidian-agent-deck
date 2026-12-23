@@ -1,7 +1,7 @@
 // Claude Code subagent metadata, sidechain JSONL, and task-notification adapter.
 
 import fs from "fs";
-import { parseBtwPrompt } from "../prompt-text.js";
+import { parseBtwPrompt } from "../core/prompt-text.js";
 import { finishSideBtw, recordSideBtw, stepText } from "./jsonl-ingestor-core.js";
 
 const fsp = fs.promises;

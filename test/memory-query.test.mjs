@@ -498,7 +498,7 @@ test("stats 区分库内可补锚与外部导入免补锚，并支持 archive/ �
     assert.match(winArchRead.out, /归档后的旧版打包规则/);
 
     // P0: selectMemoryProfile + expandQueryWithAliases + CLI profile / search --with-source / 概念别名召回
-    const { expandQueryWithAliases, selectMemoryProfile } = await import("../src/memory-query-core.js");
+    const { expandQueryWithAliases, selectMemoryProfile } = await import("../src/core/memory-query-core.js");
     const today = new Date().toISOString().slice(0, 10);
     const profEntries = [
       { id: "p-ok", kind: "preference", state: "有效", status: "active", verified: true, alwaysInject: true, date: today, text: "常驻规范" },
@@ -539,7 +539,7 @@ test("stats 区分库内可补锚与外部导入免补锚，并支持 archive/ �
     assert.match(withSrcCli.out, /原文摘录：.*常驻规范原始记录内容/);
 
     // P1: event_date 双时间轴优先排序/过滤 + extends 图谱展示
-    const { effectiveMemoryDate } = await import("../src/memory-query-core.js");
+    const { effectiveMemoryDate } = await import("../src/core/memory-query-core.js");
     assert.equal(effectiveMemoryDate({ date: "2026-12-02", eventDate: "2025-05-01" }), "2025-05-01");
     assert.equal(effectiveMemoryDate({ date: "2026-12-02" }), "2026-12-02");
     assert.equal(effectiveMemoryDate({ date: "2026-12-02", eventDate: "2025-99-99" }), "2026-12-02", "非法 event_date 自动回退合法 date");

@@ -301,7 +301,7 @@ rl.on('close',()=>process.exit(0));`);
 test('recoverJobs resolves orphaned ACP jobs instead of leaving them stuck in running', async () => {
   const { register } = await import('node:module');
 
-  const { recoverJobs } = await import('../src/scan-coordinator.js');
+  const { recoverJobs } = await import('../src/host/scan-coordinator.js');
   let saved = 0;
   let wrote = 0;
   const ctx = {
@@ -348,7 +348,7 @@ const { pathToFileURL } = await import('node:url');
 
 const { AgentUsage } = await import("../src/readers.js");
 const { ingestAntigravityLine } = await import("../src/agent-ingestors.js");
-const { loadNodeSqlite } = await import("../src/sqlite.js");
+const { loadNodeSqlite } = await import("../src/infra/sqlite.js");
 const {
   antigravitySummaryDbPaths,
   applyAntigravityWorkspaces,

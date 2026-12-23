@@ -1,5 +1,5 @@
 import { t } from "./i18n.js";
-import { guardWinReservedFilename, stripControlChars } from "./platform.js";
+import { guardWinReservedFilename, stripControlChars } from "./infra/platform.js";
 
 // Planner: 把目标拆成 task.md。产出的结构要能被现有分形看板直接接住
 // （一个母项 = 整份计划，直接子项 = 步骤，子项下有验收标准）。

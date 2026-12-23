@@ -8,7 +8,7 @@
 // 同一条件只提醒一次：键记在 wave.watchSeen 里，条件消失后键会被清掉，
 // 下次再卡住能重新提醒（不是"永远不提醒"）。
 
-import { attentionReason } from "./attention.js";
+import { attentionReason } from "./core/attention.js";
 
 export const STEWARD_STUCK_MS = 15 * 60 * 1000;
 export const STEWARD_WATCH_MS = 5 * 60 * 1000;

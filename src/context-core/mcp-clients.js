@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isNodeBinaryFile, osUserDataDir, pathKey, resolveNodeBinary } from "../platform.js";
+import { isNodeBinaryFile, osUserDataDir, pathKey, resolveNodeBinary } from "../infra/platform.js";
 import { CONFIG_DIRS } from "./config.js";
 import {
   DSH_RECALL_HOOK_ID,

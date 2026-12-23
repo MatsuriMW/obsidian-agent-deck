@@ -4,18 +4,18 @@ import { resolveDataPaths } from "./data-paths.js";
 import { MarkdownView } from "obsidian";
 import { dayKeyToday } from "./constants.js";
 import { blockAt } from "./delegation-payload.js";
-import { ancestorLines } from "./outline.js";
+import { ancestorLines } from "./core/outline.js";
 import { resolveDispatchFolder } from "./project-folders.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
 import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { buildPlanMarkdown, parsePlan, planSlug, plannerFixPrompt, plannerPrompt } from "./planner.js";
 import { callJsonModelWithRetry } from "./dream-parser.js";
 import { buildWorkbenchNote } from "./workbench-note.js";
-import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "./skill-cards.js";
+import { SKILL_DIR, nextCardContent, scanSkills, skillIndexMarkdown } from "./infra/skill-cards.js";
 import { extractTaskBoardGroups } from "./project-workbench.js";
 import { runJournalModel } from "./llm.js";
 import { t } from "./i18n.js";
-import { normalizeEol } from "./platform.js";
+import { normalizeEol } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 // 把光标所在那一条当作目标，拆成一份能被分形看板直接接住的 task.md。

@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome, osLocalAppDataDir } from "../platform.js";
+import { expandHome, osLocalAppDataDir } from "../infra/platform.js";
 import {
   desktopQuery,
   hermesTime,

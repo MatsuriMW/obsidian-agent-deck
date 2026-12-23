@@ -7,7 +7,7 @@ import {
   resolveDefaultModelFor,
   applyDelegationSettingsMigration,
   runSettingsMigrations,
-} from "./settings-migrations.js";
+} from "./core/settings-migrations.js";
 
 // 追加在每条委派消息末尾：关键疑问先问，信息充分时继续执行
 export const CONFIRM_FIRST = "先阅读任务及相关上下文。只有影响需求、范围或验收的问题尚不明确时，才集中向我提问；已明确或已确认的信息不要重复询问。信息充分时，简要说明执行计划并继续完成任务，运行必要检查后汇报结果。超出已授权范围的操作，先征求确认。";

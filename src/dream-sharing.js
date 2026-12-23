@@ -9,7 +9,7 @@ import { promisify } from "util";
 import { memoryEntries } from "./dream-entries.js";
 import { sharedMemoryDirOf } from "./context-core/config.js";
 import { renderSharedSnapshotFromDir } from "./context-core/shared-memory.js";
-import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./platform.js";
+import { expandHome, pathKey, renameWithRetrySync, stripWinLongPrefix } from "./infra/platform.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

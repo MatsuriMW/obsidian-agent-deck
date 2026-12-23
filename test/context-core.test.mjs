@@ -668,7 +668,7 @@ test("context-core: mcpSettingsOf、peekVaultIndexStatus 与 excludeAiLogs 开�
 
 test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJK排序、pending 状态、今日到期不误标、findMemory 路径精确与软链拦截", async () => {
   const { loadMemories, findMemory, neighborsOf, clearMemoryCache } = await import("../src/context-core/memory-ops.js");
-  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const { pickMemoriesFromEntries } = await import("../src/core/memory-query-core.js");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ad-reg-"));
   const vault = path.join(tmp, "vault");
   const indexDir = path.join(tmp, "idx");
@@ -689,7 +689,7 @@ test("context-core B1-B7 & A2/A4 回归：暖缓存 omittedCount、BM25/两字CJ
       assert.equal(pendingBefore.exists, false);
       assert.equal(pendingBefore.ftsEngine, "sqlite-fts5-pending");
     }
-    const { realPathSafe } = await import("../src/platform.js");
+    const { realPathSafe } = await import("../src/infra/platform.js");
     const { createHash } = await import("node:crypto");
     const pReal = realPathSafe(pendingVault);
     const cacheName = createHash("sha256").update(process.platform === "win32" ? pReal.toLowerCase() : pReal).digest("hex").slice(0, 16);

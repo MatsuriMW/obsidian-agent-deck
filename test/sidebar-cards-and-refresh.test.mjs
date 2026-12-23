@@ -18,7 +18,7 @@ const { AgentDeckView, AgentCardsModal } = await loadPluginBundle("export * from
   `,
   extraStubs: {
     'src/ui/icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
-    'src/lattice.js': 'export function lattice(){};',
+    'src/core/lattice.js': 'export function lattice(){};',
     'src/ui/editor/editor.js': 'export const SESSION_MIME="test";',
   },
 });
@@ -115,7 +115,7 @@ test("card scan", async () => {
 
 const {AgentUsage} = await import('../src/readers.js');
 const {DEFAULTS, deepMerge} = await import('../src/constants.js');
-const {scanNow} = await import('../src/scan-coordinator.js');
+const {scanNow} = await import('../src/host/scan-coordinator.js');
 
 const notices=[];
 class FakeNotice { constructor(text){ notices.push(text); } }
@@ -209,7 +209,7 @@ try {
   obsidianStub: 'export class ItemView{constructor(leaf){Object.assign(this,leaf)}registerEvent(){}};export class Menu{};export class Modal{};',
   extraStubs: {
    'src/ui/icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
-   'src/lattice.js': 'export function lattice(){};',
+   'src/core/lattice.js': 'export function lattice(){};',
    'src/ui/editor/editor.js': 'export const SESSION_MIME="test";',
   },
  });
@@ -337,7 +337,7 @@ const {
 } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
   extraStubs: {
     "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-    "src/lattice.js": "export function lattice(){};",
+    "src/core/lattice.js": "export function lattice(){};",
     "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
   },
 });

@@ -18,7 +18,7 @@ import {
   splitShellArgs,
   stripBom,
   stripWinLongPrefix,
-} from "./platform.js";
+} from "./infra/platform.js";
 
 const REMOTE_HOST_ID_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const UNSAFE_SSH_HOST_RE = /[\s;&|`$'"\\<>(){}[\]*?!~]/;

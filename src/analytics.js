@@ -2,7 +2,7 @@
 import { unionSegs } from "./constants.js";
 import { matchesHostFilter } from "./remote-ssh-config.js";
 import * as J from "./journal.js";
-import { LIST_RE, fencedLines, ownersOf, subtreeEnd, parseMirrorRef } from "./outline.js";
+import { LIST_RE, fencedLines, ownersOf, subtreeEnd, parseMirrorRef } from "./core/outline.js";
 
 export function calendarDays(from, to) {
   const days = [];

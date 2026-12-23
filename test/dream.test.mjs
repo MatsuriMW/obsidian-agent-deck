@@ -366,7 +366,7 @@ test("P1: pickContext 对命中母规则二跳拉出 extends 子细则，且提�
 });
 
 test("P2: hitStats 温和封顶加分、>90 天零命中 AI 衰减候选、>=5 次命中常驻晋升与健康报告", async () => {
-  const { scoreMemoryEntry, rawTerms } = await import("../src/memory-query-core.js");
+  const { scoreMemoryEntry, rawTerms } = await import("../src/core/memory-query-core.js");
   const { collectDecayCandidates, collectProfilePromotionHints, formatHealthReport } = await import("../src/dream-entries.js");
   const nowMs = Date.parse("2026-12-02T00:00:00Z");
 
@@ -442,7 +442,7 @@ test("Dream 模型看不到私密笔记的规范名和别名", async () => {
 });
 
 test("英文虚词不足以触发记忆召回，同等相关时优先保留独立来源", async () => {
-  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const { pickMemoriesFromEntries } = await import("../src/core/memory-query-core.js");
   const make = (id, text, source) => ({ id, text, sources: [source], state: "有效", kind: "fact" });
   const filler = make("filler", "How did you do it? We could ask them.", "[[闲聊]]");
   assert.deepEqual(pickMemoriesFromEntries([filler], "How did you do it?"), []);
@@ -457,7 +457,7 @@ test("英文虚词不足以触发记忆召回，同等相关时优先保留独�
 });
 
 test("精准召回：剥离项目名回声、取消单泛词免检，并支持 description/tags 口语触发词", async () => {
-  const { pickMemoriesFromEntries } = await import("../src/memory-query-core.js");
+  const { pickMemoriesFromEntries } = await import("../src/core/memory-query-core.js");
   const { expandGraphMemories } = await import("../src/memory-graph.js");
   const corpus = [
     {
@@ -513,7 +513,7 @@ test("精准召回：剥离项目名回声、取消单泛词免检，并支持 d
 });
 
 test("validFrom 按本地日历零点生效，避免 UTC+ 时区午夜后失效", async () => {
-  const { isMemoryCurrent } = await import("../src/memory-query-core.js");
+  const { isMemoryCurrent } = await import("../src/core/memory-query-core.js");
   const afterMidnight = new Date("2026-12-03T00:15:00").getTime();
   assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-03" }, { nowMs: afterMidnight }), true);
   assert.equal(isMemoryCurrent({ state: "有效", validFrom: "2026-12-04" }, { nowMs: afterMidnight }), false);
@@ -920,7 +920,7 @@ console.log('PASS bounded extraction context retrieves relevant early memories')
   assert.ok(transitionalReport.some((r) => /未验证过渡状态/.test(r)));
 
   // 去重（MMR-lite）：两条高度重叠的近似规则只保留分高的一条，不挤占不同维度条目的配额
-  const { pickMemoriesFromEntries } = await import('../src/memory-query-core.js');
+  const { pickMemoriesFromEntries } = await import('../src/core/memory-query-core.js');
   const dupPicked = pickMemoriesFromEntries([
     { id: 'd1', kind: 'lesson', state: '有效', verified: true, trust: 'human-reviewed', date: '2026-11-26', text: 'Agent Deck 发布前必须执行构建检查与插件部署校验' },
     { id: 'd2', kind: 'lesson', state: '有效', verified: false, trust: 'ai-derived', date: '2026-11-25', text: 'Agent Deck 发布前必须执行构建检查与插件部署校验并核对脚本' },

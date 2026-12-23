@@ -1,5 +1,5 @@
 import os from "os";
-import { expandHome, stripWinLongPrefix } from "./platform.js";
+import { expandHome, stripWinLongPrefix } from "./infra/platform.js";
 
 // Hide addresses before shortening the visible summary, then restore complete
 // Markdown links. Truncation must never cut a target in half.

@@ -2,8 +2,8 @@
 
 import { AGENTS, DEFAULT_RECORD_RULES, resolveRecordRules } from "./constants.js";
 import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./platform.js";
-import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./outline.js";
+import { detectEol, normalizeEol } from "./infra/platform.js";
+import { LIST_RE, width, fencedLines, markOwner, subtreeEnd, subtreeLastLine } from "./core/outline.js";
 import { blockIdOf, boldAutoTitle, resultText, stripInlineTitleMarkup, summarizeAutoTitle } from "./journal-text.js";
 import {
   AGENT_KW_RE,

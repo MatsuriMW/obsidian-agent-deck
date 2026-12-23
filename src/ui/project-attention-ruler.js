@@ -2,7 +2,7 @@
 import { setLucide } from "./icons.js";
 import { MAX_PINNED_ITEMS } from "../project-attention-model.js";
 import { t } from "../i18n.js";
-import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../ui-reactive.js";
+import { patchAttr, patchClass, patchStyleVar, patchText, reconcileKeyed } from "../core/ui-reactive.js";
 
 function clearDropState(barsEl) {
   const cur = barsEl?._adDropEl;

@@ -796,7 +796,7 @@ const { acpAgents,
   getAgentCapability } = await import('../src/agent-registry.js');
 const { acpSpawnArgs, findAgentBinary, AcpRunner } = await import('../src/delegation-runners.js');
 const { desktopSessions, desktopMessages } = await import('../src/desktop-sessions.js');
-const { resolveSqliteBinary } = await import('../src/sqlite.js');
+const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 const { writeMockNodeBin, rmDirSafe } = await import('./helpers/mock-cli.mjs');
 const { AgentUsage, USAGE_CACHE_VERSION } = await import('../src/readers.js');
 const { readConversation } = await import('../src/conversation.js');

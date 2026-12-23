@@ -18,7 +18,7 @@ import {
   detectCustomTrackingFormat,
   suggestCustomTrackingId,
 } from "../../adapters/generic-jsonl-sessions.js";
-import { canPickNativeFolder, pickNativeFolder, writeClipboard } from "../../host-bridge.js";
+import { canPickNativeFolder, pickNativeFolder, writeClipboard } from "../../host/host-bridge.js";
 import { t } from "../../i18n.js";
 
 export class AddModelModal extends Modal {

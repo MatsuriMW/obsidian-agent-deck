@@ -1,7 +1,7 @@
 // Shared JSONL transcript token usage extractors for Claude Code, Codex, and Antigravity.
 // Pure helpers shared between main session ingestors and isolated ACP readers (e.g. ChatCut).
 
-import { toEpochMs } from "../platform.js";
+import { toEpochMs } from "../infra/platform.js";
 
 /** Extract message-level token usage & model from a Claude Code assistant JSONL record. */
 export function extractClaudeMessageUsage(d) {

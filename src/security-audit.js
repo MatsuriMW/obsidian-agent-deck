@@ -8,7 +8,7 @@ import os from "os";
 import path from "path";
 import { decompress } from "fzstd";
 import { evaluatePermissionPolicy, matchesAllowlistRule, redactSecrets } from "./security.js";
-import { stripBom, stripWinLongPrefix, toEpochMs } from "./platform.js";
+import { stripBom, stripWinLongPrefix, toEpochMs } from "./infra/platform.js";
 import { desktopQuery, desktopTime, hermesTime, quote } from "./adapters/sqlite-session-helpers.js";
 import { chatCutDataDir, indexIsolatedAcpTranscripts } from "./adapters/chatcut-sessions.js";
 import { AGENTS, isDelegatedSession } from "./constants.js";

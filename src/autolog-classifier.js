@@ -3,10 +3,10 @@
 import { AGENTS } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import * as J from "./journal.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
-import { condenseUserPrompt } from "./prompt-text.js";
+import { condenseUserPrompt } from "./core/prompt-text.js";
 import {
   resolveConclusionConfig,
   prepareReplyForSummary,

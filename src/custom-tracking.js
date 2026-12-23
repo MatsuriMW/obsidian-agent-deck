@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
-import { agentDeckHomeDir, expandHome, normalizeFsPath, unquoteWinPath } from "./platform.js";
+import { agentDeckHomeDir, expandHome, normalizeFsPath, unquoteWinPath } from "./infra/platform.js";
 
 export const CUSTOM_TRACKING_FORMATS = Object.freeze([
   "generic-jsonl",

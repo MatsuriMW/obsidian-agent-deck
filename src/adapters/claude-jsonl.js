@@ -1,6 +1,6 @@
 // Claude Code & Qoder CLI / QwenWork JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { extractClaudeMessageUsage } from "./transcript-usage-core.js";
 import {
   applyClientTitle,

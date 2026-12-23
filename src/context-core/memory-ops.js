@@ -4,7 +4,7 @@
 import { loadPublishedEntries } from "./shared-memory.js";
 import fs from "node:fs";
 import path from "node:path";
-import { writeAtomicSync } from "../platform.js";
+import { writeAtomicSync } from "../infra/platform.js";
 import {
   STOP_LATIN,
   STOP_CJK,
@@ -27,7 +27,7 @@ import {
   memoryInProject,
   memoryProjectKey,
   projectScopeTerms,
-} from "../memory-query-core.js";
+} from "../core/memory-query-core.js";
 import {
   MEMORY_DIR_DEFAULT,
   MEMORY_LOG_FILE,

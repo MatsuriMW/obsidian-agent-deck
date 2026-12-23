@@ -213,7 +213,7 @@ const {
   querySqliteRows,
   resolveSqliteBinary,
   resetSqliteBinaryCache,
-} = await import("../src/sqlite.js");
+} = await import("../src/infra/sqlite.js");
 
 function withCodexEnv(tmpHome, fn) {
   const prev = {

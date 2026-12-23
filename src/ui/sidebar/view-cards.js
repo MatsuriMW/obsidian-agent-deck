@@ -2,17 +2,17 @@
 
 import { Menu } from "obsidian";
 import { AGENTS, AGENT_ORDER, SESSION_MIME, fmtMin, fmtTok, timeAgo, truncate } from "../../constants.js";
-import { isPrimaryMod } from "../../host-bridge.js";
+import { isPrimaryMod } from "../../host/host-bridge.js";
 import { agentIcon, setLucide, stateIcon } from "../icons.js";
-import { lattice } from "../../lattice.js";
+import { lattice } from "../../core/lattice.js";
 import { t } from "../../i18n.js";
-import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "../../session-title-core.js";
+import { fallbackSessionPromptTitle, resolveSessionDisplayTitle } from "../../core/session-title-core.js";
 import { agentDropMeta, workspaceLabel } from "../../workflow.js";
 
 export { fallbackSessionPromptTitle };
 import { formatHostProjectLabel, matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
 import { isAmbientSession } from "../../staged-queue.js";
-import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "../../ui-reactive.js";
+import { patchAttr, patchClass, patchStyleVar, reconcileKeyed } from "../../core/ui-reactive.js";
 import { isActiveNowSession } from "../../session-groups.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

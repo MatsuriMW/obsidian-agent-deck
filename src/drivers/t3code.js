@@ -5,8 +5,8 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome } from "../platform.js";
-import { querySqliteRows } from "../sqlite.js";
+import { expandHome } from "../infra/platform.js";
+import { querySqliteRows } from "../infra/sqlite.js";
 import {
   t3CodeDelegatedSids,
   t3CodeMessages,

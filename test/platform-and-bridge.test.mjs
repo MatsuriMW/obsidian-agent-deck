@@ -33,7 +33,7 @@ import {
   appendFileWithRetrySync,
   guardWinReservedFilename,
   sanitizeFilename,
-} from "../src/platform.js";
+} from "../src/infra/platform.js";
 import { execCli, quoteWinCmdArg } from "../src/security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "../src/cli-env.js";
 import {
@@ -67,7 +67,7 @@ import {
   canPickNativeFolder,
   pickNativeFolder,
   showSaveDialog,
-} from "../src/host-bridge.js";
+} from "../src/host/host-bridge.js";
 import { collectWorklog } from "../src/daily-worklog.js";
 import {
   CLIENT_BRIDGE_SCHEMA_VERSION,
@@ -81,7 +81,7 @@ import { qoderDesktopDbPaths, inferWorkspaceRoot } from "../src/readers.js";
 import { stepText } from "../src/agent-ingestors.js";
 import { buildProjectGroups } from "../src/session-groups.js";
 import { recentProjectFolders } from "../src/project-folders.js";
-import { resetSqliteBinaryCache, resolveSqliteBinary, toSqliteUriPath } from "../src/sqlite.js";
+import { resetSqliteBinaryCache, resolveSqliteBinary, toSqliteUriPath } from "../src/infra/sqlite.js";
 
 test("platform.js normalizes Windows long/UNC paths, tilde expansion, file URLs, and OS directories", () => {
   assert.equal(stripWinLongPrefix("  \\\\?\\C:\\Users\\alice\\repo  "), "C:\\Users\\alice\\repo");

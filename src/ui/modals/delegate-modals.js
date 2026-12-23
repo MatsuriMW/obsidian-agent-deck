@@ -5,7 +5,7 @@ import { replaceSkillCardSection } from "../../skill-card-context.js";
 import { AGENTS, EFFORTS, CLAUDE_PERMISSIONS, CODEX_SANDBOXES, DEFAULTS } from "../../constants.js";
 import { getAgentCapability, delegateAgents, hasAgentCapability } from "../../agent-registry.js";
 import { agentIcon, setLucide } from "../icons.js";
-import { lattice } from "../../lattice.js";
+import { lattice } from "../../core/lattice.js";
 import { blockAt, blockTitle, BULLET_RE, delegationText } from "../../delegation-payload.js";
 import { mentionOptions, mentionTrigger } from "../../task-mentions.js";
 import { destinations, defaultDestination } from "../../workflow.js";

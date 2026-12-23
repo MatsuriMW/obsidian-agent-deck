@@ -13,8 +13,8 @@
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
 import { blockIdOf, fencedLines, RESULT_RE } from "./journal.js";
-import { ignoredMarkdownLines } from "./outline.js";
-import { detectEol, normalizeEol } from "./platform.js";
+import { ignoredMarkdownLines } from "./core/outline.js";
+import { detectEol, normalizeEol } from "./infra/platform.js";
 
 export const QUESTION_RE = /^(\s*)[-*+]\s+❓\s*(?:(?:第\s*(\d+)\s*轮|Round\s+(\d+)(?:\s*\([^)]*\))?)\s*[：:]?\s*)?(.*)\r?$/i;
 export const ANSWER_RE = /^(\s*)[-*+]\s+✍️\s*(?:(?:答|Answer)\s*[：:]?\s*)?(.*)\r?$/i;

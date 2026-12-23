@@ -3,13 +3,13 @@
 import { WidgetType } from "@codemirror/view";
 import * as J from "../../journal.js";
 import { agentIcon, setLucide } from "../icons.js";
-import { lattice } from "../../lattice.js";
+import { lattice } from "../../core/lattice.js";
 import { executionStatus } from "../../workflow.js";
 import { AGENTS, fmtDur, fmtTok, truncate } from "../../constants.js";
 import { formatTaskMetricsTooltip } from "../../task-metrics.js";
 import { t as tr } from "../../i18n.js";
 import { TOK_BLOCK_MAX } from "../../external-state.js";
-import { bindConnectedInterval } from "../../runtime-guard.js";
+import { bindConnectedInterval } from "../../core/runtime-guard.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export function idlePillMetaText(agent, modelName = "") {

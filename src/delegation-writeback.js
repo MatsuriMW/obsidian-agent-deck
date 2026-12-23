@@ -1,9 +1,9 @@
 // Delegation note writeback: session binding, completion results, Answers extraction, and question capture.
 import * as J from "./journal.js";
 import { AGENTS, clamp, dayKeyToday, journalPath, truncate } from "./constants.js";
-import { ignoredMarkdownLines } from "./outline.js";
+import { ignoredMarkdownLines } from "./core/outline.js";
 import { readJournalLayout } from "./journal-layout.js";
-import { isPrivateFrontmatter } from "./memory-query-core.js";
+import { isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { resolveRegisteredProjectNote } from "./project-folders.js";
 import { hasAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { openSession } from "./session-launcher.js";
@@ -13,11 +13,11 @@ import { lastQuestionLine, appendQuestionText, makeQuestionId } from "./thread-r
 import { inboxAdd } from "./reply-inbox.js";
 import { isAmbientSession, setAmbientSession } from "./staged-queue.js";
 import { saveBackgroundAnswer, clearBackgroundPending, backgroundRounds, backgroundQuestion } from "./background-output.js";
-import { cleanUserPrompt, isPayloadWrapperPrompt } from "./prompt-text.js";
+import { cleanUserPrompt, isPayloadWrapperPrompt } from "./core/prompt-text.js";
 import { blockAt, hasLink, linkLine, markDelegated } from "./delegation-payload.js";
 import { markScheduledDispatchFailed } from "./scheduled-delegation.js";
 import { t } from "./i18n.js";
-import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol, transformPreservingEol } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 

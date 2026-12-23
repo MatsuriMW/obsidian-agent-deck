@@ -7,7 +7,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { osLocalAppDataDir, stripWinLongPrefix } from "../platform.js";
+import { osLocalAppDataDir, stripWinLongPrefix } from "../infra/platform.js";
 
 const slashes = (value) => stripWinLongPrefix(value, { trim: true }).replace(/\\/g, "/").replace(/\/+$/, "");
 

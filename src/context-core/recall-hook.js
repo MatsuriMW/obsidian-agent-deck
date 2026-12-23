@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { writeAtomicSync } from "../platform.js";
+import { writeAtomicSync } from "../infra/platform.js";
 import {
   isPathContainedIn,
   normalizeRelPath,

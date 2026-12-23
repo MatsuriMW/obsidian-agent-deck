@@ -1,5 +1,5 @@
 // Shared Obsidian modal & control primitives reused across dialogs and pickers.
-import { ManagedTimers } from "../runtime-guard.js";
+import { ManagedTimers } from "../core/runtime-guard.js";
 
 export function renderModalHead(parent, { title = "", subtitle = "", cls = "ad-modalhead" } = {}) {
   const head = parent.createDiv({ cls });

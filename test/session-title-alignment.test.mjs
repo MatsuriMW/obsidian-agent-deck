@@ -21,11 +21,11 @@ export async function resolve(spec, ctx, next) {
 
 const { DEFAULTS, deepMerge, dayKey, dayKeyToday, dayMinute, startOfDay } = await import("../src/constants.js");
 const { AgentUsage, UsageStore } = await import("../src/readers.js");
-const { loadNodeSqlite } = await import("../src/sqlite.js");
+const { loadNodeSqlite } = await import("../src/infra/sqlite.js");
 const { AutoLog } = await import("../src/autolog.js");
 const { JournalSync } = await import("../src/sync.js");
-const { spiralUsageSnapshot } = await import("../src/scan-coordinator.js");
-const { resolveSessionDisplayTitle } = await import("../src/session-title-core.js");
+const { spiralUsageSnapshot } = await import("../src/host/scan-coordinator.js");
+const { resolveSessionDisplayTitle } = await import("../src/core/session-title-core.js");
 const { sessionDisplayTitle } = await import("../src/ui/sidebar/view-cards.js");
 const { menuBarSessionTitle } = await import("../src/menubar-state.js");
 const { buildExternalSessionCards, parseProjectTaskSource } = await import("../src/project-task-model.js");

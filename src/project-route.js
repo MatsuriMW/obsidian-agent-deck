@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { detectEol, isAbsPath, isPathInsideDir, normalizeProjectFolder, pathKey, stripWinPrefix, writeAtomicSync } from "./platform.js";
-import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
+import { detectEol, isAbsPath, isPathInsideDir, normalizeProjectFolder, pathKey, stripWinPrefix, writeAtomicSync } from "./infra/platform.js";
+import { isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { t } from "./i18n.js";
 
 const LINK = "AGENTS.local.md";

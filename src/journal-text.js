@@ -16,9 +16,9 @@ import {
   stripBlockId,
   stripPinMarker,
   togglePinMarker,
-} from "./outline.js";
+} from "./core/outline.js";
 import { formatSummaryLinks } from "./summary-links.js";
-import { isNoisePathBase } from "./session-title-core.js";
+import { isNoisePathBase } from "./core/session-title-core.js";
 
 export {
   BLOCK_ID_RE,

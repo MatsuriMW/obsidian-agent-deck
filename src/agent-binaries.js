@@ -14,7 +14,7 @@ import {
   parseWindowsRegProxy,
   cleanEnv,
 } from "./cli-env.js";
-import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./platform.js";
+import { expandHome, isTempPath, osLocalAppDataDir, osUserDataDir, resolveNodeBinary, sameFolder, splitShellArgs, stripWinLongPrefix } from "./infra/platform.js";
 import { t } from "./i18n.js";
 
 export {
@@ -507,7 +507,7 @@ export function captureCliProcess(bin, args, {
   });
 }
 
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- Strip ANSI CSI/OSC escape sequences
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
 
 export function parseAgyModelsOutput(raw) {

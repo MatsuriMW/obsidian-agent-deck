@@ -1,13 +1,13 @@
 // Shared Dreaming memory entry parsing and path validation.
 import { memoryPaths } from "./data-paths.js";
-import { vaultEntry } from "./host-bridge.js";
+import { vaultEntry } from "./host/host-bridge.js";
 import { t } from "./i18n.js";
 import { evidenceBlocks } from "./dream-evidence.js";
 import { loadProjectDomain, matchGlossary, reviseGlossary } from "./context-core/project-glossary.js";
 import { parseFrontmatter } from "./context-core/note-hygiene.js";
 import { normalizeLinkName } from "./memory-graph.js";
 import { MEMORY_KINDS, memoryBase, memoryIdOf, parseSourceLine } from "./memory-store.js";
-import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, terms } from "./memory-query-core.js";
+import { effectiveMemoryDate, isPathExcluded, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryDomainKey, normalizeProjectKey, terms } from "./core/memory-query-core.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export { MEMORY_KINDS as MEMORY_LABELS, memoryIdOf as memoryId };

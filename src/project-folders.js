@@ -6,16 +6,16 @@
 
 import fs from "fs";
 import path from "path";
-import { extractWikilinkRefs } from "./outline.js";
-import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./platform.js";
+import { extractWikilinkRefs } from "./core/outline.js";
+import { isPathInsideDir, isTempPath, normalizeProjectFolder, pathKey, sameFolder, stripWinLongPrefix } from "./infra/platform.js";
 import {
   canPickNativeFile as hostCanPickNativeFile,
   canPickNativeFolder as hostCanPickNativeFolder,
   pickNativeFile as hostPickNativeFile,
   pickNativeFolder as hostPickNativeFolder,
-} from "./host-bridge.js";
-import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./session-paths.js";
-import { isPathExcluded, normalizeProjectKey } from "./memory-query-core.js";
+} from "./host/host-bridge.js";
+import { extractWorktreeRepoHint, isScratchCwd, normalizeProjectRoot, sessionProjectIdentity } from "./host/session-paths.js";
+import { isPathExcluded, normalizeProjectKey } from "./core/memory-query-core.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { formatHostProjectLabel } from "./remote-ssh-config.js";
 

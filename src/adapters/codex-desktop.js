@@ -4,12 +4,12 @@ import path from "path";
 import { createHash } from "crypto";
 import { createInterface } from "readline";
 import { t } from "../i18n.js";
-import { isScratchCwd } from "../session-paths.js";
+import { isScratchCwd } from "../host/session-paths.js";
 import { projectNameForFolder, sameFolder } from "../project-folders.js";
 import { sandboxFor } from "../constants.js";
 import { redactSecrets, spawnCli, killChildProcess } from "../security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs } from "../cli-env.js";
-import { osLocalAppDataDir, stripWinLongPrefix } from "../platform.js";
+import { osLocalAppDataDir, stripWinLongPrefix } from "../infra/platform.js";
 
 const taskHash = (text) => createHash("sha1").update(String(text)).digest("hex");
 

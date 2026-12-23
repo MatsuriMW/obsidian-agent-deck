@@ -1,8 +1,8 @@
 // AI record pin, copy, delete, link-open, 4-view switcher, export menu, and row context menu helpers.
 import { Menu } from "obsidian";
 import { AGENT_ORDER } from "./constants.js";
-import { openExternal, openLocalPath, writeClipboard } from "./host-bridge.js";
-import { detectEol, normalizeEol } from "./platform.js";
+import { openExternal, openLocalPath, writeClipboard } from "./host/host-bridge.js";
+import { detectEol, normalizeEol } from "./infra/platform.js";
 import { setLucide } from "./ui/icons.js";
 import { blockSessionMap } from "./ai-records.js";
 import { parentTimelineLine as findParentTimelineLine, recordCopyText, recordDeleteRange } from "./ui/record-views/record-menu.js";

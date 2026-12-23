@@ -14,7 +14,7 @@ import { summarizeAutoTitle, stripTaskKeyword } from "./journal.js";
 import { resolveSecret, redactSecrets, spawnCli, killChildProcess } from "./security.js";
 import { cleanEnv, expandedPathEntries, findInPathDirs, normalizeEnvPath, readPathEnv } from "./cli-env.js";
 import { captureCliProcess, fetchAgyCliModels } from "./agent-binaries.js";
-import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./platform.js";
+import { expandPath, homeDir as home, osLocalAppDataDir, rmTempDirSync, stripBom } from "./infra/platform.js";
 
 const rmTempDir = (dir) => rmTempDirSync(dir);
 

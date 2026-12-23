@@ -1,5 +1,5 @@
 // Vault-relative paths only. Host IO, settings mutation and migration live outside this module.
-import { normalizeDataDir, normalizeSafeVaultPath, normalizeVaultPath } from "./platform.js";
+import { normalizeDataDir, normalizeSafeVaultPath, normalizeVaultPath } from "./infra/platform.js";
 
 const directories = {
   memoryDir: "记忆", sharedDir: "共享记忆", draftsDir: "派发", handoffDir: "交接",

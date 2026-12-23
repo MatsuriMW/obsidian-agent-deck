@@ -16,7 +16,7 @@ import { mentionOptions, mentionTrigger } from "./task-mentions.js";
 import { hasAgentCapability, getAgentCapability, canContinueInApp, canAgentReadLocalFiles } from "./agent-registry.js";
 import { runHandoffDispatch } from "./teleagent-dispatch.js";
 import { dispatchTeleagentLinux } from "./teleagent-dispatch-linux.js";
-import { openExternal, openExternalAsync } from "./host-bridge.js";
+import { openExternal, openExternalAsync } from "./host/host-bridge.js";
 import {
   ancestorLines, withContext, freshTaskText, stripInternalIdentifiers,
   buildDelegationPayload, buildPromptFromContext, createDelegationRunner, HarnessPipeline,

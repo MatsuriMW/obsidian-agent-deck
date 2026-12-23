@@ -29,8 +29,8 @@ import { ProjectMetaModal } from "../project-board/project-meta-modal.js";
 import { openCreateProjectModal } from "../project-board/project-create-modal.js";
 import { countProjectRefs, resolveEffectiveProjectMeta } from "../../project-rules.js";
 import { fillProjectFolderCard } from "./view-cards.js";
-import { patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
-import { vaultEntry } from "../../host-bridge.js";
+import { patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
+import { vaultEntry } from "../../host/host-bridge.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { mutateSidebarProjects, openAddProjectFolder } from "../modals/project-folder-modal.js";
 

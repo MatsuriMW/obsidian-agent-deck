@@ -16,7 +16,7 @@ import {
   parseYamlListValue,
   unYamlStr,
   width,
-} from "../outline.js";
+} from "../core/outline.js";
 
 /** Normalize a Vault-relative POSIX path without leading or trailing slashes. */
 export function normalizeRelPath(p) {

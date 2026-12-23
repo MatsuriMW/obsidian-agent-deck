@@ -1,6 +1,6 @@
 // DeepSeek Harness (DSH) JSONL/Zstd session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import {
   applyClientTitle,
   finishRound,

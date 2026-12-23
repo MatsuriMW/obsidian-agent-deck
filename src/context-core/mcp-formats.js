@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { writeAtomicSync } from "../platform.js";
+import { writeAtomicSync } from "../infra/platform.js";
 
 export const MCP_SERVER_NAME = "agent-deck-memory";
 export const DSH_RECALL_HOOK_ID = "agent-deck-memory-hook";

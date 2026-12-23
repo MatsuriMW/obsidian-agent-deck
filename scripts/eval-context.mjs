@@ -16,7 +16,7 @@ import {
   scoreMemoryEntry,
   deriveTrustLevel,
   rawTerms,
-} from "../src/memory-query-core.js";
+} from "../src/core/memory-query-core.js";
 import { parseMemoryFile, matchVerbatimQuote } from "../src/memory-store.js";
 import { buildConceptAliasMap, expandExtendsMemories, expandGraphMemories } from "../src/memory-graph.js";
 import { inDateRange, searchMemories } from "../src/context-core/memory-ops.js";

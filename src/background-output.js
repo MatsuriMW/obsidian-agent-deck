@@ -3,9 +3,9 @@ import { createHash } from "crypto";
 import { ensureVaultFolder, serializeNote, updateNote } from "./note-updates.js";
 import { CONFIRM_FIRST, DIRECT_EXECUTE } from "./constants.js";
 import * as J from "./journal.js";
-import { cleanUserPrompt } from "./prompt-text.js";
+import { cleanUserPrompt } from "./core/prompt-text.js";
 import { t } from "./i18n.js";
-import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 const BACKGROUND_INLINE_LIMIT = 500;

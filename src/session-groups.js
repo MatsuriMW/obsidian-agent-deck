@@ -2,8 +2,8 @@
 
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 import { t } from "./i18n.js";
-import { isTempPath, normalizeProjectFolder, pathKey } from "./platform.js";
-import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./session-paths.js";
+import { isTempPath, normalizeProjectFolder, pathKey } from "./infra/platform.js";
+import { sessionProjectIdentity, sessionProjectName, normalizeProjectRoot, disambiguateProjectLabels } from "./host/session-paths.js";
 import { canonicalSidebarProjectKey, readSidebarProjectDetail, sessionProjectResolver, sidebarProjectKey, sidebarProjectKeyVariants } from "./project-folders.js";
 import { activeJob } from "./workflow.js";
 

@@ -923,7 +923,7 @@ test("Windows drag modifier uses Ctrl (ctrlKey) on simulated win32 instead of re
     define: { "process.platform": '"win32"' },
     extraStubs: {
       "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
-      "src/lattice.js": "export function lattice(){};",
+      "src/core/lattice.js": "export function lattice(){};",
     },
   });
   const root = makeDomElement("div");

@@ -3,8 +3,8 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, normalizeFsPath, normPath, osUserDataDir, pathBase, pathKey, toEpochMs } from "./platform.js";
-import { isPlaceholderClientTitle } from "./session-title-core.js";
+import { expandHome, normalizeFsPath, normPath, osUserDataDir, pathBase, pathKey, toEpochMs } from "../infra/platform.js";
+import { isPlaceholderClientTitle } from "../core/session-title-core.js";
 
 const home = () => os.homedir();
 const norm = (p) => expandHome(p, home());

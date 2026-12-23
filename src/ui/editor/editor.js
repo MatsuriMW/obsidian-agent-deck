@@ -15,14 +15,14 @@ import { Decoration, ViewPlugin, EditorView } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import { refreshEffect, dispatchRefresh } from "./editor-refresh.js";
 import * as J from "../../journal.js";
-import { hasCrossDayRefMarker } from "../../outline.js";
+import { hasCrossDayRefMarker } from "../../core/outline.js";
 import { aiRecordDisplayExtension } from "../record-views/record-display.js";
 import { matchRobotMark } from "../record-views/record-icons.js";
 import { taskBoardExtension } from "../fractal-board/fractal-board.js";
 import { activeJob, agentDropMeta } from "../../workflow.js";
 import { ANSWER_RE, QUESTION_RE, latestWrittenAnswer, openQuestionAtLine } from "../../thread-replies.js";
 import { owningSessionTask } from "../../delegation-payload.js";
-import { isPrimaryMod } from "../../host-bridge.js";
+import { isPrimaryMod } from "../../host/host-bridge.js";
 import { RESULT_LINE_RE, SUB_LINE_RE } from "../../external-state.js";
 import {
   SESSION_MIME,

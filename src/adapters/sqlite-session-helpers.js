@@ -1,9 +1,9 @@
 // Shared read-only SQLite query, discovery & record helpers for desktop session adapters.
 import fs from "node:fs";
 import path from "node:path";
-import { safeDecodeUri } from "../outline.js";
-import { pathKey, toEpochMs } from "../platform.js";
-import { querySqliteRowsStrict, toSqliteUriPath } from "../sqlite.js";
+import { safeDecodeUri } from "../core/outline.js";
+import { pathKey, toEpochMs } from "../infra/platform.js";
+import { querySqliteRowsStrict, toSqliteUriPath } from "../infra/sqlite.js";
 
 const fsp = fs.promises;
 

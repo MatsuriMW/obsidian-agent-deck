@@ -6,8 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
 import { ESLint } from "eslint";
-import * as P from "../src/platform.js";
-import * as SP from "../src/session-paths.js";
+import * as P from "../src/infra/platform.js";
+import * as SP from "../src/host/session-paths.js";
 import * as PF from "../src/project-folders.js";
 import * as SG from "../src/session-groups.js";
 import { isDemoFile } from "../src/data-paths.js";
@@ -16,7 +16,7 @@ import { publishSharedMemory } from "../src/context-core/shared-memory.js";
 import { serializeMemoryFile } from "../src/memory-store.js";
 import { MOBILE_CLOSURE_BANNER, createMobileNodeBridgePlugin } from "../scripts/esbuild-mobile-shims.mjs";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
-import { parseFrontmatterBlock } from "../src/outline.js";
+import { parseFrontmatterBlock } from "../src/core/outline.js";
 import { TypedEventBus } from "../src/kernel/event-bus.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -451,7 +451,7 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
   const built = await esbuild.build({
     stdin: {
       contents: `
-        export * as P from "./src/platform.js";
+        export * as P from "./src/infra/platform.js";
         export * as PF from "./src/project-folders.js";
         export { isPathContainedIn } from "./src/context-core/config.js";
       `,

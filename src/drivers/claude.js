@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome, osLocalAppDataDir, osUserDataDir } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir } from "../infra/platform.js";
 import { ingestClaudeLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {

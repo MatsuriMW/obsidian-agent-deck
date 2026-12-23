@@ -35,7 +35,7 @@ import { ingestClaudeLine } from "../src/agent-ingestors.js";
 import { linkLine, parseLink } from "../src/journal-core.js";
 import { conversationMessages, readConversation } from "../src/conversation.js";
 import { applyHarnessDetection } from "../src/harness-detect.js";
-import { resolveSqliteBinary } from "../src/sqlite.js";
+import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { rmDirSafe } from "./helpers/mock-cli.mjs";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 
@@ -697,7 +697,7 @@ test("custom tracking bugfixes: glyph, openSession, canOpenClient, force rescan,
       export { openSession } from "./src/note-sessions.js";
       export { canOpenClient } from "./src/workflow.js";
       export { buildMenuBarState } from "./src/menubar-state.js";
-      export { scanNow } from "./src/scan-coordinator.js";
+      export { scanNow } from "./src/host/scan-coordinator.js";
       export { closeCustomTrackingWatchers } from "./src/agent-watchers.js";
       export { AgentUsage } from "./src/readers.js";
       export { normalizeCustomTrackingEntry, syncCustomTrackingRegistry } from "./src/custom-tracking.js";

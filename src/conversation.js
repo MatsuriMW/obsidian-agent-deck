@@ -11,10 +11,10 @@ import * as J from "./journal.js";
 import { decompress } from "fzstd";
 import { createHash } from "crypto";
 import { t } from "./i18n.js";
-import { cleanUserPrompt } from "./prompt-text.js";
-import { normalizeEol, sanitizeFilename } from "./platform.js";
+import { cleanUserPrompt } from "./core/prompt-text.js";
+import { normalizeEol, sanitizeFilename } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 
 export function conversationMessages(agent, source, transcriptText = "", sid = "") {
   const convFromSource = getDriver(agent)?.conversation?.fromSource;

@@ -1,6 +1,6 @@
 // Staged `todo4AI` queue refresh, quick capture, batch dispatch, and ambient toggle controller.
 
-import { vaultIgnoresCase } from "./host-bridge.js";
+import { vaultIgnoresCase } from "./host/host-bridge.js";
 import { isDraftPath } from "./data-paths.js";
 import { AGENT_ORDER, dayKeyToday, journalPath } from "./constants.js";
 import { blockAt, paragraphBlock, findLink } from "./delegation-payload.js";
