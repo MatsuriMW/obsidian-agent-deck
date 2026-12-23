@@ -13,6 +13,9 @@
 ├── manifest.json / versions.json  # 清单与版本映射
 ├── main.js / styles.css           # 构建产物（严禁直改）
 ├── src/
+│   ├── core/                      # L0 纯计算与协议叶子模块（无外部依赖）
+│   ├── infra/                     # L0 跨平台路径、安全与文件原语（无内部依赖）
+│   ├── host/                      # 宿主路径发现与桥接适配器
 │   ├── adapters/                  # 客户端会话解析与事件适配器
 │   ├── drivers/                   # 22 家内置 Agent 驱动与 Hook 表
 │   ├── kernel/                    # TypedEventBus 与 5 Bounded Contexts
