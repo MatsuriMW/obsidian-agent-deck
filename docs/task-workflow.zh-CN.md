@@ -33,9 +33,13 @@
 - **手动工作日志**。「更多 → 工作日志」可切换「日志 / 周报 / 月报」并选择 Agent 与日期/月份，按当前日记命名格式保存独立短文报告到 `Agent Deck/工作日志/`，保留 `## 手写补充` 小节。见 [日记与 Markdown 契约](specs/data-and-markdown-contracts.md)。
 
 - **统一分层底座与垂直驱动调度**：语法/块号/溯源/分区原语、跨端路径/引号/原子写及配置迁移收口于 L0 `src/outline.js`、`src/platform.js`、`src/settings-migrations.js`；Agent 能力与 `cancelOnUnload` 走 `src/agent-registry.js`，跨天锚点与归档判定走 `src/journal-session-state.js`；SQLite、流式根、6 家 `driver.sessionBatch` 与 IDE Hook 均由 `src/drivers/index.js` 调度，边界见 [架构与边界规范](specs/architecture-and-boundaries.md)。
-- **UI/CSS 分层收口与属性证明**：UI 分为 `src/ui/` 4 共享原语（`ui-shared`）+ 13 界面子目录（`UI_SUBLAYER_ALLOW` DAG），样式分为 `src/styles/` `base/` + `views/` 1:1 表面隔离（`sidebar*.css` / `review-view.js` 语义对齐），并由 `test/lint-properties-and-proofs.test.mjs`（[`lint-formal-proofs.md`](specs/lint-formal-proofs.md)）与 `test/path-layer-properties.test.mjs`（[`path-layer-formal-proofs.md`](specs/path-layer-formal-proofs.md)）提供形式化证明与属性测试（全量 `165` 套）。
+- **UI/CSS 分层收口与属性证明**：UI 分为 `src/ui/` 4 共享原语（`ui-shared`）+ 13 界面子目录（`UI_SUBLAYER_ALLOW` DAG），样式分为 `src/styles/` `base/` + `views/` 1:1 表面隔离（`sidebar*.css` / `review-view.js` 语义对齐），并由 `test/lint-properties-and-proofs.test.mjs`（[`lint-formal-proofs.md`](specs/lint-formal-proofs.md)）、`test/path-layer-properties.test.mjs`（[`path-layer-formal-proofs.md`](specs/path-layer-formal-proofs.md)）、`test/fast-check-properties.test.mjs`、TLA+ 模型（`npm run verify:models`）与核心 `checkJs` 提供多层验证（合并后 `87` 套）。
 
 ## 近期交付基线
+
+### 1.27.6 · 七层工程门禁、TLA+ 模型验证、核心 checkJs 与测试套件精简（2026-12-24）
+
+- 完成七层 Shift-Left 验证体系加固（PR #36）：引入 `devDependency` `typescript`（`allowJs` + `checkJs` + `noEmit`，零 `.ts` / 零 `@ts-ignore`）覆盖核心状态机与 `context-core/**` 并清理不可达 `shared` 分支与冗余参数；新增 `NoteUpdateProtocol.tla` / `DataDirectoryMigration.tla`（本地 BFS + CI 真 `tlc2.TLC` v1.8.0 + `gitleaks`）、`fast-check` 属性测试与 `docs/feature-map.json`；单测由 165 套 / 20 批精简整合为 87 套 / 7 批并修复 `history-scope` 时序抖动与 Windows 环境隔离。已通过 `ubuntu-latest` 真 TLC、`windows-latest` CI 与本机 macOS 全量门禁。
 
 ### 1.27.5 · 流式模型调用与 AbortSignal 取消支持（2026-12-22）
 
@@ -44,10 +48,6 @@
 ### 1.27.4 · Git Worktree 自动归属与项目看板全面增强（2026-12-21）
 
 - 支持通用及 Cursor / Grok Build / Codex Git Worktree 自动归并至主仓库项目（排除子模块、支持已删除工作树唯一回退），并落地项目任务看板新建项目弹窗、项目级布局保存（`ui.projectBoard` v3）、单卡下钻默认折叠子卡、「刷新状态」按钮、移除右键菜单任务名标题与索引/看板/卡片多级缓存；同时补齐 `recentSessions` 启动期空值守卫与 `buildSpiralProjectSnapshot` 的 `journalLinks` 导出。已通过 macOS 全量门禁（165 套 / 1274 项测试）、macOS Obsidian `demo-vault` 端到端实测与主库热重载只读检查；Windows 桌面实机 GUI、Outline Journal 宿主与物理移动端待测。
-
-### 1.27.3 · 路径层形式化证明、P1–P8 属性测试与 CE-1–CE-11 修复（2026-12-21）
-
-- 新增 `test/path-layer-properties.test.mjs` 与 `docs/specs/path-layer-formal-proofs.md`，修复形式化验证与 PBT 发现的 11 个真实反例（软链接父目录规范化、41 跳/循环 Fail-Closed、前导斜杠/尾空格幂等、`pathKey`/`resolveVaultRoot`/`isPathContainedIn` UNC 与命名空间互斥、移动端 `relative`、多别名清理、`sameFolder` 未建叶目录、`inferWorkspaceRoot` `..`）。已通过双平台 CI（165 套全绿）与 macOS Obsidian 实机重载检查；Windows GUI、Outline Journal 与物理移动端待测。
 
 ## 当前未测空白（待后续实机验证）
 

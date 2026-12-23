@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.27.6
+
+- **七层 Shift-Left 工程验证体系加固（#36）**。
+  - **核心模块静态类型检查（`checkJs`）与清理**：引入 `devDependency` `typescript`（`allowJs` + `checkJs` + `noEmit`，零 `.ts`、零构建产物变更、零 `@ts-ignore`），覆盖纯 Node 核心、`context-core/**` 与 `note-updates` / `data-directory` / `dream` / `delegation` / `memory-store` / `memory-graph` / `workflow` / `staged-queue` 等高风险状态机，顺带清理 `src/context-core/memory-ops.js` 不可达 `shared` 分支与 `src/dream-store.js` 冗余参数。
+  - **TLA+ 形式化模型与 `fast-check` 属性测试**：新增 `formal/tla/NoteUpdateProtocol.tla` 与 `DataDirectoryMigration.tla`，配套零依赖本地 BFS 模型检查器（`npm run verify:models`）与 CI 真 `tlc2.TLC` v1.8.0 + `gitleaks` 门禁；新增 `test/fast-check-properties.test.mjs`、`docs/feature-map.json`、`nightly-fuzz.yml` 及 `.coderabbit.yaml` 增量审查配置。
+  - **测试套件整合与稳定性加固**：将 165 套 / 20 批单测按领域合并精简为 87 套 / 7 批（保持 Windows 环境变量隔离并修复 `history-scope` 并发时序抖动），双端门禁（`ubuntu-latest` 真 TLC + `windows-latest` + 本机 macOS）全绿。
+
 ## 1.27.5
 
 - **`runJournalModel` 与 `Dreaming` 原生流式输出与 `AbortSignal` 取消支持（#34）**。
