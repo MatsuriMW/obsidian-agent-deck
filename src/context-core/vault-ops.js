@@ -109,6 +109,11 @@ function lineMentionsTarget(line, expectedTargets) {
   return false;
 }
 
+/**
+ * @param {any} vault
+ * @param {any[]} [backlinks]
+ * @param {{ limit?: number, maxCharsPerBlock?: number, readOverride?: any, targetNames?: any, dataDir?: string }} [opts]
+ */
 function extractBacklinkBlocks(vault, backlinks = [], { limit = 3, maxCharsPerBlock = 200, readOverride = null, targetNames = null, dataDir } = {}) {
   const candidates = backlinks.filter((b) => !b.standaloneNoChild);
   const sorted = [...candidates].sort((a, b) => {
@@ -432,11 +437,16 @@ export function formatVaultFind(res) {
   return withBudget(blocks) + tail;
 }
 
+/**
+ * @param {any} vault
+ * @param {string} ref
+ * @param {{ readOverride?: any, indexOpts?: Record<string, any> }} [opts]
+ */
 export function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} } = {}) {
   const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
   if (!note.ok) return note.error;
   const { idx, resolved, relPath, meta, raw } = note;
-  const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
+  const mcpCfg = mcpSettingsOf(vault, { configDir: /** @type {any} */ (indexOpts)?.configDir || "" });
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
@@ -521,9 +531,10 @@ export function vaultRead(vault, ref, {
   includeAiLogs = undefined,
   includeHandoff = false,
   readOverride = null,
+  /** @type {Record<string, any>} */
   indexOpts = {},
 } = {}) {
-  const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
+  const mcpCfg = mcpSettingsOf(vault, { configDir: /** @type {any} */ (indexOpts)?.configDir || "" });
   const effectiveIncludeAiLogs = typeof includeAiLogs === "boolean" ? includeAiLogs : !mcpCfg.excludeAiLogs;
   const wantHandoff = Boolean(includeHandoff);
   const note = resolveReadableNote(vault, ref, { readOverride, indexOpts, allowHandoffGenerated: wantHandoff });
@@ -798,7 +809,7 @@ export function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
   // 4. Related Dream memories
   const memories = [];
   try {
-    const { entries } = loadMemories(vault, { configDir: indexOpts.configDir || "" });
+    const { entries } = loadMemories(vault, { configDir: /** @type {any} */ (indexOpts).configDir || "" });
     const wantLow = meta.name.toLowerCase();
     const aliasLows = new Set((meta.aliases || []).map((a) => a.toLowerCase()));
     for (const m of activeMemories(entries)) {

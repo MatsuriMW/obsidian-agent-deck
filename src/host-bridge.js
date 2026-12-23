@@ -8,7 +8,7 @@ import { toFileUrl, toWinNativePath } from "./platform.js";
  * Safely resolve Electron renderer/main module when running inside Obsidian or an Electron host.
  */
 export function getElectronModule() {
-  if (process.platform === "mobile" || (typeof window !== "undefined" && window.app?.isMobile)) return null;
+  if (/** @type {string} */ (process.platform) === "mobile" || (typeof window !== "undefined" && /** @type {any} */ (window).app?.isMobile)) return null;
   try {
     const req = typeof window !== "undefined" && typeof window.require === "function" ? window.require : (typeof require === "function" ? require : null);
     return req?.("electron") || null;
@@ -155,7 +155,7 @@ function dispatchOsOpen(target, platform, execFileFn, cb) {
   return execFileFn("xdg-open", [target], cb);
 }
 
-const isMobileRuntime = (platform) => platform === "mobile" || (typeof window !== "undefined" && Boolean(window.app?.isMobile));
+const isMobileRuntime = (platform) => platform === "mobile" || (typeof window !== "undefined" && Boolean(/** @type {any} */ (window).app?.isMobile));
 
 function openMobileUrl(target) {
   if (!/^https?:\/\//i.test(target) || typeof window === "undefined" || typeof window.open !== "function") return false;

@@ -1,9 +1,13 @@
-import test from "node:test";
-import path from "node:path";
-import assert from 'node:assert/strict';
-import { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } from '../src/organize-journal.js';
-import { taskLineAt } from '../src/journal.js';
-import { sameFolder } from '../src/platform.js';
+// Consolidated test suite: organize-journal.test.mjs
+
+// --- merged from organize-journal.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: path } = await import('node:path');
+const { default: assert } = await import('node:assert/strict');
+const { planJournal, renderJournal, DONE_HEADING, ACTIVE_HEADING, orderMorningSleep } = await import('../src/organize-journal.js');
+const { taskLineAt } = await import('../src/journal.js');
+const { sameFolder } = await import('../src/platform.js');
 
 test("organize journal", async () => {
 const sid = '11111111-2222-3333-4444-555555555555';
@@ -530,3 +534,524 @@ test("日记按根目录区分同名项目，保留远端主机身份", async ()
   assert.match(out, /^### shared \(two\) /m);
   assert.match(out, /^### server:shared /m);
 });
+
+}
+
+// --- merged from journal-organizer.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { planJournal, renderJournal } = await import('../src/organize-journal.js');
+const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
+
+test("journal organizer", async () => {
+class Element {
+  constructor(options = {}) { this.text = options.text; this.children = []; }
+  createEl(tag, options) { const el = new Element(options); el.tag = tag; this.children.push(el); return el; }
+  createDiv(options) { return this.createEl('div', options); }
+  all() { return [this, ...this.children.flatMap(el => el.all())]; }
+}
+const notices = [];
+class Notice { constructor(fragment) { this.fragment = fragment; notices.push(this); } hide() { this.hidden = true; } }
+let day = '2026-11-14';
+const { JournalOrganizer, unorganizedRecordKeys } = await loadPluginBundle(
+  "export { JournalOrganizer, unorganizedRecordKeys } from './src/journal-organizer.js';",
+);
+const orgOpts = {
+  today: () => day,
+  NoticeClass: Notice,
+  scheduleTimeout: () => 1,
+  createFragment: () => new Element(),
+};
+const records = n => Array.from({ length: n }, (_, i) => `- DOING Task ${i} ^ad-${i}\n  - ❓ 第1轮：问题\n  - 💬 第1轮：结论`).join('\n') + '\n';
+assert.equal(unorganizedRecordKeys(planJournal(records(4))).length, 4);
+assert.equal(unorganizedRecordKeys(planJournal(renderJournal(planJournal(records(4))))).length, 0, 'organized records do not count toward the next prompt');
+assert.equal(unorganizedRecordKeys(planJournal('- DONE 一\n- DONE 二\n- DONE 三\n- DONE 四\n')).length, 0, 'manual tasks alone never count');
+assert.equal(unorganizedRecordKeys(planJournal(records(1) + '  - ❓ 第2轮：问题\n  - 💬 第2轮：结论\n')).length, 1, 'a task and all child records count as one');
+const custom = renderJournal(planJournal(records(4), { layout: { order: ['notes', 'active', 'done'], titles: { notes: 'Notes', active: 'Working', done: 'Delivered' } } }));
+assert.equal(unorganizedRecordKeys(planJournal(custom)).length, 0, 'custom template sections count as organized');
+assert.equal(unorganizedRecordKeys(planJournal('- [[开发日志]]\n\t- TOREVIEW 🤖 A ^ad-a\n\t- PAUSED 🤖 B ^ad-b\n\t- DOING 🤖 C ^ad-c\n\t- DONE 🤖 D ^ad-d\n')).length, 0, 'AI records manually grouped under a non-AI parent do not trigger organize nag');
+let current = { path: '日记/2026_11_14.md' }, text = records(3), saves = 0, cleanup;
+const writes = [], events = {};
+const view = { get file() { return current; }, editor: { cm: { composing: false } } };
+const p = {
+  settings: { journalOrganizePrompt: { day: '', count: 0, notes: {} } },
+  app: { workspace: { on(name, fn) { events[name] = fn; return {}; }, getActiveViewOfType: () => view, getActiveFile: () => current }, vault: { on(name, fn) { events[name] = fn; return {}; } } },
+  registerEvent() {},
+  register(fn) { cleanup = fn; },
+  journalTarget: () => current,
+  readNote: async () => text,
+  journalPlan: async (_, body) => planJournal(body),
+  saveSettings: async () => saves++,
+  organizeJournal: async file => writes.push(file.path),
+  notice(message) { throw new Error(message); },
+};
+const organizer = new JournalOrganizer(p, orgOpts);
+assert.ok(events['file-open'] && events['editor-change'] && events.modify);
+await organizer.check(); assert.equal(notices.length, 0, 'first prompt waits for 4 scattered tasks');
+text = records(4); await organizer.check(); assert.equal(notices.length, 1); assert.equal(writes.length, 0, 'detection never modifies the journal');
+await notices[0].fragment.all().find(el => el.text === '稍后').onclick(); assert.ok(notices[0].hidden);
+text = records(4) + '  - 💬 第2轮：新增回复\n'; await organizer.check(); assert.equal(notices.length, 1, 'new replies in an existing task do not count as new tasks');
+text = records(7); await organizer.check(); assert.equal(notices.length, 1, '3 additional tasks are not enough');
+text = records(8); await organizer.check(); assert.equal(notices.length, 2, '4 additional tasks trigger the second prompt');
+text = records(12); await organizer.check(); assert.equal(notices.length, 2, 'daily limit is 2');
+const restarted = new JournalOrganizer(p, orgOpts); await restarted.check(); assert.equal(notices.length, 2, 'limits survive reload');
+current = { path: '日记/2026_11_13.md' }; text = records(4); await organizer.check(); assert.equal(notices.length, 2, 'daily limit applies across all journal files');
+day = '2026-11-15'; await organizer.check(); assert.equal(notices.length, 3, 'daily prompt allowance resets');
+current = { path: '日记/2026_11_14.md' }; text = records(12); await organizer.check(); assert.equal(notices.length, 4, 'pending task counts carry across midnight');
+current = { path: '日记/2026_11_16.md' }; text = records(3); day = '2026-11-16'; await organizer.check(); assert.equal(notices.length, 4);
+day = '2026-11-17'; await organizer.check(); assert.equal(notices.length, 4, 'midnight does not discard or round up a partial threshold');
+text = records(4); p.settings.organizeJournalSuggest = false; await organizer.check(); assert.equal(notices.length, 4, 'prompt can be disabled');
+p.settings.organizeJournalSuggest = true; view.editor.cm.composing = true; await organizer.check(); assert.equal(notices.length, 4, 'IME composition is not interrupted'); view.editor.cm.composing = false;
+await organizer.check(); assert.equal(notices.length, 5);
+const target = current.path; current = { path: '其他笔记.md' };
+await notices.at(-1).fragment.all().find(el => el.text === '整理日志').onclick(); assert.deepEqual(writes, [target], 'confirmation organizes the captured journal after a tab switch');
+cleanup(); assert.ok(notices.at(-1).hidden); assert.ok(saves >= 5);
+console.log('PASS organization nudges: 4 first / 4 new, global daily cap 2, cross-day progress, task identity, organized/custom sections, persistence and explicit confirmation');
+});
+
+}
+
+// --- merged from bounded-journal.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { planJournal, renderJournal } = await import('../src/organize-journal.js');
+const { builtinJournalLayout, readJournalLayout } = await import('../src/journal-layout.js');
+
+test("bounded journal", async () => {
+const options = { layout: builtinJournalLayout('zh') };
+const organize = text => renderJournal(planJournal(text, options));
+const above = '\n---\ndate: 2026-11-15\n---\n\n个人笔记  \n\n\n- DONE 区外完成 ^ad-outside\n';
+const below = '\n\n私人记录  \n- TODO 区外待办\n\n## 已完成\n- DONE 同名标题下也不动 ^ad-outside2\n\n\n';
+const body = '---\n## 正在做\n- TODO 待处理 ^ad-todo\n- DOING 正在执行 ^ad-active\n  - 手写子项\n- DONE 已经做完 ^ad-finished\n\n---\n## 还要做\n- TODO 手写待办\n- DOING 手写执行中\n\n---\n## 已完成\n- DONE 原有完成\n\n---';
+const first = organize(above + body + below);
+assert.deepEqual(readJournalLayout(first).layout.order, ['active', 'todo', 'done']);
+assert.ok(first.startsWith(above), 'leading whitespace and outside AI records stay byte for byte');
+assert.ok(first.endsWith(below), 'trailing whitespace and same-name headings outside stay byte for byte');
+const parsed = readJournalLayout(first);
+assert.ok(parsed.sections.active.text.includes('正在执行') && !parsed.sections.active.text.includes('手写执行中'), 'only AI entries move between sections');
+assert.ok(parsed.sections.todo.text.includes('待处理') && parsed.sections.todo.text.includes('手写待办') && parsed.sections.todo.text.includes('手写执行中'), 'manual entries stay in their own section untouched');
+assert.ok(!parsed.sections.active.text.includes('待处理'));
+assert.ok(parsed.sections.done.text.includes('已经做完') && parsed.sections.done.text.includes('原有完成'));
+assert.equal((first.slice(above.length, -below.length).match(/^---$/gm) || []).length, 4);
+assert.ok(first.includes('<!-- agent-deck:layout:start -->\n\n---') && !first.includes('<!-- agent-deck:layout:start -->\n---'), 'opening marker is separated from --- so Markdown does not parse it as a Setext heading');
+assert.equal(organize(first), first, 'repeated organization is a no-op');
+assert.ok(first.includes('  - 手写子项'), 'whole task blocks remain intact');
+
+for (const text of ['', '- DONE 未划分的任务 ^ad-keep\n\n个人笔记\n', '---\nk: v\n---\n\n## 进行中\n- DOING 没有结束边界 ^ad-keep\n', '```md\n' + body + '\n```\n']) {
+  const result = organize(text);
+  assert.ok(result.startsWith(text), 'no bounded region: existing text remains untouched');
+  const region = readJournalLayout(result);
+  assert.ok(Object.values(region.sections).every(section => !section.text.trim()), 'only empty sections are created');
+  assert.equal(organize(result), result);
+}
+const legacy = above + '---\n## 已完成\n- DONE 旧完成 ^ad-old\n\n---\n## 进行中\n### TODO\n- TODO 旧待办 ^ad-pending\n\n---' + below;
+const migrated = organize(legacy);
+assert.ok(migrated.startsWith(above) && migrated.endsWith(below), 'legacy bounded sections migrate without touching outside notes');
+assert.ok(readJournalLayout(migrated).sections.todo.text.includes('旧待办'));
+assert.equal(organize(migrated), migrated);
+const crlf = (above + body + below).replace(/\n/g, '\r\n');
+const out = organize(crlf);
+assert.ok(out.startsWith(above.replace(/\n/g, '\r\n')) && out.endsWith(below.replace(/\n/g, '\r\n')));
+assert.equal(/[^\r]\n/.test(out), false);
+assert.equal(organize(out), out);
+
+// 用户在「正在做」区里新建父项并把多条 AI 记录缩进合并分组后，整理日志不拆散、不降级，也不触发分散提醒
+const groupedTree = [
+  '- [[Agent Deck开发日志]]',
+  '\t- TOREVIEW 🤖 21:07-21:21 agent-deck -> 使用这个写入并派发之后 ^ad-1',
+  '\t\t- 💬 第2轮：任务：完成；结论：通过',
+  '\t- PAUSED 🤖 17:33-18:57 agent-deck -> 设计项目级工作台 ^ad-2',
+  '\t\t- 💬 第16轮：任务：总结；结论：完成',
+  '\t- DONE 🤖 06:44-07:11 agent-deck -> 重构样式表源码 ^ad-3',
+].join('\n');
+const groupedBody = [
+  '<!-- agent-deck:layout:start -->',
+  '',
+  '---',
+  '<!-- agent-deck:section:active:heading -->',
+  '## 正在做',
+  groupedTree,
+  '<!-- agent-deck:section:active:end -->',
+  '',
+  '---',
+  '<!-- agent-deck:section:todo:heading -->',
+  '## 还要做',
+  '<!-- agent-deck:section:todo:end -->',
+  '',
+  '---',
+  '<!-- agent-deck:section:done:heading -->',
+  '## 已完成',
+  '<!-- agent-deck:section:done:end -->',
+  '',
+  '---',
+  '<!-- agent-deck:layout:end -->',
+  '',
+].join('\n');
+const groupedPlan = planJournal(groupedBody, options);
+assert.equal(groupedPlan.count.total, 0, 'grouped records under a manual parent are not extracted');
+assert.equal(organize(groupedBody), groupedBody, 'manually grouped AI logs inside bounded section stay byte-for-byte unchanged');
+assert.equal(readJournalLayout(organize(groupedBody)).sections.active.text, groupedTree);
+
+console.log('PASS bounded journal: active/todo/done, exact outside preservation, empty initialization, legacy migration, fences, CRLF and idempotence');
+});
+
+}
+
+// --- merged from region-frame.test.mjs ---
+{
+// The AI region is framed by two rules: everything outside them belongs to the
+// user and must survive a organize byte for byte — including blank runs that
+// look like layout, code samples, and task lines the answer would otherwise
+// hoist into the generated bands.
+
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { planJournal, renderJournal, ensureTopRule } = await import('../src/organize-journal.js');
+
+test("region frame", async () => {
+const above = [
+  '# 我的随笔',
+  '',
+  '先写两句。',
+  '',
+  '',
+  '这里留了两行空行。',
+  '',
+  '- TODO 我自己还没做的事',
+  '- DONE 我自己已经做完的事',
+  '',
+  '```md',
+  '- DONE 代码示例 ^ad-code',
+  '',
+  '',
+  '```',
+  '',
+  '### TODO 我的小标题',
+  '小标题下面的话。',
+].join('\n');
+
+const below = [
+  '## 晚上回顾',
+  '',
+  '',
+  '下面也留了两行空行。',
+  '',
+  '- TODO 明天要做的',
+  '- DONE 今天已经做掉的',
+  '',
+  '```md',
+  '## 已完成',
+  '- DONE 示例 ^ad-code2',
+  '```',
+].join('\n');
+
+const framed = [
+  above,
+  '',
+  '---',
+  '## 已完成',
+  '- DONE 旧的 ^ad-old',
+  '',
+  '---',
+  '## 进行中',
+  '### DOING',
+  '- DOING 写周报 ^ad-weekly',
+  '',
+  '---',
+  '',
+  below,
+  '',
+].join('\n');
+
+const once = renderJournal(planJournal(framed));
+
+assert.ok(once.startsWith(above), 'notes above the region stay byte for byte');
+assert.ok(once.trimEnd().endsWith(below), 'notes below the region stay byte for byte');
+assert.ok(once.includes('先写两句。\n\n\n这里留了两行空行。'), 'blank runs above are not squeezed');
+assert.ok(once.includes('## 晚上回顾\n\n\n下面也留了两行空行。'), 'blank runs below are not squeezed');
+assert.ok(once.includes('### TODO 我的小标题\n小标题下面的话。'), 'a heading above is not taken for a generated subhead');
+
+// Task lines outside the region are the user's: they stay where they are and
+// never join the generated bands.
+assert.ok(once.includes(above) && once.includes(below), 'task lines outside the region are untouched');
+assert.equal((once.match(/我自己还没做的事/g) || []).length, 1, 'a TODO above is not duplicated into a band');
+assert.equal((once.match(/今天已经做掉的/g) || []).length, 1, 'a DONE below stays below');
+assert.equal((once.match(/代码示例/g) || []).length, 1, 'a fenced example is not hoisted');
+
+// The bands themselves are still rebuilt inside the frame.
+assert.ok(once.includes('## 已完成\n- DONE 旧的'), 'the finished band is regenerated');
+assert.ok(once.includes('## 进行中\n### DOING\n- DOING 写周报 ^ad-weekly'), 'the active band is regenerated');
+
+// Three runs in a row change nothing after the first.
+const twice = renderJournal(planJournal(once));
+const thrice = renderJournal(planJournal(twice));
+assert.equal(twice, once, 'second run is a no-op');
+assert.equal(thrice, once, 'third run is a no-op');
+
+// A note with a closing rule but no opening one keeps its text too.
+const unframed = `${above}\n\n## 已完成\n- DONE 旧的 ^ad-old\n\n## 进行中\n- DOING 写周报 ^ad-weekly\n\n---\n\n${below}\n`;
+const migrated = renderJournal(planJournal(unframed));
+assert.ok(migrated.includes(above), 'migration keeps the notes above');
+assert.ok(migrated.trimEnd().endsWith(below), 'migration keeps the notes below');
+
+// Writers that do not rebuild the layout (auto logging, write-back) call
+// ensureTopRule: a missing opening rule is restored, a framed note is left alone.
+assert.equal(ensureTopRule(framed), framed, 'a framed note is not touched');
+assert.equal(ensureTopRule('## 已完成\n- DONE a\n'), '---\n## 已完成\n- DONE a\n', 'a missing rule is added');
+assert.equal(ensureTopRule('只是笔记\n'), '只是笔记\n', 'a note without a band stays as it is');
+assert.equal(
+  ensureTopRule('---\ndate: 2026-11-14\n---\n\n## 进行中\n- DOING a\n'),
+  '---\ndate: 2026-11-14\n---\n\n---\n## 进行中\n- DOING a\n',
+  'front matter does not count as the divider',
+);
+assert.equal(
+  ensureTopRule('我的笔记\n## 进行中\n- DOING a\n'),
+  '我的笔记\n\n---\n## 进行中\n- DOING a\n',
+  'a rule added right after text keeps a blank line',
+);
+// Running it twice is a no-op.
+for (const doc of [framed, '## 已完成\n- DONE a\n', '---\ndate: x\n---\n\n## 进行中\n- DOING a\n']) {
+  assert.equal(ensureTopRule(ensureTopRule(doc)), ensureTopRule(doc), 'ensureTopRule is idempotent');
+}
+
+console.log('PASS region frame: notes above and below the two rules survive organize untouched');
+});
+
+}
+
+// --- merged from journal-layout.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { planJournal, renderJournal, ensureTopRule, hasBoundedJournalFrame } = await import('../src/organize-journal.js');
+const { JOURNAL_LAYOUT_DEFAULT, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError, journalLayout, readJournalLayout, repairJournalLayout, stripJournalLayout, healJournalLayout } = await import('../src/journal-layout.js');
+const J = await import('../src/journal.js');
+
+test("journal layout", async () => {
+const source = '# 随笔\n\n保留上面的文字\n\n---\n## 已完成\n- DONE 完成任务 ^ad-done\n  - ❓ 第1轮：问题\n  - 💬 第1轮：结论\n\n---\n## 进行中\n### DOING\n- DOING 正在做 ^ad-active\n  - 手写子项\n\n---\n\n## 手写原题\n\n\n- DONE 手写完成\n```md\n## 已完成\n\n\n- DONE 示例 ^ad-code\n```\n';
+const orders = [['done','active','notes'],['active','done','notes'],['notes','done','active'],['notes','active','done'],['done','notes','active'],['active','notes','done']];
+for (const order of orders) {
+  const layout = journalLayout({order,titles:{done:'交付完成',active:'待跟进',notes:'我的笔记'}});
+  const first = renderJournal(planJournal(source,{layout}));
+  const parsed = readJournalLayout(first);
+  assert.deepEqual(parsed.layout,layout);
+  const positions=order.map(key=>first.indexOf(`## ${layout.titles[key]}`));
+  assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
+  assert.equal(renderJournal(planJournal(first)),first,'repeated custom organization is a no-op');
+  assert.equal(ensureTopRule(first),first,'writers do not add a default rule into custom layouts');
+  assert.ok(first.includes('## 手写原题\n\n\n- DONE 手写完成'),'manual headings, tasks and spacing stay intact');
+  assert.ok(first.includes('```md\n## 已完成\n\n\n- DONE 示例 ^ad-code\n```'),'code fences stay intact');
+  assert.equal((first.match(/完成任务/g)||[]).length,1);
+  assert.equal((first.match(/正在做/g)||[]).length,1);
+  assert.ok(first.startsWith('# 随笔\n\n保留上面的文字'));
+  const changed = {order:[...order].reverse(),titles:{done:'完成归档',active:'进行任务',notes:''}};
+  const second = renderJournal(planJournal(first,{layout:changed}));
+  assert.ok(!second.includes('## 交付完成')&&!second.includes('## 待跟进')&&!second.includes('## 我的笔记'),'old generated titles do not remain after changing templates');
+  assert.ok(second.includes('## 手写原题'),'a user heading is not treated as an old template title');
+  assert.equal(renderJournal(planJournal(second)),second);
+  const fallback=renderJournal(planJournal(second,{layout:null}));
+  assert.equal(fallback,source.replace(' ^ad-done',''),'restoring defaults preserves content with completed identifiers removed');
+  const skipped=renderJournal(planJournal(first),{skip:new Set([planJournal(first).done.find(entry=>entry.text.includes('完成任务')).text])});
+  assert.ok(!skipped.includes('完成任务')&&skipped.includes('正在做')&&skipped.includes('手写完成'),'archiving removes only the selected AI block');
+  const crlf=first.replace(/\n/g,'\r\n');
+  assert.equal(renderJournal(planJournal(crlf)),crlf,'CRLF custom journals stay CRLF');
+}
+const layout=structuredClone(JOURNAL_LAYOUT_DEFAULT);
+assert.throws(()=>journalLayout({...layout,order:['done','done','notes']}));
+assert.throws(()=>journalLayout({...layout,titles:{...layout.titles,done:'first\nsecond'}}));
+const custom=renderJournal(planJournal(source,{layout}));
+assert.throws(()=>planJournal(custom.replace('<!-- agent-deck:section:done:end -->','')),'broken markers never cause content to be discarded');
+assert.throws(()=>planJournal(custom.replace('<!-- agent-deck:section:done:end -->','<!-- agent-deck:section:done:end -->\n意外写在分区外的文字')),'unowned text is not silently discarded');
+assert.equal(readJournalLayout('```md\n<!-- agent-deck:layout:start -->\n```'),null,'markers inside a code fence are examples');
+const tail='\n\n# 区域外的文字\n\n\n- DONE 自己的事情\n';
+assert.ok(renderJournal(planJournal(custom+tail)).endsWith(tail.trim()+'\n'),'content after the custom region is preserved');
+const strayBetween=custom.replace('<!-- agent-deck:section:active:heading -->\n','<!-- agent-deck:section:active:heading -->\n- 测试 \n');
+const strayParsed=readJournalLayout(strayBetween);
+assert.ok(strayParsed.sections.active.text.includes('- 测试 '),'text typed between heading comment and ## heading stays in that section');
+assert.ok(readJournalLayout(renderJournal(planJournal(strayBetween))).sections.active.text.includes('- 测试 '),'organizing preserves manual items typed before the section heading in that section');
+const trimmedEnd=strayBetween.replace('<!-- agent-deck:layout:end -->','');
+assert.ok(readJournalLayout(trimmedEnd).sections.active.text.includes('- 测试 '),'missing layout:end is recovered when all three sections are intact');
+assert.ok(renderJournal(planJournal(trimmedEnd)).includes('<!-- agent-deck:layout:end -->'),'organizing restores the missing layout:end marker cleanly');
+const trimmedBoth=strayBetween.replace('<!-- agent-deck:layout:start -->','').replace('<!-- agent-deck:layout:end -->','');
+const recoveredBoth=renderJournal(planJournal(trimmedBoth));
+assert.ok(recoveredBoth.includes('<!-- agent-deck:layout:start -->')&&recoveredBoth.includes('<!-- agent-deck:layout:end -->'),'missing layout:start and layout:end are both recovered');
+assert.ok(recoveredBoth.startsWith('# 随笔\n\n保留上面的文字'),'head notes survive outer marker recovery');
+const glued=custom
+  .replace('<!-- agent-deck:section:active:heading -->\n## 正在做','  <!-- agent-deck:section:active:heading -->## 正在做  ')
+  .replace('<!-- agent-deck:section:active:end -->','- 紧贴末尾<!-- agent-deck:section:active:end -->')
+  .replace('<!-- agent-deck:layout:end -->','<!-- agent-deck:layout:end -->尾注');
+const gluedPlan=planJournal(glued);
+const gluedOut=renderJournal(gluedPlan);
+assert.ok(readJournalLayout(glued).sections.active.text.includes('- 紧贴末尾'),'text glued before :end stays inside that section');
+assert.ok(gluedOut.includes('- 紧贴末尾')&&gluedOut.includes('## 正在做')&&gluedOut.includes('尾注'),'glued heading, inline text and tail text are all separated cleanly');
+const lostHeading=renderJournal(planJournal('- DOING 跑着 ^ad-run\n',{layout:JOURNAL_LAYOUT_DEFAULT})).replace('## 正在做\n','');
+const healedHeading=renderJournal(planJournal(lostHeading));
+assert.ok(healedHeading.includes('## 正在做')&&healedHeading.includes('- DOING 跑着 ^ad-run'),'deleted ## heading inside intact markers heals without losing items');
+console.log('PASS journal templates: six orders, custom headings, template switching, defaults, idempotence, archiving, fences, CRLF and malformed marker protection');
+
+const {configuredJournalLayout,builtinJournalLayout}=await import('../src/journal-layout.js');
+const {resetLanguage}=await import('../src/i18n.js');
+const oldLanguage=process.env.AGENT_DECK_LANG;
+try {
+  process.env.AGENT_DECK_LANG='en';resetLanguage();
+  const english=renderJournal(planJournal(source,{layout:configuredJournalLayout({journalLayoutLanguage:'auto'})}));
+  assert.ok(english.includes('## Completed')&&english.includes('## In progress'),'English UI selects English built-in headings');
+  assert.ok(!english.includes('\n## 已完成\n- DONE 完成任务'),'English template does not add a Chinese generated heading');
+  assert.deepEqual(configuredJournalLayout({journalLayoutLanguage:'zh'}),builtinJournalLayout('zh'),'Chinese preset overrides English UI');
+  assert.deepEqual(configuredJournalLayout({journalLayout:{order:['active','notes','done'],titles:{active:'My work',notes:'Notes',done:'Done'}}}).titles,{active:'My work',todo:'To do',done:'Done'});
+  process.env.AGENT_DECK_LANG='zh';resetLanguage();
+  assert.deepEqual(configuredJournalLayout({journalLayoutLanguage:'auto'}),builtinJournalLayout('zh'),'Chinese UI keeps the existing Chinese layout');
+  assert.deepEqual(configuredJournalLayout({journalLayoutLanguage:'en'}),builtinJournalLayout('en'),'English preset overrides Chinese UI');
+} finally {if(oldLanguage===undefined)delete process.env.AGENT_DECK_LANG;else process.env.AGENT_DECK_LANG=oldLanguage;resetLanguage();}
+console.log('PASS built-in templates: language detection, Chinese/English overrides and custom titles');
+
+// 分区标记被删掉一半：补最少的标记救回来，正文一个字不动；补不齐返回 null。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }));
+  const broken = good.split('\n').filter((line) => !line.startsWith('<!-- agent-deck:layout:start -->')
+    && line.trim() !== '<!-- agent-deck:section:active:heading -->').join('\n');
+  assert.throws(() => readJournalLayout(broken), /分区标记不完整/);
+  const fixed = repairJournalLayout(broken);
+  assert.ok(fixed, 'repair returns text');
+  assert.doesNotThrow(() => readJournalLayout(fixed));
+  assert.equal(fixed.split('\n').length, broken.split('\n').length + 2, 'only the two missing markers are added');
+  assert.equal(repairJournalLayout('没有标记的普通笔记'), null, 'a note without markers is not repaired');
+  const missingEnd = broken.replace('<!-- agent-deck:section:done:end -->', '');
+  const endFixed = repairJournalLayout(missingEnd);
+  assert.ok(endFixed, 'a single missing :end is repairable');
+  assert.doesNotThrow(() => readJournalLayout(endFixed));
+  // 「- ---」这种被写成列表项的规则还原成单独的分割线
+  const bullet = broken.replace('## 正在做', '- ---\n## 正在做');
+  const fixedBullet = repairJournalLayout(bullet);
+  assert.ok(fixedBullet.includes('\n---\n'), fixedBullet);
+  assert.doesNotThrow(() => readJournalLayout(fixedBullet));
+}
+
+// 补不回来的那种（标记之间夹着正文）：repair 拒绝，strip 交给整理重建。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }));
+  const mangled = good.replace('<!-- agent-deck:section:done:heading -->', '- DONE 夹在分区外的条目\n<!-- agent-deck:section:done:heading -->');
+  assert.equal(repairJournalLayout(mangled), null, 'content outside any section is refused, not guessed');
+  const stripped = stripJournalLayout(mangled);
+  assert.equal(readJournalLayout(stripped), null, 'stripped note goes back to the classic rebuild path');
+  assert.ok(stripped.includes('DONE 夹在分区外的条目'), 'strip keeps every content line');
+}
+
+// 1) 英文环境下抛出的标记不完整错误带稳定错误码，不依赖中文正则匹配。
+{
+  const prev = process.env.AGENT_DECK_LANG;
+  try {
+    process.env.AGENT_DECK_LANG = 'en';
+    resetLanguage();
+    const enLayout = builtinJournalLayout('en');
+    const good = renderJournal(planJournal(source, { layout: enLayout }));
+    const broken = good.replace('<!-- agent-deck:section:done:end -->', '');
+    let caught = null;
+    try { readJournalLayout(broken); } catch (e) { caught = e; }
+    assert.ok(caught, 'broken English journal throws');
+    assert.equal(caught.code, JOURNAL_LAYOUT_INCOMPLETE);
+    assert.ok(isJournalLayoutIncompleteError(caught), 'English error is recognized by code');
+    assert.ok(isJournalLayoutIncompleteError(caught.message), 'English error message fallback is recognized');
+  } finally {
+    if (prev === undefined) delete process.env.AGENT_DECK_LANG; else process.env.AGENT_DECK_LANG = prev;
+    resetLanguage();
+  }
+}
+
+// 2) 内联粘连、重复外框、代码块保护：repair 与 strip 都只动非代码块标记，绝不丢正文。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }));
+  const gluedBroken = good
+    .replace('<!-- agent-deck:section:active:end -->', '- 紧贴末尾的笔记<!-- agent-deck:section:active:end -->')
+    .replace('<!-- agent-deck:section:todo:heading -->\n', '')
+    .replace('<!-- agent-deck:layout:end -->', '<!-- agent-deck:layout:end -->\n<!-- agent-deck:layout:end -->');
+  const fixed = repairJournalLayout(gluedBroken, layout);
+  assert.ok(fixed, 'glued inline marker + missing section open + duplicate layout:end is repairable');
+  const parsed = readJournalLayout(fixed);
+  assert.ok(parsed.sections.active.text.includes('- 紧贴末尾的笔记'), 'inline text beside marker stays intact');
+
+  const withFence = `${gluedBroken}\n\`\`\`md\n<!-- agent-deck:section:done:end -->\n\`\`\`\n`;
+  const stripped = stripJournalLayout(withFence);
+  assert.equal(readJournalLayout(stripped), null, 'strip removes glued markers outside fences');
+  assert.ok(stripped.includes('- 紧贴末尾的笔记'), 'strip keeps inline text');
+  assert.ok(stripped.includes('```md\n<!-- agent-deck:section:done:end -->\n```'), 'strip leaves fenced example markers untouched');
+}
+
+// 3) 整块分区的起止标记都被删掉：保留了 ## 标题时原地找回，整块空分区被删时按顺序补回。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }))
+    .replace('## 还要做\n', '## 还要做\n- 手写待办\n');
+  const noTodoMarkers = good
+    .replace('<!-- agent-deck:section:todo:heading -->\n', '')
+    .replace('<!-- agent-deck:section:todo:end -->\n', '');
+  const healedByHeading = repairJournalLayout(noTodoMarkers, layout);
+  assert.ok(healedByHeading, 'missing both markers of a section heals via visible heading');
+  assert.ok(readJournalLayout(healedByHeading).sections.todo.text.includes('- 手写待办'), 'manual item under visible heading stays in todo');
+
+  const deletedWholeTodo = good.replace(/\n---\n<!-- agent-deck:section:todo:heading -->[\s\S]*?<!-- agent-deck:section:todo:end -->/, '');
+  const healedEmpty = repairJournalLayout(deletedWholeTodo, layout);
+  assert.ok(healedEmpty, 'deleting an entire section heals by reinserting the missing empty section');
+  const reparsed = readJournalLayout(healedEmpty);
+  assert.deepEqual(reparsed.layout.order, ['active', 'todo', 'done']);
+  assert.ok(reparsed.sections.active.text.includes('正在做') && reparsed.sections.done.text.includes('完成任务'));
+}
+
+// 4) 标记烂掉但可见 ## 标题 + --- 框架完好时，剥离残余标记后可由标题边界无损接管。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }))
+    .replace('## 还要做\n', '## 还要做\n- 保留在还要做的手写项\n');
+  // 模拟用户删得只剩一个孤立且串行的 marker，但 --- 与三个 ## 标题都在
+  const shattered = stripJournalLayout(good).replace('## 已完成', '<!-- agent-deck:section:done:end -->## 已完成');
+  assert.equal(repairJournalLayout(shattered, layout), null, 'single stray marker cannot be minimally repaired');
+  const stripped = stripJournalLayout(shattered);
+  assert.equal(hasBoundedJournalFrame(stripped, layout), true, 'visible --- + ## headings still form a bounded frame');
+  const rebuilt = renderJournal(planJournal(stripped, { layout }));
+  const parsed = readJournalLayout(rebuilt);
+  assert.ok(parsed.sections.todo.text.includes('- 保留在还要做的手写项'), 'heading-based fallback preserves per-section manual notes');
+  assert.ok(parsed.sections.active.text.includes('正在做') && parsed.sections.done.text.includes('完成任务'));
+  assert.equal(hasBoundedJournalFrame('# 普通随笔\n\n- 只有一句话\n', layout), false, 'plain notes without section headings do not trigger bounded frame fallback');
+}
+// 5) 实时预览隐藏 :end 注释时，在空分区下回车把正文打到 section:<key>:end 之后、---/下一分区之前，无损吸纳回当前分区。
+{
+  const layout = structuredClone(JOURNAL_LAYOUT_DEFAULT);
+  const good = renderJournal(planJournal(source, { layout }));
+  const spilled = good.replace(
+    '<!-- agent-deck:section:todo:end -->',
+    '<!-- agent-deck:section:todo:end -->\n- TODO 用户在空白分区下手写的待办\n\t- 补充细节',
+  );
+  assert.throws(() => readJournalLayout(spilled), /分区标记不完整/);
+  const repaired = repairJournalLayout(spilled, layout);
+  assert.ok(repaired, 'spilled manual text right after :end before --- is absorbed back cleanly');
+  const parsed = readJournalLayout(repaired);
+  assert.ok(parsed.sections.todo.text.includes('- TODO 用户在空白分区下手写的待办'));
+  assert.ok(parsed.sections.todo.text.includes('\t- 补充细节'));
+  // 已有 test case：隔着 --- 在分区之间的 stray text 仍拒绝猜归属
+  const mangled = good.replace('<!-- agent-deck:section:done:heading -->', '- DONE 夹在分区外的条目\n<!-- agent-deck:section:done:heading -->');
+  assert.equal(repairJournalLayout(mangled, layout), null, 'ambiguous text separated by --- still returns null');
+
+  // healJournalLayout 统一分支：可修复返回 repair，框架完好返回 strip-bounded，否则 null
+  assert.equal(healJournalLayout(spilled, layout)?.kind, 'repair');
+  const shattered = stripJournalLayout(good).replace('## 已完成', '<!-- agent-deck:section:done:end -->## 已完成');
+  assert.equal(healJournalLayout(shattered, layout, { canStripFallback: hasBoundedJournalFrame })?.kind, 'strip-bounded');
+  assert.equal(healJournalLayout(mangled, layout), null);
+  assert.equal(healJournalLayout('<!-- agent-deck:section:done:end -->\n- 普通随笔\n', layout, { canStripFallback: hasBoundedJournalFrame }), null);
+
+  // mergeTasks 共用顶层 blockSpan
+  const merged = J.mergeTasks(
+    '- DOING 🤖 自动任务 ^ad-auto1\n  - 🔗 [Claude](claude://x)\n- TODO 手写任务\n  - 子笔记',
+    0,
+    2,
+  );
+  assert.ok(!merged.error && merged.text.includes('手写任务') && merged.text.includes('子笔记') && merged.text.includes('🔗 [Claude]'), merged);
+}
+console.log('PASS marker recovery: English error code, inline glued markers, deleted sections, and heading-frame fallback');
+});
+
+}

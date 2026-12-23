@@ -171,6 +171,7 @@ const usage = () =>
     "  node memory-query.mjs hook-uninstall <dsh-desktop|dsh-acp>",
   ].join("\n");
 
+/** @param {string[]} argv @param {{ start?: any }} [opts] */
 export function run(argv, { start } = {}) {
   const [verb, ...rest] = argv;
   const flags = {

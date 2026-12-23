@@ -29,6 +29,10 @@ export function memoryPaths(dir) {
   };
 }
 
+/**
+ * @param {any} [settings]
+ * @returns {Record<string, string>}
+ */
 export function resolveDataPaths(settings = {}) {
   const root = normalizeDataDir(settings?.dataDir) || "Agent Deck";
   const paths = { root };

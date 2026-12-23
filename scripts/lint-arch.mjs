@@ -1298,6 +1298,52 @@ export function checkOpenSourceHygiene(filesByRel) {
   return errors;
 }
 
+/**
+ * Validate declarative docs/feature-map.json integrity and referenced paths.
+ */
+export function checkFeatureMap(root = DEFAULT_ROOT) {
+  const mapPath = path.join(root, "docs", "feature-map.json");
+  if (!fs.existsSync(mapPath)) return [];
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+  } catch (err) {
+    return [`Feature map invalid JSON: docs/feature-map.json (${err.message})`];
+  }
+  const features = Array.isArray(data?.features) ? data.features : null;
+  if (!features || !features.length) {
+    return ["Feature map error: docs/feature-map.json must contain a non-empty features array"];
+  }
+  const errors = [];
+  const seenIds = new Set();
+  for (const f of features) {
+    const id = String(f?.id || "").trim();
+    if (!id) {
+      errors.push("Feature map error: feature entry missing id");
+      continue;
+    }
+    if (seenIds.has(id)) {
+      errors.push(`Feature map error: duplicate feature id "${id}"`);
+    }
+    seenIds.add(id);
+    for (const field of ["owners", "testSuites"]) {
+      const list = Array.isArray(f[field]) ? f[field] : [];
+      for (const p of list) {
+        if (typeof p !== "string" || !p.trim()) continue;
+        if (!fs.existsSync(path.join(root, ...p.split("/")))) {
+          errors.push(`Feature map broken path: [${id}].${field} -> ${p}`);
+        }
+      }
+    }
+    if (typeof f.formalModel === "string" && f.formalModel.trim()) {
+      if (!fs.existsSync(path.join(root, ...f.formalModel.split("/")))) {
+        errors.push(`Feature map broken path: [${id}].formalModel -> ${f.formalModel}`);
+      }
+    }
+  }
+  return errors;
+}
+
 export async function runArchLint(root = DEFAULT_ROOT) {
   const srcDir = path.join(root, "src");
   const absJs = walkJsFiles(srcDir);
@@ -1334,6 +1380,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkAssetHygiene(root));
   errors.push(...checkDocBloat(root));
   errors.push(...checkWikiHygiene(root));
+  errors.push(...checkFeatureMap(root));
   errors.push(...runDesignLint(root).errors);
 
   const [

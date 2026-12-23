@@ -13,7 +13,9 @@
     "lint:arch": "node scripts/lint-arch.mjs",
     "lint:design": "node scripts/lint-design.mjs",
     "lint:fast": "oxlint src",
-    "lint": "npm run lint:eslint && npm run lint:arch",
+    "typecheck": "tsc -p tsconfig.json",
+    "verify:models": "node scripts/verify-models.mjs",
+    "lint": "npm run lint:eslint && npm run lint:arch && npm run typecheck",
     "check:dead": "npx --yes knip --no-exit-code",
     "lint:sonar": "sonar-scanner",
     "test": "node scripts/run-tests.mjs"
@@ -33,8 +35,11 @@
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "eslint": "^10.17.0"
+    "eslint": "^10.17.0",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "fzstd": "^0.1.1"

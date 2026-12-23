@@ -341,6 +341,7 @@ export class Dreaming {
   importEntries(entries = []) { return importDreamEntries(this, entries); }
 
   // 模式 B：按文档分批交给 Dreaming 模型提炼为候选记忆条目（不直接改原文档，避免多文档挤在同一 12 条上限内）。
+  /** @param {any[]} [docs] @param {{ onProgress?: any }} [opts] */
   async extractFromDocs(docs = [], { onProgress } = {}) {
     const expanded = expandImportedDocs(docs);
     const docGroups = expanded

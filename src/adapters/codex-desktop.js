@@ -81,7 +81,7 @@ export class CodexDesktopRunner {
       }
       const cfg = this.d.settings.delegate.codex || {};
       this.child = spawnCli(codexDesktopBinary(cfg.path), ["app-server"], { cwd: this.job.cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
-      this.trace?.recordFrame("codex.spawn", isFollowUp ? "app-server:resume" : "app-server");
+      /** @type {any} */ (this).trace?.recordFrame("codex.spawn", isFollowUp ? "app-server:resume" : "app-server");
       this.closed = new Promise(resolve => this.child.once("close", resolve));
       this.child.on("error", error => this.finish("error", error.message));
       this.child.stdin.on("error", error => { if (!this.finished && !this.finishing) this.finish("error", error.message); });
@@ -241,7 +241,7 @@ export class CodexDesktopRunner {
     if (this.job.result) this.job.conversation.push({ role: "assistant", text: this.job.result, at: this.job.endedAt });
     if (error) this.job.error = redactSecrets(error).slice(0, 500);
     this.d.saveJobs(); this.d.refreshUI();
-    this.trace?.finalize(state, { error: this.job.error || "", transport: "app-server" });
+    /** @type {any} */ (this).trace?.finalize(state, { error: this.job.error || "", transport: "app-server" });
     if (this.child) {
       if (state !== "done" && activeTid && this.turnId) {
         try { this.send({ id: ++this.nextId, method: "turn/interrupt", params: { threadId: activeTid, turnId: this.turnId } }); } catch { /* already closed */ }

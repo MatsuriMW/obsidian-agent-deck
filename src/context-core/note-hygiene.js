@@ -162,6 +162,9 @@ export function collectRemainingHeadings(lines = [], {
   return items;
 }
 
+/**
+ * @param {{ dataDir?: string, memoryDir?: string, sharedDir?: string, dreamPath?: string, doneArchivePath?: string, retainedDataFiles?: string[], dataMigration?: any }} [opts]
+ */
 export function buildGeneratedMatchers({
   dataDir, memoryDir, sharedDir, dreamPath, doneArchivePath, retainedDataFiles = [], dataMigration,
 } = {}) {
@@ -268,7 +271,11 @@ export function isHandoffLine(line) {
   return isHandoffHeaderLine(line) || isHandoffFieldLine(line);
 }
 
-/** Return 0-based line indices belonging to AI auto-generated logs/subtrees or layout comments. */
+/**
+ * Return 0-based line indices belonging to AI auto-generated logs/subtrees or layout comments.
+ * @param {string[]} [lines]
+ * @param {{ startLine?: number, keepHandoff?: boolean, dataDir?: string }} [opts]
+ */
 export function aiGeneratedLineIndices(lines = [], { startLine = 0, keepHandoff = false, dataDir } = {}) {
   const skipped = new Set();
   if (!Array.isArray(lines) || !lines.length) return skipped;

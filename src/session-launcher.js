@@ -30,7 +30,7 @@ export function copyText(text) {
 }
 
 export function openAgentApp(agent) {
-  if (process.platform === "mobile") return Promise.resolve(false);
+  if (/** @type {string} */ (process.platform) === "mobile") return Promise.resolve(false);
   const app = AGENT_APPS[agent];
   if (!app) return Promise.resolve(false);
   if (process.platform !== "darwin") return Promise.resolve(openExternal(app.url));
@@ -66,7 +66,7 @@ const CLI_RESUME_SPECS = {
 };
 
 export function openSession(plugin, agent, sid, app = "", session = null) {
-  if (resolveKernelContext(plugin).host.isMobile || process.platform === "mobile") {
+  if (resolveKernelContext(plugin).host.isMobile || /** @type {string} */ (process.platform) === "mobile") {
     resolveKernelContext(plugin).host.notice(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     return false;
   }
@@ -147,6 +147,7 @@ export function openSession(plugin, agent, sid, app = "", session = null) {
   return false;
 }
 
+/** @param {{ bin?: string, preArgs?: string[], taskFile?: string, postArgs?: string[] }} [opts] */
 export function buildWindowsPowerShellLauncher({ bin, preArgs = [], taskFile = "", postArgs = [] } = {}) {
   const cleanBin = stripWinLongPrefix(bin);
   const cleanFile = stripWinLongPrefix(taskFile);

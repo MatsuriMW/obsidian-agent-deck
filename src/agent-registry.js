@@ -1,7 +1,8 @@
 // Declarative Agent capability registry for Open-Closed extensibility.
 import { AGENTS, AGENT_ORDER } from "./constants.js";
 
-const CAPABILITIES = new Map([
+/** @type {Map<string, Record<string, any>>} */
+const CAPABILITIES = new Map(/** @type {Array<[string, Record<string, any>]>} */ ([
   ["claude", {
     delegate: true,
     runnerKind: "claude",
@@ -287,7 +288,7 @@ const CAPABILITIES = new Map([
     desktopUsesHandoff: true,
     desktopApp: { bundle: "io.chatcut.desktop", url: "chatcut://" },
   }],
-]);
+]));
 
 export function agentCatalog() {
   const out = {};
@@ -312,6 +313,10 @@ export function unregisterAgentCapability(id) {
   return CAPABILITIES.delete(id);
 }
 
+/**
+ * @param {string} id
+ * @returns {Record<string, any>}
+ */
 export function getAgentCapability(id) {
   const base = CAPABILITIES.get(id) || {};
   const meta = AGENTS[id] || {};

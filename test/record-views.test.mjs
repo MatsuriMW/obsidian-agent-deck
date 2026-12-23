@@ -1,9 +1,13 @@
-import test from "node:test";
-import assert from 'node:assert/strict';
-import { loadPluginBundle } from './helpers/load-plugin.mjs';
-import * as J from '../src/journal.js';
-import {
-  RECORD_VIEWS,
+// Consolidated test suite: record-views.test.mjs
+import "./helpers/register-obsidian-stub.mjs";
+
+// --- merged from record-views.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
+const J = await import('../src/journal.js');
+const { RECORD_VIEWS,
   aiRecordGroups,
   recordViewMode,
   visibleTableEntries,
@@ -11,8 +15,7 @@ import {
   buildTableModel,
   parentTaskTitle,
   recordBadgeLabel,
-  timelineSpanMeta,
-} from '../src/ai-records.js';
+  timelineSpanMeta } = await import('../src/ai-records.js');
 
 test("record views", async () => {
 // 1. View preference defaults and top-level / nested detection.
@@ -841,3 +844,749 @@ const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,rep
 }
 }
 });
+
+}
+
+// --- merged from record-menu.test.mjs ---
+{
+// 记录右键菜单的纯逻辑：置顶分区、母任务定位、复制与删除范围。
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+
+const { RECORD_MENU_SECTION,
+  createRecordMenuSection,
+  parentTimelineLine,
+  recordCopyText,
+  recordDeleteRange } = await import('../src/ui/record-views/record-menu.js');
+
+const lines = [
+  "- DOING 03:59-04:36 **agent-deck -> 修千问** ^dsh-0sutfssgux",
+  "\t- 💬 第13轮：任务：提取信息增量；结论：已写入 2026_11_18.md。 <!-- ad-turn:0sutfssgux:13 -->",
+  "\t\t- ⏱ 03:59–04:36 · 共 37m · 27k tok · DSH <!-- ad-clock:abc123 -->",
+  "\t- 💬 第12轮：任务：继续说明 compact；结论：各家机制不同。",
+  "- TODO 下一件事",
+];
+
+test("createRecordMenuSection puts the record section first and keeps it unique", () => {
+  const menu = { sections: ["action", "selection"] };
+  assert.equal(createRecordMenuSection(menu), true);
+  assert.deepEqual(menu.sections, [RECORD_MENU_SECTION, "action", "selection"]);
+  // 再调用一次不会重复插入
+  assert.equal(createRecordMenuSection(menu), true);
+  assert.deepEqual(menu.sections, [RECORD_MENU_SECTION, "action", "selection"]);
+  // 不在第一位时会被移到第一位
+  const again = { sections: ["action", RECORD_MENU_SECTION, "selection"] };
+  createRecordMenuSection(again);
+  assert.deepEqual(again.sections, [RECORD_MENU_SECTION, "action", "selection"]);
+});
+
+test("createRecordMenuSection degrades when the Menu API has no sections array", () => {
+  assert.equal(createRecordMenuSection({}), false);
+  assert.equal(createRecordMenuSection({ sections: null }), false);
+});
+
+test("parentTimelineLine finds the owning task line, not the nested clock line", () => {
+  assert.equal(parentTimelineLine(lines, 1), 0);
+  assert.equal(parentTimelineLine(lines, 2), 1);
+  assert.equal(parentTimelineLine(lines, 0), -1);
+});
+
+test("recordCopyText strips the bullet and hidden turn marker, and can keep only the result", () => {
+  const record = "  - 💬 第13轮：任务：提取信息增量；结论：已写入 2026_11_18.md。 <!-- ad-turn:0sutfssgux:13 -->";
+  assert.equal(recordCopyText(record), "💬 第13轮：任务：提取信息增量；结论：已写入 2026_11_18.md。");
+  assert.equal(recordCopyText(record, "conclusion"), "已写入 2026_11_18.md。");
+  assert.equal(recordCopyText("💬 没有结论标记", "conclusion"), "💬 没有结论标记");
+});
+
+test("recordDeleteRange removes a record with its children but stops at the next sibling", () => {
+  const range = recordDeleteRange(lines, 1);
+  assert.deepEqual(range, { from: { line: 1, ch: 0 }, to: { line: 3, ch: 0 } });
+  // 最后一行没有后继时删到行尾
+  const tail = recordDeleteRange(["  - 💬 第一轮", "  - 💬 第二轮"], 1);
+  assert.deepEqual(tail, { from: { line: 1, ch: 0 }, to: { line: 1, ch: "  - 💬 第二轮".length } });
+  assert.deepEqual(recordDeleteRange(lines, 0)?.to, { line: 4, ch: 0 });
+});
+
+test("recordDeleteRange ignores non-list lines", () => {
+  assert.equal(recordDeleteRange(["普通段落", "- 💬 记录"], 0), null);
+  assert.equal(recordDeleteRange(undefined, 0), null);
+});
+
+}
+
+// --- merged from record-refresh.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { loadPluginBundle } = await import('./helpers/load-plugin.mjs');
+
+test("record refresh", async () => {
+const cmStub = `export class WidgetType{}; export const Decoration={set:r=>r,replace:spec=>({range:(from,to)=>({from,to,spec})}),line:spec=>({range:from=>({from,to:from,spec})}),widget:spec=>({range:from=>({from,to:from,spec})})}, EditorView={}, EditorState={transactionFilter:{of:f=>f}}, StateEffect={define:()=>{const t={of:value=>({type:t,value,is:x=>x===t})};return t}}, StateField={define:c=>c}, ViewPlugin={fromClass:c=>c}, foldedRanges=s=>({between:(a,b,fn)=>{for(const f of s.folds||[])fn(f.from,f.to)}}), foldEffect={of:value=>({type:foldEffect,value,is:x=>x===foldEffect})}, unfoldEffect={of:value=>({type:unfoldEffect,value,is:x=>x===unfoldEffect})};`;
+const { aiRecordDisplayExtension, setRecordsOpenEffect, foldEffect } = await loadPluginBundle(
+  "export * from './src/ui/record-views/record-display.js'; export {foldEffect,unfoldEffect} from '@codemirror/language';",
+  { cmStub },
+);
+{
+ const plugin={settings:{aiRecordDefaultView:'outline'},saveSettings(){},refreshUI(){}};
+ const [field,guardHiddenTail,UnfoldPlugin]=aiRecordDisplayExtension(plugin,{});
+ const state={doc:{toString:()=>'',line:()=>({from:0,to:0})}};
+ const value=field.create(state);
+ const after=field.update(value,{state,effects:[],docChanged:false,selection:{}});
+ assert.equal(after,value,'moving the cursor must reuse record decorations instead of parsing the whole note');
+
+ const text='- DOING task ^ad-test\n  - 🔗 [Codex](codex://threads/11111111-2222-3333-4444-555555555555)\n  - 💬 result';
+ const lines=text.split('\n');
+ const doc={toString:()=>text,line(n){const from=lines.slice(0,n-1).reduce((sum,l)=>sum+l.length+1,0);return {from,to:from+lines[n-1].length}}};
+ plugin.settings.aiRecordExpanded={'ad-test':true};
+ plugin.redundantSessionLink=()=>1;
+ const decos=field.create({doc}).decorations;
+ const link=doc.line(2);
+ assert.ok(decos.some(r=>r.from<=link.from&&r.to>=link.to),'duplicate link stays hidden even with history expanded');
+ assert.equal(decos.find(r=>r.spec.widget)?.spec.widget.count,1,'duplicate binding is excluded from the record count');
+ plugin.redundantSessionLink=()=>-1;
+ const fallback=field.create({doc}).decorations;
+ assert.ok(!fallback.some(r=>r.from<=link.from&&r.to>=link.to),'a unique fallback link stays visible');
+ assert.ok(text.includes('codex://threads/'),'display filtering keeps source binding unchanged');
+ const briefLines=['- DOING Brief ^ad-brief','  - 💬 任务：缓存、兼容；结论：修复、待发布','  - 💬 有用户子块的回复','    - TODO 用户的下一步'];
+ const briefDoc={toString:()=>briefLines.join('\n'),line(n){const from=briefLines.slice(0,n-1).reduce((sum,l)=>sum+l.length+1,0);return {from,to:from+briefLines[n-1].length}}};
+ plugin.settings.aiRecordExpanded={};
+ const closedBrief=field.create({doc:briefDoc}).decorations;
+ assert.ok(closedBrief.some(r=>r.spec.class?.includes('ad-record-brief-clamped')),'closed brief task/result gets the three-line display class');
+ const protectedLine=briefDoc.line(3);
+ assert.ok(!closedBrief.some(r=>r.from<=protectedLine.from&&r.to>=protectedLine.to),'the reply above user descendants is never hidden');
+ plugin.settings.aiRecordExpanded={'ad-brief':true};
+ assert.ok(!field.create({doc:briefDoc}).decorations.some(r=>r.spec.class?.includes('ad-record-brief-clamped')),'expanding history removes the line clamp');
+
+ const layoutLines=['个人笔记','','<!-- agent-deck:layout:start -->','','---','<!-- agent-deck:section:active:heading -->','## 正在做','- DOING 跑着','','<!-- agent-deck:section:active:end -->','---','<!-- agent-deck:layout:end -->'];
+ const layoutDoc={toString:()=>layoutLines.join('\n'),line(n){const from=layoutLines.slice(0,n-1).reduce((sum,l)=>sum+l.length+1,0);return {from,to:from+layoutLines[n-1].length}}};
+ const layoutDecos=field.create({doc:layoutDoc}).decorations;
+ const startLine=layoutDoc.line(3), ruleLine=layoutDoc.line(5), headingComment=layoutDoc.line(6), headingLine=layoutDoc.line(7);
+ assert.ok(layoutDecos.some(r=>r.from<=startLine.from&&r.to>=startLine.to),'layout start comment is hidden');
+ assert.ok(layoutDecos.some(r=>r.from<=headingComment.from&&r.to>=headingComment.to),'section heading comment is hidden');
+ assert.ok(!layoutDecos.some(r=>r.from<=ruleLine.from&&r.to>ruleLine.from),'horizontal rule line start stays outside replacement range');
+ assert.ok(!layoutDecos.some(r=>r.from<=headingLine.from&&r.to>headingLine.from),'section heading line start stays outside replacement range');
+
+ const makeDoc=src=>{
+  const arr=src.split('\n');
+  const starts=[];let off=0;for(const l of arr){starts.push(off);off+=l.length+1;}
+  return {
+   length:src.length,
+   toString:()=>src,
+   line(n){const from=starts[n-1];return {number:n,from,to:from+arr[n-1].length,text:arr[n-1]};},
+   lineAt(pos){let i=0;while(i+1<starts.length&&starts[i+1]<=pos)i++;return this.line(i+1);},
+  };
+ };
+ const foldDoc=makeDoc('- DOING fold task ^ad-fold\n  - 💬 older\n  - 💬 latest');
+ plugin.settings.aiRecordDisplay='latest1';
+ plugin.settings.aiRecordExpanded={'ad-fold':true};
+ const foldOpenTr={docChanged:false,effects:[foldEffect.of({from:foldDoc.line(1).to,to:foldDoc.line(3).to})],startState:{doc:foldDoc,selection:{main:{empty:true,head:0}}},selection:null,scrollIntoView:false};
+ const collapsedTr=guardHiddenTail(foldOpenTr);
+ assert.ok(collapsedTr.effects.some(e=>e.is(setRecordsOpenEffect)&&e.value.open===false&&e.value.keys.includes('ad-fold')),'native fold on an expanded latest1 group collapses to latest1 instead of folding the task');
+ plugin.settings.aiRecordExpanded={};
+ const passedFoldTr=guardHiddenTail(foldOpenTr);
+ assert.equal(passedFoldTr,foldOpenTr,'native fold passes through once the group is already collapsed to latest1');
+
+ const dispatched=[];
+ const mockView={state:{doc:foldDoc,folds:[{from:foldDoc.line(1).to,to:foldDoc.line(3).to}]},dispatch:spec=>dispatched.push(spec)};
+ const up=new UnfoldPlugin(mockView);up.destroy();up.run(mockView);
+ assert.equal(dispatched.length,0,'parent task fold (including logseq-style-fold marker lines) is never forcefully unfolded');
+ mockView.state.folds=[{from:foldDoc.line(2).from,to:foldDoc.line(3).to}];
+ up.run(mockView);
+ assert.equal(dispatched.length,1,'folds starting inside the AI record range are still unfolded');
+ console.log('PASS selection-only transactions reuse AI record decorations and native fold interop');
+}
+});
+
+}
+
+// --- merged from record-icons.test.mjs ---
+{
+// node test/record-icons.test.mjs —— AI 日志圆圈轮次 icon、Agent 桌面小图标与新旧格式兼容测试
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { default: fs } = await import('node:fs');
+const { default: path } = await import('node:path');
+
+test("record icons", async () => {
+// Stub CodeMirror / Obsidian / PNG asset imports for headless Node testing.
+
+
+const {
+  matchRoundPrefix,
+  matchRoundTextPrefix,
+  matchBriefLabels,
+  matchRobotMark,
+  matchMemAnchor,
+  matchContRef,
+  agentFromClockLine,
+  resolveLineAgent,
+  recordIconsExtension,
+  applyRecordIcons,
+} = await import("../src/ui/record-views/record-icons.js");
+const { syncSessionEntry } = await import("../src/journal.js");
+const { isBriefRecord, parseAiRecordRow, aiRecordGroups, adBlockIdRanges } = await import("../src/ai-records.js");
+const { recordCopyText } = await import("../src/ui/record-views/record-menu.js");
+
+// 1. 圆圈轮次前缀匹配：新格式 + 历史 💬 格式，跳过 ❓ / 📋 / 累计总结
+{
+  const m1 = matchRoundPrefix("\t- 第1轮：**任务**：修日志；**结论**：已完成");
+  assert.deepEqual(m1, { from: 3, to: 7, round: 1 });
+
+  const m2 = matchRoundPrefix("  - 💬 第12轮：任务：旧格式；结论：仍渲染圆圈");
+  assert.deepEqual(m2, { from: 4, to: 12, round: 12 });
+
+  const m3 = matchRoundPrefix("- Round 3: Done");
+  assert.deepEqual(m3, { from: 2, to: 11, round: 3 });
+
+  assert.equal(matchRoundPrefix("  - ❓ 第2轮：用户提问不换圆圈"), null);
+  assert.equal(matchRoundPrefix("  - 📋 第2轮：步骤 1/3"), null);
+  assert.equal(matchRoundPrefix("  - 💬 累计总结：阶段性汇总"), null);
+  assert.equal(matchRoundPrefix("  - 普通笔记：第2轮讨论"), null);
+
+  assert.deepEqual(matchRoundTextPrefix("第4轮：**任务**：测试"), { from: 0, to: 4, round: 4 });
+  assert.deepEqual(matchRoundTextPrefix("💬 第5轮：旧记录"), { from: 0, to: 7, round: 5 });
+  assert.equal(matchRoundTextPrefix("❓ 第4轮：提问"), null);
+
+  const legacyLine = "\t- 💬 第2轮：任务：旧任务；结论：旧结论";
+  const lbls = matchBriefLabels(legacyLine);
+  assert.equal(lbls.length, 2);
+  assert.equal(legacyLine.slice(lbls[0].from, lbls[0].to), "任务");
+  assert.equal(legacyLine.slice(lbls[1].from, lbls[1].to), "结论");
+  assert.equal(matchBriefLabels("\t- 第1轮：**任务**：已加粗；**结论**：不重复").length, 0);
+}
+
+// 2. 任务行 🤖 定位
+{
+  const hit1 = matchRobotMark("- DOING 🤖 09:00-09:30 **agent-deck -> 优化日志** ^claude-abc1234567");
+  assert.ok(hit1);
+  assert.equal("- DOING 🤖 09:00-09:30 **agent-deck -> 优化日志** ^claude-abc1234567".slice(hit1.from, hit1.to), "🤖");
+
+  const hit2 = matchRobotMark("\t- DONE 09:00 🤖 旧格式任务");
+  assert.ok(hit2);
+  assert.equal("\t- DONE 09:00 🤖 旧格式任务".slice(hit2.from, hit2.to), "🤖");
+
+  const hitLower = matchRobotMark("- doing 🤖 09:00-09:30 任务");
+  assert.ok(hitLower);
+  assert.equal("- doing 🤖 09:00-09:30 任务".slice(hitLower.from, hitLower.to), "🤖");
+
+  assert.equal(matchRobotMark("普通段落里聊到 🤖 图标"), null);
+  assert.equal(matchRobotMark("- 普通手写项里提到 🤖 符号"), null);
+}
+
+// 2b. Dream ^mem-* 锚点识别：仅匹配行尾带前置空白（或行首）的 ^mem-* 块号
+{
+  const sampleMemLine = "\t- 第13轮：**任务**：x；**结论**：y ^mem-415481c8";
+  const m = matchMemAnchor(sampleMemLine);
+  assert.deepEqual(m, { from: sampleMemLine.indexOf(" ^mem-"), to: sampleMemLine.length, id: "^mem-415481c8" });
+  assert.deepEqual(matchMemAnchor("^mem-solo123 "), { from: 0, to: 12, id: "^mem-solo123" });
+  assert.equal(matchMemAnchor("- DOING 🤖 **任务** ^ad-123456"), null);
+  assert.equal(matchMemAnchor("- 普通文本 ^mem-1234 后面还有正文"), null);
+  assert.equal(matchMemAnchor("- 无空格粘连^mem-1234"), null);
+}
+
+// 3. Agent 归属推断：blockId → 🔗 → ⏱ → autoLogState → 空（保留 🤖）
+{
+  const byId = resolveLineAgent(["- DOING 🤖 09:00 **任务** ^agy-fix-1234567890"], 0);
+  assert.equal(byId, "antigravity");
+
+  const byLink = resolveLineAgent([
+    "- DONE 🤖 09:00-09:20 **任务**",
+    "\t- 🔗 [Codex：修构建](codex://threads/11111111-2222-3333-4444-555555555555)",
+  ], 0);
+  assert.equal(byLink, "codex");
+
+  assert.equal(agentFromClockLine("\t- ⏱ 09:00–09:20 · 共 20m · 12k tok · Claude"), "claude");
+  assert.equal(agentFromClockLine("\t- ⏱ 09:00–09:20 · 共 20m · DSH"), "dsh");
+
+  const byClockAfterDoneClean = resolveLineAgent([
+    "- DONE 🤖 09:00-09:20 **已清理块号的任务**",
+    "\t- 第1轮：**任务**：修样式；**结论**：已修复",
+    "\t- ⏱ 09:00–09:20 · 共 20m · 8k tok · Cursor",
+  ], 0);
+  assert.equal(byClockAfterDoneClean, "cursor");
+
+  const byState = resolveLineAgent(["- DONE 🤖 09:00 **状态表里的任务**"], 0, {
+    plugin: {
+      settings: {
+        autoLogState: {
+          "2026-11-23": {
+            "sid-1": { key: "🤖 **状态表里的任务**", agent: "opencode" },
+          },
+        },
+      },
+    },
+  });
+  assert.equal(byState, "opencode");
+
+  const unknown = resolveLineAgent(["- DONE 🤖 09:00 **未知来源**"], 0);
+  assert.equal(unknown, "");
+}
+
+// 4. 新格式写入与解析、复制兼容
+{
+  const out = syncSessionEntry("- DOING 🤖 10:00 **调整日志格式** ^claude-log-1234567890", {
+    sid: "s-log",
+    agent: "claude",
+    blockId: "claude-log-1234567890",
+    detail: "brief",
+    granularity: "round",
+    rounds: [{ n: 1, ask: "调整日志格式", said: "已完成调整。" }],
+  }).text;
+  const line = out.split("\n")[1];
+  assert.ok(line.includes("- 第1轮：**任务**：调整日志格式；**结论**：已完成调整。"), line);
+  assert.ok(!line.includes("💬"), line);
+  assert.equal(isBriefRecord(line), true);
+  const parsed = parseAiRecordRow(line);
+  assert.equal(parsed.kind, "result");
+  assert.equal(parsed.round, 1);
+  assert.equal(parsed.task, "调整日志格式");
+  assert.equal(parsed.conclusion, "已完成调整。");
+  assert.equal(recordCopyText(line, "conclusion"), "已完成调整。");
+  assert.equal(aiRecordGroups(out).length, 1);
+}
+
+// 5. CM6 装饰器：替换圆圈、Agent 桌面 icon 与 ^mem-* 徽标，光标落入区间时让位给源码
+{
+  const lines = [
+    "- DOING 🤖 10:00 **任务** ^codex-fix-1234567890",
+    "\t- 第1轮：**任务**：改样式；**结论**：已完成 ^mem-415481c8",
+    "\t- 💬 第2轮：老格式结论",
+    "\t- ❓ 第3轮：追问保持原样",
+    "- DONE 🤖 11:00 **未知来源保留机器人**",
+  ];
+  const fullText = lines.join("\n");
+  const offsets = [];
+  let cursor = 0;
+  for (const l of lines) {
+    offsets.push({ from: cursor, to: cursor + l.length, text: l });
+    cursor += l.length + 1;
+  }
+  const makeView = (selFrom, selTo) => ({
+    state: {
+      doc: {
+        toString: () => fullText,
+        lineAt(pos) {
+          for (let i = 0; i < offsets.length; i++) {
+            if (pos <= offsets[i].to) return { number: i + 1, ...offsets[i] };
+          }
+          const last = offsets.length - 1;
+          return { number: last + 1, ...offsets[last] };
+        },
+      },
+      selection: { ranges: [{ from: selFrom, to: selTo }] },
+      field: () => null,
+    },
+    visibleRanges: [{ from: 0, to: fullText.length }],
+  });
+
+  const ext = recordIconsExtension({}, { codex: "data:image/png;base64,AAA" });
+  const inst = new ext.cls(makeView(fullText.length, fullText.length));
+  assert.equal(inst.decorations.length, 4, "replaces codex 🤖 + round 1 + ^mem-* + legacy round 2, skips ❓ and unknown 🤖");
+  assert.equal(inst.decorations[0].value.widget.agent, "codex");
+  assert.equal(inst.decorations[1].value.widget.round, 1);
+  assert.equal(inst.decorations[2].value.widget.id, "^mem-415481c8");
+  assert.equal(inst.decorations[3].value.widget.round, 2);
+  for (let i = 1; i < inst.decorations.length; i++) {
+    assert.ok(inst.decorations[i].from >= inst.decorations[i - 1].to, "decorations remain strictly ascending");
+  }
+
+  // 光标停在「第1轮：」内部时，该项退回源码
+  const round1From = offsets[1].from + 3;
+  const instEditing = new ext.cls(makeView(round1From, round1From));
+  assert.equal(instEditing.decorations.length, 3, "selection touching round 1 reveals raw markdown");
+
+  // 光标停在 ^mem-415481c8 内部时，块号退回源码
+  const memPos = offsets[1].to - 3;
+  const instEditingMem = new ext.cls(makeView(memPos, memPos));
+  assert.equal(instEditingMem.decorations.length, 3, "selection touching ^mem-* reveals raw block id");
+
+  // 圆圈徽章与记忆锚点徽章 DOM 结构
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: "",
+    dataset: {},
+    attrs: {},
+    children: [],
+    _text: "",
+    appendChild(c) { this.children.push(c); return c; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; },
+    set textContent(v) { this._text = String(v); },
+  });
+  const fakeDoc = {
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+  };
+  const RoundBadgeWidgetCls = inst.decorations[1].value.widget.constructor;
+  const badgeEl = new RoundBadgeWidgetCls(9).toDOM({ dom: { ownerDocument: fakeDoc } });
+  assert.equal(badgeEl.className, "ad-round-badge");
+  assert.equal(badgeEl.dataset.round, "9");
+  assert.equal(badgeEl.children.length, 1);
+  assert.equal(badgeEl.children[0].className, "ad-round-badge__num");
+  assert.equal(badgeEl.children[0].textContent, "9");
+  assert.equal(badgeEl.textContent, "9");
+  assert.equal(badgeEl.title, "第 9 轮");
+  assert.equal(badgeEl.attrs["aria-label"], "第 9 轮");
+
+  const MemAnchorWidgetCls = inst.decorations[2].value.widget.constructor;
+  const memEl = new MemAnchorWidgetCls("^mem-415481c8").toDOM({ dom: { ownerDocument: fakeDoc } });
+  assert.equal(memEl.className, "ad-mem-anchor");
+  assert.equal(memEl.dataset.memId, "^mem-415481c8");
+  assert.equal(memEl.children.length, 1);
+  assert.equal(memEl.children[0].tagName, "SVG");
+  assert.equal(memEl.children[0].attrs.class, "ad-mem-anchor__icon");
+  assert.match(memEl.title, /\^mem-415481c8/);
+
+  // 跨天续聊引用匹配、注释隐藏与徽标装饰（Live Preview + Reading View）
+  const contLine = "- 📎 续聊 [[2026_12_01#^abc123|优化三件套并制作推广卡片]] · 00:01–01:24 · 第 9–20 轮 · Antigravity <!-- ad-cont:0ydq2rxvs1:8704c85e -->";
+  const contHit = matchContRef(contLine);
+  assert.ok(contHit);
+  assert.equal(contLine.slice(contHit.prefixFrom, contHit.prefixTo), "📎 续聊 ");
+  assert.equal(contLine.slice(contHit.metaFrom, contHit.metaTo), " · 00:01–01:24 · 第 9–20 轮 · Antigravity");
+  assert.equal(contLine.slice(contHit.agentTailFrom, contHit.agentTailTo), " · Antigravity");
+  assert.equal(contHit.agent, "antigravity");
+
+  const enContLine = "- 📎 Continued [[2026_12_01#^abc123|Spiral polish]] · 00:01–01:24 · Claude <!-- ad-cont:abc:def1 -->";
+  const enHit = matchContRef(enContLine);
+  assert.ok(enHit);
+  assert.equal(enHit.agent, "claude");
+
+  const hiddenOnlyCont = adBlockIdRanges(contLine);
+  assert.equal(hiddenOnlyCont.length, 1, "adBlockIdRanges hides trailing <!-- ad-cont:... --> even without ^ on line");
+  assert.equal(contLine.slice(hiddenOnlyCont[0].from, hiddenOnlyCont[0].to), " <!-- ad-cont:0ydq2rxvs1:8704c85e -->");
+
+  const contExt = recordIconsExtension({}, { antigravity: "data:image/png;base64,AAA" });
+  const contView = {
+    visibleRanges: [{ from: 0, to: contLine.length }],
+    state: {
+      doc: {
+        lines: 1,
+        lineAt() { return { from: 0, to: contLine.length, text: contLine, number: 1 }; },
+        line() { return { from: 0, to: contLine.length, text: contLine, number: 1 }; },
+      },
+      selection: { ranges: [{ from: contLine.length, to: contLine.length }] },
+    },
+  };
+  const contInst = new contExt.cls(contView);
+  assert.equal(contInst.decorations[0].value.kind, "line");
+  assert.equal(contInst.decorations[0].value.class, "ad-cont-line");
+  assert.equal(contInst.decorations[1].value.kind, "replace");
+  assert.equal(contInst.decorations[2].value.kind, "mark");
+  assert.equal(contInst.decorations[2].value.class, "ad-cont-meta");
+  assert.equal(contLine.slice(contInst.decorations[2].from, contInst.decorations[2].to), " · 00:01–01:24 · 第 9–20 轮");
+  assert.equal(contInst.decorations[3].value.kind, "replace", "hides redundant trailing agent label when agent icon is shown");
+  assert.equal(contLine.slice(contInst.decorations[3].from, contInst.decorations[3].to), " · Antigravity");
+
+  const contCursorInTailView = {
+    ...contView,
+    state: {
+      ...contView.state,
+      selection: { ranges: [{ from: contHit.agentTailFrom + 3, to: contHit.agentTailFrom + 3 }] },
+    },
+  };
+  const contCursorTailInst = new contExt.cls(contCursorInTailView);
+  assert.equal(contCursorTailInst.decorations[3].value.kind, "mark", "reveals raw agent tail when cursor is inside it");
+  assert.equal(contCursorTailInst.decorations[3].value.class, "ad-cont-meta");
+
+  const contBadgeEl = contInst.decorations[1].value.widget.toDOM({ dom: { ownerDocument: fakeDoc } });
+  assert.equal(contBadgeEl.className, "ad-cont-badge");
+  assert.equal(contBadgeEl.children.some((c) => c.className === "ad-cont-badge__agent"), true);
+  assert.equal(contBadgeEl.children.every((c) => !c.textContent), true, "ContBadgeWidget omits visible 续聊 text");
+  assert.match(contBadgeEl.title, /跨天续聊.*Antigravity/);
+
+  // Reading View post-processor on continuation ref <li>
+  const makeNode = (tag, text = "") => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      nodeType: tag === "#text" ? 3 : 1,
+      className: "",
+      _cls: new Set(),
+      dataset: {},
+      attrs: {},
+      children: [],
+      childNodes: [],
+      _text: text,
+      classList: {
+        add(...cs) { cs.forEach((c) => node._cls.add(c)); node.className = [...node._cls].join(" "); },
+        contains(c) { return node._cls.has(c); },
+      },
+      appendChild(c) { this.children.push(c); this.childNodes.push(c); return c; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      matches(sel) { return sel === "a.internal-link" && this.tagName === "A" && this._cls.has("internal-link"); },
+      closest() { return null; },
+      querySelector() { return null; },
+      querySelectorAll(sel) { return sel === "li" && this.tagName === "UL" ? this.children : []; },
+      replaceWith(rep) {
+        if (!this.parent) return;
+        const idx = this.parent.childNodes.indexOf(this);
+        if (idx >= 0) this.parent.childNodes[idx] = rep;
+      },
+      get textContent() { return this.nodeType === 3 ? this._text : (this.childNodes.length ? this.childNodes.map((c) => c.textContent).join("") : this._text); },
+      set textContent(v) { this._text = String(v); },
+    };
+    return node;
+  };
+  const ul2 = makeNode("ul");
+  ul2.ownerDocument = {
+    createElement: (tag) => makeNode(tag),
+    createElementNS: (_ns, tag) => makeNode(tag),
+  };
+  const li2 = makeNode("li");
+  li2.parent = ul2;
+  const tLead = makeNode("#text", "📎 续聊 ");
+  tLead.parent = li2;
+  const aLink = makeNode("a", "设计番茄骰子插件方案");
+  aLink.classList.add("internal-link");
+  aLink.parent = li2;
+  const tTail = makeNode("#text", " · 00:01–01:24 · Antigravity");
+  tTail.parent = li2;
+  li2.childNodes.push(tLead, aLink, tTail);
+  ul2.children.push(li2);
+  applyRecordIcons(ul2, { images: { antigravity: "data:image/png;base64,iVBORw0KGgo=" } });
+  assert.ok(li2.classList.contains("ad-cont-item"));
+  assert.equal(li2.childNodes[0].className, "ad-cont-badge");
+  assert.equal(li2.childNodes[2].className, "ad-cont-meta");
+  assert.equal(li2.childNodes[2].textContent, " · 00:01–01:24", "Reading View strips redundant trailing agent name when icon is shown");
+}
+
+{
+  const rootDir = path.resolve(import.meta.dirname, "..");
+  const recordCss = fs.readFileSync(path.join(rootDir, "src/styles/views/record-views.css"), "utf8");
+  const editorCss = fs.readFileSync(path.join(rootDir, "src/styles/views/editor.css"), "utf8");
+  const inlineCss = fs.readFileSync(path.join(rootDir, "src/styles/base/inline-note.css"), "utf8");
+  const pillsCss = fs.readFileSync(path.join(rootDir, "src/styles/base/pills.css"), "utf8");
+  for (const selector of [
+    ".markdown-source-view.mod-cm6 .cm-line.ad-record-line,",
+    ".markdown-source-view.mod-cm6 .cm-line.ad-cont-line,",
+    ".ad-cont-meta {",
+  ]) {
+    const start = recordCss.indexOf(selector);
+    assert.ok(start >= 0, `Expected CSS block for ${selector}`);
+    const end = recordCss.indexOf("}", start);
+    assert.equal(recordCss.slice(start, end).includes("font-size:"), false, `${selector} must not override body font-size`);
+  }
+  assert.equal(pillsCss.includes(".ad-cont-badge"), false, "borderless .ad-cont-badge must not use capsule tokens from pills.css");
+  const contBadgeStart = inlineCss.indexOf(".ad-cont-badge {");
+  assert.ok(contBadgeStart >= 0, "Expected .ad-cont-badge rule in base/inline-note.css");
+  const contBadgeBlock = inlineCss.slice(contBadgeStart, inlineCss.indexOf("}", contBadgeStart));
+  assert.equal(/\b(?:border|background)\s*:/.test(contBadgeBlock), false, ".ad-cont-badge is borderless and transparent");
+  assert.equal(inlineCss.includes(".ad-agent-mark__img,\n.ad-cont-badge__agent"), true, "Agent and continuation icons share unified size/radius rules");
+  assert.equal(recordCss.includes(".cm-underline") && recordCss.includes("text-decoration: none"), true, "continuation links clear CM6 default underline at rest");
+  const progStart = editorCss.indexOf(".ad-prog {");
+  assert.ok(progStart >= 0, "Expected .ad-prog rule in editor.css");
+  const progBlock = editorCss.slice(progStart, editorCss.indexOf("\n  &", progStart));
+  assert.equal(progBlock.includes("var(--font-text-size"), true, ".ad-prog should anchor size to --font-text-size rather than parent em");
+
+  const tokStart = editorCss.indexOf(".ad-tok-dbs {");
+  assert.ok(tokStart >= 0, "Expected .ad-tok-dbs rule in editor.css");
+  const tokBlock = editorCss.slice(tokStart, editorCss.indexOf("\n  &:", tokStart));
+  assert.equal(tokBlock.includes("var(--color-purple)"), false, ".ad-tok-dbs must not use purple");
+  assert.equal(tokBlock.includes("var(--ad-board-accent"), true, ".ad-tok-dbs must use neutral slate --ad-board-accent");
+  assert.equal(editorCss.includes(".ad-pill__reply") && editorCss.includes("var(--ad-board-accent"), true);
+  assert.equal(recordCss.includes("color: var(--ad-board-accent") && recordCss.includes(".ad-mem-anchor") && recordCss.includes(".ad-record-line--pinned"), true);
+}
+
+console.log("PASS record-icons: round badge, agent desktop mark, bold task/conclusion and legacy compatibility");
+});
+
+}
+
+// --- merged from universal-record-rules.test.mjs ---
+{
+const { default: assert } = await import('node:assert/strict');
+const { test } = await import('node:test');
+
+const J=await import('../src/journal.js');const {AutoLog}=await import('../src/autolog.js');
+const {JournalSync}=await import('../src/sync.js');
+const {planJournal,renderJournal}=await import('../src/organize-journal.js');
+const {DEFAULT_RECORD_RULES,resolveRecordRules}=await import('../src/constants.js');
+const agents=['claude','codex','dsh','workbuddy','antigravity','opencode','qoder','cursor','grokbot'];
+const url='https://example.com/project/very-long-reference-document?source=all-agent-clients';
+const title='10:30 前检查  [[工作计划|我的计划]]，保留用户改名';
+for(const agent of agents)test(`${agent}: shared journal rules preserve semantics, compact links, edited titles and cleanup`,()=>{
+ const sid=agent+'-universal-rules',blockId=J.makeBlockId(sid,agent,'journal-rules');
+ const al=new AutoLog({settings:{}}),rec={key:'旧标题',label:'旧标题',created:true,agent,blockId};
+ let note=`- DOING 🤖 09:00-09:30 ${title} ^${blockId}\n`+J.linkLine('  ',agent,'任务',sid);
+ note=al.autoLine(note,rec,{sid,agent,segs:[[540,600]]},'paused').text;
+ assert.ok(note.includes(title),'edited title is verbatim');
+ const options={sid,agent,blockId,detail:'brief',granularity:'round',rounds:[{n:1,ask:'参考 '+url+' 修复缓存',summary:'缓存修复完成，尚未发布。',said:'原始回复与模型名称不影响公共格式'}]};
+ note=J.syncSessionEntry(note,options).text;
+ assert.ok(note.includes(`[🔗](${url})`),'full link remains clickable');
+ assert.ok(note.includes('修复缓存')&&note.includes('缓存修复完成，尚未发布'),'task and outcome retain their meaning');
+ assert.ok(note.includes(title));assert.equal(J.syncSessionEntry(note,options).text,note,'repeat scan is stable');
+ note=al.autoLine(note,rec,{sid,agent,segs:[[540,600]]},'done').text;
+ note=J.cleanCompletedIdentifiers(note);
+ assert.ok(note.includes(title)&&note.includes(sid));assert.ok(!note.includes('^'+blockId)&&!note.includes('<!-- ad-turn:'));
+});
+
+test('recordRules layer: defaults, clamping, boldAutoTitle idempotency, mergeTasks, bindInto & AutoLog toggles', async () => {
+ assert.deepEqual(DEFAULT_RECORD_RULES, { boldTitle: true, projectPrefix: true, projectWikiLink: false, showTimeRange: false, titleMax: 22 });
+ assert.deepEqual(resolveRecordRules({}), DEFAULT_RECORD_RULES);
+ assert.deepEqual(resolveRecordRules({ recordRules: { boldTitle: false, projectPrefix: false, projectWikiLink: true, showTimeRange: true, titleMax: 99 } }), { boldTitle: false, projectPrefix: false, projectWikiLink: true, showTimeRange: true, titleMax: 60 });
+ assert.equal(resolveRecordRules({ recordRules: { titleMax: 3 } }).titleMax, 22);
+ assert.equal(J.boldAutoTitle('修复缓存'), '**修复缓存**');
+ assert.equal(J.boldAutoTitle('**修复缓存**'), '**修复缓存**', 'boldAutoTitle must not double-wrap ****');
+ assert.equal(J.formatProjectAutoTitle('**agent-deck -> 修复缓存问题**', 'agent-deck', 22), 'agent-deck -> 修复缓存问题');
+
+ // bindInto honors recordRules (default showTimeRange=false, explicit showTimeRange=true, boldTitle off, custom titleMax)
+ const longTitle = '实现一套可配置且极其详细的自动记录格式规则系统以便测试长度限制';
+ const bindDefault = J.bindInto('', 0, { agent: 'codex', sid: '00000000-0000-0000-0000-000000000001', title: '修复缓存', since: '09:00', until: '09:15', state: 'run' });
+ assert.ok(bindDefault.text.startsWith('- DOING 🤖 **修复缓存**'));
+ const bindWithRange = J.bindInto('', 0, { agent: 'codex', sid: '00000000-0000-0000-0000-000000000003', title: '修复缓存', since: '09:00', until: '09:15', state: 'run' }, { rules: { showTimeRange: true } });
+ assert.ok(bindWithRange.text.startsWith('- DOING 🤖 09:00-09:15 **修复缓存**'));
+ const bindCustom = J.bindInto('', 0, { agent: 'codex', sid: '00000000-0000-0000-0000-000000000002', title: longTitle, since: '09:00', until: '09:15', state: 'run' }, { rules: { boldTitle: false, showTimeRange: false, titleMax: 10 } });
+ const firstLine = bindCustom.text.split('\n')[0];
+ assert.equal(firstLine, '- DOING 🤖 实现一套可配置且极其', `got: ${firstLine}`);
+ assert.ok(!firstLine.includes('**') && !firstLine.includes('09:00-09:15'));
+
+ // mergeTasks between two AI lines honors showTimeRange and does not duplicate 🤖 / HH:MM-HH:MM
+ const merged = J.mergeTasks('- DOING 🤖 09:05-09:20 **任务B** ^ad-b\n', 0, 1, {});
+ assert.equal(merged.error !== undefined, true);
+ const twoTasks = '- DOING 🤖 09:00-09:10 **任务A** ^ad-a\n- DOING 🤖 09:05-09:20 **任务B** ^ad-b\n';
+ const mDefault = J.mergeTasks(twoTasks, 1, 0);
+ assert.equal(mDefault.text.split('\n')[0], '- DOING 🤖 **任务A** ^ad-a');
+ const mOk = J.mergeTasks(twoTasks, 1, 0, { showTimeRange: true });
+ assert.equal(mOk.text.split('\n')[0], '- DOING 🤖 09:00-09:20 **任务A** ^ad-a');
+
+ // AutoLog honors recordRules: boldTitle=false, projectPrefix=false, showTimeRange=false across multiple ticks
+ let note = '';
+ const sid = 'codex-rules-toggle';
+ const rec = { fresh: true, created: true, agent: 'codex', label: '测试规则开关持久化验证超过二十字' };
+ const x = { sid, agent: 'codex', cwd: '/Users/chenchen/claude/agent-deck', segs: [[540, 555]] };
+ const alOff = new AutoLog({ settings: { recordRules: { boldTitle: false, projectPrefix: false, showTimeRange: false, titleMax: 10 } } });
+ alOff.placeBlock = (t, ls) => (t ? `${t}\n${ls.join('\n')}\n` : `${ls.join('\n')}\n`);
+ let res = alOff.autoLine(note, rec, x, 'doing');
+ note = res.text;
+ assert.ok(note.startsWith('- DOING 🤖 测试规则开关持久化验 ^codex-'), `tick 1: ${note}`);
+ // Tick 2 transitioning to paused must NOT re-inject HH:MM-HH:MM or bold when disabled
+ delete rec.fresh;
+ res = alOff.autoLine(note, rec, { ...x, segs: [[540, 560]] }, 'paused');
+ assert.ok(res.text.startsWith('- PAUSED 🤖 测试规则开关持久化验 ^codex-'), `tick 2: ${res.text}`);
+
+ // showTimeRange=false strips old parent time range and syncs live - ⏱ child; showTimeRange=true restores legacy inline HH:MM-HH:MM on both auto and direct lines
+ const stripped = J.formatSessionTaskLine(J.splitTask('- DOING 🤖 09:00-09:15 **老任务** ^ad-old'), { kw: 'DOING', start: '09:00', end: '09:20', showTimeRange: false });
+ assert.equal(stripped, '- DOING 🤖 **老任务** ^ad-old');
+ const strippedManual = J.formatSessionTaskLine(J.splitTask('- TODO 手动任务'), { kw: 'DOING', start: '09:00', end: '09:20', showTimeRange: false });
+ assert.equal(strippedManual, '- DOING 手动任务');
+ const legacyInlineManual = J.formatSessionTaskLine(J.splitTask('- TODO 手动任务'), { kw: 'DOING', start: '09:00', end: '09:20', showTimeRange: true });
+ assert.equal(legacyInlineManual, '- DOING 09:00-09:20 手动任务');
+
+ const liveSid = '00000000-0000-0000-0000-000000000099';
+ const syncPlugin = {
+   settings: { dayCutoff: 0, recordRules: { showTimeRange: false } },
+   usage: {
+     archived: new Set(),
+     meta: new Map([[liveSid, { agent: 'codex', state: 'run', startedAt: Date.now() - 10 * 60000, lastAt: Date.now() }]]),
+     summary: () => ({ list: [{ sid: liveSid, agent: 'codex', segs: [[540, 555]], out: 1200, fresh: 300 }] }),
+   },
+ };
+ const js = new JournalSync(syncPlugin);
+ const syncIn = `- DOING 🤖 09:00-09:10 **实时会话** ^ad-live\n\t- 🔗 [Codex：实时会话](codex://threads/${liveSid})\n`;
+ const syncOut = js.keywords(syncIn);
+ assert.ok(syncOut.startsWith('- DOING 🤖 **实时会话** ^ad-live\n'), syncOut);
+ assert.ok(syncOut.includes('\t- ⏱ 09:00–09:15 · 共 15m · 2k tok · Codex'), syncOut);
+
+ const organized = renderJournal(planJournal(syncOut, { showTimeRange: false }));
+ assert.ok(organized.includes('- DOING 🤖 **实时会话** ^ad-live'), organized);
+ assert.ok(!organized.includes('DOING 🤖 09:00-09:15'), organized);
+});
+
+}
+
+// --- merged from log-detail.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { syncSessionEntry } = await import('../src/journal.js');
+
+test("log detail", async () => {
+const base='- DOING task ^ad-detail-new';
+const round={n:1,at:100,ask:'请调整入口。保留旧数据。',said:'入口已经调整。旧数据完整保留。验证全部通过。'};
+const write=(text,detail,rounds=[round],extra={})=>syncSessionEntry(text,{blockId:'ad-detail-new',detail,granularity:'round',rounds,...extra}).text;
+const brief=write(base,'brief');
+assert.ok(!brief.includes('❓') && brief.includes('**任务**：') && brief.includes('；**结论**：'),'brief combines task and result in one record');
+const standard=write(base,'standard');
+assert.ok(standard.includes('❓')&&standard.includes('第1轮：')&&!standard.includes('💬'));
+assert.ok(!standard.includes('旧数据完整保留。'),'standard keeps one sentence from the reply');
+const detailed=write(base,'detailed');
+assert.ok(detailed.includes('旧数据完整保留。')&&detailed.includes('保留旧数据。'),'detailed retains more of both sides');
+assert.equal(write(brief,'detailed'),brief,'changing detail must not rewrite an existing round');
+const next={n:2,at:300,ask:'下一轮问题。第二句。',said:'下一轮回答。额外细节。'};
+const mixed=write(brief,'detailed',[round,next]);
+assert.ok(mixed.includes(brief.split('\n')[1]),'old conclusion remains byte-for-byte');
+assert.ok(!mixed.includes('❓ 第1轮')&&mixed.includes('❓ 第2轮'));
+assert.equal(write(mixed,'brief',[round,next]),mixed,'lowering detail preserves previously saved questions and text');
+console.log('PASS distinct log detail and append-only existing rounds');
+
+const {changeLogDetail,detailForRound}=await import('../src/log-detail.js');
+const settings={autoLogDetail:'brief',autoLogDetailHistory:[]};changeLogDetail(settings,'detailed',200);
+assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:100}),'brief');
+assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:300}),'detailed');
+changeLogDetail(settings,'standard',400);
+assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:300}),'detailed','round already started retains its own policy');
+assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:500}),'standard');
+
+const {evidenceBlocks,parseMemories}=await import('../src/dream.js');
+const evidence=evidenceBlocks(detailed,'copy/development-log.md');
+assert.ok(evidence.some(b=>b.kind==='user'&&b.text.includes('❓')));
+assert.ok(evidence.some(b=>b.kind==='ai'&&b.text.includes('第1轮：')));
+assert.ok(evidence.every(b=>b.path==='copy/development-log.md'),'copied logs keep an explicit source note for Dreaming');
+
+{
+ const a='11111111-2222-3333-4444-555555555555',b='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+ let text=`- DOING multi ^ad-multi-log\n  - 🔗 [Codex](codex://threads/${a})\n  - 🔗 [Codex](codex://threads/${b})`;
+ text=syncSessionEntry(text,{sid:a,granularity:'round',detail:'brief',rounds:[{n:1,said:'会话甲的结论。'}]}).text;
+ text=syncSessionEntry(text,{sid:b,granularity:'round',detail:'brief',rounds:[{n:1,said:'会话乙的结论。'}]}).text;
+ assert.ok(text.includes('会话甲的结论。')&&text.includes('会话乙的结论。'),'round one from a second session cannot disappear behind the first session');
+}
+
+const code=write(base,'detailed',[{n:1,ask:'请验证',said:'运行验证：\n```sh\nnpm test\n```\n结果全部通过。'}]);
+assert.ok(code.includes('npm test'),'detailed excerpts preserve commands inside code blocks');
+
+const {adBlockIdRanges}=await import('../src/ai-records.js');
+const marked=syncSessionEntry(base,{blockId:'ad-detail-new',sid:'11111111-2222-3333-4444-555555555555',detail:'standard',granularity:'round',rounds:[round]}).text;
+assert.ok(adBlockIdRanges(marked).some(r=>marked.slice(r.from,r.to).includes('ad-turn:')),'source identities are hidden in the editor');
+
+// Changing retention must never delete saved conclusions, prompts or steps.
+{
+  const sid = '11111111-2222-3333-4444-555555555555';
+  const rounds = [round, next, { n: 3, at: 500, ask: '第三轮问题。', said: '第三轮回答。' }];
+  const old = syncSessionEntry(base, { sid, blockId: 'ad-detail-new', detail: 'detailed', granularity: 'round', rounds: rounds.slice(0, 2), taskTodo: { total: 2, done: 1, cur: '验证入口' } }).text;
+  const update = (text, rs) => syncSessionEntry(text, { sid, blockId: 'ad-detail-new', detail: 'brief', detailHistory: [{ at: 0, detail: 'detailed' }, { at: 400, detail: 'brief' }], granularity: 'latest', rounds: rs }).text;
+  assert.equal(update(old, rounds.slice(0, 2)), old, 'switching settings alone changes no saved text');
+  const appended = update(old, rounds);
+  for (const line of old.split('\n')) assert.ok(appended.split('\n').includes(line), 'saved line survives latest progress: ' + line);
+  assert.ok(appended.includes('**任务**：第三轮问题。；**结论**：第三轮回答。') && !appended.includes('❓ 第3轮'), 'new brief round combines task and result');
+  assert.equal(update(appended, rounds), appended, 'repeated scans are idempotent');
+  const more = update(appended, [...rounds, { n: 4, at: 600, ask: '第四轮问题。', said: '第四轮回答。' }]);
+  for (const line of appended.split('\n')) assert.ok(more.split('\n').includes(line), 'later latest-progress writes also retain saved text');
+  assert.ok(more.includes('第四轮回答。'));
+}
+console.log('PASS latest-progress transitions preserve all saved records and use new detail for new rounds');
+});
+
+}
+
+// --- merged from fold-actions.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { RECORD_FOLD_COMMANDS,foldTargets } = await import('../src/fold-actions.js');
+
+test("fold actions", async () => {
+const groups=[{key:'parent',line:0,records:[1,2,3,4]},{key:'child',line:2,records:[3,4]},{key:'next',line:8,records:[9]}];
+assert.equal(foldTargets(groups,3)[0].key,'child');
+assert.equal(foldTargets(groups,0)[0].key,'parent');
+assert.equal(foldTargets(groups,6).length,0);
+assert.equal(foldTargets(groups,6,true).length,3);
+assert.equal(RECORD_FOLD_COMMANDS['bullet:unfold'].open,true);
+assert.equal(RECORD_FOLD_COMMANDS['editor:unfold-all'].all,true);
+console.log('PASS native/Bullet command mapping without Logseq dependency and nested AI record fold targeting');
+
+assert.ok(!Object.keys(RECORD_FOLD_COMMANDS).some(id=>id.startsWith("logseq-style-fold:")));
+
+const groupsWithSub = [{ key: 'parent', line: 0, records: [1, 2], recordEndLine: 4 }];
+assert.equal(foldTargets(groupsWithSub, 4)[0]?.key, 'parent', 'cursor inside absorbed subagent subtree still targets parent fold group');
+});
+
+}

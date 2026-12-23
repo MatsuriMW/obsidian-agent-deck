@@ -35,3 +35,12 @@ The [build order regression](../../test/lint-properties-and-proofs.test.mjs) che
 | **D3** | Anti-AI-slop rules detect all 8 forbidden CSS classes and JS `el["style"]` / static-concat bypasses under random casing, comments, multiline breaks, CSS Color 4 (`lch`/`lab`/`hwb`/`color`), and nested `color-mix()` glows, while returning 0 errors on compliant rules. | 250-trial dual adversarial + clean workspace PBT. | [`Theorem D3`](../../test/lint-properties-and-proofs.test.mjs) |
 | **D4** | `checkScopedRootSelectors` enforces exact class-token boundary (rejecting `.ad-settings-evil` and `.ad-settings__leak`), and `checkNoGlobalRootSelectors` rejects any `:root` selector while allowing `.ad-root` / `[data-root]`. | 200-trial selector mutation PBT. | [`Theorem D4`](../../test/lint-properties-and-proofs.test.mjs) |
 | **D5** | `design-lint-disable-next-line <rule> -- <reason>` on line $L$ suppresses only `<rule>` on line $L+1$ (never $L+2$ or sibling rules) and always rejects missing/whitespace reasons. | 100-trial rule/line isolation PBT. | [`Theorem D5`](../../test/lint-properties-and-proofs.test.mjs) |
+
+## 4. Concurrency Models (TLA+ & Zero-Dependency BFS)
+
+Executable offline checker: [`scripts/verify-models.mjs`](../../scripts/verify-models.mjs) (`npm run verify:models`); CI runs both BFS and TLC (`formal/tla/*.tla` + `.cfg`).
+
+| Model | Target Module | Safety Invariants | Negative Mutation Witness |
+| --- | --- | --- | --- |
+| **`NoteUpdateProtocol`** | `src/note-updates.js` | `NoWriteDuringIme`, `NoStaleOverwrite`, `NoWriteToDeletedNote`, `NoNestedLockDeadlock` | `-CAS` caught (`NoStaleOverwrite`) |
+| **`DataDirectoryMigration`** | `src/data-directory.js` | `NoFileLost`, `CheckpointPreservedOnPartialState`, `DreamSuppressedDuringMigration` | `-checkpoint` caught (`CheckpointPreservedOnPartialState`) |

@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "project": "obsidian-agent-deck",
+  "features": [
+    {
+      "id": "tracking-22-agents",
+      "title": "22 家本地 AI Agent 追踪与增量解析",
+      "owners": ["src/drivers/index.js", "src/readers.js", "src/local-state-db.js"],
+      "cliEntry": null,
+      "invariants": ["驱动统一经 src/drivers/index.js 引用", "缺失用量与活跃时长绝不估算"],
+      "testSuites": ["test/driver-contract.test.mjs", "test/tracking-adapters-batch-a.test.mjs", "test/tracking-adapters-batch-b.test.mjs", "test/codex-sessions.test.mjs", "test/dsh-sessions.test.mjs", "test/antigravity.test.mjs", "test/cursor-agent.test.mjs", "test/teleagent.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "manual (obsidian plugin:reload) + OJ verify.js tracking-off guard"
+    },
+    {
+      "id": "delegation-cli-acp",
+      "title": "笔记/todo4AI 委派、CLI/ACP 执行与 Harness 注入",
+      "owners": ["src/delegation.js", "src/acp-runner.js", "src/harness.js", "src/agent-registry.js"],
+      "cliEntry": null,
+      "invariants": ["注入前剥离 ^ad-* 保留 ^mem-*", "Antigravity 禁走 agy acp", "批量派发不扇出复制交接"],
+      "testSuites": ["test/delegation-workflow.test.mjs", "test/delegation-enrich.test.mjs", "test/harness-context.test.mjs", "test/acp-and-delegation-adapters.test.mjs", "test/task-mentions.test.mjs"],
+      "evalCoverage": true,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node mock CLI + manual"
+    },
+    {
+      "id": "journal-autolog-sync",
+      "title": "日记自动记录、写锁、乐观 CAS 与归档镜像",
+      "owners": ["src/autolog.js", "src/note-updates.js", "src/sync.js", "src/organize-journal.js"],
+      "cliEntry": null,
+      "invariants": ["模型等待在写锁外执行", "IME 组字与内容漂移阻断写回", "保留手写正文与代码块"],
+      "testSuites": ["test/autolog.test.mjs", "test/note-updates.test.mjs", "test/note-invariants-fuzz.test.mjs", "test/organize-journal.test.mjs", "test/journal-archive.test.mjs", "test/fast-check-properties.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": "formal/tla/NoteUpdateProtocol.tla",
+      "hostRuntimeVerify": "Node + OJ verify.js"
+    },
+    {
+      "id": "conclusion-and-mirrors",
+      "title": "结论沉淀、语义标识符与项目↔日记双向镜像",
+      "owners": ["src/conclusion.js", "src/journal-session-state.js", "src/task-id.js"],
+      "cliEntry": null,
+      "invariants": ["用户改过的标题原样保留", "跨日延续保留镜像目标"],
+      "testSuites": ["test/conclusion-layer.test.mjs", "test/semantic-identifiers.test.mjs", "test/project-feedback-e2e.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node mock + manual"
+    },
+    {
+      "id": "context-core-cli-mcp",
+      "title": "纯 Node Context Core、CLI 与 stdio MCP Server",
+      "owners": ["src/context-core/cli.js", "src/context-core/mcp.js", "src/context-core/fts-index.js", "src/context-core/note-hygiene.js"],
+      "cliEntry": "scripts/memory-query.mjs",
+      "invariants": ["零 Obsidian/Electron/DOM 耦合", "private 与 excludedDirs 零泄漏", "status: proposed 未经确认不进默认检索"],
+      "testSuites": ["test/context-core.test.mjs", "test/memory-query.test.mjs", "test/memory-mcp.test.mjs", "test/mcp-clients.test.mjs", "test/fast-check-properties.test.mjs"],
+      "evalCoverage": true,
+      "formalModel": null,
+      "hostRuntimeVerify": "scripts/eval-context.mjs + stdio handshake"
+    },
+    {
+      "id": "dream-memory-graph",
+      "title": "Dream 记忆提炼、知识图谱与按条共享发布",
+      "owners": ["src/dream.js", "src/memory-store.js", "src/memory-graph.js", "src/context-core/shared-memory.js"],
+      "cliEntry": "scripts/memory-query.mjs",
+      "invariants": ["软链接超 40 跳/循环 Fail-Closed", "大小写不敏感库查规范路径防隐私绕过"],
+      "testSuites": ["test/dream.test.mjs", "test/memory-store.test.mjs", "test/memory-graph.test.mjs", "test/shared-memory-publish.test.mjs", "test/path-layer-properties.test.mjs"],
+      "evalCoverage": true,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node + CLI"
+    },
+    {
+      "id": "project-task-board",
+      "title": "跨笔记项目任务看板与注意力刻度尺",
+      "owners": ["src/project-task-index.js", "src/project-task-model.js", "src/project-attention-model.js", "src/ui/project-board/project-task-board.js"],
+      "cliEntry": null,
+      "invariants": ["private: true 笔记零写入零影子文件", "UI 子层 DAG 与 CSS 作用域 1:1 隔离"],
+      "testSuites": ["test/project-task-board.test.mjs", "test/project-task-index.test.mjs", "test/project-task-model.test.mjs", "test/project-attention-model.test.mjs", "test/project-folders.test.mjs", "test/path-layer-properties.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node mock + OJ component-lifecycle-verify.js (real Electron mount + panel render)"
+    },
+    {
+      "id": "workbench-waves",
+      "title": "项目工作台、多波次协同与问答信箱",
+      "owners": ["src/project-workbench.js", "src/workbench-wave-model.js", "src/staged-queue.js", "src/reply-inbox.js"],
+      "cliEntry": null,
+      "invariants": ["写回块号同步波次状态", "多会话发送已写回答须显式选择"],
+      "testSuites": ["test/project-workbench.test.mjs", "test/staged-queue.test.mjs", "test/reply-inbox.test.mjs", "test/btw-side-questions.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "Node mock + manual"
+    },
+    {
+      "id": "menubar-swift-ipc",
+      "title": "macOS Swift 菜单栏助手与 IPC",
+      "owners": ["src/menubar.js", "src/menubar-ipc.js", "src/menubar-state.js", "src/menubar.swift"],
+      "cliEntry": null,
+      "invariants": ["src/menubar.swift 由 src/menubar/*.swift 合成", "通过 swiftc -typecheck 与 swiftlint"],
+      "testSuites": ["test/menubar-ipc.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "swiftc -typecheck + swiftlint + manual macOS"
+    },
+    {
+      "id": "data-directory-migration",
+      "title": "库内数据目录安全迁移与中断恢复",
+      "owners": ["src/data-directory.js", "src/data-paths.js"],
+      "cliEntry": null,
+      "invariants": ["搬迁前持久化 dataMigration 检查点", "半迁移状态绝不丢失检查点", "迁移期间抑制 Dream 监听"],
+      "testSuites": ["test/data-directory.test.mjs", "test/lint-properties-and-proofs.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": "formal/tla/DataDirectoryMigration.tla",
+      "hostRuntimeVerify": "Node + BFS model check"
+    },
+    {
+      "id": "cross-host-oj-bridge",
+      "title": "Obsidian / Outline Journal 跨宿主 API 与 ClientBridge",
+      "owners": ["src/host-bridge.js", "src/client-bridge.js", "src/main.js"],
+      "cliEntry": null,
+      "invariants": ["plugin.api v1 与 clientBridge schemaVersion=1 契约锁死", "localTracking=false 零扫描零空写盘"],
+      "testSuites": ["test/platform-and-bridge.test.mjs", "test/desktop-tracking.test.mjs", "test/lint-rules.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "OJ test/verify.js + component-lifecycle-verify.js (real Electron dashboard & project-task-board smoke)"
+    },
+    {
+      "id": "mobile-zero-node-shim",
+      "title": "移动端零 Node 垫片同态兼容",
+      "owners": ["scripts/esbuild-mobile-shims.mjs", "src/platform.js", "src/project-folders.js"],
+      "cliEntry": null,
+      "invariants": ["桌面 Node 与零 Node 移动端 bundle 路径语义 1:1 一致", "移动端仅限阅读与轻管理"],
+      "testSuites": ["test/mobile-compat.test.mjs", "test/path-layer-properties.test.mjs"],
+      "evalCoverage": false,
+      "formalModel": null,
+      "hostRuntimeVerify": "esbuild zero-Node differential test"
+    }
+  ]
+}

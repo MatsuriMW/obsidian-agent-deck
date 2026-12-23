@@ -311,6 +311,7 @@ export async function writeDelegationBackgroundResult(delegator, job, rounds) {
   if (synced?.line >= 0) await delegator.captureQuestion(job, prepared.at(-1)?.said || "");
 }
 
+/** @param {any} delegator @param {any} job @param {{ rounds?: any[] }} [opts] */
 export async function writeDelegationResult(delegator, job, { rounds: scannedRounds } = {}) {
   if ((job.resultWritten && !scannedRounds) || (!job.scheduledAt && delegator.settings.journalAutoWrite === false) || resolveKernelContext(delegator.plugin).host._unloaded || !job.path) return;
   const meta = resolveKernelContext(delegator.plugin).tracking.usage?.meta.get(job.sessionId);

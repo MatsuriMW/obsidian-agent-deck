@@ -142,7 +142,7 @@ export class Delegator {
   defaultModel(agent) { return defaultModelFor(this.settings, agent); }
 
   async delegate(opts) {
-    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
+    if (resolveKernelContext(this.plugin).host.isMobile || /** @type {string} */ (process.platform) === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     this.refreshSettings();
     opts = mentionOptions(this.plugin, opts);
     if (opts.destination && !destinations(opts.agent).some(o => o.id === opts.destination)) throw new Error(t("此 Agent 不支持所选工作位置"));
@@ -157,6 +157,7 @@ export class Delegator {
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
     const trace = new RunTrace({ agent, traceDir: opts.traceDir });
     const ctxSpan = trace.startSpan("context.resolve");
+    /** @type {any} */
     let resolved = await this.resolveBlockContext(opts, t("光标要放在一个列表项里"));
     trace.endSpan(ctxSpan, "ok", { linkCount: resolved.bundle?.stats?.linkCount || 0 });
     let { target, projectName, cwd, autoProject } = resolveValidatedDispatchTarget(this, { agent, opts, resolved, validExplicitCwd });
@@ -164,7 +165,7 @@ export class Delegator {
     const noteDispatch = !!resolved.file?.path && resolved.file.path !== journalToday;
     let suggest = null;
     if (!opts.fromDialog && !opts.explicitVault) {
-      const seen = (this._projectHinted ||= new Set());
+      const seen = (/** @type {any} */ (this)._projectHinted ||= new Set());
       suggest = suggestProjectForTask({
         settings: this.settings, recent: resolveKernelContext(this.plugin).delegation.projectFolderSuggestions?.(8) || [],
         notePath: resolved.file?.path || "", contextLines: ancestorLines(resolved.lines, resolved.block.start), blockText: resolved.block.text,
@@ -202,6 +203,7 @@ export class Delegator {
       if (resolved.bundle?.stats) resolved.bundle.stats.injectedChars = resolved.prompt.length;
     }
     const requestedModel = opts.model !== undefined ? opts.model : this.defaultModel(agent);
+    /** @type {Record<string, any>} */
     const job = this.buildJobBase({
       agent, name: resolved.name, opts: { ...opts, file: resolved.file }, lines: resolved.lines, block: resolved.block,
       question: resolved.question, prompt: resolved.prompt,
@@ -390,9 +392,10 @@ export class Delegator {
   }
 
   async _performHandoff(opts) {
-    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
+    if (resolveKernelContext(this.plugin).host.isMobile || /** @type {string} */ (process.platform) === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     const agent = opts.agent;
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
+    /** @type {any} */
     const resolved = await this.resolveBlockContext(
       { ...opts, entryMapMode: typeof opts?.entryMapMode === "boolean" ? opts.entryMapMode : false },
       t("要拖一个列表项"),
@@ -401,6 +404,7 @@ export class Delegator {
     resolved.projectName = projectName;
     resolved.cwd = cwd;
     await this.enrichDispatchDraft(resolved, await this.readLinkedDraft(resolved));
+    /** @type {Record<string, any>} */
     const job = this.buildJobBase({
       agent, name: resolved.name, opts: { ...opts, file: resolved.file }, lines: resolved.lines, block: resolved.block,
       question: resolved.question, prompt: resolved.prompt, handoff: true,
@@ -428,7 +432,7 @@ export class Delegator {
   }
 
   async handoffCli(opts) {
-    if (resolveKernelContext(this.plugin).host.isMobile || process.platform === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
+    if (resolveKernelContext(this.plugin).host.isMobile || /** @type {string} */ (process.platform) === "mobile") throw new Error(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     this.refreshSettings();
     opts = mentionOptions(this.plugin, opts);
     if (!hasAgentCapability(opts.agent, "terminalHandoff")) return this.delegate(opts);
@@ -449,6 +453,7 @@ export class Delegator {
       if (!launchBin) throw new Error(t("找不到 {agent} CLI，请检查可执行文件路径", { agent: agentName }));
     }
     const validExplicitCwd = validateExplicitCwd(opts.cwd);
+    /** @type {any} */
     const resolved = await this.resolveBlockContext(opts, t("要拖一个列表项"));
     const resolvedTarget = resolveValidatedDispatchTarget(this, { agent, opts, resolved, validExplicitCwd });
     const { target, projectName } = resolvedTarget;
@@ -483,6 +488,7 @@ export class Delegator {
     const stamp = randomUUID();
     const taskFile = path.join(dir, `task-${stamp}.txt`);
     const ps1File = process.platform === "win32" ? path.join(dir, `run-${stamp}.ps1`) : "";
+    /** @type {Record<string, any>} */
     const job = this.buildJobBase({
       agent, name, opts: { ...opts, file: resolved.file }, lines, block, question, prompt, model, effort,
       handoff: true, contextStats: resolved.bundle?.stats, cli: true, app: agent === "codex" ? "codex_cli_rs" : "cli",

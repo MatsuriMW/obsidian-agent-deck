@@ -130,6 +130,7 @@ export function ensureQuestionId(text = "", { blockId = "", questionId = "", que
 
 // 把答案写进去（幂等：同一句话不重复写；已有 ✍️ 行就原地改，不新开一行）。
 // 答案行带 `^ad-a-…`，由提问块号稳定派生：改答案不换号，别处的转引不会断。
+/** @param {string} [text] @param {{ questionText?: string, answer?: string, blockId?: string, questionId?: string, questionLine?: number, seed?: string }} [opts] */
 export function fillAnswer(text = "", { questionText = "", answer = "", blockId = "", questionId = "", questionLine, seed = "" } = {}) {
   const value = clean(answer);
   if (!value) return text;

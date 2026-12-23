@@ -432,7 +432,7 @@ export function writeProjectRuleFile(filePath, content, { expectedHash = null, f
   if (stat && !force && expectedHash !== null) {
     const curBytes = fs.readFileSync(targetPath);
     if (shaPrefix(curBytes) !== expectedHash) {
-      const conflict = new Error(t("规则文件在外部已被修改，请先重新加载或确认覆盖"));
+      const conflict = /** @type {any} */ (new Error(t("规则文件在外部已被修改，请先重新加载或确认覆盖")));
       conflict.code = "RULE_CONFLICT";
       throw conflict;
     }

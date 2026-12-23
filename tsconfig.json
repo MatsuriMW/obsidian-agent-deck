@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/platform.js",
+    "src/data-paths.js",
+    "src/settings-migrations.js",
+    "src/session-title-core.js",
+    "src/memory-query-core.js",
+    "src/host-bridge.js",
+    "src/drivers/driver-contract.js",
+    "src/kernel/event-bus.js",
+    "src/kernel/resolve-context.js",
+    "src/context-core/**/*.js",
+    "src/note-updates.js",
+    "src/data-directory.js",
+    "src/dream.js",
+    "src/delegation.js",
+    "src/memory-store.js",
+    "src/memory-graph.js",
+    "src/workflow.js",
+    "src/staged-queue.js"
+  ]
+}

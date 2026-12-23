@@ -237,6 +237,7 @@ export function uninstallTraeHooks({ homeDir = "" } = {}) {
   return { scriptPath, hooksPath: hooksPaths[0] || allTargets[0], hooksPaths };
 }
 
+/** @param {{ platform?: string, exec?: any }} [opts] */
 export function isTraeRunning({ platform = process.platform, exec } = {}) {
   return checkProcessRunning({
     platform,

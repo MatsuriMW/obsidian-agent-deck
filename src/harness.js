@@ -343,6 +343,7 @@ async function resolveWikilinkSnippets(plugin, file, refs = [], { entryMapMode =
   return { section: lines.join("\n"), inlined: snippets.length + memorySnippets.length, omitted, omittedPrivate, privatePaths, warnings };
 }
 
+/** @param {{ plugin?: any, file?: any, lines?: any[], block?: any, opts?: Record<string, any>, extraResolvers?: any[] }} [args] */
 export async function resolveDelegationContext({ plugin = null, file = null, lines = [], block, opts = {}, extraResolvers = [] } = {}) {
   const outlineAncestors = Array.isArray(opts.contextLines)
     ? opts.contextLines
@@ -582,6 +583,7 @@ export function createContextBundle(plugin, {
   return bundle;
 }
 
+/** @param {any} plugin @param {{ block?: any, file?: any, contextLines?: any[], extraSections?: any[], newSession?: boolean, promptSuffix?: string }} [opts] */
 export function buildPromptFromContext(plugin, { block, file = null, contextLines = [], extraSections = [], newSession = false, promptSuffix = "" } = {}) {
   const bundle = createContextBundle(plugin, {
     block,
@@ -594,6 +596,7 @@ export function buildPromptFromContext(plugin, { block, file = null, contextLine
   return renderContextBundle(bundle);
 }
 
+/** @param {{ plugin: any, file: any, lines: any[], block: any, opts?: Record<string, any>, extraResolvers?: any[] }} args */
 export async function buildDelegationPayload({ plugin, file, lines, block, opts = {}, extraResolvers = [] }) {
   const resolved = await resolveDelegationContext({ plugin, file, lines, block, opts, extraResolvers });
   const trigger = mentionTrigger(plugin);

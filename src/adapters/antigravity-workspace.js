@@ -162,8 +162,9 @@ function workspaceOf(row) {
   return row.project_id === OUTSIDE_OF_PROJECT ? "" : undefined;
 }
 
+/** @param {any} sids @param {{ homeDir?: string }} [opts] */
 export async function readAntigravityWorkspaces(sids, { homeDir = os.homedir() } = {}) {
-  return new Map([...await readSummaries(sids, homeDir)].map(([sid, row]) => [sid, workspaceOf(row)]).filter(([, folder]) => folder));
+  return new Map(/** @type {Array<[string, any]>} */ ([...await readSummaries(sids, homeDir)].map(([sid, row]) => [sid, workspaceOf(row)]).filter(([, folder]) => folder)));
 }
 
 export function applyAntigravityWorkspaces(usage, workspaces, touched = new Set()) {
@@ -194,6 +195,7 @@ export function applyAntigravityWorkspaces(usage, workspaces, touched = new Set(
   return changed;
 }
 
+/** @param {any} usage @param {{ homeDir?: string, touched?: Set<any> }} [opts] */
 export async function readAntigravitySessionContext(usage, { homeDir, touched = new Set() } = {}) {
   const files = new Map([...usage.files.values()]
     .filter((fc) => fc.agent === "antigravity" && !fc.remoteHost && SID_RE.test(fc.sid))

@@ -4636,7 +4636,7 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
   } catch {
     return { dir, entries: [] };
   }
-  const cacheKey = `${realVault}|${realDir}|${normScope}|${normScope === "shared" ? 0 : includeArchived ? 1 : 0}`;
+  const cacheKey = `${realVault}|${realDir}|${normScope}|${includeArchived ? 1 : 0}`;
   const prevCache = !bypassCache ? MEM_CACHE2.get(cacheKey)?.files : null;
   const nextFiles = /* @__PURE__ */ new Map();
   const loadFolder = (folderAbs, folderRel, archived = false, fileNames = []) => {
@@ -4666,7 +4666,7 @@ function loadMemories(vault, { includeArchived = false, scope = "all", configDir
     return out;
   };
   const entries = loadFolder(dir, relDir, false, names);
-  if (includeArchived && normScope !== "shared") {
+  if (includeArchived) {
     const archiveDir = path8.join(dir, MEMORY_ARCHIVE_SUBDIR);
     let archNames = [];
     try {
@@ -5712,7 +5712,10 @@ function vaultOutline(vault, ref, { readOverride = null, indexOpts = {} } = {}) 
   const note = resolveReadableNote(vault, ref, { readOverride, indexOpts });
   if (!note.ok) return note.error;
   const { idx, resolved, relPath, meta, raw } = note;
-  const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
+  const mcpCfg = mcpSettingsOf(vault, { configDir: (
+    /** @type {any} */
+    indexOpts?.configDir || ""
+  ) });
   const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
   const fmEnd = frontmatterEnd(lines);
   const fenced = fencedLines(lines);
@@ -5791,9 +5794,13 @@ function vaultRead(vault, ref, {
   includeAiLogs = void 0,
   includeHandoff = false,
   readOverride = null,
+  /** @type {Record<string, any>} */
   indexOpts = {}
 } = {}) {
-  const mcpCfg = mcpSettingsOf(vault, { configDir: indexOpts?.configDir || "" });
+  const mcpCfg = mcpSettingsOf(vault, { configDir: (
+    /** @type {any} */
+    indexOpts?.configDir || ""
+  ) });
   const effectiveIncludeAiLogs = typeof includeAiLogs === "boolean" ? includeAiLogs : !mcpCfg.excludeAiLogs;
   const wantHandoff = Boolean(includeHandoff);
   const note = resolveReadableNote(vault, ref, { readOverride, indexOpts, allowHandoffGenerated: wantHandoff });
@@ -6041,7 +6048,10 @@ function vaultRelated(vault, ref, { k = 8, indexOpts = {} } = {}) {
   }
   const memories = [];
   try {
-    const { entries } = loadMemories(vault, { configDir: indexOpts.configDir || "" });
+    const { entries } = loadMemories(vault, { configDir: (
+      /** @type {any} */
+      indexOpts.configDir || ""
+    ) });
     const wantLow = meta.name.toLowerCase();
     const aliasLows = new Set((meta.aliases || []).map((a) => a.toLowerCase()));
     for (const m of activeMemories(entries)) {

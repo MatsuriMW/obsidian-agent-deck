@@ -113,7 +113,19 @@ export class BaseRunner {
     this.sessionTimer = null;
     this.pollTimer = null;
     this.stderrTail = "";
+    /** @type {any} */
+    this.trace = null;
+    /** @type {any} */
+    this.permissionModal = null;
+    /** @type {Set<any> | null} */
+    this.permissionModals = null;
   }
+
+  /** @param {any} _result */
+  onDoneCleanup(_result) {}
+  onAfterCancel() {}
+  onAfterDone() {}
+  onAfterFail() {}
 
   _clearTimers() {
     clearTimeout(this.timer);
@@ -265,7 +277,7 @@ export class AcpRunner extends BaseRunner {
     child.stdout.on("data", (text) => this.onData(text));
     child.stdin.on("error", (e) => this.fail(e.message));
     child.on("error", (e) => {
-      if (e?.code === "ENOENT") {
+      if (/** @type {any} */ (e)?.code === "ENOENT") {
         this.fail(t("找不到 {agent} 可执行文件「{bin}」，请确认已安装或已在设置中填写命令行路径", { agent: this.label, bin }));
       } else {
         this.fail(String(e && e.message || e));

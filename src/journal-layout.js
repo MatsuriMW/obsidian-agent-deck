@@ -279,7 +279,7 @@ export function readJournalLayout(text) {
   const markers = vLines.flatMap((v, i) => !v.fenced && (v.text === START || v.text === END || /^<!-- agent-deck:section:/.test(v.text)) ? [{ line: v.text, i }] : []);
   if (!markers.length) return null;
   const invalid = () => {
-    const err = new Error(t('整理模板的分区标记不完整，请先修复标记；原文未修改。'));
+    const err = /** @type {any} */ (new Error(t('整理模板的分区标记不完整，请先修复标记；原文未修改。')));
     err.code = JOURNAL_LAYOUT_INCOMPLETE;
     throw err;
   };

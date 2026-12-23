@@ -71,6 +71,9 @@ child.on("close", (code) => {
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", clientInfo: { name: "agent-deck-check", version: "1" }, capabilities: {} } }) + "\\n");
 `;
 
+/**
+ * @param {{ mcpScript?: string, vaultPath?: string, allowWrite?: boolean, toolsMode?: string, configDir?: string, indexDir?: string, timeoutMs?: number, nodeBin?: string }} [opts]
+ */
 export function verifyMcpHandshake({
   mcpScript,
   vaultPath,

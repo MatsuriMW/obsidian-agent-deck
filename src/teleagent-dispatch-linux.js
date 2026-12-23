@@ -158,6 +158,7 @@ function parseWindowPid(output) {
 }
 
 // 按 class 找候选窗，再按标题排除辅助窗、按面积挑主窗；同时记录几何与 _NET_WM_PID。
+/** @param {{ run?: any, xdotool?: string, which?: any, env?: NodeJS.ProcessEnv }} [opts] */
 export async function findTeleAgentMainWindow({ run = defaultRun, xdotool, which = findExecutable, env = process.env } = {}) {
   if (!xdotool) {
     return { ok: false, stage: "dependency", error: t("缺少 Linux 派发依赖：{list}", { list: "xdotool" }) };
@@ -226,6 +227,7 @@ export function resolveActivationHelper({ env = process.env, which = findExecuta
   return "";
 }
 
+/** @param {{ run?: any, helper?: string, env?: NodeJS.ProcessEnv, title?: string }} [opts] */
 async function activateTeleAgentWindow({ run = defaultRun, helper, env = process.env, title = TELEAGENT_MAIN_TITLE } = {}) {
   if (!helper) {
     return { ok: false, stage: "focus", error: t("缺少 treeland 窗口激活 helper（treeland-activate）；treeland 下无法自动把 TeleAgent 切到前台") };
@@ -249,6 +251,7 @@ export function buildFocusPasteArgs(window) {
   ];
 }
 
+/** @param {any} window @param {{ run?: any, xdotool?: string, env?: NodeJS.ProcessEnv }} [opts] */
 async function focusAndPaste(window, { run = defaultRun, xdotool, env = process.env } = {}) {
   if (!geometryIsUsable(window && window.geometry)) {
     return { ok: false, stage: "composer", error: t("窗口几何异常（{width}×{height}），已中止以免点错位置", { width: (window && window.geometry && window.geometry.width) || "?", height: (window && window.geometry && window.geometry.height) || "?" }) };

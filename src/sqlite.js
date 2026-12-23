@@ -195,6 +195,9 @@ async function queryViaSqliteCli(dbPath, sql, { timeout, maxBuffer, sqliteBin, t
 /**
  * Run a strict read-only SELECT query, rethrowing SQL errors (`[]` when DB file is missing).
  * Uses built-in `node:sqlite` first so Windows works without `sqlite3.exe`, with CLI fallback.
+ * @param {string} dbPath
+ * @param {string} sql
+ * @param {{ timeout?: number, maxBuffer?: number, useNodeSqlite?: boolean, sqliteBin?: string, transaction?: boolean }} [opts]
  */
 export async function querySqliteRowsStrict(dbPath, sql, { timeout = 10000, maxBuffer = 64 * 1024 * 1024, useNodeSqlite = true, sqliteBin, transaction = false } = {}) {
   if (!dbPath || !fs.existsSync(dbPath)) return [];
@@ -213,6 +216,9 @@ export async function querySqliteRowsStrict(dbPath, sql, { timeout = 10000, maxB
 /**
  * Run a read-only SELECT query and return plain row objects (`[]` on missing DB or error).
  * Prefers built-in `node:sqlite` (works on Windows without `sqlite3.exe`) and falls back to the `sqlite3` CLI.
+ * @param {string} dbPath
+ * @param {string} sql
+ * @param {{ timeout?: number, maxBuffer?: number, useNodeSqlite?: boolean, sqliteBin?: string }} [opts]
  */
 export async function querySqliteRows(dbPath, sql, { timeout = 5000, maxBuffer = 4 * 1024 * 1024, useNodeSqlite = true, sqliteBin } = {}) {
   if (!dbPath || !fs.existsSync(dbPath)) return [];
@@ -230,6 +236,9 @@ export async function querySqliteRows(dbPath, sql, { timeout = 5000, maxBuffer =
 
 /**
  * Synchronous read-only SELECT helper for callers like TeleAgent dispatch verification.
+ * @param {string} dbPath
+ * @param {string} sql
+ * @param {{ timeout?: number, useNodeSqlite?: boolean, sqliteBin?: string, throwOnError?: boolean }} [opts]
  */
 export function querySqliteRowsSync(dbPath, sql, { timeout = 5000, useNodeSqlite = true, sqliteBin, throwOnError = false } = {}) {
   if (!dbPath || !fs.existsSync(dbPath)) return [];

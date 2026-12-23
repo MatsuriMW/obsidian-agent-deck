@@ -1,15 +1,17 @@
-import test from "node:test";
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import {
-  stripWinLongPrefix, isTempPath,
+// Consolidated test suite: project-folders.test.mjs
+
+// --- merged from project-folders.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { default: fs } = await import('node:fs');
+const { default: os } = await import('node:os');
+const { default: path } = await import('node:path');
+const { stripWinLongPrefix, isTempPath,
   normalizeProjectFolder, sameFolder, projectFolderEntries, projectKey,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
-  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
-} from '../src/project-folders.js';
+  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject } = await import('../src/project-folders.js');
 
 test("project folders", async () => {
 const home = os.homedir();
@@ -766,3 +768,716 @@ test("generic and Cursor git worktrees auto-attribute to main repo without mergi
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 });
+
+}
+
+// --- merged from project-route.test.mjs ---
+{
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { default: fs } = await import('node:fs');
+const { default: os } = await import('node:os');
+const { default: path } = await import('node:path');
+const { planProjectRoute } = await import('../src/project-route.js');
+
+function fixture(t) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "ad-route-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const cwd = path.join(base, "repo with spaces"), vaultPath = path.join(base, "vault");
+  const notePath = "项目/笔记.md", target = path.join(vaultPath, notePath);
+  const rules = path.join(cwd, "AGENTS.md"), link = path.join(cwd, "AGENTS.local.md");
+  fs.mkdirSync(cwd);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, "# First");
+  const plan = opts => planProjectRoute({ cwd, vaultPath, notePath, ...opts });
+  return { cwd, vaultPath, target, rules, link, plan };
+}
+
+test("route follows a replaced note, preserves existing instructions and removes only its own block", t => {
+  const { target, rules, link, plan } = fixture(t);
+  const original = "\uFEFF# Rules\r\nKeep this";
+  fs.writeFileSync(rules, original);
+  const preview = plan();
+  assert.equal(preview.remove, false);
+  assert.equal(fs.existsSync(link), false);
+  try { preview.apply(); } catch (e) {
+    if (process.platform !== "win32" || e.code !== "EPERM") throw e;
+    assert.equal(fs.existsSync(link), false);
+    assert.equal(fs.readFileSync(rules, "utf8"), original);
+    return;
+  }
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.equal(fs.readFileSync(link, "utf8"), "# First");
+  fs.writeFileSync(target + ".next", "# Second");
+  fs.renameSync(target + ".next", target);
+  assert.equal(fs.readFileSync(link, "utf8"), "# Second");
+  assert.ok(fs.readFileSync(rules, "utf8").startsWith(original));
+  assert.match(fs.readFileSync(rules, "utf8"), /AGENTS\.local\.md/);
+  fs.appendFileSync(rules, "\r\nNew user rules");
+  const undo = plan({ notePath: "other.md" });
+  assert.equal(undo.remove, true);
+  undo.apply();
+  assert.equal(fs.existsSync(link), false);
+  assert.equal(fs.readFileSync(rules, "utf8"), original + "\r\nNew user rules");
+  assert.equal(fs.readFileSync(target, "utf8"), "# Second");
+});
+
+test("route refuses private, excluded, escaped or changed targets even after preview", t => {
+  const { rules, link, target, plan } = fixture(t);
+  assert.throws(() => plan({ notePath: "../outside.md" }));
+  assert.throws(() => plan({ excludedDirs: ["项目"] }));
+  const preview = plan();
+  fs.writeFileSync(target, "---\nprivate: true\n---\nsecret");
+  assert.throws(() => preview.apply());
+  assert.throws(() => plan());
+  assert.equal(fs.existsSync(rules), false);
+  assert.equal(fs.existsSync(link), false);
+});
+
+test("route never clobbers collisions or changed instructions", t => {
+  const { rules, link, cwd, plan } = fixture(t);
+  const preview = plan();
+  fs.writeFileSync(rules, "manual");
+  assert.throws(() => preview.apply());
+  assert.equal(fs.readFileSync(rules, "utf8"), "manual");
+  fs.writeFileSync(link, "mine");
+  assert.throws(() => plan());
+  assert.equal(fs.readFileSync(link, "utf8"), "mine");
+  fs.unlinkSync(link);
+  fs.writeFileSync(path.join(cwd, "AGENTS.override.md"), "override");
+  assert.throws(() => plan());
+});
+
+test("route refuses symlink rules and altered links, allows cleanup after a note is moved", t => {
+  const { rules, link, target, plan } = fixture(t);
+  try { fs.symlinkSync(target, rules, "file"); } catch (e) {
+    if (process.platform === "win32" && e.code === "EPERM") return;
+    throw e;
+  }
+  assert.throws(() => plan());
+  fs.unlinkSync(rules);
+  plan().apply();
+  const existing = fs.readFileSync(rules, "utf8"), dest = fs.readlinkSync(link);
+  fs.unlinkSync(link);
+  fs.symlinkSync(rules, link, "file");
+  assert.throws(() => plan());
+  assert.equal(fs.readFileSync(rules, "utf8"), existing);
+  fs.unlinkSync(link);
+  fs.symlinkSync(dest, link, "file");
+  fs.renameSync(target, target + ".moved");
+  plan({ notePath: "" }).apply();
+  assert.equal(fs.lstatSync(link, { throwIfNoEntry: false }), undefined);
+  assert.equal(fs.existsSync(rules), false);
+});
+
+test("an empty pre-existing rules file survives removal and hand edits prevent deletion", t => {
+  const { rules, link, plan } = fixture(t);
+  fs.writeFileSync(rules, "");
+  try { plan().apply(); } catch (e) {
+    if (process.platform === "win32" && e.code === "EPERM") return;
+    throw e;
+  }
+  const managed = fs.readFileSync(rules, "utf8");
+  fs.writeFileSync(rules, managed.replace("read-only", "edited"));
+  assert.throws(() => plan());
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  fs.writeFileSync(rules, managed);
+  plan().apply();
+  assert.equal(fs.readFileSync(rules, "utf8"), "");
+});
+
+test("do not shadow existing Harness fallback instructions", t => {
+  const { cwd, plan } = fixture(t);
+  for (const name of ["CLAUDE.md", "CLAUDE.local.md"]) {
+    const file = path.join(cwd, name);
+    fs.writeFileSync(file, "keep");
+    assert.throws(() => plan());
+    fs.unlinkSync(file);
+  }
+});
+
+test("binding can opt out of injection while keeping the project note", async t => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { ConfirmDialogModal } = await loadPluginBundle('export { ConfirmDialogModal } from "./src/ui/modals/confirm-dialog.js";');
+  const { plan, rules, link } = fixture(t);
+  const buttons = [];
+  const el = {
+    addClass() {}, empty() {}, createSpan() {}, createDiv() { return this; },
+    createEl(tag) {
+      if (tag === "label") return this;
+      const input = {};
+      if (tag === "button") buttons.push(input);
+      return input;
+    },
+  };
+  const preview = plan();
+  let bound = false;
+  const modal = new ConfirmDialogModal({}, { checkedLabel: "Auto" }, (ok, inject) => {
+    if (!ok) return;
+    bound = true;
+    if (inject) preview.apply();
+  });
+  modal.contentEl = el;
+  modal.close = () => modal.onClose();
+  modal.onOpen();
+  assert.equal(modal.checkbox.checked, true);
+  modal.checkbox.checked = false;
+  buttons[1].onclick();
+  assert.equal(bound, true);
+  assert.equal(fs.existsSync(link), false);
+  assert.equal(fs.existsSync(rules), false);
+
+  buttons.length = 0;
+  const optOutDefault = new ConfirmDialogModal({}, { checkedLabel: "Auto", defaultChecked: false });
+  optOutDefault.contentEl = el;
+  optOutDefault.onOpen();
+  assert.equal(optOutDefault.checkbox.checked, false);
+});
+
+test("route removes formatted AGENTS.md block, guards edited text with ROUTE_CONFLICT, and localizes missing dirs", t => {
+  const { cwd, vaultPath, rules, link, plan } = fixture(t);
+  assert.throws(() => planProjectRoute({ cwd: path.join(cwd, "missing"), vaultPath, notePath: "项目/笔记.md" }), (err) => !/ENOENT/.test(err.message));
+
+  fs.writeFileSync(rules, "# Existing\n");
+  try { plan().apply(); } catch (e) {
+    if (process.platform === "win32" && e.code === "EPERM") return;
+    throw e;
+  }
+  const managed = fs.readFileSync(rules, "utf8");
+  // Simulate Markdown formatter collapsing all blank lines before marker and trimming trailing newline
+  const formatted = managed.replace(/\n+<!-- agent-deck-project:/, "\n<!-- agent-deck-project:").trimEnd();
+  fs.writeFileSync(rules, formatted + "\n# After");
+  plan().apply();
+  assert.equal(fs.existsSync(link), false);
+  assert.equal(fs.readFileSync(rules, "utf8"), "# Existing\n# After");
+
+  // Re-apply and verify edited prompt text throws ROUTE_CONFLICT
+  fs.writeFileSync(rules, "# Existing\n");
+  plan().apply();
+  fs.writeFileSync(rules, fs.readFileSync(rules, "utf8").replace("read-only", "tampered"));
+  assert.throws(() => plan(), (err) => err.code === "ROUTE_CONFLICT");
+});
+
+}
+
+// --- merged from project-rules.test.mjs ---
+{
+const { default: assert } = await import('node:assert/strict');
+const { default: fs } = await import('node:fs');
+const { default: os } = await import('node:os');
+const { default: path } = await import('node:path');
+const { test } = await import('node:test');
+const { createFakeElement, loadPluginBundle } = await import('./helpers/load-plugin.mjs');
+
+const {
+  ProjectMetaModal,
+  applyStructuredRuleEdits,
+  canPickNativeFile,
+  countProjectRefs,
+  createProjectRuleFile,
+  invalidateProjectRuleCache,
+  normalizeProjectRefs,
+  parseProjectRuleMarkdown,
+  pickNativeFile,
+  readProjectRuleSnapshot,
+  resolveEffectiveProjectMeta,
+  resolveProjectRuleFiles,
+  setLanguage,
+  writeProjectRuleFile,
+} = await loadPluginBundle(`
+  export * from "./src/project-rules.js";
+  export * from "./src/ui/project-board/project-meta-modal.js";
+  export { canPickNativeFile, pickNativeFile } from "./src/project-folders.js";
+  export { setLanguage } from "./src/i18n.js";
+`);
+setLanguage("en");
+
+function element(tag = "div", opts = {}) {
+  const el = createFakeElement(tag, opts);
+  el.createEl = (childTag, o = {}) => el.appendChild(element(childTag, o));
+  el.createDiv = (o = {}) => el.createEl("div", o);
+  el.createSpan = (o = {}) => el.createEl("span", o);
+  el.appendChild = (child) => {
+    child.parent = el;
+    el.children.push(child);
+    return child;
+  };
+  el.empty = () => {
+    for (const c of el.children) c.parent = null;
+    el.children.length = 0;
+    el.textContent = "";
+  };
+  return el;
+}
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "ad-projrules-"));
+}
+
+test("resolveProjectRuleFiles detects AGENTS.md/CLAUDE.md and deduplicates symlinks", () => {
+  const dir = makeTempDir();
+  try {
+    const empty = resolveProjectRuleFiles(dir);
+    assert.equal(empty.hasLocalDir, true);
+    assert.deepEqual(empty.files, []);
+    assert.equal(empty.activeFile, "");
+
+    fs.writeFileSync(path.join(dir, "CLAUDE.md"), "# Claude Only\n");
+    const claudeOnly = resolveProjectRuleFiles(dir);
+    assert.equal(claudeOnly.activeFile, "CLAUDE.md");
+
+    // Symlinked AGENTS.md -> CLAUDE.md deduplicates to one target
+    fs.symlinkSync(path.join(dir, "CLAUDE.md"), path.join(dir, "AGENTS.md"));
+    const linked = resolveProjectRuleFiles(dir);
+    assert.equal(linked.files.length, 1);
+    assert.equal(linked.activeFile, "AGENTS.md");
+
+    // Independent AGENTS.md + CLAUDE.md exposes both and honors preferredFile
+    fs.unlinkSync(path.join(dir, "AGENTS.md"));
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), "# Agents\n");
+    const both = resolveProjectRuleFiles(dir, { preferredFile: "CLAUDE.md" });
+    assert.deepEqual(both.files.map((f) => f.name), ["AGENTS.md", "CLAUDE.md"]);
+    assert.equal(both.activeFile, "CLAUDE.md");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("parseProjectRuleMarkdown extracts Goals/Non-Goals, skips code fences & route blocks, and computes fallback summary", () => {
+  const md = [
+    "# Demo Repo",
+    "",
+    "```markdown",
+    "## Goals",
+    "- Ignored inside code block",
+    "```",
+    "",
+    "## 项目目标（Goals）",
+    "- **Markdown** stays canonical",
+    "- Fast tests",
+    "",
+    "## 非目标（Non-Goals）",
+    "- No UI frameworks",
+    "",
+    "## Architecture",
+    "- Kept untouched",
+    "",
+    "<!-- agent-deck-project:v1 abc123 new -->",
+    "Before answering, read `AGENTS.local.md`.",
+    "<!-- /agent-deck-project -->",
+    "",
+  ].join("\n");
+
+  const parsed = parseProjectRuleMarkdown(md);
+  assert.equal(parsed.hasGoalsSection, true);
+  assert.equal(parsed.hasNonGoalsSection, true);
+  assert.equal(parsed.goals, "- **Markdown** stays canonical\n- Fast tests");
+  assert.equal(parsed.nonGoals, "- No UI frameworks");
+  assert.equal(parsed.goalsPreview, "Markdown stays canonical · Fast tests");
+  assert.equal(parsed.nonGoalsPreview, "No UI frameworks");
+
+  const fallback = parseProjectRuleMarkdown("# Plain Repo\n\nAlways run `npm test` before merge.\nUse TypeScript strict mode.\n");
+  assert.equal(fallback.hasGoalsSection, false);
+  assert.equal(fallback.hasNonGoalsSection, false);
+  assert.equal(fallback.summary, "Always run npm test before merge. · Use TypeScript strict mode.");
+});
+
+test("applyStructuredRuleEdits updates losslessly, preserves CRLF & route block, and avoids empty dirty diffs", () => {
+  const original = [
+    "# Repo",
+    "",
+    "## Goals",
+    "- Old goal",
+    "",
+    "## Non-Goals",
+    "- Old nongoal",
+    "",
+    "## Notes",
+    "Keep formatting intact.",
+    "",
+    "<!-- agent-deck-project:v1 0123456789abcdef keep -->",
+    "Before answering, read `AGENTS.local.md`.",
+    "<!-- /agent-deck-project -->",
+    "",
+  ].join("\r\n");
+
+  const updated = applyStructuredRuleEdits(original, {
+    goals: "- New goal A\n- New goal B",
+    updateGoals: true,
+    updateNonGoals: false,
+  });
+  assert.equal(updated.changed, true);
+  assert.equal(updated.content.includes("\r\n"), true, "CRLF line endings preserved");
+  assert.equal(updated.content.includes("- New goal A\r\n- New goal B"), true);
+  assert.equal(updated.content.includes("- Old nongoal"), true);
+  assert.equal(updated.content.includes("Keep formatting intact."), true);
+  assert.equal(updated.content.includes("<!-- agent-deck-project:v1 0123456789abcdef keep -->"), true);
+
+  // Plain rule file without Goals/Non-Goals: empty structured save makes zero edits
+  const plain = "# Repo\n\nFollow ESLint rules.\n";
+  const noop = applyStructuredRuleEdits(plain, { goals: "", nonGoals: "", updateGoals: true, updateNonGoals: true });
+  assert.equal(noop.changed, false);
+  assert.equal(noop.content, plain);
+
+  // Providing Goals inserts ## Goals right below # Repo
+  const inserted = applyStructuredRuleEdits(plain, { goals: "- Ship cleanly", updateGoals: true });
+  assert.equal(inserted.changed, true);
+  assert.equal(inserted.content, "# Repo\n\n## Goals\n\n- Ship cleanly\n\nFollow ESLint rules.\n");
+});
+
+test("readProjectRuleSnapshot, writeProjectRuleFile, createProjectRuleFile, and resolveEffectiveProjectMeta sync live with conflict detection", () => {
+  const dir = makeTempDir();
+  try {
+    const missing = resolveEffectiveProjectMeta({ remark: "Local memo", goals: "Old local goal" }, dir);
+    assert.equal(missing.ruleFile, "");
+    assert.equal(missing.goals, "Old local goal");
+    assert.equal(missing.remark, "Local memo");
+
+    const created = createProjectRuleFile(dir, "AGENTS.md", { title: "Alpha", goals: "- Goal 1", nonGoals: "- NG 1" });
+    assert.equal(created.exists, true);
+    assert.equal(created.activeFile, "AGENTS.md");
+    assert.equal(created.parsed.goals, "- Goal 1");
+    assert.throws(() => createProjectRuleFile(dir, "AGENTS.md", {}), { code: "EEXIST" });
+
+    // External edit invalidates mtime/size cache cleanly
+    const rulePath = path.join(dir, "AGENTS.md");
+    const snap1 = readProjectRuleSnapshot(dir);
+    fs.writeFileSync(rulePath, "# Alpha\n\n## Goals\n\n- Goal from CLI\n", "utf8");
+    const future = new Date(Date.now() + 2000);
+    fs.utimesSync(rulePath, future, future);
+    const snap2 = readProjectRuleSnapshot(dir);
+    assert.equal(snap2.parsed.goals, "- Goal from CLI");
+
+    const eff = resolveEffectiveProjectMeta({ remark: "Obsidian note", refNotes: ["Projects/Alpha.md"] }, dir);
+    assert.equal(eff.goalsPreview, "Goal from CLI");
+    assert.equal(eff.ruleFile, "AGENTS.md");
+    assert.equal(eff.remark, "Obsidian note");
+    assert.deepEqual(eff.refNotes, ["Projects/Alpha.md"]);
+
+    // Stale hash raises RULE_CONFLICT; force overwrites cleanly
+    assert.throws(
+      () => writeProjectRuleFile(rulePath, "# Overwrite\n", { expectedHash: snap1.hash }),
+      (err) => err?.code === "RULE_CONFLICT",
+    );
+    const forced = writeProjectRuleFile(rulePath, "# Alpha\n\nRun `npm test`.\n", { expectedHash: snap1.hash, force: true });
+    assert.ok(forced.hash);
+    const fallbackEff = resolveEffectiveProjectMeta({}, dir);
+    assert.equal(fallbackEff.ruleFile, "AGENTS.md");
+    assert.equal(fallbackEff.ruleSummary, "Run npm test.");
+  } finally {
+    invalidateProjectRuleCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ProjectMetaModal defaults to raw tab when rule lacks Goals/Non-Goals, avoids dirty writes on remark-only edits, and exposes rule summary on banner", () => {
+  const dir = makeTempDir();
+  try {
+    const rulePath = path.join(dir, "CLAUDE.md");
+    const plainContent = "# Plain Rule\n\nAlways keep tests green.\n";
+    fs.writeFileSync(rulePath, plainContent, "utf8");
+    const app = { vault: { getMarkdownFiles: () => [], getAllLoadedFiles: () => [] }, fileManager: {} };
+    const plugin = { settings: { ui: { sidebarProjects: { details: {} } } }, views: [] };
+
+    const savedPayloads = [];
+    const modal = new ProjectMetaModal(app, plugin, {
+      title: "Plain Project",
+      cwd: dir,
+      detail: { remark: "Before" },
+      onSave: (next) => savedPayloads.push(next),
+    });
+    modal.contentEl = element();
+    modal.onOpen();
+    assert.equal(modal.mode, "raw", "plain CLAUDE.md opens directly in Raw editor tab");
+    const segBtns = modal.contentEl.findAll((el) => el.classList.contains("ad-seg__btn"));
+    assert.ok(segBtns.some((b) => b.textContent === "Source" && b.classList.contains("is-on")), "reuses shared .ad-seg__btn.is-on for mode tabs");
+
+    // Switch to Structured, edit only remark, and save -> CLAUDE.md untouched
+    modal._switchMode("structured");
+    const tas = modal.contentEl.findAll((el) => el.tagName === "TEXTAREA");
+    assert.equal(tas.length, 3);
+    tas[2].value = "Updated local remark";
+    tas[2].oninput();
+    modal.contentEl.findAll((el) => el.tagName === "BUTTON" && el.textContent === "Save")[0].onclick();
+    assert.equal(fs.readFileSync(rulePath, "utf8"), plainContent);
+    assert.equal(savedPayloads[0].remark, "Updated local remark");
+
+    // Edit in Raw mode and verify write-back + banner fallback summary
+    const modal2 = new ProjectMetaModal(app, plugin, {
+      title: "Plain Project",
+      cwd: dir,
+      detail: {},
+      onSave: () => {},
+    });
+    modal2.contentEl = element();
+    modal2.onOpen();
+    const rawTa = modal2.contentEl.findAll((el) => el.tagName === "TEXTAREA")[0];
+    rawTa.value = "# Plain Rule\n\nUpdated rule body line.\n";
+    rawTa.oninput();
+    modal2.contentEl.findAll((el) => el.tagName === "BUTTON" && el.textContent === "Save")[0].onclick();
+    assert.equal(fs.readFileSync(rulePath, "utf8"), "# Plain Rule\n\nUpdated rule body line.\n");
+
+    const effRule = resolveEffectiveProjectMeta({}, dir);
+    assert.equal(effRule.ruleFile, "CLAUDE.md");
+    assert.equal(effRule.ruleSummary, "Updated rule body line.");
+  } finally {
+    invalidateProjectRuleCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("normalizeProjectRefs, pickNativeFile, and ProjectMetaModal support 4-source references including external local files", async () => {
+  const dir = makeTempDir();
+  const extDir = makeTempDir();
+  try {
+    const extFile = path.join(extDir, "design-spec.pdf");
+    fs.writeFileSync(extFile, "pdf-bytes");
+
+    const refs = normalizeProjectRefs({
+      refNotes: ["Notes/A.md", "Notes/A.md", " "],
+      refFiles: [extFile, `${extFile}`, ""],
+      refFolders: [extDir, `${extDir}/`],
+    });
+    assert.deepEqual(refs, {
+      refNotes: ["Notes/A.md"],
+      refFiles: [extFile],
+      refFolders: [extDir],
+    });
+    assert.equal(countProjectRefs(refs), 3);
+
+    const app = {
+      vault: { getMarkdownFiles: () => [], getAllLoadedFiles: () => [] },
+      fileManager: {},
+      hostBridge: {
+        pickFile: async ({ defaultPath }) => {
+          assert.equal(defaultPath, dir);
+          return extFile;
+        },
+        pickFolder: async () => extDir,
+      },
+    };
+    const plugin = { settings: { ui: { sidebarProjects: { details: {} } } }, views: [] };
+
+    const extFileNorm = extFile.replace(/\\/g, "/");
+    assert.equal(canPickNativeFile({ app }), true);
+    assert.equal(await pickNativeFile(dir, { app }), extFileNorm);
+
+    const saved = [];
+    const modal = new ProjectMetaModal(app, plugin, {
+      title: "Four Refs",
+      cwd: dir,
+      detail: {},
+      onSave: (next) => saved.push(next),
+    });
+    modal.contentEl = element();
+    modal.onOpen();
+
+    const addBar = modal.contentEl.findAll((el) => el.classList.contains("ad-projmeta__adds"))[0];
+    assert.ok(addBar, "reference add toolbar renders");
+    assert.deepEqual(
+      addBar.children.map((btn) => btn.textContent),
+      ["+ Reference note", "+ Local file", "+ Vault folder", "+ Local folder"],
+    );
+
+    // Click "+ Local file", confirm chip rendered, and save
+    await addBar.children[1].onclick();
+    const chipLabels = modal.contentEl.findAll((el) => el.classList.contains("ad-projmeta__label")).map((el) => el.textContent);
+    assert.deepEqual(chipLabels, ["design-spec.pdf"]);
+
+    modal.contentEl.findAll((el) => el.tagName === "BUTTON" && el.textContent === "Save")[0].onclick();
+    assert.deepEqual(saved[0].refFiles, [extFileNorm]);
+    assert.deepEqual(resolveEffectiveProjectMeta(saved[0], dir).refFiles, [extFileNorm]);
+  } finally {
+    invalidateProjectRuleCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(extDir, { recursive: true, force: true });
+  }
+});
+
+test("ProjectMetaModal renders collapsed Advanced options with symlink action only when onProjectRoute is provided", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-projmeta-adv-"));
+  try {
+    const app = { vault: { getMarkdownFiles: () => [] }, metadataCache: {} };
+    const plugin = { settings: { ui: { sidebarProjects: { details: {} } } } };
+    const calls = [];
+
+    const withRoute = new ProjectMetaModal(app, plugin, {
+      title: "With Route",
+      cwd: dir,
+      detail: {},
+      onProjectRoute: () => calls.push("routed"),
+      onSave: () => {},
+    });
+    withRoute.contentEl = element();
+    withRoute.onOpen();
+
+    const adv = withRoute.contentEl.findAll((el) => el.tagName === "DETAILS" && el.classList.contains("ad-projmeta__advanced"))[0];
+    assert.ok(adv, "advanced <details> renders when onProjectRoute is supplied");
+    assert.equal(adv.getAttribute("open"), undefined, "advanced <details> starts collapsed");
+    const summary = adv.findAll((el) => el.tagName === "SUMMARY")[0];
+    assert.equal(summary?.textContent, "Advanced options");
+    const btn = adv.findAll((el) => el.tagName === "BUTTON" && el.classList.contains("ad-projmeta__advbtn"))[0];
+    assert.ok(btn, "symlink action button renders inside collapsed details");
+    assert.equal(btn.all().some((el) => el.textContent.includes("Project note symlink")), true);
+    btn.onclick();
+    assert.deepEqual(calls, ["routed"]);
+
+    const withoutRoute = new ProjectMetaModal(app, plugin, {
+      title: "Without Route",
+      cwd: dir,
+      detail: {},
+      onSave: () => {},
+    });
+    withoutRoute.contentEl = element();
+    withoutRoute.onOpen();
+    assert.equal(
+      withoutRoute.contentEl.findAll((el) => el.classList.contains("ad-projmeta__advanced")).length,
+      0,
+      "advanced <details> omitted when onProjectRoute is absent",
+    );
+  } finally {
+    invalidateProjectRuleCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+}
+
+// --- merged from project-label.test.mjs ---
+{
+// Project labels in the day summary: a real project folder keeps its name, a
+// machine-generated workspace (Codex per-task folder, DSH default workspace)
+// is labelled with the session title so the ranking reads as tasks.
+
+const { default: test } = await import('node:test');
+const { default: assert } = await import('node:assert/strict');
+const { default: fs } = await import('node:fs');
+const { default: os } = await import('node:os');
+const { default: path } = await import('node:path');
+const { AgentUsage, UsageStore, isScratchCwd, inferWorkspaceRoot, normalizeProjectRoot, projectName, sessionProjectName, SUMMARY_VERSION, USAGE_CACHE_VERSION } = await import('../src/readers.js');
+
+test("project label", async () => {
+// --- which directories are machine workspaces -------------------------------
+for (const cwd of [
+  '/Users/x/Documents/Codex/2026-11-13/zhe',
+  '/Users/x/Documents/Codex/2026-11-13/zhe/work',
+  '/Users/x/Documents/Codex/2026-11-13/w-s',
+  '/Users/x/Documents/Codex/2026-11-13/a',
+  '/Users/x/Documents/Codex/2026-11-13/1-5031567a-cc11-4b71-a9ec-8a290ee39dc9',
+  '/Users/x/Documents/deepseek-harness/default-workspace',
+]) assert.equal(isScratchCwd(cwd), true, cwd);
+
+for (const cwd of [
+  '/Users/x/claude/agent-deck',
+  '/Users/x/claude/nautilus-spiral',
+  '/Users/x/Library/Mobile Documents/iCloud~md~obsidian/Documents/马自立',
+  '',
+  // Short names are only treated as machine slugs when they look like one:
+  // a real project called "api", "web", "app", "ui" or "go" keeps its name.
+  '/Users/x/work/api',
+  '/Users/x/work/web',
+  '/Users/x/work/app',
+  '/Users/x/work/ui',
+  '/Users/x/work/go',
+  '/Users/x/work/AI',
+]) assert.equal(isScratchCwd(cwd), false, cwd);
+
+// --- the summary groups scratch sessions under their title -------------------
+const KEY = '2026-11-13';
+const day = (sessions) => ({
+  sess: new Map(sessions.map(([sid, cwd, ts]) => [sid, { proj: cwd.split('/').pop(), cwd, app: 'codex', agent: 'codex', ts, text: '' }])),
+  prompts: 1,
+});
+
+function usage(sessions, titles) {
+  const u = new AgentUsage({ settings: { agents: {}, primaryAgents: [] } });
+  u.files.set('/logs/one.jsonl', {
+    path: '/logs/one.jsonl', agent: 'codex', size: 1, offset: 1, mtime: 1,
+    days: new Map([[KEY, day(sessions)]]), msgs: new Map(), titles: new Map(), live: null,
+  });
+  for (const [sid, title] of Object.entries(titles)) u.meta.set(sid, { sid, agent: 'codex', title });
+  return u;
+}
+
+{
+  const u = usage(
+    [
+      ['a', '/Users/x/Documents/Codex/2026-11-13/zhe', [600, 601, 602, 603, 604]],
+      ['b', '/Users/x/claude/agent-deck', [600, 601, 602]],
+    ],
+    { a: '增强长期记忆共享' },
+  );
+  const summary = u.summary(KEY);
+  assert.deepEqual(Object.keys(summary.proj).sort(), ['agent-deck', '增强长期记忆共享'].sort());
+  assert.equal(summary.proj['增强长期记忆共享'].min, 4, 'scratch session keeps its minutes under the title');
+  assert.equal(summary.proj['agent-deck'].min, 2, 'a real project folder keeps its name');
+}
+
+// A scratch session without a title falls back to the folder name.
+{
+  const u = usage([['c', '/Users/x/Documents/Codex/2026-11-13/dui', [600, 601]]], {});
+  assert.deepEqual(Object.keys(u.summary(KEY).proj), ['dui']);
+}
+
+// A stored day keeps the labels it was written with until something touches it.
+// When SUMMARY_VERSION moves, rebuild() must refresh every cached day — that is
+// what makes a label change visible without waiting for new log lines.
+{
+  const u = usage([['a', '/Users/x/Documents/Codex/2026-11-13/zhe', [600, 601, 602]]], { a: '增强长期记忆共享' });
+  const store = new UsageStore({}, {});
+  store.days[KEY] = { proj: { zhe: { min: 2, out: 0, agents: {} } }, wall: 2, sessions: 1 };
+  assert.equal(store.summary, undefined);
+  assert.equal(store.rebuild(u), true, 'old labels are replaced');
+  assert.deepEqual(Object.keys(store.days[KEY].proj), ['增强长期记忆共享']);
+  assert.equal(store.summary, SUMMARY_VERSION);
+}
+
+// inferWorkspaceRoot resolves a file in a subdirectory (e.g. repo/src/view.js)
+// up to the repository root so Antigravity tracks `agent-deck`, not `src`.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-ws-root-'));
+  try {
+    const repo = path.join(tmp, 'agent-deck');
+    const src = path.join(repo, 'src');
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(repo, 'package.json'), '{}');
+    fs.writeFileSync(path.join(src, 'view.js'), '');
+    assert.equal(inferWorkspaceRoot(path.join(src, 'view.js')), repo);
+    assert.equal(sessionProjectName(inferWorkspaceRoot(src)), 'agent-deck');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// URL schemes and Gemini internal paths must never be turned into project names,
+// while real paths with CJK punctuation or Windows drive letters remain valid.
+{
+  assert.ok(USAGE_CACHE_VERSION >= 32);
+  for (const bad of [
+    'https://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d',
+    's://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d',
+    's://github.com/MatsuriMW/obsidian-agent-deck/issues/14',
+    's://mp.weixin.qq.com/s/sWNtXSgS7XptpiGrBGW9iQ',
+    'n://f8406ecc-a0f4-4d10-a3f7-39fd281d0888',
+    '/Users/chenchen/.gemini/config/plugins/gmail/skills/gmail/SKILL.md',
+    '/Users/chenchen/.gemini/antigravity-cli/brain/abc',
+  ]) {
+    assert.equal(isScratchCwd(bad), true, `isScratchCwd(${bad})`);
+    assert.equal(normalizeProjectRoot(bad), '', `normalizeProjectRoot(${bad})`);
+    assert.equal(sessionProjectName(bad), '', `sessionProjectName(${bad})`);
+    assert.equal(inferWorkspaceRoot(bad), '', `inferWorkspaceRoot(${bad})`);
+  }
+  assert.equal(projectName('s://chatgpt.com/s/cx_6b0ea8fe71e48191b747e917b020dc6d'), '?');
+  assert.equal(projectName('/Users/chenchen/.gemini/config/plugins/gmail/skills/gmail/SKILL.md'), 'Antigravity');
+  assert.equal(projectName('/Users/chenchen/.gemini/antigravity-cli/brain/abc'), 'Antigravity');
+
+  assert.equal(isScratchCwd('/Users/x/work/项目（测试）'), false);
+  assert.equal(sessionProjectName('/Users/x/work/项目（测试）'), '项目（测试）');
+  assert.equal(isScratchCwd('C:\\Users\\alice\\repo'), false);
+  assert.equal(sessionProjectName('C:\\Users\\alice\\repo'), 'repo');
+}
+
+console.log('PASS project labels: scratch workspaces use the session title, real folders keep their name');
+});
+
+}

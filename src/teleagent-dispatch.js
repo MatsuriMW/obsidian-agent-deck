@@ -364,6 +364,7 @@ function parseJsonLines(output) {
     .filter(Boolean);
 }
 
+/** @param {{ project?: string, text?: string, sinceMs?: number, dbs?: string[], runSql?: any }} [opts] */
 export function verifyDispatchedSession({ project, text, sinceMs, dbs, runSql } = {}) {
   const run = runSql || defaultRunSql;
   const proj = String(project || "").trim();
@@ -398,6 +399,7 @@ export function verifyDispatchedSession({ project, text, sinceMs, dbs, runSql } 
 // 只有四个条件同时成立才会真的派发：用户点了自动发送、目标就是 TeleAgent、当前平台有
 // 派发后端（Windows / Linux）、并且有项目名——没有项目名就退回复制交接，绝不猜目录。
 // Linux 后端由调用方注入（dispatchLinux），本模块不反向依赖它，保持模块图无环。
+/** @param {{ agent?: string, autoSend?: boolean, projectName?: string, text?: string, platform?: string, dispatch?: any, dispatchLinux?: any }} [opts] */
 export async function runHandoffDispatch({
   agent,
   autoSend,

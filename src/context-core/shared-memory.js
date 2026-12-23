@@ -164,6 +164,10 @@ export function buildPrivateTargetChecker(vault, { excludedDirs = [], configDir 
   };
 }
 
+/**
+ * @param {string} text
+ * @param {{ sharedTargetMap?: Map<string, string>, isPrivateTarget?: (target: string) => boolean, currentRelDir?: string, portable?: boolean }} [opts]
+ */
 export function rewritePortableLinks(text, { sharedTargetMap = new Map(), isPrivateTarget = () => false, currentRelDir = "", portable = true } = {}) {
   const { masked, restore } = maskCodeRegions(text);
   const replaced = masked.replace(WIKILINK_RE, (_full, rawTarget, rawSubpath = "", rawAlias = "") => {
@@ -195,6 +199,10 @@ export function rewritePortableLinks(text, { sharedTargetMap = new Map(), isPriv
   return restore(replaced);
 }
 
+/**
+ * @param {string} rawSource
+ * @param {{ sharedTargetMap?: Map<string, string>, isPrivateTarget?: (target: string) => boolean, currentRelDir?: string, portable?: boolean }} [opts]
+ */
 export function sanitizeSharedSourceLine(rawSource, { sharedTargetMap = new Map(), isPrivateTarget = () => false, currentRelDir = "" } = {}) {
   const src = String(rawSource || "").trim();
   if (!src) return { text: "", redacted: false };

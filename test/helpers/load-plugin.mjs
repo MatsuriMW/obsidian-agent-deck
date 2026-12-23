@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
+const BUNDLE_CACHE = new Map();
 
 export const DEFAULT_OBSIDIAN_STUB = `
 export const Platform = { isDesktop: true, isDesktopApp: true, isMobile: false, isMobileApp: false, isAndroidApp: false, isIosApp: false };
@@ -191,55 +192,61 @@ export async function loadPluginBundle(entryContents, {
   pngLoader = "stub",
   define = null,
 } = {}) {
-  const loader = { ".swift": "text", ".css": "text" };
-  if (pngLoader === "dataurl") loader[".png"] = "dataurl";
-  const filterRe = pngLoader === "dataurl" ? /^obsidian$|^@codemirror\// : /^obsidian$|^@codemirror\/|\.png$/;
-  const built = await esbuild.build({
-    stdin: { contents: entryContents, resolveDir: ROOT },
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    write: false,
-    loader,
-    ...(define ? { define } : {}),
-    plugins: [{
-      name: "test-external-stubs",
-      setup(b) {
-        if (extraStubs && Object.keys(extraStubs).length) {
-          b.onResolve({ filter: /.*/ }, (args) => {
-            if (Object.hasOwn(extraStubs, args.path)) {
-              return { path: args.path, namespace: "extra-stub" };
-            }
-            if (args.path.startsWith(".") && args.resolveDir) {
-              const abs = path.resolve(args.resolveDir, args.path);
-              const relRoot = path.relative(ROOT, abs).replace(/\\/g, "/");
-              const dotRelRoot = `./${relRoot}`;
-              if (Object.hasOwn(extraStubs, relRoot)) {
-                return { path: relRoot, namespace: "extra-stub" };
+  const cacheKey = JSON.stringify([entryContents, obsidianStub, cmStub, extraStubs, pngLoader, define]);
+  let codeText = BUNDLE_CACHE.get(cacheKey);
+  if (codeText === undefined) {
+    const loader = { ".swift": "text", ".css": "text" };
+    if (pngLoader === "dataurl") loader[".png"] = "dataurl";
+    const filterRe = pngLoader === "dataurl" ? /^obsidian$|^@codemirror\// : /^obsidian$|^@codemirror\/|\.png$/;
+    const built = await esbuild.build({
+      stdin: { contents: entryContents, resolveDir: ROOT },
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      write: false,
+      loader,
+      ...(define ? { define } : {}),
+      plugins: [{
+        name: "test-external-stubs",
+        setup(b) {
+          if (extraStubs && Object.keys(extraStubs).length) {
+            b.onResolve({ filter: /.*/ }, (args) => {
+              if (Object.hasOwn(extraStubs, args.path)) {
+                return { path: args.path, namespace: "extra-stub" };
               }
-              if (Object.hasOwn(extraStubs, dotRelRoot)) {
-                return { path: dotRelRoot, namespace: "extra-stub" };
+              if (args.path.startsWith(".") && args.resolveDir) {
+                const abs = path.resolve(args.resolveDir, args.path);
+                const relRoot = path.relative(ROOT, abs).replace(/\\/g, "/");
+                const dotRelRoot = `./${relRoot}`;
+                if (Object.hasOwn(extraStubs, relRoot)) {
+                  return { path: relRoot, namespace: "extra-stub" };
+                }
+                if (Object.hasOwn(extraStubs, dotRelRoot)) {
+                  return { path: dotRelRoot, namespace: "extra-stub" };
+                }
               }
-            }
-            return undefined;
+              return undefined;
+            });
+            b.onLoad({ filter: /.*/, namespace: "extra-stub" }, (args) => ({
+              contents: extraStubs[args.path],
+              loader: "js",
+            }));
+          }
+          b.onResolve({ filter: filterRe }, (args) => ({ path: args.path, namespace: "stub" }));
+          b.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
+            if (args.path === "obsidian") return { contents: obsidianStub, loader: "js" };
+            if (args.path.startsWith("@codemirror/")) return { contents: cmStub, loader: "js" };
+            return { contents: 'export default "";', loader: "js" };
           });
-          b.onLoad({ filter: /.*/, namespace: "extra-stub" }, (args) => ({
-            contents: extraStubs[args.path],
-            loader: "js",
-          }));
-        }
-        b.onResolve({ filter: filterRe }, (args) => ({ path: args.path, namespace: "stub" }));
-        b.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
-          if (args.path === "obsidian") return { contents: obsidianStub, loader: "js" };
-          if (args.path.startsWith("@codemirror/")) return { contents: cmStub, loader: "js" };
-          return { contents: 'export default "";', loader: "js" };
-        });
-      },
-    }],
-  });
+        },
+      }],
+    });
+    codeText = built.outputFiles[0].text;
+    BUNDLE_CACHE.set(cacheKey, codeText);
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-bundle-"));
   const modPath = path.join(dir, "bundle.mjs");
-  fs.writeFileSync(modPath, built.outputFiles[0].text, "utf8");
+  fs.writeFileSync(modPath, codeText, "utf8");
   try {
     return await import(pathToFileURL(modPath));
   } finally {
