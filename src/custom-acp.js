@@ -4,7 +4,7 @@
 import { AGENTS, AGENT_ORDER, BUILTIN_AGENT_IDS, BUILTIN_AGENT_SET, CUSTOM_AGENT_ID_RE } from "./constants.js";
 import { registerAgentCapability, unregisterAgentCapability } from "./agent-registry.js";
 import { resolveSecret } from "./security.js";
-import { splitShellArgs, unquoteWinPath } from "./platform.js";
+import { splitShellArgs, unquoteWinPath } from "./infra/platform.js";
 
 export { BUILTIN_AGENT_IDS };
 const REGISTERED_CUSTOM_IDS = new Set();

@@ -8,9 +8,9 @@ import {
   isCodexDesktop,
   sessionDeepLink,
 } from "./agent-registry.js";
-import { openExternal, openExternalAsync, writeClipboard } from "./host-bridge.js";
+import { openExternal, openExternalAsync, writeClipboard } from "./host/host-bridge.js";
 import { openTerminal, focusCliSession } from "./terminals.js";
-import { shellQuote, stripWinLongPrefix } from "./platform.js";
+import { shellQuote, stripWinLongPrefix } from "./infra/platform.js";
 import {
   findAgentBinary,
   findHermesCliBinary,

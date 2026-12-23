@@ -1,6 +1,6 @@
 // WorkBuddy / CodeBuddy JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { t } from "../i18n.js";
 import {
   applyClientTitle,

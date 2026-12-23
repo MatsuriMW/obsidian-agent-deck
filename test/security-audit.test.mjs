@@ -24,7 +24,7 @@ const { extractToolCallsFromJsonl,
 const { AGENTS } = await import('../src/constants.js');
 const { evaluatePermissionPolicy } = await import('../src/security.js');
 const { computeTaskMetrics, formatTaskMetricsTooltip } = await import('../src/task-metrics.js');
-const { resolveSqliteBinary } = await import('../src/sqlite.js');
+const { resolveSqliteBinary } = await import('../src/infra/sqlite.js');
 
 async function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sec-audit-"));

@@ -1,7 +1,7 @@
 // Shared JSONL session ingestor primitives (rounds, side questions, usage recording, step labels).
 
-import { cleanUserPrompt, isPromptText, normalizeMultiline, parseBtwPrompt } from "../prompt-text.js";
-import { pathBase } from "../platform.js";
+import { cleanUserPrompt, isPromptText, normalizeMultiline, parseBtwPrompt } from "../core/prompt-text.js";
+import { pathBase } from "../infra/platform.js";
 import { t } from "../i18n.js";
 
 export function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {

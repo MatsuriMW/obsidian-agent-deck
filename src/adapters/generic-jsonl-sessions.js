@@ -5,9 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { decompress } from "fzstd";
-import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../platform.js";
-import { querySqliteRows } from "../sqlite.js";
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { agentDeckHomeDir, osLocalAppDataDir, osUserDataDir, pathKey, splitLines, stripBom, toEpochMs } from "../infra/platform.js";
+import { querySqliteRows } from "../infra/sqlite.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { t } from "../i18n.js";
 import {
   defaultCustomTrackingDir,

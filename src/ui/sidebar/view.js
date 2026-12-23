@@ -7,14 +7,14 @@ import { setLucide, setBroomIcon } from "../icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
 import { t } from "../../i18n.js";
-import { resolveSessionDisplayTitle } from "../../session-title-core.js";
+import { resolveSessionDisplayTitle } from "../../core/session-title-core.js";
 import {
   createMemoSelector,
   patchClass,
   patchStyleVar,
   patchText,
   reconcileKeyed,
-} from "../../ui-reactive.js";
+} from "../../core/ui-reactive.js";
 import {
   createAgentCard,
   createSessionCard,
@@ -29,9 +29,9 @@ export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
 import { renderAmbientSection, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
-import { treePlan, treeOrder } from "../../session-tree.js";
-import { getAvailableUpdate } from "../../update-check.js";
-import { hostManagesPluginUpdates } from "../../host-bridge.js";
+import { treePlan, treeOrder } from "../../core/session-tree.js";
+import { getAvailableUpdate } from "../../core/update-check.js";
+import { hostManagesPluginUpdates } from "../../host/host-bridge.js";
 import { collectHostChoices, matchesHostFilter, remoteHostLabel } from "../../remote-ssh-config.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { withEffectiveDayCutoff } from "../../spiral-compat.js";

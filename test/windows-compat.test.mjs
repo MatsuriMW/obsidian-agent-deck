@@ -10,7 +10,7 @@ import {
   frontmatterEnd,
   parseFrontmatterBlock,
   extractWikilinkRefs,
-} from "../src/outline.js";
+} from "../src/core/outline.js";
 import {
   splitTask,
   kwLine,
@@ -42,7 +42,7 @@ import {
   projectName,
   normalizeProjectRoot,
   disambiguateProjectLabels,
-} from "../src/session-paths.js";
+} from "../src/host/session-paths.js";
 import {
   guardWinReservedFilename,
   isWinReservedFilename,
@@ -59,8 +59,8 @@ import {
   toWinNativePath,
   stripControlChars,
   sanitizeWinPathSegment,
-} from "../src/platform.js";
-import { openLocalPath, pickNativeFolder } from "../src/host-bridge.js";
+} from "../src/infra/platform.js";
+import { openLocalPath, pickNativeFolder } from "../src/host/host-bridge.js";
 import { deskRoots } from "../src/aux-session-meta.js";
 import { claudeDriver } from "../src/drivers/claude.js";
 import { antigravityDriver } from "../src/drivers/antigravity.js";
@@ -76,7 +76,7 @@ import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { deriveShortMemoryTitle, expandExtendsMemories } from "../src/memory-graph.js";
 import { memoryFileName, orderForReview } from "../src/memory-store.js";
 import { parseMarkdownToMemories } from "../src/memory-import-parser.js";
-import { isPathExcluded, isPrivateFrontmatter } from "../src/memory-query-core.js";
+import { isPathExcluded, isPrivateFrontmatter } from "../src/core/memory-query-core.js";
 import { parseProjectRuleMarkdown, applyStructuredRuleEdits } from "../src/project-rules.js";
 import { hasUnsafeWinVaultPath, parseProjectTaskSource, resolveProjectLogFolder } from "../src/project-task-model.js";
 import { detectJournalProviders } from "../src/llm.js";
@@ -87,7 +87,7 @@ import { planSlug } from "../src/planner.js";
 import { defaultProjectGlossaryPath } from "../src/context-core/project-glossary.js";
 import { clearVaultIndexCache, loadVaultIndex } from "../src/context-core/vault-index.js";
 import { findMemory } from "../src/context-core/memory-ops.js";
-import { resetSqliteBinaryCache, resolveSqliteBinary } from "../src/sqlite.js";
+import { resetSqliteBinaryCache, resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { acpSpawnArgs } from "../src/acp-runner.js";
 import { normalizeHookFsPath, readHooksJson } from "../src/adapters/hook-session-core.js";
 import { buildChatCutConversation } from "../src/adapters/chatcut-sessions.js";
@@ -759,7 +759,7 @@ test("Windows BOM frontmatter/privacy/rules/tasks, reserved paths, DSH/LLM disco
 });
 
 test("resolveNodeBinary on win32 discovers nvm-windows and fnm node.exe", async () => {
-  const { resolveNodeBinary } = await import("../src/platform.js");
+  const { resolveNodeBinary } = await import("../src/infra/platform.js");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ad-win-node-"));
   try {
     const nvmDir = path.join(root, "nvm");
@@ -799,7 +799,7 @@ test("resolveNodeBinary on win32 discovers nvm-windows and fnm node.exe", async 
 });
 
 test("CLI/MCP 的 Windows 库根保留盘符和 UNC 共享，支持带引号、长前缀和文件 URI", async () => {
-  const { resolveVaultRoot } = await import("../src/platform.js");
+  const { resolveVaultRoot } = await import("../src/infra/platform.js");
   for (const [input, expected] of [
     ['"D:\\资料 库\\笔记"', "D:\\资料 库\\笔记"],
     ["file:///D:/%E4%B8%AD%E6%96%87%20Vault", "D:\\中文 Vault"],
@@ -812,7 +812,7 @@ test("CLI/MCP 的 Windows 库根保留盘符和 UNC 共享，支持带引号、�
 test("cross-platform containment and external session matching handle mixed slashes and casing", async () => {
   const { isPathContainedIn } = await import("../src/context-core/config.js");
   const { buildExternalSessionCards } = await import("../src/project-task-model.js");
-  const { sameFolder } = await import("../src/platform.js");
+  const { sameFolder } = await import("../src/infra/platform.js");
   assert.equal(isPathContainedIn("C:/Vault", "c:\\vault\\Shared\\note.md"), true);
   assert.equal(isPathContainedIn("C:/Vault", "c:\\vault-other\\note.md"), false);
   assert.equal(isPathContainedIn("C:\\Vault\\", "c:/vault"), true);
@@ -839,8 +839,8 @@ test("path layer normalizes Windows traversal, file URIs, UNC styles, cross-styl
     pathKey,
     resolveNearestRealPath,
     toWinNativePath,
-  } = await import("../src/platform.js");
-  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/session-paths.js");
+  } = await import("../src/infra/platform.js");
+  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/host/session-paths.js");
 
   assert.equal(normalizeProjectFolder("C:\\work\\.."), "");
   assert.equal(normalizeProjectFolder("C:\\work\\\\repo"), "C:/work/repo");
@@ -889,9 +889,9 @@ test("Carbon review path-layer regressions: extended UNC, resolveVaultRoot, cont
     normalizeSafeVaultPath,
     pathKey,
     resolveVaultRoot,
-  } = await import("../src/platform.js");
+  } = await import("../src/infra/platform.js");
   const { isPathContainedIn } = await import("../src/context-core/config.js");
-  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/session-paths.js");
+  const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/host/session-paths.js");
 
   // Extended UNC mixed slashes
   assert.equal(normalizeFsPath("\\\\?\\UNC\\server\\share\\dir", { uncStyle: "posix" }), "//server/share/dir");

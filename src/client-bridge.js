@@ -4,11 +4,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { agentDeckHomeDir, writeAtomicSync } from "./platform.js";
-import { vaultConfigDir, vaultBasePath } from "./host-bridge.js";
+import { agentDeckHomeDir, writeAtomicSync } from "./infra/platform.js";
+import { vaultConfigDir, vaultBasePath } from "./host/host-bridge.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 import { buildRecentQuestions } from "./recent-questions.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 import { resolveEffectiveDayCutoff } from "./spiral-compat.js";
 
 export const CLIENT_BRIDGE_SCHEMA_VERSION = 1;

@@ -9,7 +9,7 @@
   - [ ] `src/ui/` / `src/styles/` 改动已同步 `UI_SUBLAYER_ALLOW`、`CSS_VIEW_SURFACES`、`src/styles/index.css`（1:1 双射）及 [`design-language-and-ui.md`](design-language-and-ui.md)
   - [ ] 改动 [`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs) / [`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 门禁规则已同步 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`test/lint-properties-and-proofs.test.mjs`](../../test/lint-properties-and-proofs.test.mjs)；改动路径层、软链接 containment 或移动端垫片已同步 [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md) 与 [`test/path-layer-properties.test.mjs`](../../test/path-layer-properties.test.mjs)
   - [ ] `src/` 全图保持 **0 循环依赖**；`src/context-core/` 保持零 Obsidian / Electron / `@codemirror/*` / `i18n.js` 边界
-  - [ ] 跨平台路径/原子写走 [`src/platform.js`](../../src/platform.js)，剪贴板/外链/配置目录走 [`src/host-bridge.js`](../../src/host-bridge.js)，子进程走 [`src/security.js`](../../src/security.js)
+  - [ ] 跨平台路径/原子写走 [`src/infra/platform.js`](../../src/platform.js)，剪贴板/外链/配置目录走 [`src/host/host-bridge.js`](../../src/host-bridge.js)，子进程走 [`src/security.js`](../../src/security.js)
 - **数据、契约与版本门禁**：
   - [ ] 保护手写内容、已改 AI 标题、代码块与已有链接；模型等待在按文件写入锁外执行
   - [ ] 上层视图与公共层无按 Agent/模型/客户端特判，无下游数据二次清洗或用魔法 `setTimeout` 掩盖竞态；缺失用量与活跃耗时绝不估算

@@ -4,14 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
-import { compactStringDigest } from "../src/platform.js";
+import { compactStringDigest } from "../src/infra/platform.js";
 import { openLocalStateDb } from "../src/local-state-db.js";
 import { loadUsageCacheSqlite, saveUsageCacheSqlite } from "../src/usage-cache.js";
 import { computeScanDelta } from "../src/scan-worker.js";
 import { applyScanDelta } from "../src/scan-worker-client.js";
 import { AgentUsage } from "../src/readers.js";
 import { DEFAULTS, deepMerge } from "../src/constants.js";
-import { loadNodeSqlite } from "../src/sqlite.js";
+import { loadNodeSqlite } from "../src/infra/sqlite.js";
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-perf-conv-"));
@@ -169,7 +169,7 @@ test("AgentDeckView._renderAgentGrid calls liveSessions once across many cards a
   const { AgentDeckView } = await loadPluginBundle("export * from './src/ui/sidebar/view.js';", {
     extraStubs: {
       "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-      "src/lattice.js": "export function lattice(){};",
+      "src/core/lattice.js": "export function lattice(){};",
       "src/ui/editor/editor.js": "export const SESSION_MIME='test';",
     },
   });

@@ -5,7 +5,7 @@ import { t } from "../../i18n.js";
 import { VaultNotePickerModal } from "./project-meta-modal.js";
 import { defaultProjectNotePath } from "../../project-task-model.js";
 import { focusLater, renderModalHead } from "../ui-primitives.js";
-import { patchText } from "../../ui-reactive.js";
+import { patchText } from "../../core/ui-reactive.js";
 
 /**
  * Prompt the user when adding a TODO to a project without a bound project note:

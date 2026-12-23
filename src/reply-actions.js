@@ -1,7 +1,7 @@
 import { AGENTS, truncate } from "./constants.js";
 import { blockAt, owningSessionTask, resolveThreadBlockLine } from "./delegation-payload.js";
-import { ignoredMarkdownLines, frontmatterEnd } from "./outline.js";
-import { sameFolder } from "./platform.js";
+import { ignoredMarkdownLines, frontmatterEnd } from "./core/outline.js";
+import { sameFolder } from "./infra/platform.js";
 import { FollowUpModal } from "./ui/modals/dialog.js";
 import { updateNote } from "./note-updates.js";
 import * as J from "./journal.js";
@@ -12,7 +12,7 @@ import {
 import { ReplyModal, chooseReplySession } from "./ui/reply-inbox/reply-modal.js";
 import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-view.js";
 import { inboxRemove } from "./reply-inbox.js";
-import { writeClipboard } from "./host-bridge.js";
+import { writeClipboard } from "./host/host-bridge.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

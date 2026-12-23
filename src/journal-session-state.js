@@ -8,12 +8,12 @@ import { taskBindingMap } from "./ai-records.js";
 import { getAgentCapability } from "./agent-registry.js";
 import { AGENTS, journalPath, resolveRecordRules, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
 import * as J from "./journal.js";
-import { CONT_REF_MARKER_RE } from "./outline.js";
+import { CONT_REF_MARKER_RE } from "./core/outline.js";
 import { projectNameForFolder, resolveRegisteredProjectNote, sessionProjectLabel } from "./project-folders.js";
-import { isPlaceholderClientTitle, resolveNativeClientTitle } from "./session-title-core.js";
-import { isPrivateFrontmatter } from "./memory-query-core.js";
+import { isPlaceholderClientTitle, resolveNativeClientTitle } from "./core/session-title-core.js";
+import { isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { t } from "./i18n.js";
-import { detectEol, normalizeEol } from "./platform.js";
+import { detectEol, normalizeEol } from "./infra/platform.js";
 
 const agentName = (id) => AGENTS[id]?.short || id;
 

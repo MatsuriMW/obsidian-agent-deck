@@ -4,11 +4,11 @@ import { isDelegatedSession } from "./constants.js";
 import { listJournalDays } from "./daily-worklog.js";
 import { sessionProjectResolver, projectKey, sidebarProjectKey } from "./project-folders.js";
 import { ALL_PROJECTS_ID } from "./project-attention-model.js";
-import { createPathExclusion, isPrivateFrontmatter } from "./memory-query-core.js";
-import { isMarkdownView, readObsidianTasksStatuses } from "./host-bridge.js";
-import { normalizeProjectFolder, pathKey } from "./platform.js";
-import { parseFrontmatterBlock } from "./outline.js";
-import { normalizeProjectRoot } from "./session-paths.js";
+import { createPathExclusion, isPrivateFrontmatter } from "./core/memory-query-core.js";
+import { isMarkdownView, readObsidianTasksStatuses } from "./host/host-bridge.js";
+import { normalizeProjectFolder, pathKey } from "./infra/platform.js";
+import { parseFrontmatterBlock } from "./core/outline.js";
+import { normalizeProjectRoot } from "./host/session-paths.js";
 import {
   buildVisibleProjectRows,
   isSidebarProjectHidden,

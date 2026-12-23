@@ -140,7 +140,7 @@ assert.equal(choices.children[0].attrs['aria-pressed'],'false');
 assert.equal(choices.children[1].attrs['aria-pressed'],'true');
 console.log('PASS settings choices immediately reflect the selected value without requiring a redraw');
 
-const { savePluginSettings } = await import('../src/scan-coordinator.js');
+const { savePluginSettings } = await import('../src/host/scan-coordinator.js');
 const save = {
   settings: plugin.settings,
   jobs: {},

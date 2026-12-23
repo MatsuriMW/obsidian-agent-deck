@@ -1,6 +1,6 @@
 // Desktop SQLite databases are read in a read-only transaction; no daemon, model call or database write.
 import { AGENTS } from "./constants.js";
-import { stripQwenWorkContext } from "./prompt-text.js";
+import { stripQwenWorkContext } from "./core/prompt-text.js";
 import {
   desktopQuery,
   desktopTime,

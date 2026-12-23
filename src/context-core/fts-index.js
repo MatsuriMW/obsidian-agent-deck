@@ -4,9 +4,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fencedLines, frontmatterEnd } from "../outline.js";
-import { isPrivateFrontmatter } from "../memory-query-core.js";
-import { loadNodeSqlite } from "../sqlite.js";
+import { fencedLines, frontmatterEnd } from "../core/outline.js";
+import { isPrivateFrontmatter } from "../core/memory-query-core.js";
+import { loadNodeSqlite } from "../infra/sqlite.js";
 import { aiGeneratedLineIndices, cleanUserNoteLine } from "./note-hygiene.js";
 
 export { loadNodeSqlite };

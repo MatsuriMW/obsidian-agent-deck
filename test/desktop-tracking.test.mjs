@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { AgentUsage } from '../src/readers.js';
-import { resolveSqliteBinary } from '../src/sqlite.js';
+import { resolveSqliteBinary } from '../src/infra/sqlite.js';
 import { readConversation } from '../src/conversation.js';
 import * as J from '../src/journal.js';
 import { dayKey, dayKeyToday, fmtClock, AGENTS, DEFAULTS, deepMerge } from '../src/constants.js';

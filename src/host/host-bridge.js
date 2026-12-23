@@ -2,7 +2,7 @@
 // Isolates Electron `remote` / `shell` / `clipboard` and Obsidian host metadata (`isDesktopHost`, `configDir`).
 
 import { execFile } from "node:child_process";
-import { toFileUrl, toWinNativePath } from "./platform.js";
+import { toFileUrl, toWinNativePath } from "../infra/platform.js";
 
 /**
  * Safely resolve Electron renderer/main module when running inside Obsidian or an Electron host.

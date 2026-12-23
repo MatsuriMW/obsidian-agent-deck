@@ -4,7 +4,7 @@ import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
 import { redactSecrets } from "./security.js";
-import { agentDeckHomeDir, isTestRuntime } from "./platform.js";
+import { agentDeckHomeDir, isTestRuntime } from "./infra/platform.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 
 export const TRACE_SCHEMA_VERSION = 1;

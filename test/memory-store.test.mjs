@@ -779,7 +779,7 @@ test("冲突边幂等写入、锚点分类口径、updateEntry 保字段、以�
   assert.equal(removeFrontmatterLinks("---\nconflicts_with:\n  - \"[[foo]]\"\n---\n", "conflicts_with", ["foo"])?.includes("conflicts_with"), false);
 
   // 4. A1+A3: deriveTrustLevel 单一真源 + status: proposed 保留与确认升格
-  const coreQuery = await import("../src/memory-query-core.js");
+  const coreQuery = await import("../src/core/memory-query-core.js");
   assert.equal(deriveTrustLevel, coreQuery.deriveTrustLevel);
   assert.equal(isMemoryStale, coreQuery.isMemoryStale);
   assert.equal(deriveTrustLevel({}), "unverified");

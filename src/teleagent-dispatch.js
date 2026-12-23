@@ -15,8 +15,8 @@ import path from "node:path";
 import { t } from "./i18n.js";
 import { teleAgentDatabases } from "./adapters/teleagent.js";
 import { quote as sqlQuote } from "./adapters/sqlite-session-helpers.js";
-import { querySqliteRowsSync } from "./sqlite.js";
-import { rmTempDirSync } from "./platform.js";
+import { querySqliteRowsSync } from "./infra/sqlite.js";
+import { rmTempDirSync } from "./infra/platform.js";
 import { expandedPathEntries, findInPathDirs } from "./cli-env.js";
 
 // 失败时回报的阶段名，前端/日志按它定位卡点，不要只说“失败了”。

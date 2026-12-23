@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../platform.js";
+import { agentDeckHomeDir, hasCorruptedWinHookPath, osUserDataDir, quoteHookArg, writeAtomicSync } from "../infra/platform.js";
 import { checkProcessRunning } from "../security.js";
 import {
   assignHookTokensSrc,

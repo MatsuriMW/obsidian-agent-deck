@@ -5,7 +5,7 @@
 // 依赖严格单向：只引用 ./journal.js、./prompt-text.js、./llm.js，禁止反向引入。
 
 import * as J from "./journal.js";
-import { condenseUserPrompt } from "./prompt-text.js";
+import { condenseUserPrompt } from "./core/prompt-text.js";
 import { runJournalModel } from "./llm.js";
 
 export const CONCLUSION_STYLES = {

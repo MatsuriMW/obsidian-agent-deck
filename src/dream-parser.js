@@ -2,7 +2,7 @@
 import { MEMORY_LABELS as LABELS, memoryId } from "./dream-entries.js";
 import { deriveTrustLevel } from "./memory-store.js";
 import { normalizeLinkName } from "./memory-graph.js";
-import { PROPOSAL_ONLY_RE, isMemoryCurrent, memoryProjectKey, pickMemoriesFromEntries } from "./memory-query-core.js";
+import { PROPOSAL_ONLY_RE, isMemoryCurrent, memoryProjectKey, pickMemoriesFromEntries } from "./core/memory-query-core.js";
 import { t } from "./i18n.js";
 
 const AI_EPHEMERAL_STATUS_RE = /(?:尚未实施|不能视为已验证|未说明是否实测|仍待.{0,12}验证|(?:只|仅)完成改造.{0,16}待.{0,8}验证)/;

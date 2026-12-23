@@ -32,7 +32,7 @@ test("ESLint AST guards catch direct violations, optional-chaining bypasses, and
   const clipOpt = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText?.("x");\n', "src/memory-commands.js");
   assert.ok(clipOpt.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("writeClipboard")));
 
-  const clipHostOk = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText("x");\n', "src/host-bridge.js");
+  const clipHostOk = await lintText(eslint, 'export const f = () => navigator?.clipboard?.writeText("x");\n', "src/host/host-bridge.js");
   assert.equal(clipHostOk.filter((m) => m.ruleId === "no-restricted-syntax").length, 0);
 
   // 2. Bare window.open (direct & optional-chained) blocked outside host-bridge.js
@@ -115,7 +115,7 @@ test("host guards cover computed properties, dynamic imports, and globalThis", a
     ["export const f = (details, k) => (details || {})[k];\n", "src/ui/modals/project-folder-modal.js"],
     ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/project-folders.js"],
     ["export const f = (normalizeProjectFolder, a, b) => a !== normalizeProjectFolder(b);\n", "src/session-groups.js"],
-    ["export const f = (normalizeProjectRoot, a, b) => normalizeProjectRoot(a) === b;\n", "src/session-paths.js"],
+    ["export const f = (normalizeProjectRoot, a, b) => normalizeProjectRoot(a) === b;\n", "src/host/session-paths.js"],
     ["export const f = (normalizeFsPath, a, b) => a !== normalizeFsPath(b);\n", "src/context-core/config.js"],
     ["export const f = (normalizeProjectFolder, a, b) => normalizeProjectFolder(a) === b;\n", "src/context-core/shared-memory.js"],
   ]) {
@@ -218,7 +218,7 @@ test("scripts/lint-arch.mjs pure checks detect cycles, layer leaks, size caps, w
 
   // 3. Layer boundaries (L0 leaf, context-core isolation, index.js -> vault-ops.js, L5 main.js back-import)
   const badGraph = arch.buildImportGraph({
-    "platform.js": 'import "./constants.js";',
+    "infra/platform.js": 'import "../constants.js";',
     "context-core/memory-ops.js": 'import "../view.js";',
     "context-core/index.js": 'export * from "./vault-ops.js";',
     "view.js": 'import "./main.js";',
@@ -524,30 +524,30 @@ test("scripts/lint-arch.mjs checkTestHygiene blocks vm and node:vm imports in te
 
 test("scripts/lint-arch.mjs checkSessionTitleBoundary catches direct menuBarAutoTitles indexing, missing imports, and duplicate classifiers", () => {
   const errs = arch.checkSessionTitleBoundary({
-    "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
-    "menubar-state.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
-    "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
+    "ui/sidebar/view-cards.js": 'import { resolveSessionDisplayTitle } from "../../core/session-title-core.js"; export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || resolveSessionDisplayTitle;',
+    "menubar-state.js": 'import { resolveSessionDisplayTitle } from "./core/session-title-core.js"; export const f = (c, id) => c?.menuBarAutoTitles?.[id]?.title || resolveSessionDisplayTitle;',
+    "recent-questions.js": 'import { resolveSessionDisplayTitle } from "./core/session-title-core.js"; export const f = (c, id) => c?.["menuBarAutoTitles"]?.[id] || resolveSessionDisplayTitle;',
     "client-bridge.js": "export const build = (x) => x.title;",
-    "session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
+    "host/session-paths.js": "export function isPlaceholderClientTitle(t) { return !t; } const PLACEHOLDER_CLIENT_TITLES = new Set(); export { PLACEHOLDER_CLIENT_TITLES };",
     "session-titles.js": 'export const f = (s, sid) => s.menuBarAutoTitles[sid]?.title || "";',
-    "session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
+    "core/session-title-core.js": 'export function isPlaceholderClientTitle(t) { return !t; } export const f = (a, sid) => a?.[sid]?.title || "";',
     "journal-session-state.js": 'export const f = (c, sid) => c?.menuBarAutoTitles?.[sid]?.title || "";',
-    "journal-text.js": 'import { isNoisePathBase } from "./session-title-core.js"; export { isNoisePathBase };',
+    "journal-text.js": 'import { isNoisePathBase } from "./core/session-title-core.js"; export { isNoisePathBase };',
     "spiral-compat.js": "export const snap = (x) => x.title;",
-    "scan-coordinator.js": 'export { spiralUsageSnapshot } from "./spiral-compat.js";',
+    "host/scan-coordinator.js": 'export { spiralUsageSnapshot } from "../spiral-compat.js";',
   });
   assert.ok(errs.some((e) => e.includes("src/ui/sidebar/view-cards.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/menubar-state.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/recent-questions.js") && e.includes("menuBarAutoTitles")));
   assert.ok(errs.some((e) => e.includes("src/client-bridge.js") && e.includes("must import resolveSessionDisplayTitle")));
   assert.ok(errs.some((e) => e.includes("src/spiral-compat.js") && e.includes("must import resolveSessionDisplayTitle")));
-  assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
-  assert.ok(errs.some((e) => e.includes("src/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
+  assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates isPlaceholderClientTitle")));
+  assert.ok(errs.some((e) => e.includes("src/host/session-paths.js") && e.includes("duplicates PLACEHOLDER_CLIENT_TITLES")));
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-titles.js ")), false);
-  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/session-title-core.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/core/session-title-core.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-session-state.js ")), false);
   assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/journal-text.js ")), false);
-  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/scan-coordinator.js ")), false);
+  assert.equal(errs.some((e) => e.startsWith("Session title boundary violation: src/host/scan-coordinator.js ")), false);
   assert.equal(errs.length, 7);
 });
 
@@ -897,7 +897,7 @@ const { HOST_CAPABILITY_KEYS,
   isMarkdownView,
   isVaultFile,
   isVaultFolder,
-  vaultConfigDir } = await import('../src/host-bridge.js');
+  vaultConfigDir } = await import('../src/host/host-bridge.js');
 const { CLIENT_BRIDGE_SCHEMA_VERSION,
   PLUGIN_API_VERSION,
   CLIENT_BRIDGE_COMMANDS,
@@ -988,6 +988,46 @@ test("protocol golden contracts lock plugin.api v1, clientBridge v1, host capabi
   assert.equal(contextCore.FTS_SCHEMA_VERSION, golden.contextCoreV1.ftsSchemaVersion);
   assert.equal(typeof contextCore.loadVaultIndex, "function");
   assert.equal(typeof contextCore.verifyMcpHandshake, "function");
+});
+
+test("checkDirectiveComments enforces reasoned suppress directives and bans @ts-ignore", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  const errs = arch.checkDirectiveComments({
+    "core/bad.js": [
+      "// eslint-disable-next-line no-control-regex",
+      "/* eslint-disable */",
+      "// @ts-ignore -- banned even with reason",
+      "// @ts-expect-error",
+      "export const a = 1;",
+    ].join("\n"),
+    "core/good.js": [
+      "// eslint-disable-next-line no-control-regex -- Strip ANSI escape sequences",
+      "/* eslint-disable -- Vendored parser */",
+      "// @ts-expect-error -- Obsidian internal property",
+      "export const b = 1;",
+    ].join("\n"),
+    "core/safe.js": 'export const s = "// eslint-disable-next-line foo // @ts-ignore // @ts-expect-error";',
+  });
+  assert.equal(errs.length, 4, errs.join("; "));
+  assert.ok(errs.some((e) => e.includes("src/core/bad.js:1")));
+  assert.ok(errs.some((e) => e.includes("src/core/bad.js:2")));
+  assert.ok(errs.some((e) => e.includes("src/core/bad.js:3") && e.includes("@ts-ignore")));
+  assert.ok(errs.some((e) => e.includes("src/core/bad.js:4") && e.includes("@ts-expect-error")));
+});
+
+test("checkRootFlatnessRatchet blocks new root files and flags stale legacy entries", async () => {
+  const arch = await import("../scripts/lint-arch.mjs");
+  assert.deepEqual(
+    arch.checkRootFlatnessRatchet(["main.js", "legacy.js", "core/new.js"], new Set(["legacy.js"])),
+    [],
+  );
+  const errs = arch.checkRootFlatnessRatchet(
+    ["main.js", "unregistered.js", "core/moved.js"],
+    new Set(["stale-moved.js"]),
+  );
+  assert.equal(errs.length, 2, errs.join("; "));
+  assert.ok(errs.some((e) => e.includes("src/unregistered.js")));
+  assert.ok(errs.some((e) => e.includes("stale-moved.js")));
 });
 
 }

@@ -1518,7 +1518,7 @@ assert.ok(!mixed.includes('❓ 第1轮')&&mixed.includes('❓ 第2轮'));
 assert.equal(write(mixed,'brief',[round,next]),mixed,'lowering detail preserves previously saved questions and text');
 console.log('PASS distinct log detail and append-only existing rounds');
 
-const {changeLogDetail,detailForRound}=await import('../src/log-detail.js');
+const {changeLogDetail,detailForRound}=await import('../src/core/log-detail.js');
 const settings={autoLogDetail:'brief',autoLogDetailHistory:[]};changeLogDetail(settings,'detailed',200);
 assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:100}),'brief');
 assert.equal(detailForRound(settings.autoLogDetail,settings.autoLogDetailHistory,{at:300}),'detailed');
@@ -1571,7 +1571,7 @@ console.log('PASS latest-progress transitions preserve all saved records and use
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { RECORD_FOLD_COMMANDS,foldTargets } = await import('../src/fold-actions.js');
+const { RECORD_FOLD_COMMANDS,foldTargets } = await import('../src/core/fold-actions.js');
 
 test("fold actions", async () => {
 const groups=[{key:'parent',line:0,records:[1,2,3,4]},{key:'child',line:2,records:[3,4]},{key:'next',line:8,records:[9]}];

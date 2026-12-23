@@ -125,7 +125,7 @@ rl.on('line',s=>{const m=JSON.parse(s);if(m.id==null)return;let result={};if(m.m
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { attentionReason, AttentionTracker } = await import('../src/attention.js');
+const { attentionReason, AttentionTracker } = await import('../src/core/attention.js');
 
 test("attention", async () => {
 assert.equal(attentionReason({state:'needs-approval'}),'需要授权');

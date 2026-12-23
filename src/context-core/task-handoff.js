@@ -9,8 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expandHome, guardWinReservedFilename, writeAtomicSync } from "../platform.js";
-import { fencedLines, frontmatterEnd, parseFrontmatterBlock, safeDecodeUri, width, yamlStr } from "../outline.js";
+import { expandHome, guardWinReservedFilename, writeAtomicSync } from "../infra/platform.js";
+import { fencedLines, frontmatterEnd, parseFrontmatterBlock, safeDecodeUri, width, yamlStr } from "../core/outline.js";
 import { isCaseInsensitiveFs, isPathContainedIn, normalizeRelPath, readPluginConfig, readVaultFileStrict, realPathSafe } from "./config.js";
 import { cleanUserNoteLine, outputLinkKind, isHandoffHeaderLine } from "./note-hygiene.js";
 

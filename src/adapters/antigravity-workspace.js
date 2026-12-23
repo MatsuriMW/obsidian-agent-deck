@@ -14,9 +14,9 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { normalizeFsPath, osUserDataDir } from "../platform.js";
-import { querySqliteRows } from "../sqlite.js";
-import { projectName } from "../session-paths.js";
+import { normalizeFsPath, osUserDataDir } from "../infra/platform.js";
+import { querySqliteRows } from "../infra/sqlite.js";
+import { projectName } from "../host/session-paths.js";
 import { sessionProjectRoot } from "../project-folders.js";
 
 const OUTSIDE_OF_PROJECT = "outside-of-project";

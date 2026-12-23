@@ -2,7 +2,7 @@
 // Exposes 7 memory tools + 4 vault context tools (+ optional `memory_propose` under `--allow-write`).
 
 import fs from "node:fs";
-import { resolveVaultRoot } from "../platform.js";
+import { resolveVaultRoot } from "../infra/platform.js";
 import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./project-glossary.js";
 import { isMainModule, mcpSettingsOf, readPluginConfig } from "./config.js";
 import {

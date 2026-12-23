@@ -9,7 +9,7 @@ import {
   patchStyleVar,
   patchText,
   reconcileKeyed,
-} from "../src/ui-reactive.js";
+} from "../src/core/ui-reactive.js";
 
 function createRealDomMock(tag = "div", opts = {}, doc = null) {
   const classes = new Set(String(opts.cls || "").split(/\s+/).filter(Boolean));
@@ -148,7 +148,7 @@ const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await loadPlugin
   obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
   extraStubs: {
     "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-    "src/lattice.js": "export function lattice(){};",
+    "src/core/lattice.js": "export function lattice(){};",
     "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
   },
 });

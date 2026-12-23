@@ -1,8 +1,8 @@
 // Move only Agent Deck outputs. A user-selected parent may also contain unrelated notes.
 import { isDemoFile, managedDataPaths, memoryPaths, resolveDataPaths } from "./data-paths.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
-import { normalizeDataDir, normalizeVaultPath, removeEmptyVaultDir } from "./platform.js";
-import { isVaultFolder, vaultBasePath, vaultConfigDir, vaultEntry, vaultIgnoresCase } from "./host-bridge.js";
+import { normalizeDataDir, normalizeVaultPath, removeEmptyVaultDir } from "./infra/platform.js";
+import { isVaultFolder, vaultBasePath, vaultConfigDir, vaultEntry, vaultIgnoresCase } from "./host/host-bridge.js";
 import { ensureVaultFolder } from "./note-updates.js";
 import { t } from "./i18n.js";
 

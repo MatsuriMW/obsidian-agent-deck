@@ -9,7 +9,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, toEpochMs } from "../platform.js";
+import { expandHome, toEpochMs } from "../infra/platform.js";
 
 export function geminiCliHome(homeDir = os.homedir(), env = process.env) {
   if (env?.GEMINI_CLI_HOME) return expandHome(env.GEMINI_CLI_HOME, homeDir);

@@ -2,8 +2,8 @@
 
 import { AGENTS, truncate } from "../../constants.js";
 import { blockAt, findLink } from "../../delegation-payload.js";
-import { ancestorLines } from "../../outline.js";
-import { detectEol, normalizeEol } from "../../platform.js";
+import { ancestorLines } from "../../core/outline.js";
+import { detectEol, normalizeEol } from "../../infra/platform.js";
 import { uninstalledAgentsFor } from "../../agent-binaries.js";
 import { pickBackgroundDelegateTarget } from "../../harness-detect.js";
 import { folderExists, resolveProjectForTask } from "../../project-folders.js";
@@ -11,7 +11,7 @@ import { dispatchRefresh } from "../editor/editor-refresh.js";
 import { mentionTrigger } from "../../task-mentions.js";
 import { updateNote } from "../../note-updates.js";
 import { defaultDestination, destinations } from "../../workflow.js";
-import { safeRun } from "../../runtime-guard.js";
+import { safeRun } from "../../core/runtime-guard.js";
 import { judgeWave, newFindings, syncSeen, STEWARD_WATCH_MS } from "../../steward-watch.js";
 import * as J from "../../journal.js";
 import {

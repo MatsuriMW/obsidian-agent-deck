@@ -6,7 +6,7 @@ import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
 import { ingestDshLine } from "../agent-ingestors.js";
-import { stripBom } from "../platform.js";
+import { stripBom } from "../infra/platform.js";
 import { createAcpDriver, createJsonlDriver } from "./driver-contract.js";
 import {
   discoverJsonlFiles,

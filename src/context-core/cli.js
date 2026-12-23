@@ -4,7 +4,7 @@ import { formatGlossaryHistory, formatProjectGlossary, loadProjectGlossary, matc
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveVaultRoot } from "../platform.js";
+import { resolveVaultRoot } from "../infra/platform.js";
 import { fileURLToPath } from "node:url";
 import {
   MEMORY_DIR_DEFAULT,

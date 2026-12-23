@@ -5,15 +5,15 @@ import { t } from "./i18n.js";
 import {
   LIST_RE, width, frontmatterEnd, ignoredMarkdownLines, indentedCodeBlockLines,
   stripInlineCodeSpans, extractWikilinkRefs, parseMirrorRef,
-} from "./outline.js";
+} from "./core/outline.js";
 import { kwLine, linkLine, parseLink, RECORD_LINE_RE, QUESTION_RE, RESULT_RE } from "./journal-core.js";
 import { blockIdOf, stripBlockId, stripInlineTitleMarkup, extractConclusionBody } from "./journal-text.js";
 import { cleanBoardCardTitle } from "./fractal-board-model.js";
 import { CHILD_GROUP } from "./journal-child-executions.js";
-import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./platform.js";
+import { detectEol, isWinReservedFilename, normalizeEol, restoreEol, sameFolder, sanitizeFilename, stripBom, stripControlChars } from "./infra/platform.js";
 import { projectKey, sessionProjectResolver } from "./project-folders.js";
-import { normalizeProjectRoot } from "./session-paths.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { normalizeProjectRoot } from "./host/session-paths.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 import { isActiveNowSession, isWaitingSession, normalizeJobState } from "./session-groups.js";
 import { activeJob } from "./workflow.js";
 

@@ -14,7 +14,7 @@ import { t3CodeDataDir } from "./adapters/t3code-sessions.js";
 import { startRound, finishRound } from "./agent-ingestors.js";
 import { getDriver, listProjectDrivers, listSessionBatchDrivers, listSqliteDrivers } from "./drivers/index.js";
 import { normalizeClientProjectFolders } from "./project-folders.js";
-import { isPlaceholderClientTitle } from "./session-paths.js";
+import { isPlaceholderClientTitle } from "./host/session-paths.js";
 import { listCustomTrackingAgents, isCustomTrackingFormatSqlite, resolveCustomTrackingPath } from "./custom-tracking.js";
 import { remoteGeminiDirs, remoteHostDatabases, remoteKimiCodeDirGroups, resolveRemoteHostForPath } from "./remote-ssh-config.js";
 import { discoverCustomSqliteDbs, discoverCustomSqliteDbsAsync } from "./adapters/sqlite-session-helpers.js";

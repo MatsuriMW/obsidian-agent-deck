@@ -5,7 +5,7 @@
 // agents can be registered without modifying `src/readers.js`.
 
 import { AGENTS } from "./constants.js";
-import { compactStringDigest } from "./platform.js";
+import { compactStringDigest } from "./infra/platform.js";
 import { ingestCursorEvent } from "./adapters/cursor-sessions.js";
 import { ingestTraeEvent } from "./adapters/trae-sessions.js";
 import { ingestGenericJsonlLine } from "./adapters/generic-jsonl-sessions.js";

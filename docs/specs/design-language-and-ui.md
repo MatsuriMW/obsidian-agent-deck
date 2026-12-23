@@ -1,6 +1,6 @@
 # 设计语言与 UI 规范
 
-> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/styles/`、`src/ui/`（共享原语与 13 界面子目录）、`src/ui-reactive.js`、`src/host-bridge.js`
+> 基线：**v1.27.3**（2026-12-21）｜ 管辖模块：`src/styles/`、`src/ui/`（共享原语与 13 界面子目录）、`src/core/ui-reactive.js`、`src/host/host-bridge.js`
 
 ## 1. 样式分层架构（`src/styles/` → `styles.css`）
 
@@ -26,7 +26,7 @@
 - 回复信箱和回复弹窗的「回答并继续」优先使用原提问会话。原会话不可用或无法唯一判断时保留当前草稿，显示会话候选且不预选。用户选定后再次提交才写入并发送。「先记下回答」只写笔记。核对时读取失败保留待答项。
 - 本地项目绑定笔记时复用确认弹窗，显示项目和笔记路径，自动注入默认勾选，可取消勾选只绑定。已有项目用「更多项目操作 → 项目笔记软链接…」开启或关闭，取消不写盘。远程项目不提供此操作。
 - **默认左对齐**：正文、标题、表单控件、选项卡片与设置按钮默认 `text-align: left`（仅统计列、空占位与微图标胶囊例外）；共用统一键盘 `:focus-visible` 焦点环。
-- **键值 DOM 增量协调（`src/ui-reactive.js`）**：`src/ui/review/review-view.js` 与 `src/ui/workbench/workbench-modal.js` 走 `keyedDom` / `ui-reactive` 增量复用与属性补丁，禁止 `root.empty()` 全量重建破坏拖拽、滚动位置与 IME 组字。
+- **键值 DOM 增量协调（`src/core/ui-reactive.js`）**：`src/ui/review/review-view.js` 与 `src/ui/workbench/workbench-modal.js` 走 `keyedDom` / `ui-reactive` 增量复用与属性补丁，禁止 `root.empty()` 全量重建破坏拖拽、滚动位置与 IME 组字。
 - **侧栏密度与「现在」分组**：
   - `1–3` 个可见 Agent 显横条，`4+` 个切紧凑卡片；拖拽时不支持委派的卡片（`.is-no-drop`，含 `trackingOnly`）在 `body.ad-dragging-item` 期间灰显并阻断落放（`.is-drop-blocked`）。
   - 侧栏按项目分组时与看板、日记共用登记名。
@@ -43,7 +43,7 @@
   - **委派（`src/ui/settings/delegate.js`）**：位于第 2 顺位；4 张卡片——「默认委派到」（可折叠，默认展开；目标可选态只看能力表与本机 CLI，只能复制交接的目标带 `.ad-target__reason` 说明，不可选的加 `.is-disabled` + `aria-disabled`）「Agent 配置」（默认折叠，搜索或直跳可用模型时自动展开；`.ad-models-card` + `.ad-delegate-list` 手风琴、跨 Agent 搜索、13 家目录型 Agent 即时保存可用模型抽屉、`T3 Code` 设置及折叠的 `passive-agents` / `custom-acp`）「路由与发送规则」（`.ad-proj-chip` 用 `display: inline-block` 防 flex 省略号失效；普通笔记派发在日记中合并为「仅挂镜像 / 写入完整条目 / 不写入日记」三选一）「多任务与终端」（`cliTerminal` 按平台显示，`win32` 标 WSL tmux；管家关闭时隐藏看护开关）。
   - **Dreaming（`src/ui/settings/dream.js`）**：记忆工作区、Dreaming 核心（单文件记忆路径仅在迁移前显示）与共享记忆（`MemoryBoardView` 对 `status: proposed` 显示琥珀色 `.ad-memory-board__proposed`）。
   - **实验功能（`src/ui/settings/experimental.js`）**：外部 Agent 接入（`mcp-clients` 与 `recall-hooks` 默认折叠并显示连接计数、本地 FTS5 状态与握手测试；「隐私与目录隔离」直跳并展开「委派 → 路由与发送规则 → 更多设置」不注入目录）。
-  - **关于（`src/ui/settings/about.js`）**：简介标语下方展示 `开发者：马自立`（抖音 / 小红书）与 `用户群：`（抖音 / 小红书 + 悬停二维码浮层 `.ad-about-qr-pop` / Discord）图标按钮（`.ad-about-author` · `button.ad-about-social-btn`）；桌面专属按钮经 `src/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
+  - **关于（`src/ui/settings/about.js`）**：简介标语下方展示 `开发者：马自立`（抖音 / 小红书）与 `用户群：`（抖音 / 小红书 + 悬停二维码浮层 `.ad-about-qr-pop` / Discord）图标按钮（`.ad-about-author` · `button.ad-about-social-btn`）；桌面专属按钮经 `src/host/host-bridge.js` `isDesktopHost(app)` 判断让位，内置 Agent 徽标列表（`about-agents`）默认折叠。
 - **跨笔记项目任务指挥台（`src/ui/project-board/`）**：吸顶 3 层承接历史前进/后退、`__all__` 全部项目切换、可拖序 6 主视图（`待决策 / 进行中 / 待派发 / 智能体 / 看板 / 全部`，`预估时间` 入 `…` 菜单）、快速添加 TODO、来源/Agent 筛选、注意力刻度尺与 Pin Dock（≤5）。单击正文折叠/展开；多选走右键（含二级「修改任务状态」）/ `⌘/Ctrl+单击` / 复选框；待决策首按钮为状态调整（外部会话可记入项目笔记），配正交追问/派发/查看、卡内 `❓` 回复与 4s 撤回；自适应胶囊、分视图字阶、左下角黑白密度浮窗（0/1/2 档，嵌入与窄屏降级顶栏分段）及专注双栏。详见 [`project-workbench-fusion-spec.zh-CN.md`](project-workbench-fusion-spec.zh-CN.md)。
 - **AI 协作回顾（`src/ui/review/review-view.js` · `views/review.css`）**：热力图、控件、KPI、洞察常驻；作息/Agent/模型/项目/跨会话任务/明细/安全护栏可折叠（`h2 > button.ad-review__fold` + `aria-expanded`/`aria-controls`，`section.is-collapsed` 隐藏 `.ad-review__sectionbody`）。安全与跨会话任务默认折叠，`dashboardCollapsed` 仅存非默认项；项目表前 10 行、模型表前 5 行，展开态不持久化。
 - **图谱溯源**：来源节点与详情通过 Obsidian 元数据解析真实笔记与块锚点，缺失时不生成空白文件。

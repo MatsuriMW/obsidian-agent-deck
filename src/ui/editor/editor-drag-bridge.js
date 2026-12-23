@@ -5,7 +5,7 @@ import { StateEffect, StateField, Prec } from "@codemirror/state";
 import * as J from "../../journal.js";
 import { setLucide } from "../icons.js";
 import { AGENTS, SESSION_MIME, ITEM_MIME } from "../../constants.js";
-import { isPrimaryMod } from "../../host-bridge.js";
+import { isPrimaryMod } from "../../host/host-bridge.js";
 import { t as tr } from "../../i18n.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 

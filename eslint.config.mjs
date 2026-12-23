@@ -14,23 +14,23 @@ const COMMON_RESTRICTED_SYNTAX = [
 const HOST_ADAPTER_SYNTAX_GUARDS = [
   {
     selector: "MemberExpression[object.name='navigator']:matches([property.name='clipboard'],[property.value='clipboard'])",
-    message: "Use writeClipboard() from src/host-bridge.js instead of bare navigator.clipboard.",
+    message: "Use writeClipboard() from src/host/host-bridge.js instead of bare navigator.clipboard.",
   },
   {
     selector: "CallExpression > MemberExpression.callee[object.name='window']:matches([property.name='open'],[property.value='open'])",
-    message: "Use openExternal() / openExternalAsync() from src/host-bridge.js instead of bare window.open().",
+    message: "Use openExternal() / openExternalAsync() from src/host/host-bridge.js instead of bare window.open().",
   },
   {
     selector: "BinaryExpression[operator='instanceof'][right.name=/^(MarkdownView|TFile|TFolder)$/]",
-    message: "Use isMarkdownView()/isVaultFile()/isVaultFolder() from src/host-bridge.js instead of cross-realm instanceof.",
+    message: "Use isMarkdownView()/isVaultFile()/isVaultFolder() from src/host/host-bridge.js instead of cross-realm instanceof.",
   },
   {
     selector: "BinaryExpression[operator='instanceof'][right.object.name='OB'][right.property.name=/^(MarkdownView|TFile|TFolder)$/]",
-    message: "Use isMarkdownView()/isVaultFile()/isVaultFolder() from src/host-bridge.js instead of instanceof OB.*.",
+    message: "Use isMarkdownView()/isVaultFile()/isVaultFolder() from src/host/host-bridge.js instead of instanceof OB.*.",
   },
   {
     selector: "CallExpression[arguments.0.type='Literal'][arguments.0.value='electron']",
-    message: "Use getElectronModule() / getElectronRemote() from src/host-bridge.js instead of direct electron require().",
+    message: "Use getElectronModule() / getElectronRemote() from src/host/host-bridge.js instead of direct electron require().",
   },
 ];
 
@@ -112,10 +112,8 @@ const CONTEXT_CORE_SYNTAX_RULES = [
 ];
 
 const OBSIDIAN_HOST_ALLOWLIST = [
-  "src/host-bridge.js",
+  "src/host/**/*.js",
   "src/context-core/config.js",
-  "src/session-paths.js",
-  "src/scan-coordinator.js",
 ];
 
 const NODE_GLOBALS = {
@@ -295,9 +293,10 @@ export default [
       ],
     },
   },
-  // 4. Allowlisted .obsidian discovery files (keep non-.obsidian DOM & host guards active)
+  // 4. Allowlisted .obsidian discovery files under src/host/ (keep non-.obsidian DOM & host guards active)
   {
-    files: ["src/session-paths.js", "src/scan-coordinator.js"],
+    files: ["src/host/**/*.js"],
+    ignores: ["src/host/host-bridge.js"],
     rules: {
       "no-restricted-syntax": [
         "error",
@@ -308,9 +307,9 @@ export default [
       ],
     },
   },
-  // 5. src/host-bridge.js: sole owner of clipboard/openExternal/electron/instanceof guards
+  // 5. src/host/host-bridge.js: sole owner of clipboard/openExternal/electron/instanceof guards
   {
-    files: ["src/host-bridge.js"],
+    files: ["src/host/host-bridge.js"],
     rules: {
       "no-restricted-syntax": [
         "error",

@@ -5,33 +5,33 @@ import path from "path";
 import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, MODEL_CATALOG, clamp, defaultModelFor,
-} from "./constants.js";
-import { isTestRuntime } from "./platform.js";
-import { RUNTIME_STATE_KEYS } from "./local-state-db.js";
-import { saveRuntimeState } from "./plugin-persistence.js";
-import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "./usage-cache.js";
-import { applyScanDelta } from "./scan-worker-client.js";
-import { syncBtwFeedToVault } from "./recent-questions.js";
-import { listRemoteHosts, remoteHostSourceSignature } from "./remote-ssh-config.js";
-import { AgentUsage, collectRemoteHostDays } from "./readers.js";
-import { recommendPrimaryAgents, settingsAgentOrder } from "./ui/settings/agents.js";
-import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "./harness-detect.js";
-import { safeRun } from "./runtime-guard.js";
-import { refreshAgentWatchers, closeAllAgentWatchers } from "./agent-watchers.js";
-import { effectiveDayCutoff } from "./spiral-compat.js";
+} from "../constants.js";
+import { isTestRuntime } from "../infra/platform.js";
+import { RUNTIME_STATE_KEYS } from "../local-state-db.js";
+import { saveRuntimeState } from "../plugin-persistence.js";
+import { mergeUsageFiles, maybeCompactSettledUsage, maybeSaveUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey } from "../usage-cache.js";
+import { applyScanDelta } from "../scan-worker-client.js";
+import { syncBtwFeedToVault } from "../recent-questions.js";
+import { listRemoteHosts, remoteHostSourceSignature } from "../remote-ssh-config.js";
+import { AgentUsage, collectRemoteHostDays } from "../readers.js";
+import { recommendPrimaryAgents, settingsAgentOrder } from "../ui/settings/agents.js";
+import { detectInstalledHarnesses, applyHarnessDetection, pickDefaultDelegateTarget } from "../harness-detect.js";
+import { safeRun } from "../core/runtime-guard.js";
+import { refreshAgentWatchers, closeAllAgentWatchers } from "../agent-watchers.js";
+import { effectiveDayCutoff } from "../spiral-compat.js";
 import { vaultConfigDir } from "./host-bridge.js";
-import { t } from "./i18n.js";
-import { KERNEL_EVENTS } from "./kernel/event-bus.js";
-import { resolveKernelContext } from "./kernel/resolve-context.js";
-import * as J from "./journal.js";
-import { ensureHistoryScopes, withHistoryAtLeast } from "./history-scope.js";
+import { t } from "../i18n.js";
+import { KERNEL_EVENTS } from "../kernel/event-bus.js";
+import { resolveKernelContext } from "../kernel/resolve-context.js";
+import * as J from "../journal.js";
+import { ensureHistoryScopes, withHistoryAtLeast } from "../history-scope.js";
 
-export { agentCatalog } from "./agent-registry.js";
-export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "./spiral-compat.js";
+export { agentCatalog } from "../agent-registry.js";
+export { spiralJournalCutoff, effectiveDayCutoff, projectSpiralActivity, spiralUsageSnapshot } from "../spiral-compat.js";
 export {
   extStateSig, refreshExternalState, pollExternalState, applyExternalState, lineProgressInfo, liveSessions, recentSessions,
-} from "./external-state.js";
-export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "./plugin-persistence.js";
+} from "../external-state.js";
+export { initLocalStateDb, saveRuntimeState, savePluginSettings, savePluginJobs } from "../plugin-persistence.js";
 
 const fsp = fs.promises;
 

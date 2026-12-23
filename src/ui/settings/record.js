@@ -6,7 +6,7 @@ import { Notice } from "obsidian";
 import {
   AGENTS, AGENT_ORDER, DEFAULTS, resolveRecordRules, journalPath, detectJournalFormat,
 } from "../../constants.js";
-import { changeLogDetail } from "../../log-detail.js";
+import { changeLogDetail } from "../../core/log-detail.js";
 import { JOURNAL_LAYOUT_DEFAULT, journalLayout, builtinJournalLayout, configuredJournalLayout } from "../../journal-layout.js";
 import { archivePath } from "../../journal-archive.js";
 import { defaultRecordViewMode } from "../../ai-records.js";
@@ -16,7 +16,7 @@ import { DEFAULT_CUSTOM_CONCLUSION_PROMPT, previewConclusion } from "../../concl
 import { detectObsidianDailyTemplate } from "../../journal-policy.js";
 import { worklogInstruction } from "../../daily-worklog.js";
 import { VaultMarkdownPickerModal } from "../modals/journal-setup-modal.js";
-import { isDesktopHost } from "../../host-bridge.js";
+import { isDesktopHost } from "../../host/host-bridge.js";
 import { isSpiralInstalled } from "../../spiral-compat.js";
 import { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard, renderSourceScanCard } from "./record-agents.js";
 export { renderGrokBotPicker, renderMusePicker, renderTrackingAgentCard };

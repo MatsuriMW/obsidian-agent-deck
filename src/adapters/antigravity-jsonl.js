@@ -1,6 +1,6 @@
 // Antigravity transcript JSONL line ingestor and prompt path extraction.
 
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { extractAntigravityStepUsage } from "./transcript-usage-core.js";
 import {
   finishRound,

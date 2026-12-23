@@ -4,8 +4,8 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { osUserDataDir } from "../platform.js";
-import { qoderDesktopDbPaths } from "../session-paths.js";
+import { osUserDataDir } from "../infra/platform.js";
+import { qoderDesktopDbPaths } from "../host/session-paths.js";
 import {
   desktopQuery,
   normalizeDesktopRows,

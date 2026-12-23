@@ -1,5 +1,5 @@
 import { formatDate, dailyNotesOptions } from "./constants.js";
-import { fencedLines, frontmatterEnd } from "./outline.js";
+import { fencedLines, frontmatterEnd } from "./core/outline.js";
 
 export const AI_ANCHOR_COMMENT = "<!-- agent-deck:ai-anchor -->";
 const AI_PLACEHOLDER_RE = /\{\{\s*ai\s*\}\}/i;

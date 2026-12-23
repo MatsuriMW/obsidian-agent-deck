@@ -2,7 +2,7 @@ import { MarkdownView } from "obsidian";
 import { foldedRanges, unfoldEffect } from "@codemirror/language";
 import { aiRecordGroups, recordIsOpen } from "../../ai-records.js";
 import { setRecordsOpenEffect } from "../record-views/record-display.js";
-import { RECORD_FOLD_COMMANDS, foldTargets } from "../../fold-actions.js";
+import { RECORD_FOLD_COMMANDS, foldTargets } from "../../core/fold-actions.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
 export function integrateRecordFolding(plugin) {

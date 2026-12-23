@@ -1,5 +1,5 @@
 import { MarkdownView } from "obsidian";
-import { hostManagesPluginUpdates, isDesktopHost } from "./host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost } from "./host/host-bridge.js";
 import { blockAt } from "./delegation-payload.js";
 import { RECORD_MENU_SECTION as RECORD_SECTION, createRecordMenuSection } from "./ui/record-views/record-menu.js";
 import * as J from "./journal.js";

@@ -1,5 +1,5 @@
 import * as J from './journal.js';
-import { ignoredMarkdownLines } from "./outline.js";
+import { ignoredMarkdownLines } from "./core/outline.js";
 import { t } from "./i18n.js";
 import { renderJournal, roundsIn } from "./organize-journal.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

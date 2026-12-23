@@ -1,11 +1,11 @@
 import { DEFAULT_PATHS, resolveDataPaths } from "../memory-store.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fencedLines, frontmatterEnd } from "../outline.js";
-import { isPathExcluded, isPrivateFrontmatter, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "../memory-query-core.js";
+import { fencedLines, frontmatterEnd } from "../core/outline.js";
+import { isPathExcluded, isPrivateFrontmatter, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "../core/memory-query-core.js";
 import { isInternalTaskBlockId, parseFrontmatter } from "./note-hygiene.js";
 import { excludedDirsOf, readPluginConfig, readVaultFileStrict } from "./config.js";
-import { guardWinReservedFilename, stripControlChars } from "../platform.js";
+import { guardWinReservedFilename, stripControlChars } from "../infra/platform.js";
 
 const ALIAS_LINE = /^- (?:别名|別名|Aliases?)[：:]\s*(.+)$/i;
 const DEFINITION_LINE = /^- (?:定义|定義|Definition)[：:]\s*(.+)$/i;

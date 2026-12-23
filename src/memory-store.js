@@ -2,10 +2,10 @@
 // Pure text <-> entry helpers only; all vault IO stays in dream.js.
 import { DEFAULT_PATHS, MEMORY_INDEX_FILE, MEMORY_LOG_FILE, MEMORY_RULES_FILE, MEMORY_PROFILE_FILE, MEMORY_PUBLISHED_FILE, MEMORY_BTW_FEED_FILE, MEMORY_ARCHIVE_SUBDIR } from "./data-paths.js";
 import { createHash } from "crypto";
-import { sliceFrontmatter, unYamlStr, yamlStr } from "./outline.js";
-import { guardWinReservedFilename, stripControlChars } from "./platform.js";
+import { sliceFrontmatter, unYamlStr, yamlStr } from "./core/outline.js";
+import { guardWinReservedFilename, stripControlChars } from "./infra/platform.js";
 import { deriveShortMemoryTitle, extractSourceNotes, normalizeLinkName } from "./memory-graph.js";
-import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./memory-query-core.js";
+import { deriveTrustLevel, isMemoryStale, isProposedMemory, memoryProjectKey, selectMemoryProfile } from "./core/memory-query-core.js";
 
 export { deriveTrustLevel, isMemoryStale };
 

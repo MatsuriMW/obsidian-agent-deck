@@ -405,7 +405,7 @@ test("切换冲突后刷新两次仍保留同名手写索引、画像及手改�
 });
 
 test("配置最终保存失败后重开 SQLite，任务引用随文件一起回退", async t => {
-  const { initLocalStateDb, savePluginSettings } = await loadPluginBundle("export { initLocalStateDb, savePluginSettings } from './src/scan-coordinator.js';");
+  const { initLocalStateDb, savePluginSettings } = await loadPluginBundle("export { initLocalStateDb, savePluginSettings } from './src/host/scan-coordinator.js';");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-rollback-"));
   t.after(() => fs.rmSync(dir,{ recursive:true, force:true }));
   const {plugin,add,nodes} = fixture();
@@ -553,7 +553,7 @@ test("待续迁时不重建旧概览，已移到新目录的文件也不进入�
 
 test("resolveDataPaths rejects unsafe Windows overrides, isDemoFile blocks backslash paths, and removeEmptyVaultDir retries EBUSY", async () => {
   const { isDemoFile, resolveDataPaths, DEFAULT_PATHS } = await import("../src/data-paths.js");
-  const { normalizeDataDir, removeEmptyVaultDir } = await import("../src/platform.js");
+  const { normalizeDataDir, removeEmptyVaultDir } = await import("../src/infra/platform.js");
 
   assert.equal(normalizeDataDir("/Agent Deck"), "");
   assert.equal(normalizeDataDir("\\Agent Deck"), "");

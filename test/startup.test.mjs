@@ -429,7 +429,7 @@ const { test } = await import('node:test');
 
 
 
-const { initializePrimaryAgents } = await import('../src/scan-coordinator.js');
+const { initializePrimaryAgents } = await import('../src/host/scan-coordinator.js');
 
 function fixture() {
   let saved = 0;
@@ -579,7 +579,7 @@ const { normalizeVersion,
   getAvailableUpdate,
   checkLatestRelease,
   UPDATE_CHECK_INTERVAL_MS,
-  UPDATE_CHECK_POLL_MS } = await import('../src/update-check.js');
+  UPDATE_CHECK_POLL_MS } = await import('../src/core/update-check.js');
 const { majorMinorOf, shouldOpenShowcaseForVersion } = await import('../src/welcome-demo.js');
 
 test("version normalization and comparison", () => {

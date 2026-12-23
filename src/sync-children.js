@@ -7,7 +7,7 @@
 
 import { dayKey, dayKeyToday, dayMinute, fmtClock, fmtTok, resolveRecordRules } from "./constants.js";
 import * as J from "./journal.js";
-import { detectEol, normalizeEol, splitLines } from "./platform.js";
+import { detectEol, normalizeEol, splitLines } from "./infra/platform.js";
 
 export function scanLinkOwnerKids(lines, sid) {
   const fenced = J.fencedLines(lines);

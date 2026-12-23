@@ -1,9 +1,9 @@
 import { resolveDataPaths } from "../../data-paths.js";
 import { isDelegatedSession, journalPath } from "../../constants.js";
 import { journalSources, resolveProjects, isoDay, dayFromNotePath } from "../../analytics.js";
-import { compactStringDigest } from "../../platform.js";
+import { compactStringDigest } from "../../infra/platform.js";
 import { parseAuditSummary } from "../../security-audit.js";
-import { resolveSessionDisplayTitle } from "../../session-title-core.js";
+import { resolveSessionDisplayTitle } from "../../core/session-title-core.js";
 
 export class DashboardData {
   constructor(plugin) { this.plugin = plugin; this.cache = new Map(); this._trackedPaths = new Set([resolveDataPaths(plugin.settings).audit]); }

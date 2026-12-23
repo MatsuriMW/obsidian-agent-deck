@@ -12,7 +12,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, toEpochMs } from "../infra/platform.js";
 
 function doubaoWorkDataDirs(homeDir = os.homedir(), platform = process.platform, env = process.env) {
   if (env?.DOUBAOWORK_DATA_DIR) return [expandHome(env.DOUBAOWORK_DATA_DIR, homeDir)];

@@ -1,18 +1,18 @@
 // Delegation block parsing, draft reading/consuming, prompt context enrichment, and payload snapshots.
-import { vaultEntry, vaultIgnoresCase } from "./host-bridge.js";
+import { vaultEntry, vaultIgnoresCase } from "./host/host-bridge.js";
 import { isDraftPath, resolveDataPaths } from "./data-paths.js";
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import * as J from "./journal.js";
-import { splitCard } from "./skill-cards.js";
+import { splitCard } from "./infra/skill-cards.js";
 import { renderSkillCards, replaceSkillCardSection, requestedSkillCards, skillLinkTargets } from "./skill-card-context.js";
 import { updateNote, ensureVaultFolder } from "./note-updates.js";
 import { replyPromptText, parseThread, QUESTION_RE, ANSWER_RE } from "./thread-replies.js";
 import { parentTimelineLine } from "./ui/record-views/record-menu.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { folderExists, isTempPath, normalizeProjectFolder, projectNameForFolder, rememberProjectFolder, resolveDispatchFolder, resolveProjectForTask, sameFolder } from "./project-folders.js";
-import { isPrivateFrontmatter, isPathExcluded } from "./memory-query-core.js";
+import { isPrivateFrontmatter, isPathExcluded } from "./core/memory-query-core.js";
 import { resolvePluginScriptsDir } from "./context-core/config.js";
 import { loadMemories } from "./context-core/memory-ops.js";
 import { formatHandoffSection, inspectGitWorktree, isGitWorktreeDir, parseTaskHandoff, verifyDeliverables } from "./context-core/task-handoff.js";
@@ -20,7 +20,7 @@ import { summarizeMemoryIndex } from "./memory-store.js";
 import { ancestorLines, withContext, freshTaskText, renderContextBundle, isMemoryLinkPath } from "./harness.js";
 import { canAgentReadLocalFiles } from "./agent-registry.js";
 import { t } from "./i18n.js";
-import { detectEol, guardWinReservedFilename, normalizeEol, stripControlChars } from "./platform.js";
+import { detectEol, guardWinReservedFilename, normalizeEol, stripControlChars } from "./infra/platform.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 
 export const BULLET_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)\r?$/;

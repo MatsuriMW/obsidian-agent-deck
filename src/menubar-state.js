@@ -3,8 +3,8 @@
 import {
   AGENTS, AGENT_ORDER, dayKey, dayKeyToday, fmtMin, fmtTok, timeAgo, truncate, visibleMenuAgents,
 } from "./constants.js";
-import { projectName } from "./session-paths.js";
-import { resolveSessionDisplayTitle } from "./session-title-core.js";
+import { projectName } from "./host/session-paths.js";
+import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
 import { sessionDeepLink, isCliSession, isCodexDesktop } from "./session-launcher.js";
 import { getAgentCapability, usesDeckSessionLink } from "./agent-registry.js";
 import { t } from "./i18n.js";

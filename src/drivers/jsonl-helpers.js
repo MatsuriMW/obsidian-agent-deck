@@ -2,7 +2,7 @@
 
 import fs from "fs";
 import path from "path";
-import { splitLines, stripBom } from "../platform.js";
+import { splitLines, stripBom } from "../infra/platform.js";
 
 const fsp = fs.promises;
 

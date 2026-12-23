@@ -5,8 +5,8 @@ import path from "path";
 import os from "os";
 import { AGENTS } from "../constants.js";
 import { getAgentCapability } from "../agent-registry.js";
-import { expandHome, isPathInsideDir, normalizeProjectFolder, stripBom } from "../platform.js";
-import { querySqliteRows, querySqliteRowsStrict } from "../sqlite.js";
+import { expandHome, isPathInsideDir, normalizeProjectFolder, stripBom } from "../infra/platform.js";
+import { querySqliteRows, querySqliteRowsStrict } from "../infra/sqlite.js";
 import { ingestCodexLine } from "../agent-ingestors.js";
 import { createJsonlDriver } from "./driver-contract.js";
 import {

@@ -115,7 +115,7 @@
     {
       "id": "cross-host-oj-bridge",
       "title": "Obsidian / Outline Journal 跨宿主 API 与 ClientBridge",
-      "owners": ["src/host-bridge.js", "src/client-bridge.js", "src/main.js"],
+      "owners": ["src/host/host-bridge.js", "src/client-bridge.js", "src/main.js"],
       "cliEntry": null,
       "invariants": ["plugin.api v1 与 clientBridge schemaVersion=1 契约锁死", "localTracking=false 零扫描零空写盘"],
       "testSuites": ["test/platform-and-bridge.test.mjs", "test/desktop-tracking.test.mjs", "test/lint-rules.test.mjs"],
@@ -126,7 +126,7 @@
     {
       "id": "mobile-zero-node-shim",
       "title": "移动端零 Node 垫片同态兼容",
-      "owners": ["scripts/esbuild-mobile-shims.mjs", "src/platform.js", "src/project-folders.js"],
+      "owners": ["scripts/esbuild-mobile-shims.mjs", "src/infra/platform.js", "src/project-folders.js"],
       "cliEntry": null,
       "invariants": ["桌面 Node 与零 Node 移动端 bundle 路径语义 1:1 一致", "移动端仅限阅读与轻管理"],
       "testSuites": ["test/mobile-compat.test.mjs", "test/path-layer-properties.test.mjs"],

@@ -1,6 +1,6 @@
 // Codex CLI / Desktop JSONL session line ingestor.
 
-import { isPromptText, parseBtwPrompt } from "../prompt-text.js";
+import { isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
 import { diffCodexTokenUsage, extractCodexTokenSnapshot } from "./transcript-usage-core.js";
 import {
   finishRound,

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { isPromptText, normalizeMultiline, parseBtwPrompt } from "../src/prompt-text.js";
+import { isPromptText, normalizeMultiline, parseBtwPrompt } from "../src/core/prompt-text.js";
 import {
   ingestAntigravityLine,
   ingestClaudeLine,

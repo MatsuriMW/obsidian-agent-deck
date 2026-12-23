@@ -3,10 +3,10 @@
 import fs from "fs";
 import path from "path";
 import { AGENTS, truncate } from "./constants.js";
-import { vaultConfigDir, writeClipboard } from "./host-bridge.js";
+import { vaultConfigDir, writeClipboard } from "./host/host-bridge.js";
 import { blockAt, paragraphBlock } from "./delegation-payload.js";
 import { freshTaskText, stripInternalIdentifiers } from "./harness.js";
-import { detectEol, normalizeEol, writeAtomicSync } from "./platform.js";
+import { detectEol, normalizeEol, writeAtomicSync } from "./infra/platform.js";
 import {
   extractDirtyDeliverables,
   formatGitVersionTag,
@@ -19,7 +19,7 @@ import {
   verifyDeliverables,
 } from "./context-core/task-handoff.js";
 import { isAnswerArchiveLine, isHandoffHeaderLine } from "./context-core/note-hygiene.js";
-import { ancestorLines } from "./outline.js";
+import { ancestorLines } from "./core/outline.js";
 import { folderExists, sameFolder } from "./project-folders.js";
 import { resolveTaskProjectState } from "./ui/project-folder-picker.js";
 import * as J from "./journal.js";

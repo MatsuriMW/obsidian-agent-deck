@@ -1,13 +1,13 @@
 // Dreaming vault store CRUD, state transitions, overview sync, and archival.
-import { compactStringDigest } from "./platform.js";
+import { compactStringDigest } from "./infra/platform.js";
 import { memoryPaths } from "./data-paths.js";
-import { vaultEntry } from "./host-bridge.js";
+import { vaultEntry } from "./host/host-bridge.js";
 import { ensureVaultFolder } from "./note-updates.js";
-import { frontmatterEnd } from "./outline.js";
+import { frontmatterEnd } from "./core/outline.js";
 import { MEMORY_LABELS as LABELS, applyGlossaryProposal, ensureMemoryBase, memoryEntries, memoryId, updateReviewedEntry, validateLearningSource } from "./dream-entries.js";
 import { STATE_TO_STATUS, appendFrontmatterLinks, appendMemoryLogContent, deriveProvenance, isMemoryEntryFile, memoryFileName, memoryIdOf, memoryRevision, parseMemoryFile, projectMemoryRevisions, reconcileMemoryFile, removeFrontmatterLinks, renderMemoryIndex, renderMemoryProfileNote, renderOverview, serializeMemoryFile, yamlStr } from "./memory-store.js";
 import { extractSourceNotes, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
-import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "./memory-query-core.js";
+import { isMemoryCurrent, isPrivateFrontmatter, isProposedMemory, memoryDomainName, memoryProjectKey, normalizeProjectKey } from "./core/memory-query-core.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

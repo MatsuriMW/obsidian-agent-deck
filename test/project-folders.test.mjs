@@ -658,7 +658,7 @@ test("generic and Cursor git worktrees auto-attribute to main repo without mergi
     normalizeProjectRoot,
     projectName,
     resolveGitWorktreeMainRoot,
-  } = await import("../src/session-paths.js");
+  } = await import("../src/host/session-paths.js");
   const { registeredProjectRoot, sessionProjectResolver, unregisteredJournalFolders } = await import("../src/project-folders.js");
   const { buildVisibleProjectRows } = await import("../src/session-groups.js");
 

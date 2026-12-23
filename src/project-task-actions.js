@@ -11,11 +11,11 @@ import {
   rememberProjectFolder,
   sidebarProjectKey,
 } from "./project-folders.js";
-import { normalizeProjectRoot } from "./session-paths.js";
-import { isPrivateFrontmatter } from "./memory-query-core.js";
+import { normalizeProjectRoot } from "./host/session-paths.js";
+import { isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { applyNoteUpdate, serializeNote, updateNote } from "./note-updates.js";
-import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./platform.js";
-import { vaultEntry } from "./host-bridge.js";
+import { detectEol, normalizeEol, restoreEol, sanitizeFilename } from "./infra/platform.js";
+import { vaultEntry } from "./host/host-bridge.js";
 import {
   appendProjectLogIndexEntry,
   appendProjectTodoToText,

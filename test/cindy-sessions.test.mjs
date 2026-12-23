@@ -63,7 +63,7 @@ const { AutoLog } = await import("../src/autolog.js");
 const { DashboardData } = await import("../src/ui/review/review-data.js");
 const { JournalSync } = await import("../src/sync.js");
 const { Delegator } = await import("../src/delegation.js");
-const { resolveSqliteBinary } = await import("../src/sqlite.js");
+const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
 
 const sqliteBin = resolveSqliteBinary();
 const runSql = (db, sql) => execFileSync(sqliteBin, [db], { input: sql, stdio: ["pipe", "pipe", "pipe"] });

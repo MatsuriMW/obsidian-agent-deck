@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 import { cleanupDelegatorDir, writeMockNodeBin } from "./helpers/mock-cli.mjs";
-import { cleanUserPrompt, condenseUserPrompt, isPayloadWrapperPrompt } from "../src/prompt-text.js";
+import { cleanUserPrompt, condenseUserPrompt, isPayloadWrapperPrompt } from "../src/core/prompt-text.js";
 import * as J from "../src/journal.js";
 import { aiRecordGroups, visibleTableEntries } from "../src/ai-records.js";
 import { buildProjectFolderTree } from "../src/session-groups.js";
@@ -826,7 +826,7 @@ test("Flow 6: Codex-Desktop-style project folder tree & AgentDeckView projects m
       `,
       extraStubs: {
         "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};",
-        "src/lattice.js": "export function lattice(){};",
+        "src/core/lattice.js": "export function lattice(){};",
         "src/ui/editor/editor.js": 'export const SESSION_MIME="test";',
       },
     });

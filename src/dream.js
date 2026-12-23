@@ -1,6 +1,6 @@
 // Consolidate written evidence into portable Markdown; never rewrite user sections.
 import { resolveDataPaths } from "./data-paths.js";
-import { vaultEntry } from "./host-bridge.js";
+import { vaultEntry } from "./host/host-bridge.js";
 import { dayKey, journalPath } from "./constants.js";
 import { ensureVaultFolder } from "./note-updates.js";
 import { buildGeneratedMatchers, isGeneratedVaultFile } from "./context-core/note-hygiene.js";
@@ -10,7 +10,7 @@ import { MEMORY_LABELS as LABELS, activeMemory, assignMemoryScope, buildConsolid
 import { deriveTrustLevel, extractMemoryRules, isReservedMemoryFile, memoryRevision } from "./memory-store.js";
 import { expandImportedDocs } from "./memory-import-parser.js";
 import { buildConceptAliasMap, buildVaultConceptCatalog, expandExtendsMemories, expandGraphMemories, matchConceptLinks, normalizeLinkName } from "./memory-graph.js";
-import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "./memory-query-core.js";
+import { isMemoryCurrent, isPathExcluded, memoryInProject, memoryProjectKey, normalizeProjectKey, pickMemoriesFromEntries, selectMemoryProfile } from "./core/memory-query-core.js";
 import { formatProjectGlossary, loadProjectDomain, loadProjectGlossary, matchGlossary, withGlossaryAliases } from "./context-core/project-glossary.js";
 import { DreamSharing } from "./dream-sharing.js";
 import { PROFILE_DYNAMIC_CAVEAT, PROFILE_STATIC_CAVEAT, callJsonModelWithRetry, formatMemoryBlock, memoryLine, memorySection, parseConsolidationPlan, parseMemories, pickMemories } from "./dream-parser.js";

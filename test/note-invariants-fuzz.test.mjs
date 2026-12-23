@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sliceFrontmatter, parseFrontmatterBlock, parseYamlListValue, fencedLines } from "../src/outline.js";
+import { sliceFrontmatter, parseFrontmatterBlock, parseYamlListValue, fencedLines } from "../src/core/outline.js";
 import { cleanUserNoteLines, aiGeneratedLineIndices, isInternalTaskBlockId } from "../src/context-core/note-hygiene.js";
 import { planJournal, renderJournal } from "../src/organize-journal.js";
 import * as J from "../src/journal.js";

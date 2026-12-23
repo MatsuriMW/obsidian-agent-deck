@@ -652,7 +652,7 @@ for (const wiki of [false, true]) {
 }
 
 { // 口语过滤 & 跨零点会话保留在前一天位置，过了零点的新会话去新一天
-  const { condenseUserPrompt } = await import("../src/prompt-text.js");
+  const { condenseUserPrompt } = await import("../src/core/prompt-text.js");
   const { dayKey } = await import("../src/constants.js");
   const condensed = condenseUserPrompt("那个，就是说麻烦你帮我看一下，嗯，为什么 npm run build 会报错，谢谢！");
   check("condenseUserPrompt strips spoken filler while keeping core task", !/那个|就是说|谢谢|麻烦你/.test(condensed) && condensed.includes("npm run build"), condensed);

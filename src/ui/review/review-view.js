@@ -4,10 +4,10 @@ import { AGENTS, dayKeyToday, fmtMin, fmtTok, unionSegs } from "../../constants.
 import { aggregateDashboard, calendarDays, formatDashboardSummaryMarkdown, heatLevel, shiftDay, isoDay } from "../../analytics.js";
 import { DashboardData } from "./review-data.js";
 import { agentIcon } from "../icons.js";
-import { ManagedTimers } from "../../runtime-guard.js";
-import { writeClipboard } from "../../host-bridge.js";
+import { ManagedTimers } from "../../core/runtime-guard.js";
+import { writeClipboard } from "../../host/host-bridge.js";
 import { t } from "../../i18n.js";
-import { createMemoSelector, patchAttr, patchClass, patchText, reconcileKeyed } from "../../ui-reactive.js";
+import { createMemoSelector, patchAttr, patchClass, patchText, reconcileKeyed } from "../../core/ui-reactive.js";
 import { collectHostChoices, remoteHostLabel } from "../../remote-ssh-config.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import { resolveEffectiveDayCutoff, withEffectiveDayCutoff } from "../../spiral-compat.js";

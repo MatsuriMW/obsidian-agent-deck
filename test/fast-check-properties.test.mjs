@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import * as P from "../src/platform.js";
+import * as P from "../src/infra/platform.js";
 import { cleanUserNoteLine } from "../src/context-core/note-hygiene.js";
-import { pickMemoriesFromEntries } from "../src/memory-query-core.js";
+import { pickMemoriesFromEntries } from "../src/core/memory-query-core.js";
 import { commitNoteIfUnchanged } from "../src/note-updates.js";
 
 const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261224", 10) || 20261224;

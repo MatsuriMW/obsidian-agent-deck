@@ -14,7 +14,7 @@ import {
   stripBom,
   stripWinPrefix,
   writeAtomicSync,
-} from "./platform.js";
+} from "./infra/platform.js";
 
 export const PROJECT_RULE_FILENAMES = Object.freeze(["AGENTS.md", "CLAUDE.md"]);
 

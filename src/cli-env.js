@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile, execFileSync } from "child_process";
-import { osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, unquoteWinPath } from "./platform.js";
+import { osLocalAppDataDir, osUserDataDir, readEnvPath, splitEnvPath, unquoteWinPath } from "./infra/platform.js";
 
 const home = () => os.homedir();
 

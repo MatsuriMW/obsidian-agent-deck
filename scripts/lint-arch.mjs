@@ -7,25 +7,100 @@ import { runDesignLint, stripCssCommentsPreserveLines } from "./lint-design.mjs"
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const L0_LEAF_FILES = new Set([
-  "platform.js",
-  "outline.js",
-  "settings-migrations.js",
-  "memory-query-core.js",
-  "runtime-guard.js",
-  "prompt-text.js",
-  "session-title-core.js",
-  "sqlite.js",
-  "attention.js",
-  "fold-actions.js",
-  "lattice.js",
-  "log-detail.js",
-  "session-tree.js",
-  "skill-cards.js",
-  "ui-reactive.js",
-  "update-check.js",
-  "kernel/event-bus.js",
+export function isL0LeafRel(rel) {
+  const norm = String(rel || "").replace(/\\/g, "/");
+  return norm.startsWith("core/") || norm.startsWith("infra/") || norm === "kernel/event-bus.js";
+}
+
+export const LEGACY_ROOT_JS_FILES = new Set([
+  "acp-runner.js", "agent-assets.js", "agent-binaries.js", "agent-ingestors.js",
+  "agent-registry.js", "agent-watchers.js", "ai-records.js", "analytics.js",
+  "autolog-classifier.js", "autolog.js", "aux-session-meta.js", "background-output.js",
+  "cli-env.js", "client-bridge.js", "conclusion.js", "constants.js",
+  "conversation.js", "custom-acp.js", "custom-tracking.js", "daily-worklog.js",
+  "data-directory.js", "data-paths.js", "delegation-payload.js", "delegation-runners.js",
+  "delegation-writeback.js", "delegation.js", "desktop-sessions.js", "dream-entries.js",
+  "dream-evidence.js", "dream-maintenance.js", "dream-parser.js", "dream-sharing.js",
+  "dream-store.js", "dream.js", "external-state.js", "fractal-board-model.js",
+  "harness-detect.js", "harness.js", "history-scope.js", "i18n.js",
+  "journal-actions.js", "journal-archive.js", "journal-child-executions.js", "journal-core.js",
+  "journal-entry.js", "journal-layout.js", "journal-ordering.js", "journal-organizer.js",
+  "journal-policy.js", "journal-session-state.js", "journal-text.js", "journal-tree.js",
+  "journal.js", "llm.js", "local-state-db.js", "memory-commands.js",
+  "memory-graph-data.js", "memory-graph.js", "memory-import-parser.js", "memory-script-payload.js",
+  "memory-store.js", "menubar-ipc.js", "menubar-state.js", "menubar.js",
+  "model-groups.js", "note-delegation.js", "note-handoff.js", "note-record-actions.js",
+  "note-sessions.js", "note-updates.js", "organize-journal.js", "planner.js",
+  "plugin-commands.js", "plugin-diagnostics.js", "plugin-persistence.js", "project-attention-model.js",
+  "project-folders.js", "project-route.js", "project-rules.js", "project-task-actions.js",
+  "project-task-index.js", "project-task-model.js", "project-workbench.js", "readers.js",
+  "recent-questions.js", "remote-ssh-config.js", "remote-ssh-manifest.js", "remote-ssh-sync.js",
+  "remote-ssh-wire.js", "reply-actions.js", "reply-inbox.js", "scan-worker-client.js",
+  "scan-worker-payload.js", "scan-worker.js", "scheduled-delegation.js", "security-audit.js",
+  "security.js", "session-groups.js", "session-launcher.js", "session-titles.js",
+  "skill-card-context.js", "spiral-compat.js", "staged-queue-controller.js", "staged-queue.js",
+  "steward-watch.js", "stream-log-reader.js", "summary-links.js", "sync-children.js",
+  "sync.js", "task-id.js", "task-mentions.js", "task-metrics.js",
+  "teleagent-dispatch-linux.js", "teleagent-dispatch.js", "terminals.js", "thread-replies.js",
+  "trace.js", "ui-lifecycle.js", "usage-adapters.js", "usage-cache.js",
+  "usage-store.js", "usage-summary.js", "welcome-demo.js", "workbench-note.js",
+  "workbench-wave-model.js", "workflow.js", "workspace-commands.js",
 ]);
+
+export function checkRootFlatnessRatchet(jsRels, legacySet = LEGACY_ROOT_JS_FILES) {
+  const errors = [];
+  const rootFiles = new Set();
+  for (const rel of jsRels) {
+    const norm = String(rel || "").replace(/\\/g, "/");
+    if (!norm.includes("/") && norm.endsWith(".js") && norm !== "main.js") {
+      rootFiles.add(norm);
+      if (!legacySet.has(norm)) {
+        errors.push(`Root flatness ratchet: new file src/${norm} must be placed in a semantic subdirectory (core/, infra/, host/, ui/, etc.)`);
+      }
+    }
+  }
+  for (const legacy of legacySet) {
+    if (!rootFiles.has(legacy)) {
+      errors.push(`Root flatness ratchet: stale entry "${legacy}" in LEGACY_ROOT_JS_FILES no longer exists at src/ root; remove it to tighten the ratchet`);
+    }
+  }
+  return errors;
+}
+
+export function checkDirectiveComments(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel)) {
+    let ast;
+    try {
+      ast = espree.parse(String(code || ""), {
+        ecmaVersion: "latest",
+        sourceType: "module",
+        comment: true,
+        loc: true,
+      });
+    } catch {
+      continue;
+    }
+    for (const c of ast.comments || []) {
+      const text = String(c.value || "").trim();
+      const line = c.loc?.start?.line ?? 1;
+      if (/^eslint-disable(?:-next-line|-line)?(?=$|\s)/i.test(text)) {
+        if (!/\s--\s*\S/.test(text)) {
+          errors.push(`Undescribed eslint directive in src/${rel}:${line}: append " -- <reason>" explaining why the suppression is necessary`);
+        }
+        continue;
+      }
+      if (/^@ts-ignore(?=$|\s|:)/i.test(text)) {
+        errors.push(`Forbidden @ts-ignore in src/${rel}:${line}: fix the type or use "@ts-expect-error -- <reason>"`);
+        continue;
+      }
+      if (/^@ts-expect-error(?=$|\s|:)/i.test(text) && !/\s--\s*\S/.test(text)) {
+        errors.push(`Undescribed @ts-expect-error in src/${rel}:${line}: append " -- <reason>" explaining why the suppression is necessary`);
+      }
+    }
+  }
+  return errors;
+}
 
 export const DRIVER_PUBLIC_ENTRYPOINTS = new Set([
   "drivers/index.js",
@@ -41,7 +116,7 @@ export const FILE_SIZE_CAPS = {
   defaultLimit: 1250,
   overrides: {
     "main.js": 650,
-    "host-bridge.js": 320,
+    "host/host-bridge.js": 320,
     "client-bridge.js": 360,
     "locales/zh-TW.js": 2450,
   },
@@ -296,12 +371,12 @@ export function findImportCycles(graph) {
 export function checkLayerBoundaries(graph) {
   const errors = [];
   const CONTEXT_CORE_ALLOWED_INTERNAL = new Set([
-    "platform.js",
-    "outline.js",
-    "memory-query-core.js",
+    "infra/platform.js",
+    "core/outline.js",
+    "core/memory-query-core.js",
     "memory-graph.js",
     "memory-store.js",
-    "sqlite.js",
+    "infra/sqlite.js",
   ]);
   for (const [fromRel, deps] of graph.entries()) {
     for (const toRel of deps) {
@@ -309,10 +384,10 @@ export function checkLayerBoundaries(graph) {
         errors.push(`Layer violation: src/${fromRel} cannot import L5 entry src/main.js`);
       }
       if ((fromRel === "memory-graph.js" && toRel !== "data-paths.js")
-        || (fromRel === "data-paths.js" && toRel !== "platform.js")) {
+        || (fromRel === "data-paths.js" && toRel !== "infra/platform.js")) {
         errors.push("Layer violation: unexpected dependency src/" + fromRel + " -> src/" + toRel);
       }
-      if (L0_LEAF_FILES.has(fromRel)) {
+      if (isL0LeafRel(fromRel)) {
         errors.push(`Layer violation: L0 leaf src/${fromRel} cannot import internal src/${toRel}`);
       }
       if (fromRel.startsWith("context-core/")) {
@@ -416,7 +491,7 @@ export function checkGrammarMarkerBoundary(filesByRel) {
     });
     if (hit) {
       errors.push(
-        `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/outline.js or src/journal-child-executions.js`,
+        `Grammar boundary violation: src/${norm} matches raw internal marker (${JSON.stringify(hit.slice(0, 48))}); use helpers in src/core/outline.js or src/journal-child-executions.js`,
       );
     }
   }
@@ -424,7 +499,7 @@ export function checkGrammarMarkerBoundary(filesByRel) {
 }
 
 const ALLOW_AUTO_TITLE_INDEX_FILES = new Set([
-  "session-title-core.js",
+  "core/session-title-core.js",
   "session-titles.js",
   "journal-session-state.js",
 ]);
@@ -457,9 +532,9 @@ export function checkSessionTitleBoundary(filesByRel) {
     const ast = parseModuleAst(code);
     const deps = new Set(parseStaticImports(code).map((spec) => resolveRelImport(norm, spec)));
 
-    if (SESSION_TITLE_CONSUMER_FILES.has(norm) && !deps.has("session-title-core.js")) {
+    if (SESSION_TITLE_CONSUMER_FILES.has(norm) && !deps.has("core/session-title-core.js")) {
       errors.push(
-        `Session title boundary violation: src/${norm} must import resolveSessionDisplayTitle from src/session-title-core.js`,
+        `Session title boundary violation: src/${norm} must import resolveSessionDisplayTitle from src/core/session-title-core.js`,
       );
     }
 
@@ -473,7 +548,7 @@ export function checkSessionTitleBoundary(filesByRel) {
           : "";
         if (propName === "menuBarAutoTitles") autoTitleIndexHit = true;
       }
-      if (norm !== "session-title-core.js") {
+      if (norm !== "core/session-title-core.js") {
         if (node.type === "FunctionDeclaration" && node.id?.name && DUPLICATE_TITLE_SYMBOLS.has(node.id.name)) {
           dupHits.add(node.id.name);
         } else if (node.type === "VariableDeclarator" && node.id?.name && DUPLICATE_TITLE_SYMBOLS.has(node.id.name)) {
@@ -483,12 +558,12 @@ export function checkSessionTitleBoundary(filesByRel) {
     });
     if (autoTitleIndexHit) {
       errors.push(
-        `Session title boundary violation: src/${norm} indexes menuBarAutoTitles[...] directly; route via src/session-title-core.js or src/session-titles.js`,
+        `Session title boundary violation: src/${norm} indexes menuBarAutoTitles[...] directly; route via src/core/session-title-core.js or src/session-titles.js`,
       );
     }
     for (const sym of [...dupHits].sort()) {
       errors.push(
-        `Session title boundary violation: src/${norm} duplicates ${sym}; import/re-export from src/session-title-core.js`,
+        `Session title boundary violation: src/${norm} duplicates ${sym}; import/re-export from src/core/session-title-core.js`,
       );
     }
   }
@@ -1376,6 +1451,8 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkStyleEntry(fs.readFileSync(path.join(stylesDir, "index.css"), "utf8"), cssFilesByRel));
   errors.push(...checkCssViewOwnership(cssFilesByRel, filesByRel, { enforceRegistryExistence: true }));
   errors.push(...checkSubprocessWindowsHide(filesByRel));
+  errors.push(...checkDirectiveComments(filesByRel));
+  errors.push(...checkRootFlatnessRatchet(Object.keys(filesByRel)));
   errors.push(...checkOpenSourceHygiene(filesByRel));
   errors.push(...checkAssetHygiene(root));
   errors.push(...checkDocBloat(root));
@@ -1389,7 +1466,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
     historyScopeMod, cursorSessionsMod, traeSessionsMod,
   ] = await Promise.all([
     import(pathToFileURL(path.join(srcDir, "constants.js")).href),
-    import(pathToFileURL(path.join(srcDir, "host-bridge.js")).href),
+    import(pathToFileURL(path.join(srcDir, "host/host-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "client-bridge.js")).href),
     import(pathToFileURL(path.join(srcDir, "usage-cache.js")).href),
     import(pathToFileURL(path.join(srcDir, "usage-store.js")).href),

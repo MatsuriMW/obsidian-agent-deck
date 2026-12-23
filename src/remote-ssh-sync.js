@@ -8,7 +8,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
 import { cleanEnv, findInPathDirs } from "./cli-env.js";
-import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "./platform.js";
+import { appendFileWithRetrySync, isPathInsideDir, readEnvPath, splitEnvPath, writeAtomicSync } from "./infra/platform.js";
 import { killChildProcess } from "./security.js";
 import {
   REMOTE_SQLITE_AGENTS,

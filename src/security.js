@@ -4,7 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawn, execFile } from "node:child_process";
-import { agentDeckHomeDir, expandHome, isPathInsideDir, quoteWinCmdArg, stripBom, stripWinLongPrefix, writeAtomicSync } from "./platform.js";
+import { agentDeckHomeDir, expandHome, isPathInsideDir, quoteWinCmdArg, stripBom, stripWinLongPrefix, writeAtomicSync } from "./infra/platform.js";
 
 export { quoteWinCmdArg };
 

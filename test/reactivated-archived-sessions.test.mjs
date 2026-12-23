@@ -25,7 +25,7 @@ const { JournalSync } = await import("../src/sync.js");
 const { planJournal, renderJournal } = await import("../src/organize-journal.js");
 const { archiveCompletedTo } = await import("../src/journal-archive.js");
 const { applyStatusChoice, suggestedStatus } = await import("../src/ui/keyword/task-status.js");
-const { resolveSqliteBinary } = await import("../src/sqlite.js");
+const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
 const J = await import("../src/journal.js");
 
 function makeVaultPlugin({ files = {}, meta = {}, summaryByDay = {}, cfg = {}, archived = [], archivedClaude = [] } = {}) {

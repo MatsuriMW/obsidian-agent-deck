@@ -12,12 +12,12 @@
     "types": ["node"]
   },
   "include": [
-    "src/platform.js",
+    "src/infra/platform.js",
     "src/data-paths.js",
-    "src/settings-migrations.js",
-    "src/session-title-core.js",
-    "src/memory-query-core.js",
-    "src/host-bridge.js",
+    "src/core/settings-migrations.js",
+    "src/core/session-title-core.js",
+    "src/core/memory-query-core.js",
+    "src/host/host-bridge.js",
     "src/drivers/driver-contract.js",
     "src/kernel/event-bus.js",
     "src/kernel/resolve-context.js",

@@ -5,9 +5,9 @@ import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, AGENT_ORDER } from "../../constants.js";
 import { agentIcon } from "../icons.js";
-import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "../../host-bridge.js";
+import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "../../host/host-bridge.js";
 import { t, currentLanguage, listCustomLocales } from "../../i18n.js";
-import { getAvailableUpdate } from "../../update-check.js";
+import { getAvailableUpdate } from "../../core/update-check.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 import xhsGroupQr from "../../../assets/xhs-group-qr.png";
 

@@ -4,7 +4,7 @@ import { AGENTS, truncate } from "./constants.js";
 import { t } from "./i18n.js";
 import { activeJob } from "./workflow.js";
 import * as J from "./journal.js";
-import { frontmatterEnd, parseMirrorRef } from "./outline.js";
+import { frontmatterEnd, parseMirrorRef } from "./core/outline.js";
 import { taskMention, stripTaskMention } from "./task-mentions.js";
 import { normalizeJobState } from "./session-groups.js";
 import { parseTaskHandoff } from "./context-core/task-handoff.js";

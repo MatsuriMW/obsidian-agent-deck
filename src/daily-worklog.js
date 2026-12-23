@@ -1,14 +1,14 @@
 import { resolveDataPaths } from "./data-paths.js";
 import { dayKey, dayKeyToday, detectJournalFormat, formatDate, fmtClock, journalPath, pad } from "./constants.js";
 import { resolveCliModel } from "./delegation-runners.js";
-import { isVaultFile, readObsidianTasksStatuses } from "./host-bridge.js";
-import { guardWinReservedFilename, stripControlChars } from "./platform.js";
+import { isVaultFile, readObsidianTasksStatuses } from "./host/host-bridge.js";
+import { guardWinReservedFilename, stripControlChars } from "./infra/platform.js";
 import { agentText } from "./harness.js";
 import * as J from "./journal.js";
 import { JOURNAL_PROVIDERS, runJournalModel } from "./llm.js";
-import { isPathExcluded, isPrivateFrontmatter } from "./memory-query-core.js";
+import { isPathExcluded, isPrivateFrontmatter } from "./core/memory-query-core.js";
 import { ensureVaultFolder, updateNote } from "./note-updates.js";
-import { frontmatterEnd, ignoredMarkdownLines } from "./outline.js";
+import { frontmatterEnd, ignoredMarkdownLines } from "./core/outline.js";
 import { stripTaskMention } from "./task-mentions.js";
 import { currentLanguage, t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";

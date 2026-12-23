@@ -4,7 +4,7 @@ import { PluginSettingTab } from "obsidian";
 import { syncDelegationSettings } from "../../constants.js";
 import { setLucide } from "../icons.js";
 import { t } from "../../i18n.js";
-import { ManagedTimers } from "../../runtime-guard.js";
+import { ManagedTimers } from "../../core/runtime-guard.js";
 import {
   renderSettingsToc,
   createDelegateAgentCard,

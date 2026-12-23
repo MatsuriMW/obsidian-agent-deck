@@ -10,7 +10,7 @@ import {
   findAgentBinary,
   resolveExecutableWithFallback,
 } from "./agent-binaries.js";
-import { expandPath as norm, splitShellArgs } from "./platform.js";
+import { expandPath as norm, splitShellArgs } from "./infra/platform.js";
 import { t } from "./i18n.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
 

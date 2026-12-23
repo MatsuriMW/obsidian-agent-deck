@@ -260,9 +260,9 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
 });
 
 test("host-bridge mobile openExternal/openExternalAsync/writeClipboard handle WebView quirks", async () => {
-  const { openExternal, openExternalAsync, writeClipboard } = await import("../src/host-bridge.js");
-  const lines = fs.readFileSync(path.join(ROOT, "src/host-bridge.js"), "utf8").split("\n").length;
-  assert.ok(lines <= 320, `src/host-bridge.js grew to ${lines} lines (max 320)`);
+  const { openExternal, openExternalAsync, writeClipboard } = await import("../src/host/host-bridge.js");
+  const lines = fs.readFileSync(path.join(ROOT, "src/host/host-bridge.js"), "utf8").split("\n").length;
+  assert.ok(lines <= 320, `src/host/host-bridge.js grew to ${lines} lines (max 320)`);
 
   const prevWindow = globalThis.window;
   const prevDoc = globalThis.document;
@@ -431,7 +431,7 @@ test("workspace fallbacks, sync-safe redetect, fallback usage.json, and vault di
     export { activateView, openPanelOnce, checkAttention } from "./src/ui-lifecycle.js";
     export { openMemoryBoard } from "./src/memory-commands.js";
     export { openReplyInbox } from "./src/reply-actions.js";
-    export { redetectHarnesses } from "./src/scan-coordinator.js";
+    export { redetectHarnesses } from "./src/host/scan-coordinator.js";
     export { exportDiagnostics, checkBinary } from "./src/plugin-diagnostics.js";
     export { UsageStore } from "./src/usage-store.js";
   `);
@@ -557,7 +557,7 @@ test("mobile path.win32 shim preserves UNC roots and anchors drive traversal", a
   const built = await esbuild.build({
     stdin: {
       contents: `
-        export { pathKey } from "./src/platform.js";
+        export { pathKey } from "./src/infra/platform.js";
         export { sidebarProjectKey, readSidebarProjectDetail } from "./src/project-folders.js";
       `,
       resolveDir: ROOT,

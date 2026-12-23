@@ -826,7 +826,7 @@ test("工作台总览：没有产物时给可执行的下一步，而不是空�
 });
 
 test("技能卡：frontmatter 里的真实路径能被读回，技能双链能被识别", async () => {
-  const { skillCardMarkdown, cardPathOf, skillRefIn, describeSkill } = await import("../src/skill-cards.js");
+  const { skillCardMarkdown, cardPathOf, skillRefIn, describeSkill } = await import("../src/infra/skill-cards.js");
   const skill = { name: "agent-reach", source: "dsh", file: "/Users/x/.dsh/skills/agent-reach/SKILL.md", real: "/Users/x/.config/skillshare/skills/data/agent-reach", description: "联网就用它" };
   const card = skillCardMarkdown(skill, "2026-11-18");
   assert.equal(cardPathOf(card), skill.file);
@@ -841,7 +841,7 @@ test("技能卡：frontmatter 里的真实路径能被读回，技能双链能�
 });
 
 test("技能卡：人改过正文就不再覆盖，上游路径仍刷新", async () => {
-  const { skillCardMarkdown, nextCardContent } = await import("../src/skill-cards.js");
+  const { skillCardMarkdown, nextCardContent } = await import("../src/infra/skill-cards.js");
   const skill = { name: "x", source: "dsh", file: "/a/SKILL.md", real: "/a", description: "描述" };
   const first = skillCardMarkdown(skill, "2026-11-18");
   assert.equal(nextCardContent(skill, first, "2026-11-19").edited, false, "没改就正常覆盖");

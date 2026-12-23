@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import embeddedPayload from "./scan-worker-payload.js";
-import { agentDeckHomeDir, rmWithRetrySync, writeAtomicSync } from "./platform.js";
+import { agentDeckHomeDir, rmWithRetrySync, writeAtomicSync } from "./infra/platform.js";
 import { mergeUsageFiles, unpackFile } from "./usage-cache.js";
 
 const AUX_DELTA_KEYS = [

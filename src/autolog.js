@@ -10,7 +10,7 @@ import { serializeNote, commitNoteIfUnchanged } from "./note-updates.js";
 // 状态记在 settings.autoLogState：{ 日记日: { 会话号: { key, label, status, … } } }。
 
 import { Notice } from "obsidian";
-import { isMarkdownView } from "./host-bridge.js";
+import { isMarkdownView } from "./host/host-bridge.js";
 import { getAgentCapability, hasAgentCapability } from "./agent-registry.js";
 import { AGENTS, AGENT_ORDER, dayKey, dayKeyToday, startOfDay, unionSegs, journalPath, resolveRecordRules, trackedRounds, seenSessions, isDelegatedSession } from "./constants.js";
 import { resolveKernelContext } from "./kernel/resolve-context.js";
@@ -38,7 +38,7 @@ import { planJournal, renderJournal, ensureTopRule, orderMorningSleep, morningSl
 import { buildJournalOrdering, isCustomOrdering } from "./journal-ordering.js";
 import { blockSessionMap, taskBindingMap } from "./ai-records.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
-import { detectEol, normalizeEol, restoreEol } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { fallbackConclusion } from "./conclusion.js";
 import { classifyAutoLogSessions } from "./autolog-classifier.js";

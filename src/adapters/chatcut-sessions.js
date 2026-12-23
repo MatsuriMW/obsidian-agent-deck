@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osLocalAppDataDir, osUserDataDir, pathKey, stripWinPrefix, toEpochMs } from "../platform.js";
+import { expandHome, osLocalAppDataDir, osUserDataDir, pathKey, stripWinPrefix, toEpochMs } from "../infra/platform.js";
 import {
   diffCodexTokenUsage,
   extractAntigravityStepUsage,

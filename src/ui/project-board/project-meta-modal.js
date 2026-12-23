@@ -3,7 +3,7 @@ import * as obsidian from "obsidian";
 import { t } from "../../i18n.js";
 import { setLucide } from "../icons.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
-import { normalizeProjectFolder, pathKey } from "../../platform.js";
+import { normalizeProjectFolder, pathKey } from "../../infra/platform.js";
 import {
   canPickNativeFile,
   canPickNativeFolder,

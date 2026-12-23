@@ -8,7 +8,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { expandHome, osCacheDir, osUserDataDir, toEpochMs } from "../platform.js";
+import { expandHome, osCacheDir, osUserDataDir, toEpochMs } from "../infra/platform.js";
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1);
 

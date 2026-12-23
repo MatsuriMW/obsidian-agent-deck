@@ -8,7 +8,7 @@ import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 const { KERNEL_EVENTS, TypedEventBus } = await import("../src/kernel/event-bus.js");
 const { resolveKernelContext } = await import("../src/kernel/resolve-context.js");
 const { AgentDeckPlugin } = await loadPluginBundle("export { default as AgentDeckPlugin } from './src/main.js';");
-const { buildImportGraph, L0_LEAF_FILES } = await import("../scripts/lint-arch.mjs");
+const { buildImportGraph, isL0LeafRel } = await import("../scripts/lint-arch.mjs");
 
 function walkJs(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -96,7 +96,9 @@ test("Micro-kernel architecture invariants: main.js <= 420 lines, zero manual st
     "src/main.js must not contain manual controller forwarding stubs",
   );
   assert.ok(mainSrc.includes("createKernelContext") && mainSrc.includes("bindContextFacade"));
-  assert.ok(L0_LEAF_FILES.has("kernel/event-bus.js"), "event-bus must be guarded as L0 leaf");
+  assert.ok(isL0LeafRel("kernel/event-bus.js"), "event-bus must be guarded as L0 leaf");
+  assert.ok(isL0LeafRel("core/outline.js"), "src/core/* must be guarded as L0 leaf");
+  assert.ok(isL0LeafRel("infra/platform.js"), "src/infra/* must be guarded as L0 leaf");
 
   const filesByRel = {};
   const distinctProps = new Set();

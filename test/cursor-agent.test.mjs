@@ -25,7 +25,7 @@ if (process.platform === "win32") {
 }
 
 const CS = await import("../src/adapters/cursor-sessions.js");
-const { resolveSqliteBinary } = await import("../src/sqlite.js");
+const { resolveSqliteBinary } = await import("../src/infra/sqlite.js");
 const { AgentUsage, USAGE_CACHE_VERSION } = await import("../src/readers.js");
 const { JournalSync } = await import("../src/sync.js");
 const { conversationMessages, conversationMarkdown, readConversation, archiveConversation } = await import("../src/conversation.js");

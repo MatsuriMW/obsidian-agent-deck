@@ -3,7 +3,7 @@
 import { AGENTS, truncate } from "./constants.js";
 import * as J from "./journal.js";
 import { QUOTA_ERROR_RE } from "./llm.js";
-import { detectEol, normalizeEol, restoreEol } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
 import { resolveRoleAgent } from "./session-groups.js";
 import { classifyTaskStatusColumn, cleanBoardCardTitle, moveTaskBoardCardStatus } from "./fractal-board-model.js";
 

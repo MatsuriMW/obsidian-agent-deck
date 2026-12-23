@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_AGENT_IDS, dayKeyToday } from "../src/constants.js";
 import { syncCustomTrackingRegistry } from "../src/custom-tracking.js";
 import { linkLine, parseLink } from "../src/journal-core.js";
-import { resolveSqliteBinary } from "../src/sqlite.js";
+import { resolveSqliteBinary } from "../src/infra/sqlite.js";
 import { USAGE_CACHE_VERSION } from "../src/usage-cache.js";
 import { loadPluginBundle } from "./helpers/load-plugin.mjs";
 

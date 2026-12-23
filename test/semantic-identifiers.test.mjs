@@ -265,7 +265,7 @@ test('explicit session links override a legacy colliding block ID',()=>{
 {
 const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
-const { treePlan, treeOrder } = await import('../src/session-tree.js');
+const { treePlan, treeOrder } = await import('../src/core/session-tree.js');
 
 const s = (sid, parentSid = "") => ({ sid, parentSid });
 

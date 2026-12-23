@@ -3,8 +3,8 @@
 
 import fs from "fs";
 import os from "os";
-import { cleanUserPrompt, isPromptText, parseBtwPrompt } from "../prompt-text.js";
-import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../platform.js";
+import { cleanUserPrompt, isPromptText, parseBtwPrompt } from "../core/prompt-text.js";
+import { normalizeFsPath, resolveNodeBinary, stripBom, writeAtomicSync } from "../infra/platform.js";
 
 export function findNodeBinary(homeDir = os.homedir(), opts = {}) {
   return resolveNodeBinary({ homeDir, ...opts }) || "node";

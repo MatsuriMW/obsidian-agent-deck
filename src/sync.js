@@ -10,7 +10,7 @@ import { updateNote } from "./note-updates.js";
 // 只动开着的笔记；今天的日记没开着的话直接改文件。改动按行做，
 // 不进撤销记录；正在用输入法打字的那一下不写，等下一轮。
 
-import { isMarkdownView } from "./host-bridge.js";
+import { isMarkdownView } from "./host/host-bridge.js";
 import { taskBindingMap } from "./ai-records.js";
 import { hasAgentCapability } from "./agent-registry.js";
 import { dayKey, dayKeyToday, dayMinute, journalPath, resolveRecordRules, trackedRounds, seenSessions, startOfDay, unionSegs, isDelegatedSession } from "./constants.js";
@@ -18,7 +18,7 @@ import * as J from "./journal.js";
 import { summarizeTurn, summarizeMerge } from "./conclusion.js";
 import { buildSessionBtwList } from "./recent-questions.js";
 import { ensureTopRule } from "./organize-journal.js";
-import { detectEol, normalizeEol, restoreEol } from "./platform.js";
+import { detectEol, normalizeEol, restoreEol } from "./infra/platform.js";
 import { canWriteSession, canArchiveSessions, taskRecordSids, taskSegments, isSessionArchived, collectMirroredKeepIds, mergeOriginDaySession, resolveJournalSyncTitle, syncAutoTaskTitleLine, syncCrossDayClientTitles } from "./journal-session-state.js";
 import {
   formatFinishedKidLines,
@@ -32,7 +32,7 @@ import {
   syncSubsInto,
   syncSubsIntoAll,
 } from "./sync-children.js";
-import { detailForRound } from "./log-detail.js";
+import { detailForRound } from "./core/log-detail.js";
 
 // Non-journal notes have no layout markers; ensureTopRule is journal-specific
 // and may throw on a broken layout. Never let that abort the live sync loop.
