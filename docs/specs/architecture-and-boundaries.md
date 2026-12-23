@@ -8,7 +8,7 @@
 .
 ├── AGENTS.md / CLAUDE.md          # 规则正本 AGENTS.md；CLAUDE.md 为精简入口
 ├── eslint.config.mjs              # ESLint 门禁
-├── knip.json / lefthook.yml / .coderabbit.yaml / sonar-project.properties
+├── knip.json / lefthook.yml / sonar-project.properties
 ├── esbuild.config.mjs             # 四路打包配置
 ├── manifest.json / versions.json  # 清单与版本映射
 ├── main.js / styles.css           # 构建产物（严禁直改）
