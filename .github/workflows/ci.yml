@@ -135,7 +135,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --no-ext-diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qE '^(src/menubar\.swift|src/menubar/|scripts/build-native\.mjs|\.github/workflows/ci\.yml)$'; then
+          if git diff --no-ext-diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qE '^(src/menubar\.swift|src/menubar/.+|scripts/sync-menubar-swift\.mjs|\.github/workflows/ci\.yml)$'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -150,6 +150,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Sync generated menubar Swift
+        run: node scripts/sync-menubar-swift.mjs
 
       - name: Typecheck & lint macOS menu bar helper
         env:
