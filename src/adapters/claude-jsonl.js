@@ -28,6 +28,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   if (line.indexOf("<task-notification>") >= 0 && !CLAUDE_USER_TYPE_RE.test(line) && !SIDECHAIN_TRUE_RE.test(line)) {
     let q;
     try { q = JSON.parse(line); } catch { return; }
+    if (!q || typeof q !== "object") return;
     const text = q.type === "queue-operation" && q.operation === "enqueue" ? q.content
       : q.attachment && q.attachment.type === "queued_command" ? q.attachment.prompt : "";
     const qSid = q.sessionId || q.session_id;
@@ -38,6 +39,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   if (!CLAUDE_FAST_RE.test(line) && !hasBtwCmd) return;
   let d;
   try { d = JSON.parse(line); } catch { return; }
+  if (!d || typeof d !== "object") return;
   if (d.type === "system" && d.subtype === "local_command") {
     const ms = Date.parse(d.timestamp);
     const sid = d.sessionId || d.session_id || fc.sid;
@@ -75,27 +77,29 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
   const v = usage.liveOf(fc, sid, ms);
   v.title = usage.titles.get(sid) || fc.titles.get(sid) || v.title;
   v.cwd = effCwd; v.app = effApp;
-  if (d.type === "assistant" && d.message) {
+  if (d.type === "assistant" && d.message && typeof d.message === "object") {
     const c = d.message.content;
     const texts = [];
     if (d.isSidechain) {
-      for (const b of Array.isArray(c) ? c : []) if (b.type === "text" && b.text) texts.push(b.text);
+      for (const b of Array.isArray(c) ? c : []) if (b && typeof b === "object" && b.type === "text" && typeof b.text === "string" && b.text) texts.push(b.text);
       if (texts.length) finishSideBtw(fc, ms, texts.join("\n\n"), d.parentUuid || "", d.uuid || "", sid);
       return;
     }
     const model = d.message.model && d.message.model !== "unknown" ? d.message.model : "";
     if (model) v.model = model;
     for (const b of Array.isArray(c) ? c : []) {
+      if (!b || typeof b !== "object") continue;
       if (b.type === "tool_use") {
         fc.hasToolCalls = true;
-        if (b.name === "TodoWrite" && Array.isArray(b.input && b.input.todos)) v.todo = todoOf(b.input.todos.map((t) => [t.status, t.activeForm || t.content]));
-        else if (b.name === "TaskCreate" || b.name === "TaskUpdate") {
+        if (b.name === "TodoWrite" && Array.isArray(b.input && b.input.todos)) {
+          v.todo = todoOf(b.input.todos.filter((t) => t && typeof t === "object").map((t) => [t.status, t.activeForm || t.content]));
+        } else if (b.name === "TaskCreate" || b.name === "TaskUpdate") {
           const td = applyTaskTool(fc, b.name, b.input, b.id);
           if (td) v.todo = td;
           v.step = stepText(b.name, b.input);
         } else v.step = stepText(b.name, b.input);
       }
-      if (b.type === "text" && b.text) v.lastText = b.text;
+      if (b.type === "text" && typeof b.text === "string" && b.text) v.lastText = b.text;
     }
     const stop = d.message.stop_reason;
     v.state = stop === "end_turn" || stop === "stop_sequence" ? "wait" : "run";
@@ -120,14 +124,14 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       app: effApp,
     });
   } else if (d.type === "user") {
-    const c = d.message && d.message.content;
-    const rawText = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b.type === "text").map((b) => b.text).join("") : "";
+    const c = d.message && typeof d.message === "object" ? d.message.content : null;
+    const rawText = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b && typeof b === "object" && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("") : "";
     const outM = LOCAL_CMD_STDOUT_RE.exec(rawText);
     if (outM?.[1]?.trim()) finishSideBtw(fc, ms, outM[1], d.parentUuid || "", d.uuid || "", sid);
     const btw = parseBtwPrompt(rawText);
     const text = btw.text;
     if (d.isSidechain) {
-      if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && btw.isBtw && text) {
+      if (!(Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_result")) && btw.isBtw && text) {
         recordSideBtw(fc, ms, rawText, d.uuid || String(ms), btw.origin || "slash-btw", { sid });
       }
       return;
@@ -138,7 +142,7 @@ export function ingestClaudeLine(ctx, line, fc, touched) {
       if (meta && ms >= meta.lastAt) usage.noteMeta(fc, sid, { lastAt: ms, state: "wait", step: "" });
       return;
     }
-    if (!(Array.isArray(c) && c.some((b) => b.type === "tool_result")) && isPromptText(rawText)) {
+    if (!(Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_result")) && isPromptText(rawText)) {
       day.prompts++;
       startRound(fc, ms, rawText, d.uuid || String(ms), v, sid, { isBtw: btw.isBtw, btwOrigin: btw.origin });
       v.rounds = roundsListFor(fc, sid);

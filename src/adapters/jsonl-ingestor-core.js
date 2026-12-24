@@ -3,6 +3,7 @@
 import { cleanUserPrompt, isPromptText, normalizeMultiline, parseBtwPrompt } from "../core/prompt-text.js";
 import { pathBase } from "../infra/platform.js";
 import { t } from "../i18n.js";
+import { safeNonNegFinite } from "./transcript-usage-core.js";
 
 export function applyClientTitle(usage, fc, sid, title, { custom = false } = {}) {
   if (!title || !sid) return;
@@ -50,15 +51,21 @@ export function recordMsgUsage(usage, fc, sid, {
     lastText: v.lastText,
   };
   if (id) {
+    const sOut = safeNonNegFinite(out);
+    const sFresh = safeNonNegFinite(fresh);
+    const sCached = safeNonNegFinite(cached);
     const prev = fc.msgs.get(id) || { out: 0, fresh: 0, cached: 0 };
-    const m = { key, sid, proj, model: msgModel || "", out, fresh, cached, at: ms };
+    const prevOut = safeNonNegFinite(prev.out);
+    const prevFresh = safeNonNegFinite(prev.fresh);
+    const prevCached = safeNonNegFinite(prev.cached);
+    const m = { key, sid, proj, model: msgModel || "", out: sOut, fresh: sFresh, cached: sCached, at: ms };
     fc.msgs.set(id, m);
     usage.noteMeta(fc, sid, {
       ...fields,
-      out: (meta.out || 0) - prev.out + m.out,
-      fresh: (meta.fresh || 0) - prev.fresh + m.fresh,
-      cached: (meta.cached || 0) - prev.cached + m.cached,
-      calls: (meta.calls || 0) + (prev.out || prev.fresh || prev.cached ? 0 : 1),
+      out: safeNonNegFinite(Math.max(0, safeNonNegFinite(meta.out) - prevOut + sOut)),
+      fresh: safeNonNegFinite(Math.max(0, safeNonNegFinite(meta.fresh) - prevFresh + sFresh)),
+      cached: safeNonNegFinite(Math.max(0, safeNonNegFinite(meta.cached) - prevCached + sCached)),
+      calls: (meta.calls || 0) + (prevOut || prevFresh || prevCached ? 0 : 1),
     });
   } else {
     usage.noteMeta(fc, sid, fields);

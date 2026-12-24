@@ -34,4 +34,5 @@ jobs:
         run: |
           export FC_SEED=$(date +%s)
           echo "Running fast-check with FC_SEED=$FC_SEED FC_NUM_RUNS=$FC_NUM_RUNS"
-          node --test test/fast-check-properties.test.mjs
+          node --test test/fast-check-properties.test.mjs test/jsonl-ingestor-fuzz.test.mjs
+          npm run bench:jsonl -- --runs=3 --warmup=1

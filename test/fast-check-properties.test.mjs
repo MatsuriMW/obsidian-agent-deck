@@ -10,7 +10,7 @@ const FC_SEED = Number.parseInt(process.env.FC_SEED || "20261224", 10) || 202612
 const FC_NUM_RUNS = Number.parseInt(process.env.FC_NUM_RUNS || "150", 10) || 150;
 const FC_OPTS = { seed: FC_SEED, numRuns: FC_NUM_RUNS };
 
-test("[fast-check] vault & OS path normalizers satisfy idempotence and lattice inclusion", () => {
+test("[fast-check] vault & OS path normalizers satisfy idempotence and lattice inclusion", async () => {
   const segArb = fc.constantFrom(
     "Agent Deck", "记忆", "Projects", "Alpha", "sub-1",
     ".", "..", ".hidden", "CON", "PRN.txt", "dir.", "dir ", "a*b", "bad:name",
@@ -24,7 +24,7 @@ test("[fast-check] vault & OS path normalizers satisfy idempotence and lattice i
     )
     .map(([pre, segs, sep, suf]) => pre + segs.join(sep) + suf);
 
-  fc.assert(
+  await fc.assert(
     fc.property(pathArb, (raw) => {
       const nv = P.normalizeVaultPath(raw);
       const nd = P.normalizeDataDir(raw);
@@ -46,7 +46,7 @@ test("[fast-check] vault & OS path normalizers satisfy idempotence and lattice i
 
   // Containment strict/weak partial order across arbitrary clean segments
   const cleanSeg = fc.stringMatching(/^[a-z0-9]{1,6}$/);
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom("C:", "D:", ""),
       fc.array(cleanSeg, { minLength: 1, maxLength: 3 }),
@@ -64,8 +64,8 @@ test("[fast-check] vault & OS path normalizers satisfy idempotence and lattice i
   );
 });
 
-test("[fast-check] cleanUserNoteLine strips internal anchors while keeping ^mem-* and fenced code intact", () => {
-  fc.assert(
+test("[fast-check] cleanUserNoteLine strips internal anchors while keeping ^mem-* and fenced code intact", async () => {
+  await fc.assert(
     fc.property(
       fc.stringMatching(/^[a-zA-Z0-9中文_ -]{0,20}$/),
       fc.stringMatching(/^[a-z0-9]{3,8}$/),
@@ -86,7 +86,7 @@ test("[fast-check] cleanUserNoteLine strips internal anchors while keeping ^mem-
   );
 });
 
-test("[fast-check] pickMemoriesFromEntries enforces zero private/rejected leaks and budget cap", () => {
+test("[fast-check] pickMemoriesFromEntries enforces zero private/rejected leaks and budget cap", async () => {
   const entryArb = fc.record({
     id: fc.stringMatching(/^m[0-9]{1,4}$/),
     kind: fc.constantFrom("fact", "preference", "lesson", "pattern"),
@@ -102,7 +102,7 @@ test("[fast-check] pickMemoriesFromEntries enforces zero private/rejected leaks 
     tags: fc.constantFrom(["esbuild"], ["windows"], ["sqlite"], ["journal"]),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(entryArb, { minLength: 0, maxLength: 16 }),
       fc.constantFrom("esbuild", "windows", "sqlite", "journal"),

@@ -8,6 +8,7 @@
     "dev": "node esbuild.config.mjs --watch",
     "install:plugin": "node scripts/install.mjs",
     "eval": "node scripts/eval-context.mjs",
+    "bench:jsonl": "node scripts/bench-jsonl-search.mjs",
     "check:deploy": "node scripts/check-deploy.mjs",
     "lint:eslint": "eslint src scripts esbuild.config.mjs eslint.config.mjs",
     "lint:arch": "node scripts/lint-arch.mjs",
