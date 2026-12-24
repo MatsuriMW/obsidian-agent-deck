@@ -249,6 +249,17 @@ test("collectGitChanges unions branch diff and dirty worktree on feature branche
     const wtInfo = collectGitChanges(repo, null, { worktreeOnly: true });
     assert.equal(wtInfo.diffBase, "HEAD+worktree");
     assert.deepEqual(wtInfo.changedFiles, ["README.md"]);
+
+    assert.throws(
+      () => collectGitChanges(repo, "nonexistent-ref"),
+      /git diff nonexistent-ref\.\.\.HEAD failed/,
+    );
+
+    git("checkout", "--", "README.md");
+    git("checkout", "main");
+    const cleanDefault = collectGitChanges(repo, null);
+    assert.equal(cleanDefault.diffBase, "HEAD");
+    assert.deepEqual(cleanDefault.changedFiles, []);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }
@@ -303,8 +314,8 @@ test("host-smoke includes install and syntax check when sandbox vault exists", (
 });
 
 test("CI verify job blocking npm commands stay in exact parity with verify-loop full mode", () => {
-  const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
-  const verifySection = ci.split(/\n  verify:\n/)[1]?.split(/\n  [a-z-]+:\n/)[0] || "";
+  const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8").replace(/\r\n/g, "\n");
+  const verifySection = ci.split(/\n  verify:\n/)[1]?.split(/\n  [a-z0-9_-]+:\n/)[0] || "";
   assert.ok(verifySection.length > 0, "missing verify job in .github/workflows/ci.yml");
 
   const ciCommands = [];
