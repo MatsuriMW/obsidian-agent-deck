@@ -223,7 +223,8 @@ export function renderProjectFolderPicker(parent, plugin, state, { compact = fal
   } else if (canPickNativeFolder()) {
     const browseRow = pf.createDiv({ cls: "ad-btnrow" });
     makeBrowseBtn(browseRow);
-  } else if (state.cwdError) {
+  }
+  if (!inlineErr && state.cwdError) {
     pf.createDiv({ cls: "ad-hint", text: state.cwdError });
   }
 
