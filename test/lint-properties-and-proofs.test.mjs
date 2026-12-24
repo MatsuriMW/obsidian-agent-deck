@@ -580,6 +580,8 @@ test("checkTestHygiene catches POSIX absolute literal path.join() inside path no
   assert.equal(check('const root = "/Users/example/work";\nsidebarProjectKey({ cwd: path.join(root, "demo") });').length, 1);
   assert.equal(check('const root = "/Users/example/work";\nconst dir = path.join(root, "demo");\nnormalizeProjectFolder(dir);').length, 1);
   assert.deepEqual(check('let root = "/Users/a";\nroot = os.tmpdir();\nnormalizeProjectFolder(path.join(root, "b"));'), []);
+  assert.deepEqual(check('let root = os.tmpdir();\nroot += "/sub";\nnormalizeProjectFolder(path.join(root, "b"));'), []);
+  assert.equal(check('let root = "/Users/a";\nroot += "/sub";\nnormalizeProjectFolder(path.join(root, "b"));').length, 1);
   assert.deepEqual(check('{ const root = "/Users/a"; }\n{ const root = os.tmpdir(); normalizeProjectFolder(path.join(root, "b")); }'), []);
   assert.deepEqual(check('normalizeProjectFolder(path.posix.join("/Users/example/work", "demo"));'), []);
   assert.deepEqual(check('const root = process.platform === "win32" ? "C:/work" : "/work";\nnormalizeProjectFolder(path.posix.join(root, "demo"));'), []);
@@ -611,6 +613,10 @@ test("Obsidian review Shift-Left: checkNoRegexLookbehind and CSS lint rules", ()
   const goodCss = [
     ".ad-a {",
     "  color: var(--ad-ink);",
+    "  background: var(--ad-surface);",
+    "  @supports (background: color-mix(in srgb, currentColor 50%, transparent)) {",
+    "    background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));",
+    "  }",
     "  & .ad-b { color: var(--ad-muted); }",
     "  @media (min-width: 600px) { color: var(--ad-accent); }",
     "}",

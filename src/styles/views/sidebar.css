@@ -161,7 +161,10 @@
       border: 1px solid var(--ad-line);
       border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
       border-radius: var(--ad-radius-sm);
-      background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
+      background: var(--ad-surface);
+      @supports (background: color-mix(in srgb, currentColor 50%, transparent)) {
+        background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
+      }
       font-size: 11.5px;
       line-height: 1.35;
       color: var(--ad-ink);

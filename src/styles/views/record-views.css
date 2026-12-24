@@ -142,7 +142,10 @@
 }
 
 .ad-round-badge__num {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1em;
   line-height: 1;
 }
 
