@@ -8,6 +8,7 @@ import {
   collectGitChanges,
   extractTopErrors,
   normalizeRelPath,
+  parseBenchMetrics,
   parseEvalMetrics,
   parseStatusPorcelain,
   planVerification,
@@ -332,8 +333,9 @@ test("CI verify job blocking npm commands stay in exact parity with verify-loop 
     mode: "full",
     env: {},
   });
+  // perf benchmarks suffer shared CI runner jitter; bench:jsonl runs in nightly-fuzz.yml and local verify:full.
   const planNpmCommands = fullPlan.steps
-    .filter((s) => s.cmd === "npm" || s.cmd === "npm.cmd")
+    .filter((s) => (s.cmd === "npm" || s.cmd === "npm.cmd") && s.id !== "bench-jsonl")
     .map((s) => `npm ${s.args.join(" ")}`);
 
   assert.deepEqual(planNpmCommands, ciCommands);
@@ -358,7 +360,7 @@ test("locales, platform, local-state-db, and data-paths route to exact regressio
 
   const platPlan = planVerification({ changedFiles: ["src/infra/platform.js"], featureMap: FEATURE_MAP, mode: "fast" });
   const platSuites = platPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
-  for (const s of ["test/windows-compat.test.mjs", "test/platform-and-bridge.test.mjs", "test/path-layer-properties.test.mjs", "test/project-folders.test.mjs"]) {
+  for (const s of ["test/windows-compat.test.mjs", "test/platform-and-bridge.test.mjs", "test/path-layer-properties.test.mjs", "test/project-folders.test.mjs", "test/fast-check-properties.test.mjs"]) {
     assert.ok(platSuites.includes(s), `missing ${s}`);
   }
 
@@ -369,6 +371,82 @@ test("locales, platform, local-state-db, and data-paths route to exact regressio
 
   const dataPlan = planVerification({ changedFiles: ["src/data-paths.js"], featureMap: FEATURE_MAP, mode: "fast" });
   assert.ok(dataPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/shared-memory-publish.test.mjs"));
+});
+
+test("JSONL fuzz, fast-check properties, and bench-jsonl routing plus parseBenchMetrics", () => {
+  for (const file of ["src/adapters/claude-jsonl.js", "src/adapters/codex-jsonl.js", "src/adapters/jsonl-ingestor-core.js", "src/adapters/transcript-usage-core.js"]) {
+    const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.ok(plan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/jsonl-ingestor-fuzz.test.mjs"), `missing fuzz suite for ${file}`);
+  }
+
+  for (const file of ["src/infra/platform.js", "src/context-core/fts-index.js", "src/core/memory-query-core.js", "src/note-updates.js"]) {
+    const plan = planVerification({ changedFiles: [file], featureMap: FEATURE_MAP, mode: "fast" });
+    assert.ok(plan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/fast-check-properties.test.mjs"), `missing fast-check suite for ${file}`);
+  }
+
+  const benchScriptPlan = planVerification({ changedFiles: ["scripts/bench-jsonl-search.mjs"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.ok(benchScriptPlan.steps.some((s) => s.id === "lint-eslint"));
+  assert.ok(benchScriptPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/jsonl-ingestor-fuzz.test.mjs"));
+  assert.deepEqual(
+    benchScriptPlan.steps.find((s) => s.id === "bench-jsonl")?.args,
+    ["run", "bench:jsonl", "--", "--runs=3", "--warmup=1"],
+  );
+
+  const fastBench = planVerification({ changedFiles: ["README.md"], featureMap: FEATURE_MAP, mode: "fast", bench: true });
+  assert.ok(fastBench.steps.some((s) => s.id === "bench-jsonl"));
+
+  const fullDefault = planVerification({ changedFiles: ["README.md"], featureMap: FEATURE_MAP, mode: "full", env: {} });
+  const fullIds = fullDefault.steps.map((s) => s.id);
+  assert.ok(fullIds.includes("bench-jsonl"));
+  assert.ok(fullIds.indexOf("eval") < fullIds.indexOf("bench-jsonl"));
+
+  const fullSkipped = planVerification({ changedFiles: ["README.md"], featureMap: FEATURE_MAP, mode: "full", skipBench: true, env: {} });
+  assert.ok(!fullSkipped.steps.some((s) => s.id === "bench-jsonl"));
+
+  const humanOut = [
+    "> obsidian-agent-deck@1.27.10 bench:jsonl",
+    "ingestClaudeLine           median=   5.07ms  p95=   6.07ms  iqr=  0.71ms  201183.43 lines/s (1020)",
+    "ingestCodexLine            median=   5.65ms  p95=   6.42ms  iqr=  0.52ms  361061.95 lines/s (2040)",
+    "syncFtsCold                median=     31ms  p95=  32.02ms  iqr=   0.7ms  9419.35 docs/s (292)",
+    "searchFtsIndex             median=   4.49ms  p95=   4.76ms  iqr=  0.22ms  1559.02 queries/s (7)",
+    "Work Equivalence: claude=20s/913800tok/500p  privacyLeaks=0",
+    "  [PASS] Q1_why_not_zero: ok",
+    "  [PASS] Q2_did_it_break: ok",
+    "  [PASS] Q3_stability: ok",
+    "  [PASS] Q4_interference: ok",
+    "  [PASS] Q5_right_work: ok",
+    "  [PASS] Q6_limits_and_bottlenecks: ok",
+    "  [PASS] Q7_scale_caveat: ok",
+  ].join("\n");
+  assert.deepEqual(parseBenchMetrics(humanOut), {
+    allPassed: true,
+    privacyLeaks: 0,
+    ingestClaudeLineMs: 5.07,
+    ingestCodexLineMs: 5.65,
+    syncFtsColdMs: 31,
+    searchFtsIndexMs: 4.49,
+  });
+
+  const jsonOut = JSON.stringify({
+    errors: 0,
+    checklist: { ok: true },
+    workEquivalence: { privacyLeaks: 0 },
+    stages: {
+      ingestClaudeLine: { stats: { median: 4.2 } },
+      ingestCodexLine: { stats: { median: 5.1 } },
+      syncFtsCold: { stats: { median: 29.4 } },
+      searchFtsIndex: { stats: { median: 3.8 } },
+    },
+  });
+  assert.deepEqual(parseBenchMetrics(jsonOut), {
+    allPassed: true,
+    privacyLeaks: 0,
+    ingestClaudeLineMs: 4.2,
+    ingestCodexLineMs: 5.1,
+    syncFtsColdMs: 29.4,
+    searchFtsIndexMs: 3.8,
+  });
+  assert.equal(parseBenchMetrics("unrelated text"), null);
 });
 
 test("collectGitChanges strips inherited GIT_DIR pollution", () => {

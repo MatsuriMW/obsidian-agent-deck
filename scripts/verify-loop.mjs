@@ -152,6 +152,58 @@ export function parseEvalMetrics(text) {
   }
 }
 
+export function parseBenchMetrics(text) {
+  const raw = String(text || "");
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    try {
+      const parsed = JSON.parse(raw.slice(start, end + 1));
+      if (parsed && typeof parsed === "object" && parsed.stages && parsed.checklist) {
+        const s = parsed.stages;
+        return {
+          allPassed: Boolean(parsed.checklist.ok) && Number(parsed.errors) === 0,
+          privacyLeaks: parsed.workEquivalence?.privacyLeaks ?? null,
+          ingestClaudeLineMs: s.ingestClaudeLine?.stats?.median ?? null,
+          ingestCodexLineMs: s.ingestCodexLine?.stats?.median ?? null,
+          syncFtsColdMs: s.syncFtsCold?.stats?.median ?? null,
+          searchFtsIndexMs: s.searchFtsIndex?.stats?.median ?? null,
+        };
+      }
+    } catch {
+      // Fall through to human-readable output parsing.
+    }
+  }
+  const medianOf = (stage) => {
+    const m = new RegExp(`^\\s*${stage}\\s+median=\\s*([0-9.]+)ms`, "m").exec(raw);
+    return m ? Number(m[1]) : null;
+  };
+  const ingestClaudeLineMs = medianOf("ingestClaudeLine");
+  const ingestCodexLineMs = medianOf("ingestCodexLine");
+  const syncFtsColdMs = medianOf("syncFtsCold");
+  const searchFtsIndexMs = medianOf("searchFtsIndex");
+  const leakMatch = /\bprivacyLeaks=(\d+)/.exec(raw);
+  const privacyLeaks = leakMatch ? Number(leakMatch[1]) : null;
+  const checklistMatches = [...raw.matchAll(/^\s*\[(PASS|FAIL)\]\s+Q\d+_/gm)];
+  const allPassed = checklistMatches.length === 7 && checklistMatches.every((m) => m[1] === "PASS");
+  if (
+    ingestClaudeLineMs === null
+    && ingestCodexLineMs === null
+    && syncFtsColdMs === null
+    && searchFtsIndexMs === null
+  ) {
+    return null;
+  }
+  return {
+    allPassed,
+    privacyLeaks,
+    ingestClaudeLineMs,
+    ingestCodexLineMs,
+    syncFtsColdMs,
+    searchFtsIndexMs,
+  };
+}
+
 function addHostSmokeSteps(steps, env, existsSync, hasObsidianCli) {
   const vaultPath = String(env?.AGENT_DECK_SANDBOX_VAULT || "").trim();
   const vaultName = String(env?.AGENT_DECK_SANDBOX_VAULT_NAME || "").trim();
@@ -266,6 +318,8 @@ export function planVerification({
   mode = "fast",
   platform = process.platform,
   hostSmoke = false,
+  bench = false,
+  skipBench = false,
   hasStaged = false,
   hasOxlint = false,
   env = process.env,
@@ -290,6 +344,7 @@ export function planVerification({
   let needsArch = false;
   let needsDesign = false;
   let needsEval = false;
+  let needsBench = Boolean(bench);
   let needsModels = false;
   let needsOxlint = false;
   const matchedSrcFiles = new Set();
@@ -374,6 +429,25 @@ export function planVerification({
       matchedSrcFiles.add(file);
     }
 
+    if (/^src\/adapters\/.*jsonl.*\.js$/.test(file) || file === "src/adapters/transcript-usage-core.js") {
+      testSuites.add("test/jsonl-ingestor-fuzz.test.mjs");
+    }
+
+    if (
+      file === "src/infra/platform.js"
+      || file.startsWith("src/context-core/")
+      || file === "src/core/memory-query-core.js"
+      || file === "src/note-updates.js"
+    ) {
+      testSuites.add("test/fast-check-properties.test.mjs");
+    }
+
+    if (file === "scripts/bench-jsonl-search.mjs") {
+      needsEslint = true;
+      needsBench = true;
+      testSuites.add("test/jsonl-ingestor-fuzz.test.mjs");
+    }
+
     if (file.startsWith("src/context-core/") || /^scripts\/memory-[^/]+\.mjs$/.test(file)) {
       needsEval = true;
     }
@@ -433,6 +507,19 @@ export function planVerification({
       makeStep("build", "npm run build", "npm", ["run", "build"]),
       makeStep("test", "npm test", "npm", ["test"], { stripGitEnv: true }),
       makeStep("eval", "npm run eval", "npm", ["run", "eval"], { stripGitEnv: true }),
+    );
+    if (!skipBench) {
+      steps.push(
+        makeStep(
+          "bench-jsonl",
+          "npm run bench:jsonl -- --runs=3 --warmup=1",
+          "npm",
+          ["run", "bench:jsonl", "--", "--runs=3", "--warmup=1"],
+          { stripGitEnv: true },
+        ),
+      );
+    }
+    steps.push(
       makeStep("check-deploy", "npm run check:deploy", "npm", ["run", "check:deploy"]),
     );
     if (flags.menubarChanged) {
@@ -483,6 +570,17 @@ export function planVerification({
     }
     if (needsEval) {
       steps.push(makeStep("eval", "npm run eval", "npm", ["run", "eval"], { stripGitEnv: true }));
+    }
+    if (needsBench && !skipBench) {
+      steps.push(
+        makeStep(
+          "bench-jsonl",
+          "npm run bench:jsonl -- --runs=3 --warmup=1",
+          "npm",
+          ["run", "bench:jsonl", "--", "--runs=3", "--warmup=1"],
+          { stripGitEnv: true },
+        ),
+      );
     }
     if (hostSmoke) {
       addHostSmokeSteps(steps, env, existsSync, hasObsidianCli);
@@ -695,6 +793,8 @@ function parseArgs(argv) {
   let json = false;
   let dryRun = false;
   let hostSmoke = false;
+  let bench = false;
+  let skipBench = false;
   let worktreeOnly = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -715,6 +815,10 @@ function parseArgs(argv) {
       dryRun = true;
     } else if (arg === "--host-smoke") {
       hostSmoke = true;
+    } else if (arg === "--bench") {
+      bench = true;
+    } else if (arg === "--skip-bench") {
+      skipBench = true;
     } else if (arg === "--worktree-only") {
       worktreeOnly = true;
     } else {
@@ -725,7 +829,7 @@ function parseArgs(argv) {
   if (mode !== "fast" && mode !== "full") {
     throw new Error(`Invalid --mode "${mode}" (expected "fast" or "full")`);
   }
-  return { mode, base, json, dryRun, hostSmoke, worktreeOnly };
+  return { mode, base, json, dryRun, hostSmoke, bench, skipBench, worktreeOnly };
 }
 
 function formatDuration(ms) {
@@ -748,6 +852,8 @@ async function main() {
     mode: opts.mode,
     platform: process.platform,
     hostSmoke: opts.hostSmoke,
+    bench: opts.bench,
+    skipBench: opts.skipBench,
     hasStaged: gitInfo.hasStaged,
     hasOxlint,
     env: process.env,
@@ -795,6 +901,7 @@ async function main() {
   const stepResults = [];
   let failed = false;
   let evalMetrics = null;
+  let benchMetrics = null;
 
   for (let i = 0; i < plan.steps.length; i += 1) {
     const step = plan.steps[i];
@@ -819,6 +926,9 @@ async function main() {
     if (ok && step.id === "eval") {
       evalMetrics = parseEvalMetrics(res.output);
     }
+    if (ok && step.id === "bench-jsonl") {
+      benchMetrics = parseBenchMetrics(res.output);
+    }
     const topErrors = ok ? [] : extractTopErrors(res.output, 5);
     const entry = {
       id: step.id,
@@ -841,6 +951,7 @@ async function main() {
   const metrics = {
     totalDurationMs,
     eval: evalMetrics,
+    bench: benchMetrics,
     artifactBudget: {
       mainBytes: mainArt?.bytes ?? 0,
       mainRemainingBytes: mainArt?.remainingBytes ?? 0,
@@ -899,6 +1010,13 @@ async function main() {
         + ` scale_p50=${evalMetrics.scaleP50Ms}ms scale_p95=${evalMetrics.scaleP95Ms}ms`
         + ` evidence=${evalMetrics.evidencePassed}/${evalMetrics.evidenceTotal}`
         + ` orthogonal=${evalMetrics.orthogonalPassed}/${evalMetrics.orthogonalTotal}`,
+      );
+    }
+    if (benchMetrics) {
+      console.log(
+        `Metrics: bench claude=${benchMetrics.ingestClaudeLineMs}ms codex=${benchMetrics.ingestCodexLineMs}ms`
+        + ` fts_cold=${benchMetrics.syncFtsColdMs}ms fts_search=${benchMetrics.searchFtsIndexMs}ms`
+        + ` privacyLeaks=${benchMetrics.privacyLeaks} ok=${benchMetrics.allPassed}`,
       );
     }
     console.log("Artifact budget:");
