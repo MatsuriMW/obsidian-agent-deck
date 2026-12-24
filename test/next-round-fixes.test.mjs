@@ -640,6 +640,12 @@ test("Workspace picker sel.onchange conflict guard & MemoryReviewModal conflict 
     assert.equal(state.cwd, "", "switching to vault root clears cwd cleanly without TypeError");
     assert.equal(renders, 2);
 
+    const customHost = new Element();
+    M.renderProjectFolderPicker(customHost, p, { cwd: dir2, customCwd: true }, { compact: true });
+    const customRow = customHost.all().find((el) => el.cls?.includes("ad-projpick__custom"));
+    assert.ok(customRow, "compact custom mode renders inline flex row .ad-projpick__custom");
+    assert.ok(customRow.all().some((el) => el.cls?.includes("ad-projpick__input")), "custom row contains .ad-projpick__input");
+
     const peerEntry = { path: "Agent Deck/记忆/冲突二.md", kind: "fact", state: "有效", text: "旧结论", conflictsWith: ["[[Agent Deck/记忆/冲突一]]"] };
     const keepEntry = { path: "Agent Deck/记忆/冲突一.md", kind: "fact", state: "有效", text: "新结论", conflictsWith: ["[[Agent Deck/记忆/冲突二]]"] };
     const thirdEntry = { path: "Agent Deck/记忆/第三条.md", kind: "fact", state: "有效", text: "第三条" };

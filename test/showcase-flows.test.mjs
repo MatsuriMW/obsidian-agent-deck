@@ -625,8 +625,9 @@ test("跨小版本升级保留用户编辑的示例，待续迁时不重建旧�
   const edited = legacy + "\n手写练习\n";
   await env.vault.modify(file, edited);
   plugin.settings.welcomeShowcaseVersion = "1.26.9";
-  assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
-  assert(file.text === edited, "自动打开示例不能覆盖修改");
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), false, "upgrade does not hijack tab with showcase");
+  assert.equal(plugin.settings.welcomeShowcaseVersion, "1.27.0");
+  assert(file.text === edited, "自动升级检测不能覆盖修改");
   assert.equal(await plugin.maybeOpenWelcomeShowcase(), false);
   plugin.settings.welcomeShowcaseVersion = "1.26.9";
   plugin.settings.dataMigration = { from: "资料/助手", to: "资料/新", files: [path] };
@@ -658,9 +659,13 @@ test("Fresh install opens compact Starter Guide while upgrade opens What's New s
   assert.ok(env.files.has(starterFile), "fresh install creates starter guide");
   assert.equal(plugin.settings.aiRecordViews[M.STARTER_RECORD_KEY], "table");
   assert.equal(plugin.settings.welcomeShowcaseVersion, "1.27.6");
-  // Existing user upgrading from an older version still gets What's New showcase
+  // Existing user upgrading from an older version bumps seen version silently without hijacking tab
   plugin.settings.welcomeShowcaseVersion = "1.26.0";
   const showcaseFile = M.showcasePath("zh", plugin.settings);
-  assert.equal(await plugin.maybeOpenWelcomeShowcase(), true);
-  assert.ok(env.files.has(showcaseFile), "upgrade opens What's New showcase");
+  assert.equal(await plugin.maybeOpenWelcomeShowcase(), false, "upgrade stays silent");
+  assert.equal(plugin.settings.welcomeShowcaseVersion, "1.27.6");
+  assert.equal(env.files.has(showcaseFile), false, "upgrade does not create showcase file automatically");
+  // Explicit command still opens What's New showcase
+  assert.equal(await plugin.openWelcomeShowcase(), showcaseFile);
+  assert.ok(env.files.has(showcaseFile), "explicit openWelcomeShowcase still opens What's New showcase");
 });

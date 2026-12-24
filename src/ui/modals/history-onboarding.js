@@ -98,16 +98,14 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
   if (ctx.host._unloaded || tracking._historyPrompting) return false;
   const checked = (tracking._historyChecked ||= new Set());
   const settings = ctx.host.settings;
-  const pending = Object.keys(AGENTS).filter((id) => tracking.agentEnabled(id) && !hasHistoryChoice(settings, id) && !checked.has(id));
+  const hidden = new Set(Array.isArray(settings.ui?.agentCards?.hidden) ? settings.ui.agentCards.hidden : []);
+  const pending = Object.keys(AGENTS).filter((id) => tracking.agentEnabled(id) && !hidden.has(id) && !hasHistoryChoice(settings, id) && !checked.has(id));
   if (!pending.length) {
     await finishFirstRun(plugin);
     return false;
   }
-  const isFresh = quietFreshInstall ?? (
-    settings.primaryAgentsInitialized === false
-    && Object.keys(settings.agentHistory || {}).length === 0
-    && ModalClass === HistoryScopeModal
-  );
+  const isBrandNew = settings.primaryAgentsInitialized === false && Object.keys(settings.agentHistory || {}).length === 0;
+  const quiet = quietFreshInstall ?? (ModalClass === HistoryScopeModal);
   tracking._historyPrompting = true;
   try {
     const detected = tracking.detectedHarnesses?.()?.detected || {};
@@ -123,12 +121,14 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
       await finishFirstRun(plugin);
       return false;
     }
-    if (isFresh) {
+    if (quiet) {
       const seedDays = 7;
       const map = { ...(settings.agentHistory || {}) };
       for (const est of estimates) map[est.agent] = seedDays;
       settings.agentHistory = map;
-      (settings.ui ||= {}).historySeedBanner = { days: seedDays, agents: estimates.map((e) => e.agent) };
+      if (isBrandNew || quietFreshInstall === true) {
+        (settings.ui ||= {}).historySeedBanner = { days: seedDays, agents: estimates.map((e) => e.agent) };
+      }
       await ctx.host.saveSettings();
       await finishFirstRun(plugin);
       (async () => {
@@ -136,7 +136,7 @@ export async function maybePromptHistoryScopes(plugin, { ModalClass = HistorySco
           if (ctx.host._unloaded) break;
           try { await backfillAgentHistory(plugin, est.agent); } catch { /* ignore */ }
         }
-        if (!ctx.host._unloaded && !(settings.primaryAgents?.length)) {
+        if (!ctx.host._unloaded && isBrandNew && !(settings.primaryAgents?.length)) {
           settings.primaryAgentsInitialized = false;
           await finishFirstRun(plugin);
           ctx.ui?.refreshUI?.();
