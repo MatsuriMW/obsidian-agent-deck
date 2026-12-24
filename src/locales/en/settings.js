@@ -9,6 +9,11 @@ export default {
   "分区标题请填 1–60 字的单行文字。": "Use a single-line title of 1\u201360 characters.",
 
   "实验功能": "Experiments",
+  "长期记忆": "Memory",
+  "自动保持日记分区整齐": "Keep journal sections tidy automatically",
+  "AI 记录写入或完成时自动归位到正在做 / 还要做 / 已完成；你正在分区里编辑时不打扰": "Move AI records into In progress / To do / Completed as they are written or finished; skipped while you are editing inside the sections",
+  "单击纸飞机发送前先确认": "Confirm before single-click send",
+  "关闭后单击行尾纸飞机将直接发给当前主力（有草稿、目录冲突或达到槽位上限时仍会确认）": "When off, clicking the task arrow sends directly to your primary agent (still confirms for drafts, folder conflicts, or WIP limits).",
   "默认开启。查看 token 热力图、项目投入和历史记录；关闭后隐藏入口并关闭回顾页，保留统计数据。": "On by default. Review token activity, project effort and history. Turning this off hides the entry and closes review tabs while preserving statistics.",
   "设置保存失败：{error}": "Could not save settings: {error}",
   "暂不支持委派": "Delegation not available",
@@ -844,7 +849,7 @@ export default {
   "本机客户端接入": "Local client setup",
   "手动复制配置": "Manual config & CLI",
   "主线槽位上限": "Focus slot limit",
-  "主线活跃会话达上限时，派发确认窗会提示可先暂存为 todo4AI 待派发任务；选「关闭」不限制": "When active focus sessions reach this limit, the send confirmation offers a soft todo4AI staging option; choose Off for no limit",
+  "主线活跃会话达上限时，派发确认窗会提示可先暂存为待派发任务；选「关闭」不限制": "When active focus sessions reach this limit, the send confirmation offers a soft staging option; choose Off for no limit",
   "2 条主线": "2 focus slots",
   "3 条主线（默认）": "3 focus slots (default)",
   "4 条主线": "4 focus slots",
@@ -989,6 +994,4 @@ export default {
   "不写入日记": "Do not add",
   "普通派发保存快照文件": "Save payload snapshot on normal dispatch",
   "默认仅在写草稿或上下文超过 12000 字时生成派发文件；开启后每次派发都会留存一份完整载荷": "By default snapshots are created only for drafts or prompts over 12,000 chars; enable to save a file for every dispatch",
-  "自动保持日记分区整齐": "Keep journal sections tidy automatically",
-  "AI 记录写入或完成时自动归位到正在做 / 还要做 / 已完成；你正在分区里编辑时不打扰": "Move AI records into In progress / To do / Completed as they are written or finished; skipped while you are editing inside the sections",
 };

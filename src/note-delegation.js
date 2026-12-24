@@ -403,34 +403,61 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
       const focusActive = countFocusActive(liveNow, resolveKernelContext(plugin).host.settings, { jobs: resolveKernelContext(plugin).delegation.jobs });
       const alreadyStaged = J.kwLine(target.lines[target.block.start])?.kw === "TODO4AI";
       const wipInfo = !newSession && !alreadyStaged && wipLimit > 0 ? { active: focusActive, limit: wipLimit } : null;
+      const canSkipConfirm = resolveKernelContext(plugin).host.settings.delegate?.confirmBeforeSend === false
+        && !draft
+        && !newSession
+        && !projectState.projectConflict
+        && !projectState.cwdError
+        && !(wipInfo && wipInfo.limit > 0 && wipInfo.active >= wipInfo.limit);
+      if (canSkipConfirm) {
+        return resolveKernelContext(plugin).delegation.delegateDrop(agent, item, null, {
+          destination,
+          permission: mode,
+          cwd: projectState.cwd || "",
+          explicitVault: Boolean(projectState.explicitVault),
+          projectName: projectState.selectedName || projectState.projectName || "",
+          fromDialog: Boolean(projectState.cwd),
+          newSession,
+          confirmed: true,
+          expectedText: delegationText(target.lines, target.block, { newSession }),
+          boardContext,
+          model,
+          explicitAgent,
+          ambient,
+          handoffMeta,
+        });
+      }
       new ConfirmSendModal(resolveKernelContext(plugin).host.app, {
         agent, text: stripInternalIdentifiers(newSession ? freshTaskText(target.block.text) : target.block.text), path: item.path,
         context: ctxLines.map((l) => stripInternalIdentifiers(l)),
         where: `${resolveKernelContext(plugin).tracking.modelLabel(previewModel) || t("客户端模型")} · ${opts.effort || resolveKernelContext(plugin).host.settings.delegate[agent]?.effort || t("客户端强度")}`,
         destination, permission: mode, newSession, draft, plugin, projectState, memories: previewMemories,
         previewMemoryLoader: loadPreviewMemories,
-        skillPreviewLoader: (dest) => resolveKernelContext(plugin).delegation.delegator.skillCardPreview?.({
-          file: { path: item.path }, block: target.block, contextLines: ctxLines, opts: { agent, destination: dest },
+        skillPreviewLoader: (dest, selectedAgent = agent) => resolveKernelContext(plugin).delegation.delegator.skillCardPreview?.({
+          file: { path: item.path }, block: target.block, contextLines: ctxLines, opts: { agent: selectedAgent || agent, destination: dest },
         }, draft?.raw || ""),
         wipInfo,
         onStage: () => markTaskAsTodo4Ai(plugin, item.path, target.block.start),
-      }, (chosen, chosenMode, chosenProject, extra) => resolveKernelContext(plugin).delegation.delegateDrop(agent, item, null, {
-        destination: chosen,
-        permission: chosenMode,
-        cwd: chosenProject?.cwd || "",
-        explicitVault: Boolean(chosenProject?.explicitVault),
-        projectName: chosenProject?.projectName || "",
-        fromDialog: !!chosenProject,
-        newSession,
-        confirmed: true,
-        expectedText: delegationText(target.lines, target.block, { newSession }),
-        boardContext,
-        model,
-        explicitAgent,
-        excludeMemoryIds: extra?.excludeMemoryIds || null,
-        ambient,
-        handoffMeta,
-      })).open();
+      }, (chosen, chosenMode, chosenProject, extra) => {
+        const chosenAgent = extra?.agent || agent;
+        return resolveKernelContext(plugin).delegation.delegateDrop(chosenAgent, item, null, {
+          destination: chosen,
+          permission: chosenMode,
+          cwd: chosenProject?.cwd || "",
+          explicitVault: Boolean(chosenProject?.explicitVault),
+          projectName: chosenProject?.projectName || "",
+          fromDialog: !!chosenProject,
+          newSession,
+          confirmed: true,
+          expectedText: delegationText(target.lines, target.block, { newSession }),
+          boardContext,
+          model: chosenAgent === agent ? model : "",
+          explicitAgent: Boolean(explicitAgent || (extra?.agent && extra.agent !== agent)),
+          excludeMemoryIds: extra?.excludeMemoryIds || null,
+          ambient,
+          handoffMeta,
+        });
+      }).open();
       return;
     }
     await resolveKernelContext(plugin).delegation.delegator.delegate({

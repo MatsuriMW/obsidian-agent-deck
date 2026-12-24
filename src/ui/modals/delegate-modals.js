@@ -337,6 +337,8 @@ export class ConfirmSendModal extends Modal {
     this.onStage = onStage;
     this._memSeq = 0;
     this.excludedMemoryIds = new Set();
+    this.skipConfirmChecked = false;
+    this.advancedOpen = Boolean(projectState?.projectConflict || projectState?.cwdError);
     this.onSend = onSend;
   }
 
@@ -354,8 +356,9 @@ export class ConfirmSendModal extends Modal {
     if (!this.skillPreviewLoader || !this.skillPreviewEl) return;
     const el = this.skillPreviewEl;
     const destination = this.destination;
-    const section = await Promise.resolve(this.skillPreviewLoader(destination)).catch(() => "");
-    if (destination !== this.destination || el !== this.skillPreviewEl || el.isConnected === false) return;
+    const agent = this.agent;
+    const section = await Promise.resolve(this.skillPreviewLoader(destination, agent)).catch(() => "");
+    if (destination !== this.destination || agent !== this.agent || el !== this.skillPreviewEl || el.isConnected === false) return;
     el.empty();
     if (!section) return;
     const details = el.createEl("details", { cls: "ad-send__memories" });
@@ -368,6 +371,8 @@ export class ConfirmSendModal extends Modal {
     const { contentEl } = this;
     const a = AGENTS[this.agent] || AGENTS.claude;
     contentEl.empty();
+    contentEl.style.setProperty("--ad-agent", a.color);
+    contentEl.style.setProperty("--ad-agent-soft", a.soft);
 
     const head = contentEl.createDiv({ cls: "ad-send__head" });
     agentIcon(head.createSpan({ cls: "ad-send__mark" }), this.agent);
@@ -375,11 +380,99 @@ export class ConfirmSendModal extends Modal {
     tt.createDiv({ cls: "ad-send__title", text: this.newSession ? t("重新委派给 {agent}", { agent: a.name }) : t("发给 {agent}", { agent: a.name }) });
     tt.createDiv({ cls: "ad-send__sub", text: this.where });
 
-    destinationPicker(contentEl, this.agent, this.destination, (v) => { this.destination = v; this.loadSkillPreview(); });
+    // Quick agent switcher (e.g. Claude <-> DeepSeek) without closing the modal
+    if (this.plugin && !this.newSession) {
+      const p = this.plugin;
+      const enabledIds = delegateAgents().filter((id) => typeof p.agentEnabled !== "function" || p.agentEnabled(id));
+      if (enabledIds.length >= 2) {
+        const primaries = Array.isArray(p.settings?.primaryAgents) ? p.settings.primaryAgents : [];
+        const rank = (id) => (primaries.includes(id) ? primaries.indexOf(id) : primaries.length);
+        const switchIds = (enabledIds.includes(this.agent) ? enabledIds : [this.agent, ...enabledIds]).slice().sort((a, b) => rank(a) - rank(b));
+        const row = contentEl.createDiv({ cls: "ad-send__agents" });
+        for (const id of switchIds) {
+          const info = AGENTS[id] || { short: id };
+          const chip = row.createEl("button", {
+            cls: "ad-chip ad-send__agent-chip" + (id === this.agent ? " is-on" : ""),
+            attr: { type: "button", "aria-pressed": String(id === this.agent) },
+          });
+          agentIcon(chip.createSpan({ cls: "ad-send__agent-ico" }), id);
+          chip.createSpan({ text: info.short || info.name || id });
+          chip.onclick = () => {
+            if (id === this.agent) return;
+            this.agent = id;
+            this.destination = defaultDestination(p, id);
+            this.permission = defaultWorkMode(id, p.settings);
+            const m = p.defaultModel?.(id) || "";
+            const eff = p.settings?.delegate?.[id]?.effort || t("客户端强度");
+            this.where = `${p.modelLabel?.(m) || t("客户端模型")} · ${eff}`;
+            this.render();
+          };
+        }
+      }
+    }
+
+    if (this.newSession) contentEl.createDiv({ cls: "ad-hint", text: t("这次将新建会话，原会话及记录保留。") });
+    if (this.draft) contentEl.createDiv({ cls: "ad-hint", text: t("将发送已编辑草稿：{path}", { path: this.draft.path }) });
+    const showStageBtn = Boolean(
+      this.wipInfo && this.wipInfo.limit > 0 && this.wipInfo.active >= this.wipInfo.limit && typeof this.onStage === "function",
+    );
+    if (showStageBtn) {
+      contentEl.createDiv({
+        cls: "ad-hint ad-send__wip",
+        text: t("当前主线已有 {active}/{limit} 个活跃会话，可先暂存为待派发任务，避免并行过多。", {
+          active: this.wipInfo.active,
+          limit: this.wipInfo.limit,
+        }),
+      });
+    }
+
+    // 要发出去的整块：优先展示预览卡片，让用户一眼确认发什么。
+    const card = contentEl.createDiv({ cls: "ad-send__card" });
+    if (this.draft) {
+      card.createEl("pre", { cls: "ad-send__draft", text: replaceSkillCardSection(this.draft.body) });
+      const meta = contentEl.createDiv({ cls: "ad-send__meta" });
+      meta.createSpan({ text: t("来自派发草稿（发送时以草稿文件为准）") });
+      meta.createSpan({ cls: "ad-send__path", text: this.path });
+    } else {
+      const ctx = this.context.filter((l) => l && l.trim());
+      const lines = [...ctx, ...this.text.split("\n")].filter((l) => l.trim());
+      const base = lines.length ? indentOf(lines[0]) : 0;
+      lines.forEach((raw, i) => {
+        const m = BULLET_RE.exec(raw);
+        const k = kwLine(raw);
+        const body = k ? k.body : (m ? m[3] : raw.trim());
+        const row = card.createDiv({ cls: "ad-send__line" + (i === ctx.length ? " is-title" : "") });
+        row.style.setProperty("--lvl", String(Math.max(0, indentOf(raw) - base)));
+        row.createSpan({ cls: "ad-send__dot" });
+        if (i === ctx.length && k && k.kw) row.createSpan({ cls: "ad-send__kw", text: k.kw });
+        row.createSpan({ cls: "ad-send__text", text: body });
+      });
+      const more = this.text.split("\n").filter((l) => l.trim()).length - 1;
+      const meta = contentEl.createDiv({ cls: "ad-send__meta" });
+      if (ctx.length) {
+        const fenced = fencedLines(ctx);
+        meta.createSpan({ text: t("带上 {n} 层母项作为上下文", { n: ctx.filter((line, i) => !fenced.has(i) && BULLET_RE.test(line)).length }) });
+      }
+      meta.createSpan({ text: more > 0 ? t("连同 {n} 行子块，作为一条消息", { n: more }) : t("作为一条消息") });
+      meta.createSpan({ cls: "ad-send__path", text: this.path });
+    }
+
+    // 低频工程选项收进可折叠条，默认展示当前配置摘要。
+    const destLabel = destinations(this.agent).find((o) => o.id === this.destination)?.label || this.destination;
+    const modeLabel = workModeOptions(this.agent).find((o) => o.id === this.permission)?.label || "";
+    const projLabel = this.projectState?.selectedName || (this.projectState?.cwd ? this.projectState.cwd.split(/[\\/]/).pop() : t("当前库"));
+    const advSummary = [destLabel, modeLabel ? t(modeLabel) : "", projLabel].filter(Boolean).join(" · ");
+    const adv = contentEl.createEl("details", { cls: "ad-send__advanced" });
+    if (this.advancedOpen) adv.open = true;
+    adv.ontoggle = () => { this.advancedOpen = Boolean(adv.open); };
+    adv.createEl("summary", { cls: "ad-send__advsum", text: t("更多选项：{summary}", { summary: advSummary }) });
+    const advBody = adv.createDiv({ cls: "ad-send__advbody" });
+
+    destinationPicker(advBody, this.agent, this.destination, (v) => { this.destination = v; this.loadSkillPreview(); });
     // 这一次的权限 / 工作模式：默认值来自设置页，这里可以临时改。
-    workModePicker(contentEl, this.agent, this.permission, (v) => { this.permission = v; });
+    workModePicker(advBody, this.agent, this.permission, (v) => { this.permission = v; });
     if (this.plugin && this.projectState) {
-      renderProjectFolderPicker(contentEl, this.plugin, this.projectState, {
+      renderProjectFolderPicker(advBody, this.plugin, this.projectState, {
         compact: true,
         onRender: () => {
           if (typeof this.previewMemoryLoader === "function") {
@@ -393,20 +486,6 @@ export class ConfirmSendModal extends Modal {
           }
           this.render();
         },
-      });
-    }
-    if (this.newSession) contentEl.createDiv({ cls: "ad-hint", text: t("这次将新建会话，原会话及记录保留。") });
-    if (this.draft) contentEl.createDiv({ cls: "ad-hint", text: t("将发送已编辑草稿：{path}", { path: this.draft.path }) });
-    const showStageBtn = Boolean(
-      this.wipInfo && this.wipInfo.limit > 0 && this.wipInfo.active >= this.wipInfo.limit && typeof this.onStage === "function",
-    );
-    if (showStageBtn) {
-      contentEl.createDiv({
-        cls: "ad-hint ad-send__wip",
-        text: t("当前主线已有 {active}/{limit} 个活跃会话，可先存为 todo4AI 待派发任务，避免并行过多。", {
-          active: this.wipInfo.active,
-          limit: this.wipInfo.limit,
-        }),
       });
     }
 
@@ -438,42 +517,19 @@ export class ConfirmSendModal extends Modal {
       }
     }
 
-    // 要发出去的整块：有已编辑草稿时直接预览草稿正文；否则按缩进画成小卡片。
-    const card = contentEl.createDiv({ cls: "ad-send__card" });
-    if (this.draft) {
-      card.createEl("pre", { cls: "ad-send__draft", text: replaceSkillCardSection(this.draft.body) });
-      const meta = contentEl.createDiv({ cls: "ad-send__meta" });
-      meta.createSpan({ text: t("来自派发草稿（发送时以草稿文件为准）") });
-      meta.createSpan({ cls: "ad-send__path", text: this.path });
-    } else {
-      const ctx = this.context.filter((l) => l && l.trim());
-      const lines = [...ctx, ...this.text.split("\n")].filter((l) => l.trim());
-      const base = lines.length ? indentOf(lines[0]) : 0;
-      lines.forEach((raw, i) => {
-        const m = BULLET_RE.exec(raw);
-        const k = kwLine(raw);
-        const body = k ? k.body : (m ? m[3] : raw.trim());
-        const row = card.createDiv({ cls: "ad-send__line" + (i === ctx.length ? " is-title" : "") });
-        row.style.setProperty("--lvl", String(Math.max(0, indentOf(raw) - base)));
-        row.createSpan({ cls: "ad-send__dot" });
-        if (i === ctx.length && k && k.kw) row.createSpan({ cls: "ad-send__kw", text: k.kw });
-        row.createSpan({ cls: "ad-send__text", text: body });
-      });
-      const more = this.text.split("\n").filter((l) => l.trim()).length - 1;
-      const meta = contentEl.createDiv({ cls: "ad-send__meta" });
-      if (ctx.length) {
-        const fenced = fencedLines(ctx);
-        meta.createSpan({ text: t("带上 {n} 层母项作为上下文", { n: ctx.filter((line, i) => !fenced.has(i) && BULLET_RE.test(line)).length }) });
-      }
-      meta.createSpan({ text: more > 0 ? t("连同 {n} 行子块，作为一条消息", { n: more }) : t("作为一条消息") });
-      meta.createSpan({ cls: "ad-send__path", text: this.path });
-    }
-
     const foot = contentEl.createDiv({ cls: "ad-send__foot" });
+    let skipConfirmCb = null;
+    if (this.plugin && !this.newSession && !this.draft) {
+      const skipWrap = foot.createEl("label", { cls: "ad-send__direct" });
+      skipConfirmCb = skipWrap.createEl("input", { attr: { type: "checkbox" } });
+      skipConfirmCb.checked = Boolean(this.skipConfirmChecked);
+      skipConfirmCb.onchange = () => { this.skipConfirmChecked = Boolean(skipConfirmCb.checked); };
+      skipWrap.createSpan({ text: t("以后点纸飞机直接发给当前主力（右键或双击仍可切换）") });
+    }
     const btns = foot.createDiv({ cls: "ad-send__btns" });
     btns.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消") }).onclick = () => this.close();
     if (this.wipInfo && this.wipInfo.limit > 0 && this.wipInfo.active >= this.wipInfo.limit && typeof this.onStage === "function") {
-      btns.createEl("button", { cls: "ad-btn ad-btn--ghost ad-send__stage", text: t("暂存待派发 (todo4AI)") }).onclick = () => {
+      btns.createEl("button", { cls: "ad-btn ad-btn--ghost ad-send__stage", text: t("暂存待派发") }).onclick = () => {
         this.close();
         this.onStage();
       };
@@ -497,7 +553,17 @@ export class ConfirmSendModal extends Modal {
           fromDialog: true,
         };
       }
-      const extra = this.excludedMemoryIds.size ? { excludeMemoryIds: [...this.excludedMemoryIds] } : null;
+      if ((skipConfirmCb?.checked || this.skipConfirmChecked) && this.plugin) {
+        const host = resolveKernelContext(this.plugin).host;
+        if (host?.settings?.delegate) {
+          host.settings.delegate.confirmBeforeSend = false;
+          host.saveSettings?.()?.catch?.(() => {});
+        }
+      }
+      const extra = {
+        ...(this.excludedMemoryIds.size ? { excludeMemoryIds: [...this.excludedMemoryIds] } : {}),
+        agent: this.agent,
+      };
       this.close();
       this.onSend(this.destination, this.permission, project, extra);
     };

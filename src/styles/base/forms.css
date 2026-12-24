@@ -227,6 +227,10 @@ select.ad-input {
   background: var(--ad-pill-neutral-bg, var(--background-modifier-hover));
   flex: none;
 
+  &[hidden] {
+    display: none;
+  }
+
   & .ad-seg__btn,
   & button.ad-seg__btn {
     appearance: none;

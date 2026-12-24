@@ -259,10 +259,11 @@ export class BatchStagedModal extends Modal {
 }
 
 export class QuickCaptureModal extends Modal {
-  constructor(app, plugin, onSubmit = null) {
+  constructor(app, plugin, onSubmit = null, { initialText = "" } = {}) {
     super(app);
     this.plugin = plugin;
     this.onSubmit = onSubmit;
+    this.initialText = initialText;
     this.submitting = false;
   }
 
@@ -274,17 +275,18 @@ export class QuickCaptureModal extends Modal {
     head.createDiv({ cls: "ad-modalhead__title", text: t("快速记录到今日日记") });
     head.createDiv({
       cls: "ad-modalhead__sub",
-      text: t("直接追加到今日日记手写区，不切换当前笔记；按 ⌘Enter / Ctrl+Enter 保存为 todo4AI 待派发任务。"),
+      text: t("直接追加到今日日记手写区，不切换当前笔记；按 ⌘Enter / Ctrl+Enter 保存为待派发任务。"),
     });
 
     const input = contentEl.createEl("textarea", {
       cls: "ad-textarea ad-capture__input",
       attr: { rows: "3", placeholder: t("输入想法或任务；换行自动存为缩进子项，可写 @agent…") },
     });
+    if (this.initialText) input.value = this.initialText;
 
     const foot = contentEl.createDiv({ cls: "ad-modalfoot ad-capture__foot" });
     const cancel = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("取消"), attr: { type: "button" } });
-    const stageBtn = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("加入待派发 (todo4AI)"), attr: { type: "button" } });
+    const stageBtn = foot.createEl("button", { cls: "ad-btn ad-btn--ghost", text: t("加入待派发"), attr: { type: "button" } });
     const sendBtn = foot.createEl("button", { cls: "ad-btn ad-btn--cta", attr: { type: "button" } });
     setLucide(sendBtn.createSpan({ cls: "ad-btn__icon" }), "plus");
     sendBtn.createSpan({ text: t("记入今日日记") });
@@ -357,4 +359,61 @@ export function renderHistorySeedBanner(parent, plugin, onRefresh = null) {
   setLucide(dismissBtn, "x");
   dismissBtn.onclick = clear;
   return wrap;
+}
+
+export function renderCollapsedAgentsRow(parent, { hiddenCount = 0, expanded = false, onToggle = null } = {}) {
+  if (!parent) return null;
+  parent.empty();
+  if (hiddenCount <= 0 && !expanded) return null;
+  const btn = parent.createEl("button", {
+    cls: "ad-agentgrid-more",
+    attr: { type: "button", "aria-expanded": String(Boolean(expanded)) },
+  });
+  btn.createSpan({
+    text: expanded
+      ? t("收起未活跃工具 ▴")
+      : t("其他已检测工具 ({n}) ▾", { n: hiddenCount }),
+  });
+  btn.onclick = () => onToggle?.();
+  return btn;
+}
+
+export function renderSidebarOnboardingCard(parent, plugin) {
+  if (!parent) return null;
+  const ctx = resolveKernelContext(plugin);
+  const detectedDelegable = Object.values(ctx.tracking.detectedHarnesses?.()?.detected || {}).some(Boolean);
+  const card = parent.createDiv({ cls: "ad-onboard-card" });
+  card.createDiv({
+    cls: "ad-onboard-card__title",
+    text: detectedDelegable ? t("准备好了，试发第一条任务吧") : t("还没有检测到本机 AI 客户端"),
+  });
+  card.createDiv({
+    cls: "ad-onboard-card__desc",
+    text: detectedDelegable
+      ? t("已检测到本机客户端。照常和 AI 对话会自动记回日记，也可以从这里快速试一条。")
+      : t("网页版聊天无法自动追踪。可以把日记里的任务复制成交接包贴到网页版，或安装本机客户端后自动记录。"),
+  });
+  const acts = card.createDiv({ cls: "ad-onboard-card__actions" });
+  const button = (text, cta, onClick) => {
+    const btn = acts.createEl("button", { cls: `ad-btn ad-btn--xs ${cta ? "ad-btn--cta" : "ad-btn--ghost"}`, text, attr: { type: "button" } });
+    btn.onclick = onClick;
+  };
+  if (detectedDelegable) {
+    button(t("发一条测试任务试试"), true, () => {
+      new QuickCaptureModal(ctx.host.app, plugin, (content, opts) => ctx.delegation.captureToTodayJournal(content, opts), {
+        initialText: t("用三句话介绍一下你能帮我做什么"),
+      }).open();
+    });
+    button(t("3 分钟上手指南"), false, () => ctx.ui.openStarterGuide?.({ force: true }));
+  } else {
+    button(t("复制交接包给网页版用"), true, () => {
+      const workspace = ctx.host.app?.workspace;
+      const file = workspace?.getActiveFile?.();
+      const editor = workspace?.activeEditor?.editor;
+      if (file && editor) ctx.delegation.copyTaskHandoffPack(file.path, editor.getCursor().line, { editor });
+      else ctx.host.notice(t("先在日记里写一条任务并把光标放上去，再点这里复制交接包，粘贴到网页版即可"), 6000);
+    });
+    button(t("查看安装 Claude Code / DeepSeek 指南"), false, () => ctx.ui.openExternal?.("https://github.com/MatsuriMW/obsidian-agent-deck/wiki/Beginner-Guide"));
+  }
+  return card;
 }

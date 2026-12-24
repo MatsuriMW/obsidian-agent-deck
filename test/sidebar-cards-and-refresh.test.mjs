@@ -100,6 +100,54 @@ try {
 } finally { delete globalThis.__CardElement;delete globalThis.__cardMenu; }
 });
 
+test('collapseIdle hides inactive agents beyond 5 without mutating agentCards.hidden, and renderTopProjects maps "?" to 自由对话', async () => {
+  globalThis.__CardElement = createFakeElement;
+  try {
+    const { AgentDeckView, renderTopProjects } = await loadPluginBundle("export * from './src/ui/sidebar/view.js'; export { renderTopProjects } from './src/ui/sidebar/view-charts.js';", {
+      obsidianStub: `
+        export class ItemView { constructor(leaf) { Object.assign(this, leaf); } }
+        export class Modal { constructor() { this.contentEl = globalThis.__CardElement(); this.modalEl = globalThis.__CardElement(); } open() { this.onOpen(); } close() { this.onClose(); } }
+        export class Menu { addItem() {} showAtMouseEvent() {} }
+      `,
+      extraStubs: {
+        'src/ui/icons.js': 'export function agentIcon(){};export function setLucide(){};export function setBroomIcon(){};export function stateIcon(){};',
+        'src/core/lattice.js': 'export function lattice(){};',
+        'src/ui/editor/editor.js': 'export const SESSION_MIME="test";',
+      },
+    });
+    const plugin = {
+      settings: deepMerge(DEFAULTS, { primaryAgents: ['claude'], ui: { agentCards: { order: [...AGENT_ORDER], hidden: [], pinned: [] } } }),
+      views: new Set(),
+      saveSettings: async () => {},
+      agentEnabled: () => true,
+      isPrimary: (id) => id === 'claude',
+      usage: { liveSessions: () => [] },
+      liveSessions: () => [],
+      jobs: {},
+    };
+    const view = new AgentDeckView({ app: {}, contentEl: createFakeElement() }, plugin);
+    view.sparkline = () => {};
+    const grid = createFakeElement();
+    const collapseSlot = createFakeElement();
+    view._renderAgentGrid(grid, null, { by: { dsh: { wall: 10, out: 100, sessions: 1 } } }, {
+      recentAgents: new Set(['codex']),
+      collapseIdle: true,
+      collapseSlot,
+    });
+    assert.deepEqual(plugin.settings.ui.agentCards.hidden, [], 'does not mutate user hidden list');
+    assert.equal(grid.children.length, 3, 'shows primary + today active + recent active only');
+    assert.equal(collapseSlot.children.length, 1, 'renders collapsed tools toggle row');
+    assert.ok(collapseSlot.all().some((el) => /其他已检测工具/.test(el.options?.text || '')));
+
+    const projBox = createFakeElement();
+    renderTopProjects(projBox, { proj: { '?': { min: 20 }, '': { min: 10 }, myblog: { min: 5 } } });
+    const names = projBox.all().filter((el) => el.options?.cls === 'ad-proj__name').map((el) => el.options.text);
+    assert.deepEqual(names, ['自由对话', 'myblog']);
+  } finally {
+    delete globalThis.__CardElement;
+  }
+});
+
 }
 
 // --- merged from card-scan.test.mjs ---
@@ -576,6 +624,7 @@ test("AgentDeckView renders 7/30/120 switcher, stacks by agent with click expand
     const contentEl = new MockDomNode("div");
     const leaf = { containerEl: { isShown: () => true }, contentEl };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.render();
 
     assert.equal(calls[0], 7);
@@ -695,6 +744,7 @@ test("Collapsing a high-positioned recent stack keeps its viewport Y anchored an
       app: { workspace: { on: () => ({}) } },
     };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.app = leaf.app;
     await view.onOpen();
 
@@ -729,6 +779,67 @@ test("Collapsing a high-positioned recent stack keeps its viewport Y anchored an
     for (const fn of contentEl.listeners.scroll || []) fn();
     assert.equal(view._bottomSlack, 0);
     assert.equal(contentEl.querySelector(".ad-dash").props["--ad-slack"], "0px");
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("Sidebar simplifies Now to flat when <=2 active focus sessions and updates 0-session onboarding card on harness detection change", () => {
+  globalThis.document = { activeElement: null };
+  try {
+    const now = Date.now();
+    let live = [
+      { sid: "s1", agent: "claude", state: "run", lastAt: now, title: "任务一", cwd: "/tmp/proj-a" },
+      { sid: "s2", agent: "codex", state: "run", lastAt: now - 1000, title: "任务二", cwd: "/tmp/proj-b" },
+    ];
+    let recent = [...live];
+    let today = { wall: 10, out: 100, calls: 1, sessions: 1, prompts: 1, proj: {}, by: {} };
+    let detected = { claude: true };
+    const plugin = {
+      views: new Set(),
+      settings: { ui: { nowGroupBy: "project", recentDays: 7, agentCards: { order: [...AGENT_ORDER], hidden: [], pinned: [] } } },
+      jobs: {},
+      usage: { subsOf: () => [] },
+      store: { get: () => today, range: () => [] },
+      agentEnabled: () => true,
+      isPrimary: () => false,
+      liveSessions: () => live,
+      recentSessions: () => recent,
+      detectedHarnesses: () => ({ detected }),
+      saveSettings: async () => {},
+      acceptsItemDrag: () => false,
+      openSession: () => {},
+      openConversation: () => {},
+    };
+    const contentEl = new MockDomNode("div");
+    const view = new AgentDeckView({ containerEl: { isShown: () => true }, contentEl }, plugin);
+    view.sparkline = () => {};
+    view.render();
+
+    const nowSec2 = contentEl.querySelector(".ad-sec--now");
+    assert.equal(nowSec2.querySelector(".ad-range").hidden, true, "<=2 focus sessions hide nowSeg");
+    assert.equal(nowSec2.querySelectorAll(".ad-projgroup").length, 0, "<=2 focus sessions render flat without project groups");
+    assert.equal(nowSec2.querySelectorAll(".ad-sess").length, 2, "renders 2 flat session cards");
+    assert.equal(plugin.settings.ui.nowGroupBy, "project", "saved nowGroupBy preference is preserved");
+
+    live = [...live, { sid: "s3", agent: "dsh", state: "run", lastAt: now - 2000, title: "任务三", cwd: "/tmp/proj-c" }];
+    recent = [...live];
+    view.render();
+    const nowSec3 = contentEl.querySelector(".ad-sec--now");
+    assert.equal(nowSec3.querySelector(".ad-range").hidden, false, "3 focus sessions reveal nowSeg");
+    assert.ok(nowSec3.querySelectorAll(".ad-projgroup").length >= 1, "3 focus sessions restore project grouping");
+
+    // 0-session onboarding card updates when detectedHarnesses() changes even if today exists with wall: 0
+    live = [];
+    recent = [];
+    today = { wall: 0, out: 0, calls: 0, sessions: 0, prompts: 0, proj: {}, by: {} };
+    detected = { claude: true };
+    view.render();
+    assert.equal(contentEl.querySelector(".ad-onboard-card__title").textContent, "准备好了，试发第一条任务吧");
+
+    detected = {};
+    view.render();
+    assert.equal(contentEl.querySelector(".ad-onboard-card__title").textContent, "还没有检测到本机 AI 客户端");
   } finally {
     delete globalThis.document;
   }
@@ -1090,5 +1201,6 @@ test('continuation progress forwards attached job, survives rescan window, suppo
     globalThis.document = prevDocument;
   }
 });
+
 
 }

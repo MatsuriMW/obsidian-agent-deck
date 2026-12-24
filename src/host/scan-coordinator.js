@@ -152,7 +152,7 @@ export async function initializePrimaryAgents(plugin) {
 
 export async function scanNow(plugin, force = false, { agent = "", days = 0, manual = false, invalidateAgents = [], onProgress = null, NoticeClass = Notice } = {}) {
   if (resolveKernelContext(plugin).host.isMobile) {
-    if (manual) new NoticeClass(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"), 5000);
+    if (manual) new NoticeClass(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与待派发队列可正常使用，本地 AI 扫描与终端派发请在桌面端执行"), 5000);
     return { files: 0, days: 0 };
   }
   if (resolveKernelContext(plugin).host._unloaded || resolveKernelContext(plugin).tracking.isLocalTrackingEnabled?.() === false) return { files: 0, days: 0 };
@@ -454,7 +454,7 @@ export async function rebuildUsage(plugin) {
   new Notice(t("Agent Deck：历史已重算"));
 }
 
-const MOBILE_COMPANION_NOTICE = "当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行";
+const MOBILE_COMPANION_NOTICE = "当前为平板/移动端伴生模式：笔记视图、状态切换、看板与待派发队列可正常使用，本地 AI 扫描与终端派发请在桌面端执行";
 
 export async function rescanAndLog(plugin) {
   if (resolveKernelContext(plugin).host.isMobile) {

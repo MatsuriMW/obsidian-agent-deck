@@ -67,7 +67,7 @@ const CLI_RESUME_SPECS = {
 
 export function openSession(plugin, agent, sid, app = "", session = null) {
   if (resolveKernelContext(plugin).host.isMobile || /** @type {string} */ (process.platform) === "mobile") {
-    resolveKernelContext(plugin).host.notice(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与 todo4AI 可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
+    resolveKernelContext(plugin).host.notice(t("当前为平板/移动端伴生模式：笔记视图、状态切换、看板与待派发队列可正常使用，本地 AI 扫描与终端派发请在桌面端执行"));
     return false;
   }
   if (!sid) { resolveKernelContext(plugin).host.notice(t("这个会话还没有会话号，稍等一秒再点")); return false; }

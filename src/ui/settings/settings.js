@@ -42,7 +42,7 @@ import { resolveKernelContext } from "../../kernel/resolve-context.js";
 export const TABS = [
   ["record", "记录", "radar"],
   ["delegate", "委派", "send"],
-  ["dream", "Dreaming", "moon"],
+  ["dream", "长期记忆", "moon"],
   ["experimental", "实验功能", "flask-conical"],
   ["about", "关于", "info"],
 ];
@@ -116,7 +116,7 @@ export class AgentDeckSettingsTab extends PluginSettingTab {
     if (resolveKernelContext(this.plugin).host.isMobile) {
       const mb = body.createDiv({ cls: "ad-mobile-banner" });
       setLucide(mb.createSpan({ cls: "ad-mobile-banner__ico" }), "tablet");
-      mb.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步") });
+      mb.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与待派发队列完整可用，本地 AI 扫描与派发由桌面端同步") });
     }
     this._tocItems = [];
     this._tabBody = body;

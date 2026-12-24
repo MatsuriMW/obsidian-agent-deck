@@ -24,7 +24,7 @@ export function registerPluginMenus(plugin) {
     const canDelegateCursor = Boolean(cursorRaw.trim()) && !/^\s*<!--/.test(cursorRaw);
     const selected = selectedTaskLines(cm.state.doc, cm.state.selection);
     if (!selected.length && !canPinCursor && !canDelegateCursor) return;
-    // AI 记录的右键菜单整组放在最上面，Pin 排第一；记录菜单不配图标。
+    // AI 记录与次级操作收进「更多 Agent Deck 操作」子菜单，一级只留高频入口。
     const canSection = createRecordMenuSection(menu);
     const addRecordItem = (build) => {
       menu.addItem((item) => {
@@ -32,17 +32,6 @@ export function registerPluginMenus(plugin) {
         return build(item);
       });
     };
-    if (canPinCursor) {
-      const pinned = J.hasPinMarker(cursorRaw);
-      addRecordItem((item) =>
-        item
-          .setTitle(pinned ? t("取消 Pin（恢复常规折叠）") : t("Pin 为关键记录（折叠不隐藏 · Dreaming 优先）"))
-          .onClick(() => {
-            const file = resolveKernelContext(plugin).host.app.workspace.getActiveFile();
-            if (file) resolveKernelContext(plugin).delegation.toggleRecordPin(file.path, cursorLine, { editor });
-          }),
-      );
-    }
     const activePath = resolveKernelContext(plugin).host.app.workspace.getActiveFile()?.path || "";
     const needsLines = Boolean(activePath && (canDelegateCursor || isRecord));
     const lines = needsLines ? editor.getValue().split("\n") : null;
@@ -50,41 +39,7 @@ export function registerPluginMenus(plugin) {
     const session = isRecord && lines && parentLine >= 0 ? resolveKernelContext(plugin).delegation.recordSessionAt(lines, parentLine) : null;
     const skipViewSids = session?.sid ? new Set([session.sid]) : null;
     if (canDelegateCursor && activePath) resolveKernelContext(plugin).delegation.addDelegateMenuItems(menu, activePath, cursorLine, addRecordItem, { lines, editor, skipViewSids });
-    if (activePath && (J.LIST_RE.test(cursorRaw) || Boolean(J.kwLine(cursorRaw)?.kw))) {
-      addRecordItem((item) => item.setTitle(t("复制交接包（粘贴到任意客户端）")).setIcon("clipboard-copy").onClick(() => resolveKernelContext(plugin).delegation.copyTaskHandoffPack(activePath, cursorLine, { editor })));
-      addRecordItem((item) => item.setTitle(t("插入交接记录（自动预填）")).setIcon("repeat").onClick(() => resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(activePath, cursorLine, { editor })));
-    }
-    if (isRecord) {
-      addRecordItem((item) => {
-        item.setTitle(t("复制这一轮"));
-        if (typeof item.setSubmenu === "function") {
-          const sub = item.setSubmenu();
-          sub.addItem((entry) => entry.setTitle(t("复制任务与结论")).onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "all")));
-          sub.addItem((entry) => entry.setTitle(t("只复制结论")).onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "conclusion")));
-        } else {
-          item.onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "all"));
-        }
-      });
-      if (session) addRecordItem((item) => item.setTitle(t("查看这一轮的原会话")).onClick(() => resolveKernelContext(plugin).delegation.openConversation(session)));
-      if (parentLine >= 0) {
-        addRecordItem((item) => item.setTitle(t("跳到母任务")).onClick(() => {
-          editor.setCursor({ line: parentLine, ch: 0 });
-          editor.scrollIntoView({ from: { line: parentLine, ch: 0 }, to: { line: parentLine, ch: 0 } }, true);
-        }));
-      }
-      addRecordItem((item) => {
-        item.setTitle(t("删除这一轮记录…"));
-        const remove = () => resolveKernelContext(plugin).delegation.deleteRecordBlock(editor, cursorLine);
-        if (typeof item.setSubmenu === "function") {
-          const sub = item.setSubmenu();
-          sub.addItem((entry) => entry.setTitle(t("确认删除这一轮记录")).onClick(remove));
-          sub.addItem((entry) => entry.setTitle(t("取消")));
-        } else {
-          item.onClick(remove);
-        }
-      });
-    }
-    if (!selected.length) return;
+    if (isRecord && session) addRecordItem((item) => item.setTitle(t("查看这一轮的原会话")).onClick(() => resolveKernelContext(plugin).delegation.openConversation(session)));
     if (selected.length >= 2) {
       menu.addItem((item) => {
         item.setTitle(t("批量调整 {n} 个块的状态", { n: selected.length })).setIcon("check-square");
@@ -95,9 +50,69 @@ export function registerPluginMenus(plugin) {
         }
       });
     }
-    menu.addItem((item) =>
-      item.setTitle(t("合并成组（Group rows）")).setIcon("folder-plus").onClick(() => resolveKernelContext(plugin).journal.groupRows(cm)),
-    );
+    const canHandoff = Boolean(activePath && (J.LIST_RE.test(cursorRaw) || Boolean(J.kwLine(cursorRaw)?.kw)));
+    const hasMoreItems = Boolean(canPinCursor || canHandoff || isRecord || selected.length);
+    if (hasMoreItems) {
+      const populateMore = (target) => {
+        if (canPinCursor) {
+          const pinned = J.hasPinMarker(cursorRaw);
+          target.addItem((item) =>
+            item
+              .setTitle(pinned ? t("取消 Pin（恢复常规折叠）") : t("Pin 为关键记录（折叠不隐藏 · Dreaming 优先）"))
+              .onClick(() => {
+                const file = resolveKernelContext(plugin).host.app.workspace.getActiveFile();
+                if (file) resolveKernelContext(plugin).delegation.toggleRecordPin(file.path, cursorLine, { editor });
+              }),
+          );
+        }
+        if (canHandoff) {
+          target.addItem((item) => item.setTitle(t("复制交接包（粘贴到任意客户端）")).setIcon("clipboard-copy").onClick(() => resolveKernelContext(plugin).delegation.copyTaskHandoffPack(activePath, cursorLine, { editor })));
+          target.addItem((item) => item.setTitle(t("插入交接记录（自动预填）")).setIcon("repeat").onClick(() => resolveKernelContext(plugin).delegation.insertTaskHandoffTemplate(activePath, cursorLine, { editor })));
+        }
+        if (isRecord) {
+          target.addItem((item) => {
+            item.setTitle(t("复制这一轮"));
+            if (typeof item.setSubmenu === "function") {
+              const sub = item.setSubmenu();
+              sub.addItem((entry) => entry.setTitle(t("复制任务与结论")).onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "all")));
+              sub.addItem((entry) => entry.setTitle(t("只复制结论")).onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "conclusion")));
+            } else {
+              item.onClick(() => resolveKernelContext(plugin).delegation.copyRecordLine(cursorRaw, "all"));
+            }
+          });
+          if (parentLine >= 0) {
+            target.addItem((item) => item.setTitle(t("跳到母任务")).onClick(() => {
+              editor.setCursor({ line: parentLine, ch: 0 });
+              editor.scrollIntoView({ from: { line: parentLine, ch: 0 }, to: { line: parentLine, ch: 0 } }, true);
+            }));
+          }
+          target.addItem((item) => {
+            item.setTitle(t("删除这一轮记录…"));
+            const remove = () => resolveKernelContext(plugin).delegation.deleteRecordBlock(editor, cursorLine);
+            if (typeof item.setSubmenu === "function") {
+              const sub = item.setSubmenu();
+              sub.addItem((entry) => entry.setTitle(t("确认删除这一轮记录")).onClick(remove));
+              sub.addItem((entry) => entry.setTitle(t("取消")));
+            } else {
+              item.onClick(remove);
+            }
+          });
+        }
+        if (selected.length) {
+          target.addItem((item) =>
+            item.setTitle(t("合并成组（Group rows）")).setIcon("folder-plus").onClick(() => resolveKernelContext(plugin).journal.groupRows(cm)),
+          );
+        }
+      };
+      addRecordItem((item) => {
+        item.setTitle(t("更多 Agent Deck 操作"));
+        if (typeof item.setSubmenu === "function") {
+          populateMore(item.setSubmenu());
+        } else {
+          populateMore(menu);
+        }
+      });
+    }
   }));
   resolveKernelContext(plugin).host.registerEvent(resolveKernelContext(plugin).host.app.workspace.on("file-menu", (menu, file) => {
     if (!file?.path || file.path.startsWith(`${resolveKernelContext(plugin).memory.dreaming.dir}/`)) return;
@@ -269,7 +284,7 @@ export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "payload-archive", name: t("派发载荷：归档 30 天前的旧文件"), callback: () => resolveKernelContext(plugin).memory.archivePayloads() });
   resolveKernelContext(plugin).host.addCommand({ id: "payload-edited", name: t("派发载荷：列出被改过的载荷"), callback: () => resolveKernelContext(plugin).memory.listEditedPayloads() });
   resolveKernelContext(plugin).host.addCommand({ id: "draft-delegation", name: t("委派：先生成草稿（不发送，看完再点委派）"), callback: () => resolveKernelContext(plugin).memory.makeDispatchDraft() });
-  resolveKernelContext(plugin).host.addCommand({ id: "stage-task-todo4ai", name: t("委派：将当前任务加入待派发队列（标为 todo4AI，暂不发送）"), editorCallback: () => resolveKernelContext(plugin).delegation.stageActiveEditorTask?.() });
+  resolveKernelContext(plugin).host.addCommand({ id: "stage-task-todo4ai", name: t("委派：将当前任务加入待派发队列（暂不发送）"), editorCallback: () => resolveKernelContext(plugin).delegation.stageActiveEditorTask?.() });
   resolveKernelContext(plugin).host.addCommand({ id: "dispatch-next-staged", name: t("委派：发送待派发队列的下一条任务"), callback: () => resolveKernelContext(plugin).delegation.dispatchNextStaged?.() });
   resolveKernelContext(plugin).host.addCommand({ id: "dispatch-all-staged", name: t("委派：批量派发全部待派发任务（预览后并发派出）"), callback: () => resolveKernelContext(plugin).delegation.openBatchStagedModal?.() });
   resolveKernelContext(plugin).host.addCommand({ id: "skills-refresh", name: t("技能：刷新技能卡（外部 Skill → 库内笔记）"), callback: () => resolveKernelContext(plugin).memory.refreshSkillCards() });
@@ -281,6 +296,7 @@ export function registerPluginCommands(plugin) {
   resolveKernelContext(plugin).host.addCommand({ id: "export-diagnostics", name: t("导出脱敏诊断报告（Trace / 版本 / 熔断状态）"), callback: () => resolveKernelContext(plugin).ui.exportDiagnostics() });
   resolveKernelContext(plugin).host.addCommand({ id: "security-audit-replay", name: t("安全：回放最近 30 天会话的工具调用并生成审计报告"), callback: () => resolveKernelContext(plugin).ui.runSecurityAuditReport() });
   resolveKernelContext(plugin).host.addCommand({ id: "security-audit-replay-7d", name: t("安全：快速回放最近 7 天会话并生成审计报告"), callback: () => resolveKernelContext(plugin).ui.runSecurityAuditReport({ days: 7, overrideDays: true }) });
+  resolveKernelContext(plugin).host.addCommand({ id: "open-starter-guide", name: t("打开新手上手指南"), callback: () => resolveKernelContext(plugin).ui.openStarterGuide() });
   resolveKernelContext(plugin).host.addCommand({ id: "open-welcome-showcase", name: t("打开 1.10.0 新功能示例笔记"), callback: () => resolveKernelContext(plugin).ui.openWelcomeShowcase() });
 }
 

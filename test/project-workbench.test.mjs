@@ -329,6 +329,7 @@ test("AgentDeckView renders P0 project groups in Now and supports project groupi
 
     const contentEl = new MiniNode("div");
     const view = new AgentDeckView({ containerEl: { isShown: () => true }, contentEl }, plugin);
+    view.sparkline = () => {};
     view.render();
 
     const nowGroups = contentEl.querySelectorAll(".ad-projgroup");
@@ -2396,4 +2397,13 @@ test("P2: formatWorkbenchMemoryBrief 输出四槽位 <400 字简报并注入 bui
   const prompt = buildCopilotPlanPrompt({ goal: "优化工作台性能", projectName: "agent-deck", memoryBrief: brief });
   assert.match(prompt, /记忆库多视角预检简报/);
   assert.match(prompt, /当前项目坑：/);
+});
+
+test("duo-general preset assigns Claude + DeepSeek cleanly for 2-agent users", () => {
+  const presets = resolveTeamPresets({});
+  const duo = presets.find((p) => p.id === "duo-general");
+  assert.ok(duo, "duo-general preset exists");
+  assert.equal(duo.roles.length, 2);
+  const assigned = assignTeamToRoles(duo, { availableAgents: ["claude", "dsh"] });
+  assert.deepEqual(assigned.map((r) => r.agent), ["claude", "dsh"]);
 });

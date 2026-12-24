@@ -348,10 +348,10 @@ export function updateSessionCard(view, card, s, compact, depth = 0, { inProject
   }
   const sub = body.createDiv({ cls: "ad-sess__sub" });
   sub.createSpan({ text: a.short });
-  if (s.cwd) sub.createSpan({ text: "·" });
+  if (s.cwd) sub.createSpan({ cls: "ad-sess__sep ad-sess__sep--cwd", text: "·" });
   if (s.cwd) sub.createSpan({ cls: "ad-sess__cwd", text: truncate(workspaceLabel(s.cwd), 34), attr: { title: s.cwd } });
-  if (prog) { sub.createSpan({ text: "·" }); sub.createSpan({ cls: "ad-sess__prog", text: prog }); }
-  if (s.step) { sub.createSpan({ text: "·" }); sub.createSpan({ cls: "ad-sess__step", text: truncate(s.step, 34) }); }
+  if (prog) { sub.createSpan({ cls: "ad-sess__sep", text: "·" }); sub.createSpan({ cls: "ad-sess__prog", text: prog }); }
+  if (s.step) { sub.createSpan({ cls: "ad-sess__sep ad-sess__sep--step", text: "·" }); sub.createSpan({ cls: "ad-sess__step", text: truncate(s.step, 34) }); }
   sub.createSpan({ text: "·" });
   sub.createSpan({ text: ago });
   if (s.tokens) { sub.createSpan({ text: "·" }); sub.createSpan({ cls: "ad-sess__tok", text: fmtTok(s.tokens) + " tok" }); }

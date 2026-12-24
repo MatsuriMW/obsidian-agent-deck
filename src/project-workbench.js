@@ -65,6 +65,15 @@ const DEFAULT_TEAM_PRESETS = [
       { id: "edit", label: "审校润色", preferredAgent: "qoder", hint: "精简冗余表达、打磨金句与标题钩子" },
     ],
   },
+  {
+    id: "duo-general",
+    name: "双人通用协作",
+    desc: "深度主力（方案/核心撰写） + 辅助与复核（检索/初稿/查漏）",
+    roles: [
+      { id: "lead", label: "深度主力", preferredAgent: "claude", hint: "核心思考、方案设计、关键内容撰写与把关" },
+      { id: "assist", label: "辅助与复核", preferredAgent: "dsh", hint: "资料初筛、草稿整理、交叉查漏与快速验证" },
+    ],
+  },
 ];
 
 export function delegableAgents(plugin) {
@@ -82,6 +91,12 @@ export function limitAgentsFromSessions(sessions = []) {
 export function resolveTeamPresets(settings = {}) {
   const custom = settings?.projectTeams?.presets || {};
   const labelOf = (s) => ({
+    "双人通用协作": t("双人通用协作"),
+    "深度主力（方案/核心撰写） + 辅助与复核（检索/初稿/查漏）": t("深度主力（方案/核心撰写） + 辅助与复核（检索/初稿/查漏）"),
+    "深度主力": t("深度主力"),
+    "核心思考、方案设计、关键内容撰写与把关": t("核心思考、方案设计、关键内容撰写与把关"),
+    "辅助与复核": t("辅助与复核"),
+    "资料初筛、草稿整理、交叉查漏与快速验证": t("资料初筛、草稿整理、交叉查漏与快速验证"),
     "全栈开发小队": t("全栈开发小队"),
     "架构与后端 + 功能与集成 + 探索与批处理": t("架构与后端 + 功能与集成 + 探索与批处理"),
     "架构与后端": t("架构与后端"),

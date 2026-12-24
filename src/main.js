@@ -172,7 +172,8 @@ export default class AgentDeckPlugin extends Plugin {
     this.registerView(PROJECT_TASK_BOARD_TYPE, (leaf) => new ProjectTaskBoardView(leaf, this));
     this.registerView(MEMORY_GRAPH_TYPE, (leaf) => new MemoryGraphView(leaf, this));
     this.registerView(REPLY_INBOX_TYPE, (leaf) => new ReplyInboxView(leaf, this));
-    this.addRibbonIcon("message-square-dot", t("回复信箱"), () => this.openReplyInbox({ focus: true }));
+    this._replyInboxRibbonEl = this.addRibbonIcon("message-square-dot", t("回复信箱"), () => this.openReplyInbox({ focus: true }));
+    if (this._replyInboxRibbonEl) this._replyInboxRibbonEl.hidden = !(this.settings.replyInbox?.length > 0);
     this.registerView(DASHBOARD_TYPE, (leaf) => new DashboardView(leaf, this));
     this.settingTab = new AgentDeckSettingsTab(this.app, this);
     this.addSettingTab(this.settingTab);

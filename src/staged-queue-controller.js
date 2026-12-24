@@ -88,10 +88,10 @@ export async function markTaskAsTodo4Ai(plugin, filePath, lineIndex) {
     return lines.join("\n");
   });
   if (!updated) {
-    resolveKernelContext(plugin).host.notice(t("当前行无法标为 todo4AI 待派发任务"));
+    resolveKernelContext(plugin).host.notice(t("当前行无法标为待派发任务"));
     return false;
   }
-  resolveKernelContext(plugin).host.notice(t("已标为 todo4AI 待派发任务"), 3000);
+  resolveKernelContext(plugin).host.notice(t("已标为待派发任务"), 3000);
   await refreshStagedQueue(plugin, { force: true });
   return true;
 }
@@ -119,13 +119,13 @@ export async function dispatchStagedItem(plugin, item, { ambient = false } = {})
 
 export async function dispatchNextStaged(plugin) {
   const items = await refreshStagedQueue(plugin);
-  if (!items.length) return resolveKernelContext(plugin).host.notice(t("暂无待派发任务（用 todo4AI 标记任务即可加入队列）"));
+  if (!items.length) return resolveKernelContext(plugin).host.notice(t("暂无待派发任务"));
   return dispatchStagedItem(plugin, items[0]);
 }
 
 export async function openBatchStagedModal(plugin, providedItems = null) {
   const items = Array.isArray(providedItems) && providedItems.length ? providedItems : await refreshStagedQueue(plugin);
-  if (!items.length) return resolveKernelContext(plugin).host.notice(t("暂无待派发任务（用 todo4AI 标记任务即可加入队列）"));
+  if (!items.length) return resolveKernelContext(plugin).host.notice(t("暂无待派发任务"));
   const byPath = new Map();
   for (const item of items) {
     if (!item?.path || byPath.has(item.path)) continue;
@@ -221,7 +221,7 @@ export async function captureToTodayJournal(plugin, content, { asTodo4Ai = false
   await updateNote(plugin, today, (text) => appendCaptureToJournal(text, { content, asTodo4Ai }));
   if (asTodo4Ai) {
     await refreshStagedQueue(plugin, { force: true });
-    resolveKernelContext(plugin).host.notice(t("已加入待派发队列 (todo4AI)"), 3500);
+    resolveKernelContext(plugin).host.notice(t("已加入待派发队列"), 3500);
   } else {
     resolveKernelContext(plugin).host.notice(t("已静默记入今日日记"), 3000);
   }

@@ -260,7 +260,9 @@ export function refreshUI(plugin) {
   resolveKernelContext(plugin).tracking._timers?.clear?.(resolveKernelContext(plugin).ui._refreshTimer);
   clearTimeout(resolveKernelContext(plugin).ui._refreshTimer);
   const paint = () => {
-    resolveKernelContext(plugin).ui.checkAttention();
+    const { host, ui } = resolveKernelContext(plugin);
+    if (ui.replyInboxRibbonEl) ui.replyInboxRibbonEl.hidden = !(host.settings?.replyInbox?.length > 0);
+    ui.checkAttention();
     for (const view of resolveKernelContext(plugin).ui.views) { try { view.render(); } catch (e) { console.error("[agent-deck] view", e); } }
     try { dispatchRefresh(plugin); } catch { /* no editors */ }
     resolveKernelContext(plugin).ui.menubar?.update();

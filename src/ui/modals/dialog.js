@@ -39,6 +39,7 @@ export {
 export function openJournalMore(plugin, event) {
   event.stopPropagation();
   const ctx = resolveKernelContext(plugin);
+  const s = ctx.host.settings;
   const menu = new Menu();
   menu.setUseNativeMenu?.(false);
   menu.addItem(item => item.setTitle(t("归档已完成的日志到…")).setIcon("archive").onClick(() => {
@@ -51,6 +52,30 @@ export function openJournalMore(plugin, event) {
     new ProjectWikiModal(ctx.host.app, plugin).open();
   }));
   menu.addSeparator?.();
+  const curOrder = s.journalTaskOrder || "status";
+  for (const [val, label] of [
+    ["status", t("默认排序（状态和对话轮数）")],
+    ["newest", t("时间从新到旧")],
+    ["oldest", t("时间从旧到新")],
+  ]) {
+    menu.addItem(item => item.setTitle(label).setChecked?.(curOrder === val).onClick(async () => {
+      if (s.journalTaskOrder === val) return;
+      s.journalTaskOrder = val;
+      await ctx.host.saveSettings?.();
+      await ctx.journal.organizeJournal?.();
+    }));
+  }
+  menu.addItem(item => item.setTitle(t("按项目分组")).setChecked?.(s.journalGroupByProject === true).onClick(async () => {
+    s.journalGroupByProject = !s.journalGroupByProject;
+    await ctx.host.saveSettings?.();
+    await ctx.journal.organizeJournal?.();
+  }));
+  menu.addSeparator?.();
+  if (s.experimentalDashboard !== false) {
+    menu.addItem(item => item.setTitle(t("打开 Agent Deck 回顾 Dashboard")).setIcon("chart-no-axes-combined").onClick(() => {
+      ctx.ui.activateDashboard?.();
+    }));
+  }
   menu.addItem(item => item.setTitle(t("跳到正在做")).setIcon("locate-fixed").onClick(() => {
     ctx.journal.jumpRunningProject();
   }));
@@ -325,7 +350,7 @@ export class ArchiveTargetModal extends Modal {
 
     const count = (this.plan.done || []).filter((entry) => entry.ai).length;
     const meta = contentEl.createDiv({ cls: "ad-send__meta" });
-    meta.createSpan({ text: t("{n} 个已完成的 AI 任务将被移出这篇日记", { n: count }) });
+    meta.createSpan({ text: t("{n} 个已完成的 AI 任务将移出这篇日记，仍保留在归档笔记里可随时检索", { n: count }) });
 
     const field = contentEl.createDiv({ cls: "ad-field" });
     field.createDiv({ cls: "ad-field__label", text: t("归档到哪个文件") });

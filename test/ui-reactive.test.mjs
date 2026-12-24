@@ -140,10 +140,11 @@ function createRealDomMock(tag = "div", opts = {}, doc = null) {
   return node;
 }
 
-const { AgentDeckView, DashboardView, ProjectWorkbenchModal } = await loadPluginBundle(`
+const { AgentDeckView, DashboardView, ProjectWorkbenchModal, ConfirmSendModal } = await loadPluginBundle(`
   export { AgentDeckView } from "./src/ui/sidebar/view.js";
   export { DashboardView } from "./src/ui/review/review-view.js";
   export { ProjectWorkbenchModal } from "./src/ui/workbench/workbench-modal.js";
+  export { ConfirmSendModal } from "./src/ui/modals/dialog.js";
 `, {
   obsidianStub: "export class ItemView{constructor(l){Object.assign(this,l)}registerEvent(){}};export class FuzzySuggestModal{constructor(a){this.app=a}};export class Menu{};export class Modal{constructor(a){this.app=a;this.contentEl={};this.modalEl={}}};export class Notice{constructor(){}};export function setIcon(){};",
   extraStubs: {
@@ -291,6 +292,7 @@ test("AgentDeckView preserves search input focus, card DOM identity, and live up
       app: { workspace: { on: () => ({}) } },
     };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.app = leaf.app;
     await view.onOpen();
 
@@ -463,6 +465,7 @@ test("AgentDeckView filters 14-day usage legend by visible/enabled panel agents 
       app: { workspace: { on: () => ({}) } },
     };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.app = leaf.app;
     await view.onOpen();
 
@@ -488,6 +491,85 @@ test("AgentDeckView filters 14-day usage legend by visible/enabled panel agents 
     settings.ui.agentCards.hidden = [...AGENT_ORDER];
     view.render();
     assert.equal(contentEl.querySelector(".ad-legend"), null, "omits empty .ad-legend when all agents are hidden");
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("ConfirmSendModal persists confirmBeforeSend only after project validation passes and forwards switched agent to skillPreviewLoader", async () => {
+  const doc = { activeElement: null, body: createRealDomMock("body") };
+  globalThis.document = doc;
+  try {
+    let saved = 0;
+    let sent = null;
+    const previewCalls = [];
+    const settings = deepMerge(DEFAULTS, {
+      delegate: { confirmBeforeSend: true },
+      projectFolders: {},
+    });
+    const plugin = {
+      settings,
+      vaultPath: "/tmp/vault-mock",
+      agentEnabled: () => true,
+      isPrimary: (id) => id === "claude" || id === "codex",
+      saveSettings: async () => { saved += 1; },
+    };
+    const projectState = {
+      cwd: "/nonexistent/agent-deck-missing-project-dir",
+      selectedName: "",
+      explicitVault: false,
+      cwdError: "",
+      projectConflict: null,
+    };
+    const contentEl = createRealDomMock("ROOT", {}, doc);
+    doc.body.appendChild(contentEl);
+    const modal = new ConfirmSendModal(
+      { workspace: { getActiveFile: () => null } },
+      {
+        plugin,
+        agent: "claude",
+        text: "- TODO 测试任务",
+        path: "日记.md",
+        where: "model",
+        projectState,
+        skillPreviewLoader: (dest, ag) => {
+          previewCalls.push([dest, ag]);
+          return "";
+        },
+      },
+      (...args) => { sent = args; },
+    );
+    modal.contentEl = contentEl;
+    modal.modalEl = createRealDomMock("div");
+    modal.close = () => {};
+    modal.onOpen();
+
+    // Check direct-send checkbox and try sending with invalid cwd -> must NOT persist confirmBeforeSend = false.
+    const directCb = () => contentEl.querySelector(".ad-send__direct")?.children?.[0] || null;
+    const cb = directCb();
+    assert.ok(cb);
+    cb.checked = true;
+    cb.onchange();
+    contentEl.querySelector(".ad-send__go").onclick();
+    assert.equal(settings.delegate.confirmBeforeSend, true, "validation failure must not disable confirmBeforeSend");
+    assert.equal(saved, 0, "validation failure must not call saveSettings");
+    assert.equal(sent, null, "validation failure must not call onSend");
+    // Checkbox state survives re-render on validation failure.
+    assert.equal(directCb().checked, true);
+
+    // Switching agent passes updated agent to skillPreviewLoader.
+    previewCalls.length = 0;
+    modal.agent = "codex";
+    await modal.loadSkillPreview();
+    assert.deepEqual(previewCalls, [[modal.destination, "codex"]]);
+
+    // Clearing invalid cwd allows send and persists confirmBeforeSend = false.
+    projectState.cwd = "";
+    projectState.cwdError = "";
+    contentEl.querySelector(".ad-send__go").onclick();
+    assert.equal(settings.delegate.confirmBeforeSend, false, "valid send persists direct-send preference");
+    assert.equal(saved, 1, "valid send saves settings once");
+    assert.ok(sent, "valid send invokes onSend");
   } finally {
     delete globalThis.document;
   }

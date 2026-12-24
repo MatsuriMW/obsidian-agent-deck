@@ -343,3 +343,50 @@ test("显式多张技能卡按选择顺序随委派注入，私密卡和代码�
   assert.match(target.prompt, /先核对变更记录。[\s\S]*逐项验证预期结果。/);
   assert.doesNotMatch(target.prompt, /禁止外发的技能正文|不应出现的内容|\/missing\/SKILL\.md/);
 });
+
+test("confirmBeforeSend defaults to true and skips modal only when explicitly disabled and safe", async () => {
+  const { DEFAULTS } = await import("../src/constants.js");
+  assert.equal(DEFAULTS.delegate.confirmBeforeSend, true);
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { delegateDrop, delegateTarget } = await loadPluginBundle(
+    "export { delegateDrop, delegateTarget } from './src/note-delegation.js';",
+    {
+      extraStubs: {
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+  const delegated = [];
+  const file = { path: "日记/2026-12-24.md" };
+  const plugin = {
+    app: {
+      vault: {
+        getAbstractFileByPath: (p) => (p === file.path ? file : null),
+        read: async () => "- TODO 简单任务\n",
+      },
+      workspace: { getActiveViewOfType: () => null },
+    },
+    settings: {
+      ...DEFAULTS,
+      delegate: { ...DEFAULTS.delegate, confirmBeforeSend: false },
+      dream: { inject: false },
+    },
+    jobs: {},
+    vaultPath: "",
+    viewForPath: () => null,
+    defaultModel: () => "",
+    modelLabel: () => "",
+    liveSessions: () => [],
+    refreshUI() {},
+    notice() {},
+    delegateTarget: (item, opts) => delegateTarget(plugin, item, opts),
+    delegateDrop: (a, it, el, opts) => delegateDrop(plugin, a, it, el, opts),
+    delegator: {
+      delegate: async (opts) => { delegated.push(opts); },
+    },
+  };
+  await delegateDrop(plugin, "claude", { path: file.path, line: 0, lineText: "- TODO 简单任务" }, null, {});
+  assert.equal(delegated.length, 1, "single-click sends directly when confirmBeforeSend is false and safe");
+  assert.equal(delegated[0].agent, "claude");
+});
