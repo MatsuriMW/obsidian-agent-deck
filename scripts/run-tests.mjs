@@ -151,8 +151,8 @@ function resolveBatchConcurrency(batchCount) {
   const envJobs = Number(process.env.AGENT_DECK_TEST_JOBS);
   const jobs = Number.isInteger(envJobs) && envJobs > 0
     ? Math.min(batchCount, envJobs)
-    : Math.min(batchCount, Math.max(2, Math.min(4, Math.floor(cpuCount / 3))));
-  const perBatchConcurrency = Math.max(2, Math.floor(cpuCount / jobs));
+    : Math.min(batchCount, Math.max(1, Math.min(4, Math.floor(cpuCount / 3))));
+  const perBatchConcurrency = Math.max(1, Math.floor(cpuCount / jobs));
   return { jobs, perBatchConcurrency };
 }
 
