@@ -24,6 +24,7 @@ const jsOptions = {
   charset: "utf8",
   minifyWhitespace: true,
   minifySyntax: true,
+  minifyIdentifiers: true,
   plugins: [
     { name: "runtime-memory-scripts", setup: embedRuntimeMemoryScripts },
     { name: "scan-worker-bundle", setup: embedScanWorker },

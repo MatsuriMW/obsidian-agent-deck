@@ -59,9 +59,28 @@ if (!cMcpVer || !mMcpVer || cMcpVer !== mMcpVer) {
 // Obsidian installs only main.js, manifest.json and styles.css from a release.
 try {
   const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
-  const payload = /\bmemory_script_payload_default\s*=\s*"([A-Za-z0-9+/=]+)"/.exec(main)?.[1];
-  if (!payload) throw new Error("embedded payload missing");
-  const [query, mcp] = JSON.parse(gunzipSync(Buffer.from(payload, "base64")).toString("utf8"));
+  let embeddedScripts = null;
+  for (const match of main.matchAll(/"(H4sI[A-Za-z0-9+/=]{1000,})"/g)) {
+    let parsed;
+    try {
+      parsed = JSON.parse(gunzipSync(Buffer.from(match[1], "base64")).toString("utf8"));
+    } catch {
+      continue; // Skip other gzipped embedded assets (locales, worker, swift).
+    }
+    if (
+      Array.isArray(parsed)
+      && parsed.length === 2
+      && typeof parsed[0] === "string"
+      && typeof parsed[1] === "string"
+      && parsed[0].startsWith("#!/usr/bin/env node")
+      && parsed[1].startsWith("#!/usr/bin/env node")
+    ) {
+      embeddedScripts = parsed;
+      break;
+    }
+  }
+  if (!embeddedScripts) throw new Error("embedded payload missing");
+  const [query, mcp] = embeddedScripts;
   if (query !== mqText || mcp !== mcpText) throw new Error("embedded and standalone scripts differ");
 } catch (error) {
   errors.push(`public install memory scripts: ${error.message}`);
