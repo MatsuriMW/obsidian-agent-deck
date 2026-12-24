@@ -155,6 +155,8 @@ export function toWinNativePath(raw, platform = process.platform) {
   return normalizeFsPath(s, { uncStyle: "native" }).replace(/\//g, "\\");
 }
 
+const posixCwd = () => normPath(process.cwd()).replace(/^(?!\/)/, "/");
+
 // The CLI and MCP receive OS paths here, never Vault-relative note names.
 export function resolveVaultRoot(raw, platform = process.platform) {
   const input = String(raw ?? "").trim();
@@ -166,7 +168,7 @@ export function resolveVaultRoot(raw, platform = process.platform) {
   if (!root || /^[a-z]:(?![\\/])/i.test(root)) return "";
   const uncCheck = root.replace(/\\/g, "/");
   if (uncCheck.startsWith("//") && !VALID_UNC_POSIX_RE.test(uncCheck)) return "";
-  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(normPath(process.cwd()), root);
+  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(posixCwd(), root);
 }
 
 /**
@@ -486,7 +488,7 @@ export function pathKey(p, platform = process.platform) {
       ? path.win32.resolve(clean)
       : winLike
         ? path.win32.normalize(clean)
-        : path.posix.resolve(normPath(process.cwd()), clean);
+        : path.posix.resolve(posixCwd(), clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");

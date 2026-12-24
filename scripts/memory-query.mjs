@@ -79,6 +79,7 @@ function normalizeFsPath(raw, { uncStyle = "preserve" } = {}) {
   }
   return out;
 }
+var posixCwd = () => normPath(process.cwd()).replace(/^(?!\/)/, "/");
 function resolveVaultRoot(raw, platform = process.platform) {
   const input = String(raw ?? "").trim();
   if (!input) return "";
@@ -89,7 +90,7 @@ function resolveVaultRoot(raw, platform = process.platform) {
   if (!root || /^[a-z]:(?![\\/])/i.test(root)) return "";
   const uncCheck = root.replace(/\\/g, "/");
   if (uncCheck.startsWith("//") && !VALID_UNC_POSIX_RE.test(uncCheck)) return "";
-  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(normPath(process.cwd()), root);
+  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(posixCwd(), root);
 }
 function stripWinPrefix(raw) {
   return stripWinLongPrefix(raw, { trim: false, uncStyle: "native" });
@@ -239,7 +240,7 @@ function pathKey(p, platform = process.platform) {
   const isWinClean = /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(clean);
   const isPosixClean = clean.startsWith("/") && !clean.startsWith("//");
   const winLike = isWinClean || platform === "win32" && !isPosixClean;
-  const resolved = isPosixClean ? path.posix.normalize(clean) : winLike && !isWinClean ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.posix.resolve(normPath(process.cwd()), clean);
+  const resolved = isPosixClean ? path.posix.normalize(clean) : winLike && !isWinClean ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.posix.resolve(posixCwd(), clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");
