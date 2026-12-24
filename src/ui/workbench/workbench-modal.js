@@ -82,6 +82,7 @@ export class ProjectWorkbenchModal extends Modal {
     this._draftEdited = false;
     this._lastAutoProject = this.projectName || "";
     this._subtaskSeq = 0;
+    this.advancedOpen = false;
   }
 
   detectAgentReadiness() {
@@ -203,6 +204,9 @@ export class ProjectWorkbenchModal extends Modal {
     const savedByProj = p.settings?.projectTeams?.byProject || {};
     if (this.projectName && savedByProj[this.projectName]) {
       this.presetId = savedByProj[this.projectName];
+    } else {
+      const readyCount = this.orderedAgents.filter((id) => !this.uninstalledAgents.has(id)).length;
+      if (readyCount <= 2) this.presetId = "duo-general";
     }
     this.syncStewardFromSettings();
     if (!this._closed) this.render();
@@ -428,6 +432,10 @@ export class ProjectWorkbenchModal extends Modal {
       if (cwdMissing) {
         if (this._preflightTextEl) this._preflightTextEl.textContent = t("⚠️ 工作目录不存在：{cwd}", { cwd: cwdTrimmed });
         if (this._swapAgentBtn) this._swapAgentBtn.hidden = true;
+        if (this._shell?.advancedEl && !this._shell.advancedEl.open) {
+          this.advancedOpen = true;
+          this._shell.advancedEl.open = true;
+        }
         this._preflightEl.hidden = false;
       } else if (badTasks.length) {
         if (this._preflightTextEl) {
@@ -500,24 +508,54 @@ export class ProjectWorkbenchModal extends Modal {
   _ensureShell(contentEl) {
     const attached = this._shell
       && this._shell.root === contentEl
-      && (!Array.isArray(contentEl.children) || contentEl.children.includes(this._shell.metaSlot));
+      && (!Array.isArray(contentEl.children) || contentEl.children.includes(this._shell.goalSlot));
     if (attached) return this._shell;
     contentEl.empty();
     renderModalHead(contentEl, {
       title: t("项目协作工作台"),
       subtitle: t("配置 Agent 协作小队，拆解任务并在确认后并发派发，记录自动落盘到 Markdown"),
     });
+    const guideEl = contentEl.createDiv({ cls: "ad-hint ad-wb-guide" });
+    const goalSlot = contentEl.createDiv({ cls: "ad-slot" });
+    const teamSlot = contentEl.createDiv({ cls: "ad-slot" });
+    const adv = contentEl.createEl("details", { cls: "ad-wb-advanced" });
+    if (this.advancedOpen) adv.open = true;
+    adv.ontoggle = () => { this.advancedOpen = Boolean(adv.open); };
+    const advancedSum = adv.createEl("summary", { cls: "ad-wb-advanced__sum" });
+    const advBody = adv.createDiv({ cls: "ad-wb-advanced__body" });
     this._shell = {
       root: contentEl,
-      metaSlot: contentEl.createDiv({ cls: "ad-slot" }),
-      targetSlot: contentEl.createDiv({ cls: "ad-slot" }),
-      teamSlot: contentEl.createDiv({ cls: "ad-slot" }),
-      goalSlot: contentEl.createDiv({ cls: "ad-slot" }),
+      guideEl,
+      goalSlot,
+      teamSlot,
+      advancedEl: adv,
+      advancedSum,
+      metaSlot: advBody.createDiv({ cls: "ad-slot" }),
+      targetSlot: advBody.createDiv({ cls: "ad-slot" }),
+      stewardSlot: advBody.createDiv({ cls: "ad-slot" }),
+      plannerSlot: advBody.createDiv({ cls: "ad-slot" }),
       draftSlot: contentEl.createDiv({ cls: "ad-slot" }),
       footerSlot: contentEl.createDiv({ cls: "ad-slot" }),
     };
     this.renderFooterSection(this._shell.footerSlot);
     return this._shell;
+  }
+
+  _updateAdvancedSummary() {
+    if (!this._shell?.advancedSum) return;
+    const proj = this.projectName || t("当前库");
+    const targetName = this.targetPath ? this.targetPath.split("/").pop() : t("今日日记");
+    const stewardName = this.stewardEnabled && this.stewardAgent
+      ? (AGENTS[this.stewardAgent]?.short || this.stewardAgent)
+      : t("未启用管家");
+    patchText(
+      this._shell.advancedSum,
+      t("更多配置：{project} · 写入 {target} · 管家 {steward}", {
+        project: proj,
+        target: targetName,
+        steward: stewardName,
+      }),
+    );
   }
 
   render() {
@@ -526,12 +564,20 @@ export class ProjectWorkbenchModal extends Modal {
     const presets = resolveTeamPresets(resolveKernelContext(this.plugin).host.settings);
     const roles = this.resolvedRoles();
     const agentPool = this.orderedAgents.length ? this.orderedAgents : this.availableAgents;
+    const readyCount = this.orderedAgents.filter((id) => !this.uninstalledAgents.has(id)).length;
+    const guideText = readyCount === 0
+      ? t("未检测到可后台派发的本机客户端（网页版聊天暂不支持自动读取，请先安装桌面端或 CLI，如 Claude Code / DeepSeek Harness）。")
+      : readyCount <= 2
+        ? t("日常单个问题直接点笔记行尾纸飞机更快；已默认切换为双人分工，适合把大目标拆步协作。")
+        : t("日常单个问题直接点笔记行尾纸飞机更快；这里适合把复杂目标拆成多步交给不同 AI 分工。");
+    patchText(shell.guideEl, guideText);
 
+    this.renderGoalSection(shell.goalSlot, roles, agentPool, shell.plannerSlot);
+    this.renderTeamSection(shell.teamSlot, presets, roles, agentPool, shell.stewardSlot);
     this.renderMetaSection(shell.metaSlot);
     this.renderTargetSection(shell.targetSlot);
-    this.renderTeamSection(shell.teamSlot, presets, roles, agentPool);
-    this.renderGoalSection(shell.goalSlot, roles, agentPool);
     this.renderDraftSection(shell.draftSlot, agentPool);
+    this._updateAdvancedSummary();
     if (shell.footerSlot._skipCb) shell.footerSlot._skipCb.checked = this.skipConfirmFirst !== false;
     this.updateActionCounts();
   }
@@ -688,11 +734,12 @@ export class ProjectWorkbenchModal extends Modal {
     }
   }
 
-  renderTeamSection(contentEl, presets, roles, agentPool) {
+  renderTeamSection(contentEl, presets, roles, agentPool, stewardSlot = null) {
     const teamSig = `${this.presetId}|${this.stewardEnabled ? 1 : 0}|${this.stewardAgent}|${this.stewardAutoContinue ? 1 : 0}|${roles.map((r) => `${r.id}:${r.agent}:${r.fallbackFrom || ""}`).join(",")}|${agentPool.join(",")}`;
     if (contentEl._adSig === teamSig && contentEl.children?.length) return;
     contentEl._adSig = teamSig;
     contentEl.empty();
+    if (stewardSlot) stewardSlot.empty();
     const teamField = contentEl.createDiv({ cls: "ad-field" });
     teamField.createDiv({ cls: "ad-field__label", text: t("Agent 协作小队预设") });
     const presetRow = teamField.createDiv({ cls: "ad-wb-presets" });
@@ -749,7 +796,8 @@ export class ProjectWorkbenchModal extends Modal {
       });
     }
 
-    const stewardBox = teamField.createDiv({ cls: "ad-wb-steward" });
+    const stewardHost = stewardSlot || teamField;
+    const stewardBox = stewardHost.createDiv({ cls: "ad-wb-steward" });
     const stewardTop = stewardBox.createDiv({ cls: "ad-wb-steward__top" });
     const stewardToggle = stewardTop.createEl("label", { cls: "ad-wb-steward__check" });
     const stewardCb = stewardToggle.createEl("input", { attr: { type: "checkbox" } });
@@ -797,7 +845,7 @@ export class ProjectWorkbenchModal extends Modal {
     }
   }
 
-  renderGoalSection(contentEl, roles, agentPool) {
+  renderGoalSection(contentEl, roles, agentPool, externalPlannerSlot = null) {
     let st = contentEl._goalState;
     if (!st) {
       contentEl.empty();
@@ -852,7 +900,7 @@ export class ProjectWorkbenchModal extends Modal {
         this.render();
       };
 
-      const plannerSlot = planBar.createDiv({ cls: "ad-slot" });
+      const plannerSlot = externalPlannerSlot || planBar.createDiv({ cls: "ad-slot" });
       st = contentEl._goalState = { goalArea, aiBtn, aiLabel, quickBtn, addBtn, plannerSlot, roles, agentPool, plannerSig: "" };
     }
     st.roles = roles;

@@ -1345,10 +1345,112 @@
   }
 }
 
-/* ---------- 5. 极窄侧栏卡片断点 ---------- */
+/* ---------- 5. 窄侧栏卡片断点（默认 300px 侧栏） ---------- */
 
-@media (max-width: 340px) {
+@container ad-sidebar (max-width: 340px) {
   .ad-view .ad-agentgrid {
     grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .ad-view .ad-agentcard.ad-agentcard--grid {
+    padding: 8px 10px;
+  }
+
+  .ad-view .ad-projgroup {
+    padding: 6px;
+    gap: 5px;
+
+    & .ad-projgroup__head {
+      gap: 4px;
+    }
+
+    & .ad-sess__cwd,
+    & .ad-sess__sep--cwd {
+      display: none;
+    }
+  }
+
+  .ad-view .ad-sess {
+    grid-template-columns: 22px minmax(0, 1fr) 20px;
+    padding: 7px 8px;
+    gap: 6px;
+
+    &.has-x:not(.has-conversation) {
+      grid-template-columns: 22px minmax(0, 1fr) 20px;
+    }
+
+    &.has-conversation,
+    &.has-conversation.has-x {
+      grid-template-columns: 22px minmax(0, 1fr) 20px 20px;
+    }
+
+    & .ad-sess__x {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      z-index: 2;
+      background: var(--ad-surface);
+      border-radius: 5px;
+    }
+
+    & .ad-sess__sub {
+      line-height: 1.35;
+    }
+
+    & .ad-sess__step,
+    & .ad-sess__sep--step {
+      display: none;
+    }
+  }
+}
+
+.ad-view .ad-agentgrid-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px dashed var(--ad-line);
+  border-radius: var(--ad-radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ad-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--ad-ink);
+    border-style: solid;
+    background: var(--background-modifier-hover);
+  }
+}
+
+.ad-view .ad-onboard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
+
+  & .ad-onboard-card__title {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ad-ink);
+  }
+
+  & .ad-onboard-card__desc {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--ad-muted);
+  }
+
+  & .ad-onboard-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
   }
 }

@@ -454,6 +454,7 @@ export function renderDelegateTab(tab, body) {
     },
   );
   tab.rowToggle(rulesMore, t("外部会话自动挂镜像到同名项目笔记"), t("自动记日记捕获到已登记项目文件夹的外部会话时，往同名项目笔记追加 - ![[日记#^块号]]"), s.projectNoteAutoLink === true, (v) => { s.projectNoteAutoLink = v; p.saveSettings(); });
+  tab.rowToggle(rulesMore, t("单击纸飞机发送前先确认"), t("关闭后单击行尾纸飞机将直接发给当前主力（有草稿、目录冲突或达到槽位上限时仍会确认）"), d.confirmBeforeSend !== false, (v) => { d.confirmBeforeSend = v; p.saveSettings(); });
   tab.rowToggle(rulesMore, t("普通派发保存快照文件"), t("默认仅在写草稿或上下文超过 12000 字时生成派发文件；开启后每次派发都会留存一份完整载荷"), d.saveDispatchSnapshot === true, (v) => { d.saveDispatchSnapshot = v; p.saveSettings(); });
   tab.rowText(rulesMore, t("触发符号"), t("默认 @，前面需空格"), d.mentionTrigger || "@", "@", (v) => {
     const trigger = v.trim();
@@ -496,7 +497,7 @@ export function renderDelegateTab(tab, body) {
   tab.rowSelect(
     opsCard,
     t("主线槽位上限"),
-    t("主线活跃会话达上限时，派发确认窗会提示可先暂存为 todo4AI 待派发任务；选「关闭」不限制"),
+    t("主线活跃会话达上限时，派发确认窗会提示可先暂存为待派发任务；选「关闭」不限制"),
     [
       { id: "0", label: t("关闭") },
       { id: "2", label: t("2 条主线") },

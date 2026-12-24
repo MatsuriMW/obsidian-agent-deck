@@ -214,3 +214,16 @@ test("dropping a session elsewhere does not duplicate a handwritten block ID", a
   assert.notEqual(result.blockId, "user-task");
   assert.equal(result.text.match(/\^user-task/g)?.length, 1);
 });
+
+test("GripWidget skips headings, rules, callout headers, and markdown table rows", async () => {
+  const { isGripEligibleLine } = await import("../src/ui/editor/editor.js");
+  assert.equal(isGripEligibleLine("# Agent Deck · 3 分钟上手指南"), false);
+  assert.equal(isGripEligibleLine("## 正在做"), false);
+  assert.equal(isGripEligibleLine("---"), false);
+  assert.equal(isGripEligibleLine("> [!info] 平时只要看两个地方"), false);
+  assert.equal(isGripEligibleLine("| 文件夹 | 放什么 |"), false);
+  assert.equal(isGripEligibleLine("<!-- agent-deck:layout:start -->"), false);
+  assert.equal(isGripEligibleLine(""), false);
+  assert.equal(isGripEligibleLine("- TODO 调研方案"), true);
+  assert.equal(isGripEligibleLine("一段普通正文笔记"), true);
+});

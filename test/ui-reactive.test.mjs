@@ -291,6 +291,7 @@ test("AgentDeckView preserves search input focus, card DOM identity, and live up
       app: { workspace: { on: () => ({}) } },
     };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.app = leaf.app;
     await view.onOpen();
 
@@ -463,6 +464,7 @@ test("AgentDeckView filters 14-day usage legend by visible/enabled panel agents 
       app: { workspace: { on: () => ({}) } },
     };
     const view = new AgentDeckView(leaf, plugin);
+    view.sparkline = () => {};
     view.app = leaf.app;
     await view.onOpen();
 

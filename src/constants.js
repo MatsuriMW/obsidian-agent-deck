@@ -791,6 +791,7 @@ export const DEFAULTS = {
     confirmFirst: true,   // 委派消息末尾追加可自定义的附加要求
     confirmFirstPrompt: CONFIRM_FIRST,
     writeLink: true,
+    confirmBeforeSend: true,
     saveDispatchSnapshot: false,
     nameMax: 56,
   },

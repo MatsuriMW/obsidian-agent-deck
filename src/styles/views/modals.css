@@ -189,7 +189,50 @@
   }
 }
 
-/* 派发确认中的记忆预览 */
+/* 派发确认中的记忆预览、快捷切换 Agent 与可折叠工程选项 */
+.ad-send__agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.ad-send__agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+
+  & .ad-send__agent-ico {
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+}
+
+.ad-send__advanced {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+
+.ad-send__advsum {
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.ad-send__advbody {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
 .ad-send__memories { margin-top: 8px; padding: 6px 9px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-secondary); }
 .ad-send__memsum { font-size: 12px; cursor: pointer; color: var(--text-muted); }
 .ad-send__memlist { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 200px; overflow-y: auto; }
@@ -384,5 +427,20 @@
 
   & .ad-update-notice__btn {
     cursor: pointer;
+  }
+}
+
+.ad-send__direct {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+
+  & input[type="checkbox"] {
+    margin: 0;
+    flex: none;
   }
 }

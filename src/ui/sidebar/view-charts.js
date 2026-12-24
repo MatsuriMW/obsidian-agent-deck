@@ -45,14 +45,23 @@ export function renderDayTimeline(plugin, parent, today) {
 }
 
 export function renderTopProjects(parent, today) {
-  const rows = Object.entries(today.proj || {}).filter(([, v]) => v.min >= 1).sort((a, b) => b[1].min - a[1].min).slice(0, 3);
+  const merged = new Map();
+  for (const [rawName, v] of Object.entries(today.proj || {})) {
+    if (!v || v.min < 1) continue;
+    const trimmed = String(rawName || "").trim();
+    const label = (!trimmed || trimmed === "?") ? t("自由对话") : trimmed;
+    const prev = merged.get(label);
+    if (prev) prev.min += v.min;
+    else merged.set(label, { min: v.min });
+  }
+  const rows = [...merged.entries()].sort((a, b) => b[1].min - a[1].min).slice(0, 3);
   if (!rows.length) return;
   const max = rows[0][1].min;
   const box = parent.createDiv({ cls: "ad-projs" });
   for (const [name, v] of rows) {
     const row = box.createDiv({ cls: "ad-proj" });
-    row.setAttr("title", t("{project} · 今天 {time}", { project: name || "—", time: fmtMin(v.min) }));
-    row.createSpan({ cls: "ad-proj__name", text: name || "—" });
+    row.setAttr("title", t("{project} · 今天 {time}", { project: name, time: fmtMin(v.min) }));
+    row.createSpan({ cls: "ad-proj__name", text: name });
     const bar = row.createDiv({ cls: "ad-proj__bar" });
     bar.createDiv({ cls: "ad-proj__fill" }).style.width = `${(v.min / max) * 100}%`;
     row.createSpan({ cls: "ad-proj__min", text: fmtMin(v.min) });

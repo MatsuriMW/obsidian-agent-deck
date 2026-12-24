@@ -1,8 +1,7 @@
 // Agent Deck — the sidebar dashboard.
 
 import { ItemView } from "obsidian";
-import { mountJournalSortControls } from "../editor/journal-sort-controls.js";
-import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday } from "../../constants.js";
+import { AGENTS, AGENT_ORDER, VIEW_TYPE, fmtMin, fmtTok, dayKey, dayKeyToday, journalPath } from "../../constants.js";
 import { setLucide, setBroomIcon } from "../icons.js";
 import { renderDayTimeline, renderTopProjects, renderSparkline, renderUsageBars, usageLegendAgentIds } from "./view-charts.js";
 import { AgentCardsModal } from "./view-modals.js";
@@ -28,7 +27,7 @@ import {
 export { AgentCardsModal };
 import { buildProjectGroups, buildNowStatusGroups, planRecentProjectDisplay, isWaitingSession, isActiveNowSession, orderNowSessions } from "../../project-workbench.js";
 import { countFocusActive, resolveWipLimit, splitFocusAndAmbient } from "../../staged-queue.js";
-import { renderAmbientSection, renderHistorySeedBanner, renderRecentToolbar, renderSegControl, renderStagedStrip } from "./staged-queue-ui.js";
+import { renderAmbientSection, renderCollapsedAgentsRow, renderHistorySeedBanner, renderRecentToolbar, renderSegControl, renderSidebarOnboardingCard, renderStagedStrip } from "./staged-queue-ui.js";
 import { treePlan, treeOrder } from "../../core/session-tree.js";
 import { getAvailableUpdate } from "../../core/update-check.js";
 import { hostManagesPluginUpdates } from "../../host/host-bridge.js";
@@ -124,6 +123,7 @@ export class AgentDeckView extends ItemView {
     this._selectedProjectBar = "";
     this.stagedExpanded = false;
     this.ambientExpanded = false;
+    this.showAllAgents = false;
     this._scroll = 0;
     this._projectsScroll = 0;
     this._bottomSlack = 0;
@@ -203,16 +203,11 @@ export class AgentDeckView extends ItemView {
     const head = dash.createDiv({ cls: "ad-head" });
     const search = head.createDiv({ cls: "ad-search" });
     setLucide(search.createSpan({ cls: "ad-search__icon" }), "search");
-    const input = search.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜会话：标题、项目、第一步…"), value: this.search } });
+    const input = search.createEl("input", { cls: "ad-search__input", attr: { placeholder: t("搜会话…"), title: t("搜会话：标题、项目、第一步…"), "aria-label": t("搜会话：标题、项目、第一步…"), value: this.search } });
     const actions = head.createDiv({ cls: "ad-head__actions" });
     const workbenchBtn = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开项目工作台（小队编排与拆解派发）") } });
     setLucide(workbenchBtn.createSpan({ cls: "ad-iconbtn__icon" }), "folder-kanban");
     workbenchBtn.onclick = () => p.openProjectWorkbench?.();
-    if (p.settings.experimentalDashboard !== false) {
-      const review = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": t("打开 Agent Deck 回顾 Dashboard") } });
-      setLucide(review.createSpan({ cls: "ad-iconbtn__icon" }), "chart-no-axes-combined");
-      review.onclick = () => p.activateDashboard();
-    }
     const scanLabel = t("重新扫描本机会话并整理今天的日记");
     const scan = actions.createEl("button", { cls: "ad-iconbtn ad-iconbtn--ghost", attr: { "aria-label": scanLabel, title: scanLabel } });
     setLucide(scan.createSpan({ cls: "ad-iconbtn__icon" }), "refresh-cw");
@@ -298,7 +293,7 @@ export class AgentDeckView extends ItemView {
       const mBanner = shell.bannerSlot.createDiv({ cls: "ad-update-banner ad-mobile-banner" });
       const mInfo = mBanner.createDiv({ cls: "ad-update-banner__text" });
       setLucide(mInfo.createSpan({ cls: "ad-update-banner__ico" }), "tablet");
-      mInfo.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与 todo4AI 完整可用，本地 AI 扫描与派发由桌面端同步") });
+      mInfo.createSpan({ text: t("平板/移动端伴生模式 · 笔记视图、状态切换、看板与待派发队列完整可用，本地 AI 扫描与派发由桌面端同步") });
     }
     if (seedDays) renderHistorySeedBanner(shell.bannerSlot, p, () => this.render());
     if (!availableUpdate) return;
@@ -341,7 +336,22 @@ export class AgentDeckView extends ItemView {
       organize.disabled = true;
       try { await p.organizeJournal(); } catch (e) { p.notice(e.message); } finally { organize.disabled = false; }
     };
-    shell.cleanupJournalSort = mountJournalSortControls(journalBar, p, undefined, { compact: true });
+    const todayBtn = journalBar.createEl("button", {
+      cls: "ad-btn ad-btn--xs ad-journal-bar__tidy",
+      attr: { type: "button", title: t("打开今日日记") },
+    });
+    setLucide(todayBtn.createSpan({ cls: "ad-journal-bar__ico" }), "calendar");
+    todayBtn.createSpan({ text: t("今日日记") });
+    todayBtn.onclick = async () => {
+      const ctx = resolveKernelContext(p);
+      const target = journalPath(p.app, p.settings);
+      let file = p.app?.vault?.getAbstractFileByPath?.(target);
+      if (!file) {
+        const res = await ctx.journal.promptJournalPolicyIfNeeded?.({ targetPath: target });
+        if (res?.policy?.configured && res.policy.mode === "auto") file = await ctx.journal.autoLog?.createJournal?.(dayKeyToday(p.settings));
+      }
+      if (file) await p.app.workspace.getLeaf(false).openFile(file);
+    };
     const more = journalBar.createEl("button", {
       cls: "ad-iconbtn ad-iconbtn--xs ad-iconbtn--ghost ad-journal-bar__more",
       attr: {
@@ -357,11 +367,12 @@ export class AgentDeckView extends ItemView {
     const hero = body.createDiv({ cls: "ad-hero" });
     const quickCap = body.createEl("button", {
       cls: "ad-quickcap",
-      attr: { type: "button", title: t("快速记录到今日日记，或添加 todo4AI 待派发任务") },
+      attr: { type: "button", title: t("快速记录到今日日记，或添加待派发任务") },
     });
     setLucide(quickCap.createSpan({ cls: "ad-quickcap__icon" }), "send");
-    quickCap.createSpan({ cls: "ad-quickcap__label", text: t("快速记录 / 添加待派发任务") });
-    quickCap.createSpan({ cls: "ad-quickcap__tag", text: "TODO4AI" });
+    quickCap.createSpan({ cls: "ad-quickcap__label", text: t("快速记一笔 / 派发任务") });
+    const quickCapTag = quickCap.createSpan({ cls: "ad-quickcap__tag", text: t("待派发") });
+    quickCapTag.hidden = true;
     quickCap.onclick = () => p.openQuickCaptureModal?.();
 
     const nowSec = body.createDiv({ cls: "ad-sec ad-sec--now" });
@@ -387,6 +398,7 @@ export class AgentDeckView extends ItemView {
     this.secHead(agentSec, "Agents", "", () => new AgentCardsModal(this).open());
     const agentGrid = agentSec.createDiv({ cls: "ad-agentgrid ad-agentgrid--grid" });
     this.agentReorder(agentGrid);
+    const agentCollapseSlot = agentSec.createDiv({ cls: "ad-slot ad-slot--agent-more" });
     const agentEmptySlot = agentSec.createDiv({ cls: "ad-slot ad-slot--empty" });
 
     const usageSec = body.createDiv({ cls: "ad-sec ad-sec--usage" });
@@ -413,6 +425,7 @@ export class AgentDeckView extends ItemView {
 
     shell.dashSlots = {
       hero,
+      quickCapTag,
       nowHead,
       nowRangeItems,
       nowSeg,
@@ -421,6 +434,7 @@ export class AgentDeckView extends ItemView {
       stagedSlot,
       agentSec,
       agentGrid,
+      agentCollapseSlot,
       agentEmptySlot,
       usageSec,
       usageSlot,
@@ -552,22 +566,32 @@ export class AgentDeckView extends ItemView {
       const running = live.filter((x) => ["run", "starting", "running"].includes(x.state) || (x.agent && x.state === "busy"));
       const waiting = live.filter((x) => isWaitingSession(x, now));
 
+      const isCompletelyEmpty = !today?.wall && !recent.length && !allLive.length;
+      const detectedAny = isCompletelyEmpty
+        ? Object.values(effCtx.tracking.detectedHarnesses?.()?.detected || {}).some(Boolean)
+        : false;
       const vsWeek = this.vsWeek(today);
-      const heroSig = today
-        ? `${todayKey}|${today.wall}|${today.out}|${today.calls}|${today.sessions}|${today.prompts}|${vsWeek}|${Math.floor(now / 60000)}|${Object.entries(today.proj || {}).map(([k, v]) => `${k}:${v.min}`).join(",")}|${Object.entries(today.by || {}).map(([k, v]) => `${k}:${v.wall}:${v.segs?.length || 0}`).join(",")}`
-        : `empty|${todayKey}`;
+      const heroSig = isCompletelyEmpty
+        ? `onboard|${todayKey}|${detectedAny ? 1 : 0}`
+        : (today
+          ? `${todayKey}|${today.wall}|${today.out}|${today.calls}|${today.sessions}|${today.prompts}|${vsWeek}|${Math.floor(now / 60000)}|${Object.entries(today.proj || {}).map(([k, v]) => `${k}:${v.min}`).join(",")}|${Object.entries(today.by || {}).map(([k, v]) => `${k}:${v.wall}:${v.segs?.length || 0}`).join(",")}`
+          : `empty|${todayKey}`);
       if (slots.hero._adSig !== heroSig) {
         slots.hero._adSig = heroSig;
         slots.hero.empty();
-        const nums = slots.hero.createDiv({ cls: "ad-hero__nums" });
-        this.num(nums, fmtMin(today ? today.wall : 0), t("协作时长"), vsWeek);
-        this.num(nums, fmtTok(today ? today.out : 0), t("产出 token"), today && today.calls ? t("{n} 次调用", { n: today.calls }) : "");
-        this.num(nums, String(today ? today.sessions || 0 : 0), t("会话数"), today && today.prompts ? t("{n} 次提问", { n: today.prompts }) : "");
-        if (today && today.wall) {
-          this.dayTimeline(slots.hero, today);
-          this.topProjects(slots.hero, today);
+        if (isCompletelyEmpty) {
+          renderSidebarOnboardingCard(slots.hero, p);
         } else {
-          slots.hero.createDiv({ cls: "ad-hero__hint", text: t("今天还没有会话") });
+          const nums = slots.hero.createDiv({ cls: "ad-hero__nums" });
+          this.num(nums, fmtMin(today ? today.wall : 0), t("协作时长"), vsWeek);
+          this.num(nums, fmtTok(today ? today.out : 0), t("产出 token"), today && today.calls ? t("{n} 次调用", { n: today.calls }) : "");
+          this.num(nums, String(today ? today.sessions || 0 : 0), t("会话数"), today && today.prompts ? t("{n} 次提问", { n: today.prompts }) : "");
+          if (today && today.wall) {
+            this.dayTimeline(slots.hero, today);
+            this.topProjects(slots.hero, today);
+          } else {
+            slots.hero.createDiv({ cls: "ad-hero__hint", text: t("今天还没有会话") });
+          }
         }
       }
 
@@ -579,17 +603,22 @@ export class AgentDeckView extends ItemView {
       const focusCount = countFocusActive(nowActive, p.settings, { jobs: p.jobs });
       if (!p._stagedQueue && p.refreshStagedQueue) p.refreshStagedQueue().catch(() => {});
       const stagedItems = p.getStagedQueueItems?.() || [];
-      const nowSub = wipLimit > 0 && (focusCount > 0 || stagedItems.length > 0 || ambientActiveList.length > 0)
+      if (slots.quickCapTag) slots.quickCapTag.hidden = stagedItems.length === 0;
+      const showWipRatio = wipLimit > 0 && (focusCount >= wipLimit || stagedItems.length > 0 || ambientActiveList.length > 0);
+      const nowSub = showWipRatio
         ? (ambientActiveList.length
           ? t("主线 {focus}/{limit} · {wait} 等你 · 辅助 {ambient}", { focus: focusCount, limit: wipLimit, wait: waiting.length, ambient: ambientActiveList.length })
           : t("主线 {focus}/{limit} · {wait} 等你", { focus: focusCount, limit: wipLimit, wait: waiting.length }))
         : t("{run} 个在跑 · {wait} 个等你", { run: running.length, wait: waiting.length });
       patchText(slots.nowHead._sub, nowSub);
+      const simpleNow = focusActiveList.length <= 2 && ambientActiveList.length === 0;
+      slots.nowSeg.hidden = simpleNow;
       patchSegActive(slots.nowSeg, slots.nowRangeItems, nowGroupBy);
 
-      if (nowGroupBy === "project") {
+      const effectiveNowGroupBy = simpleNow ? "flat" : nowGroupBy;
+      if (effectiveNowGroupBy === "project") {
         this.renderNowProjects(slots.nowList, focusActiveList, !ambientActiveList.length);
-      } else if (nowGroupBy === "status") {
+      } else if (effectiveNowGroupBy === "status") {
         this.renderNowStatus(slots.nowList, focusActiveList, now, !ambientActiveList.length);
       } else {
         const nowItems = this.nowOrdered(focusActiveList).slice(0, 6);
@@ -625,9 +654,14 @@ export class AgentDeckView extends ItemView {
         });
       }
 
-      this._renderAgentGrid(slots.agentGrid, slots.agentEmptySlot, today);
+      const recentAgents = new Set(recent.map((x) => x.agent).filter(Boolean));
+      this._renderAgentGrid(slots.agentGrid, slots.agentEmptySlot, today, {
+        recentAgents,
+        collapseIdle: true,
+        collapseSlot: slots.agentCollapseSlot,
+      });
 
-      const showUsage = p.settings.ui.showUsageBars !== false;
+      const showUsage = p.settings.ui.showUsageBars !== false && today?.wall > 0;
       slots.usageSec.style.display = showUsage ? "" : "none";
       if (showUsage) {
         const legendIds = usageLegendAgentIds(p);
@@ -644,7 +678,6 @@ export class AgentDeckView extends ItemView {
       }
 
       const recentGroupBy = this.recentGroupBy();
-      const recentAgents = new Set(recent.map((x) => x.agent).filter(Boolean));
       const isEnabled = (id) => (typeof p.agentEnabled === "function" ? p.agentEnabled(id) : true);
       if (AGENTS[this.filter] && !isEnabled(this.filter) && !recentAgents.has(this.filter)) {
         this.filter = "all";
@@ -698,7 +731,7 @@ export class AgentDeckView extends ItemView {
       }
       return;
     }
-    if (!parent._adEmptyEl || (parent.children && !parent.children.includes(parent._adEmptyEl))) {
+    if (!parent._adEmptyEl || (parent.contains ? !parent.contains(parent._adEmptyEl) : Array.isArray(parent.children) && !parent.children.includes(parent._adEmptyEl))) {
       parent._adEmptyEl = parent.createDiv({ cls: "ad-empty" });
       parent._adEmptyEl._title = parent._adEmptyEl.createDiv({ cls: "ad-empty__title", text: title });
       if (sub) parent._adEmptyEl._sub = parent._adEmptyEl.createDiv({ cls: "ad-empty__sub", text: sub });
@@ -718,8 +751,9 @@ export class AgentDeckView extends ItemView {
     return grid;
   }
 
-  _renderAgentGrid(grid, emptySlot, today) {
-    const live24 = resolveKernelContext(this.plugin).tracking.liveSessions?.({ hours: 24 }) || [];
+  _renderAgentGrid(grid, emptySlot, today, { recentAgents = null, collapseIdle = false, collapseSlot = null } = {}) {
+    const p = this.plugin;
+    const live24 = resolveKernelContext(p).tracking.liveSessions?.({ hours: 24 }) || [];
     const hadLiveFrame = Boolean(this._liveFrame);
     if (!hadLiveFrame) this._liveFrame = live24.filter((s) => (s.lastAt || s.at || 0) >= Date.now() - 6 * 3600e3);
     let ids;
@@ -728,10 +762,7 @@ export class AgentDeckView extends ItemView {
     } finally {
       if (!hadLiveFrame) this._liveFrame = null;
     }
-    const mode = ids.length <= 3 ? "list" : "grid";
-    patchClass(grid, "ad-agentgrid--list", mode === "list");
-    patchClass(grid, "ad-agentgrid--grid", mode !== "list");
-    grid.dataset.layout = mode;
+    const pinnedSet = new Set(this.agentLayout().pinned);
     const liveByAgent = new Map();
     for (const item of live24) {
       if (!item?.agent) continue;
@@ -739,15 +770,36 @@ export class AgentDeckView extends ItemView {
       if (!arr) liveByAgent.set(item.agent, arr = []);
       arr.push(item);
     }
-    const cardCtx = { liveByAgent, pinnedSet: new Set(this.agentLayout().pinned) };
-    reconcileKeyed(grid, ids, {
+    const handoffAgents = new Set(Object.values(p.jobs || {}).filter((j) => j.handoff && j.state === "starting" && !j.sessionId).map((j) => j.agent));
+    const shouldCollapse = collapseIdle && ids.length > 5;
+    let shownIds = ids;
+    let hiddenCount = 0;
+    if (shouldCollapse) {
+      const activeIds = ids.filter((id) => pinnedSet.has(id) || p.isPrimary?.(id) || (liveByAgent.get(id)?.length > 0) || (today?.by?.[id]?.wall > 0) || recentAgents?.has(id) || handoffAgents.has(id));
+      const baseShown = activeIds.length ? activeIds : ids.slice(0, 3);
+      hiddenCount = Math.max(0, ids.length - baseShown.length);
+      if (!this.showAllAgents && hiddenCount > 0) shownIds = baseShown;
+    }
+    const mode = shownIds.length <= 3 ? "list" : "grid";
+    patchClass(grid, "ad-agentgrid--list", mode === "list");
+    patchClass(grid, "ad-agentgrid--grid", mode !== "list");
+    grid.dataset.layout = mode;
+    const cardCtx = { liveByAgent, pinnedSet };
+    reconcileKeyed(grid, shownIds, {
       keyOf: (id) => id,
       create: (id) => this.agentCard(grid, id, today, mode, cardCtx),
       update: (card, id) => this._updateAgentCard(card, id, today, mode, cardCtx),
     });
+    if (collapseSlot) {
+      renderCollapsedAgentsRow(collapseSlot, {
+        hiddenCount: shouldCollapse ? hiddenCount : 0,
+        expanded: Boolean(this.showAllAgents),
+        onToggle: () => { this.showAllAgents = !this.showAllAgents; this.render(); },
+      });
+    }
     if (emptySlot) {
       emptySlot.empty();
-      if (!ids.length) this.empty(emptySlot, t("没有显示的 Agent 卡片，可在「管理」或 Agent 设置中添加。"));
+      if (!ids.length) this.empty(emptySlot, t("还没有检测到本机客户端。网页版聊天暂不支持自动读取，请先安装桌面端或 CLI（如 Claude Code / DeepSeek Harness），或在「管理」中添加。"));
     }
     return grid;
   }
