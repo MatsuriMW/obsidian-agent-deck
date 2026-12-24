@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  collectGitChanges,
+  extractTopErrors,
   normalizeRelPath,
   parseStatusPorcelain,
   planVerification,
+  pruneOldVerifyDirs,
   readArtifactBudget,
 } from "../scripts/verify-loop.mjs";
 
@@ -153,4 +157,98 @@ test("full mode excludes duplicate lint:design and skips host-smoke when env is 
   });
   const fastSmoke = fastSmokePlan.steps.find((s) => s.id === "host-smoke");
   assert.ok(fastSmoke?.skipReason?.includes("AGENT_DECK_SANDBOX_VAULT not set"));
+});
+
+test("mixed commit triggers Layer C fallback and dirtyOnDefaultBranch flags main", () => {
+  const mixed = planVerification({
+    changedFiles: ["src/styles/views/sidebar.css", "src/some-new-helper.js"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+    branch: "chore/harden-verify-loop-v2",
+    hasWorktreeChanges: true,
+  });
+  assert.equal(mixed.flags.dirtyOnDefaultBranch, false);
+  assert.equal(mixed.flags.fallbackUsed, true);
+  assert.deepEqual(mixed.unmappedSrcFiles, ["src/some-new-helper.js"]);
+  assert.ok(mixed.steps.some((s) => s.id === "lint"));
+
+  const dirtyMain = planVerification({
+    changedFiles: ["src/styles/views/sidebar.css"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+    branch: "main",
+    hasWorktreeChanges: true,
+  });
+  assert.equal(dirtyMain.flags.dirtyOnDefaultBranch, true);
+});
+
+test("extractTopErrors strips ANSI and filters npm wrapper noise", () => {
+  const esc = String.fromCharCode(27);
+  const sample = [
+    "npm error code 1",
+    "npm error Lifecycle script `test` failed",
+    "ELIFECYCLE Command failed with exit code 1.",
+    `${esc}[31m✖${esc}[0m failing test foo`,
+    "src/foo.js:12:4: error: bad import",
+  ].join("\n");
+  const errors = extractTopErrors(sample);
+  assert.equal(errors.length, 2);
+  assert.ok(errors[0].includes("failing test foo"));
+  assert.ok(!errors[0].includes(esc));
+  assert.ok(errors[1].includes("src/foo.js:12:4: error: bad import"));
+});
+
+test("pruneOldVerifyDirs keeps only the newest directories", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-prune-test-"));
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      const dir = path.join(tmpDir, `agent-deck-verify-run-${i}`);
+      fs.mkdirSync(dir);
+      const t = 1_700_000_000 + i * 10;
+      fs.utimesSync(dir, t, t);
+    }
+    const removed = pruneOldVerifyDirs(tmpDir, 2);
+    assert.equal(removed, 3);
+    assert.deepEqual(
+      fs.readdirSync(tmpDir).sort(),
+      ["agent-deck-verify-run-3", "agent-deck-verify-run-4"],
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("collectGitChanges unions branch diff and dirty worktree on feature branches", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "ad-git-union-"));
+  try {
+    const git = (...args) => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+      assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr || res.stdout}`);
+    };
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    fs.writeFileSync(path.join(repo, "README.md"), "base\n", "utf8");
+    git("add", "README.md");
+    git("commit", "-m", "base");
+
+    git("checkout", "-b", "feat/x");
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "a.js"), "export const a = 1;\n", "utf8");
+    git("add", "src/a.js");
+    git("commit", "-m", "add a");
+
+    fs.writeFileSync(path.join(repo, "README.md"), "dirty\n", "utf8");
+
+    const unionInfo = collectGitChanges(repo, null);
+    assert.equal(unionInfo.diffBase, "main...HEAD+worktree");
+    assert.equal(unionInfo.hasWorktreeChanges, true);
+    assert.deepEqual(unionInfo.changedFiles, ["README.md", "src/a.js"]);
+
+    const wtInfo = collectGitChanges(repo, null, { worktreeOnly: true });
+    assert.equal(wtInfo.diffBase, "HEAD+worktree");
+    assert.deepEqual(wtInfo.changedFiles, ["README.md"]);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
 });
