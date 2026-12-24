@@ -877,10 +877,15 @@ button.ad-chip {
   border: 1px solid var(--ad-line);
   border-color: color-mix(in srgb, var(--ad-accent) 32%, var(--ad-line));
   border-radius: var(--ad-radius-sm);
-  background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
+  background: var(--ad-surface);
   font-size: 12px;
   line-height: 1.4;
   color: var(--ad-ink);
+}
+@supports (background: color-mix(in srgb, currentColor 50%, transparent)) {
+  .ad-mobile-banner {
+    background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
+  }
 }
 .ad-mobile-banner .ad-mobile-banner__ico {
   display: inline-flex;
@@ -2202,10 +2207,15 @@ button.ad-chip {
   border: 1px solid var(--ad-line);
   border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
   border-radius: var(--ad-radius-sm);
-  background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
+  background: var(--ad-surface);
   font-size: 11.5px;
   line-height: 1.35;
   color: var(--ad-ink);
+}
+@supports (background: color-mix(in srgb, currentColor 50%, transparent)) {
+  .ad-view .ad-dash .ad-update-banner {
+    background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
+  }
 }
 .ad-view .ad-dash .ad-update-banner .ad-update-banner__text {
   display: inline-flex;
@@ -5300,7 +5310,10 @@ body.ad-dragging-session .markdown-source-view .cm-content {
   border-color: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 .ad-round-badge__num {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1em;
   line-height: 1;
 }
 .ad-mem-anchor {
