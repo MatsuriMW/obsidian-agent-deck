@@ -337,6 +337,7 @@ export class ConfirmSendModal extends Modal {
     this.onStage = onStage;
     this._memSeq = 0;
     this.excludedMemoryIds = new Set();
+    this.skipConfirmChecked = false;
     this.advancedOpen = Boolean(projectState?.projectConflict || projectState?.cwdError);
     this.onSend = onSend;
   }
@@ -355,8 +356,9 @@ export class ConfirmSendModal extends Modal {
     if (!this.skillPreviewLoader || !this.skillPreviewEl) return;
     const el = this.skillPreviewEl;
     const destination = this.destination;
-    const section = await Promise.resolve(this.skillPreviewLoader(destination)).catch(() => "");
-    if (destination !== this.destination || el !== this.skillPreviewEl || el.isConnected === false) return;
+    const agent = this.agent;
+    const section = await Promise.resolve(this.skillPreviewLoader(destination, agent)).catch(() => "");
+    if (destination !== this.destination || agent !== this.agent || el !== this.skillPreviewEl || el.isConnected === false) return;
     el.empty();
     if (!section) return;
     const details = el.createEl("details", { cls: "ad-send__memories" });
@@ -520,7 +522,8 @@ export class ConfirmSendModal extends Modal {
     if (this.plugin && !this.newSession && !this.draft) {
       const skipWrap = foot.createEl("label", { cls: "ad-send__direct" });
       skipConfirmCb = skipWrap.createEl("input", { attr: { type: "checkbox" } });
-      skipConfirmCb.checked = false;
+      skipConfirmCb.checked = Boolean(this.skipConfirmChecked);
+      skipConfirmCb.onchange = () => { this.skipConfirmChecked = Boolean(skipConfirmCb.checked); };
       skipWrap.createSpan({ text: t("以后点纸飞机直接发给当前主力（右键或双击仍可切换）") });
     }
     const btns = foot.createDiv({ cls: "ad-send__btns" });
@@ -535,13 +538,6 @@ export class ConfirmSendModal extends Modal {
     setLucide(go.createSpan({ cls: "ad-btn__icon" }), "send");
     go.createSpan({ text: t("发送") });
     go.onclick = () => {
-      if (skipConfirmCb?.checked && this.plugin) {
-        const host = resolveKernelContext(this.plugin).host;
-        if (host?.settings?.delegate) {
-          host.settings.delegate.confirmBeforeSend = false;
-          host.saveSettings?.()?.catch?.(() => {});
-        }
-      }
       let project = null;
       if (this.plugin && this.projectState) {
         const check = validateSelectedProjectState(this.plugin, this.projectState);
@@ -556,6 +552,13 @@ export class ConfirmSendModal extends Modal {
           explicitVault: check.explicitVault,
           fromDialog: true,
         };
+      }
+      if ((skipConfirmCb?.checked || this.skipConfirmChecked) && this.plugin) {
+        const host = resolveKernelContext(this.plugin).host;
+        if (host?.settings?.delegate) {
+          host.settings.delegate.confirmBeforeSend = false;
+          host.saveSettings?.()?.catch?.(() => {});
+        }
       }
       const extra = {
         ...(this.excludedMemoryIds.size ? { excludeMemoryIds: [...this.excludedMemoryIds] } : {}),

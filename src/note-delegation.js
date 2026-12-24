@@ -433,8 +433,8 @@ export async function delegateDrop(plugin, agent, item, fromEl, { cli = false, d
         where: `${resolveKernelContext(plugin).tracking.modelLabel(previewModel) || t("客户端模型")} · ${opts.effort || resolveKernelContext(plugin).host.settings.delegate[agent]?.effort || t("客户端强度")}`,
         destination, permission: mode, newSession, draft, plugin, projectState, memories: previewMemories,
         previewMemoryLoader: loadPreviewMemories,
-        skillPreviewLoader: (dest) => resolveKernelContext(plugin).delegation.delegator.skillCardPreview?.({
-          file: { path: item.path }, block: target.block, contextLines: ctxLines, opts: { agent, destination: dest },
+        skillPreviewLoader: (dest, selectedAgent = agent) => resolveKernelContext(plugin).delegation.delegator.skillCardPreview?.({
+          file: { path: item.path }, block: target.block, contextLines: ctxLines, opts: { agent: selectedAgent || agent, destination: dest },
         }, draft?.raw || ""),
         wipInfo,
         onStage: () => markTaskAsTodo4Ai(plugin, item.path, target.block.start),
