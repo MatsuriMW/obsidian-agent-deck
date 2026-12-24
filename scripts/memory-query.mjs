@@ -237,12 +237,13 @@ function pathKey(p, platform = process.platform) {
   if (!clean || /^[a-z]:(?![\\/])/i.test(clean)) return "";
   if (clean.startsWith("//") && !VALID_UNC_POSIX_RE.test(clean)) return "";
   const isWinClean = /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(clean);
-  const winLike = platform === "win32" || isWinClean;
-  const resolved = winLike && !isWinClean ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
+  const isPosixClean = clean.startsWith("/") && !clean.startsWith("//");
+  const winLike = isWinClean || platform === "win32" && !isPosixClean;
+  const resolved = isPosixClean ? path.posix.normalize(clean) : winLike && !isWinClean ? path.win32.resolve(clean) : winLike ? path.win32.normalize(clean) : path.resolve(clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");
-  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
+  return winLike || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
 }
 function temporaryFile(filePath) {
   return `${filePath}.${randomUUID()}.tmp`;
@@ -368,8 +369,20 @@ function resolveNodeBinary({
 
 // src/data-paths.js
 var directories = {
+  archiveDir: "\u5F52\u6863",
+  doneDir: "\u5F52\u6863",
+  answersDir: "\u5F52\u6863/\u5BF9\u8BDD",
+  conversationsDir: "\u5F52\u6863/\u5BF9\u8BDD",
+  worklogDir: "\u5F52\u6863/\u5DE5\u4F5C\u65E5\u5FD7",
+  exportsDir: "\u5F52\u6863/\u5BFC\u51FA",
   memoryDir: "\u8BB0\u5FC6",
   sharedDir: "\u5171\u4EAB\u8BB0\u5FC6",
+  flowDir: "\u6D41\u8F6C",
+  draftsDir: "\u6D41\u8F6C/\u6D3E\u53D1",
+  tasksDir: "\u6D41\u8F6C/\u4EFB\u52A1",
+  handoffDir: "\u6D41\u8F6C/\u4EA4\u63A5"
+};
+var LEGACY_DIRECTORIES = Object.freeze({
   draftsDir: "\u6D3E\u53D1",
   handoffDir: "\u4EA4\u63A5",
   answersDir: "Answers",
@@ -379,7 +392,18 @@ var directories = {
   tasksDir: "\u4EFB\u52A1",
   doneDir: "done",
   localesDir: "locales"
-};
+});
+var LEAF_DIR_KEYS = [
+  "answersDir",
+  "conversationsDir",
+  "worklogDir",
+  "exportsDir",
+  "memoryDir",
+  "sharedDir",
+  "draftsDir",
+  "tasksDir",
+  "handoffDir"
+];
 var files = {
   overview: "\u957F\u671F\u8BB0\u5FC6.md",
   workbench: "\u5DE5\u4F5C\u53F0.md",
@@ -407,6 +431,13 @@ function memoryPaths(dir) {
     memoryArchive: dir + "/" + MEMORY_ARCHIVE_SUBDIR
   };
 }
+function legacyDataPaths(root = "Agent Deck") {
+  const cleanRoot = normalizeDataDir(root) || "Agent Deck";
+  const out = { root: cleanRoot };
+  for (const [key, name2] of Object.entries(LEGACY_DIRECTORIES)) out[key] = cleanRoot + "/" + name2;
+  out.doneArchive = out.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  return out;
+}
 function resolveDataPaths(settings = {}) {
   const root = normalizeDataDir(settings?.dataDir) || "Agent Deck";
   const paths = { root };
@@ -416,16 +447,26 @@ function resolveDataPaths(settings = {}) {
   Object.assign(paths, memoryPaths(normalizeSafeVaultPath(dream?.dir) || paths.memoryDir));
   paths.overview = normalizeSafeVaultPath(dream?.path) || paths.overview;
   paths.sharedDir = normalizeSafeVaultPath(dream?.share?.dir) || paths.sharedDir;
-  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.archiveDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  paths.localesDir = legacyDataPaths(root).localesDir;
   paths.localeTemplate = paths.localesDir + "/template.json";
   return paths;
 }
 var DEFAULT_PATHS = Object.freeze(resolveDataPaths());
 function managedDataPaths(paths) {
-  return {
-    dirs: Object.keys(directories).map((key) => paths[key]),
-    files: [...Object.keys(files).map((key) => paths[key]), paths.memoryBase, paths.memoryHealth]
-  };
+  const legacy = legacyDataPaths(paths.root);
+  const dirs = [...new Set([
+    ...LEAF_DIR_KEYS.map((key) => paths[key]),
+    ...Object.keys(LEGACY_DIRECTORIES).map((key) => legacy[key])
+  ].filter(Boolean))];
+  const managedFiles = [...new Set([
+    ...Object.keys(files).map((key) => paths[key]),
+    paths.doneArchive,
+    legacy.doneArchive,
+    paths.memoryBase,
+    paths.memoryHealth
+  ].filter(Boolean))];
+  return { dirs, files: managedFiles };
 }
 var demoPrefixes = ["\u529F\u80FD\u793A\u4F8B-", "Welcome-"];
 var starterFiles = ["\u65B0\u624B\u4E0A\u624B\u6307\u5357.md", "Quick-Start-Guide.md"];
@@ -2380,7 +2421,8 @@ var HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁
 var OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
 function outputLinkKind(target, dataDir) {
   const low = normalizeRelPath(String(target || "").split("#")[0]).toLowerCase();
-  for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
+  const current = resolveDataPaths({ dataDir });
+  for (const paths of [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)]) {
     for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
       if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
     }
@@ -5348,7 +5390,8 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
 }
 function isAllowedHandoffGeneratedPath(relPath, dataDir) {
   const low = normalizeRelPath(relPath).toLowerCase();
-  return [DEFAULT_PATHS, resolveDataPaths({ dataDir })].some((paths) => low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
+  const current = resolveDataPaths({ dataDir });
+  return [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)].some((paths) => low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
 }
 function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "\u8BFB\u53D6", allowHandoffGenerated = false } = {}) {
   const idx = loadVaultIndex(vault, indexOpts);
@@ -6566,45 +6609,55 @@ ${body}
   };
 }
 function listHandoffProposals(vault, { taskRef = "", includeApplied = false, configDir = "" } = {}) {
-  const proposalDir = resolveDataPaths(readPluginConfig(vault, { configDir })).handoffDir;
+  const currentPaths = resolveDataPaths(readPluginConfig(vault, { configDir }));
+  const proposalDirs = [...new Set([
+    currentPaths.handoffDir,
+    legacyDataPaths(currentPaths.root).handoffDir
+  ].filter(Boolean))];
   const realVault = realPathSafe(vault);
-  const dir = path10.join(realVault, ...proposalDir.split("/"));
-  const lst = fs8.lstatSync(dir, { throwIfNoEntry: false });
-  if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) return [];
   const wantRef = String(taskRef || "").trim();
   const wantBlockId = /#\^([A-Za-z0-9-]+)$/.exec(wantRef)?.[1] || "";
   const out = [];
-  for (const name2 of fs8.readdirSync(dir)) {
-    if (!/\.md$/i.test(name2)) continue;
-    const relPath = `${proposalDir}/${name2}`;
-    try {
-      const raw = readVaultFileStrict(vault, relPath, { realVault });
-      const lines = raw.replace(/\r\n/g, "\n").split("\n");
-      const fmEnd = frontmatterEnd(lines);
-      const { meta } = parseFrontmatterBlock(lines);
-      const status = String(meta.status || "").trim().toLowerCase() || "proposed";
-      if (!includeApplied && status !== "proposed") continue;
-      const itemRef = String(meta.task_ref || "").trim();
-      if (wantRef) {
-        const refMatch = itemRef === wantRef || wantBlockId && itemRef.includes(`#^${wantBlockId}`) || itemRef.includes(wantRef);
-        if (!refMatch) continue;
+  const seen = /* @__PURE__ */ new Set();
+  for (const proposalDir of proposalDirs) {
+    const dir = path10.join(realVault, ...proposalDir.split("/"));
+    const lst = fs8.lstatSync(dir, { throwIfNoEntry: false });
+    if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) continue;
+    for (const name2 of fs8.readdirSync(dir)) {
+      if (!/\.md$/i.test(name2)) continue;
+      const relPath = `${proposalDir}/${name2}`;
+      const normRel = normalizeRelPath(relPath);
+      if (seen.has(normRel)) continue;
+      seen.add(normRel);
+      try {
+        const raw = readVaultFileStrict(vault, relPath, { realVault });
+        const lines = raw.replace(/\r\n/g, "\n").split("\n");
+        const fmEnd = frontmatterEnd(lines);
+        const { meta } = parseFrontmatterBlock(lines);
+        const status = String(meta.status || "").trim().toLowerCase() || "proposed";
+        if (!includeApplied && status !== "proposed") continue;
+        const itemRef = String(meta.task_ref || "").trim();
+        if (wantRef) {
+          const refMatch = itemRef === wantRef || wantBlockId && itemRef.includes(`#^${wantBlockId}`) || itemRef.includes(wantRef);
+          if (!refMatch) continue;
+        }
+        const body = lines.slice(fmEnd).join("\n").trim();
+        out.push({
+          fileName: name2,
+          relPath,
+          absPath: path10.join(dir, name2),
+          status,
+          taskRef: itemRef,
+          agent: String(meta.agent || "").trim(),
+          cwd: String(meta.cwd || "").trim(),
+          version: String(meta.version || "").trim(),
+          deliveryStatus: String(meta.delivery_status || "").trim(),
+          createdAt: String(meta.created_at || "").trim(),
+          body,
+          raw
+        });
+      } catch {
       }
-      const body = lines.slice(fmEnd).join("\n").trim();
-      out.push({
-        fileName: name2,
-        relPath,
-        absPath: path10.join(dir, name2),
-        status,
-        taskRef: itemRef,
-        agent: String(meta.agent || "").trim(),
-        cwd: String(meta.cwd || "").trim(),
-        version: String(meta.version || "").trim(),
-        deliveryStatus: String(meta.delivery_status || "").trim(),
-        createdAt: String(meta.created_at || "").trim(),
-        body,
-        raw
-      });
-    } catch {
     }
   }
   out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
@@ -8627,4 +8680,4 @@ export {
   vaultRelated
 };
 
-export const ASSET_VERSION = 29;
+export const ASSET_VERSION = 30;

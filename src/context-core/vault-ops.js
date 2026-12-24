@@ -5,7 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fencedLines, frontmatterEnd, LIST_RE, subtreeEnd, width } from "../core/outline.js";
 import { isDistinctiveLatinTerm, isHybridTerm, isMemoryStale, isPrivateFrontmatter, terms } from "../core/memory-query-core.js";
-import { DEFAULT_PATHS, resolveDataPaths, matchVerbatimQuote, parseSourceLine } from "../memory-store.js";
+import { DEFAULT_PATHS, legacyDataPaths, resolveDataPaths, matchVerbatimQuote, parseSourceLine } from "../memory-store.js";
 import { buildConceptAliasMap, normalizeLinkName } from "../memory-graph.js";
 import { mcpSettingsOf, memoryDirOf, readVaultFileStrict } from "./config.js";
 import { computeAnchorHash, loadVaultIndex } from "./vault-index.js";
@@ -42,7 +42,8 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
 
 function isAllowedHandoffGeneratedPath(relPath, dataDir) {
   const low = normalizeRelPath(relPath).toLowerCase();
-  return [DEFAULT_PATHS, resolveDataPaths({ dataDir })].some(paths =>
+  const current = resolveDataPaths({ dataDir });
+  return [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)].some(paths =>
     low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
 }
 

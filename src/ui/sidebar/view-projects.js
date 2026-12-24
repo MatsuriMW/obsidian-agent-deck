@@ -524,6 +524,11 @@ function patchProjectCard(view, slots, card, row, siblings, savedOrder, days, pr
     } : null,
     onDragEnd: () => { slots.dragged = null; clearDrop(); },
     onResetOrder: !locked && savedOrder?.length ? () => updateProjects(view, (state) => { delete state.order[group]; }) : null,
-    onRemoveFolder: !locked && !folder.isStandalone ? () => edit({ hidden: folder.name || folder.id || key }) : null,
+    onRemoveFolder: !locked && !folder.isStandalone ? () => updateProjects(view, (state) => {
+      if (folder.cwd && Array.isArray(state.folders)) {
+        state.folders = state.folders.filter((f) => !sameFolder(f, folder.cwd));
+      }
+      patchSidebarProjectDetail(state.details, key, folder, { hidden: folder.name || folder.id || key });
+    }) : null,
   });
 }

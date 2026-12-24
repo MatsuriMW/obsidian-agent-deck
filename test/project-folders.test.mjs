@@ -7,11 +7,13 @@ const { default: assert } = await import('node:assert/strict');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
+const { pathKey } = await import('../src/infra/platform.js');
 const { stripWinLongPrefix, isTempPath,
   normalizeProjectFolder, sameFolder, projectFolderEntries, projectKey,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
-  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject } = await import('../src/project-folders.js');
+  registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
+  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey, uniqueProjectLabelForFolder } = await import('../src/project-folders.js');
 
 test("project folders", async () => {
 const home = os.homedir();
@@ -214,6 +216,83 @@ try {
   assert.ok(isTempPath('C:\\Users\\alice\\AppData\\Local\\Temp\\ad-tmp'));
   assert.ok(isTempPath('C:\\Windows\\Temp\\ad-tmp'));
   assert.equal(isTempPath('C:\\work\\repo'), false);
+  assert.equal(pathKey('/private/tmp/ad-dead-tombstone/', 'win32'), '/private/tmp/ad-dead-tombstone');
+  assert.equal(pathKey('/Users/Alice/Repo/', 'win32'), '/Users/Alice/Repo');
+
+  // Unified project registry hygiene, empty-detail cleanup & bound notePath precedence
+  {
+    const rootDir = process.platform === 'win32' ? 'C:/Users/example/work/ad-hyg' : '/Users/example/work/ad-hyg';
+    const dirProj = normalizeProjectFolder(path.posix.join(rootDir, 'demo-proj'));
+    const dirManual = normalizeProjectFolder(path.posix.join(rootDir, 'manual-proj'));
+    const dirHidden = normalizeProjectFolder(path.posix.join(rootDir, 'hidden-proj'));
+    const dirDup = normalizeProjectFolder(path.posix.join(rootDir, 'dup-proj'));
+    const keyProj = sidebarProjectKey({ cwd: dirProj });
+    const keyManual = sidebarProjectKey({ cwd: dirManual });
+    const keyHidden = sidebarProjectKey({ cwd: dirHidden });
+    const settings = {
+      projectFolders: {
+        'demo-proj': dirProj,
+        'dup-a': dirDup,
+        'dup-b': dirDup + '/',
+      },
+      ui: {
+        sidebarProjects: {
+          version: 2,
+          folders: [dirProj, dirManual, dirHidden],
+          details: {
+            [keyHidden]: { hidden: 'hidden-proj' },
+            [keyManual]: { priority: '' },
+            'path:/private/tmp/ad-dead-tombstone': { hidden: 'ad-dead-tombstone' },
+            'path:/private/var/folders/xx/yy/T/ad-relay-e2e-123/wt': { hidden: 'wt' },
+            'path:C:\\Users\\alice\\AppData\\Local\\Temp\\ad-win-tmp': { hidden: 'ad-win-tmp' },
+          },
+          order: { 7: [keyProj, `${keyProj}/`] },
+        },
+      },
+    };
+    const first = hygieneProjectRegistry(settings);
+    assert.equal(first.changed, true);
+    assert.equal(first.promoted, 1);
+    assert.equal(first.prunedTombstones, 3);
+    assert.equal(first.prunedEmptyDetails, 1);
+    assert.equal(settings.ui.sidebarProjects.version, 3);
+    assert.deepEqual(settings.ui.sidebarProjects.folders, []);
+    assert.equal(settings.projectFolders['manual-proj'], dirManual);
+    assert.equal(Object.values(settings.projectFolders).filter((p) => p === dirDup).length, 1);
+    assert.equal(Boolean(settings.ui.sidebarProjects.details[keyHidden]?.hidden), true, 'non-temp hidden project stays hidden');
+    assert.equal(settings.ui.sidebarProjects.details['path:/private/tmp/ad-dead-tombstone'], undefined);
+    assert.equal(settings.ui.sidebarProjects.details['path:c:/users/alice/appdata/local/temp/ad-win-tmp'], undefined);
+    assert.equal(settings.ui.sidebarProjects.details[keyManual], undefined);
+    assert.equal(settings.ui.sidebarProjects.order[7].length, 1);
+    assert.equal(hygieneProjectRegistry(settings).changed, false, 'hygieneProjectRegistry is idempotent');
+
+    const det = {};
+    patchSidebarProjectDetail(det, sidebarProjectKey({ cwd: dirProj }), { cwd: dirProj }, { priority: '' });
+    assert.deepEqual(det, {}, 'patchSidebarProjectDetail removes empty detail objects');
+
+    const boundNote = { path: 'Agent Deck.md', extension: 'md' };
+    const slugNote = { path: 'agent-deck.md', extension: 'md' };
+    const fakeApp = {
+      vault: { getAbstractFileByPath: (p) => (p === 'Agent Deck.md' ? boundNote : p === 'agent-deck.md' ? slugNote : null) },
+      metadataCache: {
+        getFirstLinkpathDest: (name) => (name === 'agent-deck' ? slugNote : name === 'Agent Deck' ? boundNote : null),
+        getFileCache: () => ({ frontmatter: {} }),
+      },
+    };
+    const noteSettings = {
+      projectFolders: { 'agent-deck': dirProj },
+      ui: { sidebarProjects: { details: { [sidebarProjectKey({ cwd: dirProj })]: { notePath: 'Agent Deck.md' } } } },
+    };
+    assert.equal(resolveProjectNote(fakeApp, noteSettings, { cwd: dirProj, project: 'agent-deck' })?.path, 'Agent Deck.md');
+
+    const collisionFolders = {
+      app: '/a/app',
+      'app (b)': '/b/app',
+      'app (c)': '/c/app',
+    };
+    assert.equal(uniqueProjectLabelForFolder(collisionFolders, '/b/app'), 'app-2');
+    assert.equal(uniqueProjectLabelForFolder(collisionFolders, '/d/app'), 'app (d)');
+  }
 
   console.log('PASS project folders: normalize, register, rename, link/path/title resolution, dispatch folder precedence');
 } finally {

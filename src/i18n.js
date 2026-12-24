@@ -73,11 +73,12 @@ export function preferredLanguage() {
   return preferred;
 }
 
-export function exportLocaleTemplate(dataDir) {
+export function exportLocaleTemplate(localesDir = "") {
+  const dir = String(localesDir || "").trim() || resolveDataPaths({}).localesDir;
   const out = {
     _meta: {
       name: "日本語",
-      note: "Translate the values below, rename this file to e.g. ja.json or ko.json in " + resolveDataPaths({ dataDir }).localesDir + "/, then click Rescan in Settings → About → UI Language. Plugin updates will not overwrite files in this folder.",
+      note: "Translate the values below, rename this file to e.g. ja.json or ko.json in " + dir + "/, then click Rescan in Settings → About → UI Language. Plugin updates will not overwrite files in this folder.",
     },
   };
   for (const [key, enValue] of Object.entries(resolveTable(en))) out[key] = enValue;

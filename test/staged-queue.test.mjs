@@ -709,7 +709,7 @@ test('Windows CRLF pending lines clear cleanly and reserved filenames like CON a
   const job = { id: 'win-res', agent: 'claude', name: 'CON.', blockId: 'ad-con', path: 'journal.md', sessionId: 'win-res-sid', destination: 'background', state: 'done', result: longReply };
   p.jobs['win-res'] = job;
   await new Delegator(p).writeResult(job);
-  assert.match(job.backgroundFiles[1].path, /^Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-CON_\.md$/);
+  assert.match(job.backgroundFiles[1].path, /^Agent Deck\/归档\/对话\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-CON_\.md$/);
 });
 
 test('legacy single-file Answers are not duplicated on re-entry and round 2 uses new monthly path', async () => {
@@ -735,7 +735,7 @@ test('legacy single-file Answers are not duplicated on re-entry and round 2 uses
 
   await saveBackgroundAnswer(p, job, { n: 2, ask: '新问题', said: longReply + '第二轮' });
   assert.equal(p.files.get(legacyPath).text, legacyBody, 'round 2 does not append into legacy -1.md');
-  assert.match(job.backgroundFiles[2].path, /^Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-旧任务\.md$/);
+  assert.match(job.backgroundFiles[2].path, /^Agent Deck\/归档\/对话\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-旧任务\.md$/);
 
   // If user renames/deletes ## 第 2 轮 heading, re-entering round 2 does not duplicate content.
   const newPath = job.backgroundFiles[2].path;

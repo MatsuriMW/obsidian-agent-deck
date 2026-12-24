@@ -9,11 +9,14 @@ import {
   patchSidebarProjectDetail,
   projectFolderEntries,
   readSidebarProjectDetail,
+  rememberProjectFolder,
+  sameFolder,
   canPickNativeFolder,
   folderExists,
   normalizeProjectFolder,
   pickNativeFolder,
   sidebarProjectKey,
+  uniqueProjectLabelForFolder,
 } from "../../project-folders.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
@@ -130,12 +133,17 @@ export function openAddProjectFolder(p, value, onAdded = null) {
       if (overlapsJournalLink(p.settings, cwd)) return t("项目已变化或目录与现有归属重叠，请重新选择");
       const key = sidebarProjectKey({ cwd });
       const state = p.settings.ui?.sidebarProjects;
-      const manual = state?.folders?.some((folderPath) => sidebarProjectKey({ cwd: folderPath }) === key);
-      if (!manual || readSidebarProjectDetail(key, { cwd }, state?.details)?.hidden) {
+      const entries = projectFolderEntries(p.settings);
+      const alreadyRegistered = entries.some((e) => sameFolder(e.path, cwd));
+      const inLegacyFolders = Boolean(state?.folders?.some((folderPath) => sameFolder(folderPath, cwd)));
+      if (!alreadyRegistered || inLegacyFolders || readSidebarProjectDetail(key, { cwd }, state?.details)?.hidden) {
         mutateSidebarProjects(p, (current) => {
-          if (!manual) current.folders.push(cwd);
+          if (!alreadyRegistered) {
+            const label = uniqueProjectLabelForFolder(p.settings.projectFolders, cwd);
+            rememberProjectFolder(p.settings, label, cwd);
+          }
+          if (Array.isArray(current.folders)) current.folders = current.folders.filter((f) => !sameFolder(f, cwd));
           patchSidebarProjectDetail(current.details, key, { cwd }, (prev) => {
-            if (!Object.keys(prev).length) return null;
             delete prev.hidden;
             return prev;
           });

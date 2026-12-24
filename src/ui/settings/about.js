@@ -1,11 +1,10 @@
 // Agent Deck — settings tab: About, Language, Architecture Diagram, Common Operations & Support.
 
-import { resolveDataPaths } from "../../data-paths.js";
 import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, AGENT_ORDER } from "../../constants.js";
 import { agentIcon } from "../icons.js";
-import { hostManagesPluginUpdates, writeClipboard, isDesktopHost } from "../../host/host-bridge.js";
+import { hostManagesPluginUpdates, writeClipboard, isDesktopHost, vaultConfigDir } from "../../host/host-bridge.js";
 import { t, currentLanguage, listCustomLocales } from "../../i18n.js";
 import { getAvailableUpdate } from "../../core/update-check.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
@@ -202,7 +201,7 @@ export function renderAboutDiagram(tab, el) {
 
 export function renderAboutTab(tab, body) {
   const p = tab.plugin;
-  const localeDir = resolveDataPaths(p.settings).localesDir + "/";
+  const localeDir = `${String(p.manifestDir || `${vaultConfigDir(p.app)}/plugins/${p.manifest?.id || "agent-deck"}`).replace(/\\/g, "/").replace(/\/+$/, "")}/locales/`;
   const c = tab.card(body, t("版本与支持"));
   const meta = c.createDiv({ cls: "ad-about-meta" });
   meta.createDiv({ text: t("版本 {version} · AGPL-3.0 License", { version: p.manifest.version }) });

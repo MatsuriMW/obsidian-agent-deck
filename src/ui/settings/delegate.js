@@ -10,7 +10,7 @@ import { syncModelGroups } from "../../model-groups.js";
 import { settingsAgentOrder } from "./agents.js";
 import { delegateAgents, cliHandoffAgents, modelCatalogAgents, canDelegateDrop, hasAgentCapability } from "../../agent-registry.js";
 import { canRunInBackground } from "../../agent-binaries.js";
-import { canPickNativeFolder, folderExists, normalizeProjectFolder, pickNativeFolder, projectFolderEntries, sameFolder } from "../../project-folders.js";
+import { canPickNativeFolder, folderExists, normalizeProjectFolder, patchSidebarProjectDetail, pickNativeFolder, projectFolderEntries, sameFolder, sidebarProjectKey } from "../../project-folders.js";
 import { getTerminalOptions } from "../../terminals.js";
 import { AddModelModal, CustomAcpAgentModal } from "./modals.js";
 import { resolveWipLimit } from "../../staged-queue.js";
@@ -565,7 +565,13 @@ export function renderProjectFolders(tab, card) {
         tab.display();
       };
       const remove = item.createEl("button", { cls: "ad-btn ad-btn--ghost ad-btn--compact", text: t("移除"), attr: { type: "button" } });
-      remove.onclick = () => { delete folders[e.name]; p.saveSettings(); tab.display(); };
+      remove.onclick = () => {
+        delete folders[e.name];
+        const sp = p.settings.ui?.sidebarProjects;
+        if (Array.isArray(sp?.folders)) sp.folders = sp.folders.filter((f) => !sameFolder(f, e.path));
+        p.saveSettings();
+        tab.display();
+      };
     }
   }
   const add = card.createDiv({ cls: "ad-proj-add" });
@@ -588,6 +594,14 @@ export function renderProjectFolders(tab, card) {
     if (!label || !folder) { new Notice(t("项目名和目录都要填")); return; }
     if (!folderExists(folder)) { new Notice(t("目录不存在：{path}", { path: folder })); return; }
     folders[label] = folder;
+    const sp = p.settings.ui?.sidebarProjects;
+    if (Array.isArray(sp?.folders)) sp.folders = sp.folders.filter((f) => !sameFolder(f, folder));
+    if (sp?.details) {
+      patchSidebarProjectDetail(sp.details, sidebarProjectKey({ cwd: folder }), { cwd: folder }, (prev) => {
+        delete prev.hidden;
+        return prev;
+      });
+    }
     p.saveSettings();
     tab.display();
   };
@@ -605,6 +619,14 @@ export function renderProjectFolders(tab, card) {
       });
       btn.onclick = () => {
         folders[s.name] = s.path;
+        const sp = p.settings.ui?.sidebarProjects;
+        if (Array.isArray(sp?.folders)) sp.folders = sp.folders.filter((f) => !sameFolder(f, s.path));
+        if (sp?.details) {
+          patchSidebarProjectDetail(sp.details, sidebarProjectKey({ cwd: s.path }), { cwd: s.path }, (prev) => {
+            delete prev.hidden;
+            return prev;
+          });
+        }
         p.saveSettings();
         tab.display();
       };

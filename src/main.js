@@ -47,6 +47,7 @@ import { ReplyInboxView, REPLY_INBOX_TYPE } from "./ui/reply-inbox/reply-inbox-v
 import { renderTaskBoards } from "./ui/fractal-board/fractal-board.js";
 import { compactSettledUsage, loadUsageCacheSqlite, saveUsageCacheSqlite, usageCacheKey, usageCachePath } from "./usage-cache.js";
 import { migrateLegacyRemoteHostIds } from "./remote-ssh-config.js";
+import { hygieneProjectRegistry } from "./project-folders.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
 import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";
@@ -65,6 +66,7 @@ export default class AgentDeckPlugin extends Plugin {
     let { settings, needsSave } = normalizeLoadedSettings(data);
     this.settings = settings;
     if (migrateLegacyRemoteHostIds(this.settings).changed) needsSave = true;
+    if (hygieneProjectRegistry(this.settings).changed) needsSave = true;
     this.vaultPath = this.isMobile ? "" : vaultBasePath(this.app);
     if (!this.isMobile) this.kernel.tracking.initLocalStateDb(data);
     this.syncCustomAcpAgents();

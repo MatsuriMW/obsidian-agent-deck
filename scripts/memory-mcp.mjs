@@ -251,8 +251,20 @@ function isTestRuntime() {
 
 // src/data-paths.js
 var directories = {
+  archiveDir: "\u5F52\u6863",
+  doneDir: "\u5F52\u6863",
+  answersDir: "\u5F52\u6863/\u5BF9\u8BDD",
+  conversationsDir: "\u5F52\u6863/\u5BF9\u8BDD",
+  worklogDir: "\u5F52\u6863/\u5DE5\u4F5C\u65E5\u5FD7",
+  exportsDir: "\u5F52\u6863/\u5BFC\u51FA",
   memoryDir: "\u8BB0\u5FC6",
   sharedDir: "\u5171\u4EAB\u8BB0\u5FC6",
+  flowDir: "\u6D41\u8F6C",
+  draftsDir: "\u6D41\u8F6C/\u6D3E\u53D1",
+  tasksDir: "\u6D41\u8F6C/\u4EFB\u52A1",
+  handoffDir: "\u6D41\u8F6C/\u4EA4\u63A5"
+};
+var LEGACY_DIRECTORIES = Object.freeze({
   draftsDir: "\u6D3E\u53D1",
   handoffDir: "\u4EA4\u63A5",
   answersDir: "Answers",
@@ -262,7 +274,18 @@ var directories = {
   tasksDir: "\u4EFB\u52A1",
   doneDir: "done",
   localesDir: "locales"
-};
+});
+var LEAF_DIR_KEYS = [
+  "answersDir",
+  "conversationsDir",
+  "worklogDir",
+  "exportsDir",
+  "memoryDir",
+  "sharedDir",
+  "draftsDir",
+  "tasksDir",
+  "handoffDir"
+];
 var files = {
   overview: "\u957F\u671F\u8BB0\u5FC6.md",
   workbench: "\u5DE5\u4F5C\u53F0.md",
@@ -290,6 +313,13 @@ function memoryPaths(dir) {
     memoryArchive: dir + "/" + MEMORY_ARCHIVE_SUBDIR
   };
 }
+function legacyDataPaths(root = "Agent Deck") {
+  const cleanRoot = normalizeDataDir(root) || "Agent Deck";
+  const out = { root: cleanRoot };
+  for (const [key, name] of Object.entries(LEGACY_DIRECTORIES)) out[key] = cleanRoot + "/" + name;
+  out.doneArchive = out.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  return out;
+}
 function resolveDataPaths(settings = {}) {
   const root = normalizeDataDir(settings?.dataDir) || "Agent Deck";
   const paths = { root };
@@ -299,16 +329,26 @@ function resolveDataPaths(settings = {}) {
   Object.assign(paths, memoryPaths(normalizeSafeVaultPath(dream?.dir) || paths.memoryDir));
   paths.overview = normalizeSafeVaultPath(dream?.path) || paths.overview;
   paths.sharedDir = normalizeSafeVaultPath(dream?.share?.dir) || paths.sharedDir;
-  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.doneDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  paths.doneArchive = normalizeSafeVaultPath(settings?.doneArchivePath) || paths.archiveDir + "/\u5DF2\u5B8C\u6210\u4EFB\u52A1.md";
+  paths.localesDir = legacyDataPaths(root).localesDir;
   paths.localeTemplate = paths.localesDir + "/template.json";
   return paths;
 }
 var DEFAULT_PATHS = Object.freeze(resolveDataPaths());
 function managedDataPaths(paths) {
-  return {
-    dirs: Object.keys(directories).map((key) => paths[key]),
-    files: [...Object.keys(files).map((key) => paths[key]), paths.memoryBase, paths.memoryHealth]
-  };
+  const legacy = legacyDataPaths(paths.root);
+  const dirs = [...new Set([
+    ...LEAF_DIR_KEYS.map((key) => paths[key]),
+    ...Object.keys(LEGACY_DIRECTORIES).map((key) => legacy[key])
+  ].filter(Boolean))];
+  const managedFiles = [...new Set([
+    ...Object.keys(files).map((key) => paths[key]),
+    paths.doneArchive,
+    legacy.doneArchive,
+    paths.memoryBase,
+    paths.memoryHealth
+  ].filter(Boolean))];
+  return { dirs, files: managedFiles };
 }
 var demoPrefixes = ["\u529F\u80FD\u793A\u4F8B-", "Welcome-"];
 var starterFiles = ["\u65B0\u624B\u4E0A\u624B\u6307\u5357.md", "Quick-Start-Guide.md"];
@@ -2263,7 +2303,8 @@ var HANDOFF_FIELD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:📦|✅|🧪|⏭️?|📁
 var OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(📄|📝)\s+\[\[([^\]|\n]+)/;
 function outputLinkKind(target, dataDir) {
   const low = normalizeRelPath(String(target || "").split("#")[0]).toLowerCase();
-  for (const paths of [DEFAULT_PATHS, resolveDataPaths({ dataDir })]) {
+  const current = resolveDataPaths({ dataDir });
+  for (const paths of [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)]) {
     for (const field of ["answersDir", "draftsDir", "conversationsDir"]) {
       if (low.startsWith(paths[field].toLowerCase() + "/")) return field;
     }
@@ -4546,7 +4587,8 @@ function matchesDocFilters(entry, { wantDomain = "", wantType = "", wantTag = ""
 }
 function isAllowedHandoffGeneratedPath(relPath, dataDir) {
   const low = normalizeRelPath(relPath).toLowerCase();
-  return [DEFAULT_PATHS, resolveDataPaths({ dataDir })].some((paths) => low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
+  const current = resolveDataPaths({ dataDir });
+  return [DEFAULT_PATHS, current, legacyDataPaths(DEFAULT_PATHS.root), legacyDataPaths(current.root)].some((paths) => low.startsWith(paths.answersDir.toLowerCase() + "/") || low.startsWith(paths.handoffDir.toLowerCase() + "/"));
 }
 function resolveReadableNote(vault, ref, { readOverride = null, indexOpts = {}, readRaw = true, privateAction = "\u8BFB\u53D6", allowHandoffGenerated = false } = {}) {
   const idx = loadVaultIndex(vault, indexOpts);
@@ -6400,4 +6442,4 @@ export {
   startStdioLoop
 };
 
-export const ASSET_VERSION = 28;
+export const ASSET_VERSION = 29;

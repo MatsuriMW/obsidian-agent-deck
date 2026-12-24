@@ -1,6 +1,6 @@
 // UI lifecycle, workspace views, welcome showcase, custom locales, attention alerts,
 // update prompts, and live editor/vault note read-write helpers.
-import { resolveDataPaths } from "./data-paths.js";
+import { legacyDataPaths, resolveDataPaths } from "./data-paths.js";
 import { ensureVaultFolder } from "./note-updates.js";
 import fs from "fs";
 import path from "path";
@@ -8,7 +8,7 @@ import { execFile } from "child_process";
 import * as obsidianNs from "obsidian";
 import { Notice } from "obsidian";
 import { AGENTS, VIEW_TYPE } from "./constants.js";
-import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, vaultEntry } from "./host/host-bridge.js";
+import { hostManagesPluginUpdates, isDesktopHost, openExternal as openExternalRaw, vaultConfigDir, vaultEntry } from "./host/host-bridge.js";
 import { DASHBOARD_TYPE } from "./ui/review/review-view.js";
 import { askApiConsentInApp } from "./ui/modals/dialog.js";
 import { dispatchRefresh } from "./ui/editor/editor-refresh.js";
@@ -177,9 +177,10 @@ export function openSettings(plugin, tab) {
 }
 
 export function customLocaleDirs(plugin) {
+  const ctx = resolveKernelContext(plugin);
   const dirs = [];
-  if (resolveKernelContext(plugin).host.pluginDir) dirs.push(path.join(resolveKernelContext(plugin).host.pluginDir, "locales"));
-  if (resolveKernelContext(plugin).host.vaultPath) dirs.push(path.join(resolveKernelContext(plugin).host.vaultPath, resolveDataPaths(plugin.settings).localesDir));
+  if (ctx.host.pluginDir) dirs.push(path.join(ctx.host.pluginDir, "locales"));
+  if (ctx.host.vaultPath) dirs.push(path.join(ctx.host.vaultPath, legacyDataPaths(resolveDataPaths(plugin.settings).root).localesDir));
   return [...new Set(dirs)];
 }
 
@@ -231,22 +232,24 @@ export async function setUiLanguage(plugin, lang) {
 }
 
 export async function exportLocaleTemplateFile(plugin) {
-  const paths = resolveDataPaths(plugin.settings);
-  const rel = paths.localeTemplate;
-  const content = exportLocaleTemplate(paths.root);
+  const ctx = resolveKernelContext(plugin);
+  const manifestDir = String(ctx.host.manifestDir || `${vaultConfigDir(ctx.host.app)}/plugins/${ctx.host.manifest?.id || "agent-deck"}`).replace(/\\/g, "/").replace(/\/+$/, "");
+  const targetDirRel = `${manifestDir}/locales`;
+  const rel = `${targetDirRel}/template.json`;
+  const content = exportLocaleTemplate(targetDirRel);
   try {
-    if (resolveKernelContext(plugin).host.vaultPath) {
-      const full = path.join(resolveKernelContext(plugin).host.vaultPath, rel);
+    if (ctx.host.vaultPath) {
+      const full = path.join(ctx.host.pluginDir || path.join(ctx.host.vaultPath, manifestDir), "locales", "template.json");
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content, "utf8");
     } else {
-      await ensureVaultFolder(resolveKernelContext(plugin).host.app, paths.localesDir);
-      await resolveKernelContext(plugin).host.app.vault.adapter.write(rel, content);
+      await ensureVaultFolder(ctx.host.app, targetDirRel);
+      await ctx.host.app.vault.adapter.write(rel, content);
     }
-    resolveKernelContext(plugin).host.notice(t("已导出语言模板到 {path}；翻译后改名为如 zh-TW.json 或 ja.json 放回该目录，再点「重新扫描语言包」即可，插件更新不会覆盖。", { path: rel }));
+    ctx.host.notice(t("已导出语言模板到 {path}；翻译后改名为如 zh-TW.json 或 ja.json 放回该目录，再点「重新扫描语言包」即可，插件更新不会覆盖。", { path: rel }));
     return rel;
   } catch (e) {
-    resolveKernelContext(plugin).host.notice(t("导出语言模板失败：{error}", { error: e?.message || e }));
+    ctx.host.notice(t("导出语言模板失败：{error}", { error: e?.message || e }));
     return null;
   }
 }

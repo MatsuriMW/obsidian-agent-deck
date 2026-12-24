@@ -65,7 +65,7 @@ export const CONTEXT_RECORD_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋)\s
 export const RECORD_ICON_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:])/;
 // 本插件写下的记录行（和 ai-records.js 的 AI_RECORD_RE 一致），⏱ 也在其中
 export const RECORD_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:(?:💬|❓|📋|⏱|🔗)\s|(?:第\d+轮|Round\s+\d+)[：:]|💡\s*(?:旁问|Side Q)[：:]|(?:TODO|todo)\s+🤖\s)/;
-export const GENERATED_OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[[^\]|\n]*(?:\/(?:派发|Answers|Conversations)\/)[^\]|\n]+(?:\|[^\]\n]*)?\]\]/;
+export const GENERATED_OUTPUT_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+📄\s+\[\[[^\]|\n]*(?:\/(?:归档\/对话|流转\/派发|派发|Answers|Conversations)\/)[^\]|\n]+(?:\|[^\]\n]*)?\]\]/;
 export function isGeneratedOutputLine(line) {
   return GENERATED_OUTPUT_LINE_RE.test(String(line || ""));
 }

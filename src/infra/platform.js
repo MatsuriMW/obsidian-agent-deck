@@ -478,16 +478,19 @@ export function pathKey(p, platform = process.platform) {
   if (!clean || /^[a-z]:(?![\\/])/i.test(clean)) return "";
   if (clean.startsWith("//") && !VALID_UNC_POSIX_RE.test(clean)) return "";
   const isWinClean = /^(?:[a-z]:[\\/]|\/\/|\\\\)/i.test(clean);
-  const winLike = platform === "win32" || isWinClean;
-  const resolved = winLike && !isWinClean
-    ? path.win32.resolve(clean)
-    : winLike
-      ? path.win32.normalize(clean)
-      : path.resolve(clean);
+  const isPosixClean = clean.startsWith("/") && !clean.startsWith("//");
+  const winLike = isWinClean || (platform === "win32" && !isPosixClean);
+  const resolved = isPosixClean
+    ? path.posix.normalize(clean)
+    : winLike && !isWinClean
+      ? path.win32.resolve(clean)
+      : winLike
+        ? path.win32.normalize(clean)
+        : path.resolve(clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");
-  return platform === "win32" || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
+  return winLike || /^(?:[a-z]:\/|\/\/)/i.test(s) ? s.toLowerCase() : s;
 }
 
 /**
@@ -556,7 +559,7 @@ export function uniqResolved(dirs, platform = process.platform) {
     const resolved = platform === "win32" && process.platform !== "win32" && /^(?:[a-z]:[\\/]|\\\\)/i.test(trimmed)
       ? path.win32.normalize(stripWinPrefix(trimmed))
       : path.resolve(trimmed);
-    const key = pathKey(resolved, platform);
+    const key = platform === "win32" ? pathKey(resolved, platform).toLowerCase() : pathKey(resolved, platform);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(resolved);

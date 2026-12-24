@@ -544,8 +544,8 @@ test("readers, adapters, security, conversation, background-output, and memory-c
     const longAnswer = "第一段背景说明。\n\n" + "A".repeat(1250) + "\n\n关键结论：使用按会话合并且只追加的方式保存长回答，避免覆盖手写批注。";
     const job = { id: "job-1", sessionId: "sid-bg-1", name: "测试背景问答" };
     const link1 = await saveBackgroundAnswer(fakePlugin, job, { n: 1, ask: "什么问题", said: longAnswer });
-    assert.ok(link1.includes("Agent Deck/Answers/"), "writes under Answers/");
-    assert.match(link1, /Agent Deck\/Answers\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-.*#第 1 轮\|完整回答/);
+    assert.ok(link1.includes("Agent Deck/归档/对话/"), "writes under 归档/对话/");
+    assert.match(link1, /Agent Deck\/归档\/对话\/\d{4}-\d{2}\/\d{4}-\d{2}-\d{2}-.*#第 1 轮\|完整回答/);
     assert.ok(link1.includes("关键结论"), "includes local summary conclusion before link");
     const bgPath = job.backgroundFiles[1].path;
     vaultFiles.set(bgPath, vaultFiles.get(bgPath).replace(/\n/g, "\r\n") + "\r\n用户手写批注\r\n");

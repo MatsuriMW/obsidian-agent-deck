@@ -508,7 +508,7 @@ test("P1 #5 & P2 #6: makeDispatchDraft parses @agent, status:draft lifecycle pre
       await p.makeDispatchDraft();
       const noteAfterDraft = env.files.get("inbox.md").text;
       const draftPath = M.findDraftLink(noteAfterDraft.split("\n"), { start: 0, end: 2 }) + ".md";
-      assert.ok(draftPath.startsWith("Agent Deck/派发/"));
+      assert.ok(draftPath.startsWith("Agent Deck/流转/派发/"));
       const draftText = env.files.get(draftPath).text;
       assert.match(draftText, /^status: draft$/m);
       assert.match(draftText, /^agent: codex$/m);

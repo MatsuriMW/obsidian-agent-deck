@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import { AGENTS, STORE_VERSION, MEMORY_QUERY_ASSET_VERSION, MEMORY_MCP_ASSET_VERSION } from "./constants.js";
 import { agentDeckHomeDir } from "./infra/platform.js";
-import { openLocalPath, writeClipboard } from "./host/host-bridge.js";
+import { openLocalPath, vaultConfigDir, writeClipboard } from "./host/host-bridge.js";
 import { SUMMARY_VERSION } from "./usage-store.js";
 import { USAGE_CACHE_VERSION } from "./usage-cache.js";
 import { evaluatePermissionPolicy, spawnCli, killChildProcess } from "./security.js";
@@ -155,12 +155,13 @@ export async function exportDiagnostics(plugin) {
   const host = resolveKernelContext(plugin).host;
   const payload = JSON.stringify(report, null, 2);
   if (host.isMobile) {
-    const rel = resolveDataPaths(host.settings).diagnostics;
+    const baseDir = String(host.manifestDir || `${vaultConfigDir(host.app)}/plugins/${host.manifest?.id || "agent-deck"}`).replace(/\\/g, "/").replace(/\/+$/, "");
+    const rel = `${baseDir}/diagnostics-latest.json`;
     try {
       const adapter = host.app?.vault?.adapter;
       if (!adapter || typeof adapter.write !== "function") throw new Error("vault adapter unavailable");
       let dir = "";
-      for (const part of resolveDataPaths(host.settings).root.split("/")) {
+      for (const part of baseDir.split("/").filter(Boolean)) {
         dir = dir ? dir + "/" + part : part;
         await adapter.mkdir?.(dir)?.catch?.(() => {});
       }
