@@ -561,3 +561,27 @@ test("路径门禁覆盖设置与解析结果的解构、默认值、别名和�
     'const {dataDir}=settings; resolveDataPaths({dataDir})',
   ]) assert.deepEqual(errors(ok),[],ok);
 });
+
+test("checkPlatformPathPrimitives blocks mixed explicit win32/posix and bare host path.* in platform-parameterized functions", () => {
+  const check = (code) => arch.checkPlatformPathPrimitives({ "infra/demo.js": code });
+  assert.equal(check('export function f(p, platform = process.platform) { return platform === "win32" ? path.win32.resolve(p) : path.resolve(p); }').length, 1);
+  assert.equal(check('export function f(p, platform = process.platform) { return platform === "win32" ? path.win32.resolve(p) : path["resolve"](p); }').length, 1);
+  assert.equal(check('export const f = ({ platform = "darwin", p }) => platform === "win32" ? path.win32.join(p, "a") : path.join(p, "a");').length, 1);
+  assert.equal(check('export function f(p, platform = "darwin") { const inner = () => path.dirname(p); return platform === "win32" ? path.win32.dirname(p) : inner(); }').length, 1);
+  assert.deepEqual(check('export function f(p, platform = process.platform) { return platform === "win32" ? path.win32.resolve(p) : path.posix.resolve(p); }'), []);
+  assert.deepEqual(check('export function f(p, platform = "darwin") { const helper = (x, platform = "linux") => path.join(x, "a"); return platform === "win32" ? path.win32.join(p, "b") : helper(p); }'), []);
+  assert.deepEqual(check('export function f(p, platform = "darwin") { return path.join(p, platform); }'), []);
+});
+
+test("checkTestHygiene catches POSIX absolute literal path.join() inside path normalizers while allowing safe forms", () => {
+  const check = (code) => arch.checkTestHygiene({ "sample.test.mjs": code });
+  assert.equal(check('normalizeProjectFolder(path.join("/Users/example/work", "demo"));').length, 1);
+  assert.equal(check('normalizeProjectFolder(path["join"]("/Users/a", "b"));').length, 1);
+  assert.equal(check('const root = "/Users/example/work";\nsidebarProjectKey({ cwd: path.join(root, "demo") });').length, 1);
+  assert.equal(check('const root = "/Users/example/work";\nconst dir = path.join(root, "demo");\nnormalizeProjectFolder(dir);').length, 1);
+  assert.deepEqual(check('let root = "/Users/a";\nroot = os.tmpdir();\nnormalizeProjectFolder(path.join(root, "b"));'), []);
+  assert.deepEqual(check('{ const root = "/Users/a"; }\n{ const root = os.tmpdir(); normalizeProjectFolder(path.join(root, "b")); }'), []);
+  assert.deepEqual(check('normalizeProjectFolder(path.posix.join("/Users/example/work", "demo"));'), []);
+  assert.deepEqual(check('const root = process.platform === "win32" ? "C:/work" : "/work";\nnormalizeProjectFolder(path.posix.join(root, "demo"));'), []);
+  assert.deepEqual(check('assert.equal(osUserDataDir({ platform: "darwin" }), path.join("/Users/a", "Library"));'), []);
+});

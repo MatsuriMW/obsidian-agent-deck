@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./infra/platform.js";
+import { posixCwd, renameWithRetrySync, rmWithRetrySync, stripWinPrefix } from "./infra/platform.js";
 import { loadNodeSqlite } from "./infra/sqlite.js";
 
 export const LOCAL_STATE_DB_VERSION = 1;
@@ -25,7 +25,7 @@ export function vaultStateKey(vaultPath = "", platform = process.platform) {
   if (!clean) return "default";
   const resolved = platform === "win32"
     ? path.win32.resolve(clean).toLowerCase()
-    : path.resolve(clean);
+    : path.posix.resolve(posixCwd(), clean);
   return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
 }
 

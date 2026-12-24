@@ -208,8 +208,9 @@ export function extractTopErrors(text, limit = 5) {
 
   for (const line of cleanedLines) {
     if (NODE_WRAPPER_RE.test(line)) continue;
+    if (/^(?:✗|✖|×)\s*failing tests:?$/i.test(line)) continue;
     if (
-      /^(?:✗|✖|×|not ok\b|AssertionError\b|SyntaxError\b|TypeError\b|ReferenceError\b|error\[E\d+\])/i.test(line)
+      /^(?:✗|✖|×|not ok\b|test at .+:\d+(?::\d+)?$|AssertionError\b|SyntaxError\b|TypeError\b|ReferenceError\b|error\[E\d+\])/i.test(line)
       || /\berror TS\d+:/i.test(line)
       || /\S+:\d+(?::\d+)?:\s*error:\s+/i.test(line)
     ) {
@@ -350,6 +351,27 @@ export function planVerification({
       || file === "src/main.js"
     ) {
       flags.contractGuardRequired = true;
+    }
+
+    if (file.startsWith("src/locales/") || file === "src/i18n.js") {
+      needsLint = true;
+      testSuites.add("test/i18n.test.mjs");
+      matchedSrcFiles.add(file);
+    }
+
+    if (file === "src/infra/platform.js") {
+      testSuites.add("test/windows-compat.test.mjs");
+      testSuites.add("test/platform-and-bridge.test.mjs");
+      testSuites.add("test/path-layer-properties.test.mjs");
+      testSuites.add("test/project-folders.test.mjs");
+      matchedSrcFiles.add(file);
+    }
+
+    if (file === "src/local-state-db.js") {
+      testSuites.add("test/local-state-db.test.mjs");
+      testSuites.add("test/windows-compat.test.mjs");
+      testSuites.add("test/path-layer-properties.test.mjs");
+      matchedSrcFiles.add(file);
     }
 
     if (file.startsWith("src/context-core/") || /^scripts\/memory-[^/]+\.mjs$/.test(file)) {
@@ -522,17 +544,18 @@ function commandAvailable(bin, probeArgs = ["--version"]) {
 }
 
 export function collectGitChanges(root, baseOverride, { worktreeOnly = false } = {}) {
+  const gitEnv = stripGitEnvVars(process.env);
   const branchRes = spawnSync(
     "git",
     ["-c", "core.quotepath=false", "rev-parse", "--abbrev-ref", "HEAD"],
-    { cwd: root, encoding: "utf8", windowsHide: true },
+    { cwd: root, env: gitEnv, encoding: "utf8", windowsHide: true },
   );
   const branch = branchRes.status === 0 ? String(branchRes.stdout || "").trim() || "unknown" : "unknown";
 
   const statusRes = spawnSync(
     "git",
     ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-uall"],
-    { cwd: root, encoding: "utf8", windowsHide: true },
+    { cwd: root, env: gitEnv, encoding: "utf8", windowsHide: true },
   );
   if (statusRes.status !== 0) {
     throw new Error(`git status failed: ${(statusRes.stderr || statusRes.stdout || "").trim()}`);
@@ -543,7 +566,7 @@ export function collectGitChanges(root, baseOverride, { worktreeOnly = false } =
     const diffRes = spawnSync(
       "git",
       ["-c", "core.quotepath=false", "diff", "--no-ext-diff", "--name-only", "HEAD"],
-      { cwd: root, encoding: "utf8", windowsHide: true },
+      { cwd: root, env: gitEnv, encoding: "utf8", windowsHide: true },
     );
     const diffFiles = diffRes.status === 0
       ? String(diffRes.stdout || "").split(/\r?\n/).map(normalizeRelPath).filter(Boolean)
@@ -559,7 +582,7 @@ export function collectGitChanges(root, baseOverride, { worktreeOnly = false } =
     const diffRes = spawnSync(
       "git",
       ["-c", "core.quotepath=false", "diff", "--no-ext-diff", "--name-only", `${base}...HEAD`],
-      { cwd: root, encoding: "utf8", windowsHide: true },
+      { cwd: root, env: gitEnv, encoding: "utf8", windowsHide: true },
     );
     if (diffRes.status === 0) {
       branchFiles = [...new Set(String(diffRes.stdout || "").split(/\r?\n/).map(normalizeRelPath).filter(Boolean))].sort();

@@ -11,6 +11,7 @@ import * as SP from "../src/host/session-paths.js";
 import * as PF from "../src/project-folders.js";
 import * as SG from "../src/session-groups.js";
 import { isDemoFile } from "../src/data-paths.js";
+import { vaultStateKey } from "../src/local-state-db.js";
 import { isPathContainedIn } from "../src/context-core/config.js";
 import { publishSharedMemory } from "../src/context-core/shared-memory.js";
 import { serializeMemoryFile } from "../src/memory-store.js";
@@ -250,6 +251,26 @@ test("Theorem P2: OS path canonicalization, representation homomorphism, and CE-
     assert.equal(P.normalizeProjectFolder(nPf), nPf);
     assert.equal(P.pathKey(nPf, "darwin"), kCanon, `normalizeProjectFolder key drift: ${v1} -> ${nPf}`);
   }
+
+  // Bidirectional cross-platform homomorphism: POSIX absolute paths on win32 stay POSIX without drive prefix.
+  const posixRoots = ["/Users/Alice", "/private/tmp", "/private/var/folders/ab/cd/T", "/home/dev"];
+  for (let i = 0; i < 200; i++) {
+    const root = pick(rng, posixRoots);
+    const depth = randInt(rng, 1, 3);
+    const segs = Array.from({ length: depth }, () => pick(rng, segWords));
+    const canon = `${root}/${segs.join("/")}`;
+    const variant = `/${canon.slice(1).replace(/\//g, () => (rng() < 0.25 ? "//" : "/"))}${rng() < 0.5 ? "/" : ""}`;
+    const kDarwin = P.pathKey(canon, "darwin");
+    const kWin = P.pathKey(variant, "win32");
+    assert.equal(kWin, kDarwin, `POSIX pathKey drifted under win32: ${variant} -> ${kWin} vs ${kDarwin}`);
+    assert.equal(/^[a-z]:/i.test(kWin), false, `POSIX pathKey gained drive prefix on win32: ${kWin}`);
+    if (root.startsWith("/private/tmp") || root.startsWith("/private/var/folders")) {
+      const canonKey = PF.canonicalSidebarProjectKey(`path:${variant}`);
+      assert.equal(P.isTempPath(canonKey.slice(5)), true, `temp tombstone lost isTempPath after canonicalization: ${canonKey}`);
+    }
+  }
+  assert.equal(P.resolveVaultRoot("/Users/a/vault/", "darwin"), "/Users/a/vault");
+  assert.equal(vaultStateKey("/Users/a/vault/", "darwin"), vaultStateKey("/Users/a/vault", "darwin"));
 });
 
 test("Theorem P3: sameFolder equivalence laws, CE-8 symlink leaf, and root projection hygiene (CE-10)", () => {
@@ -494,11 +515,17 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
     } else {
       sample = pick(rng, ["C:rel\\path", "\\\\server", "//./share", "\\\\?\\UNC\\Srv\\Share\\App"]);
     }
-    const isPosixOnly = /^\/[^/]/.test(sample);
-    if (!isPosixOnly || process.platform !== "win32") {
-      const dk = P.pathKey(sample, "darwin");
-      const mk = MP.pathKey(sample, "mobile");
-      assert.equal(mk, dk, `pathKey parity mismatch for ${sample}`);
+    const dk = P.pathKey(sample, "darwin");
+    const wk = P.pathKey(sample, "win32");
+    const mk = MP.pathKey(sample, "mobile");
+    if (!/^\/[^/]/.test(sample)) {
+      assert.equal(wk, dk, `win32 vs darwin pathKey parity mismatch for ${sample}`);
+      assert.equal(mk, dk, `mobile vs darwin pathKey parity mismatch for ${sample}`);
+    } else {
+      assert.equal(wk, dk, `POSIX win32 vs darwin pathKey parity mismatch for ${sample}`);
+      assert.equal(mk, wk, `POSIX mobile vs win32 pathKey parity mismatch for ${sample}`);
+    }
+    if (!/^\/[^/]/.test(sample) || process.platform !== "win32") {
       assert.equal(MPF.sidebarProjectKey({ cwd: sample }), PF.sidebarProjectKey({ cwd: sample }), `sidebarProjectKey parity for ${sample}`);
       assert.equal(
         MPF.canonicalSidebarProjectKey(`path:${sample}`),
@@ -511,8 +538,6 @@ test("Theorem P5: Desktop Node <-> Obsidian Mobile shim homomorphism (CE-6)", as
         MPF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
         PF.readSidebarProjectDetail(`path:${sample}`, { cwd: sample }, details)?.remark,
       );
-    } else {
-      assert.equal(MP.pathKey(sample, "mobile"), sample, `mobile POSIX pathKey mismatch for ${sample}`);
     }
 
     const child = sample.endsWith("/") || sample.endsWith("\\") ? `${sample}sub` : `${sample}/sub`;
