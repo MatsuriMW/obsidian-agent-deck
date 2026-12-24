@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.27.10
+
+- **补齐静态门禁运算符守卫、`color-mix()` `@supports` 回退与轮次数字居中微调（#53）**。
+  - `scripts/lint-arch.mjs` 的 `checkTestHygiene()` 在 `AssignmentExpression` 分支补齐 `node.operator === "="` 守卫，消除复合赋值（如 `+=`）误覆写污染追踪状态的问题，并补充正反回归用例。
+  - `.ad-mobile-banner` 与 `.ad-update-banner` 通过 `@supports (background: color-mix(in srgb, currentColor 50%, transparent))` 恢复 `background: var(--ad-surface)` 回退；`esbuild` 扁平展开为独立规则块，无重复属性，兼容 iOS 15.x–16.1 等旧引擎。
+  - `.ad-round-badge__num` 改为 `inline-flex` 居中并加 `height: 1em`，对齐移除 `text-box-trim`/`text-box-edge` 后的视觉垂直居中效果。
+
 ## 1.27.9
 
 - **修复 Obsidian 社区审查 Failed 项及可操作告警（#52）**。
