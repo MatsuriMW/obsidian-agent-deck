@@ -338,7 +338,7 @@ export function conclusionKind(ask = "", said = "") {
 }
 
 // 把一处回复按句切分，保留标点贴在句尾。
-export const sentences = (text) => String(text || "").split(/(?<=[。！？；!?;])/).map((s) => s.trim()).filter(Boolean);
+export const sentences = (text) => (String(text || "").match(/[^。！？；!?;]*[。！？；!?;]|[^。！？；!?;]+/g) || []).map((s) => s.trim()).filter(Boolean);
 
 // 结论取「最后的落点」而不是开头：显式结论段 → 短回复原样 → 从结尾往前找第一句不像收尾客套的话。
 export function conclusionSentence(raw, max = 90) {

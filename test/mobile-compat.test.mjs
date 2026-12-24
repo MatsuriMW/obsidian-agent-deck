@@ -124,6 +124,7 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
     editorInfoField: {},
     setIcon() {},
     requestUrl: async () => { throw new Error("stub"); },
+    getLanguage: () => "zh",
   };
   const cmStub = {
     Decoration: { widget: (s) => s, line: (s) => s, mark: (s) => s, replace: (s) => s },
@@ -208,7 +209,6 @@ test("bundled main.js boots cleanly in a zero-Node Obsidian Mobile environment",
   globalThis.window = {
     setInterval,
     clearInterval,
-    localStorage: { getItem: () => "zh" },
     open: () => ({}),
   };
   globalThis.document = {

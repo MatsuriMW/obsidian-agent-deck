@@ -39,7 +39,7 @@ import { journalSortExtension, renderJournalSortControls } from "./ui/editor/jou
 import { MEMORY_GRAPH_TYPE, MemoryGraphView } from "./ui/memory/memory-graph-view.js";
 import { applyHarnessDetection, HARNESS_DETECTION_VERSION } from "./harness-detect.js";
 import { registerTaskAgentSuggest } from "./ui/editor/mention-suggest.js";
-import { t, preloadActiveLocale } from "./i18n.js";
+import { t, preloadActiveLocale, setHostLanguageDetector } from "./i18n.js";
 import { UPDATE_CHECK_POLL_MS } from "./core/update-check.js";
 import { registerTaskStatusMenu } from "./ui/keyword/task-status.js";
 import { ManagedTimers, CircuitBreaker, safeRun } from "./core/runtime-guard.js";
@@ -51,6 +51,8 @@ import { hygieneProjectRegistry } from "./project-folders.js";
 import { ScanWorkerClient } from "./scan-worker-client.js";
 import { createKernelContext, bindContextFacade } from "./kernel/context.js";
 import { registerPluginMenus, registerPluginCommands, registerPluginProtocol } from "./plugin-commands.js";
+
+setHostLanguageDetector(() => obsidianNs.getLanguage?.() || obsidianNs.moment?.locale?.() || "");
 
 export default class AgentDeckPlugin extends Plugin {
   async onload() {

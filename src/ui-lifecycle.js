@@ -334,7 +334,7 @@ export function checkAttention(plugin) {
 }
 
 export function notice(plugin, msg, ms) {
-  try { new Notice(msg, ms); } catch { console.log("[agent-deck]", msg); }
+  try { new Notice(msg, ms); } catch { console.warn("[agent-deck]", msg); }
 }
 
 export async function confirmApiCall(plugin, { fallback = false } = {}) {

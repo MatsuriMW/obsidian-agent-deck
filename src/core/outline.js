@@ -3,8 +3,7 @@
 
 export const LIST_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+([^\r]*)\r?$/;
 export const TASK_KWS = "TODOFORAI|TODO4AI|TODO2AI|TODOTOAI|TODO|DOING|LATER|NOW|PAUSED|TOREVIEW|HITLIMIT|NEEDOK|QUEUED|ERRORED|DELEGATED|WAITING|WAIT|SUSPENDED|IN-PROGRESS|DONE|CANCELED|CANCELLED|FAILED";
-const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
-// 与 WIKILINK_RE 相同，但包含 `![[...]]` 嵌入引用；上下文解析用，统计/归档仍按 WIKILINK_RE 排除镜像。
+// EMBED_WIKILINK_RE 含 `![[...]]` 嵌入引用；普通链接通过跳过 `!` 前缀排除镜像（避开 iOS < 16.4 lookbehind）。
 const EMBED_WIKILINK_RE = /!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g;
 const MIRROR_LINE_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[^\\]]\\]\\s+)?(?:(?:${TASK_KWS})\\s+)?(!?\\[\\[([^\\]|#]+)#\\^([A-Za-z0-9-]+)(?:\\|([^\\]]+))?\\]\\])\\s*$`, "i");
 
@@ -399,14 +398,14 @@ export function ancestorLines(lines, at, fenced = fencedLines(lines)) {
 export function extractWikilinkRefs(lines = [], { embeds = false } = {}) {
   const refs = [];
   const seen = new Set();
-  const re = embeds ? EMBED_WIKILINK_RE : WIKILINK_RE;
   // 多行块文本按行展开；代码块内的示例链接不算上下文引用。
   const flat = lines.flatMap((line) => String(line ?? "").split(/\r?\n/));
   const fenced = fencedLines(flat);
   for (let i = 0; i < flat.length; i++) {
     if (fenced.has(i)) continue;
     const line = flat[i].replace(/`[^`]*`/g, "");
-    for (const m of line.matchAll(re)) {
+    for (const m of line.matchAll(EMBED_WIKILINK_RE)) {
+      if (!embeds && m[0].startsWith("!")) continue;
       const target = String(m[1] || "").trim();
       if (!target) continue;
       const subpath = String(m[2] || "").trim();

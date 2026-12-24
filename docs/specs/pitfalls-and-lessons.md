@@ -2,8 +2,8 @@
 
 > 定位：仅保留无法由静态 Lint 拦截的跨模块运行时、SQLite、并发与 UI 光学对齐坑（版本常量以 [`architecture-and-boundaries.md`](architecture-and-boundaries.md) 为准）。
 > **已固化为永久静态门禁的规则**（由 [`eslint.config.mjs`](../../eslint.config.mjs)、[`scripts/lint-arch.mjs`](../../scripts/lint-arch.mjs)、[`scripts/lint-design.mjs`](../../scripts/lint-design.mjs) 与 [`.swiftlint.yml`](../../.swiftlint.yml) 自动拦截，证明见 [`lint-formal-proofs.md`](lint-formal-proofs.md) 与 [`path-layer-formal-proofs.md`](path-layer-formal-proofs.md)）：
-> - 宿主与安全：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`。
-> - 路径与边界：`details[key]`/`(sp.details || {})[key]`/`??` 直读（放行数字下标）、`normalizeProjectFolder|Root|FsPath` `===` 直比（含 `context-core`）、0 循环依赖、`UI_SUBLAYER_ALLOW`、`CSS_VIEW_SURFACES` 1:1 双射、去 AI 味视觉规则、驱动/适配器隔离、UI 手写内部标记、文档上限、幽灵路径及 Wiki 双语链接。
+> - 宿主与安全：跨 realm `instanceof`、裸剪贴板/外链/Electron/DOM 注入、`.obsidian` 硬编码、子进程 `windowsHide: true`、测试禁 `node:vm`、禁正则 lookbehind（`checkNoRegexLookbehind`，保 iOS < 16.4）、禁 `localStorage`/`sessionStorage`（语言走 `getLanguage()`）、禁 `console.log/info`、禁空 `catch` 与不规则空白。
+> - 路径与边界：`details[key]`/`(sp.details || {})[key]`/`??` 直读（放行数字下标）、`normalizeProjectFolder|Root|FsPath` `===` 直比（含 `context-core`）、0 循环依赖、`UI_SUBLAYER_ALLOW`、`CSS_VIEW_SURFACES` 1:1 双射、去 AI 味与 CSS 兼容规则（禁 `text-box-trim`/`text-box-edge`、同块重复属性）、驱动/适配器隔离、UI 手写内部标记、文档上限、幽灵路径及 Wiki 双语链接。
 
 - **EditorSuggest 抢占顺序**：Obsidian 按注册顺序命中即返回，加载时须将窄范围 `@` 补全重排到内部 `suggests` 前列，卸载时按对象移除（升级 Obsidian 须复测未公开 `suggests`）。
 - **第三方让渡看实际渲染**：螺旋日程开启开关不等于显示当前条目；须以 `lineStatus` 返回同一会话且含 token 为准，不活跃会话须从备用元数据合成输入+输出 token。
@@ -23,6 +23,6 @@
 - **工作台副驾与多波次协同**：`ProjectWorkbenchModal` 调 `runJournalModel` 须传 `{ polish: false }`、切供应商清空 `autoLogModel`、超时 `>= 120s`；回填 `job.blockId` 同步写回 `wave.workers[i].blockId`，同块重派用 `isQuotaOrProviderErrorText` 识别假 `exit 0` 配额文本，`JournalSync.keywords()` 按活跃/非归档/最新时间选主 `🔗`。
 - **UI 响应、并发重载与 CSS/CM6 陷阱**：
   - iCloud 库 `saveSettings()` 耗时较长，纯内存切换先 `refreshUI()` 再落盘；供伴生插件读取的桥接方法与 `liveSessions()` 须判空 `this._unloaded || !this.settings` 与 `this.usage?.liveSessions`。
-  - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-round-badge__num` 需 `text-box-trim: trim-both; text-box-edge: cap alphabetic;` 光学居中；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果；`src/menubar.swift` 为 `src/menubar/*.swift` 合成产物，改动必须落入分片源文件。
+  - CM6 扩展引入 `t as tr` 时，事务参数统一命名 `tx` 防遮蔽；`<button>` 省略号用 `display: inline-block`（非 `flex`）；`.ad-settings .ad-btn` 显式声明底色盖过 Obsidian `button:not(.clickable-icon)`；`openExternalAsync(url)` 须异步等待 scheme 唤起结果；`src/menubar.swift` 为 `src/menubar/*.swift` 合成产物，改动必须落入分片源文件。
   - **共享 CSS Token 容器与 `ui-shared` 边界**：`base/pills.css` / `base/inline-note.css` 顶层只声明 `--*` 变量的容器选择器（如 `.ad-review`、`.ad-memory-board`）由 `ignoreTopLevelTokenScopes` 排除出共享类，避免视图根类泄漏；`src/ui/` 根目录 4 个 `ui-shared` 文件必须保持对 13 个界面子目录零反向导入。
 - **启动顺序与跨层导入红线**：`onload()` 恢复 `this.jobs` 前防空 `jobs` 覆盖写盘；`applySharedJournalPolicy` 对 `settingTab`/`activeTab` 判空；`constants.js` 禁反向导入 `journal-policy.js`（防 L1→L3 循环依赖）；共用 `loadNodeSqlite`、`inCode` 与 `agent-watchers.js`。

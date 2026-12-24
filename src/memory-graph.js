@@ -246,9 +246,11 @@ export function buildConceptAliasMap(files = [], opts = {}) {
 function findSpanInText(lowerText, item) {
   if (item.isAscii) {
     const esc = item.low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i");
+    const re = new RegExp(`(?:^|[^a-z0-9])(${esc})(?![a-z0-9])`, "i");
     const m = re.exec(lowerText);
-    return m ? [m.index, m.index + m[0].length] : null;
+    if (!m) return null;
+    const start = m.index + (m[0].length - m[1].length);
+    return [start, start + m[1].length];
   }
   const idx = lowerText.indexOf(item.low);
   return idx >= 0 ? [idx, idx + item.low.length] : null;

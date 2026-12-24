@@ -397,7 +397,14 @@ function normalizeQuoteText(text, { compact = false } = {}) {
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*~]|__(?=\S)|(?<=\S)__|(?<![a-z0-9])_|_(?![a-z0-9])/gi, "")
+    .replace(/[`*~]|_+/g, (m, offset, str) => (
+      m === "_"
+      && offset > 0
+      && /[a-z0-9]/i.test(str[offset - 1])
+      && /[a-z0-9]/i.test(str[offset + 1] || "")
+        ? "_"
+        : ""
+    ))
     .replace(/[“”「」『』]/g, '"')
     .replace(/[‘’]/g, "'")
     .replace(/[，,]/g, ",")

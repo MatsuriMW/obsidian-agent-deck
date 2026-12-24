@@ -447,7 +447,7 @@ export class JournalSync {
       .catch((e) => {
         this._lastPolishErr = String(e?.message || e || "").trim();
         this._lastPolishErrAt = Date.now();
-        console.info("[agent-deck] 轮次结论润色失败，回退本地规则：", this._lastPolishErr);
+        console.debug("[agent-deck] 轮次结论润色失败，回退本地规则：", this._lastPolishErr);
       })
       .finally(() => { this._polishing.delete(roundObj); this._refining.delete(key); this.run({ force: true }).catch(() => {}); });
   }
@@ -469,7 +469,7 @@ export class JournalSync {
       bucket[sid] = { through, text };
       await this.p.saveSettings();
       await this.run({ force: true });
-    } catch (e) { console.info("[agent-deck] 累积总结暂未生成，原记录保留：", e.message || e); }
+    } catch (e) { console.debug("[agent-deck] 累积总结暂未生成，原记录保留：", e.message || e); }
     finally { this._merging.delete(key); }
   }
 
@@ -514,7 +514,7 @@ export class JournalSync {
         if (completed.length && this.p.delegator) {
           const pWrite = this.p.delegator.writeResult(background, { rounds: completed });
           if (this._pendingBgWrites) this._pendingBgWrites.push(pWrite);
-          pWrite.catch(error => console.info("[agent-deck] background result pending", error.message));
+          pWrite.catch(error => console.debug("[agent-deck] background result pending", error.message));
         }
         continue;
       }

@@ -417,7 +417,7 @@ export async function loadUsageCache(usage, file, legacyDays) {
     });
     const data = JSON.parse((await gunzipAsync(raw)).toString("utf8"));
     return hydrateUsageFromParsed(usage, data, legacyDays);
-  } catch (_) {
+  } catch {
     usage.files = new Map();
     usage.delegatedOwners = new Map();
     usage.lastScan = 0;

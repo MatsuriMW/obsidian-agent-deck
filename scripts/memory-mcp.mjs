@@ -1057,7 +1057,7 @@ var STOP_CJK = /* @__PURE__ */ new Set([
   "\u6240\u6709",
   "\u5168\u90E8"
 ]);
-var HYBRID_TERM_RE = /(?<![a-z0-9])[a-z]\s*[\u4e00-\u9fff]/gi;
+var HYBRID_TERM_RE = /[a-z]\s*[\u4e00-\u9fff]/gi;
 var TOKEN_RE = /[a-z0-9_-]{2,}|[\u4e00-\u9fff]+/g;
 function rawTerms(value) {
   const s = String(value || "");
@@ -1070,8 +1070,9 @@ function rawTerms(value) {
       out.add(w);
     }
   }
-  for (const m of s.match(HYBRID_TERM_RE) || []) {
-    out.add(m.replace(/\s+/g, "").toLowerCase());
+  for (const m of s.matchAll(HYBRID_TERM_RE)) {
+    if (m.index > 0 && /[a-z0-9]/i.test(s[m.index - 1])) continue;
+    out.add(m[0].replace(/\s+/g, "").toLowerCase());
   }
   return out;
 }
@@ -1308,7 +1309,7 @@ function matchAliasTrigger(lowerQuery, item) {
   if (!item?.low) return false;
   if (item.isAscii) {
     const esc = item.low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
+    return new RegExp(`(?:^|[^a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
   }
   return lowerQuery.includes(item.low);
 }
@@ -1880,7 +1881,7 @@ function parseFootnotes(bodyLines = []) {
   return out;
 }
 function normalizeQuoteText(text, { compact = false } = {}) {
-  const s = String(text || "").normalize("NFKC").replace(/<!--[\s\S]*?-->/g, " ").replace(/%%[\s\S]*?%%/g, " ").replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, " ").replace(/\s+\^[A-Za-z0-9-]+(?=\r?\n|$)/g, "").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*~]|__(?=\S)|(?<=\S)__|(?<![a-z0-9])_|_(?![a-z0-9])/gi, "").replace(/[“”「」『』]/g, '"').replace(/[‘’]/g, "'").replace(/[，,]/g, ",").replace(/[。．.]/g, ".").replace(/[：:]/g, ":").replace(/[；;]/g, ";").replace(/[！!]/g, "!").replace(/[？?]/g, "?").replace(/[（(]/g, "(").replace(/[）)]/g, ")").replace(/^[….\s"'`]+|[….\s"'`]+$/g, "").toLowerCase();
+  const s = String(text || "").normalize("NFKC").replace(/<!--[\s\S]*?-->/g, " ").replace(/%%[\s\S]*?%%/g, " ").replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, " ").replace(/\s+\^[A-Za-z0-9-]+(?=\r?\n|$)/g, "").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*~]|_+/g, (m, offset, str) => m === "_" && offset > 0 && /[a-z0-9]/i.test(str[offset - 1]) && /[a-z0-9]/i.test(str[offset + 1] || "") ? "_" : "").replace(/[“”「」『』]/g, '"').replace(/[‘’]/g, "'").replace(/[，,]/g, ",").replace(/[。．.]/g, ".").replace(/[：:]/g, ":").replace(/[；;]/g, ";").replace(/[！!]/g, "!").replace(/[？?]/g, "?").replace(/[（(]/g, "(").replace(/[）)]/g, ")").replace(/^[….\s"'`]+|[….\s"'`]+$/g, "").toLowerCase();
   if (compact) return s.replace(/[\s\p{P}\p{S}]+/gu, "");
   return s.replace(/\s+/g, " ").trim();
 }
@@ -2694,7 +2695,7 @@ function termMatches(query, raw) {
   if (!term) return false;
   if (!/^[a-z0-9 _.-]+$/.test(term)) return query.includes(term);
   const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`).test(query);
+  return new RegExp(`(?:^|[^a-z0-9])${esc}(?![a-z0-9])`).test(query);
 }
 function matchGlossary(glossary, query = "") {
   const lower = String(query || "").trim().toLowerCase();
@@ -4018,7 +4019,7 @@ function searchMemories(entries, query, k = 5, { kind = "", project = "", domain
     const conceptMatch = entryConceptLabels.find((c) => {
       if (hasTaskTokens && (normProject(c) === wantProj || scopeTerms?.has(c.toLowerCase()))) return false;
       const lc = c.toLowerCase();
-      return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc) ? new RegExp(`(?<![a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery) : lowQuery.includes(lc));
+      return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc) ? new RegExp(`(?:^|[^a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery) : lowQuery.includes(lc));
     });
     if (conceptMatch) graphHits.set(entry.id, { hop: 1, explicitRef: true, bonus: 3, via: conceptMatch });
   }
@@ -4375,7 +4376,7 @@ function formatRead(entry, { verification = "" } = {}) {
   const rows = [
     `\u8BB0\u5FC6\uFF1A${entry.text}`,
     `\u6587\u4EF6\uFF1A${entry.path}`,
-    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}\u3000\u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09\u3000\u53EF\u4FE1\u5EA6\uFF1A${tLevel}\u3000\u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.eventDate ? `\u3000\u53D1\u751F\u65E5\u671F\uFF1A${entry.eventDate}` : ""}${entry.project ? `\u3000\u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "\u3000\u5DF2\u9A8C\u8BC1" : tLevel === "machine-confirmed" ? "\u3000\u673A\u5668\u6838\u9A8C" : ""}${entry.alwaysInject ? "\u3000\u5E38\u9A7B\u753B\u50CF" : ""}`
+    `\u7C7B\u578B\uFF1A${entry.type || entry.kind}  \u72B6\u6001\uFF1A${entry.state}\uFF08${entry.status || STATE_TO_STATUS[entry.state] || "active"}\uFF09  \u53EF\u4FE1\u5EA6\uFF1A${tLevel}  \u65E5\u671F\uFF1A${entry.date || "\u65E0"}${entry.eventDate ? `  \u53D1\u751F\u65E5\u671F\uFF1A${entry.eventDate}` : ""}${entry.project ? `  \u9879\u76EE\uFF1A${entry.project}` : ""}${entry.verified ? "  \u5DF2\u9A8C\u8BC1" : tLevel === "machine-confirmed" ? "  \u673A\u5668\u6838\u9A8C" : ""}${entry.alwaysInject ? "  \u5E38\u9A7B\u753B\u50CF" : ""}`
   ];
   if (entry.description) rows.push(`\u63CF\u8FF0\uFF1A${entry.description}`);
   if (entry.tags?.length) rows.push(`\u6807\u7B7E\uFF1A${entry.tags.join("\u3001")}`);

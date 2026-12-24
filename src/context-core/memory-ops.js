@@ -296,7 +296,7 @@ export function searchMemories(entries, query, k = 5, { kind = "", project = "",
       if (hasTaskTokens && (normProject(c) === wantProj || scopeTerms?.has(c.toLowerCase()))) return false;
       const lc = c.toLowerCase();
       return lc.length >= 2 && (/^[a-z0-9_.-]+$/.test(lc)
-        ? new RegExp(`(?<![a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery)
+        ? new RegExp(`(?:^|[^a-z0-9])${lc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(lowQuery)
         : lowQuery.includes(lc));
     });
     if (conceptMatch) graphHits.set(entry.id, { hop: 1, explicitRef: true, bonus: 3.0, via: conceptMatch });
@@ -673,7 +673,7 @@ export function formatRead(entry, { verification = "" } = {}) {
   const rows = [
     `记忆：${entry.text}`,
     `文件：${entry.path}`,
-    `类型：${entry.type || entry.kind}　状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）　可信度：${tLevel}　日期：${entry.date || "无"}${entry.eventDate ? `　发生日期：${entry.eventDate}` : ""}${entry.project ? `　项目：${entry.project}` : ""}${entry.verified ? "　已验证" : tLevel === "machine-confirmed" ? "　机器核验" : ""}${entry.alwaysInject ? "　常驻画像" : ""}`,
+    `类型：${entry.type || entry.kind}  状态：${entry.state}（${entry.status || STATE_TO_STATUS[entry.state] || "active"}）  可信度：${tLevel}  日期：${entry.date || "无"}${entry.eventDate ? `  发生日期：${entry.eventDate}` : ""}${entry.project ? `  项目：${entry.project}` : ""}${entry.verified ? "  已验证" : tLevel === "machine-confirmed" ? "  机器核验" : ""}${entry.alwaysInject ? "  常驻画像" : ""}`,
   ];
   if (entry.description) rows.push(`描述：${entry.description}`);
   if (entry.tags?.length) rows.push(`标签：${entry.tags.join("、")}`);

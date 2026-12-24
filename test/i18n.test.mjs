@@ -90,6 +90,7 @@ const {
   t,
   currentLanguage,
   setLanguage,
+  setHostLanguageDetector,
   registerCustomLocales,
   listCustomLocales,
   exportLocaleTemplate,
@@ -135,10 +136,26 @@ try {
   assert.equal(currentLanguage(), 'zh');
   assert.equal(t('界面语言'), '界面语言');
 
+  // Host language detector (wired to Obsidian getLanguage() in src/main.js)
+  setLanguage('auto');
+  setHostLanguageDetector(() => 'en');
+  assert.equal(currentLanguage(), 'en');
+  setHostLanguageDetector(() => 'zh-TW');
+  assert.equal(currentLanguage(), 'zh-TW');
+  setHostLanguageDetector(() => 'zh-cn');
+  assert.equal(currentLanguage(), 'zh');
+  setHostLanguageDetector(() => 'ja');
+  assert.equal(currentLanguage(), 'ja');
+  setHostLanguageDetector(() => '');
+  assert.equal(currentLanguage(), typeof window !== 'undefined' && window.navigator?.language ? (window.navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en') : 'zh');
+  setHostLanguageDetector(null);
+  assert.equal(currentLanguage(), 'zh');
+
   const tpl = JSON.parse(exportLocaleTemplate());
   assert.ok(tpl._meta?.name, 'exported template carries _meta');
   assert.equal(tpl['界面语言'], 'UI language', 'exported template includes full key set');
 } finally {
+  setHostLanguageDetector(null);
   registerCustomLocales([]);
   setLanguage('auto');
   if (prevLang !== undefined) process.env.AGENT_DECK_LANG = prevLang;

@@ -585,3 +585,66 @@ test("checkTestHygiene catches POSIX absolute literal path.join() inside path no
   assert.deepEqual(check('const root = process.platform === "win32" ? "C:/work" : "/work";\nnormalizeProjectFolder(path.posix.join(root, "demo"));'), []);
   assert.deepEqual(check('assert.equal(osUserDataDir({ platform: "darwin" }), path.join("/Users/a", "Library"));'), []);
 });
+
+test("Obsidian review Shift-Left: checkNoRegexLookbehind and CSS lint rules", () => {
+  const checkRe = (code) => arch.checkNoRegexLookbehind({ "sample.js": code });
+  assert.equal(checkRe('export const r = /(?<=a)b/;').length, 1);
+  assert.equal(checkRe('export const r = /(?<!a)b/;').length, 1);
+  assert.equal(checkRe('export const r = new RegExp("(?<=a)b");').length, 1);
+  assert.equal(checkRe('export const r = (x) => new RegExp(`(?<!a)${x}`);').length, 1);
+  assert.deepEqual(checkRe('export const r = /(?=a)(?!b)(?<name>c)/;'), []);
+  assert.deepEqual(checkRe('export const r = /\\(\\?<=a\\)/;'), []);
+  assert.deepEqual(checkRe('export const r = /[(?<=]/;'), []);
+
+  const badCss = [
+    ".ad-a {",
+    "  text-box-trim: trim-both;",
+    "  text-box-edge: cap alphabetic;",
+    "  background: var(--ad-surface);",
+    "  background: color-mix(in srgb, var(--ad-accent) 10%, var(--ad-surface));",
+    "}",
+  ].join("\n");
+  const badErrs = design.checkCssDesignRules({ "views/review.css": badCss }, design.AGENT_DECK_DESIGN_CONFIG);
+  assert.equal(badErrs.filter((e) => e.includes("[no-unsupported-css-feature]")).length, 2, badErrs.join("; "));
+  assert.equal(badErrs.filter((e) => e.includes("[no-duplicate-property]")).length, 1, badErrs.join("; "));
+
+  const goodCss = [
+    ".ad-a {",
+    "  color: var(--ad-ink);",
+    "  & .ad-b { color: var(--ad-muted); }",
+    "  @media (min-width: 600px) { color: var(--ad-accent); }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(design.checkCssDesignRules({ "views/review.css": goodCss }, design.AGENT_DECK_DESIGN_CONFIG), []);
+});
+
+test("lookbehind-free regex replacements preserve edge-case behavior", async () => {
+  const { sentences } = await import("../src/journal-text.js");
+  const { matchVerbatimQuote } = await import("../src/memory-store.js");
+  const { extractWikilinkRefs } = await import("../src/core/outline.js");
+  const { stripSessionPathTokens } = await import("../src/core/session-title-core.js");
+  const { rawTerms } = await import("../src/core/memory-query-core.js");
+
+  assert.deepEqual(sentences("好！？下一句"), ["好！", "？", "下一句"]);
+  assert.equal(matchVerbatimQuote("foo_bar", "see foo_bar here"), true);
+  assert.equal(matchVerbatimQuote("_foo_bar_", "see foo_bar here"), true);
+  assert.equal(matchVerbatimQuote("__bold__", "see bold here"), true);
+  assert.equal(matchVerbatimQuote("a __ b", "see a b here"), true);
+  assert.equal(matchVerbatimQuote("a*_b", "see ab here"), true);
+
+  assert.deepEqual(
+    extractWikilinkRefs(["[[a]] ![[b]] !![[c]]"]).map((r) => r.target),
+    ["a"],
+  );
+  assert.deepEqual(
+    extractWikilinkRefs(["[[a]] ![[b]] !![[c]]"], { embeds: true }).map((r) => r.target),
+    ["a", "b", "c"],
+  );
+
+  assert.equal(stripSessionPathTokens("fooC:/tmp/bar"), "fooC:/tmp/bar");
+  assert.equal(stripSessionPathTokens("foo C:/tmp/bar").trim(), "foo");
+  assert.equal(stripSessionPathTokens("@C:\\foo ok").trim(), "ok");
+  assert.equal(rawTerms("A股B站").has("a股"), true);
+  assert.equal(rawTerms("A股B站").has("b站"), true);
+  assert.equal(rawTerms("fooA股").has("a股"), false);
+});

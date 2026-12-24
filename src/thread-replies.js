@@ -227,7 +227,7 @@ export function lastQuestionLine(text = "", { window = 12 } = {}) {
   // 只盯最后三行会整段漏掉（真机踩过）。取窗口里**最后一个问句**，收尾的陈述句不影响。
   for (const line of lines.slice(-window).reverse()) {
     // 按句切：问题常常夹在一句解释中间（"用 npm 还是 pnpm？请告诉我，我先停在这"）。
-    const sentences = clean(stripNonProseQuestions(line)).split(/(?<=[。！？!?])/).map((x) => x.trim()).filter(Boolean);
+    const sentences = (clean(stripNonProseQuestions(line)).match(/[^。！？!?]*[。！？!?]|[^。！？!?]+/g) || []).map((x) => x.trim()).filter(Boolean);
     for (const sentence of sentences.reverse()) {
       // 下限 4：中文短问句（"你选哪个？""要不要跑？"）也得算，太长的不当提问。
       if (sentence.length < 4 || sentence.length > 280) continue;

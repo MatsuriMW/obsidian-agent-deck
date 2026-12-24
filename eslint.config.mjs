@@ -9,6 +9,10 @@ const COMMON_RESTRICTED_SYNTAX = [
     selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
     message: "Avoid raw insertAdjacentHTML(); use Obsidian DOM helpers instead.",
   },
+  {
+    selector: "MemberExpression:matches([property.name=/^(localStorage|sessionStorage)$/],[property.value=/^(localStorage|sessionStorage)$/])",
+    message: "Do not use localStorage/sessionStorage; use Obsidian plugin data APIs or getLanguage() for UI locale.",
+  },
 ];
 
 const HOST_ADAPTER_SYNTAX_GUARDS = [
@@ -149,8 +153,6 @@ const PLUGIN_RUNTIME_GLOBALS = {
   window: "readonly",
   document: "readonly",
   navigator: "readonly",
-  localStorage: "readonly",
-  sessionStorage: "readonly",
   HTMLElement: "readonly",
   SVGElement: "readonly",
   Element: "readonly",
@@ -225,10 +227,11 @@ export default [
       "no-var": "error",
       "prefer-const": ["error", { destructuring: "all" }],
       "eqeqeq": ["error", "always", { null: "ignore" }],
-      "no-empty": ["error", { allowEmptyCatch: true }],
+      "no-console": ["error", { allow: ["warn", "error", "debug"] }],
+      "no-empty": "error",
       "no-useless-assignment": "off",
       "no-useless-escape": "error",
-      "no-irregular-whitespace": ["error", { skipTemplates: true, skipStrings: true }],
+      "no-irregular-whitespace": "error",
       "no-restricted-imports": ["error", {
         paths: [
           { name: "vm", message: "Do not use vm in runtime modules." },

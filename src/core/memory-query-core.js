@@ -26,7 +26,7 @@ export const STOP_CJK = new Set([
   "这些", "那些", "同时", "另外", "其余", "其他", "所有", "全部",
 ]);
 
-const HYBRID_TERM_RE = /(?<![a-z0-9])[a-z]\s*[\u4e00-\u9fff]/gi;
+const HYBRID_TERM_RE = /[a-z]\s*[\u4e00-\u9fff]/gi;
 const TOKEN_RE = /[a-z0-9_-]{2,}|[\u4e00-\u9fff]+/g;
 
 // 提取原始词元：中文按二元组，拉丁词按 >=2 字符，另保留「单字母+中文」（如 A股 / B站 / C端）。
@@ -41,8 +41,9 @@ export function rawTerms(value) {
       out.add(w);
     }
   }
-  for (const m of s.match(HYBRID_TERM_RE) || []) {
-    out.add(m.replace(/\s+/g, "").toLowerCase());
+  for (const m of s.matchAll(HYBRID_TERM_RE)) {
+    if (m.index > 0 && /[a-z0-9]/i.test(s[m.index - 1])) continue;
+    out.add(m[0].replace(/\s+/g, "").toLowerCase());
   }
   return out;
 }
@@ -306,7 +307,7 @@ function matchAliasTrigger(lowerQuery, item) {
   if (!item?.low) return false;
   if (item.isAscii) {
     const esc = item.low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
+    return new RegExp(`(?:^|[^a-z0-9])${esc}(?![a-z0-9])`, "i").test(lowerQuery);
   }
   return lowerQuery.includes(item.low);
 }

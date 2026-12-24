@@ -14,7 +14,7 @@ export const PROFILE_DYNAMIC_CAVEAT = "近期活跃上下文（近 14 天沉淀�
 
 export function extractDreamJson(answer) {
   const stripped = String(answer || "").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
-  try { return JSON.parse(stripped); } catch {}
+  try { return JSON.parse(stripped); } catch { /* fall through to brace extraction */ }
   const start = stripped.indexOf("{"), end = stripped.lastIndexOf("}");
   if (start >= 0 && end > start) return JSON.parse(stripped.slice(start, end + 1));
   throw new Error(t("Dreaming 返回的记忆格式不正确"));
