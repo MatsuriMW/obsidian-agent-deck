@@ -107,7 +107,7 @@
       "owners": ["src/data-directory.js", "src/data-paths.js"],
       "cliEntry": null,
       "invariants": ["搬迁前持久化 dataMigration 检查点", "半迁移状态绝不丢失检查点", "迁移期间抑制 Dream 监听"],
-      "testSuites": ["test/data-directory.test.mjs", "test/lint-properties-and-proofs.test.mjs"],
+      "testSuites": ["test/data-directory.test.mjs", "test/shared-memory-publish.test.mjs", "test/lint-properties-and-proofs.test.mjs"],
       "evalCoverage": false,
       "formalModel": "formal/tla/DataDirectoryMigration.tla",
       "hostRuntimeVerify": "Node + BFS model check"

@@ -166,7 +166,7 @@ export function resolveVaultRoot(raw, platform = process.platform) {
   if (!root || /^[a-z]:(?![\\/])/i.test(root)) return "";
   const uncCheck = root.replace(/\\/g, "/");
   if (uncCheck.startsWith("//") && !VALID_UNC_POSIX_RE.test(uncCheck)) return "";
-  return platform === "win32" ? path.win32.resolve(root) : path.resolve(root);
+  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(normPath(process.cwd()), root);
 }
 
 /**
@@ -486,7 +486,7 @@ export function pathKey(p, platform = process.platform) {
       ? path.win32.resolve(clean)
       : winLike
         ? path.win32.normalize(clean)
-        : path.resolve(clean);
+        : path.posix.resolve(normPath(process.cwd()), clean);
   let s = normPath(resolved);
   if (/^[a-z]:\/+$/i.test(s)) s = s.slice(0, 3);
   else if (s !== "/") s = s.replace(/\/+$/, "");
@@ -556,9 +556,14 @@ export function uniqResolved(dirs, platform = process.platform) {
   for (const dir of dirs || []) {
     const trimmed = String(dir || "").trim();
     if (!trimmed) continue;
-    const resolved = platform === "win32" && process.platform !== "win32" && /^(?:[a-z]:[\\/]|\\\\)/i.test(trimmed)
+    const isWinStyle = /^(?:[a-z]:[\\/]|\\\\)/i.test(trimmed);
+    const resolved = platform === "win32" && process.platform !== "win32" && isWinStyle
       ? path.win32.normalize(stripWinPrefix(trimmed))
-      : path.resolve(trimmed);
+      : platform === "win32" && process.platform === "win32"
+        ? path.win32.resolve(trimmed)
+        : process.platform === "win32"
+          ? (trimmed.startsWith("/") ? path.posix.normalize(trimmed) : path.win32.resolve(trimmed))
+          : path.posix.resolve(trimmed);
     const key = platform === "win32" ? pathKey(resolved, platform).toLowerCase() : pathKey(resolved, platform);
     if (seen.has(key)) continue;
     seen.add(key);

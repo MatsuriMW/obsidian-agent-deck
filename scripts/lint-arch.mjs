@@ -1040,35 +1040,177 @@ function walkTestMjsFiles(dir, out = []) {
   return out.sort();
 }
 
+const BARE_PATH_PROPS = new Set(["join", "resolve", "normalize", "dirname", "basename", "extname", "relative", "isAbsolute", "sep", "delimiter"]);
+
+function hasPlatformParam(params) {
+  let found = false;
+  const check = (p) => {
+    if (!p || found) return;
+    if (p.type === "Identifier" && p.name === "platform") found = true;
+    else if (p.type === "AssignmentPattern") check(p.left);
+    else if (p.type === "ObjectPattern") {
+      for (const prop of p.properties || []) {
+        if (prop.type === "Property") {
+          if (prop.key?.name === "platform" || prop.key?.value === "platform") found = true;
+          check(prop.value);
+        }
+      }
+    }
+  };
+  for (const p of params || []) check(p);
+  return found;
+}
+
+export function checkPlatformPathPrimitives(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    if (!code || !code.includes("platform") || !code.includes("path.")) continue;
+    const norm = rel.replace(/\\/g, "/");
+    const ast = parseModuleAst(code);
+    const inspectBody = (fnNode) => {
+      let hasExplicit = false;
+      const bare = [];
+      const walk = (n) => {
+        if (!n || typeof n !== "object") return;
+        if (
+          n !== fnNode
+          && (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression")
+          && hasPlatformParam(n.params)
+        ) {
+          return;
+        }
+        if (n.type === "MemberExpression" && !n.computed && n.object?.type === "Identifier" && n.object.name === "path") {
+          const prop = n.property?.name;
+          if (prop === "win32" || prop === "posix") hasExplicit = true;
+          else if (BARE_PATH_PROPS.has(prop)) bare.push({ prop, line: n.loc?.start?.line || 0 });
+        }
+        for (const [k, v] of Object.entries(n)) {
+          if (k === "loc" || k === "range" || k === "start" || k === "end") continue;
+          if (Array.isArray(v)) {
+            for (const item of v) walk(item);
+          } else if (v && typeof v === "object" && typeof v.type === "string") {
+            walk(v);
+          }
+        }
+      };
+      walk(fnNode.body);
+      if (hasExplicit && bare.length > 0) {
+        const name = fnNode.id?.name || "anonymous";
+        const detail = bare.map((b) => `path.${b.prop}@L${b.line}`).join(", ");
+        errors.push(`Cross-platform path guard: src/${norm} function ${name}() mixes explicit path.win32/path.posix with bare host ${detail}; use explicit path.win32.* / path.posix.*`);
+      }
+    };
+    walkAst(ast, (node) => {
+      if (
+        (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression")
+        && hasPlatformParam(node.params)
+      ) {
+        inspectBody(node);
+      }
+    });
+  }
+  return errors;
+}
+
+const TEST_PATH_NORMALIZERS = new Set([
+  "normalizeProjectFolder",
+  "normalizeProjectRoot",
+  "sidebarProjectKey",
+  "canonicalSidebarProjectKey",
+  "rememberProjectFolder",
+  "sameFolder",
+  "pathKey",
+  "isPathInsideDir",
+  "isTempPath",
+]);
+
+const isPosixAbsLit = (val) => typeof val === "string" && /^\/(?!\/)/.test(val);
+
 export function checkTestHygiene(testFilesByRel) {
   const errors = [];
   const isVmMod = (v) => v === "vm" || v === "node:vm";
   for (const [rel, code] of Object.entries(testFilesByRel || {})) {
-    if (!/\b(?:node:)?vm\b/.test(code)) continue;
+    const norm = rel.replace(/\\/g, "/");
+    const maybeVm = /\b(?:node:)?vm\b/.test(code);
+    const maybePathJoin = /\bpath\.join\s*\(/.test(code);
+    if (!maybeVm && !maybePathJoin) continue;
     const ast = parseModuleAst(code);
-    let hit = false;
-    walkAst(ast, (node) => {
-      if (hit) return;
-      if (
-        (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration"
-          || node.type === "ExportAllDeclaration" || node.type === "ImportExpression")
-        && node.source?.type === "Literal"
-        && isVmMod(node.source.value)
-      ) {
-        hit = true;
-      } else if (
-        node.type === "CallExpression"
-        && node.callee?.type === "Identifier"
-        && node.callee.name === "require"
-        && node.arguments?.[0]?.type === "Literal"
-        && isVmMod(node.arguments[0].value)
-      ) {
-        hit = true;
+    if (maybeVm) {
+      let hit = false;
+      walkAst(ast, (node) => {
+        if (hit) return;
+        if (
+          (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration"
+            || node.type === "ExportAllDeclaration" || node.type === "ImportExpression")
+          && node.source?.type === "Literal"
+          && isVmMod(node.source.value)
+        ) {
+          hit = true;
+        } else if (
+          node.type === "CallExpression"
+          && node.callee?.type === "Identifier"
+          && node.callee.name === "require"
+          && node.arguments?.[0]?.type === "Literal"
+          && isVmMod(node.arguments[0].value)
+        ) {
+          hit = true;
+        }
+      });
+      if (hit) {
+        errors.push(`Test hygiene violation: test/${norm} cannot import vm/node:vm; use test/helpers/load-plugin.mjs or direct imports`);
       }
-    });
-    if (hit) {
-      const norm = rel.replace(/\\/g, "/");
-      errors.push(`Test hygiene violation: test/${norm} cannot import vm/node:vm; use test/helpers/load-plugin.mjs or direct imports`);
+    }
+    if (maybePathJoin) {
+      const posixLitVars = new Set();
+      walkAst(ast, (node) => {
+        if (
+          node.type === "VariableDeclarator"
+          && node.id?.type === "Identifier"
+          && node.init?.type === "Literal"
+          && isPosixAbsLit(node.init.value)
+        ) {
+          posixLitVars.add(node.id.name);
+        }
+      });
+      const seenLines = new Set();
+      const checkArgExpr = (expr) => {
+        if (!expr || typeof expr !== "object") return;
+        if (
+          expr.type === "CallExpression"
+          && expr.callee?.type === "MemberExpression"
+          && !expr.callee.computed
+          && expr.callee.object?.type === "Identifier"
+          && expr.callee.object.name === "path"
+          && expr.callee.property?.name === "join"
+        ) {
+          const first = expr.arguments?.[0];
+          const isBadFirst = (first?.type === "Literal" && isPosixAbsLit(first.value))
+            || (first?.type === "Identifier" && posixLitVars.has(first.name));
+          if (isBadFirst) {
+            const line = expr.loc?.start?.line || 0;
+            if (!seenLines.has(line)) {
+              seenLines.add(line);
+              errors.push(`Test hygiene violation: test/${norm}:L${line} passes POSIX absolute literal into host path.join() inside a path normalizer; use path.posix.join(), os.tmpdir(), or a win32/posix branch`);
+            }
+          }
+        }
+        for (const [k, v] of Object.entries(expr)) {
+          if (k === "loc" || k === "range" || k === "start" || k === "end") continue;
+          if (Array.isArray(v)) {
+            for (const item of v) checkArgExpr(item);
+          } else if (v && typeof v === "object" && typeof v.type === "string") {
+            checkArgExpr(v);
+          }
+        }
+      };
+      walkAst(ast, (node) => {
+        if (node.type !== "CallExpression") return;
+        const calleeName = node.callee?.type === "Identifier"
+          ? node.callee.name
+          : (node.callee?.type === "MemberExpression" && !node.callee.computed ? node.callee.property?.name : "");
+        if (!TEST_PATH_NORMALIZERS.has(calleeName)) return;
+        for (const arg of node.arguments || []) checkArgExpr(arg);
+      });
     }
   }
   return errors;
@@ -1451,6 +1593,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkStyleEntry(fs.readFileSync(path.join(stylesDir, "index.css"), "utf8"), cssFilesByRel));
   errors.push(...checkCssViewOwnership(cssFilesByRel, filesByRel, { enforceRegistryExistence: true }));
   errors.push(...checkSubprocessWindowsHide(filesByRel));
+  errors.push(...checkPlatformPathPrimitives(filesByRel));
   errors.push(...checkDirectiveComments(filesByRel));
   errors.push(...checkRootFlatnessRatchet(Object.keys(filesByRel)));
   errors.push(...checkOpenSourceHygiene(filesByRel));

@@ -338,3 +338,55 @@ test("CI verify job blocking npm commands stay in exact parity with verify-loop 
 
   assert.deepEqual(planNpmCommands, ciCommands);
 });
+
+test("extractTopErrors skips failing-tests header and promotes test-at location lines", () => {
+  const errors = extractTopErrors([
+    "✖ failing tests:",
+    "test at test/project-folders.test.mjs:17:1",
+    "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal",
+  ].join("\n"));
+  assert.equal(errors.some((e) => /^✖ failing tests:?$/i.test(e)), false);
+  assert.ok(errors.some((e) => e.includes("test at test/project-folders.test.mjs:17:1")));
+  assert.ok(errors.some((e) => e.includes("AssertionError")));
+});
+
+test("locales, platform, local-state-db, and data-paths route to exact regression suites", () => {
+  const locPlan = planVerification({ changedFiles: ["src/locales/en/settings.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.equal(locPlan.flags.fallbackUsed, false);
+  assert.ok(locPlan.steps.some((s) => s.id === "lint"));
+  assert.ok(locPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/i18n.test.mjs"));
+
+  const platPlan = planVerification({ changedFiles: ["src/infra/platform.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const platSuites = platPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
+  for (const s of ["test/windows-compat.test.mjs", "test/platform-and-bridge.test.mjs", "test/path-layer-properties.test.mjs", "test/project-folders.test.mjs"]) {
+    assert.ok(platSuites.includes(s), `missing ${s}`);
+  }
+
+  const dbPlan = planVerification({ changedFiles: ["src/local-state-db.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  const dbSuites = dbPlan.steps.find((s) => s.id === "unit-tests")?.args || [];
+  assert.ok(dbSuites.includes("test/local-state-db.test.mjs"));
+  assert.ok(dbSuites.includes("test/windows-compat.test.mjs"));
+
+  const dataPlan = planVerification({ changedFiles: ["src/data-paths.js"], featureMap: FEATURE_MAP, mode: "fast" });
+  assert.ok(dataPlan.steps.find((s) => s.id === "unit-tests")?.args.includes("test/shared-memory-publish.test.mjs"));
+});
+
+test("collectGitChanges strips inherited GIT_DIR pollution", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "ad-git-env-"));
+  const prevGitDir = process.env.GIT_DIR;
+  try {
+    const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+    const res = spawnSync("git", ["init", "-b", "main"], { cwd: repo, env: cleanEnv, encoding: "utf8", windowsHide: true });
+    assert.equal(res.status, 0);
+    spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: repo, env: cleanEnv, windowsHide: true });
+    spawnSync("git", ["config", "user.name", "Test"], { cwd: repo, env: cleanEnv, windowsHide: true });
+    spawnSync("git", ["commit", "--allow-empty", "-m", "init"], { cwd: repo, env: cleanEnv, windowsHide: true });
+    process.env.GIT_DIR = "/nonexistent-git-dir";
+    const info = collectGitChanges(repo, null);
+    assert.equal(info.branch, "main");
+  } finally {
+    if (prevGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = prevGitDir;
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

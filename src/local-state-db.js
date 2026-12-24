@@ -25,7 +25,7 @@ export function vaultStateKey(vaultPath = "", platform = process.platform) {
   if (!clean) return "default";
   const resolved = platform === "win32"
     ? path.win32.resolve(clean).toLowerCase()
-    : path.resolve(clean);
+    : path.posix.resolve(process.cwd().replace(/\\/g, "/"), clean);
   return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
 }
 
