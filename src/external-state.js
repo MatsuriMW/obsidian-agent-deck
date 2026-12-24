@@ -25,7 +25,7 @@ const CN_DIGIT = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 
 
 const RANGE_START_RE = /\b(\d{1,2})[:：](\d{2})\s*[-–~～到至]/;
 const STAMP_START_RE = /^\s*(?:[-*+]|\d+[.)])\s+\*\*(\d{1,2})[:：](\d{2})\*\*/;
-const EST_DUR_RE = /(?<![\d.])(\d+(?:\.\d+)?)\s*(h|hr|hrs|小时|个小时|m|min|mins|分钟)(?![a-zA-Z])/;
+const EST_DUR_RE = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(h|hr|hrs|小时|个小时|m|min|mins|分钟)(?![a-zA-Z])/;
 
 function psElapsedSeconds(text) {
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(String(text || "").trim());

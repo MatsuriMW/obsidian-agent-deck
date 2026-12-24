@@ -877,7 +877,6 @@ button.ad-chip {
   border: 1px solid var(--ad-line);
   border-color: color-mix(in srgb, var(--ad-accent) 32%, var(--ad-line));
   border-radius: var(--ad-radius-sm);
-  background: var(--ad-surface);
   background: color-mix(in srgb, var(--ad-accent) 9%, var(--ad-surface));
   font-size: 12px;
   line-height: 1.4;
@@ -2203,7 +2202,6 @@ button.ad-chip {
   border: 1px solid var(--ad-line);
   border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--ad-line));
   border-radius: var(--ad-radius-sm);
-  background: var(--ad-surface);
   background: color-mix(in srgb, var(--interactive-accent) 9%, var(--ad-surface));
   font-size: 11.5px;
   line-height: 1.35;
@@ -5304,8 +5302,6 @@ body.ad-dragging-session .markdown-source-view .cm-content {
 .ad-round-badge__num {
   display: block;
   line-height: 1;
-  text-box-trim: trim-both;
-  text-box-edge: cap alphabetic;
 }
 .ad-mem-anchor {
   display: inline-flex;

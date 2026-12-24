@@ -116,7 +116,9 @@ export function worklogLabel(app, cfg = {}, { kind = "daily", day = "", year = 0
 
 function stripWorklogIds(text) {
   return text.replace(/\[\[#\\?\^[a-z0-9-]+(?:\|([^\]\n]+))?\]\]/gi, "$1")
-    .replace(/#\\?\^[a-z0-9-]+|(?<![a-z0-9])\\?\^[a-z0-9-]+/gi, "");
+    .replace(/#\\?\^[a-z0-9-]+|\\?\^[a-z0-9-]+/gi, (m, offset, str) => (
+      !m.startsWith("#") && offset > 0 && /[a-z0-9]/i.test(str[offset - 1]) ? m : ""
+    ));
 }
 
 function worklogText(text) {

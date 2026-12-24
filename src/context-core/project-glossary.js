@@ -117,7 +117,7 @@ function termMatches(query, raw) {
   if (!term) return false;
   if (!/^[a-z0-9 _.-]+$/.test(term)) return query.includes(term);
   const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`).test(query);
+  return new RegExp(`(?:^|[^a-z0-9])${esc}(?![a-z0-9])`).test(query);
 }
 
 export function matchGlossary(glossary, query = "") {

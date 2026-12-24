@@ -3,7 +3,7 @@
 import { AGENTS } from "./constants.js";
 import { getAgentCapability } from "./agent-registry.js";
 import * as J from "./journal.js";
-import { resolveSessionDisplayTitle } from "./core/session-title-core.js";
+import { resolveSessionDisplayTitle, stripSessionPathTokens } from "./core/session-title-core.js";
 import { runJournalModel, safeLabel } from "./llm.js";
 import { t } from "./i18n.js";
 import { condenseUserPrompt } from "./core/prompt-text.js";
@@ -52,7 +52,7 @@ export async function classifyAutoLogSessions(autoLog, items, open, { fallback =
     const segments = String(rawText || "").split(" / ").map((seg) => condenseUserPrompt(seg)).filter(Boolean);
     if (!segments.length) return "";
     const pathOrHexOnly = (s) => {
-      const stripped = s.replace(/@?(?:\/Users\/|~\/|(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/)))(?:[^\s，,。；;）)]|\\ )+/g, " ").trim();
+      const stripped = stripSessionPathTokens(s).trim();
       return !stripped || /^[0-9a-f]{24,}$/i.test(stripped);
     };
     return segments.find((seg) => !pathOrHexOnly(seg)) || segments[0];

@@ -184,8 +184,8 @@ export async function writeDelegationLink(delegator, job, sid) {
     job.noteDispatch && !job.handoff ? { noteDispatch: true } : null,
   );
   delegator.saveJobs();
-  await ensureJournalMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror journal skipped", e?.message || e));
-  await ensureProjectNoteMirrorForJob(delegator, job).catch((e) => console.info("[agent-deck] mirror project note skipped", e?.message || e));
+  await ensureJournalMirrorForJob(delegator, job).catch((e) => console.debug("[agent-deck] mirror journal skipped", e?.message || e));
+  await ensureProjectNoteMirrorForJob(delegator, job).catch((e) => console.debug("[agent-deck] mirror project note skipped", e?.message || e));
 }
 
 export async function handleDelegatorDone(delegator, job) {

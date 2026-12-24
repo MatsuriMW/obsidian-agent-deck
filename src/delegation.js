@@ -597,7 +597,7 @@ export class Delegator {
   removeLink(job) { return removeDelegationLink(this, job); }
   retryBackgroundResults() {
     return Promise.all(Object.values(this.jobs).filter(job => job.destination === "background" && job.state === "done" && !job.resultWritten)
-      .map(job => this.writeResult(job).catch(error => console.info("[agent-deck] background result pending", error.message))));
+      .map(job => this.writeResult(job).catch(error => console.debug("[agent-deck] background result pending", error.message))));
   }
   writeBackgroundResult(job, rounds) { return writeDelegationBackgroundResult(this, job, rounds); }
   writeResult(job, opts) { return writeDelegationResult(this, job, opts); }

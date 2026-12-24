@@ -1660,6 +1660,74 @@ export function checkFeatureMap(root = DEFAULT_ROOT) {
   return errors;
 }
 
+export function hasRegexLookbehind(pattern) {
+  const s = String(pattern || "");
+  let inClass = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      continue;
+    }
+    if (ch === "(" && s[i + 1] === "?" && s[i + 2] === "<" && (s[i + 3] === "=" || s[i + 3] === "!")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function checkNoRegexLookbehind(filesByRel) {
+  const errors = [];
+  for (const [rel, code] of Object.entries(filesByRel || {})) {
+    if (!code || (!code.includes("?<") && !code.includes("RegExp"))) continue;
+    const norm = rel.replace(/\\/g, "/");
+    let ast;
+    try {
+      ast = espree.parse(String(code), { ecmaVersion: "latest", sourceType: "module", loc: true });
+    } catch {
+      continue;
+    }
+    walkAst(ast, (node) => {
+      const line = node.loc?.start?.line || 0;
+      if (node.type === "Literal" && node.regex && hasRegexLookbehind(node.regex.pattern)) {
+        errors.push(`Regex compatibility violation: src/${norm}:${line} uses lookbehind unsupported on iOS < 16.4`);
+        return;
+      }
+      if (node.type === "NewExpression" || node.type === "CallExpression") {
+        const isRegExp = (node.callee?.type === "Identifier" && node.callee.name === "RegExp")
+          || (node.callee?.type === "MemberExpression" && !node.callee.computed && node.callee.property?.name === "RegExp");
+        if (!isRegExp) return;
+        const arg0 = node.arguments?.[0];
+        const staticVal = getJsStaticStringValue(arg0);
+        if (staticVal != null) {
+          if (hasRegexLookbehind(staticVal)) {
+            errors.push(`Regex compatibility violation: src/${norm}:${line} constructs RegExp with lookbehind unsupported on iOS < 16.4`);
+          }
+          return;
+        }
+        if (arg0?.type === "TemplateLiteral") {
+          for (const q of arg0.quasis || []) {
+            const chunk = q.value?.cooked ?? q.value?.raw ?? "";
+            if (hasRegexLookbehind(chunk)) {
+              errors.push(`Regex compatibility violation: src/${norm}:${line} constructs RegExp template with lookbehind unsupported on iOS < 16.4`);
+              break;
+            }
+          }
+        }
+      }
+    });
+  }
+  return errors;
+}
+
 export async function runArchLint(root = DEFAULT_ROOT) {
   const srcDir = path.join(root, "src");
   const absJs = walkJsFiles(srcDir);
@@ -1693,6 +1761,7 @@ export async function runArchLint(root = DEFAULT_ROOT) {
   errors.push(...checkCssViewOwnership(cssFilesByRel, filesByRel, { enforceRegistryExistence: true }));
   errors.push(...checkSubprocessWindowsHide(filesByRel));
   errors.push(...checkPlatformPathPrimitives(filesByRel));
+  errors.push(...checkNoRegexLookbehind(filesByRel));
   errors.push(...checkDirectiveComments(filesByRel));
   errors.push(...checkRootFlatnessRatchet(Object.keys(filesByRel)));
   errors.push(...checkOpenSourceHygiene(filesByRel));

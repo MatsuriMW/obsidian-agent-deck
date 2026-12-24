@@ -165,12 +165,17 @@ export function extractCssDeclarations(source) {
     const prop = trimmed.slice(0, colon).trim();
     const value = trimmed.slice(colon + 1).trim();
     if (!/^(?:--[a-zA-Z0-9_-]+|-?[a-zA-Z][a-zA-Z0-9-]*)$/.test(prop)) return;
+    const propLower = prop.toLowerCase();
+    const frame = blockStack[blockStack.length - 1];
+    const duplicateInBlock = Boolean(frame && !frame.isAtRule && frame.seenProps.has(propLower));
+    if (frame && !frame.isAtRule) frame.seenProps.add(propLower);
     decls.push({
-      prop: prop.toLowerCase(),
+      prop: propLower,
       value,
       line: stmtStartLine,
       inPrintMedia: blockStack.some((b) => b.isPrint),
       inReducedMotion: blockStack.some((b) => b.isReducedMotion),
+      duplicateInBlock,
     });
   };
 
@@ -216,8 +221,10 @@ export function extractCssDeclarations(source) {
         const header = buf.trim();
         buf = "";
         blockStack.push({
+          isAtRule: header.startsWith("@"),
           isPrint: /^@media\b/i.test(header) && /\bprint\b/i.test(header),
           isReducedMotion: /^@media\b/i.test(header) && /prefers-reduced-motion\s*:\s*reduce/i.test(header),
+          seenProps: new Set(),
         });
       } else {
         flushDecl();
@@ -599,7 +606,7 @@ export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CO
     }
 
     const decls = extractCssDeclarations(source);
-    for (const { prop, value, line, inPrintMedia, inReducedMotion } of decls) {
+    for (const { prop, value, line, inPrintMedia, inReducedMotion, duplicateInBlock } of decls) {
       const loc = `${filePrefix}${rel}:${line}`;
 
       // 1. no-literal-font-family (covers both `font-family` and `font` shorthand)
@@ -704,6 +711,16 @@ export function checkCssDesignRules(cssFilesByRel, config = AGENT_DECK_DESIGN_CO
         if (n > cap) {
           errors.push(`${loc} [no-important-slop] Avoid !important in "${prop}: ${value}" (cap ${cap}, got ${n}); fix selector specificity instead.`);
         }
+      }
+
+      // 9. no-unsupported-css-feature
+      if ((prop === "text-box-trim" || prop === "text-box-edge") && !isSuppressed(line, "no-unsupported-css-feature")) {
+        errors.push(`${loc} [no-unsupported-css-feature] Avoid unsupported property "${prop}" (flagged by Obsidian CSS lint).`);
+      }
+
+      // 10. no-duplicate-property
+      if (duplicateInBlock && !isSuppressed(line, "no-duplicate-property")) {
+        errors.push(`${loc} [no-duplicate-property] Duplicate property "${prop}" in the same rule block.`);
       }
     }
   }

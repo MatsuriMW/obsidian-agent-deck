@@ -15,7 +15,11 @@ const PLACEHOLDER_CLIENT_TITLES = new Set([
 ]);
 const PLACEHOLDER_CLIENT_TITLE_RE = /^new (?:session|chat|thread)\s*[-–—]\s*\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/i;
 const NOISE_PATH_BASE_RE = /^(?:[a-zA-Z]-Users-|-(?:Users|home|var|tmp)-|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.[a-z0-9]+)?$|[0-9a-f]{24,}(?:\.[a-z0-9]+)?$|\d{4}-\d{2}-\d{2}(?:[-_T]\d{2}[-:]\d{2}(?:[-:]\d{2})?)?$)/i;
-const SESSION_PATH_TOKEN_RE = /@?(?:\/Users\/|~\/|(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/)))(?:[^\s，,。；;）)]|\\ )+/g;
+const SESSION_PATH_TOKEN_RE = /(?:@?(?:\/Users\/|~\/)|@(?:[A-Za-z]:(?:\\|\/(?!\/)))|(^|[^A-Za-z0-9])(?:[A-Za-z]:(?:\\|\/(?!\/))))(?:[^\s，,。；;）)]|\\ )+/g;
+
+export function stripSessionPathTokens(text) {
+  return String(text || "").replace(SESSION_PATH_TOKEN_RE, (_, prefix = "") => `${prefix} `);
+}
 
 function clipTitle(s, max = 60) {
   const clean = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
@@ -37,14 +41,15 @@ export function fallbackSessionPromptTitle(text = "", { max = 60 } = {}) {
   if (!segments.length) return "";
   let allPathOrHexOnly = true;
   for (const seg of segments) {
-    const cleaned = seg.replace(SESSION_PATH_TOKEN_RE, " ").replace(/\s+/g, " ").trim();
+    const cleaned = stripSessionPathTokens(seg).replace(/\s+/g, " ").trim();
     if (cleaned && !/^[0-9a-f]{24,}$/i.test(cleaned)) {
       allPathOrHexOnly = false;
       return clipTitle(cleaned, max);
     }
   }
   for (const seg of segments) {
-    const hit = seg.match(SESSION_PATH_TOKEN_RE)?.[0] || "";
+    const match = new RegExp(SESSION_PATH_TOKEN_RE.source).exec(seg);
+    const hit = match ? match[0].slice((match[1] || "").length) : "";
     const base = hit.replace(/^@/, "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || "";
     if (base && !isNoisePathBase(base)) return clipTitle(base, max);
   }

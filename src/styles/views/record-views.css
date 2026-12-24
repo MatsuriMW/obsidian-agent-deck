@@ -144,8 +144,6 @@
 .ad-round-badge__num {
   display: block;
   line-height: 1;
-  text-box-trim: trim-both;
-  text-box-edge: cap alphabetic;
 }
 
 /* Dream 长期记忆硬锚点（^mem-*）折叠微徽标 */

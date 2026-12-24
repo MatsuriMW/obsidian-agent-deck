@@ -1030,4 +1030,35 @@ test("checkRootFlatnessRatchet blocks new root files and flags stale legacy entr
   assert.ok(errs.some((e) => e.includes("stale-moved.js")));
 });
 
+test("Obsidian Community Review ESLint guards block localStorage, console.log/info, empty catch, and irregular whitespace", async () => {
+  const { ESLint } = await import("eslint");
+  const eslint = new ESLint({
+    cwd: ROOT_DIR,
+    overrideConfigFile: path.join(ROOT_DIR, "eslint.config.mjs"),
+  });
+  const lintText = async (code, relPath) => (
+    await eslint.lintText(code, { filePath: path.join(ROOT_DIR, relPath) })
+  ).flatMap((r) => r.messages);
+  for (const [code, ruleId] of [
+    ['export const f = () => localStorage.getItem("k");\n', "no-undef"],
+    ['export const f = () => window.localStorage.getItem("k");\n', "no-restricted-syntax"],
+    ['export const f = () => window["sessionStorage"].setItem("k", "v");\n', "no-restricted-syntax"],
+    ['export const f = () => console.log("hi");\n', "no-console"],
+    ['export const f = () => console.info("hi");\n', "no-console"],
+    ['export const f = (g) => { try { return g(); } catch {} return 0; };\n', "no-empty"],
+    ['export const f = () => `a\u3000b`;\n', "no-irregular-whitespace"],
+  ]) {
+    const msgs = await lintText(code, "src/example.js");
+    assert.ok(msgs.some((m) => m.ruleId === ruleId), `expected ${ruleId} for: ${JSON.stringify(code)} (got ${JSON.stringify(msgs)})`);
+  }
+  for (const code of [
+    'export const f = () => console.debug("ok");\n',
+    'export const f = () => console.warn("ok");\n',
+    'export const f = (g) => { try { return g(); } catch { /* ok */ } return 0; };\n',
+  ]) {
+    const msgs = await lintText(code, "src/example.js");
+    assert.equal(msgs.length, 0, `expected allow for ${JSON.stringify(code)}, got ${JSON.stringify(msgs)}`);
+  }
+});
+
 }

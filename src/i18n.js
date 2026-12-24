@@ -5,10 +5,10 @@
 // showing a raw key. English lives in src/locales/en/*.js, one fragment per
 // module, merged in src/locales/en.js.
 //
-// The language follows Obsidian's own UI language automatically: Obsidian keeps
-// it in localStorage under "language" (e.g. "zh", "zh-TW", "en"). Anything that
-// is not Chinese gets English, which is the sane fallback for the other locales
-// the plugin does not translate.
+// The language follows Obsidian's own UI language automatically via the host
+// language detector (wired to Obsidian's getLanguage() in src/main.js).
+// Anything that is not Chinese gets English, which is the sane fallback for
+// the other locales the plugin does not translate.
 //
 // Outside Obsidian (the node test suite, helper scripts) there is no UI language
 // to follow, so the Chinese source is used as-is. Set AGENT_DECK_LANG=en to
@@ -22,7 +22,13 @@ const resolveTable = (src) => (typeof src === "function" ? src() : src);
 
 let cached = null;
 let preferred = "auto";
+let hostLanguageDetector = null;
 const customLocales = new Map();
+
+export function setHostLanguageDetector(fn) {
+  hostLanguageDetector = typeof fn === "function" ? fn : null;
+  cached = null;
+}
 
 function isTraditionalChineseTag(tag) {
   const lower = String(tag || "").trim().toLowerCase().replace(/_/g, "-");
@@ -100,15 +106,16 @@ export function detectLanguage() {
       if (customHit) return customHit;
       return preferred.toLowerCase().startsWith("zh") ? "zh" : "en";
     }
-    if (typeof window === "undefined" || !window.localStorage) return "zh";
-    let raw = window.localStorage.getItem("language") || "";
-    if (!raw && typeof navigator !== "undefined") raw = navigator.language || "";
+    if (typeof hostLanguageDetector !== "function") return "zh";
+    let raw = String(hostLanguageDetector() || "").trim();
+    if (!raw && typeof window !== "undefined" && window.navigator) raw = window.navigator.language || "";
+    if (!raw) return "zh";
     if (isTraditionalChineseTag(raw)) return "zh-TW";
     const customHit = matchCustomLocale(raw);
     if (customHit) return customHit;
     const tag = String(raw || "en").toLowerCase();
     return tag.startsWith("zh") ? "zh" : "en";
-  } catch (_) {
+  } catch {
     return "zh";
   }
 }
