@@ -218,11 +218,14 @@ try {
 
   // Unified project registry hygiene, empty-detail cleanup & bound notePath precedence
   {
-    const rootDir = '/Users/example/work/ad-hyg';
-    const dirProj = normalizeProjectFolder(path.join(rootDir, 'demo-proj'));
-    const dirManual = normalizeProjectFolder(path.join(rootDir, 'manual-proj'));
-    const dirHidden = normalizeProjectFolder(path.join(rootDir, 'hidden-proj'));
-    const dirDup = normalizeProjectFolder(path.join(rootDir, 'dup-proj'));
+    const rootDir = process.platform === 'win32' ? 'C:/Users/example/work/ad-hyg' : '/Users/example/work/ad-hyg';
+    const dirProj = normalizeProjectFolder(path.posix.join(rootDir, 'demo-proj'));
+    const dirManual = normalizeProjectFolder(path.posix.join(rootDir, 'manual-proj'));
+    const dirHidden = normalizeProjectFolder(path.posix.join(rootDir, 'hidden-proj'));
+    const dirDup = normalizeProjectFolder(path.posix.join(rootDir, 'dup-proj'));
+    const keyProj = sidebarProjectKey({ cwd: dirProj });
+    const keyManual = sidebarProjectKey({ cwd: dirManual });
+    const keyHidden = sidebarProjectKey({ cwd: dirHidden });
     const settings = {
       projectFolders: {
         'demo-proj': dirProj,
@@ -234,12 +237,12 @@ try {
           version: 2,
           folders: [dirProj, dirManual, dirHidden],
           details: {
-            [`path:${dirHidden}`]: { hidden: 'hidden-proj' },
-            [`path:${dirManual}`]: { priority: '' },
+            [keyHidden]: { hidden: 'hidden-proj' },
+            [keyManual]: { priority: '' },
             'path:/private/tmp/ad-dead-tombstone': { hidden: 'ad-dead-tombstone' },
             'path:/private/var/folders/xx/yy/T/ad-relay-e2e-123/wt': { hidden: 'wt' },
           },
-          order: { 7: [`path:${dirProj}`, `path:${dirProj}/`] },
+          order: { 7: [keyProj, `${keyProj}/`] },
         },
       },
     };
@@ -252,9 +255,9 @@ try {
     assert.deepEqual(settings.ui.sidebarProjects.folders, []);
     assert.equal(settings.projectFolders['manual-proj'], dirManual);
     assert.equal(Object.values(settings.projectFolders).filter((p) => p === dirDup).length, 1);
-    assert.equal(Boolean(settings.ui.sidebarProjects.details[`path:${dirHidden}`]?.hidden), true, 'non-temp hidden project stays hidden');
+    assert.equal(Boolean(settings.ui.sidebarProjects.details[keyHidden]?.hidden), true, 'non-temp hidden project stays hidden');
     assert.equal(settings.ui.sidebarProjects.details['path:/private/tmp/ad-dead-tombstone'], undefined);
-    assert.equal(settings.ui.sidebarProjects.details[`path:${dirManual}`], undefined);
+    assert.equal(settings.ui.sidebarProjects.details[keyManual], undefined);
     assert.equal(settings.ui.sidebarProjects.order[7].length, 1);
     assert.equal(hygieneProjectRegistry(settings).changed, false, 'hygieneProjectRegistry is idempotent');
 
