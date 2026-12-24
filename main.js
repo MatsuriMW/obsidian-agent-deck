@@ -1,4 +1,4 @@
-/* Agent Deck 1.27.6 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
+/* Agent Deck 1.27.7 — AGPL-3.0-only — https://github.com/MatsuriMW/obsidian-agent-deck */
 var process = typeof globalThis.process !== "undefined" ? globalThis.process : { platform: "mobile", env: {}, versions: {}, cwd: function () { return "/"; } };
 var Buffer = typeof globalThis.Buffer !== "undefined" ? globalThis.Buffer : (function () {
   var enc = new TextEncoder(), dec = new TextDecoder();

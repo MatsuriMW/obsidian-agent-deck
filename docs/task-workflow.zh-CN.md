@@ -37,6 +37,10 @@
 
 ## 近期交付基线
 
+### 1.27.7 · 新手体验减负、问答归集、一键直归与升级体验优化（2026-12-24）
+
+- 集中交付新手体验与界面减负（#39、#40、#41）、老版本升级静默化与自定义路径排版修复（#42）以及 CI 提速与边界收敛（#37、#38）：月度 `Answers/YYYY-MM/` 合并与历史防重兼容、按需快照、3 分钟上手指南与 7 天历史导入横幅；无冲突静默配置今日日记、日记顶栏折叠项目、一键直归（含写回失败补偿与增量状态回滚）及托管分区自动归位；侧栏 `@container ad-sidebar` 减负、工作台重排、右键菜单分级、渐进直发（校验通过后再落盘）与界面层去 `todo4AI` / `Dreaming` 改名；老用户升级跳过已隐藏 Agent 且不弹首连历史窗/不自动抢标签打开示例笔记，派发确认窗自定义路径输入框与「浏览目录…」同行弹性排布并修复非紧凑模式桌面端内联错误提示；仅 Swift 变更触发 macOS 菜单栏检查并修复 `release.yml` 并发键。已完成本机全量 8 步门禁（87 套）、双端 CI（`ubuntu-latest` 真 TLC + `windows-latest`）与主库「马自立」实机验收；Windows 桌面实机 GUI、Outline Journal 宿主与物理移动端待测。
+
 ### 1.27.6 · 七层工程门禁、TLA+ 模型验证、核心 checkJs 与测试套件精简（2026-12-24）
 
 - 完成七层 Shift-Left 验证体系加固（PR #36）：引入 `devDependency` `typescript`（`allowJs` + `checkJs` + `noEmit`，零 `.ts` / 零 `@ts-ignore`）覆盖核心状态机与 `context-core/**` 并清理不可达 `shared` 分支与冗余参数；新增 `NoteUpdateProtocol.tla` / `DataDirectoryMigration.tla`（本地 BFS + CI 真 `tlc2.TLC` v1.8.0 + `gitleaks`）、`fast-check` 属性测试与 `docs/feature-map.json`；单测由 165 套 / 20 批精简整合为 87 套 / 7 批并修复 `history-scope` 时序抖动与 Windows 环境隔离。已通过 `ubuntu-latest` 真 TLC、`windows-latest` CI 与本机 macOS 全量门禁。
@@ -44,10 +48,6 @@
 ### 1.27.5 · 流式模型调用与 AbortSignal 取消支持（2026-12-22）
 
 - 为 `runJournalModel` 与 `Dreaming` 新增原生流式输出（`onDelta`、`supportsStreaming`、`modelStream`）与 `AbortSignal` 取消支持：桌面端 `runOpenAiApi` 支持 SSE 与 JSON 回退、`runClaude` 支持 `stream-json` 与旧参数回退、`runAgy` 复用 stdin `stream-json` 实时输出；`captureCliProcess` 启用 `setEncoding("utf8")` 保护跨块多字节 UTF-8；强化取消即时阻断、API 授权等待可取消、Claude 非零退出拒返及首段 delta 后禁 failover；修复 Node 24 中止 SSE 时 `req.destroy(err)` 触发未捕获 Socket 错误。已通过 PR #34 双端 CI（`macos-latest` + `windows-latest`）与本地全量门禁（165 套 / 1281 项测试）；Windows 桌面实机 GUI 与物理移动端待测。
-
-### 1.27.4 · Git Worktree 自动归属与项目看板全面增强（2026-12-21）
-
-- 支持通用及 Cursor / Grok Build / Codex Git Worktree 自动归并至主仓库项目（排除子模块、支持已删除工作树唯一回退），并落地项目任务看板新建项目弹窗、项目级布局保存（`ui.projectBoard` v3）、单卡下钻默认折叠子卡、「刷新状态」按钮、移除右键菜单任务名标题与索引/看板/卡片多级缓存；同时补齐 `recentSessions` 启动期空值守卫与 `buildSpiralProjectSnapshot` 的 `journalLinks` 导出。已通过 macOS 全量门禁（165 套 / 1274 项测试）、macOS Obsidian `demo-vault` 端到端实测与主库热重载只读检查；Windows 桌面实机 GUI、Outline Journal 宿主与物理移动端待测。
 
 ## 当前未测空白（待后续实机验证）
 
