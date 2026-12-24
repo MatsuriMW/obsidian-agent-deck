@@ -639,3 +639,15 @@ test("consolidateDataLayout rolls back moved files and pointers when saveSetting
   assert.equal(nodes.get("Agent Deck/派发/d1.md").text, "draft");
   assert.equal(nodes.has("Agent Deck/归档"), false);
 });
+
+test("consolidateDataLayout keeps doneArchivePath unchanged when legacy doneArchive conflicts with destination", async () => {
+  const { plugin, nodes, add } = fixture({ doneArchivePath: "Agent Deck/done/已完成任务.md" });
+  add("Agent Deck/done/已完成任务.md", "legacy-done");
+  add("Agent Deck/归档/已完成任务.md", "existing-done");
+  const { moved, conflicts } = await consolidateDataLayout(plugin);
+  assert.equal(moved, 0);
+  assert.deepEqual(conflicts, ["Agent Deck/done/已完成任务.md"]);
+  assert.equal(plugin.settings.doneArchivePath, "Agent Deck/done/已完成任务.md");
+  assert.equal(nodes.get("Agent Deck/done/已完成任务.md").text, "legacy-done");
+  assert.equal(nodes.get("Agent Deck/归档/已完成任务.md").text, "existing-done");
+});

@@ -294,9 +294,10 @@ export async function consolidateDataLayout(plugin) {
   const moved = [];
   const plan = [];
 
+  let pendingDoneArchiveUpdate = null;
   if (settings.doneArchivePath) {
     const cur = pathKey(settings.doneArchivePath);
-    if (cur === pathKey(legacy.doneArchive)) changes.push([settings, "doneArchivePath", settings.doneArchivePath, existing(dest.doneArchive)]);
+    if (cur === pathKey(legacy.doneArchive)) pendingDoneArchiveUpdate = existing(dest.doneArchive);
     else fixed.push(cur);
   }
   if (settings.dream?.share?.dir) fixed.push(pathKey(settings.dream.share.dir));
@@ -338,6 +339,15 @@ export async function consolidateDataLayout(plugin) {
       for (let p = parentOf(item.from); within(pathKey(p), pathKey(dest.root)); p = parentOf(p)) {
         if (pathKey(p) === pathKey(dest.root)) break;
         empty.add(p);
+      }
+    }
+    if (pendingDoneArchiveUpdate) {
+      const legacyKey = pathKey(legacy.doneArchive);
+      const destKey = pathKey(dest.doneArchive);
+      const movedDone = moved.some((item) => pathKey(item.from) === legacyKey && pathKey(item.to) === destKey);
+      const conflictedDone = conflicts.some((p) => pathKey(p) === legacyKey);
+      if (movedDone || (!conflictedDone && !vaultEntry(vault, legacy.doneArchive))) {
+        changes.push([settings, "doneArchivePath", settings.doneArchivePath, pendingDoneArchiveUpdate]);
       }
     }
     collectMovedReferences(settings, delegation.jobs, moved, changes, pathKey);

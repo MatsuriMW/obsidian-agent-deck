@@ -228,7 +228,7 @@ export function ensureSidebarProjects(settings) {
   return state;
 }
 
-function uniqueProjectLabelForFolder(projectFolders, dir) {
+export function uniqueProjectLabelForFolder(projectFolders, dir) {
   const posix = dir.replace(/\\/g, "/").replace(/\/+$/, "");
   const base = path.posix.basename(posix) || posix;
   const parent = path.posix.basename(path.posix.dirname(posix));

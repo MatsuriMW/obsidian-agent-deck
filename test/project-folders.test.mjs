@@ -13,7 +13,7 @@ const { stripWinLongPrefix, isTempPath,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
   projectCandidatesFromTask, recentProjectFolders, suggestProjectForTask,
   registeredProjectRoot, normalizeClientProjectFolders, isRestorableHiddenProject,
-  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey } = await import('../src/project-folders.js');
+  hygieneProjectRegistry, patchSidebarProjectDetail, resolveProjectNote, sidebarProjectKey, uniqueProjectLabelForFolder } = await import('../src/project-folders.js');
 
 test("project folders", async () => {
 const home = os.homedir();
@@ -284,6 +284,14 @@ try {
       ui: { sidebarProjects: { details: { [sidebarProjectKey({ cwd: dirProj })]: { notePath: 'Agent Deck.md' } } } },
     };
     assert.equal(resolveProjectNote(fakeApp, noteSettings, { cwd: dirProj, project: 'agent-deck' })?.path, 'Agent Deck.md');
+
+    const collisionFolders = {
+      app: '/a/app',
+      'app (b)': '/b/app',
+      'app (c)': '/c/app',
+    };
+    assert.equal(uniqueProjectLabelForFolder(collisionFolders, '/b/app'), 'app-2');
+    assert.equal(uniqueProjectLabelForFolder(collisionFolders, '/d/app'), 'app (d)');
   }
 
   console.log('PASS project folders: normalize, register, rename, link/path/title resolution, dispatch folder precedence');

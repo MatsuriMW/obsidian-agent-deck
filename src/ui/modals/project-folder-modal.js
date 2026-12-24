@@ -16,6 +16,7 @@ import {
   normalizeProjectFolder,
   pickNativeFolder,
   sidebarProjectKey,
+  uniqueProjectLabelForFolder,
 } from "../../project-folders.js";
 import { resolveKernelContext } from "../../kernel/resolve-context.js";
 
@@ -138,11 +139,7 @@ export function openAddProjectFolder(p, value, onAdded = null) {
       if (!alreadyRegistered || inLegacyFolders || readSidebarProjectDetail(key, { cwd }, state?.details)?.hidden) {
         mutateSidebarProjects(p, (current) => {
           if (!alreadyRegistered) {
-            const posix = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-            const base = posix.split("/").filter(Boolean).at(-1) || posix;
-            const parent = posix.split("/").filter(Boolean).at(-2) || "";
-            const taken = new Set(Object.keys(p.settings.projectFolders || {}).map((k) => k.toLowerCase()));
-            const label = !taken.has(base.toLowerCase()) ? base : (parent && !taken.has(`${base} (${parent})`.toLowerCase()) ? `${base} (${parent})` : base);
+            const label = uniqueProjectLabelForFolder(p.settings.projectFolders, cwd);
             rememberProjectFolder(p.settings, label, cwd);
           }
           if (Array.isArray(current.folders)) current.folders = current.folders.filter((f) => !sameFolder(f, cwd));
