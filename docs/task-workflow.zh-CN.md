@@ -37,6 +37,10 @@
 
 ## 近期交付基线
 
+### 1.27.8 · 统一项目登记与自动清理，并精简数据目录为三桶结构（2026-12-25）
+
+- 集中交付 PR #50 与工程加固（#45–#49）：收敛 `settings.projectFolders` 为唯一手动登记源并新增启动清理 `hygieneProjectRegistry()`（`ui.sidebarProjects.version = 3`），`resolveProjectNote()` 优先用已绑定 `notePath`，弹窗复用 `uniqueProjectLabelForFolder()`；修复 Windows 下 `pathKey()` 给 POSIX 路径拼盘符（`uniqResolved(..., "win32")` 保持不区分大小写去重）；`Agent Deck/` 精简为「`归档/`（首位）、`记忆/`、`流转/`」三桶，保留 `legacyDataPaths` 兼容与「一键整理」（冲突不改写 `doneArchivePath`），`共享记忆/` 独立创建，技术文件移至插件目录；递增 `STORE_VERSION = 5`、`MEMORY_QUERY_ASSET_VERSION = 30`、`MEMORY_MCP_ASSET_VERSION = 29`。已过 macOS 全量门禁（88 套）、隔离 E2E、`outline-journal-app`（12/12）、双端 CI 及主库整理重载；Windows 桌面、OJ 实机与移动端待测。
+
 ### 1.27.7 · 新手体验减负、问答归集、一键直归与升级体验优化（2026-12-24）
 
 - 集中交付新手体验与界面减负（#39、#40、#41）、老版本升级静默化与自定义路径排版修复（#42）以及 CI 提速与边界收敛（#37、#38）：月度 `Answers/YYYY-MM/` 合并与历史防重兼容、按需快照、3 分钟上手指南与 7 天历史导入横幅；无冲突静默配置今日日记、日记顶栏折叠项目、一键直归（含写回失败补偿与增量状态回滚）及托管分区自动归位；侧栏 `@container ad-sidebar` 减负、工作台重排、右键菜单分级、渐进直发（校验通过后再落盘）与界面层去 `todo4AI` / `Dreaming` 改名；老用户升级跳过已隐藏 Agent 且不弹首连历史窗/不自动抢标签打开示例笔记，派发确认窗自定义路径输入框与「浏览目录…」同行弹性排布并修复非紧凑模式桌面端内联错误提示；仅 Swift 变更触发 macOS 菜单栏检查并修复 `release.yml` 并发键。已完成本机全量 8 步门禁（87 套）、双端 CI（`ubuntu-latest` 真 TLC + `windows-latest`）与主库「马自立」实机验收；Windows 桌面实机 GUI、Outline Journal 宿主与物理移动端待测。
@@ -44,10 +48,6 @@
 ### 1.27.6 · 七层工程门禁、TLA+ 模型验证、核心 checkJs 与测试套件精简（2026-12-24）
 
 - 完成七层 Shift-Left 验证体系加固（PR #36）：引入 `devDependency` `typescript`（`allowJs` + `checkJs` + `noEmit`，零 `.ts` / 零 `@ts-ignore`）覆盖核心状态机与 `context-core/**` 并清理不可达 `shared` 分支与冗余参数；新增 `NoteUpdateProtocol.tla` / `DataDirectoryMigration.tla`（本地 BFS + CI 真 `tlc2.TLC` v1.8.0 + `gitleaks`）、`fast-check` 属性测试与 `docs/feature-map.json`；单测由 165 套 / 20 批精简整合为 87 套 / 7 批并修复 `history-scope` 时序抖动与 Windows 环境隔离。已通过 `ubuntu-latest` 真 TLC、`windows-latest` CI 与本机 macOS 全量门禁。
-
-### 1.27.5 · 流式模型调用与 AbortSignal 取消支持（2026-12-22）
-
-- 为 `runJournalModel` 与 `Dreaming` 新增原生流式输出（`onDelta`、`supportsStreaming`、`modelStream`）与 `AbortSignal` 取消支持：桌面端 `runOpenAiApi` 支持 SSE 与 JSON 回退、`runClaude` 支持 `stream-json` 与旧参数回退、`runAgy` 复用 stdin `stream-json` 实时输出；`captureCliProcess` 启用 `setEncoding("utf8")` 保护跨块多字节 UTF-8；强化取消即时阻断、API 授权等待可取消、Claude 非零退出拒返及首段 delta 后禁 failover；修复 Node 24 中止 SSE 时 `req.destroy(err)` 触发未捕获 Socket 错误。已通过 PR #34 双端 CI（`macos-latest` + `windows-latest`）与本地全量门禁（165 套 / 1281 项测试）；Windows 桌面实机 GUI 与物理移动端待测。
 
 ## 当前未测空白（待后续实机验证）
 

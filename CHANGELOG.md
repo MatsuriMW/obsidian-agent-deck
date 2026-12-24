@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.27.8
+
+- **统一项目登记源与启动自动清理（#50）**。
+  - 收敛 `settings.projectFolders` 为唯一手动项目登记源，`ui.sidebarProjects.version` 升至 `3`；启动时自动运行 `hygieneProjectRegistry()`，将遗留 `ui.sidebarProjects.folders` 提升并去重、清空旧列表、自动清理失效临时目录墓碑及空 `{ priority: "" }` shell。
+  - `resolveProjectNote()` 优先使用已绑定的 `details.notePath`，`patchSidebarProjectDetail()` 自动移除空详情对象；导出并复用 `uniqueProjectLabelForFolder()`，避免添加第 3 个同名同父目录项目时覆盖已有登记。
+  - 修复 Windows 下 `pathKey()` 给 POSIX 绝对路径拼接当前盘符导致跨端同步键漂移与临时墓碑漏清的问题（`uniqResolved(..., "win32")` 保持大小写不敏感去重）。
+- **精简 `Agent Deck/` 为三桶结构并保留隐私隔离（#50）**。
+  - 默认子目录精简为 **`归档/`**（排首位：`已完成任务.md`、`对话/`、`工作日志/`、`导出/`）、**`记忆/`**、**`流转/`**（`派发/`、`任务/`、`交接/`），保留 `legacyDataPaths` 向下兼容（`listHandoffProposals()` 同时扫描新旧 `交接/`）。
+  - `共享记忆/` 保持为按需创建的同级独立目录，严格保留 `assertSafeOutDir` 私有/共享目录不得嵌套的安全隔离边界。
+  - 记录设置新增 `hasLegacyDataLayout()` / `consolidateDataLayout()`「一键整理」按钮（冲突文件保留原处且不静默改写 `doneArchivePath`，写入失败自动回滚）；技术文件（语言包模板 `locales/template.json`、移动端 `diagnostics-latest.json`）移至插件目录。
+  - 递增版本常量：`STORE_VERSION = 5`、`MEMORY_QUERY_ASSET_VERSION = 30`、`MEMORY_MCP_ASSET_VERSION = 29`。
+- **工程门禁加固（#45–#49）**。升级 `verify-loop` 至 v2 并补充 `eval` 指标、开启 esbuild `minifyIdentifiers`（`main.js` 显著瘦身）、并发调度 test batch 并新增周度保洁巡检 workflow。
+
 ## 1.27.7
 
 - **新手上手体验与问答记录归集（#39）**。
