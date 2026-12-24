@@ -7,6 +7,7 @@ const { default: assert } = await import('node:assert/strict');
 const { default: fs } = await import('node:fs');
 const { default: os } = await import('node:os');
 const { default: path } = await import('node:path');
+const { pathKey } = await import('../src/infra/platform.js');
 const { stripWinLongPrefix, isTempPath,
   normalizeProjectFolder, sameFolder, projectFolderEntries, projectKey,
   projectNameForFolder, rememberProjectFolder, resolveProjectForTask, resolveDispatchFolder,
@@ -215,6 +216,8 @@ try {
   assert.ok(isTempPath('C:\\Users\\alice\\AppData\\Local\\Temp\\ad-tmp'));
   assert.ok(isTempPath('C:\\Windows\\Temp\\ad-tmp'));
   assert.equal(isTempPath('C:\\work\\repo'), false);
+  assert.equal(pathKey('/private/tmp/ad-dead-tombstone/', 'win32'), '/private/tmp/ad-dead-tombstone');
+  assert.equal(pathKey('/Users/Alice/Repo/', 'win32'), '/Users/Alice/Repo');
 
   // Unified project registry hygiene, empty-detail cleanup & bound notePath precedence
   {
@@ -241,6 +244,7 @@ try {
             [keyManual]: { priority: '' },
             'path:/private/tmp/ad-dead-tombstone': { hidden: 'ad-dead-tombstone' },
             'path:/private/var/folders/xx/yy/T/ad-relay-e2e-123/wt': { hidden: 'wt' },
+            'path:C:\\Users\\alice\\AppData\\Local\\Temp\\ad-win-tmp': { hidden: 'ad-win-tmp' },
           },
           order: { 7: [keyProj, `${keyProj}/`] },
         },
@@ -249,7 +253,7 @@ try {
     const first = hygieneProjectRegistry(settings);
     assert.equal(first.changed, true);
     assert.equal(first.promoted, 1);
-    assert.equal(first.prunedTombstones, 2);
+    assert.equal(first.prunedTombstones, 3);
     assert.equal(first.prunedEmptyDetails, 1);
     assert.equal(settings.ui.sidebarProjects.version, 3);
     assert.deepEqual(settings.ui.sidebarProjects.folders, []);
@@ -257,6 +261,7 @@ try {
     assert.equal(Object.values(settings.projectFolders).filter((p) => p === dirDup).length, 1);
     assert.equal(Boolean(settings.ui.sidebarProjects.details[keyHidden]?.hidden), true, 'non-temp hidden project stays hidden');
     assert.equal(settings.ui.sidebarProjects.details['path:/private/tmp/ad-dead-tombstone'], undefined);
+    assert.equal(settings.ui.sidebarProjects.details['path:c:/users/alice/appdata/local/temp/ad-win-tmp'], undefined);
     assert.equal(settings.ui.sidebarProjects.details[keyManual], undefined);
     assert.equal(settings.ui.sidebarProjects.order[7].length, 1);
     assert.equal(hygieneProjectRegistry(settings).changed, false, 'hygieneProjectRegistry is idempotent');
