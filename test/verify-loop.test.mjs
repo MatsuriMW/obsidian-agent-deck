@@ -301,3 +301,29 @@ test("host-smoke includes install and syntax check when sandbox vault exists", (
     fs.rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+test("CI verify job blocking npm commands stay in exact parity with verify-loop full mode", () => {
+  const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  const verifySection = ci.split(/\n  verify:\n/)[1]?.split(/\n  [a-z-]+:\n/)[0] || "";
+  assert.ok(verifySection.length > 0, "missing verify job in .github/workflows/ci.yml");
+
+  const ciCommands = [];
+  for (const stepBlock of verifySection.split(/\n      - name:/).slice(1)) {
+    if (/continue-on-error:\s*true/.test(stepBlock)) continue;
+    for (const match of stepBlock.matchAll(/run:\s*(npm (?:run [\w:-]+|test))\b/g)) {
+      ciCommands.push(match[1]);
+    }
+  }
+
+  const fullPlan = planVerification({
+    changedFiles: ["README.md"],
+    featureMap: FEATURE_MAP,
+    mode: "full",
+    env: {},
+  });
+  const planNpmCommands = fullPlan.steps
+    .filter((s) => s.cmd === "npm" || s.cmd === "npm.cmd")
+    .map((s) => `npm ${s.args.join(" ")}`);
+
+  assert.deepEqual(planNpmCommands, ciCommands);
+});
