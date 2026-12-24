@@ -229,7 +229,8 @@ export function isGripEligibleLine(text) {
   const s = String(text || "");
   if (!s.trim() || /^\s*<!--/.test(s) || hasCrossDayRefMarker(s)) return false;
   if (/^\s*#{1,6}\s/.test(s)) return false;
-  if (/^\s*(?:---+|===+|\*\*\*+)\s*$/.test(s)) return false;
+  if (/^\s*(?:`{3,}|~{3,})/.test(s)) return false;
+  if (/^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}|===+)\s*$/.test(s)) return false;
   if (/^\s*>\s*\[!/.test(s)) return false;
   if (/^\s*\|/.test(s)) return false;
   return true;

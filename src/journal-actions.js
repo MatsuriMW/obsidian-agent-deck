@@ -1,6 +1,6 @@
 import { Notice } from "obsidian";
 import { resolveDataPaths } from "./data-paths.js";
-import { archiveCompletedTo } from "./journal-archive.js";
+import { archiveCompletedTo, archiveDate } from "./journal-archive.js";
 import { planJournal, renderJournal, ACTIVE_HEADING, LEGACY_HEADINGS, hasBoundedJournalFrame, orderMorningSleep } from "./organize-journal.js";
 import { readJournalLayout, configuredJournalLayout, healJournalLayout, stripJournalLayout, JOURNAL_LAYOUT_INCOMPLETE, isJournalLayoutIncompleteError } from "./journal-layout.js";
 import { normalizeJournalPolicy, DEFAULT_JOURNAL_POLICY, shouldAskBeforeCreatingJournal } from "./journal-policy.js";
@@ -227,14 +227,29 @@ export async function archiveCompletedJournal(plugin, targetFile = null, { direc
     new ArchiveTargetModal(ctx.host.app, plugin, file, base, plan).open();
     return;
   }
+  const blocks = (plan.done || []).filter((entry) => entry.ai);
   const targetPath = resolveDataPaths(ctx.host.settings).doneArchive;
   const vault = ctx.host.app?.vault;
   const existingTarget = vault?.getAbstractFileByPath?.(targetPath) || null;
   const beforeArchive = existingTarget ? await ctx.host.readNote(targetPath) : null;
-  const beforeAutoLogState = ctx.host.settings.autoLogState ? JSON.parse(JSON.stringify(ctx.host.settings.autoLogState)) : undefined;
-  const beforeTurns = ctx.host.settings.archiveTaskTurns ? { ...ctx.host.settings.archiveTaskTurns } : undefined;
+  const date = archiveDate(file);
+  const archivedBlockIds = new Set(blocks.map((b) => b.blockId).filter(Boolean));
+  const archivedSids = new Set(blocks.flatMap((b) => Array.isArray(b.sid) ? b.sid : []));
+  const beforeRecords = [];
+  for (const [day, daySt] of Object.entries(ctx.host.settings.autoLogState || {})) {
+    const source = ctx.journal.autoLog.journalPath?.(day);
+    if (source ? source !== file.path : day.replace(/_/g, "-") !== date) continue;
+    for (const [sid, rec] of Object.entries(daySt || {})) {
+      if (!rec || !(rec.blockId ? archivedBlockIds.has(rec.blockId) : archivedSids.has(sid))) continue;
+      beforeRecords.push({ day, sid, prev: JSON.parse(JSON.stringify(rec)) });
+    }
+  }
+  const hasTurnsBefore = ctx.host.settings.archiveTaskTurns !== undefined;
+  const beforeTurnsSnapshot = hasTurnsBefore ? { ...ctx.host.settings.archiveTaskTurns } : {};
   const beforeDonePath = ctx.host.settings.doneArchivePath;
   const result = await archiveCompletedTo(plugin, file, base, plan, { path: targetPath, order: ctx.host.settings.archiveOrder || "prepend" });
+  const afterTurns = ctx.host.settings.archiveTaskTurns || {};
+  const changedTurnKeys = Object.keys(afterTurns).filter((k) => afterTurns[k] !== beforeTurnsSnapshot[k]);
   const afterJournal = await ctx.host.readNote(file.path);
   const afterArchive = result.target ? await ctx.host.readNote(result.target.path) : null;
   ctx.ui.refreshUI();
@@ -252,18 +267,43 @@ export async function archiveCompletedJournal(plugin, targetFile = null, { direc
         return false;
       }
     }
-    await ctx.journal.autoLog.write(file, curJournal, base, { cleanup: false });
+    const restoredJournal = await ctx.journal.autoLog.write(file, curJournal, base, { cleanup: false });
+    if (!restoredJournal) {
+      ctx.host.notice(t("日记刚有其他修改，为避免覆盖未自动撤销，请手动核对"));
+      return false;
+    }
     if (existingTarget && beforeArchive !== null) {
-      await ctx.journal.autoLog.write(result.target, afterArchive, beforeArchive, { cleanup: false });
+      const restoredArchive = await ctx.journal.autoLog.write(result.target, afterArchive, beforeArchive, { cleanup: false });
+      if (!restoredArchive) {
+        await ctx.journal.autoLog.write(file, base, afterJournal, { cleanup: false });
+        ctx.host.notice(t("归档文件刚有其他修改，为避免覆盖未自动撤销，请手动核对"));
+        return false;
+      }
     } else if (!existingTarget && result.target && typeof vault?.trash === "function") {
       await vault.trash(result.target, false);
     }
-    if (beforeAutoLogState === undefined) delete ctx.host.settings.autoLogState;
-    else ctx.host.settings.autoLogState = beforeAutoLogState;
-    if (beforeTurns === undefined) delete ctx.host.settings.archiveTaskTurns;
-    else ctx.host.settings.archiveTaskTurns = beforeTurns;
-    if (beforeDonePath === undefined) delete ctx.host.settings.doneArchivePath;
-    else ctx.host.settings.doneArchivePath = beforeDonePath;
+    if (beforeRecords.length) {
+      const state = (ctx.host.settings.autoLogState ||= {});
+      for (const { day, sid, prev } of beforeRecords) {
+        (state[day] ||= {})[sid] = prev;
+      }
+    }
+    if (changedTurnKeys.length && ctx.host.settings.archiveTaskTurns) {
+      for (const k of changedTurnKeys) {
+        if (Object.prototype.hasOwnProperty.call(beforeTurnsSnapshot, k)) {
+          ctx.host.settings.archiveTaskTurns[k] = beforeTurnsSnapshot[k];
+        } else {
+          delete ctx.host.settings.archiveTaskTurns[k];
+        }
+      }
+      if (!hasTurnsBefore && !Object.keys(ctx.host.settings.archiveTaskTurns).length) {
+        delete ctx.host.settings.archiveTaskTurns;
+      }
+    }
+    if (ctx.host.settings.doneArchivePath === targetPath) {
+      if (beforeDonePath === undefined) delete ctx.host.settings.doneArchivePath;
+      else ctx.host.settings.doneArchivePath = beforeDonePath;
+    }
     await ctx.host.saveSettings?.();
     ctx.ui.refreshUI();
     ctx.host.notice(t("已撤销归档"));

@@ -588,6 +588,128 @@ test("archiveCompletedJournal direct mode respects custom doneArchivePath and su
   assert.deepEqual(trashed, ["Custom/Done.md"]);
 });
 
+test("archiveCompletedJournal undo aborts on write failure and preserves unrelated state", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { archiveCompletedJournal, journalPlan } = await loadPluginBundle(
+    "export { archiveCompletedJournal, journalPlan } from './src/journal-actions.js';",
+    {
+      extraStubs: {
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+  const journalPath = "日记/2026-12-24.md";
+  const archivePath = "Custom/Done.md";
+  const initial = [
+    "# 2026-12-24", "", "---", "## 已完成",
+    "- DONE 🤖 示例归档 ^ad-u1", "\t- 🔗 [示例](agent-deck://session/claude/u1)", "---", "",
+  ].join("\n");
+  const initialArchive = "# 已完成的 AI 任务\n\n## 2026-12-23\n\n- DONE 🤖 昨日任务 ^ad-old\n";
+  const files = new Map([[journalPath, initial], [archivePath, initialArchive]]);
+  const fileObj = (p) => ({ path: p, basename: p.split("/").pop().replace(/\.md$/, ""), extension: "md" });
+  const notices = [];
+  let failWritePath = null;
+  const plugin = {
+    app: {
+      vault: {
+        getAbstractFileByPath: (p) => (files.has(p) ? fileObj(p) : null),
+        read: async (f) => files.get(f.path) || "",
+        modify: async (f, txt) => { files.set(f.path, txt); },
+        create: async (p, txt) => { files.set(p, txt); return fileObj(p); },
+        createFolder: async () => {},
+        trash: async () => { throw new Error("should not trash existing archive"); },
+      },
+      workspace: { getActiveFile: () => fileObj(journalPath) },
+    },
+    settings: {
+      doneArchivePath: archivePath,
+      archiveOrder: "prepend",
+      autoLogState: {
+        "2026-12-24": {
+          u1: { blockId: "ad-u1", status: "done" },
+          other: { blockId: "ad-other", status: "doing" },
+        },
+      },
+      archiveTaskTurns: { "ad-old": 3 },
+    },
+    usage: { meta: new Map() },
+    jobs: {},
+    readNote: async (p) => files.get(p) || "",
+    getJournalPolicy: () => ({ configured: true, mode: "auto" }),
+    journalPlan: (f, b, ts) => journalPlan(plugin, f, b, ts),
+    autoLog: {
+      archived: () => new Set(),
+      journalPath: (day) => `日记/${day}.md`,
+      write: async (f, expected, next) => {
+        if (failWritePath === f.path || files.get(f.path) !== expected) return false;
+        files.set(f.path, next);
+        return true;
+      },
+    },
+    journalSync: { todayJournal: () => fileObj(journalPath) },
+    saveSettings: async () => {},
+    refreshUI() {},
+    notice: (msg) => notices.push(msg),
+  };
+
+  // Simulate journal write failure during undo: archive & settings stay intact.
+  const res1 = await archiveCompletedJournal(plugin, fileObj(journalPath), { direct: true });
+  const afterJournal = files.get(journalPath);
+  const afterArchive = files.get(archivePath);
+  failWritePath = journalPath;
+  assert.equal(await res1.undo(), false);
+  assert.equal(files.get(journalPath), afterJournal);
+  assert.equal(files.get(archivePath), afterArchive);
+  assert.equal(plugin.settings.autoLogState["2026-12-24"].u1.archivedOut, true);
+  assert.ok(notices.at(-1)?.includes("日记刚有其他修改"));
+
+  // Simulate archive rollback failure: journal is restored back so tasks are not duplicated.
+  failWritePath = archivePath;
+  assert.equal(await res1.undo(), false);
+  assert.equal(files.get(journalPath), afterJournal);
+  assert.equal(files.get(archivePath), afterArchive);
+  assert.equal(plugin.settings.autoLogState["2026-12-24"].u1.archivedOut, true);
+  assert.ok(notices.at(-1)?.includes("归档文件刚有其他修改"));
+
+  // Concurrent unrelated session state updates survive undo.
+  failWritePath = null;
+  plugin.settings.autoLogState["2026-12-24"].other.status = "done";
+  plugin.settings.autoLogState["2026-12-24"].newcomer = { blockId: "ad-new", status: "doing" };
+  plugin.settings.archiveTaskTurns["ad-other"] = 7;
+  assert.equal(await res1.undo(), true);
+  assert.equal(files.get(journalPath), initial);
+  assert.equal(files.get(archivePath), initialArchive);
+  assert.equal(plugin.settings.autoLogState["2026-12-24"].u1.archivedOut, undefined);
+  assert.equal(plugin.settings.autoLogState["2026-12-24"].other.status, "done");
+  assert.equal(plugin.settings.autoLogState["2026-12-24"].newcomer.blockId, "ad-new");
+  assert.equal(plugin.settings.archiveTaskTurns["ad-other"], 7);
+  assert.equal(plugin.settings.archiveTaskTurns["ad-old"], 3);
+  assert.equal(plugin.settings.archiveTaskTurns["ad-u1"], undefined);
+});
+
+test("isGripEligibleLine filters code fences and spaced horizontal rules", async () => {
+  const { loadPluginBundle } = await import("./helpers/load-plugin.mjs");
+  const { isGripEligibleLine } = await loadPluginBundle(
+    "export { isGripEligibleLine } from './src/ui/editor/editor.js';",
+    {
+      extraStubs: {
+        "src/ui/icons.js": "export function agentIcon(){};export function setLucide(){};export function stateIcon(){};",
+        "src/ui/modals/project-folder-modal.js": "export function openAddProjectFolder(){};",
+      },
+    },
+  );
+  assert.equal(isGripEligibleLine("```js"), false);
+  assert.equal(isGripEligibleLine("  ~~~md"), false);
+  assert.equal(isGripEligibleLine("- - -"), false);
+  assert.equal(isGripEligibleLine("* * *"), false);
+  assert.equal(isGripEligibleLine("_ _ _"), false);
+  assert.equal(isGripEligibleLine("---"), false);
+  assert.equal(isGripEligibleLine("- [ ] 正常任务"), true);
+  assert.equal(isGripEligibleLine("- 普通列表项"), true);
+  assert.equal(isGripEligibleLine("这是一段正文"), true);
+});
+
 test("entryOrderData ignores continuation aliases without -> and renderJournal honors keepIds", async () => {
   const { entryOrderData } = await import("../src/journal-ordering.js");
   const contBlock = "- 📎 续聊 [[2026_12_14#^agy-1|同步文件并审计联调交易系统]] · 01:01–02:17 · Antigravity";
