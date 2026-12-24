@@ -1,12 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  collectGitChanges,
+  extractTopErrors,
   normalizeRelPath,
+  parseEvalMetrics,
   parseStatusPorcelain,
   planVerification,
+  pruneOldVerifyDirs,
   readArtifactBudget,
 } from "../scripts/verify-loop.mjs";
 
@@ -153,4 +158,172 @@ test("full mode excludes duplicate lint:design and skips host-smoke when env is 
   });
   const fastSmoke = fastSmokePlan.steps.find((s) => s.id === "host-smoke");
   assert.ok(fastSmoke?.skipReason?.includes("AGENT_DECK_SANDBOX_VAULT not set"));
+});
+
+test("mixed commit triggers Layer C fallback and dirtyOnDefaultBranch flags main", () => {
+  const mixed = planVerification({
+    changedFiles: ["src/styles/views/sidebar.css", "src/some-new-helper.js"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+    branch: "chore/harden-verify-loop-v2",
+    hasWorktreeChanges: true,
+  });
+  assert.equal(mixed.flags.dirtyOnDefaultBranch, false);
+  assert.equal(mixed.flags.fallbackUsed, true);
+  assert.deepEqual(mixed.unmappedSrcFiles, ["src/some-new-helper.js"]);
+  assert.ok(mixed.steps.some((s) => s.id === "lint"));
+
+  const dirtyMain = planVerification({
+    changedFiles: ["src/styles/views/sidebar.css"],
+    featureMap: FEATURE_MAP,
+    mode: "fast",
+    branch: "main",
+    hasWorktreeChanges: true,
+  });
+  assert.equal(dirtyMain.flags.dirtyOnDefaultBranch, true);
+});
+
+test("extractTopErrors strips ANSI and filters npm wrapper noise", () => {
+  const esc = String.fromCharCode(27);
+  const sample = [
+    "npm error code 1",
+    "npm error Lifecycle script `test` failed",
+    "ELIFECYCLE Command failed with exit code 1.",
+    `${esc}[31m✖${esc}[0m failing test foo`,
+    "src/foo.js:12:4: error: bad import",
+  ].join("\n");
+  const errors = extractTopErrors(sample);
+  assert.equal(errors.length, 2);
+  assert.ok(errors[0].includes("failing test foo"));
+  assert.ok(!errors[0].includes(esc));
+  assert.ok(errors[1].includes("src/foo.js:12:4: error: bad import"));
+});
+
+test("pruneOldVerifyDirs keeps only the newest directories", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ad-prune-test-"));
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      const dir = path.join(tmpDir, `agent-deck-verify-run-${i}`);
+      fs.mkdirSync(dir);
+      const t = 1_700_000_000 + i * 10;
+      fs.utimesSync(dir, t, t);
+    }
+    const removed = pruneOldVerifyDirs(tmpDir, 2);
+    assert.equal(removed, 3);
+    assert.deepEqual(
+      fs.readdirSync(tmpDir).sort(),
+      ["agent-deck-verify-run-3", "agent-deck-verify-run-4"],
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("collectGitChanges unions branch diff and dirty worktree on feature branches", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "ad-git-union-"));
+  try {
+    const git = (...args) => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+      assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr || res.stdout}`);
+    };
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    fs.writeFileSync(path.join(repo, "README.md"), "base\n", "utf8");
+    git("add", "README.md");
+    git("commit", "-m", "base");
+
+    git("checkout", "-b", "feat/x");
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "a.js"), "export const a = 1;\n", "utf8");
+    git("add", "src/a.js");
+    git("commit", "-m", "add a");
+
+    fs.writeFileSync(path.join(repo, "README.md"), "dirty\n", "utf8");
+
+    const unionInfo = collectGitChanges(repo, null);
+    assert.equal(unionInfo.diffBase, "main...HEAD+worktree");
+    assert.equal(unionInfo.hasWorktreeChanges, true);
+    assert.deepEqual(unionInfo.changedFiles, ["README.md", "src/a.js"]);
+
+    const wtInfo = collectGitChanges(repo, null, { worktreeOnly: true });
+    assert.equal(wtInfo.diffBase, "HEAD+worktree");
+    assert.deepEqual(wtInfo.changedFiles, ["README.md"]);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("parseEvalMetrics extracts key eval metrics and ignores npm banner", () => {
+  const sample = [
+    "> obsidian-agent-deck@1.27.7 eval",
+    "> node scripts/eval-context.mjs",
+    "",
+    JSON.stringify({
+      ok: true,
+      memory: { cases: 16, recall: 1, precision: 0.94, privacyLeaks: 0 },
+      harness: { passed: 3, total: 3 },
+      scale: { p50Ms: 1.33, p95Ms: 1.87, recall: 1 },
+      evidence: { passed: 8, total: 8 },
+      orthogonal: { passed: 8, total: 8 },
+    }, null, 2),
+  ].join("\n");
+  const metrics = parseEvalMetrics(sample);
+  assert.ok(metrics);
+  assert.equal(metrics.ok, true);
+  assert.equal(metrics.memoryCases, 16);
+  assert.equal(metrics.memoryRecall, 1);
+  assert.equal(metrics.memoryPrecision, 0.94);
+  assert.equal(metrics.scaleP95Ms, 1.87);
+  assert.equal(metrics.evidencePassed, 8);
+  assert.equal(metrics.orthogonalTotal, 8);
+
+  assert.equal(parseEvalMetrics("not json output"), null);
+  assert.equal(parseEvalMetrics("{broken"), null);
+});
+
+test("host-smoke includes install and syntax check when sandbox vault exists", () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "ad-sandbox-vault-"));
+  try {
+    const plan = planVerification({
+      changedFiles: ["src/ui/views/dashboard.js"],
+      featureMap: FEATURE_MAP,
+      mode: "fast",
+      hostSmoke: true,
+      env: { AGENT_DECK_SANDBOX_VAULT: sandbox },
+      existsSync: fs.existsSync,
+    });
+    const ids = plan.steps.map((s) => s.id);
+    assert.ok(ids.includes("host-smoke-install"));
+    assert.ok(ids.includes("host-smoke-syntax"));
+    assert.ok(ids.indexOf("host-smoke-install") < ids.indexOf("host-smoke-syntax"));
+  } finally {
+    fs.rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("CI verify job blocking npm commands stay in exact parity with verify-loop full mode", () => {
+  const ci = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  const verifySection = ci.split(/\n  verify:\n/)[1]?.split(/\n  [a-z-]+:\n/)[0] || "";
+  assert.ok(verifySection.length > 0, "missing verify job in .github/workflows/ci.yml");
+
+  const ciCommands = [];
+  for (const stepBlock of verifySection.split(/\n      - name:/).slice(1)) {
+    if (/continue-on-error:\s*true/.test(stepBlock)) continue;
+    for (const match of stepBlock.matchAll(/run:\s*(npm (?:run [\w:-]+|test))\b/g)) {
+      ciCommands.push(match[1]);
+    }
+  }
+
+  const fullPlan = planVerification({
+    changedFiles: ["README.md"],
+    featureMap: FEATURE_MAP,
+    mode: "full",
+    env: {},
+  });
+  const planNpmCommands = fullPlan.steps
+    .filter((s) => s.cmd === "npm" || s.cmd === "npm.cmd")
+    .map((s) => `npm ${s.args.join(" ")}`);
+
+  assert.deepEqual(planNpmCommands, ciCommands);
 });
