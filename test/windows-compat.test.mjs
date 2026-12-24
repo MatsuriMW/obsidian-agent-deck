@@ -895,7 +895,9 @@ test("Carbon review path-layer regressions: extended UNC, resolveVaultRoot, cont
     normalizeFsPath,
     normalizeSafeVaultPath,
     pathKey,
+    posixCwd,
     resolveVaultRoot,
+    uniqResolved,
   } = await import("../src/infra/platform.js");
   const { isPathContainedIn } = await import("../src/context-core/config.js");
   const { inferWorkspaceRoot, normalizeProjectRoot } = await import("../src/host/session-paths.js");
@@ -908,8 +910,11 @@ test("Carbon review path-layer regressions: extended UNC, resolveVaultRoot, cont
   assert.equal(resolveVaultRoot("", "darwin"), "");
   assert.equal(resolveVaultRoot(undefined, "darwin"), "");
   assert.equal(resolveVaultRoot("   ", "win32"), "");
-  assert.equal(resolveVaultRoot("file:///Users/test/Vault", "darwin"), path.resolve("/Users/test/Vault"));
-  assert.equal(resolveVaultRoot("~/MyVault", "darwin"), path.resolve(path.join(os.homedir(), "MyVault")));
+  assert.equal(resolveVaultRoot("file:///Users/test/Vault", "darwin"), "/Users/test/Vault");
+  const expectedDarwinHome = os.homedir().replace(/\\/g, "/").replace(/^(?!\/)/, "/");
+  assert.equal(resolveVaultRoot("~/MyVault", "darwin"), path.posix.join(expectedDarwinHome, "MyVault"));
+  assert.equal(resolveVaultRoot("rel/vault", "darwin"), path.posix.resolve(posixCwd(), "rel/vault"));
+  assert.deepEqual(uniqResolved(["/a/b", "/a/c/../b"], "darwin"), ["/a/b"]);
 
   // isPathContainedIn UNC case-folding & .. traversal
   assert.equal(isPathContainedIn("\\\\SERVER\\Share", "\\\\server\\share\\sub", { caseInsensitive: false }), true);

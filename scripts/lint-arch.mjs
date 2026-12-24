@@ -1134,7 +1134,7 @@ export function checkTestHygiene(testFilesByRel) {
   for (const [rel, code] of Object.entries(testFilesByRel || {})) {
     const norm = rel.replace(/\\/g, "/");
     const maybeVm = /\b(?:node:)?vm\b/.test(code);
-    const maybePathJoin = /\bpath\.join\s*\(/.test(code);
+    const maybePathJoin = /\bpath(?:\.join|\[\s*["']join["']\s*\])\s*\(/.test(code);
     if (!maybeVm && !maybePathJoin) continue;
     const ast = parseModuleAst(code);
     if (maybeVm) {
@@ -1192,13 +1192,17 @@ export function checkTestHygiene(testFilesByRel) {
         if (
           expr?.type !== "CallExpression"
           || expr.callee?.type !== "MemberExpression"
-          || expr.callee.computed
           || expr.callee.object?.type !== "Identifier"
           || expr.callee.object.name !== "path"
-          || expr.callee.property?.name !== "join"
         ) {
           return false;
         }
+        const propName = !expr.callee.computed
+          ? expr.callee.property?.name
+          : (expr.callee.property?.type === "Literal" && typeof expr.callee.property.value === "string"
+            ? expr.callee.property.value
+            : "");
+        if (propName !== "join") return false;
         const first = expr.arguments?.[0];
         if (first?.type === "Literal" && isPosixAbsLit(first.value)) return true;
         return first?.type === "Identifier" && lookup(first.name)?.kind === "posix";
@@ -1275,6 +1279,21 @@ export function checkTestHygiene(testFilesByRel) {
           } else {
             bindPattern(node.id);
           }
+          return;
+        }
+        if (node.type === "AssignmentExpression" && node.left?.type === "Identifier") {
+          if (node.right) walkScoped(node.right);
+          const next = node.right?.type === "Literal" && isPosixAbsLit(node.right.value)
+            ? { kind: "posix" }
+            : (isBadHostJoin(node.right) ? { kind: "badJoin" } : { kind: "other" });
+          let targetScope = scopes[scopes.length - 1];
+          for (let i = scopes.length - 1; i >= 0; i -= 1) {
+            if (scopes[i].has(node.left.name)) {
+              targetScope = scopes[i];
+              break;
+            }
+          }
+          targetScope.set(node.left.name, next);
           return;
         }
         if (node.type === "CallExpression") {

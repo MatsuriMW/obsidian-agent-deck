@@ -155,7 +155,8 @@ export function toWinNativePath(raw, platform = process.platform) {
   return normalizeFsPath(s, { uncStyle: "native" }).replace(/\//g, "\\");
 }
 
-const posixCwd = () => normPath(process.cwd()).replace(/^(?!\/)/, "/");
+export const posixCwd = () => normPath(process.cwd()).replace(/^(?!\/)/, "/");
+const posixHome = () => normPath(os.homedir()).replace(/^(?!\/)/, "/");
 
 // The CLI and MCP receive OS paths here, never Vault-relative note names.
 export function resolveVaultRoot(raw, platform = process.platform) {
@@ -163,12 +164,12 @@ export function resolveVaultRoot(raw, platform = process.platform) {
   if (!input) return "";
   const root = expandHome(
     normalizeFsPath(unquoteWinPath(input, platform), { uncStyle: platform === "win32" ? "native" : "preserve" }),
-    os.homedir(),
+    platform === "win32" ? os.homedir() : posixHome(),
   );
   if (!root || /^[a-z]:(?![\\/])/i.test(root)) return "";
   const uncCheck = root.replace(/\\/g, "/");
   if (uncCheck.startsWith("//") && !VALID_UNC_POSIX_RE.test(uncCheck)) return "";
-  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(posixCwd(), root);
+  return platform === "win32" ? path.win32.resolve(root) : path.posix.resolve(posixCwd(), normPath(root));
 }
 
 /**
@@ -559,13 +560,11 @@ export function uniqResolved(dirs, platform = process.platform) {
     const trimmed = String(dir || "").trim();
     if (!trimmed) continue;
     const isWinStyle = /^(?:[a-z]:[\\/]|\\\\)/i.test(trimmed);
-    const resolved = platform === "win32" && process.platform !== "win32" && isWinStyle
-      ? path.win32.normalize(stripWinPrefix(trimmed))
-      : platform === "win32" && process.platform === "win32"
+    const resolved = platform === "win32"
+      ? (process.platform === "win32"
         ? path.win32.resolve(trimmed)
-        : process.platform === "win32"
-          ? (trimmed.startsWith("/") ? path.posix.normalize(trimmed) : path.win32.resolve(trimmed))
-          : path.posix.resolve(trimmed);
+        : (isWinStyle ? path.win32.normalize(stripWinPrefix(trimmed)) : path.win32.resolve(trimmed)))
+      : path.posix.resolve(posixCwd(), normPath(trimmed));
     const key = platform === "win32" ? pathKey(resolved, platform).toLowerCase() : pathKey(resolved, platform);
     if (seen.has(key)) continue;
     seen.add(key);

@@ -576,8 +576,10 @@ test("checkPlatformPathPrimitives blocks mixed explicit win32/posix and bare hos
 test("checkTestHygiene catches POSIX absolute literal path.join() inside path normalizers while allowing safe forms", () => {
   const check = (code) => arch.checkTestHygiene({ "sample.test.mjs": code });
   assert.equal(check('normalizeProjectFolder(path.join("/Users/example/work", "demo"));').length, 1);
+  assert.equal(check('normalizeProjectFolder(path["join"]("/Users/a", "b"));').length, 1);
   assert.equal(check('const root = "/Users/example/work";\nsidebarProjectKey({ cwd: path.join(root, "demo") });').length, 1);
   assert.equal(check('const root = "/Users/example/work";\nconst dir = path.join(root, "demo");\nnormalizeProjectFolder(dir);').length, 1);
+  assert.deepEqual(check('let root = "/Users/a";\nroot = os.tmpdir();\nnormalizeProjectFolder(path.join(root, "b"));'), []);
   assert.deepEqual(check('{ const root = "/Users/a"; }\n{ const root = os.tmpdir(); normalizeProjectFolder(path.join(root, "b")); }'), []);
   assert.deepEqual(check('normalizeProjectFolder(path.posix.join("/Users/example/work", "demo"));'), []);
   assert.deepEqual(check('const root = process.platform === "win32" ? "C:/work" : "/work";\nnormalizeProjectFolder(path.posix.join(root, "demo"));'), []);
